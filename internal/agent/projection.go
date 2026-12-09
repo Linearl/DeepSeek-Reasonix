@@ -1603,6 +1603,11 @@ func projectionMatchesAfterSystemRefresh(st CompactionState, msgs []provider.Mes
 
 // modelVisibleFromProjection splices the projection with any messages appended
 // after it was built. LocalOnly messages stay excluded via ModelMessages later.
+// tl2152: the canonical tail splice dedups summary copies BY KEY (硬伤② 对策)
+// — the canonical-authority summary appended after the body was sealed already
+// rides the body; splicing the canonical copy verbatim would serve the digest
+// twice (尾部追加 + canonical[C:] 拼接把尾部摘要再拼一次). Dedup is by key,
+// not by position: the canonical copy's index moves with every fold.
 func modelVisibleFromProjection(proj ContextProjection, canonical []provider.Message) []provider.Message {
 	if len(proj.Messages) == 0 {
 		return nil
@@ -1615,9 +1620,66 @@ func modelVisibleFromProjection(proj ContextProjection, canonical []provider.Mes
 		out[i] = canonical[i]
 	}
 	if proj.CoveredCount >= 0 && proj.CoveredCount < len(canonical) {
-		out = append(out, canonical[proj.CoveredCount:]...)
+		out = append(out, spliceCanonicalTailDedupSummary(proj.Messages, canonical[proj.CoveredCount:])...)
 	}
 	return out
+}
+
+// spliceCanonicalTailDedupSummary filters the canonical tail splice: summary
+// messages whose content key already exists in the projection body are
+// skipped (the body copy is the one the view serves — 摘要提到 sys 之后、尾部
+// 之前的重排在体内已成立). The hot path pays one cheap prefix scan until the
+// tail actually contains a summary (zero summaries = zero behavior change for
+// 存量会话). The scan also guards WITHIN the tail: two identical copies in one
+// tail collapse to one.
+func spliceCanonicalTailDedupSummary(body, tail []provider.Message) []provider.Message {
+	hasSummary := false
+	for _, m := range tail {
+		if isCompactionSummary(m) {
+			hasSummary = true
+			break
+		}
+	}
+	if !hasSummary {
+		return tail
+	}
+	keys := summaryContentKeys(body)
+	filtered := make([]provider.Message, 0, len(tail))
+	for _, m := range tail {
+		if isCompactionSummary(m) {
+			key := summaryContentKey(m)
+			if keys[key] {
+				continue
+			}
+			if keys == nil {
+				keys = map[string]bool{}
+			}
+			keys[key] = true
+		}
+		filtered = append(filtered, m)
+	}
+	return filtered
+}
+
+// summaryContentKey keys a summary message by its exact content bytes — the
+// body copy and the canonical copy are byte-identical by construction (one
+// formatSummaryMessageCovered call, two destinations), so content equality is
+// the identity.
+func summaryContentKey(m provider.Message) string {
+	return summaryContentHash(m.Content)
+}
+
+func summaryContentKeys(msgs []provider.Message) map[string]bool {
+	var keys map[string]bool
+	for _, m := range msgs {
+		if isCompactionSummary(m) {
+			if keys == nil {
+				keys = map[string]bool{}
+			}
+			keys[summaryContentKey(m)] = true
+		}
+	}
+	return keys
 }
 
 // coalesceProjectionUserRuns keeps provider request copies compatible with

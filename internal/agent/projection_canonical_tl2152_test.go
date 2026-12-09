@@ -292,3 +292,105 @@ func TestTl2152CompactNowAppendsSummaryToCanonical(t *testing.T) {
 		t.Fatal("installed state must stay valid against the appended canonical")
 	}
 }
+
+// 读取侧①（破坏即红②·正）：出站视图里摘要恰一份——「侧车有体+canonical 有
+// 摘要+C 指向摘要前」混合态。E2E：CompactNow 安装后（侧车体嵌摘要、canonical
+// 尾部追加同字节副本、CoveredCount 指向摘要之前），modelVisibleMessages 与
+// visibleInputForFold（fold 输入）都只含一份摘要，尾部原文不丢。
+func TestTl2152WireServesSummaryExactlyOnce(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session.jsonl")
+	prov := &fakeProvider{reply: "digest of the folded history"}
+	sess := &Session{Messages: []provider.Message{
+		{Role: provider.RoleSystem, Content: "sys"},
+		{Role: provider.RoleUser, Content: "task"},
+		{Role: provider.RoleAssistant, Content: strings.Repeat("work line\n", 800)},
+		{Role: provider.RoleUser, Content: "continue"},
+		{Role: provider.RoleAssistant, Content: strings.Repeat("more work\n", 800)},
+		{Role: provider.RoleUser, Content: "tail"},
+		{Role: provider.RoleAssistant, Content: "ok"},
+	}}
+	a := New(prov, tool.NewRegistry(), sess, Options{
+		ContextWindow: 20_000, CompactRatio: 0.5, RecentKeep: 2,
+		SessionPath: path, WorkspaceID: "ws", ModelRef: "p/m",
+	}, event.Discard)
+	if err := a.CompactNow(context.Background(), ""); err != nil {
+		t.Fatalf("CompactNow: %v", err)
+	}
+	for _, view := range [][]provider.Message{a.modelVisibleMessages()} {
+		if got := countRangesSummaries(view); got != 1 {
+			t.Fatalf("wire view must serve exactly one summary copy, got %d (破坏即红②：双份进模型=红)", got)
+		}
+	}
+	canonical, version := a.sess.conversation.snapshotMessagesVersion()
+	foldInput, onProjection := a.visibleInputForFold(a.sess.compactionState, canonical, version)
+	if !onProjection {
+		t.Fatal("post-fold fold input must come from the projected view")
+	}
+	if got := countRangesSummaries(foldInput); got != 1 {
+		t.Fatalf("fold input must serve exactly one summary copy, got %d", got)
+	}
+	// canonical 尾条 = 追加摘要（B 方案尾部追加形态）。
+	if canonical[len(canonical)-1].Content != a.sess.compactionState.Projection.Messages[len(a.sess.compactionState.Projection.Messages)-1].Content {
+		t.Fatal("canonical tail must be the appended summary copy")
+	}
+	// 尾部原文不被去重误伤：尾条原文（tail/ok 轮）仍在视图。
+	visible := a.modelVisibleMessages()
+	if visible[len(visible)-1].Content != "ok" {
+		t.Fatalf("live tail must survive the dedup, last=%q", visible[len(visible)-1].Content)
+	}
+}
+
+// 读取侧②（纯函数级混合态）：体=[sys,S]，covered 指向摘要前，canonical 尾部
+// 含同键副本 → 拼接去重后视图=[sys,S,尾部原文]，同键恰一份；不同键摘要保留；
+// 尾内自重复也收敛为一份；无摘要尾部走零拷贝快路（切片原样返回）。
+func TestTl2152SpliceDedupKeysNotPositions(t *testing.T) {
+	summary := formatSummaryMessageCovered(SummaryKindFull, "digest one", 5)
+	body := []provider.Message{
+		{Role: provider.RoleSystem, Content: "sys"},
+		summary,
+	}
+	canonical := []provider.Message{
+		{Role: provider.RoleSystem, Content: "sys"},
+		userTurn("m1"), assistantTurn("m2"), userTurn("m3"),
+		assistantTurn("m4"), userTurn("m5"),
+		summary, // canonical 同字节副本（尾部追加形态）
+		userTurn("m6 live"), assistantTurn("m7 live"),
+	}
+	proj := ContextProjection{Messages: body, CoveredCount: 5, CoveredPrefixHash: coveredPrefixHash(canonical, 5)}
+	view := modelVisibleFromProjection(proj, canonical)
+	if got := countRangesSummaries(view); got != 1 {
+		t.Fatalf("key dedup must serve the summary once, got %d: %+v", got, view)
+	}
+	// covered=5 盖 [sys,m1..m4]；尾部 = [m5,S,m6,m7] 去重后 [m5,m6,m7]；
+	// 视图 = [sys,S,m5,m6,m7]。
+	if len(view) != 5 {
+		t.Fatalf("view = %d messages, want 5 (canonical 副本被剥，原文全保)", len(view))
+	}
+	if view[2].Content != "m5" {
+		t.Fatalf("uncovered raw m5 must survive the dedup, got %q", view[2].Content)
+	}
+	if view[len(view)-1].Content != "m7 live" || view[len(view)-2].Content != "m6 live" {
+		t.Fatalf("live tail order broken: %+v", view[len(view)-2:])
+	}
+	// 不同键摘要保留：尾部另一条 range 笔记（体里没有）不去重。
+	note := formatSummaryMessage(SummaryKindRange, "segment note #3-#5")
+	canonical2 := append(append([]provider.Message(nil), canonical...), note)
+	proj2 := ContextProjection{Messages: body, CoveredCount: 5, CoveredPrefixHash: coveredPrefixHash(canonical2, 5)}
+	view2 := modelVisibleFromProjection(proj2, canonical2)
+	if got := countRangesSummaries(view2); got != 2 {
+		t.Fatalf("distinct-key summaries must both serve, got %d", got)
+	}
+	// 尾内自重复收敛：同键两条尾部副本 → 一份。
+	canonical3 := append(append([]provider.Message(nil), canonical...), summary)
+	proj3 := ContextProjection{Messages: body, CoveredCount: 5, CoveredPrefixHash: coveredPrefixHash(canonical3, 5)}
+	view3 := modelVisibleFromProjection(proj3, canonical3)
+	if got := countRangesSummaries(view3); got != 1 {
+		t.Fatalf("within-tail duplicates must collapse, got %d", got)
+	}
+	// 无摘要尾部：快路返回原样（存量会话零行为变化面）。
+	plain := []provider.Message{{Role: provider.RoleSystem, Content: "sys"}, userTurn("m1"), assistantTurn("m2")}
+	tail := canonical[7:9] // [m6, m7] — 无摘要尾部
+	if got := spliceCanonicalTailDedupSummary(plain, tail); len(got) != 2 || &got[0] != &tail[0] {
+		t.Fatal("summary-free tail must pass through the zero-copy fast path")
+	}
+}
