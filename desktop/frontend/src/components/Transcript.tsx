@@ -63,11 +63,14 @@ import {
   EMPTY_FIND_INDEX,
   buildTranscriptFindIndex,
   findAttributeSelector,
+  foldBodyRowKeys,
   searchTranscriptFind,
   stepFindHit,
   type TranscriptFindHighlight,
   type TranscriptFindHit,
 } from "../lib/transcriptFind";
+// tl2148: 命中闪高亮时长与群聊同一常量（ChannelChatPanel 2.6s 语义单一源）。
+import { SEARCH_HIGHLIGHT_FLASH_MS } from "./ChannelStreamTools";
 import { composeDomRef } from "../lib/composeDomRef";
 import { useTranscriptKernel } from "../lib/useTranscriptKernel";
 import { canRequestOlderHistory, createOlderHistoryGateLogger, explainOlderHistoryGate, olderHistoryTriggerPx } from "../lib/historyOlderGates";
@@ -102,6 +105,8 @@ export { NoticeCard } from "./TranscriptCards";
 const EMPTY_CHECKPOINTS: CheckpointMeta[] = [];
 const EMPTY_INVOCATION_METADATA: InvocationMetadataMap = {};
 const QUESTION_NAV_MIN_COUNT = 2;
+// tl2148: 空闪集（稳定身份，flash 到期回落到它，不产生新集合身份）。
+const FIND_FLASH_NO_ROWS: ReadonlySet<string> = new Set<string>();
 const TranscriptQuestionNavigator = lazy(() => import("./TranscriptQuestionNavigator"));
 const QuestionSearchPanel = lazy(() => import("./QuestionSearchPanel"));
 import { TranscriptFindBar } from "./TranscriptFindBar";
@@ -499,16 +504,88 @@ export const Transcript = memo(function Transcript(props: TranscriptProps) {
     setFindCursor(0);
   }, [findOpen]);
 
+  // ── tl2148: substring flash (group-chat 2.6s semantic on transcript rows) ──
+  // One flash window, two entry points, mirroring ChannelChatPanel's
+  // highlight-timer shape: ① the active find hit row flashes its needle
+  // occurrences when navigation lands on it; ② a hit that landed on a CLOSED
+  // fold header hands the flash over to the segment's body rows when the user
+  // expands that fold — the words are painted where they live instead of the
+  // reader hunting for them. Painting itself happens in TranscriptRowView via
+  // the CSS Custom Highlight API (see lib/transcriptFindMark.ts); this layer
+  // only owns the rowKey set and the single 2.6s timer.
+  const [findFlashRowKeys, setFindFlashRowKeys] = useState<ReadonlySet<string>>(FIND_FLASH_NO_ROWS);
+  const [findFoldFlashSegment, setFindFoldFlashSegment] = useState<string | null>(null);
+  const findFlashTimerRef = useRef<number | null>(null);
+  const activeFindRowKey = activeFindHit?.rowKey ?? null;
+
+  const armFindFlash = useCallback((rowKeys: readonly string[]) => {
+    setFindFlashRowKeys(new Set(rowKeys));
+    if (findFlashTimerRef.current !== null) window.clearTimeout(findFlashTimerRef.current);
+    findFlashTimerRef.current = window.setTimeout(() => {
+      findFlashTimerRef.current = null;
+      setFindFlashRowKeys(FIND_FLASH_NO_ROWS);
+    }, SEARCH_HIGHLIGHT_FLASH_MS);
+  }, []);
+
+  const disarmFindFlash = useCallback(() => {
+    if (findFlashTimerRef.current !== null) {
+      window.clearTimeout(findFlashTimerRef.current);
+      findFlashTimerRef.current = null;
+    }
+    setFindFlashRowKeys(FIND_FLASH_NO_ROWS);
+    setFindFoldFlashSegment(null);
+  }, []);
+
+  // Unmount always drops the timer (no highlight survives the surface).
+  useEffect(() => disarmFindFlash, [disarmFindFlash]);
+
+  // ① active hit: every navigation landing re-arms the window on that row.
+  useEffect(() => {
+    if (!findOpen) return;
+    if (!activeFindRowKey) return;
+    armFindFlash([activeFindRowKey]);
+  }, [findOpen, activeFindRowKey, armFindFlash]);
+
+  // Closing the bar disarms the flash too (paint cleanup rides the rows
+  // seeing a null payload; the pending fold handoff must not leak).
+  useEffect(() => {
+    if (findOpen) return;
+    disarmFindFlash();
+  }, [findOpen, disarmFindFlash]);
+
+  // ② fold-expansion handoff: after the toggle's structural commit the body
+  // rows exist in `blocks` — flash the ones that actually match. bodyKeys
+  // empty means blocks haven't rebuilt yet; the next commit re-runs this.
+  useEffect(() => {
+    if (!findOpen || !findFoldFlashSegment) return;
+    const bodyKeys = foldBodyRowKeys(blocks, `ph:${findFoldFlashSegment}`);
+    if (bodyKeys.length === 0) return;
+    const hitKeys = new Set(findResult.hits.map((hit) => hit.rowKey));
+    const matchingBodyKeys = bodyKeys.filter((key) => hitKeys.has(key));
+    setFindFoldFlashSegment(null);
+    if (matchingBodyKeys.length > 0) armFindFlash(matchingBodyKeys);
+  }, [findOpen, findFoldFlashSegment, blocks, findResult, armFindFlash]);
+
   const findHighlight = useMemo<TranscriptFindHighlight>(() => {
     if (!findOpen || findResult.hits.length === 0) return null;
     return {
       hits: new Set(findResult.hits.map((hit) => hit.rowKey)),
       active: activeFindHit?.rowKey ?? null,
+      // Same committed needle the model matcher ran on — one matching
+      // semantic across the model hit set and the DOM substring paint.
+      query: deferredFindQuery.trim(),
+      flash: findFlashRowKeys,
     };
-  }, [findOpen, findResult, activeFindHit]);
+  }, [findOpen, findResult, activeFindHit, deferredFindQuery, findFlashRowKeys]);
 
   const handleFoldToggle = useTranscriptCommand((segmentKey: string, open: boolean) => {
     beginStructural("display-change");
+    // tl2148 ②: the hit sits on this segment's CLOSED header and the user
+    // expands it — remember the segment so the handoff effect flashes the
+    // body rows once they mount.
+    if (open && findOpen && activeFindRowKey === `ph:${segmentKey}`) {
+      setFindFoldFlashSegment(segmentKey);
+    }
     // 任务 857: 用户主动展开任一块头 = 撤回「收起全部」意图，后续新块回到
     // 默认规则（运行中自动展开）；单块收起不升级为全局意图。
     if (open) setTranscriptCollapseIntent(resolvedSessionKey, false);

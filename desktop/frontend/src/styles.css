@@ -42580,6 +42580,16 @@ button.statusbar__mcp:focus-visible {
   outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
   outline-offset: -1px;
 }
+/* tl2148: in-row substring flash for find hits, painted via the CSS Custom
+   Highlight API over ranges from lib/transcriptFindMark.ts (no DOM mutation).
+   Visuals mirror the group-chat `collab-search__mark` (accent 26% wash + fg);
+   ::highlight only accepts highlight-scoped properties (color/background/
+   text-decoration) — no padding/radius surface exists, that part of the
+   group-chat mark styling is honestly out of reach here. */
+::highlight(transcript-find-flash) {
+  background-color: color-mix(in srgb, var(--accent) 26%, transparent);
+  color: var(--fg);
+}
 /* Shared composer toolbar: context and permissions left, model controls right. */
 :root[data-theme-style] .composer-meta.composer-meta--unified .composer-meta__params,
 .composer-meta.composer-meta--unified .composer-meta__params {

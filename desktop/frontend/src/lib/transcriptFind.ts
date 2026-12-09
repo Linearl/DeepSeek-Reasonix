@@ -44,8 +44,17 @@ export interface TranscriptFindEntry {
 }
 
 /** Find-highlight payload threaded down to row views. `null` = find closed,
- *  which keeps the stable identity that memoized rows depend on. */
-export type TranscriptFindHighlight = { hits: ReadonlySet<string>; active: string | null } | null;
+ *  which keeps the stable identity that memoized rows depend on.
+ *  tl2148: `query` is the committed needle the substring flash paints with
+ *  (same string the model matcher ran on — one matching semantic, two faces);
+ *  `flash` carries the rowKeys inside their 2.6s highlight window
+ *  (SEARCH_HIGHLIGHT_FLASH_MS, the group-chat flash duration semantic). */
+export type TranscriptFindHighlight = {
+  hits: ReadonlySet<string>;
+  active: string | null;
+  query: string;
+  flash: ReadonlySet<string>;
+} | null;
 
 export const EMPTY_FIND_INDEX: readonly TranscriptFindEntry[] = [];
 export const EMPTY_FIND_RESULT: TranscriptFindResult = { hits: [], capped: false };
@@ -216,4 +225,47 @@ export function shouldIgnoreFindShortcutTarget(target: unknown): boolean {
 export function findAttributeSelector(name: string, value: string): string {
   const escaped = value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
   return `[${name}="${escaped}"]`;
+}
+
+// ── tl2148 ②: fold-expansion flash handoff ────────────────────────────────────
+// A hit on a CLOSED process fold lands on the header row (`ph:<segment.key>`,
+// the row model carries the segment's text for search). When the user expands
+// that fold the body rows mount and re-index as their own hits, but nothing
+// told the reader where the words are. The header→body flash handoff paints
+// the needle across exactly the rows this segment owns. Rows are contiguous
+// in the block: header first, then body rows until the next structural row
+// (another header, or an outside row — user/answer/notice/extension/…).
+
+const PROCESS_BODY_ROW_KINDS: ReadonlySet<TranscriptRow["kind"]> = new Set([
+  "tool",
+  "tool-batch",
+  "tool-group",
+  "reasoning",
+  "phase",
+  "process-notice",
+  "compaction",
+] as Array<TranscriptRow["kind"]>);
+
+/** Row keys belonging to the fold body directly after the header row with
+ *  `headerRowKey` (the row key as indexed: `ph:<segmentKey>`). Empty when the
+ *  header carries no body rows yet (still closed / blocks not rebuilt). */
+export function foldBodyRowKeys(blocks: readonly TimelineBlock[], headerRowKey: string): string[] {
+  for (const block of blocks) {
+    const rows = block.rows;
+    let headerIndex = -1;
+    for (let i = 0; i < rows.length; i += 1) {
+      if (String(rows[i].key) === headerRowKey) {
+        headerIndex = i;
+        break;
+      }
+    }
+    if (headerIndex === -1) continue;
+    const bodyKeys: string[] = [];
+    for (let i = headerIndex + 1; i < rows.length; i += 1) {
+      if (!PROCESS_BODY_ROW_KINDS.has(rows[i].kind)) break;
+      bodyKeys.push(String(rows[i].key));
+    }
+    return bodyKeys;
+  }
+  return [];
 }

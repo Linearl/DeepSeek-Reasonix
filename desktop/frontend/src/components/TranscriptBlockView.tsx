@@ -1,4 +1,4 @@
-import { memo, useEffect, type CSSProperties } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
 import { getTranscriptStore } from "../lib/transcriptStore";
 import {
   historyEntryIdForRow,
@@ -8,6 +8,7 @@ import {
 } from "../lib/transcriptRows";
 import { transcriptRowLayoutVariant } from "../lib/transcriptRowGeometry";
 import type { TimelineBlock } from "../lib/transcriptTimeline";
+import { collectFindMatchDescriptors, setTranscriptFindFlash, watchTranscriptFindFlash } from "../lib/transcriptFindMark";
 import { useTranscriptFindHighlight } from "./TranscriptFindContext";
 import { useTranscriptRowRendererFn } from "./TranscriptRowRendererContext";
 
@@ -25,8 +26,16 @@ const TranscriptRowView = memo(function TranscriptRowView({
   // busting every block's memo. null (bar closed) is a stable identity, so
   // rows re-render only while a search is actually active.
   const find = useTranscriptFindHighlight();
-  const findHit = find?.hits.has(String(row.key)) ?? false;
-  const findActive = find?.active === String(row.key);
+  const rowKey = String(row.key);
+  const findHit = find?.hits.has(rowKey) ?? false;
+  const findActive = find?.active === rowKey;
+  // tl2148: rows inside the 2.6s flash window (active hit / fold-expansion
+  // handoff) paint the committed needle's occurrences inside their rendered
+  // content via the CSS Custom Highlight API. Repaint rides the same context
+  // identity changes the row already re-renders on, plus fresh content.
+  const findFlash = find?.flash?.has(rowKey) ?? false;
+  const findQuery = typeof find?.query === "string" ? find.query : "";
+  const rowRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (entryId) getTranscriptStore().requestEntryFullContent(tabId, entryId);
   }, [entryId, tabId]);
@@ -35,13 +44,31 @@ const TranscriptRowView = memo(function TranscriptRowView({
   // identity change (each row's component tree was rebuilt even when the row
   // data was untouched).
   const content = useTranscriptRowRendererFn()(row);
+  useLayoutEffect(() => {
+    const element = rowRef.current;
+    if (!findFlash || !findQuery.trim() || !element) {
+      setTranscriptFindFlash(rowKey, []);
+      return;
+    }
+    setTranscriptFindFlash(rowKey, collectFindMatchDescriptors(element, findQuery));
+    // tl2148: folded cards owning their expand locally (merged card, compaction
+    // card) mount body text without a row re-render — inside the flash window
+    // a repaint watcher keeps the paint honest; disconnected on cleanup.
+    const stopWatching = watchTranscriptFindFlash(element, rowKey, findQuery);
+    return () => {
+      stopWatching();
+      setTranscriptFindFlash(rowKey, []);
+    };
+  }, [findFlash, findQuery, content, rowKey]);
   return (
     <div
+      ref={rowRef}
       className={`transcript__row${findHit ? " transcript__row--find" : ""}${findActive ? " transcript__row--find-active" : ""}`}
-      data-row-key={String(row.key)}
+      data-row-key={rowKey}
       data-row-kind={row.kind}
       data-find-hit={findHit || undefined}
       data-find-active={findActive || undefined}
+      data-find-flash={findFlash || undefined}
       data-layout-version={transcriptRowMeasurementVersion(row)}
       data-transcript-layout-variant={transcriptRowLayoutVariant(row)}
       style={{ "--transcript-row-estimate": `${estimate}px` } as CSSProperties}
