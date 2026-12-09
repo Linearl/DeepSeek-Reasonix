@@ -403,29 +403,38 @@ func TestSessionTranscriptZstMaterializeByteIdentity(t *testing.T) {
 	t.Logf("round-trip byte identity: payload=%d compressed=%d materialized=%d equal=true", before, after, len(got))
 }
 
-// 验收（并发物化互不截断，tl1318 medium）：同 events 侧——8 个并发物化写
-// 同一明文目标。修复前共享固定 tmp 路径 + O_TRUNC（并发互相截断/顶住
-// rename）；修复后随机唯一名各写各的、终态字节全等、无 .materializing 残件。
-// 8 份同内容归档消除「归档被第一个成功者删掉」的良性竞态，只钉 tmp 路径
-// 唯一性这一件事。
+// 验收（并发物化互不截断，tl1318 medium；tl2137 断言去时序化）：同 events
+// 侧——8 个并发物化写同一明文目标。修复前共享固定 tmp 路径 + O_TRUNC（并
+// 发互相截断/顶住 rename）；修复后随机唯一名各写各的。
+//
+// tl2137 定谳（pkg145 满载 FAIL，同 events R4 形态）：8 个 rename 打同一
+// 目标时 Windows「替换已存在目标」非原子互斥 + 杀软持句柄，满载下 3 次
+// 有界重试可能全部落空。旧断言「8 个 materialize 全部返回 nil」把 OS 时序
+// 运气钉成测试结果——改为钉机制不变量：非 rename 类错误/.damaged 旁移=
+// 硬红；rename 竞速败者显式说明且归档必须留盘（无损）；终态明文必须与
+// 8 份同长度异内容 payload 之一逐字节全等；无 .materializing 残件。断言
+// 细节与判据见 session_events_zst_test.go 同名节（tl2137）。
 func TestSessionTranscriptZstMaterializeConcurrentTmpUnique(t *testing.T) {
 	dir := t.TempDir()
 	plain := filepath.Join(dir, "conc-transcript.jsonl")
-	payload := zstRoundTripPayload(t, 2<<20)
-	if err := os.WriteFile(plain, payload, 0o600); err != nil {
-		t.Fatalf("write fixture: %v", err)
-	}
 	const workers = 8
+	payloads := make([][]byte, workers)
+	for i := range payloads {
+		payloads[i] = zstWorkerPayload(t, i, 2<<20, "tl2137-conc-transcript")
+	}
 	now := time.Now().Add(2 * SessionTranscriptColdAfter)
 	zsts := make([]string, workers)
 	for i := 0; i < workers; i++ {
 		zsts[i] = filepath.Join(dir, fmt.Sprintf("conc-archive-%d.jsonl.zst", i))
+		if err := os.WriteFile(plain, payloads[i], 0o600); err != nil {
+			t.Fatalf("write fixture for copy %d: %v", i, err)
+		}
 		if _, _, err := compressSessionTranscriptZstLocked(plain, zsts[i], now, "tl1318-concurrent"); err != nil {
 			t.Fatalf("compress copy %d: %v", i, err)
 		}
-		if err := os.WriteFile(plain, payload, 0o600); err != nil {
-			t.Fatalf("restore fixture for copy %d: %v", i, err)
-		}
+	}
+	if err := os.WriteFile(plain, payloads[0], 0o600); err != nil {
+		t.Fatalf("restore fixture: %v", err)
 	}
 	start := make(chan struct{})
 	errs := make([]error, workers)
@@ -440,26 +449,58 @@ func TestSessionTranscriptZstMaterializeConcurrentTmpUnique(t *testing.T) {
 	}
 	close(start)
 	wg.Wait()
+	raced := 0
+	loserTmps := map[string]bool{}
 	for i, err := range errs {
-		if err != nil {
-			t.Fatalf("concurrent materializer %d: %v", i, err)
+		if err == nil {
+			continue
 		}
+		tmpName, isRace := zstRenameRaceLostTmp(err)
+		if !isRace {
+			t.Fatalf("concurrent materializer %d: non-rename failure (tmp mechanism broken, not an OS timing loss): %v", i, err)
+		}
+		loserTmps[tmpName] = true
+		raced++
+		if _, statErr := os.Stat(zsts[i]); statErr != nil {
+			t.Fatalf("rename-race loser %d must keep its archive on disk (lossless contract): %v", i, statErr)
+		}
+	}
+	if raced > 0 {
+		t.Logf("tl2137: %d/%d same-target renames lost the Windows replace race after the bounded retry (OS timing, not a tmp-mechanism defect); archives of the losers verified intact on disk", raced, workers)
 	}
 	got, err := os.ReadFile(plain)
 	if err != nil {
 		t.Fatalf("read final plaintext: %v", err)
 	}
-	if !bytes.Equal(got, payload) {
-		t.Fatalf("final plaintext diverged after %d concurrent materializations: got=%d want=%d", workers, len(got), len(payload))
+	matched := -1
+	for i, want := range payloads {
+		if bytes.Equal(got, want) {
+			matched = i
+			break
+		}
+	}
+	if matched < 0 {
+		t.Fatalf("final plaintext after %d concurrent materializations is not any worker's intact payload (interleave/truncation = tmp mechanism broken): got %d bytes, payload size %d", workers, len(got), len(payloads[0]))
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatalf("read dir: %v", err)
 	}
+	toleratedResidue := 0
 	for _, e := range entries {
 		if strings.Contains(e.Name(), ".materializing") {
-			t.Fatalf("stale materialization temp residue: %s", e.Name())
+			// 败者自己的 tmp：产品收尾 os.Remove 同样可能被杀软句柄顶住
+			// （与 rename 竞速同一 OS 时序族）——显式容忍并说明，不静默；
+			// 其余任何残件 = tmp 机制被破坏，硬红。
+			if loserTmps[e.Name()] {
+				toleratedResidue++
+				continue
+			}
+			t.Fatalf("stale materialization temp residue (not a rename loser's own tmp = tmp mechanism broken): %s", e.Name())
+		}
+		if strings.HasSuffix(e.Name(), ".damaged") {
+			t.Fatalf("archive moved aside as damaged during concurrent materialization (plain_bytes mismatch = tmp collision): %s", e.Name())
 		}
 	}
-	t.Logf("concurrent materialize: %d workers, final bytes=%d byte-equal=true, no tmp residue", workers, len(got))
+	t.Logf("concurrent materialize: %d workers, final bytes=%d (worker %d's intact payload), rename-race losers=%d (loser-tmp residue tolerated=%d), no unexpected tmp residue, no .damaged", workers, len(got), matched, raced, toleratedResidue)
 }
