@@ -272,7 +272,8 @@ console.log("\ntl1925 ③ model ref 3-tier labels");
     "Tier C3 preserves and resolves planner suffix",
   );
 
-  // Multi-connection ambiguity disambiguation
+  // Multi-connection same name — 20261209 用户拍板：trigger 恒纯模型名，
+  // 不再加 provider 前缀（消歧由下拉分组头与 tooltip 承载，见 :296 aria-label）。
   const dupCatalog: ModelInfo[] = [
     { ref: "ds-1/deepseek-v4", provider: "ds-1", providerLabel: "主号DS", displayName: "DS V4", model: "deepseek-v4", current: true },
     { ref: "ds-2/deepseek-v4", provider: "ds-2", providerLabel: "备号DS", displayName: "DS V4", model: "deepseek-v4", current: false },
@@ -280,8 +281,8 @@ console.log("\ntl1925 ③ model ref 3-tier labels");
   registerModelRefLabels(dupCatalog);
   eq(
     formatModelCompactTrigger("deepseek-v4", { currentModel: dupCatalog[0], catalog: dupCatalog }),
-    "主号DS/DS V4",
-    "Tier C3 automatically disambiguates when two connections share the same model display name",
+    "DS V4",
+    "Tier C3 trigger shows bare model name even when two connections share it (20261209 user decision)",
   );
 
   // ModelSwitcher component renders per-model displayName on trigger even when prop `label` is bare ID
