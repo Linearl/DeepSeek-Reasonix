@@ -282,6 +282,38 @@ func zstRoundTripPayload(t *testing.T, minSize int) []byte {
 	return buf.Bytes()
 }
 
+// zstWorkerPayload builds worker-indexed deterministic payloads for the
+// concurrent-materialize tests (tl2137): fixed-width formatting keeps every
+// worker's payload the same length, while the embedded worker index makes the
+// bytes distinct. 终态明文必须是「某一份完整 payload」：并发 tmp 写若发生
+// 交错/截断，产物字节不会匹配任何 worker 的 payload——同长度异内容把
+// 「tmp 机制被破坏」变成与改名时序无关的确定性红。
+func zstWorkerPayload(t *testing.T, worker int, minSize int, label string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	line := strings.Repeat(label+"-", 5)
+	for seq := 0; buf.Len() < minSize; seq++ {
+		fmt.Fprintf(&buf, "{\"w\":%02d,\"seq\":%07d,\"body\":\"%s\"}\n", worker, seq, line)
+	}
+	return buf.Bytes()
+}
+
+// zstRenameRaceLostTmp classifies err as exactly the Windows same-target
+// rename race (an *os.LinkError surfaced by os.Rename after the bounded retry
+// inside materialize exhausted) and reports the loser's own tmp basename.
+// MoveFileEx「替换已存在目标」非原子互斥，且实时杀软会对刚改名/刚关闭的
+// 文件短暂持句柄——满载下扫描延迟可以超过 3 次有界重试窗口（tl2130 R4 /
+// tl2137 定谳）。这是 OS 时序结果，不是 tmp 唯一性机制的破坏：机制破坏
+// （交错/截断/尺寸不符）走的是 mismatch / decode / CreateTemp 等其他错误
+// 形态，绝不允许落入本判定。
+func zstRenameRaceLostTmp(err error) (string, bool) {
+	var linkErr *os.LinkError
+	if errors.As(err, &linkErr) && linkErr.Old != "" {
+		return filepath.Base(linkErr.Old), true
+	}
+	return "", false
+}
+
 // 验收核心（tl1318）：压缩 → 物化 → 逐字节全等。旧
 // TestSessionEventsZstCompressRoundTripAndAppend 因 tl1227 读面退役 SKIP 后，
 // 「物化不丢字节」这条防线一直空缺（头部 bufio 预读吞正文正是从缺口里长出
@@ -325,31 +357,52 @@ func TestSessionEventLogZstMaterializeByteIdentity(t *testing.T) {
 	t.Logf("round-trip byte identity: payload=%d compressed=%d materialized=%d equal=true", before, after, len(got))
 }
 
-// 验收（并发物化互不截断，tl1318 medium）：N 个并发物化写同一明文目标。
-// 修复前共享固定 tmp 路径 + O_TRUNC（并发互相截断/顶住 rename）；修复后
-// 随机唯一名各写各的。用 8 份同内容归档消除「归档被第一个成功者删掉」的
-// 良性竞态，只钉 tmp 路径唯一性这一件事；终态明文必须与原字节全等、无
-// .materializing 残件。
+// 验收（并发物化互不截断，tl1318 medium；tl2137 断言去时序化）：N 个并发
+// 物化写同一明文目标。修复前共享固定 tmp 路径 + O_TRUNC（并发互相截断/
+// 顶住 rename）；修复后随机唯一名各写各的。
+//
+// tl2137 定谳（tl2130 R4 满载 FAIL，隔离 3/3 过）：8 个 rename 打同一目标
+// 时 Windows 的「替换已存在目标」非原子互斥 + 杀软对刚改名文件短暂持句柄，
+// 满载下产品侧 3 次有界重试（5/10/15ms）可能全部落空 → Access denied。旧
+// 断言「8 个 materialize 全部返回 nil」把这台机器的 OS 时序运气钉成了测试
+// 结果（tl2110 同族：竞速断言用例缺陷）——产品契约是**无损**（胜者发布
+// 完整 payload；败者干净退出、自己的归档原样留盘待下次物化清理），不是
+// 「全部必胜」。本测试改为钉机制不变量（与改名时序无关）：
+//   - 任何非 rename 类错误（尺寸不符/解码/建临时文件）= tmp 机制被破坏，
+//     硬红；归档被旁移 .damaged 同理；
+//   - rename 竞速败者：显式 t.Logf 说明（不静默），且其归档必须原样在盘
+//     （无损契约）；
+//   - 终态明文必须与 8 份 payload 之一逐字节全等——8 份归档同长度异内容
+//     （per-worker 印记），任何交错/截断产物都不可能匹配其中任何一份；
+//   - 无 .materializing 残件（仅例外：rename 败者自己的 tmp 收尾清理被
+//     杀软句柄顶住——与竞速同一 OS 时序族，显式计数说明，不静默）。
+//
+// 8 份归档仍是 per-worker 独立路径（消除「归档被第一个成功者删掉」的良性
+// 竞态），异内容使终态完备性可判定。同目录并发写的红色回归力保留：注入
+// pre-tl1318 固定共享 tmp 后，交错/尺寸不符必然落进硬红通道（tl2137 验收③）。
 func TestSessionEventLogZstMaterializeConcurrentTmpUnique(t *testing.T) {
 	dir := t.TempDir()
 	plain := filepath.Join(dir, "conc.events.jsonl")
-	payload := zstRoundTripPayload(t, 5<<20)
-	if err := os.WriteFile(plain, payload, 0o600); err != nil {
-		t.Fatalf("write fixture: %v", err)
-	}
 	const workers = 8
+	payloads := make([][]byte, workers)
+	for i := range payloads {
+		payloads[i] = zstWorkerPayload(t, i, 5<<20, "tl2137-conc-events")
+	}
 	zsts := make([]string, workers)
 	for i := 0; i < workers; i++ {
 		zsts[i] = filepath.Join(dir, fmt.Sprintf("conc-archive-%d.zst", i))
+		if err := os.WriteFile(plain, payloads[i], 0o600); err != nil {
+			t.Fatalf("write fixture for copy %d: %v", i, err)
+		}
 		if _, _, err := compressSessionEventLogZstLocked(plain, zsts[i], "tl1318-concurrent"); err != nil {
 			t.Fatalf("compress copy %d: %v", i, err)
 		}
-		if err := os.WriteFile(plain, payload, 0o600); err != nil {
-			t.Fatalf("restore fixture for copy %d: %v", i, err)
-		}
 	}
-	// plain 已被最后一次 restore 放回：物化目标态由并发原子改名互相覆盖，
-	// 任意改名次序下终态内容都必须一致。
+	// plain 放回第 0 份 payload：任意改名次序下终态都是「某一份完整
+	// payload」（含全败时保持原样的极端态——也必须无损）。
+	if err := os.WriteFile(plain, payloads[0], 0o600); err != nil {
+		t.Fatalf("restore fixture: %v", err)
+	}
 	start := make(chan struct{})
 	errs := make([]error, workers)
 	var wg sync.WaitGroup
@@ -363,26 +416,61 @@ func TestSessionEventLogZstMaterializeConcurrentTmpUnique(t *testing.T) {
 	}
 	close(start)
 	wg.Wait()
+	raced := 0
+	loserTmps := map[string]bool{}
 	for i, err := range errs {
-		if err != nil {
-			t.Fatalf("concurrent materializer %d: %v", i, err)
+		if err == nil {
+			continue
 		}
+		tmpName, isRace := zstRenameRaceLostTmp(err)
+		if !isRace {
+			t.Fatalf("concurrent materializer %d: non-rename failure (tmp mechanism broken, not an OS timing loss): %v", i, err)
+		}
+		loserTmps[tmpName] = true
+		raced++
+		// 失败方自己的归档必须原样留盘——无损红线：rename 竞速失败只允许
+		// 「本次没物化成」，绝不允许消费掉归档。
+		if _, statErr := os.Stat(zsts[i]); statErr != nil {
+			t.Fatalf("rename-race loser %d must keep its archive on disk (lossless contract): %v", i, statErr)
+		}
+	}
+	if raced > 0 {
+		// tl2137 纪律：环境性时序败北显式说明，不得静默。
+		t.Logf("tl2137: %d/%d same-target renames lost the Windows replace race after the bounded retry (OS timing, not a tmp-mechanism defect); archives of the losers verified intact on disk", raced, workers)
 	}
 	got, err := os.ReadFile(plain)
 	if err != nil {
 		t.Fatalf("read final plaintext: %v", err)
 	}
-	if !bytes.Equal(got, payload) {
-		t.Fatalf("final plaintext diverged after %d concurrent materializations: got=%d want=%d", workers, len(got), len(payload))
+	matched := -1
+	for i, want := range payloads {
+		if bytes.Equal(got, want) {
+			matched = i
+			break
+		}
+	}
+	if matched < 0 {
+		t.Fatalf("final plaintext after %d concurrent materializations is not any worker's intact payload (interleave/truncation = tmp mechanism broken): got %d bytes, payload size %d", workers, len(got), len(payloads[0]))
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatalf("read dir: %v", err)
 	}
+	toleratedResidue := 0
 	for _, e := range entries {
 		if strings.Contains(e.Name(), ".materializing") {
-			t.Fatalf("stale materialization temp residue: %s", e.Name())
+			// 败者自己的 tmp：产品收尾 os.Remove 同样可能被杀软句柄顶住
+			// （与 rename 竞速同一 OS 时序族）——显式容忍并说明，不静默；
+			// 其余任何残件 = tmp 机制被破坏，硬红。
+			if loserTmps[e.Name()] {
+				toleratedResidue++
+				continue
+			}
+			t.Fatalf("stale materialization temp residue (not a rename loser's own tmp = tmp mechanism broken): %s", e.Name())
+		}
+		if strings.HasSuffix(e.Name(), ".damaged") {
+			t.Fatalf("archive moved aside as damaged during concurrent materialization (plain_bytes mismatch = tmp collision): %s", e.Name())
 		}
 	}
-	t.Logf("concurrent materialize: %d workers, final bytes=%d byte-equal=true, no tmp residue", workers, len(got))
+	t.Logf("concurrent materialize: %d workers, final bytes=%d (worker %d's intact payload), rename-race losers=%d (loser-tmp residue tolerated=%d), no unexpected tmp residue, no .damaged", workers, len(got), matched, raced, toleratedResidue)
 }
