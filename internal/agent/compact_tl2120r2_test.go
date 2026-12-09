@@ -140,7 +140,7 @@ func TestChunkedFoldPipelineLadderSegmentCount(t *testing.T) {
 func TestFragmentTruncationRetriesAtDoubledBudgetAndRoundSurvives(t *testing.T) {
 	const window = 1_000_000
 	prov := &saturationStubProvider{window: window, maxOutput: 32768, script: []saturationReply{
-		{promptTokens: 300_000, finish: "length"}, // frag1 首发：非饱和截断（300K ≪ 窗−budget/2）
+		{promptTokens: 300_000, finish: "length"},                // frag1 首发：非饱和截断（300K ≪ 窗−budget/2）
 		{promptTokens: 300_000, text: "- goal: fragment digest"}, // frag1 双倍预算重试：落
 		{promptTokens: 100_000, text: "- goal: fragment digest"},
 	}}
@@ -179,8 +179,8 @@ func TestFragmentTruncationRetriesAtDoubledBudgetAndRoundSurvives(t *testing.T) 
 func TestFragmentDoubleTruncationHalfSplitsAndRoundSurvives(t *testing.T) {
 	const window = 1_000_000
 	prov := &saturationStubProvider{window: window, maxOutput: 32768, script: []saturationReply{
-		{promptTokens: 300_000, finish: "length"}, // frag1 首发
-		{promptTokens: 300_000, finish: "length"}, // frag1 双倍预算重试仍截断
+		{promptTokens: 300_000, finish: "length"},                // frag1 首发
+		{promptTokens: 300_000, finish: "length"},                // frag1 双倍预算重试仍截断
 		{promptTokens: 100_000, text: "- goal: fragment digest"}, // 之后全落（含左右子段）
 	}}
 	a := segmentAgent(t, prov, NewSession("sys"), window)

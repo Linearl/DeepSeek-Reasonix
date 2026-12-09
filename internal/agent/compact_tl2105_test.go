@@ -32,8 +32,8 @@ import (
 // finish with text = a normal success; finish "length" reproduces the incident
 // shape (usage arrives, the digest was cut at the provider's output cap).
 type saturationStubProvider struct {
-	mu       sync.Mutex
-	window   int
+	mu     sync.Mutex
+	window int
 	// maxOutput 是策略声明的输出上限；0 = 旧默认 8192。tl2120 r2：admission
 	// 层会把请求 MaxTokens 钳到这个声明值（output_budget.go admitOutputBudget
 	// WithReserve 的 policy.MaxOutputTokens 分支），双倍预算重试要真正以 16384
@@ -78,11 +78,11 @@ func (p *saturationStubProvider) Stream(_ context.Context, req provider.Request)
 	ch := make(chan provider.Chunk, 3)
 	if reply.finish != "" {
 		ch <- provider.Chunk{Type: provider.ChunkUsage, Usage: &provider.Usage{
-			PromptTokens:    reply.promptTokens,
+			PromptTokens:     reply.promptTokens,
 			CompletionTokens: 8192,
-			TotalTokens:     reply.promptTokens + 8192,
-			FinishReason:    reply.finish,
-			RequestCount:    1,
+			TotalTokens:      reply.promptTokens + 8192,
+			FinishReason:     reply.finish,
+			RequestCount:     1,
 		}}
 		ch <- provider.Chunk{Type: provider.ChunkDone}
 		close(ch)
@@ -219,11 +219,15 @@ func TestSaturationFingerprintRoutesLatchedPassToChunked(t *testing.T) {
 		if n := fragmentRequestCount(prov.recorded()); n == 0 {
 			t.Fatal("no fragment requests: the saturated-regime fold must enter the chunked ladder directly")
 		}
-		// 单发 rung = 携带整个 fold（现场 ≈3.2MB wire 体）的那个请求；分片与
-		// merge 都在 digest 上限量级。任何超过 1MB 的请求都说明单发 rung 跑了。
+		// 单发 rung = 携带整个 fold 的那个请求。tl2120 r2 前按字节阈值判
+		// （分片都在 digest 上限量级）；ladder 接管修复后粗段合法超 1MB
+		// （439K tokens 段 ≈1.76MB wire），改按指令形态判别：tl2120 r2 起
+		// fragment/merge 请求只携带各自模板、不再叠单发基底
+		// （compact_tl2120r2_test.go 形态钉）——任何带单发 lead 的请求都是
+		// 单发 rung 上了线。
 		for _, req := range prov.recorded() {
-			if segmentRequestBytes(req) > 1_000_000 {
-				t.Fatalf("a single-rung-sized request rode the wire: %d bytes", segmentRequestBytes(req))
+			if requestContains(req, "Compact the preceding conversation prefix") {
+				t.Fatal("the single rung rode the wire: a request carries the single-send briefing instruction")
 			}
 		}
 		if r := a.sess.compactionState.LastReceipt; r == nil || r.Status != "applied" {
