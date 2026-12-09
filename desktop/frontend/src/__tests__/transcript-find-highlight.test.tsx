@@ -149,7 +149,7 @@ function countGroupChatMarks(text: string, query: string): string[] {
   const flashBlock: TimelineBlock = {
     key: "b-flash",
     phase: "completed",
-    rows,
+    rows: rows as TimelineBlock["rows"],
     contentRevision: 1,
     measurementRevision: "1",
   };
