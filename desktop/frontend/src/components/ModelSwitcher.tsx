@@ -142,8 +142,8 @@ export function ModelSwitcher({
     ? models.find((m) => m.current) ?? labelMatches[0] ?? null
     : labelMatches.find((m) => m.current) ?? labelMatches[0] ?? models.find((m) => m.current) ?? null;
   // tl1925 C3: resolve per-model displayName via currentModel/registry even
-  // when Go sends bare entry.Model, disambiguate only on multi-connection
-  // collision, and never duplicate the connection label in the tooltip.
+  // when Go sends bare entry.Model. 20261209 拍板：trigger 恒纯模型名
+  // （无 provider 前缀），tooltip 仍全名（不重复连接标签）。
   const triggerModelLabel = formatModelCompactTrigger(label, { currentModel, catalog: models });
   // tl1975: while a pick is in flight, describe the resolved (just-clicked)
   // model in the tooltip instead of chimera-ing the stale label prop with the

@@ -175,30 +175,14 @@ function splitPlannerSuffix(label: string): { main: string; planner: string } {
   };
 }
 
-function providerCountForShortName(
-  shortName: string,
-  catalog?: readonly ModelRefLabelInput[],
-): number {
-  if (catalog && catalog.length > 0) {
-    const providers = new Set<string>();
-    for (const item of catalog) {
-      const ref = item.ref?.trim() ?? "";
-      const parsed = ref ? parseModelRef(ref) : { provider: item.provider?.trim() ?? "", model: item.model?.trim() ?? "" };
-      const provider = item.provider?.trim() || parsed.provider;
-      const candidateShort = item.displayName?.trim() || (ref ? formatModelNameOnly(ref) : item.model?.trim() || parsed.model);
-      if (provider && candidateShort === shortName) providers.add(provider);
-    }
-    return providers.size;
-  }
-  return shortNameProviders.get(shortName)?.size ?? 0;
-}
-
 /**
  * Tier C3 — Compact trigger form for `ModelSwitcher` and collapsed `ModelPicker`.
  * Resolves per-model `displayName` even when the trigger receives a bare
- * `entry.Model` (tl1925 I3-1), preserves `" + planner X"` suffixes, and
- * automatically adds `{connectionLabel}/` only when the same model name exists
- * across multiple configured connections.
+ * `entry.Model` (tl1925 I3-1), preserves `" + planner X"` suffixes.
+ *
+ * 20261209 用户拍板：trigger **恒只显示模型名**，不再按同名多连接加
+ * `{connectionLabel}/` 前缀（推翻 tl1925 C3 自动消歧呈现）。消歧信息由
+ * 下拉分组头（Tier C2）与 trigger tooltip（formatModelTriggerTooltip）承载。
  */
 export function formatModelCompactTrigger(
   refOrLabel: string,
@@ -214,38 +198,21 @@ export function formatModelCompactTrigger(
       (cur.model && cur.model.trim() === main)
     ),
   );
-  let provider = "";
-  let providerLabel = "";
   let shortName = "";
   if (curMatches && cur) {
     const ref = cur.ref?.trim() || main;
-    const parsed = parseModelRef(ref);
-    provider = cur.provider?.trim() || parsed.provider;
-    providerLabel = cur.providerLabel?.trim() || (provider ? providerConnectionLabel(provider) : "");
     shortName = cur.displayName?.trim() || formatModelNameOnly(ref);
   } else {
     const parsed = parseModelRef(main);
     if (parsed.provider) {
-      provider = parsed.provider;
-      providerLabel = providerConnectionLabel(provider);
       shortName = formatModelNameOnly(main);
     } else {
       const uniqueRef = bareModelToUniqueRef.get(main);
-      if (uniqueRef) {
-        const up = parseModelRef(uniqueRef);
-        provider = up.provider;
-        providerLabel = provider ? providerConnectionLabel(provider) : "";
-        shortName = formatModelNameOnly(uniqueRef);
-      } else {
-        shortName = formatModelNameOnly(main);
-      }
+      shortName = formatModelNameOnly(uniqueRef ?? main);
     }
   }
-  const needsDisambiguation =
-    options?.disambiguate !== false &&
-    Boolean(providerLabel) &&
-    providerCountForShortName(shortName, options?.catalog) > 1;
-  const mainFormatted = needsDisambiguation ? `${providerLabel}/${shortName}` : shortName;
+  // 20261209 用户拍板：恒纯模型名（无 provider 前缀）——见函数 doc。
+  const mainFormatted = shortName;
   if (!planner) return mainFormatted;
   return `${mainFormatted}${PLANNER_SEPARATOR}${formatModelNameOnly(planner)}`;
 }
