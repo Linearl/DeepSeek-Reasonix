@@ -62,7 +62,8 @@ func fullFoldProjection(visible []provider.Message, start int, foldRatio float64
 		plan.foldMask[i] = true
 	}
 	// buildVisibleCompressionProjection 自己包 formatSummaryMessage，这里传裸文本。
-	return buildVisibleCompressionProjection(visible, plan, summary)
+	out, _ := buildVisibleCompressionProjection(visible, plan, summary, -1)
+	return out
 }
 
 // partialFoldProjection 是 tl1397 小段增量压缩的形态模型：保头 [0:k]

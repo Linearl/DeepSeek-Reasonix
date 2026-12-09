@@ -466,7 +466,7 @@ func TestProviderRequestsNeverUploadToolRawContent(t *testing.T) {
 	if strings.Contains(string(b), rawSentinel) || !strings.Contains(string(b), "bounded") {
 		t.Fatalf("summary request leaked RawContent: %s", b)
 	}
-	projected := buildVisibleCompressionProjection(msgs, visibleCompressionPlan{foldMask: make([]bool, len(msgs)), firstFold: -1}, "")
+	projected, _ := buildVisibleCompressionProjection(msgs, visibleCompressionPlan{foldMask: make([]bool, len(msgs)), firstFold: -1}, "", -1)
 	b, _ = json.Marshal(projected)
 	if strings.Contains(string(b), rawSentinel) || !strings.Contains(string(b), "bounded") {
 		t.Fatalf("projection leaked RawContent: %s", b)

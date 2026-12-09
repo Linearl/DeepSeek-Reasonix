@@ -94,10 +94,16 @@ func (a *Agent) rebaseFoldInstallForCommit(in foldProjectionInstall) foldProject
 func (a *Agent) commitAndAnnounceFoldInstall(in foldProjectionInstall) (CompactionOutcome, error) {
 	in = a.rebaseFoldInstallForCommit(in)
 	tele := in.tele
+	// tl2152: ONE construction, two destinations — the canonical-authority copy
+	// and the sidecar body's embedded copy are the same message (built after
+	// the rebase, so the coverage metadata carries the commit-time covered).
+	// The commit tail appends it to canonical strictly after the sidecar
+	// persist lands.
+	summaryMsg := formatSummaryMessageCovered(SummaryKindFull, in.summary, in.covered)
 	// The projection body freezes only prefix + digest + kept messages; the
 	// verbatim tail splices live from canonical[start:] so tail-side rewrites
 	// (rewind truncation, snips) stay visible without rebuilding the fold.
-	projMsgs := checkpointProjectionMessages(in.msgs, in.head, in.kept, in.summary)
+	projMsgs := checkpointProjectionMessages(in.msgs, in.head, in.kept, summaryMsg)
 	if len(in.bodySuffix) > 0 {
 		projMsgs = append(projMsgs, projectionMessagesPreservingPinnedContext(in.bodySuffix)...)
 	}
@@ -118,6 +124,7 @@ func (a *Agent) commitAndAnnounceFoldInstall(in foldProjectionInstall) (Compacti
 		generation: in.startGeneration, activeTurn: in.activeTurn, trigger: in.trigger,
 		summary: in.summary, inputHash: in.viewInputHash, outputHash: viewOutputHash,
 		sourceTokens: in.sourceTokens, projectionTokens: projTokens, covered: in.covered,
+		canonicalSummary: &summaryMsg,
 	})
 	if err != nil {
 		// 任务 867: the automatic path never recorded a stale CAS rejection —

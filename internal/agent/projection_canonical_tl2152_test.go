@@ -16,10 +16,15 @@ package agent
 //	        写入（注意项④）。
 
 import (
+	"context"
+	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"reasonix/internal/event"
 	"reasonix/internal/provider"
+	"reasonix/internal/tool"
 )
 
 // 格式层①：covered 行写入与解析往返；legacy 两参形态零新增行（逐字节同旧）。
@@ -111,5 +116,179 @@ func TestTl2152IdentityJudgeNeedsBothHalves(t *testing.T) {
 	}
 	if !canonicalSummaryIdentity(formatSummaryMessageCovered(SummaryKindFull, "d", 5)) {
 		t.Fatal("Origin==host AND 摘要身份 must satisfy the judge")
+	}
+}
+
+// tl2152DirectCommit 在快照 comparands 上构造一次 CAS 安装（压缩 pass 终点
+// commitSummaryProjection 形态，CAS 是纯对账面不跑摘要请求）。
+func tl2152DirectCommit(t *testing.T, a *Agent, snapCanonical []provider.Message, snapVersion uint64, summaryMsg provider.Message, covered int) (CompactionState, error) {
+	t.Helper()
+	projected := append([]provider.Message(nil), snapCanonical[0:1]...)
+	projected = append(projected, summaryMsg)
+	a.sess.compactionMu.Lock()
+	projectionVersion := a.sess.compactionState.Projection.ProjectionVersion
+	generation := a.sess.compactionState.Generation
+	a.sess.compactionMu.Unlock()
+	return a.commitSummaryProjection(summaryProjectionCommit{
+		canonical: snapCanonical, projected: projected,
+		transcriptVersion: snapVersion, projectionVersion: projectionVersion,
+		generation: generation, trigger: CompactionTriggerManual,
+		summary: unwrapSummaryText(summaryMsg), covered: covered,
+		canonicalSummary: &summaryMsg,
+	})
+}
+
+func tl2152Fixture(t *testing.T, path string) (*Agent, []provider.Message, uint64) {
+	t.Helper()
+	sess := NewSession("sys")
+	sess.Add(userTurn("old request one"))
+	sess.Add(assistantTurn("old answer one"))
+	sess.Add(userTurn("live request"))
+	msgs, version := sess.snapshotMessagesVersion()
+	a := New(nil, tool.NewRegistry(), sess, Options{
+		SessionPath: path, WorkspaceID: "ws", ModelRef: "p/m",
+	}, event.Discard)
+	return a, msgs, version
+}
+
+// 写入侧①（破坏即红①·正）：全量压缩 commit 尾追加 canonical——commit 成功、
+// canonical 尾部出现身份判据成立的摘要、covered 前缀哈希不受追加影响
+// （sidecar 字节口径零变化）、第二次 commit 在含摘要 canonical 上照常成功
+// （「写摘要后连续两次压缩 commit 成功」验收）。旧前提失效形态=实现改成
+// 先 append，则同次 commit 即 errCompressStaleContext 压缩全失败——反证由
+// TestTl2152AppendBeforeCommitFailsCAS 立红。
+func TestTl2152CanonicalAppendAfterCommit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session.jsonl")
+	a, msgs, version := tl2152Fixture(t, path)
+	summaryMsg := formatSummaryMessageCovered(SummaryKindFull, "digest one", len(msgs))
+	state, err := tl2152DirectCommit(t, a, msgs, version, summaryMsg, len(msgs))
+	if err != nil {
+		t.Fatalf("first commit: %v", err)
+	}
+	canonical, _ := a.sess.conversation.snapshotMessagesVersion()
+	if len(canonical) != len(msgs)+1 {
+		t.Fatalf("canonical len after commit = %d, want %d (尾部追加恰一条)", len(canonical), len(msgs)+1)
+	}
+	appended := canonical[len(canonical)-1]
+	if !canonicalSummaryIdentity(appended) {
+		t.Fatalf("canonical tail must be the summary (Origin==host AND 摘要身份), got role=%q origin=%q", appended.Role, appended.Origin)
+	}
+	// sidecar 字节口径零变化：state 封的前缀哈希只盖 canonical[:covered]，
+	// 追加在 covered 之外——对追加后 canonical 重算前缀哈希必须与 state 一致。
+	if state.Projection.CoveredPrefixHash != coveredPrefixHash(canonical, state.Projection.CoveredCount) {
+		t.Fatal("append must not disturb the sealed covered-prefix hash (CoveredPrefixHash 口径零变化)")
+	}
+	if !projectionValid(state, canonical) {
+		t.Fatal("installed state must stay valid against the appended canonical")
+	}
+	// 同对象两目的地：侧车体内嵌副本与 canonical 追加副本逐字节相等。
+	bodyCopy := state.Projection.Messages[len(state.Projection.Messages)-1]
+	if bodyCopy.Content != appended.Content || bodyCopy.Origin != appended.Origin || bodyCopy.Role != appended.Role {
+		t.Fatal("sidecar body copy and canonical copy must be byte-identical (按键去重的同键前提)")
+	}
+	// 第二次 commit：新快照（含追加摘要）上照常 CAS 成功。
+	msgs2, version2 := a.sess.conversation.snapshotMessagesVersion()
+	summaryMsg2 := formatSummaryMessageCovered(SummaryKindFull, "digest two", len(msgs2))
+	if _, err := tl2152DirectCommit(t, a, msgs2, version2, summaryMsg2, len(msgs2)); err != nil {
+		t.Fatalf("second commit over the appended canonical: %v", err)
+	}
+}
+
+// 写入侧②（破坏即红①·反·旧前提失效形态立红）：先 append 后 commit 的次序
+// 撞 CAS len 检查 → errCompressStaleContext。这是时序约束（append 晚于
+// commit，compact_commit.go 硬伤①）的机制证据：实现若把追加挪到 commit 前，
+// 本用例描述的失败就是生产形态。
+func TestTl2152AppendBeforeCommitFailsCAS(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session.jsonl")
+	a, msgs, version := tl2152Fixture(t, path)
+	// 模拟「先 append」：在 commit 前把摘要写进 live canonical。
+	a.sess.conversation.Add(formatSummaryMessageCovered(SummaryKindFull, "early digest", len(msgs)))
+	_, err := tl2152DirectCommit(t, a, msgs, version, formatSummaryMessageCovered(SummaryKindFull, "early digest", len(msgs)), len(msgs))
+	if !errors.Is(err, errCompressStaleContext) {
+		t.Fatalf("append-before-commit must fail the CAS with errCompressStaleContext, got %v", err)
+	}
+}
+
+// 写入侧③（注意项④·只全量不局部）：canonicalSummary=nil（ranges 局部道）
+// 零 canonical 追加——局部摘要照旧只写侧车，ranges 笔记 #n 坐标零漂移。
+func TestTl2152RangesLaneWritesNoCanonicalSummary(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session.jsonl")
+	a, msgs, version := tl2152Fixture(t, path)
+	projected := append([]provider.Message(nil), msgs[0:1]...)
+	projected = append(projected, formatSummaryMessage(SummaryKindRange, "segment note"))
+	a.sess.compactionMu.Lock()
+	projectionVersion := a.sess.compactionState.Projection.ProjectionVersion
+	generation := a.sess.compactionState.Generation
+	a.sess.compactionMu.Unlock()
+	if _, err := a.commitSummaryProjection(summaryProjectionCommit{
+		canonical: msgs, projected: projected,
+		transcriptVersion: version, projectionVersion: projectionVersion,
+		generation: generation, trigger: CompactionTriggerModelRanges,
+		summary: "segment note", covered: len(msgs),
+	}); err != nil {
+		t.Fatalf("ranges commit: %v", err)
+	}
+	canonical, _ := a.sess.conversation.snapshotMessagesVersion()
+	if len(canonical) != len(msgs) {
+		t.Fatalf("ranges lane must not append to canonical: len = %d, want %d", len(canonical), len(msgs))
+	}
+	for _, m := range canonical {
+		if isCompactionSummary(m) {
+			t.Fatal("ranges lane must leave the canonical free of summary messages (局部摘要只在侧车)")
+		}
+	}
+}
+
+// 写入侧④（E2E 走真实安装道）：CompactNow → installFoldProjection →
+// commitSummaryProjection 尾追加——canonical 尾部出现摘要、侧车体与 canonical
+// 副本逐字节相等、covered 元数据行随行落盘。
+func TestTl2152CompactNowAppendsSummaryToCanonical(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session.jsonl")
+	prov := &fakeProvider{reply: "digest of the folded history"}
+	sess := &Session{Messages: []provider.Message{
+		{Role: provider.RoleSystem, Content: "sys"},
+		{Role: provider.RoleUser, Content: "task"},
+		{Role: provider.RoleAssistant, Content: strings.Repeat("work line\n", 800)},
+		{Role: provider.RoleUser, Content: "continue"},
+		{Role: provider.RoleAssistant, Content: strings.Repeat("more work\n", 800)},
+		{Role: provider.RoleUser, Content: "tail"},
+		{Role: provider.RoleAssistant, Content: "ok"},
+	}}
+	a := New(prov, tool.NewRegistry(), sess, Options{
+		ContextWindow: 20_000, CompactRatio: 0.5, RecentKeep: 2,
+		SessionPath: path, WorkspaceID: "ws", ModelRef: "p/m",
+	}, event.Discard)
+	if err := a.CompactNow(context.Background(), ""); err != nil {
+		t.Fatalf("CompactNow: %v", err)
+	}
+	canonical, _ := a.sess.conversation.snapshotMessagesVersion()
+	var appended []provider.Message
+	for _, m := range canonical {
+		if canonicalSummaryIdentity(m) {
+			appended = append(appended, m)
+		}
+	}
+	if len(appended) != 1 {
+		t.Fatalf("canonical must carry exactly one summary after the fold, got %d", len(appended))
+	}
+	if canonical[len(canonical)-1].Content != appended[0].Content {
+		t.Fatal("the summary must be the canonical TAIL message (B 方案尾部追加)")
+	}
+	covered := a.sess.compactionState.Projection.CoveredCount
+	if got := summaryCoveredOf(appended[0]); got != covered {
+		t.Fatalf("canonical summary coverage metadata = %d, want commit covered %d", got, covered)
+	}
+	body := a.sess.compactionState.Projection.Messages
+	found := false
+	for _, m := range body {
+		if isCompactionSummary(m) && m.Content == appended[0].Content {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("sidecar body must embed the byte-identical summary copy")
+	}
+	if !projectionValid(a.sess.compactionState, canonical) {
+		t.Fatal("installed state must stay valid against the appended canonical")
 	}
 }

@@ -530,13 +530,13 @@ func TestTl2128WritersStampCorrectKinds(t *testing.T) {
 	for i := 1; i < len(visible); i++ {
 		fullPlan.foldMask[i] = true
 	}
-	out := buildVisibleCompressionProjection(visible, fullPlan, "digest")
+	out, _ := buildVisibleCompressionProjection(visible, fullPlan, "digest", -1)
 	if got := explicitSummaryKind(out[1]); got != SummaryKindFull {
 		t.Fatalf("head-anchored fold must label full, got %q", got)
 	}
 	midPlan := visibleCompressionPlan{foldMask: make([]bool, len(visible)), firstFold: 2}
 	midPlan.foldMask[2], midPlan.foldMask[3] = true, true
-	midOut := buildVisibleCompressionProjection(visible, midPlan, "digest")
+	midOut, _ := buildVisibleCompressionProjection(visible, midPlan, "digest", -1)
 	if got := explicitSummaryKind(midOut[2]); got != SummaryKindRange {
 		t.Fatalf("mid-view fold (retained raw in front) must label range, got %q", got)
 	}
