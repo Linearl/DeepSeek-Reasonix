@@ -49,6 +49,21 @@ const (
 // and new summaries alike.
 const summaryKindMarkerPrefix = "compaction-summary-kind:"
 
+// summaryMetadataLinePrefix (tl2152) is the shared family prefix of every
+// self-describing metadata line inside the summary wrapper (tl2128 kind line,
+// tl2152 coverage line). unwrapSummaryText drops the whole family before the
+// lead header, so future metadata lines cannot corrupt raw-text extraction.
+const summaryMetadataLinePrefix = "compaction-summary-"
+
+// canonicalSummaryIdentity is the tl2152 摘要判据 for canonical-side summary
+// messages: Origin==host AND 摘要身份成立（isCompactionSummary 前缀 + 包装
+// 闭合 + 内容完整）。不能单用 Origin（host 盖所有宿主注入——memory 块、
+// context-state 快照等会误判），也不能只靠文本前缀（tl2130 前缀被改写失守
+// 现案）——两条同时成立才认。入口：canonical 恢复道、导出过滤。
+func canonicalSummaryIdentity(m provider.Message) bool {
+	return m.Origin == provider.MessageOriginHost && summaryBookmarkWellFormed(m)
+}
+
 func summaryKindLine(kind string) string {
 	return summaryKindMarkerPrefix + " " + kind
 }
@@ -192,8 +207,9 @@ func summaryBookmarkChain(body []provider.Message) (chain []int, anchor int, ok 
 // formatSummaryMessage call wrapped) from a wrapped summary message, so the
 // recovered projection's SummaryHash keeps the established
 // summaryContentHash(raw) semantics. The wrapper is
-// open + "\n" + [kind line + "\n"] + lead + summary + "\n" + close; the lead
-// line is the formatSummaryMessage header ending in ':'.
+// open + "\n" + [kind line + "\n"] + [covered line + "\n" (tl2152)] +
+// lead + summary + "\n" + close; the lead line is the formatSummaryMessage
+// header ending in ':'.
 func unwrapSummaryText(m provider.Message) string {
 	if !isCompactionSummary(m) {
 		return ""
@@ -210,9 +226,15 @@ func unwrapSummaryText(m provider.Message) string {
 	}
 	inner := rest[:close]
 	inner = strings.TrimRight(inner, "\n")
-	// Drop the marker line when present.
-	if _, kind, ok := strings.Cut(inner, "\n"); ok && strings.HasPrefix(strings.TrimSpace(inner), summaryKindMarkerPrefix) {
-		inner = kind
+	// Drop the self-describing metadata lines when present (tl2128 kind line,
+	// tl2152 coverage line): every line sharing the "compaction-summary-"
+	// marker family before the lead header is metadata, never digest text.
+	for {
+		line, remainder, ok := strings.Cut(inner, "\n")
+		if !ok || !strings.HasPrefix(strings.TrimSpace(line), summaryMetadataLinePrefix) {
+			break
+		}
+		inner = remainder
 	}
 	// Drop the lead header line.
 	if _, body, ok := strings.Cut(inner, "\n"); ok && strings.Contains(inner, "Summary of earlier conversation") {

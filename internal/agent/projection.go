@@ -1667,14 +1667,70 @@ func coalesceProjectionUserRuns(msgs []provider.Message) []provider.Message {
 // so the isCompactionSummary prefix match and every legacy reader stay
 // byte-compatible; kind-less messages keep the structural fallback judge.
 func formatSummaryMessage(kind, summary string) provider.Message {
+	return formatSummaryMessageCovered(kind, summary, -1)
+}
+
+// summaryCoveredMarkerPrefix (tl2152 摘要持久化权威迁移) names the coverage
+// metadata line of a canonical-authority summary: the canonical message count
+// the digest represents (summaryProjectionCommit.covered at write time). It
+// sits after the kind line, before the lead header — another self-describing
+// text line inside the wrapper (the tl2128 kind-line pattern: 不触 schema，
+// 哈希口径不变), so canonical alone carries every number projection recovery
+// used to read from the sidecar. The ranges lane (compact_ranges) never adds
+// it — 局部摘要照旧只写侧车（注意项④）.
+const summaryCoveredMarkerPrefix = "compaction-summary-covered:"
+
+func summaryCoveredLine(covered int) string {
+	return fmt.Sprintf("%s %d", summaryCoveredMarkerPrefix, covered)
+}
+
+// summaryCoveredOf parses the coverage metadata line of a wrapped summary
+// message. 0 = absent or invalid (tl2128-era wrappers) — the caller falls back
+// to the lane that does not need it (bookmark recovery). Parsing stops at the
+// first non-metadata line after the open tag, so digest text quoting the
+// marker can never be read as coverage.
+func summaryCoveredOf(m provider.Message) int {
+	if !isCompactionSummary(m) {
+		return 0
+	}
+	for _, line := range strings.Split(m.Content, "\n") {
+		line = strings.TrimSpace(line)
+		if line == summaryTagOpen {
+			continue
+		}
+		if covered, ok := strings.CutPrefix(line, summaryCoveredMarkerPrefix); ok {
+			n, err := strconv.Atoi(strings.TrimSpace(covered))
+			if err != nil || n <= 0 {
+				return 0
+			}
+			return n
+		}
+		if !strings.HasPrefix(line, summaryMetadataLinePrefix) {
+			return 0
+		}
+	}
+	return 0
+}
+
+// formatSummaryMessageCovered is the wrapper builder behind both writers.
+// covered >= 0 adds the tl2152 coverage metadata line (the canonical-authority
+// full-compression summaries); covered < 0 reproduces formatSummaryMessage
+// byte-for-byte. The tl2152 write path constructs the message ONCE and embeds
+// the same object in the sidecar body and the canonical transcript, so the two
+// copies stay byte-identical and the wire dedup matches keys (硬伤② 对策).
+func formatSummaryMessageCovered(kind, summary string, covered int) provider.Message {
 	marker := ""
 	if kind == SummaryKindFull || kind == SummaryKindRange {
 		marker = summaryKindLine(kind) + "\n"
 	}
+	coverage := ""
+	if covered >= 0 {
+		coverage = summaryCoveredLine(covered) + "\n"
+	}
 	return provider.Message{
 		Role: provider.RoleUser, Origin: provider.MessageOriginHost,
 		Content: summaryTagOpen + "\n" +
-			marker +
+			marker + coverage +
 			"Summary of earlier conversation (older messages were compacted to save context):\n" +
 			summary + "\n" +
 			summaryTagClose,
