@@ -3905,6 +3905,12 @@ a[href] {
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
 }
+/* tl2146: host 注入块卡下时间戳——复用 .notice-line__time（与 NoticeCard 同位
+   同款）；容器自身 padding:0，这里补 8px 右缘与折叠条/展开体对齐。无
+   createdAt 的行不渲染元素，本规则无目标、零视觉影响。 */
+.notice-line--host-protocol > .notice-line__time {
+  padding-right: 8px;
+}
 /* Task 131: sandbox write-directory tiers (project / session / global). */
 .sandbox-write-roots {
   margin-top: 12px;

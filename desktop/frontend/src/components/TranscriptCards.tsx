@@ -573,6 +573,13 @@ export function HostProtocolNoticeCard({ item }: { item: NoticeItem }) {
         <ChevronRight size={12} className={open ? "host-protocol-bar__chevron host-protocol-bar__chevron--open" : "host-protocol-bar__chevron"} aria-hidden="true" />
       </button>
       {open && <pre className="host-protocol-bar__body">{body}</pre>}
+      {/* tl2146: host 注入块补卡下时间戳——数据面 NoticeItem.createdAt 本就
+          存在（live 走 emittedAt，水合 notice 行同一条 appendNoticeItem 通道），
+          这里只补显示半边：与 NoticeCard 同一 CardTime、同一
+          notice-line__time 卡下末尾位置口径。无 createdAt 的旧 notice 行
+          CardTime 返回 null，卡面与改动前逐字节一致（破坏即红对偶钉在
+          tl2146-card-timestamps）。 */}
+      <CardTime createdAt={item.createdAt} className="notice-line__time" />
     </div>
   );
 }
