@@ -210,6 +210,18 @@ func (a *Agent) appendTurnMessageBatch(ctx context.Context, msgs ...provider.Mes
 	a.sess.conversation.AddBatch(msgs...)
 }
 
+// appendCompactionSummaryLocked (tl2152) is the compaction-owned canonical
+// append: the digest lands after the pass's own commit, inside compactionMu
+// (compact_commit.go 时序约束 — append strictly AFTER commitSummaryProjection),
+// so it cannot invalidate its own pass: the CAS already ran, and the next pass
+// snapshots canonical fresh with the digest included. No await is needed — the
+// pass cannot race itself — and residency in the funnel file keeps the
+// source-level write pin (TestTl1669NoBareCanonicalWriteRemains) honest: one
+// file owns every canonical write shape. Caller holds compactionMu.
+func (a *Agent) appendCompactionSummaryLocked(msg provider.Message) {
+	a.sess.conversation.Add(msg)
+}
+
 // AppendTurnMessage is the exported face of the canonical write funnel. The
 // control package owns two canonical writes of its own — the host-initiated
 // subagent answer (turn_orchestrator.go) and the MCP app result (mcp_apps.go)

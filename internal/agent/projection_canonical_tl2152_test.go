@@ -20,6 +20,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -681,5 +682,33 @@ func TestTl2152ReceiptsOnlySidecarFallsToCanonicalLane(t *testing.T) {
 	// 承接侧车记录的单调轨迹（receipts-only 侧车写了 7），不得塌 0。
 	if got := after.sess.compactionState.TranscriptVersion; got < 7 {
 		t.Fatalf("recovered transcript version = %d, want >= 7 (承接侧车水位，tl1785 单调轨迹不塌)", got)
+	}
+}
+
+// assertCanonicalAppendOnly (tl2152) 钉新契约：canonical = before 前缀逐字
+// 保留 + 尾部追加权威摘要恰一条。旧契约（压缩后 canonical 全等）由本件迁移
+// 替换——压缩不再改写历史（append-only 语义不变），摘要落主记录。
+func assertCanonicalAppendOnly(t *testing.T, before []provider.Message, sess *Session) {
+	t.Helper()
+	assertCanonicalAppendOnlyN(t, before, sess, 1)
+}
+
+// appends = 压缩次数（每次成功压缩尾部追加一条；历史摘要按 append-only 语义
+// 留在主记录——链式语义由侧车体 fold 承载，canonical 不回写）。
+func assertCanonicalAppendOnlyN(t *testing.T, before []provider.Message, sess *Session, appends int) {
+	t.Helper()
+	after := sess.Snapshot()
+	if len(after) != len(before)+appends {
+		t.Fatalf("canonical = before + appended summaries: before=%d after=%d want_appends=%d", len(before), len(after), appends)
+	}
+	for i := range before {
+		if !reflect.DeepEqual(before[i], after[i]) {
+			t.Fatalf("canonical prefix message changed at slot %d: %+v", i, before[i])
+		}
+	}
+	for i := len(before); i < len(after); i++ {
+		if !isCompactionSummary(after[i]) {
+			t.Fatalf("canonical append slot %d must be a summary: %+v", i, after[i])
+		}
 	}
 }

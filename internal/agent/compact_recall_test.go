@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -245,9 +244,7 @@ func TestZeroSummaryPointerLaneEndToEnd(t *testing.T) {
 	if state.LastReceipt.Action != "pointer" {
 		t.Fatalf("receipt action = %q", state.LastReceipt.Action)
 	}
-	if !reflect.DeepEqual(sess.Snapshot(), before) {
-		t.Fatal("pointer fold changed the canonical transcript")
-	}
+	assertCanonicalAppendOnlyN(t, before, sess, 0) // tl2152+tl1691: pointer 道非摘要，canonical 零追加仅前缀逐字
 	// The pointer message rides the summary-tag wrapper, so the existing
 	// digest contract (isCompactionSummary, projection install) still holds.
 	visible := a.modelVisibleMessages()
@@ -312,9 +309,7 @@ func TestSummaryLaneUnchangedWhenPointerLaneOff(t *testing.T) {
 	if state.LastReceipt == nil || state.LastReceipt.FoldPointer != "" || state.LastReceipt.Action != "summary" {
 		t.Fatalf("receipt = %+v", state.LastReceipt)
 	}
-	if !reflect.DeepEqual(sess.Snapshot(), before) {
-		t.Fatal("summary fold changed the canonical transcript")
-	}
+	assertCanonicalAppendOnly(t, before, sess) // tl2152: 摘要道前缀逐字 + 尾部追加摘要
 	visible := a.modelVisibleMessages()
 	if !hasCompactionSummary(visible) || !strings.Contains(joinContents(visible), "unique boundary request") {
 		t.Fatalf("projection lost the retained tail: %+v", joinContents(visible))

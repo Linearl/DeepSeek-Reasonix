@@ -358,9 +358,7 @@ func TestPinnedContextExplicitCompactionCheckpointsWithoutSummarizingBodies(t *t
 		if err != nil || result.Status != "ok" {
 			t.Fatalf("compression %d = %+v, %v", index+1, result, err)
 		}
-		if !reflect.DeepEqual(session.Snapshot(), canonical) {
-			t.Fatalf("compression %d changed canonical transcript", index+1)
-		}
+		assertCanonicalAppendOnly(t, canonical, session) // tl2152: 每轮压缩前缀逐字 + 尾部追加摘要
 		if body := joinContents(prov.got); strings.Contains(body, "PINNED_SECRET_") {
 			t.Fatalf("compression %d copied pinned body into summary input: %s", index+1, body)
 		}

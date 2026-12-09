@@ -136,9 +136,15 @@ func TestRecallRangesFoldedSegmentSearchableAndAddressable_TL1993(t *testing.T) 
 
 	// 验收2：折叠段位置可被 positions 寻址读取，不误报「仍在上下文」
 	// （折叠段内的小消息，读回原词；q-user 本体留给超限用例之外的读面）。
-	read, err := a.RecallContext(context.Background(), tool.RecallRequest{Positions: []int{foldedPos - 1}})
+	// tl2152: foldedPos-1 可能是基线权威摘要的 canonical 槽（读它=读摘要非
+	// 原词）——向前找最近一条非摘要的折叠段消息作为读位。
+	readPos := foldedPos - 1
+	for readPos >= 0 && isCompactionSummary(canonical[readPos]) {
+		readPos--
+	}
+	read, err := a.RecallContext(context.Background(), tool.RecallRequest{Positions: []int{readPos}})
 	if err != nil {
-		t.Fatalf("read folded #%d: %v", foldedPos-1, err)
+		t.Fatalf("read folded #%d: %v", readPos, err)
 	}
 	if !strings.Contains(read.Text, "seedmarker") {
 		t.Fatalf("read back lost folded content:\n%.200q", read.Text)

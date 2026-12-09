@@ -725,7 +725,7 @@ func (a *Agent) installRangesFold(in rangesFoldInstall) (rangesFoldReport, Compa
 		tele.Error = err.Error()
 		return report, tele, err
 	}
-	covEnd, bodySuffix := projectionCoverageForFold(stateSnapshot, msgs, in.end, onProjection)
+	covEnd, bodySuffix := projectionCoverageForFold(stateSnapshot, canonical, msgs, in.end, onProjection)
 	latestContext := sessionContextCarrierSet(msgs)
 	kept, _, _ := a.partitionFoldForProjectionAt(msgs[in.segStart:in.end], in.segStart, latestContext)
 	sourceTokens := a.estimatedVisibleRequestTokens(msgs)
@@ -746,7 +746,8 @@ func (a *Agent) installRangesFold(in rangesFoldInstall) (rangesFoldReport, Compa
 		tele.Error = err.Error()
 		return report, tele, err
 	}
-	spliced := append(append([]provider.Message(nil), projection...), canonical[covEnd:]...)
+	// tl2152: 同 wire 口径——canonical 尾部被按键去重隐藏的摘要副本不进估算拼接。
+	spliced := append(append([]provider.Message(nil), projection...), spliceCanonicalTailDedupSummary(projection, canonical[covEnd:])...)
 	projTokens := a.estimatedVisibleRequestTokens(spliced)
 	tele.ProjectionTokens = projTokens
 	report.projectionTokens = projTokens
@@ -789,7 +790,7 @@ func (a *Agent) installRangesFold(in rangesFoldInstall) (rangesFoldReport, Compa
 	// #end-1 (rangesNoteInstruction); translateRefToCanonical is the same
 	// branch structure projectionCoverageForFold uses, so the recorded interval
 	// and the committed coverage stay geometrically consistent by construction.
-	foldRange := rangesFoldRangeRecord(stateSnapshot, onProjection, in.segStart, in.end, startProjectionVersion+1, in.summary)
+	foldRange := rangesFoldRangeRecord(stateSnapshot, canonical, onProjection, in.segStart, in.end, startProjectionVersion+1, in.summary)
 	state, err := a.commitSummaryProjection(summaryProjectionCommit{
 		canonical: canonical, fold: in.fold, projected: projection,
 		transcriptVersion: transcriptVersion, projectionVersion: startProjectionVersion,

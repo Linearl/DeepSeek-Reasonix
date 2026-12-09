@@ -324,9 +324,14 @@ func (a *Agent) compressVisibleRange(
 	// tl2152: the builder returns the digest message it embedded; the commit
 	// below carries the SAME object for the canonical tail append (the
 	// explicit tool always covers the whole canonical — covered=len(canonical)
-	// — so the coverage metadata rides that count).
+	// — so the coverage metadata rides that count). The tl1691 zero-summary
+	// POINTER lane is exempt — a pointer fold is not a summary.
 	projection, summaryMsg := buildVisibleCompressionProjection(snap.visible, plan, summary, len(snap.canonical))
 	projection = collapseSessionContextChain(projection, snap.visible)
+	var canonicalSummary *provider.Message
+	if res.Mode != CompactionModePointer {
+		canonicalSummary = &summaryMsg
+	}
 	projection, pinnedCheckpoint, err := rebasePinnedContextProjection(projection, snap.canonical, len(snap.canonical))
 	if err != nil {
 		a.emitCompactionAborted(trigger)
@@ -358,7 +363,7 @@ func (a *Agent) compressVisibleRange(
 		activeTurn: a.activeTurnCreatedAt.Load(), trigger: trigger, summary: summary,
 		inputHash: inputHash, outputHash: outputHash, sourceTokens: result.SourceTokens, projectionTokens: projectionTokens,
 		covered:          len(snap.canonical),
-		canonicalSummary: &summaryMsg,
+		canonicalSummary: canonicalSummary,
 	})
 	if err != nil {
 		tele.Error = err.Error()
@@ -1496,7 +1501,7 @@ func (a *Agent) compactToProjectionLocked(ctx context.Context, trigger, instruct
 		}
 	}
 
-	covered, bodySuffix := projectionCoverageForFold(stateSnapshot, msgs, start, onProjection)
+	covered, bodySuffix := projectionCoverageForFold(stateSnapshot, canonical, msgs, start, onProjection)
 	regionHadPinnedRevision := containsPinnedContextRevision(msgs[head:start])
 	kept, fold, retention := a.partitionFoldForProjectionAt(msgs[head:start], head, latestContext)
 	if len(fold) == 0 {
@@ -1633,7 +1638,10 @@ func (a *Agent) preparePinnedCheckpointCandidate(
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	spliced := append(append([]provider.Message(nil), projection...), canonical[covered:]...)
+	// tl2152: the estimation splice reads the same dedup'd tail the wire
+	// serves — hidden canonical summary copies must not double into the
+	// token estimate or the pinned view-output hash.
+	spliced := append(append([]provider.Message(nil), projection...), spliceCanonicalTailDedupSummary(projection, canonical[covered:])...)
 	projectionTokens := a.estimatedVisibleRequestTokens(spliced)
 	tele.ProjectionTokens = projectionTokens
 	a.emitCompactionTelemetry(*tele)
@@ -1646,10 +1654,33 @@ func (a *Agent) preparePinnedCheckpointCandidate(
 	return projection, spliced, projectionTokens, nil
 }
 
+// visibleCanonicalSlot maps a past-body VIEW slot offset to its canonical
+// index: the k-th VISIBLE canonical slot at or after covered, where a slot is
+// hidden when it is a summary copy whose key already rides the projection body
+// (the tl2152 wire dedup at modelVisibleFromProjection). Without the skip the
+// mapping under-counts by one slot per hidden canonical summary copy — covered
+// shrinks behind reality and every ranges/ref translation skews (the TL1993 /
+// TL2007 gate evidence). No hidden slots (存量会话) = identical to the legacy
+// covered+k arithmetic.
+func visibleCanonicalSlot(body, canonical []provider.Message, covered, k int) int {
+	keys := summaryContentKeys(body)
+	visible := 0
+	for c := covered; c < len(canonical); c++ {
+		if isCompactionSummary(canonical[c]) && keys[summaryContentKey(canonical[c])] {
+			continue
+		}
+		if visible == k {
+			return c
+		}
+		visible++
+	}
+	return covered + k
+}
+
 // projectionCoverageForFold maps a working-view boundary to canonical
 // coverage. A suffix inside an existing frozen body remains in the new body
 // because it has no corresponding canonical tail to splice from.
-func projectionCoverageForFold(state CompactionState, msgs []provider.Message, start int, onProjection bool) (int, []provider.Message) {
+func projectionCoverageForFold(state CompactionState, canonical, msgs []provider.Message, start int, onProjection bool) (int, []provider.Message) {
 	if !onProjection {
 		return start, nil
 	}
@@ -1658,7 +1689,10 @@ func projectionCoverageForFold(state CompactionState, msgs []provider.Message, s
 	if start < body {
 		return prior, msgs[start:body]
 	}
-	return prior + (start - body), nil
+	// tl2152: past-body view slots map to VISIBLE canonical slots — the
+	// canonical-authority summary copies the wire dedup hides do not occupy
+	// view slots and must not occupy coverage slots either.
+	return visibleCanonicalSlot(state.Projection.Messages, canonical, prior, start-body), nil
 }
 
 // visibleInputForFold prefers the prior projection + new history over full

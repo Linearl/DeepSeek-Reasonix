@@ -121,9 +121,11 @@ func (a *Agent) commitSummaryProjection(commit summaryProjectionCommit) (Compact
 	// the dual-truth-source divergence shape — cannot exist structurally: 同笔
 	// 落盘封失配. The appended copy is the body's own message object, so the
 	// prefix hashes the sidecar sealed stay untouched (append is beyond
-	// covered) and the next read dedups the canonical copy by key.
+	// covered) and the next read dedups the canonical copy by key. The write
+	// routes through the funnel-file appendCompactionSummaryLocked (tl1669
+	// source-level write pin: one file owns every canonical write shape).
 	if commit.canonicalSummary != nil && a.sess.conversation != nil {
-		a.sess.conversation.Add(*commit.canonicalSummary)
+		a.appendCompactionSummaryLocked(*commit.canonicalSummary)
 	}
 	a.sess.checkpointState = "applied"
 	if commit.activeTurn != 0 && !IsManualClassTrigger(commit.trigger) {

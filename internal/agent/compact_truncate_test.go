@@ -57,9 +57,16 @@ func TestTailOnlyRewindKeepsCompactedView(t *testing.T) {
 	a.sess.compactionMu.Lock()
 	saved := a.sess.compactionState
 	a.sess.compactionMu.Unlock()
+
+	// tl2152: 权威摘要尾部追加占 canonical 末槽——对「折时保护区」的末交换
+	// 做 prefix 回退会切进摘要槽（covered 溢出=合法失效，回退语义不变）。
+	// 本测试的真前提是「尾回退不动覆盖区」：折后新增一轮再回退该轮——
+	// covered 与摘要槽都在边界之下，覆盖区零触碰。
+	sess.Add(provider.Message{Role: provider.RoleUser, Content: "post-fold recent question"})
+	sess.Add(provider.Message{Role: provider.RoleAssistant, Content: "post-fold recent answer"})
 	canonical, _ := a.sess.conversation.snapshotMessagesVersion()
 
-	// Rewind past the final exchange — a tail-only truncation.
+	// Rewind past the post-fold exchange — a tail-only truncation.
 	boundary := len(canonical) - 2
 	sess.Rewrite(canonical[:boundary], "rewind_truncate")
 	truncated, _ := a.sess.conversation.snapshotMessagesVersion()
@@ -72,8 +79,13 @@ func TestTailOnlyRewindKeepsCompactedView(t *testing.T) {
 		t.Fatalf("spliced view %d tokens ballooned past the fold trigger %d", after, fold)
 	}
 	for _, m := range view {
-		if m.Content == "recent answer" || m.Content == "recent question" {
+		if m.Content == "post-fold recent answer" || m.Content == "post-fold recent question" {
 			t.Fatal("rewound message still visible in the spliced view")
 		}
+	}
+	// 权威摘要仍在视图恰一份（回退未触碰折叠区；按键去重剥 canonical 副本——
+	// 本例摘要槽在回退边界之下，canonical 本就不再有副本）。
+	if got := countRangesSummaries(view); got != 1 {
+		t.Fatalf("compacted view must keep exactly one summary after the tail rewind, got %d", got)
 	}
 }

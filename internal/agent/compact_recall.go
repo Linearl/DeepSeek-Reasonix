@@ -118,7 +118,7 @@ func (a *Agent) recallContext(_ context.Context, req tool.RecallRequest) (tool.R
 		// 因登记失真放大可读域。ref ≥ covered 的诚实拒因由此升级为直接读回
 		// 内容（拒因保留为无登记时的降级路径）；ref < covered 不再静默读错
 		// 文（读回头的 note ref 标注让模型可自察坐标系切换、可回退重读）。
-		if c, ok := foldRangeTranslate(foldRanges, pos); ok &&
+		if c, ok := foldRangeTranslate(foldRanges, pos, state.Projection.Messages, canonical, covered); ok &&
 			refIntervalsContain(noteRefs, pos) &&
 			c >= 0 && c < covered && c < len(canonical) {
 			rendered := renderRecallSpan(recallSpan(canonical, c))

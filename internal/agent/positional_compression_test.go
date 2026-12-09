@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -35,9 +34,7 @@ func TestSummarizeFromPreservesLocalOnlyOutsideModelAndArchive(t *testing.T) {
 	if err := a.SummarizeFrom(context.Background(), 1); err != nil {
 		t.Fatalf("SummarizeFrom: %v", err)
 	}
-	if !reflect.DeepEqual(sess.Snapshot(), before) {
-		t.Fatalf("canonical transcript changed: before=%+v after=%+v", before, sess.Snapshot())
-	}
+	assertCanonicalAppendOnly(t, before, sess) // tl2152: 前缀逐字 + 尾部追加摘要
 	if len(a.sess.compactionState.Projection.Messages) == 0 {
 		t.Fatal("expected summarize-from projection")
 	}
@@ -67,9 +64,7 @@ func TestSummarizeUpToPreservesLocalOnlyOutsideModelAndArchive(t *testing.T) {
 	if err := a.SummarizeUpTo(context.Background(), 4); err != nil {
 		t.Fatalf("SummarizeUpTo: %v", err)
 	}
-	if !reflect.DeepEqual(sess.Snapshot(), before) {
-		t.Fatalf("canonical transcript changed: before=%+v after=%+v", before, sess.Snapshot())
-	}
+	assertCanonicalAppendOnly(t, before, sess) // tl2152: 前缀逐字 + 尾部追加摘要
 	if len(a.sess.compactionState.Projection.Messages) == 0 {
 		t.Fatal("expected summarize-up-to projection")
 	}
@@ -98,9 +93,7 @@ func TestSummarizeAtProjectionBoundaryReportsFoldedAnchor(t *testing.T) {
 	if a.sess.compactionState.Projection.ProjectionVersion != version {
 		t.Fatal("folded-boundary retry replaced the projection")
 	}
-	if !reflect.DeepEqual(sess.Snapshot(), before) {
-		t.Fatal("folded-boundary retry changed canonical history")
-	}
+	assertCanonicalAppendOnly(t, before, sess) // tl2152: 折叠边界重试被拒，canonical 不新增
 }
 
 func TestSummarizeAtProjectionBoundaryReportsNoSavings(t *testing.T) {
