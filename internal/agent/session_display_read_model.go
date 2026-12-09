@@ -25,7 +25,7 @@ func LoadSessionDisplayMessages(path string) ([]provider.Message, PersistedState
 	// 946: bounded in-process wait; a wedged holder surfaces as
 	// ErrSessionFileLockHeld instead of hanging the reader forever.
 	lockStart := sessionLoadNow()
-	unlock, err := lockSessionSavePath(path)
+	unlock, err := lockSessionSavePath(path, "load:display")
 	tr.record("lock", sessionLoadNow().Sub(lockStart))
 	if err != nil {
 		tr.finish(0, false, false, false, err)
@@ -95,7 +95,7 @@ func RepairSessionDisplayReadModel(path string) error {
 	// 946: bounded in-process wait; the repair declines with
 	// ErrSessionFileLockHeld when a wedged holder keeps the path, and the
 	// next repair pass retries.
-	unlock, err := lockSessionSavePath(path)
+	unlock, err := lockSessionSavePath(path, "repair:display")
 	if err != nil {
 		return err
 	}

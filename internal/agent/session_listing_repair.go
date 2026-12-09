@@ -175,7 +175,7 @@ func sessionLedgerOwnedByLiveWriter(path string) bool {
 }
 
 func lockSessionListingRepair(path string) (func(), error) {
-	unlockSave, ok := tryLockSessionSavePath(path)
+	unlockSave, ok := tryLockSessionSavePath(path, "repair:listing")
 	if !ok {
 		return nil, ErrSessionListingRepairBusy
 	}

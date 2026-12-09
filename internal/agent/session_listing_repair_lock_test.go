@@ -33,7 +33,7 @@ func TestRepairSessionListingProjectionDoesNotWaitForMetaLock(t *testing.T) {
 		t.Fatalf("repair err = %v, want busy", err)
 	}
 
-	unlockSave, ok := tryLockSessionSavePath(path)
+	unlockSave, ok := tryLockSessionSavePath(path, "test:probe")
 	if !ok {
 		t.Fatal("repair retained the foreground save lock after yielding")
 	}

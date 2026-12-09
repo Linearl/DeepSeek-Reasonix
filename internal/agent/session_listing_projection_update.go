@@ -27,7 +27,7 @@ func updateSessionListingProjectionIfCurrent(sessionPath, model, preview string,
 	// 946: bounded in-process wait; a wedged holder makes the publication
 	// decline (false, ErrSessionFileLockHeld) instead of queueing forever —
 	// the projection is advisory and the next turn-end republishes.
-	unlockSave, err := lockSessionSavePath(sessionPath)
+	unlockSave, err := lockSessionSavePath(sessionPath, "projection")
 	if err != nil {
 		return false, err
 	}

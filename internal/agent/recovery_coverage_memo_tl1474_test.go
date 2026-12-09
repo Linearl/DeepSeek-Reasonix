@@ -54,7 +54,7 @@ func tl1474WriteCoveredPair(t *testing.T, dir, parentName, branchName string, ms
 // lock and asserts it returns before the timeout (memo hit).
 func expectCoveredComplete(t *testing.T, path, parentDir string, meta BranchMeta, want bool) {
 	t.Helper()
-	unlock, ok := tryLockSessionSavePath(path)
+	unlock, ok := tryLockSessionSavePath(path, "test:probe")
 	if !ok {
 		t.Fatalf("could not take the save-path lock for the pin")
 	}
@@ -84,7 +84,7 @@ func expectCoveredComplete(t *testing.T, path, parentDir string, meta BranchMeta
 // and asserts it does NOT complete before the timeout (memo miss → re-proof).
 func expectCoveredBlocks(t *testing.T, path, parentDir string, meta BranchMeta) {
 	t.Helper()
-	unlock, ok := tryLockSessionSavePath(path)
+	unlock, ok := tryLockSessionSavePath(path, "test:probe")
 	if !ok {
 		t.Fatalf("could not take the save-path lock for the pin")
 	}

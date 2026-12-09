@@ -632,12 +632,12 @@ func renameOverlongSession(oldPath string) (string, error) {
 	// in this process holds the session — the same skip semantics as a live
 	// lease or a held .lock file: leave it for a later sweep (the warn line
 	// already named the wedged path).
-	unlockOld, err := lockSessionSavePath(oldPath)
+	unlockOld, err := lockSessionSavePath(oldPath, "cleanup")
 	if err != nil {
 		return "", nil
 	}
 	defer unlockOld()
-	unlockNew, err := lockSessionSavePath(newPath)
+	unlockNew, err := lockSessionSavePath(newPath, "cleanup")
 	if err != nil {
 		return "", nil
 	}
@@ -761,7 +761,7 @@ func reparentSessionBranches(dir string, renamed map[string]string) error {
 		path := filepath.Join(dir, name)
 		// 946: skip a wedged path instead of failing the sweep — the budget
 		// warn already named it, and the next reconcile retries.
-		unlock, lockErr := lockSessionSavePath(path)
+		unlock, lockErr := lockSessionSavePath(path, "cleanup")
 		if lockErr != nil {
 			continue
 		}

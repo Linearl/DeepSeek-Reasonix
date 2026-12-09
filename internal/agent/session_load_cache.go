@@ -142,7 +142,7 @@ func loadSessionUserMessagesCached(path string) ([]SessionUserMessage, bool) {
 	// 946: bounded in-process wait; a budget-out falls through to the
 	// ordinary full replay (ok=false) instead of queueing forever — the
 	// cache is an optimization, never a correctness dependency.
-	unlock, err := lockSessionSavePath(path)
+	unlock, err := lockSessionSavePath(path, "load:cache")
 	if err != nil {
 		return nil, false
 	}

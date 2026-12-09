@@ -1,8 +1,11 @@
 package agent
 
 import (
+	"bytes"
+	"log/slog"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -217,4 +220,84 @@ func TestTl2132ProjectionChainLegacyFallback(t *testing.T) {
 	if err != nil || !ok || meta.Preview != "legacy question" {
 		t.Fatalf("legacy meta not published: ok=%v err=%v meta=%+v", ok, err, meta)
 	}
+}
+
+// TestTl2132LockWaitNamesHolder 是打点验收（任务书验收第 2 条：wait_ms>500
+// 的锁等待行能答「谁持有」）：A 持锁约 400ms 释放后，等锁的 B（budget 内）
+// 拿到锁，其等待日志行必须携带 held_by=上一个持有者身份 + held_ms=其持有时
+// 长；B 释放后 lastHold 归 B。修前持有者在日志里从不露名——锁风暴无法回答
+// 「谁在连环写」。
+func TestTl2132LockWaitNamesHolder(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "20260927-020815.856309600-collab.jsonl")
+	writeSessionFile(t, path, []provider.Message{{Role: provider.RoleUser, Content: "attribution probe"}})
+
+	var buf lockedBuffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo})))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	// Holder A: the HoldSessionSavePathForTest holder is named "test".
+	hold := HoldSessionSavePathForTest(path)
+
+	// B queues behind A while A still holds; releasing after 400ms puts B's
+	// acquisition past the 250ms warn threshold, so its wait line fires.
+	done := make(chan error, 1)
+	go func() {
+		unlock, err := lockSessionSavePathWithin(path, 5*time.Second, "test:chain-writer")
+		if err != nil {
+			done <- err
+			return
+		}
+		time.Sleep(20 * time.Millisecond) // hold long enough to record
+		unlock()
+		done <- nil
+	}()
+	time.Sleep(400 * time.Millisecond) // B is now queued ~400ms behind A
+	hold()                             // release A; B acquires within a poll
+	if err := <-done; err != nil {
+		t.Fatalf("waiter B failed: %v", err)
+	}
+
+	logText := buf.String()
+	waitedIdx := strings.Contains(logText, "save-path lock waited")
+	if !waitedIdx {
+		t.Fatalf("expected a save-path lock waited line, got:\n%s", logText)
+	}
+	if !strings.Contains(logText, "holder=test:chain-writer") {
+		t.Fatalf("wait line missing the waiter identity, got:\n%s", logText)
+	}
+	if !strings.Contains(logText, "held_by=test") {
+		t.Fatalf("wait line does not name the previous holder, got:\n%s", logText)
+	}
+	if !strings.Contains(logText, "held_ms=") {
+		t.Fatalf("wait line missing the previous hold duration, got:\n%s", logText)
+	}
+
+	// The completed hold record is queryable for assertions beyond the log.
+	holder, held, ok := sessionSaveLockLastHoldForTest(path)
+	if !ok || holder != "test:chain-writer" {
+		t.Fatalf("last hold = (%q, %v, %v), want holder test:chain-writer", holder, held, ok)
+	}
+	if held <= 0 || held > 5*time.Second {
+		t.Fatalf("last hold duration = %v, want within the recorded hold", held)
+	}
+}
+
+// lockedBuffer is a minimal concurrency-safe byte sink for captured logs.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }

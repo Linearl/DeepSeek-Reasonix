@@ -31,7 +31,7 @@ func (s *Session) writeRecoveryBranchAtPath(
 	// 946: the in-process wait is bounded like every other save-path lock
 	// acquisition; the ErrSessionFileLockHeld wrap keeps the caller's
 	// degrade-one-more-lane machinery engaged.
-	unlockPath, err := lockSessionSavePath(path)
+	unlockPath, err := lockSessionSavePath(path, "recovery")
 	if err != nil {
 		return RecoveryBranchInfo{}, false, fmt.Errorf("lock recovery session path: %w", err)
 	}
