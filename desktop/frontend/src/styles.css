@@ -48093,6 +48093,15 @@ button.statusbar__mcp:focus-visible {
   flex: 1 1 180px;
   min-width: 140px;
 }
+/* tl2142: 任务面板搜索历史锚——历史下拉（.search-history，absolute）挂搜索框
+   底，与项目栏/设置同一份下拉布局。label 包裹接管原 input 的 flex 伸缩位
+   （静态改相对且无偏移），input 自身规则不变，筛选行布局零变化。 */
+.tlpanel__search-anchor {
+  position: relative;
+  display: flex;
+  flex: 1 1 180px;
+  min-width: 140px;
+}
 /* tl1907：筛选栏重置按钮——与筛选行 input/select 等高对齐（28px / text-xs），
    复用 .btn--secondary 视觉语言，避免另起炉灶。 */
 .tlpanel__reset-filters {

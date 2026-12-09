@@ -1,4 +1,4 @@
-import { useMemo, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   Activity,
   ChartNoAxesColumn,
@@ -26,7 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { useT, type DictKey } from "../lib/i18n";
-import { clearSearchHistory, readSearchHistory, recordSearchTerm, removeSearchTerm } from "../lib/searchHistory";
+import { useSearchHistoryField } from "../lib/useSearchHistoryField";
 import type { SettingsTab } from "../lib/types";
 import { SearchHistoryMenu } from "./SearchHistoryMenu";
 
@@ -74,11 +74,11 @@ export function SettingsNavigation({
 }) {
   const t = useT();
   const [query, setQuery] = useState("");
-  // tl1282: 检索历史——与侧栏「搜索项目或会话」共用一份 LRU（lib/searchHistory，
-  // localStorage 持久化跨重启）。默认收起：仅聚焦且无查询词时展示，默认视图零改动。
-  const [history, setHistory] = useState<string[]>(readSearchHistory);
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const historyVisible = historyOpen && query.trim() === "" && history.length > 0;
+  // tl2142: 检索历史接线走通用 hook（lib/useSearchHistoryField 六件套抽象，与
+  // 侧栏/任务面板同一份接线）；缺省存储键 = search:history，与侧栏仍共用一份
+  // 历史（tl1282 存量行为零变化）。默认收起：仅聚焦且无查询词时展示。
+  const settingsSearchHistory = useSearchHistoryField({ query, setQuery });
+  const historyVisible = settingsSearchHistory.visible;
   const itemById = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
   const filteredGroups = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase();
@@ -96,19 +96,9 @@ export function SettingsNavigation({
     }).filter((group) => group.tabs.length > 0);
   }, [itemById, query, t]);
 
-  const commitQuery = () => {
-    if (!query.trim()) return;
-    setHistory(recordSearchTerm(query));
-  };
-  const handleSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter") commitQuery();
-    if (event.key === "Escape") setHistoryOpen(false);
-  };
-  const selectHistoryTerm = (term: string) => {
-    setQuery(term);
-    setHistory(recordSearchTerm(term));
-    setHistoryOpen(false);
-  };
+  // tl1282: 带查询词点中导航项 = 一次有效检索（提交时机走 hook 的 commit，
+  // 记录通道与 Enter 提交同源）。
+  const commitQuery = () => settingsSearchHistory.commit();
 
   return (
     <nav className="settings-center__nav" aria-label={t("settings.title")}>
@@ -117,9 +107,7 @@ export function SettingsNavigation({
         <input
           value={query}
           onChange={(event) => setQuery(event.currentTarget.value)}
-          onFocus={() => setHistoryOpen(true)}
-          onBlur={() => setHistoryOpen(false)}
-          onKeyDown={handleSearchKeyDown}
+          {...settingsSearchHistory.inputProps}
           placeholder={t("settings.searchPlaceholder")}
           aria-label={t("settings.searchPlaceholder")}
         />
@@ -129,12 +117,7 @@ export function SettingsNavigation({
           </button>
         )}
         {historyVisible && (
-          <SearchHistoryMenu
-            entries={history}
-            onSelect={selectHistoryTerm}
-            onRemove={(term) => setHistory(removeSearchTerm(term))}
-            onClear={() => { setHistory(clearSearchHistory()); setHistoryOpen(false); }}
-          />
+          <SearchHistoryMenu {...settingsSearchHistory.menuProps} />
         )}
       </label>
       <div className="settings-center__navgroups">
