@@ -125,6 +125,7 @@ import type {
   WireExtensionForm,
   WireExtensionStatus,
   WireExtensionSurface,
+  WireCompaction,
   WireTool,
   WireUsage,
   WireShellExecution,
@@ -2939,7 +2940,12 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
         // means a new pass is running, so they clear unconditionally (the
         // next failed Done re-attaches fresh ones; attempt keeps 867's
         // tracked-retry counter semantics).
-        const restarted: Item = { ...cur, pending: true, failed, attempt: failed ? cur.attempt : undefined, reason: failed ? cur.reason : undefined, foldInstalled: undefined, lastSuccessAt: undefined, messages: 0, summary: "", archive: "", done: 0, total: 0, tokens: 0, tokensPerSec: 0, startedAt: Date.now(), pass, interimSummary: undefined };
+        // tl2126 (Q2): a reconcile-synthesized Started carries the live
+        // readout so a tab that missed the pass's opening comes back with
+        // real progress (and the 段进度悬浮卡) instead of a bare spinner.
+        // A backend-emitted Started carries none of these — the fields below
+        // collapse to the historical zeros and nothing changes.
+        const restarted: Item = { ...cur, pending: true, failed, attempt: failed ? cur.attempt : undefined, reason: failed ? cur.reason : undefined, foldInstalled: undefined, lastSuccessAt: undefined, messages: 0, summary: "", archive: "", done: c?.done ?? 0, total: c?.total ?? 0, tokens: c?.tokens ?? 0, tokensPerSec: c?.tokensPerSec ?? 0, ...(c?.segments?.length ? { segments: c.segments } : {}), startedAt: Date.now(), pass, interimSummary: undefined };
         return { ...s, seq: s.seq + 1, compactionSessionOpen: true, compactionSessionPass: pass, items: s.items.map((it, i) => (i === at ? restarted : it)) };
       }
       // tl1687: a NEW pending card is a historical anchor — the pass runs
@@ -2956,7 +2962,11 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
         && last.kind === "assistant"
         && last.id === s.currentAssistant
         && !assistantHasContent(last, s.live?.id === last.id ? s.live : undefined);
-      const card: Item = { kind: "compaction", id: `c${s.seq}`, pending: true, trigger: c?.trigger ?? "", messages: 0, summary: "", archive: "", startedAt: Date.now(), pass };
+      // tl2126 (Q2): the reconcile-synthesized Started pre-loads the live
+      // readout (done/total/tokens/tps/segments) — the tab switch-back builds
+      // the card already showing real progress; a backend-emitted Started
+      // carries none of these and reads as the historical zero-state card.
+      const card: Item = { kind: "compaction", id: `c${s.seq}`, pending: true, trigger: c?.trigger ?? "", messages: 0, summary: "", archive: "", done: c?.done ?? 0, total: c?.total ?? 0, tokens: c?.tokens ?? 0, tokensPerSec: c?.tokensPerSec ?? 0, ...(c?.segments?.length ? { segments: c.segments } : {}), startedAt: Date.now(), pass };
       const items = emptyLiveAssistant
         ? [...s.items.slice(0, lastIdx), card, ...s.items.slice(lastIdx)]
         : [...s.items, card];
@@ -4646,15 +4656,36 @@ export function useController() {
   // and every subsequent Progress/Done event attaches normally, so the card's
   // lifecycle stays aligned with started/failed (a pass that already sealed
   // reports running=false and builds nothing — no orphan card).
-  // Idempotent: an already-pending compaction card short-circuits the synth.
+  //
+  // tl2126 (Q2): the snapshot now carries the full live readout (done/total/
+  // tokens/tps/segments), and the reconcile also serves the TAB-SWITCH-BACK
+  // case the boot-race shape left open. When a pending card already survives
+  // in the retained surface state, its progress is frozen at the pre-detach
+  // readout (the detach window's Progress events are gone) — the reconcile
+  // dispatches a compaction_progress with the live snapshot instead of
+  // short-circuiting; without a card it synthesizes compaction_started
+  // pre-loaded with the same readout. Either way the pending card (and the
+  // 段进度悬浮卡) comes back in one dispatch and later Progress/Done events
+  // attach normally.
   const reconcileCompactionStateForTab = useCallback(async (tabId: string): Promise<WireEvent | undefined> => {
     if (typeof app.CompactionStateForTab !== "function") return undefined;
     const state = await app.CompactionStateForTab(tabId).catch(() => undefined);
     if (!state?.running) return undefined;
     const current = statesRef.current.get(tabId);
     if (!current) return undefined;
-    if (current.items.some((it) => it.kind === "compaction" && it.pending)) return undefined;
-    return { kind: "compaction_started", compaction: { trigger: state.trigger || "", pass: state.pass > 0 ? state.pass : undefined } } as WireEvent;
+    const compaction: WireCompaction = {
+      trigger: state.trigger || "",
+      done: state.done ?? 0,
+      total: state.total ?? 0,
+      tokens: state.tokens ?? 0,
+      tokensPerSec: state.tokensPerSec ?? 0,
+      ...(state.pass > 0 ? { pass: state.pass } : {}),
+      ...(state.segments?.length ? { segments: state.segments } : {}),
+    };
+    if (current.items.some((it) => it.kind === "compaction" && it.pending)) {
+      return { kind: "compaction_progress", compaction } as WireEvent;
+    }
+    return { kind: "compaction_started", compaction } as WireEvent;
   }, []);
 
   const refreshMetaForTab = useCallback(async (tabId: string): Promise<void> => {
@@ -8066,6 +8097,16 @@ export function useController() {
             await restoreNavigationSource(navigationSeq, tabId, t("history.failedOpenSession"));
             return;
           }
+          // tl2126 (Q2): a pass opened while this tab was detached never built
+          // (or last froze) its pending card here — switchTab's fast path
+          // (refreshAncillary:false) skips every reconcile the tl1657 batch
+          // rides, so the switch-back polls the live meter once after the
+          // surface settles: a card missing → synthesized with the full
+          // readout; a card present but frozen → refreshed in place. Later
+          // Progress/Done events attach normally (tl1657 semantics).
+          void reconcileCompactionStateForTab(tabId).then((reconcile) => {
+            if (reconcile && isNavigationIntentCurrent(navigationSeq)) dispatchTo(tabId, { type: "event", e: reconcile });
+          });
           noteActivationSettled(switchRequestId, "ready");
         }).catch((err) => {
           noteActivationSettled(switchRequestId, "failed", errorMessage(err));
@@ -8085,7 +8126,7 @@ export function useController() {
         return undefined;
       });
     return backendSwitch;
-  }, [beginActiveNavigation, confirmBackendActiveTab, dispatchTo, isNavigationIntentCurrent, loadSessionDataForTab, navigationCompletionCurrent, reassertVisibleTabAfterStaleNavigation, reconcileTabRuntime, requireRegisteredNavigationIntent, restoreNavigationSource, snapshotNavigationSourceTab, trackBackendActivation]);
+  }, [beginActiveNavigation, confirmBackendActiveTab, dispatchTo, isNavigationIntentCurrent, loadSessionDataForTab, navigationCompletionCurrent, reassertVisibleTabAfterStaleNavigation, reconcileCompactionStateForTab, reconcileTabRuntime, requireRegisteredNavigationIntent, restoreNavigationSource, snapshotNavigationSourceTab, trackBackendActivation]);
 
   const switchRemoteTab = useRemoteTabSwitch({
     activeTabIdRef, setActiveTabId, beginNavigation: beginActiveNavigation,
