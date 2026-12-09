@@ -7,12 +7,18 @@
 // 最近关闭栈在 lib/tabOverviewModel.ts(上限 8/同身份去重置顶/重开即剪除)。
 // 相对时间统一走 lib/durationFormat.formatRelativeAgeLabel(tl1924);刷新 interval 只在面板打开时
 // 挂载(60s),关闭即清。
+// tl2139 视觉升级:panel 卡片化皮肤(圆角/描边/分层阴影,mode-classic.css,对齐
+// .jobs-popover 配方);打开行补最后活动时间(打开时拉一次 ListProjectTree,取
+// 会话节点 lastActivityAt,失败降级无时间);类型图标彩底(session=accent 体系/
+// file=info 蓝);搜索框内嵌放大镜。
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
-import { ChevronsDown, FileText, MessageSquare, X } from "lucide-react";
+import { ChevronsDown, FileText, MessageSquare, Search, X } from "lucide-react";
 import { ANCHORED_POPOVER_CLOSE_MS, AnchoredPopover } from "./AnchoredPopover";
+import { app } from "../lib/bridge";
 import { useT } from "../lib/i18n";
 import { formatRelativeAgeLabel } from "../lib/durationFormat";
+import { findProjectNodeForTab } from "../lib/tabHoverCard";
 import {
   buildTabSearchFields,
   filterAndRankTabSearchItems,
@@ -24,7 +30,7 @@ import {
   tabOverviewTypeLabel,
   type RecentClosedTab,
 } from "../lib/tabOverviewModel";
-import type { TabMeta } from "../lib/types";
+import type { ProjectNode, TabMeta } from "../lib/types";
 
 interface TabOverviewRow {
   key: string;
@@ -61,6 +67,10 @@ export function TabOverviewPanel({
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(-1);
   const [now, setNow] = useState(() => Date.now());
+  // tl2139: 打开行活动时间的数据源——项目树会话节点的 lastActivityAt(与悬停卡
+  // 同源:App.tsx fetchTabHoverInfo 同走 ListProjectTree)。一次拉取全量拿齐;
+  // 拉取失败/节点缺席 → null/空树,timeLabel 诚实缺席(不硬造)。
+  const [treeNodes, setTreeNodes] = useState<ProjectNode[] | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const closeTimerRef = useRef<number | null>(null);
@@ -96,33 +106,54 @@ export function TabOverviewPanel({
 
   useEffect(() => () => clearCloseTimer(), [clearCloseTimer]);
 
-  // 相对时间刷新只在面板打开期间运行(60s),关闭即清。
+  // 相对时间刷新只在面板打开期间运行(60s),关闭即清;打开时顺手拉一次项目树
+  // (tl2139:打开行活动时间数据源),失败降级为无时间,不影响其余功能。
   useEffect(() => {
     if (!open) return;
     setNow(Date.now());
+    let alive = true;
+    Promise.resolve()
+      .then(() => app.ListProjectTree())
+      .then((nodes) => {
+        if (alive) setTreeNodes(Array.isArray(nodes) ? nodes : []);
+      })
+      .catch(() => {
+        if (alive) setTreeNodes([]);
+      });
     const interval = window.setInterval(() => setNow(Date.now()), 60_000);
-    return () => window.clearInterval(interval);
+    return () => {
+      alive = false;
+      window.clearInterval(interval);
+    };
   }, [open]);
 
   const openRows = useMemo<TabOverviewRow[]>(() => {
-    return tabs.map((tab) => ({
-      key: `open-${tab.id}`,
-      title: tabOverviewTitle(tab),
-      timeLabel: "",
-      icon: tab.tabType === "file" || tab.scope === "file" ? "file" : "session",
-      active: tab.id === activeTabId,
-      searchFields: buildTabSearchFields(
-        tabOverviewTitle(tab),
-        tabOverviewSearchHint(tab),
-        tabOverviewTypeLabel(tab, t("tabOverview.scopeProject"), t("tabOverview.scopeGlobal")),
-      ),
-      run: () => {
-        onActivateTab(tab.id);
-        closePanel();
-      },
-      onClose: () => onCloseTab(tab.id),
-    }));
-  }, [activeTabId, closePanel, onActivateTab, onCloseTab, t, tabs]);
+    return tabs.map((tab) => {
+      // tl2139: 活动时间走项目树节点的 lastActivityAt(悬停卡同款尺子:
+      // tabHoverCard.ts 的 activityAt 行);节点缺席/树未到位 → 空串诚实缺席。
+      const node = treeNodes ? findProjectNodeForTab(treeNodes, tab) : undefined;
+      const activityAt = node?.lastActivityAt ?? 0;
+      return {
+        key: `open-${tab.id}`,
+        title: tabOverviewTitle(tab),
+        timeLabel: activityAt > 0
+          ? formatRelativeAgeLabel(Math.max(0, Math.round((now - activityAt) / 1000)), t)
+          : "",
+        icon: tab.tabType === "file" || tab.scope === "file" ? "file" : "session",
+        active: tab.id === activeTabId,
+        searchFields: buildTabSearchFields(
+          tabOverviewTitle(tab),
+          tabOverviewSearchHint(tab),
+          tabOverviewTypeLabel(tab, t("tabOverview.scopeProject"), t("tabOverview.scopeGlobal")),
+        ),
+        run: () => {
+          onActivateTab(tab.id);
+          closePanel();
+        },
+        onClose: () => onCloseTab(tab.id),
+      };
+    });
+  }, [activeTabId, closePanel, now, onActivateTab, onCloseTab, t, tabs, treeNodes]);
 
   const closedRows = useMemo<TabOverviewRow[]>(() => {
     return recentClosedTabs.map((entry) => ({
@@ -190,7 +221,14 @@ export function TabOverviewPanel({
       onMouseEnter={() => setActive(index)}
       onClick={() => row.run()}
     >
-      <span className="tab-overview__item-icon" aria-hidden="true">
+      {/* tl2139: 类型彩底——会话走 accent 体系、file 走 info 蓝,色值全走 token。 */}
+      <span
+        className={[
+          "tab-overview__item-icon",
+          row.icon === "file" ? "tab-overview__item-icon--file" : "tab-overview__item-icon--session",
+        ].join(" ")}
+        aria-hidden="true"
+      >
         {row.icon === "file" ? <FileText size={14} /> : <MessageSquare size={14} />}
       </span>
       <span className="tab-overview__item-title" title={row.title}>{row.title}</span>
@@ -247,6 +285,8 @@ export function TabOverviewPanel({
       >
         <div className="tab-overview" role="dialog" aria-label={t("tabOverview.title")}>
           <div className="tab-overview__searchrow">
+            {/* tl2139: 放大镜内嵌左侧(装饰性,输入框自身带 aria-label)。 */}
+            <Search size={14} className="tab-overview__search-icon" aria-hidden="true" />
             <input
               ref={inputRef}
               className="tab-overview__input"

@@ -318,13 +318,21 @@ section("tl2139 卡片化视觉升级:打开行活动时间 + 彩色类型图标
   await act(async () => { await flush(30); }); // 树拉取 promise 落定
   const times = Array.from(document.querySelectorAll<HTMLElement>(".tab-overview__item-time"));
   ok(/^20m ago$/.test(times[0]?.textContent ?? ""), `打开行 1 显示活动时间 20m ago (got ${JSON.stringify(times[0]?.textContent)})`);
-  ok(/^2h ago$/.test(times[1]?.textContent ?? ""), `打开行 2 显示活动时间 2h ago (got ${JSON.stringify(times[1]?.textContent)})`);
+  ok(/^2h 0m ago$/.test(times[1]?.textContent ?? ""), `打开行 2 显示活动时间 2h 0m ago (got ${JSON.stringify(times[1]?.textContent)})`);
   ok(times.length === 2, "file 型打开行诚实缺席时间(无会话节点不硬造)");
   const icons = Array.from(document.querySelectorAll<HTMLElement>(".tab-overview__item-icon"));
   ok(icons[0]?.classList.contains("tab-overview__item-icon--session"), "会话行挂 --session 彩底类");
   ok(icons[2]?.classList.contains("tab-overview__item-icon--file"), "file 行挂 --file 彩底类");
   const searchIcon = document.querySelector<SVGSVGElement>(".tab-overview__search-icon");
   ok(searchIcon !== null && searchIcon.getAttribute("aria-hidden") === "true", "搜索框放大镜存在且 aria-hidden");
+
+  // 先关面板:组件跨 renderPanel 保状态,不关则 open 不翻转、effect 不重跑、
+  // 旧树残留——降级段必须走一次真实的「重开→拉取失败」路径。
+  await act(async () => {
+    triggerButton().dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    await flush(30);
+  });
+  await act(async () => { await flushClose(); });
 
   // 降级:树拉取失败 → 打开行时间诚实缺席,面板其余功能不受影响。
   goHost.go = { main: { App: { ListProjectTree: async () => { throw new Error("boom"); } } } };
@@ -339,6 +347,15 @@ section("tl2139 卡片化视觉升级:打开行活动时间 + 彩色类型图标
   await act(async () => { await flush(30); });
   ok(document.querySelectorAll(".tab-overview__item-time").length === 0, "树拉取失败 → 打开行无时间元素");
   ok(items().length === 1, "降级后行渲染不受影响");
+
+  // 收尾关面板:60s 相对时间 interval 只在打开期挂载——不关则事件循环不空,
+  // 进程挂死(绿跑必挂,红跑因 exit(1) 强退被掩盖)。
+  await act(async () => {
+    triggerButton().dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    await flush(30);
+  });
+  await act(async () => { await flushClose(); });
+  ok(panelElement() === null, "收尾:面板关闭,interval 已清");
 }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
