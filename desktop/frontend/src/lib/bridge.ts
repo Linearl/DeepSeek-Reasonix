@@ -1066,12 +1066,19 @@ export interface CollabDirectChainSnapshotView {
   pairs: CollabDirectChainPairView[];
 }
 
+/** tl2147: one replay row — the inbox entry view plus the mail's full
+ * untruncated body. The replay is a read surface (bubble text and the search
+ * index both need the complete text); the list faces keep the 160-rune
+ * triage preview untouched. Old backends may omit `body` → consumers fall
+ * back to `preview` (读路径两形态兼容). */
+export type CollabDirectChainEntryView = CollabMailEntryView & { body?: string };
+
 /** 任务 856 ③: 一条对话链的只读回放（双向时间线，旧→新，来源 intact）。 */
 export interface CollabDirectChainReadView {
   pairId: string;
   a: string;
   b: string;
-  entries: CollabMailEntryView[];
+  entries: CollabDirectChainEntryView[];
 }
 
 /** 409: 一次频道读取（频道头 + 最近消息，旧→新）。 */
