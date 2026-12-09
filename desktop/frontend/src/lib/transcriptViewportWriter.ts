@@ -126,11 +126,22 @@ export class TranscriptViewportWriter {
   get smoothFollowEnabled(): boolean { return this.smoothFollow(); }
 
   attach(element: HTMLElement | null, generation: number): void {
+    // tl 2131: a same-generation re-attach is the React ref cycle (inline ref
+    // closures re-run null→node on every re-render), not a surface change —
+    // the witnesses describe THIS surface and must survive it. Only a
+    // generation bump (replaceSurface / post-detach cleanup) is a real
+    // switch: another surface's floor and delivery say nothing about this
+    // one, and the smooth follower's outstanding target belongs to the old
+    // viewport.
+    if (generation === this.generation && element === this.element) return;
+    const sameSurface = generation === this.generation;
     this.element = element;
     this.generation = generation;
-    this.tailFloor = null;
-    this.tailDeliveryTop = null;
-    if (!element) this.follower.reset();
+    if (!sameSurface) {
+      this.tailFloor = null;
+      this.tailDeliveryTop = null;
+      if (!element) this.follower.reset();
+    }
   }
 
   freeze(value: boolean): void {

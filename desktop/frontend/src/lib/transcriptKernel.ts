@@ -803,7 +803,11 @@ export class TranscriptKernel {
         && viewport != null
         && viewport.scrollHeight !== undefined
         && this.intentValue === "tail"
-        && !this.atBottomForFacts(viewport, viewport.tailFloor ?? null, viewport.smoothFollowPending === true).atBottom
+        && !this.atBottomForFacts(
+          { scrollTop: viewport.scrollTop, scrollHeight: viewport.scrollHeight, clientHeight: viewport.clientHeight },
+          viewport.tailFloor ?? null,
+          viewport.smoothFollowPending === true,
+        ).atBottom
         && !(
           viewport.tailDeliveryTop != null
           && Math.abs(viewport.scrollTop - viewport.tailDeliveryTop) <= BOTTOM_THRESHOLD_PX
