@@ -23,13 +23,14 @@ import (
 // 阈值用字节（wire 尺寸）而非 census 估算——后者对 ASCII 按 1 rune=1 token
 // 计价偏高 4 倍，无法稳定区分「单发段请求」与「分片请求」两档。
 type segmentStubProvider struct {
-	mu           sync.Mutex
-	window       int
-	bigThreshold int  // request bytes above this = a "big" request
-	failBig      bool // big requests fail with the empty-response shape
-	allEmpty     bool // every request fails with the empty-response shape
-	streamErr    error
-	requests     []provider.Request
+	mu             sync.Mutex
+	window         int
+	bigThreshold   int  // request bytes above this = a "big" request
+	failBig        bool // big requests fail with the empty-response shape
+	failSingleRung bool // 携带单发 lead 的请求失败（空响应形态）——tl2120 r2：ladder 段合法超任何字节阈值后，「只失败单发 rung」的注入改按指令形态判别，与段大小解耦
+	allEmpty       bool // every request fails with the empty-response shape
+	streamErr      error
+	requests       []provider.Request
 }
 
 func (p *segmentStubProvider) Name() string { return "segment-stub" }
@@ -55,7 +56,8 @@ func (p *segmentStubProvider) Stream(_ context.Context, req provider.Request) (<
 	cp.Messages = append([]provider.Message(nil), req.Messages...)
 	p.requests = append(p.requests, cp)
 	big := segmentRequestBytes(req) > p.bigThreshold
-	fail := p.streamErr != nil || p.allEmpty || (p.failBig && big)
+	fail := p.streamErr != nil || p.allEmpty || (p.failBig && big) ||
+		(p.failSingleRung && requestContains(req, "Compact the preceding conversation prefix"))
 	p.mu.Unlock()
 	ch := make(chan provider.Chunk, 4)
 	if fail {
@@ -135,6 +137,22 @@ func fragmentRequestCount(reqs []provider.Request) int {
 	return n
 }
 
+// singleRungRequestCount counts DISTINCT request shapes carrying the
+// single-send briefing instruction — the rung itself. tl2120 r2：fragment/merge
+// 请求不再叠加单发基底（compact_tl2120r2_test.go 形态钉），该判别与段大小
+// 解耦，替代旧的「>900KB 即大请求」字节阈值（ladder 段合法超阈值后失准）。
+// 同形重放（tl1714 空响应 same-shape replay）计 1——「不按原尺寸重试刷屏」
+// 的原契约语义就是形态唯一性。
+func singleRungRequestCount(reqs []provider.Request) int {
+	seen := map[int]bool{}
+	for _, req := range reqs {
+		if requestContains(req, "Compact the preceding conversation prefix") {
+			seen[segmentRequestBytes(req)] = true
+		}
+	}
+	return len(seen)
+}
+
 // 验收①：满窗(≈1M)会话触发压缩，单发摘要请求输入被分段上限约束（≈窗口的
 // 四分之一），不再把近整窗（#9572 safe 上限 ≈94% 窗口）一次喂给摘要。
 func TestFullWindowSummaryInputStaysWithinSegmentBound(t *testing.T) {
@@ -187,12 +205,13 @@ func TestFullWindowSummaryInputStaysWithinSegmentBound(t *testing.T) {
 }
 
 // 验收②（pass 内）：单发摘要请求失败一次（空响应形态）即换分段道，分段道
-// 落地；大请求形态只出现一次，不按原尺寸重试刷屏。字节阈值 900KB 落在
-// 「单发段请求（≈996KB）失败、最大分片（≈780KB）成功」之间。
+// 落地；单发 rung 只出现一次，不按原尺寸重试刷屏。tl2120 r2：失败注入从字节
+// 阈值（900KB 落在「单发 rung 失败、旧碎段成功」之间的标定已随 ladder 段合法
+// 超阈值而失效）改按指令形态（failSingleRung），断言同改——带单发 lead 的
+// 请求恰 1 条即「run 只发一次、无同形重放」。
 func TestSingleSummaryFailureEscalatesToSegmentedInPass(t *testing.T) {
 	const window = 1_000_000
-	const bigBytes = 900_000
-	prov := &segmentStubProvider{window: window, bigThreshold: bigBytes, failBig: true}
+	prov := &segmentStubProvider{window: window, failSingleRung: true}
 	sess := bigWindowSegmentSession(1600)
 	a := segmentAgent(t, prov, sess, window)
 
@@ -200,8 +219,8 @@ func TestSingleSummaryFailureEscalatesToSegmentedInPass(t *testing.T) {
 		t.Fatalf("prepare = %v", err)
 	}
 	reqs := prov.recorded()
-	if got := bigRequestShapes(reqs, bigBytes); got != 1 {
-		t.Fatalf("distinct big summary request shapes = %d, want exactly 1 failure before the segmented path", got)
+	if got := singleRungRequestCount(reqs); got != 1 {
+		t.Fatalf("distinct single-rung request shapes = %d, want exactly 1 failure before the segmented path (no same-size replay)", got)
 	}
 	if fragmentRequestCount(reqs) == 0 {
 		t.Fatal("the segmented fragment path never engaged after the single failure")
@@ -220,8 +239,7 @@ func TestSingleSummaryFailureEscalatesToSegmentedInPass(t *testing.T) {
 // 允许一次大请求形态（pass 内不按原尺寸重试的契约不变）。
 func TestFailedPassRetriesSingleRungThenEscalatesNextPass(t *testing.T) {
 	const window = 1_000_000
-	const bigBytes = 900_000
-	prov := &segmentStubProvider{window: window, bigThreshold: bigBytes, failBig: true, allEmpty: true}
+	prov := &segmentStubProvider{window: window, failSingleRung: true, allEmpty: true}
 	sess := bigWindowSegmentSession(1600)
 	a := segmentAgent(t, prov, sess, window)
 
@@ -235,8 +253,8 @@ func TestFailedPassRetriesSingleRungThenEscalatesNextPass(t *testing.T) {
 	if !a.sess.compaction.segmentSummaryLatched.Load() {
 		t.Fatal("a failed pass did not arm the segment latch")
 	}
-	if got := bigRequestShapes(prov.recorded(), bigBytes); got != 1 {
-		t.Fatalf("pass 1 distinct big shapes = %d, want exactly 1", got)
+	if got := singleRungRequestCount(prov.recorded()); got != 1 {
+		t.Fatalf("pass 1 distinct single-rung shapes = %d, want exactly 1", got)
 	}
 
 	// provider 部分恢复（小请求能落地、大单发仍失败），视图增长换 hash：
@@ -246,7 +264,7 @@ func TestFailedPassRetriesSingleRungThenEscalatesNextPass(t *testing.T) {
 	sess.Add(provider.Message{Role: provider.RoleUser, Content: "follow-up turn"})
 	sess.Add(provider.Message{Role: provider.RoleAssistant, Content: "acknowledged"})
 	// pass1 的与 pass2 的折叠段字节可能完全一致（规划边界相同），provider 层
-	// 对失败请求的自行重试会放大 wire 次数——清账后按 pass 各断言一种大形态。
+	// 对失败请求的自行重试会放大 wire 次数——清账后按 pass 各断言一次单发。
 	prov.mu.Lock()
 	prov.requests = nil
 	prov.mu.Unlock()
@@ -254,8 +272,8 @@ func TestFailedPassRetriesSingleRungThenEscalatesNextPass(t *testing.T) {
 		t.Fatalf("second prepare = %v", err)
 	}
 	reqs2 := prov.recorded()
-	if got := bigRequestShapes(reqs2, bigBytes); got != 1 {
-		t.Fatalf("pass 2 distinct big shapes = %d, want exactly 1 (the single-rung retry; no same-size replay within the pass)", got)
+	if got := singleRungRequestCount(reqs2); got != 1 {
+		t.Fatalf("pass 2 distinct single-rung shapes = %d, want exactly 1 (the single-rung retry; no same-size replay within the pass)", got)
 	}
 	if fragmentRequestCount(reqs2) == 0 {
 		t.Fatal("pass 2 never escalated to the segmented fragment path")
@@ -367,7 +385,7 @@ func TestSummarySegmentEscalatableClassification(t *testing.T) {
 func TestSegmentedPathHitIsObservableInStructuredLog(t *testing.T) {
 	const window = 1_000_000
 	trail := captureSlog(t)
-	prov := &segmentStubProvider{window: window, bigThreshold: 900_000, failBig: true}
+	prov := &segmentStubProvider{window: window, failSingleRung: true}
 	sess := bigWindowSegmentSession(1600)
 	a := segmentAgent(t, prov, sess, window)
 

@@ -47,7 +47,16 @@ func denseTokens(req provider.Request) int {
 }
 
 func isSummaryRequest(req provider.Request) bool {
-	return len(req.Messages) > 0 && strings.Contains(req.Messages[len(req.Messages)-1].Content, "Compact the preceding conversation prefix")
+	if len(req.Messages) == 0 {
+		return false
+	}
+	tail := req.Messages[len(req.Messages)-1].Content
+	// tl2120 r2：fragment/merge 请求只携带各自模板、不再叠单发基底——摘要
+	// 请求识别面随行扩展（三种简报规格都算摘要请求），否则分段请求从本桩
+	// 的观察面消失（TestManualCompactOverCeilingRescues 的 summaries 计数
+	// 曾因此掉到 1）。
+	return strings.Contains(tail, "Compact the preceding conversation prefix") ||
+		standaloneBriefingInstruction(tail)
 }
 
 func (p *denseTokenizerProvider) Stream(_ context.Context, req provider.Request) (<-chan provider.Chunk, error) {
