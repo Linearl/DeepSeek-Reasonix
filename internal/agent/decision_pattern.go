@@ -267,7 +267,8 @@ func decisionRulingCandidate(text string) bool {
 
 // decisionUserProse 把一条 user 记录剥成纯真人文本（tl2089 四步判据链
 // 的 step1+1b+2，全部复用权威机制，不新建标签清单）：
-//  1. StripTransientUserBlocks —— TransientUserBlockTags 全 15 标签 + 尾部
+//  1. StripTransientUserBlocks —— TransientUserBlockTags 全部标签（tl2133 起
+//     含 retired 的 decision-patterns）+ 尾部
 //     policy/recall 剥离（权威单一真相源；第三轮核证实测：私抄 8 标签漏
 //     response-language 等 7 个，误丢 55 条真裁决、留下 6 条假候选）；
 //  2. 行前缀真缺口（Referenced context preamble/图片说明，权威不管的两 条）；
