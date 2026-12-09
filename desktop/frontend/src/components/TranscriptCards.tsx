@@ -615,6 +615,13 @@ export function HostProtocolNoticeCard({ item }: { item: NoticeItem }) {
           <CopyButton text={body} label={t("msg.copy")} showInlineLabel={false} className="host-protocol-bar__copy" />
         </div>
       )}
+      {/* tl2146: host 注入块补卡下时间戳——数据面 NoticeItem.createdAt 本就
+          存在（live 走 emittedAt，水合 notice 行同一条 appendNoticeItem 通道），
+          这里只补显示半边：与 NoticeCard 同一 CardTime、同一
+          notice-line__time 卡下末尾位置口径。无 createdAt 的旧 notice 行
+          CardTime 返回 null，卡面与改动前逐字节一致（破坏即红对偶钉在
+          tl2146-card-timestamps）。 */}
+      <CardTime createdAt={item.createdAt} className="notice-line__time" />
     </div>
   );
 }
@@ -700,6 +707,19 @@ function CompactionSegmentsCard({ segments }: { segments: NonNullable<Compaction
   );
 }
 
+// tl2146: 压缩卡卡下墙钟锚行——失败卡（flex wrap 容器）里 flex-basis:100%
+// 换行成独立一行；终局卡（块流容器）里是普通块行。内部时间元素走
+// msg-meta__time（steer/用户行卡下时间同一内层类）。无 createdAt 返回
+// null——调用点零 DOM，卡面与改动前逐字节一致（破坏即红对偶）。
+function CompactionTimeRow({ createdAt }: { createdAt: number | undefined }) {
+  if (createdAt == null) return null;
+  return (
+    <div className="compaction__time" data-transcript-selection-ignore>
+      <CardTime createdAt={createdAt} className="msg-meta__time" />
+    </div>
+  );
+}
+
 export function CompactionCard({ item, onFoldRefClick, segmentActive }: { item: CompactionItem; /** tl2023: #n 源位置点击回调（Transcript 层滚动接线）；缺省 = 纯文本展示（预览面/旧调用点零变化）。 */ onFoldRefClick?: (item: CompactionItem) => void; /** tl2134: 所在折叠段仍有在飞工作（压缩后思考续流/投影未切）。缺省 false——既有调用点/水合卡卡面逐字节不变。 */ segmentActive?: boolean }) {
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -759,6 +779,10 @@ export function CompactionCard({ item, onFoldRefClick, segmentActive }: { item: 
           </span>
         ) : null}
         {item.episodeNotes?.length ? <CompactionEpisodeBlock notes={item.episodeNotes} /> : null}
+        {/* tl2146: 失败卡的卡下墙钟锚（本次尝试的 started 时刻）——与终局卡同一
+            compaction__time 行，回答「这次失败的压缩在几点」。无 createdAt
+            （旧水合卡/legacy 载荷）不渲染，卡面与改动前逐字节一致。 */}
+        <CompactionTimeRow createdAt={item.createdAt} />
       </div>
     );
   }
@@ -817,6 +841,14 @@ export function CompactionCard({ item, onFoldRefClick, segmentActive }: { item: 
       )}
       {/* tl1588: 终局卡继承的回合详情——压缩结束后仍可展开查证。 */}
       {item.episodeNotes?.length ? <CompactionEpisodeBlock notes={item.episodeNotes} /> : null}
+      {/* tl2146（tl2129 #5）：终局卡卡下墙钟锚——「这次压缩在几点」的显示半边
+          （tl2129 用户场景：翻历史只有回合尾 doneAt 一个锚点，段内无法对时刻）。
+          数据源=CompactionItem.createdAt（started 同刻内存戳 live 形态 / wire
+          HistoryMessage.createdAt 透传的水合形态，双形态可选字段只加不改，不进
+          持久化、sidecar 零变化——迁移/回退说明见交付报告）。无 createdAt
+          （旧水合卡/legacy 载荷）不渲染，卡面与改动前逐字节一致。pending 卡
+          不挂（进行中已有「已 Xs」活读数锚，卡面零变化）。 */}
+      <CompactionTimeRow createdAt={item.createdAt} />
     </div>
   );
 }

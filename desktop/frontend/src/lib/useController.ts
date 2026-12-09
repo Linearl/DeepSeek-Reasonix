@@ -811,6 +811,13 @@ export type Item =
       // pass's duration (the 26.6s 式 readout). In-memory only, same
       // convention as startedAt: hydrated cards carry no stamp.
       endedAt?: number;
+      // tl2146（tl2129 #5 时间戳补面）：压缩的墙钟锚（compaction_started 时刻，
+      // unix ms）——终局/失败卡卡下 CardTime 的显示源，回答「这次压缩在几点」。
+      // 双形态可选字段，只加不改：live 卡 started 同刻内存戳（973 同约定）；
+      // 水合卡经 wire HistoryMessage.createdAt 透传（Go 侧 legacy 回放从事件
+      // 记录自身时间戳读时填充，读路径兼容缺字段旧载荷=降级不显示）。两形态
+      // 都不进任何持久化口径，sidecar 零变化。
+      createdAt?: number;
       // 任务 867: a failed pass stays visible (failed/attempt/reason) instead
       // of vanishing while the watermark climbs; the next CompactionStarted
       // flips this card back to pending instead of stacking a duplicate.
@@ -1709,6 +1716,8 @@ export function historyMessagesToItems(messages: HistoryMessage[], idPrefix: str
           archive: "",
           foldInstalled: m.foldInstalled,
           lastSuccessAt: m.lastSuccessAt,
+          // tl2146: 水合墙钟锚透传（可选字段，缺省 undefined=旧载荷降级不显示）。
+          createdAt: m.createdAt,
         });
         seq++;
         continue;
@@ -1721,6 +1730,8 @@ export function historyMessagesToItems(messages: HistoryMessage[], idPrefix: str
         messages: m.messages ?? 0,
         summary: m.summary ?? "",
         archive: m.archive ?? "",
+        // tl2146: 水合墙钟锚透传（同上，只加不改——wire 字段本就存在）。
+        createdAt: m.createdAt,
       });
       seq++;
       continue;
@@ -2945,7 +2956,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
         // real progress (and the 段进度悬浮卡) instead of a bare spinner.
         // A backend-emitted Started carries none of these — the fields below
         // collapse to the historical zeros and nothing changes.
-        const restarted: Item = { ...cur, pending: true, failed, attempt: failed ? cur.attempt : undefined, reason: failed ? cur.reason : undefined, foldInstalled: undefined, lastSuccessAt: undefined, messages: 0, summary: "", archive: "", done: c?.done ?? 0, total: c?.total ?? 0, tokens: c?.tokens ?? 0, tokensPerSec: c?.tokensPerSec ?? 0, ...(c?.segments?.length ? { segments: c.segments } : {}), startedAt: Date.now(), pass, interimSummary: undefined };
+        const restarted: Item = { ...cur, pending: true, failed, attempt: failed ? cur.attempt : undefined, reason: failed ? cur.reason : undefined, foldInstalled: undefined, lastSuccessAt: undefined, messages: 0, summary: "", archive: "", done: c?.done ?? 0, total: c?.total ?? 0, tokens: c?.tokens ?? 0, tokensPerSec: c?.tokensPerSec ?? 0, ...(c?.segments?.length ? { segments: c.segments } : {}), startedAt: Date.now(), createdAt: Date.now(), pass, interimSummary: undefined };
         return { ...s, seq: s.seq + 1, compactionSessionOpen: true, compactionSessionPass: pass, items: s.items.map((it, i) => (i === at ? restarted : it)) };
       }
       // tl1687: a NEW pending card is a historical anchor — the pass runs
@@ -2966,7 +2977,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       // readout (done/total/tokens/tps/segments) — the tab switch-back builds
       // the card already showing real progress; a backend-emitted Started
       // carries none of these and reads as the historical zero-state card.
-      const card: Item = { kind: "compaction", id: `c${s.seq}`, pending: true, trigger: c?.trigger ?? "", messages: 0, summary: "", archive: "", done: c?.done ?? 0, total: c?.total ?? 0, tokens: c?.tokens ?? 0, tokensPerSec: c?.tokensPerSec ?? 0, ...(c?.segments?.length ? { segments: c.segments } : {}), startedAt: Date.now(), pass };
+      const card: Item = { kind: "compaction", id: `c${s.seq}`, pending: true, trigger: c?.trigger ?? "", messages: 0, summary: "", archive: "", done: c?.done ?? 0, total: c?.total ?? 0, tokens: c?.tokens ?? 0, tokensPerSec: c?.tokensPerSec ?? 0, ...(c?.segments?.length ? { segments: c.segments } : {}), startedAt: Date.now(), createdAt: Date.now(), pass };
       const items = emptyLiveAssistant
         ? [...s.items.slice(0, lastIdx), card, ...s.items.slice(lastIdx)]
         : [...s.items, card];
@@ -3031,7 +3042,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
           // tl1648: the card carries the fold/last-success facts so the user
           // can tell why the reading did not drop (foldInstalled=false) and
           // when compaction last succeeded (lastSuccessAt).
-          const failedCard: Item = { kind: "compaction", id: at < 0 ? `c${s.seq}` : prev!.id, pending: false, failed: true, attempt: c.attempt ?? 0, reason: c.reason ?? "", trigger: c.trigger || prev?.trigger || "", messages: 0, summary: "", archive: "", pass: (c.pass && c.pass > 0 ? c.pass : undefined) ?? prev?.pass, foldInstalled: c.foldInstalled, lastSuccessAt: c.lastSuccessAt || undefined, ...(prev?.episodeNotes?.length ? { episodeNotes: prev.episodeNotes } : {}) };
+          const failedCard: Item = { kind: "compaction", id: at < 0 ? `c${s.seq}` : prev!.id, pending: false, failed: true, attempt: c.attempt ?? 0, reason: c.reason ?? "", trigger: c.trigger || prev?.trigger || "", messages: 0, summary: "", archive: "", pass: (c.pass && c.pass > 0 ? c.pass : undefined) ?? prev?.pass, foldInstalled: c.foldInstalled, lastSuccessAt: c.lastSuccessAt || undefined, ...(prev?.createdAt ? { createdAt: prev.createdAt } : {}), ...(prev?.episodeNotes?.length ? { episodeNotes: prev.episodeNotes } : {}) };
           const items = at < 0 ? [...s.items, failedCard] : s.items.map((it, i) => (i === at ? failedCard : it));
           return { ...s, running: s.turnActive ? s.running : false, seq: s.seq + 1, items };
         }
@@ -3065,7 +3076,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       // 耗时/平均吞吐/折叠消息/摘要输出 after resolution. Hydrated cards carry
       // none of these (in-memory convention); the hover shows only rows with
       // data — no zero-value noise.
-      const filled: Item = { kind: "compaction", id: at < 0 ? `c${s.seq}` : cur!.id, pending: false, trigger: c.trigger || cur?.trigger || "", messages: c.messages || cur?.messages || 0, summary, archive: c.archive ?? "", pass, tokens: cur?.tokens ?? 0, tokensPerSec: cur?.tokensPerSec ?? 0, sourceTokens: c.sourceTokens ?? 0, projectionTokens: c.projectionTokens ?? 0, summaryHitTokens: c.summaryHitTokens ?? 0, summaryMissTokens: c.summaryMissTokens ?? 0, summaryOutputTokens: c.summaryOutputTokens ?? 0, durationMs: c.durationMs ?? 0, ...(cur?.startedAt ? { startedAt: cur.startedAt } : {}), endedAt: Date.now(), ...(cur?.episodeNotes?.length ? { episodeNotes: cur.episodeNotes } : {}) };
+      const filled: Item = { kind: "compaction", id: at < 0 ? `c${s.seq}` : cur!.id, pending: false, trigger: c.trigger || cur?.trigger || "", messages: c.messages || cur?.messages || 0, summary, archive: c.archive ?? "", pass, tokens: cur?.tokens ?? 0, tokensPerSec: cur?.tokensPerSec ?? 0, sourceTokens: c.sourceTokens ?? 0, projectionTokens: c.projectionTokens ?? 0, summaryHitTokens: c.summaryHitTokens ?? 0, summaryMissTokens: c.summaryMissTokens ?? 0, summaryOutputTokens: c.summaryOutputTokens ?? 0, durationMs: c.durationMs ?? 0, ...(cur?.startedAt ? { startedAt: cur.startedAt } : {}), ...(cur?.createdAt ? { createdAt: cur.createdAt } : {}), endedAt: Date.now(), ...(cur?.episodeNotes?.length ? { episodeNotes: cur.episodeNotes } : {}) };
       const items = at < 0 ? [...s.items, filled] : s.items.map((it, i) => (i === at ? filled : it));
       return { ...s, running: s.turnActive ? s.running : false, seq: s.seq + 1, compactionSessionOpen: closesSession ? false : s.compactionSessionOpen, items };
     }

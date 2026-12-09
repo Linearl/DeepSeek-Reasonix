@@ -304,6 +304,9 @@ function convertRecord(
       archive: m.archive ?? "",
       done: m.done ?? 0,
       total: m.total ?? 0,
+      // tl2146: 水合墙钟锚透传（可选字段，缺省 undefined=旧载荷降级不显示；
+      // wire HistoryMessage.createdAt 本就存在，只读不改）。
+      createdAt: m.createdAt,
     });
     return { items, claims, unresolvedIds, pendingPositional, matches };
   }

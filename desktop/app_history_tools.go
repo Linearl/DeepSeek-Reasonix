@@ -200,14 +200,24 @@ func previewEventSessionMessages(path string) ([]HistoryMessage, bool, error) {
 			out = append(out, HistoryMessage{Role: "notice", Level: level, Content: firstNonEmpty(rec.Text, rec.Content), Detail: rec.Detail, Code: rec.Code})
 		case "compaction_started":
 			c := rec.compactionPayload()
-			out = append(out, HistoryMessage{Role: "compaction", Pending: true, Trigger: c.Trigger})
+			hm := HistoryMessage{Role: "compaction", Pending: true, Trigger: c.Trigger}
+			// tl2146（tl2129 #5 时间戳补面）：回放记录自带的时间戳（ts/time/
+			// timestamp/created_at… 多形态，user.message 同一解析器）读时填充
+			// 到既有可选字段 CreatedAt——持久化零变化（不写任何新字段进事件
+			// 文件），缺时间戳的旧记录维持 CreatedAt=0（wire omitempty 省略，
+			// 前端降级不显示）。schema-2 会话不经此路径（压缩 briefing 是机器
+			// 契约，投影/转写里本就没有 role=compaction 行）。
+			if at, ok := promptHistoryEventMillis(rec); ok {
+				hm.CreatedAt = at
+			}
+			out = append(out, hm)
 		case "compaction_done":
 			c := rec.compactionPayload()
 			// tl1648: carry the outcome face — failed passes rebuild with
 			// failed/attempt/reason so the transcript keeps the failure card
 			// after a reload instead of an empty-summary pseudo success.
 			failed := c.Outcome == "failed"
-			out = append(out, HistoryMessage{
+			hm := HistoryMessage{
 				Role:          "compaction",
 				Trigger:       c.Trigger,
 				Messages:      c.Messages,
@@ -218,7 +228,13 @@ func previewEventSessionMessages(path string) ([]HistoryMessage, bool, error) {
 				Reason:        c.Reason,
 				FoldInstalled: c.FoldInstalled,
 				LastSuccessAt: c.LastSuccessAt,
-			})
+			}
+			// tl2146: 读时填充同上（只加不改——CreatedAt 是 HistoryMessage 既有
+			// 共享可选字段，user/assistant 已在用；持久化与 sidecar 口径零变化）。
+			if at, ok := promptHistoryEventMillis(rec); ok {
+				hm.CreatedAt = at
+			}
+			out = append(out, hm)
 		}
 	}
 	return out, sawEvent, nil

@@ -3921,6 +3921,12 @@ a[href] {
 .host-protocol-bar__copy {
   flex: 0 0 auto;
 }
+/* tl2146: host 注入块卡下时间戳——复用 .notice-line__time（与 NoticeCard 同位
+   同款）；容器自身 padding:0，这里补 8px 右缘与折叠条/展开体对齐。无
+   createdAt 的行不渲染元素，本规则无目标、零视觉影响。 */
+.notice-line--host-protocol > .notice-line__time {
+  padding-right: 8px;
+}
 /* Task 131: sandbox write-directory tiers (project / session / global). */
 .sandbox-write-roots {
   margin-top: 12px;
@@ -9219,6 +9225,16 @@ body > .mermaid-diagram--fullscreen {
 .compaction__meta-time {
   flex: 0 0 auto;
   color: color-mix(in srgb, var(--warn, #b45309) 60%, var(--fg));
+}
+/* tl2146: 压缩卡卡下墙钟锚行（终局/失败卡）——失败卡（flex wrap）整行换行、
+   终局卡（块流）独立块行；时间元素 msg-meta__time 同款右对齐，左缘 18px 与
+   meta-line/rescue 行的图标偏移一致。无 createdAt 无 DOM，本规则无目标。 */
+.compaction__time {
+  flex: 1 1 100%;
+  min-width: 0;
+  display: flex;
+  justify-content: flex-end;
+  padding: 2px 8px 0 18px;
 }
 
 /* 任务 973: the pending card now carries the live readout（已 Xs · tokens ·
