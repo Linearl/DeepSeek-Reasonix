@@ -672,7 +672,10 @@ function computeItemMeasurementVersion(item: Item): string {
       parts.push(String(item.text ?? ""), String(item.detail ?? ""), String(item.title ?? ""), String(item.level ?? ""), String(item.variant ?? ""), String(item.action ?? ""), String(item.recoveryId ?? ""), item.steerDeferred ? "deferred" : "", JSON.stringify(item.completionSummary ?? {}));
       break;
     case "compaction":
-      parts.push(item.pending ? "1" : "0", String(item.trigger ?? ""), String(item.messages ?? ""), String(item.summary ?? ""), String(item.archive ?? ""));
+      // tl2146: createdAt 上版本串——时间行有无改变卡面高度，投影必须可分辨
+      // （字段在 item 构造时定死、此后不翻转，本项只保证「有无时间行」是
+      // 两种不同投影，不做缓存穿透）。
+      parts.push(item.pending ? "1" : "0", String(item.trigger ?? ""), String(item.messages ?? ""), String(item.summary ?? ""), String(item.archive ?? ""), String(item.createdAt ?? ""));
       break;
     case "tool":
       parts.push(String(item.name ?? ""), String(item.args ?? ""), String(item.output ?? ""), String(item.error ?? ""), String(item.status ?? ""), String(item.subject ?? ""), String(item.summary ?? ""), String(item.searchSourcesStatus ?? ""), String(item.searchSummary ?? ""), item.truncated ? "1" : "0", item.dataArchived ? "1" : "0", JSON.stringify(item.fileDiff ?? {}), JSON.stringify(item.execution ?? {}), item.subagentProgress ? JSON.stringify(item.subagentProgress) : "");

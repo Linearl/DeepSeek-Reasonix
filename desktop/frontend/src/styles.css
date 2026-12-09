@@ -9147,6 +9147,16 @@ body > .mermaid-diagram--fullscreen {
   flex: 0 0 auto;
   color: color-mix(in srgb, var(--warn, #b45309) 60%, var(--fg));
 }
+/* tl2146: 压缩卡卡下墙钟锚行（终局/失败卡）——失败卡（flex wrap）整行换行、
+   终局卡（块流）独立块行；时间元素 msg-meta__time 同款右对齐，左缘 18px 与
+   meta-line/rescue 行的图标偏移一致。无 createdAt 无 DOM，本规则无目标。 */
+.compaction__time {
+  flex: 1 1 100%;
+  min-width: 0;
+  display: flex;
+  justify-content: flex-end;
+  padding: 2px 8px 0 18px;
+}
 
 /* 任务 973: the pending card now carries the live readout（已 Xs · tokens ·
    t/s）on the same single row — clip with ellipsis so a long readout stays on
