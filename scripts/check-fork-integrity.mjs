@@ -228,10 +228,10 @@ export const CHECKS = [
   // 卡时刷新）。helper 被删/内联回组件、或卡面读数被还原成静态文案时，这里报警。
   { feature: "任务973 读数共享 helper", file: "desktop/frontend/src/lib/compactionLive.ts", patterns: ["compactionLiveReadout", "formatElapsedShort"] },
   { feature: "任务973 压缩卡读数接入", file: "desktop/frontend/src/components/TranscriptCards.tsx", patterns: ["compactionLiveReadout"] },
-  // tl2126 Q2 重构随件：started reducer 消费可选进度字段后，新卡/重试复用两
-  // 路的 startedAt 戳各自带 segments 展开与 pass 后缀（字面漂移，功能不变——
-  // 新卡 2969 重戳、重试复用 2948 重戳、fill 3068 保留 cur.startedAt 不重戳）。
-  { feature: "任务973 reducer startedAt 戳（新卡+重试复用卡）", file: "desktop/frontend/src/lib/useController.ts", patterns: [": {}), startedAt: Date.now(), pass }", "startedAt: Date.now(), pass, interimSummary: undefined"] },
+  // tl2126 Q2 重构随件（包146）→tl2146 墙钟锚随件（包147 二度漂移）：started
+  // reducer 两路戳后追 createdAt 双戳（墙钟锚只加不改）——字面漂移功能不变
+  // （新卡 2980 重戳、重试复用 2959 重戳、fill 保留 cur.startedAt 不重戳）。
+  { feature: "任务973 reducer startedAt 戳（新卡+重试复用卡）", file: "desktop/frontend/src/lib/useController.ts", patterns: [": {}), startedAt: Date.now(), createdAt: Date.now(), pass }", "startedAt: Date.now(), createdAt: Date.now(), pass, interimSummary: undefined"] },
   { feature: "#9468 reload fallback", file: "desktop/frontend/src/lib/useController.ts", patterns: ["loadOlderHistory"] },
   // 任务533（wt-533-panel-ux，2026-10-07）：前台子代理/组卡的结果事件即权威
   // 终态——终态进度事件丢失/乱序时卡片不再永久挂「运行中」；后台
@@ -530,7 +530,10 @@ export const CHECKS = [
   // 广播 UserInput（wire 协议唯一「用户消息进会话」通道；退回无事件会重现「消费后
   // 正文无用户行」）、切回 resident 快路径先对 meta fingerprint 核对新鲜度（退回无
   // 核对会重现「切出切回零拉取零 reconcile 不刷新」）。少任何一个都会退回 580 双症状。
-  { feature: "任务580 inbox 开轮消费广播 UserInput（守卫+同步两路径共用；tl1152 回执带 durable CreatedAt 戳）", file: "internal/control/inbox_run.go", patterns: ["func (c *Controller) emitInboxUserInput", "Kind: event.UserInput", "c.emitInboxUserInput(itemID, display, at)", "c.emitInboxUserInput(id, textutil.FirstTrimmed(env.DisplayText, env.SubmitText), meta.CreatedAt)"] },
+  // tl2151 方案B随件（包147）：emitInboxUserInput 增第4参 mergedSegments（结构化
+  // segments 数据面线程化）——守卫/同步两调用点字面随之带参，功能不变（锚随件更新，
+  // build 链兜底二度实锤：滚合带 Go 签名/调用点变化必随件扫锚）。
+  { feature: "任务580 inbox 开轮消费广播 UserInput（守卫+同步两路径共用；tl1152 回执带 durable CreatedAt 戳）", file: "internal/control/inbox_run.go", patterns: ["func (c *Controller) emitInboxUserInput", "Kind: event.UserInput", "c.emitInboxUserInput(itemID, display, at, mergedSegments)", "c.emitInboxUserInput(id, textutil.FirstTrimmed(env.DisplayText, env.SubmitText), meta.CreatedAt, env.Extra[mergedSegmentsExtraKey])"] },
   { feature: "任务580 切回 resident 先核 meta fingerprint 再决定零拉取（tl1518 门扩 caller-skip 面：callerSkipOwesFreshnessGate）", file: "desktop/frontend/src/lib/useController.ts", patterns: ["residentStale = !residentSurfaceFresh(resident, freshMeta)", "if (residentStale) {", "skipHistory = false;"] },
   { feature: "任务388 autopilot 代批上下文感知：两档 scope+自然语言 manifest（tail-kept 有界）", file: "internal/control/autopilot_approval.go", patterns: ["autopilotProxyContext", "PROXY SCOPE: level 1", "PROXY SCOPE: level 2", "PROXY MANIFEST"] },
   // 任务 433：recovery fence 无副作用工具白名单。三个锚点按链路登记——
