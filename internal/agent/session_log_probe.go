@@ -169,7 +169,8 @@ const (
 // (plaintext when present, else the zst archive decoded in memory) and
 // reports its class plus the log's byte size (archive: the header's
 // plain_bytes). Missing logs and unreadable heads classify as foreign — the
-// census counts sessions, and a sidecar it cannot own is not a schema-2 session.
+// census counts sessions, and a sidecar it cannot own never classifies as a
+// schema-2 head.
 func classifySessionEventLogHead(sessionPath string) (sessionEventLogClass, int64) {
 	plain := store.SessionEventLog(sessionPath)
 	if info, err := os.Stat(plain); err == nil && !info.IsDir() {
