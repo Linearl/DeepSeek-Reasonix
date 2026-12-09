@@ -5,6 +5,7 @@ package session
 
 import (
 	"reasonix/internal/agent"
+	"reasonix/internal/event"
 )
 
 // tl1657: pending-card reconciliation for a compaction that started before the
@@ -30,6 +31,11 @@ type TabCompactionState struct {
 	TokensPerSec int    `json:"tokensPerSec"`
 	Done         int    `json:"done"`
 	Total        int    `json:"total"`
+	// tl2126 (Q2): per-fragment states ride the reconcile snapshot too, so a
+	// tab that missed the pass's opening rebuilds its 段进度悬浮卡 from the
+	// same live readout the pending card's CompactionProgress events carry.
+	// nil = single-summary pass.
+	Segments []event.CompactionSegment `json:"segments,omitempty"`
 }
 
 // compactionLiveProbe is the narrow surface the real Controller exposes
@@ -49,5 +55,6 @@ func TabCompactionStateFrom(st agent.CompactionLiveState) TabCompactionState {
 		TokensPerSec: st.TokensPerSec,
 		Done:         st.Done,
 		Total:        st.Total,
+		Segments:     st.Segments,
 	}
 }

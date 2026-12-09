@@ -1332,6 +1332,10 @@ export interface CompactionStateView {
   tokensPerSec: number;
   done: number;
   total: number;
+  // tl2126 (Q2): per-fragment states from the same live meter — the tab
+  // switch-back reconcile rebuilds the 段进度悬浮卡 with it. Absent = legacy
+  // backend or single-summary pass.
+  segments?: CompactionSegmentView[];
 }
 
 export interface Meta extends RemoteSessionMetaFields {

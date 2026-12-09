@@ -387,16 +387,33 @@ func foldMatchesVisiblePrefix(visible, fold []provider.Message) bool {
 		providerVisibleFingerprint(modelInputMessages(visible[head:head+len(fold)]))
 }
 
+// explicitCompressionSnapshotCurrent reports whether the live conversation,
+// projection lineage, and cache lineage still match the snapshot the explicit
+// compress tool captured.
+//
+// tl2126: a system-only rewrite (memory/instruction refresh landing mid-pass,
+// outside the tl1669 await funnel) is no longer a stale verdict — the same
+// shared system-refresh lane semantics the projection validator uses
+// (prefixMatchesIgnoringLeadingSystems). Content equality is the verdict
+// input; the transcript version retired from the check (it cannot tell a
+// system rewrite from a conversation edit, and a same-version tamper is still
+// caught by the hash gate). Conversation-role edits, appends, and truncations
+// all still fail closed.
 func (a *Agent) explicitCompressionSnapshotCurrent(snap explicitCompressionSnapshot) bool {
-	current, version := a.sess.conversation.snapshotMessagesVersion()
+	current, _ := a.sess.conversation.snapshotMessagesVersion()
 	a.sess.compactionMu.Lock()
 	projectionVersion := a.sess.compactionState.Projection.ProjectionVersion
 	generation := a.sess.compactionState.Generation
 	a.sess.compactionMu.Unlock()
-	return version == snap.transcriptVersion && len(current) == len(snap.canonical) &&
-		coveredPrefixHash(current, len(current)) == snap.coveredHash &&
-		projectionVersion == snap.projectionVersion && generation == snap.generation &&
-		a.currentPromptCacheKey() == snap.promptCacheKey
+	if len(current) != len(snap.canonical) ||
+		projectionVersion != snap.projectionVersion || generation != snap.generation ||
+		a.currentPromptCacheKey() != snap.promptCacheKey {
+		return false
+	}
+	if coveredPrefixHash(current, len(current)) == snap.coveredHash {
+		return true
+	}
+	return prefixMatchesIgnoringLeadingSystems(snap.canonical, current, len(current), snap.coveredHash)
 }
 
 func (a *Agent) planVisibleCompression(snap explicitCompressionSnapshot, direction string, anchorIndex int, preview string) (visibleCompressionPlan, bool) {

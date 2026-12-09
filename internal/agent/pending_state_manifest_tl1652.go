@@ -401,4 +401,10 @@ var pendingStateManifest = []pendingStateEntry{
 	{"desktop\\internal\\desktop\\session\\session_collab_idle_turn.go", "IdleTurnTargetView.QueuedCollabMsgID", dispPersistedElsewhere, "任务309 回执坐标投影"},
 	{"desktop\\internal\\desktop\\session\\session_collab_idle_turn.go", "IdleTurnTargetView.QueuedCollabMailTo", dispPersistedElsewhere, "任务309 collab 来源投影"},
 	{"desktop\\internal\\desktop\\session\\session_collab_idle_turn.go", "IdleTurnTargetView.QueuedSource", dispPersistedElsewhere, "队列头来源投影"},
+	// tl2126 随件补登（满载门禁实测暴露）：tl2116 devnotify 两字段交付时漏登
+	// ——PendingVotes 的 QueueVote/ClearPendingVote 走 best-effort saveLocked
+	// （落盘失败返回 err、票丢无害下轮重投，非 durable-at-write 硬保证语义，
+	// 该档守卫钉死仅 Session 两字段）；Snapshot 是落盘态的 wire 投影。
+	{"desktop\\internal\\desktop\\devnotify\\store.go", "persistedState.PendingVotes", dispExplicitDrop, "tl2116 随件补登：投票捎带 best-effort 落盘，失败即丢下轮重投无害"},
+	{"desktop\\internal\\desktop\\devnotify\\types.go", "Snapshot.PendingVotes", dispPersistedElsewhere, "tl2116 随件补登：store 落盘态的 wire 投影"},
 }
