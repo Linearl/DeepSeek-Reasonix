@@ -468,6 +468,27 @@ func isCompactionSummary(m provider.Message) bool {
 		strings.HasPrefix(strings.TrimLeft(m.Content, "\n "), summaryTagOpen)
 }
 
+// containsUnrecognizedSummaryText reports whether any user-role message
+// carries the summary wrapper pair without being recognized by the prefix
+// predicate — the tl2130 candidate-5 shape (a rewritten prefix defeats
+// isCompactionSummary, so the chain scan misses the note and the segment
+// start lands on an OLDER anchor). Warn/decline-only input for the local
+// lane: the fold must not silently fold from a possibly-wrong start
+// (tl1419 失败可见性). Quoted literals in user text can false-positive it;
+// the cost is one declined local fold (fail closed), never wrong-history
+// compression.
+func containsUnrecognizedSummaryText(msgs []provider.Message) bool {
+	for _, m := range msgs {
+		if m.Role != provider.RoleUser || isCompactionSummary(m) || m.LocalOnly {
+			continue
+		}
+		if strings.Contains(m.Content, summaryTagOpen) && strings.Contains(m.Content, summaryTagClose) {
+			return true
+		}
+	}
+	return false
+}
+
 // pinnedPrefixLen keeps only the system message. All older user turns,
 // failures, and [[keep]] markers enter the Harness-style summary prefix.
 func (a *Agent) pinnedPrefixLen(msgs []provider.Message) int {

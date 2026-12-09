@@ -391,6 +391,20 @@ func (a *Agent) compactRangesFoldLocked(ctx context.Context, trigger, instructio
 	msgs, _ := a.visibleInputForFold(stateSnapshot, canonical, transcriptVersion)
 
 	segStart := rangesSegmentStart(msgs)
+	// tl2130 识别失败防护（本件主犯，09:5x 定稿）：视图里存在摘要包装文本
+	//（双标签俱全）但没有一条被 isCompactionSummary 认出（前缀被改写等）
+	// ——segStart 停在更老摘要或 -1，起点不可信。禁静默用错起点：fail
+	// closed decline（tl1419 拒因带出；顶线全量整链重组是合法出口
+	// T5-合法，本轮局部让位于正确性）。检查域=最新已认锚之后的区间——锚
+	// 之前的未识别成员落保头前缀（本折不碰、不影响起点可信度）不算；
+	// segStart<0 时退化为全视图（无锚则任何包装文本都不可信）。
+	guardRegion := msgs
+	if segStart > 0 {
+		guardRegion = msgs[segStart:]
+	}
+	if containsUnrecognizedSummaryText(guardRegion) {
+		return decline("summary-recognition-failure: a summary-shaped message after the newest recognized anchor is not recognized as a chain anchor — the segment start cannot be trusted; refusing to fold from a possibly-wrong start (tl2130)")
+	}
 	if segStart < 0 {
 		return decline("no-summary-base: no running summary exists yet; the first baseline digest belongs to the full-compaction path")
 	}
