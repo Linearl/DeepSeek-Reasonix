@@ -247,8 +247,11 @@ const modelsPath = join(repoRoot, "desktop/frontend/wailsjs/go/models.ts");
 const EXPECTED_NAMESPACE_CLASS_COUNTS = {
   agent: 12, appstate: 1, appstats: 2, billing: 4, botapp: 1, capdiag: 16,
   effort: 2,
+  // event 5 = 4 + CompactionSegment 域面（internal/event/event.go，tl2105b 增量3
+  // 393ef4b1dd 与 eventwire 线面同笔双面惯例；线面早已并账 eventwire 41——
+  // build r2 首次现形系主仓 wailsjs 滞后未 regen，非新漂移，build 链兜底实锤）
   checkpoint: 2, collab: 7, collabchannel: 6, collabinbox: 11, config: 3,
-  control: 3, desktopremote: 20, event: 4, eventwire: 41, evidence: 1,
+  control: 3, desktopremote: 20, event: 5, eventwire: 41, evidence: 1,
   heartbeat: 5, homemigrate: 1,
   main: 246, open: 2, plugin: 1, pluginpkg: 1, projectiondb: 1, provider: 15,
   session: 28, settingsview: 31, stats: 3, tabcore: 18, taskcatalog: 2,
