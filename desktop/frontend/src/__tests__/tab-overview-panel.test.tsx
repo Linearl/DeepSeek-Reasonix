@@ -8,7 +8,8 @@
 // react/react-dom 必须在全局 DOM 就位后再加载,否则 React 事件管线在 JSDOM 下
 // 静默失联(onChange/Esc 均不触发);关闭断言要等满 AnchoredPopover 的关闭动画。
 import { JSDOM } from "jsdom";
-import type { TabMeta } from "../lib/types";
+import { readFileSync } from "node:fs";
+import type { ProjectNode, TabMeta } from "../lib/types";
 import type { RecentClosedTab } from "../lib/tabOverviewModel";
 
 const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/", pretendToBeVisual: true });
@@ -28,6 +29,11 @@ Object.defineProperty(globalThis.window, "matchMedia", {
   configurable: true,
   value: () => ({ matches: false, media: "", addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false, onchange: null }),
 });
+
+// tl2139: 桥的 realApp() 按调用时读 window.go.main.App——缺省给空树，让「打开行
+// 活动时间」在既有行为段里确定性缺席；tl2139 段按需覆写桩返回定点节点。
+const goHost = dom.window as unknown as { go: unknown };
+goHost.go = { main: { App: { ListProjectTree: async () => [] as ProjectNode[] } } };
 
 const { act } = await import("react");
 const reactDomClient = await import("react-dom/client");
@@ -267,6 +273,89 @@ section("搜索:AND 过滤 + 空结果提示 + Esc 关闭");
     process.stdout.write(`  DEBUG panels after Esc: ${panels.length}, states: ${states}\n`);
   }
   ok(panelElement() === null, "Esc 关闭面板");
+}
+
+section("tl2139 卡片化视觉升级:打开行活动时间 + 彩色类型图标 + 放大镜 + 弹层皮肤");
+{
+  // CSS 源断言:mode-classic.css 的 .tab-overview__* 规则体——旧白块形态
+  // (panel 只有 width/padding、无图标彩底/无放大镜规则)在此为红。
+  const css = readFileSync(new URL("../styles/mode-classic.css", import.meta.url), "utf8");
+  function cssRuleBody(selector: string): string | null {
+    const start = css.indexOf(`\n${selector} {`);
+    if (start < 0) return null;
+    const end = css.indexOf("\n}", start);
+    return end < 0 ? null : css.slice(start, end);
+  }
+  const panelRule = cssRuleBody(".tab-overview__panel");
+  ok(panelRule !== null, "panel 规则存在");
+  ok(panelRule !== null && panelRule.includes("border-radius:"), "panel 卡片化:圆角");
+  ok(panelRule !== null && panelRule.includes("box-shadow:"), "panel 卡片化:阴影");
+  ok(panelRule !== null && panelRule.includes("border:"), "panel 卡片化:描边");
+  ok(cssRuleBody(".tab-overview__item-icon--session") !== null, "session 彩底图标规则已定义");
+  ok(cssRuleBody(".tab-overview__item-icon--file") !== null, "file 彩底图标规则已定义");
+  ok(cssRuleBody(".tab-overview__search-icon") !== null, "搜索放大镜规则已定义");
+
+  // 行为:打开行显示相对活动时间(树查找,与悬停卡同源);file 型无会话节点→诚实缺席;
+  // 两类型图标 modifier class 齐;放大镜存在且对辅助技术隐藏。
+  const nowMs = Date.now();
+  const treeNodes: ProjectNode[] = [
+    { key: "n1", kind: "session", topicId: "topic-1", lastActivityAt: nowMs - 20 * 60_000 },
+    { key: "n2", kind: "session", topicId: "topic-beta", lastActivityAt: nowMs - 2 * 3_600_000 },
+  ];
+  goHost.go = { main: { App: { ListProjectTree: async () => treeNodes } } };
+  await renderPanel({
+    tabs: [
+      tabMeta({ id: "tab-1", topicId: "topic-1", topicTitle: "Deploy script" }),
+      tabMeta({ id: "tab-2", topicId: "topic-beta", topicTitle: "Research notes", active: false }),
+      tabMeta({ id: "tab-f", topicId: "topic-f", topicTitle: "readme.md", tabType: "file", active: false }),
+    ],
+    activeTabId: "tab-1",
+    onActivateTab: () => {},
+    onCloseTab: () => {},
+    onReopenClosedTab: () => {},
+  });
+  await openPanel();
+  await act(async () => { await flush(30); }); // 树拉取 promise 落定
+  const times = Array.from(document.querySelectorAll<HTMLElement>(".tab-overview__item-time"));
+  ok(/^20m ago$/.test(times[0]?.textContent ?? ""), `打开行 1 显示活动时间 20m ago (got ${JSON.stringify(times[0]?.textContent)})`);
+  ok(/^2h 0m ago$/.test(times[1]?.textContent ?? ""), `打开行 2 显示活动时间 2h 0m ago (got ${JSON.stringify(times[1]?.textContent)})`);
+  ok(times.length === 2, "file 型打开行诚实缺席时间(无会话节点不硬造)");
+  const icons = Array.from(document.querySelectorAll<HTMLElement>(".tab-overview__item-icon"));
+  ok(icons[0]?.classList.contains("tab-overview__item-icon--session"), "会话行挂 --session 彩底类");
+  ok(icons[2]?.classList.contains("tab-overview__item-icon--file"), "file 行挂 --file 彩底类");
+  const searchIcon = document.querySelector<SVGSVGElement>(".tab-overview__search-icon");
+  ok(searchIcon !== null && searchIcon.getAttribute("aria-hidden") === "true", "搜索框放大镜存在且 aria-hidden");
+
+  // 先关面板:组件跨 renderPanel 保状态,不关则 open 不翻转、effect 不重跑、
+  // 旧树残留——降级段必须走一次真实的「重开→拉取失败」路径。
+  await act(async () => {
+    triggerButton().dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    await flush(30);
+  });
+  await act(async () => { await flushClose(); });
+
+  // 降级:树拉取失败 → 打开行时间诚实缺席,面板其余功能不受影响。
+  goHost.go = { main: { App: { ListProjectTree: async () => { throw new Error("boom"); } } } };
+  await renderPanel({
+    tabs: [tabMeta({ id: "tab-1", topicId: "topic-1", topicTitle: "Deploy script" })],
+    activeTabId: "tab-1",
+    onActivateTab: () => {},
+    onCloseTab: () => {},
+    onReopenClosedTab: () => {},
+  });
+  await openPanel();
+  await act(async () => { await flush(30); });
+  ok(document.querySelectorAll(".tab-overview__item-time").length === 0, "树拉取失败 → 打开行无时间元素");
+  ok(items().length === 1, "降级后行渲染不受影响");
+
+  // 收尾关面板:60s 相对时间 interval 只在打开期挂载——不关则事件循环不空,
+  // 进程挂死(绿跑必挂,红跑因 exit(1) 强退被掩盖)。
+  await act(async () => {
+    triggerButton().dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    await flush(30);
+  });
+  await act(async () => { await flushClose(); });
+  ok(panelElement() === null, "收尾:面板关闭,interval 已清");
 }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
