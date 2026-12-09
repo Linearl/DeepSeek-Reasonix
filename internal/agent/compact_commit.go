@@ -46,18 +46,34 @@ func inheritRecallLedger(prev CompactionState, generation uint64, coveredHash st
 }
 
 // commitSummaryProjection CAS-installs a checkpoint under compactionMu:
-// transcript version/hash, projection version, and generation must still match.
-// The maintenance event is emitted only after the lock is released so a sink
-// that re-enters ContextMaintenanceSnapshot cannot deadlock.
+// the conversation content, projection version, and generation must still
+// match. The maintenance event is emitted only after the lock is released so a
+// sink that re-enters ContextMaintenanceSnapshot cannot deadlock.
+//
+// tl2126: a mid-pass memory/instruction refresh rewrites the leading system
+// slots (SetLeadingSystemPromptWithReason — outside the tl1669 turn-write
+// funnel, so awaitCompactionSettle cannot catch it). The stale verdict now
+// follows the projection-validation semantics (projectionMatchesAfterSystemRefresh):
+// a system-only rewrite is not a conversation change — the summary describes
+// conversation messages, the wire splices the fresh system from canonical
+// (modelVisibleFromProjection), so the pass still lands instead of voiding a
+// minutes-long segmented run. The transcript version is no longer a verdict
+// input (it cannot tell a system rewrite from a conversation edit); content
+// equality is authoritative, so a same-version tamper still fails closed via
+// the hash check and any conversation-role change via the substitution core.
 func (a *Agent) commitSummaryProjection(commit summaryProjectionCommit) (CompactionState, error) {
 	state := a.summaryProjectionState(commit)
 	a.sess.compactionMu.Lock()
-	current, currentVersion := a.sess.conversation.snapshotMessagesVersion()
-	if currentVersion != commit.transcriptVersion ||
-		len(current) != len(commit.canonical) ||
-		coveredPrefixHash(current, len(current)) != coveredPrefixHash(commit.canonical, len(commit.canonical)) ||
+	current, _ := a.sess.conversation.snapshotMessagesVersion()
+	if len(current) != len(commit.canonical) ||
 		a.sess.compactionState.Projection.ProjectionVersion != commit.projectionVersion ||
 		a.sess.compactionState.Generation != commit.generation {
+		a.sess.compactionMu.Unlock()
+		return CompactionState{}, errCompressStaleContext
+	}
+	sealedHash := coveredPrefixHash(commit.canonical, len(commit.canonical))
+	if coveredPrefixHash(current, len(current)) != sealedHash &&
+		!prefixMatchesIgnoringLeadingSystems(commit.canonical, current, len(current), sealedHash) {
 		a.sess.compactionMu.Unlock()
 		return CompactionState{}, errCompressStaleContext
 	}

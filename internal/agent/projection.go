@@ -1556,6 +1556,39 @@ func foreignTranscriptPairing(st CompactionState, msgs []provider.Message) bool 
 	return false
 }
 
+// prefixMatchesIgnoringLeadingSystems is the shared system-refresh lane core
+// (tl2126): it verifies a prefix mismatch by substituting the SEALED leading
+// system messages back into the CURRENT prefix before re-hashing. A match
+// proves that only the dynamic system prompt changed — memory/instruction
+// refreshes rewrite those slots mid-flight and live outside every fold — so
+// the two sealed against each other describe the same conversation. Any user,
+// assistant, tool, image, or signed-reasoning edit, any length change, or a
+// sealed counterpart that is not system still fails closed.
+//
+// Single logic source: projectionMatchesAfterSystemRefresh (projection-body
+// validation) and the compaction commit/snapshot reconciliation
+// (commitSummaryProjection, explicitCompressionSnapshotCurrent) share this
+// verdict, so the three judges of "did the conversation change" can never
+// drift apart on the system-refresh lane again.
+func prefixMatchesIgnoringLeadingSystems(sealed, current []provider.Message, n int, sealedHash string) bool {
+	if n <= 0 || n > len(current) {
+		return false
+	}
+	candidate := append([]provider.Message(nil), current[:n]...)
+	systems := 0
+	for systems < len(candidate) && candidate[systems].Role == provider.RoleSystem {
+		if systems >= len(sealed) || sealed[systems].Role != provider.RoleSystem {
+			return false
+		}
+		candidate[systems] = sealed[systems]
+		systems++
+	}
+	if systems == 0 || (systems < len(sealed) && sealed[systems].Role == provider.RoleSystem) {
+		return false
+	}
+	return coveredPrefixHash(candidate, len(candidate)) == sealedHash
+}
+
 // projectionMatchesAfterSystemRefresh verifies a covered-prefix mismatch by
 // substituting the projection's previous leading system messages into the
 // current canonical prefix. A match proves that only the dynamic system prompt
@@ -1565,19 +1598,7 @@ func projectionMatchesAfterSystemRefresh(st CompactionState, msgs []provider.Mes
 	if n <= 0 || n > len(msgs) || len(st.Projection.Messages) == 0 {
 		return false
 	}
-	candidate := append([]provider.Message(nil), msgs[:n]...)
-	systems := 0
-	for systems < len(candidate) && candidate[systems].Role == provider.RoleSystem {
-		if systems >= len(st.Projection.Messages) || st.Projection.Messages[systems].Role != provider.RoleSystem {
-			return false
-		}
-		candidate[systems] = st.Projection.Messages[systems]
-		systems++
-	}
-	if systems == 0 || (systems < len(st.Projection.Messages) && st.Projection.Messages[systems].Role == provider.RoleSystem) {
-		return false
-	}
-	return coveredPrefixHash(candidate, len(candidate)) == st.Projection.CoveredPrefixHash
+	return prefixMatchesIgnoringLeadingSystems(st.Projection.Messages, msgs, n, st.Projection.CoveredPrefixHash)
 }
 
 // modelVisibleFromProjection splices the projection with any messages appended
