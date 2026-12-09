@@ -84,7 +84,7 @@ func TestOversizedFoldGoesStraightToSegmentedAndKeepsLatch(t *testing.T) {
 	const window = 1_000_000
 	prov := &segmentStubProvider{window: window, bigThreshold: 900_000}
 	a := segmentAgent(t, prov, bigWindowSegmentSession(2400), window) // est ≈1.2M > singleBudget ≈982K
-	a.sess.compaction.segmentSummaryLatched.Store(true) // 预置武装：钉「保闩」语义（fresh pass 本就无闩可保）
+	a.sess.compaction.segmentSummaryLatched.Store(true)               // 预置武装：钉「保闩」语义（fresh pass 本就无闩可保）
 
 	if err := prepareContext(context.Background(), a, CompactionTriggerPressure); err != nil {
 		t.Fatalf("prepare = %v", err)
@@ -93,11 +93,14 @@ func TestOversizedFoldGoesStraightToSegmentedAndKeepsLatch(t *testing.T) {
 	if len(reqs) == 0 {
 		t.Fatal("no summary requests reached the provider")
 	}
-	// 零单发形态：单发 rung 携带整个 fold（≈4.8MB wire 体），任何超过 1MB
-	// 的请求都说明单发 rung 跑了。
+	// 零单发形态：单发 rung 携带整个 fold（≈4.8MB wire 体）。tl2120 r2 前按
+	// 「无 >1MB 请求」字节阈值判；ladder 接管修复后粗段合法超 1MB（≈496K
+	// tokens 段 ≈1.98MB wire 被误判）——改按指令形态判别：r2 起 fragment/merge
+	// 请求只携带各自模板（compact_tl2120r2_test.go 形态钉），任何带单发 lead
+	// 的请求都是单发 rung 上了线。
 	for _, req := range reqs {
-		if segmentRequestBytes(req) > 1_000_000 {
-			t.Fatalf("a single-rung-sized request rode the wire: %d bytes (the oversized pre-check must skip the single rung)", segmentRequestBytes(req))
+		if requestContains(req, "Compact the preceding conversation prefix") {
+			t.Fatal("the single rung rode the wire (the oversized pre-check must skip the single rung)")
 		}
 	}
 	if fragmentRequestCount(reqs) == 0 {
