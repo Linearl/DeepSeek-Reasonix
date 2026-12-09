@@ -45,9 +45,9 @@ func tl2126CommitFrozen(a *Agent, snapCanonical []provider.Message, snapVersion 
 	generation := a.sess.compactionState.Generation
 	a.sess.compactionMu.Unlock()
 	_, err := a.commitSummaryProjection(summaryProjectionCommit{
-		canonical: append([]provider.Message(nil), snapCanonical...),
-		projected: projected,
-		fold:      snapCanonical[1:3],
+		canonical:         append([]provider.Message(nil), snapCanonical...),
+		projected:         projected,
+		fold:              snapCanonical[1:3],
 		transcriptVersion: snapVersion, projectionVersion: projectionVersion,
 		generation: generation, trigger: CompactionTriggerPressure, summary: "digest",
 		inputHash: "ih", outputHash: "oh", sourceTokens: 100, projectionTokens: 40,

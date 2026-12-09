@@ -39,8 +39,8 @@ func TestTabCompactionStateFromCarriesSegments(t *testing.T) {
 		t.Fatalf("marshal: %v", err)
 	}
 	var decoded struct {
-		Running  bool   `json:"running"`
-		Total    int    `json:"total"`
+		Running  bool `json:"running"`
+		Total    int  `json:"total"`
 		Segments []struct {
 			Index  int    `json:"index"`
 			Status string `json:"status"`
