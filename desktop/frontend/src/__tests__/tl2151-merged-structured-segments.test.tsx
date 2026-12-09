@@ -170,7 +170,7 @@ try {
   await render(<MergedMessageBody merged={parseMergedMessage(MERGED_TEXT)!} />);
   await expandMerged();
   const legacyHtml = bodyEl().innerHTML;
-  if (LEGACY_BODY_HTML === "PROBE") {
+  if ((LEGACY_BODY_HTML as string) === "PROBE") {
     // 探针模式：打印实录 HTML 供钉入（首跑用，钉入后此分支永不触发）。
     console.log("PROBE legacy body innerHTML >>>\n" + legacyHtml + "\n<<< PROBE END");
   }
