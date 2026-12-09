@@ -69,6 +69,7 @@ func TestResponsesToolTurnWithoutReasoningContinuesSafely(t *testing.T) {
 				RequestURL: srv.URL, Model: tc.model, Effort: tc.effort,
 			})
 			sink := &recordSink{}
+			wipeReadonlySoftBudgetHistoryForTest()
 			a := New(prov, echoRegistry(), NewSession(""), Options{MissingReasoningWarnStateDir: t.TempDir()}, sink)
 			if err := a.Run(withNoClosedLoop(context.Background()), "go"); err != nil {
 				t.Fatalf("Run: %v", err)

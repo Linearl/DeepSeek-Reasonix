@@ -385,6 +385,7 @@ var labNonFeatureKeys = map[string]labExemptKey{
 	"experimental_session_reminders":           {reason: "task 1001：会话延时自提醒工具（session_remind set|cancel|list+到期注入+任务 579 空闲桥）——默认开 nil=ON（拍板 commit 9457057：纯增量实验默认开以便发现），工具注册面开关，无独立实验室卡", owner: "会话自提醒（定时注入用户）"},
 	"experimental_reasoning_only_continuation": {reason: "tl1166：reasoning-only 终局修复（仅含推理的空答案回合一次提醒直答+双思考段合成展示，每回合有界）——默认开 nil=ON（只改已破回正常回合逐字节），经 ReasoningOnlyContinuationEnabled() helper 读；config-only 逃生阀键", owner: "推理空答案回合修复（长思考 provider 用户）"},
 	"experimental_beacon_usage_signals":        {reason: "tl2122：既有 beacon counters 通道补采三匿名计数信号（panel_open / dock_tab / lab_nondefault_group），默认关（铁律 2），实验特性档位由 rx 拍板后入表A；零内容零路径仅 id+计数", owner: "可观测域（beacon 使用率遥测补采）"},
+	"experimental_dev_notifications":           {reason: "tl2116：NAS 开发者通知+投票客户端（随机轮询+uuid 已读去重+动作闭集白名单+改票），默认关（铁律 2），实验特性档位与 DevNotificationsPanel 挂载入口均候 rx 拍板后入表A（UI 准则 9）；默认关=零轮询请求零调度", owner: "桌面开发者通知域（NAS 通知/投票用户）"},
 	// tl2041 墓碑清理批：experimental_safety_cost_control（tl1816）/
 	// experimental_subagent_policy（tl1933）/ experimental_live_compact（tl1954）/
 	// experimental_compact_model（tl2002）四键自 struct 退役（tombstone 窗口

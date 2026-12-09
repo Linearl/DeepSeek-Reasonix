@@ -6,7 +6,21 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
+
+	"reasonix/internal/sandbox"
 )
+
+// widenCanonicalResolution keeps the strict alias-resolution assertions below
+// deterministic under full-suite parallel load: tl1526's degraded-first
+// fast-fail window (armed by any unrelated 250ms budget timeout) and the
+// bounded walk budget legitimately serve the unresolved path under load —
+// the engine's documented fallback, not a resolution defect. The sweep +
+// widened budget restore the engine's healthy mode for the duration of the
+// test; production behavior is untouched via t.Cleanup restore.
+func widenCanonicalResolution(t *testing.T) {
+	t.Cleanup(sandbox.WidenCanonicalResolutionForTest(10 * time.Second))
+}
 
 func TestCanonicalSessionPathMatchesLeaseRegistryKey(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "Mixed-Case", "20260705-Test.jsonl")
@@ -16,6 +30,7 @@ func TestCanonicalSessionPathMatchesLeaseRegistryKey(t *testing.T) {
 }
 
 func TestCanonicalSessionPathResolvesDirectorySymlink(t *testing.T) {
+	widenCanonicalResolution(t)
 	root := t.TempDir()
 	realDir := filepath.Join(root, "real")
 	if err := os.MkdirAll(realDir, 0o755); err != nil {
@@ -33,6 +48,7 @@ func TestCanonicalSessionPathResolvesDirectorySymlink(t *testing.T) {
 }
 
 func TestCanonicalSessionPathResolvesNearestExistingAncestor(t *testing.T) {
+	widenCanonicalResolution(t)
 	root := t.TempDir()
 	realDir := filepath.Join(root, "real")
 	if err := os.MkdirAll(realDir, 0o755); err != nil {

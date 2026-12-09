@@ -20,6 +20,24 @@ import (
 	"reasonix/internal/tool"
 )
 
+// wipeReadonlySoftBudgetHistoryForTest isolates the terminal e2e fixtures
+// from the package-global read-only soft-budget rolling median
+// (readonlySoftBudgetHistory is shared across every agent in the test
+// binary). The fixtures run sub-millisecond fake rounds against an
+// httptest server; once ≥5 such durations accumulate under the same model
+// key, the median lands in the microseconds and the time gate (2× rolling
+// median) becomes a hair trigger — under full-suite load any scheduler
+// hiccup then exceeds it and the convergence notice leaks into tool outputs
+// (TestResponsesTerminalToolIntegrity/schema_shaped_tool_lifecycle flake).
+// Production is immune: real provider rounds take hundreds of ms, and the
+// median tracking the session's own pace is the design intent. The gate
+// itself stays covered by soft_budget_test.go with seeded history.
+func wipeReadonlySoftBudgetHistoryForTest() {
+	readonlySoftBudgetHistory.Lock()
+	readonlySoftBudgetHistory.byKey = map[string][]time.Duration{}
+	readonlySoftBudgetHistory.Unlock()
+}
+
 type terminalExpectation struct {
 	requests          int32
 	outputs           map[string]string
@@ -38,6 +56,7 @@ type terminalExpectation struct {
 
 func runTerminalFixture(t *testing.T, events []string, want terminalExpectation) {
 	t.Helper()
+	wipeReadonlySoftBudgetHistoryForTest()
 	var requests, executions atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := requests.Add(1)
