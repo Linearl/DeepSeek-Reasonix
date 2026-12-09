@@ -110,6 +110,8 @@ export function useTranscriptRowRenderer({
           // the entity row (pairing stamped in the reducer's user_input case).
           steerMark={row.item.steerProvenance === true}
           editDisabled={rewindDisabled || !checkpoint?.canConversation}
+          // tl2151: 结构化 segments stamp 随行透传（无值=undefined，降级路径）。
+          mergedSegments={row.item.mergedSegments}
         />;
       }
       case "process-header": return <ProcessFoldHeader

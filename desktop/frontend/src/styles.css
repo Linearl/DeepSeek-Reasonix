@@ -6471,6 +6471,55 @@ a[href] {
   font-size: var(--text-sm);
   word-break: break-word;
 }
+/* tl2151: 结构化分段继承单条渲染道——逐段折叠（tl2125 shouldFoldLongMessage
+   单一真相源，摘要条轨：首行+展开钮，内容离 DOM；形态与 .im-source-card__
+   text--folded 同构）+ foot 行（CardTime 时间戳 + CopyButton 段正文复制，
+   与 .im-source-card__time-row 同构：右对齐、弱化字色、同行贴尾）。只用
+   既有 token，无新色。降级路径（无结构化 stamp）这些类一律不出现。 */
+.msg-merged__segment-folded {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.msg-merged__segment-preview {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg-dim);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.msg-merged__segment-toggle {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: 0;
+  padding: 2px 6px;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 650;
+  cursor: pointer;
+  transition: color var(--dur-fast), background var(--dur-fast);
+}
+.msg-merged__segment-toggle:hover {
+  color: var(--accent);
+  background: var(--bg-soft);
+}
+.msg-merged__segment-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-height: 20px;
+}
+.msg-merged__segment-copy {
+  flex: 0 0 auto;
+}
 .msg-pasted-head {
   display: flex;
   align-items: center;
