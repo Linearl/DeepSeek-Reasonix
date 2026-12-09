@@ -34,6 +34,11 @@ export function filterChatSearchItems(items: ChatSearchItem[], rawQuery: string)
   return items.filter((item) => item.text.toLowerCase().includes(needle));
 }
 
+/** tl2148：命中闪高亮时长（2.6s）。单一语义收口：群聊消息闪高亮
+ *  （ChannelChatPanel）与主转录行内子串闪高亮（Transcript）共用同一常量，
+ *  两面对齐不许各自再写字面量。 */
+export const SEARCH_HIGHLIGHT_FLASH_MS = 2600;
+
 /** 将文本按关键字（大小写不敏感）切分为普通片段与高亮 <mark> 片段。 */
 export function renderSearchHighlightedText(text: string, rawQuery: string): ReactNode {
   const needle = rawQuery.trim();

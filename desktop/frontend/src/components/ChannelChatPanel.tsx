@@ -46,6 +46,7 @@ import { ChannelMessageStream } from "./ChannelMessageStream";
 import {
   ChatJumpBottomButton,
   ChatMessageSearchBar,
+  SEARCH_HIGHLIGHT_FLASH_MS,
   scrollStreamToMessage,
   useChatStreamScroll,
   type ChatSearchItem,
@@ -878,7 +879,7 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
     highlightTimerRef.current = window.setTimeout(() => {
       setHighlightedMsgId((cur) => (cur === messageId ? null : cur));
       highlightTimerRef.current = null;
-    }, 2600);
+    }, SEARCH_HIGHLIGHT_FLASH_MS);
   }, [onStreamScroll]);
 
   if (!channels && !loadError) {
