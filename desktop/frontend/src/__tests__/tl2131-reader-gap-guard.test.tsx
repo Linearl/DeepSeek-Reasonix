@@ -36,7 +36,7 @@
 import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import type { useTranscriptKernel } from "../lib/useTranscriptKernel";
+import type { useTranscriptKernel as useTranscriptKernelType } from "../lib/useTranscriptKernel"; // 别名：:179 动态 import 解构同名本地绑定（TL2440）
 import { setTranscriptScrollDiagnosticSink } from "../lib/transcriptScrollProbe";
 import { applyLabFlags } from "../lib/labFlags";
 import { TranscriptTestClock } from "./transcript-test-clock";
@@ -168,7 +168,7 @@ function ensureScrollerStubs(node: HTMLDivElement): void {
 }
 
 // ── harness：真实 useTranscriptKernel + TranscriptTestClock ─────────────
-type HookHandle = ReturnType<typeof useTranscriptKernel>;
+type HookHandle = ReturnType<typeof useTranscriptKernelType>;
 let hookRef: { current: HookHandle | null } = { current: null };
 let clock: TranscriptTestClock = new TranscriptTestClock();
 
@@ -192,7 +192,7 @@ function Harness({ sessionKey, geometryRevision }: { sessionKey: string; geometr
 async function mount(sessionKey: string): Promise<void> {
   hookRef.current = null;
   const container = document.createElement("div");
-  rootElement.appendChild(container);
+  rootElement!.appendChild(container);
   root = createRoot(container);
   await act(async () => {
     root!.render(<TranscriptKernelClockContext.Provider value={clock}>
