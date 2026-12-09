@@ -19,7 +19,6 @@
 //      native 单行划选 + 工具条通道，跨行 promote 不含它们是本件的设计边界，
 //      有人无意扩逻辑行时本 pin 逼其显式改判）。
 
-import * as React from "react";
 import { JSDOM } from "jsdom";
 
 let passed = 0;
@@ -86,7 +85,7 @@ const { ToolCard } = await import("../components/ToolCard");
 
 type NoticeItem = import("../lib/transcriptRows").NoticeItem;
 type CompactionItem = import("../lib/transcriptRows").CompactionItem;
-type ToolItem = import("../lib/useController").ToolItem;
+type ToolItem = Extract<import("../lib/useController").Item, { kind: "tool" }>;
 
 const plainNotice = {
   kind: "notice", id: "n1", level: "info",
