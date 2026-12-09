@@ -88,6 +88,15 @@ const (
 	// 显式排除）。单一来源：构造器 SessionGuardianTranscript 与分类函数
 	// IsGuardianTranscriptName 都从这里拼写。
 	SessionGuardianTranscriptSuffix = ".guardian.jsonl"
+	// SessionUnsavedDumpSuffix 是快照拒绝止损转储的尾缀（tl1407：
+	// unsaved-*.unsaved-dump.jsonl）。它是诊断旁路：快照被拒时把内存转录
+	// 倾倒到会话目录旁保命，供事后人工取证——不是会话，不进会话列表
+	// （IsSessionTranscriptName 显式排除，tl2127：转储被当主转录收养成了
+	// legacy_unsaved-* 独立条目泄漏进侧栏）。写入单一来源=
+	// control.dumpUnsavedTranscript；转储自带头部命名（unsaved-<label>-<ts>，
+	// stem 独立于任何会话），不随单一会话的侧车清单走删除链——清理走
+	// 用户拍板的独立动作，不进 SessionSidecarFiles。
+	SessionUnsavedDumpSuffix = ".unsaved-dump.jsonl"
 	// SessionMetaFileSuffix is the full classification tail of SessionMeta
 	// (which appends ".meta" to the whole transcript path, historical layout).
 	SessionMetaFileSuffix  = SessionTranscriptSuffix + ".meta"
@@ -97,9 +106,9 @@ const (
 )
 
 // IsSessionTranscriptName reports whether name is a primary session transcript
-// file. Append-only event logs and guardian sidecars also end in .jsonl, so
-// callers that discover sessions by directory scan must use this helper instead
-// of filepath.Ext.
+// file. Append-only event logs, guardian sidecars, and crash-safety dumps also
+// end in .jsonl, so callers that discover sessions by directory scan must use
+// this helper instead of filepath.Ext.
 func IsSessionTranscriptName(name string) bool {
 	name = strings.TrimSpace(name)
 	return strings.HasSuffix(name, SessionTranscriptSuffix) &&
@@ -111,7 +120,8 @@ func IsSessionTranscriptName(name string) bool {
 		!strings.HasSuffix(name, SessionRewriteAttributionLogSuffix) &&
 		!strings.HasSuffix(name, SessionConflictPreserveLogSuffix) &&
 		!strings.HasSuffix(name, SessionCompactMetricsLogSuffix) &&
-		!strings.HasSuffix(name, SessionGuardianTranscriptSuffix)
+		!strings.HasSuffix(name, SessionGuardianTranscriptSuffix) &&
+		!strings.HasSuffix(name, SessionUnsavedDumpSuffix)
 }
 
 // IsGuardianTranscriptName reports whether name is a guardian companion
@@ -123,6 +133,17 @@ func IsSessionTranscriptName(name string) bool {
 func IsGuardianTranscriptName(name string) bool {
 	name = strings.TrimSpace(name)
 	return strings.HasSuffix(name, SessionGuardianTranscriptSuffix)
+}
+
+// IsUnsavedDumpName reports whether name is a snapshot-refusal crash-safety
+// dump (<stem>.unsaved-dump.jsonl, tl1407). The dump is a diagnostic bypass,
+// not a session: IsSessionTranscriptName excludes it so directory-scan
+// discovery (session lists, resume picker, desktop legacy adoption) never
+// surfaces it as a conversation row (tl2127). The file itself is preserved on
+// disk for postmortem; cleanup is a deliberate user decision.
+func IsUnsavedDumpName(name string) bool {
+	name = strings.TrimSpace(name)
+	return strings.HasSuffix(name, SessionUnsavedDumpSuffix)
 }
 
 // IsLoadableSessionTranscriptName reports whether name may be opened as a

@@ -79,6 +79,11 @@ func TestIsSessionTranscriptName(t *testing.T) {
 		{"session.repairlog.jsonl", false},
 		{"session.guardian.jsonl", false},
 		{"session.guardian.events.jsonl", false},
+		// tl2127：快照拒绝止损转储（unsaved-*.unsaved-dump.jsonl）是诊断
+		// 旁路不是会话——目录扫描面把它当主转录收养（legacy_unsaved-* 独立
+		// 条目）泄漏进会话列表，IsSessionTranscriptName 必须显式排除。
+		{"unsaved-mimo-v2.6-flash-20261208T223825.unsaved-dump.jsonl", false},
+		{"session.unsaved-dump.jsonl", false},
 		{"session.events.jsonl.damaged", false},
 		{"session.jsonl.meta", false},
 		{"notes.txt", false},
@@ -87,6 +92,24 @@ func TestIsSessionTranscriptName(t *testing.T) {
 	for _, c := range cases {
 		if got := IsSessionTranscriptName(c.name); got != c.want {
 			t.Errorf("IsSessionTranscriptName(%q) = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// TestIsUnsavedDumpName (tl2127) pins the dump sidecar classifier against the
+// suffix constant: the writer (control.dumpUnsavedTranscript) and the
+// discovery exclusion must never drift apart in their spelling of
+// ".unsaved-dump.jsonl".
+func TestIsUnsavedDumpName(t *testing.T) {
+	if !IsUnsavedDumpName("unsaved-mimo-v2.6-flash-20261208T223825" + SessionUnsavedDumpSuffix) {
+		t.Fatal("a real field dump name must classify as an unsaved dump")
+	}
+	if !IsUnsavedDumpName("session" + SessionUnsavedDumpSuffix) {
+		t.Fatal("the constructor-shaped dump name must classify as an unsaved dump")
+	}
+	for _, name := range []string{"session.jsonl", "session.unsaved-dump.json", "unsaved-dump.jsonl", ""} {
+		if IsUnsavedDumpName(name) {
+			t.Errorf("IsUnsavedDumpName(%q) = true, want false", name)
 		}
 	}
 }

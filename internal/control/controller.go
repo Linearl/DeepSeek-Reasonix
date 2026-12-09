@@ -533,6 +533,21 @@ type Controller struct {
 	// lifetime: swapped together on session rotation.
 	sessionSettings sessionSettings
 	sessionPath     string
+	// persistenceDetached records a deliberate persistence unbind
+	// (SetSessionPath("")) — the desktop close/evict/delete sequences all call
+	// it with the documented intent "future snapshots become no-ops". Before
+	// tl2127 the no-path snapshot branch still classified those cycles as
+	// refusals and crashed out an unsaved-dump beside the session dir: any late
+	// write racing the close (the 20261209 field scene had a failing segmented
+	// compaction still appending) produced an unsaved-*.unsaved-dump.jsonl that
+	// the desktop legacy adoption then leaked into the session list as a
+	// legacy_unsaved-* row. A detached controller genuinely no-ops its save
+	// cycles instead: no WARN, no dump, no error. The genuinely-pathless family
+	// (bot #4414, headless without a session dir) never passes through
+	// SetSessionPath("") and keeps the refusal + crash-safety dump. Guarded by
+	// mu (set under snapshotMu inside setSessionPath, read under snapshotMu in
+	// the save boundary); a non-empty rebind clears it.
+	persistenceDetached bool
 	// checkpointDrift carries the tl2024 read-side verdict from the session
 	// load that most recently bound this controller (captured in Resume; see
 	// session_checkpoint_drift.go). Advisory only — the desktop meta probe
@@ -5228,6 +5243,10 @@ func (c *Controller) Resume(s *agent.Session, path string) {
 	}
 	c.mu.Lock()
 	c.sessionPath = path
+	// Resume is a deliberate session-identity rebind: whatever a previous
+	// detach recorded no longer applies to the new lineage (an empty path here
+	// is the genuinely-pathless family, not a teardown unbind).
+	c.persistenceDetached = false
 	c.guardianPath = guardian.PathFor(path)
 	// tl2024: carry the load-side checkpoint-drift verdict into the controller.
 	// A fresh disk load with a verdict sets it; a bind to a different session
@@ -5507,6 +5526,17 @@ func (c *Controller) snapshotWithDurability(markActivity, forceRewrite, shutdown
 		c.mu.Unlock()
 	}
 	s = c.executor.Session()
+	if c.persistenceDetached {
+		// tl2127: persistence was deliberately unbound (SetSessionPath("") from
+		// the close/evict/delete sequences). The conversation's terminal state
+		// is the transcript that already landed before the clear; late writes
+		// racing the teardown (a still-appending compaction, a final autosave
+		// tick) are not "content without a path" data loss — they are post-
+		// teardown noise that must not mint an unsaved-dump (the leak generator
+		// behind the 20261209 field scene). True no-op: nothing saved, nothing
+		// logged, nothing dumped.
+		return false, nil
+	}
 	if !s.HasContent() {
 		// Nothing to persist yet (e.g. a fresh session with only a system
 		// prompt) — staying quiet here is correct, not a data-loss path.
@@ -6059,6 +6089,9 @@ func (c *Controller) commitRecoveredSession(originalPath, reason string, info ag
 	}
 	c.mu.Lock()
 	c.sessionPath = info.Path
+	// Recovery promotes the conversation onto a new lineage path — persistence
+	// is deliberately re-bound, any earlier detach is void (tl2127).
+	c.persistenceDetached = false
 	c.guardianPath = guardian.PathFor(info.Path)
 	c.mu.Unlock()
 	// Recovery branch is a new lineage path. Load an inherited projection
@@ -6499,6 +6532,11 @@ func (c *Controller) setSessionPath(p string, fresh bool) {
 	c.snapshotMu.Lock()
 	c.mu.Lock()
 	c.sessionPath = p
+	// tl2127: "" is the deliberate unbind — close/evict/delete hand the
+	// controller over expecting future snapshots to no-op. Record that so the
+	// save boundary stops classifying post-clear cycles as refusals (no dump,
+	// no WARN); any non-empty rebind restores ordinary persistence.
+	c.persistenceDetached = strings.TrimSpace(p) == ""
 	c.guardianPath = guardian.PathFor(p)
 	c.mu.Unlock()
 	// Fresh paths clear projection; rebinds keep/load the target sidecar.

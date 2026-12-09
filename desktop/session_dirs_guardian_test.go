@@ -103,8 +103,12 @@ func TestSessionDirForPathAcceptsEngineProjectContainerDirs(t *testing.T) {
 // and the desktop helper widens it only for path validation.
 func TestIsSessionShapedFileNameStaysScanTight(t *testing.T) {
 	cases := map[string]bool{
-		"20261024.session.jsonl":                 true,
-		"20261024.session.guardian.jsonl":        true,
+		"20261024.session.jsonl":          true,
+		"20261024.session.guardian.jsonl": true,
+		// tl2127：unsaved-dump 转储在所有权/归档面仍是 transcript 形态（删除
+		// 泄漏条目时物理随家族进回收桶，e746256bda94 先例），但列表收录面必须
+		// 保持排除（下一断言）——双分类边界同 guardian 先例。
+		"unsaved-mimo-v2.6-flash-20261208T223825.unsaved-dump.jsonl": true,
 		"20261024.session.events.jsonl":          false,
 		"20261024.session.guardian.events.jsonl": false,
 		"notes.txt":                              false,
@@ -118,8 +122,13 @@ func TestIsSessionShapedFileNameStaysScanTight(t *testing.T) {
 		}
 	}
 	// The store authority itself is untouched — directory listings keep
-	// excluding guardian sidecars so they never shadow their parent session.
+	// excluding guardian sidecars so they never shadow their parent session,
+	// and unsaved-dump transcripts so they are never adopted as session rows
+	// (tl2127).
 	if store.IsSessionTranscriptName("20261024.session.guardian.jsonl") {
 		t.Fatal("store.IsSessionTranscriptName must keep excluding guardian sidecars")
+	}
+	if store.IsSessionTranscriptName("unsaved-mimo-v2.6-flash-20261208T223825.unsaved-dump.jsonl") {
+		t.Fatal("store.IsSessionTranscriptName must keep excluding unsaved-dump transcripts (tl2127)")
 	}
 }
