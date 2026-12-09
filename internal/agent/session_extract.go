@@ -475,13 +475,20 @@ func (a *Agent) chunkedFoldSummary(ctx context.Context, fold []provider.Message,
 }
 
 // chunkDigestTokenCeiling is the per-chunk guarded-token ceiling (tl2105 缺陷2
-// → tl2120 拍板②「ceiling 与指数表同口径」)：max(digest 需求 budget×8,
-// min(tiers))。≥ 最小档 → 不再对正常档二次接管（tl2120 现场：65,536 的第二
-// 把尺小于被 bytes 错位放大的段，二次切分+32 固定封顶把 3.4M fold 切成 31 段）；
-// 只防比最小档还大的单原子段。Digest 装得下按档位压缩比（min tier≥8×budget）
-// 由 terse bullets 尽力，恢复道兜底。
+// → tl2120 拍板②「ceiling 与指数表同口径，两把尺同方向不再半路接管」)：
+// max(digest 需求 budget×8, **最大档×2**)。r1 曾取 min(tiers)——那只保证
+// ceiling ≥ 最小档，250K/500K/750K 粗档全部高于它，splitChunksToDigestCeiling
+// 照旧把每个粗档剁回最小档碎段（tl2120 r2 包146 现场：2.3M fold 切 16 段均
+// ~150K，ladder 形同虚设）。取最大档本身仍不够：cap 档段经 overlap 加宽
+// （每越界一段补一整个消息单元，实测 750K→800K）会被 750K 的线误伤二次切
+// （2.3M fold 切出 6 段）。×2=ladder 自身的几何步长：合法 ladder 段（档位+
+// 单边界越界+overlap 加宽，验收口径「误差≤1 条消息边界」）一律放行；超出
+// 下一档的段已无法用越界解释，才做裁剪（巨型原子单元不可切，照旧整段放行
+// 由恢复道兜底）。digest 装不装得下由恢复道（summarizeOnce 双倍预算重试 +
+// extractFragmentResilient 半分裂）兜底，不再用第二把尺抢拍板①的切分权。
 func (a *Agent) chunkDigestTokenCeiling() int {
-	return max(a.summaryOutputBudget()*chunkDigestCompressionBound, a.extractChunkSizes()[0])
+	tiers := a.extractChunkSizes()
+	return max(a.summaryOutputBudget()*chunkDigestCompressionBound, tiers[len(tiers)-1]*2)
 }
 
 // maxDigestSafeChunks 与窗口挂钩（tl2120 拍板②「32 封顶与窗口挂钩」）：满窗

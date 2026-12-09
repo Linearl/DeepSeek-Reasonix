@@ -34,9 +34,14 @@ import (
 type saturationStubProvider struct {
 	mu       sync.Mutex
 	window   int
-	script   []saturationReply
-	calls    int
-	requests []provider.Request
+	// maxOutput 是策略声明的输出上限；0 = 旧默认 8192。tl2120 r2：admission
+	// 层会把请求 MaxTokens 钳到这个声明值（output_budget.go admitOutputBudget
+	// WithReserve 的 policy.MaxOutputTokens 分支），双倍预算重试要真正以 16384
+	// 上路的测试必须声明 ≥16384。
+	maxOutput int
+	script    []saturationReply
+	calls     int
+	requests  []provider.Request
 }
 
 type saturationReply struct {
@@ -48,9 +53,13 @@ type saturationReply struct {
 func (p *saturationStubProvider) Name() string { return "saturation-stub" }
 
 func (p *saturationStubProvider) ContextBudgetPolicy() provider.ContextBudgetPolicy {
+	maxOut := p.maxOutput
+	if maxOut <= 0 {
+		maxOut = 8192
+	}
 	return provider.ContextBudgetPolicy{
 		WindowMode: provider.ContextWindowShared, AutoOutputTokens: 8192,
-		MaxOutputTokens: 8192, LimitMode: provider.OutputLimitOmitWhenSafe,
+		MaxOutputTokens: maxOut, LimitMode: provider.OutputLimitOmitWhenSafe,
 	}
 }
 
@@ -258,17 +267,22 @@ func TestSaturationFingerprintRoutesLatchedPassToChunked(t *testing.T) {
 	})
 }
 
-// 验收 缺陷2：每个分块 guarded tokens ≤ 输出预算×8（digest 装得进预算），
+// 验收 缺陷2（tl2120 拍板②改定语义）：digest ceiling=max(budget×8, 最大档×2)
+// ——ladder 合法段（档位+单边界越界+overlap 加宽）一律放行，只裁超出下一
+// 几何档的真正异常段（r1 的 min(tiers) 公式曾把粗档全部剁回碎段=16 段现场）；
 // 时间序保持；对偶：原子单元超上限保持整块（恢复道兜底不丢内容）。
 func TestChunkedFragmentsStayWithinDigestCeiling(t *testing.T) {
 	a := agentOverForce(t, &fakeProvider{reply: "- goal: digest"}, foldableSessionOverForce(6))
 	ceiling := a.chunkDigestTokenCeiling()
-	if ceiling != 8192*chunkDigestCompressionBound {
-		t.Fatalf("digest ceiling = %d, want %d", ceiling, 8192*chunkDigestCompressionBound)
+	tiers := a.extractChunkSizes()
+	wantCeiling := max(8192*chunkDigestCompressionBound, tiers[len(tiers)-1]*2)
+	if ceiling != wantCeiling {
+		t.Fatalf("digest ceiling = %d, want %d (tl2120 拍板②：max(budget×8, 最大档×2))", ceiling, wantCeiling)
 	}
 
-	// 20 条 × ~5000 tokens ≈ 10 万 tokens > 上限 65536：必被切到上限内。
-	big := strings.Repeat("word ", 4000) // 20000 ASCII chars ≈ 5000 cold tokens
+	// 20 条 × ~2 万 tokens ≈ 40 万 tokens > 上限 131,072（5K 窗单档 64K×2）：
+	// 必被切到上限内。
+	big := strings.Repeat("word ", 16000) // 80000 ASCII chars ≈ 20000 cold tokens
 	var chunk []provider.Message
 	for i := 0; i < 20; i++ {
 		chunk = append(chunk, provider.Message{Role: provider.RoleUser, Content: big})

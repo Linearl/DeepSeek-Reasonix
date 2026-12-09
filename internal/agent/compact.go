@@ -649,7 +649,32 @@ func charsOfMessages(msgs []provider.Message) int {
 // summarize asks the executor's own provider to distill a replayed prefix into
 // a briefing. instructions is optional /compact focus + PreCompact text.
 // Named returns so defer can attach RequestCount and still return usage.
+// tl2120 r2（包146 现场 B）：分段道的 fragment/merge 请求各自携带一份完整的
+// 简报规格（extractFragmentInstruction / extractMergeInstruction——自带标题
+// 结构、terse 规则与收尾约束）。它们经由共享的 summaryRequest 落地时曾被再
+// 叠一层单发基底：compactionInstruction 的「Be exhaustive … prefer over- to
+// under-including」+「## Task tree 全量 reproduce every item's exact status」
+// 与 fragment 模板的「capture everything this fragment establishes」合流后，
+// 模型被要求同时满足两份 spec——密段（新17 2.3M 会话的最新段）的 digest 直接
+// 写穿 8192 输出预算（finish=length，r2 装机现场 prompt≈8.3 万 out=8192；
+// 对照段 3534 收住）。识别键=两份模板各自的稳定首行（与 compactionBriefingLead
+// 同机制）：完整规格原样放行，不再叠加单发基底；单发路径与自由 focus 不受影响。
+const (
+	fragmentBriefingLead = "This is fragment "
+	mergeBriefingLead    = "The following are sequential fragment briefings"
+)
+
+// standaloneBriefingInstruction reports whether instructions is already a
+// complete chunked-lane briefing spec that must ride the request verbatim.
+func standaloneBriefingInstruction(instructions string) bool {
+	t := strings.TrimSpace(instructions)
+	return strings.HasPrefix(t, fragmentBriefingLead) || strings.HasPrefix(t, mergeBriefingLead)
+}
+
 func compactionInstructionWithFocus(instructions string) string {
+	if standaloneBriefingInstruction(instructions) {
+		return instructions
+	}
 	instruction := compactionInstruction
 	if strings.TrimSpace(instructions) != "" {
 		instruction += "\n\nAdditional focus for this compaction (prioritize keeping this):\n" + strings.TrimSpace(instructions)
