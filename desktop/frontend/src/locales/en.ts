@@ -7027,6 +7027,7 @@ export const en = {
   "collabGroup.chat.createConfirm": "Create",
   "collabGroup.chat.empty": "No group chats yet — create one, or ask an owner to add you",
   "collabGroup.chat.placeholder": "Select a group chat to start",
+  "collabGroup.chat.streamLabel": "Group chat messages",
   "collabGroup.chat.emptyStream": "No messages yet — say hello",
   "collabGroup.chat.back": "Back to the group list",
   "collabGroup.chat.openTab": "Open in tab",

@@ -56,9 +56,10 @@ import { CompactionMetricsCard, compactionHasMetrics } from "./CompactionMetrics
 import { splitFoldNoteRefs } from "../lib/compactionFoldMap";
 
 export function PhaseCard({ id, text }: { id: string; text: string }) {
-  // tl2144: phase 行接划选通道——marker 让 retention 的 pointerdown 不再清选区，
-  // 右侧浮动工具条经 MESSAGE_SELECTION_SELECTOR（.phase）弹出。
-  return <div className="phase" data-entrance={id} data-transcript-selectable="message"><ProcessPhaseIcon size={12} /><span>{text}</span></div>;
+  // tl2144×tl2150 并集解：phase 行接划选通道（marker 让 retention 的
+  // pointerdown 不再清选区，工具条经 MESSAGE_SELECTION_SELECTOR/.phase 弹出）
+  // +role=status（读屏可辨过程状态行，新阶段插入 polite 播报，TL2129 D10）。
+  return <div className="phase" data-entrance={id} data-transcript-selectable="message" role="status"><ProcessPhaseIcon size={12} /><span>{text}</span></div>;
 }
 
 // 任务998：卡片时间戳元素——createdAt（epoch ms）→ 三档绝对时间，title 保留
@@ -292,9 +293,12 @@ export function SteerCard({ id, text, deferred = false, createdAt }: { id: strin
             即视觉上下），右对齐。
             任务1122: 时间戳同样移出卡片（998 原在气泡内右对齐），统一放
             卡片下方 meta-time 行——与用户消息 msg-meta 同位同款。 */}
-        {/* tl2144: 气泡正文接划选通道——marker 让 retention pointerdown 不再清选区，
-            工具条经 MESSAGE_SELECTION_SELECTOR（.steer-line__bubble 既有项）弹出。 */}
-        <div className="steer-line__bubble" title={t("transcript.steer")} data-transcript-selectable="message">
+        {/* tl2144×tl2150 并集解：气泡正文接划选通道（marker 让 retention
+            pointerdown 不再清选区，工具条经 MESSAGE_SELECTION_SELECTOR
+            /.steer-line__bubble 既有项弹出）+非占位引导气泡 role=status
+            （723 deferred 占位保持 button；status 新引导到达 polite 播报，
+            TL2129 盘点 D10 缺口）。 */}
+        <div className="steer-line__bubble" role="status" title={t("transcript.steer")} data-transcript-selectable="message">
           <span className="steer-line__icon" aria-hidden="true">↪</span>
           {/* tl2108: merged bodies fold to the title bar (expanded per
               segment on click) instead of the full-text wall. */}
@@ -471,8 +475,12 @@ export function NoticeCard({ item, onAction, onAccept, onOpenVerification, onUnd
       ) : null}
     </div>
   ) : null;
+  // tl2150 #10: notice 面统一 role=status——原仅 incomplete_read 挂载，
+  // 其余 notice（含 unapplied_steer/unapplied 引导块与 completion 变体）
+  // 读屏听不出「这是条状态条目」。status = polite live region：初始渲染
+  // 不播报，运行中新到的 notice/引导块 polite 播报（TL2129 盘点 D10）。
   return (
-    <div className={`notice-line notice-line--${item.level}${item.variant ? ` notice-line--${item.variant}` : ""}`} data-entrance={item.id} role={item.code === "incomplete_read" ? "status" : undefined}>
+    <div className={`notice-line notice-line--${item.level}${item.variant ? ` notice-line--${item.variant}` : ""}`} data-entrance={item.id} role="status">
       {!result && <StatusIcon className="notice-line__icon" size={14} aria-hidden="true" />}
       {/* tl2144: 划选通道——marker 挂可读区（含 title/正文/suggestion/详情），
           retention pointerdown 不再清选区；工具条经 MESSAGE_SELECTION_SELECTOR

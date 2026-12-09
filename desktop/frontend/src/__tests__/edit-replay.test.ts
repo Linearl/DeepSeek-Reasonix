@@ -153,5 +153,87 @@ eq(
   "mid-text slash tokens stay plain text after reload",
 );
 
+// tl2150 #9 核验（tl2129 盘点）：imSource/merged 卡编辑铅笔的重放语义。
+// 事实链：inbox 投递的 user_input 事件不带 SubmitText（Go inbox_run.go
+// emitInboxUserInput 只发 Text/ItemID/At），UserMessage 的 actionText 已剥
+// 路由头/信封（Message.tsx parseImSourceMessage / collabAsImSource），所以
+// 编辑重放的 replay 输入面 submitText=undefined → 走 fallbackSubmit=剥壳正文。
+// 钉三点：①路由头/信封绝不随编辑重发 ②collab 卡的 `---` 元数据尾随正文走
+// （与卡片显示/复制同一 payload，758 one-text-one-presentation）③merged 形
+// 编辑后仍是 merged 形（再渲染走合并卡）。
+console.log("\ntl2150 #9 imSource/merged edit replay");
+
+// Go SessionCollabDeliveryText（collab_delivery_core.go）的真实 stamping 形态：
+// header 行 + 空行 + 正文 + "\n\n---\n" 元数据尾（线程/回复方式）。
+const collabDeliveryText = [
+  "[跨会话消息] 来自 contact_id=sc_alice → 发至 contact_id=sc_bob，发送于 2026-12-09T10:00:00+08:00 周三",
+  "",
+  "帮忙核对 644 的验收矩阵",
+  "",
+  "---",
+  "会话线程：threadId=th_1",
+  "回复方式：完成后用 talk_to_session 回信到 contact_id=sc_alice，hop 传 2。",
+].join("\n");
+// collabAsImSource 解析出的卡体（header 剥掉，body+元数据尾保留）= 编辑种子。
+const collabCardBody = collabDeliveryText.slice(collabDeliveryText.indexOf("\n") + 1).replace(/^\n/, "");
+const collabEditedBody = collabCardBody.replace("帮忙核对", "请重点核对");
+
+eq(
+  replaySubmitTextPreservingSelectedContext(undefined, collabCardBody, collabEditedBody, collabEditedBody),
+  collabEditedBody,
+  "editing a collab card replays the bare body — the [跨会话消息] routing header never rides the resend",
+);
+eq(
+  replaySubmitTextPreservingSelectedContext(undefined, collabCardBody, collabEditedBody, collabEditedBody).includes("[跨会话消息]"),
+  false,
+  "replayed collab edit contains no routing header",
+);
+eq(
+  replaySubmitTextPreservingSelectedContext(undefined, collabCardBody, collabCardBody, collabCardBody),
+  collabCardBody,
+  "unchanged collab card resend keeps the card body verbatim (metadata tail rides along, same payload as the card copy button)",
+);
+
+// [[reasonix-im]] 信封形态（channel 桥投递）：信封剥壳、只重发编辑后正文。
+const imEnvelopeText = [
+  "[[reasonix-im]]",
+  "provider=lark",
+  "sender=u_bob",
+  "chat=ocs_dev",
+  "[[/reasonix-im]]",
+  "部署已完成，请验收",
+].join("\n");
+const imEnvelopeBody = "部署已完成，请验收";
+const imEditedBody = "部署已完成，验收矩阵见 644 文档";
+eq(
+  replaySubmitTextPreservingSelectedContext(undefined, imEnvelopeBody, imEditedBody, imEditedBody),
+  imEditedBody,
+  "editing a [[reasonix-im]] card replays the bare body — the envelope never rides the resend",
+);
+
+// 防御面（历史回带 submitText 的行）：信封前缀保留、正文段换成编辑后文本。
+eq(
+  replaySubmitTextPreservingSelectedContext(imEnvelopeText, imEnvelopeBody, imEditedBody, imEditedBody),
+  `${imEnvelopeText.slice(0, imEnvelopeText.length - imEnvelopeBody.length)}${imEditedBody}`,
+  "with a submitText pairing present, the envelope prefix is preserved and only the body segment swaps",
+);
+
+// merged 形（drain-merged 注入）：无 imSource，actionText=全文；编辑后仍走合并卡。
+const mergedDeliveryText = [
+  "[合并消息 ×2]",
+  "",
+  "── 合并自 inbox 条目 1 ──",
+  "第一条正文",
+  "",
+  "── 合并自 inbox 条目 2 ──",
+  "第二条正文",
+].join("\n");
+const mergedEditedText = mergedDeliveryText.replace("第二条正文", "第二条正文（已修正）");
+eq(
+  replaySubmitTextPreservingSelectedContext(undefined, mergedDeliveryText, mergedEditedText, mergedEditedText),
+  mergedEditedText,
+  "editing a merged card replays the edited merged text verbatim — it re-renders through the merged card",
+);
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

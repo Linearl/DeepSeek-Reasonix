@@ -306,10 +306,15 @@ export function ChannelMessageStream({
         );
         const isHighlighted = Boolean(highlightedMessageId && highlightedMessageId === m.id);
         return (
+          // tl2150 #10: 群聊消息行接 role=listitem（宿主流容器挂 role=list，
+          // ChannelChatPanel/ChannelWorkspacePanel 两处）——读屏以「列表」导航
+          // 消息流，行=条目，与 SettingsPanel 的 list/listitem 惯例同款
+          // （TL2129 盘点 D10：行本身无 role）。墓碑/分隔条不入列表（非消息）。
           <div
             key={m.id}
             data-message-id={m.id}
             data-search-highlighted={isHighlighted ? "true" : undefined}
+            role="listitem"
             className={`channel-chat__row${own ? " channel-chat__row--own" : ""}${isHighlighted ? " channel-chat__row--highlighted" : ""}`}
           >
             <div className="channel-chat__rowmeta">
