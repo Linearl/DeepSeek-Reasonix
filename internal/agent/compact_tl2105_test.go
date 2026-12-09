@@ -32,11 +32,16 @@ import (
 // finish with text = a normal success; finish "length" reproduces the incident
 // shape (usage arrives, the digest was cut at the provider's output cap).
 type saturationStubProvider struct {
-	mu       sync.Mutex
-	window   int
-	script   []saturationReply
-	calls    int
-	requests []provider.Request
+	mu     sync.Mutex
+	window int
+	// maxOutput 是策略声明的输出上限；0 = 旧默认 8192。tl2120 r2：admission
+	// 层会把请求 MaxTokens 钳到这个声明值（output_budget.go admitOutputBudget
+	// WithReserve 的 policy.MaxOutputTokens 分支），双倍预算重试要真正以 16384
+	// 上路的测试必须声明 ≥16384。
+	maxOutput int
+	script    []saturationReply
+	calls     int
+	requests  []provider.Request
 }
 
 type saturationReply struct {
@@ -48,9 +53,13 @@ type saturationReply struct {
 func (p *saturationStubProvider) Name() string { return "saturation-stub" }
 
 func (p *saturationStubProvider) ContextBudgetPolicy() provider.ContextBudgetPolicy {
+	maxOut := p.maxOutput
+	if maxOut <= 0 {
+		maxOut = 8192
+	}
 	return provider.ContextBudgetPolicy{
 		WindowMode: provider.ContextWindowShared, AutoOutputTokens: 8192,
-		MaxOutputTokens: 8192, LimitMode: provider.OutputLimitOmitWhenSafe,
+		MaxOutputTokens: maxOut, LimitMode: provider.OutputLimitOmitWhenSafe,
 	}
 }
 
@@ -69,11 +78,11 @@ func (p *saturationStubProvider) Stream(_ context.Context, req provider.Request)
 	ch := make(chan provider.Chunk, 3)
 	if reply.finish != "" {
 		ch <- provider.Chunk{Type: provider.ChunkUsage, Usage: &provider.Usage{
-			PromptTokens:    reply.promptTokens,
+			PromptTokens:     reply.promptTokens,
 			CompletionTokens: 8192,
-			TotalTokens:     reply.promptTokens + 8192,
-			FinishReason:    reply.finish,
-			RequestCount:    1,
+			TotalTokens:      reply.promptTokens + 8192,
+			FinishReason:     reply.finish,
+			RequestCount:     1,
 		}}
 		ch <- provider.Chunk{Type: provider.ChunkDone}
 		close(ch)
@@ -210,11 +219,15 @@ func TestSaturationFingerprintRoutesLatchedPassToChunked(t *testing.T) {
 		if n := fragmentRequestCount(prov.recorded()); n == 0 {
 			t.Fatal("no fragment requests: the saturated-regime fold must enter the chunked ladder directly")
 		}
-		// 单发 rung = 携带整个 fold（现场 ≈3.2MB wire 体）的那个请求；分片与
-		// merge 都在 digest 上限量级。任何超过 1MB 的请求都说明单发 rung 跑了。
+		// 单发 rung = 携带整个 fold 的那个请求。tl2120 r2 前按字节阈值判
+		// （分片都在 digest 上限量级）；ladder 接管修复后粗段合法超 1MB
+		// （439K tokens 段 ≈1.76MB wire），改按指令形态判别：tl2120 r2 起
+		// fragment/merge 请求只携带各自模板、不再叠单发基底
+		// （compact_tl2120r2_test.go 形态钉）——任何带单发 lead 的请求都是
+		// 单发 rung 上了线。
 		for _, req := range prov.recorded() {
-			if segmentRequestBytes(req) > 1_000_000 {
-				t.Fatalf("a single-rung-sized request rode the wire: %d bytes", segmentRequestBytes(req))
+			if requestContains(req, "Compact the preceding conversation prefix") {
+				t.Fatal("the single rung rode the wire: a request carries the single-send briefing instruction")
 			}
 		}
 		if r := a.sess.compactionState.LastReceipt; r == nil || r.Status != "applied" {
@@ -258,17 +271,22 @@ func TestSaturationFingerprintRoutesLatchedPassToChunked(t *testing.T) {
 	})
 }
 
-// 验收 缺陷2：每个分块 guarded tokens ≤ 输出预算×8（digest 装得进预算），
+// 验收 缺陷2（tl2120 拍板②改定语义）：digest ceiling=max(budget×8, 最大档×2)
+// ——ladder 合法段（档位+单边界越界+overlap 加宽）一律放行，只裁超出下一
+// 几何档的真正异常段（r1 的 min(tiers) 公式曾把粗档全部剁回碎段=16 段现场）；
 // 时间序保持；对偶：原子单元超上限保持整块（恢复道兜底不丢内容）。
 func TestChunkedFragmentsStayWithinDigestCeiling(t *testing.T) {
 	a := agentOverForce(t, &fakeProvider{reply: "- goal: digest"}, foldableSessionOverForce(6))
 	ceiling := a.chunkDigestTokenCeiling()
-	if ceiling != 8192*chunkDigestCompressionBound {
-		t.Fatalf("digest ceiling = %d, want %d", ceiling, 8192*chunkDigestCompressionBound)
+	tiers := a.extractChunkSizes()
+	wantCeiling := max(8192*chunkDigestCompressionBound, tiers[len(tiers)-1]*2)
+	if ceiling != wantCeiling {
+		t.Fatalf("digest ceiling = %d, want %d (tl2120 拍板②：max(budget×8, 最大档×2))", ceiling, wantCeiling)
 	}
 
-	// 20 条 × ~5000 tokens ≈ 10 万 tokens > 上限 65536：必被切到上限内。
-	big := strings.Repeat("word ", 4000) // 20000 ASCII chars ≈ 5000 cold tokens
+	// 20 条 × ~2 万 tokens ≈ 40 万 tokens > 上限 131,072（5K 窗单档 64K×2）：
+	// 必被切到上限内。
+	big := strings.Repeat("word ", 16000) // 80000 ASCII chars ≈ 20000 cold tokens
 	var chunk []provider.Message
 	for i := 0; i < 20; i++ {
 		chunk = append(chunk, provider.Message{Role: provider.RoleUser, Content: big})
