@@ -22,7 +22,7 @@ import { TranscriptBlockView } from "../components/TranscriptBlockView";
 import { TranscriptFindContext } from "../components/TranscriptFindContext";
 import { TranscriptRowRendererProvider } from "../components/TranscriptRowRendererContext";
 import { renderSearchHighlightedText, SEARCH_HIGHLIGHT_FLASH_MS } from "../components/ChannelStreamTools";
-import type { TranscriptRow } from "../lib/transcriptRows";
+import type { SegmentModel, ToolItem, TranscriptRow } from "../lib/transcriptRows";
 import type { TimelineBlock } from "../lib/transcriptTimeline";
 import {
   buildTranscriptFindIndex,
@@ -225,17 +225,17 @@ function countGroupChatMarks(text: string, query: string): string[] {
 // CLOSED fold's header (row model carries the segment text) must re-land on
 // the expanded body rows, and those are exactly the rows the flash hands over.
 {
-  const toolItem = {
+  const toolItem: ToolItem = {
     kind: "tool", id: "t1", name: "grep", args: "scan the needle here", readOnly: true, status: "done",
     output: "needle found in log",
   };
-  const segment = {
+  const segment: SegmentModel = {
     key: "seg1", processItems: [toolItem], outsideItems: [], displayItems: [toolItem],
     hasOutsideContent: false, foldActive: false, hasRunningWork: false,
     durationMs: 0, labelStyle: "counts", turnActive: false,
   };
-  const header = (open: boolean) => ({ kind: "process-header", key: "ph:seg1", segment, open, layoutVariant: "static" });
-  const bodyRow = { kind: "tool", key: "t:t1", item: toolItem, layoutVariant: "tool-collapsed" };
+  const header = (open: boolean): TranscriptRow => ({ kind: "process-header", key: "ph:seg1", segment, open, layoutVariant: "static" });
+  const bodyRow: TranscriptRow = { kind: "tool", key: "t:t1", item: toolItem, layoutVariant: "tool-collapsed" };
   const closedBlock: TimelineBlock = { key: "b-closed", phase: "completed", rows: [header(false)] as TimelineBlock["rows"], contentRevision: 1, measurementRevision: "1" };
   const openBlock: TimelineBlock = { key: "b-open", phase: "completed", rows: [header(true), bodyRow] as TimelineBlock["rows"], contentRevision: 2, measurementRevision: "2" };
 
