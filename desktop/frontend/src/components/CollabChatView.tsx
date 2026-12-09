@@ -461,10 +461,11 @@ export function CollabChatView() {
                               <span className="collab-chat-view__msgfrom" title={e.from}>{displayName(e.from)}</span>
                               <span className="collab-chat-view__typebadge">{t("collabGroup.chat.typeSession")}</span>
                               <span className="collab-chat-view__msgtime" title={formatTimestampMs(e.at)}>{formatMessageTimestamp(new Date(e.at), new Date(), getLocale())}</span>
-                              {/* tl2144: 复制钮挂消息 meta 尾；payload=e.preview
-                                  （读口唯一文本载体；全文通道属 tl2129 #6 /
-                                  tl2147 数据面，不在本件范围）。 */}
-                              <CopyButton text={e.preview} label={t("msg.copy")} showInlineLabel={false} className="collab-chat-view__copy" />
+                              {/* tl2144 滚合随件（tl2147 指针升级）：复制钮挂消息 meta
+                                  尾；payload=e.body||e.preview——wire DirectChainEntry
+                                  已带全文 Body（tl2147），旧 backend 无 body 回落
+                                  preview 两形态兼容，读口契约同 tl2147。 */}
+                              <CopyButton text={e.body || e.preview} label={t("msg.copy")} showInlineLabel={false} className="collab-chat-view__copy" />
                             </div>
                             {/* tl2147×tl2144 并集解：气泡=CollabDirectBubble（tl2147 全文
                                 body+折叠；根类 .collab-chat-view__bubble 保留——tl2144 划选

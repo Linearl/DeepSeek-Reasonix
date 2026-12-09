@@ -319,7 +319,7 @@ console.log("\ntl2144 ④ 群聊/对话链复制钮 + 划选门");
     { pairId: "sc_a\u0000sc_b", a: "sc_a", b: "sc_b", count: 1, firstAt: 1_700_000_000_000, lastAt: 1_700_000_100_000, preview: "ack, slice committed" },
   ];
   const replayEntries = [
-    { id: "r1", from: "sc_a", to: "sc_b", at: 1_700_000_000_000, threadId: "r1", bucket: "mention", preview: "dispatch the slice", delivered: true, read: true },
+    { id: "r1", from: "sc_a", to: "sc_b", at: 1_700_000_000_000, threadId: "r1", bucket: "mention", preview: "dispatch the slice", body: "dispatch the slice, then verify the committed state end to end", delivered: true, read: true },
   ];
   (dom.window as unknown as { go?: unknown }).go = {
     main: {
@@ -368,7 +368,7 @@ console.log("\ntl2144 ④ 群聊/对话链复制钮 + 划选门");
   clipboardWrites.length = 0;
   await act(async () => { replayCopy!.click(); });
   await flush();
-  eq(clipboardWrites[0], "dispatch the slice", "④ 对话链 payload=preview（读口唯一文本载体，全文通道属 tl2147 数据面）");
+  eq(clipboardWrites[0], "dispatch the slice, then verify the committed state end to end", "④ 对话链 payload=全文 body（tl2147 指针升级随件——wire 有 body 时剪贴板得全文；无 body 旧 backend 回落 preview 两形态兼容同 tl2147 读口契约）");
   // 右键跳转菜单零回归（本件改动面限定复制/划选，勿动回放/菜单逻辑）。
   await act(async () => {
     msg!.querySelector<HTMLElement>(".collab-chat-view__bubble")!.dispatchEvent(
