@@ -393,8 +393,13 @@ func TestTL1651ResumeRewrittenPrefixDiagnosed(t *testing.T) {
 		ModelRef:    "m",
 	}, event.Discard)
 
-	if a.sess.checkpointState == "restored" {
-		t.Fatal("rewritten covered prefix must not restore the projection")
+	// tl2128 适配（换代欠账返修）：本夹具的投影体带完整书签链（单条 full 锚），
+	// 首载 hash_mismatch 不再 fail-closed——bookmark-anchored recovery 按拍板
+	// 「书签可信优先于 941K 全价重算」锚定恢复。诊断打点能力（mismatch 定位/
+	// reason/pipeline_index）必须仍在；fail-closed 语义迁到无书签/残缺书签
+	// 变体（下方两个子场景），不丢失。
+	if a.sess.checkpointState != "restored" {
+		t.Fatalf("a complete bookmark chain must anchor the tl2128 recovery: checkpointState = %q, want restored", a.sess.checkpointState)
 	}
 	log := buf.String()
 	if !strings.Contains(log, "covered prefix hash mismatch") {
@@ -409,8 +414,125 @@ func TestTL1651ResumeRewrittenPrefixDiagnosed(t *testing.T) {
 	if !strings.Contains(log, "diff_pipeline_index=1") {
 		t.Fatalf("expected the rewritten user message localized at pipeline index 1, log:\n%s", log)
 	}
-	if strings.Contains(log, "context projection restored") {
-		t.Fatalf("restored line must not appear for a dropped body, log:\n%s", log)
+	if !strings.Contains(log, "bookmark-anchored rebuild (tl2128)") {
+		t.Fatalf("expected the tl2128 bookmark-anchored recovery line, log:\n%s", log)
+	}
+	if !strings.Contains(log, "context projection restored") {
+		t.Fatalf("the recovered projection must serve (restored line), log:\n%s", log)
+	}
+}
+
+// tl2128 变体：投影体无书签（无 compaction summary）→ 恢复道拒绝 → fail-closed
+// 原语义（body dropped、不 restored）在无书签夹具上保留不丢失。
+func TestTL1651ResumeRewrittenPrefixNoBookmarksFailsClosed(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "s.jsonl")
+	original := []provider.Message{
+		{Role: provider.RoleSystem, Content: "sys"},
+		{Role: provider.RoleUser, Content: "task"},
+		{Role: provider.RoleAssistant, Content: "done"},
+		{Role: provider.RoleUser, Content: "next"},
+	}
+	key := promptCacheKey("ws", BranchID(path), "m")
+	stored := CompactionState{
+		SchemaVersion:  compactionStateSchemaV4,
+		PromptCacheKey: key,
+		Projection: ContextProjection{
+			Messages: []provider.Message{
+				{Role: provider.RoleSystem, Content: "sys"},
+				{Role: provider.RoleUser, Content: "plain note, no summary bookmark"},
+			},
+			CoveredCount:         3,
+			CoveredPrefixHash:    coveredPrefixHash(original, 3),
+			CoveredMessageHashes: coveredMessageFingerprints(original, 3),
+			PinnedContextHash:    pinnedContextCoverageHash(original, 3),
+		},
+	}
+	if err := SaveCompactionState(path, stored); err != nil {
+		t.Fatal(err)
+	}
+
+	buf, restore := tl1651TestCapture(t, slog.LevelDebug)
+	defer restore()
+
+	sess := NewSession("sys")
+	sess.Add(provider.Message{Role: provider.RoleUser, Content: "task-REWRITTEN-ON-RESUME"})
+	sess.Add(provider.Message{Role: provider.RoleAssistant, Content: "done"})
+	sess.Add(provider.Message{Role: provider.RoleUser, Content: "next"})
+
+	a := New(nil, nil, sess, Options{
+		SessionPath: path,
+		WorkspaceID: "ws",
+		ModelRef:    "m",
+	}, event.Discard)
+
+	if a.sess.checkpointState == "restored" {
+		t.Fatal("a bookmark-less body must stay fail-closed (dropped), not restored")
+	}
+	if len(a.sess.compactionState.Projection.Messages) != 0 {
+		t.Fatal("the bookmark-less projection body must drop on hash mismatch")
+	}
+	log := buf.String()
+	if !strings.Contains(log, "reason=hash_mismatch") {
+		t.Fatalf("expected reason=hash_mismatch, log:\n%s", log)
+	}
+	if strings.Contains(log, "bookmark-anchored rebuild (tl2128)") {
+		t.Fatalf("the recovery must refuse a bookmark-less body, log:\n%s", log)
+	}
+}
+
+// tl2128 变体：书签残缺（缺闭合标签，well-formed 不过）→ fail-closed 原语义。
+func TestTL1651ResumeRewrittenPrefixMalformedBookmarkFailsClosed(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "s.jsonl")
+	original := []provider.Message{
+		{Role: provider.RoleSystem, Content: "sys"},
+		{Role: provider.RoleUser, Content: "task"},
+		{Role: provider.RoleAssistant, Content: "done"},
+		{Role: provider.RoleUser, Content: "next"},
+	}
+	key := promptCacheKey("ws", BranchID(path), "m")
+	malformed := summaryTagOpen + "\ncompaction-summary-kind: full\nearlier work" // 缺闭合标签
+	stored := CompactionState{
+		SchemaVersion:  compactionStateSchemaV4,
+		PromptCacheKey: key,
+		Projection: ContextProjection{
+			Messages: []provider.Message{
+				{Role: provider.RoleSystem, Content: "sys"},
+				{Role: provider.RoleUser, Content: malformed},
+			},
+			CoveredCount:         3,
+			CoveredPrefixHash:    coveredPrefixHash(original, 3),
+			CoveredMessageHashes: coveredMessageFingerprints(original, 3),
+			PinnedContextHash:    pinnedContextCoverageHash(original, 3),
+		},
+	}
+	if err := SaveCompactionState(path, stored); err != nil {
+		t.Fatal(err)
+	}
+
+	buf, restore := tl1651TestCapture(t, slog.LevelDebug)
+	defer restore()
+
+	sess := NewSession("sys")
+	sess.Add(provider.Message{Role: provider.RoleUser, Content: "task-REWRITTEN-ON-RESUME"})
+	sess.Add(provider.Message{Role: provider.RoleAssistant, Content: "done"})
+	sess.Add(provider.Message{Role: provider.RoleUser, Content: "next"})
+
+	a := New(nil, nil, sess, Options{
+		SessionPath: path,
+		WorkspaceID: "ws",
+		ModelRef:    "m",
+	}, event.Discard)
+
+	if a.sess.checkpointState == "restored" {
+		t.Fatal("a malformed bookmark must stay fail-closed, not restored")
+	}
+	if len(a.sess.compactionState.Projection.Messages) != 0 {
+		t.Fatal("the malformed-bookmark projection body must drop")
+	}
+	if log := buf.String(); strings.Contains(log, "bookmark-anchored rebuild (tl2128)") {
+		t.Fatalf("the recovery must refuse a malformed bookmark, log:\n%s", log)
 	}
 }
 
