@@ -158,6 +158,15 @@ export type AnchorCorrectionViewport = {
    * is not-at-bottom is follow-lag, not reader travel — the sticky-bottom
    * predicate's second leg. */
   tailFloor?: number | null;
+  /** tl 1776c: the smooth follow layer's outstanding-target verdict (the
+   * second witness leg of atBottomForFacts). Present whenever the caller
+   * holds the writer's live state (the settle pass does). */
+  smoothFollowPending?: boolean;
+  /** tl 2131: the scrollTop the writer's tail-class motion last delivered
+   * (TranscriptViewportWriter.lastTailDeliveryTop). A viewport still sitting
+   * where the writer put it is writer-owned position even when the floor has
+   * grown past it — the streaming reader-gap guard's extra leg. */
+  tailDeliveryTop?: number | null;
 };
 
 function defaultClock(): TranscriptKernelClock {
@@ -180,6 +189,18 @@ function transactionPriority(kind: ScrollTransactionKind): number {
     case "composer-resize": return 3;
     case "tail-sync": return 1;
   }
+}
+
+/** tl 2131: the block anchor naming the first visible line of `snapshot`
+ * (the reader-anchor formula capture() has always used for a reader intent).
+ * Extracted so the streaming reader-gap guard can demote a stale tail belief
+ * with the SAME anchor semantics instead of a second copy drifting apart.
+ * Null when no visible block crosses the viewport top (the caller decides
+ * whether that case may demote at all). */
+function blockAnchorOf(snapshot: { scrollTop: number; visibleBlocks: readonly TranscriptVisibleBlock[] }): LogicalAnchor | null {
+  const first = snapshot.visibleBlocks.find((block) => block.bottom > snapshot.scrollTop + 0.5);
+  if (!first) return null;
+  return { kind: "block", blockKey: first.key, offsetPx: snapshot.scrollTop - first.top };
 }
 
 export class TranscriptKernel {
@@ -335,9 +356,7 @@ export class TranscriptKernel {
 
   capture(snapshot: TranscriptViewportSnapshot): LogicalAnchor {
     if (this.intentValue === "tail") return { kind: "tail" };
-    const first = snapshot.visibleBlocks.find((block) => block.bottom > snapshot.scrollTop + 0.5);
-    if (!first) return this.anchorValue;
-    return { kind: "block", blockKey: first.key, offsetPx: snapshot.scrollTop - first.top };
+    return blockAnchorOf(snapshot) ?? this.anchorValue;
   }
 
   /** tl 1740: record a real upward wheel input (deltaY < 0) as reader-intent
@@ -753,7 +772,75 @@ export class TranscriptKernel {
     if (this.userGesture || active.transaction.kind === "selection") return false;
     if (active.correctionRevision === this.geometryVersion) return false;
     active.correctionRevision = this.geometryVersion;
-    if (active.anchor.kind === "tail") return this.writeAndFinish(active, "tail-follow", Number.POSITIVE_INFINITY);
+    if (active.anchor.kind === "tail") {
+      // tl 2131: the streaming tail subsidy must not fire for a READER. The
+      // tail belief can outlive the reader's departure: a lease-expired
+      // momentum tail (or a scroll echo absorbed by writeTop/reflow
+      // suppression) leaves the viewport off the floor while intentValue is
+      // still "tail" — the next streaming height growth then re-pinned the
+      // floor and dragged the reading position down with it (the bounce the
+      // user reads as the content jumping up by ≈the growth amount; the
+      // desktop.log `tail-demoted-after-growth` family, gap 6.7~90px at write
+      // time). The gate consults the SAME witnesses the facts sampler uses —
+      // measured at-bottom, the tl 1776 floor witness, the tl 1776c smooth
+      // transit witness — plus one write-path leg: the viewport still sitting
+      // where this writer last DELIVERED it (the smooth-transit arrival
+      // window between delivery and the next grown-floor write). Unpinned on
+      // every leg = the reader has genuinely traveled: demote the stale tail
+      // belief (block anchor from the visible content, atBottom=false) and
+      // refuse the write — intent flip recorded, ZERO viewport displacement.
+      // Scoped to kind "tail-sync" on purpose: the width-reflow family
+      // (composer-resize/display-change) re-pins from FROZEN pre-rewrap facts
+      // where a post-rewrap measurement is not evidence of reader intent
+      // (tl 1699 hole 2), and restoreLanding's tail landing is an explicit
+      // positioning protocol with no viewport facts — both keep their
+      // semantics byte-for-byte. Writing nothing here also converges the
+      // `smooth-pending-stall` bounce: the backlog drag it warned about was
+      // this same stale-tail write finally re-aiming after the reader had
+      // left; the gate now ends that cascade at its first write decision.
+      if (
+        active.transaction.kind === "tail-sync"
+        && viewport != null
+        && viewport.scrollHeight !== undefined
+        && this.intentValue === "tail"
+        && !this.atBottomForFacts(viewport, viewport.tailFloor ?? null, viewport.smoothFollowPending === true).atBottom
+        && !(
+          viewport.tailDeliveryTop != null
+          && Math.abs(viewport.scrollTop - viewport.tailDeliveryTop) <= BOTTOM_THRESHOLD_PX
+        )
+      ) {
+        const readerAnchor = viewport.visibleBlocks ? blockAnchorOf(viewport) : null;
+        this.finish(transaction.id, "cancelled", "reader-gap-guard");
+        if (readerAnchor) {
+          const prevIntent = this.intentValue;
+          const prevAtBottom = this.atBottomValue;
+          this.anchorValue = readerAnchor;
+          this.intentValue = "reader";
+          this.atBottomValue = false;
+          this.anchors.set(this.session, this.anchorValue);
+          this.trace?.recordAtBottomFlip({
+            source: "kernel.reader-gap-guard",
+            generation: this.generationValue,
+            geometry: {
+              scrollTop: viewport.scrollTop,
+              scrollHeight: viewport.scrollHeight,
+              clientHeight: viewport.clientHeight,
+            },
+            prevIntent,
+            nextIntent: "reader",
+            prevAtBottom,
+            nextAtBottom: false,
+            measuredAtBottom: false,
+            wheelIntentFresh: this.wheelScrollUpAt !== null
+              && this.clock.now() - this.wheelScrollUpAt <= WHEEL_INTENT_WINDOW_MS,
+            userGesture: this.userGesture,
+            outcome: "reader-gap-guard",
+          });
+        }
+        return false;
+      }
+      return this.writeAndFinish(active, "tail-follow", Number.POSITIVE_INFINITY);
+    }
     const top = blockTop(active.anchor.blockKey);
     if (top == null || !Number.isFinite(top)) {
       if (!active.retryUsed) {

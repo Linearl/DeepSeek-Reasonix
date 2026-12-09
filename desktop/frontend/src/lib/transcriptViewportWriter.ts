@@ -32,6 +32,16 @@ export class TranscriptViewportWriter {
   // record at-bottom. Cleared on attach: another surface's floor says nothing
   // about this one.
   private tailFloor: number | null = null;
+  // tl 2131: the scrollTop the writer's tail-class motion last DELIVERED the
+  // viewport to (instant tail write → the landed offset; smooth animation →
+  // the observed top at settle / the target an internal instant jump reached).
+  // The streaming reader-gap guard (TranscriptKernel.correctAnchor tail leg)
+  // consults it beside tl 1776's floor witness: a viewport still sitting where
+  // the writer itself put it is writer-owned position even when the floor has
+  // grown past it (the smooth-transit arrival window) — it is NOT reader
+  // travel. Stale by construction after a reader gesture: every gesture entry
+  // interrupts the follower and the next delivery re-arms it.
+  private tailDeliveryTop: number | null = null;
 
   constructor(options: { smoothFollow?: () => boolean; trace?: ScrollBounceTracer; now?: () => number } = {}) {
     this.smoothFollow = options.smoothFollow ?? (() => labFlagEnabled("smoothScrollFollow"));
@@ -40,6 +50,9 @@ export class TranscriptViewportWriter {
       now: options.now,
       onTrace: (event) => {
         if (event.action === "smooth-settled") {
+          // tl 2131: the animation delivered the viewport here — the writer
+          // owns this position until the reader (or the next delivery) moves it.
+          this.tailDeliveryTop = event.scrollTop;
           this.trace?.recordAutoFollow({
             source: "follower.note-scroll",
             outcome: "smooth-settled",
@@ -75,6 +88,10 @@ export class TranscriptViewportWriter {
             lastTailFloor: this.tailFloor,
             intent: "tail",
           });
+        } else if (event.action === "near-bottom-instant" || event.action === "reduced-motion-instant") {
+          // tl 2131: follow()'s internal instant positioning delivered the
+          // floor in the same tick it was requested.
+          this.tailDeliveryTop = event.target;
         }
       },
     });
@@ -84,6 +101,11 @@ export class TranscriptViewportWriter {
    * before the first one / after a surface re-attach). Read only by the
    * pre-reflow facts sampler; the write path stays the single owner. */
   get lastTailFloor(): number | null { return this.tailFloor; }
+
+  /** tl 2131: the scrollTop the writer's tail-class motion last delivered
+   * (null before the first delivery / after a surface re-attach). Read only by
+   * the streaming reader-gap guard; the write path stays the single owner. */
+  get lastTailDeliveryTop(): number | null { return this.tailDeliveryTop; }
 
   /** tl 1776c: whether the smooth follow layer (tl 1165, lab switch on) holds
    * an outstanding animation target. A tail-intent viewport while this is
@@ -107,6 +129,7 @@ export class TranscriptViewportWriter {
     this.element = element;
     this.generation = generation;
     this.tailFloor = null;
+    this.tailDeliveryTop = null;
     if (!element) this.follower.reset();
   }
 
@@ -259,6 +282,11 @@ export class TranscriptViewportWriter {
     const landed = element.scrollTop;
     const acceptedByNative = Math.abs(landed - accepted) <= 4;
     const outcome = noOp ? "no-op" : acceptedByNative ? "accepted" : "native-clamp";
+    // tl 2131: an instant tail-class write delivers the viewport here (no-op
+    // included: the viewport already sits at the aimed floor). A native clamp
+    // delivers what physics allowed — the writer-owned position is the landed
+    // offset either way.
+    if (isTailClass) this.tailDeliveryTop = landed;
     if (isTailClass || request.owner === "tail-follow") {
       this.trace?.recordAutoFollow({
         source: smoothOn ? "writer.smooth-near-instant" : "writer.instant-tail",
