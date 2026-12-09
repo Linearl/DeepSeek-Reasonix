@@ -56,7 +56,9 @@ import { CompactionMetricsCard, compactionHasMetrics } from "./CompactionMetrics
 import { splitFoldNoteRefs } from "../lib/compactionFoldMap";
 
 export function PhaseCard({ id, text }: { id: string; text: string }) {
-  return <div className="phase" data-entrance={id}><ProcessPhaseIcon size={12} /><span>{text}</span></div>;
+  // tl2144: phase 行接划选通道——marker 让 retention 的 pointerdown 不再清选区，
+  // 右侧浮动工具条经 MESSAGE_SELECTION_SELECTOR（.phase）弹出。
+  return <div className="phase" data-entrance={id} data-transcript-selectable="message"><ProcessPhaseIcon size={12} /><span>{text}</span></div>;
 }
 
 // 任务998：卡片时间戳元素——createdAt（epoch ms）→ 三档绝对时间，title 保留
@@ -290,7 +292,9 @@ export function SteerCard({ id, text, deferred = false, createdAt }: { id: strin
             即视觉上下），右对齐。
             任务1122: 时间戳同样移出卡片（998 原在气泡内右对齐），统一放
             卡片下方 meta-time 行——与用户消息 msg-meta 同位同款。 */}
-        <div className="steer-line__bubble" title={t("transcript.steer")}>
+        {/* tl2144: 气泡正文接划选通道——marker 让 retention pointerdown 不再清选区，
+            工具条经 MESSAGE_SELECTION_SELECTOR（.steer-line__bubble 既有项）弹出。 */}
+        <div className="steer-line__bubble" title={t("transcript.steer")} data-transcript-selectable="message">
           <span className="steer-line__icon" aria-hidden="true">↪</span>
           {/* tl2108: merged bodies fold to the title bar (expanded per
               segment on click) instead of the full-text wall. */}
@@ -370,7 +374,9 @@ export function SteerCard({ id, text, deferred = false, createdAt }: { id: strin
           任务1091: 复制按钮移出卡片（tl1639 起落 .steer-meta--time 行、与
           时间戳同行）。 */}
       {expanded && !collab && (
-        <div className="steer-line__expanded">
+        /* tl2144: 723 展开体接划选通道（折叠占位按钮是 button 不挂 marker，
+            展开后的全文区域挂）。 */
+        <div className="steer-line__expanded" data-transcript-selectable="message">
           <SteerGuidanceBody body={body} className="steer-line__text steer-line__text--expanded" renderCopy={false} />
         </div>
       )}
@@ -435,6 +441,13 @@ export function NoticeCard({ item, onAction, onAccept, onOpenVerification, onUnd
   const noticeFoldCandidate = item.code === "unapplied_steer" && shouldFoldLongMessage(item.text, USER_MSG_FOLD_LINE_THRESHOLD);
   const noticeFoldActive = noticeFoldCandidate && !noticeFoldExpanded;
   const showActions = Boolean((item.action && onAction) || onAccept || showVerification);
+  // tl2144: 复制钮只挂普通文本分支——decisionReceipt（结构化回执行）与
+  // unapplied_steer（SteerGuidanceBody asCardBottom 自带复制钮）不重复挂；
+  // completion 展开体是结构化摘要（TurnResultSummary），非本钮语义。
+  // payload=正文+详情原文（报告场景：notice 里英文错误详情想贴出去——
+  // detail 在折叠 details 里，一并进剪贴板）。
+  const showNoticeCopy = !result && !item.decisionReceipt && item.code !== "unapplied_steer";
+  const noticeCopyText = [item.text, item.detail].filter((part): part is string => part != null && part.trim() !== "").join("\n");
   const turn = result?.checkpointTurn;
   const actionsRow = showActions ? (
     <div className="notice-line__actions">
@@ -461,7 +474,10 @@ export function NoticeCard({ item, onAction, onAccept, onOpenVerification, onUnd
   return (
     <div className={`notice-line notice-line--${item.level}${item.variant ? ` notice-line--${item.variant}` : ""}`} data-entrance={item.id} role={item.code === "incomplete_read" ? "status" : undefined}>
       {!result && <StatusIcon className="notice-line__icon" size={14} aria-hidden="true" />}
-      <div className="notice-line__text">
+      {/* tl2144: 划选通道——marker 挂可读区（含 title/正文/suggestion/详情），
+          retention pointerdown 不再清选区；工具条经 MESSAGE_SELECTION_SELECTOR
+          （.notice-line__text 既有项）弹出。 */}
+      <div className="notice-line__text" data-transcript-selectable="message">
         {result ? (
           <>
             <button type="button" className="notice-line__summary-toggle" aria-expanded={resultExpanded} onClick={() => setExpandedKey(resultExpanded ? null : resultKey)}>
@@ -546,8 +562,18 @@ export function NoticeCard({ item, onAction, onAccept, onOpenVerification, onUnd
       {/* 任务998：未应用 steer 块等 notice 补时间戳（1012 三档）。
           任务1122: 时间戳统一「卡片下方」——从 .notice-line__text 内末尾
           移到 .notice-line 卡片之外的末尾（flex column 容器，卡片最末尾
-          一行，与三类消息时间戳同一位置口径：卡片下方）。 */}
-      {!result && <CardTime createdAt={item.createdAt} className="notice-line__time" />}
+          一行，与三类消息时间戳同一位置口径：卡片下方）。
+          tl2144: 复制钮并入同一行（tl1639 steer/imSource 同款形态：时间戳+
+          复制同行右对齐）；无复制钮的分支（decisionReceipt/unapplied_steer）
+          保持原 notice-line__time 单元素形态，DOM 与改动前逐字节一致。 */}
+      {!result && (showNoticeCopy ? (
+        <div className="notice-line__meta" data-transcript-selection-ignore>
+          <CardTime createdAt={item.createdAt} className="msg-meta__time" />
+          <CopyButton text={noticeCopyText} label={t("msg.copy")} showInlineLabel={false} className="notice-line__copy" />
+        </div>
+      ) : (
+        <CardTime createdAt={item.createdAt} className="notice-line__time" />
+      ))}
     </div>
   );
 }
@@ -578,12 +604,17 @@ export function HostProtocolNoticeCard({ item }: { item: NoticeItem }) {
         {!open && firstLine && <span className="host-protocol-bar__summary">{firstLine}</span>}
         <ChevronRight size={12} className={open ? "host-protocol-bar__chevron host-protocol-bar__chevron--open" : "host-protocol-bar__chevron"} aria-hidden="true" />
       </button>
-      {/* tl2145: 展开态正文接技能徽章（tl2129 盘点 #4 / tl2124 延伸半边）——host
-          引导正文可能以已知技能命令开头（hostGuidanceRows 产物）。no-badge 时
-          InvocationRichText 原样返回字符串，<pre> 单文本节点与接线前逐字节一致；
-          徽章命中时 span/徽章均为 inline 元素，white-space:pre 继承不断行。
-          折叠态摘要条（host-protocol-bar__summary 首行预览）保持纯文本不动。 */}
-      {open && <pre className="host-protocol-bar__body"><InvocationRichText text={body} /></pre>}
+      {/* tl2145×tl2144 并集解：展开态正文接技能徽章（tl2129 #4/tl2124 延伸半边
+          ——no-badge 时 InvocationRichText 原样返回字符串 pre 单文本节点与接线
+          前逐字节一致；徽章命中 span/徽章均 inline white-space:pre 继承不断行；
+          折叠态摘要条保持纯文本不动）+tl2144 划选通道 marker 与展开态复制钮
+          （折叠态默认视图零改动——一行紧凑条不变）。 */}
+      {open && <pre className="host-protocol-bar__body" data-transcript-selectable="message"><InvocationRichText text={body} /></pre>}
+      {open && (
+        <div className="host-protocol-bar__meta" data-transcript-selection-ignore>
+          <CopyButton text={body} label={t("msg.copy")} showInlineLabel={false} className="host-protocol-bar__copy" />
+        </div>
+      )}
     </div>
   );
 }
@@ -760,11 +791,14 @@ export function CompactionCard({ item, onFoldRefClick, segmentActive }: { item: 
   return (
     <div className="compaction compaction--episode" data-entrance={item.id} data-transcript-layout-variant={open ? "compaction-expanded" : "compaction-collapsed"}>
       {hasMetrics ? <Tooltip side="top" label={<CompactionMetricsCard item={item} />}>{head}</Tooltip> : head}
+      {/* tl2144: 展开摘要接划选通道（marker 在 pre 上）+ 复制钮并入展开区
+          末尾——折叠态默认视图零改动；payload=summary 原文（#n 源引用分段
+          与纯文本两形态同一原文）。 */}
       {open && (
         foldMapLive ? (
           <>
             <div className="compaction__foldmap-hint">{t("compaction.foldMapHint")}</div>
-            <pre className="compaction__body">
+            <pre className="compaction__body" data-transcript-selectable="message">
               {refSegments!.map((segment, i) =>
                 segment.kind === "text"
                   ? <span key={i}>{segment.text}</span>
@@ -773,8 +807,13 @@ export function CompactionCard({ item, onFoldRefClick, segmentActive }: { item: 
             </pre>
           </>
         ) : (
-          <pre className="compaction__body">{item.summary}</pre>
+          <pre className="compaction__body" data-transcript-selectable="message">{item.summary}</pre>
         )
+      )}
+      {open && (
+        <div className="compaction__copyrow" data-transcript-selection-ignore>
+          <CopyButton text={item.summary} label={t("msg.copy")} showInlineLabel={false} className="compaction__copy" />
+        </div>
       )}
       {/* tl1588: 终局卡继承的回合详情——压缩结束后仍可展开查证。 */}
       {item.episodeNotes?.length ? <CompactionEpisodeBlock notes={item.episodeNotes} /> : null}

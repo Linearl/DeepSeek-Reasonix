@@ -10,6 +10,10 @@ import { transcriptSelectionStore } from "./transcriptSelectionStore";
 // host-protocol body. Path detection stays content-based downstream
 // (selectionPathCandidate), so a path-looking selection opens the same way
 // from any of these surfaces.
+// tl2144 (tl2129 #2+#3): 两通道补齐——压缩卡展开摘要、phase 行、扩展卡正文、
+// 工具卡正文（transcript 内四面）与群聊气泡/派活卡正文、对话链回放气泡
+// （transcript 外两面）接入同一浮动工具条 + ⌘C 规范化 + 右键复制菜单；
+// 对应的 data-transcript-selectable marker 见各组件（transcript 内面）。
 const MESSAGE_SELECTION_SELECTOR = [
   ".msg__body",
   ".reasoning__body",
@@ -19,6 +23,13 @@ const MESSAGE_SELECTION_SELECTOR = [
   ".im-source-card__text",
   ".completion-report",
   ".host-protocol-bar__body",
+  ".compaction__body",
+  ".phase",
+  ".extension-card__body",
+  ".tool__body",
+  ".channel-chat__bubble",
+  ".channel-chat__dispatchbody",
+  ".collab-chat-view__bubble",
 ].join(", ");
 export const TRANSCRIPT_COPY_FAILED_EVENT = "reasonix:transcript-copy-failed";
 

@@ -36,6 +36,8 @@ import {
   type ChatSearchItem,
 } from "./ChannelStreamTools";
 import { CollabGroupPanel } from "./CollabGroupPanel";
+// tl2144: 对话链回放气泡复制钮——与群聊行 meta 尾同款 CopyButton 形态。
+import { CopyButton } from "./CopyButton";
 import { getLocale, useT } from "../lib/i18n";
 // tl2147：回放气泡全文 + tl2125 通用折叠——折叠判定只走 messageFold 单一真
 // 相源（通用底门 14 估算行常开 + 705 autoFold 8 行提前，与 im-source 卡双门
@@ -459,7 +461,15 @@ export function CollabChatView() {
                               <span className="collab-chat-view__msgfrom" title={e.from}>{displayName(e.from)}</span>
                               <span className="collab-chat-view__typebadge">{t("collabGroup.chat.typeSession")}</span>
                               <span className="collab-chat-view__msgtime" title={formatTimestampMs(e.at)}>{formatMessageTimestamp(new Date(e.at), new Date(), getLocale())}</span>
+                              {/* tl2144: 复制钮挂消息 meta 尾；payload=e.preview
+                                  （读口唯一文本载体；全文通道属 tl2129 #6 /
+                                  tl2147 数据面，不在本件范围）。 */}
+                              <CopyButton text={e.preview} label={t("msg.copy")} showInlineLabel={false} className="collab-chat-view__copy" />
                             </div>
+                            {/* tl2147×tl2144 并集解：气泡=CollabDirectBubble（tl2147 全文
+                                body+折叠；根类 .collab-chat-view__bubble 保留——tl2144 划选
+                                工具条 MESSAGE_SELECTION_SELECTOR 契约不破）；本容器在
+                                transcript 外，无 retention marker 需求（原生选区不被清）。 */}
                             <CollabDirectBubble
                               text={e.body || e.preview}
                               jumpHint={t("collabHub.directs.jumpHint")}

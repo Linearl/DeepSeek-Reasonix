@@ -3905,6 +3905,22 @@ a[href] {
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
 }
+/* tl2144 (tl2129 #2): host 注入块复制钮——只在展开态渲染（折叠态默认
+   视图零改动），行形态与 .steer-meta--time / .im-source-card__time-row
+   合并行同构（右对齐、弱化字色）。 */
+.host-protocol-bar__meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-height: 20px;
+  margin: 0 8px 6px 26px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.host-protocol-bar__copy {
+  flex: 0 0 auto;
+}
 /* Task 131: sandbox write-directory tiers (project / session / global). */
 .sandbox-write-roots {
   margin-top: 12px;
@@ -5918,6 +5934,31 @@ a[href] {
   /* 任务1122: 时间戳移到 .notice-line 卡片容器末尾（actionsRow/detail 之后，
      卡片是 flex column，时间戳落在正文下方）。 */
   margin-top: 4px;
+}
+/* tl2144 (tl2129 #2): 一般 notice 复制钮行——时间戳+复制同行右对齐
+   （tl1639 steer/imSource 合并行同款形态）。decisionReceipt/unapplied_steer
+   分支不渲染本行（保持 .notice-line__time 单元素原形态）。payload=正文+详情
+   原文（错误详情在折叠 details 里，一并进剪贴板）。 */
+.notice-line__meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-height: 20px;
+  margin-top: 4px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.notice-line__copy {
+  flex: 0 0 auto;
+  color: var(--fg-faint);
+  background: transparent;
+  border: none;
+  padding: 2px 4px;
+}
+.notice-line__copy:hover:not(:disabled),
+.notice-line__copy:focus-visible {
+  color: var(--fg);
 }
 .msg-meta__indicator {
   display: inline-flex;
@@ -9103,6 +9144,29 @@ body > .mermaid-diagram--fullscreen {
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
+}
+/* tl2144 (tl2129 #2): 压缩卡展开摘要复制钮——只在展开态渲染（collapsed
+   态默认视图零改动），右对齐弱化钮（.notice-line__copy 同款）。 */
+.compaction__copyrow {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-height: 20px;
+  padding: 0 12px 6px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.compaction__copy {
+  flex: 0 0 auto;
+  color: var(--fg-faint);
+  background: transparent;
+  border: none;
+  padding: 2px 4px;
+}
+.compaction__copy:hover:not(:disabled),
+.compaction__copy:focus-visible {
+  color: var(--fg);
 }
 /* tl2023: 折叠地图最小形态——笔记 #n 源位置按钮（继承 pre 的等宽排版，
    虚线下划标记可点）+ 展开体内的一行 hint（collapsed 态零 DOM 变化）。 */
@@ -45115,6 +45179,20 @@ button.statusbar__mcp:focus-visible {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
   background: color-mix(in srgb, var(--accent) 12%, var(--bg-elevated, var(--bg)));
 }
+/* tl2144 (tl2129 #2): 群聊行复制钮——挂行 meta 尾（撤回墓碑行不渲染），
+   弱化小图标钮（steer/imSource meta 行同款），hover 提亮。 */
+.channel-chat__copy {
+  flex: 0 0 auto;
+  align-self: center;
+  color: var(--fg-faint);
+  background: transparent;
+  border: none;
+  padding: 2px 4px;
+}
+.channel-chat__copy:hover:not(:disabled),
+.channel-chat__copy:focus-visible {
+  color: var(--fg);
+}
 /* tl1564 派活卡：tl1406 确定性定向投递的消息在气泡同位换装任务分配卡
    （徽标 + 谁→谁 + 任务摘要）——复用消息流行结构，不新增独立入口。 */
 .channel-chat__dispatch {
@@ -46284,6 +46362,20 @@ button.statusbar__mcp:focus-visible {
   gap: 6px;
   font-size: var(--text-xs, 11px);
   color: var(--text-muted, inherit);
+}
+/* tl2144 (tl2129 #2): 对话链回放行复制钮——挂消息 meta 尾，与群聊行
+   同款弱化小图标钮；payload=preview（读口唯一文本载体）。 */
+.collab-chat-view__copy {
+  flex: 0 0 auto;
+  align-self: center;
+  color: var(--fg-faint);
+  background: transparent;
+  border: none;
+  padding: 2px 4px;
+}
+.collab-chat-view__copy:hover:not(:disabled),
+.collab-chat-view__copy:focus-visible {
+  color: var(--fg);
 }
 .collab-chat-view__msgfrom {
   font-weight: 600;
