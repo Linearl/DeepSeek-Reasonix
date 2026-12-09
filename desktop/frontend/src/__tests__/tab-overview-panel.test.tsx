@@ -299,8 +299,8 @@ section("tl2139 卡片化视觉升级:打开行活动时间 + 彩色类型图标
   // 两类型图标 modifier class 齐;放大镜存在且对辅助技术隐藏。
   const nowMs = Date.now();
   const treeNodes: ProjectNode[] = [
-    { key: "n1", kind: "session", topicId: "topic-1", lastActivityAt: nowMs - 20 * 60_000 },
-    { key: "n2", kind: "session", topicId: "topic-beta", lastActivityAt: nowMs - 2 * 3_600_000 },
+    { key: "n1", label: "Deploy script", kind: "session", topicId: "topic-1", lastActivityAt: nowMs - 20 * 60_000 },
+    { key: "n2", label: "Research notes", kind: "session", topicId: "topic-beta", lastActivityAt: nowMs - 2 * 3_600_000 },
   ];
   goHost.go = { main: { App: { ListProjectTree: async () => treeNodes } } };
   await renderPanel({
