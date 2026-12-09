@@ -52,6 +52,9 @@ import {
 import { useAppNavigationStore } from "../store/appNavigation";
 import { useT } from "../lib/i18n";
 import { useMountTransition } from "../lib/useMountTransition";
+import { SEARCH_HISTORY_TASKLIST_STORAGE_KEY } from "../lib/searchHistory";
+import { useSearchHistoryField } from "../lib/useSearchHistoryField";
+import { SearchHistoryMenu } from "./SearchHistoryMenu";
 
 /** 数据通道注入缝：harness 传 fixture；生产不传 = 真实 bridge（行为零变化）。 */
 export interface TasklistPanelBindings {
@@ -259,6 +262,17 @@ export function TasklistPanel({
     setFilters({});
     clearTasklistFilters(selRootRef.current);
   }, []);
+
+  // tl2142: 任务面板搜索历史——接线走通用 hook（lib/useSearchHistoryField 六件
+  // 套抽象，与项目栏/设置同一份接线）。存储键分域 search:history:tasklist：tl
+  // 编号/标题词与项目/会话名语义不同，历史互不串写（分域断言见
+  // search-history-domain-key.test）。回填通道 = updateFilter({ search })，宿主
+  // 自身筛选状态通道不变；默认收起：仅聚焦且无查询词时展示，默认视图零改动。
+  const tasklistSearchHistory = useSearchHistoryField({
+    storageKey: SEARCH_HISTORY_TASKLIST_STORAGE_KEY,
+    query: filters.search ?? "",
+    setQuery: (term) => updateFilter({ search: term }),
+  });
 
   // tl1971：视图态写穿——只在用户显式动作（切 tab / 点表头）里触发。
   const changeTab = useCallback((next: Tab) => {
@@ -629,14 +643,22 @@ export function TasklistPanel({
           {overview && tab === "list" && (
             <>
               <div className="tlpanel__filters" data-testid="tl-filters">
-                <input
-                  type="search"
-                  className="tlpanel__search"
-                  placeholder={t("tasklist.list.search")}
-                  value={filters.search ?? ""}
-                  data-testid="tl-search"
-                  onChange={(e) => updateFilter({ search: e.target.value })}
-                />
+                {/* tl2142: label 锚接管原 input 的 flex 伸缩位（布局零变化），
+                    历史下拉 absolute 挂搜索框底，复用 .search-history 同款样式。 */}
+                <label className="tlpanel__search-anchor">
+                  <input
+                    type="search"
+                    className="tlpanel__search"
+                    placeholder={t("tasklist.list.search")}
+                    value={filters.search ?? ""}
+                    data-testid="tl-search"
+                    onChange={(e) => updateFilter({ search: e.target.value })}
+                    {...tasklistSearchHistory.inputProps}
+                  />
+                  {tasklistSearchHistory.visible && (
+                    <SearchHistoryMenu {...tasklistSearchHistory.menuProps} />
+                  )}
+                </label>
                 <select value={filters.status ?? ""} data-testid="tl-status-filter"
                   onChange={(e) => updateFilter({ status: e.target.value })}>
                   <option value="">{t("tasklist.list.allStatuses")}</option>

@@ -33,7 +33,7 @@ import { ProjectTreeBatchBar } from "./ProjectTreeBatchBar";
 import { topicShortcutLabel, type TopicShortcutEntry } from "../lib/topicShortcuts";
 import { readFilterPanelExpanded, writeFilterPanelExpanded, type FilterPanelSections } from "../lib/projectTreeFilterPanel";
 // tl1282: 检索历史（与设置面板搜索共用同一份 LRU 存储/下拉组件）。
-import { clearSearchHistory, readSearchHistory, recordSearchTerm, removeSearchTerm } from "../lib/searchHistory";
+import { useSearchHistoryField } from "../lib/useSearchHistoryField";
 import { SearchHistoryMenu } from "./SearchHistoryMenu";
 import { ContextMenu, contextMenuPointFromEvent, type ContextMenuItem, type ContextMenuPoint } from "./ContextMenu";
 import { Tooltip } from "./Tooltip";
@@ -305,10 +305,10 @@ export function ProjectTree({
   const [manuallyCollapsed, setManuallyCollapsed] = useState<Set<string>>(new Set());
   const [creatingProject, setCreatingProject] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  // tl1282: 检索历史——与设置面板搜索共用一份 LRU（lib/searchHistory，localStorage
-  // 持久化跨重启）。默认收起：仅聚焦且无查询词时展示，默认视图零改动。
-  const [searchHistory, setSearchHistory] = useState<string[]>(readSearchHistory);
-  const [searchHistoryOpen, setSearchHistoryOpen] = useState(false);
+  // tl2142: 检索历史接线走通用 hook（lib/useSearchHistoryField 六件套抽象，与
+  // 设置面板/任务面板同一份接线）；缺省存储键 = search:history，与设置面板仍共
+  // 用一份历史（tl1282 存量行为零变化）。默认收起：仅聚焦且无查询词时展示。
+  const projectSearchHistory = useSearchHistoryField({ query, setQuery });
   const [editingTopic, setEditingTopic] = useState<string | null>(null);
   const [topicDraft, setTopicDraft] = useState("");
   const [menuNodeKey, setMenuNodeKey] = useState<string | null>(null);
@@ -740,21 +740,7 @@ export function ProjectTree({
   }, [manuallyCollapsed]);
 
   const searchVisible = searchExpanded || query.trim().length > 0;
-  const searchHistoryVisible = searchHistoryOpen && query.trim() === "" && searchHistory.length > 0;
-
-  const commitSearchQuery = () => {
-    if (!query.trim()) return;
-    setSearchHistory(recordSearchTerm(query));
-  };
-  const handleSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter") commitSearchQuery();
-    if (event.key === "Escape") setSearchHistoryOpen(false);
-  };
-  const selectSearchHistoryTerm = (term: string) => {
-    setQuery(term);
-    setSearchHistory(recordSearchTerm(term));
-    setSearchHistoryOpen(false);
-  };
+  const searchHistoryVisible = projectSearchHistory.visible;
 
   useEffect(() => {
     if (!searchVisible || searchFocusSignal <= 0) return;
@@ -3840,18 +3826,11 @@ export function ProjectTree({
             ref={searchInputRef}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            onFocus={() => setSearchHistoryOpen(true)}
-            onBlur={() => setSearchHistoryOpen(false)}
-            onKeyDown={handleSearchKeyDown}
+            {...projectSearchHistory.inputProps}
             placeholder={t("projectTree.searchPlaceholder")}
           />
           {searchHistoryVisible && (
-            <SearchHistoryMenu
-              entries={searchHistory}
-              onSelect={selectSearchHistoryTerm}
-              onRemove={(term) => setSearchHistory(removeSearchTerm(term))}
-              onClear={() => { setSearchHistory(clearSearchHistory()); setSearchHistoryOpen(false); }}
-            />
+            <SearchHistoryMenu {...projectSearchHistory.menuProps} />
           )}
         </label>
       )}
