@@ -40,6 +40,11 @@ const HOST_BLOCK_TAGS: readonly string[] = [
   "exec-speed-mode",
   "context-state",
   "current-time",
+  // retired (tl2136): 旧消息尾注入器（tl2136 前的 desktop injector）前置给
+  // autopilot 用户轮的决策模式块，历史转录仍携带（tl2133 泄漏形态）；现役
+  // 注入走 system prompt 尾，不再经过用户轮剥离。与 Go 注册表保持镜像
+  // （internal/agent/preview.go，镜像同步有 Go 侧测试钉）。
+  "decision-patterns",
   "session-context",
 ];
 
