@@ -253,7 +253,7 @@ func TestTL1644DietDeferExpiresIntoFold(t *testing.T) {
 }
 
 // B1 观测钉：body 校验失败丢弃必须带失配原因与 hash 读数落 WARN。
-func TestTL1644SidecarDropLogsMismatchReadings(t *testing.T) {
+func TestTL1644SidecarBookmarkRecoveryLogsReadings(t *testing.T) {
 	path := imageDominantSchemaOneSession(t, testenv.RobustTempDir(t), "tl1644_drop.jsonl")
 	a := agentOnDisk1114(t, path)
 
@@ -311,11 +311,89 @@ func TestTL1644SidecarDropLogsMismatchReadings(t *testing.T) {
 	// goroutine may legitimately reinstall a fresh projection (checkpointState
 	// returns to "applied") moments later — that is the tl1644 recovery path,
 	// not a failed drop. The readings below are the drop's own audit trail.
+	// tl2128 适配（换代欠账返修）：本夹具的投影体带完整书签链（full 锚）→
+	// 篡改 hash 触发的 hash_mismatch 走 bookmark-anchored recovery，不再
+	// drop。读数审计面迁移到恢复 WARN（stored/recovered prefix hash 同在）。
+	a.sess.compactionMu.Lock()
+	recoveredBody := len(a.sess.compactionState.Projection.Messages) != 0
+	a.sess.compactionMu.Unlock()
+	if !recoveredBody {
+		t.Fatal("a complete bookmark chain must anchor the tl2128 recovery — the body was dropped")
+	}
+	logged := buf.String()
+	if !strings.Contains(logged, "bookmark-anchored rebuild (tl2128)") {
+		t.Fatalf("the recovery must be logged: %s", logged)
+	}
+	if !strings.Contains(logged, "stored_prefix_hash=deadbeef") {
+		t.Fatalf("the recovery log must carry the stored (tampered) hash reading: %s", logged)
+	}
+	if !strings.Contains(logged, "recovered_prefix_hash=") {
+		t.Fatalf("the recovery log must carry the recovered hash reading: %s", logged)
+	}
+
+	// Let the rebuild goroutine settle so the TempDir cleanup does not race it.
+	waitForRebuildFlagDown(t, a)
+}
+
+// tl2128 变体：投影体无书签（无 compaction summary）→ 恢复道拒绝 → 原
+// fail-closed 全套读数断言迁移保留（body dropped+drop 行+failed criterion
+// +双 hash 读数）。
+func TestTL1644SidecarDropLogsMismatchReadingsNoBookmarks(t *testing.T) {
+	path := imageDominantSchemaOneSession(t, testenv.RobustTempDir(t), "tl1644_drop_nobm.jsonl")
+	a := agentOnDisk1114(t, path)
+
+	msgs := a.sess.conversation.Snapshot()
+	covered := len(msgs) - 4
+	a.sess.compactionMu.Lock()
+	a.sess.compactionState = CompactionState{
+		SchemaVersion:     compactionStateSchemaCurrent,
+		TranscriptVersion: a.sess.conversation.TranscriptVersion(),
+		Projection: ContextProjection{
+			Messages:          []provider.Message{{Role: provider.RoleUser, Content: "plain folded note, no bookmark"}},
+			CoveredCount:      covered,
+			CoveredPrefixHash: coveredPrefixHash(msgs, covered),
+			PinnedContextHash: pinnedContextCoverageHash(msgs, covered),
+			ProjectionVersion: 7,
+		},
+		PromptCacheKey: a.currentPromptCacheKeyLocked(),
+	}
+	if err := a.persistCompactionStateLocked(); err != nil {
+		a.sess.compactionMu.Unlock()
+		t.Fatalf("persist fixture projection: %v", err)
+	}
+	a.sess.compactionMu.Unlock()
+
+	sidecarPath := ContextStatePath(path)
+	blob, err := os.ReadFile(sidecarPath)
+	if err != nil {
+		t.Fatalf("read sidecar: %v", err)
+	}
+	var sidecar map[string]any
+	if err := json.Unmarshal(blob, &sidecar); err != nil {
+		t.Fatalf("unmarshal sidecar: %v", err)
+	}
+	proj, _ := sidecar["projection"].(map[string]any)
+	if proj == nil {
+		t.Fatal("fixture setup: sidecar has no projection object")
+	}
+	proj["covered_prefix_hash"] = "deadbeefdeadbeefdeadbeefdeadbeef"
+	fixed, err := json.Marshal(sidecar)
+	if err != nil {
+		t.Fatalf("marshal sidecar: %v", err)
+	}
+	if err := os.WriteFile(sidecarPath, fixed, 0o644); err != nil {
+		t.Fatalf("write sidecar: %v", err)
+	}
+
+	buf, restore := captureDefaultLogger(t)
+	defer restore()
+	a.LoadProjectionSidecar(path)
+
 	a.sess.compactionMu.Lock()
 	dropped := len(a.sess.compactionState.Projection.Messages) == 0
 	a.sess.compactionMu.Unlock()
 	if !dropped {
-		t.Fatal("the tampered body must fail closed (projection body dropped)")
+		t.Fatal("the tampered bookmark-less body must fail closed (projection body dropped)")
 	}
 	logged := buf.String()
 	if !strings.Contains(logged, "projection sidecar body dropped") {
@@ -327,8 +405,10 @@ func TestTL1644SidecarDropLogsMismatchReadings(t *testing.T) {
 	if !strings.Contains(logged, "stored_prefix_hash=deadbeef") || !strings.Contains(logged, "current_prefix_hash=") {
 		t.Fatalf("the log must carry both hash readings: %s", logged)
 	}
+	if strings.Contains(logged, "bookmark-anchored rebuild (tl2128)") {
+		t.Fatalf("the recovery must refuse a bookmark-less body, log: %s", logged)
+	}
 
-	// Let the rebuild goroutine settle so the TempDir cleanup does not race it.
 	waitForRebuildFlagDown(t, a)
 }
 

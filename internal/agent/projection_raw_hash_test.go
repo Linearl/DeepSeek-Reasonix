@@ -233,7 +233,11 @@ func projectionJSON(t *testing.T, value any) string {
 	return string(b)
 }
 
-func TestLoadProjectionSidecarDropsUnverifiableBodyButKeepsReceipt(t *testing.T) {
+// tl2128 适配（换代欠账返修）：主夹具的投影体带完整书签链（full 锚）→
+// hash 失配不再丢弃——bookmark-anchored recovery 锚定恢复（拍板：书签可信
+// 优先于全价重算），receipt 面保留；fail-closed 语义迁到无书签变体
+// TestLoadProjectionSidecarDropsUnverifiableBodyWithoutBookmarks 不丢失。
+func TestLoadProjectionSidecarRecoversBookmarkChainAndKeepsReceipt(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "session.jsonl")
 	msgs := []provider.Message{{Role: provider.RoleSystem, Content: "system"}, {Role: provider.RoleUser, Content: "task"}}
@@ -249,8 +253,44 @@ func TestLoadProjectionSidecarDropsUnverifiableBodyButKeepsReceipt(t *testing.T)
 		t.Fatal(err)
 	}
 	a := New(nil, nil, &Session{Messages: msgs}, Options{SessionPath: path, WorkspaceID: "ws", ModelRef: "model"}, event.Discard)
+	if len(a.sess.compactionState.Projection.Messages) == 0 {
+		t.Fatal("a complete bookmark chain must anchor the tl2128 recovery — the body was dropped")
+	}
+	if a.sess.checkpointState != "restored" {
+		t.Fatalf("checkpointState = %q, want restored after the bookmark recovery", a.sess.checkpointState)
+	}
+	// 恢复后投影对当前 canonical 有效（covered 重新锚定全量）。
+	if st := a.sess.compactionState; st.Projection.CoveredPrefixHash != coveredPrefixHash(msgs, len(msgs)) {
+		t.Fatalf("recovered covered hash %q does not anchor the current canonical", st.Projection.CoveredPrefixHash)
+	}
+	if a.sess.compactionState.LastReceipt == nil || a.sess.compactionState.LastReceipt.Action != "summary" {
+		t.Fatalf("maintenance receipt was lost: %+v", a.sess.compactionState.LastReceipt)
+	}
+	if got := a.Session().Snapshot(); !reflect.DeepEqual(got, msgs) {
+		t.Fatalf("canonical transcript changed: got=%+v want=%+v", got, msgs)
+	}
+}
+
+// tl2128 变体：投影体无书签（无 compaction summary）→ 恢复道拒绝 → 原引
+// fail-closed 语义迁移保留：body dropped、receipt 保留、canonical 不变。
+func TestLoadProjectionSidecarDropsUnverifiableBodyWithoutBookmarks(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session.jsonl")
+	msgs := []provider.Message{{Role: provider.RoleSystem, Content: "system"}, {Role: provider.RoleUser, Content: "task"}}
+	if err := SaveCompactionState(path, CompactionState{
+		SchemaVersion:  compactionStateSchemaV3,
+		PromptCacheKey: promptCacheKey("ws", BranchID(path), "model"),
+		Projection: ContextProjection{
+			Messages:     []provider.Message{{Role: provider.RoleSystem, Content: "system"}, {Role: provider.RoleUser, Content: "plain folded note, no bookmark"}},
+			CoveredCount: len(msgs), CoveredPrefixHash: "unrelated-stale-hash",
+		},
+		LastReceipt: &ContextMaintenanceReceipt{Status: "applied", Action: "summary", CoveredPrefixHash: "unrelated-stale-hash"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a := New(nil, nil, &Session{Messages: msgs}, Options{SessionPath: path, WorkspaceID: "ws", ModelRef: "model"}, event.Discard)
 	if len(a.sess.compactionState.Projection.Messages) != 0 {
-		t.Fatal("unverifiable projection body survived load")
+		t.Fatal("unverifiable bookmark-less projection body survived load")
 	}
 	if a.sess.compactionState.LastReceipt == nil || a.sess.compactionState.LastReceipt.Action != "summary" {
 		t.Fatalf("maintenance receipt was lost: %+v", a.sess.compactionState.LastReceipt)

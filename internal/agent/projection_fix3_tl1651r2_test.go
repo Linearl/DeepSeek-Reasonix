@@ -116,7 +116,7 @@ func TestTL1651R3LoadRepairMigration(t *testing.T) {
 		}
 	})
 
-	t.Run("b_third_party_rewrite_fail_closed", func(t *testing.T) {
+	t.Run("b_third_party_rewrite_bookmark_recovery", func(t *testing.T) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "s.jsonl")
 		// 盘上前缀被第三方真改写（tl1644 家族）：well-formed，修复不动它，
@@ -169,15 +169,86 @@ func TestTL1651R3LoadRepairMigration(t *testing.T) {
 			ModelRef:    "m",
 		}, event.Discard)
 
-		if a.sess.checkpointState == "restored" {
-			t.Fatal("a third-party prefix rewrite must stay fail-closed")
+		// tl2128 适配（换代欠账返修）：本子夹具的投影体带完整书签链（full 锚），
+		// 第三方改写触发的 hash_mismatch 走 bookmark-anchored recovery（拍板：
+		// 书签可信优先于全价重算）。「migration 不得漂白第三方改写」约束不变。
+		if a.sess.checkpointState != "restored" {
+			t.Fatalf("a complete bookmark chain must anchor the tl2128 recovery: checkpointState = %q", a.sess.checkpointState)
 		}
 		log := buf.String()
 		if strings.Contains(log, "load-repaired covered prefix migrated") {
 			t.Fatalf("third-party rewrite must never be legalized by migration, log:\n%s", log)
 		}
+		if !strings.Contains(log, "bookmark-anchored rebuild (tl2128)") {
+			t.Fatalf("expected the tl2128 bookmark-anchored recovery line, log:\n%s", log)
+		}
+	})
+
+	t.Run("b2_third_party_rewrite_no_bookmarks_fail_closed", func(t *testing.T) {
+		// tl2128 变体：投影体无书签 → 恢复道拒绝 → fail-closed 原语义迁移
+		// 保留（第三方改写、无锚可依 → 丢弃不 restored）。
+		dir := t.TempDir()
+		path := filepath.Join(dir, "s2.jsonl")
+		onDisk := []provider.Message{
+			{Role: provider.RoleSystem, Content: "sys"},
+			{Role: provider.RoleUser, Content: "task-REWRITTEN-BY-THIRD-PARTY"},
+			{Role: provider.RoleAssistant, Content: "done"},
+			{Role: provider.RoleUser, Content: "next"},
+		}
+		if err := writeSessionMessages(path, onDisk); err != nil {
+			t.Fatal(err)
+		}
+		key := promptCacheKey("ws", BranchID(path), "m")
+		stored := CompactionState{
+			SchemaVersion:  compactionStateSchemaV4,
+			PromptCacheKey: key,
+			UpdatedAt:      time.Now().UTC(),
+			Projection: ContextProjection{
+				Messages:          []provider.Message{{Role: provider.RoleSystem, Content: "sys"}, {Role: provider.RoleUser, Content: "plain folded note, no bookmark"}},
+				CoveredCount:      len(onDisk),
+				CoveredPrefixHash: coveredPrefixHash([]provider.Message{
+					{Role: provider.RoleSystem, Content: "sys"},
+					{Role: provider.RoleUser, Content: "task"},
+					{Role: provider.RoleAssistant, Content: "done"},
+					{Role: provider.RoleUser, Content: "next"},
+				}, 4),
+				PinnedContextHash: pinnedContextCoverageHash([]provider.Message{
+					{Role: provider.RoleSystem, Content: "sys"},
+					{Role: provider.RoleUser, Content: "task"},
+					{Role: provider.RoleAssistant, Content: "done"},
+					{Role: provider.RoleUser, Content: "next"},
+				}, 4),
+			},
+		}
+		if err := SaveCompactionState(path, stored); err != nil {
+			t.Fatal(err)
+		}
+
+		buf, restore := tl1651TestCapture(t, slog.LevelDebug)
+		defer restore()
+
+		sess, err := LoadSession(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := New(nil, nil, sess, Options{
+			SessionPath: path,
+			WorkspaceID: "ws",
+			ModelRef:    "m",
+		}, event.Discard)
+
+		if a.sess.checkpointState == "restored" {
+			t.Fatal("a bookmark-less body must stay fail-closed under a third-party rewrite")
+		}
+		if len(a.sess.compactionState.Projection.Messages) != 0 {
+			t.Fatal("the bookmark-less projection body must drop")
+		}
+		log := buf.String()
 		if !strings.Contains(log, "reason=hash_mismatch") {
 			t.Fatalf("expected the tl1651 hash_mismatch drop verdict, log:\n%s", log)
+		}
+		if strings.Contains(log, "bookmark-anchored rebuild (tl2128)") {
+			t.Fatalf("the recovery must refuse a bookmark-less body, log:\n%s", log)
 		}
 	})
 
