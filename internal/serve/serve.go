@@ -1111,14 +1111,37 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 // turns never enter Serve's in-memory history. Supports ETag caching:
 // if the client sends If-None-Match with the current ETag, the server returns
 // 304 Not Modified with no body, saving bandwidth on reconnects.
+//
+// Every response also carries X-History-Cursor (see history_delta.go).
+// Clients that send ?since=<count>&prefix=<digest> from a previous cursor get
+// a delta envelope instead of the full array; clients that ignore the cursor
+// keep the unchanged full-array contract.
 func (s *Server) history(w http.ResponseWriter, r *http.Request) {
+	msgs := s.historyView(r)
+	if r.URL.Query().Has("since") {
+		writeHistoryDelta(w, r, msgs)
+		return
+	}
+	items, arrayBody, err := marshalHistoryItems(msgs)
+	if err != nil {
+		writeJSONCached(w, r, msgs)
+		return
+	}
+	chainHex := historyChain(items)
+	w.Header().Set(historyCursorHeader, historyCursorValue(len(msgs), chainHex))
+	writeBytesCached(w, r, arrayBody)
+}
+
+// historyView renders the transcript the history endpoint answers with,
+// whatever backing store owns it: a spectator-selected mirrored file, the
+// foreground controller's mirrored session file, or the controller's
+// in-memory log.
+func (s *Server) historyView(r *http.Request) []historyMessage {
 	// A read-only surface can select a specific session a local runtime owns
 	// (spectator attach): serve the local writer's transcript from the file.
 	if raw := r.URL.Query().Get("session"); raw != "" {
-		if path, msgs, ok := s.externalReadView(raw); ok {
-			writeJSONCached(w, r, historyMessages(msgs))
-			_ = path
-			return
+		if _, msgs, ok := s.externalReadView(raw); ok {
+			return historyMessages(msgs)
 		}
 	}
 	s.bindMu.Lock()
@@ -1126,11 +1149,10 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 	ctrl := s.ctl()
 	if path := agent.CanonicalSessionPath(ctrl.SessionPath()); s.sessionMirrored(path) {
 		if msgs, ok := s.mirroredHistory(path); ok {
-			writeJSONCached(w, r, historyMessages(msgs))
-			return
+			return historyMessages(msgs)
 		}
 	}
-	writeJSONCached(w, r, historyMessages(ctrl.History()))
+	return historyMessages(ctrl.History())
 }
 
 // context returns the prompt-vs-window gauge numbers. Supports ETag caching
@@ -1157,6 +1179,13 @@ func writeJSONCached(w http.ResponseWriter, r *http.Request, v any) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	writeBytesCached(w, r, body)
+}
+
+// writeBytesCached applies the same ETag/304 contract as writeJSONCached to
+// an already-encoded body, so callers that marshal once for more than one
+// purpose (history: array body + cursor chain) pay for a single encoding.
+func writeBytesCached(w http.ResponseWriter, r *http.Request, body []byte) {
 	etag := fmt.Sprintf(`"%x"`, sha256.Sum256(body))
 	if match := r.Header.Get("If-None-Match"); match == etag {
 		w.WriteHeader(http.StatusNotModified)
