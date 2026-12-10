@@ -95,6 +95,10 @@ function boardBindings(result: TasklistBoardOpenResult, calls: { path: string; n
     queryTasks: () => Promise.resolve({ path: "D:/fixture/tasklist.db", rows: [], total: 0, limited: false, elapsedMs: 0 }),
     settings: () => Promise.resolve({ tasklistDbPath: "D:/fixture/tasklist.db" }),
     openBoard: (path) => { calls.path = path; calls.n += 1; return Promise.resolve({ ...result }); },
+    // tl2159 批1：详情弹窗/写通道注入缝（既有用例不触达，给可用桩保形状齐）。
+    getTaskDetail: () => Promise.reject(new Error("not wired in this fixture")),
+    saveTask: () => Promise.reject(new Error("not wired in this fixture")),
+    probeWrite: () => Promise.resolve({ available: true, reason: "", python: "python", scriptPath: "tl.py" }),
   };
 }
 

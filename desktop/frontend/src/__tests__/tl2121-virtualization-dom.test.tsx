@@ -79,6 +79,10 @@ async function flush(times = 8) {
     queryTasks: async () => ({ dbPath: "", total: N, limited: false, rows } as never),
     settings: async () => ({ tasklistDbPath: "" } as never),
     openBoard: async () => ({ opened: true, stale: false, error: "" } as never),
+    // tl2159 批1：详情弹窗/写通道注入缝（既有用例不触达，给可用桩保形状齐）。
+    getTaskDetail: () => Promise.reject(new Error("not wired in this fixture")),
+    saveTask: () => Promise.reject(new Error("not wired in this fixture")),
+    probeWrite: () => Promise.resolve({ available: true, reason: "", python: "python", scriptPath: "tl.py" }),
   };
   const host = document.createElement("div");
   document.body.appendChild(host);
