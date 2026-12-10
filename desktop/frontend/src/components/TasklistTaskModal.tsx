@@ -84,13 +84,16 @@ export function TasklistTaskModal({ num, path, bindings, probe, onClose, onSaved
     };
   }, [loadDetail]);
 
-  // Esc 只关弹窗：面板 Esc 处理器在弹窗开着时让路（TasklistPanel 侧以
-  // detailNum 判空跳过），两层不叠关。
+  // Esc 只关弹窗：捕获级监听先于面板的 bubble 级处理器执行，
+  // stopImmediatePropagation 把本次事件从 document 的监听清单里截断——
+  // 面板处理器（同节点 bubble）不再收到该事件；配合面板侧 detailNumRef
+  // 判空双保险，杜绝「先关弹窗 ref 已置空、面板处理器随后读到 null 连面板
+  // 一起关」的叠关时序。
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        e.stopPropagation();
+        e.stopImmediatePropagation();
         onClose();
       }
     };

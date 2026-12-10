@@ -412,6 +412,21 @@ async function renderModal(root: ReturnType<typeof createRoot>, bindings: Taskli
   });
   ok(queryCalls.length === callsBefore, "no further queries after limited=false (终止语义)");
 
+  // Esc 叠关时序破坏即红：详情开着按 Esc 只关弹窗，面板不连关（捕获级
+  // stopImmediatePropagation 截断 + 面板 detailNumRef 判空双保险）。
+  await act(async () => {
+    (document.querySelector("[data-testid='tl-detail-1000']") as HTMLButtonElement)?.click();
+    await flush();
+    await flush();
+  });
+  ok(Boolean(document.querySelector("[data-testid='tl-detail-modal']")), "detail button opens the modal from the list");
+  await act(async () => {
+    document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await flush();
+  });
+  ok(!document.querySelector("[data-testid='tl-detail-modal']"), "Esc closes the detail modal");
+  ok(Boolean(document.querySelector("[data-testid='tl-panel']")), "panel stays open after modal Esc (不叠关)");
+
   await act(async () => { root.unmount(); });
   dom.window.close();
 }
