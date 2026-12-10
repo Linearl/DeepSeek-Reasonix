@@ -84,6 +84,10 @@ type compactionProgress struct {
 	// 只在分段机制生效的窗口（summarySegmentInputBudget enforced）被读取，
 	// 小窗口会话零行为变化。
 	segmentSummaryLatched atomic.Bool
+	// tl2120r3 L2：分段 carry——stale 作废的死 pass 已完成段摘要的内存携带面
+	// （session_extract_carry_tl2120r3.go）。下一个分段 pass 验证内容锚后只补
+	// 缺失段+尾部增量，不再整轮重烧。nil=无携带。
+	segmentedCarry atomic.Pointer[segmentedRunCarry]
 	// tl2105 缺陷1：单请求摘要的「窗饱和」指纹。一次摘要请求以
 	// finish_reason=length 结束、且 provider 计费输入已吃掉窗口
 	// （promptTokens ≥ window−outputBudget/2，输出余量不足半个 digest 预算）

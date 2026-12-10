@@ -17,6 +17,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -42,12 +43,28 @@ type saturationStubProvider struct {
 	script    []saturationReply
 	calls     int
 	requests  []provider.Request
+	// billByShape（tl2120r3 L2 fixture）：计费随请求形状（cold 尺
+	// chars×0.25），防拍脑袋 script 计费数教出虚假标定比扭曲跨 pass 测量。
+	billByShape bool
 }
 
 type saturationReply struct {
 	promptTokens int
 	finish       string
 	text         string
+	// partialText（tl2120r3 L3）：finish="length" 时随 usage 先发的部分文本
+	// ——真机截断形态输出并非空，drain 据此把部分文本随截断错误一并返回。
+	// 空 = 旧形态（仅 usage 的纯截断），既有脚本零变化。
+	partialText string
+	// staleErr（tl2120r3 L2）：真机 stale 形态——写入者越过 await 界后
+	// canonical 前进，请求边界/commit CAS 判陈旧。注入 errCompressStaleContext。
+	staleErr bool
+}
+
+// billByShape 计费换算：cold 尺 chars×0.25（与 fallbackTokPerChar 同源）。
+func r3ShapeBilledTokens(req provider.Request) int {
+	chars, _, _ := requestCalibrationTextShape(req, provider.SharedWindowInputPolicy{})
+	return int(float64(chars)*0.25) + 1
 }
 
 func (p *saturationStubProvider) Name() string { return "saturation-stub" }
@@ -74,9 +91,20 @@ func (p *saturationStubProvider) Stream(_ context.Context, req provider.Request)
 	}
 	reply := p.script[i]
 	p.calls++
+	if p.billByShape {
+		reply.promptTokens = r3ShapeBilledTokens(req)
+	}
 	p.mu.Unlock()
-	ch := make(chan provider.Chunk, 3)
+	ch := make(chan provider.Chunk, 4)
+	if reply.staleErr {
+		ch <- provider.Chunk{Type: provider.ChunkError, Err: fmt.Errorf("%w (fixture): the canonical moved past the pass", errCompressStaleContext)}
+		close(ch)
+		return ch, nil
+	}
 	if reply.finish != "" {
+		if reply.partialText != "" {
+			ch <- provider.Chunk{Type: provider.ChunkText, Text: reply.partialText}
+		}
 		ch <- provider.Chunk{Type: provider.ChunkUsage, Usage: &provider.Usage{
 			PromptTokens:     reply.promptTokens,
 			CompletionTokens: 8192,

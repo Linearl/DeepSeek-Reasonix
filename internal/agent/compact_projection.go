@@ -1879,7 +1879,11 @@ func sessionContextCarrierSet(messages []provider.Message) map[int]bool {
 func (a *Agent) runCompactionSummary(ctx context.Context, fold []provider.Message, instructions string, hot bool) (summary, mode string, usage *provider.Usage, providerReqID string, err error) {
 	summary, usage, err = a.summarizeOnce(ctx, fold, instructions, hot)
 	if err != nil {
-		return "", CompactionModeSummarized, usage, "", err
+		// tl2120r3 L3①: a truncation still carries its partial text — pass it
+		// through so singleCallSummary lands it on res.Text for the merge
+		// lane's truncated-degrade level. summary is empty unless the failure
+		// shape is exactly errSummaryOutputTruncated.
+		return summary, CompactionModeSummarized, usage, "", err
 	}
 	return summary, CompactionModeSummarized, usage, "", nil
 }

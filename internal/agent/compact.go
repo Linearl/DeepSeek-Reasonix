@@ -883,7 +883,12 @@ func (a *Agent) runSummaryRequestWithBudget(ctx context.Context, req provider.Re
 					// window-saturation fingerprint (provider-billed input vs
 					// window) — the one trusted signal for the fail-fast gate.
 					a.noteSummaryWindowSaturation(usage)
-					return "", usage, fmt.Errorf("%w: provider reached the output token limit", errSummaryOutputTruncated)
+					// tl2120r3 L3①: the partial text survives the truncation
+					// verdict — returned alongside the error so the merge lane's
+					// truncated-degrade level can use it. Every caller must keep
+					// checking err first; the summary stays empty for every
+					// non-truncation failure shape.
+					return strings.TrimSpace(b.String()), usage, fmt.Errorf("%w: provider reached the output token limit", errSummaryOutputTruncated)
 				}
 				s := strings.TrimSpace(b.String())
 				if s == "" {
@@ -980,6 +985,14 @@ func (a *Agent) summarizeOnce(ctx context.Context, fold []provider.Message, inst
 	merged := mergeSamplingUsage(usage, retryUsage)
 	if retryErr == nil {
 		return retried, merged, nil
+	}
+	// tl2120r3 L3①: a retry that truncated again still produced partial text —
+	// surface it with the error so the merge lane's truncated-degrade level can
+	// install it instead of voiding a finished fragment tree. retried is empty
+	// for every non-truncation failure, so this cannot leak text into other
+	// error shapes.
+	if retried != "" {
+		return retried, merged, retryErr
 	}
 	return "", merged, retryErr
 }
