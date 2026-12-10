@@ -163,6 +163,10 @@ function fixtureBindings(): TasklistPanelBindings {
     settings: () => Promise.resolve({ tasklistDbPath: "" }),
     // tl1775: 面板头部「浏览器打开」——fixture 不真开，标记调用即可。
     openBoard: () => Promise.resolve({ path: "D:/fixture/tasklist.html", stale: false, opened: true, error: "" }),
+    // tl2159 批1：详情弹窗/写通道注入缝（既有用例不触达，给可用桩保形状齐）。
+    getTaskDetail: () => Promise.reject(new Error("not wired in this fixture")),
+    saveTask: () => Promise.reject(new Error("not wired in this fixture")),
+    probeWrite: () => Promise.resolve({ available: true, reason: "", python: "python", scriptPath: "tl.py" }),
   };
 }
 
@@ -172,6 +176,10 @@ function failingBindings(): TasklistPanelBindings {
     queryTasks: () => Promise.reject(new Error("任务数据库不存在：D:/nope/tasklist.db")),
     settings: () => Promise.resolve({ tasklistDbPath: "D:/nope/tasklist.db" }),
     openBoard: () => Promise.resolve({ path: "", stale: false, opened: false, error: "任务数据库不存在：D:/nope/tasklist.db" }),
+    // tl2159 批1：详情弹窗/写通道注入缝（既有用例不触达，给可用桩保形状齐）。
+    getTaskDetail: () => Promise.reject(new Error("not wired in this fixture")),
+    saveTask: () => Promise.reject(new Error("not wired in this fixture")),
+    probeWrite: () => Promise.resolve({ available: true, reason: "", python: "python", scriptPath: "tl.py" }),
   };
 }
 

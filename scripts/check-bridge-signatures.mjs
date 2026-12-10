@@ -257,7 +257,10 @@ const EXPECTED_NAMESPACE_CLASS_COUNTS = {
   // check:bridge-signatures）
   control: 3, desktopremote: 20, event: 5, eventwire: 41, evidence: 1,
   heartbeat: 5, homemigrate: 1,
-  main: 246, open: 2, plugin: 1, pluginpkg: 1, projectiondb: 1, provider: 15,
+  // main 251 = 246 + 5（tl2159 详情弹窗/写通道 wire 类：TasklistTaskDetail/
+  // TasklistTimelineEntry/TasklistTaskSaveRequest/TasklistTaskSaveResult/
+  // TasklistWriteProbe——同笔 regen+登记，包147 判例 wire 类型变化必随件并账）
+  main: 251, open: 2, plugin: 1, pluginpkg: 1, projectiondb: 1, provider: 15,
   session: 28, settingsview: 31, stats: 3, tabcore: 18, taskcatalog: 2,
   taskmonitor: 4, theme: 10, turnevent: 1, window: 1, workflow: 12, worktree: 6,
 };

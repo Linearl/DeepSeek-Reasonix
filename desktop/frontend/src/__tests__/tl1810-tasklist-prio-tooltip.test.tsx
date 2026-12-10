@@ -121,6 +121,10 @@ function fixtureBindings(): TasklistPanelBindings {
     queryTasks: () => Promise.resolve({ ...FIXTURE_LIST, rows: FIXTURE_LIST.rows.map((r) => ({ ...r })) }),
     settings: () => Promise.resolve({ tasklistDbPath: "" } as never),
     openBoard: () => Promise.resolve({ path: "D:/fixture/tasklist.html", stale: false, opened: true, error: "" }),
+    // tl2159 批1：详情弹窗/写通道注入缝（既有用例不触达，给可用桩保形状齐）。
+    getTaskDetail: () => Promise.reject(new Error("not wired in this fixture")),
+    saveTask: () => Promise.reject(new Error("not wired in this fixture")),
+    probeWrite: () => Promise.resolve({ available: true, reason: "", python: "python", scriptPath: "tl.py" }),
   };
 }
 

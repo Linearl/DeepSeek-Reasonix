@@ -109,6 +109,10 @@ function captureBindings(rows: TasklistQueryResult["rows"], calls: TasklistQuery
     // 不登记 tsc 基线——tl1746 同语义走基线是历史欠账，本件不新增）。
     settings: () => Promise.resolve({ tasklistDbPath: "" } as SettingsView),
     openBoard: () => Promise.resolve({ path: "", stale: false, opened: false, error: "" }),
+    // tl2159 批1：详情弹窗/写通道注入缝（既有用例不触达，给可用桩保形状齐）。
+    getTaskDetail: () => Promise.reject(new Error("not wired in this fixture")),
+    saveTask: () => Promise.reject(new Error("not wired in this fixture")),
+    probeWrite: () => Promise.resolve({ available: true, reason: "", python: "python", scriptPath: "tl.py" }),
   };
 }
 
@@ -161,7 +165,8 @@ console.log("\ntl2047 tasklist panel: 0-hit empty table + num search passthrough
   ok(Boolean(table), "0-hit: table block still renders (full header + empty body)");
 
   const ths = table?.querySelectorAll("thead th") ?? [];
-  ok(ths.length === 7, `0-hit: header keeps all 7 columns (got ${ths.length})`);
+  // tl2159：详情列加入 → 表头 7→8 列（列数随件更新）。
+  ok(ths.length === 8, `0-hit: header keeps all 8 columns (got ${ths.length})`);
   const headerText = table?.querySelector("thead")?.textContent ?? "";
   ok(headerText.includes(en["tasklist.list.col.num"]) && headerText.includes(en["tasklist.list.col.status"])
     && headerText.includes(en["tasklist.list.col.priority"]) && headerText.includes(en["tasklist.list.col.domain"])
@@ -179,8 +184,9 @@ console.log("\ntl2047 tasklist panel: 0-hit empty table + num search passthrough
 
   // ③ B 改动前端面：placeholder 换新文案 + 纯数字词原样透传。
   const search = document.querySelector<HTMLInputElement>("[data-testid='tl-search']");
-  ok(search?.placeholder === en["tasklist.list.search"] && en["tasklist.list.search"] === "Search ID/title…",
-    "search input placeholder = new ID/title copy (en fallback)");
+  // tl2159：搜索口径扩 title+body → placeholder 三语换新（body 可见化）。
+  ok(search?.placeholder === en["tasklist.list.search"] && en["tasklist.list.search"] === "Search ID/title/body…",
+    "search input placeholder = new ID/title/body copy (en fallback)");
   await typeSearch("1860");
   const last = calls[calls.length - 1];
   ok(last?.search === "1860", `digit query passes through to queryTasks.search (got ${last?.search})`);
@@ -209,9 +215,9 @@ console.log("\ntl2047 tasklist panel: 0-hit empty table + num search passthrough
 
 // ── ④ 三语言键同步：placeholder 换新 + 空态键三语全删（残留即红）─────
 {
-  ok(zh["tasklist.list.search"] === "搜索编号/标题…", "zh placeholder updated");
-  ok(zhTW["tasklist.list.search"] === "搜尋編號/標題…", "zh-TW placeholder updated");
-  ok(en["tasklist.list.search"] === "Search ID/title…", "en placeholder updated");
+  ok(zh["tasklist.list.search"] === "搜索编号/标题/正文…", "zh placeholder updated");
+  ok(zhTW["tasklist.list.search"] === "搜尋編號/標題/正文…", "zh-TW placeholder updated");
+  ok(en["tasklist.list.search"] === "Search ID/title/body…", "en placeholder updated");
   const emptyLike = (d: Record<string, string>) => Object.keys(d).filter((k) => k.startsWith("tasklist.list."));
   for (const [name, dict] of [["zh", zh], ["zh-TW", zhTW], ["en", en]] as const) {
     ok(!emptyLike(dict).includes("tasklist.list.empty"), `${name}: tasklist.list.empty key removed`);

@@ -1446,7 +1446,7 @@ export interface TasklistTaskRow {
   groupTag: string;
 }
 
-/** 任务列表 tab 筛选（全部可省略 = 不过滤）。 */
+/** 任务列表 tab 筛选（全部可省略 = 不过滤）。offset：tl2159 懒加载续载分页。 */
 export interface TasklistQueryFilters {
   status?: string;
   priority?: string;
@@ -1455,15 +1455,75 @@ export interface TasklistQueryFilters {
   createdFrom?: string;
   createdTo?: string;
   limit?: number;
+  offset?: number;
 }
 
-/** 任务列表 tab 结果（rows 已在 Go 侧保证非 null 空数组）。 */
+/** 任务列表 tab 结果（rows 已在 Go 侧保证非 null 空数组）。limited（tl2159
+ * 批次语义）= 本页之后还有更多行（滚动到底续载下一批 offset）。 */
 export interface TasklistQueryResult {
   path: string;
   rows: TasklistTaskRow[];
   total: number;
   limited: boolean;
   elapsedMs: number;
+}
+
+/** tl2159 详情弹窗：body + 完整元数据 + notes 时间线 + 可编辑字段内容哈希
+ * （护栏2 比对基准——保存请求带回，Go 重读比对不一致拒写）。 */
+export interface TasklistTimelineEntry {
+  at: string;
+  field: string;
+  from: string;
+  to: string;
+}
+
+export interface TasklistTaskDetail {
+  num: number;
+  title: string;
+  status: string;
+  priority: string;
+  domain: string;
+  createdAt: string;
+  doneAt: string;
+  leftover: string;
+  blockReason: string;
+  commitRef: string;
+  body: string;
+  groupTag: string;
+  hash: string;
+  timeline: TasklistTimelineEntry[];
+}
+
+/** tl2159 编辑保存请求（五字段送编辑器全量态；Go diff 后只传变化字段给
+ * tl.py——零变化不 spawn）。 */
+export interface TasklistTaskSaveRequest {
+  path: string;
+  num: number;
+  baseHash: string;
+  title: string;
+  body: string;
+  status: string;
+  priority: string;
+  domain: string;
+}
+
+/** tl2159 保存结果：conflict=true（护栏2）时前端保持编辑器并提示外部修改；
+ * ok=false（护栏3）时 error 携带 tl.py stderr 原文，编辑内容保留可重试。 */
+export interface TasklistTaskSaveResult {
+  ok: boolean;
+  conflict: boolean;
+  error: string;
+  output: string;
+  num: number;
+}
+
+/** tl2159 护栏1：python+tl.py 可用性探测（面板加载时调用；不可用 → 编辑
+ * 按钮置灰只读，优雅降级）。 */
+export interface TasklistWriteProbe {
+  available: boolean;
+  reason: string;
+  python: string;
+  scriptPath: string;
 }
 
 /** 实验室「测试连接」结果（readOnly 恒 true——探测句柄同样 mode=ro）。 */
@@ -2354,6 +2414,13 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   // tl1775: 在系统默认浏览器打开 tl.py export 静态看板（非阻塞、无终端窗口）。
   OpenTasklistBoard(path: string): Promise<TasklistBoardOpenResult>;
   SetTasklistDBPath(path: string): Promise<void>;
+  // ── tl2159 批1：详情弹窗 + 写通道（tl.py 子进程）─────────────────
+  // 写语义 SSOT 仍是 tl.py（8 态/prio_mark 归一/changelog）；本契约只暴露
+  // 白名单化的字段保存入口——Go 侧子进程拼装、枚举校验、哈希冲突拒写
+  // （护栏2）、stderr 原文回传（护栏3）都在 tasklist_write.go。
+  GetTasklistTaskDetail(path: string, num: number): Promise<TasklistTaskDetail>;
+  SaveTasklistTask(req: TasklistTaskSaveRequest): Promise<TasklistTaskSaveResult>;
+  ProbeTasklistWrite(): Promise<TasklistWriteProbe>;
   // tl1796 r2：SetExperimentalAutopilotComposer 随撤开关退役（autopilot 档
   // 恒显）——生成面与手写契约同步收口，_CheckGenToApp 防漂移面两侧一致。
   // Task 173: the collaboration panel gates (settings → 实验特性 → 跨会话通信).

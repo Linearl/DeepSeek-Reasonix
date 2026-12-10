@@ -48239,10 +48239,10 @@ button.statusbar__mcp:focus-visible {
 }
 
 /* tl1810: priority label span in the task list rows — fixed tabular
-   rendering so P0-P3 badges align across rows (no color semantics;
-   tint comes from the row state classes). */
+   rendering so P0-P3 badges align across rows. tl2159: the badge look
+   (color chip + tinted pill) lives in the tl2159 block below — this rule
+   keeps only the typographic part (weight/letter-spacing). */
 .tlpanel__prio {
-  font-size: var(--text-xs);
   font-weight: var(--weight-medium, 500);
   letter-spacing: 0.02em;
 }
@@ -48439,19 +48439,218 @@ button.statusbar__mcp:focus-visible {
   white-space: nowrap;
   font-family: var(--mono);
 }
-.tlpanel__status {
+/* ── tl2159 批1：状态/优先级色块徽章 ────────────────────────────────
+   8 态×4 优先级配色表（全部走主题令牌——深浅主题各自有覆盖值，色弱可读：
+   色块(::before 方块)+文字并存，不单靠颜色区分）。--badge-c 是每态自定义
+   属性（令牌机制合法形式），基座样式统一引用。 */
+.tlpanel__status,
+.tlpanel__prio {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 8px 1px 5px;
+  border-radius: 999px;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--badge-c, var(--fg-dim));
+  background: color-mix(in srgb, var(--badge-c, var(--fg-dim)) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--badge-c, var(--fg-dim)) 45%, transparent);
+}
+.tlpanel__status::before,
+.tlpanel__prio::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: none;
+  background: var(--badge-c, var(--fg-dim));
+}
+/* 8 态配色（令牌：深浅主题双覆盖，见 :root / :root[data-theme="light"]）。 */
+.tlpanel__status--pending { --badge-c: var(--accent); }
+.tlpanel__status--in_progress { --badge-c: var(--chart-1); }
+.tlpanel__status--partial { --badge-c: var(--warn); }
+.tlpanel__status--watching { --badge-c: var(--chart-4); }
+.tlpanel__status--blocked { --badge-c: var(--err); }
+.tlpanel__status--done { --badge-c: var(--ok); }
+.tlpanel__status--verified { --badge-c: var(--ok-strong); }
+.tlpanel__status--cancelled { --badge-c: var(--fg-faint); }
+/* 4 优先级配色。 */
+.tlpanel__prio--p0 { --badge-c: var(--err); }
+.tlpanel__prio--p1 { --badge-c: var(--warn); }
+.tlpanel__prio--p2 { --badge-c: var(--accent); }
+.tlpanel__prio--p3 { --badge-c: var(--fg-dim); }
+
+/* ── tl2159 批1：详情弹窗 ─────────────────────────────────────────── */
+.tlpanel__detail-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  background: color-mix(in srgb, var(--canvas-dark, #000) 55%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+}
+.tlpanel__detail {
+  width: min(860px, 100%);
+  max-height: min(78vh, 720px);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 10px);
+  overflow: hidden;
+}
+.tlpanel__detail-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+.tlpanel__detail-title {
+  font-weight: 600;
+  font-size: var(--text-sm);
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tlpanel__status--done,
-.tlpanel__status--verified {
-  color: var(--success, var(--fg-dim));
+.tlpanel__detail-body {
+  overflow: auto;
+  padding: 12px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
-.tlpanel__status--cancelled {
+.tlpanel__detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  flex: none;
+}
+.tlpanel__detail-meta-item {
+  color: var(--fg-dim);
+  font-size: var(--text-xs);
+}
+.tlpanel__detail-section-label {
+  display: block;
+  font-weight: 600;
+  font-size: var(--text-xs);
+  color: var(--fg-faint);
+  margin-bottom: 4px;
+}
+.tlpanel__detail-timeline {
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm, 6px);
+  padding: 8px 10px;
+  flex: none;
+}
+.tlpanel__detail-timeline-row {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  font-size: var(--text-xs);
+  padding: 2px 0;
   color: var(--fg-dim);
 }
-.tlpanel__status--blocked,
-.tlpanel__status--partial {
-  color: var(--warning, var(--fg));
+.tlpanel__detail-timeline-at {
+  color: var(--fg-faint);
+  font-family: var(--mono);
+  flex: none;
+}
+.tlpanel__detail-timeline-field {
+  color: var(--accent);
+  flex: none;
+  min-width: 52px;
+}
+.tlpanel__detail-timeline-change {
+  word-break: break-all;
+}
+.tlpanel__detail-md {
+  font-size: var(--text-sm);
+  color: var(--fg);
+  min-height: 0;
+  overflow-wrap: anywhere;
+}
+.tlpanel__detail-saveerror {
+  border: 1px solid color-mix(in srgb, var(--err) 50%, var(--border));
+  background: color-mix(in srgb, var(--err) 10%, transparent);
+  border-radius: var(--radius-sm, 6px);
+  padding: 8px 12px;
+  margin: 10px 14px 0;
+  flex: none;
+}
+.tlpanel__detail-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tlpanel__detail-fieldrow {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.tlpanel__detail-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 200px;
+}
+.tlpanel__detail-field > span {
+  font-size: var(--text-xs);
+  color: var(--fg-faint);
+}
+.tlpanel__detail-field input,
+.tlpanel__detail-field select,
+.tlpanel__detail-field textarea {
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 6px);
+  color: var(--fg);
+  padding: 6px 8px;
+  font-size: var(--text-sm);
+  font-family: inherit;
+}
+.tlpanel__detail-field textarea {
+  font-family: var(--mono);
+  min-height: 220px;
+  resize: vertical;
+}
+.tlpanel__detail-field input:focus-visible,
+.tlpanel__detail-field select:focus-visible,
+.tlpanel__detail-field textarea:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+/* 列表内详情入口（tl2159：标题链接 + 详情列按钮）。 */
+.tlpanel__title-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.tlpanel__title-link:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.tlpanel__title-link:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+.tlpanel__detail-btn {
+  flex: none;
 }
 .tlpanel__error {
   border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--border));

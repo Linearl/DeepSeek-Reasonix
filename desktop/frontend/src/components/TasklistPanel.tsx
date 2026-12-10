@@ -30,6 +30,7 @@ import {
   type TasklistQueryFilters,
   type TasklistQueryResult,
   type TasklistTaskRow,
+  type TasklistWriteProbe,
 } from "../lib/bridge";
 import type { SettingsView } from "../lib/settingsViewTypes";
 import type { ProjectNode, TabMeta } from "../lib/types";
@@ -55,15 +56,19 @@ import { useMountTransition } from "../lib/useMountTransition";
 import { SEARCH_HISTORY_TASKLIST_STORAGE_KEY } from "../lib/searchHistory";
 import { useSearchHistoryField } from "../lib/useSearchHistoryField";
 import { SearchHistoryMenu } from "./SearchHistoryMenu";
+import { TASKLIST_STATUS_KEYS, tasklistStatusLabel } from "../lib/tasklistStatus";
+import { TasklistTaskModal, type TasklistModalBindings } from "./TasklistTaskModal";
 
 /** 数据通道注入缝：harness 传 fixture；生产不传 = 真实 bridge（行为零变化）。 */
-export interface TasklistPanelBindings {
+export interface TasklistPanelBindings extends TasklistModalBindings {
   getOverview(path: string, refresh: boolean): Promise<TasklistOverview>;
   queryTasks(path: string, filters: TasklistQueryFilters): Promise<TasklistQueryResult>;
   /** 面板每次打开读一次设置快照拿 tasklistDbPath（方案 §三.2：免重启动态）。 */
   settings(): Promise<SettingsView>;
   /** tl1775: 在系统默认浏览器打开 tl.py export 静态看板（tasklist.html）。 */
   openBoard(path: string): Promise<TasklistBoardOpenResult>;
+  /** tl2159 写通道护栏1：python+tl.py 可用性探测（不可用 → 编辑置灰只读）。 */
+  probeWrite(): Promise<TasklistWriteProbe>;
   /** tl1907: 可选项目树注入缝；缺省时 fixture 保持全局默认语义（1746 harness 零变化）。 */
   listProjectTree?(): Promise<ProjectNode[]>;
 }
@@ -73,28 +78,10 @@ const REAL_BINDINGS: TasklistPanelBindings = {
   queryTasks: (path, filters) => app.QueryTasks(path, filters),
   settings: () => app.Settings(),
   openBoard: (path) => app.OpenTasklistBoard(path),
+  getTaskDetail: (path, num) => app.GetTasklistTaskDetail(path, num),
+  saveTask: (req) => app.SaveTasklistTask(req),
+  probeWrite: () => app.ProbeTasklistWrite(),
 };
-
-/** tl.py 的 8 态（固定序；状态分布按此展示）。 */
-const STATUS_KEYS = ["pending", "in_progress", "partial", "watching", "blocked", "done", "verified", "cancelled"] as const;
-
-/** 8 态 → 三语字典键（显式映射；t() 的 DictKey 是逐键验字典的 union，
- * 模板字面量动态键类型过不了——显式表既类型安全又保未知态原样展示）。 */
-const STATUS_DICT: Record<string, "tasklist.status.pending" | "tasklist.status.in_progress" | "tasklist.status.partial" | "tasklist.status.watching" | "tasklist.status.blocked" | "tasklist.status.done" | "tasklist.status.verified" | "tasklist.status.cancelled"> = {
-  pending: "tasklist.status.pending",
-  in_progress: "tasklist.status.in_progress",
-  partial: "tasklist.status.partial",
-  watching: "tasklist.status.watching",
-  blocked: "tasklist.status.blocked",
-  done: "tasklist.status.done",
-  verified: "tasklist.status.verified",
-  cancelled: "tasklist.status.cancelled",
-};
-
-function statusLabel(status: string, t: ReturnType<typeof useT>): string {
-  const key = STATUS_DICT[status];
-  return key ? t(key) : status;
-}
 
 /** tl1810 — 标准优先级集 → 定义字典键。合法口径与 tl.py _norm_prio 一致
  * （P0-P3；trim+大小写容错）。20261125 起写入侧已由 tl.py 统一归一，
@@ -108,13 +95,15 @@ const PRIO_DICT: Record<string, "tasklist.prio.p0" | "tasklist.prio.p1" | "taskl
 
 /** tl1810 — 优先级标签统一出口：P0-P3 悬停出定义 tooltip（复用共享
  * Tooltip：delay=300ms 不遮行操作，pointerdown 即隐）。未标标准优先级
- * （空 / 遗留符号如 🟡）原样展示，无 tooltip。 */
+ * （空 / 遗留符号如 🟡）原样展示，无 tooltip。
+ * tl2159：P0-P3 挂色块徽章类（--prio-p0..p3 → 配色表；色块+文字并存）。 */
 function PrioLabel({ value, t, fallback }: { value: string; t: ReturnType<typeof useT>; fallback?: string }) {
-  const key = PRIO_DICT[value.trim().toUpperCase()];
+  const norm = value.trim().toUpperCase();
+  const key = PRIO_DICT[norm];
   if (!key) return <>{value || fallback || "—"}</>;
   return (
     <Tooltip label={t(key)} delay={300} side="top">
-      <span className="tlpanel__prio">{value}</span>
+      <span className={`tlpanel__prio tlpanel__prio--${norm.toLowerCase()}`}>{value}</span>
     </Tooltip>
   );
 }
@@ -222,6 +211,17 @@ export function TasklistPanel({
   // tl1775 浏览器打开看板：stale = 导出早于数据库（提示可刷新，不拦截）；
   // error = 未导出/库缺失/打开失败（直接展示 Go 侧文案，任务列表错误同款）。
   const [boardHint, setBoardHint] = useState<{ kind: "stale" | "error"; text: string } | null>(null);
+  // tl2159 详情弹窗：detailNum 非空即弹窗开着（详情列/标题双入口）；Esc 让
+  // 路由——面板 Esc 处理器见 detailNumRef 判空跳过，先关弹窗再关面板。
+  const [detailNum, setDetailNum] = useState<number | null>(null);
+  const detailNumRef = useRef<number | null>(null);
+  // tl2159 护栏1：面板加载时探测 python+tl.py；不可用 → 弹窗编辑按钮置灰
+  // （title 带原因），面板其余功能不受影响（优雅降级）。
+  const [writeProbe, setWriteProbe] = useState<TasklistWriteProbe | null>(null);
+  // tl2159 懒加载续载：列表 rows 累积态（首批 500 + 滚动到底续载下一批）。
+  // 累积在 list.rows 上做 append；queryingMore 防滚动事件重入。
+  const [loadingMore, setLoadingMore] = useState(false);
+  const loadMoreBusyRef = useRef(false);
   // generation fence（ResourcePanel 同款）：面板关闭后过期回包零写入。
   // tl1971 起总览/列表分栅栏：tab 记忆会让面板首开直接停「任务列表」，两条
   // 查询并发在飞——若共享一个代号，后发的 loadList 自增会把先发的 loadOverview
@@ -373,6 +373,66 @@ export function TasklistPanel({
     }
   }, [b, activePath, filters]);
 
+  // tl2159 懒加载续载：滚动到底触发，以已累计行数作 offset 拉下一批并 append。
+  // 代号沿用 listSeqRef 栅栏（与 loadList 同通道——续载回包不得覆盖新查询）。
+  const loadMore = useCallback(async () => {
+    if (!open || tab !== "list" || !list || loadingMore) return;
+    if (loadMoreBusyRef.current) return;
+    if (!list.limited) return; // 本页之后没有更多行
+    const offset = list.rows.length;
+    loadMoreBusyRef.current = true;
+    setLoadingMore(true);
+    const seq = listSeqRef.current;
+    try {
+      const res = await b.queryTasks(activePath, { ...filters, offset });
+      if (!mountedRef.current || seq !== listSeqRef.current) return;
+      setList((prev) => {
+        if (!prev || prev !== list) return prev; // 期间换了筛选/作用域：丢弃
+        const seen = new Set(prev.rows.map((r) => r.num));
+        const fresh = res.rows.filter((r) => !seen.has(r.num));
+        return { ...res, rows: [...prev.rows, ...fresh], total: res.total, limited: res.limited };
+      });
+      setListError("");
+    } catch (err) {
+      // 续载失败不打断既有列表：错误条提示，可再滚动重试。
+      if (!mountedRef.current || seq !== listSeqRef.current) return;
+      setListError(err instanceof Error ? err.message : String(err));
+    } finally {
+      loadMoreBusyRef.current = false;
+      if (mountedRef.current) setLoadingMore(false);
+    }
+  }, [b, activePath, filters, list, loadingMore, open, tab]);
+
+  // tl2159 详情弹窗开关：detailNumRef 同步给 Esc 处理器（弹窗开着时面板 Esc
+  // 让路，先关弹窗再关面板）。
+  const openDetail = useCallback((num: number) => {
+    detailNumRef.current = num;
+    setDetailNum(num);
+  }, []);
+  const closeDetail = useCallback(() => {
+    detailNumRef.current = null;
+    setDetailNum(null);
+  }, []);
+
+  // tl2159 护栏1：面板打开时探测写通道可用性（失败/不可用都不崩——probe
+  // 带原因，编辑按钮置灰）。
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    void b.probeWrite()
+      .then((p) => { if (alive) setWriteProbe(p); })
+      .catch((err: unknown) => {
+        if (alive) setWriteProbe({ available: false, reason: err instanceof Error ? err.message : String(err), python: "", scriptPath: "" });
+      });
+    return () => { alive = false; };
+  }, [open, b]);
+
+  // tl2159 保存成功回调：重拉总览 + 列表（首批），批次内立即可见。
+  const onDetailSaved = useCallback(() => {
+    void loadOverview(true);
+    if (tab === "list") void loadList();
+  }, [loadOverview, loadList, tab]);
+
   // 首开：读一次设置拿路径 → 拉总览（30s 缓存窗口内命中缓存，秒开）。
   useEffect(() => {
     if (!open) return;
@@ -394,11 +454,13 @@ export function TasklistPanel({
     void loadList();
   }, [open, tab, loadList]);
 
-  // Esc 关闭（document 级；ResourcePanel 同款）。
+  // Esc 关闭（document 级；ResourcePanel 同款）。tl2159：详情弹窗开着时面板
+  // 让路（弹窗自己的捕获级 Esc 先关弹窗）。
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (detailNumRef.current !== null) return;
         e.preventDefault();
         onClose();
       }
@@ -579,7 +641,7 @@ export function TasklistPanel({
               <section className="res-panel__section">
                 <h3 className="res-panel__section-title">{t("tasklist.overview.statusDist")}</h3>
                 <div className="tlpanel__bars">
-                  {STATUS_KEYS.map((key) => {
+                  {TASKLIST_STATUS_KEYS.map((key) => {
                     const bucket = overview.byStatus.find((c) => c.key === key);
                     const count = bucket?.count ?? 0;
                     return (
@@ -662,7 +724,7 @@ export function TasklistPanel({
                 <select value={filters.status ?? ""} data-testid="tl-status-filter"
                   onChange={(e) => updateFilter({ status: e.target.value })}>
                   <option value="">{t("tasklist.list.allStatuses")}</option>
-                  {STATUS_KEYS.map((key) => (
+                  {TASKLIST_STATUS_KEYS.map((key) => (
                     <option key={key} value={key}>{t(`tasklist.status.${key}`)}</option>
                   ))}
                 </select>
@@ -721,12 +783,27 @@ export function TasklistPanel({
                   sortArrowOf={sortArrowOf}
                   sortHeaderTitle={sortHeaderTitle}
                   toggleSort={toggleSort}
+                  onLoadMore={loadMore}
+                  loadingMore={loadingMore}
+                  onOpenDetail={openDetail}
                 />
               )}
             </>
           )}
         </div>
       </div>
+      {/* tl2159 详情弹窗（详情列/标题双入口；挂在面板 backdrop 内层——面板
+          Esc 处理器以 detailNumRef 判空让路，先关弹窗再关面板）。 */}
+      {detailNum !== null && (
+        <TasklistTaskModal
+          num={detailNum}
+          path={activePath}
+          bindings={b}
+          probe={writeProbe}
+          onClose={closeDetail}
+          onSaved={onDetailSaved}
+        />
+      )}
     </div>
   );
 }
@@ -738,6 +815,9 @@ function TasklistVirtualTable({
   sortArrowOf,
   sortHeaderTitle,
   toggleSort,
+  onLoadMore,
+  loadingMore,
+  onOpenDetail,
 }: {
   rows: TasklistTaskRow[];
   t: ReturnType<typeof useT>;
@@ -745,6 +825,11 @@ function TasklistVirtualTable({
   sortArrowOf: (key: "num" | "priority" | "created") => string;
   sortHeaderTitle: (key: "num" | "priority" | "created", label: string) => string;
   toggleSort: (key: "num" | "priority" | "created") => void;
+  /** tl2159 懒加载：滚动到底触发续载下一批。 */
+  onLoadMore: () => void;
+  loadingMore: boolean;
+  /** tl2159 详情弹窗入口（详情列按钮 + 标题点击双入口）。 */
+  onOpenDetail: (num: number) => void;
 }) {
   const tableWrapRef = useRef<HTMLDivElement>(null);
   const rowVirtualizer = useVirtualizer({
@@ -764,6 +849,18 @@ function TasklistVirtualTable({
     ? Math.max(0, virtualTotalSize - virtualRows[virtualRows.length - 1].end)
     : 0;
 
+  // tl2159 懒加载续载：滚动到距底 <2 行高度即触发（~68px 阈值）；onLoadMore
+  // 自带重入闸（busy ref）+ limited 判空，这里只管“到底”信号。
+  const onScroll = useCallback(
+    (e: React.UIEvent<HTMLDivElement>) => {
+      const el = e.currentTarget;
+      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 68) {
+        onLoadMore();
+      }
+    },
+    [onLoadMore],
+  );
+
   return (
     <div
       ref={tableWrapRef}
@@ -771,6 +868,7 @@ function TasklistVirtualTable({
       data-testid="tl-table"
       data-virtualized="true"
       data-virtual-total={rows.length}
+      onScroll={onScroll}
     >
       <table className="tlpanel__table">
         <thead>
@@ -803,12 +901,14 @@ function TasklistVirtualTable({
               </button>
             </th>
             <th>{t("tasklist.list.col.done")}</th>
+            {/* tl2159：详情列——点击开详情弹窗（与标题点击双入口）。 */}
+            <th>{t("tasklist.list.col.detail")}</th>
           </tr>
         </thead>
         <tbody>
           {virtualPaddingTop > 0 && (
             <tr aria-hidden="true" className="tlpanel__virtual-spacer">
-              <td colSpan={7} style={{ height: virtualPaddingTop, padding: 0, border: 0 }} />
+              <td colSpan={8} style={{ height: virtualPaddingTop, padding: 0, border: 0 }} />
             </tr>
           )}
           {virtualRows.map((virtualRow) => {
@@ -824,28 +924,42 @@ function TasklistVirtualTable({
                 <td className="tlpanel__num">{row.num}</td>
                 <td>
                   <span className={`tlpanel__status tlpanel__status--${row.status}`}>
-                    {statusLabel(row.status, t)}
+                    {tasklistStatusLabel(row.status, t)}
                   </span>
                 </td>
                 <td><PrioLabel value={row.priority} t={t} fallback="—" /></td>
                 <td>{row.domain || "—"}</td>
                 <td className="tlpanel__title-cell">
-                  {row.title}
+                  {/* tl2159：标题即详情入口（按钮化保可达性；note 仍纯展示）。 */}
+                  <button type="button" className="tlpanel__title-link" data-testid={`tl-title-${row.num}`}
+                    title={row.title}
+                    onClick={() => onOpenDetail(row.num)}>
+                    {row.title}
+                  </button>
                   {row.leftover ? <span className="tlpanel__note">{t("tasklist.list.note.leftover", { note: row.leftover })}</span> : null}
                   {row.blockReason ? <span className="tlpanel__note">{t("tasklist.list.note.blocked", { note: row.blockReason })}</span> : null}
                 </td>
                 <td className="tlpanel__date">{row.createdAt || "—"}</td>
                 <td className="tlpanel__date">{row.doneAt || "—"}</td>
+                <td>
+                  <button type="button" className="btn btn--secondary btn--sm tlpanel__detail-btn" data-testid={`tl-detail-${row.num}`}
+                    onClick={() => onOpenDetail(row.num)}>
+                    {t("tasklist.list.col.detail")}
+                  </button>
+                </td>
               </tr>
             );
           })}
           {virtualPaddingBottom > 0 && (
             <tr aria-hidden="true" className="tlpanel__virtual-spacer">
-              <td colSpan={7} style={{ height: virtualPaddingBottom, padding: 0, border: 0 }} />
+              <td colSpan={8} style={{ height: virtualPaddingBottom, padding: 0, border: 0 }} />
             </tr>
           )}
         </tbody>
       </table>
+      {loadingMore && (
+        <p className="settings-field__hint-line" data-testid="tl-loading-more">{t("tasklist.list.loadingMore")}</p>
+      )}
     </div>
   );
 }
