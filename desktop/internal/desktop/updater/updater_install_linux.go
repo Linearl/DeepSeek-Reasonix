@@ -48,10 +48,10 @@ func resolveExecutablePath() string {
 //	portable — not dpkg-managed, install directory is writable (tarball flow).
 //	manual   — system directory not writable, package ownership unclear, or
 //	           authorization components missing.
-func detectLinuxInstallProfile() installProfile {
+func detectLinuxInstallProfile() InstallProfile {
 	exe := resolveExecutablePath()
 	if exe == "" {
-		return installProfile{
+		return InstallProfile{
 			Mode:          InstallModeManual,
 			CanSelfUpdate: false,
 			ManualReason:  "cannot resolve the running executable path",
@@ -60,14 +60,14 @@ func detectLinuxInstallProfile() installProfile {
 
 	if isDpkgOwnedReasonix(exe) {
 		if linuxDebHelperReady() {
-			return installProfile{
+			return InstallProfile{
 				Mode:          InstallModeDeb,
 				CanSelfUpdate: true,
 				RequiresElev:  true,
 				ArtifactKind:  ArtifactKindDeb,
 			}
 		}
-		return installProfile{
+		return InstallProfile{
 			Mode:          InstallModeManual,
 			CanSelfUpdate: false,
 			ManualReason:  ManualDebInstallHint() + " (Polkit helper or pkexec is missing)",
@@ -76,14 +76,14 @@ func detectLinuxInstallProfile() installProfile {
 
 	dir := filepath.Dir(exe)
 	if dirIsWritable(dir) {
-		return installProfile{
+		return InstallProfile{
 			Mode:          InstallModePortable,
 			CanSelfUpdate: true,
 			ArtifactKind:  ArtifactKindTarball,
 		}
 	}
 
-	return installProfile{
+	return InstallProfile{
 		Mode:          InstallModeManual,
 		CanSelfUpdate: false,
 		ManualReason:  "this install is not writable and is not managed by the reasonix-desktop package; download the package from the download page",
