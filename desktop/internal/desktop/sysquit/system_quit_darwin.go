@@ -20,5 +20,5 @@ func InstallSystemQuitHook() {
 
 //export ReasonixMarkSystemQuit
 func ReasonixMarkSystemQuit() {
-	markSystemQuitRequested()
+	MarkSystemQuitRequested()
 }

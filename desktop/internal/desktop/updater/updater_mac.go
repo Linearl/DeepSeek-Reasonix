@@ -97,7 +97,7 @@ func ApplyMac(zipPath, targetVersion string) error {
 		return err
 	}
 	tx, err := repair.PrepareAppBundleUpdateHandoff(
-		version,
+		CurrentVersion,
 		targetVersion,
 		currentApp,
 		backupApp,

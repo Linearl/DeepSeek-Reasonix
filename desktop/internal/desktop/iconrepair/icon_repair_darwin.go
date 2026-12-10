@@ -147,3 +147,23 @@ func macURLReferencesReasonixBundle(rawURL string) (bool, error) {
 	}
 	return result == 1, nil
 }
+
+// currentMacAppBundle 迁移自 updater/updater_mac.go:738（tl2013 整族原子迁时跨包私有
+// 引用即断——iconrepair 无法引用 updater 私有函数，复制同源实现，改动需两侧同步）。
+func currentMacAppBundle() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	exe, _ = filepath.EvalSymlinks(exe)
+	const marker = ".app/Contents/MacOS/"
+	idx := strings.Index(exe, marker)
+	if idx < 0 {
+		return "", fmt.Errorf("update: current executable is not inside a macOS .app bundle")
+	}
+	app := exe[:idx+len(".app")]
+	if _, err := os.Stat(filepath.Join(app, "Contents", "Info.plist")); err != nil {
+		return "", fmt.Errorf("update: current app bundle is invalid: %w", err)
+	}
+	return app, nil
+}

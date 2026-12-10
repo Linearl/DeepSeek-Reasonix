@@ -12,6 +12,10 @@ import (
 // main 包（-X 目标路径不可变），启动早期 main.init 安装真实实现。
 var MacSelfUpdateAllowed = func() bool { return false }
 
+// tl2161：macOS 更新事务的 fromVersion 经 main 注入（同 MacSelfUpdateAllowed 模式）——
+// updater 包读不到 main 包 ldflags 变量，启动早期 main.init 安装真实版本。
+var CurrentVersion = "dev"
+
 // CanSelfUpdate reports whether in-place update is possible. Windows and Linux
 // can replace the verified artifact directly; macOS requires an explicitly
 // signed/notarized build flag so local or ad-hoc builds stay manual.

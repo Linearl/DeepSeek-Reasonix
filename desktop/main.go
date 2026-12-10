@@ -375,4 +375,6 @@ func parseDesktopLaunchArgs(args []string) desktopLaunchOptions {
 // -X 目标必须留在 main 包）。init 保证先于任何 updater 调用。
 func init() {
 	updater.MacSelfUpdateAllowed = macSelfUpdateAllowed
+	// tl2161：macOS 更新事务 fromVersion 注入（同上模式）。
+	updater.CurrentVersion = version
 }

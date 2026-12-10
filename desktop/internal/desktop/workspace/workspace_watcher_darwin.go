@@ -100,8 +100,8 @@ func (w *darwinWorkspaceWatcher) Add(path string, recursive bool) error {
 		return fmt.Errorf("start FSEvents stream: empty path")
 	}
 
-	w.Mu.Lock()
-	defer w.Mu.Unlock()
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	if w.isClosed {
 		return fsnotify.ErrClosed
 	}
@@ -125,13 +125,13 @@ func (w *darwinWorkspaceWatcher) Add(path string, recursive bool) error {
 
 func (w *darwinWorkspaceWatcher) Remove(path string) error {
 	path = canonicalWorkspaceRoot(path)
-	w.Mu.Lock()
+	w.mu.Lock()
 	sub := w.watches[path]
 	delete(w.watches, path)
 	if sub != nil {
 		w.stopWG.Add(1)
 	}
-	w.Mu.Unlock()
+	w.mu.Unlock()
 	if sub != nil {
 		sub.stop()
 		w.stopWG.Done()
@@ -140,10 +140,10 @@ func (w *darwinWorkspaceWatcher) Remove(path string) error {
 }
 
 func (w *darwinWorkspaceWatcher) Close() error {
-	w.Mu.Lock()
+	w.mu.Lock()
 	if w.isClosed {
 		done := w.closeDone
-		w.Mu.Unlock()
+		w.mu.Unlock()
 		<-done
 		return nil
 	}
@@ -154,7 +154,7 @@ func (w *darwinWorkspaceWatcher) Close() error {
 		subs = append(subs, sub)
 	}
 	w.watches = make(map[string]*darwinWorkspaceSubscription)
-	w.Mu.Unlock()
+	w.mu.Unlock()
 
 	for _, sub := range subs {
 		sub.stop()
@@ -283,4 +283,22 @@ func darwinFSEventsStartError(code int) string {
 	default:
 		return fmt.Sprintf("native error %d", code)
 	}
+}
+
+// canonicalWorkspaceRoot 迁移自根 workspace_watch.go:62（tl2013 整族原子迁时根包符号
+// 未随迁，darwin watcher 引用即断——与根包实现同源，改动需两侧同步；子包无法 import
+// 根包（根 import 子包），故复制而非引用）。
+func canonicalWorkspaceRoot(root string) string {
+	if strings.TrimSpace(root) == "" {
+		return ""
+	}
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return filepath.Clean(root)
+	}
+	abs = filepath.Clean(abs)
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		return filepath.Clean(resolved)
+	}
+	return abs
 }
