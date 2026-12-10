@@ -48,7 +48,8 @@ func seedTasklistDB(t *testing.T) string {
 		done_at         TEXT,
 		leftover        TEXT,
 		block_reason    TEXT,
-		group_tag       TEXT
+		group_tag       TEXT,
+		body            TEXT
 	)`
 	if _, err := db.Exec(stmt); err != nil {
 		t.Fatalf("create tasks table: %v", err)
@@ -64,18 +65,19 @@ func seedTasklistDB(t *testing.T) string {
 		doneAt   string
 		leftover string
 		blocked  string
+		body     string
 	}{
-		{1, "写测试任务一", "done", "UI与交互", "P1", "P1", "2026-11-01", "2026-11-05", "", ""},
-		{2, "验证测试任务二", "verified", "基建与工程", "P2", "P2", "2026-11-01", "2026-11-06", "", ""},
-		{3, "取消测试任务三", "cancelled", "UI与交互", "P3", "P3", "2026-11-02", "", "", ""},
-		{4, "待办测试任务四", "pending", "记忆", "P1", "P1", "2026-11-03", "", "", ""},
-		{5, "阻塞任务五（50%_特殊%字符）", "blocked", "记忆", "p2", "", "2026-11-03", "", "", "等上游"},
-		{6, "部分完成任务六", "partial", "会话协作与远程", "P2", "P2", "2026-11-04", "", "剩收尾", ""},
-		{7, "观察任务七", "watching", "UI与交互", "P0", "P0", "2026-11-10", "", "", ""},
+		{1, "写测试任务一", "done", "UI与交互", "P1", "P1", "2026-11-01", "2026-11-05", "", "", ""},
+		{2, "验证测试任务二", "verified", "基建与工程", "P2", "P2", "2026-11-01", "2026-11-06", "", "", ""},
+		{3, "取消测试任务三", "cancelled", "UI与交互", "P3", "P3", "2026-11-02", "", "", "", ""},
+		{4, "待办测试任务四", "pending", "记忆", "P1", "P1", "2026-11-03", "", "", "", ""},
+		{5, "阻塞任务五（50%_特殊%字符）", "blocked", "记忆", "p2", "", "2026-11-03", "", "", "等上游", "正文里出现独有词 quasipellicula 供 body 搜索命中"},
+		{6, "部分完成任务六", "partial", "会话协作与远程", "P2", "P2", "2026-11-04", "", "剩收尾", "", ""},
+		{7, "观察任务七", "watching", "UI与交互", "P0", "P0", "2026-11-10", "", "", "", ""},
 	}
 	for _, r := range rows {
-		if _, err := db.Exec(`INSERT INTO tasks (num,title,status,domain,priority,prio_mark,created_at,done_at,leftover,block_reason) VALUES (?,?,?,?,?,?,?,?,?,?)`,
-			r.num, r.title, r.status, r.domain, r.prio, r.mark, r.created, r.doneAt, r.leftover, r.blocked); err != nil {
+		if _, err := db.Exec(`INSERT INTO tasks (num,title,status,domain,priority,prio_mark,created_at,done_at,leftover,block_reason,body) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+			r.num, r.title, r.status, r.domain, r.prio, r.mark, r.created, r.doneAt, r.leftover, r.blocked, r.body); err != nil {
 			t.Fatalf("seed row %d: %v", r.num, err)
 		}
 	}

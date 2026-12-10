@@ -44,7 +44,8 @@ import (
 // tasklistCacheTTL is the overview cache window (方案 §三.3：30s 缓存).
 const tasklistCacheTTL = 30 * time.Second
 
-// tasklistQueryLimit 默认行上限（列表 tab 单次拉取；超限用筛选收窄）。
+// tasklistQueryLimit 默认批次值（tl2159：单页行数不变；页满后由前端滚动到
+// 底自动以 offset 续载下一批——批次语义替代旧的「截断即终点」）。
 const tasklistQueryLimit = 500
 
 // TasklistCount is one distribution bucket (status / domain / priority).
@@ -88,10 +89,11 @@ type TasklistQueryFilters struct {
 	Status      string `json:"status"`      // 精确匹配 8 态之一；"" = 全部
 	Priority    string `json:"priority"`    // = prio_mark（tl.py list 显示列；priority 为遗留列）    // 大小写不敏感精确匹配（原值列大小写混存）
 	Domain      string `json:"domain"`      // 精确匹配
-	Search      string `json:"search"`      // 标题子串（LIKE，%/_ 转义）
+	Search      string `json:"search"`      // 标题+正文子串（tl2159：与 tool:tasklist search 口径对齐 title+body，LIKE，%/_ 转义）
 	CreatedFrom string `json:"createdFrom"` // YYYY-MM-DD（含），按 created_at 前缀比较
 	CreatedTo   string `json:"createdTo"`   // YYYY-MM-DD（含）
 	Limit       int    `json:"limit"`       // 行上限；<=0 用 tasklistQueryLimit
+	Offset      int    `json:"offset"`      // tl2159 懒加载续载：跳过前 offset 行（分页；0 = 首批）
 }
 
 // TasklistQueryResult is the 任务列表 tab payload.
@@ -314,16 +316,24 @@ func (a *App) QueryTasks(path string, filters TasklistQueryFilters) (*TasklistQu
 	if limit <= 0 || limit > 2000 {
 		limit = tasklistQueryLimit
 	}
+	// tl2159 懒加载续载：offset 分页跳过前 offset 行（负值/越界安全——SQL
+	// OFFSET 负值按 0 处理，越界返回空页，前端据此停止续载）。
+	offset := filters.Offset
+	if offset < 0 {
+		offset = 0
+	}
 	var total int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM tasks`+where, args...).Scan(&total); err != nil {
 		return nil, fmt.Errorf("任务数据库读取失败：%w", err)
 	}
-	rows, err := db.Query(`SELECT num, title, status, COALESCE(prio_mark,''), COALESCE(domain,''), COALESCE(created_at,''), COALESCE(done_at,''), COALESCE(leftover,''), COALESCE(block_reason,''), COALESCE(group_tag,'') FROM tasks`+where+` ORDER BY num DESC LIMIT ?`, append(args, limit)...)
+	rows, err := db.Query(`SELECT num, title, status, COALESCE(prio_mark,''), COALESCE(domain,''), COALESCE(created_at,''), COALESCE(done_at,''), COALESCE(leftover,''), COALESCE(block_reason,''), COALESCE(group_tag,'') FROM tasks`+where+` ORDER BY num DESC LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 	if err != nil {
 		return nil, fmt.Errorf("任务数据库读取失败：%w", err)
 	}
 	defer rows.Close()
-	out := &TasklistQueryResult{Path: resolved, Total: total, Limited: total > limit, Rows: []TasklistTaskRow{}}
+	// Limited 语义（tl2159 批次化）：「本页之后还有更多行」。首屏 offset=0
+	// 时与旧口径 total>limit 等价（页满时）；续载页按累计行数判定。
+	out := &TasklistQueryResult{Path: resolved, Total: total, Limited: total > offset+limit, Rows: []TasklistTaskRow{}}
 	for rows.Next() {
 		var r TasklistTaskRow
 		if err := rows.Scan(&r.Num, &r.Title, &r.Status, &r.Priority, &r.Domain, &r.CreatedAt, &r.DoneAt, &r.Leftover, &r.BlockReason, &r.GroupTag); err != nil {
@@ -358,16 +368,17 @@ func buildTasklistWhere(filters TasklistQueryFilters) (string, []any) {
 		args = append(args, d)
 	}
 	if q := strings.TrimSpace(filters.Search); q != "" {
-		// tl2047：纯数字搜索词双通道——编号精确匹配 OR 标题含该数字串（输入
-		// `1860` 同时命中 tl1860 与标题含「1860」的任务）；混合文本仍走标题
-		// LIKE（零回归）。超 int64 的长数字串 Atoi 失败 → 回落纯标题 LIKE，
-		// 不报错不崩溃。
+		// tl2159：搜索口径从标题扩到 title+body（与 tool:tasklist search
+		// 口径对齐：LOWER 两侧大小写不敏感子串）；LIKE 转义保留。tl2047：
+		// 纯数字搜索词三通道——编号精确匹配 OR 标题含 OR 正文含该数字串。
+		// 超 int64 的长数字串 Atoi 失败 → 回落 title+body LIKE，不报错不崩溃。
+		like := "%" + strings.ToLower(escapeTasklistLike(q)) + "%"
 		if n, err := strconv.Atoi(q); err == nil {
-			conds = append(conds, `(num = ? OR title LIKE ? ESCAPE '\')`)
-			args = append(args, n, "%"+escapeTasklistLike(q)+"%")
+			conds = append(conds, `(num = ? OR LOWER(title) LIKE ? ESCAPE '\' OR LOWER(COALESCE(body,'')) LIKE ? ESCAPE '\')`)
+			args = append(args, n, like, like)
 		} else {
-			conds = append(conds, `title LIKE ? ESCAPE '\'`)
-			args = append(args, "%"+escapeTasklistLike(q)+"%")
+			conds = append(conds, `(LOWER(title) LIKE ? ESCAPE '\' OR LOWER(COALESCE(body,'')) LIKE ? ESCAPE '\')`)
+			args = append(args, like, like)
 		}
 	}
 	if from := strings.TrimSpace(filters.CreatedFrom); from != "" {
