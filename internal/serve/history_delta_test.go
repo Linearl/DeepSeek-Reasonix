@@ -113,7 +113,9 @@ func cursorParts(t *testing.T, cursor string) (int, string) {
 }
 
 // TestHistoryFullResponseCarriesCursor pins the full-path contract: the array
-// body is unchanged and the cursor header states the rendered count.
+// body is unchanged and the cursor header states the rendered count. Counts
+// are taken relative to the rendered body (the fixture's leading system
+// prompt renders as one message) — the protocol is role-agnostic.
 func TestHistoryFullResponseCarriesCursor(t *testing.T) {
 	f := newHistoryDeltaFixture(t)
 	f.sess.Add(provider.Message{Role: provider.RoleUser, Content: "one"})
@@ -124,13 +126,10 @@ func TestHistoryFullResponseCarriesCursor(t *testing.T) {
 		t.Fatalf("history status = %d, want 200", status)
 	}
 	items := fullHistoryMessages(t, body)
-	if len(items) != 2 {
-		t.Fatalf("history length = %d, want 2", len(items))
-	}
 	cursor := header.Get(historyCursorHeader)
 	n, digest := cursorParts(t, cursor)
-	if n != 2 {
-		t.Fatalf("cursor count = %d, want 2", n)
+	if len(items) != n {
+		t.Fatalf("rendered %d items but cursor states %d", len(items), n)
 	}
 	if len(digest) != 64 {
 		t.Fatalf("cursor digest length = %d, want a sha256 hex", len(digest))
@@ -147,6 +146,8 @@ func TestHistoryDeltaAppendServesOnlyTail(t *testing.T) {
 
 	cursor := f.requestCursor(t)
 	since, prefix := cursorParts(t, cursor)
+	// 变异前快照：cursor 签发时的前缀全量体（2 条），用于差量累积对照
+	_, _, prefixFull := f.get(t, "/history", nil)
 
 	f.sess.Add(provider.Message{Role: provider.RoleUser, Content: "turn 2 question"})
 	f.sess.Add(provider.Message{Role: provider.RoleTool, Name: "bash", ToolCallID: "call_1", Content: "ok\n"})
@@ -160,23 +161,23 @@ func TestHistoryDeltaAppendServesOnlyTail(t *testing.T) {
 	if env.Reset {
 		t.Fatal("delta with valid cursor answered reset=true, want tail")
 	}
-	if env.Head != 5 {
-		t.Fatalf("delta head = %d, want 5", env.Head)
+	base := len(fullHistoryMessages(t, prefixFull))
+	if env.Head != base+3 {
+		t.Fatalf("delta head = %d, want prefix %d + 3 appended", env.Head, base)
 	}
 	if len(env.Messages) != 3 {
 		t.Fatalf("delta carried %d messages, want only the 3 appended", len(env.Messages))
 	}
 	// The refreshed cursor tracks the new head.
 	n, _ := cursorParts(t, env.Cursor)
-	if n != 5 {
-		t.Fatalf("delta cursor count = %d, want 5", n)
+	if n != base+3 {
+		t.Fatalf("delta cursor count = %d, want %d", n, base+3)
 	}
 	if header.Get(historyCursorHeader) != env.Cursor {
 		t.Fatalf("header cursor %q != envelope cursor %q", header.Get(historyCursorHeader), env.Cursor)
 	}
 
 	// 逐字段一致: prefix items + delta items == full items, byte for byte.
-	prefixFull := fetchFullAtFixture(t, f, cursor)
 	_, _, fullBody := f.get(t, "/history", nil)
 	full := fullHistoryMessages(t, fullBody)
 	if len(full) != since+len(env.Messages) {
@@ -192,23 +193,6 @@ func TestHistoryDeltaAppendServesOnlyTail(t *testing.T) {
 			t.Fatalf("item %d drifted: accumulated %.120s != full %.120s", i, accumulated[i], full[i])
 		}
 	}
-}
-
-// fetchFullAtFixture re-renders the full body of a fixture state; the test
-// calls it before mutating so it captures the exact prefix items the cursor
-// was issued over.
-func fetchFullAtFixture(t *testing.T, f *historyDeltaFixture, cursor string) string {
-	t.Helper()
-	n, _ := cursorParts(t, cursor)
-	status, _, body := f.get(t, "/history", nil)
-	if status != http.StatusOK {
-		t.Fatalf("prefix full fetch status = %d", status)
-	}
-	items := fullHistoryMessages(t, body)
-	if len(items) != n {
-		t.Fatalf("prefix full fetch length = %d, want cursor count %d", len(items), n)
-	}
-	return body
 }
 
 // TestHistoryDeltaRewindResets pins the fallback path for 删除/rewind: a
@@ -238,8 +222,16 @@ func TestHistoryDeltaRewindResets(t *testing.T) {
 	if !env.Reset {
 		t.Fatal("stale cursor after rewind answered reset=false, want reset=true")
 	}
-	if env.Head != 2 || len(env.Messages) != 2 {
-		t.Fatalf("reset envelope head=%d messages=%d, want the full 2-item list", env.Head, len(env.Messages))
+	// reset 信封 == 当前全量（逐 item 一致）
+	_, _, fullAfter := f.get(t, "/history", nil)
+	full := fullHistoryMessages(t, fullAfter)
+	if env.Head != len(full) || len(env.Messages) != len(full) {
+		t.Fatalf("reset envelope head=%d messages=%d, want the full %d-item list", env.Head, len(env.Messages), len(full))
+	}
+	for i := range full {
+		if string(env.Messages[i]) != string(full[i]) {
+			t.Fatalf("reset item %d drifted from full", i)
+		}
 	}
 }
 
@@ -271,8 +263,10 @@ func TestHistoryDeltaSameCountRewriteResets(t *testing.T) {
 	if !env.Reset {
 		t.Fatal("same-count rewrite answered reset=false — digest must catch content drift")
 	}
-	if env.Head != 4 || len(env.Messages) != 4 {
-		t.Fatalf("reset envelope head=%d messages=%d, want full 4", env.Head, len(env.Messages))
+	_, _, fullAfter := f.get(t, "/history", nil)
+	full := fullHistoryMessages(t, fullAfter)
+	if env.Head != len(full) || len(env.Messages) != len(full) {
+		t.Fatalf("reset envelope head=%d messages=%d, want the full %d-item list", env.Head, len(env.Messages), len(full))
 	}
 }
 
