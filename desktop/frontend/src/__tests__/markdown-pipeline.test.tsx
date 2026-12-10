@@ -10,9 +10,9 @@ import { createElement, Fragment, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import { JSDOM } from "jsdom";
-import { normalizeMath } from "../components/mathNormalize";
+import { normalizeMath } from "../lib/mathNormalize";
 import { createComponents } from "../components/markdownComponents";
-import { reasonixRehypePlugins, reasonixRemarkPlugins } from "../components/markdownRemarkPlugins";
+import { reasonixRehypePlugins, reasonixRemarkPlugins } from "../lib/markdownRemarkPlugins";
 import { hastBlockToJsx } from "../lib/hastJsx";
 import {
   defaultMarkdownUrlTransform,

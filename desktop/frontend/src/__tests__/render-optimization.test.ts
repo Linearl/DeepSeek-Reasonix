@@ -9,7 +9,7 @@
 // during streaming model output.
 
 import { highlightToHtml } from "../lib/highlight";
-import { normalizeMath } from "../components/mathNormalize";
+import { normalizeMath } from "../lib/mathNormalize";
 
 let passed = 0;
 let failed = 0;

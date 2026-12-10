@@ -5,8 +5,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ReactMarkdown from "react-markdown";
 import { JSDOM } from "jsdom";
 
-import { reasonixRehypePlugins, reasonixRemarkPlugins } from "../components/markdownRemarkPlugins";
-import { normalizeMath } from "../components/mathNormalize";
+import { reasonixRehypePlugins, reasonixRemarkPlugins } from "../lib/markdownRemarkPlugins";
+import { normalizeMath } from "../lib/mathNormalize";
 import {
   installMessageSelectionCopy,
   messageSelectionContextText,
