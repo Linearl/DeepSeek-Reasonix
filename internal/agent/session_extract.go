@@ -322,9 +322,9 @@ func legacyExtractChunkSizes() []int {
 // 拍板①逐字): smallest tier max(窗口/8, 64K tokens), doubling, capped at
 // min(窗口×3/4, 2^n×最小档). Chunks older than the ladder stay at the cap —
 // coarse folding is fine for ancient history. Unknown windows keep the
-// legacy table (原 bytes 表 ÷4 显式换算). 消费端计量同为 tokens
-// (guardedSummaryInputTokens)——拍板①「bytes 显式换算」的实现形态=换算边界
-// 收敛到计量函数，链上不再出现 bytes。
+// legacy table (原 bytes 表 ÷4 显式换算). 消费端计量=tokens 可加尺
+// (estimatedPromptTokens，tl2120r3 L1)——档位语义是「每段内容量」，每请求
+// 常数（tool schema/输出预算）不在档位语义内，由 pre-send admission 管。
 func (a *Agent) extractChunkSizes() []int {
 	window := a.effectiveContextWindow()
 	if window <= 0 {
@@ -374,8 +374,14 @@ func messageWireBytes(msg provider.Message, policy provider.SharedWindowInputPol
 // overshoots the budget. Returns chunks oldest-first. A transcript smaller
 // than the newest chunk yields a single chunk covering everything. sizes
 // comes from (a.)extractChunkSizes — the window-scaled **token** ladder
-// (tl2120 单位对齐，拍板①) or the legacy converted table; 计量同为 tokens
-// (guardedSummaryInputTokens，与 digest ceiling 同尺——单一口径，无第二把尺).
+// (tl2120 单位对齐，拍板①) or the legacy converted table; 单元计量=
+// estimatedPromptTokens（tl2120 r3 L1）：同一校准尺的**可加**形态——
+// guardedSummaryInputTokens 每次计量都把整份 tool schema 与输出预算打包进
+// 请求形状（estimatedVisibleRequestTokens），逐单元求和系统性虚高
+// (U−1)×schema ≈ 10×（包147 装机现场：909K fold 被「看成」10.4M，ladder
+// 4 段被切成 16 段乱排 12.5K~223.7K）。切分尺只量内容；schema 是每请求
+// 常数，归 pre-send admission 管。两把尺同源（estimatedShapeTokens），
+// 语义分工不同，非双真相源。
 func (a *Agent) splitExtractChunks(msgs []provider.Message, overlapTokens int, sizes []int) [][]provider.Message {
 	if len(msgs) == 0 {
 		return nil
@@ -386,7 +392,7 @@ func (a *Agent) splitExtractChunks(msgs []provider.Message, overlapTokens int, s
 	units := extractMessageUnits(msgs)
 	unitTokens := make([]int, len(units))
 	for i, u := range units {
-		unitTokens[i] = a.guardedSummaryInputTokens(msgs[u.lo:u.hi])
+		unitTokens[i] = a.estimatedPromptTokens(msgs[u.lo:u.hi])
 	}
 	var spans []extractMessageSpan // unit indexes, newest -> oldest
 	end := len(units)
@@ -453,10 +459,28 @@ func (a *Agent) chunkedFoldSummary(ctx context.Context, fold []provider.Message,
 		result.Usage = run.usage
 		result.Spans = run.calls
 	}()
-	chunks := a.splitExtractChunks(fold, extractChunkOverlapTokens, a.extractChunkSizes())
+	ladder := a.extractChunkSizes()
+	chunks := a.splitExtractChunks(fold, extractChunkOverlapTokens, ladder)
 	if len(chunks) == 0 {
 		return result, fmt.Errorf("fold is empty")
 	}
+	// tl2120r3 四读数打点：真实会话分段判定链的一次性读数（复压验收面）——
+	// window（effectiveContextWindow 实际返回）、ladder（切分用的表）、
+	// fold_guarded_tokens（整 fold 校准尺）、chunk_content_tokens（各段可加尺
+	// 实测，与 ladder 档位对照=长度估计假说的直接证据）、digest_ceiling_tokens。
+	chunkTokens := make([]int, len(chunks))
+	for i, chunk := range chunks {
+		chunkTokens[i] = a.estimatedPromptTokens(chunk)
+	}
+	slog.Info("agent: extract chunk plan",
+		"window", a.effectiveContextWindow(),
+		"ladder", ladder,
+		"units", len(extractMessageUnits(fold)),
+		"fold_guarded_tokens", result.FoldTokens,
+		"chunk_content_tokens", chunkTokens,
+		"chunks", len(chunks),
+		"digest_ceiling_tokens", a.chunkDigestTokenCeiling(),
+		"max_digest_safe_chunks", a.maxDigestSafeChunks())
 	// tl2105 缺陷2: bound every chunk's digest to the summarizer output budget
 	// before any fragment request leaves, so the run stops paying the
 	// length-failure → half-split → re-summarize → merge cycle at the source.
@@ -727,14 +751,98 @@ func (a *Agent) mergeInputBudget() int {
 	return max(minMergeInputTokens, (window-a.summaryOutputBudget()-summaryPlanReserve(window))/2)
 }
 
+// truncatedDigestTailMarker marks a digest that was installed from a
+// provider-truncated merge output (tl2120r3 L3①): the newest-fact sections a
+// merge writes last may be missing, so the marker travels inside the text.
+const truncatedDigestTailMarker = "\n\n[digest truncated by the provider output limit — entries the merge wrote last may be missing]"
+
+// truncatedDegradedDigest reports the truncated-degrade verdict (tl2120r3
+// L3①, 拍板 A): a merge request whose output hit the provider token limit
+// still produced a usable partial briefing — the drain now returns that text
+// with the truncation error. The degraded digest gets the tail marker so
+// downstream consumers can tell; the warn line carries the shrink evidence.
+func truncatedDegradedDigest(res foldSummary, err error, group []string) (string, bool) {
+	if err == nil || !errors.Is(err, errSummaryOutputTruncated) {
+		return "", false
+	}
+	text := strings.TrimSpace(res.Text)
+	if text == "" {
+		return "", false
+	}
+	slog.Warn("agent: merge output truncated — degrading to the truncated digest",
+		"group", len(group),
+		"group_tokens", estimateMessagesTokens(mergeDigestMessages(group)),
+		"digest_tokens", estimateLiveTokensFromText(text))
+	if strings.Contains(text, "[digest truncated by the provider output limit") {
+		return text, true
+	}
+	return text + truncatedDigestTailMarker, true
+}
+
+// shrinkMergeGroup is the second degrade level (tl2120r3 L3②「收缩输入」):
+// when a merge truncation produced no usable text, one retry merges a
+// token-capped group — every digest keeps a floor share, older digests
+// compress harder (newest facts matter most), so the merge input halves
+// without changing the group count. Returns the shrunk group and whether
+// anything changed.
+func shrinkMergeGroup(group []string, target int) ([]string, bool) {
+	if len(group) < 2 || target <= 0 {
+		return group, false
+	}
+	partTokens := make([]int, len(group))
+	total := 0
+	for i, part := range group {
+		partTokens[i] = estimateTextTokens(part)
+		total += partTokens[i]
+	}
+	if total <= target {
+		return group, false
+	}
+	const floorTokens = 200
+	shrunk := make([]string, len(group))
+	changed := false
+	for i, part := range group {
+		// oldest (i=0) compresses hardest; the newest part keeps its share of
+		// the target plus its overflow headroom.
+		cap := partTokens[i] * target / total
+		if i == len(group)-1 {
+			cap = partTokens[i] * target / total * 2
+		}
+		if cap < floorTokens {
+			cap = floorTokens
+		}
+		if cap >= partTokens[i] {
+			shrunk[i] = part
+			continue
+		}
+		runes := []rune(part)
+		if cap >= len(runes) {
+			shrunk[i] = part
+			continue
+		}
+		shrunk[i] = string(runes[:cap]) + "\n[...digest capped for the merge request...]"
+		changed = true
+	}
+	return shrunk, changed
+}
+
 // mergeGroup merges one group of fragment briefings. A group that cannot be
-// summarized whole (output truncation, input overflow) splits in half and
-// recurses — the briefings are already in hand, so the merge must not fail
-// with them discarded (#9082 follow-up).
+// summarized whole (output truncation, input overflow) walks the tl2120r3
+// 拍板 A degrade ladder — ① install the truncated output (marker attached),
+// ② one retry on a token-capped (input-shrunk) group, ③ the historical
+// half-split recursion — before it may fail: the briefings are already in
+// hand, so the merge must not fail with them discarded (#9082 follow-up;
+// the 20261210 08:39 现场: 15/15 fragments succeeded, the root merge
+// truncated, bisection bottomed out at "no progress" and voided the whole
+// 12.5-minute run).
 func (a *Agent) mergeGroup(ctx context.Context, group []string, instructions string, run *chunkedSummaryRun, depth, reserveAfter int) (string, error) {
 	merged, err := run.summarize(ctx, mergeDigestMessages(group), instructions, reserveAfter)
 	if err == nil {
 		return strings.TrimSpace(merged.Text), nil
+	}
+	// tl2120r3 L3①: the truncated output is a usable digest — install it.
+	if text, ok := truncatedDegradedDigest(merged, err, group); ok {
+		return text, nil
 	}
 	mergeErr := err
 	if !summarySizeFailure(err) || len(group) < 2 {
@@ -742,6 +850,21 @@ func (a *Agent) mergeGroup(ctx context.Context, group []string, instructions str
 	}
 	if depth >= maxChunkedMergeDepth {
 		return "", fmt.Errorf("merge recovery depth exhausted (%d): %w", maxChunkedMergeDepth, err)
+	}
+	// tl2120r3 L3②: one input-shrunk retry before paying the bisection's
+	// request multiplication.
+	if shrunk, changed := shrinkMergeGroup(group, a.mergeInputBudget()/2); changed {
+		slog.Warn("agent: merge input shrunk for the truncated retry",
+			"group", len(group),
+			"before_tokens", estimateMessagesTokens(mergeDigestMessages(group)),
+			"after_tokens", estimateMessagesTokens(mergeDigestMessages(shrunk)))
+		retried, retryErr := run.summarize(ctx, mergeDigestMessages(shrunk), instructions, reserveAfter)
+		if retryErr == nil {
+			return strings.TrimSpace(retried.Text), nil
+		}
+		if text, ok := truncatedDegradedDigest(retried, retryErr, shrunk); ok {
+			return text, nil
+		}
 	}
 	before := estimateMessagesTokens(mergeDigestMessages(group))
 	mid := len(group) / 2
