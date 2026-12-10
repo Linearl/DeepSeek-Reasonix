@@ -82,7 +82,11 @@ function CollabDirectBubble({ text, jumpHint, forceExpanded }: { text: string; j
   const foldActive = foldCandidate && !expanded;
   if (foldActive) {
     return (
-      <div className="collab-chat-view__bubble collab-chat-view__bubble--folded" title={jumpHint}>
+      // tl2144 r2：折叠态摘要条同样挂划选 marker——摘要条是真实可读文本
+      // （首行 preview），与「折叠态内容离 DOM 才零 marker」的 host/压缩卡
+      // 先例不同；展开钮在 marker 子树内同 notice-line__text 含折叠 details
+      // 先例（collab 面无 retention，marker 纯契约无行为副作用）。
+      <div className="collab-chat-view__bubble collab-chat-view__bubble--folded" title={jumpHint} data-transcript-selectable="message">
         <span className="collab-chat-view__bubbleline">{firstDisplayLine(text)}</span>
         <button
           type="button"
@@ -97,7 +101,9 @@ function CollabDirectBubble({ text, jumpHint, forceExpanded }: { text: string; j
     );
   }
   return (
-    <div className="collab-chat-view__bubble" title={jumpHint}>
+    // tl2144 r2：展开态气泡挂划选 marker（与 MESSAGE_SELECTION_SELECTOR 的
+    // .collab-chat-view__bubble 根类契约同一容器，marker 不改选择器形状）。
+    <div className="collab-chat-view__bubble" title={jumpHint} data-transcript-selectable="message">
       {text}
       {foldCandidate && (
         <button
@@ -447,6 +453,10 @@ export function CollabChatView() {
                           <div
                             key={e.id}
                             data-message-id={e.id}
+                            // tl2144 r2：划选 marker 行身份（协作中心行结构扫描根
+                            // 契约，群聊行同款；值=entry id 与 data-message-id
+                            // 同源单一真相）。
+                            data-transcript-row-key={e.id}
                             data-search-highlighted={isHighlighted ? "true" : undefined}
                             className={`collab-chat-view__msg${onRight ? " collab-chat-view__msg--right" : ""}${isHighlighted ? " collab-chat-view__msg--highlighted" : ""}`}
                             // ⑦ 右键跳转：消息携带收发双方（data-* 供菜单与测试）。

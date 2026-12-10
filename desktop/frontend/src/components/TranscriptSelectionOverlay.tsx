@@ -52,9 +52,17 @@ export const TranscriptSelectionOverlay = memo(function TranscriptSelectionOverl
     }
     const sizerRect = sizer.getBoundingClientRect();
     const next: SelectionRect[] = [];
-    const roots = sizer.querySelectorAll<HTMLElement>(".transcript__row[data-row-key] [data-transcript-selectable]");
+    // tl2144 r2：扫描根双结构兼容——transcript 行（.transcript__row[data-row-key]
+    // 祖先结构）与协作中心行（[data-transcript-row-key] 行属性，群聊行/
+    // 对话链消息行 tl2144 r2 落地）同根可扫。transcript 侧命中集合与旧
+    // 单结构 query 逐字节等价（协作行永不落在 transcript sizer 内，套件
+    // 等价钉防漂移）；行键解析 transcript 行优先，协作行回落行属性。
+    const roots = sizer.querySelectorAll<HTMLElement>(
+      ".transcript__row[data-row-key] [data-transcript-selectable], [data-transcript-row-key] [data-transcript-selectable]",
+    );
     for (const root of roots) {
-      const rowKey = root.closest<HTMLElement>(".transcript__row[data-row-key]")?.dataset.rowKey;
+      const rowKey = root.closest<HTMLElement>(".transcript__row[data-row-key]")?.dataset.rowKey
+        ?? root.closest<HTMLElement>("[data-transcript-row-key]")?.dataset.transcriptRowKey;
       if (!rowKey) continue;
       const projection = projectTranscriptSelectableDom(root);
       const bounds = transcriptSelectionStore.rowBounds(current.id, rowKey, projection.text.length);
