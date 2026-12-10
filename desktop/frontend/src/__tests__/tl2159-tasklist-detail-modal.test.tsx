@@ -1,3 +1,4 @@
+import type { SettingsView } from "../lib/settingsViewTypes";
 // Run: npx tsx --tsconfig tsconfig.tsx-runner.json --import ./scripts/css-stub-register.mjs src/__tests__/tl2159-tasklist-detail-modal.test.tsx
 // tl2159 批1 验收 harness —— 详情弹窗 + 写通道护栏 UI + 懒加载续载：
 //  ① md 渲染 + XSS 破坏即红对偶（验收1）：标题/列表/表格/代码块渲染正确；
@@ -20,10 +21,7 @@
 // harness 约束同 tl1746：jsdom 先于 react-dom 安装；react/react-dom/组件
 // 一律动态 import。
 /* eslint-disable */
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
-import { zh } from "../locales/zh";
 import { en } from "../locales/en";
 
 let passed = 0;
@@ -224,7 +222,7 @@ async function renderModal(root: ReturnType<typeof createRoot>, bindings: Taskli
       saveCalls.push(req);
       if (!savedOnce) {
         savedOnce = true;
-        return Promise.resolve({ ok: false, conflict: true, error: "已被外部修改（tl.py / 其他面板），保存被拒绝", num: 2159 });
+        return Promise.resolve({ ok: false, conflict: true, error: "已被外部修改（tl.py / 其他面板），保存被拒绝", output: "", num: 2159 });
       }
       return Promise.resolve({ ok: true, conflict: false, error: "", output: "updated: 任务 2159", num: 2159 });
     },
@@ -277,7 +275,7 @@ async function renderModal(root: ReturnType<typeof createRoot>, bindings: Taskli
 
   // ⑥ 护栏3：stderr 原文展示 + 编辑器保留。
   const failBindings = fixtureModalBindings({
-    saveTask: () => Promise.resolve({ ok: false, conflict: false, error: "tl.py 执行失败：错误：任务 2159 不存在", num: 2159 }),
+    saveTask: () => Promise.resolve({ ok: false, conflict: false, error: "tl.py 执行失败：错误：任务 2159 不存在", output: "", num: 2159 }),
   });
   await act(async () => { root.unmount(); });
   await flush();
@@ -338,7 +336,9 @@ async function renderModal(root: ReturnType<typeof createRoot>, bindings: Taskli
       pageIdx += 1;
       return Promise.resolve({ ...res, rows: res.rows.map((r) => ({ ...r })) });
     },
-    settings: () => Promise.resolve({ tasklistDbPath: "" }),
+    // 面板运行时只消费 tasklistDbPath；SettingsView 全字段由 settingsViewTypes
+    // 真实加载面供——测试桩只钉本面板消费的字段（unknown 双跳显式标注类型缝隙）。
+    settings: (() => Promise.resolve({ tasklistDbPath: "" })) as unknown as () => Promise<SettingsView>,
     openBoard: () => Promise.resolve({ path: "", stale: false, opened: false, error: "" }),
     getTaskDetail: () => Promise.resolve({ ...FIX_DETAIL }),
     saveTask: () => Promise.resolve({ ok: true, conflict: false, error: "", output: "", num: 0 }),
