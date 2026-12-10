@@ -313,6 +313,11 @@ export function ChannelMessageStream({
           <div
             key={m.id}
             data-message-id={m.id}
+            // tl2144 r2：划选通道 marker 行身份——协作中心行结构与 transcript
+            // 的 .transcript__row[data-row-key] 不同构，扫描根（overlay 与
+            // 逻辑栈未来消费方）按本属性解析行键；值=message id，与
+            // data-message-id 同源单一真相。
+            data-transcript-row-key={m.id}
             data-search-highlighted={isHighlighted ? "true" : undefined}
             role="listitem"
             className={`channel-chat__row${own ? " channel-chat__row--own" : ""}${isHighlighted ? " channel-chat__row--highlighted" : ""}`}
@@ -345,10 +350,15 @@ export function ChannelMessageStream({
                     })}
                   </span>
                 </div>
-                <div className="channel-chat__dispatchbody">{bodyContent}</div>
+                {/* tl2144 r2：派活卡正文挂划选 marker（卡头徽标/头行在 marker 外，
+                    与 ToolCard「按钮在 marker 外」同款边界）。 */}
+                <div className="channel-chat__dispatchbody" data-transcript-selectable="message">{bodyContent}</div>
               </div>
             ) : (
-              <div className="channel-chat__bubble" onContextMenu={bubbleContextMenu}>
+              // tl2144 r2：普通气泡挂划选 marker（marker 契约与 transcript 内
+              // 各面同值 message；长文本折叠摘要条/展开钮在 marker 子树内，
+              // notice-line__text 含折叠 details 同款先例）。
+              <div className="channel-chat__bubble" data-transcript-selectable="message" onContextMenu={bubbleContextMenu}>
                 {bodyContent}
               </div>
             )}
