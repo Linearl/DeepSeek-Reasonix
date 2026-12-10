@@ -48485,7 +48485,7 @@ button.statusbar__mcp:focus-visible {
 .tlpanel__detail-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: var(--z-modal);
   background: color-mix(in srgb, var(--canvas-dark, #000) 55%, transparent);
   display: flex;
   align-items: center;
