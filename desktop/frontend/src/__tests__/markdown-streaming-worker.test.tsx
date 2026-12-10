@@ -1,15 +1,19 @@
 // Run: tsx src/__tests__/markdown-streaming-worker.test.tsx
 //
-// Streaming integration: while an answer streams, rendering stays on the
-// incremental-commit path (main thread, StreamingMarkdownTail) and the worker
-// is never touched; when the stream COMPLETES, the final full parse routes
-// through the markdown worker client, the held committed view stays on screen
-// until blocks arrive, and the worker-parsed blocks then swap in.
+// Streaming integration (tl2158): the committed prefix of a live answer is
+// parsed by the shared markdown worker (same pipeline and client as the
+// history path) and rendered through hastBlockToJsx — the main thread never
+// runs micromark/normalizeMath during streaming. A fast-arriving commit only
+// ever replaces the queued snapshot (cancelIfQueued), never an in-flight
+// worker parse. When the stream COMPLETES, the final full parse routes
+// through the markdown worker client into MarkdownHistory, and the
+// worker-parsed blocks swap in.
 //
 // Loads the component through a middleware-mode vite server (like the
 // transcript harness) so the lazy MarkdownRenderer/MarkdownHistory chunks —
 // including the katex stylesheet — resolve under tsx.
 
+import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -69,82 +73,211 @@ const server = await createServer({
   server: { middlewareMode: true },
 });
 const { Markdown } = await server.ssrLoadModule("/src/components/Markdown.tsx");
+const { default: MarkdownRenderer } = await server.ssrLoadModule("/src/components/MarkdownRenderer.tsx");
 // Preload the lazy chunks so runtime React.lazy imports resolve from the
 // module-runner cache instead of racing renders against fetchModule.
-await server.ssrLoadModule("/src/components/MarkdownRenderer.tsx");
 await server.ssrLoadModule("/src/components/MarkdownHistory.tsx");
 const workerModule = await server.ssrLoadModule("/src/lib/markdownWorkerClient.ts");
+const pipeline = await server.ssrLoadModule("/src/lib/markdownPipeline.ts");
 
 const rootEl = document.getElementById("root");
 if (!rootEl) throw new Error("missing root");
 
-const WORKER_BLOCKS: MarkdownBlock[] = [{
-  key: "b0",
-  children: [{
-    type: "element",
-    tagName: "p",
-    properties: {},
-    children: [{ type: "text", value: "WORKER-PARSED-FINAL" }],
-  }],
-}];
-const WORKER_RESULT: MarkdownParseResult = {
-  blocks: WORKER_BLOCKS,
-  selectionText: "WORKER-PARSED-FINAL",
-  selectionRevision: 1,
-};
+type FakeRequest = { id: number; text: string };
 
-console.log("\nmarkdown streaming → worker final parse");
-
-{
-  const parseCalls: string[] = [];
-  let respond: (() => void) | null = null;
-  const fakeWorker = {
+/** A fake worker that answers with the REAL pipeline parse (off-cycle), the
+ *  way the real worker thread would — or stays silent for manual tests. */
+function pipelineWorker(autoRespond: boolean) {
+  const worker = {
     onmessage: null as ((event: { data: unknown }) => void) | null,
-    onerror: null,
-    postMessage(request: { id: number; text: string }) {
-      parseCalls.push(request.text);
-      respond = () => this.onmessage?.({ data: { id: request.id, result: WORKER_RESULT } });
+    onerror: null as ((event: unknown) => void) | null,
+    sent: [] as FakeRequest[],
+    respondError: null as string | null,
+    postMessage(request: FakeRequest) {
+      worker.sent.push(request);
+      if (!autoRespond) return;
+      if (worker.respondError !== null) {
+        const id = request.id;
+        const error = worker.respondError;
+        queueMicrotask(() => worker.onmessage?.({ data: { id, error } }));
+        return;
+      }
+      const id = request.id;
+      const result = pipeline.parseMarkdown(request.text) as MarkdownParseResult;
+      queueMicrotask(() => worker.onmessage?.({ data: { id, result } }));
     },
     terminate() {},
   };
+  return worker;
+}
+
+const DOC = [
+  "# Streaming title",
+  "",
+  "A **bold** and *italic* paragraph with a [link](https://example.com).",
+  "",
+  "- one",
+  "- two",
+  "",
+  "| A | B |",
+  "|---|---|",
+  "| 1 | 2 |",
+  "",
+  "```js",
+  "const x = 1;",
+  "```",
+  "",
+  "Math $E = mc^2$ inline.",
+  "",
+].join("\n");
+
+console.log("\nstreaming committed prefix parses on the worker (tl2158)");
+
+{
+  const fakeWorker = pipelineWorker(true);
   (globalThis as { Worker?: unknown }).Worker = class {};
   const client: MarkdownWorkerClientType = new workerModule.MarkdownWorkerClient({
     createWorker: () => Promise.resolve(fakeWorker),
   });
   workerModule.setMarkdownWorkerClientForTest(client);
 
-  const streamed = "a".repeat(8_100);
-  const finalText = `${streamed} final`;
+  const streamed = "# Live title\n\nFirst paragraph with **bold**.\n\n";
   const root = createRoot(rootEl);
 
   await act(async () => {
     root.render(<Markdown text={streamed} streaming />);
   });
+  await until(() => fakeWorker.sent.length > 0);
+  ok(true, "streaming routes the committed prefix through the parse worker");
+  await until(() => Boolean(rootEl.querySelector("h1")));
+  eq(rootEl.querySelector("h1")?.textContent, "Live title", "the worker-parsed heading renders live");
+  ok(Boolean(rootEl.querySelector("strong")), "worker-parsed emphasis renders live");
+
+  // Append a paragraph mid-stream; a later commit parses the grown prefix and
+  // the formatted DOM advances. Wait out the streaming commit interval.
+  const grown = `${streamed}Second paragraph with *emphasis*.\n\n`;
+  await act(async () => {
+    root.render(<Markdown text={grown} streaming />);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  });
+  await until(() => rootEl.querySelector(".md--stream-tail") === null);
+  await until(() => Boolean(rootEl.querySelector("em")));
+  ok(fakeWorker.sent.some((request) => request.text === grown), "a later commit parses the grown prefix");
+
+  // Byte-for-byte: the streaming face and the history face render the same
+  // pipeline blocks through the same hastBlockToJsx path.
+  const streamingHTML = rootEl.querySelector(".md")?.innerHTML ?? "";
+  ok(streamingHTML.includes("<em>") && streamingHTML.includes("<h1>"), "the streaming face renders formatted blocks");
+  await act(async () => root.unmount());
+  workerModule.disposeMarkdownWorkerClient();
+
+  const historyWorker = pipelineWorker(true);
+  const historyClient: MarkdownWorkerClientType = new workerModule.MarkdownWorkerClient({
+    createWorker: () => Promise.resolve(historyWorker),
+  });
+  workerModule.setMarkdownWorkerClientForTest(historyClient);
+  const historyRoot = createRoot(rootEl);
+  await act(async () => {
+    historyRoot.render(<div className="transcript"><Markdown text={grown} streaming={false} wasStreamed cacheKey="tl2158:consistency" /></div>);
+  });
+  await until(() => Boolean(rootEl.querySelector("[data-markdown-blocks]")));
+  const historyHTML = rootEl.querySelector("[data-markdown-blocks]")?.innerHTML ?? "";
+  eq(historyHTML, streamingHTML, "the streaming worker render matches the history worker render byte for byte");
+  ok(historyWorker.sent.some((request) => request.text === grown), "the final history parse receives the complete text");
+
+  await act(async () => historyRoot.unmount());
+  workerModule.disposeMarkdownWorkerClient();
+  delete (globalThis as { Worker?: unknown }).Worker;
+}
+
+console.log("\nlatest-wins: queued snapshots merge, in-flight parses never restart the worker");
+
+{
+  const fakeWorker = pipelineWorker(false);
+  (globalThis as { Worker?: unknown }).Worker = class {};
+  const client: MarkdownWorkerClientType = new workerModule.MarkdownWorkerClient({
+    createWorker: () => Promise.resolve(fakeWorker),
+  });
+  workerModule.setMarkdownWorkerClientForTest(client);
+
+  const root = createRoot(rootEl);
+  await act(async () => {
+    root.render(<MarkdownRenderer text={"commit one"} />);
+  });
   await flush();
-  eq(parseCalls.length, 0, "streaming never touches the parse worker");
-  ok(rootEl.textContent?.includes(streamed.slice(0, 80)), "the streaming text renders while live");
+  eq(fakeWorker.sent.length, 1, "the first commit parses on the worker");
+  eq(fakeWorker.sent[0].text, "commit one", "the first snapshot is the committed text");
 
   await act(async () => {
-    root.render(<Markdown text={finalText} streaming={false} />);
+    root.render(<MarkdownRenderer text={"commit one\n\ncommit two"} />);
   });
-  await until(() => parseCalls.length > 0);
-  eq(parseCalls.length, 1, "stream completion requests exactly one final parse");
-  eq(parseCalls[0], finalText, "the final parse receives the complete text");
-  const tail = rootEl.querySelector(".md--stream-tail");
-  eq(tail?.textContent, " final", "the committed view + tail stay on screen until blocks arrive");
-
+  await flush();
+  eq(fakeWorker.sent.length, 1, "a fast second commit queues without posting");
   await act(async () => {
-    respond?.();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    root.render(<MarkdownRenderer text={"commit one\n\ncommit two\n\ncommit three"} />);
   });
-  await until(() => rootEl.textContent === "WORKER-PARSED-FINAL");
-  ok(rootEl.querySelector(".md[data-markdown-blocks]"), "worker-parsed blocks swap in after completion");
-  eq(rootEl.textContent, "WORKER-PARSED-FINAL", "the swapped content is the worker render");
-  ok(!rootEl.querySelector(".md--stream-tail"), "the streaming tail unmounts after the swap");
+  await flush();
+  eq(fakeWorker.sent.length, 1, "superseded queued snapshots never reach the worker");
+  eq(fakeWorker.sent[0].text, "commit one", "the in-flight parse was never terminated or reposted");
+
+  // The in-flight parse finishes; only the LATEST snapshot is parsed next.
+  fakeWorker.onmessage?.({
+    data: {
+      id: fakeWorker.sent[0].id,
+      result: pipeline.parseMarkdown("commit one") as MarkdownParseResult,
+    },
+  });
+  await flush();
+  eq(fakeWorker.sent.length, 2, "the worker drains exactly one queued snapshot after the in-flight parse");
+  eq(fakeWorker.sent[1].text, "commit one\n\ncommit two\n\ncommit three", "the latest-wins queue parses the newest committed text");
 
   await act(async () => root.unmount());
   workerModule.disposeMarkdownWorkerClient();
   delete (globalThis as { Worker?: unknown }).Worker;
+}
+
+console.log("\nworker failure keeps the plain-text fallback and retries on the next commit");
+
+{
+  const fakeWorker = pipelineWorker(true);
+  fakeWorker.respondError = "parse exploded";
+  (globalThis as { Worker?: unknown }).Worker = class {};
+  const client: MarkdownWorkerClientType = new workerModule.MarkdownWorkerClient({
+    createWorker: () => Promise.resolve(fakeWorker),
+  });
+  workerModule.setMarkdownWorkerClientForTest(client);
+
+  const root = createRoot(rootEl);
+  await act(async () => {
+    root.render(<MarkdownRenderer text={"**broken** parse"} />);
+  });
+  await flush();
+  eq(rootEl.textContent, "**broken** parse", "a failed worker parse keeps the raw text visible without crashing");
+  eq(rootEl.querySelector("strong"), null, "the failed parse does not render formatted output");
+
+  // A later commit retries; when the worker recovers, blocks swap in.
+  fakeWorker.respondError = null;
+  await act(async () => {
+    root.render(<MarkdownRenderer text={"**recovered** parse\n\n"} />);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  });
+  await until(() => Boolean(rootEl.querySelector("strong")));
+  eq(rootEl.querySelector("strong")?.textContent, "recovered", "a later commit retries the worker parse");
+
+  await act(async () => root.unmount());
+  workerModule.disposeMarkdownWorkerClient();
+  delete (globalThis as { Worker?: unknown }).Worker;
+}
+
+console.log("\ntl2158 guard: the streaming renderer must not parse on the main thread");
+
+{
+  // Breaking either guard resurrects the performance.longtask 1127ms face
+  // (issue #119): react-markdown would run micromark synchronously for every
+  // streaming commit, and normalizeMath would scan the full text per frame.
+  const rendererSource = readFileSync(new URL("../components/MarkdownRenderer.tsx", import.meta.url), "utf8");
+  ok(!rendererSource.includes("from \"react-markdown\""), "the streaming renderer no longer imports react-markdown");
+  ok(!rendererSource.includes("normalizeMath("), "no main-thread normalizeMath full-text scan in the streaming renderer");
 }
 
 console.log("\nstreaming code fence tail styling");
@@ -152,6 +285,12 @@ console.log("\nstreaming code fence tail styling");
 // An unclosed fence stays in the streaming tail (never committed early) and
 // renders with code-block styling until the closing fence arrives (#8843).
 {
+  const fakeWorker = pipelineWorker(false);
+  const client: MarkdownWorkerClientType = new workerModule.MarkdownWorkerClient({
+    createWorker: () => Promise.resolve(fakeWorker),
+  });
+  workerModule.setMarkdownWorkerClientForTest(client);
+
   const root = createRoot(rootEl);
 
   await act(async () => {
@@ -190,20 +329,13 @@ console.log("\nstreaming code fence tail styling");
   eq(settledTail?.textContent, "done", "text after the closing fence rides the plain tail");
 
   await act(async () => root.unmount());
+  workerModule.disposeMarkdownWorkerClient();
 }
 
 console.log("\nlive-footer → virtual row remount fallback");
 
 {
-  const requests: Array<{ id: number; text: string }> = [];
-  const fakeWorker = {
-    onmessage: null as ((event: { data: unknown }) => void) | null,
-    onerror: null,
-    postMessage(request: { id: number; text: string }) {
-      requests.push(request);
-    },
-    terminate() {},
-  };
+  const fakeWorker = pipelineWorker(true);
   (globalThis as { Worker?: unknown }).Worker = class {};
   const client: MarkdownWorkerClientType = new workerModule.MarkdownWorkerClient({
     createWorker: () => Promise.resolve(fakeWorker),
@@ -235,7 +367,7 @@ console.log("\nlive-footer → virtual row remount fallback");
   Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 200 });
   Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 1_000 });
   Object.defineProperty(scroller, "scrollTop", { configurable: true, value: 100 });
-  ok(requests.length >= 2, "virtual remount requests parsing under the same stable cache key");
+  ok(fakeWorker.sent.length >= 2, "remount requests parsing under the same stable cache key");
   ok(rootEl.querySelector("h1")?.textContent === "Final title", "off-bottom remount never falls back to raw heading source");
   ok(rootEl.querySelector("strong")?.textContent === "formatted", "off-bottom remount preserves emphasis formatting");
   ok(Boolean(rootEl.querySelector("table")), "off-bottom remount preserves table formatting");
