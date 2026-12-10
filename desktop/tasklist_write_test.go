@@ -119,6 +119,24 @@ func TestSaveTasklistTaskArgvWhitelist(t *testing.T) {
 	resetTasklistCaches(t)
 	tempTlPyScript(t)
 	calls := installTlPyStub(t)
+	// body 临时文件在保存返回后已被清理（生产正确行为）——内容只能在 stub
+	// 执行窗口内捕获：stub 看到 --body-file= 时立刻把文件内容抄下来。
+	bodySeen := &[]string{}
+	orig := tlpyRun
+	t.Cleanup(func() { tlpyRun = orig })
+	inner := tlpyRun
+	tlpyRun = func(python string, argv []string, timeout time.Duration) (string, string, error) {
+		for _, arg := range argv {
+			if strings.HasPrefix(arg, "--body-file=") {
+				raw, err := os.ReadFile(strings.TrimPrefix(arg, "--body-file="))
+				if err != nil {
+					return "", "", err
+				}
+				*bodySeen = append(*bodySeen, string(raw))
+			}
+		}
+		return inner(python, argv, timeout)
+	}
 	app := &App{}
 
 	detail, err := app.GetTasklistTaskDetail(path, 4)
@@ -134,7 +152,19 @@ func TestSaveTasklistTaskArgvWhitelist(t *testing.T) {
 	if !res.Ok {
 		t.Fatalf("save failed: %+v", res)
 	}
-	if len(*calls) != 3 {
+	if len(*bodySeen) != 1 || (*bodySeen)[0] != "# 新正文\n- 列表项" {
+		t.Fatalf("body temp file content drift: %q", *bodySeen)
+	}
+	// 过滤 python 发现期的 --help 探测调用（discoverTlPyPython 与业务调用
+	// 共用 runner seam；白名单断言只看业务三步 edit/set/commit）。
+	var steps [][]string
+	for _, argv := range *calls {
+		if len(argv) >= 2 && argv[len(argv)-1] == "--help" {
+			continue
+		}
+		steps = append(steps, argv)
+	}
+	if len(steps) != 3 {
 		t.Fatalf("want edit+set+commit, got %v", *calls)
 	}
 
@@ -144,7 +174,7 @@ func TestSaveTasklistTaskArgvWhitelist(t *testing.T) {
 	}
 	allowedSubs := map[string]bool{"edit": true, "set": true, "commit": true}
 
-	edit := (*calls)[0]
+	edit := steps[0]
 	if edit[0] != "edit" || edit[1] != "4" {
 		t.Fatalf("edit argv head: %v", edit)
 	}
@@ -163,14 +193,8 @@ func TestSaveTasklistTaskArgvWhitelist(t *testing.T) {
 		}
 		if strings.HasPrefix(arg, "--body-file=") {
 			sawBody = true
+			// 临时文件用后即删：保存已返回，此处必须读不到。
 			bodyPath := strings.TrimPrefix(arg, "--body-file=")
-			raw, err := os.ReadFile(bodyPath)
-			if err != nil {
-				t.Fatalf("body temp file unreadable: %v", err)
-			}
-			if string(raw) != "# 新正文\n- 列表项" {
-				t.Fatalf("body temp file content drift: %q", raw)
-			}
 			if _, err := os.Stat(bodyPath); !os.IsNotExist(err) {
 				t.Fatalf("body temp file not removed after save: %v", err)
 			}
@@ -187,11 +211,11 @@ func TestSaveTasklistTaskArgvWhitelist(t *testing.T) {
 		t.Fatalf("priority change missing: %v", edit)
 	}
 
-	set := (*calls)[1]
+	set := steps[1]
 	if len(set) != 3 || set[0] != "set" || set[1] != "4" || set[2] != "done" {
 		t.Fatalf("set argv: %v", set)
 	}
-	commit := (*calls)[2]
+	commit := steps[2]
 	if commit[0] != "commit" {
 		t.Fatalf("commit argv head: %v", commit)
 	}
@@ -201,7 +225,7 @@ func TestSaveTasklistTaskArgvWhitelist(t *testing.T) {
 			t.Fatalf("commit argv carries non-whitelisted element %q", arg)
 		}
 	}
-	for _, argv := range *calls {
+	for _, argv := range steps {
 		if !allowedSubs[argv[0]] {
 			t.Fatalf("non-whitelisted subcommand %q", argv[0])
 		}
@@ -279,6 +303,11 @@ func TestSaveTasklistTaskNonZeroExit(t *testing.T) {
 	orig := tlpyRun
 	t.Cleanup(func() { tlpyRun = orig })
 	tlpyRun = func(python string, argv []string, timeout time.Duration) (string, string, error) {
+		// python 发现期的 --help 探测放行（否则保存卡在探测阶段，到不了
+		// 业务调用——护栏3 断言的是业务调用的 stderr 回传）。
+		if len(argv) >= 2 && argv[len(argv)-1] == "--help" {
+			return "usage: tl.py", "", nil
+		}
 		return "", "错误：任务 4 不存在", errors.New("exit status 1")
 	}
 	app := &App{}

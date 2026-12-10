@@ -49,7 +49,8 @@ func seedTasklistDB(t *testing.T) string {
 		leftover        TEXT,
 		block_reason    TEXT,
 		group_tag       TEXT,
-		body            TEXT
+		body            TEXT,
+		commit_ref      TEXT
 	)`
 	if _, err := db.Exec(stmt); err != nil {
 		t.Fatalf("create tasks table: %v", err)

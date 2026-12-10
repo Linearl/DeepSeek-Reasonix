@@ -277,19 +277,29 @@ func validateTlPyFieldChange(field, value string) error {
 	return nil
 }
 
+// tlpyEditFlag is one changed field for tlpyEditArgv: the caller diffs and
+// only passes真正变化的字段（含显式清空——"--domain=" 空值元素把 domain 置
+// 空串，argparse 语义与「未传旗标」不同，正好区分）。
+type tlpyEditFlag struct {
+	flag  string // 旗标名（必须 ∈ tlpyEditFlags 白名单）
+	value string
+}
+
+// tlpyEditFlags is the architectural whitelist for edit 旗标名：builder 只会
+// 发射这里登记过的旗标——调用方想拼别的旗标编译不过语义门（安全面③中心化）.
+var tlpyEditFlags = map[string]bool{
+	"--title": true, "--domain": true, "--prio": true, "--body-file": true,
+}
+
 // tlpyEditArgv assembles the `edit` invocation. Every changed field rides in
-// a single --flag=<value> argv element（安全面③；含显式清空——"--domain="
-// 把 domain 置空串，argparse 语义与「未传旗标」不同，正好区分）.
-func tlpyEditArgv(num int, title, domain, prio string) []string {
+// a single --flag=<value> argv element（安全面③）.
+func tlpyEditArgv(num int, changes []tlpyEditFlag) []string {
 	argv := []string{"edit", strconv.Itoa(num)}
-	if title != "" {
-		argv = append(argv, "--title="+title)
-	}
-	if domain != "" {
-		argv = append(argv, "--domain="+domain)
-	}
-	if prio != "" {
-		argv = append(argv, "--prio="+prio)
+	for _, c := range changes {
+		if !tlpyEditFlags[c.flag] {
+			continue // 纵深防御：未登记旗标静默丢弃（调用方不该传）
+		}
+		argv = append(argv, c.flag+"="+c.value)
 	}
 	return argv
 }
@@ -430,21 +440,20 @@ func (a *App) SaveTasklistTask(req TasklistTaskSaveRequest) TasklistTaskSaveResu
 			}
 			defer os.Remove(bodyPath)
 		}
-		var editTitle, editDomain, editPrio string
+		changes := make([]tlpyEditFlag, 0, 4)
 		if changedTitle {
-			editTitle = newTitle
+			changes = append(changes, tlpyEditFlag{flag: "--title", value: newTitle})
 		}
 		if changedDomain {
-			editDomain = req.Domain
+			changes = append(changes, tlpyEditFlag{flag: "--domain", value: req.Domain}) // 显式清空 → "--domain="
 		}
 		if changedPrio {
-			editPrio = newPrio
+			changes = append(changes, tlpyEditFlag{flag: "--prio", value: newPrio})
 		}
-		argv := tlpyEditArgv(req.Num, editTitle, editDomain, editPrio)
 		if bodyPath != "" {
-			argv = append(argv, "--body-file="+bodyPath)
+			changes = append(changes, tlpyEditFlag{flag: "--body-file", value: bodyPath})
 		}
-		if !runStep(argv) {
+		if !runStep(tlpyEditArgv(req.Num, changes)) {
 			return res
 		}
 	}
