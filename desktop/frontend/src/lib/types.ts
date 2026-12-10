@@ -146,6 +146,10 @@ export interface WireCompaction {
   // summarizer request for estimate-vs-actual reconciliation (contract C3).
   summaryOutputTokens?: number;
   durationMs?: number;
+  // tl2157 (failed-only): closed failure-class token ("merge" | "compress" |
+  // …) — the same class the backend telemetry prints after err_type=. The
+  // failed card's expandable err_type line renders it; absent = legacy sender.
+  errType?: string;
 }
 export interface WireProfile {
   model?: string;

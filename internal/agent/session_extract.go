@@ -841,7 +841,12 @@ func (a *Agent) mergeFragmentsWithRun(ctx context.Context, parts []string, instr
 	}
 	merged, err := a.mergeGroup(ctx, parts, instructions, run, 0, reserveAfter)
 	if err != nil {
-		return "", fmt.Errorf("merge: %w", err)
+		// tl2157: the "merge: " prefix stays the error's visible head (telemetry
+		// err_type= merge reads it) while the sentinel makes the stage
+		// errors.Is-checkable — compactionFailureErrType maps the chain to the
+		// closed "merge" class for the failed Done's ErrType field. The
+		// composed string is byte-identical to the pre-sentinel wrap.
+		return "", fmt.Errorf("%w: %w", errCompactionMergeStage, err)
 	}
 	return merged, nil
 }

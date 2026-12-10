@@ -416,6 +416,25 @@ func (a *Agent) compactionLiveSeal() {
 	}
 }
 
+// compactionLiveSegmentsSnapshot returns the in-flight pass's final
+// per-fragment states for the failed Done's Segments field (tl2157): the
+// failed card keeps the 15/15 完成分段可见 even when the frontend lost the
+// pending card (the 20261210 07:52 hydrate-replace shape, where the Done lands
+// with no pending card to inherit from). nil when no pass is metering (single
+// summary lane / window already closed) — the wire omits the field and the
+// frontend keeps its legacy shape. Copy, never alias: the wire face must not
+// retain the meter's slice.
+func (a *Agent) compactionLiveSegmentsSnapshot() []event.CompactionSegment {
+	a.compactionLive.mu.Lock()
+	defer a.compactionLive.mu.Unlock()
+	if !a.compactionLive.active || len(a.compactionLive.segments) == 0 {
+		return nil
+	}
+	out := make([]event.CompactionSegment, len(a.compactionLive.segments))
+	copy(out, a.compactionLive.segments)
+	return out
+}
+
 // CompactionRunning reports whether a compaction pass is in flight. 任务1147:
 // the turn-stall watchdog consults it so a silent stretch inside a chunked
 // compaction surfaces as a neutral "compaction running" notice instead of the

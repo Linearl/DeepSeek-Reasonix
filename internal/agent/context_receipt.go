@@ -234,6 +234,13 @@ func (a *Agent) emitCompactionAborted(trigger string) {
 // reading unchanged) and LastSuccessAt (when compaction last succeeded), so
 // the failed card can answer "第 N 次 / 上次成功何时 / 读数为何不降" without
 // the log.
+// tl2157: the event also carries ErrType (the closed failure class — the same
+// token the telemetry line prints after err_type=, for the failed card's
+// expandable err_type line) and Segments (the chunked pass's final per-fragment
+// states, so the failed card keeps the 15/15 完成分段可见 even when the
+// frontend receives the Done with no pending card left to inherit from — the
+// 20261210 07:52 hydrate-replace shape). Both are optional: nil/"" keeps every
+// consumer's legacy shape byte-identical.
 func (a *Agent) emitCompactionFailed(trigger string, err error) {
 	attempt := a.sess.compaction.failureStreak.Add(1)
 	// tl1587: 失败即武装分段道闩——下一个 allowChunked 的摘要 pass 直进分段
@@ -255,6 +262,7 @@ func (a *Agent) emitCompactionFailed(trigger string, err error) {
 	a.svc.sink.Emit(event.Event{Kind: event.CompactionDone, Compaction: event.Compaction{
 		Trigger: trigger, Pass: int(a.sess.compactionSessionPass.Load()), Outcome: "failed", Attempt: int(attempt), Reason: compactionFailureReason(err),
 		FoldInstalled: a.projectionLiveForCard(), LastSuccessAt: a.sess.lastCompactionSuccessAt.Load(),
+		ErrType: compactionFailureErrType(err), Segments: a.compactionLiveSegmentsSnapshot(),
 	}})
 	// tl1714: a failed pass now also reaches the notice surface — the failed
 	// card lives in the transcript, but a single failure (empty output, warm
@@ -404,5 +412,33 @@ func compactionFailureReason(err error) string {
 		return "compaction was cancelled"
 	default:
 		return "summarizer request failed"
+	}
+}
+
+// compactionFailureErrType maps a failed pass's error chain to the closed
+// failure-class token the telemetry line prints after err_type= and the failed
+// Done carries as ErrType (tl2157). Priority mirrors the real chains: the
+// merge-stage sentinel wins over the truncation sentinel it wraps, so the
+// 20261210 08:39 incident shape (merge recovery made no progress …: summarizer
+// output truncated) classifies as "merge", and the 07:52 stale-context shape
+// classifies as "compress". Closed set by construction; "" only for nil.
+func compactionFailureErrType(err error) string {
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, errCompactionMergeStage):
+		return "merge"
+	case errors.Is(err, errCompactionSessionReplaced), errors.Is(err, errCompressStaleContext):
+		return "compress"
+	case errors.Is(err, errSummaryOutputTruncated):
+		return "summarizer-truncated"
+	case errors.Is(err, errSummaryEmptyOutput):
+		return "summarizer-empty"
+	case errors.Is(err, errCheckpointRejected):
+		return "checkpoint"
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return "cancelled"
+	default:
+		return "request"
 	}
 }

@@ -7,6 +7,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"reasonix/internal/event"
@@ -92,5 +93,95 @@ func TestFailureStreakCountsUpAndResetsOnSuccess(t *testing.T) {
 func TestStaleContextFailureReasonNamesTheDiscard(t *testing.T) {
 	if got := compactionFailureReason(errCompressStaleContext); got == "" || got == "summarizer request failed" {
 		t.Fatalf("stale reason = %q, want the dedicated context-changed classification", got)
+	}
+}
+
+// tl2157: the closed err_type mapping — the failed Done's ErrType carries the
+// same class token the telemetry line prints after err_type=. The merge stage
+// wins over the truncation sentinel it wraps (the 20261210 08:39 incident's
+// err_type=merge), the stale-context race stays "compress" (07:52), and the
+// set is closed — unknown chains degrade to "request", nil to "".
+func TestFailureErrTypeClosedClassSet(t *testing.T) {
+	mergeChain := fmt.Errorf("merge recovery made no progress (%d >= %d tokens): %w",
+		40715, 40715, fmt.Errorf("%w: provider reached the output token limit", errSummaryOutputTruncated))
+	cases := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"nil", nil, ""},
+		{"merge stage beats wrapped truncation", fmt.Errorf("%w: %w", errCompactionMergeStage, mergeChain), "merge"},
+		{"stale context", errCompressStaleContext, "compress"},
+		{"session replaced", errCompactionSessionReplaced, "compress"},
+		{"plain truncation", errSummaryOutputTruncated, "summarizer-truncated"},
+		{"empty output", errSummaryEmptyOutput, "summarizer-empty"},
+		{"checkpoint rejected", errCheckpointRejected, "checkpoint"},
+		{"cancelled", context.Canceled, "cancelled"},
+		{"unknown degrades to request", errors.New("boom"), "request"},
+	}
+	for _, tc := range cases {
+		if got := compactionFailureErrType(tc.err); got != tc.want {
+			t.Fatalf("%s: errType = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// tl2157: the merge sentinel wrap keeps the visible string byte-identical —
+// telemetry (`err_type=` + err.Error()) and closed-set reason matching both
+// read this string, so the sentinel must only add errors.Is reach.
+func TestMergeStageWrapKeepsStringHead(t *testing.T) {
+	inner := errors.New("merge recovery made no progress")
+	wrapped := fmt.Errorf("%w: %w", errCompactionMergeStage, inner)
+	if got, want := wrapped.Error(), "merge: merge recovery made no progress"; got != want {
+		t.Fatalf("wrapped string = %q, want %q (byte-identical head)", got, want)
+	}
+	if !errors.Is(wrapped, errCompactionMergeStage) {
+		t.Fatalf("sentinel unreachable via errors.Is")
+	}
+}
+
+// tl2157: the failed Done carries the metering pass's final per-fragment
+// states (so the failed card keeps the 15/15 完成分段可见 even with no
+// pending card left to inherit from) and no snapshot when the metering window
+// is closed (legacy single-summary lane keeps its nil shape).
+func TestFailedDoneCarriesErrTypeAndSegmentSnapshot(t *testing.T) {
+	sess := foldableSessionOverForce(6)
+	a := agentOverForce(t, &fakeProvider{reply: "- kept: alpha"}, sess)
+	var done []event.Compaction
+	a.svc.sink = event.FuncSink(func(e event.Event) {
+		if e.Kind == event.CompactionDone && e.Compaction.Outcome == "failed" {
+			done = append(done, e.Compaction)
+		}
+	})
+
+	// Metering window open with fragment states — the snapshot rides the Done.
+	a.compactionLiveBegin(CompactionTriggerSlash, 1)
+	snap := []event.CompactionSegment{{Index: 1, Status: "done", Messages: 12, Tokens: 45600, OutputTokens: 890}}
+	if !a.compactionLive.setSegments(snap) {
+		t.Fatalf("setSegments rejected the first snapshot")
+	}
+	a.emitCompactionFailed(CompactionTriggerSlash, fmt.Errorf("%w: %w", errCompactionMergeStage, errors.New("no progress")))
+	if len(done) != 1 {
+		t.Fatalf("failed outcomes = %d, want 1", len(done))
+	}
+	if done[0].ErrType != "merge" {
+		t.Fatalf("ErrType = %q, want merge", done[0].ErrType)
+	}
+	if len(done[0].Segments) != 1 || done[0].Segments[0].Index != 1 || done[0].Segments[0].Status != "done" {
+		t.Fatalf("Segments = %+v, want the metered snapshot", done[0].Segments)
+	}
+
+	// Window closed (single-summary lane) — Segments stay nil, ErrType still
+	// classifies; the wire omits both for legacy senders.
+	a.compactionLiveStop()
+	a.emitCompactionFailed(CompactionTriggerSlash, errSummaryOutputTruncated)
+	if len(done) != 2 {
+		t.Fatalf("failed outcomes = %d, want 2", len(done))
+	}
+	if done[1].Segments != nil {
+		t.Fatalf("closed-window Segments = %+v, want nil (legacy shape)", done[1].Segments)
+	}
+	if done[1].ErrType != "summarizer-truncated" {
+		t.Fatalf("ErrType = %q, want summarizer-truncated", done[1].ErrType)
 	}
 }

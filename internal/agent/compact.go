@@ -90,6 +90,11 @@ var (
 	// for tests synthesizing the legacy rejection). It wraps
 	// errCheckpointRejected, so existing errors.Is checks keep working.
 	errCheckpointCeiling = fmt.Errorf("checkpoint candidate above physical ceiling: %w", errCheckpointRejected)
+	// tl2157: the fragment-merge stage of a chunked pass failed (mergeFragments
+	// wraps with `errCompactionMergeStage: err`, so the visible string keeps
+	// its "merge: " head and the chain is errors.Is-checkable). The 20261210
+	// 08:39 incident's err_type=merge class token derives from this sentinel.
+	errCompactionMergeStage = errors.New("merge")
 )
 
 // summaryTag wraps the compaction summary so the model can distinguish it from

@@ -764,18 +764,32 @@ export function CompactionCard({ item, onFoldRefClick, segmentActive }: { item: 
     // 的直接根源）；lastSuccessAt 有值时补「上次成功压缩」时间锚，让「读数
     // 为何不降」有对照。两行都挂 compaction__meta，随卡常驻转录。
     const showNoFold = item.foldInstalled === false;
-    return (
+    // tl2157: the failed card keeps the pass's per-fragment facts — the same
+    // hover popover the pending card used, so「15/15 全部完成」stays visible
+    // after the flip instead of vanishing with the pending state（信息不丢）.
+    // err_type 一行可展开（验收②）：summary 行=封闭错误分类 token（遥测
+    // err_type= 同源），展开体=失败原因技术串原文（双轨：上方 meta 行是本地
+    // 化文案，这里是 verbatim 轨）。两腿都是可选字段：legacy/水合旧载荷不携带
+    // 时整腿不渲染，卡面与改动前逐字节一致。
+    const failedBody = (
       <div className="compaction compaction--failed compaction--episode" data-entrance={item.id} data-transcript-layout-variant="static" role="status">
         <ProcessCompactIcon size={12} />
         <span>{attempt > 0 ? t("compaction.failedAttempt", { n: attempt }) : t("compaction.failed")}</span>
         {/* 一行失败原因（验收①）：tl1446-6 本地化 reason，未知原因原文保留。 */}
         {item.reason ? <span className="compaction__meta">{localizedCompactionFailureReason(t, item.reason)}</span> : null}
         {showNoFold ? <span className="compaction__meta compaction__meta-line">{t("compaction.failedNoFold")}</span> : null}
+        {item.segments?.length ? <span className="compaction__meta compaction__meta-line">{t("compaction.segmentsHoverHint")}</span> : null}
         {item.lastSuccessAt ? (
           <span className="compaction__meta compaction__meta-line">
             {t("compaction.failedLastSuccess")}
             <CardTime createdAt={item.lastSuccessAt} className="compaction__meta-time" />
           </span>
+        ) : null}
+        {item.errType ? (
+          <details className="compaction__notes" data-errtype={item.errType}>
+            <summary>{t("compaction.errTypeLabel", { errType: item.errType })}</summary>
+            {item.reason ? <div className="compaction__note"><span className="compaction__note-detail">{item.reason}</span></div> : null}
+          </details>
         ) : null}
         {item.episodeNotes?.length ? <CompactionEpisodeBlock notes={item.episodeNotes} /> : null}
         {/* tl2146: 失败卡的卡下墙钟锚（本次尝试的 started 时刻）——与终局卡同一
@@ -784,6 +798,9 @@ export function CompactionCard({ item, onFoldRefClick, segmentActive }: { item: 
         <CompactionTimeRow createdAt={item.createdAt} />
       </div>
     );
+    // tl2157: 分段悬浮腿与 pending 卡同一条 Tooltip 载体（tl2105b 先例）；
+    // 无 segments 的载荷（legacy/单发摘要）直接渲染裸卡，形态不变。
+    return item.segments?.length ? <Tooltip side="top" label={<CompactionSegmentsCard segments={item.segments} />}>{failedBody}</Tooltip> : failedBody;
   }
   // tl1689: 终局卡 hover 指标——对标 tl1671 思考指标卡，同一条 Tooltip 载体
   // （ReactNode 直渲，不新造弹层）。有任一可显数据行（耗时/吞吐/摘要输出/
