@@ -137,6 +137,7 @@ func ToWire(e event.Event) Event {
 			TokensPerSec: e.Compaction.TokensPerSec, Outcome: e.Compaction.Outcome,
 			Attempt: e.Compaction.Attempt, Reason: e.Compaction.Reason, Pass: e.Compaction.Pass,
 			FoldInstalled: e.Compaction.FoldInstalled, LastSuccessAt: e.Compaction.LastSuccessAt,
+			ErrType: e.Compaction.ErrType,
 			SourceTokens: e.Compaction.SourceTokens, ProjectionTokens: e.Compaction.ProjectionTokens,
 			SummaryHitTokens: e.Compaction.SummaryHitTokens, SummaryMissTokens: e.Compaction.SummaryMissTokens,
 			SummaryOutputTokens: e.Compaction.SummaryOutputTokens,
@@ -376,6 +377,12 @@ type Compaction struct {
 	// install; 0 = unknown (omitted). Drives the failed card's "上次成功压缩"
 	// line.
 	LastSuccessAt int64 `json:"lastSuccessAt,omitempty"`
+	// tl2157 (Done-failed only): closed failure-class token ("merge" |
+	// "compress" | …) for the failed card's expandable err_type line — the same
+	// class the telemetry line prints after err_type=. omitempty keeps every
+	// non-failed payload byte-identical; legacy consumers ignore the key
+	// (tl2126 Segments precedent: optional field, add-only).
+	ErrType string `json:"errType,omitempty"`
 	// tl1689 补强 (Done-ok only): the release metrics the terminal card's
 	// hover states — 释放量 (source vs projection billed tokens), 摘要输入
 	// (summarizer cache hit/miss split), 耗时 (pass begin→Done). omitempty

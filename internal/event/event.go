@@ -557,6 +557,13 @@ type Compaction struct {
 	// install in this session; 0 = unknown (no success recorded since the
 	// lineage started). Lets the failed card answer "上次成功压缩是什么时候".
 	LastSuccessAt int64
+	// tl2157 (Done-failed only): closed failure-class token the failed card's
+	// expandable err_type line renders ("merge" | "compress" | …; the same
+	// class prefix the compaction-failed telemetry line prints after
+	// err_type=). "" = legacy sender / class unknown — frontends hide the
+	// line. Display-safe by construction: a fixed token, never transcript
+	// content (same no-content contract as Reason).
+	ErrType string
 	// tl1689 补强 (Done-ok only): the release figures the terminal card's
 	// hover metrics card states. SourceTokens/ProjectionTokens are the
 	// billed-token read before vs after the pass (释放量 821.8K→215.6K 式);
@@ -572,11 +579,13 @@ type Compaction struct {
 	// usage or legacy sender — frontend degrades to estimate-only (~N).
 	SummaryOutputTokens int
 	DurationMs          int64
-	// tl2105b 增量3 (Progress-only): per-fragment state of the chunked pass —
-	// the pending card's hover popover renders 分几段/几段在压/每段长度/每段
-	// 进度 from it. Empty = legacy sender or a single-summary pass (no
-	// popover). Transcript content never rides this — counts and statuses only
-	// (the meter's no-content contract).
+	// tl2105b 增量3 (Progress + Done-failed): per-fragment state of the
+	// chunked pass — the pending card's hover popover renders 分几段/几段在压/
+	// 每段长度/每段进度 from it; tl2157 lets the failed Done carry the same
+	// final snapshot so the failed card keeps the 15/15 完成分段可见 (the
+	// pass's per-fragment facts outlive the pending state). Empty = legacy
+	// sender or a single-summary pass (no popover). Transcript content never
+	// rides this — counts and statuses only (the meter's no-content contract).
 	Segments []CompactionSegment
 }
 
