@@ -4435,6 +4435,9 @@ export const zhTW: Record<DictKey, string> = {
   // fold_installed / last_success_at 事件欄位）。
   "compaction.failedNoFold": "本次未安裝任何壓縮，上下文讀數不會下降",
   "compaction.failedLastSuccess": "上次成功壓縮：",
+  // tl2157 失敗卡 err_type 展開行：summary=封閉錯誤分類 token（遙測 err_type= 同源），
+  // 點開顯示失敗原因技術串原文（本地化文案在上方 meta 行，雙軌）。
+  "compaction.errTypeLabel": "失敗類型 err_type: {errType}",
   "compaction.reasonTruncated": "摘要輸出被截斷",
   "compaction.reasonNoReduction": "壓縮候選未能減小上下文體積",
   "compaction.reasonCancelled": "壓縮已被取消",

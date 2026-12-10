@@ -845,6 +845,10 @@ export type Item =
       // 不降的明示）与上次成功压缩时间。水合卡经存档重建路径同样携带。
       foldInstalled?: boolean;
       lastSuccessAt?: number;
+      // tl2157 失败卡事实（failed 卡专用）：封闭错误分类 token（"merge" |
+      // "compress" | …，遥测 err_type= 同源）——失败卡 err_type 展开行的数据
+      // 源。absent = legacy 后端/水合旧载荷，行整行隐藏。
+      errType?: string;
       // tl1689 补强 (ok 终局卡)：Done 事件直带的释放指标——释放前后计费
       // tokens（释放量）、摘要请求缓存命中/未命中拆分（摘要输入）、pass
       // begin→Done 墙钟耗时。0 = 未携带（legacy 后端/水合卡），hover 卡
@@ -2887,6 +2891,27 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       // tl1588: 压缩回合兼容窗内的维护回执（摘要未形成短视图/已裁剪上下文
       // 视图/摘要未完成）沉淀为压缩卡详情；applied+truncate 是裁剪兜底，
       // 卡上出一条人话 rescue 行（验收③）。operationId 去重照常记账。
+      // tl2157: the summary receipt is the pass-failure's SECOND authoritative
+      // signal — the same millisecond the failed Done emits (20261210 08:39
+      // 现场：两事件同毫秒)。Either signal alone must converge the pending
+      // card; when the Done is lost (both incidents' actual shape — the Done
+      // never applied), the receipt still flips it, so the card cannot keep
+      // ticking「压缩中」on a dead pass (双真相源收口). Judgment mirrors the
+      // backend's own lanes: action=summary + foldInstalled=false = THIS pass
+      // died with nothing installed; foldInstalled=true is the task-303
+      // refresh-only leg (compaction kept, retryable) — the card stays. A
+      // Done that landed first makes this a no-op: no pending card remains,
+      // and the flow falls through to the note/notice legs unchanged.
+      if ((m.status === "failed" || m.status === "blocked") && m.action === "summary" && m.foldInstalled === false) {
+        const idx = [...s.items].reverse().findIndex((it) => it.kind === "compaction" && it.pending);
+        if (idx >= 0) {
+          const at = s.items.length - 1 - idx;
+          const cur = s.items[at] as Extract<Item, { kind: "compaction" }>;
+          const failedCard: Item = { kind: "compaction", id: cur.id, pending: false, failed: true, attempt: 0, reason: m.reason ?? "", trigger: cur.trigger, messages: 0, summary: "", archive: "", pass: cur.pass, done: cur.done, total: cur.total, segments: cur.segments, foldInstalled: m.foldInstalled, ...(cur.createdAt ? { createdAt: cur.createdAt } : {}), ...(cur.episodeNotes?.length ? { episodeNotes: cur.episodeNotes } : {}) };
+          reportFrontendLog("compaction", "maintenance receipt flipped pending card to failed", `status=${m.status} action=${m.action ?? "?"} pass=${cur.pass ?? "?"} done=${cur.done ?? "?"}/${cur.total ?? "?"} reason=${(m.reason ?? "").slice(0, 80)}`, "warn");
+          return { ...s, running: s.turnActive ? s.running : false, seq: s.seq + 1, items: s.items.map((it, i) => (i === at ? failedCard : it)), seenMaintenanceOps: rememberMaintenanceOperation(s.seenMaintenanceOps, m.operationId) };
+        }
+      }
       if (episodeSinkOpen(s)) {
         const rescued = isTrimRescueMaintenance(m.status, m.action);
         const divertedMaintenance = appendEpisodeNoteToState(s, {
@@ -2956,7 +2981,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
         // real progress (and the 段进度悬浮卡) instead of a bare spinner.
         // A backend-emitted Started carries none of these — the fields below
         // collapse to the historical zeros and nothing changes.
-        const restarted: Item = { ...cur, pending: true, failed, attempt: failed ? cur.attempt : undefined, reason: failed ? cur.reason : undefined, foldInstalled: undefined, lastSuccessAt: undefined, messages: 0, summary: "", archive: "", done: c?.done ?? 0, total: c?.total ?? 0, tokens: c?.tokens ?? 0, tokensPerSec: c?.tokensPerSec ?? 0, ...(c?.segments?.length ? { segments: c.segments } : {}), startedAt: Date.now(), createdAt: Date.now(), pass, interimSummary: undefined };
+        const restarted: Item = { ...cur, pending: true, failed, attempt: failed ? cur.attempt : undefined, reason: failed ? cur.reason : undefined, foldInstalled: undefined, lastSuccessAt: undefined, errType: undefined, segments: c?.segments, messages: 0, summary: "", archive: "", done: c?.done ?? 0, total: c?.total ?? 0, tokens: c?.tokens ?? 0, tokensPerSec: c?.tokensPerSec ?? 0, startedAt: Date.now(), createdAt: Date.now(), pass, interimSummary: undefined };
         return { ...s, seq: s.seq + 1, compactionSessionOpen: true, compactionSessionPass: pass, items: s.items.map((it, i) => (i === at ? restarted : it)) };
       }
       // tl1687: a NEW pending card is a historical anchor — the pass runs
@@ -3042,7 +3067,14 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
           // tl1648: the card carries the fold/last-success facts so the user
           // can tell why the reading did not drop (foldInstalled=false) and
           // when compaction last succeeded (lastSuccessAt).
-          const failedCard: Item = { kind: "compaction", id: at < 0 ? `c${s.seq}` : prev!.id, pending: false, failed: true, attempt: c.attempt ?? 0, reason: c.reason ?? "", trigger: c.trigger || prev?.trigger || "", messages: 0, summary: "", archive: "", pass: (c.pass && c.pass > 0 ? c.pass : undefined) ?? prev?.pass, foldInstalled: c.foldInstalled, lastSuccessAt: c.lastSuccessAt || undefined, ...(prev?.createdAt ? { createdAt: prev.createdAt } : {}), ...(prev?.episodeNotes?.length ? { episodeNotes: prev.episodeNotes } : {}) };
+          // tl2157: the failed card keeps the pass's per-fragment facts —
+          // segments/done/total inherit from the pending card it replaces, or
+          // ride the Done itself (the backend attaches the sealed snapshot) —
+          // so the 15/15 完成分段 stay visible after the flip instead of
+          // vanishing with the pending state (信息不丢). errType feeds the
+          // expandable err_type line. tokens/tokensPerSec deliberately do NOT
+          // inherit: a dead pass has no live readout (TPS 清).
+          const failedCard: Item = { kind: "compaction", id: at < 0 ? `c${s.seq}` : prev!.id, pending: false, failed: true, attempt: c.attempt ?? 0, reason: c.reason ?? "", trigger: c.trigger || prev?.trigger || "", messages: 0, summary: "", archive: "", pass: (c.pass && c.pass > 0 ? c.pass : undefined) ?? prev?.pass, foldInstalled: c.foldInstalled, lastSuccessAt: c.lastSuccessAt || undefined, errType: c.errType, done: prev?.done ?? c.done ?? 0, total: prev?.total ?? c.total ?? 0, segments: prev?.segments ?? c.segments, ...(prev?.createdAt ? { createdAt: prev.createdAt } : {}), ...(prev?.episodeNotes?.length ? { episodeNotes: prev.episodeNotes } : {}) };
           const items = at < 0 ? [...s.items, failedCard] : s.items.map((it, i) => (i === at ? failedCard : it));
           return { ...s, running: s.turnActive ? s.running : false, seq: s.seq + 1, items };
         }
@@ -6170,7 +6202,11 @@ export function useController() {
       // 订阅断；②心跳在+event-seq 拒收日志在=水位线问题；③心跳在+无拒收+
       // UI 不更新=渲染层问题。只打关键 kind（工具起/完成、turn_done 对照
       // watchdog、user_input 消息面、steer），stream text 海量不打。
-      if (e.kind === "tool_dispatch" || e.kind === "tool_result" || e.kind === "turn_done" || e.kind === "user_input" || e.kind === "steer") {
+      // tl2157: compaction_done 加入心跳集——20261210 两现场（07:52/08:39）
+      // 的失败 Done 均未在 reducer 生效而进度卡冻结「压缩中」，此前压缩事
+      // 件零到达痕迹无法做三态判读；下例现场「心跳在+卡未翻」即渲染/门层，
+      // 「心跳停」即 wire/订阅层。
+      if (e.kind === "tool_dispatch" || e.kind === "tool_result" || e.kind === "turn_done" || e.kind === "user_input" || e.kind === "steer" || e.kind === "compaction_done") {
         reportFrontendLog("event-heartbeat", "critical wire event arrived", `kind=${e.kind} seq=${e.seq ?? "none"} tab=${targetTabId}`, "info");
       }
       // tl2056r3：turnId 守卫丢弃不再静默——R1 复盘子路径 a（turn_done 被

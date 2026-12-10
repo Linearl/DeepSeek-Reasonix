@@ -6065,6 +6065,9 @@ export const zh: Record<DictKey, string> = {
   // fold_installed / last_success_at 事件字段）。
   "compaction.failedNoFold": "本次未安装任何压缩，上下文读数不会下降",
   "compaction.failedLastSuccess": "上次成功压缩：",
+  // tl2157 失败卡 err_type 展开行：summary=封闭错误分类 token（遥测 err_type= 同源），
+  // 点开显示失败原因技术串原文（本地化文案在上方 meta 行，双轨）。
+  "compaction.errTypeLabel": "失败类型 err_type: {errType}",
   "compaction.reasonTruncated": "摘要输出被截断",
   "compaction.reasonNoReduction": "压缩候选未能减小上下文体积",
   "compaction.reasonCancelled": "压缩已被取消",

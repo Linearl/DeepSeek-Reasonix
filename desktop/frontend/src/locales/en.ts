@@ -6127,6 +6127,10 @@ export const en = {
   // last succeeded (backend foldInstalled / lastSuccessAt event fields).
   "compaction.failedNoFold": "nothing was installed this pass — the context reading will not drop",
   "compaction.failedLastSuccess": "last successful compaction: ",
+  // tl2157 failed-card err_type line: summary = closed failure-class token
+  // (same class the telemetry prints after err_type=); expanding shows the
+  // verbatim reason string (the localized copy lives in the meta row above).
+  "compaction.errTypeLabel": "failure class err_type: {errType}",
   "compaction.reasonTruncated": "the summarizer output was truncated",
   "compaction.reasonNoReduction": "the compaction candidate did not reduce the context",
   "compaction.reasonCancelled": "the compaction was cancelled",
