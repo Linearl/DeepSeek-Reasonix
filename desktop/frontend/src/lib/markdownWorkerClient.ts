@@ -54,6 +54,14 @@ export interface MarkdownParseHandle {
   promise: Promise<MarkdownParseResult | undefined>;
   /** Drop the response when it arrives; resolves the promise with undefined. */
   cancel(): void;
+  /**
+   * Cancel only while the request is still queued (tl2158). An in-flight
+   * worker parse is left alone: it finishes off the main thread and its
+   * response is dropped by request id, so a fast-arriving streaming commit
+   * never terminates the worker mid-parse. At most one queued snapshot is
+   * ever replaced this way, which is the streaming latest-wins throttle.
+   */
+  cancelIfQueued(): void;
 }
 
 export interface MarkdownWorkerClientOptions {
@@ -138,8 +146,14 @@ export class MarkdownWorkerClient {
       this.resetWorker();
       void this.pump();
     };
+    const cancelIfQueued = () => {
+      const entry = this.pending.get(id);
+      if (!entry || entry.state !== "queued") return;
+      this.pending.delete(id);
+      entry.resolve(undefined);
+    };
     void this.pump();
-    return { promise, cancel };
+    return { promise, cancel, cancelIfQueued };
   }
 
   private async pump(): Promise<void> {

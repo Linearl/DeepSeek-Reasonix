@@ -96,6 +96,43 @@ console.log("\nmarkdown worker client");
   eq(client.pendingCount, 0, "late response for a cancelled id is dropped");
 }
 
+// ── cancelIfQueued replaces a queued snapshot without touching the worker ────
+{
+  const worker = new FakeWorker();
+  const client = new MarkdownWorkerClient({ createWorker: () => Promise.resolve(worker) });
+  const active = client.parse("in flight");
+  await tick();
+  eq(worker.sent.length, 1, "first request is in flight on the worker");
+  const queued = client.parse("queued");
+  await tick();
+  eq(worker.sent.length, 1, "second request waits in the queue");
+  queued.cancelIfQueued();
+  eq(await queued.promise, undefined, "queued cancel resolves undefined");
+  eq(worker.terminated, 0, "a queued cancel never terminates the in-flight worker");
+  const replacement = client.parse("replacement");
+  await tick();
+  eq(worker.sent.length, 1, "the replacement waits while the first parse is in flight");
+  worker.respond(worker.sent[0].id, RESULT);
+  await tick();
+  eq(worker.sent.length, 2, "the replacement snapshot runs once the in-flight parse finishes");
+  worker.respond(worker.sent[1].id, RESULT);
+  eq(await active.promise, RESULT, "the in-flight parse still delivers its response");
+  eq(await replacement.promise, RESULT, "the replacement parse resolves with its own result");
+  eq(worker.terminated, 0, "the streaming latest-wins cycle never restarts the worker");
+}
+
+// ── cancelIfQueued on an in-flight request is a no-op ────────────────────────
+{
+  const worker = new FakeWorker();
+  const client = new MarkdownWorkerClient({ createWorker: () => Promise.resolve(worker) });
+  const active = client.parse("active");
+  await tick();
+  active.cancelIfQueued();
+  eq(worker.terminated, 0, "cancelIfQueued on an in-flight request does not terminate");
+  worker.respond(worker.sent[0].id, RESULT);
+  eq(await active.promise, RESULT, "the in-flight request still resolves normally");
+}
+
 // ── cancel while the worker chunk is still loading ───────────────────────────
 {
   let releaseWorker: (worker: FakeWorker) => void = () => {};
