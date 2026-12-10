@@ -124,7 +124,7 @@ export class MarkdownWorkerClient {
 
   parse(text: string): MarkdownParseHandle {
     if (this.disposed) {
-      return { promise: Promise.resolve(undefined), cancel: () => {} };
+      return { promise: Promise.resolve(undefined), cancel: () => {}, cancelIfQueued: () => {} };
     }
     const id = this.nextId;
     this.nextId += 1;

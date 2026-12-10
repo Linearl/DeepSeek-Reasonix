@@ -18,7 +18,7 @@ import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { createServer } from "vite";
-import type { MarkdownBlock, MarkdownParseResult } from "../lib/markdownPipeline";
+import type { MarkdownParseResult } from "../lib/markdownPipeline";
 import type { MarkdownWorkerClient as MarkdownWorkerClientType } from "../lib/markdownWorkerClient";
 
 let passed = 0;
@@ -110,26 +110,6 @@ function pipelineWorker(autoRespond: boolean) {
   };
   return worker;
 }
-
-const DOC = [
-  "# Streaming title",
-  "",
-  "A **bold** and *italic* paragraph with a [link](https://example.com).",
-  "",
-  "- one",
-  "- two",
-  "",
-  "| A | B |",
-  "|---|---|",
-  "| 1 | 2 |",
-  "",
-  "```js",
-  "const x = 1;",
-  "```",
-  "",
-  "Math $E = mc^2$ inline.",
-  "",
-].join("\n");
 
 console.log("\nstreaming committed prefix parses on the worker (tl2158)");
 
