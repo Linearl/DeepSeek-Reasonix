@@ -144,6 +144,33 @@ type chunkedSummaryRun struct {
 	// two halves, so the list stays the run's true work set.
 	segments []event.CompactionSegment
 	segSeq   int
+	// tl2120r3 L2: per-chunk digests, oldest first, mirrored under mu so a
+	// stale-context failure can stash the finished fragments for the
+	// incremental retry (segmentedRunCarry) instead of voiding the run.
+	parts []string
+}
+
+// initParts sizes the digest mirror for one chunked round.
+func (r *chunkedSummaryRun) initParts(n int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.parts = make([]string, n)
+}
+
+// setPart records one chunk digest by index.
+func (r *chunkedSummaryRun) setPart(i int, digest string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if i >= 0 && i < len(r.parts) {
+		r.parts[i] = digest
+	}
+}
+
+// completedParts returns a copy of the digest mirror.
+func (r *chunkedSummaryRun) completedParts() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.parts...)
 }
 
 // initSegments seeds one entry per byte-table chunk, oldest first. Tokens use
@@ -459,6 +486,17 @@ func (a *Agent) chunkedFoldSummary(ctx context.Context, fold []provider.Message,
 		result.Usage = run.usage
 		result.Spans = run.calls
 	}()
+	// tl2120r3 L2: a stashed stale-carry resumes the incremental chain — the
+	// missing chunks + the canonical tail delta only, carried digests merge
+	// verbatim. Consumed even on failure (the failure re-stashes progressed
+	// state), so a fresh full run only happens without a valid carry.
+	if text, consumed, resumeErr := a.tryResumeSegmentedCarry(ctx, instructions, progress, run); consumed {
+		if resumeErr != nil {
+			return result, resumeErr
+		}
+		result.Text = text
+		return result, nil
+	}
 	ladder := a.extractChunkSizes()
 	chunks := a.splitExtractChunks(fold, extractChunkOverlapTokens, ladder)
 	if len(chunks) == 0 {
@@ -492,6 +530,11 @@ func (a *Agent) chunkedFoldSummary(ctx context.Context, fold []provider.Message,
 	}
 	text, err := a.summarizeExtractChunks(ctx, chunks, instructions, progress, run)
 	if err != nil {
+		// tl2120r3 L2: a stale verdict must not void the finished fragments —
+		// stash them for the next pass's incremental retry.
+		if errors.Is(err, errCompressStaleContext) {
+			a.stashSegmentedCarry(fold, chunks, run.completedParts())
+		}
 		return result, err
 	}
 	result.Text = text
@@ -575,8 +618,28 @@ func (a *Agent) summarizeExtractChunks(ctx context.Context, chunks [][]provider.
 	if len(chunks) == 0 {
 		return "", fmt.Errorf("no extract chunks to summarize")
 	}
-	if err := run.requireCalls(minimumChunkedSummaryCalls(len(chunks))); err != nil {
+	digests, err := a.summarizeChunksToDigests(ctx, chunks, instructions, progress, run)
+	if err != nil {
 		return "", err
+	}
+	mergeInstructions := extractMergeInstructionWithFocus(instructions)
+	text, err := a.mergeFragmentsWithRun(ctx, digests, mergeInstructions, run, 0)
+	if err != nil {
+		return "", err
+	}
+	return text, nil
+}
+
+// summarizeChunksToDigests runs the bounded fragment pool over the chunks and
+// returns their digests oldest-first — no merge. tl2120r3 L2 split this out of
+// summarizeExtractChunks so the stale-carry resume can summarize ONLY the
+// missing chunks + the tail delta and merge them with the carried digests.
+func (a *Agent) summarizeChunksToDigests(ctx context.Context, chunks [][]provider.Message, instructions string, progress func(done, total int), run *chunkedSummaryRun) ([]string, error) {
+	if len(chunks) == 0 {
+		return nil, fmt.Errorf("no extract chunks to summarize")
+	}
+	if err := run.requireCalls(minimumChunkedSummaryCalls(len(chunks))); err != nil {
+		return nil, err
 	}
 	// The run shape is what explains a slow compaction, or a budget-exhausted one, after the
 	// fact - and it is fork-only (upstream summarizes serially). One line per run, never per
@@ -605,7 +668,7 @@ func (a *Agent) summarizeExtractChunks(ctx context.Context, chunks [][]provider.
 		report(done, total)
 	}
 	mergeInstructions := extractMergeInstructionWithFocus(instructions)
-	parts := make([]string, len(chunks))
+	run.initParts(len(chunks))
 	// Fragments are independent LLM calls: summarize them with a bounded
 	// worker pool so a 2M-token fold stops paying N × per-fragment latency
 	// serially. Results are written by index to keep the merge order stable
@@ -655,19 +718,15 @@ func (a *Agent) summarizeExtractChunks(ctx context.Context, chunks [][]provider.
 					fail(i, err)
 					return
 				}
-				parts[i] = res
+				run.setPart(i, res)
 			}(i, chunk)
 		}
 		wg.Wait()
 		if firstErr != nil {
-			return "", firstErr
+			return nil, firstErr
 		}
 	}
-	text, err := a.mergeFragmentsWithRun(ctx, parts, mergeInstructions, run, 0)
-	if err != nil {
-		return "", err
-	}
-	return text, nil
+	return run.completedParts(), nil
 }
 
 // extractFragmentResilient summarizes one extract fragment, splitting it in
