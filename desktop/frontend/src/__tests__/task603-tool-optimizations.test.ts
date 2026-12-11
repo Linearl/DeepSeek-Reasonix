@@ -62,15 +62,14 @@ console.log("\ntask 603 tool-optimizations (edit readBack + gate linkage)");
   // 任务 789：editEvidenceRelaxed 以成员行入卡——条目变为「主控+成员」形态。
   // 任务 971：聚合页扩员——multiEditInjection + restartUpdate 转成员行，
   // 卡灯三键任一非默认即亮；卡 labelKey 改指聚合页标题 toolOptHub。
-  // 任务 979：capabilityGroups（能力组披露+session_hub 聚合件）真开关入卡。
   // 任务 992：editEvidenceRelaxed 升可选、restartUpdate 归位回 updateFeedback
-  // 卡——卡灯三键、成员三行（本 pin 2026-10-19 随 1005 窗口补同步）。
-  // tl-1218 给卡再加三成员(multi_edit 三增强,各自独立开关);原整块字面钉
-  // 按行拆钉:条目头(三开关)+六成员行逐条在。
-  ok(layoutDefault.includes('{ id: "toolOptimizations", labelKey: "settings.toolOptHub", tier: "recommended", onKeys: ["experimentalToolOptimizations", "experimentalMultiEditInjection", "experimentalCapabilityGroups"], members: [')
-    && ["editEvidenceRelaxed", "multiEditInjection", "capabilityGroups", "multiEditErrorDetail", "multiEditEvidenceNarrow", "multiEditSkipFailed"]
-      .every((id) => layoutDefault.includes(`{ id: "${id}", labelKey: "settings.${id}", tier: "recommended" }`)),
-    "rail entry reads its three switches and hosts the 789/943/979/1218 member rows at recommended (81/123 lost-save rule; tl1487 七组②)");
+  // 卡。tl-1218 给卡再加三成员(multi_edit 三增强,各自独立开关)。tl2179：
+  // capabilityGroups 行随开关退役出卡——卡灯两键、成员五行。
+  ok(layoutDefault.includes('{ id: "toolOptimizations", labelKey: "settings.toolOptHub", searchKeys: ["settings.lab.family.multiEdit"], tier: "recommended", onKeys: ["experimentalToolOptimizations", "experimentalMultiEditInjection"], members: [')
+    && ["editEvidenceRelaxed", "multiEditInjection", "multiEditErrorDetail", "multiEditEvidenceNarrow", "multiEditSkipFailed"]
+      .every((id) => layoutDefault.includes(`{ id: "${id}", labelKey: "settings.${id}", tier: "recommended" }`))
+    && !layoutDefault.includes('"capabilityGroups"'),
+    "rail entry reads its two switches and hosts the 789/943/1218 member rows at recommended (81/123 lost-save rule; tl1487 七组②; tl2179 出卡)");
   // tl1805 搭车收口（预存红）：tl1741 alwaysOn 折叠把 rail 灯表达式改为
   // Boolean(entry.alwaysOn) || labEntryLightOn(entry, s)（task561 ④ 已钉新形），
   // 本 pin 漏跟——随 tl1805 补同步（tip edd56a7ab5 基线实跑即红，非本件引入）。
@@ -103,7 +102,10 @@ console.log("\ntask 603 tool-optimizations (edit readBack + gate linkage)");
 {
   const bridge = readFileSync(fileURLToPath(new URL("../lib/bridge.ts", import.meta.url)), "utf8");
   ok(bridge.includes("SetExperimentalToolOptimizations(enabled: boolean): Promise<void>;"), "bridge interface declares the setter");
-  ok(bridge.includes("async SetExperimentalToolOptimizations() {}"), "browser mock implements the setter");
+  // tl2179 顺手收口预存红：mock 实现住在 bridgeBrowserMock.ts（原针读
+  // bridge.ts，mock 迁走后基线即红）。
+  const bridgeMock = readFileSync(fileURLToPath(new URL("../lib/bridgeBrowserMock.ts", import.meta.url)), "utf8");
+  ok(bridgeMock.includes("async SetExperimentalToolOptimizations() {}"), "browser mock implements the setter");
   for (const file of ["../lib/settingsViewTypes.ts", "../lib/types.ts"]) {
     const src = readFileSync(fileURLToPath(new URL(file, import.meta.url)), "utf8");
     ok(src.includes("experimentalToolOptimizations?:"), `${file} declares the settings field`);

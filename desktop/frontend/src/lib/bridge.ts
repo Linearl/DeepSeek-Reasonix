@@ -2127,7 +2127,6 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   // switch: use_capability group rows + group cards, session_hub L0
   // aggregation entry, standing-directory group attribution). Boot snapshot,
   // restart to apply.
-  SetExperimentalCapabilityGroups(enabled: boolean): Promise<void>;
   // Task 789: relaxed edit evidence gate (工具优化 companion; restart to
   // apply). Task 815: settings-page entry for the registration window.
   SetExperimentalEditEvidenceRelaxed(enabled: boolean): Promise<void>;

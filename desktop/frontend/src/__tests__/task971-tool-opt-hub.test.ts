@@ -64,9 +64,10 @@ console.log("\ntask 971 tool-optimization hub: aggregated page + rev2 warning + 
   // tl1805（20261125）：restart_update 行已归位回 updateFeedback pane（992
   // 裁定的渲染面补同步）——聚合页不再承载；setter 全链路仍经 panel 拼接源。
   ok(panel.includes('app.SetExperimentalRestartUpdate(on)'), "restart_update switch stays wired through its unchanged setter (tl1805: pane = updateFeedback)");
-  // 任务 979：971 的 session_hub 预留占位已替换为真开关（954/955 已合入）。
-  ok(panel.includes('app.SetExperimentalCapabilityGroups(on)'), "hub hosts the real capability-groups switch (979 replaced the placeholder)");
-  ok(!panel.includes('data-testid="session-hub-slot"'), "the 971 placeholder span is gone (replaced by the real switch)");
+  // tl2179：capabilityGroups 开关行随开关退役下线（能力常开，UI 减法）——
+  // 971 占位与 979 真开关先后两代均已不在聚合页。
+  ok(!panel.includes("SetExperimentalCapabilityGroups") && !panel.includes('data-testid="session-hub-slot"'),
+    "the 971 placeholder span and the 979 switch row are both gone (tl2179 retirement)");
 }
 
 // ② 迁移零回归（tl1805 归位后口径：行宿主=updateFeedback pane）。
@@ -111,8 +112,10 @@ console.log("\ntask 971 tool-optimization hub: aggregated page + rev2 warning + 
   // 剥行注释再断言——避免迁移注释里的关键字造成假红。
   const layoutDefault = read("lab/labLayoutDefault.ts").split("\n").map((l) => l.replace(/\/\/.*$/, "")).join("\n");
   const ufIdx = layoutDefault.indexOf('id: "updateFeedback"');
-  // 窗口放宽到 400：992 归位后条目含三键灯 + 两成员行，220 截不住成员表。
-  const ufEntry = layoutDefault.slice(ufIdx, ufIdx + 400);
+  // 窗口放宽到 700：992 归位后条目含三键灯 + 两成员行；tl2179 顺手收口预存
+  // 红——剥行注释后 searchKeys 七行把 onKeys 顶出 400 窗（基线实测
+  // has-key=false），700 截住成员表。
+  const ufEntry = layoutDefault.slice(ufIdx, ufIdx + 700);
   ok(ufEntry.includes("experimentalRestartUpdate") && ufEntry.includes('id: "restartUpdate"'),
     "updateFeedback layout entry hosts the restartUpdate member and light key again (992 move-back)");
   const toolOptEntry = layoutDefault.slice(layoutDefault.indexOf('id: "toolOptimizations"'));
@@ -120,16 +123,13 @@ console.log("\ntask 971 tool-optimization hub: aggregated page + rev2 warning + 
     "toolOptimizations hub hosts multiEditInjection (restartUpdate moved back to updateFeedback at 992)");
 }
 
-// ③ session_hub 真开关（任务 979：954/955 已合入，占位替换为真开关——
-//    键 experimental_capability_groups，UI 读写 app.SetExperimentalCapabilityGroups）。
+// ③ session_hub 开关面退役（tl2179：键 experimental_capability_groups 消亡，
+//    能力组披露+session_hub 聚合常开——原任务 979 真开关闭环随退役反转）。
 {
-  ok(panel.includes("Boolean(s.experimentalCapabilityGroups) === on"),
-    "pane switch reads the experimental_capability_groups view field");
-  ok(panel.includes('"settings.capabilityGroups.on"') && panel.includes('"settings.capabilityGroups.off"'),
-    "pane switch renders the on/off labels from locale keys");
+  ok(!panel.includes("experimentalCapabilityGroups") && !panel.includes("settings.capabilityGroups"),
+    "pane no longer reads the retired switch field or its locale keys");
   const zh = read("locales/zh.ts");
-  ok(zh.includes('"settings.capabilityGroups"') && zh.includes("session_hub"),
-    "zh locale labels the real switch with the session_hub coverage note");
+  ok(!zh.includes('"settings.capabilityGroups"'), "zh locale drops the retired switch keys");
 }
 
 // ④ 三语 + 布局同构。
@@ -139,11 +139,8 @@ console.log("\ntask 971 tool-optimization hub: aggregated page + rev2 warning + 
     // tl2053 A1：五条横幅并为一条——唯一保留的横幅键=warning（合并文案）；
     // effect/pending/notice/scope 四键退役（退役断言在下方）。
     "settings.toolOptHub.warning",
-    // 任务 979：占位键（sessionHubSlot/SlotHint）退役，替换为真开关键。
-    "settings.capabilityGroups",
-    "settings.capabilityGroupsHint",
-    "settings.capabilityGroups.on",
-    "settings.capabilityGroups.off",
+    // 任务 979：占位键（sessionHubSlot/SlotHint）退役。tl2179：真开关键
+    // （capabilityGroups 五键）随开关退役一并退出三语表。
   ];
   for (const locale of ["zh", "zh-TW", "en"]) {
     const src = read(`locales/${locale}.ts`);
@@ -156,10 +153,11 @@ console.log("\ntask 971 tool-optimization hub: aggregated page + rev2 warning + 
   const yaml = read("lab/lab-layout.yaml");
   ok(layoutDefault.includes('labelKey: "settings.toolOptHub"') && yaml.includes("labelKey: settings.toolOptHub"),
     "both layout sources label the hub with toolOptHub");
-  // 任务 992：restartUpdate 归位——卡灯回落三键（本 pin 2026-10-19 随 1005
-  // 窗口补同步）。
-  ok(yaml.includes("onKeys: [experimentalToolOptimizations, experimentalMultiEditInjection, experimentalCapabilityGroups]"),
-    "yaml hub entry lights on the three switch keys (992 move-back dropped restart_update)");
+  // 任务 992：restartUpdate 归位；tl2179：capabilityGroups 随开关退役出灯
+  // ——卡灯回落两键。
+  ok(yaml.includes("onKeys: [experimentalToolOptimizations, experimentalMultiEditInjection]") &&
+     !yaml.includes("experimentalCapabilityGroups"),
+    "yaml hub entry lights on the two surviving switch keys (tl2179 retirement)");
   // 聚合页不回并：readBack 与 multi_edit 仍是两个独立 setter（992 后
   // restartUpdate 的独立开关归位回 updateFeedback 卡）。
   ok(layoutDefault.includes('id: "multiEditInjection"') && layoutDefault.includes('id: "restartUpdate"'),

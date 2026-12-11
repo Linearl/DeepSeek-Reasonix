@@ -316,7 +316,9 @@ console.log("\ntask 562 lab three-tier badges");
   // =图墙 pick 徽章面，转 feOnly 豁免；有意退役批次随件下调，棘轮口径不变）。
   // tl2054：lifecycleNoiseGate 条目随噪音门整体移除退役——68→67（用户拍板删除
   // 档，20261206 滚合日电池实测校正随件欠账）。
-  ok(Object.keys(goTiers).length >= 67, `Go registry parses to >= 67 entries (tl1844 ratchet, 67 after the tl2053 B1+B2+B3 + tl2054 lifecycleNoiseGate retirement; got ${Object.keys(goTiers).length})`);
+  // tl2179：capabilityGroups Go 条目随开关退役出表——67→66（有意退役批次
+  // 随件下调，棘轮口径不变）。
+  ok(Object.keys(goTiers).length >= 66, `Go registry parses to >= 66 entries (tl1844 ratchet, 66 after the tl2053 B1+B2+B3 + tl2054 lifecycleNoiseGate + tl2179 capabilityGroups retirement; got ${Object.keys(goTiers).length})`);
 
   const feIds = Object.keys(EXPERIMENT_FEATURE_TIERS).sort();
   const goIds = Object.keys(goTiers).sort();
@@ -428,7 +430,9 @@ console.log("\ntask 562 lab three-tier badges");
   // tl2053 B3：sessionWall 成员行随撤开关退役——69→64（有意退役批次随件下调，
   // 棘轮口径不变；图墙恒开无成员行）。
   // tl2054 噪音门移除连带实验室 UI 行退役：64→63（20261206 滚合日电池实测校正）。
-  ok(members.length >= 63, `merged cards carry >= 63 member features (tl1844 ratchet, 63 after the tl2053 B3 + tl2054 noise-gate row retirement; got ${members.length})`);  ok(members.every((id) => isTierFeatureId(id)), "every merged member is a registered 表A feature");
+  // tl2179：capabilityGroups 成员行随开关退役出卡——63→62（有意退役批次
+  // 随件下调，棘轮口径不变）。
+  ok(members.length >= 62, `merged cards carry >= 62 member features (tl1844 ratchet, 62 after the tl2053 B3 + tl2054 noise-gate + tl2179 capabilityGroups row retirement; got ${members.length})`);  ok(members.every((id) => isTierFeatureId(id)), "every merged member is a registered 表A feature");
   const covered = new Set([...members, ...Object.keys(EXPERIMENT_FEATURE_TIERS).filter((id) => !members.includes(id as TierFeatureId))]);
   // 任务 782 三容器 → 56；任务 783 用量监测容器+子项 → 58；任务 815
   // 登记窗口收口（sidebarHover×2 + editEvidenceRelaxed + homePointer 计入）

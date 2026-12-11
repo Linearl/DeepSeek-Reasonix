@@ -4115,7 +4115,6 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     async SetExperimentalMultiEditErrorDetail() {},
     async SetExperimentalMultiEditEvidenceNarrow() {},
     async SetExperimentalMultiEditSkipFailed() {},
-    async SetExperimentalCapabilityGroups() {},
     async SetExperimentalEditEvidenceRelaxed() {},
     async SetAutonomousUpdateResume() {},
     async ResolveTakeoverDecision() { return false; },

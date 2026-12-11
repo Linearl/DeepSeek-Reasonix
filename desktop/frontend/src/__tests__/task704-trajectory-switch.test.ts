@@ -42,7 +42,9 @@ const zh = fs.readFileSync(path.join(frontendRoot, "src/locales/zh.ts"), "utf8")
 const en = fs.readFileSync(path.join(frontendRoot, "src/locales/en.ts"), "utf8");
 const zhTw = fs.readFileSync(path.join(frontendRoot, "src/locales/zh-TW.ts"), "utf8");
 const settingsApp = fs.readFileSync(path.join(repoRoot, "desktop/settings_app.go"), "utf8");
-const settingsPrefs = fs.readFileSync(path.join(repoRoot, "desktop/settings_preferences.go"), "utf8");
+// tl2065：settings_preferences.go 144 方法物理收拢为 binds_settings.go（源
+// 文件搬空删除）——本文件指针随搬（预存红 ENOENT 收口，tl2179 顺手）。
+const settingsPrefs = fs.readFileSync(path.join(repoRoot, "desktop/binds_settings.go"), "utf8");
 const goConfig = fs.readFileSync(path.join(repoRoot, "internal/config/desktop_preferences.go"), "utf8");
 const goEdit = fs.readFileSync(path.join(repoRoot, "internal/config/edit.go"), "utf8");
 const goRender = fs.readFileSync(path.join(repoRoot, "internal/config/render.go"), "utf8");
@@ -67,7 +69,9 @@ ok(goRender.includes('fmt.Fprintf(&b, "experimental_trajectory_view = %v'),
   "render table emits experimental_trajectory_view");
 
 // 3. Tier register (Go side): trajectoryView registered, optional tier.
-ok(/\{"trajectoryView", LabTierOptional, \[\]string\{"experimental_trajectory_view"\}\}/.test(goRender),
+// tl2041 D 段给 labFeatureTiers 条目加了 owner 列——needle 随件跟齐（tl2179
+// 顺手收口：tl2065 搬文件前本断言因 ENOENT 从未跑到，跑通后暴露针过时）。
+ok(/\{"trajectoryView", LabTierOptional, \[\]string\{"experimental_trajectory_view"\}, "ui"\}/.test(goRender),
   "Go labFeatureTiers registers trajectoryView as optional");
 // 计数 pin 随每次表A 变更步进（704 落地时 21/50；727 → 22/51；742 → 22/51；
 // 此后 783④/846/815/686/943/940/944/961/979/992 多轮演进未跟——Go 门禁
@@ -79,7 +83,10 @@ ok(/\{"trajectoryView", LabTierOptional, \[\]string\{"experimental_trajectory_vi
 
 // 4. Both settings views carry the field (81/123: a view that omits it would
 //    read permanently off) and the boot snapshot fills it.
-const structFields = (settingsApp.match(/ExperimentalTrajectoryView\s+bool\s+`json:"experimentalTrajectoryView"`/g) ?? []).length;
+// tl2065 前后两个 settings view struct 已收拢进 settingsview/views.go——
+// structFields 针改读 views.go（tl2179 顺手收口，同上 ENOENT 潜伏红）。
+const settingsViews = fs.readFileSync(path.join(repoRoot, "desktop/internal/desktop/settingsview/views.go"), "utf8");
+const structFields = (settingsViews.match(/ExperimentalTrajectoryView\s+bool\s+`json:"experimentalTrajectoryView"`/g) ?? []).length;
 ok(structFields === 2, `both SettingsView and DesktopStartupSettingsView carry the field (got ${structFields})`);
 ok(settingsApp.includes("view.ExperimentalTrajectoryView = cfg.Desktop.ExperimentalTrajectoryView"),
   "boot snapshot readback fills ExperimentalTrajectoryView");
@@ -97,7 +104,9 @@ ok(view.includes("experimentalTrajectoryView?: boolean;"),
   "settingsViewTypes carries experimentalTrajectoryView");
 ok(bridge.includes("SetExperimentalTrajectoryView(enabled: boolean): Promise<void>;"),
   "bridge interface declares SetExperimentalTrajectoryView");
-ok(bridge.includes("async SetExperimentalTrajectoryView() {}"),
+// mock 实现住在 bridgeBrowserMock.ts（tl2179 顺手收口，同 task603 潜伏红）。
+const bridgeMock = fs.readFileSync(path.join(frontendRoot, "src/lib/bridgeBrowserMock.ts"), "utf8");
+ok(bridgeMock.includes("async SetExperimentalTrajectoryView() {}"),
   "bridge mock implements SetExperimentalTrajectoryView");
 
 // 6. Lab flag feed: default false + App wiring (铁律 2 — the frontend default
