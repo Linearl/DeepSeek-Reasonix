@@ -1000,11 +1000,12 @@ export const CHECKS = [
   // 那条，引擎刚禁用的任务下一 tick 会被磁盘上的 enabled=true 复活。
   { feature: "任务327 maxRuns 引擎（触发即计数+跑满自禁用）", file: "desktop/internal/desktop/heartbeat/engine.go", patterns: ["func (e *HeartbeatEngine) SpendRunBudget", "func BudgetExhausted", "MaxRuns int", "RunsUsed int"] },
   { feature: "任务327 maxRuns 持久化合并与重开重置", file: "desktop/internal/desktop/heartbeat/heartbeat_store.go", patterns: ["update.RunsUsed >= tasks[i].MaxRuns && !update.Enabled", "diskTask.RunsUsed > out[i].RunsUsed", "重开 = 重置计数"] },
-  { feature: "任务327 maxRuns schema 前向保护", file: "desktop/internal/desktop/heartbeat/engine.go", patterns: ["const SchemaVersion = 4"] },
+  { feature: "任务327 maxRuns schema 前向保护", file: "desktop/internal/desktop/heartbeat/engine.go", patterns: ["const SchemaVersion = 5"] }, // tl2172 4→5 迁移（priority 字段）随件换锚
+
   { feature: "任务327 maxRuns agent 工具面", file: "internal/tool/builtin/heartbeat_tasks.go", patterns: ["\"maxRuns\":{\"type\":\"integer\"", "\"runsUsed\": true", "maxRuns: integer budget"] },
   { feature: "任务327 maxRuns 编辑器（无限/单次/自定义 N）", file: "desktop/frontend/src/custom/features/heartbeat/HeartbeatTaskEditor.tsx", patterns: ["heartbeat.maxRunsUnlimited", "heartbeat.maxRunsOnce", "data-testid=\"heartbeat-max-runs-input\""] },
-  { feature: "任务327 maxRuns 列表 k/N 与终态徽标", file: "desktop/frontend/src/custom/features/heartbeat/HeartbeatPanel.tsx", patterns: ["heartbeat-maxruns-badge", "heartbeat-maxruns-badge--done", "heartbeat.maxRunsCompleted"] },
-  { feature: "任务327 maxRuns 终态徽标 CSS", file: "desktop/frontend/src/custom/features/heartbeat/heartbeat.css", patterns: [".heartbeat-maxruns-badge", ".heartbeat-maxruns-badge--done"] },
+  { feature: "任务327 类型徽标（纯派生一次性/k·N/周期+终态，tl2172 替换 MaxRunsBadge）", file: "desktop/frontend/src/custom/features/heartbeat/HeartbeatPanel.tsx", patterns: ["heartbeat-type-badge", "heartbeat-type-badge--done", "heartbeat.typeOnce"] },
+  { feature: "任务327 类型徽标 CSS（tl2172 替换 MaxRunsBadge）", file: "desktop/frontend/src/custom/features/heartbeat/heartbeat.css", patterns: [".heartbeat-type-badge", ".heartbeat-type-badge--fixed", ".heartbeat-type-badge--recurring"] },
   // 任务 326/547 autopilot 启动守护整功能退役（tl1211，a510424d2）：mutateTasks 迁入
   // heartbeat_store.go 后整删 autopilot_guard.go 及其测试（698+769 行）——ensure/对账/
   // 自关闭/权限隔离/设置链（setter+render+UI）在仓库已无任何存活点（2026-11-10 全量
