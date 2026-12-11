@@ -78,6 +78,11 @@ const { createRoot } = await import("react-dom/client");
 const { TasklistTaskModal } = await import("../components/TasklistTaskModal");
 const { TasklistPanel } = await import("../components/TasklistPanel");
 const { LocaleProvider } = await import("../lib/i18n");
+// tl2176（CodeQL js/incomplete-url-scheme-check）：href 判定对齐生产白名单
+// 逻辑——单一真相源 = markdownPipeline.markdownUrlTransform（SAFE_PROTOCOL_RE
+// https?/ircs?/mailto/xmpp + 本地文件/relpath 形态），替代单协议
+// javascript: 黑名单。
+const { markdownUrlTransform } = await import("../lib/markdownPipeline");
 type TasklistTaskDetail = import("../lib/bridge").TasklistTaskDetail;
 type TasklistWriteProbe = import("../lib/bridge").TasklistWriteProbe;
 type TasklistModalBindings = import("../components/TasklistTaskModal").TasklistModalBindings;
@@ -173,9 +178,16 @@ async function renderModal(root: ReturnType<typeof createRoot>, bindings: Taskli
   // 危险标记以纯文本保留（可读、未执行、未静默丢弃）。
   const mdText = md?.textContent ?? "";
   ok(mdText.includes("<script>alert('tl2159-xss')</script>"), "XSS: dangerous markup stays as readable text");
-  // javascript: 链接被内建 urlTransform 清空（href 不含 javascript:）。
+  // 链接 href 过生产 urlTransform 白名单判定（tl2176，CodeQL
+  // incomplete-url-scheme-check：白名单形态替代单协议 javascript: 黑名单）。
+  // 渲染出的每个 href 必须等于「生产 transform 对同一输入的输出」——
+  // https 白名单协议原样保留、javascript: 被清空为 ""；urlTransform 白名单
+  // 被拆即红（javascript:* 失配，safe 链接原样恒等）。
   const links = Array.from(md?.querySelectorAll("a") ?? []);
-  ok(links.every((a) => !(a.getAttribute("href") ?? "").toLowerCase().startsWith("javascript:")), "XSS: javascript: href blanked by default urlTransform");
+  ok(links.every((a) => {
+    const href = a.getAttribute("href") ?? "";
+    return markdownUrlTransform(href) === href;
+  }), "XSS: hrefs survive only the production urlTransform allowlist");
 
   // ② 元数据 + 时间线（验收4）。
   const meta = document.querySelector("[data-testid='tl-detail-meta']")?.textContent ?? "";
