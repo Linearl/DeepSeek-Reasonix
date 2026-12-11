@@ -141,7 +141,7 @@ func TestRecursiveRecoveryPreservesOuterCallBudget(t *testing.T) {
 			{Role: provider.RoleUser, Content: "left"},
 			{Role: provider.RoleUser, Content: "right"},
 		}
-		_, err := a.extractFragmentResilient(context.Background(), chunk, extractFragmentInstruction(1, 1, ""), extractMergeInstruction, func(bool) {}, run, 1, 1)
+		_, _, err := a.extractFragmentResilient(context.Background(), chunk, extractFragmentInstruction(1, 1, ""), extractMergeInstruction, func(bool) {}, run, 1, 1)
 		if err == nil || !strings.Contains(err.Error(), "call budget exhausted") {
 			t.Fatalf("fragment recovery error = %v", err)
 		}

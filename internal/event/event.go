@@ -596,7 +596,7 @@ type CompactionSegment struct {
 	Status       string `json:"status"`                 // "pending" | "running" | "done" | "split"
 	Messages     int    `json:"messages,omitempty"`     // fragment body message count
 	Tokens       int    `json:"tokens,omitempty"`       // fragment body size, planner-ruler estimate
-	OutputTokens int    `json:"outputTokens,omitempty"` // digest output so far (dual-density estimate)
+	OutputTokens int    `json:"outputTokens,omitempty"` // digest output: provider-billed actual when usage is reported, dual-density estimate otherwise (tl2156)
 }
 
 // ContextMaintenance is the typed wire-safe receipt for snip/prune/noop/

@@ -710,9 +710,9 @@ func (a *Agent) summarizeChunksToDigests(ctx context.Context, chunks [][]provide
 				// merge step still reserve their own calls, and the
 				// maxChunkedSummaryCalls budget keeps the worst case finite.
 				run.segmentRunning(i + 1)
-				res, err := a.extractFragmentResilient(ctx, chunk, fragInstructions, mergeInstructions, advance, run, 0, i+1)
+				res, exactOut, err := a.extractFragmentResilient(ctx, chunk, fragInstructions, mergeInstructions, advance, run, 0, i+1)
 				if err == nil {
-					run.segmentDone(i+1, estimateLiveTokensFromText(res))
+					run.segmentDone(i+1, segmentDoneOutTokens(res, exactOut))
 				}
 				if err != nil {
 					fail(i, err)
@@ -738,7 +738,14 @@ func (a *Agent) summarizeChunksToDigests(ctx context.Context, chunks [][]provide
 // halves are extracted and their digests merged. Replay-safe units and the
 // shared call budget bound the recovery. report(true) grows the progress total
 // (one fragment became two); report(false) marks one leaf fragment summarized.
-func (a *Agent) extractFragmentResilient(ctx context.Context, chunk []provider.Message, instructions, mergeInstructions string, report func(grown bool), run *chunkedSummaryRun, reserveAfter int, segmentID int) (string, error) {
+// tl2156: the second return is the fragment's provider-billed completion
+// tokens (foldSummary.Usage.CompletionTokens — the same out_tokens the
+// summary readout log carries). Callers hand it to segmentDone so a done
+// segment's popover figure is the actual, not the dual-density estimate
+// (the frontend renders done rows without the「约」prefix — an estimate
+// behind a dropped 约 would be a fake actual). 0 = usage absent → callers
+// fall back to the estimate via segmentDoneOutTokens.
+func (a *Agent) extractFragmentResilient(ctx context.Context, chunk []provider.Message, instructions, mergeInstructions string, report func(grown bool), run *chunkedSummaryRun, reserveAfter int, segmentID int) (string, int, error) {
 	res, err := run.summarize(ctx, chunk, instructions, reserveAfter)
 	if err == nil {
 		// 任务 556: a leaf fragment finished — advance done/total. The #9082
@@ -747,11 +754,15 @@ func (a *Agent) extractFragmentResilient(ctx context.Context, chunk []provider.M
 		// at done=0 for the whole pass. Splits already report(true); leaves
 		// report here, so done converges to total.
 		report(false)
-		return strings.TrimSpace(res.Text), nil
+		outTokens := 0
+		if res.Usage != nil {
+			outTokens = res.Usage.CompletionTokens
+		}
+		return strings.TrimSpace(res.Text), outTokens, nil
 	}
 	leftChunk, rightChunk, splittable := splitExtractFragment(chunk)
 	if !summarySizeFailure(err) || !splittable {
-		return "", err
+		return "", 0, err
 	}
 	// Task 330: one structured line per binary split — the round count the
 	// convergence claim (fewer rounds than serial whole-fold retries) is
@@ -765,21 +776,34 @@ func (a *Agent) extractFragmentResilient(ctx context.Context, chunk []provider.M
 	report(true)
 	leftID := run.lastSegmentID()
 	rightID := run.lastSegmentID() - 1
-	left, err := a.extractFragmentResilient(ctx, leftChunk, instructions, mergeInstructions, report, run, reserveAfter+2, leftID)
+	left, leftOut, err := a.extractFragmentResilient(ctx, leftChunk, instructions, mergeInstructions, report, run, reserveAfter+2, leftID)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
-	run.segmentDone(leftID, estimateLiveTokensFromText(left))
-	right, err := a.extractFragmentResilient(ctx, rightChunk, instructions, mergeInstructions, report, run, reserveAfter+1, rightID)
+	run.segmentDone(leftID, segmentDoneOutTokens(left, leftOut))
+	right, rightOut, err := a.extractFragmentResilient(ctx, rightChunk, instructions, mergeInstructions, report, run, reserveAfter+1, rightID)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
-	run.segmentDone(rightID, estimateLiveTokensFromText(right))
+	run.segmentDone(rightID, segmentDoneOutTokens(right, rightOut))
 	merged, err := a.mergeFragmentsWithRun(ctx, []string{left, right}, mergeInstructions, run, reserveAfter)
 	if err != nil {
-		return "", fmt.Errorf("merge split fragments: %w", err)
+		return "", 0, fmt.Errorf("merge split fragments: %w", err)
 	}
-	return merged, nil
+	// The merged digest is not a segment (the parent retired on split and
+	// the halves already reported), so its caller-side segmentDone is a
+	// no-op — 0 keeps that leg estimate-shaped and harmless.
+	return merged, 0, nil
+}
+
+// segmentDoneOutTokens picks a done segment's popover figure: the
+// provider-billed completion tokens when the summary request reported
+// usage, otherwise the dual-density text estimate. tl2156.
+func segmentDoneOutTokens(text string, exactOut int) int {
+	if exactOut > 0 {
+		return exactOut
+	}
+	return estimateLiveTokensFromText(text)
 }
 
 // summarySizeFailure reports a failure that a smaller summarizer input fixes:

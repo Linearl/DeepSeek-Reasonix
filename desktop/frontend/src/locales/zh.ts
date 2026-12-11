@@ -6577,8 +6577,12 @@ export const zh: Record<DictKey, string> = {
   "compaction.segDone": "已完成",
   "compaction.segSplit": "已并入子段",
   "compaction.segMessages": "{n} 条消息",
-  "compaction.segTokens": "输入约 {n} tokens",
-  "compaction.segOutput": "输出约 {n} tokens",
+  // tl2156（用户报障四问之1+3）：去「tokens」冗余（用户口径「输入约 xxK 就行，不需要写 tokens」）；
+  // segOutputDone = 完成段实测输出（Go 回填 provider completion tokens）不带「约」，进行段保持「约」
+  //（估计口径）。输入侧恒为 planner 体量估计（无实测替代），保留「约」。
+  "compaction.segTokens": "输入约 {n}",
+  "compaction.segOutput": "输出约 {n}",
+  "compaction.segOutputDone": "输出 {n}",
   // 任务 556 / tl1911: 压缩进行中的实时估算读数（chars÷4，统一带 ~ 前缀）
   "compaction.liveReadout": "~{tokens} tokens · ~{tps} tokens/s",
   // tl1689: 压缩卡 hover 指标卡（对标 tl1671 思考指标卡；数据取自压缩卡既有

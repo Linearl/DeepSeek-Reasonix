@@ -6646,8 +6646,12 @@ export const en = {
   "compaction.segDone": "done",
   "compaction.segSplit": "merged into sub-segments",
   "compaction.segMessages": "{n} messages",
-  "compaction.segTokens": "~{n} tokens in",
-  "compaction.segOutput": "~{n} tokens out",
+  // tl2156 (bug-report items 1+3): drop the redundant "tokens" word; the done
+  // key states the provider-billed output actual (Go backfill) without the ~
+  // estimate marker. Input stays estimated (planner ruler — no actual exists).
+  "compaction.segTokens": "~{n} in",
+  "compaction.segOutput": "~{n} out",
+  "compaction.segOutputDone": "{n} out",
   // 任务 556 / tl1911: live compaction readout (chars÷4 estimate, marked with ~)
   "compaction.liveReadout": "~{tokens} tokens · ~{tps} tokens/s",
   // tl1689: compaction-card hover metrics (mirrors the tl1671 thinking
