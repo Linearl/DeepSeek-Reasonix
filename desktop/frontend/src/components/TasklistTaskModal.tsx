@@ -318,7 +318,7 @@ export function TasklistTaskModal({ num, path, bindings, probe, onClose, onSaved
                 <div className="tlpanel__detail-md md" data-testid="tl-detail-md">
                   {/* XSS 面：ReactMarkdown 默认（无 rehype-raw）不解析 raw HTML，
                       危险标签以文本呈现；urlTransform 清 javascript: 协议。 */}
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{detail.body || t("tasklist.detail.noBody")}</ReactMarkdown>
+                  <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }]]}>{detail.body || t("tasklist.detail.noBody")}</ReactMarkdown>
                 </div>
               </>
             )}
