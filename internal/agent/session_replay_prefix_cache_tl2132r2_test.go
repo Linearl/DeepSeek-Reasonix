@@ -124,6 +124,7 @@ func loadTl2132R2UserTexts(t *testing.T, path string) ([]string, bool, error) {
 // （D≥150ms 时 2.4s vs 1.3s，红）；修后第 1 次全量、其余 15 次尾部增量
 // （每次 ≈ 1 条记录解码 + O(条数) 浅拷贝），总 ≈ D+ε，绿。
 func TestTl2132R2GrowingLogLoadsStayBounded(t *testing.T) {
+	t.Setenv("REASONIX_EVENT_LOG_REPLAY_CACHE", "0") // tl2156 合并后本层降级为 tl2169 禁用态回退层——测试该层须关 tl2169
 	dir := t.TempDir()
 	msgs, payload := 600, 4096
 	var path string
@@ -170,6 +171,7 @@ func TestTl2132R2GrowingLogLoadsStayBounded(t *testing.T) {
 // 前缀缓存扩展服务（extends +8、misses 增量为零），且每次 load 的用户消息
 // 序列长度与最新内容正确（转录身份不受缓存影响）。
 func TestTl2132R2PrefixCacheCounters(t *testing.T) {
+	t.Setenv("REASONIX_EVENT_LOG_REPLAY_CACHE", "0") // tl2156 合并后本层降级为 tl2169 禁用态回退层——测试该层须关 tl2169
 	dir := t.TempDir()
 	path, msgs, _ := buildTl2132R2LogSession(t, dir, 40, 128)
 
@@ -210,6 +212,7 @@ func TestTl2132R2PrefixCacheCounters(t *testing.T) {
 //     尾的小额解码），直到 heal 换代走全量；
 //  e. 缩文件（轮转/重写）→ miss → 全量重放自愈。
 func TestTl2132R2PrefixCacheSemantics(t *testing.T) {
+	t.Setenv("REASONIX_EVENT_LOG_REPLAY_CACHE", "0") // tl2156 合并后本层降级为 tl2169 禁用态回退层——测试该层须关 tl2169
 	dir := t.TempDir()
 	path, _, _ := buildTl2132R2LogSession(t, dir, 12, 64)
 	logPath := store.SessionEventLog(path)
@@ -399,6 +402,7 @@ func TestTl2132R2PrefixCacheSemantics(t *testing.T) {
 // 追加，多个读者并发 LoadSession。所有读者都拿到有效转录（长度下界、无
 // 错误、无 damaged、无死锁）——锁上串行的是廉价扩展而非全量重放。
 func TestTl2132R2ConcurrentLoadsWhileAppending(t *testing.T) {
+	t.Setenv("REASONIX_EVENT_LOG_REPLAY_CACHE", "0") // tl2156 合并后本层降级为 tl2169 禁用态回退层——测试该层须关 tl2169
 	dir := t.TempDir()
 	path, msgs, _ := buildTl2132R2LogSession(t, dir, 24, 128)
 
