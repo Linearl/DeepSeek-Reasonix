@@ -949,7 +949,10 @@ export function TranscriptSelectionMenu({
   }, [enabled]);
 
   useEffect(() => {
-    if (enabled && onAddToChat) return;
+    // tl2144 r3：清场语义只属于「完全禁用」。复制-only 模式（协作面：
+    // enabled 且无 onAddToChat，见 lib/selectionMenuGate.ts 门拆分）不清
+    // 选区——选区是复制的前提，清掉等于砍掉该面唯一通道。
+    if (enabled) return;
     setMenu(null);
     resetAction();
     document.getSelection()?.removeAllRanges();
@@ -957,7 +960,9 @@ export function TranscriptSelectionMenu({
   }, [enabled, onAddToChat, resetAction]);
 
   useEffect(() => {
-    if (!enabled || !onAddToChat) return;
+    // tl2144 r3：划选工具条监听链只看 enabled——复制项不依赖 onAddToChat
+    // （复制-only 模式，协作面两面弹出本体的前提）。
+    if (!enabled) return;
     let frame: number | null = null;
     const showForTarget = (target: EventTarget | null) => {
       if (transcriptSelectionStore.isLogical()) return;
@@ -1114,16 +1119,21 @@ export function TranscriptSelectionMenu({
         }}
         onMouseDown={(event) => event.preventDefault()}
       >
-        <button
-          type="button"
-          disabled={actionOverlay.phase !== "open"}
-          tabIndex={actionOverlay.phase === "open" ? 0 : -1}
-          onClick={() => void addSelectionToChat()}
-        >
-          <MessageSquare size={14} aria-hidden="true" />
-          <span>{t("selection.addToChat")}</span>
-          <kbd>{addShortcut}</kbd>
-        </button>
+        {/* tl2144 r3：复制-only 模式（协作面，无 onAddToChat）不渲染「加入
+            会话」钮——渲染一个点击即 no-op 的死钮（addSelectionToChat 空守卫
+            早退）比不渲染更差；快捷键同款门控见 useGlobalShortcut enabled。 */}
+        {onAddToChat && (
+          <button
+            type="button"
+            disabled={actionOverlay.phase !== "open"}
+            tabIndex={actionOverlay.phase === "open" ? 0 : -1}
+            onClick={() => void addSelectionToChat()}
+          >
+            <MessageSquare size={14} aria-hidden="true" />
+            <span>{t("selection.addToChat")}</span>
+            <kbd>{addShortcut}</kbd>
+          </button>
+        )}
         {quickActionsEnabled && onQuickAction && (
           <>
             <button

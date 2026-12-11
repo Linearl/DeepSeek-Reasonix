@@ -30,6 +30,10 @@ const MESSAGE_SELECTION_SELECTOR = [
   ".channel-chat__bubble",
   ".channel-chat__dispatchbody",
   ".collab-chat-view__bubble",
+  // tl2144 r3：信件阅读弹窗正文（CollabInboxPanel 详情 modal，r2 §九自留
+  // 缺口正式收口——全文 body 是信件面唯一完整可读文本，划选是贴出错误
+  // 详情场景的主通道；CSS 已有 user-select:text，只差 selector 成员）。
+  ".collab-inbox-detail__body",
 ].join(", ");
 export const TRANSCRIPT_COPY_FAILED_EVENT = "reasonix:transcript-copy-failed";
 
