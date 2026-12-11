@@ -370,7 +370,7 @@ func TestChunkedFoldSummarySingleAtomicToolTurnCannotSplit(t *testing.T) {
 		{Role: provider.RoleTool, ToolCallID: "c1", Name: "bash", Content: "actual"},
 	}
 	run := newChunkedSummaryRun(a)
-	if _, err := a.extractFragmentResilient(context.Background(), chunk, extractFragmentInstruction(1, 1, ""), extractMergeInstruction, func(bool) {}, run, 0, 1); err == nil {
+	if _, _, err := a.extractFragmentResilient(context.Background(), chunk, extractFragmentInstruction(1, 1, ""), extractMergeInstruction, func(bool) {}, run, 0, 1); err == nil {
 		t.Fatal("expected failure rather than splitting one atomic tool turn")
 	}
 	// 任务 812: the retry spends its second call before the indivisible-turn
