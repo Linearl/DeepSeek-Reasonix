@@ -264,20 +264,19 @@ func cachedSessionReplayResult(ctx context.Context, sessionPath, logPath string,
 		}
 		// The drift verdict runs on the extended replay exactly like the full
 		// path's — same experimental gate, same inputs, same semantics.
+		if res.damaged {
+			// tl2132 R2 返修（包148 甄别实锤）：damaged 扩展必须 miss 回全量，
+			// 不能服务「陈旧前缀+damaged」。反例形态=consolidate promote：同首
+			// 消息的更长 replace 重写让文件变大、head 128B 指纹相同、尾部从旧
+			// 记录边界起解码必残缺——此时陈旧前缀是错转录，只有全量重放才给
+			// 诚实的新内容。代价=真撕裂尾窗口（写方正在 append 的微秒窗）退化
+			// 为一次全量重放，结果语义与修前逐字节一致；heal 后自然回到增量。
+			sessionReplayPrefixCacheDrop(logPath)
+			replayPrefixMisses.Add(1)
+			return sessionLoadResult{}, false
+		}
 		drift := detectSessionCheckpointDrift(ctx, sessionPath, logPath, res)
 		replayPrefixExtends.Add(1)
-		if res.damaged {
-			// A damaged tail is real transcript state (the prefix before the
-			// damage is valid); return it WITHOUT caching, so the next heal
-			// (rewrite-and-compact) restarts from a clean full pass.
-			return sessionLoadResult{
-				msgs:            res.msgs,
-				times:           res.times,
-				fromEvents:      true,
-				damaged:         res.damaged,
-				checkpointDrift: drift,
-			}, true
-		}
 		// Publish the extended prefix for the next load. res is this call's
 		// own working copy (the tail replay cloned the base), so handing it
 		// out shares nothing with the cache master that Put clones. The

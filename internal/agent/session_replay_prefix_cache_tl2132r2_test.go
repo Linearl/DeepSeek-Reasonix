@@ -267,6 +267,45 @@ func TestTl2132R2PrefixCacheSemantics(t *testing.T) {
 		t.Fatalf("same-size rewrite served stale content: %+v", texts2)
 	}
 
+	// (b2) growing rewrite that keeps the same FIRST message (the recovery
+	// consolidate promote shape): the file grows, the 128-byte head probe is
+	// identical (same schema/type/prefix of message one), so a head-only
+	// guard would wrongly extend into the middle of the new record and serve
+	// the stale prefix as damaged. The damaged-extension-miss contract must
+	// send this to the full replay, which returns the honest new transcript.
+	rowsB2 := []provider.Message{
+		{Role: provider.RoleUser, Content: "promoted turn one", ID: "MP1"},
+		{Role: provider.RoleAssistant, Content: "promoted reply", ID: "MP2"},
+		{Role: provider.RoleUser, Content: "promoted turn two", ID: "MP3"},
+	}
+	digestB2, derr2 := digestSessionMessages(rowsB2)
+	if derr2 != nil {
+		t.Fatalf("digest promote: %v", derr2)
+	}
+	wireB2, merr2 := json.Marshal(sessionEventRecord{
+		SchemaVersion: sessionEventSchemaVersion,
+		Type:          sessionEventTypeReplace,
+		Revision:      2,
+		BaseRevision:  1,
+		MessageIndex:  0,
+		Messages:      rowsB2,
+		ContentDigest: digestString(digestB2),
+		Reason:        "tl2132r2-growing-rewrite",
+	})
+	if merr2 != nil {
+		t.Fatalf("marshal promote record: %v", merr2)
+	}
+	if werr := os.WriteFile(logPath, append(append([]byte(nil), wireB2...), '\n'), 0o600); werr != nil {
+		t.Fatalf("growing rewrite: %v", werr)
+	}
+	textsB2, damagedB2, err := loadTl2132R2UserTexts(t, path)
+	if err != nil || damagedB2 {
+		t.Fatalf("growing-rewrite load: err=%v damaged=%v", err, damagedB2)
+	}
+	if len(textsB2) != 2 || textsB2[0] != "promoted turn one" {
+		t.Fatalf("growing rewrite served stale or wrong transcript: %+v", textsB2)
+	}
+
 	// (c) a replace record inside the tail resets the transcript (the fold
 	// the full replay applies), and the cache keeps serving it correctly.
 	rowsC := []provider.Message{
