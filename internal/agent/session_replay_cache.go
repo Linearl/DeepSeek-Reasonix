@@ -45,6 +45,7 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -184,6 +185,13 @@ func replaySessionEventLogForRead(ctx context.Context, logPath string, limits se
 	key := sessionGraphCacheKey(logPath)
 	if !sessionReplayCacheEnabled() || key == "" {
 		return replayFullAndMaybeSeed(ctx, key, logPath, limits, hasher)
+	}
+	// tl2021 同款 DotDot 屏障（CodeQL go/path-injection 形态一致）：".."-形
+	// key 不可能有缓存条目（无人播种），走普通 miss=全量重放，行为与旧路径
+	// 逐位一致；barrier 只是把这件事对静态扫描显式化。
+	if strings.Contains(key, "..") {
+		sessionReplayCacheMissNoEntry.Add(1)
+		return replaySessionEventLogWithContext(ctx, logPath, limits, hasher)
 	}
 	info, err := os.Stat(logPath)
 	if err != nil || info.IsDir() {
