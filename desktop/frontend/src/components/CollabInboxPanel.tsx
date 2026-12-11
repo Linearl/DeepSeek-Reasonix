@@ -1419,13 +1419,17 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
                 <span className="collab-inbox-panel__error-detail" title={detailError}>{detailError}</span>
               </div>
             ) : detail.full ? (
-              <div className="collab-inbox-detail__body">{detail.full.body}</div>
+              // tl2144 r3：正文挂 data-transcript-selectable marker（与
+              // transcript 各面同值 message；marker 在 transcript 外惰性，
+              // 挂上是为「marker=可读子树」契约与未来逻辑栈进入协作面零二次
+              // 改 DOM——r2 群聊/对话链同款口径）。
+              <div className="collab-inbox-detail__body" data-transcript-selectable="message">{detail.full.body}</div>
             ) : detailLoading ? (
               <div className="collab-inbox-detail__body collab-inbox-detail__body--loading">{t("collabInbox.loading")}</div>
             ) : (
               // 向前兼容缝：绑定面无全文读口 → 预览行即展示内容（有啥展示啥，
-              // 不空白）。
-              <div className="collab-inbox-detail__body">{detail.entry.preview}</div>
+              // 不空白）。marker 同上（此时它是唯一可读文本）。
+              <div className="collab-inbox-detail__body" data-transcript-selectable="message">{detail.entry.preview}</div>
             )}
             <div className="modal__actions">
               {detailError && typeof b.ReadCollabMail === "function" && (
