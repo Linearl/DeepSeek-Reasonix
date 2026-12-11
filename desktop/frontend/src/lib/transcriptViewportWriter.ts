@@ -2,6 +2,7 @@ import { noteTranscriptScrollWrite, recordTranscriptScrollDiagnostic } from "./t
 import { labFlagEnabled } from "./labFlags";
 import { SmoothTailFollower } from "./smoothTailFollow";
 import type { ScrollBounceTracer } from "./scrollBounceTrace";
+import type { TranscriptPositionTracer } from "./transcriptPositionTrace";
 import type { TranscriptWriteRequest, TranscriptWriteResult } from "./transcriptKernel";
 
 /** The only production owner allowed to mutate the native Transcript scroll
@@ -20,6 +21,10 @@ export class TranscriptViewportWriter {
   private readonly follower: SmoothTailFollower;
   private readonly smoothFollow: () => boolean;
   private readonly trace?: ScrollBounceTracer;
+  // tl2174: panorama position-change tracer (pure observation, feeds
+  // tl2131/tl2017). Consulted ONLY after a displacement already happened or a
+  // smooth animation was queued — it never alters the write path.
+  private readonly positionTrace?: TranscriptPositionTracer;
   // tl 1776: the floor this writer last aimed a tail-class write at (the
   // measured maximum at that moment). This is the streaming tail-follow race
   // witness: while output streams, the follow engine pins the floor once per
@@ -43,9 +48,10 @@ export class TranscriptViewportWriter {
   // interrupts the follower and the next delivery re-arms it.
   private tailDeliveryTop: number | null = null;
 
-  constructor(options: { smoothFollow?: () => boolean; trace?: ScrollBounceTracer; now?: () => number } = {}) {
+  constructor(options: { smoothFollow?: () => boolean; trace?: ScrollBounceTracer; positionTrace?: TranscriptPositionTracer; now?: () => number } = {}) {
     this.smoothFollow = options.smoothFollow ?? (() => labFlagEnabled("smoothScrollFollow"));
     this.trace = options.trace;
+    this.positionTrace = options.positionTrace;
     this.follower = new SmoothTailFollower({
       now: options.now,
       onTrace: (event) => {
@@ -264,6 +270,28 @@ export class TranscriptViewportWriter {
           lastTailFloor: this.tailFloor,
           intent: request.intent,
         });
+        // tl2174: the follow animation is queued toward the floor — a
+        // programmatic displacement in flight (贴底补偿族). Pure observation
+        // after the follow() call: zero write-path influence. (The
+        // smooth-follow-pending branch above stays silent by design: no NEW
+        // displacement is issued there; the outstanding animation was logged
+        // when IT started.)
+        this.positionTrace?.recordWrite({
+          source: `writer.${request.owner}`,
+          owner: request.owner,
+          session: request.session,
+          generation: request.generation,
+          intent: request.intent,
+          beforeTop: before,
+          afterTop: maximum,
+          scrollTop: before,
+          scrollHeight: element.scrollHeight,
+          clientHeight: element.clientHeight,
+          smoothEnabled: true,
+          smoothAnimating: this.follower.animating,
+          smoothTarget: this.follower.outstandingTarget,
+          outcome: "smooth-follow",
+        });
         noteTranscriptScrollWrite({
           session: request.session,
           transaction: request.transactionId,
@@ -293,6 +321,29 @@ export class TranscriptViewportWriter {
     const landed = element.scrollTop;
     const acceptedByNative = Math.abs(landed - accepted) <= 4;
     const outcome = noOp ? "no-op" : acceptedByNative ? "accepted" : "native-clamp";
+    // tl2174: an actual instant displacement just landed (no-op writes move
+    // nothing and stay silent; rejected writes never reach here). Pure
+    // observation after the assignment — restore/display-change/prepend/
+    // composer-resize/question-jump owners all surface here with their owner
+    // id as the call source (writer:restore = tl2017 winner path必覆盖).
+    if (!noOp) {
+      this.positionTrace?.recordWrite({
+        source: `writer.${request.owner}`,
+        owner: request.owner,
+        session: request.session,
+        generation: request.generation,
+        intent: request.intent,
+        beforeTop: before,
+        afterTop: landed,
+        scrollTop: landed,
+        scrollHeight: element.scrollHeight,
+        clientHeight: element.clientHeight,
+        smoothEnabled: smoothOn,
+        smoothAnimating: this.follower.animating,
+        smoothTarget: this.follower.outstandingTarget,
+        outcome,
+      });
+    }
     // tl 2131: an instant tail-class write delivers the viewport here (no-op
     // included: the viewport already sits at the aimed floor). A native clamp
     // delivers what physics allowed — the writer-owned position is the landed
