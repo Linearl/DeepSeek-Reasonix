@@ -2519,7 +2519,45 @@ type DesktopProjectFile struct {
 	// and tool-managed CRUD durable and cross-window consistent. Flat/absent
 	// data reads as an empty list — old saves never carried the key.
 	ProjectGroups []DesktopProjectGroup `json:"projectGroups,omitempty"`
-	Projects      []DesktopProject      `json:"projects"`
+	// RelocatedRoots (tl2180) is the durable old→new mapping left behind by
+	// completed RelocateProject runs. Every repair chain that still carries a
+	// stale root (a sidecar the session pass missed, a remembered workspace,
+	// another app instance started before the relocate) resolves it through
+	// this map instead of re-registering a fresh entry at the dead root — the
+	// resurrected duplicate that used to cost the project its color and split
+	// its topic ownership. Additive field: old saves read as a nil map, and
+	// entries are never pruned (one per relocate, bounded by user actions).
+	RelocatedRoots map[string]string `json:"relocatedRoots,omitempty"`
+	Projects       []DesktopProject  `json:"projects"`
+}
+
+// ResolveRelocatedRoot follows a recorded relocation chain starting at root.
+// A cycle (relocate A→B then B→A) means conflicting history: the start root is
+// returned unchanged, because redirecting through a loop would bounce
+// registrations between two dead roots. Never mutates the map.
+func (f *DesktopProjectFile) ResolveRelocatedRoot(root string) string {
+	current := root
+	for i, seen := 0, map[string]bool{}; i < len(f.RelocatedRoots)+1 && !seen[current]; i++ {
+		seen[current] = true
+		next, ok := f.RelocatedRoots[current]
+		if !ok {
+			break
+		}
+		current = next
+	}
+	return current
+}
+
+// RecordRelocatedRoot persists one completed relocation. Recording to→X after
+// X→Y history clears X's own mapping first, so moving a project back to a
+// root it once left never chains through the stale arrow (resolve must answer
+// "the project lives here now", not replay the round trip).
+func (f *DesktopProjectFile) RecordRelocatedRoot(from, to string) {
+	if f.RelocatedRoots == nil {
+		f.RelocatedRoots = map[string]string{}
+	}
+	delete(f.RelocatedRoots, to)
+	f.RelocatedRoots[from] = to
 }
 
 type SessionRuntimeIssue struct {
