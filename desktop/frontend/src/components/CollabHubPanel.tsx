@@ -100,7 +100,11 @@ export function CollabHubPanel({ inboxBindings }: { inboxBindings?: CollabInboxB
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (panelRef.current?.contains(target)) return;
-      if (target instanceof Element && target.closest(".modal-backdrop, .collab-chat-view__ctx, .channel-chat__menu")) return;
+      // tl2144 r3：划选工具条 .transcript-selection-action 加入排除——工具条
+      // portal 到 body（DOM 上在外点语义的"外部"），但语义属划选它的面板：
+      // 点工具条复制/朗读按钮若触发外点关闭，hub 连带卸载、选区丢失
+      // （tl2097 同款排除先例：菜单语义属面板不计入外部）。
+      if (target instanceof Element && target.closest(".modal-backdrop, .collab-chat-view__ctx, .channel-chat__menu, .transcript-selection-action")) return;
       setCollabHubOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {

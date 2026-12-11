@@ -31874,7 +31874,14 @@ button.statusbar__mcp:focus-visible {
 .transcript-selection-action {
   --wails-draggable: no-drag;
   position: fixed;
-  z-index: var(--z-floating-menu);
+  /* tl2144 r3：--z-floating-menu(110) → --z-popover-elevated(1303)。工具条
+     portal 到 body（TranscriptSelectionMenu createPortal），与协作中心 hub
+     overlay（遮罩 1300/面板 1301）同一根层叠上下文直接比较——110 在不透明
+     面板之下，hub 两面（信件/聊天）划选时工具条"弹出但不可见"=用户所见
+     「菜单不弹」的恒定拦截层。1303 对齐 tl2084 既定层级序（面板 1301 <
+     自家 portal 浮层 1302/1303+）与 tl1768r2/tl2097 先例层；默认视图零变化
+     （无 overlay 时工具条本就是最顶层）。 */
+  z-index: var(--z-popover-elevated);
   max-width: calc(100vw - 16px);
   padding: 4px;
   border: 1px solid var(--border);
