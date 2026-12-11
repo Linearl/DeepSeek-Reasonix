@@ -2961,7 +2961,6 @@ export interface DesktopStartupSettingsView {
   /** tl1718: composer 工具组默认折叠；默认关（off = 折叠仍只由宽度驱动，与引入前逐字节一致）。 */
   experimentalComposerToolsFold?: boolean;
   /** Task 979: capability-group disclosure layer (tasks 953/954/955 shared switch); off unless the user opts in. */
-  experimentalCapabilityGroups?: boolean;
   // tl1741x：experimentalSessionCollab 镜像字段随撤开关退役——跨会话协作
   // 常开，家族子键（hop 限/后台化/allow 门等）各自独立生效。
   /** tl1816: the task-517 master switch retired — the three task-722 sub-switch overrides below are the only surface. */

@@ -3775,32 +3775,11 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
             {/* tl1805（20261125）：restart_update 行归位回界面组「更新与反馈」卡
                 （992 裁定的渲染面补同步）——本聚合页不再承载该行；键/setter
                 零变化，testId 随行迁走（锚点跟 id 不跟卡）。 */}
-            {/* 任务 979：能力组披露+session_hub 聚合件真开关——替换 971 的
-                占位键位（954/955 已合入 149491604，占位从未挂接）。一键覆盖
-                953（use_capability 组行/组卡/体积闸/call_hint）、954（session_hub
-                L0 聚合件注册+可见面）、969（常驻目录组归属）；boot 快照，重启
-                （或新会话）生效。默认关=零行为（铁律 2），九件协作工具直挂不变。
-                tl1816：本行上移至族卡之前——能力组披露非 multi_edit 工具优化，
-                不入族卡；四条 multi_edit 行自此连排聚合一卡。 */}
-            <SettingsField testId="lab-toggle-capabilityGroups" label={labLabel("capabilityGroups", t("settings.capabilityGroups"))} hint={t("settings.capabilityGroupsHint")} icon={<Sparkles size={18} />} stacked>
-              <SettingsOptions layout="field" className="set-seg">
-                {[false, true].map((on) => (
-                  <button
-                    key={String(on)}
-                    className={`set-seg__btn${Boolean(s.experimentalCapabilityGroups) === on ? " set-seg__btn--on" : ""}`}
-                    disabled={busy}
-                    onClick={() => void apply(async () => {
-                      await app.SetExperimentalCapabilityGroups(on);
-                      setRestartNeeded(true);
-                    })}
-                  >
-                    {t(on ? "settings.capabilityGroups.on" : "settings.capabilityGroups.off")}
-                  </button>
-                ))}
-              </SettingsOptions>
-              <p className="approval-mode-hint">{t("settings.capabilityGroups.risk")}</p>
-            </SettingsField>
-            {/* tl1816：multi_edit 族卡——同一工具（multi_edit）的多项优化聚合
+            {/* tl2179：capabilityGroups 开关行随开关退役下线（实验室 UI 减法，
+                默认视图零改动原则）——能力组披露/session_hub 聚合常开，九件
+                协作工具撤出暴露面（模型唯一入口=session_hub 的九个 action），
+                设置页无键可渲染。
+                tl1816：multi_edit 族卡——同一工具（multi_edit）的多项优化聚合
                 为一张 LabSectionCard（决策模式族卡 1099 同款形态；任务书④，
                 现状同一工具四条散列占位）。纯视觉分组：各成员行仍读自己的键、
                 写自己的 setter，徽章语义不变（621 成员徽章留行、774 rail 聚合

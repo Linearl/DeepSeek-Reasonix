@@ -327,10 +327,10 @@ var labFeatureTiers = []labFeatureTier{
 	// 任务 943：multi_edit 直注独立卡（原族键第二效果拆出，可选档——550 口径：
 	// 不开启只小幅影响，multi_edit 仍可经 use_capability 调用）。
 	{"multiEditInjection", LabTierRecommended, []string{"experimental_multi_edit_injection"}, "tool-opt"},
-	// 任务 979：能力组披露 + session_hub 聚合件 + 常驻目录组归属（953/954/955
-	// 三件共用一键，config.go 用户拍板「提效类可选档」）——979 补设置页入口
-	// 自豁免表转正；工具优化聚合页成员行，重启生效（boot 快照三处门控）。
-	{"capabilityGroups", LabTierRecommended, []string{"experimental_capability_groups"}, "tool-opt"},
+	// tl2179：capabilityGroups（任务 979 入表条目）随开关退役出表——
+	// experimental_capability_groups 键消亡（宪法 D13 判据一：稳定功能→删
+	// 开关强制常开），能力组披露/session_hub 聚合/九件撤下三件全常开，无键
+	// 可渲染。
 	// tl-1218：multi_edit 三条增强（工具优化聚合页成员行，可选档，默认关
 	// 重启生效）。①错误详情增强 ②证据门连坐收窄 ③跳过失败项模式。
 	{"multiEditErrorDetail", LabTierRecommended, []string{"experimental_multi_edit_error_detail"}, "tool-opt"},
@@ -391,8 +391,9 @@ var labNonFeatureKeys = map[string]labExemptKey{
 	// experimental_compact_model（tl2002）四键自 struct 退役（tombstone 窗口
 	// 已过、保存掉行机制已验证）——豁免表条目随键消亡移除（表头口径「键消亡
 	// 后应从此清单移除」），存量手写键由 config_key_warn deprecated 清单承接。
-	// 任务 979：experimental_capability_groups 自本豁免表转正入表A（见
-	// tool-opt 段 capabilityGroups 条目）——953/954/955 设置页入口补齐。
+	// 任务 979：experimental_capability_groups 自本豁免表转正入表A——953/
+	// 954/955 设置页入口补齐。tl2179：该键随开关退役整体消亡（表A 条目同批
+	// 出表），存量手写键由 config_key_warn deprecated 清单承接。
 }
 
 // labSpecialKeys：非 experimental_ 前缀、但属于实验室特性开关键的渲染键
@@ -1040,10 +1041,8 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	// tl1544：运行中编辑历史消息回溯重发（EditAndResend 原子编排的运行中入口）。
 	// 显式渲染——同 81/123 丢档教训。
 	fmt.Fprintf(&b, "experimental_edit_resend = %v   # tl1544: RUNNING-state message edit routes through the EditAndResend atomic orchestration (stop + fork truncation + edited resend; off = running edits refused, post-turn chain unchanged)\n", c.Agent.ExperimentalEditResend)
-	// 任务 953/955：能力组披露面+组目录卡（Entry.Group 渲染 + 组卡 + route 推组、
-	// list 摘要档 30×240B + 两道体积闸、search 附组与 call_hint）。显式渲染
-	// ——同 81/123 丢档教训，omit-on-off 会在下一次渲染时把已保存的开关静默弹回。
-	fmt.Fprintf(&b, "experimental_capability_groups = %v   # task 953/955: capability group disclosure (use_capability list summary tier 30x240B + kind=group rows + volume gates, search group attribution + call_hint, route group suggestions, group cards; off = zero behaviour)\n", c.Agent.ExperimentalCapabilityGroups)
+	// tl2179：experimental_capability_groups 渲染行随撤开关退役（组披露/
+	// session_hub 聚合常开，deprecated 清单承接存量键）。
 	// tl1741：experimental_session_collab 渲染行随撤开关退役（协作工具/信件泵
 	// 无条件启用，deprecated 清单承接存量键）。
 	// Task 632: explicit render — omit-on-off would silently spring a saved-on

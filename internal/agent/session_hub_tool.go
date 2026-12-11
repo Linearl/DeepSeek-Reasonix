@@ -93,7 +93,7 @@ func (h sessionHubTool) Name() string { return "session_hub" }
 // it replaces the ≈7KB the nine scattered tools used to carry.
 func (h sessionHubTool) Description() string {
 	var b strings.Builder
-	b.WriteString("跨会话协作唯一入口（实验室能力，工具名=session_hub——架构评审修点①：避开裸 session，与解析层 session: alias 前缀冲突）：发信/通讯录/判活/读尾/建会话/投递追踪/任务卡/预算。\n")
+	b.WriteString("跨会话协作唯一入口（工具名=session_hub——架构评审修点①：避开裸 session，与解析层 session: alias 前缀冲突）：发信/通讯录/判活/读尾/建会话/投递追踪/任务卡/预算。\n")
 	b.WriteString("触发词：派单、发信、回信、回板、联系人、判活、读尾巴、建会话、任务卡。\n\n")
 	b.WriteString("动作表（action=…，只列当前可用项）：\n")
 	for _, name := range h.order {

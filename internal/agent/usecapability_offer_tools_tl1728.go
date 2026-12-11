@@ -12,8 +12,10 @@ import (
 //  1. tool.ContextualTool implementations — each turn's Schemas() call drops
 //     the tool unless its ProviderVisible(ctx) holds (background-job family,
 //     goal family, plan-mode opt-outs).
-//  2. providerSurfaceExtras (multi_edit / restart_update / session_hub) —
-//     registered and allowed only while their experiment switch is on.
+//  2. providerSurfaceExtras (multi_edit / restart_update) — registered and
+//     allowed only while their experiment switch is on. (session_hub left the
+//     family with the tl2179 switch retirement: it registers unconditionally
+//     and joins the unified provider surface as a core tool.)
 //
 // Filtering both families out of use_capability action=list as well left them
 // undiscoverable on a bare list scan even in the very turns where the model
@@ -49,10 +51,11 @@ var conditionalOfferNotes = map[string]string{
 	// Research-nudge rounds only.
 	"extend_research_budget": offerNoteResearchBudget,
 	// providerSurfaceExtras: registered and allowed only behind their own
-	// experiment switch (restart to apply).
+	// experiment switch (restart to apply). (session_hub left the map with
+	// the tl2179 switch retirement — it is an unconditional core provider
+	// tool now, so it never reaches this conditional-offer path.)
 	"multi_edit":     offerNoteMultiEdit,
 	"restart_update": offerNoteRestartUpdate,
-	"session_hub":    offerNoteSessionHub,
 }
 
 const offerNoteBackgroundJobs = "Offered only in turns whose context carries a background-job manager; absent in child agents without one." +
@@ -86,10 +89,6 @@ const offerNoteMultiEdit = "Registered and offered only while the experimental_m
 const offerNoteRestartUpdate = "Registered and offered only while the experimental_autonomous_update switch is on (restart to apply)." +
 	"｜仅在 experimental_autonomous_update 实验开关开启时注册并被 offer（重启生效）。" +
 	"｜僅在 experimental_autonomous_update 實驗開關開啟時註冊並被 offer（重啟生效）。"
-
-const offerNoteSessionHub = "Registered and offered only while the experimental_capability_groups switch is on and the collaboration surface is enabled (restart to apply)." +
-	"｜仅在 experimental_capability_groups 实验开关开启且协作面启用时注册并被 offer（重启生效）。" +
-	"｜僅在 experimental_capability_groups 實驗開關開啟且協作面啟用時註冊並被 offer（重啟生效）。"
 
 // conditionalOfferFallbackNote keeps an unannotated ContextualTool listed with
 // a truthful generic statement instead of dropping it or shipping an empty

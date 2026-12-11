@@ -79,18 +79,17 @@ func (t *UseCapabilityTool) searchCapabilities(query string, limit int) (string,
 			Arguments:    arguments,
 			score:        score,
 		}
-		// Task 953 (group surface on): attach group membership + a copyable
-		// call hint. The lookup is pure metadata against the frozen group
-		// table — no runtime objects, no per-hit catalog scans. Runs before
-		// the 955 attribution below so the mechanism-layer Group/GroupCard
-		// (key + bare card id) stay authoritative on the merged surface.
-		if t.capabilityGroups {
-			if group, ok := groupForTool(entry.Name); ok {
-				result.Group = group.Title
-				result.GroupID = "tool:group/" + group.Key
-				result.GroupCard = "inspect " + result.GroupID
-				result.CallHint = fmt.Sprintf(`{"action":"call","capability_id":%q,"arguments":{ ...the tool's own parameters... }}`, entry.ID)
-			}
+		// Task 953 (always on since tl2179 — 开关退役): attach group
+		// membership + a copyable call hint. The lookup is pure metadata
+		// against the frozen group table — no runtime objects, no per-hit
+		// catalog scans. Runs before the 955 attribution below so the
+		// mechanism-layer Group/GroupCard (key + bare card id) stay
+		// authoritative on the merged surface.
+		if group, ok := groupForTool(entry.Name); ok {
+			result.Group = group.Title
+			result.GroupID = "tool:group/" + group.Key
+			result.GroupCard = "inspect " + result.GroupID
+			result.CallHint = fmt.Sprintf(`{"action":"call","capability_id":%q,"arguments":{ ...the tool's own parameters... }}`, entry.ID)
 		}
 		// Task 955: search hits on group members carry their group
 		// attribution so a lost model can walk hit → group card → member
@@ -119,9 +118,7 @@ func (t *UseCapabilityTool) searchCapabilities(query string, limit int) (string,
 		results = results[:limit]
 	}
 	note := "Local catalog search only; no MCP process, network request, or tools/list call was made. Inspect one exact capability_id before calling when its argument contract is unfamiliar."
-	if t.capabilityGroups {
-		note += " Hits inside a capability group carry group/group_id (group card: inspect tool:group/<name>) and a copy-paste call_hint."
-	}
+	note += " Hits inside a capability group carry group/group_id (group card: inspect tool:group/<name>) and a copy-paste call_hint."
 	payload := struct {
 		Query   string                   `json:"query"`
 		Results []capabilitySearchResult `json:"results"`

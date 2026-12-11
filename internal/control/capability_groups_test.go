@@ -8,11 +8,11 @@ import (
 	"reasonix/internal/tool"
 )
 
-// TestRouteSuggestsGroupWhenSwitchOn (task 955): the controller wiring —
-// SetCapabilityGroups(true) puts group directory rows into the route catalog
-// and a trigger hit renders a group suggestion in the transient block; the
-// default off state stays byte-clean (no group id ever renders).
-func TestRouteSuggestsGroupWhenSwitchOn(t *testing.T) {
+// TestRouteSuggestsGroupAlwaysOn (task 955; tl2179 开关退役常开钉)：the route
+// catalog always carries the group directory rows — a trigger hit renders a
+// group suggestion in the transient block without any switch wiring (the
+// former SetCapabilityGroups(true) call is gone with the switch).
+func TestRouteSuggestsGroupAlwaysOn(t *testing.T) {
 	runner := &capabilityRecordingRunner{}
 	reg := tool.NewRegistry()
 	// rename_session is a session-group member (951 appendix A); registered
@@ -20,7 +20,6 @@ func TestRouteSuggestsGroupWhenSwitchOn(t *testing.T) {
 	reg.Add(capabilityTestTool{name: "rename_session"})
 
 	c := New(Options{Runner: runner, Registry: reg})
-	c.SetCapabilityGroups(true)
 	if err := c.Run(context.Background(), "帮我建个任务卡记录这次派单"); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -29,15 +28,5 @@ func TestRouteSuggestsGroupWhenSwitchOn(t *testing.T) {
 	}
 	if !strings.Contains(runner.input, "inspect") {
 		t.Fatalf("group suggestion must point at the group card inspect path:\n%s", runner.input)
-	}
-
-	// Off state (default): the same input renders no group id.
-	runnerOff := &capabilityRecordingRunner{}
-	cOff := New(Options{Runner: runnerOff, Registry: reg})
-	if err := cOff.Run(context.Background(), "帮我建个任务卡记录这次派单"); err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	if strings.Contains(runnerOff.input, "tool:group/") {
-		t.Fatalf("off state must not suggest groups:\n%s", runnerOff.input)
 	}
 }

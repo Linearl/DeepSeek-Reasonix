@@ -12,8 +12,9 @@ import (
 )
 
 // Task 953 acceptance harness: the seven guidance walkthroughs from the
-// design doc (能力架构-引导设计-20261017.md §五) plus the switch dual-state
-// contract. Scenarios 1-3 exercise the session L0 aggregate tool landed by
+// design doc (能力架构-引导设计-20261017.md §五). tl2179 开关退役：the group
+// disclosure surface is always on — the former dual-state pins collapsed to
+// single-path pins. Scenarios 1-3 exercise the session L0 aggregate tool landed by
 // task 954; what 953 owns for them is the L1 disclosure layer (the session
 // group row, its member table, and the group-card chain), so each of those
 // scenarios asserts the 953-owned precondition with a comment naming the
@@ -38,16 +39,14 @@ func groupsTestCatalog(tools map[string]string) func() capability.Catalog {
 	}
 }
 
-func newCapabilityGroupsProxy(t *testing.T, on bool, tools map[string]string) *UseCapabilityTool {
+func newCapabilityGroupsProxy(t *testing.T, tools map[string]string) *UseCapabilityTool {
 	t.Helper()
 	reg := tool.NewRegistry()
 	// An empty-but-set provider-visible set makes every fixture tool a
 	// non-core catalog entry (a nil set would mark everything visible and
 	// list would skip the whole fixture).
 	reg.SetProviderVisibleTools([]string{})
-	proxy := NewUseCapabilityTool(context.Background(), nil, nil, reg, nil, nil, groupsTestCatalog(tools))
-	proxy.capabilityGroups = on
-	return proxy
+	return NewUseCapabilityTool(context.Background(), nil, nil, reg, nil, nil, groupsTestCatalog(tools))
 }
 
 func listKindGroup(t *testing.T, proxy *UseCapabilityTool) string {
@@ -65,7 +64,7 @@ func listKindGroup(t *testing.T, proxy *UseCapabilityTool) string {
 // tool:group/session — is task 954's deliverable; 953 guarantees the target
 // of that pointer resolves.)
 func TestScenario4InspectGroupCardListsDeepMembers(t *testing.T) {
-	proxy := newCapabilityGroupsProxy(t, true, map[string]string{
+	proxy := newCapabilityGroupsProxy(t, map[string]string{
 		"rename_session":  "Rename a session by exact id. (session group) 组文档：tool:group/session",
 		"search_sessions": "Search sessions by keyword.",
 	})
@@ -96,7 +95,7 @@ func TestScenario4InspectGroupCardListsDeepMembers(t *testing.T) {
 // Scenario 5 (cross-domain discovery): list kind=group must surface the IM
 // channel group row in the fixed 组名|场景（N 深件）|入口|例 format.
 func TestScenario5ListGroupRowsIMChannel(t *testing.T) {
-	proxy := newCapabilityGroupsProxy(t, true, map[string]string{
+	proxy := newCapabilityGroupsProxy(t, map[string]string{
 		"qq":     "Send a QQ message.",
 		"feishu": "Send a Feishu message.",
 	})
@@ -116,7 +115,7 @@ func TestScenario5ListGroupRowsIMChannel(t *testing.T) {
 // Scenario 6 (lost model): search hits inside a group carry group membership,
 // the group card id, and a copy-paste call hint.
 func TestScenario6SearchHitCarriesGroupAndCallHint(t *testing.T) {
-	proxy := newCapabilityGroupsProxy(t, true, map[string]string{
+	proxy := newCapabilityGroupsProxy(t, map[string]string{
 		"qq": "Send a message through QQ.",
 	})
 	out, err := proxy.Execute(context.Background(), json.RawMessage(`{"action":"search","query":"qq","limit":5}`))
@@ -154,7 +153,7 @@ func TestScenario7ListSummaryTierAndVolumeGates(t *testing.T) {
 	for i := range 45 {
 		big[fmt.Sprintf("tool_%03d", i)] = strings.Repeat("x", 1100)
 	}
-	proxy := newCapabilityGroupsProxy(t, true, big)
+	proxy := newCapabilityGroupsProxy(t, big)
 
 	// Default = summary tier: ≤30 rows, every description ≤240B, total and
 	// next_offset present.
@@ -212,7 +211,7 @@ func TestScenario7ListSummaryTierAndVolumeGates(t *testing.T) {
 	}
 
 	// Under budget: detail=true reports total and byte volume.
-	small := newCapabilityGroupsProxy(t, true, map[string]string{"qq": "Send a QQ message."})
+	small := newCapabilityGroupsProxy(t, map[string]string{"qq": "Send a QQ message."})
 	ok, err := small.Execute(context.Background(), json.RawMessage(`{"action":"list","detail":true}`))
 	if err != nil {
 		t.Fatalf("small detail list: %v", err)
@@ -229,95 +228,39 @@ func TestScenario7ListSummaryTierAndVolumeGates(t *testing.T) {
 	}
 }
 
-// Dual-state: off must equal the pre-953 behavior on every surface the group
-// tier changes (495 口径: behavior equivalence, not byte identity of this test
-// fixture — the assertions name the exact behaviors).
-func TestCapabilityGroupsOffEqualsPre953(t *testing.T) {
-	tools := map[string]string{
-		"qq": strings.Repeat("y", 500),
-	}
-	off := newCapabilityGroupsProxy(t, false, tools)
-
-	// Off: default list is the full untruncated enumeration, no paging keys,
-	// no group rows.
-	out, err := off.Execute(context.Background(), json.RawMessage(`{"action":"list"}`))
-	if err != nil {
-		t.Fatalf("off list: %v", err)
-	}
-	if strings.Contains(out, "next_offset") || strings.Contains(out, `"groups"`) || strings.Contains(out, "refused") {
-		t.Fatalf("off list leaked group-tier keys:\n%s", out)
-	}
-	if !strings.Contains(out, strings.Repeat("y", 500)) {
-		t.Fatalf("off list truncated descriptions (must stay full):\n%s", out)
-	}
-
-	// Off: limit>8 keeps the pre-953 bound error for every action.
-	if _, err := off.Execute(context.Background(), json.RawMessage(`{"action":"list","limit":9}`)); err == nil ||
-		!strings.Contains(err.Error(), "limit must be between 1 and 8") {
-		t.Fatalf("off list limit=9 should keep the 1-8 bound, got: %v", err)
-	}
-
-	// Off: group cards are refused. Merged-surface caliber (task 955): the
-	// group mechanism owns the off-state answer and replies with its
-	// explicit "not available ... experimental_capability_groups is off"
-	// guidance instead of the pre-953 generic "unknown capability_id" —
-	// both refuse, neither leaks member content.
-	if _, err := off.Execute(context.Background(), json.RawMessage(`{"action":"inspect","capability_id":"tool:group/im"}`)); err == nil ||
-		!strings.Contains(err.Error(), "experimental_capability_groups is off") {
-		t.Fatalf("off inspect of a group id should be refused by the group mechanism, got: %v", err)
-	}
-
-	// Off: search hits carry no group fields.
-	sout, err := off.Execute(context.Background(), json.RawMessage(`{"action":"search","query":"qq","limit":5}`))
-	if err != nil {
-		t.Fatalf("off search: %v", err)
-	}
-	if strings.Contains(sout, "group_id") || strings.Contains(sout, "call_hint") {
-		t.Fatalf("off search leaked group attachments:\n%s", sout)
-	}
-
-	// Off: schema and description stay on the pre-953 surface.
-	if strings.Contains(string(off.Schema()), `"kind"`) || strings.Contains(string(off.Schema()), `"detail"`) {
-		t.Fatal("off schema advertises group-tier parameters")
-	}
-	if strings.Contains(off.Description(), "GROUP DIRECTORY") {
-		t.Fatal("off description carries the group-tier tail line")
-	}
-}
-
-// Dual-state (on): the schema and description advertise the new surface.
-func TestCapabilityGroupsOnSchemaAndDescription(t *testing.T) {
-	on := newCapabilityGroupsProxy(t, true, nil)
-	schema := string(on.Schema())
+// tl2179 常开钉：the schema and description advertise the group-tier surface
+// unconditionally (the former on-state pin; the off-state pin died with the
+// switch — 常开语义=开关常开态).
+func TestCapabilityGroupsSchemaAndDescriptionAlwaysOn(t *testing.T) {
+	proxy := newCapabilityGroupsProxy(t, nil)
+	schema := string(proxy.Schema())
 	for _, want := range []string{`"kind"`, `"offset"`, `"detail"`, `action=search`, "50"} {
 		if !strings.Contains(schema, want) {
-			t.Fatalf("on schema missing %q:\n%s", want, schema)
+			t.Fatalf("schema missing %q:\n%s", want, schema)
 		}
 	}
-	desc := on.Description()
+	desc := proxy.Description()
 	for _, want := range []string{"ACTION PARAMETERS", "TWO VOLUME GUARDS", "GROUP DIRECTORY"} {
 		if !strings.Contains(desc, want) {
-			t.Fatalf("on description missing %q", want)
+			t.Fatalf("description missing %q", want)
 		}
 	}
 }
 
-// The query-required error carries a copyable example in BOTH switch states —
-// it is the fix for the 10-17 four-strike loop, not a group feature.
+// The query-required error carries a copyable example — the fix for the
+// 10-17 four-strike loop, not a group feature.
 func TestSearchMissingQueryErrorCarriesCopyableExample(t *testing.T) {
-	for _, on := range []bool{false, true} {
-		proxy := newCapabilityGroupsProxy(t, on, nil)
-		_, err := proxy.Execute(context.Background(), json.RawMessage(`{"action":"search"}`))
-		if err == nil || !strings.Contains(err.Error(), `{"action":"search","query":"<topic keywords>","limit":5}`) {
-			t.Fatalf("groups=%v: missing-query error lacks copyable example: %v", on, err)
-		}
+	proxy := newCapabilityGroupsProxy(t, nil)
+	_, err := proxy.Execute(context.Background(), json.RawMessage(`{"action":"search"}`))
+	if err == nil || !strings.Contains(err.Error(), `{"action":"search","query":"<topic keywords>","limit":5}`) {
+		t.Fatalf("missing-query error lacks copyable example: %v", err)
 	}
 }
 
 // kind filter narrows the summary tier; unknown kinds are rejected with the
 // valid set (guidance, not silence).
 func TestListGroupKindFilter(t *testing.T) {
-	proxy := newCapabilityGroupsProxy(t, true, map[string]string{
+	proxy := newCapabilityGroupsProxy(t, map[string]string{
 		"qq":             "IM tool",
 		"rename_session": "session tool",
 	})
@@ -343,9 +286,9 @@ func TestListGroupKindFilter(t *testing.T) {
 	}
 }
 
-// On-state list widens the limit bound to 50 (search stays 1-8).
-func TestListGroupLimitWidensOnState(t *testing.T) {
-	proxy := newCapabilityGroupsProxy(t, true, map[string]string{"qq": "x"})
+// List widens the limit bound to 50 (search stays 1-8) — tl2179 常开钉.
+func TestListGroupLimitWidensAlwaysOn(t *testing.T) {
+	proxy := newCapabilityGroupsProxy(t, map[string]string{"qq": "x"})
 	if _, err := proxy.Execute(context.Background(), json.RawMessage(`{"action":"list","limit":30}`)); err != nil {
 		t.Fatalf("on list limit=30 should pass: %v", err)
 	}

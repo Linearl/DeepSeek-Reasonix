@@ -305,7 +305,10 @@ func TestBeaconBootPayloadFields(t *testing.T) {
 	if _, err := time.Parse(time.RFC3339, stamp); err != nil {
 		t.Fatalf("ts = %q is not RFC3339: %v", stamp, err)
 	}
-	allowed := map[string]bool{"event": true, "install_id": true, "version": true, "platform": true, "surface": true, "theme": true, "ts": true}
+	// tl2116（主线 589b0a0c77）加 public_ip 字段未随件进 §四 allowed 集——
+	// 主线预存红（deskroot 全量跑抓获），tl2179 随件一行收口（tl2064 theme
+	// 先例同款：deliberate 结构变更随件更新精确字段集）。
+	allowed := map[string]bool{"event": true, "install_id": true, "version": true, "platform": true, "surface": true, "theme": true, "public_ip": true, "ts": true}
 	for key := range boot {
 		if !allowed[key] {
 			t.Fatalf("boot payload carries unexpected field %q (§四 exactness)", key)

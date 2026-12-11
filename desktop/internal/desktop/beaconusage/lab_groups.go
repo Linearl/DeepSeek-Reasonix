@@ -155,7 +155,6 @@ func CountLabNonDefaultByGroup(cfg *config.Config) map[string]int {
 			cfg.ToolOptimizationsEnabled() != def.ToolOptimizationsEnabled(),
 			cfg.MultiEditInjectionEnabled() != def.MultiEditInjectionEnabled(),
 			cfg.EditEvidenceRelaxedEnabled() != def.EditEvidenceRelaxedEnabled(),
-			cfg.Agent.ExperimentalCapabilityGroups != def.Agent.ExperimentalCapabilityGroups,
 			cfg.MultiEditErrorDetailEnabled() != def.MultiEditErrorDetailEnabled(),
 			cfg.MultiEditEvidenceNarrowEnabled() != def.MultiEditEvidenceNarrowEnabled(),
 			cfg.MultiEditSkipFailedEnabled() != def.MultiEditSkipFailedEnabled(),

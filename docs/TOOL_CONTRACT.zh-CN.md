@@ -124,7 +124,9 @@ registry 中供调度，但不会展开到 top-level provider schema；模型通
 以及稳定的能力代理：
 
 `bash`, `bash_output`, `edit_file`, `kill_shell`, `read_file`, `view_image`,
-`wait`, `write_file`, `compress`（若注册），以及 `use_capability`。
+`wait`, `write_file`, `compress`（若注册），`session_hub`（跨会话协作 L0 聚合
+入口，常开——九个协作动作收拢一件；协作块随桌面/CLI 每次 boot 注册；
+tl2179 撤其实验室开关），以及 `use_capability`。
 
 可选工具（`glob`、`grep`、`ls`、`web_fetch`、MCP、skills、subagents、docs、会话历史、
 记忆写入、workflow 等）仍在 host registry 中可调度；模型通过 `use_capability` 列举、

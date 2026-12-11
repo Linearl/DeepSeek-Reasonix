@@ -34,11 +34,6 @@ type CatalogOptions struct {
 	// the use_capability proxy: they are absent from Tools (never registered)
 	// yet must stay routable after the server turns ready.
 	ProxyTools map[string][]plugin.CachedTool // server → tools
-	// CapabilityGroups (task 955) enables the group disclosure layer: builtin
-	// tool entries get their Entry.Group tag and the 8 group directory rows
-	// join the catalog. Off (default) = no tags, no group entries, zero
-	// behaviour. Pure metadata — no group lifecycle or per-group switch.
-	CapabilityGroups bool
 }
 
 // LoadCachedToolsForSpecs loads the persisted MCP schema caches for the given
@@ -82,9 +77,31 @@ func LoadCachedToolsForSpecs(specs []plugin.Spec, profile plugin.HostProfile) (m
 
 // BuildCatalog assembles the unified capability directory. Every execution
 // shares one catalog; task risk never changes skill visibility or tool sets.
+//
+// tl2179 开关退役（宪法 D13 判据一）：the group disclosure layer (tags + the
+// 8 group directory rows) is always on, and the FrontedTools withdrawal set
+// is always applied — the former experimental_capability_groups gate is gone.
 func BuildCatalog(opts CatalogOptions) Catalog {
 	var entries []Entry
 	toolEntries := ToolEntries(opts.Tools)
+	// Fronted tools (the nine collaboration tools behind session_hub) stay
+	// registered in the tool registry but never join the catalog — the hub's
+	// action enum is their only model-visible face. Filtering here is the
+	// single withdrawal point: list/search/route/inspect all render from this
+	// catalog, while registry resolution (use_capability tool:<name> calls and
+	// session_hub delegation) is untouched. Skill requires-resolution gets the
+	// RAW opts.Tools below, so a future `requires: tool:<fronted>` dependency
+	// would still resolve against the live registry.
+	if fronted := FrontedTools(); len(fronted) > 0 {
+		kept := toolEntries[:0:0]
+		for _, e := range toolEntries {
+			if e.Kind == KindTool && fronted[e.Name] {
+				continue
+			}
+			kept = append(kept, e)
+		}
+		toolEntries = kept
+	}
 	for i := range toolEntries {
 		if toolEntries[i].Kind != KindMCPTool {
 			continue
@@ -98,34 +115,30 @@ func BuildCatalog(opts CatalogOptions) Catalog {
 			toolEntries[i].FailureReason = opts.Failed[name]
 		}
 	}
-	if opts.CapabilityGroups {
-		// Task 955: tag builtin tool entries with their pure-metadata group
-		// and join the 8 group directory rows. Registration validation is
-		// structural — group rows and tags are derived from the live tool
-		// set, so a suggestion can never reference an unregistered group.
-		// Tagging runs before the entries copy below (append copies values).
-		groupOf := toolGroupIndex()
-		for i := range toolEntries {
-			if toolEntries[i].Kind != KindTool {
-				continue
-			}
-			if name, ok := groupOf[toolEntries[i].Name]; ok {
-				toolEntries[i].Group = name
-			}
+	// Task 955 (always on since tl2179): tag builtin tool entries with their
+	// pure-metadata group and join the 8 group directory rows. Registration
+	// validation is structural — group rows and tags are derived from the
+	// live tool set, so a suggestion can never reference an unregistered
+	// group. Tagging runs before the entries copy below (append copies).
+	groupOf := toolGroupIndex()
+	for i := range toolEntries {
+		if toolEntries[i].Kind != KindTool {
+			continue
+		}
+		if name, ok := groupOf[toolEntries[i].Name]; ok {
+			toolEntries[i].Group = name
 		}
 	}
 	entries = append(entries, toolEntries...)
 	entries = append(entries, SkillEntriesForCatalog(opts.Skills, opts.Tools)...)
 	entries = append(entries, MCPServerEntries(opts)...)
-	if opts.CapabilityGroups {
-		registered := make(map[string]bool, len(toolEntries))
-		for _, e := range toolEntries {
-			if e.Kind == KindTool {
-				registered[e.Name] = true
-			}
+	registered := make(map[string]bool, len(toolEntries))
+	for _, e := range toolEntries {
+		if e.Kind == KindTool {
+			registered[e.Name] = true
 		}
-		entries = append(entries, BuildGroupEntries(registered)...)
 	}
+	entries = append(entries, BuildGroupEntries(registered)...)
 
 	// Deduplicate by ID, preferring ready over configured.
 	byID := map[string]Entry{}

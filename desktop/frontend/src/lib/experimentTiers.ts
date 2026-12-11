@@ -152,7 +152,6 @@ export type TierFeatureId =
   // 任务 979: 能力组披露+session_hub 聚合件+常驻目录组归属（953/954/955
   // 共用一键，默认关=零行为，用户拍板提效类可选档）。toolOptimizations
   // 聚合页成员行。
-  | "capabilityGroups"
   // tl-1218: multi_edit 三条增强（①错误详情增强 ②证据门连坐收窄 ③跳过
   // 失败项模式——三个独立开关，默认关重启生效）。toolOptimizations 聚合页
   // 成员行（与 multi_edit 直注成组成员行）。
@@ -462,7 +461,8 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   // tl1265 第2轮（2026-11-13 拍板 dec-73872eee136e22de）：未稳定→可选——
   // 四采样点 ≥21 天持续开启零报障，正面使用实例 tl1536（二维码分享）。
   localServer: "optional",
-  // ── tool-opt（工具优化，3 项；任务 943 拆分 + 979 capabilityGroups）──
+  // ── tool-opt（工具优化，2 项；任务 943 拆分；tl2179：979 capabilityGroups
+  // 随开关退役出表，能力组披露/session_hub 聚合常开）──
   // 任务 783④：编辑读回（readBack）随 22.5 交付转正——未稳定→推荐
   // （Go 渲染表同步升档，562 两侧一致断言守护）。任务 943：本 id 收窄
   // 为 readBack 面（含 789 证据门联动成员）。
@@ -471,7 +471,6 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   multiEditInjection: "recommended",
   // 任务 979：能力组披露+session_hub 聚合件（953/954/955 共用一键）。
   // tl1487 七组②：可选→推荐。默认关=零行为（铁律 2）不变，重启生效。
-  capabilityGroups: "recommended",
   // tl-1218：multi_edit 三条增强（①错误详情增强 ②证据门连坐收窄 ③跳过
   // 失败项模式）。tl1487 七组②：可选→推荐。默认关=与基线逐字节一致
   // （铁律 2），重启生效。

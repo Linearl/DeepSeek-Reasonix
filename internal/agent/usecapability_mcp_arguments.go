@@ -29,7 +29,7 @@ type useCapabilityArgs struct {
 	Query         string   `json:"query"`
 	Limit         int      `json:"limit"`
 	// Task 953 list v2 parameters (advertised in the schema only while
-	// experimental_capability_groups is on; ignored when off).
+	// the group disclosure layer is on — always, since tl2179 开关退役).
 	Kind      string          `json:"kind"`
 	Offset    int             `json:"offset"`
 	Detail    bool            `json:"detail"`
@@ -548,10 +548,9 @@ func parseUseCapabilityArgs(raw json.RawMessage) (useCapabilityArgs, string, str
 			args.controlOnlyID = false
 		}
 	}
-	// The 1-8 upper bound is enforced at resolve time (ResolveCall) where the
-	// experimental_capability_groups flag is reachable: search keeps 1-8; list
-	// with the group surface on accepts up to 50. Parse keeps only the sign
-	// check so one flat parser serves both tiers.
+	// The upper bound is enforced at resolve time (ResolveCall): search keeps
+	// 1-8; list accepts up to 50. Parse keeps only the sign check so one flat
+	// parser serves both actions.
 	if args.Limit < 0 {
 		return args, "", "", fmt.Errorf("limit must be between 1 and 8 when provided")
 	}

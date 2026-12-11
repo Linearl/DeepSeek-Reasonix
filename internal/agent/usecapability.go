@@ -57,13 +57,6 @@ type UseCapabilityTool struct {
 	// state is session-shared connection observation when built via
 	// MCPCapabilityRuntime; nil falls back to a private map for tests.
 	state *mcpProxySharedState
-	// capabilityGroups gates the task-953 L0/L1 group disclosure surface
-	// (shared experimental_capability_groups switch with 954/955, default
-	// off): list switches to the 30×240B summary tier with kind=group rows
-	// and the two volume gates; search attaches group membership + call
-	// hints; inspect resolves tool:group/<key> cards. Off = the pre-953
-	// list/search/inspect behavior and schema, byte for byte.
-	capabilityGroups bool
 }
 
 // NewUseCapabilityTool builds a standalone capability proxy (tests and simple
@@ -102,7 +95,6 @@ func (t *UseCapabilityTool) CloneForAgent(ledger *capability.Ledger, audit *capa
 		audit:            audit,
 		catalog:          t.catalog,
 		state:            state,
-		capabilityGroups: t.capabilityGroups,
 	}
 	return clone
 }
@@ -111,14 +103,11 @@ func (*UseCapabilityTool) Name() string { return tool.HostUseCapability }
 
 func (t *UseCapabilityTool) Description() string {
 	base := "Fixed-schema capability proxy. Prefer search(query, limit<=8), then inspect one exact capability, then call it. list is a compact diagnostic inventory only. Supports stable ids such as tool:grep, skill:review, mcp-tool:server/tool, task:subagent, workflow:name, and web:/lsp:/session:/memory: namespaces. memory:remember saves facts (description+body required; activation=\"relevant\" on create; omit activation on update; \"pinned\" only if user asks); memory:forget(name); tool:memory(operation=search|read|list). decline records a reason for a prefer capability. Independent list/search/inspect calls are read-only and may be issued together. Calls keep the provider-visible schema fixed; real writers still pass permission, plan mode, sandbox, write-path, and workspace-lease checks. ARGUMENT PACKING (common mistake): action and capability_id are TOP-LEVEL parameters of this tool. For action=call, the `arguments` value must be the TARGET TOOL'S OWN argument object exactly (e.g. {\"description\":..., \"body\":...} for memory:remember) — never wrap another {arguments:..., capability_id:...} envelope inside it. Error self-diagnosis: \"capability_id is required\" means the top-level capability_id was missing; \"argument validation failed for <tool>: required ...\" means the arguments value is not the target tool's own parameter object (check for a double-wrapped envelope)."
-	if t == nil || !t.capabilityGroups {
-		return base
-	}
-	// Task 953 (experimental_capability_groups on): three targeted
-	// enhancements on top of the proven base text — (1) per-action parameter
-	// contracts, (2) the two volume gates declared up front so a refusal
-	// reads as a guardrail not a fault, (3) the group-directory pointer as
-	// the fixed next-step line. Off = the base text above, byte for byte.
+	// Task 953 enhancements (always on since tl2179 — 开关退役): three
+	// targeted additions on top of the proven base text — (1) per-action
+	// parameter contracts, (2) the two volume gates declared up front so a
+	// refusal reads as a guardrail not a fault, (3) the group-directory
+	// pointer as the fixed next-step line.
 	return base +
 		" ACTION PARAMETERS: list — kind? (skill|tool|source|session|mcp|group), limit? (default 30, max 50), offset?; the default is the SUMMARY tier (30 rows x 240B descriptions) — do NOT use list to pull full descriptions, inspect one exact id for those. search — query is REQUIRED (example: {\"action\":\"search\",\"query\":\"<topic keywords>\",\"limit\":5}); limit 1-8. inspect — capability_id required; group docs use tool:group/<group>." +
 		" TWO VOLUME GUARDS: before a list detail=true full dump the host reports total entries and bytes; if the dump would exceed the injection budget the call is refused with pagination guidance — that is a guardrail working, not a failure." +
@@ -196,10 +185,8 @@ func appendSelfHealNote(result string, resolved tool.ResolvedCall) string {
 
 // Schema is stable within a session — it must not change across turns or when
 // MCP connects. capability_id is optional only for action=list; inspect/call/
-// decline still require it at resolve time. With experimental_capability_groups
-// on (task 953), the schema additionally advertises the list v2 parameters
-// (kind/limit/offset/detail); the flag is boot-time config, so the schema is
-// still constant across every turn of one session.
+// decline still require it at resolve time. Since tl2179 (开关退役) the schema
+// always advertises the list v2 parameters (kind/limit/offset/detail).
 func (t *UseCapabilityTool) Schema() json.RawMessage {
 	// Task 953: query's required-for-search contract cannot be expressed in
 	// this JSON Schema (one flat schema serves five actions; a conditional
@@ -208,25 +195,9 @@ func (t *UseCapabilityTool) Schema() json.RawMessage {
 	// property description AND the resolve-time error carries a copyable
 	// example (tl951 落地建议 #1 的定案落法). This wording fix is a bug fix
 	// (the 10-17 four-strike query-less search loop), not a group-surface
-	// feature: it ships in both switch states. Inner quotes are JSON-escaped
-	// because the description is spliced into the schema literal below.
+	// feature. Inner quotes are JSON-escaped because the description is
+	// spliced into the schema literal below.
 	queryDesc := `REQUIRED for action=search (a search without it fails). Example: {\"action\":\"search\",\"query\":\"<topic keywords>\",\"limit\":5}. Local catalog only; no process or network is started.`
-	if t == nil || !t.capabilityGroups {
-		return json.RawMessage(`{
-		"type":"object",
-		"properties":{
-			"action":{"type":"string","enum":["list","search","inspect","call","decline"],"description":"Use search for discovery, inspect one exact result, then call. list is diagnostic only."},
-			"capability_id":{"type":"string","description":"Capability id such as skill:review, mcp-server:github, or mcp-tool:github/search_issues. Not required for action=list."},
-			"capability_ids":{"type":"array","items":{"type":"string"},"description":"Fork: action=decline only. Decline several capabilities in one call instead of one call per id."},
-			"query":{"type":"string","description":"` + queryDesc + `"},
-			"limit":{"type":"integer","minimum":1,"maximum":8,"default":5,"description":"Maximum search results; defaults to 5."},
-			"arguments":{"type":"object","description":"For action=call: the TARGET TOOL'S OWN argument object, passed through unchanged (e.g. {\"description\":..., \"body\":...} for memory:remember). Do NOT wrap capability_id, action, or another arguments envelope inside it — those are top-level parameters of this tool, not part of the target arguments."},
-			"reason":{"type":"string","description":"Required non-empty reason when action=decline"}
-		},
-		"required":["action"],
-		"additionalProperties":false
-	}`)
-	}
 	return json.RawMessage(`{
 		"type":"object",
 		"properties":{
@@ -254,11 +225,10 @@ func (t *UseCapabilityTool) ResolveCall(ctx context.Context, args json.RawMessag
 		return tool.ResolvedCall{}, &capabilityInputError{err}
 	}
 	// Task 953: the limit upper bound moved from parse to here so the list
-	// tier can widen it to 50 while the group surface is on. Off state keeps
-	// the pre-953 1-8 bound for every action (behavior equivalence); on state
-	// keeps 1-8 for search (enforced in resolveDiscovery) and allows list up
-	// to listMaxLimit (also enforced there).
-	if p.Limit > 8 && (!t.capabilityGroups || action != "list") {
+	// tier can widen it to 50 (always on since tl2179 — 开关退役): search
+	// keeps 1-8 (enforced in resolveDiscovery) and list allows up to
+	// listMaxLimit (also enforced there).
+	if p.Limit > 8 && action != "list" {
 		return tool.ResolvedCall{}, capabilityInputErrorf("limit must be between 1 and 8 when provided")
 	}
 	// Task 975: a capability_id cleaned of embedded control characters is a

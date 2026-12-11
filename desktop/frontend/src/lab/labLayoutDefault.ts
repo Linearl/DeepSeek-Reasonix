@@ -776,14 +776,14 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
         // 任务 992（用户 1018 21:34 拍板）：工具优化整体合并到基础设施组（原独立
         // tool-opt 组退役，labGroup.toolOpt 不再引用）；restartUpdate 归位回界面组
         // updateFeedback 卡（971 迁入撤销，onKeys/members 同步回迁）；宽松模式升可选。
-        // 卡灯三键（readBack/直注/能力组），restartUpdate 不再入灯。
-        // tl1487 七组②：工具优化五项全部可选→推荐（用户 20261107 八组清单）。
+        // 卡灯两键（readBack/直注）——tl2179：能力组行随开关退役出卡，
+        // restartUpdate 不再入灯。
+        // tl1487 七组②：工具优化成员可选→推荐（用户 20261107 八组清单）。
         // tl2069b：multi_edit 优化组头键（查询「multi_edit」id 归一化无下划线
         // 不中，组头键登记后落本卡——调研清单 #42）。
-        { id: "toolOptimizations", labelKey: "settings.toolOptHub", searchKeys: ["settings.lab.family.multiEdit"], tier: "recommended", onKeys: ["experimentalToolOptimizations", "experimentalMultiEditInjection", "experimentalCapabilityGroups"], members: [
+        { id: "toolOptimizations", labelKey: "settings.toolOptHub", searchKeys: ["settings.lab.family.multiEdit"], tier: "recommended", onKeys: ["experimentalToolOptimizations", "experimentalMultiEditInjection"], members: [
           { id: "editEvidenceRelaxed", labelKey: "settings.editEvidenceRelaxed", tier: "recommended" },
           { id: "multiEditInjection", labelKey: "settings.multiEditInjection", tier: "recommended" },
-          { id: "capabilityGroups", labelKey: "settings.capabilityGroups", tier: "recommended" },
           // tl-1218：multi_edit 三条增强（各自独立开关，默认关重启生效）。
           { id: "multiEditErrorDetail", labelKey: "settings.multiEditErrorDetail", tier: "recommended" },
           { id: "multiEditEvidenceNarrow", labelKey: "settings.multiEditEvidenceNarrow", tier: "recommended" },

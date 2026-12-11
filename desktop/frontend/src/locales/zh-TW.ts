@@ -2233,11 +2233,6 @@ export const zhTW: Record<DictKey, string> = {
   // 錨點不變），effect/pending/notice/scope 四鍵退役。
   "settings.toolOptHub": "工具最佳化（工具表開關）",
   "settings.toolOptHub.warning": "⚠️ 本頁開關影響模型可用的工具清單：改動有兩個生效點——新會話立即生效，當前對話在會話恢復重啟後按新工具表運行（壓縮 /compact 只重建對話前綴、不重建工具表，不是生效點）。生效時工具清單會實際增減，正在進行的工作若依賴被關閉的工具可能中斷，請避免在任務中途切換；重啟會話前，當前對話保持原工具清單——新開的工具不可用、已關的工具仍可被調用。換裝通知：工具表按新設定更新後的首個請求會注入一行提示，點名被移除或新增的工具。適用範圍：本頁僅收純 schema 影響的開關（只改工具清單本身），帶執行時狀態的開關按各自語義生效、不在此列。",
-  "settings.capabilityGroups": "能力組披露與 session_hub 聚合",
-  "settings.capabilityGroupsHint": "能力組披露 + session_hub 聚合（三件能力共用一鍵）：開啟後 use_capability 的 list/search 帶能力組行與組卡（體積閘控總量）、註冊跨會話協作聚合工具 session_hub（發信/通訊錄/判活/讀尾/建會話/投遞追蹤/任務卡/預算的統一入口，九件協作工具仍可單獨調用）、常駐能力目錄按組歸屬渲染。預設關閉 = 以上全部不註冊不披露，行為與開啟前逐位元組一致。重啟（或新會話）生效。",
-  "settings.capabilityGroups.on": "開啟",
-  "settings.capabilityGroups.off": "關閉",
-  "settings.capabilityGroups.risk": "提示：需先開啟「跨會話協作」session_hub 才註冊（協作關閉時本開關對 session_hub 那一半不生效，組披露照常）；session_hub 進入模型可見工具清單，影響與上方工具表開關同一套生效機制。",
   "settings.stagingDir": "快速切換暫存目錄",
   "settings.stagingDirHint": "「重啟並更新」從該目錄讀取暫存的四件套（reasonix-desktop.exe / reasonix-cli.exe / reasonix-update-helper.exe / version.txt）。留空 = 預設安裝目錄下的 staging；目錄不存在時重啟並更新會明確報錯並顯示路徑。",
   "settings.stagingDirReset": "復位",

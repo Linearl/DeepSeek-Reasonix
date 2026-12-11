@@ -796,8 +796,9 @@ groups:
       # （本文件随 1005 一并补同步——卡灯三键，restartUpdate 不再入灯/入卡）。
       # 任务 783④：编辑读回（readBack）随 22.5 交付转正——未稳定→推荐。
       # 任务 943：本卡只管 readBack 面（789 证据门联动成员行随卡）。
-      # 任务 979：capabilityGroups（能力组披露+session_hub 聚合件，953/954/955
-      # 共用一键）成员行入卡，卡灯第三键。
+      # tl2179：capabilityGroups 成员行（任务 979 入卡，卡灯第三键）随开关
+      # 退役下线——experimental_capability_groups 键消亡，能力组披露/
+      # session_hub 聚合常开，无键可登记。
       - id: toolOptimizations
         labelKey: settings.toolOptHub
         # tl2069b：multi_edit 优化组头键（查询「multi_edit」id 归一化无下划线
@@ -805,10 +806,9 @@ groups:
         searchKeys:
           - settings.lab.family.multiEdit
         tier: recommended
-        onKeys: [experimentalToolOptimizations, experimentalMultiEditInjection, experimentalCapabilityGroups]
-        # tl1487 七组②：工具优化五项（编辑证据门宽松/multi_edit 直注、能力组
-        # 披露与 session_hub 聚合、multi_edit 错误详情、证据门连坐收窄、跳过
-        # 失败项）全部可选→推荐（用户 20261107 八组清单）。
+        onKeys: [experimentalToolOptimizations, experimentalMultiEditInjection]
+        # tl1487 七组②：工具优化成员可选→推荐（用户 20261107 八组清单）；
+        # tl2179 能力组披露行随开关退役出卡。
         members:
           # 任务 789/992：编辑证据门宽松模式。
           - id: editEvidenceRelaxed
@@ -817,11 +817,6 @@ groups:
           # 任务 943：multi_edit 直注（原族卡第二效果拆出）。
           - id: multiEditInjection
             labelKey: settings.multiEditInjection
-            tier: recommended
-          # 任务 979：能力组披露+session_hub 聚合件（953/954/955 共用一键，
-          # 默认关=零行为，重启生效）。
-          - id: capabilityGroups
-            labelKey: settings.capabilityGroups
             tier: recommended
           # tl-1218：multi_edit 三条增强（各自独立开关，默认关重启生效）。
           - id: multiEditErrorDetail

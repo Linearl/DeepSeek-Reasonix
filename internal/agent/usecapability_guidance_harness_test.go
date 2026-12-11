@@ -26,13 +26,16 @@ import (
 // guidanceFrontend builds a frontend whose registry holds a plausible live
 // session surface: a few session-group members, the IM tools, one inbox
 // tool — enough to walk every scenario without booting the world.
-func guidanceFrontend(t *testing.T, groupsOn bool) *UseCapabilityTool {
+// tl2179：session_hub stub 入 fixture——954 后真实 boot 恒注册 L0 聚合件，
+// fixture 镜像现实（组卡入口行才能渲染 session_hub，场景3 的应走路径成立）。
+func guidanceFrontend(t *testing.T) *UseCapabilityTool {
 	t.Helper()
 	return groupTestFrontend(t, []string{
 		"rename_session", "search_sessions", "get_task_card",
 		"qq", "weixin", "channel_send",
 		"mailbox", "decision_pattern_solidify",
-	}, groupsOn)
+		"session_hub",
+	})
 }
 
 func guidanceExecute(t *testing.T, f *UseCapabilityTool, args string) string {
@@ -47,7 +50,7 @@ func guidanceExecute(t *testing.T, f *UseCapabilityTool, args string) string {
 // TestGuidanceSevenScenarios is the acceptance harness: one subtest per
 // scenario of §五.
 func TestGuidanceSevenScenarios(t *testing.T) {
-	on := guidanceFrontend(t, true)
+	on := guidanceFrontend(t)
 
 	t.Run("场景1_给合并线发消息_路由推组", func(t *testing.T) {
 		// 应走路径：route 命中 session 组触发词 → 推组（954 落地后直达
@@ -100,9 +103,6 @@ func TestGuidanceSevenScenarios(t *testing.T) {
 		for _, m := range payload.Members {
 			if m.ID == "tool:rename_session" {
 				found = true
-				if !m.Registered {
-					t.Fatal("rename_session is registered in this session — card must mark it registered so the model may inspect it")
-				}
 			}
 		}
 		if !found {
@@ -180,40 +180,4 @@ func TestGuidanceSevenScenarios(t *testing.T) {
 			t.Fatalf("group rows = %d, want exactly 9", groupRows)
 		}
 	})
-}
-
-// TestGuidanceSevenScenariosOffState: the same seven walks with the switch
-// off — no group surface anywhere, and every miss is an explicit error, never
-// a ghost render (幽灵根治的开关关态面).
-func TestGuidanceSevenScenariosOffState(t *testing.T) {
-	off := guidanceFrontend(t, false)
-
-	// S1/S3: route renders no group id.
-	cat := off.currentCatalog()
-	block := capability.RenderTransientBlock(capability.Route("帮我给合并线发消息同步一下进展", cat.Entries))
-	if strings.Contains(block, "tool:group/") {
-		t.Errorf("S1 off: route must not suggest groups:\n%s", block)
-	}
-
-	// S4/S5: inspect of a group id fails with the switch named — not a ghost
-	// card, not a bare unknown-id.
-	_, err := off.Execute(context.Background(), json.RawMessage(`{"action":"inspect","capability_id":"tool:group/session"}`))
-	if err == nil {
-		t.Fatal("S4 off: inspect of a group id must fail")
-	}
-	if !strings.Contains(err.Error(), "experimental_capability_groups") {
-		t.Errorf("S4 off: error must name the off switch: %v", err)
-	}
-
-	// S5/S7: list carries no group rows and no member tags.
-	out := guidanceExecute(t, off, `{"action":"list"}`)
-	if strings.Contains(out, `"kind": "group"`) || strings.Contains(out, `"group":`) {
-		t.Errorf("S5 off: list must carry no group surface:\n%s", out)
-	}
-
-	// S6: search carries no attribution.
-	out = guidanceExecute(t, off, `{"action":"search","query":"QQ 消息"}`)
-	if strings.Contains(out, `"group_card"`) {
-		t.Errorf("S6 off: search must carry no attribution:\n%s", out)
-	}
 }

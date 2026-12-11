@@ -498,8 +498,6 @@ func (a *App) Settings() SettingsView {
 		StandardContinuation: cfg.Agent.StandardContinuation,
 		// tl 1105: 中断自动续轮 readback.
 		InterruptedAutoResume: cfg.Agent.InterruptedAutoResume,
-		// Task 979: capability-group disclosure lab switch readback (953/954/955 shared).
-		ExperimentalCapabilityGroups: cfg.Agent.ExperimentalCapabilityGroups,
 		// tl1816: master-switch readback retired — the three sub-switch readbacks
 		// below are the only surface (load materializes every nil).
 		// Task 722: sub-switch override readback (nil stays nil = absent).

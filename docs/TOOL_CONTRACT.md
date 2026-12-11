@@ -184,7 +184,10 @@ Every task starts with the same lean provider-visible core: direct
 coding tools, background-shell lifecycle tools, and the stable capability proxy:
 
 `bash`, `bash_output`, `edit_file`, `kill_shell`, `read_file`, `view_image`,
-`wait`, `write_file`, `compress` (when registered), and `use_capability`.
+`wait`, `write_file`, `compress` (when registered), `session_hub` (the
+always-on cross-session collaboration aggregation entry — nine collab actions
+behind one tool; registered whenever the collaboration block runs, which is
+every desktop/CLI boot; tl2179 retired its lab switch), and `use_capability`.
 
 Optional tools (`glob`, `grep`, `ls`, `web_fetch`, MCP, skills, subagents, docs,
 session history, memory mutation, workflow, and so on) remain in the host

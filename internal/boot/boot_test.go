@@ -2330,6 +2330,9 @@ func unifiedBootToolNames() []string {
 		"edit_file",
 		"kill_shell",
 		"read_file",
+		// tl2179：session_hub 随开关退役常驻 provider 可见面（CoreProviderToolNames
+		// 收编，unconditional 注册）——契约名单随件同步（红线=DeepEqual 差集）。
+		"session_hub",
 		"todo_write",
 		"update_goal",
 		"use_capability",
