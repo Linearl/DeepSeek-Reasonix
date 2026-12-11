@@ -854,6 +854,17 @@ func applySessionEventWireRecord(ctx context.Context, path string, rec sessionEv
 // with damaged=true — identical semantics to a full replay over the same
 // bytes — but the caller must not cache a damaged extension.
 func replaySessionEventLogTailWithContext(ctx context.Context, path string, from int64, base sessionEventReplay, limits sessionReplayLimits, hasher *sessionTranscriptHasher) (sessionEventReplay, error) {
+	// tl2176 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// log path itself (tl1999 #342 / tl2021 #348-351 / tl2052 #353-354 same
+	// recipe) ahead of the os.Open sink below. The tail replay is only ever
+	// entered with a log path a prior full replay already resolved
+	// (absolute, cleaned upstream); a traversal-shaped path returns the same
+	// hard-error shape as any unreadable log, and the prefix-cache caller
+	// takes its honest miss into the full replay — behaviorally a no-op on
+	// every reachable real input.
+	if strings.Contains(path, "..") {
+		return sessionEventReplay{}, fmt.Errorf("session event log %s: tail replay refuses a traversal-shaped path", path)
+	}
 	limits = limitsForSessionLog(path, limits)
 	if err := ctx.Err(); err != nil {
 		return sessionEventReplay{}, err
@@ -947,6 +958,15 @@ func cloneSessionEventReplay(base sessionEventReplay) sessionEventReplay {
 // lets a cache guard answer "are these still the bytes I saw" without
 // re-decoding the log.
 func readSessionEventLogBytesAt(logPath string, buf []byte) (int, error) {
+	// tl2176 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// log path itself (tl1999 #342 / tl2021 #348-351 same recipe) ahead of
+	// the os.Open sink below. Both callers (prefix-cache Put and the head
+	// probe) turn a read error into their honest refusal/miss — the full
+	// replay owns the salvage semantics — so the guard is behaviorally a
+	// no-op on every reachable real input.
+	if strings.Contains(logPath, "..") {
+		return 0, fmt.Errorf("session event log %s: refuses a traversal-shaped path", logPath)
+	}
 	f, err := os.Open(logPath)
 	if err != nil {
 		return 0, err
