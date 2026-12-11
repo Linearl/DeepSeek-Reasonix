@@ -236,8 +236,7 @@ func TestCapabilityGroupsSchemaAndDescriptionAlwaysOn(t *testing.T) {
 	schema := string(proxy.Schema())
 	for _, want := range []string{`"kind"`, `"offset"`, `"detail"`, `action=search`, "50"} {
 		if !strings.Contains(schema, want) {
-			t.Fatalf("schema missing %q:
-%s", want, schema)
+			t.Fatalf("schema missing %q:\n%s", want, schema)
 		}
 	}
 	desc := proxy.Description()
