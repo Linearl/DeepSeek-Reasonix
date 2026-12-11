@@ -50,6 +50,9 @@ type HeartbeatTaskView struct {
 	// MaxRuns caps the number of runs (task 327); 0 = unlimited (default),
 	// 1 = single run. Writable through heartbeat_task_upsert.
 	MaxRuns int `json:"maxRuns,omitempty"`
+	// Priority (tl2172): user-set display label "P0".."P3"; empty defaults to
+	// P2. Display/filter/sort only — it never changes when a task runs.
+	Priority string `json:"priority,omitempty"`
 	// TopicID (tl 1059): writable on CREATE only — an explicit binding to an
 	// existing conversation the first run must use instead of creating one.
 	// Engine-owned read-only state afterwards; updates that write it are
@@ -97,6 +100,9 @@ type HeartbeatTaskPatch struct {
 	NewConversationEachRun *bool
 	ReuseSession           *bool
 	MaxRuns                *int
+	// Priority (tl2172): "P0".."P3" or "" (= default P2). Validated by the
+	// engine's ValidateTaskEdit like every other string field.
+	Priority string
 	// TopicID (tl 1059): create-only explicit conversation binding. The tool
 	// layer decodes it; the desktop adapter enforces create-vs-update and
 	// existence semantics.
@@ -209,6 +215,7 @@ const heartbeatContractDoc = `Field contract (authoritative):
 - notifyChannels: boolean; true forwards the run's output to connected bot channels. Omit/false = no forwarding.
 - newConversationEachRun: boolean; true creates a fresh topic per run (topicId then always points at the latest conversation).
 - maxRuns: integer budget on how many times the task may run (task 327). 0/omitted = unlimited (today's repeating behavior); 1 = single run; N = stop after N. Counting is per trigger — a failed attempt spends a unit too, so a bounded task always stops — while a skipped tick (not due, lease held, busy conversation) spends nothing. Reaching the budget flips enabled to false and the task shows runsUsed == maxRuns; re-enabling it (heartbeat_task_enable or upsert with enabled=true) resets runsUsed to zero, so each re-enable grants a fresh budget of maxRuns. runsUsed itself is engine-owned and rejected on write.
+- priority: optional display label "P0" (highest) .. "P3" (lowest); empty/omitted defaults to P2. It feeds the automation panel's badge, filter and sort only — it never changes when a task runs. Invalid values ("P4", "high", "p1") are rejected, not silently normalized.
 - reuseSession: boolean; true resumes the conversation bound at topicId — each run appends the prompt there (context stays continuous, no new session per run). The first run creates and binds the topic unless an explicit topicId binding exists (then that conversation is used from the very first run). A run whose target conversation is busy (a turn is running) is skipped and retried next tick, never injected mid-turn. Takes precedence over newConversationEachRun.
 - topicId (tl 1059, create-only): optional id of an EXISTING conversation to bind a NEW task to; the first run injects the prompt there instead of creating a session ("explicit binding beats first-run binding"). Must reference a conversation that exists (checked against the session directory) and must not be combined with newConversationEachRun (per-run-fresh conversations have no fixed binding). After creation the field is engine-owned: updates that write topicId are rejected — the scheduler maintains the binding, and a mid-life re-bind would race in-flight runs and break the resume-mode context promise.
 - provider/model: optional per-run model override; accepts "provider/model", a provider name, or a bare model name. Both empty keeps the topic's current model.
@@ -276,6 +283,7 @@ func (heartbeatTaskUpsert) Schema() json.RawMessage {
   "reuseSession":{"type":"boolean"},
   "topicId":{"type":"string","description":"Create-only: bind the NEW task to an existing conversation; the first run injects the prompt there. Must exist; cannot be combined with newConversationEachRun. Rejected on updates (binding is engine-owned after creation)."},
   "maxRuns":{"type":"integer","minimum":0,"description":"Run-count budget: 0 = unlimited (default), 1 = single run, N = stop after N runs. Charged per trigger (failures count); reaching it auto-disables the task. Re-enabling resets the count."},
+  "priority":{"type":"string","enum":["","P0","P1","P2","P3"],"description":"Display label for the automation panel's badge/filter/sort: P0 highest, P3 lowest; empty defaults to P2. Never affects scheduling. Invalid values are rejected."},
   "provider":{"type":"string"},
   "model":{"type":"string"},
   "goalMode":{"type":"boolean"},
@@ -316,7 +324,7 @@ func (heartbeatTaskUpsert) Execute(ctx context.Context, args json.RawMessage) (s
 var heartbeatUpsertArgOrder = []string{
 	"id", "title", "prompt", "interval", "enabled", "scope", "workspaceRoot",
 	"approvalMode", "timeWindowStart", "timeWindowEnd", "notifyChannels",
-	"newConversationEachRun", "reuseSession", "maxRuns", "topicId", "provider", "model", "goalMode", "goalText",
+	"newConversationEachRun", "reuseSession", "maxRuns", "priority", "topicId", "provider", "model", "goalMode", "goalText",
 }
 
 // heartbeatEngineOwnedFields are scheduler-maintained; an upsert that names
@@ -477,6 +485,11 @@ func decodeHeartbeatUpsertArgs(args json.RawMessage) (HeartbeatTaskPatch, uint64
 		return HeartbeatTaskPatch{}, 0, err
 	}
 	if patch.MaxRuns, err = intPtr("maxRuns"); err != nil {
+		return HeartbeatTaskPatch{}, 0, err
+	}
+	// tl2172: display label; the engine's ValidateTaskEdit rejects values
+	// outside ""/"P0".."P3" (reject-don't-normalize, same as approvalMode).
+	if patch.Priority, _, err = str("priority"); err != nil {
 		return HeartbeatTaskPatch{}, 0, err
 	}
 	if patch.GoalMode, err = boolPtr("goalMode"); err != nil {

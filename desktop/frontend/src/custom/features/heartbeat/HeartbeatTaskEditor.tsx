@@ -126,6 +126,7 @@ export function TaskEditor({
     || draft.reuseSession !== initialTaskRef.current.reuseSession
     || draft.topicId !== initialTaskRef.current.topicId // tl1851: re-bind counts as an edit
     || draft.maxRuns !== initialTaskRef.current.maxRuns
+    || draft.priority !== initialTaskRef.current.priority // tl2172: 优先级选择计入脏状态
     || draft.notifyChannels !== initialTaskRef.current.notifyChannels
     || draft.scope !== initialTaskRef.current.scope
     || draft.workspaceRoot !== initialTaskRef.current.workspaceRoot
@@ -728,6 +729,34 @@ export function TaskEditor({
             {t("heartbeat.maxRunsProgress", { used: draft.runsUsed ?? 0, max: draft.maxRuns ?? 0 })}
           </span>
         )}
+      </div>
+
+      {/* 优先级（tl2172）：展示标签 P0-P3，仅用于列表徽章/筛选/排序，不影响
+          调度。默认档存空串（=P2 读侧缺省，历史任务零迁移），选「默认(P2)」
+          的任务不显示徽章（默认态视觉安静）；显式 P2 才渲染 P2 徽章。非法值
+          由引擎写路径拒绝，表单分段本身只产出合法值。 */}
+      <div className="heartbeat-editor__field">
+        <label>{t("heartbeat.fieldPriority")}</label>
+        <div className="set-seg" style={{ alignSelf: "flex-start", flexWrap: "wrap" }} data-testid="heartbeat-priority-picker">
+          {([
+            ["", t("heartbeat.priorityDefault")],
+            ["P0", "P0"],
+            ["P1", "P1"],
+            ["P2", "P2"],
+            ["P3", "P3"],
+          ] as const).map(([value, label]) => (
+            <button
+              key={value || "default"}
+              type="button"
+              data-testid={`heartbeat-priority-option-${value || "default"}`}
+              className={`set-seg__btn${(draft.priority || "") === value ? " set-seg__btn--on" : ""}`}
+              onClick={() => setDraft((prev) => ({ ...prev, priority: value }))}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <span className="heartbeat-editor__mode-hint">{t("heartbeat.priorityHint")}</span>
       </div>
 
       {/* Frequency */}

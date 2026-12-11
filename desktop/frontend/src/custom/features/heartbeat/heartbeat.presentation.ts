@@ -409,13 +409,85 @@ export function prepareTasksByNextRun(
 ): HeartbeatTaskNextRun[] {
   return tasks
     .map((task) => ({ task, nextRunAt: resolveNextRun(task, now) }))
-    .sort((a, b) => {
-      if (a.task.enabled !== b.task.enabled) return a.task.enabled ? -1 : 1;
-      const sortAt = (entry: HeartbeatTaskNextRun) => (
-        entry.task.enabled && !entry.task.lastRunAt ? now : entry.nextRunAt
-      ) ?? Number.POSITIVE_INFINITY;
-      return sortAt(a) - sortAt(b);
-    });
+    .sort((a, b) => compareHeartbeatEntriesDefault(a, b, now));
+}
+
+// tl2172: the panel's baseline ordering (enabled first, then by next run;
+// a never-ran enabled task projects "now" so it sorts ahead of stale rows).
+// Extracted so the tl2172 sort modes can fall back to it as the tie-breaker
+// without duplicating the rules.
+function compareHeartbeatEntriesDefault(a: HeartbeatTaskNextRun, b: HeartbeatTaskNextRun, now: number): number {
+  if (a.task.enabled !== b.task.enabled) return a.task.enabled ? -1 : 1;
+  const sortAt = (entry: HeartbeatTaskNextRun) => (
+    entry.task.enabled && !entry.task.lastRunAt ? now : entry.nextRunAt
+  ) ?? Number.POSITIVE_INFINITY;
+  return sortAt(a) - sortAt(b);
+}
+
+// ── tl2172：类型徽章（纯派生不落盘）与优先级 ─────────────────────────────
+
+export type HeartbeatTaskType = "once" | "fixed" | "recurring";
+
+// 三类任务类型全部由现有字段派生，零新增存储：maxRuns===1 → 一次性；
+// maxRuns>1 → 固定次数；无 maxRuns（0/缺省）→ 周期性永不停止。
+export function heartbeatTaskType(task: Pick<HeartbeatTask, "maxRuns">): HeartbeatTaskType {
+  if (!task.maxRuns || task.maxRuns <= 0) return "recurring";
+  return task.maxRuns === 1 ? "once" : "fixed";
+}
+
+export type HeartbeatPriority = "P0" | "P1" | "P2" | "P3";
+
+function isHeartbeatPriority(value: unknown): value is HeartbeatPriority {
+  return value === "P0" || value === "P1" || value === "P2" || value === "P3";
+}
+
+// 读侧缺省与 Go 侧同口径：合法值原样保留，空/缺省/非法一律按 P2 参与
+// 筛选与排序。非法值落盘前已被引擎写路径拒绝（或清洗为空），这里只兜底
+// 前端本地草稿，绝不把它当真值渲染。
+export function heartbeatTaskPriority(task: Pick<HeartbeatTask, "priority">): HeartbeatPriority {
+  return isHeartbeatPriority(task.priority) ? task.priority : "P2";
+}
+
+// 显式级别（非空合法值）才渲染徽章——默认态视觉安静；空缺省 P2 不显示。
+export function hasExplicitHeartbeatPriority(task: Pick<HeartbeatTask, "priority">): boolean {
+  return isHeartbeatPriority(task.priority);
+}
+
+export type HeartbeatSortMode = "default" | "priority" | "nextRun" | "name";
+
+const heartbeatPriorityRank: Record<HeartbeatPriority, number> = { P0: 0, P1: 1, P2: 2, P3: 3 };
+
+// 排序四态（tl2172）：default = 现有顺序零改动；priority = P0→P3（未设按
+// P2）；nextRun = 近→远（无下次运行的排最后）；name = 标题字典序。每种
+// 模式同键并列时回退默认比较器，保证全序稳定。
+export function sortHeartbeatEntries(
+  entries: HeartbeatTaskNextRun[],
+  mode: HeartbeatSortMode,
+  now = Date.now(),
+): HeartbeatTaskNextRun[] {
+  if (mode === "default") return entries;
+  const sorted = [...entries];
+  const byDefault = (a: HeartbeatTaskNextRun, b: HeartbeatTaskNextRun) => compareHeartbeatEntriesDefault(a, b, now);
+  sorted.sort((a, b) => {
+    switch (mode) {
+      case "priority": {
+        const diff = heartbeatPriorityRank[heartbeatTaskPriority(a.task)] - heartbeatPriorityRank[heartbeatTaskPriority(b.task)];
+        return diff !== 0 ? diff : byDefault(a, b);
+      }
+      case "nextRun": {
+        const at = (entry: HeartbeatTaskNextRun) => entry.nextRunAt ?? Number.POSITIVE_INFINITY;
+        const diff = at(a) - at(b);
+        return diff !== 0 ? diff : byDefault(a, b);
+      }
+      case "name": {
+        const diff = (a.task.title || "").localeCompare(b.task.title || "");
+        return diff !== 0 ? diff : byDefault(a, b);
+      }
+      default:
+        return byDefault(a, b);
+    }
+  });
+  return sorted;
 }
 
 export function formatTaskNextRun(next: number | null, now: number, t: HeartbeatTranslator): string | null {

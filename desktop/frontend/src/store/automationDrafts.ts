@@ -6,7 +6,9 @@ import type { HeartbeatFrequencyType } from "../custom/features/heartbeat/heartb
 // user-owned field: a locally picked binding survives a remote reconcile, and a
 // genuinely conflicting remote change (first-run self-bind while the user was
 // picking) surfaces as a conflict instead of being silently overwritten.
-export const automationEditableFields = ["title", "prompt", "interval", "enabled", "scope", "workspaceRoot", "approvalMode", "newConversationEachRun", "reuseSession", "topicId", "maxRuns", "notifyChannels", "timeWindowStart", "timeWindowEnd", "provider", "model", "goalMode", "goalText"] as const;
+// tl2172: "priority" joined the same way — the editor's priority picker must
+// survive a remote reconcile (tool-side upsert) like every user-owned field.
+export const automationEditableFields = ["title", "prompt", "interval", "enabled", "scope", "workspaceRoot", "approvalMode", "newConversationEachRun", "reuseSession", "topicId", "maxRuns", "priority", "notifyChannels", "timeWindowStart", "timeWindowEnd", "provider", "model", "goalMode", "goalText"] as const;
 type Field = typeof automationEditableFields[number];
 export type AutomationDraft = {
   baseline: HeartbeatTask | null; draft: HeartbeatTask; conflicts: Field[];

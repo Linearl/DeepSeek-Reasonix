@@ -32,4 +32,7 @@ export interface HeartbeatTask {
                             // 1 = single run; N = stop after N. Orthogonal to interval.
   runsUsed?: number;        // task 327: how much of maxRuns has been charged (engine-owned, read-only);
                             // reset to 0 by an explicit re-enable.
+  priority?: string;        // tl2172: display label "P0".."P3" for badge/filter/sort; empty/absent
+                            // reads as P2 (Go side schemaVersion 5). Never affects scheduling;
+                            // unset levels show no badge (quiet default view).
 }

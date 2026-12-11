@@ -80,6 +80,25 @@ type HeartbeatTask struct {
 	// back, and it is reset only by an explicit false→true re-enable (see
 	// writeTasks). Surfaced read-only as the k of the panel's "k/N" badge.
 	RunsUsed int `json:"runsUsed,omitempty"`
+	// Priority is a user-set display label "P0".."P3" (tl2172). It never
+	// affects scheduling — only the panel's badge, filter and sort. Empty
+	// (every pre-v5 task) reads as the P2 default on the read side, so no
+	// migration touches historical configs; an unset level also stays
+	// badge-less in the panel (quiet default view). Invalid non-empty values
+	// are rejected on every write path (ValidateTaskEdit, same contract as
+	// approvalMode) and cleared with a note by the load-time sanitize.
+	Priority string `json:"priority,omitempty"`
+}
+
+// isValidPriority reports whether p is a storable priority value: one of
+// "P0".."P3", or "" (= unset, which every reader resolves to P2). Strict on
+// purpose — "p1"/"high"/"P4" are rejected or sanitized, never normalized.
+func isValidPriority(p string) bool {
+	switch p {
+	case "", "P0", "P1", "P2", "P3":
+		return true
+	}
+	return false
 }
 
 // HeartbeatRun records a single successful execution of a heartbeat task.
@@ -972,6 +991,11 @@ func (e *HeartbeatEngine) TriggerNow(id string) {
 // maxRuns on an old binary's full-table save is worse than losing a mode
 // switch — a bounded once/N-run task silently becomes an unbounded repeating
 // one and keeps spending turns, so v4 extends the same forward protection.
+// v5: adds Priority per task (tl2172, panel badge/filter/sort label). Priority
+// never changes scheduling, but an old binary's full-table save would silently
+// strip every user-set level, and a re-labeled P0 task quietly re-reading as
+// P2 is exactly the "config changed without anyone noticing" class v3/v4
+// guard against — so v5 claims the same forward protection.
 //
 // Migration boundary: configs written by v2+ binaries are read fine by older
 // binaries (unknown fields are ignored by json.Unmarshal), but an older
@@ -980,7 +1004,7 @@ func (e *HeartbeatEngine) TriggerNow(id string) {
 // upgrade — once a v2+ binary has saved, do not run an older binary that
 // writes the config. writeTasks refuses to overwrite a config with a
 // schemaVersion newer than this binary understands (forward protection).
-const SchemaVersion = 4
+const SchemaVersion = 5
 
 // ErrHeartbeatConfigConflict means another writer changed the config after
 // this engine last read it. Callers should reload before retrying the edit.
