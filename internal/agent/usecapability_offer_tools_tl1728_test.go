@@ -190,7 +190,6 @@ func TestTl1728TriLingualNoteContract(t *testing.T) {
 		"extend_research_budget": offerNoteResearchBudget,
 		"multi_edit":             offerNoteMultiEdit,
 		"restart_update":         offerNoteRestartUpdate,
-		"session_hub":            offerNoteSessionHub,
 	}
 	for name, note := range notes {
 		if got := strings.Count(note, "｜"); got != 2 {

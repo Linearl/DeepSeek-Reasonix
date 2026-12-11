@@ -62,24 +62,22 @@ func (t *UseCapabilityTool) resolveDiscovery(ctx context.Context, p useCapabilit
 			}
 			return tool.ResolvedCall{}, capabilityInputErrorf("capability_id is required for action=inspect")
 		}
-		// Task 953: group cards live at tool:group/<key> while the group
-		// surface is on; off, they fall through to the unknown-id path like
-		// any other nonexistent capability.
-		if t.capabilityGroups {
-			if group, ok := groupByID(id); ok {
-				out, gerr := t.inspectGroupCard(group)
-				if gerr != nil {
-					return tool.ResolvedCall{}, gerr
-				}
-				if t.audit != nil {
-					t.audit.RecordMCPProxy(true, false, false)
-					t.audit.RecordCapabilityDiscovery("inspect", 1, len(out), false)
-				}
-				base.SkipExecute = true
-				base.Result = out
-				base.ReadOnly = true
-				return base, nil
+		// Task 953: group cards live at tool:group/<key> (always on since
+		// tl2179 — 开关退役); an unknown group falls through to the
+		// unknown-id path like any other nonexistent capability.
+		if group, ok := groupByID(id); ok {
+			out, gerr := t.inspectGroupCard(group)
+			if gerr != nil {
+				return tool.ResolvedCall{}, gerr
 			}
+			if t.audit != nil {
+				t.audit.RecordMCPProxy(true, false, false)
+				t.audit.RecordCapabilityDiscovery("inspect", 1, len(out), false)
+			}
+			base.SkipExecute = true
+			base.Result = out
+			base.ReadOnly = true
+			return base, nil
 		}
 		if id == sessionToolResultCapabilityID {
 			out, err := t.inspectSessionToolResult()
@@ -128,12 +126,12 @@ func (t *UseCapabilityTool) inspect(_ context.Context, id string) (string, error
 	cat := t.currentCatalog()
 	e, ok := cat.Lookup(id)
 	if !ok {
-		// Task 955: a tool:group/* id missing from the catalog means the
-		// group layer is off or the group does not exist — say which family
-		// the miss belongs to instead of a bare unknown-id (anti-ghost: a
-		// suggested id must never render as if it existed).
+		// Task 955: a tool:group/* id missing from the catalog means no group
+		// by that name exists — say which family the miss belongs to instead
+		// of a bare unknown-id (anti-ghost: a suggested id must never render
+		// as if it existed).
 		if name, isGroup := capability.ParseGroupID(id); isGroup {
-			return "", fmt.Errorf("capability group %q is not available in this session (experimental_capability_groups is off, or no group by that name exists); action=list shows the registered catalog", name)
+			return "", fmt.Errorf("capability group %q does not exist; action=list kind=group shows the registered group directory", name)
 		}
 		// Task 877: inspect 也可能是真名错——附最接近 catalog 真名建议。
 		msg := fmt.Sprintf("unknown capability_id %q", id)

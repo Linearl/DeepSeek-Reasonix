@@ -6,9 +6,10 @@ package capability
 // permissions, no per-group switch. The whole mechanism is (a) a static table
 // below, (b) an Entry.Group tag consumed by the rendering layer (list group
 // rows, route group suggestions, search group attribution), and (c) group
-// cards inspected through inspect tool:group/<name>. Everything is gated by
-// the single experimental_capability_groups switch at the catalog build —
-// off means no group entries, no tags, zero behaviour.
+// cards inspected through inspect tool:group/<name>. tl2179 开关退役（宪法
+// D13 判据一：稳定功能→删开关强制常开）：the disclosure layer is always on
+// — the former experimental_capability_groups gate is gone and the catalog
+// build below is the single unconditional path.
 //
 // The 53-tool / 8-group split is the v3 target tree (能力架构-目标树状图
 // 20261017, L1 lane). MCP servers map to natural groups by server name and
@@ -51,9 +52,31 @@ type GroupDef struct {
 	Scenario string   // one-line scenario for list rows and route reasons
 	Members  []string // member builtin tool names (the 53-tool tagging)
 	Entry    string   // L0 aggregate entry tool ("session_hub"); "" = none
+	Fronted  []string // tools whose exposure the Entry subsumes (withdrawn from the catalog; tl2179) — "" Entry must not carry Fronted
 	Example  string   // most-used action/member for the list row
 	Triggers []string // route triggers (推组); matched as substrings
 	Card     *GroupCard
+}
+
+// sessionHubFrontedTools are the nine task-19/174/570 collaboration tools
+// whose model-facing exposure is subsumed by the session group's L0 entry
+// (session_hub — task 954; exposure withdrawal per tl2179 转正). They stay
+// REGISTERED in the tool registry as the hub's delegation targets (逻辑唯一
+// 源不动；存量转录经 use_capability 的 tool:<name> 直调走注册表解析仍可用),
+// but they no longer join the capability catalog: list/search/route/inspect
+// never surface them, and the hub's nine-action enum is their only
+// model-visible face. Deliberately NOT group members — members stay
+// individually disclosed deep tools; fronted tools are the hub's interior.
+var sessionHubFrontedTools = []string{
+	"talk_to_session",
+	"list_addressable_sessions",
+	"read_session_tail",
+	"get_session_status",
+	"create_collab_session",
+	"set_session_purpose",
+	"get_message_status",
+	"task_card",
+	"extend_research_budget",
 }
 
 // groupCatalog is the single source of truth for the group table (v3 tree L1
@@ -76,6 +99,7 @@ var groupCatalog = []GroupDef{
 			"list_session_versions", "adopt_session_version",
 		},
 		Entry:    "session_hub",
+		Fronted:  sessionHubFrontedTools,
 		Example:  "send/contacts/tail",
 		Triggers: []string{"派单", "发信", "发消息", "回信", "联系人", "判活", "读尾", "建会话", "任务卡", "跨会话", "talk_to_session", "session_hub"},
 		Card: &GroupCard{
@@ -226,10 +250,26 @@ func toolGroupIndex() map[string]string {
 }
 
 // ToolGroup returns the group name a builtin tool belongs to ("" if none).
-// Pure metadata lookup — safe to call regardless of the switch; renderers
-// only consume it when the group layer is enabled.
+// Pure metadata lookup — safe to call anywhere; renderers consume it for the
+// group attribution tags.
 func ToolGroup(toolName string) string {
 	return toolGroupIndex()[strings.TrimSpace(toolName)]
+}
+
+// FrontedTools returns the exposure-withdrawal set: builtin tool names whose
+// model-facing directory presence is subsumed by a group's L0 entry tool
+// (tl2179: the nine collaboration tools fronted by session_hub). BuildCatalog
+// drops these from the catalog so list/search/route/inspect never surface
+// them; registry resolution (use_capability tool:<name> calls, session_hub
+// delegation) is untouched.
+func FrontedTools() map[string]bool {
+	out := make(map[string]bool, 16)
+	for _, g := range groupCatalog {
+		for _, name := range g.Fronted {
+			out[name] = true
+		}
+	}
+	return out
 }
 
 // Groups returns the static group table (copy-safe: callers must not mutate
@@ -265,7 +305,7 @@ func ParseGroupID(id string) (string, bool) {
 // registeredTools is the live builtin tool-name set: an Entry pointer (e.g.
 // session_hub, owned by task 954) only renders as the group's entry while it
 // is actually registered — the anti-ghost rule (951 #4) applies to entry
-// pointers too. Call only when experimental_capability_groups is on.
+// pointers too.
 func BuildGroupEntries(registeredTools map[string]bool) []Entry {
 	out := make([]Entry, 0, len(groupCatalog))
 	for _, g := range groupCatalog {

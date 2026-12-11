@@ -21,7 +21,7 @@ type listServerInfo struct {
 	Connected    bool   `json:"connected"`
 }
 
-// Task 953 list v2 tuning (experimental_capability_groups on): the default
+// Task 953 list v2 tuning (always on since tl2179 — 开关退役): the default
 // page is 30 summary rows, each description truncated to the same 240B the
 // search tier uses; a detail=true full dump that would exceed the injection
 // budget is refused with pagination guidance instead of being injected and
@@ -68,12 +68,11 @@ type listServersPayload struct {
 // list cannot grow with every cached tool description. The top-level "servers"
 // key stays compatible with restricted subagent list filtering.
 //
-// With capabilityGroups on (task 953), the same call returns the summary tier
+// Since tl2179 (开关退役) the same call always returns the summary tier
 // (kind/limit/offset paging over 240B descriptions, plus group rows when
-// kind is unset or "group") and gates detail=true full dumps on total volume.
-// With it off, behavior is exactly the pre-953 full enumeration. Group tag
-// on entries is the task-955 pure-metadata attribution (absent when the
-// group layer is off or the entry is untagged).
+// kind is unset or "group") and gates detail=true full dumps on total
+// volume. Group tag on entries is the task-955 pure-metadata attribution
+// (absent for untagged entries).
 func (t *UseCapabilityTool) listCapabilities(p useCapabilityArgs) (string, error) {
 	var caps []capInfoForList
 	if t.currentToolResultTarget() != nil {
@@ -141,21 +140,6 @@ func (t *UseCapabilityTool) listCapabilities(p useCapabilityArgs) (string, error
 	}
 	var serversPayload listServersPayload
 	_ = json.Unmarshal([]byte(serversJSON), &serversPayload)
-	if !t.capabilityGroups {
-		payload := map[string]any{
-			"capabilities": caps,
-			"servers":      serversPayload.Servers,
-			"note":         "MCP servers are summarized below. Call action=inspect with capability_id=mcp-server:<name> to list one enabled server's tools without starting it, or action=call with a concrete capability_id to invoke a non-core tool, skill, MCP tool, or other catalog entry without changing the provider tool schema.",
-		}
-		if serversPayload.Note != "" {
-			payload["note"] = payload["note"].(string) + " " + serversPayload.Note
-		}
-		b, err := json.MarshalIndent(payload, "", "  ")
-		if err != nil {
-			return "", err
-		}
-		return string(b), nil
-	}
 	return t.listCapabilitiesGroupTier(p, caps, serversPayload)
 }
 
