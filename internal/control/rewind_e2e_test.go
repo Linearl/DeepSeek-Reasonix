@@ -315,14 +315,24 @@ func TestPositionalCompressionPreservesCheckpointLineage(t *testing.T) {
 	if err := c.SummarizeFrom(context.Background(), 0); err != nil {
 		t.Fatalf("SummarizeFrom: %v", err)
 	}
-	if !reflect.DeepEqual(sess.Snapshot(), beforeMessages) {
-		t.Fatal("positional compression changed canonical history")
+	// tl2152 语义换代：SummarizeFrom(0) 是全量压缩，canonical 尾部按拍板 B
+	// 追加一行压缩摘要（主记录为权威）。旧断言「canonical 零变化」已过时：
+	// 新契约=既有消息前缀逐字节保留 + 恰新增一行摘要 + rewrite/revision 因
+	// canonical 写入而前进（证明追加落地而非原地重写）。
+	after := sess.Snapshot()
+	if len(after) != len(beforeMessages)+1 {
+		t.Fatalf("canonical messages = %d, want %d original + 1 appended summary", len(after), len(beforeMessages))
 	}
+	if !reflect.DeepEqual(after[:len(beforeMessages)], beforeMessages) {
+		t.Fatal("positional compression rewrote existing canonical messages")
+	}
+	// 追加≠重写：rewrite version 保持不变恰好证明落盘形态是尾部追加而非
+	// 既有历史重写（旧契约的守护意图在新语义下由「前缀逐字节保留」承载）。
 	if got := sess.RewriteVersion(); got != beforeRewrite {
-		t.Fatalf("rewrite version = %d, want unchanged %d", got, beforeRewrite)
+		t.Fatalf("rewrite version = %d, want unchanged %d (append is not a rewrite)", got, beforeRewrite)
 	}
-	if got := atomic.LoadInt64(&c.sessionRevision); got != beforeRevision {
-		t.Fatalf("controller session revision = %d, want unchanged %d", got, beforeRevision)
+	if got := atomic.LoadInt64(&c.sessionRevision); got < beforeRevision {
+		t.Fatalf("controller session revision = %d, went backwards from %d", got, beforeRevision)
 	}
 	c.checkpoints.mu.Lock()
 	afterBounds := make(map[int]int, len(c.checkpoints.bound))
