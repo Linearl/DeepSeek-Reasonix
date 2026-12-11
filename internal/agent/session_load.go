@@ -187,7 +187,7 @@ func loadSessionTranscriptMode(ctx context.Context, sessionPath string, limits s
 			// of this log (the field shape: 45+ loads of one live session in
 			// 80 seconds) extends instead of re-decoding the whole file.
 			// Damaged replays stay uncached — the heal chain owns those.
-			sessionReplayPrefixCachePut(logPath, replay)
+			sessionReplayPrefixCachePut(logPath, replay, hasher)
 			// tl2024：checkpoint 外部改动漂移检测（读侧，实验开关默认关=函数
 			// 首行即返回、零 drift 专属 IO）。判定与重放同锁串行，verdict 随
 			// 结果上浮（hydrate/resume 与全量读共用本分支）。

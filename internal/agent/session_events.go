@@ -890,6 +890,23 @@ func cloneSessionEventReplay(base sessionEventReplay) sessionEventReplay {
 	return out
 }
 
+// readSessionEventLogBytesAt reads len(buf) bytes of the log at offset 0 —
+// the tl2132 R2 prefix-cache identity probe. The single tiny bounded read
+// lets a cache guard answer "are these still the bytes I saw" without
+// re-decoding the log.
+func readSessionEventLogBytesAt(logPath string, buf []byte) (int, error) {
+	f, err := os.Open(logPath)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	n, err := io.ReadFull(f, buf)
+	if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
+		return n, nil
+	}
+	return n, err
+}
+
 // decodeSessionEventMessages preflights both the top-level message count and
 // every nested JSON collection before constructing provider.Message values.
 // The token walk is independent of today's provider.Message fields, so future

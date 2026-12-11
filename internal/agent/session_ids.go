@@ -67,6 +67,22 @@ func legacyMessageID(branchID string, index int, running []byte) string {
 // carries none. Messages that already have an id keep it; the running digest
 // mirrors sessionTranscriptHasher so it is independent of the ids themselves.
 func assignLegacyMessageIDs(path string, msgs []provider.Message) {
+	// tl2132 R2 随件：本函数对每条消息做一次 json.Marshal（喂链式哈希），
+	// 但 ID 只在为空时才需要赋——native 事件日志的消息全部自带 ID 时，整段
+	// marshal 是每次 load 的 O(N) 死工（2650 条现场 50-110ms/次，前缀缓存
+	// 命中后它就是单次 load 的最大成本项）。先做一次无序列化的空 ID 扫描：
+	// 全有 ID 则整段跳过（链哈希从不被消费，行为逐字节不变）；只要有空 ID
+	// 就走原路径（legacy checkpoint 形态，语义不动）。
+	idsComplete := true
+	for i := range msgs {
+		if msgs[i].ID == "" {
+			idsComplete = false
+			break
+		}
+	}
+	if idsComplete {
+		return
+	}
 	branchID := BranchID(path)
 	h := sha256.New()
 	for i := range msgs {

@@ -69,11 +69,25 @@ func SessionReplayPrefixCacheStats() (hits, misses, extends, puts, evictions, re
 		replayPrefixPuts.Load(), replayPrefixEvictions.Load(), replayPrefixRefusals.Load()
 }
 
+// sessionReplayPrefixHeadBytes is the identity probe of the log's first
+// record, captured at Put and re-read at Get. A rewrite that lands at or
+// above the cached byte boundary with a different first record (compact,
+// rotation, external edit) fails this probe and takes the honest miss — one
+// 128-byte ReadAt, the same trust level the full replay's own decode would
+// establish, minus the O(N) price.
+const sessionReplayPrefixHeadBytes = 128
+
 type sessionReplayPrefixEntry struct {
 	replay      sessionEventReplay
 	lastGoodEnd int64
+	head        []byte
+	modTime     time.Time
 	lastUsed    time.Time
 	approxBytes int64
+	// hasherState is the running transcript-digest state captured after the
+	// prefix (or the extended transcript) was hashed — the serve path
+	// resumes it instead of re-hashing every message per load (tl2132 R2).
+	hasherState []byte
 }
 
 func sessionReplayPrefixCacheGet(logPath string) *sessionReplayPrefixEntry {
@@ -93,7 +107,7 @@ func sessionReplayPrefixCacheGet(logPath string) *sessionReplayPrefixEntry {
 	return entry
 }
 
-func sessionReplayPrefixCachePut(logPath string, replay sessionEventReplay) {
+func sessionReplayPrefixCachePut(logPath string, replay sessionEventReplay, hasher *sessionTranscriptHasher) {
 	if !SessionReplayPrefixCacheEnabled() {
 		return
 	}
@@ -109,6 +123,16 @@ func sessionReplayPrefixCachePut(logPath string, replay sessionEventReplay) {
 		replayPrefixRefusals.Add(1)
 		return
 	}
+	info, err := os.Stat(logPath)
+	if err != nil {
+		replayPrefixRefusals.Add(1)
+		return
+	}
+	head := make([]byte, min(int64(sessionReplayPrefixHeadBytes), size))
+	if n, readErr := readSessionEventLogBytesAt(logPath, head); readErr != nil || int64(n) < int64(len(head)) {
+		replayPrefixRefusals.Add(1)
+		return
+	}
 	sessionReplayPrefixCacheMu.Lock()
 	defer sessionReplayPrefixCacheMu.Unlock()
 	if old, ok := sessionReplayPrefixCache[key]; ok && old != nil {
@@ -116,11 +140,15 @@ func sessionReplayPrefixCachePut(logPath string, replay sessionEventReplay) {
 	} else {
 		sessionReplayPrefixCacheByID++
 	}
+	state, _ := hasher.marshalState()
 	sessionReplayPrefixCache[key] = &sessionReplayPrefixEntry{
 		replay:      cloneSessionEventReplay(replay),
 		lastGoodEnd: replay.lastGoodEnd,
+		head:        head,
+		modTime:     info.ModTime(),
 		lastUsed:    time.Now(),
 		approxBytes: size,
+		hasherState: state,
 	}
 	sessionReplayPrefixBytes += size
 	sessionReplayPrefixEvictOverbudgetLocked(key)
@@ -168,6 +196,20 @@ func sessionReplayPrefixEvictOverbudgetLocked(justPut string) {
 	}
 }
 
+// sessionReplayPrefixHeadMatches re-reads the identity probe and compares it
+// with the entry's captured head bytes. Read failures take the honest miss.
+func sessionReplayPrefixHeadMatches(logPath string, head []byte) bool {
+	if len(head) == 0 {
+		return false
+	}
+	got := make([]byte, len(head))
+	n, err := readSessionEventLogBytesAt(logPath, got)
+	if err != nil || n != len(head) {
+		return false
+	}
+	return string(got) == string(head)
+}
+
 // cachedSessionReplayResult serves the native replay from the prefix cache:
 // byte-stable logs materialize straight from the cached prefix; append-grown
 // logs replay only [lastGoodEnd, size). The caller must hold the save-path
@@ -197,7 +239,22 @@ func cachedSessionReplayResult(ctx context.Context, sessionPath, logPath string,
 	}
 	if info.Size() > entry.lastGoodEnd {
 		// Append growth — the live-writer shape from the tl2132 R2 field
-		// reading. Replay only the tail onto a clone of the prefix.
+		// reading. Replay only the tail onto a clone of the prefix. The
+		// hasher must see the WHOLE transcript in message order (the full
+		// replay hashes every record it applies): feed the prefix first, the
+		// tail replay appends the rest — a replace inside the tail rehashes
+		// and replaces the accumulated state exactly like the full pass.
+		if !sessionReplayPrefixHeadMatches(logPath, entry.head) {
+			// The bytes grew but the head record changed: a rewrite posing as
+			// growth (compact/rotation/external edit). Honest miss.
+			sessionReplayPrefixCacheDrop(logPath)
+			return sessionLoadResult{}, false
+		}
+		if !hasher.restoreState(entry.hasherState) {
+			// State capture unavailable (non-marshalable hash or a failed
+			// capture): re-hash the prefix, the exact full-replay behavior.
+			hasher.addAll(entry.replay.msgs)
+		}
 		res, err := replaySessionEventLogTailWithContext(ctx, logPath, entry.lastGoodEnd, entry.replay, defaultSessionReplayLimits, hasher)
 		if err != nil {
 			// Hard tail error (limit trip, IO): miss into the full replay,
@@ -223,8 +280,9 @@ func cachedSessionReplayResult(ctx context.Context, sessionPath, logPath string,
 		}
 		// Publish the extended prefix for the next load. res is this call's
 		// own working copy (the tail replay cloned the base), so handing it
-		// out shares nothing with the cache master that Put clones.
-		sessionReplayPrefixCachePut(logPath, res)
+		// out shares nothing with the cache master that Put clones. The
+		// hasher now holds the extended transcript's digest state.
+		sessionReplayPrefixCachePut(logPath, res, hasher)
 		return sessionLoadResult{
 			msgs:            res.msgs,
 			times:           res.times,
@@ -234,7 +292,18 @@ func cachedSessionReplayResult(ctx context.Context, sessionPath, logPath string,
 		}, true
 	}
 	// Byte-stable: serve a fresh copy of the cached prefix — the cache
-	// master and the returned transcript keep independent arrays.
+	// master and the returned transcript keep independent arrays. The mtime
+	// guard catches a same-size content swap the size checks cannot see; a
+	// metadata-only touch takes the honest miss into the full replay.
+	if !info.ModTime().Equal(entry.modTime) || !sessionReplayPrefixHeadMatches(logPath, entry.head) {
+		sessionReplayPrefixCacheDrop(logPath)
+		return sessionLoadResult{}, false
+	}
+	// The hasher resumes the captured digest state — the same accumulation
+	// the full replay would have produced, at O(1) per load.
+	if !hasher.restoreState(entry.hasherState) {
+		hasher.addAll(entry.replay.msgs)
+	}
 	served := cloneSessionEventReplay(entry.replay)
 	// The drift verdict runs here too — same gate, same inputs as the full
 	// path, so downstream consumers cannot tell the two apart.
