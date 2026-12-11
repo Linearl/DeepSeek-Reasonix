@@ -2,7 +2,7 @@
 
 包148：**锁写放大与读路径性能根治包**——**分段压缩失败族三段根治**（tl2120r3 拍板 A 全包）+**load 路径双缓存根治切 tab 60s 超时**（tl2132R2+tl2169 叠层）+**流式 Markdown 长任务根除**（tl2158）+**GC↔desktop 历史同步增量化**（tl2163 双仓）+**摘要持久化权威迁移**（tl2152）+**导出器 schema2 门退役**（tl2154）+合并卡方案 B（tl2151+tl2143）+对话链回放全文（tl2147）+复制划选两面返修（tl2144r2）+进度卡失败态（tl2157）+image-context 防御补齐（tl2155）+任务面板批1（tl2159）+自动化页徽章筛选（tl2172）+原生样式 B（tl2140）+标签页卡片化（tl2139）+注入泄露收口（tl2133）+MD 删除线 singleTilde 关闭（tl2175）+进度卡文案三点（tl2156）+会话视图打点（tl2174）+远程文件四点+日志打点（tl2167）。tl2160/tl2173/tl2170-2171/tl2116 挂载不进本包归后续。
 
-<!-- claims: fix-tl2120r3,fix-tl2132r2,feat-tl2169,feat-tl2158,feat-tl2163,feat-tl2152,fix-tl2154,feat-tl2151,feat-tl2143,feat-tl2147,fix-tl2144r2,feat-tl2157,feat-tl2155,feat-tl2159,feat-tl2172,feat-tl2140,feat-tl2139,feat-tl2133,fix-tl2175,feat-tl2156,feat-tl2174,feat-tl2167,fix-tl2132,feat-tl2144,feat-tl2145,feat-tl2146,feat-tl2148,feat-tl2149,feat-tl2150,feat-tl2142 -->
+<!-- claims: fix-tl2120r3,fix-tl2132r2,feat-tl2169,feat-tl2158,feat-tl2163,feat-tl2152,fix-tl2154,feat-tl2151,feat-tl2143,feat-tl2147,fix-tl2144r2,feat-tl2157,feat-tl2155,feat-tl2159,feat-tl2172,feat-tl2140,feat-tl2139,feat-tl2133,fix-tl2175-md-single-tilde,feat-tl2156,feat-tl2174,feat-tl2167,feat-tl2132,feat-tl2144,feat-tl2145,feat-tl2146,feat-tl2148,feat-tl2149,feat-tl2150,feat-tl2142 -->
 
 > 内部包（非 Release）。基线 = 包147 装机版构建点 `64f303d111`（装机版 v1.38.3-20261210-2336 verified 13/watching 1/done 1，已正式 Release）。**任务号-分支名对照**：fix-tl2120r3=tl2120 三轮返修、fix-tl2132=tl2132 r1（包147 内已滚，claims 补链完整性）、fix-tl2132r2=tl2132 R2、fix-tl2144=tl2144 r1、fix-tl2144r2=tl2144 r2、其余同名同号；tl2175=rx 自改交付（fix-tl2175-md-single-tilde 用户令即时合并）；tl2156 归属更正后 zcode 接办。
 
