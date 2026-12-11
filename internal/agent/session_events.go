@@ -638,6 +638,32 @@ func replaySessionEventLogWithContext(ctx context.Context, path string, limits s
 	// context) would otherwise decide the budget from the default instead of the file. Idempotent
 	// where the levels nest - limitsForSessionLog returns the input unchanged when the file fits.
 	limits = limitsForSessionLog(path, limits)
+	return replaySessionEventLogResumed(ctx, path, 0, sessionEventReplay{}, limits, hasher)
+}
+
+// replaySessionEventLogResumed is the tl2169 generalization of the schema-1
+// replay: it applies every record from byte offset `from` onward on top of
+// `base`, so an append-only log whose cached prefix is still good only pays
+// the decode of the new tail (the magpie contract: "a file that only grew is
+// read from where it was left"). from=0 with an empty base is exactly the
+// historical full replay — replaySessionEventLogWithContext is that call — so
+// save/recovery/index consumers keep their byte-identical behavior without
+// knowing the resume form exists.
+//
+// Resume safety is inherited from the append-chain contract the writer already
+// upholds: every append record must carry MessageIndex == len(replay.msgs), so
+// a resumed replay that starts on bytes which are not a pure continuation of
+// base fails the chain the same way a full replay would, and the caller falls
+// back to a full replay (session_replay_cache.go does exactly that on any
+// damaged/error delta). A replace record inside the delta is NOT a divergence:
+// it redefines the transcript from scratch, so applying it resets msgs, times,
+// collectionItems and the hasher exactly like the full replay would, and both
+// forms converge on identical bytes again.
+//
+// base.msgs/base.times are treated as read-only: the resumed replay copies
+// them into fresh backing arrays before its first append, so a cached prefix
+// (or a concurrent reader's snapshot) is never mutated in place.
+func replaySessionEventLogResumed(ctx context.Context, path string, from int64, base sessionEventReplay, limits sessionReplayLimits, hasher *sessionTranscriptHasher) (sessionEventReplay, error) {
 	if err := ctx.Err(); err != nil {
 		return sessionEventReplay{}, err
 	}
@@ -650,13 +676,36 @@ func replaySessionEventLogWithContext(ctx context.Context, path string, limits s
 	if err != nil {
 		return sessionEventReplay{}, err
 	}
-	replay := sessionEventReplay{size: info.Size()}
+	// Resume on fresh backing arrays (tl2169): base slices may alias the
+	// replay cache; append must never write past their len into shared memory.
+	resumed := sessionEventReplay{
+		msgs:            make([]provider.Message, len(base.msgs), len(base.msgs)+8),
+		times:           make([]time.Time, len(base.times), len(base.times)+8),
+		records:         base.records,
+		collectionItems: base.collectionItems,
+		lastRevision:    base.lastRevision,
+		lastGoodEnd:     base.lastGoodEnd,
+	}
+	copy(resumed.msgs, base.msgs)
+	copy(resumed.times, base.times)
+	replay := resumed
+	replay.size = info.Size()
 	if info.Size() > limits.maxBytes {
 		return replay, sessionReplayLimitError(path, "encoded_bytes", info.Size(), limits.maxBytes)
 	}
+	if from > 0 {
+		if from > info.Size() {
+			return replay, fmt.Errorf("decode session event log %s: resume offset %d beyond log size %d", path, from, info.Size())
+		}
+		if _, err := f.Seek(from, io.SeekStart); err != nil {
+			return replay, err
+		}
+	}
 	// Stat and read are not atomic across processes. LimitReader keeps a log
-	// that grows after Stat inside the same byte budget.
-	limited := &io.LimitedReader{R: &contextReader{ctx: ctx, reader: f}, N: limits.maxBytes + 1}
+	// that grows after Stat inside the same byte budget. The resumed form
+	// counts its budget from the resume offset, so the delta decode can never
+	// exceed what a full replay of the same file would have been allowed.
+	limited := &io.LimitedReader{R: &contextReader{ctx: ctx, reader: f}, N: limits.maxBytes + 1 - from}
 	dec := json.NewDecoder(limited)
 	for {
 		if err := ctx.Err(); err != nil {
@@ -769,7 +818,10 @@ func replaySessionEventLogWithContext(ctx context.Context, path string, limits s
 		if rec.Type != sessionEventTypeHeadSwitch {
 			replay.lastRevision = rec.Revision
 		}
-		replay.lastGoodEnd = dec.InputOffset()
+		// tl2169: absolute offset — the decoder counts from the resume seek
+		// position, and lastGoodEnd must stay an absolute byte offset (the
+		// cache and the schema-2 resume path both seek on it directly).
+		replay.lastGoodEnd = from + dec.InputOffset()
 	}
 }
 
