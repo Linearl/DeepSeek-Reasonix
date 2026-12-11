@@ -561,6 +561,47 @@ func newSessionTranscriptHasher() *sessionTranscriptHasher {
 	return &sessionTranscriptHasher{h: sha256.New()}
 }
 
+// marshalState captures the running digest state so a cached-transcript
+// serve can resume the same hash without re-hashing every message
+// (tl2132 R2: the prefix cache's per-load cost must stay O(1) here —
+// re-hashing a 2650-message transcript per load cost the same as the decode
+// it replaced). ok=false when hashing already failed (the caller stores no
+// state and the serve path falls back to addAll) or the hash does not
+// support state capture.
+func (s *sessionTranscriptHasher) marshalState() ([]byte, bool) {
+	if s == nil || s.err != nil || s.h == nil {
+		return nil, false
+	}
+	m, ok := s.h.(interface{ MarshalBinary() ([]byte, error) })
+	if !ok {
+		return nil, false
+	}
+	state, err := m.MarshalBinary()
+	if err != nil {
+		return nil, false
+	}
+	return state, true
+}
+
+// restoreState resumes accumulation from a marshalState capture. ok=false
+// leaves the hasher untouched (the caller falls back to re-hashing the
+// messages, the exact pre-cache behavior).
+func (s *sessionTranscriptHasher) restoreState(state []byte) bool {
+	if s == nil || s.h == nil || len(state) == 0 {
+		return false
+	}
+	m, ok := s.h.(interface{ UnmarshalBinary([]byte) error })
+	if !ok {
+		return false
+	}
+	s.h.Reset()
+	if err := m.UnmarshalBinary(state); err != nil {
+		return false
+	}
+	s.err = nil
+	return true
+}
+
 // rehash restarts accumulation over msgs (event-log replace records).
 func (s *sessionTranscriptHasher) rehash(msgs []provider.Message) {
 	if s == nil {

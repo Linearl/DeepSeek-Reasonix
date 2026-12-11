@@ -166,12 +166,23 @@ func loadSessionTranscriptMode(ctx context.Context, sessionPath string, limits s
 	// 不再有任何 schema-2 重放读路径。
 	decodeStart := sessionLoadNow()
 	if probe.native && probe.size > 0 {
+		// tl2132 R2: serve append-stable / append-grown logs from the replay
+		// prefix cache before paying the full wire replay. Every guard
+		// failure is an ordinary miss into the layers below, so the cache
+		// is an optimization, never a correctness dependency (same contract
+		// shape as the P18-R1 graph-cache read and the replay-refusal LRU).
+		if res, ok := cachedSessionReplayResult(ctx, sessionPath, logPath, hasher); ok {
+			timings.decode = sessionLoadNow().Sub(decodeStart)
+			return res, nil
+		}
 		// tl2169: read-side schema-1 replay through the replay cache (unchanged
 		// bytes → materialize; only-grew → resume from the cached offset; every
 		// other shape → the ordinary full replay). Byte-identical results, see
 		// session_replay_cache.go. The save-path callers of
 		// replaySessionEventLogWithContext are untouched (they keep the direct
 		// full replay), so the read optimization never changes write semantics.
+		// tl2132R2×tl2169 并集解：前缀缓存 miss 落本层，两层缓存独立守卫
+		// 叠用（正确性各自字节等价背书；层间冗余候选 tl2170 二期统一）。
 		replay, replayErr := replaySessionEventLogForRead(ctx, logPath, limits, hasher)
 		if replayErr != nil {
 			timings.decode = sessionLoadNow().Sub(decodeStart)
@@ -180,6 +191,11 @@ func loadSessionTranscriptMode(ctx context.Context, sessionPath string, limits s
 		}
 		if replay.records > 0 {
 			timings.decode = sessionLoadNow().Sub(decodeStart)
+			// tl2132 R2: cache the freshly replayed prefix so the NEXT load
+			// of this log (the field shape: 45+ loads of one live session in
+			// 80 seconds) extends instead of re-decoding the whole file.
+			// Damaged replays stay uncached — the heal chain owns those.
+			sessionReplayPrefixCachePut(logPath, replay, hasher)
 			// tl2024：checkpoint 外部改动漂移检测（读侧，实验开关默认关=函数
 			// 首行即返回、零 drift 专属 IO）。判定与重放同锁串行，verdict 随
 			// 结果上浮（hydrate/resume 与全量读共用本分支）。
