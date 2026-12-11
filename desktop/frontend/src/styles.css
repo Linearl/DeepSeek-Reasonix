@@ -14959,6 +14959,25 @@ button.statusbar__mcp:focus-visible {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+/* tl2156: 分段进度悬浮卡行宽约束——分段行「#n · 状态 · 条消息 · 输入 · 输出」
+   nowrap 的 min-content 会把 .tooltip 撑破 320px 上限（fixed 定位元素
+   shrink-to-fit 以 min-content 为下限，max-width 管不住），文本溢出卡边与
+   背景文案重叠（20261210 用户截图）。机制：行上 max-width:0 钳断内在宽度
+   向 .tooltip 的传播（内在尺寸计算中 min-width 赢 max-width，min-width:100%
+   再把实际宽度拉回容器满宽），overflow:hidden + text-overflow 使超宽单行
+   以省略号截断——行永不溢出卡边。指标卡（tl1671/tl1689）行短不挂这些类，
+   行为零变化；截断只发生在悬浮卡内，hover 交互不动。 */
+.tooltip__thoughtcard--segments {
+  min-width: 0;
+}
+.tooltip__segments-title,
+.tooltip__segments-row {
+  display: block;
+  max-width: 0;
+  min-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .tooltip--top {
   --tooltip-from-y: var(--motion-rise);
   --tooltip-from-x: 0;

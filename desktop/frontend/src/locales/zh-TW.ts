@@ -6564,8 +6564,12 @@ export const zhTW: Record<DictKey, string> = {
   "compaction.segDone": "已完成",
   "compaction.segSplit": "已併入子段",
   "compaction.segMessages": "{n} 條訊息",
-  "compaction.segTokens": "輸入約 {n} tokens",
-  "compaction.segOutput": "輸出約 {n} tokens",
+  // tl2156（使用者報障四問之1+3）：去「tokens」冗餘；segOutputDone = 完成段實測輸出
+  //（Go 回填 provider completion tokens）不帶「約」，進行段保持「約」（估計口徑）。
+  // 輸入側恆為 planner 體量估計（無實測替代），保留「約」。
+  "compaction.segTokens": "輸入約 {n}",
+  "compaction.segOutput": "輸出約 {n}",
+  "compaction.segOutputDone": "輸出 {n}",
   // 任務 556 / tl1911: 壓縮進行中的即時估算讀數（chars÷4，統一帶 ~ 前綴）
   "compaction.liveReadout": "~{tokens} tokens · ~{tps} tokens/s",
   // tl1689: 壓縮卡 hover 指標卡（對標 tl1671 思考指標卡；資料取自壓縮卡既有

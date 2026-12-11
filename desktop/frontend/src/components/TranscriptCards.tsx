@@ -678,7 +678,9 @@ function CompactionEpisodeBlock({ notes }: { notes: readonly CompactionEpisodeNo
 // tl2105b 增量3: pending card 的分段悬浮卡——分几段/几段在压/每段长度/每段
 // 进度。同一 .tooltip__thoughtcard 行族载体（CompactionMetricsCard 同款），
 // 不新造弹层；无内容片段行，只有计数与状态。
-function CompactionSegmentsCard({ segments }: { segments: NonNullable<CompactionItem["segments"]> }) {
+// tl2156: exported for the copy/width assertions (tl1689 CompactionMetricsCard
+// same pattern — render the popover card directly; Tooltip label is hover-only).
+export function CompactionSegmentsCard({ segments }: { segments: NonNullable<CompactionItem["segments"]> }) {
   const t = useT();
   const live = segments.filter((seg) => seg.status !== "split");
   const running = live.filter((seg) => seg.status === "running").length;
@@ -691,15 +693,25 @@ function CompactionSegmentsCard({ segments }: { segments: NonNullable<Compaction
       default: return t("compaction.segPending");
     }
   };
+  // tl2156（用户报障四问之1+3）三点：
+  //  ① 文案去 tokens 冗余（locale 三语同步）；
+  //  ② 完成态输出用实测——Go 回填 provider completion tokens（tl2156 Go 半
+  //     segmentDoneOutTokens），done 行走 segOutputDone 无「约/~」；非 done
+  //     保持「约」（估计口径）。输入侧恒为 planner 体量估计（无实测替代），
+  //     保留「约」——不把估计标成实测（读数口径诚实）。
+  //  ③ 行挂 tooltip__segments-row 宽度约束类：长行 nowrap 的 min-content 会
+  //     撑破 .tooltip 的 320px 上限（fixed 元素 min-content 优先于 max-width），
+  //     文本溢出卡边与背景文案重叠（20261210 用户截图）。行内省略号截断，
+  //     CSS 见 styles.css tl2156 块。悬浮卡是浮层，hover 交互本身不动。
   return (
-    <span className="tooltip__thoughtcard">
-      <span className="tooltip__thoughtcard-row">{t("compaction.segmentsTitle", { total: live.length, running, done })}</span>
+    <span className="tooltip__thoughtcard tooltip__thoughtcard--segments">
+      <span className="tooltip__thoughtcard-row tooltip__segments-title">{t("compaction.segmentsTitle", { total: live.length, running, done })}</span>
       {segments.map((seg) => (
-        <span className="tooltip__thoughtcard-row" key={seg.index}>
+        <span className="tooltip__thoughtcard-row tooltip__segments-row" key={seg.index}>
           #{seg.index} · {statusLabel(seg.status)}
           {seg.messages ? ` · ${t("compaction.segMessages", { n: seg.messages })}` : ""}
           {seg.tokens ? ` · ${t("compaction.segTokens", { n: formatTokens(seg.tokens) })}` : ""}
-          {seg.outputTokens ? ` · ${t("compaction.segOutput", { n: formatTokens(seg.outputTokens) })}` : ""}
+          {seg.outputTokens ? ` · ${t(seg.status === "done" ? "compaction.segOutputDone" : "compaction.segOutput", { n: formatTokens(seg.outputTokens) })}` : ""}
         </span>
       ))}
     </span>
