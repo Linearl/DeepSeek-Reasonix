@@ -10285,6 +10285,12 @@ func normalizeProjectsFile(f desktopProjectFile) desktopProjectFile {
 		// path as every other field; an absent key reads as an empty slice.
 
 		ProjectGroups: normalizeProjectGroups(f.ProjectGroups),
+
+		// tl2180: the relocation map is durable registration truth — dropping
+
+		// it here would strand every stale-root redirect on the next load.
+
+		RelocatedRoots: f.RelocatedRoots,
 	}
 
 	for _, p := range f.Projects {

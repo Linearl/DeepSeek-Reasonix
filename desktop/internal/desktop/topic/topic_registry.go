@@ -248,30 +248,80 @@ func registerTopicPrependMutator(f *tabcore.DesktopProjectFile, workspaceRoot st
 	// 裁决规则沿用注册唯一索引重建的既有语义（遗留重复判 project，
 	// registryShellRefs 同款），把裁决落到写口，让持久真相源自己收敛。
 	globalConverged := convergeGlobalRegistration(f, live)
+	// tl2180: stale roots resolve through the durable relocation map BEFORE
+	// matching, so a chain that still carries the old root registers under
+	// the project's current identity instead of resurrecting a duplicate.
+	workspaceRoot = f.ResolveRelocatedRoot(workspaceRoot)
+	// tl2180: unique ownership also holds project↔project (the tl1262 ruling
+	// already converges the global side). Without this strip a topic can sit
+	// in two project entries' sidebar lists at once — the incident's
+	// double-attachment. Last registration wins, same adjudication as
+	// convergeGlobalRegistration.
+	crossConverged := convergeCrossProjectRegistration(f, workspaceRoot, live)
 	for i, p := range f.Projects {
 		if !callSameProjectRoot(p.Root, workspaceRoot) {
 			continue
 		}
 		next := tabcore.UniqueStrings(append(append([]string(nil), live...), p.Topics...))
 		if slices.Equal(next, p.Topics) {
-			// 项目侧已登记也可能仍需收敛 global 侧残留（既有双注册存量），
-			// 不能提前返回 false 吞掉收敛写。
-			return changed || globalConverged, nil
+			// 项目侧已登记也可能仍需收敛 global/跨项目侧残留（既有双注册
+			// 存量），不能提前返回 false 吞掉收敛写。
+			return changed || globalConverged || crossConverged, nil
 		}
 		f.Projects[i].Topics = next
 		return true, nil
 	}
 	if !opt.EnsureProject {
-		return changed || globalConverged, nil
+		return changed || globalConverged || crossConverged, nil
 	}
 	// Defensive: the loop above already checked every project with
 	// sameProjectRoot, so this is normally unreachable. It stays as a second
 	// guard because the append is the only place a new root enters the file.
 	if callProjectRootExists(f, workspaceRoot) {
-		return changed || globalConverged, nil
+		return changed || globalConverged || crossConverged, nil
 	}
 	f.Projects = append(f.Projects, tabcore.DesktopProject{Root: workspaceRoot, Topics: live})
 	return true, nil
+}
+
+// convergeCrossProjectRegistration removes the given topic ids from every
+// project entry other than ownerRoot (topics list, pinned list, group
+// members). It is the tl2180 project↔project half of the unique-ownership
+// write contract: a topic id belongs to exactly one project (one transcript,
+// one project dir), so a registration under ownerRoot must not leave the same
+// id listed under another project — the incident's double-attachment where
+// the relocated project and its resurrected duplicate both rendered the same
+// topic. The owner's own entry is untouched, and tombstones are not consulted
+// here (the respectTombstones pre-pass already filtered live ids; stripping a
+// tombstoned id from a stale holder is the same convergence the global side
+// performs).
+func convergeCrossProjectRegistration(f *tabcore.DesktopProjectFile, ownerRoot string, topicIDs []string) bool {
+	if len(topicIDs) == 0 || len(f.Projects) == 0 {
+		return false
+	}
+	changed := false
+	for i := range f.Projects {
+		p := &f.Projects[i]
+		if callSameProjectRoot(p.Root, ownerRoot) {
+			continue
+		}
+		for _, topicID := range topicIDs {
+			if next := tabcore.RemoveString(p.Topics, topicID); !slices.Equal(next, p.Topics) {
+				p.Topics = next
+				changed = true
+			}
+			if next := tabcore.RemoveString(p.PinnedTopics, topicID); !slices.Equal(next, p.PinnedTopics) {
+				p.PinnedTopics = next
+				changed = true
+			}
+			if next, removed := callGroupsWithoutTopic(p.Groups, topicID); removed {
+				p.Groups = next
+				p.GroupsRevision++
+				changed = true
+			}
+		}
+	}
+	return changed
 }
 
 // convergeGlobalRegistration removes the given topic ids from every global

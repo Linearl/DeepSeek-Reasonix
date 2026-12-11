@@ -10,6 +10,14 @@ func (a *App) registerProjectRoot(workspaceRoot string) {
 	if isBuiltinWorkspaceRoot(workspaceRoot) {
 		return
 	}
+	// tl2180: a chain carrying a relocated root (an open tab's in-memory copy
+	// before the realign lands, a remembered workspace, another app instance)
+	// must land on the new root — registering the dead root here is exactly
+	// how the relocated project's colorless duplicate came back.
+	loaded := loadProjectsFile()
+	if resolved := loaded.ResolveRelocatedRoot(normalizeProjectRoot(workspaceRoot)); resolved != "" {
+		workspaceRoot = resolved
+	}
 	_ = addProject(workspaceRoot, "")
 	a.syncTabWorkspaceRootSpellings()
 	root := normalizeProjectRoot(workspaceRoot)

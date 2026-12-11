@@ -73,6 +73,12 @@ func (a *App) RelocateProject(oldRoot, newRoot string) error {
 			return false, nil
 		}
 		f.Projects[index].Root = to
+		// tl2180: record the completed move so every stale-root registration
+		// chain (a sidecar the pass below cannot reach, a remembered
+		// workspace, another app instance started before the relocate)
+		// resolves to the new root instead of resurrecting a fresh default
+		// entry at the dead one.
+		f.RecordRelocatedRoot(from, to)
 		if next, changed := replacePathInList(f.PinnedProjects, from, to); changed {
 			f.PinnedProjects = next
 		}
@@ -95,43 +101,91 @@ func (a *App) RelocateProject(oldRoot, newRoot string) error {
 		return fmt.Errorf("moved %d of %d session records before failing: %w", moved, total, err)
 	}
 
+	// tl2180: live tabs still carry the old root in memory; the next turn or
+	// repair chain on one of them would registerProjectRoot/registerTopic the
+	// dead root back into the registry (the incident's resurrected duplicate).
+	// Realign them now — the runtime keeps its session file (transcripts stay
+	// where they are written), only the registration identity moves, the same
+	// "next load picks it up" contract the reload path documents.
+	a.realignProjectTabsForRelocation(from, to)
+
 	// The tree refreshes from the registry; tabs pick the new root up through the
 	// existing workspace-root sync on their next load.
 	a.emitProjectTreeMetadataChanged()
 	return nil
 }
 
+// realignProjectTabsForRelocation repoints live project tabs (visible and
+// detached) at the relocated root, so registration chains driven by an open
+// tab cannot file topics under the dead root anymore. Caller must not hold a.Mu.
+func (a *App) realignProjectTabsForRelocation(from, to string) {
+	a.mu.Lock()
+	changed := false
+	for _, tab := range a.tabs {
+		changed = relocateTabWorkspaceRoot(tab, from, to) || changed
+	}
+	for _, tab := range a.detachedSessions {
+		changed = relocateTabWorkspaceRoot(tab, from, to) || changed
+	}
+	if changed {
+		a.saveTabsLocked()
+	}
+	a.mu.Unlock()
+	if changed {
+		a.emitProjectTreeMetadataChanged()
+	}
+}
+
+func relocateTabWorkspaceRoot(tab *WorkspaceTab, from, to string) bool {
+	if tab == nil || tab.Scope != "project" {
+		return false
+	}
+	if !sameProjectRoot(tab.WorkspaceRoot, from) || tab.WorkspaceRoot == to {
+		return false
+	}
+	tab.WorkspaceRoot = to
+	return true
+}
+
 // relocateSessionWorkspaceRoots rewrites the workspace root recorded in every
 // transcript's branch meta that points at from, and reports how many it changed.
+//
+// tl2180: the scan covers every known session directory, not just the flat
+// legacy dir — project transcripts live under their per-project slug dir
+// (config.ProjectSessionDir), and the old flat-dir-only scan silently skipped
+// every one of them, leaving stale old-root metas behind for the repair
+// chains to trip over.
 //
 // Each sidecar is written on its own so an interrupted run leaves whole records
 // behind: the ones already written point at the new folder and the rest still point
 // at the old one, which the returned error makes visible.
 func (a *App) relocateSessionWorkspaceRoots(from, to string) (moved, total int, err error) {
-	dir := config.SessionDir()
-	entries, readErr := os.ReadDir(dir)
-	if readErr != nil {
-		// No session directory means nothing to rewrite, which is not a failure.
-		return 0, 0, nil
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".jsonl") {
+	for _, dir := range a.knownSessionDirs() {
+		entries, readErr := os.ReadDir(dir)
+		if readErr != nil {
+			// A missing directory (the new root's slug dir does not exist
+			// yet) has nothing to rewrite — not a failure.
 			continue
 		}
-		sessionPath := filepath.Join(dir, entry.Name())
-		meta, ok, loadErr := agent.LoadBranchMeta(sessionPath)
-		if loadErr != nil || !ok {
-			continue
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".jsonl") {
+				continue
+			}
+			sessionPath := filepath.Join(dir, entry.Name())
+			meta, ok, loadErr := agent.LoadBranchMeta(sessionPath)
+			if loadErr != nil || !ok {
+				continue
+			}
+			if !sameProjectRoot(meta.WorkspaceRoot, from) {
+				continue
+			}
+			total++
+			meta.WorkspaceRoot = to
+			if saveErr := agent.SaveBranchMetaPreserveUpdated(sessionPath, meta); saveErr != nil {
+				return moved, total, saveErr
+			}
+			moved++
 		}
-		if !sameProjectRoot(meta.WorkspaceRoot, from) {
-			continue
-		}
-		total++
-		meta.WorkspaceRoot = to
-		if saveErr := agent.SaveBranchMetaPreserveUpdated(sessionPath, meta); saveErr != nil {
-			return moved, total, saveErr
-		}
-		moved++
 	}
 	return moved, total, nil
 }
