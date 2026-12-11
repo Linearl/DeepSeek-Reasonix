@@ -60,14 +60,14 @@ import (
 // 的单条目必须能进场，否则本件对现场会话零收益；4 条 LRU 覆盖主会话+伴随。
 const (
 	sessionReplayCacheCapacityDefault = 4
-	sessionReplayCacheCapacityMax     = 16
 	sessionReplayCacheMaxBytesDefault = int64(512) << 20
 	sessionReplayCacheEntryMaxBytes   = int64(512) << 20
 )
 
 var (
-	sessionReplayCacheMu sync.Mutex
-	sessionReplayCache   = map[string]*sessionReplayCacheEntry{}
+	sessionReplayCacheMu    sync.Mutex
+	sessionReplayCache      = map[string]*sessionReplayCacheEntry{}
+	sessionReplayCacheBytes int64 // guarded by sessionReplayCacheMu：live 条目 lastGoodEnd 账面和
 	// 命中分类计数（验收③读数口：重复 load 消除实证 + 失效原因分布）。
 	sessionReplayCacheHitsFull    atomic.Uint64 // 纯命中（零解码）
 	sessionReplayCacheHitsResumed atomic.Uint64 // 增长续放（只解码增量）
@@ -120,6 +120,9 @@ func invalidateSessionReplayCache(sessionOrLogPath string) {
 		return
 	}
 	sessionReplayCacheMu.Lock()
+	if old, ok := sessionReplayCache[key]; ok && old != nil {
+		sessionReplayCacheBytes -= old.lastGoodEnd
+	}
 	delete(sessionReplayCache, key)
 	sessionReplayCacheMu.Unlock()
 }
@@ -138,26 +141,39 @@ func sessionReplayCacheLookup(key string) *sessionReplayCacheEntry {
 }
 
 // sessionReplayCacheStore replaces (or seeds) the entry for key and evicts
-// LRU-over capacity. Replacement is by fresh entry object — the old entry's
-// slices stay valid for any reader that snapshotted them.
+// LRU over BOTH bounds (entry count and total accounted bytes; the just-stored
+// entry is never evicted by its own store). Replacement is by fresh entry
+// object — the old entry's slices stay valid for any reader that snapshotted
+// them.
 func sessionReplayCacheStore(key string, entry *sessionReplayCacheEntry) {
 	if key == "" || entry == nil {
 		return
 	}
 	entry.lastUsed = time.Now()
 	sessionReplayCacheMu.Lock()
+	if old, ok := sessionReplayCache[key]; ok && old != nil {
+		// 替换：旧条目账面先出预算再进新的，重复播种不双计（图缓存同款）。
+		sessionReplayCacheBytes -= old.lastGoodEnd
+	}
 	sessionReplayCache[key] = entry
-	// LRU 上限：总字节天花板兜底闭会话滞留，条数上限防多会话膨胀。
-	for len(sessionReplayCache) > sessionReplayCacheCapacityDefault {
+	sessionReplayCacheBytes += entry.lastGoodEnd
+	for len(sessionReplayCache) > 1 &&
+		(len(sessionReplayCache) > sessionReplayCacheCapacityDefault || sessionReplayCacheBytes > sessionReplayCacheMaxBytesDefault) {
 		oldestKey := ""
 		var oldestUsed time.Time
 		for k, e := range sessionReplayCache {
+			if k == key && len(sessionReplayCache) > 1 {
+				continue // 刚存的条目不被自己的 store 挤出（图缓存同款）
+			}
 			if oldestKey == "" || e.lastUsed.Before(oldestUsed) {
 				oldestKey, oldestUsed = k, e.lastUsed
 			}
 		}
 		if oldestKey == "" {
 			break
+		}
+		if old := sessionReplayCache[oldestKey]; old != nil {
+			sessionReplayCacheBytes -= old.lastGoodEnd
 		}
 		delete(sessionReplayCache, oldestKey)
 	}
@@ -184,7 +200,9 @@ func copyTranscript(msgs []provider.Message, times []time.Time) ([]provider.Mess
 func replaySessionEventLogForRead(ctx context.Context, logPath string, limits sessionReplayLimits, hasher *sessionTranscriptHasher) (sessionEventReplay, error) {
 	key := sessionGraphCacheKey(logPath)
 	if !sessionReplayCacheEnabled() || key == "" {
-		return replayFullAndMaybeSeed(ctx, key, logPath, limits, hasher)
+		// 禁用/空键：直连全量重放，不播种不计数——回退语义=改动前行为
+		// （零缓存副作用）。
+		return replaySessionEventLogWithContext(ctx, logPath, limits, hasher)
 	}
 	// tl2021 同款 DotDot 屏障（CodeQL go/path-injection 形态一致）：".."-形
 	// key 不可能有缓存条目（无人播种），走普通 miss=全量重放，行为与旧路径
