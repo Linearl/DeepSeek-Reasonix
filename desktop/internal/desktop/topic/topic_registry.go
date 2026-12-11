@@ -252,16 +252,15 @@ func registerTopicPrependMutator(f *tabcore.DesktopProjectFile, workspaceRoot st
 	// matching, so a chain that still carries the old root registers under
 	// the project's current identity instead of resurrecting a duplicate.
 	workspaceRoot = f.ResolveRelocatedRoot(workspaceRoot)
-	// tl2180: unique ownership also holds project↔project (the tl1262 ruling
-	// already converges the global side). Without this strip a topic can sit
-	// in two project entries' sidebar lists at once — the incident's
-	// double-attachment. Last registration wins, same adjudication as
-	// convergeGlobalRegistration.
-	crossConverged := convergeCrossProjectRegistration(f, workspaceRoot, live)
 	for i, p := range f.Projects {
 		if !callSameProjectRoot(p.Root, workspaceRoot) {
 			continue
 		}
+		// tl2180: unique ownership also holds project↔project (the tl1262
+		// ruling already converges the global side). Strip lands only here —
+		// with the owner entry present — so a registration can never orphan a
+		// topic by stripping its only holder before creating the owner.
+		crossConverged := convergeCrossProjectRegistration(f, workspaceRoot, live)
 		next := tabcore.UniqueStrings(append(append([]string(nil), live...), p.Topics...))
 		if slices.Equal(next, p.Topics) {
 			// 项目侧已登记也可能仍需收敛 global/跨项目侧残留（既有双注册
@@ -272,14 +271,21 @@ func registerTopicPrependMutator(f *tabcore.DesktopProjectFile, workspaceRoot st
 		return true, nil
 	}
 	if !opt.EnsureProject {
-		return changed || globalConverged || crossConverged, nil
+		// Owner entry absent and this chain does not create projects: leave
+		// every existing holder untouched (stripping here would orphan the
+		// topics with nobody to hold them).
+		return changed || globalConverged, nil
 	}
 	// Defensive: the loop above already checked every project with
 	// sameProjectRoot, so this is normally unreachable. It stays as a second
 	// guard because the append is the only place a new root enters the file.
 	if callProjectRootExists(f, workspaceRoot) {
+		crossConverged := convergeCrossProjectRegistration(f, workspaceRoot, live)
 		return changed || globalConverged || crossConverged, nil
 	}
+	// The append below is already a durable write, so the strip's result does
+	// not need to influence changed — call it for its side effect only.
+	_ = convergeCrossProjectRegistration(f, workspaceRoot, live)
 	f.Projects = append(f.Projects, tabcore.DesktopProject{Root: workspaceRoot, Topics: live})
 	return true, nil
 }

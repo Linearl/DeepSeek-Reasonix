@@ -342,6 +342,33 @@ func TestRegisterTopicConvergesCrossProjectDuplicate(t *testing.T) {
 	}
 }
 
+// TestRegisterTopicWithoutEnsureProjectKeepsHolders 钉孤儿边：owner 条目不存在
+// 且本次登记不建项目（EnsureProject=false）时，跨项目收敛不得落地——否则唯一
+// 持有者被摘空，topic 从所有项目消失（数据丢失形态）。
+func TestRegisterTopicWithoutEnsureProjectKeepsHolders(t *testing.T) {
+	relocateTestApp(t)
+	rootA := t.TempDir()
+	rootB := t.TempDir()
+	if err := updateProjectsFile(func(f *desktopProjectFile) (bool, error) {
+		f.Projects = append(f.Projects, desktopProject{Root: rootA, Color: "green", Topics: []string{"topic_x"}})
+		return true, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := registerTopic("project", rootB, topicRegisterOpts{}, "topic_x"); err != nil {
+		t.Fatalf("registerTopic: %v", err)
+	}
+
+	f := loadRelocateRegistry(t)
+	if len(f.Projects) != 1 {
+		t.Fatalf("no-project-create registration must not add entries: %d", len(f.Projects))
+	}
+	if len(f.Projects[0].Topics) != 1 || f.Projects[0].Topics[0] != "topic_x" {
+		t.Fatalf("sole holder was stripped — 孤儿边即红: %v", f.Projects[0].Topics)
+	}
+}
+
 // TestResolveRelocatedRootHandlesChainAndRoundTrip 钉映射语义：链式迁移一路解析
 // 到终点；回迁（A→B 再 B→A）后起点不再被重定向（环即按原根返回）。
 func TestResolveRelocatedRootHandlesChainAndRoundTrip(t *testing.T) {
