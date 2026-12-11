@@ -16,8 +16,9 @@
 //     协作面未激活——协作面激活时底层会话 composer 不可见，动作目标
 //     不存在，挂上只会复刻 0152a8ebf5 要防的"看不见的去向"。
 export interface SelectionMenuGateInput {
-  /** 活动会话 tab id（Go 侧；协作 tab 是前端伪实体，不改变它）。 */
-  activeTabId: string | null;
+  /** 活动会话 tab id（Go 侧；协作 tab 是前端伪实体，不改变它）。App 层为
+   *  string | undefined，此处放宽接收、门内 Boolean 归一。 */
+  activeTabId: string | null | undefined;
   activeTabReadOnly: boolean;
   /** 决策面接管（审批/提问/mcp/扩展表单等）期间的非空 kinds。 */
   decisionSurfaceActive: boolean;
