@@ -5726,7 +5726,13 @@ export function Composer({
     ? t("status.connectingAttempt", { attempt: connecting.attempt })
     : retry
       ? recoveryStatusText(t, retry, now)
-      : runtimeState.unknown ? t("runtime.unknown") : finishing ? t("runtime.finishing") : runtimeState.kind === "cancelling" ? t("status.jobStopping") : runtimeState.kind === "background_job" ? t("runtime.background", { count: runtimeState.state?.backgroundJobs ?? 0 })
+      // tl2177 停止即时反馈: the runtime projection rides the throttled
+      // snapshot channel, so a stop press could hold for seconds (incident:
+      // held_for=1.614s, zero strip feedback) before kind flipped to
+      // "cancelling". stopRunning is the LOCAL zero-latency signal — the click
+      // itself (stopInitiatedAt) or an escalation level — and it falls back
+      // off on its own the moment running clears.
+      : runtimeState.unknown ? t("runtime.unknown") : finishing ? t("runtime.finishing") : runtimeState.kind === "cancelling" || stopRunning ? t("status.jobStopping") : runtimeState.kind === "background_job" ? t("runtime.background", { count: runtimeState.state?.backgroundJobs ?? 0 })
     : waitingPrompt === "approval"
       ? t("composer.runWaitingApproval", { tool: pendingApprovalLabel ?? "" })
       : waitingPrompt === "ask"
