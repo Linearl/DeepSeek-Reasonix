@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -158,8 +159,12 @@ func (m *Manager) EnsureServer(Ctx context.Context, hostID, workspace string) (R
 	if Ctx == nil {
 		Ctx = context.Background()
 	}
+	ensureStart := time.Now()
 	mh := m.managed(hostID)
 	if mh == nil || mh.Client == nil {
+		// tl2167: ensure failures were silent in desktop.log — the NAS
+		// "permission denied" report could not be located afterwards.
+		slog.Warn("remote serve: ensure failed (host not connected)", "host", hostID, "workspace", workspace)
 		return RemoteServerView{}, "", fmt.Errorf("host %q is not connected", hostID)
 	}
 	// Serialize per-host so two concurrent EnsureServer calls cannot both miss
@@ -199,6 +204,7 @@ func (m *Manager) EnsureServer(Ctx context.Context, hostID, workspace string) (R
 	// entry to install on the remote. The real key never leaves this machine.
 	credOpts, err := m.credentialOptions(c, hostID, workspace, entry)
 	if err != nil {
+		slog.Warn("remote serve: credential channel setup failed", "host", hostID, "workspace", workspace, "error", err.Error())
 		View := RemoteServerView{HostID: hostID, Workspace: workspace, State: "error", Error: err.Error()}
 		m.publishFailedServeStart(hostID, mh, previousServer, previousToken, previousAddr, View)
 		return View, "", err
@@ -212,6 +218,7 @@ func (m *Manager) EnsureServer(Ctx context.Context, hostID, workspace string) (R
 		ProductVersion:  m.productVersionOrDefault(),
 		FetchBinary:     m.fetchRemoteBinary,
 		MinVersion:      bootstrap.MinServeVersion,
+		LogTag:          hostID,
 		CredentialProxy: credOpts,
 		Progress: func(step, detail string) {
 			View := RemoteServerView{HostID: hostID, Workspace: workspace, State: step, Message: detail}
@@ -219,6 +226,10 @@ func (m *Manager) EnsureServer(Ctx context.Context, hostID, workspace string) (R
 		},
 	})
 	if err != nil {
+		// tl2167: the ensure chain (locate/install/launch/health-check) was
+		// silent in desktop.log; bootstrap logs its own step-level lines, and
+		// this line pins the user-visible outcome with the full elapsed time.
+		slog.Warn("remote serve: ensure failed", "host", hostID, "workspace", workspace, "elapsed_ms", time.Since(ensureStart).Milliseconds(), "error", err.Error())
 		View := RemoteServerView{HostID: hostID, Workspace: workspace, State: "error", Error: err.Error()}
 		m.publishFailedServeStart(hostID, mh, previousServer, previousToken, previousAddr, View)
 		return View, "", err
@@ -240,6 +251,7 @@ func (m *Manager) EnsureServer(Ctx context.Context, hostID, workspace string) (R
 		Name: ServeForwardName(workspace), Direction: forward.Local, BindAddr: "127.0.0.1:0", TargetAddr: res.State.Addr,
 	})
 	if ferr != nil {
+		slog.Warn("remote serve: tunnel bind failed", "host", hostID, "workspace", workspace, "error", ferr.Error())
 		if !res.Reused {
 			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
 			_ = m.stopServe(cleanupCtx, c, workspace)
@@ -250,6 +262,7 @@ func (m *Manager) EnsureServer(Ctx context.Context, hostID, workspace string) (R
 		return View, "", ferr
 	}
 	localURL := fmt.Sprintf("http://%s/", bound)
+	slog.Info("remote serve: ready", "host", hostID, "workspace", workspace, "addr", res.State.Addr, "reused", res.Reused, "elapsed_ms", time.Since(ensureStart).Milliseconds())
 	View := RemoteServerView{HostID: hostID, Workspace: workspace, State: "ready", LocalURL: localURL, InstanceID: RemoteServeInstanceID(res.State)}
 	if !m.publishServerIfCurrent(hostID, mh, View, res.Token, res.State.Addr) {
 		_ = c.Forwards().Remove(ServeForwardName(workspace))
