@@ -13,7 +13,7 @@
 
 import { JSDOM } from "jsdom";
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
 
 import { RemotePanel } from "../components/RemotePanel";
 import { LocaleProvider, preloadDetectedLocale } from "../lib/i18n";
