@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -109,6 +110,16 @@ func sessionReplayPrefixCacheGet(logPath string) *sessionReplayPrefixEntry {
 
 func sessionReplayPrefixCachePut(logPath string, replay sessionEventReplay, hasher *sessionTranscriptHasher) {
 	if !SessionReplayPrefixCacheEnabled() {
+		return
+	}
+	// tl2176 (CodeQL go/path-injection): DotDotCheck-shaped barrier directly
+	// on the logPath flow (tl1999 #342 / tl2021 #348-351 / tl2052 #353-354
+	// same recipe) ahead of the os.Stat/head-probe sinks below. A refusal is
+	// the honest "not cached" outcome — the next load replays fully — so the
+	// guard is behaviorally a no-op on real paths (absolute, cleaned
+	// upstream) and a safe no-store on traversal-shaped ones.
+	if strings.Contains(logPath, "..") {
+		replayPrefixRefusals.Add(1)
 		return
 	}
 	if replay.damaged || replay.lastGoodEnd <= 0 || len(replay.msgs) == 0 {
@@ -219,6 +230,16 @@ func sessionReplayPrefixHeadMatches(logPath string, head []byte) bool {
 // failure is a normal miss, never an error.
 func cachedSessionReplayResult(ctx context.Context, sessionPath, logPath string, hasher *sessionTranscriptHasher) (sessionLoadResult, bool) {
 	if !SessionReplayPrefixCacheEnabled() || logPath == "" || sessionPath == "" {
+		return sessionLoadResult{}, false
+	}
+	// tl2176 (CodeQL go/path-injection): DotDotCheck-shaped barrier directly
+	// on the logPath flow (tl1999 #342 / tl2021 #348-351 / tl2052 #353-354
+	// same recipe) ahead of the os.Stat / head-probe / tail-replay sinks
+	// below. ok=false is the ordinary miss — the caller falls through to the
+	// full replay — so the guard is behaviorally a no-op on real paths and
+	// the safe fallback on traversal-shaped ones; it runs before the lookup,
+	// so it never drops a legitimately cached entry.
+	if strings.Contains(logPath, "..") {
 		return sessionLoadResult{}, false
 	}
 	entry := sessionReplayPrefixCacheGet(logPath)

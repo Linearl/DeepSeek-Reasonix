@@ -198,6 +198,19 @@ func copyTranscript(msgs []provider.Message, times []time.Time) ([]provider.Mess
 // case. Behavior is byte-identical to calling replaySessionEventLogWithContext
 // directly; only the work differs (proven by the tl2169 test pairs).
 func replaySessionEventLogForRead(ctx context.Context, logPath string, limits sessionReplayLimits, hasher *sessionTranscriptHasher) (sessionEventReplay, error) {
+	// tl2176 (CodeQL go/path-injection): DotDotCheck-shaped barrier directly
+	// on the logPath flow (tl1999 #342 / tl2021 #348-351 / tl2052 #353-354
+	// same recipe). The tl2169 guard below checks the DERIVED cache key,
+	// which CodeQL does not treat as severing logPath's taint into the
+	// os.Stat sinks downstream (214/261); guarding logPath itself does.
+	// Behaviorally a no-op on real paths (absolute, resolution-cleaned
+	// upstream): a traversal-shaped log is served by the ordinary full
+	// replay — the exact fallback every cache miss already takes — and
+	// never seeds or resumes from the cache.
+	if strings.Contains(logPath, "..") {
+		sessionReplayCacheMissNoEntry.Add(1)
+		return replaySessionEventLogWithContext(ctx, logPath, limits, hasher)
+	}
 	key := sessionGraphCacheKey(logPath)
 	if !sessionReplayCacheEnabled() || key == "" {
 		// 禁用/空键：直连全量重放，不播种不计数——回退语义=改动前行为
@@ -293,6 +306,15 @@ func replaySessionEventLogForRead(ctx context.Context, logPath string, limits se
 // clean, seeds the cache with its result. Callers get a private copy so the
 // cached slices are never aliased by the Session.
 func replayFullAndMaybeSeed(ctx context.Context, key, logPath string, limits sessionReplayLimits, hasher *sessionTranscriptHasher) (sessionEventReplay, error) {
+	// tl2176 (CodeQL go/path-injection): DotDotCheck-shaped barrier on logPath
+	// itself (same recipe as the caller above). A traversal-shaped path gets
+	// the plain full replay and skips the seeding tail (os.Stat at 303 +
+	// store): the honest replay result is returned untouched, nothing enters
+	// the cache under a ".."-shaped path, and every reachable real path is
+	// behaviorally unchanged.
+	if strings.Contains(logPath, "..") {
+		return replaySessionEventLogWithContext(ctx, logPath, limits, hasher)
+	}
 	res, err := replaySessionEventLogWithContext(ctx, logPath, limits, hasher)
 	if err != nil || res.damaged || res.recoveredFromReplace || res.records == 0 {
 		if err != nil {

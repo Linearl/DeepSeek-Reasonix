@@ -39,19 +39,34 @@ const historyCursorVersion = "v1"
 // historyChainSeed domain-separates the chain from bare content hashes.
 var historyChainSeed = sha256.Sum256([]byte("reasonix-history-cursor-v1"))
 
+// historyChainMaxItems caps the chain allocation (tl2176, CodeQL
+// go/allocation-size-overflow): len(items)+1 is an unbounded int expression
+// feeding make, so the size is explicitly clamped before the allocation. The
+// clamp is behaviorally unreachable — a rendered history carries at most
+// sessionEventReplayMaxRecords (400_000, internal/agent replay limit)
+// messages, far below the cap — so the chain stays byte-identical for every
+// reachable input.
+const historyChainMaxItems = 500_000
+
 // historyChain returns hex digests chain[0..len(items)], where chain[0] is
 // the seed and chain[i] = sha256(chain[i-1] || items[i-1]). The caller passes
 // each rendered message's exact JSON encoding, which is why the chain also
 // detects same-count rewrites: any byte difference anywhere in the prefix
-// changes every digest after it.
+// changes every digest after it. Inputs above historyChainMaxItems are
+// clamped (see above): unreachable for real histories, safe for a hostile
+// one.
 func historyChain(items [][]byte) []string {
-	chain := make([][]byte, len(items)+1)
+	n := len(items)
+	if n > historyChainMaxItems {
+		n = historyChainMaxItems
+	}
+	chain := make([][]byte, n+1)
 	chain[0] = historyChainSeed[:]
 	prev := chain[0]
-	for i, item := range items {
+	for i := 0; i < n; i++ {
 		h := sha256.New()
 		h.Write(prev)
-		h.Write(item)
+		h.Write(items[i])
 		prev = h.Sum(nil)
 		chain[i+1] = prev
 	}
