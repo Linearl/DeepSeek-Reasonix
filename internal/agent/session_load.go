@@ -464,21 +464,28 @@ func loadSessionWithReaderTraced(path string, tr *sessionLoadTrace, read func(*s
 		// tl2168: a live in-flight turn's pending tool calls read exactly like
 		// interrupted-turn residue at view level — bytes alone cannot tell them
 		// apart. When the sidecar still holds an in-flight marker, a writer has
-		// declared the turn live: fabricating placeholder results here wedged
-		// that turn (incident 20261211 — the placeholders conflicted with the
-		// real results, the repairPending full rewrite raced the live appends,
-		// and the tl2103 non-convergence guard tripped twice). Defer the repair
-		// instead: keep the raw view, let the live writer append the real
-		// results (wire sends still pair unanswered calls via
-		// SanitizeToolPairing), and once the marker clears the next load
-		// repairs any genuine residue exactly as before.
+		// declared the turn live: the fabricated placeholder results stay in
+		// this load's view (concurrent readers must see in-flight calls as
+		// unknown-state results — control's
+		// TestToolCheckpointSurvivesReloadWhileNextWriterRuns pins that), but
+		// the repair is downgraded to VIEW-ONLY via normalizedViewOnly: it must
+		// never drive persistence. In the 20261211 incident the repairPending
+		// full rewrites persisted those placeholders and clobbered the live
+		// writer's appends (mode=1 storm → tl2103 guard tripped twice → the
+		// turn wedged). With the downgrade, an unchanged snapshot of this view
+		// is a no-op again, and the live writer's real results land by plain
+		// append (the save path's rawMessages fallback below still supersedes
+		// the view for genuinely extending snapshots). Once the marker clears,
+		// the next load repairs as a genuine crash residue exactly as before.
 		if sessionInFlightTurnMarkerPresent(path) {
-			slog.Info("agent: load-time repair deferred to in-flight turn (tl2168)",
+			s.normalizedDirty = true
+			s.rawMessages = msgs
+			s.normalizedViewOnly = true
+			slog.Info("agent: load-time repair kept view-only (in-flight turn, tl2168)",
 				"writer", SessionWriterID(),
 				"path", path,
 				"pre_repair_msgs", len(msgs),
 				"post_repair_msgs", len(normalized))
-			normalized = s.Messages
 		} else {
 			s.normalizedDirty = true
 			// Keep the pre-repair transcript: checkSnapshotWrite must be able to
