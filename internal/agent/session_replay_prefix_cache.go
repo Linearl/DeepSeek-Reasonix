@@ -1,0 +1,249 @@
+package agent
+
+import (
+	"context"
+	"os"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// tl2132 R2: the schema-1 replay prefix cache.
+//
+// 现场机制（desktop.log 2026-12-11 16:29:32-16:30:49，2650 条 collab 会话）：
+// 80 秒内同一会话被 mode=full 加载 45+ 次，每次 transcript_read 440-915ms，
+// holder/held_by=load:full 连环互踩 20+ 条（wait_ms 252~1450），save 被挤到
+// 秒级等待，用户切 tab 撞上 60s 超时横幅。r1 断掉了 listing 投影的锁内全量
+// 解码，但 full load 本身仍是全价：tl1227 读侧单路径化退役了 schema-2 图
+// 重放后，load 路径不再产出 sessionEventLogState，P18-R1 的
+// cachedSessionLoadResult（图缓存读侧）在主线上永远 miss——每次 LoadSession
+// 都是全量 wire 重放。活跃会话的消费者（tab 绑定/ancillary 读/ persist 事件
+// 后的目录与搜索索引/恢复路径）各读各的，每读一次付一次 O(N) 解码，并在单
+// 把 save-path 互斥锁上串行成锁风暴。
+//
+// 本缓存放的是 wire 重放的前缀：{lastGoodEnd 记录边界, msgs, times,
+// collectionItems, records, lastRevision}。命中条件是文件只长了（append 型
+// 增长），此时只重放 [lastGoodEnd, size) 的尾部（replaySessionEventLogTail
+// WithContext）并物化合并结果——重复 load 从 O(全量) 收敛为 O(增量)+
+// O(消息条数) 的浅拷贝。缩文件（重写/轮转）一律 miss 走全量重放自愈；
+// 尾部撞上撕裂行返回带 damaged 的有效前缀（与全量重放同语义），但损坏的
+// 扩展不回存——下一次 save 的 rewrite-and-compact 换代后自然全量重放。
+//
+// 防篡改强度与全量重放一致：不新增「偏移可信」假设，链校验
+// （append 的 MessageIndex 必须等于前缀条数）在接缝处照常生效。消息载荷
+// 按仓内惯例浅共享（Session.Snapshot 同款），缓存主本与每次返回各持独立
+// 数组（cloneSessionEventReplay），双方互不踩对方的后备数组。
+//
+// 内存纪律沿用 task 499 的 byte 上界配置（同一组 clamp helper）：字节记账
+// 用重放到的日志字节数（与图缓存同款保守代理），超单条上界的会话不入场，
+// 超总上界 LRU 逐出——逐出只是回到全量重放，从不错。
+//
+// 回退：REASONIX_REPLAY_PREFIX_CACHE=0 恢复每次全量重放的原行为。
+
+const sessionReplayPrefixCacheCapacity = 4
+
+var (
+	sessionReplayPrefixCacheMu   sync.Mutex
+	sessionReplayPrefixCache     = map[string]*sessionReplayPrefixEntry{}
+	sessionReplayPrefixCacheByID int
+	sessionReplayPrefixBytes     int64
+
+	replayPrefixHits      atomic.Uint64
+	replayPrefixMisses    atomic.Uint64
+	replayPrefixExtends   atomic.Uint64
+	replayPrefixPuts      atomic.Uint64
+	replayPrefixEvictions atomic.Uint64
+	replayPrefixRefusals  atomic.Uint64
+)
+
+// SessionReplayPrefixCacheEnabled reports the tl2132 R2 gate. Default on;
+// REASONIX_REPLAY_PREFIX_CACHE=0 restores the always-full-replay load path.
+func SessionReplayPrefixCacheEnabled() bool {
+	return os.Getenv("REASONIX_REPLAY_PREFIX_CACHE") != "0"
+}
+
+// SessionReplayPrefixCacheStats returns the cache counters so on-device
+// readings can prove the fast path fired instead of inferring it.
+func SessionReplayPrefixCacheStats() (hits, misses, extends, puts, evictions, refusals uint64) {
+	return replayPrefixHits.Load(), replayPrefixMisses.Load(), replayPrefixExtends.Load(),
+		replayPrefixPuts.Load(), replayPrefixEvictions.Load(), replayPrefixRefusals.Load()
+}
+
+type sessionReplayPrefixEntry struct {
+	replay      sessionEventReplay
+	lastGoodEnd int64
+	lastUsed    time.Time
+	approxBytes int64
+}
+
+func sessionReplayPrefixCacheGet(logPath string) *sessionReplayPrefixEntry {
+	key := sessionGraphCacheKey(logPath)
+	if key == "" {
+		return nil
+	}
+	sessionReplayPrefixCacheMu.Lock()
+	defer sessionReplayPrefixCacheMu.Unlock()
+	entry, ok := sessionReplayPrefixCache[key]
+	if !ok || entry == nil {
+		replayPrefixMisses.Add(1)
+		return nil
+	}
+	entry.lastUsed = time.Now()
+	replayPrefixHits.Add(1)
+	return entry
+}
+
+func sessionReplayPrefixCachePut(logPath string, replay sessionEventReplay) {
+	if !SessionReplayPrefixCacheEnabled() {
+		return
+	}
+	if replay.damaged || replay.lastGoodEnd <= 0 || len(replay.msgs) == 0 {
+		return
+	}
+	key := sessionGraphCacheKey(logPath)
+	if key == "" {
+		return
+	}
+	size := replay.lastGoodEnd
+	if entryMax := currentSessionGraphCacheEntryMaxBytes(); size > entryMax {
+		replayPrefixRefusals.Add(1)
+		return
+	}
+	sessionReplayPrefixCacheMu.Lock()
+	defer sessionReplayPrefixCacheMu.Unlock()
+	if old, ok := sessionReplayPrefixCache[key]; ok && old != nil {
+		sessionReplayPrefixBytes -= old.approxBytes
+	} else {
+		sessionReplayPrefixCacheByID++
+	}
+	sessionReplayPrefixCache[key] = &sessionReplayPrefixEntry{
+		replay:      cloneSessionEventReplay(replay),
+		lastGoodEnd: replay.lastGoodEnd,
+		lastUsed:    time.Now(),
+		approxBytes: size,
+	}
+	sessionReplayPrefixBytes += size
+	sessionReplayPrefixEvictOverbudgetLocked(key)
+	replayPrefixPuts.Add(1)
+}
+
+// sessionReplayPrefixCacheDrop forgets one log's entry (generation-style
+// invalidation: shrink, rotate, heal). Missing entries are a no-op.
+func sessionReplayPrefixCacheDrop(logPath string) {
+	key := sessionGraphCacheKey(logPath)
+	if key == "" {
+		return
+	}
+	sessionReplayPrefixCacheMu.Lock()
+	defer sessionReplayPrefixCacheMu.Unlock()
+	if entry, ok := sessionReplayPrefixCache[key]; ok && entry != nil {
+		sessionReplayPrefixBytes -= entry.approxBytes
+		delete(sessionReplayPrefixCache, key)
+	}
+}
+
+func sessionReplayPrefixEvictOverbudgetLocked(justPut string) {
+	maxBytes := currentSessionGraphCacheMaxBytes()
+	for len(sessionReplayPrefixCache) > sessionReplayPrefixCacheCapacity ||
+		(sessionReplayPrefixBytes > maxBytes && len(sessionReplayPrefixCache) > 1) {
+		oldestKey := ""
+		var oldestUsed time.Time
+		for key, entry := range sessionReplayPrefixCache {
+			if key == justPut && len(sessionReplayPrefixCache) > 1 {
+				continue
+			}
+			if oldestKey == "" || entry.lastUsed.Before(oldestUsed) ||
+				(entry.lastUsed.Equal(oldestUsed) && key < oldestKey) {
+				oldestKey, oldestUsed = key, entry.lastUsed
+			}
+		}
+		if oldestKey == "" {
+			break
+		}
+		if entry := sessionReplayPrefixCache[oldestKey]; entry != nil {
+			sessionReplayPrefixBytes -= entry.approxBytes
+		}
+		delete(sessionReplayPrefixCache, oldestKey)
+		replayPrefixEvictions.Add(1)
+	}
+}
+
+// cachedSessionReplayResult serves the native replay from the prefix cache:
+// byte-stable logs materialize straight from the cached prefix; append-grown
+// logs replay only [lastGoodEnd, size). The caller must hold the save-path
+// lock for the session (LoadSession already does), the same hold the load
+// window always had — the tail replay reads the file the save path writes.
+// ok=false means "fall through to the ordinary full replay": every guard
+// failure is a normal miss, never an error.
+func cachedSessionReplayResult(ctx context.Context, sessionPath, logPath string, hasher *sessionTranscriptHasher) (sessionLoadResult, bool) {
+	if !SessionReplayPrefixCacheEnabled() || logPath == "" || sessionPath == "" {
+		return sessionLoadResult{}, false
+	}
+	entry := sessionReplayPrefixCacheGet(logPath)
+	if entry == nil {
+		return sessionLoadResult{}, false
+	}
+	info, err := os.Stat(logPath)
+	if err != nil || info.IsDir() {
+		// The log vanished or turned unreadable: drop the entry and let the
+		// full replay surface the real error.
+		sessionReplayPrefixCacheDrop(logPath)
+		return sessionLoadResult{}, false
+	}
+	if info.Size() < entry.lastGoodEnd {
+		// Shrink: rotation/rewrite-compact replaced the bytes under us.
+		sessionReplayPrefixCacheDrop(logPath)
+		return sessionLoadResult{}, false
+	}
+	if info.Size() > entry.lastGoodEnd {
+		// Append growth — the live-writer shape from the tl2132 R2 field
+		// reading. Replay only the tail onto a clone of the prefix.
+		res, err := replaySessionEventLogTailWithContext(ctx, logPath, entry.lastGoodEnd, entry.replay, defaultSessionReplayLimits, hasher)
+		if err != nil {
+			// Hard tail error (limit trip, IO): miss into the full replay,
+			// which owns the salvage semantics.
+			replayPrefixMisses.Add(1)
+			return sessionLoadResult{}, false
+		}
+		// The drift verdict runs on the extended replay exactly like the full
+		// path's — same experimental gate, same inputs, same semantics.
+		drift := detectSessionCheckpointDrift(ctx, sessionPath, logPath, res)
+		replayPrefixExtends.Add(1)
+		if res.damaged {
+			// A damaged tail is real transcript state (the prefix before the
+			// damage is valid); return it WITHOUT caching, so the next heal
+			// (rewrite-and-compact) restarts from a clean full pass.
+			return sessionLoadResult{
+				msgs:            res.msgs,
+				times:           res.times,
+				fromEvents:      true,
+				damaged:         res.damaged,
+				checkpointDrift: drift,
+			}, true
+		}
+		// Publish the extended prefix for the next load. res is this call's
+		// own working copy (the tail replay cloned the base), so handing it
+		// out shares nothing with the cache master that Put clones.
+		sessionReplayPrefixCachePut(logPath, res)
+		return sessionLoadResult{
+			msgs:            res.msgs,
+			times:           res.times,
+			fromEvents:      true,
+			damaged:         res.damaged,
+			checkpointDrift: drift,
+		}, true
+	}
+	// Byte-stable: serve a fresh copy of the cached prefix — the cache
+	// master and the returned transcript keep independent arrays.
+	served := cloneSessionEventReplay(entry.replay)
+	// The drift verdict runs here too — same gate, same inputs as the full
+	// path, so downstream consumers cannot tell the two apart.
+	drift := detectSessionCheckpointDrift(ctx, sessionPath, logPath, entry.replay)
+	return sessionLoadResult{
+		msgs:            served.msgs,
+		times:           served.times,
+		fromEvents:      true,
+		damaged:         served.damaged,
+		checkpointDrift: drift,
+	}, true
+}

@@ -690,80 +690,13 @@ func replaySessionEventLogWithContext(ctx context.Context, path string, limits s
 			}
 			return replay, sessionReplayLimitError(path, "event_records", int64(replay.records+1), int64(limits.maxRecords))
 		}
-		switch rec.Type {
-		case sessionEventTypeReplace:
-			msgs, collectionItems, err := decodeSessionEventMessages(ctx, path, rec.Messages, 0, 0, limits)
-			if err != nil {
-				if ctxErr := ctx.Err(); ctxErr != nil {
-					return replay, ctxErr
-				}
-				if errors.Is(err, ErrSessionReplayLimitExceeded) {
-					return replay, err
-				}
-				replay.damaged = true
-				return replay, nil
-			}
-			replay.msgs = msgs
-			replay.collectionItems = collectionItems
-			replay.times = make([]time.Time, len(replay.msgs))
-			hasher.rehash(msgs)
-		case sessionEventTypeAppend:
-			if rec.MessageIndex != len(replay.msgs) {
-				replay.damaged = true
-				return replay, nil
-			}
-			msgs, collectionItems, err := decodeSessionEventMessages(ctx, path, rec.Messages, len(replay.msgs), replay.collectionItems, limits)
-			if err != nil {
-				if ctxErr := ctx.Err(); ctxErr != nil {
-					return replay, ctxErr
-				}
-				if errors.Is(err, ErrSessionReplayLimitExceeded) {
-					return replay, err
-				}
-				replay.damaged = true
-				return replay, nil
-			}
-			// tl1642: an append record is the wall clock every message in its
-			// batch was persisted with. Stamp it onto messages that predate
-			// per-message CreatedAt (legacy rows carry createdAt=0) so a later
-			// full-state rewrite — replace/fold/migration/recovery lanes all
-			// re-persist the replayed transcript — cannot launder the times
-			// away: replace-event replay collapses per-record times, and an
-			// unstamped row then had no time left but the rewrite instant,
-			// which every panel then showed as a batch ("2026-11-16 14:44 装
-			// 机重启修复" 实测). CreatedAt sits outside transcript identity
-			// (messageForSessionIdentity) and every digest/equality funnel, so
-			// this changes no digest, no storage equality, no provider bytes.
-			if !rec.CreatedAt.IsZero() {
-				stampedAt := rec.CreatedAt.UnixMilli()
-				for i := range msgs {
-					if msgs[i].CreatedAt == 0 {
-						msgs[i].CreatedAt = stampedAt
-					}
-				}
-			}
-			replay.msgs = append(replay.msgs, msgs...)
-			replay.collectionItems = collectionItems
-			for range msgs {
-				replay.times = append(replay.times, rec.CreatedAt)
-			}
-			hasher.addAll(msgs)
-		case sessionEventTypeHeadSwitch:
-			// tl1430: a switch decision carries no transcript messages, so
-			// replay keeps the messages accumulated so far untouched - the
-			// transcript a reader sees comes from the events BEFORE this
-			// record plus whatever is appended after it on the new main
-			// line. It also stays transparent to the revision ledger below:
-			// head_switch records carry no revision of their own, and the
-			// save path's append baseline must not see it as a revision
-			// bump (otherwise the next save would fall back to a full
-			// replace write).
-			if rec.HeadFrom == "" || rec.HeadTo == "" {
-				replay.damaged = true
-				return replay, nil
-			}
-		default:
-			return replay, fmt.Errorf("decode session event log %s: unsupported event type %q", path, rec.Type)
+		ok, hardErr := applySessionEventWireRecord(ctx, path, rec, &replay, limits, hasher)
+		if hardErr != nil {
+			return replay, hardErr
+		}
+		if !ok {
+			replay.damaged = true
+			return replay, nil
 		}
 		replay.records++
 		if rec.Type != sessionEventTypeHeadSwitch {
@@ -771,6 +704,190 @@ func replaySessionEventLogWithContext(ctx context.Context, path string, limits s
 		}
 		replay.lastGoodEnd = dec.InputOffset()
 	}
+}
+
+// applySessionEventWireRecord folds one decoded wire record into replay.
+// The single fold for every replay consumer — the full pass
+// (replaySessionEventLogWithContext) and the tl2132 R2 tail extension
+// (replaySessionEventLogTailWithContext) share it, so the two loops cannot
+// drift apart (failure-mode ①: one fold, two loops, never two folds).
+//
+// ok=false marks an undecodable record (the caller stops with damaged=true);
+// hardErr is reserved for ctx cancellation, replay-limit breaches and
+// unsupported event types — the same precedence the inline switch always had.
+func applySessionEventWireRecord(ctx context.Context, path string, rec sessionEventWireRecord, replay *sessionEventReplay, limits sessionReplayLimits, hasher *sessionTranscriptHasher) (ok bool, hardErr error) {
+	switch rec.Type {
+	case sessionEventTypeReplace:
+		msgs, collectionItems, err := decodeSessionEventMessages(ctx, path, rec.Messages, 0, 0, limits)
+		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return false, ctxErr
+			}
+			if errors.Is(err, ErrSessionReplayLimitExceeded) {
+				return false, err
+			}
+			return false, nil
+		}
+		replay.msgs = msgs
+		replay.collectionItems = collectionItems
+		replay.times = make([]time.Time, len(replay.msgs))
+		hasher.rehash(msgs)
+	case sessionEventTypeAppend:
+		if rec.MessageIndex != len(replay.msgs) {
+			return false, nil
+		}
+		msgs, collectionItems, err := decodeSessionEventMessages(ctx, path, rec.Messages, len(replay.msgs), replay.collectionItems, limits)
+		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return false, ctxErr
+			}
+			if errors.Is(err, ErrSessionReplayLimitExceeded) {
+				return false, err
+			}
+			return false, nil
+		}
+		// tl1642: an append record is the wall clock every message in its
+		// batch was persisted with. Stamp it onto messages that predate
+		// per-message CreatedAt (legacy rows carry createdAt=0) so a later
+		// full-state rewrite — replace/fold/migration/recovery lanes all
+		// re-persist the replayed transcript — cannot launder the times
+		// away: replace-event replay collapses per-record times, and an
+		// unstamped row then had no time left but the rewrite instant,
+		// which every panel then showed as a batch ("2026-11-16 14:44 装
+		// 机重启修复" 实测). CreatedAt sits outside transcript identity
+		// (messageForSessionIdentity) and every digest/equality funnel, so
+		// this changes no digest, no storage equality, no provider bytes.
+		if !rec.CreatedAt.IsZero() {
+			stampedAt := rec.CreatedAt.UnixMilli()
+			for i := range msgs {
+				if msgs[i].CreatedAt == 0 {
+					msgs[i].CreatedAt = stampedAt
+				}
+			}
+		}
+		replay.msgs = append(replay.msgs, msgs...)
+		replay.collectionItems = collectionItems
+		for range msgs {
+			replay.times = append(replay.times, rec.CreatedAt)
+		}
+		hasher.addAll(msgs)
+	case sessionEventTypeHeadSwitch:
+		// tl1430: a switch decision carries no transcript messages, so
+		// replay keeps the messages accumulated so far untouched - the
+		// transcript a reader sees comes from the events BEFORE this
+		// record plus whatever is appended after it on the new main
+		// line. It also stays transparent to the revision ledger below:
+		// head_switch records carry no revision of their own, and the
+		// save path's append baseline must not see it as a revision
+		// bump (otherwise the next save would fall back to a full
+		// replace write).
+		if rec.HeadFrom == "" || rec.HeadTo == "" {
+			return false, nil
+		}
+	default:
+		return false, fmt.Errorf("decode session event log %s: unsupported event type %q", path, rec.Type)
+	}
+	return true, nil
+}
+
+// replaySessionEventLogTailWithContext extends a previously replayed prefix
+// with the records in [from, EOF) of the same log (tl2132 R2). `from` must be
+// a record boundary a prior replay recorded as lastGoodEnd; the wire records
+// are self-validating across that seam (an append record's MessageIndex must
+// equal the prefix message count, a replace resets), so the extension is
+// exactly as tamper-evident as the full replay it replaces — no separate
+// offset trust is introduced. The base is cloned first: the caller's cached
+// entry and every previously returned transcript keep their own arrays.
+// Damaged tail bytes (a torn mid-write line) still yield the valid prefix
+// with damaged=true — identical semantics to a full replay over the same
+// bytes — but the caller must not cache a damaged extension.
+func replaySessionEventLogTailWithContext(ctx context.Context, path string, from int64, base sessionEventReplay, limits sessionReplayLimits, hasher *sessionTranscriptHasher) (sessionEventReplay, error) {
+	limits = limitsForSessionLog(path, limits)
+	if err := ctx.Err(); err != nil {
+		return sessionEventReplay{}, err
+	}
+	if from <= 0 {
+		return sessionEventReplay{}, fmt.Errorf("session event log %s: tail replay needs a positive record boundary", path)
+	}
+	replay := cloneSessionEventReplay(base)
+	f, err := os.Open(path)
+	if err != nil {
+		return sessionEventReplay{}, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return sessionEventReplay{}, err
+	}
+	if info.Size() < from {
+		return sessionEventReplay{}, fmt.Errorf("session event log %s: shrank below the cached record boundary", path)
+	}
+	if info.Size() > limits.maxBytes {
+		return sessionEventReplay{}, sessionReplayLimitError(path, "encoded_bytes", info.Size(), limits.maxBytes)
+	}
+	if _, err := f.Seek(from, io.SeekStart); err != nil {
+		return sessionEventReplay{}, err
+	}
+	// Stat and read are not atomic across processes/appends: the reader may
+	// see records the stat never did, which is fine — the next load extends
+	// past them — and a torn mid-write line lands in the damaged branch the
+	// full replay uses for exactly that shape.
+	limited := &io.LimitedReader{R: &contextReader{ctx: ctx, reader: f}, N: limits.maxBytes + 1 - from}
+	dec := json.NewDecoder(limited)
+	for {
+		if err := ctx.Err(); err != nil {
+			return sessionEventReplay{}, err
+		}
+		var rec sessionEventWireRecord
+		if err := dec.Decode(&rec); err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return sessionEventReplay{}, ctxErr
+			}
+			if limited.N == 0 {
+				return sessionEventReplay{}, sessionReplayLimitError(path, "encoded_bytes", limits.maxBytes+1, limits.maxBytes)
+			}
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			replay.damaged = true
+			return replay, nil
+		}
+		if rec.SchemaVersion != sessionEventSchemaVersion {
+			return sessionEventReplay{}, fmt.Errorf("decode session event log %s: unsupported schema version %d", path, rec.SchemaVersion)
+		}
+		if replay.records >= limits.maxRecords {
+			// The full replay owns the trailing-replace salvage; the tail
+			// form declines and the caller falls through to it.
+			return sessionEventReplay{}, sessionReplayLimitError(path, "event_records", int64(replay.records+1), int64(limits.maxRecords))
+		}
+		ok, hardErr := applySessionEventWireRecord(ctx, path, rec, &replay, limits, hasher)
+		if hardErr != nil {
+			return sessionEventReplay{}, hardErr
+		}
+		if !ok {
+			replay.damaged = true
+			return replay, nil
+		}
+		replay.records++
+		if rec.Type != sessionEventTypeHeadSwitch {
+			replay.lastRevision = rec.Revision
+		}
+		replay.lastGoodEnd = from + dec.InputOffset()
+	}
+	replay.size = info.Size()
+	return replay, nil
+}
+
+// cloneSessionEventReplay copies the replay bookkeeping with fresh msgs/times
+// backing arrays. Message payloads stay struct-shared — the codebase norm for
+// transcript hand-off (Session.Snapshot shares the same way) — because the
+// fold above never mutates an existing message in place beyond the tl1642
+// CreatedAt stamp, which runs on freshly decoded rows only.
+func cloneSessionEventReplay(base sessionEventReplay) sessionEventReplay {
+	out := base
+	out.msgs = append([]provider.Message(nil), base.msgs...)
+	out.times = append([]time.Time(nil), base.times...)
+	return out
 }
 
 // decodeSessionEventMessages preflights both the top-level message count and
