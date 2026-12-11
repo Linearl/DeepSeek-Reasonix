@@ -31719,7 +31719,14 @@ button.statusbar__mcp:focus-visible {
 .context-menu {
   --wails-draggable: no-drag;
   position: fixed;
-  z-index: var(--z-overlay-backdrop);
+  /* tl2144 r3：--z-overlay-backdrop(1300) → --z-popover-elevated(1303)——同机制
+     第三实例（任务 984/tl1768r2 确认弹窗、tl2144r3 划选工具条同根因）：右键
+     复制菜单（划选通道的复制项载体）portal 到 body，在协作中心 hub
+     （面板 1301）内右键时被不透明面板盖住=复制菜单不可见。1303 对齐
+     tl2084 层级序与 tl1768r2 先例层；代价同 tl1768r2 已接受取舍
+     （toast/tooltip 1302 落菜单之后）。菜单只在用户点击的当前交互面触发，
+     不存在"隔着 modal 弹出"错误面（modal 挡住指针时 contextmenu 不触发）。 */
+  z-index: var(--z-popover-elevated);
   max-height: calc(100vh - 16px);
   overflow-y: auto;
   overscroll-behavior: contain;
