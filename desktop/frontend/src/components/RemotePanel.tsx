@@ -118,6 +118,7 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
   // inline, retryable error instead of collapsing into a silent empty list.
   const [dirErrs, setDirErrs] = useState<Record<string, string>>({});
   const [treeMenu, setTreeMenu] = useState<RemoteTreeMenuTarget | null>(null);
+  const [fileInfoPoint, setFileInfoPoint] = useState<{ x: number; y: number } | null>(null);
   const [fileInfo, setFileInfo] = useState<RemoteFileInfoView | null>(null);
   const [fileInfoErr, setFileInfoErr] = useState("");
   const rootPath = initialRoot.trim() || "."; // remote workspace or home; RealPath resolves it server-side
@@ -158,6 +159,7 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
       setTreeMenu(null);
       setFileInfo(null);
       setFileInfoErr("");
+      setFileInfoPoint(null);
     };
     window.addEventListener("click", close, { once: true });
     return () => window.removeEventListener("click", close);
@@ -180,13 +182,15 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
     event.preventDefault();
     event.stopPropagation();
     setFileInfo(null);
+    setFileInfoPoint(null);
     setTreeMenu({ x: event.clientX, y: event.clientY, path, isDir });
   };
 
-  const showProperties = (path: string) => {
+  const showProperties = (path: string, at: { x: number; y: number }) => {
     setTreeMenu(null);
     setFileInfo(null);
     setFileInfoErr("");
+    setFileInfoPoint(at);
     app.RemoteFileInfo(hostId, path)
       .then((info) => setFileInfo(info))
       .catch((e) => setFileInfoErr(formatActionError("remote.tree.properties", e)));
@@ -264,7 +268,7 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
         {
           icon: <FileQuestion size={14} />,
           label: t("remote.tree.properties"),
-          onSelect: () => showProperties(treeMenu.path),
+          onSelect: () => showProperties(treeMenu.path, { x: treeMenu.x, y: treeMenu.y }),
         },
       ]
     : [];
@@ -294,7 +298,7 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
         </FloatingMenu>
       )}
       {(fileInfo || fileInfoErr) && (
-        <FloatingMenu x={treeMenu?.x ?? 240} y={treeMenu?.y ?? 120} estimatedHeight={190} className="workspace-tree-menu remote-properties">
+        <FloatingMenu x={fileInfoPoint?.x ?? 240} y={fileInfoPoint?.y ?? 120} estimatedHeight={190} className="workspace-tree-menu remote-properties">
           {fileInfoErr ? (
             <p className="remote-panel__error" role="alert">{fileInfoErr}</p>
           ) : fileInfo ? (
