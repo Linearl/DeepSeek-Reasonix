@@ -78,8 +78,11 @@ func heartbeatTaskToView(t HeartbeatTask, now time.Time) builtin.HeartbeatTaskVi
 		RunCount:               len(t.RunHistory),
 		// Task 327: maxRuns is writable budget, runsUsed is engine-owned read
 		// only (k of the panel's k/N badge).
-		MaxRuns:     t.MaxRuns,
-		RunsUsed:    t.RunsUsed,
+		MaxRuns:  t.MaxRuns,
+		RunsUsed: t.RunsUsed,
+		// tl2172: the tool face sees the same priority the panel does — the
+		// field contract stays single-sourced on the engine struct.
+		Priority:    t.Priority,
 		NextRunAt:   UnixMilliOrZero(next),
 		NextRunHint: hint,
 	}
@@ -381,6 +384,9 @@ func ApplyPatch(t *HeartbeatTask, patch builtin.HeartbeatTaskPatch) error {
 	if patch.MaxRuns != nil {
 		t.MaxRuns = *patch.MaxRuns
 	}
+	if set("priority") {
+		t.Priority = patch.Priority
+	}
 	if set("provider") {
 		t.Provider = patch.Provider
 	}
@@ -440,6 +446,12 @@ func ValidateTaskEdit(t HeartbeatTask) error {
 		// Task 327: 0 means unlimited, negative means nothing — reject instead
 		// of normalizing, so a typo cannot silently remove the ceiling.
 		return fmt.Errorf("field \"maxRuns\": %d is invalid; use 0 (unlimited, the default), 1 for a single run, or a positive N", t.MaxRuns)
+	}
+	// tl2172: same reject-don't-normalize contract as approvalMode. Empty is
+	// valid (read side resolves it to the P2 default), anything outside
+	// "P0".."P3" is refused so no dirty label ever reaches the file.
+	if !isValidPriority(t.Priority) {
+		return fmt.Errorf("field \"priority\": %q is invalid; use \"P0\", \"P1\", \"P2\", \"P3\", or \"\" (empty defaults to P2)", t.Priority)
 	}
 	return nil
 }

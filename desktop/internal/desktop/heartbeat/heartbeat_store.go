@@ -138,6 +138,13 @@ func sanitizeHeartbeatTaskFields(t *HeartbeatTask) []string {
 		notes = append(notes, fmt.Sprintf("task %q: invalid scope %q normalized to global", label, t.Scope))
 		t.Scope = ""
 	}
+	// tl2172: priority is a display label with a safe default ("" reads as P2),
+	// so a hand-edited invalid value is cleared with a note instead of being
+	// stored as dirty data — the mirror of the write-side ValidateTaskEdit rule.
+	if !isValidPriority(t.Priority) {
+		notes = append(notes, fmt.Sprintf("task %q: invalid priority %q cleared (empty defaults to P2)", label, t.Priority))
+		t.Priority = ""
+	}
 	for _, side := range []struct {
 		name  string
 		value *string
