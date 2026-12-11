@@ -166,7 +166,13 @@ func loadSessionTranscriptMode(ctx context.Context, sessionPath string, limits s
 	// 不再有任何 schema-2 重放读路径。
 	decodeStart := sessionLoadNow()
 	if probe.native && probe.size > 0 {
-		replay, replayErr := replaySessionEventLogWithContext(ctx, logPath, limits, hasher)
+		// tl2169: read-side schema-1 replay through the replay cache (unchanged
+		// bytes → materialize; only-grew → resume from the cached offset; every
+		// other shape → the ordinary full replay). Byte-identical results, see
+		// session_replay_cache.go. The save-path callers of
+		// replaySessionEventLogWithContext are untouched (they keep the direct
+		// full replay), so the read optimization never changes write semantics.
+		replay, replayErr := replaySessionEventLogForRead(ctx, logPath, limits, hasher)
 		if replayErr != nil {
 			timings.decode = sessionLoadNow().Sub(decodeStart)
 			rememberSessionReplayRefusal(logPath, replayErr)

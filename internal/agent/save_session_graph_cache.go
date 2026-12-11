@@ -304,8 +304,14 @@ var sessionGraphCacheInvalidations atomic.Uint64
 // is always correct: a live Session keeps its own state reference, and any
 // fresh reader falls through to a full replay (the memory/time trade the
 // task prescribes for closed sessions).
+//
+// tl2169: this is also the single invalidation point for the read-side replay
+// cache (session_replay_cache.go) — every host close/delete/compact/idle-release
+// path already calls it, so a closed session never keeps a decoded transcript
+// pinned by the replay cache either.
 func InvalidateSessionGraph(sessionPath string) (freedBytes int64, ok bool) {
 	logPath := store.SessionEventLog(sessionPath)
+	invalidateSessionReplayCache(logPath)
 	key := sessionGraphCacheKey(logPath)
 	if key == "" {
 		return 0, false
