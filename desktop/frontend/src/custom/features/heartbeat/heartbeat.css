@@ -2155,3 +2155,8 @@
   display: flex;
   align-items: center;
 }
+
+.heartbeat-sort-filter {
+  display: flex;
+  align-items: center;
+}

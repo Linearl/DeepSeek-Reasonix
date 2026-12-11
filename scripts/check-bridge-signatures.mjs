@@ -255,7 +255,7 @@ const EXPECTED_NAMESPACE_CLASS_COUNTS = {
   // 全文 Body 结构化 wire 类，包147 claims 在册；tl2147 合并点未含 bridge 门致
   // 漂移滞留到 build r2——合并点门清单判例：Go wire 类型引用变化件合并点必含
   // check:bridge-signatures）
-  control: 3, desktopremote: 20, event: 5, eventwire: 41, evidence: 1,
+  control: 3, desktopremote: 21, event: 5, eventwire: 41, evidence: 1,
   heartbeat: 5, homemigrate: 1,
   // main 251 = 246 + 5（tl2159 详情弹窗/写通道 wire 类：TasklistTaskDetail/
   // TasklistTimelineEntry/TasklistTaskSaveRequest/TasklistTaskSaveResult/
@@ -288,6 +288,8 @@ const DESKTOPREMOTE_NAMESPACE_REGISTRY = new Set([
   "RemoteFilePreview", "RemoteFingerprintView", "RemoteForwardInput", "RemoteForwardView",
   "RemoteHostInput", "RemoteHostView", "RemoteKnownHostLocationView", "RemoteSecretPromptView",
   "RemoteServerView", "RemoteWriteResult",
+  // tl2167：属性浮卡 wire 类（RemoteFileInfo 大小/权限位/修改时间视图）
+  "RemoteFileInfoView",
   // tl2083 波3 批3：inbox 协议核（3 类——拍板批 Inbox*View 2 类+ItemView 传递依赖，实测并账）
   "InboxItemView", "InboxReceiptView", "InboxSnapshotView",
 ]);
