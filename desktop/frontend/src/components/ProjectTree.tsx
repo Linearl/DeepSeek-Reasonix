@@ -61,6 +61,8 @@ import {
   moveProjectToGroup,
   nextProjectGroupID,
   pruneProjectGroupAssign,
+  relocateProjectGroupAssign,
+  relocateSessionGroupCollapsedKeys,
   renameProjectGroup,
   reorderProjectGroups,
   persistProjectGroupCollapsed,
@@ -1628,11 +1630,16 @@ export function ProjectTree({
   // Task 47: the folder move is registry-wide (project key plus every session's
   // recorded workspace), so the picker only supplies the new path and the backend
   // owns the rewrite order. A cancelled picker returns "" and changes nothing.
+  // tl2180: group membership and session-group collapse state are keyed by the
+  // root path in localStorage, which the backend rewrite cannot reach — both
+  // follow the move only after the backend confirms success.
   const relocateProject = async (path: string) => {
     try {
       const picked = await app.PickProjectFolder(path);
       if (!picked) return;
       await app.RelocateProject(path, picked);
+      setAssign((current) => relocateProjectGroupAssign(current, path, picked));
+      relocateSessionGroupCollapsedKeys(path, picked);
       setMenuProject(null);
       setMenuPoint(null);
       await refresh();

@@ -94,6 +94,28 @@ export function persistSessionGroupCollapsed(ids: ReadonlySet<string>): void {
   write(SESSION_GROUP_COLLAPSED_KEY, [...ids]);
 }
 
+// relocateSessionGroupCollapsedKeys rewrites the `${organizationKey}|${groupId}`
+// collapse entries after a relocate (tl2180 顺手面): the key embeds the project
+// root (`project|<root>|<groupId>`), so the moved project's session groups
+// would reopen expanded while the dead path kept the collapsed markers.
+export function relocateSessionGroupCollapsedKeys(fromRoot: string, toRoot: string): void {
+  if (!fromRoot || !toRoot || fromRoot === toRoot) return;
+  const fromKey = `project|${fromRoot}|`;
+  const toKey = `project|${toRoot}|`;
+  const raw = read<string[]>(SESSION_GROUP_COLLAPSED_KEY);
+  if (!Array.isArray(raw)) return;
+  let changed = false;
+  const next = raw.map((entry) => {
+    if (typeof entry === "string" && entry.startsWith(fromKey)) {
+      changed = true;
+      return `${toKey}${entry.slice(fromKey.length)}`;
+    }
+    return entry;
+  });
+  if (!changed) return;
+  write(SESSION_GROUP_COLLAPSED_KEY, next);
+}
+
 // dropProjectGroupCollapsed removes a deleted group's collapsed marker so the
 // persisted set never accumulates stale ids.
 export function dropProjectGroupCollapsed(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
@@ -177,6 +199,30 @@ export function moveProjectToGroup(
   } else {
     next[root] = groupId;
   }
+  persistAssign(next);
+  return next;
+}
+
+// relocateProjectGroupAssign rewrites the group-assignment key after a
+// successful RelocateProject (tl2180). Group membership is stored under the
+// project's root path, and the backend rewrite cannot touch localStorage —
+// without this key rewrite the relocated project comes back ungrouped while
+// the dead path keeps the assignment (the incident's "分组归属丢失"). Returns
+// the same reference when nothing to rewrite so the caller can skip a render.
+export function relocateProjectGroupAssign(
+  assign: Record<string, string>,
+  fromRoot: string,
+  toRoot: string,
+): Record<string, string> {
+  if (!fromRoot || !toRoot || fromRoot === toRoot) return assign;
+  const groupId = assign[fromRoot];
+  if (groupId === undefined) return assign;
+  const next: Record<string, string> = {};
+  for (const [root, id] of Object.entries(assign)) {
+    if (root === fromRoot) continue;
+    next[root] = id;
+  }
+  next[toRoot] = groupId;
   persistAssign(next);
   return next;
 }
