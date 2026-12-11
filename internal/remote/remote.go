@@ -88,6 +88,14 @@ var (
 // distinction matters to the reconnect supervisor: authentication failures are
 // unrecoverable (stop rather than loop re-prompting), everything else is a
 // transient network error worth retrying.
+//
+// tl2167 (misclassification duality): the bare "permission denied" match used
+// to swallow any error text that carried the words — a remote command
+// transcript ("bash: /path/bin: Permission denied") surfaced through an exec
+// channel, or a local dial permission failure ("dial tcp: ... permission
+// denied") — and classified it as an unrecoverable auth failure. The words
+// only mean SSH auth rejection inside an ssh handshake envelope; everything
+// else stays transient.
 func classifyDialError(err error) error {
 	if err == nil {
 		return nil
@@ -95,9 +103,11 @@ func classifyDialError(err error) error {
 	msg := strings.ToLower(err.Error())
 	if strings.Contains(msg, "unable to authenticate") ||
 		strings.Contains(msg, "no supported methods remain") ||
-		strings.Contains(msg, "permission denied") ||
 		strings.Contains(msg, "password required but no prompt available") ||
 		strings.Contains(msg, "key passphrase required but no prompt available") {
+		return errAuth{err}
+	}
+	if strings.Contains(msg, "ssh: handshake failed") && strings.Contains(msg, "permission denied") {
 		return errAuth{err}
 	}
 	return err

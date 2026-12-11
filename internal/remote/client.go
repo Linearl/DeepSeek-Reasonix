@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math/rand"
 	"sync"
 	"time"
@@ -15,6 +16,17 @@ import (
 	"reasonix/internal/remote/forward"
 	"reasonix/internal/remote/sftpfs"
 )
+
+// tl2167: the supervised connection previously failed silently — desktop.log
+// had zero hits for the remote family (EOF / connection lost / auth stop),
+// so a user-reported failure was impossible to trace. Every supervisor state
+// transition that a user can observe now lands in the default slog logger
+// (the desktop installs a rolling-file handler) with host / attempt / error
+// / elapsed fields. CLI processes keep the default stderr handler.
+func (c *Client) logRemote(level slog.Level, msg string, kv ...any) {
+	args := append([]any{"host", c.opts.Host.Name}, kv...)
+	slog.Log(context.Background(), level, msg, args...)
+}
 
 // Options configures a Client. Host, Auth, and HostKeys are required; the rest
 // default sensibly.
@@ -306,8 +318,10 @@ func (c *Client) supervise(ctx context.Context, firstResult chan<- error) {
 			c.publish(StatusConnecting, 0, nil)
 		} else {
 			c.publish(StatusReconnecting, attempt, nil)
+			c.logRemote(slog.LevelWarn, "remote: reconnecting", "attempt", attempt)
 		}
 
+		dialStart := c.clock.Now()
 		cl, hops, err := dialSSH(ctx, dialConfig{
 			host:        c.opts.Host,
 			auth:        &c.opts.Auth,
@@ -317,6 +331,7 @@ func (c *Client) supervise(ctx context.Context, firstResult chan<- error) {
 			dialTimeout: c.opts.DialTimeout,
 		})
 		if err != nil {
+			elapsed := c.clock.Now().Sub(dialStart)
 			if ctx.Err() != nil {
 				c.publish(StatusStopped, attempt, ctx.Err())
 				sendFirst(ctx.Err())
@@ -324,6 +339,7 @@ func (c *Client) supervise(ctx context.Context, firstResult chan<- error) {
 			}
 			if errors.Is(err, ErrAuthFailed) || errors.Is(err, ErrHostKeyMismatch) || errors.Is(err, ErrHostKeyRejected) {
 				// Unrecoverable: stop rather than loop.
+				c.logRemote(slog.LevelWarn, "remote: dial failed, stopping (unrecoverable auth/host-key)", "attempt", attempt, "elapsed_ms", elapsed.Milliseconds(), "error", err.Error())
 				c.publish(StatusStopped, attempt, err)
 				sendFirst(err)
 				return
@@ -331,10 +347,12 @@ func (c *Client) supervise(ctx context.Context, firstResult chan<- error) {
 			if !firstDone {
 				// The very first connect failed on a transient error; report it
 				// so callers get immediate feedback instead of a silent retry.
+				c.logRemote(slog.LevelWarn, "remote: initial dial failed, stopping", "attempt", attempt, "elapsed_ms", elapsed.Milliseconds(), "error", err.Error())
 				c.publish(StatusStopped, attempt, err)
 				sendFirst(err)
 				return
 			}
+			c.logRemote(slog.LevelWarn, "remote: dial failed", "attempt", attempt, "elapsed_ms", elapsed.Milliseconds(), "error", err.Error())
 			attempt++
 			if !c.sleepBackoff(ctx, attempt) {
 				c.publish(StatusStopped, attempt, ctx.Err())
@@ -345,7 +363,11 @@ func (c *Client) supervise(ctx context.Context, firstResult chan<- error) {
 
 		// Connected. Install the connection and attach forwards.
 		c.installConn(cl, hops)
+		if attempt > 0 {
+			c.logRemote(slog.LevelInfo, "remote: connection restored", "attempt", attempt)
+		}
 		if attachErr := c.forwards.Attach(cl); attachErr != nil {
+			c.logRemote(slog.LevelWarn, "remote: forward attach failed (degraded)", "error", attachErr.Error())
 			c.publish(StatusDegraded, attempt, attachErr)
 		} else {
 			c.publish(StatusConnected, attempt, nil)
@@ -353,7 +375,8 @@ func (c *Client) supervise(ctx context.Context, firstResult chan<- error) {
 		sendFirst(nil)
 
 		// Block until the connection dies, ctx ends, or Close.
-		reason := c.watch(ctx, cl)
+		sessionStart := c.clock.Now()
+		reason, lostErr := c.watch(ctx, cl)
 		c.forwards.Detach()
 		c.teardownConn()
 
@@ -362,12 +385,21 @@ func (c *Client) supervise(ctx context.Context, firstResult chan<- error) {
 			return
 		}
 		// Connection dropped: reconnect with backoff.
+		c.logRemote(slog.LevelWarn, "remote: connection lost", "session_elapsed_ms", c.clock.Now().Sub(sessionStart).Milliseconds(), "error", remoteErrString(lostErr))
 		attempt++
 		if !c.sleepBackoff(ctx, attempt) {
 			c.publish(StatusStopped, attempt, ctx.Err())
 			return
 		}
 	}
+}
+
+// remoteErrString renders an error for the log stream, empty when nil.
+func remoteErrString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }
 
 type watchReason int
@@ -378,12 +410,13 @@ const (
 )
 
 // watch runs the keepalive loop and returns when the connection dies or ctx
-// ends.
-func (c *Client) watch(ctx context.Context, cl *ssh.Client) watchReason {
-	closed := make(chan struct{})
+// ends. The error carries the transport-level disconnect reason (EOF, reset,
+// keepalive timeouts) for the supervisor's log line.
+func (c *Client) watch(ctx context.Context, cl *ssh.Client) (watchReason, error) {
+	lost := make(chan error, 1)
 	go func() {
-		_ = cl.Wait() // always non-nil at disconnect; the signal is the return itself
-		close(closed)
+		lost <- cl.Wait() // always non-nil at disconnect; the signal is the return itself
+		close(lost)
 	}()
 
 	interval := c.opts.Keepalive.interval()
@@ -395,9 +428,12 @@ func (c *Client) watch(ctx context.Context, cl *ssh.Client) watchReason {
 		}
 		select {
 		case <-ctx.Done():
-			return watchClosed
-		case <-closed:
-			return watchConnLost
+			return watchClosed, nil
+		case lostErr, ok := <-lost:
+			if !ok {
+				lostErr = errors.New("connection wait terminated")
+			}
+			return watchConnLost, lostErr
 		case <-tick:
 			if c.keepaliveOK(cl) {
 				misses = 0
@@ -405,7 +441,17 @@ func (c *Client) watch(ctx context.Context, cl *ssh.Client) watchReason {
 			}
 			misses++
 			if misses >= c.opts.Keepalive.maxMisses() {
-				return watchConnLost
+				// The transport error channel may not have fired yet; report the
+				// keepalive timeouts as the loss reason when it lags.
+				select {
+				case lostErr, ok := <-lost:
+					if !ok {
+						lostErr = errors.New("keepalive probe timed out repeatedly")
+					}
+					return watchConnLost, lostErr
+				default:
+					return watchConnLost, errors.New("keepalive probe timed out repeatedly")
+				}
 			}
 		}
 	}

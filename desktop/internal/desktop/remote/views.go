@@ -110,6 +110,31 @@ type RemoteFilePreview struct {
 	Truncated bool   `json:"truncated"`
 	Binary    bool   `json:"binary"`
 	Err       string `json:"err,omitempty"`
+	// tl2167 explorer media preview: set when the extension allow-list and
+	// magic-byte gate both pass and the file fits the byte cap. MediaBytes
+	// are short-lived pool bytes; the binding layer hands the frontend a
+	// tokenized URL instead of raw bytes. MediaTooLarge reports the cap
+	// rejection so the UI can offer the download path instead of silence.
+	Kind          string `json:"kind,omitempty"`
+	Mime          string `json:"mime,omitempty"`
+	URL           string `json:"url,omitempty"`
+	MediaTooLarge bool   `json:"mediaTooLarge,omitempty"`
+	MediaBytes    []byte `json:"-"`
+}
+
+// RemoteFileInfoView is the "file properties" payload for the remote explorer
+// right-click menu (tl2167): size, permission bits, and modification time.
+type RemoteFileInfoView struct {
+	Path      string `json:"path"`
+	Name      string `json:"name"`
+	Size      int64  `json:"size"`
+	MtimeUnix int64  `json:"mtimeUnix"`
+	// ModeString renders the Go FileMode bits filled from the SFTP stat
+	// (e.g. "-rwxr-xr-x"); empty when the stat did not resolve.
+	ModeString string `json:"modeString,omitempty"`
+	IsDir      bool   `json:"isDir"`
+	Symlink    bool   `json:"symlink"`
+	Err        string `json:"err,omitempty"`
 }
 
 type RemoteWriteResult struct {
@@ -169,6 +194,10 @@ type Kernel interface {
 	Mkdir(Ctx context.Context, hostID, path string) error
 	Rename(Ctx context.Context, hostID, oldPath, newPath string) error
 	Delete(Ctx context.Context, hostID, path string, recursive bool) error
+	// StatPath/Download back the explorer right-click menu (tl2167): file
+	// properties (size/permission/mtime) and download-to-local streaming.
+	StatPath(Ctx context.Context, hostID, path string) (RemoteFileInfoView, error)
+	Download(Ctx context.Context, hostID, path, localPath string) error
 
 	Forwards(hostID string) []RemoteForwardView
 	AddForward(hostID string, in RemoteForwardInput) (RemoteForwardView, error)

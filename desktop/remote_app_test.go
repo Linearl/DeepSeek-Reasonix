@@ -234,6 +234,10 @@ func (f *fakeRemoteKernel) WriteFile(context.Context, string, string, string, in
 func (f *fakeRemoteKernel) Mkdir(context.Context, string, string) error          { return nil }
 func (f *fakeRemoteKernel) Rename(context.Context, string, string, string) error { return nil }
 func (f *fakeRemoteKernel) Delete(context.Context, string, string, bool) error   { return nil }
+func (f *fakeRemoteKernel) StatPath(context.Context, string, string) (desktopremote.RemoteFileInfoView, error) {
+	return desktopremote.RemoteFileInfoView{}, nil
+}
+func (f *fakeRemoteKernel) Download(context.Context, string, string, string) error { return nil }
 func (f *fakeRemoteKernel) Forwards(string) []RemoteForwardView                  { return nil }
 func (f *fakeRemoteKernel) AddForward(string, RemoteForwardInput) (RemoteForwardView, error) {
 	return RemoteForwardView{}, nil

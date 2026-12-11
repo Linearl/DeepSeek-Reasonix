@@ -40,6 +40,7 @@ import type {
   RemoteConnectionStatus,
   RemoteDirEntry,
   RemoteFilePreview,
+  RemoteFileInfoView,
   RemoteWriteResult,
   RemoteForwardInput,
   RemoteForwardView,
@@ -2827,6 +2828,11 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   ConfirmRemoteSecret(hostId: string, promptId: string, secret: string, accept: boolean): Promise<void>;
   ListRemoteDir(hostId: string, path: string): Promise<RemoteDirEntry[]>;
   ReadRemoteFile(hostId: string, path: string): Promise<RemoteFilePreview>;
+  /** tl2167 explorer right-click: download one remote file via a native Save
+   * dialog; resolves the chosen local path. */
+  DownloadRemoteFile(hostId: string, remotePath: string): Promise<string>;
+  /** tl2167 explorer right-click: file properties (size/permission/mtime). */
+  RemoteFileInfo(hostId: string, remotePath: string): Promise<RemoteFileInfoView>;
   WriteRemoteFile(hostId: string, path: string, body: string, expectMtimeUnix: number): Promise<RemoteWriteResult>;
   MkdirRemote(hostId: string, path: string): Promise<void>;
   RenameRemotePath(hostId: string, oldPath: string, newPath: string): Promise<void>;

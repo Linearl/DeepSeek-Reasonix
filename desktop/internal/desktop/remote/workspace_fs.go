@@ -201,13 +201,20 @@ func (m *Manager) sftpForHost(ctx context.Context, hostID string) (workspaceSFTP
 // applying the same panel skip rules and directory-first alphabetical ordering
 // as the local WorkspacePanel.
 func (m *Manager) ListWorkspaceDir(ctx context.Context, hostID, workspace, rel string) ([]WorkspaceDirEntry, error) {
+	start := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, workspaceListTimeout)
 	defer cancel()
 	fsys, err := m.sftpForHost(ctx, hostID)
 	if err != nil {
+		remoteFileOpLog("tab_list_dir", hostID, rel, start, err)
 		return nil, err
 	}
-	return listWorkspaceDirWithFS(ctx, fsys, workspace, rel)
+	entries, err := listWorkspaceDirWithFS(ctx, fsys, workspace, rel)
+	if err != nil {
+		remoteFileOpLog("tab_list_dir", hostID, workspace+":"+rel, start, err)
+		return nil, err
+	}
+	return entries, nil
 }
 
 func listWorkspaceDirWithFS(ctx context.Context, fsys workspaceSFTP, workspace, rel string) ([]WorkspaceDirEntry, error) {
@@ -249,13 +256,19 @@ func (m *Manager) ReadWorkspaceFile(
 	mediaMaxBytes int64,
 	mediaKindFn func(string) (string, string),
 ) WorkspaceFileResult {
+	start := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, workspaceReadTimeout)
 	defer cancel()
 	fsys, err := m.sftpForHost(ctx, hostID)
 	if err != nil {
+		remoteFileOpLog("tab_read_file", hostID, workspace+":"+rel, start, err)
 		return WorkspaceFileResult{Path: rel, Err: err.Error()}
 	}
-	return readWorkspaceFileWithFS(ctx, fsys, workspace, rel, previewLimit, mediaMaxBytes, mediaKindFn)
+	res := readWorkspaceFileWithFS(ctx, fsys, workspace, rel, previewLimit, mediaMaxBytes, mediaKindFn)
+	if res.Err != "" {
+		remoteFileOpLog("tab_read_file", hostID, workspace+":"+rel, start, errors.New(res.Err))
+	}
+	return res
 }
 
 func readWorkspaceFileWithFS(
@@ -357,11 +370,17 @@ func readWorkspaceFileWithFS(
 // DownloadWorkspaceFile streams a remote workspace file to localPath after
 // validating the workspace boundary.
 func (m *Manager) DownloadWorkspaceFile(ctx context.Context, hostID, workspace, rel, localPath string) error {
+	start := time.Now()
 	fsys, err := m.sftpForHost(ctx, hostID)
 	if err != nil {
+		remoteFileOpLog("tab_download", hostID, workspace+":"+rel, start, err)
 		return err
 	}
-	return downloadWorkspaceFileWithFS(ctx, fsys, workspace, rel, localPath)
+	if err := downloadWorkspaceFileWithFS(ctx, fsys, workspace, rel, localPath); err != nil {
+		remoteFileOpLog("tab_download", hostID, workspace+":"+rel+" -> "+localPath, start, err)
+		return err
+	}
+	return nil
 }
 
 func downloadWorkspaceFileWithFS(ctx context.Context, fsys workspaceSFTP, workspace, rel, localPath string) error {

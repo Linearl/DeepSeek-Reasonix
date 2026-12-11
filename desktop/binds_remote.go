@@ -258,7 +258,64 @@ func (a *App) ReadRemoteFile(hostID, path string) (RemoteFilePreview, error) {
 	if err != nil {
 		return RemoteFilePreview{}, err
 	}
-	return rt.ReadFile(a.bootContext(), hostID, path)
+	prev, err := rt.ReadFile(a.bootContext(), hostID, path)
+	if err != nil {
+		return prev, err
+	}
+	// tl2167 explorer media preview: swap the bounded in-memory bytes for a
+	// tokenized media-proxy URL (same short-lived route as the tab path).
+	if len(prev.MediaBytes) > 0 && prev.Kind != "" {
+		name := filenameOfRemotePath(prev.Path)
+		token := a.ensureMediaTokenStore().createMemory(prev.MediaBytes, name, prev.Mime, prev.Kind, time.Unix(prev.MtimeUnix, 0))
+		prev.URL = "/__reasonix_workspace_media/" + token + "/" + url.PathEscape(name)
+		prev.MediaBytes = nil
+	}
+	return prev, nil
+}
+
+// filenameOfRemotePath extracts the base name of a POSIX remote path.
+func filenameOfRemotePath(p string) string {
+	p = strings.ReplaceAll(p, "\\", "/")
+	if idx := strings.LastIndex(p, "/"); idx >= 0 {
+		return p[idx+1:]
+	}
+	return p
+}
+
+// DownloadRemoteFile opens a native Save dialog and streams one remote file
+// to the chosen local path over SFTP (explorer "download to local",
+// tl2167). Directories are rejected by the kernel — recursive folder
+// download is a registered non-goal.
+func (a *App) DownloadRemoteFile(hostID, remotePath string) (string, error) {
+	rt, err := a.remoteRT()
+	if err != nil {
+		return "", err
+	}
+	defaultName := filenameOfRemotePath(remotePath)
+	if defaultName == "" || defaultName == "." || defaultName == "/" {
+		defaultName = "download"
+	}
+	savePath, err := wailsruntime.SaveFileDialog(a.bootContext(), wailsruntime.SaveDialogOptions{
+		Title:           "Save Remote File",
+		DefaultFilename: defaultName,
+	})
+	if err != nil || strings.TrimSpace(savePath) == "" {
+		return "", err
+	}
+	if err := rt.Download(a.bootContext(), hostID, remotePath, savePath); err != nil {
+		return "", err
+	}
+	return savePath, nil
+}
+
+// RemoteFileInfo returns the explorer "file properties" payload (size,
+// permission bits, modification time) for one remote path. tl2167.
+func (a *App) RemoteFileInfo(hostID, remotePath string) (desktopremote.RemoteFileInfoView, error) {
+	rt, err := a.remoteRT()
+	if err != nil {
+		return desktopremote.RemoteFileInfoView{}, err
+	}
+	return rt.StatPath(a.bootContext(), hostID, remotePath)
 }
 
 func (a *App) WriteRemoteFile(hostID, path, body string, expectMtimeUnix int64) (RemoteWriteResult, error) {

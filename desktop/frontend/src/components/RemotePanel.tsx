@@ -1,14 +1,18 @@
 import { useAppNavigationStore } from "../store/appNavigation";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 
 import { app } from "../lib/bridge";
+import { formatActionError } from "../lib/actionErrors";
 import { useT } from "../lib/i18n";
 import { isRemoteDegradedWarning, isRemoteTerminalFailure, remoteConnectionErrorSummaryKey } from "../lib/remoteErrors";
 import { resolveRemoteWorkspace } from "../lib/remoteWorkspace";
 import { publishNavigationIntent } from "../lib/useNavigationIntentFence";
 import { useRemoteStore, type RemoteExplorerTab } from "../store/remote";
-import type { RemoteDirEntry, RemoteForwardView } from "../lib/types";
+import type { RemoteDirEntry, RemoteFileInfoView, RemoteFilePreview, RemoteForwardView } from "../lib/types";
+import { useToast } from "../lib/toast";
+import { Download, FileQuestion } from "lucide-react";
 import { CodeViewer } from "./CodeViewer";
+import { FloatingMenu, FloatingMenuItems, type FloatingMenuItem } from "./FloatingMenu";
 import { RemoteStatusChip } from "./RemoteHostsPage";
 
 const EMPTY_REMOTE_FORWARDS: RemoteForwardView[] = [];
@@ -96,12 +100,27 @@ export function RemotePanel({ onClose }: { onClose: () => void }) {
 
 // ── Files tab: lean lazy tree + preview/edit ──
 
+interface RemoteTreeMenuTarget {
+  x: number;
+  y: number;
+  path: string;
+  isDir: boolean;
+}
+
 function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: string; connected: boolean; initialRoot?: string }) {
   const t = useT();
+  const { showToast } = useToast();
   const [entriesByDir, setEntriesByDir] = useState<Record<string, RemoteDirEntry[]>>({});
   const [openDirs, setOpenDirs] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
   const [loadErr, setLoadErr] = useState("");
+  // tl2167: per-directory failure memory — a failed expansion must render an
+  // inline, retryable error instead of collapsing into a silent empty list.
+  const [dirErrs, setDirErrs] = useState<Record<string, string>>({});
+  const [treeMenu, setTreeMenu] = useState<RemoteTreeMenuTarget | null>(null);
+  const [fileInfoPoint, setFileInfoPoint] = useState<{ x: number; y: number } | null>(null);
+  const [fileInfo, setFileInfo] = useState<RemoteFileInfoView | null>(null);
+  const [fileInfoErr, setFileInfoErr] = useState("");
   const rootPath = initialRoot.trim() || "."; // remote workspace or home; RealPath resolves it server-side
 
   const loadDir = useCallback(
@@ -113,9 +132,17 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
           return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
         });
         setEntriesByDir((m) => ({ ...m, [path]: entries }));
+        setDirErrs((m) => {
+          if (!m[path]) return m;
+          const next = { ...m };
+          delete next[path];
+          return next;
+        });
         setLoadErr("");
       } catch (e) {
-        setLoadErr(t("remote.tree.loadError", { err: String(e) }));
+        const msg = t("remote.tree.loadError", { err: String(e) });
+        setLoadErr(msg);
+        setDirErrs((m) => ({ ...m, [path]: String(e) }));
       }
     },
     [hostId, t],
@@ -124,6 +151,19 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
   useEffect(() => {
     if (connected) void loadDir(rootPath);
   }, [connected, loadDir]);
+
+  // Close the tree menu on any outside click (portal menus have no owner).
+  useEffect(() => {
+    if (!treeMenu && !fileInfo) return;
+    const close = () => {
+      setTreeMenu(null);
+      setFileInfo(null);
+      setFileInfoErr("");
+      setFileInfoPoint(null);
+    };
+    window.addEventListener("click", close, { once: true });
+    return () => window.removeEventListener("click", close);
+  }, [treeMenu, fileInfo]);
 
   const toggleDir = (path: string) => {
     setOpenDirs((prev) => {
@@ -138,15 +178,62 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
     });
   };
 
+  const openTreeMenu = (event: ReactMouseEvent, path: string, isDir: boolean) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setFileInfo(null);
+    setFileInfoPoint(null);
+    setTreeMenu({ x: event.clientX, y: event.clientY, path, isDir });
+  };
+
+  const showProperties = (path: string, at: { x: number; y: number }) => {
+    setTreeMenu(null);
+    setFileInfo(null);
+    setFileInfoErr("");
+    setFileInfoPoint(at);
+    app.RemoteFileInfo(hostId, path)
+      .then((info) => setFileInfo(info))
+      .catch((e) => setFileInfoErr(formatActionError("remote.tree.properties", e)));
+  };
+
+  const downloadEntry = (path: string) => {
+    setTreeMenu(null);
+    app
+      .DownloadRemoteFile(hostId, path)
+      .then((localPath) => showToast(t("remote.tree.downloadSaved", { path: localPath }), "info"))
+      .catch((e) => showToast(formatActionError("remote.tree.downloadFailed", e), "error"));
+  };
+
   const renderDir = (path: string, depth: number): ReactNode => {
     const entries = entriesByDir[path];
-    if (!entries) return null;
+    if (!entries) {
+      // Failed expansion: inline error + retry, never a silent empty branch.
+      if (openDirs.has(path) && dirErrs[path]) {
+        return (
+          <li className="remote-tree__item remote-tree__item--error" style={{ paddingLeft: depth * 12 }}>
+            <span className="remote-panel__error" role="alert">
+              {t("remote.tree.loadError", { err: dirErrs[path] })}
+            </span>
+            <button className="btn btn--secondary btn--small" onClick={() => void loadDir(path)}>
+              {t("remote.tree.retry")}
+            </button>
+          </li>
+        );
+      }
+      return null;
+    }
     if (entries.length === 0) return <li className="remote-tree__empty">{t("remote.tree.empty")}</li>;
     return entries.map((e) => (
       <li key={e.path} className="remote-tree__item" style={{ paddingLeft: depth * 12 }}>
         {e.isDir ? (
           <>
-            <button className="remote-tree__row" onClick={() => toggleDir(e.path)} role="treeitem" aria-expanded={openDirs.has(e.path)}>
+            <button
+              className="remote-tree__row"
+              onClick={() => toggleDir(e.path)}
+              onContextMenu={(event) => openTreeMenu(event, e.path, true)}
+              role="treeitem"
+              aria-expanded={openDirs.has(e.path)}
+            >
               {openDirs.has(e.path) ? "▾" : "▸"} {e.name}/
             </button>
             {openDirs.has(e.path) && <ul>{renderDir(e.path, depth + 1)}</ul>}
@@ -155,6 +242,7 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
           <button
             className={`remote-tree__row ${selected === e.path ? "is-selected" : ""}`}
             onClick={() => setSelected(e.path)}
+            onContextMenu={(event) => openTreeMenu(event, e.path, false)}
             role="treeitem"
           >
             {e.name}
@@ -166,21 +254,99 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
 
   if (!connected) return <p className="remote-panel__hint">{t("remote.status.stopped")}</p>;
 
+  const menuItems: FloatingMenuItem[] = treeMenu
+    ? [
+        ...(treeMenu.isDir
+          ? []
+          : [
+              {
+                icon: <Download size={14} />,
+                label: t("remote.tree.downloadToLocal"),
+                onSelect: () => downloadEntry(treeMenu.path),
+              },
+            ]),
+        {
+          icon: <FileQuestion size={14} />,
+          label: t("remote.tree.properties"),
+          onSelect: () => showProperties(treeMenu.path, { x: treeMenu.x, y: treeMenu.y }),
+        },
+      ]
+    : [];
+
   return (
     <div className="remote-files">
       <div className="remote-files__tree" role="tree">
-        {loadErr && <p className="remote-panel__error" role="alert">{loadErr}</p>}
+        {loadErr && (
+          <div className="remote-tree__load-error" role="alert">
+            <p className="remote-panel__error">{loadErr}</p>
+            <div className="remote-tree__load-error-actions">
+              <button className="btn btn--secondary btn--small" onClick={() => void loadDir(rootPath)}>
+                {t("remote.tree.retry")}
+              </button>
+              <span className="remote-panel__hint">{t("remote.tree.retryHint")}</span>
+            </div>
+          </div>
+        )}
         <ul>{renderDir(rootPath, 0)}</ul>
       </div>
       <div className="remote-files__view">
         {selected ? <RemoteFileView hostId={hostId} path={selected} connected={connected} /> : null}
       </div>
+      {treeMenu && (
+        <FloatingMenu x={treeMenu.x} y={treeMenu.y} estimatedHeight={menuItems.length * 32 + 8} className="workspace-tree-menu">
+          <FloatingMenuItems items={menuItems} />
+        </FloatingMenu>
+      )}
+      {(fileInfo || fileInfoErr) && (
+        <FloatingMenu x={fileInfoPoint?.x ?? 240} y={fileInfoPoint?.y ?? 120} estimatedHeight={190} className="workspace-tree-menu remote-properties">
+          {fileInfoErr ? (
+            <p className="remote-panel__error" role="alert">{fileInfoErr}</p>
+          ) : fileInfo ? (
+            <dl className="remote-properties__grid">
+              <dt>{t("remote.properties.name")}</dt>
+              <dd>{fileInfo.name}</dd>
+              <dt>{t("remote.properties.type")}</dt>
+              <dd>{fileInfo.isDir ? t("remote.properties.typeDir") : t("remote.properties.typeFile")}{fileInfo.symlink ? ` (${t("remote.properties.typeSymlink")})` : ""}</dd>
+              <dt>{t("remote.properties.size")}</dt>
+              <dd>{formatRemoteBytes(fileInfo.size)}</dd>
+              <dt>{t("remote.properties.permissions")}</dt>
+              <dd className="remote-properties__mono">{fileInfo.modeString || "—"}</dd>
+              <dt>{t("remote.properties.modified")}</dt>
+              <dd>{formatRemoteMtime(fileInfo.mtimeUnix)}</dd>
+            </dl>
+          ) : null}
+        </FloatingMenu>
+      )}
     </div>
   );
 }
 
+function formatRemoteBytes(size: number): string {
+  if (size < 1024) return `${size} B`;
+  const units = ["KiB", "MiB", "GiB", "TiB"];
+  let value = size;
+  let unit = "B";
+  for (const next of units) {
+    if (value < 1024) break;
+    value /= 1024;
+    unit = next;
+  }
+  return `${value.toFixed(value >= 100 ? 0 : 1)} ${unit}`;
+}
+
+function formatRemoteMtime(mtimeUnix: number): string {
+  if (!mtimeUnix) return "—";
+  try {
+    return new Date(mtimeUnix * 1000).toLocaleString();
+  } catch {
+    return String(mtimeUnix);
+  }
+}
+
 function RemoteFileView({ hostId, path, connected }: { hostId: string; path: string; connected: boolean }) {
   const t = useT();
+  const { showToast } = useToast();
+  const [preview, setPreview] = useState<RemoteFilePreview | null>(null);
   const [body, setBody] = useState("");
   const [draft, setDraft] = useState<string | null>(null);
   const [mtime, setMtime] = useState(0);
@@ -192,6 +358,7 @@ function RemoteFileView({ hostId, path, connected }: { hostId: string; path: str
 
   const load = useCallback(async () => {
     const p = await app.ReadRemoteFile(hostId, path);
+    setPreview(p);
     setBody(p.body);
     setDraft(null);
     setMtime(p.mtimeUnix);
@@ -204,7 +371,7 @@ function RemoteFileView({ hostId, path, connected }: { hostId: string; path: str
     void load();
   }, [load]);
 
-  const editable = connected && !binary && !truncated && !err;
+  const editable = connected && !binary && !truncated && !err && !preview?.kind;
   const dirty = draft !== null && draft !== body;
 
   const save = async (force: boolean) => {
@@ -224,6 +391,39 @@ function RemoteFileView({ hostId, path, connected }: { hostId: string; path: str
       setSaving(false);
     }
   };
+
+  // tl2167: media previews render from the short-lived media proxy URL; the
+  // bytes never touch the editor pipeline. An over-cap image steers to the
+  // download path instead of a dead end.
+  if (preview?.kind === "image") {
+    return (
+      <div className="remote-file-view">
+        <div className="remote-file-view__toolbar">
+          <span className="remote-file-view__path">{path}</span>
+          {preview.mediaTooLarge && (
+            <button
+              className="btn btn--secondary"
+              onClick={() =>
+                void app
+                  .DownloadRemoteFile(hostId, path)
+                  .then((localPath) => showToast(t("remote.tree.downloadSaved", { path: localPath }), "info"))
+                  .catch((e) => showToast(formatActionError("remote.tree.downloadFailed", e), "error"))
+              }
+            >
+              {t("remote.image.downloadToView")}
+            </button>
+          )}
+        </div>
+        {preview.mediaTooLarge || !preview.url ? (
+          <p className="remote-panel__hint">{t("remote.image.tooLarge")}</p>
+        ) : (
+          <div className="remote-file-view__media">
+            <img src={preview.url} alt={path} decoding="async" draggable={false} />
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="remote-file-view">

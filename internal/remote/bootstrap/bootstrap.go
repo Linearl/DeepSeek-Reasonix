@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"strconv"
 	"strings"
@@ -57,9 +58,30 @@ type Options struct {
 	MinVersion     string                                                        // minimum acceptable remote version
 	Progress       func(step, detail string)                                     // optional progress callback
 	Clock          func() time.Time                                              // nil => time.Now
+	// LogTag names the host in slog lines (tl2167). Empty falls back to
+	// "host"; the desktop passes the configured host id so a user-reported
+	// ensure failure can be traced in desktop.log without re-running it.
+	LogTag string
 	// CredentialProxy installs a tunnel-backed provider and a scoped virtual
 	// token on the remote. The real provider key never leaves the desktop.
 	CredentialProxy *CredentialProxyOptions
+}
+
+// ensureLog emits one bootstrap diagnostic line. tl2167: every ensure failure
+// previously surfaced only as the final UI error, and the intermediate step
+// (which Exec failed, with which command and exit code) was untraceable after
+// the fact — the NAS "permission denied" report could not be located because
+// desktop.log had zero bootstrap lines.
+func (o Options) ensureLog(level slog.Level, msg string, kv ...any) {
+	args := append([]any{"host", o.logTag()}, kv...)
+	slog.Log(context.Background(), level, msg, args...)
+}
+
+func (o Options) logTag() string {
+	if strings.TrimSpace(o.LogTag) != "" {
+		return o.LogTag
+	}
+	return "host"
 }
 
 func (o Options) progress(step, detail string) {
@@ -73,6 +95,13 @@ func (o Options) clock() func() time.Time {
 		return o.Clock
 	}
 	return time.Now
+}
+
+// now and elapsedMs feed the ensure-failure log lines. They reuse Clock so
+// tests with a fake clock get deterministic elapsed values.
+func (o Options) now() time.Time { return o.clock()() }
+func (o Options) elapsedMs(start time.Time) int64 {
+	return o.clock()().Sub(start).Milliseconds()
 }
 
 // Result is the outcome of EnsureServe.
@@ -89,12 +118,15 @@ type Result struct {
 // EnsureServe returns a running serve for (host, workspace), starting one if
 // needed. It is also the reconnect path: an existing live process is reused.
 func EnsureServe(ctx context.Context, conn Conn, opts Options) (Result, error) {
+	ensureStart := opts.now()
 	fs, err := conn.SFTP()
 	if err != nil {
+		opts.ensureLog(slog.LevelWarn, "bootstrap: sftp session failed", "elapsed_ms", opts.elapsedMs(ensureStart), "error", remoteErrString(err))
 		return Result{}, err
 	}
 	home, err := fs.RealPath(ctx, "~")
 	if err != nil {
+		opts.ensureLog(slog.LevelWarn, "bootstrap: resolve remote home failed", "elapsed_ms", opts.elapsedMs(ensureStart), "error", remoteErrString(err))
 		return Result{}, fmt.Errorf("bootstrap: resolve remote home: %w", err)
 	}
 	workspace, err := resolveWorkspace(ctx, fs, opts.Workspace, home)
@@ -105,6 +137,7 @@ func EnsureServe(ctx context.Context, conn Conn, opts Options) (Result, error) {
 
 	requireLaunchArgs, credentialChanged, err := prepareCredentialProxy(ctx, conn, fs, opts, home, workspace, paths)
 	if err != nil {
+		opts.ensureLog(slog.LevelWarn, "bootstrap: credential proxy prepare failed", "workspace", workspace, "elapsed_ms", opts.elapsedMs(ensureStart), "error", remoteErrString(err))
 		return Result{}, err
 	}
 	// 1. Reuse a live process if the recorded pid is still running and exposes
@@ -118,16 +151,19 @@ func EnsureServe(ctx context.Context, conn Conn, opts Options) (Result, error) {
 	opts.progress("detect", "")
 	unameRes, err := conn.Exec(ctx, "uname -sm")
 	if err != nil {
+		opts.ensureLog(slog.LevelWarn, "bootstrap: uname exec failed", "cmd", "uname -sm", "elapsed_ms", opts.elapsedMs(ensureStart), "error", remoteErrString(err))
 		return Result{}, fmt.Errorf("bootstrap: uname: %w", err)
 	}
 	goos, goarch, err := ParseUname(string(unameRes.Stdout))
 	if err != nil {
+		opts.ensureLog(slog.LevelWarn, "bootstrap: uname parse failed", "stdout", strings.TrimSpace(string(unameRes.Stdout)), "elapsed_ms", opts.elapsedMs(ensureStart), "error", remoteErrString(err))
 		return Result{}, err
 	}
 
 	// 3. Locate or install a usable reasonix.
 	bin, version, err := ensureBinary(ctx, conn, fs, opts, home, goos, goarch, paths)
 	if err != nil {
+		opts.ensureLog(slog.LevelWarn, "bootstrap: locate/install binary failed", "install", opts.Install, "goos", goos, "goarch", goarch, "elapsed_ms", opts.elapsedMs(ensureStart), "error", remoteErrString(err))
 		return Result{}, err
 	}
 
@@ -137,6 +173,7 @@ func EnsureServe(ctx context.Context, conn Conn, opts Options) (Result, error) {
 	opts.progress("waiting_lock", "")
 	lock, err := acquireServeLock(ctx, fs, paths, opts.clock())
 	if err != nil {
+		opts.ensureLog(slog.LevelWarn, "bootstrap: acquire serve lock failed", "workspace", workspace, "elapsed_ms", opts.elapsedMs(ensureStart), "error", remoteErrString(err))
 		return Result{}, err
 	}
 	defer lock.release()
@@ -152,24 +189,41 @@ func EnsureServe(ctx context.Context, conn Conn, opts Options) (Result, error) {
 	}
 	stagedTokenFile, err := stageServeToken(ctx, fs, paths, freshToken)
 	if err != nil {
+		opts.ensureLog(slog.LevelWarn, "bootstrap: stage token failed", "path", paths.TokenFile, "elapsed_ms", opts.elapsedMs(ensureStart), "error", remoteErrString(err))
 		return Result{}, err
 	}
 	defer cleanupStagedServeToken(fs, stagedTokenFile)
 	// Retire an incompatible Serve only after its replacement is ready to launch
 	// inside the lock, so preparation failures do not interrupt existing work.
 	if err := retireIncompatibleServe(ctx, conn, fs, paths, workspace, requireLaunchArgs); err != nil {
+		opts.ensureLog(slog.LevelWarn, "bootstrap: retire incompatible serve failed", "workspace", workspace, "elapsed_ms", opts.elapsedMs(ensureStart), "error", remoteErrString(err))
 		return Result{}, err
 	}
 	if err := fs.Rename(ctx, stagedTokenFile, paths.TokenFile); err != nil {
+		opts.ensureLog(slog.LevelWarn, "bootstrap: publish token failed", "path", paths.TokenFile, "elapsed_ms", opts.elapsedMs(ensureStart), "error", remoteErrString(err))
 		return Result{}, fmt.Errorf("bootstrap: publish token: %w", err)
 	}
 	opts.progress("launch", "")
-	launchRes, err := conn.Exec(ctx, LaunchCommand(bin, workspace, paths, opts.CredentialProxy))
+	launchCmd := LaunchCommand(bin, workspace, paths, opts.CredentialProxy)
+	launchRes, err := conn.Exec(ctx, launchCmd)
 	if err != nil {
 		cleanupFailedLaunch(conn, fs, paths, 0)
+		opts.ensureLog(slog.LevelWarn, "bootstrap: launch exec failed", "cmd", summarizeCommand(launchCmd), "elapsed_ms", opts.elapsedMs(ensureStart), "error", remoteErrString(err))
 		return Result{}, fmt.Errorf("bootstrap: launch: %w", err)
 	}
 	pid, _ := strconv.Atoi(strings.TrimSpace(string(launchRes.Stdout)))
+	if launchRes.ExitCode != 0 {
+		// tl2167: a failing launch chain previously slipped into the 20s port
+		// poll and surfaced as an opaque timeout; report the command result
+		// directly so remote-side failures (e.g. permission denied on the
+		// workspace or log path) carry their command and exit code.
+		cleanupFailedLaunch(conn, fs, paths, pid)
+		diag := serveLaunchDiagnostics(ctx, conn, paths)
+		opts.ensureLog(slog.LevelWarn, "bootstrap: launch command exited non-zero",
+			"cmd", summarizeCommand(launchCmd), "exit_code", launchRes.ExitCode,
+			"stderr", diag.stderrTail, "serve_log", diag.serveLogTail, "elapsed_ms", opts.elapsedMs(ensureStart))
+		return Result{}, fmt.Errorf("bootstrap: launch failed (exit %d): %s%s", launchRes.ExitCode, diag.stderrTail, diag.serveLogSuffix())
+	}
 
 	// 6. Poll the newly-created port file for the real bound address. The launch
 	// command removes stale port/pid files before forking.
@@ -177,13 +231,26 @@ func EnsureServe(ctx context.Context, conn Conn, opts Options) (Result, error) {
 	addr, err := pollPortFile(ctx, fs, paths.PortFile, opts.clock())
 	if err != nil {
 		cleanupFailedLaunch(conn, fs, paths, pid)
-		return Result{}, err
+		// tl2167: the launch command forks serve in the background, so a
+		// remote-side exec failure (permission denied, missing interpreter)
+		// never reaches the foreground exit code — it lands in the serve log
+		// instead. Tail it so the original error, not just a timeout, is
+		// what lands in desktop.log and the UI.
+		diag := serveLaunchDiagnostics(ctx, conn, paths)
+		wrapped := fmt.Errorf("bootstrap: %w%s", err, diag.serveLogSuffix())
+		opts.ensureLog(slog.LevelWarn, "bootstrap: launch did not report a port",
+			"pid", pid, "workspace", workspace, "serve_log", diag.serveLogTail,
+			"stderr", diag.stderrTail, "elapsed_ms", opts.elapsedMs(ensureStart), "error", remoteErrString(wrapped))
+		return Result{}, wrapped
 	}
 	if filePID, perr := readPIDFile(ctx, fs, paths.PidFile); perr == nil {
 		pid = filePID // --pid-file is authoritative when available.
 	}
 	if pid <= 0 || !pidIsServe(ctx, conn, pid, paths) {
 		cleanupFailedLaunch(conn, fs, paths, pid)
+		diag := serveLaunchDiagnostics(ctx, conn, paths)
+		opts.ensureLog(slog.LevelWarn, "bootstrap: launched process is not the expected serve",
+			"pid", pid, "workspace", workspace, "serve_log", diag.serveLogTail, "elapsed_ms", opts.elapsedMs(ensureStart))
 		return Result{}, errors.New("bootstrap: launched process did not become the expected reasonix serve")
 	}
 
@@ -204,10 +271,105 @@ func EnsureServe(ctx context.Context, conn Conn, opts Options) (Result, error) {
 	}
 	if err := fs.WriteFileAtomic(ctx, paths.StateJSON, data, 0o600); err != nil {
 		cleanupFailedLaunch(conn, fs, paths, pid)
+		opts.ensureLog(slog.LevelWarn, "bootstrap: write state failed", "path", paths.StateJSON, "elapsed_ms", opts.elapsedMs(ensureStart), "error", remoteErrString(err))
 		return Result{}, fmt.Errorf("bootstrap: write state: %w", err)
 	}
+	opts.ensureLog(slog.LevelInfo, "bootstrap: serve ready", "pid", pid, "addr", addr, "workspace", workspace, "reused", false, "elapsed_ms", opts.elapsedMs(ensureStart))
 	opts.progress("ready", addr)
 	return Result{State: st, Token: freshToken}, nil
+}
+
+// launchDiagnostics collects the two remote-side traces of a failed launch:
+// the launch command's stderr and the tail of the serve log the launch
+// command redirects serve output into. Either may be empty; both are best
+// effort and never mask the original error.
+type launchDiagnostics struct {
+	stderrTail   string
+	serveLogTail string
+}
+
+func (d launchDiagnostics) serveLogSuffix() string {
+	if strings.TrimSpace(d.serveLogTail) == "" {
+		return ""
+	}
+	return " [serve log] " + d.serveLogTail
+}
+
+func serveLaunchDiagnostics(ctx context.Context, conn Conn, paths StatePaths) launchDiagnostics {
+	diag := launchDiagnostics{}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if res, err := conn.Exec(ctx, LogsCommand(paths.LogFile, 40)); err == nil {
+		diag.serveLogTail = pickDiagnosticLines(res.Stdout)
+	}
+	// The foreground stderr is only available when the caller captured it;
+	// the bootstrap Conn interface does not expose it per-command, so the
+	// serve log is the authoritative trace here.
+	return diag
+}
+
+// pickDiagnosticLines reduces a log tail to the lines that name a failure
+// (permission denied, exec format, missing file, panic…), capped so one bad
+// launch cannot flood a single log line. Exposed for deterministic tests.
+func pickDiagnosticLines(tail []byte) string {
+	const maxLines, maxLen = 5, 300
+	markers := []string{
+		"permission denied", "not found", "no such file", "cannot execute",
+		"exec format error", "not executable", "denied", "error", "panic",
+		"fatal", "cannot", "failed",
+	}
+	var out []string
+	for _, line := range strings.Split(string(tail), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		lower := strings.ToLower(line)
+		matched := false
+		for _, m := range markers {
+			if strings.Contains(lower, m) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		if len(line) > maxLen {
+			line = line[:maxLen]
+		}
+		out = append(out, line)
+		if len(out) >= maxLines {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	joined := strings.Join(out, " | ")
+	if len(joined) > maxLen*2 {
+		joined = joined[:maxLen*2]
+	}
+	return joined
+}
+
+// summarizeCommand compresses a launch command for the log stream: full
+// commands embed shell-quoted paths and flags; the head is what identifies
+// the failing chain.
+func summarizeCommand(cmd string) string {
+	cmd = strings.TrimSpace(cmd)
+	if len(cmd) <= 160 {
+		return cmd
+	}
+	return cmd[:160]
+}
+
+// remoteErrString renders an error for the log stream, empty when nil.
+func remoteErrString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }
 
 func stageServeToken(ctx context.Context, fs *sftpfs.FS, paths StatePaths, token string) (string, error) {

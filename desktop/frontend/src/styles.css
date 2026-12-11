@@ -41400,7 +41400,9 @@ button.statusbar__mcp:focus-visible {
   padding: 2px 4px;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  font-size: var(--text-sm);
+  /* tl2167: aligned with the local workspace tree (.workspace-tree__row)
+     --text-sm → --text-md; folder names read noticeably smaller otherwise. */
+  font-size: var(--text-md);
 }
 .remote-tree__row.is-selected {
   background: var(--bg-elev-2);
@@ -41415,6 +41417,76 @@ button.statusbar__mcp:focus-visible {
   color: var(--fg-faint);
   font-size: var(--text-xs);
   padding: 2px 4px;
+}
+/* tl2167: top-level load failure carries a retry + reconnect hint instead of
+   a bare error line; per-directory failures render the same pair inline. */
+.remote-tree__load-error {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 6px;
+  margin-bottom: 4px;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  border-radius: var(--radius-sm);
+}
+.remote-tree__load-error p {
+  margin: 0;
+}
+.remote-tree__load-error-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.remote-tree__item--error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.remote-tree__item--error .remote-panel__error {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+/* tl2167: explorer file-properties card (right-click menu). */
+.remote-properties {
+  min-width: 260px;
+}
+.remote-properties__grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 4px 6px;
+  font-size: var(--text-sm);
+}
+.remote-properties__grid dt {
+  color: var(--fg-faint);
+}
+.remote-properties__grid dd {
+  margin: 0;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.remote-properties__mono {
+  font-family: var(--mono, monospace);
+}
+/* tl2167: explorer image preview keeps the aspect ratio inside the pane. */
+.remote-file-view__media {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  overflow: auto;
+  padding: 8px 0;
+}
+.remote-file-view__media img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
 }
 .remote-file-view__toolbar {
   display: flex;
