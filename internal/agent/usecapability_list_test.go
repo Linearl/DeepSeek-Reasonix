@@ -77,8 +77,20 @@ func TestUseCapabilityListSummarizesMCPWithoutExpandingCachedDirectories(t *test
 	if err := json.Unmarshal([]byte(out), &payload); err != nil {
 		t.Fatalf("decode list result: %v\n%s", err, out)
 	}
-	if len(payload.Capabilities) != 1 || payload.Capabilities[0].ID != "skill:review" {
-		t.Fatalf("list expanded MCP entries instead of keeping only non-MCP capabilities: %+v", payload.Capabilities)
+	// tl2179：组披露层常开——list 恒带 9 条 group 目录行；非 MCP 的能力行仍
+	// 恰好一条（skill:review），MCP 目录不得展开。
+	groupRows := 0
+	for _, c := range payload.Capabilities {
+		if c.Kind == "group" {
+			groupRows++
+			continue
+		}
+		if c.ID != "skill:review" {
+			t.Fatalf("list expanded MCP entries instead of keeping only non-MCP capabilities: %+v", payload.Capabilities)
+		}
+	}
+	if groupRows != 9 {
+		t.Fatalf("group rows in list = %d, want 9 (tl2179 常开): %+v", groupRows, payload.Capabilities)
 	}
 	if len(payload.Servers) != 2 || payload.Servers[0].Name != "disabled" || payload.Servers[0].Status != "disabled" || payload.Servers[1].Name != "enabled" || payload.Servers[1].Status != "configured" {
 		t.Fatalf("server summaries = %+v, want disabled/configured in stable name order", payload.Servers)
@@ -86,7 +98,9 @@ func TestUseCapabilityListSummarizesMCPWithoutExpandingCachedDirectories(t *test
 	if strings.Contains(out, "catalog-bloat-sentinel") {
 		t.Fatalf("list leaked concrete MCP directory entries:\n%s", out)
 	}
-	if len(out) >= 4096 {
+	// 12288：tl2179 后恒带 9 条组行（静态表，有界；实测 8452B）——上限随常开
+	// 面放宽；catalog-bloat-sentinel 检查仍是不变守卫。
+	if len(out) >= 12288 {
 		t.Fatalf("summary list grew with cached tool descriptions: bytes=%d", len(out))
 	}
 	t.Logf("compact list bytes=%d for %d cached MCP tools", len(out), len(specs)*64)

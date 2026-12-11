@@ -80,6 +80,9 @@ var forkCollabToolNames = []string{
 	"tasklist",
 	"talk_to_session",
 	"task_card",
+	// tl2179：session_hub L0 聚合件随开关退役常开注册（九件协作工具的模型
+	// 唯一入口）——随注册进本名单，诊断身份门禁全量可查。
+	"session_hub",
 }
 
 // KnownToolNames combines compile-time built-ins with host-managed identities.

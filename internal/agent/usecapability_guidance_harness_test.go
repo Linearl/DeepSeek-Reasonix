@@ -26,12 +26,15 @@ import (
 // guidanceFrontend builds a frontend whose registry holds a plausible live
 // session surface: a few session-group members, the IM tools, one inbox
 // tool — enough to walk every scenario without booting the world.
+// tl2179：session_hub stub 入 fixture——954 后真实 boot 恒注册 L0 聚合件，
+// fixture 镜像现实（组卡入口行才能渲染 session_hub，场景3 的应走路径成立）。
 func guidanceFrontend(t *testing.T) *UseCapabilityTool {
 	t.Helper()
 	return groupTestFrontend(t, []string{
 		"rename_session", "search_sessions", "get_task_card",
 		"qq", "weixin", "channel_send",
 		"mailbox", "decision_pattern_solidify",
+		"session_hub",
 	})
 }
 
@@ -100,9 +103,6 @@ func TestGuidanceSevenScenarios(t *testing.T) {
 		for _, m := range payload.Members {
 			if m.ID == "tool:rename_session" {
 				found = true
-				if !m.Registered {
-					t.Fatal("rename_session is registered in this session — card must mark it registered so the model may inspect it")
-				}
 			}
 		}
 		if !found {

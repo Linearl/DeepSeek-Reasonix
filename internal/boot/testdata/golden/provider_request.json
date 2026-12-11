@@ -415,6 +415,221 @@
       }
     },
     {
+      "name": "session_hub",
+      "description": "跨会话协作唯一入口（工具名=session_hub——架构评审修点①：避开裸 session，与解析层 session: alias 前缀冲突）：发信/通讯录/判活/读尾/建会话/投递追踪/任务卡/预算。\n触发词：派单、发信、回信、回板、联系人、判活、读尾巴、建会话、任务卡。\n\n动作表（action=…，只列当前可用项）：\n  send      发信给另一会话——to=contact_id|topic_id|精确标题，message=正文；新线程不传 thread_id，回信带 thread_id+hop。回执 queued≠已读，真实结局查 delivery_status。\n  contacts  列通讯录（=原 list_addressable_sessions）——query?=关键词，limit?=200，sent?=true 读自己的发件日志。拿 contact_id 用这个。\n  status    判对方运行态——targets?=[contact_id…]，缺省全体在线会话。state=unknown ≠ 不会开工，别当死线。\n  purpose   改会话职责——purpose 必填，target?=别人（缺省=本会话）。看对方职责用 contacts。\n  delivery_status  投递终态查询——message_id 必填（修点⑥：原名 message 与 send 的 message=正文同名异义）。injected/queued_followup=无需行动；refused=需处理。\n  card      任务卡 create|update|get|list——card_action=子动作，title/body/assignee/id/status/result 随用；update 后展示 ```taskcard 围栏给用户。\n  budget    调研预算延长——reason=为什么真需要更多轮（仅只读预算 nudge 触发后可用；不需要就收敛汇报已有证据）。\n\n口径钉：回执 queued≠已读（真结局查 delivery_status）；state=unknown≠对方不会开工（查 lastActivity 再判）；新线程不传 thread_id，回信才带 thread_id+hop\u003e0。\n边界：不管文件信箱/zcode 留言板协议（那走 bash 文件操作）；不管内部总线（bus）；不管已归档会话（contacts archived?=true 才列）。\n深件与全文档：inspect tool:group/session（rename_session/manage_sessions/版本管理等 16 深件在此）。",
+      "parameters": {
+        "properties": {
+          "action": {
+            "description": "Which collaboration action to run.",
+            "enum": [
+              "send",
+              "contacts",
+              "status",
+              "purpose",
+              "delivery_status",
+              "card",
+              "budget"
+            ],
+            "type": "string"
+          },
+          "approver": {
+            "description": "send: contact_id that answers this task's approval prompts (default: sender).",
+            "type": "string"
+          },
+          "archived": {
+            "description": "contacts: include retired archive sessions (default false).",
+            "type": "boolean"
+          },
+          "assignee": {
+            "description": "card create: optional assignee contact_id.",
+            "type": "string"
+          },
+          "body": {
+            "description": "card create: the card body.",
+            "type": "string"
+          },
+          "card_action": {
+            "description": "card: which card operation to run.",
+            "enum": [
+              "create",
+              "update",
+              "get",
+              "list"
+            ],
+            "type": "string"
+          },
+          "card_id": {
+            "description": "send: optional task card id to stamp.",
+            "type": "string"
+          },
+          "delivery": {
+            "description": "send/create: steer injects mid-turn (degrades to followup); followup queues for next turn.",
+            "enum": [
+              "steer",
+              "followup"
+            ],
+            "type": "string"
+          },
+          "duties": {
+            "description": "purpose: structured duty list ([] clears).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "group": {
+            "description": "contacts: keep only one sidebar group. create: group title to file the new session into.",
+            "type": "string"
+          },
+          "group_id": {
+            "description": "create: existing group id to join (beats title match).",
+            "type": "string"
+          },
+          "hop": {
+            "description": "send: 0 for a new chain; \u003e0 REQUIRES thread_id (replies only).",
+            "type": "integer"
+          },
+          "id": {
+            "description": "card update/get: which card.",
+            "type": "string"
+          },
+          "identity": {
+            "description": "purpose: structured identity {type,domain} — replace-on-pass.",
+            "properties": {
+              "domain": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "human",
+                  "main",
+                  "sub",
+                  "heartbeat",
+                  "system"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "include_stats": {
+            "description": "contacts: add eventsBytes/turns/lastActivityAt per row.",
+            "type": "boolean"
+          },
+          "include_tasks_and_subagents": {
+            "description": "status: attach background-job and running-subagent rows per session.",
+            "type": "boolean"
+          },
+          "limit": {
+            "description": "contacts: max rows (default 200, max 1000). card list: how many cards (default 20).",
+            "type": "integer"
+          },
+          "max_bytes": {
+            "description": "tail: trailing bytes to return (default 10240, max 65536). In outline mode this budgets the outline text itself.",
+            "type": "integer"
+          },
+          "message": {
+            "description": "send: the message body. create: optional first instruction for each new session.",
+            "type": "string"
+          },
+          "message_id": {
+            "description": "delivery_status: the messageId returned by send (msg_…).",
+            "type": "string"
+          },
+          "mode": {
+            "description": "tail only: full (default) returns raw transcript bytes; outline (tl1833) returns intent-summary lines — one [user]/[asst] line per turn plus 'tool(state): intent' per tool call — covering far more turns per KiB.",
+            "enum": [
+              "full",
+              "outline"
+            ],
+            "type": "string"
+          },
+          "model": {
+            "description": "create: provider/model ref to pin (bare model id refused).",
+            "type": "string"
+          },
+          "project": {
+            "description": "create: registered project ROOT to create the session in (default: caller's project).",
+            "type": "string"
+          },
+          "purpose": {
+            "description": "create: one-line duty for the new session. purpose action: the duty line to register.",
+            "type": "string"
+          },
+          "query": {
+            "description": "contacts: keyword filter over title/purpose/ids.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "budget: why the investigation genuinely needs more rounds.",
+            "type": "string"
+          },
+          "receipt": {
+            "description": "send: request a read receipt (default off).",
+            "type": "boolean"
+          },
+          "require_reply": {
+            "description": "send: sender needs an answer on this thread (panel-gated).",
+            "type": "boolean"
+          },
+          "result": {
+            "description": "card update: the outcome text.",
+            "type": "string"
+          },
+          "sent": {
+            "description": "contacts: return YOUR OWN outgoing log (misdirected-send check).",
+            "type": "boolean"
+          },
+          "sessions": {
+            "description": "create: batch form [{title,purpose,group?,group_id?,model?}, …].",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "status": {
+            "description": "card update: new status; card list: filter by status.",
+            "type": "string"
+          },
+          "target": {
+            "description": "tail/purpose: contact_id|topic_id|exact title of one session.",
+            "type": "string"
+          },
+          "targets": {
+            "description": "status: sessions to query (mixed ids/titles); omit for every live session.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "thread_id": {
+            "description": "send: when REPLYING, the inbound message id you received; omit to start a new chain.",
+            "type": "string"
+          },
+          "timeout_ms": {
+            "description": "send: wait duration (default 30000, max 120000).",
+            "type": "integer"
+          },
+          "title": {
+            "description": "create: session title. card create: card title.",
+            "type": "string"
+          },
+          "to": {
+            "description": "send: target contact_id|topic_id|exact title.",
+            "type": "string"
+          },
+          "wait": {
+            "description": "send: block (bounded) for a reply on this thread instead of returning queued.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      }
+    },
+    {
       "name": "todo_write",
       "description": "Record and update a structured task list for the current work; use it for multi-step work and progress, skip it for trivial single-step tasks.\n\nQUICK RULES (the host rejects a violating call):\n1. OPS SHAPE — an ops element keeps `op`, `step_id` and `item` as SIBLINGS at the element's top level; step_id never goes inside `item`.\n2. ONE in_progress — exactly one item is in_progress and it must be the FIRST unfinished item, so the list reads [completed, in_progress, pending]. Complete items as they finish; don't batch.\n3. IDENTITY IS IMMOVABLE — a replace keeps the target's step_id exactly; to change an id, INSERT a new item with a fresh id and DELETE the old one.\n4. COPY step_id VERBATIM — kept items re-send their original step_id; a new item gets a fresh unique id (e.g. \"plan_step_07\"); never reuse or renumber.\n\nLIST LOST? After a session restart or context compaction the list may be gone from your view. Call todo_read FIRST and rebuild from its output — copy step_id/status verbatim, re-send the SAME plan_id it echoes; a completed entry rebuilt from memory is rejected as invented. If it answers \"no todo list is active\", no baseline exists: a fresh list with fresh step_ids is legal.\n\nEDITS — prefer `ops` (replace/insert/delete/move by step_id) after calling todo_read; if an ops call keeps being rejected, fall back to one wholesale rewrite: send the COMPLETE `todos` list with every kept item's original step_id.\nMinimal ops example: {\"ops\":[{\"op\":\"replace\",\"step_id\":\"plan_step_01\",\"item\":{\"content\":\"Read config\",\"status\":\"completed\"}},{\"op\":\"insert\",\"after_step_id\":\"plan_step_06\",\"item\":{\"content\":\"Add the parser\",\"status\":\"in_progress\",\"step_id\":\"plan_step_07\"}}]}\n\nDETAILS — statuses: pending | in_progress | completed, plus abandoned (giving the item up — say so, don't leave it dangling) and archived (completed work kept for the record; only completed items may be archived). Levels: `level` 0 is a PHASE, 1 its concrete sub-step; omit for a flat list. Trees (rare): a sub-step carries `parent_id` = the parent's step_id (parent earlier in the list); a parent signs off only once every subtask under it is finished, abandoned, or archived. Item fields are documented in the schema. If the in_progress item lands behind pending work the host auto-reorders instead of rejecting, but send the correct order.",
       "parameters": {
@@ -613,12 +828,12 @@
     },
     {
       "name": "use_capability",
-      "description": "Fixed-schema capability proxy. Prefer search(query, limit\u003c=8), then inspect one exact capability, then call it. list is a compact diagnostic inventory only. Supports stable ids such as tool:grep, skill:review, mcp-tool:server/tool, task:subagent, workflow:name, and web:/lsp:/session:/memory: namespaces. memory:remember saves facts (description+body required; activation=\"relevant\" on create; omit activation on update; \"pinned\" only if user asks); memory:forget(name); tool:memory(operation=search|read|list). decline records a reason for a prefer capability. Independent list/search/inspect calls are read-only and may be issued together. Calls keep the provider-visible schema fixed; real writers still pass permission, plan mode, sandbox, write-path, and workspace-lease checks. ARGUMENT PACKING (common mistake): action and capability_id are TOP-LEVEL parameters of this tool. For action=call, the `arguments` value must be the TARGET TOOL'S OWN argument object exactly (e.g. {\"description\":..., \"body\":...} for memory:remember) — never wrap another {arguments:..., capability_id:...} envelope inside it. Error self-diagnosis: \"capability_id is required\" means the top-level capability_id was missing; \"argument validation failed for \u003ctool\u003e: required ...\" means the arguments value is not the target tool's own parameter object (check for a double-wrapped envelope).",
+      "description": "Fixed-schema capability proxy. Prefer search(query, limit\u003c=8), then inspect one exact capability, then call it. list is a compact diagnostic inventory only. Supports stable ids such as tool:grep, skill:review, mcp-tool:server/tool, task:subagent, workflow:name, and web:/lsp:/session:/memory: namespaces. memory:remember saves facts (description+body required; activation=\"relevant\" on create; omit activation on update; \"pinned\" only if user asks); memory:forget(name); tool:memory(operation=search|read|list). decline records a reason for a prefer capability. Independent list/search/inspect calls are read-only and may be issued together. Calls keep the provider-visible schema fixed; real writers still pass permission, plan mode, sandbox, write-path, and workspace-lease checks. ARGUMENT PACKING (common mistake): action and capability_id are TOP-LEVEL parameters of this tool. For action=call, the `arguments` value must be the TARGET TOOL'S OWN argument object exactly (e.g. {\"description\":..., \"body\":...} for memory:remember) — never wrap another {arguments:..., capability_id:...} envelope inside it. Error self-diagnosis: \"capability_id is required\" means the top-level capability_id was missing; \"argument validation failed for \u003ctool\u003e: required ...\" means the arguments value is not the target tool's own parameter object (check for a double-wrapped envelope). ACTION PARAMETERS: list — kind? (skill|tool|source|session|mcp|group), limit? (default 30, max 50), offset?; the default is the SUMMARY tier (30 rows x 240B descriptions) — do NOT use list to pull full descriptions, inspect one exact id for those. search — query is REQUIRED (example: {\"action\":\"search\",\"query\":\"\u003ctopic keywords\u003e\",\"limit\":5}); limit 1-8. inspect — capability_id required; group docs use tool:group/\u003cgroup\u003e. TWO VOLUME GUARDS: before a list detail=true full dump the host reports total entries and bytes; if the dump would exceed the injection budget the call is refused with pagination guidance — that is a guardrail working, not a failure. GROUP DIRECTORY: list kind=group prints one row per capability group (name | scenario (N deep members) | entry tool | example); inspect tool:group/\u003cgroup\u003e for a group's member card; search hits carry their group and a copy-paste call hint.",
       "parameters": {
         "additionalProperties": false,
         "properties": {
           "action": {
-            "description": "Use search for discovery, inspect one exact result, then call. list is diagnostic only.",
+            "description": "Use search for discovery, inspect one exact result, then call. list returns a summary-tier inventory (default 30 entries x 240B) — do NOT use it to pull full descriptions; inspect one exact id for those.",
             "enum": [
               "list",
               "search",
@@ -633,7 +848,7 @@
             "type": "object"
           },
           "capability_id": {
-            "description": "Capability id such as skill:review, mcp-server:github, or mcp-tool:github/search_issues. Not required for action=list.",
+            "description": "Capability id such as skill:review, mcp-server:github, mcp-tool:github/search_issues, or tool:group/session (a group card). Not required for action=list.",
             "type": "string"
           },
           "capability_ids": {
@@ -643,11 +858,34 @@
             },
             "type": "array"
           },
+          "detail": {
+            "default": false,
+            "description": "action=list only. false (default) returns the 30x240B summary tier. true requests full descriptions; the host prechecks total volume first and REFUSES with pagination guidance if the dump would exceed the injection budget — that refusal is a guardrail, not a failure.",
+            "type": "boolean"
+          },
+          "kind": {
+            "description": "action=list filter: only list capabilities of this kind. kind=group lists the capability group directory (one row per group: name, scenario, member count, entry tool, example).",
+            "enum": [
+              "skill",
+              "tool",
+              "source",
+              "session",
+              "mcp",
+              "group"
+            ],
+            "type": "string"
+          },
           "limit": {
-            "default": 5,
-            "description": "Maximum search results; defaults to 5.",
-            "maximum": 8,
+            "default": 30,
+            "description": "action=search: 1-8 results (default 5). action=list: page size 1-50 (default 30 summary rows).",
+            "maximum": 50,
             "minimum": 1,
+            "type": "integer"
+          },
+          "offset": {
+            "default": 0,
+            "description": "action=list pagination offset; pair with limit. The payload reports total and next_offset.",
+            "minimum": 0,
             "type": "integer"
           },
           "query": {

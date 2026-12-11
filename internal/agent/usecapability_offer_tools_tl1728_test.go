@@ -90,9 +90,24 @@ func TestTl1728ConditionalOfferToolsEnumeratedWithOfferNote(t *testing.T) {
 	reg.SetProviderVisibleTools(allow)
 
 	payload := tl1728RunList(t, reg)
-	if got := len(payload.Capabilities); got != len(offerNames) {
-		t.Fatalf("enumeration count=%d, want %d (six conditional-offer rows, bash/read_file still filtered):\n%s",
-			got, len(offerNames), payload.Capabilities)
+	// tl2179：组披露层常开——list 枚举恒带 9 条 group 目录行（无 offer 注），
+	// 六条条件 offer 行照旧；bash/read_file 仍被过滤。
+	groupRows := 0
+	for _, c := range payload.Capabilities {
+		if c.Kind == "group" {
+			groupRows++
+			if c.Offer != "" {
+				t.Fatalf("group row %s must not carry an offer note: %s", c.ID, c.Offer)
+			}
+		}
+	}
+	if groupRows != 9 {
+		t.Fatalf("group rows in enumeration = %d, want 9 (tl2179 常开)", groupRows)
+	}
+	offerRows := len(payload.Capabilities) - groupRows
+	if offerRows != len(offerNames) {
+		t.Fatalf("enumeration offer rows=%d, want %d (six conditional-offer rows, bash/read_file still filtered):\n%s",
+			offerRows, len(offerNames), payload.Capabilities)
 	}
 	for _, name := range offerNames {
 		offer, ok := tl1728OfferOf(payload, "tool:"+name)
@@ -118,11 +133,13 @@ func TestTl1728ConditionalOfferToolsEnumeratedWithOfferNote(t *testing.T) {
 }
 
 // TestTl1728ExtrasSwitchToolsEnumerated pins V4: the providerSurfaceExtras
-// family (multi_edit / restart_update / session_hub) is conditional via its
-// experiment switch, not ContextualTool — the notes map is the authority and
-// the row must carry the switch-conditional tri-lingual note.
+// family (multi_edit / restart_update) is conditional via its experiment
+// switch, not ContextualTool — the notes map is the authority and the row
+// must carry the switch-conditional tri-lingual note. (session_hub left the
+// family with the tl2179 switch retirement — it is an unconditional core
+// provider tool now, never reaching this conditional-offer path.)
 func TestTl1728ExtrasSwitchToolsEnumerated(t *testing.T) {
-	for _, name := range []string{"multi_edit", "restart_update", "session_hub"} {
+	for _, name := range []string{"multi_edit", "restart_update"} {
 		reg := tool.NewRegistry()
 		reg.Add(tl1728Stub{name: name}) // no ContextualTool — switch-conditional only
 		reg.SetProviderVisibleTools([]string{name})
