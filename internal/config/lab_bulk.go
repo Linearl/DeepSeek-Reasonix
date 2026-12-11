@@ -211,7 +211,6 @@ var labBulkSetters = map[string]func(*Config, bool) error{
 	"toolOptimizations":   func(c *Config, on bool) error { return c.SetExperimentalToolOptimizations(on) },
 	"editEvidenceRelaxed": func(c *Config, on bool) error { return c.SetExperimentalEditEvidenceRelaxed(on) },
 	"multiEditInjection":  func(c *Config, on bool) error { return c.SetExperimentalMultiEditInjection(on) },
-	"capabilityGroups":    func(c *Config, on bool) error { return c.SetExperimentalCapabilityGroups(on) },
 	// tl-1218：multi_edit 三条增强（可选档，默认关，重启生效）——普通布尔
 	// 主开关，批量面无护栏冲突。
 	"multiEditErrorDetail":    func(c *Config, on bool) error { return c.SetExperimentalMultiEditErrorDetail(on) },

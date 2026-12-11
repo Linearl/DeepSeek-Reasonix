@@ -48,9 +48,11 @@ var deprecatedConfigKeys = map[string]string{
 	// fullAccess 保留（外部目录访问控制有真实需求，手写 false 仍生效）；
 	// session_storage 是 916 特例：键保留（宽容往返防替升级用户做降级决定），
 	// 只撤实验室 UI 行，不在此登记。
-	"desktop.autopilot":                       "retired key (tl1741): new desktop sessions always default to autopilot (requires autopilot_max_runtime); per-session autopilot state is unaffected",
-	"agent.experimental_session_collab":       "retired key (tl1741): multi-session collaboration is now always on — the switch was removed",
-	"desktop.experimental_session_collab":     "retired key (tl1741): [desktop] mirror of the collaboration switch; the [agent] key retired with it",
+	"desktop.autopilot":                   "retired key (tl1741): new desktop sessions always default to autopilot (requires autopilot_max_runtime); per-session autopilot state is unaffected",
+	"agent.experimental_session_collab":   "retired key (tl1741): multi-session collaboration is now always on — the switch was removed",
+	"desktop.experimental_session_collab": "retired key (tl1741): [desktop] mirror of the collaboration switch; the [agent] key retired with it",
+	// tl2179（实验室开关转正批）：能力组披露+session_hub 聚合三件常开，键消亡。
+	"agent.experimental_capability_groups":    "retired key (tl2179): capability-group disclosure + session_hub aggregation are always on and the nine collab tools are hub-fronted — the switch was removed",
 	"desktop.experimental_collab_hub":         "retired key (tl1741): the collaboration-hub entry is now always shown — the switch was removed",
 	"desktop.experimental_workflow_panel":     "retired key (tl1741): the workflow panel is now always available — the switch was removed",
 	"desktop.experimental_workflow_templates": "retired key (tl1741): workflow templates are now always available — the switch was removed",

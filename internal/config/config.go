@@ -1965,14 +1965,12 @@ type AgentConfig struct {
 	// 不再提供开关」退役（用户 20261121 三拍：清理 false 分支）——协作工具
 	// 注册面/信件泵无条件启用（原默认即开，行为零变化）；[desktop] 镜像与
 	// load fold 迁移一并删除。存量手写键由 deprecated 清单承接。
-	// ExperimentalCapabilityGroups (tasks 953/954/955, the 951 second batch)
-	// turns on the capability-group disclosure layer: use_capability v2 (list
-	//摘要档+kind=group 组行+两道闸), the session_hub L0 aggregation entry, and
-	// the group mechanism. One switch gates all three (用户拍板: 提效类可选档).
-	// Off by default (铁律 2): off = session_hub unregistered and the nine
-	// collab tools keep their direct-mounted behaviour byte-for-byte; the hub
-	// only joins the provider-visible surface when on.
-	ExperimentalCapabilityGroups bool `toml:"experimental_capability_groups"`
+	// tl2179：ExperimentalCapabilityGroups（tasks 953/954/955，951 第二批）
+	// 随「稳定功能→删开关强制常开」（宪法 D13 判据一，用户 20261211 拍板）
+	// 退役——能力组披露（use_capability list v2/组行/组卡/搜索组归属/route
+	// 推组）、session_hub L0 聚合件常开注册、九件协作工具撤出暴露面（经
+	// session_hub 九个 action 等价承载）；三件共用一键，开关删除即三件全常
+	// 开。存量手写键由 deprecated 清单承接。
 	// ExperimentalGeneralPurposeSubagent exposes the built-in general-purpose
 	// writer profile (task 632): task profile="general-purpose" / run_skill
 	// dispatch a writer subagent whose system prompt teaches multi-step

@@ -561,10 +561,6 @@ type SettingsView struct {
 	// re-applies it (config + live controller mirror), so a flip shows without
 	// a restart.
 	InterruptedAutoResume bool `json:"interruptedAutoResume"`
-	// Task 979: capability-group disclosure layer readback (tasks 953/954/955
-	// shared switch: use_capability group rows + group cards, session_hub L0
-	// aggregation entry, standing-directory group attribution). Boot snapshot.
-	ExperimentalCapabilityGroups bool `json:"experimentalCapabilityGroups"`
 	// Task 501: threshold-triggered heap snapshot switch readback.
 	ExperimentalHeapHighProfile bool `json:"experimentalHeapHighProfile"`
 	PerfMonitorIntervalSeconds  int  `json:"perfMonitorIntervalSeconds"`

@@ -141,7 +141,6 @@ func TestCountLabNonDefaultByGroup(t *testing.T) {
 	cfg.Desktop.TasklistDBPath = `C:\Users\secret\tl.db` // observability (+1, path NEVER appears)
 	cfg.Desktop.ExperimentalCDPDebugPort = true          // dev-debug (+1)
 	cfg.Desktop.ExperimentalJsonlZstd = true             // storage (+1)
-	cfg.Agent.ExperimentalCapabilityGroups = true        // infra (+1)
 
 	got := CountLabNonDefaultByGroup(cfg)
 	want := map[string]int{
@@ -151,7 +150,6 @@ func TestCountLabNonDefaultByGroup(t *testing.T) {
 		"observability": 1,
 		"dev-debug":     1,
 		"storage":       1,
-		"infra":         1,
 	}
 	if len(got) != len(want) {
 		t.Fatalf("group count len = %d (%v), want %d (%v)", len(got), got, len(want), want)
