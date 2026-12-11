@@ -790,7 +790,13 @@ func (s *Session) checkSnapshotWrite(path string, next []provider.Message, nextD
 	contentUnchanged := bytes.Equal(existingDigest[:], nextDigest[:])
 	exactAppend := messagesHavePrefix(next, existing)
 	appendShaped := contentUnchanged || exactAppend || messagesHavePrefixWithCompatibleSystem(next, existing)
-	repairPending := current.normalizedDirty
+	// tl2168: a view-only repair (fabricated under a live in-flight turn marker)
+	// must never drive persistence — the placeholders describe the live turn's
+	// pending calls, and persisting them clobbers the real results the writer is
+	// about to append (the 20261211 mode=1 storm). normalizedDirty keeps its
+	// view≠disk bookkeeping (rawMessages feeds the fallback above); only the
+	// persist-worthy classification is dropped here.
+	repairPending := current.normalizedDirty && !current.normalizedViewOnly
 	if !appendShaped && rawDiffers {
 		rawUnchanged := bytes.Equal(rawDigest[:], nextDigest[:])
 		rawAppend := messagesHavePrefix(next, raw)
@@ -867,7 +873,13 @@ func (s *Session) checkSnapshotWrite(path string, next []provider.Message, nextD
 		// normalized view differs from the raw log, so an append event indexed
 		// against it breaks the replay chain and orphans the appended suffix;
 		// fall through to the full rewrite, which also persists the repair.
-		if exactAppend && !contentUnchanged && len(existing) < len(next) && !current.eventLogDamaged && !repairPending {
+		// tl2168: the same unsoundness holds for a view-only repair even though
+		// its repairPending is disarmed — the fabricated view still differs from
+		// the raw log, so appendOnly stays closed for it too (an unchanged
+		// view-only snapshot is already a no-op via upToDate above; a genuinely
+		// extending snapshot reaches the rawMessages fallback, whose
+		// classification against raw is chain-safe).
+		if exactAppend && !contentUnchanged && len(existing) < len(next) && !current.eventLogDamaged && !repairPending && !current.normalizedViewOnly {
 			decision.appendOnly = true
 			decision.appendFrom = len(existing)
 		}

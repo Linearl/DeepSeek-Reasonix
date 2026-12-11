@@ -50,6 +50,18 @@ type Session struct {
 	// part of the usual full rewrite; the flag exists for observability and to
 	// let callers opt out of work that a dirty session would make redundant.
 	normalizedDirty bool
+	// normalizedViewOnly (tl2168) downgrades a load-time repair to view-only:
+	// set when the repair ran while an in-flight turn marker was still on file,
+	// so the "damage" is that live turn's pending tool calls and the fabricated
+	// placeholders exist for readers only (concurrent loads must see in-flight
+	// calls as unknown-state results). The repair must never drive persistence:
+	// repairPending stays disarmed (an unchanged snapshot is a no-op again —
+	// the 20261211 incident had those rewrites clobbering the live writer's
+	// appends) and appendOnly stays closed (a fabricated view must never index
+	// an append against disk). rawMessages still records the disk truth so the
+	// save-path raw fallback keeps superseding the view with real results.
+	// Write-once at construction like normalizedDirty.
+	normalizedViewOnly bool
 	// eventLogDamaged is set when LoadSession found the on-disk event log torn
 	// or corrupt and returned the replayable prefix (or the .jsonl checkpoint).
 	// The next save heals the log with a rewrite-and-compact.
@@ -598,6 +610,7 @@ func (s *Session) CloneWithMessages(msgs []provider.Message) *Session {
 		persistedRewriteVersion: s.persistedRewriteVersion,
 		persisted:               s.persisted,
 		normalizedDirty:         s.normalizedDirty,
+		normalizedViewOnly:      s.normalizedViewOnly,
 		eventLogDamaged:         s.eventLogDamaged,
 		tailTruncated:           s.tailTruncated,
 		tailWindowLen:           s.tailWindowLen,
@@ -631,6 +644,7 @@ func (s *Session) CloneWithMessagesIfCompatible(msgs []provider.Message) (*Sessi
 		persistedRewriteVersion: s.persistedRewriteVersion,
 		persisted:               s.persisted,
 		normalizedDirty:         s.normalizedDirty,
+		normalizedViewOnly:      s.normalizedViewOnly,
 		eventLogDamaged:         s.eventLogDamaged,
 		tailTruncated:           s.tailTruncated,
 		tailWindowLen:           s.tailWindowLen,

@@ -461,39 +461,66 @@ func loadSessionWithReaderTraced(path string, tr *sessionLoadTrace, read func(*s
 	normalized = migrateLegacyProviderContent(normalized)
 	tr.record("repair_migrate", sessionLoadNow().Sub(migrateStart))
 	if len(normalized) != len(s.Messages) || (len(s.Messages) > 0 && &normalized[0] != &s.Messages[0]) {
-		s.normalizedDirty = true
-		// Keep the pre-repair transcript: checkSnapshotWrite must be able to
-		// recognize a snapshot that extends the bytes actually on disk, which
-		// the repaired view no longer represents (an interrupted tool turn
-		// gets a placeholder result fabricated here that the live session
-		// answered for real).
-		s.rawMessages = msgs
-		// tl1651 打点 c 恢复半边: this repair rewrites provider-visible
-		// transcript bytes at resume time WITHOUT passing through
-		// Rewrite/Replace, so the rewrite probe never sees it — yet it is the
-		// prime suspect for a resume-time covered-prefix hash mismatch (the
-		// sidecar was written against the pre-repair bytes). The log line makes
-		// the repair visible on the same timeline the projection validation
-		// reads; diagnoseProjectionMismatch's "load_repair" corpus check closes
-		// the attribution loop.
-		// tl2103: the per-load line goes through the repair breaker — the same
-		// damage re-observed on every load of an append-only session used to
-		// produce a per-load INFO storm (222 identical repairs in 3 minutes)
-		// while the repair result could never persist. First sighting logs as
-		// before; repeats stay silent and the breaker emits ONE non-convergence
-		// WARN at the threshold. The repair itself still runs every load.
-		preDigest, preOK := hasher.sum()
-		if !preOK {
-			// Hashing disabled/failed: fall back to digesting the raw view so
-			// the breaker still distinguishes distinct damages.
-			preDigest, _ = digestSessionMessages(msgs)
-		}
-		if noteSessionRepairOnLoad(path, preDigest, len(msgs), len(normalized)) {
-			slog.Info("agent: transcript repaired on load",
+		// tl2168: a live in-flight turn's pending tool calls read exactly like
+		// interrupted-turn residue at view level — bytes alone cannot tell them
+		// apart. When the sidecar still holds an in-flight marker, a writer has
+		// declared the turn live: the fabricated placeholder results stay in
+		// this load's view (concurrent readers must see in-flight calls as
+		// unknown-state results — control's
+		// TestToolCheckpointSurvivesReloadWhileNextWriterRuns pins that), but
+		// the repair is downgraded to VIEW-ONLY via normalizedViewOnly: it must
+		// never drive persistence. In the 20261211 incident the repairPending
+		// full rewrites persisted those placeholders and clobbered the live
+		// writer's appends (mode=1 storm → tl2103 guard tripped twice → the
+		// turn wedged). With the downgrade, an unchanged snapshot of this view
+		// is a no-op again, and the live writer's real results land by plain
+		// append (the save path's rawMessages fallback below still supersedes
+		// the view for genuinely extending snapshots). Once the marker clears,
+		// the next load repairs as a genuine crash residue exactly as before.
+		if sessionInFlightTurnMarkerPresent(path) {
+			s.normalizedDirty = true
+			s.rawMessages = msgs
+			s.normalizedViewOnly = true
+			slog.Info("agent: load-time repair kept view-only (in-flight turn, tl2168)",
 				"writer", SessionWriterID(),
 				"path", path,
 				"pre_repair_msgs", len(msgs),
 				"post_repair_msgs", len(normalized))
+		} else {
+			s.normalizedDirty = true
+			// Keep the pre-repair transcript: checkSnapshotWrite must be able to
+			// recognize a snapshot that extends the bytes actually on disk, which
+			// the repaired view no longer represents (an interrupted tool turn
+			// gets a placeholder result fabricated here that the live session
+			// answered for real).
+			s.rawMessages = msgs
+			// tl1651 打点 c 恢复半边: this repair rewrites provider-visible
+			// transcript bytes at resume time WITHOUT passing through
+			// Rewrite/Replace, so the rewrite probe never sees it — yet it is the
+			// prime suspect for a resume-time covered-prefix hash mismatch (the
+			// sidecar was written against the pre-repair bytes). The log line makes
+			// the repair visible on the same timeline the projection validation
+			// reads; diagnoseProjectionMismatch's "load_repair" corpus check closes
+			// the attribution loop.
+			// tl2103: the per-load line goes through the repair breaker — the same
+			// damage re-observed on every load of an append-only session used to
+			// produce a per-load INFO storm (222 identical repairs in 3 minutes)
+			// while the repair result could never persist. First sighting logs as
+			// before; repeats stay silent and the breaker emits ONE non-convergence
+			// WARN at the threshold. The repair itself still runs every load.
+			preDigest, preOK := hasher.sum()
+			if !preOK {
+				// Hashing disabled/failed: fall back to digesting the raw view so
+				// the breaker still distinguishes distinct damages.
+				preDigest, _ = digestSessionMessages(msgs)
+			}
+			if noteSessionRepairOnLoad(path, preDigest, len(msgs), len(normalized)) {
+				slog.Info("agent: transcript repaired on load",
+					"writer", SessionWriterID(),
+					"path", path,
+					"pre_repair_msgs", len(msgs),
+					"post_repair_msgs", len(normalized))
+			}
 		}
 	}
 	s.Messages = normalized
