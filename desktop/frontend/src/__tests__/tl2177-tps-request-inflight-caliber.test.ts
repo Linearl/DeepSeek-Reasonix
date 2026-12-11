@@ -92,7 +92,9 @@ try {
     s = delta(s, "more");
     now = t0 + 62_600;
     s = usage(s, 10);
-    assert.equal(s.turnModelActiveMs, 4_200, "denominator accumulates both in-flight stretches (4.2s), 58s wait excluded");
+    // stretch 1: dial t0+100 -> settle t0+2200 = 2.1s; stretch 2: dial t0+60400
+    // -> settle t0+62600 = 2.2s. Total 4.3s; the 58s wait between them excluded.
+    assert.equal(s.turnModelActiveMs, 4_300, "denominator accumulates both in-flight stretches (4.3s), 58s wait excluded");
     assert.equal(s.turnModelActiveAt, undefined, "no open segment left after settlement");
   });
 
@@ -140,12 +142,15 @@ try {
     s = ev(s, { kind: "tool_dispatch", tool: { id: "sub-1", name: "task", partial: true, parentId: "parent-1", argChars: 9000 } });
     now = t0 + 12_200;
     s = ev(s, { kind: "tool_dispatch", tool: { id: "sub-1", name: "task", args: "{\"prompt\":\"...9k chars...\"}", parentId: "parent-1" } });
-    assert.ok(
-      s.turnModelActiveMs >= 12_000,
-      `arg-streaming wall clock (12s) must be counted, got turnModelActiveMs=${s.turnModelActiveMs} (old caliber dropped it)`,
-    );
+    // A parentId full dispatch does not settle the assistant (existing
+    // semantics — sibling partials may still follow); the round closes at the
+    // executor usage event, which is where the segment must land.
     now = t0 + 12_300;
     s = usage(s, 3_000);
+    assert.ok(
+      s.turnModelActiveMs >= 12_000,
+      `arg-streaming wall clock (12s+) must be counted, got turnModelActiveMs=${s.turnModelActiveMs} (old caliber dropped it)`,
+    );
   });
 
   // ── T4 修前红：TTFT (dial -> first token) enters denominator ─────────────
@@ -234,7 +239,9 @@ try {
     s = delta(s, "answer");
     now = t0 + 2_050;
     s = usage(s, 200);
-    assert.ok(s.lastRequestTps !== null && Math.abs((s.lastRequestTps ?? 0) - 100) < 1, `per-request tps = 200/2s = 100 (got ${s.lastRequestTps})`);
+    // dial t0 -> settle t0+2050 = 2.05s in flight => ~97.6 tok/s (fixture span,
+    // not exactly 2.0s); the guard is "hundreds, not tens of thousands".
+    assert.ok(s.lastRequestTps !== null && Math.abs((s.lastRequestTps ?? 0) - 100) < 3, `per-request tps ≈ 200/2.05s (got ${s.lastRequestTps})`);
     assert.equal(s.pendingRequestModelMs, undefined, "stash consumed after settlement");
   });
 

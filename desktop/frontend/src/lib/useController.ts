@@ -1967,6 +1967,10 @@ function applyDeltaSegments(s: State, segments: StreamSegment[]): State {
     turnOutputChars: active.turnOutputChars + deltaChars,
     turnOutputEst: active.turnOutputEst + deltaEst,
   };
+  // tl2177: begin here is now the FALLBACK leg of the request-in-flight
+  // caliber — `connecting` opens the segment at dial time (covering TTFT), so
+  // this only fires for legacy hosts that never emit `connecting`. Idempotent
+  // either way.
   return deltaChars > 0 ? beginTurnModelActivity(next, now) : next;
 }
 
@@ -2377,8 +2381,12 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
   }
   if (e.kind === "retrying") {
     // Recovery keeps Stop/Escape available despite stale idle snapshots.
+    // tl2177: the backoff window has NO request in flight — close the
+    // in-flight segment here (not stashed; a failed attempt has no usage to
+    // pair with) so backoff wall clock never enters the TPS denominator. The
+    // next dial reopens it.
     return {
-      ...s,
+      ...endTurnModelActivity(s, Date.now()),
       retry: {
         recovery: e.recovery,
         attempt: e.retryAttempt ?? 0,
@@ -2400,12 +2408,22 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       // 任务1055-A1/A3: the phase-end clear frame — headers arrived or the
       // start failed. Drop the label so it cannot name the header-wait or
       // prefill silence; a no-op stays reference-equal for the reducer.
+      // tl2177: headers arriving does NOT end request flight — the request is
+      // still in transit through prefill/streaming until its settlement, so
+      // the in-flight segment stays open here.
       return s.connecting ? { ...s, connecting: undefined } : s;
     }
     // Same face as the retrying handler: Stop/Escape stay available despite
     // stale idle snapshots.
+    // tl2177 口径归一（分母=模型请求在途墙钟，20261211 用户拍板）：
+    // ConnectNotify 在每次 HTTP attempt 发出时触发（internal/provider/retry.go，
+    // dial 前），故本事件是「请求发出」的精确前端信号——从这里开段，TTFT、
+    // 流式全程（含工具参数流式）都算在途，直到该轮 usage/message 结算关段
+    // （关段点既有六处不动）。begin 幂等；delta/partial 开段降级为旧后端无
+    // connecting 事件时的兜底。running 守卫防迟到/异轮事件开悬挂段。
+    // 工具执行等待（request 之间）天然不在段内——前后台工具无需显式分类。
     return {
-      ...s,
+      ...(s.running || s.turnActive ? beginTurnModelActivity(s, Date.now()) : s),
       connecting: { attempt, max: e.retryMax ?? 0, observedAt: promptEventClock() },
       running: true,
       turnActive: true,
@@ -2502,7 +2520,12 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
             cancellable: true,
           };
         case "cancelling":
-          return endPromptWait({ ...s, cancelRequested: true, pendingPrompt: false, approval: undefined, ask: undefined, mcpInteraction: undefined, cancellable: true });
+          // tl2177: the stop request kills the in-flight request — close the
+          // open segment NOW so the frozen TPS readout cannot keep inflating
+          // (open-segment 补段) while the backend unwinds (incident: stop held
+          // 1.614s with zero feedback beside a frozen counter). turn_done still
+          // settles the final telemetry on top of the capped total.
+          return endPromptWait(endTurnModelActivity({ ...s, cancelRequested: true, pendingPrompt: false, approval: undefined, ask: undefined, mcpInteraction: undefined, cancellable: true }, Date.now()));
         case "waiting_user":
           return { ...s, running: true, turnActive: true, pendingPrompt: true, cancellable: true };
         case "in_progress":
@@ -2632,8 +2655,17 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       // zero visible activity, indistinguishable from a hang. The full
       // dispatch that follows merges by ID and fills in args/summary.
       if (t.partial) {
+        // tl2177: a partial dispatch IS the model streaming tool-call arguments
+        // — the request is in flight and its wall clock belongs in the TPS
+        // denominator (the numerator already counts those arg chars via
+        // turnArgChars, so this closes the caliber split that produced the
+        // 30K+ tokens/s incident readings). begin is idempotent: sub-agent
+        // (parentId) partials and re-emitted partials while already open are
+        // no-ops; when `connecting` already opened the segment this only
+        // re-affirms it. Non-parentId keeps ensureActiveAssistant for the
+        // receiving card (unchanged).
         const samplingState = t.parentId || s.currentAssistant ? s : ensureActiveAssistant(s);
-        const activeState = t.parentId ? samplingState : beginTurnModelActivity(samplingState);
+        const activeState = beginTurnModelActivity(samplingState);
         const turnArgChars = t.argChars && t.argChars > 0 ? t.argChars : s.turnArgChars;
         // Some OpenAI-compatible streams surface the call name before its ID.
         // Without a stable ID the card could never be merged with the full
