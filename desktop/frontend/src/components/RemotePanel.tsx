@@ -14,6 +14,7 @@ import { Download, FileQuestion } from "lucide-react";
 import { CodeViewer } from "./CodeViewer";
 import { FloatingMenu, FloatingMenuItems, type FloatingMenuItem } from "./FloatingMenu";
 import { RemoteStatusChip } from "./RemoteHostsPage";
+import { formatBytes } from "../lib/format";
 
 const EMPTY_REMOTE_FORWARDS: RemoteForwardView[] = [];
 
@@ -308,7 +309,7 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
               <dt>{t("remote.properties.type")}</dt>
               <dd>{fileInfo.isDir ? t("remote.properties.typeDir") : t("remote.properties.typeFile")}{fileInfo.symlink ? ` (${t("remote.properties.typeSymlink")})` : ""}</dd>
               <dt>{t("remote.properties.size")}</dt>
-              <dd>{formatRemoteBytes(fileInfo.size)}</dd>
+              <dd>{formatBytes(fileInfo.size)}</dd>
               <dt>{t("remote.properties.permissions")}</dt>
               <dd className="remote-properties__mono">{fileInfo.modeString || "—"}</dd>
               <dt>{t("remote.properties.modified")}</dt>
@@ -321,18 +322,6 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
   );
 }
 
-function formatRemoteBytes(size: number): string {
-  if (size < 1024) return `${size} B`;
-  const units = ["KiB", "MiB", "GiB", "TiB"];
-  let value = size;
-  let unit = "B";
-  for (const next of units) {
-    if (value < 1024) break;
-    value /= 1024;
-    unit = next;
-  }
-  return `${value.toFixed(value >= 100 ? 0 : 1)} ${unit}`;
-}
 
 function formatRemoteMtime(mtimeUnix: number): string {
   if (!mtimeUnix) return "—";

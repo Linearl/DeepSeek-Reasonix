@@ -2143,3 +2143,15 @@
 .heartbeat-bind-topic__clear:hover {
   color: var(--fg);
 }
+
+/* tl2172: 类型/优先级筛选下拉壳（heartbeat-filter-menu 挂载点；最小布局
+   定义满足类契约——视觉走 menu 组件自身令牌）。 */
+.heartbeat-type-filter {
+  display: flex;
+  align-items: center;
+}
+
+.heartbeat-priority-filter {
+  display: flex;
+  align-items: center;
+}
