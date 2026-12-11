@@ -7,7 +7,8 @@
 //   - the editor reports the spent budget as k/N,
 //   - the task list shows k/N and, once the engine has auto-disabled an
 //     exhausted task, the "Finished (auto-disabled)" terminal state,
-//   - a task with no maxRuns gets no badge at all.
+//   - every task carries its derived type badge (tl2172): a task with no
+//     maxRuns derives the recurring type instead of showing no badge.
 
 import { JSDOM } from "jsdom";
 import type { HeartbeatTask } from "../custom/features/heartbeat/heartbeat.types";
@@ -196,14 +197,20 @@ await act(async () => {
   await flush();
   await flush();
 });
-const badges = Array.from(document.querySelectorAll<HTMLElement>("[data-testid='heartbeat-maxruns-badge']"));
-ok(badges.length === 2, "only tasks with a budget carry the badge");
+// tl2172: the maxruns badge became the derived type badge — every task now
+// carries one (once/fixed/recurring); the k/N progress lives in the --fixed
+// variant and the recurring badge replaces the old "no badge at all" case.
+const badges = Array.from(document.querySelectorAll<HTMLElement>("[data-testid='heartbeat-type-badge']"));
+ok(badges.length === 3, "every task carries its derived type badge");
 const texts = badges.map((badge) => badge.textContent ?? "");
 ok(texts.some((text) => text.includes("1/3")), "in-flight task shows k/N");
 const finished = badges.find((badge) => (badge.textContent ?? "").includes("3/3"));
 ok(finished !== undefined, "exhausted task shows its k/N");
 ok(finished?.textContent?.includes("Finished (auto-disabled)") === true, "exhausted task shows the finished (auto-disabled) terminal state");
-ok(finished?.className.includes("heartbeat-maxruns-badge--done") === true, "terminal state uses the done variant");
+ok(finished?.className.includes("heartbeat-type-badge--done") === true, "terminal state uses the done variant");
+const recurring = badges.find((badge) => badge.getAttribute("data-task-type") === "recurring");
+ok(recurring !== undefined, "a task with no maxRuns derives the recurring type");
+ok(recurring?.className.includes("heartbeat-type-badge--recurring") === true, "recurring badge uses the recurring variant");
 
 await act(async () => root.unmount());
 dom.window.close();

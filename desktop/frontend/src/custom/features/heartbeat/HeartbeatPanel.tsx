@@ -2,7 +2,7 @@ import { ManagementPageShell } from "../../../components/ManagementPageShell";
 import { useConfirmDialog } from "../../../components/ConfirmDialog";
 import { useManagementT } from "../../../lib/managementLocale";
 import { useAutomationDraftStore, automationDraftDirty, reconcileAutomationDraft } from "../../../store/automationDrafts";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   Check,
@@ -39,7 +39,7 @@ import { useHeartbeatT, type HeartbeatTranslator } from "./heartbeat.i18n";
 // 静态导入：Vite 保证 CSS 在模块 evaluate 前注入 DOM，避免首次访问自动化页
 // 无样式闪烁（FOUC）。node 单测通过 css-stub-register.mjs 的 loader hook 解析。
 import "./heartbeat.css";
-import { formatInterval, formatTaskNextRun, prepareTasksByNextRun, normalizeHeartbeatApproval, demoteAutoForHeartbeat, type HeartbeatApprovalMode } from "./heartbeat.presentation";
+import { formatInterval, formatTaskNextRun, prepareTasksByNextRun, normalizeHeartbeatApproval, demoteAutoForHeartbeat, heartbeatTaskType, heartbeatTaskPriority, hasExplicitHeartbeatPriority, sortHeartbeatEntries, type HeartbeatApprovalMode, type HeartbeatSortMode, type HeartbeatTaskType, type HeartbeatPriority } from "./heartbeat.presentation";
 import { useHeartbeatSessionDirectory, useHeartbeatBoundTopicLabel } from "./heartbeat.directory";
 import { TaskEditor } from "./HeartbeatTaskEditor";
 import { CirclePlaySolid } from "./HeartbeatShared";
@@ -50,21 +50,49 @@ export { mergeEngineRunState } from "./HeartbeatShared";
 
 
 
-// 任务 327：有 maxRuns 的任务在列表上给出已跑次数 k/N；跑满且已被引擎禁用的
-// 任务显示终态「已完成（已自动禁用）」——否则它和「用户手动暂停」在列表里长
-// 得一模一样，用户会以为是自己关的。无 maxRuns 的任务不渲染任何徽标（现行为不变）。
-function MaxRunsBadge({ task, t }: { task: HeartbeatTask; t: HeartbeatTranslator }) {
-  if (!task.maxRuns) return null;
+// tl2172：类型徽章——一次性/固定次数/周期三类，全部由现有字段派生
+// （maxRuns 1 / >1 / 0缺省），零新增存储。MaxRunsBadge 的 k/N 进度与
+// 「已完成（已自动禁用）」终态并入固定次数徽章（替换而非并列，避免两枚
+// 徽章堆叠）；周期任务此前不显示任何徽章，现在显示「周期」。
+function TypeBadge({ task, t }: { task: HeartbeatTask; t: HeartbeatTranslator }) {
+  const kind = heartbeatTaskType(task);
   const used = task.runsUsed ?? 0;
-  const done = !task.enabled && used >= task.maxRuns;
+  const done = kind === "fixed" && !task.enabled && used >= (task.maxRuns ?? 0);
+  const label = kind === "once"
+    ? t("heartbeat.typeOnce")
+    : kind === "fixed"
+      ? t("heartbeat.maxRunsProgress", { used, max: task.maxRuns ?? 0 })
+      : t("heartbeat.typeRecurring");
+  const hint = kind === "once"
+    ? t("heartbeat.typeOnceHint")
+    : kind === "fixed"
+      ? t("heartbeat.maxRunsHint")
+      : t("heartbeat.typeRecurringHint");
   return (
     <span
-      className={`worktree-node__scope-tag heartbeat-maxruns-badge${done ? " heartbeat-maxruns-badge--done" : ""}`}
-      data-testid="heartbeat-maxruns-badge"
-      title={t("heartbeat.maxRunsHint")}
+      className={`worktree-node__scope-tag heartbeat-type-badge heartbeat-type-badge--${kind}${done ? " heartbeat-type-badge--done" : ""}`}
+      data-testid="heartbeat-type-badge"
+      data-task-type={kind}
+      title={hint}
     >
-      {t("heartbeat.maxRunsProgress", { used, max: task.maxRuns })}
+      {label}
       {done ? ` · ${t("heartbeat.maxRunsCompleted")}` : ""}
+    </span>
+  );
+}
+
+// tl2172：优先级徽章——仅显式设置了 P0-P3 的任务渲染（默认态视觉安静）；
+// 空/缺省按 P2 参与筛选与排序但不显示徽章。文案用 P0-P3 原文（语言无关）。
+function PriorityBadge({ task, t }: { task: HeartbeatTask; t: HeartbeatTranslator }) {
+  if (!hasExplicitHeartbeatPriority(task)) return null;
+  const priority = heartbeatTaskPriority(task);
+  return (
+    <span
+      className={`worktree-node__scope-tag heartbeat-priority-badge heartbeat-priority-badge--${priority.toLowerCase()}`}
+      data-testid="heartbeat-priority-badge"
+      title={t("heartbeat.priorityHint")}
+    >
+      {priority}
     </span>
   );
 }
@@ -96,6 +124,18 @@ export function HeartbeatView({ onOpenTopic, active = true, onBack = () => {} }:
   const [scopeFilter, setScopeFilter] = useState<string>("all");
   const [scopeFilterOpen, setScopeFilterOpen] = useState(false);
   const scopeFilterRef = useRef<HTMLButtonElement>(null);
+  // tl2172：类型/优先级筛选与排序下拉。与状态 tabs、项目筛选 AND 叠加；
+  // 排序 default = 现有顺序零改动。默认视图（全部不激活）不出现任何新控件
+  // 之外的变化——新下拉与现有项目下拉并列挂在工具栏右侧。
+  const [typeFilter, setTypeFilter] = useState<HeartbeatTaskType | "all">("all");
+  const [typeFilterOpen, setTypeFilterOpen] = useState(false);
+  const typeFilterRef = useRef<HTMLButtonElement>(null);
+  const [priorityFilter, setPriorityFilter] = useState<HeartbeatPriority | "all">("all");
+  const [priorityFilterOpen, setPriorityFilterOpen] = useState(false);
+  const priorityFilterRef = useRef<HTMLButtonElement>(null);
+  const [sortMode, setSortMode] = useState<HeartbeatSortMode>("default");
+  const [sortOpen, setSortOpen] = useState(false);
+  const sortRef = useRef<HTMLButtonElement>(null);
   const [expandedProjects, setExpandedProjects] = useState<Set<string> | null>(null);
   const [workspaceMap, setWorkspaceMap] = useState<Record<string, string>>({});
   // Left list view: flat (default) or grouped by project scope.
@@ -398,7 +438,7 @@ export function HeartbeatView({ onOpenTopic, active = true, onBack = () => {} }:
   // 任务行 ⋯ 菜单（仅删除任务）：单个 popover，anchor 动态指向当前点击的按钮
   const [menuTaskId, setMenuTaskId] = useState<string | null>(null);
   const menuAnchorRef = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => { if (!active) { setMenuTaskId(null); setScopeFilterOpen(false); } }, [active]);
+  useEffect(() => { if (!active) { setMenuTaskId(null); setScopeFilterOpen(false); setTypeFilterOpen(false); setPriorityFilterOpen(false); setSortOpen(false); } }, [active]);
 
   const handleTrigger = useCallback(async (id: string) => {
     const task = tasks.find((item) => item.id === id); if (!task) return;
@@ -491,6 +531,31 @@ export function HeartbeatView({ onOpenTopic, active = true, onBack = () => {} }:
     if (filter === "global") return t("heartbeat.scopeGlobal");
     return map[filter] || filter.split("/").pop() || filter;
   };
+
+  // tl2172：筛选谓词单源——列表与工具栏计数共用同一条 AND 链（状态、搜索、
+  // 项目、类型、优先级），保证「共 N 项」与列表行数永不各说各话。
+  const matchesFilters = useCallback((task: HeartbeatTask): boolean => {
+    if (statusFilter === "enabled" && !task.enabled) return false;
+    if (statusFilter === "disabled" && task.enabled) return false;
+    if (searchQuery && !task.title.toLowerCase().includes(searchQuery.toLowerCase())) return false;
+    if (scopeFilter === "global" && (task.scope === "project" && task.workspaceRoot)) return false;
+    if (scopeFilter !== "all" && scopeFilter !== "global") {
+      if (task.scope !== "project" || task.workspaceRoot !== scopeFilter) return false;
+    }
+    if (typeFilter !== "all" && heartbeatTaskType(task) !== typeFilter) return false;
+    if (priorityFilter !== "all" && heartbeatTaskPriority(task) !== priorityFilter) return false;
+    return true;
+  }, [statusFilter, searchQuery, scopeFilter, typeFilter, priorityFilter]);
+
+  const filtersActive = statusFilter !== "all" || scopeFilter !== "all" || typeFilter !== "all" || priorityFilter !== "all" || searchQuery !== "";
+  const shownCount = useMemo(() => tasks.filter(matchesFilters).length, [tasks, matchesFilters]);
+  const clearAllFilters = useCallback(() => {
+    setSearchQuery("");
+    setStatusFilter("all");
+    setScopeFilter("all");
+    setTypeFilter("all");
+    setPriorityFilter("all");
+  }, []);
 
   return (
     <ManagementPageShell active={active} onBack={onBack} title={t("heartbeat.heroTitle")} description={t("heartbeat.heroSubtitle")}
@@ -595,6 +660,144 @@ export function HeartbeatView({ onOpenTopic, active = true, onBack = () => {} }:
                 </AnchoredPopover>
                 </div>
                 )}
+                {/* tl2172：有激活筛选时显示计数与「清除筛选」；全部未激活时
+                    本块不渲染，默认视图零改动。 */}
+                {filtersActive && (
+                  <span className="heartbeat-filter-count" data-testid="heartbeat-filter-count">
+                    <span>{t("heartbeat.filterCount", { n: shownCount })}</span>
+                    <button className="btn btn--secondary btn--small" type="button" onClick={clearAllFilters}>{m("clearFilters")}</button>
+                  </span>
+                )}
+                {/* tl2172：类型筛选——复用 heartbeat-filter-menu 单选弹层，
+                    与状态 tabs/项目筛选 AND 叠加。 */}
+                <div className="heartbeat-type-filter">
+                <button
+                  ref={typeFilterRef}
+                  className="heartbeat-toolbar__btn heartbeat-toolbar__btn--select"
+                  type="button"
+                  title={t("heartbeat.filterTypeLabel")}
+                  onClick={() => setTypeFilterOpen((v) => !v)}
+                >
+                  <span>{typeFilter === "all" ? t("heartbeat.filterAllTypes") : typeFilter === "once" ? t("heartbeat.typeOnce") : typeFilter === "fixed" ? t("heartbeat.typeFixed") : t("heartbeat.typeRecurring")}</span>
+                  <ChevronsUpDown size={12} />
+                </button>
+                <AnchoredPopover
+                  open={typeFilterOpen}
+                  anchorRef={typeFilterRef}
+                  onClose={() => setTypeFilterOpen(false)}
+                  className="heartbeat-filter-menu"
+                  placement="bottom"
+                >
+                  <div className="heartbeat-filter-menu__list" role="listbox" aria-label={t("heartbeat.filterTypeLabel")}>
+                    {([
+                      ["all", t("heartbeat.filterAllTypes")],
+                      ["once", t("heartbeat.typeOnce")],
+                      ["fixed", t("heartbeat.typeFixed")],
+                      ["recurring", t("heartbeat.typeRecurring")],
+                    ] as const).map(([value, label]) => (
+                      <button
+                        key={value}
+                        className={`heartbeat-filter-menu__option${typeFilter === value ? " heartbeat-filter-menu__option--selected" : ""}`}
+                        role="option"
+                        aria-selected={typeFilter === value}
+                        type="button"
+                        onClick={() => { setTypeFilter(value); setTypeFilterOpen(false); }}
+                      >
+                        <span>{label}</span>
+                        {typeFilter === value && <Check size={12} className="heartbeat-filter-menu__check" />}
+                      </button>
+                    ))}
+                  </div>
+                </AnchoredPopover>
+                </div>
+                {/* tl2172：优先级筛选——未设级别按 P2 参与（历史任务零迁移）。 */}
+                <div className="heartbeat-priority-filter">
+                <button
+                  ref={priorityFilterRef}
+                  className="heartbeat-toolbar__btn heartbeat-toolbar__btn--select"
+                  type="button"
+                  title={t("heartbeat.fieldPriority")}
+                  onClick={() => setPriorityFilterOpen((v) => !v)}
+                >
+                  <span>{priorityFilter === "all" ? t("heartbeat.filterAllPriorities") : priorityFilter}</span>
+                  <ChevronsUpDown size={12} />
+                </button>
+                <AnchoredPopover
+                  open={priorityFilterOpen}
+                  anchorRef={priorityFilterRef}
+                  onClose={() => setPriorityFilterOpen(false)}
+                  className="heartbeat-filter-menu"
+                  placement="bottom"
+                >
+                  <div className="heartbeat-filter-menu__list" role="listbox" aria-label={t("heartbeat.fieldPriority")}>
+                    <button
+                      className={`heartbeat-filter-menu__option${priorityFilter === "all" ? " heartbeat-filter-menu__option--selected" : ""}`}
+                      role="option"
+                      aria-selected={priorityFilter === "all"}
+                      type="button"
+                      onClick={() => { setPriorityFilter("all"); setPriorityFilterOpen(false); }}
+                    >
+                      <span>{t("heartbeat.filterAllPriorities")}</span>
+                      {priorityFilter === "all" && <Check size={12} className="heartbeat-filter-menu__check" />}
+                    </button>
+                    {(["P0", "P1", "P2", "P3"] as const).map((value) => (
+                      <button
+                        key={value}
+                        className={`heartbeat-filter-menu__option${priorityFilter === value ? " heartbeat-filter-menu__option--selected" : ""}`}
+                        role="option"
+                        aria-selected={priorityFilter === value}
+                        type="button"
+                        onClick={() => { setPriorityFilter(value); setPriorityFilterOpen(false); }}
+                      >
+                        <span>{value}</span>
+                        {priorityFilter === value && <Check size={12} className="heartbeat-filter-menu__check" />}
+                      </button>
+                    ))}
+                  </div>
+                </AnchoredPopover>
+                </div>
+                {/* tl2172：排序下拉——default=现有顺序零改动；优先级排序未设
+                    级别按 P2。 */}
+                <div className="heartbeat-sort-filter">
+                <button
+                  ref={sortRef}
+                  className="heartbeat-toolbar__btn heartbeat-toolbar__btn--select"
+                  type="button"
+                  title={t("heartbeat.sortLabel")}
+                  onClick={() => setSortOpen((v) => !v)}
+                >
+                  <span>{sortMode === "default" ? t("heartbeat.sortDefault") : sortMode === "priority" ? t("heartbeat.sortPriority") : sortMode === "nextRun" ? t("heartbeat.sortNextRun") : t("heartbeat.sortName")}</span>
+                  <ChevronsUpDown size={12} />
+                </button>
+                <AnchoredPopover
+                  open={sortOpen}
+                  anchorRef={sortRef}
+                  onClose={() => setSortOpen(false)}
+                  className="heartbeat-filter-menu"
+                  placement="bottom"
+                >
+                  <div className="heartbeat-filter-menu__list" role="listbox" aria-label={t("heartbeat.sortLabel")}>
+                    {([
+                      ["default", t("heartbeat.sortDefault")],
+                      ["priority", t("heartbeat.sortPriority")],
+                      ["nextRun", t("heartbeat.sortNextRun")],
+                      ["name", t("heartbeat.sortName")],
+                    ] as const).map(([value, label]) => (
+                      <button
+                        key={value}
+                        className={`heartbeat-filter-menu__option${sortMode === value ? " heartbeat-filter-menu__option--selected" : ""}`}
+                        role="option"
+                        aria-selected={sortMode === value}
+                        type="button"
+                        onClick={() => { setSortMode(value); setSortOpen(false); }}
+                      >
+                        <span>{label}</span>
+                        {sortMode === value && <Check size={12} className="heartbeat-filter-menu__check" />}
+                      </button>
+                    ))}
+                  </div>
+                </AnchoredPopover>
+                </div>
                 <button
                   className="heartbeat-toolbar__btn heartbeat-toolbar__btn--icon"
                   type="button"
@@ -629,17 +832,11 @@ export function HeartbeatView({ onOpenTopic, active = true, onBack = () => {} }:
                 {Object.values(entries).filter((entry) => !entry.baseline || entry.missing).length > 0 && <section className="automation-draft-list"><h3>{m("drafts")}</h3>{Object.values(entries).filter((entry) => !entry.baseline || entry.missing).map((entry) => <button className="btn" key={entry.draft.id} onClick={() => handleEdit(entry.draft)}>{entry.draft.title || t("heartbeat.untitled")} <span>{m("unsaved")}</span></button>)}</section>}
                 {(() => {
                 const now = Date.now();
-                const filtered = prepareTasksByNextRun(
-                  tasks.filter((task) => {
-                    if (statusFilter === "enabled" && !task.enabled) return false;
-                    if (statusFilter === "disabled" && task.enabled) return false;
-                    if (searchQuery && !task.title.toLowerCase().includes(searchQuery.toLowerCase())) return false;
-                    if (scopeFilter === "global" && (task.scope === "project" && task.workspaceRoot)) return false;
-                    if (scopeFilter !== "all" && scopeFilter !== "global") {
-                      if (task.scope !== "project" || task.workspaceRoot !== scopeFilter) return false;
-                    }
-                    return true;
-                  }),
+                // tl2172：筛选走与计数共享的 matchesFilters（AND 叠加），
+                // 排序四态挂在 prepare 之后（default=prepare 顺序原样）。
+                const filtered = sortHeartbeatEntries(
+                  prepareTasksByNextRun(tasks.filter(matchesFilters), now),
+                  sortMode,
                   now,
                 );
 
@@ -702,7 +899,7 @@ export function HeartbeatView({ onOpenTopic, active = true, onBack = () => {} }:
                   ) : (
                     <div className="heartbeat-empty">
                       <Heart size={24} />
-                      <span>{t("heartbeat.noMatchingTasks")}</span><button className="btn btn--small" onClick={() => { setSearchQuery(""); setStatusFilter("all"); setScopeFilter("all"); }}>{m("clearFilters")}</button>
+                      <span>{t("heartbeat.noMatchingTasks")}</span><button className="btn btn--small" onClick={clearAllFilters}>{m("clearFilters")}</button>
                     </div>
                   )
                 ) : listView === "flat" ? (
@@ -801,7 +998,8 @@ export function HeartbeatView({ onOpenTopic, active = true, onBack = () => {} }:
                                 {task.topicId ? t("heartbeat.reuseBadge", { name: boundTopicLabel(task.topicId).name }) : t("heartbeat.reuseBadgeUnbound")}
                               </span>
                             )}
-                            <MaxRunsBadge task={task} t={t} />
+                            <PriorityBadge task={task} t={t} />
+                            <TypeBadge task={task} t={t} />
                             <span className="worktree-node__interval">{formatInterval(task.interval, t)}{nextRun ? ` · ${nextRun}` : ""}</span>
                           </div>
                         </div>
@@ -923,7 +1121,8 @@ export function HeartbeatView({ onOpenTopic, active = true, onBack = () => {} }:
                                       {task.topicId ? t("heartbeat.reuseBadge", { name: boundTopicLabel(task.topicId).name }) : t("heartbeat.reuseBadgeUnbound")}
                                     </span>
                                   )}
-                                  <MaxRunsBadge task={task} t={t} />
+                                  <PriorityBadge task={task} t={t} />
+                                  <TypeBadge task={task} t={t} />
                                   <span className="worktree-node__interval">{formatInterval(task.interval, t)}{nextRun ? ` · ${nextRun}` : ""}</span>
                                 </div>
                               </div>
@@ -935,7 +1134,7 @@ export function HeartbeatView({ onOpenTopic, active = true, onBack = () => {} }:
                   </div>
                 );
               })()}
-              {statusFilter === "all" && !searchQuery && scopeFilter === "all" && suggestions(t).some((sug) => !tasks.some((task) => task.title === sug.title)) && (
+              {statusFilter === "all" && !searchQuery && scopeFilter === "all" && typeFilter === "all" && priorityFilter === "all" && suggestions(t).some((sug) => !tasks.some((task) => task.title === sug.title)) && (
                 <div className="heartbeat-suggestions">
                   <div className="heartbeat-suggestions__header">
                     <Lightbulb size={13} />
@@ -1001,7 +1200,7 @@ export function HeartbeatView({ onOpenTopic, active = true, onBack = () => {} }:
           {detailOpen && (
             <div className="heartbeat-split__right">
               <button className="btn btn--secondary btn--small management-list-back" onClick={() => setDetailOpen(false)}>{m("listBack")}</button>
-              {editing && ((searchQuery && !editing.title.toLowerCase().includes(searchQuery.toLowerCase())) || (statusFilter === "enabled" && !editing.enabled) || (statusFilter === "disabled" && editing.enabled) || (scopeFilter !== "all" && (editing.scope === "project" ? editing.workspaceRoot : "global") !== scopeFilter)) && <div className="management-notice">{m("filteredDetail")}<button className="btn btn--small" onClick={() => { setSearchQuery(""); setScopeFilter("all"); setStatusFilter("all"); }}>{m("clearFilters")}</button></div>}
+              {editing && ((searchQuery && !editing.title.toLowerCase().includes(searchQuery.toLowerCase())) || (statusFilter === "enabled" && !editing.enabled) || (statusFilter === "disabled" && editing.enabled) || (scopeFilter !== "all" && (editing.scope === "project" ? editing.workspaceRoot : "global") !== scopeFilter) || (typeFilter !== "all" && heartbeatTaskType(editing) !== typeFilter) || (priorityFilter !== "all" && heartbeatTaskPriority(editing) !== priorityFilter)) && <div className="management-notice">{m("filteredDetail")}<button className="btn btn--small" onClick={clearAllFilters}>{m("clearFilters")}</button></div>}
               {editing ? (
                 <TaskEditor key={editing.id} task={entries[editing.id]?.baseline ?? editing} onSave={handleSaveEdit}
                   onToggleEnabled={() => handleToggle(entries[editing.id]?.baseline ?? editing)} onSaveAsNew={saveAsNew}

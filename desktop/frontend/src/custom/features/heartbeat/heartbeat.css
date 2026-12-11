@@ -1977,13 +1977,44 @@
 .heartbeat-reuse-badge {
   color: var(--accent);
 }
-/* Task 327: run-count budget badge (k/N). The --done variant is the terminal
-   "finished, auto-disabled" state so it never reads as a user's manual pause. */
-.heartbeat-maxruns-badge {
+/* tl2172: derived type badge (once / fixed k/N / recurring) — replaces the
+   task-327 maxruns badge; the k/N progress lives inside the --fixed variant
+   and --done is the terminal "finished, auto-disabled" state so it never
+   reads as a user's manual pause. Colors ride theme tokens only. */
+.heartbeat-type-badge {
   color: var(--fg-dim);
 }
-.heartbeat-maxruns-badge--done {
+.heartbeat-type-badge--fixed {
+  color: var(--info);
+}
+.heartbeat-type-badge--recurring {
   color: var(--ok);
+}
+.heartbeat-type-badge--done {
+  color: var(--ok);
+}
+/* tl2172: explicit priority badge (unset levels stay badge-less). */
+.heartbeat-priority-badge--p0 {
+  color: var(--danger);
+}
+.heartbeat-priority-badge--p1 {
+  color: var(--warn);
+}
+.heartbeat-priority-badge--p2 {
+  color: var(--accent);
+}
+.heartbeat-priority-badge--p3 {
+  color: var(--fg-dim);
+}
+/* tl2172: toolbar shown-count + clear-filters chip (rendered only while a
+   filter is active, so the default toolbar is untouched). */
+.heartbeat-filter-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+  color: var(--fg-dim);
+  white-space: nowrap;
 }
 .heartbeat-editor__bound-topic {
   display: flex;
