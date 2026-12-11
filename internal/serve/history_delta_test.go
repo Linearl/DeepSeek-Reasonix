@@ -442,3 +442,27 @@ func TestHistoryDeltaPayloadBytes(t *testing.T) {
 		t.Fatalf("追加一轮 gzip 降幅 %.2f%% < %.0f%%（验收线）", got, bar)
 	}
 }
+
+// TestTL2176HistoryChainClampsOversizeAllocation 破坏即红对偶（tl2176 CodeQL
+// go/allocation-size-overflow）：make 尺寸显式钳制。可达输入（≤
+// sessionEventReplayMaxRecords=400k 条）链长 = n+1 逐字节不变；超上界的
+// 敌意输入不再让 len(items)+1 直通 make——拆掉钳制即红（超界输入的链长
+// 回到 len(items)+1，分配无上界）。
+func TestTL2176HistoryChainClampsOversizeAllocation(t *testing.T) {
+	items := make([][]byte, 129)
+	for i := range items {
+		items[i] = []byte("tl2176-chain-item")
+	}
+	if got := historyChain(items); len(got) != len(items)+1 {
+		t.Fatalf("reachable input must keep the full chain: len=%d want=%d", len(got), len(items)+1)
+	}
+
+	oversize := make([][]byte, historyChainMaxItems+7)
+	for i := range oversize {
+		oversize[i] = []byte("tl2176-oversize-item")
+	}
+	got := historyChain(oversize)
+	if len(got) != historyChainMaxItems+1 {
+		t.Fatalf("oversize input must clamp the chain allocation: len=%d want=%d", len(got), historyChainMaxItems+1)
+	}
+}
