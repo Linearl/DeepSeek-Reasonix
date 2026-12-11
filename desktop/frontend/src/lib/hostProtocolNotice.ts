@@ -46,6 +46,11 @@ const HOST_BLOCK_TAGS: readonly string[] = [
   // （internal/agent/preview.go，镜像同步有 Go 侧测试钉）。
   "decision-patterns",
   "session-context",
+  // tl2155: 图片理解摘要块（internal/imageinput/summary_content.go，模型无
+  // 原生视觉时 AppendSummary 尾部 append 进用户轮 provider 文本）。主显示
+  // 路径 RawContent=用户原文块不可见；本条兜 notice 折叠与历史转录 fallback
+  // 面（tl2133 同族）。与 Go 注册表保持镜像（镜像同步有 Go 侧测试钉）。
+  "reasonix-image-context",
 ];
 
 /**

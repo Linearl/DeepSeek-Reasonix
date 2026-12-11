@@ -43,6 +43,19 @@ var TransientUserBlockTags = []string{
 	// machine context for the model, not conversation, and used to surface as
 	// a hundreds-of-lines notice row at the top of every session.
 	"session-context",
+	// tl2155: image-understanding summary appended to a user turn's provider
+	// text (internal/imageinput/summary_content.go AppendSummary) when the
+	// model lacks native vision (prepareVisionTurn / processToolImages). The
+	// primary display path is safe by design — RawContent carries the user's
+	// own text (user_input.go WithVisionSummary) — but the fallback faces
+	// (empty-RawContent image-only turns via UserPreviewText, the notice
+	// channel, and the frontend HOST_BLOCK_TAGS mirror) strip/fold by this
+	// registry, so an unregistered tag renders the whole XML block as body
+	// text (tl2133 family). Note the block is appended TAIL-side with no
+	// trailing "\n\n" family seam, so the seam-signature scanner cannot see
+	// its emitter; the strip only covers it when it is the leading content
+	// (image-only turns), which is exactly the fallback face.
+	"reasonix-image-context",
 }
 
 // reTrailingExecutionPolicy matches the host-appended execution-policy block at
