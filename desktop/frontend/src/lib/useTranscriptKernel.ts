@@ -13,6 +13,7 @@ import {
 import { TranscriptViewportWriter } from "./transcriptViewportWriter";
 import { observeTranscriptGeometry } from "./transcriptGeometryObserver";
 import { createScrollBounceTracer, type ScrollBounceTracer } from "./scrollBounceTrace";
+import { createTranscriptPositionTracer, type TranscriptPositionTracer } from "./transcriptPositionTrace";
 
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 /** tl 1699: the viewport facts captured BEFORE a width rewrap — the width
@@ -338,10 +339,16 @@ export function useTranscriptKernel({
   const kernelRef = useRef<TranscriptKernel | null>(null);
   const writerRef = useRef<TranscriptViewportWriter | null>(null);
   const tracerRef = useRef<ScrollBounceTracer | null>(null);
+  const positionTraceRef = useRef<TranscriptPositionTracer | null>(null);
   const [, setRevision] = useState(0);
   if (!kernelRef.current) {
     const trace = createScrollBounceTracer({ now: clock?.now });
     tracerRef.current = trace;
+    // tl2174: the panorama position-change tracer (pure observation, zero
+    // behavior change) rides the same injected clock; the hook notifies it of
+    // user-initiated jumps so the button path stays log-free per the 判定口径.
+    const positionTrace = createTranscriptPositionTracer({ now: clock?.now });
+    positionTraceRef.current = positionTrace;
     kernelRef.current = new TranscriptKernel({
       clock,
       emit: (event) => recordTranscriptScrollDiagnostic("kernel", event),
@@ -351,11 +358,12 @@ export function useTranscriptKernel({
     // clock as the kernel, so the transcript test clock can drive the
     // dead-animation recovery deterministically (production default stays the
     // follower's own performance.now).
-    writerRef.current = new TranscriptViewportWriter({ trace, now: clock?.now });
+    writerRef.current = new TranscriptViewportWriter({ trace, positionTrace, now: clock?.now });
   }
   const kernel = kernelRef.current;
   const writer = writerRef.current!;
   const tracer = tracerRef.current!;
+  const positionTrace = positionTraceRef.current!;
   // 0 = idle, 1 = content pointer, 2 = native scrollbar thumb. The shared
   // state deduplicates PointerEvent + compatibility MouseEvent delivery.
   const pointerGestureRef = useRef(0);
@@ -1142,6 +1150,10 @@ export function useTranscriptKernel({
 
 
   const scrollToBottom = useCallback(() => {
+    // tl2174: the jump-to-bottom button is USER-initiated — open the position
+    // tracer's suppression window so the tail write it issues stays log-free
+    // (判定口径：用户操作零日志). Pure tracer state, zero behavior change.
+    positionTrace.noteUserInitiatedJump();
     endGesture();
     // tl 1165: an outstanding smooth follow would gate the explicit jump's
     // write, so cancel it first — the button then issues a fresh target (or
@@ -1150,7 +1162,7 @@ export function useTranscriptKernel({
     kernel.cancelActive("jump-to-bottom");
     kernel.scrollToTail();
     refresh();
-  }, [endGesture, kernel, refresh, writer]);
+  }, [endGesture, kernel, positionTrace, refresh, writer]);
 
   // scheduleTailSync is the guarded counterpart of scrollToBottom: the kernel declines
   // it while the reader owns the viewport (intentValue !== "tail") or a finger is down.
