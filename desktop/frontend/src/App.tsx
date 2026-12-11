@@ -172,6 +172,7 @@ import {
   setCollabHubOpen,
   useCollabInboxUnreadCount,
 } from "./lib/collabHubState";
+import { selectionMenuGate } from "./lib/selectionMenuGate";
 const LazyCollabHubPanel = lazy(() => import("./components/CollabHubPanel").then((m) => ({ default: m.CollabHubPanel })));
 
 function CollabHubHost() {
@@ -2170,6 +2171,14 @@ export default function App() {
     setActiveChannelTabIdState(loadActiveChannelTabId());
   }), []);
   const channelSurfaceActive = activeChannelTabIdState !== null;
+  // tl2144 r3：协作中心 overlay 开态订阅（与 CollabHubHost 同一模块 store，
+  // getSnapshotSSR 同款回落）——划选菜单 enabled 门按功能拆分时识别
+  // 「协作面激活」（信件/聊天两面在 hub overlay 内，划选复制不依赖会话）。
+  const collabHubOpen = useSyncExternalStore(
+    (cb) => onCollabHubOpenChange(() => cb()),
+    isCollabHubOpen,
+    () => false,
+  );
   const { active: remoteSurfaceActive, session: remoteSession, onSend: remoteComposerSend } = useActiveRemoteSession(activeTab, showToast);
 
   const automationView = mainView === "automation";
@@ -4512,6 +4521,19 @@ export default function App() {
     state.items.length === 0 &&
     state.hydratePlaceholderItems?.length,
   );
+  // tl2144 r3：划选菜单门按功能拆分（纯函数见 lib/selectionMenuGate.ts，
+  // 门语义/上游 0152a8ebf5 防跨会话误路由的保留口径在该文件头注释）。
+  // 复制通道在协作面（协作中心 hub 两面 + 群聊 tab 叠层）恒通；会话绑定
+  // 动作（加入会话/侧查询）仅会话门通过且协作面未激活时挂 props——协作面
+  // 激活时底层会话 composer 不可见，动作目标不存在。
+  const selectionMenuGateState = selectionMenuGate({
+    activeTabId,
+    activeTabReadOnly: Boolean(activeTab?.readOnly),
+    decisionSurfaceActive: Boolean(decisionSurface),
+    sidebarImDetailConnectionActive: Boolean(sidebarImDetailConnection),
+    hydratePlaceholderActive,
+    collabSurfaceActive: channelSurfaceActive || collabHubOpen,
+  });
   const transcriptHydrating = state.hydrating && !state.hydrateHistoryLoaded && !state.items.length;
   const transcriptItems = hydratePlaceholderActive ? state.hydratePlaceholderItems! : state.items;
   const handleLoadOlderHistory = useCallback((targetTurn?: number) => (
@@ -8065,15 +8087,17 @@ export default function App() {
 
       <Suspense fallback={null}>
         <TranscriptSelectionMenu
-          enabled={Boolean(activeTabId && !activeTab?.readOnly && !decisionSurface && !sidebarImDetailConnection && !hydratePlaceholderActive)}
+          enabled={selectionMenuGateState.enabled}
           resetKey={activeTabId ?? ""}
           tabId={activeTabId ?? ""}
-          onAddToChat={addSelectedTextToComposer}
-          onQuickAction={(action, text, contextText) =>
-            // Task 525: rejections must reach the result card's error branch
-            // ("请求失败，请重试") — swallowing them into "" showed a misleading
-            // "(no result)" instead of the visible failure the spec requires.
-            app.RunSelectionSideQuery(action, text, contextText)}
+          onAddToChat={selectionMenuGateState.allowSessionActions ? addSelectedTextToComposer : undefined}
+          onQuickAction={selectionMenuGateState.allowSessionActions
+            ? (action, text, contextText) =>
+              // Task 525: rejections must reach the result card's error branch
+              // ("请求失败，请重试") — swallowing them into "" showed a misleading
+              // "(no result)" instead of the visible failure the spec requires.
+              app.RunSelectionSideQuery(action, text, contextText)
+            : undefined}
         />
       </Suspense>
       {worktreeMergeTabId && (
