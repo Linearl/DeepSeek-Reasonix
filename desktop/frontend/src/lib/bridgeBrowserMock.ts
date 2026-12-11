@@ -5784,6 +5784,13 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     async ReadRemoteFile(_hostId, path) {
       return { path, body: `# Mock remote file\n${path}\n`, size: 40, mtimeUnix: 1_700_000_500, truncated: false, binary: false };
     },
+    async DownloadRemoteFile(_hostId, remotePath) {
+      return `mock-download/${String(remotePath).split("/").pop() ?? "file"}`;
+    },
+    async RemoteFileInfo(_hostId, remotePath) {
+      const name = String(remotePath).split("/").pop() ?? "file";
+      return { path: remotePath, name, size: 4096, mtimeUnix: 1_700_000_500, modeString: "-rw-r--r--", isDir: false, symlink: false };
+    },
     async WriteRemoteFile(_hostId, _path, _body, _expectMtimeUnix) {
       return { ok: true, conflict: false, newMtimeUnix: 1_700_000_900 };
     },

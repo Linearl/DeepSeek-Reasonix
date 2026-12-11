@@ -194,6 +194,10 @@ type Kernel interface {
 	Mkdir(Ctx context.Context, hostID, path string) error
 	Rename(Ctx context.Context, hostID, oldPath, newPath string) error
 	Delete(Ctx context.Context, hostID, path string, recursive bool) error
+	// StatPath/Download back the explorer right-click menu (tl2167): file
+	// properties (size/permission/mtime) and download-to-local streaming.
+	StatPath(Ctx context.Context, hostID, path string) (RemoteFileInfoView, error)
+	Download(Ctx context.Context, hostID, path, localPath string) error
 
 	Forwards(hostID string) []RemoteForwardView
 	AddForward(hostID string, in RemoteForwardInput) (RemoteForwardView, error)

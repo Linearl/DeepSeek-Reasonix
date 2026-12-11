@@ -191,6 +191,25 @@ export interface RemoteFilePreview {
   truncated: boolean;
   binary: boolean;
   err?: string;
+  /** tl2167 explorer media preview: set when the extension allow-list +
+   * magic-byte gate pass and the bytes fit the cap; url points at the
+   * short-lived media proxy. */
+  kind?: string;
+  mime?: string;
+  url?: string;
+  mediaTooLarge?: boolean;
+}
+
+/** tl2167 explorer "file properties" payload (right-click menu). */
+export interface RemoteFileInfoView {
+  path: string;
+  name: string;
+  size: number;
+  mtimeUnix: number;
+  modeString?: string;
+  isDir: boolean;
+  symlink: boolean;
+  err?: string;
 }
 
 export interface RemoteWriteResult {
