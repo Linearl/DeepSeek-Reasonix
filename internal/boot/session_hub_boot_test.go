@@ -17,16 +17,21 @@ import (
 // withhold read_tail and create (so all nine collab tools register and the
 // hub exposes every action). tl2179 开关退役：no switch key exists anymore —
 // session_hub 注册不依赖任何实验开关（常开注册，唯一前提=九件各自的
-// 宿主能力/协作面板门）。
-func writeHubConfig(t *testing.T, dir string) {
+// 宿主能力/协作面板门）。gatesOn=false 写门关形态，供
+// TestSessionHubPanelGateNarrowsActions 断言 nil 收窄（破坏即红对偶①）。
+func writeHubConfig(t *testing.T, dir string, gatesOn bool) {
 	t.Helper()
+	gates := ""
+	if gatesOn {
+		gates = `
+session_collab_allow_read_tail = true
+session_collab_allow_create = true
+`
+	}
 	writeFile(t, dir, "reasonix.toml", `
 default_model = "test-model"
 
-[agent]
-session_collab_allow_read_tail = true
-session_collab_allow_create = true
-
+[agent]`+gates+`
 [[providers]]
 name = "test-model"
 kind = "boot-collab-probe"
@@ -44,6 +49,12 @@ var hubProbeOnce sync.Once
 // genuine boot path rather than a hand-wired registry. hostCreate controls
 // the create_collab_session host callback (nil = the create action narrows).
 func buildHubBoot(t *testing.T, hostCreate bool) *tool.Registry {
+	return buildHubBootGates(t, hostCreate, true)
+}
+
+// buildHubBootGates exposes the panel-gate switch for the narrowing red test
+// (gatesOn=false withholds read_tail registration and the create host gate).
+func buildHubBootGates(t *testing.T, hostCreate bool, gatesOn bool) *tool.Registry {
 	t.Helper()
 	isolateConfigHome(t)
 	dir := robustTempDir(t)
@@ -53,7 +64,7 @@ func buildHubBoot(t *testing.T, hostCreate bool) *tool.Registry {
 			return &coalesceWiringProvider{}, nil
 		})
 	})
-	writeHubConfig(t, dir)
+	writeHubConfig(t, dir, gatesOn)
 	var opts Options
 	if hostCreate {
 		// create_collab_session needs a host callback; supply a no-op so the
@@ -142,18 +153,36 @@ func TestSessionHubLeftProviderSurfaceExtras(t *testing.T) {
 // but its action enum must NOT advertise tail/create (nil-narrowing: a gated
 // tool narrows the hub instead of leaving a dead action behind, 铁律 3).
 func TestSessionHubPanelGateNarrowsActions(t *testing.T) {
-	reg := buildHubBoot(t, false)
+	reg := buildHubBootGates(t, false, false)
 	hub, ok := reg.Get("session_hub")
 	if !ok {
 		t.Fatal("session_hub must still register with panel gates closed (only the ACTIONS narrow)")
 	}
-	schema := string(hub.Schema())
-	if strings.Contains(schema, `"tail"`) || strings.Contains(schema, `"create"`) {
-		t.Errorf("panel-gated actions must not appear in the hub schema enum:\n%s", schema)
+	// Parse the ACTION enum (not substring scans: the static parameter-union
+	// hubParamProperties legitimately contains "create" inside the card_action
+	// enum regardless of gating).
+	var parsed struct {
+		Properties struct {
+			Action struct {
+				Enum []string `json:"enum"`
+			} `json:"action"`
+		} `json:"properties"`
 	}
-	for _, want := range []string{`"send"`, `"contacts"`, `"status"`} {
-		if !strings.Contains(schema, want) {
-			t.Errorf("ungated action %s missing from the hub schema enum:\n%s", want, schema)
+	if err := json.Unmarshal(hub.Schema(), &parsed); err != nil {
+		t.Fatalf("hub schema does not parse: %v", err)
+	}
+	enum := map[string]bool{}
+	for _, a := range parsed.Properties.Action.Enum {
+		enum[a] = true
+	}
+	for _, gated := range []string{"tail", "create"} {
+		if enum[gated] {
+			t.Errorf("panel-gated action %q must not appear in the hub action enum: %v", gated, parsed.Properties.Action.Enum)
+		}
+	}
+	for _, want := range []string{"send", "contacts", "status"} {
+		if !enum[want] {
+			t.Errorf("ungated action %q missing from the hub action enum: %v", want, parsed.Properties.Action.Enum)
 		}
 	}
 	// And the direct tools are unregistered under the same gates (unregistered,
