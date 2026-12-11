@@ -101,12 +101,15 @@ var labBulkSetters = map[string]func(*Config, bool) error{
 	// 会尝试 rebuild；批量走 config-only（重启选项兜底），字段直写。
 	"optimisticParallel": func(c *Config, on bool) error { c.Sandbox.OptimisticWrite = on; return nil },
 	// ── efficiency ──
-	"budgetControl":      func(c *Config, on bool) error { return c.SetExperimentalContextBudget(on) },
-	"compressOpt":        func(c *Config, on bool) error { return c.SetExperimentalProactiveCompact(on) },
-	"quickCommands":      func(c *Config, on bool) error { return c.SetExperimentalQuickCommands(on) },
-	"highSpeedModel":     func(c *Config, on bool) error { return c.SetExperimentalHighSpeedModel(on) },
+	"budgetControl":  func(c *Config, on bool) error { return c.SetExperimentalContextBudget(on) },
+	"compressOpt":    func(c *Config, on bool) error { return c.SetExperimentalProactiveCompact(on) },
+	"quickCommands":  func(c *Config, on bool) error { return c.SetExperimentalQuickCommands(on) },
+	"highSpeedModel": func(c *Config, on bool) error { return c.SetExperimentalHighSpeedModel(on) },
+	// tl1569 第4轮：fallbackModel 升推荐不改批量面——feOnly 项（Go 渲染表
+	// 无条目，815 核验行级开关在 modelStrategy 卡），正向门禁只遍历 Go 表。
 	"compactionParallel": func(c *Config, on bool) error { return c.SetExperimentalCompactionParallel(on) },
-	"traceAsState":       func(c *Config, on bool) error { return c.SetExperimentalTraceAsState(on) },
+	// traceAsState 批量条目随出表退役——tl1569 第4轮（2026-12-11 拍板）：
+	// [agent] 正式键恒开摘实验徽章，不再参与实验室批量面（setter 保留）。
 	// tl2002: compactModel 卡随开关退役（冷压缩模型常驻模型偏好，键 compact_model
 	// 由 compressOpt 家族 renderKeys 承接存续，477 家族子键先例）。
 	// tl1397: ranges 小段增量压缩（未稳定档，默认关）。
@@ -171,13 +174,11 @@ var labBulkSetters = map[string]func(*Config, bool) error{
 	// 面每次提交现读 config（无 boot 快照依赖），批量翻档对下一条 autopilot
 	// 消息即生效，无护栏冲突。
 	"decisionPatternsLayered": func(c *Config, on bool) error { return c.SetExperimentalDecisionPatternsLayered(on) },
-	// 任务 1070：Standard 流续跑总闸（默认关；见 render.go lab 表注释）。
-	"standardContinuation": func(c *Config, on bool) error { return c.SetStandardContinuation(on) },
 	// tl 1105：中断自动续轮（默认关；outcome_unknown 中断→一次宿主续轮）。
 	"interruptedAutoResume": func(c *Config, on bool) error { return c.SetInterruptedAutoResume(on) },
-	// tl1816：safetyCostControl 总开关注销出批量面（setter 随总开关退役）——
-	// 「安全 / 成本控制」批量面由三子开关成员行承载（722 细粒度口径）。
-	"stalledIntentNudge": func(c *Config, on bool) error { return c.SetStalledIntentNudge(on) },
+	// tl1569 第4轮（2026-12-11 拍板）：standardContinuation/stalledIntentNudge
+	// 批量条目随出表退役——[agent] 正式键恒开摘实验徽章，不再参与实验室
+	// 批量面（setter 保留；safetyCostControl 总开关注销口径不变）。
 	// ── memory-context（记忆/上下文）──
 	// tl-1193b：pinned 常驻层索引化（未稳定档，默认关）。批量开=允许 plan E
 	// 的索引行形态+按需召回随重启生效——关态逐字节一致（铁律 2），写入面
@@ -239,11 +240,12 @@ var labBulkSetters = map[string]func(*Config, bool) error{
 //     loopback 调试端口具备本地攻击面且非普遍需求，必须默认关并单项手动开启，
 //     绝不可被实验室批量开（stable/recommended/optional 档）静默打开。
 var labBulkExcluded = map[string]string{
-	"fullAccess":        LabBulkSkipDangerGate,
-	"cdpDebugPort":      LabBulkSkipDangerGate,
-	"tabModeTint":       LabBulkSkipNotBool,
-	"messageMerge":      LabBulkSkipNotBool,
-	"eventsRotation":    LabBulkSkipNotBool,
+	"fullAccess":   LabBulkSkipDangerGate,
+	"cdpDebugPort": LabBulkSkipDangerGate,
+	"tabModeTint":  LabBulkSkipNotBool,
+	"messageMerge": LabBulkSkipNotBool,
+	// tl1569 第4轮：eventsRotation 随出表退役（三态键不进批量面口径不变，
+	// 排除登记随出表移除——反向门禁要求 excluded ⊆ 表A）。
 	"safetyCostControl": LabBulkSkipNoSetter,
 }
 

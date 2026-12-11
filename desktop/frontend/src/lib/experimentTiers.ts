@@ -35,9 +35,9 @@ export type TierFeatureId =
   // tl1772：决策模式注入分层（decisionPatterns 伴生开关，可选档，默认关=
   // 原全量注入逐字节一致；开=索引行+按需读全文硬指令）。
   | "decisionPatternsLayered"
-  // 任务 1069：模型提前结束判定器续轮提醒（stalled_intent_nudge，117 首落地，
-  // 本件补实验室设置页入口，默认关）。
-  | "stalledIntentNudge"
+  // tl1569 第4轮（2026-12-11 拍板 dec-63c3c85b04a1e611）：stalledIntentNudge
+  // 出表出类型——[agent] 正式键（stalled_intent_nudge，非 experimental_ 前缀
+  // 实验开关），恒开 ≥49 天零报障，摘实验徽章（labLabel 调用随件删）。
   // 任务 1024：composer 草稿优化（改写按钮，默认关）。
   | "draftRewrite"
   // tl1544：运行中编辑历史消息回溯重发（默认关——运行中编辑入口维持拒绝现状）。
@@ -91,7 +91,6 @@ export type TierFeatureId =
   // 独有，562 测试 ③ feOnly 豁免清单收录——模型目标行在设置→模型偏好）。
   | "fallbackModel"
   | "compactionParallel"
-  | "traceAsState"
   | "outputStyle"
   // tl1817: 朗读 MiMo TTS 传输层（「交互与呈现」卡成员行，可选档，默认关=
   // 系统 TTS 逐字节一致；配 key+开开关才走 MiMo，失败自动降级回系统链）。
@@ -122,7 +121,6 @@ export type TierFeatureId =
   | "tabModeTint"
   | "monitoring"
   | "cdpDebugPort"
-  | "eventsRotation"
   | "sessionStorage"
   // 任务 846: 配置数据目录可更改（home-pointer.json + 事务化迁移向导）。
   | "homePointer"
@@ -181,9 +179,10 @@ export type TierFeatureId =
   // 264 detached 语义）。落 config.toml，Go 渲染表同档登记。
   | "heartbeatBackground"
   // 任务 1070: Standard 流续跑总闸（默认关；开启后普通对话续跑通道可达，
-  // 有界上限/无进展即停/planMode 只读等边界不变）。落 config.toml
-  // standard_continuation，Go 渲染表同档登记。
-  | "standardContinuation"
+  // 有界上限/无进展即停/planMode 只读等边界不变）。
+  // tl1569 第4轮（2026-12-11 拍板 dec-63c3c85b04a1e611）：standardContinuation
+  // 出表出类型——[agent] 正式键（standard_continuation，非 experimental_ 前缀），
+  // 恒开 ≥49 天零报障，摘实验徽章（labLabel 调用随件删）。
   // 任务 782: 界面组三张条目级合并卡（742 tabManagement 先例）——
   // searchHistory（检索与历史：promptHistoryPicker+questionSearch+autoLoadOlder）、
   // inputSelection（输入与选区：draftPersistence+selectionActions）、
@@ -289,10 +288,11 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   decisionPatterns: "optional",
   // tl1772：注入分层伴生开关（decisionPatterns 行下方，可选档，默认关）。
   decisionPatternsLayered: "optional",
-  // 任务 1069：模型提前结束判定器续轮提醒（stalled_intent_nudge）——归自动化
-  // 组，档位可选（铁律 2，默认关）。
-  stalledIntentNudge: "optional",
-  safetyCostControl: "optional",
+  // 任务 1069：模型提前结束判定器续轮提醒——tl1569 第4轮出表（见上类型区史注）。
+  // tl1569 第4轮（2026-12-11 拍板）：safetyCostControl 主键退役随动——tl1816
+  // 已移除总开关（子键写实恒开），挂已退役档（数据一致性修复；卡徽章仍由
+  // 成员聚合面承载，UI 不变）。
+  safetyCostControl: "retired",
   // tl2039（用户 20261205 图6 三条→推荐）：心跳空转自终止 / 循环中性继续注记 /
   // 等待返回前复查——安全/成本控制卡成员行（pane 顶部三行），推荐档，默认关
   // 语义逐字节不变（档位只表达成熟度裁决；hint 内「默认关闭」保持默认关闭）。
@@ -320,11 +320,14 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   messageMerge: "recommended",
   quickCommands: "recommended",
   highSpeedModel: "optional",
-  // tl1816：备用模型开关行挂「可选」徽章（任务书③；行在模型策略卡 pane，
-  // labLabel("fallbackModel") 承载）。
-  fallbackModel: "optional",
+  // tl1569 第4轮（2026-12-11 拍板 dec-63c3c85b04a1e611）：备用模型——第3轮
+  // 指定复核项通过：≥49 天持续开启零报障（tl242/752/815 全闭环）+ tl1816
+  // 徽章已挂 verified；保护型机制，关闭则配额耗尽即中断无兜底。
+  fallbackModel: "recommended",
   compactionParallel: "optional",
-  traceAsState: "optional",
+  // traceAsState 出表——tl1569 第4轮（2026-12-11 拍板）：[agent] 正式键
+  // （trace_as_state，tl2041 迁移写实已 verified），非 experimental_ 前缀
+  // 实验开关，摘实验徽章（labLabel 调用随件删）。
   // tl1487 一组②：回答风格可选→推荐（用户 20261107 八组清单）。
   outputStyle: "recommended",
   // tl1817: 朗读 MiMo TTS 传输层（可选档，默认关）。
@@ -365,14 +368,18 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   // 任务 704：轨迹视图（DSH 同款可观测性视图，纯前端投影）。展示类开关按
   // 550 口径定档可选——不开启时标题栏与转录视图与引入前完全一致（铁律 2，
   // 默认关）。
-  trajectoryView: "optional",
+  // tl1569 第4轮（2026-12-11 拍板 dec-63c3c85b04a1e611）：轨迹视图——第3轮
+  // 「数据源未终态」前提解除（tl1173 全案 verified/tl1227 done），≥49 天
+  // 持续开启零报障；关闭则轨迹观测面失去入口。
+  trajectoryView: "recommended",
   // ── ui（界面，14 项）────────────────────────────────────────
   // 任务 1024：composer 草稿优化。tl1487 二组④：可选→推荐（用户 20261107
   // 八组清单；镜像 Go 档位同步翻）。
   draftRewrite: "recommended",
-  // tl1544：运行中编辑历史消息回溯重发（可选档，默认关——off 时运行中编辑
-  // 入口维持拒绝现状，回合后 rewind 链零变化；镜像 Go 渲染表同步 +1）。
-  editResend: "optional",
+  // tl1569 第4轮（2026-12-11 拍板 dec-63c3c85b04a1e611）：运行中编辑——第3轮
+  // 边界项由 11-24 采样点确证开启 17 天 ≥14，三面零报障（tl1544 机制成熟）；
+  // 关闭则运行中消息编辑直接拒绝、编辑重放链路缺口。
+  editResend: "recommended",
   // tl1718：composer 工具组默认折叠（推荐档——工具栏常态占宽是 composer 宽度
   // 痛点，关闭即缺口持续存在；默认关=宽度驱动的折叠行为零变化，铁律 2；
   // 镜像 Go 渲染表同步 +1）。
@@ -412,7 +419,10 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   // 「每项特性有且仅有一个徽章」不允许。档位镜像 Go 侧。
   // tl1487 二组①：标签权限指示未稳定→可选（用户 20261107 八组清单
   // 「标签页管理/标签权限指示→可选」；Go 渲染表同步翻）。
-  tabModeTint: "optional",
+  // tl1569 第4轮（2026-12-11 拍板 dec-63c3c85b04a1e611）：legacy key 随动——
+  // superseded by tab_permission_indicator（tl2041/tl1816 已 verified），挂
+  // 已退役档（数据一致性修复；新键落地前旧键仍生效，行为零变化）。
+  tabModeTint: "retired",
   // ── observability（可观测性，2 项；tl 1097 增 logManagement 参数卡）──
   // tl2053 B1：subagentTps 出表（原可选档，进度吞吐读数恒显——读数随子代理
   // 页移除恒开，Go 渲染表条目同步退役）。
@@ -435,7 +445,9 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   // tl2054：task-377 噪音门开关（unstable）随功能整体退役出档位表。
   cdpDebugPort: "stable",
   // ── storage（存储，4 项；846 增 homePointer，tl-1174 增 jsonlZstd）────
-  eventsRotation: "optional",
+  // eventsRotation 出表——tl1569 第4轮（2026-12-11 拍板）：events_auto_rotation
+  // 参数驱动的正式配置键（非 experimental_ 前缀实验开关），恒开零报障，
+  // 摘实验徽章（labLabel 调用随件删）。
   // tl1338（用户 2026-11-01 拍板）：未稳定→稳定。fork 已锁定 v3（916），会话
   // 存储卡内其余条目（v4/v5 迁移、扫描清理）均为迁移操作工具而非实验能力，
   // 不该挂未稳定徽章。Go 渲染表 render.go 同步 LabTierStable（562 双侧门禁）。
@@ -461,7 +473,10 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   orphanHandling: "recommended",
   // tl1265 第2轮（2026-11-13 拍板 dec-73872eee136e22de）：未稳定→可选——
   // 四采样点 ≥21 天持续开启零报障，正面使用实例 tl1536（二维码分享）。
-  localServer: "optional",
+  // tl1569 第4轮（2026-12-11 拍板 dec-63c3c85b04a1e611）：可选→推荐——
+  // 上轮升观察期满 28 天、≥49 天持续开启三面零报障（tl2061 邻近增强已验证）；
+  // 本地服务是远程/CDP/调试场景入口，关闭即失去该面。
+  localServer: "recommended",
   // ── tool-opt（工具优化，3 项；任务 943 拆分 + 979 capabilityGroups）──
   // 任务 783④：编辑读回（readBack）随 22.5 交付转正——未稳定→推荐
   // （Go 渲染表同步升档，562 两侧一致断言守护）。任务 943：本 id 收窄
@@ -493,7 +508,8 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   heartbeatBackground: "recommended",
   // 任务 1070：Standard 流续跑总闸（默认关）。不开启=续跑通道维持现状
   // （普通对话永不自动续跑）；开启后才有界续跑。可选档。
-  standardContinuation: "optional",
+  // standardContinuation 出表——tl1569 第4轮（2026-12-11 拍板）：[agent] 正式
+  // 键（standard_continuation），摘实验徽章（labLabel 调用随件删）。
   // 任务 782：界面组三张条目级合并卡的容器档 = 卡内成员最高档（774 聚合
   // 语义同源：searchHistory 三成员 两推荐一可选 → 推荐；viewLayout 推荐
   // 容器压过可选成员 → 推荐）。tl1487 三组②：inputSelection 两成员升推荐，

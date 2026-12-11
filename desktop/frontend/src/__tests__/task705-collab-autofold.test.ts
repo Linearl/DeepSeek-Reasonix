@@ -110,7 +110,10 @@ ok(goRender.includes('{"sessionCollabAutoFold", LabTierRecommended, []string{"ex
 // 就红一次。705 真正要守的是「计数不倒退」——22 是 727 推进后的下界，跌破
 // 即说明有人删了登记。tl1844 换代：原文本正则取值（/optional:\s*(\d+),/）
 // 随 LAB_TIER_COUNTS 改活注册表归并导出失效 → 常量导入取值，下界语义不变。
-ok(LAB_TIER_COUNTS.optional >= 22, `LAB_TIER_COUNTS optional 计数不低于 727 下界 22（当前 ${LAB_TIER_COUNTS.optional}）`);
+// tl1569 第4轮（2026-12-11 拍板 dec-63c3c85b04a1e611）：4 键出表 + 4 项升
+// 推荐 + 2 项挂已退役档——24→14，有意变更随件下调下界 22→14（棘轮口径
+// 不变，跌破即有人删登记）。
+ok(LAB_TIER_COUNTS.optional >= 14, `LAB_TIER_COUNTS optional 计数不低于 tl1569 第4轮下界 14（当前 ${LAB_TIER_COUNTS.optional}）`);
 
 // 6. Settings feed: App writes the store once per settings load (and on save).
 ok(
