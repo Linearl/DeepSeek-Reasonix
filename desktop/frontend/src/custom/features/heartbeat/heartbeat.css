@@ -1980,31 +1980,64 @@
 /* tl2172: derived type badge (once / fixed k/N / recurring) — replaces the
    task-327 maxruns badge; the k/N progress lives inside the --fixed variant
    and --done is the terminal "finished, auto-disabled" state so it never
-   reads as a user's manual pause. Colors ride theme tokens only. */
-.heartbeat-type-badge {
-  color: var(--fg-dim);
+   reads as a user's manual pause. Colors ride theme tokens only.
+   tl2172 R1 (装机反馈): the badges no longer borrow
+   .worktree-node__scope-tag — the meta-row flatten rule forced
+   background:transparent + color:inherit, which reduced both badges to plain
+   gray text. They now carry the lab tier badge chip visual language
+   (.lab-tier-badge: rounded color-mix pill, theme tokens only) so every row
+   is scannable without any filter. once = neutral gray, fixed = info blue,
+   recurring/done = ok green (same hues as the tier badges). */
+.heartbeat-type-badge,
+.heartbeat-priority-badge {
+  display: inline-block;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 16px;
+  vertical-align: middle;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.heartbeat-type-badge--once {
+  background: color-mix(in srgb, var(--fg-faint) 14%, transparent);
+  border-color: color-mix(in srgb, var(--fg-faint) 40%, transparent);
+  color: var(--fg-faint);
 }
 .heartbeat-type-badge--fixed {
+  background: color-mix(in srgb, var(--info) 14%, transparent);
+  border-color: color-mix(in srgb, var(--info) 45%, transparent);
   color: var(--info);
 }
-.heartbeat-type-badge--recurring {
-  color: var(--ok);
-}
+.heartbeat-type-badge--recurring,
 .heartbeat-type-badge--done {
+  background: color-mix(in srgb, var(--ok) 15%, transparent);
+  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
   color: var(--ok);
 }
-/* tl2172: explicit priority badge (unset levels stay badge-less). */
+/* tl2172: explicit priority badge (unset levels stay badge-less).
+   P0 danger red / P1 warn amber / P2 accent blue / P3 neutral gray. */
 .heartbeat-priority-badge--p0 {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
   color: var(--danger);
 }
 .heartbeat-priority-badge--p1 {
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
   color: var(--warn);
 }
 .heartbeat-priority-badge--p2 {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
   color: var(--accent);
 }
 .heartbeat-priority-badge--p3 {
-  color: var(--fg-dim);
+  background: color-mix(in srgb, var(--fg-faint) 14%, transparent);
+  border-color: color-mix(in srgb, var(--fg-faint) 40%, transparent);
+  color: var(--fg-faint);
 }
 /* tl2172: toolbar shown-count + clear-filters chip (rendered only while a
    filter is active, so the default toolbar is untouched). */
