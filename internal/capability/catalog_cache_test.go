@@ -109,7 +109,7 @@ func TestAuditRecordsDecisionFunnelAndDecline(t *testing.T) {
 func TestDeliveryRouteRenderKeepsCapabilityIDAndProxyInstruction(t *testing.T) {
 	entry := Entry{
 		ID: "mcp-tool:gh/search_issues", Kind: KindMCPTool, Name: "gh/search_issues",
-		Status: StatusConfigured, ConnectSource: "mcp", ConnectName: "gh",
+		Status: StatusConfigured, ConnectSource: "mcp", ConnectName: "gh", ConnectTool: "connect_tool_source",
 	}
 	d := RouteDecision{ClosedLoop: true, Candidates: []RouteCandidate{{Entry: entry, Policy: AutoUsePrefer, Reason: "matches task"}}}
 	out := RenderTransientBlock(d)
@@ -123,7 +123,7 @@ func TestDeliveryRouteRenderKeepsCapabilityIDAndProxyInstruction(t *testing.T) {
 		t.Fatalf("connect_tool_source is not registered in Delivery:\n%s", out)
 	}
 	// Server entries direct the model to connect-and-list via the same proxy.
-	server := Entry{ID: "mcp-server:gh", Kind: KindMCPServer, Name: "gh", Status: StatusConfigured, ConnectSource: "mcp", ConnectName: "gh"}
+	server := Entry{ID: "mcp-server:gh", Kind: KindMCPServer, Name: "gh", Status: StatusConfigured, ConnectSource: "mcp", ConnectName: "gh", ConnectTool: "connect_tool_source"}
 	out = RenderTransientBlock(RouteDecision{ClosedLoop: true, Candidates: []RouteCandidate{{Entry: server, Policy: AutoUseSuggest, Reason: "r"}}})
 	if !strings.Contains(out, `use_capability(action="call", capability_id="mcp-server:gh")`) || !strings.Contains(out, "list its tools") {
 		t.Fatalf("server candidate must instruct connect-and-list:\n%s", out)
@@ -138,8 +138,8 @@ func TestDeliveryRouteRenderKeepsCapabilityIDAndProxyInstruction(t *testing.T) {
 
 func TestCapabilityProxyRouteRenderKeepsConcreteMCPIDs(t *testing.T) {
 	for _, entry := range []Entry{
-		{ID: "mcp-tool:gh/search_issues", Kind: KindMCPTool, Name: "gh/search_issues", Status: StatusConfigured, ConnectSource: "mcp", ConnectName: "gh"},
-		{ID: "mcp-server:gh", Kind: KindMCPServer, Name: "gh", Status: StatusConfigured, ConnectSource: "mcp", ConnectName: "gh"},
+		{ID: "mcp-tool:gh/search_issues", Kind: KindMCPTool, Name: "gh/search_issues", Status: StatusConfigured, ConnectSource: "mcp", ConnectName: "gh", ConnectTool: "connect_tool_source"},
+		{ID: "mcp-server:gh", Kind: KindMCPServer, Name: "gh", Status: StatusConfigured, ConnectSource: "mcp", ConnectName: "gh", ConnectTool: "connect_tool_source"},
 	} {
 		out := RenderTransientBlock(RouteDecision{
 			CapabilityProxy: true,
@@ -158,7 +158,7 @@ func TestCapabilityProxyRouteRenderKeepsConcreteMCPIDs(t *testing.T) {
 
 	// CapabilityProxy only replaces the MCP connector. Other configured
 	// capability kinds still use their ordinary source routing.
-	skill := Entry{ID: "skill:review", Kind: KindSkill, Name: "review", Status: StatusConfigured, ConnectSource: "skills"}
+	skill := Entry{ID: "skill:review", Kind: KindSkill, Name: "review", Status: StatusConfigured, ConnectSource: "skills", ConnectTool: "connect_tool_source"}
 	out := RenderTransientBlock(RouteDecision{
 		CapabilityProxy: true,
 		Candidates:      []RouteCandidate{{Entry: skill, Policy: AutoUseSuggest, Reason: "matches task"}},
@@ -235,21 +235,21 @@ func TestOrdinaryRouteRenderDeduplicatesCollapsedMCPSourceLines(t *testing.T) {
 		{
 			Entry: Entry{
 				ID: "mcp-tool:search/search", Kind: KindMCPTool, Name: "search/search",
-				Status: StatusConfigured, ConnectSource: "mcp", ConnectName: "search",
+				Status: StatusConfigured, ConnectSource: "mcp", ConnectName: "search", ConnectTool: "connect_tool_source",
 			},
 			Policy: AutoUsePrefer, Reason: "the task appears to need fresh external data",
 		},
 		{
 			Entry: Entry{
 				ID: "mcp-tool:search/fetch", Kind: KindMCPTool, Name: "search/fetch",
-				Status: StatusConfigured, ConnectSource: "mcp", ConnectName: "search",
+				Status: StatusConfigured, ConnectSource: "mcp", ConnectName: "search", ConnectTool: "connect_tool_source",
 			},
 			Policy: AutoUsePrefer, Reason: "the task appears to need fresh external data",
 		},
 		{
 			Entry: Entry{
 				ID: "mcp-tool:docs/read", Kind: KindMCPTool, Name: "docs/read",
-				Status: StatusConfigured, ConnectSource: "mcp", ConnectName: "docs",
+				Status: StatusConfigured, ConnectSource: "mcp", ConnectName: "docs", ConnectTool: "connect_tool_source",
 			},
 			Policy: AutoUsePrefer, Reason: "the task appears to need fresh external data",
 		},

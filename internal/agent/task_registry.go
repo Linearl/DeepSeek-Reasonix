@@ -40,6 +40,11 @@ var subagentJobTools = []string{
 	"kill_shell",
 }
 
+// readOnlySubagentWorkflowTools lists retired tools that must stay excluded
+// from read-only subagent registries. connect_tool_source is retired and
+// unregistered (docs/TOOL_CONTRACT.md; SSOT list internal/tool/retired.go) —
+// the row is a defensive guard against resurrection, not a suggestion-surface
+// reference, and is kept with that reason recorded (tl2192 处置=保留并注明).
 var readOnlySubagentWorkflowTools = []string{
 	"connect_tool_source",
 }

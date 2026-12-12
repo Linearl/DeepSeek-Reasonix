@@ -157,6 +157,7 @@ func BuildCatalog(opts CatalogOptions) Catalog {
 	for _, id := range order {
 		out = append(out, byID[id])
 	}
+	reconcileConnectGuidance(out, toolNamesOf(opts.Tools))
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Kind != out[j].Kind {
 			return out[i].Kind < out[j].Kind
@@ -164,6 +165,46 @@ func BuildCatalog(opts CatalogOptions) Catalog {
 		return out[i].ID < out[j].ID
 	})
 	return Catalog{Entries: out, Fingerprint: catalogFingerprint(out)}
+}
+
+// reconcileConnectGuidance is the tl2192 build-time reconciliation between the
+// route suggestion surface and the live tool registry (双真相源收口：唯一对账
+// 点). Route entries with a ConnectSource rely on a connect tool for their
+// first-call guidance and the source:<name> target redirect; the historical
+// connect tool (connect_tool_source) is retired and unregistered (判据源
+// docs/TOOL_CONTRACT.md). When that tool is absent from the live registry the
+// connect guidance fields are cleared, so the render path can neither suggest
+// calling a tool the model cannot call nor redirect the target into the
+// source: namespace. The entry itself, its status annotation, and the rest of
+// the route block are untouched. If the tool is ever registered again the
+// old guidance shape returns automatically.
+func reconcileConnectGuidance(entries []Entry, toolNames map[string]bool) {
+	connectTool := ""
+	for name := range toolNames {
+		if name == "connect_tool_source" {
+			connectTool = name
+			break
+		}
+	}
+	for i := range entries {
+		if entries[i].ConnectSource == "" {
+			continue
+		}
+		if connectTool == "" {
+			entries[i].ConnectSource = ""
+			entries[i].ConnectName = ""
+			continue
+		}
+		entries[i].ConnectTool = connectTool
+	}
+}
+
+func toolNamesOf(tools []tool.ContractEntry) map[string]bool {
+	names := make(map[string]bool, len(tools))
+	for _, t := range tools {
+		names[t.Name] = true
+	}
+	return names
 }
 
 // SkillEntriesForCatalog keeps every skill in the catalog. Legacy frontmatter

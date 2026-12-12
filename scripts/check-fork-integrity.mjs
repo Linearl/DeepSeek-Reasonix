@@ -1695,6 +1695,16 @@ export const CHECKS = [
   { feature: "tl2059 归档原语 WithReason（归档头自描述溯源）", file: "internal/agent/session_events_zst.go", patterns: ["func CompressSessionEventLogZstWithReason("] },
   { feature: "tl2059 存量名单工具（只读，零执行旗）", file: "cmd/eventsagingscan/main.go", patterns: ["func classifySlug(", "func candidacyReason("] },
 
+  // ── tl2192 route 建议面退役工具防幽灵（双真相源收口：对账点+渲染校验+静态门禁）──
+  // 建议面引用的工具必须与注册表对账：BuildCatalog 对账点清退役连接工具的
+  // 建议字段，渲染端 KnownTools 二道校验，scripts/check-route-suggestion-tools.mjs
+  // 静态拦「建议面引用退役名单」（名单 SSOT=internal/tool/retired.go）。
+  // 三锚任一被上游 merge 静默丢弃即幽灵引导复发（connect_tool_source 判例）。
+  { feature: "tl2192 BuildCatalog 生成时连接建议对账点（唯一对账）", file: "internal/capability/catalog.go", patterns: ["func reconcileConnectGuidance(", "reconcileConnectGuidance(out, toolNamesOf(opts.Tools))"] },
+  { feature: "tl2192 渲染端建议子句存在性校验（KnownTools 二道门）", file: "internal/capability/capability.go", patterns: ["func (d RouteDecision) suggestionToolAllowed(", "proxyGuidanceAllowed := d.suggestionToolAllowed(", "connectGuidance := e.ConnectTool != \"\" && d.suggestionToolAllowed(e.ConnectTool)"] },
+  { feature: "tl2192 退役名单 SSOT 建档（mjs 门禁数据源）", file: "internal/tool/retired.go", patterns: ["var RetiredTools = map[string]string{", "\"connect_tool_source\""] },
+  { feature: "tl2192 建议面退役工具静态门禁脚本", file: "scripts/check-route-suggestion-tools.mjs", patterns: ["parseRetiredTools", "SUGGESTION_SURFACE_FILES", "RETIRED tool suggested"] },
+
 ];
 
 // Run the checklist against `root` (defaults to the full CHECKS manifest).
