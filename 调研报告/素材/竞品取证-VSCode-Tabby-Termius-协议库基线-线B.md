@@ -360,3 +360,11 @@ func (c *clientConn) sendPacket(ctx context.Context, ch chan result, p idmarshal
 **Q7**：串行（递归回调链，见 Q1 引文）；无并发/流水线配置项作用于 readdir。
 
 **与 Tabby 的关系备注**：Tabby 早期版本曾基于 ssh2（任务书前提），但 2026-12 master 已迁至 russh（见 Tabby 节证据）；ssh2 的 readdir 形态此处仅作协议库基线留存。
+
+---
+
+## 补记（主会话收尾时补，2026-12-12）
+
+1. **版本锚点闭合**：我方 `go.mod:27` 钉 `github.com/pkg/sftp v1.13.13`——本文件所读版本与我方在用版本一致；主会话在本机 module cache 复核行号：`ReadDirContext` @ client.go:406、`maxConcurrentRequests: 64` @ :272、默认包 32768 @ :46/68/86，全部与上文引文吻合（A 级升级确认）。
+2. **VS Code 虚拟滚动（子代理进程记录，C 级）**：取证子代理在因额度中断前的最后汇报中写明「ListView 类注释直接写明 *virtual scrolling engine / only renders elements within its viewport*——虚拟滚动铁证」；该引文未及落盘原文与文件行号，主会话按 C 级登记（读 到但未归档）。结论方向与 FileZilla `wxLC_VIRTUAL`（A 级）一致：VS Code 资源管理器列表为虚拟滚动。
+3. **Tabby Q5（超大目录已知问题）与 russh 底层 readdir 批行为**：保持 X（子代理中断前未取得）。
