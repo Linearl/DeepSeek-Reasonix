@@ -93,15 +93,16 @@ console.log("\ntl2181 context unknown readout");
   eq(healthy.readoutUnknown, false, "healthy readout never reports unknown");
 }
 
-const dom = installDom();
+installDom();
 (window as unknown as { go: { main: { App: { ContextPanel: () => Promise<ContextPanelInfo> } } } }).go = {
   main: { App: { ContextPanel: async () => emptyPanelInfo() } },
 };
 const rootEl = document.getElementById("root");
 if (!rootEl) throw new Error("missing root");
+const mountEl: HTMLElement = rootEl;
 
 async function renderScenario(node: ReactNode): Promise<ReturnType<typeof createRoot>> {
-  const scenarioRoot = createRoot(rootEl);
+  const scenarioRoot = createRoot(mountEl);
   await act(async () => {
     scenarioRoot.render(<LocaleProvider>{node}</LocaleProvider>);
     await wait();
