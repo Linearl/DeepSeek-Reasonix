@@ -260,7 +260,7 @@ export class MarkdownWorkerClient {
     if (response.error !== undefined) {
       entry.reject(new Error(response.error));
     } else {
-      entry.resolve(response.result ?? { blocks: [], selectionText: "", selectionRevision: 0 });
+      entry.resolve(response.result ?? { blocks: [], selectionText: "", selectionRevision: 0, bytes: 0 });
     }
     void this.pump();
   }

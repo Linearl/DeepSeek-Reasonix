@@ -260,6 +260,20 @@ console.log("\ntl2158 guard: the streaming renderer must not parse on the main t
   ok(!rendererSource.includes("normalizeMath("), "no main-thread normalizeMath full-text scan in the streaming renderer");
 }
 
+console.log("\ntl2185 guard: main-thread cache writes must not walk the AST");
+
+{
+  // The worker parses AND weights the document (parseMarkdown → result.bytes);
+  // main-thread callers only copy that number into the transcript cache.
+  // Re-importing estimateHastBytes to recompute the weight would walk the full
+  // HAST tree on the main thread again — the fork issue #120 335ms longtask
+  // face — so both production writers of ParsedMarkdownValue are pinned here.
+  const historySource = readFileSync(new URL("../components/MarkdownHistory.tsx", import.meta.url), "utf8");
+  ok(!historySource.includes("estimateHastBytes"), "MarkdownHistory copies result.bytes instead of re-walking the AST");
+  const selectionSource = readFileSync(new URL("../lib/transcriptSelectionText.ts", import.meta.url), "utf8");
+  ok(!selectionSource.includes("estimateHastBytes"), "transcriptSelectionText copies result.bytes instead of re-walking the AST");
+}
+
 console.log("\nstreaming code fence tail styling");
 
 // An unclosed fence stays in the streaming tail (never committed early) and

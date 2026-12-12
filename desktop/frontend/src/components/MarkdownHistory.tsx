@@ -13,7 +13,6 @@
 import { Fragment, memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { hastBlockToJsx } from "../lib/hastJsx";
 import {
-  estimateHastBytes,
   parseMarkdown,
   type MarkdownParseResult,
   markdownContentRevision,
@@ -208,7 +207,7 @@ export const MarkdownHistory = memo(function MarkdownHistory({
         getTranscriptStore().setMarkdown(stableCacheKey, revision, {
           source: text, blocks: result.blocks, selectionText: result.selectionText,
           selectionRevision: result.selectionRevision,
-          bytes: text.length * 2 + result.selectionText.length * 2 + estimateHastBytes(result.blocks),
+          bytes: result.bytes,
         });
       }
       onParsed?.();
@@ -229,7 +228,7 @@ export const MarkdownHistory = memo(function MarkdownHistory({
           blocks: result.blocks,
           selectionText: result.selectionText,
           selectionRevision: result.selectionRevision,
-          bytes: text.length * 2 + result.selectionText.length * 2 + estimateHastBytes(result.blocks),
+          bytes: result.bytes,
         });
         const next = { text, blocks: result.blocks };
         const commit = () => {

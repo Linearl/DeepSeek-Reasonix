@@ -166,6 +166,10 @@ console.log("\nmarkdown history rendering");
   const revision = markdownContentRevision(text);
   const cached = getTranscriptStore().getMarkdown(entryId, revision);
   ok(cached && cached.source === text, "parsed blocks land in the transcript cache");
+  // tl2185: the worker result carries the cache weight; the main thread copies
+  // it through instead of re-deriving it from the blocks (source guard in
+  // markdown-streaming-worker.test.tsx pins the no-AST-walk half).
+  eq(cached?.bytes, parseMarkdown(text).bytes, "cache weight equals the worker-reported bytes");
 
   await act(async () => root.unmount());
   const root2 = createRoot(rootEl);
