@@ -118,3 +118,6 @@ site/.generated/
 /probe470.exe
 /desktop/frontend/dist-web/
 __pycache__/
+
+# 本地出包链拦截日志归档（tl2198 件5；默认落 workspace，此处兜底仓内回退路径）
+/build-logs/

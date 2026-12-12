@@ -75,6 +75,45 @@ case "$VER" in
 		;;
 esac
 
+# ── 拦截日志自动归档（tl2198 件5）: persistent per-round build log ────────────
+# 判例：包149 r2~r9 八轮明细未留档（tmp 手工命名日志被清理），判例复盘只能靠
+# 文件名考古。每轮全量 tee 到持久目录（含 preflight FATAL 在内的失败轮天然留档）。
+# 目录设计：<LOG_BASE>/<VER>/r<N>-<HHMMSS>.log（VER=campaign，同一版本反复重跑
+# 轮次号自动递增）。
+# 轮转策略（防无限增长）：
+#   ① 版本目录 mtime 超过 REASONIX_BUILD_LOG_KEEP_DAYS（默认 90 天）→ 整目录删；
+#   ② 总量超 REASONIX_BUILD_LOG_MAX_MB（默认 256MB）→ 从最旧版本目录起删，
+#     本次 campaign 目录绝不删；
+#   ③ 目录默认落 workspace 持久区 docs/reasonix/build-logs/（判例账可考、tmp
+#     清理不可达），APPDATA 不可用时回退仓内 build-logs/（.gitignore 已收录）。
+LOG_BASE="${REASONIX_BUILD_LOG_DIR:-${APPDATA:-}/reasonix/global-workspace/docs/reasonix/build-logs}"
+case "$LOG_BASE" in
+	/*) ;;  # MSYS 绝对路径，直接用
+	# Git Bash 的 APPDATA 是 C:\... 盘符形（非 /*），归一化为 MSYS 路径再用
+	[A-Za-z]:*) LOG_BASE="$(cygpath -u "$LOG_BASE" 2>/dev/null || printf '%s' "$LOG_BASE")" ;;
+	*) LOG_BASE="$ROOT/build-logs" ;;
+esac
+mkdir -p "$LOG_BASE" 2>/dev/null || { LOG_BASE="$ROOT/build-logs"; mkdir -p "$LOG_BASE"; }
+KEEP_DAYS="${REASONIX_BUILD_LOG_KEEP_DAYS:-90}"
+MAX_MB="${REASONIX_BUILD_LOG_MAX_MB:-256}"
+find "$LOG_BASE" -mindepth 1 -maxdepth 1 -type d -name "[0-9]*" -mtime "+$KEEP_DAYS" -exec rm -rf {} + 2>/dev/null || true
+while :; do
+	total_kb="$(du -sk "$LOG_BASE" 2>/dev/null | cut -f1)"
+	if [ -z "$total_kb" ]; then break; fi
+	if [ "$total_kb" -le $((MAX_MB * 1024)) ]; then break; fi
+	oldest_dir="$(ls -1t "$LOG_BASE" 2>/dev/null | tail -1)"
+	if [ -z "$oldest_dir" ] || [ "$oldest_dir" = "$VER" ]; then break; fi
+	rm -rf "$LOG_BASE/$oldest_dir"
+done
+LOGDIR="$LOG_BASE/$VER"
+mkdir -p "$LOGDIR"
+ROUND_N="$(ls "$LOGDIR" 2>/dev/null | grep -cE '^r[0-9]+-[0-9]{6}\.log$' || true)"
+ROUND_N=$((ROUND_N + 1))
+BUILD_LOG="$LOGDIR/r$ROUND_N-$(date +%H%M%S).log"
+echo "==> build log (tl2198 件5): $BUILD_LOG (round $ROUND_N; rotation keep=${KEEP_DAYS}d cap=${MAX_MB}MB)"
+exec > >(tee "$BUILD_LOG") 2>&1
+trap 'BUILD_EXIT_RC=$?; printf "BUILD-LOG-SUMMARY: rc=%s round=%s log=%s\n" "$BUILD_EXIT_RC" "$ROUND_N" "$BUILD_LOG" >> "$BUILD_LOG"; exit $BUILD_EXIT_RC' EXIT
+
 # ── [0/3] preflight (tl2198 件2/A1): build 前秒级断言，全部先于任何 build 工作 ──
 # 判例：pkg148-r1（主仓 rx WIP 污染 integrity 门）/ pkg148-r5（E1b 守卫排在
 # rsrc+4 个 go build 之后白跑约 1 分钟）/ pkg149-wtf（notes 不在本 checkout，
