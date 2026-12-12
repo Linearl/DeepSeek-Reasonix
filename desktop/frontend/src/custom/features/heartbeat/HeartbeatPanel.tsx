@@ -69,8 +69,11 @@ function TypeBadge({ task, t }: { task: HeartbeatTask; t: HeartbeatTranslator })
       ? t("heartbeat.maxRunsHint")
       : t("heartbeat.typeRecurringHint");
   return (
+    // tl2172 R1：不再借用 worktree-node__scope-tag——meta 行的 flatten 规则
+    // （background:transparent/color:inherit）会把徽章拍平成纯灰文字（装机
+    // 反馈 R1 根因）。徽章自持 lab-tier 同款 chip 基座，见 heartbeat.css。
     <span
-      className={`worktree-node__scope-tag heartbeat-type-badge heartbeat-type-badge--${kind}${done ? " heartbeat-type-badge--done" : ""}`}
+      className={`heartbeat-type-badge heartbeat-type-badge--${kind}${done ? " heartbeat-type-badge--done" : ""}`}
       data-testid="heartbeat-type-badge"
       data-task-type={kind}
       title={hint}
@@ -88,7 +91,7 @@ function PriorityBadge({ task, t }: { task: HeartbeatTask; t: HeartbeatTranslato
   const priority = heartbeatTaskPriority(task);
   return (
     <span
-      className={`worktree-node__scope-tag heartbeat-priority-badge heartbeat-priority-badge--${priority.toLowerCase()}`}
+      className={`heartbeat-priority-badge heartbeat-priority-badge--${priority.toLowerCase()}`}
       data-testid="heartbeat-priority-badge"
       title={t("heartbeat.priorityHint")}
     >

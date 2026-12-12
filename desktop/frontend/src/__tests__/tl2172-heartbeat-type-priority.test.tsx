@@ -10,8 +10,16 @@
 //   5. 排序四种模式正确（优先级排序未设级别按 P2）;
 //   6/7. 工具与 UI 双侧同步：编辑器保存的 priority 经 mock 后端往返后
 //        重载仍在（与 Go 面的 tool/panel 双 face 断言互补）。
+//
+// R1（20261212 装机反馈，归包150）：徽章 chip 化——
+//   R1-a 类型徽章三态三色 + 显式优先级 P0-P3 四色 chip（lab-tier 视觉语言，
+//        类名变体 + heartbeat.css 的 color-mix pill 契约双面断言）；
+//   R1-b 破坏即红：退化字段（maxRuns 缺失/负值、priority 非法）不炸列表，
+//        徽章降级为可读文字标签；
+//   回归守卫：徽章不再借用 worktree-node__scope-tag（批1 的纯文字根因）。
 
 import { JSDOM } from "jsdom";
+import { readFileSync } from "node:fs";
 import type { HeartbeatTask } from "../custom/features/heartbeat/heartbeat.types";
 
 let passed = 0;
@@ -234,12 +242,61 @@ ok(badgeFor("once")?.getAttribute("data-task-type") === "once", "maxRuns=1 row s
 ok(badgeFor("fixed")?.getAttribute("data-task-type") === "fixed" && badgeFor("fixed")?.textContent?.includes("1/3"), "maxRuns=3 row shows the fixed badge with k/N");
 ok(badgeFor("cycle")?.getAttribute("data-task-type") === "recurring", "no-maxRuns row shows the recurring badge");
 
+console.log("\ntl2172 R1-a: type chips carry the three color variants (三态三色)");
+ok(badgeFor("once")?.className.includes("heartbeat-type-badge--once") === true, "once badge carries the once chip variant");
+ok(badgeFor("fixed")?.className.includes("heartbeat-type-badge--fixed") === true, "fixed badge carries the fixed chip variant");
+ok(badgeFor("cycle")?.className.includes("heartbeat-type-badge--recurring") === true, "recurring badge carries the recurring chip variant");
+ok(typeBadges.every((badge) => !badge.className.includes("worktree-node__scope-tag")), "R1 回归守卫: type badges no longer borrow scope-tag (the meta-row flatten turned them into plain gray text)");
+
 console.log("\ntl2172 panel: priority badge only for explicit levels, persists across reload");
 ok(document.querySelectorAll("[data-testid='heartbeat-priority-badge']").length === 0, "unset priorities show no badge");
 backendTasks = [{ ...baseTask, id: "hot", title: "Hot task", priority: "P0" }];
 await mountPanel();
 const p0 = document.querySelector<HTMLElement>("[data-testid='heartbeat-priority-badge']");
 ok(p0?.textContent === "P0", "explicit P0 renders its badge after reload (persisted state)");
+ok(p0?.className.includes("worktree-node__scope-tag") === false, "R1 回归守卫: priority badge no longer borrows scope-tag");
+
+console.log("\ntl2172 R1-a: explicit P0-P3 each render the matching chip variant (四色命中)");
+backendTasks = [
+  { ...baseTask, id: "hot", title: "Hot task", priority: "P0" },
+  { ...baseTask, id: "warm", title: "Warm task", priority: "P1" },
+  { ...baseTask, id: "mild", title: "Mild task", priority: "P2" },
+  { ...baseTask, id: "cool", title: "Cool task", priority: "P3" },
+];
+await mountPanel();
+const prioBadges = Array.from(document.querySelectorAll<HTMLElement>("[data-testid='heartbeat-priority-badge']"));
+ok(prioBadges.length === 4, "all four explicit levels render a priority badge");
+for (const level of ["p0", "p1", "p2", "p3"] as const) {
+  const badge = prioBadges.find((item) => item.className.includes(`heartbeat-priority-badge--${level}`));
+  ok(badge !== undefined && badge.textContent === level.toUpperCase(), `${level.toUpperCase()} renders the ${level} chip variant with its level text`);
+}
+
+console.log("\ntl2172 R1-b: degenerate badge data degrades to a readable label, the list never crashes");
+backendTasks = [
+  { ...baseTask, id: "deg1", title: "Degraded A", maxRuns: 0, priority: "P9" } as unknown as HeartbeatTask,
+  { ...baseTask, id: "deg2", title: "Degraded B", maxRuns: -5 } as unknown as HeartbeatTask,
+];
+await mountPanel();
+ok(document.querySelectorAll(".worktree-node--task").length === 2, "degenerate maxRuns/priority fields do not break the list render");
+const degBadges = Array.from(document.querySelectorAll<HTMLElement>("[data-testid='heartbeat-type-badge']"));
+ok(degBadges.length === 2 && degBadges.every((badge) => (badge.textContent ?? "").length > 0), "type badges degrade to readable text labels, never empty");
+ok(degBadges.every((badge) => badge.getAttribute("data-task-type") === "recurring"), "missing/invalid maxRuns degrades to the recurring derivation (0/缺省 → 周期), never throws");
+ok(document.querySelectorAll("[data-testid='heartbeat-priority-badge']").length === 0, "garbage priority (P9) never renders as a badge");
+
+console.log("\ntl2172 R1-a: chip CSS rides the lab-tier visual language (color-mix pill on theme tokens)");
+const css = readFileSync(new URL("../custom/features/heartbeat/heartbeat.css", import.meta.url), "utf8");
+ok(/\.heartbeat-type-badge,\s*\.heartbeat-priority-badge\s*\{[^}]*border-radius:\s*var\(--radius-pill\)/.test(css), "chip base shares the pill radius with .lab-tier-badge");
+ok(/\.heartbeat-type-badge,\s*\.heartbeat-priority-badge\s*\{[^}]*font-weight:\s*700/.test(css), "chip base carries the tier badge weight");
+const variantToken = (selector: string, token: string) =>
+  new RegExp(selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*(?:,[^{}]*)?\\{[^}]*color-mix\\(in srgb,\\s*var\\(--" + token + "\\)").test(css);
+ok(variantToken(".heartbeat-type-badge--once", "fg-faint"), "once chip mixes the neutral token (tier 中性灰)");
+ok(variantToken(".heartbeat-type-badge--fixed", "info"), "fixed chip mixes the info token (tier 蓝)");
+ok(variantToken(".heartbeat-type-badge--recurring", "ok"), "recurring chip mixes the ok token (tier 绿)");
+ok(variantToken(".heartbeat-priority-badge--p0", "danger"), "P0 chip mixes the danger token (红)");
+ok(variantToken(".heartbeat-priority-badge--p1", "warn"), "P1 chip mixes the warn token (橙)");
+ok(variantToken(".heartbeat-priority-badge--p2", "accent"), "P2 chip mixes the accent token (蓝)");
+ok(variantToken(".heartbeat-priority-badge--p3", "fg-faint"), "P3 chip mixes the neutral token (灰)");
+ok(/\.heartbeat-type-badge--recurring,\s*\.heartbeat-type-badge--done\s*\{[^}]*color-mix\(in srgb,\s*var\(--ok\)/.test(css), "done terminal state shares the recurring chip colors");
 
 console.log("\ntl2172 panel: type+priority filters AND-stack with count and clear (验收4)");
 backendTasks = [
