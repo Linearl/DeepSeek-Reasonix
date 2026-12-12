@@ -59,10 +59,15 @@ type Entry struct {
 	ToolName         string
 	ConnectSource    string
 	ConnectName      string
-	Requires         []string // capability IDs this skill depends on
-	Profiles         []string // deprecated frontmatter labels; diagnostics only
-	AutoStart        bool     // MCP: configured auto_start
-	FailureReason    string   // host-proven failure detail
+	// ConnectTool is the registry-resolved tool that connects this entry
+	// (tl2192). BuildCatalog fills it only when that tool exists in the live
+	// registry; a retired/unregistered connect tool keeps it empty so the
+	// render path can never suggest calling a tool the model cannot call.
+	ConnectTool   string
+	Requires      []string // capability IDs this skill depends on
+	Profiles      []string // deprecated frontmatter labels; diagnostics only
+	AutoStart     bool     // MCP: configured auto_start
+	FailureReason string   // host-proven failure detail
 	// Group is the task-955 pure-metadata group tag (group name, no
 	// "tool:group/" prefix). Set at catalog build (always on since tl2179);
 	// renderers (list rows / route / search attribution) consume it. Groups
@@ -88,6 +93,19 @@ type RouteDecision struct {
 	// than connect_tool_source. True for closed-loop routes and for dual-model
 	// Planner boots that expose the stable proxy without the connector.
 	CapabilityProxy bool
+	// KnownTools is the host-supplied live registry of tool names for the
+	// current turn (tl2192). Every guidance clause that names a tool must
+	// pass a KnownTools lookup before render, so a retired or unregistered
+	// tool can never be suggested. nil keeps the legacy no-validation
+	// behavior for decisions constructed directly (tests, callers that render
+	// without a host).
+	KnownTools map[string]bool
+}
+
+// suggestionToolAllowed reports whether a guidance clause may name tool.
+// KnownTools==nil skips validation; a non-nil map is the live registry.
+func (d RouteDecision) suggestionToolAllowed(tool string) bool {
+	return d.KnownTools == nil || d.KnownTools[tool]
 }
 
 func SkillEntries(skills []skill.Skill, tools []tool.ContractEntry) []Entry {
@@ -246,11 +264,16 @@ func RenderTransientBlock(d RouteDecision) string {
 	seenLines := make(map[string]struct{}, len(d.Candidates))
 	b.WriteString(`<capability-route version="1">` + "\n")
 	b.WriteString("Relevant capabilities for this turn:\n")
+	// tl2192 生成面存在性校验：建议子句点名的工具必须仍在当轮注册表。
+	// KnownTools 由宿主从工具契约填充（control.routeCapabilities）；nil 保持
+	// 旧形态（直接构造的决策不做校验）。
+	proxyGuidanceAllowed := d.suggestionToolAllowed("use_capability")
 	for _, c := range d.Candidates {
 		e := c.Entry
 		proxyMCP := d.CapabilityProxy && (e.Kind == KindMCPTool || e.Kind == KindMCPServer)
+		connectGuidance := e.ConnectTool != "" && d.suggestionToolAllowed(e.ConnectTool)
 		target := e.ID
-		if !d.ClosedLoop && !proxyMCP && e.Status != StatusReady && e.ConnectSource != "" {
+		if !d.ClosedLoop && !proxyMCP && e.Status != StatusReady && connectGuidance {
 			target = fmt.Sprintf("source:%s", e.ConnectSource)
 			if e.ConnectName != "" {
 				target += "/" + e.ConnectName
@@ -265,8 +288,10 @@ func RenderTransientBlock(d RouteDecision) string {
 		case d.ClosedLoop || proxyMCP:
 			// Closed-loop routes and dual-model Planner have no
 			// connect_tool_source for MCP; the stable proxy both connects and
-			// calls on demand, keeping the concrete capability id.
-			if e.Status != StatusReady {
+			// calls on demand, keeping the concrete capability id. When the
+			// proxy tool itself is absent from the live registry the guidance
+			// clause is suppressed (tl2192).
+			if e.Status != StatusReady && proxyGuidanceAllowed {
 				switch e.Kind {
 				case KindMCPTool:
 					fmt.Fprintf(&line, "; call use_capability(action=\"call\", capability_id=%q, arguments={...}) — it connects the server on demand after approval", e.ID)
@@ -274,11 +299,16 @@ func RenderTransientBlock(d RouteDecision) string {
 					fmt.Fprintf(&line, "; call use_capability(action=\"call\", capability_id=%q) to connect it (after approval) and list its tools, then call a listed mcp-tool id", e.ID)
 				}
 			}
-		case e.ConnectSource != "":
+		case connectGuidance:
+			// ConnectTool is resolved against the live registry at catalog
+			// build (BuildCatalog 对账点) and re-checked against KnownTools
+			// here; a retired/unregistered connect tool never reaches this
+			// branch, so the suggestion surface cannot name a tool the model
+			// cannot call (tl2192).
 			if e.ConnectName != "" {
-				fmt.Fprintf(&line, "; first call connect_tool_source with source=%q name=%q", e.ConnectSource, e.ConnectName)
+				fmt.Fprintf(&line, "; first call %s with source=%q name=%q", e.ConnectTool, e.ConnectSource, e.ConnectName)
 			} else {
-				fmt.Fprintf(&line, "; first call connect_tool_source with source=%q", e.ConnectSource)
+				fmt.Fprintf(&line, "; first call %s with source=%q", e.ConnectTool, e.ConnectSource)
 			}
 		}
 		rendered := line.String()

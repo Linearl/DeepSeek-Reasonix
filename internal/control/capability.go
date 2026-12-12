@@ -94,6 +94,12 @@ func (c *Controller) routeCapabilities(ctx context.Context, routeInput string) c
 	if c.capabilityProxy {
 		decision.CapabilityProxy = true
 	}
+	// tl2192: the render path validates every guidance clause against the
+	// live registry, so a retired/unregistered tool can never be suggested.
+	decision.KnownTools = make(map[string]bool, len(tools))
+	for _, t := range tools {
+		decision.KnownTools[t.Name] = true
+	}
 
 	strong := false
 	for _, cand := range decision.Candidates {
