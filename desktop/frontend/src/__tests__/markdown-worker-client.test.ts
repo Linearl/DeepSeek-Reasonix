@@ -64,7 +64,7 @@ class FakeWorker implements MarkdownWorkerLike {
 }
 
 const BLOCKS: MarkdownBlock[] = [{ key: "b0", children: [{ type: "text", value: "hi" }] }];
-const RESULT: MarkdownParseResult = { blocks: BLOCKS, selectionText: "hi", selectionRevision: 1 };
+const RESULT: MarkdownParseResult = { blocks: BLOCKS, selectionText: "hi", selectionRevision: 1, bytes: 42 };
 
 console.log("\nmarkdown worker client");
 

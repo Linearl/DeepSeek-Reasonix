@@ -203,6 +203,19 @@ for (const unsafe of [
   ok(bytes > 0 && bytes < 100_000, "hast byte estimate is positive and bounded");
   const bigBlocks = parseMarkdownToBlocks(bigCode);
   ok(estimateHastBytes(bigBlocks) > bytes, "hast byte estimate grows with content");
+
+  // tl2185: the parse result carries the cache weight itself, computed where
+  // the parse runs (inside the markdown worker for the off-main-thread path).
+  // Breaking this contract — dropping `bytes` from the result or moving the
+  // walk back to a main-thread caller — reintroduces the fork issue #120
+  // longtask face and this assertion goes red.
+  const weighted = parseMarkdown("hello **weight**");
+  eq(
+    weighted.bytes,
+    "hello **weight**".length * 2 + weighted.selectionText.length * 2 + estimateHastBytes(weighted.blocks),
+    "parseMarkdown reports the transcript cache weight (source + projection + HAST estimate)",
+  );
+  ok(weighted.bytes > 0, "parse result bytes are positive");
 }
 
 console.log("\nmarkdown selection projection");

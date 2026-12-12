@@ -1,6 +1,5 @@
 import { parseAttachmentRefsForDisplay } from "./attachmentDisplay";
 import { contentRevision } from "./contentRevision";
-import { estimateHastBytes } from "./markdownByteEstimate";
 import { stripMemoryCompilerExecution } from "./memoryCompilerDisplay";
 import { parseSelectedTextContext, stripSelectionLabels } from "./selectedTextContext";
 import { getMarkdownWorkerClient } from "./markdownWorkerClient";
@@ -37,8 +36,9 @@ async function markdownSelectionText(sourceText: string, entryId?: string): Prom
   try {
     const result = await getMarkdownWorkerClient().parse(sourceText).promise;
     if (!result) return sourceText;
-    const bytes = sourceText.length * 2 + result.selectionText.length * 2 + estimateHastBytes(result.blocks);
-    store.setMarkdown(entryId, revision, { source: sourceText, ...result, bytes });
+    // result.bytes (tl2185) is computed where the parse ran — in the worker —
+    // so caching the projection never walks the AST on the main thread.
+    store.setMarkdown(entryId, revision, { source: sourceText, ...result });
     return result.selectionText;
   } catch {
     try {

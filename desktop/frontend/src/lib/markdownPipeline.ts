@@ -37,7 +37,8 @@ import { isLocalFileHref } from "./localFileUrl";
 import { isRelativePathHref } from "./localPathLinks";
 import { contentRevision } from "./contentRevision";
 import { markdownSelectionTextFromBlocks } from "./markdownSelectionProjection";
-export { estimateHastBytes } from "./markdownByteEstimate";
+import { estimateHastBytes } from "./markdownByteEstimate";
+export { estimateHastBytes };
 
 export type { HastRoot, HastRootContent };
 
@@ -53,6 +54,13 @@ export interface MarkdownParseResult {
   blocks: MarkdownBlock[];
   selectionText: string;
   selectionRevision: number;
+  /**
+   * Transcript-cache weight (tl2185): source/projection UTF-16 bytes plus the
+   * estimated HAST weight. Computed where the parse runs — inside the worker
+   * for the off-main-thread path — so callers never walk the AST on the main
+   * thread (fork issue #120: the walk peaked at a 335ms longtask there).
+   */
+  bytes: number;
 }
 
 const SAFE_PROTOCOL_RE = /^(https?|ircs?|mailto|xmpp)$/i;
@@ -245,7 +253,7 @@ export function parseMarkdownToBlocks(text: string): MarkdownBlock[] {
   });
 }
 
-/** Parse once and derive both the render tree and copy projection. */
+/** Parse once and derive the render tree, copy projection, and cache weight. */
 export function parseMarkdown(text: string): MarkdownParseResult {
   const blocks = parseMarkdownToBlocks(text);
   const selectionText = markdownSelectionTextFromBlocks(blocks);
@@ -253,6 +261,7 @@ export function parseMarkdown(text: string): MarkdownParseResult {
     blocks,
     selectionText,
     selectionRevision: contentRevision(selectionText),
+    bytes: text.length * 2 + selectionText.length * 2 + estimateHastBytes(blocks),
   };
 }
 
