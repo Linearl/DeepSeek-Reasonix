@@ -29,6 +29,8 @@ VER=""
 KEEP="${REASONIX_VERSIONS_KEEP:-5}"
 VERIFY_NOTES=""
 VERIFY_BASELINE=""
+ALLOW_DIRTY=0
+ALLOW_STALE_NOTES=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--keep)
@@ -42,6 +44,10 @@ while [ $# -gt 0 ]; do
 		--verify-baseline)
 			[ -n "${2:-}" ] || { echo "ERROR: --verify-baseline needs a commit (previous package build point)" >&2; exit 1; }
 			VERIFY_BASELINE="$2"; shift 2 ;;
+		--allow-dirty)
+			ALLOW_DIRTY=1; shift ;;
+		--allow-stale-notes)
+			ALLOW_STALE_NOTES=1; shift ;;
 		*)
 			if [ -z "$VER" ]; then VER="$1"; fi; shift ;;
 	esac
@@ -68,6 +74,71 @@ case "$VER" in
 		exit 1
 		;;
 esac
+
+# ── [0/3] preflight (tl2198 件2/A1): build 前秒级断言，全部先于任何 build 工作 ──
+# 判例：pkg148-r1（主仓 rx WIP 污染 integrity 门）/ pkg148-r5（E1b 守卫排在
+# rsrc+4 个 go build 之后白跑约 1 分钟）/ pkg149-wtf（notes 不在本 checkout，
+# 烧完 integrity 才在 ancestry 门报 ENOENT）/ pkg149 误调用 I2（沿用上一包参数，
+# notes 不是最新一份）。这些门的输入在滚合时点即存在，任何一项不符即 FATAL
+# 早退——把「错误树/错误参数上的白跑轮」压到秒级。
+# ① 分支守卫（自中段 [1.5/3] 前移至此；E1b 1458 判例。原位置的迟到版已删，
+#    只挪不复制，防双真相源）
+CUR_BRANCH="$(git -C "$ROOT" branch --show-current 2>/dev/null || echo unknown)"
+if [ "$CUR_BRANCH" != "main-v2-stable" ]; then
+	echo "FATAL[preflight]: checkout is '$CUR_BRANCH', must be main-v2-stable (E1b, 1458 判例)"
+	echo "  HEAD=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null)  main-v2-stable=$(git -C "$ROOT" rev-parse --short main-v2-stable 2>/dev/null)"
+	echo "  修法：主仓 git checkout --detach；构建 wt 里 git checkout main-v2-stable（wt 顶名判例）"
+	exit 1
+fi
+# ② 工作树干净门（pkg148-r1 判例）：integrity 门读工作树，未提交 WIP 既造伪影，
+#    不碰锚的 WIP 更会被静默打进包（真实风险不是门红而是静默混入）。
+#    受控白名单=构建自身会翻动的 desktop/frontend/dist/.gitkeep；untracked 只警告
+#    （不进 git 源；desktop/ 下杂散 .go 会被编译，警告文案点名此风险）。
+if [ "$ALLOW_DIRTY" = "1" ]; then
+	echo "WARN[preflight]: --allow-dirty in effect — skipping the dirty-tree gate (not recommended)"
+else
+	DIRTY="$(git -C "$ROOT" status --porcelain | grep -v '^??' | grep -v ' M desktop/frontend/dist/.gitkeep' || true)"
+	if [ -n "$DIRTY" ]; then
+		echo "FATAL[preflight]: working tree dirty — uncommitted changes would be built into the package (pkg148-r1 判例)"
+		echo "$DIRTY"
+		echo "  修法：commit/stash 后重跑，或换干净 wt；确要带 WIP 出包用 --allow-dirty 显式越线。"
+		exit 1
+	fi
+fi
+UNTRACKED="$(git -C "$ROOT" status --porcelain | grep '^??' || true)"
+if [ -n "$UNTRACKED" ]; then
+	echo "WARN[preflight]: untracked files present（不进 git 源；但 desktop/ 下杂散 .go 会被编译，源文件请清走）:"
+	echo "$UNTRACKED"
+fi
+# ③ notes 必须在本 checkout 内（pkg149-wtf ENOENT 判例）且是最新一份（pkg149
+#    误调用判例：沿用上一包参数时 notes 与构建点不配对，ANCESTRY 必白拦一轮）。
+if [ -n "$VERIFY_NOTES" ]; then
+	if [ ! -f "$VERIFY_NOTES" ] && [ -f "$ROOT/$VERIFY_NOTES" ]; then
+		VERIFY_NOTES="$ROOT/$VERIFY_NOTES"
+	fi
+	if [ ! -f "$VERIFY_NOTES" ]; then
+		echo "FATAL[preflight]: notes not found in this checkout: $VERIFY_NOTES (wt 是否停在旧 tip？pkg149-wtf 判例)"
+		exit 1
+	fi
+	LATEST_NOTES="$(ls "$ROOT"/release-notes/FORK-*.md 2>/dev/null | grep -E 'FORK-[0-9.]+-[0-9]{8}-[0-9]{4}\.md$' | sort | tail -1 || true)"
+	# 陈旧比对只对「日期形包 notes」生效（release-notes/ 下另有非包 notes 的
+	# FORK-* 指南文件，不能进「最新包」口径——20261212 现场实测抓出的误报源）。
+	case "$VERIFY_NOTES" in
+		*FORK-*-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9].md)
+			if [ -n "$LATEST_NOTES" ] && [ "$ALLOW_STALE_NOTES" != "1" ]; then
+				NOTES_CANON="$(realpath -m "$VERIFY_NOTES" 2>/dev/null || printf '%s' "$VERIFY_NOTES")"
+				LATEST_CANON="$(realpath -m "$LATEST_NOTES" 2>/dev/null || printf '%s' "$LATEST_NOTES")"
+				if [ "$NOTES_CANON" != "$LATEST_CANON" ]; then
+					echo "FATAL[preflight]: --verify-notes is not the newest notes in this checkout — 疑似沿用上一包命令模板（pkg149 误调用判例）"
+					echo "  got    = $VERIFY_NOTES"
+					echo "  latest = $LATEST_NOTES"
+					echo "  确要核旧包（重验历史轮）用 --allow-stale-notes 显式越线。"
+					exit 1
+				fi
+			fi ;;
+	esac
+fi
+echo "==> [0/3] preflight ✓ (branch=$CUR_BRANCH, tree clean, notes ok)"
 
 # Fork integrity gate (tl1819 出包硬门,与 tl1760 ancestry 门并排):fork-only
 # 锚清单(见 scripts/check-fork-integrity.mjs CHECKS)任一缺失即中止建包——
@@ -133,12 +204,9 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath \
 for pkg in cmd/reasonix-legacy-migrator cmd/reasonix-launcher desktop/cmd/update-helper cmd/reasonix; do
 	rm -f "$ROOT/$pkg/resource.syso"
 done
-# [E1b branch guard, 2026-09-24] 1458 incident: the working tree was checked out
-# on develop/mimo-batch6 => packaged MiMo-side sources (task 258b/199 absent from
-# the exe). Refuse to build off the release branch.
-CUR_BRANCH="$(git -C "$ROOT" branch --show-current 2>/dev/null || echo unknown)"
-[ "$CUR_BRANCH" = "main-v2-stable" ] || { echo "FATAL: checkout is '$CUR_BRANCH', must be main-v2-stable (E1b, post-merge A ruling)"; exit 1; }
-echo "==> [1.5/3] branch guard: $CUR_BRANCH ✓"
+# [E1b branch guard moved to [0/3] preflight, tl2198 件2/A1] The late copy here
+# (post rsrc + 4 go builds, pkg148-r5 wasted-round 判例) was removed — the guard
+# now runs in seconds at the very top of the script. One guard, one location.
 
 # ── [1.55/3] bridge freshness: conditional wailsjs regen (tl2198 件1/A3) ──
 # wailsjs bindings are gitignored generated artifacts, so a reused wt silently
