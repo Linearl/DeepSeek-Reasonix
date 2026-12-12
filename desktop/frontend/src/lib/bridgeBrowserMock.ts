@@ -3650,6 +3650,29 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
       mockAttachmentDataURLs.set(path, dataUrl);
       return path;
     },
+    // tl2193 mock: tab-scoped family delegates to the legacy mocks (the mock
+    // has a single fake attachment store, no per-tab roots to honor).
+    async SavePastedImageForTab(_tabID: string, dataUrl: string) {
+      return this.SavePastedImage(dataUrl);
+    },
+    async SaveClipboardImageForTab(_tabID: string) {
+      return this.SaveClipboardImage();
+    },
+    async SavePastedFileForTab(_tabID: string, name: string, dataUrl: string) {
+      return this.SavePastedFile(name, dataUrl);
+    },
+    async SavePastedAudioForTab(_tabID: string, name: string, dataUrl: string) {
+      return this.SavePastedAudio(name, dataUrl);
+    },
+    async SavePastedVideoForTab(_tabID: string, name: string, dataUrl: string) {
+      return this.SavePastedVideo(name, dataUrl);
+    },
+    async SaveScreenshotAttachmentForTab(_tabID: string, dataUrl: string) {
+      return this.SaveScreenshotAttachment(dataUrl);
+    },
+    async AttachmentDataURLForTab(_tabID: string, path: string) {
+      return this.AttachmentDataURL(path);
+    },
     // tl1441 ③ mock：群聊附件落全局附件目录（mock 形态=带 channel- 前缀的
     // 绝对形状路径，读回原样放行，与真实桥的包含校验面一致）。
     async SaveChannelAttachment(dataUrl: string) {
@@ -3732,6 +3755,9 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
       const attachmentPath = `.reasonix/attachments/mock-${name}`;
       mockAttachmentDataURLs.set(attachmentPath, mockPreviewImageDataURL);
       return { kind: "attachment" as const, path: attachmentPath };
+    },
+    async AttachDroppedForTab(_tabID: string, path: string) {
+      return this.AttachDropped(path);
     },
     // tl 1087 browser dev mock: the "screen" is a fixed-size SVG so the
     // overlay's selection→pixel mapping is exercisable without a real display.

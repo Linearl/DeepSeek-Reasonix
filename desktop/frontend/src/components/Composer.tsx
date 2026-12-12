@@ -1021,14 +1021,25 @@ export function Composer({
   const [sendTargetSelectOn, setSendTargetSelectOn] = useState(() => labFlagEnabled("sendTargetSelect"));
   useEffect(() => onLabFlagsChange(() => setSendTargetSelectOn(labFlagEnabled("sendTargetSelect"))), []);
   const draftKey = sessionKey || tabId || DEFAULT_COMPOSER_DRAFT_KEY;
-  // tl1441 ③：附件落盘路由——channelMode 锚定全局工作区（群聊自己的家），
-  // 会话链锚定活动工作区（withActiveWorkspace）；两链并存互不污染。预览
+  // tl1441 ③：附件落盘路由——channelMode 锚定全局工作区（群聊自己的家）；
+  // tl2193：会话链锚定「本输入框所属 tab 的 workspace root」（ForTab 变体，
+  // 与 rx 读侧同源）——不再锚后端活动 tab：20261212 启动激活竞态期间前端视图
+  // 与后端活动 tab 错位 ~15 分钟，活动 tab 锚把 Global 会话的粘贴落进了
+  // Harry_Potter 项目目录。无 tabId 的表面（inbox 等）保留旧链不变。预览
   // 读回同路由（ChannelAttachmentDataURL 只认全局附件目录内路径，tl1421
   // 探针惯例：逃出即拒）。
   const savePastedImageRouted = useCallback((dataUrl: string): Promise<string> =>
-    channelMode ? app.SaveChannelAttachment(dataUrl) : app.SavePastedImage(dataUrl), [channelMode]);
+    channelMode
+      ? app.SaveChannelAttachment(dataUrl)
+      : tabId
+        ? app.SavePastedImageForTab(tabId, dataUrl)
+        : app.SavePastedImage(dataUrl), [channelMode, tabId]);
   const attachmentPreviewRouted = useCallback((path: string): Promise<string> =>
-    channelMode ? app.ChannelAttachmentDataURL(path) : app.AttachmentDataURL(path), [channelMode]);
+    channelMode
+      ? app.ChannelAttachmentDataURL(path)
+      : tabId
+        ? app.AttachmentDataURLForTab(tabId, path)
+        : app.AttachmentDataURL(path), [channelMode, tabId]);
   const runtimeState = useRuntimeSession(tabId, inboxSessionPath);
   // 任务461-P7 三级终止: the stop button mirrors the escalation level. The
   // first click goes through handleCancel (guidance cleanup + L1); the mirror
@@ -1182,9 +1193,12 @@ export function Composer({
     updatePendingPasteForDraft(sourceDraftKey, 1);
     try {
       // tl1441 ③：channelMode 下截图落全局附件目录（群聊自己的家）。
+      // tl2193：会话链落所属 tab 工作区（同粘贴链单一真相源）。
       const path = channelMode
         ? await app.SaveChannelAttachment(dataUrl)
-        : await app.SaveScreenshotAttachment(dataUrl);
+        : tabId
+          ? await app.SaveScreenshotAttachmentForTab(tabId, dataUrl)
+          : await app.SaveScreenshotAttachment(dataUrl);
       // tl1465 D：预览读回与落盘同路由——channelMode 路径是绝对路径，
       // AttachmentDataURL 的相对契约会拒收（截图挂通道在此断过）。
       const previewUrl = await attachmentPreviewRouted(path);
@@ -3844,7 +3858,9 @@ export function Composer({
         const key = await fileDedupKey(file);
         if (attachmentSeenInDraft(sourceDraftKey, key)) continue;
         const dataUrl = await readFileAsDataURL(file);
-        const path = await app.SavePastedAudio(file.name, dataUrl);
+        const path = tabId
+          ? await app.SavePastedAudioForTab(tabId, file.name, dataUrl)
+          : await app.SavePastedAudio(file.name, dataUrl);
         addAttachmentToDraft(sourceDraftKey, { path, displayName: file.name }, key);
         if (file.size > AUDIO_SOFT_REMIND_BYTES) showToast(t("composer.audioLargeHint"), "warn");
       } catch (error) {
@@ -3886,7 +3902,9 @@ export function Composer({
         const key = await fileDedupKey(file);
         if (attachmentSeenInDraft(sourceDraftKey, key)) continue;
         const dataUrl = await readFileAsDataURL(file);
-        const path = await app.SavePastedVideo(file.name, dataUrl);
+        const path = tabId
+          ? await app.SavePastedVideoForTab(tabId, file.name, dataUrl)
+          : await app.SavePastedVideo(file.name, dataUrl);
         addAttachmentToDraft(sourceDraftKey, { path, displayName: file.name }, key);
         if (file.size > VIDEO_SOFT_REMIND_BYTES) showToast(t("composer.videoLargeHint"), "warn");
       } catch (error) {
@@ -3913,7 +3931,9 @@ export function Composer({
         const key = await fileDedupKey(file);
         if (attachmentSeenInDraft(sourceDraftKey, key)) continue;
         const dataUrl = await readFileAsDataURL(file);
-        const path = await app.SavePastedFile(file.name, dataUrl);
+        const path = tabId
+          ? await app.SavePastedFileForTab(tabId, file.name, dataUrl)
+          : await app.SavePastedFile(file.name, dataUrl);
         addAttachmentToDraft(sourceDraftKey, { path, displayName: file.name }, key);
       } catch {
         console.warn("[composer] failed to attach pasted file");
@@ -3945,7 +3965,11 @@ export function Composer({
       // tl1465 D：channelMode 走群聊附件目录（全局工作区锚点）——此前原生
       // 剪贴板回退分支锚活动会话工作区，chip 有预览但群消息引用了群外文件，
       // 接收方永远读不到。
-      const path = channelMode ? await app.SaveChannelClipboardImage() : await app.SaveClipboardImage();
+      const path = channelMode
+        ? await app.SaveChannelClipboardImage()
+        : tabId
+          ? await app.SaveClipboardImageForTab(tabId)
+          : await app.SaveClipboardImage();
       const previewUrl = await attachmentPreviewRouted(path);
       const key = { hash: await dataURLHash(previewUrl), source: `native-clipboard:${path}` };
       if (attachmentSeenInDraft(sourceDraftKey, key)) return;
@@ -3969,7 +3993,9 @@ export function Composer({
       try {
         const key = { hash: "", source: `path:${path}` };
         if (attachmentSeenInDraft(sourceDraftKey, key)) continue;
-        const item = await app.AttachDropped(path);
+        const item = tabId
+          ? await app.AttachDroppedForTab(tabId, path)
+          : await app.AttachDropped(path);
         if (item.kind === "workspace") {
           addWorkspaceReferenceToDraft(sourceDraftKey, { path: item.path, isDir: item.isDir, displayPath: item.displayPath });
         } else {
