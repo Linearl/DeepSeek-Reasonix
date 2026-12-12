@@ -234,6 +234,9 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
               onContextMenu={(event) => openTreeMenu(event, e.path, true)}
               role="treeitem"
               aria-expanded={openDirs.has(e.path)}
+              /* tl2187: hover shows the full path (tl1510 pattern); the row
+                 itself wraps instead of cutting the name. */
+              title={e.path}
             >
               {openDirs.has(e.path) ? "▾" : "▸"} {e.name}/
             </button>
@@ -245,6 +248,9 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
             onClick={() => setSelected(e.path)}
             onContextMenu={(event) => openTreeMenu(event, e.path, false)}
             role="treeitem"
+            /* tl2187: hover shows the full path (tl1510 pattern); the row
+               itself wraps instead of cutting the name. */
+            title={e.path}
           >
             {e.name}
           </button>
@@ -275,7 +281,7 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
     : [];
 
   return (
-    <div className="remote-files">
+    <div className={`remote-files${selected ? " remote-files--preview-open" : ""}`}>
       <div className="remote-files__tree" role="tree">
         {loadErr && (
           <div className="remote-tree__load-error" role="alert">
@@ -290,9 +296,14 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
         )}
         <ul>{renderDir(rootPath, 0)}</ul>
       </div>
-      <div className="remote-files__view">
-        {selected ? <RemoteFileView hostId={hostId} path={selected} connected={connected} /> : null}
-      </div>
+      {/* tl2187: the preview pane only renders while a file is selected — an
+          empty flex:1 pane used to hold blank space below the height-capped
+          tree while the tree clipped rows at its own fold. */}
+      {selected ? (
+        <div className="remote-files__view">
+          <RemoteFileView hostId={hostId} path={selected} connected={connected} />
+        </div>
+      ) : null}
       {treeMenu && (
         <FloatingMenu x={treeMenu.x} y={treeMenu.y} estimatedHeight={menuItems.length * 32 + 8} className="workspace-tree-menu">
           <FloatingMenuItems items={menuItems} />

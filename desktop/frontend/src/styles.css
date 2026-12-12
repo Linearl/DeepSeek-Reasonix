@@ -41396,12 +41396,20 @@ button.statusbar__mcp:focus-visible {
   gap: 10px;
   height: 100%;
 }
+/* tl2187: with no file preview open the tree owns the full body height — the
+   old blanket 45% cap folded rows mid-text at its scroll boundary while the
+   unselected preview pane sat blank below it (user-reported composition).
+   Opening a preview restores the 45/55 split below. */
 .remote-files__tree {
-  flex: 0 0 auto;
-  max-height: 45%;
+  flex: 1 1 auto;
+  max-height: none;
   min-height: 0;
   min-width: 0;
   overflow: auto;
+}
+.remote-files--preview-open .remote-files__tree {
+  flex: 0 0 auto;
+  max-height: 45%;
 }
 .remote-files__tree ul {
   list-style: none;
@@ -41436,6 +41444,13 @@ button.statusbar__mcp:focus-visible {
   /* tl2167: aligned with the local workspace tree (.workspace-tree__row)
      --text-sm → --text-md; folder names read noticeably smaller otherwise. */
   font-size: var(--text-md);
+  /* tl2187: entry names must never hard-cut — wrap within the panel width
+     instead (the row keeps width: 100%, so long names use the full line).
+     The full path also rides on the title attribute set in RemotePanel
+     (tl1510 pattern). No braces above this line — comments stay brace-free
+     so rule-body scanners stay exact. */
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .remote-tree__row.is-selected {
   background: var(--bg-elev-2);
@@ -41464,6 +41479,9 @@ button.statusbar__mcp:focus-visible {
 }
 .remote-tree__load-error p {
   margin: 0;
+  /* tl2187: raw error strings can carry long unbreakable tokens (paths, hex,
+     connection diagnostics) — break anywhere instead of overflowing. */
+  overflow-wrap: anywhere;
 }
 .remote-tree__load-error-actions {
   display: flex;
@@ -41478,10 +41496,13 @@ button.statusbar__mcp:focus-visible {
 }
 .remote-tree__item--error .remote-panel__error {
   margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   min-width: 0;
+  /* tl2187: this nowrap+ellipsis pair was the reported bug — it force-cut the
+     load-error string ("加载失败:Error: connection lost: E…") and swallowed the
+     root-cause tail. Full text wraps instead; tail-swallowing here is
+     guarded red by remote-explorer-tl2187.test.tsx. */
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 /* tl2167: explorer file-properties card (right-click menu). */
 .remote-properties {

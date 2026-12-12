@@ -281,7 +281,10 @@ async function main() {
     const card = document.querySelector(".remote-properties");
     ok(card !== null, "properties card opens");
     ok(card?.textContent?.includes("-rw-r--r--") === true, "properties card shows the permission bits");
-    ok(card?.textContent?.includes("KiB") === true || card?.textContent?.includes("900 B") === true, "properties card shows the size");
+    // tl2187 预存红修复：f67ff64a72 把属性浮卡从本地 IEC 单位（KiB）切到共享
+    // formatBytes（KB/MB/GB 口径）但漏改本断言——基线 848700049a 上即红。
+    // mock size=123456 → formatBytes → "121 KB"。
+    ok(card?.textContent?.includes("121 KB") === true, "properties card shows the size");
     ok(card?.textContent?.includes("Modified") === true, "properties card shows the modified time");
     ok(h.calls.info.includes("./run.sh") === true, "properties calls RemoteFileInfo with the row path");
     await h.unmount();
