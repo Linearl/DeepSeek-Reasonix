@@ -29,6 +29,8 @@ VER=""
 KEEP="${REASONIX_VERSIONS_KEEP:-5}"
 VERIFY_NOTES=""
 VERIFY_BASELINE=""
+ALLOW_DIRTY=0
+ALLOW_STALE_NOTES=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--keep)
@@ -42,6 +44,10 @@ while [ $# -gt 0 ]; do
 		--verify-baseline)
 			[ -n "${2:-}" ] || { echo "ERROR: --verify-baseline needs a commit (previous package build point)" >&2; exit 1; }
 			VERIFY_BASELINE="$2"; shift 2 ;;
+		--allow-dirty)
+			ALLOW_DIRTY=1; shift ;;
+		--allow-stale-notes)
+			ALLOW_STALE_NOTES=1; shift ;;
 		*)
 			if [ -z "$VER" ]; then VER="$1"; fi; shift ;;
 	esac
@@ -68,6 +74,110 @@ case "$VER" in
 		exit 1
 		;;
 esac
+
+# ── 拦截日志自动归档（tl2198 件5）: persistent per-round build log ────────────
+# 判例：包149 r2~r9 八轮明细未留档（tmp 手工命名日志被清理），判例复盘只能靠
+# 文件名考古。每轮全量 tee 到持久目录（含 preflight FATAL 在内的失败轮天然留档）。
+# 目录设计：<LOG_BASE>/<VER>/r<N>-<HHMMSS>.log（VER=campaign，同一版本反复重跑
+# 轮次号自动递增）。
+# 轮转策略（防无限增长）：
+#   ① 版本目录 mtime 超过 REASONIX_BUILD_LOG_KEEP_DAYS（默认 90 天）→ 整目录删；
+#   ② 总量超 REASONIX_BUILD_LOG_MAX_MB（默认 256MB）→ 从最旧版本目录起删，
+#     本次 campaign 目录绝不删；
+#   ③ 目录默认落 workspace 持久区 docs/reasonix/build-logs/（判例账可考、tmp
+#     清理不可达），APPDATA 不可用时回退仓内 build-logs/（.gitignore 已收录）。
+LOG_BASE="${REASONIX_BUILD_LOG_DIR:-${APPDATA:-}/reasonix/global-workspace/docs/reasonix/build-logs}"
+case "$LOG_BASE" in
+	/*) ;;  # MSYS 绝对路径，直接用
+	# Git Bash 的 APPDATA 是 C:\... 盘符形（非 /*），归一化为 MSYS 路径再用
+	[A-Za-z]:*) LOG_BASE="$(cygpath -u "$LOG_BASE" 2>/dev/null || printf '%s' "$LOG_BASE")" ;;
+	*) LOG_BASE="$ROOT/build-logs" ;;
+esac
+mkdir -p "$LOG_BASE" 2>/dev/null || { LOG_BASE="$ROOT/build-logs"; mkdir -p "$LOG_BASE"; }
+KEEP_DAYS="${REASONIX_BUILD_LOG_KEEP_DAYS:-90}"
+MAX_MB="${REASONIX_BUILD_LOG_MAX_MB:-256}"
+find "$LOG_BASE" -mindepth 1 -maxdepth 1 -type d -name "[0-9]*" -mtime "+$KEEP_DAYS" -exec rm -rf {} + 2>/dev/null || true
+while :; do
+	total_kb="$(du -sk "$LOG_BASE" 2>/dev/null | cut -f1)"
+	if [ -z "$total_kb" ]; then break; fi
+	if [ "$total_kb" -le $((MAX_MB * 1024)) ]; then break; fi
+	oldest_dir="$(ls -1t "$LOG_BASE" 2>/dev/null | tail -1)"
+	if [ -z "$oldest_dir" ] || [ "$oldest_dir" = "$VER" ]; then break; fi
+	rm -rf "$LOG_BASE/$oldest_dir"
+done
+LOGDIR="$LOG_BASE/$VER"
+mkdir -p "$LOGDIR"
+ROUND_N="$(ls "$LOGDIR" 2>/dev/null | grep -cE '^r[0-9]+-[0-9]{6}\.log$' || true)"
+ROUND_N=$((ROUND_N + 1))
+BUILD_LOG="$LOGDIR/r$ROUND_N-$(date +%H%M%S).log"
+echo "==> build log (tl2198 件5): $BUILD_LOG (round $ROUND_N; rotation keep=${KEEP_DAYS}d cap=${MAX_MB}MB)"
+exec > >(tee "$BUILD_LOG") 2>&1
+trap 'BUILD_EXIT_RC=$?; printf "BUILD-LOG-SUMMARY: rc=%s round=%s log=%s\n" "$BUILD_EXIT_RC" "$ROUND_N" "$BUILD_LOG" >> "$BUILD_LOG"; exit $BUILD_EXIT_RC' EXIT
+
+# ── [0/3] preflight (tl2198 件2/A1): build 前秒级断言，全部先于任何 build 工作 ──
+# 判例：pkg148-r1（主仓 rx WIP 污染 integrity 门）/ pkg148-r5（E1b 守卫排在
+# rsrc+4 个 go build 之后白跑约 1 分钟）/ pkg149-wtf（notes 不在本 checkout，
+# 烧完 integrity 才在 ancestry 门报 ENOENT）/ pkg149 误调用 I2（沿用上一包参数，
+# notes 不是最新一份）。这些门的输入在滚合时点即存在，任何一项不符即 FATAL
+# 早退——把「错误树/错误参数上的白跑轮」压到秒级。
+# ① 分支守卫（自中段 [1.5/3] 前移至此；E1b 1458 判例。原位置的迟到版已删，
+#    只挪不复制，防双真相源）
+CUR_BRANCH="$(git -C "$ROOT" branch --show-current 2>/dev/null || echo unknown)"
+if [ "$CUR_BRANCH" != "main-v2-stable" ]; then
+	echo "FATAL[preflight]: checkout is '$CUR_BRANCH', must be main-v2-stable (E1b, 1458 判例)"
+	echo "  HEAD=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null)  main-v2-stable=$(git -C "$ROOT" rev-parse --short main-v2-stable 2>/dev/null)"
+	echo "  修法：主仓 git checkout --detach；构建 wt 里 git checkout main-v2-stable（wt 顶名判例）"
+	exit 1
+fi
+# ② 工作树干净门（pkg148-r1 判例）：integrity 门读工作树，未提交 WIP 既造伪影，
+#    不碰锚的 WIP 更会被静默打进包（真实风险不是门红而是静默混入）。
+#    受控白名单=构建自身会翻动的 desktop/frontend/dist/.gitkeep；untracked 只警告
+#    （不进 git 源；desktop/ 下杂散 .go 会被编译，警告文案点名此风险）。
+if [ "$ALLOW_DIRTY" = "1" ]; then
+	echo "WARN[preflight]: --allow-dirty in effect — skipping the dirty-tree gate (not recommended)"
+else
+	DIRTY="$(git -C "$ROOT" status --porcelain | grep -v '^??' | grep -v ' M desktop/frontend/dist/.gitkeep' || true)"
+	if [ -n "$DIRTY" ]; then
+		echo "FATAL[preflight]: working tree dirty — uncommitted changes would be built into the package (pkg148-r1 判例)"
+		echo "$DIRTY"
+		echo "  修法：commit/stash 后重跑，或换干净 wt；确要带 WIP 出包用 --allow-dirty 显式越线。"
+		exit 1
+	fi
+fi
+UNTRACKED="$(git -C "$ROOT" status --porcelain | grep '^??' || true)"
+if [ -n "$UNTRACKED" ]; then
+	echo "WARN[preflight]: untracked files present（不进 git 源；但 desktop/ 下杂散 .go 会被编译，源文件请清走）:"
+	echo "$UNTRACKED"
+fi
+# ③ notes 必须在本 checkout 内（pkg149-wtf ENOENT 判例）且是最新一份（pkg149
+#    误调用判例：沿用上一包参数时 notes 与构建点不配对，ANCESTRY 必白拦一轮）。
+if [ -n "$VERIFY_NOTES" ]; then
+	if [ ! -f "$VERIFY_NOTES" ] && [ -f "$ROOT/$VERIFY_NOTES" ]; then
+		VERIFY_NOTES="$ROOT/$VERIFY_NOTES"
+	fi
+	if [ ! -f "$VERIFY_NOTES" ]; then
+		echo "FATAL[preflight]: notes not found in this checkout: $VERIFY_NOTES (wt 是否停在旧 tip？pkg149-wtf 判例)"
+		exit 1
+	fi
+	LATEST_NOTES="$(ls "$ROOT"/release-notes/FORK-*.md 2>/dev/null | grep -E 'FORK-[0-9.]+-[0-9]{8}-[0-9]{4}\.md$' | sort | tail -1 || true)"
+	# 陈旧比对只对「日期形包 notes」生效（release-notes/ 下另有非包 notes 的
+	# FORK-* 指南文件，不能进「最新包」口径——20261212 现场实测抓出的误报源）。
+	case "$VERIFY_NOTES" in
+		*FORK-*-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9].md)
+			if [ -n "$LATEST_NOTES" ] && [ "$ALLOW_STALE_NOTES" != "1" ]; then
+				NOTES_CANON="$(realpath -m "$VERIFY_NOTES" 2>/dev/null || printf '%s' "$VERIFY_NOTES")"
+				LATEST_CANON="$(realpath -m "$LATEST_NOTES" 2>/dev/null || printf '%s' "$LATEST_NOTES")"
+				if [ "$NOTES_CANON" != "$LATEST_CANON" ]; then
+					echo "FATAL[preflight]: --verify-notes is not the newest notes in this checkout — 疑似沿用上一包命令模板（pkg149 误调用判例）"
+					echo "  got    = $VERIFY_NOTES"
+					echo "  latest = $LATEST_NOTES"
+					echo "  确要核旧包（重验历史轮）用 --allow-stale-notes 显式越线。"
+					exit 1
+				fi
+			fi ;;
+	esac
+fi
+echo "==> [0/3] preflight ✓ (branch=$CUR_BRANCH, tree clean, notes ok)"
 
 # Fork integrity gate (tl1819 出包硬门,与 tl1760 ancestry 门并排):fork-only
 # 锚清单(见 scripts/check-fork-integrity.mjs CHECKS)任一缺失即中止建包——
@@ -133,12 +243,35 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath \
 for pkg in cmd/reasonix-legacy-migrator cmd/reasonix-launcher desktop/cmd/update-helper cmd/reasonix; do
 	rm -f "$ROOT/$pkg/resource.syso"
 done
-# [E1b branch guard, 2026-09-24] 1458 incident: the working tree was checked out
-# on develop/mimo-batch6 => packaged MiMo-side sources (task 258b/199 absent from
-# the exe). Refuse to build off the release branch.
-CUR_BRANCH="$(git -C "$ROOT" branch --show-current 2>/dev/null || echo unknown)"
-[ "$CUR_BRANCH" = "main-v2-stable" ] || { echo "FATAL: checkout is '$CUR_BRANCH', must be main-v2-stable (E1b, post-merge A ruling)"; exit 1; }
-echo "==> [1.5/3] branch guard: $CUR_BRANCH ✓"
+# [E1b branch guard moved to [0/3] preflight, tl2198 件2/A1] The late copy here
+# (post rsrc + 4 go builds, pkg148-r5 wasted-round 判例) was removed — the guard
+# now runs in seconds at the very top of the script. One guard, one location.
+
+# ── [1.55/3] bridge freshness: conditional wailsjs regen (tl2198 件1/A3) ──
+# wailsjs bindings are gitignored generated artifacts, so a reused wt silently
+# carries the previous package's bindings (pkg148-r6/r7, pkg149-r11 判例:
+# bridge-signatures stayed red until a manual `wails generate module`; CI
+# regenerates before every frontend build — ci.yml "Build frontend" — but the
+# local chain never did). Check first (seconds); on drift/missing regenerate
+# with the wails CLI and re-check. A failure AFTER regen is a real contract
+# mismatch (e.g. models.ts namespace registry并账, pkg148-r7 判例 — deliberately
+# manual so intentional API-face changes cannot be silently absorbed) and still
+# fails the build, just later and with a precise message.
+WAILS_BIN="${REASONIX_WAILS_BIN:-}"
+[ -n "$WAILS_BIN" ] || WAILS_BIN="$(command -v wails 2>/dev/null || true)"
+# pkg149-r11 判例: the wails CLI is frequently absent from PATH — fall back to
+# the machine-local GOPATH install (full path) before giving up.
+[ -n "$WAILS_BIN" ] || WAILS_BIN="C:/Users/yinji/go/bin/wails.exe"
+[ -x "$WAILS_BIN" ] || { echo "FATAL(A3): wails CLI not found (tried PATH + C:/Users/yinji/go/bin/wails.exe; set REASONIX_WAILS_BIN to override)"; exit 1; }
+echo "==> [1.55/3] bridge freshness check (tl2198 A3)"
+if node "$ROOT/scripts/check-bridge-signatures.mjs" "$ROOT"; then
+	echo "    bridge signatures already fresh — regen skipped"
+else
+	echo "    bridge drift/missing detected -> regenerating wailsjs ($WAILS_BIN generate module)"
+	( cd "$ROOT/desktop" && "$WAILS_BIN" generate module ) || { echo "FATAL(A3): wails generate module failed — refusing to build on stale wailsjs (pkg149-r11 判例)"; exit 1; }
+	node "$ROOT/scripts/check-bridge-signatures.mjs" "$ROOT" || { echo "FATAL(A3): bridge drift persists after regen — real contract mismatch (e.g. models.ts namespace registry并账, pkg148-r7 判例; fix manually, do not auto-edit the registry)"; exit 1; }
+	echo "    wailsjs regenerated + bridge signatures re-checked OK"
+fi
 
 # [E1 guard v2, 2026-09-24] wails swallows frontend:build failures (1255 shipped a
 # stale dist when pnpm failed under a broken node_modules). Run the frontend build

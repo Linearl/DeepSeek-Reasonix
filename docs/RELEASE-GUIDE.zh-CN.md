@@ -76,3 +76,36 @@
   → push（40808代理）→ tag desktop-v<版本> → unset GITHUB_TOKEN → gh workflow run（-R）
   → discussion #95 / issue 公告 / 出包台账 / 双 workflow success 核验
 ```
+
+## 四、内部过程包出包链与合并点门禁（tl2198，20261212）
+
+过程包（内部验证）走 `scripts/build-local-installer.sh`（非阶段 2 的 desktop-build.sh），
+门序与操作如下（判例=包148/149/150 三包 21 轮复盘，见 tl2194 调研报告）：
+
+1. **[0/3] preflight（秒级四件套，tl2198 A1）**：分支=main-v2-stable（E1b，1458 判例）；
+   工作树干净（未提交 WIP 会被静默打进包，pkg148-r1 判例；白名单=dist/.gitkeep 受控翻动，
+   untracked 只警告）；notes 在本 checkout（pkg149-wtf 判例）且是最新**日期形**包 notes
+   （沿用上一包命令模板判例 pkg149-I2）。显式越线旗标：`--allow-dirty` / `--allow-stale-notes`。
+2. **fork-integrity（tl1819）** → **ancestry（tl1760；`--verify-notes`+`--verify-baseline` 时启用）**。
+3. **[1.55/3] 桥签名新鲜度（tl2198 A3）**：检出漂移/缺失 → 自动 `wails generate module`
+   （wails CLI 解析序=REASONIX_WAILS_BIN→PATH→GOPATH 全路径）→ 重检；regen 后仍红=
+   真契约失配（models.ts 注册表并账人工，pkg148-r7 判例）。
+4. rsrc+4 helper go build → E1 前端 fail-closed（15 并行门+tsc+vite+bundle）→ wails build -nsis。
+5. **claims 定稿预检（tl2198 A2）——在写 notes 的时点跑，不等 build 轮次**：
+   ```bash
+   # 草稿（滚合 merge「滚合 fix-<号>:」标题族 ∪ FF 本地支，非 tl 号随件支人工补）
+   node scripts/gen-release-claims.mjs gen --baseline <上一包构建点> --repo .
+   # 定稿预检（MISSING 漏滚 / EMPTY 虚胖 / ERROR 笔误，任一非 OK 即 exit 2）
+   node scripts/gen-release-claims.mjs check --notes release-notes/FORK-<版本>.md \
+        --baseline <上一包构建点> --repo .
+   ```
+6. **合并点门禁一条命令（tl2198 A5）——任何 merge 之后跑（含补滚、含他人 WIP 合入）**：
+   ```bash
+   bash scripts/merge-point-gate.sh [<range>]   # range 默认 HEAD~1..HEAD
+   ```
+   清单=fork-integrity（锚漂移）+ tsc-test-gate（TS 基线外）+ class-contract + display-consistency
+   + bridge-signatures（diff 触及绑定面先自动 regen 再检）+ 受影响面提示（锚触碰/测试面 harness，
+   提示级永不失败）。pkg148-r6/r7 判例=这些面漏跑就全部漏到 build 轮次里炸。
+7. **拦截日志自动归档（tl2198 件5）**：每轮 build 全量 tee 到
+   `<workspace>/docs/reasonix/build-logs/<版本>/r<N>-<HHMMSS>.log`（轮次自动递增；轮转策略见
+   脚本头注释与交付报告）——包149 r2~r9 八轮明细未留档的教训，判例复盘不再靠文件名考古。
