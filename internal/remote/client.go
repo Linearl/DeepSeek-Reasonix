@@ -667,6 +667,7 @@ func (c *Client) healthySessionMinOrDefault() time.Duration {
 // surfacing the stop to the user; auth/host-key failures still stop on the
 // first occurrence.
 const initialDialAttempts = 3
+
 func (c *Client) watch(ctx context.Context, cl *ssh.Client) (watchReason, error) {
 	// Drain any poke left over from a previous generation: a stale-SFTP poke
 	// sent while the supervisor was mid-redial must never kill the fresh
