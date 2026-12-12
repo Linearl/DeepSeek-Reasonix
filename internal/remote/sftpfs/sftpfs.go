@@ -12,6 +12,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -30,8 +31,44 @@ import (
 // EOF" at elapsed_ms=0). Callers use it to decide that the connection must
 // be rebuilt and the operation retried on a fresh session, rather than
 // surfacing the stale-session error to the user.
+//
+// Send-time failures are normalized into this family by normalizeConnLost
+// (applied at the run boundary), so every error an op returns classifies
+// through this predicate.
 func IsConnLost(err error) bool {
 	return err != nil && errors.Is(err, sftp.ErrSSHFxConnectionLost)
+}
+
+// sendPacketFailureMark matches pkg/sftp's send-time failure wrappers
+// (packet.go: "failed to send packet: %w" / "failed to send packet payload:
+// %w"). These wrap the raw channel-write error WITHOUT the
+// ErrSSHFxConnectionLost sentinel.
+const sendPacketFailureMark = "failed to send packet"
+
+// normalizeConnLost folds pkg/sftp send-time failures into the
+// connection-lost family while preserving the original error chain.
+//
+// Mechanism (pkg/sftp v1.13.13 conn.go dispatchRequest): a request first
+// registers in-flight via putChannel (which returns the cached family error
+// only after the recv loop's broadcastErr ran), then writes the packet to
+// the SSH channel. In the window between the server closing the channel and
+// the client recv loop broadcasting — sub-millisecond, but the first request
+// after a subsystem kill can land in it when the recv goroutine is scheduled
+// late — the write fails and the RAW error ("failed to send packet: EOF",
+// packet.go:351) is delivered, escaping the family classification. Every
+// cause of a send failure is a broken channel or transport, so both mean the
+// connection must be rebuilt: classify as the family (tl2188r2: the heal
+// path and the tl2167 failure-log vocabulary then treat the first-op-after-
+// kill form exactly like the cached form instead of surfacing a bare
+// "failed to send packet: EOF" that no consumer could act on).
+func normalizeConnLost(err error) error {
+	if err == nil || IsConnLost(err) {
+		return err
+	}
+	if strings.Contains(err.Error(), sendPacketFailureMark) {
+		return fmt.Errorf("%w: %w", sftp.ErrSSHFxConnectionLost, err)
+	}
+	return err
 }
 
 // FS wraps an SFTP client bound to one SSH connection.
@@ -87,12 +124,20 @@ func run[T any](ctx context.Context, op func() (T, error)) (T, error) {
 		var zero T
 		return zero, ctx.Err()
 	case r := <-ch:
-		return r.val, r.err
+		return r.val, normalizeConnLost(r.err)
 	}
 }
 
 // List returns dir entries. "~" and "~/..." resolve from the SFTP session's
 // canonical starting directory because the protocol does not expand tildes.
+//
+// tl2188r2: the listing runs through pkg/sftp's context-aware ReadDir, so a
+// canceled caller (frontend navigation away, tab close) aborts the server-side
+// readdir loop and frees the remote handle instead of leaving the transfer
+// running to completion in the background. Large directories were the shape
+// in production where the NAS killed the SFTP subsystem mid-transfer
+// (tl2188); honoring cancellation shortens the exposure window but does not
+// change the failure handling (WithSFTP heals it either way).
 func (f *FS) List(ctx context.Context, dir string) ([]Entry, error) {
 	return run(ctx, func() ([]Entry, error) {
 		if dir == "~" || strings.HasPrefix(dir, "~/") {
@@ -102,7 +147,7 @@ func (f *FS) List(ctx context.Context, dir string) ([]Entry, error) {
 			}
 			dir = path.Join(home, strings.TrimPrefix(strings.TrimPrefix(dir, "~"), "/"))
 		}
-		infos, err := f.client.ReadDir(dir)
+		infos, err := f.client.ReadDirContext(ctx, dir)
 		if err != nil {
 			return nil, err
 		}

@@ -71,6 +71,10 @@ type Client struct {
 	hopAuths    map[string]*AuthOptions // fallback auth cache, keyed by user+addr
 	hopRawAuths map[string]*AuthOptions // configured auth by alias; aliases may share an endpoint
 
+	// healthySessionMinOverride lets tests shorten the backoff-reset session
+	// threshold; 0 uses healthySessionMin.
+	healthySessionMinOverride time.Duration
+
 	// lostPoke carries stale-session reports (WithSFTP) to the watch loop:
 	// a NAS sshd can kill the SFTP subsystem while the transport stays up,
 	// so the supervisor must be told rather than wait for a transport-level
@@ -222,45 +226,107 @@ func (c *Client) SFTP() (*sftpfs.FS, error) {
 // "disconnect and reconnect" guidance) instead of a hanging UI.
 const staleRetryWindow = 10 * time.Second
 
+// sftpProbeTimeout bounds the pre-reuse liveness probe (tl2188r2). A healthy
+// LAN NAS answers RealPath in single-digit milliseconds; 3s means the session
+// is wedged even though the transport passes traffic, and must be rebuilt
+// rather than handed to the op.
+const sftpProbeTimeout = 3 * time.Second
+
+// maxStaleHealRounds bounds how many forced reconnects a single WithSFTP call
+// may drive (tl2188r2). Production (18:27:45 desktop.log) showed the NAS
+// killing even fresh SFTP sessions — 322ms / 685ms after restore — so the R1
+// single retry could land on an already-dead generation. Two heal rounds ride
+// out consecutive fresh-connection deaths inside the same bounded window.
+const maxStaleHealRounds = 2
+
 // WithSFTP runs fn with the shared SFTP handle and heals the stale-session
 // failure mode (tl2188): a NAS sshd can kill the SFTP subsystem while the
 // SSH transport stays up, after which pkg/sftp fails every later request
 // instantly with its connection-lost family (production shape: "connection
-// lost: EOF" at elapsed_ms=0, repeating until a manual reconnect). On that
-// error class WithSFTP pokes the supervisor to redial immediately — no
-// waiting for a transport-level signal or keepalive tick that never fires in
-// this mode — waits bounded for the restored connection, and retries fn once
-// against a fresh handle. The caller sees one error at most; every step of
-// the recovery lands in the log stream (stale detection Warn, supervisor's
-// connection lost / reconnecting / restored, recovery Info).
+// lost: EOF" at elapsed_ms=0, repeating until a manual reconnect).
+//
+// tl2188r2 adds two layers on top of the R1 heal:
+//   - a liveness probe (RealPath ".") runs against the cached handle before
+//     every op, so a poisoned session is detected by the probe instead of by
+//     a failed user op — the fn body runs once against a healthy handle
+//     instead of failing first;
+//   - the heal retries up to maxStaleHealRounds times within the bounded
+//     window, riding out servers that kill freshly-established sessions.
+//
+// On the connection-lost class WithSFTP pokes the supervisor to redial
+// immediately (tl2188r2: poke-driven redials skip the reconnect backoff),
+// waits bounded for the restored connection, and retries against a fresh
+// handle. The caller sees one error at most; every step of the recovery
+// lands in the log stream (stale detection Warn, supervisor's connection
+// lost / reconnecting / restored, recovery Info).
 func (c *Client) WithSFTP(ctx context.Context, fn func(*sftpfs.FS) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	fs, err := c.SFTP()
 	if err != nil {
 		return err
 	}
-	opErr := fn(fs)
-	if !sftpfs.IsConnLost(opErr) {
-		return opErr
+	firstErr := c.probeStale(ctx, fs)
+	if firstErr == nil {
+		firstErr = fn(fs)
+		if !sftpfs.IsConnLost(firstErr) {
+			return firstErr
+		}
 	}
 	healStart := c.clock.Now()
-	c.invalidateConn(opErr)
-	if !c.awaitConnected(ctx, c.staleRetryWindowOrDefault()) {
-		return opErr
+	deadline := healStart.Add(c.staleRetryWindowOrDefault())
+	lastErr := firstErr
+	for range maxStaleHealRounds {
+		c.invalidateConn(lastErr)
+		remaining := deadline.Sub(c.clock.Now())
+		if remaining <= 0 {
+			break
+		}
+		if !c.awaitConnected(ctx, remaining) {
+			break
+		}
+		fresh, ferr := c.SFTP()
+		if ferr != nil {
+			break // surface the original op error, not the fetch race
+		}
+		retryErr := fn(fresh)
+		if retryErr == nil {
+			c.logRemote(slog.LevelInfo, "remote: sftp op recovered after reconnect",
+				"stale_wait_ms", c.clock.Now().Sub(healStart).Milliseconds(), "first_error", remoteErrString(firstErr))
+			return nil
+		}
+		lastErr = retryErr
+		if !sftpfs.IsConnLost(retryErr) {
+			break
+		}
 	}
-	fresh, ferr := c.SFTP()
-	if ferr != nil {
-		return opErr // surface the original op error, not the fetch race
+	c.logRemote(slog.LevelWarn, "remote: sftp op retry failed after reconnect",
+		"stale_wait_ms", c.clock.Now().Sub(healStart).Milliseconds(), "first_error", remoteErrString(firstErr), "error", lastErr.Error())
+	return lastErr
+}
+
+// probeStale runs one minimal request against the shared handle before the
+// op (tl2188r2 复用前活性探针). It reports an error only on definite
+// session-death signals: the connection-lost family (instant — pkg/sftp
+// caches the broadcast) or a probe timeout on a still-live context (wedged
+// session). Any other error is inconclusive — the op itself will classify it
+// through the same heal path — so a probe never triggers a reconnect the
+// connection state does not justify.
+func (c *Client) probeStale(ctx context.Context, fs *sftpfs.FS) error {
+	pctx, cancel := context.WithTimeout(ctx, sftpProbeTimeout)
+	defer cancel()
+	_, perr := fs.RealPath(pctx, ".")
+	if perr == nil {
+		return nil
 	}
-	retryErr := fn(fresh)
-	waited := c.clock.Now().Sub(healStart)
-	if retryErr == nil {
-		c.logRemote(slog.LevelInfo, "remote: sftp op recovered after reconnect",
-			"stale_wait_ms", waited.Milliseconds(), "first_error", remoteErrString(opErr))
-	} else {
-		c.logRemote(slog.LevelWarn, "remote: sftp op retry failed after reconnect",
-			"stale_wait_ms", waited.Milliseconds(), "first_error", remoteErrString(opErr), "error", retryErr.Error())
+	if sftpfs.IsConnLost(perr) {
+		return perr
 	}
-	return retryErr
+	if ctx.Err() == nil && errors.Is(perr, context.DeadlineExceeded) {
+		return perr
+	}
+	return nil
 }
 
 // staleRetryWindowOrDefault allows tests to shorten the bounded wait; the
@@ -477,8 +543,22 @@ func (c *Client) supervise(ctx context.Context, firstResult chan<- error) {
 				return
 			}
 			if !firstDone {
-				// The very first connect failed on a transient error; report it
-				// so callers get immediate feedback instead of a silent retry.
+				// tl2188r2: a transient first-dial failure (production shape:
+				// handshake EOF 45ms in, 18:27:15 desktop.log) gets a couple of
+				// quick retries before the stop — the user would otherwise have
+				// to manually reconnect for a blip the NAS side recovers from
+				// instantly. Auth/host-key failures never reach this branch.
+				if attempt < initialDialAttempts-1 {
+					c.logRemote(slog.LevelWarn, "remote: initial dial failed, retrying (transient)", "attempt", attempt, "elapsed_ms", elapsed.Milliseconds(), "error", err.Error())
+					attempt++
+					if !c.sleepBackoff(ctx, attempt) {
+						c.publish(StatusStopped, attempt, ctx.Err())
+						return
+					}
+					continue
+				}
+				// Retries exhausted: report it so callers get immediate
+				// feedback instead of a silent retry loop.
 				c.logRemote(slog.LevelWarn, "remote: initial dial failed, stopping", "attempt", attempt, "elapsed_ms", elapsed.Milliseconds(), "error", err.Error())
 				c.publish(StatusStopped, attempt, err)
 				sendFirst(err)
@@ -516,9 +596,22 @@ func (c *Client) supervise(ctx context.Context, firstResult chan<- error) {
 			c.publish(StatusStopped, attempt, ctx.Err())
 			return
 		}
-		// Connection dropped: reconnect with backoff.
+		// Connection dropped: reconnect. tl2188r2: a session that lived
+		// healthily resets the consecutive-failure counter so the backoff
+		// ceiling reflects the current network, not the whole day's history.
+		if c.clock.Now().Sub(sessionStart) >= c.healthySessionMinOrDefault() {
+			attempt = 0
+		}
 		c.logRemote(slog.LevelWarn, "remote: connection lost", "session_elapsed_ms", c.clock.Now().Sub(sessionStart).Milliseconds(), "error", remoteErrString(lostErr))
 		attempt++
+		if reason == watchPoked {
+			// tl2188r2: a stale-session poke means the transport is healthy
+			// (only the SFTP subsystem died) and an op is actively waiting on
+			// this reconnect — redial now instead of riding out a backoff
+			// ceiling that production showed exceeding WithSFTP's bounded
+			// wait (the 19:02-19:07 error cards).
+			continue
+		}
 		if !c.sleepBackoff(ctx, attempt) {
 			c.publish(StatusStopped, attempt, ctx.Err())
 			return
@@ -539,13 +632,42 @@ type watchReason int
 const (
 	watchConnLost watchReason = iota
 	watchClosed
+	// watchPoked: the supervisor was torn down by a stale-session poke
+	// (tl2188), not by a transport-level drop. The transport in this mode is
+	// healthy — the NAS killed only the SFTP subsystem — so tl2188r2 skips
+	// the crash-loop backoff and redials immediately: an op layer is actively
+	// waiting on this reconnect, and production (19:02-19:07 logs) showed the
+	// exponential backoff (attempt 5-8 -> 15-60s ceilings) exceeding
+	// WithSFTP's 10s bounded wait, turning every heal into a user-visible
+	// error card.
+	watchPoked
 )
 
-// watch runs the keepalive loop and returns when the connection dies, a
-// stale-session poke arrives (tl2188: the SFTP subsystem died while the
-// transport stayed up), or ctx ends. The error carries the transport-level
-// disconnect reason (EOF, reset, keepalive timeouts) for the supervisor's
-// log line.
+// healthySessionMin is the session age above which the reconnect attempt
+// counter resets before growing the backoff ceiling (tl2188r2). The counter
+// used to be monotonic for the Client's lifetime, so after a day of flapping
+// every redial drew from the max (60s) ceiling even after minutes-long
+// healthy sessions; production showed poke-driven reconnects stuck 14-58s in
+// that backoff. Standard consecutive-failure semantics: a session that lived
+// healthily proves the path works and the count starts over.
+const healthySessionMin = time.Minute
+
+// healthySessionMinOrDefault allows tests to shorten the reset threshold.
+func (c *Client) healthySessionMinOrDefault() time.Duration {
+	if c.healthySessionMinOverride > 0 {
+		return c.healthySessionMinOverride
+	}
+	return healthySessionMin
+}
+
+// initialDialAttempts bounds the transient-retry loop for the very first
+// dial (tl2188r2): production (18:27:15) saw the initial handshake die with
+// EOF 45ms in and the supervisor stop, requiring a manual reconnect. A
+// transient handshake EOF/reset is worth a couple of quick retries before
+// surfacing the stop to the user; auth/host-key failures still stop on the
+// first occurrence.
+const initialDialAttempts = 3
+
 func (c *Client) watch(ctx context.Context, cl *ssh.Client) (watchReason, error) {
 	// Drain any poke left over from a previous generation: a stale-SFTP poke
 	// sent while the supervisor was mid-redial must never kill the fresh
@@ -576,7 +698,7 @@ func (c *Client) watch(ctx context.Context, cl *ssh.Client) (watchReason, error)
 			}
 			return watchConnLost, lostErr
 		case pokeErr := <-c.lostPoke:
-			return watchConnLost, pokeErr
+			return watchPoked, pokeErr
 		case <-tick:
 			if c.keepaliveOK(cl) {
 				misses = 0
