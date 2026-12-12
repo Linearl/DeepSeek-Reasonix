@@ -450,10 +450,15 @@ export function historyNoticeItems(m: HistoryMessage, id: string): Item[] {
   if (quietTranscriptNoticeKey(text, m.code)) return [];
   const detail = m.detail?.trim();
   const inlineAction = inlineActionForCode(m.code);
-  // 任务998：notice 行补时间——后端 steer 行不带 createdAt（historySteerRows
-  // 零值），steer/未应用引导/未带时间的历史行统一打重建时刻，让三档契约
-  // 有锚点；带 createdAt 的历史行保留原始时间（跨天/跨年才显示日期）。
+  // 任务998：notice 行补时间。tl2146 r2 返修（用户 20261211 报障：历史告警卡
+  // 时间全=加载时刻）：「未带时间的历史行统一打重建时刻」这条兜底用渲染时刻
+  // 冒充事件时刻——重载/切 tab 后历史卡时间全部漂成「刚才」，正是 tl2146
+  // 要修的病。改为与 live 通道 appendNoticeItem 同款形态：后端带 createdAt
+  // （steer 行等）保留原始时间；缺字段的历史行降级不显示（CardTime 对
+  // undefined 返回 null），绝不用当前时刻冒充历史时刻。Go 侧
+  // history_notice_rows / history_row_convert 随件把有真实时刻的行
+  // （host guidance / decision receipt / interrupted turn）透传上来。
   return [{ kind: "notice", id, level: m.level === "warn" ? "warn" : "info", text,
     ...(detail ? { detail } : {}), ...(m.decisionReceipt ? { decisionReceipt: m.decisionReceipt } : {}),
-    ...(inlineAction ? { action: inlineAction } : {}), createdAt: m.createdAt ?? Date.now() }];
+    ...(inlineAction ? { action: inlineAction } : {}), ...(m.createdAt ? { createdAt: m.createdAt } : {}) }];
 }

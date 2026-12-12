@@ -40,13 +40,17 @@ func HostGuidanceRows(m provider.Message) ([]tabcore.HistoryMessage, bool) {
 	// summary block — quoting it would leak both; the marker row keeps the
 	// auto turn visible and attributable (自动轮的视觉区分).
 	if control.IsBackgroundJobWakeTurnContent(m.Content) {
-		return []tabcore.HistoryMessage{{Role: "notice", Content: "↪ " + control.BackgroundWakeTurnMarker}}, true
+		// tl2146 r2: 透传记录自带的墙钟锚（host 消息与 user 消息同一 run_loop
+		// userCreatedAt 写入路径）。零值维持 0——wire omitempty 省略，前端降级
+		// 不显示；前端已随件撤掉「重建时刻」兜底（tl2146 用户报障病根），这里
+		// 只补有真实时刻的数据半边，持久化与投影零变化。
+		return []tabcore.HistoryMessage{{Role: "notice", Content: "↪ " + control.BackgroundWakeTurnMarker, CreatedAt: m.CreatedAt}}, true
 	}
 	text := strings.TrimSpace(agent.StripTransientUserBlocks(m.Content))
 	if text == "" {
 		return nil, false
 	}
-	return []tabcore.HistoryMessage{{Role: "notice", Content: "↪ " + text}}, true
+	return []tabcore.HistoryMessage{{Role: "notice", Content: "↪ " + text, CreatedAt: m.CreatedAt}}, true
 }
 
 // SteerRows converts a mid-turn steer message into its replay notice row
@@ -78,7 +82,8 @@ func SteerRows(m provider.Message, unapplied bool) ([]tabcore.HistoryMessage, bo
 			CreatedAt: m.CreatedAt,
 		}}, true
 	}
-	// 任务998：steer 行带 CreatedAt（后端不带则前端退化为重建时刻）。
+	// 任务998：steer 行带 CreatedAt（tl2146 r2 起前端不再兜底重建时刻——缺
+	// 字段降级不显示，带字段的行显示真实时刻）。
 	return []tabcore.HistoryMessage{{Role: "notice", Content: "↪ " + text, CreatedAt: m.CreatedAt}}, true
 }
 
@@ -102,17 +107,20 @@ func LocalOnlyRows(m provider.Message) ([]tabcore.HistoryMessage, bool) {
 	// the pause read as the wrong row and drop it. A paused read cannot have
 	// executed display calls, so the calls stay swallowed there (status quo).
 	if m.ReadPause != nil {
+		// tl2146 r2: 各 LocalOnly notice 行透传 m.CreatedAt——恢复记录多数为
+		// 本地构造（CreatedAt 零值→omitempty→前端降级不显示），有值的行
+		// （持久化恢复链）显示真实时刻。零持久化影响。
 		if len(rows) > 0 {
-			return append(rows, tabcore.HistoryMessage{Role: "notice", Code: event.TurnOutcomeIncompleteRead, Level: "info", ReadPause: m.ReadPause}), true
+			return append(rows, tabcore.HistoryMessage{Role: "notice", Code: event.TurnOutcomeIncompleteRead, Level: "info", ReadPause: m.ReadPause, CreatedAt: m.CreatedAt}), true
 		}
-		return []tabcore.HistoryMessage{{Role: "notice", Code: event.TurnOutcomeIncompleteRead, Level: "info", ReadPause: m.ReadPause}}, true
+		return []tabcore.HistoryMessage{{Role: "notice", Code: event.TurnOutcomeIncompleteRead, Level: "info", ReadPause: m.ReadPause, CreatedAt: m.CreatedAt}}, true
 	}
 	if m.ReadCompletion != nil {
-		return append(rows, tabcore.HistoryMessage{Role: "notice", Code: "read_completion", Level: "info", Content: "Partial read coverage was accepted for this turn.", Detail: formatReadCompletionDetail(m.ReadCompletion), ReadCompletion: m.ReadCompletion}), true
+		return append(rows, tabcore.HistoryMessage{Role: "notice", Code: "read_completion", Level: "info", Content: "Partial read coverage was accepted for this turn.", Detail: formatReadCompletionDetail(m.ReadCompletion), ReadCompletion: m.ReadCompletion, CreatedAt: m.CreatedAt}), true
 	}
 	if len(m.ProtocolRecovery) > 0 {
 		if r, ok := provider.DecodeProtocolRecovery(m.ProtocolRecovery); ok && r.State == "pending" {
-			return append(rows, tabcore.HistoryMessage{Role: "notice", Code: "protocol_recovery", Level: "info", Pending: true, ProtocolRecovery: &provider.ProtocolRecoveryAction{ID: r.ID}}), true
+			return append(rows, tabcore.HistoryMessage{Role: "notice", Code: "protocol_recovery", Level: "info", Pending: true, ProtocolRecovery: &provider.ProtocolRecoveryAction{ID: r.ID}, CreatedAt: m.CreatedAt}), true
 		}
 		return rows, len(rows) > 0
 	}
@@ -124,6 +132,7 @@ func LocalOnlyRows(m provider.Message) ([]tabcore.HistoryMessage, bool) {
 				Attempts: 1,
 				Missing:  append([]string(nil), recovery.Missing...),
 			},
+			CreatedAt: m.CreatedAt,
 		}), true
 	}
 	if steerRows, handled := SteerRows(m, true); handled {
@@ -166,8 +175,11 @@ func formatReadCompletionDetail(r *provider.ReadCompletion) string {
 }
 
 // InterruptedTurnNotice builds the interrupted-turn notice row
-// (ex root interruptedTurnHistoryNotice).
-func InterruptedTurnNotice(recovery *provider.InterruptedTurnRecovery) tabcore.HistoryMessage {
+// (ex root interruptedTurnHistoryNotice). createdAt is the carrier message's
+// wall-clock anchor (tl2146 r2): persisted recovery records carry the real
+// turn time; zero degrades to "no time row" on the frontend (omitempty),
+// never a rebuilt-now stamp.
+func InterruptedTurnNotice(recovery *provider.InterruptedTurnRecovery, createdAt int64) tabcore.HistoryMessage {
 	if recovery != nil && recovery.TerminalStatus == "failed" {
 		diagnostic := recovery.FailureDiagnostic
 		message := "The provider request failed. Check the connection settings and try again."
@@ -192,10 +204,11 @@ func InterruptedTurnNotice(recovery *provider.InterruptedTurnRecovery) tabcore.H
 				message = label + ": " + message
 			}
 		}
-		return tabcore.HistoryMessage{Role: "notice", Level: "warn", Code: event.NoticeCodeProviderRequestFailed, Content: message, Detail: detail, Diagnostic: diagnostic}
+		return tabcore.HistoryMessage{Role: "notice", Level: "warn", Code: event.NoticeCodeProviderRequestFailed, Content: message, Detail: detail, Diagnostic: diagnostic, CreatedAt: createdAt}
 	}
 	return tabcore.HistoryMessage{
 		Role: "notice", Level: "info", Code: event.NoticeCodeCancelledTurn,
 		Content: "This turn was interrupted. Partial output is kept for reference; only completed tool pairs and a bounded recovery summary enter the next model turn. Inspect the workspace before continuing or reverting changes.",
+		CreatedAt: createdAt,
 	}
 }

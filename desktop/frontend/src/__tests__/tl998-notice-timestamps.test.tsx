@@ -185,11 +185,16 @@ const at = (y: number, m: number, d: number, hh: number, mm: number): number => 
 }
 
 // ── ③ 格式层：三个卡片面共用同一三档函数（源码钉住，避免面间漂移） ────────
+// tl2146 r2 随件收口：CardTime 已平移成独立模块（tl2151，TranscriptCards 原位
+// re-export），三档函数真源随之迁到 CardTime.tsx——基线上本断言因钉旧文件
+// 而预存红（非产品回归），断言随真源换代。
 {
   const here = dirname(fileURLToPath(import.meta.url));
   const read = (rel: string) => readFileSync(resolve(here, rel), "utf8");
-  ok(read("../components/TranscriptCards.tsx").includes("formatMessageTimestamp(sentAt, new Date(now), getLocale())"),
-    "TranscriptCards（steer/notice 卡）走共享三档函数");
+  ok(read("../components/CardTime.tsx").includes("formatMessageTimestamp(sentAt, new Date(now), getLocale())"),
+    "CardTime（steer/notice 卡时间真源）走共享三档函数");
+  ok(read("../components/TranscriptCards.tsx").includes('export { CardTime }'),
+    "TranscriptCards（steer/notice 卡）re-export 同一 CardTime");
   ok(read("../components/ComposerGuidanceShelf.tsx").includes("formatMessageTimestamp(sentAt, new Date(now), getLocale())"),
     "ComposerGuidanceShelf（队列行）走共享三档函数");
 }

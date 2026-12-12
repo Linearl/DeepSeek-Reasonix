@@ -66,7 +66,7 @@ func historyLocalOnlyRows(m provider.Message) ([]HistoryMessage, bool) {
 }
 
 func interruptedTurnHistoryNotice(recovery *provider.InterruptedTurnRecovery) HistoryMessage {
-	return dhist.InterruptedTurnNotice(recovery)
+	return dhist.InterruptedTurnNotice(recovery, 0)
 }
 
 func historyReplayUserContent(content string) string {
