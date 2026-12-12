@@ -135,7 +135,11 @@ func TestArgumentRecoveryProxyLayers(t *testing.T) {
 		{"outer wrapper", `{"arguments":{"action":"call","capability_id":"tool:bash","arguments":{"command":"pwd"}}}`, "parameters for use_capability directly at the root", true},
 		{"missing action", `{}`, "required properties: action", true},
 		{"action type", `{"action":123}`, "expected string", true},
-		{"invalid limit", `{"action":"search","query":"bash","limit":10}`, "argument validation failed", true},
+		// tl2179 made the schema permanently v2: the limit facet is the union
+		// bound (max 50, list's page size), so a search limit above 8 passes
+		// schema validation and is rejected by the runtime per-action bound as
+		// a plain input error — not the argument_validation class.
+		{"invalid limit", `{"action":"search","query":"bash","limit":10}`, "limit must be between 1 and 8 when provided", false},
 		{"missing target", `{"action":"call"}`, "capability_id is required", false},
 		{"missing query", `{"action":"search"}`, "query is required", false},
 		{"missing inspect target", `{"action":"inspect"}`, "capability_id is required", false},

@@ -162,10 +162,13 @@ func (t *UseCapabilityTool) renderGroupRows() []groupRow {
 	return rows
 }
 
-// inspectGroupCard renders the L2 group card for action=inspect
-// capability_id=tool:group/<key>: three sections — 场景、成员表（id + 摘要）、
-// 照抄调用示例. Member rows reuse the 240B search truncation so one card
-// cannot blow the 16KB inspect budget.
+// inspectGroupCard renders the group card for action=inspect
+// capability_id=tool:group/<key> — since tl2179 (开关退役) the single group
+// renderer, reached through the resolveDiscovery intercept for every catalog
+// group id: 场景一句话、在场成员表（id + 摘要）、照抄调用示例. Members that
+// do not resolve in the current catalog are left out of the table entirely
+// (anti-ghost: absent, not flagged). Member rows reuse the 240B search
+// truncation so one card cannot blow the 16KB inspect budget.
 func (t *UseCapabilityTool) inspectGroupCard(group capabilityGroup) (string, error) {
 	members := t.groupPresentMembers(group)
 	memberRows := make([]map[string]any, 0, len(members))
