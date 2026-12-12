@@ -140,6 +140,32 @@ CUR_BRANCH="$(git -C "$ROOT" branch --show-current 2>/dev/null || echo unknown)"
 [ "$CUR_BRANCH" = "main-v2-stable" ] || { echo "FATAL: checkout is '$CUR_BRANCH', must be main-v2-stable (E1b, post-merge A ruling)"; exit 1; }
 echo "==> [1.5/3] branch guard: $CUR_BRANCH ✓"
 
+# ── [1.55/3] bridge freshness: conditional wailsjs regen (tl2198 件1/A3) ──
+# wailsjs bindings are gitignored generated artifacts, so a reused wt silently
+# carries the previous package's bindings (pkg148-r6/r7, pkg149-r11 判例:
+# bridge-signatures stayed red until a manual `wails generate module`; CI
+# regenerates before every frontend build — ci.yml "Build frontend" — but the
+# local chain never did). Check first (seconds); on drift/missing regenerate
+# with the wails CLI and re-check. A failure AFTER regen is a real contract
+# mismatch (e.g. models.ts namespace registry并账, pkg148-r7 判例 — deliberately
+# manual so intentional API-face changes cannot be silently absorbed) and still
+# fails the build, just later and with a precise message.
+WAILS_BIN="${REASONIX_WAILS_BIN:-}"
+[ -n "$WAILS_BIN" ] || WAILS_BIN="$(command -v wails 2>/dev/null || true)"
+# pkg149-r11 判例: the wails CLI is frequently absent from PATH — fall back to
+# the machine-local GOPATH install (full path) before giving up.
+[ -n "$WAILS_BIN" ] || WAILS_BIN="C:/Users/yinji/go/bin/wails.exe"
+[ -x "$WAILS_BIN" ] || { echo "FATAL(A3): wails CLI not found (tried PATH + C:/Users/yinji/go/bin/wails.exe; set REASONIX_WAILS_BIN to override)"; exit 1; }
+echo "==> [1.55/3] bridge freshness check (tl2198 A3)"
+if node "$ROOT/scripts/check-bridge-signatures.mjs" "$ROOT"; then
+	echo "    bridge signatures already fresh — regen skipped"
+else
+	echo "    bridge drift/missing detected -> regenerating wailsjs ($WAILS_BIN generate module)"
+	( cd "$ROOT/desktop" && "$WAILS_BIN" generate module ) || { echo "FATAL(A3): wails generate module failed — refusing to build on stale wailsjs (pkg149-r11 判例)"; exit 1; }
+	node "$ROOT/scripts/check-bridge-signatures.mjs" "$ROOT" || { echo "FATAL(A3): bridge drift persists after regen — real contract mismatch (e.g. models.ts namespace registry并账, pkg148-r7 判例; fix manually, do not auto-edit the registry)"; exit 1; }
+	echo "    wailsjs regenerated + bridge signatures re-checked OK"
+fi
+
 # [E1 guard v2, 2026-09-24] wails swallows frontend:build failures (1255 shipped a
 # stale dist when pnpm failed under a broken node_modules). Run the frontend build
 # here first and fail closed; wails will run pnpm build again (cwd=frontend is
