@@ -132,6 +132,9 @@ func (c *lifecycleSSHClient) Exec(context.Context, string) (remote.ExecResult, e
 	return remote.ExecResult{}, nil
 }
 func (c *lifecycleSSHClient) SFTP() (*sftpfs.FS, error) { return nil, errors.New("unused") }
+func (c *lifecycleSSHClient) WithSFTP(context.Context, func(*sftpfs.FS) error) error {
+	return errors.New("unused")
+}
 
 func seedLifecycleHost(t *testing.T, hostID string) {
 	t.Helper()

@@ -29,6 +29,10 @@ import (
 type Conn interface {
 	Exec(ctx context.Context, cmd string) (remote.ExecResult, error)
 	SFTP() (*sftpfs.FS, error)
+	// WithSFTP runs fn with the shared SFTP handle, healing the stale-session
+	// failure mode (tl2188): on a pkg/sftp connection-lost error the
+	// connection is rebuilt and fn retried once on the fresh handle.
+	WithSFTP(ctx context.Context, fn func(*sftpfs.FS) error) error
 }
 
 // Install strategies.
@@ -119,13 +123,17 @@ type Result struct {
 // needed. It is also the reconnect path: an existing live process is reused.
 func EnsureServe(ctx context.Context, conn Conn, opts Options) (Result, error) {
 	ensureStart := opts.now()
-	fs, err := conn.SFTP()
-	if err != nil {
-		opts.ensureLog(slog.LevelWarn, "bootstrap: sftp session failed", "elapsed_ms", opts.elapsedMs(ensureStart), "error", remoteErrString(err))
-		return Result{}, err
-	}
-	home, err := fs.RealPath(ctx, "~")
-	if err != nil {
+	// The first SFTP access goes through WithSFTP (tl2188): a stale session
+	// left by a server-side subsystem kill fails the home resolve instantly
+	// ("connection lost: EOF" at elapsed_ms=0); WithSFTP rebuilds the
+	// connection and retries once before this becomes an ensure failure.
+	var fs *sftpfs.FS
+	var home string
+	if err := conn.WithSFTP(ctx, func(f *sftpfs.FS) (err error) {
+		fs = f
+		home, err = f.RealPath(ctx, "~")
+		return err
+	}); err != nil {
 		opts.ensureLog(slog.LevelWarn, "bootstrap: resolve remote home failed", "elapsed_ms", opts.elapsedMs(ensureStart), "error", remoteErrString(err))
 		return Result{}, fmt.Errorf("bootstrap: resolve remote home: %w", err)
 	}

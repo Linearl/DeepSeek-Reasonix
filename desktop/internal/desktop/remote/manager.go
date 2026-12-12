@@ -23,6 +23,7 @@ import (
 	"reasonix/internal/remote"
 	"reasonix/internal/remote/bootstrap"
 	"reasonix/internal/remote/forward"
+	"reasonix/internal/remote/sftpfs"
 )
 // 全部改 Manager；事件经 EventSink 接口回 main（main onStatus 是观测面）。
 
@@ -691,12 +692,15 @@ func (m *Manager) ListDir(Ctx context.Context, hostID, path string) ([]RemoteDir
 		remoteFileOpLog("list_dir", hostID, path, start, err)
 		return nil, err
 	}
-	fsys, err := c.SFTP()
-	if err != nil {
-		remoteFileOpLog("list_dir", hostID, path, start, err)
-		return nil, err
-	}
-	entries, err := fsys.List(Ctx, path)
+	// tl2188: WithSFTP heals the stale-session failure mode — a server-side
+	// SFTP subsystem kill poisons the shared handle ("connection lost: EOF"
+	// at elapsed_ms=0); WithSFTP rebuilds the connection and retries once
+	// before this becomes a user-visible error card.
+	var entries []sftpfs.Entry
+	err = c.WithSFTP(Ctx, func(fsys *sftpfs.FS) (err error) {
+		entries, err = fsys.List(Ctx, path)
+		return err
+	})
 	if err != nil {
 		// tl2167: this is the ReadDir failure behind "加载失败: connection
 		// lost: EOF" — previously silent in desktop.log.
@@ -720,15 +724,26 @@ func (m *Manager) ReadFile(Ctx context.Context, hostID, path string) (RemoteFile
 		remoteFileOpLog("read_file", hostID, path, start, err)
 		return RemoteFilePreview{}, err
 	}
-	fsys, err := c.SFTP()
-	if err != nil {
-		remoteFileOpLog("read_file", hostID, path, start, err)
-		return RemoteFilePreview{}, err
-	}
-	st, err := fsys.Stat(Ctx, path)
+	var prev RemoteFilePreview
+	err = c.WithSFTP(Ctx, func(fsys *sftpfs.FS) error {
+		prev, err = readFilePreview(Ctx, fsys, path)
+		return err
+	})
 	if err != nil {
 		remoteFileOpLog("read_file", hostID, path, start, err)
 		return RemoteFilePreview{Path: path, Err: err.Error()}, nil
+	}
+	return prev, nil
+}
+
+// readFilePreview is one ReadFile attempt: stat + tl2167 media gate + capped
+// read + text pipeline. Errors return through both results so the WithSFTP
+// wrapper (tl2188) can classify stale-session failures and retry the whole
+// attempt; prev.Err carries the same text for the inline preview error card.
+func readFilePreview(ctx context.Context, fsys *sftpfs.FS, path string) (RemoteFilePreview, error) {
+	st, err := fsys.Stat(ctx, path)
+	if err != nil {
+		return RemoteFilePreview{Path: path, Err: err.Error()}, err
 	}
 	// tl2167 explorer media preview: extension allow-list + byte cap + magic
 	// gate (fileops_media_tl2167.go). A renamed binary that fails the magic
@@ -742,10 +757,9 @@ func (m *Manager) ReadFile(Ctx context.Context, hostID, path string) (RemoteFile
 		if st.Size > mediaCap {
 			return RemoteFilePreview{Path: path, Size: st.Size, MtimeUnix: st.ModTime, Binary: true, Kind: kindName, Mime: mime, MediaTooLarge: true}, nil
 		}
-		data, truncated, _, rerr := fsys.ReadFile(Ctx, path, mediaCap)
+		data, truncated, _, rerr := fsys.ReadFile(ctx, path, mediaCap)
 		if rerr != nil {
-			remoteFileOpLog("read_file", hostID, path, start, rerr)
-			return RemoteFilePreview{Path: path, Err: rerr.Error()}, nil
+			return RemoteFilePreview{Path: path, Err: rerr.Error()}, rerr
 		}
 		if truncated {
 			return RemoteFilePreview{Path: path, Size: st.Size, MtimeUnix: st.ModTime, Binary: true, Kind: kindName, Mime: mime, MediaTooLarge: true}, nil
@@ -759,10 +773,9 @@ func (m *Manager) ReadFile(Ctx context.Context, hostID, path string) (RemoteFile
 		// Magic mismatch: fall through to the text pipeline — the file shows
 		// as text/binary like before instead of impersonating an image.
 	}
-	data, truncated, kind, err := fsys.ReadFile(Ctx, path, 0)
+	data, truncated, kind, err := fsys.ReadFile(ctx, path, 0)
 	if err != nil {
-		remoteFileOpLog("read_file", hostID, path, start, err)
-		return RemoteFilePreview{Path: path, Err: err.Error()}, nil
+		return RemoteFilePreview{Path: path, Err: err.Error()}, err
 	}
 	binary := kind != 0 // sftpfs.KindText == 0
 	prev := RemoteFilePreview{
@@ -784,12 +797,11 @@ func (m *Manager) StatPath(Ctx context.Context, hostID, path string) (RemoteFile
 		remoteFileOpLog("stat", hostID, path, start, err)
 		return RemoteFileInfoView{}, err
 	}
-	fsys, err := c.SFTP()
-	if err != nil {
-		remoteFileOpLog("stat", hostID, path, start, err)
-		return RemoteFileInfoView{}, err
-	}
-	st, err := fsys.Stat(Ctx, path)
+	var st sftpfs.Entry
+	err = c.WithSFTP(Ctx, func(fsys *sftpfs.FS) (err error) {
+		st, err = fsys.Stat(Ctx, path)
+		return err
+	})
 	if err != nil {
 		remoteFileOpLog("stat", hostID, path, start, err)
 		return RemoteFileInfoView{}, err
@@ -818,38 +830,37 @@ func (m *Manager) Download(Ctx context.Context, hostID, path, localPath string) 
 		remoteFileOpLog("download", hostID, path, start, err)
 		return err
 	}
-	fsys, err := c.SFTP()
-	if err != nil {
+	if err := c.WithSFTP(Ctx, func(fsys *sftpfs.FS) error {
+		return downloadRemoteFile(Ctx, fsys, path, localPath)
+	}); err != nil {
 		remoteFileOpLog("download", hostID, path, start, err)
 		return err
 	}
-	st, err := fsys.Stat(Ctx, path)
+	return nil
+}
+
+// downloadRemoteFile is one Download attempt; the local file is (re)created
+// per attempt so a WithSFTP retry (tl2188) never appends onto a partial
+// transfer.
+func downloadRemoteFile(ctx context.Context, fsys *sftpfs.FS, path, localPath string) error {
+	st, err := fsys.Stat(ctx, path)
 	if err != nil {
-		remoteFileOpLog("download", hostID, path, start, err)
 		return err
 	}
 	if st.IsDir {
-		err := errRemoteDownloadIsDir
-		remoteFileOpLog("download", hostID, path, start, err)
-		return err
+		return errRemoteDownloadIsDir
 	}
 	f, cerr := os.Create(localPath)
 	if cerr != nil {
-		remoteFileOpLog("download", hostID, path, start, cerr)
 		return cerr
 	}
-	_, derr := fsys.Download(Ctx, path, f)
+	_, derr := fsys.Download(ctx, path, f)
 	closeErr := f.Close()
 	if derr != nil {
 		_ = os.Remove(localPath)
-		remoteFileOpLog("download", hostID, path+" -> "+localPath, start, derr)
 		return derr
 	}
-	if closeErr != nil {
-		remoteFileOpLog("download", hostID, path+" -> "+localPath, start, closeErr)
-		return closeErr
-	}
-	return nil
+	return closeErr
 }
 
 func (m *Manager) WriteFile(Ctx context.Context, hostID, path, body string, expectMtime int64) (RemoteWriteResult, error) {
@@ -859,24 +870,28 @@ func (m *Manager) WriteFile(Ctx context.Context, hostID, path, body string, expe
 		remoteFileOpLog("write_file", hostID, path, start, err)
 		return RemoteWriteResult{}, err
 	}
-	fsys, err := c.SFTP()
+	var res RemoteWriteResult
+	err = c.WithSFTP(Ctx, func(fsys *sftpfs.FS) error {
+		// Optimistic-concurrency check: if the caller passed an expected mtime and
+		// the remote file moved, report a conflict instead of overwriting.
+		if expectMtime > 0 {
+			if st, serr := fsys.Stat(Ctx, path); serr == nil && st.ModTime != expectMtime {
+				res = RemoteWriteResult{Conflict: true}
+				return nil
+			}
+		}
+		if werr := fsys.WriteFileAtomic(Ctx, path, []byte(body), 0o644); werr != nil {
+			return werr
+		}
+		st, _ := fsys.Stat(Ctx, path)
+		res = RemoteWriteResult{OK: true, NewMtimeUnix: st.ModTime}
+		return nil
+	})
 	if err != nil {
 		remoteFileOpLog("write_file", hostID, path, start, err)
 		return RemoteWriteResult{}, err
 	}
-	// Optimistic-concurrency check: if the caller passed an expected mtime and
-	// the remote file moved, report a conflict instead of overwriting.
-	if expectMtime > 0 {
-		if st, serr := fsys.Stat(Ctx, path); serr == nil && st.ModTime != expectMtime {
-			return RemoteWriteResult{Conflict: true}, nil
-		}
-	}
-	if err := fsys.WriteFileAtomic(Ctx, path, []byte(body), 0o644); err != nil {
-		remoteFileOpLog("write_file", hostID, path, start, err)
-		return RemoteWriteResult{}, err
-	}
-	st, _ := fsys.Stat(Ctx, path)
-	return RemoteWriteResult{OK: true, NewMtimeUnix: st.ModTime}, nil
+	return res, nil
 }
 
 func (m *Manager) Mkdir(Ctx context.Context, hostID, path string) error {
@@ -886,12 +901,9 @@ func (m *Manager) Mkdir(Ctx context.Context, hostID, path string) error {
 		remoteFileOpLog("mkdir", hostID, path, start, err)
 		return err
 	}
-	fsys, err := c.SFTP()
-	if err != nil {
-		remoteFileOpLog("mkdir", hostID, path, start, err)
-		return err
-	}
-	if err := fsys.MkdirAll(Ctx, path); err != nil {
+	if err := c.WithSFTP(Ctx, func(fsys *sftpfs.FS) error {
+		return fsys.MkdirAll(Ctx, path)
+	}); err != nil {
 		remoteFileOpLog("mkdir", hostID, path, start, err)
 		return err
 	}
@@ -905,12 +917,9 @@ func (m *Manager) Rename(Ctx context.Context, hostID, oldPath, newPath string) e
 		remoteFileOpLog("rename", hostID, oldPath, start, err)
 		return err
 	}
-	fsys, err := c.SFTP()
-	if err != nil {
-		remoteFileOpLog("rename", hostID, oldPath, start, err)
-		return err
-	}
-	if err := fsys.Rename(Ctx, oldPath, newPath); err != nil {
+	if err := c.WithSFTP(Ctx, func(fsys *sftpfs.FS) error {
+		return fsys.Rename(Ctx, oldPath, newPath)
+	}); err != nil {
 		remoteFileOpLog("rename", hostID, oldPath+" -> "+newPath, start, err)
 		return err
 	}
@@ -924,12 +933,9 @@ func (m *Manager) Delete(Ctx context.Context, hostID, path string, recursive boo
 		remoteFileOpLog("delete", hostID, path, start, err)
 		return err
 	}
-	fsys, err := c.SFTP()
-	if err != nil {
-		remoteFileOpLog("delete", hostID, path, start, err)
-		return err
-	}
-	if err := fsys.Remove(Ctx, path, recursive); err != nil {
+	if err := c.WithSFTP(Ctx, func(fsys *sftpfs.FS) error {
+		return fsys.Remove(Ctx, path, recursive)
+	}); err != nil {
 		remoteFileOpLog("delete", hostID, path, start, err)
 		return err
 	}

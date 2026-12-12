@@ -71,6 +71,16 @@ type Client struct {
 	hopAuths    map[string]*AuthOptions // fallback auth cache, keyed by user+addr
 	hopRawAuths map[string]*AuthOptions // configured auth by alias; aliases may share an endpoint
 
+	// lostPoke carries stale-session reports (WithSFTP) to the watch loop:
+	// a NAS sshd can kill the SFTP subsystem while the transport stays up,
+	// so the supervisor must be told rather than wait for a transport-level
+	// disconnect signal that never comes.
+	lostPoke chan error
+
+	// staleRetryWindow overrides the WithSFTP bounded wait for tests; 0 uses
+	// staleRetryWindow.
+	staleRetryWindow time.Duration
+
 	cancel context.CancelFunc
 	done   chan struct{}
 }
@@ -142,6 +152,7 @@ func New(opts Options) (*Client, error) {
 		hub:         newStatusHub(),
 		status:      StatusIdle,
 		done:        make(chan struct{}),
+		lostPoke:    make(chan error, 1),
 		hopHosts:    map[string]ResolvedHost{},
 		hopAuths:    map[string]*AuthOptions{},
 		hopRawAuths: map[string]*AuthOptions{},
@@ -202,6 +213,127 @@ func (c *Client) SFTP() (*sftpfs.FS, error) {
 	}
 	c.sftp = fsys
 	return c.sftp, nil
+}
+
+// staleRetryWindow bounds how long WithSFTP rides out a forced reconnect
+// before handing the original error back to the caller. Production dials to
+// a LAN NAS complete well inside this; a host that stays down for 10s is a
+// real outage and the user should see the error (plus the existing
+// "disconnect and reconnect" guidance) instead of a hanging UI.
+const staleRetryWindow = 10 * time.Second
+
+// WithSFTP runs fn with the shared SFTP handle and heals the stale-session
+// failure mode (tl2188): a NAS sshd can kill the SFTP subsystem while the
+// SSH transport stays up, after which pkg/sftp fails every later request
+// instantly with its connection-lost family (production shape: "connection
+// lost: EOF" at elapsed_ms=0, repeating until a manual reconnect). On that
+// error class WithSFTP pokes the supervisor to redial immediately — no
+// waiting for a transport-level signal or keepalive tick that never fires in
+// this mode — waits bounded for the restored connection, and retries fn once
+// against a fresh handle. The caller sees one error at most; every step of
+// the recovery lands in the log stream (stale detection Warn, supervisor's
+// connection lost / reconnecting / restored, recovery Info).
+func (c *Client) WithSFTP(ctx context.Context, fn func(*sftpfs.FS) error) error {
+	fs, err := c.SFTP()
+	if err != nil {
+		return err
+	}
+	opErr := fn(fs)
+	if !sftpfs.IsConnLost(opErr) {
+		return opErr
+	}
+	healStart := c.clock.Now()
+	c.invalidateConn(opErr)
+	if !c.awaitConnected(ctx, c.staleRetryWindowOrDefault()) {
+		return opErr
+	}
+	fresh, ferr := c.SFTP()
+	if ferr != nil {
+		return opErr // surface the original op error, not the fetch race
+	}
+	retryErr := fn(fresh)
+	waited := c.clock.Now().Sub(healStart)
+	if retryErr == nil {
+		c.logRemote(slog.LevelInfo, "remote: sftp op recovered after reconnect",
+			"stale_wait_ms", waited.Milliseconds(), "first_error", remoteErrString(opErr))
+	} else {
+		c.logRemote(slog.LevelWarn, "remote: sftp op retry failed after reconnect",
+			"stale_wait_ms", waited.Milliseconds(), "first_error", remoteErrString(opErr), "error", retryErr.Error())
+	}
+	return retryErr
+}
+
+// staleRetryWindowOrDefault allows tests to shorten the bounded wait; the
+// production default is staleRetryWindow.
+func (c *Client) staleRetryWindowOrDefault() time.Duration {
+	if c.staleRetryWindow > 0 {
+		return c.staleRetryWindow
+	}
+	return staleRetryWindow
+}
+
+// invalidateConn forces the supervisor to treat the current connection as
+// dead and redial now. No-op when the supervisor is already down — there is
+// nothing to poke, and the pending redial will publish Connected for
+// awaitConnected. The poke is best-effort (buffered, never blocks): if the
+// supervisor misses it, keepalive still recovers, just slower.
+func (c *Client) invalidateConn(reason error) {
+	c.mu.Lock()
+	down := c.ssh == nil
+	c.mu.Unlock()
+	if down {
+		return
+	}
+	c.logRemote(slog.LevelWarn, "remote: stale sftp detected, forcing reconnect",
+		"error", remoteErrString(reason))
+	select {
+	case c.lostPoke <- reason:
+	default:
+	}
+}
+
+// awaitConnected blocks until the supervisor publishes a fresh Connected
+// (true), Stopped, or the deadline/ctx expires (false). The status snapshot
+// delivered at subscribe time is deliberately discarded: when a stale SFTP
+// session poisoned an op, the supervisor still reports the now-dead
+// connection as Connected, so only a transition that happens after the poke
+// proves a working link.
+func (c *Client) awaitConnected(ctx context.Context, max time.Duration) bool {
+	ch := make(chan StatusEvent, 4)
+	cancel := c.Subscribe(func(ev StatusEvent) {
+		select {
+		case ch <- ev:
+		default:
+		}
+	})
+	defer cancel()
+	var snapshot StatusEvent
+	select {
+	case snapshot = <-ch:
+	default:
+	}
+	if snapshot.Status == StatusStopped {
+		return false
+	}
+	// One deadline timer for the whole loop: creating it inside the select
+	// would restart the timer on every iteration, and during a reconnect
+	// storm the event case is ready so often the timer would never win.
+	deadline := c.clock.After(max)
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case ev := <-ch:
+			switch ev.Status {
+			case StatusConnected:
+				return true
+			case StatusStopped:
+				return false
+			}
+		case <-deadline:
+			return false
+		}
+	}
 }
 
 // ExecResult is the outcome of a one-shot remote command.
@@ -409,10 +541,19 @@ const (
 	watchClosed
 )
 
-// watch runs the keepalive loop and returns when the connection dies or ctx
-// ends. The error carries the transport-level disconnect reason (EOF, reset,
-// keepalive timeouts) for the supervisor's log line.
+// watch runs the keepalive loop and returns when the connection dies, a
+// stale-session poke arrives (tl2188: the SFTP subsystem died while the
+// transport stayed up), or ctx ends. The error carries the transport-level
+// disconnect reason (EOF, reset, keepalive timeouts) for the supervisor's
+// log line.
 func (c *Client) watch(ctx context.Context, cl *ssh.Client) (watchReason, error) {
+	// Drain any poke left over from a previous generation: a stale-SFTP poke
+	// sent while the supervisor was mid-redial must never kill the fresh
+	// connection installed since.
+	select {
+	case <-c.lostPoke:
+	default:
+	}
 	lost := make(chan error, 1)
 	go func() {
 		lost <- cl.Wait() // always non-nil at disconnect; the signal is the return itself
@@ -434,6 +575,8 @@ func (c *Client) watch(ctx context.Context, cl *ssh.Client) (watchReason, error)
 				lostErr = errors.New("connection wait terminated")
 			}
 			return watchConnLost, lostErr
+		case pokeErr := <-c.lostPoke:
+			return watchConnLost, pokeErr
 		case <-tick:
 			if c.keepaliveOK(cl) {
 				misses = 0
