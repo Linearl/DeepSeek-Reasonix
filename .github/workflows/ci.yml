@@ -894,6 +894,11 @@ jobs:
       # pre-fix=10坏链+6失效引用全红 见 workspace tl1822 实施报告。
       - name: docs links check
         run: node scripts/check-docs-links.mjs
+      # tl2192：route 建议面退役工具静态门禁——建议面源码中的建议语句工具名引用
+      # 比对 internal/tool/retired.go 退役名单，命中即红（防「工具退役了但建议表
+      # 没回改」的双真相源腐化在提交时被拦）。运行时对账见 internal/capability。
+      - name: route suggestion retired-tool check
+        run: node scripts/check-route-suggestion-tools.mjs
 
       # `make lint-install` reads the same file, so a local run and this job
       # cannot drift onto different linter versions.
