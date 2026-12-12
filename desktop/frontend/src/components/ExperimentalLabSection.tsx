@@ -1419,8 +1419,12 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
               </LabSectionCard>
               {/* tl1309 卡②成员行：events 瘦身（事件日志轮转，自存储组
                   sessionStore 卡迁入；SessionEventsPanel 原样随迁，配置键
-                  events_auto_rotation/阈值族零变化，行级徽章经 labLabel 保留）。 */}
-              <SettingsField testId="lab-toggle-eventsRotation" label={labLabel("eventsRotation", t("settings.eventsRotation"))} hint={t("settings.eventsRotationHint")} icon={<Sparkles size={18} />} stacked className="settings-field--wrapped">
+                  events_auto_rotation/阈值族零变化，行级徽章 tl1569 第4轮随
+                  出表摘除）。 */}
+              {/* tl1569 第4轮（2026-12-11 拍板）：eventsRotation 出表——
+                  events_auto_rotation 参数键恒开摘实验徽章，行级 label 去
+                  labLabel 包装（621 出表口径，tabModeTint 仍挂 retired 保留）。 */}
+              <SettingsField testId="lab-toggle-eventsRotation" label={t("settings.eventsRotation")} hint={t("settings.eventsRotationHint")} icon={<Sparkles size={18} />} stacked className="settings-field--wrapped">
                 {/* The backend normalizes the stored mode to off|manual|auto
                     (config helper falls back to manual), so the cast cannot name
                     a value the locales lack. */}
@@ -2137,7 +2141,9 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                 {/* 任务 1069：模型提前结束判定器续轮提醒（stalled_intent_nudge，
                     117 首落地，本件补设置页入口）。Boot snapshot 读闸：保存后
                     需重启生效（决策模式提取/固化同款先例）。 */}
-                <SettingsField testId="lab-toggle-stalledIntentNudge" label={labLabel("stalledIntentNudge", t("settings.stalledIntentNudge"))} hint={t("settings.stalledIntentNudgeHint")} icon={<Sparkles size={18} />}>
+                {/* tl1569 第4轮（2026-12-11 拍板）：stalledIntentNudge 出表——
+                    [agent] 正式键恒开摘实验徽章，行级 label 去 labLabel 包装。 */}
+                <SettingsField testId="lab-toggle-stalledIntentNudge" label={t("settings.stalledIntentNudge")} hint={t("settings.stalledIntentNudgeHint")} icon={<Sparkles size={18} />}>
                   <SettingsOptions layout="field" className="set-seg">
                     {[false, true].map((on) => (
                       <button
@@ -2157,7 +2163,9 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                     （todo 续跑/stalled-intent 修复/executor-handoff nudge）。默认
                     关=普通对话永不自动续跑（现状一致）；开启后仍有界上限与各
                     边界排除。保存即换态，下一次 run 生效（免重启）。 */}
-                <SettingsField testId="lab-toggle-standardContinuation" label={labLabel("standardContinuation", t("settings.standardContinuation"))} hint={t("settings.standardContinuationHint")} icon={<Sparkles size={18} />}>
+                {/* tl1569 第4轮（2026-12-11 拍板）：standardContinuation 出表——
+                    [agent] 正式键恒开摘实验徽章，行级 label 去 labLabel 包装。 */}
+                <SettingsField testId="lab-toggle-standardContinuation" label={t("settings.standardContinuation")} hint={t("settings.standardContinuationHint")} icon={<Sparkles size={18} />}>
                   <SettingsOptions layout="field" className="set-seg">
                     {[false, true].map((on) => (
                       <button
@@ -3591,7 +3599,9 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
               {Boolean(s.experimentalQuickCommands) && (
                 <QuickCommandsManager s={s} busy={busy} apply={apply} />
               )}
-              <SettingsField testId="lab-toggle-traceAsState" label={labLabel("traceAsState", t("settings.traceAsState"))} hint={t("settings.traceAsStateHint")} icon={<Sparkles size={18} />}>
+              {/* tl1569 第4轮（2026-12-11 拍板）：traceAsState 出表——[agent]
+                  正式键恒开摘实验徽章，行级 label 去 labLabel 包装。 */}
+              <SettingsField testId="lab-toggle-traceAsState" label={t("settings.traceAsState")} hint={t("settings.traceAsStateHint")} icon={<Sparkles size={18} />}>
                 <SettingsOptions layout="field" className="set-seg">
                   {[false, true].map((on) => (
                     <button

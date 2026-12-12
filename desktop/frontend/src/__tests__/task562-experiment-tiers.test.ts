@@ -316,9 +316,11 @@ console.log("\ntask 562 lab three-tier badges");
   // =图墙 pick 徽章面，转 feOnly 豁免；有意退役批次随件下调，棘轮口径不变）。
   // tl2054：lifecycleNoiseGate 条目随噪音门整体移除退役——68→67（用户拍板删除
   // 档，20261206 滚合日电池实测校正随件欠账）。
-  // tl2179：capabilityGroups Go 条目随开关退役出表——67→66（有意退役批次
-  // 随件下调，棘轮口径不变）。
-  ok(Object.keys(goTiers).length >= 66, `Go registry parses to >= 66 entries (tl1844 ratchet, 66 after the tl2053 B1+B2+B3 + tl2054 lifecycleNoiseGate + tl2179 capabilityGroups retirement; got ${Object.keys(goTiers).length})`);
+  // tl2179：capabilityGroups Go 条目随开关退役出表；tl1569 第4轮：
+  // stalledIntentNudge/standardContinuation/traceAsState/eventsRotation 四键
+  // 出表（[agent]/参数正式键摘实验徽章）——67→62（两批有意退役叠加，
+  // 棘轮口径不变）。
+  ok(Object.keys(goTiers).length >= 62, `Go registry parses to >= 62 entries (tl1844 ratchet, 62 after tl2179 capabilityGroups + tl1569 第4轮 four-key retirement; got ${Object.keys(goTiers).length})`);
 
   const feIds = Object.keys(EXPERIMENT_FEATURE_TIERS).sort();
   const goIds = Object.keys(goTiers).sort();
@@ -430,9 +432,10 @@ console.log("\ntask 562 lab three-tier badges");
   // tl2053 B3：sessionWall 成员行随撤开关退役——69→64（有意退役批次随件下调，
   // 棘轮口径不变；图墙恒开无成员行）。
   // tl2054 噪音门移除连带实验室 UI 行退役：64→63（20261206 滚合日电池实测校正）。
-  // tl2179：capabilityGroups 成员行随开关退役出卡——63→62（有意退役批次
-  // 随件下调，棘轮口径不变）。
-  ok(members.length >= 62, `merged cards carry >= 62 member features (tl1844 ratchet, 62 after the tl2053 B3 + tl2054 noise-gate + tl2179 capabilityGroups row retirement; got ${members.length})`);  ok(members.every((id) => isTierFeatureId(id)), "every merged member is a registered 表A feature");
+  // tl2179：capabilityGroups 成员行随开关退役出卡；tl1569 第4轮：4 键出表
+  // 连带 4 成员行删除（stalledIntentNudge/standardContinuation/traceAsState/
+  // eventsRotation）——63→58（两批有意退役叠加，棘轮口径不变）。
+  ok(members.length >= 58, `merged cards carry >= 58 member features (tl1844 ratchet, 58 after tl2179 + tl1569 第4轮 member retirement; got ${members.length})`);  ok(members.every((id) => isTierFeatureId(id)), "every merged member is a registered 表A feature");
   const covered = new Set([...members, ...Object.keys(EXPERIMENT_FEATURE_TIERS).filter((id) => !members.includes(id as TierFeatureId))]);
   // 任务 782 三容器 → 56；任务 783 用量监测容器+子项 → 58；任务 815
   // 登记窗口收口（sidebarHover×2 + editEvidenceRelaxed + homePointer 计入）
@@ -485,8 +488,10 @@ console.log("\ntask 562 lab three-tier badges");
     `modelStrategy drops the retired badge (got ${JSON.stringify(railTiersForDefault("modelStrategy"))})`);
   // 任务 722 点5/6 + 774：compactModel（可选）/messageMerge（推荐）/心跳轮换
   // （可选）并入后，卡头只聚合出推荐一枚。
-  ok(JSON.stringify(railTiersForDefault("safetyCostControl")) === JSON.stringify(["recommended", "optional"]) && agg("safetyCostControl") === "recommended",
-    `safetyCostControl: input [推荐,可选] aggregates to the single 推荐 badge after the 722 folds (got ${String(agg("safetyCostControl"))})`);
+  // tl1569 第4轮（2026-12-11 拍板）：safetyCostControl 主键退役随动挂已退役
+  // 档——聚合输入尾增已退役（垫底不顶档），终值仍推荐。
+  ok(JSON.stringify(railTiersForDefault("safetyCostControl")) === JSON.stringify(["recommended", "optional", "retired"]) && agg("safetyCostControl") === "recommended",
+    `safetyCostControl: input [推荐,可选,已退役] aggregates to the single 推荐 badge after the tl1569 retirement flag (got ${JSON.stringify(railTiersForDefault("safetyCostControl"))})`);
   // tl1741：sessionCollab 卡（含 autoFold 成员）随撤开关移除——聚合断言随件退役。
   // tl2053 B1：subagentSuite 聚合断言随页整页移除退役（任务 774 验收件②的
   // [推荐×2, 可选] 输入与推荐终值随 3 成员出表一并消亡——恒开无卡）。
@@ -514,14 +519,18 @@ console.log("\ntask 562 lab three-tier badges");
   // → 卡头单枚 推荐。
   // tl1787 续作：prepairAutosplice（未稳定档）入卡——聚合输入 [推荐,可选,
   // 未稳定]，卡头仍单枚推荐。
-  ok(JSON.stringify(railTiersForDefault("runtimeObservability")) === JSON.stringify(["recommended", "optional", "unstable"]) && agg("runtimeObservability") === "recommended",
-    `runtimeObservability: input [推荐,可选,未稳定] aggregates to the single 推荐 badge (got ${JSON.stringify(railTiersForDefault("runtimeObservability"))} → ${String(agg("runtimeObservability"))})`);
+  // tl1569 第4轮（2026-12-11 拍板）：eventsRotation 成员行随出表删除——
+  // 输入去可选一枚 → [推荐,未稳定]，终值仍推荐。
+  ok(JSON.stringify(railTiersForDefault("runtimeObservability")) === JSON.stringify(["recommended", "unstable"]) && agg("runtimeObservability") === "recommended",
+    `runtimeObservability: input [推荐,未稳定] aggregates to the single 推荐 badge (got ${JSON.stringify(railTiersForDefault("runtimeObservability"))} → ${String(agg("runtimeObservability"))})`);
   // tl1741r2：资源治理卡卡体回归（无主开关卡）——六成员回卡。tl1855 三件
   // 减法（复用池展示行下架+ACP 移组本地服务页）后聚合输入
   // [推荐(孤儿/GC/闲置), 可选(本地服务)] → 卡头单枚 推荐（容器档随成员最高
   // 档聚合规则 稳定→推荐）。
-  ok(JSON.stringify(railTiersForDefault("resourceGovernance")) === JSON.stringify(["recommended", "optional"]) && agg("resourceGovernance") === "recommended",
-    `resourceGovernance: tl1855 input [推荐,可选] aggregates to the single 推荐 badge (got ${JSON.stringify(railTiersForDefault("resourceGovernance"))} → ${String(agg("resourceGovernance"))})`);
+  // tl1569 第4轮（2026-12-11 拍板）：localServer 可选→推荐——输入去可选
+  // 一枚，四成员全推荐 → 单枚 [推荐]，终值不变。
+  ok(JSON.stringify(railTiersForDefault("resourceGovernance")) === JSON.stringify(["recommended"]) && agg("resourceGovernance") === "recommended",
+    `resourceGovernance: tl1569 input [推荐] aggregates to the single 推荐 badge (got ${JSON.stringify(railTiersForDefault("resourceGovernance"))} → ${String(agg("resourceGovernance"))})`);
   // tl1309 卡④：标签页管理（推荐容器+推荐成员）单枚推荐；会话与任务面板
   // 聚合输入 tl1487 二组⑤ 后 [稳定(工作流), 推荐(图墙/完成摘要)] → 卡头单枚 稳定。
   ok(JSON.stringify(railTiersForDefault("tabManagement")) === JSON.stringify(["recommended"]) && agg("tabManagement") === "recommended",

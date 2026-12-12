@@ -152,7 +152,7 @@ groups:
       # 决策模式提取 + 心跳任务后台化三散条并卡。容器档 = 成员最高档（全可选
       # → 可选）；卡内三行各读各的键、各写各的 setter，配置键零变化。任务
       # 1069：stalledIntentNudge（模型提前结束判定器续轮提醒）作为第四成员行
-      # 入卡。
+      # 入卡——tl1569 第4轮随出表删除（见 members 尾注）。
       - id: smartAutomation
         labelKey: settings.smartAutomation
         # tl2069b：后台唤醒空闲会话续轮行 + 决策模式组四子行。
@@ -180,16 +180,9 @@ groups:
           - id: heartbeatBackground
             labelKey: settings.heartbeatBackground
             tier: recommended
-          # 任务 1069：模型提前结束判定器续轮提醒（stalled_intent_nudge，117
-          # 首落地，本件补设置页入口）。默认关=现状一致。
-          - id: stalledIntentNudge
-            labelKey: settings.stalledIntentNudge
-            tier: optional
-          # 任务 1070：Standard 流续跑总闸——普通对话续跑通道开闸。默认关=
-          # 现状一致；开启后仍有界上限与各边界排除。
-          - id: standardContinuation
-            labelKey: settings.standardContinuation
-            tier: optional
+          # tl1569 第4轮（2026-12-11 拍板）：stalledIntentNudge/standardContinuation
+          # 两成员行随出表删除（[agent] 正式键恒开摘实验徽章；开关行仍在
+          # pane，不再入成员位与实验室搜索；onKeys 灯键保留口径不变）。
 
   # ── 提效（5 项；任务 722：安全/成本控制卡迁入本组；任务 961 三散条并
   #    交互与呈现卡；tl1309：optimisticParallel 散条并入上下文治理卡成员行；
@@ -272,7 +265,10 @@ groups:
         searchKeys:
           - settings.collabGuidanceMerge
           - settings.sentinelPenetrationGuard
-        tier: optional
+        tier: retired
+        # tl1569 第4轮（2026-12-11 拍板 dec-63c3c85b04a1e611）：主键退役随动
+        # 挂已退役档（tl1816 总开关已移、子键写实恒开；卡徽章由成员聚合面
+        # 承载推荐档，UI 不变；724 双源同步）。
         # 灯=家族任一非默认；heartbeatRotation 默认开，不参与（见文件头）。
         # tl1772：memoryIndexSlim 并卡，灯键随迁（灯=家族任一非默认口径不变）。
         # tl1772r2：decisionPatternsLayered 行迁入，灯键随迁（口径不变）。
@@ -377,10 +373,8 @@ groups:
           - id: quickCommands
             labelKey: settings.quickCommands
             tier: recommended
-          # 轨迹状态（原 efficiency 独立卡，961 并卡）。
-          - id: traceAsState
-            labelKey: settings.traceAsState
-            tier: optional
+          # tl1569 第4轮（2026-12-11 拍板）：traceAsState 成员行随出表删除
+          # （[agent] 正式键恒开摘实验徽章；开关行仍在 pane，onKeys 保留）。
           # tl1817：朗读 MiMo TTS 传输层（可选档，默认关=系统 TTS 零回退；
           # 配 key + 开开关才走 MiMo，失败自动降级回系统链）。
           - id: mimoTts
@@ -496,9 +490,11 @@ groups:
             tier: recommended
           # tl1544：运行中编辑历史消息回溯重发（默认关=运行中编辑入口维持
           # 拒绝现状；回合后 rewind 链零变化）。
+          # tl1569 第4轮（2026-12-11 拍板 dec-63c3c85b04a1e611）：可选→推荐
+          # （11-24 采样点确证开启 17 天 ≥14，三面零报障）。
           - id: editResend
             labelKey: settings.editResend
-            tier: optional
+            tier: recommended
           # tl1718：工具组默认折叠——宽窗口同样保持折叠为单图标，工具全集在
           # 既有「⋯ 工具」二级菜单查看（复用窄宽折叠形态与入口，菜单本体零
           # 改动）。默认关=折叠仍只由宽度驱动（铁律 2）；保存即换态免重启。
@@ -602,15 +598,15 @@ groups:
           - id: monitoring
             labelKey: settings.monitoring
             tier: recommended
-          # events 瘦身（原存储组 sessionStore 卡成员，迁入本卡）。
-          - id: eventsRotation
-            labelKey: settings.eventsRotation
-            tier: optional
+          # tl1569 第4轮（2026-12-11 拍板）：eventsRotation 成员行随出表删除
+          # （events_auto_rotation 参数键恒开摘实验徽章；onKeys 灯键保留）。
           # 轨迹观测（原界面组 viewLayout 卡成员，迁入本卡；704 DSH 同款
           # 可观测性视图，纯前端投影）。
+          # tl1569 第4轮（2026-12-11 拍板 dec-63c3c85b04a1e611）：可选→推荐
+          # （数据源前提交付 tl1173/tl1227 闭环，≥49 天零报障）。
           - id: trajectoryView
             labelKey: settings.trajectoryView
-            tier: optional
+            tier: recommended
           # tl1787 续作：pre-repair 分叉后台元信息拼接（events idle sweep
           # 独立 pass；未稳定档，默认关）。
           - id: prepairAutosplice
@@ -782,10 +778,11 @@ groups:
           # tl1855：ACP 常驻监听行随件②移组「本地服务」页（设置→本地服务，
           # 设置面板常规 tab；键/语义/重启要求不动，徽章随页自带——562 ⑤
           # opencodeGoUsage 自带徽章先例）。
-          # 本地服务（原 infra 独立卡；tl1265 第2轮 2026-11-13 拍板：未稳定→可选）。
+          # 本地服务（原 infra 独立卡；tl1265 第2轮 2026-11-13 拍板：未稳定→可选；
+          # tl1569 第4轮：可选→推荐——观察期满 28 天、≥49 天零报障）。
           - id: localServer
             labelKey: settings.localServer
-            tier: optional
+            tier: recommended
       # tl134/tl1487 七组③：路径规则整卡移除——结构化路径作用域判定为过时
       # 技术（zh 文案自证「未接线：开关开/关均无效果」，生产走 confine+
       # allow_write+写入审批），用户 20261107 20:17 裁决移除；机制存档见

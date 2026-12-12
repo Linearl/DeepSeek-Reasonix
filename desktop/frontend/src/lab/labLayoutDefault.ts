@@ -166,7 +166,8 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
           // 梦境整理 + 决策模式提取 + 心跳任务后台化三散条并卡。容器档 =
           // 成员最高档（全可选 → 可选）；卡内三行各读各的键、各写各的
           // setter，配置键零变化，已存偏好零迁移。任务 1069：stalledIntentNudge
-          // （模型提前结束判定器续轮提醒）作为第四成员行入卡。
+          // （模型提前结束判定器续轮提醒）作为第四成员行入卡——tl1569 第4轮
+          // 随出表删除（见 members 尾注）。
           id: "smartAutomation",
           labelKey: "settings.smartAutomation",
           // tl2069b：后台唤醒空闲会话续轮行 + 决策模式组四子行（决策模式成员
@@ -194,13 +195,9 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
             // detached 语义，提交成功后 park）。默认关=现状一致。
             // tl1265 第2轮（2026-11-13 拍板 dec-73872eee136e22de）：可选→推荐。
             { id: "heartbeatBackground", labelKey: "settings.heartbeatBackground", tier: "recommended" },
-            // 任务 1069：模型提前结束判定器续轮提醒（stalled_intent_nudge，
-            // 117 首落地，本件补设置页入口）。默认关=现状一致。
-            { id: "stalledIntentNudge", labelKey: "settings.stalledIntentNudge", tier: "optional" },
-            // 任务 1070：Standard 流续跑总闸——普通对话续跑通道（todo 续跑/
-            // stalled-intent 修复/executor-handoff nudge）开闸。默认关=现状
-            // 一致（普通对话永不自动续跑）；开启后仍有界上限与各边界排除。
-            { id: "standardContinuation", labelKey: "settings.standardContinuation", tier: "optional" },
+            // tl1569 第4轮（2026-12-11 拍板）：stalledIntentNudge/standardContinuation
+            // 两成员行随出表删除（[agent] 正式键恒开摘实验徽章；开关行仍在
+            // pane，不再入成员位与实验室搜索；onKeys 灯键保留口径不变）。
           ],
         },
       ],
@@ -286,7 +283,10 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
           // tl2069b：引导「合并下条」按钮行 + 哨兵穿透封堵行（「哨兵」查询
           // 此前无命中，登记后落本卡——调研清单 #28/#29）。
           searchKeys: ["settings.collabGuidanceMerge", "settings.sentinelPenetrationGuard"],
-          tier: "optional",
+          tier: "retired",
+          // tl1569 第4轮（2026-12-11 拍板 dec-63c3c85b04a1e611）：主键退役随动
+          // 挂已退役档（tl1816 总开关已移、子键写实恒开；卡徽章由成员聚合面
+          // 承载推荐档，UI 不变；724 双源同步）。
           onKeys: [
             // tl1816：experimentalSafetyCostControl 灯键随总开关退役出族
             //（722 点5/点6 并入成员的键仍是灯=家族任一非默认口径）。
@@ -386,8 +386,8 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
           members: [
             // 快捷指令（原 efficiency 独立卡，推荐档，961 并卡）。
             { id: "quickCommands", labelKey: "settings.quickCommands", tier: "recommended" },
-            // 轨迹状态（原 efficiency 独立卡，961 并卡）。
-            { id: "traceAsState", labelKey: "settings.traceAsState", tier: "optional" },
+            // tl1569 第4轮（2026-12-11 拍板）：traceAsState 成员行随出表删除
+            // （[agent] 正式键恒开摘实验徽章；开关行仍在 pane，onKeys 保留）。
             // tl1817：朗读 MiMo TTS 传输层（可选档，默认关=系统 TTS 零回退；
             // 配 key + 开开关才走 MiMo，失败自动降级回系统链）。
             { id: "mimoTts", labelKey: "settings.mimoTts", tier: "optional" },
@@ -476,7 +476,9 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
             { id: "draftRewrite", labelKey: "settings.draftRewrite", tier: "recommended" },
             // tl1544：运行中编辑历史消息回溯重发（默认关=运行中编辑入口维持
             // 拒绝现状；回合后 rewind 链零变化）。
-            { id: "editResend", labelKey: "settings.editResend", tier: "optional" },
+            // tl1569 第4轮（2026-12-11 拍板 dec-63c3c85b04a1e611）：可选→推荐
+            // （11-24 采样点确证开启 17 天 ≥14，三面零报障）。
+            { id: "editResend", labelKey: "settings.editResend", tier: "recommended" },
             // tl1718：工具组默认折叠——宽窗口同样保持折叠为单图标，工具全集
             // 在既有「⋯ 工具」二级菜单查看（复用窄宽折叠形态与入口，菜单本体
             // 零改动）。默认关=折叠仍只由宽度驱动（铁律 2）；保存即换态免重启。
@@ -567,9 +569,9 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
       labelKey: "settings.labGroup.observability",
       entries: [
         // tl1309 卡②：运行可观测（合并卡，742/782/961 条目级合并先例）——
-        // 监控（monitoring，会话+性能监控面）+ events 瘦身（eventsRotation，
-        // 自存储组 sessionStore 卡迁入）+ 轨迹观测（trajectoryView，自界面组
-        // viewLayout 卡迁入）三成员并卡（任务书②：同属 events/perf 数据面）。
+        // 监控（monitoring，会话+性能监控面）+ 轨迹观测（trajectoryView，
+        // 自界面组 viewLayout 卡迁入）等成员并卡（任务书②：同属 events/perf
+        // 数据面；eventsRotation 成员行 tl1569 第4轮随出表删除）。
         // 容器档 = 成员最高档（监控推荐 → 推荐）；配置键零变化。
         {
           id: "runtimeObservability",
@@ -590,10 +592,12 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
           members: [
             // 监控（原 observability 独立卡，推荐档，本件并卡）。
             { id: "monitoring", labelKey: "settings.monitoring", tier: "recommended" },
-            // events 瘦身（原存储组 sessionStore 卡成员，迁入本卡）。
-            { id: "eventsRotation", labelKey: "settings.eventsRotation", tier: "optional" },
+            // tl1569 第4轮（2026-12-11 拍板）：eventsRotation 成员行随出表删除
+            // （events_auto_rotation 参数键恒开摘实验徽章；onKeys 灯键保留）。
             // 轨迹观测（原界面组 viewLayout 卡成员，迁入本卡）。
-            { id: "trajectoryView", labelKey: "settings.trajectoryView", tier: "optional" },
+            // tl1569 第4轮（2026-12-11 拍板 dec-63c3c85b04a1e611）：可选→推荐
+            // （数据源前提交付 tl1173/tl1227 闭环，≥49 天零报障）。
+            { id: "trajectoryView", labelKey: "settings.trajectoryView", tier: "recommended" },
             // tl1787 续作：pre-repair 分叉后台元信息拼接（events idle sweep
             // 独立 pass；未稳定档，默认关）。
             { id: "prepairAutosplice", labelKey: "settings.prepairAutosplice", tier: "unstable" },
@@ -766,8 +770,9 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
             // GC 策略旋钮（原存储组 kind:param 参数卡，tl1286）。
             // tl1487 七组①：可选→推荐，建议值 100。
             { id: "gcPercent", labelKey: "settings.gcPercent", tier: "recommended" },
-            // 本地服务（原 infra 独立卡；tl1265 第2轮：未稳定→可选）。
-            { id: "localServer", labelKey: "settings.localServer", tier: "optional" },
+            // 本地服务（原 infra 独立卡；tl1265 第2轮：未稳定→可选；
+            // tl1569 第4轮：可选→推荐——观察期满 28 天、≥49 天零报障）。
+            { id: "localServer", labelKey: "settings.localServer", tier: "recommended" },
           ],
           alwaysOn: true,
         },
