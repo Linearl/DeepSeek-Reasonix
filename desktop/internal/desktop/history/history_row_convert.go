@@ -78,11 +78,14 @@ func (state *HistoryMessageConvertState) ConvertHistoryMessage(
 ) []tabcore.HistoryMessage {
 	var out []tabcore.HistoryMessage
 	if m.DecisionReceipt != nil {
+		// tl2146 r2: notice 行透传记录自带墙钟锚——零值 wire omitempty 省略，
+		// 前端降级不显示（重建时刻兜底已随件撤除），持久化与投影零变化。
 		return append(out, tabcore.HistoryMessage{
 			Role:            "notice",
 			Code:            event.NoticeCodeDecisionReceipt,
 			Level:           "info",
 			DecisionReceipt: tabcore.CloneDecisionReceipt(m.DecisionReceipt),
+			CreatedAt:       m.CreatedAt,
 		})
 	}
 	if rows, handled := LocalOnlyRows(m); handled {
@@ -135,10 +138,11 @@ func (state *HistoryMessageConvertState) ConvertHistoryMessage(
 			Code:            event.NoticeCodeDecisionReceipt,
 			Level:           "info",
 			DecisionReceipt: tabcore.CloneDecisionReceipt(receipt),
+			CreatedAt:       m.CreatedAt,
 		})
 	}
 	if m.LocalOnly && m.InterruptedTurn != nil {
-		out = append(out, InterruptedTurnNotice(m.InterruptedTurn))
+		out = append(out, InterruptedTurnNotice(m.InterruptedTurn, m.CreatedAt))
 	}
 	if m.Role == provider.RoleUser {
 		key := session.MessageDisplayKey(agent.UserMessageText(m))
