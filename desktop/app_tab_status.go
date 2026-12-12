@@ -68,6 +68,20 @@ func (a *App) ContextUsageForTab(tabID string) ContextInfo {
 		info.Sources = snap.Usage.Sources
 	}
 	if ctrl == nil {
+		// tl2181（面2 根因 c 定谳）：evict→懒构建窗口内 tab.Ctrl==nil，原路径
+		// 直接返回零值 info——前端把 used=0/window=0 渲染成 0%/距压缩 0（20261211
+		// 22:12 用户两帧截图）。降级顺序：先服该 tab 上一次成功读数的缓存
+		// （数字真实、仅陈旧——读数与控制器重建互不回归，破坏即红②的降级路径）；
+		// 缓存也没有（首次打开/进程刚启动）才标 NoReading，让前端显「未知」。
+		if cached, _, ok := a.cachedContextUsageForTab(tabID); ok {
+			info.Used = cached.used
+			info.Window = cached.window
+			info.CompactRatio = cached.compactRatio
+			info.Maintenance = cached.maintenance
+			info.ContextBudget = cached.contextBudget
+			return info
+		}
+		info.NoReading = true
 		return info
 	}
 	// The gauge measures the loaded view, so a rebound session reports its real
@@ -82,6 +96,7 @@ func (a *App) ContextUsageForTab(tabID string) ContextInfo {
 	info.CompactRatio = compute.compactRatio
 	info.Maintenance = compute.maintenance
 	info.ContextBudget = compute.contextBudget
+	info.NoReading = compute.noReading
 	return info
 }
 

@@ -36,6 +36,10 @@ type contextUsageCompute struct {
 	compactRatio  float64
 	maintenance   *ContextMaintenanceInfo
 	contextBudget *ContextBudgetInfo
+	// noReading marks a compute that carries no real gauge numbers (timeout
+	// with an empty cache). tl2181: the consumer must surface this as 「未知」,
+	// not as used=0/window=0 — a zero fill reads as "0% used" and "距压缩 0".
+	noReading bool
 }
 
 // contextUsageCacheEntry is the last completed context-usage read for one

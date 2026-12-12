@@ -453,14 +453,26 @@ func (l *coldCacheCompactLoop) headlessCompactOne(path, workspaceRoot string, si
 
 // headlessCompactWithTrigger is the shared headless pass behind the task-297
 // loop (tl2036 R1: label cold_cache) and the tl2001 cold batch (label
-// cold_batch): a throwaway boot.Build on the session's saved state, one
+// cold_batch): a throwaway boot.BuildWithAssembly on the session's saved
+// state (tl2181: pool-integrated — acquire before, store after), one
 // CompactForTrigger pass carrying the caller's entry label, then close. The
 // label flows through to the receipt/events and the dispatch lane (only
 // cold_batch forces the cold lane) — the fold core is identical for every
 // manual-class label (agent.IsManualClassTrigger).
 func (a *App) headlessCompactWithTrigger(path, workspaceRoot string, sink event.Sink, trigger string) error {
 	sessionDir := filepath.Dir(path)
-	ctrl, err := boot.Build(a.bootContext(), boot.Options{
+	// tl2181（根因 a 定谳）：headless 腿原先走裸 boot.Build——既不从 363A 装配
+	// 复用池取，也不往池存。20261211 22:08-22:15 desktop.log 实证：一次 tick 对
+	// ~60 个合格会话逐个全额冷建（assembly reuse prompt/memory/shell 全 false、
+	// 无 hit 无 stored 行），每轮 3.4-6.7s prompt 全额组装 + 全量转录解码，
+	// 8 分钟 121 轮——「切 tab 25 秒 5 轮完整 boot」的读数就是这条风暴。
+	// 接入池后：命中同 root 条目跳过 prompt/skills/commands/hooks 发现
+	// （tl1859 键=root-only，与 tab 构建同键），构建完成回存池，后续同 root
+	// tab 构建/下一轮 headless pass 都转 hit。池冷时行为与原 boot.Build 同形。
+	assemblyKey := runtimeAssemblyKeyForTab(workspaceRoot)
+	gateRelease, _ := a.enterRuntimeAssemblyGate(assemblyKey)
+	defer gateRelease()
+	ctrl, assembly, err := boot.BuildWithAssembly(a.bootContext(), boot.Options{
 		Sink:                     sink,
 		RequireKey:               false,
 		StatsSource:              "cold-cache-compact",
@@ -468,11 +480,16 @@ func (a *App) headlessCompactWithTrigger(path, workspaceRoot string, sink event.
 		WorkspaceRoot:            workspaceRoot,
 		MCPHostProfile:           plugin.HostProfileDesktopApps,
 		CleanupPendingReconciler: a.reconcileDesktopCleanupPending,
+		RuntimeReload: boot.RuntimeReload{
+			ReuseAssembly: a.acquireRuntimeAssembly(assemblyKey),
+			PreviousPlan:  boot.FullReusePlan(),
+		},
 	})
 	if err != nil {
 		return fmt.Errorf("headless build: %w", err)
 	}
 	defer ctrl.Close()
+	a.storeRuntimeAssembly(assemblyKey, assembly)
 	// The caller's label picks the dispatch lane + receipt attribution only
 	// (fold core identical for every manual-class label): the task-297 loop's
 	// headless leg rides cold_batch with its live path (tl2002), the tl2001

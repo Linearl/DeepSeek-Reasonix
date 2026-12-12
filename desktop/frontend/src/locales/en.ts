@@ -6411,6 +6411,8 @@ export const en = {
   "context.readoutMeasured": "Measured",
   "context.readoutEstimated": "Estimated",
   "context.readoutSourceTitle": "Source: measured (anchored on the last response's real usage; the persisted anchor survives restarts) / estimated (no trusted anchor yet — first turn, provider switch, or right after compaction)",
+  "context.readoutUnknown": "Unknown",
+  "context.readoutUnknownTitle": "Context reading unknown: the session is rebuilding or the read timed out; it returns automatically on the next poll",
   "context.windowUsedLabel": "Used",
   "context.windowUsed": "Used context",
   "context.windowCompactThreshold": "Compression threshold",

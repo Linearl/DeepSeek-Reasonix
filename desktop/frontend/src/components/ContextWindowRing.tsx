@@ -135,6 +135,9 @@ export function ContextWindowRing({ enabled = true, context, tabId, turnCost, tu
   const rawUsagePct = metrics.rawUsagePct;
   const usagePct = metrics.displayUsagePct;
   const compactPct = metrics.compactPct;
+  // tl2181：后端 noReading=true 时容量环显「未知」——0%/0 种读数会把
+  // 「重建窗口无读数」伪装成「占用 0%」（20261211 现场）。
+  const readoutUnknown = metrics.readoutUnknown;
   const status = contextWindowStatus(rawUsagePct, compactPct);
 
   const loadInfo = useCallback((force = false) => {
@@ -378,7 +381,7 @@ export function ContextWindowRing({ enabled = true, context, tabId, turnCost, tu
         }}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={t("context.windowUsageSummary", { used: String(used), window: String(windowTokens), pct: rawUsagePct })}
+        aria-label={readoutUnknown ? t("context.readoutUnknownTitle") : t("context.windowUsageSummary", { used: String(used), window: String(windowTokens), pct: rawUsagePct })}
       >
         <svg width={RING} height={RING} viewBox={`0 0 ${RING} ${RING}`} className="context-ring__svg">
           <circle className="context-ring__track" cx={RING / 2} cy={RING / 2} r={RING_R} fill="none" strokeWidth={2} />
@@ -392,7 +395,7 @@ export function ContextWindowRing({ enabled = true, context, tabId, turnCost, tu
             transform={`rotate(-90 ${RING / 2} ${RING / 2})`}
           />
         </svg>
-        <span className="context-ring__percent">{rawUsagePct}%</span>
+        <span className="context-ring__percent">{readoutUnknown ? t("context.readoutUnknown") : `${rawUsagePct}%`}</span>
       </button>
       <AnchoredPopover
         open={open}
@@ -408,13 +411,13 @@ export function ContextWindowRing({ enabled = true, context, tabId, turnCost, tu
         <div className="context-ring-popover__inner" role="dialog" aria-label={t("context.windowUsageSummary", { used: String(used), window: String(windowTokens), pct: rawUsagePct })} onMouseEnter={onPopoverEnter} onMouseLeave={onPopoverLeave}>
           <div className="context-ring-popover__header">
             <span className="context-ring-popover__title">
-              {fmtCompact(used)} / {fmtCompact(windowTokens)}
+              {readoutUnknown ? "– / –" : `${fmtCompact(used)} / ${fmtCompact(windowTokens)}`}
             </span>
             {/* 任务1025: 读数来源标记——「实测」/「估算」，与右栏容量卡同一口径。 */}
             <span className="context-ring-popover__readout-source" title={readoutSourceTitle}>
               {readoutSourceLabel}
             </span>
-            <span className="context-ring-popover__pct">{rawUsagePct}%</span>
+            <span className="context-ring-popover__pct">{readoutUnknown ? t("context.readoutUnknown") : `${rawUsagePct}%`}</span>
             {/* tl1239①: 明细开关移到头部行右端空白处（用户验收反馈：色条下方
                 独立行不顺手）。仅在有构成数据时出现（与明细视图同进退）；
                 勾选行为与会话内状态保持逻辑不变。 */}
@@ -524,7 +527,7 @@ export function ContextWindowRing({ enabled = true, context, tabId, turnCost, tu
           <div className="context-ring-popover__rows">
             <div className="context-ring-popover__row">
               <span className="context-ring-popover__label">{t("context.windowCompactDistance")}</span>
-              <span className="context-ring-popover__value">{fmtCompact(tokensToCompact)}</span>
+              <span className="context-ring-popover__value">{readoutUnknown ? "–" : fmtCompact(tokensToCompact)}</span>
             </div>
             {info?.requestCount != null && info.requestCount > 0 && (
               <div className="context-ring-popover__row">

@@ -10,9 +10,16 @@ import (
 
 // ContextInfo is the prompt-vs-window gauge payload plus session totals. Used
 // and Window both zero means no context-window data yet.
+//
+// tl2181: NoReading distinguishes "the session genuinely has no reading yet"
+// from "the controller is mid-rebuild / the bounded read timed out". Zero
+// Used+Window with NoReading=false keeps the legacy shape; NoReading=true
+// tells the frontend to render 「未知」 instead of a misleading 0%/距压缩 0
+// (20261211 22:12 现场：evict→重建窗口读数归 0，用户截图两帧）。
 type ContextInfo struct {
 	Used                int                                 `json:"used"`
 	Window              int                                 `json:"window"`
+	NoReading           bool                                `json:"noReading,omitempty"`
 	SessionTokens       int                                 `json:"sessionTokens"`
 	CompactRatio        float64                             `json:"compactRatio,omitempty"`
 	SessionCost         float64                             `json:"sessionCost,omitempty"`
