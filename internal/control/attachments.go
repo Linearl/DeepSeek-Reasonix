@@ -102,6 +102,26 @@ func SaveAttachmentBytesInRoot(root, origName string, raw []byte) (string, error
 	return saveAttachmentBytesInRoot(root, ext, raw)
 }
 
+// SaveAttachmentDataURLIn is the root-scoped variant of SaveAttachmentDataURL
+// (tl2193): same base semantics as SaveImageDataURLIn — base is the owning
+// workspace root, so the desktop tab-scoped binds never depend on the process
+// working directory.
+func SaveAttachmentDataURLIn(base, origName, dataURL string) (string, error) {
+	const marker = ";base64,"
+	if !strings.HasPrefix(dataURL, "data:") || !strings.Contains(dataURL, marker) {
+		return "", fmt.Errorf("unsupported pasted file")
+	}
+	_, after, ok := strings.Cut(dataURL, marker)
+	if !ok {
+		return "", fmt.Errorf("unsupported pasted file")
+	}
+	raw, err := base64.StdEncoding.DecodeString(after)
+	if err != nil {
+		return "", fmt.Errorf("decode pasted file: %w", err)
+	}
+	return SaveAttachmentBytesInRoot(base, origName, raw)
+}
+
 // SaveAudioAttachmentDataURL stores a task-1008 audio attachment under
 // base/.reasonix/attachments. Unlike the generic file path it accepts up to
 // the provider's 50 MB inline audio ceiling and validates the five accepted

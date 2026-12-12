@@ -1102,6 +1102,17 @@ func (a *App) SaveScreenshotAttachment(dataURL string) (string, error) {
 	})
 }
 
+// SaveScreenshotAttachmentForTab is the tab-scoped SaveScreenshotAttachment
+// (tl2193): the shot lands under the OWNING tab's workspace attachments, same
+// contract as the tab-scoped paste family.
+func (a *App) SaveScreenshotAttachmentForTab(tabID, dataURL string) (string, error) {
+	root, err := a.attachmentWorkspaceRootForTab(tabID)
+	if err != nil {
+		return "", err
+	}
+	return control.SaveImageDataURLIn(root, dataURL)
+}
+
 // SaveScreenshotToPath writes the overlay's final PNG to a path the user
 // picked through PickExportFile (tl 1087: save-before-confirm). The path is
 // absolute (the dialog hands one back); an empty path is a cancelled export.

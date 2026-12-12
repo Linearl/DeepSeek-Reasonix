@@ -2385,6 +2385,94 @@ func (a *App) SavePastedVideo(name, dataURL string) (string, error) {
 	})
 }
 
+// tl2193: attachment stores/reads anchor at the OWNING tab's workspace root —
+// the conversation the user pasted into — never at the mutable backend
+// active tab. On 20261212 the startup-activation race (frontend
+// activeTabFromBackend restored its remembered tab while the backend's
+// settleRestoredTabSkeleton published desktop-tabs.json ActiveTab) left the
+// frontend view and the backend active tab diverged for ~15 minutes; every
+// active-tab-anchored clipboard paste landed in the wrong project root
+// (.reasonix/attachments under D:\1.workspace\Harry_Potter) while the user
+// pasted in the Global workspace, and rx resolved the @-reference against the
+// session's true root and rejected it. Single source of truth: the tab
+// registry — the same root the rx read side resolves against. An unknown tab
+// or a tab without a workspace root DECLINES with a visible error instead of
+// guessing a root: no silent cross-project writes (失败模式④ no silent green).
+func (a *App) attachmentWorkspaceRootForTab(tabID string) (string, error) {
+	tabID = strings.TrimSpace(tabID)
+	if tabID == "" {
+		return "", errors.New("attachment declined: no owning tab")
+	}
+	a.mu.RLock()
+	tab := a.tabs[tabID]
+	if tab == nil {
+		for _, detached := range a.detachedSessions {
+			if detached != nil && detached.ID == tabID {
+				tab = detached
+				break
+			}
+		}
+	}
+	var root string
+	if tab != nil {
+		root = strings.TrimSpace(tab.WorkspaceRoot)
+	}
+	a.mu.RUnlock()
+	if root == "" {
+		return "", fmt.Errorf("attachment declined: tab %s has no workspace root", tabID)
+	}
+	return root, nil
+}
+
+// SavePastedImageForTab is the tab-scoped SavePastedImage (tl2193): the image
+// lands under the OWNING tab's workspace .reasonix/attachments. No chdir —
+// the base is explicit, so the save is immune to the process-cwd races the
+// withActiveWorkspace dance is subject to.
+func (a *App) SavePastedImageForTab(tabID, dataURL string) (string, error) {
+	root, err := a.attachmentWorkspaceRootForTab(tabID)
+	if err != nil {
+		return "", err
+	}
+	return control.SaveImageDataURLIn(root, dataURL)
+}
+
+// SaveClipboardImageForTab is the tab-scoped SaveClipboardImage (tl2193):
+// native clipboard image under the owning tab's workspace attachments.
+func (a *App) SaveClipboardImageForTab(tabID string) (string, error) {
+	root, err := a.attachmentWorkspaceRootForTab(tabID)
+	if err != nil {
+		return "", err
+	}
+	return control.SaveClipboardImageIn(root)
+}
+
+// SavePastedFileForTab is the tab-scoped SavePastedFile (tl2193).
+func (a *App) SavePastedFileForTab(tabID, name, dataURL string) (string, error) {
+	root, err := a.attachmentWorkspaceRootForTab(tabID)
+	if err != nil {
+		return "", err
+	}
+	return control.SaveAttachmentDataURLIn(root, name, dataURL)
+}
+
+// SavePastedAudioForTab is the tab-scoped SavePastedAudio (tl2193).
+func (a *App) SavePastedAudioForTab(tabID, name, dataURL string) (string, error) {
+	root, err := a.attachmentWorkspaceRootForTab(tabID)
+	if err != nil {
+		return "", err
+	}
+	return control.SaveAudioAttachmentDataURLIn(root, name, dataURL)
+}
+
+// SavePastedVideoForTab is the tab-scoped SavePastedVideo (tl2193).
+func (a *App) SavePastedVideoForTab(tabID, name, dataURL string) (string, error) {
+	root, err := a.attachmentWorkspaceRootForTab(tabID)
+	if err != nil {
+		return "", err
+	}
+	return control.SaveVideoAttachmentDataURLIn(root, name, dataURL)
+}
+
 // PickExportFile opens the native save dialog and returns the selected path. It
 // returns "" when the user cancels.
 func (a *App) PickExportFile(defaultFilename, mimeType string) (string, error) {
@@ -2468,6 +2556,20 @@ func (a *App) AttachmentDataURL(path string) (string, error) {
 	})
 }
 
+// AttachmentDataURLForTab is the tab-scoped AttachmentDataURL (tl2193): the
+// preview resolves against the OWNING tab's workspace root, so a divergence
+// between the visible tab and the backend active tab can no longer read the
+// wrong project's attachments. Fulfills the optional Task-234 reader slot the
+// frontend already declares (MessageAttachments routes through it when
+// present).
+func (a *App) AttachmentDataURLForTab(tabID, path string) (string, error) {
+	root, err := a.attachmentWorkspaceRootForTab(tabID)
+	if err != nil {
+		return "", err
+	}
+	return control.ImageDataURLIn(root, path)
+}
+
 // AttachDropped turns an absolute path from the native file-drop bridge into a
 // composer context entry. Images are stored as attachments so the chip shows a
 // thumbnail; in-workspace files are referenced relatively (no copy); directories
@@ -2533,6 +2635,78 @@ func (a *App) AttachDropped(path string) (DroppedItem, error) {
 		item = DroppedItem{Kind: "attachment", Path: rel}
 		return nil
 	})
+	if err != nil {
+		return DroppedItem{}, err
+	}
+	return item, nil
+}
+
+// AttachDroppedForTab is the tab-scoped AttachDropped (tl2193): every store /
+// reference decision resolves against the OWNING tab's workspace root with an
+// explicit base — no process-cwd dependence, no active-tab anchoring. The
+// folder-reference branch binds the owning tab's controller, not the active
+// tab's.
+func (a *App) AttachDroppedForTab(tabID, path string) (DroppedItem, error) {
+	root, err := a.attachmentWorkspaceRootForTab(tabID)
+	if err != nil {
+		return DroppedItem{}, err
+	}
+	var item DroppedItem
+	err = func() error {
+		info, err := os.Lstat(path)
+		if err != nil {
+			return err
+		}
+		if isImageExt(path) {
+			if rel, err := control.SaveImageFileIn(root, path); err == nil {
+				preview, _ := control.ImageDataURLIn(root, rel)
+				item = DroppedItem{Kind: "attachment", Path: rel, PreviewURL: preview}
+				return nil
+			}
+		}
+		// Task 1008 / tl1767: out-of-tree audio/video copies (same ceilings as
+		// the active-tab variant); in-tree files keep the workspace @ref path.
+		if isAudioExt(path) {
+			if rel, err := control.SaveAudioAttachmentFileIn(root, path); err == nil {
+				item = DroppedItem{Kind: "attachment", Path: rel}
+				return nil
+			}
+		}
+		if isVideoExt(path) {
+			if rel, err := control.SaveVideoAttachmentFileIn(root, path); err == nil {
+				item = DroppedItem{Kind: "attachment", Path: rel}
+				return nil
+			}
+		}
+		if rel, ok := workspaceRelativeIn(path, root); ok {
+			item = DroppedItem{Kind: "workspace", Path: rel, IsDir: info.IsDir()}
+			return nil
+		}
+		if info.IsDir() {
+			tab, ctrl := a.tabAndCtrlByID(tabID)
+			if err := a.ensureTabControllerWorkspace(tab); err != nil {
+				return err
+			}
+			if tab != nil {
+				ctrl = a.controllerForTab(tab)
+			}
+			if ctrl == nil {
+				return fmt.Errorf("workspace is not ready")
+			}
+			token, displayPath, err := ctrl.RegisterExternalFolderRef(path)
+			if err != nil {
+				return err
+			}
+			item = DroppedItem{Kind: "workspace", Path: token, IsDir: true, DisplayPath: displayPath}
+			return nil
+		}
+		rel, err := control.SaveAttachmentFileIn(root, path)
+		if err != nil {
+			return err
+		}
+		item = DroppedItem{Kind: "attachment", Path: rel}
+		return nil
+	}()
 	if err != nil {
 		return DroppedItem{}, err
 	}
