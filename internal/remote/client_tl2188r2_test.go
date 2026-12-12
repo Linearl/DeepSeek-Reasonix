@@ -353,3 +353,142 @@ func waitForStatusEvent(t *testing.T, c *Client, want Status) {
 	}
 	t.Fatalf("status never reached %v (last=%v)", want, c.Status().Status)
 }
+
+// listUntilConnLost returns once the listing reports the connection-lost
+// family (the client-side recv loop notices a server-side channel close
+// asynchronously); it hands back the last listing error otherwise.
+func listUntilConnLost(ctx context.Context, fs *sftpfs.FS) error {
+	var last error
+	for range 200 {
+		_, err := fs.List(ctx, ".")
+		if sftpfs.IsConnLost(err) {
+			return err
+		}
+		last = err
+		time.Sleep(5 * time.Millisecond)
+	}
+	return last
+}
+
+// TestWithSFTPProbeHealsBeforeFirstAttempt pins the pre-reuse liveness probe
+// (tl2188r2, 复用前探针): a poisoned shared handle is detected by the probe,
+// so the user op runs exactly ONCE — against the healed handle. RED property:
+// removing the probe makes fn run against the poisoned handle first (run
+// count 2), which is the "user op fails first, heals on retry" R1 shape this
+// probe exists to eliminate.
+func TestWithSFTPProbeHealsBeforeFirstAttempt(t *testing.T) {
+	buf := captureSlog(t)
+	root := healTestRoot(t)
+	srv := sshtest.Start(t, sshtest.Options{Password: "x", SFTPRoot: root})
+
+	c, err := healTestClient(t, srv, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := c.Start(ctx); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer c.Close()
+
+	if err := c.WithSFTP(ctx, func(fsys *sftpfs.FS) error {
+		_, lerr := fsys.List(ctx, ".")
+		return lerr
+	}); err != nil {
+		t.Fatalf("healthy listing failed: %v", err)
+	}
+
+	srv.KillSFTPSessions()
+	poisoned, ferr := c.SFTP()
+	if ferr != nil {
+		t.Fatalf("SFTP after subsystem kill: %v", ferr)
+	}
+	poisonUntilConnLost(t, poisoned)
+
+	runs := 0
+	var entries []sftpfs.Entry
+	err = c.WithSFTP(ctx, func(fsys *sftpfs.FS) (err error) {
+		runs++
+		entries, err = fsys.List(ctx, ".")
+		return err
+	})
+	if err != nil {
+		t.Fatalf("WithSFTP did not heal: %v", err)
+	}
+	if runs != 1 {
+		t.Fatalf("op ran %d times, want 1 — the probe must catch the poisoned handle before the op fails (red: without the probe the first run fails and heals on retry)", runs)
+	}
+	if len(entries) == 0 {
+		t.Fatal("healed listing came back empty")
+	}
+	logs := buf.String()
+	for _, want := range []string{"stale sftp detected", "connection restored", "recovered after reconnect"} {
+		if !strings.Contains(logs, want) {
+			t.Fatalf("log missing %q in:\n%s", want, logs)
+		}
+	}
+	if strings.Contains(logs, "retry failed after reconnect") {
+		t.Fatalf("probe-detected stale must not produce a failed op attempt:\n%s", logs)
+	}
+}
+
+// TestWithSFTPHealsAcrossConsecutiveFreshConnDeaths is the Form A red: the
+// NAS (18:27:45 desktop.log) kills even freshly restored sessions, so the R1
+// single retry landed on an already-dead generation and surfaced the error.
+// tl2188r2 heals across two consecutive fresh-connection deaths inside the
+// same bounded window. RED property: with R1's retry-once, the second death
+// exhausts the heal and the error surfaces to the caller.
+func TestWithSFTPHealsAcrossConsecutiveFreshConnDeaths(t *testing.T) {
+	buf := captureSlog(t)
+	root := healTestRoot(t)
+	srv := sshtest.Start(t, sshtest.Options{Password: "x", SFTPRoot: root})
+
+	c, err := healTestClient(t, srv, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := c.Start(ctx); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer c.Close()
+
+	if err := c.WithSFTP(ctx, func(fsys *sftpfs.FS) error {
+		_, lerr := fsys.List(ctx, ".")
+		return lerr
+	}); err != nil {
+		t.Fatalf("healthy listing failed: %v", err)
+	}
+
+	// The op kills the current session before listing, for its first two
+	// runs — modeling the NAS killing freshly established sessions; the
+	// third run rides a session nobody killed.
+	var kills atomic.Int64
+	runs := 0
+	err = c.WithSFTP(ctx, func(fsys *sftpfs.FS) error {
+		runs++
+		if kills.Add(1) <= 2 {
+			srv.KillSFTPSessions()
+			return listUntilConnLost(ctx, fsys)
+		}
+		_, lerr := fsys.List(ctx, ".")
+		return lerr
+	})
+	if err != nil {
+		t.Fatalf("WithSFTP did not ride out consecutive fresh-connection deaths: %v", err)
+	}
+	if runs != 3 {
+		t.Fatalf("op ran %d times, want 3 (initial + two heal rounds)", runs)
+	}
+	logs := buf.String()
+	for _, want := range []string{"stale sftp detected", "reconnecting", "connection restored", "recovered after reconnect"} {
+		if !strings.Contains(logs, want) {
+			t.Fatalf("log missing %q in:\n%s", want, logs)
+		}
+	}
+	if strings.Contains(logs, "retry failed after reconnect") {
+		t.Fatalf("multi-round heal must not surface a failed retry:\n%s", logs)
+	}
+}
