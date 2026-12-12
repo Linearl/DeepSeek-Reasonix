@@ -6344,6 +6344,8 @@ export const zh: Record<DictKey, string> = {
   "context.readoutMeasured": "实测",
   "context.readoutEstimated": "估算",
   "context.readoutSourceTitle": "来源：实测=上次响应 usage 实账（重启沿用落盘锚）；估算=暂无实账锚（新会话/切 provider/压缩后首轮）",
+  "context.readoutUnknown": "未知",
+  "context.readoutUnknownTitle": "上下文读数未知：会话重建中或读数超时，轮询恢复后自动显示",
   "context.windowUsedLabel": "已用",
   "context.windowUsed": "已用上下文",
   "context.windowCompactThreshold": "压缩阈值",

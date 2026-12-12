@@ -6448,6 +6448,8 @@ export const zhTW: Record<DictKey, string> = {
   "context.readoutMeasured": "實測",
   "context.readoutEstimated": "估算",
   "context.readoutSourceTitle": "來源：實測=上次響應 usage 實賬（重啟沿用落盤錨）；估算=暫無實賬錨（新會話/切 provider/壓縮後首輪）",
+  "context.readoutUnknown": "未知",
+  "context.readoutUnknownTitle": "上下文讀數未知：會話重建中或讀數逾時，輪詢恢復後自動顯示",
   "context.windowUsedLabel": "已用",
   "context.windowUsed": "已用上下文",
   "context.windowCompactThreshold": "壓縮閾值",

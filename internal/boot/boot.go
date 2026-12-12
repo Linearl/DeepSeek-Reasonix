@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -1155,8 +1156,26 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	// identical to boot time. The controller invokes it after
 	// a compaction — a low-frequency cache-reset point — so a long-running
 	// session does not keep serving stale memory in its system prefix.
+	//
+	// tl2181（根因 d 定谳）：rebuildHostState 在每次 Resume / 每次维护收尾都会
+	// 调这个闭包（tl1735：Resume 无条件跑），而闭包每次都全额 memory.Load+
+	// Compose——20261211 现场每轮 resume 的 host state rebuild 1.0-2.2s、
+	// prompt_changed=false（结果与上次逐字节相同，工作全废）。指纹（与
+	// tl1683/assembly reuse 同一 memory.FingerprintFor 机制：facts+standing
+	// docs 的 stat，无文件内容读）没变即原样复用上次重组结果，存储真变更才
+	// 重读盘。闭包内变量即缓存，一个 controller 一个 lineage，无跨会话共享面。
+	var reloadMemoMu sync.Mutex // tl2181：resume 与维护收尾两链可能并发进闭包
+	var reloadMemoFingerprint string
+	var reloadMemoPrompt string
 	var memoryReload = func() string {
-		rebuilt := memory.Compose(sysPromptBase, memory.Load(memory.Options{CWD: root, UserDir: config.MemoryUserDir()}))
+		reloadMemoMu.Lock()
+		defer reloadMemoMu.Unlock()
+		reloadOpts := memory.Options{CWD: root, UserDir: config.MemoryUserDir()}
+		fingerprint := memory.FingerprintFor(reloadOpts)
+		if fingerprint == reloadMemoFingerprint && reloadMemoPrompt != "" {
+			return reloadMemoPrompt
+		}
+		rebuilt := memory.Compose(sysPromptBase, memory.Load(reloadOpts))
 		// Mirror the boot-time assembly exactly: base + memory + skills policy
 		// block. This used to append the skills index instead, which
 		// boot never puts in the system prompt (the catalog travels in the
@@ -1175,6 +1194,8 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		// 重启）。走同一个 applyPromptTailBlocks，块从固化文件现读现拼：旧会话
 		// 一次全量压缩后注入即生效（方案 B 拍板第 3 点）。
 		rebuilt = applyPromptTailBlocks(rebuilt, dpBlockOpts)
+		reloadMemoFingerprint = fingerprint
+		reloadMemoPrompt = rebuilt
 		return rebuilt
 	}
 

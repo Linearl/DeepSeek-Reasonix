@@ -2464,7 +2464,10 @@ func (a *App) boundedContextUsageCompute(tabID string, ctrl control.SessionAPI) 
 		if first, _ := a.contextUsageNoticeMarkTimeout(tabID); first {
 			a.noticeForTab(tabID, fmt.Sprintf("context read timed out (>%s); showing default", limit))
 		}
-		return contextUsageCompute{}
+		// tl2181：超时且缓存为空的读数必须显式标注「无读数」——零值 compute
+		// 会被前端渲染成 0%/距压缩 0（20261211 现场），NoReading 让前端改显
+		// 「未知」；破坏即红①的红证面。
+		return contextUsageCompute{noReading: true}
 	}
 }
 

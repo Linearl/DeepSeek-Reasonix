@@ -195,6 +195,13 @@ export interface ResolvedContextDisplayMetrics {
   caliberNote: ContextCaliberNote;
   rawUsagePct: number;
   displayUsagePct: number;
+  /**
+   * tl2181（破坏即红①面）：后端明确报告本轮无可信读数（控制器 evict→重建窗口
+   * 内 ctrl 缺席且无缓存 / 限界读超时且缓存为空）。true 时所有容量面（窗口环、
+   * 容量卡、悬浮卡）必须显「未知」而不是 0%/距压缩 0——20261211 22:12 现场
+   * 两帧截图的「/-/、0%、距压缩 0」就是把无读数渲染成了零。
+   */
+  readoutUnknown: boolean;
 }
 
 /**
@@ -205,7 +212,7 @@ export interface ResolvedContextDisplayMetrics {
  * `triggerTokens` headroom without double-rounding.
  */
 export function resolveContextDisplayMetrics(
-  context?: Pick<ContextInfo, "used" | "window" | "compactRatio" | "maintenance"> | null,
+  context?: Pick<ContextInfo, "used" | "window" | "noReading" | "compactRatio" | "maintenance"> | null,
   info?: Pick<ContextPanelInfo, "usedTokens" | "windowTokens"> | null,
 ): ResolvedContextDisplayMetrics {
   const projectedTokens = context?.maintenance?.projectedTokens ?? 0;
@@ -215,6 +222,10 @@ export function resolveContextDisplayMetrics(
       ? context.used
       : info?.usedTokens ?? 0;
   const windowTokens = context?.window && context.window > 0 ? context.window : info?.windowTokens ?? 0;
+  // tl2181：后端 noReading 标志是权威负值——它只在真正拿不到读数时为 true，
+  // 与 0 值兜底（旧后端/新会话首轮）区分开；无标志的 0 保持现行为（0 值由
+  // 各面板自己隐藏），有标志则强制「未知」。
+  const readoutUnknown = context?.noReading === true;
   const compactRatio = context?.compactRatio && context.compactRatio > 0 ? context.compactRatio : 0.80;
   const compactPct = Math.round(compactRatio * 100);
   const reportedTriggerTokens = context?.maintenance?.triggerTokens ?? 0;
@@ -250,5 +261,6 @@ export function resolveContextDisplayMetrics(
     caliberNote: caliber.note,
     rawUsagePct: percentages.raw,
     displayUsagePct: percentages.display,
+    readoutUnknown,
   };
 }

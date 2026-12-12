@@ -1317,6 +1317,8 @@ export interface WorkspaceView {
 export interface ContextInfo {
   used: number;
   window: number;
+  /** tl2181: true = 后端本轮无可信读数（控制器重建窗/读超时），UI 显「未知」不显 0%。 */
+  noReading?: boolean;
   sessionTokens: number;
   compactRatio?: number;
   sessionCost?: number;

@@ -578,6 +578,7 @@ export const ContextPanel = memo(function ContextPanel({
     rawUsagePct,
     displayUsagePct: usagePct,
     tokensUntilCompact,
+    readoutUnknown,
   } = contextMetrics;
   const observedPrompt = info?.contextBudget?.observedPrompt ?? context?.contextBudget?.observedPrompt ?? context?.maintenance?.contextBudget?.observedPrompt ?? 0;
   const readoutSource = contextReadoutSourceResolved(context?.maintenance?.readoutMeasured, observedPrompt);
@@ -653,7 +654,9 @@ export const ContextPanel = memo(function ContextPanel({
     ? t("context.windowStatusCompacting")
     : t("compaction.failed");
   const capacityTone = compactionOverride ? (compactionOverride.phase === "running" ? "notice" : "warn") : windowStatus.tone;
-  const capacityStatusLabel = compactionOverride ? compactionOverrideLabel : t(windowStatus.key);
+  const capacityStatusLabel = compactionOverride
+    ? compactionOverrideLabel
+    : readoutUnknown ? t("context.readoutUnknown") : t(windowStatus.key);
   // tl2057：短徽章不丢信息——title 承载全称+触发条件；压缩态 title 承载 N/M 进度。
   const capacityStatusTitle = compactionOverride
     ? compactionOverride.phase === "running"
@@ -681,9 +684,13 @@ export const ContextPanel = memo(function ContextPanel({
   // tl1656: 主读数标签走切换后的口径——canonicalOverride 时用户看到的
   // 「已用/窗口」与「距压缩」直接按 canonical 计，不再出现读数与压缩行为
   // 各说各话（20261117 现场）。
-  const usedLabel = formatTokens(displayUsedTokens);
-  const windowLabel = formatTokens(windowTokens);
-  const compactRemainingLabel = tokensUntilCompact > 0 ? formatTokens(tokensUntilCompact) : "0";
+  // tl2181（破坏即红①显示面）：noReading 时容量卡显「未知」，不渲染 0%
+  // /距压缩 0——「无读数」与「占用 0%」是两个语义（20261211 现场）。
+  const usedLabel = readoutUnknown ? "–" : formatTokens(displayUsedTokens);
+  const windowLabel = readoutUnknown ? "–" : formatTokens(windowTokens);
+  const compactRemainingLabel = readoutUnknown
+    ? "–"
+    : tokensUntilCompact > 0 ? formatTokens(tokensUntilCompact) : "0";
   const compactMarkerPct = Math.max(0, Math.min(100, compactPct));
   const compactLineTitle = t("context.windowCompactThresholdTitle");
   // 任务834: pin 位置与防重叠判定收敛进 capacityPinLayout——已用读数贴近
@@ -793,7 +800,7 @@ export const ContextPanel = memo(function ContextPanel({
               </div>
               <div className="context-panel__usage-progress context-panel__capacity-meter" aria-label={`${capacityStatusLabel}. ${usageSummary}. ${compactSummary}`}>
                 <div className="context-panel__capacity-scale" aria-hidden="true">
-                  <span className="context-panel__capacity-pin context-panel__capacity-pin--used" style={{ left: `${pinLayout.usagePct}%` }}>{rawUsagePct}%</span>
+                  <span className="context-panel__capacity-pin context-panel__capacity-pin--used" style={{ left: `${pinLayout.usagePct}%` }}>{readoutUnknown ? t("context.readoutUnknown") : `${rawUsagePct}%`}</span>
                   {pinLayout.compactLabelVisible && (
                     <span className="context-panel__capacity-pin context-panel__capacity-pin--compact" style={{ left: `${pinLayout.compactPct}%` }} title={compactLineTitle}>{compactPct}%</span>
                   )}
