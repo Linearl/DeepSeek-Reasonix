@@ -1624,7 +1624,10 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   // typeof check and degrades to the workspace attachment path.
   ReadDraftImageForTab?(tabID: string, token: string): Promise<string>;
   ReadSessionAttachmentForTab?(tabID: string, digest: string, offset: number): Promise<{ data?: string; nextOffset: number; done: boolean }>;
-  AttachmentDataURLForTab?(tabID: string, path: string): Promise<string>;
+  // tl2193: promoted from the optional Task-234 family to a required member —
+  // the desktop host now exposes the tab-scoped reader (owning-tab root, same
+  // single-source contract as the ForTab save family below).
+  AttachmentDataURLForTab(tabID: string, path: string): Promise<string>;
   EnqueueInboxSteer(tabID: string, display: string, submit: string, idempotency: string): Promise<{ itemId: string; disposition: string; position: number; paused: boolean; idempotent?: boolean; error?: string }>;
   EnqueueInboxSteerForTurn?(tabID: string, turnID: string, display: string, submit: string, idempotency: string): Promise<{ itemId: string; disposition: string; position: number; paused: boolean; idempotent?: boolean; error?: string }>;
   SteerInboxItem(tabID: string, itemID: string): Promise<{
@@ -1969,6 +1972,18 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   ReadLocalTextFile(path: string): Promise<string>;
   SavePastedImage(dataUrl: string): Promise<string>;
   SaveClipboardImage(): Promise<string>;
+  /** tl2193：tab 作用域附件落盘/预览读——根=「消息所属 tab 的 workspace
+   *  root」，与 rx 读侧同源（单一真相源）；不再锚后端活动 tab（20261212 启动
+   *  激活竞态曾把 Global 会话的粘贴落进 Harry_Potter 项目目录）。未知 tab /
+   *  无根 tab 拒绝报错，不静默猜测。契约对齐 desktop App.SavePastedImageForTab
+   *  等一族（手写声明；桥变更后 regenerate 同步，见 AppBindings 头注）。 */
+  SavePastedImageForTab(tabID: string, dataUrl: string): Promise<string>;
+  SaveClipboardImageForTab(tabID: string): Promise<string>;
+  SavePastedFileForTab(tabID: string, name: string, dataUrl: string): Promise<string>;
+  SavePastedAudioForTab(tabID: string, name: string, dataUrl: string): Promise<string>;
+  SavePastedVideoForTab(tabID: string, name: string, dataUrl: string): Promise<string>;
+  SaveScreenshotAttachmentForTab(tabID: string, dataUrl: string): Promise<string>;
+  AttachDroppedForTab(tabID: string, path: string): Promise<DroppedItem>;
   /** tl1441 ③：群聊附件落盘——全局工作区 .reasonix/attachments 锚点（群聊
    *  无活动工作区可锚，会话附件链落的是当前活动会话的项目目录）；返回绝对
    *  路径（消息体 @引用需跨工作区可解析）。契约对齐 desktop
