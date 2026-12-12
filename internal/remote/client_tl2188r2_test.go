@@ -25,6 +25,7 @@ package remote
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"strings"
@@ -368,6 +369,41 @@ func listUntilConnLost(ctx context.Context, fs *sftpfs.FS) error {
 		time.Sleep(5 * time.Millisecond)
 	}
 	return last
+}
+
+// TestListHonorsContextCancellation pins the tl2188r2 listing cancellation
+// surface: List runs through pkg/sftp's context-aware ReadDir behind the
+// ctx-honoring run wrapper, so a canceled navigation aborts the transfer
+// instead of riding it out. WithSFTP's own ctx guard sits upstream of this
+// (it returns before fetching the handle), so the raw handle is used here.
+func TestListHonorsContextCancellation(t *testing.T) {
+	root := healTestRoot(t)
+	srv := sshtest.Start(t, sshtest.Options{Password: "x", SFTPRoot: root})
+
+	c, err := healTestClient(t, srv, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := c.Start(ctx); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer c.Close()
+
+	fs, ferr := c.SFTP()
+	if ferr != nil {
+		t.Fatalf("SFTP: %v", ferr)
+	}
+	canceled, ccancel := context.WithCancel(context.Background())
+	ccancel()
+	start := time.Now()
+	if _, err := fs.List(canceled, "."); !errors.Is(err, context.Canceled) {
+		t.Fatalf("List with canceled ctx: err = %v, want context.Canceled", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("canceled List took %v — ctx is not honored", elapsed)
+	}
 }
 
 // TestWithSFTPProbeHealsBeforeFirstAttempt pins the pre-reuse liveness probe

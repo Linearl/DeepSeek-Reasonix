@@ -93,6 +93,14 @@ func run[T any](ctx context.Context, op func() (T, error)) (T, error) {
 
 // List returns dir entries. "~" and "~/..." resolve from the SFTP session's
 // canonical starting directory because the protocol does not expand tildes.
+//
+// tl2188r2: the listing runs through pkg/sftp's context-aware ReadDir, so a
+// canceled caller (frontend navigation away, tab close) aborts the server-side
+// readdir loop and frees the remote handle instead of leaving the transfer
+// running to completion in the background. Large directories were the shape
+// in production where the NAS killed the SFTP subsystem mid-transfer
+// (tl2188); honoring cancellation shortens the exposure window but does not
+// change the failure handling (WithSFTP heals it either way).
 func (f *FS) List(ctx context.Context, dir string) ([]Entry, error) {
 	return run(ctx, func() ([]Entry, error) {
 		if dir == "~" || strings.HasPrefix(dir, "~/") {
@@ -102,7 +110,7 @@ func (f *FS) List(ctx context.Context, dir string) ([]Entry, error) {
 			}
 			dir = path.Join(home, strings.TrimPrefix(strings.TrimPrefix(dir, "~"), "/"))
 		}
-		infos, err := f.client.ReadDir(dir)
+		infos, err := f.client.ReadDirContext(ctx, dir)
 		if err != nil {
 			return nil, err
 		}
