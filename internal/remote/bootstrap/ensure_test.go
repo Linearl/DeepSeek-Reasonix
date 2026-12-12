@@ -43,6 +43,17 @@ func (f *fakeConn) SFTP() (*sftpfs.FS, error) {
 	return f.fs, nil
 }
 
+// WithSFTP mirrors the fakeConn passthrough shape: the fake has no healing
+// supervisor behind it, so fn runs once against the shared handle. EnsureServe
+// sees identical behavior, just without a heal it never needed from a fake.
+func (f *fakeConn) WithSFTP(_ context.Context, fn func(*sftpfs.FS) error) error {
+	fs, err := f.SFTP()
+	if err != nil {
+		return err
+	}
+	return fn(fs)
+}
+
 func (f *fakeConn) ranContaining(sub string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()

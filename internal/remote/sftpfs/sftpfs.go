@@ -11,6 +11,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -20,6 +21,18 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )
+
+// IsConnLost reports whether err belongs to the pkg/sftp connection-lost
+// family. When the SFTP session channel dies — the server killed the sftp
+// subsystem, or the transport underneath dropped — pkg/sftp's recv loop
+// broadcasts this error once and then fails every later request instantly
+// with the same wrapped value (tl2188 production shape: "connection lost:
+// EOF" at elapsed_ms=0). Callers use it to decide that the connection must
+// be rebuilt and the operation retried on a fresh session, rather than
+// surfacing the stale-session error to the user.
+func IsConnLost(err error) bool {
+	return err != nil && errors.Is(err, sftp.ErrSSHFxConnectionLost)
+}
 
 // FS wraps an SFTP client bound to one SSH connection.
 type FS struct {

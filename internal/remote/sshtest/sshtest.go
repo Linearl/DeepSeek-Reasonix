@@ -30,6 +30,7 @@ type Server struct {
 	mu        sync.Mutex
 	conns     []net.Conn
 	listeners []net.Listener
+	sftpChans []ssh.Channel
 	wg        sync.WaitGroup
 }
 
@@ -133,6 +134,22 @@ func (s *Server) DropConnections() {
 	s.mu.Unlock()
 	for _, c := range conns {
 		_ = c.Close()
+	}
+}
+
+// KillSFTPSessions closes only the SFTP subsystem channels, leaving the SSH
+// transports up. This models the tl2188 stale-session failure mode: a NAS
+// sshd kills the sftp subsystem (or a session-level watchdog reaps it) while
+// the transport keeps passing keepalives, so the client's supervisor never
+// sees a disconnect but every SFTP request now fails with the pkg/sftp
+// connection-lost family.
+func (s *Server) KillSFTPSessions() {
+	s.mu.Lock()
+	chans := s.sftpChans
+	s.sftpChans = nil
+	s.mu.Unlock()
+	for _, ch := range chans {
+		_ = ch.Close()
 	}
 }
 
@@ -246,6 +263,9 @@ func (s *Server) runExec(ch ssh.Channel, cmd string) {
 }
 
 func (s *Server) runSFTP(ch ssh.Channel) {
+	s.mu.Lock()
+	s.sftpChans = append(s.sftpChans, ch)
+	s.mu.Unlock()
 	var server *sftp.Server
 	var err error
 	if s.sftpRoot != "" {
