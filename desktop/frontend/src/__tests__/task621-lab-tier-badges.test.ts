@@ -94,6 +94,15 @@ const badge = readFileSync(fileURLToPath(new URL("../components/TierBadge.tsx", 
       // lab-layout.yaml 成员与 labLightKeys 白名单不动，rail 聚合面不再
       // 渲染该行）。562 ⑤ 同款豁免（tl2039 预存红收口随件对齐）。
       if (n !== 0) dupes.push(`${id}×${n}`);
+    } else if (id === "sessionWall") {
+      // tl2206 P9 断言换代（tl2053 B3 预存红收口，调研基线双侧静态实锤）：
+      // 会话图墙恒开退役 pane 后 ExperimentalLabSection 已无
+      // labLabel("sessionWall")（tl2159 §6.1 申报 + tl2201 复查 labLabel 全前端
+      // 零命中双证）——pane 内 0 命中是正确现状而非漏挂；徽章/入口由图墙 pick
+      // 面（LAB_WALL_PICKS 首位）+「会话与任务面板」卡承载
+      // （LAB_SETTINGS_LOCATION sessionWall → sessionTaskPanels）。
+      // 562⑤/modelRangesCompact 同款豁免口径。
+      if (n !== 0) dupes.push(`${id}×${n}`);
     } else if (LAB1741_RETIRED.has(id)) {
       // tl1741r2：豁免集合清空——全部恢复 labLabel 包装，走通用恰一枚校验。
       if (n !== 0) dupes.push(`${id}×${n}`);
