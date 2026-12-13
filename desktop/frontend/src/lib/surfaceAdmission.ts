@@ -209,14 +209,20 @@ export function replayDuplicatesRenderedTurn(
 
 // ── tl1712 host-announced 同文折叠（判定内迁；过滤动作留在 history 两 case）────
 
+// 页面行携带的 user 同文序列（有序派生）。tl1902 零份面收口后是孪生在场证据
+// （pageUserTwinExtension）的输入；pageUserTextSet 保留为集合视图（A6 判定钉消费）。
+export function pageUserTextSequence(pageItems: readonly Item[]): string[] {
+  const texts: string[] = [];
+  for (const item of pageItems) {
+    if (item.kind === "user") texts.push(item.text);
+  }
+  return texts;
+}
+
 // 页面行携带的 user 同文集合（每次 rebase/prepend 一次性派生，冷路径维持原位
 // 原频次，方案 §6.4）。
 export function pageUserTextSet(pageItems: readonly Item[]): Set<string> {
-  const texts = new Set<string>();
-  for (const item of pageItems) {
-    if (item.kind === "user") texts.add(item.text);
-  }
-  return texts;
+  return new Set(pageUserTextSequence(pageItems));
 }
 
 // tl1712 (form-2): live announce 行（id `u<seq>`，hostAnnounced 标记）与其已
@@ -240,10 +246,51 @@ export function isHostAnnouncedTwin(item: Item, pageUserTexts: ReadonlySet<strin
 // 折叠的短暂让位无损：页面行本身在屏；live 行对应的消息落盘后由其页面行接管
 // （最迟下一次页面到达归位），不存在漏渲染终态。
 //
+// tl1902 零份面收口（20261211 复发升级）：第二参数语义收窄为「孪生候选集」
+// （pageUserTwinExtension 的增长行），不再是页面同文全集——同文全集折叠没有
+// twin 在场证据，页面里任意同文历史行（重复 prompt 场景）都会误杀在途 live
+// 行 = 零份渲染（20261211 ANC 现场：气泡整条消失、回合结束重新水合恢复）。
+// 在场证据由调用点经 pageUserTwinExtension 派生，本函数只裁「同文 ∈ 候选集」。
+//
 // scope 纪律：只作用于 live 尾行（historyPrefixCount 之后）——前缀行走
 // task-316 id-drop，同文前缀行是历史消息（同文不同消息合法），绝不可折叠。
-export function userLiveRowPageTwin(item: Item, pageUserTexts: ReadonlySet<string>): boolean {
-  return item.kind === "user" && pageUserTexts.has(item.text);
+export function userLiveRowPageTwin(item: Item, twinCandidateTexts: ReadonlySet<string>): boolean {
+  return item.kind === "user" && twinCandidateTexts.has(item.text);
+}
+
+// tl1902 零份面收口（20261211 复发升级）：页面到达方向同文折叠的「孪生在场
+// 证据」——持久化 user 行序列的增长。
+//
+// 机制依据（任务书教训 B）：fence 松则双写（同文全集折叠）、紧则不流（无在场
+// 证据的误杀），两现象同根。twin 真随页到达时，页面的 user 同文序列必然比被
+// 替换前缀区「长出一截」：把 prev（前缀区 user 同文序列）与 page（页面 user
+// 同文序列）做尾锚对齐（page 头 = prev 尾的最大重叠），重叠之后的增长行才是
+// twin 候选。页面与替换区持平（取页先于落盘——ANC 现场的误杀形态）时增长为
+// 空 → 不折叠，在途行保留；页面覆盖新落盘孪生时增长非空且含孪生 → 折叠照旧
+// （20261201 双份面判定一条不丢）。全无重叠（rewind 重写等发散形态）时按现状
+// 语义放行全页为候选（漏检方向=折叠照旧，不新增误杀也不新增双写）。
+//
+// 代价：O(min(prev,page)²) 串比较，仅页面到达冷路径（页 ≤ 60 turn 窗），
+// 不在流式热路径上。
+export function pageUserTwinExtension(prevUserTexts: readonly string[], pageUserTexts: readonly string[]): ReadonlySet<string> {
+  let overlap = 0;
+  const max = Math.min(prevUserTexts.length, pageUserTexts.length);
+  for (let k = max; k > 0; k -= 1) {
+    let same = true;
+    for (let i = 0; i < k; i += 1) {
+      if (prevUserTexts[prevUserTexts.length - k + i] !== pageUserTexts[i]) {
+        same = false;
+        break;
+      }
+    }
+    if (same) {
+      overlap = k;
+      break;
+    }
+  }
+  const extension = new Set<string>();
+  for (let i = overlap; i < pageUserTexts.length; i += 1) extension.add(pageUserTexts[i]);
+  return extension;
 }
 
 // ── 行 id 集合派生（W2 装配层消费者共用）────────────────────────────────────

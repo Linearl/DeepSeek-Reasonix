@@ -27,6 +27,10 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const shelf = readFileSync(join(root, "components/ComposerGuidanceShelf.tsx"), "utf8").replace(/\n\s*/g, " ");
 const composer = readFileSync(join(root, "components/Composer.tsx"), "utf8").replace(/\n\s*/g, " ");
 const bridge = readFileSync(join(root, "lib/bridge.ts"), "utf8").replace(/\n\s*/g, " ");
+// tl2116 把浏览器 dev mock 拆为按需懒加载 chunk（bridgeBrowserMock.ts）——mock
+// 实现断言随迁改读新家；接口声明断言仍读 bridge.ts（20261213 tl1902 全量回归
+// 活捉的存量红，根因 0e58fa6818，非 tl1902 改面）。
+const bridgeMock = readFileSync(join(root, "lib/bridgeBrowserMock.ts"), "utf8").replace(/\n\s*/g, " ");
 
 // ── 221#6 batch selection gate ─────────────────────────────────────────────
 {
@@ -106,7 +110,7 @@ const bridge = readFileSync(join(root, "lib/bridge.ts"), "utf8").replace(/\n\s*/
 {
   ok(/UnreadMailCount\(tabID: string\): Promise<number>/.test(bridge),
     "bridge exposes the read-only mailbox unread probe");
-  ok(/async UnreadMailCount\(\) { return 0; }/.test(bridge),
+  ok(/async UnreadMailCount\(\) { return 0; }/.test(bridgeMock),
     "the dev mock reports zero unread, never a fake badge");
   ok(/const \[guidanceUnread, setGuidanceUnread\] = useState\(0\)/.test(composer)
     && /void app\.UnreadMailCount\(targetTabId\)/.test(composer),

@@ -8,6 +8,11 @@
 // （case "user"，无标记）与带 itemId 的 announce 行全部漏网；history_page
 // prepend 更是零判定直拼。
 //
+// 20261211 零份面复发语义修订：上述三合并点统一折叠在 prepend 两通道
+// （history_prepend 前缀非空 / history_page prepend）被撤除——无孪生在场证据
+// 的同文全集折叠会误杀在途行（零份面，fence 紧则不流）；rebase 与空前缀首页
+// 折叠保留（改持 pageUserTwinExtension 序列增长在场证据）。双份面判定不回退。
+//
 // 方向性判据（用户 20261201 定调「路径归一化」）：乐观行必先于本条消息的落盘
 // （send → 落盘），故「页面行到达 + 同文 live user 行」= 同一消息的两个面 →
 // 折叠 live 行、保页面行；反方向（乐观行入列时同文页面已在）= 用户重复发同文
@@ -102,11 +107,16 @@ console.log("\ntl1902 user page-live twin admission (W2×W5 blank cell)");
   ok(userRows(s).filter((r) => r.text === USER_LINE).length === 1, "RED2 prepend collapses the optimistic twin into the persisted page row");
 }
 
-// ── 红3：乐观行 × history_page prepend 同文（该 case 现状零判定直拼）────────
+// ── 红3→绿3（tl1902 零份面收口 20261211 语义修订）：乐观行 × history_page
+// prepend 同文——本通道折叠已整体撤除。prepend 页=旧区页（loadOlder / tl1332
+// 后台补史分片），在途 live 行的落盘孪生不可能在其中；页面里的同文行是另一条
+// 历史消息（重复 prompt 合法），两行并存=正确渲染。原「同文全集折叠」无孪生
+// 在场证据，重复 prompt + 在途回合 + 旧区页到达 = 在途行被顶掉（零份面，
+// 20261211 ANC 现场）。新语义钉见 tl1902-user-row-zero-face.test.ts D 节。──
 {
   let s = reducer(initialState, optimistic(USER_LINE, 0, "sub3"));
   s = reducer(s, historyPagePrepend(USER_LINE));
-  ok(userRows(s).filter((r) => r.text === USER_LINE).length === 1, "RED3 history_page prepend admits no same-text live twin");
+  ok(userRows(s).filter((r) => r.text === USER_LINE).length === 2, "GREEN3 history_page prepend (old-region page) keeps both rows — same text is a different historical message (tl1902 zero-face walk-back)");
 }
 
 // ── 红4：带 itemId 的 announce 行 × rebase 页面同文（K7 只认同 itemId，页面

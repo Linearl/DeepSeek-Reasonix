@@ -38,7 +38,9 @@ import { currentSwitchSeq, noteBeginSwitch, noteEviction, noteHydrateDecision, n
 import { applyLiveSegments, coalesceStreamDeltas, completeLiveReasoning, type StreamDeltaEntry, type StreamSegment } from "./streamDeltaBatch";
 import { assistantHasContent, ensureActiveAssistant, ensureAssistant, removeEmptyAssistantItems } from "./assistantItems";
 // tl1802: 消息渲染通道归一化单一准入闸——七 case 准入判定与行身份 SSOT 的唯一入口。
-import { historyRevisionIsOlder, judgeEventSeq, judgeGuidanceBubble, judgeHistoryRevision, judgeOptimisticUser, judgeSteerNoticeArrival, judgeStreamSegments, pageUserTextSet, replayDuplicatesRenderedTurn, userInputRowWithItemIdRendered, userLiveRowPageTwin } from "./surfaceAdmission";
+// tl1902 零份面收口：页面到达方向同文折叠的孪生在场证据（pageUserTwinExtension）
+// 与有序 user 同文序列派生（pageUserTextSequence）同样只经闸入口。
+import { historyRevisionIsOlder, judgeEventSeq, judgeGuidanceBubble, judgeHistoryRevision, judgeOptimisticUser, judgeSteerNoticeArrival, judgeStreamSegments, pageUserTextSequence, pageUserTwinExtension, replayDuplicatesRenderedTurn, userInputRowWithItemIdRendered, userLiveRowPageTwin } from "./surfaceAdmission";
 import { getTranscriptStore } from "./transcriptStore";
 import { recordFrontendDiagnostic } from "./frontendDiagnosticBridge";
 import { setDraftRewriteTraceSink } from "./draftRewriteTraceBridge";
@@ -3843,14 +3845,12 @@ export function reducer(s: State, a: Action): State {
       const items = stripLiveCompletionNotices(built.items, s.turnActive);
       const seq = built.seq;
       const firstTurn = built.firstTurn;
-      // tl1902: 页面到达方向的 user 同文互认（统一判定 userLiveRowPageTwin，
-      // 与 rebase/prepend 同一入口收口）——只折 live 尾（historyPrefixCount
-      // 之后），前缀行原样（同文历史消息合法，绝不折叠）。
-      const nextPagePrefixLen = a.mode === "prepend" ? Math.min(s.historyPrefixCount ?? 0, s.items.length) : 0;
-      const nextPageUserTexts = pageUserTextSet(items);
-      const nextItems = a.mode === "prepend"
-        ? [...items, ...s.items.slice(0, nextPagePrefixLen), ...s.items.slice(nextPagePrefixLen).filter((it) => !userLiveRowPageTwin(it, nextPageUserTexts))]
-        : items;
+      // tl1902 零份面收口（20261211 复发升级）：prepend 模式页在替换区之前落位
+      // （loadOlder 旧区页 / tl1332 后台补史分片），live 尾行的持久化孪生不可能
+      // 在其中——同文折叠整体撤除。此前按「页面同文全集」折叠没有孪生在场证据
+      // （误杀点之一）：重复 prompt + 在途回合 + 旧区页到达 = 在途行被同文历史
+      // 行顶掉，气泡整条消失（零份面），回合结束重新水合才恢复。
+      const nextItems = a.mode === "prepend" ? [...items, ...s.items] : items;
       return {
         ...s,
         items: compactArchivedToolItems(reattachLiveSubagentProgress(nextItems, s.subagentLiveProgress)),
@@ -3881,6 +3881,15 @@ export function reducer(s: State, a: Action): State {
       // （详见 stripLiveCompletionNotices）；turnActive=false（回合已收尾）
       // 的历史卡不受影响。
       const replacePageItems = stripLiveCompletionNotices(a.items, s.turnActive);
+      // tl1902 验收5（丢弃埋点，20261211）：replace 整表重建会擦掉 live 尾的
+      // 在途 user 行（乐观行/announce 行）。行为语义不动（hydratedHistoryApply
+      // 四态判定 non-goal），丢弃事实落 desktop.log——下次零份面直接看日志归因，
+      // 不再 jsonl↔截图对照。
+      for (const item of s.items.slice(Math.min(s.historyPrefixCount, s.items.length))) {
+        if (item.kind !== "user") continue;
+        reportFrontendLog("user-row", "live user row dropped by history replace",
+          `mode=replace reason=replace_wipe entryId=${item.id} text=${item.text.slice(0, 80)}`);
+      }
       return {
         ...s,
         items: compactArchivedToolItems(reattachLiveSubagentProgress(replacePageItems, s.subagentLiveProgress)),
@@ -3923,8 +3932,23 @@ export function reducer(s: State, a: Action): State {
       // 连同 mid-turn partial 卡一并倒回表面——页条目先过 turn_started 同款
       // 边界判定再参与合并（详见 stripLiveCompletionNotices）。
       const rebasePageItems = stripLiveCompletionNotices(a.items, s.turnActive);
-      const rebasePageUserTexts = pageUserTextSet(rebasePageItems);
-      const retainedTail = retainedLiveTail(liveTail, rebasePageItems).filter((item) => !userLiveRowPageTwin(item, rebasePageUserTexts));
+      // tl1902 零份面收口（20261211 复发升级）：同文折叠改持「孪生在场证据」
+      // （pageUserTwinExtension）——页面相对被替换前缀区的持久化 user 序列增长
+      // 行才是折叠候选。页面与前缀持平（取页先于落盘，ANC 零份现场）时不折叠，
+      // 在途行保留；孪生真随页到达（序列增长）时折叠照旧（双份面判定保持）。
+      const rebasePrefixLen = Math.min(s.historyPrefixCount, s.items.length);
+      const rebaseTwinTexts = pageUserTwinExtension(
+        pageUserTextSequence(s.items.slice(0, rebasePrefixLen)),
+        pageUserTextSequence(rebasePageItems),
+      );
+      const retainedTail = retainedLiveTail(liveTail, rebasePageItems).filter((item) => {
+        if (!userLiveRowPageTwin(item, rebaseTwinTexts)) return true;
+        // tl1902 验收5（丢弃埋点）：折叠事实落 desktop.log，渲染丢弃可观测。
+        const userItem = item as Extract<Item, { kind: "user" }>;
+        reportFrontendLog("user-row", "live user row folded into persisted page twin",
+          `mode=rebase reason=twin_fold entryId=${item.id} text=${userItem.text.slice(0, 80)}`);
+        return false;
+      });
       return {
         ...s,
         items: compactArchivedToolItems(reattachLiveSubagentProgress([...rebasePageItems, ...retainedTail], s.subagentLiveProgress)),
@@ -3961,11 +3985,26 @@ export function reducer(s: State, a: Action): State {
       const drop = new Set(a.removeIds);
       for (const item of prependPageItems) if (item.id) drop.add(item.id);
       const keep = (item: { id?: string }) => !item.id || !drop.has(item.id);
-      const prependPageUserTexts = pageUserTextSet(prependPageItems);
+      // tl1902 零份面收口（20261211 复发升级）：同文折叠只保留在「首页落到空
+      // 前缀」形态（tl2016 重启形态：announce 行先上屏、首页后到，孪生确在页
+      // 中）。前缀非空 = 旧区 prepend（loadOlder / tl1332 补史分片）——页在替
+      // 换区之前落位，live 行的孪生不可能在其中，不再折叠（此前同文全集折叠
+      // = 零份面误杀点之二：重复 prompt + 在途回合 + 补史页到达，在途行被同文
+      // 历史行顶掉）。
       const prefix = s.items.slice(0, Math.min(s.historyPrefixCount, s.items.length));
       const liveTail = s.items.slice(prefix.length);
+      const prependTwinTexts = prefix.length === 0
+        ? pageUserTwinExtension([], pageUserTextSequence(prependPageItems))
+        : new Set<string>();
       const retainedPrefix = drop.size > 0 ? prefix.filter(keep) : prefix;
-      const retainedLive = (drop.size > 0 ? liveTail.filter(keep) : liveTail).filter((item) => !userLiveRowPageTwin(item, prependPageUserTexts));
+      const retainedLive = (drop.size > 0 ? liveTail.filter(keep) : liveTail).filter((item) => {
+        if (!userLiveRowPageTwin(item, prependTwinTexts)) return true;
+        // tl1902 验收5（丢弃埋点）。
+        const userItem = item as Extract<Item, { kind: "user" }>;
+        reportFrontendLog("user-row", "live user row folded into persisted page twin",
+          `mode=prepend reason=twin_fold entryId=${item.id} text=${userItem.text.slice(0, 80)}`);
+        return false;
+      });
       const rest = [...retainedPrefix, ...retainedLive];
       return {
         ...s,

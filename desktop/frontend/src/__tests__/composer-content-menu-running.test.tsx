@@ -205,6 +205,12 @@ async function main() {
     const appStub: Record<string, unknown> = {
       SavePastedImage: async () => ".reasonix/attachments/shot-870.png",
       AttachmentDataURL: async () => "data:image/png;base64,iVBORw0KGgo=",
+      // tl2193 桥面路由：tabId 在场时附件落盘/预览走 ForTab 变体——本钉挂
+      // tabId=tab-870，必须补 ForTab 名；否则 Proxy 兜底 async () => [] 把
+      // 路径顶成空数组，@ref 断言必红（20261213 tl1902 全量回归活捉的存量红，
+      // 根因 e289312f9d，非 tl1902 改面）。
+      SavePastedImageForTab: async () => ".reasonix/attachments/shot-870.png",
+      AttachmentDataURLForTab: async () => "data:image/png;base64,iVBORw0KGgo=",
       ListTabs: async () => [{ id: "tab-870", turnId: "turn-870" }],
       EnqueueInboxSteerForTurn: async (tabId: string, turnId: string, display: string, submit: string) => {
         calls.push({ name: "EnqueueInboxSteerForTurn", args: [tabId, turnId, display, submit] });
