@@ -701,12 +701,17 @@ func (m *Manager) ListDir(Ctx context.Context, hostID, path string) ([]RemoteDir
 		entries, err = fsys.List(Ctx, path)
 		return err
 	})
-	if err != nil {
+	partial := errors.Is(err, sftpfs.ErrPartial)
+	if err != nil && !partial {
 		// tl2167: this is the ReadDir failure behind "加载失败: connection
 		// lost: EOF" — previously silent in desktop.log.
 		remoteFileOpLog("list_dir", hostID, path, start, err)
 		return nil, err
 	}
+	// tl2188r3: an interrupted listing (navigation cancel, deadline) is
+	// delivered as the received prefix instead of an error card, with the
+	// partial/large forms observable in desktop.log.
+	remoteListObsLog("list_dir", hostID, path, start, len(entries), partial)
 	out := make([]RemoteDirEntry, 0, len(entries))
 	for _, e := range entries {
 		out = append(out, RemoteDirEntry{
