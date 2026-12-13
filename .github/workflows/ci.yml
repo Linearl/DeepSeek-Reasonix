@@ -131,8 +131,11 @@ jobs:
       # tl1819 预存红登记制接线：go test -json 落盘后由
       # check-known-failures.mjs 裁决——登记表(scripts/known-failures.json)
       # 内红放行、清单外红阻断（新红必须先登记或修复）、空输出/非零退出但零
-      # fail 事件 fail-closed。Windows push 的 full suite 腿仍走裸 go test，
-      # 未接本门（登记表当前唯一条目属 desktop 模块，根套件三腿本就看不见它）。
+      # fail 事件 fail-closed。登记表跨两模块：control-legacy 与
+      # provider-connection-reuse 属根模块、本腿直接裁决；desktop 模块是独立
+      # go.mod（根套件跑法永不跨入），其条目由 desktop-go 腿的同型裁决承载
+      # （tl2206 接线，旧注「登记表当前唯一条目属 desktop 模块」随双模块化失实
+      # 已换代）。Windows push 的 full suite 腿仍走裸 go test，未接本门。
       - name: test
         if: env.RUN_STEPS == 'true' && runner.os != 'Windows'
         env:
@@ -579,8 +582,27 @@ jobs:
       # 10m default). CI's Linux runners have stayed under 10m so far, but the
       # budget must be a declared property of the run, not an accident of
       # runner speed.
+      # tl2206 desktop 面接预存红登记制（结构性缺口修复）：desktop 是独立 Go
+      # 模块（根模块无 go.work、根套件跑法永不跨入），此前 desktop 全跑法脱门
+      # ——登记表里 desktop-slow 族=「静态校验通过但运行时永不被裁决」的预留
+      # 登记。形态对齐根模块 test step：-json 落盘→check-known-failures.mjs
+      # 裁决（登记内红放行、清单外红阻断、空输出/非零退出但零 fail 事件
+      # fail-closed）；裁决器/登记表路径按脚本自身位置解析回仓根，双模块条目
+      # 同表裁决（validate-locations 最长前缀匹配 desktop/go.mod）。-timeout=60m
+      # 预算声明沿用 tl1807。
       - name: test
-        run: go test -timeout=60m ./...
+        run: |
+          status=0
+          go test -timeout=60m -json ./... > "$RUNNER_TEMP/desktop-gotest.json" || status=$?
+          if [ ! -s "$RUNNER_TEMP/desktop-gotest.json" ]; then
+            echo "go test produced no JSON output — refusing to pass (fail-closed)"
+            exit 1
+          fi
+          if [ "$status" -ne 0 ] && ! grep -q '"Action":"fail"' "$RUNNER_TEMP/desktop-gotest.json"; then
+            echo "go test exited $status with no fail events — refusing to pass (fail-closed)"
+            exit 1
+          fi
+          node ../scripts/check-known-failures.mjs --from-file "$RUNNER_TEMP/desktop-gotest.json"
 
       - name: WebKitGTK 4.0 native recovery smoke
         run: xvfb-run -a env WEBKIT_DISABLE_COMPOSITING_MODE=1 go test -tags reasonix_webkit_smoke . -run '^TestWebKitNativeRecoverySmoke$'
@@ -817,7 +839,13 @@ jobs:
         # every package still passing. Keep the budget above that load spike so
         # the job-level timeout, not this step, ends a real hang.
         timeout-minutes: 25
-        run: go test ./...
+        # tl2206: declare the per-package budget (tl1807 precedent on the
+        # desktop-go leg — a budget must be a declared property of the run, not
+        # an accident of runner speed). go's 10m default is a proven false kill
+        # for the desktop package (tl1775: 603.578s panic on a healthy package);
+        # 20m stays under this step's 25m cap so a real hang still dies on the
+        # step budget, with a Go timeout stack dump fired first.
+        run: go test -timeout=20m ./...
 
       - name: test (vendored systray identity)
         timeout-minutes: 2
@@ -899,6 +927,13 @@ jobs:
       # 没回改」的双真相源腐化在提交时被拦）。运行时对账见 internal/capability。
       - name: route suggestion retired-tool check
         run: node scripts/check-route-suggestion-tools.mjs
+      # tl2206 台账收敛两门：预存红申报必须落登记（release-notes 申报行缺登记
+      # 指针/终态标记→红，历史 notes 按门生效日豁免）+ 两登记表静态位置校验
+      # 合并入口（修了销笔的静态面：测试删改后残条目=红逼销笔；跨表活跃重叠
+      # =红防双真相源复发）。纯 node 依赖（tsx 懒解析），无 pnpm 需求。门自测
+      # 见下方 node --test 行（门坏先修门）。
+      - name: pre-existing red ledger check
+        run: node scripts/check-prered-ledger.mjs
 
       # `make lint-install` reads the same file, so a local run and this job
       # cannot drift onto different linter versions.
@@ -942,7 +977,8 @@ jobs:
             .github/workflows/ci.yml
           # tl1819：fork-integrity / known-failures 两门成为出包硬门后，其冒烟
           # 测试随本行进 CI（自测红=门本身坏了，先修门）；tl1945 补入 govulncheck 分级阻断门单测。
-          node --test scripts/desktop-release-artifacts.test.mjs scripts/ci-workflow.test.mjs scripts/check-architecture.test.mjs scripts/check-fork-integrity.test.mjs scripts/check-known-failures.test.mjs scripts/check-govulncheck.test.mjs
+          # tl2206 补入台账收敛两门（申报落登记+修了销笔）单测。
+          node --test scripts/desktop-release-artifacts.test.mjs scripts/ci-workflow.test.mjs scripts/check-architecture.test.mjs scripts/check-fork-integrity.test.mjs scripts/check-known-failures.test.mjs scripts/check-govulncheck.test.mjs scripts/check-prered-ledger.test.mjs
           bash scripts/release-workflows.test.sh
           node scripts/check-single-release-public-contract.mjs
 
