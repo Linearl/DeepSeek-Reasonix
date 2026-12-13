@@ -18,6 +18,10 @@ const labLayoutDefault = read("../lab/labLayoutDefault.ts");
 const labLightKeys = read("../lab/labLightKeys.ts");
 const experimentTiers = read("../lib/experimentTiers.ts");
 const bridge = read("../lib/bridge.ts");
+// tl2116 把浏览器 dev mock 拆为按需懒加载 chunk——mock 侧断言（risk detailKey
+// 镜像）改读 bridgeBrowserMock.ts（20261213 tl1902 全量回归活捉的存量红，根因
+// 0e58fa6818，非 tl1902 改面）。
+const bridgeMock = read("../lib/bridgeBrowserMock.ts");
 const storagePage = read("../components/StorageSettingsPage.tsx");
 const risksGo = read("../../../../internal/homemigrate/risks.go");
 const locales = ["zh.ts", "zh-TW.ts", "en.ts"].map((name) => read(`../locales/${name}`));
@@ -64,7 +68,7 @@ const paneRiskRender = labPane.includes("risks.map((risk)") && labPane.includes(
 ok(paneRiskRender, "wizard renders one acknowledged checkbox per risk from risk.detailKey");
 ok(labPane.includes("risks.every((risk) => acknowledged.has(risk.id))") && labPane.includes("!allAcknowledged"), "start button stays disabled until every risk is acknowledged");
 ok(labPane.includes("HomeMigrationPreview(") && labPane.includes("HomeMigrationExecute(") && labPane.includes("HomeMigrationResetToDefault("), "wizard wires preview, execute and reset through the bridge");
-ok((bridge.match(/detailKey: "settings\.homePointer\.risk\./g) ?? []).length === 6, "bridge mock mirrors the same six risk ids/keys");
+ok((bridgeMock.match(/detailKey: "settings\.homePointer\.risk\./g) ?? []).length === 6, "bridge mock mirrors the same six risk ids/keys");
 
 // 验收 4 的 UI 侧：.env 风险条目明说 ACL 重做
 ok(locales.every((locale) => locale.includes("settings.homePointer.risk.credentialEnv")), "all three locales carry the credential-env risk line");

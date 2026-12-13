@@ -94,7 +94,11 @@ console.log("\ncrash jank record (task 360)");
   ok(bridgeSource.includes("ReportJankRecord?(record: string): Promise<void>;"), "AppBindings declares the optional jank binding");
   const goSource = readFileSync(resolve(testDir, "../../../../desktop/jank_log.go"), "utf8");
   ok(goSource.includes("jank-\" + now.Format(\"20060102\")") || goSource.includes("jank-"), "Go sink writes jank-YYYYMMDD.jsonl next to the perf samples");
-  ok(goSource.includes("payload[\"ts\"] = now.UTC().Format(time.RFC3339Nano)"), "Go sink stamps server-side arrival time (same clock as perf samples)");
+  // tl2065 大收拢把 ReportJankRecord handler（含 ts 戳行）字节级搬到 binds_runtime.go，
+  // jank_log.go 留助手函数——ts 断言查两文件并集（20261213 tl1902 全量回归活捉的
+  // 存量红，根因 e3d5faec81，非 tl1902 改面）。
+  const bindsSource = readFileSync(resolve(testDir, "../../../../desktop/binds_runtime.go"), "utf8");
+  ok(goSource.includes("payload[\"ts\"] = now.UTC().Format(time.RFC3339Nano)") || bindsSource.includes("payload[\"ts\"] = now.UTC().Format(time.RFC3339Nano)"), "Go sink stamps server-side arrival time (same clock as perf samples)");
 }
 
 console.log(`\ntotal: ${passed} passed, ${failed} failed`);
