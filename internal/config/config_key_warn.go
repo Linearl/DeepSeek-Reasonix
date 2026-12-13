@@ -101,23 +101,40 @@ var deprecatedConfigKeys = map[string]string{
 	"desktop.experimental_session_wall": "retired key (tl2053 B3): the session graph wall is now always on (the command-palette jump entries are permanent) — the switch was removed",
 }
 
-// unknownKeyWarned tracks which unrecognized keys this process has already
-// warned about, so a long-lived desktop process re-loading the same config
-// file thousands of times (settings reads, heartbeat ticks, session rebuilds)
-// emits one line per key instead of one line per load. tl 1113: the raw
-// per-load WARN was 209,197 of 403,038 lines (52.5%) in 25 rotated desktop
-// logs — a single leftover key in the user's config.toml, re-warned on every
-// decode.
+// unknownKeyWarned and deprecatedKeyWarned track which unrecognized / retired
+// keys this process has already warned about, so a long-lived desktop process
+// re-loading the same config file thousands of times (settings reads,
+// heartbeat ticks, session rebuilds) emits one line per key instead of one
+// line per load.
 //
-// Only the unrecognized-key branch deduplicates: deprecated keys keep their
-// per-load WARN because each carries a migration hint the user should still
-// see, and there are at most a handful of them.
-var unknownKeyWarned sync.Map // key string -> struct{}
+// History:
+//   - tl 1113 deduplicated unknown keys (209,197 of 403,038 lines in 25 rotated
+//     desktop logs) while keeping per-load WARNs for deprecated keys.
+//   - tl 2213 extended the same process-level per-key dedupe to deprecated keys
+//     (and closed the latent double-emit where a struct-removed deprecated key
+//     fired once via meta.IsDefined and a second time via meta.Undecoded) after
+//     tl2200 observed ~21k deprecated-key lines per rolling log file consuming
+//     a 4MB window in half a day.
+var (
+	unknownKeyWarned    sync.Map // key string -> struct{}
+	deprecatedKeyWarned sync.Map // key string -> struct{}
+)
 
-// resetUnknownKeyWarnDedupeForTest clears the process-level dedupe so tests
-// can assert first-report and repeat-load behaviour independently.
+// resetUnknownKeyWarnDedupeForTest clears the process-level dedupe for both
+// unknown and deprecated keys so tests can assert first-report and repeat-load
+// behaviour independently.
 func resetUnknownKeyWarnDedupeForTest() {
-	unknownKeyWarned = sync.Map{}
+	unknownKeyWarned.Clear()
+	deprecatedKeyWarned.Clear()
+}
+
+// warnDeprecatedConfigKeyOnce emits the deprecated-key WARN at most once per
+// key per process without changing its level, message, or fields.
+func warnDeprecatedConfigKeyOnce(path, key, hint string) {
+	if _, loaded := deprecatedKeyWarned.LoadOrStore(key, struct{}{}); loaded {
+		return
+	}
+	slog.Warn("config: deprecated key ignored (no longer read)", "path", path, "key", key, "hint", hint)
 }
 
 // warnUnknownConfigKeys reports retired and unrecognized keys found in one
@@ -134,8 +151,8 @@ func warnUnknownConfigKeys(meta toml.MetaData, path string) {
 		if !meta.IsDefined(strings.Split(key, ".")...) {
 			continue
 		}
-		slog.Warn("config: deprecated key ignored (no longer read)", "path", path, "key", key, "hint", deprecatedConfigKeys[key])
 		deprecatedSeen[key] = true
+		warnDeprecatedConfigKeyOnce(path, key, deprecatedConfigKeys[key])
 	}
 	reportedUnknown := make(map[string]bool)
 	for _, key := range meta.Undecoded() {
@@ -145,7 +162,9 @@ func warnUnknownConfigKeys(meta toml.MetaData, path string) {
 		}
 		reportedUnknown[name] = true
 		if hint, ok := deprecatedConfigKeys[name]; ok {
-			slog.Warn("config: deprecated key ignored (no longer read)", "path", path, "key", name, "hint", hint)
+			if !deprecatedSeen[name] {
+				warnDeprecatedConfigKeyOnce(path, name, hint)
+			}
 			continue
 		}
 		if _, loaded := unknownKeyWarned.LoadOrStore(name, struct{}{}); loaded {
