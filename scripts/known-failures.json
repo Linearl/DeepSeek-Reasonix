@@ -17,13 +17,18 @@
         "date": "2026-12-13",
         "action": "tl2206 desktop-slow 包级条目退役+登记值换代（tl1944 健康口径）",
         "detail": "包级条目（reasonix/desktop 30m 超时放行）按 reason 既定条件退役：tl1862 M1 治本落地（desktop/main_test.go TestMain PinResolveShellForTest+验收钉）+tl1944 实测全包 wall clock 795.9s<tl1789 在案下限 928s——「治本与分片二选一先发生即可提请退役评审」（slowtest-budget-governance.md §8）条件满足；族上限 desktop-slow 7→6。测试级 6 条 reason 病态口径登记值（28.73-56.97s）换代 tl1944 健康口径（P50 1880-5370ms/P95 1968-5422ms，定向收敛 ~6-29x、全包内 ~4-6x，docs/slowtest-budget-governance.md §3.3），病态值留档为历史口径"
+      },
+      {
+        "date": "2026-12-13",
+        "action": "tl2206 ConnectionReuse 条目 RECOVERED 退役（cap 1→0）",
+        "detail": "族④ provider-connection-reuse 唯一条目按登记 reason 既定路径（「待 tl2110 合入转绿后按 RECOVERED 退役」）退役归档：tl2110 修复 verified+滚合基线（包144 出包台账）+tl2206 代码面自证（dialgate_baseline_test.go 确定性改造+waveBarrier+四类破坏即红对偶用例全在）；本机复跑读数候回填（tl2206-r11 被外部终止+tl2201-r11 超时被杀，两轮均无 FAIL 证据，判定按「未复跑+既有申报证据+交叉核实」口径成立——任务书既定）；若后续复跑实红=tl2110 未彻底，从 archived_entries 恢复登记即回滚。活跃 entries 9→7（desktop-slow 包级退役+本条退役）"
       }
     ]
   },
   "family_caps": {
     "desktop-slow": 6,
     "control-legacy": 1,
-    "provider-connection-reuse": 1
+    "provider-connection-reuse": 0
   },
   "entries": [
     {
@@ -81,17 +86,16 @@
       "reason": "主线同红实证（tl1607 回板 2026-11-15）。tl1879 包归属修正 2026-11-30：实际在 internal/control（包124巡检 grep 实证），原值精确匹配永不命中=防线空挂。",
       "registered": "2026-11-15",
       "source": "to-main tl1607 DONE 块"
-    },
-    {
-      "family": "provider-connection-reuse",
-      "package": "reasonix/internal/provider",
-      "test": "TestConnectionReuseBaseline",
-      "reason": "族④ provider connection-reuse 回环复用计数竞速断言（基线单跑 default=14/26 vs tuned=14/26 稳定红，用例质量缺陷已另立 tl2110 修复中；tl2104 依分工不改该用例，显式登记带上限 cap=1，待 tl2110 合入转绿后按 RECOVERED 退役）",
-      "registered": "2026-12-08",
-      "source": "tl2110 / tl2104 / tl2095 分诊台账族④"
     }
   ],
   "archived_entries": [
+    {
+      "package": "reasonix/internal/provider",
+      "test": "TestConnectionReuseBaseline",
+      "reason": "[tl2206 RECOVERED 退役] 族④ provider connection-reuse 回环复用计数竞速断言（登记 2026-12-08，cap=1）。退役证据链：①tl2110 用例质量缺陷修复已 verified 并滚合基线（包144 出包台账 :63）；②代码面自证（tl2206 实读 dialgate_baseline_test.go）：原两缺陷（tuned 分支漏设 MaxIdleConnsPerHost + time.Sleep 回池竞速）修复在位——waveBarrier 服务端钉死每波 8 请求真实同时在途+httptrace PutIdleConn 直测空闲池+零 sleep+TestConnectionReuseBaselineDetectsBrokenReuse 四类真实破坏「破坏即红」对偶用例；③本机复跑读数候回填（tl2206-r11 与 tl2201-r11 两轮均未取得判定读数：前者后台进程被外部终止无输出、后者 11m0s 超时被杀——环境停滞杀测试非断言红，两轮均无 FAIL 证据）；④若后续复跑实红=tl2110 修复未彻底，回滚本退役即恢复登记（原文完整留档于此）。cap provider-connection-reuse 1→0",
+      "registered": "2026-12-08",
+      "source": "tl2110 / tl2104 / tl2095 分诊台账族④；tl2206 退役（C批/T3）"
+    },
     {
       "package": "internal/serve",
       "reason": "[清单迁移原文]\n* **`internal/serve` upload/projects trio (registered 2026-09-22, closed\n  2026-10-05 `a6f2ba980`)** — verdict: **missing process-level test cleanup**\n  (code-side). Each test redirects `REASONIX_HOME` into its TempDir and then\n  `serve.New` opens the process-local usage catalog there; nothing called\n  `stats.CloseUsageCatalogs`, so on Windows the open SQLite handle made\n  `t.TempDir`'s RemoveAll fail with \"file in use\". Fixed with a\n  `t.Cleanup(CloseUsageCatalogs)` in each test (the documented test-isolation\n  entry point); `internal/serve` full suite green for the first time since\n  registration.",
