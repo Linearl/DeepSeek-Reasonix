@@ -1,7 +1,9 @@
 import { useAppNavigationStore } from "../store/appNavigation";
-import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 
 import { app } from "../lib/bridge";
+import { createSafeMeasureElement, createSafeObserveElementRect } from "../lib/virtualViewport";
 import { formatActionError } from "../lib/actionErrors";
 import { useT } from "../lib/i18n";
 import { isRemoteDegradedWarning, isRemoteTerminalFailure, remoteConnectionErrorSummaryKey } from "../lib/remoteErrors";
@@ -10,7 +12,7 @@ import { publishNavigationIntent } from "../lib/useNavigationIntentFence";
 import { useRemoteStore, type RemoteExplorerTab } from "../store/remote";
 import type { RemoteDirEntry, RemoteFileInfoView, RemoteFilePreview, RemoteForwardView } from "../lib/types";
 import { useToast } from "../lib/toast";
-import { Download, FileQuestion } from "lucide-react";
+import { Download, FileQuestion, RefreshCw } from "lucide-react";
 import { CodeViewer } from "./CodeViewer";
 import { FloatingMenu, FloatingMenuItems, type FloatingMenuItem } from "./FloatingMenu";
 import { RemoteStatusChip } from "./RemoteHostsPage";
@@ -108,7 +110,76 @@ interface RemoteTreeMenuTarget {
   isDir: boolean;
 }
 
-function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: string; connected: boolean; initialRoot?: string }) {
+// tl2199 R-c: the tree renders through the tl2121 virtualization infra
+// (@tanstack/react-virtual + safe jsdom fallbacks), the same shape
+// WorkspacePanel already runs for remote tabs. One flat row list replaces the
+// recursive ul/li render so mounted DOM stays O(visible rows) regardless of
+// directory size (a 10K-entry dir no longer mounts 10K nodes).
+const REMOTE_TREE_ROW_ESTIMATE_PX = 24;
+const REMOTE_TREE_OVERSCAN = 10;
+const REMOTE_TREE_INITIAL_RECT = { width: 360, height: 480 };
+const REMOTE_TREE_OBSERVE_RECT = createSafeObserveElementRect(REMOTE_TREE_INITIAL_RECT);
+const REMOTE_TREE_MEASURE_ELEMENT = createSafeMeasureElement(REMOTE_TREE_ROW_ESTIMATE_PX);
+
+type RemoteTreeRow =
+  | { kind: "entry"; key: string; path: string; name: string; isDir: boolean; depth: number }
+  | { kind: "empty"; key: string; depth: number }
+  | { kind: "dirError"; key: string; dir: string; depth: number }
+  | { kind: "loading"; key: string; depth: number; loaded: number; total: number };
+
+// tl2199 R-b: how many entries land per progressive paint. Cyberduck drives
+// the same delivery-layer shape with sftp.listing.chunksize (default 20); we
+// paint larger blocks because rows are virtualized and cheap.
+const REMOTE_TREE_CHUNK_SIZE = 400;
+
+function buildRemoteTreeRows(
+  rootPath: string,
+  entriesByDir: Record<string, RemoteDirEntry[]>,
+  openDirs: Set<string>,
+  dirErrs: Record<string, string>,
+  loadingDirs: Record<string, { loaded: number; total: number }>,
+): RemoteTreeRow[] {
+  const rows: RemoteTreeRow[] = [];
+  const walk = (dir: string, depth: number) => {
+    const entries = entriesByDir[dir];
+    if (!entries) {
+      const loading = loadingDirs[dir];
+      if (loading) {
+        // Listing in flight, nothing painted yet: pending spinner row.
+        rows.push({ kind: "loading", key: `loading:${dir}`, depth, loaded: loading.loaded, total: loading.total });
+      } else if (depth > 0 && dirErrs[dir]) {
+        // Root load failures render the top-level error block; only nested
+        // expansions carry the inline error row (tl2167 failure memory).
+        rows.push({ kind: "dirError", key: `error:${dir}`, dir, depth });
+      }
+      return;
+    }
+    if (entries.length === 0) {
+      rows.push({ kind: "empty", key: `empty:${dir}`, depth });
+      return;
+    }
+    for (const entry of entries) {
+      rows.push({ kind: "entry", key: entry.path, path: entry.path, name: entry.name, isDir: entry.isDir, depth });
+      if (entry.isDir && openDirs.has(entry.path)) walk(entry.path, depth + 1);
+    }
+  };
+  walk(rootPath, 0);
+  return rows;
+}
+
+// tl2199: `listDir` is the data seam for the large-directory tests; production
+// callers omit it and hit the bridge exactly as before.
+export function RemoteFilesTab({
+  hostId,
+  connected,
+  initialRoot = ".",
+  listDir,
+}: {
+  hostId: string;
+  connected: boolean;
+  initialRoot?: string;
+  listDir?: (hostId: string, path: string) => Promise<RemoteDirEntry[]>;
+}) {
   const t = useT();
   const { showToast } = useToast();
   const [entriesByDir, setEntriesByDir] = useState<Record<string, RemoteDirEntry[]>>({});
@@ -118,21 +189,56 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
   // tl2167: per-directory failure memory — a failed expansion must render an
   // inline, retryable error instead of collapsing into a silent empty list.
   const [dirErrs, setDirErrs] = useState<Record<string, string>>({});
+  // tl2199 R-b: progressive-paint bookkeeping (loaded/total per listing).
+  const [loadingDirs, setLoadingDirs] = useState<Record<string, { loaded: number; total: number }>>({});
   const [treeMenu, setTreeMenu] = useState<RemoteTreeMenuTarget | null>(null);
   const [fileInfoPoint, setFileInfoPoint] = useState<{ x: number; y: number } | null>(null);
   const [fileInfo, setFileInfo] = useState<RemoteFileInfoView | null>(null);
   const [fileInfoErr, setFileInfoErr] = useState("");
   const rootPath = initialRoot.trim() || "."; // remote workspace or home; RealPath resolves it server-side
+  const treeRef = useRef<HTMLDivElement | null>(null);
+  // tl2199 R-b: per-directory sequence guard — chunk writes from a stale
+  // loadDir (retry / re-expand / reconnect refresh racing an older call) are
+  // dropped instead of interleaving (fast-path reconciliation discipline).
+  const loadSeqRef = useRef<Record<string, number>>({});
+  const clearLoading = useCallback((path: string) => {
+    setLoadingDirs((m) => {
+      if (!(path in m)) return m;
+      const next = { ...m };
+      delete next[path];
+      return next;
+    });
+  }, []);
 
   const loadDir = useCallback(
     async (path: string) => {
+      const seq = (loadSeqRef.current[path] ?? 0) + 1;
+      loadSeqRef.current[path] = seq;
+      const isCurrent = () => loadSeqRef.current[path] === seq;
+      setLoadingDirs((m) => ({ ...m, [path]: { loaded: 0, total: 0 } }));
       try {
-        const raw = await app.ListRemoteDir(hostId, path);
+        const raw = await (listDir ?? app.ListRemoteDir)(hostId, path);
+        if (!isCurrent()) return;
+        // Sort the full listing once, then paint it in blocks: the first
+        // block renders immediately instead of waiting for one giant commit
+        // (Cyberduck sftp.listing.chunksize delivery-layer shape).
         const entries = [...raw].sort((a, b) => {
           if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
           return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
         });
-        setEntriesByDir((m) => ({ ...m, [path]: entries }));
+        const total = entries.length;
+        for (let end = Math.min(REMOTE_TREE_CHUNK_SIZE, total); ; end = Math.min(end + REMOTE_TREE_CHUNK_SIZE, total)) {
+          if (!isCurrent()) return;
+          const prefix = entries.slice(0, end);
+          setEntriesByDir((m) => ({ ...m, [path]: prefix }));
+          setLoadingDirs((m) => ({ ...m, [path]: { loaded: end, total } }));
+          if (end >= total) break;
+          // Yield a frame between blocks so the painted prefix actually
+          // reaches the screen before the next block commits.
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+        if (!isCurrent()) return;
+        clearLoading(path);
         setDirErrs((m) => {
           if (!m[path]) return m;
           const next = { ...m };
@@ -141,17 +247,35 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
         });
         setLoadErr("");
       } catch (e) {
+        if (!isCurrent()) return;
+        clearLoading(path);
         const msg = t("remote.tree.loadError", { err: String(e) });
         setLoadErr(msg);
         setDirErrs((m) => ({ ...m, [path]: String(e) }));
       }
     },
-    [hostId, t],
+    [clearLoading, hostId, listDir, t],
   );
 
+  // tl2199 R-d: cache refresh exit (the FileZilla is_outdated minimal shape).
+  // The per-directory session cache survives navigation (that is the point),
+  // but a reconnect invalidates everything the old connection knew — so any
+  // disconnect→connect transition (including the first mount on an already
+  // connected host, prev=null) re-lists the root and every expanded dir, and
+  // the toolbar refresh button does the same on demand.
+  const refreshAll = useCallback(() => {
+    if (!connected) return;
+    setDirErrs({});
+    void loadDir(rootPath);
+    openDirs.forEach((dir) => void loadDir(dir));
+  }, [connected, loadDir, openDirs, rootPath]);
+  const prevConnectedRef = useRef<boolean | null>(null);
   useEffect(() => {
-    if (connected) void loadDir(rootPath);
-  }, [connected, loadDir]);
+    const prev = prevConnectedRef.current;
+    prevConnectedRef.current = connected;
+    if (prev === connected || !connected) return;
+    refreshAll();
+  }, [connected, refreshAll]);
 
   // Close the tree menu on any outside click (portal menus have no owner).
   useEffect(() => {
@@ -205,58 +329,103 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
       .catch((e) => showToast(formatActionError("remote.tree.downloadFailed", e), "error"));
   };
 
-  const renderDir = (path: string, depth: number): ReactNode => {
-    const entries = entriesByDir[path];
-    if (!entries) {
-      // Failed expansion: inline error + retry, never a silent empty branch.
-      if (openDirs.has(path) && dirErrs[path]) {
+  // tl2199 R-c: flat row model for the virtualized tree. Expanded dirs splice
+  // their children inline; failures keep the tl2167 inline retry row; R-b
+  // chunked listings append a progress row while blocks are still landing.
+  const treeRows = useMemo(
+    () => buildRemoteTreeRows(rootPath, entriesByDir, openDirs, dirErrs, loadingDirs),
+    [rootPath, entriesByDir, openDirs, dirErrs, loadingDirs],
+  );
+  // tl2199 R-b: aggregate paint progress for the sticky top status strip.
+  // Per-directory progress rows inside the virtualized row model would sit at
+  // the end of a 10K+ listing — outside the rendered window forever — so the
+  // user-visible counter lives above the viewport instead.
+  const paintProgress = useMemo(() => {
+    const dirs = Object.values(loadingDirs);
+    if (dirs.length === 0) return null;
+    return {
+      loaded: dirs.reduce((acc, d) => acc + d.loaded, 0),
+      total: dirs.reduce((acc, d) => acc + d.total, 0),
+      pending: dirs.some((d) => d.total === 0),
+    };
+  }, [loadingDirs]);
+  const rowVirtualizer = useVirtualizer({
+    count: treeRows.length,
+    getScrollElement: () => treeRef.current,
+    estimateSize: () => REMOTE_TREE_ROW_ESTIMATE_PX,
+    getItemKey: (index) => treeRows[index]?.key ?? index,
+    overscan: REMOTE_TREE_OVERSCAN,
+    initialRect: REMOTE_TREE_INITIAL_RECT,
+    observeElementRect: REMOTE_TREE_OBSERVE_RECT,
+    measureElement: REMOTE_TREE_MEASURE_ELEMENT,
+  });
+  const virtualTreeItems = rowVirtualizer.getVirtualItems();
+
+  const renderTreeRow = (row: RemoteTreeRow) => {
+    // The old recursive tree indented via the <li> wrapper; rows are now
+    // absolutely positioned, so the depth indent lands on the row itself
+    // (+4px keeps the button's own horizontal padding from the old rule).
+    const indent = { paddingLeft: 4 + row.depth * 12 };
+    if (row.kind === "entry") {
+      if (row.isDir) {
         return (
-          <li className="remote-tree__item remote-tree__item--error" style={{ paddingLeft: depth * 12 }}>
-            <span className="remote-panel__error" role="alert">
-              {t("remote.tree.loadError", { err: dirErrs[path] })}
-            </span>
-            <button className="btn btn--secondary btn--small" onClick={() => void loadDir(path)}>
-              {t("remote.tree.retry")}
-            </button>
-          </li>
-        );
-      }
-      return null;
-    }
-    if (entries.length === 0) return <li className="remote-tree__empty">{t("remote.tree.empty")}</li>;
-    return entries.map((e) => (
-      <li key={e.path} className="remote-tree__item" style={{ paddingLeft: depth * 12 }}>
-        {e.isDir ? (
-          <>
-            <button
-              className="remote-tree__row"
-              onClick={() => toggleDir(e.path)}
-              onContextMenu={(event) => openTreeMenu(event, e.path, true)}
-              role="treeitem"
-              aria-expanded={openDirs.has(e.path)}
-              /* tl2187: hover shows the full path (tl1510 pattern); the row
-                 itself wraps instead of cutting the name. */
-              title={e.path}
-            >
-              {openDirs.has(e.path) ? "▾" : "▸"} {e.name}/
-            </button>
-            {openDirs.has(e.path) && <ul>{renderDir(e.path, depth + 1)}</ul>}
-          </>
-        ) : (
           <button
-            className={`remote-tree__row ${selected === e.path ? "is-selected" : ""}`}
-            onClick={() => setSelected(e.path)}
-            onContextMenu={(event) => openTreeMenu(event, e.path, false)}
+            className="remote-tree__row"
+            style={indent}
+            onClick={() => toggleDir(row.path)}
+            onContextMenu={(event) => openTreeMenu(event, row.path, true)}
             role="treeitem"
+            aria-expanded={openDirs.has(row.path)}
             /* tl2187: hover shows the full path (tl1510 pattern); the row
                itself wraps instead of cutting the name. */
-            title={e.path}
+            title={row.path}
           >
-            {e.name}
+            {openDirs.has(row.path) ? "▾" : "▸"} {row.name}/
           </button>
-        )}
-      </li>
-    ));
+        );
+      }
+      return (
+        <button
+          className={`remote-tree__row ${selected === row.path ? "is-selected" : ""}`}
+          style={indent}
+          onClick={() => setSelected(row.path)}
+          onContextMenu={(event) => openTreeMenu(event, row.path, false)}
+          role="treeitem"
+          /* tl2187: hover shows the full path (tl1510 pattern); the row
+             itself wraps instead of cutting the name. */
+          title={row.path}
+        >
+          {row.name}
+        </button>
+      );
+    }
+    if (row.kind === "empty") {
+      return (
+        <div className="remote-tree__empty" style={indent}>
+          {t("remote.tree.empty")}
+        </div>
+      );
+    }
+    if (row.kind === "loading") {
+      // tl2199 R-b: pending (nothing painted) or mid-chunk progress.
+      return (
+        <div className="remote-tree__loading" style={indent} role="status">
+          {row.total > 0 && row.loaded > 0
+            ? t("remote.tree.loadingProgress", { n: `${row.loaded}/${row.total}` })
+            : t("remote.tree.loading")}
+        </div>
+      );
+    }
+    return (
+      <div className="remote-tree__error-row" style={indent}>
+        <span className="remote-panel__error" role="alert">
+          {t("remote.tree.loadError", { err: dirErrs[row.dir] })}
+        </span>
+        <button className="btn btn--secondary btn--small" onClick={() => void loadDir(row.dir)}>
+          {t("remote.tree.retry")}
+        </button>
+      </div>
+    );
   };
 
   if (!connected) return <p className="remote-panel__hint">{t("remote.status.stopped")}</p>;
@@ -282,7 +451,17 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
 
   return (
     <div className={`remote-files${selected ? " remote-files--preview-open" : ""}`}>
-      <div className="remote-files__tree" role="tree">
+      <div className="remote-files__toolbar">
+        <button
+          className="btn btn--ghost btn--small"
+          onClick={refreshAll}
+          disabled={!connected}
+          title={t("remote.tree.refresh")}
+        >
+          <RefreshCw size={13} /> {t("remote.tree.refresh")}
+        </button>
+      </div>
+      <div className="remote-files__tree" role="tree" ref={treeRef}>
         {loadErr && (
           <div className="remote-tree__load-error" role="alert">
             <p className="remote-panel__error">{loadErr}</p>
@@ -294,7 +473,37 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
             </div>
           </div>
         )}
-        <ul>{renderDir(rootPath, 0)}</ul>
+        {paintProgress && (
+          <div className="remote-tree__loading remote-tree__loading--top" role="status">
+            {paintProgress.pending || paintProgress.total === 0
+              ? t("remote.tree.loading")
+              : t("remote.tree.loadingProgress", { n: `${paintProgress.loaded}/${paintProgress.total}` })}
+          </div>
+        )}
+        {treeRows.length > 0 && (
+          <div
+            className="remote-tree__viewport"
+            data-virtualized="true"
+            data-virtual-total={treeRows.length}
+            ref={rowVirtualizer.containerRef}
+            style={{ position: "relative", width: "100%" }}
+          >
+            {virtualTreeItems.map((vItem) => {
+              const row = treeRows[vItem.index];
+              if (!row) return null;
+              return (
+                <div
+                  key={row.key}
+                  data-index={vItem.index}
+                  ref={rowVirtualizer.measureElement}
+                  style={{ position: "absolute", top: 0, left: 0, width: "100%" }}
+                >
+                  {renderTreeRow(row)}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
       {/* tl2187: the preview pane only renders while a file is selected — an
           empty flex:1 pane used to hold blank space below the height-capped

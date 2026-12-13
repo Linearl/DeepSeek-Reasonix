@@ -41411,25 +41411,23 @@ button.statusbar__mcp:focus-visible {
   flex: 0 0 auto;
   max-height: 45%;
 }
-.remote-files__tree ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+/* tl2199 R-c: virtualized tree body. The old recursive ul/li markup is gone;
+   rows are absolutely positioned inside this relative viewport. */
+.remote-tree__viewport {
+  width: 100%;
+}
+/* tl2199 R-d: refresh exit above the tree — a slim right-aligned strip so the
+   cached tree keeps its full body height. */
+.remote-files__toolbar {
+  display: flex;
+  justify-content: flex-end;
+  flex: none;
 }
 .remote-files__view {
   flex: 1;
   min-height: 0;
   min-width: 0;
   overflow: auto;
-}
-.remote-tree__item {
-  list-style: none;
-  min-width: 0;
-}
-.remote-tree__item ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
 }
 .remote-tree__row {
   display: block;
@@ -41466,6 +41464,21 @@ button.statusbar__mcp:focus-visible {
   font-size: var(--text-xs);
   padding: 2px 4px;
 }
+/* tl2199 R-b: progressive-paint status — pending rows inside the tree and the
+   aggregate "loaded/total" strip. The top strip is sticky so the counter stays
+   in view while a huge listing paints block after block. */
+.remote-tree__loading {
+  color: var(--fg-faint);
+  font-size: var(--text-xs);
+  padding: 2px 4px;
+}
+.remote-tree__loading--top {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-inline-sticky);
+  background: var(--bg);
+  padding: 3px 6px;
+}
 /* tl2167: top-level load failure carries a retry + reconnect hint instead of
    a bare error line; per-directory failures render the same pair inline. */
 .remote-tree__load-error {
@@ -41488,13 +41501,15 @@ button.statusbar__mcp:focus-visible {
   align-items: center;
   gap: 8px;
 }
-.remote-tree__item--error {
+/* tl2199 R-c: inline per-directory failure row (tl2167 memory) inside the
+   virtualized tree — same flex layout the old li wrapper carried. */
+.remote-tree__error-row {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
-.remote-tree__item--error .remote-panel__error {
+.remote-tree__error-row .remote-panel__error {
   margin: 0;
   min-width: 0;
   /* tl2187: this nowrap+ellipsis pair was the reported bug — it force-cut the
