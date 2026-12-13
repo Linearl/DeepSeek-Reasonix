@@ -193,10 +193,21 @@ console.log("\ncomposer run strip");
   ok(document.querySelector(".composer__btn--send") !== null, "idle composer keeps the send button");
   eq(document.querySelector(".composer-toolbar--status-only"), null, "floating status pill is gone");
   // Upstream v1.24.x (graft root 8e55fc49f; streamline commit be45fd729) replaced
-  // the approval menu with a persistent three-button modebar: Yolo sits beside
-  // Ask/Auto and is directly clickable, no menu and no menuitemradio role.
+  // the approval menu with a persistent modebar: Yolo sits beside Ask/Auto and is
+  // directly clickable, no menu and no menuitemradio role. tl2206 P12 断言换代
+  // （预存红收口，双侧静态实锤）：tl1796 r2（装机实测打回 opt-in 门）+任务 465
+  // 两维矩阵使第四档 autopilot 恒显（Composer.tsx modebar 第四个
+  // composer-modebar__item，第一维开关隐含 yolo）——原钉三档 length===3 永假
+  // =baseline「3 FAIL：Ask/Auto/Yolo 控件」的漂移实体。换代=四档现状+三姿态
+  // 仍各持直接控件（档位钉语义不变）。
   const approvalItems = Array.from(document.querySelectorAll<HTMLButtonElement>(".composer-meta__control--approval .composer-modebar__item"));
-  ok(approvalItems.length === 3, "approval bar exposes Ask/Auto/Yolo as three direct controls");
+  ok(approvalItems.length === 4, "approval bar exposes Ask/Auto/Yolo postures plus the always-on Autopilot tier");
+  ok(
+    approvalItems.some((b) => b.classList.contains("composer-modebar__item--ask"))
+      && approvalItems.some((b) => b.classList.contains("composer-modebar__item--auto"))
+      && approvalItems.some((b) => b.classList.contains("composer-modebar__item--yolo")),
+    "the three approval postures keep direct controls",
+  );
   const yolo = approvalItems.find((button) => button.classList.contains("composer-modebar__item--yolo"));
   if (!yolo) throw new Error("visible Yolo control did not render");
   await act(async () => {
@@ -289,9 +300,10 @@ console.log("\ncomposer run strip");
   const send = document.querySelector<HTMLButtonElement>(".composer__btn--send");
   eq(document.querySelector(".composer-profile-trigger"), null, "runtime transition has no execution-setting control");
   ok(Boolean(task?.disabled), "runtime transition disables Goal mode changes");
-  // Modebar shape: all three approval controls must report disabled (a length
-  // pin keeps an empty render from passing vacuously).
-  ok(approvals.length === 3 && approvals.every((button) => button.disabled), "runtime transition disables Ask/Auto/Yolo changes");
+  // Modebar shape: all four approval-bar controls (Ask/Auto/Yolo + 恒显
+  // Autopilot 第四档，tl2206 P12 断言换代) must report disabled (a length pin
+  // keeps an empty render from passing vacuously).
+  ok(approvals.length === 4 && approvals.every((button) => button.disabled), "runtime transition disables Ask/Auto/Yolo/Autopilot changes");
   ok(Boolean(send?.disabled), "runtime transition disables submit");
 
   await act(async () => {
@@ -345,9 +357,10 @@ console.log("\ncomposer run strip");
   eq(document.querySelector(".composer-glowring"), null, "waiting removes the trace rather than running an invisible animation");
 
   const modeButtons = [...document.querySelectorAll(".composer-meta__control--approval button")] as HTMLButtonElement[];
-  // Modebar shape: all three controls stay enabled while the pending approval
-  // disables the composer (length pin guards the vacuous-empty-array case).
-  ok(modeButtons.length === 3 && modeButtons.every((b) => !b.disabled), "approval bar stays usable while its own prompt disables the composer");
+  // Modebar shape: all four controls stay enabled while the pending approval
+  // disables the composer (length pin guards the vacuous-empty-array case;
+  // 四档口径=tl2206 P12 断言换代，tl1796 r2 autopilot 恒显).
+  ok(modeButtons.length === 4 && modeButtons.every((b) => !b.disabled), "approval bar stays usable while its own prompt disables the composer");
 
   await rerender({ pendingApprovalLabel: null, pendingAsk: true });
   eq(

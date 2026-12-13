@@ -34,6 +34,9 @@ const panel = fs.readFileSync(path.join(frontendRoot, "src/components/SettingsPa
 const view = fs.readFileSync(path.join(frontendRoot, "src/lib/settingsViewTypes.ts"), "utf8");
 const types = fs.readFileSync(path.join(frontendRoot, "src/lib/types.ts"), "utf8");
 const bridge = fs.readFileSync(path.join(frontendRoot, "src/lib/bridge.ts"), "utf8");
+// tl2206 P1 断言换代（task705-A 预存红收口）：stub 实体随 mock 面迁
+// bridgeBrowserMock.ts（bridge.ts 仅剩接口声明）——bridge stub 断言双侧各钉各面。
+const bridgeMock = fs.readFileSync(path.join(frontendRoot, "src/lib/bridgeBrowserMock.ts"), "utf8");
 const tiers = fs.readFileSync(path.join(frontendRoot, "src/lib/experimentTiers.ts"), "utf8");
 const appTsx = fs.readFileSync(path.join(frontendRoot, "src/App.tsx"), "utf8");
 const store = fs.readFileSync(path.join(frontendRoot, "src/store/collabDisplay.ts"), "utf8");
@@ -83,11 +86,15 @@ ok(
   "sessionCollab card hosts the auto-fold row persisting through SetExperimentalSessionCollabAutoFold",
 );
 
-// 3. Bridge contract: declared in the AppBindings interface and stubbed in the dev mock.
+// 3. Bridge contract: declared in the AppBindings interface and stubbed in the
+//    dev mock. tl2206 P1 断言换代（task705-A 预存红，调研基线双侧静态实锤）：
+//    原断言钉 bridge.ts 同时含声明与 `async … {}` stub——stub 实体已随 mock 面
+//    迁 bridgeBrowserMock.ts（bridge.ts:2158 只剩接口声明），includes 永假=预存红。
+//    换代=声明/stub 各钉各面，契约语义不变（接口在、dev mock 可跑）。
 ok(
   bridge.includes("SetExperimentalSessionCollabAutoFold(enabled: boolean): Promise<void>;") &&
-    bridge.includes("async SetExperimentalSessionCollabAutoFold() {}"),
-  "bridge declares and stubs SetExperimentalSessionCollabAutoFold",
+    bridgeMock.includes("async SetExperimentalSessionCollabAutoFold() {}"),
+  "bridge declares (bridge.ts) and stubs (bridgeBrowserMock.ts) SetExperimentalSessionCollabAutoFold",
 );
 
 // 4. Go chain: config key (default false), setter, render line, both settings
@@ -105,7 +112,11 @@ ok(settingsPrefs.includes("func (a *App) SetExperimentalSessionCollabAutoFold(en
 // 5. Tier registration: recommended (原 550 口径可选；案C 2026-11-27 拍板 A1
 //    可选→推荐，tl1265 级升档), mirrored on both sides, counts moved 18→19 / 47→48.
 ok(tiers.includes('| "sessionCollabAutoFold"') && tiers.includes('sessionCollabAutoFold: "recommended"'), "frontend tier registry: sessionCollabAutoFold = recommended");
-ok(goRender.includes('{"sessionCollabAutoFold", LabTierRecommended, []string{"experimental_session_collab_auto_fold"}}'), "Go labFeatureTiers: sessionCollabAutoFold = recommended");
+// tl2206 P2 断言换代（task705-B 预存红，调研基线双侧静态实锤）：原断言钉三元
+// 字面量，labFeatureTiers 已升级四元（组归属字段，internal/config/render.go:178
+// 现状末位 `"efficiency"`），三元 includes 永假=预存红；换代=对齐四元现状，
+// 档位钉语义不变（recommended+键表）。
+ok(goRender.includes('{"sessionCollabAutoFold", LabTierRecommended, []string{"experimental_session_collab_auto_fold"}, "efficiency"}'), "Go labFeatureTiers: sessionCollabAutoFold = recommended (efficiency group)");
 // 811 修预存红：这里曾写死 "optional: 22,"，后续每加一个 optional 实验特性
 // 就红一次。705 真正要守的是「计数不倒退」——22 是 727 推进后的下界，跌破
 // 即说明有人删了登记。tl1844 换代：原文本正则取值（/optional:\s*(\d+),/）

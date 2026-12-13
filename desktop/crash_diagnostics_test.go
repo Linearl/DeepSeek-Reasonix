@@ -264,40 +264,14 @@ func TestWebKitNativeFailureClassification(t *testing.T) {
 	}
 }
 
-func TestWebKitObserverReloadIsAbnormalPathOnly(t *testing.T) {
-	source, err := os.ReadFile("webkit_diagnostics_linux.c")
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(source)
-	if strings.Count(text, "webkit_web_view_reload(") != 1 {
-		t.Fatalf("observer must have exactly one native reload call site")
-	}
-	_, recoveryTail, ok := strings.Cut(text, "static gboolean reasonix_reload_after_termination")
-	if !ok {
-		t.Fatal("native reload is not deferred until after termination signal dispatch")
-	}
-	reloadHelper, terminationTail, ok := strings.Cut(recoveryTail, "static void reasonix_web_process_terminated")
-	if !ok || !strings.Contains(reloadHelper, "webkit_web_view_reload(") {
-		t.Fatal("native reload escaped the deferred recovery helper")
-	}
-	terminationBody, _, ok := strings.Cut(terminationTail, "static gboolean reasonix_load_failed")
-	if !ok || !strings.Contains(terminationBody, "reasonix_reload_after_termination") {
-		t.Fatal("web-process termination does not schedule the bounded recovery helper")
-	}
-	if !strings.Contains(text, "if (!reasonix_recovery_pending) return;") ||
-		!strings.Contains(text, "if (reasonix_recovery_load_started && event == WEBKIT_LOAD_FINISHED)") {
-		t.Fatal("ordinary load-finished events are not gated by recovery state")
-	}
-	if !strings.Contains(text, "reasonix_recovery_pending && reasonix_recovery_load_started") {
-		t.Fatal("a stale load failure could be attributed to the recovery navigation")
-	}
-	for _, forbidden := range []string{"fopen(", "open(", "curl_", "send(", "recv("} {
-		if strings.Contains(text, forbidden) {
-			t.Fatalf("GTK callback source contains blocking I/O primitive %q", forbidden)
-		}
-	}
-}
+// tl2206 C退役①（P10/FL5）：TestWebKitObserverReloadIsAbnormalPathOnly 整测退役。
+// 被测对象 webkit_diagnostics_linux.c 已被 tl2161 有意删除（webkit_diagnostics_linux.go
+// 注释证实「tl2161 已删」，观察器退化为 webkit_diagnostics_linux.go 的 no-op 形态），
+// 测试读源码文本断言的契约对象已消亡——os.ReadFile err 即 Fatal，Linux/Windows
+// 每轮必红（CI desktop-go 腿硬红墙+desktop-windows 腿同红）。linux 侧观察器真身
+// 在 internal/desktop/webview 包（tl2201 调研 T1 换代选项 B：应由该包测试承载，
+// 本仓该包无对应 fixture——按 C 级整测退役处置，fork-integrity 锚零引用
+// （grep WebKitObserverReload 全仓非测试面零命中实证 20261213）。
 
 func TestPreviousRunReportUsesOnlyBoundedLifecycleContext(t *testing.T) {
 	report := previousRunReport(repair.PreviousRunObservation{
