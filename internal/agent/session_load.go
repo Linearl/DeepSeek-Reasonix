@@ -174,8 +174,9 @@ func loadSessionTranscriptMode(ctx context.Context, sessionPath string, limits s
 		// full replay), so the read optimization never changes write semantics.
 		// tl2169 是默认服务层；tl2132 R2 前缀缓存降级为其禁用态（env=0）的
 		// 回退层——两缓存形状重叠（append-stable/grown 双方都服务），叠用会
-		// 让其一计数面恒死（合并点实锤），统一候选 tl2170 二期。
-		if !sessionReplayCacheEnabled() && SessionReplayPrefixCacheEnabled() {
+		// 让其一计数面恒死（合并点实锤）。tl2170：读写两处统一走
+		// sessionReplayPrefixCacheReadable 单一判定（本读门与下方 Put 同开关）。
+		if sessionReplayPrefixCacheReadable() {
 			if res, ok := cachedSessionReplayResult(ctx, sessionPath, logPath, hasher); ok {
 				timings.decode = sessionLoadNow().Sub(decodeStart)
 				return res, nil
@@ -193,7 +194,15 @@ func loadSessionTranscriptMode(ctx context.Context, sessionPath string, limits s
 			// of this log (the field shape: 45+ loads of one live session in
 			// 80 seconds) extends instead of re-decoding the whole file.
 			// Damaged replays stay uncached — the heal chain owns those.
-			sessionReplayPrefixCachePut(logPath, replay, hasher)
+			// tl2170 写读一致化：Put 与上方读门同开关 gating（同一判定函数，
+			// 两处共用防漂移）。修前此处无条件执行——默认配置（tl2169 开）下
+			// R2 读路径恒死，每次 load（含 tl2169 纯命中）都白付一份
+			// cloneSessionEventReplay 解码克隆+head 探针+stat（线B 报告缺口B
+			// 「只写不读的影子缓存」）。开关关=零写零读零成本（减法兑现）；
+			// 读门可达时播种照旧，写读一致可验证。
+			if sessionReplayPrefixCacheReadable() {
+				sessionReplayPrefixCachePut(logPath, replay, hasher)
+			}
 			// tl2024：checkpoint 外部改动漂移检测（读侧，实验开关默认关=函数
 			// 首行即返回、零 drift 专属 IO）。判定与重放同锁串行，verdict 随
 			// 结果上浮（hydrate/resume 与全量读共用本分支）。

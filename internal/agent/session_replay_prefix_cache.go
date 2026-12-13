@@ -63,6 +63,20 @@ func SessionReplayPrefixCacheEnabled() bool {
 	return os.Getenv("REASONIX_REPLAY_PREFIX_CACHE") != "0"
 }
 
+// sessionReplayPrefixCacheReadable reports whether this layer's READ path may
+// serve at the loadSessionTranscriptMode dispatcher. Since the tl2156 merge
+// the tl2169 replay cache is the default service tier and this layer is its
+// disabled-state fallback tier: the read gate only opens when tl2169 is off
+// (env=0). tl2170 写读一致化：the session_load.go Put site gates its seeding
+// with this SAME predicate (one decision, two sites — the pre-tl2170 shape
+// was a closed read gate next to an unconditional Put, i.e. a dead-layer
+// clone paid on every load; 失败模式①双真相源 的缓存版). Gate closed means
+// zero writes, zero reads, zero cost; gate open keeps the write/read pairing
+// the tl2132r2 test face pins.
+func sessionReplayPrefixCacheReadable() bool {
+	return !sessionReplayCacheEnabled() && SessionReplayPrefixCacheEnabled()
+}
+
 // SessionReplayPrefixCacheStats returns the cache counters so on-device
 // readings can prove the fast path fired instead of inferring it.
 func SessionReplayPrefixCacheStats() (hits, misses, extends, puts, evictions, refusals uint64) {
