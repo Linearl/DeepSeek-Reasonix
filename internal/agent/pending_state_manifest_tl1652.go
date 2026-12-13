@@ -409,4 +409,9 @@ var pendingStateManifest = []pendingStateEntry{
 	// 该档守卫钉死仅 Session 两字段）；Snapshot 是落盘态的 wire 投影。
 	{"desktop\\internal\\desktop\\devnotify\\store.go", "persistedState.PendingVotes", dispExplicitDrop, "tl2116 随件补登：投票捎带 best-effort 落盘，失败即丢下轮重投无害"},
 	{"desktop\\internal\\desktop\\devnotify\\types.go", "Snapshot.PendingVotes", dispPersistedElsewhere, "tl2116 随件补登：store 落盘态的 wire 投影"},
+	// tl2170 随件补登（包152 满载门禁实测暴露）：tl2188r3 sshtest SFTP shim 交付
+	// 时漏登——delayingChannel.pending 是测试 shim 内「延迟 NAME 头与 payload
+	// 配对」的传输缓冲标志（下一笔 Write 即消费清除），非会话持久态；基线
+	// 2bc90635a6 同红（字段在基线已存在、测试与清单自基线零改动），非本支引入。
+	{"internal\\remote\\sshtest\\sftp_shim.go", "delayingChannel.pending", dispExplicitDrop, "tl2188r3 随件补登：测试 shim 延迟配对传输缓冲，丢配对仅测试退化秒回，无害"},
 }
