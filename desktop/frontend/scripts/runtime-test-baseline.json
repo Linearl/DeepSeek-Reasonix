@@ -6,7 +6,7 @@
     "task": "tl1909",
     "plan": "docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md",
     "scope": "desktop/frontend/src/__tests__/*.test.ts[x] + src/components/TaskMonitorPanel.test.tsx（规范化 tsx-test 入口，suiteArgv 同构 run-tests/run-ci-tests）",
-    "count": 4,
+    "count": 10,
     "topCategories": "product-boundary×1 literal-drift×61 registry-yaml×3 missing-file×1",
     "runnerFaces": [
       "run-tests.mjs (pnpm test)",
@@ -150,15 +150,49 @@
           "src/__tests__/composer-run-strip.test.tsx"
         ],
         "note": "tl2206 P12 清偿收缩：3 FAIL（Ask/Auto/Yolo 控件 length===3 钉）漂移实体=tl1796 r2 第四档 autopilot 恒显（任务465 两维矩阵，Composer.tsx modebar 第四 item）；断言换代对齐四档现状后本条目 RECOVERED 退役。定谳口径=双侧静态实锤（断言字面 vs Composer.tsx:6784-6840 现状逐字比对+baseline 登记 3 FAIL 与漂移面精确吻合）+tl2177 对照 88/3；本机复跑绿读数候回填（IO 停滞，tl2201 普查同环境注记）"
+      },
+      {
+        "date": "2026-12-13",
+        "task": "tl2206",
+        "action": "register",
+        "added": 6,
+        "remaining": 10,
+        "suites": [
+          "src/__tests__/composer-draft-rewrite.test.tsx",
+          "src/__tests__/composer-emoji-picker.test.tsx",
+          "src/__tests__/composer-image-capability.test.tsx",
+          "src/__tests__/task556-compaction-live-readout.test.tsx",
+          "src/__tests__/tl1204-scroll-ssot-authority.test.ts",
+          "src/__tests__/tl1565-attachment-interactions.test.tsx"
+        ],
+        "note": "tl2206 P3-P8/P13 疑似级复跑定谳（验收②红=登记）：红 6 条本机实跑读数在案（tmp/logs/tl2206-p3813-reads.log，规范化 tsx-test 入口单跑，逐支 reason 带漂移实体与换代建议）；绿 4 件（checkpoint-drift-banner/checkpoint-turn-event 61p/checkpoint-turn-transcript 3p/markdown-image-proxy 均 exit 0）不在既有登记=无销笔对象。时效注记：composer-image-capability 属 12-01 后新债（tl1908 曾实测绿销笔，bridge 新增 SavePastedImageForTab 而 stub 未跟）非普查旧账；tl1204 G 断言为契约守卫红线（writeAndFinish 直写点 4→5 回潮）登记候治理非消音。登记粒度/盲区沿用 tl1909 初账口径（文件粒度、validate 静态校验空挂对偶防线继承）。"
       }
     ]
   },
   "entries": {
+    "src/__tests__/composer-draft-rewrite.test.tsx": {
+      "category": "literal-drift",
+      "reason": "tl2206 P6 复跑定谳红（7 失败全链路）：clicking rewrite opens the budget dialog 起 dialog 未开——四档 tiers 文案/cancel 按钮/默认 10KB 高亮/reopen 全部连锁挂。漂移实体=rewrite 入口到 budget dialog 的打开链路断（点击 rewrite 后 dialog 不渲染，7 断言同根因连锁）。换代建议=核 Composer rewrite 点击处理器现状（入口被退役/换面→断言换代；dialog 应在而未开→产品红候修另立）",
+      "registered": "2026-12-13",
+      "source": "tl2206 P3-P8/P13 复跑定谳（本机实跑读数 tmp/logs/tl2206-p3813-reads.log，规范化 tsx-test 入口单跑）"
+    },
+    "src/__tests__/composer-emoji-picker.test.tsx": {
+      "category": "literal-drift",
+      "reason": "tl2206 P7 复跑定谳红（7 失败全链路）：trigger opens the panel (lazy chunk resolves) 起 panel 未渲染——frequent row/8 分类 tabs/ localized label/dog grid/active 高亮连锁全挂。漂移实体=emoji panel 懒加载 chunk 未解析或触发器失效（首断言即挂，后续 DOM 断言连锁）。换代建议=核 emoji picker 懒加载链（chunk 分割/触发器 ref）现状后断言换代",
+      "registered": "2026-12-13",
+      "source": "tl2206 P3-P8/P13 复跑定谳（本机实跑读数 tmp/logs/tl2206-p3813-reads.log，规范化 tsx-test 入口单跑）"
+    },
     "src/__tests__/composer-focus-heal.test.tsx": {
       "category": "product-boundary",
       "reason": "盘点报告 20261201 实测红（产品边界，见上）；tl1909 初账当日复核",
       "registered": "2026-12-01",
       "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
+    },
+    "src/__tests__/composer-image-capability.test.tsx": {
+      "category": "product-boundary",
+      "reason": "tl2206 P4 复跑定谳红（9 失败单根因）：app.SavePastedImageForTab is not a function——产品 bridge 新增 SavePastedImageForTab 方法而测试 app stub 未跟（TypeError 使粘贴路径中断，text-only/model-switch/fallback 三场景警告断言连锁）。时效注记：本套件 tl1908（2026-12-01）曾实测绿销笔，本红=12-01 后 bridge 接口演进新债，非普查旧账回潮。换代建议=测试 stub 对齐 bridgeBrowserMock 现状接口补 SavePastedImageForTab 形态",
+      "registered": "2026-12-13",
+      "source": "tl2206 P3-P8/P13 复跑定谳（本机实跑读数 tmp/logs/tl2206-p3813-reads.log，规范化 tsx-test 入口单跑）"
     },
     "src/__tests__/delivery-parked-turn-done.test.ts": {
       "category": "literal-drift",
@@ -177,6 +211,24 @@
       "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
       "registered": "2026-12-01",
       "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
+    },
+    "src/__tests__/task556-compaction-live-readout.test.tsx": {
+      "category": "literal-drift",
+      "reason": "tl2206 P3 复跑定谳红（1 失败）：started: no readout yet: expected undefined, got 0——断言钉 started 态读数未出现（undefined），现状=读数已渲染且值为 0。漂移实体=compaction 读数出现时机提前（started 即渲染计数 0）。换代建议=断言换代钉 started 态读数在位（got 0 即现状契约），或核产品侧读数 gate 时机语义后定",
+      "registered": "2026-12-13",
+      "source": "tl2206 P3-P8/P13 复跑定谳（本机实跑读数 tmp/logs/tl2206-p3813-reads.log，规范化 tsx-test 入口单跑）"
+    },
+    "src/__tests__/tl1204-scroll-ssot-authority.test.ts": {
+      "category": "literal-drift",
+      "reason": "tl2206 P13 复跑定谳红（1 失败，性质=契约守卫红线非断言过时，登记候治理非消音）：G 断言核 lib/transcriptKernel.ts 直写 writeAndFinish 调用点实测 5 处，契约恰 4（correctAnchor tail exit+correctAnchor block exit+explicit scrollToTail+scheduleTailSync rAF fallback）——守卫措辞原文「A new recovery write site re-grew a patch chain」（新恢复写入点重新长出 patch chain）。换代建议=先核第 5 直写点合法性：合法写入面→契约计数换代 4→5 并换代表述；违例回潮→修产品侧恢复路径走 ssot 面后本守卫自绿（走 known-failures 同款「修了销笔」纪律）",
+      "registered": "2026-12-13",
+      "source": "tl2206 P3-P8/P13 复跑定谳（本机实跑读数 tmp/logs/tl2206-p3813-reads.log，规范化 tsx-test 入口单跑）"
+    },
+    "src/__tests__/tl1565-attachment-interactions.test.tsx": {
+      "category": "literal-drift",
+      "reason": "tl2206 P5 复跑定谳红（3 失败全 lightbox 面）：clicking an image card opens the lightbox——点击图片卡 lightbox 未开，首图定位/next 控件连锁挂。漂移实体=图片卡点击到 lightbox 打开链路断（3 断言同根因连锁）。换代建议=核附件交互 lightbox 入口现状（入口退役/换面→断言换代；应在而未开→产品红候修另立）",
+      "registered": "2026-12-13",
+      "source": "tl2206 P3-P8/P13 复跑定谳（本机实跑读数 tmp/logs/tl2206-p3813-reads.log，规范化 tsx-test 入口单跑）"
     }
   }
 }
