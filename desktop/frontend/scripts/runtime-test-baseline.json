@@ -6,7 +6,7 @@
     "task": "tl1909",
     "plan": "docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md",
     "scope": "desktop/frontend/src/__tests__/*.test.ts[x] + src/components/TaskMonitorPanel.test.tsx（规范化 tsx-test 入口，suiteArgv 同构 run-tests/run-ci-tests）",
-    "count": 5,
+    "count": 4,
     "topCategories": "product-boundary×1 literal-drift×61 registry-yaml×3 missing-file×1",
     "runnerFaces": [
       "run-tests.mjs (pnpm test)",
@@ -139,6 +139,17 @@
           "src/__tests__/tl1459-goal-notice-localization.test.ts"
         ],
         "note": "收缩已清偿测试 3 项"
+      },
+      {
+        "date": "2026-12-13",
+        "task": "tl2206",
+        "action": "shrink",
+        "removed": 1,
+        "remaining": 4,
+        "suites": [
+          "src/__tests__/composer-run-strip.test.tsx"
+        ],
+        "note": "tl2206 P12 清偿收缩：3 FAIL（Ask/Auto/Yolo 控件 length===3 钉）漂移实体=tl1796 r2 第四档 autopilot 恒显（任务465 两维矩阵，Composer.tsx modebar 第四 item）；断言换代对齐四档现状后本条目 RECOVERED 退役。定谳口径=双侧静态实锤（断言字面 vs Composer.tsx:6784-6840 现状逐字比对+baseline 登记 3 FAIL 与漂移面精确吻合）+tl2177 对照 88/3；本机复跑绿读数候回填（IO 停滞，tl2201 普查同环境注记）"
       }
     ]
   },
@@ -146,12 +157,6 @@
     "src/__tests__/composer-focus-heal.test.tsx": {
       "category": "product-boundary",
       "reason": "盘点报告 20261201 实测红（产品边界，见上）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/composer-run-strip.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（3 FAIL：Ask/Auto/Yolo 控件）；tl1909 初账当日复核",
       "registered": "2026-12-01",
       "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
     },
