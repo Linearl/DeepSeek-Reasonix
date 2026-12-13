@@ -165,13 +165,16 @@ func TestWorkspaceListTimeoutFloorPinned(t *testing.T) {
 }
 
 // TestListDirSlowTransferSurvivesExtendedDeadline pins red证② functionally:
-// a transfer whose readdir reply arrives after the OLD 10s deadline must
-// complete. With the pre-R3 constant this test red (deadline kills at 10s,
-// error card); it also proves the deadline path delivers, not hangs.
+// a transfer whose readdir reply arrives at 18s — beyond the OLD 10s
+// deadline AND beyond it plus the 5s flush grace — must still complete.
+// Both hard-kill reverts turn this red: shrinking the constant back to 10s
+// (deadline+grace expire at ~15s, error) and removing the awaitList flush
+// (abandon at 10s, error). The constant-only revert is additionally caught
+// in 0s by TestWorkspaceListTimeoutFloorPinned.
 func TestListDirSlowTransferSurvivesExtendedDeadline(t *testing.T) {
 	root := filepath.ToSlash(t.TempDir())
 	createPlainFiles(t, root, 2) // one READDIR batch → exactly one delayed reply
-	srv := sshtest.Start(t, sshtest.Options{Password: "x", SFTPRoot: root, SlowReaddir: 11 * time.Second})
+	srv := sshtest.Start(t, sshtest.Options{Password: "x", SFTPRoot: root, SlowReaddir: 18 * time.Second})
 
 	buf := captureSlogRemote(t)
 	probe := &healProbeClient{fs: dialHealFS(t, srv)}
@@ -188,7 +191,7 @@ func TestListDirSlowTransferSurvivesExtendedDeadline(t *testing.T) {
 		t.Fatalf("entries = %d, want 2", len(entries))
 	}
 	if elapsed < 10*time.Second {
-		t.Fatalf("transfer completed in %v — the 11s reply delay did not engage, pin proves nothing", elapsed)
+		t.Fatalf("transfer completed in %v — the 18s reply delay did not engage, pin proves nothing", elapsed)
 	}
 	if logs := buf.String(); strings.Contains(logs, "remote: file op failed") {
 		t.Fatalf("slow transfer must not log a failure line:\n%s", logs)
