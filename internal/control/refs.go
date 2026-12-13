@@ -1298,6 +1298,76 @@ func resolveAbsRef(path, baseDir string) (absPath, absBase string, ok bool) {
 	return cleaned, absBase, true
 }
 
+// crossProjectRefHint is the honest miss note for an @token that carries an
+// absolute-path signal while the session holds a workspace root. detectRefsMode
+// drops such tokens before any ref exists (the workspace branch only admits
+// paths under the root), so the reference used to fail silently — no ref, no
+// error, no note; the user could not tell why the @ did nothing and the model
+// only saw the literal text. Mirroring the attachment failure notes, the turn
+// path reports the miss instead of the silence. Hint-only by design: the token
+// is never resolved here (cross-project resolution stays deferred, tl2203), and
+// both named next steps exist today — drop-to-copy as an attachment and
+// drop-to-authorize an external folder.
+const crossProjectRefHint = "cross-project path is not supported; the file was not injected into this turn (drop the file onto the composer to copy it in as an attachment, or drop its folder to authorize an external folder reference)"
+
+// looksLikeOutsideWorkspacePath reports whether an @token carries an
+// absolute-path signal: a drive-letter prefix (anchored, so "@user@host:port"
+// is not misread as a drive form), a leading separator (POSIX absolute or
+// UNC), a root-escape prefix, or a Windows separator anywhere — backslashes
+// stay literal inside tokens, so backtick-quoted Windows paths keep theirs.
+// Plain @mentions and emails have none of these shapes.
+func looksLikeOutsideWorkspacePath(tok string) bool {
+	if len(tok) >= 2 && tok[1] == ':' && ((tok[0] >= 'a' && tok[0] <= 'z') || (tok[0] >= 'A' && tok[0] <= 'Z')) {
+		return true
+	}
+	if strings.HasPrefix(tok, "/") || strings.HasPrefix(tok, `\`) || strings.HasPrefix(tok, "..") {
+		return true
+	}
+	return strings.Contains(tok, `\`)
+}
+
+// unresolvedPathRefHints builds the honest miss note for every @token the
+// resolver will silently drop: with a workspace root held, a token carrying an
+// absolute-path signal that detectRefsMode did not turn into a ref cannot
+// resolve under that root, and the turn owes the user that fact instead of
+// silence. Empty without a workspace root (CLI/TUI keep the classifyRef
+// fallback semantics untouched) and for tokens without the signal, so
+// @mentions and emails never trip it. Detection re-runs here instead of
+// threading the resolved set out of resolveRefs: ResolveRefs itself stays
+// hint-free because the inbox freeze path turns reference errors into a
+// letter-level block reason, and a frozen letter carrying one good ref plus
+// one outside-path token must keep delivering — hints are wired into the turn
+// path only (refTurnErrs). Under a non-empty root, unscoped and scoped
+// detection consume the same branches, so the re-run cannot disagree with the
+// resolver pass.
+func (c *Controller) unresolvedPathRefHints(line string) []string {
+	if c.workspaceRoot == "" {
+		return nil
+	}
+	resolved := make(map[string]bool, 4)
+	for _, r := range c.detectRefsMode(line, false) {
+		resolved[r.raw] = true
+	}
+	var hints []string
+	for _, tok := range parseRefTokens(line) {
+		if resolved[tok] || !looksLikeOutsideWorkspacePath(tok) {
+			continue
+		}
+		hints = append(hints, "@"+tok+" — "+crossProjectRefHint)
+	}
+	return hints
+}
+
+// refTurnErrs merges the resolver's per-reference errors with the honest
+// cross-project hints, so every ref-turn surface (composer, scoped/HTTP,
+// edited) reports outside-root tokens instead of dropping them silently.
+// Only the turn path calls this; ResolveRefs stays hint-free (see
+// unresolvedPathRefHints for why).
+func (c *Controller) refTurnErrs(ctx context.Context, resolve func(context.Context, string) (string, []string), line string) (string, []string) {
+	block, errs := resolve(ctx, line)
+	return block, append(errs, c.unresolvedPathRefHints(line)...)
+}
+
 func readPDFRef(path string, size int64) string {
 	result, err := extractPDFText(path)
 	if err != nil {
