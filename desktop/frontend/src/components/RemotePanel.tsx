@@ -12,7 +12,7 @@ import { publishNavigationIntent } from "../lib/useNavigationIntentFence";
 import { useRemoteStore, type RemoteExplorerTab } from "../store/remote";
 import type { RemoteDirEntry, RemoteFileInfoView, RemoteFilePreview, RemoteForwardView } from "../lib/types";
 import { useToast } from "../lib/toast";
-import { Download, FileQuestion } from "lucide-react";
+import { Download, FileQuestion, RefreshCw } from "lucide-react";
 import { CodeViewer } from "./CodeViewer";
 import { FloatingMenu, FloatingMenuItems, type FloatingMenuItem } from "./FloatingMenu";
 import { RemoteStatusChip } from "./RemoteHostsPage";
@@ -257,9 +257,25 @@ export function RemoteFilesTab({
     [clearLoading, hostId, listDir, t],
   );
 
+  // tl2199 R-d: cache refresh exit (the FileZilla is_outdated minimal shape).
+  // The per-directory session cache survives navigation (that is the point),
+  // but a reconnect invalidates everything the old connection knew — so any
+  // disconnect→connect transition (including the first mount on an already
+  // connected host, prev=null) re-lists the root and every expanded dir, and
+  // the toolbar refresh button does the same on demand.
+  const refreshAll = useCallback(() => {
+    if (!connected) return;
+    setDirErrs({});
+    void loadDir(rootPath);
+    openDirs.forEach((dir) => void loadDir(dir));
+  }, [connected, loadDir, openDirs, rootPath]);
+  const prevConnectedRef = useRef<boolean | null>(null);
   useEffect(() => {
-    if (connected) void loadDir(rootPath);
-  }, [connected, loadDir]);
+    const prev = prevConnectedRef.current;
+    prevConnectedRef.current = connected;
+    if (prev === connected || !connected) return;
+    refreshAll();
+  }, [connected, refreshAll]);
 
   // Close the tree menu on any outside click (portal menus have no owner).
   useEffect(() => {
@@ -435,6 +451,16 @@ export function RemoteFilesTab({
 
   return (
     <div className={`remote-files${selected ? " remote-files--preview-open" : ""}`}>
+      <div className="remote-files__toolbar">
+        <button
+          className="btn btn--ghost btn--small"
+          onClick={refreshAll}
+          disabled={!connected}
+          title={t("remote.tree.refresh")}
+        >
+          <RefreshCw size={13} /> {t("remote.tree.refresh")}
+        </button>
+      </div>
       <div className="remote-files__tree" role="tree" ref={treeRef}>
         {loadErr && (
           <div className="remote-tree__load-error" role="alert">

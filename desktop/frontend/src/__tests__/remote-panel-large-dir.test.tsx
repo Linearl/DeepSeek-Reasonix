@@ -295,6 +295,73 @@ async function main() {
     host.remove();
   }
 
+  // ── ④ R-d cache refresh exit: manual button + reconnect invalidation ──
+  {
+    const calls: string[] = [];
+    let stamp = 0;
+    const listDir = async (_hostId: string, _path: string) => {
+      calls.push(".");
+      stamp += 1;
+      return [{ name: `generation-${stamp}`, path: `./generation-${stamp}`, isDir: false, size: 1, mtimeUnix: 1, symlink: false }];
+    };
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <LocaleProvider>
+          <RemoteFilesTab hostId="box" connected={true} listDir={listDir} />
+        </LocaleProvider>,
+      );
+    });
+    await flush(6);
+    ok(calls.length === 1, `refresh: initial mount lists once (calls=${calls.length})`);
+    ok(mountedTextIncludes("generation-1"), "refresh: first generation painted");
+
+    // Manual refresh: the button re-lists and the new generation paints.
+    const refreshButton = host.querySelector<HTMLElement>(".remote-files__toolbar button");
+    ok(Boolean(refreshButton), "refresh: toolbar refresh button renders");
+    await act(async () => { refreshButton!.click(); });
+    await flush(6);
+    ok(calls.length === 2, `refresh: button click re-lists the root (calls=${calls.length})`);
+    ok(mountedTextIncludes("generation-2") && !mountedTextIncludes("generation-1"), "refresh: new generation replaces the cached one");
+
+    // Reconnect invalidation: disconnecting and reconnecting re-lists.
+    await act(async () => {
+      root.render(
+        <LocaleProvider>
+          <RemoteFilesTab hostId="box" connected={false} listDir={listDir} />
+        </LocaleProvider>,
+      );
+    });
+    await flush(2);
+    const callsAtDisconnect = calls.length;
+    await act(async () => {
+      root.render(
+        <LocaleProvider>
+          <RemoteFilesTab hostId="box" connected={true} listDir={listDir} />
+        </LocaleProvider>,
+      );
+    });
+    await flush(6);
+    ok(calls.length > callsAtDisconnect, `refresh: reconnect transition re-lists (calls ${callsAtDisconnect} -> ${calls.length})`);
+    ok(mountedTextIncludes("generation-3"), "refresh: reconnected tree paints the post-reconnect generation");
+
+    // Same-state rerenders must NOT re-list (no render-loop refetch).
+    const callsStable = calls.length;
+    await act(async () => {
+      root.render(
+        <LocaleProvider>
+          <RemoteFilesTab hostId="box" connected={true} listDir={listDir} />
+        </LocaleProvider>,
+      );
+    });
+    await flush(4);
+    ok(calls.length === callsStable, `refresh: connected rerender does not re-list (calls=${calls.length})`);
+    await act(async () => { root.unmount(); });
+    host.remove();
+  }
+
   process.stdout.write(`\nremote-panel-large-dir: ${passed} passed, ${failed} failed\n`);
   if (failed > 0) process.exit(1);
 }

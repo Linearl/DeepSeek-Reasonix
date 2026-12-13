@@ -2468,6 +2468,7 @@ export const en = {
   "remote.tree.empty": "Empty directory",
   "remote.tree.loadError": "Failed to load: {err}",
   "remote.tree.retry": "Retry",
+  "remote.tree.refresh": "Refresh",
   "remote.tree.loading": "Loading…",
   "remote.tree.loadingProgress": "Loading {n} entries",
   "remote.tree.retryHint": "If this keeps failing, disconnect and reconnect the host, then retry.",

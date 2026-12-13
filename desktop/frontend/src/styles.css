@@ -41416,6 +41416,13 @@ button.statusbar__mcp:focus-visible {
 .remote-tree__viewport {
   width: 100%;
 }
+/* tl2199 R-d: refresh exit above the tree — a slim right-aligned strip so the
+   cached tree keeps its full body height. */
+.remote-files__toolbar {
+  display: flex;
+  justify-content: flex-end;
+  flex: none;
+}
 .remote-files__view {
   flex: 1;
   min-height: 0;
@@ -41468,7 +41475,7 @@ button.statusbar__mcp:focus-visible {
 .remote-tree__loading--top {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: var(--z-inline-sticky);
   background: var(--bg);
   padding: 3px 6px;
 }

@@ -1908,6 +1908,7 @@ export const zhTW: Record<DictKey, string> = {
   "remote.tree.empty": "空目錄",
   "remote.tree.loadError": "載入失敗:{err}",
   "remote.tree.retry": "重試",
+  "remote.tree.refresh": "重新整理",
   "remote.tree.loading": "載入中…",
   "remote.tree.loadingProgress": "載入中 {n} 條",
   "remote.tree.retryHint": "若反覆失敗，可中斷主機後重連再試。",
