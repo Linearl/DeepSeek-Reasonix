@@ -9,9 +9,12 @@ import (
 // process re-loads the same config file on every settings read / heartbeat
 // tick / session rebuild; before this fix each load re-warned every
 // unrecognized key (209,197 lines, 52.5% of all log lines in 25 rotated
-// desktop logs). The unknown-key branch now warns once per key per process;
-// deprecated keys keep their per-load WARN because each carries a migration
-// hint.
+// desktop logs).
+//
+// tl 2213: extended the same once-per-key-per-process dedupe to deprecated keys
+// after tl2200 observed ~21k deprecated-key lines per rolling log file.
+// Full deprecated-key dedupe + multi-key + concurrency guards live in
+// tl2213_deprecated_key_warn_once_test.go.
 
 func TestTL1113UnknownKeyWarnedOncePerProcess(t *testing.T) {
 	resetUnknownKeyWarnDedupeForTest()
@@ -51,7 +54,11 @@ func TestTL1113NewUnknownKeyStillWarns(t *testing.T) {
 	}
 }
 
-func TestTL1113DeprecatedKeyStillWarnsEveryLoad(t *testing.T) {
+// TestTL1113DeprecatedKeyWarnedOncePerProcess replaces the original tl1113
+// per-load deprecated-key assertion superseded by tl2213: a repeated load of
+// the same deprecated key now warns once per key per process instead of
+// flooding rolling logs.
+func TestTL1113DeprecatedKeyWarnedOncePerProcess(t *testing.T) {
 	resetUnknownKeyWarnDedupeForTest()
 	body := "[agent]\nauto_plan = \"off\"\n"
 	path := task321WriteConfig(t, body)
@@ -61,7 +68,7 @@ func TestTL1113DeprecatedKeyStillWarnsEveryLoad(t *testing.T) {
 	task321LoadReadOnly(t, path)
 
 	out := logs.String()
-	if got := strings.Count(out, "deprecated key"); got != 2 {
-		t.Fatalf("deprecated keys keep the per-load WARN (migration hint stays visible), got %d lines:\n%s", got, out)
+	if got := strings.Count(out, "deprecated key"); got != 1 {
+		t.Fatalf("tl2213: deprecated keys warn once per key per process, got %d lines:\n%s", got, out)
 	}
 }
