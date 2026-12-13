@@ -687,6 +687,14 @@ func (m *Manager) fs(Ctx context.Context, hostID string) (SSHClient, error) {
 
 func (m *Manager) ListDir(Ctx context.Context, hostID, path string) ([]RemoteDirEntry, error) {
 	start := time.Now()
+	// tl2188r3: the explorer surface previously ran listings with no bound at
+	// all (bootContext) — a wedged-but-alive transfer pinned the tree
+	// forever. The same generous bound as the workspace surface applies: slow
+	// transfers complete, interrupted ones deliver their prefix, and a dead
+	// transport is still torn down by keepalive/heal, not by this deadline.
+	ctx, cancel := context.WithTimeout(Ctx, workspaceListTimeout)
+	defer cancel()
+	Ctx = ctx
 	c, err := m.fs(Ctx, hostID)
 	if err != nil {
 		remoteFileOpLog("list_dir", hostID, path, start, err)

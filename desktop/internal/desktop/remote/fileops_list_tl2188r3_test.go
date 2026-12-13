@@ -171,7 +171,7 @@ func TestWorkspaceListTimeoutFloorPinned(t *testing.T) {
 // (deadline+grace expire at ~15s, error) and removing the awaitList flush
 // (abandon at 10s, error). The constant-only revert is additionally caught
 // in 0s by TestWorkspaceListTimeoutFloorPinned.
-func TestListDirSlowTransferSurvivesExtendedDeadline(t *testing.T) {
+func TestListWorkspaceDirSlowTransferSurvivesExtendedDeadline(t *testing.T) {
 	root := filepath.ToSlash(t.TempDir())
 	createPlainFiles(t, root, 2) // one READDIR batch → exactly one delayed reply
 	srv := sshtest.Start(t, sshtest.Options{Password: "x", SFTPRoot: root, SlowReaddir: 18 * time.Second})
@@ -182,10 +182,10 @@ func TestListDirSlowTransferSurvivesExtendedDeadline(t *testing.T) {
 	m.SetManagedHostForTest("nas", &ManagedHost{Client: probe})
 
 	start := time.Now()
-	entries, err := m.ListDir(context.Background(), "nas", ".")
+	entries, err := m.ListWorkspaceDir(context.Background(), "nas", ".", "")
 	elapsed := time.Since(start)
 	if err != nil {
-		t.Fatalf("slow-but-flowing listing must complete, got error after %v: %v (old 10s deadline would kill here)", elapsed, err)
+		t.Fatalf("slow-but-flowing listing must complete, got error after %v: %v (a 10s deadline + flush grace would kill here)", elapsed, err)
 	}
 	if len(entries) != 2 {
 		t.Fatalf("entries = %d, want 2", len(entries))
