@@ -89,6 +89,16 @@ type sessionReplayCacheEntry struct {
 	logSize         int64
 	logModTime      time.Time
 	lastUsed        time.Time
+	// hasherState is the tl2170 O(1) digest resume: the running transcript
+	// hash state captured when this entry was stored (exactly the
+	// accumulation a full replay of the stored transcript produces). The
+	// hit/resume paths restore it instead of re-feeding every message — the
+	// tl2132 R2 mechanism (save_persist_state.go marshalState/restoreState)
+	// wired into this layer; per-hit re-hashing a field-sized transcript cost
+	// the same order as the decode it replaced (线B 报告缺口A). nil/empty =
+	// no capture (hash failed or non-marshalable hash): callers fall back to
+	// addAll, byte-identical to the pre-tl2170 behavior.
+	hasherState []byte
 }
 
 // sessionReplayCacheEnabled reads the tl2169 gate. Default on;
@@ -246,7 +256,14 @@ func replaySessionEventLogForRead(ctx context.Context, logPath string, limits se
 	case info.Size() == entry.logSize && info.ModTime().Equal(entry.logModTime):
 		// 纯命中：零解码，O(copy) 物化。
 		msgs, times := copyTranscript(entry.msgs, entry.times)
-		hasher.addAll(msgs)
+		// tl2170: O(1) 摘要恢复（tl2132 R2 的 hasherState 机制接线到本层）。
+		// 逐条 addAll 重喂在现场规模转录上每次命中白付 ≈解码同价的固定成本
+		// （装机读数命中路径 100~190ms，线B 报告缺口A）。恢复的累积态与全量
+		// 重放逐位一致（等价性对偶 session_replay_cache_tl2170_test.go）；
+		// 采集缺失（哈希失败/非 marshal 哈希）回退逐条重喂=改动前行为。
+		if !hasher.restoreState(entry.hasherState) {
+			hasher.addAll(msgs)
+		}
 		sessionReplayCacheHitsFull.Add(1)
 		slog.Debug("session: load from replay cache",
 			"path", key, "messages", len(msgs), "log_bytes", info.Size(), "mode", "hit")
@@ -259,7 +276,11 @@ func replaySessionEventLogForRead(ctx context.Context, logPath string, limits se
 	default:
 		// 只增长：从缓存断点续放。damaged/错误一律回退全量（语义与全量重放
 		// 完全一致；撕尾是暂态，回退只是省不到这一次，不是正确性代价）。
-		hasher.addAll(entry.msgs)
+		// tl2170: 前缀摘要同走 O(1) 恢复（命中路径同款机制）；采集缺失回退
+		// 逐条预喂=改动前行为。尾部 replace 记录的 rehash 语义不变。
+		if !hasher.restoreState(entry.hasherState) {
+			hasher.addAll(entry.msgs)
+		}
 		resumeStart := time.Now()
 		res, resErr := replaySessionEventLogResumed(ctx, logPath, entry.lastGoodEnd, sessionEventReplay{
 			msgs: entry.msgs, times: entry.times,
@@ -272,11 +293,17 @@ func replaySessionEventLogForRead(ctx context.Context, logPath string, limits se
 			// 干净续放成功：re-stat 后更新缓存断点（entry 持有 res 的切片，
 			// 返回给调用方前复制私有副本——缓存切片只换不改纪律）。
 			if fresh, statErr := os.Stat(logPath); statErr == nil && !fresh.IsDir() {
+				// tl2170: capture the extended transcript's digest state so the
+				// next hit/resume restores it at O(1) (the tail replay just left
+				// the hasher holding exactly the extended accumulation — a tail
+				// replace rehashed it, same as the full pass).
+				resumedState, _ := hasher.marshalState()
 				sessionReplayCacheStore(key, &sessionReplayCacheEntry{
 					msgs: res.msgs, times: res.times,
 					records: res.records, collectionItems: res.collectionItems,
 					lastRevision: res.lastRevision, lastGoodEnd: res.lastGoodEnd,
 					logSize: fresh.Size(), logModTime: fresh.ModTime(),
+					hasherState: resumedState,
 				})
 				sessionReplayCacheHitsResumed.Add(1)
 				msgs, times := copyTranscript(res.msgs, res.times)
@@ -323,11 +350,17 @@ func replayFullAndMaybeSeed(ctx context.Context, key, logPath string, limits ses
 		return res, err
 	}
 	if info, statErr := os.Stat(logPath); statErr == nil && !info.IsDir() && info.Size() <= sessionReplayCacheEntryMaxBytes {
+		// tl2170: capture the fresh full replay's digest state — the hasher
+		// holds exactly the stored transcript's accumulation here (miss paths
+		// feed nothing before the replay; internal replace rehashes already
+		// folded in), so a hit restores it instead of re-feeding N messages.
+		seedState, _ := hasher.marshalState()
 		sessionReplayCacheStore(key, &sessionReplayCacheEntry{
 			msgs: res.msgs, times: res.times,
 			records: res.records, collectionItems: res.collectionItems,
 			lastRevision: res.lastRevision, lastGoodEnd: res.lastGoodEnd,
 			logSize: info.Size(), logModTime: info.ModTime(),
+			hasherState: seedState,
 		})
 		sessionReplayCacheSeeds.Add(1)
 		msgs, times := copyTranscript(res.msgs, res.times)
