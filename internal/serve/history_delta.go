@@ -39,13 +39,14 @@ const historyCursorVersion = "v1"
 // historyChainSeed domain-separates the chain from bare content hashes.
 var historyChainSeed = sha256.Sum256([]byte("reasonix-history-cursor-v1"))
 
-// historyChainMaxItems caps the chain allocation (tl2176, CodeQL
-// go/allocation-size-overflow): len(items)+1 is an unbounded int expression
-// feeding make, so the size is explicitly clamped before the allocation. The
-// clamp is behaviorally unreachable — a rendered history carries at most
-// sessionEventReplayMaxRecords (400_000, internal/agent replay limit)
-// messages, far below the cap — so the chain stays byte-identical for every
-// reachable input.
+// historyChainMaxItems caps the chain work (tl2176, hostile-input bound;
+// form reworked by tl2207, CodeQL go/allocation-size-overflow): a rendered
+// history carries at most sessionEventReplayMaxRecords (400_000,
+// internal/agent replay limit) messages, far below the cap, so the clamp is
+// behaviorally unreachable and the chain stays byte-identical for every
+// reachable input. The clamp bounds the LOOP (and therefore the work and the
+// grown allocation); it deliberately does NOT appear as make-size arithmetic
+// — see historyChain for the allocation shape.
 const historyChainMaxItems = 500_000
 
 // historyChain returns hex digests chain[0..len(items)], where chain[0] is
@@ -55,20 +56,37 @@ const historyChainMaxItems = 500_000
 // changes every digest after it. Inputs above historyChainMaxItems are
 // clamped (see above): unreachable for real histories, safe for a hostile
 // one.
+//
+// Allocation shape (tl2207): every make size in this function is a single
+// len with NO arithmetic. tl2176 first clamped n and then kept the
+// `make([][]byte, n+1)` exact-size form — CodeQL go/allocation-size-overflow
+// kept flagging it across ≥6 rescans as alert #370 (the +1 sum is the
+// overflow-prone expression the query keys on; the clamp does not satisfy
+// it, tl2202 §1.5). The certified form in this repo is a cap hint of one
+// len with the growth left to append (10-05 batch #53-#61, closed and never
+// reopened): internal/tool/builtin/linerange_edit.go:81
+// "容量提示只取单一 len（无加减算术…）；实际长度由 append 摊销兜底",
+// internal/config/effort.go:79 "Hint deliberately drops the +1". The seed
+// slot the +1 used to reserve is absorbed by that append growth at most
+// once, amortized; append's bounds checking replaces the indexed write, so
+// no loop store can land out of bounds. A constant-bound hint
+// (internal/agent/session_collab_tools.go:758, #58) is wrong here: a
+// 500_000-entry hint would front ~8MB of zeroed headers on EVERY /history
+// call, while #58's ceiling of 1000 rows costs nothing.
 func historyChain(items [][]byte) []string {
 	n := len(items)
 	if n > historyChainMaxItems {
 		n = historyChainMaxItems
 	}
-	chain := make([][]byte, n+1)
-	chain[0] = historyChainSeed[:]
-	prev := chain[0]
+	chain := make([][]byte, 0, len(items))
+	chain = append(chain, historyChainSeed[:])
+	prev := historyChainSeed[:]
 	for i := 0; i < n; i++ {
 		h := sha256.New()
 		h.Write(prev)
 		h.Write(items[i])
 		prev = h.Sum(nil)
-		chain[i+1] = prev
+		chain = append(chain, prev)
 	}
 	hexes := make([]string, len(chain))
 	for i, c := range chain {
