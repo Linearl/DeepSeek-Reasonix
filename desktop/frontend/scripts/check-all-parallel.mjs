@@ -53,6 +53,7 @@ const checks = [
   ["check:color-ratchet", "node", ["scripts/check-css-color-ratchet.mjs"]],
   ["check:class-contract", "node", ["scripts/check-class-contract.mjs"]],
   ["check:reachability-freeze", "node", ["scripts/check-reachability-freeze.mjs"]],
+  ["check:test-url-scheme", "node", ["scripts/check-test-url-scheme.mjs"]],
   ["check:bridge-json-tags", "node", ["../../scripts/check-bridge-json-tags.mjs", "../.."]],
   ["check:bridge-signatures", "node", ["../../scripts/check-bridge-signatures.mjs", "../.."]],
 ];
