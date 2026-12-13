@@ -40,6 +40,13 @@ package agent
 // 回退：REASONIX_EVENT_LOG_REPLAY_CACHE=0 恢复改动前行为（env 开关先例：
 // REASONIX_EVENT_LOG_LOAD_CACHE）。会话关闭/删除/冷回收沿用宿主既有
 // InvalidateSessionGraph 调用点（读侧缓存统一在该口失效）。
+//
+// tl2200 观测面：每次读路径 load 恰好一行 `cache: load` 日志（Info 级，
+// desktop.log 默认级别即可 grep），原因枚举封闭类 = sessionReplayCacheLoadReason
+// （hit/resumed/first_load/invalidated/save_bump/version_change/other）。单一
+// emit 点 = logSessionReplayCacheLoad，wrapper 是唯一调用处；分支只标 reason。
+// 打点只读：不改任何命中/失效判定，tl2169 计数器原样；invalidated 归因依赖
+// invalidate 时的一笔标记簿记（sessionReplayCacheInvalidated，同样只喂日志）。
 
 import (
 	"context"
@@ -77,7 +84,123 @@ var (
 	sessionReplayCacheMissRewrote atomic.Uint64 // 真变化：同尺寸 mtime 变（同尺寸改写）
 	sessionReplayCacheMissDirty   atomic.Uint64 // 增长续放遇脏尾/错误 → 回退全量
 	sessionReplayCacheMissFullErr atomic.Uint64 // 全量重放本身报错（拒付/超限，不入缓存）
+	// tl2200 失效镜像清理标记：InvalidateSessionGraph 清掉的键记一笔，下一次
+	// load 据此把 miss 归因为 invalidated（否则与 first_load 无法区分——缓存键
+	// 被清后条目同样不存在）。只喂日志行，不参与任何命中/失效判定（零行为
+	// 变更）；store 重新播种即清，invalidate 消费即清，生命周期与缓存键一致。
+	sessionReplayCacheInvalidated = map[string]struct{}{}
 )
+
+// tl2200 命中/失效原因观测枚举（封闭类）：每次读路径 load 恰好一行日志
+// （desktop.log 默认 Info 级可 grep，形态 `msg="cache: load" mode=... reason=...`）。
+// 枚举是 typed 常量而非裸字符串——新增 miss 路径不登记就无法上屏（编译面），
+// 运行时护栏 + 场景矩阵测试是另外两道锁（session_replay_cache_tl2200_test.go）。
+//
+// 与任务书五类失效的映射：首次加载=first_load；失效镜像清理=invalidated；
+// save bump=save_bump（文件被 save 顶大但续放失败回退全量）；版本换代=
+// version_change（缩小/同尺寸改写，真变化全量重读）；其他=other（stat 失败/
+// 条目超限等异常形态）。hit/resumed 是命中侧两种形态。
+type sessionReplayCacheLoadReason string
+
+const (
+	replayLoadHit           sessionReplayCacheLoadReason = "hit"            // 纯命中：零解码物化
+	replayLoadResumed       sessionReplayCacheLoadReason = "resumed"        // 增长续放：只解码增量
+	replayLoadFirstLoad     sessionReplayCacheLoadReason = "first_load"     // 首次加载（无条目）
+	replayLoadInvalidated   sessionReplayCacheLoadReason = "invalidated"    // 失效镜像清理后的首读
+	replayLoadSaveBump      sessionReplayCacheLoadReason = "save_bump"      // 增长续放遇脏尾/错误，回退全量
+	replayLoadVersionChange sessionReplayCacheLoadReason = "version_change" // 版本换代：缩小/同尺寸改写
+	replayLoadOther         sessionReplayCacheLoadReason = "other"          // 其他：stat 失败/条目超限等
+)
+
+// allSessionReplayCacheLoadReasons is the closed class itself; the tl2200
+// closed-enum test pins this slice to the exact expected string set, and the
+// scenario matrix must cover every member — a reason added here without a
+// scenario, or a scenario re-routed to a different reason, turns the test red.
+var allSessionReplayCacheLoadReasons = []sessionReplayCacheLoadReason{
+	replayLoadHit, replayLoadResumed,
+	replayLoadFirstLoad, replayLoadInvalidated, replayLoadSaveBump, replayLoadVersionChange,
+	replayLoadOther,
+}
+
+func sessionReplayCacheLoadReasonRegistered(r sessionReplayCacheLoadReason) bool {
+	for _, v := range allSessionReplayCacheLoadReasons {
+		if v == r {
+			return true
+		}
+	}
+	return false
+}
+
+// hitSide reports whether the reason is a cache-served outcome (mode=hit) as
+// opposed to a full-replay miss (mode=miss).
+func (r sessionReplayCacheLoadReason) hitSide() bool {
+	return r == replayLoadHit || r == replayLoadResumed
+}
+
+// sessionReplayCacheLoadObs carries one load's observation fields from the
+// decision branches to the single emission point (the wrapper). reason=="" is
+// the deliberate no-line case: the two traversal barriers and the
+// cache-disabled passthrough stay silent (barriers are CodeQL-shaped no-ops on
+// real paths; disabled means the cache never participated — 改动前零副作用语义).
+type sessionReplayCacheLoadObs struct {
+	reason       sessionReplayCacheLoadReason
+	path         string // 原始 logPath（与既有 `session: load phases` 行同拼写，便于 grep 关联）
+	logBytes     int64
+	detail       string // 补充形态：version_change 的 shrunk/rewrote、未播种标记 not_seeded 等
+	resumedBytes int64
+	resumedMs    int64
+	start        time.Time
+}
+
+// logSessionReplayCacheLoad emits THE one observation line per read-path load.
+// Single emission point for the whole cache file (the tl2200 source-pin test
+// enforces it). Info level on purpose: desktop.log defaults to Info and the
+// tl2169-era Debug lines never reached it — the counter-without-an-exit gap
+// the 线B audit flagged. Loads are user-action-paced (装机窗实测 ~23 慢载/时)，
+// 4MB 滚动窗按此速率可保留数日；若出现 turn 风暴级连击，收敛手段（命中侧降
+// 采样+行内累计计数）留作后续有读数时的小件，本件先保逐事件精度。
+func logSessionReplayCacheLoad(obs sessionReplayCacheLoadObs, messages int, err error) {
+	if obs.reason == "" {
+		return
+	}
+	if !sessionReplayCacheLoadReasonRegistered(obs.reason) {
+		// 封闭类护栏：未登记原因不得以正常 reason 形态上屏——降级为 other 并
+		// 显式标注，让日志自身暴露分类滥用（与场景矩阵测试互为对偶）。
+		obs.reason = replayLoadOther
+		obs.detail = "unregistered_reason"
+	}
+	attrs := []any{
+		"mode", map[bool]string{true: "hit", false: "miss"}[obs.reason.hitSide()],
+		"reason", string(obs.reason),
+		"path", obs.path,
+		"messages", messages,
+		"log_bytes", obs.logBytes,
+		"elapsed_ms", time.Since(obs.start).Milliseconds(),
+	}
+	if obs.detail != "" {
+		attrs = append(attrs, "detail", obs.detail)
+	}
+	if obs.resumedBytes > 0 {
+		attrs = append(attrs, "resumed_bytes", obs.resumedBytes)
+	}
+	if obs.resumedMs > 0 {
+		attrs = append(attrs, "resumed_ms", obs.resumedMs)
+	}
+	if err != nil {
+		attrs = append(attrs, "err", err.Error())
+	}
+	slog.Info("cache: load", attrs...)
+}
+
+// consumeSessionReplayCacheInvalidationMarker reports and clears the tl2200
+// invalidation marker for key. Bookkeeping only — no hit/miss decision reads it.
+func consumeSessionReplayCacheInvalidationMarker(key string) bool {
+	sessionReplayCacheMu.Lock()
+	defer sessionReplayCacheMu.Unlock()
+	_, ok := sessionReplayCacheInvalidated[key]
+	delete(sessionReplayCacheInvalidated, key)
+	return ok
+}
 
 type sessionReplayCacheEntry struct {
 	msgs            []provider.Message
@@ -124,6 +247,7 @@ func invalidateSessionReplayCache(sessionOrLogPath string) {
 		sessionReplayCacheBytes -= old.lastGoodEnd
 	}
 	delete(sessionReplayCache, key)
+	sessionReplayCacheInvalidated[key] = struct{}{} // tl2200 归因标记（只喂日志）
 	sessionReplayCacheMu.Unlock()
 }
 
@@ -157,6 +281,7 @@ func sessionReplayCacheStore(key string, entry *sessionReplayCacheEntry) {
 	}
 	sessionReplayCache[key] = entry
 	sessionReplayCacheBytes += entry.lastGoodEnd
+	delete(sessionReplayCacheInvalidated, key) // 重新播种即清归因标记
 	for len(sessionReplayCache) > 1 &&
 		(len(sessionReplayCache) > sessionReplayCacheCapacityDefault || sessionReplayCacheBytes > sessionReplayCacheMaxBytesDefault) {
 		oldestKey := ""
@@ -197,7 +322,22 @@ func copyTranscript(msgs []provider.Message, times []time.Time) ([]provider.Mess
 // back to the ordinary full replay — re-seeding the cache — in every other
 // case. Behavior is byte-identical to calling replaySessionEventLogWithContext
 // directly; only the work differs (proven by the tl2169 test pairs).
+//
+// tl2200: this wrapper is also the single observation emission point — the
+// decision branches only label a reason, and exactly one `cache: load` line is
+// emitted per load after the work completes (see logSessionReplayCacheLoad).
 func replaySessionEventLogForRead(ctx context.Context, logPath string, limits sessionReplayLimits, hasher *sessionTranscriptHasher) (sessionEventReplay, error) {
+	obs := sessionReplayCacheLoadObs{start: time.Now()}
+	res, err := replaySessionEventLogForReadObserved(ctx, logPath, limits, hasher, &obs)
+	logSessionReplayCacheLoad(obs, len(res.msgs), err)
+	return res, err
+}
+
+// replaySessionEventLogForReadObserved is the tl2169 decision body with the
+// tl2200 reason labels threaded through. Every branch sets obs.reason exactly
+// once (or leaves it empty for the deliberate no-line paths); the counters are
+// untouched.
+func replaySessionEventLogForReadObserved(ctx context.Context, logPath string, limits sessionReplayLimits, hasher *sessionTranscriptHasher, obs *sessionReplayCacheLoadObs) (sessionEventReplay, error) {
 	// tl2176 (CodeQL go/path-injection): DotDotCheck-shaped barrier directly
 	// on the logPath flow (tl1999 #342 / tl2021 #348-351 / tl2052 #353-354
 	// same recipe). The tl2169 guard below checks the DERIVED cache key,
@@ -206,20 +346,21 @@ func replaySessionEventLogForRead(ctx context.Context, logPath string, limits se
 	// Behaviorally a no-op on real paths (absolute, resolution-cleaned
 	// upstream): a traversal-shaped log is served by the ordinary full
 	// replay — the exact fallback every cache miss already takes — and
-	// never seeds or resumes from the cache.
+	// never seeds or resumes from the cache. tl2200: barrier paths stay
+	// silent (obs.reason empty) — zero field frequency, counters cover them.
 	if strings.Contains(logPath, "..") {
 		sessionReplayCacheMissNoEntry.Add(1)
 		return replaySessionEventLogWithContext(ctx, logPath, limits, hasher)
 	}
 	key := sessionGraphCacheKey(logPath)
 	if !sessionReplayCacheEnabled() || key == "" {
-		// 禁用/空键：直连全量重放，不播种不计数——回退语义=改动前行为
+		// 禁用/空键：直连全量重放，不播种不计数不打点——回退语义=改动前行为
 		// （零缓存副作用）。
 		return replaySessionEventLogWithContext(ctx, logPath, limits, hasher)
 	}
 	// tl2021 同款 DotDot 屏障（CodeQL go/path-injection 形态一致）：".."-形
 	// key 不可能有缓存条目（无人播种），走普通 miss=全量重放，行为与旧路径
-	// 逐位一致；barrier 只是把这件事对静态扫描显式化。
+	// 逐位一致；barrier 只是把这件事对静态扫描显式化。tl2200 同上：静默。
 	if strings.Contains(key, "..") {
 		sessionReplayCacheMissNoEntry.Add(1)
 		return replaySessionEventLogWithContext(ctx, logPath, limits, hasher)
@@ -228,28 +369,43 @@ func replaySessionEventLogForRead(ctx context.Context, logPath string, limits se
 	if err != nil || info.IsDir() {
 		// Let the full replay produce the honest error (missing log etc.).
 		sessionReplayCacheMissNoEntry.Add(1)
+		obs.reason = replayLoadOther
+		obs.path = logPath
+		obs.detail = "stat_failed"
 		return replaySessionEventLogWithContext(ctx, logPath, limits, hasher)
 	}
+	obs.path = logPath
+	obs.logBytes = info.Size()
 	if info.Size() > sessionReplayCacheEntryMaxBytes {
 		// 同图缓存 per-entry 拒收口径：巨日志不入缓存（收益换内存账）。
+		obs.reason = replayLoadOther
+		obs.detail = "entry_oversize"
 		return replayFullAndMaybeSeed(ctx, key, logPath, limits, hasher)
 	}
 	entry := sessionReplayCacheLookup(key)
 	switch {
 	case entry == nil:
 		sessionReplayCacheMissNoEntry.Add(1)
+		if consumeSessionReplayCacheInvalidationMarker(key) {
+			obs.reason = replayLoadInvalidated
+		} else {
+			obs.reason = replayLoadFirstLoad
+		}
 	case info.Size() < entry.logSize:
 		sessionReplayCacheMissShrunk.Add(1)
+		obs.reason = replayLoadVersionChange
+		obs.detail = "shrunk"
 	case info.Size() == entry.logSize && !info.ModTime().Equal(entry.logModTime):
 		// 真变化（同尺寸改写/修复重写）：必须失效重读——拆掉本判定即红。
 		sessionReplayCacheMissRewrote.Add(1)
+		obs.reason = replayLoadVersionChange
+		obs.detail = "rewrote"
 	case info.Size() == entry.logSize && info.ModTime().Equal(entry.logModTime):
 		// 纯命中：零解码，O(copy) 物化。
 		msgs, times := copyTranscript(entry.msgs, entry.times)
 		hasher.addAll(msgs)
 		sessionReplayCacheHitsFull.Add(1)
-		slog.Debug("session: load from replay cache",
-			"path", key, "messages", len(msgs), "log_bytes", info.Size(), "mode", "hit")
+		obs.reason = replayLoadHit
 		return sessionEventReplay{
 			msgs: msgs, times: times,
 			records: entry.records, collectionItems: entry.collectionItems,
@@ -280,10 +436,10 @@ func replaySessionEventLogForRead(ctx context.Context, logPath string, limits se
 				})
 				sessionReplayCacheHitsResumed.Add(1)
 				msgs, times := copyTranscript(res.msgs, res.times)
-				slog.Debug("session: load resumed from replay cache",
-					"path", key, "messages", len(msgs),
-					"resumed_bytes", fresh.Size()-entry.lastGoodEnd,
-					"resumed_ms", time.Since(resumeStart).Milliseconds(), "mode", "resumed")
+				obs.reason = replayLoadResumed
+				obs.logBytes = fresh.Size()
+				obs.resumedBytes = fresh.Size() - entry.lastGoodEnd
+				obs.resumedMs = time.Since(resumeStart).Milliseconds()
 				res.msgs, res.times = msgs, times
 				res.size = fresh.Size()
 				return res, nil
@@ -293,13 +449,34 @@ func replaySessionEventLogForRead(ctx context.Context, logPath string, limits se
 		// 重放内部对 replace 记录 rehash 会重启累积；对无 replace 开头的日志
 		// （非典型）显式 rehash 最终结果兜底，保证与单次全量重放逐位一致。
 		sessionReplayCacheMissDirty.Add(1)
+		obs.reason = replayLoadSaveBump
+		switch {
+		case resErr != nil:
+			obs.detail = "resume_err"
+		case res.damaged || res.recoveredFromReplace:
+			obs.detail = "resume_dirty"
+		default:
+			obs.detail = "resume_stale" // re-stat 失败或 records 未增长
+		}
 		full, fullErr := replaySessionEventLogWithContext(ctx, logPath, limits, newSessionTranscriptHasher())
 		// 无条件 rehash 兜底：错误路径上调用方 hasher 不再被消费（load 链即
 		// 刻返回错误），rehash 仅保证不留半截前缀累积状态。
 		hasher.rehash(full.msgs)
 		return full, fullErr
 	}
-	return replayFullAndMaybeSeed(ctx, key, logPath, limits, hasher)
+	// miss（first_load/invalidated/version_change）：全量重放并尝试播种。
+	res, err := replayFullAndMaybeSeed(ctx, key, logPath, limits, hasher)
+	if obs.reason == replayLoadFirstLoad || obs.reason == replayLoadInvalidated {
+		// tl2200 未播种标记：本次全量重放不干净（撕尾/超限打捞/空/报错）→
+		// 缓存入不了条目，下一个 load 还是 miss——装机窗反复全价形态的主导
+		// 嫌疑（never-seedable 会话），一条 grep 即可定谳。
+		if err != nil {
+			obs.detail = "not_seeded_err"
+		} else if res.damaged || res.recoveredFromReplace || res.records == 0 {
+			obs.detail = "not_seeded"
+		}
+	}
+	return res, err
 }
 
 // replayFullAndMaybeSeed runs the ordinary full replay and, when it finished

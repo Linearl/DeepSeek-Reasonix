@@ -42,7 +42,7 @@ type tl2169EventRecord struct {
 // each. Every message carries ~msgBytes of content so the fixture reaches a
 // measurable decode size. Returns the session path (the .events.jsonl sibling
 // is derived by store.SessionEventLog, exactly like production).
-func tl2169WriteSchema1Log(t *testing.T, dir string, seedCount, appendCount, msgBytes int) string {
+func tl2169WriteSchema1Log(t testing.TB, dir string, seedCount, appendCount, msgBytes int) string {
 	t.Helper()
 	sessionPath := filepath.Join(dir, "conv-tl2169.jsonl")
 	logPath := store.SessionEventLog(sessionPath)
@@ -92,7 +92,7 @@ func tl2169WriteSchema1Log(t *testing.T, dir string, seedCount, appendCount, msg
 // MessageIndex continuation — the same bytes a live writer appends after the
 // given existingCount messages. Caller is responsible for mtime moving forward
 // (a real writer always does; this helper relies on the size growth contract).
-func tl2169AppendTurns(t *testing.T, sessionPath string, existingCount, n, msgBytes int) {
+func tl2169AppendTurns(t testing.TB, sessionPath string, existingCount, n, msgBytes int) {
 	t.Helper()
 	logPath := store.SessionEventLog(sessionPath)
 	f, err := os.OpenFile(logPath, os.O_WRONLY|os.O_APPEND, 0o600)
@@ -125,7 +125,7 @@ func tl2169AppendTurns(t *testing.T, sessionPath string, existingCount, n, msgBy
 // with sub-timings. It is the same entry every reader funnels into
 // (loadSessionTranscriptMode), minus the save-path lock and normalization
 // layers, so the decode sub-phase reading is apples-to-apples.
-func tl2169DecodeTranscript(t *testing.T, sessionPath string, hasher *sessionTranscriptHasher) (sessionLoadResult, error) {
+func tl2169DecodeTranscript(t testing.TB, sessionPath string, hasher *sessionTranscriptHasher) (sessionLoadResult, error) {
 	t.Helper()
 	return loadSessionTranscript(context.Background(), sessionPath, defaultSessionReplayLimits, hasher)
 }
