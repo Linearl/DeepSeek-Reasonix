@@ -128,8 +128,20 @@ test-triage:
 # All four desktop targets carry DESKTOP_TEST_TIMEOUT (60m, tl1807) — never
 # drop to a bare `go test .` here: go's 10m per-package default is a proven
 # false kill for this package (tl1775, 603.578s panic on a healthy package).
+# tl2206: desktop 本地跑法对齐 CI desktop-go 腿——-json 落盘后由
+# scripts/check-known-failures.mjs 裁决（known-failures 登记表自此对 desktop
+# 模块的本地跑法生效；形态同 make test，含两道 fail-closed 守卫）。原始 JSON
+# 留 desktop/gotest-last.json（.gitignore 已收）供取证。-short/-times/-triage
+# 三目标语义不动（-triage 有自己的隔离复跑逻辑，-times 是测量工具）。
 desktop-test:
-	cd desktop && go test -timeout $(DESKTOP_TEST_TIMEOUT) .
+	cd desktop && status=0; go test -timeout $(DESKTOP_TEST_TIMEOUT) -json . > gotest-last.json || status=$$?; \
+	if [ ! -s gotest-last.json ]; then \
+		echo "desktop-test: go test produced no JSON output — refusing to pass (fail-closed)"; exit 1; fi; \
+	if [ "$$status" -ne 0 ] && ! grep -q '"Action":"fail"' gotest-last.json; then \
+		echo "desktop-test: go test exited $$status with no fail events — refusing to pass (fail-closed)"; exit 1; fi; \
+	node ../scripts/check-known-failures.mjs --from-file gotest-last.json; verdict=$$?; \
+	echo "desktop-test: go test exit=$$status verdict=$$verdict (raw json: desktop/gotest-last.json)"; \
+	exit $$verdict
 
 desktop-test-short:
 	cd desktop && go test -timeout $(DESKTOP_TEST_TIMEOUT) -short .
