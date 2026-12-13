@@ -1,7 +1,9 @@
 import { useAppNavigationStore } from "../store/appNavigation";
-import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 
 import { app } from "../lib/bridge";
+import { createSafeMeasureElement, createSafeObserveElementRect } from "../lib/virtualViewport";
 import { formatActionError } from "../lib/actionErrors";
 import { useT } from "../lib/i18n";
 import { isRemoteDegradedWarning, isRemoteTerminalFailure, remoteConnectionErrorSummaryKey } from "../lib/remoteErrors";
@@ -108,7 +110,65 @@ interface RemoteTreeMenuTarget {
   isDir: boolean;
 }
 
-function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: string; connected: boolean; initialRoot?: string }) {
+// tl2199 R-c: the tree renders through the tl2121 virtualization infra
+// (@tanstack/react-virtual + safe jsdom fallbacks), the same shape
+// WorkspacePanel already runs for remote tabs. One flat row list replaces the
+// recursive ul/li render so mounted DOM stays O(visible rows) regardless of
+// directory size (a 10K-entry dir no longer mounts 10K nodes).
+const REMOTE_TREE_ROW_ESTIMATE_PX = 24;
+const REMOTE_TREE_OVERSCAN = 10;
+const REMOTE_TREE_INITIAL_RECT = { width: 360, height: 480 };
+const REMOTE_TREE_OBSERVE_RECT = createSafeObserveElementRect(REMOTE_TREE_INITIAL_RECT);
+const REMOTE_TREE_MEASURE_ELEMENT = createSafeMeasureElement(REMOTE_TREE_ROW_ESTIMATE_PX);
+
+type RemoteTreeRow =
+  | { kind: "entry"; key: string; path: string; name: string; isDir: boolean; depth: number }
+  | { kind: "empty"; key: string; depth: number }
+  | { kind: "dirError"; key: string; dir: string; depth: number };
+
+function buildRemoteTreeRows(
+  rootPath: string,
+  entriesByDir: Record<string, RemoteDirEntry[]>,
+  openDirs: Set<string>,
+  dirErrs: Record<string, string>,
+): RemoteTreeRow[] {
+  const rows: RemoteTreeRow[] = [];
+  const walk = (dir: string, depth: number) => {
+    const entries = entriesByDir[dir];
+    if (!entries) {
+      // Root load failures render the top-level error block; only nested
+      // expansions carry the inline error row (tl2167 failure memory).
+      if (depth > 0 && dirErrs[dir]) {
+        rows.push({ kind: "dirError", key: `error:${dir}`, dir, depth });
+      }
+      return;
+    }
+    if (entries.length === 0) {
+      rows.push({ kind: "empty", key: `empty:${dir}`, depth });
+      return;
+    }
+    for (const entry of entries) {
+      rows.push({ kind: "entry", key: entry.path, path: entry.path, name: entry.name, isDir: entry.isDir, depth });
+      if (entry.isDir && openDirs.has(entry.path)) walk(entry.path, depth + 1);
+    }
+  };
+  walk(rootPath, 0);
+  return rows;
+}
+
+// tl2199: `listDir` is the data seam for the large-directory tests; production
+// callers omit it and hit the bridge exactly as before.
+export function RemoteFilesTab({
+  hostId,
+  connected,
+  initialRoot = ".",
+  listDir,
+}: {
+  hostId: string;
+  connected: boolean;
+  initialRoot?: string;
+  listDir?: (hostId: string, path: string) => Promise<RemoteDirEntry[]>;
+}) {
   const t = useT();
   const { showToast } = useToast();
   const [entriesByDir, setEntriesByDir] = useState<Record<string, RemoteDirEntry[]>>({});
@@ -123,11 +183,12 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
   const [fileInfo, setFileInfo] = useState<RemoteFileInfoView | null>(null);
   const [fileInfoErr, setFileInfoErr] = useState("");
   const rootPath = initialRoot.trim() || "."; // remote workspace or home; RealPath resolves it server-side
+  const treeRef = useRef<HTMLDivElement | null>(null);
 
   const loadDir = useCallback(
     async (path: string) => {
       try {
-        const raw = await app.ListRemoteDir(hostId, path);
+        const raw = await (listDir ?? app.ListRemoteDir)(hostId, path);
         const entries = [...raw].sort((a, b) => {
           if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
           return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
@@ -146,7 +207,7 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
         setDirErrs((m) => ({ ...m, [path]: String(e) }));
       }
     },
-    [hostId, t],
+    [hostId, listDir, t],
   );
 
   useEffect(() => {
@@ -205,58 +266,79 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
       .catch((e) => showToast(formatActionError("remote.tree.downloadFailed", e), "error"));
   };
 
-  const renderDir = (path: string, depth: number): ReactNode => {
-    const entries = entriesByDir[path];
-    if (!entries) {
-      // Failed expansion: inline error + retry, never a silent empty branch.
-      if (openDirs.has(path) && dirErrs[path]) {
+  // tl2199 R-c: flat row model for the virtualized tree. Expanded dirs splice
+  // their children inline; failures keep the tl2167 inline retry row.
+  const treeRows = useMemo(
+    () => buildRemoteTreeRows(rootPath, entriesByDir, openDirs, dirErrs),
+    [rootPath, entriesByDir, openDirs, dirErrs],
+  );
+  const rowVirtualizer = useVirtualizer({
+    count: treeRows.length,
+    getScrollElement: () => treeRef.current,
+    estimateSize: () => REMOTE_TREE_ROW_ESTIMATE_PX,
+    getItemKey: (index) => treeRows[index]?.key ?? index,
+    overscan: REMOTE_TREE_OVERSCAN,
+    initialRect: REMOTE_TREE_INITIAL_RECT,
+    observeElementRect: REMOTE_TREE_OBSERVE_RECT,
+    measureElement: REMOTE_TREE_MEASURE_ELEMENT,
+  });
+  const virtualTreeItems = rowVirtualizer.getVirtualItems();
+
+  const renderTreeRow = (row: RemoteTreeRow) => {
+    // The old recursive tree indented via the <li> wrapper; rows are now
+    // absolutely positioned, so the depth indent lands on the row itself
+    // (+4px keeps the button's own horizontal padding from the old rule).
+    const indent = { paddingLeft: 4 + row.depth * 12 };
+    if (row.kind === "entry") {
+      if (row.isDir) {
         return (
-          <li className="remote-tree__item remote-tree__item--error" style={{ paddingLeft: depth * 12 }}>
-            <span className="remote-panel__error" role="alert">
-              {t("remote.tree.loadError", { err: dirErrs[path] })}
-            </span>
-            <button className="btn btn--secondary btn--small" onClick={() => void loadDir(path)}>
-              {t("remote.tree.retry")}
-            </button>
-          </li>
-        );
-      }
-      return null;
-    }
-    if (entries.length === 0) return <li className="remote-tree__empty">{t("remote.tree.empty")}</li>;
-    return entries.map((e) => (
-      <li key={e.path} className="remote-tree__item" style={{ paddingLeft: depth * 12 }}>
-        {e.isDir ? (
-          <>
-            <button
-              className="remote-tree__row"
-              onClick={() => toggleDir(e.path)}
-              onContextMenu={(event) => openTreeMenu(event, e.path, true)}
-              role="treeitem"
-              aria-expanded={openDirs.has(e.path)}
-              /* tl2187: hover shows the full path (tl1510 pattern); the row
-                 itself wraps instead of cutting the name. */
-              title={e.path}
-            >
-              {openDirs.has(e.path) ? "▾" : "▸"} {e.name}/
-            </button>
-            {openDirs.has(e.path) && <ul>{renderDir(e.path, depth + 1)}</ul>}
-          </>
-        ) : (
           <button
-            className={`remote-tree__row ${selected === e.path ? "is-selected" : ""}`}
-            onClick={() => setSelected(e.path)}
-            onContextMenu={(event) => openTreeMenu(event, e.path, false)}
+            className="remote-tree__row"
+            style={indent}
+            onClick={() => toggleDir(row.path)}
+            onContextMenu={(event) => openTreeMenu(event, row.path, true)}
             role="treeitem"
+            aria-expanded={openDirs.has(row.path)}
             /* tl2187: hover shows the full path (tl1510 pattern); the row
                itself wraps instead of cutting the name. */
-            title={e.path}
+            title={row.path}
           >
-            {e.name}
+            {openDirs.has(row.path) ? "▾" : "▸"} {row.name}/
           </button>
-        )}
-      </li>
-    ));
+        );
+      }
+      return (
+        <button
+          className={`remote-tree__row ${selected === row.path ? "is-selected" : ""}`}
+          style={indent}
+          onClick={() => setSelected(row.path)}
+          onContextMenu={(event) => openTreeMenu(event, row.path, false)}
+          role="treeitem"
+          /* tl2187: hover shows the full path (tl1510 pattern); the row
+             itself wraps instead of cutting the name. */
+          title={row.path}
+        >
+          {row.name}
+        </button>
+      );
+    }
+    if (row.kind === "empty") {
+      return (
+        <div className="remote-tree__empty" style={indent}>
+          {t("remote.tree.empty")}
+        </div>
+      );
+    }
+    return (
+      <div className="remote-tree__error-row" style={indent}>
+        <span className="remote-panel__error" role="alert">
+          {t("remote.tree.loadError", { err: dirErrs[row.dir] })}
+        </span>
+        <button className="btn btn--secondary btn--small" onClick={() => void loadDir(row.dir)}>
+          {t("remote.tree.retry")}
+        </button>
+      </div>
+    );
   };
 
   if (!connected) return <p className="remote-panel__hint">{t("remote.status.stopped")}</p>;
@@ -282,7 +364,7 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
 
   return (
     <div className={`remote-files${selected ? " remote-files--preview-open" : ""}`}>
-      <div className="remote-files__tree" role="tree">
+      <div className="remote-files__tree" role="tree" ref={treeRef}>
         {loadErr && (
           <div className="remote-tree__load-error" role="alert">
             <p className="remote-panel__error">{loadErr}</p>
@@ -294,7 +376,30 @@ function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: stri
             </div>
           </div>
         )}
-        <ul>{renderDir(rootPath, 0)}</ul>
+        {treeRows.length > 0 && (
+          <div
+            className="remote-tree__viewport"
+            data-virtualized="true"
+            data-virtual-total={treeRows.length}
+            ref={rowVirtualizer.containerRef}
+            style={{ position: "relative", width: "100%" }}
+          >
+            {virtualTreeItems.map((vItem) => {
+              const row = treeRows[vItem.index];
+              if (!row) return null;
+              return (
+                <div
+                  key={row.key}
+                  data-index={vItem.index}
+                  ref={rowVirtualizer.measureElement}
+                  style={{ position: "absolute", top: 0, left: 0, width: "100%" }}
+                >
+                  {renderTreeRow(row)}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
       {/* tl2187: the preview pane only renders while a file is selected — an
           empty flex:1 pane used to hold blank space below the height-capped

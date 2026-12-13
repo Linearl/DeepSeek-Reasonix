@@ -5,7 +5,9 @@
 // Pins, per the task acceptance list:
 //  1. an over-long load-error string renders in FULL (both the top-level
 //     load-error banner and the per-directory inline error) — the old
-//     nowrap+ellipsis pair on `.remote-tree__item--error .remote-panel__error`
+//     nowrap+ellipsis pair on `.remote-tree__error-row .remote-panel__error`
+//     (tl2199 rename; the selector was `.remote-tree__item--error` before the
+//     recursive ul/li tree became the tl2199 virtualized flat-row tree)
 //     force-cut "加载失败:Error: connection lost: E…" (user report 20261212);
 //  2. an over-long file name renders in FULL with title={path} hover (rows
 //     wrap; they are never hard-cut and never JS-sliced);
@@ -193,12 +195,12 @@ async function main() {
       rowByName("1.程序代码/")!.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
       await flush(20);
     });
-    await waitFor("inline dir error appears", () => document.querySelector(".remote-tree__item--error .remote-panel__error") !== null);
-    const inlineErr = document.querySelector<HTMLElement>(".remote-tree__item--error .remote-panel__error");
+    await waitFor("inline dir error appears", () => document.querySelector(".remote-tree__error-row .remote-panel__error") !== null);
+    const inlineErr = document.querySelector<HTMLElement>(".remote-tree__error-row .remote-panel__error");
     ok(inlineErr?.textContent?.includes(longError) === true, "inline dir error contains the FULL error string (was: ellipsis tail cut)");
     ok(inlineErr?.textContent?.includes("Failed to load:") === true, "inline dir error keeps the load-failed prefix");
     // Retry affordance still co-exists with the now-wrapped error.
-    ok(inlineErr?.closest("li")?.querySelector("button") !== null, "inline dir error still offers its retry button");
+    ok(inlineErr?.closest(".remote-tree__error-row")?.querySelector("button") !== null, "inline dir error still offers its retry button");
     await act(async () => {
       await h.unmount();
     });
@@ -238,7 +240,7 @@ async function main() {
 
   // ── 4. breaking-red CSS guards: the visual cut mechanism stays removed ──
   {
-    const inlineErrBlocks = cssBlocks(".remote-tree__item--error .remote-panel__error");
+    const inlineErrBlocks = cssBlocks(".remote-tree__error-row .remote-panel__error");
     ok(inlineErrBlocks.length === 1, "exactly one rule block styles the inline dir error");
     const inlineErrCss = inlineErrBlocks.join("\n");
     ok(!/text-overflow/.test(inlineErrCss), "RED GUARD: inline dir error block has no text-overflow (ellipsis re-add turns red)");
