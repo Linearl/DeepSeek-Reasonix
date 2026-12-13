@@ -19,7 +19,20 @@ import (
 
 const (
 	// workspaceListTimeout bounds a single SFTP directory listing.
-	workspaceListTimeout = 10 * time.Second
+	//
+	// tl2188r3: raised from 10s. The old value was the sole true killer of
+	// huge NAS listings (74K entries run hundreds of READDIR round trips;
+	// on a slow link that takes minutes, and the 10s deadline cut every one
+	// of them down mid-transfer). True idle-aware timeouts (WinSCP's 15s
+	// no-response detector, SecureShell.cpp:1901-1951) are not reachable at
+	// this layer — pkg/sftp exposes no per-packet hooks — so the deadline is
+	// the WinSCP equivalence in its other two parts: generous enough that a
+	// slow-but-flowing transfer always completes, and when it does fire the
+	// listing now delivers the entries received so far (sftpfs.ErrPartial)
+	// instead of an error card. User navigation away still cancels
+	// instantly; a dead transport is torn down by keepalive/heal, not by
+	// this deadline.
+	workspaceListTimeout = 2 * time.Minute
 	// workspaceReadTimeout bounds a single SFTP file preview read.
 	workspaceReadTimeout = 15 * time.Second
 	// maxSymlinkHops matches POSIX MAXSYMLINKS (and filebrowser ScopedFs).
@@ -203,6 +216,13 @@ func (m *Manager) sftpOp(ctx context.Context, hostID string, fn func(fsys *sftpf
 // ListWorkspaceDir lists one directory level inside a remote tab's workspace,
 // applying the same panel skip rules and directory-first alphabetical ordering
 // as the local WorkspacePanel.
+//
+// tl2188r3: a listing interrupted by cancel or deadline is delivered as a
+// partial result (entries so far, nil error) instead of an error card — the
+// transfer was already paid for; dropping the prefix was the shape behind the
+// production "connection lost" error cards on the 74K-entry NAS directory.
+// The observation line (remoteListObsLog) keeps the partial/large forms
+// visible in desktop.log.
 func (m *Manager) ListWorkspaceDir(ctx context.Context, hostID, workspace, rel string) ([]WorkspaceDirEntry, error) {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, workspaceListTimeout)
@@ -213,10 +233,12 @@ func (m *Manager) ListWorkspaceDir(ctx context.Context, hostID, workspace, rel s
 		entries, lerr = listWorkspaceDirWithFS(ctx, fsys, workspace, rel)
 		return lerr
 	})
-	if err != nil {
+	partial := errors.Is(err, sftpfs.ErrPartial)
+	if err != nil && !partial {
 		remoteFileOpLog("tab_list_dir", hostID, workspace+":"+rel, start, err)
 		return nil, err
 	}
+	remoteListObsLog("tab_list_dir", hostID, workspace+":"+rel, start, len(entries), partial)
 	return entries, nil
 }
 
@@ -226,9 +248,9 @@ func listWorkspaceDirWithFS(ctx context.Context, fsys workspaceSFTP, workspace, 
 		return nil, err
 	}
 	entries, err := fsys.List(ctx, dir)
-	if err != nil {
-		return nil, err
-	}
+	// tl2188r3: keep the received prefix on partial listings — skip rules and
+	// ordering run on whatever arrived; the caller decides delivery via
+	// errors.Is(err, sftpfs.ErrPartial).
 	dirs := make([]WorkspaceDirEntry, 0, len(entries))
 	files := make([]WorkspaceDirEntry, 0, len(entries))
 	for _, e := range entries {
@@ -245,7 +267,7 @@ func listWorkspaceDirWithFS(ctx context.Context, fsys workspaceSFTP, workspace, 
 	}
 	sort.Slice(dirs, func(i, j int) bool { return strings.ToLower(dirs[i].Name) < strings.ToLower(dirs[j].Name) })
 	sort.Slice(files, func(i, j int) bool { return strings.ToLower(files[i].Name) < strings.ToLower(files[j].Name) })
-	return append(dirs, files...), nil
+	return append(dirs, files...), err
 }
 
 // ReadWorkspaceFile reads a bounded, read-only preview of a file inside a

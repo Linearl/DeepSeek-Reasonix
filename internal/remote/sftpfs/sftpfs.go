@@ -18,6 +18,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
@@ -70,6 +71,26 @@ func normalizeConnLost(err error) error {
 	}
 	return err
 }
+
+// ErrPartial marks a directory listing that is a received prefix of the
+// directory, not the complete listing: the transfer was interrupted (caller
+// canceled, deadline fired) after some entries had already arrived. Callers
+// that can render a partial listing should prefer the returned entries and
+// treat this error as advisory (tl2188r3: a 74K-entry NAS listing that is
+// canceled or times out still delivers the thousands of entries already paid
+// for, instead of dropping them for an error card). Errors.Is also matches
+// the interrupt cause (context.Canceled / context.DeadlineExceeded).
+var ErrPartial = errors.New("sftpfs: partial directory listing")
+
+// listFlushGrace bounds how long List waits for the in-flight ReadDirContext
+// goroutine to flush the entries it already collected once the caller's ctx
+// is done. ReadDirContext observes ctx between every batch (pkg/sftp
+// conn.go sendPacket selects on ctx.Done), so it normally returns within
+// microseconds of cancellation; the grace only covers the pathological case
+// of a wire write wedged on a frozen transport (dispatchRequest's write has
+// no ctx). Past the grace, List falls back to the abandon-on-cancel
+// semantics the generic run wrapper has.
+const listFlushGrace = 5 * time.Second
 
 // FS wraps an SFTP client bound to one SSH connection.
 type FS struct {
@@ -138,42 +159,117 @@ func run[T any](ctx context.Context, op func() (T, error)) (T, error) {
 // in production where the NAS killed the SFTP subsystem mid-transfer
 // (tl2188); honoring cancellation shortens the exposure window but does not
 // change the failure handling (WithSFTP heals it either way).
+//
+// tl2188r3 (Fast+Resilient, mapped from WinSCP SftpFileSystem.cpp:626-824):
+//   - Symlink entries are no longer Stat'ed serially. Every READDIR reply
+//     already carries full attrs (lstat semantics: a symlink entry describes
+//     the link itself — IsDir=false, Size=link target length); the per-entry
+//     serial Stat was one extra round trip per symlink on exactly the huge
+//     NAS listings that already run thousands of READDIR round trips. The
+//     dir-ness of a symlink resolves lazily at the moment it is actually
+//     needed (entering the directory resolves the link via RealPath; reads
+//     follow it). This is the ResolveSymlinks=false posture WinSCP offers as
+//     a preference (SessionData.cpp:258) — tree consumers that need an
+//     expander for links act on the Symlink flag instead of IsDir.
+//   - An interrupted listing is no longer discarded: see awaitList and
+//     ErrPartial.
 func (f *FS) List(ctx context.Context, dir string) ([]Entry, error) {
-	return run(ctx, func() ([]Entry, error) {
-		if dir == "~" || strings.HasPrefix(dir, "~/") {
-			home, err := f.client.RealPath(".")
-			if err != nil {
-				return nil, err
-			}
-			dir = path.Join(home, strings.TrimPrefix(strings.TrimPrefix(dir, "~"), "/"))
-		}
-		infos, err := f.client.ReadDirContext(ctx, dir)
+	if dir == "~" || strings.HasPrefix(dir, "~/") {
+		home, err := run(ctx, func() (string, error) { return f.client.RealPath(".") })
 		if err != nil {
 			return nil, err
 		}
-		out := make([]Entry, 0, len(infos))
-		for _, fi := range infos {
-			full := path.Join(dir, fi.Name())
-			e := Entry{
-				Name:    fi.Name(),
-				Path:    full,
-				Size:    fi.Size(),
-				Mode:    fi.Mode(),
-				ModTime: fi.ModTime().Unix(),
-				IsDir:   fi.IsDir(),
-				Symlink: fi.Mode()&fs.ModeSymlink != 0,
-			}
-			// Resolve symlink dir-ness so the tree can show expanders.
-			if e.Symlink {
-				if st, serr := f.client.Stat(full); serr == nil {
-					e.IsDir = st.IsDir()
-					e.Size = st.Size()
-				}
-			}
-			out = append(out, e)
-		}
-		return out, nil
+		dir = path.Join(home, strings.TrimPrefix(strings.TrimPrefix(dir, "~"), "/"))
+	}
+	return awaitList(ctx, listFlushGrace, func() ([]os.FileInfo, error) {
+		return f.client.ReadDirContext(ctx, dir)
+	}, func(infos []os.FileInfo) []Entry {
+		return entriesFromInfos(dir, infos)
 	})
+}
+
+// entriesFromInfos maps READDIR results to Entries using only the attrs the
+// protocol already delivered — zero extra requests (tl2188r3 removed the
+// per-symlink serial Stat here; the regression guard is TestListIssuesNoStatRequests).
+func entriesFromInfos(dir string, infos []os.FileInfo) []Entry {
+	out := make([]Entry, 0, len(infos))
+	for _, fi := range infos {
+		out = append(out, Entry{
+			Name:    fi.Name(),
+			Path:    path.Join(dir, fi.Name()),
+			Size:    fi.Size(),
+			Mode:    fi.Mode(),
+			ModTime: fi.ModTime().Unix(),
+			IsDir:   fi.IsDir(),
+			Symlink: fi.Mode()&fs.ModeSymlink != 0,
+		})
+	}
+	return out
+}
+
+// awaitList runs op (one pkg/sftp ReadDirContext) and delivers whatever it
+// collected — including when the caller's ctx is done before op returns.
+//
+// The generic run wrapper abandons the op on ctx.Done and returns zero,
+// racing the op's own completion: even though ReadDirContext observes ctx
+// between every batch and returns promptly WITH the entries received so far
+// (client.go ReadDirContext accumulates into entries and breaks on
+// sendPacket's ctx.Err), the select in run throws them away. A 74K-entry
+// NAS listing canceled at 95% would deliver nothing (tl2188r3 fix 3: return
+// the received prefix + ErrPartial instead).
+//
+// Classification of the op error:
+//   - nil: complete listing, delivered as success.
+//   - connection-lost family: returned unwrapped (entries dropped) — the
+//     WithSFTP heal seam (tl2188r2) must see the family unchanged to retry
+//     the op on a fresh handle; a dead session's partial entries are
+//     worthless because the retry re-lists from scratch.
+//   - ctx interrupt (canceled/deadline): with entries → (entries, ErrPartial
+//     wrapping the cause); without entries → (nil, cause) unchanged.
+//   - anything else (server status errors like permission denied): returned
+//     unchanged, entries dropped — only interrupt-class errors may deliver a
+//     prefix.
+func awaitList(ctx context.Context, grace time.Duration, op func() ([]os.FileInfo, error), mapInfos func([]os.FileInfo) []Entry) ([]Entry, error) {
+	type result struct {
+		infos []os.FileInfo
+		err   error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		infos, err := op()
+		ch <- result{infos, err}
+	}()
+	var r result
+	select {
+	case r = <-ch:
+	case <-ctx.Done():
+		// Keep waiting for the flush instead of discarding; bounded by grace.
+		select {
+		case r = <-ch:
+		case <-time.After(grace):
+			return nil, ctx.Err()
+		}
+	}
+	// Normalize BEFORE classifying: the send-window escape ("failed to send
+	// packet: EOF", tl2188r2 返修) must fold into the connection-lost family
+	// at this boundary exactly like run() does — the R2 pin
+	// TestListDirSurfacesErrorWhenHealExhausted catches it landing raw in the
+	// default branch below.
+	r.err = normalizeConnLost(r.err)
+	out := mapInfos(r.infos)
+	switch {
+	case r.err == nil:
+		return out, nil
+	case IsConnLost(r.err):
+		return nil, r.err
+	case errors.Is(r.err, context.Canceled) || errors.Is(r.err, context.DeadlineExceeded):
+		if len(out) > 0 {
+			return out, fmt.Errorf("%w: %w", ErrPartial, r.err)
+		}
+		return nil, r.err
+	default:
+		return nil, r.err
+	}
 }
 
 // Stat returns metadata for a single path (following symlinks).
