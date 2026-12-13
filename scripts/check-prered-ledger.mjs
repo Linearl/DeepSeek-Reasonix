@@ -73,7 +73,10 @@ export function checkDeclarations(text, fileName, gateDate) {
     const line = lines[i];
     if (!DECLARATION_PATTERN.test(line)) continue;
     const hasPointer = REGISTRY_POINTERS.some((marker) => line.includes(marker));
-    const hasClosure = CLOSURE_MARKERS.some((marker) => line.includes(marker));
+    // 「候收口/候选收口」= 待收口（非终态），先剔除防「收口」子串误豁免（假
+    // 阴性=申报漏网，正是本门要堵的洞；行内并存真终态标记时仍正常触发）。
+    const closureScan = line.replace(/候(?:选)?收口/g, "");
+    const hasClosure = CLOSURE_MARKERS.some((marker) => closureScan.includes(marker));
     if (!hasPointer && !hasClosure) {
       issues.push({
         code: "DECLARATION_WITHOUT_LEDGER",

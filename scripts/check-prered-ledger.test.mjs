@@ -19,13 +19,15 @@ import {
 function makeTree({ registry, baseline, notes = {} }) {
   const root = mkdtempSync(join(tmpdir(), "prered-ledger-"));
   mkdirSync(join(root, "scripts"), { recursive: true });
-  mkdirSync(join(root, "synth", "pkg"), { recursive: true });
+  // go.mod modulePath=synth 且模块根=root ⇒ import path `synth/pkg` 的物理目录
+  // 是 <root>/pkg（validateRegistryLocations 按 modulePath 剥前缀找目录）。
+  mkdirSync(join(root, "pkg"), { recursive: true });
   mkdirSync(join(root, "desktop", "frontend", "scripts"), { recursive: true });
   mkdirSync(join(root, "desktop", "frontend", "src", "__tests__"), { recursive: true });
   mkdirSync(join(root, "release-notes"), { recursive: true });
   writeFileSync(join(root, "go.mod"), "module synth\n\ngo 1.24\n");
-  writeFileSync(join(root, "synth", "pkg", "pkg.go"), "package pkg\n");
-  writeFileSync(join(root, "synth", "pkg", "pkg_test.go"), "package pkg\n\nfunc TestPkgThing(t *testing.T) {}\n");
+  writeFileSync(join(root, "pkg", "pkg.go"), "package pkg\n");
+  writeFileSync(join(root, "pkg", "pkg_test.go"), "package pkg\n\nfunc TestPkgThing(t *testing.T) {}\n");
   writeFileSync(join(root, "desktop", "frontend", "src", "__tests__", "suite-a.test.tsx"), "// existing suite\n");
   const registryPath = join(root, "scripts", "known-failures.json");
   const baselinePath = join(root, "desktop", "frontend", "scripts", "runtime-test-baseline.json");
@@ -52,7 +54,7 @@ function makeTree({ registry, baseline, notes = {} }) {
 function validRegistry() {
   return {
     _meta: { note: "synthetic" },
-    family_caps: { synth-slow: 1 },
+    family_caps: { "synth-slow": 1 },
     entries: [
       {
         family: "synth-slow",
