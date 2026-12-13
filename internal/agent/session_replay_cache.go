@@ -144,7 +144,7 @@ func (r sessionReplayCacheLoadReason) hitSide() bool {
 // real paths; disabled means the cache never participated — 改动前零副作用语义).
 type sessionReplayCacheLoadObs struct {
 	reason       sessionReplayCacheLoadReason
-	key          string
+	path         string // 原始 logPath（与既有 `session: load phases` 行同拼写，便于 grep 关联）
 	logBytes     int64
 	detail       string // 补充形态：version_change 的 shrunk/rewrote、未播种标记 not_seeded 等
 	resumedBytes int64
@@ -172,7 +172,7 @@ func logSessionReplayCacheLoad(obs sessionReplayCacheLoadObs, messages int, err 
 	attrs := []any{
 		"mode", map[bool]string{true: "hit", false: "miss"}[obs.reason.hitSide()],
 		"reason", string(obs.reason),
-		"path", obs.key,
+		"path", obs.path,
 		"messages", messages,
 		"log_bytes", obs.logBytes,
 		"elapsed_ms", time.Since(obs.start).Milliseconds(),
@@ -370,11 +370,11 @@ func replaySessionEventLogForReadObserved(ctx context.Context, logPath string, l
 		// Let the full replay produce the honest error (missing log etc.).
 		sessionReplayCacheMissNoEntry.Add(1)
 		obs.reason = replayLoadOther
-		obs.key = key
+		obs.path = logPath
 		obs.detail = "stat_failed"
 		return replaySessionEventLogWithContext(ctx, logPath, limits, hasher)
 	}
-	obs.key = key
+	obs.path = logPath
 	obs.logBytes = info.Size()
 	if info.Size() > sessionReplayCacheEntryMaxBytes {
 		// 同图缓存 per-entry 拒收口径：巨日志不入缓存（收益换内存账）。
