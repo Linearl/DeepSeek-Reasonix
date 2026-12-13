@@ -41457,6 +41457,21 @@ button.statusbar__mcp:focus-visible {
   font-size: var(--text-xs);
   padding: 2px 4px;
 }
+/* tl2199 R-b: progressive-paint status — pending rows inside the tree and the
+   aggregate "loaded/total" strip. The top strip is sticky so the counter stays
+   in view while a huge listing paints block after block. */
+.remote-tree__loading {
+  color: var(--fg-faint);
+  font-size: var(--text-xs);
+  padding: 2px 4px;
+}
+.remote-tree__loading--top {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg);
+  padding: 3px 6px;
+}
 /* tl2167: top-level load failure carries a retry + reconnect hint instead of
    a bare error line; per-directory failures render the same pair inline. */
 .remote-tree__load-error {

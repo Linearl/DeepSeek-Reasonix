@@ -220,6 +220,81 @@ async function main() {
     host.remove();
   }
 
+  // ── ③ R-b progressive paint: pending row → chunked prefix → completion ──
+  {
+    let resolver: (entries: RemoteDirEntry[]) => void = () => {};
+    const listDir = (_hostId: string, _path: string) =>
+      new Promise<RemoteDirEntry[]>((resolve) => { resolver = resolve; });
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <LocaleProvider>
+          <RemoteFilesTab hostId="box" connected={true} listDir={listDir} />
+        </LocaleProvider>,
+      );
+    });
+    await flush(4);
+    const pendingRow = host.querySelector<HTMLElement>('[role="status"].remote-tree__loading--top');
+    ok(Boolean(pendingRow), "progressive: pending listing renders the loading strip (no silent blank tree)");
+    ok(pendingRow?.textContent === "Loading…", `progressive: pending strip carries the loading copy (got: ${pendingRow?.textContent})`);
+
+    // Release the full listing; the component must paint it in blocks with a
+    // visible partial state. jsdom timers are far faster than browser frames
+    // (a setTimeout(0) yield chain drains all 30 blocks within one flush), so
+    // the test temporarily widens the frame-yield to 60ms: after one flush
+    // block 1 is committed while block 2's yield is still pending — a window
+    // that is deterministic in jsdom and mirrors real-browser pacing. A
+    // one-shot full render clears the loading row in the same commit and
+    // every assertion below goes red.
+    const realSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = ((fn: () => void, delay?: number) =>
+      realSetTimeout(fn, delay === 0 ? 60 : (delay ?? 0))) as typeof setTimeout;
+    try {
+      act(() => { resolver(makeEntries(12000)); });
+      await flush(1);
+      const progressRow = host.querySelector<HTMLElement>('[role="status"].remote-tree__loading--top');
+      ok(Boolean(progressRow), "progressive: sticky top progress strip rendered after the first block commit (one-shot render turns this red)");
+      const progressMatch = /Loading (\d+)\/12000 entries/.exec(progressRow?.textContent ?? "");
+      ok(progressMatch !== null && Number(progressMatch[1]) < 12000, `progressive: partial paint visible with loaded<total (got: ${progressRow?.textContent})`);
+      const partialPainted = Number(progressMatch?.[1] ?? "0");
+      ok(partialPainted >= 400, `progressive: at least one block painted (${partialPainted})`);
+      ok(host.querySelectorAll<HTMLElement>('[role="status"]').length === 1, "progressive: single aggregate strip, no per-row progress duplicates");
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+    }
+
+    await flush(40);
+    ok(!host.querySelector('[role="status"].remote-tree__loading'), "progressive: progress row clears once the final block lands");
+    ok(host.querySelector<HTMLElement>('[data-virtualized="true"]')?.getAttribute("data-virtual-total") === "12000", "progressive: completion keeps data-virtual-total at the full 12000");
+    ok(mountedTextIncludes("entry-0"), "progressive: first entry stays painted after completion");
+    await act(async () => { root.unmount(); });
+    host.remove();
+  }
+
+  // ── ③b R-b failure path: the loading row clears and the error surfaces ──
+  {
+    const listDir = async (_hostId: string, _path: string) => {
+      throw new Error("connection lost: EOF");
+    };
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <LocaleProvider>
+          <RemoteFilesTab hostId="box" connected={true} listDir={listDir} />
+        </LocaleProvider>,
+      );
+    });
+    await flush(10);
+    ok(!host.querySelector('[role="status"].remote-tree__loading'), "failure path: failed listing clears the pending loading row");
+    ok(Boolean(host.querySelector(".remote-tree__load-error")), "failure path: root failure renders the top-level error block (existing behavior)");
+    await act(async () => { root.unmount(); });
+    host.remove();
+  }
+
   process.stdout.write(`\nremote-panel-large-dir: ${passed} passed, ${failed} failed\n`);
   if (failed > 0) process.exit(1);
 }
