@@ -972,3 +972,135 @@ func TestRefAttrValueKeepsQuotedAttributeUnbreakable(t *testing.T) {
 		}
 	}
 }
+
+// tl2208: with a workspace root held, an @token carrying an absolute-path
+// signal that cannot resolve under the root used to fail silently — no ref,
+// no error, no note (detectRefsMode drops it before any ref exists). The turn
+// path must report the miss honestly instead. Remove the hint wiring
+// (refTurnErrs / unresolvedPathRefHints) and every assertion below goes red —
+// that is the break-to-red counterpart for the old silent behavior.
+func TestRefTurnErrsHintsCrossProjectTokens(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("inside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := &Controller{workspaceRoot: root}
+	stubResolve := func(context.Context, string) (string, []string) { return "", nil }
+
+	sameDriveOutside := filepath.VolumeName(root) + `\elsewhere\proj\f.txt`
+	cases := []struct {
+		name  string
+		line  string
+		token string
+	}{
+		{"cross drive", `see @Q:\other\proj\f.txt`, `@Q:\other\proj\f.txt`},
+		{"same drive outside root", "see @" + sameDriveOutside, "@" + sameDriveOutside},
+		{"root escape", `see @..\..\escape.txt`, `@..\..\escape.txt`},
+		{"unc share", `see @\\srv\share\f.txt`, `@\\srv\share\f.txt`},
+		{"bare drive colon", "see @D:", "@D:"},
+		{"posix absolute", "see @/etc/hosts", "@/etc/hosts"},
+		{"windows relative missing", `see @sub\missing.txt`, `@sub\missing.txt`},
+	}
+	for _, tc := range cases {
+		block, errs := c.refTurnErrs(context.Background(), stubResolve, tc.line)
+		if len(errs) != 1 || !strings.Contains(errs[0], tc.token) || !strings.Contains(errs[0], "was not injected") {
+			t.Errorf("%s: refTurnErrs errs = %v, want one honest hint naming %q", tc.name, errs, tc.token)
+		}
+		if block != "" {
+			t.Errorf("%s: hint must stay hint-only, block = %q", tc.name, block)
+		}
+	}
+
+	// The scoped/HTTP turn surface carries the same hint.
+	block, errs := c.refTurnErrs(context.Background(), c.ResolveScopedRefs, `see @Q:\other\proj\f.txt`)
+	if len(errs) != 1 || !strings.Contains(errs[0], `@Q:\other\proj\f.txt`) {
+		t.Fatalf("scoped surface errs = %v, want one hint (block=%q)", errs, block)
+	}
+}
+
+// Resolver errors stay first; hints append after them; the resolver block is
+// passed through untouched.
+func TestRefTurnErrsMergesHintsAfterResolverErrors(t *testing.T) {
+	c := &Controller{workspaceRoot: t.TempDir()}
+	resolve := func(context.Context, string) (string, []string) {
+		return "BLOCK", []string{"@a.txt — stat failed"}
+	}
+	block, errs := c.refTurnErrs(context.Background(), resolve, `also @Q:\x\f.txt`)
+	if block != "BLOCK" {
+		t.Fatalf("block = %q, want resolver block untouched", block)
+	}
+	if len(errs) != 2 || errs[0] != "@a.txt — stat failed" || !strings.Contains(errs[1], `@Q:\x\f.txt`) {
+		t.Fatalf("errs = %v, want resolver error then cross-project hint", errs)
+	}
+}
+
+// Desktop zero regression: in-root references (relative, absolute, resolved
+// bare names) and non-path tokens never trip the hint. An in-root miss
+// without an absolute-path signal stays silent exactly as before.
+func TestUnresolvedPathRefHintsSkipWorkspaceAndMentionTokens(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "docs", "note.txt"), []byte("in"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "readme.md"), []byte("in"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := &Controller{workspaceRoot: root}
+	lines := []string{
+		"see @docs/note.txt",                                // relative in-root
+		"see @" + filepath.Join(root, "docs", "note.txt"),   // absolute in-root (resolves — must not hint)
+		"see @readme.md and ping @team about a@b.com",       // bare name + mention + email
+		"see @missing.txt",                                  // in-root miss without a path signal stays silent
+		"see @https://example.com/page and @user@host:port", // URL / host:port are not path signals
+	}
+	for _, line := range lines {
+		if hints := c.unresolvedPathRefHints(line); len(hints) != 0 {
+			t.Errorf("unresolvedPathRefHints(%q) = %v, want none", line, hints)
+		}
+	}
+}
+
+// CLI/TUI (no workspace root) keep the classifyRef fallback semantics: no
+// hints, ever.
+func TestUnresolvedPathRefHintsDisabledWithoutWorkspaceRoot(t *testing.T) {
+	c := &Controller{}
+	if hints := c.unresolvedPathRefHints(`see @Q:\other\f.txt and @/etc/hosts`); len(hints) != 0 {
+		t.Fatalf("empty-root hints = %v, want none (CLI/TUI zero change)", hints)
+	}
+}
+
+// ResolveRefs itself stays hint-free: the inbox freeze path turns reference
+// errors into a letter-level block reason, so a frozen letter carrying one
+// good ref plus one outside-path token must keep delivering exactly as
+// before, and a letter with only an outside token keeps its HasRefs silence.
+func TestResolveRefsStaysHintFreeForInboxFreeze(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("inside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := &Controller{workspaceRoot: root}
+
+	block, errs := c.ResolveRefs(context.Background(), "see @a.txt and @Q:\\other\\f.txt")
+	if len(errs) != 0 {
+		t.Fatalf("ResolveRefs errs = %v, want none (hints are turn-path only)", errs)
+	}
+	if !strings.Contains(block, "inside") {
+		t.Fatalf("good ref should still resolve, block = %q", block)
+	}
+
+	freezeBlock, _, freezeErrs := c.freezeInboxReferences(context.Background(), "see @a.txt and @Q:\\other\\f.txt", nil)
+	if len(freezeErrs) != 0 {
+		t.Fatalf("inbox freeze errs = %v, want none (letter must keep delivering)", freezeErrs)
+	}
+	if !strings.Contains(freezeBlock, "inside") {
+		t.Fatalf("inbox freeze block lost the good ref: %q", freezeBlock)
+	}
+
+	onlyCrossBlock, onlyCrossImages, onlyCrossErrs := c.freezeInboxReferences(context.Background(), `only @Q:\other\f.txt`, nil)
+	if onlyCrossBlock != "" || onlyCrossImages != nil || onlyCrossErrs != nil {
+		t.Fatalf("inbox freeze with only a cross token must stay silent: block=%q images=%v errs=%v", onlyCrossBlock, onlyCrossImages, onlyCrossErrs)
+	}
+}
