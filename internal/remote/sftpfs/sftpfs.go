@@ -250,12 +250,18 @@ func awaitList(ctx context.Context, grace time.Duration, op func() ([]os.FileInf
 			return nil, ctx.Err()
 		}
 	}
+	// Normalize BEFORE classifying: the send-window escape ("failed to send
+	// packet: EOF", tl2188r2 返修) must fold into the connection-lost family
+	// at this boundary exactly like run() does — the R2 pin
+	// TestListDirSurfacesErrorWhenHealExhausted catches it landing raw in the
+	// default branch below.
+	r.err = normalizeConnLost(r.err)
 	out := mapInfos(r.infos)
 	switch {
 	case r.err == nil:
 		return out, nil
 	case IsConnLost(r.err):
-		return nil, normalizeConnLost(r.err)
+		return nil, r.err
 	case errors.Is(r.err, context.Canceled) || errors.Is(r.err, context.DeadlineExceeded):
 		if len(out) > 0 {
 			return out, fmt.Errorf("%w: %w", ErrPartial, r.err)

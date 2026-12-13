@@ -4,6 +4,12 @@ package sshtest
 // issues no Stat requests) and readdir slowing (simulates a slow NAS so the
 // extended list deadline and partial delivery are exercised against real
 // wire behavior). Test-only.
+//
+// Wire facts these shims rely on (pkg/sftp v1.13.13 packet.go): every packet
+// travels as one 4-byte big-endian length, then the 1-byte type, then the
+// rest; the server writes each reply as TWO channel writes — the header
+// ([length][type][id...] — size varies by reply kind, type always at byte
+// offset 4) followed by the payload write (sendPacket, packet.go:350-358).
 
 import (
 	"encoding/binary"
@@ -12,17 +18,23 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// SFTP packet request types (client → server) the counter tracks.
+// SFTP packet type bytes (v3 numbering) — exported so request-counting test
+// assertions reference one source of truth next to the shims.
 const (
-	fxpLSTAT    = 7
-	fxpSTAT     = 17
-	fxpREADLINK = 19
+	FxpInit     = 1
+	FxpClose    = 4
+	FxpLstat    = 7
+	FxpOpendir  = 11
+	FxpReaddir  = 12
+	FxpStat     = 17
+	FxpReadlink = 19
+	FxpName     = 104
 )
 
 // countingChannel counts client→server SFTP request packets flowing into the
 // server, calling onPacket with each packet's type byte. Bytes pass through
-// unmodified; the SFTP wire format (4-byte big-endian length + 1-byte type +
-// payload, concatenated) is parsed incrementally.
+// unmodified; the SFTP byte stream (concatenated length-prefixed packets) is
+// parsed incrementally.
 type countingChannel struct {
 	ssh.Channel
 	typer *packetTyper
@@ -61,25 +73,28 @@ func (t *packetTyper) feed(p []byte) {
 	}
 }
 
-// delayingChannel delays server→client SSH_FXP_NAME replies (the READDIR
-// response), simulating a NAS that is slow to produce directory entries
-// while every other exchange stays fast (opendir, probe requests). The
-// header write is always exactly 5 bytes (4-byte length + 1-byte type —
-// pkg/sftp sendPacket writes header and payload separately, packet.go:350).
+// delayingChannel delays server→client SSH_FXP_NAME replies (readdir
+// entries), simulating a NAS that is slow to produce directory entries while
+// every other exchange stays fast (init, opendir, probes). The reply header
+// write carries the type at byte offset 4 (sendPacket writes header then
+// payload as two writes; header size varies — NAME headers are 13 bytes
+// [len][type][id][count]); the pending flag pairs the delayed header with
+// its payload write so payload bytes are never sniffed as headers.
 type delayingChannel struct {
 	ssh.Channel
-	delay time.Duration
+	delay   time.Duration
+	pending bool // next Write is the payload of the just-delayed NAME header
 }
 
 func (d *delayingChannel) Write(p []byte) (int, error) {
-	if len(p) == 5 && p[4] == fxpNAME {
+	if d.pending {
+		d.pending = false
+	} else if len(p) >= 5 && p[4] == FxpName {
 		time.Sleep(d.delay)
+		d.pending = true
 	}
 	return d.Channel.Write(p)
 }
-
-// fxpName is the SSH_FXP_NAME reply type (readdir entries).
-const fxpNAME = 104
 
 // wrapSFTPChannel applies the configured shims to the server-side SFTP
 // channel before the sftp server takes it over.

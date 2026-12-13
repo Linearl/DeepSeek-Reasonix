@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"testing"
@@ -156,14 +157,19 @@ func TestAwaitListKeepsConnLostFamilyForHeal(t *testing.T) {
 }
 
 // TestAwaitListSendWindowEscapeNormalized: the pkg/sftp send-time failure
-// shape ("failed to send packet: EOF", no sentinel) still normalizes into
-// the family at this boundary (tl2188r2 返修 contract, now through awaitList).
+// shape ("failed to send packet: EOF" wrapping the raw transport error, NO
+// sentinel — the exact shape TestListDirSurfacesErrorWhenHealExhausted
+// caught landing raw during R3 development) still normalizes into the
+// family at this boundary (tl2188r2 返修 contract, now through awaitList).
 func TestAwaitListSendWindowEscapeNormalized(t *testing.T) {
-	opErr := fmt.Errorf("failed to send packet: %w", sftp.ErrSSHFxConnectionLost)
+	opErr := fmt.Errorf("failed to send packet: %w", io.EOF)
 	_, err := awaitList(context.Background(), listFlushGrace,
 		func() ([]os.FileInfo, error) { return nil, opErr }, mapFake)
 	if !IsConnLost(err) {
 		t.Fatalf("err = %v, want send-window escape folded into the family", err)
+	}
+	if !errors.Is(err, io.EOF) {
+		t.Fatalf("err = %v, want the original error chain preserved", err)
 	}
 }
 
