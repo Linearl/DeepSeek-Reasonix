@@ -48,3 +48,27 @@ jobs:
         uses: github/codeql-action/analyze@v4.39.5
         with:
           category: "/language:${{ matrix.language }}"
+
+  # tl2210 P3：open 告警登记门——把「告警状态认知漂移」变成机器裁决态
+  # （#370 判例：tl2186 文档态销案 vs 远端 open，≥6 轮重扫未兑现；有门在，
+  # 重扫后即红）。远端 open 告警逐条对账 scripts/codeql-open-alerts.json：
+  # 未登记 open=红 / 豁免过期=红（单次上限 90 天） / rule+path 漂移=红 /
+  # 已 fixed=提示 shrink（棘轮向下）/ API 不可达=fail-closed 红。
+  # scope=仅对账 origin（本仓 GITHUB_REPOSITORY）；mirror 仓的告警面不在
+  # 本门 scope（tl2202 §四4 候拍板单独处置）。本 job 不拦扫描、不改分析
+  # 行为——只对账登记表与远端状态。
+  verify-open-alerts:
+    name: Verify open alert registry
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: codeql open alerts reconciliation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/check-codeql-open-alerts.mjs

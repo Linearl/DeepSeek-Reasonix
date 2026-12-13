@@ -1705,6 +1705,20 @@ export const CHECKS = [
   { feature: "tl2192 退役名单 SSOT 建档（mjs 门禁数据源）", file: "internal/tool/retired.go", patterns: ["var RetiredTools = map[string]string{", "\"connect_tool_source\""] },
   { feature: "tl2192 建议面退役工具静态门禁脚本", file: "scripts/check-route-suggestion-tools.mjs", patterns: ["parseRetiredTools", "SUGGESTION_SURFACE_FILES", "RETIRED tool suggested"] },
 
+  // ── tl2210 静态左移四门（tl2202 A 级 P1-P4；写时/合并时点拦截，出包链不加轮次）──
+  // P1 taint barrier：登记制 SSOT（远端污点入口逐函数校验 DotDot barrier，
+  // tl2169「guard 挂派生 key」反例精确红）；P2 make 尺寸算术棘轮（红档基线
+  // 豁免+绿档 cap-hint 只计数）；P3 CodeQL open 告警登记对账（#370 认知漂移
+  // 判例制度化，fail-closed）；P4 测试面单协议黑名单禁令（否定形态空基线）。
+  // 四门任一被上游 merge 静默丢弃=左移面坍塌回「Release 重扫才知道」。
+  { feature: "tl2210 P1 污点入口 SSOT 建档（mjs 门禁数据源，登记纪律在头注）", file: "internal/security/taintentry.go", patterns: ["var TaintEntryFuncs = map[string]string{", "internal/agent/session_replay_cache.go:replaySessionEventLogForRead", "internal/tasklist/db.go:Open"] },
+  { feature: "tl2210 P1 path-injection barrier 覆盖门禁脚本", file: "scripts/check-taint-path-barriers.mjs", patterns: ["parseTaintEntryFuncs", "const GUARD_RE = /strings\\.Contains", "UNGUARDED SINK"] },
+  { feature: "tl2210 P2 make 尺寸算术棘轮基线（46 条存量 reason 全登记+双实现对账台账）", file: "scripts/make-size-baseline.json", patterns: ["\"reconciliation\"", "\"paren_balanced_implementation\": 46"] },
+  { feature: "tl2210 P2 make 尺寸算术棘轮脚本（红档基线豁免/绿档 cap-hint 只计数/fail-closed）", file: "scripts/check-make-size-arithmetic.mjs", patterns: ["classifyMakeArgs", "UNREGISTERED exact-size arithmetic", "RECOVERED"] },
+  { feature: "tl2210 P3 CodeQL open 告警登记表（#370 创门判例；首版空=origin open 0 实测）", file: "scripts/codeql-open-alerts.json", patterns: ["founding_precedent", "\"entries\": []"] },
+  { feature: "tl2210 P3 open 告警对账脚本（未登记红/过期红/fail-closed/shrink）", file: "scripts/check-codeql-open-alerts.mjs", patterns: ["UNREGISTERED OPEN", "EXPIRED", "fail-closed"] },
+  { feature: "tl2210 P4 测试面单协议黑名单禁令脚本（否定形态空基线，生产面不扫）", file: "desktop/frontend/scripts/check-test-url-scheme.mjs", patterns: ["NEGATED_STARTS_WITH_RE", "BLACKLIST-NEGATION SHAPE", "SELF_TEST_EXEMPT"] },
+
 ];
 
 // Run the checklist against `root` (defaults to the full CHECKS manifest).

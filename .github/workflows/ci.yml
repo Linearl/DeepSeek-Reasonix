@@ -934,6 +934,14 @@ jobs:
       # 见下方 node --test 行（门坏先修门）。
       - name: pre-existing red ledger check
         run: node scripts/check-prered-ledger.mjs
+      # tl2210 P1：path-injection barrier 覆盖门禁——登记制 SSOT（internal/
+      # security/taintentry.go，登记纪律=名称+形态双核对、本地路径面永不
+      # 录入）逐函数校验 DotDot barrier 形态：sink 实参标识符必须被
+      # strings.Contains(x, "..") guard（tl2169「guard 挂派生 key」反例精确
+      # 红）。提取=注释剥离+字面量感知+括号配平（多行 sink 不漏检/注释
+      # 文档形态不充当护栏）。CodeQL 语义终审不替代，发现点左移到写时。
+      - name: taint path barrier check
+        run: node scripts/check-taint-path-barriers.mjs
 
       # `make lint-install` reads the same file, so a local run and this job
       # cannot drift onto different linter versions.
@@ -978,7 +986,9 @@ jobs:
           # tl1819：fork-integrity / known-failures 两门成为出包硬门后，其冒烟
           # 测试随本行进 CI（自测红=门本身坏了，先修门）；tl1945 补入 govulncheck 分级阻断门单测。
           # tl2206 补入台账收敛两门（申报落登记+修了销笔）单测。
-          node --test scripts/desktop-release-artifacts.test.mjs scripts/ci-workflow.test.mjs scripts/check-architecture.test.mjs scripts/check-fork-integrity.test.mjs scripts/check-known-failures.test.mjs scripts/check-govulncheck.test.mjs scripts/check-prered-ledger.test.mjs
+          # tl2210 补入静态左移四门（P1 barrier 覆盖/P2 make 算术棘轮/P3 open
+          # 告警对账/P4 测试面协议黑名单）单测（P4 自测纯 node 依赖，无 pnpm 需求）。
+          node --test scripts/desktop-release-artifacts.test.mjs scripts/ci-workflow.test.mjs scripts/check-architecture.test.mjs scripts/check-fork-integrity.test.mjs scripts/check-known-failures.test.mjs scripts/check-govulncheck.test.mjs scripts/check-prered-ledger.test.mjs scripts/check-taint-path-barriers.test.mjs scripts/check-make-size-arithmetic.test.mjs scripts/check-codeql-open-alerts.test.mjs desktop/frontend/scripts/check-test-url-scheme.test.mjs
           bash scripts/release-workflows.test.sh
           node scripts/check-single-release-public-contract.mjs
 
@@ -1018,6 +1028,14 @@ jobs:
       # 防线的分工见 architecture-policy.json 的 _division-of-labor。
       - name: architecture registry check
         run: node scripts/check-architecture.mjs
+
+      # tl2210 P2：make 尺寸算术棘轮（allocation 族 #53-58/#61→#361→#370 两代
+      # 反复的制度化——「钳制重赋值」实证无效、「尺寸位无算术」实证有效）。
+      # exact-size 位算术=红档走基线豁免制（scripts/make-size-baseline.json，
+      # 条目消失=shrink 棘轮向下，缺失/乱序=fail-closed）；cap-hint 位算术=
+      # 绿档只计数不拦（10-05 批实证有效形态防误杀）。
+      - name: make size arithmetic ratchet
+        run: node scripts/check-make-size-arithmetic.mjs
 
   gate-injection:
     needs: changes

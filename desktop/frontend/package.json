@@ -16,6 +16,7 @@
     "check:swatch-sync": "node scripts/check-theme-swatch-sync.mjs",
     "check:scroll-writer": "node scripts/check-single-scroll-writer.mjs",
     "check:restore-landing": "node scripts/check-restore-landing-sites.mjs",
+    "check:test-url-scheme": "node scripts/check-test-url-scheme.mjs",
     "preview": "vite preview",
     "check:css": "node scripts/check-css-syntax.mjs src/styles.css src/components/RemoteConnectWizard.css src/components/MCPInteractionCard.css && node scripts/check-z-index-tokens.mjs src/styles.css src/components/RemoteConnectWizard.css && node scripts/check-theme-token-contract.mjs",
     "check:waapi": "node scripts/check-waapi-contract.mjs",

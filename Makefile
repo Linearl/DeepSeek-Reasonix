@@ -62,6 +62,12 @@ vulncheck:
 		echo "make vulncheck: govulncheck produced no JSON output — refusing to pass (fail-closed)"; exit 1; fi
 	@node scripts/check-govulncheck.mjs --from-file "$(GOVULNCHECK_LAST_LOG)"
 
+# tl2210 P3: CodeQL open 告警登记对拍（与 codeql.yml verify-open-alerts job
+# 同源同门；fail-closed——API 不可达=红不=绿；scope=仅 origin）
+codeql-alerts:
+	@command -v gh >/dev/null || { echo "gh not installed; the open-alert gate reconciles via gh api"; exit 1; }
+	@node scripts/check-codeql-open-alerts.mjs
+
 wails-install:
 	bash scripts/check-wails-pin.sh
 	go install "github.com/wailsapp/wails/v2/cmd/wails@$(WAILS_VERSION)"
