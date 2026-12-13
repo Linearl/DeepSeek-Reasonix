@@ -23,7 +23,16 @@ export const FRONTEND_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), ".
 
 // Resolve the local tsx entry directly so the runner works both under pnpm
 // scripts and when invoked as plain `node scripts/tsx-test.mjs`.
-const tsxCli = createRequire(import.meta.url).resolve("tsx/cli");
+// tl2206: resolved lazily (on first suite launch) instead of at import time —
+// check-prered-ledger.mjs imports runtime-test-baseline.mjs (which imports this
+// module) in contexts where frontend node_modules may be absent (CI lint on
+// docs-only pushes). Importing must stay dependency-free; only running a suite
+// requires tsx.
+let _tsxCli;
+function tsxCliPath() {
+  if (_tsxCli === undefined) _tsxCli = createRequire(import.meta.url).resolve("tsx/cli");
+  return _tsxCli;
+}
 
 const stubArgs = [
   "--import", pathToFileURL(join(FRONTEND_ROOT, "scripts", "css-stub-register.mjs")).href,
@@ -44,7 +53,7 @@ export function suiteFlags(testPath) {
 }
 
 export function suiteArgv(testPath) {
-  return [tsxCli, ...suiteFlags(testPath)];
+  return [tsxCliPath(), ...suiteFlags(testPath)];
 }
 
 // Return the path corrected to the file that actually exists: exact match
@@ -65,7 +74,7 @@ export function resolveTestPath(testPath) {
 export function runSuite(testPath) {
   const corrected = resolveTestPath(testPath);
   if (!corrected) return 1;
-  console.log(`tsx-test: node ${tsxCli} ${suiteFlags(corrected).map(String).join(" ")}`);
+  console.log(`tsx-test: node ${tsxCliPath()} ${suiteFlags(corrected).map(String).join(" ")}`);
   // Same locale pin as run-tests.mjs: suites assert English UI strings, and
   // Node's navigator.language follows the machine ICU locale otherwise.
   const result = spawnSync(process.execPath, suiteArgv(corrected), {
