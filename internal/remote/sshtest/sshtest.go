@@ -12,6 +12,7 @@ import (
 	"net"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
@@ -19,13 +20,15 @@ import (
 
 // Server is a running in-process SSH server.
 type Server struct {
-	Addr      string
-	HostKey   ssh.Signer
-	config    *ssh.ServerConfig
-	listener  net.Listener
-	execFunc  func(cmd string) (stdout string, stderr string, exit int)
-	sftpRoot  string
-	enableSFT bool
+	Addr          string
+	HostKey       ssh.Signer
+	config        *ssh.ServerConfig
+	listener      net.Listener
+	execFunc      func(cmd string) (stdout string, stderr string, exit int)
+	sftpRoot      string
+	enableSFT     bool
+	slowReaddir   time.Duration
+	onSFTPRequest func(typ byte)
 
 	mu        sync.Mutex
 	conns     []net.Conn
@@ -48,6 +51,14 @@ type Options struct {
 	Exec func(cmd string) (stdout string, stderr string, exit int)
 	// SFTPRoot enables the SFTP subsystem rooted at this directory.
 	SFTPRoot string
+	// SlowReaddir delays every SSH_FXP_NAME reply (readdir entries) by this
+	// duration — a slow-NAS simulation (tl2188r3). Setup stays fast because
+	// only readdir replies are delayed.
+	SlowReaddir time.Duration
+	// OnSFTPRequest, when set, is called with the type byte of every
+	// client→server SFTP request packet (tl2188r3: pin that listing issues
+	// no Stat/Lstat/Readlink requests).
+	OnSFTPRequest func(typ byte)
 }
 
 // Start launches a server on 127.0.0.1:0.
@@ -94,13 +105,15 @@ func Start(t *testing.T, opts Options) *Server {
 		t.Fatalf("listen: %v", err)
 	}
 	s := &Server{
-		Addr:      ln.Addr().String(),
-		HostKey:   hostKeys[0],
-		config:    cfg,
-		listener:  ln,
-		execFunc:  opts.Exec,
-		sftpRoot:  opts.SFTPRoot,
-		enableSFT: opts.SFTPRoot != "",
+		Addr:          ln.Addr().String(),
+		HostKey:       hostKeys[0],
+		config:        cfg,
+		listener:      ln,
+		execFunc:      opts.Exec,
+		sftpRoot:      opts.SFTPRoot,
+		enableSFT:     opts.SFTPRoot != "",
+		slowReaddir:   opts.SlowReaddir,
+		onSFTPRequest: opts.OnSFTPRequest,
 	}
 	s.wg.Add(1)
 	go s.serve()
@@ -266,6 +279,7 @@ func (s *Server) runSFTP(ch ssh.Channel) {
 	s.mu.Lock()
 	s.sftpChans = append(s.sftpChans, ch)
 	s.mu.Unlock()
+	ch = s.wrapSFTPChannel(ch)
 	var server *sftp.Server
 	var err error
 	if s.sftpRoot != "" {
