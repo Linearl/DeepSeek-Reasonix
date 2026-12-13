@@ -2908,7 +2908,9 @@ func (c *Controller) runRefTurnWithResolver(input, refLine, display string, reso
 }
 
 func (c *Controller) runRefTurnWithResolverSync(ctx context.Context, input, refLine, display, original string, resolve func(context.Context, string) (string, []string)) error {
-	block, errs := resolve(ctx, refLine)
+	// tl2208: merge the honest cross-project hints into the resolver errors so
+	// outside-root @tokens surface as a notice instead of failing silently.
+	block, errs := c.refTurnErrs(ctx, resolve, refLine)
 	for _, e := range errs {
 		c.notice(e)
 	}
