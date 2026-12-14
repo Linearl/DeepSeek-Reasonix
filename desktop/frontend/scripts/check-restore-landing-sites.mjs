@@ -17,6 +17,16 @@
  * The bottom verdict formula is also single-source: readers ask
  * kernel.isViewportAtBottom / TRANSCRIPT_BOTTOM_THRESHOLD_PX, never a copy.
  *
+ * writeAndFinish caliber (口径校准, 20261213 主会话定谳): the guarded hole is
+ * EXTERNAL modules bypassing the kernel's transaction interface to write the
+ * scroll position directly. The kernel's own internal recovery executors
+ * (writeAndFinish call sites inside transcriptKernel.ts) are implementation
+ * freedom — their count is NOT a regression signal. The restore protocol's
+ * chains (a sync restoreLanding + b scheduleTailSync rAF) may gain or lose
+ * internal write sites as the kernel is refactored without tripping this
+ * guard; only a direct writeAndFinish call from OUTSIDE the kernel file is a
+ * violation.
+ *
  * Exit 0 = contract holds, 1 = violations found (each printed).
  * The audit function is exported so the test harness can (1) assert the real
  * sources and (2) prove the guard itself trips on injected violations.
@@ -53,21 +63,32 @@ export function auditRestoreLandingSites(sources) {
   const get = (path) => sources[path];
   const has = (path) => typeof get(path) === "string";
 
-  // Kernel: exactly one authority definition; the recovery protocol's only
-  // direct write executors are correctAnchor (shared landing), scrollToTail
-  // (explicit user button), and the scheduleTailSync rAF (the fallback).
+  // Kernel: exactly one authority definition. Its internal writeAndFinish
+  // executors (correctAnchor's shared landing, scrollToTail's explicit button
+  // path, the scheduleTailSync rAF fallback) are kernel implementation freedom
+  // — their count is deliberately NOT pinned. What IS pinned is that no module
+  // outside this file may call writeAndFinish at all (see the external-scan
+  // block below).
   if (has(KERNEL)) {
     const k = stripComments(get(KERNEL));
     const defs = countMatches(k, /restoreLanding\s*\(/g);
     if (defs !== 1) violations.push(`${KERNEL}: kernel.restoreLanding definition count = ${defs}, expected exactly 1 (the single authority).`);
-    // correctAnchor has two exits (tail floor / block offset) sharing one
-    // private executor, plus the explicit scrollToTail button path, plus the
-    // single scheduleTailSync rAF fallback = 4.
-    const executors = countMatches(k, /this\.writeAndFinish\s*\(/g);
-    if (executors !== 4) violations.push(`${KERNEL}: direct writeAndFinish call sites = ${executors}, expected exactly 4 (correctAnchor tail exit + correctAnchor block exit + explicit scrollToTail + scheduleTailSync rAF fallback). A new recovery write site re-grew a patch chain.`);
     const authority = countMatches(k, /isViewportAtBottom\s*\(/g);
     if (authority < 2) violations.push(`${KERNEL}: isViewportAtBottom missing or unused inside the kernel itself (expected the definition plus its use in observeNativeScroll).`);
   } else violations.push(`${KERNEL}: missing from sources.`);
+
+  // External direct-write scan (the caliber the guard actually enforces):
+  // writeAndFinish is the kernel's private transaction executor. Any call
+  // site outside transcriptKernel.ts is a module bypassing the kernel's
+  // transaction interface — a real patch chain, regardless of how many
+  // legitimate internal recovery points exist. Expected external count = 0.
+  for (const [path, content] of Object.entries(sources)) {
+    if (path === KERNEL) continue;
+    const external = countMatches(stripComments(content), /writeAndFinish\s*\(/g);
+    if (external > 0) {
+      violations.push(`${path}: external writeAndFinish direct-write sites = ${external}, expected 0. External modules must route through the kernel's transaction interface, never call writeAndFinish directly.`);
+    }
+  }
 
   // Hook: the synchronous chain has exactly two wires into the authority —
   // the replaceSurface effect and the hydrate-complete wrapper. tl 1341's
