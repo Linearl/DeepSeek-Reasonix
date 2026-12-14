@@ -39,6 +39,14 @@ func runFakeServeHelper() {
 		runReadyServeHelperTL1867()
 		return
 	}
+	// tl2211: slow-ready dispatch — sleeps first, then binds and writes the
+	// port file, so the concurrent-Open singleflight tests have a real
+	// starting window for the followers to join. See
+	// open_singleflight_tl2211_test.go.
+	if ms := os.Getenv("REASONIX_SERVEPOOL_HELPER_SLOW_READY_MS"); ms != "" {
+		runSlowReadyServeHelperTL2211(ms)
+		return
+	}
 	const marker = "SERVEPOOL1049 fake serve output"
 	_, _ = os.Stdout.WriteString(marker + " (stdout)\n")
 	_, _ = os.Stderr.WriteString(marker + " (stderr)\n")
