@@ -53,6 +53,11 @@ export interface ScreenshotOverlayProps {
   // onConfirm receives the final PNG data URL (annotations baked in) plus the
   // selection's pixel size, after the backend has stored it as an attachment.
   onConfirm: (dataUrl: string, width: number, height: number) => void;
+  // tl2193 残留修复：所属 tab 的 id。确认保存链锚「消息所属 tab 的 workspace
+  // root」（SaveScreenshotAttachmentForTab），不再锚后端活动 tab——激活态错位
+  // 窗内旧形态会把截图落进错误项目根。无 tabId 的表面显式走旧链（行为与修复
+  // 前一致），不猜测所属 tab。
+  tabId?: string;
 }
 
 interface Capture {
@@ -73,7 +78,7 @@ type DragMode = "select" | "resize" | "annotate" | null;
 // Exported so the contract test pins the value against a storm of re-captures.
 export const CURSOR_FOLLOW_POLL_MS = 250;
 
-export function ScreenshotOverlay({ open, onClose, onConfirm }: ScreenshotOverlayProps) {
+export function ScreenshotOverlay({ open, onClose, onConfirm, tabId }: ScreenshotOverlayProps) {
   const t = useT();
   const { showToast } = useToast();
   const [capture, setCapture] = useState<Capture | null>(null);
@@ -499,7 +504,10 @@ export function ScreenshotOverlay({ open, onClose, onConfirm }: ScreenshotOverla
     try {
       // The attachment lands in the workspace's .reasonix/attachments through
       // the same link the paste/drop image chain uses — no clipboard involved.
-      await app.SaveScreenshotAttachment(dataUrl);
+      // tl2193 残留修复：所属 tab 有 id 时走 SaveScreenshotAttachmentForTab
+      // （根=该 tab 的 workspace root，显式 base 零 chdir）；无 tabId 表面显式
+      // 走旧链 SaveScreenshotAttachment。与 Composer 的粘贴链路由同款分叉。
+      await (tabId ? app.SaveScreenshotAttachmentForTab(tabId, dataUrl) : app.SaveScreenshotAttachment(dataUrl));
     } catch (error) {
       console.warn("[screenshot] attachment save failed", error);
       onClose();

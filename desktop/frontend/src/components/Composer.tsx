@@ -6418,6 +6418,7 @@ export function Composer({
             open={screenshotOverlayOpen}
             onClose={closeScreenshotOverlay}
             onConfirm={(dataUrl) => void onScreenshotConfirmed(dataUrl)}
+            tabId={tabId}
           />
         </Suspense>
       )}

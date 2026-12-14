@@ -13,10 +13,15 @@ import { JSDOM } from "jsdom";
 
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Composer } from "../components/Composer";
 import { LocaleProvider } from "../lib/i18n";
 import { ToastProvider } from "../lib/toast";
 import type { CollaborationMode, ToolApprovalMode } from "../lib/types";
+
+const here = dirname(fileURLToPath(import.meta.url));
 
 let passed = 0;
 let failed = 0;
@@ -147,9 +152,15 @@ function installBridgeApp(methods: Record<string, unknown>) {
   } as never;
 }
 
-const captureCalls: { released: string[]; savedAttachments: string[]; previews: string[] } = {
+const captureCalls: {
+  released: string[];
+  savedAttachments: string[];
+  savedAttachmentsForTab: Array<{ tabID: string; dataUrl: string }>;
+  previews: string[];
+} = {
   released: [],
   savedAttachments: [],
+  savedAttachmentsForTab: [],
   previews: [],
 };
 
@@ -228,6 +239,15 @@ async function main() {
       captureCalls.savedAttachments.push(dataUrl);
       return ".reasonix/attachments/mock-screenshot-1.png";
     },
+    // tl2193 残留修复（153候）：确认保存链的 tab 作用域槽——记录 tabID 供
+    // 破坏即红断言（改回无条件旧槽即红）。
+    SaveScreenshotAttachmentForTab: async (tabID: string, dataUrl: string) => {
+      captureCalls.savedAttachmentsForTab.push({ tabID, dataUrl });
+      return ".reasonix/attachments/mock-screenshot-1.png";
+    },
+    // onScreenshotConfirmed 的预览读回也走 ForTab 槽（tl2193 路由）。
+    AttachmentDataURLForTab: async () => "data:image/png;base64,PREVIEW",
+    AttachmentDataURL: async () => "data:image/png;base64,PREVIEW",
   });
 
   console.log("\ntl 1087 composer screenshot button");
@@ -322,6 +342,24 @@ async function main() {
     await flushTimers();
   });
   ok(overlay() === null, "the error pane's close button closes the overlay");
+
+  // tl2193 残留修复（153候）：截图确认链的 tab 作用域路由是本件的破坏即红
+  // 核心。jsdom 下 overlay 是 lazy() 动态 chunk，tsx-runner 的 import() 不落
+  // 组件（CHILD MISSING，预存于本 worktree 基线），端到端点按确认拿不到
+  // overlay DOM——这部分改由 screenshot-overlay-follow.test.tsx（静态 import
+  // 真组件）持有；这里钉「Composer 把 tabId 交给 overlay」+「overlay 按 tabId
+  // 路由确认保存」的接线源码契约。
+  console.log("\ntl2193 残留修复（153候）：tabId 接线（源码钉）");
+  const composerSource = readFileSync(resolve(here, "../components/Composer.tsx"), "utf8");
+  const overlaySource = readFileSync(resolve(here, "../components/ScreenshotOverlay.tsx"), "utf8");
+  ok(
+    /tabId=\{tabId\}/.test(composerSource),
+    "the Composer hands its tabId to the screenshot overlay",
+  );
+  ok(
+    /tabId \? app\.SaveScreenshotAttachmentForTab\(tabId, dataUrl\) : app\.SaveScreenshotAttachment\(dataUrl\)/.test(overlaySource),
+    "the overlay routes the confirm save by tabId (ForTab when owned, legacy otherwise)",
+  );
 
   process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
   if (failed > 0) process.exit(1);

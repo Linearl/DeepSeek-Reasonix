@@ -1982,6 +1982,9 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   SavePastedFileForTab(tabID: string, name: string, dataUrl: string): Promise<string>;
   SavePastedAudioForTab(tabID: string, name: string, dataUrl: string): Promise<string>;
   SavePastedVideoForTab(tabID: string, name: string, dataUrl: string): Promise<string>;
+  /** tl2193/153候：截图确认保存的 tab 作用域形态——根=所属 tab 的 workspace
+   *  root（与粘贴链 ForTab 家族同一真相源），未知/无根 tab 报错拒绝不猜测。
+   *  ScreenshotOverlay confirm 有 tabId 时走本槽。 */
   SaveScreenshotAttachmentForTab(tabID: string, dataUrl: string): Promise<string>;
   AttachDroppedForTab(tabID: string, path: string): Promise<DroppedItem>;
   /** tl1441 ③：群聊附件落盘——全局工作区 .reasonix/attachments 锚点（群聊
@@ -2021,6 +2024,8 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
    *  bridge changes). */
   ScreenshotCursorMonitor(): Promise<{ device: string; x: number; y: number; width: number; height: number }>;
   ReleaseScreenshotCapture(path: string): Promise<void>;
+  /** tl2193/153候 之前的旧链（保留）：锚后端活动 tab 的 workspace root。仅
+   *  无 tabId 的表面（inbox 等）走此槽；有 tabId 必须走 SaveScreenshotAttachmentForTab。 */
   SaveScreenshotAttachment(dataUrl: string): Promise<string>;
   /** tl1441 ③：群聊改写草稿——借首个就绪会话控制器的辅助模型通道（改写是
    *  纯辅助模型调用，contextTail 显式传入，无会话上下文渗漏）；失败/超时/

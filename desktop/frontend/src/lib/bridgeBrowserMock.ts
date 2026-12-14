@@ -3668,7 +3668,12 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
       return this.SavePastedVideo(name, dataUrl);
     },
     async SaveScreenshotAttachmentForTab(_tabID: string, dataUrl: string) {
-      return this.SaveScreenshotAttachment(dataUrl);
+      // tl2193/153候：mock 单一假附件存储无按 tab 根语义，委托 legacy 形态。
+      // 内联同写法（不 this.SaveScreenshotAttachment）：app 代理解包后 this
+      // 不指向 mock 对象，this 委托会炸（截图确认链首用本槽即现形）。
+      const path = `.reasonix/attachments/mock-screenshot-${mockAttachmentDataURLs.size + 1}.png`;
+      mockAttachmentDataURLs.set(path, dataUrl);
+      return path;
     },
     async AttachmentDataURLForTab(_tabID: string, path: string) {
       return this.AttachmentDataURL(path);
