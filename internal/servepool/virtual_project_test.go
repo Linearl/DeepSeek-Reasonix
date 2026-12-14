@@ -2,6 +2,7 @@ package servepool
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -45,10 +46,10 @@ func TestVirtualProjectManifestAndSessions(t *testing.T) {
 
 	g := NewGateway(m, "secret")
 	g.SetVirtualSource("global", VirtualSource{
-		Sessions: func() []SessionEntry {
+		Sessions: func() ([]SessionEntry, error) {
 			return []SessionEntry{
 				{Name: "sess-1", Path: `C:\sessions\sess-1.jsonl`, Title: "First", Turns: 3, MtimeMilli: 1234},
-			}
+			}, nil
 		},
 	})
 	ts := httptest.NewServer(g)
@@ -131,7 +132,7 @@ func TestVirtualProjectResumeHistory(t *testing.T) {
 
 	g := NewGateway(m, "secret")
 	g.SetVirtualSource("global", VirtualSource{
-		Sessions:   func() []SessionEntry { return []SessionEntry{} },
+		Sessions:   func() ([]SessionEntry, error) { return []SessionEntry{}, nil },
 		History:    func(path string) (any, error) { return serve.HistoryJSONForFile(path) },
 		AllowedDir: dir,
 	})
@@ -178,5 +179,181 @@ func TestVirtualProjectResumeHistory(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), `"role":"user"`) || !strings.Contains(string(raw), `"hi"`) {
 		t.Fatalf("history payload missing user turn: %s", raw)
+	}
+}
+
+// TestVirtualProjectSessionsSourceUnavailable is the tl2212 破坏即红对偶: a
+// virtual source without a Sessions fn, one that errors, or one that returns
+// nil without an error must all answer with a definite failure — never the
+// historical silent `200 []` that made remote clients render "no
+// conversations" while the workspace data was simply not wired in.
+func TestVirtualProjectSessionsSourceUnavailable(t *testing.T) {
+	m, err := NewManager(Config{
+		ReasonixBin: "definitely-not-a-real-binary",
+		Virtual:     []ProjectState{{ID: "global", Name: "Global", Root: "Global"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Close)
+
+	g := NewGateway(m, "secret")
+	ts := httptest.NewServer(g)
+	defer ts.Close()
+
+	get := func() (*http.Response, []byte) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, ts.URL+"/p/global/sessions", nil)
+		req.Header.Set("Authorization", "Bearer secret")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp, raw
+	}
+
+	// No source registered at all → 503 (pre-existing contract).
+	resp, body := get()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("sessions without any source = %d (%s), want 503", resp.StatusCode, body)
+	}
+
+	// Source registered but Sessions fn missing → 501, not an empty success.
+	g.SetVirtualSource("global", VirtualSource{})
+	resp, body = get()
+	if resp.StatusCode != http.StatusNotImplemented {
+		t.Fatalf("sessions without Sessions fn = %d (%s), want 501", resp.StatusCode, body)
+	}
+	if !strings.Contains(string(body), "no sessions source") {
+		t.Fatalf("sessions without Sessions fn body = %s, want explicit message", body)
+	}
+
+	// Sessions fn cannot provide data → 503 carrying the reason.
+	g.SetVirtualSource("global", VirtualSource{
+		Sessions: func() ([]SessionEntry, error) {
+			return nil, errors.New("session directory unavailable")
+		},
+	})
+	resp, body = get()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("sessions fn error = %d (%s), want 503", resp.StatusCode, body)
+	}
+	if !strings.Contains(string(body), "session directory unavailable") {
+		t.Fatalf("sessions fn error body = %s, want the fn's error message", body)
+	}
+
+	// Sessions fn returning nil without an error is a contract violation and
+	// must surface as a failure, not an empty success.
+	g.SetVirtualSource("global", VirtualSource{
+		Sessions: func() ([]SessionEntry, error) { return nil, nil },
+	})
+	resp, body = get()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("sessions fn nil list = %d (%s), want 503", resp.StatusCode, body)
+	}
+}
+
+// TestVirtualProjectSessionsWiredToWorkspaceDir is the tl2212 wiring shape:
+// the desktop registers a Sessions fn that scans the main workspace's session
+// directory (the same data plane its own tab lists), so GET /sessions returns
+// the real list instead of an empty one, and the AllowedDir matches that same
+// directory so resume/history stay in scope. Other virtual paths keep their
+// 501 degrade-gracefully semantics.
+func TestVirtualProjectSessionsWiredToWorkspaceDir(t *testing.T) {
+	dir := t.TempDir()
+	// Two transcript files like the workspace scanner would find.
+	for _, name := range []string{"ws-1.jsonl", "ws-2.jsonl"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(`{"role":"user","content":"hi"}`+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	m, err := NewManager(Config{
+		ReasonixBin: "definitely-not-a-real-binary",
+		Virtual:     []ProjectState{{ID: "global", Name: "Global", Root: "Global"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Close)
+
+	g := NewGateway(m, "secret")
+	// Wire exactly like the desktop does: Sessions scans the workspace session
+	// dir, AllowedDir is that same dir.
+	g.SetVirtualSource("global", VirtualSource{
+		Sessions: func() ([]SessionEntry, error) {
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				return nil, err
+			}
+			out := make([]SessionEntry, 0, len(entries))
+			for _, e := range entries {
+				name := e.Name()
+				if filepath.Ext(name) != ".jsonl" {
+					continue
+				}
+				out = append(out, SessionEntry{
+					Name:    strings.TrimSuffix(name, ".jsonl"),
+					Path:    filepath.Join(dir, name),
+					Title:   strings.TrimSuffix(name, ".jsonl"),
+					Turns:   1,
+					Current: name == "ws-1.jsonl",
+				})
+			}
+			return out, nil
+		},
+		History:    func(path string) (any, error) { return serve.HistoryJSONForFile(path) },
+		AllowedDir: dir,
+	})
+	ts := httptest.NewServer(g)
+	defer ts.Close()
+
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/p/global/sessions", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("wired sessions status = %d (%s), want 200", resp.StatusCode, raw)
+	}
+	var listed []SessionEntry
+	if err := json.Unmarshal(raw, &listed); err != nil {
+		t.Fatalf("wired sessions decode: %v (%s)", err, raw)
+	}
+	if len(listed) != 2 {
+		t.Fatalf("wired sessions = %s, want both workspace sessions", raw)
+	}
+	seen := map[string]bool{}
+	for _, e := range listed {
+		seen[e.Name] = true
+		if !strings.HasPrefix(e.Path, dir) {
+			t.Fatalf("session path %q outside the wired workspace dir %q", e.Path, dir)
+		}
+	}
+	if !seen["ws-1"] || !seen["ws-2"] {
+		t.Fatalf("wired sessions missing expected names: %s", raw)
+	}
+
+	// Other virtual paths still answer 501 (acceptance: 501 semantics intact).
+	req2, _ := http.NewRequest(http.MethodGet, ts.URL+"/p/global/status", nil)
+	req2.Header.Set("Authorization", "Bearer secret")
+	resp2, err := http.DefaultClient.Do(req2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp2.Body.Close()
+	if resp2.StatusCode != http.StatusNotImplemented {
+		t.Fatalf("virtual status after wiring = %d, want 501", resp2.StatusCode)
 	}
 }
