@@ -40,7 +40,7 @@ import { assistantHasContent, ensureActiveAssistant, ensureAssistant, removeEmpt
 // tl1802: 消息渲染通道归一化单一准入闸——七 case 准入判定与行身份 SSOT 的唯一入口。
 // tl1902 零份面收口：页面到达方向同文折叠的孪生在场证据（pageUserTwinExtension）
 // 与有序 user 同文序列派生（pageUserTextSequence）同样只经闸入口。
-import { historyRevisionIsOlder, judgeEventSeq, judgeGuidanceBubble, judgeHistoryRevision, judgeOptimisticUser, judgeSteerNoticeArrival, judgeStreamSegments, pageUserTextSequence, pageUserTwinExtension, replayDuplicatesRenderedTurn, userInputRowWithItemIdRendered, userLiveRowPageTwin } from "./surfaceAdmission";
+import { historyRevisionIsOlder, judgeEventSeq, judgeGuidanceBubble, judgeHistoryRevision, judgeOptimisticUser, judgeSteerNoticeArrival, judgeStreamSegments, pageUserTextSequence, pageUserTwinExtension, replayDuplicatesRenderedTurn, replayUserPageTwin, userInputRowWithItemIdRendered, userLiveRowPageTwin } from "./surfaceAdmission";
 import { getTranscriptStore } from "./transcriptStore";
 import { recordFrontendDiagnostic } from "./frontendDiagnosticBridge";
 import { setDraftRewriteTraceSink } from "./draftRewriteTraceBridge";
@@ -3171,6 +3171,10 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       if (!text.trim()) return s;
       // tl1802: K7 user 行幂等收拢到 surfaceAdmission（O(1) 查表，语义沿现状）。
       if (userInputRowWithItemIdRendered(s, e.itemId)) return s;
+      // tl2216 G4: 重放方向同文互认——reset→history_replace 落页后，重放重灌该轮
+      // user_input（带原 inboxItemId）会物化第二条 u<seq> 行（K7 对不带 inboxItemId
+      // 的页面行永不命中）。方向反转折叠：页面尾邻同文 user 行即孪生，折此物化。
+      if (replayUserPageTwin(s, text, e.itemId)) return s;
       if (s.pendingUser !== undefined && s.pendingUser === text) return s;
       // tl1712 (form-1): a no-itemId user_input event is ALWAYS a backend
       // direct-submission announce — the composer renders its row optimistically
