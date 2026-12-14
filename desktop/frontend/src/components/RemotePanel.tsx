@@ -349,15 +349,20 @@ export function RemoteFilesTab({
       pending: dirs.some((d) => d.total === 0),
     };
   }, [loadingDirs]);
+  const getTreeRowKey = useCallback((index: number) => treeRows[index]?.key ?? index, [treeRows]);
   const rowVirtualizer = useVirtualizer({
     count: treeRows.length,
     getScrollElement: () => treeRef.current,
     estimateSize: () => REMOTE_TREE_ROW_ESTIMATE_PX,
-    getItemKey: (index) => treeRows[index]?.key ?? index,
+    getItemKey: getTreeRowKey,
     overscan: REMOTE_TREE_OVERSCAN,
     initialRect: REMOTE_TREE_INITIAL_RECT,
     observeElementRect: REMOTE_TREE_OBSERVE_RECT,
     measureElement: REMOTE_TREE_MEASURE_ELEMENT,
+    // tl2199 R2: required for containerRef (viewport height) and direct
+    // measureElement/ResizeObserver row transform updates without React #185.
+    // Matches WorkspacePanel/LineNumberCode/HljsDiff/VirtualMenu.
+    directDomUpdates: true,
   });
   const virtualTreeItems = rowVirtualizer.getVirtualItems();
 
@@ -486,7 +491,7 @@ export function RemoteFilesTab({
             data-virtualized="true"
             data-virtual-total={treeRows.length}
             ref={rowVirtualizer.containerRef}
-            style={{ position: "relative", width: "100%" }}
+            style={{ position: "relative", width: "100%", height: `${rowVirtualizer.getTotalSize()}px` }}
           >
             {virtualTreeItems.map((vItem) => {
               const row = treeRows[vItem.index];
@@ -496,7 +501,16 @@ export function RemoteFilesTab({
                   key={row.key}
                   data-index={vItem.index}
                   ref={rowVirtualizer.measureElement}
-                  style={{ position: "absolute", top: 0, left: 0, width: "100%" }}
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    width: "100%",
+                    // tl2199 R2: render initial Y offset alongside directDomUpdates
+                    // (LineNumberCode pattern) so rows never stack at y=0 before
+                    // containerRef / elementsCache populate on first mount.
+                    transform: `translate3d(0, ${vItem.start}px, 0)`,
+                  }}
                 >
                   {renderTreeRow(row)}
                 </div>
