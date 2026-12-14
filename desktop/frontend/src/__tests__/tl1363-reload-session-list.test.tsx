@@ -154,7 +154,10 @@ ok(bindingsSource.includes("ReloadProjectTreeSessions?(scope: string, workspaceR
 ok(bindingsSource.includes("export interface ProjectTreeReloadResult"), "the reload receipt type is declared");
 const devMockSource = readFileSync(resolve(frontendRoot, "src/lib/sessionCatalogBridge.ts"), "utf8");
 ok(devMockSource.includes("async ReloadProjectTreeSessions"), "the browser-dev mock answers with the same receipt shape");
-const backendSource = readFileSync(resolve(desktopRoot, "project_tree_reload.go"), "utf8");
+// tl2065 大收拢：ReloadProjectTreeSessions 迁 binds_topic.go——后端钉并集读
+  // （rot154 批4；project_tree_reload.go 留 receipt/助手）。
+  const backendSource = readFileSync(resolve(desktopRoot, "project_tree_reload.go"), "utf8") +
+    readFileSync(resolve(desktopRoot, "binds_topic.go"), "utf8");
 ok(backendSource.includes('json:"removedTopicIds"'), "the Go receipt carries removedTopicIds (the toast count source)");
 ok(backendSource.includes('emitProjectTreeChangedV2(revision, nil, "metadata")'), "the reload emits the reason=metadata v2 event the sidebar honors");
 
