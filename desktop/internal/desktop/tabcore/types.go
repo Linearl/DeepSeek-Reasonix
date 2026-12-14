@@ -3423,14 +3423,30 @@ var RuntimeEventLagWarnFunc = func(name string, age time.Duration, queued int) {
 var RuntimeEventsEmitFallback runtimeEventEmitFunc = wailsruntime.EventsEmit
 
 // ObserveBridgeEnqueueSpan 是 bridge-enqueue span 的打点入口：仅认 turn 通道
-// 载荷（WireEventTab），其余 runtime 事件名（InboxChanged 等）零开销路过。
-// 由 TabEventSink.emitRuntimeEvent 顶部的一行独立调用（只增不改）。
+// 载荷（WireEventTab / CorrelatedWireEventTab），其余 runtime 事件名（InboxChanged
+// 等）零开销路过。由 TabEventSink.emitRuntimeEvent 顶部的一行独立调用（只增不改）。
+//
+// tl2216 G8（观测补洞）: the type assertion used to only match bare WireEventTab,
+// but every event inside a submit window is wrapped as CorrelatedWireEventTab
+// (ToWireTabWithSubmission) — which is *every normal turn's entire event stream*.
+// The bridge-enqueue span was therefore blind to the normal turn shape (the
+// turn_ca1a1d77 wire-arrive=4888 vs bridge-enqueue=2429 mismatch in the tl2215
+// evidence window). Match the correlated wrapper too (embedding type, so a
+// type switch covers both) so the five-station instrumentation actually closes.
 func ObserveBridgeEnqueueSpan(payload []any) {
 	if len(payload) == 0 {
 		return
 	}
-	w, ok := payload[0].(WireEventTab)
-	if !ok || w.TurnID == "" {
+	var w WireEventTab
+	switch p := payload[0].(type) {
+	case WireEventTab:
+		w = p
+	case CorrelatedWireEventTab:
+		w = p.WireEventTab
+	default:
+		return
+	}
+	if w.TurnID == "" {
 		return
 	}
 	turntrace.Observe(turntrace.BridgeEnqueue, w.TurnID, w.Kind)

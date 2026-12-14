@@ -66,6 +66,41 @@ func TestObserveBridgeEnqueueSpanLogsSchemaFields(t *testing.T) {
 	}
 }
 
+// TestObserveBridgeEnqueueSpanSeesCorrelatedWrapper pins tl2216 G8: every
+// event inside a submit window crosses as CorrelatedWireEventTab (the
+// ToWireTabWithSubmission wrapper), which is every normal turn's entire
+// stream. The bridge-enqueue span used to blind-drop those (the turn_ca1a1d77
+// wire-arrive=4888 vs bridge-enqueue=2429 mismatch). The correlated shape
+// must produce the same bridge-enqueue span as the bare shape; stripping the
+// wrapper match reds this.
+func TestObserveBridgeEnqueueSpanSeesCorrelatedWrapper(t *testing.T) {
+	buf := captureTurnTraceSpanLines(t)
+	correlated := toWireTabWithSubmission(event.Event{Kind: event.Text, TurnID: "turn_bridge_corr"}, "tab-1", "", "sub-1", 0)
+	if _, ok := correlated.(correlatedWireEventTab); !ok {
+		t.Fatalf("toWireTabWithSubmission did not produce the correlated wrapper: %T", correlated)
+	}
+	observeBridgeEnqueueSpan([]any{correlated})
+	observeBridgeEnqueueSpan([]any{toWireTabWithSubmission(event.Event{Kind: event.TurnDone, TurnID: "turn_bridge_corr"}, "tab-1", "", "sub-1", 0)})
+	var begin, end string
+	for _, line := range strings.Split(buf.String(), "\n") {
+		if !strings.Contains(line, "trace_id=turn_bridge_corr") || !strings.Contains(line, "span=bridge-enqueue") {
+			continue
+		}
+		if strings.Contains(line, "phase=begin") {
+			begin = line
+		}
+		if strings.Contains(line, "phase=end") {
+			end = line
+		}
+	}
+	if begin == "" || end == "" {
+		t.Fatalf("correlated bridge-enqueue span blind (tl2216 G8 regression): begin=%q end=%q buf=%s", begin, end, buf.String())
+	}
+	if _, ok := turntrace.TakeTurnSummary("turn_bridge_corr"); !ok {
+		t.Fatal("correlated turn state vanished before the desktop take — close/take contract broken")
+	}
+}
+
 // TestTurnTraceHubMergesAndBounds pins the telemetry accumulation contract:
 // Go summary + frontend metrics merge by turnId; the 32-turn window rolls
 // the oldest out; snapshots are idempotent (no drain).

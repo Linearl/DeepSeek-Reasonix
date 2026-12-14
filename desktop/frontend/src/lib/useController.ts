@@ -40,7 +40,7 @@ import { assistantHasContent, ensureActiveAssistant, ensureAssistant, removeEmpt
 // tl1802: 消息渲染通道归一化单一准入闸——七 case 准入判定与行身份 SSOT 的唯一入口。
 // tl1902 零份面收口：页面到达方向同文折叠的孪生在场证据（pageUserTwinExtension）
 // 与有序 user 同文序列派生（pageUserTextSequence）同样只经闸入口。
-import { historyRevisionIsOlder, judgeEventSeq, judgeGuidanceBubble, judgeHistoryRevision, judgeOptimisticUser, judgeSteerNoticeArrival, judgeStreamSegments, pageUserTextSequence, pageUserTwinExtension, replayDuplicatesRenderedTurn, userInputRowWithItemIdRendered, userLiveRowPageTwin } from "./surfaceAdmission";
+import { historyRevisionIsOlder, judgeEventSeq, judgeGuidanceBubble, judgeHistoryRevision, judgeOptimisticUser, judgeSteerNoticeArrival, judgeStreamSegments, pageUserTextSequence, pageUserTwinExtension, replayDuplicatesRenderedTurn, replayUserPageTwin, userInputRowWithItemIdRendered, userLiveRowPageTwin } from "./surfaceAdmission";
 import { getTranscriptStore } from "./transcriptStore";
 import { recordFrontendDiagnostic } from "./frontendDiagnosticBridge";
 import { setDraftRewriteTraceSink } from "./draftRewriteTraceBridge";
@@ -190,6 +190,10 @@ const STEER_SUPERVISION_TICK_MS = 5_000;
 // 且纯残留工作面只在回合已收（activeTurnId 已清）后判定。
 export const TURN_FINALIZE_STALL_MS = 45_000;
 const TURN_FINALIZE_STALL_TICK_MS = 5_000;
+// tl2216 P0-1: delivery-liveness watchdog tick (reads the projector's stall
+// verdict). The stall thresholds themselves live in turnEventProjection
+// (DELIVERY_STALL_MS / GAP_STALL_MS); this is only the inspection cadence.
+const DELIVERY_STALL_TICK_MS = 2_500;
 const SUBAGENT_PROGRESS_PHASES = new Set(["queued", "running", "reasoning", "responding", "tool", "retrying", "completed", "partial", "failed", "cancelled"]);
 // Tool names that initialize a sub-agent progress card. parallel_tasks/fleet
 // are group cards: they settle when their whole child progress tree is
@@ -750,7 +754,7 @@ export type ControllerLiveStore = {
 export type HistoryMutationKind = "replace" | "prepend" | "append" | "patch";
 export type HistoryMutation = { seq: number; kind: HistoryMutationKind };
 export type HistoryLoadTrigger = "viewport-user" | "question-jump" | "retry" | "auto-fill";
-export type HydrateReason = "switch-tab" | "new-session" | "resume-session" | "open-topic" | "startup" | "rewind" | "session-changed" | "synthesize-done" | "session-follow";
+export type HydrateReason = "switch-tab" | "new-session" | "resume-session" | "open-topic" | "startup" | "rewind" | "session-changed" | "synthesize-done" | "session-follow" | "delivery-stall";
 type SyncActiveTabOptions = { preserveCachedHistory?: boolean; navigationIntentSeq?: number; surfacePolicy?: HydrateSurfacePolicy; deferHydration?: boolean };
 // A ticketed StartTopicActivation in flight. Only the latest one is tracked:
 // superseded requests get "cancelled" from the backend and are ignored.
@@ -3171,6 +3175,10 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       if (!text.trim()) return s;
       // tl1802: K7 user 行幂等收拢到 surfaceAdmission（O(1) 查表，语义沿现状）。
       if (userInputRowWithItemIdRendered(s, e.itemId)) return s;
+      // tl2216 G4: 重放方向同文互认——reset→history_replace 落页后，重放重灌该轮
+      // user_input（带原 inboxItemId）会物化第二条 u<seq> 行（K7 对不带 inboxItemId
+      // 的页面行永不命中）。方向反转折叠：页面尾邻同文 user 行即孪生，折此物化。
+      if (replayUserPageTwin(s, text, e.itemId)) return s;
       if (s.pendingUser !== undefined && s.pendingUser === text) return s;
       // tl1712 (form-1): a no-itemId user_input event is ALWAYS a backend
       // direct-submission announce — the composer renders its row optimistically
@@ -3832,7 +3840,7 @@ export function reducer(s: State, a: Action): State {
       const { items, seq } = historyMessagesToItems(a.messages, "h", s.seq);
       // tl2102: hydration rebuild must not mount the running turn's partial
       // result card — same last-user-boundary judgment as turn_started.
-      const rebuilt = stripLiveCompletionNotices(items, s.turnActive);
+      const rebuilt = stripLiveCompletionNotices(items, s.running || s.turnActive || s.live !== undefined);
       const hydrated = reattachLiveSubagentProgress(rebuilt, s.subagentLiveProgress);
       // Remote cards have no local ToolResultForTab fallback; retain expansion data.
       return { ...s, items: a.remote ? hydrated : compactArchivedToolItems(hydrated), historyPrefixCount: hydrated.length, pendingSubmissionId: undefined, seq, hydrateHistoryLoaded: true, hydratePlaceholderItems: undefined, historyStartTurn: 0, historyTotalTurns: 0, historyHasOlder: false, historyOlderLoading: false, historyOlderError: undefined, historyRevision: undefined, historyDigest: undefined, historyMutation: { seq: s.historyMutation.seq + 1, kind: "replace" } };
@@ -3842,7 +3850,7 @@ export function reducer(s: State, a: Action): State {
       // tl2102: strip the running turn's hydrated partial result card before
       // any count math (same judgment as turn_started; see stripLiveCompletionNotices).
       const built = historyPageItems(a.page);
-      const items = stripLiveCompletionNotices(built.items, s.turnActive);
+      const items = stripLiveCompletionNotices(built.items, s.running || s.turnActive || s.live !== undefined);
       const seq = built.seq;
       const firstTurn = built.firstTurn;
       // tl1902 零份面收口（20261211 复发升级）：prepend 模式页在替换区之前落位
@@ -3880,7 +3888,7 @@ export function reducer(s: State, a: Action): State {
       // 「工作中」同屏。turn_started 的「卡跟着自己的轮走」判定在此同判
       // （详见 stripLiveCompletionNotices）；turnActive=false（回合已收尾）
       // 的历史卡不受影响。
-      const replacePageItems = stripLiveCompletionNotices(a.items, s.turnActive);
+      const replacePageItems = stripLiveCompletionNotices(a.items, s.running || s.turnActive || s.live !== undefined);
       // tl1902 验收5（丢弃埋点，20261211）：replace 整表重建会擦掉 live 尾的
       // 在途 user 行（乐观行/announce 行）。行为语义不动（hydratedHistoryApply
       // 四态判定 non-goal），丢弃事实落 desktop.log——下次零份面直接看日志归因，
@@ -3931,7 +3939,7 @@ export function reducer(s: State, a: Action): State {
       // tl2102: live-turn rebase（切回 reb/后台 replay reconcile）把持久化页
       // 连同 mid-turn partial 卡一并倒回表面——页条目先过 turn_started 同款
       // 边界判定再参与合并（详见 stripLiveCompletionNotices）。
-      const rebasePageItems = stripLiveCompletionNotices(a.items, s.turnActive);
+      const rebasePageItems = stripLiveCompletionNotices(a.items, s.running || s.turnActive || s.live !== undefined);
       // tl1902 零份面收口（20261211 复发升级）：同文折叠改持「孪生在场证据」
       // （pageUserTwinExtension）——页面相对被替换前缀区的持久化 user 序列增长
       // 行才是折叠候选。页面与前缀持平（取页先于落盘，ANC 零份现场）时不折叠，
@@ -3981,7 +3989,7 @@ export function reducer(s: State, a: Action): State {
       // 再折孪生。分段与原整串 filter(keep) 等价（keep 对两段同效）。
       // tl2102: 页条目先过 turn_started 同款边界判定（prepend 首页落在回合
       // 进行中时，页尾可能携带当前轮的 partial 卡；详见 stripLiveCompletionNotices）。
-      const prependPageItems = stripLiveCompletionNotices(a.items, s.turnActive);
+      const prependPageItems = stripLiveCompletionNotices(a.items, s.running || s.turnActive || s.live !== undefined);
       const drop = new Set(a.removeIds);
       for (const item of prependPageItems) if (item.id) drop.add(item.id);
       const keep = (item: { id?: string }) => !item.id || !drop.has(item.id);
@@ -5590,6 +5598,41 @@ export function useController() {
     turnEventProjector.bindReset(resetTurnEventProjection);
     return () => turnEventProjector.unbindReset(resetTurnEventProjection);
   }, [resetTurnEventProjection, turnEventProjector]);
+
+  // tl2216 P0-1（投递活性对账/停滞看门狗，修模式不修形态）: the push channel has
+  // zero liveness contract (no ack / probe / resubscribe — bridge.ts:2995). When
+  // it dies the four defenses (fence/水位线/turnId-guard/孪生折叠) all sit
+  // downstream of handleWireEvent and have no event to adjudicate — the exact
+  // 「wire 在发、UI 不消费」 silence of the 20261214 tl2215 window. The five-station
+  // model already reports the two ends (wire-arrive / subscription-deliver) and
+  // the projector cursor is the surface's consumed high-water mark; the ledger's
+  // `latest` is the发端's. Comparing them on a timer IS the delivery-liveness
+  // reconcile: ledger advancing ∧ surface stalled (or a gap repair stuck) ⇒ the
+  // push path is dead ⇒ pull self-heal (hydrate reload = the automated 「关 tab
+  // 重开」, which the tl2215 evidence proved restores the surface). Idempotent &
+  // bounded: the projector re-arms one episode per threshold (checkDeliveryStall),
+  // and only the active tab is inspected (background webviews throttle timers —
+  // task 341 / the finalize-stall watchdog's discipline).
+  const deliveryStallHeal = useCallback((tabId: string, reason: string) => {
+    reportFrontendLog(
+      "delivery-watchdog",
+      "render-delivery stalled; pulling authoritative surface",
+      `tab=${tabId} reason=${reason}`,
+      "warn",
+    );
+    void loadSessionDataForTab(tabId, true, "delivery-stall").catch(() => {});
+  }, [loadSessionDataForTab]);
+  useEffect(() => {
+    turnEventProjector.onDeliveryStall(deliveryStallHeal);
+    return () => turnEventProjector.onDeliveryStall(undefined);
+  }, [deliveryStallHeal, turnEventProjector]);
+  useEffect(() => {
+    if (!activeTabId) return;
+    const timer = window.setInterval(() => {
+      turnEventProjector.checkDeliveryStall(activeTabId, Date.now());
+    }, DELIVERY_STALL_TICK_MS);
+    return () => { window.clearInterval(timer); };
+  }, [activeTabId, turnEventProjector]);
 
   // On-demand full content for a ref-replaced history field (entries carrying
   // refs[] ship a ≤4KiB preview inline). Resolves through the transcript

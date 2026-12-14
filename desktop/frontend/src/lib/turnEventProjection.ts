@@ -8,6 +8,17 @@ type ResetHandler = (tabId: string, replay: TurnEventReplayView) => Promise<bool
 
 const MAX_REPLAY_PAGES = 32;
 
+// tl2216 P0-1: delivery-liveness thresholds. `DELIVERY_STALL_MS` bounds how long
+// a ledger that is ahead of the surface may stay un-consumed before the pull
+// self-heal fires; `GAP_STALL_MS` bounds a gap-repair that never drains (the
+// G-04 deadlock). Var so the破坏即红 test can shrink them.
+export let DELIVERY_STALL_MS = 5000;
+export let GAP_STALL_MS = 5000;
+export function __setDeliveryStallThresholdsForTest(deliveryMs: number, gapMs: number): void {
+  DELIVERY_STALL_MS = deliveryMs;
+  GAP_STALL_MS = gapMs;
+}
+
 // 任务469: a prompt-kind event stranded in the gap queue is a silently dead
 // ask/approval/mcp panel — the same "arrived at the webview but never
 // presented" shape the wire fences had. The stranded callback lets the owner
@@ -38,7 +49,17 @@ export class TurnEventProjector {
   // unseen events on the continuing-numbering shape; the restarted-numbering
   // shape is adjudicated inside replayGap from the response itself.
   private readonly preVoidCursorByTab = new Map<string, number>();
+  // tl2216 P0-1（投递活性对账/停滞看门狗）: the highest `latest` the backend has
+  // reported for each tab (observeRuntime) and when the surface last *advanced*
+  // its projected cursor. Together they answer "is the ledger ahead of the
+  // surface and the surface not catching up" — the delivery-liveness contract
+  // the push channel never had. `gapSinceByTab` stamps when a gap queue first
+  // formed and has not drained; that is the repair-failed (gap-deadlock) shape.
+  private readonly latestByTab = new Map<string, number>();
+  private readonly advancedAtByTab = new Map<string, number>();
+  private readonly gapSinceByTab = new Map<string, number>();
   private strandedHandler?: (tabId: string) => void;
+  private deliveryStallHandler?: (tabId: string, reason: string) => void;
   private handler: WireHandler = () => {};
   private resetHandler?: ResetHandler;
 
@@ -47,6 +68,10 @@ export class TurnEventProjector {
   bindReset(handler: ResetHandler) { this.resetHandler = handler; }
   unbindReset(handler: ResetHandler) { if (this.resetHandler === handler) this.resetHandler = undefined; }
   onPromptsStranded(handler?: (tabId: string) => void) { this.strandedHandler = handler; }
+  // tl2216 P0-1: fired by deliveryStallVerdict when the surface is provably not
+  // consuming a ledger that is advancing (or a gap repair is stuck). The owner
+  // triggers the pull self-heal (hydrate reload — the automated 「关 tab 重开」).
+  onDeliveryStall(handler?: (tabId: string, reason: string) => void) { this.deliveryStallHandler = handler; }
   // tl1739: whether a ledger replay is mid-flight on this tab. The wire layer
   // uses it to dispatch replayed text deltas ONE SEGMENT EACH instead of into
   // the shared rAF batch — a batch would merge a re-projected folded delta
@@ -77,6 +102,9 @@ export class TurnEventProjector {
     this.projectingReplayByTab.delete(tabId);
     this.pendingRepairByTab.delete(tabId);
     this.repairByTab.delete(tabId);
+    this.latestByTab.delete(tabId);
+    this.advancedAtByTab.delete(tabId);
+    this.gapSinceByTab.delete(tabId);
   }
 
   // `replayAfter` is the backend's durable floor of events this webview has not
@@ -105,6 +133,15 @@ export class TurnEventProjector {
     if (projected === undefined) {
       projected = Math.min(replayAfter ?? latest, latest);
       this.sequenceByTab.set(tabId, projected);
+      this.advancedAtByTab.set(tabId, Date.now());
+    }
+    // tl2216 P0-1: record the ledger's high-water mark. `latest > projected` is
+    // exactly "the ledger is ahead of the surface" — the delivery-liveness
+    // disagreement the push channel never reported. deliveryStallVerdict reads
+    // this alongside the surface's last advance to decide whether the surface is
+    // stuck (ledger moving, surface not) or merely in a transient repair.
+    if (latest > (this.latestByTab.get(tabId) ?? 0)) {
+      this.latestByTab.set(tabId, latest);
     }
     if (latest > projected) this.requestReplay(tabId, projected, runtimeEpoch);
   }
@@ -119,6 +156,10 @@ export class TurnEventProjector {
       const queued = this.gapQueueByTab.get(tabId) ?? [];
       queued.push(event);
       this.gapQueueByTab.set(tabId, queued);
+      // tl2216 P0-1: stamp the gap's first formation — a queue that never drains
+      // is the repair-failed deadlock (G-04) whose symptom is a permanently
+      // silent tab. Cleared when the queue empties (below / replayGap drain).
+      if (!this.gapSinceByTab.has(tabId)) this.gapSinceByTab.set(tabId, Date.now());
       if (!this.repairByTab.has(tabId)) {
         // tl1739: a voided cursor must not blind-start the repair at 0 — the
         // pre-void cursor is the floor of what the surface already folded.
@@ -128,7 +169,43 @@ export class TurnEventProjector {
       return false;
     }
     this.sequenceByTab.set(tabId, event.seq);
+    this.advancedAtByTab.set(tabId, Date.now());
     return true;
+  }
+
+  // tl2216 P0-1: whether the surface is provably not consuming a ledger that is
+  // advancing, or a gap repair has been stuck past its budget. Returns the stall
+  // reason when a pull self-heal is warranted; undefined = healthy / transient.
+  // Thresholds are external so the破坏即红 test can shrink them.
+  deliveryStallVerdict(tabId: string, now: number): string | undefined {
+    const gapSince = this.gapSinceByTab.get(tabId);
+    const gapQueue = this.gapQueueByTab.get(tabId);
+    if (gapQueue && gapQueue.length > 0 && gapSince !== undefined) {
+      if (now - gapSince >= GAP_STALL_MS) return "gap_repair_stuck";
+    }
+    const latest = this.latestByTab.get(tabId) ?? 0;
+    const projected = this.sequenceByTab.get(tabId) ?? 0;
+    const advancedAt = this.advancedAtByTab.get(tabId) ?? 0;
+    if (latest > projected && advancedAt > 0 && now - advancedAt >= DELIVERY_STALL_MS) {
+      return "ledger_ahead_surface_stalled";
+    }
+    return undefined;
+  }
+
+  // tl2216 P0-1: evaluate the stall and, when warranted, fire the self-heal
+  // handler exactly once per episode (the already-projected/gap state resets it).
+  // Returns the reason when a heal was requested — used by the watchdog timer.
+  checkDeliveryStall(tabId: string, now = Date.now()): string | undefined {
+    const reason = this.deliveryStallVerdict(tabId, now);
+    if (!reason) return undefined;
+    if (this.deliveryStallHandler) this.deliveryStallHandler(tabId, reason);
+    // Reset the episode so one stall does not re-fire every tick: advance the
+    // stamped time (a re-arm) and, for the gap shape, keep the queue but move
+    // its clock so the next fire is a fresh threshold away. The owner's heal
+    // (hydrate reload) resets the projector wholesale via release+reseed.
+    this.advancedAtByTab.set(tabId, now);
+    this.gapSinceByTab.set(tabId, now);
+    return reason;
   }
 
   // tl1653x: fence-anchor/projector epoch single-point alignment. The wire
@@ -209,7 +286,17 @@ export class TurnEventProjector {
   }
 
   private async replayGap(tabId: string, afterSeq: number, requestedEpoch: string | undefined, generation: number) {
-    let cursor = afterSeq;
+    // tl2216 G2（游标不回拨）: the repair's floor is a *hint* about what the
+    // surface may not have folded yet — it is NOT permission to rewind the
+    // high-water mark. Before this clamp, any caller (acceptLive's
+    // `preVoidCursor` floor, observeRuntime's `latest > projected` reseed, a
+    // stale `afterSeq`) could push the cursor backwards, letting the durable
+    // ledger re-pour the already-folded prefix onto the surface — the tl1902 /
+    // tl2183 duplicate-render face. The folded truth (sequenceByTab) only
+    // moves forward; a repair that legitimately needs a rewind must go
+    // through a true reset path (epoch flip / resetRequired checkpoint).
+    const alreadyProjected = this.sequenceByTab.get(tabId);
+    let cursor = typeof alreadyProjected === "number" && alreadyProjected > afterSeq ? alreadyProjected : afterSeq;
     for (let page = 0; page < MAX_REPLAY_PAGES; page += 1) {
       if ((this.generationByTab.get(tabId) ?? 0) !== generation) return;
       const replay = await app.TurnEventsForTab!(tabId, cursor);
@@ -242,6 +329,12 @@ export class TurnEventProjector {
       // signal — drop the floor to the checkpoint boundary and re-fetch.
       if (page === 0 && !replay.resetRequired && envelopes.length === 0) {
         const restartFloor = Math.max(0, replay.floorSeq - 1);
+        // tl2216 G2: this is the ONE place a rewind is legitimately allowed —
+        // an actual ledger restart (new session head / crash-analysis rebind)
+        // has to re-project from the new floor. But `afterSeq` in the `behind`
+        // comparison is now the *clamped* cursor (post-G2), so a restart still
+        // reads correctly; and the rewound cursor is written back only when
+        // the restart signal is real, not as a side-effect of any hint.
         const behind = replay.latestSeq > 0
           ? replay.latestSeq < afterSeq
           : restartFloor < afterSeq;
@@ -277,6 +370,7 @@ export class TurnEventProjector {
 
       const pending = asArray(this.gapQueueByTab.get(tabId)).slice().sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
       this.gapQueueByTab.delete(tabId);
+      this.gapSinceByTab.delete(tabId);
       const remaining: WireEvent[] = [];
       for (const live of pending) {
         // tl1848: the terminal drain dispatch rides the same
@@ -312,6 +406,7 @@ export class TurnEventProjector {
       }
       if (remaining.length === 0) return;
       this.gapQueueByTab.set(tabId, remaining);
+      if (!this.gapSinceByTab.has(tabId)) this.gapSinceByTab.set(tabId, Date.now());
     }
     recordFrontendDiagnostic("runtime", "turn-events-gap-repair-incomplete", {
       afterSeq: this.sequenceByTab.get(tabId) ?? cursor,

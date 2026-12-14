@@ -293,6 +293,35 @@ export function pageUserTwinExtension(prevUserTexts: readonly string[], pageUser
   return extension;
 }
 
+// tl2216 G4（重放方向同文互认，user_input 物化第二面收口）: tl1902 折叠只管
+// 「页面到达方向」（userLiveRowPageTwin：live 行 → 页孪生，折 live 保页）。反方向
+// ——**重放通道**的 user_input 物化——从不折叠：K7 幂等查 `userInboxItemIds`，而
+// 页面行（`h*`）不带 inboxItemId 永不命中；pendingUser 已被 reset 清。于是
+// 「reset → history_replace 落页（含同文 user 行）→ 重放重灌该轮 user_input」
+// 物化出第二条 `u<seq>` 行（20261214 face2）。
+//
+// 方向反转的同文互认（复用 1712/1902 折叠思路，判定收敛）：user_input 永远是
+// 后端 direct-submission announce（composer 打字走 `case "user"` 不进这里，见
+// useController user_input 注释），故同文页面行是它孪生的强信号。但 tl1902 教训
+// ——同文全集折叠会误杀重复 prompt（零份面）——故收窄为「尾邻孪生」：只在页面
+// （historyPrefixCount 前缀）的**最后一个 user 行**同文时才折叠。重放物化刚落盘
+// 的消息，其页面孪生必然是页面最新 user 行（尾邻），而任意同文历史行（重复
+// prompt）不是尾邻、不误杀。范围只作用 user_input 物化方向，composer/announce
+// 入列路径行为不变。
+//
+// 只对带 itemId 的 user_input（重放/durable 形态）生效：无 itemId 的 announce
+// 已有独立的前缀同文折叠（useController user_input `!e.itemId` 分支），此处不重复。
+export function replayUserPageTwin(s: Pick<State, "items" | "historyPrefixCount">, text: string, inboxItemId: string | undefined): boolean {
+  if (!inboxItemId) return false;
+  const prefixEnd = Math.min(s.historyPrefixCount ?? 0, s.items.length);
+  for (let i = prefixEnd - 1; i >= 0; i -= 1) {
+    const item = s.items[i];
+    if (item.kind !== "user") continue;
+    return item.text === text;
+  }
+  return false;
+}
+
 // ── 行 id 集合派生（W2 装配层消费者共用）────────────────────────────────────
 
 // 稳定行 id 集合派生的单一实现（task316 并集判定、retainedLiveTail 等 W2
