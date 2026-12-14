@@ -120,6 +120,10 @@ export const zhTW: Record<DictKey, string> = {
   // 狀態，避免當機後的拒絕被讀成會話已死。
   "notice.writeAuthorityStale": "訊息未被受理：本會話的寫入權限已失效——通常是應用程式當機後正在恢復的過渡狀態。關閉並重新開啟本會話分頁後重試即可。",
   "notice.writeAuthorityRecovered": "已恢復：會話寫入權限已自動恢復，你的訊息正在執行——這通常發生在應用程式當機後的恢復期，訊息不會遺失。",
+  // tl2214：@ 路徑引用兩類未注入提示（解析成功的絕對路徑靜默注入，只在失手
+  // 時提示；token 由後端 Text 原樣透傳、自帶 @ 前綴）。
+  "notice.refPathUnresolved": "{token} 未注入本回合：該引用無法解析為可讀取的本機路徑（訊息本身已照發）。",
+  "notice.refPathNotFound": "{token} 未注入本回合：該路徑上不存在檔案或目錄（訊息本身已照發）。",
   "tooltip.truncated": "…（已截斷，共 {n} 行）",
   "tooltip.copyFull": "複製全文",
   "tooltip.copied": "已複製",

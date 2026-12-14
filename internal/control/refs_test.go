@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/internal/event"
 	"reasonix/internal/memory"
 )
 
@@ -673,7 +674,12 @@ func TestDetectRefsUsesWorkspaceRootNotProcessCWD(t *testing.T) {
 	}
 }
 
-func TestScopedRefsRequireExternalFolderRegistration(t *testing.T) {
+// tl2214 revised contract: a hand-typed absolute path (the drop-to-authorize
+// registration system serves the @-menu token surface, not pasted paths)
+// resolves on the scoped/HTTP surface like anywhere else. The boundary that
+// REMAINS is the opaque external-folder token form: an unregistered
+// __reasonix_external_folder token must not resolve.
+func TestScopedRefsResolveHandTypedAbsolutePathsButNotUnregisteredTokens(t *testing.T) {
 	workspace := t.TempDir()
 	external := t.TempDir()
 	if err := os.WriteFile(filepath.Join(external, "outside.txt"), []byte("outside"), 0o644); err != nil {
@@ -681,9 +687,18 @@ func TestScopedRefsRequireExternalFolderRegistration(t *testing.T) {
 	}
 
 	c := &Controller{workspaceRoot: workspace}
+
+	// Hand-typed absolute dir path resolves (tl2214).
 	block, errs := c.ResolveScopedRefs(context.Background(), "see @"+external)
-	if block != "" || len(errs) != 0 {
-		t.Fatalf("unregistered external dir should not resolve, block=%q errs=%v", block, errs)
+	if len(errs) != 0 || !strings.Contains(block, "outside.txt") {
+		t.Fatalf("hand-typed external dir should resolve under tl2214, block=%q errs=%v", block, errs)
+	}
+
+	// Unregistered opaque external-folder token stays unresolved.
+	unregistered := externalFolderRefPrefix + "/deadbeefdeadbeef/somewhere"
+	tokenBlock, tokenErrs := c.ResolveScopedRefs(context.Background(), "see @"+unregistered)
+	if tokenBlock != "" || len(tokenErrs) != 0 {
+		t.Fatalf("unregistered external-folder token should not resolve, block=%q errs=%v", tokenBlock, tokenErrs)
 	}
 }
 
@@ -973,71 +988,132 @@ func TestRefAttrValueKeepsQuotedAttributeUnbreakable(t *testing.T) {
 	}
 }
 
-// tl2208: with a workspace root held, an @token carrying an absolute-path
-// signal that cannot resolve under the root used to fail silently — no ref,
-// no error, no note (detectRefsMode drops it before any ref exists). The turn
-// path must report the miss honestly instead. Remove the hint wiring
-// (refTurnErrs / unresolvedPathRefHints) and every assertion below goes red —
-// that is the break-to-red counterpart for the old silent behavior.
-func TestRefTurnErrsHintsCrossProjectTokens(t *testing.T) {
+// tl2214: hand-typed absolute paths outside the workspace root RESOLVE — the
+// file content injects into the turn like any other @reference (cross-project
+// files included). Remove outsideRootPathRef / the detectRefsMode branch and
+// every assertion below goes red — that is the break-to-red counterpart for
+// the old drop behavior.
+func TestResolveRefsInjectsOutsideRootAbsolutePaths(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("inside"), 0o644); err != nil {
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "cross.txt"), []byte("cross-project body"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	c := &Controller{workspaceRoot: root}
-	stubResolve := func(context.Context, string) (string, []string) { return "", nil }
 
-	sameDriveOutside := filepath.VolumeName(root) + `\elsewhere\proj\f.txt`
+	line := "see @" + filepath.Join(outside, "cross.txt")
+	block, errs := c.ResolveRefs(context.Background(), line)
+	if len(errs) != 0 {
+		t.Fatalf("ResolveRefs errs = %v, want none for an existing outside-root absolute path", errs)
+	}
+	if !strings.Contains(block, "cross-project body") {
+		t.Fatalf("outside-root absolute path did not inject, block = %q", block)
+	}
+	if !c.HasRefs(line) {
+		t.Fatal("HasRefs = false for an existing outside-root absolute path")
+	}
+	// The path-instruction chain is workspace-scoped: an out-of-root reference
+	// must not pull instruction docs from the referenced location.
+	if strings.Contains(block, "path-instructions") {
+		t.Fatalf("outside-root reference pulled path-instructions, block = %q", block)
+	}
+
+	// Root-escaping relative form resolves against the workspace root.
+	if err := os.WriteFile(filepath.Join(filepath.Dir(root), "escape.txt"), []byte("escaped body"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	block, errs = c.ResolveRefs(context.Background(), `see @..\escape.txt`)
+	if len(errs) != 0 {
+		t.Fatalf("root-escape relative errs = %v, want none", errs)
+	}
+	if !strings.Contains(block, "escaped body") {
+		t.Fatalf("root-escape relative did not inject, block = %q", block)
+	}
+
+	// Directory form: the outside root itself resolves as a capped listing
+	// (the shape a bare "@D:\" lands in).
+	block, errs = c.ResolveRefs(context.Background(), "see @"+filepath.Join(outside, "cross.txt")+" and @"+outside+string(filepath.Separator))
+	if len(errs) != 0 {
+		t.Fatalf("outside-root dir errs = %v, want none", errs)
+	}
+	if !strings.Contains(block, "cross.txt") {
+		t.Fatalf("outside-root dir listing lost the entry, block = %q", block)
+	}
+}
+
+// tl2214 break-to-red: path-shaped @tokens the resolver could not turn into
+// content surface as CODED WARN notices on the turn path — "file does not
+// exist" (not_found) vs "could not be resolved to a readable local path"
+// (unresolved). Remove the refTurnEvents / unresolvedPathRefNotices wiring and
+// every assertion below goes red.
+func TestRefTurnEventsWarnNoticesForUnresolvedPaths(t *testing.T) {
+	root := t.TempDir()
+	c := &Controller{workspaceRoot: root}
+	stub := func(context.Context, string) (string, []string) { return "", nil }
+
 	cases := []struct {
 		name  string
 		line  string
 		token string
+		code  string
 	}{
-		{"cross drive", `see @Q:\other\proj\f.txt`, `@Q:\other\proj\f.txt`},
-		{"same drive outside root", "see @" + sameDriveOutside, "@" + sameDriveOutside},
-		{"root escape", `see @..\..\escape.txt`, `@..\..\escape.txt`},
-		{"unc share", `see @\\srv\share\f.txt`, `@\\srv\share\f.txt`},
-		{"bare drive colon", "see @D:", "@D:"},
-		{"posix absolute", "see @/etc/hosts", "@/etc/hosts"},
-		{"windows relative missing", `see @sub\missing.txt`, `@sub\missing.txt`},
+		{"missing absolute", "see @" + filepath.Join(root, "gone.txt"), filepath.Join(root, "gone.txt"), event.NoticeCodeRefPathNotFound},
+		{"missing windows relative", `see @sub\missing.txt`, `sub\missing.txt`, event.NoticeCodeRefPathNotFound},
+		{"missing posix relative", "see @sub/missing.txt", "sub/missing.txt", event.NoticeCodeRefPathNotFound},
+		{"root escape missing", `see @..\..\definitely-gone-tl2214.txt`, `..\..\definitely-gone-tl2214.txt`, event.NoticeCodeRefPathNotFound},
+		{"unc share", `see @\\srv\share\f.txt`, `\\srv\share\f.txt`, event.NoticeCodeRefPathUnresolved},
+		{"invalid path syntax", `see @C:\<bad:"name"`, `C:\<bad:"name"`, event.NoticeCodeRefPathUnresolved},
 	}
 	for _, tc := range cases {
-		block, errs := c.refTurnErrs(context.Background(), stubResolve, tc.line)
-		if len(errs) != 1 || !strings.Contains(errs[0], tc.token) || !strings.Contains(errs[0], "was not injected") {
-			t.Errorf("%s: refTurnErrs errs = %v, want one honest hint naming %q", tc.name, errs, tc.token)
-		}
+		block, notices := c.refTurnEvents(context.Background(), stub, tc.line)
 		if block != "" {
-			t.Errorf("%s: hint must stay hint-only, block = %q", tc.name, block)
+			t.Errorf("%s: block = %q, want empty (misses stay notice-only)", tc.name, block)
+		}
+		if len(notices) != 1 || notices[0].Code != tc.code || notices[0].Level != event.LevelWarn {
+			t.Errorf("%s: notices = %+v, want one %s warn notice", tc.name, notices, tc.code)
+			continue
+		}
+		// Detail carries token=<raw token without @> so the desktop interpolates
+		// it into the localized copy (which renders the @ itself).
+		if notices[0].Detail != "token="+tc.token || !strings.Contains(notices[0].Text, "@"+tc.token) {
+			t.Errorf("%s: notice = %+v, want Detail token=%s and Text naming @%s", tc.name, notices[0], tc.token, tc.token)
 		}
 	}
 
-	// The scoped/HTTP turn surface carries the same hint.
-	block, errs := c.refTurnErrs(context.Background(), c.ResolveScopedRefs, `see @Q:\other\proj\f.txt`)
-	if len(errs) != 1 || !strings.Contains(errs[0], `@Q:\other\proj\f.txt`) {
-		t.Fatalf("scoped surface errs = %v, want one hint (block=%q)", errs, block)
+	// The scoped/HTTP turn surface carries the same notices.
+	_, notices := c.refTurnEvents(context.Background(), c.ResolveScopedRefs, `see @sub\missing.txt`)
+	if len(notices) != 1 || notices[0].Code != event.NoticeCodeRefPathNotFound || notices[0].Level != event.LevelWarn {
+		t.Fatalf("scoped surface notices = %+v, want one not_found warn notice", notices)
 	}
 }
 
-// Resolver errors stay first; hints append after them; the resolver block is
-// passed through untouched.
-func TestRefTurnErrsMergesHintsAfterResolverErrors(t *testing.T) {
+// Resolver errors stay first (as warn notices); the coded path-miss notices
+// append after them; the resolver block is passed through untouched.
+func TestRefTurnEventsMergesNoticesAfterResolverErrors(t *testing.T) {
 	c := &Controller{workspaceRoot: t.TempDir()}
 	resolve := func(context.Context, string) (string, []string) {
 		return "BLOCK", []string{"@a.txt — stat failed"}
 	}
-	block, errs := c.refTurnErrs(context.Background(), resolve, `also @Q:\x\f.txt`)
+	block, notices := c.refTurnEvents(context.Background(), resolve, `also @sub\missing.txt`)
 	if block != "BLOCK" {
 		t.Fatalf("block = %q, want resolver block untouched", block)
 	}
-	if len(errs) != 2 || errs[0] != "@a.txt — stat failed" || !strings.Contains(errs[1], `@Q:\x\f.txt`) {
-		t.Fatalf("errs = %v, want resolver error then cross-project hint", errs)
+	if len(notices) != 2 {
+		t.Fatalf("notices = %+v, want resolver error then path-miss notice", notices)
+	}
+	if notices[0].Text != "@a.txt — stat failed" || notices[0].Level != event.LevelWarn || notices[0].Code != "" {
+		t.Fatalf("resolver error notice = %+v, want verbatim warn with no code", notices[0])
+	}
+	if notices[1].Code != event.NoticeCodeRefPathNotFound || !strings.Contains(notices[1].Text, "@sub\\missing.txt") {
+		t.Fatalf("path-miss notice = %+v, want coded not_found naming the token", notices[1])
 	}
 }
 
-// Desktop zero regression: in-root references (relative, absolute, resolved
-// bare names) and non-path tokens never trip the hint. An in-root miss
-// without an absolute-path signal stays silent exactly as before.
-func TestUnresolvedPathRefHintsSkipWorkspaceAndMentionTokens(t *testing.T) {
+// False-positive gates: in-root references (relative, absolute) resolve, and
+// @mentions, emails, host:port forms, URLs, and bare-name misses never trip a
+// notice — exactly the tl2208 zero-regression contract, kept under the new
+// coded notices.
+func TestUnresolvedPathRefNoticesSkipWorkspaceAndMentionTokens(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "docs"), 0o755); err != nil {
 		t.Fatal(err)
@@ -1050,57 +1126,63 @@ func TestUnresolvedPathRefHintsSkipWorkspaceAndMentionTokens(t *testing.T) {
 	}
 	c := &Controller{workspaceRoot: root}
 	lines := []string{
-		"see @docs/note.txt",                                // relative in-root
-		"see @" + filepath.Join(root, "docs", "note.txt"),   // absolute in-root (resolves — must not hint)
-		"see @readme.md and ping @team about a@b.com",       // bare name + mention + email
-		"see @missing.txt",                                  // in-root miss without a path signal stays silent
-		"see @https://example.com/page and @user@host:port", // URL / host:port are not path signals
+		"see @docs/note.txt",                              // relative in-root resolves
+		"see @" + filepath.Join(root, "docs", "note.txt"), // absolute in-root resolves
+		"ping @team about a@b.com and @user@host:port",    // mention / email / host:port
+		"see @https://example.com/page and @http://x/y",   // URLs are not path shapes
+		"see @missing.txt",                                // bare-name miss without a separator stays silent
 	}
 	for _, line := range lines {
-		if hints := c.unresolvedPathRefHints(line); len(hints) != 0 {
-			t.Errorf("unresolvedPathRefHints(%q) = %v, want none", line, hints)
+		if notices := c.unresolvedPathRefNotices(line); len(notices) != 0 {
+			t.Errorf("unresolvedPathRefNotices(%q) = %+v, want none", line, notices)
 		}
 	}
 }
 
 // CLI/TUI (no workspace root) keep the classifyRef fallback semantics: no
-// hints, ever.
-func TestUnresolvedPathRefHintsDisabledWithoutWorkspaceRoot(t *testing.T) {
+// notices, ever.
+func TestUnresolvedPathRefNoticesDisabledWithoutWorkspaceRoot(t *testing.T) {
 	c := &Controller{}
-	if hints := c.unresolvedPathRefHints(`see @Q:\other\f.txt and @/etc/hosts`); len(hints) != 0 {
-		t.Fatalf("empty-root hints = %v, want none (CLI/TUI zero change)", hints)
+	if notices := c.unresolvedPathRefNotices(`see @Q:\other\f.txt and @/etc/hosts and @sub\missing.txt`); notices != nil {
+		t.Fatalf("empty-root notices = %+v, want none (CLI/TUI zero change)", notices)
 	}
 }
 
-// ResolveRefs itself stays hint-free: the inbox freeze path turns reference
+// ResolveRefs itself stays notice-free: the inbox freeze path turns reference
 // errors into a letter-level block reason, so a frozen letter carrying one
-// good ref plus one outside-path token must keep delivering exactly as
-// before, and a letter with only an outside token keeps its HasRefs silence.
+// good ref plus one bad path token must keep delivering exactly as before,
+// while an existing outside-root absolute path injects through the same
+// freeze (tl2214 resolution) with no errors.
 func TestResolveRefsStaysHintFreeForInboxFreeze(t *testing.T) {
 	root := t.TempDir()
+	outside := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("inside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "cross.txt"), []byte("cross-project body"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	c := &Controller{workspaceRoot: root}
 
-	block, errs := c.ResolveRefs(context.Background(), "see @a.txt and @Q:\\other\\f.txt")
+	line := "see @a.txt and @" + filepath.Join(outside, "cross.txt") + ` and @Q:\other\f.txt`
+	block, errs := c.ResolveRefs(context.Background(), line)
 	if len(errs) != 0 {
-		t.Fatalf("ResolveRefs errs = %v, want none (hints are turn-path only)", errs)
+		t.Fatalf("ResolveRefs errs = %v, want none (misses are turn-path only)", errs)
 	}
-	if !strings.Contains(block, "inside") {
-		t.Fatalf("good ref should still resolve, block = %q", block)
+	if !strings.Contains(block, "inside") || !strings.Contains(block, "cross-project body") {
+		t.Fatalf("refs should resolve, block = %q", block)
 	}
 
-	freezeBlock, _, freezeErrs := c.freezeInboxReferences(context.Background(), "see @a.txt and @Q:\\other\\f.txt", nil)
+	freezeBlock, _, freezeErrs := c.freezeInboxReferences(context.Background(), line, nil)
 	if len(freezeErrs) != 0 {
 		t.Fatalf("inbox freeze errs = %v, want none (letter must keep delivering)", freezeErrs)
 	}
-	if !strings.Contains(freezeBlock, "inside") {
-		t.Fatalf("inbox freeze block lost the good ref: %q", freezeBlock)
+	if !strings.Contains(freezeBlock, "inside") || !strings.Contains(freezeBlock, "cross-project body") {
+		t.Fatalf("inbox freeze block lost a resolved ref: %q", freezeBlock)
 	}
 
-	onlyCrossBlock, onlyCrossImages, onlyCrossErrs := c.freezeInboxReferences(context.Background(), `only @Q:\other\f.txt`, nil)
-	if onlyCrossBlock != "" || onlyCrossImages != nil || onlyCrossErrs != nil {
-		t.Fatalf("inbox freeze with only a cross token must stay silent: block=%q images=%v errs=%v", onlyCrossBlock, onlyCrossImages, onlyCrossErrs)
+	onlyMissBlock, onlyMissImages, onlyMissErrs := c.freezeInboxReferences(context.Background(), `only @Q:\other\f.txt`, nil)
+	if onlyMissBlock != "" || onlyMissImages != nil || onlyMissErrs != nil {
+		t.Fatalf("inbox freeze with only a miss token must stay notice-free: block=%q images=%v errs=%v", onlyMissBlock, onlyMissImages, onlyMissErrs)
 	}
 }

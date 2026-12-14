@@ -241,6 +241,17 @@ export function localizedNoticeText(text: string, code?: string, detail?: string
     const guidance = separator >= 0 ? text.slice(separator + 1) : text;
     return t("notice.unappliedSteer", { guidance });
   }
+  // tl2214: the two @path-miss classes interpolate the token from the backend
+  // text ("@<token> — …"), NOT from Detail — paths with literal spaces
+  // (C:\Program Files\…) would truncate under the key=value Detail parser.
+  // The token rides the full Text verbatim; shape drift falls through to the
+  // backend's English line so the token is never dropped from the copy.
+  if (code === "ref_path_unresolved" || code === "ref_path_not_found") {
+    const token = /^(@.+?) — /.exec(text)?.[1];
+    if (token) {
+      return t(code === "ref_path_unresolved" ? "notice.refPathUnresolved" : "notice.refPathNotFound", { token });
+    }
+  }
   // 任务 1010: the head-behind and materialization-lag notices carry their
   // readings as key=value pairs in the event Detail; without a Detail the
   // backend's English text falls through unchanged.

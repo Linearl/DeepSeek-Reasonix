@@ -250,6 +250,17 @@ const (
 	// the turn to settle and automatically escalated (L1→L2 force grace or
 	// L2→L3 force-abandon).
 	NoticeCodeStopEscalated = "stop_escalated"
+	// NoticeCodeRefPathUnresolved / NoticeCodeRefPathNotFound (tl2214): the two
+	// miss classes for a path-shaped @reference the resolver could not turn
+	// into content. "unresolved" = the reference itself could not be turned
+	// into a readable local location (UNC share, invalid path syntax,
+	// permission); "not_found" = the path form was fine but nothing exists
+	// there. Resolving absolute paths inject silently — these codes only ever
+	// carry a miss. Detail carries token=<@token>; the desktop localizes both
+	// by code (notice.refPathUnresolved / notice.refPathNotFound, en/zh/zh-TW)
+	// with the token interpolated.
+	NoticeCodeRefPathUnresolved = "ref_path_unresolved"
+	NoticeCodeRefPathNotFound   = "ref_path_not_found"
 )
 
 // 任务1079: high-frequency failure notices now carry an actionable next step

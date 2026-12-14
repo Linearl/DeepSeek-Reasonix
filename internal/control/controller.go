@@ -2908,11 +2908,13 @@ func (c *Controller) runRefTurnWithResolver(input, refLine, display string, reso
 }
 
 func (c *Controller) runRefTurnWithResolverSync(ctx context.Context, input, refLine, display, original string, resolve func(context.Context, string) (string, []string)) error {
-	// tl2208: merge the honest cross-project hints into the resolver errors so
-	// outside-root @tokens surface as a notice instead of failing silently.
-	block, errs := c.refTurnErrs(ctx, resolve, refLine)
-	for _, e := range errs {
-		c.notice(e)
+	// tl2214 (supersedes the tl2208 hint-only seam): resolver per-ref errors and
+	// the coded unresolved-path notices go out as ONE warn-level turn-err
+	// stream — warn level keeps them outside the desktop work-process fold,
+	// so a bad path is a visible turn error instead of a folded-away info row.
+	block, notices := c.refTurnEvents(ctx, resolve, refLine)
+	for _, n := range notices {
+		c.sink.Emit(n)
 	}
 	sent := input
 	if block != "" {
