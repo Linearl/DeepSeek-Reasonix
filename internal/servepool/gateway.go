@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"reasonix/internal/organization"
 )
 
 // Gateway is the single-entry HTTP surface in front of the serve pool.
@@ -348,7 +350,44 @@ func (g *Gateway) authorized(r *http.Request) bool {
 }
 
 func (g *Gateway) handleManifest(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, g.mgr.Projects())
+	projects := g.mgr.Projects()
+	// 20261214: resolve the shared organization roster into root → project-group
+	// title so remote clients see the same grouping the desktop sidebar does.
+	// (ManagerConfig.ProjectGroups is populated at construction and does not
+	// track later edits; organization.LoadFile() is the live source of truth.)
+	groupByRoot := loadProjectGroupTitles()
+	for i := range projects {
+		if title, ok := groupByRoot[projects[i].Root]; ok {
+			projects[i].Group = title
+		}
+	}
+	writeJSON(w, projects)
+}
+
+// loadProjectGroupTitles resolves the shared organization roster into a
+// project-root → project-group-title map (organization.ProjectGroup.Title).
+// Falls back to empty when the roster is missing or unreadable.
+func loadProjectGroupTitles() map[string]string {
+	out := map[string]string{}
+	f := organization.LoadFileCached()
+	// Project.ProjectGroup references ProjectGroup.ID; resolve ID → Title.
+	titleByGroupID := map[string]string{}
+	for _, g := range f.ProjectGroups {
+		titleByGroupID[g.ID] = g.Title
+	}
+	for _, p := range f.Projects {
+		if p.ProjectGroup == "" {
+			continue
+		}
+		if title, known := titleByGroupID[p.ProjectGroup]; known {
+			out[p.Root] = title
+		} else {
+			// Defensive: treat a dangling reference as the raw id (still a
+			// stable grouping key) rather than silently dropping it.
+			out[p.Root] = p.ProjectGroup
+		}
+	}
+	return out
 }
 
 func (g *Gateway) handleOpen(w http.ResponseWriter, r *http.Request) {

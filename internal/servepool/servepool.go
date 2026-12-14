@@ -92,6 +92,11 @@ type SessionEntry struct {
 	// readable lease metadata: free to attempt, with the OS file lock as the
 	// final arbiter.
 	HeldBy string `json:"heldBy,omitempty"`
+	// Group is the session-group title the desktop sidebar files this session
+	// under (organization.Group.Title), resolved from the topic's branch-meta
+	// TopicID. Empty means unfiled. (20261214: GC-facing parity with the desktop
+	// topic-group tree — same field as serve/sessions_http.go sessionListEntry.)
+	Group string `json:"group,omitempty"`
 }
 
 // ProjectState mirrors the manifest entry a remote client sees.
