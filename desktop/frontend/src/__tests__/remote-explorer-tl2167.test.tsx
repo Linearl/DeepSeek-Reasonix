@@ -105,6 +105,13 @@ async function installHarness(listResults: Array<RemoteDirEntry[] | string> = []
           };
         },
         DisconnectRemoteHost: async () => {},
+        // tl2188r5: the component fetches paged listings through this binding;
+        // wrap the same tape so existing list-tape assertions stay exact.
+        ListRemoteDirPage: async (hostId: string, path: string) => {
+          const entries = await (window.go.main.App as unknown as { ListRemoteDir(h: string, p: string): Promise<RemoteDirEntry[]> }).ListRemoteDir(hostId, path);
+          return { entries, done: true };
+        },
+        CloseRemoteDirListing: async () => {},
       } as Partial<AppBindings> as AppBindings,
     },
   };

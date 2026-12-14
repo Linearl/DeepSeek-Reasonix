@@ -82,10 +82,10 @@ const sftpProtocolVersion = 3
 // is wedged and the pager reports connection-lost so the caller can rebuild.
 const sftpWireTimeout = 30 * time.Second
 
-// errPagerClosed marks operations on an already-closed pager (handle
+// ErrPagerClosed marks operations on an already-closed pager (handle
 // released, session torn down). Callers treat it like any other dead handle:
 // drop the pager and restart the listing.
-var errPagerClosed = errors.New("sftpfs: directory pager closed")
+var ErrPagerClosed = errors.New("sftpfs: directory pager closed")
 
 // DirPager is a paged directory listing bound to its own SFTP subsystem
 // session. One pager lists ONE directory: OPENDIR happens lazily on the
@@ -171,7 +171,7 @@ func (p *DirPager) Next(ctx context.Context, max int) ([]Entry, bool, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.closed {
-		return nil, true, errPagerClosed
+		return nil, true, ErrPagerClosed
 	}
 	if p.eof {
 		out := p.takePending(max)
@@ -403,20 +403,29 @@ func (p *DirPager) readdirBatch(ctx context.Context, want int) (int, []Entry, bo
 	}
 	switch typ {
 	case fxpName:
-		gotID, rest, derr := readUint32(payload)
-		if derr != nil {
-			return 0, nil, false, fmt.Errorf("sftpfs: readdir reply: %w", derr)
+		gotID, rest, rerr := readUint32(payload)
+		if rerr != nil {
+			return 0, nil, false, fmt.Errorf("sftpfs: readdir reply: %w", rerr)
 		}
 		if gotID != id {
 			return 0, nil, false, fmt.Errorf("sftpfs: readdir reply id mismatch")
 		}
-		count, rest, derr := readUint32(rest)
-		if derr != nil {
-			return 0, nil, false, fmt.Errorf("sftpfs: readdir count: %w", derr)
+		count, rest, rerr := readUint32(rest)
+		if rerr != nil {
+			return 0, nil, false, fmt.Errorf("sftpfs: readdir count: %w", rerr)
 		}
 		var out []Entry
+		// name/attrs/err are loop-external on purpose: a `:=` inside the body
+		// would SHADOW rest (new scope per iteration) and re-parse entry #1
+		// count times (caught by TestDirPagerPagesMatchFullListing — all
+		// entries came back as the first name).
+		var (
+			name  []byte
+			attrs wireAttrs
+			derr  error
+		)
 		for i := uint32(0); i < count; i++ {
-			name, rest, derr := readSSHString(rest)
+			name, rest, derr = readSSHString(rest)
 			if derr != nil {
 				return len(out), out, false, fmt.Errorf("sftpfs: readdir name: %w", derr)
 			}
@@ -426,7 +435,7 @@ func (p *DirPager) readdirBatch(ctx context.Context, want int) (int, []Entry, bo
 			if derr != nil {
 				return len(out), out, false, fmt.Errorf("sftpfs: readdir longname: %w", derr)
 			}
-			attrs, rest, derr := readAttrs(rest)
+			attrs, rest, derr = readAttrs(rest)
 			if derr != nil {
 				return len(out), out, false, fmt.Errorf("sftpfs: readdir attrs: %w", derr)
 			}

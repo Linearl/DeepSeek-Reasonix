@@ -1163,7 +1163,9 @@ func (c *Client) recordStaleFailure() {
 }
 
 // recordStaleSuccess clears the streak and closes the breaker (any op that
-// completed through WithSFTP with fn == nil).
+// completed through WithSFTP with fn == nil). This is the ONLY reset path:
+// reconnects do not clear the streak because the NAS killer shape reconnects
+// successfully between kills (see installConn note).
 func (c *Client) recordStaleSuccess() {
 	c.mu.Lock()
 	changed := c.staleFailStreak != 0 || !c.breakerOpenUntil.IsZero()
@@ -1173,16 +1175,6 @@ func (c *Client) recordStaleSuccess() {
 	if changed {
 		c.logRemote(slog.LevelInfo, "remote: stale breaker closed (op recovered)")
 	}
-}
-
-// resetStaleBreaker clears breaker state when a NEW transport installs —
-// fresh transport is fresh evidence; the breaker measures the current
-// connection's behavior (installConn).
-func (c *Client) resetStaleBreaker() {
-	c.mu.Lock()
-	c.staleFailStreak = 0
-	c.breakerOpenUntil = time.Time{}
-	c.mu.Unlock()
 }
 
 func (c *Client) staleBreakerCooldownOrDefault() time.Duration {
@@ -1223,9 +1215,12 @@ func (c *Client) installConn(cl *ssh.Client, hops []*ssh.Client) {
 	// — retire them so the next DirPage starts a fresh listing on the new
 	// connection instead of replaying into dead handles.
 	c.closeAllPagers()
-	// tl2188r5 S2: fresh transport is fresh evidence — the stale breaker
-	// measures the CURRENT connection's behavior.
-	c.resetStaleBreaker()
+	// tl2188r5 S2 note: the stale breaker streak is deliberately NOT reset
+	// here. The NAS killer shape is "reconnect succeeds, then the fresh
+	// session dies again" — resetting on every successful reconnect would
+	// make three consecutive heal exhaustions unreachable and the breaker
+	// dead code in exactly the storm it exists for. Only a genuinely
+	// completed op (recordStaleSuccess) counts as recovery evidence.
 }
 
 func (c *Client) teardownConn() {
