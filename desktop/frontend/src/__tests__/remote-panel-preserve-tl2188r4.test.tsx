@@ -11,7 +11,6 @@
 //    re-listing succeeds.
 // ③ loadDir success clears the error and updates entries.
 
-import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 
 const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/", pretendToBeVisual: true });
