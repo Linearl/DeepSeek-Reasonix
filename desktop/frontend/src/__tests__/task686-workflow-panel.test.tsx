@@ -200,7 +200,7 @@ console.log("\ntask 686 workflow panel: DAG preview + event-driven lighting + dr
   // desktop 快照层：视图字段映射退役。
   const settingsApp = readFileSync(`${repoRoot}/desktop/settings_app.go`, "utf8");
   ok(!settingsApp.split("\n").some((l) => l.includes("ExperimentalWorkflowPanel")), "settings views no longer carry the field (tl1741)");
-  const settingsPrefs = readFileSync(`${repoRoot}/desktop/settings_preferences.go`, "utf8");
+  const settingsPrefs = readFileSync(`${repoRoot}/desktop/binds_settings.go`, "utf8");
   ok(!settingsPrefs.includes("func (a *App) SetExperimentalWorkflowPanel(enabled bool) error"), "App setter retired");
 
   // 前端链换代：bridge 契约/mock、types、谓词、布局（default+yaml）、pane 行全部摘除。
@@ -217,7 +217,9 @@ console.log("\ntask 686 workflow panel: DAG preview + event-driven lighting + dr
   // tl1741r2：成员行回归=无开关展示行（面板/模板常显——键退役面不回）。
   ok(layoutDefault.includes('id: "sessionTaskPanels"') && layoutDefault.includes('{ id: "workflowPanel", labelKey: "settings.workflowPanel", tier: "stable" }'), "built-in lab layout carries the workflowPanel display row again (tl1741r2)");
   const layoutYaml = read("src/lab/lab-layout.yaml");
-  ok(layoutYaml.includes("- id: workflowPanel") && layoutYaml.includes("onKeys: [experimentalSessionWall, experimentalCompletionSummary]"), "lab-layout.yaml mirrors the restored display row, retired keys stay out of onKeys (tl1741r2, 724 同构)");
+  // 782 视图布局合并卡后成员行无 onKeys（task704 同款注记：onKeys 只许引用
+  // labLightKeys 注册表 id，键退役面由成员行 setter 承载）——yaml 断言跟数据源走。
+  ok(layoutYaml.includes("- id: workflowPanel") && layoutYaml.includes("labelKey: settings.workflowPanel") && layoutYaml.includes("tier: stable"), "lab-layout.yaml mirrors the restored display row (tl1741r2, 724 同构；782 后成员行无 onKeys)");
   const labSection = read("src/components/ExperimentalLabSection.tsx");
   ok(labSection.includes('selected === "sessionTaskPanels"'), "lab section keeps the pane branch (sessionTaskPanels)");
   ok(labSection.includes('labLabel("workflowPanel"') && !labSection.includes("app.SetExperimentalWorkflowPanel("), "pane row is a display row again — no switch wiring (tl1741r2)");

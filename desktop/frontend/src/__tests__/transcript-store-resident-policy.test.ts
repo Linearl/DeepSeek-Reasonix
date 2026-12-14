@@ -212,9 +212,10 @@ async function threeLiveTabs(store: TranscriptStore): Promise<void> {
     "render table writes the key (no silent drop on save)");
   ok(read("internal/config/edit.go").includes("func (c *Config) SetExperimentalActiveTabResident"),
     "config setter exists");
-  ok(read("desktop/settings_app.go").includes('json:"experimentalActiveTabResident"'),
+  // tl2058/tl2065：视图结构迁 views.go、App setter 迁 binds_settings.go（rot154 批4）。
+  ok(read("desktop/internal/desktop/settingsview/views.go").includes('json:"experimentalActiveTabResident"'),
     "desktop view exposes the flag");
-  ok(read("desktop/settings_preferences.go").includes("func (a *App) SetExperimentalActiveTabResident"),
+  ok(read("desktop/binds_settings.go").includes("func (a *App) SetExperimentalActiveTabResident"),
     "wails setter exists");
 }
 

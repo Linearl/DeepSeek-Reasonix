@@ -155,6 +155,18 @@ async function renderComposer(props: Partial<Parameters<typeof Composer>[0]> = {
 }
 
 function mockApp(methods: Partial<AppBindings>) {
+  // tl2193 桥面路由：本套件 renderComposer 恒挂 tabId=tab-a，附件落盘走
+  // SavePastedFileForTab——助手层统一委托到同名 legacy stub，位点免逐个补名
+  // （rot154 批1 修存量红，根因 e289312f9d；tl1902 image-capability 同款修法）。
+  const routed: Record<string, unknown> = { ...methods } as Record<string, unknown>;
+  if (typeof methods.SavePastedFile === "function" && typeof (methods as Record<string, unknown>).SavePastedFileForTab !== "function") {
+    routed.SavePastedFileForTab = (_tabId: unknown, name: string, dataUrl: string) =>
+      (methods.SavePastedFile as (n: string, d: string) => Promise<string> | string)(name, dataUrl);
+  }
+  if (typeof methods.AttachDropped === "function" && typeof (methods as Record<string, unknown>).AttachDroppedForTab !== "function") {
+    routed.AttachDroppedForTab = (_tabId: unknown, path: string) =>
+      (methods.AttachDropped as (p: string) => Promise<unknown> | unknown)(path);
+  }
   window.go = {
     main: {
       App: {
@@ -162,7 +174,7 @@ function mockApp(methods: Partial<AppBindings>) {
         Models: async () => [],
         ModelsForTab: async () => [],
         SlashArgs: async () => ({ items: [], from: 0 }),
-        ...methods,
+        ...routed,
       } as Partial<AppBindings> as AppBindings,
     },
   };

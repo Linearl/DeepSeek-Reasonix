@@ -37,8 +37,10 @@ const panel = [
 const view = read(frontendRoot, "src/lib/settingsViewTypes.ts");
 const types = read(frontendRoot, "src/lib/types.ts");
 const bridge = read(frontendRoot, "src/lib/bridge.ts");
-const settingsApp = read(repoRoot, "desktop/settings_app.go");
-const outputStyleApp = read(repoRoot, "desktop/output_style_app.go");
+// tl2065 大收拢：settingsview 视图结构迁 internal/desktop/settingsview/views.go，
+// App 方法迁 binds_settings.go——钉改并集读（rot154 批2，crash-jank 并集查先例）。
+const settingsViewGo = read(repoRoot, "desktop/internal/desktop/settingsview/views.go");
+const outputStyleApp = read(repoRoot, "desktop/output_style_app.go") + read(repoRoot, "desktop/binds_settings.go");
 const edit = read(repoRoot, "internal/config/edit.go");
 const render = read(repoRoot, "internal/config/render.go");
 
@@ -107,12 +109,13 @@ ok(
   "bridge declares ListOutputStyles",
 );
 ok(
-  bridge.includes("async ListOutputStyles()"),
+  // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1，根因 0e58fa6818）。
+  read(frontendRoot, "src/lib/bridgeBrowserMock.ts").includes("async ListOutputStyles()"),
   "browser mock stubs ListOutputStyles",
 );
 ok(
-  settingsApp.includes('json:"experimentalOutputStyleUI"') &&
-    settingsApp.includes('json:"outputStyle"'),
+  settingsViewGo.includes('json:"experimentalOutputStyleUI"') &&
+    settingsViewGo.includes('json:"outputStyle"'),
   "backend views carry experimentalOutputStyleUI + outputStyle",
 );
 ok(
@@ -175,7 +178,8 @@ ok(
   "bridge declares GetOutputStylesDir",
 );
 ok(
-  bridge.includes("async GetOutputStylesDir()"),
+  // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1）。
+  read(frontendRoot, "src/lib/bridgeBrowserMock.ts").includes("async GetOutputStylesDir()"),
   "browser mock stubs GetOutputStylesDir",
 );
 ok(

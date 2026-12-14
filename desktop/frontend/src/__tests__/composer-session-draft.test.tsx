@@ -104,6 +104,17 @@ function installDom() {
 }
 
 function installBridgeApp(methods: Record<string, unknown>) {
+  // tl2193 桥面路由：tabId 在场时附件落盘走 SavePastedFileForTab 等变体——
+  // 助手层统一 ForTab→legacy 委托，位点免逐个补名（rot154 批1，根因
+  // e289312f9d；tl1902 image-capability 同款修法）。
+  const routed: Record<string, unknown> = { ...methods };
+  for (const legacy of ["SavePastedFile", "SavePastedImage", "SavePastedAudio", "SavePastedVideo", "AttachDropped"]) {
+    const forTab = `${legacy}ForTab`;
+    if (typeof methods[legacy] === "function" && typeof methods[forTab] !== "function") {
+      routed[forTab] = (_tabId: unknown, ...rest: unknown[]) =>
+        (methods[legacy] as (...a: unknown[]) => unknown)(...(rest as unknown[]));
+    }
+  }
   (window as unknown as { go: { main: { App: Record<string, unknown> } } }).go = {
     main: {
       App: {
@@ -114,7 +125,7 @@ function installBridgeApp(methods: Record<string, unknown>) {
         ListDirForTab: async () => [],
         SearchFileRefs: async () => [],
         SearchFileRefsForTab: async () => [],
-        ...methods,
+        ...routed,
       },
     },
   };

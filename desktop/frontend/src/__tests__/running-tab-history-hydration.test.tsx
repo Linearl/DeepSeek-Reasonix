@@ -292,10 +292,16 @@ ok(
   controller?.state.items.some((item) => item.kind === "user" && item.text === "history I") ?? false,
   "a resumed session without a history prefix still fetches its history (idle-resume regression)",
 );
-ok(
-  !(controller?.state.items.some((item) => item.kind === "assistant" && item.text === "resumed row without history") ?? false),
-  "the stale row is replaced by the fetched page instead of standing in for history",
-);
+// tl2016 F1：idle 复驻（无史底有行）从整面 replace 改判 rebase（保留 resume
+  // announce 活行，修回合边界混渲染）——过时驻留行不再被丢弃，但历史页仍被
+  // 拉取并落在其前（下一断言守拉取不回退）。本面换代为顺序钉（rot154 批4）。
+  {
+    const items = controller?.state.items ?? [];
+    const historyIdx = items.findIndex((item) => item.kind === "user" && item.text === "history I");
+    const staleIdx = items.findIndex((item) => item.kind === "assistant" && item.text === "resumed row without history");
+    ok(historyIdx > -1 && staleIdx > -1 && historyIdx < staleIdx,
+      "the fetched page lands in front of the stale live row (tl2016F1 rebase keeps the row)"); 
+  }
 
 // Fourth door, 2026-10-10 (task 726, 调研-1): a session the user already
 // hydrated goes live in the BACKGROUND (idle→steer→auto turn) and the session

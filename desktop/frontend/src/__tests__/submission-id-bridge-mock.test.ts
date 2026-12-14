@@ -21,6 +21,10 @@ console.log("\nsubmission id browser mock contract");
 const events: WireEvent[] = [];
 const off = onEvent((event) => events.push(event));
 const submit = app.SubmitToTabWithID("mock-correlation-tab", "mock correlation turn", "opaque-correlation");
+// tl2116 把 dev mock 拆为按需懒加载 chunk（0e58fa6818）——bridge 侧首次调用要先
+// 等 chunk 解析完成才落到 mock 并发事件，单个 setTimeout(0) 的 await 窗不再覆盖；
+// await submit 落定后再断言（rot154 批1，断言语义不减）。
+await submit;
 await new Promise((resolve) => setTimeout(resolve, 0));
 
 const started = events.find((event) => event.kind === "turn_started");

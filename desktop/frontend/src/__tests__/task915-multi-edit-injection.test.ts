@@ -65,10 +65,12 @@ console.log("\ntask 915 multi_edit injection (extras channel + panel-layer defau
 
 // ③ desktop views.
 {
-  const app = readRepo("desktop/settings_app.go");
+  // tl2065 大收拢：双 settings 视图结构迁 internal/desktop/settingsview/views.go，
+  // readback 赋值留 settings_app.go——双视图守面不变（rot154 批2）。
+  const app = readRepo("desktop/internal/desktop/settingsview/views.go");
   const occurrences = app.split("ExperimentalToolOptimizations *bool `json:\"experimentalToolOptimizations\"`").length - 1;
   ok(occurrences === 2, `both settings views carry the *bool field (found ${occurrences})`);
-  ok(app.includes("view.ExperimentalToolOptimizations = cfg.Agent.ExperimentalToolOptimizations"), "Settings() readback passes the pointer through");
+  ok(readRepo("desktop/settings_app.go").includes("view.ExperimentalToolOptimizations = cfg.Agent.ExperimentalToolOptimizations"), "Settings() readback passes the pointer through");
 }
 
 // ④ frontend default-on display + first-load write.

@@ -10,8 +10,12 @@ const panelCss = readFileSync(resolve(testDir, "../components/SessionEventsPanel
 const settings = readFileSync(resolve(testDir, "../components/SettingsPanel.tsx"), "utf8");
 const bridge = readFileSync(resolve(testDir, "../lib/bridge.ts"), "utf8");
 const viewTypes = readFileSync(resolve(testDir, "../lib/settingsViewTypes.ts"), "utf8");
-const backend = readFileSync(resolve(testDir, "../../../session_events_app.go"), "utf8");
-const prefs = readFileSync(resolve(testDir, "../../../settings_preferences.go"), "utf8");
+// tl2065 大收拢：session events App 方法迁 binds_session.go（rot154 批2）。
+// tl2065 大收拢：session events App 方法迁 binds_session.go，repair 轮次内核
+// 迁 internal/desktop/session/session_events_wire.go——并集读（rot154 批2）。
+const backend = readFileSync(resolve(testDir, "../../../binds_session.go"), "utf8") +
+  readFileSync(resolve(testDir, "../../../internal/desktop/session/session_events_wire.go"), "utf8");
+const prefs = readFileSync(resolve(testDir, "../../../binds_settings.go"), "utf8");
 const appGo = readFileSync(resolve(testDir, "../../../app_lifecycle.go"), "utf8");
 const gateEvents = readFileSync(resolve(testDir, "../../../../internal/agent/session_events.go"), "utf8");
 const rotationConfig = readFileSync(resolve(testDir, "../../../../internal/config/events_rotation.go"), "utf8");
@@ -87,7 +91,8 @@ const bridgeMethods = [
 ok(bridgeMethods.every((m) => bridge.includes(m)), "AppBindings declares all five task-333 methods");
 ok(bridge.includes("export interface SessionEventsInventoryView") && bridge.includes("export interface SessionEventsCompactResult"), "Inventory/result views are exported for the panel");
 ok(
-  bridge.includes("async SetEventsAutoRotation(mode: string) { settings.eventsAutoRotation = mode; }"),
+  // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1）。
+  readFileSync(resolve(testDir, "../lib/bridgeBrowserMock.ts"), "utf8").includes("async SetEventsAutoRotation(mode: string) { settings.eventsAutoRotation = mode; }"),
   "Mock writes the mode back to the shared settings view",
 );
 

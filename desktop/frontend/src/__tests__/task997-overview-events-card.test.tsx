@@ -79,7 +79,8 @@ mainApp.PerfTimeSeries = async () => {
   };
 };
 let tabEventsCalls = 0;
-let currentBytes = 154_800_000; // ≈147.6 MB
+// tl1925 内存单位收口 formatBytes：≥100 档取整——154.8MB ≈ 148 MB（rot154 批4 needle 随件）。
+let currentBytes = 154_800_000; // ≈148 MB (tl1925 formatBytes)
 mainApp.TabSessionEventsSize = async () => {
   tabEventsCalls += 1;
   return currentBytes;
@@ -118,14 +119,14 @@ eq(rows.length, 2, "card renders exactly two data rows");
 eq(rows[0]?.querySelector("span")?.textContent ?? "", "全部对话 events", "row 1 label = 全部对话 events");
 eq(rows[0]?.querySelector("strong")?.textContent ?? "", "1.4 GB", "row 1 value = total eventsMb in GB (one decimal)");
 eq(rows[1]?.querySelector("span")?.textContent ?? "", "当前对话 events", "row 2 label = 当前对话 events");
-eq(rows[1]?.querySelector("strong")?.textContent ?? "", "147.6 MB", "row 2 value = tab log bytes converted to MB");
+eq(rows[1]?.querySelector("strong")?.textContent ?? "", "148 MB", "row 2 value = tab log bytes converted to MB");
 eq(perfSeriesCalls, 1, "one PerfTimeSeries call per load (no polling)");
 eq(tabEventsCalls, 1, "one TabSessionEventsSize call per load (single stat, no walk)");
 
 // --- 3. refreshKey bump: both sources re-fetch (保存换态) ----------------------
 
 totalMb = 1430.0;
-currentBytes = 160_000_000; // ≈152.6 MB
+currentBytes = 160_000_000; // ≈153 MB (tl1925 formatBytes)
 await act(async () => {
   root.render(
     <LocaleProvider>
@@ -138,7 +139,7 @@ eq(perfSeriesCalls, 2, "refreshKey bump re-fetches the total reading");
 eq(tabEventsCalls, 2, "refreshKey bump re-fetches the current-session reading (随保存更新)");
 const rowsAfter = document.querySelectorAll('[data-testid="context-events-size"] .context-panel__events-size-row strong');
 eq(rowsAfter[0]?.textContent ?? "", "1.4 GB", "total row reflects the fresh sample");
-eq(rowsAfter[1]?.textContent ?? "", "152.6 MB", "current row reflects the fresh stat");
+eq(rowsAfter[1]?.textContent ?? "", "153 MB", "current row reflects the fresh stat");
 
 // --- 4. tab switch: current-session source re-stats ---------------------------
 

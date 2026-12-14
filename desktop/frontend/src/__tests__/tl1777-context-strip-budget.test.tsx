@@ -146,13 +146,23 @@ function installDom() {
 // ——即用户口径「图片加载完成」的真实异步事件面）。与 composer-image-capability
 // 套件同一 stub 形态。
 function installBridgeApp(methods: Record<string, unknown>) {
+  // tl2193 桥面路由：tabId 在场时附件落盘/预览走 ForTab 变体——助手层统一
+  // ForTab→legacy 委托（rot154 批1，根因 e289312f9d；image-capability 同款）。
+  const routed: Record<string, unknown> = { ...methods };
+  for (const legacy of ["SavePastedImage", "SavePastedFile", "AttachmentDataURL", "SavePastedAudio", "SavePastedVideo"]) {
+    const forTab = `${legacy}ForTab`;
+    if (typeof methods[legacy] === "function" && typeof methods[forTab] !== "function") {
+      routed[forTab] = (_tabId: unknown, ...rest: unknown[]) =>
+        (methods[legacy] as (...a: unknown[]) => unknown)(...(rest as unknown[]));
+    }
+  }
   (window as unknown as { go: { main: { App: Record<string, unknown> } } }).go = {
     main: {
       App: {
         Commands: async () => [],
         Models: async () => [],
         ModelsForTab: async () => [],
-        ...methods,
+        ...routed,
       },
       Directory: {
         ListAddressableSessions: async () => [],

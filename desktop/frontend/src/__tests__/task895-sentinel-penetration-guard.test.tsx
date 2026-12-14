@@ -44,7 +44,7 @@ const yamlText = read("src/lab/lab-layout.yaml");
 const goSettingsApp = readRepo("desktop/settings_app.go");
 const goSettingsViewProjection = readRepo("desktop/internal/desktop/settingsview/projection.go");
 const goSettingsViewViews = readRepo("desktop/internal/desktop/settingsview/views.go");
-const goPreferences = readRepo("desktop/settings_preferences.go");
+const goPreferences = readRepo("desktop/binds_settings.go");
 const goConfig = readRepo("internal/config/config.go");
 const goEdit = readRepo("internal/config/edit.go");
 const goRender = readRepo("internal/config/render.go");
@@ -131,7 +131,8 @@ for (const [name, src] of [["settingsViewTypes", viewTypes], ["types/DesktopStar
 // ④ 桥接声明 + mock。
 ok(bridge.includes("SetSentinelPenetrationGuard(enabled: boolean): Promise<void>;"),
   "bridge declares SetSentinelPenetrationGuard");
-ok((bridge.match(/async SetSentinelPenetrationGuard\(\) \{\}/g) ?? []).length === 1,
+// tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1）。
+ok((read("src/lib/bridgeBrowserMock.ts").match(/async SetSentinelPenetrationGuard\(\) \{\}/g) ?? []).length === 1,
   "bridge mock covers SetSentinelPenetrationGuard exactly once");
 
 // ⑤ 三语 i18n。

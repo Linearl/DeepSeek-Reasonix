@@ -265,20 +265,25 @@ function renameDraftProblemActive(): boolean {
   const serviceGo = readRepo("internal/workflow/template_service.go");
   ok(serviceGo.includes("func (s *Service) DeleteTemplate(name string) error") && serviceGo.includes("func (s *Service) RenameTemplate(oldName, newName string) error"),
     "Go service carries the gated write faces");
-  const bridgeGo = readRepo("desktop/workflow_templates_app.go");
+  // tl2065 大收拢：App 方法迁 binds_workflow.go——并集读（rot154 批4）。
+  const bridgeGo = readRepo("desktop/workflow_templates_app.go") + readRepo("desktop/binds_workflow.go");
   ok(bridgeGo.includes("func (a *App) WorkflowTemplateDelete(name string) error") && bridgeGo.includes("func (a *App) WorkflowTemplateRename(name, newName string) error"),
     "desktop template bridges exist for delete/rename");
   const bridge = read("src/lib/bridge.ts");
-  ok(bridge.includes("WorkflowTemplateDelete(name: string): Promise<void>;") && bridge.includes("async WorkflowTemplateDelete() {") &&
-    bridge.includes("WorkflowTemplateRename(name: string, newName: string): Promise<void>;") && bridge.includes("async WorkflowTemplateRename() {"),
+  ok(bridge.includes("WorkflowTemplateDelete(name: string): Promise<void>;") &&
+     bridge.includes("WorkflowTemplateRename(name: string, newName: string): Promise<void>;") &&
+     // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批4）。
+     read("src/lib/bridgeBrowserMock.ts").includes("async WorkflowTemplateDelete() {") &&
+     read("src/lib/bridgeBrowserMock.ts").includes("async WorkflowTemplateRename() {"),
     "bridge declarations + honest preview-build mocks");
-  const commands = readRepo("desktop/commands_app.go");
+  // tl2065 大收拢：slash 注册/补全迁 binds_app.go——并集读（rot154 批4）。
+  const commands = readRepo("desktop/commands_app.go") + readRepo("desktop/binds_app.go");
+  const slashArgs = readRepo("desktop/slash_args.go") + readRepo("desktop/binds_app.go");
   ok(commands.includes('{Name: "workflow", Description: i18n.M.CmdWorkflow, Hint: "<name>", Kind: "builtin", Group: "actions"}'),
     "/workflow is registered in the composer's slash menu");
   const slash = readRepo("internal/control/slash.go");
   ok(slash.split('case "/workflow":').length >= 3 && slash.includes("func workflowArgItems(prior []string, d ArgData) []SlashItem {") && slash.includes("WorkflowNames []string"),
     "control completes /workflow args and handles the submission");
-  const slashArgs = readRepo("desktop/slash_args.go");
   ok(slashArgs.includes('fields[0] == "/workflow"') && slashArgs.includes("data.WorkflowNames"),
     "desktop fills the definition names for /workflow completion (lazy per command)");
   const workflowSlash = readRepo("internal/control/workflow_slash.go");

@@ -191,9 +191,12 @@ ok(
 // bash 详情打开时同样需要抬宽判据（否则分屏列表列固定 200px + rail 246px
 // 会把详情挤死）。判据扩为 selected || bashDetail——上报机制本体不变（详情
 // 打开才上报；文件面板 wide 上报仍不置位），故原钉语义保持、仅随实现更新。
+// tl2053 B1 详情恒开（detailEnabled prop 退役）——上报判据换代为
+  // Boolean(selected) || Boolean(bashDetail)（rot154 批4；上报机制本体不变：
+  // 详情打开才上报，文件面板 wide 上报仍不置位）。
 ok(
-  panelSource.includes("setSubagentsDetailWideActive(detailEnabled && (Boolean(selected) || Boolean(bashDetail)))"),
-  "SubagentsDockPanel: 详情打开上报来源标识（子代理/bash 详情同据；文件面板上报不置位；tl1548 扩 bash 同据）",
+  panelSource.includes("setSubagentsDetailWideActive(Boolean(selected) || Boolean(bashDetail))"),
+  "SubagentsDockPanel: 详情打开上报来源标识（子代理/bash 详情同据；文件面板上报不置位；tl2053B1 恒开换代）",
 );
 ok(
   panelSource.includes("setSubagentsDetailWideActive(false)"),

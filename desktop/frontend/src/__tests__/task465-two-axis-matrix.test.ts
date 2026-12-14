@@ -176,9 +176,12 @@ const notices = readFileSync(resolve(testDir, "../lib/controllerNotices.ts"), "u
 assert.ok(notices.includes('autopilot_assumed_yolo: "notice.autopilotAssumedYolo"'), "notice 码必须按 code 本地化");
 
 // ── 7. Go 侧锚：desktopTabEntry 列 + 恢复 OR + 档位自动满足 + 留痕日志字段。
-const entrySrc = readFileSync(resolve(wtRoot, "desktop/tabs_persistence_types.go"), "utf8");
+// tl2065 大收拢：desktopTabEntry 结构体迁 internal/desktop/tabcore（别名
+// tabcore_shims.go），builder 留 tabs_persistence_types.go——并集读（rot154 批2）。
+const entrySrc = readFileSync(resolve(wtRoot, "desktop/tabs_persistence_types.go"), "utf8") +
+  readFileSync(resolve(wtRoot, "desktop/internal/desktop/tabcore/types.go"), "utf8");
 assert.match(entrySrc, /Autopilot bool\s+`json:"autopilot,omitempty"`/, "X4 断点 C：desktopTabEntry 补 autopilot 列");
-assert.match(entrySrc, /Autopilot:\s+tab\.autopilot/, "持久化写入裸旗");
+assert.match(entrySrc, /Autopilot:\s+tab\.Autopilot/, "持久化写入裸旗");
 const appTabsSrc = readFileSync(resolve(wtRoot, "desktop/app_tabs.go"), "utf8");
 const appModesSrc = readFileSync(resolve(wtRoot, "desktop/app_modes.go"), "utf8");
 assert.match(appTabsSrc, /sidecarAutopilot := tabSessionAutopilot\([\s\S]*?entry\.Autopilot \|\| sidecarAutopilot/, "恢复路径双源（entry 列 + goal sidecar）");

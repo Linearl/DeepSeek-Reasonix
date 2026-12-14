@@ -49,7 +49,7 @@ test("tl2038: the Global context menu wires the whole-library batch entry withou
 test("tl2038: the bridge contract covers the global binding with a dev-mock stub", () => {
   const source = readFileSync(resolve(here, "../lib/bridge.ts"), "utf8");
   assert.match(source, /CompactColdSessionsGlobal\(\): Promise<void>;/, "AppBindings declaration missing");
-  assert.match(source, /async CompactColdSessionsGlobal\(\) \{\}/, "dev-mock stub missing");
+  assert.match(readFileSync(resolve(here, "../lib/bridgeBrowserMock.ts"), "utf8"), /* tl2116 mock 拆分（rot154 批4） */ /async CompactColdSessionsGlobal\(\) \{\}/, "dev-mock stub missing");
 });
 
 test("tl2038: the generated wails bindings carry the global entry (three-way signature agreement)", () => {

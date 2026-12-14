@@ -83,7 +83,9 @@ console.log("\n任务 517 安全 / 成本控制 合并开关");
     ["settings.loopStreakNote", "settings.loopStreakNoteHint"],
     ["settings.eventWaitRecheck", "settings.eventWaitRecheckHint"],
   ] as const) {
-    ok(card.includes(`label={t("${label}")}`), `member row ${label} present`);
+    // tl2039 成员行升级为 labLabel 行级徽章形态（recommended 档）——label 断言
+    // 跟实现走，守面意图不变（成员行在场+自带 hint）（rot154 批2）。
+    ok(card.includes(`label={labLabel("${label.replace("settings.", "")}", t("${label}"))}`), `member row ${label} present`);
     ok(card.includes(`t("${hint}")`), `member row ${label} keeps its own hint`);
   }
   // 任务 722 点6 + tl1816：子开关读显式值（nil 兜底=false=退役总开关默认），
@@ -124,10 +126,12 @@ for (const gone of ["SetExperimentalAutonomousIdleTerminate", "SetExperimentalLo
   ok(!bridge.includes(gone), `bridge drops ${gone}`);
 }
 
-// ① tier register: safetyCostControl in, the three member ids out.
-ok(tiers.includes('safetyCostControl: "optional"'), "tier register carries safetyCostControl as optional");
-for (const gone of ['"autonomousIdleTerminate"', '"loopStreakNote"', '"eventWaitRecheck"']) {
-  ok(!tiers.includes(gone), `tier register drops ${gone}`);
+// ① tier register（tl1569 第4轮 + tl2039 用户拍板后的现状换代，rot154 批2）：
+//    主键挂已退役档（tl1816 已移除总开关）；三个成员键以推荐档入表（tl2039
+//    成员行级徽章），键级合并守面意图不变——卡仍由成员聚合承载。
+ok(tiers.includes('safetyCostControl: "retired"'), "tier register carries safetyCostControl as retired (tl1569 master-key retirement)");
+for (const member of ["autonomousIdleTerminate", "loopStreakNote", "eventWaitRecheck"]) {
+  ok(tiers.includes(`${member}: "recommended"`), `tier register carries member ${member} at recommended (tl2039)`);
 }
 ok(!/autonomousRunGuard\s*:/.test(tiers), "rail members map has no autonomousRunGuard entry (safetyCostControl badges itself)");
 

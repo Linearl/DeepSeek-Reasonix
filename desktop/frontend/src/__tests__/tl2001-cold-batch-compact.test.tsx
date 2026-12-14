@@ -105,11 +105,12 @@ test("tl2036 R4: the cold-batch advanced fold is not gated on an armed compact m
 test("tl2001: the bridge contract covers the three new bindings with dev-mock stubs", () => {
   const source = readFileSync(resolve(here, "../lib/bridge.ts"), "utf8");
   for (const method of ["SetColdBatchCompactIdleHours", "SetColdBatchCompactMinBytes", "CompactColdSessionsForProject"]) {
+  // tl2116 mock 拆分：dev-mock stub 断言改读 bridgeBrowserMock.ts（rot154 批4）。
     assert.match(source, new RegExp(`${method}\\(`), `AppBindings declaration missing: ${method}`);
   }
-  assert.match(source, /async SetColdBatchCompactIdleHours\(\) \{\}/, "dev-mock stub missing: SetColdBatchCompactIdleHours");
-  assert.match(source, /async SetColdBatchCompactMinBytes\(\) \{\}/, "dev-mock stub missing: SetColdBatchCompactMinBytes");
-  assert.match(source, /async CompactColdSessionsForProject\(\) \{\}/, "dev-mock stub missing: CompactColdSessionsForProject");
+  assert.match(readFileSync(resolve(here, "../lib/bridgeBrowserMock.ts"), "utf8"), /* tl2116 mock 拆分（rot154 批4） */ /async SetColdBatchCompactIdleHours\(\) \{\}/, "dev-mock stub missing: SetColdBatchCompactIdleHours");
+  assert.match(readFileSync(resolve(here, "../lib/bridgeBrowserMock.ts"), "utf8"), /* tl2116 mock 拆分（rot154 批4） */ /async SetColdBatchCompactMinBytes\(\) \{\}/, "dev-mock stub missing: SetColdBatchCompactMinBytes");
+  assert.match(readFileSync(resolve(here, "../lib/bridgeBrowserMock.ts"), "utf8"), /* tl2116 mock 拆分（rot154 批4） */ /async CompactColdSessionsForProject\(\) \{\}/, "dev-mock stub missing: CompactColdSessionsForProject");
   // 事件封装：real shell 走 EventsOn("coldBatchCompact:done")，mock 返回 no-op。
   assert.match(source, /EventsOn\("coldBatchCompact:done"/, "done event channel missing");
 });

@@ -34,7 +34,6 @@ const read = (p: string) => readFileSync(resolve(srcRoot, p), "utf8");
 const layoutLib = read("lib/desktopLayoutStyle.ts");
 const adapter = read("app-runtime/desktopPreferencesAdapter.ts");
 const picker = read("components/SettingsPanel.tsx");
-const bridge = read("lib/bridge.ts");
 const goConfig = readFileSync(resolve(repoRoot, "internal/config/config.go"), "utf8");
 const goEdit = readFileSync(resolve(repoRoot, "internal/config/edit.go"), "utf8");
 const goPricing = readFileSync(resolve(repoRoot, "internal/config/pricing.go"), "utf8");
@@ -52,7 +51,9 @@ console.log("\ntl1450 layout retirement (three layouts -> two)");
   ok(picker.includes('(["workbench", "classic"] as const)'), "the settings picker offers exactly workbench, classic");
   ok(!/["']creation["']/.test(picker.split("desktopLayoutStyleLabel")[0].split("tl1450")[1] ?? "") ||
     !picker.includes('"creation"'), "the settings picker carries no creation literal");
-  ok(/"classic" \| "workbench"/.test(bridge) && !browserMockAcceptsCreation(bridge),
+  // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1，根因 0e58fa6818）。
+  const bridgeMock = read("lib/bridgeBrowserMock.ts");
+  ok(/"classic" \| "workbench"/.test(bridgeMock) && !browserMockAcceptsCreation(bridgeMock),
     "the browser mock reads only classic|workbench");
 }
 
@@ -135,8 +136,12 @@ function browserMockAcceptsCreation(source: string): boolean {
     "compat 4a: the frontend normalizer still accepts classic");
   ok(existsSync(resolve(srcRoot, "styles/mode-classic.css")),
     "compat 4b: mode-classic.css stays present");
-  ok(layoutLib.includes('if (mode === "classic")') &&
-    layoutLib.includes('import("../components/AppChrome")'),
+  // tl2115 懒拆：classic chrome 预取改为 desktopLayoutStyle 注入缝
+  // （prefetchClassicChunks 回调）+ main.tsx 接线 lazy chunk——钉跟实现走，
+  // 守面意图不变（classic 模式仍预取 AppChrome chunk）（rot154 批2）。
+  ok(layoutLib.includes('mode === "classic"') && layoutLib.includes("prefetchClassicChunks") &&
+    read("main.tsx").includes("prefetchClassicChunks") &&
+    read("main.tsx").includes('import("./components/AppChrome")'),
     "compat 4c: the classic chrome chunk stays prefetched for classic users");
   const appSource = read("App.tsx");
   ok(appSource.includes('!sidebarWorkbench ? "app--classic"'), "compat 4d: App still renders app--classic for classic users");

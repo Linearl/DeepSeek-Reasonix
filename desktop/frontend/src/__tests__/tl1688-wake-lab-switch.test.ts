@@ -27,9 +27,12 @@ test("tl1688: config setter 写盘且默认关不变", () => {
 });
 
 test("tl1688: desktop 桥方法与快照字段就位", () => {
-  const desktop = readFileSync(resolve(REPO, "desktop/settings_preferences.go"), "utf8");
+  const desktop = readFileSync(resolve(REPO, "desktop/binds_settings.go"), "utf8");
   assert.match(desktop, /func \(a \*App\) SetBackgroundJobWakeIdleSession\(enabled bool\) error/, "缺 desktop 桥方法");
-  const snap = readFileSync(resolve(REPO, "desktop/settings_app.go"), "utf8");
+  // tl2058/tl2065：视图结构迁 internal/desktop/settingsview/views.go，装配留
+  // settings_app.go——并集读（rot154 批4）。
+  const snap = readFileSync(resolve(REPO, "desktop/settings_app.go"), "utf8") +
+    readFileSync(resolve(REPO, "desktop/internal/desktop/settingsview/views.go"), "utf8");
   assert.match(snap, /BackgroundJobWakeIdleSession bool `json:"backgroundJobWakeIdleSession"`/, "缺快照字段");
   assert.match(snap, /BackgroundJobWakeIdleSession: cfg\.BackgroundJobWakeIdleSession\(\)/, "快照未读配置");
 });
@@ -47,7 +50,8 @@ test("tl1688: 前端开关在「智能自动化」组内且走 config 桥", () =
 test("tl1688: bridge 类型与 mock 齐备", () => {
   const bridge = read("../lib/bridge.ts");
   assert.match(bridge, /SetBackgroundJobWakeIdleSession\(enabled: boolean\): Promise<void>/, "缺桥类型声明");
-  assert.match(bridge, /async SetBackgroundJobWakeIdleSession\(\) \{\}/, "缺 mock 实现");
+  // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批4）。
+  assert.match(read("../lib/bridgeBrowserMock.ts"), /async SetBackgroundJobWakeIdleSession\(\) \{\}/, "缺 mock 实现");
   const types = read("../lib/types.ts");
   assert.match(types, /backgroundJobWakeIdleSession\?: boolean/, "缺快照类型字段");
 });

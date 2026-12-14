@@ -295,11 +295,14 @@ function teardown(): void {
   ok(panel.includes('chimeLocalAssetsEnabled() ? UPDATE_CHIME_TUNES : ["nokia"] as const'), "panel: public builds list Nokia only");
 
   const appTsx = read("../App.tsx");
-  ok(appTsx.includes("playUpdateChime({ tune: normalizeUpdateChimeTune(view.updateChimeTune) })"), "App: startup gate passes the configured tune through");
+  // tl1953 起启动 chime 经 sound.* 调用（App.tsx:1012）——needle 随件换代
+  // （rot154 批4；守面意图=启动门把已配 tune 传进 playUpdateChime）。
+  ok(appTsx.includes("sound.playUpdateChime({ tune: sound.normalizeUpdateChimeTune(view.updateChimeTune) })"), "App: startup gate passes the configured tune through");
 
   const bridge = read("../lib/bridge.ts");
   ok(bridge.includes("SetUpdateChimeTune(tune: string): Promise<void>;"), "bridge: interface carries SetUpdateChimeTune");
-  ok(bridge.includes("async SetUpdateChimeTune() {}"), "bridge: mock carries SetUpdateChimeTune");
+  // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批4）。
+  ok(read("../lib/bridgeBrowserMock.ts").includes("async SetUpdateChimeTune() {}"), "bridge: mock carries SetUpdateChimeTune");
 
   const viewTypes = read("../lib/settingsViewTypes.ts");
   ok(viewTypes.includes("updateChimeTune?: string;"), "SettingsView carries updateChimeTune");
@@ -310,12 +313,17 @@ function teardown(): void {
   ok(config.includes('toml:"update_chime_tune"'), "config: update_chime_tune persisted");
   const edit = read("../../../../internal/config/edit.go");
   ok(edit.includes("func (c *Config) SetUpdateChimeTune"), "config: tune setter exists");
-  const prefs = read("../../../settings_preferences.go");
+  const prefs = read("../../../binds_settings.go");
+  // tl2058/tl2065：双 settings 视图结构迁 internal/desktop/settingsview/views.go
+  // ——双视图计数并集读（rot154 批4；81/123 守面不变）。
   ok(prefs.includes("func (a *App) SetUpdateChimeTune"), "App: tune setter exists");
 
   const settingsApp = read("../../../settings_app.go");
-  const viewFields = (settingsApp.match(/UpdateChimeTune\s+string\s+`json:"updateChimeTune"`/g) ?? []).length;
-  const viewAssigns = (settingsApp.match(/UpdateChimeTune:?\s*=?\s*cfg\.UpdateChimeTuneMode\(\)/g) ?? []).length;
+  // tl2058/tl2065：双视图结构迁 internal/desktop/settingsview/views.go——
+  // 计数并集读（rot154 批4；81/123 双视图守面不变）。
+  const settingsAppUnion = settingsApp + read("../../../internal/desktop/settingsview/views.go");
+  const viewFields = (settingsAppUnion.match(/UpdateChimeTune\s+string\s+`json:"updateChimeTune"`/g) ?? []).length;
+  const viewAssigns = (settingsAppUnion.match(/UpdateChimeTune:?\s*=?\s*cfg\.UpdateChimeTuneMode\(\)/g) ?? []).length;
   ok(viewFields === 2, `render table: 2 view structs carry UpdateChimeTune (got ${viewFields}) — 81/123 lesson`);
   ok(viewAssigns === 2, `render table: 2 assignments wired (got ${viewAssigns})`);
 

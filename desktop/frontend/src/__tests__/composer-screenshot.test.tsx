@@ -282,10 +282,17 @@ async function main() {
   // window is unobservable here (the mock resolves within one flushTimers),
   // so the loading-state contract is pinned statically in
   // screenshot-overlay-loading-css.test.ts.
+  // tl2115 把 ScreenshotOverlay 转 React.lazy——chunk 解析与 act 重入竞争在
+  // jsdom 内偶不落定（Suspense 恒 fallback）：预触发动态 import 落模块缓存 +
+  // 有界等待（rot154 批3/4；emoji-picker/ImageViewer 同款对冲；断言语义不变）。
+  await import("../components/ScreenshotOverlay");
   await act(async () => {
     button?.click();
     await flushTimers();
   });
+  for (let i = 0; i < 20 && overlay() === null; i++) {
+    await act(async () => { await flushTimers(); });
+  }
   ok(overlay() !== null, "pressing the button opens the screenshot overlay");
   eq(overlay()?.getAttribute("role"), "dialog", "overlay is a modal dialog");
   eq(overlay()?.getAttribute("aria-label"), "Screenshot", "overlay carries the localized title");

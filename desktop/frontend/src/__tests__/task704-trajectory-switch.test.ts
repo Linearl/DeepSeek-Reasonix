@@ -68,11 +68,13 @@ ok(goEdit.includes("func (c *Config) SetExperimentalTrajectoryView(enabled bool)
 ok(goRender.includes('fmt.Fprintf(&b, "experimental_trajectory_view = %v'),
   "render table emits experimental_trajectory_view");
 
-// 3. Tier register (Go side): trajectoryView registered, optional tier.
+// 3. Tier register (Go side): trajectoryView registered（tl1569 第4轮档位整治
+// Optional→Recommended，用户拍板 rot154 批2 needle 随件换代——守面意图不变：
+// 键在表+组列归属 ui）。
 // tl2041 D 段给 labFeatureTiers 条目加了 owner 列——needle 随件跟齐（tl2179
 // 顺手收口：tl2065 搬文件前本断言因 ENOENT 从未跑到，跑通后暴露针过时）。
-ok(/\{"trajectoryView", LabTierOptional, \[\]string\{"experimental_trajectory_view"\}, "ui"\}/.test(goRender),
-  "Go labFeatureTiers registers trajectoryView as optional");
+ok(/\{"trajectoryView", LabTierRecommended, \[\]string\{"experimental_trajectory_view"\}, "ui"\}/.test(goRender),
+  "Go labFeatureTiers registers trajectoryView (recommended tier, tl1569 round-4)");
 // 计数 pin 随每次表A 变更步进（704 落地时 21/50；727 → 22/51；742 → 22/51；
 // 此后 783④/846/815/686/943/940/944/961/979/992 多轮演进未跟——Go 门禁
 // 现行口径：可选 22 起步 + want[LabTierOptional]=29 覆盖、总数 61（992 双
@@ -124,7 +126,8 @@ ok(appTsx.includes("experimentalTrajectoryView?: boolean"),
 // 数据，SettingsPanel 不再硬编码条目——布局锚改为钉两份数据源。
 // 1005 ③ 锚点随动：782 视图布局合并卡后成员行不再带 onKeys（onKeys 只许引用
 // labLightKeys 注册表 id，配置键语义改由 onKeys 之外的成员行 setter 承载）。
-ok(labDefaultLayout.includes('{ id: "trajectoryView", labelKey: "settings.trajectoryView", tier: "optional" }'),
+// tl1569 第4轮档位整治：trajectoryView Optional→Recommended（rot154 批2 needle 随件）。
+ok(labDefaultLayout.includes('{ id: "trajectoryView", labelKey: "settings.trajectoryView", tier: "recommended" }'),
   "built-in default layout has the trajectoryView entry (724 数据源；782 后成员行无 onKeys)");
 ok(labYaml.includes("- id: trajectoryView") && labYaml.includes("labelKey: settings.trajectoryView"),
   "lab-layout.yaml carries the trajectoryView entry (724 数据源)");
@@ -139,7 +142,8 @@ ok(labSection.includes("Boolean(s.experimentalTrajectoryView) === on") &&
 // 锁死「union 最后一位」的旧形态（727 插入 heartbeatRotation 后位移）。
 ok(/^\s*\| "trajectoryView";?\s*$/m.test(tiers),
   "TierFeatureId union includes trajectoryView");
-ok(tiers.includes('trajectoryView: "optional"'), "frontend tier register: trajectoryView is optional");
+// tl1569 第4轮档位整治：Optional→Recommended（rot154 批2 needle 随件换代）。
+ok(tiers.includes('trajectoryView: "recommended"'), "frontend tier register: trajectoryView is recommended (tl1569 round-4)");
 // 计数 pin 随每次表A 变更步进（704 落地时 21；727 → 22；742 → 24，含
 // tabManagement 容器 + heartbeatBackground 两个可选档；815 统一登记窗口
 // 收口 → optional 29；940 → 30；943 → 31；944 → 32；961 两容器 → 33；

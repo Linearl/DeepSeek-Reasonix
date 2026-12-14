@@ -8,7 +8,10 @@ const testDir = dirname(fileURLToPath(import.meta.url));
 const section = readFileSync(resolve(testDir, "../components/PerfMemorySection.tsx"), "utf8");
 const settings = readFileSync(resolve(testDir, "../components/SettingsPanel.tsx"), "utf8");
 const bridge = readFileSync(resolve(testDir, "../lib/bridge.ts"), "utf8");
-const backend = readFileSync(resolve(testDir, "../../../perf_read_app.go"), "utf8");
+// tl2065 大收拢：PerfTimeSeries/SampleHeapBreakdown App 方法迁 binds_diagnostics.go
+// （readPerfSamples 留 perf_read_app.go）——后端钉并集读（rot154 批2，crash-jank 先例）。
+const backend = readFileSync(resolve(testDir, "../../../perf_read_app.go"), "utf8") +
+  readFileSync(resolve(testDir, "../../../binds_diagnostics.go"), "utf8");
 const perfMonitor = readFileSync(resolve(testDir, "../../../perf_monitor_test.go"), "utf8");
 const locales = ["zh.ts", "zh-TW.ts", "en.ts"].map((name) => readFileSync(resolve(testDir, `../locales/${name}`), "utf8"));
 
@@ -42,7 +45,10 @@ ok(
   "Series/breakdown/point/category views are exported for the panel",
 );
 ok(
-  bridge.includes("async PerfTimeSeries()") && bridge.includes("async SampleHeapBreakdown()") && bridge.includes("async HeapBreakdownPath()"),
+  // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1，根因 0e58fa6818）。
+  readFileSync(resolve(testDir, "../lib/bridgeBrowserMock.ts"), "utf8").includes("async PerfTimeSeries()") &&
+    readFileSync(resolve(testDir, "../lib/bridgeBrowserMock.ts"), "utf8").includes("async SampleHeapBreakdown()") &&
+    readFileSync(resolve(testDir, "../lib/bridgeBrowserMock.ts"), "utf8").includes("async HeapBreakdownPath()"),
   "Mocks exist with empty-state shapes",
 );
 

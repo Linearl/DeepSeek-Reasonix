@@ -35,6 +35,8 @@ const styles = readFileSync(`${frontendRoot}/src/styles.css`, "utf8");
 const view = readFileSync(`${frontendRoot}/src/lib/settingsViewTypes.ts`, "utf8");
 const types = readFileSync(`${frontendRoot}/src/lib/types.ts`, "utf8");
 const bridge = readFileSync(`${frontendRoot}/src/lib/bridge.ts`, "utf8");
+// tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1，根因 0e58fa6818）。
+const bridgeMock = readFileSync(`${frontendRoot}/src/lib/bridgeBrowserMock.ts`, "utf8");
 
 console.log("\ntask 722/724 lab layout mechanism + first-version grouping");
 
@@ -169,8 +171,8 @@ items:
     "SetSafetyIdleTerminate(enabled: boolean): Promise<void>;",
     "SetSafetyLoopStreakNote(enabled: boolean): Promise<void>;",
     "SetSafetyEventWaitRecheck(enabled: boolean): Promise<void>;",
-    "async SetSafetyIdleTerminate() {}",
   ]) ok(bridge.includes(b), `bridge wire: ${b}`);
+  ok(bridgeMock.includes("async SetSafetyIdleTerminate() {}"), "bridge wire: async SetSafetyIdleTerminate() {}");
   // Go 双视图（81/123 both-views lesson）。tl2069 随件顺手收口（预存红取证
   // 20261207）：双视图声明已自 settings_app.go 迁 internal/desktop/settingsview/
   // views.go（D14/tl2065 binds 收拢），settings_app.go 只剩赋值语句——旧读
@@ -194,7 +196,8 @@ items:
 // ── ⑤ 727 heartbeatRotation ──
 {
   ok(bridge.includes("HeartbeatRotationStatus(): Promise<{ enabled: boolean; path: string; err: string }>") &&
-     bridge.includes("async HeartbeatRotationStatus()") && bridge.includes("async SetHeartbeatRotationEnabled() {}"),
+     // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1）。
+     bridgeMock.includes("async HeartbeatRotationStatus()") && bridgeMock.includes("async SetHeartbeatRotationEnabled() {}"),
     "bridge declares + stubs the heartbeat-rotation status/setter pair");
   ok(panel.includes("app.HeartbeatRotationStatus()") && panel.includes("app.SetHeartbeatRotationEnabled(on)"),
     "the safety/cost card hosts the rotation toggle (on-demand status, no second switch)");

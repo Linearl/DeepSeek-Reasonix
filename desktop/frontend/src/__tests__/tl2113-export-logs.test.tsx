@@ -341,7 +341,8 @@ async function runTests() {
       ok(Boolean(dict["palette.cmd.exportLogs"]?.trim()), `${name}.palette.cmd.exportLogs is present`);
     }
     ok(bridgeTs.includes("ExportLogs(): Promise<string>;"), "bridge.ts AppBindings declares ExportLogs(): Promise<string>");
-    ok(bridgeTs.includes("async ExportLogs()"), "bridge.ts mockApp implements ExportLogs()");
+    // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批4）。
+    ok(readFileSync(new URL("../lib/bridgeBrowserMock.ts", import.meta.url), "utf8").includes("async ExportLogs()"), "bridge.ts mockApp implements ExportLogs()");
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);

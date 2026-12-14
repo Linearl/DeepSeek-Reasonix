@@ -98,8 +98,14 @@ const settingsApp = fs.readFileSync(
   path.join(repoRoot, "desktop/settings_app.go"),
   "utf8",
 );
+// tl2058/tl2065：双 settings 视图结构迁 internal/desktop/settingsview/views.go
+// ——视图字段正钉并集读（rot154 批2）。
+const settingsViewGo = fs.readFileSync(
+  path.join(repoRoot, "desktop/internal/desktop/settingsview/views.go"),
+  "utf8",
+);
 const settingsPreferences = fs.readFileSync(
-  path.join(repoRoot, "desktop/settings_preferences.go"),
+  path.join(repoRoot, "desktop/binds_settings.go"),
   "utf8",
 );
 const zh = fs.readFileSync(path.join(frontendRoot, "src/locales/zh.ts"), "utf8");
@@ -128,7 +134,7 @@ ok(
   "deprecated-key list no longer carries desktop.experimental_cdp_debug_port (tl1901: the key is back, handwritten true/false just work)",
 );
 ok(
-  settingsApp.includes('ExperimentalCDPDebugPort  bool   `json:"experimentalCDPDebugPort"`') &&
+  (settingsApp + settingsViewGo).includes('ExperimentalCDPDebugPort  bool   `json:"experimentalCDPDebugPort"`') &&
     settingsPreferences.includes("func (a *App) SetExperimentalCDPDebugPort"),
   "both settings views + the App setter carry the restored readback/setter",
 );
@@ -147,7 +153,7 @@ ok(
   "config render table lists the cdp_debug_port row (fixed-key-set family sub-key)",
 );
 ok(
-  settingsApp.includes('CDPDebugPort int `json:"cdpDebugPort"`') &&
+  (settingsApp + settingsViewGo).includes('CDPDebugPort int `json:"cdpDebugPort"`') &&
     settingsPreferences.includes("func (a *App) SetCDPDebugPort(port int) error"),
   "both settings views + the App setter carry the port readback/setter (81/123 two-view lesson)",
 );

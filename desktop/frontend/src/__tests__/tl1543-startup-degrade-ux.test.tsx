@@ -174,7 +174,9 @@ console.log("\ntl1543 C. source contracts (Go event source, tree banner slot, br
 
 {
   const goLifecycle = readFileSync(resolve(desktopRoot, "session_catalog_lifecycle.go"), "utf8");
-  ok(goLifecycle.includes("deferredDirs := runStartupReconcileWave("), "Go: the wave's deferred count is captured (was discarded with `_ =`)");
+  // tl2065 收拢：对账波次迁 session 包（session.RunStartupReconcileWave）——needle
+  // 随包前缀换代（rot154 批4；守面意图=deferred 计数被捕且喂 degrade 事件）。
+  ok(goLifecycle.includes("deferredDirs := session.RunStartupReconcileWave("), "Go: the wave's deferred count is captured (was discarded with `_ =`)");
   ok(goLifecycle.includes("a.emitStartupCatalogDegraded(deferredDirs)"), "Go: budget-out feeds the frontend degrade event");
   ok(goLifecycle.includes('"deferred_to_async_queue"'), "Go: the event payload reuses the WARN's mode tag vocabulary");
   ok(goLifecycle.includes("func (a *App) RetryStartupCatalogScan()"), "Go: the retry binding exists");

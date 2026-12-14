@@ -256,6 +256,11 @@ const wsBindings: ChannelWorkspaceBindings = {
   eq(tabInput.value, "", "the tab draft text starts from the shared persisted draft (空文本一致)");
   // chip 恢复：channelMode 附件 chip 挂上（缩略图由回填效果补齐）。
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+  // 回填链（ChannelAttachmentDataURL.then → setAttachments → 渲染 --image 变体）
+  // 是多跳异步——10ms 单窗在 jsdom 偶不落定，有界重试兜底（rot154 批4）。
+  for (let i = 0; i < 20 && document.querySelector(".composer-context__thumb img") === null; i++) {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+  }
   // chip 形态：回填效果补了 previewUrl → `--image` 变体（缩略图）；回填前=
   // `--attachment` 文件名 chip。两者任一在场即「粘图切 tab 仍在」。
   const chipEl = document.querySelector(".composer-context__item--attachment, .composer-context__item--image");

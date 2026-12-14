@@ -78,7 +78,9 @@ console.log("\ntask 372 retry visibility");
 ok(/e\.kind === "retrying"/.test(controller) && /running: true/.test(controller) && /turnActive: true/.test(controller), "retrying handler pins running + turnActive (runtime face stays on)");
 {
   const idx = controller.indexOf('e.kind === "retrying"');
-  const block = controller.slice(idx, idx + 700);
+  // tl2177 分母口径注释块插入 retrying 分支——slice 窗 700→1400（rot154 批4，
+  // 守面意图不变：running/turnActive 赋值仍在 retrying 分支体内）。
+  const block = controller.slice(idx, idx + 1400);
   ok(block.includes("running: true") && block.includes("turnActive: true"), "running/turnActive assignment lives inside the retrying branch");
 }
 // ② blue dot: unread short-circuits while a topic status is non-empty, and

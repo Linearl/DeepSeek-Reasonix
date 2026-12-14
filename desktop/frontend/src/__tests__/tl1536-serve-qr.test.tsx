@@ -69,7 +69,8 @@ for (const [name, src] of [["zh", zhSource], ["en", enSource], ["zh-TW", zhTWSou
   ok(src.includes('"settings.botMobileRemoteTitle"'), `${name} keeps the botMobileRemote locale keys (pre-existing surface intact)`);
 }
 ok(
-  bridgeSource.includes('lan_hosts: ["192.168.1.10"]'),
+  // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1，根因 0e58fa6818）。
+  readFileSync(new URL("../lib/bridgeBrowserMock.ts", import.meta.url), "utf8").includes('lan_hosts: ["192.168.1.10"]'),
   "browser mock ServePoolStatus carries lan_hosts (preview parity)",
 );
 ok(
@@ -94,7 +95,9 @@ ok(
   "Go side persists the override under serve_connect_base_override + SetServePoolConnectBase binding",
 );
 ok(
-  bridgeSource.includes("SetServePoolConnectBase") && bridgeSource.includes('base_override: ""'),
+  bridgeSource.includes("SetServePoolConnectBase") &&
+    // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1）。
+    readFileSync(new URL("../lib/bridgeBrowserMock.ts", import.meta.url), "utf8").includes('base_override: ""'),
   "bridge carries SetServePoolConnectBase and the mock status keeps base_override (preview parity)",
 );
 for (const [name, src] of [["zh", zhSource], ["en", enSource], ["zh-TW", zhTWSource]] as const) {

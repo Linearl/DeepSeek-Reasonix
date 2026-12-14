@@ -41,8 +41,11 @@ for (const field of [
 
 // 3. Bridge: declaration + mock both present.
 const bridge = readFileSync(join(src, "lib", "bridge.ts"), "utf8");
+// tl2116 把 dev mock 拆为按需懒加载 chunk（bridgeBrowserMock.ts）——mock 实现断言
+// 改读新家，接口声明断言仍读 bridge.ts（rot154 批1，根因 0e58fa6818）。
+const bridgeMock = readFileSync(join(src, "lib", "bridgeBrowserMock.ts"), "utf8");
 expectContains("bridge decl", bridge, "SetSessionCollabMailDefaults(idempotent: boolean, receiptDefault: boolean, defaultDelivery: string): Promise<void>");
-expectContains("bridge mock", bridge, "async SetSessionCollabMailDefaults() {}");
+expectContains("bridge mock", bridgeMock, "async SetSessionCollabMailDefaults() {}");
 
 // 4. Panel: the field calls the setter and renders both checkboxes and the
 // delivery select with its two options.

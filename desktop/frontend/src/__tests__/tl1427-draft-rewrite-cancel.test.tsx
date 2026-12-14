@@ -234,6 +234,23 @@ function clickControl(node: HTMLElement | null) {
   node.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
 }
 
+// tl2115 把 DraftRewriteBudgetDialog 转 React.lazy——chunk 解析与 act 重入
+// 竞争在 jsdom 内偶不落定（Suspense 恒 fallback），开链后有界等待
+// （rot154 批3；draft-rewrite 主套件同款修法）。
+async function waitForBudgetDialog(attempts = 20): Promise<void> {
+  for (let i = 0; i < attempts; i++) {
+    if (budgetDialog() !== null) return;
+    await act(async () => { await flushTimers(); });
+  }
+}
+
+// tl2115 lazy chunk 预触发：挂树前把 chunk 的动态 import 落进模块缓存，
+// Suspense 首挂即命中缓存（rot154 批3；emoji-picker/image-capability 同款
+// 对冲——多轮 act 仍不落定时预导入是确定性手段；生产路径 chunk 行为不变）。
+async function preloadLazyChunks(): Promise<void> {
+  await import("../components/DraftRewriteBudgetDialog");
+}
+
 function toastText(): string {
   return [...document.querySelectorAll<HTMLElement>(".toast__text")].map((n) => n.textContent ?? "").join("|");
 }
@@ -260,8 +277,10 @@ type Trace = { tabId: string; outcome: DraftRewriteTraceOutcome; elapsedMs: numb
   const traces: Trace[] = [];
   setDraftRewriteTraceSink((tabId, outcome) => { traces.push({ tabId, outcome, elapsedMs: 0 }); });
   const { root } = await renderComposer();
+  await preloadLazyChunks();
   await pasteDraft("帮我看看那个 CI 报错");
   await act(async () => { clickControl(rewriteButton()); await flushTimers(); });
+  await waitForBudgetDialog();
   await chooseDefaultTier();
 
   // ① 在途=可点击的取消态。
@@ -317,6 +336,7 @@ type Trace = { tabId: string; outcome: DraftRewriteTraceOutcome; elapsedMs: numb
 
   // 第一轮:发起 → 在途。
   await act(async () => { clickControl(rewriteButton()); await flushTimers(); });
+  await waitForBudgetDialog();
   await chooseDefaultTier();
   ok(rewriteButton()?.getAttribute("aria-label") === CANCEL_LABEL, "round 1: in-flight shows the cancel label");
 
@@ -324,6 +344,7 @@ type Trace = { tabId: string; outcome: DraftRewriteTraceOutcome; elapsedMs: numb
   await act(async () => { clickControl(rewriteButton()); await flushTimers(); });
   ok(rewriteButton()?.getAttribute("aria-label") === REWRITE_LABEL, "between rounds: back to the rewrite label");
   await act(async () => { clickControl(rewriteButton()); await flushTimers(); });
+  await waitForBudgetDialog();
   await chooseDefaultTier();
   ok(rewriteButton()?.getAttribute("aria-label") === CANCEL_LABEL, "round 2: in-flight again shows the cancel label");
   await act(async () => { clickControl(rewriteButton()); await flushTimers(); });
@@ -353,6 +374,7 @@ type Trace = { tabId: string; outcome: DraftRewriteTraceOutcome; elapsedMs: numb
   const { root } = await renderComposer();
   await pasteDraft("成功路径草稿");
   await act(async () => { clickControl(rewriteButton()); await flushTimers(); });
+  await waitForBudgetDialog();
   await chooseDefaultTier();
   await act(async () => { gate.resolve("改写成功的结果"); await flushTimers(); });
   await act(async () => { await flushTimers(); });
@@ -368,6 +390,7 @@ type Trace = { tabId: string; outcome: DraftRewriteTraceOutcome; elapsedMs: numb
     return failGate.promise;
   };
   await act(async () => { clickControl(rewriteButton()); await flushTimers(); });
+  await waitForBudgetDialog();
   await chooseDefaultTier();
   await act(async () => { failGate.reject(new Error("provider down")); await flushTimers(); });
   await act(async () => { await flushTimers(); });

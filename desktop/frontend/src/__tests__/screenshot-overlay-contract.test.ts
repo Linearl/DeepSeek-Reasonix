@@ -28,7 +28,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const overlaySource = readFileSync(resolve(here, "../components/ScreenshotOverlay.tsx"), "utf8");
 const modelSource = readFileSync(resolve(here, "../lib/screenshotAnnotation.ts"), "utf8");
 const composerSource = readFileSync(resolve(here, "../components/Composer.tsx"), "utf8");
-const backendSource = readFileSync(resolve(here, "../../../screenshot_app.go"), "utf8");
+// tl2065 大收拢：screenshot App 方法迁 binds_app.go（screenshot_app.go 留助手）
+// ——后端钉并集读（rot154 批4，crash-jank 并集查先例）。
+const backendSource = readFileSync(resolve(here, "../../../screenshot_app.go"), "utf8") +
+  readFileSync(resolve(here, "../../../binds_app.go"), "utf8");
 // tl 1412: the annotation painter moved to lib/annotationRender.ts (shared
 // with the image-viewer annotation editor); the painting contracts below
 // read that file instead of the overlay component.
@@ -227,7 +230,9 @@ ok(
   "all three locales carry the visible preview-failure message",
 );
 
-const previewBackendSource = readFileSync(resolve(here, "../../../screenshot_app.go"), "utf8");
+// tl2065 收拢并集读（rot154 批4）：守卫行（prefix/temp/abs）迁 binds_app.go。
+const previewBackendSource = readFileSync(resolve(here, "../../../screenshot_app.go"), "utf8") +
+  readFileSync(resolve(here, "../../../binds_app.go"), "utf8");
 ok(
   /func \(a \*App\) ScreenshotPreviewDataURL\(/.test(backendSource),
   "the backend exposes the screenshot preview bridge",

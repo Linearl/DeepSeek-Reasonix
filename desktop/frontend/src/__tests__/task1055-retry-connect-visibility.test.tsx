@@ -59,7 +59,7 @@ console.log("\ntask 1055 retry-connect visibility");
   // attempt<=0 是收口帧（清标签，无标签时引用相等零扰动）。
   const idx = controller.indexOf('e.kind === "connecting"');
   ok(idx > 0, "useController handles the connecting event");
-  const block = controller.slice(idx, idx + 900);
+  const block = controller.slice(idx, idx + 1800) /* tl2177 注释块插入—窗口随件放大（rot154 批4） */;
   ok(block.includes("connecting: { attempt, max: e.retryMax ?? 0, observedAt: promptEventClock() }"), "connecting handler stores attempt/max/observedAt");
   ok(block.includes("running: true") && block.includes("turnActive: true") && block.includes("cancellable: true"), "connecting handler pins running + turnActive + cancellable (Stop stays available)");
   ok(block.includes("if (attempt <= 0)") && block.includes("return s.connecting ? { ...s, connecting: undefined } : s;"), "attempt 0 is the phase-end clear frame (reference-equal no-op when unset)");
@@ -77,7 +77,7 @@ console.log("\ntask 1055 retry-connect visibility");
 }
 {
   const idx = controller.indexOf('e.kind === "retrying"');
-  const block = controller.slice(idx, idx + 700);
+  const block = controller.slice(idx, idx + 1400) /* tl2177 注释块插入—窗口随件放大（rot154 批4） */;
   ok(block.includes("attempt: e.retryAttempt ?? 0") && block.includes("max: e.retryMax ?? 0"), "retrying handler stores the n/m counters");
   ok(block.includes("connecting: undefined"), "retrying handler clears the stale connecting label (attempt failed → switch to retrying face)");
 }
@@ -85,12 +85,14 @@ console.log("\ntask 1055 retry-connect visibility");
 // ── A2/G1 run strip 优先级：connecting/retry 最前，不被 runtime 短路 ────
 {
   const idx = composer.indexOf("const runStateText =");
-  const slice = composer.slice(idx, idx + 1600);
+  const slice = composer.slice(idx, idx + 3200); /* tl1796r2 autopilot 恒显档+注释增长—窗口随件放大（rot154 批4） */
   const posConnecting = slice.indexOf("connecting\n    ? ");
   const posRetry = slice.indexOf(": retry\n");
   const posUnknown = slice.indexOf("runtimeState.unknown");
   const posFinishing = slice.indexOf("finishing ?");
-  const posCancelling = slice.indexOf('"cancelling"');
+  // tl1796r2 注释块（"cancelling". stopRunning…）进入窗口后字面量首现位提前——
+  // 运行面锚改在 finishing 之后找（rot154 批4；守面意图=runtime 面顺序不变）。
+  const posCancelling = slice.indexOf('"cancelling"', posFinishing > -1 ? posFinishing : 0);
   ok(posConnecting > -1 && posRetry > -1 && posUnknown > -1, "runStateText has connecting/retry/runtime faces");
   ok(posConnecting < posRetry && posRetry < posUnknown, `connecting < retry < unknown order (G1: retry not short-circuited), got ${posConnecting}/${posRetry}/${posUnknown}`);
   ok(posUnknown < posFinishing && posFinishing < posCancelling, "runtime faces keep their relative order after the network faces");

@@ -94,7 +94,8 @@ mainApp.PerfTimeSeries = async () => {
 };
 let tabEventsCalls = 0;
 let tabFailPlan: number[] = [];
-let currentBytes = 154_800_000; // ≈147.6 MB
+// tl1925 内存单位收口 formatBytes：≥100 档取整——154.8MB ≈ 148 MB（rot154 批4 needle 随件）。
+let currentBytes = 154_800_000; // ≈148 MB (tl1925 formatBytes)
 mainApp.TabSessionEventsSize = async () => {
   tabEventsCalls += 1;
   if (tabFailPlan.includes(tabEventsCalls)) throw new Error("bridge down (simulated)");
@@ -146,7 +147,7 @@ ok(eventsSizeErrors().some((args) => String(args[0]).includes("PerfTimeSeries"))
 ok(eventsSizeErrors().some((args) => String(args[0]).includes("TabSessionEventsSize")), "TabSessionEventsSize failure log names the source");
 const rowsRecovered = document.querySelectorAll('[data-testid="context-events-size"] .context-panel__events-size-row strong');
 eq(rowsRecovered[0]?.textContent ?? "", "1.4 GB", "after retry success the total row shows the real value (不再恒 '-')");
-eq(rowsRecovered[1]?.textContent ?? "", "147.6 MB", "after retry success the current row shows the real value");
+eq(rowsRecovered[1]?.textContent ?? "", "148 MB", "after retry success the current row shows the real value");
 
 // --- 3. retries exhausted: 3 attempts, each logged; row shows hint text (非裸 '-') --
 
@@ -192,7 +193,7 @@ eq(perfSeriesCalls, 6, "available=false is a definitive answer: exactly one call
 const rowsUnavailable = document.querySelectorAll('[data-testid="context-events-size"] .context-panel__events-size-row strong');
 eq(rowsUnavailable[0]?.textContent ?? "", "暂无采样数据", "available=false total row shows the unavailable hint text (非裸 '-')");
 ok(rowsUnavailable[0]?.textContent !== "-", "available=false total row is not a bare '-'");
-eq(rowsUnavailable[1]?.textContent ?? "", "147.6 MB", "current row unaffected by the total source's unavailable state");
+eq(rowsUnavailable[1]?.textContent ?? "", "148 MB", "current row unaffected by the total source's unavailable state");
 
 // --- summary ------------------------------------------------------------------
 

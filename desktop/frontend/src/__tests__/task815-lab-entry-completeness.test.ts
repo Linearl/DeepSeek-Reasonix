@@ -31,6 +31,8 @@ const read = (p: string) => readFileSync(`${frontendSrc}${p}`, "utf8");
 // panel 读面漏跟拆分，基线上四个 pin 假红。对齐 722/562/621 同款三文件拼接。
 const panel = read("components/SettingsPanel.tsx") + "\n" + read("components/ExperimentalLabSection.tsx") + "\n" + read("lab/labPaneRegistry.ts");
 const bridge = read("lib/bridge.ts");
+// tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1）。
+const bridgeMock = read("lib/bridgeBrowserMock.ts");
 const viewTypes = read("lib/settingsViewTypes.ts");
 const types = read("lib/types.ts");
 const lightKeys = read("lab/labLightKeys.ts");
@@ -38,8 +40,10 @@ const yaml = read("lab/lab-layout.yaml");
 const labDefault = read("lab/labLayoutDefault.ts");
 const goRender = readFileSync(`${repoRoot}/internal/config/render.go`, "utf8");
 const goEdit = readFileSync(`${repoRoot}/internal/config/edit.go`, "utf8");
-const goPrefs = readFileSync(`${repoRoot}/desktop/settings_preferences.go`, "utf8");
-const goSettingsApp = readFileSync(`${repoRoot}/desktop/settings_app.go`, "utf8");
+const goPrefs = readFileSync(`${repoRoot}/desktop/binds_settings.go`, "utf8");
+// tl2058/tl2065：双 settings 视图结构迁 internal/desktop/settingsview/views.go——并集读（rot154 批2）。
+const goSettingsApp = readFileSync(`${repoRoot}/desktop/settings_app.go`, "utf8") +
+  readFileSync(`${repoRoot}/desktop/internal/desktop/settingsview/views.go`, "utf8");
 const reasonix = readFileSync(`${repoRoot}REASONIX.md`, "utf8");
 
 console.log("\ntask 815 lab entry completeness (config key ↔ lab entry)");
@@ -51,7 +55,7 @@ console.log("\ntask 815 lab entry completeness (config key ↔ lab entry)");
     ["Go App setter", goPrefs.includes("func (a *App) SetExperimentalBashHeavyGuard(enabled bool) error")],
     ["Go settings-view field + readback", goSettingsApp.includes("ExperimentalBashHeavyGuard bool `json:\"experimentalBashHeavyGuard\"`") && goSettingsApp.includes("view.ExperimentalBashHeavyGuard = cfg.Sandbox.ExperimentalBashHeavyGuard")],
     ["bridge interface", bridge.includes("SetExperimentalBashHeavyGuard(enabled: boolean): Promise<void>;")],
-    ["bridge mock", bridge.includes("async SetExperimentalBashHeavyGuard() {},")],
+    ["bridge mock", bridgeMock.includes("async SetExperimentalBashHeavyGuard() {},")],
     ["view-types field", viewTypes.includes("experimentalBashHeavyGuard?: boolean;")],
     ["types field", types.includes("experimentalBashHeavyGuard?: boolean;")],
     ["pane row wires the setter", panel.includes("app.SetExperimentalBashHeavyGuard(on)")],
@@ -73,7 +77,7 @@ console.log("\ntask 815 lab entry completeness (config key ↔ lab entry)");
     ["Go config setter", goEdit.includes("func (c *Config) SetExperimentalEditEvidenceRelaxed(enabled bool) error")],
     ["Go App setter", goPrefs.includes("func (a *App) SetExperimentalEditEvidenceRelaxed(enabled bool) error")],
     ["Go settings-view field + readback", goSettingsApp.includes("ExperimentalEditEvidenceRelaxed bool `json:\"experimentalEditEvidenceRelaxed\"`") && goSettingsApp.includes("view.ExperimentalEditEvidenceRelaxed = cfg.Agent.ExperimentalEditEvidenceRelaxed")],
-    ["bridge interface + mock", bridge.includes("SetExperimentalEditEvidenceRelaxed(enabled: boolean): Promise<void>;") && bridge.includes("async SetExperimentalEditEvidenceRelaxed() {},")],
+    ["bridge interface + mock", bridge.includes("SetExperimentalEditEvidenceRelaxed(enabled: boolean): Promise<void>;") && bridgeMock.includes("async SetExperimentalEditEvidenceRelaxed() {},")],
     ["view-types + types fields", viewTypes.includes("experimentalEditEvidenceRelaxed?: boolean;") && types.includes("experimentalEditEvidenceRelaxed?: boolean;")],
     ["pane row wrapped in labLabel (badge face)", panel.includes('labLabel("editEvidenceRelaxed"')],
     ["pane row wires the setter", panel.includes("app.SetExperimentalEditEvidenceRelaxed(on)")],

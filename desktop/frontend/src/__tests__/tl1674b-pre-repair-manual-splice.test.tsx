@@ -396,7 +396,9 @@ console.log("\ntl1674b manual splice entry (chain preview / source marker / heal
   ok(component.includes('data-pre-repair-splice=""'), "⑥ the row button is wired with its stable hook");
   ok(component.includes('data-pre-repair-splice-segments=""'), "⑥ the chain-preview segments carry their stable hook");
   ok(component.includes('data-pre-repair-splice-health=""'), "⑥ the health notice carries its stable hook");
-  const goSplice = readFileSync(resolve(testDir, "../../../../desktop/pre_repair_splice.go"), "utf8");
+  // tl2065 大收拢：PreRepairSplice App 方法迁 binds_runtime.go——并集读（rot154 批4）。
+  const goSplice = readFileSync(resolve(testDir, "../../../../desktop/pre_repair_splice.go"), "utf8") +
+    readFileSync(resolve(testDir, "../../../../desktop/binds_runtime.go"), "utf8");
   ok(goSplice.includes("func (a *App) PreviewPreRepairSplice") && goSplice.includes("func (a *App) MergePreRepairSplice"), "⑥ the Go bridge pair exists (Wails exposure layer)");
   ok(goSplice.includes("PreRepairSpliceSourceManual"), "⑥ the Go bridge registers with the manual source marker");
   for (const locale of ["zh", "en", "zh-TW"]) {

@@ -45,6 +45,13 @@ async function waitFor(check: () => boolean, attempts = 10): Promise<void> {
   }
 }
 
+// tl2117 把 ImageViewer 转 React.lazy——jsdom 单进程内 chunk 解析与 act 重入
+// 竞争偶不落定（Suspense 恒 fallback），挂树前预触发动态 import 落模块缓存
+// （rot154 批3；emoji-picker 同款对冲；生产路径 chunk 行为不变）。
+async function preloadLazyChunks(): Promise<void> {
+  await import("../components/ImageViewer");
+}
+
 class TestResizeObserver {
   observe() {}
   unobserve() {}
@@ -244,6 +251,7 @@ console.log("\ncomposer image capability");
 
 {
   const dom = installDom();
+  await preloadLazyChunks();
   let saveCalls = 0;
   installBridgeApp({
     SavePastedImage: async () => {
@@ -275,6 +283,7 @@ console.log("\ncomposer image capability");
 
 {
   const dom = installDom();
+  await preloadLazyChunks();
   const sent: Array<{ display: string; submit?: string }> = [];
   installBridgeApp({
     SavePastedImage: async () => ".reasonix/attachments/mock.png",
@@ -314,6 +323,7 @@ console.log("\ncomposer image capability");
 
 {
   const dom = installDom();
+  await preloadLazyChunks();
   const sent: string[] = [];
   installBridgeApp({
     SavePastedImage: async () => ".reasonix/attachments/mock.png",
@@ -347,6 +357,7 @@ console.log("\ncomposer image capability");
 
 {
   const dom = installDom();
+  await preloadLazyChunks();
   installBridgeApp({
     SavePastedImage: async () => ".reasonix/attachments/mock.png",
     AttachmentDataURL: async () => "data:image/png;base64,iVBORw0KGgo=",
@@ -384,6 +395,7 @@ console.log("\ncomposer image capability");
 
 {
   const dom = installDom();
+  await preloadLazyChunks();
   installBridgeApp({
     AttachmentDataURL: async () => "data:image/png;base64,iVBORw0KGgo=",
   });
@@ -416,6 +428,7 @@ console.log("\ncomposer image capability");
 
 {
   const dom = installDom();
+  await preloadLazyChunks();
   installBridgeApp({
     AttachmentDataURL: async () => "data:image/png;base64,iVBORw0KGgo=",
   });

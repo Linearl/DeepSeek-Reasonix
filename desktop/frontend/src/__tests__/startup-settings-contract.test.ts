@@ -25,6 +25,9 @@ function ok(cond: boolean, label: string) {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const bridgeSource = readFileSync(resolve(here, "../lib/bridge.ts"), "utf8");
+// tl2116 把 dev mock 拆为按需懒加载 chunk（0e58fa6818）——mock 实现断言改读
+// bridgeBrowserMock.ts（rot154 批1），接口/产品面断言仍读 bridge.ts。
+const bridgeMockSource = readFileSync(resolve(here, "../lib/bridgeBrowserMock.ts"), "utf8");
 const configWarningsSource = readFileSync(resolve(here, "../lib/useConfigLoadWarnings.ts"), "utf8");
 const settingsSource = readFileSync(resolve(here, "../components/SettingsPanel.tsx"), "utf8");
 const settingsNavigationSource = readFileSync(resolve(here, "../components/SettingsNavigation.tsx"), "utf8");
@@ -47,7 +50,7 @@ ok(
   "startup and reload barriers reject stale events while repeated session builds stay deduplicated",
 );
 ok(
-  bridgeSource.includes('displayMode: "standard", sessionExperience: "standard", reasoningDisplayMode: "auto", reasoningDisplayModeExplicit: false'),
+  bridgeMockSource.includes('displayMode: "standard", sessionExperience: "standard", reasoningDisplayMode: "auto", reasoningDisplayModeExplicit: false'),
   "browser startup defaults include the canonical standard session experience",
 );
 ok(
@@ -134,17 +137,17 @@ ok(
   "sound settings expose the persisted notification volume control in every locale",
 );
 ok(
-  !/mockPreset\("deepseek-anthropic",/.test(bridgeSource),
+  !/mockPreset\("deepseek-anthropic",/.test(bridgeMockSource),
   "browser mock hides the redundant DeepSeek Anthropic preset",
 );
 ok(
-  bridgeSource.includes('value === "deepseek-upgrade"') &&
-    bridgeSource.includes('recommendedUpgradeAvailable: false') &&
-    bridgeSource.includes('headers: deepSeekUpgradeMock ? { "X-Route": "official-custom" } : undefined'),
+  bridgeMockSource.includes('value === "deepseek-upgrade"') &&
+    bridgeMockSource.includes('recommendedUpgradeAvailable: false') &&
+    bridgeMockSource.includes('headers: deepSeekUpgradeMock ? { "X-Route": "official-custom" } : undefined'),
   "browser mock preserves custom DeepSeek headers without proposing the retired protocol upgrade",
 );
 ok(
-  /async ConnectKey\(apiKey: string\)[\s\S]*?await this\.AddOfficialProviderAccess\("deepseek", apiKey\)/.test(bridgeSource),
+  /async ConnectKey\(apiKey: string\)[\s\S]*?await this\.AddOfficialProviderAccess\("deepseek", apiKey\)/.test(bridgeMockSource),
   "browser onboarding installs the same current DeepSeek official template as production",
 );
 ok(
@@ -229,11 +232,11 @@ ok(
   "server web-search disclosure stays provider-neutral for compatible services",
 );
 ok(
-  /mockPreset\("token-rhythm",\s*"Token Rhythm"/.test(bridgeSource),
+  /mockPreset\("token-rhythm",\s*"Token Rhythm"/.test(bridgeMockSource),
   "browser mock exposes the Token Rhythm preset",
 );
 ok(
-  /function mockProviderPresetDisplayRank\(id: string\): number \{\s*if \(id === "opencode-go-recommended"\) return -3;\s*if \(id === "deepseek-responses"\) return -2;/.test(bridgeSource),
+  /function mockProviderPresetDisplayRank\(id: string\): number \{\s*if \(id === "opencode-go-recommended"\) return -3;\s*if \(id === "deepseek-responses"\) return -2;/.test(bridgeMockSource),
   "browser mock keeps OpenCode Go recommended first and DeepSeek Responses next",
 );
 

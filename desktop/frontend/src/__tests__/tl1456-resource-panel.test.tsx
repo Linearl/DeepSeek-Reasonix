@@ -187,8 +187,10 @@ console.log("\ntl1456 resource manager: palette reachability + render honesty + 
 
   const bridge = read("src/lib/bridge.ts");
   ok(bridge.includes("ResourceSnapshot(): Promise<ResourceSnapshotView>;"), "bridge AppBindings declares ResourceSnapshot");
-  ok(bridge.includes("async ResourceSnapshot() {"), "bridge mock implements ResourceSnapshot");
-  ok(bridge.includes("available: false"), "bridge mock keeps the dev-shell system strip honest (available=false)");
+  // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1，根因 0e58fa6818）。
+  const bridgeMock = read("src/lib/bridgeBrowserMock.ts");
+  ok(bridgeMock.includes("async ResourceSnapshot() {"), "bridge mock implements ResourceSnapshot");
+  ok(bridgeMock.includes("available: false"), "bridge mock keeps the dev-shell system strip honest (available=false)");
 }
 
 // ── ② 命令面板搜「资源管理器」可达（行为面，App 同款 item 形态）──────

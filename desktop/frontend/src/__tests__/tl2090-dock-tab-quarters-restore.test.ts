@@ -16,7 +16,9 @@ import { readFileSync } from "node:fs";
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const sharedCss = read("../styles.css");
 const appTsx = read("../App.tsx");
-const bridgeTs = read("../lib/bridge.ts");
+// tl2116 mock 拆分：mock 实现断言（bench hook 等）改读 bridgeBrowserMock.ts——
+// 并集读保留 bridge.ts 侧断言（rot154 批4）。
+const bridgeTs = read("../lib/bridge.ts") + read("../lib/bridgeBrowserMock.ts");
 const zh = read("../locales/zh.ts");
 const en = read("../locales/en.ts");
 const zhTw = read("../locales/zh-TW.ts");

@@ -39,9 +39,12 @@ const en = readFileSync(resolve(dir, "../locales/en.ts"), "utf8");
 console.log("\n881-① blank-area right-click menu");
 
 // 两个 list 容器（classic + workbench）都接线 onContextMenu=openBlankMenu
-ok(count(treeSource, 'className="project-tree__list project-tree__list--workbench" onContextMenu={openBlankMenu}') === 1,
+// tl2032 项目行悬浮卡给两 list 容器加了 onScroll 取消钩（workbench 直挂
+// cancelProjectHoverCard；classic 合并为组合箭头函数）——needle 随件换代，
+// 守面意图不变（两容器 onContextMenu=openBlankMenu）（rot154 批4）。
+ok(count(treeSource, 'className="project-tree__list project-tree__list--workbench" onScroll={cancelProjectHoverCard} onContextMenu={openBlankMenu}') === 1,
   "the workbench list container opens the blank menu on right-click");
-ok(count(treeSource, 'className="project-tree__list" onScroll={cancelHoverCard} onContextMenu={openBlankMenu}') === 1,
+ok(/className="project-tree__list" onScroll=\{\(\) => \{ cancelHoverCard\(\); cancelProjectHoverCard\(\); \}\} onContextMenu=\{openBlankMenu\}/.test(treeSource),
   "the classic list container opens the blank menu on right-click");
 
 // handler 守卫：拥有自己菜单的行被 closest 排除（分组行不 stopPropagation，必须守卫）

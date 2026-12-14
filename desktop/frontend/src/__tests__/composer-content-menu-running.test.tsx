@@ -14,7 +14,7 @@ import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Composer } from "../components/Composer";
-import { LocaleProvider } from "../lib/i18n";
+import { preloadLocale, LocaleProvider } from "../lib/i18n";
 import { ToastProvider } from "../lib/toast";
 import type { CollaborationMode, ToolApprovalMode } from "../lib/types";
 let passed = 0;
@@ -56,6 +56,11 @@ const dom = new JSDOM("<!doctype html><html><body><div id=\"root\"></div></body>
 // Pin the zh dictionary so the three-language tooltip text is assertable
 // (the key itself is compile-checked across zh/en/zh-TW); same trick as
 // approval-modal-file-reference.test.tsx.
+// tl2116 起三语词典全部按需懒加载（en 也走 i18n-test-preload 异步注入）——
+// 本钉依赖「render 前 zh 词典已在位」的旧同步形态，竞态下标签落英文兜底；
+// 显式 await preloadLocale("zh") 消除 await 窗竞态（capsule-panel 同款，
+// rot154 批3，根因 4af1f4c4c7 懒词典）。
+await preloadLocale("zh");
 Object.defineProperty(dom.window.navigator, "language", { configurable: true, value: "zh-CN" });
 Object.defineProperty(dom.window.navigator, "languages", { configurable: true, value: ["zh-CN"] });
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

@@ -55,9 +55,13 @@ eq(streamingToolSubject("read_file", `{"path":"a.go","offset":0}`), "a.go", "④
 
 // ⑤ 双侧一致：桌面端 historyToolSubject 也走 description 优先回退链
 const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
-const goSource = readFileSync(`${repoRoot}desktop/app_history_tools.go`, "utf8");
-ok(goSource.includes('firstNonEmpty(desc, historyArgString(a, "command"))'), "⑤ 桌面端 bash: desc->command 链在位");
-ok(goSource.includes('firstNonEmpty(desc, historyArgString(a, "pattern")'), "⑤ 桌面端 grep/glob: desc->pattern 链在位");
+// tl2010e/tl2065 收拢：subject 链真源迁 internal/desktop/tabcore/types.go
+// （HistoryToolSubject 导出版，包装壳留 desktop/app_history_tools.go）——
+// 源钉改读新家（rot154 批4；守面意图=desc 优先回退链双侧一致）。
+const goSource = readFileSync(`${repoRoot}desktop/app_history_tools.go`, "utf8") +
+  readFileSync(`${repoRoot}desktop/internal/desktop/tabcore/types.go`, "utf8");
+ok(goSource.includes('FirstNonEmpty(desc, HistoryArgString(a, "command"))'), "⑤ 桌面端 bash: desc->command 链在位");
+ok(goSource.includes('FirstNonEmpty(desc, HistoryArgString(a, "pattern")'), "⑤ 桌面端 grep/glob: desc->pattern 链在位");
 ok(goSource.includes('"read_file", "edit_file", "write_file", "multi_edit"'), "⑤ 桌面端文件工具四件套同链");
 
 process.stdout.write(`\ntl1613-tool-description: ${passed} passed, ${failed} failed\n`);

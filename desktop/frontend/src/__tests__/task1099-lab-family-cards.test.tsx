@@ -77,6 +77,11 @@ function familySlice(titleKey: string): string {
   // tl1453：梦境族卡（整理开关 + 创建自动任务两行）随实验退役，切片断言摘除。
   const dp = familySlice("settings.lab.family.decisionPatterns");
   ok(dp.includes('label={labLabel("decisionPatterns", t("settings.decisionPatterns"))}'), "decision family card hosts the 决策模式提取 row");
+  // tl1569 第4轮出表两 id：徽章零残留（负钉防回潮；行本体仍由上面的裸 label 钉守护）。
+  for (const id of ["stalledIntentNudge", "standardContinuation"]) {
+    const n = (smartCard.match(new RegExp(`labLabel\\("${id}"`, "g")) ?? []).length;
+    ok(n === 0, `retired member badge stays off after tl1569r4 (${id} x ${n})`);
+  }
   // tl1772r2：注入分层行移组本卡——族卡负钉防回潮，落位正钉在安全/成本控制切片。
   ok(!dp.includes('label={labLabel("decisionPatternsLayered"'), "tl1772r2: the decision family card no longer hosts the 注入分层 row (re-homed)");
   ok(safetyCard.includes('label={labLabel("decisionPatternsLayered", t("settings.decisionPatternsLayered"))}'), "tl1772r2: the safetyCostControl card hosts the 注入分层 row");
@@ -87,13 +92,15 @@ function familySlice(titleKey: string): string {
 
   const bg = familySlice("settings.lab.family.backgroundContinuation");
   ok(bg.includes('label={labLabel("heartbeatBackground",'), "background family card hosts the 心跳后台化 row");
-  ok(bg.includes('label={labLabel("stalledIntentNudge",'), "background family card hosts the 续轮提醒 row");
-  ok(bg.includes('label={labLabel("standardContinuation",'), "background family card hosts the 续跑总闸 row");
+  // tl1569 第4轮：stalledIntentNudge/standardContinuation 出表——行保留但徽章撤
+  // （label 走裸 t()）——needle 随件换代（rot154 批4；守面意图=两行仍在卡内）。
+  ok(bg.includes('label={t("settings.stalledIntentNudge")}'), "background family card hosts the 续轮提醒 row (tl1569r4 badge off)");
+  ok(bg.includes('label={t("settings.standardContinuation")}'), "background family card hosts the 续跑总闸 row (tl1569r4 badge off)");
 }
 
 // ③ 徽章语义不变（源码计数，621 口径：成员徽章各恰一次；卡头恰一次）。
 {
-  for (const id of ["decisionPatterns", "heartbeatBackground", "stalledIntentNudge", "standardContinuation", "smartAutomation"]) {
+  for (const id of ["decisionPatterns", "heartbeatBackground", "smartAutomation"]) {
     const n = (smartCard.match(new RegExp(`labLabel\\("${id}"`, "g")) ?? []).length;
     ok(n === 1, `member badge stays exactly once on its own row (${id} × ${n})`);
   }

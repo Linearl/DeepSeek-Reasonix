@@ -73,7 +73,10 @@ for (const [name, src] of [["settingsViewTypes", viewTypes], ["types/DesktopStar
   ok(src.includes("sentinelDisabledRules?: string[];"), `${name} declares the snapshot field`);
 }
 {
-  ok((goSettingsApp.match(/SentinelDisabledRules \[\]string `json:"sentinelDisabledRules,omitempty"`/g) ?? []).length === 2,
+  // tl2058/tl2065：双视图结构迁 internal/desktop/settingsview/views.go（×2），
+  // builder 留 settings_app.go（rot154 批4）。
+  const goSettingsViewGo = readRepo("desktop/internal/desktop/settingsview/views.go");
+  ok((goSettingsViewGo.match(/SentinelDisabledRules \[\]string `json:"sentinelDisabledRules,omitempty"`/g) ?? []).length === 2,
     "both Go snapshot structs (SettingsView + startup) carry the field");
   ok((goSettingsApp.match(/SentinelDisabledRules: append\(\[\]string\(nil\), cfg\.Sentinel\.DisabledRules\.\.\.\)/g) ?? []).length === 1,
     "Settings() builder populates the set");
