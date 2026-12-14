@@ -113,8 +113,26 @@ type Manager struct {
 	bin      string
 	projects map[string]*project // keyed by project id (workspace slug)
 	virtuals map[string]ProjectState
+	// inflight holds the per-project Open singleflight markers (tl2211).
+	// Guarded by mu. A flight is registered for the duration of exactly one
+	// spawn and deleted when it completes, so a "starting" project always
+	// has an entry here and concurrent Opens join it instead of racing the
+	// spawn window (the old starting → return nil hole).
+	inflight map[string]*openFlight
 	stop     chan struct{}
 	done     chan struct{}
+}
+
+// openFlight is the in-flight marker for one Open call (tl2211
+// singleflight). err is written before done is closed; waiters woken from
+// <-done read it without further synchronization — the close provides the
+// happens-before edge. Lifecycle is register-under-lock → spawn →
+// unregister-under-lock → err → close, all inside Open, so no path can
+// orphan an entry (the 886号 inFlight leak family: registration and
+// removal are one function, nothing else touches the map).
+type openFlight struct {
+	done chan struct{}
+	err  error
 }
 
 type project struct {
@@ -197,6 +215,7 @@ func NewManager(cfg Config) (*Manager, error) {
 		bin:      bin,
 		projects: map[string]*project{},
 		virtuals: map[string]ProjectState{},
+		inflight: map[string]*openFlight{},
 		stop:     make(chan struct{}),
 		done:     make(chan struct{}),
 	}
@@ -393,6 +412,21 @@ func (m *Manager) IsVirtual(id string) bool {
 
 // Open ensures the project's serve is running and returns its id. It blocks
 // until the serve is ready or the spawn times out.
+//
+// tl2211: concurrent Opens of the same project join the in-flight call
+// (channel-close singleflight) — the first caller spawns, later callers
+// block until the spawn finishes and share its result: success (state
+// running, the gateway proxies normally) or the same failure error. Before
+// this, a caller arriving during the spawn window saw state "starting" and
+// got an instant nil, which the gateway (Port==0) turned into a 503 even
+// though the serve came up moments later — a stopped project's cold open
+// measured a 27.9s starting window, so the first concurrent expansion always
+// 503'd.
+//
+// Hand-rolled instead of golang.org/x/sync/singleflight: the singleflight
+// audit (docs/单飞去重清单-14处.md, tl1619) keeps x/sync indirect. This is
+// the pure join form (no per-caller cancel, no generations, no per-caller
+// ctx), so a channel-close marker under m.mu is the whole mechanism.
 func (m *Manager) Open(id string) error {
 	m.mu.Lock()
 	if _, virtual := m.virtuals[id]; virtual {
@@ -404,8 +438,17 @@ func (m *Manager) Open(id string) error {
 		m.mu.Unlock()
 		return fmt.Errorf("servepool: unknown project %q", id)
 	}
+	// Join an in-flight Open for this project. State "starting" always has a
+	// registered flight (set and registered under the same lock hold below),
+	// so the old "starting → return nil" branch is unreachable and removed —
+	// this join is the fix itself, not a patch at the 503 return site.
+	if fl, ok := m.inflight[id]; ok {
+		m.mu.Unlock()
+		<-fl.done
+		return fl.err
+	}
 	switch p.state {
-	case "running", "starting":
+	case "running":
 		p.lastUse = time.Now()
 		m.mu.Unlock()
 		return nil
@@ -417,10 +460,29 @@ func (m *Manager) Open(id string) error {
 		p.state = "stopped"
 		p.failures = 0
 	}
+	// Leader: register the flight and flip to starting under the same lock
+	// hold, so any Open that can observe "starting" is guaranteed to observe
+	// the flight and join it.
+	fl := &openFlight{done: make(chan struct{})}
+	m.inflight[id] = fl
 	p.state = "starting"
 	p.err = ""
 	m.mu.Unlock()
-	return m.spawn(p)
+
+	err := m.spawn(p)
+
+	// Unregister before waking waiters, and write fl.err before closing
+	// done: the close is the happens-before edge that publishes err to every
+	// waiter. The identity check keeps the delete ours even if (defensively)
+	// a newer flight were ever registered in between.
+	m.mu.Lock()
+	if m.inflight[id] == fl {
+		delete(m.inflight, id)
+	}
+	m.mu.Unlock()
+	fl.err = err
+	close(fl.done)
+	return err
 }
 
 // Touch records activity for the project (idle-reclaim accounting).
