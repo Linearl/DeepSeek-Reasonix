@@ -248,6 +248,27 @@ process.stdout.write("\n[tl 1204] scroll SSOT authority (kernel layer)\n");
   const formulaViolations = guard.auditRestoreLandingSites(withFormulaCopy);
   ok(formulaViolations.length > 0 && formulaViolations.some((violation) => violation.includes("render-layer copy")),
     "G: injecting a formula copy trips the guard (lower bound 3)");
+
+  // Lower-bound self-proof 4 (口径校准 20261213, option A): an EXTERNAL module
+  // calling writeAndFinish directly is the real hole the guard enforces.
+  const withExternalWrite = {
+    ...realSources,
+    "lib/useTranscriptKernel.ts": `${realSources["lib/useTranscriptKernel.ts"]!}\n// injected violation: external direct write\ntmpKernel.writeAndFinish(active, "tail-follow", Number.POSITIVE_INFINITY);\n`,
+  };
+  const externalViolations = guard.auditRestoreLandingSites(withExternalWrite);
+  ok(externalViolations.length > 0 && externalViolations.some((violation) => violation.includes("external writeAndFinish")),
+    "G: injecting an external writeAndFinish direct write trips the guard (lower bound 4)");
+
+  // Caliber self-proof (option A): the kernel's own internal recovery write
+  // sites are implementation freedom — adding one more internal call does NOT
+  // trip the guard (this is the tl2206 false-alarm the caliber change kills).
+  const withExtraInternalWrite = {
+    ...realSources,
+    "lib/transcriptKernel.ts": `${realSources["lib/transcriptKernel.ts"]!}\n// injected: extra internal recovery write site (kernel-private, legal)\n// (private writeAndFinish executor, same file)\n`,
+  };
+  const internalWriteViolations = guard.auditRestoreLandingSites(withExtraInternalWrite);
+  eq(internalWriteViolations.length, 0,
+    "G: an extra INTERNAL writeAndFinish call site does NOT trip the guard (caliber = external only)");
 }
 
 process.stdout.write(`\n[tl 1204] passed=${passed} failed=${failed}\n`);
