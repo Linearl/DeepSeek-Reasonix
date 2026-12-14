@@ -128,6 +128,11 @@ window.go = { main: { App: {
     }
     return (dirs[path] ?? []).map((entry) => ({ ...entry, size: entry.size ?? 0, mtimeUnix: 0, symlink: false }));
   },
+  async ListRemoteDirPage(_hostId: string, path: string) {
+    const entries = await (this as unknown as { ListRemoteDir(h: string, p: string): Promise<RemoteDirEntry[]> }).ListRemoteDir(_hostId, path);
+    return { entries, done: true };
+  },
+  async CloseRemoteDirListing() {},
   async MkdirRemote(_hostId: string, path: string) {
     tape.push(`MkdirRemote:${path}`);
     return undefined;

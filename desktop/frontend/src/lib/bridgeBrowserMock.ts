@@ -5811,6 +5811,17 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
         { name: "README.md", path: `${base}/README.md`, isDir: false, size: 1024, mtimeUnix: 1_700_000_500, symlink: false },
       ];
     },
+    async ListRemoteDirPage(_hostId, path) {
+      const base = path.replace(/\/$/, "");
+      return {
+        entries: [
+          { name: "src", path: `${base}/src`, isDir: true, size: 0, mtimeUnix: 1_700_000_000, symlink: false },
+          { name: "README.md", path: `${base}/README.md`, isDir: false, size: 1024, mtimeUnix: 1_700_000_500, symlink: false },
+        ],
+        done: true,
+      };
+    },
+    async CloseRemoteDirListing(_hostId, _path) {},
     async ReadRemoteFile(_hostId, path) {
       return { path, body: `# Mock remote file\n${path}\n`, size: 40, mtimeUnix: 1_700_000_500, truncated: false, binary: false };
     },

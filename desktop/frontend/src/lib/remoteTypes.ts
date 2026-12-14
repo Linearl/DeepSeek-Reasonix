@@ -183,6 +183,13 @@ export interface RemoteDirEntry {
   symlink: boolean;
 }
 
+/** tl2188r5 S1 策略面: one page of a paged directory listing. done=true means
+ * the listing is complete — the dir must not render a 加载更多 affordance. */
+export interface RemoteDirPageView {
+  entries: RemoteDirEntry[];
+  done: boolean;
+}
+
 export interface RemoteFilePreview {
   path: string;
   body: string;

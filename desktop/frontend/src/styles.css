@@ -41472,6 +41472,15 @@ button.statusbar__mcp:focus-visible {
   font-size: var(--text-xs);
   padding: 2px 4px;
 }
+/* tl2188r5 S1: the 加载更多 continuation row (paged listing). Same muted
+   shape as the loading row; the button inherits .remote-tree__row sizing. */
+.remote-tree__more {
+  color: var(--fg-faint);
+  font-size: var(--text-xs);
+  text-align: left;
+  background: none;
+  border: none;
+}
 .remote-tree__loading--top {
   position: sticky;
   top: 0;

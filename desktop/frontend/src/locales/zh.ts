@@ -2458,6 +2458,7 @@ export const zh: Record<DictKey, string> = {
   "remote.tree.retry": "重试",
   "remote.tree.refresh": "刷新",
   "remote.tree.loading": "加载中…",
+  "remote.tree.loadMore": "加载更多（已载 {n} 条）",
   "remote.tree.loadingProgress": "加载中 {n} 条",
   "remote.tree.retryHint": "若反复失败，可断开主机后重连再试。",
   "remote.tree.downloadToLocal": "下载到本机",

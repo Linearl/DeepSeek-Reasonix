@@ -121,6 +121,7 @@ type RemoteSecretPromptView = desktopremote.RemoteSecretPromptView
 type RemoteKnownHostLocationView = desktopremote.RemoteKnownHostLocationView
 type RemoteConnectionErrorDetailsView = desktopremote.RemoteConnectionErrorDetailsView
 type RemoteDirEntry = desktopremote.RemoteDirEntry
+type RemoteDirPageView = desktopremote.RemoteDirPageView
 type RemoteFilePreview = desktopremote.RemoteFilePreview
 type RemoteWriteResult = desktopremote.RemoteWriteResult
 type RemoteForwardInput = desktopremote.RemoteForwardInput
