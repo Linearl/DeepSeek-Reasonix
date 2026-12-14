@@ -215,10 +215,19 @@ export function RemoteFilesTab({
       const seq = (loadSeqRef.current[path] ?? 0) + 1;
       loadSeqRef.current[path] = seq;
       const isCurrent = () => loadSeqRef.current[path] === seq;
+      // tl2188r4 C3: save the old entries before re-listing. On error OR
+      // interruption (isCurrent false), restore them so the tree keeps
+      // showing the last known state instead of a partial new listing
+      // (production: reconnect → refreshAll → loadDir fails mid-stream →
+      // 74K tree collapses to 400 entries).
+      const oldEntries = entriesByDir[path];
+      const restoreOld = () => {
+        if (oldEntries) setEntriesByDir((m) => ({ ...m, [path]: oldEntries }));
+      };
       setLoadingDirs((m) => ({ ...m, [path]: { loaded: 0, total: 0 } }));
       try {
         const raw = await (listDir ?? app.ListRemoteDir)(hostId, path);
-        if (!isCurrent()) return;
+        if (!isCurrent()) { restoreOld(); return; }
         // Sort the full listing once, then paint it in blocks: the first
         // block renders immediately instead of waiting for one giant commit
         // (Cyberduck sftp.listing.chunksize delivery-layer shape).
@@ -228,7 +237,7 @@ export function RemoteFilesTab({
         });
         const total = entries.length;
         for (let end = Math.min(REMOTE_TREE_CHUNK_SIZE, total); ; end = Math.min(end + REMOTE_TREE_CHUNK_SIZE, total)) {
-          if (!isCurrent()) return;
+          if (!isCurrent()) { restoreOld(); return; }
           const prefix = entries.slice(0, end);
           setEntriesByDir((m) => ({ ...m, [path]: prefix }));
           setLoadingDirs((m) => ({ ...m, [path]: { loaded: end, total } }));
@@ -237,7 +246,7 @@ export function RemoteFilesTab({
           // reaches the screen before the next block commits.
           await new Promise((resolve) => setTimeout(resolve, 0));
         }
-        if (!isCurrent()) return;
+        if (!isCurrent()) { restoreOld(); return; }
         clearLoading(path);
         setDirErrs((m) => {
           if (!m[path]) return m;
@@ -247,14 +256,17 @@ export function RemoteFilesTab({
         });
         setLoadErr("");
       } catch (e) {
-        if (!isCurrent()) return;
+        if (!isCurrent()) { restoreOld(); return; }
         clearLoading(path);
+        // tl2188r4 C3: restore the old entries on error — the tree keeps the
+        // last known state instead of a partial new listing.
+        restoreOld();
         const msg = t("remote.tree.loadError", { err: String(e) });
         setLoadErr(msg);
         setDirErrs((m) => ({ ...m, [path]: String(e) }));
       }
     },
-    [clearLoading, hostId, listDir, t],
+    [clearLoading, entriesByDir, hostId, listDir, t],
   );
 
   // tl2199 R-d: cache refresh exit (the FileZilla is_outdated minimal shape).
@@ -263,9 +275,11 @@ export function RemoteFilesTab({
   // disconnect→connect transition (including the first mount on an already
   // connected host, prev=null) re-lists the root and every expanded dir, and
   // the toolbar refresh button does the same on demand.
+  // tl2188r4 C3: do NOT clear dirErrs here — loadDir's success path clears
+  // per-dir errors. Clearing upfront hides errors while the re-list is in
+  // flight and loses the error state if the re-list fails.
   const refreshAll = useCallback(() => {
     if (!connected) return;
-    setDirErrs({});
     void loadDir(rootPath);
     openDirs.forEach((dir) => void loadDir(dir));
   }, [connected, loadDir, openDirs, rootPath]);

@@ -75,11 +75,25 @@ type Client struct {
 	// threshold; 0 uses healthySessionMin.
 	healthySessionMinOverride time.Duration
 
+	// pokeCrashLoopFloorOverride lets tests shorten the crash-loop pacing
+	// floor; 0 uses pokeCrashLoopFloor.
+	pokeCrashLoopFloorOverride time.Duration
+
+	// pokeCrashLoopThresholdOverride lets tests adjust the crash-loop
+	// detection threshold; 0 uses pokeCrashLoopThreshold.
+	pokeCrashLoopThresholdOverride time.Duration
+
 	// lostPoke carries stale-session reports (WithSFTP) to the watch loop:
 	// a NAS sshd can kill the SFTP subsystem while the transport stays up,
 	// so the supervisor must be told rather than wait for a transport-level
 	// disconnect signal that never comes.
 	lostPoke chan error
+
+	// healMu serializes the WithSFTP heal cycle (tl2188r4 C2). Concurrent ops
+	// that hit a stale session must not each drive their own poke+reconnect —
+	// that is the reconnect storm. One op drives the heal; the rest wait for
+	// it to complete and retry against the fresh handle.
+	healMu sync.Mutex
 
 	// staleRetryWindow overrides the WithSFTP bounded wait for tests; 0 uses
 	// staleRetryWindow.
@@ -265,18 +279,56 @@ func (c *Client) WithSFTP(ctx context.Context, fn func(*sftpfs.FS) error) error 
 	}
 	fs, err := c.SFTP()
 	if err != nil {
-		return err
-	}
-	firstErr := c.probeStale(ctx, fs)
-	if firstErr == nil {
-		firstErr = fn(fs)
-		if !sftpfs.IsConnLost(firstErr) {
-			return firstErr
+		// tl2188r4: ErrNotConnected is healable — the supervisor may be
+		// mid-reconnect (teardownConn sets ssh=nil briefly). Enter the heal
+		// cycle instead of failing immediately.
+		if !errors.Is(err, ErrNotConnected) {
+			return err
 		}
+		fs = nil // force heal cycle
+	}
+	var firstErr error
+	if fs != nil {
+		firstErr = c.probeStale(ctx, fs)
+		if firstErr == nil {
+			firstErr = fn(fs)
+			if !sftpfs.IsConnLost(firstErr) {
+				return firstErr
+			}
+		}
+	} else {
+		firstErr = ErrNotConnected
 	}
 	healStart := c.clock.Now()
 	deadline := healStart.Add(c.staleRetryWindowOrDefault())
 	lastErr := firstErr
+
+	// tl2188r4 C2: serialize the heal cycle. Concurrent ops that hit a stale
+	// session must not each drive their own poke+reconnect — that is the
+	// reconnect storm (production 17:14:40-41: three list_dir ops all poked
+	// simultaneously). One op drives the heal; the rest wait for it to
+	// complete and retry against the fresh handle.
+	c.healMu.Lock()
+	// After acquiring the lock, the connection may already be fresh (another
+	// op's heal reconnected). Probe again: if the handle is healthy, skip the
+	// poke and retry directly.
+	if fresh, ferr := c.SFTP(); ferr == nil {
+		if probeErr := c.probeStale(ctx, fresh); probeErr == nil {
+			retryErr := fn(fresh)
+			if retryErr == nil {
+				c.healMu.Unlock()
+				c.logRemote(slog.LevelInfo, "remote: sftp op recovered after reconnect",
+					"stale_wait_ms", c.clock.Now().Sub(healStart).Milliseconds(), "first_error", remoteErrString(firstErr))
+				return nil
+			}
+			lastErr = retryErr
+			if !sftpfs.IsConnLost(retryErr) {
+				c.healMu.Unlock()
+				return lastErr
+			}
+		}
+	}
+	// Still stale (or probe inconclusive): drive the heal cycle.
 	for range maxStaleHealRounds {
 		c.invalidateConn(lastErr)
 		remaining := deadline.Sub(c.clock.Now())
@@ -292,6 +344,7 @@ func (c *Client) WithSFTP(ctx context.Context, fn func(*sftpfs.FS) error) error 
 		}
 		retryErr := fn(fresh)
 		if retryErr == nil {
+			c.healMu.Unlock()
 			c.logRemote(slog.LevelInfo, "remote: sftp op recovered after reconnect",
 				"stale_wait_ms", c.clock.Now().Sub(healStart).Milliseconds(), "first_error", remoteErrString(firstErr))
 			return nil
@@ -301,6 +354,7 @@ func (c *Client) WithSFTP(ctx context.Context, fn func(*sftpfs.FS) error) error 
 			break
 		}
 	}
+	c.healMu.Unlock()
 	c.logRemote(slog.LevelWarn, "remote: sftp op retry failed after reconnect",
 		"stale_wait_ms", c.clock.Now().Sub(healStart).Milliseconds(), "first_error", remoteErrString(firstErr), "error", lastErr.Error())
 	return lastErr
@@ -602,7 +656,8 @@ func (c *Client) supervise(ctx context.Context, firstResult chan<- error) {
 		if c.clock.Now().Sub(sessionStart) >= c.healthySessionMinOrDefault() {
 			attempt = 0
 		}
-		c.logRemote(slog.LevelWarn, "remote: connection lost", "session_elapsed_ms", c.clock.Now().Sub(sessionStart).Milliseconds(), "error", remoteErrString(lostErr))
+		sessionElapsed := c.clock.Now().Sub(sessionStart)
+		c.logRemote(slog.LevelWarn, "remote: connection lost", "session_elapsed_ms", sessionElapsed.Milliseconds(), "error", remoteErrString(lostErr))
 		attempt++
 		if reason == watchPoked {
 			// tl2188r2: a stale-session poke means the transport is healthy
@@ -610,7 +665,22 @@ func (c *Client) supervise(ctx context.Context, firstResult chan<- error) {
 			// this reconnect — redial now instead of riding out a backoff
 			// ceiling that production showed exceeding WithSFTP's bounded
 			// wait (the 19:02-19:07 error cards).
-			continue
+			//
+		// tl2188r4: but when the session dies immediately after connect
+		// (production 17:14:40-41: session_elapsed_ms=174/185, attempt=20/21)
+		// the NAS is killing fresh connections — an unthrottled poke loop
+		// becomes a reconnect storm. Apply a crash-loop floor: if the
+		// session lived less than pokeCrashLoopThreshold, pace the next dial
+		// with a short fixed delay even on the poked path. A session that
+		// lived longer (stale SFTP kill, not a crash-loop) still redials
+		// immediately (the R2 contract).
+		if sessionElapsed < c.pokeCrashLoopThresholdOrDefault() {
+			if !c.sleepPokeCrashLoopFloor(ctx) {
+				c.publish(StatusStopped, attempt, ctx.Err())
+				return
+			}
+		}
+		continue
 		}
 		if !c.sleepBackoff(ctx, attempt) {
 			c.publish(StatusStopped, attempt, ctx.Err())
@@ -734,6 +804,49 @@ func (c *Client) keepaliveOK(cl *ssh.Client) bool {
 		return false
 	case r := <-ch:
 		return r.err == nil
+	}
+}
+
+// pokeCrashLoopFloor is the minimum spacing between consecutive poke-driven
+// redials when the session dies immediately after connect (tl2188r4). The
+// production shape (17:14:40-41 desktop.log) showed session_elapsed_ms=174/185
+// — the NAS killed fresh connections 0.17s after dial — and the unthrottled
+// poke loop (watchPoked → continue) became a reconnect storm (attempt=20/21).
+// A short fixed floor keeps the fast-heal contract for a healthy session
+// (which skips this path entirely) while throttling crash-loop redials.
+const pokeCrashLoopFloor = 500 * time.Millisecond
+
+// pokeCrashLoopThreshold is the session age below which a poke-driven redial
+// is treated as a crash-loop (the NAS is killing fresh connections) and the
+// floor applies. Above this threshold, the session was alive long enough to
+// be a stale-SFTP kill (not a crash-loop), and the R2 fast-heal contract
+// applies (no floor). The production crash-loop shape was 174-185ms; a
+// stale-SFTP kill typically happens after seconds or minutes of healthy use.
+const pokeCrashLoopThreshold = 2 * time.Second
+
+// pokeCrashLoopThresholdOrDefault allows tests to adjust the threshold;
+// 0 uses pokeCrashLoopThreshold.
+func (c *Client) pokeCrashLoopThresholdOrDefault() time.Duration {
+	if c.pokeCrashLoopThresholdOverride > 0 {
+		return c.pokeCrashLoopThresholdOverride
+	}
+	return pokeCrashLoopThreshold
+}
+
+// sleepPokeCrashLoopFloor waits pokeCrashLoopFloor (or the test override),
+// returning false if ctx ended during the wait. Used only on the watchPoked
+// path when the session died faster than healthySessionMin (the crash-loop
+// shape).
+func (c *Client) sleepPokeCrashLoopFloor(ctx context.Context) bool {
+	d := pokeCrashLoopFloor
+	if c.pokeCrashLoopFloorOverride > 0 {
+		d = c.pokeCrashLoopFloorOverride
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-c.clock.After(d):
+		return true
 	}
 }
 

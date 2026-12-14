@@ -70,6 +70,11 @@ func TestStalePokeRedialSkipsBackoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.staleRetryWindow = 500 * time.Millisecond
+	// tl2188r4: this test verifies the R2 contract (poke-driven redial skips
+	// backoff). Disable the crash-loop floor threshold so the floor does not
+	// interfere — the test's session dies quickly (real clock, no advance),
+	// which would otherwise trigger the floor and exceed the 500ms window.
+	c.pokeCrashLoopThresholdOverride = 1 // 1ns: never a crash-loop in this test
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if err := c.Start(ctx); err != nil {
