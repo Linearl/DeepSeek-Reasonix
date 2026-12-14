@@ -35,13 +35,41 @@ export function historicalResultNotice(message: HistoryMessage, id: string): Ext
  * cache is state-independent, and a momentary turnActive baked there would
  * swallow the settled card on the next switch-back. turn_done keeps mounting
  * the full card (withTurnResult); a settled turn's page card is untouched.
+ *
+ * tl2216 G5（strip 判定信号源，修模式不修形态）: the old gate keyed only on
+ * `turnActive` — a local residual the `reset` action wipes to `false`. The
+ * tl2215 face was exactly that: open-topic `reset` (turnActive=false) →
+ * `history_replace` landing the still-running turn's mid-turn partial card →
+ * strip no-op → card mounts → the turn's real content replays after it and the
+ * card 「漂入」 the next region. Per 「门/判据耦合不稳定状态」 the judgment must not
+ * read a field that does not survive the reset. Two authoritative inputs now
+ * feed the decision instead of the single reset-wiped flag:
+ *   ① `turnLive` (caller-supplied) is OR-widened at every call site to the
+ *      live-face union (`running || turnActive || live !== undefined`) — the
+ *      streaming face is not wiped by `reset` while deltas keep arriving, so a
+ *      still-streaming tail turn is still seen as live right after a rebuild.
+ *   ② A completion card that is itself a mid-turn partial (`completionSummary
+ *      .checking` / `.liveChecks`) is stripped unconditionally — a checking
+ *      card is never a settled turn's card and must never mount alongside the
+ *      live face regardless of any local boolean. The marker rides the card, so
+ *      it survives every state rebuild that carries the card.
  */
-export function stripLiveCompletionNotices<T extends Item>(items: readonly T[], turnActive: boolean): T[] {
-  if (!turnActive) return items as T[];
+export function stripLiveCompletionNotices<T extends Item>(items: readonly T[], turnLive: boolean): T[] {
   const hasCompletionNotice = items.some((item) => item.kind === "notice" && item.variant === "completion");
   if (!hasCompletionNotice) return items as T[];
   const lastUserBoundary = items.reduce((acc, item, index) => (item.kind === "user" ? index : acc), -1);
-  return items.filter((item, index) => !(item.kind === "notice" && item.variant === "completion" && index > lastUserBoundary));
+  return items.filter((item, index) => {
+    if (item.kind !== "notice" || item.variant !== "completion" || index <= lastUserBoundary) return true;
+    // A card past the last user boundary is this turn's card. Strip it when the
+    // tail turn is live (①) OR the card is a mid-turn partial (②).
+    return !(turnLive || isMidTurnPartialCard(item));
+  });
+}
+
+/** tl2216 G5 ②: a persisted mid-turn partial carries its own liveness marker. */
+function isMidTurnPartialCard(item: Extract<Item, { kind: "notice" }>): boolean {
+  const summary = item.completionSummary;
+  return Boolean(summary && (summary.checking === true || (Array.isArray(summary.liveChecks) && summary.liveChecks.length > 0)));
 }
 
 /**

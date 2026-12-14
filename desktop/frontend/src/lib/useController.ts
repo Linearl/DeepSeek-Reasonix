@@ -3832,7 +3832,7 @@ export function reducer(s: State, a: Action): State {
       const { items, seq } = historyMessagesToItems(a.messages, "h", s.seq);
       // tl2102: hydration rebuild must not mount the running turn's partial
       // result card — same last-user-boundary judgment as turn_started.
-      const rebuilt = stripLiveCompletionNotices(items, s.turnActive);
+      const rebuilt = stripLiveCompletionNotices(items, s.running || s.turnActive || s.live !== undefined);
       const hydrated = reattachLiveSubagentProgress(rebuilt, s.subagentLiveProgress);
       // Remote cards have no local ToolResultForTab fallback; retain expansion data.
       return { ...s, items: a.remote ? hydrated : compactArchivedToolItems(hydrated), historyPrefixCount: hydrated.length, pendingSubmissionId: undefined, seq, hydrateHistoryLoaded: true, hydratePlaceholderItems: undefined, historyStartTurn: 0, historyTotalTurns: 0, historyHasOlder: false, historyOlderLoading: false, historyOlderError: undefined, historyRevision: undefined, historyDigest: undefined, historyMutation: { seq: s.historyMutation.seq + 1, kind: "replace" } };
@@ -3842,7 +3842,7 @@ export function reducer(s: State, a: Action): State {
       // tl2102: strip the running turn's hydrated partial result card before
       // any count math (same judgment as turn_started; see stripLiveCompletionNotices).
       const built = historyPageItems(a.page);
-      const items = stripLiveCompletionNotices(built.items, s.turnActive);
+      const items = stripLiveCompletionNotices(built.items, s.running || s.turnActive || s.live !== undefined);
       const seq = built.seq;
       const firstTurn = built.firstTurn;
       // tl1902 零份面收口（20261211 复发升级）：prepend 模式页在替换区之前落位
@@ -3880,7 +3880,7 @@ export function reducer(s: State, a: Action): State {
       // 「工作中」同屏。turn_started 的「卡跟着自己的轮走」判定在此同判
       // （详见 stripLiveCompletionNotices）；turnActive=false（回合已收尾）
       // 的历史卡不受影响。
-      const replacePageItems = stripLiveCompletionNotices(a.items, s.turnActive);
+      const replacePageItems = stripLiveCompletionNotices(a.items, s.running || s.turnActive || s.live !== undefined);
       // tl1902 验收5（丢弃埋点，20261211）：replace 整表重建会擦掉 live 尾的
       // 在途 user 行（乐观行/announce 行）。行为语义不动（hydratedHistoryApply
       // 四态判定 non-goal），丢弃事实落 desktop.log——下次零份面直接看日志归因，
@@ -3931,7 +3931,7 @@ export function reducer(s: State, a: Action): State {
       // tl2102: live-turn rebase（切回 reb/后台 replay reconcile）把持久化页
       // 连同 mid-turn partial 卡一并倒回表面——页条目先过 turn_started 同款
       // 边界判定再参与合并（详见 stripLiveCompletionNotices）。
-      const rebasePageItems = stripLiveCompletionNotices(a.items, s.turnActive);
+      const rebasePageItems = stripLiveCompletionNotices(a.items, s.running || s.turnActive || s.live !== undefined);
       // tl1902 零份面收口（20261211 复发升级）：同文折叠改持「孪生在场证据」
       // （pageUserTwinExtension）——页面相对被替换前缀区的持久化 user 序列增长
       // 行才是折叠候选。页面与前缀持平（取页先于落盘，ANC 零份现场）时不折叠，
@@ -3981,7 +3981,7 @@ export function reducer(s: State, a: Action): State {
       // 再折孪生。分段与原整串 filter(keep) 等价（keep 对两段同效）。
       // tl2102: 页条目先过 turn_started 同款边界判定（prepend 首页落在回合
       // 进行中时，页尾可能携带当前轮的 partial 卡；详见 stripLiveCompletionNotices）。
-      const prependPageItems = stripLiveCompletionNotices(a.items, s.turnActive);
+      const prependPageItems = stripLiveCompletionNotices(a.items, s.running || s.turnActive || s.live !== undefined);
       const drop = new Set(a.removeIds);
       for (const item of prependPageItems) if (item.id) drop.add(item.id);
       const keep = (item: { id?: string }) => !item.id || !drop.has(item.id);
