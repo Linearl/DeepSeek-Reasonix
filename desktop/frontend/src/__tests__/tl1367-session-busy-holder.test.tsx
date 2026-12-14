@@ -233,8 +233,10 @@ ok(treeSource.includes("{occupancyDialog.dialog}"), "the occupancy dialog mounts
 ok(treeSource.includes("confirmSessionOccupied,"), "the archive controller receives the preflight callback");
 ok(treeSource.includes("void trashTopicForceableAny(activeTopicId)"), "the active-topic confirm click goes through the forceable handler (localized failure path)");
 ok(bridgeSource.includes("ProbeSessionOccupancy(sessionPath: string): Promise<SessionOccupancyInfo>"), "the bridge interface declares ProbeSessionOccupancy");
-ok(bridgeSource.includes("async ProbeSessionOccupancy(_sessionPath: string)"), "the browser-dev mock answers the probe");
-ok(readFileSync(resolve(desktopRoot, "session_occupancy_probe.go"), "utf8").includes("func (a *App) ProbeSessionOccupancy"), "the backend probe endpoint exists");
+// tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1，根因 0e58fa6818）。
+ok(readFileSync(resolve(frontendRoot, "src/lib/bridgeBrowserMock.ts"), "utf8").includes("async ProbeSessionOccupancy(_sessionPath: string)"), "the browser-dev mock answers the probe");
+// tl2065 大收拢：App 方法迁 binds_session.go（内核探针留 internal/desktop/session）。
+ok(readFileSync(resolve(desktopRoot, "binds_session.go"), "utf8").includes("func (a *App) ProbeSessionOccupancy"), "the backend probe endpoint exists");
 
 // ── ④b tl1367-fix 缺陷C：全删除/归档链本地化接线源码钉 ────────────────────────
 // 2026-11-04 装机实测：TrashTopicForce 的错误经 remoteSessionActions 的统一

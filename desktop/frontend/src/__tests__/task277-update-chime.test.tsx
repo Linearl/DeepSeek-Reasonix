@@ -125,20 +125,27 @@ async function runCase(
 
   const bridge = read("../lib/bridge.ts");
   ok(bridge.includes("SetUpdateChime(enabled: boolean)"), "bridge interface carries SetUpdateChime");
-  ok(bridge.includes("async SetUpdateChime() {}"), "bridge mock carries SetUpdateChime");
+  // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1，根因 0e58fa6818）。
+  ok(read("../lib/bridgeBrowserMock.ts").includes("async SetUpdateChime() {}"), "bridge mock carries SetUpdateChime");
 
   const config = read("../../../../internal/config/desktop_preferences.go");
   ok(config.includes('toml:"update_chime"'), "config field persisted");
   const edit = read("../../../../internal/config/edit.go");
   ok(edit.includes("func (c *Config) SetUpdateChime"), "config setter exists");
-  const prefs = read("../../../settings_preferences.go");
+  // tl2065 卷1 把 settings_preferences.go 144 方法字节级收拢为 binds_settings.go
+  // （4dcfc80cb3），源文件搬空删除——App setter 钉改读新家（rot154 批2 同族）。
+  const prefs = read("../../../binds_settings.go");
   ok(prefs.includes("func (a *App) SetUpdateChime"), "App setter exists");
 
   const settingsApp = read("../../../settings_app.go");
+  // tl2065 大收拢：settingsview 视图结构迁 internal/desktop/settingsview/views.go
+  // ——双视图计数改并集读（rot154 批2，crash-jank 并集查先例）。
+  const settingsViewGo = read("../../../internal/desktop/settingsview/views.go");
+  const viewsUnion = settingsApp + settingsViewGo;
   // \s+ (not a literal single space): gofmt re-aligns the struct as siblings
   // land, which had silently broken this counter into a pre-existing red.
-  const viewFields = (settingsApp.match(/UpdateChime\s+bool\s+`json:"updateChime"`/g) ?? []).length;
-  const viewAssigns = (settingsApp.match(/UpdateChime:?\s*=?\s*(cfg\.Desktop\.UpdateChime|view\.UpdateChime = cfg\.Desktop\.UpdateChime)/g) ?? []).length;
+  const viewFields = (viewsUnion.match(/UpdateChime\s+bool\s+`json:"updateChime"`/g) ?? []).length;
+  const viewAssigns = (viewsUnion.match(/UpdateChime:?\s*=?\s*(cfg\.Desktop\.UpdateChime|view\.UpdateChime = cfg\.Desktop\.UpdateChime)/g) ?? []).length;
   ok(viewFields === 2, `render table: 2 view structs carry UpdateChime (got ${viewFields}) — 81/123 lesson`);
   ok(viewAssigns === 2, `render table: 2 assignments wired (got ${viewAssigns})`);
 

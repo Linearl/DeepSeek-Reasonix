@@ -180,13 +180,23 @@ function installDom() {
 }
 
 function installBridgeApp(methods: Record<string, unknown>) {
+  // tl2193 桥面路由：tabId 在场时附件落盘/预览走 SavePastedImageForTab /
+  // AttachmentDataURLForTab——在助手层统一委托到同名 legacy stub，位点免逐个
+  // 补名（rot154 批1 修存量红，根因 e289312f9d；tl1902 image-capability 同款修法）。
+  const routed: Record<string, unknown> = { ...methods };
+  if (typeof methods.SavePastedImage === "function" && typeof methods.SavePastedImageForTab !== "function") {
+    routed.SavePastedImageForTab = (_tabId: unknown, dataUrl: string) => (methods.SavePastedImage as (d: string) => Promise<string> | string)(dataUrl);
+  }
+  if (typeof methods.AttachmentDataURL === "function" && typeof methods.AttachmentDataURLForTab !== "function") {
+    routed.AttachmentDataURLForTab = (_tabId: unknown, path: string) => (methods.AttachmentDataURL as (p: string) => Promise<string> | string)(path);
+  }
   (window as unknown as { go: { main: { App: Record<string, unknown> } } }).go = {
     main: {
       App: {
         Commands: async () => [],
         Models: async () => [],
         ModelsForTab: async () => [],
-        ...methods,
+        ...routed,
       },
     },
   } as never;

@@ -95,11 +95,13 @@ console.log("\ntl1434 workflow node trace: nodeId→执行实例关联的只读�
 {
   const bridge = read("src/lib/bridge.ts");
   ok(bridge.includes("ReadWorkflowNodeSubagent(runId: string, nodeId: string, occurrence: number): Promise<HistoryMessage[]>"), "bridge interface declares the read-only replay binding");
-  ok(bridge.includes("async ReadWorkflowNodeSubagent()"), "browser mock answers honestly (no fabricated replay)");
+  // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1，根因 0e58fa6818）。
+  ok(read("src/lib/bridgeBrowserMock.ts").includes("async ReadWorkflowNodeSubagent()"), "browser mock answers honestly (no fabricated replay)");
   const wailsDts = read("wailsjs/go/main/App.d.ts");
   ok(wailsDts.includes("ReadWorkflowNodeSubagent(arg1:string,arg2:string,arg3:number)"), "hand-written wailsjs declaration exists (gitignored generated file)");
 
-  const goBridge = readRepo("desktop/workflow_runs_app.go");
+  // tl2065 大收拢：App 方法迁 binds_workflow.go——并集读（rot154 批2）。
+  const goBridge = readRepo("desktop/workflow_runs_app.go") + readRepo("desktop/binds_workflow.go");
   ok(goBridge.includes("func (a *App) ReadWorkflowNodeSubagent("), "desktop binding exists for the panel entry");
   ok(goBridge.includes("svc.SubagentRefForNode(runID, nodeID, occurrence)"), "membership proof 1: ref must come from the run's registry (no arbitrary ref reads)");
   ok(goBridge.includes("agent.ListSubagentsByParent(dir, parentSession)"), "membership proof 2: ref must be owned by the parent session artifact list");
@@ -167,8 +169,8 @@ console.log("\ntl1434 workflow node trace: nodeId→执行实例关联的只读�
   ok(goTest.includes("func TestReadWorkflowNodeSubagentReturnsMessagesAndWritesNothing"), "Go zero-write acceptance test survives the append");
   ok(goTest.includes("func assertDirUnchanged"), "Go content+mtime+file-set assertion survives the append");
 
-  // 后端哨兵短语与 desktop 桥错误文案一致（跨语言钉）。
-  const goBridge = readRepo("desktop/workflow_runs_app.go");
+  // 后端哨兵短语与 desktop 桥错误文案一致（跨语言钉）；tl2065 迁移并集读（rot154 批2）。
+  const goBridge = readRepo("desktop/workflow_runs_app.go") + readRepo("desktop/binds_workflow.go");
   ok(goBridge.includes("has not been saved yet or was cleaned up"), "backend sentinel phrase intact (frontend classifies on it)");
 
   // 写侧 harness（agent 周期快照 + opt-in 边界 + stop 契约）。

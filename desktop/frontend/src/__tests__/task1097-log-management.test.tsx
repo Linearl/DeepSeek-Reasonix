@@ -101,9 +101,11 @@ const paneIds = new Set<string>();
      bridge.includes("SetDesktopAlertLogMaxTotalMB(mb: number): Promise<void>") &&
      bridge.includes("AlertLogUsage(): Promise<{ bytes: number; files: number; dir: string }>"),
     "bridge AppBindings declares all three tl1097 methods");
-  ok(bridge.includes("async SetDesktopAlertLogRetentionDays() {},") &&
-     bridge.includes("async SetDesktopAlertLogMaxTotalMB() {},") &&
-     bridge.includes("async AlertLogUsage() { return { bytes: 0, files: 0, dir: \"\" }; },"),
+  // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1，根因 0e58fa6818）。
+  const bridgeMock = readFileSync(`${frontendRoot}/src/lib/bridgeBrowserMock.ts`, "utf8");
+  ok(bridgeMock.includes("async SetDesktopAlertLogRetentionDays() {},") &&
+     bridgeMock.includes("async SetDesktopAlertLogMaxTotalMB() {},") &&
+     bridgeMock.includes("async AlertLogUsage() { return { bytes: 0, files: 0, dir: \"\" }; },"),
     "bridge mock provides the three tl1097 methods");
   // Pane 接线：专用组件渲染 + 卡内占用行 + 打开目录按钮。
   ok(panel.includes("{selected === \"logManagement\" && (") && panel.includes("<LogManagementLabPane"),

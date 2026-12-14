@@ -185,7 +185,10 @@ const bridgeSrc = readFileSync(fileURLToPath(new URL("../lib/bridge.ts", import.
 ok(bridgeSrc.includes("SetGoalBudgetConfirm(enabled: boolean): Promise<void>;"), "AppBindings declares SetGoalBudgetConfirm");
 ok(bridgeSrc.includes("SetGoalTokenBudget(tokens: number): Promise<void>;"), "AppBindings declares SetGoalTokenBudget");
 ok(bridgeSrc.includes("SetGoalTokenBudgetForTab(tabId: string, tokens: number): Promise<void>;"), "AppBindings declares SetGoalTokenBudgetForTab");
-ok(bridgeSrc.includes("async SetGoalBudgetConfirm() {}") && bridgeSrc.includes("async SetGoalTokenBudgetForTab() {}"), "mock stubs present");
+// tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1/4）。
+ok(readFileSync(fileURLToPath(new URL("../lib/bridgeBrowserMock.ts", import.meta.url)), "utf8").includes("async SetGoalBudgetConfirm() {}") &&
+   readFileSync(fileURLToPath(new URL("../lib/bridgeBrowserMock.ts", import.meta.url)), "utf8").includes("async SetGoalTokenBudgetForTab() {}"),
+  "mock stubs present");
 const viewTypesSrc = readFileSync(fileURLToPath(new URL("../lib/settingsViewTypes.ts", import.meta.url)), "utf8");
 ok(viewTypesSrc.includes("goalBudgetConfirm?: boolean;") && viewTypesSrc.includes("goalTokenBudget?: number;"), "SettingsView readback fields declared");
 

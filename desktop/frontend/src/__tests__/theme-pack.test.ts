@@ -761,12 +761,14 @@ for (const key of [
 }
 
 // Mock parity: 6 base + 8 official + 8 media mock packs so browser dev matches the shell.
-ok((bridgeSource.match(/kind: "base"/g) || []).length === 6, "mock has 6 base packs");
-ok((bridgeSource.match(/kind: "official"/g) || []).length === 8, "mock has 8 official packs");
-ok((bridgeSource.match(/kind: "media"/g) || []).length === 5, "mock has 5 media packs");
-ok((bridgeSource.match(/previewUrl: new URL\("\.\.\/\.\.\/\.\.\/themes\/official\//g) || []).length === 8, "browser mock has 8 real official previews");
-ok((bridgeSource.match(/backgroundUrl: new URL\("\.\.\/\.\.\/\.\.\/themes\/official\//g) || []).length === 8, "browser mock has 8 real official backgrounds");
-ok((bridgeSource.match(/paneOpacity:\s*0\.50/g) || []).length === 8, "browser mock gives every official theme the product pane opacity");
+// tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1，根因 0e58fa6818）。
+const bridgeMockSource = readFileSync(resolve(testDir, "../lib/bridgeBrowserMock.ts"), "utf8");
+ok((bridgeMockSource.match(/kind: "base"/g) || []).length === 6, "mock has 6 base packs");
+ok((bridgeMockSource.match(/kind: "official"/g) || []).length === 8, "mock has 8 official packs");
+ok((bridgeMockSource.match(/kind: "media"/g) || []).length === 5, "mock has 5 media packs");
+ok((bridgeMockSource.match(/previewUrl: new URL\("\.\.\/\.\.\/\.\.\/themes\/official\//g) || []).length === 8, "browser mock has 8 real official previews");
+ok((bridgeMockSource.match(/backgroundUrl: new URL\("\.\.\/\.\.\/\.\.\/themes\/official\//g) || []).length === 8, "browser mock has 8 real official backgrounds");
+ok((bridgeMockSource.match(/paneOpacity:\s*0\.50/g) || []).length === 8, "browser mock gives every official theme the product pane opacity");
 ok(viteSource.includes('resolve(configDir, "../themes/official")'), "Vite dev server permits only the official theme asset directory");
 ok(stylesSource.includes("container: theme-gallery / inline-size"), "gallery establishes its own responsive container");
 ok(stylesSource.includes("@container theme-gallery (max-width: 760px)"), "gallery collapses from its content width");

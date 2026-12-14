@@ -174,14 +174,19 @@ console.log("\ntask 934 workflow live feed: 真事件接面板 + fixture 降为�
   const bridge = read("src/lib/bridge.ts");
   ok(bridge.includes("WorkflowRunsSnapshot(): Promise<WireWorkflowRun[]>;"), "bridge declares the snapshot pull binding");
   ok(bridge.includes("WorkflowCancelRun(runId: string): Promise<boolean>;"), "bridge declares the cancel binding");
-  ok(bridge.includes("async WorkflowRunsSnapshot()"), "bridge mock implements the pull (browser dev honest empty)");
-  ok(bridge.includes("async WorkflowCancelRun()"), "bridge mock implements cancel");
+  // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1，根因 0e58fa6818）。
+  const bridgeMock = read("src/lib/bridgeBrowserMock.ts");
+  ok(bridgeMock.includes("async WorkflowRunsSnapshot()"), "bridge mock implements the pull (browser dev honest empty)");
+  ok(bridgeMock.includes("async WorkflowCancelRun()"), "bridge mock implements cancel");
 
   const dagTypes = read("src/lib/workflowDag.ts");
   ok(dagTypes.includes('"phase" | "confirm"'), "panel DAG kind union opens all five 685 vertex types");
 
   // Go 链：hub 推送 + App 绑定 + 事件通路既有（eventwire 的 workflow_node）。
-  const goHub = readFileSync(`${repoRoot}/desktop/workflow_runs_app.go`, "utf8");
+  // tl2065 大收拢：App 方法迁 binds_workflow.go（hub 留 workflow_runs_app.go）
+  // ——App 方法钉并集读（rot154 批2，crash-jank 并集查先例）。
+  const goHub = readFileSync(`${repoRoot}/desktop/workflow_runs_app.go`, "utf8") +
+    readFileSync(`${repoRoot}/desktop/binds_workflow.go`, "utf8");
   ok(goHub.includes('"workflow:runs"'), "desktop hub pushes the runs snapshot channel");
   ok(goHub.includes("func (a *App) WorkflowRunsSnapshot()"), "desktop App exposes the snapshot pull binding");
   ok(goHub.includes("func (a *App) WorkflowCancelRun("), "desktop App exposes cancel");
@@ -213,9 +218,11 @@ console.log("\ntask 934 workflow live feed: 真事件接面板 + fixture 降为�
 
   const bridge = read("src/lib/bridge.ts");
   ok(bridge.includes("WorkflowResumeRun(runId: string): Promise<boolean>;"), "bridge declares the resume binding");
-  ok(bridge.includes("async WorkflowResumeRun()"), "bridge mock implements resume");
+  // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1，根因 0e58fa6818）。
+  const bridgeMock = read("src/lib/bridgeBrowserMock.ts");
+  ok(bridgeMock.includes("async WorkflowResumeRun()"), "bridge mock implements resume");
   ok(bridge.includes("WorkflowPauseRun(runId: string): Promise<boolean>;"), "bridge declares the pause binding");
-  ok(bridge.includes("async WorkflowPauseRun()"), "bridge mock implements pause");
+  ok(bridgeMock.includes("async WorkflowPauseRun()"), "bridge mock implements pause");
 
   const feedSrc = read("src/lib/workflowRunFeed.ts");
   ok(feedSrc.includes('case "interrupted"'), "feed maps the interrupted wire state");
@@ -225,7 +232,9 @@ console.log("\ntask 934 workflow live feed: 真事件接面板 + fixture 降为�
   ok(types.includes('"running" | "completed" | "failed" | "interrupted" | "paused"'), "wire run state union opens interrupted and paused (tl1335)");
   ok(types.includes("resumable?: boolean"), "wire run carries the resumable flag");
 
-  const goHub = readFileSync(`${repoRoot}/desktop/workflow_runs_app.go`, "utf8");
+  // tl2065 大收拢：App 方法迁 binds_workflow.go——resume/pause 钉并集读（rot154 批2）。
+  const goHub = readFileSync(`${repoRoot}/desktop/workflow_runs_app.go`, "utf8") +
+    readFileSync(`${repoRoot}/desktop/binds_workflow.go`, "utf8");
   ok(goHub.includes("func (a *App) WorkflowResumeRun("), "desktop App exposes the resume binding");
   ok(goHub.includes("func (a *App) WorkflowPauseRun("), "desktop App exposes the pause binding");
   ok(goHub.includes("ResumeRunFromPanel"), "App delegates to the panel resume entry");
