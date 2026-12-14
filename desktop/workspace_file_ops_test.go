@@ -232,3 +232,109 @@ func TestTrashPlatformFilesUseNativeTrashAPI(t *testing.T) {
 		}
 	}
 }
+
+// tl2214 R2 break-to-red: @D:\ (and @D:\1.workspace\ , a pasted absolute
+// directory outside the workspace root) must return a non-empty directory
+// listing from ListDirForTab instead of the empty slice the workspace-only
+// branch produced (workspacePathForBase rejects out-of-root absolute paths with
+// os.ErrPermission and the caller swallowed the error to []DirEntry{}). Remove
+// the externalDirListPath/listExternalDirEntries wiring in ListDirForTab and
+// every assertion below goes red — the R2 定案 case is "查询失败静默吞+路径
+// 解析落空" (candidate ①+③), not candidate ②.
+func TestListDirForTabExternalAbsolutePathReturnsDirectoryListing(t *testing.T) {
+	// A real directory outside any workspace root, shaped like the user's
+	// @D:\1.workspace\ case: drive-anchored absolute, trailing separator.
+	outside := robustTempDir(t)
+	for _, name := range []string{"alpha.txt", "beta.md", "Gamma"} {
+		if err := os.WriteFile(filepath.Join(outside, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(outside, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Noise the panel rule must hide (same as the workspace tree).
+	if err := os.WriteFile(filepath.Join(outside, "Thumbs.db"), []byte("noise"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	app, _ := newFileOpsTestApp(t)
+
+	// The trailing-separator form the @D:\ / @D:\1.workspace\ family lands in.
+	withSep := outside + string(filepath.Separator)
+	for _, rel := range []string{withSep, outside} {
+		got := app.ListDirForTab("tab", rel)
+		if len(got) == 0 {
+			t.Fatalf("ListDirForTab(%q) = empty, want the external directory's entries (tl2214 R2 break-to-red)", rel)
+		}
+		seen := map[string]bool{}
+		for _, e := range got {
+			seen[e.Name] = true
+			// Picked entries must carry the real absolute path so the resolve
+			// side (outsideRootPathRef) accepts the same shape on submit.
+			if e.Path == "" {
+				t.Errorf("ListDirForTab(%q) entry %q has empty Path, want the absolute location", rel, e.Name)
+			}
+		}
+		for _, want := range []string{"alpha.txt", "beta.md", "Gamma", "sub"} {
+			if !seen[want] {
+				t.Errorf("ListDirForTab(%q) missing %q, got %v", rel, want, seen)
+			}
+		}
+		if seen["Thumbs.db"] {
+			t.Errorf("ListDirForTab(%q) must hide panel noise Thumbs.db, got %v", rel, seen)
+		}
+	}
+
+	// Windows drive-root form (the literal @D:\ case): only exercised where a
+	// drive root exists and is listable; the temp-dir case above is the
+	// portable stand-in and already proves the mechanism.
+	if drives := listableDriveRoots(); len(drives) > 0 {
+		got := app.ListDirForTab("tab", drives[0]+string(filepath.Separator))
+		if len(got) == 0 {
+			t.Fatalf("ListDirForTab(%q) = empty, want the drive-root listing (tl2214 R2 break-to-red)", drives[0])
+		}
+		if len(got) > maxDirListEntries {
+			t.Fatalf("ListDirForTab(%q) = %d entries, want ≤ %d (③A 口径)", drives[0], len(got), maxDirListEntries)
+		}
+	}
+
+	// ④ zero-change guard: a bare name keeps the existing workspace-only
+	// search (SearchFileRefsForTab), never the external listing.
+	got := app.SearchFileRefsForTab("tab", "alpha")
+	for _, e := range got {
+		if strings.HasPrefix(e.Path, outside) {
+			t.Fatalf("bare-name search leaked an external listing: %+v", e)
+		}
+	}
+}
+
+// ④ 维持现状 guard: @foo (bare name, no path shape) must not trip the external
+// listing branch. externalDirListPath is the single shape gate both surfaces
+// consult; if it starts accepting bare names this test goes red.
+func TestExternalDirListPathRejectsBareNamesAndWorkspaceRelative(t *testing.T) {
+	for _, tok := range []string{"foo", "my-file.txt", "docs/README.md", "", "D:", `\srv\share`, "//srv/share"} {
+		if got := externalDirListPath(tok); got != "" {
+			t.Errorf("externalDirListPath(%q) = %q, want empty (④ bare/relative/UNC must not list externally)", tok, got)
+		}
+	}
+	for _, tok := range []string{`D:\`, `D:/`, `C:\dir\sub`, `C:/dir/sub`} {
+		if got := externalDirListPath(tok); got == "" {
+			t.Errorf("externalDirListPath(%q) = empty, want a cleaned absolute location", tok)
+		}
+	}
+}
+
+// listableDriveRoots returns drive-root paths that currently exist and are
+// readable, for the drive-root sub-case of the break-to-red test. Empty on
+// machines without a readable drive root; the temp-dir case still covers the
+// mechanism.
+func listableDriveRoots() []string {
+	var out []string
+	for _, d := range []string{"C:\\", "D:\\", "E:\\"} {
+		if es, err := os.ReadDir(d); err == nil && len(es) > 0 {
+			out = append(out, strings.TrimRight(d, string(filepath.Separator)))
+		}
+	}
+	return out
+}
