@@ -34,7 +34,6 @@ const read = (p: string) => readFileSync(resolve(srcRoot, p), "utf8");
 const layoutLib = read("lib/desktopLayoutStyle.ts");
 const adapter = read("app-runtime/desktopPreferencesAdapter.ts");
 const picker = read("components/SettingsPanel.tsx");
-const bridge = read("lib/bridge.ts");
 const goConfig = readFileSync(resolve(repoRoot, "internal/config/config.go"), "utf8");
 const goEdit = readFileSync(resolve(repoRoot, "internal/config/edit.go"), "utf8");
 const goPricing = readFileSync(resolve(repoRoot, "internal/config/pricing.go"), "utf8");

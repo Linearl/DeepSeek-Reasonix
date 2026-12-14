@@ -37,7 +37,6 @@ const panel = [
 const view = read(frontendRoot, "src/lib/settingsViewTypes.ts");
 const types = read(frontendRoot, "src/lib/types.ts");
 const bridge = read(frontendRoot, "src/lib/bridge.ts");
-const settingsApp = read(repoRoot, "desktop/settings_app.go");
 // tl2065 大收拢：settingsview 视图结构迁 internal/desktop/settingsview/views.go，
 // App 方法迁 binds_settings.go——钉改并集读（rot154 批2，crash-jank 并集查先例）。
 const settingsViewGo = read(repoRoot, "desktop/internal/desktop/settingsview/views.go");

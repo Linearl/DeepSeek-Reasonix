@@ -17,7 +17,6 @@ const labLayoutYaml = read("../lab/lab-layout.yaml");
 const labLayoutDefault = read("../lab/labLayoutDefault.ts");
 const labLightKeys = read("../lab/labLightKeys.ts");
 const experimentTiers = read("../lib/experimentTiers.ts");
-const bridge = read("../lib/bridge.ts");
 // tl2116 把浏览器 dev mock 拆为按需懒加载 chunk——mock 侧断言（risk detailKey
 // 镜像）改读 bridgeBrowserMock.ts（20261213 tl1902 全量回归活捉的存量红，根因
 // 0e58fa6818，非 tl1902 改面）。

@@ -21,7 +21,6 @@ const notices = read("../lib/controllerNotices.ts");
 const renderer = read("../components/useTranscriptRowRenderer.tsx");
 const cards = read("../components/TranscriptCards.tsx");
 const controller = read("../lib/useController.ts");
-const settingsGo = read("../../../settings_app.go");
 // tl2058/tl2065：视图结构新家（rot154 批4）。
 const settingsViewGo = read("../../../internal/desktop/settingsview/views.go");
 const prefsGo = read("../../../binds_settings.go");

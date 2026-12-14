@@ -316,7 +316,6 @@ function teardown(): void {
   const prefs = read("../../../binds_settings.go");
   // tl2058/tl2065：双 settings 视图结构迁 internal/desktop/settingsview/views.go
   // ——双视图计数并集读（rot154 批4；81/123 守面不变）。
-  const prefsUnion = prefs + read("../../../internal/desktop/settingsview/views.go");
   ok(prefs.includes("func (a *App) SetUpdateChimeTune"), "App: tune setter exists");
 
   const settingsApp = read("../../../settings_app.go");
