@@ -112,6 +112,94 @@
       "docURL": "https://platform.xiaomimimo.com/token-plan",
       "billingMode": "subscription_equivalent",
       "notes": "Token Plan 计价等价于 PAYG（套餐额度与按量不互通）"
+    },
+    {
+      "provider": "minimax",
+      "model": "MiniMax-M4",
+      "currency": "CNY",
+      "cacheHit": 0.30,
+      "input": 5,
+      "output": 20,
+      "docURL": "https://platform.minimaxi.com/document/price",
+      "billingMode": "payg",
+      "notes": "M4 平价（元/百万 tokens）"
+    },
+    {
+      "provider": "minimax",
+      "model": "MiniMax-M4-Highspeed",
+      "currency": "CNY",
+      "cacheHit": 0.60,
+      "input": 10,
+      "output": 40,
+      "docURL": "https://platform.minimaxi.com/document/price",
+      "billingMode": "payg",
+      "notes": "M4-Highspeed 平价（元/百万 tokens）"
+    },
+    {
+      "provider": "minimax",
+      "model": "MiniMax-Internal-Model",
+      "currency": "CNY",
+      "cacheHit": 0.30,
+      "input": 5,
+      "output": 20,
+      "docURL": "https://platform.minimaxi.com/document/price",
+      "billingMode": "payg",
+      "notes": "Internal-Model 平价（元/百万 tokens）"
+    },
+    {
+      "provider": "minimax",
+      "model": "MiniMax-M3.1-Flash",
+      "currency": "CNY",
+      "cacheHit": 0.10,
+      "input": 1,
+      "output": 4,
+      "docURL": "https://platform.minimaxi.com/document/price",
+      "billingMode": "payg",
+      "notes": "M3.1-Flash 平价（元/百万 tokens）"
+    },
+    {
+      "provider": "glm",
+      "model": "GLM-5.4",
+      "currency": "CNY",
+      "cacheHit": 2,
+      "input": 8,
+      "output": 28,
+      "docURL": "https://open.bigmodel.cn/pricing",
+      "billingMode": "payg",
+      "notes": "GLM-5.4 平价（元/百万 tokens）；缓存存储限时免费（以官网为准）"
+    },
+    {
+      "provider": "glm",
+      "model": "GLM-5.3",
+      "currency": "CNY",
+      "cacheHit": 2,
+      "input": 8,
+      "output": 28,
+      "docURL": "https://open.bigmodel.cn/pricing",
+      "billingMode": "payg",
+      "notes": "GLM-5.3 平价（元/百万 tokens）；缓存存储限时免费（以官网为准）"
+    },
+    {
+      "provider": "glm",
+      "model": "GLM-5.3-Flash",
+      "currency": "CNY",
+      "cacheHit": 0.23,
+      "input": 0.8,
+      "output": 2.8,
+      "docURL": "https://open.bigmodel.cn/pricing",
+      "billingMode": "payg",
+      "notes": "GLM-5.3-Flash 平价（元/百万 tokens）；缓存存储限时免费（以官网为准）"
+    },
+    {
+      "provider": "glm",
+      "model": "GLM-5.3-FlashX",
+      "currency": "CNY",
+      "cacheHit": 0.57,
+      "input": 2,
+      "output": 7,
+      "docURL": "https://open.bigmodel.cn/pricing",
+      "billingMode": "payg",
+      "notes": "GLM-5.3-FlashX 平价（元/百万 tokens）；缓存存储限时免费（以官网为准）"
     }
   ]
 }
