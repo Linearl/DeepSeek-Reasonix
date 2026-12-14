@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -100,6 +101,108 @@ func workspacePathForBase(base, rel string) (string, bool, error) {
 		return "", false, os.ErrPermission
 	}
 	return path, true, nil
+}
+
+// maxDirListEntries mirrors internal/control's injection cap: a hand-typed
+// absolute directory (@D:\ , @D:\1.workspace\ , a pasted cross-project path)
+// lists at most this many entries in the @-menu, so a huge drive root stays
+// bounded. Matches the ≤100-条 口径 the @D:\ case was 拍板 for (tl2214 ③A).
+const maxDirListEntries = 100
+
+// isWindowsDriveAbs reports a Windows drive-anchored absolute form ("D:\",
+// "D:/", "C:\dir"). A bare "D:" (no separator) is deliberately excluded — it
+// is not a directory path the menu should enumerate.
+func isWindowsDriveAbs(path string) bool {
+	if len(path) < 3 {
+		return false
+	}
+	d := path[0]
+	if !((d >= 'a' && d <= 'z') || (d >= 'A' && d <= 'Z')) || path[1] != ':' {
+		return false
+	}
+	return path[2] == '\\' || path[2] == '/'
+}
+
+// externalDirListPath recognises a hand-typed absolute directory path outside
+// the workspace root — the tl2214 @D:\ case family. It returns the cleaned
+// absolute location to list, or "" when the token is not an external absolute
+// directory shape (bare @foo, workspace-relative paths, and external-folder
+// tokens all fall through here and keep their existing branches).
+//
+// Listing aid, not a permission grant: the resolve side (outsideRootPathRef)
+// is what injects content into a turn; this only feeds the @-menu listing, so
+// the user can see and pick entries under a pasted absolute path they already
+// typed by hand. UNC shares are excluded (no SMB probe from a menu keystroke).
+func externalDirListPath(rel string) string {
+	rel = strings.TrimSpace(rel)
+	if rel == "" {
+		return ""
+	}
+	if strings.HasPrefix(rel, `\\`) || strings.HasPrefix(rel, "//") {
+		return ""
+	}
+	if !isWindowsDriveAbs(rel) && !filepath.IsAbs(rel) {
+		return ""
+	}
+	return filepath.Clean(rel)
+}
+
+// sortDirEntries orders directories before files, each group case-insensitive
+// alphabetical — the same order ListDir uses for the workspace tree.
+func sortDirEntries(dirs, files []DirEntry) {
+	sort.Slice(dirs, func(i, j int) bool { return strings.ToLower(dirs[i].Name) < strings.ToLower(dirs[j].Name) })
+	sort.Slice(files, func(i, j int) bool { return strings.ToLower(files[i].Name) < strings.ToLower(files[j].Name) })
+}
+
+// listExternalDirEntries enumerates one directory level of an external absolute
+// path for the @-menu. Noise entries are hidden by the same panel rule as the
+// workspace tree (skipWorkspaceEntry). Non-regular files (devices, sockets) are
+// skipped; directories and regular files are listed with Path set to the real
+// absolute location so a pick submits the same shape the resolve side accepts.
+// The result is capped at maxDirListEntries. ok is false only when the location
+// is not a listable directory — the caller then falls through to the next branch.
+func listExternalDirEntries(abs string) (entries []DirEntry, ok bool) {
+	info, err := os.Stat(abs)
+	if err != nil || !info.IsDir() {
+		return nil, false
+	}
+	es, err := os.ReadDir(abs)
+	if err != nil {
+		return nil, false
+	}
+	dirs, files := []DirEntry{}, []DirEntry{}
+	for _, e := range es {
+		if len(dirs)+len(files) >= maxDirListEntries {
+			break
+		}
+		name := e.Name()
+		if skipWorkspaceEntry(abs, name, e.IsDir()) {
+			continue
+		}
+		if e.IsDir() {
+			dirs = append(dirs, DirEntry{
+				Name:        name,
+				Path:        filepath.Join(abs, name),
+				IsDir:       true,
+				DisplayName: name,
+				DisplayPath: filepath.Join(abs, name),
+			})
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		files = append(files, DirEntry{
+			Name:        name,
+			Path:        filepath.Join(abs, name),
+			IsDir:       false,
+			DisplayName: name,
+			DisplayPath: filepath.Join(abs, name),
+		})
+	}
+	sortDirEntries(dirs, files)
+	return append(dirs, files...), true
 }
 
 

@@ -2027,6 +2027,15 @@ func (a *App) ListDirForTab(tabID, rel string) []DirEntry {
 			return externalFolderDirEntries(entries)
 		}
 	}
+	// tl2214 R2: a hand-typed absolute path outside the workspace (@D:\ , a
+	// pasted cross-project dir) lists its own directory level instead of
+	// falling through workspacePathForBase's permission reject to an empty
+	// list. Workspace-relative and in-root tokens keep the existing branch.
+	if abs := externalDirListPath(rel); abs != "" {
+		if entries, ok := listExternalDirEntries(abs); ok {
+			return entries
+		}
+	}
 	base, err := workspaceBaseFromRoot(root)
 	if err != nil {
 		return []DirEntry{}
