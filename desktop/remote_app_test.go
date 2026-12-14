@@ -225,6 +225,10 @@ func (f *fakeRemoteKernel) ResolveSecret(hostID, promptID, secret string, accept
 func (f *fakeRemoteKernel) ListDir(context.Context, string, string) ([]RemoteDirEntry, error) {
 	return []RemoteDirEntry{{Name: "file.txt"}}, nil
 }
+func (f *fakeRemoteKernel) ListDirPage(context.Context, string, string) (RemoteDirPageView, error) {
+	return RemoteDirPageView{Entries: []RemoteDirEntry{{Name: "file.txt"}}, Done: true}, nil
+}
+func (f *fakeRemoteKernel) CloseDirListing(string, string) {}
 func (f *fakeRemoteKernel) ReadFile(context.Context, string, string) (RemoteFilePreview, error) {
 	return RemoteFilePreview{Body: "hi"}, nil
 }

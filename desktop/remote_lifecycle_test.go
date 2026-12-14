@@ -136,6 +136,12 @@ func (c *lifecycleSSHClient) WithSFTP(context.Context, func(*sftpfs.FS) error) e
 	return errors.New("unused")
 }
 
+// tl2188r5: pager surface unused by the lifecycle pins; interface satisfaction only.
+func (c *lifecycleSSHClient) DirPage(ctx context.Context, dir string, max int) ([]sftpfs.Entry, bool, error) {
+	return nil, true, errors.New("unused")
+}
+func (c *lifecycleSSHClient) DirPageClose(dir string) {}
+
 func seedLifecycleHost(t *testing.T, hostID string) {
 	t.Helper()
 	home := t.TempDir()

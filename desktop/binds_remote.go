@@ -253,6 +253,30 @@ func (a *App) ListRemoteDir(hostID, path string) ([]RemoteDirEntry, error) {
 	return rt.ListDir(a.bootContext(), hostID, path)
 }
 
+// ListRemoteDirPage delivers one page of the paged listing (tl2188r5 S1
+// 策略面): the explorer fetches caller-paced chunks (400/页，与前端
+// tl2199r2 上屏块对齐) instead of one unbounded ReadDir — the UGREEN NAS
+// kills the session 0.2-0.3s into a sustained READDIR burst on a 74K
+// directory. Done=true means no further pages exist.
+func (a *App) ListRemoteDirPage(hostID, path string) (RemoteDirPageView, error) {
+	rt, err := a.remoteRT()
+	if err != nil {
+		return RemoteDirPageView{}, err
+	}
+	return rt.ListDirPage(a.bootContext(), hostID, path)
+}
+
+// CloseRemoteDirListing retires the per-dir listing handle when the explorer
+// collapses the dir or navigates away (frees the server-side handle early
+// instead of waiting for reconnect/GC).
+func (a *App) CloseRemoteDirListing(hostID, path string) {
+	rt, err := a.remoteRT()
+	if err != nil {
+		return
+	}
+	rt.CloseDirListing(hostID, path)
+}
+
 func (a *App) ReadRemoteFile(hostID, path string) (RemoteFilePreview, error) {
 	rt, err := a.remoteRT()
 	if err != nil {

@@ -39,6 +39,7 @@ import type {
   RemoteHostInput,
   RemoteConnectionStatus,
   RemoteDirEntry,
+  RemoteDirPageView,
   RemoteFilePreview,
   RemoteFileInfoView,
   RemoteWriteResult,
@@ -2841,6 +2842,11 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   ConfirmRemoteHostKey(hostId: string, accept: boolean): Promise<void>;
   ConfirmRemoteSecret(hostId: string, promptId: string, secret: string, accept: boolean): Promise<void>;
   ListRemoteDir(hostId: string, path: string): Promise<RemoteDirEntry[]>;
+  /** tl2188r5 S1 策略面: one paged listing chunk (400/页). done=true means
+   * the listing is complete. CloseRemoteDirListing frees the server-side
+   * handle when the explorer collapses the dir or navigates away. */
+  ListRemoteDirPage(hostId: string, path: string): Promise<RemoteDirPageView>;
+  CloseRemoteDirListing(hostId: string, path: string): Promise<void>;
   ReadRemoteFile(hostId: string, path: string): Promise<RemoteFilePreview>;
   /** tl2167 explorer right-click: download one remote file via a native Save
    * dialog; resolves the chosen local path. */

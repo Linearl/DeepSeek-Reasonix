@@ -2474,6 +2474,7 @@ export const en = {
   "remote.tree.retry": "Retry",
   "remote.tree.refresh": "Refresh",
   "remote.tree.loading": "Loading…",
+  "remote.tree.loadMore": "Load more ({n} loaded)",
   "remote.tree.loadingProgress": "Loading {n} entries",
   "remote.tree.retryHint": "If this keeps failing, disconnect and reconnect the host, then retry.",
   "remote.tree.downloadToLocal": "Download to this machine",

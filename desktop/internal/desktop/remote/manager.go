@@ -142,7 +142,19 @@ type SSHClient interface {
 	Close() error
 	Subscribe(func(remote.StatusEvent)) func()
 	Forwards() *forward.Set
+	// DirPage/DirPageClose back the paged explorer listing (tl2188r5 S1
+	// 策略面). The supervised client owns the per-dir pager registry — its
+	// lifecycle (reconnect teardown) is exactly the pager lifecycle.
+	DirPage(ctx context.Context, dir string, max int) ([]sftpfs.Entry, bool, error)
+	DirPageClose(dir string)
 }
+
+// remoteListPageSize is the explorer listing page (tl2188r5 S1). Aligned with
+// the frontend's REMOTE_TREE_CHUNK_SIZE (tl2199r2 paint blocks, 400) so one
+// wire page lands as one paint block. A page is a 1-4 READDIR burst on the
+// wire — orders of magnitude below the sustained 745-request burst the UGREEN
+// NAS punishes with a session kill (双路取证定谳 20261214).
+const remoteListPageSize = 400
 
 type Manager struct {
 	sink EventSink
@@ -728,6 +740,54 @@ func (m *Manager) ListDir(Ctx context.Context, hostID, path string) ([]RemoteDir
 		})
 	}
 	return out, nil
+}
+
+// ListDirPage delivers one page of the paged listing for path (tl2188r5 S1
+// 策略面 — the explorer's primary listing surface). The pager state (SFTP
+// subsystem session + dir handle) lives in the supervised client; this method
+// is a stateless per-call shim: fetch a page, map entries, report done.
+//
+// Timeout posture (R3 contract preserved): each page request runs under the
+// same generous workspaceListTimeout — slow pages complete, interrupted pages
+// deliver their prefix, and a dead transport is still torn down by
+// keepalive/heal, not by this deadline. The deadline is 兜底 only; the
+// strategy is the page size (验收口径 3: 超时上调只兜底).
+func (m *Manager) ListDirPage(Ctx context.Context, hostID, path string) (RemoteDirPageView, error) {
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(Ctx, workspaceListTimeout)
+	defer cancel()
+	c, err := m.fs(ctx, hostID)
+	if err != nil {
+		remoteFileOpLog("list_dir_page", hostID, path, start, err)
+		return RemoteDirPageView{}, err
+	}
+	entries, done, err := c.DirPage(ctx, path, remoteListPageSize)
+	if err != nil {
+		// Page failures return to the caller (frontend retry re-arms a fresh
+		// pager) — deliberately NOT routed through the shared-handle heal
+		// cycle: the pager failure must not become reconnect-storm fuel
+		// (tl2188r4 C1/C2 lessons; S2 breaker still guards shared-handle ops).
+		remoteFileOpLog("list_dir_page", hostID, path, start, err)
+		return RemoteDirPageView{}, err
+	}
+	remoteListObsLog("list_dir_page", hostID, path, start, len(entries), !done)
+	out := make([]RemoteDirEntry, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, RemoteDirEntry{
+			Name: e.Name, Path: e.Path, IsDir: e.IsDir,
+			Size: e.Size, MtimeUnix: e.ModTime, Symlink: e.Symlink,
+		})
+	}
+	return RemoteDirPageView{Entries: out, Done: done}, nil
+}
+
+// CloseDirListing retires the per-dir pager when the frontend collapses the
+// dir or navigates away — releases the server-side dir handle and the pager
+// session without waiting for the idle/GC path.
+func (m *Manager) CloseDirListing(hostID, path string) {
+	if c := m.Client(hostID); c != nil {
+		c.DirPageClose(path)
+	}
 }
 
 func (m *Manager) ReadFile(Ctx context.Context, hostID, path string) (RemoteFilePreview, error) {

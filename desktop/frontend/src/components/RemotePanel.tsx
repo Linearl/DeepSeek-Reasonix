@@ -10,7 +10,7 @@ import { isRemoteDegradedWarning, isRemoteTerminalFailure, remoteConnectionError
 import { resolveRemoteWorkspace } from "../lib/remoteWorkspace";
 import { publishNavigationIntent } from "../lib/useNavigationIntentFence";
 import { useRemoteStore, type RemoteExplorerTab } from "../store/remote";
-import type { RemoteDirEntry, RemoteFileInfoView, RemoteFilePreview, RemoteForwardView } from "../lib/types";
+import type { RemoteDirEntry, RemoteDirPageView, RemoteFileInfoView, RemoteFilePreview, RemoteForwardView } from "../lib/types";
 import { useToast } from "../lib/toast";
 import { Download, FileQuestion, RefreshCw } from "lucide-react";
 import { CodeViewer } from "./CodeViewer";
@@ -125,11 +125,18 @@ type RemoteTreeRow =
   | { kind: "entry"; key: string; path: string; name: string; isDir: boolean; depth: number }
   | { kind: "empty"; key: string; depth: number }
   | { kind: "dirError"; key: string; dir: string; depth: number }
-  | { kind: "loading"; key: string; depth: number; loaded: number; total: number };
+  | { kind: "loading"; key: string; depth: number; loaded: number; total: number }
+  // tl2188r5 S1 策略面: a partially-loaded listing offers the user-paced
+  // 加载更多 continuation instead of the frontend having pulled the whole
+  // 74K-entry dir in one wire burst (the NAS killer shape).
+  | { kind: "more"; key: string; dir: string; depth: number; loaded: number };
 
 // tl2199 R-b: how many entries land per progressive paint. Cyberduck drives
 // the same delivery-layer shape with sftp.listing.chunksize (default 20); we
 // paint larger blocks because rows are virtualized and cheap.
+// tl2188r5: the value is now ALSO the wire page size — the backend delivers
+// remoteListPageSize-entry pages (aligned, 400) so one page lands as one
+// paint block.
 const REMOTE_TREE_CHUNK_SIZE = 400;
 
 function buildRemoteTreeRows(
@@ -138,6 +145,7 @@ function buildRemoteTreeRows(
   openDirs: Set<string>,
   dirErrs: Record<string, string>,
   loadingDirs: Record<string, { loaded: number; total: number }>,
+  dirHasMore: Record<string, boolean>,
 ): RemoteTreeRow[] {
   const rows: RemoteTreeRow[] = [];
   const walk = (dir: string, depth: number) => {
@@ -162,23 +170,42 @@ function buildRemoteTreeRows(
       rows.push({ kind: "entry", key: entry.path, path: entry.path, name: entry.name, isDir: entry.isDir, depth });
       if (entry.isDir && openDirs.has(entry.path)) walk(entry.path, depth + 1);
     }
+    // tl2188r5 S1: the listing has more pages server-side — offer the
+    // continuation row after the loaded children.
+    if (dirHasMore[dir]) {
+      rows.push({ kind: "more", key: `more:${dir}`, dir, depth: depth + 1, loaded: entries.length });
+    }
   };
   walk(rootPath, 0);
   return rows;
 }
 
+// tl2188r5 S1 策略面 comparator: dirs first, then case-insensitive name —
+// applied to the ACCUMULATED prefix on every page (same ordering the
+// full-listing path used; pages arrive in server order).
+function compareRemoteEntries(a: RemoteDirEntry, b: RemoteDirEntry): number {
+  if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+  return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+}
+
 // tl2199: `listDir` is the data seam for the large-directory tests; production
-// callers omit it and hit the bridge exactly as before.
+// callers omit it and hit the bridge exactly as before. tl2188r5: `listDirPage`
+// is the paged seam — the component fetches caller-paced pages through it;
+// `listDir` (when provided by legacy tests) wraps as a single done page.
 export function RemoteFilesTab({
   hostId,
   connected,
   initialRoot = ".",
   listDir,
+  listDirPage,
+  closeDirListing,
 }: {
   hostId: string;
   connected: boolean;
   initialRoot?: string;
   listDir?: (hostId: string, path: string) => Promise<RemoteDirEntry[]>;
+  listDirPage?: (hostId: string, path: string) => Promise<RemoteDirPageView>;
+  closeDirListing?: (hostId: string, path: string) => void;
 }) {
   const t = useT();
   const { showToast } = useToast();
@@ -191,6 +218,9 @@ export function RemoteFilesTab({
   const [dirErrs, setDirErrs] = useState<Record<string, string>>({});
   // tl2199 R-b: progressive-paint bookkeeping (loaded/total per listing).
   const [loadingDirs, setLoadingDirs] = useState<Record<string, { loaded: number; total: number }>>({});
+  // tl2188r5 S1 策略面: per-dir has-more flag — the listing has further pages
+  // server-side (page fetch landed with done=false). Drives the 加载更多 row.
+  const [dirHasMore, setDirHasMore] = useState<Record<string, boolean>>({});
   const [treeMenu, setTreeMenu] = useState<RemoteTreeMenuTarget | null>(null);
   const [fileInfoPoint, setFileInfoPoint] = useState<{ x: number; y: number } | null>(null);
   const [fileInfo, setFileInfo] = useState<RemoteFileInfoView | null>(null);
@@ -210,6 +240,17 @@ export function RemoteFilesTab({
     });
   }, []);
 
+  // fetchPage is the single wire seam (tl2188r5 S1 策略面): paged backend
+  // when available, legacy full-listing test seam wrapped as one done page.
+  const fetchPage = useCallback(
+    (path: string): Promise<RemoteDirPageView> => {
+      if (listDirPage) return listDirPage(hostId, path);
+      if (listDir) return listDir(hostId, path).then((entries) => ({ entries, done: true }));
+      return app.ListRemoteDirPage(hostId, path);
+    },
+    [hostId, listDir, listDirPage],
+  );
+
   const loadDir = useCallback(
     async (path: string) => {
       const seq = (loadSeqRef.current[path] ?? 0) + 1;
@@ -226,15 +267,13 @@ export function RemoteFilesTab({
       };
       setLoadingDirs((m) => ({ ...m, [path]: { loaded: 0, total: 0 } }));
       try {
-        const raw = await (listDir ?? app.ListRemoteDir)(hostId, path);
+        // tl2188r5 S1: ONE wire page (400 entries, caller-paced) instead of
+        // the unbounded full listing the NAS punishes with a session kill.
+        // The first page lands as one paint block (page size = chunk size);
+        // deeper pages ride the user-paced 加载更多 row.
+        const page = await fetchPage(path);
         if (!isCurrent()) { restoreOld(); return; }
-        // Sort the full listing once, then paint it in blocks: the first
-        // block renders immediately instead of waiting for one giant commit
-        // (Cyberduck sftp.listing.chunksize delivery-layer shape).
-        const entries = [...raw].sort((a, b) => {
-          if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
-          return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
-        });
+        const entries = [...page.entries].sort(compareRemoteEntries);
         const total = entries.length;
         for (let end = Math.min(REMOTE_TREE_CHUNK_SIZE, total); ; end = Math.min(end + REMOTE_TREE_CHUNK_SIZE, total)) {
           if (!isCurrent()) { restoreOld(); return; }
@@ -248,6 +287,7 @@ export function RemoteFilesTab({
         }
         if (!isCurrent()) { restoreOld(); return; }
         clearLoading(path);
+        setDirHasMore((m) => ({ ...m, [path]: !page.done }));
         setDirErrs((m) => {
           if (!m[path]) return m;
           const next = { ...m };
@@ -266,7 +306,59 @@ export function RemoteFilesTab({
         setDirErrs((m) => ({ ...m, [path]: String(e) }));
       }
     },
-    [clearLoading, entriesByDir, hostId, listDir, t],
+    [clearLoading, entriesByDir, fetchPage, hostId, t],
+  );
+
+  // loadMore fetches the NEXT page for a partially-loaded dir (tl2188r5 S1):
+  // appends to the accumulated entries, re-sorts, and updates the has-more
+  // flag. Same seq guard as loadDir — a stale continuation (retry racing a
+  // re-list) is dropped instead of interleaving.
+  const loadMore = useCallback(
+    async (path: string) => {
+      const seq = (loadSeqRef.current[path] ?? 0) + 1;
+      loadSeqRef.current[path] = seq;
+      const isCurrent = () => loadSeqRef.current[path] === seq;
+      const current = entriesByDir[path] ?? [];
+      setLoadingDirs((m) => ({ ...m, [path]: { loaded: current.length, total: 0 } }));
+      try {
+        const page = await fetchPage(path);
+        if (!isCurrent()) return;
+        // De-dup on append: a page fetch racing a refresh could double-deliver
+        // an entry (fast-path reconciliation discipline — never trust the
+        // wire to be replay-free).
+        const seen = new Set(current.map((e) => e.path));
+        const fresh = page.entries.filter((e) => !seen.has(e.path));
+        const merged = [...current, ...fresh].sort(compareRemoteEntries);
+        setEntriesByDir((m) => ({ ...m, [path]: merged }));
+        clearLoading(path);
+        if (page.done) {
+          setDirHasMore((m) => {
+            if (!(path in m)) return m;
+            const next = { ...m };
+            delete next[path];
+            return next;
+          });
+          setDirErrs((m) => {
+            if (!m[path]) return m;
+            const next = { ...m };
+            delete next[path];
+            return next;
+          });
+          setLoadErr("");
+        } else {
+          setDirHasMore((m) => ({ ...m, [path]: true }));
+        }
+      } catch (e) {
+        if (!isCurrent()) return;
+        clearLoading(path);
+        // Continuation failure keeps the loaded prefix on screen (r4 C3
+        // semantics) and surfaces the retryable error row.
+        const msg = t("remote.tree.loadError", { err: String(e) });
+        setLoadErr(msg);
+        setDirErrs((m) => ({ ...m, [path]: String(e) }));
+      }
+    },
+    [clearLoading, entriesByDir, fetchPage, t],
   );
 
   // tl2199 R-d: cache refresh exit (the FileZilla is_outdated minimal shape).
@@ -309,6 +401,21 @@ export function RemoteFilesTab({
       const next = new Set(prev);
       if (next.has(path)) {
         next.delete(path);
+        // tl2188r5 S1: collapsing releases the server-side dir handle early
+        // (paged listings hold one SFTP subsystem session per dir) instead of
+        // waiting for reconnect/GC. Fire-and-forget — collapse must never
+        // block on the wire.
+        try {
+          (closeDirListing ?? ((hid: string, p: string) => app.CloseRemoteDirListing(hid, p)))(hostId, path);
+        } catch {
+          // mock environments without the binding: nothing to release
+        }
+        setDirHasMore((m) => {
+          if (!(path in m)) return m;
+          const nm = { ...m };
+          delete nm[path];
+          return nm;
+        });
       } else {
         next.add(path);
         if (!entriesByDir[path]) void loadDir(path);
@@ -345,10 +452,11 @@ export function RemoteFilesTab({
 
   // tl2199 R-c: flat row model for the virtualized tree. Expanded dirs splice
   // their children inline; failures keep the tl2167 inline retry row; R-b
-  // chunked listings append a progress row while blocks are still landing.
+  // chunked listings append a progress row while blocks are still landing;
+  // tl2188r5 partial listings append the 加载更多 continuation row.
   const treeRows = useMemo(
-    () => buildRemoteTreeRows(rootPath, entriesByDir, openDirs, dirErrs, loadingDirs),
-    [rootPath, entriesByDir, openDirs, dirErrs, loadingDirs],
+    () => buildRemoteTreeRows(rootPath, entriesByDir, openDirs, dirErrs, loadingDirs, dirHasMore),
+    [rootPath, entriesByDir, openDirs, dirErrs, loadingDirs, dirHasMore],
   );
   // tl2199 R-b: aggregate paint progress for the sticky top status strip.
   // Per-directory progress rows inside the virtualized row model would sit at
@@ -433,6 +541,22 @@ export function RemoteFilesTab({
             ? t("remote.tree.loadingProgress", { n: `${row.loaded}/${row.total}` })
             : t("remote.tree.loading")}
         </div>
+      );
+    }
+    if (row.kind === "more") {
+      // tl2188r5 S1 策略面: the user-paced continuation — clicking pulls the
+      // next 400-entry page (a 1-4 request wire burst), keeping the sustained
+      // READDIR burst that kills the NAS session out of the wire.
+      const busy = !!loadingDirs[row.dir];
+      return (
+        <button
+          className="remote-tree__row remote-tree__more"
+          style={indent}
+          onClick={() => void loadMore(row.dir)}
+          disabled={busy}
+        >
+          {busy ? t("remote.tree.loading") : t("remote.tree.loadMore", { n: row.loaded })}
+        </button>
       );
     }
     return (

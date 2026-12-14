@@ -9,6 +9,7 @@ package desktopremote
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,6 +52,13 @@ func (c *healProbeClient) Start(context.Context) error               { return ni
 func (c *healProbeClient) Close() error                              { return nil }
 func (c *healProbeClient) Subscribe(func(remote.StatusEvent)) func() { return func() {} }
 func (c *healProbeClient) Forwards() *forward.Set                    { return forward.NewSet(nil) }
+
+// tl2188r5: pager surface is unused by the heal-retry pins; the fake only
+// needs to satisfy the SSHClient interface.
+func (c *healProbeClient) DirPage(ctx context.Context, dir string, max int) ([]sftpfs.Entry, bool, error) {
+	return nil, true, errors.New("healProbeClient: DirPage unused in test")
+}
+func (c *healProbeClient) DirPageClose(dir string) {}
 
 // dialHealFS opens one independent SSH connection with its own SFTP subsystem
 // channel. Listings use "." (the SFTPRoot workdir): SFTP servers treat

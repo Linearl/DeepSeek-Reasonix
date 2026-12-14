@@ -102,6 +102,14 @@ type RemoteDirEntry struct {
 	Symlink   bool   `json:"symlink"`
 }
 
+// RemoteDirPageView is one page of a paged directory listing (tl2188r5 S1
+// 策略面). Done=true means the listing is complete — no further pages exist
+// and the frontend must not render a 加载更多 affordance for the dir.
+type RemoteDirPageView struct {
+	Entries []RemoteDirEntry `json:"entries"`
+	Done    bool             `json:"done"`
+}
+
 type RemoteFilePreview struct {
 	Path      string `json:"path"`
 	Body      string `json:"body"`
@@ -189,6 +197,14 @@ type Kernel interface {
 	ResolveSecret(hostID, promptID, secret string, accept bool) error
 
 	ListDir(Ctx context.Context, hostID, path string) ([]RemoteDirEntry, error)
+	// ListDirPage delivers one page of a paged listing (tl2188r5 S1 策略面):
+	// caller-paced remoteListPageSize-entry chunks instead of one unbounded
+	// ReadDir — the UGREEN NAS kills the session 0.2-0.3s into a sustained
+	// READDIR burst on a 74K directory (双路取证定谳 20261214). CloseDirListing
+	// retires the per-dir server handle when the frontend collapses the dir
+	// or navigates away.
+	ListDirPage(Ctx context.Context, hostID, path string) (RemoteDirPageView, error)
+	CloseDirListing(hostID, path string)
 	ReadFile(Ctx context.Context, hostID, path string) (RemoteFilePreview, error)
 	WriteFile(Ctx context.Context, hostID, path, body string, expectMtime int64) (RemoteWriteResult, error)
 	Mkdir(Ctx context.Context, hostID, path string) error

@@ -1914,6 +1914,7 @@ export const zhTW: Record<DictKey, string> = {
   "remote.tree.retry": "重試",
   "remote.tree.refresh": "重新整理",
   "remote.tree.loading": "載入中…",
+  "remote.tree.loadMore": "載入更多（已載 {n} 筆）",
   "remote.tree.loadingProgress": "載入中 {n} 條",
   "remote.tree.retryHint": "若反覆失敗，可中斷主機後重連再試。",
   "remote.tree.downloadToLocal": "下載到本機",

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand"
+	"path"
+	"strings"
 	"sync"
 	"time"
 
@@ -70,6 +72,13 @@ type Client struct {
 	hopHosts    map[string]ResolvedHost
 	hopAuths    map[string]*AuthOptions // fallback auth cache, keyed by user+addr
 	hopRawAuths map[string]*AuthOptions // configured auth by alias; aliases may share an endpoint
+
+	// pagers holds the per-directory paged-listing sessions (tl2188r5 S1):
+	// key = remote dir path. Each pager owns its own SFTP subsystem session
+	// and dir handle; both die with the connection, so every (re)connect
+	// clears the registry (installConn / teardownConn) — the next DirPage
+	// for the path starts a fresh listing.
+	pagers map[string]*sftpfs.DirPager
 
 	// healthySessionMinOverride lets tests shorten the backoff-reset session
 	// threshold; 0 uses healthySessionMin.
@@ -174,6 +183,7 @@ func New(opts Options) (*Client, error) {
 		hopHosts:    map[string]ResolvedHost{},
 		hopAuths:    map[string]*AuthOptions{},
 		hopRawAuths: map[string]*AuthOptions{},
+		pagers:      map[string]*sftpfs.DirPager{},
 	}
 	if len(opts.JumpHosts) > 0 && len(opts.JumpHosts) != len(opts.Host.ProxyJump) {
 		return nil, fmt.Errorf("remote: %d resolved jump hosts for %d ProxyJump entries", len(opts.JumpHosts), len(opts.Host.ProxyJump))
@@ -358,6 +368,116 @@ func (c *Client) WithSFTP(ctx context.Context, fn func(*sftpfs.FS) error) error 
 	c.logRemote(slog.LevelWarn, "remote: sftp op retry failed after reconnect",
 		"stale_wait_ms", c.clock.Now().Sub(healStart).Milliseconds(), "first_error", remoteErrString(firstErr), "error", lastErr.Error())
 	return lastErr
+}
+
+// DirPage returns the next page of up to max entries for dir (tl2188r5 S1,
+// 策略面): the pager owns its own SFTP subsystem session and dir handle, so a
+// 74K-entry listing is delivered as caller-paced pages instead of one
+// unbounded READDIR burst — the NAS killer shape (session killed 0.2-0.3s
+// into a sustained readdir on a large directory, 双路取证定谳 20261214).
+// done=true reports the listing complete. The first call for a dir opens the
+// session (INIT+OPENDIR lazily inside the first page); subsequent calls
+// reuse the handle; completion or error retires the pager. A reconnect
+// clears every pager (installConn/teardownConn) — the next DirPage restarts
+// the listing from the top, which is correct because the old handle died
+// with the old session.
+//
+// Unlike WithSFTP, a failed pager does NOT drive the heal/poke path by
+// itself: the explorer page request returns the error to the caller, whose
+// retry creates a fresh pager. This keeps the pager failure out of the
+// reconnect storm fuel (tl2188r4 C1/C2 lessons) — S2's breaker in WithSFTP
+// remains dedicated to shared-handle ops.
+func (c *Client) DirPage(ctx context.Context, dir string, max int) ([]sftpfs.Entry, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, true, err
+	}
+	// "~" and "~/..." resolve from the session's canonical start directory —
+	// the protocol does not expand tildes (same semantics as sftpfs.List).
+	// Resolution happens before the registry lookup keys on the RESOLVED
+	// path, so repeat pages skip the extra round trip.
+	if dir == "~" || strings.HasPrefix(dir, "~/") {
+		if fs, ferr := c.SFTP(); ferr == nil {
+			if home, rerr := fs.RealPath(ctx, "."); rerr == nil {
+				dir = path.Join(home, strings.TrimPrefix(strings.TrimPrefix(dir, "~"), "/"))
+			}
+		}
+	}
+	p, err := c.pagerFor(dir)
+	if err != nil {
+		return nil, true, err
+	}
+	entries, done, err := p.Next(ctx, max)
+	if err != nil || done {
+		// Complete (handle closed server-side) or dead (transport/session/
+		// canceled round trip): retire the pager either way.
+		c.retirePager(dir, p)
+	}
+	return entries, done, err
+}
+
+// DirPageClose drops the pager for dir without reading the rest of the
+// listing (frontend collapsed the dir / navigated away). No-op when no
+// pager is live.
+func (c *Client) DirPageClose(dir string) {
+	c.mu.Lock()
+	p, ok := c.pagers[dir]
+	delete(c.pagers, dir)
+	c.mu.Unlock()
+	if ok {
+		_ = p.Close()
+	}
+}
+
+// pagerFor returns the live pager for dir, creating (and registering) a new
+// one when none exists. Creation includes the wire INIT handshake; it holds
+// c.mu for that single round trip (sub-millisecond on a LAN, and explorer
+// page requests for the same dir are serialized by the frontend's seq
+// guard, so contention is bounded).
+func (c *Client) pagerFor(dir string) (*sftpfs.DirPager, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return nil, ErrNotConnected
+	}
+	if p, ok := c.pagers[dir]; ok {
+		return p, nil
+	}
+	if c.ssh == nil {
+		return nil, ErrNotConnected
+	}
+	p, err := sftpfs.NewDirPager(c.ssh, dir)
+	if err != nil {
+		return nil, err
+	}
+	c.pagers[dir] = p
+	return p, nil
+}
+
+// retirePager drops and closes the pager for dir if it is still the
+// registered one (a reconnect may have retired it already).
+func (c *Client) retirePager(dir string, p *sftpfs.DirPager) {
+	c.mu.Lock()
+	if c.pagers[dir] == p {
+		delete(c.pagers, dir)
+	} else {
+		p = nil // someone else already retired it; don't double-close
+	}
+	c.mu.Unlock()
+	if p != nil {
+		_ = p.Close()
+	}
+}
+
+// closeAllPagers tears every live pager down (connection died or was
+// replaced; the sessions are bound to the old transport).
+func (c *Client) closeAllPagers() {
+	c.mu.Lock()
+	old := c.pagers
+	c.pagers = map[string]*sftpfs.DirPager{}
+	c.mu.Unlock()
+	for _, p := range old {
+		_ = p.Close()
+	}
 }
 
 // probeStale runs one minimal request against the shared handle before the
@@ -666,21 +786,21 @@ func (c *Client) supervise(ctx context.Context, firstResult chan<- error) {
 			// ceiling that production showed exceeding WithSFTP's bounded
 			// wait (the 19:02-19:07 error cards).
 			//
-		// tl2188r4: but when the session dies immediately after connect
-		// (production 17:14:40-41: session_elapsed_ms=174/185, attempt=20/21)
-		// the NAS is killing fresh connections — an unthrottled poke loop
-		// becomes a reconnect storm. Apply a crash-loop floor: if the
-		// session lived less than pokeCrashLoopThreshold, pace the next dial
-		// with a short fixed delay even on the poked path. A session that
-		// lived longer (stale SFTP kill, not a crash-loop) still redials
-		// immediately (the R2 contract).
-		if sessionElapsed < c.pokeCrashLoopThresholdOrDefault() {
-			if !c.sleepPokeCrashLoopFloor(ctx) {
-				c.publish(StatusStopped, attempt, ctx.Err())
-				return
+			// tl2188r4: but when the session dies immediately after connect
+			// (production 17:14:40-41: session_elapsed_ms=174/185, attempt=20/21)
+			// the NAS is killing fresh connections — an unthrottled poke loop
+			// becomes a reconnect storm. Apply a crash-loop floor: if the
+			// session lived less than pokeCrashLoopThreshold, pace the next dial
+			// with a short fixed delay even on the poked path. A session that
+			// lived longer (stale SFTP kill, not a crash-loop) still redials
+			// immediately (the R2 contract).
+			if sessionElapsed < c.pokeCrashLoopThresholdOrDefault() {
+				if !c.sleepPokeCrashLoopFloor(ctx) {
+					c.publish(StatusStopped, attempt, ctx.Err())
+					return
+				}
 			}
-		}
-		continue
+			continue
 		}
 		if !c.sleepBackoff(ctx, attempt) {
 			c.publish(StatusStopped, attempt, ctx.Err())
@@ -870,6 +990,10 @@ func (c *Client) installConn(cl *ssh.Client, hops []*ssh.Client) {
 	c.sftp = nil
 	c.generation++
 	c.mu.Unlock()
+	// tl2188r5 S1: pager sessions and dir handles belong to the OLD transport
+	// — retire them so the next DirPage starts a fresh listing on the new
+	// connection instead of replaying into dead handles.
+	c.closeAllPagers()
 }
 
 func (c *Client) teardownConn() {
@@ -877,6 +1001,9 @@ func (c *Client) teardownConn() {
 	sftpH, cl, hops := c.sftp, c.ssh, c.hops
 	c.sftp, c.ssh, c.hops = nil, nil, nil
 	c.mu.Unlock()
+	// tl2188r5 S1: same as installConn — the pagers' sessions ride the dying
+	// transport.
+	c.closeAllPagers()
 	if sftpH != nil {
 		_ = sftpH.Close()
 	}
