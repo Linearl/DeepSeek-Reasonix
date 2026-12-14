@@ -277,7 +277,10 @@ for (const needle of [
   "{!channelMode && (",
   "!channelMode && <div className=\"composer-meta__control composer-meta__control--model\">",
   "await app.RewriteDraftForChannel(current, recent, contextBudgetKB)",
-  "channelMode ? app.SaveChannelAttachment(dataUrl) : app.SavePastedImage(dataUrl)",
+  // tl2193 ForTab 路由：路由面进 savePastedImageRouted/attachmentPreviewRouted
+  // useCallback（channelMode→群桥；tabId→ForTab；兜底 legacy）——needle 随件换代
+  // （rot154 批4；守面意图=channelMode 仍锚全局附件目录）。
+  "channelMode\n      ? app.SaveChannelAttachment(dataUrl)",
 ]) {
   ok(composerSrc.includes(needle), `Composer gate pin: ${needle.slice(0, 44)}…`);
 }

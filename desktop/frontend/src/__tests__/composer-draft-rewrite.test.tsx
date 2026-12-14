@@ -226,6 +226,17 @@ function budgetCancelButton(): HTMLButtonElement | null {
   return document.querySelector<HTMLButtonElement>("div.lab-pick-dialog[role=\"dialog\"] .lab-bulk-dialog__actions .btn");
 }
 
+// tl2115 把 DraftRewriteBudgetDialog 转 React.lazy——弹窗内容随 chunk 解析
+// 异步落位，固定两轮 flushTimers 的 await 窗不再覆盖（rot154 批3）。
+// 有界重试：chunk 落定即返回，20 轮 flushTimers 仍无则超时（断言语义不变）。
+async function waitForBudgetDialog(label: string): Promise<void> {
+  for (let i = 0; i < 20; i++) {
+    if (budgetDialog() !== null && budgetTierButtons().length > 0) return;
+    await act(async () => { await flushTimers(); });
+  }
+  throw new Error(`timed out waiting for ${label}`);
+}
+
 function sendButton(): HTMLButtonElement | null {
   return document.querySelector<HTMLButtonElement>("button.composer__btn--send");
 }
@@ -294,7 +305,7 @@ function clickControl(node: HTMLElement | null) {
 
     // ⑤ 点击改写 → 弹窗出现（四档+取消），此刻零请求（不立即改写）。
     await act(async () => { clickControl(rewriteButton()); await flushTimers(); });
-    await act(async () => { await flushTimers(); });
+    await waitForBudgetDialog("budget dialog after rewrite click");
     ok(budgetDialog() !== null, "clicking rewrite opens the budget dialog (no rewrite yet)");
     eq(calls.filter((c) => c.method === "RewriteDraftForTab").length, 0,
       "the dialog opening sends nothing");
@@ -317,7 +328,7 @@ function clickControl(node: HTMLElement | null) {
 
     // ⑥ 重新打开，点 2KB 档 → 按档发起改写。
     await act(async () => { clickControl(rewriteButton()); await flushTimers(); });
-    await act(async () => { await flushTimers(); });
+    await waitForBudgetDialog("budget dialog after rewrite click");
     ok(budgetDialog() !== null, "the dialog reopens on the next click");
     const twoKB = budgetTierButtons().find((b) => b.textContent?.trim() === "2 KB") ?? null;
     clickControl(twoKB);
@@ -342,7 +353,7 @@ function clickControl(node: HTMLElement | null) {
     ok(localStorage.getItem("composer:draftRewriteBudgetKB") === "2",
       "the chosen tier is persisted to localStorage");
     await act(async () => { clickControl(rewriteButton()); await flushTimers(); });
-    await act(async () => { await flushTimers(); });
+    await waitForBudgetDialog("budget dialog after rewrite click");
     eq(budgetTierButtons().find((b) => b.getAttribute("aria-pressed") === "true")?.textContent?.trim(), "2 KB",
       "the next open defaults to the remembered tier");
     // 收尾：Esc 关弹窗，不留下挂起的 dialog 影响卸载。

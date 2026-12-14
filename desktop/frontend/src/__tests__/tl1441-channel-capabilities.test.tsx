@@ -274,7 +274,13 @@ const TINY_PNG_URL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYA
   await typeText("帮我看看那个 CI 报错");
   const rewriteBtn = dom.window.document.querySelector(".composer__btn--rewrite") as HTMLButtonElement | null;
   ok(rewriteBtn, "the rewrite button renders in channel mode when the lab flag is on (改写草稿解禁)");
+  // tl2115 lazy 弹窗：预触发动态 import 落模块缓存 + 有界等待（rot154 批4；
+  // draft-rewrite 主套件同款对冲，断言语义不变）。
+  await import("../components/DraftRewriteBudgetDialog");
   await act(async () => { rewriteBtn?.click(); await flush(); });
+  for (let i = 0; i < 20 && dom.window.document.querySelector("div.lab-pick-dialog[role='dialog']") === null; i++) {
+    await act(async () => { await flush(); });
+  }
   const dialog = dom.window.document.querySelector("div.lab-pick-dialog[role='dialog']");
   ok(dialog, "clicking the rewrite button opens the budget dialog (与会话同交互)");
   const tierBtns = Array.from(dom.window.document.querySelectorAll("div.lab-pick-dialog[role='dialog'] button[aria-pressed]")) as HTMLButtonElement[];
@@ -372,8 +378,11 @@ await act(async () => { await flush(); });
 // ── ⑥ 源码钉 + 桥声明钉 ────────────────────────────────────────────────
 const composerSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "components", "Composer.tsx"), "utf-8");
 for (const needle of [
-  "channelMode ? app.SaveChannelAttachment(dataUrl) : app.SavePastedImage(dataUrl)",
-  "channelMode ? app.ChannelAttachmentDataURL(path) : app.AttachmentDataURL(path)",
+  // tl2193 ForTab 路由：路由面进 savePastedImageRouted/attachmentPreviewRouted
+  // useCallback（channelMode→群桥；tabId→ForTab；兜底 legacy）——needle 随件换代
+  // （rot154 批4；守面意图=channelMode 仍锚全局附件目录）。
+  "channelMode\n      ? app.SaveChannelAttachment(dataUrl)",
+  "channelMode\n      ? app.ChannelAttachmentDataURL(path)",
   "await app.SaveChannelAttachment(dataUrl)",
   "await app.RewriteDraftForChannel(current, recent, contextBudgetKB)",
   "if (channelMode) return;",
@@ -387,7 +396,9 @@ const bridgeSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "lib", "b
 for (const needle of ["SaveChannelAttachment(dataUrl: string): Promise<string>", "ChannelAttachmentDataURL(path: string): Promise<string>", "RewriteDraftForChannel(draft: string, contextTail: string, contextBudgetKB: number): Promise<string>"]) {
   ok(bridgeSrc.includes(needle), `bridge declaration pin: ${needle.slice(0, 44)}…`);
 }
-const goBridge = fs.readFileSync(path.join(process.cwd(), "..", "channel_attachment_app.go"), "utf-8");
+// tl2065 大收拢：ChannelAttachment App 方法迁 binds_session.go——并集读（rot154 批4）。
+const goBridge = fs.readFileSync(path.join(process.cwd(), "..", "channel_attachment_app.go"), "utf-8") +
+  fs.readFileSync(path.join(process.cwd(), "..", "binds_session.go"), "utf-8");
 ok(goBridge.includes("func (a *App) SaveChannelAttachment"), "Go bridge pin: SaveChannelAttachment");
 ok(goBridge.includes("func (a *App) ChannelAttachmentDataURL"), "Go bridge pin: ChannelAttachmentDataURL");
 

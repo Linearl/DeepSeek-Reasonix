@@ -207,15 +207,14 @@ function emojiCells(): HTMLButtonElement[] {
   return [...document.querySelectorAll<HTMLButtonElement>(".composer-emoji-menu__cell")];
 }
 
+// tl2115 把 EmojiPicker 转 React.lazy——chunk 解析完成要靠 act 重入处理
+// Suspense 落定，单 act 内连排 flushTimers 不够（rot154 批3；draft-rewrite
+// 弹窗同款修法：每轮独立 act，20 轮有界重试，断言语义不变）。
 async function openEmojiPicker() {
-  await act(async () => {
-    emojiTrigger().click();
-    // lazy chunk 的首次动态 import 需要多轮宏/微任务才能落 Suspense；
-    // 第二次起走模块缓存，即开即有。
-    for (let i = 0; i < 20 && emojiMenu() === null; i += 1) {
-      await flushTimers();
-    }
-  });
+  await act(async () => { emojiTrigger().click(); await flushTimers(); });
+  for (let i = 0; i < 20 && emojiMenu() === null; i += 1) {
+    await act(async () => { await flushTimers(); });
+  }
 }
 
 async function pressEscape() {
@@ -241,6 +240,10 @@ const sentTexts: string[] = [];
 
 {
   process.stdout.write("\n任务 869 composer 集成（开合/搜索/插入/往返）\n");
+  // tl2115 lazy chunk 预触发：挂树前先把 chunk 的动态 import 落进模块缓存，
+  // Suspense 首挂即命中缓存（rot154 批3；jsdom 内 chunk 解析与 act 重入的
+  // 竞争在多轮 act 下仍不落定，预导入是对冲手段；生产路径 chunk 行为不变）。
+  await import("../components/EmojiPicker");
   const rootEl = document.getElementById("root");
   if (!rootEl) throw new Error("missing root");
   const root = createRoot(rootEl);

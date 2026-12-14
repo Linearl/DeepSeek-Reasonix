@@ -169,7 +169,14 @@ console.log("\nmcp status chip: interactive click-through");
   ok(failedButton != null && html.includes("<button"), "failed chip renders as a button");
   // tl1481: the click now drills into the failure-advice popover first; the
   // management page moved one hop down into the popover footer.
+  // tl2115 把 advice popover 转 React.lazy——chunk 解析与 act 重入竞争在 jsdom
+  // 内偶不落定（Suspense 恒 fallback）：预触发动态 import 落模块缓存 + 有界
+  // 等待（rot154 批3；emoji-picker/ImageViewer 同款对冲；断言语义不变）。
+  await import("../components/McpFailureAdvicePopover");
   await act(async () => { failedButton?.click(); });
+  for (let i = 0; i < 20 && document.querySelector(".mcp-advice-popover") === null; i++) {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  }
   ok(document.querySelector(".mcp-advice-popover") != null, "clicking the failed chip opens the failure-advice popover");
   ok(!opened, "clicking the failed chip no longer opens the management page directly");
   const managerButton = document.querySelector<HTMLButtonElement>(".mcp-advice-popover__footer button");
