@@ -190,6 +190,10 @@ const STEER_SUPERVISION_TICK_MS = 5_000;
 // 且纯残留工作面只在回合已收（activeTurnId 已清）后判定。
 export const TURN_FINALIZE_STALL_MS = 45_000;
 const TURN_FINALIZE_STALL_TICK_MS = 5_000;
+// tl2216 P0-1: delivery-liveness watchdog tick (reads the projector's stall
+// verdict). The stall thresholds themselves live in turnEventProjection
+// (DELIVERY_STALL_MS / GAP_STALL_MS); this is only the inspection cadence.
+const DELIVERY_STALL_TICK_MS = 2_500;
 const SUBAGENT_PROGRESS_PHASES = new Set(["queued", "running", "reasoning", "responding", "tool", "retrying", "completed", "partial", "failed", "cancelled"]);
 // Tool names that initialize a sub-agent progress card. parallel_tasks/fleet
 // are group cards: they settle when their whole child progress tree is
@@ -750,7 +754,7 @@ export type ControllerLiveStore = {
 export type HistoryMutationKind = "replace" | "prepend" | "append" | "patch";
 export type HistoryMutation = { seq: number; kind: HistoryMutationKind };
 export type HistoryLoadTrigger = "viewport-user" | "question-jump" | "retry" | "auto-fill";
-export type HydrateReason = "switch-tab" | "new-session" | "resume-session" | "open-topic" | "startup" | "rewind" | "session-changed" | "synthesize-done" | "session-follow";
+export type HydrateReason = "switch-tab" | "new-session" | "resume-session" | "open-topic" | "startup" | "rewind" | "session-changed" | "synthesize-done" | "session-follow" | "delivery-stall";
 type SyncActiveTabOptions = { preserveCachedHistory?: boolean; navigationIntentSeq?: number; surfacePolicy?: HydrateSurfacePolicy; deferHydration?: boolean };
 // A ticketed StartTopicActivation in flight. Only the latest one is tracked:
 // superseded requests get "cancelled" from the backend and are ignored.
@@ -5588,6 +5592,41 @@ export function useController() {
     turnEventProjector.bindReset(resetTurnEventProjection);
     return () => turnEventProjector.unbindReset(resetTurnEventProjection);
   }, [resetTurnEventProjection, turnEventProjector]);
+
+  // tl2216 P0-1（投递活性对账/停滞看门狗，修模式不修形态）: the push channel has
+  // zero liveness contract (no ack / probe / resubscribe — bridge.ts:2995). When
+  // it dies the four defenses (fence/水位线/turnId-guard/孪生折叠) all sit
+  // downstream of handleWireEvent and have no event to adjudicate — the exact
+  // 「wire 在发、UI 不消费」 silence of the 20261214 tl2215 window. The five-station
+  // model already reports the two ends (wire-arrive / subscription-deliver) and
+  // the projector cursor is the surface's consumed high-water mark; the ledger's
+  // `latest` is the发端's. Comparing them on a timer IS the delivery-liveness
+  // reconcile: ledger advancing ∧ surface stalled (or a gap repair stuck) ⇒ the
+  // push path is dead ⇒ pull self-heal (hydrate reload = the automated 「关 tab
+  // 重开」, which the tl2215 evidence proved restores the surface). Idempotent &
+  // bounded: the projector re-arms one episode per threshold (checkDeliveryStall),
+  // and only the active tab is inspected (background webviews throttle timers —
+  // task 341 / the finalize-stall watchdog's discipline).
+  const deliveryStallHeal = useCallback((tabId: string, reason: string) => {
+    reportFrontendLog(
+      "delivery-watchdog",
+      "render-delivery stalled; pulling authoritative surface",
+      `tab=${tabId} reason=${reason}`,
+      "warn",
+    );
+    void loadSessionDataForTab(tabId, true, "delivery-stall").catch(() => {});
+  }, [loadSessionDataForTab]);
+  useEffect(() => {
+    turnEventProjector.onDeliveryStall(deliveryStallHeal);
+    return () => turnEventProjector.onDeliveryStall(undefined);
+  }, [deliveryStallHeal, turnEventProjector]);
+  useEffect(() => {
+    if (!activeTabId) return;
+    const timer = window.setInterval(() => {
+      turnEventProjector.checkDeliveryStall(activeTabId, Date.now());
+    }, DELIVERY_STALL_TICK_MS);
+    return () => { window.clearInterval(timer); };
+  }, [activeTabId, turnEventProjector]);
 
   // On-demand full content for a ref-replaced history field (entries carrying
   // refs[] ship a ≤4KiB preview inline). Resolves through the transcript
