@@ -4498,6 +4498,12 @@ export function useController() {
   const stateRef = useRef(activeState);
   const backendActiveTabIdRef = useRef<string | undefined>(undefined);
   const backendActivationPromises = useRef(new Map<string, Promise<boolean>>());
+  // tl153候选（启动激活竞态根治）: true only when the most recent
+  // activeTabFromBackend() result was the backend's own active=true tab (not
+  // the provisional remembered fallback). The startup poll keeps going on
+  // provisional results so a missed "tabs:restored" emit-before-subscribe race
+  // cannot leave the frontend pinned to a non-authoritative remembered tab.
+  const lastSyncAuthoritativeRef = useRef<boolean>(false);
   // The latest ticketed topic activation (StartTopicActivation). Registered
   // before the backend call returns so synchronously-emitted lifecycle events
   // always match; a terminal event arriving before the ticket is stashed and
@@ -5791,26 +5797,34 @@ export function useController() {
     return run;
   }, [dispatchTo, ensureTranscriptSubscription]);
 
-  const activeTabFromBackend = useCallback(async (): Promise<TabMeta | undefined> => {
+  const activeTabFromBackend = useCallback(async (): Promise<{ tab: TabMeta | undefined; authoritative: boolean }> => {
     const tabs = asArray(await app.ListTabs().catch(() => [] as TabMeta[]));
     for (const tab of tabs) listedSessionIdentityByTabRef.current.set(tab.id, tab);
     const backendActive = tabs.find((tab) => tab.active);
     if (backendActive) {
       saveLastActiveTabId(backendActive.id);
-      return backendActive;
+      return { tab: backendActive, authoritative: true };
     }
     // Startup race: ListTabs can run before restoreOrBuildTabs publishes
     // activeTabID, leaving every tab.active false. Prefer the frontend-mirrored
     // last-active id over falling back to tabs[0] (task 126).
+    // tl153候选（启动激活竞态根治）: this branch is a READ-ONLY first-paint hint.
+    // It must NOT write back via SetActiveTab — that write raced with the
+    // backend's authoritative settleRestoredTabSkeleton (app_tabs.go) which
+    // sets activeTabID from desktop-tabs.json's ActiveTab, creating two
+    // competing sources of truth for activation. The remembered id is only
+    // used to pick which tab to render provisionally; the "tabs:restored"
+    // event (carrying the authoritative activeTabId) re-aligns the frontend
+    // once the backend has settled. authoritative=false marks this return as a
+    // provisional hint — callers must NOT confirmBackendActiveTab on it.
     const remembered = loadLastActiveTabId();
     if (remembered) {
       const match = tabs.find((tab) => tab.id === remembered);
       if (match) {
-        void app.SetActiveTab(match.id).catch(() => undefined);
-        return { ...match, active: true };
+        return { tab: { ...match, active: true }, authoritative: false };
       }
     }
-    return tabs[0];
+    return { tab: tabs[0], authoritative: false };
   }, []);
 
   // snapshotAt is the promptEventClock() reading taken after the backend call
@@ -5879,7 +5893,8 @@ export function useController() {
     const snapshotAt = promptEventClock();
     // The navigation generation fences same-tab session rebinds as well as tab-id changes.
     const expectedNavigationSeq = options.navigationIntentSeq ?? activeNavigationSeqRef.current;
-    const active = await activeTabFromBackend();
+    const { tab: active, authoritative } = await activeTabFromBackend();
+    lastSyncAuthoritativeRef.current = authoritative;
     if (!active) return undefined;
     if (!isNavigationIntentCurrent(expectedNavigationSeq)) return active.id;
     // When guard is true, skip if the frontend already settled on a
@@ -5892,7 +5907,13 @@ export function useController() {
     const hydration = activeTabHydrationPlan(active, previousState?.meta, reset, options.surfacePolicy, options.preserveCachedHistory);
     setActiveTabId(active.id);
     activeTabIdRef.current = active.id;
-    confirmBackendActiveTab(active.id);
+    // tl153候选（启动激活竞态根治）: only mark the tab as backend-confirmed when
+    // ListTabs actually reported it active. A provisional remembered hint
+    // (authoritative=false) must not be confirmed, or waitForBackendActiveTab
+    // would lie about the backend's true active tab and downstream
+    // activeWorkspaceRoot consumers would resolve against a tab the backend
+    // never activated.
+    if (authoritative) confirmBackendActiveTab(active.id);
     if (active.runtime?.epoch) runtimeEpochByTabRef.current.set(active.id, active.runtime.epoch);
     dispatchTo(active.id, { type: "optimistic_meta", meta: metaFromTab(active, previousState?.meta) });
     if (!reset && hydration.surfacePolicy === "preserve-current") dispatchRuntimeStatusForTab(active.id, active, snapshotAt);
@@ -6559,7 +6580,11 @@ export function useController() {
     void (async () => {
       for (let attempt = 0; attempt < STARTUP_TAB_POLL_MAX_ATTEMPTS; attempt += 1) {
         const activated = await syncActiveTabFromBackend(false, true);
-        if (activated !== undefined) return;
+        // tl153候选（启动激活竞态根治）: a provisional remembered-tab result
+        // (not backend-confirmed) does not end the poll — keep polling until an
+        // authoritative active tab appears, so a missed "tabs:restored" event
+        // cannot leave the frontend pinned to a non-authoritative remembered tab.
+        if (activated !== undefined && lastSyncAuthoritativeRef.current) return;
         await new Promise((resolve) => window.setTimeout(resolve, STARTUP_TAB_POLL_INTERVAL_MS));
       }
     })();
@@ -6567,8 +6592,15 @@ export function useController() {
     // skeleton is published — earlier than any agent:ready (no controller
     // build involved). Same refresh the ready listener does; the
     // fire-before-subscribe race is covered by the poll above.
+    // tl153候选（启动激活竞态根治）: this is the authoritative settle signal —
+    // force re-align (guard=false) so an in-flight provisional remembered-tab
+    // choice is discarded in favor of the backend's settled activeTabID. Any
+    // genuine user click that completed before this event is already reflected
+    // in the backend's activeTabID (SetActiveTab writes it), so force-aligning
+    // here cannot clobber real user intent; a click still in flight is handled
+    // by reassertVisibleTabAfterStaleNavigation once its SetActiveTab settles.
     const offTabsRestored = onTabsRestored(() => {
-      void syncActiveTabFromBackend(false, true, { preserveCachedHistory: true });
+      void syncActiveTabFromBackend(false, false, { preserveCachedHistory: true });
     });
     // The event subscription is live now, so ask the backend to re-emit any
     // approval/ask prompt that was already blocking a tab before this load —
@@ -7053,11 +7085,11 @@ export function useController() {
       return sendToTab(tabId, displayText, submitText);
     }
     const snapshotAt = promptEventClock();
-    return activeTabFromBackend().then((active) => {
+    return activeTabFromBackend().then(({ tab: active, authoritative }) => {
       if (!active?.id) throw new Error(t("composer.workspaceStarting"));
       setActiveTabId(active.id);
       activeTabIdRef.current = active.id;
-      confirmBackendActiveTab(active.id);
+      if (authoritative) confirmBackendActiveTab(active.id);
       dispatchRuntimeStatusForTab(active.id, active, snapshotAt);
       return sendToTab(active.id, displayText, submitText);
     });

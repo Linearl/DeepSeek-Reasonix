@@ -3288,9 +3288,23 @@ export function onProjectTreeChanged(cb: () => void): () => void {
 // tab's title, long before any controller build finishes. The frontend uses
 // it to render the tab bar immediately instead of waiting for agent:ready.
 // No dev-mock fire: in mock mode the tab list is already static.
-export function onTabsRestored(cb: () => void): () => void {
+// tl153候选（启动激活竞态根治）: the payload carries the backend's authoritative
+// activeTabID ({activeTabId}) so the frontend can discard any in-flight
+// remembered-tab provisional choice and re-align to the single source of truth.
+export interface TabsRestoredEvent {
+  activeTabId?: string;
+}
+
+export function onTabsRestored(cb: (event: TabsRestoredEvent) => void): () => void {
   if (realApp() && typeof window !== "undefined" && window.runtime) {
-    return window.runtime.EventsOn("tabs:restored", () => cb());
+    return window.runtime.EventsOn("tabs:restored", (payload?: unknown) => {
+      let event: TabsRestoredEvent = {};
+      if (payload && typeof payload === "object") {
+        const raw = payload as TabsRestoredEvent;
+        if (typeof raw.activeTabId === "string") event = { activeTabId: raw.activeTabId };
+      }
+      cb(event);
+    });
   }
   return () => {};
 }

@@ -209,12 +209,17 @@ func (a *App) settleRestoredTabSkeleton(f desktopTabsFile, toBuild []*WorkspaceT
 		}
 	}
 	a.saveTabsLocked()
+	activeTabID := a.activeTabID
 	a.mu.Unlock()
 	// 任务 619 ①: the skeleton is fully published — tell the frontend NOW so
 	// the tab bar renders from ListTabs; the frontend also polls as a backstop
 	// for the emit-before-subscribe race.
+	// tl153候选（启动激活竞态根治）: the event now carries the authoritative
+	// activeTabID so the frontend's in-flight remembered-tab provisional choice
+	// (pre-skeleton ListTabs race) is discarded and re-aligned to this value —
+	// backend activeTabID is the single source of truth for activation.
 	if a.ctx != nil {
-		a.runtimeEvents.Emit(a.ctx, tabsRestoredEvent)
+		a.runtimeEvents.Emit(a.ctx, tabsRestoredEvent, TabsRestoredEvent{ActiveTabID: activeTabID})
 	}
 	slog.Info("desktop: startup tab skeleton published",
 		"tabs", len(toBuild),
