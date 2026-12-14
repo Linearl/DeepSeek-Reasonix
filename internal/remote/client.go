@@ -75,6 +75,10 @@ type Client struct {
 	// threshold; 0 uses healthySessionMin.
 	healthySessionMinOverride time.Duration
 
+	// pokeCrashLoopFloorOverride lets tests shorten the crash-loop pacing
+	// floor; 0 uses pokeCrashLoopFloor.
+	pokeCrashLoopFloorOverride time.Duration
+
 	// lostPoke carries stale-session reports (WithSFTP) to the watch loop:
 	// a NAS sshd can kill the SFTP subsystem while the transport stays up,
 	// so the supervisor must be told rather than wait for a transport-level
@@ -602,7 +606,8 @@ func (c *Client) supervise(ctx context.Context, firstResult chan<- error) {
 		if c.clock.Now().Sub(sessionStart) >= c.healthySessionMinOrDefault() {
 			attempt = 0
 		}
-		c.logRemote(slog.LevelWarn, "remote: connection lost", "session_elapsed_ms", c.clock.Now().Sub(sessionStart).Milliseconds(), "error", remoteErrString(lostErr))
+		sessionElapsed := c.clock.Now().Sub(sessionStart)
+		c.logRemote(slog.LevelWarn, "remote: connection lost", "session_elapsed_ms", sessionElapsed.Milliseconds(), "error", remoteErrString(lostErr))
 		attempt++
 		if reason == watchPoked {
 			// tl2188r2: a stale-session poke means the transport is healthy
@@ -610,6 +615,20 @@ func (c *Client) supervise(ctx context.Context, firstResult chan<- error) {
 			// this reconnect — redial now instead of riding out a backoff
 			// ceiling that production showed exceeding WithSFTP's bounded
 			// wait (the 19:02-19:07 error cards).
+			//
+			// tl2188r4: but when the session dies immediately after connect
+			// (production 17:14:40-41: session_elapsed_ms=174/185, attempt=20/21)
+			// the NAS is killing fresh connections — an unthrottled poke loop
+			// becomes a reconnect storm. Apply a crash-loop floor: if the
+			// session lived less than healthySessionMin, pace the next dial
+			// with a short fixed delay even on the poked path. A session that
+			// lived healthily still redials immediately (the R2 contract).
+			if sessionElapsed < c.healthySessionMinOrDefault() {
+				if !c.sleepPokeCrashLoopFloor(ctx) {
+					c.publish(StatusStopped, attempt, ctx.Err())
+					return
+				}
+			}
 			continue
 		}
 		if !c.sleepBackoff(ctx, attempt) {
@@ -734,6 +753,32 @@ func (c *Client) keepaliveOK(cl *ssh.Client) bool {
 		return false
 	case r := <-ch:
 		return r.err == nil
+	}
+}
+
+// pokeCrashLoopFloor is the minimum spacing between consecutive poke-driven
+// redials when the session dies immediately after connect (tl2188r4). The
+// production shape (17:14:40-41 desktop.log) showed session_elapsed_ms=174/185
+// — the NAS killed fresh connections 0.17s after dial — and the unthrottled
+// poke loop (watchPoked → continue) became a reconnect storm (attempt=20/21).
+// A short fixed floor keeps the fast-heal contract for a healthy session
+// (which skips this path entirely) while throttling crash-loop redials.
+const pokeCrashLoopFloor = 500 * time.Millisecond
+
+// sleepPokeCrashLoopFloor waits pokeCrashLoopFloor (or the test override),
+// returning false if ctx ended during the wait. Used only on the watchPoked
+// path when the session died faster than healthySessionMin (the crash-loop
+// shape).
+func (c *Client) sleepPokeCrashLoopFloor(ctx context.Context) bool {
+	d := pokeCrashLoopFloor
+	if c.pokeCrashLoopFloorOverride > 0 {
+		d = c.pokeCrashLoopFloorOverride
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-c.clock.After(d):
+		return true
 	}
 }
 
