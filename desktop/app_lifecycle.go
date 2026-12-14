@@ -640,7 +640,15 @@ func backgroundRestoreShouldMaximise(goos string, wasMaximised bool) bool {
 // tabsRestoredEvent tells the frontend the persisted tab list (desktop-tabs.json)
 // has been published and ListTabs now carries every restored tab's title, long
 // before any controller build finishes (任务 619: render from this skeleton).
+// tl153候选（启动激活竞态根治）: the payload additionally carries the authoritative
+// activeTabID so the frontend discards any in-flight remembered-tab provisional
+// choice and re-aligns to the backend's settled value (single source of truth).
 const tabsRestoredEvent = "tabs:restored"
+
+// TabsRestoredEvent is the payload of tabsRestoredEvent.
+type TabsRestoredEvent struct {
+	ActiveTabID string `json:"activeTabId"`
+}
 
 // tabBackendActivatedEvent tells the frontend the backend opened AND activated
 // a tab outside any frontend navigation (today: the one-click analysis family,
