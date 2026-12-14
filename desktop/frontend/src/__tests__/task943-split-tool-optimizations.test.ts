@@ -57,9 +57,10 @@ console.log("\ntask 943 split: readBack × multi_edit injection as independent s
     "render is conditional (absent key never bakes the fallback)");
   ok(render.includes("experimental_multi_edit_injection = %v"),
     "render table emits the new key (81/123 lost-save rule)");
-  ok(render.includes(`{"multiEditInjection", LabTierRecommended, []string{"experimental_multi_edit_injection"}}`),
+  // tl2041 D 段给 labFeatureTiers 条目加 owner/组列——needle 随件跟齐（rot154 批2）。
+  ok(render.includes(`{"multiEditInjection", LabTierRecommended, []string{"experimental_multi_edit_injection"}, "tool-opt"}`),
     "Go tier register carries multiEditInjection at the optional tier");
-  ok(render.includes(`{"toolOptimizations", LabTierRecommended, []string{"experimental_tool_optimizations"}}`),
+  ok(render.includes(`{"toolOptimizations", LabTierRecommended, []string{"experimental_tool_optimizations"}, "tool-opt"}`),
     "family tier entry stays recommended (783④ 转正不变)");
 }
 
@@ -91,20 +92,23 @@ console.log("\ntask 943 split: readBack × multi_edit injection as independent s
 
 // ③ desktop views + bridge.
 {
-  const app = readRepo("desktop/settings_app.go");
+  // tl2058/tl2065：双 settings 视图结构迁 internal/desktop/settingsview/views.go，
+  // App setter 迁 binds_settings.go——并集读（rot154 批2）。
+  const app = readRepo("desktop/settings_app.go") + readRepo("desktop/internal/desktop/settingsview/views.go");
   const occurrences = app.split("ExperimentalMultiEditInjection *bool `json:\"experimentalMultiEditInjection\"`").length - 1;
   ok(occurrences === 2, `both settings views carry the new *bool field (found ${occurrences})`);
   ok(app.includes("view.ExperimentalMultiEditInjection = cfg.Agent.ExperimentalMultiEditInjection"),
     "Settings() readback passes the pointer through");
   ok(app.includes("ExperimentalMultiEditInjection: cfg.Agent.ExperimentalMultiEditInjection"),
     "startup view readback passes the pointer through");
-  const prefs = readRepo("desktop/settings_preferences.go");
+  const prefs = readRepo("desktop/binds_settings.go");
   ok(prefs.includes("func (a *App) SetExperimentalMultiEditInjection(enabled bool) error"),
     "App setter exists");
   const bridge = read("lib/bridge.ts");
   ok(bridge.includes("SetExperimentalMultiEditInjection(enabled: boolean): Promise<void>;"),
     "bridge interface declares the setter");
-  ok(bridge.includes("async SetExperimentalMultiEditInjection() {}"),
+  // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1）。
+  ok(read("lib/bridgeBrowserMock.ts").includes("async SetExperimentalMultiEditInjection() {}"),
     "browser mock implements the setter");
   for (const file of ["lib/settingsViewTypes.ts", "lib/types.ts"]) {
     const src = read(file);

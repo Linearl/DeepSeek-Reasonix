@@ -38,13 +38,18 @@ const tiers = readFileSync(`${frontendRoot}/src/lib/experimentTiers.ts`, "utf8")
 const lightKeys = readFileSync(`${frontendRoot}/src/lab/labLightKeys.ts`, "utf8");
 const view = readFileSync(`${frontendRoot}/src/lib/settingsViewTypes.ts`, "utf8");
 const bridge = readFileSync(`${frontendRoot}/src/lib/bridge.ts`, "utf8");
-const goHeartbeat = readFileSync(`${repoRoot}/desktop/heartbeat.go`, "utf8");
+// tl2058/tl2065：心跳引擎迁 internal/desktop/heartbeat/engine.go（字段导出大写），
+// 桌面侧接续留 heartbeat.go——并集读（rot154 批2）。
+const goHeartbeat = readFileSync(`${repoRoot}/desktop/heartbeat.go`, "utf8") +
+  readFileSync(`${repoRoot}/desktop/internal/desktop/heartbeat/engine.go`, "utf8");
 // 756 拆分后启动接线（heartbeatBackground 的 call-time 赋值）挪入 app_lifecycle.go
 // （6279a7bae 只迁了 Go 侧 integrity 锚，漏了本测试的读取路径，778 补齐）。
 const goLifecycle = readFileSync(`${repoRoot}/desktop/app_lifecycle.go`, "utf8");
 const goTabs = readFileSync(`${repoRoot}/desktop/tabs.go`, "utf8");
-const goSettingsApp = readFileSync(`${repoRoot}/desktop/settings_app.go`, "utf8");
-const goSettingsPrefs = readFileSync(`${repoRoot}/desktop/settings_preferences.go`, "utf8");
+// tl2058/tl2065：双 settings 视图结构迁 internal/desktop/settingsview/views.go——并集读（rot154 批2）。
+const goSettingsApp = readFileSync(`${repoRoot}/desktop/settings_app.go`, "utf8") +
+  readFileSync(`${repoRoot}/desktop/internal/desktop/settingsview/views.go`, "utf8");
+const goSettingsPrefs = readFileSync(`${repoRoot}/desktop/binds_settings.go`, "utf8");
 const goConfig = readFileSync(`${repoRoot}/internal/config/desktop_preferences.go`, "utf8");
 const goEdit = readFileSync(`${repoRoot}/internal/config/edit.go`, "utf8");
 const goRender = readFileSync(`${repoRoot}/internal/config/render.go`, "utf8");
@@ -139,20 +144,24 @@ console.log("\ntask 742 tab-management merge + heartbeat background mode");
      goSettingsApp.includes("ExperimentalHeartbeatBackground: cfg.Desktop.ExperimentalHeartbeatBackground,"),
     "both readback paths fill the field");
   // 引擎闸：字段 + nil=off 契约 + call-time 接线（244 B1 S4：保存后下一次运行生效）。
-  ok(goHeartbeat.includes("heartbeatBackground func() bool") &&
-     goHeartbeat.includes("e != nil && e.heartbeatBackground != nil && e.heartbeatBackground()"),
+  ok(goHeartbeat.includes("HeartbeatBackground func() bool") &&
+     goHeartbeat.includes("e != nil && e.HeartbeatBackground != nil && e.HeartbeatBackground()"),
     "engine gate field + nil-reads-off contract");
-  ok(goLifecycle.includes("a.heartbeat.heartbeatBackground = func() bool {") &&
+  ok(goLifecycle.includes("a.heartbeat.HeartbeatBackground = func() bool {") &&
      goLifecycle.includes("cfg.Desktop.ExperimentalHeartbeatBackground"),
     "startup wires the call-time config gate");
   // park 路径：264 detached 语义 + 用户已开标签守卫。
-  ok(goHeartbeat.includes("e.app.heartbeatTopicTabVisible(scope, workspaceRoot, topicID)") &&
+  // tl2058/tl2065 引擎抽取后形态换代（rot154 批2，守面意图不变）：可见性经
+  // host.TopicTabVisible 适配缝进引擎（snapshot 在引擎侧 line-visibleBefore），
+  // park 走 host.ParkTabAsDetachedOwned 适配缝回桌面 owned 变体。
+  ok(goHeartbeat.includes("TopicTabVisible: func(scope, workspaceRoot, topicID string) bool") &&
+     goHeartbeat.includes("visibleBefore := background && e.host.TopicTabVisible(scope, workspaceRoot, topicID)") &&
      goHeartbeat.includes("if background && !visibleBefore {"),
     "park is guarded by the visible-before snapshot (user-opened tabs never park)");
   // 865 语义变更：心跳 park 走 owned 变体（豁免自身 turn 的 Running fence，
   // 修复 864「submit 成功 ⟺ park 必被拒」自锁），仍复用 264 detached 语义。
-  // 断言意图不变：park 存在且走 detached 语义——仅随调用点更名同步锚点。
-  ok(goHeartbeat.includes("e.app.parkTabAsDetachedOwned(tabMeta.ID)") && goTabs.includes("func (a *App) parkTabAsDetached(tabID string) error {"),
+  // 断言意图不变：park 存在且走 detached 语义——随适配缝形态同步锚点。
+  ok(goHeartbeat.includes("ParkTabAsDetachedOwned:  app.parkTabAsDetachedOwned,") && goTabs.includes("func (a *App) parkTabAsDetached(tabID string) error {"),
     "park reuses the task-264 detached semantics");
   ok(goTabs.includes("func (a *App) openHeartbeatTabInactive(") && goTabs.includes("openTopicTabPreferLiveActivation"),
     "background open promotes a previously parked runtime via prefer-live");

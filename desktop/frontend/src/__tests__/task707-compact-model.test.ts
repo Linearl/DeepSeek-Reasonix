@@ -38,7 +38,7 @@ const zh = fs.readFileSync(path.join(frontendRoot, "src/locales/zh.ts"), "utf8")
 const en = fs.readFileSync(path.join(frontendRoot, "src/locales/en.ts"), "utf8");
 const zhTw = fs.readFileSync(path.join(frontendRoot, "src/locales/zh-TW.ts"), "utf8");
 const settingsApp = fs.readFileSync(path.join(repoRoot, "desktop/settings_app.go"), "utf8");
-const settingsPrefs = fs.readFileSync(path.join(repoRoot, "desktop/settings_preferences.go"), "utf8");
+const settingsPrefs = fs.readFileSync(path.join(repoRoot, "desktop/binds_settings.go"), "utf8");
 const goConfig = fs.readFileSync(path.join(repoRoot, "internal/config/config.go"), "utf8");
 const goEdit = fs.readFileSync(path.join(repoRoot, "internal/config/edit.go"), "utf8");
 const goRender = fs.readFileSync(path.join(repoRoot, "internal/config/render.go"), "utf8");
@@ -77,7 +77,8 @@ ok(
 ok(
   !bridge.includes("SetExperimentalCompactModel") &&
     bridge.includes("SetCompactModel(model: string): Promise<void>;") &&
-    bridge.includes("async SetCompactModel() {}"),
+    // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1）。
+    fs.readFileSync(path.join(repoRoot, "desktop/frontend/src/lib/bridgeBrowserMock.ts"), "utf8").includes("async SetCompactModel() {}"),
   "bridge declares and stubs only the target setter",
 );
 
@@ -94,7 +95,9 @@ ok(
   "retired switch gone from both settings views",
 );
 ok(
-  (settingsApp.match(/CompactModel\s+string `json:"compactModel"`/g) ?? []).length === 2,
+  // tl2058/tl2065：双 settings 视图结构迁 internal/desktop/settingsview/views.go
+  // ——正钉改读新家；retired-switch 负钉仍读 settings_app.go（rot154 批2）。
+  (fs.readFileSync(path.join(repoRoot, "desktop/internal/desktop/settingsview/views.go"), "utf8").match(/CompactModel\s+string `json:"compactModel"`/g) ?? []).length === 2,
   "both settings views carry compactModel (81/123 both-views lesson)",
 );
 ok(!settingsPrefs.includes("func (a *App) SetExperimentalCompactModel(") && settingsPrefs.includes("func (a *App) SetCompactModel(model string) error"), "App keeps only the target setter");
@@ -114,8 +117,10 @@ ok(!goRender.includes('{"compactModel", LabTierOptional'), "Go labFeatureTiers: 
 ok(goRender.includes('"experimental_proactive_compact", "experimental_cold_cache_compact", "compact_model"'), "compressOpt renderKeys carry the compact_model family key (477 家族子键先例)");
 {
   const optionalCount = (tiers.match(/: "optional",/g) ?? []).length;
-  ok(optionalCount > 22 && LAB_TIER_COUNTS.optional === optionalCount,
-    "LAB_TIER_COUNTS optional keeps ratcheting (only grows) and matches the registry");
+  // tl1569 第4轮档位整治把多键 optional→recommended（14 optional 实测）——
+  // 棘轮下限随整治换代，自洽断言（LAB_TIER_COUNTS ≡ 活注册表）语义不变（rot154 批2）。
+  ok(optionalCount >= 14 && LAB_TIER_COUNTS.optional === optionalCount,
+    "LAB_TIER_COUNTS optional matches the live register distribution (tl1569 round-4 floor)");
 }
 
 // 7. Locales: all three languages carry the renamed key set (「冷压缩模型」)

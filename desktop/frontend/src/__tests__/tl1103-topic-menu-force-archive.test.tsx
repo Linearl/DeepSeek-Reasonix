@@ -300,13 +300,19 @@ ok(appSource.includes("logDirectory={topicbarLogDirectory}"), "App wires the ass
 // ── ④ 心跳不受影响（源码钉） ─────────────────────────────────────────────────
 console.log("\ntl1103 ④ heartbeat force call untouched (source pin)");
 
-const heartbeatSource = readFileSync(resolve(desktopRoot, "heartbeat.go"), "utf8");
+// tl2058/tl2065：心跳引擎迁 internal/desktop/heartbeat/engine.go（force 调用在
+// 引擎侧），桌面适配缝留 heartbeat.go——并集读（rot154 批4）。
+const heartbeatSource = readFileSync(resolve(desktopRoot, "heartbeat.go"), "utf8") +
+  readFileSync(resolve(desktopRoot, "internal/desktop/heartbeat/engine.go"), "utf8");
 ok(/TrashTopicForce\(/.test(heartbeatSource), "heartbeat.go still calls TrashTopicForce (the automatic empty-shell cleanup must survive)");
 
 // ── ⑤ 后端编码面（源码钉；行为在 Go 测试） ────────────────────────────────────
 console.log("\ntl1103 ⑤ backend marking surface (source pin)");
 
-const goArchiveSource = readFileSync(resolve(desktopRoot, "topic_archive.go"), "utf8");
+// tl2065 大收拢：TrashTopic/TrashTopicForce App 方法迁 binds_topic.go（标记/
+// 兜底助手留 topic_archive.go）——并集读（rot154 批4）。
+const goArchiveSource = readFileSync(resolve(desktopRoot, "topic_archive.go"), "utf8") +
+  readFileSync(resolve(desktopRoot, "binds_topic.go"), "utf8");
 ok(goArchiveSource.includes('topicArchiveForceablePrefix = "reasonix_error:topic_archive_forceable: "'), "TrashTopic marks forceable failures with the stable machine prefix");
 // tl 1201 extended the family with the zombie classification (dead holder pid):
 // a crashed Reasonix process cannot be closed by hand, so force is the repair.

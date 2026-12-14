@@ -319,7 +319,7 @@ console.log("\ntl1787 conversation version management (archive / archived-owner 
   ok(bridge.includes("ownerArchived?: boolean"), "④ PreRepairBackupView carries the ownerArchived wire field");
   ok(bridge.includes("SetExperimentalRangesCompact(enabled: boolean): Promise<void>"), "④ the ranges setter is declared on AppBindings");
 
-  const goPrefs = readFileSync(resolve(testDir, "../../../../desktop/settings_preferences.go"), "utf8");
+  const goPrefs = readFileSync(resolve(testDir, "../../../../desktop/binds_settings.go"), "utf8");
   ok(goPrefs.includes("func (a *App) SetExperimentalRangesCompact") && goPrefs.includes("func (a *App) SetExperimentalModelRangesCompact"), "④ the Go setter bridges exist (Wails exposure layer)");
 }
 
@@ -343,7 +343,7 @@ console.log("\ntl1787 conversation version management (archive / archived-owner 
   const bridge = readFileSync(resolve(testDir, "../lib/bridge.ts"), "utf8");
   ok(bridge.includes("SetRangesVetoCooldownTurns(turns: number): Promise<void>"), "⑤ the tl1992 cooldown setter is declared on AppBindings");
   ok(!bridge.includes("SetRangesFoldReminderVeto(enabled: boolean): Promise<void>"), "⑤ the retired veto setter is gone from AppBindings");
-  const goPrefs = readFileSync(resolve(testDir, "../../../../desktop/settings_preferences.go"), "utf8");
+  const goPrefs = readFileSync(resolve(testDir, "../../../../desktop/binds_settings.go"), "utf8");
   ok(goPrefs.includes("func (a *App) SetRangesVetoCooldownTurns"), "⑤ the Go cooldown setter bridge exists");
   ok(!goPrefs.includes("SetRangesFoldReminderVeto"), "⑤ the retired veto Go setter is removed");
 }
@@ -367,7 +367,7 @@ console.log("\ntl1787 conversation version management (archive / archived-owner 
   const bridge2 = readFileSync(resolve(testDir, "../lib/bridge.ts"), "utf8");
   ok(bridge2.includes("SetExperimentalPrepairAutosplice(enabled: boolean): Promise<void>"), "⑤ the autosplice setter is declared on AppBindings");
   ok(bridge2.includes("spliced?: boolean"), "⑤ PreRepairBackupView carries the spliced wire field");
-  const goPrefs = readFileSync(resolve(testDir, "../../../../desktop/settings_preferences.go"), "utf8");
+  const goPrefs = readFileSync(resolve(testDir, "../../../../desktop/binds_settings.go"), "utf8");
   ok(goPrefs.includes("func (a *App) SetExperimentalPrepairAutosplice"), "⑤ the Go autosplice setter bridge exists");
   const goConfig = readFileSync(resolve(testDir, "../../../../internal/config/edit.go"), "utf8");
   ok(goConfig.includes("func PrepairAutospliceLive()"), "⑤ the Go live read exists (sweep tick reads it)");

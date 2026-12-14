@@ -100,7 +100,7 @@ console.log("\ntl1796 r2 composer autopilot always-offered (opt-in switch rolled
     "desktop: the startup-view populate is gone");
   ok(!settings.includes("ExperimentalAutopilotComposer: cfg.Desktop.ExperimentalAutopilotComposer"),
     "desktop: the full SettingsView populate is gone");
-  const wrapper = readRepo("desktop/settings_preferences.go");
+  const wrapper = readRepo("desktop/binds_settings.go");
   ok(!wrapper.includes("func (a *App) SetExperimentalAutopilotComposer"),
     "desktop: the App-level wails wrapper is gone");
   const warn = readRepo("internal/config/config_key_warn.go");

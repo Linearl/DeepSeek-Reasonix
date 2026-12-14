@@ -207,8 +207,10 @@ console.log("\ntask 940 composer approval-select dropdown");
   const goConfig = readFileSync(`${repoRoot}/internal/config/desktop_preferences.go`, "utf8");
   const goEdit = readFileSync(`${repoRoot}/internal/config/edit.go`, "utf8");
   const goRender = readFileSync(`${repoRoot}/internal/config/render.go`, "utf8");
-  const goSettingsApp = readFileSync(`${repoRoot}/desktop/settings_app.go`, "utf8");
-  const goSettingsPrefs = readFileSync(`${repoRoot}/desktop/settings_preferences.go`, "utf8");
+  // tl2058/tl2065：双 settings 视图结构迁 internal/desktop/settingsview/views.go——并集读（rot154 批2）。
+const goSettingsApp = readFileSync(`${repoRoot}/desktop/settings_app.go`, "utf8") +
+  readFileSync(`${repoRoot}/desktop/internal/desktop/settingsview/views.go`, "utf8");
+  const goSettingsPrefs = readFileSync(`${repoRoot}/desktop/binds_settings.go`, "utf8");
   const bridge = readFileSync(`${frontendRoot}/src/lib/bridge.ts`, "utf8");
   const labFlags = readFileSync(`${frontendRoot}/src/lib/labFlags.ts`, "utf8");
   const labLightKeys = readFileSync(`${frontendRoot}/src/lab/labLightKeys.ts`, "utf8");
@@ -232,8 +234,8 @@ console.log("\ntask 940 composer approval-select dropdown");
   // 渲染表：键无条件渲染（fixed-key-set rule）+ 档位登记可选档。
   ok(goRender.includes('fmt.Fprintf(&b, "experimental_approval_select = %v'),
     "④ render table: the key renders unconditionally (81/123 fixed-key-set rule)");
-  ok(goRender.includes('{"approvalSelect", LabTierRecommended, []string{"experimental_approval_select"}}'),
-    "④ tier register: approvalSelect tagged recommended in labFeatureTiers (tl1487 二组②)");
+  ok(goRender.includes('{"approvalSelect", LabTierRecommended, []string{"experimental_approval_select"}, "ui"}'),
+    "④ tier register: approvalSelect tagged recommended in labFeatureTiers (tl1487 二组②；tl2041 组列随件)");
   // settings view 双侧字段 + 双侧注入（81/123 两视图教训）。
   ok(goSettingsApp.split('ExperimentalApprovalSelect bool `json:"experimentalApprovalSelect"`').length === 3,
     "④ settings views: the field is declared in BOTH SettingsView and DesktopStartupSettingsView");
@@ -243,7 +245,8 @@ console.log("\ntask 940 composer approval-select dropdown");
     "④ settings views: both injection sites map the switch");
   // bridge：声明 + 测试桩。
   ok(bridge.includes("SetExperimentalApprovalSelect(enabled: boolean): Promise<void>;") &&
-     bridge.includes("async SetExperimentalApprovalSelect() {}"),
+     // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1）。
+     readFileSync(`${repoRoot}/desktop/frontend/src/lib/bridgeBrowserMock.ts`, "utf8").includes("async SetExperimentalApprovalSelect() {}"),
     "④ bridge: the setter is declared and stubbed");
   // labFlags：默认 false。
   ok(labFlags.includes("approvalSelect: false,"),

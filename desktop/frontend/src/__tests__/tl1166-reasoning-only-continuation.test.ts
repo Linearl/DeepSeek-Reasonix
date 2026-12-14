@@ -22,7 +22,9 @@ const renderer = read("../components/useTranscriptRowRenderer.tsx");
 const cards = read("../components/TranscriptCards.tsx");
 const controller = read("../lib/useController.ts");
 const settingsGo = read("../../../settings_app.go");
-const prefsGo = read("../../../settings_preferences.go");
+// tl2058/tl2065：视图结构新家（rot154 批4）。
+const settingsViewGo = read("../../../internal/desktop/settingsview/views.go");
+const prefsGo = read("../../../binds_settings.go");
 const labSection = read("../components/ExperimentalLabSection.tsx");
 
 // ① B: the reasoning-only final injects ONE reminder through the established
@@ -53,7 +55,9 @@ ok(cards.includes('item.action === "retry_reasoning_only" ? t("notice.reasoningO
 // ⑤ the switch: full chain config → agent → settings UI.
 ok(editGo.includes("ReasoningOnlyContinuationEnabled() bool"), "config exposes the resolved gate");
 ok(bootGo.includes("ReasoningOnlyContinuation: cfg.ReasoningOnlyContinuationEnabled()"), "boot passes the resolved gate into agent Options");
-ok(settingsGo.includes("ReasoningOnlyContinuation bool `json:\"reasoningOnlyContinuation\"`"), "settings view carries the toggle readback");
+// tl2058/tl2065：双 settings 视图结构迁 internal/desktop/settingsview/views.go
+  // ——视图字段钉改读新家（rot154 批4）。
+  ok(settingsViewGo.includes("ReasoningOnlyContinuation bool `json:\"reasoningOnlyContinuation\"`"), "settings view carries the toggle readback");
 ok(prefsGo.includes("SetExperimentalReasoningOnlyContinuation"), "app setter writes the config override");
 ok(labSection.includes("SetExperimentalReasoningOnlyContinuation"), "lab section renders the toggle row");
 

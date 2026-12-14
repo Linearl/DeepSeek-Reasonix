@@ -254,13 +254,16 @@ const failedRun: WireWorkflowRun = {
     "render line + family registration gone (tl1741)");
   const settingsApp = readRepo("desktop/settings_app.go");
   ok(!settingsApp.split("\n").some((l) => l.includes("ExperimentalWorkflowTemplates")), "desktop settings views retired the field");
-  ok(!readRepo("desktop/settings_preferences.go").includes("func (a *App) SetExperimentalWorkflowTemplates(enabled bool) error"), "desktop setter retired");
-  const bridgeGo = readRepo("desktop/workflow_templates_app.go");
+  ok(!readRepo("desktop/binds_settings.go").includes("func (a *App) SetExperimentalWorkflowTemplates(enabled bool) error"), "desktop setter retired");
+  // tl2065 大收拢：App 方法迁 binds_workflow.go——并集读（rot154 批2）。
+  const bridgeGo = readRepo("desktop/workflow_templates_app.go") + readRepo("desktop/binds_workflow.go");
   ok(["WorkflowTemplates()", "WorkflowTemplateValidate(", "WorkflowTemplateSave(", "WorkflowTemplateRunPreview(", "WorkflowTemplateRun("].every((m) => bridgeGo.includes(`func (a *App) ${m}`)),
     "desktop template bridges exist (data chain untouched)");
   const bridge = read("src/lib/bridge.ts");
   ok(!bridge.includes("SetExperimentalWorkflowTemplates(enabled: boolean): Promise<void>;") && !bridge.includes("async SetExperimentalWorkflowTemplates() {}"), "bridge switch setter retired");
-  ok(bridge.includes("WorkflowTemplateRun(name: string): Promise<WorkflowTemplateRunStart>;") && bridge.includes("async WorkflowTemplateRun() {"), "bridge run binding + honest mock");
+  ok(bridge.includes("WorkflowTemplateRun(name: string): Promise<WorkflowTemplateRunStart>;") &&
+     // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1）。
+     read("src/lib/bridgeBrowserMock.ts").includes("async WorkflowTemplateRun() {"), "bridge run binding + honest mock");
   ok(!read("src/lib/types.ts").includes("experimentalWorkflowTemplates?: boolean;") && !read("src/lib/settingsViewTypes.ts").includes("experimentalWorkflowTemplates?: boolean;"), "both TS settings views retired the field");
   ok(!read("src/lab/labLightKeys.ts").includes("experimentalWorkflowTemplates:"), "lab light predicate retired");
   ok(!read("src/lab/lab-layout.yaml").includes("experimentalWorkflowTemplates") &&

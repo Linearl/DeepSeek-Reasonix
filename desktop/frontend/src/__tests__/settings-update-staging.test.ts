@@ -28,7 +28,7 @@ const panel = (readFileSync(join(root, "components/SettingsPanel.tsx"), "utf8")
   + readFileSync(join(root, "components/ExperimentalLabSection.tsx"), "utf8")).replace(/\n\s*/g, " ");
 const bridge = readFileSync(join(root, "lib/bridge.ts"), "utf8");
 const viewTypes = readFileSync(join(root, "lib/settingsViewTypes.ts"), "utf8");
-const goPrefs = readFileSync(join(repoRoot, "desktop", "settings_preferences.go"), "utf8");
+const goPrefs = readFileSync(join(repoRoot, "desktop", "binds_settings.go"), "utf8");
 const render = readFileSync(join(repoRoot, "internal", "config", "render.go"), "utf8");
 const en = readFileSync(join(root, "locales/en.ts"), "utf8");
 const zh = readFileSync(join(root, "locales/zh.ts"), "utf8");

@@ -60,17 +60,21 @@ const membersOf = (id: string) => findLabEntry(LAB_LAYOUT_DEFAULT_DATA, id)?.mem
     "① efficiency: optimisticParallel rides contextGovernance (任务书①)");
   // tl1787 续作：prepairAutosplice 成员行入卡——本精确清单 pin 当时漏跟
   // （基点 bd0046978f 预存红，tl1816 双树对照实锤后顺手收口）。
-  ok(membersOf("runtimeObservability").join(",") === "monitoring,eventsRotation,trajectoryView,prepairAutosplice",
-    "① observability: 监控+events 瘦身+轨迹观测+pre-repair 拼接 ride runtimeObservability (任务书②+tl1787)");
+  // tl1569 第4轮：eventsRotation 成员行随出表删除（键恒开摘实验徽章）——
+  // 精确清单换代为三成员（rot154 批4；守面意图=四散条并卡不回退）。
+  ok(membersOf("runtimeObservability").join(",") === "monitoring,trajectoryView,prepairAutosplice",
+    "① observability: 监控+轨迹观测+pre-repair 拼接 ride runtimeObservability (任务书②+tl1787；tl1569r4 eventsRotation 出表)");
   // tl1741 打回返修（20261122 用户裁定）：资源治理合并卡卡体回归（无主开关
   // 卡——runtimeReuse 主键退役不回）。tl1855 三件减法（用户 20261127 实验
   // 室清理令）：复用池展示行下架（件③②）+ acpListen 行移组「本地服务」页
   // （件②）——成员清单四枚。
   ok(membersOf("resourceGovernance").join(",") === "orphanHandling,idleReleaseMinutes,gcPercent,localServer",
     "① infra/storage: resourceGovernance card carries the four remaining members (tl1855; reuse-pool row + acpListen row out)");
+  // tl2053 B3：sessionWall 成员行随撤开关退役（图墙恒开）——成员清单换代
+  // 为两枚（rot154 批4；守面意图=todoSidebar 并卡+workflowPanel 展示行回归）。
   ok(membersOf("tabManagement").includes("todoSidebar") &&
-     membersOf("sessionTaskPanels").join(",") === "sessionWall,workflowPanel,completionSummary",
-    "① ui: todoSidebar 并标签页管理卡、workflowPanel 成员行回归（tl1741r2 无开关展示行）");
+     membersOf("sessionTaskPanels").join(",") === "workflowPanel,completionSummary",
+    "① ui: todoSidebar 并标签页管理卡、workflowPanel 成员行回归（tl1741r2；tl2053B3 sessionWall 出列）");
   // tl2053 A4（用户图8）：标签页管理 pane 收拢为「标签栏」「侧栏」两卡——
   // 标签栏=tabCompress+tabModeTint，侧栏=todoSidebar+标签显隐墙；布局成员
   // 与灯键零变化（本断言只钉 pane 渲染结构，yaml 断言上方原样）。

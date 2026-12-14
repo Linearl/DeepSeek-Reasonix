@@ -98,7 +98,11 @@ ok(/optimisticWrite:\s*\(s:\s*SettingsView\)\s*=>\s*Boolean\(s\.sandbox\?\.optim
 // ── the underlying key is untouched (lossless rollback) ─────────────────────
 const configGo = readFileSync(join(repoRoot, "internal", "config", "config.go"), "utf8");
 const renderGo = readFileSync(join(repoRoot, "internal", "config", "render.go"), "utf8");
-const shellSupport = readFileSync(join(repoRoot, "desktop", "shell_support.go"), "utf8");
+// tl2058/tl2065：SandboxView 读回装配迁 binds_runtime.go、视图结构迁
+// internal/desktop/settingsview/views.go——三源并集读（rot154 批4）。
+const shellSupport = readFileSync(join(repoRoot, "desktop", "shell_support.go"), "utf8") +
+  readFileSync(join(repoRoot, "desktop", "binds_runtime.go"), "utf8") +
+  readFileSync(join(repoRoot, "desktop", "internal", "desktop", "settingsview", "views.go"), "utf8");
 const bootGo = readFileSync(join(repoRoot, "internal", "boot", "boot.go"), "utf8");
 ok(configGo.includes('OptimisticWrite bool `toml:"optimistic_write"`'),
   "the toml key stays optimistic_write (old configs load as-is)");

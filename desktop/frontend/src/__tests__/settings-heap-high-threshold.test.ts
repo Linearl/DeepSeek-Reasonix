@@ -15,7 +15,7 @@ const settingsViewTypes = readFileSync(resolve(testDir, "../lib/settingsViewType
 const bridge = readFileSync(resolve(testDir, "../lib/bridge.ts"), "utf8");
 const configEdit = readFileSync(resolve(testDir, "../../../../internal/config/edit.go"), "utf8");
 const configRender = readFileSync(resolve(testDir, "../../../../internal/config/render.go"), "utf8");
-const settingsPrefs = readFileSync(resolve(testDir, "../../../settings_preferences.go"), "utf8");
+const settingsPrefs = readFileSync(resolve(testDir, "../../../binds_settings.go"), "utf8");
 const locales = ["zh.ts", "zh-TW.ts", "en.ts"].map((name) => readFileSync(resolve(testDir, `../locales/${name}`), "utf8"));
 
 let passed = 0;
@@ -40,12 +40,14 @@ ok(configEdit.includes("c.Desktop.PerfMonitorHeapHighThresholdMB = mb") && confi
 ok(configRender.includes("perf_monitor_heap_high_threshold_mb = %d   # desktop: settings-view mirror"), "render table lists the desktop mirror row");
 
 // Desktop chain: view readback helper + Wails App method exist.
-ok(settingsPrefs.includes("func perfMonitorHeapHighThresholdForView"), "view readback helper exists (mirror wins, [agent] fallback)");
+// tl2058 S2：视图投影域整簇迁 internal/desktop/settingsview（导出名大写）——读路径随迁（rot154 批2）。
+ok(readFileSync(resolve(testDir, "../../../internal/desktop/settingsview/projection.go"), "utf8").includes("func PerfMonitorHeapHighThresholdForView"), "view readback helper exists (mirror wins, [agent] fallback)");
 ok(settingsPrefs.includes("func (a *App) SetPerfMonitorHeapHighThresholdMB(mb int) error"), "Wails App setter exists");
 
 // Frontend chain: bridge declaration + mock, view type, panel input.
 ok(bridge.includes("SetPerfMonitorHeapHighThresholdMB(mb: number): Promise<void>;"), "AppBindings declares the task-528 method");
-ok(bridge.includes("async SetPerfMonitorHeapHighThresholdMB() {}"), "Mock exists for the dev shell");
+// tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1）。
+ok(readFileSync(resolve(testDir, "../lib/bridgeBrowserMock.ts"), "utf8").includes("async SetPerfMonitorHeapHighThresholdMB() {}"), "Mock exists for the dev shell");
 ok(settingsViewTypes.includes("perfMonitorHeapHighThresholdMB?: number;"), "Settings view type carries the readback field");
 ok(settings.includes("const [perfHeapHighThreshold, setPerfHeapHighThreshold] = useState<number>(s.perfMonitorHeapHighThresholdMB ?? 6144)"), "Panel state starts at the built-in 6GB default");
 ok(settings.includes("await app.SetPerfMonitorHeapHighThresholdMB(perfHeapHighThreshold)"), "Panel input saves through the App setter");

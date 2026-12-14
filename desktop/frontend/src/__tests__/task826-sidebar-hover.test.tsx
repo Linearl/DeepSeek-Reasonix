@@ -143,8 +143,11 @@ console.log("\ntask 826 sidebar hover-to-expand + delayed re-collapse");
   const goConfig = readFileSync(`${repoRoot}/internal/config/desktop_preferences.go`, "utf8");
   const goEdit = readFileSync(`${repoRoot}/internal/config/edit.go`, "utf8");
   const goRender = readFileSync(`${repoRoot}/internal/config/render.go`, "utf8");
-  const goSettingsApp = readFileSync(`${repoRoot}/desktop/settings_app.go`, "utf8");
-  const goSettingsPrefs = readFileSync(`${repoRoot}/desktop/settings_preferences.go`, "utf8");
+  // tl2058/tl2065：双 settings 视图结构迁 internal/desktop/settingsview/views.go——并集读（rot154 批2）。
+const bridgeMock = readFileSync(`${repoRoot}/desktop/frontend/src/lib/bridgeBrowserMock.ts`, "utf8");
+const goSettingsApp = readFileSync(`${repoRoot}/desktop/settings_app.go`, "utf8") +
+  readFileSync(`${repoRoot}/desktop/internal/desktop/settingsview/views.go`, "utf8");
+  const goSettingsPrefs = readFileSync(`${repoRoot}/desktop/binds_settings.go`, "utf8");
   const bridge = readFileSync(`${frontendRoot}/src/lib/bridge.ts`, "utf8");
   const labFlags = readFileSync(`${frontendRoot}/src/lib/labFlags.ts`, "utf8");
   const labLightKeys = readFileSync(`${frontendRoot}/src/lab/labLightKeys.ts`, "utf8");
@@ -172,8 +175,9 @@ const panel = readFileSync(`${frontendRoot}/src/components/SettingsPanel.tsx`, "
      goRender.includes('fmt.Fprintf(&b, "experimental_sidebar_hover_right = %v'),
     "② render table: both keys render unconditionally (81/123 fixed-key-set rule)");
   // 档位注册表：tl1487 二组② 可选→推荐（562 门禁对位）。
-  ok(goRender.includes('{"sidebarHoverLeft", LabTierRecommended, []string{"experimental_sidebar_hover_left"}}') &&
-     goRender.includes('{"sidebarHoverRight", LabTierRecommended, []string{"experimental_sidebar_hover_right"}}'),
+  // tl2041 D 段条目加组列——needle 随件跟齐（rot154 批2）。
+  ok(goRender.includes('{"sidebarHoverLeft", LabTierRecommended, []string{"experimental_sidebar_hover_left"}, "ui"}') &&
+     goRender.includes('{"sidebarHoverRight", LabTierRecommended, []string{"experimental_sidebar_hover_right"}, "ui"}'),
     "② tier register: sidebarHoverLeft/Right tagged recommended in labFeatureTiers (tl1487 二组②)");
   // settings view 双侧字段 + 双侧注入（81/123 两视图教训）。
   // 任务 940 注：struct 字面量注入点断言改为对齐无关的正则（gofmt 的对齐组
@@ -186,9 +190,10 @@ const panel = readFileSync(`${frontendRoot}/src/components/SettingsPanel.tsx`, "
     "② settings views: both injection sites map the left switch");
   // bridge：声明 + 测试桩。
   ok(bridge.includes("SetExperimentalSidebarHoverLeft(enabled: boolean): Promise<void>;") &&
-     bridge.includes("async SetExperimentalSidebarHoverLeft() {}") &&
+     // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1）。
+     bridgeMock.includes("async SetExperimentalSidebarHoverLeft() {}") &&
      bridge.includes("SetExperimentalSidebarHoverRight(enabled: boolean): Promise<void>;") &&
-     bridge.includes("async SetExperimentalSidebarHoverRight() {}"),
+     bridgeMock.includes("async SetExperimentalSidebarHoverRight() {}"),
     "② bridge: both setters declared and stubbed");
   // labFlags：两键默认 false。
   ok(labFlags.includes("sidebarHoverLeft: false,") && labFlags.includes("sidebarHoverRight: false,"),
