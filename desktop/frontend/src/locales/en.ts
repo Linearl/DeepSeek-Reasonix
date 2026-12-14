@@ -124,6 +124,10 @@ export const en = {
   // read like a dead session.
   "notice.writeAuthorityStale": "Message not accepted: this session's write access went stale — usually a transitional state while the session is recovering right after an app crash. Close and reopen this session's tab and try again.",
   "notice.writeAuthorityRecovered": "Recovered: the session's write access was restored automatically and your message is running now — a state that usually follows an app crash, and nothing was lost.",
+  // tl2214: the two @path-miss classes on the turn error stream. A resolving
+  // absolute path injects silently; these fire only for a miss.
+  "notice.refPathUnresolved": "{token} was not injected into this turn: the reference could not be resolved to a readable local path (the message itself was sent).",
+  "notice.refPathNotFound": "{token} was not injected into this turn: no file or directory exists at this path (the message itself was sent).",
   "tooltip.truncated": "… (truncated, {n} lines total)",
   "tooltip.copyFull": "Copy full text",
   "tooltip.copied": "Copied",

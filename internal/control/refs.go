@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"reasonix/internal/event"
 	"reasonix/internal/fileref"
 	"reasonix/internal/instruction"
 	"reasonix/internal/proc"
@@ -64,6 +65,12 @@ type ref struct {
 	baseDir     string // refFile override for session-authorized external roots
 	displayPath string // refFile label/path exposed in the resolved context block
 	raw         string // the original token after '@', for labelling
+	// unscopedRead (tl2214) marks a hand-typed absolute path outside the
+	// workspace root: the read runs through the CLI-compat unscoped path
+	// (baseDir empty) instead of the workspace sandbox, which would reject
+	// the out-of-root location. Drop-to-authorize stays the menu surface;
+	// this flag only covers explicitly pasted absolute paths.
+	unscopedRead bool
 }
 
 // ExternalFolderRefEntry is a session-authorized entry under a dropped external
@@ -550,6 +557,15 @@ func (c *Controller) detectRefsMode(line string, scopedOnly bool) []ref {
 					kind = refVideo
 				}
 				refs = append(refs, ref{kind: kind, path: rel, raw: tok})
+				continue
+			}
+			// tl2214: a hand-typed (usually pasted) absolute path outside the
+			// workspace root resolves instead of being dropped — the file
+			// content injects into this turn like any other @reference.
+			// Resolution failure stays silent here; the turn path reports it
+			// (unresolvedPathRefNotices), keeping ResolveRefs itself notice-free.
+			if r, ok := outsideRootPathRef(tok, c.workspaceRoot); ok {
+				refs = append(refs, r)
 			}
 			continue
 		}
@@ -890,6 +906,11 @@ func (c *Controller) resolveRefs(ctx context.Context, line string, scopedOnly bo
 			baseDir := c.workspaceRoot
 			if r.baseDir != "" {
 				baseDir = r.baseDir
+			} else if r.unscopedRead {
+				// tl2214: hand-typed absolute path outside the workspace root —
+				// read through the CLI-compat unscoped path; the workspace
+				// sandbox would reject the out-of-root location.
+				baseDir = ""
 			}
 			// Task 1008: an audio workspace file (dropped from inside the
 			// workspace) resolves as refFile; reading it as text would inject
@@ -987,7 +1008,10 @@ func (c *Controller) resolveRefs(ctx context.Context, line string, scopedOnly bo
 
 func (c *Controller) resolveReferencedInstructions(r ref, baseDir string, includedPaths, includedBodies map[string]bool) (string, []instruction.Diagnostic) {
 	mem := c.memory.current()
-	if mem == nil || strings.TrimSpace(c.workspaceRoot) == "" || r.baseDir != "" {
+	// tl2214: unscoped out-of-root references (hand-typed absolute paths) must
+	// not pull instruction docs from outside the workspace — the path-instruction
+	// chain is a workspace-scoped feature.
+	if mem == nil || strings.TrimSpace(c.workspaceRoot) == "" || r.baseDir != "" || r.unscopedRead {
 		return "", nil
 	}
 	absPath, absBase, ok := resolveAbsRef(r.path, baseDir)
@@ -1298,18 +1322,6 @@ func resolveAbsRef(path, baseDir string) (absPath, absBase string, ok bool) {
 	return cleaned, absBase, true
 }
 
-// crossProjectRefHint is the honest miss note for an @token that carries an
-// absolute-path signal while the session holds a workspace root. detectRefsMode
-// drops such tokens before any ref exists (the workspace branch only admits
-// paths under the root), so the reference used to fail silently — no ref, no
-// error, no note; the user could not tell why the @ did nothing and the model
-// only saw the literal text. Mirroring the attachment failure notes, the turn
-// path reports the miss instead of the silence. Hint-only by design: the token
-// is never resolved here (cross-project resolution stays deferred, tl2203), and
-// both named next steps exist today — drop-to-copy as an attachment and
-// drop-to-authorize an external folder.
-const crossProjectRefHint = "cross-project path is not supported; the file was not injected into this turn (drop the file onto the composer to copy it in as an attachment, or drop its folder to authorize an external folder reference)"
-
 // looksLikeOutsideWorkspacePath reports whether an @token carries an
 // absolute-path signal: a drive-letter prefix (anchored, so "@user@host:port"
 // is not misread as a drive form), a leading separator (POSIX absolute or
@@ -1326,21 +1338,135 @@ func looksLikeOutsideWorkspacePath(tok string) bool {
 	return strings.Contains(tok, `\`)
 }
 
-// unresolvedPathRefHints builds the honest miss note for every @token the
-// resolver will silently drop: with a workspace root held, a token carrying an
-// absolute-path signal that detectRefsMode did not turn into a ref cannot
-// resolve under that root, and the turn owes the user that fact instead of
-// silence. Empty without a workspace root (CLI/TUI keep the classifyRef
-// fallback semantics untouched) and for tokens without the signal, so
-// @mentions and emails never trip it. Detection re-runs here instead of
-// threading the resolved set out of resolveRefs: ResolveRefs itself stays
-// hint-free because the inbox freeze path turns reference errors into a
-// letter-level block reason, and a frozen letter carrying one good ref plus
-// one outside-path token must keep delivering — hints are wired into the turn
-// path only (refTurnErrs). Under a non-empty root, unscoped and scoped
+// isUNCPathToken reports whether an @token is a UNC share form (leading double
+// separator, either slash flavor). UNC targets are never stat-probed from the
+// turn path: a dead host would stall the turn for the SMB timeout, so a UNC
+// token always reports as unresolvable instead.
+func isUNCPathToken(tok string) bool {
+	return strings.HasPrefix(tok, `\\`) || strings.HasPrefix(tok, "//")
+}
+
+// outsideRootAbsPath maps a token to the absolute location it denotes, for
+// hand-typed paths outside the workspace root. Drive-letter forms and POSIX
+// absolute forms are taken as-is; anchored-at-root ("/x", "\x") and
+// root-escaping ("../..") forms resolve against root. Everything else
+// (relative tokens, UNC shares) maps to "" — relative tokens belong to the
+// workspace branch, and UNC targets are not stat-probed (isUNCPathToken).
+func outsideRootAbsPath(tok, root string) string {
+	if isUNCPathToken(tok) {
+		return ""
+	}
+	if len(tok) >= 2 && tok[1] == ':' && ((tok[0] >= 'a' && tok[0] <= 'z') || (tok[0] >= 'A' && tok[0] <= 'Z')) {
+		return filepath.Clean(tok)
+	}
+	if filepath.IsAbs(tok) {
+		return filepath.Clean(tok)
+	}
+	if strings.HasPrefix(tok, "/") || strings.HasPrefix(tok, `\`) || strings.HasPrefix(tok, "..") {
+		if root == "" {
+			return ""
+		}
+		return filepath.Clean(filepath.Join(root, tok))
+	}
+	return ""
+}
+
+// outsideRootPathRef resolves a hand-typed absolute path that lives outside
+// the workspace root into an unscoped file ref (tl2214): the token must carry
+// an absolute-form signal, must not be a UNC share, and must exist on disk.
+// The read later runs through readFileRefUnscoped (ref.unscopedRead), the
+// CLI-compat path — the workspace sandbox would reject the out-of-root
+// location. false covers every miss; the turn path classifies why
+// (unresolvedPathRefNotices) while ResolveRefs stays notice-free.
+func outsideRootPathRef(tok, root string) (ref, bool) {
+	abs := outsideRootAbsPath(tok, root)
+	if abs == "" {
+		return ref{}, false
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return ref{}, false
+	}
+	_ = info // existence is the gate; dir/file shape is decided at read time
+	return ref{kind: refFile, path: abs, raw: tok, unscopedRead: true}, true
+}
+
+// refPathUnresolvedText / refPathNotFoundText are the English fallback lines
+// for the two tl2214 miss classes. The desktop localizes both by notice code
+// (notice.refPathUnresolved / notice.refPathNotFound, en/zh/zh-TW) with the
+// token interpolated from the event Detail; every other frontend shows these
+// verbatim. Success stays silent by design — an absolute path that resolves
+// injects without any note.
+func refPathUnresolvedText(tok string) string {
+	return "@" + tok + " — the reference could not be resolved to a readable local path; the file was not injected into this turn (the message itself was sent)"
+}
+
+func refPathNotFoundText(tok string) string {
+	return "@" + tok + " — no file or directory exists at this path; the file was not injected into this turn (the message itself was sent)"
+}
+
+// pathShapedToken reports whether an @token was plausibly meant as a file
+// path: it carries an absolute-path signal or any path separator. The
+// false-positive gates stay closed — @mentions and emails have no separators,
+// and a "://" URL never counts as a path shape.
+func pathShapedToken(tok string) bool {
+	if strings.Contains(tok, "://") {
+		return false
+	}
+	if looksLikeOutsideWorkspacePath(tok) {
+		return true
+	}
+	return strings.Contains(tok, "/")
+}
+
+// unresolvedPathRefNotice classifies why a path-shaped @token did not resolve
+// and returns the coded warn notice for it. "No file or directory exists at
+// this path" (os.ErrNotExist) and "could not be resolved to a readable local
+// path" (UNC shares, invalid path syntax, permission) are distinct classes —
+// the first tells the user the path form was fine but the target is absent,
+// the second that the reference itself could not be turned into a readable
+// location. A token that suddenly stats (a race with the detection pass)
+// stays silent rather than reporting a miss that no longer exists.
+func unresolvedPathRefNotice(tok, root string) (event.Event, bool) {
+	if isUNCPathToken(tok) {
+		return event.Event{Kind: event.Notice, Level: event.LevelWarn, Code: event.NoticeCodeRefPathUnresolved,
+			Text: refPathUnresolvedText(tok), Detail: "token=" + tok}, true
+	}
+	abs := outsideRootAbsPath(tok, root)
+	if abs == "" {
+		// Separator-bearing relative: the workspace branch already tried the
+		// in-root location and missed; report against that same location.
+		if root == "" {
+			return event.Event{}, false
+		}
+		abs = filepath.Clean(filepath.Join(root, tok))
+	}
+	_, err := os.Stat(abs)
+	if err == nil {
+		return event.Event{}, false
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return event.Event{Kind: event.Notice, Level: event.LevelWarn, Code: event.NoticeCodeRefPathNotFound,
+			Text: refPathNotFoundText(tok), Detail: "token=" + tok}, true
+	}
+	return event.Event{Kind: event.Notice, Level: event.LevelWarn, Code: event.NoticeCodeRefPathUnresolved,
+		Text: refPathUnresolvedText(tok), Detail: "token=" + tok}, true
+}
+
+// unresolvedPathRefNotices builds the coded warn notice for every path-shaped
+// @token the resolver did not turn into a ref (tl2214): the turn owes the user
+// an explicit miss report — "file does not exist" vs "could not resolve" —
+// instead of silence. Empty without a workspace root (CLI/TUI keep the
+// classifyRef fallback semantics untouched) and for tokens without a path
+// shape, so @mentions, emails, and URLs never trip it. Detection re-runs here
+// instead of threading the resolved set out of resolveRefs: ResolveRefs itself
+// stays notice-free because the inbox freeze path turns reference errors into
+// a letter-level block reason, and a frozen letter carrying one good ref plus
+// one bad path token must keep delivering — notices are wired into the turn
+// path only (refTurnEvents). Under a non-empty root, unscoped and scoped
 // detection consume the same branches, so the re-run cannot disagree with the
 // resolver pass.
-func (c *Controller) unresolvedPathRefHints(line string) []string {
+func (c *Controller) unresolvedPathRefNotices(line string) []event.Event {
 	if c.workspaceRoot == "" {
 		return nil
 	}
@@ -1348,24 +1474,33 @@ func (c *Controller) unresolvedPathRefHints(line string) []string {
 	for _, r := range c.detectRefsMode(line, false) {
 		resolved[r.raw] = true
 	}
-	var hints []string
+	var notices []event.Event
 	for _, tok := range parseRefTokens(line) {
-		if resolved[tok] || !looksLikeOutsideWorkspacePath(tok) {
+		if resolved[tok] || !pathShapedToken(tok) {
 			continue
 		}
-		hints = append(hints, "@"+tok+" — "+crossProjectRefHint)
+		if n, ok := unresolvedPathRefNotice(tok, c.workspaceRoot); ok {
+			notices = append(notices, n)
+		}
 	}
-	return hints
+	return notices
 }
 
-// refTurnErrs merges the resolver's per-reference errors with the honest
-// cross-project hints, so every ref-turn surface (composer, scoped/HTTP,
-// edited) reports outside-root tokens instead of dropping them silently.
-// Only the turn path calls this; ResolveRefs stays hint-free (see
-// unresolvedPathRefHints for why).
-func (c *Controller) refTurnErrs(ctx context.Context, resolve func(context.Context, string) (string, []string), line string) (string, []string) {
+// refTurnEvents merges the resolver's per-reference errors (each surfaced as a
+// warn-level notice, the same "回合错误条" face as the path-miss notices) with
+// the tl2214 unresolved-path notices, so every ref-turn surface (composer,
+// scoped/HTTP, edited) reports a bad path visibly instead of dropping it into
+// the work-process fold. Supersedes the tl2208 hint-only seam (refTurnErrs).
+// Only the turn path calls this; ResolveRefs stays notice-free (see
+// unresolvedPathRefNotices for why).
+func (c *Controller) refTurnEvents(ctx context.Context, resolve func(context.Context, string) (string, []string), line string) (string, []event.Event) {
 	block, errs := resolve(ctx, line)
-	return block, append(errs, c.unresolvedPathRefHints(line)...)
+	notices := make([]event.Event, 0, len(errs)+2)
+	for _, e := range errs {
+		notices = append(notices, event.Event{Kind: event.Notice, Level: event.LevelWarn, Text: e})
+	}
+	notices = append(notices, c.unresolvedPathRefNotices(line)...)
+	return block, notices
 }
 
 func readPDFRef(path string, size int64) string {

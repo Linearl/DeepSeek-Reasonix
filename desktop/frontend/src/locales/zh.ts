@@ -120,6 +120,10 @@ export const zh: Record<DictKey, string> = {
   // 状态，避免崩溃后的拒绝被读成会话已死。
   "notice.writeAuthorityStale": "消息未被受理：本会话的写权限已失效——通常是应用崩溃后正在恢复的过渡状态。关闭并重新打开本会话标签页后重试即可。",
   "notice.writeAuthorityRecovered": "已恢复：会话写权限已自动恢复，你的消息正在运行——这通常发生在应用崩溃后的恢复期，消息不会丢失。",
+  // tl2214：@ 路径引用两类未注入提示（解析成功的绝对路径静默注入，只在失手
+  // 时提示；token 由后端 Text 原样透传、自带 @ 前缀）。
+  "notice.refPathUnresolved": "{token} 未注入本回合：该引用无法解析为可读取的本地路径（消息本身已照发）。",
+  "notice.refPathNotFound": "{token} 未注入本回合：该路径上不存在文件或目录（消息本身已照发）。",
   "tooltip.truncated": "…（已截断，共 {n} 行）",
   "tooltip.copyFull": "复制全文",
   "tooltip.copied": "已复制",
