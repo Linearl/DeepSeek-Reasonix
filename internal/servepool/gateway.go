@@ -69,8 +69,11 @@ type proxyEntry struct {
 
 // VirtualSource is the inline handler bundle for a virtual project.
 type VirtualSource struct {
-	// Sessions builds the /sessions list.
-	Sessions func() []SessionEntry
+	// Sessions builds the /sessions list. An error (or a nil list without an
+	// error — tl2212) is answered as a 503 with the message, never as a silent
+	// empty success: remote clients must be able to tell "no sessions yet"
+	// from "the source cannot see the data".
+	Sessions func() ([]SessionEntry, error)
 	// History renders one saved transcript as the /history payload.
 	History func(path string) (any, error)
 	// AllowedDir is the only directory resume/history may read from (the
@@ -390,14 +393,27 @@ func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail
 	}
 	switch {
 	case r.Method == http.MethodGet && tail == "sessions":
+		// tl2212: an unregistered source or one that cannot provide data is a
+		// definite error (501/503), not an empty 200 — the old silent-`[]`
+		// answers made remote clients render "no conversations" while the
+		// workspace data was fine but simply not wired in.
 		fn := src.Sessions
 		if fn == nil {
-			writeJSON(w, []SessionEntry{})
+			writeJSONStatus(w, http.StatusNotImplemented, map[string]string{
+				"error": "virtual project has no sessions source",
+			})
 			return
 		}
-		sessions := fn()
+		sessions, err := fn()
+		if err != nil {
+			writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+			return
+		}
 		if sessions == nil {
-			sessions = []SessionEntry{}
+			writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{
+				"error": "virtual sessions source returned no data",
+			})
+			return
 		}
 		writeJSON(w, sessions)
 	case r.Method == http.MethodPost && tail == "resume":
