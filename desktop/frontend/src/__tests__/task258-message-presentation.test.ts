@@ -173,8 +173,10 @@ function noticeItems(state: typeof initialState) {
     "steerForTab dispatches the bubble at receipt time (Enter 补充同显)");
 
   // 相3: the fold is wired into the user bubble body.
+  // tl2151 给 MergedMessageBody 增挂 segmentsMeta（无值=降级拆文本路径）——
+  // 正则放宽到 merged prop 前缀，守面意图不变（rot154 批4）。
   ok(/const mergedMessage = useMemo\(\(\) => \(imSource \? null : parseMergedMessage\(displayText\)\)/.test(message)
-    && /<MergedMessageBody merged=\{mergedMessage\} \/>/.test(message),
+    && /<MergedMessageBody merged=\{mergedMessage\}/.test(message),
     "a merged injection renders MergedMessageBody inside the user bubble");
 
   // Regressions: shelf capabilities stay as they were (batch send / reorder /

@@ -275,7 +275,10 @@ console.log("\ntl1433 workflow run in tasks panel: run 行入列 + 点击跳转�
   ok(panel.includes("data-workflow-run="), "接线：run 行携带可测 data 标记");
   // 四缺口④起「最近工作流」段也渲染 WorkflowRunRow（ended 形态，key=wf-recent:）——
   // 本钉的意图是「两种形态都渲染运行中 run 行」，按运行行的 key 模板计数。
-  ok((panel.match(/WorkflowRunRow key=\{`wf:\$\{view\.runId\}`\}/g) ?? []).length === 2, "接线：split 与普通两种形态都渲染 run 行");
+  // tl2053 B1 收拢：split/普通两形态归一（run 行渲染单点化，key=wf: 恰一处；
+  // 最近工作流段走 ended 形态 key=wf-recent:）——计数 2→1 换代（rot154 批4；
+  // 守面意图=任务面板渲染运行中 run 行不回退）。
+  ok((panel.match(/WorkflowRunRow key=\{`wf:\$\{view\.runId\}`\}/g) ?? []).length === 1, "接线：任务面板渲染运行中 run 行（tl2053B1 单点化）");
   ok(panel.includes("running.length + workflowViews.length"), "接线：运行分区计数计入 run 行");
   ok(panel.includes("running.length === 0 && ended.length === 0 && !hasWorkflowRows"), "接线：空态判定计入 run 行");
   ok(panel.includes('t("workflowPanel.run.running")'), "接线：状态徽章复用既有三语键（不新增文案）");

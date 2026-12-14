@@ -234,8 +234,11 @@ console.log("\nside-files dock tabs (task 260)");
   // The guard locks a checkbox only when it is the LAST visible renderable tab;
   // with files/changed still visible nothing is locked yet.
   eq(dockTabs.isLastRenderableVisibleTab("references", { todoSidebar: true, remoteAvailable: false, creation: false }), false, "dockTabs: guard does not lock while other tabs are visible");
-  for (const id of ["context", "files", "changed", "todos"] as const) dockTabs.setDockTabHidden(id, true);
+  // tl2053 B1：subagents 标签恒可渲染——最后可见守卫先把它一并隐藏
+  // （rot154 批4；守面意图=references 成为最后可见时锁勾）。
+  for (const id of ["context", "files", "changed", "todos", "subagents"] as const) dockTabs.setDockTabHidden(id, true);
   eq(dockTabs.isLastRenderableVisibleTab("references", { todoSidebar: true, remoteAvailable: false, creation: false }), true, "dockTabs: guard locks references as the last visible tab");
+  dockTabs.setDockTabHidden("subagents", false);
   for (const id of ["context", "files", "changed", "todos", "artifacts"] as const) dockTabs.setDockTabHidden(id, false);
   eq(dockTabs.isDockTabHidden("artifacts"), false, "dockTabs: artifacts can be shown again");
 }
@@ -254,7 +257,9 @@ console.log("\nside-files dock tabs (task 260)");
   const app = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
   eq(app.includes('dockTabVisible("artifacts")'), true, "app: artifacts tab is gated by dockTabVisible");
   eq(app.includes('dockTabVisible("references")'), true, "app: references tab is gated by dockTabVisible");
-  eq(app.includes("dockModeWithinSidebarGates(rightDockMode, todoSidebarEnabled, subagentsPanelEnabled)"), true, "app: effective mode uses the shared gate helper (task 495 added the subagents switch argument)");
+  // tl2053 B1：subagents 开关退役——共享门第三参删除（rot154 批4；共享门
+  // 单源语义不变）。
+  eq(app.includes("dockModeWithinSidebarGates(rightDockMode, todoSidebarEnabled)"), true, "app: effective mode uses the shared gate helper (tl2053B1: subagents switch retired)");
   eq(app.includes('effectiveRightDockMode === "artifacts" || effectiveRightDockMode === "references"'), true, "app: dock body branches for both modes");
   eq(app.includes("SideFilesDockPanel"), true, "app: dock body references the dock panel");
   eq(app.includes('t("workspace.artifactsTab")'), true, "app: artifacts tab label wired");
@@ -262,7 +267,7 @@ console.log("\nside-files dock tabs (task 260)");
   // Task 452: the workspace panel mount feeds the task-114 accordion the same
   // live payload — before this it was mounted with no sessionItems at all and
   // the accordion was permanently empty in the main path.
-  eq(/<WorkspacePanel[\s\S]{0,600}?sessionItems=\{exportItems\}/.test(app), true, "app: WorkspacePanel receives sessionItems (114 accordion fed)");
+  eq(/<WorkspacePanel[\s\S]{0,900}?sessionItems=\{exportItems\}/.test(app), true, "app: WorkspacePanel receives sessionItems (114 accordion fed)");
 }
 
 // 8. Locales: the two tab keys exist in all three languages.

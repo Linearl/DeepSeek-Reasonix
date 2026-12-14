@@ -161,7 +161,9 @@ console.log("\ntl1387 row livetools (plan-C inline expansion shows the work proc
     transcriptItems: [ended],
   });
   await panel.clickRow("已结束子代理");
-  ok(panel.container.querySelector(".subagents-panel__detail") !== null, "ended行: 行内展开照常（点击通路未破坏）");
+  // tl2053 B1 行内展开面退役（行点击恒开右栏详情视图）——展开面断言随迁
+  // detailview（rot154 批4；守面意图=点击通路未破坏+ended 无工具流不变）。
+  ok(panel.container.querySelector(".subagents-panel__detailview") !== null, "ended行: 点击开详情视图照常（tl2053B1 恒开详情）");
   ok(panel.container.textContent?.includes("核对完成") ?? false, "ended行: summary 照常渲染");
   ok(panel.container.querySelector('[data-subagents-livetools="true"]') === null, "ended行: 展开无工具流（byte-for-byte）");
   await panel.unmount();
@@ -175,7 +177,8 @@ console.log("\ntl1387 row livetools (plan-C inline expansion shows the work proc
     detailEnabled: false,
   });
   await panel.clickRow("备用视图运行行");
-  ok(panel.container.querySelector(".subagents-panel__detail") !== null, "备用视图: 运行行展开照常（不是死行）");
+  // tl2053 B1 同上：详情视图恒开（rot154 批4）。
+  ok(panel.container.querySelector(".subagents-panel__detailview") !== null, "备用视图: 运行行点击开详情视图（不是死行）");
   ok(panel.container.querySelector('[data-subagents-livetools="true"]') === null, "备用视图: 无 transcriptItems 不渲染工具流（byte-for-byte）");
   await panel.unmount();
 }

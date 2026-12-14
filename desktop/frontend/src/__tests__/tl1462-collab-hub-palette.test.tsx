@@ -223,7 +223,9 @@ console.log("\ntl1462 collab hub palette: search hits + enter-to-open + lab gate
   ok(!block.includes("協作"), "keywords follow the EN+simplified convention (traditional comes from the locale title)");
 
   // tl1741：deps 无 collabHubEntryEnabled 可补（state 已随门控删除）。
-  const depsLine = appTsx.split("\n").find((l) => l.startsWith("  }, [t, paletteSessions") && l.includes("desktopPlatform]);"));
+  // tl2113 给面板 deps 尾部追加 exportLogsAction——尾锚 desktopPlatform]); 放宽
+  // 为 desktopPlatform（b36ce18610 同款 needle 换代；rot154 批4）。
+  const depsLine = appTsx.split("\n").find((l) => l.startsWith("  }, [t, paletteSessions") && l.includes("desktopPlatform"));
   ok(Boolean(depsLine) && !depsLine.includes("collabHubEntryEnabled"), "useMemo deps carry no retired state (tl1741)");
 
   // 三语键齐 + 值与侧栏 sidebar.collabHub 一致（同一面板同一叫法）。

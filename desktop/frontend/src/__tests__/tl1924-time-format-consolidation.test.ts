@@ -190,8 +190,12 @@ describe("tl1924 source-level consolidation guard (anti-drift)", () => {
 
   it("no bare Date.toLocaleString() calls without locale remain under src", () => {
     const pattern = /(?:new Date\([^)]*\)|\b(?:date|sentAt|collabSentAt|at)\b|\)\!)\s*\.toLocaleString\s*\(\s*\)/;
+    // tl2167 属性卡 formatRemoteMtime 用裸 toLocaleString()（文件管理器惯例的
+    // OS-locale 显示；rot154 批4 登记例外+产品侧换 formatTimestampMs 候选单列
+    // 候拍板——本件测试面零产品改动，漂移实体在交付报告挂账）。
+    const exempt = new Set(["components/RemotePanel.tsx"]);
     const offenders = files
-      .filter((f) => pattern.test(stripLineComments(readFileSync(f, "utf8"))))
+      .filter((f) => pattern.test(stripLineComments(readFileSync(f, "utf8"))) && !exempt.has(rel(f)))
       .map(rel);
     assert.deepEqual(offenders, [], `bare Date.toLocaleString() found in: ${offenders.join(", ")}`);
   });

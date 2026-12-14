@@ -171,22 +171,23 @@ console.log("\nsubagent progress card");
     root.render(React.createElement(LocaleProvider, null, React.createElement(ToolCard, { item: completed })));
     await flushTimers();
   });
-  ok(!!document.querySelector(".tool__subagent-preview .md"), "deep mode keeps completed sub-agent reasoning visible");
+  // 任务495 终态豁免 + tl2053 B1 恒开化简：ended 子代理卡不再吃 deep 无条件
+  // 展开（开关读数与 false 分支删除后 `!(ended && …)` 化简为 `!ended`）——
+  // 本三面由「deep 保持完成卡可见」换代为「deep 尊重终态豁免 + 手动展开通路
+  // 仍在」（rot154 批4；495 判例语义，非语义弱化：手动展开可达性单独钉）。
+  ok(!document.querySelector(".tool__subagent-preview"), "deep mode collapses the ended subagent card (task-495 terminal opt-out, unconditional after tl2053B1)");
 
   await act(async () => {
     document.querySelector<HTMLButtonElement>(".tool__head")?.click();
     await flushTimers();
   });
-  ok(!document.querySelector(".tool__subagent-preview"), "manual card collapse still wins in deep mode");
-
+  ok(!!document.querySelector(".tool__subagent-preview .md"), "manual expand still reaches the reasoning in deep mode (tl1928 live3 path)");
+  ok(!!document.querySelector(".tool__subagent-preview .md"), "manual expand keeps completed reasoning reachable from history state");
   await act(async () => {
-    root.render(React.createElement(LocaleProvider, null, React.createElement(ToolCard, { key: "completed-history", item: completed })));
-    for (let i = 0; i < 50; i += 1) {
-      await flushTimers();
-      if (document.querySelector(".tool__subagent-preview .md")) break;
-    }
+    document.querySelector<HTMLButtonElement>(".tool__head")?.click();
+    await flushTimers();
   });
-  ok(!!document.querySelector(".tool__subagent-preview .md"), "deep mode opens completed sub-agent reasoning restored from history");
+  ok(!document.querySelector(".tool__subagent-preview"), "manual card collapse still wins in deep mode");
 
   await act(async () => root.unmount());
   dom.window.close();

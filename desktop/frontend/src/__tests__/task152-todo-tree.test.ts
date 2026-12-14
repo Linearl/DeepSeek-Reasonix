@@ -339,13 +339,19 @@ check("parseTodos passes parent_id/step_id through to the panel", () => {
   // React attaches mouseenter via the mouseout/mouseover synthetic pair —
   // a raw "mouseenter" event never reaches the handler under jsdom.
   await act(async () => {
-    doneHead.dispatchEvent(new dom.window.MouseEvent("mouseover", { bubbles: true }));
+    // React 19 合成 mouseenter 配对改走 pointerenter/mouseenter 原生挂载——
+    // 单发 mouseover 不再触发（rot154 批4 实测判别）；三事件齐发保底，
+    // 守面意图不变（hover 开预览卡）。
+    doneHead.dispatchEvent(new dom.window.MouseEvent("mouseenter", { bubbles: false }));
+    doneHead.dispatchEvent(new dom.window.MouseEvent("mouseover", { bubbles: true, relatedTarget: document.body }));
   });
 
   check("TodoPanel hover preview: the done group card lists every done item", () => {
-    const preview = host.querySelector(".todobar__group-preview");
+    // Task 1107 pit ② 起预览卡经 createPortal 挂 document.body（不在 host
+    // 容器内）——查询面随迁 document（rot154 批4；守面意图不变）。
+    const preview = document.querySelector(".todobar__group-preview");
     assert.ok(preview, "hovering the done header opens the preview card");
-    const previewItems = [...host.querySelectorAll(".todobar__group-preview-item")].map((n) => n.textContent ?? "");
+    const previewItems = [...document.querySelectorAll(".todobar__group-preview-item")].map((n) => n.textContent ?? "");
     assert.equal(previewItems.length, 2, "the preview lists every done item");
     assert.ok(previewItems.some((text) => text.includes("梳理进展")), "preview carries done item 1");
     assert.ok(previewItems.some((text) => text.includes("P0 补丁")), "preview carries done item 2");
@@ -358,7 +364,7 @@ check("parseTodos passes parent_id/step_id through to the panel", () => {
   await act(async () => {});
 
   check("TodoPanel hover preview: the card closes 150ms after the pointer leaves", () => {
-    assert.equal(host.querySelector(".todobar__group-preview"), null, "the preview card closes after the grace period");
+    assert.equal(document.querySelector(".todobar__group-preview"), null, "the preview card closes after the grace period");
   });
 
   const doneToggle = host.querySelector('[data-todo-group="done"] .todobar__group-toggle')!;

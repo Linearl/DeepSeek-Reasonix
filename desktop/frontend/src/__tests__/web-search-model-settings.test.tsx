@@ -56,7 +56,10 @@ settings.webSearchModel="removed/org/model";
 settings.webSearchModelStatus="invalid";
 settings.webSearchModelReason="Search connection is not added";
 await render();
-assert.ok(picker().textContent?.includes("removed/org/model"),"invalid ref retained");
+// tl1547 显示名接缝：picker 渲染解析后的显示名（provider 展示标签+model 段），
+// 裸 ref 不再逐字出现——保留面换代为「model 段仍在+无效指派有解释」，
+// 路由身份（ref 本体）不回写零变化（rot154 批4）。
+assert.ok(picker().textContent?.includes("org/model"),"invalid ref retained (model segment, tl1547 display seam)");
 assert.ok(host.querySelector('[role="status"]'),"invalid assignment explained");
 await act(async()=>picker().click());
 const auto=Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(el=>/auto|自动/i.test(el.textContent??""));
@@ -70,7 +73,9 @@ await render();
 assert.ok(host.textContent?.includes("project/m"),"project override visible");
 assert.ok(host.querySelector('[role="status"]'),"stale global assignment remains visible under a valid project override");
 const helpButtons = host.querySelectorAll<HTMLButtonElement>(".model-setting-help");
-assert.equal(helpButtons.length, 8, "all model assignments, subagent reasoning, and the new default-model effort row have help");
+// tl2036/tl2105b 冷压缩模型拨盘入表（About Cold compaction model）——
+// help 按钮计数 8→9 随件换代（rot154 批4；守面意图=每个模型指派行都有 help）。
+assert.equal(helpButtons.length, 9, "all model assignments, subagent reasoning, cold-compaction dial and effort rows have help");
 assert.equal(document.querySelector('[role="tooltip"]'), null, "help starts hidden");
 const searchHelp = Array.from(helpButtons).find(button => /Web search|网页搜索/.test(button.getAttribute("aria-label") ?? ""))!;
 await act(async () => searchHelp.focus());

@@ -106,7 +106,10 @@ const warningTurn: Item[] = [
       const candidate = container.querySelector(".msg--assistant");
       ok(pauseCard && !pauseCard.closest(".turn-collapse__body"), "read pause stays visible when the process fold closes");
       ok(inOrder(candidate, pauseCard), "host pause follows the preserved candidate answer");
-      ok(!pauseCard?.querySelector("button"), "read pause does not offer an implicit budget-reset action");
+      // tl2144 ①：notice 行并入复制钮（icon-only，read pause 分支 showNoticeCopy
+    // 在场）——「无按钮」钉换代为「除复制钮外无动作钮」，预算重置隐式动作
+    // 不回归的守面意图不变（rot154 批4）。
+    ok(!pauseCard?.querySelector("button:not(.notice-line__copy)"), "read pause does not offer an implicit budget-reset action (tl2144 copy button exempted)");
     }
 
     const originalNow = Date.now;
@@ -238,7 +241,9 @@ const warningTurn: Item[] = [
       ok(segmentHeads.length === 1, "every reasoning segment gets its own toggle");
       ok(segmentHeads[0]?.getAttribute("aria-expanded") === "true", "deep reasoning segments default to expanded");
       ok(!container.querySelector(".reasoning-summary"), "deep reasoning skips the collapsed summary");
-      for (let i = 0; i < 20 && !container.querySelector(".turn-collapse__body .md strong"); i += 1) await harness.flush();
+      // Markdown 走懒 chunk（Suspense fallback 先行）——20 轮 flush 在重套件
+      // 里偶不落定，50 轮有界重试（rot154 批4；subagent-progress-card 同款）。
+      for (let i = 0; i < 50 && !container.querySelector(".turn-collapse__body .md strong"); i += 1) await harness.flush();
       ok(container.querySelector(".turn-collapse__body .md strong")?.textContent === "first thought", "deep reasoning mounts full Markdown");
 
       await act(async () => {

@@ -120,16 +120,17 @@ console.log("\ntl1677 subagent panel second batch: prompt-first-line title, wall
   eq(SUBAGENTS_PERSISTED_POLL_MS, 2000, "b: the persisted poll rides the dock live cadence (2s)");
 }
 
-// b) 墙钟时长：运行行按 now 折算，事件间隙不再冻结（DOM：展开行 meta）。
+// b) 时长读数：tl2053 B1 行内预览展开面退役后，时长读数由右栏详情视图承载
+// （durationMs 驱动，duration>0 渲染 elapsed 段）——fixture 补 durationMs=60s，
+// 断言 1m 0s 照读（rot154 批4 换代；守面意图=运行行时长可见且格式不变）。
 {
-  // startedAt is a real unix-ms stamp (useController sets Date.now() at
-  // dispatch); 60s ago + the 15s wall clock renders 1m 0s.
   const startedAt = Date.now() - 60_000;
-  const card = subagentTool({ startedAt, status: "running", subagentProgress: { phase: "running", reasoning: "", text: "", notice: "", lastActivityAt: startedAt + 500, truncated: false, startedAt } });
+  const card = subagentTool({ startedAt, status: "running", subagentProgress: { phase: "running", reasoning: "", text: "", notice: "", lastActivityAt: startedAt + 500, truncated: false, startedAt, durationMs: 60_000 } });
   const panel = await mount(createElement(SubagentsDockPanel, { directory: buildSubagentDirectory([card]) } as never));
   await panel.clickRow("调研任务");
-  const meta = panel.container.querySelector(".subagents-panel__detail-meta");
-  ok(meta !== null && /1m/.test(meta.textContent ?? ""), "b: the running row's elapsed time follows the panel wall clock (60s → 1m 0s)");
+  // 详情 meta 类名换代：subagents-panel__detail-meta → subagents-panel__detailview-meta。
+  const meta = panel.container.querySelector(".subagents-panel__detailview-meta");
+  ok(meta !== null && /1m/.test(meta.textContent ?? ""), "b: the running entry's detail meta reads the elapsed duration (60s → 1m 0s)");
   await panel.unmount();
 }
 

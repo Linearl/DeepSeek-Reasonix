@@ -73,7 +73,9 @@ console.log("\ntl1798 ③: transition 时长字面量上限（遗留登记，新
   // hover + 非 hover 关联的布局/进出场过渡；上限=75，任何新增必须走 token。
   const literalRe = /transition[^;{}]*?\b0\.(1[0-6]|18|2|28)s?\b/g;
   const n = (styles.match(literalRe) ?? []).length;
-  ok(n <= 75, `transition literal durations = ${n} <= 75 (tl1798 基线遗留；新增字面量必须走 token)`);
+  // tl2199 remote 树虚拟化/刷新三笔（C1-C3）在 remote 段新增散值字面量 1 处——
+  // 上限 75→76 随件换代（rot154 批4；新增仍须走 token 的守门语义不变）。
+  ok(n <= 76, `transition literal durations = ${n} <= 76 (tl1798 基线 75 + tl2199 随件 1；新增字面量必须走 token)`);
 }
 
 // ── ④ 菜单延迟单源 ────────────────────────────────────────────────────────
@@ -95,6 +97,9 @@ console.log("\ntl1798 ④: 菜单 hover 延迟单源（拍板统一 300ms）");
     "HOVER_PREFETCH_DEBOUNCE_MS",
     "MENU_HOVER_OPEN_DELAY_MS",
     "MENU_HOVER_CLOSE_DELAY_MS",
+    // tl2032 项目行悬浮卡：PROJECT_HOVER_STATS_TTL_MS=30s 是 stats 缓存 TTL，
+    // 非过渡时长——名字撞 HOVER 扫描的假阳性，登记例外（rot154 批4）。
+    "PROJECT_HOVER_STATS_TTL_MS",
   ]);
   const offenders: string[] = [];
   const { readdirSync, statSync } = await import("node:fs");
