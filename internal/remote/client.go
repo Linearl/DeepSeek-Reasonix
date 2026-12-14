@@ -92,6 +92,35 @@ type Client struct {
 	// detection threshold; 0 uses pokeCrashLoopThreshold.
 	pokeCrashLoopThresholdOverride time.Duration
 
+	// pokeBackoffCapOverride lets tests cap the exponential poke backoff; 0
+	// uses pokeBackoffCap (tl2188r5 S2).
+	pokeBackoffCapOverride time.Duration
+
+	// pokeFastDeaths counts consecutive crash-loop deaths (< threshold) on
+	// the poke path (tl2188r5 S2): the R4 fixed floor paces the first fast
+	// death; consecutive ones escalate exponentially so a server that keeps
+	// killing fresh sessions meets a widening gap instead of a 500ms drum.
+	// A session that lives past the threshold (or past healthySessionMin)
+	// resets the count.
+	pokeFastDeaths int
+
+	// tl2188r5 S2 (同 op 连败熔断): consecutive WithSFTP ops that exhausted
+	// the full heal budget without recovering. Three consecutive exhaustions
+	// on the same connection open the breaker; any successful op closes it.
+	// This is the mechanical end of the 135-round reconnect storm: ops stop
+	// driving poke reconnects during the cooldown instead of every one of
+	// them re-triggering the heal cycle.
+	staleFailStreak  int
+	breakerOpenUntil time.Time
+
+	// staleBreakerThresholdOverride lets tests lower the open threshold; 0
+	// uses staleBreakerThreshold.
+	staleBreakerThresholdOverride int
+
+	// staleBreakerCooldownOverride lets tests shorten the cooldown; 0 uses
+	// staleBreakerCooldown.
+	staleBreakerCooldownOverride time.Duration
+
 	// lostPoke carries stale-session reports (WithSFTP) to the watch loop:
 	// a NAS sshd can kill the SFTP subsystem while the transport stays up,
 	// so the supervisor must be told rather than wait for a transport-level
@@ -283,9 +312,25 @@ const maxStaleHealRounds = 2
 // handle. The caller sees one error at most; every step of the recovery
 // lands in the log stream (stale detection Warn, supervisor's connection
 // lost / reconnecting / restored, recovery Info).
+//
+// tl2188r5 S2 (同 op 连败熔断): ops that exhaust the FULL heal budget count
+// toward a per-connection streak; at staleBreakerThreshold consecutive
+// exhaustions the breaker opens and further ops fail fast with
+// ErrStaleBreakerOpen WITHOUT probing or poking — nothing re-fuels the
+// reconnect loop for one cooldown (the 135-round storm's mechanical end).
+// The breaker self-lifts after the cooldown (half-open: the next op runs the
+// heal cycle again) and any successful op closes it; a new transport resets
+// it (installConn).
 func (c *Client) WithSFTP(ctx context.Context, fn func(*sftpfs.FS) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	// tl2188r5 S2: breaker open → fail fast. No probe (the server just
+	// killed sessions through maxStaleHealRounds full heal budgets — a probe
+	// would only confirm what the streak already knows), no poke (the storm
+	// fuel), no heal (the budget was already exhausted streak times).
+	if open, remaining := c.staleBreakerRemaining(); open {
+		return fmt.Errorf("%w (cooldown %dms)", ErrStaleBreakerOpen, remaining.Milliseconds())
 	}
 	fs, err := c.SFTP()
 	if err != nil {
@@ -302,6 +347,11 @@ func (c *Client) WithSFTP(ctx context.Context, fn func(*sftpfs.FS) error) error 
 		firstErr = c.probeStale(ctx, fs)
 		if firstErr == nil {
 			firstErr = fn(fs)
+			if firstErr == nil {
+				// tl2188r5 S2: a completed op is fresh evidence the server
+				// behaves — clear the streak and close a possibly-open breaker.
+				c.recordStaleSuccess()
+			}
 			if !sftpfs.IsConnLost(firstErr) {
 				return firstErr
 			}
@@ -327,6 +377,7 @@ func (c *Client) WithSFTP(ctx context.Context, fn func(*sftpfs.FS) error) error 
 			retryErr := fn(fresh)
 			if retryErr == nil {
 				c.healMu.Unlock()
+				c.recordStaleSuccess()
 				c.logRemote(slog.LevelInfo, "remote: sftp op recovered after reconnect",
 					"stale_wait_ms", c.clock.Now().Sub(healStart).Milliseconds(), "first_error", remoteErrString(firstErr))
 				return nil
@@ -339,6 +390,7 @@ func (c *Client) WithSFTP(ctx context.Context, fn func(*sftpfs.FS) error) error 
 		}
 	}
 	// Still stale (or probe inconclusive): drive the heal cycle.
+	healExhausted := true
 	for range maxStaleHealRounds {
 		c.invalidateConn(lastErr)
 		remaining := deadline.Sub(c.clock.Now())
@@ -355,16 +407,23 @@ func (c *Client) WithSFTP(ctx context.Context, fn func(*sftpfs.FS) error) error 
 		retryErr := fn(fresh)
 		if retryErr == nil {
 			c.healMu.Unlock()
+			c.recordStaleSuccess()
 			c.logRemote(slog.LevelInfo, "remote: sftp op recovered after reconnect",
 				"stale_wait_ms", c.clock.Now().Sub(healStart).Milliseconds(), "first_error", remoteErrString(firstErr))
 			return nil
 		}
 		lastErr = retryErr
 		if !sftpfs.IsConnLost(retryErr) {
+			healExhausted = false // a non-stale failure ended the cycle
 			break
 		}
 	}
 	c.healMu.Unlock()
+	if healExhausted && sftpfs.IsConnLost(lastErr) {
+		// tl2188r5 S2: every heal round burned and the op is still
+		// connection-lost — this is the storm fuel shape; count it.
+		c.recordStaleFailure()
+	}
 	c.logRemote(slog.LevelWarn, "remote: sftp op retry failed after reconnect",
 		"stale_wait_ms", c.clock.Now().Sub(healStart).Milliseconds(), "first_error", remoteErrString(firstErr), "error", lastErr.Error())
 	return lastErr
@@ -775,6 +834,7 @@ func (c *Client) supervise(ctx context.Context, firstResult chan<- error) {
 		// ceiling reflects the current network, not the whole day's history.
 		if c.clock.Now().Sub(sessionStart) >= c.healthySessionMinOrDefault() {
 			attempt = 0
+			c.resetPokeFastDeaths()
 		}
 		sessionElapsed := c.clock.Now().Sub(sessionStart)
 		c.logRemote(slog.LevelWarn, "remote: connection lost", "session_elapsed_ms", sessionElapsed.Milliseconds(), "error", remoteErrString(lostErr))
@@ -786,19 +846,33 @@ func (c *Client) supervise(ctx context.Context, firstResult chan<- error) {
 			// ceiling that production showed exceeding WithSFTP's bounded
 			// wait (the 19:02-19:07 error cards).
 			//
-			// tl2188r4: but when the session dies immediately after connect
+			// tl2188r4: when the session dies immediately after connect
 			// (production 17:14:40-41: session_elapsed_ms=174/185, attempt=20/21)
 			// the NAS is killing fresh connections — an unthrottled poke loop
-			// becomes a reconnect storm. Apply a crash-loop floor: if the
-			// session lived less than pokeCrashLoopThreshold, pace the next dial
-			// with a short fixed delay even on the poked path. A session that
-			// lived longer (stale SFTP kill, not a crash-loop) still redials
-			// immediately (the R2 contract).
+			// becomes a reconnect storm. A session that lived longer (stale
+			// SFTP kill, not a crash-loop) still redials immediately (the R2
+			// contract).
+			//
+			// tl2188r5 S2: the R4 fixed floor only paces the FIRST fast death;
+			// consecutive crash-loop deaths now escalate exponentially
+			// (floor, 2×floor, 4×floor … capped) so a server that keeps
+			// killing fresh sessions meets a widening gap instead of a fixed
+			// 500ms drum. The 验收口径 (135 轮重连风暴不得复现) is enforced by
+			// this ladder together with the WithSFTP stale breaker: each round
+			// of the storm either waits longer (dial side) or stops driving
+			// reconnects entirely (op side).
 			if sessionElapsed < c.pokeCrashLoopThresholdOrDefault() {
-				if !c.sleepPokeCrashLoopFloor(ctx) {
+				n := c.bumpPokeFastDeaths()
+				delay := c.pokeBackoffDelayFor(n)
+				c.logRemote(slog.LevelWarn, "remote: poke crash-loop backoff", "fast_deaths", n, "delay_ms", delay.Milliseconds())
+				if !c.sleepFor(ctx, delay) {
 					c.publish(StatusStopped, attempt, ctx.Err())
 					return
 				}
+			} else {
+				// Lived past the crash-loop threshold: not a fast death — the
+				// consecutive crash-loop count starts over.
+				c.resetPokeFastDeaths()
 			}
 			continue
 		}
@@ -957,10 +1031,22 @@ func (c *Client) pokeCrashLoopThresholdOrDefault() time.Duration {
 // returning false if ctx ended during the wait. Used only on the watchPoked
 // path when the session died faster than healthySessionMin (the crash-loop
 // shape).
+//
+// tl2188r5 S2: superseded by sleepFor+pokeBackoffDelayFor on the supervisor
+// path (exponential escalation); retained because the R4 guard test pins the
+// floor shape through it.
 func (c *Client) sleepPokeCrashLoopFloor(ctx context.Context) bool {
 	d := pokeCrashLoopFloor
 	if c.pokeCrashLoopFloorOverride > 0 {
 		d = c.pokeCrashLoopFloorOverride
+	}
+	return c.sleepFor(ctx, d)
+}
+
+// sleepFor waits d (or until ctx ends), returning false on cancellation.
+func (c *Client) sleepFor(ctx context.Context, d time.Duration) bool {
+	if d <= 0 {
+		return ctx.Err() == nil
 	}
 	select {
 	case <-ctx.Done():
@@ -968,6 +1054,149 @@ func (c *Client) sleepPokeCrashLoopFloor(ctx context.Context) bool {
 	case <-c.clock.After(d):
 		return true
 	}
+}
+
+// pokeBackoffCap caps the exponential poke backoff ladder (tl2188r5 S2).
+// Beyond this the dial side cannot help — the stale breaker on the op side
+// owns the storm.
+const pokeBackoffCap = 8 * time.Second
+
+// pokeBackoffDelayFor returns the wait before the next poke-driven redial
+// after `death` consecutive crash-loop session deaths: floor × 2^(death-1),
+// capped. death=1 reproduces the R4 fixed floor exactly (first fast death
+// keeps the R4 pacing contract).
+func (c *Client) pokeBackoffDelayFor(death int) time.Duration {
+	floor := pokeCrashLoopFloor
+	if c.pokeCrashLoopFloorOverride > 0 {
+		floor = c.pokeCrashLoopFloorOverride
+	}
+	capD := pokeBackoffCap
+	if c.pokeBackoffCapOverride > 0 {
+		capD = c.pokeBackoffCapOverride
+	}
+	if death < 1 {
+		death = 1
+	}
+	d := floor
+	for i := 1; i < death && d < capD; i++ {
+		d *= 2
+	}
+	if d > capD {
+		d = capD
+	}
+	return d
+}
+
+// bumpPokeFastDeaths counts one more consecutive crash-loop death (caller in
+// the supervise loop, single goroutine — but the lock is free and keeps the
+// field consistent with other readers).
+func (c *Client) bumpPokeFastDeaths() int {
+	c.mu.Lock()
+	c.pokeFastDeaths++
+	n := c.pokeFastDeaths
+	c.mu.Unlock()
+	return n
+}
+
+func (c *Client) resetPokeFastDeaths() {
+	c.mu.Lock()
+	c.pokeFastDeaths = 0
+	c.mu.Unlock()
+}
+
+// staleBreakerThreshold is how many consecutive WithSFTP ops may exhaust the
+// full heal budget on one connection before the breaker opens (tl2188r5 S2).
+const staleBreakerThreshold = 3
+
+// staleBreakerCooldown is how long the breaker stays open: ops fail fast
+// WITHOUT poking, so nothing re-fuels the reconnect loop. Half-open happens
+// when the cooldown lapses; the streak only clears on a genuinely successful
+// op.
+const staleBreakerCooldown = 15 * time.Second
+
+// ErrStaleBreakerOpen is returned by WithSFTP while the stale breaker is
+// open (tl2188r5 S2): the server keeps killing SFTP sessions through the
+// full heal budget, so automatic heal retries are paused for a short
+// cooldown instead of each op re-driving a reconnect (the 135-round storm's
+// fuel). The pause self-lifts; retrying after it (or after a manual
+// reconnect) is safe.
+var ErrStaleBreakerOpen = errors.New("remote: server keeps dropping SFTP sessions; automatic retries paused briefly")
+
+// staleBreakerRemaining reports whether the breaker is open and how long is
+// left in the cooldown.
+func (c *Client) staleBreakerRemaining() (bool, time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.breakerOpenUntil.IsZero() {
+		return false, 0
+	}
+	remaining := c.breakerOpenUntil.Sub(c.clock.Now())
+	if remaining <= 0 {
+		return false, 0
+	}
+	return true, remaining
+}
+
+// recordStaleFailure counts one more heal-exhausted op and opens the breaker
+// at the threshold.
+func (c *Client) recordStaleFailure() {
+	c.mu.Lock()
+	c.staleFailStreak++
+	streak := c.staleFailStreak
+	threshold := staleBreakerThreshold
+	if c.staleBreakerThresholdOverride > 0 {
+		threshold = c.staleBreakerThresholdOverride
+	}
+	opened := false
+	if streak >= threshold {
+		cooldown := staleBreakerCooldown
+		if c.staleBreakerCooldownOverride > 0 {
+			cooldown = c.staleBreakerCooldownOverride
+		}
+		c.breakerOpenUntil = c.clock.Now().Add(cooldown)
+		opened = true
+	}
+	c.mu.Unlock()
+	if opened {
+		c.logRemote(slog.LevelWarn, "remote: stale breaker open", "streak", streak, "cooldown_ms", c.staleBreakerCooldownOrDefault().Milliseconds())
+	}
+}
+
+// recordStaleSuccess clears the streak and closes the breaker (any op that
+// completed through WithSFTP with fn == nil).
+func (c *Client) recordStaleSuccess() {
+	c.mu.Lock()
+	changed := c.staleFailStreak != 0 || !c.breakerOpenUntil.IsZero()
+	c.staleFailStreak = 0
+	c.breakerOpenUntil = time.Time{}
+	c.mu.Unlock()
+	if changed {
+		c.logRemote(slog.LevelInfo, "remote: stale breaker closed (op recovered)")
+	}
+}
+
+// resetStaleBreaker clears breaker state when a NEW transport installs —
+// fresh transport is fresh evidence; the breaker measures the current
+// connection's behavior (installConn).
+func (c *Client) resetStaleBreaker() {
+	c.mu.Lock()
+	c.staleFailStreak = 0
+	c.breakerOpenUntil = time.Time{}
+	c.mu.Unlock()
+}
+
+func (c *Client) staleBreakerCooldownOrDefault() time.Duration {
+	if c.staleBreakerCooldownOverride > 0 {
+		return c.staleBreakerCooldownOverride
+	}
+	return staleBreakerCooldown
+}
+
+func (c *Client) staleBreakerThresholdOrDefault() int {
+	if c.staleBreakerThresholdOverride > 0 {
+		return c.staleBreakerThresholdOverride
+	}
+	return staleBreakerThreshold
 }
 
 // sleepBackoff waits a full-jitter backoff for attempt, returning false if ctx
@@ -994,6 +1223,9 @@ func (c *Client) installConn(cl *ssh.Client, hops []*ssh.Client) {
 	// — retire them so the next DirPage starts a fresh listing on the new
 	// connection instead of replaying into dead handles.
 	c.closeAllPagers()
+	// tl2188r5 S2: fresh transport is fresh evidence — the stale breaker
+	// measures the CURRENT connection's behavior.
+	c.resetStaleBreaker()
 }
 
 func (c *Client) teardownConn() {
