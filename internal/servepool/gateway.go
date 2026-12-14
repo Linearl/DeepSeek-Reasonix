@@ -310,7 +310,7 @@ func (g *Gateway) handleManifest(w http.ResponseWriter, _ *http.Request) {
 // Falls back to empty when the roster is missing or unreadable.
 func loadProjectGroupTitles() map[string]string {
 	out := map[string]string{}
-	f := organization.LoadFile()
+	f := organization.LoadFileCached()
 	// Project.ProjectGroup references ProjectGroup.ID; resolve ID → Title.
 	titleByGroupID := map[string]string{}
 	for _, g := range f.ProjectGroups {

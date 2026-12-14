@@ -399,6 +399,39 @@ func LoadFile() File {
 	return StripBuiltinProjects(f)
 }
 
+// cacheMu guards the mtime-keyed File cache below.
+var cacheMu sync.Mutex
+
+// cachedFileMTime is the mtime of the projects file when cachedFile was loaded.
+var cachedFileMTime int64
+
+// cachedFile is the last successful LoadFile() result, returned when the
+// projects file mtime is unchanged. (20261214: GC-facing manifest /sessions
+// call this per request; re-reading + re-normalizing the whole roster per
+// request is wasteful when the roster rarely changes.)
+var cachedFile File
+
+// LoadFileCached is LoadFile with an mtime-keyed cache: the roster is re-read
+// only when the projects file mtime changes. The sidecar is read alongside
+// (LoadFile already composes it). Safe for concurrent use.
+func LoadFileCached() File {
+	path := filepath.Join(dir(), ProjectsFile)
+	if st, err := os.Stat(path); err == nil {
+		cacheMu.Lock()
+		defer cacheMu.Unlock()
+		if st.ModTime().UnixNano() == cachedFileMTime {
+			return cachedFile
+		}
+		f := LoadFile()
+		cachedFile = f
+		cachedFileMTime = st.ModTime().UnixNano()
+		return f
+	}
+	// File missing/unreadable: fall back to the uncached path (which returns
+	// an empty File on error) without poisoning the cache.
+	return LoadFile()
+}
+
 // SaveFile normalizes and persists both store files atomically.
 func SaveFile(f File) error {
 	d := dir()

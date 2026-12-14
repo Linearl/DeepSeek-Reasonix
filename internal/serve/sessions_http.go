@@ -38,7 +38,7 @@ type sessionListEntry struct {
 // Falls back to empty when the roster is missing or unreadable.
 func loadSessionGroupTitles() map[string]string {
 	out := map[string]string{}
-	f := organization.LoadFile()
+	f := organization.LoadFileCached()
 	// Global groups live on the File; per-project groups live on each Project.
 	for _, g := range f.GlobalGroups {
 		for _, t := range g.TopicIDs {
