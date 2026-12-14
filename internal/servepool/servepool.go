@@ -602,8 +602,15 @@ func (m *Manager) stopLocked(p *project) {
 	p.err = ""
 }
 
-// spawn starts the project's serve and waits for readiness.
+// spawn starts the project's serve and waits for readiness. It logs three
+// event lines around the spawn lifecycle (tl2219): start (project + binary),
+// ready (with wall-clock elapsed, so a cold-start delay is attributable to
+// spawn vs. proxy/queue time), and failure (with the error). These land in
+// the same desktop.log as the gateway access log so a 27.9s cold start can
+// be correlated with the request that triggered it.
 func (m *Manager) spawn(p *project) error {
+	spawnStart := time.Now()
+	log.Printf("[servepool] spawn start project=%q bin=%q", p.id, m.bin)
 	portFile := filepath.Join(m.portFileDir(p.root), "serve.port")
 	tokenFile := filepath.Join(m.portFileDir(p.root), "serve.token")
 	if err := os.MkdirAll(filepath.Dir(portFile), 0o755); err != nil {
@@ -654,7 +661,9 @@ func (m *Manager) spawn(p *project) error {
 			serveLog.Close()
 		}
 		m.markFailed(p, fmt.Errorf("spawn serve: %w", err))
-		log.Printf("[servepool] spawn serve failed project=%q bin=%q: %v", p.id, m.bin, err)
+		// tl2219: unified spawn failure event line (matches the timeout path's
+		// "spawn failed" format) so start/ready/fail is one grep-able triad.
+		log.Printf("[servepool] spawn failed project=%q bin=%q in %s: spawn serve: %v", p.id, m.bin, time.Since(spawnStart).Round(time.Millisecond), err)
 		return err
 	}
 	if serveLog != nil {
@@ -724,6 +733,10 @@ func (m *Manager) spawn(p *project) error {
 				p.serveLog = serveLog
 				m.mu.Unlock()
 				ready = true
+				// tl2219: spawn lifecycle ready event — elapsed is the wall
+				// clock from spawn start to the first successful dial, which
+				// is the cold-start cost a gateway request waited on.
+				log.Printf("[servepool] spawn ready project=%q bin=%q in %s", p.id, m.bin, time.Since(spawnStart).Round(time.Millisecond))
 				return nil
 			}
 		}
@@ -750,6 +763,10 @@ func (m *Manager) spawn(p *project) error {
 	if s := serveOutputSummary(out.String(), 400); s != "" {
 		msg += "; serve output: " + s
 	}
+	// tl2219: spawn lifecycle failure event — elapsed and the error both land
+	// here so a wedged spawn's cause is visible in the same log stream as the
+	// gateway 503 that will carry this error text to the client.
+	log.Printf("[servepool] spawn failed project=%q bin=%q in %s: %s", p.id, m.bin, time.Since(spawnStart).Round(time.Millisecond), msg)
 	m.markFailed(p, errors.New(msg))
 	return errors.New("servepool: " + p.err)
 }
