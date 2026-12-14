@@ -2,9 +2,9 @@
 
 包154：**大目录策略面根治+渲染层机制统一修复包**——**74K 目录「一次性 ReadDir 被服务端掐断」死路封死**（tl2188r5 ReadDir 分页/流式+指数退避熔断，绿联 sftp-server 真凶定谳后客户端策略面唯一有效防御）+**渲染层四面统一修复**（tl2216，P1——投递活性对账+四门洞辅修，漏/重复/顺序/流式共用一条机制根治）+**@D:\ 外部绝对路径目录列表修复**（tl2214r2）+**网关访问日志增强**（tl2219，device-id+503 文案+spawn 事件行）+**网关 /events 语义**（tl2220，501+语义体止 GC 重连循环）+**启动激活竞态本体根治**（tl2193 残留，双真相源单一化）+**tl1204 守卫口径校准**（writeAndFinish 外部直写点判环）+**MiniMax/GLM 价目表 8 条**（tl2224）+**前端测试面四批销账**（rot154，87 件陈年积案+批5 甄别必修 0）+**GC 线三笔线性链验收合并**（tl2225 分组下发/tl2228 缓存/4d57fbcb57 缺口补丁）。
 
-<!-- claims: fix-startup-race,fix-tl2216,fix-tl2224,fix-rot154,fix-tl2225-chain -->
+<!-- claims: fix-startup-race,fix-tl2216,fix-tl2224,fix-rot154,6bee9f3ec4 -->
 
-> 内部包（非 Release）。基线 = 包153 `v1.38.3-20261214-1230`（tip `2b204265c9`）。**任务号-分支名对照**：fix-startup-race=启动竞态根治（153 候注号）、fix-tl2216=tl2216、fix-tl2224=tl2224、fix-rot154=rot154 四批销账+批5 甄别、fix-tl2225-chain=GC 线三笔线性链（merge 6bee9f3ec4：tl2225+2228+4d57fbcb57）。**claims 口径（tl1724 zero-delivery 判例）**：tl2188r5/tl2214r2/tl2219/tl2220/tl1204-guard 五支 merge 点在本包基线前（0786df1ffa 前），其内容已滚入主线但 zero-delivery 不重复 claim（同 tl2188r3 判例），本包实际净新交付=上述 5 支 claims+文书笔。**tl2215 调研件 A/B 双线合成权威版**已由 tl2216 承接落地。
+> 内部包（非 Release）。基线 = 包153 `v1.38.3-20261214-1230`（tip `2b204265c9`）。**任务号-分支名对照**：fix-startup-race=启动竞态根治（153 候注号）、fix-tl2216=tl2216、fix-tl2224=tl2224、fix-rot154=rot154 四批销账+批5 甄别、6bee9f3ec4=GC 线三笔线性链（tl2225+2228+4d57fbcb57，直接 merge 名入 claims 防 unresolvable）。**claims 口径（tl1724 zero-delivery 判例）**：tl2188r5/tl2214r2/tl2219/tl2220/tl1204-guard 五支 merge 点在本包基线前（0786df1ffa 前），其内容已滚入主线但 zero-delivery 不重复 claim（同 tl2188r3 判例），本包实际净新交付=上述 5 支 claims+文书笔。**tl2215 调研件 A/B 双线合成权威版**已由 tl2216 承接落地。
 
 ## 一、大目录策略面根治（tl2188r5，P1 服务端真凶定谳后唯一有效防御）
 
