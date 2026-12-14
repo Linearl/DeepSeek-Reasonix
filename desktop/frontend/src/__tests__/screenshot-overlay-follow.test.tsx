@@ -20,9 +20,10 @@ import { ToastProvider } from "../lib/toast";
 // The overlay's `open` is owned by the parent (the Composer tears it down on
 // Esc); the harness mirrors that so the close path and its temp release are
 // exercisable.
-function OverlayHarness() {
+function OverlayHarness({ tabId }: { tabId?: string }) {
   const [open, setOpen] = useState(true);
-  return <ScreenshotOverlay open={open} onClose={() => setOpen(false)} onConfirm={() => {}} />;
+  // tabId 透传：tl2193 残留修复（153候）确认保存链按 tabId 落所属 tab 根。
+  return <ScreenshotOverlay open={open} onClose={() => setOpen(false)} onConfirm={() => setOpen(false)} tabId={tabId} />;
 }
 
 let passed = 0;
@@ -136,6 +137,8 @@ const calls = {
   monitorSamples: 0,
   released: [] as string[],
   atCursorPaths: [] as string[],
+  savedForTab: [] as Array<{ tabID: string; dataUrl: string }>,
+  savedLegacy: 0,
 };
 let cursorDevice = "\\\\.\\DISPLAY1";
 let captureCounter = 0;
@@ -172,6 +175,12 @@ function installBridgeApp() {
           calls.released.push(path);
         },
         async SaveScreenshotAttachment() {
+          calls.savedLegacy += 1;
+          return ".reasonix/attachments/mock-screenshot.png";
+        },
+        // tl2193 残留修复（153候）：确认保存走 tab 作用域槽，记录 tabID。
+        async SaveScreenshotAttachmentForTab(tabID: string, dataUrl: string) {
+          calls.savedForTab.push({ tabID, dataUrl });
           return ".reasonix/attachments/mock-screenshot.png";
         },
       },
@@ -186,12 +195,12 @@ const flush = async () => {
   });
 };
 
-async function renderOverlay(root: Root) {
+async function renderOverlay(root: Root, tabId?: string) {
   await act(async () => {
     root.render(
       <LocaleProvider>
         <ToastProvider>
-          <OverlayHarness />
+          <OverlayHarness tabId={tabId} />
         </ToastProvider>
       </LocaleProvider>,
     );
@@ -298,8 +307,45 @@ async function main() {
   ok(overlay() === null, "Escape closes the overlay");
   ok(calls.released.includes(finalCapturePath), "closing releases the final capture temp file");
 
+  console.log("\ntl2193 残留修复（153候）：确认保存链锚所属 tab（ForTab 槽）");
+  // Unmount the first root before mounting a second one on the SAME #root
+  // container. React 19 refuses a second createRoot() on a node that still
+  // has a live root, and a fresh document would desync the `overlay()` query
+  // (it reads the module-scoped `document`).
   await act(async () => {
     root.unmount();
+  });
+  const tabRoot = createRoot(document.getElementById("root") as HTMLElement);
+  await renderOverlay(tabRoot, "overlay-tab");
+  // The first render's 80 ms wait is sized for the first capture; the second
+  // render's capture chain runs the same 20 ms bridge delay + async preview
+  // decode + primeScreenshotImageCache, so give it the same slack before
+  // asserting the stage is painted.
+  await act(async () => {
+    await sleep(120);
+  });
+  const tabStage = document.querySelector<HTMLElement>(".screenshot-overlay__stage");
+  ok(tabStage !== null, "the tab-owned overlay renders its selection stage");
+  // A single pointerdown+up is enough to arm a selection (the drag origin is
+  // the press point); the second gesture below is a real drag for a nonzero
+  // area so the confirm button enables.
+  await act(async () => {
+    tabStage?.dispatchEvent(new window.MouseEvent("pointerdown", { bubbles: true, clientX: 20, clientY: 20 }));
+    tabStage?.dispatchEvent(new window.MouseEvent("pointermove", { bubbles: true, clientX: 100, clientY: 80 }));
+    tabStage?.dispatchEvent(new window.MouseEvent("pointerup", { bubbles: true }));
+    await sleep(20);
+  });
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>(".screenshot-overlay__confirm")?.click();
+    await sleep(50);
+  });
+  eq(calls.savedForTab.length, 1, "confirm saves through SaveScreenshotAttachmentForTab");
+  eq(calls.savedForTab[0]?.tabID, "overlay-tab", "the save carries the owning tab id (not the backend active tab)");
+  eq(calls.savedLegacy, 0, "the legacy active-tab save stays untouched on a tab-owned surface");
+  ok(overlay() === null, "the tab-scoped confirm closes the overlay after the attachment lands");
+
+  await act(async () => {
+    tabRoot.unmount();
   });
 
   console.log(`\n${passed} passed, ${failed} failed`);

@@ -81,6 +81,25 @@ ok(
   "confirm saves through the workspace attachment link (no clipboard)",
 );
 
+// tl2193 残留修复（153候）：确认保存链按 tabId 路由——有 tabId 走
+// SaveScreenshotAttachmentForTab（根=所属 tab 的 workspace root），无 tabId
+// 显式走旧链。破坏即红：把路由改回无条件 SaveScreenshotAttachment（旧错误
+// 形态）→ 下面三条断言红。
+ok(
+  /tabId \? app\.SaveScreenshotAttachmentForTab\(tabId, dataUrl\) : app\.SaveScreenshotAttachment\(dataUrl\)/.test(overlaySource),
+  "confirm routes the attachment save by tabId (ForTab when owned, legacy otherwise)",
+);
+
+ok(
+  /tabId\?: string;/.test(overlaySource) && /ScreenshotOverlay\(\{ open, onClose, onConfirm, tabId \}/.test(overlaySource),
+  "the overlay takes the owning tabId and threads it into the confirm save",
+);
+
+ok(
+  /tabId=\{tabId\}/.test(composerSource),
+  "the Composer hands its tabId to the screenshot overlay",
+);
+
 ok(
   /ReleaseScreenshotCapture/.test(overlaySource),
   "the backend capture temp file is released when the overlay closes",
@@ -118,9 +137,10 @@ ok(
   /func \(a \*App\) CaptureScreenshotAtCursor\(\)/.test(backendSource) &&
     /func \(a \*App\) ReleaseScreenshotCapture\(/.test(backendSource) &&
     /func \(a \*App\) SaveScreenshotAttachment\(/.test(backendSource) &&
+    /func \(a \*App\) SaveScreenshotAttachmentForTab\(/.test(backendSource) &&
     /func \(a \*App\) SaveScreenshotToPath\(/.test(backendSource) &&
     /func \(a \*App\) PickScreenshotExportFile\(/.test(backendSource),
-  "backend exposes capture/release/attachment-save/file-save bindings",
+  "backend exposes capture/release/attachment-save (legacy+ForTab)/file-save bindings",
 );
 
 ok(
