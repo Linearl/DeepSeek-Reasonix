@@ -209,7 +209,17 @@ export class TurnEventProjector {
   }
 
   private async replayGap(tabId: string, afterSeq: number, requestedEpoch: string | undefined, generation: number) {
-    let cursor = afterSeq;
+    // tl2216 G2（游标不回拨）: the repair's floor is a *hint* about what the
+    // surface may not have folded yet — it is NOT permission to rewind the
+    // high-water mark. Before this clamp, any caller (acceptLive's
+    // `preVoidCursor` floor, observeRuntime's `latest > projected` reseed, a
+    // stale `afterSeq`) could push the cursor backwards, letting the durable
+    // ledger re-pour the already-folded prefix onto the surface — the tl1902 /
+    // tl2183 duplicate-render face. The folded truth (sequenceByTab) only
+    // moves forward; a repair that legitimately needs a rewind must go
+    // through a true reset path (epoch flip / resetRequired checkpoint).
+    const alreadyProjected = this.sequenceByTab.get(tabId);
+    let cursor = typeof alreadyProjected === "number" && alreadyProjected > afterSeq ? alreadyProjected : afterSeq;
     for (let page = 0; page < MAX_REPLAY_PAGES; page += 1) {
       if ((this.generationByTab.get(tabId) ?? 0) !== generation) return;
       const replay = await app.TurnEventsForTab!(tabId, cursor);
@@ -242,6 +252,12 @@ export class TurnEventProjector {
       // signal — drop the floor to the checkpoint boundary and re-fetch.
       if (page === 0 && !replay.resetRequired && envelopes.length === 0) {
         const restartFloor = Math.max(0, replay.floorSeq - 1);
+        // tl2216 G2: this is the ONE place a rewind is legitimately allowed —
+        // an actual ledger restart (new session head / crash-analysis rebind)
+        // has to re-project from the new floor. But `afterSeq` in the `behind`
+        // comparison is now the *clamped* cursor (post-G2), so a restart still
+        // reads correctly; and the rewound cursor is written back only when
+        // the restart signal is real, not as a side-effect of any hint.
         const behind = replay.latestSeq > 0
           ? replay.latestSeq < afterSeq
           : restartFloor < afterSeq;
