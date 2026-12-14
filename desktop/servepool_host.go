@@ -65,10 +65,18 @@ func (a *App) startServePool(ctx context.Context) {
 	mgr.ReapOrphanSpawns()
 	token := loadOrCreateGatewayToken()
 	gw := servepool.NewGateway(mgr, token)
+	// tl2212: the virtual "global" scope must read the same session directory
+	// as the desktop's own Global tab — desktopSessionDir("") resolves to the
+	// global-workspace project session dir, exactly what tabSessionDir hands
+	// the history panel. config.SessionDir() is the app-level legacy CLI dir
+	// (%APPDATA%\reasonix\sessions), which holds almost none of the live
+	// conversations, so wiring it here served a permanent empty list and
+	// rejected every resume/history path as out of scope.
+	globalVirtualDir := desktopSessionDir("")
 	gw.SetVirtualSource("global", servepool.VirtualSource{
 		Sessions:   a.globalServePoolSessions,
 		History:    serve.HistoryJSONForFile,
-		AllowedDir: config.SessionDir(),
+		AllowedDir: globalVirtualDir,
 	})
 	// Task 249: every explicit remote takeover (GC 获取所有权) prompts the
 	// desktop user before the request reaches the pooled serve — the marker
@@ -142,21 +150,30 @@ func servePoolTimeoutsFromConfig() (spawnTimeout, idleTimeout time.Duration) {
 	return servepool.PoolTimeoutsFromSeconds(spawnSeconds, idleSeconds)
 }
 
-// globalServePoolSessions lists the desktop global-scope sessions
-// (config.SessionDir() — the "Global" area of the app, not tied to any
-// project root) in the wire shape the gateway serves for virtual projects.
-// It reuses the history panel's catalog-backed listing so titles, turn
-// counts, and ordering match what the desktop UI shows.
-func (a *App) globalServePoolSessions() []servepool.SessionEntry {
-	dir := config.SessionDir()
+// globalServePoolSessions lists the desktop global-scope sessions — the same
+// directory the desktop Global tab lists (desktopSessionDir(""), i.e. the
+// global-workspace project session dir, not the legacy config.SessionDir())
+// — in the wire shape the gateway serves for virtual projects. It reuses the
+// history panel's catalog-backed listing so titles, turn counts, and ordering
+// match what the desktop UI shows. An unresolvable session directory is an
+// error (tl2212): the gateway must not mistake "cannot see the data" for
+// "no sessions yet".
+func (a *App) globalServePoolSessions() ([]servepool.SessionEntry, error) {
+	dir := desktopSessionDir("")
 	if strings.TrimSpace(dir) == "" {
-		return []servepool.SessionEntry{}
+		return nil, fmt.Errorf("global session directory unavailable")
 	}
 	metas := a.listSessionsFromDir(dir, "")
 	out := make([]servepool.SessionEntry, 0, len(metas))
 	for _, m := range metas {
 		name := strings.TrimSuffix(filepath.Base(m.Path), ".jsonl")
+		// Title parity with the desktop wall: the manual/AI title wins, then
+		// the topic title (what the tab shows for topic sessions), then the
+		// preview excerpt.
 		title := m.Title
+		if strings.TrimSpace(title) == "" {
+			title = m.TopicTitle
+		}
 		if strings.TrimSpace(title) == "" {
 			title = m.Preview
 		}
@@ -173,7 +190,7 @@ func (a *App) globalServePoolSessions() []servepool.SessionEntry {
 			MtimeMilli: m.LastActivityAt,
 		})
 	}
-	return out
+	return out, nil
 }
 
 // projectColorsFromRegistry maps each project root (cleaned) to its color
