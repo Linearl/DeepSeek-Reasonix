@@ -9,6 +9,7 @@ import (
 
 	"log/slog"
 	"reasonix/internal/agent"
+	"reasonix/internal/organization"
 	"reasonix/internal/store"
 )
 
@@ -25,6 +26,37 @@ type sessionListEntry struct {
 	// runtime holds it), "other" (another runtime, e.g. the desktop app,
 	// holds it — write attempts will be rejected), or "" (free).
 	HeldBy string `json:"heldBy,omitempty"`
+	// Group is the session-group title the desktop sidebar files this
+	// session under (organization.Group.Title), resolved from the topic's
+	// branch-meta TopicID. Empty means unfiled. (20261214: GC-facing parity
+	// with the desktop topic-group tree.)
+	Group string `json:"group,omitempty"`
+}
+
+// loadSessionGroupTitles resolves the shared organization roster into a
+// topicID → group-title map. Unfiled topics are absent (empty row.Group).
+// Falls back to empty when the roster is missing or unreadable.
+func loadSessionGroupTitles() map[string]string {
+	out := map[string]string{}
+	f := organization.LoadFile()
+	// Global groups live on the File; per-project groups live on each Project.
+	for _, g := range f.GlobalGroups {
+		for _, t := range g.TopicIDs {
+			if _, seen := out[t]; !seen {
+				out[t] = g.Title
+			}
+		}
+	}
+	for _, p := range f.Projects {
+		for _, g := range p.Groups {
+			for _, t := range g.TopicIDs {
+				if _, seen := out[t]; !seen {
+					out[t] = g.Title
+				}
+			}
+		}
+	}
+	return out
 }
 
 // sessions lists saved sessions with event-log-aware titles and turn counts.
@@ -51,6 +83,12 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 		running[filepath.Clean(path)] = controllerHasActiveRuntimeWork(detached.ctrl)
 	}
 	s.detachedMu.Unlock()
+
+	// 20261214: resolve the desktop topic-group roster once per list call, so
+	// every row can carry the session-group title it files under. The roster
+	// lives in the shared organization store (same file the desktop reads).
+	// Lookup map: topicID -> group title. Unfiled topics stay empty.
+	sessionGroupTitleByTopic := loadSessionGroupTitles()
 
 	type workItem struct {
 		name  string
@@ -86,6 +124,14 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 			row.HeldBy = "me"
 		} else if agent.SessionLeaseHeldByOtherRuntime(path) {
 			row.HeldBy = "other"
+		}
+		// 20261214: attach the desktop topic-group title (organization.Group.Title)
+		// so remote clients (GC) see the same grouping the desktop sidebar does.
+		// loadBranchMetaCached is the cached sidecar reader (save_list.go).
+		if meta, ok, err := agent.LoadBranchMetaCached(path); err == nil && ok && meta.TopicID != "" {
+			if title, known := sessionGroupTitleByTopic[meta.TopicID]; known {
+				row.Group = title
+			}
 		}
 		rows = append(rows, row)
 		jobs = append(jobs, workItem{name: entry.Name(), path: path, modNs: mtime.UnixNano()})

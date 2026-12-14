@@ -71,10 +71,12 @@ type sessionOrderMetaEntry struct {
 	err   error
 }
 
-// loadBranchMetaCached is LoadBranchMeta with the parse reused while the sidecar's
+// LoadBranchMetaCached is LoadBranchMeta with the parse reused while the sidecar's
 // size and mtime are unchanged. A missing sidecar is not cached: LoadBranchMeta
 // already reports it cheaply as absent.
-func loadBranchMetaCached(sessionPath string) (BranchMeta, bool, error) {
+// (20261214 exported for serve/sessions_http.go — topic-group resolution for the
+// /sessions response.)
+func LoadBranchMetaCached(sessionPath string) (BranchMeta, bool, error) {
 	metaPath := BranchMetaPath(sessionPath)
 	if metaPath == "" {
 		return BranchMeta{}, false, nil
@@ -176,7 +178,7 @@ func ListSessionOrderWithRecoveryPreferenceResolver(dir string, resolve Recovery
 		contentDigest := ""
 		listingRevision := int64(0)
 		listingContentDigest := ""
-		if meta, ok, err := loadBranchMetaCached(full); err == nil && ok {
+		if meta, ok, err := LoadBranchMetaCached(full); err == nil && ok {
 			if !meta.CreatedAt.IsZero() {
 				createdAt = meta.CreatedAt
 			}
