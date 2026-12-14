@@ -14,6 +14,7 @@ package remote
 import (
 	"context"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -49,6 +50,8 @@ func TestPokeCrashLoopFloorPaced(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.healthySessionMinOverride = time.Minute
+	// Crash-loop threshold: session dies < 1 minute → floor applies.
+	c.pokeCrashLoopThresholdOverride = time.Minute
 	// Large floor: if the floor is applied, the op cannot complete until the
 	// clock advances past it. If the floor is missing (regression), the op
 	// completes immediately and the 1s check fails.
@@ -143,6 +146,8 @@ func TestPokeHealthySessionSkipsFloor(t *testing.T) {
 	}
 	// Healthy threshold is tiny: any session that lives > 1ns counts as healthy.
 	c.healthySessionMinOverride = time.Nanosecond
+	// Crash-loop threshold is tiny: any session that lives > 1ns skips the floor.
+	c.pokeCrashLoopThresholdOverride = time.Nanosecond
 	c.pokeCrashLoopFloorOverride = 5 * time.Second
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -189,5 +194,92 @@ func TestPokeHealthySessionSkipsFloor(t *testing.T) {
 			t.Fatal("WithSFTP did not complete — crash-loop floor applied to healthy session (regression)")
 		case <-time.After(10 * time.Millisecond):
 		}
+	}
+}
+
+// TestConcurrentWithSFTPSerializedHeal 钉死 C2 破坏即红: 并发 WithSFTP 调用
+// 命中 stale session 时，只有一个 heal 周期被驱动（一次 invalidateConn），
+// 其余等待 heal 完成后重试。回退形态: 摘除 healMu → 三个并发 op 各自驱动
+// heal → 三条 "stale sftp detected" 日志 → 本测试红。
+func TestConcurrentWithSFTPSerializedHeal(t *testing.T) {
+	buf := captureSlog(t)
+	root := healTestRoot(t)
+	srv := sshtest.Start(t, sshtest.Options{Password: "x", SFTPRoot: root})
+
+	host, err := ResolveHost(nil, "concurrent@"+srv.Addr, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := New(Options{
+		Host:      host,
+		HostKeys:  managedOnlyPolicy(t, true),
+		Auth:      AuthOptions{DisableAgent: true, Password: func() (string, error) { return "x", nil }},
+		Keepalive: KeepalivePolicy{Interval: -1},
+		Backoff:   BackoffPolicy{Initial: 10 * time.Millisecond, Max: 50 * time.Millisecond},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.staleRetryWindow = 5 * time.Second
+	// Disable crash-loop floor for this test (focus on serialization).
+	c.pokeCrashLoopThresholdOverride = 1
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := c.Start(ctx); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer c.Close()
+
+	// Materialize the shared handle, then inject the stale-session state.
+	if err := c.WithSFTP(ctx, func(fsys *sftpfs.FS) error {
+		_, lerr := fsys.List(ctx, ".")
+		return lerr
+	}); err != nil {
+		t.Fatalf("healthy listing failed: %v", err)
+	}
+	srv.KillSFTPSessions()
+	poisoned, ferr := c.SFTP()
+	if ferr != nil {
+		t.Fatalf("SFTP after subsystem kill: %v", ferr)
+	}
+	poisonUntilConnLost(t, poisoned)
+
+	// Launch 3 concurrent WithSFTP calls. All should complete (the heal
+	// reconnects), but only ONE should drive the heal cycle.
+	var wg sync.WaitGroup
+	var doneCount atomic.Int32
+	errs := make([]error, 3)
+	for i := range 3 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			err := c.WithSFTP(ctx, func(fsys *sftpfs.FS) error {
+				_, lerr := fsys.List(ctx, ".")
+				return lerr
+			})
+			errs[i] = err
+			if err == nil {
+				doneCount.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+
+	// All 3 ops should complete successfully (the heal reconnected).
+	if got := doneCount.Load(); got != 3 {
+		for i, err := range errs {
+			t.Logf("op %d error: %v", i, err)
+		}
+		t.Fatalf("completed ops = %d, want 3", got)
+	}
+
+	// Count "stale sftp detected" lines: exactly ONE heal cycle should be
+	// driven (one invalidateConn call). With healMu broken, all 3 would drive
+	// their own heal (3 lines).
+	logs := buf.String()
+	staleCount := strings.Count(logs, "stale sftp detected")
+	if staleCount != 1 {
+		t.Fatalf("stale sftp detected count = %d, want 1 (heal cycle must be serialized)", staleCount)
 	}
 }
