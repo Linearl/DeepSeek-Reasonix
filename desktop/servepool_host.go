@@ -16,6 +16,7 @@ import (
 
 	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/config"
+	"reasonix/internal/organization"
 	"reasonix/internal/serve"
 	"reasonix/internal/servepool"
 )
@@ -153,6 +154,10 @@ func (a *App) globalServePoolSessions() []servepool.SessionEntry {
 		return []servepool.SessionEntry{}
 	}
 	metas := a.listSessionsFromDir(dir, "")
+	// 20261214: resolve topic-group titles once per list call (same helper as
+	// serve/sessions_http.go) so virtual projects carry the same grouping the
+	// desktop sidebar shows. Unfiled topics stay empty.
+	sessionGroupTitleByTopic := loadSessionGroupTitles()
 	out := make([]servepool.SessionEntry, 0, len(metas))
 	for _, m := range metas {
 		name := strings.TrimSuffix(filepath.Base(m.Path), ".jsonl")
@@ -163,6 +168,12 @@ func (a *App) globalServePoolSessions() []servepool.SessionEntry {
 		if r := []rune(title); len(r) > 50 {
 			title = string(r[:47]) + "..."
 		}
+		group := ""
+		if m.TopicID != "" {
+			if t, known := sessionGroupTitleByTopic[m.TopicID]; known {
+				group = t
+			}
+		}
 		out = append(out, servepool.SessionEntry{
 			Name:       name,
 			Path:       m.Path,
@@ -171,10 +182,38 @@ func (a *App) globalServePoolSessions() []servepool.SessionEntry {
 			Current:    m.Current,
 			Running:    m.Open,
 			MtimeMilli: m.LastActivityAt,
+			Group:      group,
 		})
 	}
 	return out
 }
+
+// loadSessionGroupTitles resolves the shared organization roster into a
+// topicID -> group-title map. Unfiled topics are absent (empty row.Group).
+// Falls back to empty when the roster is missing or unreadable.
+// (20261214: same helper as serve/sessions_http.go — one roster, one lookup.)
+func loadSessionGroupTitles() map[string]string {
+	out := map[string]string{}
+	f := organization.LoadFileCached()
+	for _, g := range f.GlobalGroups {
+		for _, t := range g.TopicIDs {
+			if _, seen := out[t]; !seen {
+				out[t] = g.Title
+			}
+		}
+	}
+	for _, p := range f.Projects {
+		for _, g := range p.Groups {
+			for _, t := range g.TopicIDs {
+				if _, seen := out[t]; !seen {
+					out[t] = g.Title
+				}
+			}
+		}
+	}
+	return out
+}
+
 
 // projectColorsFromRegistry maps each project root (cleaned) to its color
 // token from desktop-projects.json, so the serve pool /manifest can carry the
