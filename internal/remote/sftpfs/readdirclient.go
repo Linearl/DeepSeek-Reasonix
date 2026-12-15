@@ -125,9 +125,9 @@ type PagerError struct {
 func (e *PagerError) Error() string { return e.Err.Error() }
 func (e *PagerError) Unwrap() error { return e.Err }
 
-// pagerStageOf reports the stage of err, or false when err is not a pager
+// PagerStageOf reports the stage of err, or false when err is not a pager
 // error (caller cancellation, ErrPagerClosed, a plain error).
-func pagerStageOf(err error) (PagerStage, bool) {
+func PagerStageOf(err error) (PagerStage, bool) {
 	var pe *PagerError
 	if errors.As(err, &pe) {
 		return pe.Stage, true

@@ -59,6 +59,9 @@ func (c *healProbeClient) DirPage(ctx context.Context, dir string, max int) ([]s
 	return nil, true, errors.New("healProbeClient: DirPage unused in test")
 }
 func (c *healProbeClient) DirPageClose(dir string) {}
+func (c *healProbeClient) KillerDirDeadline(dir string) (time.Time, bool) {
+	return time.Time{}, false
+}
 
 // dialHealFS opens one independent SSH connection with its own SFTP subsystem
 // channel. Listings use "." (the SFTPRoot workdir): SFTP servers treat

@@ -136,15 +136,15 @@ func Start(t *testing.T, opts Options) *Server {
 		t.Fatalf("listen: %v", err)
 	}
 	s := &Server{
-		Addr:          ln.Addr().String(),
-		HostKey:       hostKeys[0],
-		config:        cfg,
-		listener:      ln,
-		execFunc:      opts.Exec,
-		sftpRoot:      opts.SFTPRoot,
-		enableSFT:     opts.SFTPRoot != "",
-		slowReaddir:   opts.SlowReaddir,
-		onSFTPRequest: opts.OnSFTPRequest,
+		Addr:                   ln.Addr().String(),
+		HostKey:                hostKeys[0],
+		config:                 cfg,
+		listener:               ln,
+		execFunc:               opts.Exec,
+		sftpRoot:               opts.SFTPRoot,
+		enableSFT:              opts.SFTPRoot != "",
+		slowReaddir:            opts.SlowReaddir,
+		onSFTPRequest:          opts.OnSFTPRequest,
 		maxSFTPSessionsPerConn: opts.MaxSFTPSessionsPerConn,
 		killSFTPOnOpenDir:      opts.KillSFTPOnOpenDir,
 	}
