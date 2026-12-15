@@ -30,7 +30,7 @@
 ## 五、质量账
 
 - 满载终验读数见出包台账；九笔逐笔合并点门禁全程（integrity 877→884 七新锚）；tl2170×tl2200 同文件双改写按受影响 harness 三族合流验证（TL2200 5+TL2170 6+TL2169 6 全 PASS）。
-- 预存红申报：checkpoint-turn-transcript 前端满载首跑 2 用例红=负载型 flake（solo 3/3 绿，同 TestSaveSnapshot/remote-session-surface 族）；agent 满载 TestSaveSnapshotZeroByteCheckpointHealsFromWAL=Windows 文件锁并发争用（隔离 -count=3 三连 PASS）；remote-session-surface 高负载 3 断言双侧复测 101/101。
+- 预存红申报：checkpoint-turn-transcript 前端满载首跑 2 用例红=负载型 flake（solo 3/3 绿，同 TestSaveSnapshot/remote-session-surface 族）；agent 满载 TestSaveSnapshotZeroByteCheckpointHealsFromWAL=Windows 文件锁并发争用（隔离 -count=3 三连 PASS）；remote-session-surface 高负载 3 断言双侧复测 101/101。——tl2234 收口复核（20261215）：三笔均负载型 flake 甄别（solo 绿双证在案），非断言红无登记对象，收口；checkpoint 三件 tl2234 复跑仍绿。
 - 环境判例：主仓共享 node_modules 预存空目录伤两例（picocolors/@babel/core，先于本件存在）已 offline 重装恢复（32.8s）。
 - **欠账登记**：包150/包151 notes 文件缺档（checklist① 口径），候补写；本包 notes 恢复逐包节奏。
 

@@ -54,7 +54,11 @@ function pendingCard(s: State): Extract<Item, { kind: "compaction" }> {
   s = reducer(s, { type: "event", e: { kind: "compaction_started", compaction: { trigger: "auto" } } as unknown as WireEvent });
   const started = pendingCard(s);
   eq(started.pending, true, "started: card is pending");
-  eq(started.tokens, undefined, "started: no readout yet");
+  // tl2234 P3 断言换代（tl2206 P3-P8/P13 定谳红收口）：原断言钉 started 态
+  // tokens 未出现（undefined）——tl2126 Q2 读数预载重构后 reducer 对 pending 卡
+  // 显式初始化 tokens=0（useController compaction_started 分支 `?? 0` 形态），
+  // 现状契约=started 即渲染零值读数。换代钉零值在位，语义（started 无累计量）不变。
+  eq(started.tokens, 0, "started: readout present preloaded at zero");
 
   s = reducer(s, { type: "event", e: progressEvent({ done: 1, total: 4, tokens: 300, tokensPerSec: 0 }) });
   let card = pendingCard(s);

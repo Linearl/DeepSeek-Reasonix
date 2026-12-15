@@ -33,7 +33,7 @@ P0-1 主修=投递活性对账（五站两端既有读数 Go 账本 seq×前端�
 
 - 满载甄别（出包前置）：根模块全量绿（插曲静默死亡二跑成功 188 包 0 FAIL）+前端甄别沿用包152 证据链（87 rot 定性归本包销账）；
 - 出包链：integrity 884/884 每笔合并点+双生构建前门 PASS+**build rc=0**+staging 校验一致；
-- 预存红申报：tsc 1 条 wailsjs/go/models 缺失（多件同款）+tsc 4 条 lazy chunk jsdom 不落+tl1769r2-hover-card 族 3 件（ProjectTree 悬浮卡 await 窗）+use-controller-send-fallback 1 件（ask/reconcile 双真相源竞态）——均基线同红非本包回归；
+- 预存红申报：tsc 1 条 wailsjs/go/models 缺失（多件同款）+tsc 4 条 lazy chunk jsdom 不落+tl1769r2-hover-card 族 3 件（ProjectTree 悬浮卡 await 窗）+use-controller-send-fallback 1 件（ask/reconcile 双真相源竞态）——均基线同红非本包回归；——tl2234 收口（20261215）：tsc wailsjs 1 条=fresh worktree 缺 gitignore 生成物的环境税（有生成物环境零诊断，tl2234 tsc gate 实跑 clean 实证）；tsc lazy chunk 4 条+ScreenshotOverlay 5 条 bind 断言=rot154 批2/批3 懒拆窗/并集读销账已收口（tl2234 复跑 composer-screenshot 24/24+emoji-picker 498/498 绿实证）；hover-card 族 3 件+use-controller-send-fallback 1 件=tl2234 实跑定谳红，已登记 runtime-test-baseline（9 entries 在册）候 rot 下批；tsc 基线外残留 3 条（tl2216 未使用声明）已随 tl2234 修归零。
 - 出包链 process 判例：Q1 误判「已滚合件重滚」警觉（Already up to date 语义确认）+rot154 死循环 13+ 轮停轮令+tl2224 174min 空转 TaskStop 接管收口+B1-a 范围收窄（源码级 threshold 不可行废弃→脚本层）。
 
 ## 六、装机验收清单（rx/用户）
