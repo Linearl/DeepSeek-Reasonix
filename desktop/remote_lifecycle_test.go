@@ -141,9 +141,6 @@ func (c *lifecycleSSHClient) DirPage(ctx context.Context, dir string, max int) (
 	return nil, true, errors.New("unused")
 }
 func (c *lifecycleSSHClient) DirPageClose(dir string) {}
-func (c *lifecycleSSHClient) KillerDirDeadline(dir string) (time.Time, bool) {
-	return time.Time{}, false
-}
 
 func seedLifecycleHost(t *testing.T, hostID string) {
 	t.Helper()

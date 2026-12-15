@@ -154,6 +154,24 @@ func Start(t *testing.T, opts Options) *Server {
 	return s
 }
 
+// SetOnSFTPRequest installs the per-packet request observer after Start
+// (tl2188r7: the R7 pins share one Server per test and count REALPATH /
+// OPENDIR / INIT traffic without routing the callback through Options).
+func (s *Server) SetOnSFTPRequest(fn func(typ byte)) {
+	s.mu.Lock()
+	s.onSFTPRequest = fn
+	s.mu.Unlock()
+}
+
+// onSFTPRequestSnapshot reads the observer under the lock (wrapSFTPChannel
+// runs on the connection goroutines; the R7 pins may set the observer after
+// Start).
+func (s *Server) onSFTPRequestSnapshot() func(typ byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.onSFTPRequest
+}
+
 // Close stops the server and all active connections.
 func (s *Server) Close() {
 	_ = s.listener.Close()
