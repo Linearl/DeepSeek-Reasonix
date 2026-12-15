@@ -1,7 +1,17 @@
 import { replaceAttachmentRefsForDisplay } from "./attachmentDisplay";
+import { JUMP_PREVIEW_RESPONSE_MAX_CHARS } from "./jumpPreview";
 import type { Item } from "./useController";
 
-export type QuestionAnchor = { id: string; text: string; turn: number; checkpointTurn?: number; loaded?: boolean };
+export type QuestionAnchor = {
+  id: string;
+  text: string;
+  turn: number;
+  checkpointTurn?: number;
+  /** tl2251: the turn's first assistant reply (cleaned, capped) — feeds the
+   *  jump bar's hover preview response segment; absent when there is none. */
+  response?: string;
+  loaded?: boolean;
+};
 export type QuestionAnchorPosition = { turn: number; top: number };
 
 export function activeQuestionTurn(
@@ -38,6 +48,31 @@ export function compactQuestionText(text: string): string {
   const cleaned = replaceAttachmentRefsForDisplay(text).replace(/\s+/g, " ").trim();
   if (cleaned.length <= 80) return cleaned;
   return cleaned.slice(0, 80);
+}
+
+/**
+ * tl2251: map each user item id to its turn's first assistant reply, so the
+ * jump bar's hover preview can show the agent side next to the question.
+ *
+ * Mirrors buildTurnGroups' assistantPreview rule (first non-empty text from a
+ * settled assistant item, skipping streaming rows and tool output) but runs
+ * as a single O(n) pass over the flat item list instead of one scan per turn.
+ * Streaming-only turns map to "" — the preview segment is omitted rather than
+ * showing half-written text that churns while the reply grows.
+ */
+export function assistantResponsesByUser(items: Item[]): Map<string, string> {
+  const responses = new Map<string, string>();
+  let pendingUserId: string | null = null;
+  for (const item of items) {
+    if (item.kind === "user") {
+      pendingUserId = item.id;
+    } else if (pendingUserId !== null && item.kind === "assistant" && !item.streaming && item.text.trim() !== "") {
+      const cleaned = replaceAttachmentRefsForDisplay(item.text).replace(/\s+/g, " ").trim();
+      responses.set(pendingUserId, cleaned.slice(0, JUMP_PREVIEW_RESPONSE_MAX_CHARS));
+      pendingUserId = null;
+    }
+  }
+  return responses;
 }
 
 // tl1571: hasCheckpoints — 该会话的 checkpoint 列表非空。可见序号回退只服务
