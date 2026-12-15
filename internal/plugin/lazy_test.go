@@ -772,11 +772,13 @@ func TestLazyConcurrentExecuteOnlyOneSpawn(t *testing.T) {
 	}
 }
 
-// TestLazyHandshakeFailureSurfaced covers the spawnFailed sticky branch: a
-// bogus command can't start, the first Execute returns an error that mentions
-// "failed to start", and a second Execute returns the SAME error (the state
-// machine doesn't retry — we don't want to fork a doomed subprocess every
-// turn until the user fixes config).
+// TestLazyHandshakeFailureSurfaced covers the spawnFailed branch: a bogus
+// command can't start, the first Execute returns an error that mentions
+// "failed to start", and a second Execute returns the SAME error. Since
+// tl2246 (issue #123) a failed spawn re-arms once per Execute — the call
+// gets one live reconnect chance so a server that becomes reachable is
+// picked up — but a permanently broken config still surfaces the same
+// "failed to start" error every turn instead of hanging the call.
 func TestLazyHandshakeFailureSurfaced(t *testing.T) {
 	redirectCache(t)
 	// Bogus command: process exec will fail outright.
