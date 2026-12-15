@@ -5,9 +5,9 @@
     "complexity": 2757,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 21350,
-    "file-size": 186894,
-    "function-size": 19447,
+    "essay": 21390,
+    "file-size": 186981,
+    "function-size": 19480,
     "layering": 2,
     "marker": 0,
     "narrative": 181,
@@ -6383,7 +6383,7 @@
       "essay": 5
     },
     "internal/servepool/reap_orphan.go": {
-      "essay": 11
+      "essay": 13
     },
     "internal/servepool/servelog.go": {
       "essay": 29
@@ -6392,15 +6392,18 @@
       "banner": 2
     },
     "internal/servepool/servepool.go": {
-      "essay": 40,
-      "file-size": 123,
-      "function-size": 41
+      "essay": 56,
+      "file-size": 210,
+      "function-size": 74
     },
     "internal/servepool/slug_test.go": {
       "essay": 1
     },
+    "internal/servepool/spawn_budget_tl2240_test.go": {
+      "essay": 19
+    },
     "internal/servepool/spawn_timeout_1049_test.go": {
-      "essay": 4
+      "essay": 7
     },
     "internal/session/history_index.go": {
       "essay": 4,
