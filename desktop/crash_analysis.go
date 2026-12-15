@@ -180,7 +180,7 @@ func (a *App) StartCrashAnalysis(kind, detail string) (string, error) {
 			"session", scrubUserPaths(sessionPath), "wantTopic", topicID)
 		sessionPath, sessionDir = "", ""
 	}
-	title := crashAnalysisSessionTitle("崩溃分析", r.TestMock)
+	title := crashAnalysisSessionTitle(crashAnalysisTitleBase(r.Kind), r.TestMock)
 	if sessionPath != "" {
 		// Task 663 ⑤: name the session so the analysis is identifiable in the
 		// tab list ("新的会话" is how the 2026-10-09 run got lost). Best-effort:
@@ -223,6 +223,18 @@ func (a *App) sessionLocationForTab(tabID string) (string, string) {
 		return "", ""
 	}
 	return strings.TrimSpace(tab.Ctrl.SessionPath()), strings.TrimSpace(tab.Ctrl.SessionDir())
+}
+
+// crashAnalysisTitleBase maps a report kind to the session title base
+// (tl2182): performance reports are responsiveness/hang failures, not crashes,
+// so they must not inherit the crash face's 崩溃分析 base — a performance
+// one-click analysis used to land in the tab list mislabeled as 崩溃分析-<时间>.
+// Every non-performance kind keeps the crash face's base unchanged.
+func crashAnalysisTitleBase(kind string) string {
+	if strings.TrimSpace(kind) == "performance" {
+		return "卡顿分析"
+	}
+	return "崩溃分析"
 }
 
 // crashAnalysisSessionTitle builds the task-663 session name: <base>-<时间>,
