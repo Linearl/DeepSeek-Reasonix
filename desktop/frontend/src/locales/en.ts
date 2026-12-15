@@ -6988,6 +6988,9 @@ export const en = {
   "collabInbox.countHint": "Mail count: filtered / whole-library total (hidden included)",
   // tl2232: empty state of the searchable sender/recipient combobox.
   "collabInbox.comboNoMatch": "No matching session",
+  // tl2233 B: the stale-while-revalidate "updating" marker and its hover note.
+  "collabInbox.refreshing": "Updating…",
+  "collabInbox.refreshingHint": "Showing the previous result while refreshing",
   "collabInbox.hover.global": "Global",
   "collabInbox.to": "Filter by recipient",
   "collabInbox.view.list": "List",

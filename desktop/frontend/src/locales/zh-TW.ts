@@ -6896,6 +6896,9 @@ export const zhTW: Record<DictKey, string> = {
   "collabInbox.countHint": "信件計數：篩選命中/全庫總數（含已隱藏）",
   // tl2232：發信方/收信方可搜尋下拉的無命中空態。
   "collabInbox.comboNoMatch": "無匹配會話",
+  // tl2233 方案 B：舊快照先行的「更新中」微標及其懸停說明。
+  "collabInbox.refreshing": "更新中…",
+  "collabInbox.refreshingHint": "先顯示上次結果，正在背景重新整理",
   "collabInbox.hover.global": "全域",
   "collabInbox.to": "收信方過濾",
   "collabInbox.view.list": "列表",

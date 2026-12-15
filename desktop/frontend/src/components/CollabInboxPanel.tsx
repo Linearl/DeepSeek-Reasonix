@@ -22,6 +22,12 @@ import { useConfirmDialog } from "./ConfirmDialog";
 import { CollabDispatchPanel } from "./CollabDispatchPanel";
 import { app } from "../lib/bridge";
 import { collabTitleFor, rememberCollabContactNames, shortContactId } from "../lib/collabContactNames";
+import {
+  invalidateCollabInboxPlaceholder,
+  isDefaultCollabInboxQuery,
+  loadCollabInboxPlaceholder,
+  saveCollabInboxPlaceholder,
+} from "../lib/collabInboxPlaceholder";
 import { reportFrontendLog } from "../lib/frontendLog";
 import { useT } from "../lib/i18n";
 import { groupForProject, loadProjectGroupAssign, loadProjectGroups } from "../lib/projectGroups";
@@ -487,7 +493,15 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
   const [multi, setMulti] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [showDismissed, setShowDismissed] = useState(false);
-  const [snapshot, setSnapshot] = useState<CollabMailSnapshot | null>(null);
+  // tl2233 方案 B（旧快照先行）：挂载即以上次成功的默认查询快照占位——面板在
+  // 协作中心里按视图卸载重挂、状态本会清空；占位让重开/冷启动「先出上次结果 +
+  // 更新中微标」，紧随的刷新把它替换（口径见 lib/collabInboxPlaceholder）。
+  const [snapshot, setSnapshot] = useState<CollabMailSnapshot | null>(
+    () => loadCollabInboxPlaceholder() as CollabMailSnapshot | null,
+  );
+  // staleFirst：屏上这份是占位且本轮首次刷新尚未结束——微标只在这段窗口显示；
+  // 刷新无论成败都结束该窗口（失败走任务 587 的「上次刷新失败」细条，微标不滞留）。
+  const [staleFirst, setStaleFirst] = useState(snapshot !== null);
   // tl1230：列表懒加载水位——首屏 20 条，滚动近底增量 +20，写操作回读快照
   // 可能带更大的默认页（后端默认 limit 50），此时水位上对齐防「越滚越少」。
   const [pageSize, setPageSize] = useState(collabInboxFirstPageSize);
@@ -556,6 +570,8 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
       void b.MarkCollabMailRead([entry.id])
         .then((next) => {
           setSnapshot(next);
+          // tl2233 方案 B：写成功即作废占位（写操作回读的快照口径不一，不拿它刷新占位）。
+          invalidateCollabInboxPlaceholder();
           // 写回读是后端默认页（tl1230 同款水位对齐，防越滚越少）。
           setPageSize((size) => Math.max(size, next.returned));
           notifyCollabMailChanged();
@@ -658,7 +674,13 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
       } else {
         // tl1230：limit=pageSize（首屏 20，滚动递增），offset 恒 0——快照整
         // 体替换保持单一真相源，过滤/排序/revision 语义不因拼页漂移。
-        setSnapshot(await b.ListCollabMail(bucket, from.trim(), to.trim(), state, pageSize, showDismissed, order));
+        const next = await b.ListCollabMail(bucket, from.trim(), to.trim(), state, pageSize, showDismissed, order);
+        setSnapshot(next);
+        // tl2233 方案 B：默认查询的成功读取刷新占位（面板重开时筛选恒为默认；
+        // 非默认查询的结果不写——占位只服务默认查询。降级快照由 lib 拒收）。
+        if (isDefaultCollabInboxQuery({ bucket, state, from: from.trim(), to: to.trim(), order, showDismissed })) {
+          saveCollabInboxPlaceholder(next, collabInboxFirstPageSize);
+        }
       }
       // 任务587：success stops the recovery loop and resets its backoff for
       // the next failure.
@@ -677,6 +699,7 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
     } finally {
       fetchingRef.current = false;
       setLoading(false);
+      setStaleFirst(false);
     }
   }, [b, bucket, from, to, state, order, showDismissed, view, pageSize, cancelRetry, scheduleRetry]);
 
@@ -769,6 +792,8 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
     try {
       const next = await fn();
       setSnapshot(next);
+      // tl2233 方案 B：写成功即作废占位（下一次默认查询读取成功会重新写入）。
+      invalidateCollabInboxPlaceholder();
       // tl1230：写操作回读快照是后端默认页（默认 limit 50）——可能比当前已
       // 加载页更高。水位上对齐到回读页，防后续滚动增量反而缩小列表。
       setPageSize((size) => Math.max(size, next.returned));
@@ -811,6 +836,8 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
     try {
       const result = await b.CleanCollabMailNow();
       setSnapshot(result.snapshot);
+      // tl2233 方案 B：写成功即作废占位——清理/清空会移除信件，重开不得闪现已删信。
+      invalidateCollabInboxPlaceholder();
       // tl1230：与 act 同款水位对齐（清理回读也是后端默认页）。
       setPageSize((size) => Math.max(size, result.snapshot.returned));
       // tl1226：清理物理移除信件，未读数可能变小——同样广播给角标。
@@ -860,6 +887,8 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
     setBusy(true);
     try {
       setSnapshot(await b.DeleteCollabMail(ids));
+      // tl2233 方案 B：写成功即作废占位——重开不得闪现已删除的信。
+      invalidateCollabInboxPlaceholder();
       // tl1226：删除移除留档（含未读），广播角标重查。
       notifyCollabMailChanged();
       setMulti(false);
@@ -912,6 +941,8 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
     try {
       const result = await b.ClearAllCollabMail();
       setSnapshot(result.snapshot);
+      // tl2233 方案 B：写成功即作废占位——清理/清空会移除信件，重开不得闪现已删信。
+      invalidateCollabInboxPlaceholder();
       // tl1226：清空全部留档，未读必然归零——广播角标重查。
       notifyCollabMailChanged();
       setMulti(false);
@@ -1130,6 +1161,13 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
             >
               {multi ? t("collabInbox.multiSelectExit") : t("collabInbox.multiSelect")}
             </button>
+            {/* tl2233 方案 B：旧快照先行的「更新中」微标——屏上是占位快照且首次
+                刷新在途时显示；列表为空时读取中空态已自带文案，不重复标注。 */}
+            {view === "list" && staleFirst && loading && rows.length > 0 && (
+              <span className="collab-inbox-panel__refreshing" role="status" title={t("collabInbox.refreshingHint")}>
+                {t("collabInbox.refreshing")}
+              </span>
+            )}
             {/* tl2231：计数双数字「筛选命中/全库总数」——任务书钦定位（多选右侧
                 空白区）。真总数口径（后端折叠后条目数，懒加载截断不影响）；
                 allTotal 缺席（旧 bindings）不渲染，绝不显示误导性的 total/total。 */}
