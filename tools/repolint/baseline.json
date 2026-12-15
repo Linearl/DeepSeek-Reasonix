@@ -6,7 +6,7 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 21559,
-    "file-size": 187166,
+    "file-size": 187212,
     "function-size": 19537,
     "layering": 2,
     "marker": 0,
@@ -520,7 +520,7 @@
       "file-size": 557
     },
     "desktop/frontend/src/components/RecoveryCopiesSection.tsx": {
-      "file-size": 4027
+      "file-size": 4073
     },
     "desktop/frontend/src/components/RemotePanel.tsx": {
       "file-size": 224
