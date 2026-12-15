@@ -22,6 +22,11 @@
         "date": "2026-12-13",
         "action": "tl2206 ConnectionReuse 条目 RECOVERED 退役（cap 1→0）",
         "detail": "族④ provider-connection-reuse 唯一条目按登记 reason 既定路径（「待 tl2110 合入转绿后按 RECOVERED 退役」）退役归档：tl2110 修复 verified+滚合基线（包144 出包台账）+tl2206 代码面自证（dialgate_baseline_test.go 确定性改造+waveBarrier+四类破坏即红对偶用例全在）；本机复跑读数候回填（tl2206-r11 被外部终止+tl2201-r11 超时被杀，两轮均无 FAIL 证据，判定按「未复跑+既有申报证据+交叉核实」口径成立——任务书既定）；若后续复跑实红=tl2110 未彻底，从 archived_entries 恢复登记即回滚。活跃 entries 9→7（desktop-slow 包级退役+本条退役）"
+      },
+      {
+        "date": "2026-12-15",
+        "action": "tl2234 TestConnectionReuseBaseline 复跑读数回填（tl2206 退役条目候回填欠账补证）",
+        "detail": "干净环境定向复跑 ok reasonix/internal/provider 0.318s EXITCODE=0（go-test-iso.cmd 独立缓存 GO_TEST_ISO_TAG=tl2234-t3，wt-tl2234 基线 a2d8cb125b）——tl2206 退役时「本机复跑读数候回填」（tl2206-r11 外部终止+tl2201-r11 超时被杀均无读数）至此补证完成：tl2110 修复后用例确定性转绿实证，退役维持、cap provider-connection-reuse 0 不变。回滚路径不变（archived_entries 恢复登记）"
       }
     ]
   },

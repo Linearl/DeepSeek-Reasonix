@@ -27,7 +27,7 @@
 ## 四、质量账
 
 - 满载甄别：根模块全量读数见出包台账；前端甄别沿用包152 全量盘点证据链（87 件 rot+2 挂件已定性归包154 专项，专项代理在飞批1-3 销账中）——本包五支各自定向绿+全门禁（integrity 884/884 每笔合并点）+bundle 全 PASS 零超线。
-- 预存红申报：remote-project-tree ENOENT（tl2070 删迁）/TL1867-1049 捕获族负载抖动（独立复跑 3/3 绿双证）/composer-goal-toggle 基线同红 rot（候拍板 A 专项清单）。
+- 预存红申报：remote-project-tree ENOENT（tl2070 删迁）/TL1867-1049 捕获族负载抖动（独立复跑 3/3 绿双证）/composer-goal-toggle 基线同红 rot（候拍板 A 专项清单）。——tl2234 收口（20261215）：composer-goal-toggle 实跑 238/238 绿（rot154 专项销账顺愈，收口）；remote-project-tree=tl2070 删迁环境税非断言红；TL1867-1049=负载抖动（3/3 绿在案）——三笔均收口。
 - tl2208 cancelled 落账（rx）：v1 设计被推翻，tl2214 替代，勿按旧任务书修。
 
 ## 五、装机验收清单（rx/用户）

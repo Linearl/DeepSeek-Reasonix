@@ -118,4 +118,17 @@ function renderCard(item: CompactionItem): string {
 }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
+
+// tl2234 增量（tl2105b TIMEOUT 装置修，包154 定性=环境型 process-not-exiting）：
+// 套件尾显式卸载 root 并关闭 jsdom window——pending 卡 useTick（workStatus.ts
+// setInterval 1s + visibilitychange listener）的 cleanup 只在 unmount 时跑，
+// 不卸载则 timer 常驻使进程永不退出（满载盘点 TIMEOUT 根因）。断言语义零改动。
+if (root) {
+  act(() => {
+    root!.unmount();
+  });
+  root = null;
+}
+dom.window.close();
+
 if (failed > 0) process.exit(1);

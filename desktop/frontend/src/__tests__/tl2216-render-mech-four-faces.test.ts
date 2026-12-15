@@ -19,12 +19,13 @@
 //     旧=push 链死后无人知（20261214 face1/face4 的 G1 投影）。钉：触发 pull 自愈
 //     （自动化「关 tab 重开」恢复表面）。拆 P0-1 即红。
 
-import assert from "node:assert/strict";
+// tl2234 tsc 面收口：删未使用 import assert（TS6133 基线外诊断清偿）。
 import { initialState, reducer, type Item, type State } from "../lib/useController";
 import { replayUserPageTwin } from "../lib/surfaceAdmission";
 import { stripLiveCompletionNotices as stripFromCompletion } from "../lib/completionResultState";
 import { TurnEventProjector, __setDeliveryStallThresholdsForTest, GAP_STALL_MS, DELIVERY_STALL_MS } from "../lib/turnEventProjection";
-import type { WireEvent, WireCompletionSummary } from "../lib/types";
+// tl2234 tsc 面收口：WireEvent 本文件零引用（TS6196），只留 WireCompletionSummary。
+import type { WireCompletionSummary } from "../lib/types";
 
 let passed = 0;
 let failed = 0;
@@ -37,7 +38,7 @@ function ok(value: boolean, label: string) {
   else { process.stdout.write(`  FAIL  ${label}\n`); failed += 1; process.exitCode = 1; }
 }
 const userRows = (s: State): Extract<Item, { kind: "user" }>[] => s.items.filter((i): i is Extract<Item, { kind: "user" }> => i.kind === "user");
-const completionCards = (s: State): Extract<Item, { kind: "notice" }>[] => s.items.filter((i): i is Extract<Item, { kind: "notice" }> => i.kind === "notice" && i.variant === "completion");
+// tl2234 tsc 面收口：completionCards 零引用（TS6133）整行删——notice 卡断言由各 face 内联过滤承载。
 
 // 页面行（h*，不带 inboxItemId）——G4 的 K7 盲区形态。
 const pageUser = (text: string): Extract<Item, { kind: "user" }> => ({ kind: "user", id: "h5-1", text, historyTurn: 6 });
