@@ -1,8 +1,8 @@
 // Run: tsx src/__tests__/use-controller-startup-single-source-tl2238.test.tsx
 //
 // tl2238 启动激活竞态根治（单一真相源化）破坏即红 + 验收测试。
-// 替代 use-controller-startup-race-tl153.test.tsx（包154/tl2235 的守护断言
-// 全部迁入并升级：remembered provisional 语义 → tabs[0] provisional 语义）。
+// 替代 use-controller-startup-race-tl153.test.tsx（包154/tl2235）与
+// active-tab-persistence.test.ts（task 126），旧断言逐条承接见下方映射表。
 //
 // tl2235 压住了症状（fire-and-forget 回写 + settle 覆盖的错位窗），tl2238
 // 消灭双真相源本体：
@@ -13,23 +13,53 @@
 //   ② 后端 settle 只校验存活值，不再无条件执行 desktop-tabs.json
 //     ActiveTab（Go 侧 startup_race_tl2238_test.go 钉死）。
 //
-// 场景剧本（单 mount 连续演進 + 二次 mount 模拟新启动）：
+// 场景剧本（单 mount 连续演进 + 二次 mount 模拟新启动）：
 //   A 启动恢复场景：localStorage 残留 remembered=tab-b 必须被无视，
 //     provisional=tabs[0]（tab-a），零 SetActiveTab 回写，镜像不被更新。
-//   B settle 收敛：tabs:restored 权威广播 → 重对齐 tab-a（tl153 守卫③④）。
+//   B settle 收敛：tabs:restored 权威广播 → 重对齐 tab-a。
 //   C settle 后快切：switchTab(tab-b) → SetActiveTab 正当写入 + 后端真值
 //     更新 + 前后端一致（单一真相源的正向形态）。
-//   D 恢复窗快切 vs settle 竞态（根治面对偶）：二次 mount 模拟新启动，
-//     恢复窗内用户快切 tab-b（SetActiveTab 已落）→ settle 广播存活值
-//     tab-b（新后端语义，Go 测试 TestRestoreWindowUserClickSurvivesSettle
-//     钉死广播值=存活值）→ 前端不乱跳；对照注入：旧后端形态会广播
-//     f.ActiveTab=tab-a，前端按契约跟随后广播值=乱跳复现面（证明该竞态
-//     的根治点在后端广播值，前端无 guard 挡 settle 权威信号是 by design）。
+//   D 恢复窗快切 vs settle 竞态：二次 mount 模拟新启动，恢复窗内用户快切
+//     tab-b（SetActiveTab 已落）→ settle 广播存活值 tab-b（Go 侧
+//     TestRestoreWindowUserClickSurvivesSettle 钉死广播值=存活值）→ 前端稳定。
+//   E 残留镜像键清理：升级前留下的 activeTabId 键不再被消费、下次写入丢弃。
 //
-// 破坏即红（前端侧）：把 useController.ts activeTabFromBackend 改回读取
-// localStorage remembered（loadLastActiveTabId + provisional match）→
-// 断言 A2 红（activeTabId 被选成 remembered tab-b）、A3 红（镜像写入路径
-// 复活则 sync 后 payload 变化）。
+// D5 是对照组而非破坏即红：它注入「旧形态后端」（settle 把自己的 activeTabID
+// 回退到持久化意图），断言前端会跟随这个错误的权威值——该断言恒绿，说明的
+// 是：前端按契约不设 guard 拦 settle 权威信号，故此竞态的唯一防线是后端的
+// settle 校验（由 Go 侧 R1 红证守护）。
+//
+// 旧 tl153 十条断言 → 本文件：
+//   #1 backend starts unsettled                      → A1（原样）
+//   #2 mount does not write back                     → A2（原样）
+//   #3 syncActiveTab queried ListTabs                → A5（原样）
+//   #4 remembered fallback does not fire-and-forget  → A6（仅改标签）
+//   #5 remembered fallback returns provisional hint  → A3 + A7（期望值反转：
+//       remembered=tab-b 时旧期望 tab-b，新期望 tabs[0]=tab-a，因该源已退役）
+//   #6 tabs:restored force-realigns                  → B1（原样）
+//   #7 force re-align does not write back            → B2（原样）
+//   #8 backend active remains authoritative           → B3（原样）
+//   #9 post-settle sync keeps tab_a                  → B4（原样）
+//   #10 post-settle sync still does not write back   → B5（原样；R6 红证）
+// 旧 active-tab-persistence 七条断言 → 本文件：
+//   p1 starts empty / p2-p5 save-load 往返·幂等·空值忽略·覆盖
+//       → 无等价物：被测的两个访问器已删除，功能刻意移除；E1 钉其不在导出面
+//   p6 activeTabId is stored inside layoutPreferences.v1
+//       → E2（期望反转：残留键在下次写入时被丢弃）
+//   p7 sizes payload is preserved                    → E3
+// 未承接（如实登记）：旧 tl153 文件头声称的「破坏即红③ →
+// TestProvisionalRememberedNotConfirmed 红」在旧文件中并不存在（0 处定义），
+// 「provisional 不 confirmBackendActiveTab」这一性质从未有直接断言；本文件
+// 未补——useController 未暴露 waitForBackendActiveTab，无便宜的可观察面。
+//
+// 破坏即红（全部实操往返，数字=红断言数）：
+//   R3 activeTabFromBackend 恢复只读 remembered 分支          → 3 红：A3 A7 D1
+//   R4 恢复 activeTabId 变化时回写 localStorage 的 effect     → 1 红：A4
+//   R5 恢复 remembered 分支 + fire-and-forget SetActiveTab
+//      （包154 之前的原始形态）                                → 9 红：A1 A2 A3 A6 A7 B2 B5 C1 D1
+//   R6 权威分支里冗余回写 SetActiveTab                        → 3 红：B2 B5 C1
+// 后端红证见 startup_race_tl2238_test.go 文件头（R1 settle 改回无条件覆盖
+// → 2 红；R2 删 seed 接线 → 1 红）。
 
 import { JSDOM } from "jsdom";
 import { act } from "react";

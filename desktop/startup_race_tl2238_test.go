@@ -23,19 +23,28 @@ package main
 // 置为存活点击值来注入同一状态（SetActiveTab 全链装配——controller build /
 // registry snapshot / 防抖 kick——不属本件测试面；tl153 同形 settle 直调）。
 //
-// 破坏即红①：把 settleRestoredTabSkeleton 改回无条件
-// `a.activeTabID = f.ActiveTab`（旧双写形态）→
-// TestRestoreWindowUserClickSurvivesSettle 红（activeTabID 被回退到
-// f.ActiveTab）、TestRestoreWindowUserClickSurvivesSettleAndPersistsAliveChoice
-// 红（desktop-tabs.json 也被回退）。
-// 破坏即红②（接线点）：删除或后移 restoreOrBuildTabs 里的
-// seedRestoredActiveTabIntent 调用 → TestRestoreSeedsActiveTabIntentBeforeSkeletonPublish
-// 红（恢复窗内 ListTabs 零 active，前端 fallback 面重新可达）。这是源码级
-// 顺序锚而非行为测试：restoreOrBuildTabs 含 reapOrphanCodeGraph（按特征杀
-// 进程）等不可在单测里执行的副作用，全仓零测试直调它，故照
-// tl1387_meta_model_hover_test.go 的先例在源码级钉先后。
-// 注意 TestSeedRestoredActiveTabIntentPublishesBeforeSkeletons 只钉 seed 函数
-// 自身的行为，直调函数、不经 restoreOrBuildTabs——删接线调用它不会红。
+// 破坏即红①（R1，实操往返）：把 settleRestoredTabSkeleton 的校验条件改成
+// 恒真（= 旧形态：无条件回退到 f.ActiveTab）→ 实测 2 红：
+//   TestRestoreWindowUserClickSurvivesSettle
+//     「activeTabID = "tab_a" after settle, want "tab_b" … old shape reverted
+//     it to the persisted intent」（内存激活态被回退）
+//   TestRestoreWindowUserClickSurvivesSettleAndPersistsAliveChoice
+//     「desktop-tabs.json ActiveTab = "tab_a" after settle, want "tab_b"」
+//     （持久化面被回退）
+// 还原后 7/7 绿。同一跑里 tl2235 的三条既有守护
+// （TestSettleRestoredTabSkeleton* / TestListTabsAfterSettle*）全绿——它们
+// 对「settle 覆盖恢复窗口内的用户点击」是盲的，即任务书「症状压住、双真相源
+// 仍在」的实证。
+// 破坏即红②（R2，接线点，实操往返）：删除 restoreOrBuildTabs 里的
+// seedRestoredActiveTabIntent 调用 → 实测 1 红：
+//   TestRestoreSeedsActiveTabIntentBeforeSkeletonPublish
+//     「restoreOrBuildTabs is missing the seed / publish / settle call
+//     (seed=-1 …)」；还原后绿。同一跑里
+// TestSeedRestoredActiveTabIntentPublishesBeforeSkeletons 仍绿——它直调
+// seed 函数、不经 restoreOrBuildTabs，钉不了接线（本文件首版曾误写成它能，
+// 已改正）。这是源码级顺序锚而非行为测试：restoreOrBuildTabs 含
+// reapOrphanCodeGraph（按特征杀进程）等不可在单测里执行的副作用，全仓零
+// 测试直调它，故照 tl1387_meta_model_hover_test.go 的先例在源码级钉先后。
 
 import (
 	"context"
