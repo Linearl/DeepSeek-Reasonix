@@ -141,14 +141,17 @@ func defaultProcessAlive(pid int) bool {
 	if pid <= 0 {
 		return false
 	}
+	if runtime.GOOS == "windows" {
+		// tl2240: os.FindProcess on Windows never checks existence — the old
+		// inline `return true` here made every dead pid read as alive, which
+		// the spawn fail-fast then exposed (a dead serve rode out the whole
+		// budget). Route to the real probe (OpenProcess + STILL_ACTIVE +
+		// thread check, mirroring internal/agent's desktop lease probing).
+		return windowsProcessAlive(pid)
+	}
 	proc, err := os.FindProcess(pid)
 	if err != nil || proc == nil {
 		return false
-	}
-	if runtime.GOOS == "windows" {
-		// Windows FindProcess is OpenProcess: reaching here means the handle
-		// opened, i.e. the process exists; a dead pid errored out above.
-		return true
 	}
 	// Unix FindProcess always succeeds; probe with a zero signal.
 	return zeroSignalAlive(proc.Signal(syscall.Signal(0)))
