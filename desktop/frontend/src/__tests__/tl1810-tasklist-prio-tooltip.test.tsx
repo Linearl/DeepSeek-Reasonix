@@ -107,11 +107,11 @@ const FIXTURE_LIST: TasklistQueryResult = {
   limited: false,
   elapsedMs: 1,
   rows: [
-    { num: 1810, title: "P2 行", status: "pending", priority: "P2", domain: "UI与交互", createdAt: "2026-11-25", doneAt: "", leftover: "", blockReason: "", groupTag: "" },
-    { num: 1811, title: "P0 行", status: "pending", priority: "P0", domain: "UI与交互", createdAt: "2026-11-25", doneAt: "", leftover: "", blockReason: "", groupTag: "" },
-    { num: 1812, title: "小写 p3 行（tl.py 容差口径）", status: "pending", priority: "p3", domain: "UI与交互", createdAt: "2026-11-25", doneAt: "", leftover: "", blockReason: "", groupTag: "" },
-    { num: 1813, title: "未标优先级行", status: "pending", priority: "", domain: "UI与交互", createdAt: "2026-11-25", doneAt: "", leftover: "", blockReason: "", groupTag: "" },
-    { num: 1814, title: "遗留符號行", status: "pending", priority: "🟡", domain: "UI与交互", createdAt: "2026-11-25", doneAt: "", leftover: "", blockReason: "", groupTag: "" },
+    { num: 1810, title: "P2 行", status: "pending", priority: "P2", domain: "UI与交互", createdAt: "2026-11-25", doneAt: "", leftover: "", blockReason: "", groupTag: "", note: "" },
+    { num: 1811, title: "P0 行", status: "pending", priority: "P0", domain: "UI与交互", createdAt: "2026-11-25", doneAt: "", leftover: "", blockReason: "", groupTag: "", note: "" },
+    { num: 1812, title: "小写 p3 行（tl.py 容差口径）", status: "pending", priority: "p3", domain: "UI与交互", createdAt: "2026-11-25", doneAt: "", leftover: "", blockReason: "", groupTag: "", note: "" },
+    { num: 1813, title: "未标优先级行", status: "pending", priority: "", domain: "UI与交互", createdAt: "2026-11-25", doneAt: "", leftover: "", blockReason: "", groupTag: "", note: "" },
+    { num: 1814, title: "遗留符號行", status: "pending", priority: "🟡", domain: "UI与交互", createdAt: "2026-11-25", doneAt: "", leftover: "", blockReason: "", groupTag: "", note: "" },
   ],
 };
 
@@ -124,6 +124,7 @@ function fixtureBindings(): TasklistPanelBindings {
     // tl2159 批1：详情弹窗/写通道注入缝（既有用例不触达，给可用桩保形状齐）。
     getTaskDetail: () => Promise.reject(new Error("not wired in this fixture")),
     saveTask: () => Promise.reject(new Error("not wired in this fixture")),
+    addTask: () => Promise.resolve({ ok: true, error: "", output: "", num: 0 }),
     probeWrite: () => Promise.resolve({ available: true, reason: "", python: "python", scriptPath: "tl.py" }),
   };
 }

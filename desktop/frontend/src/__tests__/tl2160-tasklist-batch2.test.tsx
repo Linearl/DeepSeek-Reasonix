@@ -369,7 +369,6 @@ function fixtureProbe(available = true): TasklistWriteProbe {
   // 验收4：导出循环 offset 拉全量（页面 2 行 mock → offset 序列 0/2）。
   const downloadNames: string[] = [];
   const anchorProto = dom.window.HTMLAnchorElement.prototype as unknown as { click: () => void };
-  const origClick = anchorProto.click;
   anchorProto.click = function (this: HTMLAnchorElement) { downloadNames.push(this.download); };
   await act(async () => {
     (document.querySelector("[data-testid='tl-export']") as HTMLButtonElement)?.click();

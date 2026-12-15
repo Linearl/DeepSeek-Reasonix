@@ -136,10 +136,10 @@ const TAB_PROJECT_A: TabMeta = {
 /** 查询默认序（Go 侧 ORDER BY num DESC 的 fixture 复刻）：行序刻意让三键
  * 排序都可观察——编号乱中带序、优先级含非标准值、创建日期含空值。 */
 const FIXTURE_ROWS: TasklistTaskRow[] = [
-  { num: 1907, title: "任务丙", status: "pending", priority: "P2", domain: "UI与交互", createdAt: "2026-12-01", doneAt: "", leftover: "", blockReason: "", groupTag: "" },
-  { num: 1905, title: "任务甲", status: "pending", priority: "P0", domain: "UI与交互", createdAt: "2026-11-01", doneAt: "", leftover: "", blockReason: "", groupTag: "" },
-  { num: 1903, title: "任务丁", status: "watching", priority: "", domain: "记忆", createdAt: "2026-12-03", doneAt: "", leftover: "", blockReason: "", groupTag: "" },
-  { num: 1901, title: "任务乙", status: "pending", priority: "P1", domain: "记忆", createdAt: "", doneAt: "", leftover: "", blockReason: "", groupTag: "" },
+  { num: 1907, title: "任务丙", status: "pending", priority: "P2", domain: "UI与交互", createdAt: "2026-12-01", doneAt: "", leftover: "", blockReason: "", groupTag: "", note: "" },
+  { num: 1905, title: "任务甲", status: "pending", priority: "P0", domain: "UI与交互", createdAt: "2026-11-01", doneAt: "", leftover: "", blockReason: "", groupTag: "", note: "" },
+  { num: 1903, title: "任务丁", status: "watching", priority: "", domain: "记忆", createdAt: "2026-12-03", doneAt: "", leftover: "", blockReason: "", groupTag: "", note: "" },
+  { num: 1901, title: "任务乙", status: "pending", priority: "P1", domain: "记忆", createdAt: "", doneAt: "", leftover: "", blockReason: "", groupTag: "", note: "" },
 ];
 
 function rowNums(): number[] {
@@ -179,6 +179,7 @@ function makeBindings(options: { withProjects?: boolean } = {}): TasklistPanelBi
     // tl2159 批1：详情弹窗/写通道注入缝（既有用例不触达，给可用桩保形状齐）。
     getTaskDetail: () => Promise.reject(new Error("not wired in this fixture")),
     saveTask: () => Promise.reject(new Error("not wired in this fixture")),
+    addTask: () => Promise.resolve({ ok: true, error: "", output: "", num: 0 }),
     probeWrite: () => Promise.resolve({ available: true, reason: "", python: "python", scriptPath: "tl.py" }),
   };
   if (options.withProjects) {

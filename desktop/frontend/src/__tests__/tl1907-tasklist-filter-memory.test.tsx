@@ -211,7 +211,7 @@ function makeBindings(
             doneAt: "",
             leftover: "",
             blockReason: "",
-            groupTag: "",
+            groupTag: "", note: "",
           },
         ],
       };
@@ -222,6 +222,7 @@ function makeBindings(
     // tl2159 批1：详情弹窗/写通道注入缝（既有用例不触达，给可用桩保形状齐）。
     getTaskDetail: () => Promise.reject(new Error("not wired in this fixture")),
     saveTask: () => Promise.reject(new Error("not wired in this fixture")),
+    addTask: () => Promise.resolve({ ok: true, error: "", output: "", num: 0 }),
     probeWrite: () => Promise.resolve({ available: true, reason: "", python: "python", scriptPath: "tl.py" }),
   };
   if (options.withProjects) {
