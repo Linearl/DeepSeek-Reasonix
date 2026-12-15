@@ -1449,6 +1449,9 @@ export interface TasklistTaskRow {
   leftover: string;
   blockReason: string;
   groupTag: string;
+  /** tl2160 第12项：commit_ref 备注列（watching 行观察期解析源——
+   *  「观察期 20261216→20261230」现行格式；其余行为普通备注前端零消费）。 */
+  note: string;
 }
 
 /** 任务列表 tab 筛选（全部可省略 = 不过滤）。offset：tl2159 懒加载续载分页。 */
@@ -1529,6 +1532,25 @@ export interface TasklistWriteProbe {
   reason: string;
   python: string;
   scriptPath: string;
+}
+
+/** tl2160 第10项：面板内新建请求（title/domain/prio 必填——tl.py add
+ * 20261205 令；body 可选）。编号由 tl.py 自增分配（claims 台账语义单点）。 */
+export interface TasklistTaskAddRequest {
+  path: string;
+  title: string;
+  body: string;
+  priority: string;
+  domain: string;
+}
+
+/** tl2160 第10项：新建结果。num=tl.py 分配的编号（回执解析失败时 0，
+ * 不阻塞 ok）；error 携带校验/tl.py stderr 原文。 */
+export interface TasklistTaskAddResult {
+  ok: boolean;
+  error: string;
+  output: string;
+  num: number;
 }
 
 /** 实验室「测试连接」结果（readOnly 恒 true——探测句柄同样 mode=ro）。 */
@@ -2444,6 +2466,8 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   // （护栏2）、stderr 原文回传（护栏3）都在 tasklist_write.go。
   GetTasklistTaskDetail(path: string, num: number): Promise<TasklistTaskDetail>;
   SaveTasklistTask(req: TasklistTaskSaveRequest): Promise<TasklistTaskSaveResult>;
+  /** tl2160 第10项：面板内新建（tl.py add 通道；编号自增语义单点在 tl.py）。 */
+  AddTasklistTask(req: TasklistTaskAddRequest): Promise<TasklistTaskAddResult>;
   ProbeTasklistWrite(): Promise<TasklistWriteProbe>;
   // tl1796 r2：SetExperimentalAutopilotComposer 随撤开关退役（autopilot 档
   // 恒显）——生成面与手写契约同步收口，_CheckGenToApp 防漂移面两侧一致。
