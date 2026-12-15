@@ -9,7 +9,10 @@ import (
 
 	"log/slog"
 	"reasonix/internal/agent"
+	"context"
+	"reasonix/internal/config"
 	"reasonix/internal/organization"
+	"reasonix/internal/topicstate"
 	"reasonix/internal/store"
 )
 
@@ -31,6 +34,13 @@ type sessionListEntry struct {
 	// branch-meta TopicID. Empty means unfiled. (20261214: GC-facing parity
 	// with the desktop topic-group tree.)
 	Group string `json:"group,omitempty"`
+	// DesktopLabel is the desktop sidebar's session label (topic registry
+	// Record.Title), resolved from the topic's branch-meta TopicID. Empty
+	// means no registry entry. (20261215 tl2217: GC/桌面会话名一致性方案 b.)
+	DesktopLabel string `json:"desktopLabel,omitempty"`
+	// DesktopLabelSource is the registry Record.TitleSource: "manual" (user
+	// renamed) or "auto" (generated). GC displays manual first. (20261215.)
+	DesktopLabelSource string `json:"desktopLabelSource,omitempty"`
 }
 
 // loadSessionGroupTitles resolves the shared organization roster into a
@@ -54,6 +64,33 @@ func loadSessionGroupTitles() map[string]string {
 					out[t] = g.Title
 				}
 			}
+		}
+	}
+	return out
+}
+
+// loadTopicLabels resolves the topic registry into a topicID -> (title, source)
+// map. source is "manual" (user renamed) or "auto" (generated). Empty map when
+// the registry is missing or unreadable. (20261215 tl2217: GC/桌面会话名一致性.)
+func loadTopicLabels(workspaceRoot string) map[string][2]string {
+	out := map[string][2]string{}
+	path := config.DesktopTopicStatePath(workspaceRoot)
+	if path == "" {
+		return out
+	}
+	ctx := context.Background()
+	store, err := topicstate.Open(ctx, path)
+	if err != nil {
+		return out
+	}
+	defer store.Close()
+	snapshot, err := store.Snapshot(ctx)
+	if err != nil {
+		return out
+	}
+	for id, record := range snapshot.Records {
+		if record.Title != "" {
+			out[id] = [2]string{record.Title, record.TitleSource}
 		}
 	}
 	return out
@@ -89,6 +126,10 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 	// lives in the shared organization store (same file the desktop reads).
 	// Lookup map: topicID -> group title. Unfiled topics stay empty.
 	sessionGroupTitleByTopic := loadSessionGroupTitles()
+	// 20261215 tl2217: resolve topic registry labels once per list call, so
+	// every row can carry the desktop sidebar's session label. Lookup map:
+	// topicID -> [title, source]. Missing registry entries stay empty.
+	topicLabelByTopic := loadTopicLabels(ctrl.SessionDir())
 
 	type workItem struct {
 		name  string
@@ -131,6 +172,10 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 		if meta, ok, err := agent.LoadBranchMetaCached(path); err == nil && ok && meta.TopicID != "" {
 			if title, known := sessionGroupTitleByTopic[meta.TopicID]; known {
 				row.Group = title
+			}
+			if label, known := topicLabelByTopic[meta.TopicID]; known {
+				row.DesktopLabel = label[0]
+				row.DesktopLabelSource = label[1]
 			}
 		}
 		rows = append(rows, row)
