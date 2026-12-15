@@ -2477,6 +2477,8 @@ export const en = {
   "remote.tree.loadMore": "Load more ({n} loaded)",
   "remote.tree.loadingProgress": "Loading {n} entries",
   "remote.tree.retryHint": "If this keeps failing, disconnect and reconnect the host, then retry.",
+  "remote.tree.dirUnavailable": "This directory can't be listed right now: the server closed the connection on first access (other directories are unaffected). You can retry later.",
+  "remote.tree.dirUnavailableMore": "{n} loaded; the rest is unavailable right now — you can retry.",
   "remote.tree.downloadToLocal": "Download to this machine",
   "remote.tree.downloadSaved": "Saved to {path}",
   "remote.tree.downloadFailed": "Download failed: {detail}",
