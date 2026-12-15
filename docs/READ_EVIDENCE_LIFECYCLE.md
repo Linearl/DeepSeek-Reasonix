@@ -9,7 +9,7 @@ reports #9994/#9995; it does not relax permission or sandbox boundaries.
 | Owner | Contract |
 | --- | --- |
 | `readcoord` | Tracks ranges, source snapshot, EOF and continuation budget. Ordinary `inspect`/`range` gaps do not block finalization; an attached Stop still does. |
-| Observation ledger | Records delivered line hashes and sequence. Reads in the current provider batch cannot authorize its writes. Deduplication re-delivers text when the old observation predates the latest write. |
+| Observation ledger | Records delivered line hashes and sequence. A read whose result has not crossed the frozen batch boundary cannot authorize that batch's writes; once it has, it stays valid while the file is unchanged (tl1892 state gate). Deduplication re-delivers text when the old observation predates the latest write. |
 | Operation guard | Freezes each rejected operation's target, version, ranges/hashes and provider boundary. It never replays old replacement arguments to clear a rejection. |
 
 Only the explicit tool argument `intent=full` creates a whole-file finalization
@@ -49,7 +49,31 @@ expire with the batch. Cleanup removes only the identical requirement key.
   single-file writer in the same batch. Executed failures, hooks, ambiguous
   scopes and dependent verification retain the normal dependency barrier.
 
-## Recovery and compatibility
+### Read-evidence sources beyond read_file (tl2250, 2026-12-15)
+
+Three more paths file line-hash read evidence, each bound to the post-write
+snapshot, so an outside change still raises `WRITE_EVIDENCE_STALE` — the
+relaxation only removes forced re-reads, never the content-change check:
+
+- **Edit read-back (task 603 + tl2250)**: `edit_file`/`multi_edit` matched
+  `old_string` against the whole file, so the observation records the whole
+  post-write content (the rendered block stays the ±20-line window). The next
+  same-file edit needs no re-read; files past 32000 lines fall back to the
+  window authorization.
+- **Conservative bash backfill (tl2250)**: `cat`, `head`, `tail`,
+  `sed -n N,Mp`, and `grep` (exit 0 only, whole file) file their window when
+  they run as one static, untruncated command. Pipes, redirections, multiple
+  files, variable or glob arguments, `head -c`, `tail -n +N`, `sed -i`,
+  background/timeout-migrated runs never backfill. A refusal costs one
+  read_file; it creates no risk.
+- **write_file read-back (tl2250)**: after a successful write the whole
+  authored content is filed — the model just wrote every line.
+
+**The write authorization face does not widen (#9994/#9995)**: bash backfills
+and edit read-backs are marked `WindowOnly` and authorize ranged edit
+declarations only. A full-file replacement (write_file over an existing file)
+still requires a complete read or evidence the model authored itself. Stale
+detection does not regress on any path.
 
 Diagnostics use `READ_PARTIAL`, `READ_CURSOR_INVALID`, `READ_SOURCE_CHANGED`,
 `READ_HARD_STOP`, `WRITE_EVIDENCE_MISSING`, `WRITE_EVIDENCE_STALE`,
