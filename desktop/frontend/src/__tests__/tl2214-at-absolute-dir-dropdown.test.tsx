@@ -151,14 +151,15 @@ Object.defineProperty(window, "matchMedia", {
 });
 
 type TestWindow = Window & typeof globalThis & {
-  go?: unknown;
   HTMLTextAreaElement: typeof HTMLTextAreaElement;
   InputEvent: typeof InputEvent;
   KeyboardEvent: typeof KeyboardEvent;
 };
 const win = dom.window as unknown as TestWindow;
 
-// Backend stubs: record what the @ flow asks for, answer by directory.
+// Backend stubs: record what the @ flow asks for, answer by directory. Installed
+// through defineProperty: the Wails global typing declares window.go as the full
+// binding surface, and this suite only needs the two @ methods.
 const listCalls: { tabId: string; rel: string }[] = [];
 const searchCalls: { tabId: string; query: string }[] = [];
 const DRIVE_ROOT: DirEntry[] = [
@@ -168,27 +169,31 @@ const DRIVE_ROOT: DirEntry[] = [
 const SUBDIR: DirEntry[] = [
   { name: "demo.ts", isDir: false, path: "D:\\1.workspace\\demo.ts", displayPath: "D:\\1.workspace\\demo.ts" },
 ];
-win.go = {
-  main: {
-    App: {
-      Commands: async () => [],
-      Models: async () => [],
-      ModelsForTab: async () => [],
-      SlashArgs: async () => ({ items: [], from: 0 }),
-      ListDirForTab: async (tabId: string, rel: string): Promise<DirEntry[]> => {
-        listCalls.push({ tabId, rel });
-        if (rel === "D:\\") return DRIVE_ROOT;
-        if (rel === "D:\\1.workspace\\") return SUBDIR;
-        return [];
-      },
-      SearchFileRefsForTab: async (tabId: string, query: string): Promise<DirEntry[]> => {
-        searchCalls.push({ tabId, query });
-        if (query === "foo") return [{ name: "foobar.txt", isDir: false }];
-        return [];
+Object.defineProperty(win, "go", {
+  configurable: true,
+  writable: true,
+  value: {
+    main: {
+      App: {
+        Commands: async () => [],
+        Models: async () => [],
+        ModelsForTab: async () => [],
+        SlashArgs: async () => ({ items: [], from: 0 }),
+        ListDirForTab: async (tabId: string, rel: string): Promise<DirEntry[]> => {
+          listCalls.push({ tabId, rel });
+          if (rel === "D:\\") return DRIVE_ROOT;
+          if (rel === "D:\\1.workspace\\") return SUBDIR;
+          return [];
+        },
+        SearchFileRefsForTab: async (tabId: string, query: string): Promise<DirEntry[]> => {
+          searchCalls.push({ tabId, query });
+          if (query === "foo") return [{ name: "foobar.txt", isDir: false }];
+          return [];
+        },
       },
     },
   },
-};
+});
 
 function listRels(): string {
   return listCalls.map((call) => call.rel).join("|");
@@ -266,14 +271,16 @@ async function main() {
     tabId: "tab-a",
     modelLabel: "reasonix",
     onSend: () => {},
-    onCancel: () => undefined,
+    onCancel: async () => ({ discardedItemIds: [] }),
     onCycleMode: () => {},
     onSetMode: () => {},
     onSetCollaborationMode: () => {},
     onSetToolApprovalMode: () => {},
     onToggleYoloApprovalMode: () => {},
     onClearGoal: () => {},
-    onSwitchModel: () => {},
+    onPauseGoal: () => {},
+    onResumeGoal: () => {},
+    onSwitchModel: async () => true,
     onSetEffort: () => {},
     ready: true,
   };
