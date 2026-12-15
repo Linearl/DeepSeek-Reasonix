@@ -226,6 +226,20 @@ func (a *Agent) emitCompactionAborted(trigger string) {
 	a.svc.sink.Emit(event.Event{Kind: event.CompactionDone, Compaction: event.Compaction{Trigger: trigger, Pass: int(a.sess.compactionSessionPass.Load()), Outcome: "aborted"}})
 }
 
+// emitCompactionAbortedReason is emitCompactionAborted with a display-safe
+// reason riding the Done (tl2216 R2 A, Go half). The frontend withdraws the
+// pending candidate preview either way (the aborted outcome drops the card),
+// but a pass that BURNED its summary request must not vanish without a trace —
+// the reason surfaces through the same closed-class + verbatim-fallback
+// contract the failed outcome uses (compactionFailureReason), so the frontend
+// can log/notice it and the user can tell why the token reading never moved.
+func (a *Agent) emitCompactionAbortedReason(trigger string, err error) {
+	a.svc.sink.Emit(event.Event{Kind: event.CompactionDone, Compaction: event.Compaction{
+		Trigger: trigger, Pass: int(a.sess.compactionSessionPass.Load()), Outcome: "aborted",
+		Reason: compactionFailureReason(err),
+	}})
+}
+
 // emitCompactionFailed closes a failed pass with a visible outcome (任务 867):
 // the failure used to be slog-only and the frontend read the summary-less Done
 // as an abort, erasing the pending card while the watermark kept climbing.

@@ -120,7 +120,13 @@ func (a *Agent) commitAndAnnounceFoldInstall(in foldProjectionInstall) (Compacti
 	tele.UserTurnsKept, tele.UserTurnsDropped = in.retention.Kept, in.retention.Dropped
 	projMsgs, spliced, projTokens, err := a.preparePinnedCheckpointCandidate(in.trigger, projMsgs, in.canonical, in.covered, in.sourceTokens, &tele)
 	if err != nil {
-		a.emitCompactionAborted(in.trigger)
+		// tl2216 R2 A（Go 半）：烧了摘要请求的拒绝不能静默摘卡——aborted Done
+		// 携带可显示 reason（前端把候选预览撤回的同时留下失败痕迹），并计入
+		// failureStreak（与烧了请求的 failed 同责，tl1669 熔断的计数语义）。
+		// 确定性拒绝（no-reduction）由错误链哨兵承载：冷缓存循环据此 park 而
+		// 非（tl2216 R2 B-2）每 tick 重试。
+		a.sess.compaction.failureStreak.Add(1)
+		a.emitCompactionAbortedReason(in.trigger, err)
 		return CompactionNoop, err
 	}
 	viewOutputHash := providerVisibleFingerprint(modelInputMessages(spliced))

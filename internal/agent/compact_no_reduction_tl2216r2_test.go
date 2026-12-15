@@ -10,6 +10,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -74,7 +75,17 @@ func TestNoViableFoldDeclinedBeforeSummarySpend(t *testing.T) {
 	})
 
 	if err := a.CompactNowWithTrigger(context.Background(), "", CompactionTriggerColdCache); err != nil {
-		t.Fatalf("cold-cache pass on a no-viable fold = %v, want a silent decline", err)
+		// The ContextManager folds "declined with nothing installed" into the
+		// ErrNoFoldableRegion face (the view is still above the threshold) —
+		// the cold-cache loop parks on exactly that class (task 424), so the
+		// decline re-arms only on new activity. What must NOT happen: a
+		// doomed summary spend dressed up as a checkpoint rejection.
+		if strings.Contains(err.Error(), "candidate would not reduce tokens") {
+			t.Fatalf("no-viable fold surfaced as a checkpoint rejection = %v; the pre-spend gate must absorb it", err)
+		}
+		if !errors.Is(err, ErrNoFoldableRegion) {
+			t.Fatalf("no-viable fold = %v, want the no-foldable-region face the cold-cache loop parks on", err)
+		}
 	}
 	if len(prov.got) != 0 {
 		t.Fatalf("summary request was dispatched for a fold (%d tokens) below the output budget (%d) — the doomed spend still happened; want zero provider requests", foldTokens, budget)

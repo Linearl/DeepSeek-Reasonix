@@ -102,6 +102,20 @@ func IsManualClassTrigger(t string) bool {
 	return false
 }
 
+// userExplicitManualTrigger reports whether t is a USER-driven manual entry
+// (manual/ui/slash/serve). These bypass the tl2216 R2 no-viable-fold gate —
+// the user's explicit verdict wins over the economics — while keeping every
+// other manual-class semantic. cold_cache and cold_batch are SYSTEM-triggered
+// passes riding the manual fold semantics; they do NOT bypass the gate (the
+// 20261215 retry storm rode cold_cache).
+func userExplicitManualTrigger(t string) bool {
+	switch t {
+	case CompactionTriggerManual, CompactionTriggerUI, CompactionTriggerSlash, CompactionTriggerServe:
+		return true
+	}
+	return false
+}
+
 // Compaction mode labels.
 const (
 	CompactionModeNative     = "native"
