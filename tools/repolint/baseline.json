@@ -5,13 +5,13 @@
     "complexity": 2757,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 21363,
-    "file-size": 186978,
+    "essay": 21350,
+    "file-size": 186894,
     "function-size": 19447,
     "layering": 2,
     "marker": 0,
     "narrative": 181,
-    "struct-state": 230,
+    "struct-state": 229,
     "test-file-size": 59846
   },
   "files": {
@@ -519,10 +519,10 @@
       "file-size": 557
     },
     "desktop/frontend/src/components/RecoveryCopiesSection.tsx": {
-      "file-size": 4011
+      "file-size": 4027
     },
     "desktop/frontend/src/components/RemotePanel.tsx": {
-      "file-size": 240
+      "file-size": 224
     },
     "desktop/frontend/src/components/RichComposerInput.tsx": {
       "file-size": 144
@@ -907,14 +907,11 @@
       "essay": 3
     },
     "desktop/internal/desktop/remote/manager.go": {
-      "essay": 10,
-      "file-size": 660
+      "essay": 4,
+      "file-size": 646
     },
     "desktop/internal/desktop/remote/manager_tl2188r5_test.go": {
       "essay": 1
-    },
-    "desktop/internal/desktop/remote/manager_tl2188r6_test.go": {
-      "essay": 12
     },
     "desktop/internal/desktop/remote/markdown_image.go": {
       "complexity": 12,
@@ -6072,10 +6069,9 @@
       "essay": 3
     },
     "internal/remote/client.go": {
-      "essay": 74,
-      "file-size": 581,
-      "function-size": 28,
-      "struct-state": 1
+      "essay": 68,
+      "file-size": 511,
+      "function-size": 28
     },
     "internal/remote/client_log_tl2167_test.go": {
       "essay": 2
@@ -6095,8 +6091,8 @@
     "internal/remote/client_tl2188r5_test.go": {
       "essay": 10
     },
-    "internal/remote/client_tl2188r6_test.go": {
-      "essay": 21
+    "internal/remote/client_tl2188r7_test.go": {
+      "essay": 32
     },
     "internal/remote/dial.go": {
       "essay": 1
