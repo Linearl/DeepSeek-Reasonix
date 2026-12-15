@@ -12538,6 +12538,13 @@ button.statusbar__mcp:focus-visible {
 .modal {
   width: 100%;
   max-width: 440px;
+  /* tl2248 弹窗限高统一契约（抄仓内已验证形态：.rc-modal 88vh / .lab-pick-dialog
+     80vh / .taskmonitor-popover 容器限高+body 内滚）：基类补 max-height + 纵向
+     滚动兜底——内容不超高时零视觉变化（max-height 不触发），超高时弹窗整体
+     可滚保证底部按钮可达。自身已有限高的家族（.rc-modal 88vh / .lab-pick-dialog
+     80vh / .fork-features-dialog 88vh）按源序后者覆盖，不受影响。 */
+  max-height: 85vh;
+  overflow-y: auto;
   background: var(--bg-elev);
   border: 1px solid var(--border);
   border-radius: 12px; /* 833-radius-wl:large */
@@ -12580,18 +12587,31 @@ button.statusbar__mcp:focus-visible {
   --wails-draggable: no-drag;
   z-index: var(--z-popover-elevated);
 }
+/* tl2248：确认弹窗三段式（title/message/actions）——配合 .modal 基类的
+   max-height，把滚动收进 message 区、actions 钉死在弹窗底部：批量操作确认
+   （合并回主线/清理/删除/合成，列表行数随勾选数线性增长）内容再长，
+   确认/取消按钮也全程可见可点。此前限高只挂在 --wide 变体（44088 带），
+   非 wide 的批量列表弹窗内容超高即整体溢出视口、按钮被推出屏幕（用户
+   20261215 截图实证：37 会话批量合并确认，标题截顶、按钮出屏）。 */
 .reasonix-confirm-dialog {
+  display: flex;
+  flex-direction: column;
   max-width: 420px;
   color: var(--fg);
 }
-.reasonix-confirm-dialog__title { margin-bottom: 8px; }
+.reasonix-confirm-dialog__title { margin-bottom: 8px; flex-shrink: 0; }
 .reasonix-confirm-dialog__message {
   margin-bottom: 18px;
   color: var(--fg-dim);
   font-size: var(--font-control);
   line-height: 1.55;
   white-space: pre-wrap;
+  min-height: 0;
+  overflow-y: auto;
+  /* 嵌套滚动（弹窗叠在主弹窗上）防滚轮穿透到底层列表。 */
+  overscroll-behavior: contain;
 }
+.reasonix-confirm-dialog__actions { flex-shrink: 0; }
 .reasonix-confirm-dialog__actions .btn { min-width: 84px; }
 .reasonix-confirm-dialog__actions .btn--danger { font-weight: 600; }
 /* Task 892-B ④: the dissolve proposal lists its consequences as paragraphs and
@@ -43355,6 +43375,10 @@ button.statusbar__mcp:focus-visible {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
+  /* tl2248：操作条禁收缩——88vh 约束下内容区（__body flex:1 min-height:0）
+     负责收缩内滚，底部操作条（已选 N/合并回主线/检查健康/修复…）钉死
+     沉底全程可点，不随内容挤压换行塌陷。 */
+  flex-shrink: 0;
   gap: 10px;
   padding: 12px 22px;
   border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent);
@@ -43392,6 +43416,12 @@ button.statusbar__mcp:focus-visible {
   z-index: var(--z-popover);
   width: 430px;
   max-width: 70vw;
+  /* tl2248：「更多▾」浮层限高+内滚（抄 .mcp-advice-popover 契约：上限+auto）——
+     修复记录列表超长时浮层从底栏向上弹，无上限即顶出视口（任务书现场
+     「查看更多浮层列表无上限超长」）。 */
+  max-height: min(60vh, 480px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--bg-elev);
   border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
   border-radius: var(--radius-md, 10px);
