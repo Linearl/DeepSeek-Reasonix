@@ -142,6 +142,68 @@ await act(async () => {
 eq(jumps.at(-1)?.turn, unloadedTurn, "a long aggregated rail still targets the exact unloaded question");
 eq(jumps.at(-1)?.loaded, false, "an unloaded aggregate target keeps the lazy-load contract");
 
+// ── tl2251: the hover preview renders the agent-side response segment.
+// 破坏即红：带 response 的锚点 hover 后卡片 DOM 必含回复段；无回复/空白
+// 回复的锚点不渲染空段。
+const questionsWithResponse: QuestionAnchor[] = [
+  { id: "r1", text: "第一问怎么处理", turn: 0, loaded: true, response: "第一问的回复正文" },
+  { id: "r2", text: "第二问没有回复", turn: 1, loaded: true },
+  { id: "r3", text: "第三问只有空白回复", turn: 2, loaded: true, response: "   \n  " },
+];
+await act(async () => {
+  root.render(
+    <LocaleProvider>
+      <ControlledJumpBar key="response" loadedQuestions={questionsWithResponse} totalQuestions={3} />
+    </LocaleProvider>,
+  );
+  await flushTimers();
+});
+bar = document.querySelector(".jump-bar") as HTMLElement;
+rail = document.querySelector(".jump-scroll") as HTMLElement;
+bar.getBoundingClientRect = () => rect(0, 240, 56);
+rail.getBoundingClientRect = () => rect(0, 240, 32);
+
+await act(async () => {
+  // Turn 0 的中心：(0 + 0.5) / 3 × 240 = 40。
+  rail.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientY: 40 }));
+  await flushTimers();
+});
+eq(document.querySelector(".jump-preview-response")?.textContent, "第一问的回复正文", "a non-empty response renders the agent-side segment");
+
+await act(async () => {
+  rail.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientY: 120 }));
+  await flushTimers();
+});
+eq(document.querySelector(".jump-preview-response"), null, "a response-less turn renders no empty response segment");
+
+await act(async () => {
+  rail.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientY: 200 }));
+  await flushTimers();
+});
+eq(document.querySelector(".jump-preview-response"), null, "a whitespace-only response renders no response segment");
+eq(Boolean(document.querySelector(".jump-preview")), true, "a whitespace-only response still shows the question-side card");
+
+// 未加载聚合轮次：placeholder 卡沿用，不带回复段，不崩。
+await act(async () => {
+  root.render(
+    <LocaleProvider>
+      <ControlledJumpBar key="placeholder-response" loadedQuestions={[questionsWithResponse[0]]} totalQuestions={50} />
+    </LocaleProvider>,
+  );
+  await flushTimers();
+});
+bar = document.querySelector(".jump-bar") as HTMLElement;
+rail = document.querySelector(".jump-scroll") as HTMLElement;
+bar.getBoundingClientRect = () => rect(0, 240, 56);
+rail.getBoundingClientRect = () => rect(0, 240, 32);
+await act(async () => {
+  // Turn 30 的中心：(30 + 0.5) / 50 × 240 = 146.4。
+  rail.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientY: 146.4 }));
+  await flushTimers();
+});
+eq(document.querySelector(".jump-preview")?.getAttribute("data-placeholder"), "true", "an unloaded turn still shows the placeholder card");
+eq(document.querySelector(".jump-preview-response"), null, "the placeholder card carries no response segment");
+
 await act(async () => root.unmount());
 dom.window.close();
 

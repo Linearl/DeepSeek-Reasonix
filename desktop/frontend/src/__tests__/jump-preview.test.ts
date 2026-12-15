@@ -9,6 +9,7 @@ import {
   JUMP_PREVIEW_MAX_BODY_LINES,
   JUMP_PREVIEW_MAX_BODY_LINE_CHARS,
   JUMP_PREVIEW_MAX_TOOLS,
+  JUMP_PREVIEW_RESPONSE_MAX_CHARS,
   jumpPreviewPlacement,
   normalizeJumpPreviewTools,
   splitLeadSentence,
@@ -135,6 +136,30 @@ console.log("\njump preview content");
   const empty = buildJumpPreviewContent({ text: "" });
   eq(empty.title, "", "empty text yields an empty title");
   eq(empty.bodyLines, [], "empty text yields no body");
+}
+
+// ── tl2251：agent 回复段（response 非空即渲染，空=无段）──────
+{
+  const content = buildJumpPreviewContent({ text: "怎么开滚合窗口", response: "滚合窗口在任务栏右侧" });
+  eq(content.response, "滚合窗口在任务栏右侧", "a non-empty response survives the builder verbatim");
+}
+{
+  const noResponse = buildJumpPreviewContent({ text: "只有提问" });
+  eq(noResponse.response, "", "an absent response yields an empty segment");
+  const blankResponse = buildJumpPreviewContent({ text: "提问", response: "   " });
+  eq(blankResponse.response, "", "a whitespace-only response collapses to no segment");
+}
+{
+  const messy = buildJumpPreviewContent({ text: "提问", response: "  第一行\n\n第二行带   空格  " });
+  eq(messy.response, "第一行 第二行带 空格", "the response is whitespace-compacted into one line");
+}
+{
+  const long = buildJumpPreviewContent({ text: "提问", response: "字".repeat(500) });
+  eq(long.response.length, JUMP_PREVIEW_RESPONSE_MAX_CHARS, "the response is length-capped");
+}
+{
+  const placeholder = buildJumpPreviewContent({ text: "Question 3 (click to load)", loaded: false, response: "不该出现" });
+  eq(placeholder.response, "", "a placeholder never carries a response segment");
 }
 
 console.log("\njump preview placement");
