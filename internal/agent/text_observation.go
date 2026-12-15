@@ -99,16 +99,26 @@ func (a *Agent) recordAnchorSafetyAudit(ctx context.Context, call provider.ToolC
 		if o.Sequence <= writeSequence {
 			continue
 		}
-		if o.Sequence > boundary {
-			audit.SameBatchReadRejected = true
-			continue
-		}
 		// tl2250: only host-tokened reads (read_file) feed this audit. The
 		// write_file read-back, edit read-backs, and bash backfills carry no
 		// source token; letting them stand in as the "latest read" would relax
 		// the anchor deletion's fresh-read gate (staleAnchorEditBlock acts on
 		// shadowAllowed) — a write-authorization face tl2250 must not widen.
+		// tl2250r2 返修: the skip covers the SAME-BATCH classification too. A
+		// token-less read-back observed inside the frozen batch is NOT "a read
+		// the model has not seen yet" — it is the write's own echo, and the
+		// model authored that content. Counting it in SameBatchReadRejected
+		// flipped the no-eligible-read block (write → delete → same-batch
+		// read-back only) into same_batch_read_rejected, which both broke the
+		// TestAnchorSafetyGateBlockedThenUnlockedByPromptRead contract and
+		// misreports the telemetry (the model needs a fresh read, not a look at
+		// its own write receipt). Filtering FIRST also keeps the gate strictly
+		// TIGHTER: the eligible-read candidate set only shrinks.
 		if o.Token == "" {
+			continue
+		}
+		if o.Sequence > boundary {
+			audit.SameBatchReadRejected = true
 			continue
 		}
 		if latest == nil || o.Sequence > latest.Sequence {
