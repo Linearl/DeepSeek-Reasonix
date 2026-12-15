@@ -5,7 +5,7 @@
     "complexity": 2757,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 21390,
+    "essay": 21391,
     "file-size": 186981,
     "function-size": 19480,
     "layering": 2,
@@ -1687,7 +1687,7 @@
       "essay": 9
     },
     "desktop/servepool_host_test.go": {
-      "essay": 1
+      "essay": 2
     },
     "desktop/servepool_host_tl2212_test.go": {
       "essay": 2
