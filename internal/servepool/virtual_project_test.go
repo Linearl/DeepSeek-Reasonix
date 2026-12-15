@@ -101,10 +101,12 @@ func TestVirtualProjectManifestAndSessions(t *testing.T) {
 		t.Fatalf("unexpected sessions payload: %s", body)
 	}
 
-	// Other virtual paths answer 501 so clients degrade gracefully.
+	// tl2244: /p/<id>/status is now a supported inline endpoint (session-detail
+	// expansion); the default view answers 200. Unknown tails keep the 501
+	// degrade contract (gateway_virtual_endpoints_tl2244_test.go).
 	resp, _ = get("/p/global/status")
-	if resp.StatusCode != http.StatusNotImplemented {
-		t.Fatalf("virtual status status = %d, want 501", resp.StatusCode)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("virtual status status = %d, want 200", resp.StatusCode)
 	}
 }
 
@@ -345,7 +347,8 @@ func TestVirtualProjectSessionsWiredToWorkspaceDir(t *testing.T) {
 		t.Fatalf("wired sessions missing expected names: %s", raw)
 	}
 
-	// Other virtual paths still answer 501 (acceptance: 501 semantics intact).
+	// tl2244: /status stays 200 on a fully wired source too (session-detail
+	// expansion); the unknown-tail 501 contract is guarded separately.
 	req2, _ := http.NewRequest(http.MethodGet, ts.URL+"/p/global/status", nil)
 	req2.Header.Set("Authorization", "Bearer secret")
 	resp2, err := http.DefaultClient.Do(req2)
@@ -353,7 +356,7 @@ func TestVirtualProjectSessionsWiredToWorkspaceDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer resp2.Body.Close()
-	if resp2.StatusCode != http.StatusNotImplemented {
-		t.Fatalf("virtual status after wiring = %d, want 501", resp2.StatusCode)
+	if resp2.StatusCode != http.StatusOK {
+		t.Fatalf("virtual status after wiring = %d, want 200", resp2.StatusCode)
 	}
 }
