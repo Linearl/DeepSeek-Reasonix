@@ -149,6 +149,10 @@ func (w writeFile) Execute(ctx context.Context, args json.RawMessage) (string, e
 			if w.receipt != nil {
 				w.receipt(p.Path, rerr == nil, []byte(src.content))
 			}
+			// tl2250: the model authored the whole content — file it as fresh
+			// read evidence for the new version, so the next same-file edit
+			// (or overwrite) passes the gate without a re-read_file.
+			collectWholeFileReadBack(ctx, p.Path, p.Content, src.postWriteSnapshot(p.Path, p.Content))
 			return fmt.Sprintf("wrote %d bytes to %s", len(p.Content), p.Path), nil
 		}
 		if tool.HasWriteIntentHook(ctx) {
@@ -177,6 +181,9 @@ func (w writeFile) Execute(ctx context.Context, args json.RawMessage) (string, e
 	if w.receipt != nil {
 		w.receipt(p.Path, hadPrior, prior)
 	}
+	// tl2250: same filing as the overlay route — the model authored the whole
+	// content, so the new version is fresh read evidence for the next edit.
+	collectWholeFileReadBack(ctx, p.Path, p.Content, src.postWriteSnapshot(p.Path, p.Content))
 	return fmt.Sprintf("wrote %d bytes to %s", len(p.Content), p.Path), nil
 }
 

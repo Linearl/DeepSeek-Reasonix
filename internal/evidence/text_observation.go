@@ -24,6 +24,12 @@ type TextObservation struct {
 	// Absent is a confirmed reader result, never an inference from an error
 	// message or directory listing. It retires obsolete operations only.
 	Absent bool
+	// WindowOnly marks a tl2250 bash backfill or edit read-back observation:
+	// its hashes authorize ranged edit declarations only. A whole-file writer
+	// (write_file over an existing file) keeps its own stricter bar — a bash
+	// cat or an edit's read-back never puts the model in the "has seen every
+	// line" position a full replace requires (#9994/#9995).
+	WindowOnly bool
 }
 
 // SourceToken returns the windows a host-issued source handle covers. An

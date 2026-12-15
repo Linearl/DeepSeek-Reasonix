@@ -53,6 +53,7 @@ func (a *Agent) recordModelTextObservation(observed tool.ModelTextObservation, c
 		Snapshot:   observed.Snapshot,
 		LineHashes: observed.LineHashes,
 		Token:      a.task.ledger.ReceiptIDForCall(callID),
+		WindowOnly: observed.WindowOnly,
 	})
 }
 

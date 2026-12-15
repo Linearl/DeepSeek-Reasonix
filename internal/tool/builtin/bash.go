@@ -259,6 +259,11 @@ func (b bash) ExecuteDetailed(ctx context.Context, args json.RawMessage) (tool.D
 			out = appendSessionDataHint(out, b.guard.CommandHint(b.workDir, p.Command))
 			applyTerminalResult(ex, termErr)
 			ex.DurationMs = time.Since(start).Milliseconds()
+			// tl2250: a completed, untruncated read from the safe list files
+			// read evidence; everything else stays closed (bash_readback.go).
+			if termErr == nil {
+				backfillBashReadEvidence(ctx, p.Command, b.workDir, out)
+			}
 			return tool.DetailedResult{Output: out, Execution: ex}, termErr
 		}
 	}
@@ -317,6 +322,12 @@ func (b bash) ExecuteDetailed(ctx context.Context, args json.RawMessage) (tool.D
 	out, runEx, err := b.runForegroundLifecycle(ctx, p, sh, argv, wrapped, cmdEnv)
 	mergeRunInto(ex, runEx)
 	ex.DurationMs = time.Since(start).Milliseconds()
+	// tl2250: same conservative backfill on the plain foreground route. A
+	// timeout-migrated command reports ShellStateBackgroundStarted — not a
+	// completed read — and files nothing.
+	if err == nil && ex.State == tool.ShellStateCompleted {
+		backfillBashReadEvidence(ctx, p.Command, b.workDir, out)
+	}
 	return tool.DetailedResult{
 		Output:    b.appendWriteHints(ctx, out, err, p, wrapped),
 		Execution: ex,

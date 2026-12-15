@@ -184,6 +184,14 @@ func (a *Agent) outstandingReadEvidence(_ context.Context, boundary uint64) []st
 			continue
 		}
 		observations := a.eligibleObservations(r.Target.Path, boundary)
+		if r.Target.WholeFile {
+			// tl2250: WindowOnly evidence never lifts a frozen whole-file
+			// rejection — otherwise the operation would unfreeze only to be
+			// rejected again at the execution gate.
+			observations = slices.DeleteFunc(observations, func(o evidence.TextObservation) bool {
+				return o.WindowOnly
+			})
+		}
 		for _, o := range observations {
 			if o.Sequence <= r.Boundary {
 				continue

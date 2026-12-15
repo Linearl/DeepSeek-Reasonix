@@ -105,15 +105,23 @@ func (a *Agent) storeBatchToolResult(ctx context.Context, call provider.ToolCall
 		// write, and past this batch's frozen boundary: the model can cite it
 		// from the next provider round on, never inside the batch that
 		// produced it.
-		if obs := o.readBackObs; obs != nil && obs.Path != "" && len(obs.LineHashes) > 0 && a.task.ledger != nil {
-			window := tool.ReadWindow{StartLine: obs.StartLine, Lines: make([]string, len(obs.LineHashes))}
-			a.recordModelTextObservation(tool.ModelTextObservation{
-				Path:       obs.Path,
-				StartLine:  obs.StartLine,
-				LineHashes: obs.LineHashes,
-				Version:    tool.WindowDigest(obs.Path, window),
-				Snapshot:   obs.Snapshot,
-			}, call.ID)
+		//
+		// tl2250: a bash backfill additionally requires that the model actually
+		// saw the whole stdout — when the result was truncated on its way to
+		// the history, the "read" proves nothing and files nothing.
+		if obs := o.readBackObs; obs != nil && obs.Path != "" && a.task.ledger != nil && !(call.Name == "bash" && o.truncated) {
+			start, hashes, has := obs.EvidenceWindow()
+			if has {
+				window := tool.ReadWindow{StartLine: start, Lines: make([]string, len(hashes))}
+				a.recordModelTextObservation(tool.ModelTextObservation{
+					Path:       obs.Path,
+					StartLine:  start,
+					LineHashes: hashes,
+					Version:    tool.WindowDigest(obs.Path, window),
+					Snapshot:   obs.Snapshot,
+					WindowOnly: obs.WindowOnly,
+				}, call.ID)
+			}
 		}
 	}
 	state := outcomeRunState(o)

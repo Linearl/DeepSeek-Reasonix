@@ -780,9 +780,11 @@ func (a *Agent) finishToolExecution(ctx context.Context, plan *toolCallPlan) too
 	// Task 603: only a completed call can carry a read-back — the tool files
 	// its window after its write succeeded, so an error return never reaches
 	// here and a failed write never becomes read evidence.
-	if sink := plan.readBackSink; sink != nil && sink.Path != "" && len(sink.LineHashes) > 0 {
-		observed := *sink
-		out.readBackObs = &observed
+	if sink := plan.readBackSink; sink != nil && sink.Path != "" {
+		if _, _, has := sink.EvidenceWindow(); has {
+			observed := *sink
+			out.readBackObs = &observed
+		}
 	}
 	if original != "" {
 		out.rawOutput = original
