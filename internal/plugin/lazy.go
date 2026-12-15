@@ -80,6 +80,11 @@ type lazySpawn struct {
 	// same names as the real tools, so reg.Add overwrites in place and no
 	// prefix removal is needed.
 	removePrefix string
+	// tl2246 (issue #123): background reconnect after a failed first connect.
+	// retryActive guards one loop at a time; retryDelays is the backoff
+	// sequence (tests inject a short copy).
+	retryActive bool
+	retryDelays []time.Duration
 }
 
 // beginInFlight transitions idle → inFlight and creates the waiter channel.
@@ -419,11 +424,12 @@ func LazyToolset(spec Spec, cs *CachedSchema, host *Host, reg *tool.Registry, se
 	spec = ResolveStoredAuthorization(sessionCtx, spec)
 	spawnCtx, cancel := context.WithCancel(sessionCtx)
 	shared := &lazySpawn{
-		spec:       spec,
-		host:       host,
-		reg:        reg,
-		ctx:        spawnCtx,
-		waitBudget: defaultStartTimeout,
+		spec:        spec,
+		host:        host,
+		reg:         reg,
+		ctx:         spawnCtx,
+		waitBudget:  defaultStartTimeout,
+		retryDelays: append([]time.Duration(nil), defaultSessionReconnectDelays...),
 	}
 	shared.generation = host.registerDeferredCancel(spec.Name, cancel)
 
