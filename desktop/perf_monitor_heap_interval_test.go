@@ -25,14 +25,14 @@ func TestPerfMonitorSettingsHeapInterval(t *testing.T) {
 	} {
 		cfg := &config.Config{}
 		cfg.Agent.PerfMonitorHeapIntervalSeconds = tc.val
-		_, _, got, _ := perfMonitorSettings(cfg)
+		_, _, got, _, _ := perfMonitorSettings(cfg)
 		if got != tc.want {
 			t.Fatalf("%s: heap interval = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 
 	// nil config (caller without a loaded config) must keep the default too.
-	if _, _, got, _ := perfMonitorSettings(nil); got != 60*time.Second {
+	if _, _, got, _, _ := perfMonitorSettings(nil); got != 60*time.Second {
 		t.Fatalf("nil config heap interval = %v, want 60s", got)
 	}
 }
@@ -44,7 +44,7 @@ func TestPerfMonitorSettingsHeapInterval(t *testing.T) {
 // zero dumps here).
 func TestPerfMonitorHeapIntervalDrivesDumps(t *testing.T) {
 	perfDir := filepath.Join(t.TempDir(), "perf")
-	monitor := newPerfMonitor(nil, perfDir, time.Hour, time.Hour, 1100*time.Millisecond, nil)
+	monitor := newPerfMonitor(nil, perfDir, time.Hour, time.Hour, 1100*time.Millisecond, 0, nil)
 	monitor.Start()
 	time.Sleep(2400 * time.Millisecond)
 	monitor.Stop()

@@ -60,11 +60,11 @@ func TestHeapHighCapturesWhenThresholdCrossed(t *testing.T) {
 	}
 }
 
-// 验收 ①（后半）：heap-high 快照不进 60s 定时池的 3 份滚动——多轮定时落盘
-// 之后高峰快照仍在，定时池收敛到 3 份。
+// 验收 ①（后半）：heap-high 快照不进 60s 定时池的滚动——多轮定时落盘之后
+// 高峰快照仍在，定时池收敛到滚留配置值（tl2164：显式设 4 份钉住配置生效）。
 func TestHeapHighSnapshotSurvivesPeriodicRolling(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "perf")
-	monitor := &perfMonitor{dir: dir, heapHighEnabled: true, heapHighThresholdMB: 6144}
+	monitor := &perfMonitor{dir: dir, heapHighEnabled: true, heapHighThresholdMB: 6144, heapKept: 4}
 
 	monitor.maybeCaptureHeapHigh(perfSample{WorkingSetMB: 7000},
 		time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC))
@@ -78,8 +78,8 @@ func TestHeapHighSnapshotSurvivesPeriodicRolling(t *testing.T) {
 			t.Fatalf("periodic heap dump %d failed", i)
 		}
 	}
-	if got := len(periodicHeapFiles(t, dir)); got != perfMonitorHeapKept {
-		t.Fatalf("periodic pool = %d files, want %d (rolling 3)", got, perfMonitorHeapKept)
+	if got := len(periodicHeapFiles(t, dir)); got != 4 {
+		t.Fatalf("periodic pool = %d files, want %d (rolling kept=4 from tl2164)", got, 4)
 	}
 	if got := len(heapHighFiles(t, dir)); got != 1 {
 		t.Fatalf("heap-high snapshot was rotated away by the periodic pool: %d left", got)
