@@ -16,12 +16,29 @@
 //
 // 测试注入缝：bindings 缺省走真实 bridge；harness 传 fixture（ResourcePanel
 // load / CollabHub inboxBindings 同款先例）。
+//
+// tl2160 批2 增量（写通道 UI 三件 + 观察期 + 快捷键）：
+//   第10项 新建任务 — toolbar「新建」→ 表单弹层（title/domain/prio 必填 +
+//   body 可选）→ AddTasklistTask（tl.py add 通道，编号自增单点在 tl.py）；
+//   成功后关表单重拉列表并打开新件详情（num>0 时）。
+//   第11项 导出 — 筛选栏「导出」→ csv/md 菜单（AnchoredPopover）；数据
+//   面循环 offset 拉当前筛选全量命中（不依赖已加载页，验收行数=命中数）。
+//   第12项 watching 观察期 — 行内 note 解析「观察期 YYYYMMDD→YYYYMMDD」
+//   （parseTasklistWatchPeriod），显示起算日/进度；满 14 天提示可升
+//   verified；解析失败零渲染零报错。
+//   第13项 快捷键 — `/`（焦点不在输入控件）聚焦搜索框；Esc 关面板（既有，
+//   下拉/弹窗开着时让路）。
+//   第14项 下拉内联编辑 — 状态/优先级单元格点击弹 AnchoredPopover 菜单
+//   （Excel 式）；选择即保存：getTaskDetail 取护栏2 哈希 → saveTask 同源
+//   通道（Go diff → tl.py set/edit）；失败（含 conflict）行值不变。
+//   护栏1：probe 不可用 → 新建/态迁/内联编辑入口全部置灰只读降级。
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Activity, ExternalLink, RefreshCw, RotateCcw, Settings2, X } from "lucide-react";
+import { Activity, Download, ExternalLink, Plus, RefreshCw, RotateCcw, Settings2, X } from "lucide-react";
 import { createSafeMeasureElement, createSafeObserveElementRect } from "../lib/virtualViewport";
 import { Tooltip } from "./Tooltip";
+import { AnchoredPopover } from "./AnchoredPopover";
 import {
   app,
   type TasklistBoardOpenResult,
@@ -29,6 +46,7 @@ import {
   type TasklistOverview,
   type TasklistQueryFilters,
   type TasklistQueryResult,
+  type TasklistTaskAddRequest,
   type TasklistTaskRow,
   type TasklistWriteProbe,
 } from "../lib/bridge";
@@ -57,6 +75,14 @@ import { SEARCH_HISTORY_TASKLIST_STORAGE_KEY } from "../lib/searchHistory";
 import { useSearchHistoryField } from "../lib/useSearchHistoryField";
 import { SearchHistoryMenu } from "./SearchHistoryMenu";
 import { TASKLIST_STATUS_KEYS, tasklistStatusLabel } from "../lib/tasklistStatus";
+import { parseTasklistWatchPeriod } from "../lib/tasklistWatchPeriod";
+import {
+  buildTasklistCsvText,
+  buildTasklistMdText,
+  downloadTasklistExport,
+  tasklistExportFileName,
+  type TasklistExportFormat,
+} from "../lib/tasklistExport";
 import { TasklistTaskModal, type TasklistModalBindings } from "./TasklistTaskModal";
 
 /** 数据通道注入缝：harness 传 fixture；生产不传 = 真实 bridge（行为零变化）。 */
@@ -69,6 +95,8 @@ export interface TasklistPanelBindings extends TasklistModalBindings {
   openBoard(path: string): Promise<TasklistBoardOpenResult>;
   /** tl2159 写通道护栏1：python+tl.py 可用性探测（不可用 → 编辑置灰只读）。 */
   probeWrite(): Promise<TasklistWriteProbe>;
+  /** tl2160 第10项：面板内新建（tl.py add 通道；编号自增单点在 tl.py）。 */
+  addTask(req: TasklistTaskAddRequest): Promise<{ ok: boolean; error: string; output: string; num: number }>;
   /** tl1907: 可选项目树注入缝；缺省时 fixture 保持全局默认语义（1746 harness 零变化）。 */
   listProjectTree?(): Promise<ProjectNode[]>;
 }
@@ -80,6 +108,7 @@ const REAL_BINDINGS: TasklistPanelBindings = {
   openBoard: (path) => app.OpenTasklistBoard(path),
   getTaskDetail: (path, num) => app.GetTasklistTaskDetail(path, num),
   saveTask: (req) => app.SaveTasklistTask(req),
+  addTask: (req) => app.AddTasklistTask(req),
   probeWrite: () => app.ProbeTasklistWrite(),
 };
 
@@ -218,6 +247,24 @@ export function TasklistPanel({
   // tl2159 护栏1：面板加载时探测 python+tl.py；不可用 → 弹窗编辑按钮置灰
   // （title 带原因），面板其余功能不受影响（优雅降级）。
   const [writeProbe, setWriteProbe] = useState<TasklistWriteProbe | null>(null);
+  const writeAvailable = writeProbe?.available === true;
+  // tl2160 第10项：新建任务表单态（title/domain/prio 必填 + body 可选）。
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createForm, setCreateForm] = useState({ title: "", domain: "", priority: "", body: "" });
+  const [createSaving, setCreateSaving] = useState(false);
+  const [createError, setCreateError] = useState("");
+  // tl2160 第11项：导出（循环 offset 拉全量）在飞态 + 菜单开关。
+  const [exporting, setExporting] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportBtnRef = useRef<HTMLButtonElement | null>(null);
+  // tl2160 第13项：`/` 聚焦搜索框目标。
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  // tl2160 第14项：内联下拉编辑态（Excel 式）。anchor 用函数式 ref 捕获
+  // 单元格按钮元素；savingCell 挡重入。
+  const [cellMenu, setCellMenu] = useState<{ num: number; field: "status" | "priority"; anchor: HTMLElement } | null>(null);
+  const cellMenuAnchorRef = useRef<HTMLElement | null>(null);
+  const cellMenuRef = useRef<{ num: number; field: "status" | "priority" } | null>(null);
+  const [savingCell, setSavingCell] = useState(false);
   // tl2159 懒加载续载：列表 rows 累积态（首批 500 + 滚动到底续载下一批）。
   // 累积在 list.rows 上做 append；queryingMore 防滚动事件重入。
   const [loadingMore, setLoadingMore] = useState(false);
@@ -433,6 +480,141 @@ export function TasklistPanel({
     if (tab === "list") void loadList();
   }, [loadOverview, loadList, tab]);
 
+  // ── tl2160 第14项：状态/优先级单元格内联下拉 ───────────────────────
+  // （writeAvailable 的闸门在渲染层：通道不可用单元格退纯文本，本回调
+  // 只会被可编辑按钮触达——这里不重复判定，避免空依赖闭包捕获旧 probe。）
+  const openCellMenu = useCallback((num: number, field: "status" | "priority", anchor: HTMLElement) => {
+    cellMenuAnchorRef.current = anchor;
+    cellMenuRef.current = { num, field };
+    setCellMenu({ num, field, anchor });
+  }, []);
+  const closeCellMenu = useCallback(() => {
+    cellMenuRef.current = null;
+    setCellMenu(null);
+  }, []);
+
+  // 选择即保存：先 getTaskDetail 取护栏2 内容哈希与五字段原值，再 saveTask
+  // 同源通道（与弹窗编辑一致：Go diff 后只把变化字段交给 tl.py set/edit）。
+  // 失败（含 conflict）→ listError 错误条 + 行值不动（破坏即红对偶钉面：
+  // 伪造「直接改内存态」的路径在这里没有 saveTask 调用，测试断言即红）。
+  const cellSave = useCallback(async (num: number, field: "status" | "priority", value: string) => {
+    closeCellMenu();
+    if (savingCell) return;
+    setSavingCell(true);
+    try {
+      const detail = await b.getTaskDetail(activePath, num);
+      const req = {
+        path: activePath,
+        num,
+        baseHash: detail.hash,
+        title: detail.title,
+        body: detail.body,
+        status: field === "status" ? value : detail.status,
+        priority: field === "priority" ? value : detail.priority,
+        domain: detail.domain,
+      };
+      const res = await b.saveTask(req);
+      if (!res.ok) {
+        setListError(res.error);
+        return;
+      }
+      setListError("");
+      void loadOverview(true);
+      void loadList();
+    } catch (err) {
+      setListError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSavingCell(false);
+    }
+  }, [activePath, b, closeCellMenu, loadList, loadOverview, savingCell]);
+
+  // ── tl2160 第11项：导出当前筛选全量命中 ───────────────────────────
+  const exportAll = useCallback(async (format: TasklistExportFormat) => {
+    setExportMenuOpen(false);
+    if (exporting) return;
+    setExporting(true);
+    try {
+      // 循环 offset 拉全量（页大小 500 同 Go 默认；不依赖已加载页——验收
+      // 「导出行数=筛选命中数」对懒加载分页免疫）。
+      const pageSize = 500;
+      const all: TasklistTaskRow[] = [];
+      let offset = 0;
+      for (;;) {
+        const res = await b.queryTasks(activePath, { ...filters, limit: pageSize, offset });
+        all.push(...res.rows);
+        if (!res.limited || res.rows.length === 0) break;
+        offset += res.rows.length;
+        if (offset > 200000) break; // 硬上限防御（Go 单查询上限 2000/页；实测库远小于此）
+      }
+      const content = format === "csv"
+        ? buildTasklistCsvText(all)
+        : buildTasklistMdText(all, t, t("tasklist.export.mdTitle"));
+      const mime = format === "csv" ? "text/csv;charset=utf-8" : "text/markdown;charset=utf-8";
+      if (!downloadTasklistExport(content, tasklistExportFileName(format), mime)) {
+        setListError(t("tasklist.export.failed"));
+      }
+    } catch (err) {
+      setListError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setExporting(false);
+    }
+  }, [activePath, b, exporting, filters, t]);
+
+  // ── tl2160 第10项：新建任务提交 ───────────────────────────────────
+  const createSubmit = useCallback(async () => {
+    if (createSaving) return;
+    setCreateSaving(true);
+    setCreateError("");
+    try {
+      const res = await b.addTask({
+        path: activePath,
+        title: createForm.title,
+        body: createForm.body,
+        priority: createForm.priority.trim().toUpperCase(),
+        domain: createForm.domain,
+      });
+      if (!res.ok) {
+        setCreateError(res.error);
+        return;
+      }
+      setCreateOpen(false);
+      setCreateForm({ title: "", domain: "", priority: "", body: "" });
+      setCreateError("");
+      void loadOverview(true);
+      void loadList();
+      if (res.num > 0) openDetail(res.num); // 直接开新件详情（回执编号可见化）
+    } catch (err) {
+      setCreateError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCreateSaving(false);
+    }
+  }, [activePath, b, createForm, createSaving, loadList, loadOverview, openDetail]);
+
+  // ── tl2160 第13项：`/` 聚焦搜索（焦点不在任何输入控件时生效）────────
+  // 面板 open 且列表 tab；搜索框内按 `/` 时 target 已是输入框 → 命中
+  // 输入控件判定 → 不重复触发（验收：不与输入框冲突）。
+  useEffect(() => {
+    if (!open) return;
+    const onSlash = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.ctrlKey || e.altKey || e.metaKey) return;
+      const target = e.target;
+      const tag = target instanceof HTMLElement ? target.tagName : "";
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        (target instanceof HTMLElement && (target.isContentEditable || tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT"))
+      ) {
+        return;
+      }
+      if (viewRef.current.tab !== "list") return;
+      e.preventDefault();
+      searchRef.current?.focus();
+    };
+    document.addEventListener("keydown", onSlash);
+    return () => document.removeEventListener("keydown", onSlash);
+  }, [open]);
+
   // 首开：读一次设置拿路径 → 拉总览（30s 缓存窗口内命中缓存，秒开）。
   useEffect(() => {
     if (!open) return;
@@ -455,19 +637,32 @@ export function TasklistPanel({
   }, [open, tab, loadList]);
 
   // Esc 关闭（document 级；ResourcePanel 同款）。tl2159：详情弹窗开着时面板
-  // 让路（弹窗自己的捕获级 Esc 先关弹窗）。
+  // 让路（弹窗自己的捕获级 Esc 先关弹窗）。tl2160：内联下拉/新建表单开着时
+  // 面板同样让路——下拉的 Esc 由 AnchoredPopover window 级 handler 消费，
+  // 这里判空让路避免「关下拉连面板一起关」叠关；新建表单置顶层先关表单。
+  const createOpenRef = useRef(false);
+  useEffect(() => { createOpenRef.current = createOpen; }, [createOpen]);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (detailNumRef.current !== null) return;
+        if (cellMenuRef.current !== null) {
+          closeCellMenu(); // 兜底（AnchoredPopover 通常先消费）；防叠关
+          return;
+        }
+        if (createOpenRef.current) {
+          setCreateOpen(false);
+          setCreateError("");
+          return;
+        }
         e.preventDefault();
         onClose();
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  }, [open, onClose, closeCellMenu]);
 
   const onBackdropPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
@@ -572,6 +767,14 @@ export function TasklistPanel({
             title={t("tasklist.board.open")} onClick={() => { void openBoard(); }}>
             <ExternalLink size={13} />
             {t("tasklist.board.open")}
+          </button>
+          {/* tl2160 第10项：面板内新建（tl.py add 通道；护栏1 不可用置灰）。 */}
+          <button type="button" className="btn btn--secondary btn--sm" data-testid="tl-create"
+            title={writeAvailable ? t("tasklist.create.open") : (writeProbe?.reason || t("tasklist.create.open"))}
+            disabled={!writeAvailable}
+            onClick={() => { setCreateForm({ title: "", domain: "", priority: "", body: "" }); setCreateError(""); setCreateOpen(true); }}>
+            <Plus size={13} />
+            {t("tasklist.create.open")}
           </button>
           <button type="button" className="palette__esc" onClick={onClose} aria-label={t("tasklist.close")}>
             <X size={13} />
@@ -709,6 +912,7 @@ export function TasklistPanel({
                     历史下拉 absolute 挂搜索框底，复用 .search-history 同款样式。 */}
                 <label className="tlpanel__search-anchor">
                   <input
+                    ref={searchRef}
                     type="search"
                     className="tlpanel__search"
                     placeholder={t("tasklist.list.search")}
@@ -760,6 +964,43 @@ export function TasklistPanel({
                   <RotateCcw size={13} aria-hidden="true" />
                   {t("tasklist.list.resetFilters")}
                 </button>
+                {/* tl2160 第11项：导出当前筛选全量命中（csv/md 菜单）。 */}
+                <button
+                  ref={exportBtnRef}
+                  type="button"
+                  className="btn btn--secondary btn--sm tlpanel__export"
+                  data-testid="tl-export"
+                  disabled={exporting}
+                  title={t("tasklist.export.button")}
+                  onClick={() => setExportMenuOpen((v) => !v)}
+                >
+                  <Download size={13} aria-hidden="true" />
+                  {exporting ? t("tasklist.export.working") : t("tasklist.export.button")}
+                </button>
+                <AnchoredPopover
+                  open={exportMenuOpen}
+                  anchorRef={exportBtnRef}
+                  onClose={() => setExportMenuOpen(false)}
+                  className="tlpanel__export-menu"
+                  placement="bottom"
+                >
+                  <button
+                    type="button"
+                    className="tlpanel__cell-menu-item"
+                    data-testid="tl-export-csv"
+                    onClick={() => { void exportAll("csv"); }}
+                  >
+                    {t("tasklist.export.csv")}
+                  </button>
+                  <button
+                    type="button"
+                    className="tlpanel__cell-menu-item"
+                    data-testid="tl-export-md"
+                    onClick={() => { void exportAll("md"); }}
+                  >
+                    {t("tasklist.export.md")}
+                  </button>
+                </AnchoredPopover>
               </div>
 
               {listError ? (
@@ -773,9 +1014,12 @@ export function TasklistPanel({
 
               {/* tl2047：0 命中同样渲染完整表头 + 空表体（与有数据同构，去
                   「没有命中的任务」文字说明行——表头列序与列宽在筛选切换时
-                  不跳变）。查询在飞（list=null）与查询失败（listError）仍
-                  不渲染表格，行为同前。 */}
-              {!listError && sortedList && (
+                  不跳变）。查询在飞（list=null）仍不渲染表格；查询失败面
+                  不变：loadList 失败时 list=null → sortedList=null → 表格
+                  不渲染。tl2160 修正：listError 不再隐藏既有列表——此前
+                  `!listError &&` 会把续载失败（tl2159 注释「不打断既有列表」
+                  与实现不符的既有缺陷）与内联保存失败的整表藏掉。 */}
+              {sortedList && (
                 <TasklistVirtualTable
                   rows={sortedList.rows}
                   t={t}
@@ -786,6 +1030,9 @@ export function TasklistPanel({
                   onLoadMore={loadMore}
                   loadingMore={loadingMore}
                   onOpenDetail={openDetail}
+                  writeAvailable={writeAvailable}
+                  writeBlockedReason={writeProbe?.reason || ""}
+                  onOpenCellMenu={openCellMenu}
                 />
               )}
             </>
@@ -804,7 +1051,134 @@ export function TasklistPanel({
           onSaved={onDetailSaved}
         />
       )}
+      {/* tl2160 第14项：内联下拉菜单（portal 到 body；点外/Esc 关闭由
+          AnchoredPopover 承载，面板 Esc 以 cellMenuRef 判空让路防叠关）。 */}
+      <AnchoredPopover
+        open={cellMenu !== null}
+        anchorRef={cellMenuAnchorRef}
+        onClose={closeCellMenu}
+        className="tlpanel__cell-menu"
+        placement="bottom"
+      >
+        {cellMenu?.field === "status" && (
+          <>
+            {TASKLIST_STATUS_KEYS.map((s) => (
+              <button
+                key={s}
+                type="button"
+                className="tlpanel__cell-menu-item"
+                data-testid={`tl-cell-menu-status-${s}`}
+                onClick={() => { void cellSave(cellMenu.num, "status", s); }}
+              >
+                <span className={`tlpanel__status tlpanel__status--${s}`}>{tasklistStatusLabel(s, t)}</span>
+                <span className="tlpanel__cell-menu-key">{s}</span>
+              </button>
+            ))}
+          </>
+        )}
+        {cellMenu?.field === "priority" && (
+          <>
+            {["P0", "P1", "P2", "P3"].map((p) => (
+              <button
+                key={p}
+                type="button"
+                className="tlpanel__cell-menu-item"
+                data-testid={`tl-cell-menu-prio-${p}`}
+                onClick={() => { void cellSave(cellMenu.num, "priority", p); }}
+              >
+                <PrioLabel value={p} t={t} />
+              </button>
+            ))}
+            <button
+              type="button"
+              className="tlpanel__cell-menu-item"
+              data-testid="tl-cell-menu-prio-clear"
+              onClick={() => { void cellSave(cellMenu.num, "priority", ""); }}
+            >
+              {t("tasklist.cell.clearPrio")}
+            </button>
+          </>
+        )}
+      </AnchoredPopover>
+      {/* tl2160 第10项：新建任务表单（tl.py add 通道；title/domain/prio
+          必填——tl.py 20261205 令；body 可选）。 */}
+      {createOpen && (
+        <div className="tlpanel__detail-backdrop" data-testid="tl-create-backdrop">
+          <div className="tlpanel__detail tlpanel__create" role="dialog" aria-modal="true" aria-label={t("tasklist.create.open")} data-testid="tl-create-modal">
+            <div className="tlpanel__detail-head">
+              <span className="tlpanel__detail-title">{t("tasklist.create.title")}</span>
+              <span className="res-panel__spacer" />
+              <button type="button" className="palette__esc" onClick={() => { setCreateOpen(false); setCreateError(""); }} aria-label={t("tasklist.close")} data-testid="tl-create-close">
+                <X size={13} />
+              </button>
+            </div>
+            <div className="tlpanel__detail-body">
+              <div className="tlpanel__detail-form">
+                <label className="tlpanel__detail-field">
+                  <span>{t("tasklist.list.col.title")} *</span>
+                  <input data-testid="tl-create-f-title" value={createForm.title}
+                    onChange={(e) => setCreateForm({ ...createForm, title: e.target.value })} />
+                </label>
+                <div className="tlpanel__detail-fieldrow">
+                  <label className="tlpanel__detail-field">
+                    <span>{t("tasklist.list.col.domain")} *</span>
+                    <input data-testid="tl-create-f-domain" value={createForm.domain}
+                      onChange={(e) => setCreateForm({ ...createForm, domain: e.target.value })} />
+                  </label>
+                  <label className="tlpanel__detail-field">
+                    <span>{t("tasklist.list.col.priority")} *</span>
+                    <select data-testid="tl-create-f-prio" value={createForm.priority}
+                      onChange={(e) => setCreateForm({ ...createForm, priority: e.target.value })}>
+                      <option value="">—</option>
+                      {["P0", "P1", "P2", "P3"].map((p) => <option key={p} value={p}>{p}</option>)}
+                    </select>
+                  </label>
+                </div>
+                <label className="tlpanel__detail-field">
+                  <span>{t("tasklist.detail.body")}</span>
+                  <textarea data-testid="tl-create-f-body" rows={10} value={createForm.body}
+                    onChange={(e) => setCreateForm({ ...createForm, body: e.target.value })} />
+                </label>
+                {createError && (
+                  <p className="settings-field__hint-line tlpanel__error-reason" role="alert" data-testid="tl-create-error">{createError}</p>
+                )}
+                <div className="tlpanel__create-actions">
+                  <button type="button" className="btn btn--primary btn--sm" data-testid="tl-create-submit"
+                    disabled={createSaving || !createForm.title.trim() || !createForm.domain.trim() || !createForm.priority}
+                    title={!createForm.title.trim() || !createForm.domain.trim() || !createForm.priority ? t("tasklist.create.required") : undefined}
+                    onClick={() => { void createSubmit(); }}>
+                    {t("tasklist.detail.save")}
+                  </button>
+                  <button type="button" className="btn btn--secondary btn--sm" data-testid="tl-create-cancel"
+                    disabled={createSaving}
+                    onClick={() => { setCreateOpen(false); setCreateError(""); }}>
+                    {t("tasklist.detail.cancel")}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
+  );
+}
+
+/** tl2160 第12项 — watching 观察期徽章：起算日/进度/满两周提示。
+ *  解析失败（note 无「观察期」字段或格式非法）→ null → 零渲染零报错。 */
+function WatchPeriodBadge({ note, t }: { note: string; t: ReturnType<typeof useT> }) {
+  const wp = useMemo(() => parseTasklistWatchPeriod(note), [note]);
+  if (!wp) return null;
+  return (
+    <span
+      className={`tlpanel__watch${wp.windowDone ? " tlpanel__watch--done" : ""}`}
+      data-testid="tl-watch-badge"
+      title={wp.end ? `${wp.start} → ${wp.end}` : wp.start}
+    >
+      {wp.windowDone
+        ? t("tasklist.watch.done", { start: wp.start, days: String(wp.elapsedDays) })
+        : t("tasklist.watch.progress", { start: wp.start, days: String(wp.elapsedDays) })}
+    </span>
   );
 }
 
@@ -818,6 +1192,9 @@ function TasklistVirtualTable({
   onLoadMore,
   loadingMore,
   onOpenDetail,
+  writeAvailable,
+  writeBlockedReason,
+  onOpenCellMenu,
 }: {
   rows: TasklistTaskRow[];
   t: ReturnType<typeof useT>;
@@ -830,6 +1207,10 @@ function TasklistVirtualTable({
   loadingMore: boolean;
   /** tl2159 详情弹窗入口（详情列按钮 + 标题点击双入口）。 */
   onOpenDetail: (num: number) => void;
+  /** tl2160 第14项：写通道可用才开放内联下拉（护栏1 只读降级）。 */
+  writeAvailable: boolean;
+  writeBlockedReason: string;
+  onOpenCellMenu: (num: number, field: "status" | "priority", anchor: HTMLElement) => void;
 }) {
   const tableWrapRef = useRef<HTMLDivElement>(null);
   const rowVirtualizer = useVirtualizer({
@@ -922,12 +1303,43 @@ function TasklistVirtualTable({
                 data-testid={`tl-row-${row.num}`}
               >
                 <td className="tlpanel__num">{row.num}</td>
-                <td>
-                  <span className={`tlpanel__status tlpanel__status--${row.status}`}>
-                    {tasklistStatusLabel(row.status, t)}
-                  </span>
+                <td className="tlpanel__cell-editable">
+                  {/* tl2160 第14项：状态单元格点击弹下拉（Excel 式内联编辑；
+                      写通道不可用退纯文本——护栏1 只读降级）。 */}
+                  {writeAvailable ? (
+                    <button
+                      type="button"
+                      className={`tlpanel__status tlpanel__status--${row.status} tlpanel__cell-btn`}
+                      data-testid={`tl-cell-status-${row.num}`}
+                      title={t("tasklist.cell.editHint")}
+                      onClick={(e) => onOpenCellMenu(row.num, "status", e.currentTarget)}
+                    >
+                      {tasklistStatusLabel(row.status, t)}
+                    </button>
+                  ) : (
+                    <span
+                      className={`tlpanel__status tlpanel__status--${row.status}`}
+                      title={writeBlockedReason}
+                    >
+                      {tasklistStatusLabel(row.status, t)}
+                    </span>
+                  )}
                 </td>
-                <td><PrioLabel value={row.priority} t={t} fallback="—" /></td>
+                <td className="tlpanel__cell-editable">
+                  {writeAvailable ? (
+                    <button
+                      type="button"
+                      className="tlpanel__cell-btn"
+                      data-testid={`tl-cell-prio-${row.num}`}
+                      title={t("tasklist.cell.editHint")}
+                      onClick={(e) => onOpenCellMenu(row.num, "priority", e.currentTarget)}
+                    >
+                      <PrioLabel value={row.priority} t={t} fallback="—" />
+                    </button>
+                  ) : (
+                    <PrioLabel value={row.priority} t={t} fallback="—" />
+                  )}
+                </td>
                 <td>{row.domain || "—"}</td>
                 <td className="tlpanel__title-cell">
                   {/* tl2159：标题即详情入口（按钮化保可达性；note 仍纯展示）。 */}
@@ -938,6 +1350,11 @@ function TasklistVirtualTable({
                   </button>
                   {row.leftover ? <span className="tlpanel__note">{t("tasklist.list.note.leftover", { note: row.leftover })}</span> : null}
                   {row.blockReason ? <span className="tlpanel__note">{t("tasklist.list.note.blocked", { note: row.blockReason })}</span> : null}
+                  {/* tl2160 第12项：watching 观察期显示（note 解析失败零渲染
+                      零报错；满 14 天提示可升 verified）。 */}
+                  {row.status === "watching" && (
+                    <WatchPeriodBadge note={row.note} t={t} />
+                  )}
                 </td>
                 <td className="tlpanel__date">{row.createdAt || "—"}</td>
                 <td className="tlpanel__date">{row.doneAt || "—"}</td>
