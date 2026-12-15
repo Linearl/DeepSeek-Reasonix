@@ -49334,6 +49334,18 @@ button.statusbar__mcp:focus-visible {
 }
 
 /* tl2121：三面板虚拟列表容器与流式占位样式（配合 @tanstack/react-virtual） */
+/* tl2160 批2：内联编辑单元格（点击弹下拉的锚定上下文） */
+.tlpanel__cell-editable {
+  position: relative;
+}
+/* tl2160 批2：导出按钮（工具条 flex 内不压缩换行） */
+.tlpanel__export {
+  flex-shrink: 0;
+}
+/* tl2160 批2：新建任务对话框（紧凑表单变体，窄于详情查看器 860px） */
+.tlpanel__create {
+  width: min(560px, 100%);
+}
 .tlpanel__virtual-spacer td {
   padding: 0;
   border: 0;
