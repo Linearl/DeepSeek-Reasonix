@@ -13,6 +13,7 @@ package sshtest
 
 import (
 	"encoding/binary"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -101,6 +102,20 @@ func (d *delayingChannel) Write(p []byte) (int, error) {
 func (s *Server) wrapSFTPChannel(ch ssh.Channel) ssh.Channel {
 	if s.slowReaddir > 0 {
 		ch = &delayingChannel{Channel: ch, delay: s.slowReaddir}
+	}
+	// tl2188r6 KillSFTPOnFirstReaddir: close the channel the moment the
+	// first READDIR request is read off the wire. The sftp server never
+	// answers it; the client sees the channel EOF while waiting for the
+	// reply header — the production "read header: EOF" shape. Own typer
+	// (independent buffer) so the observer shim below stays untouched.
+	if s.killSFTPOnFirstReaddir {
+		var killed atomic.Bool
+		killCh := ch
+		ch = &countingChannel{Channel: ch, typer: &packetTyper{onPacket: func(typ byte) {
+			if typ == FxpReaddir && killed.CompareAndSwap(false, true) {
+				_ = killCh.Close()
+			}
+		}}}
 	}
 	if s.onSFTPRequest != nil {
 		ch = &countingChannel{Channel: ch, typer: &packetTyper{onPacket: s.onSFTPRequest}}
