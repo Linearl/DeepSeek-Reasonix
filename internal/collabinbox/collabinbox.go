@@ -531,6 +531,11 @@ type foldIndex struct {
 	// empty BECAUSE of the lock, not because the mailboxes are — the panel
 	// snapshot must say so instead of rendering an honest-looking empty state.
 	degraded bool
+	// cached says the transport rows came from the process-level read cache
+	// (tl2233 方案 A) instead of a fresh mail.History scan. Diagnostic only:
+	// the list paths log it so "did this open reuse the index" is answerable
+	// from the desktop log.
+	cached bool
 	// foldGroups maps a folded entry's id to every member id of its cluster
 	// (primary first). Unfolded entries have no entry in this map.
 	foldGroups map[string][]string
@@ -555,7 +560,10 @@ func (s *Store) build(ctx context.Context) ([]Entry, error) {
 }
 
 func (s *Store) buildIndex(ctx context.Context) (*foldIndex, error) {
-	rows, historyDegraded := s.mail.History(ctx)
+	// tl2233 方案 A：传输层原始行经进程级读取缓存——指纹（信箱/游标文件的
+	// 名字+大小+mtime）不变即复用，变了才全量扫盘；状态文件与各 Store 的
+	// resolver 不进缓存键，派生每次照常运行（见 history_cache.go 包注释）。
+	rows, historyDegraded, historyCached := s.historyRows(ctx)
 	// Replies per thread drive the conversation-side decision derivation:
 	// a reply ON the approval's own thread FROM the expected approver is the
 	// verdict ("哪个对话批的"). Receipts never qualify — they start fresh
@@ -651,6 +659,7 @@ func (s *Store) buildIndex(ctx context.Context) (*foldIndex, error) {
 	return &foldIndex{
 		entries:     out,
 		degraded:    historyDegraded,
+		cached:      historyCached,
 		foldGroups:  foldGroups,
 		foldPrimary: foldPrimary,
 		mailboxes:   mailboxes,
@@ -970,6 +979,9 @@ func (s *Store) List(ctx context.Context, q Query, applyRetention bool) (Snapsho
 		slog.Info("collab inbox: panel read",
 			"bucket", q.Bucket, "state", q.State, "order", q.Order, "limit", limit,
 			"total", total, "returned", len(page), "degraded", degraded,
+			// tl2233 方案 A：本次索引是复用缓存（hit）还是全量扫盘（miss）——
+			// 「二次打开是否命中」从此日志一处可查。
+			"index_cache", map[bool]string{true: "hit", false: "miss"}[idx.cached],
 			"ms", time.Since(started).Milliseconds())
 	}
 	return Snapshot{
