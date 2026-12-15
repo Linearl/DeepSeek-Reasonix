@@ -117,6 +117,14 @@ type sdkSessionTransport struct {
 	// connects with legacyConnectFallback instead of the spec default.
 	legacyFallbackActive bool
 
+	// everConnected records that at least one session build succeeded. It
+	// gates the tl2246 rebuild-failure auto-reconnect below: a transport that
+	// never connected (a failed first connect) is owned by the lazy spawn
+	// layer — the Host closes this transport when start() fails, and only a
+	// fresh Host-side connect can publish tools — so scheduling a loop here
+	// would spin on a discarded object.
+	everConnected atomic.Bool
+
 	legacyElicitationMu   sync.Mutex
 	legacyElicitationNext uint64
 	legacyElicitation     map[uint64]legacyElicitationCall
@@ -289,6 +297,7 @@ func (t *sdkSessionTransport) runBuild(attempt *sessionBuild, generation uint64)
 		t.reconnectAttempts = 0
 		t.lastErrorKind = SessionErrorNone
 		t.lastError = ""
+		t.everConnected.Store(true)
 	} else {
 		t.state = SessionStateFailed
 		t.lastErrorKind = classifySessionError(buildErr)
@@ -304,6 +313,18 @@ func (t *sdkSessionTransport) runBuild(attempt *sessionBuild, generation uint64)
 
 	if managed != nil {
 		t.watch(managed)
+	} else if buildErr != nil && t.everConnected.Load() {
+		// tl2246 (issue #123) sibling gap: a rebuild that fails while this
+		// transport is still alive could leave it silent — startAutoReconnect
+		// hung only off the end-of-stream watcher, and invalidate's
+		// current=nil makes handleSessionEnd bail, so the dispatch-time
+		// rebuild-then-fail path raced the watcher away. Schedule the loop
+		// here too; the autoReconnecting guard collapses it with any loop the
+		// watcher already started. A never-connected transport does not reach
+		// this branch with everConnected set (see the field comment): its
+		// reconnect lives in the lazy spawn layer, which still has a Host to
+		// publish tools from.
+		t.startAutoReconnect()
 	}
 }
 

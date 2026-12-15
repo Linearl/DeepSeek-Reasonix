@@ -131,7 +131,7 @@ func TestLazyFailedFirstConnectAutoReconnectsWhenServerReady(t *testing.T) {
 	if !slices.Contains(host.ServerNames(), "late") {
 		t.Fatalf("server %q never connected (connected: %v)", "late", host.ServerNames())
 	}
-	out, err := greet.Execute(ctx, json.RawMessage(`{"arguments":{"name":"world"}}`))
+	out, err := greet.Execute(ctx, json.RawMessage(`{"name":"world"}`))
 	if err != nil {
 		t.Fatalf("tools/call after auto-reconnect: %v", err)
 	}
@@ -192,7 +192,7 @@ func TestLazyFailedSpawnCallRetriesThenSucceeds(t *testing.T) {
 
 	// A call while the server is still down fails — but on the fixed code
 	// it has already re-armed the handshake, exactly like a manual retry.
-	if _, err := tools[0].Execute(ctx, json.RawMessage(`{"arguments":{"name":"x"}}`)); err == nil {
+	if _, err := tools[0].Execute(ctx, json.RawMessage(`{"name":"x"}`)); err == nil {
 		t.Fatal("execute against a down server unexpectedly succeeded")
 	}
 
@@ -204,7 +204,7 @@ func TestLazyFailedSpawnCallRetriesThenSucceeds(t *testing.T) {
 
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		if out, err := tools[0].Execute(ctx, json.RawMessage(`{"arguments":{"name":"world"}}`)); err == nil {
+		if out, err := tools[0].Execute(ctx, json.RawMessage(`{"name":"world"}`)); err == nil {
 			if !strings.Contains(out, "hello world") {
 				t.Fatalf("tools/call result = %q, want it to contain %q", out, "hello world")
 			}
@@ -212,6 +212,6 @@ func TestLazyFailedSpawnCallRetriesThenSucceeds(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	_, err := tools[0].Execute(ctx, json.RawMessage(`{"arguments":{"name":"world"}}`))
+	_, err := tools[0].Execute(ctx, json.RawMessage(`{"name":"world"}`))
 	t.Fatalf("call never succeeded after the server came up: last error = %v", err)
 }

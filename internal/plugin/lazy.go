@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -127,9 +128,12 @@ func (s *lazySpawn) kick() {
 	}()
 }
 
-// run does the handshake without holding mu (host.EnsureConnected can take
-// seconds), then reacquires mu to publish the result.
-func (s *lazySpawn) run() {
+// attemptConnect runs one full connect (EnsureConnectedWithLifecycle) without
+// holding mu, then reacquires mu to publish the result. It is the single unit
+// of work behind the initial spawn, the Execute-driven retry, and the tl2246
+// background backoff loop, so all three entry paths observe the same state
+// transitions and the same failure recording.
+func (s *lazySpawn) attemptConnect() error {
 	started := time.Now()
 	startupCtx, cancel := context.WithTimeout(s.ctx, s.spec.startupTimeout())
 	real, err := s.host.EnsureConnectedWithLifecycle(s.ctx, startupCtx, s.spec, s.generation)
@@ -145,13 +149,13 @@ func (s *lazySpawn) run() {
 			s.state = spawnFailed
 			s.spawnErr = err
 			s.broadcastReady()
-			return
+			return err
 		}
 		s.state = spawnFailed
 		s.spawnErr = err
 		s.host.RecordFailure(s.spec, err)
 		s.broadcastReady()
-		return
+		return err
 	}
 	s.real = make(map[string]tool.Tool, len(real))
 	for _, t := range real {
@@ -166,6 +170,82 @@ func (s *lazySpawn) run() {
 	s.host.queueBackgroundWrite(func() {
 		saveLazyCachedSchema(s.host.Profile(), s.spec, cacheTools)
 	})
+	return nil
+}
+
+// run performs the initial connect and, on a failure that is not an explicit
+// cancellation, schedules the tl2246 background reconnect loop.
+func (s *lazySpawn) run() {
+	err := s.attemptConnect()
+	if err == nil {
+		return
+	}
+	if errors.Is(err, ErrDeferredSpawnCancelled) || errors.Is(err, context.Canceled) {
+		return
+	}
+	// tl2246 (issue #123): a first connect that failed used to park the spawn
+	// in the failed state forever — later calls replayed the cached error and
+	// nothing ever retried the connect, so an HTTP server that came up shortly
+	// after boot never connected without a manual retry or a restart.
+	slog.Warn("plugin: MCP server failed to start; auto-reconnect scheduled",
+		"server", s.spec.Name, "attempt", 1, "max_attempts", len(s.retryDelays)+1)
+	s.scheduleBackoffRetry()
+}
+
+// scheduleBackoffRetry runs the reconnect delay sequence in the background so
+// a server that becomes ready after a failed first connect is picked up
+// without any call or manual retry (issue #123 acceptance: connect within the
+// backoff sequence). One loop at a time; each round reuses attemptConnect so
+// overlapping Execute-driven retries collapse onto the Host's per-server
+// spawn single-flight and observe the same result. Exhaustion parks the spawn
+// back in failed — the next Execute re-arms via lazyTool.Execute's
+// spawnFailed branch, which restarts the sequence call-driven.
+func (s *lazySpawn) scheduleBackoffRetry() {
+	s.mu.Lock()
+	if s.retryActive {
+		s.mu.Unlock()
+		return
+	}
+	s.retryActive = true
+	delays := append([]time.Duration(nil), s.retryDelays...)
+	s.mu.Unlock()
+
+	if !s.host.beginDeferredSpawn() {
+		s.mu.Lock()
+		s.retryActive = false
+		s.mu.Unlock()
+		return
+	}
+	go func() {
+		defer s.host.endDeferredSpawn()
+		defer func() {
+			s.mu.Lock()
+			s.retryActive = false
+			s.mu.Unlock()
+		}()
+		for index, delay := range delays {
+			timer := time.NewTimer(delay)
+			select {
+			case <-s.ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+			slog.Info("plugin: MCP reconnect attempt",
+				"server", s.spec.Name, "attempt", index+1, "max_attempts", len(delays))
+			err := s.attemptConnect()
+			if err == nil {
+				slog.Info("plugin: MCP server connected on background retry",
+					"server", s.spec.Name, "attempt", index+1)
+				return
+			}
+			if errors.Is(err, ErrDeferredSpawnCancelled) || errors.Is(err, context.Canceled) {
+				return
+			}
+		}
+		slog.Warn("plugin: MCP auto-reconnect exhausted its attempts; the next tool call retries again",
+			"server", s.spec.Name, "max_attempts", len(delays))
+	}()
 }
 
 func saveLazyCachedSchema(profile HostProfile, spec Spec, real []tool.Tool) {
@@ -277,6 +357,12 @@ func (lt *lazyTool) Schema() json.RawMessage {
 
 func (lt *lazyTool) Execute(ctx context.Context, args json.RawMessage) (string, error) {
 	sp := lt.shared
+	// retriedFailed caps tl2246's call-driven reconnect at ONE live attempt
+	// per Execute: when the re-armed handshake fails, the in-flight wait
+	// returns immediately (broadcastReady) and a plain loop back into the
+	// spawnFailed case would busy-spin until ctx expires. After the single
+	// chance, replay the recorded failure like the pre-tl2246 behavior.
+	retriedFailed := false
 	for {
 		sp.mu.Lock()
 
@@ -302,11 +388,6 @@ func (lt *lazyTool) Execute(ctx context.Context, args json.RawMessage) (string, 
 			}
 			return real.Execute(ctx, args)
 
-		case spawnFailed:
-			err := sp.spawnErr
-			sp.mu.Unlock()
-			return "", fmt.Errorf("MCP server %q failed to start: %w", sp.spec.Name, err)
-
 		case spawnInFlight:
 			// Wait for the in-flight handshake (same process for every waiter).
 			// Cancelling ctx only abandons this wait; the shared host spawn continues.
@@ -320,7 +401,22 @@ func (lt *lazyTool) Execute(ctx context.Context, args json.RawMessage) (string, 
 			}
 			continue
 
-		case spawnIdle:
+		case spawnIdle, spawnFailed:
+			// tl2246 (issue #123): a failed spawn used to replay its cached
+			// error on every later call, so a server that came up after boot
+			// stayed unreachable even with a healthy endpoint. A failed spawn
+			// now re-arms exactly like idle: this call gets one live reconnect
+			// chance on the same path the manual retry uses (issue #123
+			// experiment A). If that chance fails, replay the recorded
+			// failure instead of looping — the background backoff loop keeps
+			// running on its own schedule, and each later Execute gets a
+			// fresh chance of its own.
+			wasFailed := sp.state == spawnFailed
+			if wasFailed && retriedFailed {
+				err := sp.spawnErr
+				sp.mu.Unlock()
+				return "", fmt.Errorf("MCP server %q failed to start: %w", sp.spec.Name, err)
+			}
 			if !lt.hasCache {
 				// Cache-miss: we don't trust args to match a real schema, so
 				// drive the handshake async and ask the model to retry. By the
@@ -331,6 +427,7 @@ func (lt *lazyTool) Execute(ctx context.Context, args json.RawMessage) (string, 
 					sp.mu.Unlock()
 					return "", fmt.Errorf("MCP server %q failed to start: %w", sp.spec.Name, err)
 				}
+				retriedFailed = retriedFailed || wasFailed
 				go func() {
 					defer sp.host.endDeferredSpawn()
 					sp.run()
@@ -347,6 +444,7 @@ func (lt *lazyTool) Execute(ctx context.Context, args json.RawMessage) (string, 
 				sp.mu.Unlock()
 				return "", fmt.Errorf("MCP server %q failed to start: %w", sp.spec.Name, err)
 			}
+			retriedFailed = retriedFailed || wasFailed
 			wait := sp.ready
 			go func() {
 				defer sp.host.endDeferredSpawn()
