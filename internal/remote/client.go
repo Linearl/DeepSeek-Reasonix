@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"math/rand"
 	"path"
 	"strings"
@@ -42,14 +41,8 @@ type Options struct {
 	DialTimeout time.Duration          // default 15s
 	Keepalive   KeepalivePolicy
 	Backoff     BackoffPolicy
-	// KillerDirCooldown overrides how long a tl2188r6 killer-directory
-	// verdict (the server killed the pager's own SFTP channel on first touch
-	// of that directory) suppresses further page requests for the path. 0 =
-	// 30s. Raise it for a server that needs longer to settle; lower it to
-	// re-probe sooner after a server-side fix.
-	KillerDirCooldown time.Duration
-	Clock             Clock // nil => real clock
-	Rand              *rand.Rand
+	Clock       Clock // nil => real clock
+	Rand        *rand.Rand
 }
 
 // JumpHostOptions binds one resolved ProxyJump host to credentials owned by
@@ -144,26 +137,6 @@ type Client struct {
 	// staleRetryWindow.
 	staleRetryWindow time.Duration
 
-	// killerDirs remembers, per path, when a pager's OWN channel died on the
-	// first touch of that directory with nothing delivered (tl2188r6). The
-	// value is the cooldown deadline: until it passes, page requests for the
-	// path fail fast with ErrDirListingUnavailable and touch no wire at all.
-	// NAS 取证 20261215 (three probe rounds, every target on its own
-	// connection): a specific set of paths makes the UGREEN sftp-server
-	// process die on ANY request touching them — STAT, REALPATH and OPENDIR
-	// alike — while the SSH transport and every other channel stay up. So
-	// this is a per-path server fault, not a connection fault: retrying on
-	// the same or a new connection, at any READDIR pace, hits the same wall.
-	// The cooldown (not a permanent mark) is what lets a server-side fix
-	// (ACL reset on the NAS) be picked up without restarting the client.
-	// Cleared with the pagers on every (re)connect — a new generation gets a
-	// fresh verdict.
-	killerDirs map[string]time.Time
-
-	// killerDirCooldownOverride lets tests shorten the cooldown; 0 uses
-	// killerDirCooldown.
-	killerDirCooldownOverride time.Duration
-
 	cancel context.CancelFunc
 	done   chan struct{}
 }
@@ -240,8 +213,6 @@ func New(opts Options) (*Client, error) {
 		hopAuths:                  map[string]*AuthOptions{},
 		hopRawAuths:               map[string]*AuthOptions{},
 		pagers:                    map[string]*sftpfs.DirPager{},
-		killerDirs:                map[string]time.Time{},
-		killerDirCooldownOverride: opts.KillerDirCooldown,
 	}
 	if len(opts.JumpHosts) > 0 && len(opts.JumpHosts) != len(opts.Host.ProxyJump) {
 		return nil, fmt.Errorf("remote: %d resolved jump hosts for %d ProxyJump entries", len(opts.JumpHosts), len(opts.Host.ProxyJump))
@@ -458,100 +429,35 @@ func (c *Client) WithSFTP(ctx context.Context, fn func(*sftpfs.FS) error) error 
 	return lastErr
 }
 
-// ErrDirListingUnavailable reports a directory whose listing this server
-// refuses at the SFTP layer (tl2188r6 killer-directory verdict). It is NOT a
-// connection problem: the shared session and every other directory keep
-// working, and the client performs no reconnect on its account. Callers
-// surface it as a readable, retryable state — never as "connection lost".
-var ErrDirListingUnavailable = errors.New("remote: directory listing unavailable on this server")
-
-// killerDirCooldown is how long a killer-directory verdict suppresses page
-// requests for that path. Long enough that a user clicking around (and a
-// frontend refresh-all after a reconnect) does not re-trigger the server
-// crash on every click; short enough that a server-side fix shows up
-// without a client restart. Override: Options.KillerDirCooldown.
-const killerDirCooldown = 30 * time.Second
-
-func (c *Client) killerDirCooldownOrDefault() time.Duration {
-	if c.killerDirCooldownOverride > 0 {
-		return c.killerDirCooldownOverride
-	}
-	return killerDirCooldown
-}
-
-// dirKillerError renders the verdict for the user. retryIn > 0 is the
-// remaining cooldown (the retry hint); 0 = the verdict was just made.
-func dirKillerError(dir string, retryIn time.Duration) error {
-	detail := "the server closed the SFTP channel on first access to this directory (its other directories are unaffected)"
-	if retryIn > 0 {
-		detail += fmt.Sprintf("; retry in %ds", int(math.Ceil(retryIn.Seconds())))
-	}
-	return fmt.Errorf("%w: %s: %s", ErrDirListingUnavailable, dir, detail)
-}
-
-// KillerDirDeadline reports the cooldown deadline for dir, when the client
-// holds a live killer-directory verdict for it (tl2188r6). Shared-handle
-// callers (the un-paged ListDir path) consult it BEFORE issuing OPENDIR on
-// the shared session: that session is the one every other directory and the
-// workspace surface depend on, and the server-side crash takes the whole
-// channel with it — which is exactly the R4 heal/reconnect loop fuel.
-func (c *Client) KillerDirDeadline(dir string) (time.Time, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	until, ok := c.killerDirs[dir]
-	if !ok || !c.clock.Now().Before(until) {
-		return time.Time{}, false
-	}
-	return until, true
-}
-
-// markKillerDir records the verdict for dir and logs it.
-func (c *Client) markKillerDir(dir string) {
-	cooldown := c.killerDirCooldownOrDefault()
-	c.mu.Lock()
-	c.killerDirs[dir] = c.clock.Now().Add(cooldown)
-	c.mu.Unlock()
-	c.logRemote(slog.LevelWarn, "remote: directory listing refused by server",
-		"path", dir, "cooldown_ms", cooldown.Milliseconds())
-}
-
-// pagerDiedOnFirstTouch reports whether err is the killer-directory shape:
-// the pager's own wire died (connection-lost family, tagged as a pager
-// error) — NOT a caller cancellation, a server status reply (permission
-// denied and friends are ordinary errors), or a malformed packet.
-func pagerDiedOnFirstTouch(err error) bool {
-	if err == nil || !sftpfs.IsConnLost(err) {
-		return false
-	}
-	_, isPager := sftpfs.PagerStageOf(err)
-	return isPager
-}
-
 // DirPage returns the next page of up to max entries for dir (tl2188r5 S1,
 // 策略面): the pager owns its own SFTP subsystem session and dir handle, so a
 // 74K-entry listing is delivered as caller-paced pages instead of one
-// unbounded READDIR burst — the NAS killer shape (session killed 0.2-0.3s
-// into a sustained readdir on a large directory, 双路取证定谳 20261214).
-// done=true reports the listing complete. The first call for a dir opens the
-// session (INIT+OPENDIR lazily inside the first page); subsequent calls
-// reuse the handle; completion or error retires the pager. A reconnect
-// clears every pager (installConn/teardownConn) — the next DirPage restarts
-// the listing from the top, which is correct because the old handle died
-// with the old session.
+// unbounded READDIR burst. done=true reports the listing complete. The first
+// call for a dir opens the session (INIT+OPENDIR lazily inside the first
+// page); subsequent calls reuse the handle; completion or error retires the
+// pager. A reconnect clears every pager (installConn/teardownConn) — the
+// next DirPage restarts the listing from the top, which is correct because
+// the old handle died with the old session.
 //
-// Unlike WithSFTP, a failed pager does NOT drive the heal/poke path by
-// itself: the explorer page request returns the error to the caller, whose
-// retry creates a fresh pager. This keeps the pager failure out of the
-// reconnect storm fuel (tl2188r4 C1/C2 lessons) — S2's breaker in WithSFTP
-// remains dedicated to shared-handle ops.
+// tl2188r7 判活自愈口 (the R1-R2 stale-connection heal, applied to the pager
+// path): creating a pager probes the shared handle first and heals a stale
+// connection through the WithSFTP cycle (same probe → serial heal → bounded
+// budget → S2 breaker — no second liveness mechanism), and a pager whose
+// channel dies on the FIRST touch with nothing delivered enters that same
+// cycle once before the error reaches the caller. The production shape this
+// heals (desktop.log.3:2925, 08:12:27): a stale transport is handed to
+// NewDirPager, which fails in ~134ms with "connection lost: read header:
+// EOF" and — being the only remote event in the window — would otherwise
+// surface to the user as a listing failure until keepalive noticed on its
+// own.
 //
-// tl2188r6: a pager whose own channel dies on the FIRST touch of a
-// directory (nothing delivered yet) is a server-side verdict on that path
-// (see killerDirs). The path is remembered for a cooldown and reported as
-// ErrDirListingUnavailable — readable, retryable, and deliberately NOT a
-// reconnect trigger. The 20261214 "large-directory readdir burst" reading
-// above was superseded by the 20261215 matrix: the server dies on STAT of a
-// single file too, so page size and pacing were never the lever.
+// tl2188r6's killer-directory verdict/cooldown was REMOVED in tl2188r7: the
+// per-path server-fault reading it encoded was disproven (WinSCP and a Go
+// probe both list the same paths fine — the "killer directories" were
+// healthy), and the cooldown was sentencing stale-connection first-touch
+// EOFs on healthy paths to a 30s refusal. tl2188r7 heals the actual fault
+// instead: see pagerFor (creation-time liveness probe) and the first-touch
+// heal below.
 func (c *Client) DirPage(ctx context.Context, dir string, max int) ([]sftpfs.Entry, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, true, err
@@ -567,12 +473,7 @@ func (c *Client) DirPage(ctx context.Context, dir string, max int) ([]sftpfs.Ent
 			}
 		}
 	}
-	// tl2188r6: live verdict → fail fast, zero wire. A click storm on the
-	// broken directory costs nothing on the server side.
-	if until, killed := c.KillerDirDeadline(dir); killed {
-		return nil, true, dirKillerError(dir, until.Sub(c.clock.Now()))
-	}
-	p, err := c.pagerFor(dir)
+	p, err := c.pagerFor(ctx, dir)
 	if err != nil {
 		return nil, true, err
 	}
@@ -582,9 +483,26 @@ func (c *Client) DirPage(ctx context.Context, dir string, max int) ([]sftpfs.Ent
 		// canceled round trip): retire the pager either way.
 		c.retirePager(dir, p)
 	}
-	if err != nil && p.Delivered() == 0 && pagerDiedOnFirstTouch(err) {
-		c.markKillerDir(dir)
-		err = dirKillerError(dir, 0)
+	if err == nil {
+		return entries, done, nil
+	}
+	if p.Delivered() == 0 && sftpfs.IsConnLost(err) {
+		// tl2188r7: first-touch connection death — the WithSFTP stale shape.
+		// Run ONE heal cycle (probe-driven: a healthy shared session short-
+		// circuits to no reconnect; a stale one is poked and rebuilt through
+		// the supervisor) and retry once against a fresh pager. Exhausted or
+		// breaker-open heals return the original error — no loops, no storm.
+		if herr := c.WithSFTP(ctx, func(*sftpfs.FS) error { return nil }); herr == nil {
+			p2, perr := c.pagerFor(ctx, dir)
+			if perr == nil {
+				e2, d2, err2 := p2.Next(ctx, max)
+				if err2 != nil {
+					c.retirePager(dir, p2)
+				}
+				return e2, d2, err2
+			}
+			err = perr
+		}
 	}
 	return entries, done, err
 }
@@ -607,14 +525,38 @@ func (c *Client) DirPageClose(dir string) {
 // c.mu for that single round trip (sub-millisecond on a LAN, and explorer
 // page requests for the same dir are serialized by the frontend's seq
 // guard, so contention is bounded).
-func (c *Client) pagerFor(dir string) (*sftpfs.DirPager, error) {
+//
+// tl2188r7 判活口: creating a NEW pager runs the shared handle through the
+// WithSFTP liveness probe first (one RealPath round trip on the creation
+// path only — paging an already-live pager costs no extra round trip). A
+// stale connection is healed inside that call (poke → supervisor redial →
+// bounded wait → breaker), so the subsystem channel is opened against a
+// transport the client has actually verified, instead of dying ~134ms later
+// with the production "connection lost: read header: EOF". WithSFTP is the
+// single liveness/heal implementation — the pager path rides it, it does
+// not duplicate it.
+func (c *Client) pagerFor(ctx context.Context, dir string) (*sftpfs.DirPager, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.closed {
+		c.mu.Unlock()
 		return nil, ErrNotConnected
 	}
 	if p, ok := c.pagers[dir]; ok {
+		c.mu.Unlock()
 		return p, nil
+	}
+	c.mu.Unlock()
+	// Probe + heal with the shared-handle machinery. noop fn: WithSFTP
+	// returns once the shared handle probes healthy, which is exactly the
+	// guarantee the new subsystem channel needs. Reused live pagers never
+	// reach this line (zero extra round trips).
+	if err := c.WithSFTP(ctx, func(*sftpfs.FS) error { return nil }); err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if p, ok := c.pagers[dir]; ok {
+		return p, nil // a concurrent page request already created it
 	}
 	if c.ssh == nil {
 		return nil, ErrNotConnected
@@ -652,16 +594,6 @@ func (c *Client) closeAllPagers() {
 	for _, p := range old {
 		_ = p.Close()
 	}
-}
-
-// clearKillerDirs drops every killer-directory verdict (tl2188r6). Runs with
-// closeAllPagers on each (re)connect: the verdicts describe one connection
-// generation's experience, and a fresh generation deserves a fresh verdict
-// rather than inheriting a cooldown from a transport that no longer exists.
-func (c *Client) clearKillerDirs() {
-	c.mu.Lock()
-	c.killerDirs = map[string]time.Time{}
-	c.mu.Unlock()
 }
 
 // probeStale runs one minimal request against the shared handle before the
@@ -1340,7 +1272,6 @@ func (c *Client) installConn(cl *ssh.Client, hops []*ssh.Client) {
 	// — retire them so the next DirPage starts a fresh listing on the new
 	// connection instead of replaying into dead handles.
 	c.closeAllPagers()
-	c.clearKillerDirs()
 	// tl2188r5 S2 note: the stale breaker streak is deliberately NOT reset
 	// here. The NAS killer shape is "reconnect succeeds, then the fresh
 	// session dies again" — resetting on every successful reconnect would
@@ -1357,7 +1288,6 @@ func (c *Client) teardownConn() {
 	// tl2188r5 S1: same as installConn — the pagers' sessions ride the dying
 	// transport.
 	c.closeAllPagers()
-	c.clearKillerDirs()
 	if sftpH != nil {
 		_ = sftpH.Close()
 	}

@@ -147,12 +147,6 @@ type SSHClient interface {
 	// lifecycle (reconnect teardown) is exactly the pager lifecycle.
 	DirPage(ctx context.Context, dir string, max int) ([]sftpfs.Entry, bool, error)
 	DirPageClose(dir string)
-	// KillerDirDeadline reports a live tl2188r6 verdict for dir: the server
-	// killed the pager's own SFTP channel on first touch of that directory.
-	// Shared-handle callers consult it BEFORE issuing OPENDIR on the shared
-	// session — that session serves every other directory and the workspace
-	// surface, and the server-side crash takes the whole channel with it.
-	KillerDirDeadline(dir string) (time.Time, bool)
 }
 
 // remoteListPageSize is the explorer listing page (tl2188r5 S1). Aligned with
@@ -718,22 +712,14 @@ func (m *Manager) ListDir(Ctx context.Context, hostID, path string) ([]RemoteDir
 		remoteFileOpLog("list_dir", hostID, path, start, err)
 		return nil, err
 	}
-	// tl2188r6: a directory with a live killer verdict never reaches the
-	// shared session. This un-paged path lists through WithSFTP — the ONE
-	// sftp channel every other directory and the workspace surface share —
-	// and the server-side crash on these paths takes that channel down,
-	// which is precisely the heal → reconnect → refresh-all → re-list fuel
-	// behind the R4 loop. Fail fast with the same readable error the paged
-	// path reports; no wire, no heal, no reconnect.
-	if _, killed := c.KillerDirDeadline(path); killed {
-		err := remote.ErrDirListingUnavailable
-		remoteFileOpLog("list_dir", hostID, path, start, err)
-		return nil, err
-	}
 	// tl2188: WithSFTP heals the stale-session failure mode — a server-side
 	// SFTP subsystem kill poisons the shared handle ("connection lost: EOF"
 	// at elapsed_ms=0); WithSFTP rebuilds the connection and retries once
 	// before this becomes a user-visible error card.
+	// tl2188r7: the tl2188r6 pre-list killer-verdict guard here was removed
+	// with the verdict itself — the per-path server-fault reading behind it
+	// was disproven, and WithSFTP's own heal is the correct response to a
+	// stale shared session.
 	var entries []sftpfs.Entry
 	err = c.WithSFTP(Ctx, func(fsys *sftpfs.FS) (err error) {
 		entries, err = fsys.List(Ctx, path)

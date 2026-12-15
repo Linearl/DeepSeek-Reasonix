@@ -140,8 +140,7 @@ func (s *Server) wrapSFTPChannel(ch ssh.Channel) ssh.Channel {
 			}
 		}}}
 	}
-	if s.onSFTPRequest != nil {
-		observe := s.onSFTPRequest
+	if observe := s.onSFTPRequestSnapshot(); observe != nil {
 		ch = &countingChannel{Channel: ch, typer: &packetTyper{onPacket: func(typ byte, _ []byte) {
 			observe(typ)
 		}}}
