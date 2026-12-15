@@ -169,6 +169,29 @@ const directory = {
         scope: "global",
         open: true,
       },
+      // tl2232：搜索用样本——Heartbeat 系列（大小写混排，验证不区分大小写）
+      // + 一个无关会话（验证收窄）。
+      {
+        contactId: "sc_hb_weekly",
+        title: "Heartbeat 周扫",
+        sessionPath: "/tmp/global/hb-weekly.session.jsonl",
+        scope: "global",
+        open: false,
+      },
+      {
+        contactId: "sc_hb_guard",
+        title: "heartbeat 守护",
+        sessionPath: "/tmp/global/hb-guard.session.jsonl",
+        scope: "global",
+        open: false,
+      },
+      {
+        contactId: "sc_zed",
+        title: "Zed 备用",
+        sessionPath: "/tmp/global/zed.session.jsonl",
+        scope: "global",
+        open: false,
+      },
     ];
   },
 };
@@ -278,60 +301,189 @@ assert.ok(
   );
 }
 
-// 任务461-P4: from/to 过滤是下拉 —— 选项=会话名（值=contact_id），hover 标题
-// 是「项目 › 分组 › 会话名 › contact_id」，顶部「全部」= 不过滤；选中即透传后端。
+// 任务461-P4 + tl2232：from/to 过滤是可搜索 combobox——输入框（role=combobox）
+// + 浮层列表（role=listbox）；选项=会话名（值=contact_id），hover 标题是
+// 「项目 › 分组 › 会话名 › contact_id」，顶部「全部」= 不过滤；选中即透传后端。
 const directoryCalls = calls.filter((c) => c.name === "ListAddressableSessions");
 assert.equal(directoryCalls.length >= 1, true, "opening the panel loads the addressable roster");
-const [senderSelect, recipientSelect] = panel!.querySelectorAll<HTMLSelectElement>(".collab-inbox-panel__filter");
-assert.ok(senderSelect && recipientSelect, "the from/to filters render as dropdowns");
+const [senderCombo, recipientCombo] = Array.from(
+  panel!.querySelectorAll<HTMLInputElement>('.collab-inbox-panel__filterwrap input[role="combobox"]'),
+);
+assert.ok(senderCombo && recipientCombo, "the from/to filters render as searchable comboboxes");
+assert.equal(
+  panel!.querySelectorAll(".collab-inbox-panel__filters select").length, 0,
+  "the from/to filters are no longer native selects (a long roster no longer needs manual scrolling)",
+);
 
-// tl2231（bucket=approval 环境）：分子=当前筛选（含桶）命中数，分母恒为全库
-// 总数——0 命中显示 0/N 绝不隐藏（验收 4），分子随筛选联动、分母纹丝不动。
-await act(async () => {
-  Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, "value")!.set!.call(senderSelect, "sc_main");
-  senderSelect.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
-});
+const comboList = (input: HTMLInputElement) =>
+  input.closest(".collab-inbox-panel__combo")!.querySelector<HTMLUListElement>('[role="listbox"]');
+const comboOptions = (input: HTMLInputElement) =>
+  Array.from(comboList(input)?.querySelectorAll<HTMLElement>('[role="option"]') ?? []);
+const comboValues = (input: HTMLInputElement) => comboOptions(input).map((o) => o.dataset.value);
+// 「点开」= 真实点击在 jsdom 下的等价动作：未聚焦则先聚焦，再派发 click——
+// 选中一项后输入框仍持焦点（选项 onMouseDown preventDefault 保焦），此时
+// focus 不会再触发，重开靠组件的 onClick（与真实浏览器行为一致）。
+const comboOpen = async (input: HTMLInputElement) => {
+  await act(async () => {
+    if (document.activeElement !== input) input.focus();
+    input.click();
+  });
+};
+const comboType = async (input: HTMLInputElement, text: string) => {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value")!.set!.call(input, text);
+    input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+};
+const comboKey = async (input: HTMLInputElement, key: string) => {
+  await act(async () => {
+    input.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  });
+};
+const comboPick = async (input: HTMLInputElement, value: string) => {
+  const el = comboOptions(input).find((o) => o.dataset.value === value);
+  assert.ok(el, `option "${value}" is offered`);
+  await act(async () => {
+    el.dispatchEvent(new dom.window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  });
+};
+const activeOption = (input: HTMLInputElement) =>
+  comboOptions(input).find((o) => o.dataset.active === "true")?.dataset.value;
+const lastListCall = () => calls.filter((c) => c.name === "ListCollabMail").pop();
+const isExpanded = (input: HTMLInputElement) => input.getAttribute("aria-expanded") === "true";
+
+// tl2232 验收 1：点开即可输入——聚焦即开列表（鼠标点入与键盘 Tab 进来同路径）。
+await act(async () => { senderCombo.focus(); });
+assert.equal(isExpanded(senderCombo), true, "focusing the input opens the list");
+
+// tl2231（bucket=approval 环境）计数联动：分子=当前筛选（含桶）命中数，分母恒为
+// 全库总数——0 命中显示 0/N 绝不隐藏（验收 4），分子随筛选联动、分母纹丝不动。
+// tl2232 验收 4 同证：选中即筛选立即生效、计数同步变化。
+await comboPick(senderCombo, "sc_main");
 assert.equal(countEl()!.textContent, "0/6", "zero hits still render as 0/N, never hidden");
-await act(async () => {
-  Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, "value")!.set!.call(senderSelect, "sc_alice");
-  senderSelect.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
-});
+await comboOpen(senderCombo);
+await comboPick(senderCombo, "sc_alice");
 assert.equal(countEl()!.textContent, "2/6", "the numerator follows bucket+sender filters, the denominator holds");
-await act(async () => {
-  Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, "value")!.set!.call(senderSelect, "");
-  senderSelect.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
-});
+await comboOpen(senderCombo);
+await comboPick(senderCombo, "");
 assert.equal(countEl()!.textContent, "2/6", "clearing the sender filter restores the bucket-level numerator");
-const senderOptions = Array.from(senderSelect.querySelectorAll("option"));
+
+// 结构（任务461-P4 契约原样保留）：「全部」恒首位；选项=会话名；hover 面包屑。
+assert.equal(isExpanded(senderCombo), false, "committing an option closes the list");
+await comboOpen(senderCombo);
+assert.equal(isExpanded(senderCombo), true, "clicking the box opens the list");
+assert.equal(comboValues(senderCombo).length, 6, "the full roster is offered before typing (5 sessions + 「全部」)");
+const senderOptions = comboOptions(senderCombo);
 assert.equal(senderOptions[0].textContent, "All", "the top option is the 「全部」 catch-all");
-assert.equal(senderOptions[0].value, "", "the catch-all filters nothing off");
-const aliceOption = senderOptions.find((o) => o.value === "sc_alice");
+assert.equal(senderOptions[0].dataset.value, "", "the catch-all filters nothing off");
+const aliceOption = senderOptions.find((o) => o.dataset.value === "sc_alice")!;
 assert.ok(aliceOption, "each roster session renders an option keyed by contact_id");
-assert.equal(aliceOption!.textContent, "Alice · 调研", "the option label is the session name");
-assert.match(aliceOption!.title, /alpha/, "hover title names the project");
-assert.match(aliceOption!.title, /sc_alice/, "hover title ends with the contact_id");
-const mainOption = senderOptions.find((o) => o.value === "sc_main");
+assert.equal(aliceOption.textContent, "Alice · 调研", "the option label is the session name");
+assert.match(aliceOption.title, /alpha/, "hover title names the project");
+assert.match(aliceOption.title, /sc_alice/, "hover title ends with the contact_id");
+const mainOption = senderOptions.find((o) => o.dataset.value === "sc_main")!;
 assert.ok(mainOption, "the global session renders too");
 assert.ok(mainOption!.title.startsWith("Global"), "a scope-less session's breadcrumb leads with the global label");
+
+// tl2232 验收 1：输入即收窄——不区分大小写的包含匹配（"Heartbeat" 命中
+// "heartbeat 守护"）；「全部」固定首位不参与过滤；输入过程不改选择（计数不动）。
+const listCallsBeforeTyping = calls.filter((c) => c.name === "ListCollabMail").length;
+await comboType(senderCombo, "Heartbeat");
+assert.deepEqual(
+  comboValues(senderCombo), ["", "sc_hb_weekly", "sc_hb_guard"],
+  "typing narrows the list to case-insensitive session-name matches, 「全部」 stays first",
+);
+assert.equal(
+  calls.filter((c) => c.name === "ListCollabMail").length, listCallsBeforeTyping,
+  "typing only filters the list — it never reaches the backend as a filter",
+);
+assert.equal(countEl()!.textContent, "2/6", "the counter holds while the user is only typing");
+
+// tl2232 验收 3：无命中显式空态；清空输入恢复全量。
+await comboType(senderCombo, "zzz-no-such-session");
+assert.deepEqual(
+  comboValues(senderCombo), [""],
+  "a no-hit query offers no session options (「全部」 stays first by contract)",
+);
+const nomatchRow = comboList(senderCombo)!.querySelector<HTMLElement>(".collab-inbox-panel__combonomatch");
+assert.equal(nomatchRow?.textContent, "No matching session", "a no-hit query shows an explicit empty state, not a bare 「全部」 row");
+assert.equal(nomatchRow?.getAttribute("role"), "presentation", "the empty-state row is never an option (Enter cannot commit it)");
+await comboType(senderCombo, "");
+assert.equal(comboValues(senderCombo).length, 6, "clearing the input restores the full list");
+
+// tl2232 验收 2：Esc 关闭并还原——选择不变（后端零请求）、搜索词清空。
+await comboType(senderCombo, "Zed");
+const listCallsBeforeEsc = calls.filter((c) => c.name === "ListCollabMail").length;
+await comboKey(senderCombo, "Escape");
+assert.equal(isExpanded(senderCombo), false, "Esc closes the list");
+assert.equal(comboList(senderCombo), null, "the listbox leaves the DOM on Esc");
+assert.equal(senderCombo.value, "", "Esc clears the search term");
+assert.equal(
+  calls.filter((c) => c.name === "ListCollabMail").length, listCallsBeforeEsc,
+  "Esc restores the previous selection — no change reaches the backend",
+);
+
+// 外点关闭同理（选择不变）；已聚焦时再点输入框可重开（focus 不会再触发）。
+await comboKey(senderCombo, "ArrowDown");
+assert.equal(isExpanded(senderCombo), true, "ArrowDown on the closed combobox opens it from the keyboard");
 await act(async () => {
-  Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, "value")!.set!.call(senderSelect, "sc_alice");
-  senderSelect.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+  document.body.dispatchEvent(new dom.window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
 });
-lastList = calls.filter((c) => c.name === "ListCollabMail").pop();
-assert.deepEqual(lastList?.args[1], "sc_alice", "the sender filter reaches the backend query");
-assert.deepEqual(lastList?.args[2], "", "the untouched recipient filter stays the catch-all");
-await act(async () => {
-  Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, "value")!.set!.call(recipientSelect, "sc_main");
-  recipientSelect.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
-});
-lastList = calls.filter((c) => c.name === "ListCollabMail").pop();
-assert.deepEqual(lastList?.args[2], "sc_main", "the recipient filter reaches the backend query");
-await act(async () => {
-  Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, "value")!.set!.call(senderSelect, "");
-  senderSelect.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
-});
-lastList = calls.filter((c) => c.name === "ListCollabMail").pop();
-assert.deepEqual(lastList?.args[1], "", "switching back to 「全部」 clears the sender filter");
+assert.equal(isExpanded(senderCombo), false, "an outside press closes the list");
+assert.equal(lastListCall()?.args[1], "", "an outside press keeps the selection");
+await act(async () => { senderCombo.click(); });
+assert.equal(isExpanded(senderCombo), true, "clicking the already-focused input reopens the list");
+assert.equal(senderCombo.value, "", "reopening starts from an empty search");
+
+// tl2232 验收 2：↑↓ 移动、Enter 选中。此刻 from=「全部」→ 开列表高亮落在当前
+// 选中项（首位），↓ / ↑ 移动后 Enter 选中所指项。
+assert.equal(activeOption(senderCombo), "", "the highlight starts on the current selection (「全部」)");
+// 名册序：Alice → 主对话 → Heartbeat 周扫 → heartbeat 守护 → Zed。
+await comboKey(senderCombo, "ArrowDown");
+assert.equal(activeOption(senderCombo), "sc_alice", "ArrowDown moves the highlight down");
+await comboKey(senderCombo, "ArrowDown");
+assert.equal(activeOption(senderCombo), "sc_main", "ArrowDown moves the highlight down again");
+await comboKey(senderCombo, "ArrowUp");
+assert.equal(activeOption(senderCombo), "sc_alice", "ArrowUp moves the highlight up");
+await comboKey(senderCombo, "ArrowDown");
+await comboKey(senderCombo, "Enter");
+assert.equal(isExpanded(senderCombo), false, "Enter commits and closes");
+assert.equal(lastListCall()?.args[1], "sc_main", "Enter on the highlighted option sends it to the backend query");
+assert.equal(senderCombo.placeholder, "主对话", "the committed selection shows as the input placeholder");
+
+// 键盘搜索 + Enter：重开（已聚焦 → ↓）→ 高亮落在当前选中项而非「全部」→
+// 输入收窄（高亮回首位）→ ↓ 移到唯一会话命中 → Enter。
+await comboKey(senderCombo, "ArrowDown");
+assert.equal(activeOption(senderCombo), "sc_main", "reopening highlights the current selection, not 「全部」");
+await comboType(senderCombo, "ZED");
+assert.deepEqual(comboValues(senderCombo), ["", "sc_zed"], "the query is case-insensitive and 「全部」 stays first");
+assert.equal(activeOption(senderCombo), "", "typing resets the highlight to the first row");
+await comboKey(senderCombo, "ArrowDown");
+assert.equal(activeOption(senderCombo), "sc_zed", "ArrowDown lands on the only session match");
+await comboKey(senderCombo, "Enter");
+assert.equal(lastListCall()?.args[1], "sc_zed", "search + Enter commits the only session match");
+assert.equal(senderCombo.placeholder, "Zed 备用", "the searched pick shows as the input placeholder");
+assert.equal(countEl()!.textContent, "0/6", "the counter follows the keyboard-selected filter");
+assert.deepEqual(lastListCall()?.args[2], "", "the untouched recipient filter stays the catch-all");
+
+// Tab 移焦关闭（不留悬空列表）。
+await comboKey(senderCombo, "ArrowDown");
+assert.equal(isExpanded(senderCombo), true, "precondition: the list is open before Tab");
+await comboKey(senderCombo, "Tab");
+assert.equal(isExpanded(senderCombo), false, "Tab closes the list as focus moves on");
+
+// 收信方下拉同一套契约：鼠标选中即透传后端。
+await comboOpen(recipientCombo);
+assert.equal(comboValues(recipientCombo).length, 6, "the recipient combobox offers the same roster");
+await comboPick(recipientCombo, "sc_main");
+assert.equal(lastListCall()?.args[2], "sc_main", "the recipient filter reaches the backend query");
+
+// 发信方切回「全部」。
+await comboOpen(senderCombo);
+assert.equal(activeOption(senderCombo), "sc_zed", "the highlight starts on the current sender selection");
+await comboPick(senderCombo, "");
+assert.deepEqual(lastListCall()?.args[1], "", "switching back to 「全部」 clears the sender filter");
+assert.equal(countEl()!.textContent, "2/6", "the counter settles back to the bucket-level numerator");
 
 
 // 日期排序切换（a）：默认最新在前（desc）；点「Oldest first」→ 透传 order=asc。

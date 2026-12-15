@@ -6986,6 +6986,8 @@ export const en = {
   "collabInbox.sortLabel": "Sort",
   // tl2231: hover note for the mail counter (filtered / whole-library total).
   "collabInbox.countHint": "Mail count: filtered / whole-library total (hidden included)",
+  // tl2232: empty state of the searchable sender/recipient combobox.
+  "collabInbox.comboNoMatch": "No matching session",
   "collabInbox.hover.global": "Global",
   "collabInbox.to": "Filter by recipient",
   "collabInbox.view.list": "List",

@@ -6907,6 +6907,8 @@ export const zh: Record<DictKey, string> = {
   "collabInbox.sortLabel": "排序",
   // tl2231：信件计数双数字（筛选命中/全库总数）的悬停说明。
   "collabInbox.countHint": "信件计数：筛选命中/全库总数（含已隐藏）",
+  // tl2232：发信方/收信方可搜索下拉的无命中空态。
+  "collabInbox.comboNoMatch": "无匹配会话",
   "collabInbox.hover.global": "全局",
   "collabInbox.to": "收信方过滤",
   "collabInbox.view.list": "列表",
