@@ -761,7 +761,10 @@
 }
 
 .sidebar--workbench .project-tree__topic-label {
-  color: currentColor;
+  /* tl2249 对比度分层：wb 模式对话名=高对比层。原 currentColor 继承行级
+     --fg-dim（对话名停在低对比）；styles.css 基础层同日已升 --fg，此处对齐。
+     active 态（下方规则）同为 --fg，行为合并不回退。 */
+  color: var(--fg);
   /* tl2020：单源化（token−1px 等值替换） */
   font-size: calc(var(--project-tree-project-font) - 1px);
   font-weight: 500;
