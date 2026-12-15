@@ -129,7 +129,7 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 	// 20261215 tl2217: resolve topic registry labels once per list call, so
 	// every row can carry the desktop sidebar's session label. Lookup map:
 	// topicID -> [title, source]. Missing registry entries stay empty.
-	topicLabelByTopic := loadTopicLabels(ctrl.SessionDir())
+	topicLabelByTopic := loadTopicLabels(ctrl.WorkspaceRoot())
 
 	type workItem struct {
 		name  string
