@@ -142,6 +142,9 @@ func TestColdCacheMemoDoneSurvivesRestart(t *testing.T) {
 	}
 	stubB := &memoHeadlessStub{}
 	loopB := newMemoTestLoop(memoPath, stubB)
+	// decisionFor reads the in-memory tables directly; the one-time restore
+	// that the real tick performs before any decision must be mirrored here.
+	loopB.ensureMemoLoaded()
 	if do, why := loopB.decisionFor(path, now.Add(10*time.Minute), stamp, memoTestSize); do || why != "already compacted this cooling window" {
 		t.Fatalf("restart must keep the done stamp: do=%v why=%q", do, why)
 	}
