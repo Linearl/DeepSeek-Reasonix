@@ -134,7 +134,10 @@ func backfillFromCommand(t *testing.T, dir, command string) *tool.ReadBackObserv
 	t.Helper()
 	sh := bashShellForReadBack(t)
 	ctx, sink := tool.WithReadBackCollector(context.Background())
-	b := bash{shell: sh, workDir: dir, timeout: 5 * time.Second}
+	// A read command resolves in milliseconds; the generous cap only absorbs
+	// slow bash spawns on a loaded Windows host (a 5s cap turned into flaky
+	// timeouts under load).
+	b := bash{shell: sh, workDir: dir, timeout: 30 * time.Second}
 	if _, err := b.Execute(ctx, argsJSON(t, map[string]any{"command": command})); err != nil {
 		// The caller decides which commands may fail; report it.
 		t.Fatalf("bash %q: %v", command, err)
@@ -229,7 +232,7 @@ func TestBashNonReadCommandsFileNothing(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			sh := bashShellForReadBack(t)
 			ctx, sink := tool.WithReadBackCollector(context.Background())
-			b := bash{shell: sh, workDir: dir, timeout: 5 * time.Second}
+			b := bash{shell: sh, workDir: dir, timeout: 30 * time.Second}
 			_, err := b.Execute(ctx, argsJSON(t, map[string]any{"command": tc.command}))
 			if tc.fails {
 				if err == nil {
