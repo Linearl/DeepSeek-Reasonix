@@ -22,12 +22,20 @@ import (
 // view whose foldable region the recent-tail budget has squeezed down to a
 // sliver — the digest can only match or exceed the folded content, so the
 // checkpoint candidate is rejected by construction and the whole summary
-// request is a foregone spend. 8 turns against a 20k window: recentTailBudget
-// clamps to 3200, the view prices ≈4k, so the fold region prices ≈3.5k — below
-// summaryOutputBudget (8192, independent-window fake) but above the 400-token
-// fold economics floor.
+// request is a foregone spend. 130 small turns against a 60k window:
+// recentTailBudget clamps to 9600, the view prices ≈17k (above the 16K arming
+// floor compactNoViableSourceFloorTokens), so the fold region prices ≈7k —
+// below summaryOutputBudget (8192, independent-window fake) but above the
+// 400-token fold economics floor.
 func overWindowTinyFold() *Session {
-	return foldFixture(8)
+	s := foldFixture(32, 200)
+	// A hefty system prefix pads the VIEW (it sits before head=1, never in the
+	// fold region) so the view crosses the 16K arming floor while the FOLD
+	// region stays the ≈7.7k sliver of small turns — the incident's exact
+	// geometry (the foldable region squeezed to a doomed sliver).
+	msgs := s.Messages
+	msgs[0].Content = strings.Repeat("word ", 12000)
+	return &Session{Messages: msgs}
 }
 
 // overWindowHealthyFold prices the fold region ABOVE the summary output
@@ -35,11 +43,11 @@ func overWindowTinyFold() *Session {
 // drift), the pre-spend gate lets it through and the checkpoint guard rejects —
 // the rare shape the aborted-reason/streak/classify contract covers.
 func overWindowHealthyFold() *Session {
-	return foldFixture(20)
+	return foldFixture(20, 400)
 }
 
-func foldFixture(turns int) *Session {
-	big := strings.Repeat("word ", 400)
+func foldFixture(turns, words int) *Session {
+	big := strings.Repeat("word ", words)
 	msgs := []provider.Message{
 		{Role: provider.RoleSystem, Content: "sys"},
 		{Role: provider.RoleUser, Content: "standing constraint: never change the public API"},
@@ -59,7 +67,7 @@ func foldFixture(turns int) *Session {
 // 请求、零 CompactionStarted（候选预览根本没有机会画出）、无门卫拒绝。
 func TestNoViableFoldDeclinedBeforeSummarySpend(t *testing.T) {
 	prov := &fakeProvider{reply: "- kept: alpha constraint"}
-	a := agentOverForceWindow(t, prov, overWindowTinyFold(), 20000)
+	a := agentOverForceWindow(t, prov, overWindowTinyFold(), 60000)
 
 	foldTokens := a.guardedSummaryInputTokens(foldRegionOf(a))
 	budget := a.summaryOutputBudget()

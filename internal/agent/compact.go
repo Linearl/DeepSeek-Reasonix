@@ -223,6 +223,15 @@ func recentTailFloor(budget, window int) int {
 // raise the projection (压前反升's small-region half).
 const minFoldTokens = 400
 
+// compactNoViableSourceFloorTokens is the tl2216 R2 no-viable-fold gate's
+// arming floor on the view size: a SMALL session's sliver fold still nets a
+// positive return (fold 1K → digest ~200), so the gate only arms on large
+// views where the digest's structural overhead can match or exceed the folded
+// content (the 20261215 incident: source 63812, fold ≈1030 → digest 4344).
+// The 16K anchor is the same family/value as tl1713's parkRetryGrowthFloorTokens
+// ("the minimum growth worth waiting for").
+const compactNoViableSourceFloorTokens = 16 * 1024
+
 // tl1713 低收益拒绝门阈值（阈值与判据候拍板标注：docs/reasonix/report/
 // tl1713-1714 报告，现场 16 轮全表反演 20261119）：
 //

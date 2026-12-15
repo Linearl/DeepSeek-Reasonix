@@ -1440,20 +1440,29 @@ func (a *Agent) compactToProjectionLocked(ctx context.Context, trigger, instruct
 	// 不同）。force 不旁路——cold_cache 借道 Force:true 但仍是系统自动触发，
 	// 正是现场风暴的骑手。
 	//
+	// 武装下限（source_tokens ≥ compactNoViableSourceFloorTokens）：小会话的
+	// 零头折叠仍有正收益（fold 1K 摘要 ~200 净赚 800），止损门只对大会话武装
+	// ——锚 16K 与 tl1713 的 parkRetryGrowthFloorTokens 同族同值（「值得停下
+	// 等增长的最小步长」），20261215 现场 source=63812 远超锚，锚内会话零行为
+	// 变化。
+	//
 	// 误伤评估：正常 checkpoint 折叠的 fold 区在尾部预算之外、动辄数万~数十万
 	// tokens，远超输出预算（独立窗 8192 / 共享窗 window/4），不受影响；ranges
 	// 小折不经过此处（自有 floor 与追加式语义）；落入判据的 2-8K 边缘小折正是
-	// 「尾部预算把可折区压到零头」的病态形态或冷缓存小会话——放弃本次折叠、
-	// 不烧请求，正是这两个场景的正确决策（冷缓存省冷启动费的前提是摘要本身
-	// 有净收益，负收益折叠不如不折）。
+	// 「尾部预算把可折区压到零头」的病态形态（20261215 现场：视图 27 条被尾部
+	// 预算压到只折 1 条 ≈1030 tokens 却产出 4344-token 摘要）——放弃本次折叠、
+	// 不烧请求，正是该形态的正确决策（冷缓存省冷启动费的前提是摘要本身有净
+	// 收益，负收益折叠不如不折）。
 	if !req.mustFree && !req.slim && !userExplicitManualTrigger(trigger) {
-		if foldTokens := a.guardedSummaryInputTokens(preliminaryFold); foldTokens > 0 && foldTokens < a.summaryOutputBudget() {
-			a.recordCompactMetrics(foldDeclinedMetricsRecord(trigger, "no_viable_fold"))
-			slog.Info("agent: compaction declined — fold region is smaller than the digest budget; the candidate cannot reduce the view (tl2216 R2 no-viable-fold gate)",
-				"trigger", trigger, "session", a.sessionLogRef(),
-				"fold_tokens", foldTokens, "digest_budget", a.summaryOutputBudget(),
-				"source_tokens", a.estimatedVisibleRequestTokens(msgs))
-			return CompactionNoop, nil
+		if viewTokens := a.estimatedVisibleRequestTokens(msgs); viewTokens >= compactNoViableSourceFloorTokens {
+			if foldTokens := a.guardedSummaryInputTokens(preliminaryFold); foldTokens > 0 && foldTokens < a.summaryOutputBudget() {
+				a.recordCompactMetrics(foldDeclinedMetricsRecord(trigger, "no_viable_fold"))
+				slog.Info("agent: compaction declined — fold region is smaller than the digest budget; the candidate cannot reduce the view (tl2216 R2 no-viable-fold gate)",
+					"trigger", trigger, "session", a.sessionLogRef(),
+					"fold_tokens", foldTokens, "digest_budget", a.summaryOutputBudget(),
+					"source_tokens", viewTokens)
+				return CompactionNoop, nil
+			}
 		}
 	}
 	fixedPrefixTokens := a.estimatedVisibleRequestTokens(msgs[:head])
