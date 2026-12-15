@@ -32,7 +32,7 @@ type Server struct {
 	onSFTPRequest func(typ byte)
 	// tl2188r6 fault-injection knobs (see the matching Options fields).
 	maxSFTPSessionsPerConn int
-	killSFTPOnFirstReaddir bool
+	killSFTPOnOpenDir      string
 
 	// connCount tallies connections that completed the SSH handshake
 	// (tl2188r6: the no-storm assertions compare it across page requests).
@@ -69,20 +69,19 @@ type Options struct {
 	OnSFTPRequest func(typ byte)
 	// MaxSFTPSessionsPerConn, when > 0, caps the number of SFTP subsystem
 	// channels a single SSH connection may open: the (N+1)-th `subsystem
-	// sftp` request is answered with a failure reply. This models a server
-	// that allows only one SFTP channel per connection (tl2188r6: the UGREEN
-	// NAS shape suspected behind "first list_dir_page dies at ~134ms" — the
-	// shared pkg/sftp session holds slot 1, so a pager's own session is
-	// refused). 0 = unlimited (the OpenSSH default posture).
+	// sftp` request is answered with a failure reply — the client-side shape
+	// is "subsystem request failed", before any SFTP byte flows. A general
+	// server-budget knob (tl2188r6 ruled this shape OUT for the NAS — the
+	// matrix showed a second channel on the shared connection works — but it
+	// stays available as the session-stage failure injector).
 	MaxSFTPSessionsPerConn int
-	// KillSFTPOnFirstReaddir closes an SFTP channel the moment the first
-	// SSH_FXP_READDIR request arrives on it, before any entry is returned
-	// (tl2188r6: a server that dies as soon as a directory enumeration
-	// starts). The client-side symptom is the production one: a clean EOF
-	// while waiting for the reply header ("read header: EOF"). INIT and
-	// OPENDIR complete normally, so the failure is readdir-stage, not
-	// session-stage.
-	KillSFTPOnFirstReaddir bool
+	// KillSFTPOnOpenDir, when non-empty, closes an SFTP channel the moment
+	// an SSH_FXP_OPENDIR for exactly this path arrives, before any reply
+	// (tl2188r6: the UGREEN NAS shape — specific paths kill the sftp-server
+	// process on first touch; other paths and the transport are unaffected).
+	// The client-side symptom is the production one: a clean EOF while
+	// waiting for the reply header ("read header: EOF"). "" disables.
+	KillSFTPOnOpenDir string
 }
 
 // ConnCount reports how many connections have completed the SSH handshake
@@ -147,7 +146,7 @@ func Start(t *testing.T, opts Options) *Server {
 		slowReaddir:   opts.SlowReaddir,
 		onSFTPRequest: opts.OnSFTPRequest,
 		maxSFTPSessionsPerConn: opts.MaxSFTPSessionsPerConn,
-		killSFTPOnFirstReaddir: opts.KillSFTPOnFirstReaddir,
+		killSFTPOnOpenDir:      opts.KillSFTPOnOpenDir,
 	}
 	s.wg.Add(1)
 	go s.serve()

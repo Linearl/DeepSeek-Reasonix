@@ -49,10 +49,12 @@ func (c *countingChannel) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// packetTyper incrementally parses the SFTP byte stream and reports packet
-// type bytes. It never consumes the bytes themselves — only observes them.
+// packetTyper incrementally parses the SFTP byte stream and reports each
+// packet's type byte together with its body (everything after the type byte).
+// It never consumes the bytes themselves — only observes them. The body slice
+// aliases the typer's buffer and is only valid during the callback.
 type packetTyper struct {
-	onPacket func(typ byte)
+	onPacket func(typ byte, body []byte)
 	buf      []byte
 }
 
@@ -69,9 +71,22 @@ func (t *packetTyper) feed(p []byte) {
 		if length < 1 || 4+length > len(t.buf) {
 			return // wait for the rest of the packet
 		}
-		t.onPacket(t.buf[4])
+		t.onPacket(t.buf[4], t.buf[5:4+length])
 		t.buf = t.buf[4+length:]
 	}
+}
+
+// openDirPath extracts the path string of an SSH_FXP_OPENDIR body
+// ([id u32][path string]) — ok=false when body is not a well-formed OPENDIR.
+func openDirPath(body []byte) (string, bool) {
+	if len(body) < 8 {
+		return "", false
+	}
+	n := int(binary.BigEndian.Uint32(body[4:8]))
+	if 8+n > len(body) {
+		return "", false
+	}
+	return string(body[8 : 8+n]), true
 }
 
 // delayingChannel delays server→client SSH_FXP_NAME replies (readdir
@@ -103,22 +118,33 @@ func (s *Server) wrapSFTPChannel(ch ssh.Channel) ssh.Channel {
 	if s.slowReaddir > 0 {
 		ch = &delayingChannel{Channel: ch, delay: s.slowReaddir}
 	}
-	// tl2188r6 KillSFTPOnFirstReaddir: close the channel the moment the
-	// first READDIR request is read off the wire. The sftp server never
-	// answers it; the client sees the channel EOF while waiting for the
-	// reply header — the production "read header: EOF" shape. Own typer
-	// (independent buffer) so the observer shim below stays untouched.
-	if s.killSFTPOnFirstReaddir {
+	// tl2188r6 KillSFTPOnOpenDir: close the channel the moment an OPENDIR for
+	// the configured path is read off the wire — the NAS production shape
+	// (NAS 取证 20261215: a specific set of paths makes the UGREEN
+	// sftp-server process die on ANY request touching them — STAT, REALPATH,
+	// OPENDIR — while the transport and every other channel stay up). The
+	// sftp server never answers; the client sees channel EOF while waiting
+	// for the reply header ("read header: EOF"). Own typer (independent
+	// buffer) so the observer shim below stays untouched.
+	if s.killSFTPOnOpenDir != "" {
 		var killed atomic.Bool
 		killCh := ch
-		ch = &countingChannel{Channel: ch, typer: &packetTyper{onPacket: func(typ byte) {
-			if typ == FxpReaddir && killed.CompareAndSwap(false, true) {
+		want := s.killSFTPOnOpenDir
+		ch = &countingChannel{Channel: ch, typer: &packetTyper{onPacket: func(typ byte, body []byte) {
+			if typ != FxpOpendir || killed.Load() {
+				return
+			}
+			if got, ok := openDirPath(body); ok && got == want {
+				killed.Store(true)
 				_ = killCh.Close()
 			}
 		}}}
 	}
 	if s.onSFTPRequest != nil {
-		ch = &countingChannel{Channel: ch, typer: &packetTyper{onPacket: s.onSFTPRequest}}
+		observe := s.onSFTPRequest
+		ch = &countingChannel{Channel: ch, typer: &packetTyper{onPacket: func(typ byte, _ []byte) {
+			observe(typ)
+		}}}
 	}
 	return ch
 }
