@@ -1,18 +1,18 @@
 {
   "limits": {
-    "banner": 179,
+    "banner": 189,
     "commented-code": 5,
-    "complexity": 2757,
+    "complexity": 2765,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 21391,
-    "file-size": 186981,
-    "function-size": 19480,
+    "essay": 21545,
+    "file-size": 187159,
+    "function-size": 19537,
     "layering": 2,
     "marker": 0,
-    "narrative": 181,
-    "struct-state": 229,
-    "test-file-size": 59846
+    "narrative": 185,
+    "struct-state": 232,
+    "test-file-size": 59941
   },
   "files": {
     "benchmarks/experience/collect.go": {
@@ -75,7 +75,8 @@
       "essay": 1
     },
     "desktop/app.go": {
-      "essay": 72
+      "essay": 72,
+      "struct-state": 1
     },
     "desktop/app_binding_snapshot.go": {
       "essay": 24
@@ -133,7 +134,7 @@
       "essay": 14
     },
     "desktop/app_tabs.go": {
-      "essay": 19
+      "essay": 27
     },
     "desktop/ask_background_toast.go": {
       "essay": 6
@@ -234,9 +235,9 @@
     },
     "desktop/binds_turn.go": {
       "complexity": 1,
-      "essay": 41,
-      "file-size": 2141,
-      "function-size": 8
+      "essay": 42,
+      "file-size": 2176,
+      "function-size": 13
     },
     "desktop/binds_workspace.go": {
       "essay": 30,
@@ -279,7 +280,7 @@
       "essay": 25
     },
     "desktop/cold_cache_compact.go": {
-      "essay": 37
+      "essay": 42
     },
     "desktop/cold_cache_prewarm_release_test.go": {
       "essay": 2
@@ -337,7 +338,7 @@
     },
     "desktop/crash_analysis_test.go": {
       "essay": 7,
-      "test-file-size": 78
+      "test-file-size": 171
     },
     "desktop/crash_app.go": {
       "essay": 26
@@ -549,7 +550,7 @@
       "file-size": 244
     },
     "desktop/frontend/src/components/TranscriptCards.tsx": {
-      "file-size": 82
+      "file-size": 66
     },
     "desktop/frontend/src/components/TranscriptSelectionMenu.tsx": {
       "file-size": 487
@@ -597,13 +598,22 @@
       "file-size": 2379
     },
     "desktop/frontend/src/lib/useController.ts": {
-      "file-size": 7953
+      "file-size": 7968
     },
     "desktop/frontend/src/lib/useRemoteSession.ts": {
       "file-size": 76
     },
     "desktop/frontend/src/lib/useTranscriptKernel.ts": {
       "file-size": 444
+    },
+    "desktop/gateway_tabs_bridge.go": {
+      "banner": 3,
+      "essay": 3,
+      "narrative": 1
+    },
+    "desktop/gateway_tabs_bridge_tl2222_test.go": {
+      "banner": 7,
+      "essay": 5
     },
     "desktop/guard_packaging_test.go": {
       "essay": 2
@@ -1192,9 +1202,9 @@
     "desktop/internal/desktop/tabcore/types.go": {
       "banner": 11,
       "complexity": 4,
-      "essay": 119,
-      "file-size": 3560,
-      "struct-state": 30
+      "essay": 125,
+      "file-size": 3575,
+      "struct-state": 32
     },
     "desktop/internal/desktop/theme/theme_binds_impl.go": {
       "complexity": 9,
@@ -1684,7 +1694,8 @@
       "essay": 5
     },
     "desktop/servepool_host.go": {
-      "essay": 9
+      "essay": 10,
+      "narrative": 1
     },
     "desktop/servepool_host_test.go": {
       "essay": 2
@@ -2126,6 +2137,9 @@
     "desktop/tl2181_headless_pool_test.go": {
       "essay": 7
     },
+    "desktop/tl2245_autopilot_restore_reset_test.go": {
+      "essay": 9
+    },
     "desktop/topic_activation.go": {
       "banner": 1,
       "narrative": 3
@@ -2461,7 +2475,7 @@
     "internal/agent/compact.go": {
       "complexity": 3,
       "essay": 49,
-      "file-size": 309,
+      "file-size": 318,
       "function-size": 57
     },
     "internal/agent/compact_active_fullsplit_tl1713fix_test.go": {
@@ -2501,7 +2515,7 @@
       "essay": 9
     },
     "internal/agent/compact_install.go": {
-      "essay": 18
+      "essay": 20
     },
     "internal/agent/compact_live.go": {
       "essay": 12,
@@ -2547,6 +2561,9 @@
     "internal/agent/compact_model_test.go": {
       "essay": 2
     },
+    "internal/agent/compact_no_reduction_tl2216r2_test.go": {
+      "essay": 7
+    },
     "internal/agent/compact_obs_tl1770_test.go": {
       "essay": 6
     },
@@ -2557,10 +2574,10 @@
       "essay": 10
     },
     "internal/agent/compact_projection.go": {
-      "complexity": 41,
-      "essay": 174,
-      "file-size": 1089,
-      "function-size": 358,
+      "complexity": 47,
+      "essay": 199,
+      "file-size": 1132,
+      "function-size": 397,
       "narrative": 1
     },
     "internal/agent/compact_ranges.go": {
@@ -2793,7 +2810,8 @@
       "narrative": 1
     },
     "internal/agent/execute_batch_audit.go": {
-      "essay": 4
+      "complexity": 2,
+      "essay": 8
     },
     "internal/agent/execute_batch_flood_test.go": {
       "essay": 6
@@ -2804,8 +2822,8 @@
     "internal/agent/execute_one.go": {
       "complexity": 6,
       "essay": 17,
-      "file-size": 57,
-      "function-size": 24
+      "file-size": 59,
+      "function-size": 26
     },
     "internal/agent/execute_watchdog_test.go": {
       "essay": 8
@@ -2982,7 +3000,7 @@
       "essay": 1
     },
     "internal/agent/operation_evidence.go": {
-      "essay": 5
+      "essay": 6
     },
     "internal/agent/operation_lifecycle.go": {
       "essay": 1
@@ -3059,7 +3077,7 @@
     "internal/agent/projection.go": {
       "complexity": 2,
       "essay": 125,
-      "file-size": 1000
+      "file-size": 1014
     },
     "internal/agent/projection_bookmark_tl2128.go": {
       "essay": 22
@@ -3153,6 +3171,9 @@
       "essay": 2
     },
     "internal/agent/readback_gate_test.go": {
+      "essay": 4
+    },
+    "internal/agent/readback_gate_tl2250_test.go": {
       "essay": 4
     },
     "internal/agent/readiness_unattended_test.go": {
@@ -3941,6 +3962,9 @@
     },
     "internal/agent/testutil/mock_provider.go": {
       "essay": 9
+    },
+    "internal/agent/text_observation.go": {
+      "essay": 2
     },
     "internal/agent/text_repeat_guard.go": {
       "essay": 2
@@ -5463,6 +5487,9 @@
     "internal/evidence/receipt.go": {
       "essay": 2
     },
+    "internal/evidence/text_observation.go": {
+      "essay": 2
+    },
     "internal/evidence/todo_ops.go": {
       "complexity": 1,
       "essay": 13
@@ -5836,11 +5863,11 @@
       "essay": 5
     },
     "internal/plugin/lazy.go": {
-      "essay": 18
+      "essay": 27
     },
     "internal/plugin/lazy_test.go": {
       "essay": 5,
-      "test-file-size": 275
+      "test-file-size": 277
     },
     "internal/plugin/mcp_handshake_compat_test.go": {
       "essay": 3
@@ -5858,8 +5885,8 @@
       "essay": 2
     },
     "internal/plugin/sdk_session.go": {
-      "essay": 11,
-      "file-size": 124,
+      "essay": 21,
+      "file-size": 145,
       "function-size": 35
     },
     "internal/plugin/sdk_session_call.go": {
@@ -6354,8 +6381,9 @@
       "essay": 4
     },
     "internal/servepool/gateway.go": {
-      "essay": 50,
-      "file-size": 76
+      "essay": 52,
+      "file-size": 105,
+      "narrative": 1
     },
     "internal/servepool/gateway_accesslog_tl2219_test.go": {
       "banner": 3,
@@ -6365,13 +6393,20 @@
       "essay": 12
     },
     "internal/servepool/gateway_inbox.go": {
-      "essay": 6
+      "essay": 7
     },
     "internal/servepool/gateway_proxy_cache_test.go": {
       "essay": 2
     },
     "internal/servepool/gateway_root_events_tl2220_test.go": {
       "essay": 10
+    },
+    "internal/servepool/gateway_tabs.go": {
+      "essay": 22,
+      "narrative": 1
+    },
+    "internal/servepool/gateway_tabs_tl2222_test.go": {
+      "essay": 5
     },
     "internal/servepool/gateway_takeover_test.go": {
       "essay": 1
@@ -6754,8 +6789,8 @@
     },
     "internal/tool/builtin/bash.go": {
       "essay": 15,
-      "file-size": 110,
-      "function-size": 17
+      "file-size": 121,
+      "function-size": 28
     },
     "internal/tool/builtin/bash_delete.go": {
       "essay": 20
@@ -6771,6 +6806,12 @@
     },
     "internal/tool/builtin/bash_lifecycle.go": {
       "essay": 13
+    },
+    "internal/tool/builtin/bash_readback.go": {
+      "essay": 8
+    },
+    "internal/tool/builtin/bash_readback_test.go": {
+      "essay": 4
     },
     "internal/tool/builtin/bash_winpath.go": {
       "essay": 17
@@ -6849,7 +6890,7 @@
       "essay": 4
     },
     "internal/tool/builtin/readback.go": {
-      "essay": 3
+      "essay": 4
     },
     "internal/tool/builtin/recall.go": {
       "essay": 6
@@ -6925,6 +6966,9 @@
     },
     "internal/tool/namesanitize_test.go": {
       "essay": 4
+    },
+    "internal/tool/readback.go": {
+      "essay": 7
     },
     "internal/tool/recall.go": {
       "essay": 2
