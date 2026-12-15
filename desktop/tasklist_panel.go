@@ -82,6 +82,10 @@ type TasklistTaskRow struct {
 	Leftover    string `json:"leftover"`    // partial 备注
 	BlockReason string `json:"blockReason"` // blocked 原因
 	GroupTag    string `json:"groupTag"`
+	// Note = commit_ref 备注列（tl.py set --note 落点）。tl2160 第12项：
+	// watching 行的观察期起算/截止日从这里解析（「观察期 20261216→20261230」
+	// 现行格式）；其余行为空或普通备注，前端零消费。
+	Note string `json:"note"`
 }
 
 // TasklistQueryFilters is the 任务列表 tab filter bar（全部可空 = 不过滤）。
@@ -326,7 +330,7 @@ func (a *App) QueryTasks(path string, filters TasklistQueryFilters) (*TasklistQu
 	if err := db.QueryRow(`SELECT COUNT(*) FROM tasks`+where, args...).Scan(&total); err != nil {
 		return nil, fmt.Errorf("任务数据库读取失败：%w", err)
 	}
-	rows, err := db.Query(`SELECT num, title, status, COALESCE(prio_mark,''), COALESCE(domain,''), COALESCE(created_at,''), COALESCE(done_at,''), COALESCE(leftover,''), COALESCE(block_reason,''), COALESCE(group_tag,'') FROM tasks`+where+` ORDER BY num DESC LIMIT ? OFFSET ?`, append(args, limit, offset)...)
+	rows, err := db.Query(`SELECT num, title, status, COALESCE(prio_mark,''), COALESCE(domain,''), COALESCE(created_at,''), COALESCE(done_at,''), COALESCE(leftover,''), COALESCE(block_reason,''), COALESCE(group_tag,''), COALESCE(commit_ref,'') FROM tasks`+where+` ORDER BY num DESC LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 	if err != nil {
 		return nil, fmt.Errorf("任务数据库读取失败：%w", err)
 	}
@@ -336,7 +340,7 @@ func (a *App) QueryTasks(path string, filters TasklistQueryFilters) (*TasklistQu
 	out := &TasklistQueryResult{Path: resolved, Total: total, Limited: total > offset+limit, Rows: []TasklistTaskRow{}}
 	for rows.Next() {
 		var r TasklistTaskRow
-		if err := rows.Scan(&r.Num, &r.Title, &r.Status, &r.Priority, &r.Domain, &r.CreatedAt, &r.DoneAt, &r.Leftover, &r.BlockReason, &r.GroupTag); err != nil {
+		if err := rows.Scan(&r.Num, &r.Title, &r.Status, &r.Priority, &r.Domain, &r.CreatedAt, &r.DoneAt, &r.Leftover, &r.BlockReason, &r.GroupTag, &r.Note); err != nil {
 			return nil, fmt.Errorf("任务数据库读取失败：%w", err)
 		}
 		out.Rows = append(out.Rows, r)
