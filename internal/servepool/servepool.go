@@ -164,7 +164,12 @@ type project struct {
 	failures      int
 	degradedUntil time.Time
 	err           string
+	// WIP(tl2240): adaptive budget placeholder (stub, no behavior yet).
+	spawnBudget time.Duration
 }
+
+// WIP(tl2240): adaptive budget cap placeholder (stub, no behavior yet).
+const maxSpawnBudget = 10 * time.Minute
 
 // Pool timeout defaults. SpawnTimeout must cover a cold serve start,
 // including the skill/memory canonical probe scan: ~9s on the dev machine

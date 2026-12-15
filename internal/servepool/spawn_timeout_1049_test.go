@@ -32,6 +32,14 @@ func TestMain(m *testing.M) {
 // ready: it prints the marker on both streams and then sits silent — no port
 // file — so the spawn always rides the timeout path with captured output.
 func runFakeServeHelper() {
+	// tl2240: exit-now dispatch — exits immediately without ever writing the
+	// port file, so the dead-serve fail-fast test has a serve that dies
+	// before binding (port-conflict/panic shape).
+	if os.Getenv("REASONIX_SERVEPOOL_HELPER_EXIT_NOW") == "1" {
+		_, _ = os.Stdout.WriteString("SERVEPOOL1049 fake serve output (exit-now)\n")
+		_, _ = os.Stderr.WriteString("SERVEPOOL1049 fake serve output (exit-now stderr)\n")
+		os.Exit(2)
+	}
 	// tl1867: ready-mode dispatch — the persisted-serve-log tests need a
 	// helper that becomes ready, runs, and is killed by the pool (see
 	// servelog_tl1867_test.go runReadyServeHelperTL1867).
