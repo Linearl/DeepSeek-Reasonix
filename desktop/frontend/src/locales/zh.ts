@@ -2462,8 +2462,6 @@ export const zh: Record<DictKey, string> = {
   "remote.tree.loadMore": "加载更多（已载 {n} 条）",
   "remote.tree.loadingProgress": "加载中 {n} 条",
   "remote.tree.retryHint": "若反复失败，可断开主机后重连再试。",
-  "remote.tree.dirUnavailable": "此目录暂时无法列出：服务器在首次访问时关闭了连接（其他目录不受影响），可稍后重试。",
-  "remote.tree.dirUnavailableMore": "已加载 {n} 条，后续暂不可用，可重试。",
   "remote.tree.downloadToLocal": "下载到本机",
   "remote.tree.downloadSaved": "已保存到 {path}",
   "remote.tree.downloadFailed": "下载失败：{detail}",

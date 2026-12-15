@@ -1917,8 +1917,6 @@ export const zhTW: Record<DictKey, string> = {
   "remote.tree.loadMore": "載入更多（已載 {n} 筆）",
   "remote.tree.loadingProgress": "載入中 {n} 條",
   "remote.tree.retryHint": "若反覆失敗，可中斷主機後重連再試。",
-  "remote.tree.dirUnavailable": "此目錄暫時無法列出：伺服器在首次存取時關閉了連線（其他目錄不受影響），可稍後重試。",
-  "remote.tree.dirUnavailableMore": "已載入 {n} 筆，後續暫不可用，可重試。",
   "remote.tree.downloadToLocal": "下載到本機",
   "remote.tree.downloadSaved": "已儲存到 {path}",
   "remote.tree.downloadFailed": "下載失敗：{detail}",
