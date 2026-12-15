@@ -4320,6 +4320,7 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     async SetExperimentalHeapHighProfile() {},
     async SetPerfMonitorIntervalSeconds() {},
     async SetPerfMonitorHeapHighThresholdMB() {},
+    async SetPerfMonitorHeapKept() {},
     async SaveHeapProfile() { return ""; },
     // Task 338 mocks: honest empty states (the dev shell has no sampler).
     async PerfTimeSeries() { return { enabled: false, available: false, intervalSeconds: 5, points: [] }; },

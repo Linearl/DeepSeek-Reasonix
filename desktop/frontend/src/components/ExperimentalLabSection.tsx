@@ -421,6 +421,10 @@ export function ExperimentalSection({ s, busy, apply, focusEntry, focusAnchor }:
   // (MiB); the config layer clamps into 1024..131072. A 0 readback means the
   // built-in 6GB default, so the box starts there.
   const [perfHeapHighThreshold, setPerfHeapHighThreshold] = useState<number>(s.perfMonitorHeapHighThresholdMB ?? 6144);
+  // tl2164: the 60s heap-pool rolling size is a number the user can edit; the
+  // config layer clamps into 1..180. A 0 readback means the built-in 15
+  // default, so the box starts there.
+  const [perfHeapKept, setPerfHeapKept] = useState<number>(s.perfMonitorHeapKept ?? 15);
   // Task 318.2: the fold-cooldown minutes only matter while the switch is on;
   // the config layer normalizes 0 → 10, so the box may hold an intermediate
   // value while typing.
@@ -1376,6 +1380,23 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                   >
                     {t("settings.perfMonitor.heapAction")}
                   </button>
+                </SettingsField>
+                {/* tl2164: the 60s heap-pool rolling size (1..180). Like its
+                    threshold sibling, the config layer clamps, so the box can
+                    hold an intermediate value while typing; the prune loop is
+                    built at monitor boot, so a change needs a restart. */}
+                <SettingsField label={t("settings.perfMonitor.heapKept")} hint={t("settings.perfMonitor.heapKeptHint")} icon={<Sparkles size={18} />}>
+                  <input
+                    type="number"
+                    min={1}
+                    max={180}
+                    value={perfHeapKept}
+                    disabled={busy}
+                    onChange={(event) => setPerfHeapKept(Number(event.target.value))}
+                    onBlur={() => void apply(async () => {
+                      await app.SetPerfMonitorHeapKept(perfHeapKept);
+                    })}
+                  />
                 </SettingsField>
                 {/* Task 501: threshold-triggered heap snapshot — an experimental
                     switch in the same lab section, off by default. */}

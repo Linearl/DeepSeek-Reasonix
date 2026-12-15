@@ -51,11 +51,12 @@ const (
 	perfMonitorHeapDefaultSeconds = 60
 	perfMonitorHeapMinSeconds     = 10
 	perfMonitorHeapMaxSeconds     = 3600
-	perfMonitorHeapKept           = 3
 	perfMonitorPruneInterval      = time.Hour
-	// 任务 501: 两池分离。60s 定时池（heap-<ts>.pprof）滚动只留 3 份——高峰
-	// 快照被后续滚动冲掉正是 499 内存膨胀调查丢掉 14.6GB 现场的直接原因，所以
-	// 阈值高峰池用独立前缀 heap-high-，不进滚动、走 7 天保留期。
+	// 任务 501: 两池分离。60s 定时池（heap-<ts>.pprof）滚动保留数可配置
+	// （perf_monitor_heap_kept，tl2164；默认 15 = 20261211 拍板，原硬编码 3
+	// 太短只覆盖 3 分钟）——高峰快照被后续滚动冲掉正是 499 内存膨胀调查丢掉
+	// 14.6GB 现场的直接原因，所以阈值高峰池用独立前缀 heap-high-，不进滚动、
+	// 走 7 天保留期。
 	perfMonitorHeapFilePrefix = "heap-"
 	perfMonitorHeapHighPrefix = "heap-high-"
 	// 任务 501: 防风暴门。1GB 一档，只有越过本进程见过的最高档才立即再抓；
@@ -129,7 +130,11 @@ type perfMonitor struct {
 	interval     time.Duration
 	retention    time.Duration
 	heapInterval time.Duration
-	paths        []string
+	// heapKept is the 60s heap-pool rolling size (tl2164); 0 (unset — e.g. the
+	// on-demand helpers in perf_monitor.go / binds_diagnostics.go) falls back
+	// to the built-in default at prune time.
+	heapKept int
+	paths    []string
 
 	started time.Time
 	stop    chan struct{}
@@ -225,10 +230,13 @@ func (g *perfWarnGate) allow(metric string, value float64, now time.Time) (ok bo
 
 // perfMonitorSettings resolves the config into sampler settings, clamping the
 // same way the setters do so a hand-edited config cannot create a busy loop.
-func perfMonitorSettings(cfg *config.Config) (time.Duration, time.Duration, time.Duration, []string) {
+// tl2164: the fourth return is the 60s heap-pool rolling size — unset (or
+// non-positive) keeps the built-in 15, explicit values clamp into 1..180.
+func perfMonitorSettings(cfg *config.Config) (time.Duration, time.Duration, time.Duration, int, []string) {
 	seconds := perfMonitorDefaultSeconds
 	retention := perfMonitorDefaultRetention
 	heapSeconds := perfMonitorHeapDefaultSeconds
+	heapKept := config.PerfMonitorHeapKeptDefault
 	var paths []string
 	if cfg != nil {
 		if cfg.Agent.PerfMonitorIntervalSeconds > 0 {
@@ -239,6 +247,9 @@ func perfMonitorSettings(cfg *config.Config) (time.Duration, time.Duration, time
 		}
 		if cfg.Agent.PerfMonitorHeapIntervalSeconds > 0 {
 			heapSeconds = cfg.Agent.PerfMonitorHeapIntervalSeconds
+		}
+		if cfg.Agent.PerfMonitorHeapKept > 0 {
+			heapKept = cfg.Agent.PerfMonitorHeapKept
 		}
 		paths = append(paths, cfg.Agent.PerfMonitorPaths...)
 	}
@@ -254,9 +265,16 @@ func perfMonitorSettings(cfg *config.Config) (time.Duration, time.Duration, time
 	if heapSeconds > perfMonitorHeapMaxSeconds {
 		heapSeconds = perfMonitorHeapMaxSeconds
 	}
+	if heapKept < config.PerfMonitorHeapKeptMin {
+		heapKept = config.PerfMonitorHeapKeptMin
+	}
+	if heapKept > config.PerfMonitorHeapKeptMax {
+		heapKept = config.PerfMonitorHeapKeptMax
+	}
 	return time.Duration(seconds) * time.Second,
 		time.Duration(retention) * time.Hour,
 		time.Duration(heapSeconds) * time.Second,
+		heapKept,
 		paths
 }
 
@@ -290,13 +308,14 @@ func perfMonitorDir() string {
 	return filepath.Join(config.MemoryUserDir(), applog.DesktopLogDirName, perfMonitorDirName)
 }
 
-func newPerfMonitor(app *App, dir string, interval, retention, heapInterval time.Duration, paths []string) *perfMonitor {
+func newPerfMonitor(app *App, dir string, interval, retention, heapInterval time.Duration, heapKept int, paths []string) *perfMonitor {
 	return &perfMonitor{
 		app:          app,
 		dir:          dir,
 		interval:     interval,
 		retention:    retention,
 		heapInterval: heapInterval,
+		heapKept:     heapKept,
 		paths:        paths,
 		started:      time.Now(),
 		stop:         make(chan struct{}),
@@ -1025,10 +1044,16 @@ func (m *perfMonitor) maybeCaptureHeapHigh(sample perfSample, now time.Time) {
 		"tierMb", tier*perfMonitorHeapHighTierMB)
 }
 
-// pruneHeapProfiles 只滚动 60s 定时池（heap-<ts>.pprof，保留最新 3 份）。
-// heap-high- 前缀的高峰池不在此列——高峰现场被后续滚动冲掉正是本池存在的
-// 动机；它的生命周期归 prune 的保留期管（任务 501 两池分离）。
+// pruneHeapProfiles 只滚动 60s 定时池（heap-<ts>.pprof），保留最新 m.heapKept
+// 份（tl2164：可配置 perf_monitor_heap_kept，默认 15）。0（按需 helper 路径
+// 未设字段）回退内置默认——不能把整池删光。heap-high- 前缀的高峰池不在
+// 此列——高峰现场被后续滚动冲掉正是本池存在的动机；它的生命周期归 prune
+// 的保留期管（任务 501 两池分离）。
 func (m *perfMonitor) pruneHeapProfiles() {
+	kept := m.heapKept
+	if kept <= 0 {
+		kept = config.PerfMonitorHeapKeptDefault
+	}
 	entries, err := os.ReadDir(m.dir)
 	if err != nil {
 		return
@@ -1048,7 +1073,7 @@ func (m *perfMonitor) pruneHeapProfiles() {
 	}
 	// The timestamp is in the name, so lexical order is chronological order.
 	sort.Strings(names)
-	for len(names) > perfMonitorHeapKept {
+	for len(names) > kept {
 		_ = os.Remove(filepath.Join(m.dir, names[0]))
 		names = names[1:]
 	}

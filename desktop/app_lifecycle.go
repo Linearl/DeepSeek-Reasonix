@@ -297,8 +297,8 @@ func (a *App) startupStartMonitors() {
 	// block does nothing at all.
 	if cfg, err := config.Load(); err == nil &&
 		cfg.Agent.ExperimentalPerfMonitor {
-		interval, retention, heapInterval, paths := perfMonitorSettings(cfg)
-		monitor := newPerfMonitor(a, perfMonitorDir(), interval, retention, heapInterval, paths)
+		interval, retention, heapInterval, heapKept, paths := perfMonitorSettings(cfg)
+		monitor := newPerfMonitor(a, perfMonitorDir(), interval, retention, heapInterval, heapKept, paths)
 		// 任务 501: 高峰快照挂在同一采样循环上，随 monitor 的启停启停。开关
 		// 关着时这两个字段是零值，循环行为逐字节不变。
 		monitor.heapHighEnabled, monitor.heapHighThresholdMB = perfMonitorHeapHighSettings(cfg)
@@ -306,7 +306,8 @@ func (a *App) startupStartMonitors() {
 		monitor.Start()
 		slog.Info("desktop: perf monitor started",
 			"intervalSeconds", interval.Seconds(), "retentionHours", retention.Hours(),
-			"heapIntervalSeconds", heapInterval.Seconds(), "patterns", len(paths),
+			"heapIntervalSeconds", heapInterval.Seconds(), "heapKept", heapKept,
+			"patterns", len(paths),
 			"heapHighEnabled", monitor.heapHighEnabled,
 			"heapHighThresholdMB", int64(monitor.heapHighThresholdMB))
 	} else if err == nil &&

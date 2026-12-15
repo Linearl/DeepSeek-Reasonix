@@ -2652,6 +2652,14 @@ type AgentConfig struct {
 	// numeric input, so the setter now also writes the [desktop] settings-view
 	// mirror (like perf_monitor_interval_seconds).
 	PerfMonitorHeapHighThresholdMB int `toml:"perf_monitor_heap_high_threshold_mb"`
+	// PerfMonitorHeapKept is the rolling-pool size of the perf monitor's 60s
+	// heap profiles (tl2164); 0 keeps the built-in default
+	// (PerfMonitorHeapKeptDefault, 15). Explicit values are clamped into
+	// 1..180 — a hand-edited config must not delete every scene down to zero,
+	// nor let a typo keep thousands of ~0.7MB dumps. The settings-panel numeric
+	// input writes through the setter, which also maintains the [desktop]
+	// settings-view mirror (like perf_monitor_heap_high_threshold_mb).
+	PerfMonitorHeapKept int `toml:"perf_monitor_heap_kept"`
 	// StalledIntentNudge enables the "you announced the next step instead of
 	// taking it" repair for ordinary sessions (task 117). Off by default:
 	// upstream only fires this under ContinuationExplicitFlow (Goal/review).
@@ -3102,6 +3110,17 @@ const (
 	PerfMonitorHeapHighDefaultMB      = 6144
 	PerfMonitorHeapHighMinThresholdMB = 1024
 	PerfMonitorHeapHighMaxThresholdMB = 131072
+)
+
+// Perf monitor 60s heap-pool rolling size (tl2164), shared by the config-layer
+// setter clamp and the desktop prune loop so the two faces of the knob cannot
+// drift: default 15 (the 20261211 user ruling — 15 × 60s covers 15 minutes of
+// scene, ~60MB of disk), explicit values clamped into 1..180 (at least one
+// scene must survive; 180 ≈ 3 hours keeps a typo from filling the disk).
+const (
+	PerfMonitorHeapKeptDefault = 15
+	PerfMonitorHeapKeptMin     = 1
+	PerfMonitorHeapKeptMax     = 180
 )
 
 const (
