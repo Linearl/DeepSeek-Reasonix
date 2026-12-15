@@ -325,6 +325,45 @@ func TestExternalDirListPathRejectsBareNamesAndWorkspaceRelative(t *testing.T) {
 	}
 }
 
+// jsonLogPath renders a filesystem path the way the capture handler's JSON
+// encoder does (every backslash escaped), so a Windows path can be matched
+// against the captured log text.
+func jsonLogPath(path string) string {
+	return strings.ReplaceAll(filepath.Clean(path), `\`, `\\`)
+}
+
+// tl2214 R2 observability. The 0820 board pass could not tell which side was
+// broken because desktop.log had zero "ref" hits: the external branch carried
+// no log line, so "empty @-menu" and "branch never reached" looked identical.
+// Both outcomes must now leave a "@ref" line in the default slog — success with
+// path and count, failure with the path — so an empty menu is explainable from
+// the log. Remove either slog call in ListDirForTab and the matching assertion
+// goes red.
+func TestListDirForTabExternalAbsolutePathEmitsRefLog(t *testing.T) {
+	outside := robustTempDir(t)
+	if err := os.WriteFile(filepath.Join(outside, "alpha.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app, _ := newFileOpsTestApp(t)
+
+	logs := captureSlog(t)
+	if got := app.ListDirForTab("tab", outside); len(got) == 0 {
+		t.Fatalf("ListDirForTab(%q) = empty, want the external directory's entries", outside)
+	}
+	if out := logs.String(); !strings.Contains(out, "desktop: @ref external dir listed") || !strings.Contains(out, jsonLogPath(outside)) {
+		t.Fatalf("successful external listing left no \"@ref external dir listed\" line for %q; log:\n%s", outside, out)
+	}
+
+	missing := filepath.Join(outside, "no-such-dir")
+	logs.Reset()
+	if got := app.ListDirForTab("tab", missing); len(got) != 0 {
+		t.Fatalf("ListDirForTab(%q) = %d entries, want none for a missing directory", missing, len(got))
+	}
+	if out := logs.String(); !strings.Contains(out, "desktop: @ref external dir list failed") || !strings.Contains(out, jsonLogPath(missing)) {
+		t.Fatalf("failed external listing left no \"@ref external dir list failed\" line for %q; log:\n%s", missing, out)
+	}
+}
+
 // listableDriveRoots returns drive-root paths that currently exist and are
 // readable, for the drive-root sub-case of the break-to-red test. Empty on
 // machines without a readable drive root; the temp-dir case still covers the
