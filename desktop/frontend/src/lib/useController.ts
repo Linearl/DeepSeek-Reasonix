@@ -3134,8 +3134,9 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
         // items，卡不在即归位）——「失败候选预览必撤 + 徽章不滞留」闭环。
         // planned-skip（无 reason 的 aborted）保持原样零打扰。
         const dropped = at < 0 ? undefined : (s.items[at] as Extract<Item, { kind: "compaction" }>);
-        if (c.reason) {
-          const reasonNotice: Item = { kind: "notice", id: `n${s.seq}`, level: "warn", text: t("compaction.abortedNotice", { reason: localizedCompactionFailureReason(t, c.reason) }), detail: c.reason };
+        const abortReason = c?.reason ?? "";
+        if (abortReason) {
+          const reasonNotice: Item = { kind: "notice", id: `n${s.seq}`, level: "warn", text: t("compaction.abortedNotice", { reason: localizedCompactionFailureReason(t, abortReason) }), detail: abortReason };
           const flushed = dropped?.episodeNotes?.length ? { kind: "notice" as const, id: `n${s.seq + 1}`, level: "info" as const, text: episodeRescueLine(dropped.episodeNotes, t) || t("compaction.episodeNotes", { n: dropped.episodeNotes.length }), detail: dropped.episodeNotes.map((note) => note.label).join("\n") } : undefined;
           const items = [...s.items.filter((_, i) => i !== at), reasonNotice, ...(flushed ? [flushed] : [])];
           return { ...s, running: s.turnActive ? s.running : false, compactionSessionOpen: false, compactionSessionPass: 0, seq: flushed ? s.seq + 2 : s.seq + 1, items };

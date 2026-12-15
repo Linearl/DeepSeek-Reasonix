@@ -3,7 +3,7 @@
 
 import { Suspense, lazy, useCallback, useMemo, useState } from "react";
 import { CheckCheck, ChevronDown, ChevronRight, CirclePlay, ClipboardCheck, Cog, FileSearch, GitBranch, Info, MessageSquare, TriangleAlert } from "lucide-react";
-import { useT, type DictKey, type Translator } from "../lib/i18n";
+import { useT } from "../lib/i18n";
 import type { CompactionItem, NoticeItem } from "../lib/transcriptRows";
 import type { WireCompletionSummary } from "../lib/types";
 import { turnChangeText, turnCheckState, turnCheckText } from "../lib/turnResult";
