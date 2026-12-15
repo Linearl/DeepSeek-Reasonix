@@ -20,7 +20,8 @@ package servepool
 // Under pre-fix code: test 1 fails on the 30s constant, tests 2 fails on the
 // full-budget wait, and tests 3/4 fail because the second attempt times out
 // again at the same fixed budget — exactly the "second request still 503s"
-// defect surface injected at test scale (300ms budget vs 450ms start).
+// defect surface injected at test scale (1000ms budget vs a ~1.5-1.8s helper
+// start, the budget-vs-real-cold-start shape of 30s vs qwen27b).
 
 import (
 	"io"
@@ -81,23 +82,26 @@ func TestSpawnFailsFastWhenServeDies(t *testing.T) {
 }
 
 // TestSpawnBudgetAdaptsAfterTimeout pins fix 3 (the core tl2240 red twin):
-// inject "budget < real cold start" at test scale (300ms budget vs 450ms
-// helper start — the 30s-vs-qwen27b shape). The FIRST attempt must still
-// fail (that is the honest injected old defect), but the SECOND attempt must
-// succeed on the adapted budget. Pre-fix code has a fixed budget, so the
-// second attempt fails with the identical timeout — this is exactly the
-// "user retries and hits 503 forever" surface.
+// inject "budget < real cold start" at test scale (1000ms budget vs a helper
+// whose measured ready time is ~1.5-1.8s including process-start overhead —
+// the 30s-vs-qwen27b shape). The FIRST attempt must still fail (that is the
+// honest injected old defect), but the SECOND attempt must succeed on the
+// adapted budget. Pre-fix code has a fixed budget, so the second attempt
+// fails with the identical timeout — this is exactly the "user retries and
+// hits 503 forever" surface. Parameter shape: the doubled budget must clear
+// the real ready time with margin (measured helper overhead on Windows is
+// ~0.5s on top of the sleep), hence 1000ms→2000ms against ~1.75s worst.
 func TestSpawnBudgetAdaptsAfterTimeout(t *testing.T) {
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("REASONIX_SERVEPOOL_HELPER_SLOW_READY_MS", "450")
+	t.Setenv("REASONIX_SERVEPOOL_HELPER_SLOW_READY_MS", "1000")
 	root := t.TempDir()
 	m, err := NewManager(Config{
 		ReasonixBin:  self,
 		ProjectRoots: []string{root},
-		SpawnTimeout: 300 * time.Millisecond,
+		SpawnTimeout: 1000 * time.Millisecond,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -105,12 +109,12 @@ func TestSpawnBudgetAdaptsAfterTimeout(t *testing.T) {
 	t.Cleanup(m.Close)
 	id := WorkspaceSlug(root)
 
-	// Attempt 1: the injected defect surface — 300ms budget < 450ms start.
+	// Attempt 1: the injected defect surface — 1000ms budget < ~1.5s start.
 	if err := m.Open(id); err == nil {
 		t.Fatal("first Open = nil, want the injected timeout (budget must be genuinely too short for the red twin to mean anything)")
 	}
 
-	// Attempt 2: adaptive budget (300ms → doubled 600ms) covers the 450ms
+	// Attempt 2: adaptive budget (1000ms → doubled 2000ms) covers the ~1.5s
 	// start. Pre-fix: fixed budget, identical timeout again.
 	if err := m.Open(id); err != nil {
 		t.Fatalf("second Open = %v, want success on the adapted budget (pre-fix: the budget never adapts, every retry hits the same wall)", err)
@@ -121,8 +125,8 @@ func TestSpawnBudgetAdaptsAfterTimeout(t *testing.T) {
 	m.mu.Lock()
 	budget := m.projects[id].spawnBudget
 	m.mu.Unlock()
-	if budget < 600*time.Millisecond {
-		t.Fatalf("learned spawnBudget = %s, want ≥ the doubled 600ms after a timeout", budget)
+	if budget < 2*time.Second {
+		t.Fatalf("learned spawnBudget = %s, want ≥ the doubled 2000ms after a timeout", budget)
 	}
 }
 
@@ -173,12 +177,12 @@ func TestGatewayColdStartSecondAttemptSucceeds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("REASONIX_SERVEPOOL_HELPER_SLOW_READY_MS", "450")
+	t.Setenv("REASONIX_SERVEPOOL_HELPER_SLOW_READY_MS", "1000")
 	root := t.TempDir()
 	m, err := NewManager(Config{
 		ReasonixBin:  self,
 		ProjectRoots: []string{root},
-		SpawnTimeout: 300 * time.Millisecond,
+		SpawnTimeout: 1000 * time.Millisecond,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -203,7 +207,7 @@ func TestGatewayColdStartSecondAttemptSucceeds(t *testing.T) {
 	bodyBytes, _ := io.ReadAll(resp.Body)
 	body := string(bodyBytes)
 	if resp.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("first open status = %d body=%s, want the injected 503 (budget 300ms < start 450ms)", resp.StatusCode, body)
+		t.Fatalf("first open status = %d body=%s, want the injected 503 (budget 1000ms < ~1.5s start)", resp.StatusCode, body)
 	}
 	resp.Body.Close()
 

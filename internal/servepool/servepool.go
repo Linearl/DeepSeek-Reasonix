@@ -47,10 +47,16 @@ type Config struct {
 	// idle_timeout_seconds overrides it.
 	IdleTimeout time.Duration
 	// SpawnTimeout bounds waiting for a spawned serve to become ready.
-	// Default 30 seconds; the [serve.pool] config key spawn_timeout_seconds
-	// overrides it. 30s (task 1049): a cold serve start — including the
-	// skill/memory canonical probe scan — measured ~9s on the dev machine,
-	// and the previous 8s default timed out EVERY lazy spawn at the gateway.
+	// Default 120 seconds; the [serve.pool] config key spawn_timeout_seconds
+	// overrides it as the BASE budget (not a hard cap — tl2240 per-project
+	// learning below may exceed it when a measured cold start needs more).
+	// History: 8s timed out EVERY lazy spawn (~9s cold start, task 1049), so
+	// it became 30s. tl2240 (GC real-device A-1): a model-class serve
+	// (qwen27b) needs >30s to cold start, so a single request hit the 30s
+	// wall and 503'd after 31s — the default is now 120s, and the adaptive
+	// spawnBudget learning covers anything even that is too short for. A
+	// serve that DIES before ready fails fast (see the spawn wait loop), so
+	// real failures stay quick despite the larger budget.
 	SpawnTimeout time.Duration
 	// ProjectRoots is the initial project list (desktop-projects.json roots
 	// or CLI config); RefreshProjects can update it later.
@@ -164,21 +170,34 @@ type project struct {
 	failures      int
 	degradedUntil time.Time
 	err           string
-	// WIP(tl2240): adaptive budget placeholder (stub, no behavior yet).
+	// spawnBudget is the adaptive next-spawn budget (tl2240): grown to 2×
+	// the current budget when a spawn times out, floored at a successful
+	// spawn's measured elapsed×2+5s, never shrunk, capped at maxSpawnBudget.
+	// Written only inside spawn — the tl2211 singleflight keeps at most one
+	// spawn per project at a time — so the read at the top of spawn sees a
+	// stable value without extra coordination; 0 means "not learned yet",
+	// the configured/default SpawnTimeout applies.
 	spawnBudget time.Duration
 }
 
-// WIP(tl2240): adaptive budget cap placeholder (stub, no behavior yet).
-const maxSpawnBudget = 10 * time.Minute
-
-// Pool timeout defaults. SpawnTimeout must cover a cold serve start,
-// including the skill/memory canonical probe scan: ~9s on the dev machine
-// made the old 8s default time out every lazy spawn while the serve itself
-// was healthy (task 1049), so the default is 30s — headroom for slow disks
-// and loaded machines. IdleTimeout keeps its historical 15 minutes.
+// Pool timeout defaults. SpawnTimeout must cover a cold serve start:
+// ~9s on the dev machine made the old 8s default time out every lazy spawn
+// while the serve itself was healthy (task 1049), so it became 30s; tl2240
+// (GC real-device A-1) then measured a model-class serve (qwen27b) needing
+// >30s — a single request hit the 30s wall and 503'd after 31s — so the
+// default is 120s. The per-project adaptive budget (project.spawnBudget,
+// tl2240) covers anything even that is too short for, and the dead-serve
+// fail-fast in the spawn wait loop keeps real failures quick despite the
+// larger ceiling. IdleTimeout keeps its historical 15 minutes.
 const (
 	DefaultIdleTimeout  = 15 * time.Minute
-	DefaultSpawnTimeout = 30 * time.Second
+	DefaultSpawnTimeout = 120 * time.Second
+	// maxSpawnBudget caps the adaptive spawn budget (tl2240): timeout
+	// doubling and elapsed learning are both clamped here, so a hopeless
+	// machine cannot grow the wait without bound; past it, repeated
+	// timeouts reach the existing degraded backoff (3 strikes, 5min) as
+	// before.
+	maxSpawnBudget = 10 * time.Minute
 )
 
 // PoolTimeoutsFromSeconds maps the [serve.pool] config second counts onto the
@@ -620,6 +639,17 @@ func (m *Manager) stopLocked(p *project) {
 // be correlated with the request that triggered it.
 func (m *Manager) spawn(p *project) error {
 	spawnStart := time.Now()
+	// tl2240: base budget from config (or the 120s default), raised to the
+	// per-project adaptive floor when a previous attempt learned that this
+	// project's cold start needs more. Config is the base, not a hard cap:
+	// a user-set 30s cannot keep failing a project whose measured start is
+	// 45s — the first attempt still times out (honest), the retry succeeds.
+	m.mu.Lock()
+	budget := p.spawnBudget
+	m.mu.Unlock()
+	if budget < m.cfg.SpawnTimeout {
+		budget = m.cfg.SpawnTimeout
+	}
 	log.Printf("[servepool] spawn start project=%q bin=%q", p.id, m.bin)
 	portFile := filepath.Join(m.portFileDir(p.root), "serve.port")
 	tokenFile := filepath.Join(m.portFileDir(p.root), "serve.token")
@@ -697,7 +727,7 @@ func (m *Manager) spawn(p *project) error {
 	// proxying to a dead port (observed 502-in-48ms). Remove it first so
 	// only the freshly spawned serve can recreate it.
 	_ = os.Remove(portFile)
-	deadline := time.Now().Add(m.cfg.SpawnTimeout)
+	deadline := time.Now().Add(budget)
 	log.Printf("[servepool] spawning serve project=%q bin=%q portFile=%q", p.id, m.bin, portFile)
 	ready := false
 	defer func() {
@@ -711,6 +741,22 @@ func (m *Manager) spawn(p *project) error {
 		}
 	}()
 	for time.Now().Before(deadline) {
+		// tl2240 fail-fast: a serve that died before binding (port conflict,
+		// panic, bad binary) must not ride out the whole budget — the loop
+		// used to poll only the port file, so a dead serve waited out every
+		// remaining second (red evidence: 3.371s of a 3s budget). One probe
+		// per 100ms tick; a false "alive" (pid reuse in this tiny window) is
+		// the safe direction — it just falls through to the timeout path.
+		if !processAlive(cmd.Process.Pid) {
+			m.abandonServe(p, cmd, job, serveLog)
+			msg := fmt.Sprintf("serve exited before becoming ready (after %s)", time.Since(spawnStart).Round(time.Millisecond))
+			if s := serveOutputSummary(out.String(), 400); s != "" {
+				msg += "; serve output: " + s
+			}
+			log.Printf("[servepool] spawn failed project=%q bin=%q in %s: %s", p.id, m.bin, time.Since(spawnStart).Round(time.Millisecond), msg)
+			m.markFailed(p, errors.New(msg))
+			return errors.New("servepool: " + p.err)
+		}
 		if data, err := os.ReadFile(portFile); err == nil {
 			// The serve writes its actual bound listen address (host:port,
 			// cli.writeServeAddrFile); parse the port portion. Accept a bare
@@ -733,6 +779,14 @@ func (m *Manager) spawn(p *project) error {
 				p.lastUse = time.Now()
 				p.failures = 0
 				p.err = ""
+				// tl2240: learn this cold start's measured cost — the next
+				// spawn (e.g. after an idle reclaim) gets a budget floored at
+				// elapsed×2+5s instead of betting on the static default.
+				// Never shrink: a warm-cache fast run must not erase what a
+				// cold-cache run needed.
+				if learned := capSpawnBudget(time.Since(spawnStart)*2 + 5*time.Second); learned > p.spawnBudget {
+					p.spawnBudget = learned
+				}
 				// tl1867: the outlet lives as long as the serve does; every
 				// stop path closes it via stopLocked.
 				// tl1877 ②：覆写前清旧值——crash→respawn 轮旧 drainer/句柄不关
@@ -753,32 +807,60 @@ func (m *Manager) spawn(p *project) error {
 		time.Sleep(100 * time.Millisecond)
 	}
 	// Task 272 L2: kill through the Job so a wedged spawn's descendants go too.
-	proc.KillTracked(cmd, job)
-	_, _ = cmd.Process.Wait()
-	// tl1867: flush the wedged spawn's captured output to the persisted log
-	// before reporting failure — the tailBuffer summary below still rides the
-	// error, and the file now keeps the full capture. A straggler copier
-	// write racing this close is dropped (and counted in the file's summary).
-	if serveLog != nil {
-		serveLog.Close()
-		serveLog = nil
-	}
-	p.cmd = nil
-	p.job = 0
+	m.abandonServe(p, cmd, job, serveLog)
+	serveLog = nil
 	// Task 1049: a bare "did not become ready within Xs" forced every
 	// diagnosis through the desktop log. The tailBuffer already holds the
 	// reason (task 248); fold a one-line summary into the error so the
 	// gateway 503 body carries it to where the user is actually looking.
-	msg := fmt.Sprintf("serve did not become ready within %s", m.cfg.SpawnTimeout)
+	msg := fmt.Sprintf("serve did not become ready within %s", budget)
 	if s := serveOutputSummary(out.String(), 400); s != "" {
 		msg += "; serve output: " + s
 	}
+	// tl2240: the adaptive budget doubles for the next attempt, so the retry
+	// the error text points at is a real, wider attempt — not advice that
+	// fails identically (the pre-fix defect: every retry hit the same wall).
+	nextBudget := capSpawnBudget(budget * 2)
+	m.mu.Lock()
+	p.spawnBudget = nextBudget
+	m.mu.Unlock()
+	msg += fmt.Sprintf("; next attempt will wait up to %s", nextBudget)
 	// tl2219: spawn lifecycle failure event — elapsed and the error both land
 	// here so a wedged spawn's cause is visible in the same log stream as the
 	// gateway 503 that will carry this error text to the client.
 	log.Printf("[servepool] spawn failed project=%q bin=%q in %s: %s", p.id, m.bin, time.Since(spawnStart).Round(time.Millisecond), msg)
 	m.markFailed(p, errors.New(msg))
 	return errors.New("servepool: " + p.err)
+}
+
+// abandonServe tears down a spawn that will not become ready: kills the whole
+// tree through the Job (task 272 L2 — safe on an already-dead process, both
+// handles are idempotent), reaps it, flushes and closes the persisted log
+// outlet, and clears the project handles. Shared by the tl2240 dead-serve
+// fail-fast and the budget-exhausted timeout paths, which differ only in the
+// error message they build around this.
+func (m *Manager) abandonServe(p *project, cmd *exec.Cmd, job uintptr, serveLog *serveLogFile) {
+	proc.KillTracked(cmd, job)
+	_, _ = cmd.Process.Wait()
+	// tl1867: flush the wedged spawn's captured output to the persisted log
+	// before reporting failure. A straggler copier write racing this close is
+	// dropped (and counted in the file's summary).
+	if serveLog != nil {
+		serveLog.Close()
+	}
+	p.cmd = nil
+	p.job = 0
+}
+
+// capSpawnBudget clamps an adaptive budget at maxSpawnBudget (tl2240): the
+// doubling and learning rules stay inside a bounded ceiling so a hopeless
+// machine converges on the existing degraded backoff instead of ever-longer
+// waits.
+func capSpawnBudget(d time.Duration) time.Duration {
+	if d > maxSpawnBudget {
+		return maxSpawnBudget
+	}
+	return d
 }
 
 // tailBuffer is a concurrency-safe io.Writer that keeps only the most recent
