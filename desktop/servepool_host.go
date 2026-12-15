@@ -86,6 +86,11 @@ func (a *App) startServePool(ctx context.Context) {
 	// Task 539: guided messages for desktop-held sessions (yielding window)
 	// inject into the holding tab's controller.
 	a.installServePoolInboxGate(gw)
+	// tl2222: desktop-proxy mode stage 2 — root-level tab endpoints
+	// (GET /tabs, POST /tabs/open, GET /tabs/events, POST /tabs/<id>/<action>)
+	// answered inline from this process's tab state, plus the SSE fan-out
+	// tap on the tab event sinks.
+	a.installServePoolTabBridge(gw)
 	// tl 1182: mount the task-bus MCP surface on the gateway when
 	// [serve.bus_mcp] is configured — 18789 becomes the single external
 	// entry for MCP clients (port convergence; the standalone serve's 8787

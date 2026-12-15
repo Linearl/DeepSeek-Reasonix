@@ -136,6 +136,7 @@ func newTabSink(tabID string, a *App, ctx context.Context) *tabcore.TabEventSink
 	s.HookRecordTurnDone = func() { tabSinkRecordTurnDone(s) }
 	s.HookFlushDisplay = func(turnID string, cancelled bool) { tabSinkFlushDisplay(s, turnID, cancelled) }
 	s.HookRecordReadTelemetry = func(e event.Event) { tabSinkRecordReadTelemetry(s, e) }
+	wrapSinkForFanout(a, s)
 	return s
 }
 
