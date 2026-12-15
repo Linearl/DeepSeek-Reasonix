@@ -274,6 +274,8 @@ var pendingStateManifest = []pendingStateEntry{
 	{"internal\\sessioncatalog\\repair.go", "repairBatchStatements.deferred", dispExplicitDrop, "repair 批内事务瞬态；失败重跑 repair 重建"},
 	{"internal\\shellrun\\runner.go", "progressWriter.pending", dispExplicitDrop, "进程输出进度瞬态"},
 	{"internal\\zcodebridge\\rpc.go", "conn.pending", dispExplicitDrop, "LSP 传输在途"},
+	{"internal\\servepool\\gateway_tabs.go", "TabListEntry.PendingPrompt", dispPersistedElsewhere, "GET /tabs 只读投影，每请求从桌面 tab runtime 现算；权威态在 tab runtime 无独立待排空态（tl2222）"},
+	{"internal\\remote\\sftpfs\\readdirclient.go", "DirPager.pending", dispExplicitDrop, "DirPager 分页在途态；retire/heal 连接治愈时丢弃重建（tl2188r7）"},
 	{"sdk\\go\\wire.go", "conn.pending", dispExplicitDrop, "LSP 传输在途"},
 	{"sdk\\go\\wire.go", "conn.notifyQueue", dispExplicitDrop, "扩展/传输在途；连接与运行时随进程终止"},
 	{"desktop\\internal\\desktop\\tabcore\\types.go", "HistoryMessage.Pending", dispPersistedElsewhere, "前端投影"},
