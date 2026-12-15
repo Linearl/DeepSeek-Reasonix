@@ -321,7 +321,7 @@ func TestColdCacheMemoSavePrunesDeadAndCaps(t *testing.T) {
 		}
 		live[path] = int64(100 + i)
 	}
-	memo := coldCacheCompactMemo{Parked: dead(10)}
+	memo := coldCacheCompactMemo{Parked: dead(10), Done: map[string]int64{}}
 	for path, at := range live {
 		memo.Done[path] = at
 	}
