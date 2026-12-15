@@ -562,10 +562,17 @@ console.log("\ntl1971 tasklist view memory: per-project tab + three-key sort");
       panelSrc.includes('data-testid="tl-sort-num"') && panelSrc.includes("aria-sort="),
     "TasklistPanel wires view memory helpers and sortable headers",
   );
-  // 只读红线守卫（tl1746 phase 1 承接）：本件纯前端偏好与本地排序，不新增任务写桥接。
+  // 只读红线守卫（tl1746 phase 1 承接）。tl2160 语义演进（任务书批2 拍板：
+  // 写 UI 进面板，走 tl.py 通道）：退役旧桥 UpdateTask/DeleteTask 仍禁；
+  // 写调用必须经 bindings 注入缝（b.saveTask/b.addTask → Go 拼 tl.py
+  // set/edit/add，护栏1 probe 闸门），db 直读仍恒 mode=ro（Go 面钉死）。
   ok(
-    !panelSrc.includes("UpdateTask") && !panelSrc.includes("DeleteTask") && !panelSrc.includes("AddTask"),
-    "read-only red line intact: no task mutation bridge calls in TasklistPanel",
+    !panelSrc.includes("UpdateTask") && !panelSrc.includes("DeleteTask"),
+    "read-only red line intact: no legacy UpdateTask/DeleteTask bridge calls in TasklistPanel",
+  );
+  ok(
+    panelSrc.includes("b.saveTask") && panelSrc.includes("b.addTask") && panelSrc.includes("probeWrite"),
+    "tl2160: writes ride the bindings seam (tl.py channel) behind the probe gate",
   );
 }
 

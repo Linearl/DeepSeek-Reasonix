@@ -141,7 +141,10 @@ if (!rootEl) throw new Error("missing root");
   const atRefresh = ids.indexOf("tl-refresh");
   const atOpen = ids.indexOf("tl-open-board");
   ok(atOpen > 0, "toolbar renders the tl-open-board button");
-  ok(atOpen > atRefresh && atOpen === ids.length - 1, "button sits after refresh, before the untestid close button");
+  // tl2160：open-board 之后新增 tl-create 按钮（close 无 testid 仍收尾）。
+  const tail = ids.slice(ids.indexOf("tl-open-board"));
+  ok(atOpen > atRefresh && tail.every((id) => id === "tl-open-board" || id === "tl-create"),
+    "button sits after refresh, with only the tl2160 create button after it (close button untestid)");
 
   // 点击 → 桩收到 settings 解析出的 dbPath；新鲜成功 → 无提示。
   await clickOpenBoard();
