@@ -20,6 +20,11 @@ type InboxGateRequest struct {
 	// Body is the raw request body; the gate re-exposes it when it does not
 	// handle the request.
 	Body []byte
+	// DeviceID is the X-Reasonix-Device-Id header value (tl2219) — the
+	// audit identity the desktop stamps into the enqueue Source
+	// ("gateway-inbox:<id>"; empty means the request carried no device
+	// header, stamped "gateway-inbox:unknown"). tl2222.
+	DeviceID string
 }
 
 // InboxGateFunc returns handled=true when the gate answered the client itself

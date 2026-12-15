@@ -133,6 +133,21 @@ type WorkspaceTab struct {
 
 	ActivityStatus string // transient project-tree status for the in-flight turn
 
+	// RemoteOpenedBy (tl2222) marks a tab opened through the gateway's
+	// POST /tabs/open ("gateway", plus the requesting device id when the
+	// X-Reasonix-Device-Id header carried one). Only such tabs may be
+	// closed remotely — the remote close endpoint refuses anything else —
+	// and the marker clears the moment the desktop user submits input into
+	// the tab (the same grab-back gesture the takeover bridge honors on
+	// local submissions). Process-local, never persisted: after a desktop
+	// restart a restored tab belongs to the desktop until it is re-opened
+	// remotely. Guarded by App.Mu alongside the other tab fields.
+	RemoteOpenedBy string
+	// OpenedAtUnix (tl2222) stamps when THIS desktop process opened the tab
+	// (unix seconds). Restore paths stamp their restore time; process-local,
+	// never persisted. Guarded by App.Mu.
+	OpenedAtUnix int64
+
 	SaveMu       sync.Mutex
 	Saving       bool
 	SaveAgain    bool

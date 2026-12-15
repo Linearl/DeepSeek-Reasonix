@@ -1539,6 +1539,11 @@ func (a *App) submitToTab(tabID, input string, fromBridge bool, submissionID ...
 }
 
 func (a *App) submitToTabResult(tabID, input string, fromBridge, classifyManagement bool, submissionID ...string) (control.SubmitResult, error) {
+	// tl2222: a desktop-user submission is the grab-back gesture for a
+	// remotely-opened tab — the remote-close marker clears here so a tab the
+	// human has adopted can never be closed by the remote side. fromBridge
+	// submissions are the remote side talking and must NOT clear it.
+	a.clearRemoteOpenedMarker(tabID, fromBridge)
 	management := control.SubmitResult{Disposition: control.SubmitManagementHandled}
 	trimmed := strings.TrimSpace(input)
 	if trimmed == "/reload" {
@@ -2880,6 +2885,13 @@ func (a *App) installServePoolInboxGate(gw *servepool.Gateway) {
 // servePoolInboxGate answers POST /p/<id>/inbox/items when the named session
 // is held by a desktop tab; anything else forwards to the serve unchanged
 // (its fence answers honestly).
+// tl2222 enhancements: the enqueue Source stamps the remote device
+// ("gateway-inbox:<device id>", "gateway-inbox:unknown" when the request
+// carried no device header — task 221's drain merge groups by Source, so the
+// desktop UI can tell remote sends apart), and every gate-written error is a
+// JSON body in the coded family ({"error","code"}) instead of raw err.Error()
+// text, so a client branches on code: queued (2xx receipt) vs refused (4xx
+// code).
 func (a *App) servePoolInboxGate(req servepool.InboxGateRequest) (bool, int, string, []byte) {
 	path := a.resolveGatewayTakeoverSessionPath(req.ProjectRoot, req.SessionName)
 	if path == "" {
@@ -2900,6 +2912,13 @@ func (a *App) servePoolInboxGate(req servepool.InboxGateRequest) (bool, int, str
 		return false, 0, "", nil
 	}
 	tab := tabs[0]
+	gatewayInboxJSONError := func(status int, code, message string) (bool, int, string, []byte) {
+		payload, merr := json.Marshal(map[string]string{"error": message, "code": code})
+		if merr != nil {
+			payload = []byte(fmt.Sprintf(`{"error":%q,"code":%q}`, message, code))
+		}
+		return true, status, "application/json", payload
+	}
 	var body struct {
 		Input          string `json:"input"`
 		Display        string `json:"display"`
@@ -2907,7 +2926,7 @@ func (a *App) servePoolInboxGate(req servepool.InboxGateRequest) (bool, int, str
 		IdempotencyKey string `json:"idempotencyKey"`
 	}
 	if err := json.Unmarshal(req.Body, &body); err != nil || body.Input == "" {
-		return true, http.StatusBadRequest, "text/plain; charset=utf-8", []byte("missing input\n")
+		return gatewayInboxJSONError(http.StatusBadRequest, "missing_input", "missing input")
 	}
 	intent := sessioninbox.IntentFollowup
 	trySteer := false
@@ -2917,15 +2936,30 @@ func (a *App) servePoolInboxGate(req servepool.InboxGateRequest) (bool, int, str
 	}
 	ctrl, err := a.inboxCtrl(tab.ID)
 	if err != nil {
-		return true, http.StatusConflict, "text/plain; charset=utf-8", []byte(err.Error() + "\n")
+		code, ok := inboxErrorCodeFor(err)
+		if !ok {
+			code = "inbox_not_submitted"
+		}
+		return gatewayInboxJSONError(http.StatusConflict, code, err.Error())
 	}
 	idempotency := body.IdempotencyKey
 	if idempotency == "" {
 		idempotency = "gateway-inbox-" + servepool.RandomToken()
 	}
-	rec, err := a.enqueueInboxWithController(tab.ID, ctrl, intent, body.Display, body.Input, nil, idempotency, trySteer, "", "")
+	// tl2222 Source audit: the device id rides the standard
+	// X-Reasonix-Device-Id header the gateway already reads for the access
+	// log (tl2219); unknown stays explicit.
+	source := "gateway-inbox:unknown"
+	if device := strings.TrimSpace(req.DeviceID); device != "" {
+		source = "gateway-inbox:" + device
+	}
+	rec, err := a.enqueueInboxWithControllerSource(tab.ID, ctrl, intent, body.Display, body.Input, nil, idempotency, trySteer, "", "", source, false, "", "")
 	if err != nil {
-		return true, http.StatusConflict, "text/plain; charset=utf-8", []byte(err.Error() + "\n")
+		code, ok := inboxErrorCodeFor(err)
+		if !ok {
+			code = "inbox_not_submitted"
+		}
+		return gatewayInboxJSONError(http.StatusConflict, code, err.Error())
 	}
 	payload, err := json.Marshal(map[string]any{
 		"itemID":      rec.ItemID,
@@ -2933,9 +2967,10 @@ func (a *App) servePoolInboxGate(req servepool.InboxGateRequest) (bool, int, str
 		"position":    rec.Position,
 		"paused":      rec.Paused,
 		"idempotent":  rec.Idempotent,
+		"source":      source,
 	})
 	if err != nil {
-		return true, http.StatusInternalServerError, "text/plain; charset=utf-8", []byte(err.Error() + "\n")
+		return gatewayInboxJSONError(http.StatusInternalServerError, "receipt_marshal_failed", err.Error())
 	}
 	return true, http.StatusAccepted, "application/json", payload
 }
