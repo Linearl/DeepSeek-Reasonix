@@ -103,6 +103,13 @@ type SessionEntry struct {
 	// TopicID. Empty means unfiled. (20261214: GC-facing parity with the desktop
 	// topic-group tree — same field as serve/sessions_http.go sessionListEntry.)
 	Group string `json:"group,omitempty"`
+	// DesktopLabel/DesktopLabelSource mirror serve/sessions_http.go
+	// sessionListEntry's desktop sidebar label fields (topic registry
+	// Record.Title/TitleSource; "manual" user-renamed, "auto" generated).
+	// Empty when the registry has no entry for the topic. (20261216 tl2217:
+	// virtual-project parity — GC saw 0/96 labels before this.)
+	DesktopLabel       string `json:"desktopLabel,omitempty"`
+	DesktopLabelSource string `json:"desktopLabelSource,omitempty"`
 }
 
 // ProjectState mirrors the manifest entry a remote client sees.

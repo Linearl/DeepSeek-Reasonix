@@ -174,6 +174,12 @@ func (a *App) globalServePoolSessions() ([]servepool.SessionEntry, error) {
 	// serve/sessions_http.go) so virtual projects carry the same grouping the
 	// desktop sidebar shows. Unfiled topics stay empty.
 	sessionGroupTitleByTopic := loadSessionGroupTitles()
+	// 20261216 tl2217: resolve desktop sidebar labels once per list call —
+	// the same serve.LoadTopicLabels the real project list uses. Empty root
+	// selects the global topic registry (config.DesktopTopicStatePath("") →
+	// <state>/desktop/topic-state-v1.sqlite), matching the GC-side path fix
+	// 2727d4869a. Sessions without a registry entry stay empty.
+	topicLabelByTopic := serve.LoadTopicLabels("")
 	out := make([]servepool.SessionEntry, 0, len(metas))
 	for _, m := range metas {
 		name := strings.TrimSuffix(filepath.Base(m.Path), ".jsonl")
@@ -196,15 +202,23 @@ func (a *App) globalServePoolSessions() ([]servepool.SessionEntry, error) {
 				group = t
 			}
 		}
+		label, labelSource := "", ""
+		if m.TopicID != "" {
+			if l, known := topicLabelByTopic[m.TopicID]; known {
+				label, labelSource = l[0], l[1]
+			}
+		}
 		out = append(out, servepool.SessionEntry{
-			Name:       name,
-			Path:       m.Path,
-			Title:      title,
-			Turns:      m.Turns,
-			Current:    m.Current,
-			Running:    m.Open,
-			MtimeMilli: m.LastActivityAt,
-			Group:      group,
+			Name:               name,
+			Path:               m.Path,
+			Title:              title,
+			Turns:              m.Turns,
+			Current:            m.Current,
+			Running:            m.Open,
+			MtimeMilli:         m.LastActivityAt,
+			Group:              group,
+			DesktopLabel:       label,
+			DesktopLabelSource: labelSource,
 		})
 	}
 	return out, nil
@@ -235,7 +249,6 @@ func loadSessionGroupTitles() map[string]string {
 	}
 	return out
 }
-
 
 // projectColorsFromRegistry maps each project root (cleaned) to its color
 // token from desktop-projects.json, so the serve pool /manifest can carry the

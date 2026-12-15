@@ -7,13 +7,13 @@ import (
 	"strings"
 	"sync"
 
+	"context"
 	"log/slog"
 	"reasonix/internal/agent"
-	"context"
 	"reasonix/internal/config"
 	"reasonix/internal/organization"
-	"reasonix/internal/topicstate"
 	"reasonix/internal/store"
+	"reasonix/internal/topicstate"
 )
 
 type sessionListEntry struct {
@@ -69,10 +69,11 @@ func loadSessionGroupTitles() map[string]string {
 	return out
 }
 
-// loadTopicLabels resolves the topic registry into a topicID -> (title, source)
+// LoadTopicLabels resolves the topic registry into a topicID -> (title, source)
 // map. source is "manual" (user renamed) or "auto" (generated). Empty map when
-// the registry is missing or unreadable. (20261215 tl2217: GC/桌面会话名一致性.)
-func loadTopicLabels(workspaceRoot string) map[string][2]string {
+// the registry is missing or unreadable. (20261215 tl2217: GC/桌面会话名一致性;
+// 20261216: exported for desktop servepool virtual-project parity.)
+func LoadTopicLabels(workspaceRoot string) map[string][2]string {
 	out := map[string][2]string{}
 	path := config.DesktopTopicStatePath(workspaceRoot)
 	if path == "" {
@@ -129,7 +130,7 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 	// 20261215 tl2217: resolve topic registry labels once per list call, so
 	// every row can carry the desktop sidebar's session label. Lookup map:
 	// topicID -> [title, source]. Missing registry entries stay empty.
-	topicLabelByTopic := loadTopicLabels(ctrl.WorkspaceRoot())
+	topicLabelByTopic := LoadTopicLabels(ctrl.WorkspaceRoot())
 
 	type workItem struct {
 		name  string
