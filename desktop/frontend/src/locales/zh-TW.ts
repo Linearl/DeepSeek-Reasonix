@@ -4478,6 +4478,8 @@ export const zhTW: Record<DictKey, string> = {
   "compaction.reasonNoReduction": "壓縮候選未能減小上下文體積",
   "compaction.reasonCancelled": "壓縮已被取消",
   "compaction.reasonRequestFailed": "摘要請求失敗",
+  // tl2216 R2: 燒了摘要請求的 abort 隨 Done 攜帶 reason——回灌 notice 正文模板。
+  "compaction.abortedNotice": "壓縮候選未能安裝（上下文讀數不變）：{reason}",
   "rewind.label": "訊息操作",
   "rewind.disabledRunning": "等待當前操作結束",
   "rewind.disabledNoCheckpoint": "這條訊息沒有可恢復點",

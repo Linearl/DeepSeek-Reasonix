@@ -6109,6 +6109,9 @@ export const zh: Record<DictKey, string> = {
   "compaction.reasonNoReduction": "压缩候选未能减小上下文体积",
   "compaction.reasonCancelled": "压缩已被取消",
   "compaction.reasonRequestFailed": "摘要请求失败",
+  // tl2216 R2: 烧了摘要请求的 abort（emitCompactionAbortedReason）随 Done 携带
+  // reason——前端回灌 warn notice 的正文模板（reason 经 closed-class 本地化）。
+  "compaction.abortedNotice": "压缩候选未能安装（上下文读数不变）：{reason}",
   "rewind.label": "消息操作",
   "rewind.disabledRunning": "等待当前操作结束",
   "rewind.disabledNoCheckpoint": "这条消息没有可恢复点",

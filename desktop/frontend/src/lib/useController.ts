@@ -68,6 +68,7 @@ import {
   episodeRescueLine,
   isEpisodeNoticeCode,
   isTrimRescueMaintenance,
+  localizedCompactionFailureReason,
   rescueKindForCode,
   type CompactionEpisodeNote,
 } from "./compactionEpisode";
@@ -3125,7 +3126,20 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
         // tl1588: aborted/planned-skip 落卡路径——卡上已沉淀的内部状态若随卡
         // 摘除会凭空丢失（分流后不再有 notice 行兜底），回灌一条合并 notice
         // 保底：rescue 行人话为正文、逐条状态进 detail。无沉淀时维持原样。
+        // tl2216 R2 A（前端半）：烧了摘要请求的 abort（Go 侧 emitCompactionAbortedReason
+        // 随 Done 携带 reason）不再是零痕迹静默摘卡——回灌一条 warn notice，
+        // 正文=本地化原因（closed-class 精确匹配/未知原文保留，与失败卡同一
+        // localizedCompactionFailureReason 契约），detail=reason 技术串原文。
+        // 进度徽章与 pending 读数随卡摘除同笔归位（compactionOverride 读
+        // items，卡不在即归位）——「失败候选预览必撤 + 徽章不滞留」闭环。
+        // planned-skip（无 reason 的 aborted）保持原样零打扰。
         const dropped = at < 0 ? undefined : (s.items[at] as Extract<Item, { kind: "compaction" }>);
+        if (c.reason) {
+          const reasonNotice: Item = { kind: "notice", id: `n${s.seq}`, level: "warn", text: t("compaction.abortedNotice", { reason: localizedCompactionFailureReason(t, c.reason) }), detail: c.reason };
+          const flushed = dropped?.episodeNotes?.length ? { kind: "notice" as const, id: `n${s.seq + 1}`, level: "info" as const, text: episodeRescueLine(dropped.episodeNotes, t) || t("compaction.episodeNotes", { n: dropped.episodeNotes.length }), detail: dropped.episodeNotes.map((note) => note.label).join("\n") } : undefined;
+          const items = [...s.items.filter((_, i) => i !== at), reasonNotice, ...(flushed ? [flushed] : [])];
+          return { ...s, running: s.turnActive ? s.running : false, compactionSessionOpen: false, compactionSessionPass: 0, seq: flushed ? s.seq + 2 : s.seq + 1, items };
+        }
         if (dropped?.episodeNotes?.length) {
           const notes = dropped.episodeNotes;
           const flushText = episodeRescueLine(notes, t) || t("compaction.episodeNotes", { n: notes.length });

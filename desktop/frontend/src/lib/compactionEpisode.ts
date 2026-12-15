@@ -17,7 +17,31 @@
 // 压缩卡。窗口外（回合间主动维护、无压缩卡的一切场景）行为逐字不变——
 // 1021/867/973/1147/1559 各代钉的判例全部构造在窗口外，零回退。
 
-import type { Translator } from "./i18n";
+import type { DictKey, Translator } from "./i18n";
+
+// tl1446-6: exact-match map over the backend's closed failure-reason set
+// (internal/agent/context_receipt.go compactionFailureReason). A reason
+// outside the set renders verbatim — the technical track never hides.
+// tl1648: the backend stale-context reason dropped its "will retry" false
+// promise; the new string maps alongside the archived one (old transcripts'
+// persisted event streams still carry the pre-tl1648 text verbatim, so both
+// keys must resolve).
+// tl2216 R2: moved here from TranscriptCards so the reducer (useController,
+// aborted-reason notice) and the failed card share ONE mapping — same
+// consumer contract, no second truth source.
+const compactionFailureReasonKeys: Record<string, DictKey> = {
+  "context changed during compaction; the pass was discarded and retries at the next context check": "compaction.reasonContextChanged",
+  "context changed during compaction; the pass was discarded and will retry": "compaction.reasonContextChanged",
+  "summarizer output was truncated": "compaction.reasonTruncated",
+  "compaction candidate did not reduce the context": "compaction.reasonNoReduction",
+  "compaction was cancelled": "compaction.reasonCancelled",
+  "summarizer request failed": "compaction.reasonRequestFailed",
+};
+
+export function localizedCompactionFailureReason(t: Translator, reason: string): string {
+  const key = compactionFailureReasonKeys[reason.trim()];
+  return key ? t(key) : reason;
+}
 
 // 兜底动作三类——③ 的人话行按此取 locale 键。trim=裁剪（含压缩连续失败后
 // 丢弃最早历史的自救）；resume=自动续轮（autopilot 续跑/恢复门自动继续）；

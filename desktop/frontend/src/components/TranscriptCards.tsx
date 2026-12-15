@@ -44,7 +44,7 @@ import { useTranscriptUserResizeIntent } from "./TranscriptLayoutIntentContext";
 import { useTick } from "../lib/workStatus";
 import { compactionLiveReadout } from "../lib/compactionLive";
 // tl1588: 压缩回合内部状态沉淀的展示半边——rescue 人话行 + 可展开详情区。
-import { episodeRescueLine, type CompactionEpisodeNote } from "../lib/compactionEpisode";
+import { episodeRescueLine, localizedCompactionFailureReason, type CompactionEpisodeNote } from "../lib/compactionEpisode";
 import { hostProtocolNoticeBody } from "../lib/hostProtocolNotice";
 // tl1689: 压缩卡 hover 指标——对标 tl1671 思考指标卡，同一条 Tooltip 载体。
 import { Tooltip } from "./Tooltip";
@@ -625,26 +625,10 @@ export function HostProtocolNoticeCard({ item }: { item: NoticeItem }) {
   );
 }
 
-// tl1446-6: exact-match map over the backend's closed failure-reason set
-// (internal/agent/context_receipt.go compactionFailureReason). A reason
-// outside the set renders verbatim — the technical track never hides.
-// tl1648: the backend stale-context reason dropped its "will retry" false
-// promise; the new string maps alongside the archived one (old transcripts'
-// persisted event streams still carry the pre-tl1648 text verbatim, so both
-// keys must resolve).
-const compactionFailureReasonKeys: Record<string, DictKey> = {
-  "context changed during compaction; the pass was discarded and retries at the next context check": "compaction.reasonContextChanged",
-  "context changed during compaction; the pass was discarded and will retry": "compaction.reasonContextChanged",
-  "summarizer output was truncated": "compaction.reasonTruncated",
-  "compaction candidate did not reduce the context": "compaction.reasonNoReduction",
-  "compaction was cancelled": "compaction.reasonCancelled",
-  "summarizer request failed": "compaction.reasonRequestFailed",
-};
-
-function localizedCompactionFailureReason(t: Translator, reason: string): string {
-  const key = compactionFailureReasonKeys[reason.trim()];
-  return key ? t(key) : reason;
-}
+// tl1446-6: the failure-reason localization moved to lib/compactionEpisode.ts
+// (tl2216 R2: the aborted-reason notice in the reducer shares the same
+// mapping — one truth source; import below). The exact-match contract is
+// unchanged: closed-set reasons localize, unknown reasons render verbatim.
 
 // tl1588: 压缩回合沉淀块的展示半边。形态三件套：
 //   ① rescue 人话行——最近的兜底动作（裁剪/续轮/中断）一句话说明，常显；
