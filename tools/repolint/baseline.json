@@ -5,13 +5,13 @@
     "complexity": 2765,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 21565,
-    "file-size": 187653,
-    "function-size": 19537,
+    "essay": 21570,
+    "file-size": 187778,
+    "function-size": 19545,
     "layering": 2,
     "marker": 0,
     "narrative": 185,
-    "struct-state": 232,
+    "struct-state": 233,
     "test-file-size": 59941
   },
   "files": {
@@ -224,7 +224,7 @@
     },
     "desktop/binds_settings.go": {
       "essay": 9,
-      "file-size": 853,
+      "file-size": 860,
       "narrative": 1
     },
     "desktop/binds_topic.go": {
@@ -502,7 +502,7 @@
       "file-size": 612
     },
     "desktop/frontend/src/components/ExperimentalLabSection.tsx": {
-      "file-size": 3114
+      "file-size": 3135
     },
     "desktop/frontend/src/components/HistoryPanel.tsx": {
       "file-size": 218
@@ -574,10 +574,10 @@
       "file-size": 8
     },
     "desktop/frontend/src/lib/bridge.ts": {
-      "file-size": 2865
+      "file-size": 2868
     },
     "desktop/frontend/src/lib/bridgeBrowserMock.ts": {
-      "file-size": 5088
+      "file-size": 5089
     },
     "desktop/frontend/src/lib/crash.ts": {
       "file-size": 968
@@ -1184,11 +1184,11 @@
     },
     "desktop/internal/desktop/settingsview/projection.go": {
       "complexity": 29,
-      "file-size": 1015
+      "file-size": 1029
     },
     "desktop/internal/desktop/settingsview/views.go": {
       "essay": 66,
-      "file-size": 324
+      "file-size": 330
     },
     "desktop/internal/desktop/silenttrace/silent_loader_trace.go": {
       "essay": 12
@@ -1377,8 +1377,8 @@
     },
     "desktop/perf_monitor.go": {
       "essay": 2,
-      "file-size": 294,
-      "struct-state": 2
+      "file-size": 319,
+      "struct-state": 3
     },
     "desktop/perf_monitor_heap_high_test.go": {
       "essay": 3
@@ -1921,8 +1921,8 @@
     },
     "desktop/settings_app.go": {
       "essay": 20,
-      "file-size": 1361,
-      "function-size": 330
+      "file-size": 1365,
+      "function-size": 334
     },
     "desktop/settings_app_test.go": {
       "essay": 1,
@@ -4682,8 +4682,8 @@
       "essay": 1
     },
     "internal/config/config.go": {
-      "essay": 542,
-      "file-size": 3182,
+      "essay": 546,
+      "file-size": 3201,
       "narrative": 4
     },
     "internal/config/config_key_warn.go": {
@@ -4696,7 +4696,7 @@
       "narrative": 1
     },
     "internal/config/desktop_preferences.go": {
-      "essay": 237,
+      "essay": 238,
       "narrative": 1
     },
     "internal/config/dotenv_test.go": {
@@ -4704,7 +4704,7 @@
     },
     "internal/config/edit.go": {
       "essay": 14,
-      "file-size": 3734,
+      "file-size": 3755,
       "narrative": 1
     },
     "internal/config/edit_test.go": {
@@ -4816,8 +4816,8 @@
       "banner": 1,
       "complexity": 324,
       "essay": 227,
-      "file-size": 2395,
-      "function-size": 1749
+      "file-size": 2399,
+      "function-size": 1753
     },
     "internal/config/render_coverage_test.go": {
       "essay": 12
