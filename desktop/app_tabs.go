@@ -162,6 +162,23 @@ func (a *App) restorePersistedTabs(ctx context.Context, f desktopTabsFile) []*Wo
 		if tab.ToolApprovalMode == control.ToolApprovalAsk && tabModeHasAutoApproveTools(entry.Mode) {
 			tab.ToolApprovalMode = control.ToolApprovalYolo
 		}
+		// tl2245 (fork issue #122): the constructor above already lit the
+		// Autopilot posture from the new-session default — when
+		// default_tool_approval_mode=yolo a fresh tab starts unattended
+		// (task 325, by design). A persisted tab must not inherit that
+		// construction-time posture: the user's last intent lives in the tab
+		// entry (and the goal-state sidecar), so the restore starts from zero
+		// and the reconcile below is the only path that re-arms the fields.
+		// Without this, an attended entry with no sidecar marker keeps the
+		// constructor's true alive to the UI — and settleRestoredTabSkeleton
+		// immediately saves it back into desktop-tabs.json, making the false
+		// engage permanent.
+		tab.Autopilot = false
+		tab.AutopilotMaxRuntime = 0
+		tab.AutopilotApprovalGrace = 0
+		tab.AutopilotAskTimeoutEnabled = false
+		tab.AutopilotAskWait = 0
+		tab.AutopilotAskAutoContinue = false
 		// Task 49 A2 + 465 (X4 断点 C): the tab entry column and goal-state
 		// sidecar feed the unattended flag, then the task-325 gate has the
 		// final say: a persisted unattended run returns only under yolo.
