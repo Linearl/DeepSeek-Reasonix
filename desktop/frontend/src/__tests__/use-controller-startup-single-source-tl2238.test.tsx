@@ -23,6 +23,9 @@
 //     tab-b（SetActiveTab 已落）→ settle 广播存活值 tab-b（Go 侧
 //     TestRestoreWindowUserClickSurvivesSettle 钉死广播值=存活值）→ 前端稳定。
 //   E 残留镜像键清理：升级前留下的 activeTabId 键不再被消费、下次写入丢弃。
+//   F 在途点击 vs settle：点击的 SetActiveTab 尚未到达后端时 settle 广播到达
+//     （后端此刻只能广播持久化意图）→ 强制对齐不得把视图拉离点击的 tab；
+//     点击落地后对齐收敛到用户点的 tab。
 //
 // D5 是对照组而非破坏即红：它注入「旧形态后端」（settle 把自己的 activeTabID
 // 回退到持久化意图），断言前端会跟随这个错误的权威值——该断言恒绿，说明的
@@ -58,6 +61,9 @@
 //   R5 恢复 remembered 分支 + fire-and-forget SetActiveTab
 //      （包154 之前的原始形态）                                → 9 红：A1 A2 A3 A6 A7 B2 B5 C1 D1
 //   R6 权威分支里冗余回写 SetActiveTab                        → 3 红：B2 B5 C1
+//   R7 onTabsRestored 改回「立即强制对齐、不等在途激活」（包154 形态）
+//      → 4 红：F3 F4 F5 F6（F6 = SetActiveTab 调用序列多出一次把用户点击改回去
+//        的 reassert）；修复前探针读数 frontend=tab_a backend=tab_a
 // 后端红证见 startup_race_tl2238_test.go 文件头（R1 settle 改回无条件覆盖
 // → 2 红；R2 删 seed 接线 → 1 红）。
 
@@ -172,11 +178,21 @@ let backendActiveTabId: string | undefined = undefined;
 let listTabsCalls = 0;
 let setActiveTabCalls: string[] = [];
 const tabsRestoredHandlers: Array<(payload?: unknown) => void> = [];
+// In-flight mode: SetActiveTab parks until the test releases it, and writes
+// the backend only then — the shape of a click whose IPC has not yet reached
+// the backend's activeTabID.
+let deferSetActiveTab = false;
+let releaseSetActiveTab: (() => void) | undefined;
 
 window.runtime = {
   EventsOn: (name: string, callback: (...data: unknown[]) => void) => {
-    if (name === "tabs:restored") tabsRestoredHandlers.push(callback as (payload?: unknown) => void);
-    return () => {};
+    if (name !== "tabs:restored") return () => {};
+    const handler = callback as (payload?: unknown) => void;
+    tabsRestoredHandlers.push(handler);
+    return () => {
+      const index = tabsRestoredHandlers.indexOf(handler);
+      if (index >= 0) tabsRestoredHandlers.splice(index, 1);
+    };
   },
   BrowserOpenURL: () => {},
 };
@@ -191,6 +207,15 @@ window.go = {
       },
       SetActiveTab: async (tabId: string) => {
         setActiveTabCalls.push(tabId);
+        if (deferSetActiveTab) {
+          await new Promise<void>((resolve) => {
+            releaseSetActiveTab = () => {
+              backendActiveTabId = tabId;
+              resolve();
+            };
+          });
+          return;
+        }
         backendActiveTabId = tabId;
       },
       RegisterNavigationIntent: async () => {},
@@ -356,6 +381,54 @@ layoutPrefs.saveLayoutSize("sidebarWidth", 333);
 const prefsAfterWrite = JSON.parse(localStorage.getItem("reasonix.layoutPreferences.v1") ?? "null") as Record<string, unknown>;
 eq(prefsAfterWrite?.activeTabId, undefined, "E2 a leftover activeTabId key is dropped on the next layoutPreferences write");
 eq((prefsAfterWrite?.sizes as Record<string, unknown> | undefined)?.sidebarWidth, 333, "E3 other first-paint caches survive the write (sizes preserved)");
+
+// ---------- 场景 F：在途点击 vs settle（第三次 mount 模拟新启动） ----------
+// The backend half (Go R1) keeps a click that has already LANDED in the
+// backend's activeTabID. This is the other half: the click's SetActiveTab is
+// still in flight when "tabs:restored" arrives, so the backend cannot know
+// about it yet and broadcasts the persisted intent. Force-aligning right then
+// would yank the view back to the intent tab, and the click's own completion
+// callback would then reassert that tab onto the backend — the user's click
+// undone on both sides (probe reading before the fix: frontend=tab_a
+// backend=tab_a, SetActiveTab calls ["tab_b","tab_a"]). The frontend already
+// tracks in-flight user activations (backendActivationPromises); the settle
+// re-align must wait for them.
+await unmountController();
+backendActiveTabId = undefined;
+setActiveTabCalls = [];
+await mountController();
+// Read through the current render's `controller` only: a cached controller
+// object is one render's snapshot and never sees later state.
+if (!controller) throw new Error("controller not mounted for scenario F");
+eq(controller?.activeTabId, "tab-a", "F1 third boot starts on the tabs[0] provisional hint");
+
+deferSetActiveTab = true;
+let clickSwitch: Promise<unknown> = Promise.resolve();
+await act(async () => {
+  clickSwitch = controller?.switchTab("tab-b") ?? Promise.resolve();
+  await flushPromises();
+  await flushPromises();
+});
+eq(controller?.activeTabId, "tab-b", "F2 user click shows tab-b optimistically while its SetActiveTab is in flight");
+eq(backendActiveTabId, undefined, "F2b the in-flight click has not reached the backend yet");
+
+backendActiveTabId = "tab-a";
+await act(async () => {
+  for (const handler of [...tabsRestoredHandlers]) handler({ activeTabId: "tab-a" });
+  await flushPromises();
+});
+eq(controller?.activeTabId, "tab-b", "F3 tabs:restored does not yank the view away from an in-flight user click");
+
+deferSetActiveTab = false;
+await act(async () => {
+  releaseSetActiveTab?.();
+  await clickSwitch;
+  await flushPromises();
+  await flushPromises();
+});
+eq(backendActiveTabId, "tab-b", "F4 the in-flight click lands on the backend and stays there");
+eq(controller?.activeTabId, "tab-b", "F5 after the click settles, the deferred settle re-align converges on the user's tab");
+eq(JSON.stringify(setActiveTabCalls), JSON.stringify(["tab-b"]), "F6 no reassert call reverted the user's click");
 
 await act(async () => {
   root.unmount();

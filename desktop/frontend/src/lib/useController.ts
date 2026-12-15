@@ -1472,6 +1472,13 @@ const STARTUP_READY_META_RECONCILE_ATTEMPTS = 60;
 // any measured migration tail, while each tick is one cheap ListTabs call.
 const STARTUP_TAB_POLL_INTERVAL_MS = 120;
 const STARTUP_TAB_POLL_MAX_ATTEMPTS = 250;
+// tl2238: the "tabs:restored" re-align waits for in-flight user activations
+// (a click whose SetActiveTab has not reached the backend yet) before
+// force-aligning. The cap only matters when such an IPC never returns; a
+// normal round trip is tens of milliseconds, so a capped wait means the
+// activation hung, and aligning to the backend's real state is then the
+// right recovery.
+const TABS_RESTORED_INFLIGHT_CAP_MS = 5000;
 
 function historyFingerprintMatchesMeta(history: { revision: number; revisionKnown?: boolean; digest?: string }, meta: Meta): boolean {
   // 任务580: canonical comparator moved to hydrateHistoryApply.fingerprintMatchesMeta
@@ -6626,13 +6633,41 @@ export function useController() {
     // authoritative settle signal — force re-align (guard=false) so an
     // in-flight provisional tabs[0] paint hint is discarded in favor of the
     // backend's settled activeTabID. The settled value already respects any
-    // user click that landed inside the restore window (settleRestoredTabSkeleton
-    // validates instead of re-executing the persisted intent), so
-    // force-aligning here cannot clobber real user intent; a click still in
-    // flight is handled by reassertVisibleTabAfterStaleNavigation once its
-    // SetActiveTab settles.
+    // user click that has LANDED in the backend's activeTabID
+    // (settleRestoredTabSkeleton validates instead of re-executing the
+    // persisted intent).
+    // tl2238: a click whose SetActiveTab is still in flight is invisible to
+    // the backend at this point, so the broadcast still carries the persisted
+    // intent. Aligning to it right now would yank the view off the clicked
+    // tab, and the click's own completion would then reassert that tab onto
+    // the backend — the user's click undone on both sides. The frontend
+    // already tracks in-flight user activations (backendActivationPromises):
+    // let them settle first (bounded), then re-align; by then the click has
+    // landed and ListTabs reports it.
+    let tabsRestoredAlignAlive = true;
     const offTabsRestored = onTabsRestored(() => {
-      void syncActiveTabFromBackend(false, false, { preserveCachedHistory: true });
+      const inflight = [...backendActivationPromises.current.values()];
+      if (inflight.length === 0) {
+        void syncActiveTabFromBackend(false, false, { preserveCachedHistory: true });
+        return;
+      }
+      let capped = false;
+      const cap = new Promise<"capped">((resolve) => {
+        window.setTimeout(() => {
+          capped = true;
+          resolve("capped");
+        }, TABS_RESTORED_INFLIGHT_CAP_MS);
+      });
+      void Promise.race([Promise.allSettled(inflight), cap]).then(() => {
+        if (!tabsRestoredAlignAlive) return;
+        reportFrontendLog(
+          "tab-restore",
+          "settle re-align deferred behind in-flight activation",
+          `in-flight=${inflight.length} capped=${capped}`,
+          capped ? "warn" : "info",
+        );
+        void syncActiveTabFromBackend(false, false, { preserveCachedHistory: true });
+      });
     });
     // The event subscription is live now, so ask the backend to re-emit any
     // approval/ask prompt that was already blocking a tab before this load —
@@ -6663,6 +6698,7 @@ export function useController() {
       offTopicActivation();
       offTabMeta();
       offTabsRestored();
+      tabsRestoredAlignAlive = false;
     };
   }, [dispatchTo, followSessionMoveForTab, handleTopicActivationEvent, loadSessionDataForTab, refreshBalanceForTab, refreshCheckpoints, refreshMetaForTab, schedulePromptFenceReconcile, syncActiveTabFromBackend, turnEventProjector]);
 
