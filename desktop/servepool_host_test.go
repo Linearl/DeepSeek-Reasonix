@@ -50,10 +50,13 @@ func TestProjectRootsFromRegistryEmpty(t *testing.T) {
 func TestServePoolTimeoutsFromConfigFile(t *testing.T) {
 	isolateDesktopUserDirs(t)
 
-	// No config file: pool defaults.
+	// No config file: pool defaults. tl2240 raised DefaultSpawnTimeout from
+	// 30s (task 1049) to 120s (adaptive spawn budget: qwen27b-class first
+	// requests need the larger ceiling; internal/servepool's own 1049 test
+	// was updated in the same commit — this end-to-end pin was missed).
 	spawn, idle := servePoolTimeoutsFromConfig()
-	if spawn != 30*time.Second || idle != 15*time.Minute {
-		t.Fatalf("no-config timeouts = (%s, %s), want pool defaults (30s, 15m)", spawn, idle)
+	if spawn != 120*time.Second || idle != 15*time.Minute {
+		t.Fatalf("no-config timeouts = (%s, %s), want pool defaults (120s, 15m)", spawn, idle)
 	}
 
 	// Keys set: values flow through config.Load into the pool timeouts.
