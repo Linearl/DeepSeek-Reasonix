@@ -6,7 +6,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 
 import { StatusBar } from "../components/StatusBar";
-import { LocaleProvider } from "../lib/i18n";
+import { LocaleProvider, preloadDetectedLocale } from "../lib/i18n";
 import type { RemoteConnectionStatus, RemoteHostView } from "../lib/types";
 import { useRemoteStore } from "../store/remote";
 
@@ -33,6 +33,11 @@ globalThis.document = dom.window.document;
 // navigator follows the machine's system language, which flips detectLocale
 // to Chinese on zh hosts and breaks the English assertions below.
 Object.defineProperty(globalThis, "navigator", { configurable: true, value: dom.window.navigator });
+// tl2116 把全部词典（含 en）转为按需懒加载：LocaleProvider 首渲时词条尚未落
+// DICTS，文本断言读到的是裸 key（rot154 批3 同款对冲）。必须在 navigator pin
+// 之后预加载，detectLocale 才读到 en-US 而非机器系统语言——首渲即有真文案，
+// 断言语义不变（tl2253）。
+await preloadDetectedLocale("");
 globalThis.Node = dom.window.Node;
 globalThis.HTMLElement = dom.window.HTMLElement;
 globalThis.Event = dom.window.Event;

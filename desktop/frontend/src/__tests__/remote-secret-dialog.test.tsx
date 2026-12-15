@@ -37,12 +37,18 @@ Object.defineProperty(dom.window.HTMLElement.prototype, "detachEvent", { configu
 
 // Import ReactDOM and the component only after installing the DOM so React
 // selects its native input-event path instead of the legacy IE polyfill.
-const [{ createRoot }, { RemoteSecretDialog }, { LocaleProvider }, { useRemoteStore }] = await Promise.all([
+const [{ createRoot }, { RemoteSecretDialog }, { LocaleProvider, preloadDetectedLocale }, { useRemoteStore }] = await Promise.all([
   import("react-dom/client"),
   import("../components/RemoteSecretDialog"),
   import("../lib/i18n"),
   import("../store/remote"),
 ]);
+
+// tl2116 把全部词典（含 en）转为按需懒加载：LocaleProvider 首渲时词条尚未落
+// DICTS，文本断言读到的是裸 key（rot154 批3 同款对冲）。渲染前预加载检测到的
+// locale，使 provider 的 preload effect 直接命中缓存——首渲即有真文案，
+// 断言语义不变（tl2253）。
+await preloadDetectedLocale("");
 
 const calls: Array<{ hostId: string; promptId: string; secret: string; accept: boolean }> = [];
 window.go = { main: { App: {
