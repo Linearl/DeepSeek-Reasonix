@@ -2,6 +2,7 @@ package servepool
 
 import (
 	"bytes"
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"io"
@@ -82,6 +83,29 @@ type VirtualSource struct {
 	// virtual scope's session dir). Required; resume/history reject any
 	// path outside it.
 	AllowedDir string
+	// Status renders the /status view (tl2244 session-detail expansion).
+	// nil → the gateway serves a lightweight default view (running=false,
+	// virtual marker, the bound session if one was resumed); a hook error is
+	// a 503 with the message (tl2212 semantics: definite failure, never a
+	// silent empty success).
+	Status func() (map[string]any, error)
+	// Context returns the (used, window) token gauge for /context (tl2244).
+	// nil → {"used":0,"window":0}, the wire shape the real serve uses for
+	// "no data yet" — remote clients hide the gauge on a zero window
+	// (Controller.ContextSnapshot comment semantics), so a zero pair is a
+	// safe no-reading, not a misleading 0% fill.
+	Context func() (map[string]int, error)
+	// Events opens the per-connection SSE event channel for /events (tl2244).
+	// It returns the encoded-event byte channel (one JSON value per event,
+	// same shape serve's broadcaster Subscribe feeds), an unsubscribe func the
+	// gateway calls when the stream ends, and an error (answered as a 503
+	// before any SSE header is written). nil → the gateway serves a
+	// keepalive-only stream: the SSE contract (": connected", ": ping",
+	// frame discipline) holds with no events flowing, so remote session
+	// detail pages connect instead of retrying against a 501; a real event
+	// pump is desktop-side wiring (tl2221 同域) and lands by registering this
+	// hook — no gateway change.
+	Events func(ctx context.Context) (<-chan []byte, func(), error)
 }
 
 // NewGateway builds the gateway handler. token must be a non-empty secret
