@@ -5,8 +5,8 @@
     "complexity": 2757,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 21344,
-    "file-size": 186902,
+    "essay": 21363,
+    "file-size": 186978,
     "function-size": 19447,
     "layering": 2,
     "marker": 0,
@@ -6358,7 +6358,8 @@
       "essay": 4
     },
     "internal/servepool/gateway.go": {
-      "essay": 36
+      "essay": 50,
+      "file-size": 76
     },
     "internal/servepool/gateway_accesslog_tl2219_test.go": {
       "banner": 3,
@@ -6378,6 +6379,9 @@
     },
     "internal/servepool/gateway_takeover_test.go": {
       "essay": 1
+    },
+    "internal/servepool/gateway_virtual_endpoints_tl2244_test.go": {
+      "essay": 5
     },
     "internal/servepool/open_singleflight_tl2211_test.go": {
       "essay": 5
