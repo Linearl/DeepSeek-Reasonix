@@ -138,6 +138,10 @@ const { act } = await import("react");
 const { createElement } = await import("react");
 const { LocaleProvider } = await import("../lib/i18n");
 const projectTreeMod = await import("../components/ProjectTree");
+// tl2236: 浏览器 mock 是懒加载 chunk（bridge.ts 首次调用才 import bridgeBrowserMock）。
+// 挂树前先触发一次调用把 chunk 落进模块缓存（rot154 批3 同款预触发）：实测不预热
+// 首批项目行 331~966ms 才出，预热后 ~105~220ms，原固定 6×20ms 窗口必超。
+await (await import("../lib/bridge")).app.GetProjectTreeSnapshot();
 
 function mount(): Mounted {
   const container = document.createElement("div");
@@ -184,11 +188,19 @@ async function flushCycles(cycles = 6) {
     await act(async () => { await sleep(20); });
   }
 }
+// tl2236: setup 等待用有界轮询——条件成立即返回；上限内不成立仍由原断言判红，
+// 断言不变。JSDOM 首渲染耗时随机器负载漂移，固定时长窗口必然偶发超窗。
+async function waitFor(cond: () => boolean, attempts = 100): Promise<void> {
+  for (let i = 0; i < attempts && !cond(); i += 1) {
+    await act(async () => { await sleep(20); });
+  }
+}
 
 console.log("\ntl2032 渲染层：项目行 hover 卡（demo mock 全链）");
 {
   const ui = mount();
   await flushCycles();
+  await waitFor(() => ui.folders().length >= 2);
   const folders = ui.folders();
   ok(folders.length >= 2, `setup: 项目行渲染（got ${folders.length} 行）`);
   const first = folders[0];

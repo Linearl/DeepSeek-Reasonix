@@ -38,6 +38,10 @@ const { act } = await import("react");
 const { createElement } = await import("react");
 const { LocaleProvider } = await import("../lib/i18n");
 const projectTreeMod = await import("../components/ProjectTree");
+// tl2236: 浏览器 mock 是懒加载 chunk（bridge.ts 首次调用才 import bridgeBrowserMock）。
+// 挂树前先触发一次调用把 chunk 落进模块缓存（rot154 批3 同款预触发）：实测不预热
+// 首批项目行 331~966ms 才出，预热后 ~105~220ms，原固定 6×20ms 窗口必超。
+await (await import("../lib/bridge")).app.GetProjectTreeSnapshot();
 
 type Mounted = {
   html: string;
@@ -80,6 +84,14 @@ async function flushCycles(cycles = 6) {
     }
   }
 }
+// tl2236: setup 等待用有界轮询——条件成立即返回；上限内不成立仍由原断言判红，
+// 断言不变。JSDOM 首渲染耗时随机器负载漂移，固定时长窗口必然偶发超窗。
+// 原固定 flushCycles 全部保留，本助手只在其后兜底。
+async function waitFor(cond: () => boolean, attempts = 100): Promise<void> {
+  for (let i = 0; i < attempts && !cond(); i += 1) {
+    await act(async () => { await sleep(20); });
+  }
+}
 
 function cardTitleText(): string {
   return document.body.querySelector(".project-tree__hover-card-title")?.textContent ?? "";
@@ -91,10 +103,12 @@ function cardLines(): string[] {
 }
 
 async function expandFirstProject(ui: Mounted): Promise<void> {
+  await waitFor(() => ui.folders().length > 0);
   const folder = ui.folders()[0];
   ok(Boolean(folder), "setup: the project folder row rendered");
   ui.click(folder);
   await flushCycles();
+  await waitFor(() => ui.rows().length >= 3);
 }
 
 // ── 验收①：classic 悬浮卡 DOM 首行 = 完整对话名（demo mock：空闲/异常态 + preview 无）──
@@ -130,6 +144,7 @@ async function expandFirstProject(ui: Mounted): Promise<void> {
   // 一期模型钉已盖 error 态 statusLabel 独立字段）；这里用恒在窗口内的
   // paused 行（topic_sys_standard，status:"paused" 硬编码）验证同一纪律：
   // 状态标签独立成行，永不并入名字行。
+  await waitFor(() => ui.rows().some((row) => /--status-(error|paused)/.test(row.className)));
   const statusRow = ui.rows().find((row) => /--status-(error|paused)/.test(row.className));
   ok(Boolean(statusRow), `setup: the demo mock carries a status-state row (rows=${ui.rows().length})`);
   if (statusRow) {
@@ -169,6 +184,7 @@ async function expandFirstProject(ui: Mounted): Promise<void> {
     await flushCycles(2);
   }
   await flushCycles();
+  await waitFor(() => ui.rows().some((row) => /--status-(error|paused)/.test(row.className)));
   const statusRow = ui.rows().find((row) => /--status-(error|paused)/.test(row.className));
   if (statusRow) {
     await act(async () => {

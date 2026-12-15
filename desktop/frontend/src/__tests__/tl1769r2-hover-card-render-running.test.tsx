@@ -35,6 +35,11 @@ const { act } = await import("react");
 const { createElement } = await import("react");
 const { LocaleProvider } = await import("../lib/i18n");
 const { ProjectTree } = await import("../components/ProjectTree");
+// tl2236: 浏览器 mock 是懒加载 chunk（bridge.ts 首次调用才 import bridgeBrowserMock）。
+// 挂树前先触发一次调用把 chunk 落进模块缓存（rot154 批3 同款预触发；此时 URL 已带
+// ?mock=running，单例场景不变）：实测不预热首批项目行 331~966ms 才出，预热后
+// ~105~220ms，原固定 6×20ms 窗口必超。
+await (await import("../lib/bridge")).app.GetProjectTreeSnapshot();
 
 const container = document.createElement("div");
 document.body.appendChild(container);
@@ -42,6 +47,14 @@ const root = createRoot(container);
 act(() => {
   root.render(createElement(LocaleProvider, null, createElement(ProjectTree as never, { variant: "classic", timeFilter: "all" } as never)));
 });
+// tl2236: setup 等待用有界轮询——条件成立即返回；上限内不成立仍由原断言判红，
+// 断言不变。JSDOM 首渲染耗时随机器负载漂移，固定时长窗口必然偶发超窗。
+// 原固定 6×20ms 循环全部保留，本助手只在其后兜底。
+async function waitFor(cond: () => boolean, attempts = 100): Promise<void> {
+  for (let i = 0; i < attempts && !cond(); i += 1) {
+    await act(async () => { await sleep(20); });
+  }
+}
 for (let i = 0; i < 6; i += 1) {
   await act(async () => { await sleep(20); });
 }
@@ -54,12 +67,14 @@ const cardStatusText = () => document.body.querySelector(".project-tree__hover-c
 function click(el: HTMLElement) { el.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true })); }
 function hover(row: HTMLElement) { row.dispatchEvent(new dom.window.MouseEvent("mouseover", { bubbles: true })); }
 
+await waitFor(() => folders().length >= 2);
 ok(folders().length >= 2, `setup: the running mock renders the project folders (got ${folders().length})`);
 // joyquant-sys（第二个 folder）持有 streaming 行（demo-running 场景的 status 才落地）。
 click(folders()[1]);
 for (let i = 0; i < 6; i += 1) {
   await act(async () => { await sleep(20); });
 }
+await waitFor(() => rows().some((row) => row.className.includes("status-streaming")));
 const runningRow = rows().find((row) => row.className.includes("status-streaming"));
 ok(Boolean(runningRow), "setup: the running mock carries a streaming row");
 if (runningRow) {
