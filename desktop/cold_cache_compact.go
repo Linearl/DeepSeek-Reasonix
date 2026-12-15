@@ -151,6 +151,14 @@ type coldCacheCompactLoop struct {
 	// completion, it is never interrupted).
 	firstSeen map[string]int64
 	inFlight  map[string]bool
+	// tl2239: memoPath is the persisted copy of done/parked (empty = memory
+	// only, the pre-tl2239 behaviour); memoLoaded gates the one-time restore;
+	// memoSaveErr dedupes save-failure logs.
+	memoPath    string
+	memoLoaded  bool
+	memoSaveErr string
+	// headlessPass is a test seam over headlessCompactOne (nil = the real pass).
+	headlessPass func(path, workspaceRoot string, sink event.Sink) error
 }
 
 // startColdCacheCompactLoop boots the unconditioned ticker: the lab switch is
@@ -163,6 +171,7 @@ func (a *App) startColdCacheCompactLoop() {
 		parked:    make(map[string]int64),
 		firstSeen: make(map[string]int64),
 		inFlight:  make(map[string]bool),
+		memoPath:  coldCacheMemoPath(),
 	}
 	procutil.GoSafe("coldCacheCompactLoop", l.run, a.panicSink)
 }
@@ -272,6 +281,9 @@ func (l *coldCacheCompactLoop) tick(now time.Time) {
 	if !knobs.Enabled {
 		return
 	}
+	// tl2239: past the OFF early-return above, restore the persisted stamps
+	// once so a restart does not rescan sessions whose activity is unchanged.
+	l.ensureMemoLoaded()
 	active := l.a.activeTab()
 	for _, meta := range l.a.ListSessions() {
 		if meta.DeletedAt != 0 {
@@ -354,7 +366,7 @@ func (l *coldCacheCompactLoop) compactOne(path, workspaceRoot string, size int64
 		// cheap side of the trade.
 		mode = coldCacheCompactModeHeadless
 		usage = &coldCacheUsageCapture{}
-		err = l.headlessCompactOne(path, workspaceRoot, usage)
+		err = l.headlessCompact(path, workspaceRoot, usage)
 	}
 	duration := time.Since(started)
 	if err != nil {
@@ -381,9 +393,7 @@ func (l *coldCacheCompactLoop) compactOne(path, workspaceRoot string, size int64
 			"durationMs", duration.Milliseconds(), "err", secrets.RedactError(err))
 		return
 	}
-	l.mu.Lock()
-	l.done[path] = lastActivityAt
-	l.mu.Unlock()
+	l.markDone(path, lastActivityAt)
 	// Task 1077 (378-B2 ②)：headless 预热完成后立即释放该会话的物化数据
 	// （graph cache 精准剔除），用完即走不积内存。live 路径（ctrl != nil）不
 	// 走这里——live tab 的 Session 由 tab 自己管，关 tab 链（tabs.go）负责释放。
@@ -419,11 +429,13 @@ func (l *coldCacheCompactLoop) releasePrewarmedSession(path string) {
 
 // parkNoFoldable records the task-424 park stamp: the compact attempt for
 // this LastActivityAt ended in the terminal no-foldable-region class, so the
-// tick skips the session until its activity stamp changes.
+// tick skips the session until its activity stamp changes. tl2239: the stamp
+// is persisted so it survives a restart (same activity stamp = still parked).
 func (l *coldCacheCompactLoop) parkNoFoldable(path string, lastActivityAt int64) {
 	l.mu.Lock()
 	l.parked[path] = lastActivityAt
 	l.mu.Unlock()
+	l.persistMemo()
 }
 
 // coldCacheCompactTerminal reports whether a compact failure is the task-424
@@ -449,6 +461,15 @@ func (l *coldCacheCompactLoop) headlessCompactOne(path, workspaceRoot string, si
 	// 走对话模型命中还热的前缀缓存，miss 形态才落冷道）；标签只进回执/事件
 	// 归因与分派车道，折叠核心对全部 manual 族标签一致（IsManualClassTrigger）。
 	return l.a.headlessCompactWithTrigger(path, workspaceRoot, sink, agent.CompactionTriggerColdCache)
+}
+
+// headlessCompact runs the headless pass, through the test seam when one is
+// installed (nil seam = the real pass).
+func (l *coldCacheCompactLoop) headlessCompact(path, workspaceRoot string, sink event.Sink) error {
+	if l.headlessPass != nil {
+		return l.headlessPass(path, workspaceRoot, sink)
+	}
+	return l.headlessCompactOne(path, workspaceRoot, sink)
 }
 
 // headlessCompactWithTrigger is the shared headless pass behind the task-297
