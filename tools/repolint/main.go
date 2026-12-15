@@ -55,6 +55,7 @@ func main() {
 	desktopBaselinePath := flag.String("desktop-baseline", "", "desktop dependency exemption file (default <root>/tools/repolint/desktop-dep-baseline.json)")
 	update := flag.Bool("update", false, "rewrite the baseline from the current tree")
 	strict := flag.Bool("strict", false, "report every finding, ignoring the baselines")
+	fingerprintList := flag.Bool("fingerprint-list", false, "print desktop rule findings as fingerprint triples (sha256, rule, file, target) for hand-reviewing desktop-dep-baseline.json; does not judge or write anything")
 	flag.Parse()
 
 	if *baselinePath == "" {
@@ -90,6 +91,21 @@ func main() {
 		} else {
 			core = append(core, f)
 		}
+	}
+	if *fingerprintList {
+		sort.Slice(desktopFindings, func(i, j int) bool {
+			if desktopFindings[i].File != desktopFindings[j].File {
+				return desktopFindings[i].File < desktopFindings[j].File
+			}
+			if desktopFindings[i].Rule != desktopFindings[j].Rule {
+				return desktopFindings[i].Rule < desktopFindings[j].Rule
+			}
+			return desktopFindings[i].Target < desktopFindings[j].Target
+		})
+		for _, f := range desktopFindings {
+			fmt.Printf("%s\t%s\t%s\t%s\n", desktopFingerprint(f.Rule, f.File, f.Target), f.Rule, f.File, f.Target)
+		}
+		return
 	}
 	desktop, err := loadDesktopBaseline(*desktopBaselinePath)
 	if err != nil {
