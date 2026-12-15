@@ -762,6 +762,99 @@ func TestCrashAnalysisTopicTitleCarriesKind(t *testing.T) {
 	}
 }
 
+// TestCrashAnalysisTitleBaseMapsKind pins the tl2182 kind→title mapping table
+// in full: performance is the hang/responsiveness face (卡顿分析), every other
+// known kind — and anything unknown — keeps the crash face (崩溃分析).
+// Removing the performance branch (all kinds falling back to 崩溃分析) turns
+// the first case red: that is the break-to-red guard for the mapping.
+func TestCrashAnalysisTitleBaseMapsKind(t *testing.T) {
+	cases := []struct {
+		kind string
+		want string
+	}{
+		{"performance", "卡顿分析"},
+		{" performance ", "卡顿分析"}, // normalizeReportKind trims too
+		{"crash", "崩溃分析"},
+		{"exception", "崩溃分析"},
+		{"feedback", "崩溃分析"},
+		{"bot", "崩溃分析"},
+		{"", "崩溃分析"},
+		{"somethingelse", "崩溃分析"},
+	}
+	for _, tc := range cases {
+		if got := crashAnalysisTitleBase(tc.kind); got != tc.want {
+			t.Errorf("crashAnalysisTitleBase(%q) = %q, want %q", tc.kind, got, tc.want)
+		}
+	}
+}
+
+// TestStartCrashAnalysisPerformanceKindNamesHangAnalysis wires the tl2182
+// mapping through the live rename path: a performance-kind report analyzed via
+// StartCrashAnalysis — exactly what the frontend performance report face sends
+// (buildPerformancePayload, kind="performance") — must name its session
+// 卡顿分析-<时间>, not the crash face's 崩溃分析-<时间>.
+func TestStartCrashAnalysisPerformanceKindNamesHangAnalysis(t *testing.T) {
+	isolateDesktopUserDirs(t)
+
+	app := NewApp()
+	app.ctx = context.Background()
+	app.readyHook = func() {}
+	app.runtimeEvents.EmitFn = func(context.Context, string, ...any) {}
+	app.mu.Lock()
+	app.tabs["tab-user"] = &WorkspaceTab{ID: "tab-user", Scope: "global",
+		TopicID: "topic-user", TopicTitle: "user work", Ctrl: &heartbeatExecuteTaskCtrlStub{}, Ready: true}
+	app.tabOrder = []string{"tab-user"}
+	app.activeTabID = "tab-user"
+	app.mu.Unlock()
+
+	sourceDir := t.TempDir()
+	origSource, origGh, origSubmit := crashAnalysisSourceDir, crashAnalysisGhAuth, crashAnalysisSubmit
+	crashAnalysisSourceDir = func() string { return sourceDir }
+	crashAnalysisGhAuth = func() (bool, string) { return true, "" }
+	submittedTab := make(chan string, 1)
+	crashAnalysisSubmit = func(a *App, tabID, instruction string) error {
+		submittedTab <- tabID
+		return nil
+	}
+	t.Cleanup(func() {
+		crashAnalysisSourceDir, crashAnalysisGhAuth, crashAnalysisSubmit = origSource, origGh, origSubmit
+	})
+
+	// The analysis session: a real session file in the global dir so the rename
+	// block actually lands on it (the 858 gate requires the global session dir).
+	globalDir := desktopSessionDir(globalWorkspaceRoot())
+	analysisPath, err := createEmptySessionFile(globalDir, "analysis")
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysisCtrl := &crashAnalysisNamedCtrlStub{sessionPath: analysisPath, sessionDir: globalDir}
+	tabIDCh := publishControllerAndStealActivation(t, app, analysisCtrl, "tab-user")
+	origWait := crashAnalysisControllerWaitTimeout
+	crashAnalysisControllerWaitTimeout = 10 * time.Second
+	t.Cleanup(func() { crashAnalysisControllerWaitTimeout = origWait })
+
+	summary, err := app.StartCrashAnalysis("performance",
+		`{"schemaVersion":2,"kind":"performance","source":"frontend.performance","message":"UI responsiveness degraded"}`)
+	if err != nil {
+		t.Fatalf("StartCrashAnalysis: %v", err)
+	}
+	hostedID := <-tabIDCh
+	if got := <-submittedTab; got != hostedID {
+		t.Fatalf("instruction submitted to tab %q, want the analysis tab %q", got, hostedID)
+	}
+	if !strings.Contains(summary, "卡顿分析") {
+		t.Fatalf("summary = %q, want the 卡顿分析 face in the started notice", summary)
+	}
+
+	analysis, ok, err := agent.LoadBranchMeta(analysisPath)
+	if err != nil || !ok {
+		t.Fatalf("analysis branch meta: ok=%v err=%v", ok, err)
+	}
+	if !strings.HasPrefix(analysis.CustomTitle, "卡顿分析-") {
+		t.Fatalf("performance analysis CustomTitle = %q, want the 卡顿分析-<时间> prefix (tl2182: performance kind must not carry the 崩溃分析 base)", analysis.CustomTitle)
+	}
+}
+
 // TestCrashAnalysisAvailabilityNoLongerGatesOnWorkspace pins task 687: with
 // nothing open (no project expanded, no live tab), route B still reads ready —
 // the analysis self-hosts in a fresh Global tab (task 672), so a live workspace
