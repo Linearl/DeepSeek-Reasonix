@@ -223,6 +223,13 @@ type Snapshot struct {
 	Returned  int      `json:"returned"`
 	Truncated bool     `json:"truncated"`
 	Entries   []Entry  `json:"entries"`
+	// AllTotal is the whole-library entry count (tl2231): every folded entry
+	// currently on disk, REGARDLESS of the query filters and regardless of the
+	// dismissed/hidden state — the denominator of the panel's 「筛选命中/全库
+	// 总数」 counter. Numerator = Total (filter hit count); first-screen paging
+	// (Returned) never dilutes either number. Field addition, not a shape
+	// change: older consumers that don't know AllTotal keep reading Total.
+	AllTotal int `json:"allTotal"`
 	// Degraded marks a snapshot read WITHOUT the inbox lock (任务461 P11):
 	// the lock was wedged, so the read proceeded unlocked rather than
 	// failing/emptying the panel. 可用性 > 锁完整性.
@@ -972,7 +979,11 @@ func (s *Store) List(ctx context.Context, q Query, applyRetention bool) (Snapsho
 		Returned:  len(page),
 		Truncated: offset+len(page) < total,
 		Entries:   page,
-		Degraded:  degraded,
+		// tl2231：分母=全库条目数（含已隐藏，与筛选无关）。entries 是折叠后
+		// 的统一表——与 Total（筛选命中条目数）同一口径，面板渲染「N/M」时
+		// 两侧都是条目数而非原始消息数。
+		AllTotal: len(entries),
+		Degraded: degraded,
 	}, nil
 }
 
