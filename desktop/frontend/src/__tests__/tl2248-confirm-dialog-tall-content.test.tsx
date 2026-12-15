@@ -129,7 +129,7 @@ ok(
 const mergeButton = Array.from(dialog?.querySelectorAll("button") ?? []).find((b) => b.textContent === "合并回主线");
 const cancelButton = Array.from(dialog?.querySelectorAll("button") ?? []).find((b) => b.textContent === "取消");
 ok(mergeButton !== null && cancelButton !== null, "both batch-merge action buttons render");
-ok(actions?.contains(mergeButton) === true && actions?.contains(cancelButton) === true, "both buttons are anchored in the actions container");
+ok(actions?.contains(mergeButton ?? null) === true && actions?.contains(cancelButton ?? null) === true, "both buttons are anchored in the actions container");
 ok((message?.querySelectorAll("li").length ?? 0) === 200, "tall list content (200 rows) renders inside the message region");
 
 await act(async () => {
