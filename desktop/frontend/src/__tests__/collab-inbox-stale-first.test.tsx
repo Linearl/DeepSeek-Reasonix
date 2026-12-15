@@ -156,6 +156,12 @@ const bindings: CollabInboxBindings = {
   async CleanCollabMailNow() {
     return { removed: 0, snapshot: outcome instanceof Error ? snapOf([]) : outcome };
   },
+  async DeleteCollabMail() {
+    return outcome instanceof Error ? snapOf([]) : outcome;
+  },
+  async ClearAllCollabMail() {
+    return { removed: 0, snapshot: outcome instanceof Error ? snapOf([]) : outcome };
+  },
 };
 
 const text = () => document.body.textContent ?? "";
