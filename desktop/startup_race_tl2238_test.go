@@ -28,12 +28,20 @@ package main
 // TestRestoreWindowUserClickSurvivesSettle 红（activeTabID 被回退到
 // f.ActiveTab）、TestRestoreWindowUserClickSurvivesSettleAndPersistsAliveChoice
 // 红（desktop-tabs.json 也被回退）。
-// 破坏即红②：删除 restoreOrBuildTabs 的 seedRestoredActiveTabIntent 调用 →
-// TestSeedRestoredActiveTabIntentPublishesBeforeSkeletons 红（恢复窗内
-// ListTabs 零 active，前端 fallback 面重新可达）。
+// 破坏即红②（接线点）：删除或后移 restoreOrBuildTabs 里的
+// seedRestoredActiveTabIntent 调用 → TestRestoreSeedsActiveTabIntentBeforeSkeletonPublish
+// 红（恢复窗内 ListTabs 零 active，前端 fallback 面重新可达）。这是源码级
+// 顺序锚而非行为测试：restoreOrBuildTabs 含 reapOrphanCodeGraph（按特征杀
+// 进程）等不可在单测里执行的副作用，全仓零测试直调它，故照
+// tl1387_meta_model_hover_test.go 的先例在源码级钉先后。
+// 注意 TestSeedRestoredActiveTabIntentPublishesBeforeSkeletons 只钉 seed 函数
+// 自身的行为，直调函数、不经 restoreOrBuildTabs——删接线调用它不会红。
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -158,10 +166,11 @@ func TestRestoreWindowUserClickSurvivesSettleAndPersistsAliveChoice(t *testing.T
 	}
 }
 
-// TestSeedRestoredActiveTabIntentPublishesBeforeSkeletons：恢复意图必须在
-// 骨架可见前种子——种子后发布的骨架在 ListTabs 里立即携带 active 标志，
-// 恢复窗口不再存在「有 tab 无 active」快照（前端 fallback 第二源的可达面
-// 归零）。破坏即红②的主对偶（删 seed 调用即红）。
+// TestSeedRestoredActiveTabIntentPublishesBeforeSkeletons 钉 seed 函数自身的
+// 契约：有效意图 → 种进 activeTabID，之后发布的骨架在 ListTabs 里立即携带
+// active 标志（恢复窗口不再存在「有 tab 无 active」快照）；空意图 → 不造源。
+// 只钉函数行为，不钉接线——接线先后由下方
+// TestRestoreSeedsActiveTabIntentBeforeSkeletonPublish 钉。
 func TestSeedRestoredActiveTabIntentPublishesBeforeSkeletons(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	app := tl2238NewApp()
@@ -187,5 +196,50 @@ func TestSeedRestoredActiveTabIntentPublishesBeforeSkeletons(t *testing.T) {
 	app2.seedRestoredActiveTabIntent(desktopTabsFile{ActiveTab: ""})
 	if app2.activeTabID != "" {
 		t.Fatalf("activeTabID = %q after empty-intent seed, want \"\" (blank intent must not fabricate a source)", app2.activeTabID)
+	}
+}
+
+// TestRestoreSeedsActiveTabIntentBeforeSkeletonPublish 是接线点的源码顺序锚
+// （破坏即红②）：restoreOrBuildTabs 必须在 restorePersistedTabs 发布任何骨架
+// 之前调 seedRestoredActiveTabIntent，且种子与发布用的是同一个（已折叠处理
+// 后的）f。顺序反了或调用被删，恢复窗口就重新出现「有 tab 无 active」快照。
+// restoreOrBuildTabs 不可在单测里执行（见文件头），故照
+// tl1387_meta_model_hover_test.go 先例在源码级钉先后。
+func TestRestoreSeedsActiveTabIntentBeforeSkeletonPublish(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("app_tabs.go"))
+	if err != nil {
+		t.Fatalf("read app_tabs.go: %v", err)
+	}
+	// 只看 restoreOrBuildTabs 函数体，避免被别处的同名调用干扰。
+	bodyStart := strings.Index(string(src), "func (a *App) restoreOrBuildTabs()")
+	if bodyStart < 0 {
+		t.Fatalf("restoreOrBuildTabs not found in app_tabs.go")
+	}
+	nextFunc := strings.Index(string(src[bodyStart+1:]), "\nfunc ")
+	if nextFunc < 0 {
+		t.Fatalf("could not locate the end of restoreOrBuildTabs")
+	}
+	body := string(src[bodyStart : bodyStart+1+nextFunc])
+
+	seed := strings.Index(body, "a.seedRestoredActiveTabIntent(f)")
+	publish := strings.Index(body, "a.restorePersistedTabs(ctx, f)")
+	settle := strings.Index(body, "a.settleRestoredTabSkeleton(f, toBuild, restoreStartedAt)")
+	if seed < 0 || publish < 0 || settle < 0 {
+		t.Fatalf("restoreOrBuildTabs is missing the seed / publish / settle call (seed=%d publish=%d settle=%d)", seed, publish, settle)
+	}
+	if seed > publish {
+		t.Fatalf("restoreOrBuildTabs publishes restored skeletons before seeding the active-tab intent; the tabs-without-active window is back")
+	}
+	if seed > settle {
+		t.Fatalf("restoreOrBuildTabs settles before seeding the active-tab intent")
+	}
+	if strings.Count(body, "a.seedRestoredActiveTabIntent(") != 1 {
+		t.Fatalf("restoreOrBuildTabs must seed the active-tab intent exactly once, got %d", strings.Count(body, "a.seedRestoredActiveTabIntent("))
+	}
+	// 种子必须吃最终 f：singleSurfaceTabsFile 折叠发生在种子之前，否则种子
+	// 的意图可能与实际发布的 tab 集合不一致。
+	fold := strings.Index(body, "f = singleSurfaceTabsFile(f)")
+	if fold < 0 || fold > seed {
+		t.Fatalf("the single-surface fold must run before the seed (fold=%d seed=%d)", fold, seed)
 	}
 }
