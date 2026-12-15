@@ -5582,7 +5582,9 @@ a[href] {
 }
 /* Rich hover card for the question rail (task 149). `top` carries the fully
    computed placement from jumpPreviewPlacement() — centered by default and
-   flipped/clamped near the rail's edges — so no translate centering here. */
+   flipped/clamped near the rail's edges — so no translate centering here.
+   tl2251: width tier widened to the DSH TurnNavigator's 300px and the card
+   gained the agent-side response segment below the question body. */
 .jump-preview {
   position: absolute;
   right: 100%;
@@ -5591,7 +5593,7 @@ a[href] {
   flex-direction: column;
   gap: 4px;
   width: max-content;
-  max-width: 260px;
+  max-width: 300px;
   margin-right: 12px;
   padding: 8px 10px;
   overflow: hidden;
@@ -5623,6 +5625,17 @@ a[href] {
 }
 .jump-preview-line {
   display: block;
+}
+/* tl2251: agent-side reply segment (mirrors DSH .previewResponse — dimmed,
+   three-line clamp; the segment is omitted entirely when the reply is empty). */
+.jump-preview-response {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  margin-top: 2px;
+  color: var(--fg-dim);
 }
 .jump-preview-tools {
   display: flex;

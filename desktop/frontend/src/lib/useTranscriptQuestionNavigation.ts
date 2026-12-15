@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Item } from "./useController";
 import {
   activeQuestionTurn,
+  assistantResponsesByUser,
   compactQuestionText,
   lastQuestionTurn,
   questionAnchorId,
@@ -23,11 +24,20 @@ export function useTranscriptQuestions(
 ) {
   const [questions, loadedByTurn, totalQuestions] = useMemo(() => {
     const loaded = new Map<number, QuestionAnchor>();
+    // tl2251: each anchor carries its turn's first assistant reply so the jump
+    // bar's hover preview shows both sides (empty for streaming/tool-only turns).
+    const responses = assistantResponsesByUser(items);
     let nextTurn = historyStartTurn > 0 ? historyStartTurn - 1 : 0;
     for (const item of items) {
       if (item.kind !== "user") continue;
       const turn = item.historyTurn != null && item.historyTurn > 0 ? item.historyTurn - 1 : nextTurn;
-      loaded.set(turn, { id: item.id, text: compactQuestionText(item.text), turn, checkpointTurn: item.checkpointTurn });
+      loaded.set(turn, {
+        id: item.id,
+        text: compactQuestionText(item.text),
+        turn,
+        checkpointTurn: item.checkpointTurn,
+        response: responses.get(item.id) || undefined,
+      });
       nextTurn = Math.max(nextTurn, turn + 1);
     }
     return [Array.from(loaded.values()).sort((a, b) => a.turn - b.turn), loaded, Math.max(historyTotalTurns, nextTurn)] as const;

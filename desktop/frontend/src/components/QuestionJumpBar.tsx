@@ -220,10 +220,10 @@ export function QuestionJumpBar({
   const density = markerTurns.length > 40 ? "packed" : markerTurns.length > 20 ? "compact" : "normal";
   const activeValue = active ?? Math.max(0, total - 1);
 
-  // Rich hover card content (task 149): bold lead + body lines + tool tags.
-  // The anchor is forwarded as-is — the pure builder reads `text`/`loaded`
-  // today and will pick up optional `title`/`body`/`tools` fields on the
-  // anchor automatically once the data path attaches them.
+  // Rich hover card content (task 149 + tl2251): bold lead + body lines +
+  // response segment + tool tags. The anchor is forwarded as-is — the pure
+  // builder reads `text`/`loaded` and picks up the anchor's optional
+  // `title`/`body`/`tools`/`response` fields automatically.
   const preview = hoveredQuestion ? buildJumpPreviewContent(hoveredQuestion) : null;
   const placement = preview
     ? jumpPreviewPlacement(previewTop.current, cardHeight, barRef.current?.clientHeight ?? 0)
@@ -316,6 +316,12 @@ export function QuestionJumpBar({
                 <span className="jump-preview-line" key={index}>{line}</span>
               ))}
             </span>
+          )}
+          {/* tl2251: agent side of the turn — rendered whenever the reply is
+              non-empty so the preview is complete every time, not only when
+              the builder happened to fill the question-side fields. */}
+          {preview.response !== "" && (
+            <span className="jump-preview-response">{preview.response}</span>
           )}
           {preview.tools.length > 0 && (
             <span className="jump-preview-tools">

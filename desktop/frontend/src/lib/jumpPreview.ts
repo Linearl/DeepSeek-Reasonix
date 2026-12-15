@@ -1,17 +1,21 @@
 // jumpPreview: pure content + placement model for the question navigator's
 // hover preview card (task 149). Deliberately free of DOM/React so the card
-// structure (bold lead + body lines + tool tags) and the edge-flip rules are
-// unit-testable without jsdom.
+// structure (bold lead + body lines + response segment + tool tags) and the
+// edge-flip rules are unit-testable without jsdom.
 //
 // Data seam: the input is structurally satisfied by QuestionAnchor today
 // (text + loaded). If the navigation data path later attaches optional
-// `title` / `body` / `tools` fields to the anchor, the card picks them up
-// with no further UI changes (the component forwards the anchor as-is).
+// `title` / `body` / `tools` / `response` fields to the anchor, the card
+// picks them up with no further UI changes (the component forwards the
+// anchor as-is).
 
 export type JumpPreviewSource = {
   text: string;
   title?: string;
   body?: string;
+  /** tl2251: the turn's first assistant reply — rendered as the response
+   *  segment whenever it is non-empty (DSH TurnNavigator parity). */
+  response?: string;
   tools?: readonly string[];
   loaded?: boolean;
 };
@@ -21,6 +25,8 @@ export type JumpPreviewContent = {
   title: string;
   /** Remaining body lines, already cleaned and capped for rendering. */
   bodyLines: string[];
+  /** tl2251: cleaned assistant reply; "" means the segment is not rendered. */
+  response: string;
   /** Normalized, deduplicated tool names (capped) shown as small tags. */
   tools: string[];
   /** True for not-yet-loaded aggregated turns: title-only compact card. */
@@ -35,6 +41,8 @@ export const JUMP_PREVIEW_MAX_TOOLS = 4;
 export const JUMP_PREVIEW_MAX_BODY_LINES = 8;
 /** Perf cap per body line; long lines wrap, this only bounds worst-case work. */
 export const JUMP_PREVIEW_MAX_BODY_LINE_CHARS = 160;
+/** tl2251: response segment cap; the visual truncation is the CSS line-clamp's job. */
+export const JUMP_PREVIEW_RESPONSE_MAX_CHARS = 160;
 export const JUMP_PREVIEW_TITLE_MAX_CHARS = 120;
 export const JUMP_PREVIEW_PLACEHOLDER_MAX_CHARS = 120;
 /** Keep-out gap between the card and the rail's top/bottom edge. */
@@ -100,11 +108,14 @@ export function buildJumpPreviewContent(source: JumpPreviewSource): JumpPreviewC
   // Not-yet-loaded aggregated turns have no real content: title-only card.
   if (placeholder) {
     const title = (explicitTitle || lines[0] || "").slice(0, JUMP_PREVIEW_PLACEHOLDER_MAX_CHARS);
-    return { title, bodyLines: [], tools: [], placeholder: true };
+    return { title, bodyLines: [], response: "", tools: [], placeholder: true };
   }
 
   const tools = normalizeJumpPreviewTools(source.tools);
   const explicitBody = typeof source.body === "string" ? source.body : "";
+  // tl2251: the response segment renders whenever it is non-empty — an empty
+  // or absent reply simply leaves the segment out of the card (no stub).
+  const response = cleanLine(source.response ?? "").slice(0, JUMP_PREVIEW_RESPONSE_MAX_CHARS);
 
   let title = explicitTitle;
   let bodyLines: string[] = [];
@@ -127,6 +138,7 @@ export function buildJumpPreviewContent(source: JumpPreviewSource): JumpPreviewC
   return {
     title: title.slice(0, JUMP_PREVIEW_TITLE_MAX_CHARS),
     bodyLines,
+    response,
     tools,
     placeholder: false,
   };
