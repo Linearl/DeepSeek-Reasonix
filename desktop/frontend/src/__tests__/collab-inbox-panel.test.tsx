@@ -68,16 +68,23 @@ let snapshot: CollabMailSnapshot = {
   returned: fixtureEntries.length,
   truncated: false,
   entries: fixtureEntries,
+  // tl2231：全库总数（分母）——fake 里随筛选保持全量，验证「分子/分母」联动。
+  allTotal: fixtureEntries.length,
 };
 
 const bindings: CollabInboxBindings = {
   async ListCollabMail(bucket, from, to, state, limit, includeDismissed, order) {
     calls.push({ name: "ListCollabMail", args: [bucket, from, to, state, limit, includeDismissed, order] });
+    const filtered = snapshot.entries.filter((e) => (bucket === "all" ? true : e.bucket === bucket))
+      .filter((e) => (from ? e.from === from : true))
+      .filter((e) => (to ? e.to === to : true));
+    // tl2231：分子=筛选命中数，分母=全库总数（与后端 Snapshot 口径对齐）。
     return {
       ...snapshot,
-      entries: snapshot.entries.filter((e) => (bucket === "all" ? true : e.bucket === bucket))
-        .filter((e) => (from ? e.from === from : true))
-        .filter((e) => (to ? e.to === to : true)),
+      entries: filtered,
+      total: filtered.length,
+      returned: filtered.length,
+      allTotal: snapshot.entries.length,
     };
   },
   async ListCollabMailChains(bucket, limit) {
@@ -181,6 +188,12 @@ assert.ok(panel, "the panel renders into document.body once opened");
 assert.equal(calls.some((c) => c.name === "ListCollabMail"), true, "opening loads the list snapshot");
 assert.match(panel!.textContent ?? "", /Snapshot 1\.5\.1700000000000/, "the revision footer is visible (contract ①)");
 
+// tl2231（真基线，桶点击前）：计数双数字「筛选命中/全库总数」渲染在视图工具条
+// （多选按钮右侧）；无筛选时 N/N（两数相等，任务书验收 2）。
+const countEl = () => panel!.querySelector(".collab-inbox-panel__count");
+assert.ok(countEl(), "the filtered/total counter renders in the view toolbar");
+assert.equal(countEl()!.textContent, "6/6", "no filter shows N/N (both numbers equal)");
+
 // 任务 349n1 群标识：fan-out 来源频道以 #名 chip 标注在条目上；点对点信不出 chip。
 const channelChips = Array.from(panel!.querySelectorAll(".collab-inbox-panel__channel"));
 assert.equal(channelChips.length, 1, "exactly one group-stamped entry renders a channel chip");
@@ -271,6 +284,24 @@ const directoryCalls = calls.filter((c) => c.name === "ListAddressableSessions")
 assert.equal(directoryCalls.length >= 1, true, "opening the panel loads the addressable roster");
 const [senderSelect, recipientSelect] = panel!.querySelectorAll<HTMLSelectElement>(".collab-inbox-panel__filter");
 assert.ok(senderSelect && recipientSelect, "the from/to filters render as dropdowns");
+
+// tl2231（bucket=approval 环境）：分子=当前筛选（含桶）命中数，分母恒为全库
+// 总数——0 命中显示 0/N 绝不隐藏（验收 4），分子随筛选联动、分母纹丝不动。
+await act(async () => {
+  Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, "value")!.set!.call(senderSelect, "sc_main");
+  senderSelect.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+});
+assert.equal(countEl()!.textContent, "0/6", "zero hits still render as 0/N, never hidden");
+await act(async () => {
+  Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, "value")!.set!.call(senderSelect, "sc_alice");
+  senderSelect.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+});
+assert.equal(countEl()!.textContent, "2/6", "the numerator follows bucket+sender filters, the denominator holds");
+await act(async () => {
+  Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, "value")!.set!.call(senderSelect, "");
+  senderSelect.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+});
+assert.equal(countEl()!.textContent, "2/6", "clearing the sender filter restores the bucket-level numerator");
 const senderOptions = Array.from(senderSelect.querySelectorAll("option"));
 assert.equal(senderOptions[0].textContent, "All", "the top option is the 「全部」 catch-all");
 assert.equal(senderOptions[0].value, "", "the catch-all filters nothing off");
@@ -301,6 +332,7 @@ await act(async () => {
 });
 lastList = calls.filter((c) => c.name === "ListCollabMail").pop();
 assert.deepEqual(lastList?.args[1], "", "switching back to 「全部」 clears the sender filter");
+
 
 // 日期排序切换（a）：默认最新在前（desc）；点「Oldest first」→ 透传 order=asc。
 // 排序本身的正确性由 Go 侧 TestFilterBySenderRecipientAndDateOrder 承担，

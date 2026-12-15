@@ -44547,6 +44547,14 @@ button.statusbar__mcp:focus-visible {
   height: 16px;
   background: var(--border);
 }
+/* tl2231：计数双数字「筛选命中/全库总数」（多选右侧空白区）——弱色小字不与
+   动作按钮抢注意力；tabular-nums 防数字变化时宽度跳动。 */
+.collab-inbox-panel__count {
+  font-size: var(--text-xs);
+  color: var(--fg-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 /* 任务 649 ①+任务716 ③：排序/视图分段控件落位视图工具条（716 定稿第三
    位；649 时曾在头行 actions），样式保持胶囊分段——参照设置-权限档位
    .set-seg 的分段语言（容器描边 + 按钮拼合 + 激活 accent-soft 反白）。 */

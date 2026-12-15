@@ -26,7 +26,7 @@ Object.defineProperty(globalThis, "navigator", { configurable: true, value: dom.
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { CollabInboxPanel, setCollabInboxOpen } = await import("../components/CollabInboxPanel");
-const { LocaleProvider } = await import("../lib/i18n");
+const { LocaleProvider, preloadDetectedLocale } = await import("../lib/i18n");
 type CollabInboxBindings = import("../components/CollabInboxPanel").CollabInboxBindings;
 type CollabMailSnapshot = import("../components/CollabInboxPanel").CollabMailSnapshot;
 
@@ -78,6 +78,10 @@ await act(async () => {
     </LocaleProvider>,
   );
 });
+// LocaleProvider 的字典经 dynamic import（真 IO 异步）就绪，首 render 的
+// t() 只回键名——render 前显式预载检测到的 locale，断言不再与时序赛跑
+//（预存红修复：原测试偶发红在「译文未就绪即断言」）。
+await preloadDetectedLocale();
 
 const openWith = async (snap: CollabMailSnapshot) => {
   next = snap;

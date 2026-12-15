@@ -6905,6 +6905,8 @@ export const zh: Record<DictKey, string> = {
   // 任务 716 ③：视图工具条的可见小标签（v3 设计稿 tlabel）。
   "collabInbox.viewLabel": "视图",
   "collabInbox.sortLabel": "排序",
+  // tl2231：信件计数双数字（筛选命中/全库总数）的悬停说明。
+  "collabInbox.countHint": "信件计数：筛选命中/全库总数（含已隐藏）",
   "collabInbox.hover.global": "全局",
   "collabInbox.to": "收信方过滤",
   "collabInbox.view.list": "列表",

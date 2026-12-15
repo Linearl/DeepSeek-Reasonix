@@ -74,6 +74,10 @@ export type CollabMailSnapshot = {
   returned: number;
   truncated: boolean;
   entries: CollabMailEntry[];
+  /** tl2231：全库信件总数（含已隐藏，与筛选无关）——计数「筛选命中/全库
+   * 总数」的分母。可选=向前兼容缝：旧 bindings fake / 旧网关不带该字段时
+   * 计数位不渲染（与 ReadCollabMail 同款手法），绝不显示误导性的 total/total。 */
+  allTotal?: number;
   /** 任务511：锁繁忙时后端照常返回快照但标 degraded——空面板此时是「读取
    * 受限」而非「真的没信」，展示位必须区分（排查报告 §4 缺口 1）。 */
   degraded?: boolean;
@@ -956,6 +960,14 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
             >
               {multi ? t("collabInbox.multiSelectExit") : t("collabInbox.multiSelect")}
             </button>
+            {/* tl2231：计数双数字「筛选命中/全库总数」——任务书钦定位（多选右侧
+                空白区）。真总数口径（后端折叠后条目数，懒加载截断不影响）；
+                allTotal 缺席（旧 bindings）不渲染，绝不显示误导性的 total/total。 */}
+            {view === "list" && snapshot?.allTotal !== undefined && (
+              <span className="collab-inbox-panel__count" title={t("collabInbox.countHint")}>
+                {snapshot.total}/{snapshot.allTotal}
+              </span>
+            )}
           </>
         )}
       </div>

@@ -6984,6 +6984,8 @@ export const en = {
   // Task 716 ③: visible tlabels in the view toolbar (v3 mockup language).
   "collabInbox.viewLabel": "View",
   "collabInbox.sortLabel": "Sort",
+  // tl2231: hover note for the mail counter (filtered / whole-library total).
+  "collabInbox.countHint": "Mail count: filtered / whole-library total (hidden included)",
   "collabInbox.hover.global": "Global",
   "collabInbox.to": "Filter by recipient",
   "collabInbox.view.list": "List",
