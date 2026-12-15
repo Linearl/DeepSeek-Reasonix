@@ -1426,6 +1426,45 @@ func (a *Agent) compactToProjectionLocked(ctx context.Context, trigger, instruct
 		a.recordCompactMetrics(foldDeclinedMetricsRecord(trigger, "fold_economics"))
 		return CompactionNoop, nil
 	}
+	// tl2216 R2 B-1（必拒候选不出）：fold 区计费 tokens 连摘要输出预算都不到
+	// 时，摘要在最坏情形（吃满输出预算）必然 ≥ 被折内容，checkpoint 门卫
+	// （acceptCheckpointCandidate）必然拒绝——这次摘要请求注定白烧。20261215
+	// 16:26 现场：cold cache 对 63812-token 视图只折出 1 条 ≈1030-token 消息，
+	// 却产出 4344-token digest（67126 >= 63812），每 10 分钟重烧一轮 ~60s 的
+	// 摘要请求（16:06/16:16/16:26 三轮实锤）。在 CompactionStarted/摘要请求
+	// 之前判「本次无可行折叠」：零请求、零候选事件（前端根本没有机会画出
+	// 候选预览）、零门卫拒绝计数。
+	//
+	// 旁路：用户显式 manual 家族（manual/ui/slash/serve——用户裁决优先）与
+	// mustFree（物理回收不容拒绝）、slim（转写形态自带边界、图真删的收益结构
+	// 不同）。force 不旁路——cold_cache 借道 Force:true 但仍是系统自动触发，
+	// 正是现场风暴的骑手。
+	//
+	// 武装下限（source_tokens ≥ compactNoViableSourceFloorTokens）：小会话的
+	// 零头折叠仍有正收益（fold 1K 摘要 ~200 净赚 800），止损门只对大会话武装
+	// ——锚 16K 与 tl1713 的 parkRetryGrowthFloorTokens 同族同值（「值得停下
+	// 等增长的最小步长」），20261215 现场 source=63812 远超锚，锚内会话零行为
+	// 变化。
+	//
+	// 误伤评估：正常 checkpoint 折叠的 fold 区在尾部预算之外、动辄数万~数十万
+	// tokens，远超输出预算（独立窗 8192 / 共享窗 window/4），不受影响；ranges
+	// 小折不经过此处（自有 floor 与追加式语义）；落入判据的 2-8K 边缘小折正是
+	// 「尾部预算把可折区压到零头」的病态形态（20261215 现场：视图 27 条被尾部
+	// 预算压到只折 1 条 ≈1030 tokens 却产出 4344-token 摘要）——放弃本次折叠、
+	// 不烧请求，正是该形态的正确决策（冷缓存省冷启动费的前提是摘要本身有净
+	// 收益，负收益折叠不如不折）。
+	if !req.mustFree && !req.slim && !userExplicitManualTrigger(trigger) {
+		if viewTokens := a.estimatedVisibleRequestTokens(msgs); viewTokens >= compactNoViableSourceFloorTokens {
+			if foldTokens := a.guardedSummaryInputTokens(preliminaryFold); foldTokens > 0 && foldTokens < a.summaryOutputBudget() {
+				a.recordCompactMetrics(foldDeclinedMetricsRecord(trigger, "no_viable_fold"))
+				slog.Info("agent: compaction declined — fold region is smaller than the digest budget; the candidate cannot reduce the view (tl2216 R2 no-viable-fold gate)",
+					"trigger", trigger, "session", a.sessionLogRef(),
+					"fold_tokens", foldTokens, "digest_budget", a.summaryOutputBudget(),
+					"source_tokens", viewTokens)
+				return CompactionNoop, nil
+			}
+		}
+	}
 	fixedPrefixTokens := a.estimatedVisibleRequestTokens(msgs[:head])
 	if a.destinationContextWindow() > 0 && fixedPrefixTokens >= a.compactTrigger() {
 		return CompactionNoop, fmt.Errorf("%w: fixed prefix (%d tokens) already exceeds trigger (%d)", errCheckpointRejected, fixedPrefixTokens, a.compactTrigger())
@@ -1752,7 +1791,11 @@ func checkpointProjectionMessages(msgs []provider.Message, head int, kept []prov
 // candidate 2.09M vs ceiling 999,744, fold_installed=false, loop).
 func (a *Agent) acceptCheckpointCandidate(trigger string, sourceTokens, candidateTokens int) error {
 	if candidateTokens >= sourceTokens {
-		return fmt.Errorf("%w: candidate would not reduce tokens (%d >= %d)", errCheckpointRejected, candidateTokens, sourceTokens)
+		// tl2216 R2: the no-reduction sentinel rides inside the existing
+		// errCheckpointRejected wrapping — existing errors.Is consumers keep
+		// working; the cold-cache loop reads the new sentinel to park instead
+		// of retrying the same doomed pass every tick (B-2).
+		return fmt.Errorf("%w: %w: candidate would not reduce tokens (%d >= %d)", errCheckpointRejected, errCheckpointNoReduction, candidateTokens, sourceTokens)
 	}
 	hard := a.hardInputCeiling()
 	if !IsManualClassTrigger(trigger) && hard > 0 && candidateTokens >= hard {

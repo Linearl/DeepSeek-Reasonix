@@ -376,10 +376,20 @@ func (l *coldCacheCompactLoop) compactOne(path, workspaceRoot string, size int64
 		// old per-tick WARN turned into an endless 10-minute log burst (one
 		// ~5s headless build per dead session). New activity bumps
 		// LastActivityAt, which re-arms the pass.
+		// tl2216 R2 B-2: the checkpoint no-reduction rejection joins the same
+		// park class — the same view re-planned next tick produces the same
+		// rejection, so parking (re-arm on new activity) replaces the per-tick
+		// summary-request burn. The park reason names which terminal class
+		// fired so the log answers "why did it stop retrying" in one line.
 		if coldCacheCompactTerminal(err) {
 			l.parkNoFoldable(path, lastActivityAt)
-			slog.Info("desktop: cold cache compact parked (nothing foldable left; re-arms on next session activity)",
+			parkReason := "nothing foldable left"
+			if agent.CompactionDeterministicallyRejected(err) {
+				parkReason = "fold cannot reduce the view (candidate rejected; re-plans on new activity)"
+			}
+			slog.Info("desktop: cold cache compact parked (re-arms on next session activity)",
 				"path", path, "bytes", size, "mode", mode,
+				"parkReason", parkReason,
 				"idleMinutes", int(idle.Minutes()))
 			return
 		}
@@ -441,10 +451,14 @@ func (l *coldCacheCompactLoop) parkNoFoldable(path string, lastActivityAt int64)
 // coldCacheCompactTerminal reports whether a compact failure is the task-424
 // terminal class: the context is over the maintenance threshold with no
 // foldable region left, so retrying over the unchanged session state can never
-// succeed (task 297's missing termination condition). Every other failure
-// class stays retryable on the next tick.
+// succeed (task 297's missing termination condition). tl2216 R2 B-2 adds the
+// checkpoint no-reduction rejection to the same class — the same view
+// re-planned next tick produces the same oversized digest and the same guard
+// rejection, so the old per-tick retry burned a full-price summary request
+// every round (20261215 16:06/16:16/16:26, ~60s each). Every other failure
+// class (provider errors, cancellations) stays retryable on the next tick.
 func coldCacheCompactTerminal(err error) bool {
-	return errors.Is(err, agent.ErrNoFoldableRegion)
+	return errors.Is(err, agent.ErrNoFoldableRegion) || agent.CompactionDeterministicallyRejected(err)
 }
 
 // headlessCompactOne compacts a controller-less session: a throwaway

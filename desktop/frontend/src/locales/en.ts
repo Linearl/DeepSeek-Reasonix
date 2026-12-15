@@ -6172,6 +6172,9 @@ export const en = {
   "compaction.reasonNoReduction": "the compaction candidate did not reduce the context",
   "compaction.reasonCancelled": "the compaction was cancelled",
   "compaction.reasonRequestFailed": "the summarizer request failed",
+  // tl2216 R2: the aborted-with-reason notice template (reason already
+  // localized through the closed-class map).
+  "compaction.abortedNotice": "the compaction candidate was not installed (context reading unchanged): {reason}",
   "rewind.label": "Message actions",
   "rewind.disabledRunning": "Wait for the current action to finish",
   "rewind.disabledNoCheckpoint": "This message has no restore point",

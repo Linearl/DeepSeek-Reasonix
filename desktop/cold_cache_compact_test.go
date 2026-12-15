@@ -147,6 +147,10 @@ func (l *coldCacheCompactLoop) decisionFor(path string, now time.Time, lastActiv
 
 // Task 424: only the terminal no-foldable-region class parks a session; every
 // other failure class keeps the per-tick retry (zero regression pin).
+// tl2216 R2 B-2: the checkpoint no-reduction rejection joins the terminal
+// class — the same view re-planned next tick produces the same rejection, so
+// the per-tick retry burns a full-price summary request every round (the
+// 20261215 16:06/16:16/16:26 incident) instead of parking until new activity.
 func TestColdCacheCompactTerminalClass(t *testing.T) {
 	terminal := fmt.Errorf("%w: %w", agent.ErrCompactionRequired, agent.ErrNoFoldableRegion)
 	if !coldCacheCompactTerminal(terminal) {
@@ -160,6 +164,14 @@ func TestColdCacheCompactTerminalClass(t *testing.T) {
 	if !coldCacheCompactTerminal(rescued) {
 		t.Fatal("truncation-wrapped no-foldable-region must classify as terminal")
 	}
+	// tl2216 R2: the no-reduction sentinel (exported so desktop can classify
+	// the agent's wrapped rejection) parks like no-foldable does.
+	if !coldCacheCompactTerminal(fmt.Errorf("checkpoint candidate rejected: %w", agent.ErrCheckpointNoReduction)) {
+		t.Fatal("wrapped checkpoint no-reduction error must classify as terminal (park, not per-tick retry)")
+	}
+	if !coldCacheCompactTerminal(agent.ErrCheckpointNoReduction) {
+		t.Fatal("bare no-reduction sentinel must classify as terminal")
+	}
 	retryable := []error{
 		nil,
 		errors.New("connection reset"),
@@ -170,6 +182,23 @@ func TestColdCacheCompactTerminalClass(t *testing.T) {
 		if coldCacheCompactTerminal(err) {
 			t.Fatalf("error %v must stay retryable (not terminal)", err)
 		}
+	}
+}
+
+// tl2216 R2 B-2 接线钉（破坏即红，源码扫描——TestColdCacheLoopDispatchesColdCacheTrigger
+// 同模式）：coldCacheCompactTerminal 的判别必须覆盖 checkpoint no-reduction
+// 哨兵（agent.CompactionDeterministicallyRejected / ErrCheckpointNoReduction
+// 二选一出现即算接线）。摘除接线 = 每 tick 重烧一轮摘要请求的风暴回归，即红。
+func TestColdCacheTerminalWiringCoversNoReduction(t *testing.T) {
+	src, err := os.ReadFile("cold_cache_compact.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(src)
+	wired := strings.Contains(text, "agent.CompactionDeterministicallyRejected") ||
+		strings.Contains(text, "agent.ErrCheckpointNoReduction")
+	if !wired {
+		t.Fatal("coldCacheCompactTerminal no longer classifies the checkpoint no-reduction rejection — the per-tick retry storm (tl2216 R2) is back")
 	}
 }
 
