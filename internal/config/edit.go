@@ -581,6 +581,27 @@ func (c *Config) SetPerfMonitorHeapHighThresholdMB(mb int) error {
 	return nil
 }
 
+// SetPerfMonitorHeapKept sets the 60s heap-pool rolling size (tl2164). 0 means
+// "back to the built-in default (15)" and is stored as-is; any explicit value
+// is clamped into 1..180 — a hand-edited config must not prune every scene
+// away, nor let a typo keep hundreds of ~0.7MB dumps. Like its threshold
+// sibling above, the settings panel writes through here, so the setter also
+// maintains the settings-view mirror under [desktop]; the prune loop keeps
+// reading the [agent] copy.
+func (c *Config) SetPerfMonitorHeapKept(kept int) error {
+	if kept > 0 {
+		if kept < PerfMonitorHeapKeptMin {
+			kept = PerfMonitorHeapKeptMin
+		}
+		if kept > PerfMonitorHeapKeptMax {
+			kept = PerfMonitorHeapKeptMax
+		}
+	}
+	c.Desktop.PerfMonitorHeapKept = kept
+	c.Agent.PerfMonitorHeapKept = kept
+	return nil
+}
+
 // SetSessionCollabHopLimit sets the cross-session chain ceiling (task 204). The value is
 // clamped rather than trusted: a hand-edited config must not leave an out-of-range
 // ceiling on disk, and the settings view writes through here.
