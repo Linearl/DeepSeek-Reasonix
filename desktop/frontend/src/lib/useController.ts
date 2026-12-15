@@ -7133,10 +7133,20 @@ export function useController() {
       setActiveTabId(active.id);
       activeTabIdRef.current = active.id;
       if (authoritative) confirmBackendActiveTab(active.id);
+      // tl2236: this activation branch must write the tab meta exactly like
+      // syncActiveTabFromBackend does (optimistic_meta). It used to dispatch
+      // only the runtime status, so state.meta.sessionPath stayed empty until
+      // the next sync — and that empty current path made
+      // activeTabHydrationPlan misread the open surface as a NEW session
+      // (replace-surface), whose `reset` rebuilds the tab state from scratch
+      // and drops a live pending Ask card; only the pending-prompt replay in
+      // dispatchRuntimeStatusForTab can bring the card back. Meta first, so a
+      // sync that races the turn already sees a same-session identity.
+      dispatchTo(active.id, { type: "optimistic_meta", meta: metaFromTab(active, statesRef.current.get(active.id)?.meta) });
       dispatchRuntimeStatusForTab(active.id, active, snapshotAt);
       return sendToTab(active.id, displayText, submitText);
     });
-  }, [activeTabFromBackend, activeTabId, confirmBackendActiveTab, dispatchRuntimeStatusForTab, sendToTab]);
+  }, [activeTabFromBackend, activeTabId, confirmBackendActiveTab, dispatchRuntimeStatusForTab, dispatchTo, sendToTab]);
 
   const runShellForTab = useCallback(async (tabId: string, command: string) => {
     if (!tabId) throw new Error(t("composer.workspaceStarting"));

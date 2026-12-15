@@ -47,6 +47,16 @@ function tabMeta(overrides: Partial<TabMeta> = {}): TabMeta {
     tokenMode: "full",
     active: true,
     cwd: "/repo/send",
+    // tl2236: stay on the backend contract. The Go TabMeta.SessionPath is
+    // omitempty; ListTabs fills it from tabCurrentSessionPath (lease-backed
+    // tab path, else the controller's session path, else the tab field), so it
+    // is empty only while a tab has neither. The scenario below that depends
+    // on it is a tab RUNNING a turn with a pending prompt — such a tab always
+    // carries its session path. Without it the frontend cannot tell "same
+    // session, sync again" from "new session": every sync sees an empty
+    // current path, plans replace-surface, and its `reset` wipes the live
+    // pending Ask card.
+    sessionPath: "/repo/send/.agent/sessions/session-send.jsonl",
     ...overrides,
   };
 }
