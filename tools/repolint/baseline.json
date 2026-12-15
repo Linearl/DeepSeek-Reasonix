@@ -5,8 +5,8 @@
     "complexity": 2765,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 21545,
-    "file-size": 187159,
+    "essay": 21559,
+    "file-size": 187166,
     "function-size": 19537,
     "layering": 2,
     "marker": 0,
@@ -1694,7 +1694,7 @@
       "essay": 5
     },
     "desktop/servepool_host.go": {
-      "essay": 10,
+      "essay": 12,
       "narrative": 1
     },
     "desktop/servepool_host_test.go": {
@@ -3964,7 +3964,7 @@
       "essay": 9
     },
     "internal/agent/text_observation.go": {
-      "essay": 2
+      "essay": 12
     },
     "internal/agent/text_repeat_guard.go": {
       "essay": 2
@@ -6427,8 +6427,8 @@
       "banner": 2
     },
     "internal/servepool/servepool.go": {
-      "essay": 56,
-      "file-size": 210,
+      "essay": 58,
+      "file-size": 217,
       "function-size": 74
     },
     "internal/servepool/slug_test.go": {
