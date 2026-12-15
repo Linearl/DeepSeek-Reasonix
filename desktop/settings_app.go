@@ -197,6 +197,9 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		// hand-edited [agent] value so a manual config.toml edit still shows
 		// the threshold the monitor will actually arm with.
 		view.PerfMonitorHeapHighThresholdMB = settingsview.PerfMonitorHeapHighThresholdForView(cfg)
+		// tl2164: heap-pool rolling size readback (mirror wins, [agent] fallback;
+		// 0 = built-in default 15 on the frontend).
+		view.PerfMonitorHeapKept = settingsview.PerfMonitorHeapKeptForView(cfg)
 		view.SessionCollabHopLimit = cfg.Desktop.SessionCollabHopLimit
 		view.DetachedIdleReleaseMinutes = cfg.Desktop.DetachedIdleReleaseMinutes
 		view.GCPercent = gctune.GCPercentForView(cfg)
@@ -515,6 +518,7 @@ func (a *App) Settings() SettingsView {
 		ExperimentalHeapHighProfile:    cfg.Desktop.ExperimentalHeapHighProfile || cfg.Agent.ExperimentalHeapHighProfile,
 		PerfMonitorIntervalSeconds:     cfg.Desktop.PerfMonitorIntervalSeconds,
 		PerfMonitorHeapHighThresholdMB: settingsview.PerfMonitorHeapHighThresholdForView(cfg),
+		PerfMonitorHeapKept:            settingsview.PerfMonitorHeapKeptForView(cfg),
 		SessionCollabHopLimit:          cfg.Desktop.SessionCollabHopLimit,
 		DetachedIdleReleaseMinutes:     cfg.Desktop.DetachedIdleReleaseMinutes,
 		GCPercent:                      gctune.GCPercentForView(cfg),

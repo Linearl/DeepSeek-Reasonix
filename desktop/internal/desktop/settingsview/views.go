@@ -567,8 +567,11 @@ type SettingsView struct {
 	// Task 528: heap-high trigger threshold readback (MiB; 0 = built-in
 	// default 6GB) for the settings-panel numeric input. Boot snapshot.
 	PerfMonitorHeapHighThresholdMB int `json:"perfMonitorHeapHighThresholdMB"`
-	SessionCollabHopLimit          int `json:"sessionCollabHopLimit"`
-	DetachedIdleReleaseMinutes     int `json:"detachedIdleReleaseMinutes"`
+	// tl2164: 60s heap-pool rolling size readback (0 = built-in default 15)
+	// for the settings-panel numeric input. Boot snapshot.
+	PerfMonitorHeapKept        int `json:"perfMonitorHeapKept"`
+	SessionCollabHopLimit      int `json:"sessionCollabHopLimit"`
+	DetachedIdleReleaseMinutes int `json:"detachedIdleReleaseMinutes"`
 	// tl1286: GC-strategy dial readback (0 config renders as the effective 100).
 	GCPercent int `json:"gcPercent"`
 	// tl 1097: 告警日志（WARN/ERROR）时间/大小档位读数（0 = 内置默认 7 天 /
@@ -929,8 +932,11 @@ type DesktopStartupSettingsView struct {
 	// Task 528: heap-high trigger threshold readback (MiB; 0 = built-in
 	// default 6GB). Boot snapshot: the trigger is built once at monitor boot.
 	PerfMonitorHeapHighThresholdMB int `json:"perfMonitorHeapHighThresholdMB"`
-	SessionCollabHopLimit          int `json:"sessionCollabHopLimit"`
-	DetachedIdleReleaseMinutes     int `json:"detachedIdleReleaseMinutes"`
+	// tl2164: 60s heap-pool rolling size readback (0 = built-in default 15).
+	// Boot snapshot: the prune loop is built once at monitor boot.
+	PerfMonitorHeapKept        int `json:"perfMonitorHeapKept"`
+	SessionCollabHopLimit      int `json:"sessionCollabHopLimit"`
+	DetachedIdleReleaseMinutes int `json:"detachedIdleReleaseMinutes"`
 	// GCPercent is the tl1286 GC-strategy dial readback (0 config renders as
 	// the effective 100; hot-applied by SetGCPercent).
 	GCPercent int `json:"gcPercent"`

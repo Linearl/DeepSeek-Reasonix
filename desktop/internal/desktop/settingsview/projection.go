@@ -1679,6 +1679,20 @@ func PerfMonitorHeapHighThresholdForView(cfg *config.Config) int {
 	return cfg.Agent.PerfMonitorHeapHighThresholdMB
 }
 
+// PerfMonitorHeapKeptForView resolves the 60s heap-pool rolling size for the
+// settings views (tl2164): the [desktop] settings-view mirror wins, a 0 there
+// falls back to the hand-edited [agent] value, and two zeros mean "built-in
+// default 15" (the frontend renders that default).
+func PerfMonitorHeapKeptForView(cfg *config.Config) int {
+	if cfg == nil {
+		return 0
+	}
+	if cfg.Desktop.PerfMonitorHeapKept != 0 {
+		return cfg.Desktop.PerfMonitorHeapKept
+	}
+	return cfg.Agent.PerfMonitorHeapKept
+}
+
 // DecisionPatternPathForView resolves the solidified decision-patterns file
 // path for the settings views (task 801): an empty config value renders as the
 // effective default global-workspace/docs path, so the panel never shows a

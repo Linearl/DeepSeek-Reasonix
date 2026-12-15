@@ -993,6 +993,13 @@ func (a *App) SetPerfMonitorHeapHighThresholdMB(mb int) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetPerfMonitorHeapHighThresholdMB(mb) })
 }
 
+// SetPerfMonitorHeapKept sets the 60s heap-pool rolling size (tl2164 UI); the
+// config layer clamps explicit values into 1..180 and 0 restores the built-in
+// 15 default. Restart-scoped: the prune loop is built once at monitor boot.
+func (a *App) SetPerfMonitorHeapKept(kept int) error {
+	return a.applyConfigOnly(func(c *config.Config) error { return c.SetPerfMonitorHeapKept(kept) })
+}
+
 // SetSessionCollabHopLimit sets the cross-session chain ceiling (task 204); the config
 // layer clamps it, so an out-of-range entry never reaches the file.
 func (a *App) SetSessionCollabHopLimit(limit int) error {
