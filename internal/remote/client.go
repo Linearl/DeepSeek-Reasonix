@@ -439,11 +439,17 @@ func (c *Client) WithSFTP(ctx context.Context, fn func(*sftpfs.FS) error) error 
 // next DirPage restarts the listing from the top, which is correct because
 // the old handle died with the old session.
 //
-// Unlike WithSFTP, a failed pager does NOT drive the heal/poke path by
-// itself: the explorer page request returns the error to the caller, whose
-// retry creates a fresh pager. This keeps the pager failure out of the
-// reconnect storm fuel (tl2188r4 C1/C2 lessons) — S2's breaker in WithSFTP
-// remains dedicated to shared-handle ops.
+// tl2188r7 判活自愈口 (the R1-R2 stale-connection heal, applied to the pager
+// path): creating a pager probes the shared handle first and heals a stale
+// connection through the WithSFTP cycle (same probe → serial heal → bounded
+// budget → S2 breaker — no second liveness mechanism), and a pager whose
+// channel dies on the FIRST touch with nothing delivered enters that same
+// cycle once before the error reaches the caller. The production shape this
+// heals (desktop.log.3:2925, 08:12:27): a stale transport is handed to
+// NewDirPager, which fails in ~134ms with "connection lost: read header:
+// EOF" and — being the only remote event in the window — would otherwise
+// surface to the user as a listing failure until keepalive noticed on its
+// own.
 //
 // tl2188r6's killer-directory verdict/cooldown was REMOVED in tl2188r7: the
 // per-path server-fault reading it encoded was disproven (WinSCP and a Go
@@ -467,7 +473,7 @@ func (c *Client) DirPage(ctx context.Context, dir string, max int) ([]sftpfs.Ent
 			}
 		}
 	}
-	p, err := c.pagerFor(dir)
+	p, err := c.pagerFor(ctx, dir)
 	if err != nil {
 		return nil, true, err
 	}
@@ -476,6 +482,27 @@ func (c *Client) DirPage(ctx context.Context, dir string, max int) ([]sftpfs.Ent
 		// Complete (handle closed server-side) or dead (transport/session/
 		// canceled round trip): retire the pager either way.
 		c.retirePager(dir, p)
+	}
+	if err == nil {
+		return entries, done, nil
+	}
+	if p.Delivered() == 0 && sftpfs.IsConnLost(err) {
+		// tl2188r7: first-touch connection death — the WithSFTP stale shape.
+		// Run ONE heal cycle (probe-driven: a healthy shared session short-
+		// circuits to no reconnect; a stale one is poked and rebuilt through
+		// the supervisor) and retry once against a fresh pager. Exhausted or
+		// breaker-open heals return the original error — no loops, no storm.
+		if herr := c.WithSFTP(ctx, func(*sftpfs.FS) error { return nil }); herr == nil {
+			p2, perr := c.pagerFor(ctx, dir)
+			if perr == nil {
+				e2, d2, err2 := p2.Next(ctx, max)
+				if err2 != nil {
+					c.retirePager(dir, p2)
+				}
+				return e2, d2, err2
+			}
+			err = perr
+		}
 	}
 	return entries, done, err
 }
@@ -498,14 +525,38 @@ func (c *Client) DirPageClose(dir string) {
 // c.mu for that single round trip (sub-millisecond on a LAN, and explorer
 // page requests for the same dir are serialized by the frontend's seq
 // guard, so contention is bounded).
-func (c *Client) pagerFor(dir string) (*sftpfs.DirPager, error) {
+//
+// tl2188r7 判活口: creating a NEW pager runs the shared handle through the
+// WithSFTP liveness probe first (one RealPath round trip on the creation
+// path only — paging an already-live pager costs no extra round trip). A
+// stale connection is healed inside that call (poke → supervisor redial →
+// bounded wait → breaker), so the subsystem channel is opened against a
+// transport the client has actually verified, instead of dying ~134ms later
+// with the production "connection lost: read header: EOF". WithSFTP is the
+// single liveness/heal implementation — the pager path rides it, it does
+// not duplicate it.
+func (c *Client) pagerFor(ctx context.Context, dir string) (*sftpfs.DirPager, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.closed {
+		c.mu.Unlock()
 		return nil, ErrNotConnected
 	}
 	if p, ok := c.pagers[dir]; ok {
+		c.mu.Unlock()
 		return p, nil
+	}
+	c.mu.Unlock()
+	// Probe + heal with the shared-handle machinery. noop fn: WithSFTP
+	// returns once the shared handle probes healthy, which is exactly the
+	// guarantee the new subsystem channel needs. Reused live pagers never
+	// reach this line (zero extra round trips).
+	if err := c.WithSFTP(ctx, func(*sftpfs.FS) error { return nil }); err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if p, ok := c.pagers[dir]; ok {
+		return p, nil // a concurrent page request already created it
 	}
 	if c.ssh == nil {
 		return nil, ErrNotConnected

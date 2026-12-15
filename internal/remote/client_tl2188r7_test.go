@@ -287,8 +287,11 @@ func TestClientDirPageFreshConnSingleProbeAndPageReuseNoRoundTrip(t *testing.T) 
 	if rp1 != 1 {
 		t.Fatalf("REALPATH = %d after the first page, want exactly 1 (the creation-time liveness probe; 0 = probe missing, >1 = extra round trips)", rp1)
 	}
-	if init1 != 1 || od1 != 1 {
-		t.Fatalf("INIT=%d OPENDIR=%d after the first page, want 1/1", init1, od1)
+	// INIT: at most two — the shared handle's own handshake (created by the
+	// probe when this is the first WithSFTP-family op) plus the pager's. The
+	// count must NOT grow with pages.
+	if init1 < 1 || init1 > 2 || od1 != 1 {
+		t.Fatalf("INIT=%d OPENDIR=%d after the first page, want INIT 1-2 (shared handle + pager) and OPENDIR 1", init1, od1)
 	}
 	// Page 2 reuses the live pager: zero extra probe/INIT/OPENDIR round
 	// trips.
