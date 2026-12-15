@@ -44523,6 +44523,48 @@ button.statusbar__mcp:focus-visible {
   font-size: var(--text-xs);
   color: var(--fg-faint);
 }
+/* tl2232：发信方/收信方可搜索下拉（combobox）——输入框沿用 .filter 样式；
+   浮层列表绝对定位于本下拉容器下方，z 用 --z-popover token（面板自身层）。 */
+.collab-inbox-panel__combo {
+  position: relative;
+  display: flex;
+  flex: 1 1 140px;
+  min-width: 0;
+}
+.collab-inbox-panel__combolist {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: var(--z-popover);
+  max-height: 220px;
+  overflow: auto;
+  margin: 2px 0 0;
+  padding: 2px;
+  list-style: none;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-1);
+  font-size: var(--text-sm);
+}
+.collab-inbox-panel__combooption {
+  padding: 4px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-radius: var(--radius-sm);
+}
+.collab-inbox-panel__combooption:hover,
+.collab-inbox-panel__combooption--active {
+  background: var(--button-bg-hover);
+}
+.collab-inbox-panel__combonomatch {
+  padding: 4px 8px;
+  color: var(--fg-faint);
+  cursor: default;
+}
 /* 任务716 ③：视图工具条（定稿第三位，灰底弱分区）——视图/排序分段 +
    全部已读；横向出血与维护行同款整幅色带，底色用 bg-soft（比面板底
    沉一档的中性灰，跟随明暗主题）。 */
@@ -44546,6 +44588,21 @@ button.statusbar__mcp:focus-visible {
   width: 1px;
   height: 16px;
   background: var(--border);
+}
+/* tl2231：计数双数字「筛选命中/全库总数」（多选右侧空白区）——弱色小字不与
+   动作按钮抢注意力；tabular-nums 防数字变化时宽度跳动。 */
+.collab-inbox-panel__count {
+  font-size: var(--text-xs);
+  color: var(--fg-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* tl2233 方案 B：旧快照先行的「更新中」微标——与计数同排的弱色小字，只在
+   「屏上是占位快照且首次刷新在途」的窗口显示。 */
+.collab-inbox-panel__refreshing {
+  font-size: var(--text-xs);
+  color: var(--fg-faint);
+  white-space: nowrap;
 }
 /* 任务 649 ①+任务716 ③：排序/视图分段控件落位视图工具条（716 定稿第三
    位；649 时曾在头行 actions），样式保持胶囊分段——参照设置-权限档位

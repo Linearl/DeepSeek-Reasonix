@@ -15,13 +15,19 @@
 // 任务 980 ②：协作中心嵌入形态（embedded in Hub）的列表滚动由 Hub 壳层 CSS
 // 承担（.collab-hub-panel__body 后代规则 overflow:auto），本组件零改动。
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useConfirmDialog } from "./ConfirmDialog";
 import { CollabDispatchPanel } from "./CollabDispatchPanel";
 import { app } from "../lib/bridge";
 import { collabTitleFor, rememberCollabContactNames, shortContactId } from "../lib/collabContactNames";
+import {
+  invalidateCollabInboxPlaceholder,
+  isDefaultCollabInboxQuery,
+  loadCollabInboxPlaceholder,
+  saveCollabInboxPlaceholder,
+} from "../lib/collabInboxPlaceholder";
 import { reportFrontendLog } from "../lib/frontendLog";
 import { useT } from "../lib/i18n";
 import { groupForProject, loadProjectGroupAssign, loadProjectGroups } from "../lib/projectGroups";
@@ -74,6 +80,10 @@ export type CollabMailSnapshot = {
   returned: number;
   truncated: boolean;
   entries: CollabMailEntry[];
+  /** tl2231：全库信件总数（含已隐藏，与筛选无关）——计数「筛选命中/全库
+   * 总数」的分母。可选=向前兼容缝：旧 bindings fake / 旧网关不带该字段时
+   * 计数位不渲染（与 ReadCollabMail 同款手法），绝不显示误导性的 total/total。 */
+  allTotal?: number;
   /** 任务511：锁繁忙时后端照常返回快照但标 degraded——空面板此时是「读取
    * 受限」而非「真的没信」，展示位必须区分（排查报告 §4 缺口 1）。 */
   degraded?: boolean;
@@ -240,6 +250,180 @@ function workspaceBasename(root: string): string {
   return root.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || root;
 }
 
+// tl2232：发信方/收信方可搜索下拉（combobox）——原生 select 长列表全靠手滚的
+// 根治。契约（任务书验收 1-5）：输入对会话名做不区分大小写的包含匹配；「全部」
+// 恒首位不参与过滤；点开可直接输入、列表实时收窄；↑↓ 移动、Enter 选中、Esc
+// 关闭并还原（选择只在显式选中时变更，Esc/外点只关不改）；无命中显式「无匹配」
+// 空态，清空输入即恢复全量；hover 提示（项目›分组›会话名›contact_id）原样保留。
+// 当前选择以 placeholder 呈现（输入框本身只承载搜索词，不造第二份选择真相源）。
+type CollabFilterOption = { value: string; label: string; title: string };
+
+// optionDomId 生成列表项 DOM id（供 aria-activedescendant 引用）；「全部」用
+// 固定别名，空 value 不会与任何 contact_id 撞名。
+function optionDomId(listId: string, value: string): string {
+  return `${listId}-opt-${value || "__all__"}`;
+}
+
+function FilterCombobox({ value, options, onChange, ariaLabel, noMatchLabel, disabled }: {
+  value: string;
+  options: CollabFilterOption[];
+  onChange: (value: string) => void;
+  ariaLabel: string;
+  noMatchLabel: string;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const listId = useId();
+
+  const needle = query.trim().toLowerCase();
+  // 「全部」（value=""）恒首位不过滤；其余按会话名（label）包含匹配。
+  const matches = useMemo(() => {
+    const head = options.filter((o) => o.value === "");
+    const rest = options.filter((o) => o.value !== "");
+    const hit = needle ? rest.filter((o) => o.label.toLowerCase().includes(needle)) : rest;
+    return [...head, ...hit];
+  }, [options, needle]);
+  // 「全部」恒在 → matches 永不为空；「无命中」必须按会话项判定（有输入且零
+  // 会话命中），否则空态行永远不渲染（实测：无命中时列表只剩一行「全部」）。
+  const noSessionHit = needle !== "" && !matches.some((o) => o.value !== "");
+
+  // 当前选择的 label 走 placeholder 呈现（未输入时用户看到的即当前筛选者）。
+  const selectedLabel = options.find((o) => o.value === value)?.label ?? "";
+
+  const resetSearch = () => {
+    setQuery("");
+    setActive(0);
+  };
+  const commit = (next: string) => {
+    setOpen(false);
+    resetSearch();
+    if (next !== value) onChange(next);
+  };
+  const openList = () => {
+    resetSearch();
+    // 高亮落在当前选中项上（Enter 即确认现状），而非恒定首位「全部」——否则
+    // 「刚点开就误按 Enter」会把已选筛选者悄悄清成「全部」。
+    const idx = options.findIndex((o) => o.value === value);
+    setActive(idx < 0 ? 0 : idx);
+    setOpen(true);
+  };
+  // 已聚焦状态下列表被关（Esc/选中后）再点输入框：focus 不会再触发，由 click 重开。
+  const onInputClick = () => {
+    if (!open) openList();
+  };
+
+  // ↑↓ 移动时让高亮项滚进可视区（jsdom 无 scrollIntoView——可选调用，惰性）。
+  useEffect(() => {
+    if (!open) return;
+    const el = listRef.current?.querySelector<HTMLElement>('[data-active="true"]');
+    el?.scrollIntoView?.({ block: "nearest" });
+  }, [active, open]);
+
+  // 外点关闭并还原（清搜索词、选择不变——与 Esc 同语义，绝不清除用户选择）。
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: MouseEvent) => {
+      if (rootRef.current?.contains(event.target as Node)) return;
+      setOpen(false);
+      resetSearch();
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (!open) {
+      // 关闭态下 ↑↓/Enter 也能直接开列表（键盘可用性：不必先鼠标点开）。
+      if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Enter") {
+        event.preventDefault();
+        openList();
+      }
+      return;
+    }
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActive((i) => (matches.length === 0 ? 0 : Math.min(i + 1, matches.length - 1)));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActive((i) => Math.max(i - 1, 0));
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const pick = matches[active];
+      if (pick) commit(pick.value);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation(); // 只关本下拉，不连带触发面板/Hub 的 Esc 关闭链
+      setOpen(false);
+      resetSearch();
+    } else if (event.key === "Tab") {
+      // 焦点移走时列表不悬空（默认行为照常移焦，不拦截）。
+      setOpen(false);
+      resetSearch();
+    }
+  };
+
+  return (
+    <div className="collab-inbox-panel__combo" ref={rootRef}>
+      <input
+        id={`${listId}-input`}
+        type="text"
+        role="combobox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-activedescendant={open && matches[active] ? optionDomId(listId, matches[active].value) : undefined}
+        aria-autocomplete="list"
+        aria-label={ariaLabel}
+        className="collab-inbox-panel__filter"
+        value={query}
+        placeholder={selectedLabel}
+        disabled={disabled}
+        autoComplete="off"
+        spellCheck={false}
+        onFocus={openList}
+        onClick={onInputClick}
+        onKeyDown={onKeyDown}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setActive(0);
+        }}
+      />
+      {open && (
+        <ul id={listId} ref={listRef} className="collab-inbox-panel__combolist" role="listbox" aria-label={ariaLabel}>
+          {matches.map((o, i) => (
+            <li
+              key={o.value || "__all__"}
+              id={optionDomId(listId, o.value)}
+              role="option"
+              data-value={o.value}
+              aria-selected={o.value === value}
+              data-active={i === active ? "true" : undefined}
+              className={`collab-inbox-panel__combooption${i === active ? " collab-inbox-panel__combooption--active" : ""}`}
+              title={o.title || undefined}
+              // onMouseDown 防 input blur 先于 click 关列表；preventDefault 保焦点。
+              onMouseDown={(event) => {
+                event.preventDefault();
+                commit(o.value);
+              }}
+            >
+              {o.label}
+            </li>
+          ))}
+          {noSessionHit && (
+            // 无会话命中显式空态（绝不冒充选项）：「全部」仍居首可直接选回，
+            // 空态行紧随其后如实说明；清空输入框即恢复全量列表。
+            <li className="collab-inbox-panel__combonomatch" role="presentation">{noMatchLabel}</li>
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 // 任务462: contact_id → 会话名（显示层）。优先级：名单现读名（改名后即新名）
 // > 邮件自带 ToTitle（发送时刻的时间戳快照，可能过期，仅在名单查不到时兜底）
 // > 截短 id —— 查不到名字绝不渲染空白。
@@ -309,7 +493,15 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
   const [multi, setMulti] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [showDismissed, setShowDismissed] = useState(false);
-  const [snapshot, setSnapshot] = useState<CollabMailSnapshot | null>(null);
+  // tl2233 方案 B（旧快照先行）：挂载即以上次成功的默认查询快照占位——面板在
+  // 协作中心里按视图卸载重挂、状态本会清空；占位让重开/冷启动「先出上次结果 +
+  // 更新中微标」，紧随的刷新把它替换（口径见 lib/collabInboxPlaceholder）。
+  const [snapshot, setSnapshot] = useState<CollabMailSnapshot | null>(
+    () => loadCollabInboxPlaceholder() as CollabMailSnapshot | null,
+  );
+  // staleFirst：屏上这份是占位且本轮首次刷新尚未结束——微标只在这段窗口显示；
+  // 刷新无论成败都结束该窗口（失败走任务 587 的「上次刷新失败」细条，微标不滞留）。
+  const [staleFirst, setStaleFirst] = useState(snapshot !== null);
   // tl1230：列表懒加载水位——首屏 20 条，滚动近底增量 +20，写操作回读快照
   // 可能带更大的默认页（后端默认 limit 50），此时水位上对齐防「越滚越少」。
   const [pageSize, setPageSize] = useState(collabInboxFirstPageSize);
@@ -378,6 +570,8 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
       void b.MarkCollabMailRead([entry.id])
         .then((next) => {
           setSnapshot(next);
+          // tl2233 方案 B：写成功即作废占位（写操作回读的快照口径不一，不拿它刷新占位）。
+          invalidateCollabInboxPlaceholder();
           // 写回读是后端默认页（tl1230 同款水位对齐，防越滚越少）。
           setPageSize((size) => Math.max(size, next.returned));
           notifyCollabMailChanged();
@@ -480,7 +674,13 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
       } else {
         // tl1230：limit=pageSize（首屏 20，滚动递增），offset 恒 0——快照整
         // 体替换保持单一真相源，过滤/排序/revision 语义不因拼页漂移。
-        setSnapshot(await b.ListCollabMail(bucket, from.trim(), to.trim(), state, pageSize, showDismissed, order));
+        const next = await b.ListCollabMail(bucket, from.trim(), to.trim(), state, pageSize, showDismissed, order);
+        setSnapshot(next);
+        // tl2233 方案 B：默认查询的成功读取刷新占位（面板重开时筛选恒为默认；
+        // 非默认查询的结果不写——占位只服务默认查询。降级快照由 lib 拒收）。
+        if (isDefaultCollabInboxQuery({ bucket, state, from: from.trim(), to: to.trim(), order, showDismissed })) {
+          saveCollabInboxPlaceholder(next, collabInboxFirstPageSize);
+        }
       }
       // 任务587：success stops the recovery loop and resets its backoff for
       // the next failure.
@@ -499,6 +699,7 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
     } finally {
       fetchingRef.current = false;
       setLoading(false);
+      setStaleFirst(false);
     }
   }, [b, bucket, from, to, state, order, showDismissed, view, pageSize, cancelRetry, scheduleRetry]);
 
@@ -572,20 +773,16 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
     return out;
   }, [sessions]);
   const globalLabel = t("collabInbox.hover.global");
-  const renderFilterOptions = () => (
-    <>
-      <option value="">{t("collabInbox.bucket.all")}</option>
-      {addressable.map((row) => (
-        <option
-          key={row.contactId}
-          value={row.contactId}
-          title={sessionHoverLabel(row, globalLabel)}
-        >
-          {row.title || row.contactId}
-        </option>
-      ))}
-    </>
-  );
+  // tl2232：combobox 选项源=同一 addressable 目录（label=会话名，title=
+  // 项目›分组›会话名›contact_id 面包屑），「全部」恒首位（value=""）。
+  const filterOptions = useMemo<CollabFilterOption[]>(() => [
+    { value: "", label: t("collabInbox.bucket.all"), title: "" },
+    ...addressable.map((row) => ({
+      value: row.contactId,
+      label: row.title || row.contactId,
+      title: sessionHoverLabel(row, globalLabel),
+    })),
+  ], [addressable, globalLabel, t]);
 
 
   if (!effectiveOpen) return null;
@@ -595,6 +792,8 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
     try {
       const next = await fn();
       setSnapshot(next);
+      // tl2233 方案 B：写成功即作废占位（下一次默认查询读取成功会重新写入）。
+      invalidateCollabInboxPlaceholder();
       // tl1230：写操作回读快照是后端默认页（默认 limit 50）——可能比当前已
       // 加载页更高。水位上对齐到回读页，防后续滚动增量反而缩小列表。
       setPageSize((size) => Math.max(size, next.returned));
@@ -637,6 +836,8 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
     try {
       const result = await b.CleanCollabMailNow();
       setSnapshot(result.snapshot);
+      // tl2233 方案 B：写成功即作废占位——清理/清空会移除信件，重开不得闪现已删信。
+      invalidateCollabInboxPlaceholder();
       // tl1230：与 act 同款水位对齐（清理回读也是后端默认页）。
       setPageSize((size) => Math.max(size, result.snapshot.returned));
       // tl1226：清理物理移除信件，未读数可能变小——同样广播给角标。
@@ -686,6 +887,8 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
     setBusy(true);
     try {
       setSnapshot(await b.DeleteCollabMail(ids));
+      // tl2233 方案 B：写成功即作废占位——重开不得闪现已删除的信。
+      invalidateCollabInboxPlaceholder();
       // tl1226：删除移除留档（含未读），广播角标重查。
       notifyCollabMailChanged();
       setMulti(false);
@@ -738,6 +941,8 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
     try {
       const result = await b.ClearAllCollabMail();
       setSnapshot(result.snapshot);
+      // tl2233 方案 B：写成功即作废占位——清理/清空会移除信件，重开不得闪现已删信。
+      invalidateCollabInboxPlaceholder();
       // tl1226：清空全部留档，未读必然归零——广播角标重查。
       notifyCollabMailChanged();
       setMulti(false);
@@ -956,6 +1161,21 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
             >
               {multi ? t("collabInbox.multiSelectExit") : t("collabInbox.multiSelect")}
             </button>
+            {/* tl2233 方案 B：旧快照先行的「更新中」微标——屏上是占位快照且首次
+                刷新在途时显示；列表为空时读取中空态已自带文案，不重复标注。 */}
+            {view === "list" && staleFirst && loading && rows.length > 0 && (
+              <span className="collab-inbox-panel__refreshing" role="status" title={t("collabInbox.refreshingHint")}>
+                {t("collabInbox.refreshing")}
+              </span>
+            )}
+            {/* tl2231：计数双数字「筛选命中/全库总数」——任务书钦定位（多选右侧
+                空白区）。真总数口径（后端折叠后条目数，懒加载截断不影响）；
+                allTotal 缺席（旧 bindings）不渲染，绝不显示误导性的 total/total。 */}
+            {view === "list" && snapshot?.allTotal !== undefined && (
+              <span className="collab-inbox-panel__count" title={t("collabInbox.countHint")}>
+                {snapshot.total}/{snapshot.allTotal}
+              </span>
+            )}
           </>
         )}
       </div>
@@ -1001,28 +1221,30 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
             顶部「全部」= 不过滤。消除「不知填会话名还是 id」的误导。
             任务 649 ②：下拉左侧补「发信方/收信方」可见标签词（此前只有会话名，
             左右两个下拉无文字说明，用户截图实证分不清哪边是发信方）。 */}
-        <label className="collab-inbox-panel__filterwrap">
+        <div className="collab-inbox-panel__filterwrap">
           <span>{t("collabInbox.senderLabel")}</span>
-          <select
-            className="collab-inbox-panel__filter"
-            aria-label={t("collabInbox.from")}
+          {/* tl2232：select → 可搜索 combobox（点开即输入、实时收窄、键盘可选），
+              选中值语义不变（contact_id 透传后端精确匹配）。 */}
+          <FilterCombobox
             value={from}
-            onChange={(event) => { setFrom(event.target.value); resetPaging(); }}
-          >
-            {renderFilterOptions()}
-          </select>
-        </label>
-        <label className="collab-inbox-panel__filterwrap">
+            options={filterOptions}
+            onChange={(v) => { setFrom(v); resetPaging(); }}
+            ariaLabel={t("collabInbox.from")}
+            noMatchLabel={t("collabInbox.comboNoMatch")}
+            disabled={busy}
+          />
+        </div>
+        <div className="collab-inbox-panel__filterwrap">
           <span>{t("collabInbox.recipientLabel")}</span>
-          <select
-            className="collab-inbox-panel__filter"
-            aria-label={t("collabInbox.to")}
+          <FilterCombobox
             value={to}
-            onChange={(event) => { setTo(event.target.value); resetPaging(); }}
-          >
-            {renderFilterOptions()}
-          </select>
-        </label>
+            options={filterOptions}
+            onChange={(v) => { setTo(v); resetPaging(); }}
+            ariaLabel={t("collabInbox.to")}
+            noMatchLabel={t("collabInbox.comboNoMatch")}
+            disabled={busy}
+          />
+        </div>
         <label className="collab-inbox-panel__showdismissed">
           <input
             type="checkbox"

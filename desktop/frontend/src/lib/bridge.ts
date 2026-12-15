@@ -830,6 +830,9 @@ export interface CollabMailSnapshotView {
   total: number;
   returned: number;
   truncated: boolean;
+  /** tl2231: 全库条目数（含已隐藏，与筛选无关）——信件页计数「筛选命中/全库总数」
+   *  的分母；分子 = total。Go 侧无 omitempty，恒随快照返回。 */
+  allTotal: number;
   entries: CollabMailEntryView[];
   /** 任务511: 锁繁忙时的降级读标记（degraded read）——空面板此时不是「没信」。 */
   degraded?: boolean;

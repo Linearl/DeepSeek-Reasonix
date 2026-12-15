@@ -4441,7 +4441,7 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
       return { rows: [], total: 0, returned: 0, truncated: false };
     },
     async ListCollabMail() {
-      return { revision: "0.0.0", settings: { retention: "7d" }, total: 0, returned: 0, truncated: false, entries: [] };
+      return { revision: "0.0.0", settings: { retention: "7d" }, total: 0, returned: 0, truncated: false, allTotal: 0, entries: [] };
     },
     async ListCollabMailChains() {
       return { revision: "0.0.0", settings: { retention: "7d" }, total: 0, chains: [] };
@@ -4455,38 +4455,38 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
       return 0; // dev shell has no mailbox — an honest empty badge
     },
     async DismissCollabMail() {
-      return { revision: "0.0.0", settings: { retention: "7d" }, total: 0, returned: 0, truncated: false, entries: [] };
+      return { revision: "0.0.0", settings: { retention: "7d" }, total: 0, returned: 0, truncated: false, allTotal: 0, entries: [] };
     },
     async MarkCollabMailRead() {
-      return { revision: "0.0.0", settings: { retention: "7d" }, total: 0, returned: 0, truncated: false, entries: [] };
+      return { revision: "0.0.0", settings: { retention: "7d" }, total: 0, returned: 0, truncated: false, allTotal: 0, entries: [] };
     },
     async UndismissCollabMail() {
-      return { revision: "0.0.0", settings: { retention: "7d" }, total: 0, returned: 0, truncated: false, entries: [] };
+      return { revision: "0.0.0", settings: { retention: "7d" }, total: 0, returned: 0, truncated: false, allTotal: 0, entries: [] };
     },
     async MarkCollabMailDecided() {
-      return { revision: "0.0.0", settings: { retention: "7d" }, total: 0, returned: 0, truncated: false, entries: [] };
+      return { revision: "0.0.0", settings: { retention: "7d" }, total: 0, returned: 0, truncated: false, allTotal: 0, entries: [] };
     },
     async SetCollabMailRetention() {
-      return { revision: "0.0.0", settings: { retention: "7d" }, total: 0, returned: 0, truncated: false, entries: [] };
+      return { revision: "0.0.0", settings: { retention: "7d" }, total: 0, returned: 0, truncated: false, allTotal: 0, entries: [] };
     },
     async SetCollabMailCleanupRule(rule: string) {
-      return { revision: "0.0.0", settings: { retention: "7d", cleanupRule: rule }, total: 0, returned: 0, truncated: false, entries: [] };
+      return { revision: "0.0.0", settings: { retention: "7d", cleanupRule: rule }, total: 0, returned: 0, truncated: false, allTotal: 0, entries: [] };
     },
     async CleanCollabMailNow() {
       // dev shell has no mailbox — an honest "nothing to clean" result
       return {
         removed: 0,
-        snapshot: { revision: "0.0.0", settings: { retention: "7d" }, total: 0, returned: 0, truncated: false, entries: [] },
+        snapshot: { revision: "0.0.0", settings: { retention: "7d" }, total: 0, returned: 0, truncated: false, allTotal: 0, entries: [] },
       };
     },
     // 任务 856 ②: the dev shell deletes nothing — same honest empty archive.
     async DeleteCollabMail() {
-      return { revision: "0.0.0", settings: { retention: "7d" }, total: 0, returned: 0, truncated: false, entries: [] };
+      return { revision: "0.0.0", settings: { retention: "7d" }, total: 0, returned: 0, truncated: false, allTotal: 0, entries: [] };
     },
     async ClearAllCollabMail() {
       return {
         removed: 0,
-        snapshot: { revision: "0.0.0", settings: { retention: "7d" }, total: 0, returned: 0, truncated: false, entries: [] },
+        snapshot: { revision: "0.0.0", settings: { retention: "7d" }, total: 0, returned: 0, truncated: false, allTotal: 0, entries: [] },
       };
     },
     // 任务 856 ③: the dev shell has no archive — an honest empty chain list.

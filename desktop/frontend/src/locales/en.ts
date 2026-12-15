@@ -6986,6 +6986,13 @@ export const en = {
   // Task 716 ③: visible tlabels in the view toolbar (v3 mockup language).
   "collabInbox.viewLabel": "View",
   "collabInbox.sortLabel": "Sort",
+  // tl2231: hover note for the mail counter (filtered / whole-library total).
+  "collabInbox.countHint": "Mail count: filtered / whole-library total (hidden included)",
+  // tl2232: empty state of the searchable sender/recipient combobox.
+  "collabInbox.comboNoMatch": "No matching session",
+  // tl2233 B: the stale-while-revalidate "updating" marker and its hover note.
+  "collabInbox.refreshing": "Updating…",
+  "collabInbox.refreshingHint": "Showing the previous result while refreshing",
   "collabInbox.hover.global": "Global",
   "collabInbox.to": "Filter by recipient",
   "collabInbox.view.list": "List",

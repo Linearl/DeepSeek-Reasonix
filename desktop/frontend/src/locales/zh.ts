@@ -6907,6 +6907,13 @@ export const zh: Record<DictKey, string> = {
   // 任务 716 ③：视图工具条的可见小标签（v3 设计稿 tlabel）。
   "collabInbox.viewLabel": "视图",
   "collabInbox.sortLabel": "排序",
+  // tl2231：信件计数双数字（筛选命中/全库总数）的悬停说明。
+  "collabInbox.countHint": "信件计数：筛选命中/全库总数（含已隐藏）",
+  // tl2232：发信方/收信方可搜索下拉的无命中空态。
+  "collabInbox.comboNoMatch": "无匹配会话",
+  // tl2233 方案 B：旧快照先行的「更新中」微标及其悬停说明。
+  "collabInbox.refreshing": "更新中…",
+  "collabInbox.refreshingHint": "先显示上次结果，正在后台刷新",
   "collabInbox.hover.global": "全局",
   "collabInbox.to": "收信方过滤",
   "collabInbox.view.list": "列表",
