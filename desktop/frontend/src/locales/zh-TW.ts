@@ -3994,6 +3994,9 @@ export const zhTW: Record<DictKey, string> = {
   "settings.recoveryCopiesPreRepairCleanDone": "已送 {n} 份備份進系統回收桶（可從回收桶還原）",
   "settings.recoveryCopiesPreRepairCleanRefused": "{n} 份備份被拒——原因見表格下方",
   "settings.recoveryCopiesPreRepairCleanPartial": "已送 {ok} 份備份進系統回收桶（可還原）· {failed} 份被拒——原因見下方明細",
+  // tl2184: 刪除回執條目名截斷尾——批次回執列前 3 個備份目錄名，更多則以
+  // 「…等 {n} 份」收口（tl1672 有 70 份級批次，全列會把 toast 變成數千字長牆）。
+  "settings.recoveryCopiesPreRepairCleanItemsMore": "等 {n} 份",
   "settings.recoveryCopiesPreRepairRefusedTitle": "{n} 份未清理（該會話不健康，備份是它的唯一退路，設計上保留）",
   "settings.recoveryCopiesPreRepairAlreadyGoneTitle": "{n} 份已不在原處（無需處理）",
   "settings.recoveryCopiesPreRepairRepairAction": "修復該會話",
@@ -4010,7 +4013,7 @@ export const zhTW: Record<DictKey, string> = {
   "settings.recoveryCopiesPreRepairForceWarn": "強制刪除會繞過「原對話不健康」保護閘：這份備份可能已是該對話僅存的回頭路，請確認不再需要它。",
   "settings.recoveryCopiesPreRepairForceRecycleNote": "強制刪除仍走系統資源回收桶（可還原）；回收桶也收不進的項（如超長路徑）會如實報失敗，不會靜默跳過。",
   "settings.recoveryCopiesPreRepairForceConfirm": "強制刪除",
-  "settings.recoveryCopiesPreRepairForceDone": "已強制刪除 {n} 項",
+  "settings.recoveryCopiesPreRepairForceDone": "已強制刪除 {n} 項——已移入系統回收桶（可還原）",
   "settings.recoveryCopiesPreRepairForceRefused": "強制刪除仍有 {n} 項失敗（明細見面板錯誤區）",
   "settings.recoveryCopiesPreRepairStagedNote": "其中經短路徑中轉的備份，從回收桶還原時會回到中轉目錄",
   "settings.recoveryCopiesPreRepairPermanentTitle": "永久刪除這份改寫前備份？",

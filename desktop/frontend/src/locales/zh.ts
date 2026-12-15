@@ -5598,6 +5598,9 @@ export const zh: Record<DictKey, string> = {
   "settings.recoveryCopiesPreRepairCleanDone": "已送 {n} 份备份进系统回收站（可从回收站还原）",
   "settings.recoveryCopiesPreRepairCleanRefused": "{n} 份备份被拒——原因见表格下方",
   "settings.recoveryCopiesPreRepairCleanPartial": "已送 {ok} 份备份进系统回收站（可还原）· {failed} 份被拒——原因见下方明细",
+  // tl2184: 删除回执条目名截断尾——批量回执列前 3 个备份目录名，更多则以
+  // 「…等 {n} 份」收口（tl1672 有 70 份级批量，全列会把 toast 变成数千字长墙）。
+  "settings.recoveryCopiesPreRepairCleanItemsMore": "等 {n} 份",
   "settings.recoveryCopiesPreRepairRefusedTitle": "{n} 份未清理（该会话不健康，备份是它的唯一退路，设计上保留）",
   "settings.recoveryCopiesPreRepairAlreadyGoneTitle": "{n} 份已不在原处（无需处理）",
   "settings.recoveryCopiesPreRepairRepairAction": "修复该会话",
@@ -5614,7 +5617,7 @@ export const zh: Record<DictKey, string> = {
   "settings.recoveryCopiesPreRepairForceWarn": "强制删除会绕过「原对话不健康」保护闸：这份备份可能已是该对话仅存的回头路，请确认不再需要它。",
   "settings.recoveryCopiesPreRepairForceRecycleNote": "强制删除仍走系统回收站（可还原）；回收站也收不进的项（如超长路径）会如实报失败，不会静默跳过。",
   "settings.recoveryCopiesPreRepairForceConfirm": "强制删除",
-  "settings.recoveryCopiesPreRepairForceDone": "已强制删除 {n} 项",
+  "settings.recoveryCopiesPreRepairForceDone": "已强制删除 {n} 项——已移入系统回收站（可还原）",
   "settings.recoveryCopiesPreRepairForceRefused": "强制删除仍有 {n} 项失败（明细见面板错误区）",
   "settings.recoveryCopiesPreRepairStagedNote": "其中经短路径中转的备份，从回收站还原时会回到中转目录",
   "settings.recoveryCopiesPreRepairPermanentTitle": "永久删除这份改写前备份？",

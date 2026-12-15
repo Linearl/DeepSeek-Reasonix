@@ -67,6 +67,29 @@ function formatWhen(iso: string): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+/** tl2184: the Windows system Recycle Bin lists each deleted backup under its
+ *  directory name (<stem>.pre-repair-<stamp>), not under the conversation
+ *  label the panel shows — so delete receipts carry this exact string, the one
+ *  a user can paste into the Recycle Bin search box to find the entry back
+ *  (view.label 是会话标题，在系统回收站里搜不到，不服务检索；应用内「回收站」
+ *  是会话级另一套语义，回执不指向它）。 */
+function preRepairRecycleEntryName(dir: string): string {
+  const parts = dir.split(/[\\/]+/).filter(Boolean);
+  return parts.length > 0 ? parts[parts.length - 1] : dir;
+}
+
+/** tl2184: receipt entry-name list — up to three names verbatim, then a
+ *  "{n} more" tail: tl1672 saw 70-item cleanups in the wild, and listing
+ *  every directory name would turn the toast into a multi-thousand-character
+ *  wall. The first three are enough to anchor the search; the count keeps the
+ *  receipt honest about how many entries landed in the Recycle Bin. */
+function receiptEntryNames(names: string[], t: Translator): string {
+  const shown = names.slice(0, 3).join(" · ");
+  if (names.length <= 3) return shown;
+  const more = t("settings.recoveryCopiesPreRepairCleanItemsMore").replace("{n}", String(names.length));
+  return shown ? `${shown} ${more}` : more;
+}
+
 /** tl1415 点10: the summary row's turns column shows the main's measured turns
  *  once a scan exists; before that it names the state instead of a bare "—"
  *  (the column used to render the message count under a turns header, which is
@@ -1235,13 +1258,20 @@ export function RecoveryCopiesSection() {
         await app.DeletePreRepairBackupPermanent(view.dir, false);
         showToast(t("settings.recoveryCopiesPreRepairPermanentDone"), "info");
       } else {
+        // tl2184: 回执明示「系统回收站」去向并带条目名（=备份目录名，系统
+        // 回收站里显示/可检索的字符串）；不裸写「回收站」，与应用内会话级
+        // 「回收站」（sidebar.trash）划清界限。
+        const entryName = preRepairRecycleEntryName(view.dir);
         if (verdict?.viaStaging) {
           showToast(
-            `${t("settings.recoveryCopiesPreRepairCleanDone").replace("{n}", "1")} · ${t("settings.recoveryCopiesPreRepairStagedNote")}`,
+            `${t("settings.recoveryCopiesPreRepairCleanDone").replace("{n}", "1")} · ${entryName} · ${t("settings.recoveryCopiesPreRepairStagedNote")}`,
             "info",
           );
         } else {
-          showToast(t("settings.recoveryCopiesPreRepairCleanDone").replace("{n}", "1"), "info");
+          showToast(
+            `${t("settings.recoveryCopiesPreRepairCleanDone").replace("{n}", "1")} · ${entryName}`,
+            "info",
+          );
         }
       }
       await load();
@@ -1291,16 +1321,25 @@ export function RecoveryCopiesSection() {
       // 部分成功/全被拒各一条 toast——部分成功此前只报成功数、失败只落面板，
       // toast 层看不出「有失败」。经中转的项（staged>0）附还原位置披露。
       const stagedNote = run.staged > 0 ? ` · ${t("settings.recoveryCopiesPreRepairStagedNote")}` : "";
+      // tl2184: 成功回执带系统回收站条目名（=备份目录名，≤3 全列、更多则
+      // 「前 3 + {n} more」截断）；失败项没进回收站，其目录名由下方 failures
+      // 明细逐条带出，不在此混列。
+      const refusedDirs = new Set((run.failures ?? []).map((failure) => failure.dir));
+      const trashedNames = targets
+        .filter((v) => !refusedDirs.has(v.dir))
+        .map((v) => preRepairRecycleEntryName(v.dir));
+      const trashedNamesText = receiptEntryNames(trashedNames, t);
+      const namesSuffix = trashedNamesText ? ` · ${trashedNamesText}` : "";
       if (run.trashed > 0 && run.failed === 0) {
         showToast(
-          `${t("settings.recoveryCopiesPreRepairCleanDone").replace("{n}", String(run.trashed))} · ${formatBytes(run.trashedBytes)}${stagedNote}`,
+          `${t("settings.recoveryCopiesPreRepairCleanDone").replace("{n}", String(run.trashed))} · ${formatBytes(run.trashedBytes)}${stagedNote}${namesSuffix}`,
           "info",
         );
       } else if (run.trashed > 0 && run.failed > 0) {
         showToast(
           `${t("settings.recoveryCopiesPreRepairCleanPartial")
             .replace("{ok}", String(run.trashed))
-            .replace("{failed}", String(run.failed))}${stagedNote}`,
+            .replace("{failed}", String(run.failed))}${stagedNote}${namesSuffix}`,
           "info",
         );
       } else if (run.failed > 0) {
@@ -1372,9 +1411,16 @@ export function RecoveryCopiesSection() {
           );
           const stagedNoteForced =
             forced.staged > 0 ? ` · ${t("settings.recoveryCopiesPreRepairStagedNote")}` : "";
+          // tl2184: 强制删除仍进系统回收站（ForceRecycleNote 同口径）——回执
+          // 补去向与条目名（=备份目录名），不再裸报「已强制删除 n 项」。
+          const forcedGone = new Set((forced.failures ?? []).map((failure) => failure.dir));
+          const forcedNames = unhealthy
+            .filter((failure) => !forcedGone.has(failure.dir))
+            .map((failure) => preRepairRecycleEntryName(failure.dir));
+          const forcedNamesText = receiptEntryNames(forcedNames, t);
           if (forced.trashed > 0) {
             showToast(
-              `${t("settings.recoveryCopiesPreRepairForceDone").replace("{n}", String(forced.trashed))} · ${formatBytes(forced.trashedBytes)}${stagedNoteForced}`,
+              `${t("settings.recoveryCopiesPreRepairForceDone").replace("{n}", String(forced.trashed))} · ${formatBytes(forced.trashedBytes)}${stagedNoteForced}${forcedNamesText ? ` · ${forcedNamesText}` : ""}`,
               "info",
             );
           }

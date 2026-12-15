@@ -5652,6 +5652,10 @@ export const en = {
   "settings.recoveryCopiesPreRepairCleanDone": "{n} backups sent to the system recycle bin (restorable from there)",
   "settings.recoveryCopiesPreRepairCleanRefused": "{n} backups were refused — see the reasons below the table",
   "settings.recoveryCopiesPreRepairCleanPartial": "{ok} backups sent to the system recycle bin (restorable) · {failed} refused — see the details below",
+  // tl2184: receipt entry-name truncation tail — batch receipts list the first
+  // three backup directory names, then "{n} more" (tl1672 saw 70-item batches;
+  // listing all would turn the toast into a wall of text).
+  "settings.recoveryCopiesPreRepairCleanItemsMore": "and {n} more",
   "settings.recoveryCopiesPreRepairRefusedTitle": "{n} not cleaned (the owning session is unhealthy — the backup is its only way back, so it is kept by design)",
   "settings.recoveryCopiesPreRepairAlreadyGoneTitle": "{n} already gone (nothing to do)",
   "settings.recoveryCopiesPreRepairRepairAction": "Repair this session",
@@ -5668,7 +5672,7 @@ export const en = {
   "settings.recoveryCopiesPreRepairForceWarn": "Force delete bypasses the unhealthy-owner protection gate: this backup may be the conversation's only way back. Confirm you no longer need it.",
   "settings.recoveryCopiesPreRepairForceRecycleNote": "Force delete still uses the system recycle bin (restorable from there); anything the recycle bin refuses (e.g. over-long paths) is reported as failed — nothing is silently skipped.",
   "settings.recoveryCopiesPreRepairForceConfirm": "Force delete",
-  "settings.recoveryCopiesPreRepairForceDone": "Force-deleted {n} item(s)",
+  "settings.recoveryCopiesPreRepairForceDone": "Force-deleted {n} item(s) — moved to the system recycle bin (restorable)",
   "settings.recoveryCopiesPreRepairForceRefused": "Force delete still failed on {n} item(s) — details in the panel errors",
   "settings.recoveryCopiesPreRepairStagedNote": "items that went through the short-path transit restore into the staging dir",
   "settings.recoveryCopiesPreRepairPermanentTitle": "Permanently delete this pre-repair backup?",
