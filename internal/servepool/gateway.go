@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -500,8 +501,11 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 // process (which for the desktop is the app itself, with direct access to
 // session data): GET /sessions lists the scope, POST /resume binds the
 // current session (body {"path"}), GET /history renders the bound (or
-// ?session=) transcript. All paths are confined to the source's AllowedDir;
-// unknown routes answer 501 so clients degrade gracefully.
+// ?session=) transcript, and — tl2244 session-detail expansion — GET /events
+// streams SSE, GET /status serves the session view, GET /context serves the
+// token gauge, POST /heartbeat answers the no-body 204. All file paths are
+// confined to the source's AllowedDir; unknown routes answer 501 so clients
+// degrade gracefully.
 func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail string) {
 	src := g.virtualSource(id)
 	if src == nil {
@@ -511,6 +515,22 @@ func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail
 		return
 	}
 	switch {
+	case r.Method == http.MethodGet && tail == "events":
+		g.serveVirtualEvents(w, r, src)
+	case r.Method == http.MethodGet && tail == "status":
+		g.serveVirtualStatus(w, r, id, src)
+	case r.Method == http.MethodGet && tail == "context":
+		g.serveVirtualContext(w, src)
+	case r.Method == http.MethodPost && tail == "heartbeat":
+		// tl2244: a virtual project has no lease concept — nothing to record,
+		// nothing an (even malformed) body can corrupt. Drain the body so the
+		// connection is reusable and answer the GC heartbeat contract: 204,
+		// no response body (the "empty body family" the write side must never
+		// parse as JSON — GC's client treats 204 as success and retries on
+		// failure, harmless by construction).
+		_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, 1<<20))
+		_ = r.Body.Close()
+		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodGet && tail == "sessions":
 		// tl2212: an unregistered source or one that cannot provide data is a
 		// definite error (501/503), not an empty 200 — the old silent-`[]`
@@ -576,9 +596,120 @@ func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail
 		writeJSON(w, payload)
 	default:
 		writeJSONStatus(w, http.StatusNotImplemented, map[string]string{
-			"error": "virtual project supports GET /sessions, POST /resume, GET /history only",
+			"error": "virtual project supports GET /sessions, POST /resume, GET /history, GET /events, GET /status, GET /context, POST /heartbeat only",
 		})
 	}
+}
+
+// virtualSSEKeepalive matches serve's sseKeepaliveInterval: quiet streams must
+// emit traffic inside the 30-60s idle window common LAN/tunnel proxies close
+// on, or the client reads silence as a dead connection.
+const virtualSSEKeepalive = 15 * time.Second
+
+// serveVirtualEvents streams the virtual project's SSE channel with the same
+// wire contract as the real serve (internal/serve events_http.go): the
+// text/event-stream header trio, a ": connected" comment first, "data: <json>"
+// frames, and a ": ping" keepalive every 15s. The Events hook (nil on today's
+// desktop wiring) supplies the event channel; without it the stream stays
+// open with keepalives only — session detail pages connect instead of
+// retrying against a 501, and a real pump lands later by registering the hook
+// (tl2221 同域) with no gateway change. A hook error is answered as a 503
+// JSON before any SSE header is written, so the client sees a definite
+// failure rather than a stream that dies on connect.
+func (g *Gateway) serveVirtualEvents(w http.ResponseWriter, r *http.Request, src *VirtualSource) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	var ch <-chan []byte
+	unsubscribe := func() {}
+	if src.Events != nil {
+		var err error
+		ch, unsubscribe, err = src.Events(r.Context())
+		if err != nil {
+			writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+			return
+		}
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.WriteHeader(http.StatusOK)
+	fmt.Fprint(w, ": connected\n\n")
+	flusher.Flush()
+	keepalive := time.NewTicker(virtualSSEKeepalive)
+	defer keepalive.Stop()
+	defer unsubscribe()
+	// A nil channel (no hook) never fires in select — exactly the wanted
+	// keepalive-only behavior; the stream ends on client hangup or hook close.
+	for {
+		select {
+		case data, open := <-ch:
+			if !open {
+				return
+			}
+			fmt.Fprintf(w, "data: %s\n\n", data)
+			flusher.Flush()
+		case <-keepalive.C:
+			fmt.Fprint(w, ": ping\n\n")
+			flusher.Flush()
+		case <-r.Context().Done():
+			return
+		}
+	}
+}
+
+// serveVirtualStatus answers GET /p/<id>/status with the virtual view. The
+// Status hook replaces the view wholesale when registered; the default view
+// carries the fields the real serve's status carries for a virtual scope:
+// no foreground controller exists, so running=false and the identity comes
+// from the virtual id; a resumed session surfaces as sessionName/sessionPath
+// (same field names as serve's status view) so remote clients can show what
+// is bound.
+func (g *Gateway) serveVirtualStatus(w http.ResponseWriter, r *http.Request, id string, src *VirtualSource) {
+	if src.Status != nil {
+		view, err := src.Status()
+		if err != nil {
+			writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, view)
+		return
+	}
+	view := map[string]any{
+		"label":   "virtual project (" + id + ")",
+		"gateway": true,
+		"virtual": true,
+		"running": false,
+		"plan":    false,
+	}
+	g.virtualMu.Lock()
+	bound := g.virtualCur[id]
+	g.virtualMu.Unlock()
+	if bound != "" {
+		view["sessionName"] = strings.TrimSuffix(filepath.Base(bound), ".jsonl")
+		view["sessionPath"] = bound
+	}
+	writeJSON(w, view)
+}
+
+// serveVirtualContext answers GET /p/<id>/context with {"used","window"} in
+// the real serve's shape. The Context hook supplies real numbers when wired;
+// the default is the zero pair — the wire shape serve uses for "no data yet",
+// which remote clients render by hiding the gauge (a zero window divides no
+// progress bar), never as a misleading "0% of a 0 window".
+func (g *Gateway) serveVirtualContext(w http.ResponseWriter, src *VirtualSource) {
+	if src.Context != nil {
+		gauge, err := src.Context()
+		if err != nil {
+			writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, gauge)
+		return
+	}
+	writeJSON(w, map[string]int{"used": 0, "window": 0})
 }
 
 // gateTakeover runs the takeover gate for POST /p/<id>/takeover-session. The
