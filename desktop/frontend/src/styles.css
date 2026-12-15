@@ -31408,6 +31408,10 @@ button.statusbar__mcp:focus-visible {
 .project-tree__topic-label {
   flex: 1 1 auto;
   min-width: 0;
+  /* tl2249 对比度分层：对话名=高对比层，显式 --fg（原无 color 时继承行级
+     --fg-dim，默认皮肤经典/工作台两模式下对话名都停在低对比）。行级 --fg-dim
+     保持不动，时间戳等次级子件语义不变。 */
+  color: var(--fg);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -31540,7 +31544,10 @@ button.statusbar__mcp:focus-visible {
 }
 
 .project-tree__topic--session .project-tree__topic-label {
-  color: var(--fg-dim);
+  /* tl2249 对比度分层：session 行（title+time 两段）也是对话名=高对比层，
+     升回 --fg（原 --fg-dim 与高对比层定位冲突）；time 段仍走 topic-side 的
+     faint 档，标题/时间对比差保留。 */
+  color: var(--fg);
   /* tl1387 C: the session row is title+time two segments; at narrow widths
      the title column must not collapse toward one character (the flex
      min-width:0 above lets it shrink -- this floor keeps the title readable
@@ -37905,7 +37912,10 @@ button.statusbar__mcp:focus-visible {
   width: 100%;
   padding: 5px 6px;
   border-radius: var(--radius-sm);
-  color: var(--color-text-muted, inherit);
+  /* tl2249 对比度分层：会话分组头=高对比层，显式 --fg（原 var(--color-text-muted,
+     inherit)——该 token 全库无定义，恒走 inherit=fg，行为等价替换 + 语义可断言）。
+     项目分组头的高对比降档由 .project-tree__pgroup-main 覆盖，不走本条。 */
+  color: var(--fg);
   /* tl2020（18:59 口径）：字号单源 + 3 档层级——会话分组标题归**中档**，与
      项目名同字号（= --project-tree-project-font），层级辨识靠本条已有的
      font-weight:600/颜色/缩进表达，不靠字号。原第二真相源 --text-md 不随
@@ -42447,6 +42457,12 @@ button.statusbar__mcp:focus-visible {
 .project-tree__pgroup-main {
   position: relative;
   font-size: var(--project-tree-group-font);
+  /* tl2249 对比度分层：项目分组名=低对比层（框架性名字退后）。原走 group-main
+     基类 inherit=fg+600 粗黑（全树最抢眼，层级倒挂）；降为 --fg-dim 档 +
+     weight 560（任务书口径「560 档以下，与项目名观感接近」）。fg-dim 是项目名
+     既有档，全主题可读性已验证，不触碰 fg-faint 定义（tl1377/1546 先例）。 */
+  color: var(--fg-dim);
+  font-weight: 560;
 }
 .project-tree__pgroup-main--menu-open {
   background: color-mix(in srgb, var(--accent) 6%, var(--sidebar-hover));
