@@ -1196,6 +1196,7 @@ export const en = {
   "composer.pastChatsEmpty": "No recent sessions",
   "composer.pastChatsSearch": "Search recent sessions…",
   "composer.pastChatsNoMatches": "No matching sessions",
+  "composer.atDirEmptyEntries": "Nothing in {dir} (empty or unreadable)",
   "composer.sessionTurns": "{n} turns",
   "composer.backToFiles": "← Back to files",
   "composer.removeSessionReference": "Remove session reference",

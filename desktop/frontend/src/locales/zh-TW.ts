@@ -5114,6 +5114,7 @@ export const zhTW: Record<DictKey, string> = {
   "composer.pastChatsEmpty": "暫無歷史會話",
   "composer.pastChatsSearch": "搜尋歷史會話…",
   "composer.pastChatsNoMatches": "沒有符合的歷史會話",
+  "composer.atDirEmptyEntries": "{dir} 為空或不可讀",
   "composer.sessionTurns": "{n} 輪",
   "composer.backToFiles": "← 返回檔案列表",
   "composer.removeSessionReference": "移除引用會話",

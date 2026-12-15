@@ -2031,10 +2031,17 @@ func (a *App) ListDirForTab(tabID, rel string) []DirEntry {
 	// pasted cross-project dir) lists its own directory level instead of
 	// falling through workspacePathForBase's permission reject to an empty
 	// list. Workspace-relative and in-root tokens keep the existing branch.
+	// The @ref log lines restore observability: the 0820 board pass found the
+	// frontend never reached this branch, and desktop.log had zero "ref"
+	// hits to prove which side was broken. A failed listing logs the cause
+	// (unreadable/nonexistent) so an empty menu can be explained from the log.
 	if abs := externalDirListPath(rel); abs != "" {
-		if entries, ok := listExternalDirEntries(abs); ok {
+		entries, ok := listExternalDirEntries(abs)
+		if ok {
+			slog.Info("desktop: @ref external dir listed", "tab", tabID, "path", abs, "count", len(entries))
 			return entries
 		}
+		slog.Warn("desktop: @ref external dir list failed", "tab", tabID, "path", abs)
 	}
 	base, err := workspaceBaseFromRoot(root)
 	if err != nil {

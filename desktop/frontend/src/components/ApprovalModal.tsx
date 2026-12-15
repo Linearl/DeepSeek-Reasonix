@@ -1103,6 +1103,7 @@ export function ApprovalModal({
                     activeIndex={fileMenu.active}
                     onPick={pickRevisionFile}
                     onHover={fileMenu.setActive}
+                    emptyDirHint={fileMenu.atDir !== "" ? t("composer.atDirEmptyEntries", { dir: fileMenu.atDir }) : undefined}
                   />
                 )}
                 <div className="plan-revision__actions">

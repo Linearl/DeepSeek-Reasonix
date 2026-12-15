@@ -6200,6 +6200,17 @@ export function Composer({
               </span>
             </button>
           </div>
+        ) : menuMode === "at" && atMenuItems.length === 0 && atDir !== "" ? (
+          // tl2214 R2: a directory-form @token (@D:\ , @D:\1.workspace\) with
+          // zero entries shows a reason line instead of an empty panel (空列表
+          // 禁止静默). Bare-name search (@foo) keeps its existing no-panel
+          // behavior untouched — the atDir check is what separates the two.
+          <div className="slashmenu" role="listbox">
+            <div className="slashmenu__item slashmenu__item--empty">
+              <Folder size={13} className="filemenu__icon filemenu__icon--dir" />
+              <span className="slashmenu__name">{t("composer.atDirEmptyEntries", { dir: atDir })}</span>
+            </div>
+          </div>
         ) : menuMode === "at" ? (
           <VirtualMenu
             items={atMenuItems}
