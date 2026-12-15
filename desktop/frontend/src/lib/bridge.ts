@@ -2384,6 +2384,9 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   // Task 528: heap-high trigger threshold in MiB (config layer clamps
   // explicit values into 1024..131072; 0 restores the 6GB default).
   SetPerfMonitorHeapHighThresholdMB(mb: number): Promise<void>;
+  // tl2164: 60s heap-pool rolling size (config layer clamps explicit values
+  // into 1..180; 0 restores the built-in 15 default).
+  SetPerfMonitorHeapKept(kept: number): Promise<void>;
   SaveHeapProfile(): Promise<string>;
   // Task 338: monitoring-panel memory pages (WS series + heap pie).
   PerfTimeSeries(windowMinutes: number): Promise<PerfTimeSeriesView>;

@@ -266,6 +266,9 @@ export interface SettingsView {
   // Task 528: heap-high trigger threshold in MiB (0 = built-in default 6144;
   // explicit values clamped into 1024..131072 by the config layer).
   perfMonitorHeapHighThresholdMB?: number;
+  // tl2164: 60s heap-pool rolling size (0 = built-in default 15; explicit
+  // values clamped into 1..180 by the config layer).
+  perfMonitorHeapKept?: number;
   // Task 204: cross-session chain ceiling (3..1000, default 5).
   sessionCollabHopLimit?: number;
   // Task 308-O4: detached idle runtime release threshold (minutes; 0 = never).
