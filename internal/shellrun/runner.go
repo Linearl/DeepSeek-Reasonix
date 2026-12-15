@@ -40,6 +40,14 @@ const (
 
 var errForegroundTimeout = errors.New("shell foreground timeout")
 
+// CombinedOutputTruncatedMarker returns the marker the in-memory collector
+// embeds when a foreground run crosses the 10 MiB cap. tl2250's bash read
+// backfill consults it: output the model never saw in full must not become
+// read evidence.
+func CombinedOutputTruncatedMarker() string {
+	return combinedOutputTruncated
+}
+
 // Request describes one foreground shell launch. Argv must already include the
 // interpreter and any sandbox wrapping; Command is only for diagnostics.
 type Request struct {

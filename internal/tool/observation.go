@@ -18,6 +18,10 @@ type ModelTextObservation struct {
 	// bind one. Windows may only be combined when their snapshots match.
 	Version  string
 	Snapshot string
+	// WindowOnly marks a tl2250 bash backfill or edit read-back observation:
+	// ranged edit declarations only, never a whole-file write authorization
+	// (#9994/#9995 keep their own bar).
+	WindowOnly bool
 }
 
 // ModelTextObserver is an optional reader capability. The agent passes the

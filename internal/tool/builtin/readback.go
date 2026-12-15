@@ -30,6 +30,13 @@ const (
 	maxReadBackWindowLines = 400
 	// readBackSpanTruncated marks a window clipped by the line cap.
 	readBackSpanTruncated = "…[read-back window truncated; read_file for the rest]…"
+	// maxReadBackEvidenceLines caps the whole-file evidence face (tl2250). It
+	// matches the agent's own whole-file evidence scan bound
+	// (maxEvidenceReadPages × readEvidencePageLines): a file past that bound
+	// keeps the rendered-window authorization instead of retaining 32k+ line
+	// digests per edit. Degrading to the pre-tl2250 behavior is the safe
+	// direction — the follow-up edit outside the window just re-reads.
+	maxReadBackEvidenceLines = 32000
 )
 
 // splitReadBackLines splits content the way read_file delivers it: one piece
@@ -107,6 +114,13 @@ func renderReadBack(path string, lines []string, start, end, spanStart, spanEnd 
 // edit's evidence target matches this window — and any other change still
 // misses it. An empty content or a degenerate window keeps the result
 // untouched.
+//
+// tl2250: the edit writers matched old_string against the whole file, so the
+// observation also files the WHOLE post-write content as its evidence face —
+// a follow-up edit anywhere in the file passes the gate without a re-read.
+// The rendered block stays the ±20-line window (token surface unchanged), and
+// the evidence face is WindowOnly: a whole-file writer (write_file over an
+// existing file) keeps its own stricter bar (#9994/#9995).
 func withReadBack(ctx context.Context, result, path, content, snapshot string, spanStartLine, spanEndLine int) string {
 	lines := splitReadBackLines(content)
 	if len(lines) == 0 {
@@ -124,11 +138,49 @@ func withReadBack(ctx context.Context, result, path, content, snapshot string, s
 		return result
 	}
 	obs.Snapshot = snapshot
+	if len(lines) <= maxReadBackEvidenceLines {
+		obs.EvidenceStartLine = 1
+		obs.EvidenceLineHashes = lineHashes(lines)
+		obs.WindowOnly = true
+	}
 	tool.CollectReadBackObservation(ctx, obs)
 	if result == "" {
 		return block
 	}
 	return result + "\n" + block
+}
+
+// lineHashes digests each line the way renderReadBack does, without building
+// the rendered block.
+func lineHashes(lines []string) []string {
+	hashes := make([]string, 0, len(lines))
+	for _, line := range lines {
+		sum := sha256.Sum256([]byte(line))
+		hashes = append(hashes, hex.EncodeToString(sum[:]))
+	}
+	return hashes
+}
+
+// collectWholeFileReadBack files a whole-content observation after a
+// successful write whose content the model supplied in full (write_file,
+// tl2250). No block is appended to the result: the model just authored every
+// line, so a rendered window would add nothing it does not already know. The
+// observation is NOT WindowOnly — the model wrote the whole file, which is
+// exactly the "has seen every line" position the full-replace authorization
+// requires, so a follow-up edit OR overwrite against this version passes the
+// gate without a re-read. A later external change still fails the coverage
+// match (stale detection is untouched).
+func collectWholeFileReadBack(ctx context.Context, path, content, snapshot string) {
+	lines := splitReadBackLines(content)
+	if len(lines) == 0 || len(lines) > maxReadBackEvidenceLines {
+		return
+	}
+	tool.CollectReadBackObservation(ctx, &tool.ReadBackObservation{
+		Path:               path,
+		Snapshot:           snapshot,
+		EvidenceStartLine:  1,
+		EvidenceLineHashes: lineHashes(lines),
+	})
 }
 
 // BindReadBack lights the 工具优化 family (task 603) on the edit writers: with

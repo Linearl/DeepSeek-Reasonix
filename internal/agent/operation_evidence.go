@@ -131,6 +131,15 @@ func (a *Agent) checkOperationEvidence(ctx context.Context, call provider.ToolCa
 			return o.Snapshot != info.Snapshot && (info.WholeFile || o.Snapshot != "")
 		})
 	}
+	if info.WholeFile {
+		// tl2250: bash backfills and edit read-backs carry WindowOnly evidence.
+		// A whole-file replace keeps the pre-tl2250 bar — the model must have
+		// seen every line through a full read (or authored the file itself);
+		// #9994/#9995 stay untouched.
+		observations = slices.DeleteFunc(observations, func(o evidence.TextObservation) bool {
+			return o.WindowOnly
+		})
+	}
 	if len(observations) == 0 {
 		check.Reason = "no_eligible_read"
 		check.Missing = info.Ranges

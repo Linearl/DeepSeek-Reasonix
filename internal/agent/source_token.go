@@ -34,6 +34,13 @@ func (a *Agent) checkCitedSourceToken(call provider.ToolCall, check evidenceChec
 	observations := slices.DeleteFunc(a.task.ledger.SourceToken(token), func(o evidence.TextObservation) bool {
 		return filepath.Clean(o.Path) != canonical
 	})
+	if info.WholeFile {
+		// tl2250: WindowOnly observations (bash backfill, edit read-back) never
+		// authorize a whole-file replace, however the model cites them.
+		observations = slices.DeleteFunc(observations, func(o evidence.TextObservation) bool {
+			return o.WindowOnly
+		})
+	}
 	if len(observations) == 0 {
 		check.Reason = "source_token_unknown"
 		// tl1762: point at the literal line the host prints, so the model can

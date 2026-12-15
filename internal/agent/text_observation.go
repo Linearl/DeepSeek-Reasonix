@@ -53,6 +53,7 @@ func (a *Agent) recordModelTextObservation(observed tool.ModelTextObservation, c
 		Snapshot:   observed.Snapshot,
 		LineHashes: observed.LineHashes,
 		Token:      a.task.ledger.ReceiptIDForCall(callID),
+		WindowOnly: observed.WindowOnly,
 	})
 }
 
@@ -100,6 +101,14 @@ func (a *Agent) recordAnchorSafetyAudit(ctx context.Context, call provider.ToolC
 		}
 		if o.Sequence > boundary {
 			audit.SameBatchReadRejected = true
+			continue
+		}
+		// tl2250: only host-tokened reads (read_file) feed this audit. The
+		// write_file read-back, edit read-backs, and bash backfills carry no
+		// source token; letting them stand in as the "latest read" would relax
+		// the anchor deletion's fresh-read gate (staleAnchorEditBlock acts on
+		// shadowAllowed) — a write-authorization face tl2250 must not widen.
+		if o.Token == "" {
 			continue
 		}
 		if latest == nil || o.Sequence > latest.Sequence {
