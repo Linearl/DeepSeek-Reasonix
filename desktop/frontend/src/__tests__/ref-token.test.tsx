@@ -55,6 +55,27 @@ eq(
   "inline pick through an escaped dir stays escaped once",
 );
 
+console.log("\ntl2214 R2 windows backslash separators");
+
+// 破坏即红（tl2214 R2 板面 0820 定谳）：`@D:\` 反斜杠形态必须解析为目录
+// 浏览形态（dir=盘根、frag 空），否则 ListDirForTab 收到空串列 workspace 根、
+// frag 过滤滤空一切 → 下拉零条目「未弹任何列表」。dir 非空是前端走
+// ListDirForTab（后端 R1 externalDirListPath 分支）的唯一信号。
+eq(activeFileReferenceToken("@D:\\")?.dir, "D:\\", "drive-root backslash token is a dir form");
+eq(activeFileReferenceToken("@D:\\")?.frag, "", "drive-root backslash token has empty frag");
+eq(activeFileReferenceToken("@D:\\1.workspace\\")?.dir, "D:\\1.workspace\\", "backslash subdir token keeps dir");
+eq(activeFileReferenceToken("@D:\\1.workspace\\")?.frag, "", "backslash subdir token has empty frag");
+eq(activeFileReferenceToken("@D:\\1.work")?.dir, "D:\\", "partial backslash token keeps backslash dir");
+eq(activeFileReferenceToken("@D:\\1.work")?.frag, "1.work", "partial backslash token keeps search frag");
+eq(activeFileReferenceToken("@D:/")?.dir, "D:/", "slash drive root unchanged");
+// 对偶防误伤（用户 08:14 判 @foo OK 维持现状）：裸名与转义空格零改动。
+eq(activeFileReferenceToken("@foo")?.dir, "", "bare @foo keeps dir empty");
+eq(activeFileReferenceToken("@foo")?.frag, "foo", "bare @foo keeps search frag");
+eq(activeFileReferenceToken("@D:")?.dir, "", "bare drive letter stays search form");
+eq(activeFileReferenceToken("@my\\ f")?.dir, "", "escaped-space token keeps dir empty");
+eq(activeFileReferenceToken("@my\\ f")?.frag, "my f", "escaped-space token keeps search frag");
+eq(activeFileReferenceToken("@docs/my\\ dir/fra")?.dir, "docs/my\\ dir/", "slash separators unchanged");
+
 console.log("\ncomposer pick");
 
 const inline = composerPickFileEntry("note @sr", "sr", "", { name: "my report.pdf", isDir: false });

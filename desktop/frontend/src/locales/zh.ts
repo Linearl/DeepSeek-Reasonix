@@ -1184,6 +1184,7 @@ export const zh: Record<DictKey, string> = {
   "composer.pastChatsEmpty": "暂无历史会话",
   "composer.pastChatsSearch": "搜索历史会话…",
   "composer.pastChatsNoMatches": "没有匹配的历史会话",
+  "composer.atDirEmptyEntries": "{dir} 为空或不可读",
   "composer.sessionTurns": "{n} 轮",
   "composer.backToFiles": "← 返回文件列表",
   "composer.removeSessionReference": "移除引用会话",

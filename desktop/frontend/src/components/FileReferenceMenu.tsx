@@ -29,12 +29,30 @@ function fileReferenceItemKey(entry: DirEntry): string {
   return (entry.isDir ? "d:" : "f:") + (entry.path || entry.name);
 }
 
+// lastPathSeparatorIndex finds the final path separator in an @token: "/"
+// always separates; "\" separates too so Windows absolute forms (@D:\ ,
+// @D:\1.workspace\) resolve to directory browsing (tl2214 R2) — except a
+// "\ " / "\t" escape pair, which the ref-token grammar keeps inside one
+// token, so "@my\ folder" stays a bare search fragment.
+function lastPathSeparatorIndex(raw: string): number {
+  let last = -1;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === "/") {
+      last = i;
+    } else if (ch === "\\" && raw[i + 1] !== " " && raw[i + 1] !== "\t") {
+      last = i;
+    }
+  }
+  return last;
+}
+
 export function activeFileReferenceToken(text: string): { raw: string; dir: string; frag: string } | null {
   const queryText = text.replace(/[\r\n]+$/u, "");
   const match = activeRefTokenRe.exec(queryText);
   if (!match) return null;
   const raw = match[1];
-  const slash = raw.lastIndexOf("/");
+  const slash = lastPathSeparatorIndex(raw);
   return {
     raw,
     dir: slash >= 0 ? raw.slice(0, slash + 1) : "",
@@ -176,12 +194,27 @@ export function FileReferenceMenu({
   activeIndex,
   onPick,
   onHover,
+  emptyDirHint,
 }: {
   items: DirEntry[];
   activeIndex: number;
   onPick: (entry: DirEntry) => void;
   onHover: (index: number) => void;
+  // tl2214 R2: rendered instead of an empty panel when the token is a
+  // directory form (@D:\) but the listing came back empty — 空列表禁止静默.
+  // Bare-name search callers omit it and keep the existing no-panel behavior.
+  emptyDirHint?: string;
 }) {
+  if (items.length === 0 && emptyDirHint) {
+    return (
+      <div className="slashmenu" role="listbox">
+        <div className="slashmenu__item slashmenu__item--empty">
+          <Folder size={13} className="filemenu__icon filemenu__icon--dir" />
+          <span className="slashmenu__name">{emptyDirHint}</span>
+        </div>
+      </div>
+    );
+  }
   const renderEntry = (entry: DirEntry, index: number) => (
     <button
       role="option"
