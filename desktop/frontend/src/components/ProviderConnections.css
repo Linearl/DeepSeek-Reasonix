@@ -96,7 +96,7 @@
 .provider-connection-field > .mem-select { max-width: none; }
 .provider-editor-footer .btn { min-height: 36px; padding-inline: 18px; font-size: var(--text-base); }
 
-.provider-model-dialog { width: min(820px, calc(100vw - 32px)); max-height: calc(100vh - 40px); box-sizing: border-box; padding: 28px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-elev); color: var(--fg); font: 14px var(--font-sans); }
+.provider-model-dialog { width: min(820px, calc(100vw - 32px)); max-height: calc(100vh - 40px); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; padding: 28px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-elev); color: var(--fg); font: 14px var(--font-sans); } /* tl2248: 已有 max-height 补纵向滚动兜底（统一契约：上限+auto） */
 .provider-model-dialog::backdrop { background: color-mix(in srgb, var(--scrim-color) 53.33%, transparent); }
 .provider-model-dialog header, .provider-model-dialog footer { display: flex; align-items: center; gap: 12px; }
 .provider-model-dialog h2 { flex: 1; margin: 0; font-size: 21px; }

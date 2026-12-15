@@ -1503,6 +1503,9 @@ export function RecoveryCopiesSection() {
     const single = targets.length === 1 ? targets[0] : null;
     const ok = await confirm({
       title: t("settings.recoveryCopiesPreRepairMergeTitle"),
+      // tl2248: 批量列表确认弹窗挂 wide（与链预览同型契约）——行数随勾选数
+      // 线性增长，宽弹窗+message 限高内滚保证按钮全程可达（37 会话用户截图实证）。
+      wide: true,
       message: (
         <div>
           {single ? (
@@ -1648,6 +1651,8 @@ export function RecoveryCopiesSection() {
     if (ordered.length < 2) return;
     const ok = await confirm({
       title: t("settings.recoveryCopiesPreRepairMergeOrderedTitle"),
+      // tl2248: 同上——批量列表确认挂 wide。
+      wide: true,
       message: (
         <div>
           <p>{t("settings.recoveryCopiesPreRepairMergeOrderedLead")}</p>
@@ -2108,6 +2113,8 @@ export function RecoveryCopiesSection() {
     if (!chosen.length) return;
     const ok = await confirm({
       title: t("settings.recoveryCopiesClearHistoryTitle"),
+      // tl2248: 批量列表确认挂 wide（同 mergePreRepairBatch 口径）。
+      wide: true,
       message: (
         <div>
           <p>{t("settings.recoveryCopiesClearHistoryBatchLead")}</p>
@@ -2307,6 +2314,8 @@ export function RecoveryCopiesSection() {
     }
     const ok = await confirm({
       title: t("settings.recoveryCopiesCleanupNonMainTitle"),
+      // tl2248: 批量列表确认挂 wide（同 mergePreRepairBatch 口径）。
+      wide: true,
       message: (
         <div>
           <p>{t("settings.recoveryCopiesCleanupNonMainLead")}</p>
@@ -2722,6 +2731,8 @@ export function RecoveryCopiesSection() {
     }
     const okToDelete = await confirm({
       title: t("settings.recoveryCopiesDeleteBatchTitle"),
+      // tl2248: 批量列表确认挂 wide（同 mergePreRepairBatch 口径）。
+      wide: true,
       message: (
         <div>
           <p>
@@ -2897,6 +2908,9 @@ export function RecoveryCopiesSection() {
     if (!chosen.length) return;
     const okToDelete = await confirm({
       title: t("settings.recoveryCopiesDeleteConversationTitle"),
+      // tl2248: 批量列表确认挂 wide（同 mergePreRepairBatch 口径；37 会话整对话
+      // 归档确认同样逐行列出会话名）。
+      wide: true,
       message: (
         <div>
           <p>
@@ -3018,6 +3032,8 @@ export function RecoveryCopiesSection() {
     }
     const okToSynthesize = await confirm({
       title: t("settings.recoveryCopiesSynthesizeTitle"),
+      // tl2248: 批量列表确认挂 wide（同 mergePreRepairBatch 口径）。
+      wide: true,
       message: (
         <div>
           <p>
