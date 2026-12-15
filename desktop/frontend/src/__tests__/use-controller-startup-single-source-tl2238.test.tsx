@@ -36,6 +36,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { AppBindings } from "../lib/bridge";
 import { LocaleProvider } from "../lib/i18n";
+import * as layoutPrefs from "../lib/layoutPreferences";
 import { useController } from "../lib/useController";
 import type { BalanceInfo, CheckpointMeta, ContextInfo, EffortInfo, HistoryMessage, JobView, Meta, TabMeta } from "../lib/types";
 
@@ -255,6 +256,7 @@ await act(async () => {
   await flushPromises();
 });
 eq(controller?.activeTabId, "tab-a", "B4 post-settle sync keeps authoritative tab_a (converged, no re-divergence)");
+ok(setActiveTabCalls.length === 0, "B5 post-settle sync still does not write back SetActiveTab");
 
 // ---------- 场景 C：settle 后快切（实时态正当写入，单源一致） ----------
 await act(async () => {
@@ -312,6 +314,18 @@ await act(async () => {
   await flushPromises();
 });
 eq(controller?.activeTabId, "tab-a", "D5 injection: an old-shape backend (persisted intent overwrites the live click) reproduces the jump — the root fix is the backend settle validation");
+
+// ---------- 场景 E：残留镜像键的清理（承接 active-tab-persistence 的 payload 断言） ----------
+// An activeTabId key left by a pre-tl2238 build is consumed by no read path
+// and is dropped the next time layoutPreferences writes (writePrefs only
+// carries sizes/layoutStyle/theme/themeStyle); the other first-paint caches
+// are unaffected.
+const prefsExports = Object.keys(layoutPrefs);
+ok(!prefsExports.includes("loadLastActiveTabId") && !prefsExports.includes("saveLastActiveTabId"), "E1 the localStorage mirror accessors are no longer exported");
+layoutPrefs.saveLayoutSize("sidebarWidth", 333);
+const prefsAfterWrite = JSON.parse(localStorage.getItem("reasonix.layoutPreferences.v1") ?? "null") as Record<string, unknown>;
+eq(prefsAfterWrite?.activeTabId, undefined, "E2 a leftover activeTabId key is dropped on the next layoutPreferences write");
+eq((prefsAfterWrite?.sizes as Record<string, unknown> | undefined)?.sidebarWidth, 333, "E3 other first-paint caches survive the write (sizes preserved)");
 
 await act(async () => {
   root.unmount();
