@@ -90,6 +90,15 @@ func (a *App) restoreOrBuildTabs() {
 	// 任务 824 ⑤: 汇总行的 tab 数 = 本次恢复发现的持久化 tab 总数。
 	boot.BootTimelineNoteTabs(len(f.Tabs))
 	if len(f.Tabs) > 0 {
+		// tl2238 单一真相源化: seed the persisted active-tab intent BEFORE any
+		// skeleton publishes, so every ListTabs snapshot that can already see a
+		// tab also reports the active flag. The frontend's localStorage
+		// remembered fallback (the second source of truth, tl2193) only ever
+		// fired in this publish→settle window; with the seed in place the
+		// window no longer exists and the fallback branch is retired. settle
+		// below then only VALIDATES the seed instead of re-executing it over a
+		// live user click.
+		a.seedRestoredActiveTabIntent(f)
 		toBuild := a.restorePersistedTabs(ctx, f)
 		a.settleRestoredTabSkeleton(f, toBuild, restoreStartedAt)
 		return
@@ -196,16 +205,42 @@ func (a *App) restorePersistedTabs(ctx context.Context, f desktopTabsFile) []*Wo
 	return toBuild
 }
 
+// seedRestoredActiveTabIntent publishes the persisted active-tab intent into
+// a.activeTabID before any restored skeleton becomes visible (tl2238: the
+// restore window's activation is seeded once, up front, instead of being
+// re-executed by settle over a concurrent user click).
+func (a *App) seedRestoredActiveTabIntent(f desktopTabsFile) {
+	if f.ActiveTab == "" {
+		return
+	}
+	a.mu.Lock()
+	a.activeTabID = f.ActiveTab
+	a.mu.Unlock()
+}
+
 // settleRestoredTabSkeleton settles the active tab, publishes the restored
 // skeleton event, and throttles the foreground-first controller builds.
+//
+// tl2238 单一真相源化: the persisted intent (f.ActiveTab) was already seeded
+// into activeTabID before the skeletons published, so by the time settle runs
+// the current activeTabID is either that seed or a live user click that landed
+// inside the restore window. The live choice WINS — re-executing the persisted
+// intent here (the old unconditional `a.activeTabID = f.ActiveTab`) was the
+// second writer of the dual-source race: it reverted both the in-memory
+// activeTabID and the desktop-tabs.json file over a concurrent SetActiveTab
+// (tl2193 事故形态). Settle therefore only validates: keep a resolvable
+// current value; fall back to the persisted intent / first ordered tab only
+// when the current value points at no published tab.
 func (a *App) settleRestoredTabSkeleton(f desktopTabsFile, toBuild []*WorkspaceTab, restoreStartedAt time.Time) {
 	a.mu.Lock()
-	if _, ok := a.tabs[f.ActiveTab]; ok {
-		a.activeTabID = f.ActiveTab
-	} else {
-		ordered := a.orderedTabIDsLocked()
-		if len(ordered) > 0 {
-			a.activeTabID = ordered[0]
+	if _, ok := a.tabs[a.activeTabID]; !ok {
+		if _, ok := a.tabs[f.ActiveTab]; ok {
+			a.activeTabID = f.ActiveTab
+		} else {
+			ordered := a.orderedTabIDsLocked()
+			if len(ordered) > 0 {
+				a.activeTabID = ordered[0]
+			}
 		}
 	}
 	a.saveTabsLocked()
