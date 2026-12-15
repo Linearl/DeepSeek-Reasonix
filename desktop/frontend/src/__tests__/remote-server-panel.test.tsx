@@ -36,13 +36,18 @@ globalThis.KeyboardEvent = dom.window.KeyboardEvent;
 Object.defineProperty(dom.window.HTMLElement.prototype, "attachEvent", { configurable: true, value: () => {} });
 Object.defineProperty(dom.window.HTMLElement.prototype, "detachEvent", { configurable: true, value: () => {} });
 
-const [{ createRoot }, { RemotePanel }, { LocaleProvider }, { useRemoteStore }, { __emitMockRemote, onRemoteServer, onRemoteStatus }] = await Promise.all([
+const [{ createRoot }, { RemotePanel }, { LocaleProvider, preloadDetectedLocale }, { useRemoteStore }, { __emitMockRemote, onRemoteServer, onRemoteStatus }] = await Promise.all([
   import("react-dom/client"),
   import("../components/RemotePanel"),
   import("../lib/i18n"),
   import("../store/remote"),
   import("../lib/bridge"),
 ]);
+
+// tl2116 把全部词典（含 en）转为按需懒加载：LocaleProvider 首渲时词条尚未落
+// DICTS，文本断言读到的是裸 key（rot154 批3 同款对冲）。渲染前预加载检测到的
+// locale——首渲即有真文案，断言语义不变（tl2253）。
+await preloadDetectedLocale("");
 
 // The production subscription lives in App.tsx; wire the store to the mock
 // event fan-out here so remote:server progress reaches the panel.

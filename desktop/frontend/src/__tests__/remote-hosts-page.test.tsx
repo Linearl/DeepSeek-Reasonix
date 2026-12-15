@@ -8,7 +8,7 @@ import { createRoot } from "react-dom/client";
 
 import { RemoteHostsPage } from "../components/RemoteHostsPage";
 import type { AppBindings } from "../lib/bridge";
-import { LocaleProvider } from "../lib/i18n";
+import { LocaleProvider, preloadDetectedLocale } from "../lib/i18n";
 import type { RemoteHostInput, RemoteHostView } from "../lib/types";
 
 let passed = 0;
@@ -43,6 +43,11 @@ const dom = new JSDOM("<!doctype html><html><body><div id=\"root\"></div></body>
 globalThis.window = dom.window as unknown as Window & typeof globalThis;
 globalThis.document = dom.window.document;
 Object.defineProperty(globalThis, "navigator", { configurable: true, value: dom.window.navigator });
+// tl2116 把全部词典（含 en）转为按需懒加载：LocaleProvider 首渲时词条尚未落
+// DICTS，文本断言读到的是裸 key（rot154 批3 同款对冲）。必须在 navigator pin
+// 之后预加载，detectLocale 才读到 jsdom 的 en-US 而非机器系统语言——首渲即有
+// 真文案，断言语义不变（tl2253）。
+await preloadDetectedLocale("");
 globalThis.Node = dom.window.Node;
 globalThis.Element = dom.window.Element;
 globalThis.HTMLElement = dom.window.HTMLElement;

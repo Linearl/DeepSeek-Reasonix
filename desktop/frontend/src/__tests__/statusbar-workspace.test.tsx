@@ -6,8 +6,14 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { StatusBar } from "../components/StatusBar";
-import { LocaleProvider } from "../lib/i18n";
+import { LocaleProvider, preloadLocale } from "../lib/i18n";
 import { DEFAULT_STATUS_BAR_ITEMS, normalizeStatusBarItems } from "../lib/statusBarItems";
+
+// tl2116 把全部词典（含 en）转为按需懒加载：LocaleProvider 首渲时词条尚未落
+// DICTS，文本断言读到的是裸 key（rot154 批3 同款对冲）。本文件断言全为英文且
+// jsdom navigator pin 在各渲染 helper 内，故顶层显式预加载 en 词典（与本文件
+// pin en-US 的断言语义一致）——首渲即有真文案（tl2253）。
+await preloadLocale("en");
 
 let passed = 0;
 let failed = 0;
