@@ -136,10 +136,10 @@ const TAB_PROJECT_A: TabMeta = {
 /** 查询默认序（Go 侧 ORDER BY num DESC 的 fixture 复刻）：行序刻意让三键
  * 排序都可观察——编号乱中带序、优先级含非标准值、创建日期含空值。 */
 const FIXTURE_ROWS: TasklistTaskRow[] = [
-  { num: 1907, title: "任务丙", status: "pending", priority: "P2", domain: "UI与交互", createdAt: "2026-12-01", doneAt: "", leftover: "", blockReason: "", groupTag: "" },
-  { num: 1905, title: "任务甲", status: "pending", priority: "P0", domain: "UI与交互", createdAt: "2026-11-01", doneAt: "", leftover: "", blockReason: "", groupTag: "" },
-  { num: 1903, title: "任务丁", status: "watching", priority: "", domain: "记忆", createdAt: "2026-12-03", doneAt: "", leftover: "", blockReason: "", groupTag: "" },
-  { num: 1901, title: "任务乙", status: "pending", priority: "P1", domain: "记忆", createdAt: "", doneAt: "", leftover: "", blockReason: "", groupTag: "" },
+  { num: 1907, title: "任务丙", status: "pending", priority: "P2", domain: "UI与交互", createdAt: "2026-12-01", doneAt: "", leftover: "", blockReason: "", groupTag: "", note: "" },
+  { num: 1905, title: "任务甲", status: "pending", priority: "P0", domain: "UI与交互", createdAt: "2026-11-01", doneAt: "", leftover: "", blockReason: "", groupTag: "", note: "" },
+  { num: 1903, title: "任务丁", status: "watching", priority: "", domain: "记忆", createdAt: "2026-12-03", doneAt: "", leftover: "", blockReason: "", groupTag: "", note: "" },
+  { num: 1901, title: "任务乙", status: "pending", priority: "P1", domain: "记忆", createdAt: "", doneAt: "", leftover: "", blockReason: "", groupTag: "", note: "" },
 ];
 
 function rowNums(): number[] {
@@ -179,6 +179,7 @@ function makeBindings(options: { withProjects?: boolean } = {}): TasklistPanelBi
     // tl2159 批1：详情弹窗/写通道注入缝（既有用例不触达，给可用桩保形状齐）。
     getTaskDetail: () => Promise.reject(new Error("not wired in this fixture")),
     saveTask: () => Promise.reject(new Error("not wired in this fixture")),
+    addTask: () => Promise.resolve({ ok: true, error: "", output: "", num: 0 }),
     probeWrite: () => Promise.resolve({ available: true, reason: "", python: "python", scriptPath: "tl.py" }),
   };
   if (options.withProjects) {
@@ -562,10 +563,17 @@ console.log("\ntl1971 tasklist view memory: per-project tab + three-key sort");
       panelSrc.includes('data-testid="tl-sort-num"') && panelSrc.includes("aria-sort="),
     "TasklistPanel wires view memory helpers and sortable headers",
   );
-  // 只读红线守卫（tl1746 phase 1 承接）：本件纯前端偏好与本地排序，不新增任务写桥接。
+  // 只读红线守卫（tl1746 phase 1 承接）。tl2160 语义演进（任务书批2 拍板：
+  // 写 UI 进面板，走 tl.py 通道）：退役旧桥 UpdateTask/DeleteTask 仍禁；
+  // 写调用必须经 bindings 注入缝（b.saveTask/b.addTask → Go 拼 tl.py
+  // set/edit/add，护栏1 probe 闸门），db 直读仍恒 mode=ro（Go 面钉死）。
   ok(
-    !panelSrc.includes("UpdateTask") && !panelSrc.includes("DeleteTask") && !panelSrc.includes("AddTask"),
-    "read-only red line intact: no task mutation bridge calls in TasklistPanel",
+    !panelSrc.includes("UpdateTask") && !panelSrc.includes("DeleteTask"),
+    "read-only red line intact: no legacy UpdateTask/DeleteTask bridge calls in TasklistPanel",
+  );
+  ok(
+    panelSrc.includes("b.saveTask") && panelSrc.includes("b.addTask") && panelSrc.includes("probeWrite"),
+    "tl2160: writes ride the bindings seam (tl.py channel) behind the probe gate",
   );
 }
 

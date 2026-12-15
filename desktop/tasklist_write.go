@@ -315,6 +315,142 @@ func tlpyCommitArgv(num int) []string {
 	return []string{"commit", fmt.Sprintf("--message=tl面板: 任务 %d 编辑保存", num)}
 }
 
+// ── tl2160 第10项：新建任务（tl.py add 通道，编号自增语义单点在 tl.py）──
+//
+// 安全面与 SaveTasklistTask 同一套：不经 shell、子命令白名单（此处新增字面量
+// "add"）、等号值形式、枚举校验先于 spawn、body 走临时文件（tl.py add 的
+// --body 是 argv 值旗标，无 --body-file——长正文规避 Windows argv 上限的
+// 通道是「add 后 edit --body-file」两步，edit 步复用既有白名单构造器）。
+// 编号不在 Go 侧计算（tl1400 撞号事故同形态：claims 台账是 tl.py 私有状态，
+// Go 自算 max+1 即双真相源必腐化）——由 tl.py 分配，回执文本解析出编号仅
+// 供前端回显。
+
+// TasklistTaskAddRequest is one 面板内新建（title/domain/prio 必填——tl.py
+// add 的 20261205 令：漏传产生空字段件 tl2045 判例；body 可选）。
+type TasklistTaskAddRequest struct {
+	Path     string `json:"path"`
+	Title    string `json:"title"`
+	Body     string `json:"body"`
+	Priority string `json:"priority"` // P0-P3（tl.py _norm_prio 口径）
+	Domain   string `json:"domain"`
+}
+
+// TasklistTaskAddResult: Num=tl.py 分配的新编号（回执解析失败时 0，不阻塞
+// Ok——任务已真实创建）；Output 携带各步 stdout 原文。
+type TasklistTaskAddResult struct {
+	Ok     bool   `json:"ok"`
+	Error  string `json:"error"`
+	Output string `json:"output"`
+	Num    int    `json:"num"`
+}
+
+// tlpyCreatedNumRe extracts the assigned number from tl.py add stdout
+// ("created: 任务 1921 [待做] 标题").
+var tlpyCreatedNumRe = regexp.MustCompile(`created: 任务 (\d+)`)
+
+// tlpyAddArgv assembles the `add` invocation: flags first, positional title
+// last. Title 以 "-" 开头时插入 "--" 分隔符（argparse：-- 之后全部按位置
+// 参数解析，旗标值不受影响——实测钉死的行为）.
+func tlpyAddArgv(title, domain, prio string) []string {
+	argv := []string{"add", "--domain=" + domain, "--prio=" + prio}
+	if strings.HasPrefix(title, "-") {
+		argv = append(argv, "--")
+	}
+	return append(argv, title)
+}
+
+// validateTlPyAddRequest enforces the add-side whitelist before spawn
+//（安全面④：add 形态的必填校验+枚举校验，与 edit/set 分开钉面）.
+func validateTlPyAddRequest(req TasklistTaskAddRequest) (title, domain, prio string, err error) {
+	title = strings.TrimSpace(req.Title)
+	domain = strings.TrimSpace(req.Domain)
+	prio = strings.ToUpper(strings.TrimSpace(req.Priority))
+	if title == "" {
+		return "", "", "", fmt.Errorf("标题不能为空")
+	}
+	if domain == "" {
+		return "", "", "", fmt.Errorf("领域必填（tl.py add 自 20261205 起拒绝空领域）")
+	}
+	if !tlpyPrioPattern.MatchString(prio) {
+		return "", "", "", fmt.Errorf("优先级必填且须为 P0/P1/P2/P3：%q", req.Priority)
+	}
+	return title, domain, prio, nil
+}
+
+// AddTasklistTask is the 第10项写通道入口：校验 → tl.py add（编号由 tl.py
+// 自增分配）→ 正文非空时 edit --body-file 补写 → commit 留痕。任何一步失败
+// 返回 Ok=false（已成功的前步不回滚——与 SaveTasklistTask 同语义：tl.py 是
+// 唯一写者，无事务面）。
+func (a *App) AddTasklistTask(req TasklistTaskAddRequest) TasklistTaskAddResult {
+	res := TasklistTaskAddResult{}
+	resolved := resolveTasklistDBPath(req.Path)
+	if err := statTasklistDB(resolved); err != nil {
+		res.Error = err.Error()
+		return res
+	}
+	title, domain, prio, err := validateTlPyAddRequest(req)
+	if err != nil {
+		res.Error = err.Error()
+		return res
+	}
+	script := tlPyScriptPath()
+	python, reason := discoverTlPyPython(script, false)
+	if python == "" {
+		res.Error = reason
+		return res
+	}
+	var outputs []string
+	runStep := func(argv []string) bool {
+		stdout, err := runTlPyStep(python, argv)
+		if err != nil {
+			res.Error = err.Error()
+			return false
+		}
+		outputs = append(outputs, strings.TrimRight(stdout, "\n"))
+		return true
+	}
+	if !runStep(tlpyAddArgv(title, domain, prio)) {
+		return res
+	}
+	for _, out := range outputs {
+		if m := tlpyCreatedNumRe.FindStringSubmatch(out); m != nil {
+			if n, perr := strconv.Atoi(m[1]); perr == nil {
+				res.Num = n
+				break
+			}
+		}
+	}
+	if strings.TrimSpace(req.Body) != "" {
+		if res.Num <= 0 {
+			// 回执解析失败（防御面，tl.py 格式稳定时不可达）：任务已创建，
+			// 但 edit 步没有编号可挂——不失败、附注提示补录正文。
+			res.Ok = true
+			res.Output = strings.Join(outputs, "\n") + "\n新建成功但回执未解析出编号，正文未写入——请用编辑补录"
+			return res
+		}
+		bodyPath, err := writeBodyTempFile(req.Body)
+		if err != nil {
+			res.Error = fmt.Sprintf("正文临时文件写入失败：%v", err)
+			return res
+		}
+		defer os.Remove(bodyPath)
+		if !runStep(tlpyEditArgv(res.Num, []tlpyEditFlag{{flag: "--body-file", value: bodyPath}})) {
+			return res
+		}
+	}
+	// 留痕：commit 失败不回滚已落库字段，Output 附注可见（Save 同款语义）。
+	if stdout, err := runTlPyStep(python, []string{"commit", fmt.Sprintf("--message=tl面板: 新建任务 %d", res.Num)}); err != nil {
+		res.Ok = true
+		res.Output = strings.Join(outputs, "\n") + "\n留痕失败：" + err.Error()
+		return res
+	} else {
+		outputs = append(outputs, strings.TrimRight(stdout, "\n"))
+	}
+	res.Ok = true
+	res.Output = strings.Join(outputs, "\n")
+	return res
+}
+
 // writeBodyTempFile persists the editor body for tl.py --body-file (UTF-8)
 // and returns its path. The caller removes it after the run.
 func writeBodyTempFile(body string) (string, error) {

@@ -7226,4 +7226,28 @@ export const zhTW: Record<DictKey, string> = {
   "exportLogs.inProgress": "正在匯出日誌中…",
   "exportLogs.done": "日誌已匯出：{path}",
 
+  // ── tl2160 任務面板增強批2（鍵追加在 EOF 新區段——與在飛 locale 線
+  //    tl2164/tl2184 降衝突面；後續件同款慣例續接本區段之下）──────────
+  // 第10項 新增任務（tl.py add 通道；title/domain/prio 必填=20261205 令）
+  "tasklist.create.open": "新增任務",
+  "tasklist.create.title": "新增任務",
+  "tasklist.create.required": "標題、領域、優先級為必填（tl.py add 20261205 令：漏傳產生空欄位件）",
+  // 第11項 匯出篩選結果（csv/md）
+  "tasklist.export.button": "匯出",
+  "tasklist.export.working": "匯出中…",
+  "tasklist.export.csv": "匯出 CSV",
+  "tasklist.export.md": "匯出 Markdown",
+  "tasklist.export.failed": "匯出失敗：此環境不支援檔案下載",
+  "tasklist.export.mdTitle": "任務列表匯出（當前篩選）",
+  // 第12項 watching 觀察期顯示（note「觀察期 YYYYMMDD→YYYYMMDD」解析）
+  "tasklist.watch.progress": "觀察期 · 起算 {start} · 已 {days}/14 天",
+  "tasklist.watch.done": "觀察期滿（起算 {start} · 已 {days} 天）· 可升 verified",
+  // 第14項 狀態/優先級下拉內聯編輯
+  "tasklist.cell.editHint": "點擊選擇（Excel 式內聯編輯）",
+  "tasklist.cell.clearPrio": "清除優先級",
+  // 第8項 body 目錄導航
+  "tasklist.detail.toc": "正文目錄",
+  // 第9項 態遷快捷按鈕確認框
+  "tasklist.detail.quick.title": "狀態遷移確認",
+  "tasklist.detail.quick.confirm": "確認遷移",
 };

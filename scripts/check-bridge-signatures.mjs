@@ -260,7 +260,9 @@ const EXPECTED_NAMESPACE_CLASS_COUNTS = {
   // main 251 = 246 + 5（tl2159 详情弹窗/写通道 wire 类：TasklistTaskDetail/
   // TasklistTimelineEntry/TasklistTaskSaveRequest/TasklistTaskSaveResult/
   // TasklistWriteProbe——同笔 regen+登记，包147 判例 wire 类型变化必随件并账）
-  main: 251, open: 2, plugin: 1, pluginpkg: 1, projectiondb: 1, provider: 15,
+  // main 253 = 251 + 2（tl2160 新建任务 wire 类：TasklistTaskAddRequest/
+  // TasklistTaskAddResult——同笔 regen+登记惯例）
+  main: 253, open: 2, plugin: 1, pluginpkg: 1, projectiondb: 1, provider: 15,
   session: 28, settingsview: 31, stats: 3, tabcore: 18, taskcatalog: 2,
   taskmonitor: 4, theme: 10, turnevent: 1, window: 1, workflow: 12, worktree: 6,
 };

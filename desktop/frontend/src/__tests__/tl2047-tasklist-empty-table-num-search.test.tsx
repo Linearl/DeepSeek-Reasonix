@@ -89,8 +89,8 @@ const FIXTURE_OVERVIEW: TasklistOverview = {
 };
 
 const FIXTURE_ROWS: TasklistQueryResult["rows"] = [
-  { num: 1860, title: "旧标题含 1860 的任务", status: "pending", priority: "P2", domain: "UI与交互", createdAt: "2026-12-01", doneAt: "", leftover: "", blockReason: "", groupTag: "" },
-  { num: 1842, title: "另一条任务", status: "in_progress", priority: "P2", domain: "记忆", createdAt: "2026-11-30", doneAt: "", leftover: "", blockReason: "", groupTag: "" },
+  { num: 1860, title: "旧标题含 1860 的任务", status: "pending", priority: "P2", domain: "UI与交互", createdAt: "2026-12-01", doneAt: "", leftover: "", blockReason: "", groupTag: "", note: "" },
+  { num: 1842, title: "另一条任务", status: "in_progress", priority: "P2", domain: "记忆", createdAt: "2026-11-30", doneAt: "", leftover: "", blockReason: "", groupTag: "", note: "" },
 ];
 
 /** queryTasks 注入桩：可指定回包行集，并捕获每次调用的 filters（编号搜索
@@ -112,6 +112,7 @@ function captureBindings(rows: TasklistQueryResult["rows"], calls: TasklistQuery
     // tl2159 批1：详情弹窗/写通道注入缝（既有用例不触达，给可用桩保形状齐）。
     getTaskDetail: () => Promise.reject(new Error("not wired in this fixture")),
     saveTask: () => Promise.reject(new Error("not wired in this fixture")),
+    addTask: () => Promise.resolve({ ok: true, error: "", output: "", num: 0 }),
     probeWrite: () => Promise.resolve({ available: true, reason: "", python: "python", scriptPath: "tl.py" }),
   };
 }

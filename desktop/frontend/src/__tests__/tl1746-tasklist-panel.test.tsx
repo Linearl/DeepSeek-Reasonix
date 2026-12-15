@@ -151,8 +151,8 @@ const FIXTURE_LIST: TasklistQueryResult = {
   limited: false,
   elapsedMs: 1,
   rows: [
-    { num: 1748, title: "会话版本分叉改善", status: "pending", priority: "P2", domain: "执行引擎与上下文", createdAt: "2026-11-21", doneAt: "", leftover: "", blockReason: "", groupTag: "" },
-    { num: 1742, title: "任务面板一期", status: "in_progress", priority: "P1", domain: "UI与交互", createdAt: "2026-11-20", doneAt: "", leftover: "剩列表 tab", blockReason: "", groupTag: "" },
+    { num: 1748, title: "会话版本分叉改善", status: "pending", priority: "P2", domain: "执行引擎与上下文", createdAt: "2026-11-21", doneAt: "", leftover: "", blockReason: "", groupTag: "", note: "" },
+    { num: 1742, title: "任务面板一期", status: "in_progress", priority: "P1", domain: "UI与交互", createdAt: "2026-11-20", doneAt: "", leftover: "剩列表 tab", blockReason: "", groupTag: "", note: "" },
   ],
 };
 
@@ -166,6 +166,7 @@ function fixtureBindings(): TasklistPanelBindings {
     // tl2159 批1：详情弹窗/写通道注入缝（既有用例不触达，给可用桩保形状齐）。
     getTaskDetail: () => Promise.reject(new Error("not wired in this fixture")),
     saveTask: () => Promise.reject(new Error("not wired in this fixture")),
+    addTask: () => Promise.resolve({ ok: true, error: "", output: "", num: 0 }),
     probeWrite: () => Promise.resolve({ available: true, reason: "", python: "python", scriptPath: "tl.py" }),
   };
 }
@@ -179,6 +180,7 @@ function failingBindings(): TasklistPanelBindings {
     // tl2159 批1：详情弹窗/写通道注入缝（既有用例不触达，给可用桩保形状齐）。
     getTaskDetail: () => Promise.reject(new Error("not wired in this fixture")),
     saveTask: () => Promise.reject(new Error("not wired in this fixture")),
+    addTask: () => Promise.resolve({ ok: true, error: "", output: "", num: 0 }),
     probeWrite: () => Promise.resolve({ available: true, reason: "", python: "python", scriptPath: "tl.py" }),
   };
 }

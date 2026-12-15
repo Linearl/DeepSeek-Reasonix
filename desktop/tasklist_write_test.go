@@ -495,3 +495,261 @@ func TestQueryTasksSearchBody(t *testing.T) {
 		t.Fatalf("case-insensitive body search: %+v", res)
 	}
 }
+
+// ── tl2160 第12项：Note（commit_ref）透传——watching 观察期解析源 ──────
+
+func TestQueryTasksNotePassthrough(t *testing.T) {
+	path := seedTasklistDB(t)
+	resetTasklistCaches(t)
+	app := &App{}
+	res, err := app.QueryTasks(path, TasklistQueryFilters{Status: "watching"})
+	if err != nil {
+		t.Fatalf("watching query: %v", err)
+	}
+	if res.Total != 1 || len(res.Rows) != 1 || res.Rows[0].Num != 7 {
+		t.Fatalf("watching rows: %+v", res)
+	}
+	if res.Rows[0].Note != "观察期 20261101→20261115" {
+		t.Fatalf("note passthrough drift: %q", res.Rows[0].Note)
+	}
+	// 非 watching 行 note 为空串（COALESCE 保证非 null）。
+	res, err = app.QueryTasks(path, TasklistQueryFilters{Status: "pending"})
+	if err != nil {
+		t.Fatalf("pending query: %v", err)
+	}
+	if len(res.Rows) != 1 || res.Rows[0].Note != "" {
+		t.Fatalf("pending note should be empty: %+v", res.Rows)
+	}
+}
+
+// ── tl2160 第10项：新建任务（tl.py add 通道）────────────────────────
+
+// 破坏即红对偶（任务书验收 3）：add argv 必须是 `add` 子命令 + --domain=/--prio=
+// 等号旗标 + 位置参数 title 收尾；正文走 edit --body-file；编号从回执解析。
+// 拼装器改成别的子命令/丢旗标/把 title 拼进旗标值 → 本测试必红。
+func TestAddTasklistTaskArgvWhitelist(t *testing.T) {
+	path := seedTasklistDB(t)
+	resetTasklistCaches(t)
+	tempTlPyScript(t)
+	calls := installTlPyStub(t)
+	// stub 回执模拟 tl.py add stdout（编号解析基准）；body 临时文件内容在
+	// stub 执行窗口内抄录（保存返回后临时文件已删，与 save 同款做法）。
+	orig := tlpyRun
+	t.Cleanup(func() { tlpyRun = orig })
+	inner := tlpyRun
+	bodySeen := &[]string{}
+	tlpyRun = func(python string, argv []string, timeout time.Duration) (string, string, error) {
+		if len(argv) > 0 && argv[0] == "add" {
+			*calls = append(*calls, argv) // add 分支不走 inner（回执定 制），手动捕获
+			return "created: 任务 8 [待做] 新建标题\n  => 提示：用 `tl export` 刷新 xlsx 视图\n", "", nil
+		}
+		for _, arg := range argv {
+			if strings.HasPrefix(arg, "--body-file=") {
+				raw, err := os.ReadFile(strings.TrimPrefix(arg, "--body-file="))
+				if err != nil {
+					return "", "", err
+				}
+				*bodySeen = append(*bodySeen, string(raw))
+			}
+		}
+		return inner(python, argv, timeout)
+	}
+	app := &App{}
+	res := app.AddTasklistTask(TasklistTaskAddRequest{
+		Path: path,
+		Title: "  新建标题（含引号\"分号;）  ",
+		Body: "# 新任务正文\n- 第一条",
+		Priority: "p1", // 小写容错 → 归一大写传递（tl.py _norm_prio 口径子集）
+		Domain:   "UI与交互",
+	})
+	if !res.Ok {
+		t.Fatalf("add failed: %+v", res)
+	}
+	if res.Num != 8 {
+		t.Fatalf("assigned num from stdout: %d", res.Num)
+	}
+	var steps [][]string
+	for _, argv := range *calls {
+		if len(argv) >= 2 && argv[len(argv)-1] == "--help" {
+			continue
+		}
+		steps = append(steps, argv)
+	}
+	if len(steps) != 3 {
+		t.Fatalf("want add+edit+commit, got %v", *calls)
+	}
+	add := steps[0]
+	if add[0] != "add" {
+		t.Fatalf("add subcommand: %v", add)
+	}
+	if !containsExact(add, "--domain=UI与交互") || !containsExact(add, "--prio=P1") {
+		t.Fatalf("add flags: %v", add)
+	}
+	if add[len(add)-1] != "新建标题（含引号\"分号;）" {
+		t.Fatalf("positional title must be last (trimmed): %v", add)
+	}
+	edit := steps[1]
+	if edit[0] != "edit" || edit[1] != "8" {
+		t.Fatalf("edit argv head: %v", edit)
+	}
+	sawBody := false
+	for _, arg := range edit[2:] {
+		eq := strings.Index(arg, "=")
+		if eq <= 0 || !strings.HasPrefix(arg, "--body-file=") {
+			t.Fatalf("edit argv carries non-whitelisted element %q (full: %v)", arg, edit)
+		}
+		sawBody = true
+	}
+	if !sawBody {
+		t.Fatalf("edit argv missing --body-file: %v", edit)
+	}
+	if len(*bodySeen) != 1 || (*bodySeen)[0] != "# 新任务正文\n- 第一条" {
+		t.Fatalf("body temp file content drift: %q", *bodySeen)
+	}
+	commit := steps[2]
+	if commit[0] != "commit" {
+		t.Fatalf("commit argv head: %v", commit)
+	}
+	// 临时文件用后即删。
+	for _, arg := range edit[2:] {
+		if strings.HasPrefix(arg, "--body-file=") {
+			if _, err := os.Stat(strings.TrimPrefix(arg, "--body-file=")); !os.IsNotExist(err) {
+				t.Fatalf("body temp file not removed: %v", err)
+			}
+		}
+	}
+}
+
+// 破坏即红对偶：必填校验缺失（空 title / 空 domain / 非法 prio）→ 拒绝且
+// 业务零 spawn（过滤器拆除即红）。
+func TestAddTasklistTaskValidationRejection(t *testing.T) {
+	path := seedTasklistDB(t)
+	resetTasklistCaches(t)
+	tempTlPyScript(t)
+	calls := installTlPyStub(t)
+	app := &App{}
+	for _, tc := range []struct {
+		label string
+		req   TasklistTaskAddRequest
+		want  string
+	}{
+		{"empty title", TasklistTaskAddRequest{Path: path, Title: "   ", Domain: "域", Priority: "P1"}, "标题不能为空"},
+		{"empty domain", TasklistTaskAddRequest{Path: path, Title: "标题", Domain: "  ", Priority: "P1"}, "领域必填"},
+		{"bad prio", TasklistTaskAddRequest{Path: path, Title: "标题", Domain: "域", Priority: "P9"}, "优先级"},
+		{"missing prio", TasklistTaskAddRequest{Path: path, Title: "标题", Domain: "域", Priority: ""}, "优先级"},
+	} {
+		res := app.AddTasklistTask(tc.req)
+		if res.Ok {
+			t.Fatalf("%s: should reject", tc.label)
+		}
+		if !strings.Contains(res.Error, tc.want) {
+			t.Fatalf("%s: error %q want contains %q", tc.label, res.Error, tc.want)
+		}
+	}
+	for _, argv := range *calls {
+		if !(len(argv) >= 2 && argv[len(argv)-1] == "--help") {
+			t.Fatalf("validation rejection must not spawn business steps: %v", argv)
+		}
+	}
+}
+
+// 护栏3 对偶（add 形态）：add 步非零退出 → stderr 原文进 Error，无后续步。
+func TestAddTasklistTaskAddStepFailure(t *testing.T) {
+	path := seedTasklistDB(t)
+	resetTasklistCaches(t)
+	tempTlPyScript(t)
+	calls := &[][]string{}
+	orig := tlpyRun
+	t.Cleanup(func() { tlpyRun = orig })
+	tlpyRun = func(python string, argv []string, timeout time.Duration) (string, string, error) {
+		if len(argv) >= 2 && argv[len(argv)-1] == "--help" {
+			return "usage: tl.py", "", nil
+		}
+		*calls = append(*calls, argv)
+		if argv[0] == "add" {
+			return "", "错误：任务 8 已存在", errors.New("exit status 1")
+		}
+		return "ok stdout\n", "", nil
+	}
+	app := &App{}
+	res := app.AddTasklistTask(TasklistTaskAddRequest{
+		Path: path, Title: "标题", Body: "有正文也不该写", Domain: "域", Priority: "P2",
+	})
+	if res.Ok || res.Num != 0 {
+		t.Fatalf("add failure must not be Ok: %+v", res)
+	}
+	if !strings.Contains(res.Error, "任务 8 已存在") {
+		t.Fatalf("stderr原文 must surface: %q", res.Error)
+	}
+	if len(*calls) != 1 {
+		t.Fatalf("failed add must not run edit/commit: %v", *calls)
+	}
+}
+
+// title 以 "-" 开头 → argv 插 "--" 分隔符（argparse 位置参数防误解析；实测
+// tl.py 行为钉死：-- 之后全部按位置参数处理）。
+func TestAddTasklistTaskTitleLeadingDash(t *testing.T) {
+	path := seedTasklistDB(t)
+	resetTasklistCaches(t)
+	tempTlPyScript(t)
+	calls := installTlPyStub(t)
+	orig := tlpyRun
+	t.Cleanup(func() { tlpyRun = orig })
+	inner := tlpyRun
+	tlpyRun = func(python string, argv []string, timeout time.Duration) (string, string, error) {
+		if len(argv) > 0 && argv[0] == "add" {
+			*calls = append(*calls, argv) // add 分支不走 inner（回执定制），手动捕获
+			return "created: 任务 8 [待做] -斜杠开头标题\n", "", nil
+		}
+		return inner(python, argv, timeout)
+	}
+	app := &App{}
+	res := app.AddTasklistTask(TasklistTaskAddRequest{
+		Path: path, Title: "-斜杠开头标题", Domain: "域", Priority: "P3",
+	})
+	if !res.Ok || res.Num != 8 {
+		t.Fatalf("leading-dash add: %+v", res)
+	}
+	var add []string
+	for _, argv := range *calls {
+		if len(argv) > 0 && argv[0] == "add" {
+			add = argv
+		}
+	}
+	if !containsExact(add, "--") || add[len(add)-1] != "-斜杠开头标题" {
+		t.Fatalf("leading-dash title must ride after a -- separator: %v", add)
+	}
+}
+
+// 回执解析失败的防御面：add 成功但 stdout 无编号 → Ok=true 附注提示补录
+// 正文（edit 步没有编号可挂，不 spawn）。
+func TestAddTasklistTaskNumParseFailure(t *testing.T) {
+	path := seedTasklistDB(t)
+	resetTasklistCaches(t)
+	tempTlPyScript(t)
+	calls := &[][]string{}
+	orig := tlpyRun
+	t.Cleanup(func() { tlpyRun = orig })
+	tlpyRun = func(python string, argv []string, timeout time.Duration) (string, string, error) {
+		if len(argv) >= 2 && argv[len(argv)-1] == "--help" {
+			return "usage: tl.py", "", nil
+		}
+		*calls = append(*calls, argv)
+		return "意外的回执格式", "", nil
+	}
+	app := &App{}
+	res := app.AddTasklistTask(TasklistTaskAddRequest{
+		Path: path, Title: "标题", Body: "正文", Domain: "域", Priority: "P2",
+	})
+	if !res.Ok || res.Num != 0 {
+		t.Fatalf("unparseable receipt stays Ok with Num=0: %+v", res)
+	}
+	if !strings.Contains(res.Output, "正文未写入") {
+		t.Fatalf("warning must surface in output: %q", res.Output)
+	}
+	for _, argv := range *calls {
+		if argv[0] == "edit" {
+			t.Fatalf("edit must not spawn without a parsed num: %v", calls)
+		}
+	}
+}

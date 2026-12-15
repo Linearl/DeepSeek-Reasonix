@@ -327,7 +327,7 @@ async function renderModal(root: ReturnType<typeof createRoot>, bindings: Taskli
   // 首批 3 行 / 共 7 行；续载页 3+1。行号降序（num DESC 与 Go 口径一致）。
   const mkRow = (num: number) => ({
     num, title: `任务${num}`, status: "pending", priority: "P2", domain: "域",
-    createdAt: "2026-12-10", doneAt: "", leftover: "", blockReason: "", groupTag: "",
+    createdAt: "2026-12-10", doneAt: "", leftover: "", blockReason: "", groupTag: "", note: "",
   });
   const pages: TasklistQueryResult[] = [
     { path: "D:/fixture/tasklist.db", rows: [1000, 999, 998].map(mkRow), total: 7, limited: true, elapsedMs: 1 },
@@ -354,6 +354,7 @@ async function renderModal(root: ReturnType<typeof createRoot>, bindings: Taskli
     openBoard: () => Promise.resolve({ path: "", stale: false, opened: false, error: "" }),
     getTaskDetail: () => Promise.resolve({ ...FIX_DETAIL }),
     saveTask: () => Promise.resolve({ ok: true, conflict: false, error: "", output: "", num: 0 }),
+    addTask: () => Promise.resolve({ ok: true, error: "", output: "", num: 0 }),
     probeWrite: () => Promise.resolve(fixtureProbe()),
   };
   await act(async () => {

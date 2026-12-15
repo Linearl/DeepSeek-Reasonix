@@ -48942,6 +48942,133 @@ button.statusbar__mcp:focus-visible {
   gap: 6px;
 }
 
+/* ── tl2160 批2：目录导航/态迁快捷按钮/新建表单/watching 观察期/内联下拉 ── */
+
+/* 第8项：body 目录条（md 区上方 chips，wrap；层级缩进用字号与左边距表达） */
+.tlpanel__detail-toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  flex: none;
+}
+.tlpanel__toc-item {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-elev);
+  color: var(--fg-dim);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.tlpanel__toc-item:hover {
+  color: var(--fg);
+  border-color: var(--accent);
+}
+.tlpanel__toc-item--l1 {
+  font-weight: 600;
+  color: var(--fg);
+}
+.tlpanel__toc-item--l2 {
+  padding-left: 12px;
+}
+.tlpanel__toc-item--l3 {
+  padding-left: 18px;
+  font-size: calc(var(--text-xs) - 1px);
+}
+.tlpanel__toc-item:focus-visible {
+  outline: 1px solid var(--accent);
+}
+
+/* 第12项：watching 观察期徽章（标题下方 note 行内；满两周高亮） */
+.tlpanel__watch {
+  font-size: var(--text-xs);
+  color: var(--fg-dim);
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--chart-4, var(--accent)) 14%, transparent);
+}
+.tlpanel__watch--done {
+  color: var(--warn, var(--fg));
+  font-weight: 600;
+  background: color-mix(in srgb, var(--warn, var(--accent)) 18%, transparent);
+}
+
+/* 第14项：内联下拉菜单（挂 .anchored-popover 通用底子 tl2140——
+   background: var(--surface) 深浅主题均为不透明表面色，本块只补
+   布局与 hover，不另设背景 = 深浅主题可见性由基类单点承载） */
+.tlpanel__cell-menu {
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  max-height: 320px;
+  overflow: auto;
+  padding: 4px;
+  gap: 1px;
+}
+.tlpanel__cell-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: var(--radius-sm, 6px);
+  background: transparent;
+  color: var(--fg);
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.tlpanel__cell-menu-item:hover {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.tlpanel__cell-menu-key {
+  color: var(--fg-faint, var(--fg-dim));
+  font-size: var(--text-xs);
+  font-family: var(--font-mono, monospace);
+}
+/* 单元格按钮化（内联编辑入口）：视觉延续原文本，hover 提示可编辑 */
+.tlpanel__cell-btn {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+.tlpanel__cell-btn:hover {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.tlpanel__cell-btn:focus-visible {
+  outline: 1px solid var(--accent);
+}
+
+/* 第10项：新建表单（复用 tlpanel__detail 弹层骨架；本块只收动作行） */
+.tlpanel__create-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+/* 第11项：导出菜单（同内联下拉基底） */
+.tlpanel__export-menu {
+  display: flex;
+  flex-direction: column;
+  min-width: 150px;
+  padding: 4px;
+  gap: 1px;
+}
+
 /* ── tl2109：群聊/单聊消息流跳到底部 + 面板内关键字搜索 ────────────── */
 .collab-stream-wrap {
   position: relative;

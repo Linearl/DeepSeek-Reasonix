@@ -7326,6 +7326,31 @@ export const en = {
   "exportLogs.inProgress": "Exporting logs…",
   "exportLogs.done": "Logs exported: {path}",
 
+  // ── tl2160 task panel batch 2 (keys appended in a trailing EOF section to
+  //    shrink merge-conflict surface with in-flight locale branches
+  //    tl2164/tl2184; later tasks continue below this section) ────────────
+  // Item 10 create task (tl.py add channel; title/domain/prio required = 2026-12-05 rule)
+  "tasklist.create.open": "New task",
+  "tasklist.create.title": "New task",
+  "tasklist.create.required": "Title, domain and priority are required (tl.py add rule since 2026-12-05: missing values created empty-field tasks)",
+  // Item 11 export filtered rows (csv/md)
+  "tasklist.export.button": "Export",
+  "tasklist.export.working": "Exporting…",
+  "tasklist.export.csv": "Export CSV",
+  "tasklist.export.md": "Export Markdown",
+  "tasklist.export.failed": "Export failed: file download is unavailable in this environment",
+  "tasklist.export.mdTitle": "Task list export (current filters)",
+  // Item 12 watching period badge (note format: "观察期 YYYYMMDD→YYYYMMDD")
+  "tasklist.watch.progress": "Watching · since {start} · {days}/14 days",
+  "tasklist.watch.done": "Watch window done (since {start}, {days} days) · ready for verified",
+  // Item 14 status/priority inline dropdown edit
+  "tasklist.cell.editHint": "Click to pick (Excel-style inline edit)",
+  "tasklist.cell.clearPrio": "Clear priority",
+  // Item 8 body outline navigation
+  "tasklist.detail.toc": "Outline",
+  // Item 9 quick status transition confirm dialog
+  "tasklist.detail.quick.title": "Confirm status change",
+  "tasklist.detail.quick.confirm": "Confirm",
 };
 
 export type DictKey = keyof typeof en;

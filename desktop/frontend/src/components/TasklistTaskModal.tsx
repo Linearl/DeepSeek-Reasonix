@@ -14,15 +14,26 @@
 //
 // 复制全文 = 元数据 + body 的 markdown 全文（writeClipboardText 三级通道，
 // CopyButton 同款）。
+//
+// tl2160 批2 增量：
+//   第8项 body 目录导航 — view 态 md 区上方 TOC 条（ATX h1-h3；代码块内
+//   # 不算，fence 跟踪在 parseTasklistOutline）；点击条目 scrollIntoView
+//   定位（渲染后 DOM 标题序与 outline 序同源 ATX 解析、天然一致）。
+//   第9项 态迁快捷按钮 — view 态常用态迁一键（verified/done/watching/
+//   blocked，当前态不出现）+ConfirmDialog 确认；写通道与编辑保存同源
+//   （saveTask=Go diff→tl.py set，护栏2 baseHash 随行），conflict/失败
+//   走既有错误条契约。
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check, Copy, Pencil, Save, X } from "lucide-react";
 import { writeClipboardText } from "./CopyButton";
+import { useConfirmDialog } from "./ConfirmDialog";
+import { parseTasklistOutline } from "../lib/tasklistOutline";
 import type { TasklistTaskDetail, TasklistTaskSaveRequest, TasklistTaskSaveResult, TasklistWriteProbe } from "../lib/bridge";
 import { useT } from "../lib/i18n";
-import { TASKLIST_STATUS_KEYS, tasklistStatusLabel } from "../lib/tasklistStatus";
+import { TASKLIST_STATUS_DICT, TASKLIST_STATUS_KEYS, tasklistStatusLabel } from "../lib/tasklistStatus";
 
 /** 数据通道注入缝：面板透传，harness 传 fixture。 */
 export interface TasklistModalBindings {
@@ -32,6 +43,11 @@ export interface TasklistModalBindings {
 
 const MODAL_STATUSES = TASKLIST_STATUS_KEYS;
 const MODAL_PRIORITIES = ["P0", "P1", "P2", "P3"] as const;
+
+/** tl2160 第9项 — 态迁快捷按钮目标集（常用态迁一键；当前态不出现）。
+ *  全部 8 态都能经编辑表单达到——这里只收最常用四个，保持 view 态头部
+ *  一行放得下。 */
+const QUICK_TRANSITIONS = ["verified", "done", "watching", "blocked"] as const;
 
 interface TasklistTaskModalProps {
   num: number;
@@ -65,6 +81,20 @@ export function TasklistTaskModal({ num, path, bindings, probe, onClose, onSaved
   const [conflict, setConflict] = useState(false);
   const [copied, setCopied] = useState(false);
   const copiedTimerRef = useRef(0);
+  // tl2160 第9项：态迁快捷按钮走 confirm→saveTask；复用 saving/saveError/
+  // conflict 通道（与编辑保存同一错误契约）。
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
+  // tl2160 第8项：body 目录（ATX h1-h3；fence 内 # 不算）。
+  const outline = useMemo(() => parseTasklistOutline(detail?.body ?? ""), [detail?.body]);
+  const mdRef = useRef<HTMLDivElement | null>(null);
+
+  const scrollToHeading = useCallback((index: number) => {
+    const headings = mdRef.current?.querySelectorAll("h1, h2, h3");
+    const target = headings?.[index];
+    if (target) {
+      target.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+  }, []);
 
   const loadDetail = useCallback(async () => {
     try {
@@ -187,6 +217,49 @@ export function TasklistTaskModal({ num, path, bindings, probe, onClose, onSaved
   const editBlocked = probe !== null && !probe.available;
   const editBlockedReason = probe?.reason || "";
 
+  // tl2160 第9项：常用态迁一键（view 态）。确认后与编辑保存同通道
+  // （saveTask：护栏2 baseHash 比对 → Go diff → 只 status 变化时走
+  // tl.py set——done_at 重写等语义由 tl.py 单点承载）。五字段送当前
+  // 详情原值，只有 status 换目标态；成功后重读详情（新哈希）+onSaved。
+  const quickTransition = useCallback(async (target: string) => {
+    if (!detail || saving) return;
+    const ok = await confirm({
+      title: t("tasklist.detail.quick.title"),
+      message: `tl${detail.num} · ${t(TASKLIST_STATUS_DICT[target])}`,
+      confirmLabel: t("tasklist.detail.quick.confirm"),
+      cancelLabel: t("tasklist.detail.cancel"),
+    });
+    if (!ok) return;
+    setSaving(true);
+    setSaveError("");
+    setConflict(false);
+    try {
+      const res = await bindings.saveTask({
+        path,
+        num,
+        baseHash: detail.hash,
+        title: detail.title,
+        body: detail.body,
+        status: target,
+        priority: detail.priority,
+        domain: detail.domain,
+      });
+      if (res.ok) {
+        setSaveError("");
+        setConflict(false);
+        await loadDetail();
+        onSaved();
+      } else {
+        setSaveError(res.error);
+        setConflict(res.conflict);
+      }
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  }, [bindings, confirm, detail, loadDetail, num, onSaved, path, saving, t]);
+
   return (
     <div className="tlpanel__detail-backdrop" data-testid="tl-detail" onPointerDown={onBackdropPointerDown}>
       <div className="tlpanel__detail" role="dialog" aria-modal="true" aria-label={`${t("tasklist.detail.title")} #${num}`} data-testid="tl-detail-modal">
@@ -195,6 +268,25 @@ export function TasklistTaskModal({ num, path, bindings, probe, onClose, onSaved
             #{num} {detail?.title ?? ""}
           </span>
           <span className="res-panel__spacer" />
+          {/* tl2160 第9项：常用态迁一键（view 态；当前态不出现；护栏1
+              probe 不可用时置灰）。确认框走 ConfirmDialog。 */}
+          {mode === "view" && detail && (
+            <>
+              {QUICK_TRANSITIONS.filter((s) => s !== detail.status).map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  className="btn btn--secondary btn--sm"
+                  data-testid={`tl-detail-quick-${s}`}
+                  disabled={saving || editBlocked}
+                  title={editBlocked ? editBlockedReason : undefined}
+                  onClick={() => { void quickTransition(s); }}
+                >
+                  {t(TASKLIST_STATUS_DICT[s])}
+                </button>
+              ))}
+            </>
+          )}
           {mode === "view" && (
             <>
               <button type="button" className="btn btn--secondary btn--sm" data-testid="tl-detail-copy" onClick={() => { void copyFullText(); }}>
@@ -287,6 +379,25 @@ export function TasklistTaskModal({ num, path, bindings, probe, onClose, onSaved
               </div>
             ) : (
               <>
+                {/* tl2160 第8项：body 目录（h1-h3 ≥1 条时渲染；点击滚动
+                    定位——渲染 DOM 标题序与 outline 序同源 ATX 解析一致，
+                    越界点击静默忽略）。 */}
+                {outline.length > 0 && (
+                  <nav className="tlpanel__detail-toc" data-testid="tl-detail-toc" aria-label={t("tasklist.detail.toc")}>
+                    {outline.map((entry, i) => (
+                      <button
+                        key={`${i}-${entry.text}`}
+                        type="button"
+                        className={`tlpanel__toc-item tlpanel__toc-item--l${entry.level}`}
+                        data-testid={`tl-detail-toc-${i}`}
+                        title={entry.text}
+                        onClick={() => scrollToHeading(i)}
+                      >
+                        {entry.text}
+                      </button>
+                    ))}
+                  </nav>
+                )}
                 <div className="tlpanel__detail-meta" data-testid="tl-detail-meta">
                   <span className={`tlpanel__status tlpanel__status--${detail.status}`}>{tasklistStatusLabel(detail.status, t)}</span>
                   {detail.priority ? (
@@ -315,7 +426,7 @@ export function TasklistTaskModal({ num, path, bindings, probe, onClose, onSaved
                     ))}
                   </div>
                 )}
-                <div className="tlpanel__detail-md md" data-testid="tl-detail-md">
+                <div ref={mdRef} className="tlpanel__detail-md md" data-testid="tl-detail-md">
                   {/* XSS 面：ReactMarkdown 默认（无 rehype-raw）不解析 raw HTML，
                       危险标签以文本呈现；urlTransform 清 javascript: 协议。 */}
                   <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }]]}>{detail.body || t("tasklist.detail.noBody")}</ReactMarkdown>
@@ -325,6 +436,8 @@ export function TasklistTaskModal({ num, path, bindings, probe, onClose, onSaved
           </div>
         )}
       </div>
+      {/* tl2160 第9项：态迁确认框（useConfirmDialog 的 portal 渲染节点）。 */}
+      {confirmDialog}
     </div>
   );
 }

@@ -211,7 +211,7 @@ function makeBindings(
             doneAt: "",
             leftover: "",
             blockReason: "",
-            groupTag: "",
+            groupTag: "", note: "",
           },
         ],
       };
@@ -222,6 +222,7 @@ function makeBindings(
     // tl2159 批1：详情弹窗/写通道注入缝（既有用例不触达，给可用桩保形状齐）。
     getTaskDetail: () => Promise.reject(new Error("not wired in this fixture")),
     saveTask: () => Promise.reject(new Error("not wired in this fixture")),
+    addTask: () => Promise.resolve({ ok: true, error: "", output: "", num: 0 }),
     probeWrite: () => Promise.resolve({ available: true, reason: "", python: "python", scriptPath: "tl.py" }),
   };
   if (options.withProjects) {
@@ -694,9 +695,17 @@ dom.window.close();
     "TasklistPanel wires reset button and tasklistFilterMemory helpers",
   );
   // 只读红线守卫：本件纯前端 localStorage 偏好，不新增任务写桥接。
+  // tl2160 语义演进（任务书批2 拍板：写 UI 进面板，走 tl.py 通道）：退役
+  // 旧桥 UpdateTask/DeleteTask 仍禁；写调用必须经 bindings 注入缝
+  // （b.saveTask/b.addTask → Go 拼 tl.py set/edit/add，护栏1 probe 闸门），
+  // db 直读仍恒 mode=ro（Go 面钉死）。
   ok(
-    !panelSrc.includes("UpdateTask") && !panelSrc.includes("DeleteTask") && !panelSrc.includes("AddTask"),
-    "read-only red line intact: no task mutation bridge calls in TasklistPanel",
+    !panelSrc.includes("UpdateTask") && !panelSrc.includes("DeleteTask"),
+    "read-only red line intact: no legacy UpdateTask/DeleteTask bridge calls in TasklistPanel",
+  );
+  ok(
+    panelSrc.includes("b.saveTask") && panelSrc.includes("b.addTask") && panelSrc.includes("probeWrite"),
+    "tl2160: writes ride the bindings seam (tl.py channel) behind the probe gate",
   );
 }
 
