@@ -5,14 +5,14 @@
     "complexity": 2757,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 21293,
-    "file-size": 186635,
+    "essay": 21344,
+    "file-size": 186902,
     "function-size": 19447,
     "layering": 2,
     "marker": 0,
     "narrative": 181,
     "struct-state": 230,
-    "test-file-size": 59662
+    "test-file-size": 59846
   },
   "files": {
     "benchmarks/experience/collect.go": {
@@ -239,8 +239,8 @@
       "function-size": 8
     },
     "desktop/binds_workspace.go": {
-      "essay": 26,
-      "file-size": 2345,
+      "essay": 30,
+      "file-size": 2352,
       "function-size": 19
     },
     "desktop/builtin_roots.go": {
@@ -435,7 +435,7 @@
       "test-file-size": 282
     },
     "desktop/frontend/src/__tests__/collab-inbox-panel.test.tsx": {
-      "test-file-size": 219
+      "test-file-size": 403
     },
     "desktop/frontend/src/__tests__/composer-goal-toggle.test.tsx": {
       "test-file-size": 1810
@@ -480,7 +480,7 @@
       "test-file-size": 7
     },
     "desktop/frontend/src/components/ApprovalModal.tsx": {
-      "file-size": 323
+      "file-size": 324
     },
     "desktop/frontend/src/components/CapabilitiesPanel.tsx": {
       "file-size": 2650
@@ -492,10 +492,10 @@
       "file-size": 621
     },
     "desktop/frontend/src/components/CollabInboxPanel.tsx": {
-      "file-size": 727
+      "file-size": 949
     },
     "desktop/frontend/src/components/Composer.tsx": {
-      "file-size": 6460
+      "file-size": 6471
     },
     "desktop/frontend/src/components/ContextPanel.tsx": {
       "file-size": 612
@@ -573,7 +573,7 @@
       "file-size": 8
     },
     "desktop/frontend/src/lib/bridge.ts": {
-      "file-size": 2838
+      "file-size": 2841
     },
     "desktop/frontend/src/lib/bridgeBrowserMock.ts": {
       "file-size": 5088
@@ -4584,9 +4584,12 @@
     "internal/collabchannel/routing_test.go": {
       "essay": 8
     },
+    "internal/collabinbox/alltotal_test.go": {
+      "essay": 1
+    },
     "internal/collabinbox/collabinbox.go": {
-      "essay": 24,
-      "file-size": 781
+      "essay": 28,
+      "file-size": 804
     },
     "internal/collabinbox/delete_test.go": {
       "essay": 9
@@ -4605,6 +4608,15 @@
     },
     "internal/collabinbox/fold_markread_test.go": {
       "essay": 1
+    },
+    "internal/collabinbox/history_cache.go": {
+      "essay": 30
+    },
+    "internal/collabinbox/history_cache_bench_test.go": {
+      "essay": 6
+    },
+    "internal/collabinbox/history_cache_test.go": {
+      "essay": 6
     },
     "internal/collabinbox/lock_timeout_test.go": {
       "essay": 4
