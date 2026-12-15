@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -29,6 +30,13 @@ type Server struct {
 	enableSFT     bool
 	slowReaddir   time.Duration
 	onSFTPRequest func(typ byte)
+	// tl2188r6 fault-injection knobs (see the matching Options fields).
+	maxSFTPSessionsPerConn int
+	killSFTPOnOpenDir      string
+
+	// connCount tallies connections that completed the SSH handshake
+	// (tl2188r6: the no-storm assertions compare it across page requests).
+	connCount atomic.Int32
 
 	mu        sync.Mutex
 	conns     []net.Conn
@@ -59,6 +67,29 @@ type Options struct {
 	// client→server SFTP request packet (tl2188r3: pin that listing issues
 	// no Stat/Lstat/Readlink requests).
 	OnSFTPRequest func(typ byte)
+	// MaxSFTPSessionsPerConn, when > 0, caps the number of SFTP subsystem
+	// channels a single SSH connection may open: the (N+1)-th `subsystem
+	// sftp` request is answered with a failure reply — the client-side shape
+	// is "subsystem request failed", before any SFTP byte flows. A general
+	// server-budget knob (tl2188r6 ruled this shape OUT for the NAS — the
+	// matrix showed a second channel on the shared connection works — but it
+	// stays available as the session-stage failure injector).
+	MaxSFTPSessionsPerConn int
+	// KillSFTPOnOpenDir, when non-empty, closes an SFTP channel the moment
+	// an SSH_FXP_OPENDIR for exactly this path arrives, before any reply
+	// (tl2188r6: the UGREEN NAS shape — specific paths kill the sftp-server
+	// process on first touch; other paths and the transport are unaffected).
+	// The client-side symptom is the production one: a clean EOF while
+	// waiting for the reply header ("read header: EOF"). "" disables.
+	KillSFTPOnOpenDir string
+}
+
+// ConnCount reports how many connections have completed the SSH handshake
+// since the server started (tl2188r6 no-storm pin: a page request may dial
+// at most one dedicated connection, and repeated failures must not dial
+// more).
+func (s *Server) ConnCount() int {
+	return int(s.connCount.Load())
 }
 
 // Start launches a server on 127.0.0.1:0.
@@ -105,15 +136,17 @@ func Start(t *testing.T, opts Options) *Server {
 		t.Fatalf("listen: %v", err)
 	}
 	s := &Server{
-		Addr:          ln.Addr().String(),
-		HostKey:       hostKeys[0],
-		config:        cfg,
-		listener:      ln,
-		execFunc:      opts.Exec,
-		sftpRoot:      opts.SFTPRoot,
-		enableSFT:     opts.SFTPRoot != "",
-		slowReaddir:   opts.SlowReaddir,
-		onSFTPRequest: opts.OnSFTPRequest,
+		Addr:                   ln.Addr().String(),
+		HostKey:                hostKeys[0],
+		config:                 cfg,
+		listener:               ln,
+		execFunc:               opts.Exec,
+		sftpRoot:               opts.SFTPRoot,
+		enableSFT:              opts.SFTPRoot != "",
+		slowReaddir:            opts.SlowReaddir,
+		onSFTPRequest:          opts.OnSFTPRequest,
+		maxSFTPSessionsPerConn: opts.MaxSFTPSessionsPerConn,
+		killSFTPOnOpenDir:      opts.KillSFTPOnOpenDir,
 	}
 	s.wg.Add(1)
 	go s.serve()
@@ -188,11 +221,15 @@ func (s *Server) handleConn(nConn net.Conn) {
 		return
 	}
 	defer sshConn.Close()
+	s.connCount.Add(1)
+	// Per-connection SFTP channel budget (tl2188r6 MaxSFTPSessionsPerConn).
+	// Sessions open on goroutines, hence the atomic.
+	var sftpSessions atomic.Int32
 	go s.handleGlobalRequests(sshConn, reqs)
 	for newCh := range chans {
 		switch newCh.ChannelType() {
 		case "session":
-			go s.handleSession(newCh)
+			go s.handleSession(newCh, &sftpSessions)
 		case "direct-tcpip":
 			go s.handleDirectTCPIP(newCh)
 		default:
@@ -222,7 +259,7 @@ func (s *Server) handleGlobalRequests(conn *ssh.ServerConn, reqs <-chan *ssh.Req
 	}
 }
 
-func (s *Server) handleSession(newCh ssh.NewChannel) {
+func (s *Server) handleSession(newCh ssh.NewChannel, sftpSessions *atomic.Int32) {
 	ch, reqs, err := newCh.Accept()
 	if err != nil {
 		return
@@ -240,6 +277,16 @@ func (s *Server) handleSession(newCh ssh.NewChannel) {
 		case "subsystem":
 			name := parseStringPayload(req.Payload)
 			if name == "sftp" && s.enableSFT {
+				// tl2188r6: a per-connection SFTP channel budget. A request
+				// past the cap gets the same failure reply a server gives
+				// for an unknown subsystem — the client-side shape is
+				// "subsystem request failed", before any SFTP byte flows.
+				if s.maxSFTPSessionsPerConn > 0 && sftpSessions.Add(1) > int32(s.maxSFTPSessionsPerConn) {
+					if req.WantReply {
+						_ = req.Reply(false, nil)
+					}
+					continue
+				}
 				if req.WantReply {
 					_ = req.Reply(true, nil)
 				}

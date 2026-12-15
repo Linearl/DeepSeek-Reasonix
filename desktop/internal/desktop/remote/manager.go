@@ -147,6 +147,12 @@ type SSHClient interface {
 	// lifecycle (reconnect teardown) is exactly the pager lifecycle.
 	DirPage(ctx context.Context, dir string, max int) ([]sftpfs.Entry, bool, error)
 	DirPageClose(dir string)
+	// KillerDirDeadline reports a live tl2188r6 verdict for dir: the server
+	// killed the pager's own SFTP channel on first touch of that directory.
+	// Shared-handle callers consult it BEFORE issuing OPENDIR on the shared
+	// session — that session serves every other directory and the workspace
+	// surface, and the server-side crash takes the whole channel with it.
+	KillerDirDeadline(dir string) (time.Time, bool)
 }
 
 // remoteListPageSize is the explorer listing page (tl2188r5 S1). Aligned with
@@ -709,6 +715,18 @@ func (m *Manager) ListDir(Ctx context.Context, hostID, path string) ([]RemoteDir
 	Ctx = ctx
 	c, err := m.fs(Ctx, hostID)
 	if err != nil {
+		remoteFileOpLog("list_dir", hostID, path, start, err)
+		return nil, err
+	}
+	// tl2188r6: a directory with a live killer verdict never reaches the
+	// shared session. This un-paged path lists through WithSFTP — the ONE
+	// sftp channel every other directory and the workspace surface share —
+	// and the server-side crash on these paths takes that channel down,
+	// which is precisely the heal → reconnect → refresh-all → re-list fuel
+	// behind the R4 loop. Fail fast with the same readable error the paged
+	// path reports; no wire, no heal, no reconnect.
+	if _, killed := c.KillerDirDeadline(path); killed {
+		err := remote.ErrDirListingUnavailable
 		remoteFileOpLog("list_dir", hostID, path, start, err)
 		return nil, err
 	}

@@ -87,6 +87,63 @@ const sftpWireTimeout = 30 * time.Second
 // drop the pager and restart the listing.
 var ErrPagerClosed = errors.New("sftpfs: directory pager closed")
 
+// PagerStage names the phase a pager failure happened in (tl2188r6). The
+// supervisor's fallback ladder keys off it: a session-stage failure says
+// nothing about the server's readdir behavior (the channel never got that
+// far), so a lower rung is still worth trying; a readdir-stage failure on a
+// dedicated connection is evidence the server cannot enumerate this
+// directory at the pager's pace, and escalating to a full listing would
+// only be a bigger burst.
+type PagerStage int
+
+const (
+	// PagerStageSession: NewSession, the subsystem request, or the INIT
+	// handshake. No directory was touched.
+	PagerStageSession PagerStage = iota + 1
+	// PagerStageReaddir: OPENDIR / READDIR / CLOSE on the wire.
+	PagerStageReaddir
+)
+
+func (s PagerStage) String() string {
+	switch s {
+	case PagerStageSession:
+		return "session"
+	case PagerStageReaddir:
+		return "readdir"
+	}
+	return "unknown"
+}
+
+// PagerError is every non-cancellation failure a pager reports, tagged with
+// the stage. errors.As / errors.Is unwrap through to the cause (which for
+// transport deaths stays in the connection-lost family via IsConnLost).
+type PagerError struct {
+	Stage PagerStage
+	Err   error
+}
+
+func (e *PagerError) Error() string { return e.Err.Error() }
+func (e *PagerError) Unwrap() error { return e.Err }
+
+// PagerStageOf reports the stage of err, or false when err is not a pager
+// error (caller cancellation, ErrPagerClosed, a plain error).
+func PagerStageOf(err error) (PagerStage, bool) {
+	var pe *PagerError
+	if errors.As(err, &pe) {
+		return pe.Stage, true
+	}
+	return 0, false
+}
+
+// PagerOptions tunes a pager (tl2188r6). The zero value is the R5 behavior.
+type PagerOptions struct {
+	// ReadDirInterval pauses this long between the READDIR requests of one
+	// page (the first request of a page is never delayed — the first screen
+	// stays immediate). A pacing knob for servers that punish back-to-back
+	// READDIRs; 0 disables pacing.
+	ReadDirInterval time.Duration
+}
+
 // DirPager is a paged directory listing bound to its own SFTP subsystem
 // session. One pager lists ONE directory: OPENDIR happens lazily on the
 // first Next, READDIR batches arrive paced by each Next call, and the handle
@@ -105,6 +162,13 @@ type DirPager struct {
 	eof     bool   // server reported EOF (listing complete)
 	closed  bool   // Close ran
 	nextID  uint32 // wire request id
+	// delivered counts entries handed to the caller over this pager's life
+	// (tl2188r6): a failure with delivered == 0 is the "first op dies"
+	// shape — nothing was shown yet, so the supervisor may still fall back
+	// without the user seeing a half listing.
+	delivered int
+	// readDirInterval paces the READDIR requests inside one page (R5: 0).
+	readDirInterval time.Duration
 	// pending holds entries already received from the server but not yet
 	// delivered to the caller (a NAME reply can carry more than `max` when
 	// max is smaller than the server's batch size — the handle cursor has
@@ -114,32 +178,48 @@ type DirPager struct {
 
 // NewDirPager opens the SFTP subsystem session for a pager (transport only —
 // the OPENDIR goes out on the first Next). The returned pager must be closed;
-// Close is idempotent.
+// Close is idempotent. R5 behavior (no READDIR pacing); see
+// NewDirPagerWithOptions.
 func NewDirPager(cl *ssh.Client, dir string) (*DirPager, error) {
+	return NewDirPagerWithOptions(cl, dir, PagerOptions{})
+}
+
+// NewDirPagerWithOptions is NewDirPager with pacing options. Every
+// establishment failure (session, subsystem request, INIT handshake) comes
+// back as a *PagerError in PagerStageSession.
+func NewDirPagerWithOptions(cl *ssh.Client, dir string, opts PagerOptions) (*DirPager, error) {
 	session, err := cl.NewSession()
 	if err != nil {
-		return nil, fmt.Errorf("sftpfs: pager session: %w", err)
+		return nil, &PagerError{Stage: PagerStageSession, Err: fmt.Errorf("sftpfs: pager session: %w", err)}
 	}
 	pw, err := session.StdinPipe()
 	if err != nil {
 		_ = session.Close()
-		return nil, fmt.Errorf("sftpfs: pager stdin: %w", err)
+		return nil, &PagerError{Stage: PagerStageSession, Err: fmt.Errorf("sftpfs: pager stdin: %w", err)}
 	}
 	pr, err := session.StdoutPipe()
 	if err != nil {
 		_ = session.Close()
-		return nil, fmt.Errorf("sftpfs: pager stdout: %w", err)
+		return nil, &PagerError{Stage: PagerStageSession, Err: fmt.Errorf("sftpfs: pager stdout: %w", err)}
 	}
 	if err := session.RequestSubsystem("sftp"); err != nil {
 		_ = session.Close()
-		return nil, fmt.Errorf("sftpfs: pager subsystem: %w", err)
+		return nil, &PagerError{Stage: PagerStageSession, Err: fmt.Errorf("sftpfs: pager subsystem: %w", err)}
 	}
-	p := &DirPager{dir: dir, pr: pr, pw: pw, session: session}
+	p := &DirPager{dir: dir, pr: pr, pw: pw, session: session, readDirInterval: opts.ReadDirInterval}
 	if err := p.handshake(); err != nil {
 		_ = p.Close()
-		return nil, err
+		return nil, &PagerError{Stage: PagerStageSession, Err: err}
 	}
 	return p, nil
+}
+
+// Delivered reports how many entries this pager has handed to the caller
+// (tl2188r6 "first op dies" discriminator).
+func (p *DirPager) Delivered() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.delivered
 }
 
 // handshake exchanges INIT/VERSION. A server that cannot agree on v3 is not
@@ -163,58 +243,89 @@ func (p *DirPager) handshake() error {
 
 // Next returns the next page of up to max entries. done=true means the
 // listing is complete (server EOF seen); the returned entries are the final
-// batch. Errors are classified: transport/session death maps into the
-// connection-lost family (IsConnLost), server-side readdir failures (e.g.
-// permission denied) come back as plain errors. After an error the pager is
-// dead — drop it and restart the listing.
-func (p *DirPager) Next(ctx context.Context, max int) ([]Entry, bool, error) {
+// batch. Errors are classified: wire failures come back as *PagerError in
+// PagerStageReaddir (transport/session death stays in the connection-lost
+// family via IsConnLost underneath; server-side failures such as permission
+// denied are plain causes), while caller cancellation is returned bare so
+// the supervisor never treats it as a server fault. After an error the pager
+// is dead — drop it and restart the listing.
+func (p *DirPager) Next(ctx context.Context, max int) (out []Entry, done bool, err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	// Whatever leaves this call (full page, final page, partial tail on a
+	// mid-page error) has been handed to the caller — account it (tl2188r6).
+	start := p.delivered
+	defer func() { p.delivered = start + len(out) }()
 	if p.closed {
 		return nil, true, ErrPagerClosed
 	}
 	if p.eof {
-		out := p.takePending(max)
-		return out, true, nil
+		page := p.takePending(max)
+		return page, true, nil
 	}
 	if !p.open {
-		if err := p.opendir(ctx); err != nil {
+		if oerr := p.opendir(ctx); oerr != nil {
 			p.markDead()
-			return nil, true, err
+			return nil, true, &PagerError{Stage: PagerStageReaddir, Err: oerr}
 		}
 	}
-	out := p.takePending(max)
-	for len(out) < max {
-		if err := ctx.Err(); err != nil {
+	page := p.takePending(max)
+	for len(page) < max {
+		if cerr := ctx.Err(); cerr != nil {
 			// Caller canceled mid-page: the entries fetched so far are still
 			// a valid page tail (same partial semantics as awaitList).
-			if len(out) > 0 {
-				return out, false, fmt.Errorf("%w: %w", ErrPartial, err)
+			if len(page) > 0 {
+				return page, false, fmt.Errorf("%w: %w", ErrPartial, cerr)
 			}
-			return nil, false, err
+			return nil, false, cerr
 		}
-		n, entries, done, err := p.readdirBatch(ctx, max-len(out))
-		if err != nil {
+		n, entries, allDone, rerr := p.readdirBatch(ctx, max-len(page))
+		if rerr != nil {
 			p.markDead()
-			return out, true, err
+			return page, true, &PagerError{Stage: PagerStageReaddir, Err: rerr}
 		}
-		out = append(out, entries...)
-		if done {
+		page = append(page, entries...)
+		if allDone {
 			p.eof = true
 			_ = p.closeHandle(ctx)
 			// Serve any buffered remainder as the tail of this final page.
-			out = append(out, p.takePending(max-len(out))...)
-			return out, true, nil
+			page = append(page, p.takePending(max-len(page))...)
+			return page, true, nil
 		}
 		if n == 0 {
 			// Server answered NAME with zero entries and no EOF: treat as EOF
 			// to avoid a spin loop on a misbehaving server.
 			p.eof = true
 			_ = p.closeHandle(ctx)
-			return out, true, nil
+			return page, true, nil
+		}
+		// tl2188r6: pace the READDIR requests inside one page. The first
+		// request of a page is never delayed (first screen stays
+		// immediate); only a follow-up burst within the same page waits.
+		if p.readDirInterval > 0 && len(page) < max {
+			if !p.pace(ctx, p.readDirInterval) {
+				if len(page) > 0 {
+					return page, false, fmt.Errorf("%w: %w", ErrPartial, ctx.Err())
+				}
+				return nil, false, ctx.Err()
+			}
 		}
 	}
-	return out, false, nil
+	return page, false, nil
+}
+
+// pace waits d or until ctx ends; false = ctx ended first (caller holds
+// p.mu — the wait is under the pager lock on purpose: a page is one unit of
+// work, and the next page must not interleave with this one's pacing).
+func (p *DirPager) pace(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 // takePending moves up to max buffered entries to the caller (caller holds

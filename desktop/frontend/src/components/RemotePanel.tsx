@@ -6,7 +6,7 @@ import { app } from "../lib/bridge";
 import { createSafeMeasureElement, createSafeObserveElementRect } from "../lib/virtualViewport";
 import { formatActionError } from "../lib/actionErrors";
 import { useT } from "../lib/i18n";
-import { isRemoteDegradedWarning, isRemoteTerminalFailure, remoteConnectionErrorSummaryKey } from "../lib/remoteErrors";
+import { isRemoteDegradedWarning, isRemoteDirUnavailable, isRemoteTerminalFailure, remoteConnectionErrorSummaryKey } from "../lib/remoteErrors";
 import { resolveRemoteWorkspace } from "../lib/remoteWorkspace";
 import { publishNavigationIntent } from "../lib/useNavigationIntentFence";
 import { useRemoteStore, type RemoteExplorerTab } from "../store/remote";
@@ -301,7 +301,15 @@ export function RemoteFilesTab({
         // tl2188r4 C3: restore the old entries on error — the tree keeps the
         // last known state instead of a partial new listing.
         restoreOld();
-        const msg = t("remote.tree.loadError", { err: String(e) });
+        // tl2188r6: a directory the server refuses to list is a state, not a
+        // wire error — plain language (plus what is still on screen) instead
+        // of the raw "connection lost: read header: EOF".
+        const kept = oldEntries?.length ?? 0;
+        const msg = isRemoteDirUnavailable(e)
+          ? kept > 0
+            ? t("remote.tree.dirUnavailableMore", { n: kept })
+            : t("remote.tree.dirUnavailable")
+          : t("remote.tree.loadError", { err: String(e) });
         setLoadErr(msg);
         setDirErrs((m) => ({ ...m, [path]: String(e) }));
       }
@@ -353,12 +361,18 @@ export function RemoteFilesTab({
         clearLoading(path);
         // Continuation failure keeps the loaded prefix on screen (r4 C3
         // semantics) and surfaces the retryable error row.
-        const msg = t("remote.tree.loadError", { err: String(e) });
+        // tl2188r6: server-refused directory → plain-language state carrying
+        // the "N loaded / rest unavailable / retry" facts.
+        const msg = isRemoteDirUnavailable(e)
+          ? current.length > 0
+            ? t("remote.tree.dirUnavailableMore", { n: current.length })
+            : t("remote.tree.dirUnavailable")
+          : t("remote.tree.loadError", { err: String(e) });
         setLoadErr(msg);
         setDirErrs((m) => ({ ...m, [path]: String(e) }));
       }
     },
-    [clearLoading, entriesByDir, fetchPage, t],
+    [clearLoading, entriesByDir, fetchPage, hostId, t],
   );
 
   // tl2199 R-d: cache refresh exit (the FileZilla is_outdated minimal shape).
@@ -562,7 +576,13 @@ export function RemoteFilesTab({
     return (
       <div className="remote-tree__error-row" style={indent}>
         <span className="remote-panel__error" role="alert">
-          {t("remote.tree.loadError", { err: dirErrs[row.dir] })}
+          {/* tl2188r6: a server-refused directory reads as a state (what is
+              still loaded / retry) — never as a connection error. */}
+          {isRemoteDirUnavailable(dirErrs[row.dir])
+            ? (entriesByDir[row.dir]?.length ?? 0) > 0
+              ? t("remote.tree.dirUnavailableMore", { n: entriesByDir[row.dir]?.length ?? 0 })
+              : t("remote.tree.dirUnavailable")
+            : t("remote.tree.loadError", { err: dirErrs[row.dir] })}
         </span>
         <button className="btn btn--secondary btn--small" onClick={() => void loadDir(row.dir)}>
           {t("remote.tree.retry")}
