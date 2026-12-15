@@ -2785,9 +2785,9 @@ func renderServeConfig(b *strings.Builder, c *Config, scope RenderScope) {
 	// pool default, so the absent block behaves exactly like before.
 	b.WriteString("[serve.pool]\n")
 	if c.Serve.Pool.SpawnTimeoutSeconds != 0 {
-		fmt.Fprintf(b, "spawn_timeout_seconds = %d   # wait ceiling for a cold serve start; 0 keeps the default (30)\n", c.Serve.Pool.SpawnTimeoutSeconds)
+		fmt.Fprintf(b, "spawn_timeout_seconds = %d   # base wait ceiling for a cold serve start; 0 keeps the default (120)\n", c.Serve.Pool.SpawnTimeoutSeconds)
 	} else {
-		b.WriteString("# spawn_timeout_seconds = 30   # wait ceiling for a cold serve start; 0 keeps the default (30)\n")
+		b.WriteString("# spawn_timeout_seconds = 120  # base wait ceiling for a cold serve start; 0 keeps the default (120)\n")
 	}
 	if c.Serve.Pool.IdleTimeoutSeconds != 0 {
 		fmt.Fprintf(b, "idle_timeout_seconds = %d   # idle serve reclaim window; 0 keeps the default (900 = 15min)\n", c.Serve.Pool.IdleTimeoutSeconds)

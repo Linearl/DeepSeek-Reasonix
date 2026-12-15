@@ -3,7 +3,8 @@ package servepool
 // Task 1049: the spawn timeout default was 8s while a cold serve start
 // measures ~9s on the dev machine (skill/memory canonical probe scan), so
 // every lazy spawn 503'd at the gateway while the serve itself was healthy.
-// These tests pin the three fixes: the 30s default, the config override
+// These tests pin the three fixes: the raised default (30s then; tl2240
+// raised it again to 120s for model-class cold starts), the config override
 // path ([serve.pool] via PoolTimeoutsFromSeconds), and the 503 body carrying
 // a serve output summary instead of a bare timeout line.
 
@@ -32,6 +33,14 @@ func TestMain(m *testing.M) {
 // ready: it prints the marker on both streams and then sits silent — no port
 // file — so the spawn always rides the timeout path with captured output.
 func runFakeServeHelper() {
+	// tl2240: exit-now dispatch — exits immediately without ever writing the
+	// port file, so the dead-serve fail-fast test has a serve that dies
+	// before binding (port-conflict/panic shape).
+	if os.Getenv("REASONIX_SERVEPOOL_HELPER_EXIT_NOW") == "1" {
+		_, _ = os.Stdout.WriteString("SERVEPOOL1049 fake serve output (exit-now)\n")
+		_, _ = os.Stderr.WriteString("SERVEPOOL1049 fake serve output (exit-now stderr)\n")
+		os.Exit(2)
+	}
 	// tl1867: ready-mode dispatch — the persisted-serve-log tests need a
 	// helper that becomes ready, runs, and is killed by the pool (see
 	// servelog_tl1867_test.go runReadyServeHelperTL1867).
@@ -53,9 +62,12 @@ func runFakeServeHelper() {
 	time.Sleep(2 * time.Minute)
 }
 
-func TestSpawnTimeoutDefaultIs30s(t *testing.T) {
+func TestSpawnTimeoutDefaultIs120s(t *testing.T) {
 	// Not newTestManager: it pins short timeouts explicitly; this test owns a
 	// zero-value Config so the NewManager fallbacks are what's under test.
+	// tl2240 raised the task-1049 default 30s → 120s: a model-class serve
+	// (qwen27b) cold start needs >30s (GC real-device A-1 measured a 31s
+	// 503), so the first request's budget must cover it.
 	m, err := NewManager(Config{
 		ReasonixBin:  "definitely-not-a-real-binary",
 		ProjectRoots: []string{t.TempDir()},
@@ -64,8 +76,8 @@ func TestSpawnTimeoutDefaultIs30s(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Close)
-	if m.cfg.SpawnTimeout != 30*time.Second {
-		t.Fatalf("default SpawnTimeout = %s, want 30s (task 1049: 8s < ~9s cold start)", m.cfg.SpawnTimeout)
+	if m.cfg.SpawnTimeout != 120*time.Second {
+		t.Fatalf("default SpawnTimeout = %s, want 120s (task 1049: 8s < ~9s cold start; tl2240: 30s < qwen27b-class >30s cold start)", m.cfg.SpawnTimeout)
 	}
 	if m.cfg.IdleTimeout != 15*time.Minute {
 		t.Fatalf("default IdleTimeout = %s, want 15m", m.cfg.IdleTimeout)
@@ -79,10 +91,10 @@ func TestPoolTimeoutsFromSeconds(t *testing.T) {
 		wantSpawn   time.Duration
 		wantIdle    time.Duration
 	}{
-		{"absent keys keep defaults", 0, 0, 30 * time.Second, 15 * time.Minute},
+		{"absent keys keep defaults", 0, 0, 120 * time.Second, 15 * time.Minute},
 		{"positive values override", 45, 120, 45 * time.Second, 2 * time.Minute},
-		{"negative spawn keeps default", -1, 0, 30 * time.Second, 15 * time.Minute},
-		{"negative idle keeps default", 0, -5, 30 * time.Second, 15 * time.Minute},
+		{"negative spawn keeps default", -1, 0, 120 * time.Second, 15 * time.Minute},
+		{"negative idle keeps default", 0, -5, 120 * time.Second, 15 * time.Minute},
 	}
 	for _, tc := range cases {
 		spawn, idle := PoolTimeoutsFromSeconds(tc.spawn, tc.idle)
