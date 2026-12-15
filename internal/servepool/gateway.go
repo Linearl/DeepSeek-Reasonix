@@ -53,6 +53,12 @@ type Gateway struct {
 	// selector (task 539): a desktop-held session's guided messages route
 	// into the holding tab's controller. nil keeps the plain forward.
 	inboxGate InboxGateFunc
+	// tabBridge carries the tl2222 desktop-tab endpoints (GET /tabs,
+	// POST /tabs/open, GET /tabs/events, POST /tabs/<id>/<action>). The
+	// gateway runs inside the desktop process, so these answer inline from
+	// the app's own tab state. nil keeps every route at a definite 503 —
+	// the endpoint-exists-but-not-wired signal, never a silent 404.
+	tabBridge TabBridge
 	// busMCP/busEvents carry the task-bus surface mounted via SetBus
 	// (tl 1182): the busmcp streamable-HTTP handler and the /bus/events
 	// hook receiver. Both authenticate every request with per-role bearer
@@ -280,6 +286,28 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	case strings.HasPrefix(r.URL.Path, "/p/"):
 		g.handleProxy(rec, r)
+	// tl2222 desktop-proxy stage 2: root-level desktop-tab endpoints. All
+	// behind the bearer check above, like every other gateway path.
+	case r.Method == http.MethodGet && r.URL.Path == "/tabs":
+		g.handleTabsList(rec, r)
+	case r.Method == http.MethodPost && r.URL.Path == "/tabs/open":
+		g.handleTabsOpen(rec, r)
+	case r.Method == http.MethodGet && r.URL.Path == "/tabs/events":
+		g.handleTabsEvents(rec, r)
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/tabs/"):
+		// POST /tabs/<id>/<action> — the extensible action skeleton
+		// (close/cancel today; later approve/answer/plan-confirm register
+		// one entry each on the desktop side with no gateway change).
+		rest := strings.TrimPrefix(r.URL.Path, "/tabs/")
+		tabID, action, ok := strings.Cut(rest, "/")
+		if !ok {
+			writeJSONStatus(rec, http.StatusNotFound, map[string]string{
+				"error": "tab route must be /tabs/<id>/<action>",
+				"code":  "tab_not_found",
+			})
+			return
+		}
+		g.handleTabAction(rec, r, tabID, action)
 	default:
 		http.NotFound(rec, r)
 	}
@@ -782,6 +810,7 @@ func (g *Gateway) gateInbox(w http.ResponseWriter, r *http.Request, id string) b
 		SessionName: session,
 		Intent:      body.Intent,
 		Body:        raw,
+		DeviceID:    strings.TrimSpace(r.Header.Get(deviceIDHeader)),
 	})
 	if !handled {
 		r.Body = io.NopCloser(bytes.NewReader(raw))
