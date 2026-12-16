@@ -18,7 +18,9 @@
 // 生命周期词汇（三族同一套）：
 //   enqueueNotice  入队/同 id 刷新（去重收口：同 id 双发只占一条）；
 //   dismissNotice  手动关闭（「点击消亡」= dismiss + 家族副作用，同一条 removal 路）；
-//   sweepExpiredNotices  TTL 到期清扫（200ms tick，仅有 TTL 条目时起 interval）；
+//   sweepExpiredNotices  TTL 到期清扫（幂等收口；由展示面的渲染 tick 驱动或
+//     测试显式喂 now——store 不自带 interval：自治定时器会在 React act 窗口外
+//     emit，制造基线没有的 act 警告，且活族卸载即清场，无头持有态不存在）；
 //   clearFamilyNotices   活族卸载清场（面板 unmount 调用；collab 是投影，no-op）。
 //
 // max 同屏：活族默认 5（ask-bg/dev），超出逐出族内最旧；collab 不限。测试缝
@@ -63,8 +65,7 @@ export interface NoticeEntry<T = unknown> {
 /** 活族同屏上限默认值；collab 不限（archive 200 FIFO + 面板分页兜底）。 */
 const DEFAULT_FAMILY_MAX: Record<LiveNoticeFamily, number> = { "ask-bg": 5, dev: 5 };
 
-/** TTL 清扫粒度：与原 AskBackgroundToasts 的 200ms tick 同档（到期感知精度不变）。 */
-const SWEEP_TICK_MS = 200;
+/** TTL 清扫粒度由展示面 tick 决定（ask-bg 沿用原 200ms；store 不自带 interval）。 */
 
 // ── store 本体 ──────────────────────────────────────────────────────────────
 // Map 保插入序：族内最旧 = 首个该族条目（cap 逐出目标）；moveToEnd 刷新 =
@@ -74,8 +75,6 @@ const familyMaxOverrides = new Map<LiveNoticeFamily, number>();
 const familyVersions = new Map<NoticeFamily, number>();
 const familySnapshots = new Map<NoticeFamily, { version: number; list: NoticeEntry[] }>();
 const listeners = new Set<() => void>();
-
-let sweepTimer: ReturnType<typeof setInterval> | null = null;
 
 // collab 投影缓存（按 listNotifications() 数组身份校验失效——archive 复位缝
 // resetNotifyArchiveForTest 不发事件，身份校验是唯一可靠的失效信号）。
@@ -119,27 +118,6 @@ function evictFamilyOverflow(family: LiveNoticeFamily): void {
   }
 }
 
-function hasTtlEntries(): boolean {
-  for (const e of entries.values()) {
-    if (e.expiresAt !== null) return true;
-  }
-  return false;
-}
-
-function ensureSweepTimer(): void {
-  if (sweepTimer) return;
-  sweepTimer = setInterval(() => {
-    sweepExpiredNotices();
-  }, SWEEP_TICK_MS);
-}
-
-function stopSweepTimerIfIdle(): void {
-  if (!sweepTimer) return;
-  if (hasTtlEntries()) return;
-  clearInterval(sweepTimer);
-  sweepTimer = null;
-}
-
 /**
  * 入队或同 id 刷新（去重收口）。返回 "enqueued"（新条目）| "refreshed"（同 id
  * 刷新——只渲染一条的语义由本方法的 id 键保证）。opts.moveToEnd：刷新时把条目
@@ -175,10 +153,8 @@ export function enqueueNotice<T>(
     });
     if (input.family !== "collab") evictFamilyOverflow(input.family);
   }
-  if (expiresAt !== null) ensureSweepTimer();
   bumpFamily(input.family);
   emit();
-  stopSweepTimerIfIdle();
   return existing ? "refreshed" : "enqueued";
 }
 
@@ -193,7 +169,6 @@ export function dismissNotice(id: string): boolean {
   entries.delete(id);
   bumpFamily(existing.family);
   emit();
-  stopSweepTimerIfIdle();
   return true;
 }
 
@@ -212,7 +187,6 @@ export function dismissNoticesWhere(
   if (removed > 0) {
     bumpFamily(family);
     emit();
-    stopSweepTimerIfIdle();
   }
   return removed;
 }
@@ -224,8 +198,9 @@ export function clearFamilyNotices(family: NoticeFamily): void {
 }
 
 /**
- * TTL 到期清扫。公开为测试缝（用例直接喂 now，免真等表）；interval tick 亦走
- * 此收口。到期判定 `expiresAt <= now` 与原组件 `deadlineAt > clock` 保留式同刻。
+ * TTL 到期清扫。幂等收口：由展示面的渲染 tick 驱动（ask-bg 组件 200ms tick 同
+ * 一节拍，与旧代码 act 行为完全对齐），测试可直接喂 now 免真等表。到期判定
+ * `expiresAt <= now` 与原组件 `deadlineAt > clock` 保留式同刻。
  */
 export function sweepExpiredNotices(now: number = Date.now()): number {
   let removed = 0;
@@ -240,7 +215,6 @@ export function sweepExpiredNotices(now: number = Date.now()): number {
   if (removed > 0) {
     for (const f of touched) bumpFamily(f);
     emit();
-    stopSweepTimerIfIdle();
   }
   return removed;
 }
@@ -327,16 +301,12 @@ export function setNoticeQueueMaxForTest(family: LiveNoticeFamily, max: number |
   else familyMaxOverrides.set(family, max);
 }
 
-/** 复位 store 内存态（interval 停、投影缓存清；collab 监听器保持模块级幂等）。 */
+/** 复位 store 内存态（投影缓存清；collab 监听器保持模块级幂等）。 */
 export function resetNoticeQueueForTest(): void {
   entries.clear();
   familyMaxOverrides.clear();
   familyVersions.clear();
   familySnapshots.clear();
-  if (sweepTimer) {
-    clearInterval(sweepTimer);
-    sweepTimer = null;
-  }
   collabSource = null;
   collabProjection = [];
 }
