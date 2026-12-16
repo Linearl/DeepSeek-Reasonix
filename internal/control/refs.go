@@ -646,8 +646,8 @@ func visionFileImageDataURL(path, baseDir string) (string, error) {
 	if info.Mode()&os.ModeSymlink != 0 {
 		return "", fmt.Errorf("image path must not be a symlink")
 	}
-	if info.IsDir() || info.Size() <= 0 || info.Size() > maxImageAttachmentBytes {
-		return "", fmt.Errorf("image must be between 1 byte and 64 MB")
+	if info.IsDir() || info.Size() <= 0 || info.Size() > imageAttachmentLimit {
+		return "", fmt.Errorf("image must be between 1 byte and 50 MB: %w", ErrImageAttachmentTooLarge)
 	}
 	f, err := root.Open(rel)
 	if err != nil {
@@ -665,12 +665,12 @@ func visionFileImageDataURL(path, baseDir string) (string, error) {
 }
 
 func dataURLFromImageReader(r io.Reader, path string) (string, error) {
-	raw, err := io.ReadAll(io.LimitReader(r, maxImageAttachmentBytes+1))
+	raw, err := io.ReadAll(io.LimitReader(r, imageAttachmentLimit+1))
 	if err != nil {
 		return "", err
 	}
-	if len(raw) == 0 || len(raw) > maxImageAttachmentBytes {
-		return "", fmt.Errorf("image must be between 1 byte and 64 MB")
+	if len(raw) == 0 || int64(len(raw)) > imageAttachmentLimit {
+		return "", fmt.Errorf("image must be between 1 byte and 50 MB: %w", ErrImageAttachmentTooLarge)
 	}
 	mime := detectedImageMime(raw)
 	if mime == "" {

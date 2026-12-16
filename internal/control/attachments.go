@@ -24,9 +24,25 @@ import (
 	"reasonix/internal/secrets"
 )
 
-const maxImageAttachmentBytes = 64 * 1024 * 1024
 const maxFileAttachmentBytes = 25 * 1024 * 1024
 const maxAttachmentCreateAttempts = 1000
+
+// imageAttachmentLimit is the raw-byte ceiling for one image attachment
+// (tl2277). Default mirrors provider.MaxImageAttachmentBytes (50 MiB, the
+// task-1008 audio / tl1767 video style ceiling); it is a package-level var so
+// tests can narrow it and exercise the boundary without materialising
+// 50 MiB fixtures on disk.
+var imageAttachmentLimit = int64(provider.MaxImageAttachmentBytes)
+
+// ErrImageAttachmentTooLarge marks the tl2277 oversize rejection for image
+// attachments, enforced at every entry (pasted data URL, native clipboard,
+// OS path drop) and again on the assembly/read path so nothing oversized can
+// reach provider message construction. The desktop bridge surfaces Error()
+// text verbatim, so the frontend classifier matches the fixed "50 MB inline
+// limit" substring to show the honest tri-language toast; keep the wording
+// stable, or update desktop/frontend/src/components/Composer.tsx in the same
+// commit.
+var ErrImageAttachmentTooLarge = errors.New("image attachment exceeds the 50 MB inline limit")
 
 // ErrNoClipboardImage reports that the clipboard was read successfully but holds
 // no supported image. It is distinct from a missing clipboard tool: callers
@@ -220,8 +236,8 @@ func SaveImageBytes(declaredMime string, raw []byte) (string, error) {
 }
 
 func SaveImageBytesInRoot(root, declaredMime string, raw []byte) (string, error) {
-	if len(raw) == 0 || len(raw) > maxImageAttachmentBytes {
-		return "", fmt.Errorf("pasted image must be between 1 byte and 64 MB")
+	if len(raw) == 0 || int64(len(raw)) > imageAttachmentLimit {
+		return "", fmt.Errorf("pasted image must be between 1 byte and 50 MB: %w", ErrImageAttachmentTooLarge)
 	}
 	mime := detectedImageMime(raw)
 	if mime == "" {
@@ -278,8 +294,8 @@ func SaveImageFileIn(base, path string) (string, error) {
 	if info.Mode()&os.ModeSymlink != 0 {
 		return "", fmt.Errorf("pasted image path must not be a symlink")
 	}
-	if info.IsDir() || info.Size() <= 0 || info.Size() > maxImageAttachmentBytes {
-		return "", fmt.Errorf("pasted image must be between 1 byte and 64 MB")
+	if info.IsDir() || info.Size() <= 0 || info.Size() > imageAttachmentLimit {
+		return "", fmt.Errorf("pasted image must be between 1 byte and 50 MB: %w", ErrImageAttachmentTooLarge)
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -293,12 +309,12 @@ func SaveImageFileIn(base, path string) (string, error) {
 	if !os.SameFile(info, opened) {
 		return "", fmt.Errorf("pasted image changed while opening")
 	}
-	raw, err := io.ReadAll(io.LimitReader(f, maxImageAttachmentBytes+1))
+	raw, err := io.ReadAll(io.LimitReader(f, imageAttachmentLimit+1))
 	if err != nil {
 		return "", err
 	}
-	if len(raw) == 0 || len(raw) > maxImageAttachmentBytes {
-		return "", fmt.Errorf("pasted image must be between 1 byte and 64 MB")
+	if len(raw) == 0 || int64(len(raw)) > imageAttachmentLimit {
+		return "", fmt.Errorf("pasted image must be between 1 byte and 50 MB: %w", ErrImageAttachmentTooLarge)
 	}
 	if after, err := f.Stat(); err != nil {
 		return "", err
@@ -637,8 +653,8 @@ func readAttachmentImage(base, path string) (raw []byte, mime string, err error)
 	if info.Mode()&os.ModeSymlink != 0 {
 		return nil, "", fmt.Errorf("attachment path must not be a symlink")
 	}
-	if info.IsDir() || info.Size() <= 0 || info.Size() > maxImageAttachmentBytes {
-		return nil, "", fmt.Errorf("attachment image must be between 1 byte and 64 MB")
+	if info.IsDir() || info.Size() <= 0 || info.Size() > imageAttachmentLimit {
+		return nil, "", fmt.Errorf("attachment image must be between 1 byte and 50 MB: %w", ErrImageAttachmentTooLarge)
 	}
 	f, err := os.Open(clean)
 	if err != nil {
@@ -652,12 +668,12 @@ func readAttachmentImage(base, path string) (raw []byte, mime string, err error)
 	if !os.SameFile(info, opened) {
 		return nil, "", fmt.Errorf("attachment changed while opening")
 	}
-	raw, err = io.ReadAll(io.LimitReader(f, maxImageAttachmentBytes+1))
+	raw, err = io.ReadAll(io.LimitReader(f, imageAttachmentLimit+1))
 	if err != nil {
 		return nil, "", err
 	}
-	if len(raw) == 0 || len(raw) > maxImageAttachmentBytes {
-		return nil, "", fmt.Errorf("attachment image must be between 1 byte and 64 MB")
+	if len(raw) == 0 || int64(len(raw)) > imageAttachmentLimit {
+		return nil, "", fmt.Errorf("attachment image must be between 1 byte and 50 MB: %w", ErrImageAttachmentTooLarge)
 	}
 	if after, err := f.Stat(); err != nil {
 		return nil, "", err
@@ -977,8 +993,8 @@ func OpenAttachmentImageInRoot(root, rel string) (*AttachmentImage, error) {
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("attachment path is not a regular file")
 	}
-	if info.Size() <= 0 || info.Size() > maxImageAttachmentBytes {
-		return nil, fmt.Errorf("image attachment must be between 1 byte and 64 MB")
+	if info.Size() <= 0 || info.Size() > imageAttachmentLimit {
+		return nil, fmt.Errorf("image attachment must be between 1 byte and 50 MB: %w", ErrImageAttachmentTooLarge)
 	}
 	f, err := os.Open(full)
 	if err != nil {

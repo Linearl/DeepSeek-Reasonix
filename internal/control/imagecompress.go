@@ -11,12 +11,17 @@ import (
 
 	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/webp" // register webp decoder
+
+	"reasonix/internal/provider"
 )
 
 // MaxImageAttachmentBytes is the attachment image ceiling; the desktop
 // screenshot preview bridge (tl 1167) stats against it before reading the
-// capture temp file, so the constant has exactly one definition.
-const MaxImageAttachmentBytes = maxImageAttachmentBytes
+// capture temp file, so the constant has exactly one definition. tl2277:
+// the semantic source is provider.MaxImageAttachmentBytes (50 MiB, matching
+// the audio/video attachment ceilings); the runtime checks use the
+// imageAttachmentLimit seam so tests can narrow the boundary.
+const MaxImageAttachmentBytes = provider.MaxImageAttachmentBytes
 
 // maxVisionDim caps the longest image side sent to a model. OpenAI and Anthropic
 // downscale to roughly this server-side anyway, so a larger upload only wastes
@@ -25,7 +30,7 @@ const maxVisionDim = 1568
 
 // maxDecodePixels guards against decompression-bomb attachments: a tiny file can
 // declare enormous dimensions. Beyond this we skip decoding and send as-is (still
-// bounded by the 64 MB file cap).
+// bounded by the 50 MB file cap).
 const maxDecodePixels = 50_000_000
 
 // compressForVision downscales an oversized image to maxVisionDim and re-encodes
@@ -102,8 +107,8 @@ func PreviewImageDataURL(raw []byte, mime string) (string, error) {
 	if len(raw) == 0 {
 		return "", fmt.Errorf("preview image payload is empty")
 	}
-	if len(raw) > maxImageAttachmentBytes {
-		return "", fmt.Errorf("preview image payload exceeds %d bytes", maxImageAttachmentBytes)
+	if int64(len(raw)) > imageAttachmentLimit {
+		return "", fmt.Errorf("preview image payload exceeds %d bytes: %w", imageAttachmentLimit, ErrImageAttachmentTooLarge)
 	}
 	if mime == "" {
 		mime = detectedImageMime(raw)

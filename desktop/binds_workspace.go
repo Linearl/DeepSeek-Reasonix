@@ -2599,11 +2599,19 @@ func (a *App) AttachDropped(path string) (DroppedItem, error) {
 			return err
 		}
 		if isImageExt(path) {
-			if rel, err := control.SaveImageFileIn(a.activeWorkspaceRoot(), path); err == nil {
-				preview, _ := control.ImageDataURLIn(a.activeWorkspaceRoot(), rel)
-				item = DroppedItem{Kind: "attachment", Path: rel, PreviewURL: preview}
-				return nil
+			// tl2277: an image the user explicitly dropped must not silently fall
+			// through to the generic-attachment fallback when the image gate
+			// rejects it (e.g. the 50 MB ceiling) — the fallback either surfaces
+			// the misleading 25 MB copy error or, in-tree, demotes the image to a
+			// workspace @ref with no honest message at all. Report the image
+			// gate's own error verbatim.
+			rel, err := control.SaveImageFileIn(a.activeWorkspaceRoot(), path)
+			if err != nil {
+				return err
 			}
+			preview, _ := control.ImageDataURLIn(a.activeWorkspaceRoot(), rel)
+			item = DroppedItem{Kind: "attachment", Path: rel, PreviewURL: preview}
+			return nil
 		}
 		// Task 1008: an out-of-tree audio file copies into the attachments with
 		// the 50 MB audio ceiling; in-tree audio keeps the workspace @ref path
@@ -2674,11 +2682,17 @@ func (a *App) AttachDroppedForTab(tabID, path string) (DroppedItem, error) {
 			return err
 		}
 		if isImageExt(path) {
-			if rel, err := control.SaveImageFileIn(root, path); err == nil {
-				preview, _ := control.ImageDataURLIn(root, rel)
-				item = DroppedItem{Kind: "attachment", Path: rel, PreviewURL: preview}
-				return nil
+			// tl2277: same no-silent-fallthrough contract as AttachDropped — an
+			// image gate rejection (e.g. the 50 MB ceiling) reports the image
+			// gate's own error instead of degrading to the generic-attachment
+			// fallback or an unannotated workspace @ref.
+			rel, err := control.SaveImageFileIn(root, path)
+			if err != nil {
+				return err
 			}
+			preview, _ := control.ImageDataURLIn(root, rel)
+			item = DroppedItem{Kind: "attachment", Path: rel, PreviewURL: preview}
+			return nil
 		}
 		// Task 1008 / tl1767: out-of-tree audio/video copies (same ceilings as
 		// the active-tab variant); in-tree files keep the workspace @ref path.
