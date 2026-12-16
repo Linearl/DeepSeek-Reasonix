@@ -20,6 +20,24 @@
 // dispatchTo 串行应用 action（useController dispatchTo：reducer(prev, a) 后
 // 同步 states.set），不存在两写入者并发读改写窗口，无需加锁；闸判定始终读到
 // 已完全落位的前序状态。
+//
+// ── tl2256 退役观察清单（本件只标注不删）────────────────────────────────
+// 以下判定是「内容启发式」世代：同一消息的 live/replay/hydrate 三通道各自
+// 命名（u<seq> / a:<turnId>:<ordinal> / h<startTurn>-<seq>），行 id 互不相通，
+// 只能按同文孪生折叠。tl2256 起三通道携带同一 durable messageId，凡双端都带
+// id 的场景由 K9（judgeDurableUserMessageArrival / liveRowPageTwinByID）按
+// 身份裁决。下列函数保留的原因=消费侧兼容（无 id 旧数据 / 尚不带 id 的发射
+// 端：乐观 composer 行、desktop 直提 announce）：
+//   1. replayDuplicatesRenderedTurn（tl1739r2，assistant 重放方向）
+//   2. guidanceBubbleDuplicateOnSurface（tl1802 尾邻孪生，notice 无消息 id）
+//   3. isHostAnnouncedTwin（tl1712 form-2）
+//   4. userLiveRowPageTwin（tl1902 同文互认）
+//   5. pageUserTwinExtension（tl1902 孪生在场证据）
+//   6. replayUserPageTwin（tl2216 G4 重放方向尾邻同文）
+//   7. judgeOptimisticUser / K8 submissionId（乐观行无消息 id，天然不在 K9
+//      覆盖面）
+// 退役路径：后端发射端全量带 id + 存量会话翻页占比归零后，按宪法 IV 三终局
+// 走「删除」；观察期记入 tl2256 note。
 import type { Item, State } from "./useController";
 
 // ── 行身份派生（SSOT 访问器）─────────────────────────────────────────────────
@@ -35,6 +53,8 @@ export interface SurfaceRowFacts {
   readonly userInboxItemIds: ReadonlySet<string>;
   /** user 行携带的 submissionId（K8 幂等：W5 乐观双发判定）。 */
   readonly userSubmissionIds: ReadonlySet<string>;
+  /** user 行携带的 durable messageId（tl2256 K9：三通道同一身份的单键幂等）。 */
+  readonly renderedMessageIds: ReadonlySet<string>;
 }
 
 const rowFactsCache = new WeakMap<readonly Item[], SurfaceRowFacts>();
@@ -49,6 +69,7 @@ export function surfaceRowFacts(items: readonly Item[]): SurfaceRowFacts {
   const noticeInboxItemIds = new Set<string>();
   const userInboxItemIds = new Set<string>();
   const userSubmissionIds = new Set<string>();
+  const renderedMessageIds = new Set<string>();
   for (const item of items) {
     if (item.id) renderedItemIds.add(item.id);
     const turnId = turnRowIdOf(item);
@@ -58,9 +79,10 @@ export function surfaceRowFacts(items: readonly Item[]): SurfaceRowFacts {
     } else if (item.kind === "user") {
       if (item.inboxItemId) userInboxItemIds.add(item.inboxItemId);
       if (item.submissionId) userSubmissionIds.add(item.submissionId);
+      if (item.messageId) renderedMessageIds.add(item.messageId);
     }
   }
-  const facts: SurfaceRowFacts = { renderedTurnRows, renderedItemIds, noticeInboxItemIds, userInboxItemIds, userSubmissionIds };
+  const facts: SurfaceRowFacts = { renderedTurnRows, renderedItemIds, noticeInboxItemIds, userInboxItemIds, userSubmissionIds, renderedMessageIds };
   rowFactsCache.set(items, facts);
   return facts;
 }
@@ -159,6 +181,36 @@ export function judgeOptimisticUser(s: State, submissionId: string | undefined):
   return { admit: true };
 }
 
+// ── K9 durable messageId（tl2256 身份驱动判定）───────────────────────────────
+
+// tl2256 K9 入列方向单键幂等：同一 durable messageId 已在屏 → 拒。id 是
+// 落盘/重放/live 三通道共享的唯一身份（provider Message.ID，写侧 mint 一次
+// 三处透传），双端都带 id 时不再依赖任何内容启发式。无 id（旧数据/乐观行/
+// desktop 直提 announce）返回放行——调用方继续走既有启发式（消费侧兼容，
+// 行为与现状逐字节一致）。
+export function judgeDurableUserMessageArrival(s: State, messageId: string | undefined): SurfaceVerdict {
+  if (!messageId) return { admit: true };
+  if (surfaceRowFacts(s.items).renderedMessageIds.has(messageId)) {
+    return { admit: false, reason: "durable_message_idempotent" };
+  }
+  return { admit: true };
+}
+
+// tl2256 K9 页面到达方向 id 折叠：live 行带 messageId 且页面（本次到达的
+// 持久化行集合）已携同一 id → 同一消息的两面，确定性折叠 live 面、保页面面。
+// 与文本孪生（userLiveRowPageTwin）的分工：本判定是身份判定，无在场证据
+// 前置条件、无尾邻约束——id 相等即同一消息，不存在「同文不同消息」的误杀
+// 形态。无 id 行返回 false，调用方回退文本孪生（现状不变）。
+export function liveRowPageTwinByID(item: Item, pageMessageIds: ReadonlySet<string>): boolean {
+  return item.kind === "user" && Boolean(item.messageId) && pageMessageIds.has(item.messageId as string);
+}
+
+// tl2256：页面行集合的 durable id 集（rebase/prepend 到达合并点共用）。
+// 复用 surfaceRowFacts 派生（同一事实源，memo 共享）。
+export function pageMessageIdSet(pageItems: readonly Item[]): ReadonlySet<string> {
+  return surfaceRowFacts(pageItems).renderedMessageIds;
+}
+
 // ── tl1739r2 渲染入口 turn-id 去重（自 assistantItems.ts 内迁，实现走 O(1) 查表）──
 
 // tl1739r2: the surface's rendered-row fingerprint for one backend turn. The
@@ -193,6 +245,10 @@ export function hasRenderedTurnRows(items: readonly Item[], turnId: string): boo
 //     新轮运行中，旧轮恢复增量不得折进当前气泡）；
 //   ⑥ 其余（连续账本、无他轮活跃、seq > 水位线）→ 放行：这是恢复轮的真实
 //     新增，交给 reducer 的水位线逐条裁决。
+//
+// tl2256 退役观察：assistant 面的身份判定（a:<turnId> 已是跨通道键）；hydrate
+// assistant 行带 messageId 后本判定的「文本/水位线兜底」职能随 id 覆盖面收窄
+// （见头部清单 1）。
 export function replayDuplicatesRenderedTurn(
   state: Pick<State, "items" | "activeTurnId" | "appliedEventSeq"> | undefined,
   turnId: string | undefined,
@@ -228,6 +284,8 @@ export function pageUserTextSet(pageItems: readonly Item[]): Set<string> {
 // tl1712 (form-2): live announce 行（id `u<seq>`，hostAnnounced 标记）与其已
 // 持久化页面行是同一条消息——两个 id 体系永不碰撞，按同文折叠。composer 行
 // 无标记，打字重复不受影响（判定收敛，语义与 useController 原 hostTwin 一致）。
+// tl2256 退役观察：带 msgId 的 announce 行已在 rebase/prepend 走 K9 身份折叠
+// （liveRowPageTwinByID）；本判定只服务无 id announce（desktop 直提面）。
 export function isHostAnnouncedTwin(item: Item, pageUserTexts: ReadonlySet<string>): boolean {
   return item.kind === "user" && Boolean(item.hostAnnounced) && pageUserTexts.has(item.text);
 }
@@ -254,6 +312,8 @@ export function isHostAnnouncedTwin(item: Item, pageUserTexts: ReadonlySet<strin
 //
 // scope 纪律：只作用于 live 尾行（historyPrefixCount 之后）——前缀行走
 // task-316 id-drop，同文前缀行是历史消息（同文不同消息合法），绝不可折叠。
+// tl2256 退役观察：双端带 id 的行面由 K9（liveRowPageTwinByID）身份折叠接管；
+// 本判定只服务无 id live 行（乐观 composer 行 / desktop 直提 announce）。
 export function userLiveRowPageTwin(item: Item, twinCandidateTexts: ReadonlySet<string>): boolean {
   return item.kind === "user" && twinCandidateTexts.has(item.text);
 }
@@ -272,6 +332,8 @@ export function userLiveRowPageTwin(item: Item, twinCandidateTexts: ReadonlySet<
 //
 // 代价：O(min(prev,page)²) 串比较，仅页面到达冷路径（页 ≤ 60 turn 窗），
 // 不在流式热路径上。
+// tl2256 退役观察：输入=pageUserTextSequence 派生；id 全覆盖后由
+// pageMessageIdSet 身份集合替代（见头部清单 5）。
 export function pageUserTwinExtension(prevUserTexts: readonly string[], pageUserTexts: readonly string[]): ReadonlySet<string> {
   let overlap = 0;
   const max = Math.min(prevUserTexts.length, pageUserTexts.length);
@@ -311,6 +373,8 @@ export function pageUserTwinExtension(prevUserTexts: readonly string[], pageUser
 //
 // 只对带 itemId 的 user_input（重放/durable 形态）生效：无 itemId 的 announce
 // 已有独立的前缀同文折叠（useController user_input `!e.itemId` 分支），此处不重复。
+// tl2256 退役观察：带 msgId 的重放物化由 K9 单键幂等接管（id 在屏即拒，id 不
+// 在屏即物化——不再看文本）；本判定只服务无 msgId 的重放（旧 ledger/旧后端）。
 export function replayUserPageTwin(s: Pick<State, "items" | "historyPrefixCount">, text: string, inboxItemId: string | undefined): boolean {
   if (!inboxItemId) return false;
   const prefixEnd = Math.min(s.historyPrefixCount ?? 0, s.items.length);

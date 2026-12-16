@@ -312,7 +312,9 @@ function convertRecord(
   }
   if (m.role === "user") {
     if (m.content.trim() !== "") {
-      items.push({ kind: "user", id, text: m.content, submitText: m.submitText, createdAt: m.createdAt, checkpointTurn: m.checkpointTurn, historyTurn: rec.turn > 0 ? rec.turn : undefined });
+      // tl2256: durable message identity passthrough（与 historyMessagesToItems
+      // 同一语义——水合行携带三通道同一 id，准入闸按身份裁决）。
+      items.push({ kind: "user", id, text: m.content, submitText: m.submitText, createdAt: m.createdAt, checkpointTurn: m.checkpointTurn, historyTurn: rec.turn > 0 ? rec.turn : undefined, messageId: m.messageId });
     }
     return { items, claims, unresolvedIds, pendingPositional, matches };
   }
