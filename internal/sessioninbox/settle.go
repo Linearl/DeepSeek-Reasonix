@@ -1,6 +1,10 @@
 package sessioninbox
 
-import "log/slog"
+import (
+	"log/slog"
+	"strings"
+	"time"
+)
 
 // SettleAppliedResidue drops Uncertain rows whose body matches an
 // already-applied instruction receipt (P15).
@@ -306,4 +310,174 @@ func (s *Store) SettlePlannedRestartResidue(delivered func(InboxItemMeta) bool) 
 	}
 	s.notifyLocked(s.snapshotLocked())
 	return len(removed), nil
+}
+
+// dropRowsForSettle is the shared settled-deletion shape of every settle pass:
+// idempotency keys and receipts travel with the dropped rows so a re-send of
+// the same instruction later enqueues a fresh item instead of deduplicating
+// onto a deleted one. Caller has already built next/kept/removed and checked
+// that removed is non-empty.
+func (s *Store) dropRowsForSettle(next *manifest, kept []InboxItemMeta, removed []InboxItemMeta) error {
+	droppedIDs := make(map[string]string, len(removed))
+	for _, item := range removed {
+		if item.Idempotency != "" {
+			droppedIDs[item.Idempotency] = item.ID
+		}
+	}
+	next.Items = kept
+	for key, itemID := range droppedIDs {
+		if id, ok := next.Idempotency[key]; ok && id == itemID {
+			delete(next.Idempotency, key)
+			delete(next.IdempotencyHashes, key)
+		}
+		delete(next.Receipts, key)
+	}
+	clearPauseIfEmpty(next)
+	if err := s.commitManifestLocked(next); err != nil {
+		return err
+	}
+	for _, item := range removed {
+		s.removeBlobLocked(blobNameFor(item))
+	}
+	s.notifyLocked(s.snapshotLocked())
+	return nil
+}
+
+// MarkDeliveryConsumed (tl2260) stamps the durable consume boundary onto the
+// named ids and settles the parked rows among them BY ID.
+//
+// The caller is the injection side: the turn-done boundary after the transcript
+// snapshot became durable (follow-ups, where the ids are the running set and
+// mergedFrom names every member folded into a merged carrier), and the steer
+// loader right after MarkSteerConsumed (where the ids are the folded members).
+// Both call sites OWN the evidence: an id listed here provably had its content
+// reach the transcript — the carrier's merged body verbatim includes every
+// member's segment. That is the O(1) answer to tl543: one settle call for a
+// merged ×N construction retires every member by id, no text matching, no
+// granularity mismatch.
+//
+// Per id:
+//   - a surviving row is stamped Delivery=consumed. For in-flight states
+//     (running / steer_accepted / steer_consumed) the stamp is all that
+//     happens — their own ack or recovery paths finish them (the stamp→ack
+//     crash window leaves a row whose consumed stamp the next reconcile sweep
+//     settles by id).
+//   - a PARKED row (queued / blocked / uncertain) is settled in the same
+//     commit: stamped settled-and-removed. Its content already rode a consumed
+//     carrier, so keeping it would re-dispatch an applied instruction. This is
+//     the merge crash-window face: a member whose delete failed at merge time
+//     parks blocked("merged into …") and must not replay after the carrier was
+//     consumed.
+//   - an unknown id is a no-op (the row was already removed — the normal face
+//     of members deleted at merge time).
+//
+// Returns the rows it settled (stamped + removed), in no particular order.
+func (s *Store) MarkDeliveryConsumed(ids []string) ([]InboxItemMeta, error) {
+	if s == nil {
+		return nil, ErrClosed
+	}
+	wanted := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if id = strings.TrimSpace(id); id != "" {
+			wanted[id] = struct{}{}
+		}
+	}
+	if len(wanted) == 0 {
+		return nil, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	release, err := s.beginDiskTransactionLocked()
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	if err := s.mutableLocked(); err != nil {
+		return nil, err
+	}
+	next := s.man.clone()
+	now := time.Now().UTC()
+	var settled []InboxItemMeta
+	kept := next.Items[:0]
+	stamped := false
+	for _, item := range next.Items {
+		if _, hit := wanted[item.ID]; !hit {
+			kept = append(kept, item)
+			continue
+		}
+		switch item.State {
+		case StateQueued, StateBlocked, StateUncertain:
+			// Parked duplicate of consumed content: settled-and-removed by id.
+			item.Delivery = DeliverySettled
+			item.UpdatedAt = now
+			settled = append(settled, item)
+		default:
+			// In-flight: stamp only; the ack/recovery path owns the removal.
+			item.Delivery = DeliveryConsumed
+			item.UpdatedAt = now
+			stamped = true
+			kept = append(kept, item)
+		}
+	}
+	if len(settled) == 0 && !stamped {
+		return nil, nil
+	}
+	if err := s.dropRowsForSettle(next, kept, settled); err != nil {
+		return nil, err
+	}
+	return settled, nil
+}
+
+// SettleConsumedByDelivery (tl2260) is the id-keyed reconcile sweep: every
+// surviving row whose durable delivery stamp proves application (consumed or
+// settled) is dropped with no blob read and no text matching. This is the
+// structural replacement for the residueMatcher's content comparison on rows
+// carrying the field; legacy rows (empty stamp) are untouched here and keep
+// going through the matcher (消费侧兼容: reading supports both shapes).
+//
+// Rows whose own settlement paths are stronger or contract-bound stay:
+//   - running / steer_accepted: mid-admission — a running row with a fresh
+//     consumed stamp sits in the stamp→ack window and its own ack finishes
+//     it; a steer_accepted row cannot carry consumed at all.
+//   - StateSteerConsumed: two existing paths already own it — the restart
+//     recovery drops it unconditionally (P15), and the in-process sweeps
+//     drop it only with an injection receipt (任务1004's keep-half for
+//     receipt-less copies). This sweep must not add a third, stronger
+//     settlement path that would break that contract.
+func (s *Store) SettleConsumedByDelivery() ([]InboxItemMeta, error) {
+	if s == nil {
+		return nil, ErrClosed
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	release, err := s.beginDiskTransactionLocked()
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	if err := s.mutableLocked(); err != nil {
+		return nil, err
+	}
+	next := s.man.clone()
+	var removed []InboxItemMeta
+	kept := next.Items[:0]
+	for _, item := range next.Items {
+		if item.Delivery == DeliveryConsumed || item.Delivery == DeliverySettled {
+			switch item.State {
+			case StateRunning, StateSteerAccepted, StateSteerConsumed:
+				kept = append(kept, item)
+				continue
+			}
+			removed = append(removed, item)
+			continue
+		}
+		kept = append(kept, item)
+	}
+	if len(removed) == 0 {
+		return nil, nil
+	}
+	if err := s.dropRowsForSettle(next, kept, removed); err != nil {
+		return nil, err
+	}
+	return removed, nil
 }

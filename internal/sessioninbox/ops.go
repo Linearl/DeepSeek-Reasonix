@@ -398,6 +398,7 @@ func (s *Store) SetState(id string, state InboxState, blockReason string) error 
 
 // MarkSteerConsumed is the durable steer delivery boundary. A loader must
 // commit this transition before returning the instruction to the agent. If a
+// commit this transition before returning the instruction to the agent. If a
 // concurrent cancellation removed the accepted item first, the loader fails
 // closed and the instruction is not applied.
 func (s *Store) MarkSteerConsumed(id string) error {
@@ -438,6 +439,13 @@ func (s *Store) transitionAcceptedSteer(id string, target InboxState, blockReaso
 	}
 	next.Items[i].State = target
 	next.Items[i].BlockReason = blockReason
+	// tl2260: accepted = delivered (admitted, not yet injected — the 589b
+	// window); consumed = the loader's durable hand-off boundary.
+	if target == StateSteerConsumed {
+		next.Items[i].Delivery = DeliveryConsumed
+	} else {
+		next.Items[i].Delivery = DeliveryDelivered
+	}
 	next.Items[i].UpdatedAt = time.Now().UTC()
 	if err := s.commitManifestLocked(next); err != nil {
 		return err
@@ -476,6 +484,9 @@ func (s *Store) ClaimItem(id string) error {
 	}
 	next.Items[i].State = StateRunning
 	next.Items[i].BlockReason = ""
+	// tl2260: durable admission = delivered. The stamp rides the same commit
+	// as the state so the delivery chain never lags the lifecycle it mirrors.
+	next.Items[i].Delivery = DeliveryDelivered
 	next.Items[i].UpdatedAt = time.Now().UTC()
 	if err := s.commitManifestLocked(next); err != nil {
 		return err
@@ -581,6 +592,11 @@ func (s *Store) RetryItem(id string) error {
 	case StateUncertain, StateBlocked:
 		next.Items[i].State = StateQueued
 		next.Items[i].BlockReason = ""
+		// tl2260: a retry is the user's explicit decision to re-run the row —
+		// reset the delivery chain with it. Leaving a consumed stamp behind
+		// would let the next reconcile sweep drop the very work the user just
+		// resurrected.
+		next.Items[i].Delivery = DeliveryQueued
 		next.Items[i].UpdatedAt = time.Now().UTC()
 	default:
 		return ErrInvalidState

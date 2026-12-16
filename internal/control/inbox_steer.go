@@ -3,6 +3,7 @@ package control
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"reasonix/internal/agent"
@@ -94,6 +95,15 @@ func inboxSteerLoader(st *sessioninbox.Store, itemID string) func() (agent.Steer
 		for _, ref := range meta.FoldedReceipts {
 			_ = sessioncollab.SendReadReceipt(config.SessionCollabMailDir(),
 				strings.TrimPrefix(env.Source, "collab:"), ref.MailTo, ref.MsgID)
+		}
+		// tl2260: folded members of a merged carrier share the consume evidence
+		// (their bodies ride the merged body verbatim) — stamp them consumed and
+		// settle any parked survivor by id. Best-effort like the receipt above:
+		// a stamp failure leaves the members to the reconcile matcher path.
+		if members := mergedMemberIDsFromExtra(env.Extra); len(members) > 0 {
+			if _, err := st.MarkDeliveryConsumed(members); err != nil {
+				slog.Warn("controller: stamp folded member delivery consumed", "id", itemID, "err", err)
+			}
 		}
 		// tl1611: the durable enqueue wall clock rides the payload — the run
 		// loop stamps it onto the injected provider message and the visible

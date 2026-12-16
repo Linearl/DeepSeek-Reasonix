@@ -219,6 +219,11 @@ func validateManifest(m *manifest, allowUnknownEnums bool) error {
 		if !allowUnknownEnums && (!validInboxIntent(item.Intent) || !validInboxState(item.State)) {
 			return fmt.Errorf("invalid inbox item intent or state")
 		}
+		// tl2260: the optional delivery stamp must be either absent (legacy row)
+		// or a known lifecycle value.
+		if !allowUnknownEnums && item.Delivery != "" && !validDeliveryState(item.Delivery) {
+			return fmt.Errorf("invalid inbox item delivery state")
+		}
 		if item.Checksum != "" && !validSHA256(item.Checksum) {
 			return fmt.Errorf("invalid inbox item checksum")
 		}

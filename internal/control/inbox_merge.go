@@ -6,8 +6,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 	"sync/atomic"
+	"time"
 
 	"reasonix/internal/sessioninbox"
 	"reasonix/internal/textutil"
@@ -379,15 +379,42 @@ func envelopeBodiesAllEmpty(envelopes []sessioninbox.PromptEnvelope) bool {
 	return true
 }
 
+// mergedFromExtraKey names the folded-member stamp mergeExtra writes into the
+// carrier's envelope Extra (task 221): comma-joined original item ids in
+// dispatch order. The tl2260 consume boundary parses it to retire every
+// member by id — the single definition point keeps writer and readers on one
+// literal (anti-dual-source).
+const mergedFromExtraKey = "mergedFrom"
+
+// mergedMemberIDsFromExtra extracts the folded member ids from a carrier
+// envelope's Extra map. Empty for a never-merged envelope.
+func mergedMemberIDsFromExtra(extra map[string]string) []string {
+	raw := extra[mergedFromExtraKey]
+	if raw == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, id := range parts {
+		if id = strings.TrimSpace(id); id != "" {
+			out = append(out, id)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 func mergeExtra(metas []sessioninbox.InboxItemMeta, mode string) map[string]string {
 	ids := make([]string, 0, len(metas))
 	for _, m := range metas {
 		ids = append(ids, m.ID)
 	}
 	return map[string]string{
-		"mergedFrom":  strings.Join(ids, ","),
-		"mergeMode":   mode,
-		"mergeSource": "task221",
+		mergedFromExtraKey: strings.Join(ids, ","),
+		"mergeMode":        mode,
+		"mergeSource":      "task221",
 	}
 }
 

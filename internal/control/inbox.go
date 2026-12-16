@@ -107,6 +107,13 @@ type inboxState struct {
 	// activeItemIDs includes the running follow-up and every accepted steer.
 	// TurnDone durable-acks the set so multi-steer rounds leave no orphans.
 	activeItemIDs map[string]struct{}
+	// mergedMembers (tl2260) records, per admitted item id, the ids of every
+	// inbox row folded into its merged carrier body (mergeExtra's mergedFrom).
+	// The turn-done consume boundary reads it so ONE settle call retires the
+	// carrier AND its members by id — the O(1) answer to tl543's merged ×N
+	// vs single-settle granularity mismatch. Guarded by mu; entries are taken
+	// (and deleted) at turn done, so the map holds at most the live set.
+	mergedMembers map[string][]string
 	// stallRequeue (tl-1213) lists the items the preflight-stall watchdog
 	// found still steer_accepted when it aborted the turn, bound to the turn
 	// generation. onInboxTurnDone requeues them as follow-up (the pump's own
@@ -235,6 +242,37 @@ func (s *inboxState) clearActive() {
 	}
 	s.activeItemIDs = nil
 	s.activeOwnership.Clear()
+	s.mergedMembers = nil
+}
+
+// recordMergedMembers (tl2260) binds the folded member ids to an admitted
+// item at admission time, when the envelope is in hand. No-op without members.
+func (s *inboxState) recordMergedMembers(id string, members []string) {
+	if s == nil || id == "" || len(members) == 0 {
+		return
+	}
+	if s.mergedMembers == nil {
+		s.mergedMembers = make(map[string][]string)
+	}
+	s.mergedMembers[id] = members
+}
+
+// takeMergedMembers collects and clears the folded member ids recorded for
+// the given admitted ids (tl2260). Called once at the turn-done boundary.
+func (s *inboxState) takeMergedMembers(ids []string) []string {
+	if s == nil || len(s.mergedMembers) == 0 {
+		return nil
+	}
+	var out []string
+	for _, id := range ids {
+		members, ok := s.mergedMembers[id]
+		if !ok {
+			continue
+		}
+		delete(s.mergedMembers, id)
+		out = append(out, members...)
+	}
+	return out
 }
 
 func (s *inboxState) trackAdmission(id string) {
@@ -346,22 +384,6 @@ func (s *inboxState) residueMatcher(sessionPath string) func(sessioninbox.InboxI
 	}
 }
 
-// settleAppliedResidue runs the P15 residue pass once per store open: applied
-// guidance must not replay onto the shelf as pending work after a restart.
-func (c *Controller) settleAppliedResidue(st *sessioninbox.Store, stage string) {
-	if c == nil || st == nil {
-		return
-	}
-	dropped, err := st.SettleAppliedResidue(c.inbox.residueMatcher(st.SessionPath()))
-	if err != nil {
-		slog.Warn("controller: settle applied inbox residue", "stage", stage, "err", err)
-		return
-	}
-	if dropped > 0 {
-		slog.Info("controller: settled applied inbox residue", "stage", stage, "count", dropped)
-	}
-}
-
 // SettlePlannedRestartGuidance is the 任务840 planned-restart read confirmation.
 // The desktop restore point calls it from the task-254 roster consumption
 // chain — the one place where a restart is provably planned by the update
@@ -383,7 +405,11 @@ func (c *Controller) settleAppliedResidue(st *sessioninbox.Store, stage string) 
 // BlockReasonTranscriptNotDurable rows stay for review (their content never
 // reached the transcript), and a wrong drop is self-healing: the pump
 // re-delivers an unconsumed collab mail onto a fresh idempotency-keyed row.
-// Returns the number of settled rows; hosts without the settled probe
+// tl2260: the sweep runs as the unified reconcile hook's planned form — the
+// 840 step rides the same pass as the orphan recovery, the id-keyed delivery
+// sweep and the matcher steps, so a planned restart stops missing whichever
+// settle face the older per-form entries did not cover. Returns the number
+// of rows the whole pass settled; hosts without the settled probe
 // (settledItem == nil) are a no-op.
 func (c *Controller) SettlePlannedRestartGuidance() int {
 	if c == nil || c.inbox.settledItem == nil {
@@ -394,48 +420,21 @@ func (c *Controller) SettlePlannedRestartGuidance() int {
 		slog.Warn("controller: planned-restart guidance settle", "err", err)
 		return 0
 	}
-	dropped, err := st.SettlePlannedRestartResidue(c.inbox.settledItem)
-	if err != nil {
-		slog.Warn("controller: planned-restart guidance settle", "err", err)
-		return 0
-	}
-	if dropped > 0 {
-		slog.Info("controller: settled planned-restart guidance residue", "count", dropped)
-	}
-	return dropped
+	_, report := c.reconcileInboxOnRecoverySnapshot(st, reconcileStagePlannedRestart, true)
+	return report.totalSettled()
 }
 
-// SettleConsumedGuidanceResidue is the 任务1004 in-process sweep of
-// StateSteerConsumed queue copies. A stall abandoned by Cancel leaves every
-// already-consumed steer copy in the manifest: no store reopen (P15's drop)
-// and no roster restore point (840/1004's planned-restart sweep) ever runs in
-// that flow, so the copies used to wait for some later restart. The
-// Controller calls this from close() with its transcript matcher — the same
-// residueMatcher P15 uses — so the drop needs an injection receipt, not just
-// the row's own delivery evidence. Returns the number of settled rows; hosts
-// without a transcript matcher (matcher == nil) are a no-op.
+// SettleConsumedGuidanceResidue is the 任务1004 in-process sweep entry, now a
+// thin wrapper over the unified reconcile hook (tl2260): the matcher step for
+// StateSteerConsumed queue copies a stall abandoned by Cancel left behind,
+// plus the id-keyed delivery sweep for rows carrying the tl2260 stamp. Kept
+// as a named entry so the 1004 contract and its test stay addressable.
+// Returns the number of rows the whole pass settled.
 func (c *Controller) SettleConsumedGuidanceResidue(stage string) int {
 	if c == nil {
 		return 0
 	}
-	matcher := c.inbox.residueMatcher(c.SessionPath())
-	if matcher == nil {
-		return 0
-	}
-	st, err := c.ensureInbox()
-	if err != nil {
-		slog.Warn("controller: consumed guidance residue settle", "stage", stage, "err", err)
-		return 0
-	}
-	dropped, err := st.SettleConsumedGuidanceResidue(matcher)
-	if err != nil {
-		slog.Warn("controller: consumed guidance residue settle", "stage", stage, "err", err)
-		return 0
-	}
-	if dropped > 0 {
-		slog.Info("controller: settled consumed guidance residue", "stage", stage, "count", dropped)
-	}
-	return dropped
+	return c.reconcileInboxStageSweep(stage).totalSettled()
 }
 
 func (s *inboxState) activeIDs() []string {
@@ -481,24 +480,19 @@ func (c *Controller) ensureInbox() (*sessioninbox.Store, error) {
 	}
 	c.bindInboxStoreNotifications(st)
 	c.inbox.store = st
-	// Task 300: run the settled-aware recovery before the first snapshot so the
-	// banner counts only surviving work — Open's cross-process pass already
-	// marked states/counts without a settled probe, and the 263 drop only runs
-	// when we call it here. Same ordering as rebindInbox.
-	if _, recoverErr := st.RecoverOrphanedInFlightOwnedBy(c.inbox.ownsItem, c.inbox.settled); recoverErr != nil {
-		slog.Warn("controller: recover inbox on open", "err", recoverErr)
-	}
-	// P15: applied guidance must not replay onto the shelf — settle residue
-	// rows the transcript already injected before the snapshot feeds the
-	// recovered notice. Same ordering as rebindInbox.
-	c.settleAppliedResidue(st, "open")
-	snap := st.Snapshot()
+	// tl2260: the whole recovery sweep is the unified reconcile hook (orphans
+	// → id-keyed delivery sweep → matcher steps), then the snapshot that feeds
+	// the recovered notice. Same ordering as rebindInbox — both sites are the
+	// same hook with a different registered stage. The promote form (tl1352
+	// adoptDiskSession path swap) lands here too: its next inbox use reopens
+	// the store for the new path through this same block.
+	snap, _ := c.reconcileInboxOnRecoverySnapshot(st, reconcileStageOpen, false)
 	if snap.Recovered && snap.RecoveredN > 0 {
 		c.sink.Emit(event.Event{
 			Kind:  event.Notice,
 			Level: event.LevelWarn,
 			Code:  "inbox_recovered",
-			Text:  fmt.Sprintf("Recovered %d pending instruction(s). Inbox is paused — review with /queue before resuming.", snap.RecoveredN),
+			Text:  inboxRecoveredNoticeText(snap.RecoveredN),
 		})
 		sessioninbox.NoteRecovered(snap.RecoveredN)
 	}
@@ -534,16 +528,10 @@ func (c *Controller) rebindInbox() {
 	}
 	c.bindInboxStoreNotifications(st)
 	c.inbox.store = st
-	// Task 300: same ordering as ensureInbox — the settled-aware drop runs
-	// before the snapshot that feeds the recovered notice, so processed
-	// guidance never counts or replays after a reopen.
-	if _, recoverErr := st.RecoverOrphanedInFlightOwnedBy(c.inbox.ownsItem, c.inbox.settled); recoverErr != nil {
-		slog.Warn("controller: recover inbox on rebind", "err", recoverErr, "path", path)
-	}
-	// P15: same ordering as ensureInbox — applied residue settles before the
-	// snapshot that feeds the recovered notice.
-	c.settleAppliedResidue(st, "rebind")
-	snap := st.Snapshot()
+	// tl2260: same unified hook as ensureInbox with the rebind stage — the
+	// sweep runs before the snapshot that feeds the recovered notice, so
+	// processed guidance never counts or replays after a reopen.
+	snap, _ := c.reconcileInboxOnRecoverySnapshot(st, reconcileStageRebind, false)
 	if snap.Recovered && snap.RecoveredN > 0 {
 		// Emit after unlock via deferred sink call would race; emit here.
 		go func(n int) {
@@ -551,11 +539,17 @@ func (c *Controller) rebindInbox() {
 				Kind:  event.Notice,
 				Level: event.LevelWarn,
 				Code:  "inbox_recovered",
-				Text:  fmt.Sprintf("Recovered %d pending instruction(s). Inbox is paused — review with /queue before resuming.", n),
+				Text:  inboxRecoveredNoticeText(n),
 			})
 		}(snap.RecoveredN)
 		sessioninbox.NoteRecovered(snap.RecoveredN)
 	}
+}
+
+// inboxRecoveredNoticeText is the single wording source for the recovered
+// banner shared by ensureInbox (inline emit) and rebindInbox (goroutine emit).
+func inboxRecoveredNoticeText(n int) string {
+	return fmt.Sprintf("Recovered %d pending instruction(s). Inbox is paused — review with /queue before resuming.", n)
 }
 
 // parkStateFor maps a tl1357b initial-park reason onto the store's initial
@@ -966,7 +960,7 @@ func (c *Controller) TrySubmitInboxItem(id string) (sessioninbox.InboxReceipt, e
 	}
 	// Start the classified envelope directly. Submit would parse @tokens again
 	// and mix live workspace bytes with the enqueue-time snapshot.
-	result := c.submitPreparedInboxTurn(id, textutil.FirstTrimmed(env.DisplayText, env.SubmitText), meta.CreatedAt, env.Extra[mergedSegmentsExtraKey], run)
+	result := c.submitPreparedInboxTurn(id, textutil.FirstTrimmed(env.DisplayText, env.SubmitText), meta.CreatedAt, env.Extra[mergedSegmentsExtraKey], mergedMemberIDsFromExtra(env.Extra), run)
 	if result != turnStarted {
 		if err := st.SetState(id, sessioninbox.StateQueued, ""); err != nil {
 			_ = st.ForcePause(true, 1)
@@ -1082,6 +1076,29 @@ func (c *Controller) onInboxTurnDone(generation uint64) {
 	requeue := make(map[string]struct{})
 	for _, id := range c.takeSteerRequeue(generation) {
 		requeue[id] = struct{}{}
+	}
+	// tl2260: the transcript snapshot that just became durable IS the consume
+	// receipt for the applied set. Stamp delivery=consumed on every applied
+	// item (requeue-armed rows never injected — they keep delivered) and on
+	// every member folded into a merged carrier, settling parked members by
+	// id in the same commit. A crash after this commit but before the ack
+	// leaves rows whose consumed stamp the next reconcile pass settles by id —
+	// the 585 update-restart face, without transcript text matching.
+	applied := make([]string, 0, len(ids)+4)
+	for _, id := range ids {
+		if _, ok := requeue[id]; !ok {
+			applied = append(applied, id)
+		}
+	}
+	// takeMergedMembers touches mu-guarded state; onInboxTurnDone runs outside
+	// the lock, so take it around the collection.
+	c.inbox.mu.Lock()
+	applied = append(applied, c.inbox.takeMergedMembers(ids)...)
+	c.inbox.mu.Unlock()
+	if len(applied) > 0 {
+		if _, err := st.MarkDeliveryConsumed(applied); err != nil {
+			slog.Warn("controller: stamp delivery consumed at turn done", "err", err)
+		}
 	}
 	ackFailed := false
 	for _, id := range ids {

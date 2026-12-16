@@ -7468,17 +7468,17 @@ func (c *Controller) close(fireSessionEnd bool, jobsMode closeJobsMode) {
 		} else {
 			c.promptOwner.Clear()
 		}
-		// 任务1004: the in-process sweep. A stall abandoned by Cancel leaves
-		// every already-consumed steer copy in the manifest (P15's drop only
-		// fires on open/rebind, 840's planned-restart sweep only on the
-		// roster chain), so close() settles the copies whose bodies sit on
-		// the transcript — the next process finds only real pending work.
-		// Best-effort: a sweep failure must not block teardown; the next
-		// open's recovery pass remains the backstop. Runs before the inbox is
-		// sealed (c.inbox.closed) so ensureInbox can still reach the store.
-		if dropped := c.SettleConsumedGuidanceResidue("close"); dropped > 0 {
-			slog.Info("controller: close settled consumed guidance residue", "count", dropped)
-		}
+		// 任务1004 + tl2260: the in-process sweep is the「停摆恢复」registered
+		// form of the unified reconcile hook. A stall abandoned by Cancel leaves
+		// already-consumed copies in the manifest (P15's drop only fires on
+		// open/rebind, 840's planned-restart sweep only on the roster chain), so
+		// close() runs the same hook every other recovery form runs — orphan
+		// recovery, the id-keyed delivery sweep and the matcher steps — and the
+		// next process finds only real pending work. Best-effort: a sweep
+		// failure must not block teardown; the next open's recovery pass remains
+		// the backstop. Runs before the inbox is sealed (c.inbox.closed) so
+		// ensureInbox can still reach the store.
+		c.reconcileInboxStageSweep(reconcileStageClose)
 		// Join sidecar creation and queue scans without waiting for the
 		// dispatcher itself: host admission may retire its own controller.
 		c.inbox.scanMu.Lock()

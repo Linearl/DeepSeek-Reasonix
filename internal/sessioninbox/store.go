@@ -496,6 +496,10 @@ func (s *Store) Enqueue(req EnqueueRequest) (InboxReceipt, error) {
 		CollabMailTo:     env.CollabMailTo,
 		Refs:             refSummaries(env.Refs),
 		RunID:            s.runID,
+		// tl2260: the persistent delivery id IS the item id (assigned above,
+		// unique per row, never reused) and the delivery chain starts at queued
+		// in the enqueue's own commit.
+		Delivery: DeliveryQueued,
 	}
 
 	// Transaction: write blob → commit manifest → receipt.
