@@ -102,10 +102,6 @@ export function TakeoverYieldBanner({
     moved: boolean;
   } | null>(null);
 
-  useEffect(() => {
-    chipPosRef.current = chipPos;
-  }, [chipPos]);
-
   // 折叠计时：展开态起算；点击 chip 展开（folded=false）后 effect 重跑即重置。
   useEffect(() => {
     if (folded) return;
@@ -139,7 +135,11 @@ export function TakeoverYieldBanner({
     const dy = e.clientY - drag.startY;
     if (!drag.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
     drag.moved = true;
-    setChipPos(clampChipPos({ x: drag.baseX + dx, y: drag.baseY + dy }));
+    // 事件时刻同步推进 ref：pointerup 的持久化不得依赖 effect 回填时机
+    // （连续 pointermove 与快速 pointerup 之间 React 可能尚未提交渲染）。
+    const next = clampChipPos({ x: drag.baseX + dx, y: drag.baseY + dy });
+    chipPosRef.current = next;
+    setChipPos(next);
   }, []);
 
   const onChipPointerUp = useCallback((e: ReactPointerEvent<HTMLButtonElement>) => {
