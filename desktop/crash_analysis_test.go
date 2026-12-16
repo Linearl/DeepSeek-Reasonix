@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -938,7 +939,7 @@ func TestCrashAnalysisSubmitAnnouncesUserInputOnVisibleStream(t *testing.T) {
 		t.Fatal("test tab and sink must exist")
 	}
 	tab.Sink.Mu.RLock()
-	buffered := append([]runtimeEventEnvelope(nil), tab.Sink.PendingRuntimeEvents...)
+	buffered := append([]tabcore.RuntimeEventEnvelope(nil), tab.Sink.PendingRuntimeEvents...)
 	tab.Sink.Mu.RUnlock()
 
 	var announced bool

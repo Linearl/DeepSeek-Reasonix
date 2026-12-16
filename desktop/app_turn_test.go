@@ -7,12 +7,14 @@ import (
 	"testing"
 	"time"
 
-	"reasonix/desktop/internal/desktop/remote"
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
 	"reasonix/internal/jobs"
+
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 )
 
 func TestFileRefsUseActiveTabWorkspaceRoot(t *testing.T) {
@@ -555,7 +557,7 @@ func TestRestoreSessionRejectsOpenEmptyLiveStub(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"role":"user","content":"trashed"}`+"\n"), 0o644); err != nil {
 		t.Fatalf("write trash source: %v", err)
 	}
-	if err := deleteSessionFile(dir, path); err != nil {
+	if err := session.DeleteSessionFile(dir, path); err != nil {
 		t.Fatalf("trash source: %v", err)
 	}
 	trashPath := filepath.Join(dir, sessionTrashDir, filepath.Base(path), filepath.Base(path))
@@ -616,7 +618,7 @@ func TestDeleteSessionValidTrashRenamesDifferentLiveConflict(t *testing.T) {
 	if got, err := os.ReadFile(trashPath); err != nil || !strings.Contains(string(got), "trashed") {
 		t.Fatalf("original trash session should remain, got %q err=%v", string(got), err)
 	}
-	trashed, err := listTrashedSessionFiles(dir)
+	trashed, err := session.ListTrashedSessionFiles(dir)
 	if err != nil {
 		t.Fatalf("list trash: %v", err)
 	}

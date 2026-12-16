@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 )
 
@@ -488,7 +489,7 @@ func TestRemoteTabMetasMarksOnlySelectedTabActive(t *testing.T) {
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{
 		"remote-1": {
 			Id: "remote-1", Ref: RemoteTabRef{HostID: "box", Workspace: "~/one"},
-			Runtime: remoteTabRuntimeState{
+			Runtime: desktopremote.TabRuntimeState{
 				Running: true, TurnStartedAt: 123, PendingPrompt: true,
 				BackgroundJobs: 2, CancelRequested: true, Cancellable: true,
 			},
@@ -615,7 +616,7 @@ func TestRemoteTabStatusSupersededRaceReturnsSentinel(t *testing.T) {
 func TestRemoteStatusRefreshRejectsSnapshotOlderThanTurnDone(t *testing.T) {
 	client := &http.Client{}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{
-		"remote-1": {Id: "remote-1", Client: client, Gen: 4, Runtime: remoteTabRuntimeState{Running: true}},
+		"remote-1": {Id: "remote-1", Client: client, Gen: 4, Runtime: desktopremote.TabRuntimeState{Running: true}},
 	})
 	stale := a.registry.ReserveTabStatusSequence("remote-1", client, 4)
 	a.registry.CompleteRemoteTabTurn("remote-1", 4)

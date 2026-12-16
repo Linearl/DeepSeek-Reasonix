@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 )
@@ -103,7 +104,7 @@ func TestAcquireSessionRemovalGuardSurvivesTransientHolder(t *testing.T) {
 	}()
 
 	started := time.Now()
-	guard, err := acquireSessionRemovalGuard(path)
+	guard, err := session.AcquireSessionRemovalGuard(path)
 	if err != nil {
 		<-released
 		t.Fatalf("removal guard failed against a transient holder: %v", err)

@@ -119,7 +119,7 @@ func TestLegacyAutoMetaMergePreservesDatabaseOnlyUnknownFields(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	workspaceRoot := t.TempDir()
 	seedLegacyTopicBridge(t, workspaceRoot)
-	path := topicAutoTitleMetaPath(workspaceRoot)
+	path := topic.AutoTitleMetaPath(workspaceRoot)
 	if err := os.WriteFile(path, []byte(`{"topic-1":{"stage":1,"future":{"kept":true}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestRestartRepairsPendingMirrorBeforeLegacyReconciliation(t *testing.T) {
 	}
 
 	topic.TopicLegacyWriteHookForTest = func(path string) error {
-		if path == topicAutoTitleMetaPath(workspaceRoot) {
+		if path == topic.AutoTitleMetaPath(workspaceRoot) {
 			return errors.New("injected partial legacy mirror")
 		}
 		return nil
@@ -192,7 +192,7 @@ func TestRestartRepairsPendingMirrorBeforeLegacyReconciliation(t *testing.T) {
 	if record.Title != updated.Title || record.CreatedAtMS != 999 || meta.Stage != updated.Stage || meta.BasisHash != updated.BasisHash {
 		t.Fatalf("pending mirror rolled SQLite back: record=%+v meta=%+v", record, meta)
 	}
-	legacy, err := loadLegacyAutoMetaMap(topicAutoTitleMetaPath(workspaceRoot))
+	legacy, err := topic.LoadLegacyAutoMetaMap(topic.AutoTitleMetaPath(workspaceRoot))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,7 +421,7 @@ func TestCorruptTopicDatabaseRecoversFromSessionMetadataWithoutLegacy(t *testing
 	if matches, _ := filepath.Glob(dbPath + ".corrupt-*"); len(matches) != 1 {
 		t.Fatalf("corrupt backups = %#v", matches)
 	}
-	for _, legacyPath := range legacyTopicPaths(workspaceRoot) {
+	for _, legacyPath := range topic.LegacyTopicPaths(workspaceRoot) {
 		if _, err := os.Stat(legacyPath); !os.IsNotExist(err) {
 			t.Fatalf("session recovery created legacy file %s: %v", filepath.Base(legacyPath), err)
 		}

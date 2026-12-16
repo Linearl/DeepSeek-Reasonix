@@ -40,7 +40,7 @@ func TestRemoteShellFilesDeclareNoDriftedWireViewTypes(t *testing.T) {
 	// 波1 已漂移 4 类+波2 已漂移 13 类+两波已迁的域内类型；在根包重声明即红。
 	// （RemoteProjectView 留 main 属族③候选漂移，不在本钉面——漂移批次按
 	// 登记制逐批扩钉。）
-	typeRe := regexp.MustCompile(`^type\s+(RemoteTabOpenOptions|RemoteAskAnswer|RemoteTabSnapshot|RemoteSessionView|RemoteTabStateView|serveSessionEntry|remoteTabStatusPayload|remoteTabProvisionalResume|remoteRuntimeTarget|remoteRuntimeConnection|RemoteHostView|RemoteHostInput|RemoteFingerprintView|RemoteConnectionStatusView|RemoteSecretPromptView|RemoteKnownHostLocationView|RemoteConnectionErrorDetailsView|RemoteDirEntry|RemoteFilePreview|RemoteWriteResult|RemoteForwardInput|RemoteForwardView|RemoteServerView|remoteEventSink|remoteKernel|desktopRemoteManager|managedHost|serveEntry|remoteSecretAnswer|desktopSSHClient|remoteModelSettingsStatus|remoteModelSettingsRejection)\s+(struct|interface)\b`)
+	typeRe := regexp.MustCompile(`^type\s+(RemoteTabOpenOptions|RemoteAskAnswer|RemoteTabSnapshot|RemoteSessionView|RemoteTabStateView|serveSessionEntry|remoteTabStatusPayload|desktopremote.TabProvisionalResume|remoteRuntimeTarget|remoteRuntimeConnection|RemoteHostView|RemoteHostInput|RemoteFingerprintView|RemoteConnectionStatusView|RemoteSecretPromptView|RemoteKnownHostLocationView|RemoteConnectionErrorDetailsView|RemoteDirEntry|RemoteFilePreview|RemoteWriteResult|RemoteForwardInput|RemoteForwardView|RemoteServerView|remoteEventSink|remoteKernel|desktopRemoteManager|desktopremote.ManagedHost|desktopremote.ServeEntry|desktopremote.SecretAnswer|desktopremote.SSHClient|remoteModelSettingsStatus|remoteModelSettingsRejection)\s+(struct|interface)\b`)
 	for _, file := range []string{"remote_projects.go", "binds_remote.go", "remote_credproxy_seam.go", "remote_shims.go", "remote_model_settings.go", "remote_model_ownership.go"} {
 		for i, ln := range readRemotePinLines(t, file) {
 			if typeRe.MatchString(ln) {
@@ -67,7 +67,7 @@ func TestRemoteShellAliasesKeepDriftedTypeIdentity(t *testing.T) {
 	var _ RemoteTabSnapshot = desktopremote.RemoteTabSnapshot{}
 	var _ RemoteSessionView = desktopremote.RemoteSessionView{}
 	var _ serveSessionEntry = desktopremote.ServeSessionEntry{}
-	var _ remoteTabProvisionalResume = desktopremote.TabProvisionalResume{}
+	var _ desktopremote.TabProvisionalResume = desktopremote.TabProvisionalResume{}
 	var _ remoteTabStatusPayload = desktopremote.TabStatusPayload{}
 	var _ remoteRuntimeTarget = desktopremote.RuntimeTarget{}
 	var _ remoteRuntimeConnection = desktopremote.RuntimeConnection{}

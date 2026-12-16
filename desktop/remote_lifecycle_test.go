@@ -1,11 +1,11 @@
 package main
 
 import (
-	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"runtime"
 	"strings"
 	"sync"
@@ -47,7 +47,7 @@ func TestDesktopSecretPromptPublishesMetadataAndReturnsOneShotSecret(t *testing.
 	mgr := newDesktopRemoteManager(sink)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	generation := &managedHost{Ctx: ctx, Cancel: cancel, Status: RemoteConnectionStatusView{HostID: "box", State: "connecting"}}
+	generation := &desktopremote.ManagedHost{Ctx: ctx, Cancel: cancel, Status: RemoteConnectionStatusView{HostID: "box", State: "connecting"}}
 	mgr.SetManagedHostForTest("box", generation)
 
 	type promptResult struct {
@@ -160,7 +160,7 @@ func TestConnectCanReplaceStoppedGeneration(t *testing.T) {
 	first := newLifecycleSSHClient(errors.New("first dial failed"))
 	second := newLifecycleSSHClient(nil)
 	var calls int
-	mgr.SetNewClientForTest(func(remote.Options) (desktopSSHClient, error) {
+	mgr.SetNewClientForTest(func(remote.Options) (desktopremote.SSHClient, error) {
 		calls++
 		if calls == 1 {
 			return first, nil
@@ -202,8 +202,8 @@ func TestStaleClientStatusCannotOverwriteReplacement(t *testing.T) {
 	defer oldCancel()
 	newCtx, newCancel := context.WithCancel(context.Background())
 	defer newCancel()
-	old := &managedHost{Ctx: oldCtx, Cancel: oldCancel, Client: newLifecycleSSHClient(nil)}
-	current := &managedHost{
+	old := &desktopremote.ManagedHost{Ctx: oldCtx, Cancel: oldCancel, Client: newLifecycleSSHClient(nil)}
+	current := &desktopremote.ManagedHost{
 		Ctx: newCtx, Cancel: newCancel, Client: newLifecycleSSHClient(nil),
 		Status: RemoteConnectionStatusView{HostID: "box", State: "connected"},
 	}
@@ -219,9 +219,9 @@ func TestServerLogsCancellationOnDisconnect(t *testing.T) {
 	sink := &lifecycleEventSink{statuses: make(chan RemoteConnectionStatusView, 1)}
 	mgr := newDesktopRemoteManager(sink)
 	hostCtx, hostCancel := context.WithCancel(context.Background())
-	mh := &managedHost{
+	mh := &desktopremote.ManagedHost{
 		Ctx: hostCtx, Cancel: hostCancel, Client: newLifecycleSSHClient(nil),
-		Serves: map[string]*serveEntry{"/work": {View: RemoteServerView{HostID: "box", Workspace: "/work", State: "ready"}}},
+		Serves: map[string]*desktopremote.ServeEntry{"/work": {View: RemoteServerView{HostID: "box", Workspace: "/work", State: "ready"}}},
 	}
 	mgr.SetManagedHostForTest("box", mh)
 	entered := make(chan struct{})
@@ -261,7 +261,7 @@ func TestEnsureServerResultCannotMutateReplacement(t *testing.T) {
 	seedLifecycleHost(t, "box")
 	mgr := newDesktopRemoteManager(nil)
 	hostCtx, hostCancel := context.WithCancel(context.Background())
-	old := &managedHost{Ctx: hostCtx, Cancel: hostCancel, Client: newLifecycleSSHClient(nil)}
+	old := &desktopremote.ManagedHost{Ctx: hostCtx, Cancel: hostCancel, Client: newLifecycleSSHClient(nil)}
 	mgr.SetManagedHostForTest("box", old)
 	entered := make(chan struct{})
 	release := make(chan struct{})
@@ -282,9 +282,9 @@ func TestEnsureServerResultCannotMutateReplacement(t *testing.T) {
 	}
 	newCtx, newCancel := context.WithCancel(context.Background())
 	defer newCancel()
-	replacement := &managedHost{
+	replacement := &desktopremote.ManagedHost{
 		Ctx: newCtx, Cancel: newCancel, Client: newLifecycleSSHClient(nil),
-		Serves: map[string]*serveEntry{
+		Serves: map[string]*desktopremote.ServeEntry{
 			"/new": {View: RemoteServerView{HostID: "box", Workspace: "/new", State: "ready"}, Token: "new-token"},
 		},
 	}
@@ -305,9 +305,9 @@ func TestStopServerRejectsUnknownWorkspace(t *testing.T) {
 	mgr := newDesktopRemoteManager(nil)
 	hostCtx, hostCancel := context.WithCancel(context.Background())
 	defer hostCancel()
-	mgr.SetManagedHostForTest("box", &managedHost{
+	mgr.SetManagedHostForTest("box", &desktopremote.ManagedHost{
 		Ctx: hostCtx, Cancel: hostCancel, Client: newLifecycleSSHClient(nil),
-		Serves: map[string]*serveEntry{"/srv/a": {View: RemoteServerView{HostID: "box", Workspace: "/srv/a", State: "ready"}}},
+		Serves: map[string]*desktopremote.ServeEntry{"/srv/a": {View: RemoteServerView{HostID: "box", Workspace: "/srv/a", State: "ready"}}},
 	})
 	called := false
 	mgr.SetStopServeForTest(func(context.Context, bootstrap.Conn, string) error { called = true; return nil })
@@ -321,26 +321,26 @@ func TestStopServerRejectsUnknownWorkspace(t *testing.T) {
 
 func TestDesktopCLIBinaryPathFallsBackToPATH(t *testing.T) {
 	dir := t.TempDir()
-	_, name := desktopCLIBinaryNames(runtime.GOOS)
+	_, name := desktopremote.DesktopCLIBinaryNames(runtime.GOOS)
 	cli := filepath.Join(dir, name)
 	if err := os.WriteFile(cli, []byte("test"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
-	if got := desktopCLIBinaryPath(); got != cli {
-		t.Fatalf("desktopCLIBinaryPath = %q, want %q", got, cli)
+	if got := desktopremote.DesktopCLIBinaryPath(); got != cli {
+		t.Fatalf("desktopremote.DesktopCLIBinaryPath = %q, want %q", got, cli)
 	}
 }
 
 func TestDesktopCLIBinaryNamesAvoidWindowsPortableEntryCollision(t *testing.T) {
-	packaged, command := desktopCLIBinaryNames("windows")
+	packaged, command := desktopremote.DesktopCLIBinaryNames("windows")
 	if packaged != "reasonix-cli.exe" || command != "reasonix.exe" {
 		t.Fatalf("Windows CLI names = (%q, %q)", packaged, command)
 	}
 	if strings.EqualFold(packaged, "Reasonix.exe") {
 		t.Fatalf("packaged CLI %q collides with the desktop entry point", packaged)
 	}
-	if packaged, command := desktopCLIBinaryNames("linux"); packaged != "reasonix" || command != "reasonix" {
+	if packaged, command := desktopremote.DesktopCLIBinaryNames("linux"); packaged != "reasonix" || command != "reasonix" {
 		t.Fatalf("Linux CLI names = (%q, %q)", packaged, command)
 	}
 }
@@ -350,26 +350,26 @@ func TestHasUsableServeForwardRequiresExactTargetAndURL(t *testing.T) {
 		Spec: forward.Spec{Name: desktopremote.ServeForwardName("/srv/a"), TargetAddr: "127.0.0.1:9000"},
 		Up:   true, BoundAddr: "127.0.0.1:45000",
 	}}
-	if !hasUsableServeForward(entries, desktopremote.ServeForwardName("/srv/a"), "127.0.0.1:9000", "http://127.0.0.1:45000/") {
+	if !desktopremote.HasUsableServeForward(entries, desktopremote.ServeForwardName("/srv/a"), "127.0.0.1:9000", "http://127.0.0.1:45000/") {
 		t.Fatal("exact existing serve forward was not reusable")
 	}
-	if hasUsableServeForward(entries, desktopremote.ServeForwardName("/srv/a"), "127.0.0.1:9001", "http://127.0.0.1:45000/") {
+	if desktopremote.HasUsableServeForward(entries, desktopremote.ServeForwardName("/srv/a"), "127.0.0.1:9001", "http://127.0.0.1:45000/") {
 		t.Fatal("stale serve target was reused")
 	}
-	if hasUsableServeForward(entries, desktopremote.ServeForwardName("/srv/a"), "127.0.0.1:9000", "http://127.0.0.1:45001/") {
+	if desktopremote.HasUsableServeForward(entries, desktopremote.ServeForwardName("/srv/a"), "127.0.0.1:9000", "http://127.0.0.1:45001/") {
 		t.Fatal("mismatched local URL was reused")
 	}
-	if hasUsableServeForward(entries, desktopremote.ServeForwardName("/other"), "127.0.0.1:9000", "http://127.0.0.1:45000/") {
+	if desktopremote.HasUsableServeForward(entries, desktopremote.ServeForwardName("/other"), "127.0.0.1:9000", "http://127.0.0.1:45000/") {
 		t.Fatal("another workspace's forward was reused")
 	}
 }
 
 func TestDesktopNormalizeBind(t *testing.T) {
-	if got := desktopNormalizeBind("8080"); got != "127.0.0.1:8080" {
-		t.Fatalf("desktopNormalizeBind bare port = %q", got)
+	if got := desktopremote.DesktopNormalizeBind("8080"); got != "127.0.0.1:8080" {
+		t.Fatalf("desktopremote.DesktopNormalizeBind bare port = %q", got)
 	}
-	if got := desktopNormalizeBind("0.0.0.0:8080"); got != "0.0.0.0:8080" {
-		t.Fatalf("desktopNormalizeBind address = %q", got)
+	if got := desktopremote.DesktopNormalizeBind("0.0.0.0:8080"); got != "0.0.0.0:8080" {
+		t.Fatalf("desktopremote.DesktopNormalizeBind address = %q", got)
 	}
 }
 
@@ -388,7 +388,7 @@ func TestHostKeyPromptsAreSerializedForGlobalDialog(t *testing.T) {
 	}
 	prompts := make([]pendingPrompt, 0, 2)
 	for _, hostID := range []string{"a", "b"} {
-		mh := &managedHost{Ctx: ctx, Cancel: cancel, Client: newLifecycleSSHClient(nil)}
+		mh := &desktopremote.ManagedHost{Ctx: ctx, Cancel: cancel, Client: newLifecycleSSHClient(nil)}
 		mgr.SetManagedHostForTest(hostID, mh)
 		prompts = append(prompts, pendingPrompt{hostID: hostID, prompt: mgr.HostKeyPrompt(hostID, mh)})
 	}
@@ -434,9 +434,9 @@ func TestEnsureServerFailureKeepsOwnershipOnPreviousReadyServe(t *testing.T) {
 	hostCtx, hostCancel := context.WithCancel(context.Background())
 	defer hostCancel()
 	client := newLifecycleSSHClient(nil)
-	mgr.SetManagedHostForTest("box", &managedHost{
+	mgr.SetManagedHostForTest("box", &desktopremote.ManagedHost{
 		Ctx: hostCtx, Cancel: hostCancel, Client: client,
-		Serves: map[string]*serveEntry{
+		Serves: map[string]*desktopremote.ServeEntry{
 			"/srv/a": {View: RemoteServerView{HostID: "box", Workspace: "/srv/a", State: "ready", LocalURL: "http://127.0.0.1:54321/"}, Token: "token-a"},
 		},
 	})
@@ -496,9 +496,9 @@ func TestEnsureServerReplaceFailureKeepsOwnershipOnPreviousReadyServe(t *testing
 	closedForwards := forward.NewSet(nil)
 	closedForwards.Close()
 	client.forwards = closedForwards
-	mgr.SetManagedHostForTest("box", &managedHost{
+	mgr.SetManagedHostForTest("box", &desktopremote.ManagedHost{
 		Ctx: hostCtx, Cancel: hostCancel, Client: client,
-		Serves: map[string]*serveEntry{
+		Serves: map[string]*desktopremote.ServeEntry{
 			"/srv/a": {View: RemoteServerView{HostID: "box", Workspace: "/srv/a", State: "ready", LocalURL: "http://127.0.0.1:54321/"}, Token: "token-a"},
 		},
 	})
@@ -534,7 +534,7 @@ func TestEnsureServerFirstStartFailurePublishesError(t *testing.T) {
 	mgr := newDesktopRemoteManager(nil)
 	hostCtx, hostCancel := context.WithCancel(context.Background())
 	defer hostCancel()
-	mgr.SetManagedHostForTest("box", &managedHost{Ctx: hostCtx, Cancel: hostCancel, Client: newLifecycleSSHClient(nil)})
+	mgr.SetManagedHostForTest("box", &desktopremote.ManagedHost{Ctx: hostCtx, Cancel: hostCancel, Client: newLifecycleSSHClient(nil)})
 	mgr.SetEnsureServeForTest(func(context.Context, bootstrap.Conn, bootstrap.Options) (bootstrap.Result, error) {
 		return bootstrap.Result{}, errors.New("serve launch failed")
 	})
@@ -584,7 +584,7 @@ func TestCheckPlatformGatesUnsupportedOS(t *testing.T) {
 				unameOut:           tc.stdout,
 				execErr:            tc.execErr,
 			}
-			mgr.SetManagedHostForTest("box", &managedHost{
+			mgr.SetManagedHostForTest("box", &desktopremote.ManagedHost{
 				Ctx: hostCtx, Cancel: hostCancel, Client: cl,
 				Status: RemoteConnectionStatusView{HostID: "box", State: "connected"},
 			})
@@ -663,7 +663,7 @@ func TestEnsureServerTwoWorkspacesIndependentForwards(t *testing.T) {
 	hostCtx, hostCancel := context.WithCancel(context.Background())
 	defer hostCancel()
 	cl := newAttachedForwardsClient(t)
-	mgr.SetManagedHostForTest("box", &managedHost{Ctx: hostCtx, Cancel: hostCancel, Client: cl, Serves: map[string]*serveEntry{}})
+	mgr.SetManagedHostForTest("box", &desktopremote.ManagedHost{Ctx: hostCtx, Cancel: hostCancel, Client: cl, Serves: map[string]*desktopremote.ServeEntry{}})
 	mgr.SetEnsureServeForTest(func(_ context.Context, _ bootstrap.Conn, opts bootstrap.Options) (bootstrap.Result, error) {
 		addr := "127.0.0.1:9101"
 		if opts.Workspace == "/srv/b" {
@@ -721,7 +721,7 @@ func TestStopServerOneWorkspaceKeepsOther(t *testing.T) {
 	hostCtx, hostCancel := context.WithCancel(context.Background())
 	defer hostCancel()
 	cl := newAttachedForwardsClient(t)
-	mgr.SetManagedHostForTest("box", &managedHost{Ctx: hostCtx, Cancel: hostCancel, Client: cl, Serves: map[string]*serveEntry{}})
+	mgr.SetManagedHostForTest("box", &desktopremote.ManagedHost{Ctx: hostCtx, Cancel: hostCancel, Client: cl, Serves: map[string]*desktopremote.ServeEntry{}})
 	mgr.SetEnsureServeForTest(func(_ context.Context, _ bootstrap.Conn, opts bootstrap.Options) (bootstrap.Result, error) {
 		addr := "127.0.0.1:9111"
 		if opts.Workspace == "/srv/b" {

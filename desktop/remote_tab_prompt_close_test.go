@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"testing"
 )
 
@@ -13,7 +14,7 @@ func TestExpireRemotePendingPromptEventClearsCachedPanel(t *testing.T) {
 	meta := TabMeta{ID: "tab-536"}
 	a.registry.Mu.Lock()
 	a.registry.Tabs[meta.ID] = &remoteTab{
-		Runtime: remoteTabRuntimeState{PendingPrompt: true, Cancellable: true},
+		Runtime: desktopremote.TabRuntimeState{PendingPrompt: true, Cancellable: true},
 		PendingEvents: map[string]json.RawMessage{
 			"ask_request:3":      json.RawMessage(`{"kind":"ask_request","ask":{"id":"3"}}`),
 			"approval_request:5": json.RawMessage(`{"kind":"approval_request","approval":{"id":"5"}}`),

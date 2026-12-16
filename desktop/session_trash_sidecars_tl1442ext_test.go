@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/store"
 )
 
@@ -19,7 +20,7 @@ import (
 // /clear 硬删）与 recovery trash 链共用 store.SessionTrashSidecars 侧车全集
 // 清单 + stem 前缀兜底清扫 + 同格式计数日志。本文件钉四道防线：
 //
-//  1. 残留=0：带全套侧车的会话经普通删除（deleteSessionFile 搬桶链）、终端
+//  1. 残留=0：带全套侧车的会话经普通删除（session.DeleteSessionFile 搬桶链）、终端
 //     归档（trashSessionArtifactsTerminal）、/clear 硬删
 //     （removeDesktopSessionArtifacts）后，会话目录 stem 前缀条目一个不剩；
 //  2. 桶完整：搬桶链种下的每件（含兜底清扫接的外部 bak）都在桶里；清空回收
@@ -186,8 +187,8 @@ func TestDeleteSessionFileLeavesZeroSidecarResidue(t *testing.T) {
 	planted[filepath.Base(path)] = true // 转录本体也必须在桶里
 	handles := extRuntimeHandleNames(path)
 
-	if err := deleteSessionFile(dir, path); err != nil {
-		t.Fatalf("deleteSessionFile: %v", err)
+	if err := session.DeleteSessionFile(dir, path); err != nil {
+		t.Fatalf("session.DeleteSessionFile: %v", err)
 	}
 	for name := range handles {
 		if _, err := os.Lstat(filepath.Join(dir, name)); !os.IsNotExist(err) {
@@ -243,8 +244,8 @@ func TestClearSessionTeardownLeavesZeroSidecarResidue(t *testing.T) {
 func TestPurgeTrashedSessionClearsSidecarsInBucket(t *testing.T) {
 	dir, path := newExtSessionFixture(t, "20260923-045044.233465200-collab-purge")
 	extPlantFullFamily(t, dir, path)
-	if err := deleteSessionFile(dir, path); err != nil {
-		t.Fatalf("deleteSessionFile: %v", err)
+	if err := session.DeleteSessionFile(dir, path); err != nil {
+		t.Fatalf("session.DeleteSessionFile: %v", err)
 	}
 	trashPath := filepath.Join(dir, sessionTrashDir, filepath.Base(path), filepath.Base(path))
 	if err := purgeTrashedSessionFile(dir, trashPath); err != nil {
@@ -281,8 +282,8 @@ func TestRestoreRoundTripsSweptStragglers(t *testing.T) {
 	for _, name := range sweptNames {
 		extPlantFile(t, dir, name)
 	}
-	if err := deleteSessionFile(dir, path); err != nil {
-		t.Fatalf("deleteSessionFile: %v", err)
+	if err := session.DeleteSessionFile(dir, path); err != nil {
+		t.Fatalf("session.DeleteSessionFile: %v", err)
 	}
 	trashPath := filepath.Join(dir, sessionTrashDir, filepath.Base(path), filepath.Base(path))
 	if err := restoreTrashedSessionFile(dir, trashPath); err != nil {

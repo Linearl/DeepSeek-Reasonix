@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/servepool"
@@ -94,7 +95,7 @@ func TestGatewayTakeoverGateAcceptYieldsLease(t *testing.T) {
 	// work — drains and releases the lease asynchronously. The handoff
 	// reservation is published for the serve writer, so the serve poll's
 	// WithHandoff consume must succeed.
-	if !waitForSessionYieldIdle(f.tab, 5*time.Second) {
+	if !session.WaitForSessionYieldIdle(f.tab, 5*time.Second) {
 		t.Fatal("yield machine never finished")
 	}
 	if !lease.Released() {
@@ -142,7 +143,7 @@ func TestGatewayTakeoverGateForcedSkipsPromptAndCancels(t *testing.T) {
 	if len(f.prompts) != 0 {
 		t.Fatalf("prompts = %d, want 0 (force skips the desktop prompt)", len(f.prompts))
 	}
-	if !waitForSessionYieldIdle(f.tab, 5*time.Second) {
+	if !session.WaitForSessionYieldIdle(f.tab, 5*time.Second) {
 		t.Fatal("forced yield never finished")
 	}
 	if !lease.Released() {
@@ -222,7 +223,7 @@ func TestGatewayTakeoverGateTimeoutAllowsAndYields(t *testing.T) {
 	// Same machine as the accept path: the tab entered the yielding state and,
 	// with no runtime work, drained and released the lease with a consumable
 	// handoff reservation.
-	if !waitForSessionYieldIdle(f.tab, 5*time.Second) {
+	if !session.WaitForSessionYieldIdle(f.tab, 5*time.Second) {
 		t.Fatal("yield machine never finished after the veto window")
 	}
 	if !lease.Released() {
@@ -265,7 +266,7 @@ func TestGatewayTakeoverGateTimeoutStaleRejectIsDropped(t *testing.T) {
 		t.Fatal("stale rejection after the veto window was accepted; it must be dropped")
 	}
 	// The yield still completes: the late click changed nothing.
-	if !waitForSessionYieldIdle(f.tab, 5*time.Second) {
+	if !session.WaitForSessionYieldIdle(f.tab, 5*time.Second) {
 		t.Fatal("yield machine never finished")
 	}
 	if !lease.Released() {

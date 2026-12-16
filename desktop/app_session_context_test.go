@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
@@ -32,7 +33,7 @@ func installStubControllerWithCurrentPrompt(t *testing.T, app *App, tab *Workspa
 	if tab == nil || tab.Ctrl == nil {
 		t.Fatal("tab controller is required")
 	}
-	sys := systemPromptFrom(tab.Ctrl.History())
+	sys := session.SystemPromptFrom(tab.Ctrl.History())
 	if strings.TrimSpace(sys) == "" {
 		t.Fatal("tab controller did not expose a system prompt")
 	}

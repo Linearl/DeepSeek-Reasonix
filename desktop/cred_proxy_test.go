@@ -1,7 +1,6 @@
 package main
 
 import (
-	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"slices"
 	"strings"
 	"sync"
@@ -238,7 +238,7 @@ func TestCredentialProxyReconnectRegistersTrackedWorkspaces(t *testing.T) {
 	t.Cleanup(app.closeCredentialProxy)
 	mgr := newDesktopRemoteManager(appRemoteEventSink{a: app})
 	mgr.SetCredentialProxySeam(installRemoteCredentialProxySeam(app, mgr))
-	mgr.SetManagedHostForTest("box", &managedHost{Serves: map[string]*serveEntry{
+	mgr.SetManagedHostForTest("box", &desktopremote.ManagedHost{Serves: map[string]*desktopremote.ServeEntry{
 		"~/app":   {},
 		"~/other": {},
 	}})
@@ -264,7 +264,7 @@ func TestCredentialProxyReconnectRegistersTrackedWorkspaces(t *testing.T) {
 
 func TestCredentialWatchdogHealsEveryTrackedWorkspace(t *testing.T) {
 	mgr := newDesktopRemoteManager(nil)
-	mgr.SetManagedHostForTest("box", &managedHost{Serves: map[string]*serveEntry{
+	mgr.SetManagedHostForTest("box", &desktopremote.ManagedHost{Serves: map[string]*desktopremote.ServeEntry{
 		"~/alpha": {},
 		"~/beta":  {},
 		"~/gamma": {},
@@ -328,7 +328,7 @@ func TestEnsureServerRejectsRemovedHost(t *testing.T) {
 	mgr := newDesktopRemoteManager(nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	mgr.SetManagedHostForTest("removed", &managedHost{Ctx: ctx, Cancel: cancel, Client: client, Serves: map[string]*serveEntry{}})
+	mgr.SetManagedHostForTest("removed", &desktopremote.ManagedHost{Ctx: ctx, Cancel: cancel, Client: client, Serves: map[string]*desktopremote.ServeEntry{}})
 	called := false
 	mgr.SetEnsureServeForTest(func(context.Context, bootstrap.Conn, bootstrap.Options) (bootstrap.Result, error) {
 		called = true
@@ -425,10 +425,10 @@ func TestCredentialModeConfigRoundTrip(t *testing.T) {
 	if !ok || !entry.CredentialProxyEnabled() {
 		t.Fatalf("credential mode did not round-trip: %+v", entry)
 	}
-	if v := credentialModeView(entry); v != "local-proxy" {
+	if v := desktopremote.CredentialModeView(entry); v != "local-proxy" {
 		t.Fatalf("view mode = %q", v)
 	}
-	if n := normalizeCredentialMode("bogus"); n != "" {
+	if n := desktopremote.NormalizeCredentialMode("bogus"); n != "" {
 		t.Fatalf("bogus mode normalized to %q", n)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/sessioninbox"
@@ -20,7 +21,7 @@ func TestRestoreTrashedSessionFileRejectsActiveInboxConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 	oldReceipt := enqueueSessionInboxForRestoreTest(t, sessionPath, "old queued work")
-	if err := deleteSessionFile(dir, sessionPath); err != nil {
+	if err := session.DeleteSessionFile(dir, sessionPath); err != nil {
 		t.Fatalf("trash: %v", err)
 	}
 
@@ -50,7 +51,7 @@ func TestRestoreTrashedSessionFileRejectsOrphanSidecarConflict(t *testing.T) {
 	if err := os.WriteFile(sessionPath, []byte("trash data"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := deleteSessionFile(dir, sessionPath); err != nil {
+	if err := session.DeleteSessionFile(dir, sessionPath); err != nil {
 		t.Fatalf("trash: %v", err)
 	}
 	trashPath := filepath.Join(dir, sessionTrashDir, filepath.Base(sessionPath), filepath.Base(sessionPath))
@@ -85,7 +86,7 @@ func TestRestoreTrashedSessionFilePreservesStubOnSubagentConflict(t *testing.T) 
 	}
 	ref := "sa_20260102_030405_000000000_aabbccddeeff"
 	writeSubagentArtifact(t, dir, ref, agent.BranchID(sessionPath))
-	if err := deleteSessionFile(dir, sessionPath); err != nil {
+	if err := session.DeleteSessionFile(dir, sessionPath); err != nil {
 		t.Fatalf("trash: %v", err)
 	}
 	trashPath := filepath.Join(dir, sessionTrashDir, filepath.Base(sessionPath), filepath.Base(sessionPath))
@@ -122,7 +123,7 @@ func TestRestoreSessionFinishesCommittedPartialTrashMove(t *testing.T) {
 		t.Fatalf("mkdir sessions: %v", err)
 	}
 	sessionPath := filepath.Join(dir, "partial-restore.jsonl")
-	itemDir := filepath.Join(sessionTrashPath(dir), filepath.Base(sessionPath))
+	itemDir := filepath.Join(session.SessionTrashPath(dir), filepath.Base(sessionPath))
 	if err := os.MkdirAll(itemDir, 0o755); err != nil {
 		t.Fatalf("mkdir trash item: %v", err)
 	}

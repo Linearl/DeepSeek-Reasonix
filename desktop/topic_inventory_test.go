@@ -257,7 +257,7 @@ func blankShellTopic() sessioncatalog.TopicRecord {
 // half-filled struct. The frontend banner reads only these precise fields
 // after task 550 removed the legacy repairPending fallback.
 func TestSessionCatalogStatusAlwaysSerializesRepairActive(t *testing.T) {
-	data, err := json.Marshal(sessionCatalogStatus(sessioncatalog.Status{State: sessioncatalog.StateReady}))
+	data, err := json.Marshal(session.SessionCatalogStatusView(sessioncatalog.Status{State: sessioncatalog.StateReady}))
 	if err != nil {
 		t.Fatalf("marshal status: %v", err)
 	}

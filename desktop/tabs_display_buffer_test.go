@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/event"
 	"reasonix/internal/eventwire"
 	"reasonix/internal/provider"
@@ -14,11 +15,11 @@ import (
 )
 
 func TestDisplayTurnBufferPreservesStreamingReplacementAndTools(t *testing.T) {
-	var buffer displayTurnBuffer
-	recordHistoryDisplayEvent(&buffer, event.Event{Kind: event.Reasoning, Text: "draft reason "})
-	recordHistoryDisplayEvent(&buffer, event.Event{Kind: event.Reasoning, Text: "continued"})
-	recordHistoryDisplayEvent(&buffer, event.Event{Kind: event.Text, Text: "draft answer"})
-	recordHistoryDisplayEvent(&buffer, event.Event{
+	var buffer tabcore.DisplayTurnBuffer
+	tabcore.RecordHistoryDisplayEvent(&buffer, event.Event{Kind: event.Reasoning, Text: "draft reason "})
+	tabcore.RecordHistoryDisplayEvent(&buffer, event.Event{Kind: event.Reasoning, Text: "continued"})
+	tabcore.RecordHistoryDisplayEvent(&buffer, event.Event{Kind: event.Text, Text: "draft answer"})
+	tabcore.RecordHistoryDisplayEvent(&buffer, event.Event{
 		Kind:      event.Message,
 		Text:      "final answer",
 		Reasoning: "final reason",
@@ -26,10 +27,10 @@ func TestDisplayTurnBufferPreservesStreamingReplacementAndTools(t *testing.T) {
 			ID: "memory-1", Source: "project",
 		}},
 	})
-	recordHistoryDisplayEvent(&buffer, event.Event{Kind: event.ToolDispatch, Tool: event.Tool{
+	tabcore.RecordHistoryDisplayEvent(&buffer, event.Event{Kind: event.ToolDispatch, Tool: event.Tool{
 		ID: "call-1", Name: "read_file", Args: `{"path":"settings.json"}`,
 	}})
-	recordHistoryDisplayEvent(&buffer, event.Event{Kind: event.ToolResult, Tool: event.Tool{
+	tabcore.RecordHistoryDisplayEvent(&buffer, event.Event{Kind: event.ToolResult, Tool: event.Tool{
 		ID: "call-1", Output: "settings contents",
 	}})
 
@@ -60,9 +61,9 @@ func TestDisplayTurnBufferStreamingAllocationsStayNearLinear(t *testing.T) {
 	result := testing.Benchmark(func(b *testing.B) {
 		b.ReportAllocs()
 		for range b.N {
-			var buffer displayTurnBuffer
+			var buffer tabcore.DisplayTurnBuffer
 			for range chunks {
-				recordHistoryDisplayEvent(&buffer, event.Event{Kind: event.Text, Text: chunk})
+				tabcore.RecordHistoryDisplayEvent(&buffer, event.Event{Kind: event.Text, Text: chunk})
 			}
 			messages := buffer.Materialize()
 			if len(messages) != 1 || len(messages[0].Content) != chunks*chunkSize {
@@ -84,7 +85,7 @@ func TestDisplayTurnBufferStreamingAllocationsStayNearLinear(t *testing.T) {
 }
 
 func TestPendingDisplayWriteRetriesWithoutDroppingTurn(t *testing.T) {
-	state := &tabDisplayState{}
+	state := &tabcore.TabDisplayState{}
 	var attempts atomic.Int32
 	var acknowledgements atomic.Int32
 	persisted := make(chan struct{})

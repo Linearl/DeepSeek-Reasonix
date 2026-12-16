@@ -16,6 +16,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"testing"
 	"time"
 )
@@ -264,10 +265,10 @@ func TestReloadProjectTreeSessionsScopedToRequestedScope(t *testing.T) {
 // ⑤ 侧栏唯一认的信号：reload 发 reason="metadata" 的 project-tree:changed-v2。
 func TestReloadProjectTreeSessionsEmitsMetadataV2(t *testing.T) {
 	app, root, _, _ := seedReloadScene(t)
-	events := make(chan runtimeEventEnvelope, 64)
+	events := make(chan tabcore.RuntimeEventEnvelope, 64)
 	app.runtimeEvents.EmitFn = func(ctx context.Context, name string, payload ...any) {
 		select {
-		case events <- runtimeEventEnvelope{Ctx: ctx, Name: name, Payload: append([]any(nil), payload...)}:
+		case events <- tabcore.RuntimeEventEnvelope{Ctx: ctx, Name: name, Payload: append([]any(nil), payload...)}:
 		default:
 		}
 	}

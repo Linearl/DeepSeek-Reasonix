@@ -12,13 +12,15 @@ import (
 	"testing"
 	"time"
 
-	"reasonix/desktop/internal/desktop/remote"
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
 	"reasonix/internal/jobs"
 	"reasonix/internal/provider"
+
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 )
 
 func TestTrashTopicRejectsBackgroundJob(t *testing.T) {
@@ -180,8 +182,8 @@ func TestRestoreSessionRejectsDestroyingSession(t *testing.T) {
 	if err := os.WriteFile(sessionPath, []byte(`{"role":"user","content":"hello"}`+"\n"), 0o644); err != nil {
 		t.Fatalf("write session: %v", err)
 	}
-	if err := deleteSessionFile(dir, sessionPath); err != nil {
-		t.Fatalf("deleteSessionFile: %v", err)
+	if err := session.DeleteSessionFile(dir, sessionPath); err != nil {
+		t.Fatalf("session.DeleteSessionFile: %v", err)
 	}
 	trashPath := filepath.Join(dir, sessionTrashDir, filepath.Base(sessionPath), filepath.Base(sessionPath))
 

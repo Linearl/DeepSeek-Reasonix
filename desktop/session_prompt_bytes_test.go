@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
@@ -93,7 +94,7 @@ func copySessionFiles(t *testing.T, from, to string) {
 // for the provider prefix cache. It builds the strongest comparison available:
 // from ONE saved transcript, run the same follow-up turn twice — once on the
 // original controller (no rebind, the provider-cache-warm baseline) and once
-// after the desktop rebind path (agent.LoadSession + sessionWithFreshSystemPrompt
+// after the desktop rebind path (agent.LoadSession + session.SessionWithFreshSystemPrompt
 // + Resume on a freshly built controller, the shape of tabs.go's restore). The
 // two requests must be byte-identical END TO END — system prompt, prior user
 // AND assistant turns, and the composed follow-up. Any divergence means a
@@ -143,7 +144,7 @@ func TestRebindReproducesRequestBytes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadSession: %v", err)
 	}
-	ctrl2.Resume(sessionWithFreshSystemPrompt(loaded, systemPromptFrom(ctrl2.History())), rebindPath)
+	ctrl2.Resume(session.SessionWithFreshSystemPrompt(loaded, session.SystemPromptFrom(ctrl2.History())), rebindPath)
 
 	if err := ctrl2.RunTurn(context.Background(), "second question"); err != nil {
 		t.Fatalf("post-rebind second turn: %v", err)
@@ -191,7 +192,7 @@ func TestRebindWithDriftedPromptBreaksRequestPrefix(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadSession: %v", err)
 	}
-	ctrl2.Resume(sessionWithFreshSystemPrompt(loaded, systemPromptFrom(ctrl2.History())), rebindPath)
+	ctrl2.Resume(session.SessionWithFreshSystemPrompt(loaded, session.SystemPromptFrom(ctrl2.History())), rebindPath)
 	if err := ctrl2.RunTurn(context.Background(), "second question"); err != nil {
 		t.Fatalf("post-rebind turn: %v", err)
 	}

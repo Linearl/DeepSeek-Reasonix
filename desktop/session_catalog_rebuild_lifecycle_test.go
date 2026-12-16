@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/sessioncatalog"
@@ -63,7 +64,7 @@ func TestSessionCatalogRebuildingStatusPreservesPublishedCounts(t *testing.T) {
 	}
 	app := NewApp()
 	app.sessionCatalog.Store(catalog)
-	published := sessionCatalogStatus(catalog.Status())
+	published := session.SessionCatalogStatusView(catalog.Status())
 	app.catalogRebuilding.Store(true)
 	t.Cleanup(func() {
 		app.catalogRebuilding.Store(false)
@@ -91,12 +92,12 @@ func TestSessionCatalogRebuildingStatusPreservesPublishedCounts(t *testing.T) {
 }
 
 func TestSessionCatalogStatusCanRebuildJSONContract(t *testing.T) {
-	ready := sessionCatalogStatus(sessioncatalog.Status{State: sessioncatalog.StateReady, Mode: sessioncatalog.ModeDisk})
-	degraded := sessionCatalogStatus(sessioncatalog.Status{State: sessioncatalog.StateDegraded, Mode: sessioncatalog.ModeMemory})
-	failed := sessionCatalogStatus(sessioncatalog.Status{State: sessioncatalog.StateReady, LastError: "catalog unavailable"})
-	opening := sessionCatalogStatus(sessioncatalog.Status{State: sessioncatalog.StateOpening, LastError: "still opening"})
-	closed := sessionCatalogStatus(sessioncatalog.Status{State: sessioncatalog.StateClosed, LastError: "closed"})
-	repairing := sessionCatalogStatus(sessioncatalog.Status{State: sessioncatalog.StateDegraded, RepairPending: 1, RepairActive: 1})
+	ready := session.SessionCatalogStatusView(sessioncatalog.Status{State: sessioncatalog.StateReady, Mode: sessioncatalog.ModeDisk})
+	degraded := session.SessionCatalogStatusView(sessioncatalog.Status{State: sessioncatalog.StateDegraded, Mode: sessioncatalog.ModeMemory})
+	failed := session.SessionCatalogStatusView(sessioncatalog.Status{State: sessioncatalog.StateReady, LastError: "catalog unavailable"})
+	opening := session.SessionCatalogStatusView(sessioncatalog.Status{State: sessioncatalog.StateOpening, LastError: "still opening"})
+	closed := session.SessionCatalogStatusView(sessioncatalog.Status{State: sessioncatalog.StateClosed, LastError: "closed"})
+	repairing := session.SessionCatalogStatusView(sessioncatalog.Status{State: sessioncatalog.StateDegraded, RepairPending: 1, RepairActive: 1})
 	if ready.CanRebuild || !degraded.CanRebuild || !failed.CanRebuild || opening.CanRebuild || closed.CanRebuild || repairing.CanRebuild {
 		t.Fatalf("canRebuild policy ready/degraded/failed/opening/closed/repairing = %v/%v/%v/%v/%v/%v",
 			ready.CanRebuild, degraded.CanRebuild, failed.CanRebuild, opening.CanRebuild, closed.CanRebuild, repairing.CanRebuild)

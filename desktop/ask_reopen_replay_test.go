@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
@@ -44,7 +45,7 @@ func TestCloseTabDetachThenReopenReplaysPendingAsk(t *testing.T) {
 			if w.Ask != nil {
 				msg.askID = w.Ask.ID
 			}
-		case correlatedWireEventTab:
+		case tabcore.CorrelatedWireEventTab:
 			msg.tabID = w.TabID
 			msg.kind = w.Kind
 			if w.Ask != nil {

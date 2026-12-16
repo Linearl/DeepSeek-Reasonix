@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/store"
 )
 
@@ -18,7 +19,7 @@ func TestPinnedContextSidecarMovesThroughTrashAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	pinnedPath := store.SessionPinnedContext(sessionPath)
-	if err := deleteSessionFile(dir, sessionPath); err != nil {
+	if err := session.DeleteSessionFile(dir, sessionPath); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(pinnedPath); !os.IsNotExist(err) {

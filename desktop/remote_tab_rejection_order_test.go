@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"strings"
 	"sync"
 	"testing"
@@ -19,7 +20,7 @@ func TestRemoteResumeFailurePublicationOrdersRetirement(t *testing.T) {
 				Routing: remoteTabSessionRouting{CurrentPath: "/target", PathRevision: 11, Running: map[string]bool{}},
 			}
 			a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
-			previous := &remoteTabOpenSelection{Session: remoteTabSessionState{Name: "old", Path: "/old"}, TopicTitle: "Old", CurrentPath: "/old", Revision: 9}
+			previous := &desktopremote.TabOpenSelection{Session: remoteTabSessionState{Name: "old", Path: "/old"}, TopicTitle: "Old", CurrentPath: "/old", Revision: 9}
 			route := a.registry.BeginTabProvisionalResume(tab.Id, tab, client, 7, "/target")
 			route.PreviousSelection = previous
 			entered, release := make(chan struct{}), make(chan struct{})
@@ -35,7 +36,10 @@ func TestRemoteResumeFailurePublicationOrdersRetirement(t *testing.T) {
 				events.add(name, payload)
 			}
 			finished := make(chan struct{})
-			go func() { a.registry.CompleteTabResumeFailure(tab.Id, tab, client, 7, route, "rejected"); close(finished) }()
+			go func() {
+				a.registry.CompleteTabResumeFailure(tab.Id, tab, client, 7, route, "rejected")
+				close(finished)
+			}()
 			select {
 			case <-entered:
 			case <-time.After(3 * time.Second):

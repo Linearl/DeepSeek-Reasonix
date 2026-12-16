@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 )
 
@@ -88,8 +89,12 @@ func TestRemoteReplacedConnectionCannotPinOwnership(t *testing.T) {
 	p := &credentialProxy{routes: map[string]*credProxyRoute{}}
 	app := newBareApp()
 	app.credProxy = p
-	old, current := &managedHost{}, &managedHost{}
-	m := func() *desktopRemoteManager { m := newDesktopRemoteManager(nil); m.SetManagedHostForTest("h", old); return m }()
+	old, current := &desktopremote.ManagedHost{}, &desktopremote.ManagedHost{}
+	m := func() *desktopRemoteManager {
+		m := newDesktopRemoteManager(nil)
+		m.SetManagedHostForTest("h", old)
+		return m
+	}()
 	m.SetCredentialProxySeam(installRemoteCredentialProxySeam(app, m))
 	status := remoteModelSettingsStatus{Version: 1, ModelSettingsOwnership: config.ModelSettingsOwnership{OwnershipIncarnation: "new", OwnershipSeq: 1}}
 	// The old operation has already captured its managed pointer and GET. A

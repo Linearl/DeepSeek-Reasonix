@@ -2,7 +2,7 @@ package main
 
 // tl1710 验收矩阵的 desktop 侧真实夹具回归：
 //
-//   A1 trash_list 列表与磁盘一致（真实删除通道 deleteSessionFile 进桶 →
+//   A1 trash_list 列表与磁盘一致（真实删除通道 session.DeleteSessionFile 进桶 →
 //      agentTrashList 断言条目数/hasTurn/deletedAt/restoreUntil/路径）；
 //   A3 trash_restore 还原（桶消失、转录字节一致、branch meta 的分组/话题
 //      字段保留、ListTrashedSessions 不再含该条）；
@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/store"
@@ -65,10 +66,10 @@ func TestAgentTrashListMatchesDisk(t *testing.T) {
 	}
 	live := tl1710StageLiveSession(t, dir, "20261120-090000.000000000-tl1710-live.jsonl", true, true)
 	shell := tl1710StageLiveSession(t, dir, "20261120-090100.000000000-tl1710-shell.jsonl", false, false)
-	if err := deleteSessionFile(dir, live); err != nil {
+	if err := session.DeleteSessionFile(dir, live); err != nil {
 		t.Fatalf("trash live: %v", err)
 	}
-	if err := deleteSessionFile(dir, shell); err != nil {
+	if err := session.DeleteSessionFile(dir, shell); err != nil {
 		t.Fatalf("trash shell: %v", err)
 	}
 
@@ -143,7 +144,7 @@ func TestAgentTrashRestoreRoundTrip(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("load pre-delete meta: ok=%v err=%v", ok, err)
 	}
-	if err := deleteSessionFile(dir, live); err != nil {
+	if err := session.DeleteSessionFile(dir, live); err != nil {
 		t.Fatalf("trash: %v", err)
 	}
 	if _, err := os.Stat(live); !os.IsNotExist(err) {
@@ -205,7 +206,7 @@ func TestAgentTrashRestoreConflictKeepsBucket(t *testing.T) {
 		t.Fatalf("mkdir sessions: %v", err)
 	}
 	live := tl1710StageLiveSession(t, dir, "20261120-090300.000000000-tl1710-conflict.jsonl", true, false)
-	if err := deleteSessionFile(dir, live); err != nil {
+	if err := session.DeleteSessionFile(dir, live); err != nil {
 		t.Fatalf("trash: %v", err)
 	}
 	// A live non-empty transcript now occupies the destination (a different
@@ -249,7 +250,7 @@ func TestAgentTrashListAgreesWithTrashPageListing(t *testing.T) {
 		t.Fatalf("mkdir sessions: %v", err)
 	}
 	live := tl1710StageLiveSession(t, dir, "20261120-090400.000000000-tl1710-agree.jsonl", true, true)
-	if err := deleteSessionFile(dir, live); err != nil {
+	if err := session.DeleteSessionFile(dir, live); err != nil {
 		t.Fatalf("trash: %v", err)
 	}
 
@@ -308,7 +309,7 @@ func TestAgentTrashListDeduplicatesCaseVariantDirSpellings(t *testing.T) {
 		t.Fatalf("folded spelling %q must resolve to the on-disk dir %q on this filesystem: %v", foldedDir, onDiskDir, err)
 	}
 	live := tl1710StageLiveSession(t, onDiskDir, "20261120-091000.000000000-tl1710r2-case.jsonl", true, false)
-	if err := deleteSessionFile(onDiskDir, live); err != nil {
+	if err := session.DeleteSessionFile(onDiskDir, live); err != nil {
 		t.Fatalf("trash: %v", err)
 	}
 
@@ -348,7 +349,7 @@ func TestAgentTrashMetaOnDiskShape(t *testing.T) {
 		t.Fatalf("mkdir sessions: %v", err)
 	}
 	live := tl1710StageLiveSession(t, dir, "20261120-090500.000000000-tl1710-meta.jsonl", true, false)
-	if err := deleteSessionFile(dir, live); err != nil {
+	if err := session.DeleteSessionFile(dir, live); err != nil {
 		t.Fatalf("trash: %v", err)
 	}
 	metaPath := filepath.Join(dir, sessionTrashDir, filepath.Base(live), sessionTrashMetaFile)

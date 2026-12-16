@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 )
 
@@ -63,7 +64,7 @@ func TestRemoteTabServeDownSavedSessionClearsPendingBeforeDelayedMarker(t *testi
 	tab.PendingEvents = map[string]json.RawMessage{
 		"approval_request:old": json.RawMessage(`{"kind":"approval_request","approval":{"id":"old"}}`),
 	}
-	tab.Runtime = remoteTabRuntimeState{PendingPrompt: true, Cancellable: true}
+	tab.Runtime = desktopremote.TabRuntimeState{PendingPrompt: true, Cancellable: true}
 	a.registry.Mu.Unlock()
 	fs.mu.Lock()
 	fs.eventFeed = feed
@@ -229,7 +230,7 @@ func TestRemoteResumeReplayStopsAfterLaterSessionAdoption(t *testing.T) {
 			}
 		}
 	}
-	route := remoteTabProvisionalResume{TargetPath: targetPath, PreviousPath: oldPath, Active: true}
+	route := desktopremote.TabProvisionalResume{TargetPath: targetPath, PreviousPath: oldPath, Active: true}
 	resumeDone := make(chan struct{})
 	go func() {
 		a.registry.PublishTabResumeReady(tab.Id, tab, client, tab.Gen, route)
@@ -301,7 +302,7 @@ func TestRemoteResumeReplaysPromptArrivingDuringDrain(t *testing.T) {
 	}
 	done := make(chan struct{})
 	go func() {
-		a.registry.PublishTabResumeReady(tab.Id, tab, client, tab.Gen, remoteTabProvisionalResume{TargetPath: targetPath, Active: true})
+		a.registry.PublishTabResumeReady(tab.Id, tab, client, tab.Gen, desktopremote.TabProvisionalResume{TargetPath: targetPath, Active: true})
 		close(done)
 	}()
 	select {
@@ -395,7 +396,7 @@ func TestRemoteStatusAdoptionWaitsForFramePublication(t *testing.T) {
 		Id: "remote-1", State: "ready", Client: client, Gen: 7,
 		Session: remoteTabSessionState{Path: currentPath},
 		Routing: remoteTabSessionRouting{CurrentPath: currentPath, Running: map[string]bool{}},
-		Runtime: remoteTabRuntimeState{Revision: 11},
+		Runtime: desktopremote.TabRuntimeState{Revision: 11},
 	}
 	frameEntered := make(chan struct{})
 	releaseFrame := make(chan struct{})
@@ -480,7 +481,7 @@ func TestRemoteRejectedResumeReconciliationWaitsForFramePublication(t *testing.T
 	}
 	reconcileDone := make(chan struct{})
 	go func() {
-		route := remoteTabProvisionalResume{TargetPath: targetPath, PreviousPath: previousPath, Active: true}
+		route := desktopremote.TabProvisionalResume{TargetPath: targetPath, PreviousPath: previousPath, Active: true}
 		a.registry.ReconcileTabRejectedResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: authoritativePath}, errors.New("resume response lost"))
 		close(reconcileDone)
 	}()
@@ -532,7 +533,7 @@ func TestRemoteRejectedResumeReconciliationCannotOverwriteNewerAdoption(t *testi
 	// before its caller acquired the route/publication mutex.
 	a.registry.AdoptRemoteTabFrameCurrent(tab.Id, tab.Gen, newerPath, true)
 	eventsBefore := len(log.recorded())
-	route := remoteTabProvisionalResume{TargetPath: targetPath, PreviousPath: previousPath, Active: true}
+	route := desktopremote.TabProvisionalResume{TargetPath: targetPath, PreviousPath: previousPath, Active: true}
 	a.registry.ReconcileTabRejectedResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: staleAuthoritativePath}, errors.New("resume response lost"))
 	a.registry.Mu.Lock()
 	currentPath := tab.Routing.CurrentPath
@@ -648,7 +649,7 @@ func TestRemoteResumeCommitPublicationBlocksNewerAdoption(t *testing.T) {
 			})
 		}
 	}
-	route := remoteTabProvisionalResume{TargetPath: targetPath, Active: true}
+	route := desktopremote.TabProvisionalResume{TargetPath: targetPath, Active: true}
 	resumeDone := make(chan bool, 1)
 	go func() {
 		resumeDone <- a.registry.CommitAndPublishTabResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: targetPath}, "Target")
@@ -722,7 +723,7 @@ func TestExternalSessionAdoptionResetsAndSeedsForegroundRuntime(t *testing.T) {
 		PendingEvents: map[string]json.RawMessage{
 			"approval_request:old": json.RawMessage(`{"kind":"approval_request"}`),
 		},
-		Runtime: remoteTabRuntimeState{
+		Runtime: desktopremote.TabRuntimeState{
 			Running: true, TurnStartedAt: 99, BackgroundJobs: 3,
 			PendingPrompt: true, CancelRequested: true, Cancellable: true,
 		},

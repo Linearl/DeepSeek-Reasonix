@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 )
@@ -60,9 +61,9 @@ func TestConsolidateEmitsSessionConsolidatedEvent(t *testing.T) {
 
 	a := newBranchDeleteApp(t)
 	a.ctx = context.Background()
-	emitted := make(chan runtimeEventEnvelope, 4)
+	emitted := make(chan tabcore.RuntimeEventEnvelope, 4)
 	a.runtimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
-		emitted <- runtimeEventEnvelope{Name: name, Payload: append([]any(nil), payload...)}
+		emitted <- tabcore.RuntimeEventEnvelope{Name: name, Payload: append([]any(nil), payload...)}
 	}
 
 	report, err := a.ConsolidateSessionRecoveryCopies(mainPath, copyPath)
@@ -73,7 +74,7 @@ func TestConsolidateEmitsSessionConsolidatedEvent(t *testing.T) {
 		t.Fatalf("the copy must be promoted onto the main identity, got %+v", report)
 	}
 
-	var ev *runtimeEventEnvelope
+	var ev *tabcore.RuntimeEventEnvelope
 	// Emit is an async queue: the producer goroutine may lag the call, so wait
 	// with a deadline instead of draining once.
 	deadline := time.Now().Add(2 * time.Second)
@@ -130,9 +131,9 @@ func TestConsolidateWithoutCopiesEmitsNothing(t *testing.T) {
 
 	a := newBranchDeleteApp(t)
 	a.ctx = context.Background()
-	emitted := make(chan runtimeEventEnvelope, 4)
+	emitted := make(chan tabcore.RuntimeEventEnvelope, 4)
 	a.runtimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
-		emitted <- runtimeEventEnvelope{Name: name, Payload: append([]any(nil), payload...)}
+		emitted <- tabcore.RuntimeEventEnvelope{Name: name, Payload: append([]any(nil), payload...)}
 	}
 
 	_, err := a.ConsolidateSessionRecoveryCopies(mainPath, "")

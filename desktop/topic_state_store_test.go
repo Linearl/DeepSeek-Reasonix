@@ -12,11 +12,12 @@ import (
 	"reasonix/internal/topicstate"
 
 	"reasonix/desktop/internal/desktop/tabcore"
+	"reasonix/desktop/internal/desktop/topic"
 )
 
 func seedLegacyTopicBridge(t *testing.T, workspaceRoot string) {
 	t.Helper()
-	for _, path := range legacyTopicPaths(workspaceRoot) {
+	for _, path := range topic.LegacyTopicPaths(workspaceRoot) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -38,7 +39,7 @@ func TestFreshTopicStateUsesSQLiteWithoutLegacyFiles(t *testing.T) {
 	if _, err := os.Stat(config.DesktopTopicStatePath(workspaceRoot)); err != nil {
 		t.Fatalf("SQLite topic state missing: %v", err)
 	}
-	for _, path := range legacyTopicPaths(workspaceRoot) {
+	for _, path := range topic.LegacyTopicPaths(workspaceRoot) {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Fatalf("fresh workspace created legacy file %s: %v", filepath.Base(path), err)
 		}
@@ -48,7 +49,7 @@ func TestFreshTopicStateUsesSQLiteWithoutLegacyFiles(t *testing.T) {
 func TestLegacyTopicStateMigratesAndContinuesMirroring(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	workspaceRoot := t.TempDir()
-	paths := legacyTopicPaths(workspaceRoot)
+	paths := topic.LegacyTopicPaths(workspaceRoot)
 	for _, path := range paths {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
@@ -107,7 +108,7 @@ func TestLegacyWriterChangeMergesOnNextNewWrite(t *testing.T) {
 	if err := setTopicTitle(workspaceRoot, "topic-old", "Before downgrade"); err != nil {
 		t.Fatal(err)
 	}
-	if err := setLegacyTopicTitle(workspaceRoot, "topic-old", "Changed by old version", tabcore.TopicTitleSourceManual); err != nil {
+	if err := topic.SetLegacyTopicTitle(workspaceRoot, "topic-old", "Changed by old version", tabcore.TopicTitleSourceManual); err != nil {
 		t.Fatal(err)
 	}
 	if err := setTopicCreatedAt(workspaceRoot, "topic-old", 999); err != nil {
@@ -154,7 +155,7 @@ func TestFutureTopicSchemaUsesLegacyReadOnlyFallback(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	workspaceRoot := t.TempDir()
 	seedLegacyTopicBridge(t, workspaceRoot)
-	if err := setLegacyTopicTitle(workspaceRoot, "topic-old", "Readable by old version", tabcore.TopicTitleSourceManual); err != nil {
+	if err := topic.SetLegacyTopicTitle(workspaceRoot, "topic-old", "Readable by old version", tabcore.TopicTitleSourceManual); err != nil {
 		t.Fatal(err)
 	}
 	path := config.DesktopTopicStatePath(workspaceRoot)
@@ -196,7 +197,7 @@ func TestCorruptTopicDatabaseRebuildsOnlyWithLegacySource(t *testing.T) {
 		isolateDesktopUserDirs(t)
 		workspaceRoot := t.TempDir()
 		seedLegacyTopicBridge(t, workspaceRoot)
-		if err := setLegacyTopicTitle(workspaceRoot, "topic-old", "Recovered", tabcore.TopicTitleSourceManual); err != nil {
+		if err := topic.SetLegacyTopicTitle(workspaceRoot, "topic-old", "Recovered", tabcore.TopicTitleSourceManual); err != nil {
 			t.Fatal(err)
 		}
 		path := config.DesktopTopicStatePath(workspaceRoot)

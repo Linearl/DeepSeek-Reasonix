@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -223,7 +224,7 @@ func TestUpgradeLegacyRecoveryChainNeedsNoUserActionForOneRowSidebar(t *testing.
 		t.Fatalf("zero-touch upgraded sidebar = %+v, want one ordinary conversation row", page.Items)
 	}
 	if page.Items[0].RecoveryBranchCount != 0 || page.Items[0].RecoveryUnresolvedCount != 0 ||
-		page.Items[0].Status == topicStatusDivergedRecovery {
+		page.Items[0].Status == tabcore.TopicStatusDivergedRecovery {
 		// Recovery counts and conflict status belong only to History advanced
 		// views; the ordinary root row must stay a plain conversation line.
 		t.Fatalf("ordinary row leaked recovery decoration: %+v", page.Items[0])

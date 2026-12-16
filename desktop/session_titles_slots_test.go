@@ -5,17 +5,18 @@ package main
 
 import (
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/session"
 	"testing"
 )
 
 func TestSetSessionTitlePreservesExistingTitlesWhenTimedReadSlotsFull(t *testing.T) {
 	dir := t.TempDir()
-	if err := saveSessionTitles(dir, map[string]string{"old.jsonl": "Old"}); err != nil {
+	if err := session.SaveSessionTitles(dir, map[string]string{"old.jsonl": "Old"}); err != nil {
 		t.Fatalf("save old title: %v", err)
 	}
 	sessionPath := filepath.Join(dir, "new.jsonl")
 	release := occupyReadFileWithTimeoutSlots(t)
-	if err := setSessionTitle(dir, sessionPath, "New"); err != nil {
+	if err := session.SetSessionTitle(dir, sessionPath, "New"); err != nil {
 		t.Fatalf("SetSessionTitle: %v", err)
 	}
 	release()

@@ -1,11 +1,12 @@
 package main
 
 import (
-	"reasonix/desktop/internal/desktop/remote"
 	"testing"
 	"time"
 
 	"reasonix/internal/config"
+
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 )
 
 func TestRemoteTabTitleRefreshRejectsDifferentServeCurrent(t *testing.T) {
@@ -82,11 +83,11 @@ func TestRemoteTabTitleRefreshKeepsBlankPreferencesAfterReconnect(t *testing.T) 
 	if got := remoteSessionTitleOverride("box", "~/app", ""); got != "Unsaved title" {
 		t.Fatalf("blank title after stale response = %q", got)
 	}
-	if !remoteSessionPinned("box", "~/app", "") {
+	if !desktopremote.RemoteSessionPinned("box", "~/app", "") {
 		t.Fatal("blank pin was removed by a stale response")
 	}
-	if got := remoteSessionTitleOverride("box", "~/app", "stale"); got != "" || remoteSessionPinned("box", "~/app", "stale") {
-		t.Fatalf("stale response received blank preferences: title=%q pinned=%v", got, remoteSessionPinned("box", "~/app", "stale"))
+	if got := remoteSessionTitleOverride("box", "~/app", "stale"); got != "" || desktopremote.RemoteSessionPinned("box", "~/app", "stale") {
+		t.Fatalf("stale response received blank preferences: title=%q pinned=%v", got, desktopremote.RemoteSessionPinned("box", "~/app", "stale"))
 	}
 }
 
@@ -119,7 +120,7 @@ func TestRemoteTabTitleRefreshMigratesPreferencesWithoutHoldingRegistryLock(t *t
 		t.Fatal("title refresh did not start")
 	}
 
-	unlockPrefs, err := config.LockConfigFileEdits(remotePrefsPath())
+	unlockPrefs, err := config.LockConfigFileEdits(desktopremote.RemotePrefsPath())
 	if err != nil {
 		t.Fatal(err)
 	}

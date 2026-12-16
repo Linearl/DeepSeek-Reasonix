@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"testing"
 	"time"
 )
@@ -16,17 +17,17 @@ func TestStartupCatalogDegradedEventOnlyOnDeferred(t *testing.T) {
 	app := NewApp()
 	app.ctx = context.Background()
 	t.Cleanup(func() { app.shutdown(context.Background()) })
-	events := make(chan runtimeEventEnvelope, 8)
+	events := make(chan tabcore.RuntimeEventEnvelope, 8)
 	app.runtimeEvents.EmitFn = func(ctx context.Context, name string, payload ...any) {
-		events <- runtimeEventEnvelope{Ctx: ctx, Name: name, Payload: append([]any(nil), payload...)}
+		events <- tabcore.RuntimeEventEnvelope{Ctx: ctx, Name: name, Payload: append([]any(nil), payload...)}
 	}
-	receive := func() runtimeEventEnvelope {
+	receive := func() tabcore.RuntimeEventEnvelope {
 		select {
 		case ev := <-events:
 			return ev
 		case <-time.After(2 * time.Second):
 			t.Fatalf("runtime event did not arrive within 2s")
-			return runtimeEventEnvelope{}
+			return tabcore.RuntimeEventEnvelope{}
 		}
 	}
 

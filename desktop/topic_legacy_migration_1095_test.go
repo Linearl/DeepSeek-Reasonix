@@ -28,6 +28,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/topic"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 )
@@ -86,7 +87,7 @@ func TestRepairDoesNotShadowTopicIndexedInAnotherWorkspace(t *testing.T) {
 	// own index — Global's index already owns it. Drop the completed-pass
 	// marker so the repair actually re-runs (its signature deliberately
 	// ignores mtimes; only a structural change invalidates it).
-	if err := os.Remove(filepath.Join(projectDir, topicIndexRepairMarker)); err != nil {
+	if err := os.Remove(filepath.Join(projectDir, topic.IndexRepairMarker)); err != nil {
 		t.Fatalf("invalidate repair marker: %v", err)
 	}
 	if topicIndexRepairDone(projectDir) {
@@ -152,7 +153,7 @@ func TestRepairDoesNotShadowTopicIndexedInAnotherWorkspace(t *testing.T) {
 		t.Fatalf("seed second project filing: %v", err)
 	}
 	// The second project's repair pass must not steal the topic into Global.
-	if err := os.Remove(filepath.Join(secondDir, topicIndexRepairMarker)); err != nil && !os.IsNotExist(err) {
+	if err := os.Remove(filepath.Join(secondDir, topic.IndexRepairMarker)); err != nil && !os.IsNotExist(err) {
 		t.Fatalf("invalidate second project marker: %v", err)
 	}
 	if err := os.Chtimes(projectSession2, time.Now(), time.Now()); err != nil {

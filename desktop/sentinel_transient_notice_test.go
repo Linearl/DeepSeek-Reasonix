@@ -6,6 +6,7 @@ import (
 	"reasonix/desktop/internal/desktop/session"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/config"
 	"reasonix/internal/event"
 	"reasonix/internal/i18n"
@@ -23,14 +24,14 @@ import (
 const sentinelDisabledNoticeTextTl1923 = "Sentinel 硬规则已被配置禁用。"
 
 func TestDisplayBufferSkipsTransientSentinelNotice(t *testing.T) {
-	var buffer displayTurnBuffer
-	recordHistoryDisplayEvent(&buffer, event.Event{
+	var buffer tabcore.DisplayTurnBuffer
+	tabcore.RecordHistoryDisplayEvent(&buffer, event.Event{
 		Kind: event.Notice, Level: event.LevelWarn, Transient: true,
 		Code:   event.NoticeCodeSentinelDisabledRules,
 		Text:   sentinelDisabledNoticeTextTl1923,
 		Detail: "disabled: write_system_config",
 	})
-	recordHistoryDisplayEvent(&buffer, event.Event{
+	tabcore.RecordHistoryDisplayEvent(&buffer, event.Event{
 		Kind: event.Notice, Level: event.LevelWarn,
 		Text: "ordinary persisted warning",
 	})
@@ -68,7 +69,7 @@ func TestSessionPlannerDisplayTurnsFiltersLegacySentinelNotices(t *testing.T) {
 			{Role: "tool", Content: "grep: " + sentinelDisabledNoticeTextTl1923},
 		},
 	}}
-	if err := saveSessionPlannerDisplays(dir, sessionPlannerDisplayMap{
+	if err := session.SaveSessionPlannerDisplays(dir, session.SessionPlannerDisplayMap{
 		filepath.Base(sessionPath): legacyTurns,
 	}); err != nil {
 		t.Fatal(err)
@@ -99,7 +100,7 @@ func TestSessionPlannerDisplayTurnsDropsTurnWhenOnlySentinelRowsRemain(t *testin
 
 	dir := t.TempDir()
 	sessionPath := filepath.Join(dir, "only-sentinel.jsonl")
-	if err := saveSessionPlannerDisplays(dir, sessionPlannerDisplayMap{
+	if err := session.SaveSessionPlannerDisplays(dir, session.SessionPlannerDisplayMap{
 		filepath.Base(sessionPath): []plannerDisplayTurn{{
 			TurnID:   "turn_only_sentinel",
 			UserHash: "def",

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 )
@@ -188,7 +189,7 @@ func TestRepairIndexedTopicDefersUnreadableTitleSidecar(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(sessionTitlesPath(dir), []byte("{not-json\n"), 0o644); err != nil {
+	if err := os.WriteFile(session.SessionTitlesPath(dir), []byte("{not-json\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	markTopicMigrationDone(dir)
@@ -205,7 +206,7 @@ func TestRepairIndexedTopicDefersUnreadableTitleSidecar(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(sessionTitlesPath(dir), titleJSON, 0o644); err != nil {
+	if err := os.WriteFile(session.SessionTitlesPath(dir), titleJSON, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if repaired := migrateLegacySessionsIntoGlobalTopics(dir); len(repaired) != 1 || repaired[0] != topicID {

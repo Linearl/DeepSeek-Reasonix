@@ -17,9 +17,9 @@ import (
 
 func TestToWireTabStampsEmittedAt(t *testing.T) {
 	before := time.Now().UnixMilli()
-	wire, ok := toWireTabWithSubmission(event.Event{Kind: event.AskRequest}, "tab1", "", "", 0).(wireEventTab)
+	wire, ok := tabcore.ToWireTabWithSubmission(event.Event{Kind: event.AskRequest}, "tab1", "", "", 0).(wireEventTab)
 	if !ok {
-		t.Fatal("toWireTabWithSubmission did not return a wireEventTab")
+		t.Fatal("tabcore.ToWireTabWithSubmission did not return a wireEventTab")
 	}
 	after := time.Now().UnixMilli()
 	if wire.EmittedAt < before || wire.EmittedAt > after {

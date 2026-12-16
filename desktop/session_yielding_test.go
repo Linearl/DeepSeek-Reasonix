@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -80,7 +81,7 @@ func TestYieldMachineCompletesAfterRuntimeDrains(t *testing.T) {
 	}
 	// The turn ends: the machine completes with the reservation + ack.
 	ctrl.status = control.RuntimeStatus{}
-	if !waitForSessionYieldIdle(tab, 5*time.Second) {
+	if !session.WaitForSessionYieldIdle(tab, 5*time.Second) {
 		t.Fatal("yield never completed after the turn drained")
 	}
 	if !lease.Released() {
@@ -134,7 +135,7 @@ func TestYieldMachineRollsBackWhenMarkerWithdrawn(t *testing.T) {
 	if err := os.Remove(marker); err != nil {
 		t.Fatal(err)
 	}
-	if !waitForSessionYieldIdle(tab, 5*time.Second) {
+	if !session.WaitForSessionYieldIdle(tab, 5*time.Second) {
 		t.Fatal("yield never rolled back after marker withdrawal")
 	}
 	if lease.Released() {
@@ -171,7 +172,7 @@ func TestYieldForcedCancelsTheTurn(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	ctrl.status = control.RuntimeStatus{}
-	if !waitForSessionYieldIdle(tab, 5*time.Second) {
+	if !session.WaitForSessionYieldIdle(tab, 5*time.Second) {
 		t.Fatal("forced yield never completed")
 	}
 	if !lease.Released() {

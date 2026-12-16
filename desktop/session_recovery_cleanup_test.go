@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/provider"
@@ -275,9 +276,9 @@ func TestTrashSessionMatchesLiveSeesEventLogDivergence(t *testing.T) {
 		}
 	}
 
-	same, err := trashSessionMatchesLive(live, trashPath)
+	same, err := session.TrashSessionMatchesLive(live, trashPath)
 	if err != nil {
-		t.Fatalf("trashSessionMatchesLive identical: %v", err)
+		t.Fatalf("session.TrashSessionMatchesLive identical: %v", err)
 	}
 	if !same {
 		t.Fatal("identical live/trash reported as different")
@@ -312,9 +313,9 @@ func TestTrashSessionMatchesLiveSeesEventLogDivergence(t *testing.T) {
 		// test is broken, not the guard (305 discipline: abort loudly).
 		t.Fatal("checkpoint rollback did not reproduce the byte-identical anchors — test construction is broken")
 	}
-	same, err = trashSessionMatchesLive(live, trashPath)
+	same, err = session.TrashSessionMatchesLive(live, trashPath)
 	if err != nil {
-		t.Fatalf("trashSessionMatchesLive diverged: %v", err)
+		t.Fatalf("session.TrashSessionMatchesLive diverged: %v", err)
 	}
 	if same {
 		t.Fatal("live session with newer event log reported as duplicate of trash copy")
@@ -341,8 +342,8 @@ func TestTrashPathsBlockedWhileLeaseHeld(t *testing.T) {
 		}
 	}()
 
-	if err := trashSessionArtifactsBeforeMove(dir, path, "session.jsonl", nil); !errors.Is(err, errSessionBusyElsewhere) {
-		t.Fatalf("trashSessionArtifactsBeforeMove err = %v, want errSessionBusyElsewhere", err)
+	if err := session.TrashSessionArtifactsBeforeMove(dir, path, "session.jsonl", nil); !errors.Is(err, errSessionBusyElsewhere) {
+		t.Fatalf("session.TrashSessionArtifactsBeforeMove err = %v, want errSessionBusyElsewhere", err)
 	}
 	if err := reconcileDesktopTrashSessionArtifacts(dir, path, "session.jsonl"); !errors.Is(err, errSessionBusyElsewhere) {
 		t.Fatalf("reconcileDesktopTrashSessionArtifacts err = %v, want errSessionBusyElsewhere", err)
@@ -364,8 +365,8 @@ func TestTrashPathsBlockedWhileLeaseHeld(t *testing.T) {
 	// sidecars are gone with it.
 	lease.Release()
 	released = true
-	if err := trashSessionArtifactsBeforeMove(dir, path, "session.jsonl", nil); err != nil {
-		t.Fatalf("trashSessionArtifactsBeforeMove after release: %v", err)
+	if err := session.TrashSessionArtifactsBeforeMove(dir, path, "session.jsonl", nil); err != nil {
+		t.Fatalf("session.TrashSessionArtifactsBeforeMove after release: %v", err)
 	}
 	for _, p := range []string{
 		path,

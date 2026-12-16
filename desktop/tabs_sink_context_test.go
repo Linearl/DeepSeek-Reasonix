@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/event"
 )
 
@@ -37,7 +38,7 @@ func TestTabEventSinkClearContextStopsEmission(t *testing.T) {
 	}
 
 	// An emit after clearContext must not reach the runtime bridge.
-	s.EmitRuntimeEvent(eventChannel, toWireTab(event.Event{}, s.TabID))
+	s.EmitRuntimeEvent(eventChannel, tabcore.ToWireTab(event.Event{}, s.TabID))
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -65,7 +66,7 @@ func TestTabEventSinkClearContextDropsContextlessBuffer(t *testing.T) {
 	s.ClearContext()
 	// Arrives in the ctx=nil window between retirements: buffered by #9601,
 	// not queued.
-	s.EmitRuntimeEvent(eventChannel, toWireTab(event.Event{}, s.TabID))
+	s.EmitRuntimeEvent(eventChannel, tabcore.ToWireTab(event.Event{}, s.TabID))
 	// The sink retires again (rapid switch/detach cycle): the second
 	// clearContext must drop the buffered window too, not just the queue.
 	s.ClearContext()

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/provider"
@@ -221,14 +222,14 @@ func TestSessionVersionNoteDoesNotReplaceTopicTitle(t *testing.T) {
 
 func TestSessionTitleTranscriptAndPreviewAreBounded(t *testing.T) {
 	transcript := sessionTitleTranscript([]string{
-		strings.Repeat("a", aiSessionTitleMaxTurnRunes+10), "second", "third", "ignored",
+		strings.Repeat("a", session.AITitleMaxTurnRunes+10), "second", "third", "ignored",
 	})
 	parts := strings.Split(transcript, "\n\n")
-	if len(parts) != aiSessionTitleMaxTurns || len([]rune(parts[0])) != aiSessionTitleMaxTurnRunes {
+	if len(parts) != session.AITitleMaxTurns || len([]rune(parts[0])) != session.AITitleMaxTurnRunes {
 		t.Fatalf("parts = %d first runes = %d", len(parts), len([]rune(parts[0])))
 	}
 	records := []sessioncatalog.SessionRecord{{Path: "/sessions/a.jsonl", Preview: "full first-message preview"}}
-	if got := topicSessionPreview(records, "/sessions/a.jsonl"); got != "full first-message preview" {
+	if got := session.TopicSessionPreview(records, "/sessions/a.jsonl"); got != "full first-message preview" {
 		t.Fatalf("preview = %q", got)
 	}
 }

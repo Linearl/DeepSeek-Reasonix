@@ -16,7 +16,9 @@ import (
 	"reasonix/internal/provider"
 	"reasonix/internal/tool"
 
-	"reasonix/desktop/internal/desktop/remote"
+	"reasonix/desktop/internal/desktop/tabcore"
+
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 )
 
 type stubProvider struct{}
@@ -334,7 +336,7 @@ func TestDesktopSnapshotConflictRecoveryRequiresRecoveryLease(t *testing.T) {
 	defer lease.Release()
 
 	staleExec := agent.New(stubProvider{}, tool.NewRegistry(), staleSess, agent.Options{}, event.Discard)
-	runtimeEvents := make(chan runtimeEventEnvelope, 4)
+	runtimeEvents := make(chan tabcore.RuntimeEventEnvelope, 4)
 	app := &App{
 		registry:         desktopremote.NewRegistry(),
 		ctx:              context.Background(),
@@ -343,7 +345,7 @@ func TestDesktopSnapshotConflictRecoveryRequiresRecoveryLease(t *testing.T) {
 		activeTabID:      "recovery_tab",
 	}
 	app.runtimeEvents.EmitFn = func(ctx context.Context, name string, payload ...any) {
-		runtimeEvents <- runtimeEventEnvelope{
+		runtimeEvents <- tabcore.RuntimeEventEnvelope{
 			Ctx:     ctx,
 			Name:    name,
 			Payload: append([]any(nil), payload...),

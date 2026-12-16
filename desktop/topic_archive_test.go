@@ -14,7 +14,7 @@ import (
 
 	"reasonix/desktop/internal/desktop/topic"
 
-	"reasonix/desktop/internal/desktop/remote"
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -22,6 +22,8 @@ import (
 	"reasonix/internal/jobs"
 	"reasonix/internal/provider"
 	"reasonix/internal/store"
+
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 )
 
 type snapshotErrorSessionController struct {
@@ -388,7 +390,7 @@ func TestTopicArchiveIntentCompletesSessionsAndMetadataAfterRestart(t *testing.T
 	if _, err := os.Stat(sessionPath); !os.IsNotExist(err) {
 		t.Fatalf("reconciled live session still exists, err=%v", err)
 	}
-	trashPath := filepath.Join(sessionTrashPath(dir), filepath.Base(sessionPath), filepath.Base(sessionPath))
+	trashPath := filepath.Join(session.SessionTrashPath(dir), filepath.Base(sessionPath), filepath.Base(sessionPath))
 	if _, err := os.Stat(trashPath); err != nil {
 		t.Fatalf("reconciled session was not preserved in trash: %v", err)
 	}
@@ -418,7 +420,7 @@ func TestTrashTopicPreservesDivergedExistingTrash(t *testing.T) {
 		t.Fatalf("mkdir sessions: %v", err)
 	}
 	sessionPath := writeTopicSessionWithPrompt(t, dir, "diverged-trash.jsonl", topicID, "Diverged trash", projectRoot, "new live history", time.Now())
-	existingTrashPath := filepath.Join(sessionTrashPath(dir), filepath.Base(sessionPath), filepath.Base(sessionPath))
+	existingTrashPath := filepath.Join(session.SessionTrashPath(dir), filepath.Base(sessionPath), filepath.Base(sessionPath))
 	existing := agent.NewSession("system")
 	existing.Add(provider.Message{Role: provider.RoleUser, Content: "older trash history"})
 	if err := existing.SaveSnapshot(existingTrashPath); err != nil {
@@ -429,9 +431,9 @@ func TestTrashTopicPreservesDivergedExistingTrash(t *testing.T) {
 	if err := app.TrashTopic(topicID); err != nil {
 		t.Fatalf("TrashTopic: %v", err)
 	}
-	trashed, err := listTrashedSessionFiles(dir)
+	trashed, err := session.ListTrashedSessionFiles(dir)
 	if err != nil {
-		t.Fatalf("listTrashedSessionFiles: %v", err)
+		t.Fatalf("session.ListTrashedSessionFiles: %v", err)
 	}
 	if len(trashed) != 2 {
 		t.Fatalf("trashed session count = %d, want both histories: %v", len(trashed), trashed)
