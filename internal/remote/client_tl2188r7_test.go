@@ -215,24 +215,27 @@ func TestClientDirPageStaleConnectionHealsOnceNoStorm(t *testing.T) {
 
 // TestClientDirPageFirstTouchChannelDeathHealsWithoutReconnect pins the
 // second defense line: a pager channel killed on the FIRST touch of a
-// directory (sshtest's KillSFTPOnOpenDir — kept as fault-injection
-// infrastructure after the R6 retraction) runs the heal cycle and the
-// bounded paced rebuild budget, then reports honestly — retryable, NOT a
-// killer verdict, NOT a 30s cooldown. tl2188r8 budget: 1 initial pager +
-// 1 immediate heal retry + 2 paced rebuilds = 4 establishments against a
-// fault that never clears. The shared session stays healthy throughout, so
-// every probe short-circuits WITHOUT a reconnect (transport up → no poke →
-// no storm) — the R7 no-storm spine is unchanged; only the retry budget
-// grew (the 0214 relapse showed the single retry landing on the same burst
-// kill the shared-handle heal has ridden out with maxStaleHealRounds since
-// tl2188r2).
+// directory runs the heal cycle and the bounded paced rebuild budget, then
+// reports honestly — retryable, NOT a killer verdict, NOT a 30s cooldown.
+// tl2188r8 budget: 1 initial pager + 1 immediate heal retry + 2 paced
+// rebuilds = 4 establishments against a fault that never clears.
+// tl2188r9: BOTH path forms must die for the honest error — the last
+// rebuild slot now retries the trailing-slash equivalent form (the
+// 20261216 NAS shape: only the bare form dies), so this pin injects the
+// killer in BOTH forms (Bare "killer" + exact "killer/"). The shared
+// session stays healthy throughout, so every probe short-circuits WITHOUT a
+// reconnect (transport up → no poke → no storm) — the R7 no-storm spine is
+// unchanged; only the retry budget grew (the 0214 relapse showed the single
+// retry landing on the same burst kill the shared-handle heal has ridden
+// out with maxStaleHealRounds since tl2188r2).
 func TestClientDirPageFirstTouchChannelDeathHealsWithoutReconnect(t *testing.T) {
 	_ = captureSlog(t)
 	root := seedPagerRoot(t)
 	srv := sshtest.Start(t, sshtest.Options{
-		Password:          "x",
-		SFTPRoot:          root,
-		KillSFTPOnOpenDir: "killer",
+		Password:              "x",
+		SFTPRoot:              root,
+		KillSFTPOnOpenDirBare: "killer",
+		KillSFTPOnOpenDir:     "killer/",
 	})
 	c, counters, rec := startPagerClient(t, srv)
 	ctx := context.Background()
@@ -249,7 +252,7 @@ func TestClientDirPageFirstTouchChannelDeathHealsWithoutReconnect(t *testing.T) 
 		t.Fatalf("DirPage(killer) err = %v, want the connection-lost family (retryable; the R6 ErrDirListingUnavailable verdict is gone)", err)
 	}
 	if _, openDir, _, _ := counters.snapshot(); openDir != 4 {
-		t.Fatalf("OPENDIR = %d, want 4 (tl2188r8 budget: initial + immediate retry + 2 paced rebuilds; more = unbounded loop, fewer = regressed budget)", openDir)
+		t.Fatalf("OPENDIR = %d, want 4 (tl2188r8/r9 budget: initial + immediate retry + bare paced + slash paced; more = unbounded loop, fewer = regressed budget)", openDir)
 	}
 	if got := srv.ConnCount(); got != connsBefore {
 		t.Fatalf("server saw %d connections (before %d): a healthy shared session must short-circuit the heal with NO reconnect", got, connsBefore)

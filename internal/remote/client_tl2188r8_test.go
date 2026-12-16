@@ -123,6 +123,7 @@ func TestClientDirPageContinuationEOFReportsHonestly(t *testing.T) {
 // kill, and the error surfaces) is ridden out by a BOUNDED, PACED rebuild
 // loop — the pager-path twin of maxStaleHealRounds — that lands when the
 // server settles. Budget: 1 initial + 1 heal retry + 2 paced rebuilds = 4
+// (tl2188r9: the last rebuild rides the trailing-slash wire form).
 // pager establishments, backoff 250ms → 500ms between rebuilds; every
 // rebuild rides the WithSFTP probe mouth (a transport that dies during the
 // backoff is healed through the supervisor, not skipped).

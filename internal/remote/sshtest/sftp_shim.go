@@ -13,6 +13,7 @@ package sshtest
 
 import (
 	"encoding/binary"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -135,6 +136,28 @@ func (s *Server) wrapSFTPChannel(ch ssh.Channel) ssh.Channel {
 				return
 			}
 			if got, ok := openDirPath(body); ok && got == want {
+				killed.Store(true)
+				_ = killCh.Close()
+			}
+		}}}
+	}
+	// tl2188r9 KillSFTPOnOpenDirBare: kill only the BARE path form (exact
+	// match AND no trailing slash) — the 20261216 NAS shape pinned by the
+	// same-window triple (bare OPENDIR dies, trailing-slash OPENDIR on the
+	// SAME directory lives, bare dies again 22s apart). The trailing-slash
+	// form of the same directory deliberately passes, so the client's
+	// equivalent-form fallback can succeed. Per-channel one-shot like
+	// KillSFTPOnOpenDir. "" disables.
+	if s.killSFTPOnOpenDirBare != "" {
+		var killed atomic.Bool
+		killCh := ch
+		want := s.killSFTPOnOpenDirBare
+		ch = &countingChannel{Channel: ch, typer: &packetTyper{onPacket: func(typ byte, body []byte) {
+			if typ != FxpOpendir || killed.Load() {
+				return
+			}
+			got, ok := openDirPath(body)
+			if ok && got == want && !strings.HasSuffix(got, "/") {
 				killed.Store(true)
 				_ = killCh.Close()
 			}
