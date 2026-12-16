@@ -5,9 +5,9 @@
     "complexity": 2765,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 21734,
+    "essay": 21733,
     "file-size": 188018,
-    "function-size": 19548,
+    "function-size": 19531,
     "layering": 2,
     "marker": 0,
     "narrative": 185,
@@ -356,7 +356,7 @@
       "essay": 1
     },
     "desktop/crash_pending.go": {
-      "essay": 32
+      "essay": 27
     },
     "desktop/crash_pending_test.go": {
       "essay": 1
@@ -1262,6 +1262,9 @@
     "desktop/internal/desktop/webview/webkit_compat_linux.go": {
       "essay": 8
     },
+    "desktop/internal/desktop/window/zoom_factor.go": {
+      "essay": 2
+    },
     "desktop/internal/desktop/workspace/workspace_trash_windows.go": {
       "essay": 4
     },
@@ -1296,17 +1299,20 @@
       "essay": 3
     },
     "desktop/lifecycle_false_crash_regression_test.go": {
-      "essay": 21
+      "essay": 10
     },
     "desktop/lifecycle_residue_disposition_test.go": {
-      "essay": 7
+      "essay": 8
     },
     "desktop/lifecycle_webview2_restart_regression_test.go": {
-      "essay": 14
+      "essay": 15
+    },
+    "desktop/linux_renderer_recovery.go": {
+      "essay": 1
     },
     "desktop/main.go": {
-      "essay": 26,
-      "function-size": 67
+      "essay": 27,
+      "function-size": 79
     },
     "desktop/main_test.go": {
       "essay": 18
@@ -1643,7 +1649,7 @@
       "essay": 4
     },
     "desktop/restart_update.go": {
-      "essay": 25
+      "essay": 29
     },
     "desktop/restart_update_guard_test.go": {
       "essay": 2
@@ -1944,15 +1950,14 @@
       "essay": 7
     },
     "desktop/shutdown.go": {
-      "essay": 10
+      "essay": 11
     },
     "desktop/skills_app.go": {
       "essay": 5,
       "function-size": 27
     },
     "desktop/startup_diagnostics.go": {
-      "essay": 65,
-      "function-size": 29
+      "essay": 34
     },
     "desktop/startup_lease_contention_test.go": {
       "essay": 1
@@ -2286,7 +2291,7 @@
       "essay": 6
     },
     "desktop/update_restart_marker.go": {
-      "essay": 21
+      "essay": 24
     },
     "desktop/update_restart_marker_test.go": {
       "essay": 1
@@ -2315,7 +2320,7 @@
       "essay": 6
     },
     "desktop/webview2_recovery.go": {
-      "essay": 5
+      "essay": 11
     },
     "desktop/workflow_node_subagent_test.go": {
       "essay": 6
@@ -5862,6 +5867,9 @@
     },
     "internal/planmode/policy_test.go": {
       "essay": 1
+    },
+    "internal/plannedexit/plannedexit.go": {
+      "essay": 26
     },
     "internal/plugin/chrome_devtools_live_test.go": {
       "essay": 2
