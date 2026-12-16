@@ -51,7 +51,9 @@ export function buildTasklistPieSlices(entries: readonly { key: string; count: n
     const start = acc;
     // 末片收口 100%：累计百分比可能因两位小数舍入差 0.01，末片兜底防露底。
     acc = i === slices.length - 1 ? 100 : acc + entries[i].count * (100 / total);
-    parts.push(`${slices[i].colorVar} ${fmtPct(start)}% ${fmtPct(acc)}%`);
+    // 色槽必须包 var(--tl-pie-N)：裸 `--tl-pie-1` 是无效 CSS 值，浏览器/cssstyle
+    // 会整体丢弃 background（tl2281 首跑 DOM 面实锤，纯函数面未覆盖 var 包裹）。
+    parts.push(`var(${slices[i].colorVar}) ${fmtPct(start)}% ${fmtPct(acc)}%`);
   }
   return { slices, gradient: `conic-gradient(from 0deg, ${parts.join(", ")})` };
 }
