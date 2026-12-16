@@ -64,6 +64,12 @@ const (
 const (
 	groupKindSession = "session"
 	groupKindProject = "project"
+	// groupKindProjectAssign marks project→group ASSIGNMENT writes (tl2293):
+	// they mutate Projects[].ProjectGroup, not the catalog, so the rollback
+	// switch deliberately rejects this kind — before/after snapshots hold the
+	// assignment map, not a []DesktopProjectGroup roster, and "unsupported
+	// kind" is the honest answer instead of a corrupt unmarshal.
+	groupKindProjectAssign = "projectAssign"
 )
 
 var manageSessionsOpMu sync.Mutex
@@ -129,6 +135,12 @@ type ManageSessionsListResult struct {
 	Groups        map[string][]ManageSessionsGroupView `json:"groups"`
 	ProjectGroups []ManageSessionsProjectGroupView     `json:"projectGroups"`
 	Sessions      []ManageSessionsSessionView          `json:"sessions"`
+	// ProjectAssignments is the project→group assignment map (tl2293): only
+	// the non-empty Projects[].ProjectGroup entries, keyed by project root.
+	// The frontend reads assignments from here once the catalog is adopted —
+	// desktop-projects.json is the single source of truth and the
+	// localStorage assign key stops being read or written.
+	ProjectAssignments map[string]string `json:"projectAssignments,omitempty"`
 }
 
 // ManageSessionsGroupResult reports one group mutation.
@@ -665,6 +677,93 @@ func DeleteProjectGroup(host ManageSessionsHost, groupID string, cascade, confir
 	return result, nil
 }
 
+// SetProjectGroup writes one project→group assignment (tl2293, 治本件): the
+// assignment lands in the project-group catalog's own store
+// (desktop-projects.json Projects[].ProjectGroup via UpdateProjectsFile), the
+// same file the manifest/tabs readers already consult — before this the
+// frontend kept assignments in localStorage only, so the manifest carried
+// the group keys with empty values and the GC-side grouping tree stayed
+// blank (tl2266 根因实证). groupID "" (or whitespace) ungroups.
+//
+// Validation follows the catalog writers: the project root must be
+// registered (an assignment for an unregistered root would never surface in
+// the manifest) and a non-empty groupID must exist in the catalog — the
+// canonical catalog spelling is stored so case drift cannot fork the
+// reference. An unchanged write is a no-op (no file write, no event).
+func SetProjectGroup(host ManageSessionsHost, root, groupID string) (ManageSessionsGroupResult, error) {
+	root = NormalizeProjectRoot(root)
+	groupID = strings.TrimSpace(groupID)
+	if root == "" {
+		return ManageSessionsGroupResult{}, fmt.Errorf("workspaceRoot is required")
+	}
+	result := ManageSessionsGroupResult{Kind: groupKindProjectAssign, Root: root, GroupID: groupID}
+	var before, after map[string]string
+	err := host.UpdateProjectsFile(func(f *tabcore.DesktopProjectFile) (bool, error) {
+		index := -1
+		for i, project := range f.Projects {
+			if SameProjectRoot(project.Root, root) {
+				index = i
+				break
+			}
+		}
+		if index < 0 {
+			return false, fmt.Errorf("no project is registered at %s", root)
+		}
+		stored := groupID
+		if stored != "" {
+			found := false
+			for _, group := range f.ProjectGroups {
+				if strings.EqualFold(group.ID, stored) {
+					stored = group.ID
+					found = true
+					break
+				}
+			}
+			if !found {
+				return false, fmt.Errorf("project group %q does not exist", groupID)
+			}
+		}
+		if f.Projects[index].ProjectGroup == stored {
+			return false, nil
+		}
+		before = projectAssignments(f)
+		f.Projects[index].ProjectGroup = stored
+		after = projectAssignments(f)
+		return true, nil
+	})
+	if err != nil {
+		return result, err
+	}
+	if before == nil {
+		// The mutator reported no change (already assigned to that group):
+		// applied stays false, nothing is logged or signalled — replaying the
+		// localStorage migration over migrated entries must not fire a
+		// metadata event per entry.
+		return result, nil
+	}
+	opID, logErr := logManageSessionsWrite("project_move", groupKindProjectAssign, "", root, groupID, nil, before, after, true)
+	result.Applied = true
+	result.OpID = opID
+	host.EmitManageSessionsWriteChanged()
+	if logErr != nil {
+		return result, fmt.Errorf("project moved but operation log failed: %w", logErr)
+	}
+	return result, nil
+}
+
+// projectAssignments collects the non-empty Projects[].ProjectGroup entries
+// keyed by project root — the shared shape for the op-log snapshots and the
+// list payload.
+func projectAssignments(f *tabcore.DesktopProjectFile) map[string]string {
+	out := make(map[string]string)
+	for _, project := range f.Projects {
+		if group := strings.TrimSpace(project.ProjectGroup); group != "" {
+			out[project.Root] = group
+		}
+	}
+	return out
+}
+
 // ── list ────────────────────────────────────────────────────────────────────
 
 func manageSessionsGroupDepth(parents map[string]string, id string) int {
@@ -754,6 +853,9 @@ func ManageSessionsList(host ManageSessionsHost) (ManageSessionsListResult, erro
 			SortOrder: group.SortOrder,
 		})
 	}
+	// tl2293: the assignment map rides the same pull as the catalog so the
+	// frontend hydrates project→group from the store in one round trip.
+	result.ProjectAssignments = projectAssignments(&f)
 	return result, nil
 }
 
