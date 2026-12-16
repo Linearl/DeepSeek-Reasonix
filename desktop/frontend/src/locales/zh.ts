@@ -327,6 +327,14 @@ export const zh: Record<DictKey, string> = {
   "takeover.reclaimConfirmButton": "确认取回",
   "takeover.reclaim": "取回会话",
   "takeover.reclaiming": "正在取回…",
+  // tl2189: 接管让渡通知文案（原 App.tsx 内联硬编码中文串迁入）。
+  "takeover.yield.yielding": "远程接管已接受：当前回复跑完后自动移交，期间本会话暂不能发送新消息或回退",
+  "takeover.yield.yielded": "会话已移交给远程设备接管",
+  "takeover.yield.rollbackPlain": "接管让渡已取消（等待超时或请求已撤回），本机恢复正常控制",
+  "takeover.yield.rollbackDetail": "接管让渡已取消（{detail}），本机恢复正常控制",
+  "takeover.yield.forcedPlain": "远程设备已强制接管，本地回合被中断",
+  "takeover.yield.forcedDetail": "远程设备已强制接管：{detail}",
+  "takeover.yield.expandHint": "查看接管通知",
 
   "remoteSurface.allow": "允许",
   "remoteSurface.deny": "拒绝",

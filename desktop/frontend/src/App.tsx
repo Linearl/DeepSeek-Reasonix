@@ -337,6 +337,7 @@ import { CopyButton } from "./components/CopyButton";
 import { shouldMountExternalOpener, openWorkspaceWithOpener, type ExternalOpenerBridge } from "./components/ExternalOpener";
 import { TopicbarMoreMenu } from "./components/TopicbarMoreMenu";
 import { RemoteReclaimBanner } from "./components/RemoteReclaimBanner";
+import { TakeoverYieldBanner } from "./components/TakeoverYieldBanner";
 import { startTerminalEventBridge } from "./lib/terminalEvents";
 import { applyTerminalThemePreference } from "./lib/terminalTheme";
 import { useTerminalStore } from "./store/terminal";
@@ -4675,6 +4676,12 @@ export default function App() {
       setTakeoverYieldNotice(notice);
     });
   }, []);
+  // tl2189: terminal notices live at most one fold cycle beyond the last user
+  // interaction (expand 30s + folded chip 30s; the fold itself is the banner
+  // component's concern). User expansion (chip click) re-arms via the tick.
+  // yielding stays sticky until the state machine settles (unchanged).
+  const [takeoverYieldInteractTick, setTakeoverYieldInteractTick] = useState(0);
+  const bumpTakeoverYieldLifetime = useCallback(() => setTakeoverYieldInteractTick((v) => v + 1), []);
   useEffect(() => {
     if (!takeoverYieldNotice) return;
     // 让渡中 sticky; terminal notices self-clear.
@@ -4684,9 +4691,9 @@ export default function App() {
       if (takeoverYieldNoticeRef.current === takeoverYieldNotice) {
         setTakeoverYieldNotice(null);
       }
-    }, 12000);
+    }, 60000);
     return () => window.clearTimeout(timer);
-  }, [takeoverYieldNotice]);
+  }, [takeoverYieldNotice, takeoverYieldInteractTick]);
 
   // Task 210: version picker behind the status-bar restart button. The list
   // comes from the engine (versions/ directory); a failed read — e.g. a dev
@@ -6826,6 +6833,16 @@ export default function App() {
               </div>
             ) : null;
           })()}
+          {/* tl2189: 接管让渡通知——in-flow 挂在 chat-pane 顶（topicbar 之后，
+              与 reclaim/启动错误横幅同槽），结构性不再遮 tab 标签条。key 用
+              notice.at：每条新通知重置折叠相位。 */}
+          {takeoverYieldNotice && (
+            <TakeoverYieldBanner
+              key={takeoverYieldNotice.at}
+              notice={takeoverYieldNotice}
+              onExpand={bumpTakeoverYieldLifetime}
+            />
+          )}
           {takeoverDialogTab ? (
             <Suspense fallback={null}>
               <SessionTakeoverDialog tabId={takeoverDialogTab} onClose={() => setTakeoverDialogTab(null)} />
@@ -8190,38 +8207,8 @@ export default function App() {
       {restartUpdateDialog}
       {takeoverDialog}
       {rewindPreflightDialog}
-      {takeoverYieldNotice && (
-        <div
-          style={{
-            position: "fixed",
-            top: 12,
-            left: "50%",
-            transform: "translateX(-50%)",
-            zIndex: 2147483000,
-            maxWidth: 520,
-            padding: "8px 14px",
-            borderRadius: 8,
-            fontSize: 13,
-            lineHeight: 1.5,
-            color: "#fff",
-            background:
-              takeoverYieldNotice.kind === "rollback"
-                ? "rgba(180,83,9,0.92)"
-                : takeoverYieldNotice.kind === "forced"
-                  ? "rgba(153,27,27,0.92)"
-                  : "rgba(30,58,138,0.92)",
-            boxShadow: "0 4px 16px rgba(0,0,0,0.25)",
-            pointerEvents: "none",
-          }}
-        >
-          {takeoverYieldNotice.kind === "yielding" && "远程接管已接受：当前回复跑完后自动移交，期间本会话暂不能发送新消息或回退"}
-          {takeoverYieldNotice.kind === "yielded" && "会话已移交给远程设备接管"}
-          {takeoverYieldNotice.kind === "rollback" &&
-            `接管让渡已取消（${takeoverYieldNotice.detail || "等待超时或请求已撤回"}），本机恢复正常控制`}
-          {takeoverYieldNotice.kind === "forced" &&
-            `远程设备已强制接管${takeoverYieldNotice.detail ? "：" + takeoverYieldNotice.detail : "，本地回合被中断"}`}
-        </div>
-      )}
+      {/* tl2189: takeoverYieldNotice 浮层已下移至 chat-pane 顶（TakeoverYieldBanner
+          in-flow 挂载，见下方 chat-pane 槽位）——旧 fixed top:12 形态遮挡 tab 标签条。 */}
       {versionSwitch.open && (
         <Suspense fallback={null}>
           <VersionSwitchDialog
