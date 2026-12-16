@@ -13,7 +13,8 @@
 
 import { createTranscriptHarness } from "./transcript-dom-harness";
 import { formatCalendarDate } from "../lib/messageTimestamp";
-import type { Item, UserItem } from "../lib/useController";
+import type { UserItem } from "../lib/transcriptRows";
+import type { Item } from "../lib/useController";
 
 let passed = 0;
 let failed = 0;
@@ -47,7 +48,7 @@ const todayKey = formatCalendarDate(Date.now());
 let seq = 0;
 function turnAt(ms: number, text: string): Item[] {
   const user: UserItem = { kind: "user", id: `u${seq}`, text, createdAt: ms };
-  const assistant = { kind: "assistant", id: `a${seq}`, text: `reply: ${text}`, reasoning: "", streaming: false, createdAt: ms };
+  const assistant: Item = { kind: "assistant", id: `a${seq}`, text: `reply: ${text}`, reasoning: "", streaming: false, createdAt: ms };
   seq += 1;
   return [user, assistant];
 }

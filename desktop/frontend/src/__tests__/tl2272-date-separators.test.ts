@@ -20,7 +20,8 @@ import {
   estimateTranscriptRowSize,
   historyEntryIdForRow,
   transcriptRowMeasurementVersion,
-  type TranscriptRow,
+  type TranscriptRowWithLayout,
+  type UserItem,
 } from "../lib/transcriptRows";
 import {
   computeDateSeparators,
@@ -31,7 +32,7 @@ import {
 import { extractRowFindText } from "../lib/transcriptFind";
 import { transcriptSelectableRows } from "../lib/transcriptSelectionText";
 import { formatCalendarDate } from "../lib/messageTimestamp";
-import type { Item, UserItem } from "../lib/useController";
+import type { Item } from "../lib/useController";
 
 let passed = 0;
 let failed = 0;
@@ -145,7 +146,7 @@ console.log("\ntl2272 date separators — row model contract");
     ...turn("day B", DAY_B),
   ];
   const blocks = buildTranscriptRows(buildTurnModels(items), rowOptions);
-  const separatorRows = blocks.filter((row): row is TranscriptRow & { kind: "date-separator" } => row.kind === "date-separator");
+  const separatorRows = blocks.filter((row): row is TranscriptRowWithLayout & { kind: "date-separator" } => row.kind === "date-separator");
   eq(separatorRows.length, 2, "row model carries one strip per day group");
   eq(separatorRows.map((row) => row.key).join(","), `${dateSeparatorRowKey(KEY_A)},${dateSeparatorRowKey(KEY_B)}`, "strip keys are day-unique (d:<dayKey>)");
   // Position: the strip must precede its block's user row (first row of the
@@ -179,7 +180,7 @@ console.log("\ntl2272 date separators — row model contract");
 {
   // A6 tl2256 boundary: the derived row never enters the durable-id surface.
   const rows = buildTranscriptRows(buildTurnModels([...turn("day A", DAY_A)]), rowOptions);
-  const strip = rows.find((row): row is TranscriptRow & { kind: "date-separator" } => row.kind === "date-separator");
+  const strip = rows.find((row): row is TranscriptRowWithLayout & { kind: "date-separator" } => row.kind === "date-separator");
   ok(strip, "strip row exists for boundary checks");
   if (strip) {
     eq("item" in strip, false, "A6: strip carries no item (no messageId to adjudicate)");
