@@ -4,6 +4,7 @@
 import { Suspense, lazy, useCallback, useMemo, useState } from "react";
 import { CheckCheck, ChevronDown, ChevronRight, CirclePlay, ClipboardCheck, Cog, FileSearch, GitBranch, Info, MessageSquare, TriangleAlert } from "lucide-react";
 import { useT } from "../lib/i18n";
+import { dateSeparatorLabel } from "../lib/transcriptDateSeparators";
 import type { CompactionItem, NoticeItem } from "../lib/transcriptRows";
 import type { WireCompletionSummary } from "../lib/types";
 import { turnChangeText, turnCheckState, turnCheckText } from "../lib/turnResult";
@@ -58,6 +59,20 @@ export function PhaseCard({ id, text }: { id: string; text: string }) {
   // pointerdown 不再清选区，工具条经 MESSAGE_SELECTION_SELECTOR/.phase 弹出）
   // +role=status（读屏可辨过程状态行，新阶段插入 polite 播报，TL2129 D10）。
   return <div className="phase" data-entrance={id} data-transcript-selectable="message" role="status"><ProcessPhaseIcon size={12} /><span>{text}</span></div>;
+}
+
+// tl2272: 日期分隔条（今天/昨天/YYYY-MM-DD）——派生展示行，非消息行：无
+// item/messageId（tl2256 durable-id 准入面不可达）、无划选、Ctrl+F 不索引。
+// 标签走 tl1924 formatDayLabel（HistoryPanel 同一 SSOT）；日键口径与行模型
+// 的 dayKey 同出 formatCalendarDate（本地日历），键与标签永不歧义。
+export function DateSeparatorCard({ dayKey, atMs }: { dayKey: string; atMs: number }) {
+  const t = useT();
+  const label = dateSeparatorLabel(atMs, t, new Date());
+  return (
+    <div className="date-sep" data-day-key={dayKey} role="separator" aria-label={label}>
+      <span className="date-sep__label">{label}</span>
+    </div>
+  );
 }
 
 // 任务998（tl2151 平移注）：CardTime 本体平移到 ./CardTime（独立模块）——

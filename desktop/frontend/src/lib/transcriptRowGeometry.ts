@@ -212,6 +212,8 @@ function estimateTranscriptRowGeometryImpl(
         case "process-notice": return 44;
         case "compaction": return 36;
         case "turn-actions": return 26;
+        // tl2272: one-line day strip between hairline rules.
+        case "date-separator": return 32;
         default: return 48;
       }
     default:

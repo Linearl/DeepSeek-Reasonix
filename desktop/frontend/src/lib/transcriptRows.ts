@@ -9,6 +9,7 @@
 import { isHostRecoveryGuidance } from "./hostRecoverySteer";
 import { reportFrontendLog } from "./frontendLog";
 import { stableStringHash } from "./stableStringHash";
+import { computeDateSeparators, dateSeparatorRowKey, type DateSeparatorAnchor } from "./transcriptDateSeparators";
 import { isBatchedReadOnlyTool, isSteerNoticeText, type ExtensionItem, type Item } from "./useController";
 import { appendTurnActionCopyText } from "./turnActionCopy";
 // 任务 1155：回合尾部统计复用输入框状态行的同一计数库（同库同口径，勿另算）。
@@ -576,6 +577,12 @@ export function allWorkProcessesCollapsed(
 
 type TranscriptRowContent =
   | { kind: "older-history"; key: string }
+  // tl2272: derived day-boundary strip (今天/昨天/YYYY-MM-DD). NOT a message
+  // row: it carries no item/messageId, so the tl2256 durable-id admission
+  // surface never sees one; find text stays "" and selection ignores it. It
+  // renders as the FIRST row of the first turn block of each local day and is
+  // measured as part of that block (no separate virtual-scroll surface).
+  | { kind: "date-separator"; key: string; /** Local YYYY-MM-DD key of the day this strip opens (= label fallback). */ dayKey: string; /** Anchor timestamp (ms) the day was derived from. */ atMs: number }
   | { kind: "user"; key: string; item: UserItem; turn: number | undefined }
   | { kind: "process-header"; key: string; segment: SegmentModel; open: boolean }
   | { kind: "reasoning"; key: string; item: AssistantItem; segmentKey: string; autoFollowActive?: boolean }
@@ -705,6 +712,10 @@ function computeRowMeasurementVersion(row: TranscriptRow): string {
     case "older-history":
     case "turn-actions":
       return "0:0";
+    // tl2272: the strip is immutable once built, but key the version on the
+    // day identity anyway so a different day can never inherit a stale height.
+    case "date-separator":
+      return `1:${row.dayKey}:${row.atMs}`;
     case "process-header":
       return measurementVersionForItems(row.segment.processItems);
     case "tool-batch":
@@ -910,6 +921,9 @@ const turnActionsMountDiag = new Map<string, string>();
 export function buildTranscriptRowBlocks(models: readonly TurnModel[], options: BuildRowsOptions): TimelineBlock[] {
   const reversedBlocks: TimelineBlock[] = [];
   const usedKeys = new Set<string>();
+  // tl2272: one forward pass over the chronological models decides which turn
+  // opens a new local day; the reversed build loop reads the decision by index.
+  const dateSeparators = computeDateSeparators(models);
   const foldExperience = options.sessionExperience
     ?? (options.foldPreference === "expanded" ? "deep" : "standard");
   // The deprecated row-model option represented only the parent process fold.
@@ -921,6 +935,20 @@ export function buildTranscriptRowBlocks(models: readonly TurnModel[], options: 
   for (let modelIndex = models.length - 1; modelIndex >= 0; modelIndex -= 1) {
     const model = models[modelIndex];
     const modelRows: TranscriptRowWithLayout[] = [];
+    // tl2272: the day-opening turn leads its block with the date strip (今天/
+    // 昨天/YYYY-MM-DD) — before the user row, so the boundary sits above the
+    // first content of the day. Keyed by day, unique per transcript; the
+    // generic key-dedupe pass below still covers it defensively.
+    const dateSeparator: DateSeparatorAnchor | undefined = dateSeparators[modelIndex];
+    if (dateSeparator) {
+      modelRows.push({
+        kind: "date-separator",
+        key: dateSeparatorRowKey(dateSeparator.dayKey),
+        dayKey: dateSeparator.dayKey,
+        atMs: dateSeparator.atMs,
+        layoutVariant: "static",
+      });
+    }
     // tl1858: compaction-only segments（tl1701 flush 产物，tl1669 同步语义下
     // 压缩在回合结束后跑）的行（fold 头 + 展开体）整体挪到 turn-actions 行
     // 之后——进度卡此前插在回合内容与复制/工具按钮行之间，把按钮行压到下方
