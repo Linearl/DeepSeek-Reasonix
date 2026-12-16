@@ -1,0 +1,17 @@
+{
+  "_meta": {
+    "note": "周期性进程枚举红线存量登记（tl2278，用户 20261216 裁 5A）。指纹=sha256(rule\\0file\\0target)，与 desktop-dep-baseline.json / architecture-baseline.json 同式；行号不入指纹，行漂移不换指纹。本文件无自动刷新通道（repolint -update 不写本文件），只能人工核对后编辑；条目只减不增——违例还清后删除对应指纹（lint 会对不再命中的条目报错并拒绝通过）。新增违例不走本文件：先修代码；确属实测过、有 owner 的例外才人工补登记。",
+    "generated": "2026-12-17",
+    "commit": "feat-tl2278",
+    "count": 1
+  },
+  "violations": {
+    "012fc7ea9ce7b725d21c4f63fd09299fdfe4bb7e781599426fba9f75d780e9bb": {
+      "rule": "procenum-ticker",
+      "file": "internal/proc/tree_windows.go",
+      "target": "CreateToolhelp32Snapshot",
+      "owner": "fork-dev（tl2258 修复线，GC开发）",
+      "reason": "TreeTracker 现态=tl2258 修复后的轻量轮询：Toolhelp-only 快照（无 per-PID OpenProcess/GetProcessTimes，实测 ~21ms/次 vs 旧全量 ~260ms），节奏由 defaultTreePollInterval=500ms 钉住（procenum-interval 锚守地板），kill 路径独立全量重枚举、取消不依赖轮询。调慢或加重此枚举即触发本红线。"
+    }
+  }
+}
