@@ -54,7 +54,7 @@ func (s stubTool) ReadOnly() bool { return true }
 // member_count always equals the table it counts. The card never fabricates
 // the shadowed 955 L2 face (per-row registered/action flags, examples array).
 func TestGroupInspectCardSession(t *testing.T) {
-	frontend := groupTestFrontend(t, []string{"rename_session", "search_sessions"})
+	frontend := groupTestFrontend(t, []string{"rename", "search_sessions"})
 	out, err := frontend.Execute(context.Background(), json.RawMessage(`{"action":"inspect","capability_id":"tool:group/session"}`))
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +87,7 @@ func TestGroupInspectCardSession(t *testing.T) {
 	for _, m := range payload.Members {
 		found[m.ID] = true
 	}
-	if !found["tool:rename_session"] || !found["tool:search_sessions"] {
+	if !found["tool:rename"] || !found["tool:search_sessions"] {
 		t.Errorf("registered members must be listed: %v", found)
 	}
 	if found["tool:manage_sessions"] {
@@ -116,13 +116,13 @@ func TestGroupInspectCardSession(t *testing.T) {
 
 // TestGroupInspectCardIM: the second first-batch card.
 func TestGroupInspectCardIM(t *testing.T) {
-	frontend := groupTestFrontend(t, []string{"qq", "channel_send"})
+	frontend := groupTestFrontend(t, []string{"qq", "channel"})
 	out, err := frontend.Execute(context.Background(), json.RawMessage(`{"action":"inspect","capability_id":"tool:group/im"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, `"tool:qq"`) || !strings.Contains(out, `"tool:channel_send"`) {
-		t.Errorf("im card must list qq and channel_send members:\n%s", out)
+	if !strings.Contains(out, `"tool:qq"`) || !strings.Contains(out, `"tool:channel"`) {
+		t.Errorf("im card must list qq and channel members:\n%s", out)
 	}
 	if !strings.Contains(out, "QQ") && !strings.Contains(out, "qq") {
 		t.Errorf("im card scenario must mention QQ:\n%s", out)
@@ -235,7 +235,7 @@ func TestGroupCallRefusedWithInspectGuidance(t *testing.T) {
 // TestListGroupRowsAndMemberTags: list carries the 8 group directory rows
 // (with the引导 format in the description) and the Group tag on member tools.
 func TestListGroupRowsAndMemberTags(t *testing.T) {
-	frontend := groupTestFrontend(t, []string{"rename_session", "qq", "mailbox"})
+	frontend := groupTestFrontend(t, []string{"rename", "qq", "mailbox"})
 	out, err := frontend.Execute(context.Background(), json.RawMessage(`{"action":"list"}`))
 	if err != nil {
 		t.Fatal(err)
@@ -267,8 +267,8 @@ func TestListGroupRowsAndMemberTags(t *testing.T) {
 	if groupRows != 9 {
 		t.Fatalf("group rows in list = %d, want 9", groupRows)
 	}
-	if byID["tool:rename_session"] != "session" {
-		t.Errorf("tool:rename_session group tag = %q, want session", byID["tool:rename_session"])
+	if byID["tool:rename"] != "session" {
+		t.Errorf("tool:rename group tag = %q, want session", byID["tool:rename"])
 	}
 	if byID["tool:qq"] != "im" {
 		t.Errorf("tool:qq group tag = %q, want im", byID["tool:qq"])
@@ -282,7 +282,7 @@ func TestListGroupRowsAndMemberTags(t *testing.T) {
 // TestSearchCarriesGroupAttribution: search hits on group members carry
 // group + group_card (scenario 6 of the七场景走查: 全迷路 search 带归属).
 func TestSearchCarriesGroupAttribution(t *testing.T) {
-	frontend := groupTestFrontend(t, []string{"qq", "weixin", "rename_session"})
+	frontend := groupTestFrontend(t, []string{"qq", "weixin", "rename"})
 	out, err := frontend.Execute(context.Background(), json.RawMessage(`{"action":"search","query":"qq","limit":8}`))
 	if err != nil {
 		t.Fatal(err)

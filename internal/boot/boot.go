@@ -2542,7 +2542,13 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		},
 		MissingReasoningWarnStateDir: config.MissingReasoningWarnStateDir(),
 	}, sink)
-	reg.Add(sessiontool.NewSetSessionTitleTool(sessionDir, executor.SessionPath, opts.OnSessionTitleChanged))
+	// tl2178（工具面合并三组）: the host-bound title writer registers as the
+	// deprecated set_session_title alias; the SAME instance is handed to the
+	// merged rename entry further down (action=self delegates to it — the
+	// sessiontool struct stays the single implementation code path), so the
+	// self face and its alias share one bound tool.
+	renameSelfTool := sessiontool.NewSetSessionTitleTool(sessionDir, executor.SessionPath, opts.OnSessionTitleChanged)
+	reg.Add(agent.NewSetSessionTitleAliasTool(renameSelfTool))
 	// 任务 934：工作流管理工具的服务注入（builtin.SetHeartbeatManager 同款
 	// 形态）。定义目录与运行登记是进程级单例（面板与应用全局共享）；子代理
 	// 基底按「调用方会话分支号」惰性解析——桌面新会话的 SessionPath 由
@@ -2695,13 +2701,23 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	// tl2099: create（副管理员建群——入口资格=调用者当前是某 human 群的
 	// deputy，owner 固定 human:local+建群默认免扰）+ set_deputy（方案②
 	// 副管理员分配调用面，零新权限模型——Store 校验即全部门）。
-	reg.Add(agent.NewChannelListTool(collab))
-	reg.Add(agent.NewChannelReadTool(collab))
-	reg.Add(agent.NewChannelSendTool(collab))
-	reg.Add(agent.NewChannelCancelTool(collab))
-	reg.Add(agent.NewChannelInviteTool(collab))
-	reg.Add(agent.NewChannelCreateTool(collab))
-	reg.Add(agent.NewChannelSetDeputyTool(collab))
+	// tl2178（工具面合并三组）: the merged channel(action=...) entry plus the
+	// seven deprecated alias forwarders — the old constructors
+	// (NewChannelListTool etc.) stay in agent for tests and direct callers
+	// (mailbox task-689 pattern); the aliases forward with the action pre-set
+	// and stamp the deprecation hint into the JSON result. The catalog
+	// withdrawal (list/search/route no longer surface the old names) rides
+	// capability.FrontedTools() — same single withdrawal point as the hub's
+	// nine (tl2179), so the tool count converges 100→89 while tool:<old-name>
+	// registry resolution keeps working.
+	reg.Add(agent.NewChannelTool(collab))
+	reg.Add(agent.NewChannelListAliasTool(collab))
+	reg.Add(agent.NewChannelReadAliasTool(collab))
+	reg.Add(agent.NewChannelSendAliasTool(collab))
+	reg.Add(agent.NewChannelCancelAliasTool(collab))
+	reg.Add(agent.NewChannelInviteAliasTool(collab))
+	reg.Add(agent.NewChannelCreateAliasTool(collab))
+	reg.Add(agent.NewChannelSetDeputyAliasTool(collab))
 	reg.Add(agent.NewTalkToSessionTool(collab))
 	// 任务 570 (c1)：按 messageId 查询投递终态（只读）。talk_to_session
 	// 的 queued 只是入队回执；注入/降级/拒绝由投递泵异步定局并写入回执
@@ -2848,14 +2864,21 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 			reg.Add(agent.NewTrashRestoreTool(collab, opts.OnTrashRestore))
 		}
 	}
-	// 170: the "改" half of the CRUD. Both are host capabilities like the
-	// two above: a CLI host without a sidebar has nothing to move or retitle.
+	// tl2178（工具面合并三组）: the merged rename(action=session|topic|self)
+	// entry registers unconditionally — the self face follows the old
+	// set_session_title (registered above with no host-capability gate), while
+	// the session/topic actions re-check the host callback at call time and
+	// refuse exactly like the old tools did with a nil callback. The two
+	// deprecated aliases keep the OLD registration gate (OnRenameSession): a
+	// host without the capability gains no visible rename_session/rename_topic
+	// face, same as before the merger.
+	reg.Add(agent.NewRenameTool(collab, opts.OnRenameSession, renameSelfTool))
 	if opts.OnRenameSession != nil {
-		reg.Add(agent.NewRenameSessionTool(collab, opts.OnRenameSession))
+		reg.Add(agent.NewRenameSessionAliasTool(collab, opts.OnRenameSession))
 		// 任务 949：rename_topic——按 topic_id/contact_id 定址的改名面（命名
 		// 方案执行用），与 rename_session 同一宿主回调、同一权限面：宿主无
 		// 能力则整件不注册，与上面两个 host-capability 工具同门。
-		reg.Add(agent.NewRenameTopicTool(collab, opts.OnRenameSession))
+		reg.Add(agent.NewRenameTopicAliasTool(collab, opts.OnRenameSession))
 	}
 	if opts.OnMoveTopicToGroup != nil {
 		reg.Add(agent.NewMoveTopicToGroupTool(collab, opts.OnMoveTopicToGroup))

@@ -13,7 +13,13 @@ const (
 	HostInstallSkill               = "install_skill"
 	HostInstallSource              = "install_source"
 	HostListSessions               = "list_sessions"
-	HostLspDefinition              = "lsp_definition"
+	// tl2178（工具面合并三组）: merged entries rename/lsp/channel; the HostLspXxx
+	// / HostSetSessionTitle / channel_* names below stay known — they remain
+	// registered as deprecated alias forwarders during the transition window.
+	HostLsp            = "lsp"
+	HostChannel        = "channel"
+	HostRename         = "rename"
+	HostLspDefinition  = "lsp_definition"
 	HostLspDiagnostics             = "lsp_diagnostics"
 	HostLspHover                   = "lsp_hover"
 	HostLspReferences              = "lsp_references"
@@ -51,6 +57,10 @@ const (
 // 要求每个注册工具都可查（本批门禁报 session_remind 缺失即此处）。
 var forkCollabToolNames = []string{
 	"adopt_session_version",
+	// tl2178（20261216）：channel 七件合并为单入口 channel(action=...)——聚合
+	// 件随注册进本名单（诊断身份门禁要求每个注册工具可查）；channel_* 七个
+	// 旧名保留（过渡期弃用别名转发器仍注册，同 mailbox task-689 先例）。
+	"channel",
 	"channel_cancel",
 	// tl2099（20261208）：副管理员建群+副管理员分配两面——随注册进
 	// forkCollabToolNames（channel_invite tl1721 同款：新工具交付即须可查，
@@ -73,6 +83,10 @@ var forkCollabToolNames = []string{
 	"peek_own_inbox",
 	"query_collab_mail",
 	"read_collab_status",
+	// tl2178: rename 三件（rename_session/rename_topic/set_session_title）合并
+	// 为单入口 rename(action=session|topic|self)——聚合件进本名单（同上 channel
+	// 先例）；旧名三件过渡期保留为弃用别名转发器，仍须可查。
+	"rename",
 	"session_remind",
 	"set_session_purpose",
 	// tl1746 phase 2：agent tasklist 读工具（实验开关门控注册）——开关开时
@@ -90,6 +104,7 @@ var forkCollabToolNames = []string{
 func KnownToolNames() []string {
 	names := []string{
 		HostAsk,
+		HostChannel,
 		HostCompleteSubtask,
 		HostDocs,
 		HostExplore,
@@ -99,6 +114,7 @@ func KnownToolNames() []string {
 		HostInstallSkill,
 		HostInstallSource,
 		HostListSessions,
+		HostLsp,
 		HostLspDefinition,
 		HostLspDiagnostics,
 		HostLspHover,
@@ -107,6 +123,7 @@ func KnownToolNames() []string {
 		HostParallelTasks,
 		HostReadOnlySkill,
 		HostReadOnlyTask,
+		HostRename,
 		HostReadSession,
 		HostReadSkill,
 		HostReadSubagentResult,
