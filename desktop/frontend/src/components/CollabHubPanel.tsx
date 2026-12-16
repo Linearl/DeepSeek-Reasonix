@@ -68,6 +68,23 @@ function publishSubPanelOpen(next: boolean): void {
   syncCollabGroupOpen(next);
 }
 
+/**
+ * 面板家族外点域判定（任务 980 ①）：target 是否属于 Hub 语义域（= true 时不触发
+ * 外点关闭）。提为纯函数（tl2232 R2）：jsdom 事件时序与真实浏览器不一致（React
+ * 离散事件同步 flush 的时机不同），detached 目标的「鼠标点选关面板」路径在测试
+ * 环境复现不出来，破坏即红必须直钉这个判定函数本体。
+ */
+export function collabHubTargetInsideDomain(panel: Node | null, target: EventTarget | null): boolean {
+  if (!(target instanceof Node)) return true;
+  if (panel?.contains(target)) return true;
+  // tl2144 r3：划选工具条 .transcript-selection-action 加入排除——工具条
+  // portal 到 body（DOM 上在外点语义的"外部"），但语义属划选它的面板：
+  // 点工具条复制/朗读按钮若触发外点关闭，hub 连带卸载、选区丢失
+  // （tl2097 同款排除先例：菜单语义属面板不计入外部）。
+  return target instanceof Element
+    && target.closest(".modal-backdrop, .collab-chat-view__ctx, .channel-chat__menu, .transcript-selection-action") != null;
+}
+
 export function CollabHubPanel({ inboxBindings }: { inboxBindings?: CollabInboxBindings } = {}) {
   const t = useT();
   const [open, setOpen] = useState(isCollabHubOpen);
@@ -94,17 +111,11 @@ export function CollabHubPanel({ inboxBindings }: { inboxBindings?: CollabInboxB
   //      tl2097：同机制补齐群聊视图的 portal 菜单（消息右键 .channel-chat__menu
   //      与列表右键 .channel-chat__listmenu，同为 body portal 语义属面板——
   //      修前点菜单项会先触发外点把 Hub 连带关掉，菜单项永远点不中）。
+  //      判定本体提为 collabHubTargetInsideDomain 纯函数（tl2232 R2，见其注释）。
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: MouseEvent) => {
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-      if (panelRef.current?.contains(target)) return;
-      // tl2144 r3：划选工具条 .transcript-selection-action 加入排除——工具条
-      // portal 到 body（DOM 上在外点语义的"外部"），但语义属划选它的面板：
-      // 点工具条复制/朗读按钮若触发外点关闭，hub 连带卸载、选区丢失
-      // （tl2097 同款排除先例：菜单语义属面板不计入外部）。
-      if (target instanceof Element && target.closest(".modal-backdrop, .collab-chat-view__ctx, .channel-chat__menu, .transcript-selection-action")) return;
+      if (collabHubTargetInsideDomain(panelRef.current, event.target)) return;
       setCollabHubOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
