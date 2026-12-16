@@ -1,13 +1,13 @@
 {
   "limits": {
-    "banner": 190,
+    "banner": 191,
     "commented-code": 5,
     "complexity": 2765,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 21698,
-    "file-size": 188013,
-    "function-size": 19545,
+    "essay": 21734,
+    "file-size": 188018,
+    "function-size": 19548,
     "layering": 2,
     "marker": 0,
     "narrative": 185,
@@ -3045,8 +3045,8 @@
     "internal/agent/preflight.go": {
       "complexity": 35,
       "essay": 95,
-      "file-size": 329,
-      "function-size": 296
+      "file-size": 334,
+      "function-size": 299
     },
     "internal/agent/prepair_splice.go": {
       "banner": 1,
@@ -3144,6 +3144,13 @@
     },
     "internal/agent/projection_valid_test.go": {
       "essay": 4
+    },
+    "internal/agent/projection_write_audit_tl2257.go": {
+      "essay": 27
+    },
+    "internal/agent/projection_write_audit_wiring_tl2257_test.go": {
+      "banner": 1,
+      "essay": 9
     },
     "internal/agent/protocol_recovery.go": {
       "essay": 5
