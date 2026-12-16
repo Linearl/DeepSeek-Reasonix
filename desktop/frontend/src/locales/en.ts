@@ -1363,6 +1363,7 @@ export const en = {
   "imageAnnotation.loadFailed": "The image could not be loaded for annotation",
   "imageAnnotation.attachFailed": "Failed to save the annotated image",
   "composer.attachImageFailed": "Image paste failed",
+  "composer.imageTooLarge": "Image exceeds the 50 MB inline limit; compress it and try again",
   "composer.attachAudioFailed": "Audio attach failed",
   "composer.audioTooLarge": "Audio file exceeds the 50 MB inline limit",
   "composer.audioLargeHint": "Large audio file (>4 MB): audio rides the request inline, which can slow the response",

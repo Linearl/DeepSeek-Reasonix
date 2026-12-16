@@ -103,7 +103,7 @@ func TestPreviewImageDataURLRejectsNonImage(t *testing.T) {
 }
 
 func TestPreviewImageDataURLRejectsOversize(t *testing.T) {
-	huge := make([]byte, maxImageAttachmentBytes+1)
+	huge := make([]byte, imageAttachmentLimit+1)
 	if _, err := PreviewImageDataURL(huge, ""); err == nil {
 		t.Fatal("over-ceiling payload must be rejected")
 	}

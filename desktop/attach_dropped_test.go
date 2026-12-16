@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -429,5 +430,48 @@ func TestAttachDroppedOutsideWorkspaceDirRegistersAfterPinnedOwnerRebuild(t *tes
 	}
 	if !strings.Contains(block, "sub/notes.txt") {
 		t.Fatalf("external dropped folder should resolve on rebuilt controller:\n%s", block)
+	}
+}
+
+// tl2277: a dropped image that the control-layer gate refuses must surface the
+// gate's own error, not silently degrade — pre-tl2277 an in-tree image that
+// failed SaveImageFileIn fell through to a workspace @ref with no message, and
+// an out-of-tree one surfaced the misleading 25 MB generic-copy error.
+func TestAttachDroppedImageGateRefusalDoesNotFallThrough(t *testing.T) {
+	orig, _ := os.Getwd()
+	defer os.Chdir(orig)
+
+	root := t.TempDir()
+	if err := os.Chdir(root); err != nil {
+		t.Fatal(err)
+	}
+	cwd, _ := os.Getwd()
+
+	// A zero-byte .png is refused by the image gate (1 byte floor), while the
+	// old fall-through would have demoted the in-tree file to a workspace ref.
+	empty := filepath.Join(cwd, "empty.png")
+	if err := os.WriteFile(empty, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := (&App{registry: desktopremote.NewRegistry()}).AttachDropped(empty)
+	if err == nil {
+		t.Fatal("zero-byte dropped image must be refused, not demoted to a workspace ref")
+	}
+	if !errors.Is(err, control.ErrImageAttachmentTooLarge) {
+		t.Fatalf("error = %v, want the image gate refusal", err)
+	}
+
+	// Out-of-tree: the same refusal must propagate instead of falling into the
+	// generic 25 MB attachment copy.
+	outside := filepath.Join(t.TempDir(), "empty-out.png")
+	if err := os.WriteFile(outside, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err = (&App{registry: desktopremote.NewRegistry()}).AttachDropped(outside)
+	if err == nil {
+		t.Fatal("out-of-tree zero-byte image must be refused")
+	}
+	if !errors.Is(err, control.ErrImageAttachmentTooLarge) {
+		t.Fatalf("out-of-tree error = %v, want the image gate refusal", err)
 	}
 }

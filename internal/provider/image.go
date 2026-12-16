@@ -7,6 +7,12 @@ import (
 )
 
 const (
+	// MaxImageAttachmentBytes is the raw-byte ceiling for one inline image
+	// attachment (tl2277: single file <= 50 MB base64-embedded, matching the
+	// task-1008 audio and tl1767 video ceilings; the mimo endpoint rejects
+	// larger images anyway, so rejecting early with an honest message beats
+	// letting the bytes land in the transcript and the provider refuse them).
+	MaxImageAttachmentBytes = 50 << 20
 	// MaxInlineImageBytes is the official DeepSeek base64 / URL image cap (32 MiB).
 	MaxInlineImageBytes = 32 << 20
 	// MaxFileAPIImageBytes is the official DeepSeek Files API image cap (64 MiB).

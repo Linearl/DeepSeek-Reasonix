@@ -5134,6 +5134,7 @@ export const zhTW: Record<DictKey, string> = {
   "composer.shellMode": "Shell 模式：給輸入前加 !",
   "composer.shellModeOn": "Shell 模式已開：點選移除 !",
   "composer.attachImageFailed": "圖片貼上失敗",
+  "composer.imageTooLarge": "圖片超過 50 MB 內嵌上限，請壓縮後再試",
   "composer.attachAudioFailed": "音訊附件加入失敗",
   "composer.audioTooLarge": "音訊檔案超過 50 MB 內嵌上限",
   "composer.audioLargeHint": "音訊檔案較大（>4 MB）：音訊隨請求內嵌傳輸，可能拖慢回應",
