@@ -14,8 +14,6 @@ import (
 
 var historyWarmPageCache = dhist.NewWarmPageCache[HistorySliceRequest]()
 
-// historyWarmPageMaxEntries 根别名（history_warm_page_test.go LRU 上界判据直指）。
-const historyWarmPageMaxEntries = dhist.WarmPageMaxEntries
 
 // historyWarmPageReqShape reports whether req is exactly the newest-page shape
 // the switch flow issues (frontend HISTORY_PAGE_TURNS=60 plus backend
@@ -49,8 +47,3 @@ func storeHistoryWarmPage(sessionPath string, req HistorySliceRequest, slice His
 	dhist.StoreWarmPage(historyWarmPageCache, sessionPath, normalizeHistorySliceRequest(req), slice)
 }
 
-// resetHistoryWarmPageCache clears the cache; tests use it to observe cold
-// reads and warm hits deterministically.
-func resetHistoryWarmPageCache() {
-	dhist.ResetWarmPageCache(historyWarmPageCache)
-}

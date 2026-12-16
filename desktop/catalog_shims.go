@@ -37,10 +37,6 @@ const (
 	desktopSessionCatalogPersistObserverKey = session.DesktopSessionCatalogPersistObserverKey
 )
 
-func sessionCatalogStatus(status sessioncatalog.Status) SessionCatalogStatus {
-	return session.SessionCatalogStatusView(status)
-}
-
 func waitChannelBefore(done <-chan struct{}, deadline time.Time) bool {
 	return session.WaitChannelBefore(done, deadline)
 }
@@ -67,10 +63,6 @@ func discardTransientBlankSessionArtifacts(path string) bool {
 
 func normalizeDesktopTopicScope(scope, workspaceRoot string) (string, string) {
 	return session.NormalizeDesktopTopicScope(scope, workspaceRoot)
-}
-
-func projectTopicSortValue(createdAt, lastActivityAt int64, sortMode string) int64 {
-	return session.ProjectTopicSortValue(createdAt, lastActivityAt, sortMode)
 }
 
 // -- C2：元数据同步——未导出 App 方法按 D14 转根侧包级函数（25+ 消费点零改动续用；

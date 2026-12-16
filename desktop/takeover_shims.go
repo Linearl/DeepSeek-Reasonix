@@ -29,7 +29,6 @@ type takeoverTabState = session.TakeoverTabState
 
 const (
 	takeoverTabUnavailable    = session.TakeoverTabUnavailable
-	takeoverTabStartupBlocked = session.TakeoverTabStartupBlocked
 	takeoverTabLocalSpectator = session.TakeoverTabLocalSpectator
 )
 

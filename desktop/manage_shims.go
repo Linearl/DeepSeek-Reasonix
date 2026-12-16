@@ -9,26 +9,12 @@ package main
 // 域垫片；M3/M4 的垫片随各自段提交。
 import (
 	"reasonix/desktop/internal/desktop/session"
-	"reasonix/internal/sessioncatalog"
 )
-
-// manageSessionsOperation 类型别名（manage_sessions_test.go 留根消费；
-// op log 的 JSON 形态不变）。
-type manageSessionsOperation = session.ManageSessionsOperation
 
 // ── M3a AI 会话标题纯函数段随件（消费：session_ai_title.go 编排半 /
 // session_auto_ai_title.go / session_catalog_runtime.go / 留根测试）──
 
-const (
-	aiSessionTitleMaxTurns     = session.AITitleMaxTurns
-	aiSessionTitleMaxTurnRunes = session.AITitleMaxTurnRunes
-)
-
 func sessionTitleTranscript(users []string) string { return session.SessionTitleTranscript(users) }
-
-func topicSessionPreview(sessions []sessioncatalog.SessionRecord, path string) string {
-	return session.TopicSessionPreview(sessions, path)
-}
 
 // ── M4 迁移文件搬移/回滚日志随件（迁自根 session_group_migrate.go；消费：
 // session_group_migrate.go 主事务 MigrateSessionGroup/MoveSessionTopic。正文在域包
