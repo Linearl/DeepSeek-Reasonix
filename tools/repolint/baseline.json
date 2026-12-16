@@ -5,15 +5,9 @@
     "complexity": 2768,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-<<<<<<< HEAD
-    "essay": 22114,
-    "file-size": 188767,
+    "essay": 22108,
+    "file-size": 189084,
     "function-size": 19570,
-=======
-    "essay": 22022,
-    "file-size": 188667,
-    "function-size": 19547,
->>>>>>> chore-tl2261
     "layering": 2,
     "marker": 0,
     "narrative": 187,
@@ -510,7 +504,7 @@
       "file-size": 949
     },
     "desktop/frontend/src/components/Composer.tsx": {
-      "file-size": 6503
+      "file-size": 6820
     },
     "desktop/frontend/src/components/ContextPanel.tsx": {
       "file-size": 612
