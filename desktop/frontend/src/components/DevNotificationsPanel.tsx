@@ -10,7 +10,6 @@ import {
   dismissNoticesWhere,
   enqueueNotice,
   useNoticeQueue,
-  type NoticeEntry,
 } from "../lib/noticeQueue";
 
 export interface DevNotificationsPanelProps {
@@ -58,7 +57,7 @@ export const DevNotificationsPanel: React.FC<DevNotificationsPanelProps> = ({
         payload: n,
       });
     }
-    dismissNoticesWhere("dev", (entry: NoticeEntry<DevNotification>) => !seen.has(entry.payload.uuid));
+    dismissNoticesWhere("dev", (entry) => !seen.has((entry.payload as DevNotification).uuid));
   }, [snapshot]);
 
   // 卸载清场：活族条目是本面板的展示态（与 ask-bg 族同一契约）。

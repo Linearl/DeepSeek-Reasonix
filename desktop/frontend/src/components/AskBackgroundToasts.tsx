@@ -151,14 +151,14 @@ export function AskBackgroundToasts({ activeTabId, onSwitchTab }: {
       if (e.kind !== "prompt_answered" && e.kind !== "prompt_closed") return;
       const askId = e.itemId ?? (e.ask as { id?: string } | undefined)?.id;
       if (!askId) return;
-      dismissNoticesWhere("ask-bg", (entry) => entry.payload.askId === askId);
+      dismissNoticesWhere("ask-bg", (entry) => (entry.payload as AskBackgroundToastItem).askId === askId);
     });
   }, []);
 
   // 用户自己切到了该 tab：toast 完成使命，静默退场。
   useEffect(() => {
     if (!activeTabId) return;
-    dismissNoticesWhere("ask-bg", (entry) => entry.payload.tabId === activeTabId);
+    dismissNoticesWhere("ask-bg", (entry) => (entry.payload as AskBackgroundToastItem).tabId === activeTabId);
   }, [activeTabId]);
 
   // hover = 「我在看」：恢复满亮 + 本地计时重置为满窗口（tl1464 起同样含 10s
