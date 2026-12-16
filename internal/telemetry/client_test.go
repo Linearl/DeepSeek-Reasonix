@@ -16,10 +16,11 @@ import (
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
-func TestMain(m *testing.M) {
-	endpoint = "http://127.0.0.1:0/v1"
-	os.Exit(m.Run())
-}
+// testEndpoint is the loopback ingest URL pinned on every test client. Since
+// tl2262 the endpoint lives on the Client (derived from the configured
+// crash_report_endpoint base); there is no package-level fallback left, so a
+// client without one can never send.
+const testEndpoint = "http://127.0.0.1:0/v1"
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
@@ -36,6 +37,7 @@ func testClient(home string, transport http.RoundTripper) *Client {
 		home:      home,
 		version:   "v1.20.0",
 		installID: strings.Repeat("a", 32),
+		endpoint:  testEndpoint,
 		http:      &http.Client{Transport: transport},
 	}
 }
@@ -68,7 +70,7 @@ func TestDailyPingSendsOnceWithCLISurface(t *testing.T) {
 	var mu sync.Mutex
 	var payloads []pingPayload
 	client := testClient(home, roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if req.URL.String() != endpoint+"/ping" {
+		if req.URL.String() != testEndpoint+"/ping" {
 			t.Fatalf("request URL = %q", req.URL)
 		}
 		var payload pingPayload

@@ -1172,6 +1172,9 @@ func TestCLITelemetryConsentDefaultsYesAndPromptsOnlyOnce(t *testing.T) {
 	}
 
 	cfg := config.Default()
+	// tl2262: the consent flow only runs when a crash_report_endpoint is
+	// configured — set one so this test keeps exercising the prompt mechanics.
+	cfg.Telemetry.CrashReportEndpoint = "https://collect.example.test"
 	var out, errOut bytes.Buffer
 	got := startCLITelemetryWithIO(cfg, telemetry.Options{
 		Version: "v1.20.0", Interactive: true, CLIMode: "tui",
@@ -1179,8 +1182,10 @@ func TestCLITelemetryConsentDefaultsYesAndPromptsOnlyOnce(t *testing.T) {
 	if got != want || starts != 1 {
 		t.Fatalf("first start = %p, calls=%d; want %p, 1", got, starts, want)
 	}
-	if !strings.Contains(out.String(), "crash.reasonix.io") || !strings.Contains(out.String(), "[Y/n]:") || !strings.Contains(out.String(), "reasonix config telemetry off") {
-		t.Fatalf("consent prompt is incomplete: %q", out.String())
+	// tl2262: the notice must describe the configured endpoint, never the
+	// retired upstream domain.
+	if strings.Contains(out.String(), "crash.reasonix.io") || !strings.Contains(out.String(), "[Y/n]:") || !strings.Contains(out.String(), "reasonix config telemetry off") {
+		t.Fatalf("consent prompt is incomplete or names the dead upstream domain: %q", out.String())
 	}
 	if errOut.Len() != 0 {
 		t.Fatalf("unexpected consent stderr: %q", errOut.String())
@@ -1221,6 +1226,8 @@ func TestCLITelemetryConsentNoDisablesAndCleansPending(t *testing.T) {
 	}
 
 	cfg := config.Default()
+	// tl2262: prompt-path coverage requires a configured endpoint.
+	cfg.Telemetry.CrashReportEndpoint = "https://collect.example.test"
 	var out, errOut bytes.Buffer
 	if got := startCLITelemetryWithIO(cfg, telemetry.Options{
 		Version: "v1.20.0", Interactive: true, CLIMode: "tui",
@@ -1260,6 +1267,8 @@ func TestCLITelemetryConsentSaveFailureDoesNotUpload(t *testing.T) {
 	}
 
 	cfg := config.Default()
+	// tl2262: prompt-path coverage requires a configured endpoint.
+	cfg.Telemetry.CrashReportEndpoint = "https://collect.example.test"
 	var out, errOut bytes.Buffer
 	if got := startCLITelemetryWithIO(cfg, telemetry.Options{
 		Version: "v1.20.0", Interactive: true, CLIMode: "tui",
@@ -1397,14 +1406,64 @@ func TestCLITelemetryConsentPromptIsLocalized(t *testing.T) {
 	for _, lang := range []string{"en", "zh", "zh-TW"} {
 		i18n.DetectLanguage(lang)
 		var out bytes.Buffer
-		startCLITelemetryWithIO(config.Default(), telemetry.Options{
+		cfg := config.Default()
+		// tl2262: the prompt only runs with a configured endpoint, and the
+		// notice must describe that endpoint — never the retired upstream
+		// domain.
+		cfg.Telemetry.CrashReportEndpoint = "https://collect.example.test"
+		startCLITelemetryWithIO(cfg, telemetry.Options{
 			Version: "v1.20.0", Interactive: true, CLIMode: "tui",
 		}, strings.NewReader("\n"), &out, io.Discard)
-		for _, required := range []string{"crash.reasonix.io", "reasonix config telemetry off", "[Y/n]:"} {
+		if strings.Contains(out.String(), "crash.reasonix.io") {
+			t.Fatalf("%s consent prompt names the retired upstream domain: %q", lang, out.String())
+		}
+		for _, required := range []string{"reasonix config telemetry off", "[Y/n]:"} {
 			if !strings.Contains(out.String(), required) {
 				t.Fatalf("%s consent prompt missing %q: %q", lang, required, out.String())
 			}
 		}
+	}
+}
+
+// TestCLITelemetryConsentSkippedWithoutEndpoint pins the tl2262 gate: with the
+// default (empty) crash_report_endpoint the CLI must not ask permission to
+// upload to a dead domain — no prompt, no reporter, no output.
+func TestCLITelemetryConsentSkippedWithoutEndpoint(t *testing.T) {
+	isolateCLIConfigHome(t)
+	clearCLITelemetryPolicyEnv(t)
+	previousSave := persistCLITelemetryConsent
+	previousStart := startCLITelemetryReporter
+	t.Cleanup(func() {
+		persistCLITelemetryConsent = previousSave
+		startCLITelemetryReporter = previousStart
+	})
+	persistCalls := 0
+	persistCLITelemetryConsent = func(string) error {
+		persistCalls++
+		return nil
+	}
+	startCalls := 0
+	startCLITelemetryReporter = func(telemetry.Options) *telemetry.Reporter {
+		startCalls++
+		return &telemetry.Reporter{}
+	}
+
+	cfg := config.Default()
+	if cfg.CrashReportEndpoint() != "" {
+		t.Fatalf("precondition: default config carries endpoint %q", cfg.CrashReportEndpoint())
+	}
+	var out, errOut bytes.Buffer
+	if got := startCLITelemetryWithIO(cfg, telemetry.Options{
+		Version: "v1.20.0", Interactive: true, CLIMode: "tui",
+	}, strings.NewReader("\n"), &out, &errOut); got != nil {
+		t.Fatalf("endpoint-less telemetry returned reporter %p", got)
+	}
+	if out.Len() != 0 || errOut.Len() != 0 || persistCalls != 0 || startCalls != 0 {
+		t.Fatalf("endpoint-less telemetry leaked activity: out=%q err=%q persist=%d start=%d",
+			out.String(), errOut.String(), persistCalls, startCalls)
+	}
+	if cfg.CLITelemetryConfigured() {
+		t.Fatal("endpoint-less run must not record a consent decision")
 	}
 }
 

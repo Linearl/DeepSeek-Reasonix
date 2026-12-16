@@ -2790,6 +2790,20 @@ func startCLITelemetryWithIO(cfg *config.Config, opts telemetry.Options, in io.R
 	opts.HomeDir = config.ReasonixHomeDir()
 	opts.Proxy = cfg.NetworkProxySpec()
 	opts.Language = cfg.Language
+	// tl2262: the collection base comes from the config. Empty (the default —
+	// the upstream crash.reasonix.io endpoint is NXDOMAIN) means nothing can
+	// ever ship, so the consent flow never runs (asking permission to upload
+	// to nowhere is noise) and Start refuses to build a reporter.
+	opts.Endpoint = cfg.CrashReportEndpoint()
+	if opts.Endpoint == "" {
+		if cfg.CLITelemetryConfigured() {
+			// An explicit consent exists but the collection base is gone:
+			// stay down and drop unshippable pending counters (Start would do
+			// the same; this keeps the CLI silent about it).
+			return startCLITelemetryReporter(opts)
+		}
+		return nil
+	}
 
 	if cfg.CLITelemetryConfigured() || !telemetry.Enabled(opts.Mode, opts.Version, opts.Interactive) {
 		return startCLITelemetryReporter(opts)
