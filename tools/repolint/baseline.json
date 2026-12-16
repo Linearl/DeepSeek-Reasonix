@@ -5,9 +5,9 @@
     "complexity": 2768,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22028,
-    "file-size": 188667,
-    "function-size": 19547,
+    "essay": 22114,
+    "file-size": 188767,
+    "function-size": 19570,
     "layering": 2,
     "marker": 0,
     "narrative": 187,
@@ -594,7 +594,7 @@
       "file-size": 67
     },
     "desktop/frontend/src/lib/transcriptKernel.ts": {
-      "file-size": 487
+      "file-size": 564
     },
     "desktop/frontend/src/lib/transcriptRows.ts": {
       "file-size": 269
@@ -2490,6 +2490,12 @@
     "internal/agent/channel_tools.go": {
       "essay": 2
     },
+    "internal/agent/channel_tools_merged.go": {
+      "essay": 13
+    },
+    "internal/agent/channel_tools_merged_test.go": {
+      "essay": 7
+    },
     "internal/agent/collab_hop_limit_tl1697_test.go": {
       "essay": 2
     },
@@ -3742,6 +3748,12 @@
     "internal/agent/session_manage_tools.go": {
       "essay": 2
     },
+    "internal/agent/session_manage_tools_merged.go": {
+      "essay": 24
+    },
+    "internal/agent/session_manage_tools_merged_test.go": {
+      "essay": 5
+    },
     "internal/agent/session_meta_reconcile.go": {
       "essay": 9
     },
@@ -4239,9 +4251,9 @@
     },
     "internal/boot/boot.go": {
       "complexity": 350,
-      "essay": 327,
-      "file-size": 3794,
-      "function-size": 2873,
+      "essay": 343,
+      "file-size": 3817,
+      "function-size": 2896,
       "narrative": 4
     },
     "internal/boot/boot_safe_mode_test.go": {
@@ -4423,6 +4435,9 @@
     },
     "internal/capability/catalog.go": {
       "essay": 7
+    },
+    "internal/capability/catalog_tl2178_test.go": {
+      "essay": 11
     },
     "internal/capability/directory.go": {
       "essay": 1,
@@ -5830,6 +5845,9 @@
     "internal/localopen/localopen.go": {
       "essay": 5
     },
+    "internal/lsp/tool_merged_test.go": {
+      "essay": 6
+    },
     "internal/memory/auto_recall.go": {
       "essay": 2
     },
@@ -7091,6 +7109,9 @@
     },
     "internal/tool/safety.go": {
       "essay": 21
+    },
+    "internal/tool/sessiontool/title_tl2178_test.go": {
+      "essay": 4
     },
     "internal/tool/shell_execution.go": {
       "essay": 2
