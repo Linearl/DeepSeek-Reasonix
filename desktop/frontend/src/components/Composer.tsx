@@ -338,6 +338,19 @@ const VIDEO_ATTACHMENT_MAX_BYTES = 50 * 1024 * 1024;
 // 与音频同口径：>4MiB 软提醒不阻断——视频内嵌随请求走，同阈值提示。
 const VIDEO_SOFT_REMIND_BYTES = 4 * 1024 * 1024;
 
+// tl2277：图片附件单件 50MiB 预算闸（与 audio/video 的 50MiB 同口径；后端
+// control.imageAttachmentLimit 同源——provider.MaxImageAttachmentBytes=50<<20）。
+// File 对象入口（粘贴/拖拽/文件选择）在 base64 编码前用 file.size 预检拒收，
+// 原生剪贴板与 OS 路径拖拽没有 File.size，靠后端闸拒收后按错误文本分类提示。
+const IMAGE_ATTACHMENT_MAX_BYTES = 50 * 1024 * 1024;
+// 后端拒收错误的固定分类锚（control.ErrImageAttachmentTooLarge 的 Error()
+// 文本，随桌面桥原样上抛）；改动须与 internal/control/attachments.go 同笔。
+const IMAGE_TOO_LARGE_ERROR_MARKER = "50 MB inline limit";
+
+function isImageTooLargeError(error: unknown): boolean {
+  return String(error ?? "").includes(IMAGE_TOO_LARGE_ERROR_MARKER);
+}
+
 function videoAttachmentExt(name: string): string {
   const dot = name.lastIndexOf(".");
   const ext = dot >= 0 ? name.slice(dot + 1).toLowerCase() : "";
@@ -1208,7 +1221,9 @@ export function Composer({
       }
     } catch (error) {
       console.warn("[composer] failed to attach screenshot", error);
-      showToast(t("composer.screenshotFailed"), "warn");
+      // tl2277：截图确认链与粘贴链同闸，后端拒收（50MiB+）按错误文本分类。
+      if (isImageTooLargeError(error)) showToast(t("composer.imageTooLarge"), "warn");
+      else showToast(t("composer.screenshotFailed"), "warn");
     } finally {
       updatePendingPasteForDraft(sourceDraftKey, -1);
       setScreenshotOverlayOpen(false);
@@ -3810,6 +3825,12 @@ export function Composer({
     const images = files.filter((f) => f.type.startsWith("image/"));
     if (images.length === 0) return;
     for (const file of images) {
+      // tl2277：File 对象入口在 base64 编码前预检（与 audio/video 同构）——
+      // 超 50MiB 直接拒收并给诚实提示，不落盘不进草稿。
+      if (file.size > IMAGE_ATTACHMENT_MAX_BYTES) {
+        showToast(t("composer.imageTooLarge"), "warn");
+        continue;
+      }
       updatePendingPasteForDraft(sourceDraftKey, 1);
       try {
         const key = await fileDedupKey(file);
@@ -3820,7 +3841,10 @@ export function Composer({
         addAttachmentToDraft(sourceDraftKey, { path, previewUrl, displayName: file.name }, key);
       } catch (error) {
         console.warn("[composer] failed to attach pasted image", error);
-        showToast(t("composer.attachImageFailed"), "warn");
+        // tl2277：后端闸兜底拒收（预检与后端闸之间的窗口）按错误文本分类，
+        // 给出与预检一致的诚实提示而非笼统「图片粘贴失败」。
+        if (isImageTooLargeError(error)) showToast(t("composer.imageTooLarge"), "warn");
+        else showToast(t("composer.attachImageFailed"), "warn");
         // non-fatal: a failed image attach must not block normal text input
       } finally {
         updatePendingPasteForDraft(sourceDraftKey, -1);
@@ -3976,7 +4000,12 @@ export function Composer({
       addAttachmentToDraft(sourceDraftKey, { path, previewUrl }, key);
     } catch (error) {
       console.warn("[composer] failed to read native clipboard image", error);
-      if (notifyOnError) showToast(t("composer.pasteImageFailed"), "warn");
+      // tl2277：原生剪贴板图片没有 File.size 预检，后端闸拒收（如 50MiB+ 巨图）
+      // 按错误文本分类，给出诚实提示而非笼统「未能读取剪贴簿图片」。
+      if (notifyOnError) {
+        if (isImageTooLargeError(error)) showToast(t("composer.imageTooLarge"), "warn");
+        else showToast(t("composer.pasteImageFailed"), "warn");
+      }
     } finally {
       updatePendingPasteForDraft(sourceDraftKey, -1);
     }
@@ -4001,9 +4030,12 @@ export function Composer({
         } else {
           addAttachmentToDraft(sourceDraftKey, { path: item.path, previewUrl: item.previewUrl, displayName: baseName(path) }, key);
         }
-      } catch {
-        console.warn("[composer] failed to attach dropped file");
-        showToast(t("composer.attachDropFailed"), "warn");
+      } catch (error) {
+        console.warn("[composer] failed to attach dropped file", error);
+        // tl2277：OS 路径拖拽的图片被闸拒收（AttachDropped 不再静默降级）时
+        // 按错误文本分类，给出诚实提示而非笼统「拖放文件附加失败」。
+        if (isImageTooLargeError(error)) showToast(t("composer.imageTooLarge"), "warn");
+        else showToast(t("composer.attachDropFailed"), "warn");
         // non-fatal: a failed drop attach must not block normal text input
       } finally {
         updatePendingPasteForDraft(sourceDraftKey, -1);

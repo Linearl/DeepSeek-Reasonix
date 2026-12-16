@@ -1350,6 +1350,7 @@ export const zh: Record<DictKey, string> = {
   "imageAnnotation.loadFailed": "图片加载失败，无法标注",
   "imageAnnotation.attachFailed": "标注图片保存失败",
   "composer.attachImageFailed": "图片粘贴失败",
+  "composer.imageTooLarge": "图片超过 50 MB 内嵌上限，请压缩后再试",
   "composer.attachAudioFailed": "音频附件添加失败",
   "composer.audioTooLarge": "音频文件超过 50 MB 内嵌上限",
   "composer.audioLargeHint": "音频文件较大（>4 MB）：音频随请求内嵌传输，可能拖慢响应",
