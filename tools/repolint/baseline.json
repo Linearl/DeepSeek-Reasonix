@@ -5,8 +5,8 @@
     "complexity": 2768,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22108,
-    "file-size": 189071,
+    "essay": 22112,
+    "file-size": 189081,
     "function-size": 19570,
     "layering": 2,
     "marker": 0,
@@ -240,8 +240,8 @@
       "function-size": 13
     },
     "desktop/binds_workspace.go": {
-      "essay": 34,
-      "file-size": 2366,
+      "essay": 38,
+      "file-size": 2376,
       "function-size": 19
     },
     "desktop/builtin_roots.go": {
