@@ -48556,6 +48556,101 @@ button.statusbar__mcp:focus-visible {
   color: var(--fg);
   text-align: right;
 }
+/* tl2281 — 统计子卡片条形↔饼状图切换（子卡片右上角小型图标钮）。
+   头行 flex 两端对齐：标题左、切换钮右=「右上角」位。 */
+.tlpanel__dist-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tlpanel__chart-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 6px);
+  background: transparent;
+  color: var(--fg-dim);
+  cursor: pointer;
+  padding: 0;
+}
+.tlpanel__chart-toggle:hover {
+  color: var(--fg);
+  border-color: var(--fg-dim);
+}
+/* 饼形态：conic-gradient 盘面 + 图例（色槽/标签/计数）。盘面色槽全走主题
+   token 的 color-mix（原色 + 60% 混 surface 两轮共 8 槽）——深浅主题自适应，
+   裸色值零新增（color-ratchet / class-contract 门契约）。槽序与
+   tasklistPieChart.TASKLIST_PIE_PALETTE_SIZE=8 一一对应，改槽数须两处同步。 */
+.tlpanel__pie {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.tlpanel__pie-disc {
+  width: 108px;
+  height: 108px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  --tl-pie-1: var(--accent);
+  --tl-pie-2: var(--ok);
+  --tl-pie-3: var(--warn);
+  --tl-pie-4: var(--err);
+  --tl-pie-5: color-mix(in srgb, var(--accent) 60%, var(--surface));
+  --tl-pie-6: color-mix(in srgb, var(--ok) 60%, var(--surface));
+  --tl-pie-7: color-mix(in srgb, var(--warn) 60%, var(--surface));
+  --tl-pie-8: color-mix(in srgb, var(--err) 60%, var(--surface));
+}
+.tlpanel__pie-disc--empty {
+  background: var(--surface);
+}
+.tlpanel__pie-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tlpanel__pie-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: var(--fg-dim);
+  min-width: 0;
+}
+.tlpanel__pie-swatch {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 auto;
+  border-radius: 3px;
+}
+.tlpanel__pie-legend-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.tlpanel__pie-legend-count {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  color: var(--fg);
+}
+/* tl2281 — 任务列表 tab 命中计数（筛选命中/全库总数）：样式对齐协作中心
+   信件页 tl2231 双数字形态（collab-inbox-panel__count 同款弱色小字）。 */
+.tlpanel__tab-count {
+  font-size: var(--text-xs);
+  color: var(--fg-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .tlpanel__filters {
   display: flex;
   flex-wrap: wrap;

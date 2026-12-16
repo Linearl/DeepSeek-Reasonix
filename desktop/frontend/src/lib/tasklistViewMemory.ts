@@ -108,3 +108,69 @@ export function clearTasklistView(root: string): void {
     // 存储不可用时静默忽略。
   }
 }
+
+// ── tl2281 — 统计子卡片图表形态（bar|pie）跨会话记忆 ─────────────────
+// 全局单键：图表形态是显示偏好，与数据作用域（tab/排序的 per-scope 语义）
+// 无关——随作用域切换会让「全局开饼图、项目内变条形」无意义跳变（决策
+// 待裁见交付报告；同命名空间同后端，不构成第二真相源）。
+
+export const TASKLIST_CHART_MODES_STORAGE_KEY = "reasonix.tasklist.chartmodes";
+
+export type TasklistChartCard = "status" | "domain" | "prio";
+export type TasklistChartMode = "bar" | "pie";
+
+export interface TasklistChartModes {
+  status: TasklistChartMode;
+  domain: TasklistChartMode;
+  prio: TasklistChartMode;
+}
+
+export const DEFAULT_TASKLIST_CHART_MODES: TasklistChartModes = {
+  status: "bar",
+  domain: "bar",
+  prio: "bar",
+};
+
+const CHART_CARD_VALUES: readonly TasklistChartCard[] = ["status", "domain", "prio"];
+const CHART_MODE_VALUES: readonly TasklistChartMode[] = ["bar", "pie"];
+
+/** 白名单归一化：脏 JSON 逐卡回落 bar（缺字段/非法值一律默认形态）。 */
+export function normalizeTasklistChartModes(raw: unknown): TasklistChartModes {
+  const next: TasklistChartModes = { ...DEFAULT_TASKLIST_CHART_MODES };
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return next;
+  const src = raw as Record<string, unknown>;
+  for (const card of CHART_CARD_VALUES) {
+    if (CHART_MODE_VALUES.includes(src[card] as TasklistChartMode)) next[card] = src[card] as TasklistChartMode;
+  }
+  return next;
+}
+
+function isDefaultChartModes(modes: TasklistChartModes): boolean {
+  return CHART_CARD_VALUES.every((card) => modes[card] === DEFAULT_TASKLIST_CHART_MODES[card]);
+}
+
+/** 现读图表形态记忆（SSOT 直读 storage；无记录或损坏值回落全 bar）。 */
+export function readTasklistChartModes(): TasklistChartModes {
+  if (typeof window === "undefined") return { ...DEFAULT_TASKLIST_CHART_MODES };
+  try {
+    const raw = window.localStorage.getItem(TASKLIST_CHART_MODES_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_TASKLIST_CHART_MODES };
+    return normalizeTasklistChartModes(JSON.parse(raw));
+  } catch {
+    return { ...DEFAULT_TASKLIST_CHART_MODES };
+  }
+}
+
+/** 写入图表形态记忆；整体等于默认值时直接清 key，避免残留垃圾（同视图态约定）。 */
+export function writeTasklistChartModes(modes: TasklistChartModes): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (isDefaultChartModes(modes)) {
+      window.localStorage.removeItem(TASKLIST_CHART_MODES_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(TASKLIST_CHART_MODES_STORAGE_KEY, JSON.stringify(modes));
+    }
+  } catch {
+    // 存储失败（私密模式/配额满）仅损失跨开合记忆，不阻塞当次会话形态。
+  }
+}

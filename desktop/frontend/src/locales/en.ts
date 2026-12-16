@@ -3084,6 +3084,11 @@ export const en = {
   "tasklist.overview.prioDist": "Open tasks by priority",
   "tasklist.overview.unlabeled": "(unlabeled)",
   "tasklist.overview.emptyOpen": "No open tasks right now.",
+  // tl2281 — per-card bar/pie chart toggle + list tab hit count (tl2231-style
+  // paired numbers: filtered hits / whole-database total).
+  "tasklist.chart.toPie": "Switch to pie chart",
+  "tasklist.chart.toBar": "Switch to bar chart",
+  "tasklist.list.countHint": "Task count: filtered / whole-database total",
   // tl1810 — priority label hover definitions (draft 20261125; single source
   // for the panel tooltip, keyed off prio_mark legality = tl.py _norm_prio).
   "tasklist.prio.p0": "Blocker: handle immediately",
