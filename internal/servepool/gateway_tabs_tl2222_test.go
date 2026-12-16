@@ -82,6 +82,7 @@ type fakeTabBridgeTL2222 struct {
 	actionResp TabBridgeResponse
 	actionTab  string
 	actionName string
+	actionDev  string
 	actionBody []byte
 	subs       int
 	eventCh    chan []byte
@@ -99,10 +100,11 @@ func (f *fakeTabBridgeTL2222) OpenTab(req TabOpenRequest) TabBridgeResponse {
 	return f.openResp
 }
 
-func (f *fakeTabBridgeTL2222) TabAction(tabID, action string, body []byte) TabBridgeResponse {
+func (f *fakeTabBridgeTL2222) TabAction(tabID, action, deviceID string, body []byte) TabBridgeResponse {
 	f.mu.Lock()
 	f.actionTab = tabID
 	f.actionName = action
+	f.actionDev = deviceID
 	f.actionBody = body
 	f.mu.Unlock()
 	return f.actionResp
@@ -131,6 +133,10 @@ func TestTabsEndpointsAuthTL2222(t *testing.T) {
 		{http.MethodGet, "/tabs/events"},
 		{http.MethodPost, "/tabs/tab-1/close"},
 		{http.MethodPost, "/tabs/tab-1/cancel"},
+		// tl2222p3 stage-3 actions sit behind the same bearer check.
+		{http.MethodPost, "/tabs/tab-1/approve"},
+		{http.MethodPost, "/tabs/tab-1/deny"},
+		{http.MethodPost, "/tabs/tab-1/answer"},
 	}
 	for _, rt := range routes {
 		req, err := http.NewRequest(rt.method, ts.URL+rt.path, strings.NewReader("{}"))
@@ -250,6 +256,28 @@ func TestTabsActionSkeletonTL2222(t *testing.T) {
 	resp, body = tabsAuthedTL2222(t, http.MethodPost, ts.URL+"/tabs/tab-1/close", "", nil)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "closed") {
 		t.Fatalf("close success = %d (%s), want 200 closed", resp.StatusCode, body)
+	}
+}
+
+// TestTabsActionForwardsDeviceHeaderTL2222p3 (tl2222p3): the action skeleton
+// forwards the transport device identity to the bridge — the pass-through
+// audit trail (tl2081-style trace) attributes the decision to the calling
+// device, and the identity rides the header, never the client-controlled
+// body. A spoofed body deviceId must not win.
+func TestTabsActionForwardsDeviceHeaderTL2222p3(t *testing.T) {
+	bridge := &fakeTabBridgeTL2222{}
+	_, ts := newTabsTestGatewayTL2222(t, bridge)
+	resp, body := tabsAuthedTL2222(t, http.MethodPost, ts.URL+"/tabs/tab-1/approve",
+		`{"requestId":"7","deviceId":"spoofed"}`,
+		map[string]string{"X-Reasonix-Device-Id": "dev-11"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("approve passthrough = %d (%s), want 200", resp.StatusCode, body)
+	}
+	if bridge.actionTab != "tab-1" || bridge.actionName != "approve" || bridge.actionDev != "dev-11" {
+		t.Fatalf("bridge saw tab=%q action=%q dev=%q, want tab-1/approve/dev-11", bridge.actionTab, bridge.actionName, bridge.actionDev)
+	}
+	if strings.Contains(string(bridge.actionBody), "spoofed") == false {
+		t.Fatal("body should reach the bridge untouched (the bridge owns parsing)")
 	}
 }
 
