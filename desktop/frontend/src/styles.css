@@ -347,7 +347,8 @@
    * 归并映射：80/100/120/130/140/150/160ms→fast；180/200ms→normal；280/300ms→slow。
    * --dur-slower=420ms 为大覆盖层淡出专档（非 hover 档，保留）。
    * 主题可覆盖档值（见 graphite 段），档位名全局唯一。
-   * The global prefers-reduced-motion block at EOF collapses
+   * The global prefers-reduced-motion reset (universal block in the
+   * native-feel section; asserted by check-motion-ci-contract.mjs) collapses
    * every animation to ~0ms and removes transitions, so these tokens are safe
    * to reuse freely without per-rule reduce overrides. */
   --dur-fast: 120ms; /* hover 反馈快档：color/border hovers, tooltips, 小钮位移 */

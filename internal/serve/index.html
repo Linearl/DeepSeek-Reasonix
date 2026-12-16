@@ -409,6 +409,13 @@ input,textarea{font:inherit;color:inherit}
 .dialog-btn{height:30px;padding:0 12px;border:1px solid var(--border);border-radius:6px;background:var(--bg-2);color:var(--fg-2);font-size:12px}
 .dialog-btn:hover{border-color:var(--border-strong);color:var(--fg)}
 .dialog-btn--danger{background:var(--danger-soft);border-color:transparent;color:var(--danger)}
+/* tl2273: global reduced-motion fallback, same shape as the desktop frontend
+   reset (styles.css): animations squash to visual zero (0.01ms, not 0 — keeps
+   fill-mode: forwards end states), transitions are removed outright (a
+   near-zero transition still starts from the old value and lags same-frame
+   geometry reads), smooth scrolling is off. Scoped to the media query, so
+   with the OS preference off nothing changes. */
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition:none !important;scroll-behavior:auto !important}}
 </style>
 </head>
 <body>

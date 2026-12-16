@@ -193,6 +193,18 @@ if (!globalReducedMotion[1].includes("transition: none !important")) {
 if (/transition-duration/.test(globalReducedMotion[1])) {
   throw new Error("motion-ci-contract: the global reduced-motion reset must not shorten transitions (same-frame geometry reads would lag)");
 }
+// tl2273: the animation half of the reset is load-bearing too. 0.01ms (not 0)
+// is deliberate — fill-mode: forwards end states survive the squash, so
+// elements that animate to a final resting state still land on it.
+if (!globalReducedMotion[1].includes("animation-duration: 0.01ms !important")) {
+  throw new Error("motion-ci-contract: the global reduced-motion reset must squash animation-duration to 0.01ms !important (visual zero; keep 0.01ms so fill-mode: forwards end states survive)");
+}
+if (!globalReducedMotion[1].includes("animation-iteration-count: 1 !important")) {
+  throw new Error("motion-ci-contract: the global reduced-motion reset must cap animation-iteration-count to 1 !important (a squashed infinite animation would still loop)");
+}
+if (!globalReducedMotion[1].includes("scroll-behavior: auto !important")) {
+  throw new Error("motion-ci-contract: the global reduced-motion reset must force scroll-behavior: auto !important (no smooth scrolling under reduced motion)");
+}
 
 if (!ciUnitScripts.includes("test:motion") || !ciUnitScripts.includes("test:transcript")) {
   throw new Error("motion-ci-contract: Linux CI must include all dedicated motion and transcript suites");
