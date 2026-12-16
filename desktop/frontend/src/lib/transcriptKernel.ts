@@ -993,11 +993,13 @@ export class TranscriptKernel {
         this.trace?.recordAtBottomFlip({
           source: "kernel.bottom-park-guard",
           generation: this.generationValue,
-          geometry: {
-            scrollTop: viewport.scrollTop,
-            scrollHeight: viewport.scrollHeight,
-            clientHeight: viewport.clientHeight,
-          },
+          geometry: viewport.scrollHeight !== undefined
+            ? {
+              scrollTop: viewport.scrollTop,
+              scrollHeight: viewport.scrollHeight,
+              clientHeight: viewport.clientHeight,
+            }
+            : null,
           prevIntent: this.intentValue,
           nextIntent: this.intentValue,
           prevAtBottom: this.atBottomValue,
