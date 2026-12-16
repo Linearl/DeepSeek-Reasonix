@@ -1,17 +1,17 @@
 {
   "limits": {
-    "banner": 191,
+    "banner": 193,
     "commented-code": 5,
     "complexity": 2765,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 21925,
+    "essay": 21974,
     "file-size": 188424,
     "function-size": 19539,
     "layering": 2,
     "marker": 0,
-    "narrative": 185,
-    "struct-state": 233,
+    "narrative": 187,
+    "struct-state": 234,
     "test-file-size": 59941
   },
   "files": {
@@ -75,8 +75,8 @@
       "essay": 1
     },
     "desktop/app.go": {
-      "essay": 72,
-      "struct-state": 1
+      "essay": 74,
+      "struct-state": 2
     },
     "desktop/app_binding_snapshot.go": {
       "essay": 24
@@ -621,6 +621,14 @@
     "desktop/gateway_tabs_bridge_tl2265_test.go": {
       "essay": 3
     },
+    "desktop/gateway_tabs_prompt.go": {
+      "banner": 2,
+      "essay": 17,
+      "narrative": 1
+    },
+    "desktop/gateway_tabs_prompt_tl2222p3_test.go": {
+      "essay": 6
+    },
     "desktop/guard_packaging_test.go": {
       "essay": 2
     },
@@ -789,6 +797,12 @@
     },
     "desktop/internal/desktop/collab/collab_view_app.go": {
       "essay": 9
+    },
+    "desktop/internal/desktop/collab/gateway_passthrough_mail.go": {
+      "essay": 8
+    },
+    "desktop/internal/desktop/collab/gateway_passthrough_mail_test.go": {
+      "essay": 6
     },
     "desktop/internal/desktop/devtools/cdp_debug_port.go": {
       "essay": 34
@@ -5072,6 +5086,9 @@
     "internal/control/finishing_heal_test.go": {
       "essay": 13
     },
+    "internal/control/gateway_passthrough_tl2222p3_test.go": {
+      "essay": 3
+    },
     "internal/control/goal.go": {
       "complexity": 25,
       "essay": 13,
@@ -6465,8 +6482,8 @@
       "essay": 10
     },
     "internal/servepool/gateway_tabs.go": {
-      "essay": 28,
-      "narrative": 1
+      "essay": 35,
+      "narrative": 2
     },
     "internal/servepool/gateway_tabs_tl2222_test.go": {
       "essay": 5
