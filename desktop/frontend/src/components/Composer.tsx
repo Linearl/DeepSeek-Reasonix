@@ -15,7 +15,7 @@ import { pendingFollowups, confirmFollowup, followupNotSubmitted, followupSessio
 import { useAppNavigationStore } from "../store/appNavigation";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, ClipboardEvent, DragEvent, KeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
-import { ArrowUp, ChevronsDown, ChevronsUp, Columns2, Brain, Check, Clock, CornerDownRight, Crop, Eye, FileText, Folder, Lightbulb, List, MessageSquare, Plus, RefreshCw, Search, Shield, ShieldAlert, ShieldCheck, Smile, Square, Target, Trash2, Wand2, X, Zap } from "lucide-react";
+import { ArrowUp, ChevronsDown, ChevronsUp, Columns2, Brain, Check, Clock, CornerDownRight, Crop, Eye, FileText, Folder, Lightbulb, List, MessageSquare, Plus, RefreshCw, Search, Shield, ShieldAlert, ShieldCheck, Smile, Square, Target, Trash2, Users, Wand2, X, Zap } from "lucide-react";
 import { useSessionExperience } from "../lib/sessionExperience";
 import { useWorkProcessFoldAggregate } from "../lib/workProcessFoldState";
 // tl1508b 修①：状态行折叠/展开持久化偏好（localStorage 单键，跨刷新/重开保持）。
@@ -82,7 +82,11 @@ import { composerReservedHeight, resolveComposerContentSizing } from "../lib/com
 import { useToast } from "../lib/toast";
 import { readStatusLabel, turnPhaseStatusLabel } from "../lib/readStatus";
 import { turnTallyLabel } from "../lib/turnToolTally";
-import { type CollaborationMode, type CommandInfo, type ComposerInsertRequest, type ContextInfo, type DirEntry, type EffortInfo, type GoalRuntime, type HistoryMessage, type Mode, type PromptHistoryEntry, type QualityFloor, type SessionMeta, type SessionReference, type SlashArgItem, type SlashArgsResult, type ToolApprovalMode, type BalanceInfo, type WireReadStatus } from "../lib/types";
+import { type CollaborationMode, type CommandInfo, type ComposerInsertRequest, type ContextInfo, type DirEntry, type EffortInfo, type GoalRuntime, type HistoryMessage, type Mode, type PromptHistoryEntry, type QualityFloor, type SessionMeta, type SessionPointer, type SessionReference, type SlashArgItem, type SlashArgsResult, type ToolApprovalMode, type BalanceInfo, type WireReadStatus } from "../lib/types";
+// tl2173: @ sessions: reuses the contact-name cache (15s TTL) so picking a
+// session never issues a second directory request, and falls back to short
+// contact ids for same-name disambiguation.
+import { rememberCollabContactNames, shortContactId } from "../lib/collabContactNames";
 import { ComposerPinnedFilesShelf } from "./ComposerPinnedFilesShelf";
 import {
   formatWorkspaceReference,
@@ -205,6 +209,7 @@ type ComposerDraft = {
   pastedBlocks: PastedBlock[];
   openPastedLabels: string[];
   sessionRefs: SessionReference[];
+  sessionPointers: SessionPointer[];
   selectedTextRefs: SelectedTextReference[];
   attachmentDedupKeys: Record<string, AttachmentDedupKey>;
   nextPasteId: number;
@@ -423,6 +428,7 @@ function emptyComposerDraft(): ComposerDraft {
     pastedBlocks: [],
     openPastedLabels: [],
     sessionRefs: [],
+    sessionPointers: [],
     selectedTextRefs: [],
     attachmentDedupKeys: {},
     nextPasteId: 1,
@@ -445,6 +451,7 @@ function cloneComposerDraft(draft: ComposerDraft): ComposerDraft {
     pastedBlocks: [...draft.pastedBlocks],
     openPastedLabels: [...draft.openPastedLabels],
     sessionRefs: [...draft.sessionRefs],
+    sessionPointers: [...draft.sessionPointers],
     selectedTextRefs: draft.selectedTextRefs.map((reference) => ({ ...reference })),
     attachmentDedupKeys: { ...draft.attachmentDedupKeys },
     nextPasteId: draft.nextPasteId,
@@ -657,6 +664,37 @@ async function buildSessionContext(refs: SessionReference[], t: Translator): Pro
   }
   context += `${t("composer.sessionContextFooter")}\n`;
   return context;
+}
+
+// --- sessions: pointer-only references (tl2173) ---
+// Send-side serialization for "@ sessions:" picks. Unlike past:chats (which
+// reads transcripts through PreviewSession) this layer NEVER touches session
+// content: it formats a self-describing pointer line (title + contact_id +
+// topic_id + a session_hub tail hint) so the model locates and reads the
+// session itself. Pure and synchronous — no bridge calls by design; the
+// red-line test asserts app.PreviewSession stays at zero calls on this path.
+export const SESSION_POINTERS_MENU_ITEM = "sessions:";
+
+// One pointer line. A pointer without contact_id is an invalid reference
+// (red-line ②): it cannot be resolved by session_hub, so it renders nothing.
+export function formatSessionPointerEntryLine(pointer: SessionPointer, t: Translator): string | null {
+  const contactId = (pointer.contactId ?? "").trim();
+  if (!contactId) return null;
+  const topicId = (pointer.topicId ?? "").trim();
+  const title = pointer.title || shortContactId(contactId);
+  return topicId
+    ? t("composer.sessionPointerEntry", { title, contactId, topicId })
+    : t("composer.sessionPointerEntryNoTopic", { title, contactId });
+}
+
+// All pointers joined one per line; empty when none of them is valid.
+export function formatSessionPointersContext(pointers: SessionPointer[], t: Translator): string {
+  const lines: string[] = [];
+  for (const pointer of pointers) {
+    const line = formatSessionPointerEntryLine(pointer, t);
+    if (line) lines.push(line);
+  }
+  return lines.join("\n");
 }
 
 export function Composer({
@@ -1327,6 +1365,14 @@ export function Composer({
   const [pastChats, setPastChats] = useState<SessionMeta[]>([]);
   const [pastChatQuery, setPastChatQuery] = useState("");
   const [sessionRefs, setSessionRefs] = useState<SessionReference[]>([]);
+  // tl2173: @ sessions: sub-panel + attached pointer chips. No inline token
+  // flow (user decision ②: menu-only), so unlike past:chats there is no
+  // directSessionPointers state — the panel only opens from the @ menu.
+  const [showSessionPointers, setShowSessionPointers] = useState(false);
+  const [sessionPointers, setSessionPointers] = useState<SessionPointer[]>([]);
+  const [sessionPointerQuery, setSessionPointerQuery] = useState("");
+  const [sessionPointerRows, setSessionPointerRows] = useState<SessionPointer[]>([]);
+  const [loadingSessionPointers, setLoadingSessionPointers] = useState(false);
   const [selectedTextRefs, setSelectedTextRefs] = useState<SelectedTextReference[]>([]);
   const [pendingGuidance, setPendingGuidance] = useState<PendingGuidance[]>([]);
   const [guidanceExpanded, setGuidanceExpanded] = useState(false);
@@ -1430,6 +1476,8 @@ export function Composer({
   const wasRunningByDraftRef = useRef<Record<string, boolean>>({ [draftKey]: running });
   const pastChatSearchComposingRef = useRef(false);
   const pastChatSearchLastCompositionEndAt = useRef(0);
+  const sessionPointerSearchComposingRef = useRef(false);
+  const sessionPointerSearchLastCompositionEndAt = useRef(0);
   const lastSelectionRef = useRef({ start: 0, end: 0 });
   const consumedInsertIdByDraftRef = useRef<Record<string, number>>({});
   const consumedSelectedTextIdByDraftRef = useRef<Record<string, number>>({});
@@ -1485,6 +1533,7 @@ export function Composer({
   const workspaceRefsRef = useRef(workspaceRefs);
   const openPastedLabelsRef = useRef(openPastedLabels);
   const sessionRefsRef = useRef(sessionRefs);
+  const sessionPointersRef = useRef(sessionPointers);
   const selectedTextRefsRef = useRef(selectedTextRefs);
   // Plain-textarea IME freeze: while a composition is active the textarea
   // renders uncontrolled so no re-render can cancel it (#8593/#8409); the
@@ -1505,6 +1554,7 @@ export function Composer({
   pastedBlocksRef.current = pastedBlocks;
   openPastedLabelsRef.current = openPastedLabels;
   sessionRefsRef.current = sessionRefs;
+  sessionPointersRef.current = sessionPointers;
   selectedTextRefsRef.current = selectedTextRefs;
   pendingGuidanceRef.current = pendingGuidance;
   guidanceExpandedRef.current = guidanceExpanded;
@@ -1520,6 +1570,7 @@ export function Composer({
     pastedBlocks: [...pastedBlocksRef.current],
     openPastedLabels: [...openPastedLabelsRef.current],
     sessionRefs: [...sessionRefsRef.current],
+    sessionPointers: [...sessionPointersRef.current],
     selectedTextRefs: selectedTextRefsRef.current.map((reference) => ({ ...reference })),
     attachmentDedupKeys: { ...attachmentDedupKeysRef.current },
     nextPasteId: nextPasteId.current,
@@ -1540,6 +1591,7 @@ export function Composer({
     workspaceRefsRef.current = next.workspaceRefs;
     openPastedLabelsRef.current = next.openPastedLabels;
     sessionRefsRef.current = next.sessionRefs;
+    sessionPointersRef.current = next.sessionPointers;
     selectedTextRefsRef.current = next.selectedTextRefs;
     setText(next.text);
     setInvocations(next.invocations);
@@ -1549,6 +1601,7 @@ export function Composer({
     setPastedBlocks(next.pastedBlocks);
     setOpenPastedLabels(next.openPastedLabels);
     setSessionRefs(next.sessionRefs);
+    setSessionPointers(next.sessionPointers);
     setSelectedTextRefs(next.selectedTextRefs);
     attachmentDedupKeysRef.current = next.attachmentDedupKeys;
     attachmentDedupRef.current = attachmentDedupFromKeys(next.attachmentDedupKeys);
@@ -2300,6 +2353,10 @@ export function Composer({
     setPastChats([]);
     setPastChatQuery("");
     setLoadingPastChats(false);
+    setShowSessionPointers(false);
+    setSessionPointerRows([]);
+    setSessionPointerQuery("");
+    setLoadingSessionPointers(false);
     setActive(0);
     setDismissed(false);
   }, []);
@@ -2378,23 +2435,26 @@ export function Composer({
     [atRaw, atFrag, entries, searchEntries],
   );
 
-  // Unified menu item model for the @ menu. "past:chats" is a real selectable
-  // item (kind "pastChats"), not an active===0 special case.
+  // Unified menu item model for the @ menu. "past:chats" and "sessions:"
+  // (tl2173) are real selectable items, not an active===0 special case.
   type AtMenuItem =
     | { kind: "pastChats" }
+    | { kind: "sessionPointers" }
     | { kind: "file"; entry: DirEntry };
 
   const includePastChatsItem = atRaw !== null && atDir === "" && (atFrag === "" || PAST_CHATS_MENU_ITEM.startsWith(atFrag));
+  const includeSessionPointersItem = atRaw !== null && atDir === "" && (atFrag === "" || SESSION_POINTERS_MENU_ITEM.startsWith(atFrag));
 
   const atMenuItems = useMemo<AtMenuItem[]>(
     () => [
       ...(includePastChatsItem ? [{ kind: "pastChats" as const }] : []),
+      ...(includeSessionPointersItem ? [{ kind: "sessionPointers" as const }] : []),
       ...atMatches.map((entry) => ({ kind: "file" as const, entry })),
     ],
-    [includePastChatsItem, atMatches],
+    [includePastChatsItem, includeSessionPointersItem, atMatches],
   );
   const atMenuItemKey = useCallback(
-    (item: AtMenuItem) => item.kind === "pastChats" ? "past:chats" : (item.entry.isDir ? "d:" : "f:") + (item.entry.path || item.entry.name),
+    (item: AtMenuItem) => item.kind === "pastChats" ? "past:chats" : item.kind === "sessionPointers" ? "sessions:" : (item.entry.isDir ? "d:" : "f:") + (item.entry.path || item.entry.name),
     [],
   );
 
@@ -2488,12 +2548,18 @@ export function Composer({
   }, [draftKey, guidanceDraftKey, guidanceConsumedKey, guidanceConsumedItemId, guidanceConsumedText, takeSelfDispatchedGuidance]);
 
   // When the @ trigger disappears (user deleted the @), close the past:chats
-  // sub-menu and reset related state. Without this, showPastChats can outlive
-  // the @ token and leave the session list visible with no way to dismiss it.
+  // and sessions: sub-menus and reset related state. Without this, showPastChats
+  // can outlive the @ token and leave the session list visible with no way to
+  // dismiss it.
   useEffect(() => {
     if (menuMode !== "at" && menuMode !== "pastChats" && showPastChats) {
       setShowPastChats(false);
       setPastChatQuery("");
+      setActive(0);
+    }
+    if (menuMode !== "at" && showSessionPointers) {
+      setShowSessionPointers(false);
+      setSessionPointerQuery("");
       setActive(0);
     }
   }, [menuMode]);
@@ -2511,6 +2577,8 @@ export function Composer({
     setDirectPastChats(false);
     setShowPastChats(false);
     setPastChatQuery("");
+    setShowSessionPointers(false);
+    setSessionPointerQuery("");
     if (pastChatToken) setDismissed(true);
   }, [pastChatToken, running]);
 
@@ -3059,6 +3127,8 @@ export function Composer({
       setWorkspaceRefs([]);
       sessionRefsRef.current = [];
       setSessionRefs([]);
+      sessionPointersRef.current = [];
+      setSessionPointers([]);
       selectedTextRefsRef.current = [];
       setSelectedTextRefs([]);
       pastedBlocksRef.current = [];
@@ -3076,6 +3146,7 @@ export function Composer({
     draft.pastedBlocks = [];
     draft.openPastedLabels = [];
     draft.sessionRefs = [];
+    draft.sessionPointers = [];
     draft.selectedTextRefs = [];
     draft.attachmentDedupKeys = {};
     draft.historyIndex = -1;
@@ -3134,10 +3205,11 @@ export function Composer({
     const draft = key === activeDraftKeyRef.current ? {
       text: textRef.current, invocations: invocationsRef.current, attachments: attachmentsRef.current,
       workspaceRefs: workspaceRefsRef.current, sessionRefs: sessionRefsRef.current,
+      sessionPointers: sessionPointersRef.current,
       selectedTextRefs: selectedTextRefsRef.current, pastedBlocks: pastedBlocksRef.current,
     } : draftsBySessionRef.current[key] ?? emptyComposerDraft();
     return JSON.stringify([draft.text, draft.invocations, draft.attachments, draft.workspaceRefs,
-      draft.sessionRefs, draft.selectedTextRefs, draft.pastedBlocks]);
+      draft.sessionRefs, draft.sessionPointers, draft.selectedTextRefs, draft.pastedBlocks]);
   };
 
   // 任务 1024：草稿优化——把当前草稿交给辅助模型改写（结构化+无歧义），
@@ -3315,6 +3387,7 @@ export function Composer({
     updateSubmittingForDraft(submitDraftKey, true);
     const submittedDraft = followupDraftFingerprint(submitDraftKey);
     const currentSessionRefs = sessionRefsRef.current;
+    const currentSessionPointers = sessionPointersRef.current;
     const currentSelectedTextRefs = selectedTextRefsRef.current;
     const currentPastedBlocks = [...pastedBlocksRef.current];
     try {
@@ -3336,16 +3409,21 @@ export function Composer({
       // to submitText only (displayText stays unchanged so the user still sees their
       // original prompt in the input preview). With no refs we keep the original
       // submitText verbatim — no header, no rewording, byte-identical to pre-PR-B.
+      // tl2173: pointer-only refs (sessions:) prepend a self-describing pointer
+      // block ahead of any transcript — no content injection, no PreviewSession
+      // call by design; displayText stays untouched (PR-B precedent).
+      const sessionPointerContext = formatSessionPointersContext(currentSessionPointers, t);
+      const pointerPrefix = sessionPointerContext ? `${sessionPointerContext}\n\n` : "";
       const sessionContext = currentSessionRefs.length === 0 ? "" : await buildSessionContext(currentSessionRefs, t);
       const selectedTextContext = formatSelectedTextContext(currentSelectedTextRefs);
       const invocationText = serializeInvocationSubmit(trimmedText, trimmedDraft.invocations);
       const baseSubmitText = [expandPastedBlocks(invocationText, currentPastedBlocks), refs].filter(Boolean).join(" ");
-      const submitBase = sessionContext ? `${sessionContext}${baseSubmitText}` : baseSubmitText;
+      const submitBase = sessionContext ? `${pointerPrefix}${sessionContext}${baseSubmitText}` : `${pointerPrefix}${baseSubmitText}`;
       const submitText = [submitBase, selectedTextContext].filter(Boolean).join("\n\n");
       const structuredInput = [expandPastedBlocks(trimmedText, currentPastedBlocks), refs].filter(Boolean).join(" ");
       const structured = trimmedDraft.invocations.length > 0 ? {
         display: [invocationText, displayRefs].filter(Boolean).join(invocationText && displayRefs ? " " : ""),
-        input: [sessionContext ? `${sessionContext}${structuredInput}` : structuredInput, selectedTextContext].filter(Boolean).join("\n\n"),
+        input: [sessionContext ? `${pointerPrefix}${sessionContext}${structuredInput}` : `${pointerPrefix}${structuredInput}`, selectedTextContext].filter(Boolean).join("\n\n"),
         invocations: invocationRequests(trimmedDraft.invocations),
       } satisfies StructuredInvocationSubmit : undefined;
       if (running) {
@@ -4717,7 +4795,7 @@ export function Composer({
   // tl1777：附件区（.composer-context）在场判定——与下方条件渲染同一表达式
   // （单一事实源），同时作共用重测 effect 的重挂键与测量的重跑键：条挂载/
   // 卸载本身不经任何 RO/resize/text 触发面，必须靠键变化强制重测清零/建档。
-  const hasContextArea = attachments.length > 0 || workspaceRefs.length > 0 || sessionRefs.length > 0 || selectedTextRefs.length > 0;
+  const hasContextArea = attachments.length > 0 || workspaceRefs.length > 0 || sessionRefs.length > 0 || sessionPointers.length > 0 || selectedTextRefs.length > 0;
   const composerContextRef = useRef<HTMLDivElement | null>(null);
   const measureTextareaAutoHeight = useCallback(() => {
     // tl1578 修③：meta 实测增量先于 scrollHeight 早退持久化——卡片高度写手
@@ -5034,6 +5112,7 @@ export function Composer({
     setContentMenuOpen(false);
     setDirectPastChats(false);
     setShowPastChats(false);
+    setShowSessionPointers(false);
     setDismissed(false);
     replaceInputRange(
       value,
@@ -5058,6 +5137,7 @@ export function Composer({
     if (intentMenuOpen || intentMenuClosing) closeIntentMenu();
     setDirectPastChats(false);
     setShowPastChats(false);
+    setShowSessionPointers(false);
     setDismissed(true);
     setContentMenuOpen(true);
   };
@@ -5088,11 +5168,25 @@ export function Composer({
     );
   }, [pastChats, pastChatQuery]);
 
-  // Final menu item count: when the past:chats list is open, count the
-  // filtered sessions instead of file entries + the "past:chats" row.
+  // tl2173: client-side filter for the sessions: list (title/purpose/short-id
+  // substring match, same predictable lowercase contract as past:chats).
+  const filteredSessionPointers = useMemo(() => {
+    const q = sessionPointerQuery.trim().toLowerCase();
+    if (!q) return sessionPointerRows;
+    return sessionPointerRows.filter((row) =>
+      [row.title, row.purpose, shortContactId(row.contactId)]
+        .map((value) => String(value ?? "").toLowerCase())
+        .some((value) => value.includes(q)),
+    );
+  }, [sessionPointerRows, sessionPointerQuery]);
+
+  // Final menu item count: when the past:chats or sessions: list is open,
+  // count the filtered sessions instead of file entries + the top-level rows.
   const count = (menuMode === "at" && showPastChats) || menuMode === "pastChats"
     ? filteredPastChats.length
-    : countBase;
+    : menuMode === "at" && showSessionPointers
+      ? filteredSessionPointers.length
+      : countBase;
 
   // Clamp active index when the menu item count changes (e.g. switching
   // between file list and past:chats list, or filtering sessions).
@@ -5142,6 +5236,62 @@ export function Composer({
 
   const removeSessionRef = (path: string) => {
     setSessionRefs((prev) => prev.filter((ref) => ref.path !== path));
+  };
+
+  // --- sessions: pointer-only references (tl2173) ---
+  // Data source is the address-book (ListAddressableSessions, covering
+  // global/project/archived). The full roster is fed into the shared
+  // collabContactNames cache (15s TTL) so name resolution elsewhere never
+  // re-requests; rows carry their own title for the list itself.
+  const openSessionPointers = useCallback(async () => {
+    const snapshotCwd = cwdRef.current;
+    const sourceDraftKey = activeDraftKeyRef.current;
+    setShowSessionPointers(true);
+    setActive(0);
+    setSessionPointerQuery("");
+    setLoadingSessionPointers(true);
+    try {
+      const rows = await app.ListAddressableSessions();
+      // Discard stale response if workspace changed while the request was in-flight.
+      if (cwdRef.current !== snapshotCwd || activeDraftKeyRef.current !== sourceDraftKey) return;
+      const list = asArray<{ contactId: string; purpose?: string; title?: string; topicId?: string; open?: boolean }>(rows)
+        .filter((row) => typeof row?.contactId === "string" && row.contactId.trim() !== "");
+      rememberCollabContactNames(list.map((row) => ({ contactId: row.contactId, title: row.title })));
+      const pointers: SessionPointer[] = list
+        .map((row) => ({
+          contactId: row.contactId,
+          topicId: row.topicId,
+          title: (row.title ?? "").trim() || shortContactId(row.contactId),
+          purpose: (row.purpose ?? "").trim() || undefined,
+          open: row.open,
+        }));
+      pointers.sort((a, b) => a.title.localeCompare(b.title));
+      setSessionPointerRows(pointers);
+    } catch {
+      if (cwdRef.current !== snapshotCwd || activeDraftKeyRef.current !== sourceDraftKey) return;
+      setSessionPointerRows([]);
+    } finally {
+      if (cwdRef.current === snapshotCwd && activeDraftKeyRef.current === sourceDraftKey) setLoadingSessionPointers(false);
+    }
+  }, []);
+
+  const pickSessionPointer = (pointer: SessionPointer) => {
+    setSessionPointers((prev) => {
+      // Dedup key = contact_id (user decision ③: unlimited picks, removable).
+      if (prev.some((x) => x.contactId === pointer.contactId)) {
+        return prev;
+      }
+      return [...prev, pointer];
+    });
+    setShowSessionPointers(false);
+    setSessionPointerQuery("");
+    setActive(0);
+    setText((prev) => removeAtToken(prev));
+    setComposerSelection(textRef.current.length);
+  };
+
+  const removeSessionPointer = (contactId: string) => {
+    setSessionPointers((prev) => prev.filter((ref) => ref.contactId !== contactId));
   };
 
   // pickArg replaces just the current token with the suggestion. A "descend" item
@@ -5202,11 +5352,20 @@ export function Composer({
         if (session) pickSession(session);
         return;
       }
+      if (showSessionPointers) {
+        const pointer = filteredSessionPointers[active];
+        if (pointer) pickSessionPointer(pointer);
+        return;
+      }
       if (menuMode === "pastChats") return;
       const item = atMenuItems[active];
       if (!item) return;
       if (item.kind === "pastChats") {
         void openPastChats();
+        return;
+      }
+      if (item.kind === "sessionPointers") {
+        void openSessionPointers();
         return;
       }
       pickEntry(item.entry);
@@ -5413,6 +5572,10 @@ export function Composer({
           setPastChatQuery("");
           setShowPastChats(false);
           setActive(0);
+        } else if (showSessionPointers) {
+          setSessionPointerQuery("");
+          setShowSessionPointers(false);
+          setActive(0);
         } else {
           setDismissed(true);
         }
@@ -5528,6 +5691,31 @@ export function Composer({
           setShowPastChats(false);
           setActive(0);
         }
+      }
+    }
+  };
+
+  // tl2173: same delegation contract as the past:chats search input, pointed
+  // at the sessions: panel (the composer textarea never sees these keys).
+  const onSessionPointerSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    const composing = isImeKeyEvent(
+      e.nativeEvent,
+      sessionPointerSearchComposingRef.current,
+      sessionPointerSearchLastCompositionEndAt.current,
+    );
+    if (composerMenuKeyAction(e.nativeEvent, composing) === "handle") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === "ArrowDown" && count > 0) {
+        setActive((i) => (i + 1) % count);
+      } else if (e.key === "ArrowUp" && count > 0) {
+        setActive((i) => (i - 1 + count) % count);
+      } else if (e.key === "Enter" || e.key === "Tab") {
+        pickActive();
+      } else if (e.key === "Escape") {
+        setSessionPointerQuery("");
+        setShowSessionPointers(false);
+        setActive(0);
       }
     }
   };
@@ -6125,7 +6313,103 @@ export function Composer({
         />
       )}
       {(menuMode === "at" || menuMode === "pastChats") && (
-        showPastChats ? (
+        showSessionPointers ? (
+          // tl2173: sessions: sub-panel — address-book roster, pointer-only picks.
+          // Same skeleton as the past:chats panel (search box, keyboard nav via
+          // active index, hover preview); rows never read session content.
+          <div className="slashmenu" role="listbox">
+            {loadingSessionPointers ? (
+              <div className="slashmenu__item slashmenu__item--empty">
+                <span className="slashmenu__name">{t("composer.sessionPointersLoading")}</span>
+              </div>
+            ) : sessionPointerRows.length === 0 ? (
+              <div className="slashmenu__item slashmenu__item--empty">
+                <span className="slashmenu__name">{t("composer.sessionPointersEmpty")}</span>
+              </div>
+            ) : (
+              <>
+                <div className="slashmenu__item slashmenu__item--search" onMouseDown={(ev) => ev.preventDefault()}>
+                  <Search size={13} className="filemenu__icon" />
+                  <input
+                    className="slashmenu__search"
+                    type="text"
+                    placeholder={t("composer.sessionPointersSearch")}
+                    value={sessionPointerQuery}
+                    // @-flow only (no inline token): focus lives in the search
+                    // box, same contract as the past:chats @-subpanel.
+                    autoFocus
+                    onChange={(ev) => {
+                      setSessionPointerQuery(ev.target.value);
+                      setActive(0);
+                    }}
+                    onCompositionStart={() => {
+                      sessionPointerSearchComposingRef.current = true;
+                    }}
+                    onCompositionEnd={() => {
+                      sessionPointerSearchComposingRef.current = false;
+                      sessionPointerSearchLastCompositionEndAt.current = Date.now();
+                    }}
+                    onBlur={() => {
+                      sessionPointerSearchComposingRef.current = false;
+                    }}
+                    onKeyDown={onSessionPointerSearchKeyDown}
+                  />
+                </div>
+                {filteredSessionPointers.length === 0 ? (
+                  <div className="slashmenu__item slashmenu__item--empty">
+                    <span className="slashmenu__name">{t("composer.sessionPointersNoMatches")}</span>
+                  </div>
+                ) : (
+                  filteredSessionPointers.map((row, i) => {
+                    const shortId = shortContactId(row.contactId);
+                    const statusLabel = row.open === undefined
+                      ? ""
+                      : row.open ? t("composer.sessionPointerStatusOpen") : t("composer.sessionPointerStatusClosed");
+                    const tooltipLabel = (
+                      <div className="past-chat-hover">
+                        <div className="past-chat-hover__title">{row.title}</div>
+                        {row.purpose && (
+                          <div className="past-chat-hover__preview">{truncatePreview(row.purpose, 120)}</div>
+                        )}
+                        <div className="past-chat-hover__path">contact_id: {row.contactId}{row.topicId ? ` · topic_id: ${row.topicId}` : ""}</div>
+                      </div>
+                    );
+                    return (
+                      <Tooltip key={row.contactId} block label={tooltipLabel}>
+                        <button
+                          className={`slashmenu__item ${i === active ? "slashmenu__item--active" : ""}`}
+                          onMouseDown={(ev) => {
+                            ev.preventDefault();
+                            pickSessionPointer(row);
+                          }}
+                          onMouseMove={() => setActive(i)}
+                        >
+                          <Users size={13} className="filemenu__icon" />
+                          <span className="slashmenu__name slashmenu__name--file">
+                            {row.title}
+                            {statusLabel ? ` (${statusLabel})` : ""}
+                            {shortId ? ` · ${shortId}` : ""}
+                          </span>
+                        </button>
+                      </Tooltip>
+                    );
+                  })
+                )}
+              </>
+            )}
+            <button
+              className="slashmenu__item slashmenu__item--back"
+              onMouseDown={(ev) => {
+                ev.preventDefault();
+                setSessionPointerQuery("");
+                setShowSessionPointers(false);
+                setActive(0);
+              }}
+            >
+              <span className="slashmenu__name">{t("composer.backToFiles")}</span>
+            </button>
+          </div>
+        ) : showPastChats ? (
           <div className="slashmenu" role="listbox">
             {loadingPastChats ? (
               <div className="slashmenu__item slashmenu__item--empty">
@@ -6260,6 +6544,18 @@ export function Composer({
                 >
                   <MessageSquare size={13} className="filemenu__icon" />
                   <span className="slashmenu__name">{PAST_CHATS_MENU_ITEM}</span>
+                </button>
+              ) : it.kind === "sessionPointers" ? (
+                <button
+                  className={`slashmenu__item${i === active ? " slashmenu__item--active" : ""}`}
+                  onMouseDown={(ev) => {
+                    ev.preventDefault();
+                    void openSessionPointers();
+                  }}
+                  onMouseMove={() => setActive(i)}
+                >
+                  <Users size={13} className="filemenu__icon" />
+                  <span className="slashmenu__name">{SESSION_POINTERS_MENU_ITEM}</span>
                 </button>
               ) : (
                 <button
@@ -6410,6 +6706,27 @@ export function Composer({
                 <button
                   type="button"
                   onClick={() => removeSessionRef(ref.path)}
+                >
+                  <X size={13} />
+                </button>
+              </Tooltip>
+            </div>
+          ))}
+          {sessionPointers.map((ref) => (
+            <div
+              className="composer-context__item composer-context__item--session"
+              key={ref.contactId}
+            >
+              <Tooltip label={`contact_id: ${ref.contactId}${ref.topicId ? ` · topic_id: ${ref.topicId}` : ""}`}>
+                <span className="composer-context__label">
+                  <Users size={15} />
+                  <span>{ref.title}</span>
+                </span>
+              </Tooltip>
+              <Tooltip label={t("composer.removeSessionPointer")}>
+                <button
+                  type="button"
+                  onClick={() => removeSessionPointer(ref.contactId)}
                 >
                   <X size={13} />
                 </button>

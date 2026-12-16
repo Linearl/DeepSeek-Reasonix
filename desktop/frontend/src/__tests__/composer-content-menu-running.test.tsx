@@ -263,7 +263,11 @@ async function main() {
         }
         await flushTimers();
         document.querySelector<HTMLButtonElement>(".composer__btn--send")?.click();
-        for (let i = 0; i < 10 && calls.length === 0; i++) {
+        // 轮询等待而非固定 10 tick：enqueue 链跨多个宏任务 tick，满载（并行
+        // tsx 实例）下 10 tick 是经验幸运值——tl2173 满载对照实证分叉点 4/4 绿
+        // 而增量后 2/4 红，等待窗口脆性非提交路径缺陷。上限放大到 100，条件
+        // 命中即退出（不增加绿路径耗时），断言集不变。
+        for (let i = 0; i < 100 && calls.length === 0; i++) {
           await flushTimers();
         }
         await flushTimers();

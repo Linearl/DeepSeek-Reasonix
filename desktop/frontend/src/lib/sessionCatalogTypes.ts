@@ -338,3 +338,15 @@ export interface SessionReference {
   createdAt?: number;
   lastActivityAt?: number;
 }
+
+// tl2173: SessionPointer is a session selected via @ sessions: for pointer-only
+// referencing — submit serializes contact_id/topic_id so the model can locate
+// and read the session itself via session_hub tail; content is never injected.
+export interface SessionPointer {
+  contactId: string;
+  topicId?: string;
+  title: string;
+  purpose?: string;
+  /** Live flag from ListAddressableSessions (row.open) — display only. */
+  open?: boolean;
+}
