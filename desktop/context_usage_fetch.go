@@ -47,9 +47,16 @@ type contextUsageCompute struct {
 // blanking it. Value semantics only: the next successful read overwrites it,
 // and an abandoned (timed-out) read still lands here when it eventually
 // finishes, which keeps the fallback as fresh as the source allows.
+//
+// tl2255: sessionPath is the read's session identity. A tab whose controller
+// rotated (typed /new) or rebound (recovery fork) must not serve the old
+// session's gauge — the fallback consumers (timeout, evicted-controller
+// window) re-check the identity before serving, so a cache entry can never
+// cross a session boundary (破坏即红②).
 type contextUsageCacheEntry struct {
-	compute contextUsageCompute
-	at      time.Time
+	compute     contextUsageCompute
+	at          time.Time
+	sessionPath string
 }
 
 
