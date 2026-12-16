@@ -126,8 +126,8 @@ func CountLabNonDefaultByGroup(cfg *config.Config) map[string]int {
 			cfg.Agent.ExperimentalHeapHighProfile != def.Agent.ExperimentalHeapHighProfile,
 			normEventsRotation(cfg.EventsAutoRotation) != normEventsRotation(def.EventsAutoRotation),
 			cfg.ExperimentalEventsSlimOversize != def.ExperimentalEventsSlimOversize,
-			cfg.ExperimentalEventsAgingScan != def.ExperimentalEventsAgingScan,
-			cfg.ExperimentalEventsAgingArchive != def.ExperimentalEventsAgingArchive,
+			// tl2279：ExperimentalEventsAgingScan/Archive 两计数行随开关转正删
+			// 键移除（键消亡后不再参与非默认组计数；deprecated 键不回读）。
 			cfg.Desktop.ExperimentalTrajectoryView != def.Desktop.ExperimentalTrajectoryView,
 			cfg.Agent.ExperimentalPrepairAutosplice != def.Agent.ExperimentalPrepairAutosplice,
 			cfg.Desktop.DesktopAlertLogRetentionDays != def.Desktop.DesktopAlertLogRetentionDays,

@@ -283,10 +283,11 @@ var labFeatureTiers = []labFeatureTier{
 	// （L1 折叠保留 10% 门槛；L2 整文件 zstd 归档无损可逆；L3 超大 tool 结果
 	// 确定性裁剪头尾+标记），档位可选，默认关=超限且 fold 不回本的会话维持
 	// 现状（left in place + WARN），铁律 2。
-	// tl2059：experimental_events_aging_scan / _archive 两键随本卡家族子键
-	// 登记（477/575/tl1172 同款先例）——aging lane 两级开关（scan=观察档打点
-	// 标记、archive=动作档 L2 zstd 归档），均默认关且 archive 须与 scan 同开
-	// （观察档先行），config-only 手写键无实验室 tab 独立入口。
+	// tl2059 曾把 experimental_events_aging_scan / _archive 两键随本卡家族
+	// 子键登记（scan=观察档打点标记、archive=动作档 L2 zstd 归档，config-only
+	// 手写键无实验室 tab 独立入口）；tl2279 转正批（用户 20261216 拍板 2B）
+	// 两键随开关消亡出表——aging lane 达判据自动归档（挂 auto+cap 主门），
+	// 存量手写键由 config_key_warn deprecated 清单承接。
 	// tl1569 第4轮（2026-12-11 拍板）：eventsRotation 条目出表——
 	// events_auto_rotation 参数驱动正式键恒开零报障，摘实验徽章；主键仍由
 	// labSpecialKeys 登记，三 experimental_ 家族子键迁 labNonFeatureKeys 豁免表
@@ -408,8 +409,6 @@ var labNonFeatureKeys = map[string]labExemptKey{
 	// 三 events 家族子键自 labFeatureTiers 迁入本豁免表（config-only 手写键，
 	// 原即无实验室 tab 独立入口；键行为零变化）。
 	"experimental_events_slim_oversize": {reason: "tl1172：events 超限三级降级瘦身 L1 门槛（fold 不回本的会话维持现状）——config-only 手写键，原随 eventsRotation 档位族，tl1569 出表后归位豁免", owner: "events 瘦身（会话存储域）"},
-	"experimental_events_aging_scan":    {reason: "tl2059：aging lane 观察档（打点标记，须与 archive 同开先行）——config-only 手写键，原随 eventsRotation 档位族，tl1569 出表后归位豁免", owner: "events aging lane（会话存储域）"},
-	"experimental_events_aging_archive": {reason: "tl2059：aging lane 动作档（L2 zstd 归档，与 scan 同开）——config-only 手写键，原随 eventsRotation 档位族，tl1569 出表后归位豁免", owner: "events aging lane（会话存储域）"},
 	// tl2041 墓碑清理批：experimental_safety_cost_control（tl1816）/
 	// experimental_subagent_policy（tl1933）/ experimental_live_compact（tl1954）/
 	// experimental_compact_model（tl2002）四键自 struct 退役（tombstone 窗口
@@ -418,6 +417,9 @@ var labNonFeatureKeys = map[string]labExemptKey{
 	// 任务 979：experimental_capability_groups 自本豁免表转正入表A——953/
 	// 954/955 设置页入口补齐。tl2179：该键随开关退役整体消亡（表A 条目同批
 	// 出表），存量手写键由 config_key_warn deprecated 清单承接。
+	// tl2279 转正批：experimental_events_aging_scan/_archive 两键随 aging lane
+	// 转正（达判据自动归档，用户 20261216 拍板 2B）自 struct 消亡——豁免表
+	// 两行同批移除（同上口径），deprecated 清单承接存量手写键。
 }
 
 // labSpecialKeys：非 experimental_ 前缀、但属于实验室特性开关键的渲染键

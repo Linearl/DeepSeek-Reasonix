@@ -10,86 +10,85 @@ import (
 	"reasonix/internal/config"
 )
 
-// tl2059 aging lane 验收测试。判据包纪律：全部走自造 fixture（t.TempDir 合成
-// 会话），零真实会话文件接触；「破坏即红」对偶=同一 fixture 开关开/关两态
-// 对照（关态必须零行为）。
+// tl2059/tl2279 aging lane 验收测试。判据包纪律：全部走自造 fixture（t.TempDir
+// 合成会话），零真实会话文件接触；「破坏即红」对偶=判据命中必须归档（转正态
+// 不归档即红）+主门关态必须零行为（off/manual 仍零越权，task 333）。
+//
+// tl2279 转正：agingScan/agingArchive 两级开关已删——lane 随主 sweep tick 恒跑
+// （挂 auto+cap 主门之下），命中判据即动作；原 mark-only 观察档与「开关关零
+// 行为」用例随开关退役，主门关态零行为用例承接破坏即红对偶。
 
-// agingKnobs builds the config for one knob-matrix case.
-func agingKnobs(mode string, capMB int64, scan, archive bool) *config.Config {
+// agingKnobs builds the config for one knob-matrix case（转正后只剩主门判据：
+// 模式+cap；aging 不再有独立键）。
+func agingKnobs(mode string, capMB int64) *config.Config {
 	return &config.Config{
-		EventsAutoRotation:             mode,
-		EventsRotationFactor:           3,
-		EventsRotationCapMB:            capMB,
-		ExperimentalEventsAgingScan:    scan,
-		ExperimentalEventsAgingArchive: archive,
+		EventsAutoRotation:   mode,
+		EventsRotationFactor: 3,
+		EventsRotationCapMB:  capMB,
 	}
 }
 
-// 验收④（配置纯函数）：aging 两级开关只在 auto+cap 主门之下生效；scan 关时
-// archive 即使配置为 true 也强制关（观察档先行，动作档不得单独启用）。
+// 验收④（配置纯函数·转正形态）：aging lane 无独立开关——挂 auto+cap 主门
+// 之下随 tick 恒跑；off/manual/无 cap 全部零行为（主门不越权，task 333 纪律
+// 不变）。config 上已无 aging 键可翻（struct 字段随 tl2279 删除）。
 func TestEventsIdleSweepFromConfigAging(t *testing.T) {
-	if got := eventsIdleSweepFromConfig(agingKnobs("auto", 50, false, false)); got.agingScan || got.agingArchive {
-		t.Fatalf("default config must keep both aging switches off: %+v", got)
+	auto := eventsIdleSweepFromConfig(agingKnobs("auto", 50))
+	if !auto.enabled || auto.capMB != 50 {
+		t.Fatalf("auto+cap must enable the sweep the aging lane rides on: %+v", auto)
 	}
-	if got := eventsIdleSweepFromConfig(agingKnobs("auto", 50, true, false)); !got.agingScan || got.agingArchive {
-		t.Fatalf("scan-only config: agingScan=true agingArchive=false expected: %+v", got)
-	}
-	if got := eventsIdleSweepFromConfig(agingKnobs("auto", 50, true, true)); !got.agingScan || !got.agingArchive {
-		t.Fatalf("scan+archive config: both on expected: %+v", got)
-	}
-	if got := eventsIdleSweepFromConfig(agingKnobs("auto", 50, false, true)); got.agingScan || got.agingArchive {
-		t.Fatalf("archive without scan must coerce archive off (observation first): %+v", got)
-	}
-	if got := eventsIdleSweepFromConfig(agingKnobs("manual", 50, true, true)); got.enabled || got.agingScan || got.agingArchive {
-		t.Fatalf("manual master gate must keep the whole sweep incl. aging off: %+v", got)
-	}
-	if got := eventsIdleSweepFromConfig(nil); got.enabled || got.agingScan || got.agingArchive {
-		t.Fatalf("nil config reads all off: %+v", got)
+	for name, knobs := range map[string]eventsIdleSweepConfig{
+		"manual": eventsIdleSweepFromConfig(agingKnobs("manual", 50)),
+		"off":    eventsIdleSweepFromConfig(agingKnobs("off", 50)),
+		"no cap": eventsIdleSweepFromConfig(agingKnobs("auto", 0)),
+		"nil":    eventsIdleSweepFromConfig(nil),
+	} {
+		if knobs.enabled {
+			t.Fatalf("%s master gate must keep the whole sweep incl. aging off: %+v", name, knobs)
+		}
 	}
 }
 
-// 验收④（决策矩阵）：八道判定各守各的——总门/超cap/让位主sweep/忙/压缩地板/
-// park/mark/archive。
+// 验收④（决策矩阵）：七道判定各守各的——超cap/让位主sweep/忙/压缩地板/park/
+// archive。tl2279：scan/archive 两参随开关删除；判据命中即 "archive"（转正
+// 破坏即红：命中却返回非动作=红）。
 func TestEventsAgingDecision(t *testing.T) {
 	const mb = int64(1) << 20
 	activity := int64(1790600000000)
 	parked := &eventsIdleSweepPark{attemptSize: 60 * mb, activityAt: activity}
 	cases := []struct {
-		name          string
-		scan, archive bool
-		overCap       bool
-		busy          bool
-		floorOK       bool
-		mainActed     bool
-		size          int64
-		park          *eventsIdleSweepPark
-		lastAt        int64
-		wantAction    string
-		wantWhy       string
+		name       string
+		overCap    bool
+		busy       bool
+		floorOK    bool
+		mainActed  bool
+		size       int64
+		park       *eventsIdleSweepPark
+		lastAt     int64
+		wantAction string
+		wantWhy    string
 	}{
-		{"switch off is zero behaviour", false, false, true, false, true, false, 100 * mb, nil, activity, "", "aging scan off"},
-		{"under cap skipped", true, true, false, false, true, false, 40 * mb, nil, activity, "", "aging: under cap"},
-		{"main sweep acted this tick defers", true, true, true, false, true, true, 100 * mb, nil, activity, "", "aging: main sweep acted this tick"},
-		{"busy skipped", true, true, true, true, true, false, 100 * mb, nil, activity, "", "aging: session busy"},
-		{"below compress floor skipped", true, true, true, false, false, false, 5 * mb, nil, activity, "", "aging: below compress floor"},
-		{"parked: no regrowth no new activity", true, true, true, false, true, false, 60 * mb, parked, activity, "", "parked: awaiting regrowth or new activity"},
-		{"re-arm: regrowth past 10%", true, true, true, false, true, false, 70 * mb, parked, activity, "archive", "aging archive due"},
-		{"re-arm: new activity stamp", true, true, true, false, true, false, 60 * mb, parked, activity + 1, "archive", "aging archive due"},
-		{"scan on archive off = mark", true, false, true, false, true, false, 100 * mb, nil, activity, "mark", "aging candidate (mark only)"},
-		{"both on = archive", true, true, true, false, true, false, 100 * mb, nil, activity, "archive", "aging archive due"},
+		{"under cap skipped", false, false, true, false, 40 * mb, nil, activity, "", "aging: under cap"},
+		{"main sweep acted this tick defers", true, false, true, true, 100 * mb, nil, activity, "", "aging: main sweep acted this tick"},
+		{"busy skipped", true, true, true, false, 100 * mb, nil, activity, "", "aging: session busy"},
+		{"below compress floor skipped", true, false, false, false, 5 * mb, nil, activity, "", "aging: below compress floor"},
+		{"parked: no regrowth no new activity", true, false, true, false, 60 * mb, parked, activity, "", "parked: awaiting regrowth or new activity"},
+		{"re-arm: regrowth past 10%", true, false, true, false, 70 * mb, parked, activity, "archive", "aging archive due"},
+		{"re-arm: new activity stamp", true, false, true, false, 60 * mb, parked, activity + 1, "archive", "aging archive due"},
+		{"promoted: criteria hit archives with no switch", true, false, true, false, 100 * mb, nil, activity, "archive", "aging archive due"},
 	}
 	for _, tc := range cases {
-		action, why := eventsAgingDecision(tc.scan, tc.archive, tc.overCap, tc.busy, tc.floorOK, tc.mainActed, tc.size, tc.park, tc.lastAt)
+		action, why := eventsAgingDecision(tc.overCap, tc.busy, tc.floorOK, tc.mainActed, tc.size, tc.park, tc.lastAt)
 		if action != tc.wantAction || why != tc.wantWhy {
 			t.Fatalf("%s: got (%q, %q), want (%q, %q)", tc.name, action, why, tc.wantAction, tc.wantWhy)
 		}
 	}
 }
 
-// 验收④（观察档 pass）：scan 开、archive 关——命中只打点标记（结果行 + park
-// 落账），注入的压缩动作一次都不许被调（越权即红）；未超 cap 的候选（年龄
-// 过滤在收集层，pass 层用未超 cap 形态代表「不该进」）不产生任何行。
-func TestEventsAgingLanePassMarkOnly(t *testing.T) {
+// 验收④（转正破坏即红·V1）：零开关形态下——auto+cap 主门内，判据命中
+// （超 cap）的候选必须走归档动作；未超 cap 的候选（年龄过滤在收集层，pass
+// 层用未超 cap 形态代表「不该进」）不产生任何行。若未来有人把动作面改回
+// 需手开开关（判据命中不归档），此测试红。
+func TestEventsAgingLanePassAutoArchives(t *testing.T) {
 	const mb = int64(1) << 20
 	activity := int64(1790600000000)
 	cands := []eventsIdleSweepCandidate{
@@ -97,31 +96,40 @@ func TestEventsAgingLanePassMarkOnly(t *testing.T) {
 		{Path: "old-b.jsonl", EventsBytes: 55 * mb, LiveBytes: 55 * mb, LastActivityAt: activity},
 		{Path: "under-cap.jsonl", EventsBytes: 40 * mb, LiveBytes: 40 * mb, LastActivityAt: activity},
 	}
-	knobs := eventsIdleSweepConfig{enabled: true, factor: 3, capMB: 50, agingScan: true}
+	// 转正形态的 knobs：无任何 aging 字段可设——存在即自动。
+	knobs := eventsIdleSweepConfig{enabled: true, factor: 3, capMB: 50}
 	park := map[string]eventsIdleSweepPark{}
+	asked := []string{}
 	compress := func(path string) (int64, int64, error) {
-		t.Fatalf("archive action must never run in mark-only mode, asked for %s", path)
-		return 0, 0, nil
+		asked = append(asked, path)
+		return 60 * mb, 6 * mb, nil
 	}
 	results := runEventsAgingLanePass(cands, knobs, park, compress, nil)
-	if len(results) != 2 {
-		t.Fatalf("mark-only pass must produce exactly the 2 over-cap marks, got %d rows: %+v", len(results), results)
+	if len(asked) != eventsAgingMaxPerPass {
+		t.Fatalf("promoted lane must archive criteria hits with no switch, asked %d: %v", len(asked), asked)
 	}
 	for _, res := range results {
-		if res.Error != "aging candidate (mark only)" || !res.Skipped {
-			t.Fatalf("mark row shape wrong: %+v", res)
+		if res.Path == "under-cap.jsonl" {
+			t.Fatalf("under-cap session must never be archived: %+v", res)
 		}
 	}
-	if len(park) != 2 {
-		t.Fatalf("marks must park to avoid 30-min log spam: %+v", park)
+	archived := 0
+	for _, res := range results {
+		if !res.Skipped && res.Error == "" {
+			archived++
+		}
+	}
+	if archived != eventsAgingMaxPerPass {
+		t.Fatalf("want %d archived rows, got %d: %+v", eventsAgingMaxPerPass, archived, results)
 	}
 	if _, ok := park["under-cap.jsonl"]; ok {
-		t.Fatalf("under-cap.jsonl must not be marked or parked: %+v", park)
+		t.Fatalf("under-cap.jsonl must not be parked: %+v", park)
 	}
 }
 
-// 验收④（动作档 pass + 预算）：双开——命中走注入压缩，每 tick 至多
+// 验收④（动作档 pass + 预算）：命中走注入压缩，每 tick 至多
 // eventsAgingMaxPerPass 件；成功落 park（落地尺寸+活动戳）；预算外顺延下 tick。
+// tl2279：MaxPerPass 限流是转正保留的核心护栏，原值不变。
 func TestEventsAgingLanePassArchiveBudgetAndPark(t *testing.T) {
 	const mb = int64(1) << 20
 	activity := int64(1790600000000)
@@ -130,7 +138,7 @@ func TestEventsAgingLanePassArchiveBudgetAndPark(t *testing.T) {
 		{Path: "b.jsonl", EventsBytes: 90 * mb, LiveBytes: 90 * mb, LastActivityAt: activity},
 		{Path: "c.jsonl", EventsBytes: 80 * mb, LiveBytes: 80 * mb, LastActivityAt: activity},
 	}
-	knobs := eventsIdleSweepConfig{enabled: true, factor: 3, capMB: 50, agingScan: true, agingArchive: true}
+	knobs := eventsIdleSweepConfig{enabled: true, factor: 3, capMB: 50}
 	park := map[string]eventsIdleSweepPark{}
 	asked := []string{}
 	compress := func(path string) (int64, int64, error) {
@@ -174,28 +182,30 @@ func TestEventsAgingLanePassArchiveBudgetAndPark(t *testing.T) {
 	}
 }
 
-// 验收④（破坏即红对偶·关态零行为）：同一 fixture，agingScan 关——pass 零
-// 结果、零 park、压缩一次不被调。若未来有人把 lane 接成无视开关，此测试红。
-func TestEventsAgingLanePassSwitchOffZeroBehavior(t *testing.T) {
+// 验收④（破坏即红对偶·主门关态零行为）：同一 fixture，主门关（off/manual/
+// 零值 knobs——lane 挂 auto+cap 主门之下）——pass 零结果、零 park、压缩一次
+// 不被调。若未来有人把 lane 接成无视主门，此测试红。
+func TestEventsAgingLanePassMasterGateOffZeroBehavior(t *testing.T) {
 	const mb = int64(1) << 20
 	activity := int64(1790600000000)
 	cands := []eventsIdleSweepCandidate{
 		{Path: "old.jsonl", EventsBytes: 100 * mb, LiveBytes: 100 * mb, LastActivityAt: activity},
 	}
-	for _, knobs := range []eventsIdleSweepConfig{
-		{enabled: true, factor: 3, capMB: 50},                     // aging 全关（默认态）
-		{enabled: true, factor: 3, capMB: 50, agingArchive: true}, // 仅 archive 键（被 scan 门压住）
+	for name, knobs := range map[string]eventsIdleSweepConfig{
+		"zero value": {},                                     // 主门全关（off/manual 归一后的零值形态）
+		"no cap":     {enabled: false, factor: 3, capMB: 0},  // auto 无 cap：save 路径已管，sweep/lane 不存在
+		"gate off":   {enabled: false, factor: 3, capMB: 50}, // 显式关（防御形态）
 	} {
 		park := map[string]eventsIdleSweepPark{}
 		compress := func(path string) (int64, int64, error) {
-			return 0, 0, errors.New("compress must not be called when the lane is off")
+			return 0, 0, errors.New("compress must not be called when the master gate is off")
 		}
 		results := runEventsAgingLanePass(cands, knobs, park, compress, nil)
 		if len(results) != 0 {
-			t.Fatalf("knobs %+v: lane off must produce zero rows, got %+v", knobs, results)
+			t.Fatalf("%s (%+v): gate off must produce zero rows, got %+v", name, knobs, results)
 		}
 		if len(park) != 0 {
-			t.Fatalf("knobs %+v: lane off must not park: %+v", knobs, park)
+			t.Fatalf("%s (%+v): gate off must not park: %+v", name, knobs, park)
 		}
 	}
 }
@@ -207,7 +217,7 @@ func TestEventsAgingLanePassDefersToMainSweep(t *testing.T) {
 	cands := []eventsIdleSweepCandidate{
 		{Path: "just-compacted.jsonl", EventsBytes: 100 * mb, LiveBytes: 100 * mb, LastActivityAt: activity},
 	}
-	knobs := eventsIdleSweepConfig{enabled: true, factor: 3, capMB: 50, agingScan: true, agingArchive: true}
+	knobs := eventsIdleSweepConfig{enabled: true, factor: 3, capMB: 50}
 	park := map[string]eventsIdleSweepPark{}
 	compress := func(path string) (int64, int64, error) {
 		t.Fatalf("lane must defer to the main sweep's fresh action, asked for %s", path)
