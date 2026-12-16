@@ -271,6 +271,14 @@ export const zhTW: Record<DictKey, string> = {
   "takeover.reclaimConfirmButton": "確認接管回來",
   "takeover.reclaim": "接管回來",
   "takeover.reclaiming": "正在接管回來…",
+  // tl2189: 接管讓渡通知文案（原 App.tsx 內聯硬編碼中文串遷入）。
+  "takeover.yield.yielding": "遠端接管已接受：目前回覆跑完後自動移交，期間本會話暫不能發送新訊息或回退",
+  "takeover.yield.yielded": "會話已移交給遠端裝置接管",
+  "takeover.yield.rollbackPlain": "接管讓渡已取消（等待逾時或請求已撤回），本機恢復正常控制",
+  "takeover.yield.rollbackDetail": "接管讓渡已取消（{detail}），本機恢復正常控制",
+  "takeover.yield.forcedPlain": "遠端裝置已強制接管，本地回合被中斷",
+  "takeover.yield.forcedDetail": "遠端裝置已強制接管：{detail}",
+  "takeover.yield.expandHint": "查看接管通知",
 
   "remoteSurface.allow": "允許",
   "remoteSurface.deny": "拒絕",

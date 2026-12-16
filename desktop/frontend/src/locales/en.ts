@@ -334,6 +334,14 @@ export const en = {
   "takeover.reclaimConfirmButton": "Confirm take back",
   "takeover.reclaim": "Take back",
   "takeover.reclaiming": "Taking back…",
+  // tl2189: takeover yield lifecycle notice (was hardcoded Chinese inline in App.tsx).
+  "takeover.yield.yielding": "Remote takeover accepted: handover happens automatically once the current reply finishes; this session can't send new messages or rewind until then.",
+  "takeover.yield.yielded": "The session has been handed over to the remote device.",
+  "takeover.yield.rollbackPlain": "Takeover yield cancelled (wait timed out or the request was withdrawn); this machine is back in control.",
+  "takeover.yield.rollbackDetail": "Takeover yield cancelled ({detail}); this machine is back in control.",
+  "takeover.yield.forcedPlain": "The remote device took over forcibly; the local turn was interrupted.",
+  "takeover.yield.forcedDetail": "The remote device took over forcibly: {detail}",
+  "takeover.yield.expandHint": "Show the takeover notice",
 
   "remoteSurface.allow": "Allow",
   "remoteSurface.deny": "Deny",

@@ -3057,6 +3057,47 @@ a[href] {
   accent-color: var(--accent);
 }
 
+/* tl2189：接管让渡通知横幅——展开态为会话区顶 in-flow banner（挂在 chat-pane
+   内、topicbar 之后，结构性不可能遮 tab 条；禁止 position:fixed，契约脚本
+   scripts/check-takeover-yield-banner.mjs 会红）。折叠态为悬浮呼吸 chip，
+   可拖拽，位置记忆 localStorage（reasonix.takeoverYieldChip.v1）。 */
+.takeover-yield-banner {
+  border-bottom: 1px solid var(--border-soft);
+}
+.takeover-yield-chip {
+  position: fixed;
+  z-index: var(--z-workspace-float);
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: var(--bg-elev);
+  color: var(--accent);
+  box-shadow: 0 4px 14px -8px color-mix(in srgb, var(--shadow-color) 50%, transparent);
+  cursor: grab;
+}
+.takeover-yield-chip:active {
+  cursor: grabbing;
+}
+.takeover-yield-chip--breath {
+  animation: takeover-yield-breath 2.4s ease-in-out infinite;
+}
+@keyframes takeover-yield-breath {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(1.08);
+  }
+}
+
 /* ── transcript ──────────────────────────────────────────────────────────── */
 .main {
   flex: 1 1 auto;
