@@ -69,13 +69,17 @@ func (a *Agent) ContextMaintenanceSnapshot() ContextMaintenanceSnapshot {
 	if a == nil || a.sess.conversation == nil {
 		return ContextMaintenanceSnapshot{}
 	}
-	canonical, _ := a.sess.conversation.snapshotMessagesVersion()
+	canonical, canonicalVersion := a.sess.conversation.snapshotMessagesVersion()
 	a.sess.compactionMu.Lock()
 	state := a.sess.compactionState
 	checkpointState := a.sess.checkpointState
 	a.sess.compactionMu.Unlock()
 	visible := canonical
-	valid := projectionValid(state, canonical)
+	// tl2255: the verdict rides the per-lineage memo — an unchanged transcript
+	// redraws the panel without re-hashing the covered prefix. Write/recovery
+	// paths keep calling projectionValid directly.
+	validReason := projectionInvalidReasonMemoized(&a.sess.projValidity, state, canonical, canonicalVersion)
+	valid := validReason == projectionFailNone
 	if valid {
 		if projected := modelVisibleFromProjection(state.Projection, canonical); len(projected) > 0 {
 			visible = projected

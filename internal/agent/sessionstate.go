@@ -121,6 +121,14 @@ type sessionRuntime struct {
 	// construction, cached per (transcript version, projection version).
 	staleSplice staleSpliceState
 
+	// projValidity (tl2255) memoizes the covered-prefix projection verdict for
+	// the UI read paths (ContextMaintenanceSnapshot, projectionLiveForCard), so
+	// gauge redraws stop re-hashing the whole covered prefix per read. The
+	// verdict belongs to this conversation's (transcript version, projection
+	// version, generation, covered count) key — reset drops it on lineage
+	// rebind so a new conversation can never inherit the old lineage's verdict.
+	projValidity projectionValidityMemo
+
 	// path and checkpointState are rebound by preflight when a transcript is
 	// bound, so reset leaves them to their owner rather than blanking them.
 	path            string // bound transcript path for projection sidecars
@@ -192,6 +200,9 @@ func (r *sessionRuntime) reset(s *Session) {
 	// tl1586: same ownership as the tail view — the bounded stale-serving
 	// splice belongs to the replaced lineage's stale episode.
 	r.staleSplice = staleSpliceState{}
+	// tl2255: the covered-prefix verdict memo belongs to the replaced lineage —
+	// a new conversation starts with no remembered projection verdict.
+	r.projValidity = projectionValidityMemo{}
 }
 
 // clearReasoningReplayStrongProjection drops the process-local repair overlay.

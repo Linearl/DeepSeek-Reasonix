@@ -61,6 +61,9 @@ var sessionReset = map[string]bool{
 	// tl1586: same ownership as the tail view — the bounded stale-serving
 	// splice cache belongs to the replaced lineage's stale episode.
 	"staleSplice": true,
+	// tl2255: the covered-prefix verdict memo belongs to the replaced lineage —
+	// a new conversation starts with no remembered projection verdict.
+	"projValidity": true,
 }
 
 // sessionCarryOver names the fields reset deliberately leaves alone, each with

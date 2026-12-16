@@ -390,11 +390,15 @@ func (a *Agent) projectionLiveForCard() bool {
 	if a == nil || a.sess.conversation == nil {
 		return false
 	}
-	msgs, _ := a.sess.conversation.snapshotMessagesVersion()
+	msgs, msgsVersion := a.sess.conversation.snapshotMessagesVersion()
 	a.sess.compactionMu.Lock()
 	st := a.sess.compactionState
 	a.sess.compactionMu.Unlock()
-	return len(st.Projection.Messages) > 0 && projectionValid(st, msgs)
+	// tl2255: the card renders per UI redraw; the verdict rides the per-lineage
+	// memo like ContextMaintenanceSnapshot so the covered-prefix hash only runs
+	// when the key actually moved.
+	reason := projectionInvalidReasonMemoized(&a.sess.projValidity, st, msgs, msgsVersion)
+	return reason == projectionFailNone
 }
 
 // compactionFailureReason reduces an error to a short, display-safe
