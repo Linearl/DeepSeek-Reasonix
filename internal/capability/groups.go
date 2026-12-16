@@ -95,7 +95,9 @@ var groupCatalog = []GroupDef{
 			"subscribe_session",
 			"create_task_card", "get_task_card", "update_task_card", "list_task_cards",
 			"delete_session", "get_session_info", "search_sessions", "session_control",
-			"rename_session", "rename_topic", "move_topic_to_group", "manage_sessions",
+			// tl2178: rename 三合一（rename_session/rename_topic/set_session_title
+			// → rename(action=session|topic|self)；旧名过渡期弃用别名不列组）。
+			"rename", "move_topic_to_group", "manage_sessions",
 			"list_session_versions", "adopt_session_version",
 		},
 		Entry:    "session_hub",
@@ -119,8 +121,7 @@ var groupCatalog = []GroupDef{
 				{ID: "tool:get_session_info", Summary: "读单个会话元数据（不读转录）", Params: "target"},
 				{ID: "tool:search_sessions", Summary: "按关键词搜通讯录（标题/职责/ID 子串匹配）", Params: "query"},
 				{ID: "tool:session_control", Summary: "停止对方运行中的回合 / 切换对方模型（需 experimental_session_control）", Params: "target, action=stop|set_model"},
-				{ID: "tool:rename_session", Summary: "按 contact_id/topic_id/精确标题改会话名（纯元数据，运行中安全）", Params: "target, new_name"},
-				{ID: "tool:rename_topic", Summary: "改会话显示名（ID 稳定：改名不换 contact_id/topic_id）", Params: "target, new_title"},
+				{ID: "tool:rename", Summary: "改会话名三合一（tl2178）：session=按 contact_id/topic_id/精确标题；topic=按 id（ID 稳定）；self=改当前会话标题", Params: "action=session|topic|self, target?/topic_id?/contact_id?, title"},
 				{ID: "tool:move_topic_to_group", Summary: "把会话移入侧栏分组（组不存在则创建；一会话同时只属一组）", Params: "target, group"},
 				{ID: "tool:manage_sessions", Summary: "会话与分组整理大全：list/rename/move/reorder/group_*/op_log/rollback", Params: "action, …（group_delete 先无 confirm 出提案再 confirm 执行）"},
 				{ID: "tool:list_session_versions", Summary: "列会话版本（检查点历史）", Params: "target"},
@@ -128,7 +129,7 @@ var groupCatalog = []GroupDef{
 			},
 			Examples: []string{
 				`{"action":"call","capability_id":"tool:search_sessions","arguments":{"query":"合并线"}}`,
-				`{"action":"call","capability_id":"tool:rename_session","arguments":{"target":"contact_abc","new_name":"合并线（改）"}}`,
+				`{"action":"call","capability_id":"tool:rename","arguments":{"action":"topic","contact_id":"contact_abc","title":"合并线（改）"}}`,
 				`{"action":"call","capability_id":"tool:get_task_card","arguments":{"card_id":"..."}}`,
 			},
 		},
@@ -136,35 +137,31 @@ var groupCatalog = []GroupDef{
 	{
 		Name:     "im",
 		Title:    "IM 通道组",
-		Scenario: "IM 通道：对外发 QQ/微信/钉钉/飞书，会话内频道广播（channel 族）",
+		Scenario: "IM 通道：对外发 QQ/微信/钉钉/飞书，会话内频道广播（channel 聚合件）",
 		Members: []string{
-			"channel_list", "channel_read", "channel_send", "channel_cancel",
-			"channel_create", "channel_set_deputy",
+			// tl2178: channel 七合一（channel_list/read/send/cancel/invite/create/
+			// set_deputy → channel(action=...)；旧名过渡期弃用别名不列组）。
+			"channel",
 			"dingtalk", "feishu", "qq", "weixin",
 		},
-		Example:  "channel_send",
-		Triggers: []string{"qq", "微信", "钉钉", "飞书", "dingtalk", "feishu", "weixin", "发qq", "频道"},
+		Example:  "channel(action=send)",
+		Triggers: []string{"qq", "微信", "钉钉", "飞书", "dingtalk", "feishu", "weixin", "发qq", "频道", "channel"},
 		Card: &GroupCard{
 			Scenario: []string{
 				"对外 IM 出口组：把消息发到 QQ/微信/钉钉/飞书（plugin 注册，本机未必装——工具不在即未装）。",
-				"channel_* 族是 Reasonix 内虚拟频道：广播给全体成员（每人信箱一份 followup），不是对外 IM。",
-				"与会话协作组（tool:group/session）的边界：给『另一个 Reasonix 会话』发信用 session 组/聚合件，不走本组。",
+				"channel 聚合件管 Reasonix 内虚拟频道：列目录/读历史/广播/撤回/拉人/建群/任命副管理（action=list|read|send|cancel|invite|create|set_deputy）；广播给全体成员（每人信箱一份 followup），不是对外 IM。",
+				"与会话协作组（tool:group/session）的边界：本组只管 Reasonix 会话之间；对外发 QQ/微信/钉钉/飞书走 IM 组。",
 			},
 			Members: []GroupMember{
-				{ID: "tool:channel_list", Summary: "列本会话可见的频道（名称/成员/消息数）", Params: "无"},
-				{ID: "tool:channel_read", Summary: "读频道历史（按成员各自标已读）", Params: "channel, limit?=50, since?"},
-				{ID: "tool:channel_send", Summary: "向频道广播：落频道历史 + 逐成员信箱投递（2-5s 节流）", Params: "channel, message"},
-				{ID: "tool:channel_cancel", Summary: "撤回自己发的频道消息（已投递进对方信箱的副本无法撤回）", Params: "message_id"},
-				{ID: "tool:channel_create", Summary: "tl2099 副管理员建群（资格=当前是某 human 群 deputy；人类固定为群主+默认免扰）", Params: "name, topic?, members?, deputy?, hourlyLimit?"},
-				{ID: "tool:channel_set_deputy", Summary: "tl2099 任命 human 群副管理员（换任=替换；目标须为群内会话成员）", Params: "channel, contact"},
+				{ID: "tool:channel", Summary: "频道七合一（tl2178）：list 列频道 / read 读历史（按成员各自标已读）/ send 广播（落历史+逐成员信箱投递）/ cancel 撤回（已投递不可撤）/ invite 拉人（owner/deputy）/ create 副管理员建群 / set_deputy 任命副管理", Params: "action, channel?, message?/messageId?/contacts?/name?/contact? 等"},
 				{ID: "tool:dingtalk", Summary: "发钉钉消息（plugin，未必装）", Params: "按已装 plugin 的 schema"},
 				{ID: "tool:feishu", Summary: "发飞书消息（plugin，未必装）", Params: "按已装 plugin 的 schema"},
 				{ID: "tool:qq", Summary: "发 QQ 消息（plugin，未必装）", Params: "按已装 plugin 的 schema"},
 				{ID: "tool:weixin", Summary: "发微信消息（plugin，未必装）", Params: "按已装 plugin 的 schema"},
 			},
 			Examples: []string{
-				`{"action":"call","capability_id":"tool:channel_send","arguments":{"channel":"dev","message":"..."}}`,
-				`{"action":"call","capability_id":"tool:channel_read","arguments":{"channel":"dev","limit":20}}`,
+				`{"action":"call","capability_id":"tool:channel","arguments":{"action":"send","channel":"dev","message":"..."}}`,
+				`{"action":"call","capability_id":"tool:channel","arguments":{"action":"read","channel":"dev","limit":20}}`,
 			},
 		},
 	},
@@ -256,18 +253,53 @@ func ToolGroup(toolName string) string {
 	return toolGroupIndex()[strings.TrimSpace(toolName)]
 }
 
+// tl2178MergedAliasTools（工具面合并三组，20261216）：rename/lsp/channel 三件
+// L0 聚合工具的 14 个旧名弃用别名。与 sessionHubFrontedTools 同一撤出语义，
+// 但不挂 GroupDef.Fronted——Fronted 字段语义=「组 Entry（单值）subsumes 其
+// 曝光」，而 rename 不属于 session_hub 的 action 枚举、lsp 无组；三件都是
+// 独立 L0 件（组目录之外），故以独立名单并入 FrontedTools() 的同一消费点
+// （BuildCatalog 过滤，机制零新面）。
+//
+// 语义不变量（对偶测试钉住）：这 14 个名字仍注册在注册表（tool:<旧名> 直调
+// 走别名转发器可达、行为等价），但从 catalog 撤出——list/search/route/inspect
+// 不再单独曝光，聚合件的 action 枚举是唯一模型可见面（工具表账面 100→89）。
+var tl2178MergedAliasTools = []string{
+	// rename 三合一（action=session|topic|self）
+	"rename_session",
+	"rename_topic",
+	"set_session_title",
+	// lsp 四合一（action=definition|hover|references|diagnostics）
+	"lsp_definition",
+	"lsp_hover",
+	"lsp_references",
+	"lsp_diagnostics",
+	// channel 七合一（action=list|read|send|cancel|invite|create|set_deputy）
+	"channel_create",
+	"channel_cancel",
+	"channel_invite",
+	"channel_list",
+	"channel_read",
+	"channel_send",
+	"channel_set_deputy",
+}
+
 // FrontedTools returns the exposure-withdrawal set: builtin tool names whose
-// model-facing directory presence is subsumed by a group's L0 entry tool
-// (tl2179: the nine collaboration tools fronted by session_hub). BuildCatalog
-// drops these from the catalog so list/search/route/inspect never surface
-// them; registry resolution (use_capability tool:<name> calls, session_hub
-// delegation) is untouched.
+// model-facing directory presence is subsumed by an L0 aggregate entry tool
+// (tl2179: the nine collaboration tools fronted by session_hub; tl2178: the
+// fourteen deprecated aliases of the rename/lsp/channel mergers — same
+// withdrawal semantics, independent list, see tl2178MergedAliasTools).
+// BuildCatalog drops these from the catalog so list/search/route/inspect never
+// surface them; registry resolution (use_capability tool:<name> calls,
+// session_hub delegation, the alias forwarders) is untouched.
 func FrontedTools() map[string]bool {
-	out := make(map[string]bool, 16)
+	out := make(map[string]bool, 32)
 	for _, g := range groupCatalog {
 		for _, name := range g.Fronted {
 			out[name] = true
 		}
+	}
+	for _, name := range tl2178MergedAliasTools {
+		out[name] = true
 	}
 	return out
 }
