@@ -17,46 +17,57 @@ package remote
 // session kills (the WithSFTP doc already records the NAS killing fresh
 // sessions 322ms/685ms after restore) lands on the user.
 //
-// Two gaps, two pins (both red on the R7 code, green after the fix):
-//   - continuation pages: the R7 heal gate is Delivered()==0, so a page that
-//     fails after earlier pages landed NEVER enters the heal mouth — pin 1;
-//   - burst kills: after the first heal+retry fails, R7 reports the error
-//     with no further attempt — pin 2 pins a bounded, paced rebuild loop
-//     (maxStaleHealRounds has bounded the shared-handle heal at 2 rounds
-//     since tl2188r2 for the same server behavior; the pager path now has
-//     the same vocabulary).
+// Two pins after the tl2188r8r2 withdrawal (continuation inline heal pulled
+// back — see the first pin's doc for why):
+//   - continuation pages: the heal gate stays Delivered()==0 (the R7
+//     contract). A continuation EOF reports honestly and rebuilds NOTHING
+//     inline — pin 1 pins the deliberate withdrawal;
+//   - burst kills on the FIRST touch: the R7 single retry grows a bounded,
+//     paced rebuild loop (maxStaleHealRounds has bounded the shared-handle
+//     heal at 2 rounds since tl2188r2 for the same server behavior; the
+//     pager path now has the same vocabulary) — pin 2.
 //
-// 破坏即红 (red proof): drop the Delivered gate and pin 1's continuation
-// fails with the raw EOF again; drop the paced rebuild loop and pin 2 fails
-// at the second OPENDIR; unbound the loop (retry forever) and the killer-
-// injector pin (TestClientDirPageFirstTouchChannelDeathHealsWithoutReconnect,
-// updated to the R8 budget) sees OPENDIR climb past 4.
+// 破坏即红 (red proof): re-open the heal mouth to continuation pages
+// (Delivered gate dropped) and pin 1 fails — the inline rebuild would
+// return a page instead of the error; drop the paced rebuild loop and pin 2
+// fails at the second OPENDIR; unbind the loop (retry forever) and the
+// killer-injector pin
+// (TestClientDirPageFirstTouchChannelDeathHealsWithoutReconnect) sees
+// OPENDIR climb past 4.
 
 import (
 	"context"
 	"testing"
 
+	"reasonix/internal/remote/sftpfs"
 	"reasonix/internal/remote/sshtest"
 )
 
-// TestClientDirPageContinuationEOFHealsAndSucceeds is pin 1: a continuation
-// page whose READDIR dies mid-listing (page 1 delivered) must enter the same
-// heal mouth as a first touch — heal (probe-driven: healthy shared session
-// short-circuits, no reconnect), rebuild the pager, and return a page.
+// TestClientDirPageContinuationEOFReportsHonestly is the tl2188r8r2 pin: a
+// continuation page whose READDIR dies mid-listing (page 1 already
+// delivered) does NOT enter the heal mouth — the error is reported honestly
+// and the frontend's existing 重试 button re-arms a fresh listing (the R7
+// contract).
 //
-// The rebuilt pager restarts the listing from the TOP of the directory —
-// SFTP has no readdir seek, so the continuation cursor died with the
-// channel. The frontend's 加载更多 append already de-dups by path (never
-// trusts the wire to be replay-free), so a replayed prefix is dropped and
-// the user's list stays correct.
-func TestClientDirPageContinuationEOFHealsAndSucceeds(t *testing.T) {
+// This is a deliberate withdrawal, not an omission: an inline heal rebuild
+// restarts the listing at the TOP of the directory (SFTP readdir has no
+// seek), so it would return PAGE 1 to a caller asking for page k+1 — the
+// frontend's 加载更多 de-dups appends by path, so the replay lands as zero
+// growth and the user sees "clicked load-more, nothing happened". The real
+// fix (fast-forward past the delivered prefix) needs same-directory
+// ordering stability across two independent OPENDIRs, which the NAS did not
+// offer on 2026-12-16 (the target directory would not list at all: 6/6
+// fresh connections died with "connection lost: read header: EOF"; see the
+// delivery report, 返工停手 section). Until ordering is proven, continuation
+// pages report honestly — no silent no-growth spins.
+func TestClientDirPageContinuationEOFReportsHonestly(t *testing.T) {
 	_ = captureSlog(t)
 	root := seedPagerRoot(t)
 	srv := sshtest.Start(t, sshtest.Options{
 		Password: "x",
 		SFTPRoot: root,
 		// The 2nd READDIR (the continuation) dies with the production
-		// "read header: EOF" shape; every later READDIR passes.
+		// "read header: EOF" shape.
 		KillSFTPOnReadDirNth: 2,
 	})
 	c, counters, rec := startPagerClient(t, srv)
@@ -68,35 +79,41 @@ func TestClientDirPageContinuationEOFHealsAndSucceeds(t *testing.T) {
 	if err != nil || len(page) != 2 || done {
 		t.Fatalf("page 1 = %v done=%v err=%v, want 2 entries, listing still open", namesOf(page), done, err)
 	}
+	_, openDirBefore, _, _ := counters.snapshot()
 
-	// Page 2's READDIR is the killed one. Red on the R7 code: Delivered()==2
-	// keeps the heal gate shut and the raw EOF surfaces.
+	// Page 2's READDIR is the killed one. The caller gets the error (the
+	// frontend renders its retryable error row and keeps the loaded prefix);
+	// no inline heal/rebuild may fire for a continuation page.
 	page2, done2, err2 := c.DirPage(ctx, "normal", 2)
-	if err2 != nil {
-		t.Fatalf("continuation after a mid-page EOF err = %v (want a healed page via the same heal mouth as a first touch)", err2)
+	if err2 == nil {
+		t.Fatalf("continuation after a mid-page EOF err = nil, want the honest connection-lost error (inline continuation heal is withdrawn — a rebuilt pager would replay page 1)")
 	}
-	if len(page2) != 2 || done2 {
-		t.Fatalf("healed continuation = %v done=%v, want the rebuilt pager's first page (2 entries, listing open)", namesOf(page2), done2)
+	if len(page2) != 0 || !done2 {
+		t.Fatalf("failed continuation = %v done=%v, want nil/true (the manager drops the partial page)", namesOf(page2), done2)
 	}
-	if namesOf(page2)[0] != "x1.txt" {
-		t.Fatalf("healed continuation = %v, want a restart from the top of the directory (x1.txt first)", namesOf(page2))
+	if !sftpfs.IsConnLost(err2) {
+		t.Fatalf("continuation err = %v, want the connection-lost family (retryable)", err2)
 	}
 
-	// The heal was transport-healthy: probe short-circuit, NO reconnect.
+	// The withdrawal is visible in the wire budget: NO rebuild fired, so no
+	// new OPENDIR (the dead pager's OPENDIR already happened on page 1) and
+	// no reconnect (a healthy transport must not be poked).
+	if _, openDir, _, _ := counters.snapshot(); openDir != openDirBefore {
+		t.Fatalf("OPENDIR = %d (before %d): a continuation page must not inline-rebuild the pager — the fix is the frontend retry, not a top-of-listing replay", openDir, openDirBefore)
+	}
 	if got := srv.ConnCount(); got != connsBefore {
-		t.Fatalf("server saw %d connections (before %d): a healthy transport must short-circuit the heal with no dial", got, connsBefore)
+		t.Fatalf("server saw %d connections (before %d): the continuation failure must not dial", got, connsBefore)
 	}
 	if n := rec.count(StatusReconnecting); n != 0 {
-		t.Fatalf("reconnecting transitions = %d, want 0 (the continuation heal must not fuel a reconnect storm)", n)
-	}
-	if _, openDir, _, _ := counters.snapshot(); openDir != 2 {
-		t.Fatalf("OPENDIR = %d, want 2 (initial pager + one heal rebuild; more means the budget leaked)", openDir)
+		t.Fatalf("reconnecting transitions = %d, want 0 (session kills are not transport events)", n)
 	}
 
-	// The rebuilt listing continues paging normally.
-	tail, tailDone, terr := c.DirPage(ctx, "normal", 2)
-	if terr != nil || !tailDone || len(tail) != 0 {
-		t.Fatalf("tail after the healed continuation = %v done=%v err=%v, want empty/complete", namesOf(tail), tailDone, terr)
+	// The user-facing recovery path: the frontend retry re-arms a FRESH
+	// listing (loadDir drops the accumulated entries and starts over), which
+	// on this injector succeeds from the top (READDIR #2 was the only kill).
+	page3, done3, err3 := c.DirPage(ctx, "normal", 2)
+	if err3 != nil || len(page3) != 2 || done3 {
+		t.Fatalf("retry (fresh listing) = %v done=%v err=%v, want 2 entries", namesOf(page3), done3, err3)
 	}
 }
 
