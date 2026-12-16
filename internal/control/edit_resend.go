@@ -138,10 +138,11 @@ func (c *Controller) EditAndResend(turn int, display, input, original string) er
 	//      resendable），dock 形态行保留停靠（引导永不自动升格，仅丢内存
 	//      body）；同时缩小 finish-close drain 抢跑开轮的窗口。
 	//   b. 引导残留 settle —— consumed steer 行按 transcript 注入凭证核销；
-	//      凭证不足的留 uncertain（可检索、永不自动派发）。
+	//      凭证不足的留 uncertain（可检索、永不自动派发）。tl2260：走统一
+	//      reconcile 钩子（matcher 步 + 按 id 投递清扫同趟完成）。
 	c.discardParkedTurnsForEditResend()
-	if dropped := c.SettleConsumedGuidanceResidue("edit_resend"); dropped > 0 {
-		slog.Info("control: edit-resend settled consumed guidance residue", "count", dropped, "turn", turn)
+	if dropped := c.reconcileInboxStageSweep(reconcileStageEditResend).totalSettled(); dropped > 0 {
+		slog.Info("control: edit-resend settled guidance residue", "count", dropped, "turn", turn)
 	}
 
 	// 步骤 3：fork-at-turn 截断（rewind 通道原样：rotation gate + mutation

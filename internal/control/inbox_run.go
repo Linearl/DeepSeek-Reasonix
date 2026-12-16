@@ -45,6 +45,8 @@ func (c *Controller) RunInboxTurn(ctx context.Context, id string) error {
 		}
 		c.inbox.mu.Lock()
 		c.inbox.trackActive(id)
+		// tl2260: same folded-member binding as the async admission path.
+		c.inbox.recordMergedMembers(id, mergedMemberIDsFromExtra(env.Extra))
 		c.inbox.mu.Unlock()
 		c.emitInboxUserInput(id, textutil.FirstTrimmed(env.DisplayText, env.SubmitText), meta.CreatedAt, env.Extra[mergedSegmentsExtraKey])
 		return nil
@@ -112,10 +114,14 @@ func (c *Controller) emitInboxUserInput(itemID, display string, at time.Time, me
 // reload. at is the item's durable CreatedAt (tl 1152, see emitInboxUserInput).
 // mergedSegments (tl2151) is the merged carrier's structured segments stamp
 // (Extra[mergedSegmentsExtraKey]); empty on non-merged envelopes.
-func (c *Controller) submitPreparedInboxTurn(itemID, display string, at time.Time, mergedSegments string, run func(context.Context) error) admissionResult {
+// mergedMembers (tl2260) carries the folded member ids (mergedFrom) so the
+// turn-done consume boundary can retire carrier AND members by id in one
+// settle call; empty on non-merged envelopes.
+func (c *Controller) submitPreparedInboxTurn(itemID, display string, at time.Time, mergedSegments string, mergedMembers []string, run func(context.Context) error) admissionResult {
 	return c.runGuardedInbox(run, func() {
 		c.inbox.mu.Lock()
 		c.inbox.trackActive(itemID)
+		c.inbox.recordMergedMembers(itemID, mergedMembers)
 		c.inbox.mu.Unlock()
 		c.emitInboxUserInput(itemID, display, at, mergedSegments)
 	})
