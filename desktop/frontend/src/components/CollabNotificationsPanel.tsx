@@ -8,15 +8,19 @@
 //
 // 家族形态：与 CollabInboxPanel 的 embedded 视图一致——头部由 CollabHubPanel
 // 壳承担，本组件只渲染列表体；列表滚动容器 = 面板根本体（overflow:auto）。
+//
+// tl2274：读源迁统一通知队列 store（lib/noticeQueue collab 族读投影）——
+// notifyArchive 仍是唯一真相源（store 按 archive 数组身份校验重投影，本组件
+// 经 useNoticeQueue 订阅缝消费，与其他两面板同源同生命周期词汇）；200 FIFO /
+// 1s 去重 / 分页语义全留在 archive 层，DOM 零改动。
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   clearNotifications,
-  listNotifications,
-  onNotifyArchiveChange,
   type NotifyArchiveEntry,
   type NotifyArchiveLevel,
 } from "../lib/notifyArchive";
+import { useNoticeQueue } from "../lib/noticeQueue";
 import { useT } from "../lib/i18n";
 import { formatTimestampMs } from "../lib/messageTimestamp";
 import { useConfirmDialog } from "./ConfirmDialog";
@@ -42,14 +46,12 @@ const formatTime = formatTimestampMs;
 export function CollabNotificationsPanel() {
   const t = useT();
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
-  const [entries, setEntries] = useState<NotifyArchiveEntry[]>(() => listNotifications());
+  // tl2274：留档经统一队列 store 的 collab 投影进入（payload=原留档条目）。
+  const { notices } = useNoticeQueue<NotifyArchiveEntry>("collab");
+  const entries = useMemo(() => notices.map((n) => n.payload), [notices]);
   const [pageSize, setPageSize] = useState(collabNotificationsFirstPageSize);
   const [levelFilter, setLevelFilter] = useState<"all" | NotifyArchiveLevel>("all");
   const scrollRef = useRef<HTMLDivElement | null>(null);
-
-  // 新通知落档 / 清空 → 订阅缝推全量（内存态镜像，零 IO）。页水位保持不变：
-  // 正在浏览第 3 页时来新通知不把视图拽回首屏。
-  useEffect(() => onNotifyArchiveChange((next) => setEntries(next)), []);
 
   const filtered = useMemo(
     () => (levelFilter === "all" ? entries : entries.filter((e) => e.level === levelFilter)),

@@ -5,6 +5,15 @@ import { useT } from "../lib/i18n";
 import { recordNotification } from "../lib/notifyArchive";
 import { isNotifyKindEnabled, subscribeNotifyDisplayPrefs } from "../lib/notifyDisplayPrefs";
 import { ensureRtNoticeStack } from "../lib/rtNotice";
+import {
+  clearFamilyNotices,
+  dismissNotice,
+  dismissNoticesWhere,
+  enqueueNotice,
+  sweepExpiredNotices,
+  useNoticeQueue,
+  type NoticeEntry,
+} from "../lib/noticeQueue";
 
 // 任务991: 后台 tab 的 ask 感知 toast。面板挂在一个用户看不见的 tab 里时，
 // 806/844/849 的交互信号整体失效（鼠标够不着），45s 一到 autopilot 就替答——
@@ -24,15 +33,16 @@ import { ensureRtNoticeStack } from "../lib/rtNotice";
 // prompt_closed 事件是权威的终态信号，countdown 只是它的乐观镜像。
 // tl1464：渲染面迁入右下角统一堆叠（#rt-notice-stack，任务 910 骨架），
 // data-kind="action" 与 C 类诊断告警区分；.ask-bg-toast-container 容器退役。
+// tl2274：队列本体迁统一通知队列 store（lib/noticeQueue，id 键去重/TTL sweep/
+// max 同屏与三面板共用）；本组件只保留 UI 外壳（DOM 零改动）与家族副作用
+// （切 tab / 844 / 178），消亡三路（关闭/超时/点击）同一 removal 收口。
 
+/** ask-bg 条目的家族私有数据（tl2274：key→entry.id、deadlineAt→entry.expiresAt）。 */
 export interface AskBackgroundToastItem {
-  key: string;
   tabId: string;
   askId: string;
   waitMs: number;
   summary: string;
-  /** 绝对到期时刻（Date.now() 基准）；null = attended ask，无自动到期。 */
-  deadlineAt: number | null;
 }
 
 const FADE_MS = 3000;
@@ -60,8 +70,9 @@ export function askBgDeadlineAt(nowMs: number, waitMs: number): number | null {
   return nowMs + Math.max(waitMs, min);
 }
 
-function toastKey(tabId: string, askId: string): string {
-  return `${tabId}::${askId}`;
+/** 统一队列条目 id：ask 维度去重键（同 tab 同 ask 双发只占一条）。 */
+function askNoticeId(tabId: string, askId: string): string {
+  return `ask-bg:${tabId}::${askId}`;
 }
 
 export function AskBackgroundToasts({ activeTabId, onSwitchTab }: {
@@ -69,37 +80,42 @@ export function AskBackgroundToasts({ activeTabId, onSwitchTab }: {
   onSwitchTab: (tabId: string) => void;
 }): ReactElement | null {
   const t = useT();
-  const [items, setItems] = useState<AskBackgroundToastItem[]>([]);
-  const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+  // tl2274：队列=统一 store 的 ask-bg 族（id 键去重/TTL sweep/max 同屏收口在彼处）。
+  const { notices } = useNoticeQueue<AskBackgroundToastItem>("ask-bg");
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   // tl1464：右下统一堆叠容器（任务 910 骨架），挂载时取/建一次。
   const [stackEl, setStackEl] = useState<HTMLElement | null>(null);
-  const hoveredKeyRef = useRef<string | null>(null);
-  hoveredKeyRef.current = hoveredKey;
+  const hoveredIdRef = useRef<string | null>(null);
+  hoveredIdRef.current = hoveredId;
 
   useEffect(() => {
     setStackEl(ensureRtNoticeStack());
   }, []);
 
-  // 到期清理 + 渐隐 tick。单一 interval 驱动全部 toast 的剩余时间，
-  // 数量个位数（后台同时有 ask 的 tab 极少），200ms 精度足够。
+  // tl2274：卸载清场——活族条目是本面板的展示态，无展示面即无活条目
+  // （task991 fresh() 的卸载清场契约；StrictMode 挂载双跑时队列为空，清场无感）。
+  useEffect(() => () => clearFamilyNotices("ask-bg"), []);
+
+  // 渐隐 + 到期 tick（tl2274：同一 interval 既驱动剩余时间→透明度的渲染，也
+  // 驱动 store 的 TTL sweep 收口——节拍/lifecycle 与旧组件的 200ms tick 完全
+  // 对齐，到期感知精度不变）。
+  const hasTtl = useMemo(() => notices.some((entry) => entry.expiresAt !== null), [notices]);
   useEffect(() => {
-    if (items.length === 0) return;
+    if (!hasTtl) return;
     const timer = setInterval(() => {
-      const clock = Date.now();
-      setNow(clock);
-      setItems((current) => current.filter((item) => item.deadlineAt === null || item.deadlineAt > clock));
+      setNow(Date.now());
+      sweepExpiredNotices();
     }, TICK_MS);
     return () => clearInterval(timer);
-  }, [items.length === 0]);
+  }, [hasTtl]);
 
-  // 后端通知到达：新增或刷新（同 key 只更新到期时刻，不重复堆叠）。
+  // 后端通知到达：统一队列同 id 刷新（重发沉底=旧 filter+push 语义）。
   // tl1464：A 类开关关闭时只跳过展示态的堆叠（留档在上面照写——留档≠展示）；
   // 渲染处的实时闸门负责「开着时弹出的 toast 在关闭后立即隐藏」。
   useEffect(() => {
     return onAskBackground((notice: AskBackgroundNotice) => {
       if (!notice?.tabId || !notice?.askId) return;
-      const key = toastKey(notice.tabId, notice.askId);
       const waitMs = Number(notice.waitMs) || 0;
       // tl1458：后台 ask 落通知留档（warn 档——需要用户处置的挂起问题）。
       // 留档≠拦截：下方 toast 通路原样（计时/hover/点击语义零变化）。
@@ -110,19 +126,20 @@ export function AskBackgroundToasts({ activeTabId, onSwitchTab }: {
         detail: `tab ${notice.tabId} · ask ${notice.askId}`,
       });
       if (!isNotifyKindEnabled("actionFeedback")) return;
-      setItems((current) => {
-        const next = current.filter((item) => item.key !== key);
-        next.push({
-          key,
+      enqueueNotice<AskBackgroundToastItem>({
+        id: askNoticeId(notice.tabId, notice.askId),
+        family: "ask-bg",
+        text: String(notice.summary ?? "") || t("ask.bgToast"),
+        level: "warn",
+        // tl1464：展示窗口 = max(waitMs, 10s 下限)（用户修正2，只延长不缩短）。
+        expiresAt: askBgDeadlineAt(Date.now(), waitMs),
+        payload: {
           tabId: notice.tabId,
           askId: notice.askId,
           waitMs,
           summary: String(notice.summary ?? ""),
-          // tl1464：展示窗口 = max(waitMs, 10s 下限)（用户修正2，只延长不缩短）。
-          deadlineAt: askBgDeadlineAt(Date.now(), waitMs),
-        });
-        return next;
-      });
+        },
+      }, { moveToEnd: true });
     });
   }, []);
 
@@ -134,59 +151,65 @@ export function AskBackgroundToasts({ activeTabId, onSwitchTab }: {
       if (e.kind !== "prompt_answered" && e.kind !== "prompt_closed") return;
       const askId = e.itemId ?? (e.ask as { id?: string } | undefined)?.id;
       if (!askId) return;
-      setItems((current) => current.filter((item) => item.askId !== askId));
+      dismissNoticesWhere("ask-bg", (entry) => (entry.payload as AskBackgroundToastItem).askId === askId);
     });
   }, []);
 
   // 用户自己切到了该 tab：toast 完成使命，静默退场。
   useEffect(() => {
     if (!activeTabId) return;
-    setItems((current) => current.filter((item) => item.tabId !== activeTabId));
+    dismissNoticesWhere("ask-bg", (entry) => (entry.payload as AskBackgroundToastItem).tabId === activeTabId);
   }, [activeTabId]);
 
   // hover = 「我在看」：恢复满亮 + 本地计时重置为满窗口（tl1464 起同样含 10s
   // 下限，与到达口径同源）+ 同步重置后端窗口（844 activity 信号，重置而非停
   // 表；预算封顶在后端）。
-  const handleHover = useCallback((item: AskBackgroundToastItem) => {
-    setHoveredKey((current) => (current === item.key ? current : item.key));
-    if (item.waitMs > 0) {
-      setItems((current) => current.map((entry) =>
-        entry.key === item.key ? { ...entry, deadlineAt: askBgDeadlineAt(Date.now(), entry.waitMs) } : entry));
+  const handleHover = useCallback((entry: NoticeEntry<AskBackgroundToastItem>) => {
+    setHoveredId((current) => (current === entry.id ? current : entry.id));
+    if (entry.payload.waitMs > 0) {
+      enqueueNotice<AskBackgroundToastItem>({
+        id: entry.id,
+        family: "ask-bg",
+        text: entry.text,
+        level: "warn",
+        expiresAt: askBgDeadlineAt(Date.now(), entry.payload.waitMs),
+        payload: entry.payload,
+      });
       try {
-        app.NotifyAskActivityForTab(item.tabId, item.askId).catch(() => {});
+        app.NotifyAskActivityForTab(entry.payload.tabId, entry.payload.askId).catch(() => {});
       } catch {
         // best effort
       }
     }
   }, []);
 
-  const handleMouseLeave = useCallback((item: AskBackgroundToastItem) => {
-    setHoveredKey((current) => (current === item.key ? null : current));
+  const handleMouseLeave = useCallback((entry: NoticeEntry<AskBackgroundToastItem>) => {
+    setHoveredId((current) => (current === entry.id ? null : current));
   }, []);
 
   // 点击 = 切 tab + 重置后端窗口（178 re-presented：fresh window + fresh budget，
-  // 非停表）+ 移除 toast。
-  const handleClick = useCallback((item: AskBackgroundToastItem) => {
-    setItems((current) => current.filter((entry) => entry.key !== item.key));
+  // 非停表）+ 移除 toast（tl2274：移除走统一队列 dismiss 收口）。
+  const handleClick = useCallback((entry: NoticeEntry<AskBackgroundToastItem>) => {
+    dismissNotice(entry.id);
     try {
-      app.NotifyAskReattachForTab(item.tabId, item.askId).catch(() => {});
+      app.NotifyAskReattachForTab(entry.payload.tabId, entry.payload.askId).catch(() => {});
     } catch {
       // best effort
     }
-    onSwitchTab(item.tabId);
+    onSwitchTab(entry.payload.tabId);
   }, [onSwitchTab]);
 
   // 手动关闭：仅移除，零后端调用（关闭≠撤回决策）。
-  const handleClose = useCallback((item: AskBackgroundToastItem) => {
-    setItems((current) => current.filter((entry) => entry.key !== item.key));
+  const handleClose = useCallback((entry: NoticeEntry<AskBackgroundToastItem>) => {
+    dismissNotice(entry.id);
   }, []);
 
-  const fades = useMemo(() => items.map((item) => {
-    if (item.deadlineAt === null) return { item, opacity: 1 };
-    const remaining = item.deadlineAt - now;
-    if (hoveredKey === item.key) return { item, opacity: 1 };
-    return { item, opacity: Math.max(0, Math.min(1, remaining / FADE_MS)) };
-  }), [items, now, hoveredKey]);
+  const fades = useMemo(() => notices.map((entry) => {
+    if (entry.expiresAt === null) return { entry, opacity: 1 };
+    const remaining = entry.expiresAt - now;
+    if (hoveredId === entry.id) return { entry, opacity: 1 };
+    return { entry, opacity: Math.max(0, Math.min(1, remaining / FADE_MS)) };
+  }), [notices, now, hoveredId]);
 
   // tl1464：迁入右下统一堆叠（#rt-notice-stack）。每条自带 role="status" 保留
   // 原容器 aria-live=polite 的播报语义；data-kind="action" 与 C 类区分。
@@ -196,21 +219,21 @@ export function AskBackgroundToasts({ activeTabId, onSwitchTab }: {
   );
   if (fades.length === 0 || !stackEl || !actionFeedbackOn) return null;
   return createPortal(
-    fades.map(({ item, opacity }) => (
+    fades.map(({ entry, opacity }) => (
       <div
-        key={item.key}
+        key={entry.id}
         className="ask-bg-toast"
         data-kind="action"
         role="status"
         style={{ opacity }}
-        onClick={() => handleClick(item)}
-        onMouseEnter={() => handleHover(item)}
-        onMouseLeave={() => handleMouseLeave(item)}
+        onClick={() => handleClick(entry)}
+        onMouseEnter={() => handleHover(entry)}
+        onMouseLeave={() => handleMouseLeave(entry)}
       >
         <span className="ask-bg-toast__icon">⚠</span>
         <div className="ask-bg-toast__body">
           <div className="ask-bg-toast__title">{t("ask.bgToast")}</div>
-          {item.summary && <div className="ask-bg-toast__summary">{item.summary}</div>}
+          {entry.payload.summary && <div className="ask-bg-toast__summary">{entry.payload.summary}</div>}
         </div>
         <button
           type="button"
@@ -219,7 +242,7 @@ export function AskBackgroundToasts({ activeTabId, onSwitchTab }: {
           title={t("common.close")}
           onClick={(event) => {
             event.stopPropagation();
-            handleClose(item);
+            handleClose(entry);
           }}
         >
           ✕
