@@ -1259,6 +1259,7 @@ export interface AppBindings extends ModelSettingsBindings, SessionCatalogBindin
   CreateProjectGroup(scope: string, workspaceRoot: string, title: string): Promise<ManageSessionsGroupResult>;
   CreateSessionGroup(scope: string, workspaceRoot: string, topicId: string, title: string, parentId: string): Promise<ManageSessionsGroupResult>;
   DeleteProjectGroup(groupId: string, cascade: boolean, confirm: boolean): Promise<ManageSessionsGroupResult>;
+  SetProjectGroup(workspaceRoot: string, groupId: string): Promise<ManageSessionsGroupResult>;
   DeleteSessionGroup(scope: string, workspaceRoot: string, groupId: string, dryRun: boolean, cascade: boolean): Promise<ManageSessionsGroupResult>;
   RenameProjectGroup(groupId: string, title: string): Promise<ManageSessionsGroupResult>;
   RenameSessionGroup(scope: string, workspaceRoot: string, groupId: string, title: string): Promise<ManageSessionsGroupResult>;
