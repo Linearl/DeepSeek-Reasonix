@@ -3054,6 +3054,11 @@ export const zh: Record<DictKey, string> = {
   "tasklist.overview.prioDist": "未完成按优先级",
   "tasklist.overview.unlabeled": "（未标）",
   "tasklist.overview.emptyOpen": "当前没有未完成任务。",
+  // tl2281 — 统计子卡片条形↔饼图切换 + 任务列表 tab 命中计数（对齐 tl2231
+  // 双数字语义：筛选命中/全库总数）。
+  "tasklist.chart.toPie": "切换为饼状图",
+  "tasklist.chart.toBar": "切换为条形图",
+  "tasklist.list.countHint": "任务计数：筛选命中/全库总数",
   // tl1810 — 优先级标签 hover 定义（20261125 草案；面板 tooltip 单一文案源，
   // 合法口径 = tl.py _norm_prio 的 P0-P3）。
   "tasklist.prio.p0": "阻断级：立即处理",

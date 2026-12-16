@@ -33,9 +33,9 @@
 //   通道（Go diff → tl.py set/edit）；失败（含 conflict）行值不变。
 //   护栏1：probe 不可用 → 新建/态迁/内联编辑入口全部置灰只读降级。
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Activity, Download, ExternalLink, Plus, RefreshCw, RotateCcw, Settings2, X } from "lucide-react";
+import { Activity, BarChart3, Download, ExternalLink, PieChart, Plus, RefreshCw, RotateCcw, Settings2, X } from "lucide-react";
 import { createSafeMeasureElement, createSafeObserveElementRect } from "../lib/virtualViewport";
 import { Tooltip } from "./Tooltip";
 import { AnchoredPopover } from "./AnchoredPopover";
@@ -61,13 +61,18 @@ import {
   writeTasklistFilters,
 } from "../lib/tasklistFilterMemory";
 import {
+  readTasklistChartModes,
   readTasklistView,
+  writeTasklistChartModes,
   writeTasklistView,
+  type TasklistChartCard,
+  type TasklistChartModes,
   type TasklistSortDir,
   type TasklistSortKey,
   type TasklistTab,
   type TasklistViewState,
 } from "../lib/tasklistViewMemory";
+import { buildTasklistPieSlices, type TasklistPieModel } from "../lib/tasklistPieChart";
 import { useAppNavigationStore } from "../store/appNavigation";
 import { useT } from "../lib/i18n";
 import { useMountTransition } from "../lib/useMountTransition";
@@ -338,6 +343,17 @@ export function TasklistPanel({
     viewRef.current = nextView;
     setView(nextView);
     writeTasklistView(selRootRef.current, nextView);
+  }, []);
+
+  // tl2281：统计子卡片图表形态（bar|pie）——全局显示偏好（跨会话持久，
+  // 不随项目作用域切换；记忆机制见 tasklistViewMemory chartModes 节）。
+  const [chartModes, setChartModes] = useState<TasklistChartModes>(() => readTasklistChartModes());
+  const toggleChartMode = useCallback((card: TasklistChartCard) => {
+    setChartModes((prev) => {
+      const next: TasklistChartModes = { ...prev, [card]: prev[card] === "pie" ? "bar" : "pie" };
+      writeTasklistChartModes(next);
+      return next;
+    });
   }, []);
 
   // 组件保活跨开合（open: false -> true）时重新从 storage 同步当前作用域记忆。
@@ -693,6 +709,19 @@ export function TasklistPanel({
   const maxStatus = useMemo(() => Math.max(1, ...(overview?.byStatus ?? []).map((c) => c.count)), [overview]);
   const maxDomain = useMemo(() => Math.max(1, ...(overview?.openByDomain ?? []).map((c) => c.count)), [overview]);
   const maxPrio = useMemo(() => Math.max(1, ...(overview?.openByPriority ?? []).map((c) => c.count)), [overview]);
+  // tl2281：饼形态分片模型——与条形图同源 counts（状态按 8 态固定序补零桶，
+  // 领域/优先级用未完成分布原序）；占比=count/总和（纯函数单点出口，测试钉面）。
+  const statusPieModel = useMemo(
+    () => buildTasklistPieSlices(
+      TASKLIST_STATUS_KEYS.map((key) => {
+        const bucket = (overview?.byStatus ?? []).find((c) => c.key === key);
+        return { key, count: bucket?.count ?? 0 };
+      }),
+    ),
+    [overview],
+  );
+  const domainPieModel = useMemo(() => buildTasklistPieSlices(overview?.openByDomain ?? []), [overview]);
+  const prioPieModel = useMemo(() => buildTasklistPieSlices(overview?.openByPriority ?? []), [overview]);
   const priorityOptions = useMemo(() => {
     const base = (overview?.byPriority ?? []).map((c) => c.key).filter((k) => k !== "");
     return filters.priority && !base.includes(filters.priority) ? [filters.priority, ...base] : base;
@@ -751,6 +780,15 @@ export function TasklistPanel({
               {t("tasklist.tab.list")}
             </button>
           </span>
+          {/* tl2281：任务列表 tab 命中计数（筛选命中/全库总数，对齐 tl2231 双数字
+              形态）。真总数口径：命中数=查询 total（懒加载截断不影响，与已加载
+              行数无关）；全库=overview.total。任一缺席不渲染——绝不显示误导性
+              的 total/total（tl2231 同约定）。 */}
+          {tab === "list" && list && overview && (
+            <span className="tlpanel__tab-count" data-testid="tl-list-count" title={t("tasklist.list.countHint")}>
+              {list.total}/{overview.total}
+            </span>
+          )}
           <span className="res-panel__spacer" />
           {overview && (
             <span className="wf-panel__runstate res-panel__tick" data-testid="tl-cached">
@@ -842,31 +880,73 @@ export function TasklistPanel({
               </div>
 
               <section className="res-panel__section">
-                <h3 className="res-panel__section-title">{t("tasklist.overview.statusDist")}</h3>
-                <div className="tlpanel__bars">
-                  {TASKLIST_STATUS_KEYS.map((key) => {
-                    const bucket = overview.byStatus.find((c) => c.key === key);
-                    const count = bucket?.count ?? 0;
-                    return (
-                      <div className="tlpanel__bar-row" key={key} data-testid={`tl-status-${key}`}>
-                        <span className="tlpanel__bar-label">{t(`tasklist.status.${key}`)}</span>
-                        {/* 轨道/填充必须用块级元素（ResourcePanel 同款 div 契约）：
-                            span 在轨道内的 inline 格式化上下文里 width/height 不生效，
-                            填充零宽不渲染（tl1746 返修根因）。 */}
-                        <div className="res-panel__sysbar tlpanel__bar">
-                          <div className="res-panel__sysbar-fill" style={{ width: `${Math.round((count / maxStatus) * 100)}%` }} />
-                        </div>
-                        <span className="tlpanel__bar-count">{count}</span>
-                      </div>
-                    );
-                  })}
+                {/* tl2281：子卡片头行——标题 + 右上角条形↔饼图切换钮（图标语义=
+                    「点下去得到什么」：bar 态显饼图标、pie 态显条形图标）。 */}
+                <div className="tlpanel__dist-head">
+                  <h3 className="res-panel__section-title">{t("tasklist.overview.statusDist")}</h3>
+                  <button
+                    type="button"
+                    className="tlpanel__chart-toggle"
+                    data-testid="tl-chart-toggle-status"
+                    aria-label={chartModes.status === "pie" ? t("tasklist.chart.toBar") : t("tasklist.chart.toPie")}
+                    title={chartModes.status === "pie" ? t("tasklist.chart.toBar") : t("tasklist.chart.toPie")}
+                    onClick={() => toggleChartMode("status")}
+                  >
+                    {chartModes.status === "pie" ? <BarChart3 size={13} /> : <PieChart size={13} />}
+                  </button>
                 </div>
+                {chartModes.status === "pie" ? (
+                  <DistPie
+                    model={statusPieModel}
+                    testId="status"
+                    ariaLabel={t("tasklist.overview.statusDist")}
+                    renderLabel={(key) => tasklistStatusLabel(key, t)}
+                  />
+                ) : (
+                  <div className="tlpanel__bars">
+                    {TASKLIST_STATUS_KEYS.map((key) => {
+                      const bucket = overview.byStatus.find((c) => c.key === key);
+                      const count = bucket?.count ?? 0;
+                      return (
+                        <div className="tlpanel__bar-row" key={key} data-testid={`tl-status-${key}`}>
+                          <span className="tlpanel__bar-label">{t(`tasklist.status.${key}`)}</span>
+                          {/* 轨道/填充必须用块级元素（ResourcePanel 同款 div 契约）：
+                              span 在轨道内的 inline 格式化上下文里 width/height 不生效，
+                              填充零宽不渲染（tl1746 返修根因）。 */}
+                          <div className="res-panel__sysbar tlpanel__bar">
+                            <div className="res-panel__sysbar-fill" style={{ width: `${Math.round((count / maxStatus) * 100)}%` }} />
+                          </div>
+                          <span className="tlpanel__bar-count">{count}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </section>
 
               <section className="res-panel__section">
-                <h3 className="res-panel__section-title">{t("tasklist.overview.domainDist")}</h3>
+                <div className="tlpanel__dist-head">
+                  <h3 className="res-panel__section-title">{t("tasklist.overview.domainDist")}</h3>
+                  <button
+                    type="button"
+                    className="tlpanel__chart-toggle"
+                    data-testid="tl-chart-toggle-domain"
+                    aria-label={chartModes.domain === "pie" ? t("tasklist.chart.toBar") : t("tasklist.chart.toPie")}
+                    title={chartModes.domain === "pie" ? t("tasklist.chart.toBar") : t("tasklist.chart.toPie")}
+                    onClick={() => toggleChartMode("domain")}
+                  >
+                    {chartModes.domain === "pie" ? <BarChart3 size={13} /> : <PieChart size={13} />}
+                  </button>
+                </div>
                 {(overview.openByDomain.length === 0) ? (
                   <p className="settings-field__hint-line">{t("tasklist.overview.emptyOpen")}</p>
+                ) : chartModes.domain === "pie" ? (
+                  <DistPie
+                    model={domainPieModel}
+                    testId="domain"
+                    ariaLabel={t("tasklist.overview.domainDist")}
+                    renderLabel={(key) => key || t("tasklist.overview.unlabeled")}
+                  />
                 ) : (
                   <div className="tlpanel__bars">
                     {overview.openByDomain.map((c: TasklistCount) => (
@@ -883,9 +963,28 @@ export function TasklistPanel({
               </section>
 
               <section className="res-panel__section">
-                <h3 className="res-panel__section-title">{t("tasklist.overview.prioDist")}</h3>
+                <div className="tlpanel__dist-head">
+                  <h3 className="res-panel__section-title">{t("tasklist.overview.prioDist")}</h3>
+                  <button
+                    type="button"
+                    className="tlpanel__chart-toggle"
+                    data-testid="tl-chart-toggle-prio"
+                    aria-label={chartModes.prio === "pie" ? t("tasklist.chart.toBar") : t("tasklist.chart.toPie")}
+                    title={chartModes.prio === "pie" ? t("tasklist.chart.toBar") : t("tasklist.chart.toPie")}
+                    onClick={() => toggleChartMode("prio")}
+                  >
+                    {chartModes.prio === "pie" ? <BarChart3 size={13} /> : <PieChart size={13} />}
+                  </button>
+                </div>
                 {(overview.openByPriority.length === 0) ? (
                   <p className="settings-field__hint-line">{t("tasklist.overview.emptyOpen")}</p>
+                ) : chartModes.prio === "pie" ? (
+                  <DistPie
+                    model={prioPieModel}
+                    testId="prio"
+                    ariaLabel={t("tasklist.overview.prioDist")}
+                    renderLabel={(key) => <PrioLabel value={key} t={t} fallback={t("tasklist.overview.unlabeled")} />}
+                  />
                 ) : (
                   <div className="tlpanel__bars">
                     {overview.openByPriority.map((c: TasklistCount) => (
@@ -1386,6 +1485,42 @@ function StatCard({ label, value, tone }: { label: string; value: number; tone?:
     <div className={`tlpanel__card${tone ? ` tlpanel__card--${tone}` : ""}`}>
       <span className="tlpanel__card-value">{value}</span>
       <span className="tlpanel__card-label">{label}</span>
+    </div>
+  );
+}
+
+/** tl2281 — 饼形态渲染：conic-gradient 盘面（纯 CSS，零图表库依赖）+ 图例
+ *  （色槽/标签/计数）。空数据集（总和 0）渲染空态盘面（--empty 素盘）。
+ *  色槽变量 --tl-pie-N 由 styles.css `.tlpanel__pie-disc` 承载（主题 token
+ *  color-mix，深浅主题自适应）；分片占比一致性由 tl2281 测试钉面。 */
+function DistPie({
+  model,
+  testId,
+  ariaLabel,
+  renderLabel,
+}: {
+  model: TasklistPieModel;
+  testId: string;
+  ariaLabel: string;
+  renderLabel: (key: string) => ReactNode;
+}) {
+  return (
+    <div className="tlpanel__pie" data-testid={`tl-pie-${testId}`}>
+      <div
+        className={`tlpanel__pie-disc${model.gradient ? "" : " tlpanel__pie-disc--empty"}`}
+        role="img"
+        aria-label={ariaLabel}
+        style={model.gradient ? { background: model.gradient } : undefined}
+      />
+      <ul className="tlpanel__pie-legend">
+        {model.slices.map((slice) => (
+          <li className="tlpanel__pie-legend-item" key={slice.key || "__unlabeled__"}>
+            <span aria-hidden="true" className="tlpanel__pie-swatch" style={{ background: `var(${slice.colorVar})` }} />
+            <span className="tlpanel__pie-legend-label">{renderLabel(slice.key)}</span>
+            <span className="tlpanel__pie-legend-count">{slice.count}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
