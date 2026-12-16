@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/event"
 )
 
@@ -361,7 +362,7 @@ func TestRemoteRuntimeStateOldSelectionFrameOnlyUpdatesBackground(t *testing.T) 
 	next := remoteRuntimeTestSnapshot("new-selection", 1, "executing")
 	a.registry.Mu.Lock()
 	tab.SelectionRevision++
-	commitRemoteTabAttachRoute(tab, nextPath, false)
+	desktopremote.CommitTabAttachRoute(tab, nextPath, false)
 	acceptRemoteRuntimeStateLocked(tab, nextPath, next, true)
 	a.registry.Mu.Unlock()
 	oldCompleted := remoteRuntimeTestSnapshot("old-selection", 3, "idle")

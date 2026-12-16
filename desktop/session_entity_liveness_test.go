@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 )
@@ -32,7 +33,7 @@ func TestSessionEntityDisconnectedBoundaries(t *testing.T) {
 	dir := t.TempDir()
 
 	// 空路径 = 未绑定会话路径，没有实体可断。
-	if !sessionEntityExists("") {
+	if !session.SessionEntityExists("") {
 		t.Fatal("empty session path must count as existing (nothing to disconnect)")
 	}
 	if tabSessionDisconnectedForPath("   ", true) {
@@ -44,7 +45,7 @@ func TestSessionEntityDisconnectedBoundaries(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{\"role\":\"user\",\"content\":\"hi\"}\n"), 0o644); err != nil {
 		t.Fatalf("write session: %v", err)
 	}
-	if !sessionEntityExists(path) {
+	if !session.SessionEntityExists(path) {
 		t.Fatal("on-disk session file must count as existing")
 	}
 
@@ -162,8 +163,8 @@ func TestTabMetaClearsRunningGhostWhenSessionEntityMissing(t *testing.T) {
 	if meta.Runtime.Phase != sessionRuntimeFailed {
 		t.Fatalf("ghost runtime phase = %q, want %q", meta.Runtime.Phase, sessionRuntimeFailed)
 	}
-	if meta.Runtime.Issue == nil || meta.Runtime.Issue.Code != sessionMissingRuntimeIssueCode {
-		t.Fatalf("ghost runtime issue = %#v, want code %q", meta.Runtime.Issue, sessionMissingRuntimeIssueCode)
+	if meta.Runtime.Issue == nil || meta.Runtime.Issue.Code != session.SessionMissingRuntimeIssueCode {
+		t.Fatalf("ghost runtime issue = %#v, want code %q", meta.Runtime.Issue, session.SessionMissingRuntimeIssueCode)
 	}
 	if !strings.Contains(meta.Runtime.Issue.Message, "会话已断开") {
 		t.Fatalf("ghost issue message %q must carry the disconnect wording", meta.Runtime.Issue.Message)
@@ -231,8 +232,8 @@ func TestTabMetaMarksRestoredSkeletonDisconnectedWhenEntityMissing(t *testing.T)
 	if meta.Runtime.Phase != sessionRuntimeFailed {
 		t.Fatalf("disconnected skeleton phase = %q, want %q", meta.Runtime.Phase, sessionRuntimeFailed)
 	}
-	if meta.Runtime.Issue == nil || meta.Runtime.Issue.Code != sessionMissingRuntimeIssueCode {
-		t.Fatalf("disconnected skeleton issue = %#v, want code %q", meta.Runtime.Issue, sessionMissingRuntimeIssueCode)
+	if meta.Runtime.Issue == nil || meta.Runtime.Issue.Code != session.SessionMissingRuntimeIssueCode {
+		t.Fatalf("disconnected skeleton issue = %#v, want code %q", meta.Runtime.Issue, session.SessionMissingRuntimeIssueCode)
 	}
 	if meta.Ready {
 		t.Fatal("disconnected skeleton must not project ready")

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/config"
 	"time"
 )
@@ -23,7 +24,7 @@ import (
 // 嵌套层。并发 trash 流竞态留下的正是这类非标桶。
 func writeStrictlyInvalidTrashRecord(t *testing.T, dir string) (transcriptPath string) {
 	t.Helper()
-	transcriptPath = filepath.Join(sessionTrashPath(dir), "nested-form.jsonl", "nested", "nested-form.jsonl")
+	transcriptPath = filepath.Join(session.SessionTrashPath(dir), "nested-form.jsonl", "nested", "nested-form.jsonl")
 	if err := os.MkdirAll(filepath.Dir(transcriptPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +66,7 @@ func TestTrashedSessionDirStillRejectsOutsideAndEscapePaths(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(sessionTrashPath(dir), 0o755); err != nil {
+	if err := os.MkdirAll(session.SessionTrashPath(dir), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	app := NewApp()
@@ -82,13 +83,13 @@ func TestTrashedSessionDirStillRejectsOutsideAndEscapePaths(t *testing.T) {
 	}
 
 	// 逃逸路径(..):硬拒,白名单永不接。
-	escape := filepath.Join(sessionTrashPath(dir), "..", "..", "escaped.jsonl")
+	escape := filepath.Join(session.SessionTrashPath(dir), "..", "..", "escaped.jsonl")
 	if _, err := app.trashedSessionDir(escape); err == nil {
 		t.Fatal("an escaping path must stay rejected")
 	}
 
 	// 直接落在 .trash 根(无桶):不放行。
-	loose := filepath.Join(sessionTrashPath(dir), "loose.jsonl")
+	loose := filepath.Join(session.SessionTrashPath(dir), "loose.jsonl")
 	if err := os.WriteFile(loose, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}

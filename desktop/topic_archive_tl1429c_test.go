@@ -30,6 +30,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/store"
 )
@@ -187,7 +188,7 @@ func TestHolderLogAttrsInProcessHolderNamesScopeNotPidZero(t *testing.T) {
 	evidence := []agent.SessionLockHolderEvidence{
 		{Kind: "removal_guard", AcquiredAt: time.Now().UTC()},
 	}
-	attrs := sessionLeaseHolderLogAttrsWithEvidence(nil, evidence)
+	attrs := session.SessionLeaseHolderLogAttrsWithEvidence(nil, evidence)
 	values := map[string]any{}
 	for i := 0; i+1 < len(attrs); i += 2 {
 		values[attrs[i].(string)] = attrs[i+1]
@@ -206,7 +207,7 @@ func TestHolderLogAttrsInProcessHolderNamesScopeNotPidZero(t *testing.T) {
 	}
 
 	// 对照:无登记证据的真未知形态保持 holder_pid=0(诚实零身份)。
-	unknown := sessionLeaseHolderLogAttrsWithEvidence(nil, nil)
+	unknown := session.SessionLeaseHolderLogAttrsWithEvidence(nil, nil)
 	unknownValues := map[string]any{}
 	for i := 0; i+1 < len(unknown); i += 2 {
 		unknownValues[unknown[i].(string)] = unknown[i+1]

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"slices"
 	"strings"
 	"testing"
@@ -559,7 +560,7 @@ func TestRemoteProjectSessionsAdoptsAuthoritativeCurrentRoute(t *testing.T) {
 		Session:       remoteTabSessionState{Name: "a", Path: "/a.jsonl"},
 		Routing:       remoteTabSessionRouting{CurrentPath: "/a.jsonl", Running: map[string]bool{}},
 		PendingEvents: map[string]json.RawMessage{"approval_request:1": json.RawMessage(`{"kind":"approval_request"}`)},
-		Runtime:       remoteTabRuntimeState{PendingPrompt: true},
+		Runtime:       desktopremote.TabRuntimeState{PendingPrompt: true},
 	}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	a.remoteEventHook = log.add
@@ -603,7 +604,7 @@ func TestExternalSessionResetPreservesBlankIdentity(t *testing.T) {
 		PendingEvents: map[string]json.RawMessage{
 			"approval_request:old": json.RawMessage(`{"kind":"approval_request"}`),
 		},
-		Runtime: remoteTabRuntimeState{Running: true, PendingPrompt: true, Cancellable: true},
+		Runtime: desktopremote.TabRuntimeState{Running: true, PendingPrompt: true, Cancellable: true},
 	}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	a.remoteEventHook = log.add // tl2066 预存红随件：断言面漏接线（同文件健康测试同款缝）
@@ -654,7 +655,7 @@ func remoteSessionTestClient(t *testing.T, fs *fakeServe) (*http.Client, context
 func TestEnterRemoteSessionPathSkipsSessionCatalog(t *testing.T) {
 	fs := newFakeServe(t, "s3cret", nil)
 	client, ctx := remoteSessionTestClient(t, fs)
-	target, err := enterRemoteSessionTarget(ctx, client, fs.server.URL, RemoteTabOpenOptions{SessionName: "known", SessionPath: "/remote/sessions/known.jsonl", SessionTitle: "Known"})
+	target, err := desktopremote.EnterRemoteSessionTarget(ctx, client, fs.server.URL, RemoteTabOpenOptions{SessionName: "known", SessionPath: "/remote/sessions/known.jsonl", SessionTitle: "Known"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -680,7 +681,7 @@ func TestEnterRemoteSessionPathReturnsSpectatorMountSynchronously(t *testing.T) 
 	}))
 	defer srv.Close()
 
-	target, err := enterRemoteSessionTarget(context.Background(), srv.Client(), srv.URL, RemoteTabOpenOptions{SessionPath: path})
+	target, err := desktopremote.EnterRemoteSessionTarget(context.Background(), srv.Client(), srv.URL, RemoteTabOpenOptions{SessionPath: path})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -708,7 +709,7 @@ func TestRemoteTabResumeCommitsSpectatorBeforeReady(t *testing.T) {
 		Routing: remoteTabSessionRouting{CurrentPath: path, Running: map[string]bool{}},
 	}
 	app := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
-	route := remoteTabProvisionalResume{TargetPath: path, PathRevision: tab.Routing.PathRevision}
+	route := desktopremote.TabProvisionalResume{TargetPath: path, PathRevision: tab.Routing.PathRevision}
 	meta, committed := app.registry.CommitTabResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: path, TakenOver: true}, "Taken over")
 	if !committed || !tab.Session.TakenOver || !meta.TakenOver || !meta.ReadOnly {
 		t.Fatalf("resume spectator commit = committed=%v tab=%v meta=%+v", committed, tab.Session.TakenOver, meta)

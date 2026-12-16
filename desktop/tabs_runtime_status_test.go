@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
@@ -298,7 +299,7 @@ func TestTopicActivityStatusPresentsReadinessSeparatelyFromPause(t *testing.T) {
 		Err:     &agent.FinalReadinessError{Attempts: 3, Reason: "missing verification"},
 		Outcome: event.TurnOutcomeFinalReadiness,
 	}
-	if status, ok := topicActivityStatusFromEvent(readiness); !ok || status != topicStatusAwaitingDelivery {
+	if status, ok := tabcore.TopicActivityStatusFromEvent(readiness); !ok || status != topicStatusAwaitingDelivery {
 		t.Fatalf("readiness turn end = (%q, %v), want (%q, true)", status, ok, topicStatusAwaitingDelivery)
 	}
 	recoveryPause := event.Event{
@@ -306,22 +307,22 @@ func TestTopicActivityStatusPresentsReadinessSeparatelyFromPause(t *testing.T) {
 		Err:     &agent.RecoveryPauseError{Message: "automatic recovery paused"},
 		Outcome: event.TurnOutcomeRecoveryPaused,
 	}
-	if status, ok := topicActivityStatusFromEvent(recoveryPause); !ok || status != topicStatusPaused {
+	if status, ok := tabcore.TopicActivityStatusFromEvent(recoveryPause); !ok || status != topicStatusPaused {
 		t.Fatalf("recovery pause turn end = (%q, %v), want (%q, true)", status, ok, topicStatusPaused)
 	}
-	if status, ok := topicActivityStatusFromEvent(event.Event{Kind: event.TurnDone, Err: io.EOF}); !ok || status != topicStatusError {
+	if status, ok := tabcore.TopicActivityStatusFromEvent(event.Event{Kind: event.TurnDone, Err: io.EOF}); !ok || status != topicStatusError {
 		t.Fatalf("ordinary turn error = (%q, %v), want (%q, true)", status, ok, topicStatusError)
 	}
-	if status, ok := topicActivityStatusFromEvent(event.Event{Kind: event.TurnDone}); !ok || status != "" {
+	if status, ok := tabcore.TopicActivityStatusFromEvent(event.Event{Kind: event.TurnDone}); !ok || status != "" {
 		t.Fatalf("clean turn end = (%q, %v), want cleared status", status, ok)
 	}
 }
 
 func TestTopicActivityStatusClearsOnCompactionDone(t *testing.T) {
-	if status, ok := topicActivityStatusFromEvent(event.Event{Kind: event.CompactionStarted}); !ok || status != topicStatusThinking {
+	if status, ok := tabcore.TopicActivityStatusFromEvent(event.Event{Kind: event.CompactionStarted}); !ok || status != topicStatusThinking {
 		t.Fatalf("compaction start = (%q, %v), want (%q, true)", status, ok, topicStatusThinking)
 	}
-	if status, ok := topicActivityStatusFromEvent(event.Event{Kind: event.CompactionDone}); !ok || status != "" {
+	if status, ok := tabcore.TopicActivityStatusFromEvent(event.Event{Kind: event.CompactionDone}); !ok || status != "" {
 		t.Fatalf("compaction done = (%q, %v), want cleared status (no thinking spinner)", status, ok)
 	}
 }

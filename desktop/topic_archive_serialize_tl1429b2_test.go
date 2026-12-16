@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 )
 
@@ -42,7 +43,7 @@ func writePendingTrashFixture(t *testing.T) (dir, sessionPath, key string) {
 
 func trashRecordCount(t *testing.T, dir string) int {
 	t.Helper()
-	entries, err := os.ReadDir(sessionTrashPath(dir))
+	entries, err := os.ReadDir(session.SessionTrashPath(dir))
 	if os.IsNotExist(err) {
 		return 0
 	}
@@ -73,7 +74,7 @@ func TestConcurrentCleanupPendingReconcilesProduceSingleTrashRecord(t *testing.T
 	if got := trashRecordCount(t, dir); got != 1 {
 		t.Fatalf("trash buckets = %d, want exactly 1 — 双记录回潮", got)
 	}
-	if _, err := os.Stat(filepath.Join(sessionTrashPath(dir), key, key)); err != nil {
+	if _, err := os.Stat(filepath.Join(session.SessionTrashPath(dir), key, key)); err != nil {
 		t.Fatalf("trashed transcript missing: %v", err)
 	}
 	if _, err := os.Stat(sessionPath); !os.IsNotExist(err) {

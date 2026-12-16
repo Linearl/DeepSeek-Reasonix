@@ -7,11 +7,13 @@ import (
 	"strings"
 	"testing"
 
-	"reasonix/desktop/internal/desktop/remote"
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/provider"
 	"reasonix/internal/store"
+
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 )
 
 // TestEventsRotationSettersWriteConfigAndPushAgent pins the host side of the
@@ -209,7 +211,7 @@ func TestRunEventsRepairRounds(t *testing.T) {
 // built-in factor so "over limit" keeps a stable meaning.
 func TestEventsRotationJudgmentDisplayMode(t *testing.T) {
 	t.Setenv("REASONIX_HOME", t.TempDir())
-	factor, capMB := eventsRotationJudgment()
+	factor, capMB := session.EventsRotationJudgment()
 	if factor != config.EventsRotationFactorDefault || capMB != 0 {
 		t.Fatalf("default judgment = (%v, %d), want (4, 0)", factor, capMB)
 	}
@@ -220,14 +222,14 @@ func TestEventsRotationJudgmentDisplayMode(t *testing.T) {
 	if err := app.SetEventsRotation(6, 64); err != nil {
 		t.Fatalf("set thresholds: %v", err)
 	}
-	factor, capMB = eventsRotationJudgment()
+	factor, capMB = session.EventsRotationJudgment()
 	if factor != 6 || capMB != 64 {
 		t.Fatalf("auto judgment = (%v, %d), want (6, 64)", factor, capMB)
 	}
 	if err := app.SetEventsAutoRotation("off"); err != nil {
 		t.Fatalf("set off: %v", err)
 	}
-	factor, capMB = eventsRotationJudgment()
+	factor, capMB = session.EventsRotationJudgment()
 	if factor != config.EventsRotationFactorDefault || capMB != 0 {
 		t.Fatalf("off judgment = (%v, %d), want built-in (4, 0)", factor, capMB)
 	}

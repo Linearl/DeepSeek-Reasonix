@@ -55,7 +55,6 @@ type tabSessionMetaSnapshot = tabcore.TabSessionMetaSnapshot
 type tabSessionProfile = tabcore.TabSessionProfile
 type topicAutoTitleMeta = tabcore.TopicAutoTitleMeta
 type topicSummary = tabcore.TopicSummary
-type turnTraceHub = tabcore.TurnTraceHub
 type turnTraceRecord = tabcore.TurnTraceRecord
 type turnTraceSession = tabcore.TurnTraceSession
 type wireEventTab = tabcore.WireEventTab
@@ -85,7 +84,6 @@ var existingDirectory = tabcore.ExistingDirectory
 var firstSubmissionID = tabcore.FirstSubmissionID
 var hasPendingInterruptedRecovery = tabcore.HasPendingInterruptedRecovery
 var historyToolResultFailed = tabcore.HistoryToolResultFailed
-var isBackgroundJobLifecycleNotice = tabcore.IsBackgroundJobLifecycleNotice
 var lastHistoryMessageIsUser = tabcore.LastHistoryMessageIsUser
 var lastUserMessageContent = tabcore.LastUserMessageContent
 var lazyTabNeedsBuildLocked = tabcore.LazyTabNeedsBuildLocked
@@ -106,7 +104,6 @@ var persistedTabGoal = tabcore.PersistedTabGoal
 var persistedTabMode = tabcore.PersistedTabMode
 var persistedToolApprovalMode = tabcore.PersistedToolApprovalMode
 var pinSessionToolApprovalMode = tabcore.PinSessionToolApprovalMode
-var pinnedTopicIDs = tabcore.PinnedTopicIDs
 var prependUniqueString = tabcore.PrependUniqueString
 var projectRootKey = tabcore.ProjectRootKey
 var readFileUTF8 = tabcore.ReadFileUTF8
@@ -117,16 +114,12 @@ var saveTelemetry = tabcore.SaveTelemetry
 var scopeForTopicRoot = tabcore.ScopeForTopicRoot
 var sessionBindingWorkspaceNotice = tabcore.SessionBindingWorkspaceNotice
 var startupBuildSet = tabcore.StartupBuildSet
-var successfulHistoryToolCallIDs = tabcore.SuccessfulHistoryToolCallIDs
 var tabModeFromAxes = tabcore.TabModeFromAxes
 var tabModeHasAutoApproveTools = tabcore.TabModeHasAutoApproveTools
 var tabModeHasPlan = tabcore.TabModeHasPlan
 var tabSnapshotRetryDelay = tabcore.TabSnapshotRetryDelay
 var tallyUnifiedPatch = tabcore.TallyUnifiedPatch
 var timedSubmitStage = tabcore.TimedSubmitStage
-var toWireTabWithSubmission = tabcore.ToWireTabWithSubmission
-var topicActivityStatusFromEvent = tabcore.TopicActivityStatusFromEvent
-var topicCreatedAtForTree = tabcore.TopicCreatedAtForTree
 var topicIDCreatedAt = tabcore.TopicIDCreatedAt
 var topicTitleRoot = tabcore.TopicTitleRoot
 var topicTitleUserTurnsFromSession = tabcore.TopicTitleUserTurnsFromSession
@@ -154,8 +147,6 @@ const sessionRuntimeFailed = tabcore.SessionRuntimeFailed
 const sessionRuntimeLeaseBlocked = tabcore.SessionRuntimeLeaseBlocked
 const sessionRuntimeReady = tabcore.SessionRuntimeReady
 const sessionRuntimeStarting = tabcore.SessionRuntimeStarting
-const topicAutoTitlesFile = tabcore.TopicAutoTitlesFile
-const topicCreatedAtsFile = tabcore.TopicCreatedAtsFile
 const topicStatusBackgroundJob = tabcore.TopicStatusBackgroundJob
 const topicStatusError = tabcore.TopicStatusError
 const topicStatusPaused = tabcore.TopicStatusPaused
@@ -164,8 +155,6 @@ const topicStatusThinking = tabcore.TopicStatusThinking
 const topicStatusWaitingConfirmation = tabcore.TopicStatusWaitingConfirmation
 const topicTitleSourceAuto = tabcore.TopicTitleSourceAuto
 const topicTitleSourceManual = tabcore.TopicTitleSourceManual
-const topicTitleSourcesFile = tabcore.TopicTitleSourcesFile
-const topicTitlesFile = tabcore.TopicTitlesFile
 
 // tl2010e 补漏（var 语义件，const 不可用）
 
@@ -177,22 +166,4 @@ const detachedIdleReleaseTick = tabcore.DetachedIdleReleaseTick
 
 const sessionLeaseLeakSweepInterval = tabcore.SessionLeaseLeakSweepInterval
 
-type runtimeEventEnvelope = tabcore.RuntimeEventEnvelope
-
-type correlatedWireEventTab = tabcore.CorrelatedWireEventTab
-
-const topicStatusDivergedRecovery = tabcore.TopicStatusDivergedRecovery
-
-var topicStatusFromTurnDone = tabcore.TopicStatusFromTurnDone
-
-type displayTurnBuffer = tabcore.DisplayTurnBuffer
-
-var recordHistoryDisplayEvent = tabcore.RecordHistoryDisplayEvent
-
-type tabDisplayState = tabcore.TabDisplayState
-
-var toWireTab = tabcore.ToWireTab
-var observeBridgeEnqueueSpan = tabcore.ObserveBridgeEnqueueSpan
 var maxTraceTurnsPerSession = tabcore.MaxTraceTurnsPerSession
-
-const workspaceChangeDetailLimit = tabcore.WorkspaceChangeDetailLimit

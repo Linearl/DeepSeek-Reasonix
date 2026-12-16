@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 )
 
@@ -86,7 +87,7 @@ func TestMigrateBlankRemoteSessionTitleOverride(t *testing.T) {
 	if blank := remoteSessionTitleOverride("box", "~/app", ""); blank != "" {
 		t.Fatalf("blank preference survived migration: %q", blank)
 	}
-	if !remoteSessionPinned("box", "~/app", "session-1") || remoteSessionPinned("box", "~/app", "") {
+	if !desktopremote.RemoteSessionPinned("box", "~/app", "session-1") || desktopremote.RemoteSessionPinned("box", "~/app", "") {
 		t.Fatal("blank-session pin did not move to the durable session identity")
 	}
 }

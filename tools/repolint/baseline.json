@@ -5,14 +5,20 @@
     "complexity": 2768,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
+<<<<<<< HEAD
     "essay": 22114,
     "file-size": 188767,
     "function-size": 19570,
+=======
+    "essay": 22022,
+    "file-size": 188667,
+    "function-size": 19547,
+>>>>>>> chore-tl2261
     "layering": 2,
     "marker": 0,
     "narrative": 187,
     "struct-state": 234,
-    "test-file-size": 60000
+    "test-file-size": 60013
   },
   "files": {
     "benchmarks/experience/collect.go": {
@@ -341,7 +347,7 @@
     },
     "desktop/crash_analysis_test.go": {
       "essay": 7,
-      "test-file-size": 171
+      "test-file-size": 172
     },
     "desktop/crash_app.go": {
       "essay": 34
@@ -1634,11 +1640,11 @@
     },
     "desktop/remote_tab_review_regressions_test.go": {
       "essay": 1,
-      "test-file-size": 55
+      "test-file-size": 56
     },
     "desktop/remote_window_test.go": {
       "essay": 1,
-      "test-file-size": 128
+      "test-file-size": 129
     },
     "desktop/remote_write_authority_session_test.go": {
       "essay": 1
@@ -1763,7 +1769,7 @@
     },
     "desktop/session_catalog_app_test.go": {
       "essay": 1,
-      "test-file-size": 139
+      "test-file-size": 140
     },
     "desktop/session_catalog_attribution_740_test.go": {
       "essay": 9
@@ -1969,7 +1975,7 @@
     },
     "desktop/settings_app_test.go": {
       "essay": 1,
-      "test-file-size": 1871
+      "test-file-size": 1873
     },
     "desktop/settings_preferences_test.go": {
       "essay": 1
@@ -2067,7 +2073,7 @@
     },
     "desktop/tabs_topic_test.go": {
       "essay": 3,
-      "test-file-size": 3470
+      "test-file-size": 3473
     },
     "desktop/takeover_decision_test.go": {
       "narrative": 1
@@ -2221,6 +2227,9 @@
     "desktop/topic_archive_terminal_test.go": {
       "essay": 2
     },
+    "desktop/topic_archive_test.go": {
+      "test-file-size": 2
+    },
     "desktop/topic_archive_tl1383_1392_repro_test.go": {
       "essay": 16
     },
@@ -2366,7 +2375,7 @@
       "essay": 3
     },
     "desktop/workspace_test.go": {
-      "test-file-size": 1051
+      "test-file-size": 1053
     },
     "desktop/worktree_merge_admission_test.go": {
       "essay": 1
@@ -7121,9 +7130,6 @@
     },
     "internal/topicregistry/topicregistry.go": {
       "essay": 16
-    },
-    "internal/turncontrol/server.go": {
-      "essay": 6
     },
     "internal/turnevent/ledger.go": {
       "complexity": 4,

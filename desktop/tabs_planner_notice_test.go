@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/event"
 	"reasonix/internal/provider"
 )
@@ -61,7 +62,7 @@ func TestCancelledDisplaySidecarReplaysStructuredDecisionReceipt(t *testing.T) {
 
 	dir := t.TempDir()
 	sessionPath := filepath.Join(dir, "session.jsonl")
-	if err := recordSessionPlannerDisplay(dir, sessionPath, userContent, display); err != nil {
+	if err := session.RecordSessionPlannerDisplay(dir, sessionPath, userContent, display); err != nil {
 		t.Fatalf("record cancelled display: %v", err)
 	}
 	plannerTurns := sessionPlannerDisplayTurns(dir, sessionPath)

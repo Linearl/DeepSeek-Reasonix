@@ -27,10 +27,6 @@ func historyColdArtifactBytes(sessionPath string) int64 { return dhist.ColdArtif
 
 func historyColdDecodeOversize(sessionPath string) bool { return dhist.ColdDecodeOversize(sessionPath) }
 
-func resetHistoryTimeOverlayCache() { dhist.ResetTimeOverlayCache() }
-
-func historyTimeOverlayStats() (hits, misses, extends int) { return dhist.TimeOverlayStats() }
-
 func historyPersistedUserRole(role provider.Role, pinnedRevision bool) provider.Role {
 	return dhist.PersistedUserRole(role, pinnedRevision)
 }

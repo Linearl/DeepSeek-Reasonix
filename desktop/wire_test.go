@@ -5,11 +5,12 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/event"
 )
 
 func TestWireEventTabPreservesSharedRetryingFields(t *testing.T) {
-	w := toWireTab(event.Event{Kind: event.Retrying, RetryAttempt: 3, RetryMax: 10}, "tab-1")
+	w := tabcore.ToWireTab(event.Event{Kind: event.Retrying, RetryAttempt: 3, RetryMax: 10}, "tab-1")
 	b, err := json.Marshal(w)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -24,7 +25,7 @@ func TestWireEventTabPreservesSharedRetryingFields(t *testing.T) {
 
 func TestWireEventTabPreservesTurnDoneCheckpointZero(t *testing.T) {
 	turn := 0
-	b, err := json.Marshal(toWireTabWithSubmission(event.Event{Kind: event.TurnDone, CheckpointTurn: &turn}, "tab-1", "runtime-1", "submission-1", 0))
+	b, err := json.Marshal(tabcore.ToWireTabWithSubmission(event.Event{Kind: event.TurnDone, CheckpointTurn: &turn}, "tab-1", "runtime-1", "submission-1", 0))
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
@@ -37,7 +38,7 @@ func TestWireEventTabPreservesTurnDoneCheckpointZero(t *testing.T) {
 
 func TestWireEventTabCarriesAuthoritativeTurnStart(t *testing.T) {
 	const startedAt = int64(1_723_456_789_000)
-	b, err := json.Marshal(toWireTabWithSubmission(event.Event{Kind: event.TurnStarted}, "tab-1", "runtime-1", "submission-1", startedAt))
+	b, err := json.Marshal(tabcore.ToWireTabWithSubmission(event.Event{Kind: event.TurnStarted}, "tab-1", "runtime-1", "submission-1", startedAt))
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
@@ -49,7 +50,7 @@ func TestWireEventTabCarriesAuthoritativeTurnStart(t *testing.T) {
 }
 
 func TestWireEventTabCarriesSessionGeneration(t *testing.T) {
-	b, err := json.Marshal(toWireTabWithSubmission(event.Event{Kind: event.TurnDone}, "tab-1", "runtime-1", "", 0, 7))
+	b, err := json.Marshal(tabcore.ToWireTabWithSubmission(event.Event{Kind: event.TurnDone}, "tab-1", "runtime-1", "", 0, 7))
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"strings"
 	"testing"
 )
@@ -97,7 +98,7 @@ func TestRemoteTabAdoptsMaterializedSessionIdentity(t *testing.T) {
 	if tab == nil {
 		t.Fatal("remote tab vanished")
 	}
-	if got := remoteTabTopicID(tab); got != wantTopic {
+	if got := desktopremote.RemoteTabTopicID(tab); got != wantTopic {
 		t.Fatalf("adopted topic id = %q, want %q", got, wantTopic)
 	}
 	if tab.Session.Path != "/remote/sessions/fresh.jsonl" {
@@ -115,11 +116,11 @@ func TestRemoteTabAdoptsMaterializedSessionIdentity(t *testing.T) {
 // TestRemoteTabTopicIDSeparatorShape guards the identity shape itself: the
 // blank id ends with the separator, so it can never equal a named row id.
 func TestRemoteTabTopicIDSeparatorShape(t *testing.T) {
-	blank := remoteTabTopicID(&remoteTab{Ref: RemoteTabRef{HostID: "box", Workspace: "~/app"}})
+	blank := desktopremote.RemoteTabTopicID(&remoteTab{Ref: RemoteTabRef{HostID: "box", Workspace: "~/app"}})
 	if !strings.HasSuffix(blank, "\x00") || blank != "box\x00~/app\x00" {
 		t.Fatalf("blank topic id = %q, want box\\0~/app\\0", blank)
 	}
-	named := remoteTabTopicID(&remoteTab{Ref: RemoteTabRef{HostID: "box", Workspace: "~/app"}, Session: remoteTabSessionState{Name: "s1"}})
+	named := desktopremote.RemoteTabTopicID(&remoteTab{Ref: RemoteTabRef{HostID: "box", Workspace: "~/app"}, Session: remoteTabSessionState{Name: "s1"}})
 	if named != "box\x00~/app\x00s1" {
 		t.Fatalf("named topic id = %q, want box\\0~/app\\0s1", named)
 	}

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/store"
 )
 
@@ -73,7 +74,7 @@ func TestRecoveryDisplayKeepsTopicTitleFallback(t *testing.T) {
 func TestRecoveryDisplayFallsToSessionTitlesSidecar(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "20261124-080003.000000000-collab.jsonl")
-	if err := os.WriteFile(sessionTitlesPath(dir), []byte(`{"`+filepath.Base(path)+`":"人类专用调研员1"}`), 0o644); err != nil {
+	if err := os.WriteFile(session.SessionTitlesPath(dir), []byte(`{"`+filepath.Base(path)+`":"人类专用调研员1"}`), 0o644); err != nil {
 		t.Fatalf("write titles sidecar: %v", err)
 	}
 

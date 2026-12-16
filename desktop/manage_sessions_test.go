@@ -11,6 +11,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/session"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"slices"
 	"strings"
 	"testing"
@@ -30,10 +32,10 @@ func newManageSessionsTestApp(t *testing.T) *App {
 // only refresh signal (20261009 清理战役).
 func captureManageSessionsEvents(t *testing.T, app *App) (expectMetadataV2 func(wait time.Duration)) {
 	t.Helper()
-	events := make(chan runtimeEventEnvelope, 64)
+	events := make(chan tabcore.RuntimeEventEnvelope, 64)
 	app.runtimeEvents.EmitFn = func(ctx context.Context, name string, payload ...any) {
 		select {
-		case events <- runtimeEventEnvelope{Ctx: ctx, Name: name, Payload: append([]any(nil), payload...)}:
+		case events <- tabcore.RuntimeEventEnvelope{Ctx: ctx, Name: name, Payload: append([]any(nil), payload...)}:
 		default:
 		}
 	}
@@ -516,7 +518,7 @@ func TestManageSessionsOpLogAndRollback(t *testing.T) {
 	// op_log 记录了这次写（含 before/after 快照）。
 	logOut := manageDispatch(t, app, "op_log", map[string]any{})
 	var logResult struct {
-		Operations []manageSessionsOperation `json:"operations"`
+		Operations []session.ManageSessionsOperation `json:"operations"`
 	}
 	if err := json.Unmarshal(logOut, &logResult); err != nil {
 		t.Fatalf("decode op_log: %v", err)

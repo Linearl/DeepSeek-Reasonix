@@ -1719,6 +1719,10 @@ export const CHECKS = [
   { feature: "tl2210 P3 open 告警对账脚本（未登记红/过期红/fail-closed/shrink）", file: "scripts/check-codeql-open-alerts.mjs", patterns: ["UNREGISTERED OPEN", "EXPIRED", "fail-closed"] },
   { feature: "tl2210 P4 测试面单协议黑名单禁令脚本（否定形态空基线，生产面不扫）", file: "desktop/frontend/scripts/check-test-url-scheme.mjs", patterns: ["NEGATED_STARTS_WITH_RE", "BLACKLIST-NEGATION SHAPE", "SELF_TEST_EXEMPT"] },
 
+  // tl2261（2026-12-17）turncontrol 死包退役钉：全仓零导入方，头注自述前置=上游
+  // #9692 对齐——宪法 II 独立演进后永假。防回流：包内任一文件重现即红。
+  { feature: "tl2261 turncontrol 死包已删（防回流钉：包不存在）", fileMustBeAbsent: "internal/turncontrol/server.go" },
+
 ];
 
 // Run the checklist against `root` (defaults to the full CHECKS manifest).
@@ -1728,6 +1732,16 @@ export function runIntegrityChecks(root, checks = CHECKS) {
   const results = [];
   let failed = 0;
   for (const check of checks) {
+    // tl2261 负向锚：fileMustBeAbsent —— 退役文件/包重现即红（防回流钉）。
+    if (check.fileMustBeAbsent) {
+      if (existsSync(join(root, check.fileMustBeAbsent))) {
+        failed += 1;
+        results.push(`REGRESSED     ${check.fileMustBeAbsent} present (retired anchor: ${check.feature})`);
+      } else {
+        results.push(`OK            ${check.feature}`);
+      }
+      continue;
+    }
     const path = join(root, check.file);
     if (!existsSync(path)) {
       failed += 1;

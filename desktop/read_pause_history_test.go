@@ -3,6 +3,7 @@ package main
 import (
 	"testing"
 
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/event"
 	"reasonix/internal/provider"
 )
@@ -13,7 +14,7 @@ func TestReadPauseHistoryAndTopic(t *testing.T) {
 	if !ok || len(rows) != 1 || rows[0].Code != event.TurnOutcomeIncompleteRead || rows[0].ReadPause.ID != "run" {
 		t.Fatal("pause not restored as one notice")
 	}
-	if status, ok := topicStatusFromTurnDone(event.TurnOutcomeIncompleteRead); !ok || status != topicStatusPaused {
+	if status, ok := tabcore.TopicStatusFromTurnDone(event.TurnOutcomeIncompleteRead); !ok || status != topicStatusPaused {
 		t.Fatal("read pause classified as success")
 	}
 }

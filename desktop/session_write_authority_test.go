@@ -7,12 +7,13 @@ import (
 	"reasonix/desktop/internal/desktop/session"
 	"testing"
 
-	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
 	"reasonix/internal/tool"
+
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 )
 
 // tl 1201 验收②：write authority stale 必须能在一次修复内纠正，而不是五轮
@@ -196,7 +197,7 @@ func TestSessionLeaseBusyClassification(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			agent.ProcessAlive = tc.alive
 			session.DesktopLeaseAlive = tc.alive
-			got := sessionLeaseBusyClassification(&agent.SessionLeaseError{Path: "p", Info: tc.info})
+			got := session.SessionLeaseBusyClassification(&agent.SessionLeaseError{Path: "p", Info: tc.info})
 			if !errors.Is(got, tc.want) {
 				t.Fatalf("classification = %v, want %v", got, tc.want)
 			}

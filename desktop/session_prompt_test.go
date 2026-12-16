@@ -10,12 +10,14 @@ import (
 	"sync"
 	"testing"
 
-	"reasonix/desktop/internal/desktop/remote"
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
 	"reasonix/internal/provider"
 	"reasonix/internal/tool"
+
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 )
 
 type promptResumeCtrl struct {
@@ -52,7 +54,7 @@ func TestSessionWithFreshSystemPromptPreservesLoadedRewriteBaseline(t *testing.T
 	if err != nil {
 		t.Fatalf("LoadSession: %v", err)
 	}
-	resumed := sessionWithFreshSystemPrompt(loaded, "new sys")
+	resumed := session.SessionWithFreshSystemPrompt(loaded, "new sys")
 	if reasons := resumed.DrainContentRewriteReasons(); len(reasons) != 1 || reasons[0] != "legacy_pinned_system_migration" {
 		t.Fatalf("content rewrite reasons = %v, want legacy migration", reasons)
 	}
@@ -110,7 +112,7 @@ func TestMigratedSessionWithoutSystemPromptPersistsThroughDesktopSwitch(t *testi
 		Sink:         event.Discard,
 	})
 	defer ctrl.Close()
-	resumeLoadedSessionAndGoal(ctrl, loaded, path, "")
+	session.ResumeLoadedSessionAndGoal(ctrl, loaded, path, "")
 
 	if history := ctrl.History(); len(history) == 0 || history[0].Role != provider.RoleSystem || history[0].Content != freshSystem {
 		t.Fatalf("resumed history does not start with the fresh system prompt: %+v", history)
@@ -300,7 +302,7 @@ func TestResumeWithFreshSystemPromptPreservesLoadedRewriteBaseline(t *testing.T)
 		t.Fatalf("LoadSession: %v", err)
 	}
 	ctrl := &promptResumeCtrl{history: []provider.Message{{Role: provider.RoleSystem, Content: "new sys"}}}
-	resumeWithFreshSystemPrompt(ctrl, loaded.Snapshot(), path)
+	session.ResumeWithFreshSystemPrompt(ctrl, loaded.Snapshot(), path)
 	if ctrl.resumed == nil {
 		t.Fatalf("Resume was not called")
 	}
@@ -351,7 +353,7 @@ func TestResumeWithFreshSystemPromptRejectsStaleCarriedHistoryBaseline(t *testin
 		{Role: provider.RoleAssistant, Content: "one"},
 	}
 	ctrl := &promptResumeCtrl{history: []provider.Message{{Role: provider.RoleSystem, Content: "new sys"}}}
-	resumeWithFreshSystemPrompt(ctrl, stale, path)
+	session.ResumeWithFreshSystemPrompt(ctrl, stale, path)
 	if ctrl.resumed == nil {
 		t.Fatalf("Resume was not called")
 	}

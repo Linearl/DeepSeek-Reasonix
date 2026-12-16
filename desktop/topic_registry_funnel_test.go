@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/topic"
 	"reasonix/internal/topicregistry"
 )
 
@@ -206,7 +207,7 @@ func TestFunnelSyncSurvivesExternalEdit(t *testing.T) {
 		t.Fatalf("owner = %+v ok=%v, want global (stale index was served)", owner, ok)
 	}
 	// 缓存文件落盘且格式可解析（listindex 兜底四要素的原子写面）。
-	cachePath := filepath.Join(desktopConfigDir(), topicRegistryCacheFile)
+	cachePath := filepath.Join(desktopConfigDir(), topic.TopicRegistryCacheFile)
 	b, err := readFileUTF8(cachePath)
 	if err != nil {
 		t.Fatalf("cache file missing: %v", err)

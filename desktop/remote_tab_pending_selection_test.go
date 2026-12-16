@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"strings"
 	"testing"
 	"time"
@@ -251,7 +252,7 @@ func TestRemoteTabResumeRequeuesSelectionWhenReadinessDrops(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"running":false}`)), Request: req}, nil
 	})}
-	previous := &remoteTabOpenSelection{
+	previous := &desktopremote.TabOpenSelection{
 		Session: remoteTabSessionState{Name: "old", Path: oldPath}, TopicTitle: "Old",
 		CurrentPath: oldPath, Revision: 1,
 	}
@@ -292,11 +293,11 @@ func TestRemoteTabReadinessLossPreservesNewerQueuedSelection(t *testing.T) {
 	const firstPath = "/sessions/first.jsonl"
 	const secondPath = "/sessions/second.jsonl"
 	ref := RemoteTabRef{HostID: "box", Workspace: "~/app"}
-	previous := &remoteTabOpenSelection{
+	previous := &desktopremote.TabOpenSelection{
 		Session: remoteTabSessionState{Name: "old", Path: oldPath}, TopicTitle: "Old",
 		CurrentPath: oldPath, Revision: 1,
 	}
-	firstPending := &remoteTabPendingOpenSelection{
+	firstPending := &desktopremote.TabPendingOpenSelection{
 		Name: "first", Path: firstPath, Title: "First", Revision: 1,
 		IdentityCommitted: true, Previous: previous,
 	}
@@ -407,7 +408,7 @@ func TestRemoteTabNewSessionRestoresRouteFromCommittedDeferredSelection(t *testi
 	const targetPath = "/sessions/target.jsonl"
 	const freshPath = "/sessions/fresh.jsonl"
 	ref := RemoteTabRef{HostID: "box", Workspace: "~/app"}
-	previous := &remoteTabOpenSelection{
+	previous := &desktopremote.TabOpenSelection{
 		Session: remoteTabSessionState{Name: "old", Path: oldPath}, TopicTitle: "Old",
 		CurrentPath: oldPath, Revision: 1,
 	}
@@ -415,7 +416,7 @@ func TestRemoteTabNewSessionRestoresRouteFromCommittedDeferredSelection(t *testi
 		Id: "remote-1", Ref: ref, State: "reconnecting", SelectionRevision: 1,
 		Session: remoteTabSessionState{Name: "target", Path: targetPath}, TopicTitle: "Target",
 		Routing: remoteTabSessionRouting{CurrentPath: targetPath, Running: map[string]bool{}},
-		PendingSelection: &remoteTabPendingOpenSelection{
+		PendingSelection: &desktopremote.TabPendingOpenSelection{
 			Name: "target", Path: targetPath, Title: "Target", Revision: 1,
 			Deferred: true, IdentityCommitted: true, Previous: previous,
 		},
@@ -469,7 +470,7 @@ func TestRemoteTabDeferredNewSessionRechecksCurrentBlankState(t *testing.T) {
 		Session:           remoteTabSessionState{Name: "old", Path: oldPath, Reset: false},
 		Routing:           remoteTabSessionRouting{CurrentPath: oldPath, Running: map[string]bool{}},
 		SelectionRevision: 1,
-		PendingSelection: &remoteTabPendingOpenSelection{
+		PendingSelection: &desktopremote.TabPendingOpenSelection{
 			NewSession: true, ReuseBlank: true, Revision: 1, Deferred: true,
 		},
 	}

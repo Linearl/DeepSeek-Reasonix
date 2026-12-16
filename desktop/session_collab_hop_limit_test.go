@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/config"
 	"reasonix/internal/sessioncollab"
 )
@@ -22,7 +23,7 @@ func TestSessionCollabRefusedHopTextReportsConfiguredLimit(t *testing.T) {
 		t.Fatalf("save config: %v", err)
 	}
 
-	text := sessionCollabRefusedHopText(sessioncollab.MailMessage{ID: "msg_test"})
+	text := session.SessionCollabRefusedHopText(sessioncollab.MailMessage{ID: "msg_test"})
 	if !strings.Contains(text, "7") {
 		t.Fatalf("refusal must report the configured ceiling: %q", text)
 	}

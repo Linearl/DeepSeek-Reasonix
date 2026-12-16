@@ -8,9 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
+
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 )
 
 type turnFanoutGate struct {
@@ -68,9 +69,9 @@ func (s *turnFanoutGate) Emit(e event.Event) {
 
 func correlatedSubmissionID(t *testing.T, payload any) (string, *int) {
 	t.Helper()
-	wire, ok := payload.(correlatedWireEventTab)
+	wire, ok := payload.(tabcore.CorrelatedWireEventTab)
 	if !ok {
-		t.Fatalf("payload type = %T, want correlatedWireEventTab", payload)
+		t.Fatalf("payload type = %T, want tabcore.CorrelatedWireEventTab", payload)
 	}
 	return wire.SubmissionID, wire.CheckpointTurn
 }
@@ -172,7 +173,7 @@ func TestSubmitToTabWithIDCorrelatesOnlyAdmittedGuardedTurn(t *testing.T) {
 	for {
 		select {
 		case payload := <-delivered:
-			wire, ok := payload.(correlatedWireEventTab)
+			wire, ok := payload.(tabcore.CorrelatedWireEventTab)
 			if !ok || wire.Kind != "turn_done" {
 				continue
 			}
@@ -302,7 +303,7 @@ func TestTabEventSinkDropsCorrelationWhenFrontendBindingChanges(t *testing.T) {
 			turn := 7
 			sink.Emit(event.Event{Kind: event.TurnDone, CheckpointTurn: &turn})
 			payload := <-delivered
-			if _, ok := payload.(correlatedWireEventTab); ok {
+			if _, ok := payload.(tabcore.CorrelatedWireEventTab); ok {
 				t.Fatal("changed frontend binding received the old submission correlation")
 			}
 			wire, ok := payload.(wireEventTab)

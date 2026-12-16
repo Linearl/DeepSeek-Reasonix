@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -287,7 +288,7 @@ func TestEnsureBlankTabStartsProjectRuntimeWithCurrentWorkspaceContext(t *testin
 	if !sameDesktopPath(filepath.Dir(tabB.Ctrl.SessionPath()), desktopSessionDir(projectB)) {
 		t.Fatalf("project B controller session path = %q, want under %q", tabB.Ctrl.SessionPath(), desktopSessionDir(projectB))
 	}
-	sys := systemPromptFrom(tabB.Ctrl.History())
+	sys := session.SystemPromptFrom(tabB.Ctrl.History())
 	if strings.Contains(sys, "Current workspace:") {
 		t.Fatalf("dynamic workspace leaked into project B system prompt:\n%s", sys)
 	}
@@ -358,7 +359,7 @@ func TestForkKeepsProjectWorkspaceContext(t *testing.T) {
 	if got := normalizeProjectRoot(forkTab.Ctrl.WorkspaceRoot()); got != normalizeProjectRoot(projectB) {
 		t.Fatalf("fork controller workspace root = %q, want %q", got, normalizeProjectRoot(projectB))
 	}
-	sys := systemPromptFrom(forkTab.Ctrl.History())
+	sys := session.SystemPromptFrom(forkTab.Ctrl.History())
 	if strings.Contains(sys, "Current workspace:") {
 		t.Fatalf("fork system prompt contains dynamic workspace:\n%s", sys)
 	}
@@ -400,7 +401,7 @@ func TestRewindReinjectsProjectWorkspaceContext(t *testing.T) {
 	if got := normalizeProjectRoot(tabB.Ctrl.WorkspaceRoot()); got != normalizeProjectRoot(projectB) {
 		t.Fatalf("rewound controller workspace root = %q, want %q", got, normalizeProjectRoot(projectB))
 	}
-	sys := systemPromptFrom(tabB.Ctrl.History())
+	sys := session.SystemPromptFrom(tabB.Ctrl.History())
 	if strings.Contains(sys, "Current workspace:") {
 		t.Fatalf("rewound system prompt contains dynamic workspace:\n%s", sys)
 	}

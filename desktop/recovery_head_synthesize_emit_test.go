@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/provider"
@@ -59,9 +60,9 @@ func TestSynthesizeSessionHeadsEmitsSessionConsolidatedEvent(t *testing.T) {
 
 	a := newBranchDeleteApp(t)
 	a.ctx = context.Background()
-	emitted := make(chan runtimeEventEnvelope, 4)
+	emitted := make(chan tabcore.RuntimeEventEnvelope, 4)
 	a.runtimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
-		emitted <- runtimeEventEnvelope{Name: name, Payload: append([]any(nil), payload...)}
+		emitted <- tabcore.RuntimeEventEnvelope{Name: name, Payload: append([]any(nil), payload...)}
 	}
 
 	report, err := a.SynthesizeSessionHeads(mainPath, "")
@@ -77,7 +78,7 @@ func TestSynthesizeSessionHeadsEmitsSessionConsolidatedEvent(t *testing.T) {
 
 	// The runtime emitter drains asynchronously (a goroutine behind the queue),
 	// so the test must block on the channel instead of sampling it once.
-	var ev *runtimeEventEnvelope
+	var ev *tabcore.RuntimeEventEnvelope
 	deadline := time.After(2 * time.Second)
 collect:
 	for {
@@ -135,9 +136,9 @@ func TestSynthesizeSessionHeadsRefusalEmitsNothing(t *testing.T) {
 
 	a := newBranchDeleteApp(t)
 	a.ctx = context.Background()
-	emitted := make(chan runtimeEventEnvelope, 4)
+	emitted := make(chan tabcore.RuntimeEventEnvelope, 4)
 	a.runtimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
-		emitted <- runtimeEventEnvelope{Name: name, Payload: append([]any(nil), payload...)}
+		emitted <- tabcore.RuntimeEventEnvelope{Name: name, Payload: append([]any(nil), payload...)}
 	}
 
 	if _, err := a.SynthesizeSessionHeads(mainPath, ""); err == nil {

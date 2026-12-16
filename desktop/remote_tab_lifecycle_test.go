@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"slices"
 	"strings"
 	"testing"
@@ -284,7 +285,7 @@ func TestRemoteTabServeDownNewSessionClearsPendingBeforeDelayedMarker(t *testing
 	tab.PendingEvents = map[string]json.RawMessage{
 		"approval_request:old": json.RawMessage(`{"kind":"approval_request","approval":{"id":"old"}}`),
 	}
-	tab.Runtime = remoteTabRuntimeState{PendingPrompt: true, Cancellable: true}
+	tab.Runtime = desktopremote.TabRuntimeState{PendingPrompt: true, Cancellable: true}
 	a.registry.Mu.Unlock()
 	fs.mu.Lock()
 	fs.newSessionPath = freshPath

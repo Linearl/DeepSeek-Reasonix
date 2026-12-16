@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/boot"
 	"reasonix/internal/config"
 	"reasonix/internal/netclient"
@@ -423,7 +424,7 @@ type unsupportedModelSettingsKernel struct {
 
 func (k *unsupportedModelSettingsKernel) SwitchCredentialProxyModel(context.Context, string, string, string, string, string) error {
 	k.switches++
-	return &remoteModelSettingsRejection{Message: remoteModelSettingsUpgradeHint, Unsupported: true}
+	return &remoteModelSettingsRejection{Message: desktopremote.ModelSettingsUpgradeHint, Unsupported: true}
 }
 
 // Turn admission must not fail every send against a reused legacy Serve that
@@ -499,7 +500,7 @@ func (k *reconnectingUnsupportedKernel) SwitchCredentialProxyModel(context.Conte
 		k.reconnect = nil
 		reconnect()
 	}
-	return &remoteModelSettingsRejection{Message: remoteModelSettingsUpgradeHint, Unsupported: true}
+	return &remoteModelSettingsRejection{Message: desktopremote.ModelSettingsUpgradeHint, Unsupported: true}
 }
 
 // A reconnect that replaces the probe target mid-flight must not admit against

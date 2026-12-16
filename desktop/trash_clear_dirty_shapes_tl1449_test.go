@@ -1,7 +1,7 @@
 package main
 
 // tl1449 回归钉:清空回收站的「多桶+脏形态」组合面。
-// 症状②③的后端机制:.trash 里凡是 listTrashedSessionFiles 提取不到记录的桶
+// 症状②③的后端机制:.trash 里凡是 session.ListTrashedSessionFiles 提取不到记录的桶
 // (空壳桶=meta 在 transcript 消失、无 meta 双 transcript 等),既不进 UI 列表、
 // 也进不了逐条清空,清空完成后永远躺在磁盘上——UI 计数与磁盘项数从此对不上
 // (症状③),「清空了但磁盘还有几十项」的观感即由此而来(症状②;用户当场那轮

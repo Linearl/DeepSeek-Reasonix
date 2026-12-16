@@ -161,7 +161,7 @@ func TestOrderedTopicIDsGuardDetectorFires(t *testing.T) {
 	violating := `package main
 
 func evilShadowFeedReader(ids []string, titles map[string]string) []string {
-	return pinnedTopicIDs(orderedTopicIDs(ids, titles), nil)
+	return tabcore.PinnedTopicIDs(orderedTopicIDs(ids, titles), nil)
 }
 `
 	got := orderedTopicIDsCallViolations("some_other_file.go", []byte(violating))
@@ -175,7 +175,7 @@ func evilShadowFeedReader(ids []string, titles map[string]string) []string {
 	legal := `package main
 
 func (a *App) indexedBlankTopicIDLocked() {
-	_ = pinnedTopicIDs(orderedTopicIDs(ids), pinnedIDs)
+	_ = tabcore.PinnedTopicIDs(orderedTopicIDs(ids), pinnedIDs)
 }
 `
 	if got := orderedTopicIDsCallViolations("tabs.go", []byte(legal)); len(got) != 0 {

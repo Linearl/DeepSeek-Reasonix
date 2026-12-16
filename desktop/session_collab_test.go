@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/collabchannel"
 	"reasonix/internal/runtimepolicy"
@@ -367,8 +368,8 @@ func TestDeriveHopRefusalsAreClassifiedByCause(t *testing.T) {
 // different mistake with a different fix.
 func TestCrossWiredTextIsDistinctFromProvenanceText(t *testing.T) {
 	msg := sessioncollab.MailMessage{ID: "msg_1", From: "sc_from", To: "sc_target", ThreadID: "msg_p"}
-	cross := sessionCollabCrossWiredText(msg, fmt.Errorf("%w: thread msg_p was opened by sc_other", sessioncollab.ErrReplyThreadCrossWired))
-	prov := sessionCollabBadProvenanceText(msg, fmt.Errorf("%w: msg_ghost", sessioncollab.ErrReplyThreadUnknown))
+	cross := session.SessionCollabCrossWiredText(msg, fmt.Errorf("%w: thread msg_p was opened by sc_other", sessioncollab.ErrReplyThreadCrossWired))
+	prov := session.SessionCollabBadProvenanceText(msg, fmt.Errorf("%w: msg_ghost", sessioncollab.ErrReplyThreadUnknown))
 	if cross == prov {
 		t.Fatal("cross-wired and provenance refusals must not share one text")
 	}

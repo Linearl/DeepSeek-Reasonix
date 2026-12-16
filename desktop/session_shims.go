@@ -10,15 +10,12 @@ package main
 
 import (
 	"os"
-	"time"
 
 	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
-	"reasonix/internal/fileutil"
 	"reasonix/internal/provider"
-	"reasonix/internal/sessioncatalog"
 
 	"reasonix/desktop/internal/desktop/tabcore"
 )
@@ -33,10 +30,9 @@ func friendlySessionLoadError(err error) error { return session.FriendlySessionL
 
 // busy error var 别名（迁移自根 sessions.go，tl1258/tl1201/tl1383/tl1392 注释随包内符号）
 var (
-	errSessionBusyElsewhere                    = session.ErrSessionBusyElsewhere
-	errSessionBusyZombie                       = session.ErrSessionBusyZombie
-	errSessionBusyUnidentifiedHolder           = session.ErrSessionBusyUnidentifiedHolder
-	errSessionBusyUnidentifiedHolderAfterForce = session.ErrSessionBusyUnidentifiedHolderAfterForce
+	errSessionBusyElsewhere          = session.ErrSessionBusyElsewhere
+	errSessionBusyZombie             = session.ErrSessionBusyZombie
+	errSessionBusyUnidentifiedHolder = session.ErrSessionBusyUnidentifiedHolder
 )
 
 // ── 类型别名（结构体类型同一性保留，errors.As 兼容）──
@@ -62,12 +58,6 @@ func acquireSessionRemovalGuardForOp(op, sessionPath string) (*agent.SessionRemo
 	return session.AcquireSessionRemovalGuardForOp(op, sessionPath)
 }
 
-func backupCorruptJSONFile(path string, data []byte, mode os.FileMode) error {
-	// tl2012 滚合随件：SSOT 归一 fileutil（B3/B7/B8+remote 共读共写单源），
-	// session 包本地份已随并集解删除。
-	return fileutil.BackupCorruptJSONFile(path, data, mode)
-}
-
 func checkRestoreSubagentConflicts(dir, itemDir string) error {
 	return session.CheckRestoreSubagentConflicts(dir, itemDir)
 }
@@ -76,14 +66,6 @@ func isSessionShapedFileName(name string) bool { return session.IsSessionShapedF
 
 func listTrashedSessionBuckets(dir string) ([]trashedBucketRecord, error) {
 	return session.ListTrashedSessionBuckets(dir)
-}
-
-func liveSessionContentDiscardable(sessionPath string) (bool, error) {
-	return session.LiveSessionContentDiscardable(sessionPath)
-}
-
-func liveSessionDiscardable(sessionPath string) (bool, error) {
-	return session.LiveSessionDiscardable(sessionPath)
 }
 
 func loadSessionDisplays(dir string) sessionDisplayMap { return session.LoadSessionDisplays(dir) }
@@ -95,8 +77,6 @@ func loadSessionPlannerDisplays(dir string) sessionPlannerDisplayMap {
 // tl2071 随件：messageDisplayKey 壳随消费点（convertHistoryMessage/
 // consumeHistoryPlannerState）迁 dhist 删除；dhist 直调 session.MessageDisplayKey。
 
-func movePathIfExists(src, dst string) error { return session.MovePathIfExists(src, dst) }
-
 func purgeTrashedSessionFile(dir, path string) error {
 	return session.PurgeTrashedSessionFile(dir, path)
 }
@@ -105,20 +85,8 @@ func recordSessionDisplay(dir, sessionPath, content, display string) error {
 	return session.RecordSessionDisplay(dir, sessionPath, content, display)
 }
 
-func removeSessionDisplay(dir, sessionPath string) error {
-	return session.RemoveSessionDisplay(dir, sessionPath)
-}
-
-func removeSessionPlannerDisplay(dir, sessionPath string) error {
-	return session.RemoveSessionPlannerDisplay(dir, sessionPath)
-}
-
 func reserveUniqueSessionTrashItemDir(dir, key string) (string, error) {
 	return session.ReserveUniqueSessionTrashItemDir(dir, key)
-}
-
-func restoreSubagentArtifacts(dir, itemDir string) error {
-	return session.RestoreSubagentArtifacts(dir, itemDir)
 }
 
 func sessionDisplayResolver(dir, sessionPath string) func(content string) string {
@@ -139,12 +107,6 @@ func sessionLeaseHolderIdentityMissing(err error) bool {
 	return session.SessionLeaseHolderIdentityMissing(err)
 }
 
-func sessionOwnedArtifactPaths(sessionPath string) []string {
-	return session.SessionOwnedArtifactPaths(sessionPath)
-}
-
-func sessionPlannerDisplayPath(dir string) string { return session.SessionPlannerDisplayPath(dir) }
-
 func sessionPlannerDisplayTurns(dir, sessionPath string) []plannerDisplayTurn {
 	return session.SessionPlannerDisplayTurns(dir, sessionPath)
 }
@@ -153,20 +115,8 @@ func trashSessionArtifacts(dir, sessionPath, key string) error {
 	return session.TrashSessionArtifacts(dir, sessionPath, key)
 }
 
-func trashSessionMatchesLive(sessionPath, trashPath string) (bool, error) {
-	return session.TrashSessionMatchesLive(sessionPath, trashPath)
-}
-
 func trashSubagentArtifacts(dir, sessionPath, itemDir string, report *agent.TrashMoveReport) error {
 	return session.TrashSubagentArtifacts(dir, sessionPath, itemDir, report)
-}
-
-func updateSessionPlannerDisplays(dir string, recoverCorrupt bool, mutate func(sessionPlannerDisplayMap) bool) error {
-	return session.UpdateSessionPlannerDisplays(dir, recoverCorrupt, mutate)
-}
-
-func updateSessionTitles(dir string, mutate func(map[string]string) bool) error {
-	return session.UpdateSessionTitles(dir, mutate)
 }
 
 func validateSessionPath(dir, sessionPath string) (string, string, error) {
@@ -180,12 +130,6 @@ func validateSessionTrashTarget(dir, sessionPath, key string) error {
 func validateTrashedSessionPath(dir, sessionPath string) (string, string, string, error) {
 	return session.ValidateTrashedSessionPath(dir, sessionPath)
 }
-
-// ── S2b 补遗：路径 join 族（main 侧消费：titles read / trash reconcile / 测试）──
-
-func sessionTitlesPath(dir string) string { return session.SessionTitlesPath(dir) }
-
-func sessionTrashPath(dir string) string { return session.SessionTrashPath(dir) }
 
 // ── S2c 聚簇随件（trash/lease/planner 轻件迁移；消费点=topic_archive 族与 F1 批文件）──
 
@@ -208,10 +152,6 @@ func sessionTrashArtifacts(sessionPath, key string) []session.SessionTrashArtifa
 	return session.SessionTrashArtifacts(sessionPath, key)
 }
 
-func sessionLeaseHolderClass(info *agent.SessionLeaseInfo, alive func(int) bool) string {
-	return session.SessionLeaseHolderClass(info, alive)
-}
-
 // session_trash_reconcile.go 随迁后 main 消费面
 func trashSessionArtifactsWithGuard(dir, sessionPath, key string, guard *agent.SessionRemovalGuard) error {
 	return session.TrashSessionArtifactsWithGuard(dir, sessionPath, key, guard)
@@ -230,101 +170,17 @@ func loadSessionTitlesWithError(dir string) (map[string]string, error) {
 
 // ── S2 白盒过渡导出面随件（tl2010e 先例：测试缝导出，C/F1 批测试迁入时随壳回收）──
 
-func deleteSessionFile(dir, sessionPath string) error {
-	return session.DeleteSessionFile(dir, sessionPath)
-}
-
-func setSessionTitle(dir, sessionPath, title string) error {
-	return session.SetSessionTitle(dir, sessionPath, title)
-}
-
-func recordSessionPlannerDisplay(dir, sessionPath, userContent string, messages []tabcore.HistoryMessage) error {
-	return session.RecordSessionPlannerDisplay(dir, sessionPath, userContent, messages)
-}
-
-func listTrashedSessionFiles(dir string) ([]string, error) {
-	return session.ListTrashedSessionFiles(dir)
-}
-
-func saveSessionPlannerDisplays(dir string, m sessionPlannerDisplayMap) error {
-	return session.SaveSessionPlannerDisplays(dir, m)
-}
-
-func resolveSessionDisplay(dir, sessionPath, content string) string {
-	return session.ResolveSessionDisplay(dir, sessionPath, content)
-}
-
-func copyAndRemove(src, dst string) error { return session.CopyAndRemove(src, dst) }
-
-func sessionLeaseHealCandidate(sessionPath string, cause error) bool {
-	return session.SessionLeaseHealCandidate(sessionPath, cause)
-}
-
-func sessionDisplayPath(dir string) string { return session.SessionDisplayPath(dir) }
-
-func saveSessionTitles(dir string, m map[string]string) error {
-	return session.SaveSessionTitles(dir, m)
-}
-
-func trashSessionArtifactsBeforeMove(dir, sessionPath, key string, beforeMove func()) error {
-	return session.TrashSessionArtifactsBeforeMove(dir, sessionPath, key, beforeMove)
-}
-
-func sessionLeaseHolderLogAttrsWithEvidence(info *agent.SessionLeaseInfo, evidence []agent.SessionLockHolderEvidence) []any {
-	return session.SessionLeaseHolderLogAttrsWithEvidence(info, evidence)
-}
-
 func sessionLeaseHolderBlock(class string, info *agent.SessionLeaseInfo) string {
 	return session.SessionLeaseHolderBlock(class, info)
 }
 
-func sessionLeaseBusyClassification(err error) error {
-	return session.SessionLeaseBusyClassification(err)
-}
-
-func saveSessionDisplays(dir string, m sessionDisplayMap) error {
-	return session.SaveSessionDisplays(dir, m)
-}
-
-func healUnidentifiedLeaseHolder(sessionPath string, cause error) (*agent.SessionRemovalGuard, error) {
-	return session.HealUnidentifiedLeaseHolder(sessionPath, cause)
-}
-
-func acquireSessionRemovalGuard(sessionPath string) (*agent.SessionRemovalGuard, error) {
-	return session.AcquireSessionRemovalGuard(sessionPath)
-}
-
 func trashedSessionDeletedAt(path string) int64 { return session.TrashedSessionDeletedAt(path) }
-
-func saveOrRemoveSessionPlannerDisplays(dir string, m sessionPlannerDisplayMap) error {
-	return session.SaveOrRemoveSessionPlannerDisplays(dir, m)
-}
-
-func pruneSessionDisplays(dir string, protected map[string]struct{}) error {
-	return session.PruneSessionDisplays(dir, protected)
-}
-
-func pruneSessionPlannerDisplays(dir string, protected map[string]struct{}) error {
-	return session.PruneSessionPlannerDisplays(dir, protected)
-}
 
 func copyDir(src, dst string, mode os.FileMode) error { return session.CopyDir(src, dst, mode) }
 
 func copyFile(src, dst string, mode os.FileMode) error { return session.CopyFile(src, dst, mode) }
 
-func copySymlink(src, dst string) error { return session.CopySymlink(src, dst) }
-
 func copyPath(src, dst string) error { return session.CopyPath(src, dst) }
-
-func resetPlannerDisplayCacheForTest() { session.ResetPlannerDisplayCacheForTest() }
-
-func loadCachedSessionPlannerDisplays(dir string) session.SessionPlannerDisplayMap {
-	return session.LoadCachedSessionPlannerDisplays(dir)
-}
-
-func invalidateSessionPlannerDisplayCache(dir string) {
-	session.InvalidateSessionPlannerDisplayCache(dir)
-}
 
 // sessionTrashArtifact 类型别名（tl1442ext 测试字面量构造用）。
 type sessionTrashArtifact = session.SessionTrashArtifact
@@ -343,14 +199,6 @@ func reconcileDesktopCleanupPendingLocked(dir string) error {
 }
 
 // ── 波2 S3a 纯叶簇随件（catalog 恢复可见性/标题投影/destroy 等待/heads 扫描/collab 准入/meta）──
-
-func recoveryOnlyHasContent(sessions []sessioncatalog.SessionRecord) bool {
-	return session.RecoveryOnlyHasContent(sessions)
-}
-
-func recoveryOnlyRepresentative(sessions []sessioncatalog.SessionRecord) sessioncatalog.SessionRecord {
-	return session.RecoveryOnlyRepresentative(sessions)
-}
 
 func syncSessionTitleFromBranchMeta(dir, sessionPath string) error {
 	return session.SyncSessionTitleFromBranchMeta(dir, sessionPath)
@@ -393,36 +241,7 @@ func resumeControllerRuntimeWithSession(ctrl control.SessionAPI, sess *agent.Ses
 	return session.ResumeControllerRuntimeWithSession(ctrl, sess, path, requested)
 }
 
-// 测试缝（prompt_test/folded_lazy_guard/settings_app_test 留根消费；F1 测试迁入回收）
-func systemPromptFrom(messages []provider.Message) string { return session.SystemPromptFrom(messages) }
-
-func withFreshSystemPrompt(messages []provider.Message, system string) []provider.Message {
-	return session.WithFreshSystemPrompt(messages, system)
-}
-
-func sessionWithFreshSystemPrompt(sess *agent.Session, system string) *agent.Session {
-	return session.SessionWithFreshSystemPrompt(sess, system)
-}
-
-func resumeWithFreshSystemPrompt(ctrl interface {
-	History() []provider.Message
-	Resume(*agent.Session, string)
-	SetSessionPath(string)
-}, messages []provider.Message, path string) {
-	session.ResumeWithFreshSystemPrompt(ctrl, messages, path)
-}
-
-func resumeLoadedSessionAndGoal(ctrl control.SessionAPI, sess *agent.Session, path, legacyGoal string) {
-	session.ResumeLoadedSessionAndGoal(ctrl, sess, path, legacyGoal)
-}
-
 // ── 波3a C2 display_label 纯段抽取随件 ──
-
-const sessionDisplayLabelMaxRunes = session.SessionDisplayLabelMaxRunes
-
-func truncateSessionDisplayLabel(text string) string {
-	return session.TruncateSessionDisplayLabel(text)
-}
 
 func sessionStampLabelFromBase(base string) string { return session.SessionStampLabelFromBase(base) }
 
@@ -435,10 +254,6 @@ func tabSessionDisconnectedForPath(sessionPath string, restored bool) bool {
 }
 
 func sessionMissingRuntimeIssue() *SessionRuntimeIssue { return session.SessionMissingRuntimeIssue() }
-
-func sessionEntityExists(sessionPath string) bool { return session.SessionEntityExists(sessionPath) }
-
-const sessionMissingRuntimeIssueCode = session.SessionMissingRuntimeIssueCode
 
 // ── 波4 R2 yielding 协议族随件 ──
 
@@ -455,13 +270,6 @@ func beginSessionYieldToTakeover(tab *WorkspaceTab, path, marker string, force b
 }
 
 func sessionYieldActiveForTab(tab *WorkspaceTab) bool { return session.SessionYieldActiveForTab(tab) }
-
-// 测试缝（yielding_test 留根消费；F1 回收）
-func sessionYieldActiveForKey(key string) bool { return session.SessionYieldActiveForKey(key) }
-
-func waitForSessionYieldIdle(tab *WorkspaceTab, timeout time.Duration) bool {
-	return session.WaitForSessionYieldIdle(tab, timeout)
-}
 
 // errTabYieldingToTakeover 别名共享不可变哨兵值（R2 yielding 协议族随件）。
 var errTabYieldingToTakeover = session.ErrTabYieldingToTakeover
@@ -509,8 +317,6 @@ type removedSessionRuntime = session.RemovedSessionRuntime
 func eventsRotationJudgmentFrom(cfg *config.Config) (factor float64, capMB int64) {
 	return session.EventsRotationJudgmentFrom(cfg)
 }
-
-func eventsRotationJudgment() (factor float64, capMB int64) { return session.EventsRotationJudgment() }
 
 func sessionEventsEntryJudgment(entry *session.SessionEventsEntry, mode string, capMB int64) {
 	session.SessionEventsEntryJudgment(entry, mode, capMB)

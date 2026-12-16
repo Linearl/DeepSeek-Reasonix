@@ -13,10 +13,13 @@ import (
 	"testing"
 	"time"
 
-	"reasonix/desktop/internal/desktop/remote"
+	"reasonix/desktop/internal/desktop/session"
+	"reasonix/desktop/internal/desktop/topic"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
+
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 )
 
 type runtimeStatusSessionController struct {
@@ -574,8 +577,8 @@ func TestDeleteTopicTitleOnlyRetryAfterSecondaryMetadataFailureCompletesCleanup(
 		name string
 		path func(string) string
 	}{
-		{name: "created-at", path: topicCreatedAtsPath},
-		{name: "auto-title-meta", path: topicAutoTitleMetaPath},
+		{name: "created-at", path: topic.CreatedAtsPath},
+		{name: "auto-title-meta", path: topic.AutoTitleMetaPath},
 	}
 
 	for _, tt := range tests {
@@ -871,8 +874,8 @@ func TestCoveredRecoveryCopyBecomesVisibleAfterMigratedParentDeletion(t *testing
 	app := NewApp()
 
 	waitForCatalogTopic(t, app, "global", "", legacySessionTopicID(parent))
-	waitForTopicDirMarker(t, dir, topicMigrationMarker)
-	waitForTopicDirMarker(t, dir, topicIndexRepairMarker)
+	waitForTopicDirMarker(t, dir, topic.MigrationMarker)
+	waitForTopicDirMarker(t, dir, topic.IndexRepairMarker)
 	if meta, ok, err := agent.LoadBranchMeta(recovery); err != nil || !ok {
 		t.Fatalf("load skipped recovery meta: ok=%v err=%v", ok, err)
 	} else if strings.TrimSpace(meta.TopicID) != "" {
@@ -882,7 +885,7 @@ func TestCoveredRecoveryCopyBecomesVisibleAfterMigratedParentDeletion(t *testing
 	if err := app.DeleteSession(parent); err != nil {
 		t.Fatalf("DeleteSession parent: %v", err)
 	}
-	for _, marker := range []string{topicMigrationMarker, topicIndexRepairMarker} {
+	for _, marker := range []string{topic.MigrationMarker, topic.IndexRepairMarker} {
 		if _, err := os.Stat(filepath.Join(dir, marker)); !os.IsNotExist(err) {
 			t.Fatalf("%s survived live session deletion: %v", marker, err)
 		}
@@ -943,7 +946,7 @@ func TestTrashMarksLegacyRecoverySessionsAsRecovered(t *testing.T) {
 		t.Fatalf("mkdir sessions: %v", err)
 	}
 	recovery := writeLegacySession(t, dir, "desktop-recovery-0123456789abcdef.jsonl", "legacy recovery prompt", time.Now())
-	if err := deleteSessionFile(dir, recovery); err != nil {
+	if err := session.DeleteSessionFile(dir, recovery); err != nil {
 		t.Fatalf("delete recovery session: %v", err)
 	}
 	trashPath := filepath.Join(dir, sessionTrashDir, filepath.Base(recovery), filepath.Base(recovery))
@@ -1030,7 +1033,7 @@ func TestTopicMigrationMarkerRescansWhenSessionFileChanges(t *testing.T) {
 	// Catalog publication and the migration marker are written on the same
 	// background path but not under one fsync barrier. Wait for the marker
 	// explicitly so Windows CI does not observe the topic before the stamp.
-	markerPath := filepath.Join(dir, topicMigrationMarker)
+	markerPath := filepath.Join(dir, topic.MigrationMarker)
 	deadline := time.Now().Add(5 * time.Second)
 	var lastMarkerErr error
 	for {
@@ -1417,7 +1420,7 @@ func TestTopicMigrationDefersEmptyLegacySession(t *testing.T) {
 	}
 
 	NewApp().ListProjectTree()
-	if _, err := os.Stat(filepath.Join(dir, topicMigrationMarker)); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, topic.MigrationMarker)); err == nil {
 		t.Fatal("an empty legacy session must defer marking, but the dir was marked done")
 	}
 }
@@ -2475,7 +2478,7 @@ func TestOpenProjectTabRecoversMissingTopicTitleFromSessionTitle(t *testing.T) {
 		t.Fatalf("mkdir sessions: %v", err)
 	}
 	sessionPath := writeTopicSessionWithPrompt(t, dir, "stored-session-title.jsonl", topic.ID, "", projectRoot, "first prompt should not win", time.Now())
-	if err := setSessionTitle(dir, sessionPath, "历史手动标题"); err != nil {
+	if err := session.SetSessionTitle(dir, sessionPath, "历史手动标题"); err != nil {
 		t.Fatalf("set session title: %v", err)
 	}
 	if err := saveTopicTitles(projectRoot, map[string]string{}); err != nil {
@@ -3747,9 +3750,9 @@ func TestTrashTopicValidTrashRemovesEmptyLiveStub(t *testing.T) {
 	if _, err := os.Stat(trashPath); err != nil {
 		t.Fatalf("existing trash should remain authoritative: %v", err)
 	}
-	trashed, err := listTrashedSessionFiles(dir)
+	trashed, err := session.ListTrashedSessionFiles(dir)
 	if err != nil {
-		t.Fatalf("listTrashedSessionFiles: %v", err)
+		t.Fatalf("session.ListTrashedSessionFiles: %v", err)
 	}
 	if len(trashed) != 1 || !sameDesktopPath(trashed[0], trashPath) {
 		t.Fatalf("trashed sessions = %v, want only authoritative copy %q", trashed, trashPath)
@@ -3834,7 +3837,7 @@ func TestProjectTreeMigratesNewCLISessionAfterProjectDirMarker(t *testing.T) {
 	if len(nodes) != 1 || len(nodes[0].Children) != 1 || nodes[0].Children[0].TopicID != firstTopicID {
 		t.Fatalf("first project CLI session should appear in project tree, got %#v; want topic %q", nodes, firstTopicID)
 	}
-	waitForTopicDirMarker(t, dir, topicMigrationMarker)
+	waitForTopicDirMarker(t, dir, topic.MigrationMarker)
 
 	time.Sleep(10 * time.Millisecond)
 	second := writeLegacySession(t, dir, "second-cli-project.jsonl", "second cli project prompt", time.Now())

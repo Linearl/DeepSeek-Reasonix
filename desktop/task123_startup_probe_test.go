@@ -131,7 +131,7 @@ func task123ProbeStartupHistory(t *testing.T, sessionDir, sessionPath string) {
 		}
 		t.Logf("    => page refs=%d refBytes=%.1f MiB (fetched in full on load)", refCount, float64(refBytes)/(1<<20))
 		t.Logf("    => persisted-time overlay stamped %d/%d user rows", stamped, userRows)
-		hits, misses, extends := historyTimeOverlayStats()
+		hits, misses, extends := dhist.TimeOverlayStats()
 		t.Logf("    => overlay tail cache hits=%d misses=%d extends=%d", hits, misses, extends)
 
 		var warm HistorySlice

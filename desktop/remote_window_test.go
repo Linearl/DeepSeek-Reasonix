@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"reasonix/desktop/internal/desktop/instances"
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 	"reasonix/internal/remote"
 	"reasonix/internal/remote/bootstrap"
@@ -666,7 +667,7 @@ func TestRemoteWindowRecoversAcrossRealSSHDrop(t *testing.T) {
 	sink := &reconnectWindowSink{app: a, statuses: make(chan RemoteConnectionStatusView, 32)}
 	mgr := newDesktopRemoteManager(sink)
 	a.remoteRuntime = mgr
-	mgr.SetNewClientForTest(func(opts remote.Options) (desktopSSHClient, error) {
+	mgr.SetNewClientForTest(func(opts remote.Options) (desktopremote.SSHClient, error) {
 		opts.Host = host
 		opts.HostKeys = policy
 		opts.Auth = remote.AuthOptions{

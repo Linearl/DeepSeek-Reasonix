@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/config"
 	"reasonix/internal/jobs"
 	"reasonix/internal/remote"
@@ -67,7 +68,7 @@ func TestReloadServeProvidersCancelsBusyTurn(t *testing.T) {
 	defer srv.Close()
 
 	mgr := newDesktopRemoteManager(appRemoteEventSink{a: newBareApp()})
-		mgr.SetManagedHostForTest("box", &managedHost{Serves: map[string]*serveEntry{
+	mgr.SetManagedHostForTest("box", &desktopremote.ManagedHost{Serves: map[string]*desktopremote.ServeEntry{
 		"ws": {View: RemoteServerView{LocalURL: srv.URL + "/"}, Token: "tok"},
 	}})
 
@@ -107,9 +108,9 @@ func TestReloadServeProvidersRejectsReplacedHostGeneration(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	mgr := newDesktopRemoteManager(appRemoteEventSink{a: newBareApp()})
-	old := &managedHost{Serves: map[string]*serveEntry{"ws": {View: RemoteServerView{LocalURL: srv.URL}, Token: "old"}}}
+	old := &desktopremote.ManagedHost{Serves: map[string]*desktopremote.ServeEntry{"ws": {View: RemoteServerView{LocalURL: srv.URL}, Token: "old"}}}
 	mgr.SetManagedHostForTest("box", old)
-	mgr.SetManagedHostForTest("box", &managedHost{Serves: map[string]*serveEntry{"ws": {View: RemoteServerView{LocalURL: srv.URL}, Token: "new"}}})
+	mgr.SetManagedHostForTest("box", &desktopremote.ManagedHost{Serves: map[string]*desktopremote.ServeEntry{"ws": {View: RemoteServerView{LocalURL: srv.URL}, Token: "new"}}})
 	if mgr.ReloadServeProviders(context.Background(), old, "box", "ws", "", "") {
 		t.Fatal("obsolete host generation reloaded replacement serves")
 	}
@@ -160,7 +161,7 @@ type fakeRemoteKernel struct {
 	platformChecks    []string
 	stoppedWorkspaces []string
 	resolveCalls      []bool
-	secretCalls       []remoteSecretAnswer
+	secretCalls       []desktopremote.SecretAnswer
 	secretPromptIDs   []string
 	closed            bool
 }
@@ -219,7 +220,7 @@ func (f *fakeRemoteKernel) ResolveHostKey(hostID string, accept bool) error {
 }
 func (f *fakeRemoteKernel) ResolveSecret(hostID, promptID, secret string, accept bool) error {
 	f.secretPromptIDs = append(f.secretPromptIDs, promptID)
-	f.secretCalls = append(f.secretCalls, remoteSecretAnswer{Secret: secret, Accept: accept})
+	f.secretCalls = append(f.secretCalls, desktopremote.SecretAnswer{Secret: secret, Accept: accept})
 	return nil
 }
 func (f *fakeRemoteKernel) ListDir(context.Context, string, string) ([]RemoteDirEntry, error) {
@@ -242,7 +243,7 @@ func (f *fakeRemoteKernel) StatPath(context.Context, string, string) (desktoprem
 	return desktopremote.RemoteFileInfoView{}, nil
 }
 func (f *fakeRemoteKernel) Download(context.Context, string, string, string) error { return nil }
-func (f *fakeRemoteKernel) Forwards(string) []RemoteForwardView                  { return nil }
+func (f *fakeRemoteKernel) Forwards(string) []RemoteForwardView                    { return nil }
 func (f *fakeRemoteKernel) AddForward(string, RemoteForwardInput) (RemoteForwardView, error) {
 	return RemoteForwardView{}, nil
 }
@@ -351,9 +352,9 @@ func TestRemoteStatusBridgesToAsyncEmitter(t *testing.T) {
 	a := newBareApp()
 	a.ctx = context.Background()
 	a.registry = desktopremote.NewRegistry()
-	events := make(chan runtimeEventEnvelope, 4)
+	events := make(chan tabcore.RuntimeEventEnvelope, 4)
 	a.runtimeEvents.EmitFn = func(ctx context.Context, name string, payload ...any) {
-		events <- runtimeEventEnvelope{Ctx: ctx, Name: name, Payload: payload}
+		events <- tabcore.RuntimeEventEnvelope{Ctx: ctx, Name: name, Payload: payload}
 	}
 	a.onStatus(RemoteConnectionStatusView{HostID: "box", State: "connected"})
 
@@ -442,7 +443,7 @@ func TestUpdateHostStopsCredentialWatchdogWhenLocalProxyDisabled(t *testing.T) {
 
 	watchCtx, cancel := context.WithCancel(context.Background())
 	mgr := newDesktopRemoteManager(appRemoteEventSink{a: newBareApp()})
-	mh := &managedHost{}
+	mh := &desktopremote.ManagedHost{}
 	mh.CredWatch.Cancel = cancel
 	mh.CredWatch.Workspace = "/srv/app"
 	mgr.SetManagedHostForTest("box", mh)

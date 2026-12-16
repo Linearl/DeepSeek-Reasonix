@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/control"
 )
 
@@ -109,9 +110,9 @@ func TestKeepOnlyVisibleTabPublishesDetachedRuntimeProjection(t *testing.T) {
 	app.ctx = context.Background()
 	broadCatalogRefreshes := 0
 	app.projectTreeCatalogRefreshHook = func() { broadCatalogRefreshes++ }
-	events := make(chan runtimeEventEnvelope, 8)
+	events := make(chan tabcore.RuntimeEventEnvelope, 8)
 	app.runtimeEvents.EmitFn = func(ctx context.Context, name string, payload ...any) {
-		events <- runtimeEventEnvelope{Ctx: ctx, Name: name, Payload: append([]any(nil), payload...)}
+		events <- tabcore.RuntimeEventEnvelope{Ctx: ctx, Name: name, Payload: append([]any(nil), payload...)}
 	}
 	t.Cleanup(func() { app.shutdown(context.Background()) })
 
@@ -194,9 +195,9 @@ func TestKeepOnlyVisibleTabPublishesDetachedRuntimeProjection(t *testing.T) {
 func TestProjectTreeCatalogV2CompatibilityEventIsTagged(t *testing.T) {
 	app := NewApp()
 	app.ctx = context.Background()
-	events := make(chan runtimeEventEnvelope, 2)
+	events := make(chan tabcore.RuntimeEventEnvelope, 2)
 	app.runtimeEvents.EmitFn = func(ctx context.Context, name string, payload ...any) {
-		events <- runtimeEventEnvelope{Ctx: ctx, Name: name, Payload: append([]any(nil), payload...)}
+		events <- tabcore.RuntimeEventEnvelope{Ctx: ctx, Name: name, Payload: append([]any(nil), payload...)}
 	}
 
 	app.emitProjectTreeChangedV2(7, nil, "metadata")
@@ -216,9 +217,9 @@ func TestOpenProjectTabPublishesTaggedRuntimeInvalidation(t *testing.T) {
 	app := NewApp()
 	app.ctx = context.Background()
 	t.Cleanup(func() { app.shutdown(context.Background()) })
-	events := make(chan runtimeEventEnvelope, 8)
+	events := make(chan tabcore.RuntimeEventEnvelope, 8)
 	app.runtimeEvents.EmitFn = func(ctx context.Context, name string, payload ...any) {
-		events <- runtimeEventEnvelope{Ctx: ctx, Name: name, Payload: append([]any(nil), payload...)}
+		events <- tabcore.RuntimeEventEnvelope{Ctx: ctx, Name: name, Payload: append([]any(nil), payload...)}
 	}
 	projectRoot := t.TempDir()
 	topic, err := app.CreateTopic("project", projectRoot, "Stable row")

@@ -27,6 +27,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/config"
 	"reasonix/internal/sessioncollab"
 	"reasonix/internal/sessioninbox"
@@ -263,7 +264,7 @@ func TestCollabAdmissionGateExplicitKeepsSteer(t *testing.T) {
 // prompt 引用行内容断言：版本+规则数+判定坐标，无规则文案。
 func TestAdmissionPolicyReferenceLineShape(t *testing.T) {
 	dec := sessioncollab.AdmissionDecide(sessioncollab.AdmissionSourceUser, sessioncollab.AdmissionListAllow, true)
-	line := admissionPolicyReference(dec)
+	line := session.AdmissionPolicyReference(dec)
 	if !strings.HasPrefix(line, "[准入] 策略表 v1（24 规则）判定=explicit") {
 		t.Fatalf("reference line must lead with version+rule count+verdict, got %q", line)
 	}
@@ -382,24 +383,24 @@ func TestCollabAdmissionObservabilityNoBlindSpots(t *testing.T) {
 
 // config 纯分支：nil 配置/开关关 → 门不开；名单透传。
 func TestCollabAdmissionGateFromConfig(t *testing.T) {
-	if collabAdmissionGateFromConfig(nil) {
+	if session.CollabAdmissionGateFromConfig(nil) {
 		t.Fatal("nil config must keep the gate off")
 	}
-	if collabAdmissionGateFromConfig(&config.Config{}) {
+	if session.CollabAdmissionGateFromConfig(&config.Config{}) {
 		t.Fatal("default config must keep the gate off (fork rule 2)")
 	}
 	on := &config.Config{}
 	on.Agent.ExperimentalCollabAdmissionGate = true
-	if !collabAdmissionGateFromConfig(on) {
+	if !session.CollabAdmissionGateFromConfig(on) {
 		t.Fatal("the switch must arm the gate")
 	}
-	allow, deny := collabAdmissionListsFromConfig(on)
+	allow, deny := session.CollabAdmissionListsFromConfig(on)
 	if allow != nil || deny != nil {
 		t.Fatalf("an armed gate without rosters must see empty lists, got %v/%v", allow, deny)
 	}
 	on.Agent.CollabAdmissionAllow = []string{"sc_a"}
 	on.Agent.CollabAdmissionDeny = []string{"sc_b"}
-	allow, deny = collabAdmissionListsFromConfig(on)
+	allow, deny = session.CollabAdmissionListsFromConfig(on)
 	if len(allow) != 1 || len(deny) != 1 {
 		t.Fatalf("rosters must pass through, got %v/%v", allow, deny)
 	}
@@ -481,7 +482,7 @@ func TestResolveCollabAdmissionSource(t *testing.T) {
 		{"sc_sub", "本条为通知，无需回信（发送方是意见箱系统入口，不是可对话会话）。", sessioncollab.AdmissionSourceSystem},
 	}
 	for _, c := range cases {
-		got := resolveCollabAdmissionSource(sessioncollab.MailMessage{From: c.from, Body: c.body}, roster)
+		got := session.ResolveCollabAdmissionSource(sessioncollab.MailMessage{From: c.from, Body: c.body}, roster)
 		if got != c.want {
 			t.Errorf("source(%q, one-way body=%t) = %s, want %s", c.from, strings.Contains(c.body, "意见箱"), got, c.want)
 		}

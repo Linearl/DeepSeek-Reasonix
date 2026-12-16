@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/store"
@@ -42,12 +43,12 @@ func TestSessionLeaseHealCandidateBranches(t *testing.T) {
 	selfPID := os.Getpid()
 	// Identity-missing refusals are always heal candidates (the lock take
 	// inside the reclaim stays the real arbiter).
-	if !sessionLeaseHealCandidate("p", &agent.SessionLeaseError{Path: "p"}) {
+	if !session.SessionLeaseHealCandidate("p", &agent.SessionLeaseError{Path: "p"}) {
 		t.Fatal("identity-missing refusal must be a heal candidate")
 	}
 	// A refusal naming a live foreign holder is never a candidate: its identity
 	// is present, so the 1367-fix contract copy stays authoritative.
-	if sessionLeaseHealCandidate("p", &agent.SessionLeaseError{Path: "p", Info: &agent.SessionLeaseInfo{PID: selfPID + 1}}) {
+	if session.SessionLeaseHealCandidate("p", &agent.SessionLeaseError{Path: "p", Info: &agent.SessionLeaseInfo{PID: selfPID + 1}}) {
 		t.Fatal("foreign-pid refusal must not be a heal candidate")
 	}
 	// A self-named refusal whose identity record still EXISTS is not a
@@ -62,7 +63,7 @@ func TestSessionLeaseHealCandidateBranches(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("stage live self record: %v", err)
 	}
-	if sessionLeaseHealCandidate(liveSelfPath, &agent.SessionLeaseError{Path: liveSelfPath, Info: &agent.SessionLeaseInfo{PID: selfPID}}) {
+	if session.SessionLeaseHealCandidate(liveSelfPath, &agent.SessionLeaseError{Path: liveSelfPath, Info: &agent.SessionLeaseInfo{PID: selfPID}}) {
 		t.Fatal("self refusal with a present record must not be a heal candidate")
 	}
 	// The incident form: self-named refusal with the identity record GONE —
@@ -72,7 +73,7 @@ func TestSessionLeaseHealCandidateBranches(t *testing.T) {
 	if _, err := agent.LoadSessionLeaseInfo(orphanPath); !os.IsNotExist(err) {
 		t.Fatalf("precondition: orphan path must have no record, got %v", err)
 	}
-	if !sessionLeaseHealCandidate(orphanPath, &agent.SessionLeaseError{Path: orphanPath, Info: &agent.SessionLeaseInfo{PID: selfPID}}) {
+	if !session.SessionLeaseHealCandidate(orphanPath, &agent.SessionLeaseError{Path: orphanPath, Info: &agent.SessionLeaseInfo{PID: selfPID}}) {
 		t.Fatal("self refusal with a missing record must be a heal candidate")
 	}
 }
@@ -96,7 +97,7 @@ func TestAcquireSessionRemovalGuardLiveSaveLockSurvivesHeal(t *testing.T) {
 	}
 	defer unlock()
 
-	_, guardErr := acquireSessionRemovalGuard(sessionPath)
+	_, guardErr := session.AcquireSessionRemovalGuard(sessionPath)
 	if !errors.Is(guardErr, agent.ErrSessionLeaseHeld) {
 		t.Fatalf("held save lock error = %v, want ErrSessionLeaseHeld family", guardErr)
 	}
@@ -129,7 +130,7 @@ func TestHealUnidentifiedLeaseHolderAdoptsFreeLockResidue(t *testing.T) {
 	// Stage the residue: a registry-orphan-style refusal error with no
 	// identity record anywhere on disk.
 	cause := &agent.SessionLeaseError{Path: sessionPath}
-	guard, healErr := healUnidentifiedLeaseHolder(sessionPath, cause)
+	guard, healErr := session.HealUnidentifiedLeaseHolder(sessionPath, cause)
 	if healErr != nil {
 		t.Fatalf("heal on free residue = %v, want adopted guard", healErr)
 	}
@@ -192,7 +193,7 @@ func TestHealUnidentifiedLeaseHolderNeverGrabsLiveLock(t *testing.T) {
 	// Identity-missing synthetic cause (the corrupt-record form): the heal is
 	// attempted but the live lock keeps the reclaim failing.
 	cause := &agent.SessionLeaseError{Path: sessionPath}
-	if _, healErr := healUnidentifiedLeaseHolder(sessionPath, cause); healErr == nil {
+	if _, healErr := session.HealUnidentifiedLeaseHolder(sessionPath, cause); healErr == nil {
 		t.Fatal("heal must not adopt a live holder's lease")
 	}
 	// The live lease is untouched and still held by this process.
@@ -225,7 +226,7 @@ func TestLeaseBusyCopyThreeFormContract(t *testing.T) {
 		t.Fatalf("disk-residue (zombie) copy lost the restart repair: %s", zombie)
 	}
 
-	afterForce := errSessionBusyUnidentifiedHolderAfterForce.Error()
+	afterForce := session.ErrSessionBusyUnidentifiedHolderAfterForce.Error()
 	if strings.Contains(strings.ToLower(afterForce), "use force archive") {
 		t.Fatalf("after-force copy recommends force again (self-referential loop): %s", afterForce)
 	}
@@ -267,7 +268,7 @@ func TestTrashTopicForceAfterForceRefusalRendersReportCopy(t *testing.T) {
 	}
 	defer releaseHolder()
 
-	if !errors.Is(forceErr, errSessionBusyUnidentifiedHolderAfterForce) {
+	if !errors.Is(forceErr, session.ErrSessionBusyUnidentifiedHolderAfterForce) {
 		t.Fatalf("after-force refusal = %v, want the after-force sentinel", forceErr)
 	}
 	if !errors.Is(forceErr, agent.ErrSessionLeaseHeld) {

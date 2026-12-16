@@ -13,12 +13,14 @@ import (
 	"testing"
 	"time"
 
-	"reasonix/desktop/internal/desktop/remote"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
 	"reasonix/internal/tool"
+
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 )
 
 // tl1342 验收：UI 发送遇 session write authority stale 报错不再静默丢——
@@ -43,7 +45,7 @@ type retryEventRecorder struct {
 func (r *retryEventRecorder) add(payload any) {
 	ev := collectedWireEvent{}
 	switch p := payload.(type) {
-	case correlatedWireEventTab:
+	case tabcore.CorrelatedWireEventTab:
 		ev.kind, ev.text, ev.turnID = p.Kind, p.Text, p.TurnID
 		ev.submissionID = p.SubmissionID
 		ev.code = p.Code

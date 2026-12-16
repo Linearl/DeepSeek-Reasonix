@@ -27,7 +27,7 @@ func TestSessionDisplayLabelForPathPrefersUserTitle(t *testing.T) {
 	}
 	path := writeTopicSessionWithPrompt(t, dir, "20261031-220415.123-mimo-token-plan-mimo-v2.6-flash.jsonl",
 		"topic_label", "会话主题", "", "首条用户消息", time.Now())
-	if err := setSessionTitle(dir, path, "用户起的名字"); err != nil {
+	if err := session.SetSessionTitle(dir, path, "用户起的名字"); err != nil {
 		t.Fatalf("set session title: %v", err)
 	}
 	app := NewApp()

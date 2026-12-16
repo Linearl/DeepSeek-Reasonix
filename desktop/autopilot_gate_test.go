@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
 )
@@ -52,7 +53,7 @@ func autopilotGateTestApp(t *testing.T, approvalMode string) (*App, *WorkspaceTa
 				if wire.Code != "" {
 					*codes = append(*codes, wire.Code)
 				}
-			case correlatedWireEventTab:
+			case tabcore.CorrelatedWireEventTab:
 				if wire.Code != "" {
 					*codes = append(*codes, wire.Code)
 				}

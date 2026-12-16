@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"reasonix/desktop/internal/desktop/remote"
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -23,6 +23,8 @@ import (
 	"reasonix/internal/provider"
 	"reasonix/internal/provider/openai"
 	"reasonix/internal/sandbox"
+
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 )
 
 func TestWithFreshSystemPromptReplacesExistingSystemMessage(t *testing.T) {
@@ -31,7 +33,7 @@ func TestWithFreshSystemPromptReplacesExistingSystemMessage(t *testing.T) {
 		{Role: provider.RoleUser, Content: "hello"},
 	}
 
-	got := withFreshSystemPrompt(msgs, "new")
+	got := session.WithFreshSystemPrompt(msgs, "new")
 	if got[0].Content != "new" {
 		t.Fatalf("system prompt = %q, want new", got[0].Content)
 	}
@@ -49,7 +51,7 @@ func TestWithFreshSystemPromptReplacesExistingSystemMessage(t *testing.T) {
 func TestWithFreshSystemPromptPrependsMissingSystemMessage(t *testing.T) {
 	msgs := []provider.Message{{Role: provider.RoleUser, Content: "hello"}}
 
-	got := withFreshSystemPrompt(msgs, "new")
+	got := session.WithFreshSystemPrompt(msgs, "new")
 	if len(got) != 2 || got[0].Role != provider.RoleSystem || got[0].Content != "new" {
 		t.Fatalf("expected prepended system prompt, got %+v", got)
 	}

@@ -24,7 +24,7 @@ var _ = func() {
 	var t remoteTab
 	var p *desktopremote.Tab = &t
 	_ = p
-	var rt remoteTabRuntimeState
+	var rt desktopremote.TabRuntimeState
 	var p2 *desktopremote.TabRuntimeState = &rt
 	_ = p2
 }

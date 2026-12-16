@@ -26,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 )
@@ -77,7 +78,7 @@ func tl1474SortByPath(in []SessionMeta) []SessionMeta {
 func tl1474OldListTrashedSessions(app *App) []SessionMeta {
 	out := []SessionMeta{}
 	for _, dir := range app.knownSessionDirs() {
-		paths, err := listTrashedSessionFiles(dir)
+		paths, err := session.ListTrashedSessionFiles(dir)
 		if err != nil {
 			continue
 		}

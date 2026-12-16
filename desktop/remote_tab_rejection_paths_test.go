@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"strings"
 	"testing"
 )
@@ -38,8 +39,8 @@ func TestRemoteResumeFailurePathsPublishOneRestoredSnapshot(t *testing.T) {
 				Routing: remoteTabSessionRouting{CurrentPath: targetPath, PathRevision: 11, Running: map[string]bool{}},
 			}
 			oldPending := json.RawMessage(`{"kind":"approval_request","callId":"old"}`)
-			previous := &remoteTabOpenSelection{Session: remoteTabSessionState{Name: "old", Path: oldPath}, TopicTitle: "Old", CurrentPath: oldPath, Revision: 9,
-				Pending: map[string]json.RawMessage{"old": oldPending}, Runtime: remoteTabRuntimeState{Running: true, Cancellable: true, Revision: 3},
+			previous := &desktopremote.TabOpenSelection{Session: remoteTabSessionState{Name: "old", Path: oldPath}, TopicTitle: "Old", CurrentPath: oldPath, Revision: 9,
+				Pending: map[string]json.RawMessage{"old": oldPending}, Runtime: desktopremote.TabRuntimeState{Running: true, Cancellable: true, Revision: 3},
 			}
 			a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 			failures := 0
@@ -80,7 +81,7 @@ func TestRemoteRejectedResumePreservesProbedAuthoritativeSelection(t *testing.T)
 		Routing: remoteTabSessionRouting{CurrentPath: previousPath, Running: map[string]bool{}},
 	}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
-	previous := &remoteTabOpenSelection{
+	previous := &desktopremote.TabOpenSelection{
 		Session: tab.Session, TopicTitle: tab.TopicTitle, CurrentPath: previousPath, Revision: tab.SelectionRevision,
 	}
 	route := a.registry.BeginTabProvisionalResume(tab.Id, tab, client, tab.Gen, targetPath)

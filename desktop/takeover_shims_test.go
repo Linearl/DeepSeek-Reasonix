@@ -49,7 +49,7 @@ func TestTakeoverShellDelegatesToDomainRegistry(t *testing.T) {
 	app.mu.Lock()
 	app.tabs[tab.ID] = tab
 	app.mu.Unlock()
-	if got := app.takeoverTabState(tab); got != takeoverTabStartupBlocked {
+	if got := app.takeoverTabState(tab); got != session.TakeoverTabStartupBlocked {
 		t.Fatalf("takeoverTabState shell = %v, want StartupBlocked", got)
 	}
 	app.mu.Lock()

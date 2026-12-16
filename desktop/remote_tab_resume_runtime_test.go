@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"testing"
 )
 
@@ -16,7 +17,7 @@ func TestProvisionalResumeClearsPreviousSessionJobsAndRollbackRestoresThem(t *te
 		PendingEvents: map[string]json.RawMessage{
 			"approval_request:old": json.RawMessage(`{"kind":"approval_request"}`),
 		},
-		Runtime: remoteTabRuntimeState{
+		Runtime: desktopremote.TabRuntimeState{
 			Running: true, TurnStartedAt: 99, BackgroundJobs: 3,
 			PendingPrompt: true, CancelRequested: true, Cancellable: true,
 		},

@@ -15,13 +15,15 @@ import (
 	"testing"
 	"time"
 
-	"reasonix/desktop/internal/desktop/remote"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
 	"reasonix/internal/provider"
 	"reasonix/internal/sessioninbox"
 	"reasonix/internal/tool"
+
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 )
 
 // blockingSteerProvider blocks the first request so the test can admit a steer
@@ -106,7 +108,7 @@ func steerNoticeTestAppWithTurn(t *testing.T) (*App, *WorkspaceTab, *[]string, *
 					*codes = append(*codes, wire.Code)
 					codesMu.Unlock()
 				}
-			case correlatedWireEventTab:
+			case tabcore.CorrelatedWireEventTab:
 				if wire.Code != "" {
 					codesMu.Lock()
 					*codes = append(*codes, wire.Code)

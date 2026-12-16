@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/event"
 	"reasonix/internal/turntrace"
 )
@@ -28,13 +29,13 @@ func captureTurnTraceSpanLines(t *testing.T) *bytes.Buffer {
 // TestObserveBridgeEnqueueSpanLogsSchemaFields pins the second Go-side span:
 // a turn-channel payload crossing emitRuntimeEvent must produce the
 // bridge-enqueue span line with trace_id/span/dur_ms. Deleting the Observe
-// call inside observeBridgeEnqueueSpan reds this.
+// call inside tabcore.ObserveBridgeEnqueueSpan reds this.
 func TestObserveBridgeEnqueueSpanLogsSchemaFields(t *testing.T) {
 	buf := captureTurnTraceSpanLines(t)
-	payload := []any{toWireTab(event.Event{Kind: event.Text, TurnID: "turn_bridge_1"}, "tab-1")}
-	observeBridgeEnqueueSpan(payload)
-	observeBridgeEnqueueSpan([]any{toWireTab(event.Event{Kind: event.Reasoning, TurnID: "turn_bridge_1"}, "tab-1")})
-	observeBridgeEnqueueSpan([]any{toWireTab(event.Event{Kind: event.TurnDone, TurnID: "turn_bridge_1"}, "tab-1")})
+	payload := []any{tabcore.ToWireTab(event.Event{Kind: event.Text, TurnID: "turn_bridge_1"}, "tab-1")}
+	tabcore.ObserveBridgeEnqueueSpan(payload)
+	tabcore.ObserveBridgeEnqueueSpan([]any{tabcore.ToWireTab(event.Event{Kind: event.Reasoning, TurnID: "turn_bridge_1"}, "tab-1")})
+	tabcore.ObserveBridgeEnqueueSpan([]any{tabcore.ToWireTab(event.Event{Kind: event.TurnDone, TurnID: "turn_bridge_1"}, "tab-1")})
 	var begin, end string
 	for _, line := range strings.Split(buf.String(), "\n") {
 		if !strings.Contains(line, "trace_id=turn_bridge_1") || !strings.Contains(line, "span=bridge-enqueue") {
@@ -56,8 +57,8 @@ func TestObserveBridgeEnqueueSpanLogsSchemaFields(t *testing.T) {
 		}
 	}
 	// Non-turn-channel payloads must stay silent.
-	observeBridgeEnqueueSpan([]any{map[string]string{"tabId": "tab-1"}})
-	observeBridgeEnqueueSpan(nil)
+	tabcore.ObserveBridgeEnqueueSpan([]any{map[string]string{"tabId": "tab-1"}})
+	tabcore.ObserveBridgeEnqueueSpan(nil)
 	// The turn_done crossing closed the bridge span but the per-turn state
 	// lives until the desktop telemetry path takes it (sink.Emit TurnDone);
 	// the take must succeed and is the cleanup point for this global state.
@@ -75,12 +76,12 @@ func TestObserveBridgeEnqueueSpanLogsSchemaFields(t *testing.T) {
 // wrapper match reds this.
 func TestObserveBridgeEnqueueSpanSeesCorrelatedWrapper(t *testing.T) {
 	buf := captureTurnTraceSpanLines(t)
-	correlated := toWireTabWithSubmission(event.Event{Kind: event.Text, TurnID: "turn_bridge_corr"}, "tab-1", "", "sub-1", 0)
-	if _, ok := correlated.(correlatedWireEventTab); !ok {
-		t.Fatalf("toWireTabWithSubmission did not produce the correlated wrapper: %T", correlated)
+	correlated := tabcore.ToWireTabWithSubmission(event.Event{Kind: event.Text, TurnID: "turn_bridge_corr"}, "tab-1", "", "sub-1", 0)
+	if _, ok := correlated.(tabcore.CorrelatedWireEventTab); !ok {
+		t.Fatalf("tabcore.ToWireTabWithSubmission did not produce the correlated wrapper: %T", correlated)
 	}
-	observeBridgeEnqueueSpan([]any{correlated})
-	observeBridgeEnqueueSpan([]any{toWireTabWithSubmission(event.Event{Kind: event.TurnDone, TurnID: "turn_bridge_corr"}, "tab-1", "", "sub-1", 0)})
+	tabcore.ObserveBridgeEnqueueSpan([]any{correlated})
+	tabcore.ObserveBridgeEnqueueSpan([]any{tabcore.ToWireTabWithSubmission(event.Event{Kind: event.TurnDone, TurnID: "turn_bridge_corr"}, "tab-1", "", "sub-1", 0)})
 	var begin, end string
 	for _, line := range strings.Split(buf.String(), "\n") {
 		if !strings.Contains(line, "trace_id=turn_bridge_corr") || !strings.Contains(line, "span=bridge-enqueue") {
@@ -105,7 +106,7 @@ func TestObserveBridgeEnqueueSpanSeesCorrelatedWrapper(t *testing.T) {
 // Go summary + frontend metrics merge by turnId; the 32-turn window rolls
 // the oldest out; snapshots are idempotent (no drain).
 func TestTurnTraceHubMergesAndBounds(t *testing.T) {
-	hub := &turnTraceHub{Sessions: map[string]*turnTraceSession{}}
+	hub := &tabcore.TurnTraceHub{Sessions: map[string]*turnTraceSession{}}
 	sum := turntrace.Summary{TurnID: "turn_h1", WireDeltas: 7, BridgeDeltas: 7, GapBuckets: []int64{1, 2, 3, 1}}
 	hub.NoteGoSummary("s.jsonl", sum)
 	hub.NoteFrontendMetrics("s.jsonl", turnTraceRecord{TurnID: "turn_h1", SubDeltas: 7, CommitDeltas: 6, FlushCount: 5, FenceDrops: 1, ReplaySkips: 2})
@@ -165,7 +166,7 @@ func TestParseTurnMetricsDetailRejectsCorruptLines(t *testing.T) {
 
 // TestTurnTraceCallSitesPinnedInExistingFiles 是「只增不改」的破坏即红对偶：
 // 两处既有文件里的独立打点行（sink.Emit 的 noteGoTurnTrace 与
-// emitRuntimeEvent 的 observeBridgeEnqueueSpan）被删即红。
+// emitRuntimeEvent 的 tabcore.ObserveBridgeEnqueueSpan）被删即红。
 func TestTurnTraceCallSitesPinnedInExistingFiles(t *testing.T) {
 	// tl2066 预存红随件：sink.Emit/emitRuntimeEvent 随 tabcore 簇迁移离根
 	// （emit 打点现落 tab_host_app.go 与 tabcore/types.go），钉面随迁，语义不变。

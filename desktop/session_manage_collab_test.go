@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/agent"
 )
 
@@ -174,9 +175,9 @@ func TestMoveCollabTopicToGroupMovesAndPublishesRevision(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	events := make(chan runtimeEventEnvelope, 8)
+	events := make(chan tabcore.RuntimeEventEnvelope, 8)
 	app.runtimeEvents.EmitFn = func(ctx context.Context, name string, payload ...any) {
-		events <- runtimeEventEnvelope{Ctx: ctx, Name: name, Payload: append([]any(nil), payload...)}
+		events <- tabcore.RuntimeEventEnvelope{Ctx: ctx, Name: name, Payload: append([]any(nil), payload...)}
 	}
 
 	result, err := app.moveCollabTopicToGroup("topic-a", "", "project", root, "", "Team")

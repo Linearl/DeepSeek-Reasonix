@@ -15,11 +15,13 @@ import (
 	"time"
 
 	"golang.org/x/text/encoding/simplifiedchinese"
-	"reasonix/desktop/internal/desktop/remote"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/agent"
 	"reasonix/internal/checkpoint"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
+
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 )
 
 // workspaceStatePath
@@ -1485,12 +1487,12 @@ func TestWorkspaceChangeDetailBoundsTrackedPatch(t *testing.T) {
 	runGitIn(t, repo, "config", "user.email", "test@example.com")
 	runGitIn(t, repo, "config", "user.name", "Test User")
 	path := filepath.Join(repo, "large.txt")
-	if err := os.WriteFile(path, []byte(strings.Repeat("a", workspaceChangeDetailLimit+128)), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(strings.Repeat("a", tabcore.WorkspaceChangeDetailLimit+128)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	runGitIn(t, repo, "add", "large.txt")
 	runGitIn(t, repo, "commit", "-m", "initial")
-	if err := os.WriteFile(path, []byte(strings.Repeat("b", workspaceChangeDetailLimit+128)), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(strings.Repeat("b", tabcore.WorkspaceChangeDetailLimit+128)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1510,7 +1512,7 @@ func TestWorkspaceChangeDetailBoundsUntrackedFile(t *testing.T) {
 	}
 	repo := t.TempDir()
 	runGitIn(t, repo, "init")
-	if err := os.WriteFile(filepath.Join(repo, "large.txt"), []byte(strings.Repeat("x", workspaceChangeDetailLimit+1)), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, "large.txt"), []byte(strings.Repeat("x", tabcore.WorkspaceChangeDetailLimit+1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1532,7 +1534,7 @@ func TestWorkspaceChangeDetailBoundsCheckpointSnapshot(t *testing.T) {
 	if err := os.MkdirAll(checkpointDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	original := strings.Repeat("before", workspaceChangeDetailLimit/6+1)
+	original := strings.Repeat("before", tabcore.WorkspaceChangeDetailLimit/6+1)
 	seedCheckpoint(t, checkpointDir, checkpoint.Checkpoint{
 		Turn:  0,
 		Time:  time.Now(),

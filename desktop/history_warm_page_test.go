@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	dhist "reasonix/desktop/internal/desktop/history"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/provider"
@@ -49,8 +50,8 @@ func warmPageTestSession(t *testing.T, app *App, root, name string, turns int) (
 func warmPageTestApp(t *testing.T) *App {
 	t.Helper()
 	isolateDesktopUserDirs(t)
-	resetHistoryWarmPageCache()
-	t.Cleanup(resetHistoryWarmPageCache)
+	dhist.ResetWarmPageCache(historyWarmPageCache)
+	t.Cleanup(func() { dhist.ResetWarmPageCache(historyWarmPageCache) })
 	app := NewApp()
 	app.mu.Lock()
 	app.tabs = map[string]*WorkspaceTab{}
@@ -175,14 +176,14 @@ func TestHistoryWarmPageOnlyNewestShape(t *testing.T) {
 	}
 }
 
-// 验收 4a：LRU 上界——超出 historyWarmPageMaxEntries 后最旧条目逐出。
+// 验收 4a：LRU 上界——超出 dhist.WarmPageMaxEntries 后最旧条目逐出。
 func TestHistoryWarmPageLRUBound(t *testing.T) {
 	app := warmPageTestApp(t)
 	_ = app
 	dir := t.TempDir()
 	req := newWarmPageReq()
-	paths := make([]string, 0, historyWarmPageMaxEntries+1)
-	for i := 0; i <= historyWarmPageMaxEntries; i++ {
+	paths := make([]string, 0, dhist.WarmPageMaxEntries+1)
+	for i := 0; i <= dhist.WarmPageMaxEntries; i++ {
 		path := filepath.Join(dir, fmt.Sprintf("warm-lru-%d.jsonl", i))
 		if err := os.WriteFile(path, []byte("{}"), 0o644); err != nil {
 			t.Fatal(err)
@@ -193,7 +194,7 @@ func TestHistoryWarmPageLRUBound(t *testing.T) {
 	if _, ok := lookupHistoryWarmPage(paths[0], req); ok {
 		t.Fatal("oldest entry must be evicted past the LRU bound")
 	}
-	if _, ok := lookupHistoryWarmPage(paths[historyWarmPageMaxEntries], req); !ok {
+	if _, ok := lookupHistoryWarmPage(paths[dhist.WarmPageMaxEntries], req); !ok {
 		t.Fatal("newest entry must survive")
 	}
 }
