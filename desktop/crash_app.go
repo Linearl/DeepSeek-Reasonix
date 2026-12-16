@@ -24,8 +24,33 @@ import (
 // crash_app.go is the crash/feedback/performance reporting surface. Frontend
 // reports are sent on an explicit user click. Native fatal/lifecycle reports are
 // queued locally and sent on a later launch only when desktop telemetry is on.
+//
+// tl2262: the hardcoded upstream endpoint (crash.reasonix.io — NXDOMAIN since
+// the upstream release gateway shut down, see fork_update.go) is gone. Every
+// upload now derives its URL from the user-configured [telemetry]
+// crash_report_endpoint base; empty (the default) FAILS CLOSED: no DNS, no
+// POST, no upload-failed Warn — reports stay in the local pending queue where
+// the one-click analysis channel (tl617) can still read them.
 
-var crashEndpoint = "https://crash.reasonix.io/v1/report"
+// crashEndpointFromBase maps a configured collection base to the crash-report
+// ingest URL. Pure; exported to tests. Empty base → empty URL (disabled).
+func crashEndpointFromBase(base string) string {
+	base = strings.TrimSpace(base)
+	if base == "" {
+		return ""
+	}
+	return strings.TrimRight(base, "/") + "/v1/report"
+}
+
+// crashEndpoint resolves the live crash-report ingest URL at send time from
+// the config. Test seam: TestMain replaces this func var with a loopback stub.
+var crashEndpoint = func() string {
+	cfg, err := config.Load()
+	if err != nil {
+		return ""
+	}
+	return crashEndpointFromBase(cfg.CrashReportEndpoint())
+}
 
 const maxCrashDetailBytes = 16 << 10
 const maxCrashStackBytes = 8 << 10
@@ -353,14 +378,33 @@ func (a *App) ReportCrash(kind, detail string) error {
 	if err != nil {
 		return err
 	}
+	if err := ensureCrashIdentity(&r); err != nil {
+		return err
+	}
+	endpoint := crashEndpoint()
+	if endpoint == "" {
+		// tl2262: uploads are fail-closed without a configured endpoint. The
+		// report is archived into the pending queue (bounded 10 / 14-day TTL)
+		// so the one-click analysis channel and a later configured endpoint
+		// can still see it — never a doomed DNS round-trip.
+		if !writePendingReport(r, true) {
+			return fmt.Errorf("no crash endpoint configured and the local pending queue refused the report")
+		}
+		return nil
+	}
 	c, err := httpClient()
 	if err != nil {
 		return err
 	}
-	if err := ensureCrashIdentity(&r); err != nil {
-		return err
-	}
-	return postCrashReport(a.reqCtx(), c, crashEndpoint, r)
+	return postCrashReport(a.reqCtx(), c, endpoint, r)
+}
+
+// CrashReportEndpointConfigured tells the frontend whether any crash-report
+// upload path can fire (tl2262). The lab mock-drill send button greys itself
+// out with an explanatory notice when this is false; every backend upload
+// path fails closed regardless of what the UI does.
+func (a *App) CrashReportEndpointConfigured() bool {
+	return crashEndpoint() != ""
 }
 
 func postCrashReport(ctx context.Context, c *http.Client, endpoint string, r crashReport) error {

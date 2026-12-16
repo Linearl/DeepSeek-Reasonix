@@ -331,12 +331,28 @@ func (a *App) CrashPendingDiagnostics() CrashPendingDiagnosticsReport {
 // flushPendingCrash drains a Go panic captured on a prior run and POSTs it, then
 // clears it. Runs at launch alongside the ping; honours the telemetry opt-out by
 // dropping the file unsent.
+//
+// tl2262: with no configured crash endpoint (the fork default — the upstream
+// crash.reasonix.io is NXDOMAIN) the flush SHIPS NOTHING and KEEPS the queue:
+// the reports stay archived for the one-click analysis channel and the
+// diagnostics page, stale files age out on the 14-day retention, and the old
+// "telemetry off ⇒ wipe the queue" branch only applies once an endpoint is
+// configured (the pre-tl2262 semantics, unchanged).
 func (a *App) flushPendingCrash() {
 	if version == "dev" {
 		return
 	}
 	paths := pendingCrashPaths()
 	if len(paths) == 0 {
+		return
+	}
+	if crashEndpoint() == "" {
+		// Fail-closed: archive, age out stale files, send nothing — no DNS, no
+		// upload-failed Warn. Runs under the queue lock like the write path's
+		// prune so an aging pass can never race a concurrent queue write.
+		pendingCrashMu.Lock()
+		ageOutPendingCrashes(paths)
+		pendingCrashMu.Unlock()
 		return
 	}
 	cfg, err := config.Load()
@@ -391,7 +407,7 @@ func (a *App) flushPendingCrash() {
 			_ = os.Remove(path)
 			continue
 		}
-		if postCrashReport(a.bootContext(), c, crashEndpoint, r) != nil {
+		if postCrashReport(a.bootContext(), c, crashEndpoint(), r) != nil {
 			break
 		}
 		ledger.Entries[key] = time.Now().UTC().Format(time.RFC3339Nano)

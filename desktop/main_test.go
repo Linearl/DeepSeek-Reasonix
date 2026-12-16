@@ -12,6 +12,7 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/options/linux"
 
+	"reasonix/internal/config"
 	"reasonix/internal/sandbox"
 )
 
@@ -132,9 +133,11 @@ func TestMain(m *testing.M) {
 	os.Setenv("AppData", dir)
 	// Tests fail closed for telemetry. Any test that expects a request must
 	// replace the relevant endpoint with an httptest.Server explicitly.
-	crashEndpoint = "http://127.0.0.1:0/v1/report"
+	// tl2262: crash/metrics endpoints are config-derived func vars now — the
+	// stubs keep the loopback shape so a stub leak can never reach production.
+	crashEndpoint = func() string { return "http://127.0.0.1:0/v1/report" }
 	beaconEndpoint = "http://127.0.0.1:0/t/beacon"
-	appstats.Endpoint = "http://127.0.0.1:0/v1/metrics"
+	appstats.Endpoint = func() string { return "http://127.0.0.1:0/v1/metrics" }
 	// tl1998: no jitter in tests — an incidental sendBeacons fires immediately
 	// against the dead endpoint above instead of lurking in a goroutine.
 	beaconJitterMax = 0
@@ -203,12 +206,38 @@ func TestTestMainShellPinIsActive(t *testing.T) {
 
 func TestDesktopTestTelemetryEndpointsAreFailClosed(t *testing.T) {
 	for name, endpoint := range map[string]string{
-		"crash":   crashEndpoint,
+		"crash":   crashEndpoint(),
 		"beacon":  beaconEndpoint,
-		"metrics": appstats.Endpoint,
+		"metrics": appstats.Endpoint(),
 	} {
 		if strings.Contains(endpoint, "crash.reasonix.io") || strings.Contains(endpoint, "iepose.cn") {
 			t.Fatalf("%s test endpoint targets production: %s", name, endpoint)
+		}
+	}
+}
+
+// TestDesktopCrashEndpointsFailClosedByDefault is the tl2262 break-red guard:
+// the shipped default (empty crash_report_endpoint) must derive EMPTY urls —
+// no DNS, no POST, no crash.reasonix.io anywhere. If the empty-base
+// derivations ever grow a hardcoded fallback (e.g. the retired upstream
+// domain), every default-config install resumes doomed uploads and this goes
+// red.
+func TestDesktopCrashEndpointsFailClosedByDefault(t *testing.T) {
+	if got := config.Default().CrashReportEndpoint(); got != "" {
+		t.Fatalf("default crash_report_endpoint = %q, want empty (tl2262 fail-closed)", got)
+	}
+	if got := crashEndpointFromBase(""); got != "" {
+		t.Fatalf("empty base derived crash endpoint %q, want empty", got)
+	}
+	if got := appstats.MetricsEndpointFromBase(""); got != "" {
+		t.Fatalf("empty base derived metrics endpoint %q, want empty", got)
+	}
+	for _, derived := range []string{
+		crashEndpointFromBase("https://collect.example.test"),
+		appstats.MetricsEndpointFromBase("https://collect.example.test"),
+	} {
+		if strings.Contains(derived, "crash.reasonix.io") {
+			t.Fatalf("derived endpoint targets the retired upstream domain: %s", derived)
 		}
 	}
 }

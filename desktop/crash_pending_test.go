@@ -190,7 +190,7 @@ func TestFlushPendingCrashSendsAndClears(t *testing.T) {
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	defer srv.Close()
-	crashEndpoint = srv.URL
+	crashEndpoint = func() string { return srv.URL }
 
 	writePendingCrash("flush", "boom", []byte("stack"))
 	NewApp().flushPendingCrash()
@@ -236,7 +236,7 @@ func TestFlushPendingCrashIgnoresSafeModeEnv(t *testing.T) {
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	defer srv.Close()
-	crashEndpoint = srv.URL
+	crashEndpoint = func() string { return srv.URL }
 
 	writePendingCrash("safe", "boom", []byte("stack"))
 	NewApp().flushPendingCrash()
@@ -284,7 +284,7 @@ func TestFlushPendingCrashDeduplicatesSameVersionAndResendsAfterUpgrade(t *testi
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	defer srv.Close()
-	crashEndpoint = srv.URL
+	crashEndpoint = func() string { return srv.URL }
 
 	report := baseCrashReport("crash")
 	report.Source = "go"
@@ -334,7 +334,7 @@ func TestConcurrentFlushPendingCrashUsesOneCrossProcessLedgerOwner(t *testing.T)
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	defer srv.Close()
-	crashEndpoint = srv.URL
+	crashEndpoint = func() string { return srv.URL }
 	writePendingCrash("concurrent", "boom", []byte("stack"))
 
 	start := make(chan struct{})
@@ -369,7 +369,7 @@ func TestFlushPendingCrashFailureDoesNotRecordOrDelete(t *testing.T) {
 		w.WriteHeader(int(status.Load()))
 	}))
 	defer srv.Close()
-	crashEndpoint = srv.URL
+	crashEndpoint = func() string { return srv.URL }
 	writePendingCrash("retry", "boom", []byte("stack"))
 
 	NewApp().flushPendingCrash()
@@ -419,7 +419,7 @@ func TestFlushPendingCrashBackfillsOldIdentityAndPreservesFutureSchema(t *testin
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	defer srv.Close()
-	crashEndpoint = srv.URL
+	crashEndpoint = func() string { return srv.URL }
 
 	NewApp().flushPendingCrash()
 	if len(uploaded.EventID) != 32 || len(uploaded.DedupKey) != 64 {
@@ -449,7 +449,7 @@ func TestFlushPendingCrashUploadsCurrentSchemaThree(t *testing.T) {
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	defer srv.Close()
-	crashEndpoint = srv.URL
+	crashEndpoint = func() string { return srv.URL }
 
 	report := desktopLifecycleReport(desktopLifecycleObservation{
 		Version: "v9.9.8",
