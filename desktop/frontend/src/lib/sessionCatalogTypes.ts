@@ -303,6 +303,9 @@ export interface ManageSessionsListResult {
   groups: Record<string, ManageSessionsGroupView[]>;
   projectGroups: ManageSessionsProjectGroupView[];
   sessions: ManageSessionsSessionView[];
+  /** tl2293：store 侧项目→分组归属映射（仅非空条目，root 为键）；catalog
+   * 模式的归属读源。旧后端不带回该键 → undefined，走 localStorage 兼容。 */
+  projectAssignments?: Record<string, string>;
 }
 
 /** group_delete 的提案：deleted 必有；promoted=升顶子组；batch=批量阈值(≥10)。 */

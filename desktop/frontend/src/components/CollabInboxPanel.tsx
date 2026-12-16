@@ -30,7 +30,7 @@ import {
 } from "../lib/collabInboxPlaceholder";
 import { reportFrontendLog } from "../lib/frontendLog";
 import { useT } from "../lib/i18n";
-import { groupForProject, loadProjectGroupAssign, loadProjectGroups } from "../lib/projectGroups";
+import { groupForProject, projectGroupAssignView, projectGroupRosterView } from "../lib/projectGroups";
 import { acquireOverlayOrder } from "../lib/stackingOrder";
 import { formatTimestampMs } from "../lib/messageTimestamp";
 import { createSafeMeasureElement, createSafeObserveElementRect } from "../lib/virtualViewport";
@@ -235,8 +235,8 @@ function sessionHoverLabel(row: CollabSessionDirectoryRow, globalLabel: string):
   const parts: string[] = [];
   if (row.scope === "project" && row.workspaceRoot) {
     parts.push(workspaceBasename(row.workspaceRoot));
-    const groupId = groupForProject(loadProjectGroupAssign(), row.workspaceRoot);
-    const group = groupId ? loadProjectGroups().find((g) => g.id === groupId) : undefined;
+    const groupId = groupForProject(projectGroupAssignView(), row.workspaceRoot);
+    const group = groupId ? projectGroupRosterView().find((g) => g.id === groupId) : undefined;
     if (group?.title) parts.push(group.title);
   } else if (row.scope !== "project") {
     parts.push(globalLabel);

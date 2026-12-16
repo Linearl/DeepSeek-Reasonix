@@ -44,6 +44,7 @@ var manageShellPins = map[string][]manageShellPin{
 		{method: "CreateProjectGroup", domain: "CreateProjectGroup"},
 		{method: "RenameProjectGroup", domain: "RenameProjectGroup"},
 		{method: "DeleteProjectGroup", domain: "DeleteProjectGroup"},
+		{method: "SetProjectGroup", domain: "SetProjectGroup"},
 		{method: "ManageSessionsList", domain: "ManageSessionsList"},
 		{method: "RollbackManageOperation", domain: "RollbackManageOperation"},
 		{method: "ManageSessions", domain: "ManageSessions"},

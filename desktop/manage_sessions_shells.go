@@ -83,6 +83,14 @@ func (a *App) DeleteProjectGroup(groupID string, cascade, confirm bool) (ManageS
 	return session.DeleteProjectGroup(manageHost{a}, groupID, cascade, confirm)
 }
 
+// SetProjectGroup writes one project→group assignment into the project-group
+// catalog store (tl2293): the desktop-side writer for Projects[].ProjectGroup,
+// which until now had no non-empty write path (tl2266 根因：归属只在
+// localStorage). groupID "" ungroups.
+func (a *App) SetProjectGroup(root, groupID string) (ManageSessionsGroupResult, error) {
+	return session.SetProjectGroup(manageHost{a}, root, groupID)
+}
+
 // ManageSessionsList builds the `list` payload: every roster's groups with
 // nesting/order, the project-group catalog, and each session's membership.
 func (a *App) ManageSessionsList() (ManageSessionsListResult, error) {
