@@ -40,7 +40,7 @@ import { assistantHasContent, ensureActiveAssistant, ensureAssistant, removeEmpt
 // tl1802: 消息渲染通道归一化单一准入闸——七 case 准入判定与行身份 SSOT 的唯一入口。
 // tl1902 零份面收口：页面到达方向同文折叠的孪生在场证据（pageUserTwinExtension）
 // 与有序 user 同文序列派生（pageUserTextSequence）同样只经闸入口。
-import { historyRevisionIsOlder, judgeEventSeq, judgeGuidanceBubble, judgeHistoryRevision, judgeOptimisticUser, judgeSteerNoticeArrival, judgeStreamSegments, pageUserTextSequence, pageUserTwinExtension, replayDuplicatesRenderedTurn, replayUserPageTwin, userInputRowWithItemIdRendered, userLiveRowPageTwin } from "./surfaceAdmission";
+import { historyRevisionIsOlder, judgeDurableUserMessageArrival, judgeEventSeq, judgeGuidanceBubble, judgeHistoryRevision, judgeOptimisticUser, judgeSteerNoticeArrival, judgeStreamSegments, liveRowPageTwinByID, pageMessageIdSet, pageUserTextSequence, pageUserTwinExtension, replayDuplicatesRenderedTurn, replayUserPageTwin, userInputRowWithItemIdRendered, userLiveRowPageTwin } from "./surfaceAdmission";
 import { getTranscriptStore } from "./transcriptStore";
 import { recordFrontendDiagnostic } from "./frontendDiagnosticBridge";
 import { setDraftRewriteTraceSink } from "./draftRewriteTraceBridge";
@@ -781,7 +781,7 @@ const HISTORY_PAGE_TURNS = 60;
 
 export type TurnPhaseName = "working" | "checking" | "verifying" | "reviewing" | string;
 export type Item =
-  | { kind: "user"; id: string; submissionId?: string; text: string; submitText?: string; failed?: boolean; createdAt?: number; checkpointTurn?: number; historyTurn?: number; inboxItemId?: string; /** tl1611: this row is a mid-turn steer's next-turn materialization (the 723 pairing key hit a steer notice) — UserMessage renders the ↪ mark so the entity stays distinguishable from a typed message. */ steerProvenance?: boolean; /** tl1712: in-memory only (never persisted/history). This row came from a no-itemId `user_input` announce — a backend direct submission. The rebase merge uses the marker to collapse the row into its already-persisted page twin; composer rows carry no marker and typed duplicates stay untouched. */ hostAnnounced?: boolean; /** tl2151: the merged carrier's structured segments stamp (mergedSegmentsV1 JSON) from the user_input event. Absent on history/replay-without-stamp rows — MergedMessageBody degrades to the text-split path (两形态兼容). */ mergedSegments?: string }
+  | { kind: "user"; id: string; submissionId?: string; text: string; submitText?: string; failed?: boolean; createdAt?: number; checkpointTurn?: number; historyTurn?: number; inboxItemId?: string; /** tl1611: this row is a mid-turn steer's next-turn materialization (the 723 pairing key hit a steer notice) — UserMessage renders the ↪ mark so the entity stays distinguishable from a typed message. */ steerProvenance?: boolean; /** tl1712: in-memory only (never persisted/history). This row came from a no-itemId `user_input` announce — a backend direct submission. The rebase merge uses the marker to collapse the row into its already-persisted page twin; composer rows carry no marker and typed duplicates stay untouched. */ hostAnnounced?: boolean; /** tl2151: the merged carrier's structured segments stamp (mergedSegmentsV1 JSON) from the user_input event. Absent on history/replay-without-stamp rows — MergedMessageBody degrades to the text-split path (两形态兼容). */ mergedSegments?: string; /** tl2256: the transcript message's durable id — the SAME id the live announce (msgId), the ledger replay and the hydrate page (HistoryMessage.messageId) carry. The admission gate adjudicates duplicates by this key first; absent on optimistic composer rows and legacy no-id data (those keep the existing heuristics). */ messageId?: string }
   | { kind: "assistant"; id: string; text: string; reasoning: string; streaming: boolean; wasStreamed?: true; reasoningComplete?: boolean; reasoningDurationMs?: number; workDurationMs?: number; createdAt?: number; memoryCitations?: MemoryCitation[]; searchSources?: SearchSource[]; turnDoneAt?: number; turnUsage?: import("./turnToolTally").TurnUsageSnapshot }
   | { kind: "phase"; id: string; text: string }
   | { kind: "notice"; id: string; level: "info" | "warn"; text: string; detail?: string; code?: string; suggestion?: string; title?: string; variant?: "delivery" | "completion"; action?: "continue_delivery" | "open_changes" | "recover_context" | "consolidate_recovery" | "manual_continue" | "view_versions" | "retry_reasoning_only"; recoveryId?: string; completionSummary?: WireCompletionSummary; decisionReceipt?: WireDecisionReceipt; missing?: string[]; inboxItemId?: string; steerDeferred?: boolean; createdAt?: number; /** tl1427: trajectory-ledger-only record — the chat row projection skips it; the trajectory view still consumes it. */ trajectoryOnly?: boolean }
@@ -1755,7 +1755,10 @@ export function historyMessagesToItems(messages: HistoryMessage[], idPrefix: str
     }
     if (m.role === "user") {
       if (m.content.trim() === "") continue;
-      items.push({ kind: "user", id: `${idPrefix}${seq}`, text: m.content, submitText: m.submitText, createdAt: m.createdAt, checkpointTurn: m.checkpointTurn });
+      // tl2256: durable message identity passthrough — hydrated rows carry the
+      // same id the live announce / ledger replay did, so page arrival and the
+      // user_input materialization join by identity instead of text twins.
+      items.push({ kind: "user", id: `${idPrefix}${seq}`, text: m.content, submitText: m.submitText, createdAt: m.createdAt, checkpointTurn: m.checkpointTurn, messageId: m.messageId });
       seq++;
       continue;
     }
@@ -3194,12 +3197,20 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       // (running/timing) is turn_started's job, arriving right after.
       const text = e.text ?? "";
       if (!text.trim()) return s;
+      // tl2256 K9（身份驱动，先于一切内容启发式）：带 durable msgId 的事件，
+      // id 已在屏即拒（单键幂等）；id 不在屏即物化——同文不同 id 是不同消息
+      // （重复 prompt），文本启发式在此形态会误杀，故带 id 时跳过下方的全部
+      // 文本孪生判定（replayUserPageTwin / 前缀同文扫描）。无 msgId（旧 ledger
+      // 重放 / desktop 直提 announce）逐字节走现状路径。
+      if (!judgeDurableUserMessageArrival(s, e.msgId).admit) return s;
       // tl1802: K7 user 行幂等收拢到 surfaceAdmission（O(1) 查表，语义沿现状）。
       if (userInputRowWithItemIdRendered(s, e.itemId)) return s;
       // tl2216 G4: 重放方向同文互认——reset→history_replace 落页后，重放重灌该轮
       // user_input（带原 inboxItemId）会物化第二条 u<seq> 行（K7 对不带 inboxItemId
       // 的页面行永不命中）。方向反转折叠：页面尾邻同文 user 行即孪生，折此物化。
-      if (replayUserPageTwin(s, text, e.itemId)) return s;
+      // tl2256: 带 msgId 时跳过（K9 已裁决；此处文本孪生退化为无 id 旧数据兜底，
+      // 见 surfaceAdmission 退役观察清单 6）。
+      if (!e.msgId && replayUserPageTwin(s, text, e.itemId)) return s;
       if (s.pendingUser !== undefined && s.pendingUser === text) return s;
       // tl1712 (form-1): a no-itemId user_input event is ALWAYS a backend
       // direct-submission announce — the composer renders its row optimistically
@@ -3211,7 +3222,9 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       // history prefix on purpose: same-text announces on the live tail (a
       // backend re-firing the same instruction) still each render, and a typed
       // duplicate in history is the user's own message, not this row's twin.
-      if (!e.itemId) {
+      // tl2256: 带 msgId 时跳过——同形态已由 K9 身份判定接管（前缀行带同一 id
+      // 即拒；带不同 id 的同文前缀行是历史消息，文本扫描会误杀）。无 msgId 走现状。
+      if (!e.itemId && !e.msgId) {
         const prefixEnd = Math.min(s.historyPrefixCount ?? 0, s.items.length);
         for (let i = 0; i < prefixEnd; i += 1) {
           const item = s.items[i];
@@ -3243,7 +3256,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
         // bubble with the replay instant — many rows sharing one "09:34" while
         // the transcript's own createdAt says 00:41/01:01. Older backends send
         // no `at`; Date.now() stays the fallback.
-        items: [...items, { kind: "user", id: `u${s.seq}`, text, inboxItemId: e.itemId || undefined, createdAt: e.at ?? Date.now(), ...(steerNoticeHit ? { steerProvenance: true } : {}), ...(e.itemId ? {} : { hostAnnounced: true }), ...(e.mergedSegments ? { mergedSegments: e.mergedSegments } : {}) }],
+        items: [...items, { kind: "user", id: `u${s.seq}`, text, inboxItemId: e.itemId || undefined, createdAt: e.at ?? Date.now(), ...(steerNoticeHit ? { steerProvenance: true } : {}), ...(e.itemId ? {} : { hostAnnounced: true }), ...(e.mergedSegments ? { mergedSegments: e.mergedSegments } : {}), ...(e.msgId ? { messageId: e.msgId } : {}) }],
       };
     }
     case "approval_request": {
@@ -3970,7 +3983,16 @@ export function reducer(s: State, a: Action): State {
         pageUserTextSequence(s.items.slice(0, rebasePrefixLen)),
         pageUserTextSequence(rebasePageItems),
       );
+      // tl2256 K9：页面行的 durable id 集——带 id live 行的折叠判定从这里走身份
+      // （确定性），无 id 行回退下方文本孪生（现状不变）。
+      const rebasePageMsgIds = pageMessageIdSet(rebasePageItems);
       const retainedTail = retainedLiveTail(liveTail, rebasePageItems).filter((item) => {
+        if (liveRowPageTwinByID(item, rebasePageMsgIds)) {
+          const userItem = item as Extract<Item, { kind: "user" }>;
+          reportFrontendLog("user-row", "live user row folded into persisted page twin",
+            `mode=rebase reason=twin_fold_by_id messageId=${userItem.messageId} text=${userItem.text.slice(0, 80)}`);
+          return false;
+        }
         if (!userLiveRowPageTwin(item, rebaseTwinTexts)) return true;
         // tl1902 验收5（丢弃埋点）：折叠事实落 desktop.log，渲染丢弃可观测。
         const userItem = item as Extract<Item, { kind: "user" }>;
@@ -4025,8 +4047,17 @@ export function reducer(s: State, a: Action): State {
       const prependTwinTexts = prefix.length === 0
         ? pageUserTwinExtension([], pageUserTextSequence(prependPageItems))
         : new Set<string>();
+      // tl2256 K9：id 折叠与文本孪生同 scope（首页落空前缀形态——旧区 prepend
+      // 页在替换区之前落位，live 行的持久化孪生不可能在其中，身份判定同样不展开）。
+      const prependPageMsgIds = prefix.length === 0 ? pageMessageIdSet(prependPageItems) : new Set<string>();
       const retainedPrefix = drop.size > 0 ? prefix.filter(keep) : prefix;
       const retainedLive = (drop.size > 0 ? liveTail.filter(keep) : liveTail).filter((item) => {
+        if (liveRowPageTwinByID(item, prependPageMsgIds)) {
+          const userItem = item as Extract<Item, { kind: "user" }>;
+          reportFrontendLog("user-row", "live user row folded into persisted page twin",
+            `mode=prepend reason=twin_fold_by_id messageId=${userItem.messageId} text=${userItem.text.slice(0, 80)}`);
+          return false;
+        }
         if (!userLiveRowPageTwin(item, prependTwinTexts)) return true;
         // tl1902 验收5（丢弃埋点）。
         const userItem = item as Extract<Item, { kind: "user" }>;

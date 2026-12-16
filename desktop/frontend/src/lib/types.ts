@@ -510,6 +510,13 @@ export interface WireEvent extends RecoveryEventFields {
   streamAttempt?: WireStreamAttempt;
   /** Durable session-inbox item id for steer / TurnDone correlation. */
   itemId?: string;
+  /** tl2256: the transcript message's durable id for the row this event
+   * materializes (user_input announce). Live emission, the ledger replay and
+   * the hydrate page (HistoryMessage.messageId) carry the SAME id, so the
+   * admission gate adjudicates duplicates by identity instead of content
+   * twins. Absent on older backends and emitters that cannot know the id yet
+   * — consumers fall back to the existing heuristics (消费侧兼容两形态). */
+  msgId?: string;
   /** tl 1152: the payload's durable domain time (unix ms) — user_input carries
    * the inbox item's enqueue wall clock. Stamped by the backend emitter, NOT
    * the wire-serialization instant (that's emittedAt, re-stamped on replays);
@@ -1070,6 +1077,11 @@ export interface HistoryMessage {
 	completionSummary?: WireCompletionSummary;
 	readCompletion?: ReadCompletion;
 	turnId?: string;
+	/** tl2256: the transcript message's durable id (provider Message.ID) —
+	 * hydrate pages carry the SAME id the live announce and the ledger replay
+	 * did. Empty/absent on legacy rows and pre-id backends: consumers fall
+	 * back to the existing content-twin heuristics (两形态读取). */
+	messageId?: string;
 	readPause?: import("./readPause").WireReadPause;
   role: string;
   content: string;

@@ -220,7 +220,10 @@ func historyMessageRow(m provider.Message, content string, checkpointTurn *int, 
 	if m.LocalOnly {
 		displayRole = "assistant"
 	}
-	hm := tabcore.HistoryMessage{Role: displayRole, Content: content, CheckpointTurn: checkpointTurn, CreatedAt: m.CreatedAt, Reasoning: reasoning, WorkDurationMs: m.WorkDurationMs}
+	// tl2256: durable message identity passthrough. One provider message maps
+	// to exactly one canonical row here, so MessageID stays 1:1 (steer /
+	// host-guidance faces return earlier and keep their notice routing).
+	hm := tabcore.HistoryMessage{Role: displayRole, Content: content, MessageID: m.ID, CheckpointTurn: checkpointTurn, CreatedAt: m.CreatedAt, Reasoning: reasoning, WorkDurationMs: m.WorkDurationMs}
 	if m.Role == provider.RoleAssistant && len(m.MemoryCitations) > 0 {
 		hm.MemoryCitations = append([]provider.MemoryCitation(nil), m.MemoryCitations...)
 	}

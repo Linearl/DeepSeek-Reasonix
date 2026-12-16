@@ -2154,6 +2154,15 @@ type HistoryMessage struct {
 	CompletionReceipt *eventwire.CompletionReceipt `json:"completionReceipt,omitempty"`
 	CompletionSummary *eventwire.CompletionSummary `json:"completionSummary,omitempty"`
 	TurnID            string                       `json:"turnId,omitempty"`
+	// MessageID (tl2256) is the transcript message's durable id (provider
+	// Message.ID) for the row. Hydrate pages carry the SAME id the live
+	// user_input announce and the ledger replay did, so the frontend admission
+	// gate adjudicates duplicates by identity, not content twins. Read-only
+	// display passthrough: never provider-visible on the model request, never
+	// part of any transcript digest (messageForSessionIdentity folds ID out).
+	// Empty on legacy rows and pre-id backends — consumers fall back to the
+	// existing heuristics (消费侧兼容，两形态读取).
+	MessageID         string                       `json:"messageId,omitempty"`
 	Role              string                       `json:"role"`
 	Content           string                       `json:"content"`
 	Detail            string                       `json:"detail,omitempty"`

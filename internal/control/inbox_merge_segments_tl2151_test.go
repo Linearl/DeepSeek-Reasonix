@@ -141,7 +141,7 @@ func TestEmitInboxUserInputCarriesMergedSegments(t *testing.T) {
 	rec := &inboxUserInputRecorder{}
 	c := newInboxUserInputController(t, rec)
 	const stamp = `[{"id":"id-a","source":"collab:sc_a","intent":"followup","createdAtMs":1765265940000}]`
-	c.emitInboxUserInput("carrier-1", "[合并消息 ×1]\n\n── 合并自 inbox 条目 id-a ──\n原文A", time.Time{}, stamp)
+	c.emitInboxUserInput("carrier-1", "[合并消息 ×1]\n\n── 合并自 inbox 条目 id-a ──\n原文A", time.Time{}, stamp, "")
 	events := rec.userInputEvents()
 	if len(events) != 1 {
 		t.Fatalf("events = %d, want 1", len(events))
@@ -149,7 +149,7 @@ func TestEmitInboxUserInputCarriesMergedSegments(t *testing.T) {
 	if events[0].MergedSegments != stamp {
 		t.Fatalf("MergedSegments = %q, want the Extra stamp verbatim", events[0].MergedSegments)
 	}
-	c.emitInboxUserInput("plain-1", "普通条目", time.Time{}, "")
+	c.emitInboxUserInput("plain-1", "普通条目", time.Time{}, "", "")
 	if events = rec.userInputEvents(); len(events) != 2 {
 		t.Fatalf("events = %d, want 2", len(events))
 	}

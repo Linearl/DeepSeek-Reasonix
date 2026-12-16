@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"reasonix/internal/agent"
 	"reasonix/internal/event"
 	"reasonix/internal/sessioninbox"
 	"reasonix/internal/textutil"
@@ -35,6 +36,11 @@ func (c *Controller) RunInboxTurn(ctx context.Context, id string) error {
 		_ = st.SetPaused(true)
 		return fmt.Errorf("%w: %s", sessioninbox.ErrInvalidState, block)
 	}
+	// tl2256: mint the transcript id ONCE here — the announce (below) and the
+	// user message the run loop appends must carry the SAME durable identity,
+	// so the frontend gate adjudicates the live/replay/hydrate triple by id.
+	// The slot is take-once (goal continuation turns mint fresh).
+	msgID := agent.NewMessageID()
 	return c.runSynchronousTurn(ctx, func() error {
 		c.inbox.admissionMu.Lock()
 		defer c.inbox.admissionMu.Unlock()
@@ -48,9 +54,11 @@ func (c *Controller) RunInboxTurn(ctx context.Context, id string) error {
 		// tl2260: same folded-member binding as the async admission path.
 		c.inbox.recordMergedMembers(id, mergedMemberIDsFromExtra(env.Extra))
 		c.inbox.mu.Unlock()
-		c.emitInboxUserInput(id, textutil.FirstTrimmed(env.DisplayText, env.SubmitText), meta.CreatedAt, env.Extra[mergedSegmentsExtraKey])
+		c.emitInboxUserInput(id, textutil.FirstTrimmed(env.DisplayText, env.SubmitText), meta.CreatedAt, env.Extra[mergedSegmentsExtraKey], msgID)
 		return nil
-	}, run)
+	}, func(runCtx context.Context) error {
+		return run(agent.WithTurnUserMessageID(runCtx, msgID))
+	})
 }
 
 func (c *Controller) prepareInboxRun(env sessioninbox.PromptEnvelope) (func(context.Context) error, string, error) {
@@ -95,7 +103,14 @@ func (c *Controller) prepareInboxRun(env sessioninbox.PromptEnvelope) (func(cont
 // the event and the turn-event ledger the same way, so the merged card keeps
 // its per-segment faces across replays; empty (and wire-omitted) on non-merged
 // envelopes.
-func (c *Controller) emitInboxUserInput(itemID, display string, at time.Time, mergedSegments string) {
+//
+// messageID (tl2256) is the transcript id minted for the user message this
+// announce precedes (WithTurnUserMessageID bridges it into the run loop). It
+// rides the event and the ledger like At, so live emission, replay and the
+// hydrate page (HistoryMessage.MessageID) expose one identity per message.
+// Empty keeps the legacy no-id announce (consumers fall back to the existing
+// heuristics).
+func (c *Controller) emitInboxUserInput(itemID, display string, at time.Time, mergedSegments string, messageID string) {
 	if c == nil || strings.TrimSpace(display) == "" {
 		return
 	}
@@ -103,7 +118,7 @@ func (c *Controller) emitInboxUserInput(itemID, display string, at time.Time, me
 	if !at.IsZero() {
 		atMs = at.UnixMilli()
 	}
-	c.sink.Emit(event.Event{Kind: event.UserInput, Text: display, ItemID: itemID, At: atMs, MergedSegments: mergedSegments})
+	c.sink.Emit(event.Event{Kind: event.UserInput, Text: display, ItemID: itemID, MessageID: messageID, At: atMs, MergedSegments: mergedSegments})
 }
 
 // submitPreparedInboxTurn starts an already-classified inbox envelope without
@@ -118,12 +133,17 @@ func (c *Controller) emitInboxUserInput(itemID, display string, at time.Time, me
 // turn-done consume boundary can retire carrier AND members by id in one
 // settle call; empty on non-merged envelopes.
 func (c *Controller) submitPreparedInboxTurn(itemID, display string, at time.Time, mergedSegments string, mergedMembers []string, run func(context.Context) error) admissionResult {
-	return c.runGuardedInbox(run, func() {
+	// tl2256: same mint-once bridge as RunInboxTurn — announce id == transcript
+	// id, stamped take-once into the run ctx.
+	msgID := agent.NewMessageID()
+	return c.runGuardedInbox(func(runCtx context.Context) error {
+		return run(agent.WithTurnUserMessageID(runCtx, msgID))
+	}, func() {
 		c.inbox.mu.Lock()
 		c.inbox.trackActive(itemID)
 		c.inbox.recordMergedMembers(itemID, mergedMembers)
 		c.inbox.mu.Unlock()
-		c.emitInboxUserInput(itemID, display, at, mergedSegments)
+		c.emitInboxUserInput(itemID, display, at, mergedSegments, msgID)
 	})
 }
 
