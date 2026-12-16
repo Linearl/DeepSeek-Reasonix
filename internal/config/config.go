@@ -72,42 +72,36 @@ type Config struct {
 	// 明文）、仍超限再 L3 确定性裁剪超大 tool 结果（头尾保留+标记）。折叠
 	// 10% 门槛原样保留——本开关补的是「门槛不满足时的动作」，不是门槛。
 	ExperimentalEventsSlimOversize bool `toml:"experimental_events_slim_oversize"`
-	// ExperimentalEventsAgingScan 启用 tl2059 老化扫描 lane（默认关）。开启后
-	// idle sweep（30 分钟 tick，低频错峰）在既有超限 sweep 之外多走一条独立
-	// 判据通道：会话 >30 天未活跃（eventsAgingIdleDays，desktop 侧常量）且
-	// events 超过 auto cap 才入选，并修复 sweep 候选收集的子目录盲区
-	// （save_list.go 的 ListSessionOrder 不递归，pre-repair 分叉副本不可见）。
-	// 观察档：入选只打点+标记（slog 结构化 + park 闩防刷屏），不动任何文件
-	// ——存量名单与执行分离（名单走 cmd/eventsagingscan，用户确认后另派）。
-	ExperimentalEventsAgingScan bool `toml:"experimental_events_aging_scan"`
-	// ExperimentalEventsAgingArchive 启用老化 lane 的实际归档动作（默认关，
-	// 且仅当 ExperimentalEventsAgingScan 也开启才生效）：命中判据的老化超限
-	// 会话走既有 L2 zstd 归档原语（CompressSessionEventLogZstWithReason，
-	// 无损可逆，读路径透明物化回明文）。回退=两键关掉；已归档文件由读路径
-	// 原语物化即逐字节还原（tl1172 契约自带）。
-	ExperimentalEventsAgingArchive bool                `toml:"experimental_events_aging_archive"`
-	UI                             UIConfig            `toml:"ui"`
-	CLI                            CLIConfig           `toml:"cli"`
-	Desktop                        DesktopConfig       `toml:"desktop"`
-	Billing                        BillingConfig       `toml:"billing"`
-	Telemetry                      TelemetryConfig     `toml:"telemetry"`
-	Notifications                  NotificationsConfig `toml:"notifications"`
-	Agent                          AgentConfig         `toml:"agent"`
-	Providers                      []ProviderEntry     `toml:"providers"`
-	Tools                          ToolsConfig         `toml:"tools"`
-	Permissions                    PermissionsConfig   `toml:"permissions"`
-	Sandbox                        SandboxConfig       `toml:"sandbox"`
-	Network                        NetworkConfig       `toml:"network"`
-	Environment                    EnvironmentConfig   `toml:"environment"`
-	Plugins                        []PluginEntry       `toml:"plugins"`
-	Skills                         SkillsConfig        `toml:"skills"`
-	Statusline                     StatuslineConfig    `toml:"statusline"`
-	LSP                            LSPConfig           `toml:"lsp"`
-	Bot                            BotConfig           `toml:"bot"`
-	Serve                          ServeConfig         `toml:"serve"`
-	Secrets                        SecretsConfig       `toml:"secrets"`
-	Sentinel                       SentinelConfig      `toml:"sentinel"`
-	Remote                         RemoteConfig        `toml:"remote"`
+	// tl2279 转正批：ExperimentalEventsAgingScan / ExperimentalEventsAgingArchive
+	// 两字段（tl2059 老化 lane 两级开关，experimental_events_aging_scan/_archive）
+	// 随 lane 转正自 struct 退役——lane 挂 events auto+cap 主门之下随 idle
+	// sweep tick 恒跑，达判据（>30d 未活跃 ∧ 超 cap）自动走 L2 zstd 归档原语，
+	// 不再需要手开开关（宪法 D13 转正形态，用户 20261216 拍板 2B）。护栏原样
+	// 保留：归档白名单保护位（tl1885）、每 tick 归档动作上限、busy/地板/park
+	// 让位、归档动作打点。存量手写键由 config_key_warn deprecated 清单承接
+	// （加载不阻断、WARN 可见，fixed-key-set 渲染下次保存清行）。
+	UI            UIConfig            `toml:"ui"`
+	CLI           CLIConfig           `toml:"cli"`
+	Desktop       DesktopConfig       `toml:"desktop"`
+	Billing       BillingConfig       `toml:"billing"`
+	Telemetry     TelemetryConfig     `toml:"telemetry"`
+	Notifications NotificationsConfig `toml:"notifications"`
+	Agent         AgentConfig         `toml:"agent"`
+	Providers     []ProviderEntry     `toml:"providers"`
+	Tools         ToolsConfig         `toml:"tools"`
+	Permissions   PermissionsConfig   `toml:"permissions"`
+	Sandbox       SandboxConfig       `toml:"sandbox"`
+	Network       NetworkConfig       `toml:"network"`
+	Environment   EnvironmentConfig   `toml:"environment"`
+	Plugins       []PluginEntry       `toml:"plugins"`
+	Skills        SkillsConfig        `toml:"skills"`
+	Statusline    StatuslineConfig    `toml:"statusline"`
+	LSP           LSPConfig           `toml:"lsp"`
+	Bot           BotConfig           `toml:"bot"`
+	Serve         ServeConfig         `toml:"serve"`
+	Secrets       SecretsConfig       `toml:"secrets"`
+	Sentinel      SentinelConfig      `toml:"sentinel"`
+	Remote        RemoteConfig        `toml:"remote"`
 
 	systemPromptFileSource     promptFileSource
 	providerSources            map[string]providerSourceScope

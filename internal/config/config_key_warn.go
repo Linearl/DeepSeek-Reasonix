@@ -99,6 +99,14 @@ var deprecatedConfigKeys = map[string]string{
 	// （命令面板「跳转会话」入口常在，这个特性开着对不适用它的用户也无困扰）；
 	// 旧配置值忽略（加载不阻断，保存清行）。
 	"desktop.experimental_session_wall": "retired key (tl2053 B3): the session graph wall is now always on (the command-palette jump entries are permanent) — the switch was removed",
+	// tl2279（实验室开关转正批）：events 老化 lane（tl2059）随 idle sweep tick
+	// 恒开——达判据（>30d 未活跃 ∧ events 超 auto cap）自动走 zstd 归档原语，
+	// 两级开关（观察档 scan/动作档 archive）随转正删键。护栏原样保留：归档
+	// 白名单保护位（tl1885）、每 tick 归档动作上限、busy/地板/park 让位、
+	// 归档动作打点。存量手写键（true/false 皆然）由本清单承接：WARN 可见
+	// 不阻断，fixed-key-set 渲染下次保存清行。
+	"experimental_events_aging_scan":    "retired key (tl2279): the events aging lane now auto-archives stale over-cap sessions under auto rotation with a cap — the two-stage switches were removed",
+	"experimental_events_aging_archive": "retired key (tl2279): the aging archive action is now automatic under the same gate (whitelist guard + per-pass budget kept) — the switch was removed",
 }
 
 // unknownKeyWarned and deprecatedKeyWarned track which unrecognized / retired
