@@ -5,9 +5,9 @@
     "complexity": 2765,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 21834,
-    "file-size": 188052,
-    "function-size": 19533,
+    "essay": 21881,
+    "file-size": 188184,
+    "function-size": 19539,
     "layering": 2,
     "marker": 0,
     "narrative": 185,
@@ -240,8 +240,8 @@
       "function-size": 13
     },
     "desktop/binds_workspace.go": {
-      "essay": 30,
-      "file-size": 2352,
+      "essay": 34,
+      "file-size": 2366,
       "function-size": 19
     },
     "desktop/builtin_roots.go": {
@@ -499,7 +499,7 @@
       "file-size": 949
     },
     "desktop/frontend/src/components/Composer.tsx": {
-      "file-size": 6471
+      "file-size": 6503
     },
     "desktop/frontend/src/components/ContextPanel.tsx": {
       "file-size": 612
@@ -595,13 +595,13 @@
       "file-size": 241
     },
     "desktop/frontend/src/lib/transcriptStore.ts": {
-      "file-size": 525
+      "file-size": 527
     },
     "desktop/frontend/src/lib/types.ts": {
-      "file-size": 2379
+      "file-size": 2391
     },
     "desktop/frontend/src/lib/useController.ts": {
-      "file-size": 7968
+      "file-size": 7999
     },
     "desktop/frontend/src/lib/useRemoteSession.ts": {
       "file-size": 76
@@ -861,6 +861,9 @@
     },
     "desktop/internal/desktop/history/history_warm_page.go": {
       "essay": 34
+    },
+    "desktop/internal/desktop/history/message_id_tl2256_test.go": {
+      "essay": 8
     },
     "desktop/internal/desktop/history/task123_overlay_memory_probe_test.go": {
       "essay": 12
@@ -1205,8 +1208,8 @@
     "desktop/internal/desktop/tabcore/types.go": {
       "banner": 11,
       "complexity": 4,
-      "essay": 125,
-      "file-size": 3575,
+      "essay": 130,
+      "file-size": 3584,
       "struct-state": 32
     },
     "desktop/internal/desktop/theme/theme_binds_impl.go": {
@@ -3311,9 +3314,9 @@
     },
     "internal/agent/run_loop.go": {
       "complexity": 26,
-      "essay": 114,
-      "file-size": 351,
-      "function-size": 422
+      "essay": 116,
+      "file-size": 357,
+      "function-size": 428
     },
     "internal/agent/run_usage.go": {
       "complexity": 1
@@ -4944,7 +4947,7 @@
     },
     "internal/control/attachments.go": {
       "essay": 3,
-      "file-size": 188
+      "file-size": 204
     },
     "internal/control/audio_input.go": {
       "essay": 2
@@ -5107,6 +5110,9 @@
     "internal/control/heartbeat_turn.go": {
       "essay": 12
     },
+    "internal/control/image_attachment_gate_test.go": {
+      "essay": 3
+    },
     "internal/control/in_flight_turn.go": {
       "essay": 1
     },
@@ -5150,6 +5156,9 @@
     "internal/control/inbox_merge_stamp_contract_test.go": {
       "essay": 7
     },
+    "internal/control/inbox_message_id_tl2256_test.go": {
+      "essay": 8
+    },
     "internal/control/inbox_reconcile.go": {
       "essay": 29
     },
@@ -5166,7 +5175,7 @@
       "essay": 10
     },
     "internal/control/inbox_run.go": {
-      "essay": 5
+      "essay": 13
     },
     "internal/control/inbox_steer.go": {
       "essay": 8
@@ -5476,8 +5485,8 @@
       "essay": 1
     },
     "internal/event/event.go": {
-      "essay": 52,
-      "file-size": 267,
+      "essay": 58,
+      "file-size": 277,
       "narrative": 1
     },
     "internal/event/notice_codes.go": {
@@ -5497,7 +5506,7 @@
       "narrative": 1
     },
     "internal/eventwire/event.go": {
-      "essay": 9
+      "essay": 12
     },
     "internal/eventwire/wire.go": {
       "complexity": 4,
