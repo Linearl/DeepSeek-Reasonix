@@ -197,66 +197,7 @@ export function ServeAddressPicker({ builtinHosts, activeBuiltinIdx, activeCusto
 
   return (
     <div style={{ display: "flex", gap: 6, alignItems: "center", width: "100%" }}>
-      <style>{`
-        .serve-addr-picker {
-          display: flex; align-items: center; justify-content: space-between;
-          flex: 1; min-width: 0; padding: 6px 10px; border-radius: 8px;
-          border: 1px solid color-mix(in srgb, var(--border, #888) 40%, transparent);
-          background: color-mix(in srgb, var(--muted, #888) 8%, transparent);
-          cursor: pointer; transition: border-color .15s ease;
-          font-size: var(--text-sm); color: var(--text, #222); text-align: left;
-        }
-        .serve-addr-picker:hover { border-color: color-mix(in srgb, var(--border, #888) 80%, transparent); }
-        .serve-addr-picker:disabled { opacity: .55; cursor: default; }
-        .serve-addr-picker__value {
-          overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-          font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        }
-        .serve-addr-picker__caret { flex: none; margin-left: 8px; opacity: .6; font-size: 10px; }
-        .serve-addr-gear {
-          flex: none; display: inline-flex; align-items: center; justify-content: center;
-          width: 30px; height: 30px; padding: 0; border-radius: 8px;
-          border: 1px solid color-mix(in srgb, var(--border, #888) 40%, transparent);
-          background: color-mix(in srgb, var(--muted, #888) 8%, transparent);
-          color: var(--text, #222); cursor: pointer; transition: border-color .15s ease;
-        }
-        .serve-addr-gear:hover { border-color: color-mix(in srgb, var(--border, #888) 80%, transparent); }
-        .serve-addr-menu { width: min(420px, calc(100vw - 32px)); padding: 8px 6px; display: flex; flex-direction: column; gap: 2px; }
-        .serve-addr-menu__group {
-          font-size: var(--text-xs); opacity: .6; padding: 6px 10px 2px;
-          letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-        }
-        .serve-addr-menu__item {
-          display: flex; align-items: center; gap: 8px; width: 100%;
-          padding: 6px 10px; border-radius: 8px; border: none; background: none;
-          cursor: pointer; text-align: left; font-size: var(--text-sm); color: var(--text, #222);
-        }
-        .serve-addr-menu__item:hover { background: color-mix(in srgb, var(--muted, #888) 14%, transparent); }
-        .serve-addr-menu__item--active { background: color-mix(in srgb, var(--muted, #888) 18%, transparent); font-weight: 600; }
-        .serve-addr-menu__item-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-        .serve-addr-menu__max { max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
-        .serve-addr-manage { width: min(460px, calc(100vw - 32px)); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
-        .serve-addr-manage__title { font-weight: 600; font-size: var(--text-md); }
-        .serve-addr-manage__row { display: flex; align-items: center; gap: 6px; }
-        .serve-addr-manage__addr {
-          flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-          font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--text-sm);
-          padding: 5px 8px; border-radius: 6px;
-          background: color-mix(in srgb, var(--muted, #888) 8%, transparent);
-        }
-        .serve-addr-manage__addr--active { font-weight: 600; }
-        .serve-addr-manage__icon {
-          flex: none; display: inline-flex; align-items: center; justify-content: center;
-          width: 26px; height: 26px; padding: 0; border-radius: 6px; border: none;
-          background: none; color: var(--text, #222); opacity: .65; cursor: pointer;
-        }
-        .serve-addr-manage__icon:hover { opacity: 1; background: color-mix(in srgb, var(--muted, #888) 14%, transparent); }
-        .serve-addr-manage__empty { font-size: var(--text-sm); opacity: .65; }
-        .serve-addr-manage__error { font-size: var(--text-sm); color: var(--danger, #c0392b); }
-        .serve-addr-manage__hint { font-size: var(--text-sm); opacity: .7; }
-      `}</style>
-
-      <button
+            <button
         ref={pickerBtnRef}
         type="button"
         className="serve-addr-picker"
