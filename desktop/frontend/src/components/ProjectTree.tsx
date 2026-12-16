@@ -66,15 +66,20 @@ import {
   renameProjectGroup,
   reorderProjectGroups,
   persistProjectGroupCollapsed,
+  setProjectGroupAssignPersistEnabled,
+  setProjectGroupAssignProjection,
+  setProjectGroupRosterProjection,
   type ProjectGroup,
 } from "../lib/projectGroups";
 import {
   createProjectGroupViaCatalog,
   defaultProjectGroupCatalogBindings,
   executeProjectGroupDelete,
+  migrateProjectGroupAssignments,
   proposeProjectGroupDelete,
   pullProjectGroupCatalog,
   renameProjectGroupViaCatalog,
+  setProjectGroupViaCatalog,
   type ProjectGroupCatalogBindings,
 } from "../lib/projectGroupCatalog";
 import { NewGroupPanel } from "./NewGroupPanel";
@@ -1035,10 +1040,17 @@ export function ProjectTree({
   const canRestoreCollapsedView = collapseSnapshot !== null;
   const canToggleCollapsedView = !searchActive && folderKeys.length > 0 && (hasExpandedFolders || canRestoreCollapsedView);
   // Project groups (#9222, fork feature): projects are grouped by type and a
-  // project belongs to at most one group. Assignments are local-only, so the
-  // loaders read straight from localStorage exactly as they always have.
+  // project belongs to at most one group. Until tl2293 assignments were
+  // localStorage-only; catalog mode now hydrates them from the store payload
+  // (ProjectAssignments) and writes through SetProjectGroup — desktop-projects.json
+  // is the single source of truth, localStorage is the legacy-mode fallback only.
   const [groups, setGroups] = useState<ProjectGroup[]>(loadProjectGroups);
   const [assign, setAssign] = useState<Record<string, string>>(loadProjectGroupAssign);
+  // tl2293: out-of-tree consumers (CollabInboxPanel hover breadcrumb) read the
+  // projection, not localStorage — in catalog mode the localStorage shadow is
+  // gone, so the raw read would come back empty.
+  setProjectGroupRosterProjection(groups);
+  setProjectGroupAssignProjection(assign);
   const [newGroupOpen, setNewGroupOpen] = useState(false);
   // Task 881 ①: the blank-area right-click menu point. Before this the only
   // "new group" doors were the project-row menu (needs an existing row) and
@@ -1049,11 +1061,14 @@ export function ProjectTree({
   // Task 892-B ⑤: roster source. false = localStorage only (pre-892 backend /
   // dev mock); true = the backend catalog (desktop-projects.json projectGroups)
   // is the source of truth and localStorage is only the fallback shadow.
-  // Assignments (project→group) stay local — 892-A exposes no setter for
-  // desktopProject.ProjectGroup (handoff §一.1 残留).
+  // tl2293: assignments join the catalog source — the same build family that
+  // exposes SetProjectGroup also returns ProjectAssignments in the list payload.
   const [projectGroupsFromCatalog, setProjectGroupsFromCatalog] = useState(false);
   const projectGroupCatalogRef = useRef<ProjectGroupCatalogBindings>(defaultProjectGroupCatalogBindings());
   const projectGroupPullSeqRef = useRef(0);
+  // tl2293: the localStorage→store assignment migration runs once per session,
+  // on the first pull where the write binding exists.
+  const assignMigrationDoneRef = useRef(false);
   const refreshProjectGroups = useCallback(async () => {
     const seq = ++projectGroupPullSeqRef.current;
     const pull = await pullProjectGroupCatalog(projectGroupCatalogRef.current, loadProjectGroups());
@@ -1068,11 +1083,30 @@ export function ProjectTree({
       });
       return same ? current : pull.roster;
     });
-    // A group that left the roster (deleted, or cascade-deleted as a child)
-    // takes its project assignments with it — projects fall back to ungrouped.
-    // 908: an EMPTY roster must never clear assignments (a transient empty pull
-    // would wipe them all); that guard + WARN lives in pruneProjectGroupAssign.
-    setAssign((current) => pruneProjectGroupAssign(current, new Set(pull.roster.map((group) => group.id))));
+    const canWriteAssignments = typeof projectGroupCatalogRef.current.SetProjectGroup === "function";
+    if (canWriteAssignments) {
+      // tl2293: the store payload is authoritative (same pull that brought the
+      // catalog) — replace instead of prune. In-flight optimistic moves
+      // reconcile through the write's own metadata-event re-pull.
+      setAssign(pull.assignments);
+      if (!assignMigrationDoneRef.current) {
+        assignMigrationDoneRef.current = true;
+        // Catalog adopted → localStorage stops being written (the one-way
+        // persist gate) and the legacy key replays into the store once.
+        setProjectGroupAssignPersistEnabled(false);
+        void migrateProjectGroupAssignments(
+          projectGroupCatalogRef.current,
+          new Set(pull.roster.map((group) => group.id)),
+          pull.assignments,
+        );
+      }
+    } else {
+      // A group that left the roster (deleted, or cascade-deleted as a child)
+      // takes its project assignments with it — projects fall back to ungrouped.
+      // 908: an EMPTY roster must never clear assignments (a transient empty pull
+      // would wipe them all); that guard + WARN lives in pruneProjectGroupAssign.
+      setAssign((current) => pruneProjectGroupAssign(current, new Set(pull.roster.map((group) => group.id))));
+    }
   }, []);
 
   // Catalog adoption on mount (one-time import lives inside the pull).
@@ -1098,7 +1132,14 @@ export function ProjectTree({
     // submenu below, and the log line must survive the panel.)
     reportFrontendLog("project-groups", "project moved to group", `group=${groupId ?? "none"}`);
     setAssign((current) => moveProjectToGroup(current, root, groupId));
-  }, []);
+    if (projectGroupsFromCatalog) {
+      // tl2293: the store is the assignment source of truth — every menu move
+      // and every drag funnels through here, so one sync write covers all the
+      // assignment entry points. The setState above is the optimistic view;
+      // the write's metadata event re-pull reconciles every window.
+      void setProjectGroupViaCatalog(projectGroupCatalogRef.current, root, groupId);
+    }
+  }, [projectGroupsFromCatalog]);
 
   const groupForProjectRoot = useCallback(
     (root?: string): ProjectGroup | null => {
@@ -1147,11 +1188,15 @@ export function ProjectTree({
       const root = activeWorkspaceRoot;
       if (projectGroupsFromCatalog) {
         // Task 892-B ⑤: catalog mode — the write goes through the A-slice
-        // host (op-log + reason=metadata v2 event re-pulls every window); the
-        // assignment below still lands in localStorage (no backend setter).
+        // host (op-log + reason=metadata v2 event re-pulls every window).
+        // tl2293: the assignment rides the same channel now (SetProjectGroup)
+        // instead of landing in localStorage — catalog first so the
+        // assignment's group-exists validation passes, re-pull last so every
+        // window sees roster + assignment together.
         const groupID = nextProjectGroupID();
         void (async () => {
           await createProjectGroupViaCatalog(projectGroupCatalogRef.current, groupID, trimmed, null);
+          if (root) await setProjectGroupViaCatalog(projectGroupCatalogRef.current, root, groupID);
           await refreshProjectGroups();
         })();
         if (root) setAssign((current) => moveProjectToGroup(current, root, groupID));
@@ -1633,12 +1678,17 @@ export function ProjectTree({
   // tl2180: group membership and session-group collapse state are keyed by the
   // root path in localStorage, which the backend rewrite cannot reach — both
   // follow the move only after the backend confirms success.
+  // tl2293: in catalog mode the assignment lives IN the registry (the entry's
+  // ProjectGroup field survives the Root rewrite), so the localStorage rewrite
+  // is legacy-mode only — the metadata event re-pull re-keys the view state.
   const relocateProject = async (path: string) => {
     try {
       const picked = await app.PickProjectFolder(path);
       if (!picked) return;
       await app.RelocateProject(path, picked);
-      setAssign((current) => relocateProjectGroupAssign(current, path, picked));
+      if (!projectGroupsFromCatalog) {
+        setAssign((current) => relocateProjectGroupAssign(current, path, picked));
+      }
       relocateSessionGroupCollapsedKeys(path, picked);
       setMenuProject(null);
       setMenuPoint(null);

@@ -62,8 +62,56 @@ export function loadProjectGroupAssign(): Record<string, string> {
   return assign && typeof assign === "object" ? assign : {};
 }
 
+// tl2293（GC 分组显示治本件）：catalog 模式采用后 localStorage 停写——归属
+// 单一真相源收口到 organization（desktop-projects.json Projects[].ProjectGroup，
+// 经 SetProjectGroup host 绑定写入）。门是一次性单向开关：ProjectTree 在首次
+// catalog pull 成功后关掉写侧，legacy（无 bindings/旧后端/dev mock）模式保持
+// 原localStorage 行为逐字节不变。
+let assignPersistEnabled = true;
+
+export function setProjectGroupAssignPersistEnabled(enabled: boolean): void {
+  assignPersistEnabled = enabled;
+}
+
+// clearProjectGroupAssign removes the assign key itself (migration 收口：
+// 停写+停读一起落——键没了，后续挂载 loadProjectGroupAssign 读到空，剩余
+// 消费者走 backend 投影）。绕过写门：这是删除不是持久化。
+export function clearProjectGroupAssign(): void {
+  try {
+    localStorage.removeItem(ASSIGN_KEY);
+  } catch {
+    /* storage unavailable — nothing to clear */
+  }
+}
+
 function persistAssign(assign: Record<string, string>): void {
+  if (!assignPersistEnabled) return;
   write(ASSIGN_KEY, assign);
+}
+
+// tl2293 归属/目录投影：catalog 模式下 roster 影子在迁移时已清空（892-B）、
+// 归属键迁移后也删除，树外消费者（CollabInboxPanel hover 面包屑）再读
+// localStorage 只会拿到空。ProjectTree 把自己的 groups/assign 态同步推到
+// 这两个投影，消费者优先读投影、投影未建立（legacy 模式/首挂载 pull 未归）
+// 时回退 localStorage 原读取。投影是同一状态的只读转发，唯一写者是
+// ProjectTree——不是第二真相源。
+let assignProjection: Record<string, string> | null = null;
+let rosterProjection: ProjectGroup[] | null = null;
+
+export function setProjectGroupAssignProjection(assign: Record<string, string>): void {
+  assignProjection = assign;
+}
+
+export function setProjectGroupRosterProjection(groups: ProjectGroup[]): void {
+  rosterProjection = groups;
+}
+
+export function projectGroupAssignView(): Record<string, string> {
+  return assignProjection ?? loadProjectGroupAssign();
+}
+
+export function projectGroupRosterView(): ProjectGroup[] {
+  return rosterProjection ?? loadProjectGroups();
 }
 
 // loadProjectGroupCollapsed restores the per-group expanded/collapsed state
