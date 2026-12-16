@@ -5,8 +5,8 @@
     "complexity": 2765,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 21916,
-    "file-size": 188192,
+    "essay": 21925,
+    "file-size": 188344,
     "function-size": 19539,
     "layering": 2,
     "marker": 0,
@@ -517,7 +517,7 @@
       "file-size": 399
     },
     "desktop/frontend/src/components/ProjectTree.tsx": {
-      "file-size": 3232
+      "file-size": 3282
     },
     "desktop/frontend/src/components/ProjectTreeOrganization.tsx": {
       "file-size": 557
@@ -1005,12 +1005,15 @@
     },
     "desktop/internal/desktop/session/manage_sessions.go": {
       "complexity": 14,
-      "essay": 20,
-      "file-size": 251,
+      "essay": 23,
+      "file-size": 353,
       "function-size": 93
     },
     "desktop/internal/desktop/session/manage_sessions_host.go": {
       "essay": 4
+    },
+    "desktop/internal/desktop/session/manage_sessions_project_assign_test.go": {
+      "essay": 6
     },
     "desktop/internal/desktop/session/manage_sessions_test.go": {
       "essay": 5
