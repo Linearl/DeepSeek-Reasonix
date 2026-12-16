@@ -21,10 +21,14 @@ import (
 //	POST /tabs/open               remotely open a tab (background, never
 //	                              steals the desktop's active tab)
 //	GET  /tabs/events             SSE stream of tab events (fan-out hub)
-//	POST /tabs/<id>/<action>      one extensible action skeleton; "close"
-//	                              and "cancel" are the first registered
-//	                              actions (cancel == the desktop stop
-//	                              button, three-level escalation intact)
+//	POST /tabs/<id>/<action>      one extensible action skeleton; close and
+//	                              cancel are the stage-2 entries (cancel ==
+//	                              the desktop stop button, three-level
+//	                              escalation intact); approve/deny/answer
+//	                              are the stage-3 entries (tl2222p3: gateway
+//	                              pass-through for approval and ask cards,
+//	                              each equivalent to the desktop card's own
+//	                              button)
 //
 // A missing bridge (gateway started without the desktop wiring) answers 503
 // so remote clients can tell "endpoint exists, desktop side not wired" from
@@ -134,9 +138,12 @@ type TabBridge interface {
 	OpenTab(req TabOpenRequest) TabBridgeResponse
 	// TabAction is the extensible action skeleton behind
 	// POST /tabs/<id>/<action>. The desktop owns the action registry;
-	// close and cancel are the first entries. body is the raw request body
+	// close/cancel (stage 2) and approve/deny/answer (stage 3, tl2222p3) are
+	// the registered entries. deviceID is the transport-identified caller
+	// (X-Reasonix-Device-Id, tl2219) — the audit identity rides the header,
+	// never the client-controlled body. body is the raw request body
 	// (nil-safe: actions may ignore it).
-	TabAction(tabID, action string, body []byte) TabBridgeResponse
+	TabAction(tabID, action, deviceID string, body []byte) TabBridgeResponse
 	// SubscribeTabEvents opens one SSE subscriber's event channel (the
 	// per-connection fan-out), mirroring VirtualSource.Events' contract:
 	// an error is answered as 503 before any SSE header, the channel
@@ -201,9 +208,10 @@ func (g *Gateway) handleTabsOpen(w http.ResponseWriter, r *http.Request) {
 const actionBodyMax = 64 << 10
 
 // handleTabAction answers POST /tabs/<id>/<action> — the extensible action
-// skeleton. The gateway only parses the route; the desktop bridge owns the
-// action registry (tl2222: cancel first, later approve/answer/plan-confirm
-// register one entry each without further gateway change).
+// skeleton. The gateway only parses the route and forwards the transport
+// device identity; the desktop bridge owns the action registry (tl2222:
+// cancel first; tl2222p3 adds approve/deny/answer — one entry each, no
+// further gateway change).
 func (g *Gateway) handleTabAction(w http.ResponseWriter, r *http.Request, tabID, action string) {
 	if g.tabBridge == nil {
 		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{
@@ -228,7 +236,10 @@ func (g *Gateway) handleTabAction(w http.ResponseWriter, r *http.Request, tabID,
 		_ = r.Body.Close()
 		body = data
 	}
-	resp := g.tabBridge.TabAction(tabID, action, body)
+	// The audit identity rides the transport header (tl2219), never the
+	// client-controlled body — same rule as POST /tabs/open.
+	deviceID := strings.TrimSpace(r.Header.Get(deviceIDHeader))
+	resp := g.tabBridge.TabAction(tabID, action, deviceID, body)
 	writeTabBridgeResponse(w, resp, http.StatusConflict, map[string]any{
 		"error": "action failed",
 		"code":  "action_failed",

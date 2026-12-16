@@ -244,6 +244,15 @@ func (c *Controller) pendingAskQuestions(promptID string) []event.AskQuestion {
 	return p.questions
 }
 
+// PendingAskQuestions is the exported read-only twin of pendingAskQuestions
+// (tl2222p3): a remote answer surface must key its answers to the REAL
+// question ids — a fabricated id renders as "(left unanswered)" on the model
+// side (formatAnswers keys by QuestionID). Read-only snapshot; nil when
+// promptID is not a live ask.
+func (c *Controller) PendingAskQuestions(promptID string) []event.AskQuestion {
+	return c.pendingAskQuestions(promptID)
+}
+
 func emptyAskAnswers(questions []event.AskQuestion) []event.AskAnswer {
 	out := make([]event.AskAnswer, 0, len(questions))
 	for _, q := range questions {

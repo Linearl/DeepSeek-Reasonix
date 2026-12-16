@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"reasonix/desktop/internal/desktop/appruntime"
+	"reasonix/desktop/internal/desktop/collab"
 	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/control"
 	"reasonix/internal/servepool"
@@ -239,8 +240,8 @@ func (b gatewayTabBridge) OpenTab(req servepool.TabOpenRequest) servepool.TabBri
 	return b.a.gatewayTabOpen(req)
 }
 
-func (b gatewayTabBridge) TabAction(tabID, action string, body []byte) servepool.TabBridgeResponse {
-	return b.a.gatewayTabAction(tabID, action, body)
+func (b gatewayTabBridge) TabAction(tabID, action, deviceID string, body []byte) servepool.TabBridgeResponse {
+	return b.a.gatewayTabAction(tabID, action, deviceID, body)
 }
 
 func (b gatewayTabBridge) SubscribeTabEvents(ctx context.Context) (<-chan []byte, func(), error) {
@@ -255,6 +256,10 @@ func (a *App) installServePoolTabBridge(gw *servepool.Gateway) {
 	}
 	gw.SetTabBridge(gatewayTabBridge{a: a})
 	a.installTabEventFanout()
+	// tl2222p3: pass-through decisions leave a trace in the tl2081 mail
+	// channel (ask-audit mailbox). Best-effort by contract on the recorder
+	// side; a nil sink keeps the action chain functional but untraced.
+	a.gatewayPassThroughTrace = collab.GatewayPassThroughMail
 }
 
 // gatewayTabList builds the GET /tabs payload: every live tab, one locked
@@ -484,19 +489,26 @@ func (a *App) gatewayTabIDsForTopic(topicID, sessionPath string) map[string]stru
 
 // gatewayTabActionFunc is one registered tab action. The registry below is
 // the ONE place an action registers: write the func, add the map entry, and
-// POST /tabs/<id>/<action> starts routing to it (tl2222 skeleton contract).
-type gatewayTabActionFunc func(a *App, tabID string, body []byte) servepool.TabBridgeResponse
+// POST /tabs/<id>/<action> starts routing to it (tl2222 skeleton contract —
+// the tl2222p3 approve/deny/answer entries fulfilled the "one-line
+// registration" promise with no gateway change). deviceID is the transport
+// identity (tl2219 header), available to actions that audit their caller.
+type gatewayTabActionFunc func(a *App, tabID, deviceID string, body []byte) servepool.TabBridgeResponse
 
 // gatewayTabActions is the action registry. close and cancel are the tl2222
-// MVP entries; approve/answer/plan-confirm register here when their phase
-// lands (explicitly a non-goal for this item).
+// stage-2 entries; approve/deny/answer are the tl2222p3 stage-3 entries
+// (approval / ask pass-through, each equivalent to the desktop card's own
+// button).
 var gatewayTabActions = map[string]gatewayTabActionFunc{
-	"close":  tabActionClose,
-	"cancel": tabActionCancel,
+	"close":   tabActionClose,
+	"cancel":  tabActionCancel,
+	"approve": tabActionApprove,
+	"deny":    tabActionDeny,
+	"answer":  tabActionAnswer,
 }
 
 // gatewayTabAction routes POST /tabs/<id>/<action> through the registry.
-func (a *App) gatewayTabAction(tabID, action string, body []byte) servepool.TabBridgeResponse {
+func (a *App) gatewayTabAction(tabID, action, deviceID string, body []byte) servepool.TabBridgeResponse {
 	fn, ok := gatewayTabActions[action]
 	if !ok {
 		return servepool.TabBridgeResponse{
@@ -505,7 +517,7 @@ func (a *App) gatewayTabAction(tabID, action string, body []byte) servepool.TabB
 			Message: fmt.Sprintf("unknown tab action %q", action),
 		}
 	}
-	return fn(a, tabID, body)
+	return fn(a, tabID, deviceID, body)
 }
 
 // gatewaySubscribeTabEvents opens one SSE subscriber slot on the hub.
@@ -523,7 +535,7 @@ func (a *App) gatewaySubscribeTabEvents(_ context.Context) (<-chan []byte, func(
 // runs outside App.Mu (controller lock); a turn admitted in the check-close
 // window is still safe — CloseTab's runtime mutation barrier serializes the
 // teardown behind in-flight turn admission.
-func tabActionClose(a *App, tabID string, _ []byte) servepool.TabBridgeResponse {
+func tabActionClose(a *App, tabID, _ string, _ []byte) servepool.TabBridgeResponse {
 	tab := a.tabByID(tabID)
 	if tab == nil {
 		return servepool.TabBridgeResponse{
@@ -575,7 +587,7 @@ func tabActionClose(a *App, tabID string, _ []byte) servepool.TabBridgeResponse 
 // its fallback semantics are inherited verbatim (tl2222 user ruling: the
 // remote cancel IS the desktop stop button). Errors map onto the coded
 // family without losing the cause text.
-func tabActionCancel(a *App, tabID string, _ []byte) servepool.TabBridgeResponse {
+func tabActionCancel(a *App, tabID, _ string, _ []byte) servepool.TabBridgeResponse {
 	if a.tabByID(tabID) == nil {
 		return servepool.TabBridgeResponse{
 			Status:  http.StatusNotFound,
