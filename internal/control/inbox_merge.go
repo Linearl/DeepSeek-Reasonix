@@ -6,8 +6,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 	"sync/atomic"
+	"time"
 
 	"reasonix/internal/sessioninbox"
 	"reasonix/internal/textutil"
