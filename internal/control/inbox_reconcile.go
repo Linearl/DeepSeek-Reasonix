@@ -68,14 +68,15 @@ func (r inboxReconcileReport) totalSettled() int {
 // semantics — and never fails the caller: every step logs and continues, the
 // next open's pass remains the backstop.
 //
-// crossProcess marks the restart-family forms (open / rebind / planned
-// restart): only those may run the orphan-recovery step, because
-// RecoverOrphanedInFlightOwnedBy's P15 drop retires every unowned
-// StateSteerConsumed row unconditionally — correct across a process boundary
-// (the hand-off was durable), but WRONG for the in-process sweeps
+// crossProcess gates the orphan-recovery step to the fresh-store-open forms
+// (open / rebind): RecoverOrphanedInFlightOwnedBy's P15 drop retires every
+// unowned StateSteerConsumed row unconditionally — correct across a process
+// boundary (the hand-off was durable), but WRONG for the in-process sweeps
 // (close/edit_resend), whose contract (任务1004) keeps consumed rows that
-// lack an injection receipt for inspection. The old per-form entries never
-// ran recovery there; the hook preserves that shape per registered form.
+// lack an injection receipt for inspection, and for the planned form (任务840
+// stall-recovery semantics: the P15 pre-emption would miscount the planned
+// sweep and mis-pause the queue). The planned form reaches a fresh store
+// through ensureInbox's open-form pass, so the restart face is still covered.
 func (c *Controller) reconcileInboxOnRecovery(st *sessioninbox.Store, stage string, plannedRestart bool) inboxReconcileReport {
 	// Only the fresh-store-open forms (open/rebind) run the orphan step here —
 	// the same call those sites ran before the hook existed. The planned form
