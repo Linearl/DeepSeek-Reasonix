@@ -109,7 +109,13 @@ type Controller struct {
 	promptOwner        PendingPromptOwner
 	runner             agent.Runner
 	executor           *agent.Agent
-	guardianSess       *guardian.Session // nil when guardian is disabled
+	// ctxSnapshotMemo (tl2255) memoizes whole ContextMaintenanceSnapshot
+	// results per invalidation key (executor identity + session path + the
+	// tl1670 version triple) and singleflights concurrent same-key computes,
+	// so unchanged-transcript gauge polls stop re-walking the transcript.
+	// See context_snapshot_memo.go.
+	ctxSnapshotMemo contextSnapshotMemo
+	guardianSess    *guardian.Session // nil when guardian is disabled
 	guardianPath       string            // persisted guardian session file ("" when disabled)
 	// lastSnapshotForkAt records when this controller last forked a recovery
 	// branch after a snapshot conflict. A second conflict inside the brake
