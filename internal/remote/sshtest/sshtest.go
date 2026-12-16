@@ -33,6 +33,7 @@ type Server struct {
 	// tl2188r6 fault-injection knobs (see the matching Options fields).
 	maxSFTPSessionsPerConn int
 	killSFTPOnOpenDir      string
+	killSFTPOnOpenDirBare  string
 	// tl2188r8 knobs: global (cross-channel) request counters drive the
 	// "first k OPENDIRs" / "Nth READDIR" kills from the connection goroutines.
 	killSFTPOnOpenDirFirst int
@@ -106,6 +107,15 @@ type Options struct {
 	// request's channel dies; later READDIRs (on rebuilt channels) pass.
 	// Counting is global across channels. 0 disables.
 	KillSFTPOnReadDirNth int
+	// KillSFTPOnOpenDirBare, when non-empty, closes an SFTP channel on an
+	// OPENDIR whose path EXACTLY equals this value WITHOUT a trailing slash
+	// (tl2188r9: the same-window-triple NAS shape — the bare OPENDIR of the
+	// directory dies while the trailing-slash OPENDIR of the SAME directory
+	// lives; measured 22s apart, bare → slash → bare). The trailing-slash
+	// form of the same path is deliberately untouched so the client's
+	// equivalent-form fallback can succeed. Per-channel one-shot. ""
+	// disables; use alone (mutually exclusive with KillSFTPOnOpenDir).
+	KillSFTPOnOpenDirBare string
 }
 
 // ConnCount reports how many connections have completed the SSH handshake
@@ -171,6 +181,7 @@ func Start(t *testing.T, opts Options) *Server {
 		onSFTPRequest:          opts.OnSFTPRequest,
 		maxSFTPSessionsPerConn: opts.MaxSFTPSessionsPerConn,
 		killSFTPOnOpenDir:      opts.KillSFTPOnOpenDir,
+		killSFTPOnOpenDirBare:  opts.KillSFTPOnOpenDirBare,
 		killSFTPOnOpenDirFirst: opts.KillSFTPOnOpenDirFirst,
 		killSFTPOnReadDirNth:   opts.KillSFTPOnReadDirNth,
 	}
