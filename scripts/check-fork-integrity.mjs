@@ -381,7 +381,7 @@ export const CHECKS = [
   { feature: "任务170 rename_session / move_topic_to_group 工具", file: "internal/agent/session_manage_tools.go", patterns: ["func NewRenameSessionTool", "func NewMoveTopicToGroupTool", "\"move_topic_to_group\""] },
   { feature: "任务170 host 接线（改名三处同步 + 移动发 metadata 信号）", file: "desktop/session_manage_collab.go", patterns: ["func (a *App) renameCollabSession", "func (a *App) moveCollabTopicToGroup", "emitProjectTreeMetadataChanged"] },
   { feature: "任务170 移动语义（先摘旧组再加入）", file: "desktop/project_tree_organization.go", patterns: ["func (a *App) MoveTopicToGroup", "func groupContainsTopic"] },
-  { feature: "任务170 工具注册", file: "internal/boot/boot.go", patterns: ["agent.NewRenameSessionTool(collab", "agent.NewMoveTopicToGroupTool(collab"] },
+  { feature: "任务170 工具注册（tl2178 rename 聚合件换代：NewRenameTool 恒注册保 self 面+旧门别名保持）", file: "internal/boot/boot.go", patterns: ["agent.NewRenameTool(collab", "renameSelfTool"] },
 
   // ── 任务 187：大会话首开读放大治理（尾部重放 + 写保护）（2026-09-20）──
   { feature: "任务187 尾部窗口重放", file: "internal/agent/session_eventlog_replay.go", patterns: ["func replaySessionEventLogTail", "func sessionEventLogTailWindowStart", "errSessionEventLogTailUnavailable", "tailTruncated"] },
@@ -923,7 +923,7 @@ export const CHECKS = [
   { feature: "任务349 channel 实体+展开单发+429 治理", file: "internal/collabchannel/collabchannel.go", patterns: ["DrainFanout", "ErrHourlyCap", "ExportMarkdown", "s.mail.Deliver("] },
   { feature: "任务349 取消消息（墓碑+拦 queued+在途重查）", file: "internal/collabchannel/collabchannel.go", patterns: ["func (s *Store) Cancel(", "ErrNotSender", "state != \"queued\"", "cancelled_at"] },
   { feature: "任务349 四工具（查看/获取/发送/取消）", file: "internal/agent/channel_tools.go", patterns: ["channel_list", "channel_read", "channel_send", "channel_cancel", "channelSpawn"] },
-  { feature: "任务349 四工具 boot 注册", file: "internal/boot/boot.go", patterns: ["NewChannelSendTool(collab)", "NewChannelReadTool(collab)", "NewChannelCancelTool(collab)"] },
+  { feature: "任务349 四工具 boot 注册（tl2178 channel 七合一换代：channel(action=...) 聚合件+旧名别名过渡）", file: "internal/boot/boot.go", patterns: ["agent.NewChannelTool(collab)"] },
   // 任务 349 挂账 note①（20261003 增量，inbox 群标识）：fan-out 落箱信带
   // 群来源戳（channel 名，投递时点快照），收件箱索引透出 Channel 条目字段，
   // 面板以 #名 chip 标注列表行与对话链条目——群消息不再与点对点信无法区分
@@ -1689,7 +1689,7 @@ export const CHECKS = [
   { feature: "tl1937 Go ResourceRuntimeMemory 补齐 HeapInuseBytes 透出", file: "desktop/resource_snapshot.go", patterns: ["HeapInuseBytes uint64", "HeapInuseBytes: mem.HeapInuse"] },
 
   // ── tl2059 events 老化治理（aging lane 防增量 + 存量名单工具）──
-  { feature: "tl2059 aging lane 两级开关（默认关：scan 观察档/archive 动作档）", file: "internal/config/config.go", patterns: ["experimental_events_aging_scan", "experimental_events_aging_archive"] },
+  { feature: "tl2059 aging lane 两级开关（tl2279 转正：两键退役 tombstone 承接 tl2041 先例+lane 随 tick 恒跑自动归档）", file: "internal/config/config_key_warn.go", patterns: ["deprecatedConfigKeys", "experimental_events_aging_archive"] },
   { feature: "tl2059 aging lane 判据与 pass（免 fold 收益门直取 L2；主 sweep 让位）", file: "desktop/events_idle_sweep.go", patterns: ["func eventsAgingDecision(", "func runEventsAgingLanePass(", "eventsAgingIdleDays"] },
   { feature: "tl2059 子目录盲区修复收集器（有界递归）", file: "desktop/events_idle_sweep.go", patterns: ["func eventsAgingCollectDir(", "eventsAgingMaxWalkDepth"] },
   { feature: "tl2059 归档原语 WithReason（归档头自描述溯源）", file: "internal/agent/session_events_zst.go", patterns: ["func CompressSessionEventLogZstWithReason("] },
