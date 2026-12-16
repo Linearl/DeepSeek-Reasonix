@@ -213,9 +213,7 @@ func NewRenameTopicAliasTool(cfg SessionCollabConfig, rename RenameSessionFunc) 
 }
 
 type setSessionTitleAliasTool struct {
-	cfg    SessionCollabConfig
-	rename RenameSessionFunc
-	self   tool.Tool
+	self tool.Tool
 }
 
 func (setSessionTitleAliasTool) Name() string { return "set_session_title" }
@@ -230,20 +228,23 @@ func (setSessionTitleAliasTool) ReadOnly() bool { return false }
 
 // Execute forwards through rename(action=self). The self action returns plain
 // text and the deprecation note lives in this alias's description, so the
-// result text stays byte-identical to the old tool (no injection).
+// result text stays byte-identical to the old tool (no injection). The alias
+// carries only the bound tool — the self action touches no collab state, so
+// the forwarder can register wherever the old set_session_title registered
+// (before the collab block exists).
 func (t setSessionTitleAliasTool) Execute(ctx context.Context, args json.RawMessage) (string, error) {
 	merged, err := mergeRenameArgs("self", args)
 	if err != nil {
 		return "", err
 	}
-	return renameTool{cfg: t.cfg, rename: t.rename, self: t.self}.Execute(ctx, merged)
+	return renameTool{self: t.self}.Execute(ctx, merged)
 }
 
 // NewSetSessionTitleAliasTool builds the deprecated set_session_title
 // forwarder. self is the sessiontool.NewSetSessionTitleTool instance boot
 // already constructed (tool.Tool interface — sessiontool cannot import agent).
-func NewSetSessionTitleAliasTool(cfg SessionCollabConfig, rename RenameSessionFunc, self tool.Tool) tool.Tool {
-	return setSessionTitleAliasTool{cfg: cfg, rename: rename, self: self}
+func NewSetSessionTitleAliasTool(self tool.Tool) tool.Tool {
+	return setSessionTitleAliasTool{self: self}
 }
 
 // renameSelfSchema is the old set_session_title schema, verbatim: existing
