@@ -14,16 +14,17 @@ import (
 // 分配面，随件登记先例=任务 934)。The group tagging must cover it exactly —
 // every tool in exactly one group, no phantom members.
 var appendixA53 = []string{
-	"adopt_session_version", "channel_cancel", "channel_create", "channel_list", "channel_read",
-	"channel_send", "channel_set_deputy",
+	"adopt_session_version",
+	"channel", // tl2178: channel 七合一聚合件接位（channel_* 六件随合并退出深件目录）
 	"claim_check", "code_index", "create_task_card", "create_worktree", "decision_pattern_solidify",
 	"delete_range", "delete_session", "delete_symbol", "dingtalk", "drain_inbox",
 	"event_wait", "feishu", "get_session_info", "get_task_card", "heartbeat_task_enable",
 	"heartbeat_task_list", "heartbeat_task_upsert", "inspect_worktree_merge", "list_session_versions",
 	"list_task_cards", "ls", "mailbox", "manage_sessions", "merge_worktree_back", "move_file",
 	"move_topic_to_group", "notebook_edit", "open_isolated_worktree_project", "peek_own_inbox",
-	"prepare_worktree_merge", "qq", "query_collab_mail", "read_collab_status", "rename_session",
-	"rename_topic", "screenshot", "search_sessions", "session_control", "submit_feedback",
+	"prepare_worktree_merge", "qq", "query_collab_mail", "read_collab_status",
+	"rename", // tl2178: rename 三合一聚合件接位（rename_session/rename_topic 退出）
+	"screenshot", "search_sessions", "session_control", "submit_feedback",
 	"subscribe_session", "todo_read", "ui_interact", "update_task_card",
 	"web_fetch", "weixin", "workflow_define", "workflow_get", "workflow_list",
 	"workflow_run", "workflow_status",
@@ -63,7 +64,7 @@ func TestGroupCoversAppendixA53Exactly(t *testing.T) {
 // and the inspect path — with the entry pointer suppressed when session_hub
 // is not registered (anti-ghost, 951 #4).
 func TestGroupDirectoryRowsRender(t *testing.T) {
-	rows := BuildGroupEntries(map[string]bool{"rename_session": true})
+	rows := BuildGroupEntries(map[string]bool{"rename": true, "channel": true})
 	if len(rows) != 9 {
 		t.Fatalf("want 9 group rows, got %d", len(rows))
 	}
@@ -88,7 +89,7 @@ func TestGroupDirectoryRowsRender(t *testing.T) {
 		}
 	}
 	// session_hub registered → entry pointer shows.
-	rows = BuildGroupEntries(map[string]bool{"rename_session": true, "session_hub": true})
+	rows = BuildGroupEntries(map[string]bool{"rename": true, "channel": true, "session_hub": true})
 	for _, row := range rows {
 		if row.Name == "session" && !strings.Contains(row.Description, "入口=session_hub") {
 			t.Errorf("session row must render 入口=session_hub when registered: %s", row.Description)
@@ -170,7 +171,10 @@ func TestRouteSuggestsGroupByTrigger(t *testing.T) {
 // attribution and other renderers.
 func TestToolGroupLookup(t *testing.T) {
 	cases := map[string]string{
-		"rename_session":            "session",
+		"rename":                    "session",
+		"rename_session":            "", // tl2178: 撤出别名不再列组
+		"channel":                   "im",
+		"channel_send":              "", // tl2178: 撤出别名不再列组
 		"qq":                        "im",
 		"mailbox":                   "inbox",
 		"create_worktree":           "worktree",
