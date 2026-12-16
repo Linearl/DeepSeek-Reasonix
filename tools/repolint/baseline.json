@@ -5,8 +5,8 @@
     "complexity": 2765,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 21650,
-    "file-size": 187859,
+    "essay": 21681,
+    "file-size": 187907,
     "function-size": 19545,
     "layering": 2,
     "marker": 0,
@@ -6096,8 +6096,8 @@
       "essay": 3
     },
     "internal/remote/client.go": {
-      "essay": 101,
-      "file-size": 592,
+      "essay": 107,
+      "file-size": 640,
       "function-size": 28
     },
     "internal/remote/client_log_tl2167_test.go": {
@@ -6123,6 +6123,9 @@
     },
     "internal/remote/client_tl2188r8_test.go": {
       "essay": 33
+    },
+    "internal/remote/client_tl2188r9_test.go": {
+      "essay": 16
     },
     "internal/remote/dial.go": {
       "essay": 1
@@ -6156,10 +6159,10 @@
       "essay": 2
     },
     "internal/remote/sshtest/sftp_shim.go": {
-      "essay": 15
+      "essay": 19
     },
     "internal/remote/sshtest/sshtest.go": {
-      "essay": 18
+      "essay": 23
     },
     "internal/repair/config.go": {
       "complexity": 12
