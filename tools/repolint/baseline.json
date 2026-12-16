@@ -5,9 +5,9 @@
     "complexity": 2765,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 21759,
-    "file-size": 188035,
-    "function-size": 19531,
+    "essay": 21834,
+    "file-size": 188052,
+    "function-size": 19533,
     "layering": 2,
     "marker": 0,
     "narrative": 185,
@@ -5012,7 +5012,7 @@
     },
     "internal/control/controller.go": {
       "complexity": 55,
-      "essay": 493,
+      "essay": 495,
       "file-size": 7940,
       "function-size": 883,
       "narrative": 4,
@@ -5045,7 +5045,7 @@
       "essay": 7
     },
     "internal/control/edit_resend.go": {
-      "essay": 49
+      "essay": 50
     },
     "internal/control/edit_resend_test.go": {
       "essay": 7
@@ -5114,8 +5114,8 @@
       "essay": 1
     },
     "internal/control/inbox.go": {
-      "essay": 48,
-      "file-size": 429
+      "essay": 61,
+      "file-size": 446
     },
     "internal/control/inbox_cancel_observ_test.go": {
       "essay": 3
@@ -5150,6 +5150,12 @@
     "internal/control/inbox_merge_stamp_contract_test.go": {
       "essay": 7
     },
+    "internal/control/inbox_reconcile.go": {
+      "essay": 29
+    },
+    "internal/control/inbox_reconcile_tl2260_test.go": {
+      "essay": 4
+    },
     "internal/control/inbox_reconciliation_test.go": {
       "essay": 1
     },
@@ -5163,7 +5169,7 @@
       "essay": 5
     },
     "internal/control/inbox_steer.go": {
-      "essay": 7
+      "essay": 8
     },
     "internal/control/inbox_task999_softnotice_test.go": {
       "essay": 2
@@ -6632,6 +6638,9 @@
     "internal/sessioninbox/manifest.go": {
       "essay": 3
     },
+    "internal/sessioninbox/ops.go": {
+      "essay": 1
+    },
     "internal/sessioninbox/probe.go": {
       "essay": 14
     },
@@ -6653,11 +6662,11 @@
       "essay": 6
     },
     "internal/sessioninbox/settle.go": {
-      "essay": 49
+      "essay": 64
     },
     "internal/sessioninbox/store.go": {
       "essay": 23,
-      "function-size": 11
+      "function-size": 13
     },
     "internal/sessioninbox/store_test.go": {
       "test-file-size": 134
@@ -6666,7 +6675,7 @@
       "essay": 7
     },
     "internal/sessioninbox/types.go": {
-      "essay": 18
+      "essay": 27
     },
     "internal/sessiontemp/manager.go": {
       "essay": 1
