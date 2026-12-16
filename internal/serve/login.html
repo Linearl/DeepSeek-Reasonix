@@ -79,6 +79,18 @@
     margin-bottom: 18px;
     text-align: center;
   }
+  /* tl2273: global reduced-motion fallback, same shape as the desktop frontend
+     reset (styles.css): animations squash to visual zero, transitions are
+     removed outright, smooth scrolling is off. Scoped to the media query, so
+     with the OS preference off nothing changes. */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition: none !important;
+      scroll-behavior: auto !important;
+    }
+  }
 </style>
 </head>
 <body>
