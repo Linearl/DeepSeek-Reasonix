@@ -1090,7 +1090,11 @@ func (c *Controller) onInboxTurnDone(generation uint64) {
 			applied = append(applied, id)
 		}
 	}
+	// takeMergedMembers touches mu-guarded state; onInboxTurnDone runs outside
+	// the lock, so take it around the collection.
+	c.inbox.mu.Lock()
 	applied = append(applied, c.inbox.takeMergedMembers(ids)...)
+	c.inbox.mu.Unlock()
 	if len(applied) > 0 {
 		if _, err := st.MarkDeliveryConsumed(applied); err != nil {
 			slog.Warn("controller: stamp delivery consumed at turn done", "err", err)
