@@ -53,6 +53,13 @@ type Event struct {
 	// ItemID correlates Steer / TurnDone / unapplied-steer with a durable
 	// session-inbox entry. Empty for legacy text-only guidance.
 	ItemID string `json:"itemId,omitempty"`
+	// MessageID (tl2256) mirrors event.Event.MessageID: the transcript
+	// message's durable id for the row this event materializes. The field
+	// persists inside the turn-event ledger's Envelope.Event, so a replayed
+	// user_input carries the SAME id its live emission did — one identity
+	// across the live, replay and hydrate channels. Additive omitempty: older
+	// frontends ignore it; empty on emitters that cannot know the id yet.
+	MessageID string `json:"messageId,omitempty"`
 	// At (tl 1152) mirrors event.Event.At: the payload's durable domain time
 	// (unix ms), stamped by the emitter from the inbox item's CreatedAt — not
 	// the serialize/replay instant (that is what desktop's emittedAt is, and

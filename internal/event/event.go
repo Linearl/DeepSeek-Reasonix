@@ -733,6 +733,16 @@ type Event struct {
 	ReadStatus    *ReadStatusPayload  // ReadStatus: one logical read's delivery state
 	ReadPause     *provider.ReadPause // TurnDone: durable display-only pause receipt
 	ItemID        string              // correlates durable inbox events
+	// MessageID (tl2256) is the transcript message's durable id for the message
+	// row this event materializes (user_input announce: the id minted for the
+	// user message the turn will append). Live emission, the turn-event ledger
+	// replay and the hydrate page (HistoryMessage.MessageID) all carry the SAME
+	// id, so the frontend admission gate can adjudicate duplicates by identity
+	// instead of content twins. Never provider-visible; never part of any
+	// transcript digest (messageForSessionIdentity folds it out). Empty on
+	// emitters that cannot know the id yet (desktop direct-submission
+	// announces) — consumers keep the legacy heuristics for those.
+	MessageID     string              // transcript message id (tl2256, durable identity)
 	// At (tl 1152) is the event's domain wall clock (unix milliseconds) — the
 	// moment the payload's durable record was created, NOT the emit/serialize
 	// instant. UserInput/Steer carry the inbox item's CreatedAt so a delayed or
