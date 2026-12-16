@@ -5,8 +5,8 @@
     "complexity": 2765,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 21733,
-    "file-size": 188018,
+    "essay": 21759,
+    "file-size": 188035,
     "function-size": 19531,
     "layering": 2,
     "marker": 0,
@@ -131,7 +131,7 @@
       "test-file-size": 1
     },
     "desktop/app_tab_status.go": {
-      "essay": 14
+      "essay": 16
     },
     "desktop/app_tabs.go": {
       "essay": 27
@@ -236,7 +236,7 @@
     "desktop/binds_turn.go": {
       "complexity": 1,
       "essay": 42,
-      "file-size": 2176,
+      "file-size": 2187,
       "function-size": 13
     },
     "desktop/binds_workspace.go": {
@@ -320,6 +320,9 @@
     },
     "desktop/context_usage_fetch.go": {
       "essay": 3
+    },
+    "desktop/context_usage_fetch_test.go": {
+      "essay": 1
     },
     "desktop/context_usage_notice_dedup_1021_test.go": {
       "essay": 8
@@ -3150,6 +3153,12 @@
     "internal/agent/projection_valid_test.go": {
       "essay": 4
     },
+    "internal/agent/projection_validity_memo.go": {
+      "essay": 16
+    },
+    "internal/agent/projection_validity_memo_tl2255_test.go": {
+      "essay": 1
+    },
     "internal/agent/projection_write_audit_tl2257.go": {
       "essay": 27
     },
@@ -3826,7 +3835,7 @@
       "essay": 7
     },
     "internal/agent/sessionstate.go": {
-      "essay": 31,
+      "essay": 34,
       "struct-state": 4
     },
     "internal/agent/sessionstate_test.go": {
@@ -4998,10 +5007,13 @@
     "internal/control/compact_persist_tl1723_test.go": {
       "essay": 8
     },
+    "internal/control/context_snapshot_memo.go": {
+      "essay": 1
+    },
     "internal/control/controller.go": {
       "complexity": 55,
-      "essay": 491,
-      "file-size": 7934,
+      "essay": 493,
+      "file-size": 7940,
       "function-size": 883,
       "narrative": 4,
       "struct-state": 50
