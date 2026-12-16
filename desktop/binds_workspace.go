@@ -145,6 +145,16 @@ func (a *App) reportTabSnapshotError(tab *WorkspaceTab, action string, err error
 		tabID = tab.ID
 	}
 	slog.Warn("desktop: session snapshot failed", "tab", tabID, "action", action, "err", err)
+	// tl2191: GC 转交（远程接管 force 链路）交割写权后，桌面后台自动保存撞上
+	// stale 写权属预期让位路径——写权已主动让给远端（新持有者在写），无数据
+	// 丢失风险，弹「会话自动保存失败」横幅会诱导误判为故障。此处静默让位：
+	// 保留上面的 slog 记录，跳过用户面 Notice；且先于防抖记账返回，紧随其后
+	// 的真实失败（磁盘/权限错）仍立即告警（破坏即红对偶见
+	// autosave_stale_yield_test.go）。收窄面仅 autosave+stale：动作前保存与
+	// 写权缺失（missing）形态维持原告警，non-goals=不动写权机制与保存节奏。
+	if action == "autosave" && errors.Is(err, agent.ErrSessionWriteAuthorityStale) {
+		return
+	}
 	if tab == nil || tab.Sink == nil {
 		return
 	}
