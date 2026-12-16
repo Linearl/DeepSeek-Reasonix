@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"reasonix/internal/config"
 	"reasonix/internal/crashreport"
 	"reasonix/internal/i18n"
 	"reasonix/internal/netclient"
@@ -35,12 +38,30 @@ func captureCLIReport(t *testing.T, home string) crashreport.Pending {
 	return pending
 }
 
+// writeReportEndpointConfig seeds the user config with a crash_report_endpoint
+// base (tl2262). The default (empty) keeps every send path fail-closed, so
+// tests that exercise the actual send/prompt flow must configure one first.
+func writeReportEndpointConfig(t *testing.T, home, base string) {
+	t.Helper()
+	path := config.UserConfigPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := ""
+	if base != "" {
+		body = "[telemetry]\ncrash_report_endpoint = \"" + base + "\"\n"
+	}
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestReportCommandPreviewDoesNotSendNonInteractive(t *testing.T) {
 	home := isolateCLIReports(t)
 	pending := captureCLIReport(t, home)
 	previous := sendCLIReport
 	t.Cleanup(func() { sendCLIReport = previous })
-	sendCLIReport = func(context.Context, crashreport.Report, netclient.ProxySpec) error {
+	sendCLIReport = func(context.Context, crashreport.Report, netclient.ProxySpec, string) error {
 		t.Fatal("non-interactive preview attempted upload")
 		return nil
 	}
@@ -59,14 +80,18 @@ func TestReportCommandPreviewDoesNotSendNonInteractive(t *testing.T) {
 
 func TestReportCommandInteractiveConfirmationSendsAndDeletes(t *testing.T) {
 	home := isolateCLIReports(t)
+	writeReportEndpointConfig(t, home, "https://collect.example.test")
 	pending := captureCLIReport(t, home)
 	previous := sendCLIReport
 	t.Cleanup(func() { sendCLIReport = previous })
 	calls := 0
-	sendCLIReport = func(_ context.Context, report crashreport.Report, _ netclient.ProxySpec) error {
+	sendCLIReport = func(_ context.Context, report crashreport.Report, _ netclient.ProxySpec, endpoint string) error {
 		calls++
 		if report.Source != "cli.go" {
 			t.Fatalf("report=%+v", report)
+		}
+		if endpoint != "https://collect.example.test/v1/report" {
+			t.Fatalf("endpoint = %q, want configured base + /v1/report", endpoint)
 		}
 		return nil
 	}
@@ -85,10 +110,11 @@ func TestReportCommandInteractiveConfirmationSendsAndDeletes(t *testing.T) {
 
 func TestReportCommandFailedSendKeepsReport(t *testing.T) {
 	home := isolateCLIReports(t)
+	writeReportEndpointConfig(t, home, "https://collect.example.test")
 	pending := captureCLIReport(t, home)
 	previous := sendCLIReport
 	t.Cleanup(func() { sendCLIReport = previous })
-	sendCLIReport = func(context.Context, crashreport.Report, netclient.ProxySpec) error {
+	sendCLIReport = func(context.Context, crashreport.Report, netclient.ProxySpec, string) error {
 		return errors.New("offline")
 	}
 
@@ -106,12 +132,13 @@ func TestReportCommandFailedSendKeepsReport(t *testing.T) {
 
 func TestLegacySafeModeEnvDoesNotBlockReportSendOrDelete(t *testing.T) {
 	home := isolateCLIReports(t)
+	writeReportEndpointConfig(t, home, "https://collect.example.test")
 	pending := captureCLIReport(t, home)
 	t.Setenv("REASONIX_SAFE_MODE", "1")
 	previous := sendCLIReport
 	t.Cleanup(func() { sendCLIReport = previous })
 	calls := 0
-	sendCLIReport = func(context.Context, crashreport.Report, netclient.ProxySpec) error {
+	sendCLIReport = func(context.Context, crashreport.Report, netclient.ProxySpec, string) error {
 		calls++
 		return nil
 	}
@@ -128,6 +155,59 @@ func TestLegacySafeModeEnvDoesNotBlockReportSendOrDelete(t *testing.T) {
 	errOut.Reset()
 	if rc := reportCommandWithIO([]string{"delete", pending.ID}, false, strings.NewReader(""), &out, &errOut); rc != 0 {
 		t.Fatalf("legacy-env delete rc=%d stderr=%q", rc, errOut.String())
+	}
+}
+
+// TestReportSendWithoutEndpointFailsClosedAndKeepsReport pins the tl2262 gate:
+// with the default empty crash_report_endpoint the send subcommand must not
+// build a client at all — it explains the missing endpoint, exits 0, and the
+// local report survives.
+func TestReportSendWithoutEndpointFailsClosedAndKeepsReport(t *testing.T) {
+	home := isolateCLIReports(t)
+	pending := captureCLIReport(t, home)
+	previous := sendCLIReport
+	t.Cleanup(func() { sendCLIReport = previous })
+	sendCLIReport = func(context.Context, crashreport.Report, netclient.ProxySpec, string) error {
+		t.Fatal("send attempted an upload without a configured endpoint")
+		return nil
+	}
+
+	var out, errOut bytes.Buffer
+	if rc := reportCommandWithIO([]string{"send", pending.ID}, false, strings.NewReader(""), &out, &errOut); rc != 0 {
+		t.Fatalf("endpoint-less send rc=%d stderr=%q", rc, errOut.String())
+	}
+	if !strings.Contains(out.String(), i18n.M.ReportEndpointUnconfigured) {
+		t.Fatalf("endpoint-less send output missing explanation: %q", out.String())
+	}
+	if _, err := crashreport.Load(home, pending.ID); err != nil {
+		t.Fatalf("endpoint-less send removed report: %v", err)
+	}
+}
+
+// TestReportPreviewSkipsPromptWithoutEndpoint: the interactive preview must
+// never ask "send?" when there is no endpoint to send to.
+func TestReportPreviewSkipsPromptWithoutEndpoint(t *testing.T) {
+	home := isolateCLIReports(t)
+	pending := captureCLIReport(t, home)
+	previous := sendCLIReport
+	t.Cleanup(func() { sendCLIReport = previous })
+	sendCLIReport = func(context.Context, crashreport.Report, netclient.ProxySpec, string) error {
+		t.Fatal("preview attempted an upload without a configured endpoint")
+		return nil
+	}
+
+	var out, errOut bytes.Buffer
+	if rc := reportCommandWithIO(nil, true, strings.NewReader("y\n"), &out, &errOut); rc != 0 {
+		t.Fatalf("endpoint-less preview rc=%d stderr=%q", rc, errOut.String())
+	}
+	if strings.Contains(out.String(), i18n.M.ReportSendPrompt) {
+		t.Fatalf("endpoint-less preview still asked the send prompt: %q", out.String())
+	}
+	if !strings.Contains(out.String(), i18n.M.ReportEndpointUnconfigured) {
+		t.Fatalf("endpoint-less preview missing explanation: %q", out.String())
+	}
+	if _, err := crashreport.Load(home, pending.ID); err != nil {
+		t.Fatalf("endpoint-less preview removed report: %v", err)
 	}
 }
 

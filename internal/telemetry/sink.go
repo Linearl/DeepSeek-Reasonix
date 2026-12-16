@@ -26,6 +26,10 @@ type Options struct {
 	PermissionMode string
 	SessionMode    string
 	Language       string
+	// Endpoint is the configured crash_report_endpoint base (tl2262). Empty —
+	// the default — keeps the reporter down entirely: nothing can ship, so
+	// locally pending counters are cleaned like the explicit off path.
+	Endpoint string
 }
 
 type Reporter struct {
@@ -42,7 +46,13 @@ func Start(opts Options) *Reporter {
 		}
 		return nil
 	}
-	client, err := newClient(opts.HomeDir, opts.Version, opts.Proxy)
+	if strings.TrimSpace(opts.Endpoint) == "" {
+		// tl2262 fail-closed: no configured collection base — uploads can never
+		// succeed, so stay down and drop the dead pending counters.
+		_ = Cleanup(opts.HomeDir)
+		return nil
+	}
+	client, err := newClient(opts.HomeDir, opts.Version, opts.Proxy, opts.Endpoint)
 	if err != nil {
 		return nil
 	}

@@ -629,17 +629,18 @@ var Chinese = Messages{
 	UpgradeForkAvailableFmt:    "有新版本：%s",
 	UpgradeForkDownloadHintFmt: "下载：%s",
 
-	ReportNoPending:           "没有待处理的 CLI 崩溃报告。",
-	ReportHeaderFmt:           "CLI 崩溃报告 %s",
-	ReportCapturedFmt:         "捕获时间：%s",
-	ReportPreviewOnlyFmt:      "当前仅预览。运行 `reasonix report send %s` 可发送这份报告。",
-	ReportSendPrompt:          "将这份已脱敏报告发送到 crash.reasonix.io？",
-	ReportKept:                "报告已保留在本地。",
-	ReportDeletedFmt:          "已删除 CLI 崩溃报告 %s。",
-	ReportSentFmt:             "已发送 CLI 崩溃报告 %s。",
-	ReportConfigFailedFmt:     "无法加载网络配置：%v",
-	ReportUploadFailedFmt:     "报告上传失败；本地报告已保留：%v",
-	ReportSentDeleteFailedFmt: "报告已发送，但无法删除本地副本：%v",
+	ReportNoPending:            "没有待处理的 CLI 崩溃报告。",
+	ReportHeaderFmt:            "CLI 崩溃报告 %s",
+	ReportCapturedFmt:          "捕获时间：%s",
+	ReportPreviewOnlyFmt:       "当前仅预览。运行 `reasonix report send %s` 可发送这份报告。",
+	ReportEndpointUnconfigured: "未配置上报端点，上传已停用；报告已保留在本地。",
+	ReportSendPrompt:           "将这份已脱敏报告发送到已配置的上报端点？",
+	ReportKept:                 "报告已保留在本地。",
+	ReportDeletedFmt:           "已删除 CLI 崩溃报告 %s。",
+	ReportSentFmt:              "已发送 CLI 崩溃报告 %s。",
+	ReportConfigFailedFmt:      "无法加载网络配置：%v",
+	ReportUploadFailedFmt:      "报告上传失败；本地报告已保留：%v",
+	ReportSentDeleteFailedFmt:  "报告已发送，但无法删除本地副本：%v",
 	ReportUsageBody: `用法：
   reasonix report                 预览最新本地报告并确认是否发送
   reasonix report list            列出本地 CLI 崩溃报告
@@ -647,7 +648,7 @@ var Chinese = Messages{
   reasonix report send [ID]       发送已审阅报告，成功后删除本地副本
   reasonix report delete [ID]     不发送，直接删除本地报告`,
 
-	CLITelemetryConsentNotice:           "Reasonix 可以向 crash.reasonix.io 发送匿名、完全不含内容的 CLI 使用统计：随机安装 ID、版本、操作系统和固定质量分桶。绝不会发送 prompt、回答、代码、路径、模型或工具内容、环境变量。之后可运行 `reasonix config telemetry off` 关闭。",
+	CLITelemetryConsentNotice:           "Reasonix 可以向已配置的上报端点发送匿名、完全不含内容的 CLI 使用统计：随机安装 ID、版本、操作系统和固定质量分桶。绝不会发送 prompt、回答、代码、路径、模型或工具内容、环境变量。之后可运行 `reasonix config telemetry off` 关闭。",
 	CLITelemetryConsentPrompt:           "允许发送匿名 CLI 使用统计吗？",
 	CLITelemetryConsentInvalid:          "请输入 y 或 n。",
 	CLITelemetryConsentSaveFailedFmt:    "由于无法保存偏好设置，CLI 使用统计仍保持关闭：%v",

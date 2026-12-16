@@ -891,9 +891,17 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	}
 
 	if scope != RenderScopeProject {
-		if c.CLITelemetryConfigured() {
+		if c.CLITelemetryConfigured() || c.CrashReportEndpoint() != "" {
 			b.WriteString("[telemetry]\n")
-			fmt.Fprintf(&b, "cli_metrics = %q   # CLI content-free usage metrics: auto|on|off; auto requires a local interactive terminal\n\n", c.CLITelemetryMode())
+			if c.CLITelemetryConfigured() {
+				fmt.Fprintf(&b, "cli_metrics = %q   # CLI content-free usage metrics: auto|on|off; auto requires a local interactive terminal\n", c.CLITelemetryMode())
+			}
+			// tl2262: rendered only when set — the default (empty) is fail-closed
+			// and must round-trip as absence, not as an empty string.
+			if base := c.CrashReportEndpoint(); base != "" {
+				fmt.Fprintf(&b, "crash_report_endpoint = %q   # crash/quality collection base URL; empty (default) disables all report uploads\n", base)
+			}
+			b.WriteString("\n")
 		}
 
 		b.WriteString("[notifications]\n")

@@ -150,7 +150,7 @@ func TestPendingCrashSnapshotSurvivesFlush(t *testing.T) {
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	defer srv.Close()
-	crashEndpoint = srv.URL
+	crashEndpoint = func() string { return srv.URL }
 
 	writePendingCrash("snapshot-survivor", "boom", []byte("stack"))
 

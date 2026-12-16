@@ -564,17 +564,18 @@ var ChineseTraditional = Messages{
 	SelectOneHint:  "(↑/↓ · Enter · q 取消)",
 	SelectManyHint: "(↑/↓ · Space · Enter · q)",
 
-	ReportNoPending:           "沒有待處理的 CLI 當機報告。",
-	ReportHeaderFmt:           "CLI 當機報告 %s",
-	ReportCapturedFmt:         "擷取時間：%s",
-	ReportPreviewOnlyFmt:      "目前僅預覽。執行 `reasonix report send %s` 可傳送這份報告。",
-	ReportSendPrompt:          "將這份已脫敏報告傳送到 crash.reasonix.io？",
-	ReportKept:                "報告已保留在本機。",
-	ReportDeletedFmt:          "已刪除 CLI 當機報告 %s。",
-	ReportSentFmt:             "已傳送 CLI 當機報告 %s。",
-	ReportConfigFailedFmt:     "無法載入網路設定：%v",
-	ReportUploadFailedFmt:     "報告上傳失敗；本機報告已保留：%v",
-	ReportSentDeleteFailedFmt: "報告已傳送，但無法刪除本機副本：%v",
+	ReportNoPending:            "沒有待處理的 CLI 當機報告。",
+	ReportHeaderFmt:            "CLI 當機報告 %s",
+	ReportCapturedFmt:          "擷取時間：%s",
+	ReportPreviewOnlyFmt:       "目前僅預覽。執行 `reasonix report send %s` 可傳送這份報告。",
+	ReportEndpointUnconfigured: "未設定上報端點，上傳已停用；報告已保留在本機。",
+	ReportSendPrompt:           "將這份已脫敏報告傳送到已設定的上報端點？",
+	ReportKept:                 "報告已保留在本機。",
+	ReportDeletedFmt:           "已刪除 CLI 當機報告 %s。",
+	ReportSentFmt:              "已傳送 CLI 當機報告 %s。",
+	ReportConfigFailedFmt:      "無法載入網路設定：%v",
+	ReportUploadFailedFmt:      "報告上傳失敗；本機報告已保留：%v",
+	ReportSentDeleteFailedFmt:  "報告已傳送，但無法刪除本機副本：%v",
 	ReportUsageBody: `用法：
   reasonix report                 預覽最新本機報告並確認是否傳送
   reasonix report list            列出本機 CLI 當機報告
@@ -582,7 +583,7 @@ var ChineseTraditional = Messages{
   reasonix report send [ID]       傳送已審閱報告，成功後刪除本機副本
   reasonix report delete [ID]     不傳送，直接刪除本機報告`,
 
-	CLITelemetryConsentNotice:           "Reasonix 可以向 crash.reasonix.io 傳送匿名、完全不含內容的 CLI 使用統計：隨機安裝 ID、版本、作業系統和固定品質分桶。絕不會傳送 prompt、回答、程式碼、路徑、模型或工具內容、環境變數。之後可執行 `reasonix config telemetry off` 關閉。",
+	CLITelemetryConsentNotice:           "Reasonix 可以向已設定的上報端點傳送匿名、完全不含內容的 CLI 使用統計：隨機安裝 ID、版本、作業系統和固定品質分桶。絕不會傳送 prompt、回答、程式碼、路徑、模型或工具內容、環境變數。之後可執行 `reasonix config telemetry off` 關閉。",
 	CLITelemetryConsentPrompt:           "允許傳送匿名 CLI 使用統計嗎？",
 	CLITelemetryConsentInvalid:          "請輸入 y 或 n。",
 	CLITelemetryConsentSaveFailedFmt:    "由於無法儲存偏好設定，CLI 使用統計仍維持關閉：%v",

@@ -52,7 +52,7 @@ func TestReportMockCrashUploadsThroughRealChannel(t *testing.T) {
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	defer srv.Close()
-	crashEndpoint = srv.URL
+	crashEndpoint = func() string { return srv.URL }
 
 	status, err := NewApp().ReportMockCrash("crash", mockCrashDetail(true))
 	if err != nil {
@@ -83,7 +83,7 @@ func TestReportMockCrashQueuesOnUploadFailure(t *testing.T) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer srv.Close()
-	crashEndpoint = srv.URL
+	crashEndpoint = func() string { return srv.URL }
 
 	status, err := NewApp().ReportMockCrash("crash", mockCrashDetail(true))
 	if err != nil {
@@ -112,7 +112,7 @@ func TestReportMockCrashForceStampsTestMock(t *testing.T) {
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	defer srv.Close()
-	crashEndpoint = srv.URL
+	crashEndpoint = func() string { return srv.URL }
 
 	// The lab payload lost its flag (stale frontend build); the backend must
 	// stamp it anyway so an unlabeled mock can never reach the receiving end.

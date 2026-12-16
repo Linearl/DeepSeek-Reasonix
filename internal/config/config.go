@@ -188,6 +188,23 @@ func IsMissingSystemPromptFile(err error) bool {
 // user into reporting.
 type TelemetryConfig struct {
 	CLIMetrics string `toml:"cli_metrics"` // auto|on|off; empty means consent has not been requested
+	// CrashReportEndpoint is the BASE URL of the user-configured crash/quality
+	// collection (tl2262, e.g. "https://crash.example.test"). Empty — the
+	// default — disables every report upload that used to target the retired
+	// upstream crash.reasonix.io (NXDOMAIN): desktop crash reports, desktop
+	// metrics, the CLI `report send` endpoint, and CLI usage statistics. When
+	// set, each surface derives its full URL from this base
+	// (/v1/report, /v1/metrics, /v1/...). User-global like cli_metrics.
+	CrashReportEndpoint string `toml:"crash_report_endpoint"`
+}
+
+// CrashReportEndpoint returns the trimmed crash/quality collection base URL.
+// Empty (the default) means uploads are disabled — fail closed.
+func (c *Config) CrashReportEndpoint() string {
+	if c == nil {
+		return ""
+	}
+	return strings.TrimSpace(c.Telemetry.CrashReportEndpoint)
 }
 
 // CLITelemetryConfigured reports whether the user has made an explicit CLI

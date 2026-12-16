@@ -101,8 +101,14 @@ func (a *App) recordDiagnosticMetricCount(signal, bucket string, count int) {
 // flushMetrics drains the pending file from prior sessions and POSTs it, then
 // clears it on success or folds it back to retry next launch. Runs at launch
 // (mirroring the ping) so the current session's counts ship next time.
+//
+// tl2262: an unconfigured crash_report_endpoint (the fork default) keeps the
+// pending file untouched — no rename, no POST, no fold-back churn.
 func (a *App) flushMetrics() {
 	if version == "dev" {
+		return
+	}
+	if appstats.Endpoint() == "" {
 		return
 	}
 	cfg, err := config.Load()
@@ -144,6 +150,12 @@ func (a *App) flushMetrics() {
 }
 
 func postMetrics(ctx context.Context, p appstats.Payload) bool {
+	// tl2262: belt and suspenders — the flush gates on the same resolution, but
+	// no caller may turn an unconfigured endpoint into a network request.
+	endpoint := appstats.Endpoint()
+	if endpoint == "" {
+		return false
+	}
 	body, err := json.Marshal(p)
 	if err != nil {
 		return false
@@ -153,7 +165,7 @@ func postMetrics(ctx context.Context, p appstats.Payload) bool {
 		return false
 	}
 	c.Timeout = appstats.PostTimeout
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, appstats.Endpoint, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return false
 	}

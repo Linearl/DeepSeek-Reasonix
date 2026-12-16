@@ -26,8 +26,32 @@ import (
 // once per launch. Never carries content, keys, prompts, paths, or base URLs;
 // custom provider/model identifiers are normalized into bounded buckets. Gated
 // on config desktop.metrics (default on), dev-skipped.
+//
+// tl2262: the metrics ingest URL derives from the user-configured
+// [telemetry] crash_report_endpoint base. Empty (the default) returns ""
+// and every caller treats that as "POST nothing" — the upstream
+// crash.reasonix.io endpoint is NXDOMAIN, so a hardcoded URL here was a
+// guaranteed dead DNS round-trip.
 
-var Endpoint = "https://crash.reasonix.io/v1/metrics"
+// MetricsEndpointFromBase maps a configured collection base to the metrics
+// ingest URL. Pure; exported to tests. Empty base → empty URL (disabled).
+func MetricsEndpointFromBase(base string) string {
+	base = strings.TrimSpace(base)
+	if base == "" {
+		return ""
+	}
+	return strings.TrimRight(base, "/") + "/v1/metrics"
+}
+
+// Endpoint resolves the live metrics ingest URL at send time from the config.
+// Test seam: TestMain replaces this func var with a loopback stub.
+var Endpoint = func() string {
+	cfg, err := config.Load()
+	if err != nil {
+		return ""
+	}
+	return MetricsEndpointFromBase(cfg.CrashReportEndpoint())
+}
 
 const PendingFile = "metrics-pending.json"
 const PostTimeout = 8 * time.Second

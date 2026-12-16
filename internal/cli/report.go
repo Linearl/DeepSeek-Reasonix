@@ -86,6 +86,16 @@ func reportCommandWithIO(args []string, interactive bool, in io.Reader, out, err
 			fmt.Fprintf(out, "\n"+i18n.M.ReportPreviewOnlyFmt+"\n", pending.ID)
 			return 0
 		}
+		// tl2262: with no configured crash_report_endpoint (the default — the
+		// upstream crash.reasonix.io endpoint is NXDOMAIN) there is nothing to
+		// consent to. Show the review, say so, keep the report local.
+		if cfg, cfgErr := config.Load(); cfgErr != nil {
+			fmt.Fprintln(errOut, i18n.M.ErrorPrefix, fmt.Sprintf(i18n.M.ReportConfigFailedFmt, cfgErr))
+			return 1
+		} else if crashReportSendEndpoint(cfg) == "" {
+			fmt.Fprintln(out, i18n.M.ReportEndpointUnconfigured)
+			return 0
+		}
 		answer := ask(bufio.NewScanner(in), out, "\n"+i18n.M.ReportSendPrompt, "y/N")
 		if !strings.EqualFold(strings.TrimSpace(answer), "y") && !strings.EqualFold(strings.TrimSpace(answer), "yes") {
 			fmt.Fprintln(out, i18n.M.ReportKept)
@@ -135,15 +145,37 @@ func printCLIReport(pending crashreport.Pending, out, errOut io.Writer) int {
 	return 0
 }
 
+// crashReportSendEndpoint derives the CLI report-send ingest URL from the
+// configured [telemetry] crash_report_endpoint base (tl2262). Empty — the
+// default — means sending is disabled: the upstream crash.reasonix.io
+// endpoint is NXDOMAIN and no URL is hardcoded anymore.
+func crashReportSendEndpoint(cfg *config.Config) string {
+	base := strings.TrimSpace(cfg.CrashReportEndpoint())
+	if base == "" {
+		return ""
+	}
+	return strings.TrimRight(base, "/") + "/v1/report"
+}
+
 func sendPendingCLIReport(home string, pending crashreport.Pending, out, errOut io.Writer) int {
 	cfg, err := config.Load()
 	if err != nil {
 		fmt.Fprintln(errOut, i18n.M.ErrorPrefix, fmt.Sprintf(i18n.M.ReportConfigFailedFmt, err))
 		return 1
 	}
+	endpoint := crashReportSendEndpoint(cfg)
+	if endpoint == "" {
+		fmt.Fprintln(out, i18n.M.ReportEndpointUnconfigured)
+		return 0
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := sendCLIReport(ctx, pending.Report, cfg.NetworkProxySpec()); err != nil {
+	if err := sendCLIReport(ctx, pending.Report, cfg.NetworkProxySpec(), endpoint); err != nil {
+		if errors.Is(err, crashreport.ErrEndpointUnconfigured) {
+			// Defensive second gate — the check above should have caught it.
+			fmt.Fprintln(out, i18n.M.ReportEndpointUnconfigured)
+			return 0
+		}
 		fmt.Fprintln(errOut, i18n.M.ErrorPrefix, fmt.Sprintf(i18n.M.ReportUploadFailedFmt, err))
 		return 1
 	}

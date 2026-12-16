@@ -151,6 +151,56 @@ console.log("\nmock send without the binding hides the button");
   ok(!overlay().querySelector(".crash-overlay__send"), "no send button when ReportMockCrash is absent");
 }
 
+console.log("\nmock send greys out without a configured endpoint (tl2262)");
+
+{
+  clearBindings();
+  (window as unknown as { go?: unknown }).go = {
+    main: {
+      App: {
+        ReportMockCrash: async (kind: string, detail: string) => {
+          mockCalls.push({ kind, detail });
+          return "queued";
+        },
+        CrashReportEndpointConfigured: async () => false,
+      },
+    },
+  };
+  fireMockCrashDrill();
+  const send = overlay().querySelector(".crash-overlay__send") as HTMLButtonElement;
+  ok(Boolean(send), "send button exists");
+  await tick();
+  await tick();
+  await tick();
+  ok(send.disabled === true, "send button is disabled when no endpoint is configured");
+  ok((send.textContent ?? "").length > 0 && (send.textContent ?? "") !== "Send test report", "send button carries the disabled notice text");
+  send.click();
+  await tick();
+  await tick();
+  ok(mockCalls.length === 0, "disabled send never reaches ReportMockCrash");
+}
+
+{
+  // Older backend without the tl2262 gate binding: the button stays usable
+  // (fail-open UI); the backend upload gate still holds regardless.
+  clearBindings();
+  (window as unknown as { go?: unknown }).go = {
+    main: {
+      App: {
+        ReportMockCrash: async (kind: string, detail: string) => {
+          mockCalls.push({ kind, detail });
+          return "queued";
+        },
+      },
+    },
+  };
+  fireMockCrashDrill();
+  const send = overlay().querySelector(".crash-overlay__send") as HTMLButtonElement;
+  await tick();
+  await tick();
+  ok(Boolean(send) && send.disabled === false, "send stays enabled when the gate binding is absent (older backend)");
+}
+
 console.log("\nissue skeleton marks the mock");
 
 {

@@ -628,17 +628,18 @@ var English = Messages{
 	UpgradeForkAvailableFmt:    "Fork update available: %s",
 	UpgradeForkDownloadHintFmt: "Download: %s",
 
-	ReportNoPending:           "No pending CLI crash reports.",
-	ReportHeaderFmt:           "CLI crash report %s",
-	ReportCapturedFmt:         "Captured: %s",
-	ReportPreviewOnlyFmt:      "Preview only. Run `reasonix report send %s` to send this report.",
-	ReportSendPrompt:          "Send this sanitized report to crash.reasonix.io?",
-	ReportKept:                "Report kept locally.",
-	ReportDeletedFmt:          "Deleted CLI crash report %s.",
-	ReportSentFmt:             "Sent CLI crash report %s.",
-	ReportConfigFailedFmt:     "cannot load network configuration: %v",
-	ReportUploadFailedFmt:     "report upload failed; the local report was kept: %v",
-	ReportSentDeleteFailedFmt: "report was sent but the local copy could not be deleted: %v",
+	ReportNoPending:            "No pending CLI crash reports.",
+	ReportHeaderFmt:            "CLI crash report %s",
+	ReportCapturedFmt:          "Captured: %s",
+	ReportPreviewOnlyFmt:       "Preview only. Run `reasonix report send %s` to send this report.",
+	ReportEndpointUnconfigured: "No crash-report endpoint is configured, so uploading is disabled; the report is kept locally.",
+	ReportSendPrompt:           "Send this sanitized report to the configured crash-report endpoint?",
+	ReportKept:                 "Report kept locally.",
+	ReportDeletedFmt:           "Deleted CLI crash report %s.",
+	ReportSentFmt:              "Sent CLI crash report %s.",
+	ReportConfigFailedFmt:      "cannot load network configuration: %v",
+	ReportUploadFailedFmt:      "report upload failed; the local report was kept: %v",
+	ReportSentDeleteFailedFmt:  "report was sent but the local copy could not be deleted: %v",
 	ReportUsageBody: `Usage:
   reasonix report                 preview the newest local report and confirm sending
   reasonix report list            list local CLI crash reports
@@ -646,7 +647,7 @@ var English = Messages{
   reasonix report send [ID]       send a reviewed report and delete it after success
   reasonix report delete [ID]     delete a local report without sending`,
 
-	CLITelemetryConsentNotice:           "Reasonix can send anonymous, content-free CLI usage statistics to crash.reasonix.io: a random install ID, version, OS, and fixed quality buckets. It never sends prompts, answers, code, paths, model or tool content, or environment variables. You can disable this later with `reasonix config telemetry off`.",
+	CLITelemetryConsentNotice:           "Reasonix can send anonymous, content-free CLI usage statistics to the configured crash-report endpoint: a random install ID, version, OS, and fixed quality buckets. It never sends prompts, answers, code, paths, model or tool content, or environment variables. You can disable this later with `reasonix config telemetry off`.",
 	CLITelemetryConsentPrompt:           "Allow anonymous CLI usage statistics?",
 	CLITelemetryConsentInvalid:          "Please answer y or n.",
 	CLITelemetryConsentSaveFailedFmt:    "CLI telemetry remains disabled because the preference could not be saved: %v",

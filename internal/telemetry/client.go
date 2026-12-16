@@ -19,7 +19,12 @@ import (
 	"reasonix/internal/netclient"
 )
 
-var endpoint = "https://crash.reasonix.io/v1"
+// tl2262: the usage-statistics ingest URL is derived from the user-configured
+// [telemetry] crash_report_endpoint base (Options.Endpoint → newClient). The
+// hardcoded upstream default (crash.reasonix.io — NXDOMAIN) is gone: with no
+// configured base Start refuses to build a reporter at all, so no path here
+// can fire a doomed DNS round-trip. Test seam: TestMain pins the resolved URL
+// via the client field.
 
 var uploadSignals = map[string]bool{
 	"finish_reason": true, "empty_final": true, "provider_error": true,
@@ -43,12 +48,19 @@ type Client struct {
 	home      string
 	version   string
 	installID string
+	endpoint  string
 	http      *http.Client
 }
 
-func newClient(home, version string, proxy netclient.ProxySpec) (*Client, error) {
+func newClient(home, version string, proxy netclient.ProxySpec, endpointBase string) (*Client, error) {
 	if strings.TrimSpace(home) == "" {
 		return nil, fmt.Errorf("telemetry: empty home")
+	}
+	base := strings.TrimRight(strings.TrimSpace(endpointBase), "/")
+	if base == "" {
+		// tl2262: fail closed — an unconfigured base must never become a
+		// request against a fallback domain.
+		return nil, fmt.Errorf("telemetry: no crash-report endpoint configured")
 	}
 	client, err := netclient.NewHTTPClient(proxy, netclient.TransportOptions{
 		DialTimeout:           500 * time.Millisecond,
@@ -63,7 +75,7 @@ func newClient(home, version string, proxy netclient.ProxySpec) (*Client, error)
 	if err != nil {
 		return nil, err
 	}
-	return &Client{home: home, version: version, installID: id, http: client}, nil
+	return &Client{home: home, version: version, installID: id, endpoint: base + "/v1", http: client}, nil
 }
 
 func installID(home string) (string, error) {
@@ -318,7 +330,7 @@ func (c *Client) post(ctx context.Context, path string, payload any) error {
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+path, bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint+path, bytes.NewReader(b))
 	if err != nil {
 		return err
 	}
