@@ -8,20 +8,20 @@ import (
 
 // tl2265 covers the GET /tabs wire shape for the session-group field: every
 // TabListEntry carries `group` (the desktop sidebar's session-group title,
-// resolved desktop-side from the shared organization roster) and an unfiled
-// topic carries NO group key at all (omitempty contract — "empty" reads as
-// "key absent", never as a phantom empty string, so remote clients can
-// distinguish unfiled from a group literally named ""). The fill logic lives
-// in the desktop bridge; these tests pin the wire half through the real
-// gateway handler with the tl2222 fake bridge.
+// resolved desktop-side from the shared organization roster) and the key is
+// ALWAYS present — an unfiled topic reads as an empty string, never as a
+// missing key (aligned with the manifest ProjectState.Group shape, tl2266:
+// remote clients branch on a constant key). The fill logic lives in the
+// desktop bridge; these tests pin the wire half through the real gateway
+// handler with the tl2222 fake bridge.
 
 // TestTabsListCarriesGroupFieldTL2265 (验收矩阵 A1/A2): the wire row for a
 // grouped topic has a `group` key with the group title; the row for an
-// unfiled topic has no `group` key. Raw-JSON assertions, not struct
-// round-trips: the contract is the bytes on the wire. If the struct field or
-// its json tag is dropped, the grouped row loses the key and this goes red;
-// if omitempty is dropped, the unfiled row grows a phantom `"group":""` and
-// this goes red too.
+// unfiled topic carries the SAME key as an empty string. Raw-JSON
+// assertions, not struct round-trips: the contract is the bytes on the wire.
+// If the struct field or its json tag is dropped, the key vanishes and this
+// goes red; if omitempty sneaks back in, the unfiled row loses its constant
+// key and this goes red too.
 func TestTabsListCarriesGroupFieldTL2265(t *testing.T) {
 	bridge := &fakeTabBridgeTL2222{list: []TabListEntry{{
 		TabID: "tab-grouped", TopicID: "topic-1",
@@ -45,9 +45,11 @@ func TestTabsListCarriesGroupFieldTL2265(t *testing.T) {
 	if got, ok := rows[0]["group"]; !ok || got != "1.常用" {
 		t.Fatalf("grouped row group = (%v, %v), want key present with \"1.常用\"", got, ok)
 	}
-	// A2: unfiled row has NO group key (omitempty), every other field intact.
-	if _, present := rows[1]["group"]; present {
-		t.Fatalf("unfiled row carried a group key: %v — omitempty contract broken", rows[1])
+	// A2: unfiled row carries the key as an EMPTY STRING (key-always-present
+	// contract, ProjectState.Group alignment) — other fields intact.
+	got, present := rows[1]["group"]
+	if !present || got != "" {
+		t.Fatalf("unfiled row group = (%v, %v), want key present with empty string", got, present)
 	}
 	if rows[1]["tabId"] != "tab-unfiled" || rows[1]["topicId"] != "topic-2" {
 		t.Fatalf("unfiled row lost its identity fields: %v", rows[1])

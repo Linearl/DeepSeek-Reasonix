@@ -321,8 +321,8 @@ func (a *App) gatewayTabEntryWithGroups(tabID string, groupByTopic map[string]st
 	}
 	// tl2265: the session-group title the desktop sidebar files this topic
 	// under (organization.Group.Title). Absent from the roster = unfiled =
-	// empty (omitempty drops the key on the wire, same shape as serve
-	// /sessions rows).
+	// empty string; the wire key is always present (no omitempty), aligned
+	// with the manifest ProjectState.Group shape (tl2266).
 	group := ""
 	if topicID := strings.TrimSpace(snap.TopicID); topicID != "" {
 		group = groupByTopic[topicID]

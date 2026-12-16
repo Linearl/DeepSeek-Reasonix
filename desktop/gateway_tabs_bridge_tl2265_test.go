@@ -118,8 +118,9 @@ func TestTabsGroupFillTL2265(t *testing.T) {
 
 // TestTabsUnfiledGroupEmptyTL2265 (验收矩阵 B3·破坏即红对偶): a topic the
 // roster does not file — and a tab without any topic — carry an empty Group,
-// and the marshaled wire row carries NO group key (omitempty). A phantom
-// `"group":""` or a mis-sourced fallback title breaks this.
+// and the marshaled wire row keeps the group KEY with an empty-string value
+// (key-always-present, ProjectState.Group alignment). A missing key or a
+// mis-sourced fallback title breaks this.
 func TestTabsUnfiledGroupEmptyTL2265(t *testing.T) {
 	app := newTabsGroupFixtureTL2265(t)
 	got := groupByTabTL2265(t, app)
@@ -138,8 +139,8 @@ func TestTabsUnfiledGroupEmptyTL2265(t *testing.T) {
 	if err := json.Unmarshal(b, &row); err != nil {
 		t.Fatalf("entry wire shape broken: %v (%s)", err, b)
 	}
-	if _, present := row["group"]; present {
-		t.Fatalf("unfiled entry wire row carried a group key: %s — omitempty contract broken", b)
+	if gotKey, present := row["group"]; !present || gotKey != "" {
+		t.Fatalf("unfiled entry wire row group = (%v, %v), want key present with empty string: %s", gotKey, present, b)
 	}
 	// A tab with no topic at all stays unfiled too (the empty-topic guard
 	// keeps a whitespace topicID from becoming a lookup hit on "").

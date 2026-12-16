@@ -57,9 +57,12 @@ type TabListEntry struct {
 	// under (organization.Group.Title), resolved from the tab's TopicID
 	// against the shared organization roster (organization.LoadFileCached —
 	// the same source serve /sessions and the virtual-project /sessions rows
-	// use, so proxy-mode grouping matches direct mode). Empty means unfiled.
-	// (20261216 tl2265: GC proxy-mode session-group tree.)
-	Group string `json:"group,omitempty"`
+	// use, so proxy-mode grouping matches direct mode). Empty means unfiled;
+	// the key is ALWAYS present on the wire (no omitempty), aligned with the
+	// manifest ProjectState.Group shape (tl2266): remote clients branch on a
+	// constant key and read the empty string as unfiled. (20261216 tl2265:
+	// GC proxy-mode session-group tree.)
+	Group string `json:"group"`
 	// Phase is the desktop session-runtime phase (starting/ready/
 	// lease_blocked/failed/closing).
 	Phase string `json:"phase,omitempty"`
