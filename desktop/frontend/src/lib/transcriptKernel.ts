@@ -142,6 +142,23 @@ const WHEEL_INTENT_WINDOW_MS = 320;
 // expansion above/at the anchor) and re-applying the stale anchor teleports
 // the view back to e.g. the last user message.
 const ANCHOR_DRIFT_MIN_PX = 320;
+// tl 2131 (20261216 wave): how far off the measured floor still counts as
+// "parked at the streaming edge" for the restore-entry bottom-park guard.
+// The reader reaches the floor by their own wheel, then streaming growth
+// drifts the measured gap past BOTTOM_THRESHOLD_PX (20261216 desktop.log:
+// arrival gap=0 at 18:00:01, correction-time gap≈50 by 18:00:09; the chunk
+// deltas in the same log are +49/+50/+78/+90px) — the strict pinned verdict
+// and the writer witnesses (tailFloor/tailDeliveryTop are from a follow era
+// that ended when the reader took over) all read "not at the bottom", and a
+// passive restore then re-applies a stale anchor over their parked position
+// (the -396.5px pull of seq=298). This tolerance bounds that band: above the
+// observed per-chunk drift with headroom, far below a genuine reading
+// standstill (≥ half a viewport) and below ANCHOR_DRIFT_MIN_PX. An absolute
+// constant on purpose: the drift is content growth (text lines), not
+// viewport-relative, so a viewport fraction would vary the band with window
+// size while the phenomenon does not.
+export const TRANSCRIPT_BOTTOM_PARK_TOLERANCE_PX = 96;
+const BOTTOM_PARK_TOLERANCE_PX = TRANSCRIPT_BOTTOM_PARK_TOLERANCE_PX;
 
 /** Task 753: current viewport facts for the anchor-drift guard in
  * correctAnchor. Absent - the correction keeps its pre-753 behavior. */
@@ -888,15 +905,39 @@ export class TranscriptKernel {
         }))
         || (viewport.tailFloor != null
           && Math.abs(viewport.scrollTop - viewport.tailFloor) <= BOTTOM_THRESHOLD_PX));
+    // tl 2131 (20261216 wave): the near-floor parked leg. The 2017 predicate
+    // above needs the reader to be measurably ON the floor (gap<=4) or on a
+    // writer witness — but the 1216 incident reader reached the floor by their
+    // own wheel (no writer delivery to witness), streaming growth then drifted
+    // the gap to ≈50-90px before the next passive restore fired, every leg
+    // read "not at the bottom", and the restore pulled them 396.5px off the
+    // edge to a stale pre-wheel anchor (writer.restore seq=298; seq=299-301
+    // repeat-yanked a parked reader at gap≈80-210 back to one anchor). This
+    // leg is the same sticky-bottom predicate widened by the streaming-drift
+    // tolerance: a reader this close to the floor is parked AT the edge in
+    // reader terms, and an upward pull to a disagreeing anchor is the bounce,
+    // not a correction. Action differs from the pinned leg on purpose: the
+    // pinned reader wants the bottom (re-pin), the near-floor parked reader
+    // wants THEIR position held (refuse the pull, re-anchor to the view they
+    // are actually looking at, zero displacement — the tl2131 阅读态验收
+    // "视口零位移"). The fresh-up-wheel escape and the downward/within-
+    // tolerance exemptions are shared with the pinned leg unchanged.
+    const bottomParkGap = viewport != null && viewport.scrollHeight !== undefined
+      ? viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop
+      : null;
+    const parkedNearFloor = bottomParkGap != null && bottomParkGap <= BOTTOM_PARK_TOLERANCE_PX;
     const wheelIntentFresh = this.wheelScrollUpAt !== null
       && this.clock.now() - this.wheelScrollUpAt <= WHEEL_INTENT_WINDOW_MS;
-    if (
-      stickyBottomPinned
+    const restorePullGuard =
+      viewport != null
       && !wheelIntentFresh
       && active.transaction.kind === "restore"
       && active.anchor.kind === "block"
       && this.intentValue === "reader"
-      && top + active.anchor.offsetPx < viewport.scrollTop - BOTTOM_THRESHOLD_PX
+      && top + active.anchor.offsetPx < viewport.scrollTop - BOTTOM_THRESHOLD_PX;
+    if (
+      stickyBottomPinned
+      && restorePullGuard
     ) {
       this.finish(transaction.id, "cancelled", "at-bottom-guard");
       const prevIntent = this.intentValue;
@@ -929,6 +970,45 @@ export class TranscriptKernel {
       const tailTransaction = this.begin("tail-sync", { kind: "tail" });
       if (!tailTransaction || !this.active || !this.writeAndFinish(this.active, "tail-follow", Number.POSITIVE_INFINITY)) {
         this.scheduleTailSync();
+      }
+      return false;
+    }
+    // tl 2131 near-floor branch: refuse the pull WITHOUT moving the viewport.
+    // The re-anchor mirrors the 753 stale branch's semantics — the block the
+    // reader is actually looking at becomes the anchor — so the next
+    // streaming restore names their real position and converges to a no-op
+    // instead of re-yanking every chunk (the 299→300→301 repeat pattern).
+    // Intent/atBottom stay truthful (reader, not pinned): no flip happened,
+    // only a stale anchor was retired. The flip record carries the outcome id
+    // so the bounce stream can count refusals (非静默); intent fields hold
+    // prev==next for the same reason.
+    if (parkedNearFloor && restorePullGuard) {
+      this.finish(transaction.id, "cancelled", "bottom-park-guard");
+      const parkedAnchor = viewport.visibleBlocks ? blockAnchorOf(viewport) : null;
+      if (parkedAnchor) {
+        this.anchorValue = parkedAnchor;
+        this.anchors.set(this.session, parkedAnchor);
+        this.alignedAnchor = null;
+        this.surfaceRestoreKey = null;
+        this.trace?.recordAtBottomFlip({
+          source: "kernel.bottom-park-guard",
+          generation: this.generationValue,
+          geometry: viewport.scrollHeight !== undefined
+            ? {
+              scrollTop: viewport.scrollTop,
+              scrollHeight: viewport.scrollHeight,
+              clientHeight: viewport.clientHeight,
+            }
+            : null,
+          prevIntent: this.intentValue,
+          nextIntent: this.intentValue,
+          prevAtBottom: this.atBottomValue,
+          nextAtBottom: this.atBottomValue,
+          measuredAtBottom: false,
+          wheelIntentFresh,
+          userGesture: this.userGesture,
+          outcome: "bottom-park-guard",
+        });
       }
       return false;
     }
