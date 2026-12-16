@@ -83,6 +83,9 @@ func (a *Agent) installMaintenanceProjection(in maintenanceInstall) (bool, error
 		}
 		return false, fmt.Errorf("persist %s projection: %w", in.action, err)
 	}
+	// tl2257 写口对账断言（只观测）：prune/truncate/clear 免费重写投影后，
+	// 落盘体必须仍与 canonical 一致（current 为 CAS 窗口快照）。
+	auditProjectionWriteExit(a.sess.path, "maintenance_install", next, current)
 	a.sess.checkpointState = "applied"
 	a.sess.compactionMu.Unlock()
 	// tl1600: same anchor contract as the fold commit (compact_commit.go) — the

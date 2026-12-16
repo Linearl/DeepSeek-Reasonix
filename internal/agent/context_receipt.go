@@ -150,7 +150,8 @@ func (a *Agent) recordContextMaintenanceOutcome(inputHash, trigger, action, stat
 	if status != "failed" {
 		status = "blocked"
 	}
-	_, transcriptVersion := a.sess.conversation.snapshotMessagesVersion()
+	// tl2257: canonical 快照本行原本就取（丢弃 msgs 半边），现复用给写口审计。
+	msgsForAudit, transcriptVersion := a.sess.conversation.snapshotMessagesVersion()
 	promptCacheKey := a.currentPromptCacheKey()
 	a.sess.compactionMu.Lock()
 	state := a.sess.compactionState
@@ -192,6 +193,9 @@ func (a *Agent) recordContextMaintenanceOutcome(inputHash, trigger, action, stat
 		a.sess.compactionMu.Unlock()
 		return
 	}
+	// tl2257 写口对账断言（只观测）：blocked/failed 回执写发布的是活投影
+	// 状态（折叠体可能为空=无可对账，审计自然跳过）。
+	auditProjectionWriteExit(a.sess.path, "receipt_blocked", state, msgsForAudit)
 	a.sess.compaction.failedTurn.Store(a.activeTurnCreatedAt.Load())
 	a.sess.compactionMu.Unlock()
 	a.emitContextMaintenance(state.LastReceipt)
