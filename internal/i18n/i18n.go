@@ -719,18 +719,19 @@ type Messages struct {
 	UpgradeForkDownloadHintFmt string // "Download: %s"
 
 	// `reasonix report` — local CLI crash review and explicit upload
-	ReportNoPending           string
-	ReportHeaderFmt           string
-	ReportCapturedFmt         string
-	ReportPreviewOnlyFmt      string
-	ReportSendPrompt          string
-	ReportKept                string
-	ReportDeletedFmt          string
-	ReportSentFmt             string
-	ReportConfigFailedFmt     string
-	ReportUploadFailedFmt     string
-	ReportSentDeleteFailedFmt string
-	ReportUsageBody           string
+	ReportNoPending            string
+	ReportHeaderFmt            string
+	ReportCapturedFmt          string
+	ReportPreviewOnlyFmt       string
+	ReportEndpointUnconfigured string // tl2262: uploads fail closed without a configured endpoint
+	ReportSendPrompt           string
+	ReportKept                 string
+	ReportDeletedFmt           string
+	ReportSentFmt              string
+	ReportConfigFailedFmt      string
+	ReportUploadFailedFmt      string
+	ReportSentDeleteFailedFmt  string
+	ReportUsageBody            string
 
 	// First eligible interactive CLI telemetry consent.
 	CLITelemetryConsentNotice           string

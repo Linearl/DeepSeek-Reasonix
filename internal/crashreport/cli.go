@@ -36,7 +36,12 @@ const (
 	maxFieldBytes        = 4 << 10
 )
 
-var reportEndpoint = "https://crash.reasonix.io/v1/report"
+// ErrEndpointUnconfigured is returned by Send when no crash-report endpoint is
+// configured (tl2262). The upstream crash.reasonix.io endpoint is NXDOMAIN, so
+// the CLI no longer hardcodes one: callers derive the URL from the
+// [telemetry] crash_report_endpoint base and empty — the default — fails
+// closed with this error while the local report is kept.
+var ErrEndpointUnconfigured = errors.New("no crash-report endpoint configured")
 
 var queueMu sync.Mutex
 
@@ -185,9 +190,16 @@ func Preview(report Report) ([]byte, error) {
 	return bytes.TrimSuffix(out.Bytes(), []byte("\n")), nil
 }
 
-// Send uploads a single user-reviewed report. It does not remove local state;
-// callers remove the report only after a successful response.
-func Send(ctx context.Context, report Report, proxy netclient.ProxySpec) error {
+// Send uploads a single user-reviewed report to the given ingest URL (derived
+// from the configured crash_report_endpoint base by the caller). It does not
+// remove local state; callers remove the report only after a successful
+// response. An empty endpoint fails closed with ErrEndpointUnconfigured
+// before any network activity.
+func Send(ctx context.Context, report Report, proxy netclient.ProxySpec, endpoint string) error {
+	endpoint = strings.TrimRight(strings.TrimSpace(endpoint), "/")
+	if endpoint == "" {
+		return ErrEndpointUnconfigured
+	}
 	client, err := netclient.NewHTTPClient(proxy, netclient.TransportOptions{
 		DialTimeout:           3 * time.Second,
 		TLSHandshakeTimeout:   3 * time.Second,
@@ -197,7 +209,7 @@ func Send(ctx context.Context, report Report, proxy netclient.ProxySpec) error {
 		return err
 	}
 	client.Timeout = 10 * time.Second
-	return sendWithClient(ctx, client, reportEndpoint, report)
+	return sendWithClient(ctx, client, endpoint, report)
 }
 
 func sendWithClient(ctx context.Context, client *http.Client, endpoint string, report Report) error {
