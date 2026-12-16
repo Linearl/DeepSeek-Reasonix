@@ -31,8 +31,8 @@ import (
 func guidanceFrontend(t *testing.T) *UseCapabilityTool {
 	t.Helper()
 	return groupTestFrontend(t, []string{
-		"rename_session", "search_sessions", "get_task_card",
-		"qq", "weixin", "channel_send",
+		"rename", "search_sessions", "get_task_card", // tl2178: 聚合件接位
+		"qq", "weixin", "channel",
 		"mailbox", "decision_pattern_solidify",
 		"session_hub",
 	})
@@ -87,8 +87,8 @@ func TestGuidanceSevenScenarios(t *testing.T) {
 	})
 
 	t.Run("场景4_改对方会话名_尾行到成员inspect全链", func(t *testing.T) {
-		// 应走路径：组卡成员表 rename_session 行 → inspect tool:rename_session
-		// 直达全文。全链逐步断言。
+		// 应走路径：组卡成员表 rename 行 → inspect tool:rename 直达全文
+		// （tl2178：rename 三合一聚合件接位）。全链逐步断言。
 		card := guidanceExecute(t, on, `{"action":"inspect","capability_id":"tool:group/session"}`)
 		var payload struct {
 			Members []struct {
@@ -101,15 +101,15 @@ func TestGuidanceSevenScenarios(t *testing.T) {
 		}
 		found := false
 		for _, m := range payload.Members {
-			if m.ID == "tool:rename_session" {
+			if m.ID == "tool:rename" {
 				found = true
 			}
 		}
 		if !found {
-			t.Fatalf("session card member table must list rename_session:\n%s", card)
+			t.Fatalf("session card member table must list rename:\n%s", card)
 		}
-		member := guidanceExecute(t, on, `{"action":"inspect","capability_id":"tool:rename_session"}`)
-		if !strings.Contains(member, `"tool:rename_session"`) {
+		member := guidanceExecute(t, on, `{"action":"inspect","capability_id":"tool:rename"}`)
+		if !strings.Contains(member, `"tool:rename"`) {
 			t.Fatalf("inspect of the member must return its own entry:\n%s", member)
 		}
 	})

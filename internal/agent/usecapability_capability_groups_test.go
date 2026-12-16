@@ -65,7 +65,8 @@ func listKindGroup(t *testing.T, proxy *UseCapabilityTool) string {
 // of that pointer resolves.)
 func TestScenario4InspectGroupCardListsDeepMembers(t *testing.T) {
 	proxy := newCapabilityGroupsProxy(t, map[string]string{
-		"rename_session":  "Rename a session by exact id. (session group) 组文档：tool:group/session",
+		// tl2178: rename 三合一聚合件接位（rename_session 退出深件目录）。
+		"rename":          "Rename a session. (session group) 组文档：tool:group/session",
 		"search_sessions": "Search sessions by keyword.",
 	})
 	out := listKindGroup(t, proxy)
@@ -76,18 +77,18 @@ func TestScenario4InspectGroupCardListsDeepMembers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("inspect group card: %v", err)
 	}
-	for _, want := range []string{"rename_session", "tool:rename_session", "member_count", "call_example"} {
+	for _, want := range []string{"rename", "tool:rename", "member_count", "call_example"} {
 		if !strings.Contains(card, want) {
 			t.Fatalf("group card missing %q:\n%s", want, card)
 		}
 	}
 	// The single tool stays reachable after the card hop (953 owns the chain
 	// from the card down; the entry is in the catalog fixture above).
-	single, err := proxy.Execute(context.Background(), json.RawMessage(`{"action":"inspect","capability_id":"tool:rename_session"}`))
+	single, err := proxy.Execute(context.Background(), json.RawMessage(`{"action":"inspect","capability_id":"tool:rename"}`))
 	if err != nil {
 		t.Fatalf("inspect single member after card: %v", err)
 	}
-	if !strings.Contains(single, "tool:rename_session") {
+	if !strings.Contains(single, "tool:rename") {
 		t.Fatalf("single-tool inspect lost its id:\n%s", single)
 	}
 }
