@@ -78,6 +78,48 @@ const (
 	BlockReasonParkedSubmit = "parked behind a busy gate; resend to run it"
 )
 
+// DeliveryState (tl2260) is the durable delivery-progress field riding each
+// inbox row: queued → delivered → consumed → settled. It is the persistent
+// application evidence the settle passes used to reconstruct from transcript
+// text matching (the residueMatcher), so reconciliation can settle BY ID —
+// immune to the tl543 granularity mismatch (merged ×N construction vs single
+// settle). Optional and additive: an empty value means a legacy row written
+// before this field existed, and every consumer must fall back to the
+// content-matching path for it (消费侧兼容 — reading supports both shapes).
+//
+//   - queued: created durably, nothing handed to a turn yet (Enqueue stamps it;
+//     the item id itself is the persistent delivery id from birth).
+//   - delivered: admitted into a turn (ClaimItem / steer accept).
+//   - consumed: the durable injection boundary — the steer loader's
+//     MarkSteerConsumed commit, or the turn-done boundary after the transcript
+//     snapshot became durable. A surviving row with consumed was provably
+//     applied; recovery settles it by id with no content matching.
+//   - settled: terminal marker written by the reconcile sweep in the same
+//     commit that removes the row (today settled ⇒ removed; the marker keeps
+//     the state chain complete on the manifest commit's own audit face).
+//
+// SchemaVersion is deliberately NOT bumped: the field is additive and
+// omitempty, so an older binary in an update-restart window reads the newer
+// manifest unchanged (unknown JSON fields ignored) — bumping would force the
+// readonly pause on exactly the restart faces this field exists to heal.
+type DeliveryState string
+
+const (
+	DeliveryQueued    DeliveryState = "queued"
+	DeliveryDelivered DeliveryState = "delivered"
+	DeliveryConsumed  DeliveryState = "consumed"
+	DeliverySettled   DeliveryState = "settled"
+)
+
+func validDeliveryState(state DeliveryState) bool {
+	switch state {
+	case DeliveryQueued, DeliveryDelivered, DeliveryConsumed, DeliverySettled:
+		return true
+	default:
+		return false
+	}
+}
+
 // Disposition reports how an admission attempt settled.
 type Disposition string
 
@@ -140,6 +182,10 @@ type InboxItemMeta struct {
 	// one by a merge (task 309 × 221): consuming the merged body receipts
 	// every folded sender, not just the first mail.
 	FoldedReceipts []ReceiptRef `json:"foldedReceipts,omitempty"`
+	// Delivery (tl2260) is the durable delivery-progress stamp — see the
+	// DeliveryState doc. Empty = legacy row; consumers fall back to the
+	// residueMatcher text path (both shapes readable on purpose).
+	Delivery DeliveryState `json:"deliveryState,omitempty"`
 }
 
 // ReceiptRef is one original mail folded into a surviving item by a merge.
