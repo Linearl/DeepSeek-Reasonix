@@ -19,9 +19,12 @@
 // ⑤ base_override (config key serve_connect_base_override) switches the QR:
 //    non-empty → <base>?token=<token> even with no lan_hosts; empty → the
 //    verbatim tl1536 lan URL (fallback default);
-// ⑥ the custom base is an explicit <details> expand item inside the existing
-//    QR block; typing a base and saving persists through the bridge and
-//    re-encodes the QR (trimmed, scheme-defaulted https://).
+// ⑥ [tl2205 update] the custom base entry moved from a <details> expand item
+//    into the unified ServeAddressPicker (dropdown + gear-managed book). The
+//    QR-value contract here is unchanged: the override still flows through
+//    SetServePoolConnectBase, still trimmed/scheme-defaulted, and the builtin
+//    hosts STAY listed in custom mode (append-not-replace). The full
+//    add/edit/remove/migration matrix lives in tl2205-serve-addr-picker.test.tsx.
 
 import { JSDOM } from "jsdom";
 import { readFileSync } from "node:fs";
@@ -101,7 +104,9 @@ ok(
   "bridge carries SetServePoolConnectBase and the mock status keeps base_override (preview parity)",
 );
 for (const [name, src] of [["zh", zhSource], ["en", enSource], ["zh-TW", zhTWSource]] as const) {
-  ok(src.includes('"localserver.qrCustomToggle"') && src.includes('"localserver.qrCustomHint"'), `${name} keeps the tl1539 qrCustom locale keys`);
+  // tl2205: the qrCustom keys retired with the <details> entry; the qrAddr
+  // keys carry the unified picker's copy. Parity is asserted for both shapes.
+  ok(src.includes('"localserver.qrAddrManage"') && src.includes('"localserver.qrAddrHint"') && src.includes('"localserver.qrCustomToggle"') === false, `${name} keeps the tl2205 qrAddr locale keys (qrCustom retired)`);
 }
 
 // ── render-level pins (① and ③) ──
@@ -221,18 +226,12 @@ ok(
 );
 ok(qrCodeText().includes("token="), "auth parameter rides inside the URL (?token=)");
 
-// Multi-NIC switch: picking the second host re-encodes the URL.
-const select = qrBlock()?.querySelector("select");
-ok(select !== null, "multi-NIC shows a host picker");
-await act(async () => {
-  select!.value = "1";
-  select!.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
-  await Promise.resolve();
-});
-ok(
-  qrCodeText() === "http://100.100.2.3:18789?token=tl1536-test-token",
-  `picking another host re-encodes the QR URL (got "${qrCodeText()}")`,
-);
+// tl2205: the bare <select> became the unified ServeAddressPicker button
+// (visible even for a single host now). The switch interaction itself is
+// pinned in tl2205-serve-addr-picker.test.tsx; here we pin the surface
+// contract: the old select is gone, the picker button is present.
+ok(qrBlock()?.querySelector("select") === null, "the bare <select> host picker is retired (tl2205)");
+ok(qrBlock()?.querySelector('[data-testid="serve-addr-picker"]') !== null, "the unified address picker button renders inside the QR block");
 
 // ③ visibility: gateway off → no QR entry at all.
 await renderWithStatus({ enabled: false, running: false, bind: "", addr: "", port: 18789, token: "tl1536-test-token", listen: "0.0.0.0:18789", lan_hosts: ["192.168.1.5"] });
@@ -244,69 +243,41 @@ ok(qrBlock() === null, "no reachable hosts: no QR block renders (nothing scannab
 
 // ── tl1539: base_override switches the QR's Base source ──
 
-// Default view keeps an explicit expand item (the custom-base entry), while
-// the QR itself stays the verbatim tl1536 lan URL.
+// Default view keeps the unified picker (gear-managed custom book lives in
+// ServeAddressPicker since tl2205), while the QR itself stays the verbatim
+// tl1536 lan URL.
 await renderWithStatus({ enabled: true, running: true, bind: "0.0.0.0:18789", addr: "0.0.0.0:18789", port: 18789, token: "tl1536-test-token", listen: "0.0.0.0:18789", lan_hosts: ["192.168.1.5"], base_override: "" });
-ok(qrBlock()?.querySelector("details") !== null, "custom base is an explicit expand item inside the existing QR block (default lan URL untouched)");
+ok(qrBlock()?.querySelector('[data-testid="serve-addr-picker"]') !== null && qrBlock()?.querySelector('[data-testid="serve-addr-manage"]') !== null, "unified picker + gear manage both present inside the existing QR block (default lan URL untouched)");
 ok(qrCodeText() === "http://192.168.1.5:18789?token=tl1536-test-token", `empty base_override keeps the verbatim lan URL (got "${qrCodeText()}")`);
 
-// ⑤ custom mode: a non-empty base_override wins over lan hosts, even with
-// several of them present (picker hidden — the base source is the override).
+// ⑤ custom mode: a non-empty base_override wins for the QR's Base source, and
+// since tl2205 the builtin hosts STAY listed (append-not-replace) - the old
+// UI swapped the picker out entirely, which is the defect tl2205 fixes.
 await renderWithStatus({ enabled: true, running: true, bind: "0.0.0.0:18789", addr: "0.0.0.0:18789", port: 18789, token: "tl1536-test-token", listen: "0.0.0.0:18789", lan_hosts: ["192.168.1.5", "100.100.2.3"], base_override: "https://tl1539-tunnel.example.com" });
 ok(
   qrCodeText() === "https://tl1539-tunnel.example.com?token=tl1536-test-token",
-  `base_override set: QR encodes <base>?token=<token>, lan hosts ignored (got "${qrCodeText()}")`,
+  `base_override set: QR encodes <base>?token=<token> (got "${qrCodeText()}")`,
 );
-ok(qrBlock()?.querySelector("select") === null, "custom mode hides the lan host picker");
+ok(qrBlock()?.querySelector('[data-testid="serve-addr-picker"]') !== null, "custom mode keeps the unified picker visible (builtin hosts stay reachable - tl2205 append-not-replace)");
 
 // ⑤ tunnel-only visibility: no lan_hosts at all, the custom base still
 // renders a scannable QR (the whole point of a tunnel address).
 await renderWithStatus({ enabled: true, running: true, bind: "0.0.0.0:18789", addr: "0.0.0.0:18789", port: 18789, token: "tl1536-test-token", listen: "0.0.0.0:18789", lan_hosts: [], base_override: "https://tl1539-tunnel.example.com" });
 ok(qrBlock() !== null && qrSvg() !== null, "custom mode renders the QR even with no lan hosts (tunnel-only setup)");
 
-// ⑥ save flow: expand → type a padded base → save → bridge receives the
-// trimmed value and the QR re-encodes from the refreshed override.
-let savedBase: string | null = null;
-const appMock = window.go!.main.App as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
-appMock.SetServePoolConnectBase = async (b: unknown) => { savedBase = String(b); };
-const liveStatus: Record<string, unknown> = {
-  enabled: true, running: true, bind: "0.0.0.0:18789", addr: "0.0.0.0:18789", port: 18789,
-  token: "tl1536-test-token", listen: "0.0.0.0:18789", lan_hosts: ["192.168.1.5"],
-  get base_override() { return savedBase ?? ""; },
-};
-await renderWithStatus(liveStatus);
-const details = qrBlock()?.querySelector("details");
-ok(details !== null, "expand item present before any override is configured");
-if (details) {
-  (details as unknown as { open?: boolean }).open = true;
-  const input = details.querySelector("input");
-  const saveBtn = details.querySelector("button");
-  ok(input !== null && saveBtn !== null, "expanded item exposes the base input and save button");
-  if (input && saveBtn) {
-    const setValue = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value")?.set;
-    await act(async () => {
-      setValue?.call(input, "  https://typed.example.com  ");
-      input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-      await Promise.resolve();
-    });
-    await act(async () => {
-      saveBtn.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
-      for (let i = 0; i < 8; i++) {
-        await Promise.resolve();
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-    });
-    ok(savedBase === "https://typed.example.com", `save persists the trimmed base through the bridge (got "${savedBase}")`);
-    ok(
-      qrCodeText() === "https://typed.example.com?token=tl1536-test-token",
-      `QR re-encodes from the refreshed override (got "${qrCodeText()}")`,
-    );
-  }
-}
+// ⑥ [tl2205] the trimmed-save flow moved into ServeAddressPicker's manage
+// panel (add normalizes trim + scheme default before persisting) and is
+// pinned in tl2205-serve-addr-picker.test.tsx. Here we keep the backend
+// channel contract: whatever value the override channel carries reaches the
+// QR verbatim after a refresh.
+await renderWithStatus({ enabled: true, running: true, bind: "0.0.0.0:18789", addr: "0.0.0.0:18789", port: 18789, token: "tl1536-test-token", listen: "0.0.0.0:18789", lan_hosts: ["192.168.1.5"], base_override: "https://typed.example.com" });
+ok(
+  qrCodeText() === "https://typed.example.com?token=tl1536-test-token",
+  `override channel value reaches the QR verbatim (got "${qrCodeText()}")`,
+);
 
 // ⑤ fallback: clearing the override returns to the verbatim lan URL.
-savedBase = "";
-await renderWithStatus(liveStatus);
+await renderWithStatus({ enabled: true, running: true, bind: "0.0.0.0:18789", addr: "0.0.0.0:18789", port: 18789, token: "tl1536-test-token", listen: "0.0.0.0:18789", lan_hosts: ["192.168.1.5"], base_override: "" });
 ok(
   qrCodeText() === "http://192.168.1.5:18789?token=tl1536-test-token",
   `cleared override falls back to the verbatim tl1536 lan URL (got "${qrCodeText()}")`,
