@@ -33,7 +33,8 @@
   "family_caps": {
     "desktop-slow": 6,
     "control-legacy": 1,
-    "provider-connection-reuse": 0
+    "provider-connection-reuse": 0,
+    "updater-restart-marker": 1
   },
   "entries": [
     {
@@ -91,6 +92,14 @@
       "reason": "主线同红实证（tl1607 回板 2026-11-15）。tl1879 包归属修正 2026-11-30：实际在 internal/control（包124巡检 grep 实证），原值精确匹配永不命中=防线空挂。",
       "registered": "2026-11-15",
       "source": "to-main tl1607 DONE 块"
+    },
+    {
+      "family": "updater-restart-marker",
+      "package": "reasonix/desktop",
+      "test": "TestUpdateRestartExitArmedAtEveryMarkerSite",
+      "reason": "静态结构断言预存红：updater_app.go:477 写 update-restart marker 未在 8 行窗口内 arm updateRestartExit（更新重启绕过 exit 拦截的风险位）；tl2191 滚合门禁发现，基线 2eea1fe13b 单跑复核实锤非本件引入——修复件 tl2295 已立项，修毕 RECOVERED 退役",
+      "registered": "2026-12-17",
+      "source": "tl2191 滚合门禁申报 → tl2295"
     }
   ],
   "archived_entries": [
