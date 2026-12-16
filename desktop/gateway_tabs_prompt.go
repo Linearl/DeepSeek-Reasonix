@@ -230,8 +230,12 @@ func (a *App) resolveTabPassThrough(d tabPassThroughDecision) servepool.TabBridg
 		"requestId": d.requestID,
 	}
 	if d.action != "answer" {
+		decision := "approved"
+		if d.action == "deny" {
+			decision = "denied"
+		}
 		body["status"] = "decided"
-		body["decision"] = d.action + "d" // approved / denied
+		body["decision"] = decision
 	}
 	a.gatewayDecisionIdem().record(d.tabID, d.requestID, d.action, body)
 
@@ -380,9 +384,10 @@ func idempotencyKeyFor(tabID, requestID string) string {
 }
 
 // replay looks up a prior decision for (tab, requestId). Same action →
-// (true, nil) meaning "replay the recorded body with the idempotent marker";
-// different action → (true, conflict) meaning "this requestId is spent on
-// another action"; miss → (false, nil).
+// (true, 200 replay) — the recorded body re-served with the idempotent
+// marker; different action → (true, 409 conflict) — this requestId is spent
+// on another action; miss → (false, nil). Non-nil verdict means the caller
+// MUST return it without executing the decision again.
 func (c *gatewayDecisionIdem) replay(tabID, requestID, action string) (bool, *servepool.TabBridgeResponse) {
 	c.mu.Lock()
 	entry, ok := c.entries[idempotencyKeyFor(tabID, requestID)]
@@ -400,7 +405,7 @@ func (c *gatewayDecisionIdem) replay(tabID, requestID, action string) (bool, *se
 		body[k] = v
 	}
 	body["idempotent"] = true
-	return true, nil
+	return true, &servepool.TabBridgeResponse{Payload: body}
 }
 
 // record stores one decided action's success body (200 semantics) for later

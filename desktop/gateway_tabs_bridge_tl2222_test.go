@@ -323,12 +323,21 @@ func TestRemoteCloseClosesIdleRemoteTabTL2222(t *testing.T) {
 
 // TestUnknownActionTL2222: the skeleton answers 404 unknown_action for an
 // unregistered action — and ONLY the registry needs a new entry when the
-// next action (approve/answer/plan-confirm) lands.
+// next action lands. approve/deny/answer registered in tl2222p3; plan-confirm
+// stays the unregistered example.
 func TestUnknownActionTL2222(t *testing.T) {
 	app, tab := newTabsBridgeFixtureTL2222(t)
-	resp := app.gatewayTabAction(tab.ID, "approve", "", nil)
+	resp := app.gatewayTabAction(tab.ID, "plan-confirm", "", nil)
 	if resp.Status != http.StatusNotFound || resp.Code != "unknown_action" {
 		t.Fatalf("unknown action = %+v, want 404 unknown_action", resp)
+	}
+	// The stage-3 entries are registered (tl2222p3): they must route past the
+	// unknown_action guard (their own fail-closed family answers from here).
+	for _, action := range []string{"approve", "deny", "answer"} {
+		r := app.gatewayTabAction(tab.ID, action, "", []byte(`{}`))
+		if r.Code == "unknown_action" {
+			t.Fatalf("action %q answered unknown_action — registry entry missing", action)
+		}
 	}
 }
 
