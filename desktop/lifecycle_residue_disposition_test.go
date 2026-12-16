@@ -4,57 +4,50 @@ package main
 // changed report behavior after task 1018, so the file went away with it —
 // but three pieces of NON-gate coverage lived there and are kept here,
 // rewritten without the removed runtime knob:
-//  1. the scan-level disposition counts (benign read-and-clear, abnormal
-//     reported — task 1018-fix2),
+//  1. the scan-level disposition counts (tl2259: registration-planned exits
+//     are read-and-clear, unregistered deaths all report — the phase-shape
+//     guesses are retired with the single planned-exit registry),
 //  2. the legacy v1 observation path staying report-always,
 //  3. the task-1027 wedge-point metrics bucket.
-// The 847 structural fixes (restart-marker vouch + startup sweep) keep their
-// own regression files untouched.
+// The 847 structural fixes keep their regression coverage in
+// lifecycle_false_crash_regression_test.go, rewritten onto the registry.
 
 import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"reasonix/desktop/internal/desktop/appstats"
 	"reasonix/internal/config"
+	"reasonix/internal/plannedexit"
 	"reasonix/internal/repair"
 )
 
-// Task 1018 (read-and-clear) + 1018-fix2 (abnormal phases keep reporting):
-// one scan over four residue phases yields exactly two pending reports —
-// the two benign phases (clean shutdown already underway) are cleared, the
-// two abnormal phases (wedged + unknown) each write one, since they have no
-// other crash sink (go.fatal / recoverToPending need a live process).
-func TestLifecycleResidueBenignClearedAbnormalReported(t *testing.T) {
+// tl2259 acceptance: one scan over five residue shapes yields exactly four
+// pending reports — the four UNREGISTERED deaths (any phase: shutting_down,
+// healthy, wedged, unknown) are crash evidence (无登记强杀必报崩溃), while the
+// one registered planned exit is read-and-clear.
+func TestLifecycleResiduePlannedClearedUnregisteredReported(t *testing.T) {
 	runScan := func(t *testing.T) int {
 		t.Helper()
 		removeAllPendingCrashes()
+		plantRegistrationAt(t, time.Now().Add(-time.Minute), 4242, plannedexit.ReasonQuit)
 		app := NewApp()
 		app.lifecycle.previousRuns = []desktopLifecycleObservation{
-			{Phase: "shutting_down", Version: "v1", Channel: "stable"},
-			{Phase: "healthy", Version: "v1", Channel: "stable"},
-			{Phase: "wedged", Version: "v1", Channel: "stable"},
-			{Phase: "something_new", Version: "v1", Channel: "stable"},
+			{Phase: "shutting_down", PID: 4242, Version: "v1", Channel: "stable"},
+			{Phase: "healthy", PID: 4243, Version: "v1", Channel: "stable"},
+			{Phase: "wedged", PID: 4244, Version: "v1", Channel: "stable"},
+			{Phase: "something_new", PID: 4245, Version: "v1", Channel: "stable"},
 		}
 		app.recordPreviousRunDiagnostics()
 		return pendingReportCount(t)
 	}
 
-	if got := runScan(t); got != 2 {
-		t.Fatalf("pending reports = %d, want 2 (benign cleared, wedged + unknown reported — task 1018-fix2)", got)
+	if got := runScan(t); got != 3 {
+		t.Fatalf("pending reports = %d, want 3 (the registered planned exit cleared; the three unregistered deaths reported)", got)
 	}
 	removeAllPendingCrashes()
-
-	// The phase classifier survives as the disposition label for the log and
-	// the startup sweep: benign phases stay benign, wedged/unknown stay
-	// abnormal.
-	if !lifecycleNoiseBenign("shutting_down") || !lifecycleNoiseBenign("healthy") {
-		t.Fatal("benign phases misclassified")
-	}
-	if lifecycleNoiseBenign("wedged") || lifecycleNoiseBenign("starting") || lifecycleNoiseBenign(" wedged ") {
-		t.Fatal("non-benign phases must never classify as benign")
-	}
 }
 
 // The read-and-clear never touches the legacy v1 startup observation path:
@@ -99,5 +92,12 @@ func TestWedgedResidueBumpsWedgePointMetric(t *testing.T) {
 	}
 	if _, ok := pending["desktop_exit_wedge_point"]["healthy"]; ok {
 		t.Fatal("a non-wedged exit must never bump the wedge point signal")
+	}
+	// tl2259: both dispositions are observable — the unregistered wedged death
+	// reports, the unregistered healthy death reports too (a running-phase
+	// kill), and neither is ever a silent drop.
+	pending2 := appstats.ReadCounters(m.Path)
+	if got := pending2["desktop_exit_phase"]["abnormal_phase_reported"]; got != 2 {
+		t.Fatalf("abnormal_phase_reported = %d, want 2 (both unregistered deaths surfaced)", got)
 	}
 }

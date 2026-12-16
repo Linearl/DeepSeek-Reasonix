@@ -13,6 +13,7 @@ import (
 
 	"reasonix/internal/config"
 	"reasonix/internal/installlayout"
+	"reasonix/internal/plannedexit"
 )
 
 // RestartAndUpdate publishes a locally built desktop release as a new version and
@@ -187,6 +188,15 @@ func (a *App) publishStagedVersion(sourceDir, version, callerSession string) (st
 	// record it so the next launch's auto-resume family may fire (a plain
 	// RestartDesktop deliberately writes no marker).
 	writeUpdateRestartMarker("publish", version)
+	// tl2259: the crash judges (launcher watchdog + next boot's residue
+	// disposition) vouch through the single planned-exit registry, not the
+	// resume marker — register at the same commit point. A grace-window
+	// forced quit (tl873/876 family) lands here too: its non-zero exit
+	// vouches by registration, not by exit code. 破坏即红：删掉本行，
+	// TestPublishRestartRegistersPlannedExit 必红。
+	if err := plannedexit.Register(plannedexit.ReasonUpdatePublish, version); err != nil {
+		slog.Warn("restart: register planned update publish exit", "err", err)
+	}
 	// 任务763: same commit point — this process exits as an update restart, so
 	// the shutdown retire-superseded check (running ≠ active is the design
 	// here) defers to the relaunched version instead of WARNing.
@@ -548,6 +558,13 @@ func (a *App) restartActiveVersionExempt(callerSession, markerReason string) (re
 			version = ptr.ActiveVersion
 		}
 		writeUpdateRestartMarker(markerReason, version)
+		// tl2259: same commit point — the restart_update tool's restart action
+		// registers its planned exit (reason restart_active) for the single
+		// crash-judge registry. 破坏即红：删掉本行，
+		// TestRestartActiveRegistersPlannedExit 必红。
+		if err := plannedexit.Register(plannedexit.ReasonRestartActive, markerReason); err != nil {
+			slog.Warn("restart: register planned restart-active exit", "err", err)
+		}
 		// 任务763: an armed marker means an update-family exit — arm the
 		// shutdown retire-superseded exemption the same way (763 注：该检查
 		// 交由重启后的新版本进程执行)。

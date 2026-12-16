@@ -20,6 +20,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"reasonix/internal/config"
+	"reasonix/internal/plannedexit"
 )
 
 const (
@@ -214,48 +215,14 @@ func (j webView2RecoveryJournal) automaticRestartAllowed(now time.Time) (bool, e
 	return true, nil
 }
 
-// webView2RestartVouchWindow bounds how long after the planned relaunch an
-// auto_restart line may still vouch for a webview2_restarting lifecycle
-// record (tl1530). The launcher waits the old PID at most 90s and the
-// successor boots well inside a minute, so a planned handoff lands moments
-// after the line; ten minutes (the update-restart marker's window) leaves
-// slow-disk margin without ever letting a stale failed-relaunch line excuse a
-// later launch's evidence.
-const webView2RestartVouchWindow = 10 * time.Minute
-
-// webView2RestartJournalFreshForLifecycle reports whether the recovery
-// journal proves the dead PID's webview2_restarting record is a PLANNED exit
-// (tl1530, issue #85): the dying process writes the phase mark and the
-// auto_restart line inside one requestRestart call, so a fresh line from
-// that exact PID vouches the residue the same way the update-restart marker
-// vouches an update handoff (task 847's PID self-certification + fresh
-// window). Read-only by design: the journal is append-only history with no
-// consume-once semantics to disturb. Fail-closed everywhere — a missing,
-// unreadable, or pre-tl1530 (PID-less) line never vouches, and the residue
-// keeps reporting.
-func webView2RestartJournalFreshForLifecycle(deadPID int) bool {
-	if deadPID <= 0 {
-		return false
-	}
-	records, err := newWebView2RecoveryJournal().records()
-	if err != nil {
-		return false
-	}
-	windowStart := time.Now().Add(-webView2RestartVouchWindow)
-	for _, record := range records {
-		if record.Stage != "auto_restart" || record.PID != deadPID {
-			continue
-		}
-		at, err := time.Parse(time.RFC3339Nano, record.At)
-		if err != nil {
-			continue
-		}
-		if at.After(windowStart) {
-			return true
-		}
-	}
-	return false
-}
+// The tl1530 crash-disposition vouch (webView2RestartJournalFreshForLifecycle
+// + webView2RestartVouchWindow) moved to the single planned-exit registry
+// (tl2259): requestRestart registers plannedexit.ReasonWebview2Restart before
+// quitting, the disposition consumes it, and the rollback below (relaunch
+// failure → Unregister) replaces the old phase gate — a process whose
+// relaunch failed stays ALIVE, so its leftover registration must not excuse
+// its own later real death within the TTL. The journal itself remains the
+// restart-guard / guidance history (automaticRestartAllowed, pendingGuidance).
 
 func (j webView2RecoveryJournal) pendingGuidance(now time.Time) (bool, error) {
 	records, err := j.records()
@@ -386,7 +353,17 @@ func (c *webView2RecoveryCoordinator) requestRestart(reason string) {
 		if err := c.journal.append("auto_restart", reason); err != nil {
 			slog.Warn("desktop: append WebView2 restart journal", "err", err)
 		}
+		// tl2259: register the planned exit right before quitting. If the
+		// relaunch fails the process LIVES ON — roll the registration back, or
+		// the leftover entry would excuse this process's own later real death
+		// within the registry TTL (the old tl1530 phase gate did this job).
+		if err := plannedexit.Register(plannedexit.ReasonWebview2Restart, reason); err != nil {
+			slog.Warn("desktop: register planned webview2 restart", "err", err)
+		}
 		if err := relaunch.RelaunchThroughLauncher(); err != nil {
+			if rollErr := plannedexit.Unregister(plannedexit.ReasonWebview2Restart); rollErr != nil {
+				slog.Warn("desktop: roll back planned webview2 restart registration", "err", rollErr)
+			}
 			_ = c.journal.append("restart_launch_failed", fmt.Sprintf("%s: %v", reason, err))
 			slog.Error("desktop: relaunch after WebView2 failure", "err", err)
 			return

@@ -5,6 +5,7 @@ import (
 	"os"
 	"time"
 
+	"reasonix/internal/plannedexit"
 )
 
 // shutdownWatchdogTimeout bounds teardown so a wedged body() can never keep
@@ -57,6 +58,16 @@ var shutdownExit = os.Exit
 // the shutting_down record behind for the next launch to diagnose — body runs
 // on THIS goroutine so panics keep that original propagation semantics; only
 // a body that silently wedges (locks, slow snapshots) is force-exited.
+//
+// tl2259: a COMPLETED teardown registers the planned exit (reason quit) right
+// before tracker.clean(). The registration covers the clean()/exit race
+// (C-20260920-02): when the record removal loses its sharing-violation race on
+// Windows, the residue vouches as a planned exit instead of being excused by a
+// phase-shape guess (the old task-377 benign list, retired here). The two
+// unregistered paths keep reporting by design: the watchdog's forced exit
+// (wedged — a real abnormal termination, task 1027 evidence) and a teardown
+// panic both happen BEFORE this line, so their residue finds no registration
+// and the next boot diagnoses it — the panic record's stated purpose.
 func completeDesktopShutdown(tracker *desktopLifecycleTracker, body func()) {
 	tracker.stopWriter()
 	tracker.mark("shutting_down")
@@ -95,6 +106,13 @@ func completeDesktopShutdown(tracker *desktopLifecycleTracker, body func()) {
 	// process die" undecidable — the incident log just stopped. Name the
 	// normal completion before the lifecycle record is removed.
 	slog.Info("desktop: shutdown teardown complete", "phase", tracker.phase())
+	// tl2259: registration MUST stay after the watchdog window closes and
+	// before clean() — a wedged body never reaches it (no registration, the
+	// wedged residue keeps reporting), a panic never reaches it either, and
+	// the clean()/exit race residue does (planned exit, no false banner).
+	if err := plannedexit.Register(plannedexit.ReasonQuit, tracker.phase()); err != nil {
+		slog.Warn("desktop: register planned quit exit", "err", err)
+	}
 	tracker.clean()
 }
 

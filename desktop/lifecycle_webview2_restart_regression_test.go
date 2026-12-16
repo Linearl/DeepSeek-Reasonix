@@ -7,49 +7,33 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"reasonix/internal/plannedexit"
 )
 
-// ── tl1530 (issue #85): WebView2 受控重启双 crash 误报回归钉 ─────────────────
+// ── tl1530 (issue #85) → tl2259: WebView2 受控重启双 crash 误报回归钉 ────────
 // 装机实锤：一次 WebView2 browser 崩溃出两条报表——第 1 条 fatal_app_exit
 // （web.runtime.native，真实）+ 第 2 条 abnormal_exit（native.lifecycle，误报）。
-// 误报根因：requestRestart 是计划内退出（markAsync(webview2_restarting) +
-// journal auto_restart 同调用内先后落盘），但启动期 disposition switch 只豁免
+// 误报根因：requestRestart 是计划内退出，但启动期 disposition switch 只豁免
 // update marker 与 shutting_down/healthy，webview2_restarting 落 default 被
 // 写成 abnormal_exit。
 //
-// 修法（A 档）：disposition 新增 webview2_restart 豁免——判据仿
-// updateRestartMarkerFreshForLifecycle（PID 自证 + 新鲜窗口，journal 的
-// auto_restart 行为载体，tl1530 起行内带作者 PID）。替代 sink 恒存在：触发
-// 恢复的 browser crash 报表在 requestRestart 上游必然先落盘
-// （webview2_diagnostics_windows.go 的 process 同步先写报表再做重启决策），
-// 满足 task1018-fix2「删保护前必须有替代」；wedged/unknown 相位不豁免。
+// tl2259 收编：requestRestart 在退出前登记 plannedexit.ReasonWebview2Restart
+// （替代 sink 恒存在的论证不变——触发恢复的 browser crash 报表在 requestRestart
+// 上游必然先落盘）；disposition 消费该登记即豁免。tl1530 的 phase 门（豁免不
+// 外溢到其他相位）由登记的一次性消费等价实现：登记 = 退出前写入，进程死后
+// 不可能有第二条残留，登记花掉即废。relaunch 失败的回滚（Unregister）取代旧
+// phase 门防「进程活着、残留登记豁免其后的真死亡」。
 //
-// C 档顺手：kind=0 实际执行 restart，报表 recovery 恒报 not_applicable 属
-// 语义误导，改为 restart。
+// C 档顺手（保留）：kind=0 实际执行 restart，报表 recovery 恒报 not_applicable
+// 属语义误导，改为 restart。
 
-// plantWebView2RestartJournal writes the journal's auto_restart line with an
-// explicit author PID and timestamp so tests can plant foreign/stale lines;
-// pid 0 models a pre-tl1530 record (the omitempty field was absent).
-func plantWebView2RestartJournal(t *testing.T, pid int, at time.Time) {
+// plantWebView2RestartRegistration plants the planned-exit registration for a
+// simulated WebView2 recovery relaunch (the writer side lives in the exiting
+// process; tests write for it).
+func plantWebView2RestartRegistration(t *testing.T, pid int, at time.Time) {
 	t.Helper()
-	journal := newWebView2RecoveryJournal()
-	record := webView2RecoveryJournalRecord{
-		SchemaVersion: webView2RecoveryJournalSchema,
-		At:            at.UTC().Format(time.RFC3339Nano),
-		Stage:         "auto_restart",
-		Reason:        "browser_process_exited.crashed",
-		PID:           pid,
-	}
-	body, err := json.Marshal(record)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(journal.path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(journal.path, append(body, '\n'), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	plantRegistrationAt(t, at, pid, plannedexit.ReasonWebview2Restart)
 }
 
 // 验收①主钉：计划内 webview2 重启的残留不再产生 abnormal_exit 误报。
@@ -57,7 +41,7 @@ func TestWebView2PlannedRestartResidueNotReported(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	removeAllPendingCrashes()
 	t.Cleanup(removeAllPendingCrashes)
-	plantWebView2RestartJournal(t, 4242, time.Now().Add(-time.Minute))
+	plantWebView2RestartRegistration(t, 4242, time.Now().Add(-time.Minute))
 
 	app := NewApp()
 	app.lifecycle.previousRuns = []desktopLifecycleObservation{
@@ -65,14 +49,14 @@ func TestWebView2PlannedRestartResidueNotReported(t *testing.T) {
 	}
 	app.recordPreviousRunDiagnostics()
 	if got := pendingReportCount(t); got != 0 {
-		t.Fatalf("planned webview2 restart residue wrote %d reports, want 0 (tl1530: a planned exit must not double-report one fault)", got)
+		t.Fatalf("planned webview2 restart residue wrote %d reports, want 0 (tl1530/tl2259: a planned exit must not double-report one fault)", got)
 	}
 }
 
-// 验收①fail-open 反向钉：phase 在场但 journal 证据缺失（journal 追加失败 /
-// pre-tl1530 旧构建写的行没有 PID）时，webview2_restarting 残留照写报告——
-// 豁免只在证据齐时生效，修复不得吞掉证据不足的真崩溃。
-func TestWebView2RestartingResidueWithoutJournalStillReported(t *testing.T) {
+// 验收①fail-open 反向钉：phase 在场但登记缺失（登记写失败 / 旧构建无登记面）
+// 时，webview2_restarting 残留照写报告——豁免只在证据齐时生效，修复不得吞掉
+// 证据不足的真崩溃。
+func TestWebView2RestartingResidueWithoutRegistrationStillReported(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	removeAllPendingCrashes()
 	t.Cleanup(removeAllPendingCrashes)
@@ -83,7 +67,7 @@ func TestWebView2RestartingResidueWithoutJournalStillReported(t *testing.T) {
 	}
 	app.recordPreviousRunDiagnostics()
 	if got := pendingReportCount(t); got != 1 {
-		t.Fatalf("journal-less webview2_restarting residue wrote %d reports, want 1 (fail-closed: no vouch evidence keeps the report)", got)
+		t.Fatalf("registration-less webview2_restarting residue wrote %d reports, want 1 (fail-closed: no vouch evidence keeps the report)", got)
 	}
 }
 
@@ -94,7 +78,7 @@ func TestWebView2PlannedRestartSingleReportEndToEnd(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	removeAllPendingCrashes()
 	t.Cleanup(removeAllPendingCrashes)
-	plantWebView2RestartJournal(t, 4242, time.Now().Add(-time.Minute))
+	plantWebView2RestartRegistration(t, 4242, time.Now().Add(-time.Minute))
 
 	// The issue-#85 first report: the real fatal browser crash, written by the
 	// dying process BEFORE requestRestart marked the phase and quit.
@@ -140,69 +124,32 @@ func TestWebView2PlannedRestartSingleReportEndToEnd(t *testing.T) {
 	}
 }
 
-// 验收②豁免判据钉：PID 自证 / 新鲜窗口 / 无 journal / 前格式无 PID 全部拒绝。
-func TestWebView2RestartJournalVouchCriteria(t *testing.T) {
-	isolateDesktopUserDirs(t)
+// 验收②豁免判据钉（tl2259 收编）：PID 交叉与 TTL 判据由 plannedexit 单元测试
+// 锁死（internal/plannedexit）；desktop 侧只钉映射面——登记命中必须豁免
+// webview2_restarting 残留（TestWebView2PlannedRestartResidueNotReported）且
+// 消费一次即废（TestPlannedExitConsumeVouchesOnceThenSpends）。journal 本体
+// 保留为重启守卫（automaticRestartAllowed）与指引面，不再承载崩溃豁免。
 
-	// Fresh line from the residue's own author vouches.
-	plantWebView2RestartJournal(t, 4242, time.Now().Add(-time.Minute))
-	if !webView2RestartJournalFreshForLifecycle(4242) {
-		t.Fatal("a fresh auto_restart line from the same PID must vouch")
-	}
-	// A line from another process is someone else's restart — never vouches.
-	if webView2RestartJournalFreshForLifecycle(9999) {
-		t.Fatal("a PID mismatch must never vouch")
-	}
-	// Beyond the fresh window the line cannot excuse a later launch's evidence.
-	plantWebView2RestartJournal(t, 4242, time.Now().Add(-webView2RestartVouchWindow-time.Minute))
-	if webView2RestartJournalFreshForLifecycle(4242) {
-		t.Fatal("a stale auto_restart line must never vouch")
-	}
-	// No journal at all (plain launch / first run) — the residue keeps reporting.
-	if err := os.Remove(newWebView2RecoveryJournal().path); err != nil {
-		t.Fatal(err)
-	}
-	if webView2RestartJournalFreshForLifecycle(4242) {
-		t.Fatal("without a journal nothing may vouch")
-	}
-	// A degenerate observation PID can never match, by construction.
-	plantWebView2RestartJournal(t, 4242, time.Now())
-	if webView2RestartJournalFreshForLifecycle(0) {
-		t.Fatal("a non-positive PID must never vouch")
-	}
-	// Pre-tl1530 records carry no PID (pid=0): fail-closed, keep reporting.
-	plantWebView2RestartJournal(t, 0, time.Now())
-	if webView2RestartJournalFreshForLifecycle(4242) {
-		t.Fatal("a PID-less pre-tl1530 line must never vouch")
-	}
-	// The vouch is read-only: the journal is append-only history with no
-	// consume-once semantics to disturb.
-	plantWebView2RestartJournal(t, 4242, time.Now())
-	if !webView2RestartJournalFreshForLifecycle(4242) {
-		t.Fatal("vouch setup lost")
-	}
-	if _, err := os.Stat(newWebView2RecoveryJournal().path); err != nil {
-		t.Fatalf("the vouch must not consume the journal line: %v", err)
-	}
-}
-
-// 验收①反向钉：豁免不外溢——同 PID 的新鲜 journal 也豁免不了 webview2_restarting
-// 以外的相位（wedged/starting 是真异常死亡，无其他 sink，照写报告——
-// task1018-fix2 语义不回退）。
-func TestWebView2VouchDoesNotExcuseOtherPhases(t *testing.T) {
+// 验收①反向钉（tl2259 等价语义）：登记一次性消费——同 PID 的第二条残留不得被
+// 已花掉的登记豁免。tl1530 的 phase 门在登记架构下的等价物：登记只豁免一次
+// （进程死后只可能有一条残留），花掉即废，wedged/starting 照写报告。
+func TestWebView2VouchDoesNotExcuseSecondResidue(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	removeAllPendingCrashes()
 	t.Cleanup(removeAllPendingCrashes)
-	plantWebView2RestartJournal(t, 4242, time.Now().Add(-time.Minute))
+	plantWebView2RestartRegistration(t, 4242, time.Now().Add(-time.Minute))
 
 	app := NewApp()
 	app.lifecycle.previousRuns = []desktopLifecycleObservation{
+		// The planned handoff's own residue: consumed, quieted.
+		{Phase: webview2RestartingPhase, PID: 4242, Version: "v1.38.2", Channel: "stable"},
+		// A second residue of the same PID (synthetic double-record shape):
+		// the spent registration must not excuse it.
 		{Phase: "wedged", PID: 4242, Version: "v1.38.2", Channel: "stable"},
-		{Phase: "starting", PID: 4242, Version: "v1.38.2", Channel: "stable"},
 	}
 	app.recordPreviousRunDiagnostics()
-	if got := pendingReportCount(t); got != 2 {
-		t.Fatalf("non-webview2 phases with a fresh same-PID line wrote %d/2 reports, want 2 (the vouch is phase-gated; wedged/unknown keep their only sink)", got)
+	if got := pendingReportCount(t); got != 1 {
+		t.Fatalf("second residue after a spent registration wrote %d/2 reports, want 1 (一次性消费：登记花掉即废)", got)
 	}
 }
 

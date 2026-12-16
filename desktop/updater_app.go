@@ -18,6 +18,7 @@ import (
 	"reasonix/desktop/internal/update"
 	"reasonix/internal/forkupdate"
 	"reasonix/internal/installlayout"
+	"reasonix/internal/plannedexit"
 	"reasonix/internal/repair"
 )
 
@@ -392,6 +393,12 @@ func (a *App) installDebUpdate(requestID string, meta *updater.CachedUpdate) err
 	// 任务461-P2: the official update channel's relaunch is an update restart —
 	// record it before shutdown so the next launch's auto-resume gate opens.
 	writeUpdateRestartMarker("updater", meta.Version)
+	// tl2259: same commit point — register the planned exit for the single
+	// crash-judge registry (deb channel). 破坏即红：删掉本行，
+	// TestUpdaterRegistersPlannedExit 必红。
+	if err := plannedexit.Register(plannedexit.ReasonUpdater, meta.Version); err != nil {
+		slog.Warn("update: register planned updater exit", "err", err)
+	}
 	// 任务763: same commit point — arm the shutdown retire-superseded
 	// exemption (running ≠ active is the design past the swap).
 	a.updateRestartExit.Store(true)
@@ -468,6 +475,12 @@ func (a *App) installPortableUpdate(requestID string, meta *updater.CachedUpdate
 	// version (helper-driven on Windows/macOS, direct on Linux) — an update
 	// restart. Record it before shutdown so the next launch's resume gate opens.
 	writeUpdateRestartMarker("updater", meta.Version)
+	// tl2259: same commit point — register the planned exit for the single
+	// crash-judge registry (portable channel). 破坏即红：删掉本行，
+	// TestUpdaterRegistersPlannedExit 必红。
+	if err := plannedexit.Register(plannedexit.ReasonUpdater, meta.Version); err != nil {
+		slog.Warn("update: register planned updater exit", "err", err)
+	}
 	// 任务763: same commit point — arm the shutdown retire-superseded
 	// exemption (running ≠ active is the design past the swap).
 	a.updateRestartExit.Store(true)

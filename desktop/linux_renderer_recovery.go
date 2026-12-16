@@ -18,6 +18,7 @@ import (
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"reasonix/internal/config"
+	"reasonix/internal/plannedexit"
 	"reasonix/internal/fileutil"
 )
 
@@ -217,6 +218,13 @@ func (c *linuxWebKitRecoveryCoordinator) requestCompatibilityRestart(source stri
 			linuxDisableCompositingEnv:     "1",
 		})
 		if err == nil {
+			// tl2259: the compatibility restart is a planned exit — register
+			// before the graceful quit so the successor's disposition vouches
+			// instead of reporting. 破坏即红：删掉本行，
+			// TestLinuxRendererRestartRegistersPlannedExit 必红。
+			if regErr := plannedexit.Register(plannedexit.ReasonLinuxRenderer, source); regErr != nil {
+				slog.Warn("desktop: register planned linux renderer restart", "err", regErr)
+			}
 			c.app.ForceQuit.Store(true)
 			wailsruntime.Quit(c.app.ctx)
 			return
