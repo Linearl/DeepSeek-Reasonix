@@ -145,6 +145,8 @@ func (a *Agent) rebindProjectionLineage(st CompactionState, msgs []provider.Mess
 	}
 	a.sess.compactionState.PromptCacheKey = key
 	err := a.persistCompactionStateLocked()
+	// tl2257 写口对账断言（只观测）：lineage 键重写后的 sidecar 重发布出口。
+	auditProjectionWriteExit(a.sess.path, "lineage_rebind", a.sess.compactionState, msgs)
 	a.sess.compactionMu.Unlock()
 	// The overlay is thinking-format specific; the projected history is not.
 	a.sess.clearReasoningReplayStrongProjection()
@@ -910,6 +912,9 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 			if err := a.persistCompactionStateLocked(); err != nil {
 				slog.Warn("agent: persist normalized projection lineage", "err", err)
 			}
+			// tl2257 写口对账断言（只观测）：load 侧 migrate/规范化后的
+			// sidecar 重发布出口（repair/legacy-key/graft-prepend 迁移族）。
+			auditProjectionWriteExit(a.sess.path, "load_normalize", st, msgs)
 			tr.record("sidecar_persist", sessionLoadNow().Sub(persistStart))
 		}
 	} else {

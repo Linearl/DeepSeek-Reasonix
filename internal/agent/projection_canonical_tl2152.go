@@ -200,6 +200,9 @@ func (a *Agent) tryInstallCanonicalSummaryRecovery(reason string) bool {
 	a.sess.compactionState = rec
 	a.sess.checkpointState = "restored"
 	err := a.persistCompactionStateLocked()
+	// tl2257 写口对账断言（只观测）：canonical 摘要链重建后的 sidecar 重发布
+	// 出口（重建已过 projectionValid 防御门，此处为出口侧双保险观测）。
+	auditProjectionWriteExit(a.sess.path, "canonical_recovery", rec, canonical)
 	a.sess.compactionMu.Unlock()
 	if err != nil {
 		// The in-memory state serves the wire either way; the republish

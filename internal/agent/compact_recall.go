@@ -160,7 +160,7 @@ func (a *Agent) recallContext(_ context.Context, req tool.RecallRequest) (tool.R
 			fmt.Errorf("recall: %d tokens exceeds the %d left in this generation's recall budget — ask for fewer positions", cost, left)
 	}
 	state.Recall.SpentTokens += cost
-	a.persistRecallLedger()
+	a.persistRecallLedger(canonical)
 	return tool.RecallResult{
 		Text:       strings.TrimRight(body.String(), "\n"),
 		Recalled:   recalled,
@@ -171,14 +171,20 @@ func (a *Agent) recallContext(_ context.Context, req tool.RecallRequest) (tool.R
 }
 
 // persistRecallLedger writes the spent budget back to the sidecar, so a restart
-// cannot hand the model a fresh allowance for the same generation.
-func (a *Agent) persistRecallLedger() {
+// cannot hand the model a fresh allowance for the same generation. canonical
+// (or its [:covered] region subslice) rides along for the tl2257 write-exit
+// reconciliation audit — the ledger write publishes the live compaction state,
+// so its exit is a projection write path.
+func (a *Agent) persistRecallLedger(canonical []provider.Message) {
 	if err := a.persistCompactionStateLocked(); err != nil {
 		// The in-memory ledger still bounds this session; only the durable copy
 		// is missing, and losing it costs one generation's budget after a
 		// restart, not correctness.
 		slog.Warn("agent: recall budget ledger not persisted", "error", err)
+		return
 	}
+	// tl2257 写口对账断言（只观测）：ledger 写发布的是活投影状态，出口对账。
+	auditProjectionWriteExit(a.sess.path, "recall_ledger", a.sess.compactionState, canonical)
 }
 
 // recallCostTokens prices a recall result on the same census the rest of the
@@ -348,7 +354,7 @@ func (a *Agent) searchRecallLocked(region []provider.Message, query string, req 
 			fmt.Errorf("recall: %d tokens exceeds the %d left in this generation's recall budget — ask for fewer results", cost, left)
 	}
 	a.sess.compactionState.Recall.SpentTokens += cost
-	a.persistRecallLedger()
+	a.persistRecallLedger(region)
 	return tool.RecallResult{
 		Text: text, Hits: hits, Searched: searched,
 		Tokens: cost, BudgetLeft: budget - a.sess.compactionState.Recall.SpentTokens,

@@ -160,6 +160,9 @@ func copyValidContextProjection(originalPath, targetPath string, msgs []provider
 	if err := SaveCompactionState(targetPath, st); err != nil {
 		return false, err
 	}
+	// tl2257 写口对账断言（只观测）：fork/recovery 继承（graft）的 sidecar
+	// 落盘出口（继承本身已过 covered-prefix hash 门，此处为出口侧观测）。
+	auditProjectionWriteExit(targetPath, "projection_graft", st, msgs)
 	slog.Info("agent: context projection inherited from parent session",
 		"writer", SessionWriterID(),
 		"source", originalPath,

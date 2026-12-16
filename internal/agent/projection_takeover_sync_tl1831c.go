@@ -58,6 +58,8 @@ func (a *Agent) onStaleDiskTakeoverCommitted() {
 		// hash-consistent — the next load verifies on the fast path.
 		a.sess.compactionMu.Lock()
 		err := a.persistCompactionStateLocked()
+		// tl2257 写口对账断言（只观测）：takeover 重写后的 sidecar 重发布出口。
+		auditProjectionWriteExit(a.sess.path, "takeover_republish", st, msgs)
 		a.sess.compactionMu.Unlock()
 		if err != nil {
 			slog.Warn("agent: projection sidecar republish after takeover rewrite failed",

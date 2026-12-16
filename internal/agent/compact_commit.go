@@ -115,6 +115,9 @@ func (a *Agent) commitSummaryProjection(commit summaryProjectionCommit) (Compact
 		}
 		return CompactionState{}, fmt.Errorf("persist projection: %w", err)
 	}
+	// tl2257 写口对账断言（只观测）：落盘后折叠体必须仍与 canonical 一致。
+	// current 是 CAS 窗口内的 canonical 快照，即 state 封存的对象。
+	auditProjectionWriteExit(a.sess.path, "fold_commit", state, current)
 	// tl2152: the canonical append rides the SAME compactionMu section,
 	// strictly AFTER the sidecar persist (硬伤① 时序约束). Session.Add has no
 	// error return, so "commit succeeded but the canonical append failed" —

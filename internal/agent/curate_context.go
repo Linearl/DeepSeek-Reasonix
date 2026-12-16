@@ -282,6 +282,9 @@ func (a *Agent) commitCurateProjection(commit curateProjectionCommit) (Compactio
 		}
 		return CompactionState{}, fmt.Errorf("persist projection: %w", err)
 	}
+	// tl2257 写口对账断言（只观测）：curate 只重写视图不动 canonical，
+	// 落盘后折叠体必须仍与 canonical 一致（current 为 CAS 窗口快照）。
+	auditProjectionWriteExit(a.sess.path, "curate_commit", state, current)
 	a.sess.checkpointState = "applied"
 	curatedReceipt := state.LastReceipt
 	a.sess.compactionMu.Unlock()
