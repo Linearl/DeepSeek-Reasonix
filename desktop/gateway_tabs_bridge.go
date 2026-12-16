@@ -270,9 +270,15 @@ func (a *App) gatewayTabList() ([]servepool.TabListEntry, error) {
 	}
 	a.mu.RUnlock()
 	sort.Strings(ids)
+	// tl2265: resolve the shared organization roster once per list call, so
+	// every row carries the session-group title its topic files under — the
+	// same helper the virtual-project /sessions rows use (one roster, one
+	// lookup), which is what keeps the GC proxy-mode group tree identical to
+	// direct mode.
+	groupByTopic := loadSessionGroupTitles()
 	entries := make([]servepool.TabListEntry, 0, len(ids))
 	for _, id := range ids {
-		if entry, ok := a.gatewayTabEntry(id); ok {
+		if entry, ok := a.gatewayTabEntryWithGroups(id, groupByTopic); ok {
 			entries = append(entries, entry)
 		}
 	}
@@ -282,6 +288,13 @@ func (a *App) gatewayTabList() ([]servepool.TabListEntry, error) {
 // gatewayTabEntry snapshots one tab into the wire shape. ok=false when the
 // tab vanished mid-snapshot (close raced the read).
 func (a *App) gatewayTabEntry(tabID string) (servepool.TabListEntry, bool) {
+	return a.gatewayTabEntryWithGroups(tabID, loadSessionGroupTitles())
+}
+
+// gatewayTabEntryWithGroups is gatewayTabEntry with a pre-resolved
+// topicID → session-group-title map (tl2265), so list calls pay for the
+// roster once instead of per tab.
+func (a *App) gatewayTabEntryWithGroups(tabID string, groupByTopic map[string]string) (servepool.TabListEntry, bool) {
 	var entry servepool.TabListEntry
 	a.mu.RLock()
 	tab := a.tabs[tabID]
@@ -306,6 +319,14 @@ func (a *App) gatewayTabEntry(tabID string) (servepool.TabListEntry, bool) {
 	if path := strings.TrimSpace(snap.SessionPath); path != "" {
 		sessionName = strings.TrimSuffix(filepath.Base(path), ".jsonl")
 	}
+	// tl2265: the session-group title the desktop sidebar files this topic
+	// under (organization.Group.Title). Absent from the roster = unfiled =
+	// empty (omitempty drops the key on the wire, same shape as serve
+	// /sessions rows).
+	group := ""
+	if topicID := strings.TrimSpace(snap.TopicID); topicID != "" {
+		group = groupByTopic[topicID]
+	}
 	return servepool.TabListEntry{
 		TabID:              tabID,
 		ProjectID:          a.gatewayProjectIDFor(scope, root),
@@ -317,6 +338,7 @@ func (a *App) gatewayTabEntry(tabID string) (servepool.TabListEntry, bool) {
 		Title:              tab.TopicTitle,
 		DesktopLabel:       tab.TopicTitle,
 		DesktopLabelSource: tab.TopicTitleSource,
+		Group:              group,
 		Phase:              string(phase),
 		Running:            status.Running,
 		PendingPrompt:      status.PendingPrompt,
