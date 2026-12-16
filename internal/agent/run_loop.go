@@ -185,6 +185,12 @@ func (a *Agent) beginRunTurn(ctx context.Context, input string, pinned pinnedRev
 	userMessage := provider.Message{
 		Role: provider.RoleUser, Origin: inputMessageOrigin(ctx), Content: input, RawContent: rawContent,
 		Images: userImages(ctx), Audio: userAudio(ctx), Video: userVideo(ctx), VisionSummary: VisionSummaryFromContext(ctx), CreatedAt: userCreatedAt,
+		// tl2256: the id the admission-time announce already carried (wire
+		// `messageId`). Take-once: goal continuation turns land here with an
+		// empty slot and mint fresh via AddBatch below. AddBatch keeps a preset
+		// id (mintMessageIDs only fills empty), so live announce, ledger replay
+		// and hydrate pages all surface this one identity.
+		ID: TakeTurnUserMessageID(ctx),
 	}
 	a.appendPinnedRevisionAndUser(ctx, pinned, userMessage)
 
