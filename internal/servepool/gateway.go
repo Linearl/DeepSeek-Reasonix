@@ -531,9 +531,10 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 // current session (body {"path"}), GET /history renders the bound (or
 // ?session=) transcript, and — tl2244 session-detail expansion — GET /events
 // streams SSE, GET /status serves the session view, GET /context serves the
-// token gauge, POST /heartbeat answers the no-body 204. All file paths are
-// confined to the source's AllowedDir; unknown routes answer 501 so clients
-// degrade gracefully.
+// token gauge, POST /heartbeat answers the no-body 204. tl2264: POST
+// /inbox/items routes through the same desktop inbox gate a real project's
+// desktop-held session uses. All file paths are confined to the source's
+// AllowedDir; unknown routes answer 501 so clients degrade gracefully.
 func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail string) {
 	src := g.virtualSource(id)
 	if src == nil {
@@ -559,6 +560,11 @@ func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail
 		_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, 1<<20))
 		_ = r.Body.Close()
 		w.WriteHeader(http.StatusNoContent)
+	case r.Method == http.MethodPost && tail == "inbox/items":
+		// tl2264: remote sends into a virtual scope ride the same desktop
+		// inbox gate as a real project's desktop-held session (task 539 /
+		// tl2222 Source stamping) — the GC 联调卡点.
+		g.handleVirtualInbox(w, r, id)
 	case r.Method == http.MethodGet && tail == "sessions":
 		// tl2212: an unregistered source or one that cannot provide data is a
 		// definite error (501/503), not an empty 200 — the old silent-`[]`
@@ -624,9 +630,91 @@ func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail
 		writeJSON(w, payload)
 	default:
 		writeJSONStatus(w, http.StatusNotImplemented, map[string]string{
-			"error": "virtual project supports GET /sessions, POST /resume, GET /history, GET /events, GET /status, GET /context, POST /heartbeat only",
+			"error": "virtual project supports GET /sessions, POST /resume, GET /history, GET /events, GET /status, GET /context, POST /heartbeat, POST /inbox/items only",
 		})
 	}
+}
+
+// handleVirtualInbox answers POST /p/<id>/inbox/items for a virtual project
+// (tl2264): the item routes through the SAME desktop inbox gate a real
+// project's desktop-held session uses (task 539, tl2222 Source stamping) —
+// one delivery semantic, no second chain. The session selector comes from
+// the query or the body, falling back to the virtual foreground (the session
+// bound by POST /resume, virtualCur) exactly as a real selector-less request
+// maps to the serve's foreground; the gate's answer is forwarded verbatim
+// (202 + receipt on the happy path). When the gate declines — no desktop tab
+// holds the session — the virtual form answers an honest coded 409 instead
+// of forwarding: a virtual project has no serve process whose durable inbox
+// could take the item, so a 202 would promise a delivery nothing will ever
+// make.
+func (g *Gateway) handleVirtualInbox(w http.ResponseWriter, r *http.Request, id string) {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, gatewayInboxBodyLimit))
+	_ = r.Body.Close()
+	if err != nil {
+		http.Error(w, "read inbox body: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	var body struct {
+		Session string `json:"session"`
+		Intent  string `json:"intent"`
+	}
+	_ = json.Unmarshal(raw, &body)
+	session := strings.TrimSpace(r.URL.Query().Get("session"))
+	if session == "" {
+		session = strings.TrimSpace(body.Session)
+	}
+	if session == "" {
+		// Selector-less maps to the virtual foreground: the session bound by
+		// POST /resume. Nothing bound = nothing to deliver into.
+		g.virtualMu.Lock()
+		bound := g.virtualCur[id]
+		g.virtualMu.Unlock()
+		if bound == "" {
+			writeJSONStatus(w, http.StatusBadRequest, map[string]string{
+				"error": "no session bound (POST /resume first)",
+				"code":  "no_session_bound",
+			})
+			return
+		}
+		session = strings.TrimSuffix(filepath.Base(bound), ".jsonl")
+	}
+	if g.inboxGate == nil {
+		writeJSONStatus(w, http.StatusNotImplemented, map[string]string{
+			"error": "virtual project has no inbox injector",
+			"code":  "inbox_unavailable",
+		})
+		return
+	}
+	handled, status, contentType, payload := g.inboxGate(InboxGateRequest{
+		ProjectID: id,
+		// VirtualRoot, not Root: Root answers "" for virtuals (its consumers,
+		// incl. the tabs bridge, branch on that), and the gate's session-dir
+		// resolution wants the registered manifest root as its first candidate
+		// exactly like a real project's gate request.
+		ProjectRoot: g.mgr.VirtualRoot(id),
+		SessionName: session,
+		Intent:      body.Intent,
+		Body:        raw,
+		DeviceID:    strings.TrimSpace(r.Header.Get(deviceIDHeader)),
+	})
+	if !handled {
+		// The next step names the remote capability that exists: GC opens
+		// desktop tabs itself (tl2222 POST /tabs/open), so resending after
+		// opening the tab is a real path, not a dead pointer.
+		writeJSONStatus(w, http.StatusConflict, map[string]string{
+			"error": "session not held by the desktop; open it as a desktop tab (POST /tabs/open), then resend",
+			"code":  "session_not_held",
+		})
+		return
+	}
+	if status == 0 {
+		status = http.StatusAccepted
+	}
+	if contentType != "" {
+		w.Header().Set("Content-Type", contentType)
+	}
+	w.WriteHeader(status)
+	_, _ = w.Write(payload)
 }
 
 // virtualSSEKeepalive matches serve's sseKeepaliveInterval: quiet streams must
@@ -780,12 +868,17 @@ func (g *Gateway) gateTakeover(w http.ResponseWriter, r *http.Request, id string
 	return true
 }
 
+// gatewayInboxBodyLimit caps a POST /p/<id>/inbox/items body read at the
+// gateway, for the real-project gate path (gateInbox) and the virtual inline
+// path (handleVirtualInbox) alike — one limit, two consumers.
+const gatewayInboxBodyLimit = 8 << 20
+
 // gateInbox runs the inbox gate for POST /p/<id>/inbox/items. Returns true
 // when the response has already been written by the gate. A request without
 // a session selector (query or body) forwards untouched — the serve inbox is
 // foreground-scoped by design.
 func (g *Gateway) gateInbox(w http.ResponseWriter, r *http.Request, id string) bool {
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8<<20))
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, gatewayInboxBodyLimit))
 	_ = r.Body.Close()
 	if err != nil {
 		http.Error(w, "read inbox body: "+err.Error(), http.StatusBadRequest)

@@ -446,6 +446,19 @@ func (m *Manager) IsVirtual(id string) bool {
 	return ok
 }
 
+// VirtualRoot returns the manifest root of the virtual project id ("" when
+// the id is not virtual — real projects resolve through Root). Kept separate
+// from Root so existing Root consumers keep their exact today behavior:
+// Root returns "" for virtuals and the desktop tabs bridge branches on that
+// (tl2222), while the virtual inbox path (tl2264) needs the registered root
+// so the desktop gate's session-dir resolution gets the same first candidate
+// a real project's gate request carries.
+func (m *Manager) VirtualRoot(id string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.virtuals[id].Root
+}
+
 // Open ensures the project's serve is running and returns its id. It blocks
 // until the serve is ready or the spawn times out.
 //
