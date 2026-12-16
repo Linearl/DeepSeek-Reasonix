@@ -33,6 +33,36 @@ Object.assign(globalThis, {
 });
 Object.defineProperty(globalThis, "navigator", { configurable: true, value: dom.window.navigator });
 
+// ═══ 机制级破坏即红（tl2232 R2 返修判据本体）═══
+// 真实浏览器时序：mousedown 落在选项 li → React 委托监听器内 commit → 列表同步
+// 卸载 → 同一事件到达 Hub 的 document 外点处理器时，目标 li 已 detach，
+// panelRef.contains(detached)=false → 误判「面板外按下」→ 整个 Hub 关闭。
+// jsdom 的 React 离散事件 flush 时机与浏览器不同（act 内/外都复现不出关闭，
+// 实测），故红证直钉判定函数本体：detached 选项必须判为面板域内。
+{
+  const { collabHubTargetInsideDomain } = await import("../components/CollabHubPanel");
+  // detached 选项 li（类在自身，祖先链已断——closest 只能命中自身类）
+  const detachedOption = dom.window.document.createElement("li");
+  detachedOption.className = "collab-inbox-panel__combooption";
+  assert.equal(
+    collabHubTargetInsideDomain(null, detachedOption), true,
+    "R2 破坏即红：detached 选项 li 判为面板域内（修前此处红：误判外点 → 连带关 Hub）",
+  );
+  // detached 列表容器同证（ul 与 li 同批卸载，语义整体豁免）
+  const detachedList = dom.window.document.createElement("ul");
+  detachedList.className = "collab-inbox-panel__combolist";
+  assert.equal(
+    collabHubTargetInsideDomain(null, detachedList), true,
+    "R2 破坏即红：detached 列表容器判为面板域内",
+  );
+  // 对照组：真外点目标不得被豁免（排除表扩大即红的对偶护栏）
+  const outsideDiv = dom.window.document.createElement("div");
+  assert.equal(
+    collabHubTargetInsideDomain(null, outsideDiv), false,
+    "对照组：无语义类名的真外点目标仍判为面板域外",
+  );
+}
+
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { CollabHubPanel, setCollabHubOpen, isCollabHubOpen } = await import("../components/CollabHubPanel");

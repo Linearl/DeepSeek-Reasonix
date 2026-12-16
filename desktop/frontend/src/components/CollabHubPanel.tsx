@@ -81,8 +81,14 @@ export function collabHubTargetInsideDomain(panel: Node | null, target: EventTar
   // portal 到 body（DOM 上在外点语义的"外部"），但语义属划选它的面板：
   // 点工具条复制/朗读按钮若触发外点关闭，hub 连带卸载、选区丢失
   // （tl2097 同款排除先例：菜单语义属面板不计入外部）。
+  // tl2232 R2：信件页 combobox 的 .collab-inbox-panel__combolist / __combooption
+  // 加入排除——列表是面板内 DOM（非 portal），但鼠标点选选项的 mousedown 会在
+  // React 委托监听器内 commit 并同步卸载列表，同一事件到达本处理器时目标 li 已
+  // detach（contains=false）；排除项按类命中 detached 节点自身（closest 匹配
+  // 自身），修前点选必关整个 Hub（用户 20261216 三截图返修件）。键盘路径不产生
+  // document mousedown，不受影响。
   return target instanceof Element
-    && target.closest(".modal-backdrop, .collab-chat-view__ctx, .channel-chat__menu, .transcript-selection-action") != null;
+    && target.closest(".modal-backdrop, .collab-chat-view__ctx, .channel-chat__menu, .transcript-selection-action, .collab-inbox-panel__combolist, .collab-inbox-panel__combooption") != null;
 }
 
 export function CollabHubPanel({ inboxBindings }: { inboxBindings?: CollabInboxBindings } = {}) {
