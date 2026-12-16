@@ -2,12 +2,14 @@ package window
 
 import (
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 
 	"reasonix/internal/config"
 	"reasonix/internal/fileutil"
 	fileencoding "reasonix/internal/fileutil/encoding"
+	"reasonix/internal/plannedexit"
 	"reasonix/internal/proc"
 )
 
@@ -90,6 +92,14 @@ func RestartApplication() error {
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
 		return err
+	}
+	// tl2259: this os.Exit(0) skips defers, so the lifecycle record survives
+	// with a running-phase mark and tracker.clean() never runs. The planned-
+	// exit registration is what keeps the next boot from reporting this
+	// process as a crash (the old code leaned on a phase-shape guess).
+	// 破坏即红：删掉本行，TestZoomRestartRegistersPlannedExit 必红。
+	if err := plannedexit.Register(plannedexit.ReasonZoomRestart, ""); err != nil {
+		slog.Warn("zoom: register planned zoom restart", "err", err)
 	}
 	os.Exit(0)
 	return nil

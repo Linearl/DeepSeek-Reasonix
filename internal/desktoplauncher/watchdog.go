@@ -2,15 +2,13 @@ package desktoplauncher
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"time"
 
-	"reasonix/internal/config"
+	"reasonix/internal/plannedexit"
 	"reasonix/internal/proc"
 )
 
@@ -73,28 +71,16 @@ func superviseDesktop(gen1 *exec.Cmd, installRoot, desktopPath string, args []st
 	})
 }
 
-// superviseMarkerVouches is the launcher-side read of the update-restart
-// marker (task 876). The marker shape mirrors the desktop writer
-// (desktop/update_restart_marker.go) — pid + unix seconds; keep both in
-// lockstep, like the abnormal-exit record pair. Read-only: consume-once is
-// the relaunched desktop's resume gate business, not the launcher's.
-func superviseMarkerVouches(deadPID int) bool {
-	if deadPID <= 0 {
-		return false
-	}
-	path := filepath.Join(config.MemoryUserDir(), "update-restart-marker.json")
-	body, err := os.ReadFile(path)
-	if err != nil {
-		return false
-	}
-	var marker struct {
-		PID int   `json:"pid"`
-		At  int64 `json:"at"`
-	}
-	if json.Unmarshal(body, &marker) != nil || marker.PID <= 0 || marker.PID != deadPID {
-		return false
-	}
-	return time.Now().Unix()-marker.At < 10*60
+// supervisePlannedExitVouches is the launcher-side peek into the single
+// planned-exit registry (tl2259). It replaces the task-876 update-marker
+// peek: every planned exit — not just update restarts — registers before
+// quitting, and this read-only lookup proves the dead PID's exit was planned.
+// Read-only by design: the same registration must still vouch for the residue
+// disposition when the relaunched desktop boots; consume-once is the desktop
+// disposition's business (internal/plannedexit.Consume), not the launcher's.
+func supervisePlannedExitVouches(deadPID int) bool {
+	_, ok := plannedexit.Vouch(deadPID)
+	return ok
 }
 
 // supervise watches generation 1 and, on an abnormal exit, restarts once after
@@ -109,22 +95,22 @@ func supervise(ctx context.Context, gen1 *exec.Cmd, restart func() (*exec.Cmd, e
 		return 0
 	}
 	code := exitCodeOf(gen1)
-	// Task 876 (847 family, exit-code dimension): a forced update restart
-	// (grace window expired → forced quit) can still exit non-zero, and the
-	// pre-876 launcher then recorded it as an abnormal death — the next boot
-	// surfaced a genuine-looking "crash report" for a PLANNED handoff. The
-	// update-restart marker is the exit's own witness: the forced-through
-	// path writes it right before quitting (desktop/update_restart_marker.go,
-	// "publish"), the PID cross-check is the dead process, and the 10-minute
-	// fresh window bounds the vouch exactly like desktop's lifecycle peek.
-	// A marker hit means: do not record death evidence and do not burn the
-	// one restart — the desktop family relaunches itself through its own
-	// launcher handoff, so a watchdog restart here would double-launch.
-	if superviseMarkerVouches(gen1.Process.Pid) {
-		slog.Info("launcher: desktop exited non-zero with a fresh update-restart marker; planned handoff, no death record, no restart",
+	// Task 876 (847 family, exit-code dimension), superseded by tl2259: a
+	// planned exit can leave a non-zero code (a forced update restart, grace
+	// window expired → forced quit), and the pre-876 launcher then recorded it
+	// as an abnormal death — the next boot surfaced a genuine-looking "crash
+	// report" for a PLANNED handoff. The single planned-exit registry is the
+	// exit's own witness: the exiting process registered right before quitting
+	// (internal/plannedexit.Register), the PID cross-check is the dead
+	// process, and the registry TTL bounds the vouch exactly like the desktop
+	// disposition peek. A hit means: do not record death evidence and do not
+	// burn the one restart — the desktop family relaunches itself through its
+	// own launcher handoff, so a watchdog restart here would double-launch.
+	if supervisePlannedExitVouches(gen1.Process.Pid) {
+		slog.Info("launcher: desktop exited non-zero with a fresh planned-exit registration; planned handoff, no death record, no restart",
 			"pid", gen1.Process.Pid, "exit", code)
 		appendDesktopLogLine(fmt.Sprintf(
-			"launcher: planned update-restart exit pid=%d exit=%d (marker vouched); no abnormal-exit record, no watchdog restart",
+			"launcher: planned exit pid=%d exit=%d (planned-exit registry vouched); no abnormal-exit record, no watchdog restart",
 			gen1.Process.Pid, code))
 		return 0
 	}

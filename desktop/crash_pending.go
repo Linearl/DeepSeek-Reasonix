@@ -624,61 +624,17 @@ func newestPendingCrashQueueName(paths []string) string {
 	return newest
 }
 
-// ── task 847: startup sweep for already-judged non-crash residue ────────────
-// 763 复发#2（0911 装机实测）：同一次启动 recordPreviousRunDiagnostics 先把
-// clean-shutdown 误报写进队列（文件名 > 水位），随后的 snapshot 把它当 fresh
-// 面呈——「上次运行遗留的崩溃报告(3)」正是 maxPendingCrashAnalysisReports 的
-// 上限。水位只拦「已面呈过的旧文件」，对本启动新写的误报无能为力。修法：启动
-// 快照前把已判定非崩溃的报告（native.lifecycle + benign 相位，377 定性 not
-// crash evidence）从队列退役：不再面呈、不再上传、不再积压；其余一字节不动。
-//
-// Task 1018 曾扩到全部相位（源头停写 ⇒ 队列皆旧积压）；1018-fix2 恢复了
-// abnormal_phase 的源头写报告（wedged/unknown 无其他崩溃上报通道），而同一次
-// 启动的 snapshot 紧接着跑到这里——若仍按全相位退役，刚写入的异常相位报告会
-// 被当场删掉（死信）。故退役面收回 benign-only：benign 件源头已停写仍算积压；
-// wedged/unknown 件是崩溃证据，留队交水位 + flush。
-
-// benignLifecyclePendingReport reports whether a queued report is the already-
-// judged non-crash family: desktopLifecycleReport output (Source
-// "native.lifecycle") whose exit phase proves a clean shutdown was underway.
-// wedged/unknown phases stay — since task 1018-fix2 they are crash evidence
-// again (the source writes abnormal-phase reports once more).
-func benignLifecyclePendingReport(r crashReport) bool {
-	return r.Source == "native.lifecycle" && lifecycleNoiseBenign(r.ExitPhase)
-}
-
-// sweepBenignLifecyclePendingReports retires the judged-non-crash reports from
-// the queue before the prompt snapshot reads it, returning the survivors.
-// Best-effort both ways: a file that fails to read or parse is left alone (the
-// flush and diagnostics surfaces own it), and a removal failure just keeps the
-// file (it can be retired on a later launch). The retirements are named on the
-// log — a drop that nobody can see is indistinguishable from data loss.
-func sweepBenignLifecyclePendingReports(paths []string) []string {
-	kept := paths[:0]
-	retired := 0
-	for _, path := range paths {
-		body, err := os.ReadFile(path)
-		if err != nil {
-			kept = append(kept, path)
-			continue
-		}
-		var r crashReport
-		if json.Unmarshal(body, &r) != nil || !benignLifecyclePendingReport(r) {
-			kept = append(kept, path)
-			continue
-		}
-		if os.Remove(path) == nil {
-			retired++
-			continue
-		}
-		kept = append(kept, path)
-	}
-	if retired > 0 {
-		slog.Info("desktop: retired already-judged non-crash lifecycle reports from the pending queue",
-			"retired", retired, "source", "native.lifecycle", "phases", "shutting_down/healthy")
-	}
-	return kept
-}
+// ── task 847 sweep, retired by tl2259 ───────────────────────────────────────
+// The sweepBenignLifecyclePendingReports / benignLifecyclePendingReport pair
+// existed because the crash SOURCE used to misjudge planned exits from phase
+// shapes (task 377 benign list) and a same-boot misjudgment would otherwise be
+// re-surfaced by the snapshot below (763 复发#2). tl2259 made the source
+// judgment registration-based: the disposition only writes a lifecycle report
+// for an UNREGISTERED death — crash evidence by definition — so there is no
+// "already-judged non-crash" family left to sweep, and retiring
+// shutting_down/healthy reports would kill the new evidence class (a quit
+// registration lost to a write failure is a real anomaly worth prompting on).
+// The 377-era backlog is two months past its watermark + flush horizon.
 
 // snapshotPendingCrashForAnalysis captures the pending queue into memory.
 // Called from startup BEFORE flushPendingCrash: the flush ships (telemetry on)
@@ -695,16 +651,9 @@ func (a *App) snapshotPendingCrashForAnalysis() {
 	if len(paths) == 0 {
 		return
 	}
-	// Task 847: already-judged non-crash residue (native.lifecycle, benign
-	// phase) retires here — the same boot's recordPreviousRunDiagnostics may
-	// have just written it, so the watermark alone can never keep it off the
-	// prompt (new names always sort above the watermark). Task 1018 kept
-	// benign suppression; task 1018-fix2 restored abnormal-phase writes, which
-	// stay in the queue as crash evidence (see the sweep predicate above).
-	paths = sweepBenignLifecyclePendingReports(paths)
-	if len(paths) == 0 {
-		return
-	}
+	// Task 847's sweep retired with tl2259: every queued native.lifecycle
+	// report is now written only for an unregistered death (crash evidence),
+	// so nothing here may be swept — the watermark below owns the surfacing.
 	fresh := freshPendingCrashPathsForPrompt(paths, loadCrashPromptWatermark())
 	payloads := pendingCrashAnalysisPayloads(fresh, true)
 	a.crashAnalysisMu.Lock()

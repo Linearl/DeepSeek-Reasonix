@@ -35,6 +35,7 @@ import (
 	"reasonix/internal/config"
 	"reasonix/internal/homemigrate"
 	"reasonix/internal/iostate"
+	"reasonix/internal/plannedexit"
 	_ "reasonix/internal/provider/anthropic"
 	_ "reasonix/internal/provider/openai"
 	_ "reasonix/internal/provider/responses"
@@ -155,6 +156,13 @@ func main() {
 	// （exit 3）——此刻 home 树可能正处于 copy 中途，带病启动会读写两份 home。
 	if homemigrate.MigrationInProgress() {
 		fmt.Fprintln(os.Stderr, "reasonix-desktop: a home migration is in progress; refusing to start a second instance (task 846)")
+		// tl2259: exit 3 is a PLANNED refusal, not a crash. Without the
+		// registration the launcher watchdog would record death evidence and
+		// burn its one restart on a process that will refuse again, and the
+		// next boot would surface a crash report for it.
+		if err := plannedexit.Register(plannedexit.ReasonMigrationRefused, ""); err != nil {
+			println("reasonix-desktop: register planned migration refusal:", err.Error())
+		}
 		os.Exit(3)
 	}
 	if status, detail := config.ApplyHomePointerEnv(); status != config.HomePointerStatusNone {
@@ -180,6 +188,11 @@ func main() {
 	// Detached macOS self-update child: wait for the old PID, hold the shared
 	// repair mutation lock, then swap the .app bundle. Must run before Wails.
 	if handled, exitCode := updater.MaybeRunMacUpdateHandoff(os.Args[1:]); handled {
+		// tl2259: the detached self-update child's exit is planned work, not a
+		// crash — register before exiting (any exit code).
+		if err := plannedexit.Register(plannedexit.ReasonMacUpdateHandoff, strconv.Itoa(exitCode)); err != nil {
+			println("reasonix-desktop: register planned mac update handoff:", err.Error())
+		}
 		os.Exit(exitCode)
 	}
 	capturePreviousFatalCrash()

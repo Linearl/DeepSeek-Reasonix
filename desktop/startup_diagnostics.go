@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"reasonix/desktop/internal/desktop/appstats"
+	"reasonix/internal/plannedexit"
 	"reasonix/internal/repair"
 )
 
@@ -22,89 +23,62 @@ func (a *App) recordPreviousRunDiagnostics() {
 			m.Persist()
 		}
 	}
-	// Task 377 introduced the crash-report noise triage for phases that prove a
-	// clean shutdown was already underway — the clean()/exit race C-20260920-02
-	// documented, not crash evidence. The task-377 opt-in gate shipped default
-	// off and later stopped changing report behavior entirely (task 1018 made
-	// benign-phase read-and-clear unconditional); tl2054 retired the gate
-	// wholesale. Suppression stays observable: the summary line below counts
-	// every disposition, never a silent drop.
-	// Task 847 (763 复发#2, 20261011 装机实测): an update restart is a PLANNED
-	// exit — the exiting process wrote the update-restart marker right before
-	// quitting, so a residue in a clean-shutdown phase from that same PID is
-	// the marker-writer's clean()/exit race, not a crash. The marker vouches
-	// for exactly that record (fresh window + PID match) with no config
-	// dependency: the original proof ran on gate-off installs, and the tl2054
-	// gate retirement leaves the vouch byte-for-byte unchanged — no install
-	// may re-surface the 0911 false "上次运行崩溃" banner on every update
-	// restart.
+	// tl2259 (P2, 计划内退出登记表): the disposition switch below collapsed to
+	// ONE question — "did the dead PID register a planned exit?" — replacing
+	// the three scattered vouches this loop used to consult:
+	//   - updateRestartMarkerFreshForLifecycle (task 847/873, marker peek),
+	//   - webView2RestartingResidueVouched (tl1530, journal line + phase gate),
+	//   - lifecycleNoiseBenign (task 377 family, phase-shape guesses
+	//     shutting_down/healthy).
+	// Every planned exit now registers BEFORE quitting (internal/plannedexit);
+	// the judge recognizes only "a death with no registration" and reports it
+	// (task 1018-fix2's sink analysis still holds: wedged/unknown — and now
+	// every unregistered phase, including running-phase deaths — have no other
+	// crash sink). The phase guesses were the last inference-based exemption:
+	// a healthy-phase residue used to be excused WITHOUT proof, which quietly
+	// swallowed genuine kills (acceptance row 2: 无登记强杀必报崩溃); a
+	// registration is evidence, a phase is a guess.
 	//
-	// Task 873: the marker check must precede the phase gate. A forced update
-	// restart (grace window expired → forced quit) can leave the record in a
-	// mid-shutdown phase (closing_*, waiting_runtime_locks): that phase is not
-	// "benign" in the task-377 sense, but the exit was still PLANNED (the
-	// marker writer is this exact PID handing off to an update relaunch).
+	// Task 847/873 history lives on inside the registry semantics: the
+	// registration is the exiting process's own witness (PID self-
+	// certification), and the registry TTL bounds the vouch exactly like the
+	// old 10-minute marker window. tl1530's phase gate is preserved as its
+	// rollback: the WebView2 relaunch failure path UNREGISTERs, so a process
+	// that stays alive cannot excuse its own later real death.
 	//
-	// Task 1018 (20261020 装机实测): the planned-exit dispositions are read-and-
-	// clear at the source — a marker-vouched update restart or a benign-phase
-	// clean shutdown never writes a crash report (a wedged record had been
-	// re-surfacing the 「上次运行遗留的崩溃报告」 banner every launch). Forensics
-	// stay observable (1545): per-record log + summary + metrics + the 736
-	// launcher death record as the death-moment witness.
-	//
-	// Task 1018-fix2 (20261020 协调线定案): 1018 over-shot — it silenced
-	// abnormal_phase too, but wedged/unknown have NO other sink (go.fatal and
-	// recoverToPending need a live process, which a force-kill never leaves).
-	// Restore abnormal-phase reports (删保护机制前必须有替代 — none here); the
-	// 1002 stale layer + 847/873 marker vouch still quiet the false banner.
-	//
-	// Task 1002 并集（847 家族新形态）：非直接前任留下的记录不算本次「上次运行」
-	// 证据，单独退役计数（staleRetired）。归属判定（1002）与处置动作（计划退出
-	// 读后即清、异常相位写报告）正交，见下方循环内的前置分支。
-	//
-	// Task tl1530 (issue #85): a WebView2-recovery relaunch is also a PLANNED
-	// exit — requestRestart stamps webview2_restarting and appends the
-	// journal's auto_restart line in the same call before quitting, and the
-	// fatal browser crash report that triggered the recovery was already
-	// written upstream (the native observer persists it before the restart
-	// decision runs), so the alternative sink ALWAYS exists. A fresh
-	// auto_restart line from the record's own PID vouches the residue — the
-	// update marker's PID-self-certification + fresh-window shape — and the
-	// boot no longer writes a second, "abnormal" report for one real fault.
-	// The vouch is phase-gated to webview2_restarting: wedged/unknown have no
-	// other sink and keep reporting (task 1018-fix2 stands).
-	updateRestart, cleanShutdown, abnormalPhase, webView2Restart := 0, 0, 0, 0
+	// Task 1002 (847 家族新形态, 20261019/20 装机实锤): attribution still runs
+	// FIRST — a record an earlier boot already saw (prior-pass stamp) is a
+	// late claimant, is retired without a report, and must NOT consume the
+	// dead PID's registration (it belongs to the direct successor's boot).
+	updateRestart, webView2Restart, plannedOther, abnormalPhase := 0, 0, 0, 0
 	staleRetired := 0
 	for _, lifecycle := range a.lifecycle.previousRuns {
-		disposition := "abnormal_phase"
-		switch {
-		case updateRestartMarkerFreshForLifecycle(lifecycle.PID):
-			disposition = "update_restart"
-			updateRestart++
-		case webView2RestartingResidueVouched(lifecycle):
-			disposition = "webview2_restart"
-			webView2Restart++
-		case lifecycleNoiseBenign(lifecycle.Phase):
-			disposition = "clean_shutdown"
-			cleanShutdown++
-		default:
-			abnormalPhase++
-		}
-		// Task 1002 (847 家族新形态, 20261019/20 装机实锤): the marker vouch only
-		// covers the exiting process's OWN record — an EARLIER abnormal death's
-		// record survives its successor's boot and is claimed boots later, when
-		// the marker belongs to an unrelated process (PID cross-check refuses).
-		// The consume-pass stamp settles attribution; this pre-branch rules
-		// attribution only, never disposal.
 		if lifecycleRecordPredatesPass(lifecycle.UpdatedAt, a.lifecycle.priorPassAt) {
 			staleRetired++
 			continue
 		}
+		disposition := "abnormal_phase"
+		if entry, ok := plannedexit.Consume(lifecycle.PID); ok {
+			disposition = "planned_exit:" + entry.Reason
+			switch entry.Reason {
+			case plannedexit.ReasonUpdatePublish, plannedexit.ReasonVersionSwitch,
+				plannedexit.ReasonUpdater, plannedexit.ReasonRestartActive:
+				updateRestart++
+			case plannedexit.ReasonWebview2Restart:
+				webView2Restart++
+			default:
+				plannedOther++
+			}
+		} else {
+			// No registration: the only crash verdict left. A kill, a go.fatal,
+			// a silent death — every death the exiting process did not announce.
+			abnormalPhase++
+		}
 		if disposition == "abnormal_phase" {
-			// Task 1018-fix2: wedged/unknown have no other sink — report it.
+			// Task 1018-fix2: unregistered deaths have no other sink — report.
 			_ = writePendingReport(desktopLifecycleReport(lifecycle), true)
 		}
-		slog.Info("desktop: lifecycle residue dispositioned (task 1018-fix2)",
+		slog.Info("desktop: lifecycle residue dispositioned (tl2259 planned-exit registry)",
 			"pid", lifecycle.PID, "phase", lifecycle.Phase, "disposition", disposition,
 			"reported", disposition == "abnormal_phase",
 			"exit_code", lifecycle.ExitCode, "death_at", lifecycle.DeathAt,
@@ -113,36 +87,33 @@ func (a *App) recordPreviousRunDiagnostics() {
 		if m := a.metrics.Load(); m != nil {
 			m.Inc("desktop_exit_phase", appstats.MetricBucket(lifecycle.Phase))
 			// Task 1027 (issue #60): the crash-report surface carries the
-			// wedge point as a payload field (task 1018-fix2 restored the
-			// abnormal-phase report); the metrics stream is the aggregatable
-			// companion — a wedged exit gets its own named bucket instead of
-			// folding into the bare "wedged" phase count, so remote cuts can
-			// slice by wedge point without parsing report text. Planned exits
-			// carry no wedge point and never touch this signal.
+			// wedge point as a payload field; the metrics stream is the
+			// aggregatable companion. Planned exits carry no wedge point and
+			// never touch this signal.
 			if strings.EqualFold(strings.TrimSpace(lifecycle.Phase), "wedged") {
 				m.Inc("desktop_exit_wedge_point", wedgePointBucket(lifecycle.WedgePoint))
 			}
 			switch disposition {
-			case "update_restart":
+			case "planned_exit:" + plannedexit.ReasonUpdatePublish,
+				"planned_exit:" + plannedexit.ReasonVersionSwitch,
+				"planned_exit:" + plannedexit.ReasonUpdater,
+				"planned_exit:" + plannedexit.ReasonRestartActive:
 				m.Inc("desktop_exit_phase", "update_restart_suppressed")
-			case "webview2_restart":
+			case "planned_exit:" + plannedexit.ReasonWebview2Restart:
 				m.Inc("desktop_exit_phase", "webview2_restart_suppressed")
-			case "clean_shutdown":
-				// tl2054: the task-377 gate's metrics bucket went away with the
-				// gate itself; the case stays to keep clean_shutdown out of the
-				// abnormal_phase default (it is already counted in the summary
-				// line below — the disposition's observability surface).
-			default:
+			case "abnormal_phase":
 				m.Inc("desktop_exit_phase", "abnormal_phase_reported")
 				m.Inc("desktop_exit", "residue_reported")
+			default:
+				m.Inc("desktop_exit_phase", "planned_exit_suppressed")
 			}
 		}
 	}
-	if total := updateRestart + cleanShutdown + abnormalPhase + webView2Restart; total > 0 {
+	if total := updateRestart + webView2Restart + plannedOther + abnormalPhase; total > 0 {
 		slog.Info("desktop: lifecycle residue dispositioned",
 			"total", total, "update_restart_suppressed", updateRestart,
 			"webview2_restart_suppressed", webView2Restart,
-			"clean_shutdown", cleanShutdown, "abnormal_phase_reported", abnormalPhase)
+			"planned_exit_suppressed", plannedOther, "abnormal_phase_reported", abnormalPhase)
 		if m := a.metrics.Load(); m != nil {
 			m.Persist()
 		}
@@ -178,31 +149,6 @@ func lifecycleRecordPredatesPass(updatedAt string, priorPassAt time.Time) bool {
 		return false
 	}
 	return at.Before(priorPassAt)
-}
-
-// lifecycleNoiseBenign reports whether the phase proves the previous run was
-// already in (or finished) its clean shutdown. wedged (shutdown watchdog forced
-// exit — a real abnormal termination) and unknown phases are never benign.
-func lifecycleNoiseBenign(phase string) bool {
-	switch strings.ToLower(strings.TrimSpace(phase)) {
-	case "shutting_down", "healthy":
-		return true
-	}
-	return false
-}
-
-// webView2RestartingResidueVouched reports whether a webview2_restarting
-// residue is a planned recovery relaunch (tl1530): the phase gate plus the
-// journal vouch live together here so the exemption's full shape is visible
-// at the disposition switch, beside the other planned-exit cases. The phase
-// gate keeps the vouch from leaking onto any other phase — wedged/unknown
-// residue keeps its report even when a fresh journal line from the same PID
-// exists (a relaunch attempt is not a licence for the deaths that follow).
-func webView2RestartingResidueVouched(lifecycle desktopLifecycleObservation) bool {
-	if !strings.EqualFold(strings.TrimSpace(lifecycle.Phase), webview2RestartingPhase) {
-		return false
-	}
-	return webView2RestartJournalFreshForLifecycle(lifecycle.PID)
 }
 
 func previousRunReport(previous repair.PreviousRunObservation) crashReport {

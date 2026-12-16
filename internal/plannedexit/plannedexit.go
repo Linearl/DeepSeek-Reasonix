@@ -121,6 +121,25 @@ func SetDirForTest(dir string) func() {
 	}
 }
 
+// SetClockForTest pins the registry clock (a zero time restores real time) so
+// TTL expiry can be exercised without sleeping.
+func SetClockForTest(at time.Time) error {
+	if at.IsZero() {
+		now = func() time.Time { return time.Now() }
+		return nil
+	}
+	now = func() time.Time { return at }
+	return nil
+}
+
+// RegisterForPID plants a registration for an arbitrary PID. Production exits
+// register their own PID (Register); this is the test writer that simulates
+// "the previous process registered, then died" for the consumer faces
+// (desktop residue disposition, launcher watchdog).
+func RegisterForPID(pid int, reason, detail string) error {
+	return registerPID(pid, reason, detail, now())
+}
+
 // Dir is the single construction of the registry directory.
 func Dir() string {
 	dirMu.Lock()
