@@ -8,9 +8,15 @@ import (
 	"strings"
 
 	"reasonix/internal/control"
+	"reasonix/internal/provider"
 )
 
-const maxUploadBytes = 64 << 20 // 64 MiB, matching maxImageAttachmentBytes
+// tl2277: the HTTP upload precheck matches the image attachment gate
+// (provider.MaxImageAttachmentBytes, 50 MiB) so an upload between the old
+// 64 MiB precheck and the 50 MiB write gate can no longer land on disk only
+// to be refused at assembly time. The error text carries the same stable
+// "50 MB inline limit" classifier the desktop bridge does.
+const maxUploadBytes = provider.MaxImageAttachmentBytes
 
 // POST /attachments — upload an image and get back a reference path.
 //
@@ -59,7 +65,7 @@ func (s *Server) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(raw) > maxUploadBytes {
-		http.Error(w, "file too large (max 64 MiB)", http.StatusRequestEntityTooLarge)
+		http.Error(w, fmt.Sprintf("file too large (max 50 MiB): %s", control.ErrImageAttachmentTooLarge), http.StatusRequestEntityTooLarge)
 		return
 	}
 
@@ -85,7 +91,7 @@ func (s *Server) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 // history replay. Path validation lives in
 // control.OpenAttachmentImageInRoot (flat lexical containment inside the
 // workspace's .reasonix/attachments, image-extension whitelist, no symlinks,
-// 64 MiB ceiling), so only files the attachment writers produced can come back
+// 50 MiB ceiling), so only files the attachment writers produced can come back
 // out.
 func (s *Server) attachmentImage(w http.ResponseWriter, r *http.Request) {
 	ctl := s.ctl()
