@@ -5,7 +5,7 @@
     "complexity": 2765,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 21697,
+    "essay": 21698,
     "file-size": 188013,
     "function-size": 19545,
     "layering": 2,
@@ -5927,6 +5927,9 @@
       "test-file-size": 67
     },
     "internal/proc/spawn_coverage_test.go": {
+      "essay": 1
+    },
+    "internal/proc/tree_windows.go": {
       "essay": 1
     },
     "internal/productdocs/docs.go": {
