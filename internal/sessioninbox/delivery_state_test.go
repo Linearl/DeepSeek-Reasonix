@@ -210,7 +210,9 @@ func TestSettleConsumedByDeliveryDropsOnlyConsumed(t *testing.T) {
 }
 
 // 验收 A4：带字段条目重启后 —— 状态随条目恢复（delivery=consumed 落盘），
-// 重开后的清扫按 id 摘除，不重放；幂等键随行清理。
+// 重开后的恢复路按既有判据摘除（steer_consumed 行由 P15 无条件兜底——本件
+// 的按 id 清扫刻意不碰该态，见 SettleConsumedByDelivery 文档），不重放；
+// 幂等键随行清理。
 func TestConsumedDeliverySurvivesReopenAndSettles(t *testing.T) {
 	session := filepath.Join(t.TempDir(), "s.jsonl")
 	s, err := Open(session, Limits{})
@@ -232,12 +234,17 @@ func TestConsumedDeliverySurvivesReopenAndSettles(t *testing.T) {
 	if got != DeliveryConsumed {
 		t.Fatalf("reopened row delivery = %q, want consumed (state recovered with the item)", got)
 	}
-	removed, err := reopened.SettleConsumedByDelivery()
+	// 生产重启路：RecoverOrphanedInFlightOwnedBy（P15 对 steer_consumed 无条件
+	// 兜底）摘除；按 id 清扫对该态保持克制（1004 keep-half 合同）。
+	recovered, err := reopened.RecoverOrphanedInFlightOwnedBy(func(string) bool { return false }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(removed) != 1 || removed[0].ID != id {
-		t.Fatalf("removed = %+v, want the consumed row %s — consumed work must not replay", removed, id)
+	if recovered != 0 {
+		t.Fatalf("recovered = %d, want 0 (consumed rows drop, not recover)", recovered)
+	}
+	if _, ok := deliveryStates(reopened)[id]; ok {
+		t.Fatalf("consumed steer row %s must not replay after the reopen", id)
 	}
 	again, err := reopened.Enqueue(EnqueueRequest{Envelope: PromptEnvelope{SubmitText: "consumed before the restart"}, Idempotency: "k-reopen"})
 	if err != nil {
@@ -330,7 +337,8 @@ func TestLegacyRowWithoutDeliveryFieldKeepsLegacyBehavior(t *testing.T) {
 }
 
 // 幂等重放携带戳：auto-key 重发（同内容新行）得到新的 queued 行，不会被旧行
-// 的 settled 痕迹波及。
+// 的痕迹波及。旧行用生产重启路（recovery）摘除——steer_consumed 态不进按 id
+// 清扫的摘除面。
 func TestDeliveryStampDoesNotLeakAcrossIdempotentReplays(t *testing.T) {
 	s, err := Open(filepath.Join(t.TempDir(), "s.jsonl"), Limits{})
 	if err != nil {
@@ -344,12 +352,11 @@ func TestDeliveryStampDoesNotLeakAcrossIdempotentReplays(t *testing.T) {
 	if err := s.MarkSteerConsumed(first); err != nil {
 		t.Fatal(err)
 	}
-	removed, err := s.SettleConsumedByDelivery()
-	if err != nil {
+	if _, err := s.RecoverOrphanedInFlightOwnedBy(func(string) bool { return false }, nil); err != nil {
 		t.Fatal(err)
 	}
-	if len(removed) != 1 {
-		t.Fatalf("consumed steer must sweep, removed %+v", removed)
+	if _, ok := deliveryStates(s)[first]; ok {
+		t.Fatalf("consumed steer row must drop via the recovery path")
 	}
 	second, err := s.Enqueue(EnqueueRequest{Envelope: PromptEnvelope{SubmitText: "same content"}})
 	if err != nil {

@@ -67,13 +67,34 @@ func (r inboxReconcileReport) totalSettled() int {
 // It never mutates pause state itself — the store passes own their pause
 // semantics — and never fails the caller: every step logs and continues, the
 // next open's pass remains the backstop.
+//
+// crossProcess marks the restart-family forms (open / rebind / planned
+// restart): only those may run the orphan-recovery step, because
+// RecoverOrphanedInFlightOwnedBy's P15 drop retires every unowned
+// StateSteerConsumed row unconditionally — correct across a process boundary
+// (the hand-off was durable), but WRONG for the in-process sweeps
+// (close/edit_resend), whose contract (任务1004) keeps consumed rows that
+// lack an injection receipt for inspection. The old per-form entries never
+// ran recovery there; the hook preserves that shape per registered form.
 func (c *Controller) reconcileInboxOnRecovery(st *sessioninbox.Store, stage string, plannedRestart bool) inboxReconcileReport {
+	// Only the fresh-store-open forms (open/rebind) run the orphan step here —
+	// the same call those sites ran before the hook existed. The planned form
+	// reaches this method after ensureInbox already ran the open-form pass on
+	// a fresh store, and its own contract (任务840, the stall-recovery test
+	// included) is the planned sweep alone: the P15 unconditional drop would
+	// pre-empt it, miscount and mis-pause the queue.
+	return c.reconcileInboxOnRecoveryCross(st, stage, plannedRestart, stage == reconcileStageOpen || stage == reconcileStageRebind)
+}
+
+func (c *Controller) reconcileInboxOnRecoveryCross(st *sessioninbox.Store, stage string, plannedRestart, crossProcess bool) inboxReconcileReport {
 	var report inboxReconcileReport
 	// ① Cross-restart orphans → Uncertain + settled-probe drop. Same call and
 	// ordering every open/rebind ran before the hook existed (task 263/641/589b
-	// criteria untouched).
-	if _, err := st.RecoverOrphanedInFlightOwnedBy(c.inbox.ownsItem, c.inbox.settled); err != nil {
-		slog.Warn("controller: recover inbox on reconcile", "stage", stage, "err", err)
+	// criteria untouched). In-process forms skip it — see the crossProcess doc.
+	if crossProcess {
+		if _, err := st.RecoverOrphanedInFlightOwnedBy(c.inbox.ownsItem, c.inbox.settled); err != nil {
+			slog.Warn("controller: recover inbox on reconcile", "stage", stage, "err", err)
+		}
 	}
 	// ② Id-keyed sweep (tl2260): rows whose durable delivery stamp proves
 	// application settle by id — no blob read, no text matching.
@@ -136,13 +157,24 @@ func (c *Controller) reconcileInboxOnRecoverySnapshot(st *sessioninbox.Store, st
 // stages: close（停摆恢复）and edit_resend route through here, so their sweep
 // is the same hook the open/rebind forms run — adding a recovery form means
 // registering a stage, never copying a settle chain again.
+//
+// Two shape guarantees the old per-form entries pinned and the hook keeps:
+//   - the sweep touches an ALREADY-OPEN store only. A controller that never
+//     opened its inbox has no in-process residue to sweep, and opening one
+//     during teardown would violate the closed-controller contract (late
+//     dispatch must not create sidecars — inbox_dispatch_test).
+//   - the hook runs WITHOUT the cross-process orphan recovery step: 任务1004's
+//     keep-half (receipt-less consumed copies stay for inspection) pins that
+//     shape, and RecoverOrphanedInFlightOwnedBy's P15 drop would pre-empt it.
 func (c *Controller) reconcileInboxStageSweep(stage string) inboxReconcileReport {
-	st, err := c.ensureInbox()
-	if err != nil {
-		slog.Warn("controller: inbox reconcile sweep", "stage", stage, "err", err)
+	c.inbox.mu.Lock()
+	st := c.inbox.store
+	open := st != nil && !c.inbox.closed && c.SessionPath() != "" && st.SessionPath() == c.SessionPath()
+	c.inbox.mu.Unlock()
+	if !open {
 		return inboxReconcileReport{}
 	}
-	_, report := c.reconcileInboxOnRecoverySnapshot(st, stage, false)
+	report := c.reconcileInboxOnRecoveryCross(st, stage, false, false)
 	return report
 }
 

@@ -435,9 +435,15 @@ func (s *Store) MarkDeliveryConsumed(ids []string) ([]InboxItemMeta, error) {
 // carrying the field; legacy rows (empty stamp) are untouched here and keep
 // going through the matcher (消费侧兼容: reading supports both shapes).
 //
-// Rows mid-admission are left alone: a running row with a fresh consumed stamp
-// sits in the stamp→ack window and its own ack finishes it; a steer_accepted
-// row cannot carry consumed at all (the transition sets both together).
+// Rows whose own settlement paths are stronger or contract-bound stay:
+//   - running / steer_accepted: mid-admission — a running row with a fresh
+//     consumed stamp sits in the stamp→ack window and its own ack finishes
+//     it; a steer_accepted row cannot carry consumed at all.
+//   - StateSteerConsumed: two existing paths already own it — the restart
+//     recovery drops it unconditionally (P15), and the in-process sweeps
+//     drop it only with an injection receipt (任务1004's keep-half for
+//     receipt-less copies). This sweep must not add a third, stronger
+//     settlement path that would break that contract.
 func (s *Store) SettleConsumedByDelivery() ([]InboxItemMeta, error) {
 	if s == nil {
 		return nil, ErrClosed
@@ -458,7 +464,7 @@ func (s *Store) SettleConsumedByDelivery() ([]InboxItemMeta, error) {
 	for _, item := range next.Items {
 		if item.Delivery == DeliveryConsumed || item.Delivery == DeliverySettled {
 			switch item.State {
-			case StateRunning, StateSteerAccepted:
+			case StateRunning, StateSteerAccepted, StateSteerConsumed:
 				kept = append(kept, item)
 				continue
 			}
