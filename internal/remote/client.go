@@ -443,13 +443,17 @@ func (c *Client) WithSFTP(ctx context.Context, fn func(*sftpfs.FS) error) error 
 // path): creating a pager probes the shared handle first and heals a stale
 // connection through the WithSFTP cycle (same probe → serial heal → bounded
 // budget → S2 breaker — no second liveness mechanism), and a pager whose
-// channel dies on the FIRST touch with nothing delivered enters that same
-// cycle once before the error reaches the caller. The production shape this
-// heals (desktop.log.3:2925, 08:12:27): a stale transport is handed to
-// NewDirPager, which fails in ~134ms with "connection lost: read header:
-// EOF" and — being the only remote event in the window — would otherwise
-// surface to the user as a listing failure until keepalive noticed on its
-// own.
+// channel dies with a connection-lost error enters that same cycle before
+// the error reaches the caller. tl2188r7 gated that heal on Delivered()==0
+// (first touch only, one immediate retry); tl2188r8 opens it to every
+// connection-lost failure — the 0214 relapse (desktop.log 08:21:04,
+// continuation op=list_dir_page, zero connection-level events after it)
+// showed continuation pages dying with the same "connection lost: read
+// header: EOF" while the probe short-circuits on the healthy transport, and
+// a burst of fresh-session kills exhausting the single retry — so the heal
+// now carries a bounded paced rebuild budget (see pagerRebuildRetries).
+// The healed/rebuilt pager restarts the listing from the top (SFTP has no
+// readdir seek); the frontend's append de-dup drops the replayed prefix.
 //
 // tl2188r6's killer-directory verdict/cooldown was REMOVED in tl2188r7: the
 // per-path server-fault reading it encoded was disproven (WinSCP and a Go
@@ -486,25 +490,82 @@ func (c *Client) DirPage(ctx context.Context, dir string, max int) ([]sftpfs.Ent
 	if err == nil {
 		return entries, done, nil
 	}
-	if p.Delivered() == 0 && sftpfs.IsConnLost(err) {
-		// tl2188r7: first-touch connection death — the WithSFTP stale shape.
-		// Run ONE heal cycle (probe-driven: a healthy shared session short-
-		// circuits to no reconnect; a stale one is poked and rebuilt through
-		// the supervisor) and retry once against a fresh pager. Exhausted or
-		// breaker-open heals return the original error — no loops, no storm.
-		if herr := c.WithSFTP(ctx, func(*sftpfs.FS) error { return nil }); herr == nil {
-			p2, perr := c.pagerFor(ctx, dir)
-			if perr == nil {
-				e2, d2, err2 := p2.Next(ctx, max)
-				if err2 != nil {
-					c.retirePager(dir, p2)
-				}
-				return e2, d2, err2
-			}
-			err = perr
-		}
+	if !sftpfs.IsConnLost(err) {
+		return entries, done, err
 	}
-	return entries, done, err
+	// tl2188r8: ANY-touch heal. The R7 gate (Delivered()==0) covered only
+	// the first touch; the 0214 relapse proved continuation pages die too
+	// (desktop.log 08:21:04, op=list_dir_page after pages had landed) and
+	// never re-entered the heal mouth. Every connection-lost failure now
+	// rides the same cycle: WithSFTP probe → heal → pagerFor rebuild
+	// (pagerFor's creation path runs the probe/heal mouth itself — the
+	// single liveness implementation, no second mechanism), retried within
+	// the bounded budget below.
+	//
+	// Budget (the pager-path twin of maxStaleHealRounds): the first retry
+	// is immediate (the R7 latency); a failure after THAT is the burst-kill
+	// shape the 0214 relapse hit (the WithSFTP doc records the NAS killing
+	// fresh sessions 322ms/685ms after restore), so further rebuilds wait
+	// pagerRebuildBackoff before each attempt, giving the server's session
+	// budget time to settle. Bounded at pagerRebuildRetries rebuilds and
+	// paced — no loops, no storm. A transport that dies during the backoff
+	// is healed through pagerFor's probe (supervisor redial), never skipped.
+	// Non-connection-lost failures and exhausted budgets return the error —
+	// the caller sees one error at most, as before.
+	for attempt := 0; ; attempt++ {
+		if attempt > 0 && !c.pagerRebuildWait(ctx, attempt-1) {
+			return entries, done, err
+		}
+		p2, perr := c.pagerFor(ctx, dir)
+		if perr != nil {
+			return entries, done, perr
+		}
+		e2, d2, err2 := p2.Next(ctx, max)
+		if err2 != nil {
+			c.retirePager(dir, p2)
+		}
+		if err2 == nil {
+			return e2, d2, nil
+		}
+		if !sftpfs.IsConnLost(err2) || attempt >= pagerRebuildRetries {
+			return entries, done, err2
+		}
+		err = err2
+	}
+}
+
+// pagerRebuildRetries bounds the paced pager rebuilds AFTER the immediate
+// heal retry (tl2188r8): 1 initial pager + 1 immediate retry + 2 paced
+// rebuilds = 4 establishments, the same order of magnitude maxStaleHealRounds
+// gives the shared handle. A server that kills MORE than a burst of fresh
+// sessions is a real fault the user should see (and the S2 breaker still
+// guards the shared-handle ops underneath).
+const pagerRebuildRetries = 2
+
+const (
+	// pagerRebuildBackoff paces the rebuilds after the immediate retry:
+	// 250ms then 500ms. LAN dials are milliseconds; these gaps exist to let
+	// a server that just restored settle its session budget (the 0214
+	// relapse shape), far below the staleRetryWindow an outage rides.
+	pagerRebuildBackoff = 250 * time.Millisecond
+	// pagerRebuildBackoffCap caps the exponential step.
+	pagerRebuildBackoffCap = 500 * time.Millisecond
+)
+
+// pagerRebuildWait waits out the backoff before a paced rebuild (attempt 0 →
+// 250ms, attempt 1 → capped 500ms); false = ctx ended first, no rebuild.
+func (c *Client) pagerRebuildWait(ctx context.Context, attempt int) bool {
+	d := pagerRebuildBackoff << attempt
+	if d > pagerRebuildBackoffCap || d <= 0 {
+		d = pagerRebuildBackoffCap
+	}
+	timer := c.clock.After(d)
+	select {
+	case <-timer:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 // DirPageClose drops the pager for dir without reading the rest of the
