@@ -171,3 +171,68 @@ func (b *DesktopBaseline) filter(findings []Finding) (kept []Finding, suppressed
 	}
 	return kept, suppressed, stale
 }
+
+// procenumBaselineEntry is one grandfathered process-enumeration redline hit
+// (tl2278). Same shrink-only discipline as the desktop snapshot, plus owner
+// and reason so every surviving entry answers "why is this allowed".
+type procenumBaselineEntry struct {
+	Rule   string `json:"rule"`
+	File   string `json:"file"`
+	Target string `json:"target"`
+	Owner  string `json:"owner"`
+	Reason string `json:"reason"`
+}
+
+// ProcenumBaseline carries the shrink-only exemption snapshot for the
+// periodic process-enumeration rules. No -update channel: entries are
+// hand-edited after review and removed when the debt is repaid. The
+// fingerprint is the same sha256(rule\0file\0target) as the desktop and
+// architecture baselines, so one formula governs all exemption files.
+type ProcenumBaseline struct {
+	Violations map[string]procenumBaselineEntry `json:"violations"`
+}
+
+func loadProcenumBaseline(path string) (*ProcenumBaseline, error) {
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		// No snapshot yet: nothing is exempted, which is the safe direction.
+		return &ProcenumBaseline{Violations: map[string]procenumBaselineEntry{}}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var b ProcenumBaseline
+	if err := json.Unmarshal(data, &b); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if b.Violations == nil {
+		b.Violations = map[string]procenumBaselineEntry{}
+	}
+	return &b, nil
+}
+
+// filter splits findings into the ones the snapshot exempts and the fresh
+// ones; stale entries (fingerprints matching nothing live) must be removed by
+// hand — a whitelist pointing at code that no longer exists is a lie.
+func (b *ProcenumBaseline) filter(findings []Finding) (kept []Finding, suppressed int, stale []procenumBaselineEntry) {
+	for _, f := range findings {
+		if _, ok := b.Violations[desktopFingerprint(f.Rule, f.File, f.Target)]; ok {
+			suppressed++
+			continue
+		}
+		kept = append(kept, f)
+	}
+	for _, fp := range sortedKeys(b.Violations) {
+		live := false
+		for _, f := range findings {
+			if fp == desktopFingerprint(f.Rule, f.File, f.Target) {
+				live = true
+				break
+			}
+		}
+		if !live {
+			stale = append(stale, b.Violations[fp])
+		}
+	}
+	return kept, suppressed, stale
+}

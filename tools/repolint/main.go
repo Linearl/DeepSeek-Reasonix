@@ -53,6 +53,7 @@ func main() {
 	root := flag.String("root", ".", "repository root to scan")
 	baselinePath := flag.String("baseline", "", "baseline file (default <root>/tools/repolint/baseline.json)")
 	desktopBaselinePath := flag.String("desktop-baseline", "", "desktop dependency exemption file (default <root>/tools/repolint/desktop-dep-baseline.json)")
+	procenumBaselinePath := flag.String("procenum-baseline", "", "process-enumeration exemption file (default <root>/tools/repolint/procenum-baseline.json)")
 	update := flag.Bool("update", false, "rewrite the baseline from the current tree")
 	strict := flag.Bool("strict", false, "report every finding, ignoring the baselines")
 	fingerprintList := flag.Bool("fingerprint-list", false, "print desktop rule findings as fingerprint triples (sha256, rule, file, target) for hand-reviewing desktop-dep-baseline.json; does not judge or write anything")
@@ -79,6 +80,11 @@ func main() {
 		}
 		return
 	}
+
+	// The process-enumeration redline (tl2278) is fingerprint-gated like the
+	// desktop rules below: shrink-only whitelist, no -update channel, never
+	// absorbed into the weighted baseline. A stale entry fails the run.
+	procenumSuppressed := gateProcenum(&findings, *root, *procenumBaselinePath)
 
 	// The desktop rules are gated by fingerprints only (one snapshot entry per
 	// grandfathered violation, entries only shrink, no -update channel). They
@@ -150,7 +156,7 @@ func main() {
 	}
 	over, msgs := baseline.exceeded(findings)
 	if len(msgs) == 0 {
-		fmt.Printf("repolint: clean (%d baselined findings, %d exempted by desktop baseline)\n", len(findings), suppressed)
+		fmt.Printf("repolint: clean (%d baselined findings, %d exempted by desktop baseline, %d exempted by procenum baseline)\n", len(findings), suppressed, procenumSuppressed)
 		return
 	}
 	report(over)
@@ -186,6 +192,7 @@ func run(root string) ([]Finding, error) {
 		findings = append(findings, checkComments(src)...)
 		findings = append(findings, checkComplexity(src)...)
 		findings = append(findings, checkStructState(src)...)
+		findings = append(findings, checkProcEnum(src)...)
 		imports[rel] = src.importRefs()
 	}
 	return append(findings, append(checkLayering(imports), checkDesktopDeps(imports)...)...), nil
