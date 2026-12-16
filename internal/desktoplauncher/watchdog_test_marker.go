@@ -20,11 +20,16 @@ func TestSuperviseMarkerVouches(t *testing.T) {
 
 	register := func(t *testing.T, pid int, age time.Duration, reason string) {
 		t.Helper()
+		// The clock seam is injected ONLY for the write and restored
+		// immediately — later Vouch calls must judge TTL on the real clock.
 		if err := plannedexit.SetClockForTest(time.Now().Add(-age)); err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = plannedexit.SetClockForTest(time.Time{}) })
-		if err := plannedexit.RegisterForPID(pid, reason, ""); err != nil {
+		err := plannedexit.RegisterForPID(pid, reason, "")
+		if restoreErr := plannedexit.SetClockForTest(time.Time{}); restoreErr != nil {
+			t.Fatal(restoreErr)
+		}
+		if err != nil {
 			t.Fatal(err)
 		}
 	}

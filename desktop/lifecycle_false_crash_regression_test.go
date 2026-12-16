@@ -9,112 +9,178 @@ import (
 	"time"
 
 	"reasonix/internal/config"
+	"reasonix/internal/plannedexit"
 )
 
-// ── task 847: 763 复发#2 回归钉 ─────────────────────────────────────────────
-// 0911（2026-10-11）装机实测：更新重启后弹「检测到上次运行遗留的崩溃报告(3)」，
-// panic 文案为 desktopLifecycleReport 的 "A per-process lifecycle record
-// remained after its desktop process stopped"。归因三件：①377 gate 默认 false
-// 且装机配置显式 false——clean-shutdown 残留照样写成 crash 报告；②763 首修的
-// 更新打标豁免只接了 shutdown retire-superseded 检查，未接 lifecycle 报告面；
-// ③同一次启动先写后弹，新写文件名必然高于水位——水位拦不住本启动新写的误报，
-// (3) 份积压反复占位。
+// ── task 847 → tl2259: 763 复发#2 回归钉 ────────────────────────────────────
+// 0911（2026-10-11）装机实测：更新重启后弹「检测到上次运行遗留的崩溃报告(3)」。
+// 847/873/876/1002/1530 各以一条豁免收口一种形态；tl2259 把这些豁免统一收编为
+// 单一持久化登记表（internal/plannedexit）：一切计划退出先登记再退出，崩溃判定
+// 器唯一——只认「无登记的消亡」。
 //
-// Task 1018（20261020 装机实测）：10-19 手动重启的 wedged 残留（watchdog 强杀、
-// 零 panic）驻留队列，两次更新重启反复面呈；1018 修法 = 源头读后即清，退役面
-// 扩到全部 native.lifecycle 报告。
-//
-// Task 1018-fix2（20261020 协调线定案）：1018 连 abnormal_phase 也静音是过修——
-// wedged（watchdog 强杀）与 unknown 没有其他崩溃上报通道，静音等于吞真崩溃报告。
-// 回退为：计划退出（marker 自证 + benign 相位）仍读后即清，abnormal_phase 恢复
-// 写报告；退役面收回 benign-only，wedged 件留队交水位 + flush（理由见
-// crash_pending.go）。「反复面呈」由 1002 stale 归属 + 水位负责。
+// 本文件保持原回归叙事：每种历史形态的用例仍在，只是豁免凭证从 marker peek /
+// benign 相位猜测换成 plannedexit 登记（Consume 消费一次即废）。
 
-// plantMarkerAt writes a marker with an explicit timestamp so tests can plant
-// stale ones; writeMarkerForTest (update_restart_marker_test.go) covers the
-// fresh-write path.
-func plantMarkerAt(t *testing.T, at time.Time, pid int) {
+// plantRegistrationAt plants a planned-exit registration with an explicit
+// timestamp so tests can simulate "the previous process registered, then
+// died" (the writer side lives in the exiting process; tests write for it).
+// The clock seam is injected ONLY for the write and restored immediately —
+// the rest of the test body (Consume/Vouch) must judge TTL on the real clock.
+func plantRegistrationAt(t *testing.T, at time.Time, pid int, reason string) {
 	t.Helper()
-	body, err := json.Marshal(updateRestartMarker{At: at.Unix(), PID: pid, Reason: "publish", Version: "v1.39.0"})
+	restore := plannedexit.SetDirForTest(filepath.Join(config.MemoryUserDir(), "diagnostics"))
+	t.Cleanup(restore)
+	if err := plannedexit.SetClockForTest(at); err != nil {
+		t.Fatal(err)
+	}
+	err := plannedexit.RegisterForPID(pid, reason, "tl2259-test")
+	if restoreErr := plannedexit.SetClockForTest(time.Time{}); restoreErr != nil {
+		t.Fatal(restoreErr)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Dir(updateRestartMarkerPath()), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(updateRestartMarkerPath(), body, 0o644); err != nil {
-		t.Fatal(err)
-	}
 }
 
-// The peek is a vouch, not a consume: the auto-resume gate owns the marker's
-// read-and-delete, and a diagnostics peek must never disturb that.
-func TestUpdateRestartMarkerPeekVouchesWithoutConsuming(t *testing.T) {
+// The consume is one-time: the disposition proves a dead PID's exit was
+// planned AND spends the entry — a PID that dies twice cannot be excused
+// twice (验收行 3: 登记一次性消费，防残留吞掉后续真崩溃).
+func TestPlannedExitConsumeVouchesOnceThenSpends(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	plantMarkerAt(t, time.Now().Add(-time.Minute), 4242)
-
-	if !updateRestartMarkerFreshForLifecycle(4242) {
-		t.Fatal("a fresh marker from the same PID must vouch for the residue")
-	}
-	if _, err := os.Stat(updateRestartMarkerPath()); err != nil {
-		t.Fatalf("peek must not consume the marker: %v", err)
-	}
-}
-
-func TestUpdateRestartMarkerPeekRejectsMismatchedEvidence(t *testing.T) {
-	isolateDesktopUserDirs(t)
-	plantMarkerAt(t, time.Now().Add(-time.Minute), 4242)
-
-	// A record from another PID is someone else's death — it keeps reporting.
-	if updateRestartMarkerFreshForLifecycle(9999) {
-		t.Fatal("a PID mismatch must never vouch")
-	}
-	// A stale leftover marker (crashed tab restore, long ago) vouches for
-	// nothing: the fresh window bounds the handoff it may explain.
-	plantMarkerAt(t, time.Now().Add(-updateRestartMarkerFreshWindow-time.Minute), 4242)
-	if updateRestartMarkerFreshForLifecycle(4242) {
-		t.Fatal("a stale marker must never vouch")
-	}
-	// No marker (manual restart / plain launch) — the common case reports on.
-	if err := os.Remove(updateRestartMarkerPath()); err != nil {
-		t.Fatal(err)
-	}
-	if updateRestartMarkerFreshForLifecycle(4242) {
-		t.Fatal("without a marker nothing may vouch")
-	}
-	// A degenerate observation PID can never match, by construction.
-	plantMarkerAt(t, time.Now(), 4242)
-	if updateRestartMarkerFreshForLifecycle(0) {
-		t.Fatal("a non-positive PID must never vouch")
-	}
-}
-
-// 修法回归钉（1018 演进）：更新重启场景（873：marker 作者本人的 clean/mid-
-// shutdown/wedged 相位）与无主他人 PID 残留 alike——一律读后即清零报告。
-// marker 的自证语义保留在分类层（update_restart 处置），报告面已无差别。
-func TestUpdateRestartExemptionSuppressesCleanShutdownResidue(t *testing.T) {
-	isolateDesktopUserDirs(t)
-	removeAllPendingCrashes()
-	t.Cleanup(removeAllPendingCrashes)
-	plantMarkerAt(t, time.Now().Add(-time.Minute), 4242)
+	plantRegistrationAt(t, time.Now().Add(-time.Minute), 4242, plannedexit.ReasonUpdatePublish)
 
 	app := NewApp()
 	app.lifecycle.previousRuns = []desktopLifecycleObservation{
 		{Phase: "shutting_down", PID: 4242, Version: "v1.38.2", Channel: "stable"},
-		{Phase: "healthy", PID: 4242, Version: "v1.38.2", Channel: "stable"},
-		{Phase: "wedged", PID: 4242, Version: "v1.38.2", Channel: "stable"},
-		{Phase: "shutting_down", PID: 9999, Version: "v1.38.2", Channel: "stable"},
 	}
 	app.recordPreviousRunDiagnostics()
 	if got := pendingReportCount(t); got != 0 {
-		t.Fatalf("pending reports = %d, want 0 (task 1018: every disposition — marker-vouched or orphan — is read-and-clear)", got)
+		t.Fatalf("pending reports = %d, want 0 (a registered planned exit must not report)", got)
+	}
+	// The same PID dying AGAIN in a later boot finds a spent registry — the
+	// second death reports (the first disposition consumed the entry).
+	removeAllPendingCrashes()
+	nextBoot := NewApp()
+	nextBoot.lifecycle.previousRuns = []desktopLifecycleObservation{
+		{Phase: "healthy", PID: 4242, Version: "v1.38.2", Channel: "stable"},
+	}
+	nextBoot.recordPreviousRunDiagnostics()
+	if got := pendingReportCount(t); got != 1 {
+		t.Fatalf("pending reports = %d, want 1 (the spent entry must not excuse a second death — 一次性消费)", got)
 	}
 }
 
-// 修法回归钉（1018 × 1018-fix2，积压清理场景）：native.lifecycle 积压报告按
-// 相位分流——benign（shutting_down/healthy）已判定非崩溃，快照时退役；wedged
-// 是崩溃证据（1018-fix2 恢复），留队交水位与 flush；真实 panic 一字节不动。
-func TestStartupSweepRetiresBenignLifecycleBacklog(t *testing.T) {
+// TTL expiry (验收行 3): a registration whose exit never happened expires and
+// a real crash after expiry is NOT swallowed.
+func TestPlannedExitStaleRegistrationMustNotSwallowRealCrash(t *testing.T) {
+	isolateDesktopUserDirs(t)
+	removeAllPendingCrashes()
+	t.Cleanup(removeAllPendingCrashes)
+	plantRegistrationAt(t, time.Now().Add(-11*time.Minute), 4242, plannedexit.ReasonWebview2Restart)
+
+	app := NewApp()
+	app.lifecycle.previousRuns = []desktopLifecycleObservation{
+		{Phase: "healthy", PID: 4242, Version: "v1.38.2", Channel: "stable"},
+	}
+	app.recordPreviousRunDiagnostics()
+	if got := pendingReportCount(t); got != 1 {
+		t.Fatalf("pending reports = %d, want 1 (a TTL-expired registration must not excuse a death — 到期失效)", got)
+	}
+}
+
+// 验收行 2: an unregistered death — any phase, including a running-phase
+// (healthy) kill — is a crash and reports. The old task-377 phase guesses
+// (shutting_down/healthy benign) are retired with the registry: a phase is a
+// guess, a registration is evidence.
+func TestUnregisteredKillReportsAnyPhase(t *testing.T) {
+	isolateDesktopUserDirs(t)
+	removeAllPendingCrashes()
+	t.Cleanup(removeAllPendingCrashes)
+
+	app := NewApp()
+	app.lifecycle.previousRuns = []desktopLifecycleObservation{
+		{Phase: "healthy", PID: 4242, Version: "v1.38.2", Channel: "stable"},
+		{Phase: "ready", PID: 4243, Version: "v1.38.2", Channel: "stable"},
+		{Phase: "shutting_down", PID: 4244, Version: "v1.38.2", Channel: "stable"},
+		{Phase: "wedged", PID: 4245, Version: "v1.38.2", Channel: "stable"},
+		{Phase: "something_new", PID: 4246, Version: "v1.38.2", Channel: "stable"},
+	}
+	app.recordPreviousRunDiagnostics()
+	if got := pendingReportCount(t); got != 5 {
+		t.Fatalf("pending reports = %d, want 5 (无登记强杀必报崩溃 — every phase reports)", got)
+	}
+}
+
+// The registered mirror of the acceptance above: a quit registration quiets
+// the clean()/exit race residue (C-20260920-02) that the old benign-phase
+// guess used to excuse.
+func TestQuitRegistrationQuietsShutdownRaceResidue(t *testing.T) {
+	isolateDesktopUserDirs(t)
+	removeAllPendingCrashes()
+	t.Cleanup(removeAllPendingCrashes)
+	plantRegistrationAt(t, time.Now().Add(-time.Minute), 4242, plannedexit.ReasonQuit)
+
+	app := NewApp()
+	app.lifecycle.previousRuns = []desktopLifecycleObservation{
+		{Phase: "shutting_down", PID: 4242, Version: "v1.38.2", Channel: "stable"},
+	}
+	app.recordPreviousRunDiagnostics()
+	if got := pendingReportCount(t); got != 0 {
+		t.Fatalf("pending reports = %d, want 0 (the quit registration vouches its own race residue)", got)
+	}
+}
+
+// 修法回归钉（1018 演进 → tl2259 收编）：更新家族登记（publish/switch/updater/
+// restart）自证静音各自的 clean()/mid-shutdown/wedged 相位残留；无登记的他人
+// PID 残留照写报告。
+func TestUpdateFamilyRegistrationSuppressesOwnResidueOnly(t *testing.T) {
+	isolateDesktopUserDirs(t)
+	removeAllPendingCrashes()
+	t.Cleanup(removeAllPendingCrashes)
+	plantRegistrationAt(t, time.Now().Add(-time.Minute), 4242, plannedexit.ReasonUpdatePublish)
+
+	app := NewApp()
+	app.lifecycle.previousRuns = []desktopLifecycleObservation{
+		// 真实形态：一个进程至多留一条记录（847 的 clean()/mid-shutdown race
+		// 残留形态）。登记自证它自己的那一条。
+		{Phase: "shutting_down", PID: 4242, Version: "v1.38.2", Channel: "stable"},
+		// 控制组：无登记保护的他人 PID 残留照写 1 份报告。
+		{Phase: "shutting_down", PID: 9999, Version: "v1.38.2", Channel: "stable"},
+		// 一次性消费对照：同一 PID 的第二条残留（合成双记录形态）在登记花掉
+		// 后照写——花掉即废，PID 复用的第二次死亡不得被豁免。
+		{Phase: "healthy", PID: 4242, Version: "v1.38.2", Channel: "stable"},
+	}
+	app.recordPreviousRunDiagnostics()
+	if got := pendingReportCount(t); got != 2 {
+		t.Fatalf("pending reports = %d, want 2 (the registration quiets its own first record; the unregistered death and the spent-entry second record report)", got)
+	}
+	// 处置分布由上面的 summary 日志承载：4242 的首条（登记自证）静音，
+	// 9999（无登记）与 4242 的第二条（登记已花掉）各报一份。这里钉 PID 9999
+	// 的那份确实在队列。
+	saw := false
+	for _, path := range pendingCrashPaths() {
+		body, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r crashReport
+		if err := json.Unmarshal(body, &r); err != nil {
+			t.Fatal(err)
+		}
+		if r.ProcessPID == 9999 {
+			saw = true
+		}
+	}
+	if !saw {
+		t.Fatal("the unregistered residue must report")
+	}
+}
+
+// tl2259（替换 task-847 队列 sweep 的回归钉）：队列里的 native.lifecycle 报告
+// 全部保留并面呈——登记表语义下源头只为「无登记消亡」写报告（崩溃证据），
+// 不存在「已判定非崩溃的积压」可退役；847 时代的 benign 退役面随判定器唯一化
+// 一并退役（shutting_down 相位报告是 quit 登记写失败的真异常，必须面呈）。
+func TestLifecyclePendingReportsAllSurface(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	removeAllPendingCrashes()
 	t.Cleanup(removeAllPendingCrashes)
@@ -129,84 +195,39 @@ func TestStartupSweepRetiresBenignLifecycleBacklog(t *testing.T) {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "847-plant-"+r.Label+".json"), body, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "tl2259-plant-"+r.Label+".json"), body, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	benign := baseCrashReport("crash")
-	benign.SchemaVersion = 3
-	benign.Source = "native.lifecycle"
-	benign.ExitPhase = "shutting_down"
-	benign.Label = "desktop.abnormal_exit.v2"
-	benignHealthy := benign
-	benignHealthy.Label = "desktop.abnormal_exit.v2-benign-healthy"
-	benignHealthy.ExitPhase = "healthy"
-	wedged := benign
+	shutdown := baseCrashReport("crash")
+	shutdown.SchemaVersion = 3
+	shutdown.Source = "native.lifecycle"
+	shutdown.ExitPhase = "shutting_down"
+	shutdown.Label = "desktop.abnormal_exit.v2"
+	wedged := shutdown
 	wedged.Label = "desktop.abnormal_exit.v2-wedged"
 	wedged.ExitPhase = "wedged"
 	panicReport := baseCrashReport("crash")
 	panicReport.SchemaVersion = 2
 	panicReport.Source = "go"
-	panicReport.Label = "847-real-panic"
-	plant(benign)
-	plant(benignHealthy)
+	panicReport.Label = "tl2259-real-panic"
+	plant(shutdown)
 	plant(wedged)
 	plant(panicReport)
 
 	app := NewApp()
 	app.snapshotPendingCrashForAnalysis()
-	// 2 benign 相位退役 + wedged 与真实 panic 留队 = 2 份。
-	if got := pendingReportCount(t); got != 2 {
-		t.Fatalf("queue holds %d reports after the sweep, want 2 (benign backlog retires; wedged + real panic stay — task 1018-fix2)", got)
+	// 全部面呈、全部留队：登记表语义下没有任何 lifecycle 报告可被静默退役。
+	if got := pendingReportCount(t); got != 3 {
+		t.Fatalf("queue holds %d reports after the snapshot, want 3 (tl2259: nothing sweeps — every queued lifecycle report is crash evidence)", got)
 	}
 	snap := app.PendingCrashSnapshot()
-	if snap.Count != 2 || len(snap.Reports) != 2 {
-		t.Fatalf("snapshot = %d/%d, want 2/2 (wedged evidence + real panic both surface)", snap.Count, len(snap.Reports))
-	}
-	sawRealPanic, sawWedged := false, false
-	for _, path := range pendingCrashPaths() {
-		body, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var r crashReport
-		if err := json.Unmarshal(body, &r); err != nil {
-			t.Fatal(err)
-		}
-		switch {
-		case r.Source == "go":
-			sawRealPanic = true
-		case r.Source == "native.lifecycle":
-			if r.ExitPhase == "shutting_down" || r.ExitPhase == "healthy" {
-				t.Fatalf("benign-phase backlog must retire, not remain: %s", r.ExitPhase)
-			}
-			if r.ExitPhase != "wedged" {
-				t.Fatalf("unexpected surviving lifecycle phase %q", r.ExitPhase)
-			}
-			sawWedged = true
-		default:
-			t.Fatalf("unexpected surviving source %q label %q", r.Source, r.Label)
-		}
-	}
-	if !sawRealPanic || !sawWedged {
-		t.Fatalf("survivors = panic:%v wedged:%v, want both (wedged is crash evidence — task 1018-fix2)", sawRealPanic, sawWedged)
-	}
-	sawSurfacedPanic := false
-	for _, payload := range snap.Reports {
-		var parsed frontendCrashPayload
-		if err := json.Unmarshal([]byte(payload), &parsed); err != nil {
-			t.Fatal(err)
-		}
-		if parsed.Source == "go" && parsed.Label == panicReport.Label {
-			sawSurfacedPanic = true
-		}
-	}
-	if !sawSurfacedPanic {
-		t.Fatal("the real panic report must surface")
+	if snap.Count != 3 || len(snap.Reports) != 3 {
+		t.Fatalf("snapshot = %d/%d, want 3/3 (the shutdown-phase report surfaces too)", snap.Count, len(snap.Reports))
 	}
 }
 
-// 1018 复发场景端到端钉（验收①）：先清后弹的完整启动时序。1018-fix2 起，新鲜无主
+// 1018 复发场景端到端钉（验收①）：先清后弹的完整启动时序。tl2259 起，无登记
 // wedged 面呈 1 份且只面呈 1 份（水位负责不反复）；同场景真实 panic 照常面呈
 // （验收③，不误杀）。
 func TestFalseCrashUpdateRestartScenarioEndToEnd(t *testing.T) {
@@ -215,8 +236,8 @@ func TestFalseCrashUpdateRestartScenarioEndToEnd(t *testing.T) {
 	t.Cleanup(removeAllCrashesAndMarker(t))
 
 	// The 10-19 shape: a manual restart's watchdog-forced quit left a wedged
-	// orphan record (no update-restart marker, gate off, desktop.log zero
-	// panic). Under 1018-fix2 this is a genuine abnormal death — it reports.
+	// orphan record (no planned-exit registration, desktop.log zero panic).
+	// This is a genuine abnormal death — it reports.
 	app := NewApp()
 	app.lifecycle.previousRuns = []desktopLifecycleObservation{
 		{Phase: "wedged", PID: 15380, Version: "v1.38.2", Channel: "stable"},
@@ -281,7 +302,7 @@ func TestFalseCrashUpdateRestartScenarioEndToEnd(t *testing.T) {
 
 // 1018 × 1018-fix2 端到端钉（积压面）：wedged 相位是崩溃证据（watchdog 强杀、
 // 无其他上报通道），已驻留的 wedged 积压在下一次启动面呈一次——「不反复」由
-// 水位（同名文件至多面呈一次）负责，不由退役负责；退役只对 benign 积压成立。
+// 水位（同名文件至多面呈一次）负责。
 func TestWedgedLifecycleBacklogSurfacesOnceOnNextBoot(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	removeAllPendingCrashes()
@@ -328,32 +349,31 @@ func removeAllCrashesAndMarker(t *testing.T) func() {
 	}
 }
 
-// ── task 873: 847 家族第三形态回归钉 ────────────────────────────────────────
+// ── task 873: 847 家族第三形态回归钉（tl2259 收编） ─────────────────────────
 // 1706（2026-10-13 17:14 execute）装机走宽限期超时强制路径：强杀退出把记录留
 // 在 mid-shutdown 相位（closing_*/waiting_runtime_locks），847 的 marker 豁免
-// 检查被 `!lifecycleNoiseBenign` 分支短路——非 benign 相位直接写报告，marker
-// 根本没机会自证。1756 启动弹「检测到上次运行遗留的崩溃报告(1)」。873 修法 =
-// marker 检查提到相位判定之前；1018-fix2 修正为：marker 自证豁免计划退出
-// （静音），无 marker 保护的 mid-shutdown 强杀按异常相位照写。
-func TestUpdateRestartMarkerVouchesForMidShutdownPhaseResidue(t *testing.T) {
+// 检查被 `!lifecycleNoiseBenign` 分支短路——非 benign 相位直接写报告。1756 启动
+// 弹「检测到上次运行遗留的崩溃报告(1)」。873 修法 = marker 检查提到相位判定之
+// 前；tl2259 收编 = 登记消费是唯一豁免面，天然先于一切相位判定（登记表里已经
+// 没有「相位」这个概念）。
+func TestUpdateRestartRegistrationVouchesForMidShutdownPhaseResidue(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	removeAllPendingCrashes()
 	t.Cleanup(removeAllPendingCrashes)
-	plantMarkerAt(t, time.Now().Add(-time.Minute), 5150)
+	plantRegistrationAt(t, time.Now().Add(-time.Minute), 5150, plannedexit.ReasonUpdatePublish)
 
 	app := NewApp()
 	app.lifecycle.previousRuns = []desktopLifecycleObservation{
+		// 真实形态：一个进程至多留一条记录——强杀退出把它留在 mid-shutdown
+		// 相位（873 的 closing_*/waiting_runtime_locks 形态）。登记自证它。
 		{Phase: "closing_shared_hosts", PID: 5150, Version: "v1.38.2", Channel: "stable"},
-		{Phase: "waiting_runtime_locks", PID: 5150, Version: "v1.38.2", Channel: "stable"},
-		{Phase: "closing_tab:abc", PID: 5150, Version: "v1.38.2", Channel: "stable"},
-		// 控制组：无 marker 保护的 mid-shutdown 残留按 1018-fix2 属异常相位
-		// （计划退出的唯一豁免是 marker 自证），照写 1 份报告。
-		{Phase: "closing_shared_hosts", PID: 8642, Version: "v1.38.2", Channel: "stable"},
+		// 控制组：无登记保护的 mid-shutdown 残留照写 1 份报告。
+		{Phase: "waiting_runtime_locks", PID: 8642, Version: "v1.38.2", Channel: "stable"},
 	}
 	app.recordPreviousRunDiagnostics()
-	// marker 自证的三条静音 + 无 marker 的异常相位一条照写 = 1 份。
+	// 登记自证的一条静音 + 无登记的异常相位一条照写 = 1 份。
 	if got := pendingReportCount(t); got != 1 {
-		t.Fatalf("pending reports = %d, want 1 (marker vouch quiets its own PID; the markerless mid-shutdown death reports — task 1018-fix2)", got)
+		t.Fatalf("pending reports = %d, want 1 (the registration vouches its own PID; the registrationless mid-shutdown death reports)", got)
 	}
 	var reportedPID int
 	for _, path := range pendingCrashPaths() {
@@ -368,19 +388,18 @@ func TestUpdateRestartMarkerVouchesForMidShutdownPhaseResidue(t *testing.T) {
 		reportedPID = r.ProcessPID
 	}
 	if reportedPID != 8642 {
-		t.Fatalf("reported PID = %d, want 8642 (the markerless residue, not a marker-vouched one)", reportedPID)
+		t.Fatalf("reported PID = %d, want 8642 (the unregistered residue, not a registered one)", reportedPID)
 	}
 }
 
 // ── task 1002: 847 家族新形态——迟到认领的陈旧 record 不再面呈 ──────────────
 // 20261019 1038 / 20261020 1058 装机实锤：一个更早异常死亡（watchdog 强杀）
 // 留下的 record 在其自然后继启动时未被认领（Windows 认领竞争落败 / PID 复用
-// 判活误真），跨若干次启动后才被某次更新重启的新进程认领——此刻盘上 marker
-// 属于别的进程，PID 交叉自证正确拒绝，陈旧 record 被写成崩溃报告并面呈
-// 「检测到上次运行遗留的崩溃报告」，用户在更新后看到即读成「更新崩了」。
-// 修法 = consume-pass 时戳：某 record 的最后一次相位写入早于「上一次启动的
-// 认领扫描」，则本次启动不是它的直接后继，「上次运行」的说法不成立——退役
-// 不写报告（认领已把文件从盘上删除），带命名日志 + metrics（1545 反静默）。
+// 判活误真），跨若干次启动后才被某次更新重启的新进程认领——陈旧 record 被写成
+// 崩溃报告并面呈，用户在更新后看到即读成「更新崩了」。修法 = consume-pass 时戳：
+// 某 record 的最后一次相位写入早于「上一次启动的认领扫描」，则本次启动不是它
+// 的直接后继——退役不写报告。tl2259 保持该归属判定，且把 stale 检查提到登记
+// 消费之前：迟到的认领不得把属于直接后继的登记消费掉。
 
 // plantConsumePassAt writes a consume-pass stamp at an explicit time so tests
 // can simulate an intermediate boot's pass.
@@ -402,20 +421,20 @@ func plantConsumePassAt(t *testing.T, at time.Time) {
 	}
 }
 
-// 0911→1038 形态端到端：更新重启的启动（盘上有他人 PID 的新鲜 marker）认领
-// 到一份 57 分钟前强杀留下的 wedged record，而 10 分钟前的中间启动已经过手
-// 目录——该 record 退役不写报告；同一次扫描里「上次运行」的直接后继死亡
-// （相位写入晚于那次过手）照写——退役只吞陈旧件，不吞真崩溃。
+// 0911→1038 形态端到端：57 分钟前强杀留下的 wedged record 被 10 分钟前的中间
+// 启动过手——退役不写报告；同一次扫描里「上次运行」的直接后继死亡照写——退役
+// 只吞陈旧件，不吞真崩溃。tl2259 增补断言：stale 退役不得消费盘上登记。
 func TestStaleLifecycleRecordFromIntermediatePassRetired(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	removeAllPendingCrashes()
 	t.Cleanup(removeAllCrashesAndMarker(t))
 
-	// The update-restart boot's marker belongs to another PID — the vouch
-	// correctly refuses the stale record (this is the 847/873 boundary).
-	plantMarkerAt(t, time.Now().Add(-time.Minute), 777)
 	priorPass := time.Now().Add(-10 * time.Minute)
 	plantConsumePassAt(t, priorPass)
+	// The update-restart boot's own registration (the direct successor's
+	// evidence) must survive this scan untouched by the stale record's
+	// retirement.
+	plantRegistrationAt(t, time.Now().Add(-time.Minute), 777, plannedexit.ReasonUpdatePublish)
 
 	app := NewApp()
 	app.lifecycle.priorPassAt = priorPass
@@ -430,10 +449,9 @@ func TestStaleLifecycleRecordFromIntermediatePassRetired(t *testing.T) {
 			UpdatedAt: time.Now().Add(-time.Minute).Format(time.RFC3339Nano)},
 	}
 	app.recordPreviousRunDiagnostics()
-	// 三层并集（见文件头）：stale 件退役不写、计划退出两类不触发、fresh+wedged
-	// 写 1 份——本用例断言合计恰好 1 份。
+	// stale 件退役不写 + fresh+wedged（无登记）写 1 份——合计恰好 1 份。
 	if got := pendingReportCount(t); got != 1 {
-		t.Fatalf("pending reports = %d, want 1 (stale record retires silently; the fresh wedged death keeps reporting — task 1018-fix2)", got)
+		t.Fatalf("pending reports = %d, want 1 (stale record retires silently; the fresh wedged death keeps reporting)", got)
 	}
 	// 那 1 份必须来自控制组（PID 9999），不能是已退役的 stale 件（PID 15380）。
 	var reportedPID int
@@ -453,6 +471,11 @@ func TestStaleLifecycleRecordFromIntermediatePassRetired(t *testing.T) {
 	}
 	if reportedPID != 9999 {
 		t.Fatalf("reported PID = %d, want 9999 (the fresh control, not the retired stale record 15380)", reportedPID)
+	}
+	// tl2259 增补：本次扫描只处置 stale 件，直接后继（PID 777）的登记必须在盘
+	// ——stale 退役消费它 = 下一次启动误报。
+	if _, ok := plannedexit.Vouch(777); !ok {
+		t.Fatal("the stale record's retirement must not consume the direct successor's registration")
 	}
 }
 
