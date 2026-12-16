@@ -447,11 +447,12 @@ func (c *Client) WithSFTP(ctx context.Context, fn func(*sftpfs.FS) error) error 
 // the error reaches the caller. tl2188r7 gated that heal on Delivered()==0
 // (first touch only, one immediate retry); tl2188r8 opens it to every
 // connection-lost failure — the 0214 relapse (desktop.log 08:21:04,
-// continuation op=list_dir_page, zero connection-level events after it)
-// showed continuation pages dying with the same "connection lost: read
-// header: EOF" while the probe short-circuits on the healthy transport, and
-// a burst of fresh-session kills exhausting the single retry — so the heal
-// now carries a bounded paced rebuild budget (see pagerRebuildRetries).
+// op=list_dir_page; the log line carries no page index or delivered count,
+// so first-touch vs continuation is UNDETERMINABLE from it) left
+// continuation pages unguarded either way: the R7 Delivered gate shut the
+// heal mouth for any page past the first, and the single retry exhausted on
+// burst kills — so the heal now carries a bounded paced rebuild budget (see
+// pagerRebuildRetries) and both shapes ride the same cycle.
 // The healed/rebuilt pager restarts the listing from the top (SFTP has no
 // readdir seek); the frontend's append de-dup drops the replayed prefix.
 //
@@ -494,18 +495,20 @@ func (c *Client) DirPage(ctx context.Context, dir string, max int) ([]sftpfs.Ent
 		return entries, done, err
 	}
 	// tl2188r8: ANY-touch heal. The R7 gate (Delivered()==0) covered only
-	// the first touch; the 0214 relapse proved continuation pages die too
-	// (desktop.log 08:21:04, op=list_dir_page after pages had landed) and
-	// never re-entered the heal mouth. Every connection-lost failure now
-	// rides the same cycle: WithSFTP probe → heal → pagerFor rebuild
-	// (pagerFor's creation path runs the probe/heal mouth itself — the
-	// single liveness implementation, no second mechanism), retried within
-	// the bounded budget below.
+	// the first touch; the continuation shape never re-entered the heal
+	// mouth — a gap read out of the CODE (any page past the first is
+	// excluded), not pinned to the 0214 log line (which carries no page
+	// index or delivered count: first-touch vs continuation is
+	// indeterminable there, and R8 covers both). Every connection-lost
+	// failure now rides the same cycle: WithSFTP probe → heal → pagerFor
+	// rebuild (pagerFor's creation path runs the probe/heal mouth itself —
+	// the single liveness implementation, no second mechanism), retried
+	// within the bounded budget below.
 	//
 	// Budget (the pager-path twin of maxStaleHealRounds): the first retry
 	// is immediate (the R7 latency); a failure after THAT is the burst-kill
-	// shape the 0214 relapse hit (the WithSFTP doc records the NAS killing
-	// fresh sessions 322ms/685ms after restore), so further rebuilds wait
+	// shape (the WithSFTP doc records the NAS killing fresh sessions
+	// 322ms/685ms after restore), so further rebuilds wait
 	// pagerRebuildBackoff before each attempt, giving the server's session
 	// budget time to settle. Bounded at pagerRebuildRetries rebuilds and
 	// paced — no loops, no storm. A transport that dies during the backoff
