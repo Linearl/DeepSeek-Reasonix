@@ -119,7 +119,15 @@ type ProjectState struct {
 	Root     string `json:"root"`
 	State    string `json:"state"` // stopped | starting | running | degraded | failed
 	Color    string `json:"color,omitempty"`
-	Group    string `json:"group,omitempty"`
+	// Group is the project-group title the desktop sidebar files this project
+	// under (organization.ProjectGroup.Title), resolved live from the shared
+	// organization store (desktop-projects.json) at manifest time. The key is
+	// ALWAYS present — an ungrouped project serializes `group: ""` rather than
+	// dropping the key (20261216 tl2266: gc-line deserializes the manifest and
+	// branches on key presence; an omitted key reads as a schema drift, not as
+	// "ungrouped"). handleManifest overwrites this from loadProjectGroupTitles
+	// so late group edits show without a pool restart.
+	Group    string `json:"group"`
 	Sessions int    `json:"sessions,omitempty"`
 	Err      string `json:"err,omitempty"`
 }
