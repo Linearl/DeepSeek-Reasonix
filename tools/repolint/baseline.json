@@ -1,12 +1,12 @@
 {
   "limits": {
-    "banner": 189,
+    "banner": 190,
     "commented-code": 5,
     "complexity": 2765,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 21681,
-    "file-size": 187907,
+    "essay": 21697,
+    "file-size": 188013,
     "function-size": 19545,
     "layering": 2,
     "marker": 0,
@@ -1702,6 +1702,9 @@
     },
     "desktop/servepool_host_tl2212_test.go": {
       "essay": 2
+    },
+    "desktop/servepool_inbox_gate_global_tl2264_test.go": {
+      "essay": 6
     },
     "desktop/servepool_takeover_gate.go": {
       "essay": 24
@@ -6387,8 +6390,8 @@
       "essay": 4
     },
     "internal/servepool/gateway.go": {
-      "essay": 52,
-      "file-size": 105,
+      "essay": 53,
+      "file-size": 198,
       "narrative": 1
     },
     "internal/servepool/gateway_accesslog_tl2219_test.go": {
@@ -6420,6 +6423,10 @@
     "internal/servepool/gateway_virtual_endpoints_tl2244_test.go": {
       "essay": 5
     },
+    "internal/servepool/gateway_virtual_inbox_tl2264_test.go": {
+      "banner": 1,
+      "essay": 9
+    },
     "internal/servepool/open_singleflight_tl2211_test.go": {
       "essay": 5
     },
@@ -6434,7 +6441,7 @@
     },
     "internal/servepool/servepool.go": {
       "essay": 58,
-      "file-size": 217,
+      "file-size": 230,
       "function-size": 74
     },
     "internal/servepool/slug_test.go": {
