@@ -12,7 +12,7 @@ import { InlineAssistantReasoning } from "./InlineAssistantReasoning";
 import { ToolCard } from "./ToolCard";
 import { ReadOnlyBatch } from "./ReadOnlyBatch";
 import { ToolGroup } from "./ToolGroup";
-import { CompactionCard, HostProtocolNoticeCard, NoticeCard, PhaseCard, SteerCard } from "./TranscriptCards";
+import { CompactionCard, DateSeparatorCard, HostProtocolNoticeCard, NoticeCard, PhaseCard, SteerCard } from "./TranscriptCards";
 import { isHostProtocolNoticeText } from "../lib/hostProtocolNotice";
 import { ExtensionCard } from "./ExtensionCard";
 import { LiveAssistantMessage } from "./LiveAssistantMessage";
@@ -99,6 +99,8 @@ export function useTranscriptRowRenderer({
   return useCallback((row: TranscriptRow): ReactNode => {
     switch (row.kind) {
       case "older-history": return null;
+      // tl2272: day-boundary strip (今天/昨天/YYYY-MM-DD) — derived chrome row.
+      case "date-separator": return <DateSeparatorCard dayKey={row.dayKey} atMs={row.atMs} />;
       case "user": {
         const checkpoint = row.turn == null ? undefined : checkpointsByTurn.get(row.turn);
         return <UserMessage

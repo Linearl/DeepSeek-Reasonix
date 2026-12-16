@@ -8601,6 +8601,31 @@ body > .mermaid-diagram--fullscreen {
   user-select: text;
   -webkit-user-select: text;
 }
+/* tl2272: 日期分隔条（今天/昨天/YYYY-MM-DD）——静态条族（phase/turn-actions
+   同语言）：左右 hairline 夹居中小字。派生展示行：不可划选、不产 find hit。 */
+.transcript__row > .date-sep {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 0;
+  margin-bottom: var(--transcript-row-gap-compact);
+  min-height: 24px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.transcript__row > .date-sep::before,
+.transcript__row > .date-sep::after {
+  content: "";
+  flex: 1 1 0;
+  height: 1px;
+  background: var(--border);
+}
+.date-sep__label {
+  flex-shrink: 0;
+  font-size: var(--text-xs);
+  color: var(--fg-faint);
+  letter-spacing: 0.02em;
+}
 .turn-actions {
   display: flex;
   align-items: center;

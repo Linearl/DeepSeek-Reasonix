@@ -142,6 +142,9 @@ export function extractRowFindText(row: TranscriptRow): string {
       return row.text;
     case "process-header":
       return row.open ? "" : row.segment.displayItems.map(itemFindText).join("\n");
+    // tl2272: the derived day strip is chrome, not message content — keep it
+    // out of the hit set.
+    case "date-separator":
     case "older-history":
     default:
       return "";
