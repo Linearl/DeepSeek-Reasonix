@@ -5,8 +5,8 @@
     "complexity": 2765,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 21881,
-    "file-size": 188184,
+    "essay": 21900,
+    "file-size": 188192,
     "function-size": 19539,
     "layering": 2,
     "marker": 0,
@@ -6449,6 +6449,9 @@
     "internal/servepool/gateway_inbox.go": {
       "essay": 7
     },
+    "internal/servepool/gateway_manifest_group_test.go": {
+      "essay": 14
+    },
     "internal/servepool/gateway_proxy_cache_test.go": {
       "essay": 2
     },
@@ -6485,8 +6488,8 @@
       "banner": 2
     },
     "internal/servepool/servepool.go": {
-      "essay": 58,
-      "file-size": 230,
+      "essay": 63,
+      "file-size": 238,
       "function-size": 74
     },
     "internal/servepool/slug_test.go": {
