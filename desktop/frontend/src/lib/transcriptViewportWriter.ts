@@ -13,7 +13,12 @@ import type { TranscriptWriteRequest, TranscriptWriteResult } from "./transcript
  * scroll follow when the lab switch is on — native smooth scrollTo behind
  * the DSH ScrollFollow guards. Every other write (anchor restores, prepends,
  * question jumps, reader edges) keeps the exact pre-1165 instant assignment;
- * with the switch off even tail writes do (byte-for-byte). */
+ * with the switch off even tail writes do (byte-for-byte).
+ * tl2287: one tail-class exception — a `landing` write (the kernel-armed
+ * surface-restore bottom positioning after a tab switch-back) positions
+ * instantly even with the switch on: the restore template (tl1187) lands
+ * synchronously, and the smooth follow animation belongs to the streaming
+ * follow steady state, not to switch-back restore. */
 export class TranscriptViewportWriter {
   private element: HTMLElement | null = null;
   private generation = 0;
@@ -215,7 +220,15 @@ export class TranscriptViewportWriter {
     // tl 1165: smooth tail follow. Only the tail-class write (the non-finite
     // floor request behind the `tail-follow` owner) is eligible; everything
     // else keeps the pre-1165 instant write below.
-    if (isTailClass && smoothOn) {
+    // tl2287: a `landing` write (the surface-restore bottom positioning the
+    // kernel arms for exactly one write after a tail restore) is exempt — the
+    // tl1187 restore template positions a switched-back surface
+    // synchronously; animating it is the visible top-to-bottom scroll the
+    // switch-back reports describe. Landing writes fall through to the
+    // instant write below (same telemetry shape as every other instant tail
+    // write), and every NON-landing tail write keeps the smooth path
+    // byte-for-byte.
+    if (isTailClass && smoothOn && request.landing !== true) {
       // Lazy settle first: a delivery that already reached the earlier target
       // frees the gate even without scroll events between two writes.
       this.follower.noteScroll(element);
@@ -351,7 +364,12 @@ export class TranscriptViewportWriter {
     if (isTailClass) this.tailDeliveryTop = landed;
     if (isTailClass || request.owner === "tail-follow") {
       this.trace?.recordAutoFollow({
-        source: smoothOn ? "writer.smooth-near-instant" : "writer.instant-tail",
+        // tl2287: a landing instant write gets its own source name so the
+        // diagnostic stream tells "switch-back positioned instantly" apart
+        // from the smooth follow's near-bottom instant arrivals.
+        source: smoothOn
+          ? (request.landing === true ? "writer.landing-instant" : "writer.smooth-near-instant")
+          : "writer.instant-tail",
         outcome,
         owner: request.owner,
         generation: request.generation,

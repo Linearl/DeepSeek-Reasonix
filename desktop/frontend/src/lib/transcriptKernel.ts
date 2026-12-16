@@ -61,6 +61,17 @@ export type TranscriptWriteRequest = {
   owner: TranscriptScrollOwner;
   intent: ViewportIntent;
   offset: number;
+  /** tl2287: this tail-class write is a surface-restore landing (the tab
+   * switch-back bottom positioning of the tl1187/tl1204 restore protocol) and
+   * must position INSTANTLY. The smooth follow layer (tl1165) exists for the
+   * streaming follow steady state; animating a restore landing is the visible
+   * "scrolls from mid-transcript down to the bottom" artifact of
+   * desktop.log 20261216 seq=334 (moved=4401 anim=1). The kernel arms this
+   * flag for exactly one write (tailLandingPending) so the streaming follow
+   * semantics are untouched from the second write on. Everything else
+   * (anchors, prepends, jumps, reader edges — and any pre-tl2287 request
+   * shape) leaves the field absent. */
+  landing?: boolean;
 };
 
 export type TranscriptWriteResult = {
@@ -269,6 +280,20 @@ export class TranscriptKernel {
   // the block was still unmeasurable). Consumed by the first viewport-present
   // correction for that key, or superseded by real user displacement.
   private surfaceRestoreKey: string | null = null;
+  // tl2287: the tail-restore landing is still undelivered. Armed by
+  // replaceSurface when the restored anchor is the tail (and by
+  // restoreLanding's measured demotion, which reaches the same tail landing
+  // from a block snapshot); consumed by exactly ONE accepted tail-class write
+  // — that write carries `landing: true` and the writer positions instantly
+  // (no smooth follow animation on a tab switch-back). Released by a real
+  // reader displacement (the reader owns the viewport now) and by scrollToTail
+  // (an explicit bottom request keeps its tl1165 animation). Without this
+  // state the switch-back landing rode the streaming follow's smooth path and
+  // every tab switch played a visible top-to-bottom animation
+  // (desktop.log 20261216: seq=334 moved=4401 anim=1, seq=338 moved=661
+  // anim=1 — both on inactive, not-streaming tabs whose content was already
+  // at the bottom).
+  private tailLandingPendingValue = false;
 
   constructor(options: { clock?: TranscriptKernelClock; emit?: (event: TranscriptKernelEvent) => void; trace?: ScrollBounceTracer } = {}) {
     this.clock = options.clock ?? defaultClock();
@@ -290,6 +315,12 @@ export class TranscriptKernel {
   /** tl 1241: the bottom verdict captured when `session` was switched away
    * from (the replaceSurface restore input), or undefined if it never was. */
   peekBottomSnapshot(session: string): boolean | undefined { return this.bottomBySession.get(session); }
+  /** tl2287: read-only visibility into the one-shot instant-landing arming —
+   * true between a tail restore (replaceSurface / measured demotion) and its
+   * first accepted tail write (or a reader displacement / scrollToTail).
+   * Diagnostics and tests use it to tell a still-pending switch-back landing
+   * from the ordinary streaming follow state. */
+  get tailLandingPending(): boolean { return this.tailLandingPendingValue; }
   get safeMode(): boolean { return this.safeModeValue; }
   get userGestureActive(): boolean { return this.userGesture; }
   get nativeGestureLeaseActive(): boolean { return this.nativeGestureTimer !== null; }
@@ -308,6 +339,7 @@ export class TranscriptKernel {
     this.deferredStructural = null;
     this.alignedAnchor = null;
     this.surfaceRestoreKey = null;
+    this.tailLandingPendingValue = false;
     if (this.tailFrame !== null) this.clock.cancelAnimationFrame(this.tailFrame);
     this.tailFrame = null;
     this.generationValue += 1;
@@ -362,6 +394,16 @@ export class TranscriptKernel {
     // explicit restore transaction may have expired while the block was still
     // unmeasurable). Real displacement supersedes it.
     this.surfaceRestoreKey = this.anchorValue.kind === "block" ? this.anchorValue.blockKey : null;
+    // tl2287: a tail restore owes the viewport ONE instant landing write. The
+    // tl1187 template positions a restored tail synchronously, but since
+    // tl1165 the write itself can be hijacked into a smooth follow animation
+    // (writer sees an ordinary tail-class floor request) — the switch-back
+    // plays "scroll from mid-transcript to the bottom" instead of being there.
+    // Arming here covers both landing routes (the tl1341 deferred discharge
+    // and the settleGeometry tail-sync subsidy) with one flag; a block anchor
+    // restore (the reader's own position) never arms — its writes were always
+    // instant and pulling it to the bottom is exactly what tl1196 forbids.
+    this.tailLandingPendingValue = this.anchorValue.kind === "tail";
     return { generation: this.generationValue, anchor: this.anchorValue };
   }
 
@@ -448,6 +490,12 @@ export class TranscriptKernel {
     if (displaced) {
       this.lastScrollTop = snapshot.scrollTop;
       this.atBottomValue = atBottom;
+      // tl2287: a real reader displacement supersedes the pending landing —
+      // the reader took the viewport before the restore write landed, so the
+      // next tail write belongs to the ordinary follow semantics (and a
+      // reader intent issues no tail write at all). Programmatic writes never
+      // reach this branch: writeTop absorbs their scroll echoes above.
+      this.tailLandingPendingValue = false;
     }
     this.intentValue = atBottom ? "tail" : "reader";
     this.anchorValue = this.intentValue === "tail" ? { kind: "tail" } : this.capture(snapshot);
@@ -567,6 +615,12 @@ export class TranscriptKernel {
       this.atBottomValue = true;
       this.anchors.set(this.session, this.anchorValue);
       this.surfaceRestoreKey = null;
+      // tl2287: the demotion reaches the same tail landing as replaceSurface's
+      // tail restore — arm the instant landing for it too (the viewport
+      // measures at the bottom, so the write is usually a ≤4px no-op; arming
+      // keeps the semantics uniform when the landing write still carries a
+      // real gap).
+      this.tailLandingPendingValue = true;
       this.trace?.recordAtBottomFlip({
         source: "kernel.restore-landing",
         generation: this.generationValue,
@@ -1094,6 +1148,10 @@ export class TranscriptKernel {
 
   scrollToTail(): boolean {
     this.interactionVersion += 1;
+    // tl2287: an explicit bottom request is a user navigation, not a restore
+    // landing — it keeps the tl1165 smooth follow animation. Release the
+    // one-shot arming so this write is not forced instant.
+    this.tailLandingPendingValue = false;
     const prevIntent = this.intentValue;
     this.intentValue = "tail";
     this.anchorValue = { kind: "tail" };
@@ -1224,6 +1282,20 @@ export class TranscriptKernel {
 
   private writeAndFinish(active: ActiveTransaction, owner: TranscriptScrollOwner, requested: number): boolean {
     if (!this.write || active.transaction.generation !== this.generationValue || this.userGesture) return false;
+    // tl2287: the pending restore landing marks every tail-class write until
+    // it is truly delivered — the marked write positions instantly (writer
+    // skips the tl1165 smooth follow for it). CONSUMPTION is deliberately
+    // stricter than acceptance: the switch tick's synchronous chain-a write
+    // runs against the OUTGOING surface's geometry (tl1341 — the incoming
+    // block window has not mounted, geometryVersion is still 0), so even an
+    // accepted write there has not delivered THIS surface's landing; a no-op
+    // on a grown floor has not moved anything either. The arming is consumed
+    // only by a write past the first geometry observation of this surface
+    // (geometryVersion > 0 — the settle pass has measured the incoming
+    // extent), where accepted/landed/native-clamped all mean the viewport is
+    // where the writer could put it. From the next write on, streaming follow
+    // keeps its smooth semantics unchanged.
+    const landingWrite = !Number.isFinite(requested) && this.tailLandingPendingValue;
     const result = this.write({
       session: this.session,
       generation: this.generationValue,
@@ -1232,10 +1304,12 @@ export class TranscriptKernel {
       owner,
       intent: this.intentValue,
       offset: requested,
+      landing: landingWrite || undefined,
     });
     this.emitEvent(active.transaction, owner, requested, result.offset, result.accepted ? "accepted" : result.reason ?? "rejected");
     if (result.accepted) {
       if (result.changed) this.writeTop = result.offset;
+      if (landingWrite && this.geometryVersion > 0) this.tailLandingPendingValue = false;
       if (active.transaction.kind === "prepend") {
         if (active.settleFrame != null) this.clock.cancelAnimationFrame(active.settleFrame);
         active.settleFrame = this.clock.requestAnimationFrame(() => {
@@ -1249,6 +1323,9 @@ export class TranscriptKernel {
       // correction - tail follow visibly detached for up to a second during
       // collapse animations. Finish immediately so the next geometry pass can
       // retry with fresh geometry.
+      // tl2287: same consumption gate — a clamp against the switch tick's
+      // stale extent says nothing about THIS surface's floor.
+      if (landingWrite && this.geometryVersion > 0) this.tailLandingPendingValue = false;
       this.finish(active.transaction.id, "cancelled", "native-clamp");
     }
     return result.accepted;
