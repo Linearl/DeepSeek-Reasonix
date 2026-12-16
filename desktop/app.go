@@ -416,6 +416,16 @@ type App struct {
 	// tabFanoutHubPtr (tl2222) lazily holds the SSE fan-out hub behind
 	// GET /tabs/events. Lazily built because tests construct App{} bare.
 	tabFanoutHubPtr atomic.Pointer[tabEventFanout]
+	// gatewayDecisionIdemPtr (tl2222p3) lazily holds the pass-through decision
+	// idempotency cache behind POST /tabs/<id>/approve|deny|answer. Lazily
+	// built because tests construct App{} bare.
+	gatewayDecisionIdemPtr atomic.Pointer[gatewayDecisionIdem]
+	// gatewayPassThroughTrace (tl2222p3) is the audit-trace sink for gateway
+	// pass-through decisions (approve/deny/answer), wired to the tl2081-style
+	// collab mail recorder at bridge install. Nil keeps the action chain
+	// functional but trace-free — the trace is a view, never a dependency
+	// (tl2081 contract).
+	gatewayPassThroughTrace func(sessionPath, action, requestID, deviceID, summary string)
 	// Task 790: the resident ACP listener (lab switch experimental_acp_listen,
 	// 铁律 2 default off). Nil = not running, the only state a default
 	// install ever reaches.

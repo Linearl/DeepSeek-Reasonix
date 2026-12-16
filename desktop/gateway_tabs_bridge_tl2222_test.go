@@ -76,7 +76,7 @@ func TestRemoteCancelDrivesDesktopStopEntryTL2222(t *testing.T) {
 	tab.Ctrl = fake
 	app.mu.Unlock()
 
-	resp := app.gatewayTabAction(tab.ID, "cancel", nil)
+	resp := app.gatewayTabAction(tab.ID, "cancel", "", nil)
 	if resp.Code != "" {
 		t.Fatalf("cancel returned error code %q (%s), want success", resp.Code, resp.Message)
 	}
@@ -90,7 +90,7 @@ func TestRemoteCancelDrivesDesktopStopEntryTL2222(t *testing.T) {
 
 	// Second remote press advances the same escalation (the three-level
 	// ladder's counter is the press count on the shared entry).
-	resp = app.gatewayTabAction(tab.ID, "cancel", nil)
+	resp = app.gatewayTabAction(tab.ID, "cancel", "", nil)
 	if resp.Code != "" {
 		t.Fatalf("second cancel error: %q", resp.Code)
 	}
@@ -112,7 +112,7 @@ func TestRemoteCancelDrivesDesktopStopEntryTL2222(t *testing.T) {
 // bound method would produce for a missing tab.
 func TestRemoteCancelUnknownTabTL2222(t *testing.T) {
 	app, _ := newTabsBridgeFixtureTL2222(t)
-	resp := app.gatewayTabAction("no-such-tab", "cancel", nil)
+	resp := app.gatewayTabAction("no-such-tab", "cancel", "", nil)
 	if resp.Status != http.StatusNotFound || resp.Code != "tab_not_found" {
 		t.Fatalf("unknown-tab cancel = %+v, want 404 tab_not_found", resp)
 	}
@@ -124,7 +124,7 @@ func TestRemoteCancelUnknownTabTL2222(t *testing.T) {
 func TestRemoteCancelWorkspaceNotReadyTL2222(t *testing.T) {
 	app, tab := newTabsBridgeFixtureTL2222(t)
 
-	resp := app.gatewayTabAction(tab.ID, "cancel", nil)
+	resp := app.gatewayTabAction(tab.ID, "cancel", "", nil)
 	if resp.Status != http.StatusConflict || resp.Code != "workspace_starting" {
 		t.Fatalf("fresh-tab cancel = %+v, want 409 workspace_starting", resp)
 	}
@@ -132,7 +132,7 @@ func TestRemoteCancelWorkspaceNotReadyTL2222(t *testing.T) {
 	app.mu.Lock()
 	tab.StartupErr = "provider unreachable"
 	app.mu.Unlock()
-	resp = app.gatewayTabAction(tab.ID, "cancel", nil)
+	resp = app.gatewayTabAction(tab.ID, "cancel", "", nil)
 	if resp.Status != http.StatusConflict || resp.Code != "workspace_start_failed" {
 		t.Fatalf("failed-start cancel = %+v, want 409 workspace_start_failed", resp)
 	}
@@ -263,7 +263,7 @@ func TestRemoteOpenReusesDesktopTabWithoutMarkerTL2222(t *testing.T) {
 // user opened is never closable remotely.
 func TestRemoteCloseRefusesDesktopOwnedTabTL2222(t *testing.T) {
 	app, tab := newTabsBridgeFixtureTL2222(t)
-	resp := app.gatewayTabAction(tab.ID, "close", nil)
+	resp := app.gatewayTabAction(tab.ID, "close", "", nil)
 	if resp.Status != http.StatusForbidden || resp.Code != "not_remote_opened" {
 		t.Fatalf("close of desktop-owned tab = %+v, want 403 not_remote_opened", resp)
 	}
@@ -280,7 +280,7 @@ func TestRemoteCloseRefusesRunningTurnTL2222(t *testing.T) {
 	tab.Ctrl = fake
 	app.mu.Unlock()
 
-	resp := app.gatewayTabAction(tab.ID, "close", nil)
+	resp := app.gatewayTabAction(tab.ID, "close", "", nil)
 	if resp.Status != http.StatusConflict || resp.Code != "turn_running" {
 		t.Fatalf("close with running turn = %+v, want 409 turn_running", resp)
 	}
@@ -303,7 +303,7 @@ func TestRemoteCloseClosesIdleRemoteTabTL2222(t *testing.T) {
 	app.tabOrder = []string{remoteTab.ID, neighbor.ID}
 	app.mu.Unlock()
 
-	resp := app.gatewayTabAction(remoteTab.ID, "close", nil)
+	resp := app.gatewayTabAction(remoteTab.ID, "close", "", nil)
 	if resp.Code != "" {
 		t.Fatalf("close of idle remote tab = %+v, want success", resp)
 	}
@@ -326,7 +326,7 @@ func TestRemoteCloseClosesIdleRemoteTabTL2222(t *testing.T) {
 // next action (approve/answer/plan-confirm) lands.
 func TestUnknownActionTL2222(t *testing.T) {
 	app, tab := newTabsBridgeFixtureTL2222(t)
-	resp := app.gatewayTabAction(tab.ID, "approve", nil)
+	resp := app.gatewayTabAction(tab.ID, "approve", "", nil)
 	if resp.Status != http.StatusNotFound || resp.Code != "unknown_action" {
 		t.Fatalf("unknown action = %+v, want 404 unknown_action", resp)
 	}
