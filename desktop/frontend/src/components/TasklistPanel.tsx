@@ -66,7 +66,6 @@ import {
   writeTasklistChartModes,
   writeTasklistView,
   type TasklistChartCard,
-  type TasklistChartMode,
   type TasklistChartModes,
   type TasklistSortDir,
   type TasklistSortKey,
