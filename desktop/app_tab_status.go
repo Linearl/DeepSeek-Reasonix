@@ -73,7 +73,9 @@ func (a *App) ContextUsageForTab(tabID string) ContextInfo {
 		// 22:12 用户两帧截图）。降级顺序：先服该 tab 上一次成功读数的缓存
 		// （数字真实、仅陈旧——读数与控制器重建互不回归，破坏即红②的降级路径）；
 		// 缓存也没有（首次打开/进程刚启动）才标 NoReading，让前端显「未知」。
-		if cached, _, ok := a.cachedContextUsageForTab(tabID); ok {
+		// tl2255：缓存按会话身份对账（tab.SessionPath）——controller rotation
+		// 或恢复 fork 换会话后，旧会话的读数不得 serve 给新会话。
+		if cached, _, ok := a.cachedContextUsageForTab(tabID, tab.SessionPath); ok {
 			info.Used = cached.used
 			info.Window = cached.window
 			info.CompactRatio = cached.compactRatio

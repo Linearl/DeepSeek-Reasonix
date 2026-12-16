@@ -41,6 +41,11 @@ func newContextUsageFixture(t *testing.T) *contextUsageFixture {
 		Ctrl:        control.New(control.Options{Executor: ag, Sink: event.Discard, SessionDir: dir, SessionPath: filepath.Join(dir, "session.jsonl")}),
 		DisabledMCP: map[string]ServerView{},
 	}
+	// tl2255: mirror the production session-identity sync (restored tabs carry
+	// their controller's session path; live reads re-sync via
+	// tabSyncTelemetryToSession) — the gauge cache keys entries on this
+	// identity, so the degrade-path fixture must carry it too.
+	tab.SessionPath = tab.Ctrl.SessionPath()
 	tab.Sink = newTabSink(tab.ID, app, nil)
 	installNoopRuntimeEvents(app, tab.Sink)
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}

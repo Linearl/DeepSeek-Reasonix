@@ -2431,13 +2431,16 @@ func (a *App) NotifyAskReattachForTab(tabID, id string) {
 // "switch-tab:ancillary context" timing breadcrumb.
 func (a *App) boundedContextUsageCompute(tabID string, ctrl control.SessionAPI) contextUsageCompute {
 	limit := a.contextUsageReadLimit()
+	// tl2255: the read's session identity, captured before the goroutine so the
+	// cache entry carries the session it was computed against.
+	sessionPath := ctrl.SessionPath()
 	// Buffered channel: once the timeout branch has returned, the late send
 	// lands in the buffer and the goroutine exits - an abandoned read never
 	// leaks on the send, and its storeContextUsageCache still lands.
 	done := make(chan contextUsageCompute, 1)
 	go func() {
 		compute := a.contextUsageComputeRun(ctrl)
-		a.storeContextUsageCache(tabID, compute)
+		a.storeContextUsageCache(tabID, sessionPath, compute)
 		done <- compute
 	}()
 	select {
@@ -2445,7 +2448,7 @@ func (a *App) boundedContextUsageCompute(tabID string, ctrl control.SessionAPI) 
 		a.contextUsageNoticeCleared(tabID)
 		return compute
 	case <-time.After(limit):
-		if cached, at, ok := a.cachedContextUsageForTab(tabID); ok {
+		if cached, at, ok := a.cachedContextUsageForTab(tabID, sessionPath); ok {
 			// A fallback hit is not an error for the caller - the switch must
 			// go through - but it must leave a trace, or the multi-second
 			// stalls that motivated task 882 would stay invisible forever.
@@ -2529,23 +2532,31 @@ func (a *App) contextUsageComputeRun(ctrl control.SessionAPI) contextUsageComput
 	return contextUsageComputeFromController(ctrl)
 }
 
-func (a *App) cachedContextUsageForTab(tabID string) (contextUsageCompute, time.Time, bool) {
+// cachedContextUsageForTab returns the tab's last completed read, but only
+// when it belongs to the same session (tl2255): sessionPath must match the
+// entry's identity, and an empty want (a controller with no persistence
+// identity) never matches — an unidentified session must not inherit another
+// session's gauge numbers.
+func (a *App) cachedContextUsageForTab(tabID, sessionPath string) (contextUsageCompute, time.Time, bool) {
 	a.contextUsageCacheMu.Lock()
 	defer a.contextUsageCacheMu.Unlock()
 	entry, ok := a.contextUsageCache[tabID]
 	if !ok {
 		return contextUsageCompute{}, time.Time{}, false
 	}
+	if sessionPath == "" || entry.sessionPath != sessionPath {
+		return contextUsageCompute{}, time.Time{}, false
+	}
 	return entry.compute, entry.at, true
 }
 
-func (a *App) storeContextUsageCache(tabID string, compute contextUsageCompute) {
+func (a *App) storeContextUsageCache(tabID, sessionPath string, compute contextUsageCompute) {
 	a.contextUsageCacheMu.Lock()
 	defer a.contextUsageCacheMu.Unlock()
 	if a.contextUsageCache == nil {
 		a.contextUsageCache = make(map[string]contextUsageCacheEntry)
 	}
-	a.contextUsageCache[tabID] = contextUsageCacheEntry{compute: compute, at: time.Now()}
+	a.contextUsageCache[tabID] = contextUsageCacheEntry{compute: compute, at: time.Now(), sessionPath: sessionPath}
 }
 
 // tl2136：decisionPatternsInjectBlock 与 rearmDecisionPatternsForTab 已随消息
