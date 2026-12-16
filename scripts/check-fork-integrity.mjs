@@ -413,7 +413,7 @@ export const CHECKS = [
   { feature: "任务840 引导重入·计划内重启结算（Uncertain 两 park 原因×投递回执）", file: "internal/sessioninbox/settle.go", patterns: ["func (s *Store) SettlePlannedRestartResidue", "BlockReasonRestartOrphan && item.BlockReason != BlockReasonSteerUnapplied"] },
   { feature: "任务840 名册恢复点接线（settle 先于清 pause）", file: "desktop/autonomous_update_resume.go", patterns: ["type plannedGuidanceSettler interface", "settlePlannedRestartGuidanceForTab(tab)"] },
   { feature: "任务1004 引导重入·进程内清扫（StateSteerConsumed×transcript 回执）", file: "internal/sessioninbox/settle.go", patterns: ["func (s *Store) SettleConsumedGuidanceResidue", "consumed residue kept without a transcript receipt"] },
-  { feature: "任务1004 清扫触发点=close()（停摆 Cancel 恢复无 store 重开/无名册点）", file: "internal/control/controller.go", patterns: ["SettleConsumedGuidanceResidue(\"close\")"] },
+  { feature: "任务1004 清扫触发点=close（tl2260 收编进统一 reconcile close 阶段；controller.go 直调形态换代）", file: "internal/control/inbox_reconcile.go", patterns: ["reconcileStageClose", "SettleConsumedGuidanceResidue(matcher)"] },
   { feature: "任务1004 控制器清扫包装（P15 同源 residueMatcher）", file: "internal/control/inbox.go", patterns: ["func (c *Controller) SettleConsumedGuidanceResidue"] },
   { feature: "任务449 实验室孤儿开关合并（新键渲染）", file: "internal/config/render.go", patterns: ["experimental_orphan_handling"] },
   { feature: "任务449 实验室孤儿开关合并（旧键迁移）", file: "internal/config/load.go", patterns: ["migrateOrphanHandlingMerge"] },
@@ -533,7 +533,7 @@ export const CHECKS = [
   // tl2151 方案B随件（包147）：emitInboxUserInput 增第4参 mergedSegments（结构化
   // segments 数据面线程化）——守卫/同步两调用点字面随之带参，功能不变（锚随件更新，
   // build 链兜底二度实锤：滚合带 Go 签名/调用点变化必随件扫锚）。
-  { feature: "任务580 inbox 开轮消费广播 UserInput（守卫+同步两路径共用；tl1152 回执带 durable CreatedAt 戳）", file: "internal/control/inbox_run.go", patterns: ["func (c *Controller) emitInboxUserInput", "Kind: event.UserInput", "c.emitInboxUserInput(itemID, display, at, mergedSegments)", "c.emitInboxUserInput(id, textutil.FirstTrimmed(env.DisplayText, env.SubmitText), meta.CreatedAt, env.Extra[mergedSegmentsExtraKey])"] },
+  { feature: "任务580 inbox 开轮消费广播 UserInput（守卫+同步两路径共用；tl1152 回执带 durable CreatedAt 戳）", file: "internal/control/inbox_run.go", patterns: ["func (c *Controller) emitInboxUserInput", "Kind: event.UserInput", "c.emitInboxUserInput(itemID, display, at, mergedSegments, msgID)", "c.emitInboxUserInput(id, textutil.FirstTrimmed(env.DisplayText, env.SubmitText), meta.CreatedAt, env.Extra[mergedSegmentsExtraKey], msgID)"] },
   { feature: "任务580 切回 resident 先核 meta fingerprint 再决定零拉取（tl1518 门扩 caller-skip 面：callerSkipOwesFreshnessGate）", file: "desktop/frontend/src/lib/useController.ts", patterns: ["residentStale = !residentSurfaceFresh(resident, freshMeta)", "if (residentStale) {", "skipHistory = false;"] },
   { feature: "任务388 autopilot 代批上下文感知：两档 scope+自然语言 manifest（tail-kept 有界）", file: "internal/control/autopilot_approval.go", patterns: ["autopilotProxyContext", "PROXY SCOPE: level 1", "PROXY SCOPE: level 2", "PROXY MANIFEST"] },
   // 任务 433：recovery fence 无副作用工具白名单。三个锚点按链路登记——
