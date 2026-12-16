@@ -293,7 +293,7 @@ export class TranscriptKernel {
   // (desktop.log 20261216: seq=334 moved=4401 anim=1, seq=338 moved=661
   // anim=1 — both on inactive, not-streaming tabs whose content was already
   // at the bottom).
-  private tailLandingPending = false;
+  private tailLandingPendingValue = false;
 
   constructor(options: { clock?: TranscriptKernelClock; emit?: (event: TranscriptKernelEvent) => void; trace?: ScrollBounceTracer } = {}) {
     this.clock = options.clock ?? defaultClock();
@@ -320,7 +320,7 @@ export class TranscriptKernel {
    * first accepted tail write (or a reader displacement / scrollToTail).
    * Diagnostics and tests use it to tell a still-pending switch-back landing
    * from the ordinary streaming follow state. */
-  get tailLandingPending(): boolean { return this.tailLandingPending; }
+  get tailLandingPending(): boolean { return this.tailLandingPendingValue; }
   get safeMode(): boolean { return this.safeModeValue; }
   get userGestureActive(): boolean { return this.userGesture; }
   get nativeGestureLeaseActive(): boolean { return this.nativeGestureTimer !== null; }
@@ -339,7 +339,7 @@ export class TranscriptKernel {
     this.deferredStructural = null;
     this.alignedAnchor = null;
     this.surfaceRestoreKey = null;
-    this.tailLandingPending = false;
+    this.tailLandingPendingValue = false;
     if (this.tailFrame !== null) this.clock.cancelAnimationFrame(this.tailFrame);
     this.tailFrame = null;
     this.generationValue += 1;
@@ -403,7 +403,7 @@ export class TranscriptKernel {
     // and the settleGeometry tail-sync subsidy) with one flag; a block anchor
     // restore (the reader's own position) never arms — its writes were always
     // instant and pulling it to the bottom is exactly what tl1196 forbids.
-    this.tailLandingPending = this.anchorValue.kind === "tail";
+    this.tailLandingPendingValue = this.anchorValue.kind === "tail";
     return { generation: this.generationValue, anchor: this.anchorValue };
   }
 
@@ -495,7 +495,7 @@ export class TranscriptKernel {
       // next tail write belongs to the ordinary follow semantics (and a
       // reader intent issues no tail write at all). Programmatic writes never
       // reach this branch: writeTop absorbs their scroll echoes above.
-      this.tailLandingPending = false;
+      this.tailLandingPendingValue = false;
     }
     this.intentValue = atBottom ? "tail" : "reader";
     this.anchorValue = this.intentValue === "tail" ? { kind: "tail" } : this.capture(snapshot);
@@ -620,7 +620,7 @@ export class TranscriptKernel {
       // measures at the bottom, so the write is usually a ≤4px no-op; arming
       // keeps the semantics uniform when the landing write still carries a
       // real gap).
-      this.tailLandingPending = true;
+      this.tailLandingPendingValue = true;
       this.trace?.recordAtBottomFlip({
         source: "kernel.restore-landing",
         generation: this.generationValue,
@@ -1151,7 +1151,7 @@ export class TranscriptKernel {
     // tl2287: an explicit bottom request is a user navigation, not a restore
     // landing — it keeps the tl1165 smooth follow animation. Release the
     // one-shot arming so this write is not forced instant.
-    this.tailLandingPending = false;
+    this.tailLandingPendingValue = false;
     const prevIntent = this.intentValue;
     this.intentValue = "tail";
     this.anchorValue = { kind: "tail" };
@@ -1295,7 +1295,7 @@ export class TranscriptKernel {
     // extent), where accepted/landed/native-clamped all mean the viewport is
     // where the writer could put it. From the next write on, streaming follow
     // keeps its smooth semantics unchanged.
-    const landingWrite = !Number.isFinite(requested) && this.tailLandingPending;
+    const landingWrite = !Number.isFinite(requested) && this.tailLandingPendingValue;
     const result = this.write({
       session: this.session,
       generation: this.generationValue,
@@ -1309,7 +1309,7 @@ export class TranscriptKernel {
     this.emitEvent(active.transaction, owner, requested, result.offset, result.accepted ? "accepted" : result.reason ?? "rejected");
     if (result.accepted) {
       if (result.changed) this.writeTop = result.offset;
-      if (landingWrite && this.geometryVersion > 0) this.tailLandingPending = false;
+      if (landingWrite && this.geometryVersion > 0) this.tailLandingPendingValue = false;
       if (active.transaction.kind === "prepend") {
         if (active.settleFrame != null) this.clock.cancelAnimationFrame(active.settleFrame);
         active.settleFrame = this.clock.requestAnimationFrame(() => {
@@ -1325,7 +1325,7 @@ export class TranscriptKernel {
       // retry with fresh geometry.
       // tl2287: same consumption gate — a clamp against the switch tick's
       // stale extent says nothing about THIS surface's floor.
-      if (landingWrite && this.geometryVersion > 0) this.tailLandingPending = false;
+      if (landingWrite && this.geometryVersion > 0) this.tailLandingPendingValue = false;
       this.finish(active.transaction.id, "cancelled", "native-clamp");
     }
     return result.accepted;

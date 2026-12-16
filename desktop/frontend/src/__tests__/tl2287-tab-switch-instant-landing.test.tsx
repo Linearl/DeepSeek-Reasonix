@@ -119,13 +119,6 @@ async function flushFrames(count = 3): Promise<void> {
     await act(async () => { await new Promise<void>((resolve) => dom.window.requestAnimationFrame(() => resolve())); });
   }
 }
-/** 真实两提交时序：切面 commit（scroller 仍是旧几何）→ 新表面块挂载 commit。 */
-async function switchSurface(key: string, revision: string, mountedHeight: number, mountedTop?: number): Promise<void> {
-  await render(key, revision);
-  geom.height = mountedHeight;
-  if (mountedTop !== undefined) geom.top = mountedTop;
-  await render(key, revision);
-}
 
 function snap(top: number, height: number): TranscriptViewportSnapshot {
   return { scrollTop: top, scrollHeight: height, clientHeight: geom.client, visibleBlocks: [{ key: "blk-0", top: 0, bottom: height }] };
