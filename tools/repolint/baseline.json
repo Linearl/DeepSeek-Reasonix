@@ -6,7 +6,7 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 21925,
-    "file-size": 188344,
+    "file-size": 188424,
     "function-size": 19539,
     "layering": 2,
     "marker": 0,
@@ -589,7 +589,7 @@
       "file-size": 67
     },
     "desktop/frontend/src/lib/transcriptKernel.ts": {
-      "file-size": 407
+      "file-size": 487
     },
     "desktop/frontend/src/lib/transcriptRows.ts": {
       "file-size": 241
