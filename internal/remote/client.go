@@ -443,21 +443,30 @@ func (c *Client) WithSFTP(ctx context.Context, fn func(*sftpfs.FS) error) error 
 // path): creating a pager probes the shared handle first and heals a stale
 // connection through the WithSFTP cycle (same probe → serial heal → bounded
 // budget → S2 breaker — no second liveness mechanism), and a pager whose
-// channel dies on the FIRST touch with nothing delivered enters that same
-// cycle once before the error reaches the caller. The production shape this
-// heals (desktop.log.3:2925, 08:12:27): a stale transport is handed to
-// NewDirPager, which fails in ~134ms with "connection lost: read header:
-// EOF" and — being the only remote event in the window — would otherwise
-// surface to the user as a listing failure until keepalive noticed on its
-// own.
+// channel dies with a connection-lost error on the FIRST touch (Delivered
+// still 0 — nothing handed to the caller yet) enters that same cycle before
+// the error reaches the caller. tl2188r8 grew the first-touch cycle a
+// bounded paced rebuild budget (pagerRebuildRetries — the pager-path twin of
+// maxStaleHealRounds, riding out a burst of fresh-session kills right after
+// a restore); tl2188r8r2 WITHDREW the interim opening of the heal mouth to
+// continuation pages: an inline continuation rebuild returns PAGE 1 (SFTP
+// readdir has no seek — the cursor dies with the channel), which is the
+// wrong page for a page-k+1 caller, and the frontend de-dup turns the
+// replay into a silent no-growth spin. Continuation failures report
+// honestly; the frontend's 重试 button re-arms a fresh listing (the R7
+// contract). See the continuation comment at the heal gate below.
 //
 // tl2188r6's killer-directory verdict/cooldown was REMOVED in tl2188r7: the
-// per-path server-fault reading it encoded was disproven (WinSCP and a Go
-// probe both list the same paths fine — the "killer directories" were
-// healthy), and the cooldown was sentencing stale-connection first-touch
-// EOFs on healthy paths to a 30s refusal. tl2188r7 heals the actual fault
-// instead: see pagerFor (creation-time liveness probe) and the first-touch
-// heal below.
+// per-path server-fault reading it encoded was disproven AT THE TIME
+// (WinSCP and a Go probe both list the same paths fine — the "killer
+// directories" were healthy then), and the cooldown was sentencing
+// stale-connection first-touch EOFs on healthy paths to a 30s refusal.
+// tl2188r7 heals the actual fault instead. The server-side directory fault
+// itself later re-appeared time-variable (20261216: 4 of 16 subdirectories
+// refused to list at all, 6/6 fresh connections, both client stacks) — that
+// evidence and the re-adjudication candidates live in the delivery report,
+// NOT in this code: no verdict, no cooldown, errors stay in the
+// connection-lost family and retryable.
 func (c *Client) DirPage(ctx context.Context, dir string, max int) ([]sftpfs.Entry, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, true, err
@@ -486,25 +495,97 @@ func (c *Client) DirPage(ctx context.Context, dir string, max int) ([]sftpfs.Ent
 	if err == nil {
 		return entries, done, nil
 	}
-	if p.Delivered() == 0 && sftpfs.IsConnLost(err) {
-		// tl2188r7: first-touch connection death — the WithSFTP stale shape.
-		// Run ONE heal cycle (probe-driven: a healthy shared session short-
-		// circuits to no reconnect; a stale one is poked and rebuilt through
-		// the supervisor) and retry once against a fresh pager. Exhausted or
-		// breaker-open heals return the original error — no loops, no storm.
+	if !sftpfs.IsConnLost(err) {
+		return entries, done, err
+	}
+	// tl2188r8r2: the heal gate stays Delivered()==0 (the R7 contract) —
+	// FIRST-TOUCH connection deaths only. The interim ANY-touch opening is
+	// WITHDRAWN: a continuation page (delivered>0) that inline-heals would
+	// get a rebuilt pager returning PAGE 1 (SFTP readdir has no seek — the
+	// cursor died with the channel), i.e. the wrong page for a caller asking
+	// for page k+1; the frontend de-dups appends by path, so the replay
+	// lands as zero growth and the user sees "clicked 加载更多, nothing
+	// happened". The honest continuation error + the frontend's existing 重试
+	// button (which re-arms a fresh listing) is the better contract until
+	// the fast-forward fix lands, and the fast-forward fix needs
+	// same-directory ordering stability across two independent OPENDIRs —
+	// unproven on the NAS (20261216: the 08:21:04 target directory would not
+	// list at all, 6/6 fresh connections EOF; see the delivery report,
+	// 返工停手 section).
+	//
+	// What tl2188r8 KEEPS (first touch only): the R7 heal cycle grows the
+	// bounded paced rebuild budget — the pager-path twin of
+	// maxStaleHealRounds. The first retry is immediate (the R7 latency); a
+	// failure after THAT is the burst-kill shape (the WithSFTP doc records
+	// the NAS killing fresh sessions 322ms/685ms after restore), so further
+	// rebuilds wait pagerRebuildBackoff before each attempt, giving the
+	// server's session budget time to settle. Bounded at
+	// pagerRebuildRetries rebuilds and paced — no loops, no storm. A
+	// transport that dies during the backoff is healed through pagerFor's
+	// probe (supervisor redial), never skipped. Non-connection-lost failures
+	// and exhausted budgets return the error — the caller sees one error at
+	// most, as before. On a server-side directory fault (the 20261216 toxic
+	// dirs) this degrades to 4 establishments against the fault and an
+	// honest error — bounded, visible, retryable.
+	if p.Delivered() == 0 {
 		if herr := c.WithSFTP(ctx, func(*sftpfs.FS) error { return nil }); herr == nil {
-			p2, perr := c.pagerFor(ctx, dir)
-			if perr == nil {
+			for attempt := 0; ; attempt++ {
+				if attempt > 0 && !c.pagerRebuildWait(ctx, attempt-1) {
+					return entries, done, err
+				}
+				p2, perr := c.pagerFor(ctx, dir)
+				if perr != nil {
+					return entries, done, perr
+				}
 				e2, d2, err2 := p2.Next(ctx, max)
 				if err2 != nil {
 					c.retirePager(dir, p2)
 				}
-				return e2, d2, err2
+				if err2 == nil {
+					return e2, d2, nil
+				}
+				if !sftpfs.IsConnLost(err2) || attempt >= pagerRebuildRetries {
+					return entries, done, err2
+				}
+				err = err2
 			}
-			err = perr
 		}
 	}
 	return entries, done, err
+}
+
+// pagerRebuildRetries bounds the paced pager rebuilds AFTER the immediate
+// heal retry (tl2188r8): 1 initial pager + 1 immediate retry + 2 paced
+// rebuilds = 4 establishments, the same order of magnitude maxStaleHealRounds
+// gives the shared handle. A server that kills MORE than a burst of fresh
+// sessions is a real fault the user should see (and the S2 breaker still
+// guards the shared-handle ops underneath).
+const pagerRebuildRetries = 2
+
+const (
+	// pagerRebuildBackoff paces the rebuilds after the immediate retry:
+	// 250ms then 500ms. LAN dials are milliseconds; these gaps exist to let
+	// a server that just restored settle its session budget (the 0214
+	// relapse shape), far below the staleRetryWindow an outage rides.
+	pagerRebuildBackoff = 250 * time.Millisecond
+	// pagerRebuildBackoffCap caps the exponential step.
+	pagerRebuildBackoffCap = 500 * time.Millisecond
+)
+
+// pagerRebuildWait waits out the backoff before a paced rebuild (attempt 0 →
+// 250ms, attempt 1 → capped 500ms); false = ctx ended first, no rebuild.
+func (c *Client) pagerRebuildWait(ctx context.Context, attempt int) bool {
+	d := pagerRebuildBackoff << attempt
+	if d > pagerRebuildBackoffCap || d <= 0 {
+		d = pagerRebuildBackoffCap
+	}
+	timer := c.clock.After(d)
+	select {
+	case <-timer:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 // DirPageClose drops the pager for dir without reading the rest of the

@@ -33,6 +33,12 @@ type Server struct {
 	// tl2188r6 fault-injection knobs (see the matching Options fields).
 	maxSFTPSessionsPerConn int
 	killSFTPOnOpenDir      string
+	// tl2188r8 knobs: global (cross-channel) request counters drive the
+	// "first k OPENDIRs" / "Nth READDIR" kills from the connection goroutines.
+	killSFTPOnOpenDirFirst int
+	killSFTPOnReadDirNth   int
+	openDirSeen            atomic.Int32
+	readDirSeen            atomic.Int32
 
 	// connCount tallies connections that completed the SSH handshake
 	// (tl2188r6: the no-storm assertions compare it across page requests).
@@ -82,6 +88,24 @@ type Options struct {
 	// The client-side symptom is the production one: a clean EOF while
 	// waiting for the reply header ("read header: EOF"). "" disables.
 	KillSFTPOnOpenDir string
+	// KillSFTPOnOpenDirFirst, when > 0, closes the SFTP channel on each of
+	// the FIRST k OPENDIR requests across all channels, then stops killing
+	// (tl2188r8: the intermittent shape behind the 0214 relapse — the server
+	// kills a burst of fresh subsystem sessions right after a restore and
+	// then settles; the bounded-rebuild pin needs a fault that clears so the
+	// rebuild can eventually succeed). Counting is global across channels so
+	// the client's pager rebuilds (each on a fresh channel) still see the
+	// fault. 0 disables; mutually exclusive with KillSFTPOnOpenDir.
+	KillSFTPOnOpenDirFirst int
+	// KillSFTPOnReadDirNth, when > 0, closes the SFTP channel carrying the
+	// Nth SSH_FXP_READDIR request, before any reply (tl2188r8: the
+	// continuation-page EOF shape — page 1 succeeds, the SECOND page's
+	// READDIR dies with "connection lost: read header: EOF" while the
+	// transport stays up, and the pager has already delivered entries so the
+	// R7 first-touch heal gate (Delivered==0) never opens). Only that one
+	// request's channel dies; later READDIRs (on rebuilt channels) pass.
+	// Counting is global across channels. 0 disables.
+	KillSFTPOnReadDirNth int
 }
 
 // ConnCount reports how many connections have completed the SSH handshake
@@ -147,6 +171,8 @@ func Start(t *testing.T, opts Options) *Server {
 		onSFTPRequest:          opts.OnSFTPRequest,
 		maxSFTPSessionsPerConn: opts.MaxSFTPSessionsPerConn,
 		killSFTPOnOpenDir:      opts.KillSFTPOnOpenDir,
+		killSFTPOnOpenDirFirst: opts.KillSFTPOnOpenDirFirst,
+		killSFTPOnReadDirNth:   opts.KillSFTPOnReadDirNth,
 	}
 	s.wg.Add(1)
 	go s.serve()

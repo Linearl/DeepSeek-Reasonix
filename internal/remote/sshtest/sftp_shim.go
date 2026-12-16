@@ -140,6 +140,37 @@ func (s *Server) wrapSFTPChannel(ch ssh.Channel) ssh.Channel {
 			}
 		}}}
 	}
+	// tl2188r8 KillSFTPOnOpenDirFirst: kill on each of the first k OPENDIRs
+	// seen across ALL channels, then stop — the intermittent-relapse shape
+	// (a burst of fresh-session kills right after a restore that then
+	// settles). Global counter on the Server because each pager rebuild runs
+	// on its own channel; per-channel state would never exhaust the budget.
+	if s.killSFTPOnOpenDirFirst > 0 {
+		killCh := ch
+		ch = &countingChannel{Channel: ch, typer: &packetTyper{onPacket: func(typ byte, _ []byte) {
+			if typ != FxpOpendir {
+				return
+			}
+			if s.openDirSeen.Add(1) <= int32(s.killSFTPOnOpenDirFirst) {
+				_ = killCh.Close()
+			}
+		}}}
+	}
+	// tl2188r8 KillSFTPOnReadDirNth: kill the channel carrying the Nth
+	// READDIR across all channels (the continuation-page EOF shape — page 1
+	// delivered, page 2's READDIR dies). One-shot: later READDIRs pass so a
+	// rebuilt pager can succeed.
+	if s.killSFTPOnReadDirNth > 0 {
+		killCh := ch
+		ch = &countingChannel{Channel: ch, typer: &packetTyper{onPacket: func(typ byte, _ []byte) {
+			if typ != FxpReaddir {
+				return
+			}
+			if s.readDirSeen.Add(1) == int32(s.killSFTPOnReadDirNth) {
+				_ = killCh.Close()
+			}
+		}}}
+	}
 	if observe := s.onSFTPRequestSnapshot(); observe != nil {
 		ch = &countingChannel{Channel: ch, typer: &packetTyper{onPacket: func(typ byte, _ []byte) {
 			observe(typ)
