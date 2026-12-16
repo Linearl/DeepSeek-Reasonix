@@ -6557,6 +6557,7 @@ export const zhTW: Record<DictKey, string> = {
   "crash.mockBanner": "這是一條模擬測試報告（實驗室-開發除錯 → 模擬崩潰測試產生），不是真實故障。傳送、複製與一鍵分析均走真實管道。",
   "crash.mockNote": "模擬報告在接收端帶 test/mock 標記並按最低嚴重級處理，不會計入真實故障。",
   "crash.mockSend": "傳送測試報告",
+  "crash.mockSendDisabled": "未設定上報端點，上傳已停用；報告已本地留檔，可用一鍵分析",
   "crash.mockSent": "已透過真實管道上傳（帶 test/mock 標記）",
   "crash.mockQueued": "上傳失敗 —— 報告已寫入本機 pending 佇列，下次啟動隨真實管道重試（與真實崩潰一致）",
   "crash.mockSendFailed": "傳送失敗 —— 測試報告未入佇列",

@@ -6586,6 +6586,7 @@ export const en = {
   "crash.mockBanner": "This is a SIMULATED test report generated from the lab (dev-debug → mock crash test) — not a real failure. Send, Copy and one-click Analyze all run the real pipeline.",
   "crash.mockNote": "The simulated report carries the test/mock flag on the receiving end and is pinned to the lowest severity; it never counts as a real failure.",
   "crash.mockSend": "Send test report",
+  "crash.mockSendDisabled": "No crash-report endpoint configured — uploading is disabled; reports stay local and one-click analysis remains available",
   "crash.mockSent": "Uploaded via the real pipeline (test/mock flag attached)",
   "crash.mockQueued": "Upload failed — the report was queued locally; the next launch retries it through the real pipeline (same as a real crash)",
   "crash.mockSendFailed": "Send failed — the test report was not queued",

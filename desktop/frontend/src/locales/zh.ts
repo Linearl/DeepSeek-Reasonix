@@ -6516,6 +6516,7 @@ export const zh: Record<DictKey, string> = {
   "crash.mockBanner": "这是一条模拟测试报告（实验室-开发调试 → 模拟崩溃测试生成），不是真实故障。发送、复制与一键分析均走真实管道。",
   "crash.mockNote": "模拟报告在接收端带 test/mock 标记并按最低严重级处理，不会计入真实故障。",
   "crash.mockSend": "发送测试报告",
+  "crash.mockSendDisabled": "未配置上报端点，上传已停用；报告已本地留档，可用一键分析",
   "crash.mockSent": "已通过真实管道上传（带 test/mock 标记）",
   "crash.mockQueued": "上传失败 —— 报告已写入本地 pending 队列，下次启动随真实管道重试（与真实崩溃一致）",
   "crash.mockSendFailed": "发送失败 —— 测试报告未入队",

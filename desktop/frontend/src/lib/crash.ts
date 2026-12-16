@@ -1026,6 +1026,23 @@ function mockSendButton(
   const send = document.createElement("button");
   send.className = className;
   send.textContent = t("crash.mockSend");
+  // tl2262: uploads fail closed without a configured crash_report_endpoint.
+  // The gate binding greys the button out with the local-archive notice; the
+  // click path stays safe either way — ReportMockCrash queues locally and
+  // never dials the retired upstream domain. Resolved at paint time like the
+  // overlay's other bindings; an older backend without the binding (or a
+  // rejected check) keeps the button as-is.
+  void Promise.resolve(window.go?.main?.App?.CrashReportEndpointConfigured?.())
+    .then((configured) => {
+      if (configured === false && !send.disabled) {
+        send.disabled = true;
+        send.textContent = t("crash.mockSendDisabled");
+        send.title = t("crash.mockSendDisabled");
+      }
+    })
+    .catch(() => {
+      // Gate check unavailable: the backend gate (fail-closed) still holds.
+    });
   send.onclick = async () => {
     send.disabled = true;
     send.textContent = t("crash.sending");

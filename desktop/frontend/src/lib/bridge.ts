@@ -2752,7 +2752,14 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   ConnectKey(apiKey: string): Promise<string>;
   // Crash overlay "Send report" (desktop/crash_app.go): scrubs user paths, attaches
   // version/os/arch, POSTs to the collection endpoint. Only ever sent on user click.
+  // tl2262: with no configured crash_report_endpoint this archives the report
+  // into the local pending queue instead — no network request is attempted.
   ReportCrash(kind: string, detail: string): Promise<void>;
+  // tl2262: whether any crash-report upload path can fire (config
+  // crash_report_endpoint set). False — the default — greys the lab mock send
+  // button out; every backend path fails closed regardless of the UI.
+  // Optional: absent on backends older than tl2262.
+  CrashReportEndpointConfigured?(): Promise<boolean>;
   // Task 642 lab mock-crash drill (desktop/crash_mock.go): runs the synthetic
   // report through the same real channel, queueing it in crash-pending on
   // upload failure. Returns "uploaded" or "queued" so the UI can say which leg

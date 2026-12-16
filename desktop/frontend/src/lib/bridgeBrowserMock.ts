@@ -5246,6 +5246,8 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
       return "";
     },
     async ReportCrash() { await delay(300); },
+    // tl2262: the browser mock has no backend config — uploads are disabled.
+    async CrashReportEndpointConfigured() { return false; },
     async CrashPendingDiagnostics() { return { count: 0, capacity: 10, retentionDays: 14, atCapacity: false }; },
     async CrashAnalysisAvailability() { return { sourceReady: false, ghAuthenticated: false, workspaceReady: false, ready: false }; },
     async StartCrashAnalysis() { throw new Error("one-click analysis is unavailable in the browser mock"); },
