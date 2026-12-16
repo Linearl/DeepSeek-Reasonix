@@ -5,7 +5,7 @@
     "complexity": 2765,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 21900,
+    "essay": 21917,
     "file-size": 188192,
     "function-size": 19539,
     "layering": 2,
@@ -611,12 +611,15 @@
     },
     "desktop/gateway_tabs_bridge.go": {
       "banner": 3,
-      "essay": 3,
+      "essay": 6,
       "narrative": 1
     },
     "desktop/gateway_tabs_bridge_tl2222_test.go": {
       "banner": 7,
       "essay": 5
+    },
+    "desktop/gateway_tabs_bridge_tl2265_test.go": {
+      "essay": 3
     },
     "desktop/guard_packaging_test.go": {
       "essay": 2
@@ -6459,10 +6462,13 @@
       "essay": 10
     },
     "internal/servepool/gateway_tabs.go": {
-      "essay": 22,
+      "essay": 28,
       "narrative": 1
     },
     "internal/servepool/gateway_tabs_tl2222_test.go": {
+      "essay": 5
+    },
+    "internal/servepool/gateway_tabs_tl2265_test.go": {
       "essay": 5
     },
     "internal/servepool/gateway_takeover_test.go": {
