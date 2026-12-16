@@ -53,6 +53,13 @@ type TabListEntry struct {
 	// (manual wins over auto; serve /sessions carries the same pair).
 	DesktopLabel       string `json:"desktopLabel,omitempty"`
 	DesktopLabelSource string `json:"desktopLabelSource,omitempty"`
+	// Group is the session-group title the desktop sidebar files this topic
+	// under (organization.Group.Title), resolved from the tab's TopicID
+	// against the shared organization roster (organization.LoadFileCached —
+	// the same source serve /sessions and the virtual-project /sessions rows
+	// use, so proxy-mode grouping matches direct mode). Empty means unfiled.
+	// (20261216 tl2265: GC proxy-mode session-group tree.)
+	Group string `json:"group,omitempty"`
 	// Phase is the desktop session-runtime phase (starting/ready/
 	// lease_blocked/failed/closing).
 	Phase string `json:"phase,omitempty"`
