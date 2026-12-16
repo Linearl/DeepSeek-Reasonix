@@ -298,6 +298,56 @@ async function mountDevPanel(snapshot: { enabled: boolean; notifications: typeof
   console.log("  PASS  §7 dev 面板：重复 uuid 单渲染 + markRead 对账");
 }
 
+// ── §8 collab 面板端到端：留档经 store 投影进真实面板（DOM 契约钉） ──────────
+// tl1458 harness 因预存竞态（tl2116 en.ts 懒加载后未预热即断言英文文本，线上
+// 已红与本件无关）先于 collab 段即崩；此处 standalone 挂 CollabNotificationsPanel
+// （preloadLocale 预热），钉行渲染/筛选/分页提示三面 DOM 契约零变化。
+{
+  resetNoticeQueueForTest();
+  notifyArchive.resetNotifyArchiveForTest();
+  dom.window.localStorage.removeItem("notifyArchive.v1");
+  await act(async () => root.unmount());
+  root = createRoot(document.getElementById("root")!);
+  const { preloadLocale } = await import("../lib/i18n");
+  await preloadLocale("en");
+  const { CollabNotificationsPanel } = await import("../components/CollabNotificationsPanel");
+  await act(async () =>
+    root.render(<LocaleProvider><CollabNotificationsPanel /></LocaleProvider>));
+  const rows = () => document.querySelectorAll(".collab-notif-panel__row");
+  // 留档 → 投影 → 面板行（端到端）
+  await act(async () => {
+    notifyArchive.recordNotification({ level: "warn", source: "ask-bg", text: "e2e-warn", detail: "d1" });
+    notifyArchive.recordNotification({ level: "info", source: "toast", text: "e2e-info" });
+    notifyArchive.recordNotification({ level: "error", source: "rt-notice", text: "e2e-error" });
+  });
+  assert.equal(rows().length, 3, `留档 3 条经投影渲染 3 行，实得 ${rows().length}`);
+  assert.equal(rows()[0].querySelector(".collab-notif-panel__text")?.textContent, "e2e-error", "行序=archive 时间降序（最新在前）");
+  assert.equal(rows()[0].getAttribute("data-level"), "error", "行 data-level 分档保形");
+  // 按级筛选（面板本地逻辑，读源变更不打扰）
+  const warnBtn = document.querySelector<HTMLButtonElement>('.collab-notif-panel__level[data-level="warn"]');
+  await act(async () => { warnBtn!.click(); });
+  assert.equal(rows().length, 1, "warn 筛选只剩 1 行");
+  assert.equal(rows()[0].querySelector(".collab-notif-panel__text")?.textContent, "e2e-warn", "筛出行内容正确");
+  await act(async () => {
+    (document.querySelector('.collab-notif-panel__levels .collab-notif-panel__level') as HTMLButtonElement).click();
+  });
+  // 分页提示（懒加载水位钉：25 条 → 首屏 20 + "5 more"）
+  await act(async () => {
+    for (let i = 1; i <= 25; i++) {
+      notifyArchive.recordNotification({ level: "info", source: "toast", text: `page-${i}` });
+    }
+  });
+  assert.equal(rows().length, 20, "首屏 20 行（tl1230 水位保形）");
+  assert.match(
+    document.querySelector(".collab-notif-panel__more")?.textContent ?? "",
+    /^8 more/,
+    "截断提示报剩余（25+3=28 总，28-20=8）",
+  );
+  await act(async () => root.unmount());
+  root = createRoot(document.getElementById("root")!);
+  console.log("  PASS  §8 collab 面板端到端：留档→投影→行渲染/筛选/分页提示");
+}
+
 await act(async () => root.unmount());
 resetNoticeQueueForTest();
 notifyArchive.resetNotifyArchiveForTest();
