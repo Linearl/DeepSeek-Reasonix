@@ -5,7 +5,7 @@
     "complexity": 2765,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 21917,
+    "essay": 21916,
     "file-size": 188192,
     "function-size": 19539,
     "layering": 2,
@@ -6741,7 +6741,7 @@
       "essay": 3
     },
     "internal/skill/builtincontent/embed.go": {
-      "essay": 9
+      "essay": 8
     },
     "internal/skill/builtincontent/install.go": {
       "essay": 1
