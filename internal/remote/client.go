@@ -533,13 +533,42 @@ func (c *Client) DirPage(ctx context.Context, dir string, max int) ([]sftpfs.Ent
 				if attempt > 0 && !c.pagerRebuildWait(ctx, attempt-1) {
 					return entries, done, err
 				}
-				p2, perr := c.pagerFor(ctx, dir)
+				// tl2188r9: the FINAL rebuild slot switches the wire path to
+				// the trailing-slash equivalent form (dir+"/" — SFTP treats
+				// both as the same directory). The 20261216 NAS shape: the
+				// bare OPENDIR of a directory dies while the trailing-slash
+				// OPENDIR of the SAME directory lives (same-window triple:
+				// bare dead → slash alive → bare dead again, 22s). Cache key
+				// and the entries' Path stay the ORIGINAL dir (path.Join
+				// normalizes the slash away) — zero frontend change. Budget
+				// unchanged: 4 establishments total (bare ×3 + slash ×1).
+				wirePath := dir
+				isSlashAttempt := attempt == pagerRebuildRetries
+				if isSlashAttempt {
+					wirePath = trailingSlashForm(dir)
+					if wirePath == dir {
+						// "/" itself, empty, or already slash-terminated:
+						// the equivalent form adds nothing — keep retrying
+						// the bare path and report honestly.
+						isSlashAttempt = false
+					}
+				}
+				p2, perr := c.pagerForAs(ctx, dir, wirePath)
 				if perr != nil {
 					return entries, done, perr
 				}
 				e2, d2, err2 := p2.Next(ctx, max)
 				if err2 != nil {
 					c.retirePager(dir, p2)
+				}
+				if isSlashAttempt {
+					// 打点（装机可见）：fallback 触发即打一行，带 path 与结果。
+					result := "OK"
+					if err2 != nil {
+						result = "failed"
+					}
+					c.logRemote(slog.LevelInfo, "remote: opendir trailing-slash fallback",
+						"path", dir, "result", result, "error", remoteErrString(err2))
 				}
 				if err2 == nil {
 					return e2, d2, nil
@@ -552,6 +581,16 @@ func (c *Client) DirPage(ctx context.Context, dir string, max int) ([]sftpfs.Ent
 		}
 	}
 	return entries, done, err
+}
+
+// trailingSlashForm returns dir+"/" for a non-empty directory path that does
+// not already end in a slash; anything else (empty, "/", "foo/") comes back
+// unchanged — the equivalent form would be identical or meaningless.
+func trailingSlashForm(dir string) string {
+	if dir == "" || strings.HasSuffix(dir, "/") {
+		return dir
+	}
+	return dir + "/"
 }
 
 // pagerRebuildRetries bounds the paced pager rebuilds AFTER the immediate
@@ -617,12 +656,21 @@ func (c *Client) DirPageClose(dir string) {
 // single liveness/heal implementation — the pager path rides it, it does
 // not duplicate it.
 func (c *Client) pagerFor(ctx context.Context, dir string) (*sftpfs.DirPager, error) {
+	return c.pagerForAs(ctx, dir, dir)
+}
+
+// pagerForAs is pagerFor with the WIRE path decoupled from the cache key
+// (tl2188r9): cacheKey is the caller-visible directory (registry key and the
+// entries' Path base), wirePath is what the OPENDIR actually sends — the
+// trailing-slash fallback needs "dir" in the registry but "dir/" on the
+// wire. Production callers use pagerFor (key == wire).
+func (c *Client) pagerForAs(ctx context.Context, cacheKey, wirePath string) (*sftpfs.DirPager, error) {
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
 		return nil, ErrNotConnected
 	}
-	if p, ok := c.pagers[dir]; ok {
+	if p, ok := c.pagers[cacheKey]; ok {
 		c.mu.Unlock()
 		return p, nil
 	}
@@ -636,17 +684,17 @@ func (c *Client) pagerFor(ctx context.Context, dir string) (*sftpfs.DirPager, er
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if p, ok := c.pagers[dir]; ok {
+	if p, ok := c.pagers[cacheKey]; ok {
 		return p, nil // a concurrent page request already created it
 	}
 	if c.ssh == nil {
 		return nil, ErrNotConnected
 	}
-	p, err := sftpfs.NewDirPager(c.ssh, dir)
+	p, err := sftpfs.NewDirPager(c.ssh, wirePath)
 	if err != nil {
 		return nil, err
 	}
-	c.pagers[dir] = p
+	c.pagers[cacheKey] = p
 	return p, nil
 }
 
