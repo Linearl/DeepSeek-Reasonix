@@ -673,7 +673,7 @@ async function buildSessionContext(refs: SessionReference[], t: Translator): Pro
 // topic_id + a session_hub tail hint) so the model locates and reads the
 // session itself. Pure and synchronous — no bridge calls by design; the
 // red-line test asserts app.PreviewSession stays at zero calls on this path.
-const SESSION_POINTERS_MENU_ITEM = "sessions:";
+export const SESSION_POINTERS_MENU_ITEM = "sessions:";
 
 // One pointer line. A pointer without contact_id is an invalid reference
 // (red-line ②): it cannot be resolved by session_hub, so it renders nothing.
