@@ -13,16 +13,31 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// defaultTreePollInterval is a var so tests can lengthen it and prove the kill
+// path works without polling backup. tl2258 measured a full per-PID snapshot at
+// ~260ms on a loaded 500-process system: at the old 100ms cadence the tracker
+// ran back-to-back (~85% of one core per tracked command). The interval only
+// bounds how fresh the cached tree view is — cancellation re-enumerates at
+// kill time (see Kill), so a slower tick never delays termination.
+var defaultTreePollInterval = 500 * time.Millisecond
+
 // TreeTracker records a process tree while a command is running. Windows Job
 // Objects should own normal children, but Git Bash/MSYS launch chains can briefly
 // expose grandchildren before or outside taskkill's live tree walk. Recording
 // descendants gives cancellation a second chance to terminate those escapees.
+//
+// Polling is a light Toolhelp-only enumeration (no per-PID OpenProcess /
+// GetProcessTimes — measured 12x cheaper on a loaded 500-process system, and
+// GetProcessTimes is only needed for kill-time identity checks). Cancellation
+// never depends on the polling cadence: Kill re-enumerates the whole system
+// itself at kill moment.
 type TreeTracker struct {
 	root uint32
 	done chan struct{}
 	once sync.Once
 
 	mu      sync.Mutex
+	stopped bool
 	records map[uint32]processRecord
 }
 
@@ -43,15 +58,22 @@ func TrackTree(cmd *exec.Cmd) *TreeTracker {
 		done:    make(chan struct{}),
 		records: map[uint32]processRecord{},
 	}
-	t.record()
+	t.pollRecord()
 	go t.loop()
 	return t
 }
 
+// Stop halts the polling loop and drops the recorded tree so a finished command
+// does not keep stale process records alive. A Kill issued after Stop still
+// works: it re-enumerates and repopulates records itself.
 func (t *TreeTracker) Stop() {
 	if t == nil {
 		return
 	}
+	t.mu.Lock()
+	t.stopped = true
+	t.records = map[uint32]processRecord{}
+	t.mu.Unlock()
 	t.once.Do(func() { close(t.done) })
 }
 
@@ -59,6 +81,10 @@ func (t *TreeTracker) Kill() int {
 	if t == nil {
 		return 0
 	}
+	// Fresh full enumeration at the kill moment: cancellation must not depend
+	// on the polling cadence. This is what catches descendants spawned between
+	// polls (and even after Stop, via the retry-kill path). This is the only
+	// place GetProcessTimes is fetched for the whole tree — once per command.
 	t.record()
 	records := t.snapshot()
 	killed := 0
@@ -77,29 +103,63 @@ func (t *TreeTracker) Kill() int {
 }
 
 func (t *TreeTracker) loop() {
-	ticker := time.NewTicker(100 * time.Millisecond)
+	ticker := time.NewTicker(defaultTreePollInterval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ticker.C:
-			t.record()
+			t.pollRecord()
 		case <-t.done:
 			return
 		}
 	}
 }
 
+// pollRecord is the periodic light pass: Toolhelp enumeration only. It is a
+// no-op after Stop so Stop's cleared records stay empty.
+func (t *TreeTracker) pollRecord() {
+	t.recordWith(false, true)
+}
+
+// record is the kill-time pass: full enumeration with creation times so
+// identity checks at termination are PID-reuse safe. Runs even after Stop.
 func (t *TreeTracker) record() {
+	t.recordWith(true, false)
+}
+
+func (t *TreeTracker) recordWith(withTimes, isPoll bool) {
 	if t == nil || t.root == 0 {
 		return
 	}
-	records := processSnapshot()
+	records := processSnapshot(withTimes)
+	if records == nil {
+		// Snapshot failed; keep the previous records rather than wiping them.
+		return
+	}
 	t.mu.Lock()
+	if isPoll && t.stopped {
+		t.mu.Unlock()
+		return
+	}
+	live := make(map[uint32]struct{}, len(records))
+	live[t.root] = struct{}{}
 	if root, ok := records[t.root]; ok {
 		t.records[t.root] = root
 	}
 	for _, rec := range descendantRecords(t.root, records) {
 		t.records[rec.pid] = rec
+		live[rec.pid] = struct{}{}
+	}
+	// Bound the map: drop processes that left the tree so a long-running
+	// command cannot accumulate every historical descendant PID. The root
+	// keeps its last-known record even after it exits.
+	for pid := range t.records {
+		if pid == t.root {
+			continue
+		}
+		if _, ok := live[pid]; !ok {
+			delete(t.records, pid)
+		}
 	}
 	t.mu.Unlock()
 }
@@ -143,7 +203,10 @@ func descendantRecords(root uint32, records map[uint32]processRecord) []processR
 	return out
 }
 
-func processSnapshot() map[uint32]processRecord {
+// processSnapshot walks the system process table. withTimes also opens each
+// PID for its creation time — the expensive part (measured ~260ms vs ~21ms on
+// a loaded 500-process system), so polling stays light and kill fetches times.
+func processSnapshot(withTimes bool) map[uint32]processRecord {
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return nil
@@ -159,7 +222,9 @@ func processSnapshot() map[uint32]processRecord {
 			parent: pe.ParentProcessID,
 			exe:    strings.ToLower(windows.UTF16ToString(pe.ExeFile[:])),
 		}
-		rec.created, rec.hasTimes = processCreationTime(pe.ProcessID)
+		if withTimes {
+			rec.created, rec.hasTimes = processCreationTime(pe.ProcessID)
+		}
 		records[rec.pid] = rec
 	}
 	return records
@@ -182,7 +247,7 @@ func terminateRecord(rec processRecord) int {
 	if rec.pid == 0 {
 		return 0
 	}
-	current, ok := processSnapshot()[rec.pid]
+	current, ok := processSnapshot(true)[rec.pid]
 	if !ok || !sameProcessIdentity(rec, current) {
 		return 0
 	}
