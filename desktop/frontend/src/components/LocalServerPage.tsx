@@ -6,6 +6,7 @@ import { EXPERIMENT_FEATURE_TIERS } from "../lib/experimentTiers";
 import type { SettingsView } from "../lib/settingsViewTypes";
 import { SettingsField } from "./SettingsForm";
 import { SettingsOptions } from "./SettingsOptions";
+import { ServeAddressPicker } from "./ServeAddressPicker";
 import { TierBadge } from "./TierBadge";
 
 const QRCodeSVG = lazy(() => import("qrcode.react").then((module) => ({ default: module.QRCodeSVG })));
@@ -106,7 +107,6 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
   const [showToken, setShowToken] = useState(false);
   const [portDraft, setPortDraft] = useState("");
   const [hostIdx, setHostIdx] = useState(0);
-  const [customDraft, setCustomDraft] = useState("");
   // tl1855：ACP 常驻监听行状态（自实验室资源治理卡迁入，语义不变）。
   const [acpStatus, setAcpStatus] = useState<Awaited<ReturnType<typeof app.ACPListenStatus>> | null>(null);
   const [acpRestartNeeded, setAcpRestartNeeded] = useState(false);
@@ -139,7 +139,6 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
       const s = await app.ServePoolStatus();
       setStatus(s);
       setPortDraft(String(s.port || ""));
-      setCustomDraft(String(s.base_override ?? ""));
       setKo("");
       setKoRaw("");
     } catch (e) {
@@ -286,11 +285,14 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
     }
   };
 
-  // tl1539: persist the custom connect base. The draft is trimmed here; the
-  // Go side re-trims in storage as defense. Empty = back to default lan mode.
-  const saveConnectBase = async () => {
+  // tl2205: address switching via ServeAddressPicker. The backend override
+  // channel keeps its single-value semantics but its meaning narrows to "the
+  // currently selected CUSTOM address" ("" = builtin lan mode) - the address
+  // book itself lives in the picker's localStorage. The draft is trimmed here;
+  // the Go side re-trims in storage as defense.
+  const pickCustomBase = async (base: string) => {
     if (busy) return;
-    const next = customDraft.trim();
+    const next = base.trim();
     if (next === (status?.base_override ?? "").trim()) return;
     setBusy(true);
     try {
@@ -301,6 +303,15 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
     } finally {
       setBusy(false);
     }
+  };
+
+  // tl2205: picking a builtin host switches hostIdx locally and clears the
+  // override when one was active (R3 append-not-replace: builtin hosts stay
+  // selectable no matter how many custom addresses exist).
+  const pickBuiltinHost = async (idx: number) => {
+    if (busy) return;
+    setHostIdx(idx);
+    if ((status?.base_override ?? "").trim() !== "") await pickCustomBase("");
   };
 
   const on = !!status?.enabled;
@@ -328,9 +339,11 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
   // so clamp before reading.
   const lanHosts: string[] = Array.isArray(status?.lan_hosts) ? status.lan_hosts : [];
   const qrHost = lanHosts.length > 0 ? lanHosts[Math.min(hostIdx, lanHosts.length - 1)] : "";
-  // tl1539: base_override switches the QR's Base source. Non-empty = custom
-  // tunnel mode (lan hosts unused, picker hidden); empty = verbatim tl1536
-  // lan mode, byte-for-byte the URL the panel has always encoded.
+  // tl1539/tl2205: base_override switches the QR's Base source. Non-empty =
+  // custom tunnel mode; empty = verbatim tl1536 lan mode, byte-for-byte the
+  // URL the panel has always encoded. Since tl2205 the override is just the
+  // currently selected entry of the merged candidate list (builtin hosts stay
+  // visible and selectable - append-not-replace; see ServeAddressPicker).
   const baseOverride = (status?.base_override ?? "").trim();
   const customMode = baseOverride !== "";
   const qrURL = running && status?.token
@@ -448,18 +461,20 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
                 </Suspense>
               </div>
               <div style={{ flex: 1, minWidth: 220, display: "flex", flexDirection: "column", gap: 8 }}>
-                {!customMode && lanHosts.length > 1 ? (
-                  <select
-                    className="mem-input"
-                    value={Math.min(hostIdx, lanHosts.length - 1)}
-                    onChange={(e) => setHostIdx(Number(e.target.value))}
-                    aria-label={t("localserver.qrHostPick")}
-                  >
-                    {lanHosts.map((h, i) => (
-                      <option key={h} value={i}>{h}</option>
-                    ))}
-                  </select>
-                ) : null}
+                {/* tl2205: unified address picker (builtin + custom candidates,
+                    ▼ affordance) with the gear-managed custom address book.
+                    Renders for every scannable state - single builtin host
+                    included (the old control vanished at lanHosts <= 1) and
+                    in custom mode (the old UI swapped the builtin picker out
+                    entirely - the R3 defect this replaces). */}
+                <ServeAddressPicker
+                  builtinHosts={lanHosts}
+                  activeBuiltinIdx={Math.min(hostIdx, Math.max(lanHosts.length - 1, 0))}
+                  activeCustomBase={baseOverride}
+                  busy={busy}
+                  onPickBuiltin={(idx) => void pickBuiltinHost(idx)}
+                  onPickCustom={(base) => void pickCustomBase(base)}
+                />
                 <code style={{ wordBreak: "break-all", fontSize: "var(--text-sm)" }}>{qrURL}</code>
                 <div className="settings-actions">
                   <button className="btn btn--secondary btn--small" onClick={copyConnectLink} type="button">
@@ -467,30 +482,6 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
                   </button>
                 </div>
                 <small>{t("localserver.qrHint")}</small>
-                <details>
-                  <summary style={{ cursor: "pointer", fontSize: "var(--text-sm)" }}>{t("localserver.qrCustomToggle")}</summary>
-                  <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 8 }}>
-                    <input
-                      className="mem-input"
-                      type="text"
-                      value={customDraft}
-                      placeholder="https://xxx.trycloudflare.com"
-                      onChange={(e) => setCustomDraft(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === "Enter") void saveConnectBase(); }}
-                      aria-label={t("localserver.qrCustomLabel")}
-                      style={{ flex: 1, minWidth: 200 }}
-                    />
-                    <button
-                      className="btn btn--secondary btn--small"
-                      type="button"
-                      disabled={busy || customDraft.trim() === baseOverride}
-                      onClick={() => void saveConnectBase()}
-                    >
-                      {t("localserver.qrCustomSave")}
-                    </button>
-                  </div>
-                  <small>{t("localserver.qrCustomHint")}</small>
-                </details>
               </div>
             </div>
           </div>
