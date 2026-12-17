@@ -55,6 +55,8 @@ const entryOf = (id: string) => ({
 });
 
 let entries = [entryOf("m1"), entryOf("m2"), entryOf("m3")];
+// tl2302①：全库总数（筛选命中 total 与之分离）——清空确认计数读数用。
+let allTotalNow = 0;
 type Call = { name: string; args: unknown[] };
 const calls: Call[] = [];
 
@@ -65,6 +67,7 @@ const snapshotNow = (): CollabMailSnapshot => ({
   returned: entries.length,
   truncated: false,
   entries,
+  allTotal: allTotalNow,
 });
 
 const bindings: CollabInboxBindings = {
@@ -198,16 +201,59 @@ await act(async () => {
   const refresh = Array.from(panel!.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === "Retry") as HTMLButtonElement | undefined;
   void refresh;
 });
-const clearAll = Array.from(panel!.querySelectorAll<HTMLButtonElement>(".collab-inbox-panel__maint button")).find((b) => b.textContent?.startsWith("Clear all"));
+const clearAll = Array.from(panel!.querySelectorAll<HTMLButtonElement>(".collab-inbox-panel__maint button")).find((b) => b.textContent?.startsWith("Clear entire"));
 assert.ok(clearAll, "the maintenance row offers clear-all");
 await act(async () => { clearAll!.click(); });
 await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-const confirmBtn3 = Array.from(document.querySelectorAll<HTMLButtonElement>(".reasonix-confirm-dialog button")).find((b) => b.textContent?.startsWith("Clear all"));
+const confirmBtn3 = Array.from(document.querySelectorAll<HTMLButtonElement>(".reasonix-confirm-dialog button")).find((b) => b.textContent?.startsWith("Clear entire"));
 assert.ok(confirmBtn3, "clearing the whole archive asks for confirmation");
 await act(async () => { confirmBtn3!.click(); });
 await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 assert.ok(calls.some((c) => c.name === "ClearAllCollabMail"), "the confirmed clear-all reaches the backend");
 assert.match(panel!.textContent ?? "", /Snapshot 0\.0\.0/, "the panel converges on the emptied snapshot");
+
+// ⑤ tl2302①：清空确认必须报全库数 allTotal 而非筛选数 total（防误删——
+// 后端 ClearAll 全量清空含各桶/已处理/已折叠，筛选态下报筛选数会让人误以
+// 为只清筛选命中部分）。破坏即红：把确认计数改回筛选数（total）时正文显示
+// 2 而非 20，本段失败。取消默认焦点由 ConfirmDialog mount 落取消键承载。
+calls.length = 0;
+entries = [entryOf("f1"), entryOf("f2")]; // 筛选命中 2（total=2）
+allTotalNow = 20; // 全库 20（含隐藏折叠/其他桶）
+// 触发 refresh（视图切换重拉列表），让面板拿到带 allTotal=20 的新快照。
+const listTab = Array.from(panel!.querySelectorAll<HTMLButtonElement>(".collab-inbox-panel__viewtoggle button")).find((b) => b.textContent === "List")!;
+await act(async () => { (Array.from(panel!.querySelectorAll<HTMLButtonElement>(".collab-inbox-panel__viewtoggle button")).find((b) => b.textContent === "Chains") as HTMLButtonElement).click(); });
+await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+await act(async () => { listTab.click(); });
+await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+const clearAllBtn = Array.from(panel!.querySelectorAll<HTMLButtonElement>(".collab-inbox-panel__maint button")).find((b) => b.textContent === en["collabInbox.clearAll"]);
+assert.ok(clearAllBtn, "tl2302① the clear button reads「清空整个信箱…」(Clear entire mailbox…)");
+await act(async () => { clearAllBtn!.click(); });
+await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+const clearDialog = document.querySelector(".reasonix-confirm-dialog");
+assert.ok(clearDialog, "tl2302① clearing still asks for confirmation");
+// 断言锁在对话框内部——body 级文本含 tl2233 的「2/20」筛选命中/全库计数器，
+// 会让 /20/ 恒真（红态也绿，tl2302 验证期实证）。
+const clearDialogText = clearDialog!.textContent ?? "";
+assert.match(clearDialogText, /20/, "tl2302① the confirm states the WHOLE-library count (allTotal=20), not the filtered 2");
+assert.match(clearDialogText, /entire mailbox/i, "tl2302① the confirm names the entire-mailbox scope");
+// 取消默认焦点：danger 弹窗打开时焦点必须落在取消键（ConfirmDialog 承诺）。
+const clearCancelBtn = Array.from(document.querySelectorAll<HTMLButtonElement>(".reasonix-confirm-dialog button")).find((b) => b.textContent === en["collabInbox.cancel"]);
+assert.ok(clearCancelBtn, "tl2302① the confirm offers a cancel button");
+assert.equal(document.activeElement, clearCancelBtn, "tl2302① cancel holds the default focus on open");
+// 取消零变化：不触发 ClearAllCollabMail、快照不被清。
+await act(async () => { clearCancelBtn!.click(); });
+await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+assert.ok(!calls.some((c) => c.name === "ClearAllCollabMail"), "tl2302① canceling fires no ClearAllCollabMail");
+assert.ok(panel!.querySelector(".collab-inbox-panel__row, .collab-inbox-panel__list"), "tl2302① after cancel the entries remain listed");
+// 确认路径仍通（旧用例④已覆盖一次，此处复核新文案按钮）。
+await act(async () => { clearAllBtn!.click(); });
+await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+const confirmBtn4 = Array.from(document.querySelectorAll<HTMLButtonElement>(".reasonix-confirm-dialog button")).find((b) => b.textContent?.startsWith("Clear entire"));
+assert.ok(confirmBtn4, "tl2302① the confirm button carries the new label");
+await act(async () => { confirmBtn4!.click(); });
+await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+assert.ok(calls.some((c) => c.name === "ClearAllCollabMail"), "tl2302① the confirmed clear-all still reaches the backend");
+allTotalNow = 0;
 
 setCollabInboxOpen(false);
 await act(async () => { root.unmount(); });
