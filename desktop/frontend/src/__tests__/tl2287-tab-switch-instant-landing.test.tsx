@@ -27,6 +27,18 @@
 // 验收（任务书）：①切非活跃 tab 无动画直接呈底；②离开时在中部切回恢复中
 // 部不拉底；③流式中 tab 切换/切回行为不回归；④流式 smooth 语义不受影响。
 // 本文件同时钉住红证形态：摘掉 writer 的 landing 豁免 → P1/P2 红（动画发起）。
+//
+// R2（20261217 用户实测证伪 R1 后拍板）：「恢复瞬时落底」只对真贴底 tab
+// 成立；未贴底 tab（阅读位 M 在中间）切过去被拉底=第二条无条件滚底路径，
+// 包158 返修1053。两条切面伪影拉底路径（P8 破坏即红）：
+//   P8a tl1241 measured demotion——hydrate 帧 restoreLanding 实测「贴底」
+//       （实为出向遗留 scrollTop/钳制伪影）→ block 锚被降级归 tail 且存储
+//       锚被覆盖（此后每次切回都拉底）；
+//   P8b tl2017/tl2131 guard——settle 带 viewport 事实，伪影贴底被读成「读者
+//       钉在底」→ restore 被 cancel + tail re-pin。
+// R2 修法：demotion 删除（实测入参移除）+ 两 guard 对切面恢复首笔校正退出
+// （surfaceRestoreFirst scope）。R2 语义=tab 滚动位置按 tab 记忆恢复：两路
+// 径都必须恢复 M（scrollTop≈M 且 !=底）、零 tail 写、零动画、armed 不置位。
 
 import { JSDOM } from "jsdom";
 import { act } from "react";
@@ -77,6 +89,22 @@ function attachGeometry(el: HTMLElement): void {
     get: () => geom.top,
     set: (value: number) => { geom.top = value; },
   });
+  // tl2287 P8: jsdom has no layout, so the hook's blockTop() (and the settle
+  // blank check) need a fake transcript block spanning the whole content plus
+  // a viewport rect whose top mirrors the live scrollTop — blockTop("blk-0")
+  // then answers 0 (the content coordinate), and the switch-back block
+  // restore can WRITE the stored position M through the writer instead of
+  // dying on "anchor-missing" against an empty DOM.
+  const fakeBlock = {
+    dataset: { transcriptBlockKey: "blk-0" },
+    getBoundingClientRect: () => ({ top: 0, left: 0, bottom: geom.height, right: 800, width: 800, height: geom.height }),
+  } as unknown as HTMLElement;
+  const elWithDom = el as unknown as {
+    querySelectorAll: (selector: string) => Element[];
+    getBoundingClientRect: () => { top: number; left: number; bottom: number; right: number; width: number; height: number };
+  };
+  elWithDom.querySelectorAll = (selector: string) => (selector === "[data-transcript-block-key]" ? [fakeBlock] : []);
+  elWithDom.getBoundingClientRect = () => ({ top: geom.top, left: 0, bottom: geom.top + geom.client, right: 800, width: 800, height: geom.client });
 }
 const bottomOf = () => geom.height - geom.client;
 
@@ -321,6 +349,76 @@ applyLabFlags({ smoothScrollFollow: true });
   ok(!smoothWritesSince(0).some((write) => write.outcome === "smooth-follow" || write.outcome === "smooth-follow-pending"),
     "P7: flag-off never touches the smooth layer (no smooth write on the diagnostic stream)");
   applyLabFlags({ smoothScrollFollow: true });
+}
+
+// --- P8 破坏即红（R2 本体，两条切面伪影拉底路径）：未贴底 tab（阅读位
+//     M=4000）切走再切回，切面时刻 scrollTop 是出向 surface 的遗留值——
+//     遗留比入向 extent 深，被浏览器钳到入向底（9500）=钳制伪影形态。
+//     R1 前语义下两条路径都把读者拉到底（包158 返修1053）；R2 语义=tab
+//     自身记忆赢，两路径都必须恢复 M 且 !=底。 ---
+// 公共编排：读者 tab 在 M 驻留 → 切到贴底出向 tab → 切回（伪影 scrollTop）。
+async function setupReaderSwitchBack(readerTab: string, otherTab: string, readerRev: string, otherRev: string): Promise<void> {
+  geom.heightReady = true;
+  geom.height = 10000; geom.top = 4000;
+  await render(readerTab, readerRev);
+  scrollUpTo(handle!.kernel, 4000, 10000);
+  geom.top = 4000; // the mount's tail landing write put the view on the floor first; the reader scrolled up to M
+  eq(handle!.kernel.intent, "reader", `${readerTab}: parked as reader at M`);
+  eq(handle!.kernel.anchor.kind, "block", `${readerTab}: the reading position lives in the block anchor`);
+
+  geom.height = 2000; geom.top = 1500;
+  await render(otherTab, otherRev);
+  parkAtBottom(handle!.kernel, 2000);
+  await act(async () => { handle!.commitViewportGeometry(undefined, true); });
+
+  // 切回：切面时刻 scrollTop=入向底 9500（钳制伪影），非读者阅读位。
+  geom.height = 10000; geom.top = 9500;
+  writes.length = 0;
+  await render(readerTab, `${otherRev}-back`);
+}
+
+// P8a：tl1241 measured demotion 路径——hydrate 帧的 restoreLanding 带实测
+// 几何（伪影实测=底）。R2 前：block 锚被降级归 tail+存储锚被覆盖（红形态
+// =top 停在伪影底 9500、anchor=tail、pinTail 写存在）；R2 后：恢复 M。
+{
+  await setupReaderSwitchBack("tab:RA", "tab:RB", "rev-ra", "rev-rb");
+  const kernel = handle!.kernel;
+  eq(kernel.tailLandingPending, false, "P8a: a block-anchor restore never arms the tail landing");
+
+  await act(async () => { handle!.restoreLanding(); });
+  eq(geom.top, 4000, "P8a: the reader's own position M is restored (not the artifact floor)");
+  ok(geom.top !== bottomOf(), "P8a: scrollTop != scrollHeight (not yanked to the bottom)");
+  eq(kernel.anchor.kind, "block", "P8a: the per-tab block anchor survives (memory not overwritten by a measurement)");
+  eq(kernel.intent, "reader", "P8a: intent stays reader");
+  ok(!writes.some((write) => write.kind === "pinTail" && write.outcome === "accepted"),
+    "P8a: no tail write exists on the switch-back restore path");
+  eq(smoothWritesSince(0).length, 0, "P8a: no smooth animation on the restore path");
+  await flushFrames(2);
+  eq(geom.top, 4000, "P8a: still at M after flushing fallback frames");
+  ok(!smoothWritesSince(0).some((write) => write.outcome === "smooth-follow" || write.outcome === "smooth-follow-pending"),
+    "P8a: no second-stage animation after the restore");
+}
+
+// P8b：tl2017/tl2131 guard 路径——settle 带 viewport 事实（伪影贴底被读成
+// 「读者钉在底」+ restore 目标在其上方=restorePullGuard）。R2 前：
+// at-bottom-guard cancel restore + 归 tail + 同 tick re-pin（红形态=top 停
+// 9500、anchor=tail、pinTail 写存在）；R2 后：surfaceRestoreFirst scope 让
+// 切面恢复首笔校正照常写 M，流式 passive restore 的 guard 语义不变。
+{
+  await setupReaderSwitchBack("tab:RC", "tab:RD", "rev-rc", "rev-rd");
+  const kernel = handle!.kernel;
+  eq(kernel.tailLandingPending, false, "P8b: a block-anchor restore never arms the tail landing");
+
+  await act(async () => { handle!.commitViewportGeometry(undefined, true); });
+  eq(geom.top, 4000, "P8b: the settle pass restores M instead of re-pinning the artifact floor");
+  ok(geom.top !== bottomOf(), "P8b: scrollTop != scrollHeight (the at-bottom guard did not fire)");
+  eq(kernel.anchor.kind, "block", "P8b: the anchor stays block (guards scoped out of the surface-restore first correction)");
+  eq(kernel.intent, "reader", "P8b: intent stays reader");
+  ok(!writes.some((write) => write.kind === "pinTail" && write.outcome === "accepted"),
+    "P8b: no tail re-pin write exists");
+  eq(smoothWritesSince(0).length, 0, "P8b: no smooth animation on the guarded path");
+  await flushFrames(2);
+  eq(geom.top, 4000, "P8b: still at M after flushing fallback frames");
 }
 
 await act(async () => { root.unmount(); });

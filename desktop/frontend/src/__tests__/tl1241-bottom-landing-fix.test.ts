@@ -12,6 +12,16 @@
 // 实测贴底则显式归 tail（「当前确实贴底」作为当前证据，取代陈旧快照）。
 // 红线：实测不贴底（reader 停中部）绝不归 tail——1196 形态 2/3 的
 // reader 驻留保护原样保留；不传实测时行为与修复前逐字节一致。
+//
+// tl2287 R2（20261217 用户实测证伪后拍板）：上述实测降级在切回路径被证伪——
+// 切面时刻的「实测贴底」是出向 surface 的遗留 scrollTop（遗留值超入向
+// extent 时被浏览器钳到入向底），不是目标 tab 的阅读位。降级由此变成
+// 「未贴底 tab 切过去也自动贴底」（包158 返修1053），且把读者存储锚覆盖成
+// tail（此后每次切回都拉底）。R2 语义=tab 滚动位置按 tab 记忆恢复：
+// restoreLanding 的实测入参整体删除，block 锚即权威；tl1241 想修的
+// stale-verdict 场景经锚自愈（programmatic 跳底写 anchor=tail；内容收缩由
+// 浏览器钳制自然落底）。切面伪影形态的破坏即红钉在 hook 层
+// tl2287-tab-switch-instant-landing.test.tsx P8。
 
 import {
   TranscriptKernel,
@@ -116,10 +126,12 @@ process.stdout.write("\n[tl 1241] bottom-landing stale-snapshot fix (kernel laye
   eq(kernel.peekBottomSnapshot("B"), undefined, "E: B has no snapshot yet");
 }
 
-// --- S2: 修复本体——切回时快照失真（anchor=block），但容器实测贴底
-// → restoreLanding 以实测为准归 tail，同步贴底。 ---
+// --- S2: tl2287 R2 反转点——切回时快照失真（anchor=block），即便容器实测
+// 贴底（切面遗留 scrollTop/钳制伪影形态）也绝不归 tail：tab 自身记忆赢，
+// block 锚原位恢复。实测入参已随 demotion 删除（见文件头 R2 段）；伪影
+// 形态（viewport 实测=底）的破坏即红钉在 hook 层 tl2287 P8。 ---
 {
-  const { clock, frames } = manualClock();
+  const { clock } = manualClock();
   const { kernel, writes } = kernelWithWriter(clock, acceptAll);
   kernel.replaceSurface("A");
   parkReaderMidTranscript(kernel);
@@ -127,16 +139,18 @@ process.stdout.write("\n[tl 1241] bottom-landing stale-snapshot fix (kernel laye
   kernel.replaceSurface("A"); // switch back: else branch restores the stale block anchor
   eq(kernel.anchor.kind, "block", "S2: the stale block anchor is what the authority holds");
 
-  const framesBefore = frames.length;
-  // 容器实测贴底（scrollTop 保留在底部：切走前的 tail-follow 写入或用户手动回底）
-  const landed = kernel.restoreLanding(undefined, { scrollTop: 500, scrollHeight: 1000, clientHeight: 500 });
-  eq(landed, true, "S2: the measured-at-bottom restore lands synchronously");
-  eq(kernel.anchor.kind, "tail", "S2: measured-at-bottom demotes the stale block anchor to tail");
-  eq(kernel.intent, "tail", "S2: the intent follows the measurement");
-  eq(kernel.atBottom, true, "S2: the verdict is refreshed to true by the measurement");
-  eq(frames.length, framesBefore, "S2: no rAF fallback was needed (sync landing)");
+  const writesBefore = writes.length;
+  // 旧 S2 在此处传实测贴底三元组触发降级归 tail；R2 后无实测入参，
+  // 恢复协议只认 tab 自身锚位记忆。
+  const landed = kernel.restoreLanding((key) => (key === "blk-mid" ? 200 : undefined));
+  eq(landed, true, "S2: the reader restore lands synchronously via its block anchor");
+  eq(kernel.anchor.kind, "block", "S2: the anchor stays block (no tail demotion on switch-back)");
+  eq(kernel.intent, "reader", "S2: the reader intent is preserved");
+  eq(kernel.atBottom, false, "S2: the verdict stays truthful (reader, not at bottom)");
   eq(writes.some((write) => write.request.owner === "tail-follow" && write.result.accepted),
-    true, "S2: the landing rode a tail write");
+    false, "S2: no tail write exists on the switch-back restore path");
+  const blockWrite = writes.slice(writesBefore).find((write) => write.request.owner === "restore");
+  eq(blockWrite?.request.offset, 300, "S2: the block restore re-applied the reader position (300)");
 }
 
 // --- S2b（红线）: 同一失真态 + 实测不贴底（reader 停中部）→ 绝不归 tail，
@@ -151,7 +165,7 @@ process.stdout.write("\n[tl 1241] bottom-landing stale-snapshot fix (kernel laye
 
   const writesBefore = writes.length;
   // blk-mid top=200, capture offset=300-200=100 → the restore re-applies 300.
-  const landed = kernel.restoreLanding((key) => (key === "blk-mid" ? 200 : undefined), { scrollTop: 300, scrollHeight: 1000, clientHeight: 500 });
+  const landed = kernel.restoreLanding((key) => (key === "blk-mid" ? 200 : undefined));
   eq(landed, true, "S2b: the reader restore still lands via its block anchor");
   eq(kernel.anchor.kind, "block", "S2b: NOT at the bottom measured -> the anchor stays block (no tail force)");
   eq(kernel.intent, "reader", "S2b: the reader intent is untouched");
@@ -178,7 +192,9 @@ process.stdout.write("\n[tl 1241] bottom-landing stale-snapshot fix (kernel laye
   eq(blockWrite?.request.offset, 300, "S2c: the block landing position is unchanged");
 }
 
-// --- S3: 多轮切走切回贴底稳定（实测兜底逐轮生效）。 ---
+// --- S3: 多轮切走切回贴底稳定（bottomBySession 贴底记忆逐轮生效；R2 后
+// 恢复协议无实测入参，贴底 tab 原位=底由 replaceSurface 的 tail restore
+// 承载）。 ---
 {
   const { clock } = manualClock();
   const { kernel } = kernelWithWriter(clock, acceptAll);
@@ -195,7 +211,7 @@ process.stdout.write("\n[tl 1241] bottom-landing stale-snapshot fix (kernel laye
     parkReaderMidTranscript(kernel);
     kernel.replaceSurface("A"); // switch back
 
-    const landed = kernel.restoreLanding(undefined, { scrollTop: 500, scrollHeight: 1000, clientHeight: 500 });
+    const landed = kernel.restoreLanding();
     eq(landed, true, `S3 r${round}: switch-back lands synchronously`);
     eq(kernel.anchor.kind, "tail", `S3 r${round}: switch-back verdict is tail (stability across rounds)`);
   }
