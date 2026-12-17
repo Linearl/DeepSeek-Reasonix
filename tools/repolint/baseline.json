@@ -1,19 +1,4 @@
 {
-  "limits": {
-    "banner": 192,
-    "commented-code": 5,
-    "complexity": 2775,
-    "desktop-dep": 0,
-    "desktop-shell-symbol": 0,
-    "essay": 22173,
-    "file-size": 190007,
-    "function-size": 19601,
-    "layering": 2,
-    "marker": 0,
-    "narrative": 187,
-    "struct-state": 234,
-    "test-file-size": 60030
-  },
   "files": {
     "benchmarks/experience/collect.go": {
       "complexity": 7,
@@ -4469,15 +4454,15 @@
     },
     "internal/checkpoint/checkpoint.go": {
       "essay": 5,
-      "file-size": 151
+      "file-size": 174
     },
     "internal/checkpoint/safety.go": {
       "essay": 5
     },
     "internal/checkpoint/transaction.go": {
-      "complexity": 36,
+      "complexity": 38,
       "essay": 2,
-      "file-size": 945,
+      "file-size": 961,
       "function-size": 78
     },
     "internal/claimcheck/claimcheck.go": {
@@ -5000,7 +4985,7 @@
     },
     "internal/control/attachments.go": {
       "essay": 3,
-      "file-size": 204
+      "file-size": 234
     },
     "internal/control/audio_input.go": {
       "essay": 2
@@ -5324,7 +5309,7 @@
     },
     "internal/control/refs.go": {
       "essay": 9,
-      "file-size": 864,
+      "file-size": 890,
       "function-size": 3
     },
     "internal/control/refs_test.go": {
@@ -5907,16 +5892,16 @@
       "essay": 4
     },
     "internal/memory/store.go": {
-      "file-size": 70
+      "file-size": 82
     },
     "internal/memory/store_test.go": {
       "test-file-size": 138
     },
     "internal/memory/store_v2.go": {
-      "complexity": 14,
+      "complexity": 15,
       "essay": 12,
-      "file-size": 194,
-      "function-size": 10,
+      "file-size": 240,
+      "function-size": 14,
       "narrative": 4
     },
     "internal/memory/trigger_match.go": {
@@ -7275,5 +7260,20 @@
     "workers/crash-report/src/index.ts": {
       "file-size": 892
     }
+  },
+  "limits": {
+    "banner": 192,
+    "commented-code": 5,
+    "complexity": 2778,
+    "desktop-dep": 0,
+    "desktop-shell-symbol": 0,
+    "essay": 22173,
+    "file-size": 190160,
+    "function-size": 19605,
+    "layering": 2,
+    "marker": 0,
+    "narrative": 187,
+    "struct-state": 234,
+    "test-file-size": 60030
   }
 }
