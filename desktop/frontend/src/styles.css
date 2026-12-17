@@ -7660,6 +7660,15 @@ button.reasoning-summary:focus-visible {
   overflow-wrap: anywhere;
   word-break: break-word;
 }
+/* tl2305（tl2302 合批④）：换行态短中文表头保底两字宽——anywhere 任意断行
+   曾把「代价」「极低」类两字表头在长说明列挤压下拆成两行。min-width=
+   2em（两字）+ 20px（两侧内边距）+ 2px（边框）。仅换行态生效：普通态走
+   max-content 横滚零变化（铁律：不动普通态布局与虚拟化）；min-width 只是
+   下限，长说明/长链接照常换行；各列保底相加超栏宽时表格照常溢出
+   .md-table-scroll 走现有横滚。 */
+.transcript-shell--table-wrap .md th {
+  min-width: calc(2em + 22px);
+}
 .md th,
 .md td {
   border: 1px solid var(--border);
