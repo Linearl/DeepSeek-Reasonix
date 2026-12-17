@@ -2,12 +2,12 @@
   "limits": {
     "banner": 192,
     "commented-code": 5,
-    "complexity": 2778,
+    "complexity": 2781,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22188,
-    "file-size": 183749,
-    "function-size": 19622,
+    "essay": 22202,
+    "file-size": 183822,
+    "function-size": 19625,
     "layering": 2,
     "marker": 0,
     "narrative": 187,
@@ -75,7 +75,7 @@
       "essay": 1
     },
     "desktop/app.go": {
-      "essay": 74,
+      "essay": 78,
       "struct-state": 2
     },
     "desktop/app_binding_snapshot.go": {
@@ -241,9 +241,10 @@
       "function-size": 13
     },
     "desktop/binds_workspace.go": {
-      "essay": 39,
-      "file-size": 2388,
-      "function-size": 31
+      "complexity": 3,
+      "essay": 42,
+      "file-size": 2461,
+      "function-size": 34
     },
     "desktop/builtin_roots.go": {
       "essay": 1
@@ -2030,6 +2031,9 @@
     },
     "desktop/tab_eviction.go": {
       "essay": 19
+    },
+    "desktop/tab_eviction_tl2309_test.go": {
+      "essay": 7
     },
     "desktop/tab_label_seed_test.go": {
       "essay": 3
