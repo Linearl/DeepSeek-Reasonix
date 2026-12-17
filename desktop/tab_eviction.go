@@ -29,7 +29,14 @@ import (
 
 // historyTabEvictionDebounce 是切走后的等待窗：覆盖切走快照落盘、也给「误切
 // 再切回」留悔手期，避免构建抖动。
-const historyTabEvictionDebounce = 10 * time.Second
+//
+// var 仅为测试注入（tl2309 故障注入用毫秒级时序验证两连离开竞态）；生产路径
+// 不改写，语义与原 const 完全一致。
+var historyTabEvictionDebounce = 10 * time.Second
+
+// idleTabAutosaveWaitLimit 是空闲驱逐等待在途快照的上限：超时即放弃本轮
+// （保守，下次切走重试）。var 仅为测试注入（tl2309 用短时限驱动中止分支）。
+var idleTabAutosaveWaitLimit = 5 * time.Second
 
 
 
