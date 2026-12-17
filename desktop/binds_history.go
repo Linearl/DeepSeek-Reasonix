@@ -578,8 +578,8 @@ func (a *App) liveHistorySlice(ctrl control.SessionAPI, sessionDir, sessionPath 
 	var src *historySliceSource
 	var indexUsed bool
 	tr.run("live-source", func() { src, indexUsed = a.liveHistorySliceSource(ctrl, sessionPath, resolver, tr) })
-	if src == nil {
-		return emptyHistorySlice()
+	if src == nil { // tl2313 验收③：不可服务必须显式报错——无 Error 空切片=真实空会话（暂不可读渲染成空 transcript 即破坏即红；合同钉 TestTL2313ColdFieldValueOversizeReportsStale）
+		return failedHistorySlice("history source unavailable for live tab")
 	}
 	src.trace = tr
 	if !indexUsed {
