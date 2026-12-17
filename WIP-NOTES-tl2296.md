@@ -1,16 +1,16 @@
-# WIP-NOTES tl2296 波1（冷恢复锚，2026-12-17 宿主重启前快照）
+# WIP-NOTES tl2296 波1（2026-12-17 终态更新）
 
 （根目录 `WIP-NOTES.md` 是 tl1902 已完结留档 tracked 文件，不覆盖；本件为 tl2296 专锚。）
 
-分支 `feat-tl2296w1`，worktree `github-repo/worktrees/wt-tl2296`，基线 main-v2-stable tip=bb716ba71d。
+**终态**：本地交付支=`feat-tl2296w1-pure`（origin/main-v2-stable b17d5a4ee7 + cherry-pick 四 commit：cded407cd9 barrier+登记 / 118e4a7e8c 随件修正 / 3d61b60c40 本锚 / 3a0051e52e repolint 基线外科吸收），推送到远端 `feat-tl2296w1`。旧 sha 66e9af3480/05f51871b2 内容与新支逐字节等价（diff 空）；历史废支 `feat-tl2296w1`（旧合并树）与 `feat-tl2296w1-rebased-backup`（重放中间态）留本机未删，滚合会话确认后可清。
 
-## ① 当前进度
+包级全量测试 **绿**：ok 802.742s（4852 RUN/3900 PASS/0 FAIL/17 SKIP）。首轮 2406s 超时=push 重试环全仓 vet 抢占的环境负载，非代码问题。
 
-- **已完成**：452 条 CodeQL go/path-injection 全量拉取+分布分析；triage 25 样本跨 top6 域定性；修复策略定稿；**波1（internal/agent 域 151 条）代码全部落地**，2 个 commit：
-  - `66e9af3480`：94 函数入口 DotDotCheck barrier（42 文件，553 行）+ internal/security/taintentry.go 登记 94 条
-  - `05f51871b2`：随件修正（nil 顺序×5/门禁点号 token/派生局部 guard×14/vet 抓漏 return×4+元数×1）
-- **验证读数（已绿）**：`go build ./...`=0、`go vet ./internal/agent/`=干净、`node scripts/check-taint-path-barriers.mjs`=绿（105 注册函数全保 barrier）、定向测试：agent 子集（Trash|Cleanup|Subagent|BranchMeta|Recovery|SessionEvent|Lease）71s 绿、./internal/serve/ 146s 绿、./internal/checkpoint/ 6.7s 绿。
-- **中断点**：`./internal/agent/` **包级全量测试未跑完**（后台被宿主重启打断，结果未知）。这是唯一未闭环的验收项。
+## ① 已完成清单
+
+- 452 条全量拉取+分布分析+triage 25 样本+策略定稿+波1（internal/agent 151 条）落地+全部验证。
+- 读数：build 0/vet 干净/barrier 门禁绿（105 注册）/integrity 885/885/repolint exit 0（外科吸收 17 pair+3 limits，逐项=插入权重精确闭合 file-size+279/complexity+4/function-size+18）/包级全量绿。
+- triage+策略报告（终态已回填）：全局仓 `docs/reasonix/handoff/包159-交付-tl2296-triage-20261217.md`。
 
 ## ② 关键发现（已验证结论）
 
