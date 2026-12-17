@@ -92,6 +92,19 @@ type VirtualSource struct {
 	// virtual scope's session dir). Required; resume/history reject any
 	// path outside it.
 	AllowedDir string
+	// AllowedDirsFn (tl2323) optionally supplies the LIVE set of extra
+	// directories resume/history may read from, evaluated per request — the
+	// desktop registers the per-project session dirs of the projects registry
+	// here, because GC 代理模式 resumes real-project sessions through the
+	// virtual "global" endpoint (SessionDetailViewModel.loadProxyHistory
+	// hardcodes projectId="global") and a single AllowedDir rejects them with
+	// 403 "path outside virtual scope" (desktop.log 20261218 00:08:10). The
+	// read surface stays desktop-managed session dirs — the same dirs the
+	// per-project proxied endpoints expose to the same bearer-authed caller —
+	// and Dir(path) must still equal one of the set exactly (subdirs and
+	// traversal stay rejected). nil → AllowedDir alone (legacy sources
+	// unchanged).
+	AllowedDirsFn func() []string
 	// Status renders the /status view (tl2244 session-detail expansion).
 	// nil → the gateway serves a lightweight default view (running=false,
 	// virtual marker, the bound session if one was resumed); a hook error is
