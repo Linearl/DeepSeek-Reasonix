@@ -1277,6 +1277,11 @@ export interface AppBindings extends ModelSettingsBindings, SessionCatalogBindin
   // General form of the same channel: one line per fork-feature event the frontend wants in
   // desktop.log. The fork's features are mostly frontend-side and had no way to reach the log.
   ReportFrontendLog(feature: string, level: string, message: string, detail: string): Promise<void>;
+  // tl2310 分层关联计时回传：一次 hydrate 的前端段（validity/assemble/viewport）
+  // + 实测数①②③ 打包成 JSON payload 一次性带回，Go 侧与该 tab 最近一次
+  // SetActiveTab 的 backend 段合并输出单行聚合日志（desktop/switch_trace.go）。
+  // Optional: 测试替身与旧后端没有该方法（调用点用 ?.，诊断不反噬功能）。
+  ReportSwitchTrace?(tabID: string, payload: string): Promise<void>;
   // Task 360: one frontend jank event (label + reason + performance snapshot +
   // sampled frames + breadcrumbs) as a JSON object string; the backend appends
   // it to logs/perf/jank-YYYYMMDD.jsonl. Optional: older backends drop it

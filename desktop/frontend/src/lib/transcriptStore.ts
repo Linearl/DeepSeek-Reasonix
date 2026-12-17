@@ -816,6 +816,29 @@ export class TranscriptStore {
     return count;
   }
 
+  /**
+   * tl2310 实测数②：切换时刻的 resident 字节快照——最近两个视口（recency
+   * 最新两个）与一个最久空闲会话各占的记录字节。纯只读遍历（不 touch、
+   * 不驱逐、不改 LRU 序），零行为变化；字节口径与驱逐预算用的 bodyBytes
+   * 一致。
+   */
+  switchResidencySnapshot(): { top1Bytes: number; top2Bytes: number; idleBytes: number } {
+    const resident: SessionTranscript[] = [];
+    for (const session of this.sessions.values()) {
+      if (session.records.length > 0) resident.push(session);
+    }
+    if (resident.length === 0) return { top1Bytes: 0, top2Bytes: 0, idleBytes: 0 };
+    // Map 迭代序 = 插入序，touch 把最近用的移尾：尾 = 最新，头 = 最老。
+    const top1 = resident[resident.length - 1];
+    const top2 = resident.length >= 2 ? resident[resident.length - 2] : undefined;
+    const idle = resident.length >= 3 ? resident[0] : undefined;
+    return {
+      top1Bytes: top1.bodyBytes,
+      top2Bytes: top2?.bodyBytes ?? 0,
+      idleBytes: idle?.bodyBytes ?? 0,
+    };
+  }
+
   totalBodyBytes(): number {
     let total = 0;
     for (const session of this.sessions.values()) total += session.bodyBytes;
