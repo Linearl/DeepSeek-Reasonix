@@ -219,7 +219,7 @@ function fixtureProbe(available = true) {
   for (const [key, label] of [["pending", en["tasklist.status.pending"]], ["in_progress", en["tasklist.status.in_progress"]], ["blocked", en["tasklist.status.blocked"]]] as const) {
     const opt = document.querySelector(`[data-testid='tl-create-status-opt-${key}']`);
     const badge = opt?.querySelector(".tlpanel__status");
-    ok(badge !== null && (badge.className ?? "") === `tlpanel__status tlpanel__status--${key}`, `status option ${key} badge class matches the list column contract`);
+    ok(badge != null && badge.className === `tlpanel__status tlpanel__status--${key}`, `status option ${key} badge class matches the list column contract`);
     ok((badge?.textContent ?? "").includes(label as string), `status option ${key} label comes from locale (${label})`);
   }
   await click("[data-testid='tl-create-status-opt-in_progress']");
