@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,6 +23,61 @@ import (
 	"golang.org/x/text/encoding/simplifiedchinese"
 )
 
+// bash 冷启动防护（tl2271，形态对齐 tl1763 probeBash 预算翻案 + tl1862 M1
+// 测试面防护先例）：Windows 上 Git Bash 携带完整 msys 运行时，冷启动实测
+// 2.4-3.7s（tl1763）。本文件的定时用例在 deadline 窗口内断言「printf 输出必须
+// 已落地」，而 runner.go 的 deadline 在 cmd.Start 之前起算——冷启动全程吃预算，
+// printf 尚未执行即 timed_out，Combined 为空。tl2258 交付时 8 代理饱和期本文件
+// 该用例 3/3 全败即此形态。防护两层，均在测试面、不动生产代码：
+//  1. warmBashOnceForTest——每测试进程一次的预热跑（宽松 30s 预算），把 msys
+//     冷启动成本付在预热上，定时用例拿到的已是热 bash；best-effort：预热失败
+//     不 skip 不 fatal，用例按自身预算给出真实判定。
+//  2. 定时用例预算从 500ms 放宽到 cjkTimeoutBudget（5s）——预算必须满足两条
+//     不等式：> 最坏 bash 启动（无预热时也要扛住 3.7s 冷启动）；≪ sleep 尾巴
+//     （保证 deadline 先于命令自然完成触发，超时语义不被稀释）。调预算前先
+//     核对两条。
+var (
+	cjkWarmOnce sync.Once
+	cjkWarmCost time.Duration
+	cjkWarmOK   bool
+)
+
+// cjkTimeoutBudget is the timed window for the timeout-shape repro below.
+// 500ms left under 0.4s of headroom over a warm spawn on this machine
+// (baseline readout 20261218: 1.0-1.4s per run total) and went negative on
+// cold start — tl2258 delivered against a 3/3-red baseline on an 8-agent
+// saturated host. 5s = 10x the old window and > 1.3x the worst measured cold
+// start (tl1763: 2.4-3.7s), so the repro stays green even if the warm-up run
+// above were skipped; and it stays well below the `sleep 10` tail, so the
+// deadline still always fires before natural completion (margin >= 5s).
+const cjkTimeoutBudget = 5 * time.Second
+
+// warmBashOnceForTest pays the Windows msys cold start once per test process.
+// The cost is recorded (test log shows it) so a future regression in spawn
+// latency stays visible instead of silently re-entering the timed budgets.
+func warmBashOnceForTest(t *testing.T, sh sandbox.Shell) {
+	t.Helper()
+	cjkWarmOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "reasonix-cjk-warm")
+		if err != nil {
+			return // best-effort: timed runs below still own their budgets
+		}
+		defer os.RemoveAll(dir)
+		start := time.Now()
+		res := RunForeground(context.Background(), Request{
+			Argv:    shellArgvWith(sh, "echo warm"),
+			Dir:     dir,
+			Timeout: 30 * time.Second,
+			Track:   true,
+		})
+		cjkWarmCost = time.Since(start)
+		cjkWarmOK = res.Err == nil && res.State == tool.ShellStateCompleted
+	})
+	if cjkWarmCost > 0 {
+		t.Logf("bash warm-up (once per process): %s (ok=%v)", cjkWarmCost, cjkWarmOK)
+	}
+}
+
 // cjkShellArgv resolves the same shell the bash tool would bind and builds the
 // foreground argv. t.Skip is allowed here only for a missing POSIX shell on an
 // exotic host; this Windows test machine has Git Bash, so the skip never fires.
@@ -31,6 +87,7 @@ func cjkShellArgv(t *testing.T, command string) []string {
 	if !sh.Kind.IsPOSIX() {
 		t.Skipf("no POSIX shell resolved (got %s); CJK repro needs bash", sh.Kind)
 	}
+	warmBashOnceForTest(t, sh)
 	return shellArgvWith(sh, command)
 }
 
@@ -109,12 +166,15 @@ func TestForegroundCJKQuotedLsNoFakeTimeout(t *testing.T) {
 // real process-group deadline, distinct from the upstream sentinel failure:
 // a command that prints Chinese and then hangs must time out with
 // state=timed_out while the already-received CJK output stays intact.
+// The deadline starts before cmd.Start (runner.go WithTimeoutCause), so the
+// window must outlive bash spawn latency — see cjkTimeoutBudget for the two
+// inequalities the budget has to satisfy (tl2271).
 func TestForegroundCJKTimeoutKeepsDecodedOutput(t *testing.T) {
 	argv := cjkShellArgv(t, `printf '中文超时前输出\n'; sleep 10`)
 	res := RunForeground(context.Background(), Request{
 		Argv:    argv,
 		Dir:     t.TempDir(),
-		Timeout: 500 * time.Millisecond,
+		Timeout: cjkTimeoutBudget,
 		Track:   true,
 	})
 	if res.State != tool.ShellStateTimedOut || res.FailurePhase != tool.ShellPhaseTimeout {
