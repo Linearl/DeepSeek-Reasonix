@@ -75,6 +75,10 @@ func FingerprintFor(opts Options) string {
 		filepath.Join(opts.UserDir, "REASONIX.md"),
 		filepath.Join(opts.UserDir, "AGENTS.md"),
 	} {
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(p, "..") {
+			continue
+		}
 		if fi, err := os.Stat(p); err == nil {
 			base += fmt.Sprintf("|%s:%d:%d", filepath.Base(p), fi.Size(), fi.ModTime().UnixNano())
 		} else {

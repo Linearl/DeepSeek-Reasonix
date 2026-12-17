@@ -25,6 +25,7 @@ package control
 // boundary.
 
 import (
+	"strings"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -73,6 +74,10 @@ func (c *Controller) recordDurableSnapshot(path string, at time.Time) {
 //     crash contract (#3772) the skip itself leans on, and leaving them
 //     memory-only removes the very coverage the gap window claims.
 func (c *Controller) snapshotSaveRecentlyDurable(path string) bool {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return false
+	}
 	if c == nil || path == "" {
 		return false
 	}

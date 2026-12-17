@@ -1,6 +1,7 @@
 package checkpoint
 
 import (
+	"strings"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -64,6 +65,10 @@ func (b *BlobStore) Get(ref string) ([]byte, error) {
 	}
 	if !validBlobRef(ref) {
 		return nil, fmt.Errorf("invalid blob ref %q", ref)
+	}
+	// tl2296 path-injection barrier: content-hash refs never contain ".." (validBlobRef); belt-and-suspenders on the resolved path.
+	if strings.Contains(ref, "..") {
+		return nil, fmt.Errorf("invalid path %q: traversal not allowed", ref)
 	}
 	data, err := os.ReadFile(b.path(ref))
 	if err != nil {

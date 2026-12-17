@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,6 +40,10 @@ func indexLinesExceptIn(dir, name string) (map[string]string, bool, error) {
 }
 
 func removeMemoryFromDir(path, name string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	dir := filepath.Dir(path)
 	lines, _, err := indexLinesExceptIn(dir, name)
 	if err != nil {

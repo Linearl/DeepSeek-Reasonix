@@ -122,6 +122,10 @@ func appendTracedConflictDiagnostic(trace *forkTrace, path, mode, outcome string
 }
 
 func writeSnapshotConflictDiagnostic(caller string, trace *forkTrace, path, mode, outcome string, saveErr error, recoveryPath string, existing bool) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return
+	}
 	path = strings.TrimSpace(path)
 	if path == "" {
 		return
@@ -177,6 +181,10 @@ func writeSnapshotConflictDiagnostic(caller string, trace *forkTrace, path, mode
 		return
 	}
 	logPath := store.SessionConflictLog(path)
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(logPath, "..") {
+		return
+	}
 	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
 		return
 	}

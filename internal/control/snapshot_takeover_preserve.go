@@ -272,9 +272,17 @@ type takeoverPreserveRecord struct {
 // writePreserveLog appends the preservation record. Failure keeps the takeover
 // healthy but is loud: at that moment the relay is the only copy left.
 func (o *takeoverPreserveOutcome) writePreserveLog(path, mode string, captured takeoverDiskSide, abandoned []provider.Message, conflict *agent.SessionSnapshotConflictError) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return
+	}
 	logPath := store.SessionConflictPreserveLog(path)
 	if logPath == "" {
 		o.preserveErr = "empty preserve log path"
+		return
+	}
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(logPath, "..") {
 		return
 	}
 	keep := abandoned

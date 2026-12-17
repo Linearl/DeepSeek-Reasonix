@@ -3,6 +3,7 @@
 package checkpoint
 
 import (
+	"strings"
 	"errors"
 	"fmt"
 	"io"
@@ -46,6 +47,13 @@ func secureOpenParent(root, abs string, create bool) (int, string, error) {
 }
 
 func secureOpenWorkspaceFile(root, abs string) (*os.File, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(root, "..") {
+		return nil, fmt.Errorf("invalid path %q: traversal not allowed", abs)
+	}
+	if strings.Contains(abs, "..") {
+		return nil, fmt.Errorf("invalid path %q: traversal not allowed", abs)
+	}
 	if root == "" {
 		return os.Open(abs)
 	}
