@@ -6,7 +6,7 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22173,
-    "file-size": 190155,
+    "file-size": 186130,
     "function-size": 19605,
     "layering": 2,
     "marker": 0,
@@ -4500,17 +4500,40 @@
       "essay": 6
     },
     "internal/cli/chat_tui.go": {
-      "complexity": 280,
-      "essay": 82,
-      "file-size": 4303,
-      "function-size": 1103
+      "complexity": 6,
+      "essay": 37
+    },
+    "internal/cli/chat_tui_approval.go": {
+      "complexity": 3
+    },
+    "internal/cli/chat_tui_commands.go": {
+      "complexity": 44,
+      "essay": 2,
+      "function-size": 142
+    },
+    "internal/cli/chat_tui_composer.go": {
+      "essay": 2
     },
     "internal/cli/chat_tui_paste.go": {
       "essay": 6
     },
+    "internal/cli/chat_tui_render.go": {
+      "complexity": 2,
+      "essay": 6,
+      "function-size": 45
+    },
+    "internal/cli/chat_tui_session.go": {
+      "essay": 7
+    },
     "internal/cli/chat_tui_test.go": {
       "essay": 7,
       "test-file-size": 3611
+    },
+    "internal/cli/chat_tui_update.go": {
+      "complexity": 225,
+      "essay": 28,
+      "file-size": 278,
+      "function-size": 916
     },
     "internal/cli/cli.go": {
       "complexity": 101,
