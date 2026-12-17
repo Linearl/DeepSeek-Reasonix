@@ -18,8 +18,8 @@ import (
 	"golang.org/x/term"
 
 	"reasonix/internal/config"
+	"reasonix/internal/contracts"
 	"reasonix/internal/i18n"
-	"reasonix/internal/netclient"
 	"reasonix/internal/releaseasset"
 	"reasonix/internal/remote"
 	"reasonix/internal/remote/bootstrap"
@@ -66,7 +66,7 @@ func buildRemoteClient(nameOrTarget string) (*remote.Client, func(), error) {
 	// A misconfigured proxy is surfaced, not silently bypassed: a proxy is often
 	// a policy requirement, and quietly dialing direct could exfiltrate the
 	// connection around it.
-	dialer, derr := netclient.NewStreamDialer(cfg.NetworkProxySpec())
+	dialer, derr := contracts.Net.NewStreamDialer(cfg.NetworkProxySpec())
 	if derr != nil {
 		return nil, nil, fmt.Errorf("remote: network proxy is misconfigured: %w", derr)
 	}
@@ -339,7 +339,7 @@ func fetchRemoteCLIBinary(ctx context.Context, version, goos, goarch string) ([]
 	if err != nil {
 		return nil, err
 	}
-	client, err := netclient.NewHTTPClient(cfg.NetworkProxySpec(), netclient.TransportOptions{
+	client, err := contracts.Net.NewHTTPClient(cfg.NetworkProxySpec(), contracts.TransportOptions{
 		ResponseHeaderTimeout: 30 * time.Second,
 	})
 	if err != nil {

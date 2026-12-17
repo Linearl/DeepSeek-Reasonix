@@ -17,10 +17,10 @@ import (
 
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
+	"reasonix/internal/contracts"
 	"reasonix/internal/filelock"
 	"reasonix/internal/fileutil"
 	"reasonix/internal/recovery"
-	"reasonix/internal/store"
 )
 
 const (
@@ -278,7 +278,7 @@ func machineRecoveries(dir, target string, identityKey []byte) ([]machineRecover
 		default:
 			item.State = string(recovery.PhaseIdle)
 		}
-		if stat, statErr := os.Stat(store.SessionRecoveryState(info.Path)); statErr == nil && stat.ModTime().After(parseMachineTime(item.UpdatedAt)) {
+		if stat, statErr := os.Stat(contracts.Sessions.SessionRecoveryState(info.Path)); statErr == nil && stat.ModTime().After(parseMachineTime(item.UpdatedAt)) {
 			item.UpdatedAt = machineTime(stat.ModTime())
 		}
 		out = append(out, item)

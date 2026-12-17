@@ -9,8 +9,8 @@ import (
 
 	"reasonix/internal/acp"
 	"reasonix/internal/config"
+	"reasonix/internal/contracts"
 	"reasonix/internal/event"
-	"reasonix/internal/netclient"
 	"reasonix/internal/provider"
 
 	_ "reasonix/internal/tool/builtin"
@@ -313,7 +313,7 @@ func TestACPSubagentProviderResolverHonorsProfile(t *testing.T) {
 		t.Fatal("parent model did not resolve")
 	}
 
-	resolve := newACPSubagentProviderResolver(cfg, parent, netclient.ProxySpec{})
+	resolve := newACPSubagentProviderResolver(cfg, parent, contracts.ProxySpec{})
 	prov, _, ctxWin, err := resolve("sub/sub-model", "high")
 	if err != nil {
 		t.Fatalf("resolve sub profile: %v", err)
@@ -346,7 +346,7 @@ func TestACPSubagentProviderResolverRejectsInvalidEffort(t *testing.T) {
 		t.Fatal("parent model did not resolve")
 	}
 
-	resolve := newACPSubagentProviderResolver(cfg, parent, netclient.ProxySpec{})
+	resolve := newACPSubagentProviderResolver(cfg, parent, contracts.ProxySpec{})
 	if _, _, _, err := resolve("", "max"); err == nil {
 		t.Fatal("invalid effort should fail before ACP task falls back to the parent profile")
 	}

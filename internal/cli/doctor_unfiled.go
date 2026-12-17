@@ -6,8 +6,8 @@ import (
 	"os"
 
 	"reasonix/internal/agent"
+	"reasonix/internal/contracts"
 	"reasonix/internal/doctor"
-	"reasonix/internal/store"
 	"reasonix/internal/unfiled"
 )
 
@@ -23,7 +23,7 @@ func doctorSessionUnfiled(ref string, asJSON bool) int {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
 	}
-	inputs, err := unfiled.ReadCheckpointInputs(store.SessionCheckpointDir(sessionPath))
+	inputs, err := unfiled.ReadCheckpointInputs(contracts.Sessions.SessionCheckpointDir(sessionPath))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1

@@ -9,10 +9,10 @@ import (
 	"time"
 
 	"reasonix/internal/agent"
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
 	"reasonix/internal/provider"
-	"reasonix/internal/store"
 )
 
 // holdSessionLease simulates another runtime owning path for the duration of
@@ -157,7 +157,7 @@ func TestRunResumeCopyContinuesInDuplicate(t *testing.T) {
 		}
 	}
 	// The run exited: the copy's lease must be released again.
-	if _, err := os.Stat(store.SessionLeaseInfo(agent.CanonicalSessionPath(copyPath))); !os.IsNotExist(err) {
+	if _, err := os.Stat(contracts.Sessions.SessionLeaseInfo(agent.CanonicalSessionPath(copyPath))); !os.IsNotExist(err) {
 		t.Fatalf("copy lease info after exit stat err = %v, want not exist", err)
 	}
 	lease, err := agent.TryAcquireSessionLease(copyPath)
@@ -181,7 +181,7 @@ func TestRunResumeReleasesLeaseOnExit(t *testing.T) {
 			t.Fatalf("run --resume rc = %d, want 1 (setup fails in isolated home)", rc)
 		}
 	})
-	if _, err := os.Stat(store.SessionLeaseInfo(agent.CanonicalSessionPath(path))); !os.IsNotExist(err) {
+	if _, err := os.Stat(contracts.Sessions.SessionLeaseInfo(agent.CanonicalSessionPath(path))); !os.IsNotExist(err) {
 		t.Fatalf("lease info after run exit stat err = %v, want not exist", err)
 	}
 	lease, err := agent.TryAcquireSessionLease(path)
@@ -251,8 +251,8 @@ func TestCopySessionForWritingDuplicatesTranscript(t *testing.T) {
 
 	// The copy starts unowned and without lease/lock sidecars of its own.
 	for _, sidecar := range []string{
-		store.SessionLeaseInfo(agent.CanonicalSessionPath(copyPath)),
-		store.SessionLeaseLock(agent.CanonicalSessionPath(copyPath)),
+		contracts.Sessions.SessionLeaseInfo(agent.CanonicalSessionPath(copyPath)),
+		contracts.Sessions.SessionLeaseLock(agent.CanonicalSessionPath(copyPath)),
 	} {
 		if _, err := os.Stat(sidecar); !os.IsNotExist(err) {
 			t.Fatalf("copy has lease sidecar %s (err=%v)", sidecar, err)

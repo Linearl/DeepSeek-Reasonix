@@ -12,7 +12,7 @@ import (
 	"github.com/klauspost/compress/zstd"
 
 	"reasonix/internal/agent"
-	"reasonix/internal/store"
+	"reasonix/internal/contracts"
 )
 
 // tl-1220 counter ② 的查询口验收：`reasonix legacy-sessions`（tl1995 前名
@@ -33,7 +33,7 @@ func legacySessionsFixtureDir(t *testing.T) string {
 	dir := t.TempDir()
 	writeSidecar := func(stem, content string) {
 		t.Helper()
-		if err := os.WriteFile(filepath.Join(dir, stem+store.SessionEventLogSuffix), []byte(content), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, stem+contracts.SessionEventLogSuffix), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -48,7 +48,7 @@ func legacySessionsFixtureDir(t *testing.T) string {
 // (self-describing header line + payload) with no plaintext sibling.
 func archiveSidecar(t *testing.T, dir, stem, payload string) {
 	t.Helper()
-	zstPath := filepath.Join(dir, stem+store.SessionEventLogZstSuffix)
+	zstPath := filepath.Join(dir, stem+contracts.SessionEventLogZstSuffix)
 	f, err := os.Create(zstPath)
 	if err != nil {
 		t.Fatal(err)
@@ -127,9 +127,9 @@ func TestRenderLegacySessionsJSON(t *testing.T) {
 		t.Fatalf("exit = %d, want 0", code)
 	}
 	var envelope struct {
-		SchemaVersion int                       `json:"schema_version"`
-		Tool          string                    `json:"tool"`
-		Verdict       string                    `json:"verdict"`
+		SchemaVersion int                         `json:"schema_version"`
+		Tool          string                      `json:"tool"`
+		Verdict       string                      `json:"verdict"`
 		Payload       agent.SessionEventLogCensus `json:"payload"`
 	}
 	if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {

@@ -13,8 +13,8 @@ import (
 
 import (
 	"reasonix/internal/config"
+	"reasonix/internal/contracts"
 	"reasonix/internal/i18n"
-	"reasonix/internal/netclient"
 )
 
 func runProviderSetupManager(s *providerSetupSession, configPath, envPath string) int {
@@ -92,7 +92,7 @@ func providerManagerItems(s *providerSetupSession) []menuItem {
 func addProviderToSession(s *providerSetupSession, anthropic bool) bool {
 	var result providerPromptResult
 	var err error
-	var proxy netclient.ProxySpec
+	var proxy contracts.ProxySpec
 	if s != nil && s.cfg != nil {
 		proxy = s.cfg.NetworkProxySpec()
 	}
@@ -250,7 +250,7 @@ func testAndRefreshProvider(s *providerSetupSession, p config.ProviderEntry) {
 	p.ResolveAPIKeyFromProcessEnvForProbe()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	var proxy netclient.ProxySpec
+	var proxy contracts.ProxySpec
 	if s.cfg != nil {
 		proxy = s.cfg.NetworkProxySpec()
 	}
