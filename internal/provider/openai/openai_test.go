@@ -2454,6 +2454,45 @@ func TestStreamKeepsIndexlessSingleCallWhole(t *testing.T) {
 	}
 }
 
+// TestStreamMixedExplicitAndIndexlessNoCollision locks the watermark rule: an
+// explicit index bumps the implicit key allocation, so an index-less delta can
+// never land on an explicit-index bucket (tl2321). Without the bump the
+// implicit call would merge into acc[0] and corrupt the indexed call's args.
+func TestStreamMixedExplicitAndIndexlessNoCollision(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_a","function":{"name":"read_file","arguments":"{\"p\":\"a\"}"}}]}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"tool_calls":[{"id":"call_b","function":{"name":"grep","arguments":"{\"q\":\"b\"}"}}]}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`+"\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+
+	p, err := New(provider.Config{Name: "local", BaseURL: srv.URL, Model: "qwen", APIKey: "k"})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	ch, err := p.Stream(context.Background(), provider.Request{})
+	if err != nil {
+		t.Fatalf("Stream: %v", err)
+	}
+	var calls []provider.ToolCall
+	for chunk := range ch {
+		if chunk.Type == provider.ChunkToolCall && chunk.ToolCall != nil {
+			calls = append(calls, *chunk.ToolCall)
+		}
+	}
+	if len(calls) != 2 {
+		t.Fatalf("want 2 calls from mixed explicit/index-less stream, got %d: %+v", len(calls), calls)
+	}
+	if calls[0].ID != "call_a" || calls[0].Arguments != `{"p":"a"}` {
+		t.Errorf("indexed call contaminated by index-less delta: %+v", calls[0])
+	}
+	if calls[1].ID != "call_b" || calls[1].Arguments != `{"q":"b"}` {
+		t.Errorf("index-less call merged into an indexed bucket: %+v", calls[1])
+	}
+}
+
 func TestBuildRequestContentNullForAssistantToolCalls(t *testing.T) {
 	c := &client{name: "x", model: "m", baseURL: "https://api.example.com/v1"}
 	req := provider.Request{
