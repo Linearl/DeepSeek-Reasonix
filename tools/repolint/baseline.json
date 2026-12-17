@@ -6,7 +6,7 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22172,
-    "file-size": 183649,
+    "file-size": 183665,
     "function-size": 19605,
     "layering": 2,
     "marker": 0,
@@ -436,7 +436,7 @@
       "essay": 26
     },
     "desktop/frontend/src/App.tsx": {
-      "file-size": 7452
+      "file-size": 7453
     },
     "desktop/frontend/src/__tests__/capabilities-panel-actions.test.ts": {
       "test-file-size": 1
@@ -505,7 +505,7 @@
       "file-size": 953
     },
     "desktop/frontend/src/components/Composer.tsx": {
-      "file-size": 6820
+      "file-size": 6835
     },
     "desktop/frontend/src/components/ContextPanel.tsx": {
       "file-size": 612
