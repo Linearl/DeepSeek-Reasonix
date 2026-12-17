@@ -209,11 +209,19 @@ func restoreTabPinnedContext(tab *WorkspaceTab, legacy []string) {
 }
 
 func migratePendingLegacyPinnedFiles(tab *WorkspaceTab, sessionPath string) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return
+	}
 	legacy := tab.PendingLegacyPinnedFilesForPersistence()
 	if len(legacy) == 0 || strings.TrimSpace(sessionPath) == "" {
 		return
 	}
 	sidecar := store.SessionPinnedContext(sessionPath)
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sidecar, "..") {
+		return
+	}
 	if _, err := os.Stat(sidecar); err == nil {
 		if _, loadErr := loadPinnedContextState(sessionPath); loadErr == nil {
 			tab.ClearPendingLegacyPinnedFiles()
@@ -230,6 +238,10 @@ func migratePendingLegacyPinnedFiles(tab *WorkspaceTab, sessionPath string) {
 }
 
 func pinnedContextStateForSessionBinding(tab *WorkspaceTab, sessionPath string) (pinnedContextState, bool) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return pinnedContextState{}, false
+	}
 	pendingLegacy := tab.PendingLegacyPinnedFilesForPersistence()
 	_, sidecarErr := os.Stat(store.SessionPinnedContext(sessionPath))
 	state, err := loadPinnedContextState(sessionPath)
@@ -262,6 +274,10 @@ func applyPinnedContextSessionBinding(tab *WorkspaceTab, state pinnedContextStat
 // atomically right after, and a handle still open without FILE_SHARE_DELETE
 // turns that replace into a ~15s sharing-violation retry that always fails.
 func readPinnedContextSidecarBytes(path string) ([]byte, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return nil, fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("read pinned context state: %w", err)

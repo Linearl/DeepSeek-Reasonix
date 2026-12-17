@@ -50,7 +50,15 @@ func LegacyTopicPaths(workspaceRoot string) [4]string {
 }
 
 func LegacyTopicFilesExist(workspaceRoot string) bool {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(workspaceRoot, "..") {
+		return false
+	}
 	for _, path := range LegacyTopicPaths(workspaceRoot) {
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(path, "..") {
+			continue
+		}
 		if _, err := os.Stat(path); err == nil {
 			return true
 		}

@@ -1143,6 +1143,10 @@ type WireEventTab struct {
 }
 
 func CreateEmptySessionFile(dir, model string) (string, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
 		return "", fmt.Errorf("session dir is required")
@@ -1152,6 +1156,10 @@ func CreateEmptySessionFile(dir, model string) (string, error) {
 	}
 	for range 3 {
 		path := agent.NewSessionPath(dir, model)
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(path, "..") {
+			return "", fmt.Errorf("invalid path %q: traversal not allowed", path)
+		}
 		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o644)
 		if err == nil {
 			if closeErr := f.Close(); closeErr != nil {
@@ -1366,6 +1374,10 @@ func DesktopConfigDir() string {
 }
 
 func ExistingDirectory(path string) bool {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return false
+	}
 	info, err := os.Stat(path)
 	return err == nil && info.IsDir()
 }
@@ -2162,11 +2174,11 @@ type HistoryMessage struct {
 	// part of any transcript digest (messageForSessionIdentity folds ID out).
 	// Empty on legacy rows and pre-id backends — consumers fall back to the
 	// existing heuristics (消费侧兼容，两形态读取).
-	MessageID         string                       `json:"messageId,omitempty"`
-	Role              string                       `json:"role"`
-	Content           string                       `json:"content"`
-	Detail            string                       `json:"detail,omitempty"`
-	Code              string                       `json:"code,omitempty"`
+	MessageID string `json:"messageId,omitempty"`
+	Role      string `json:"role"`
+	Content   string `json:"content"`
+	Detail    string `json:"detail,omitempty"`
+	Code      string `json:"code,omitempty"`
 	// Suggestion (任务1079)：notice 的可选「怎么办」行；空值省略，历史重放
 	// 与新 notice 同一条渲染路径。
 	Suggestion         string                    `json:"suggestion,omitempty"`

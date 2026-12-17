@@ -298,6 +298,10 @@ func (a *App) countHeartbeatHistorySessions(taskTitle string) int {
 	prefix := heartbeat.HeartbeatTitlePrefix + strings.TrimSpace(taskTitle)
 	count := 0
 	for _, dir := range a.knownSessionDirs() {
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(dir, "..") {
+			continue
+		}
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			continue

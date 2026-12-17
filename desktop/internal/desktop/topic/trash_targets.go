@@ -1,6 +1,7 @@
 package topic
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +21,10 @@ import (
 // 体内零使用（死参），迁包时删除；isSessionShapedFileName 改调 session 域包
 // 原函数（root 侧同名垫片语义恒等）。业务逻辑逐字节未动。
 func AppendMissingFileTrashTargets(topicID, dir string, seen map[string]bool, addTarget func(dir, path string) error) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil // a directory that cannot be read has nothing to add
@@ -38,6 +43,10 @@ func AppendMissingFileTrashTargets(topicID, dir string, seen map[string]bool, ad
 			continue
 		}
 		path := filepath.Join(dir, transcriptName)
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		continue
+	}
 		// tl2127: "the dir index covers it" only holds for transcripts the scan
 		// can see. An unsaved-dump transcript is deliberately scan-invisible
 		// (store.IsSessionTranscriptName excludes it so it never gets adopted

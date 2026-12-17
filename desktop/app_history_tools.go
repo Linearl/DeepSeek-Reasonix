@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"slices"
@@ -122,6 +123,10 @@ type previewCompaction struct {
 }
 
 func previewEventSessionMessages(path string) ([]HistoryMessage, bool, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return nil, false, fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, false, err

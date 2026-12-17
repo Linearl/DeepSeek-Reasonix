@@ -69,6 +69,10 @@ func loadSessionTitlesForUpdate(dir string) (map[string]string, error) {
 }
 
 func UpdateSessionTitles(dir string, mutate func(map[string]string) bool) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	if strings.TrimSpace(dir) == "" {
 		return errors.New("title directory is empty")
 	}
@@ -96,6 +100,10 @@ func UpdateSessionTitles(dir string, mutate func(map[string]string) bool) error 
 // SaveSessionTitles writes the map durably and atomically. Keep this on the
 // shared helper so the temporary file is fsynced before it is published.
 func SaveSessionTitles(dir string, m map[string]string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	b, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return err
@@ -479,6 +487,16 @@ func TrashSessionArtifacts(dir, sessionPath, key string) error {
 }
 
 func ValidateSessionTrashTarget(dir, sessionPath, key string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
+	if strings.Contains(sessionPath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+	}
+	if strings.Contains(key, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", key)
+	}
 	if _, err := os.Stat(sessionPath); os.IsNotExist(err) {
 		return nil
 	} else if err != nil {
@@ -522,6 +540,16 @@ type preparedSessionTrashTarget struct {
 }
 
 func prepareSessionTrashTarget(dir, sessionPath, key string) (preparedSessionTrashTarget, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return preparedSessionTrashTarget{}, fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
+	if strings.Contains(sessionPath, "..") {
+		return preparedSessionTrashTarget{}, fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+	}
+	if strings.Contains(key, "..") {
+		return preparedSessionTrashTarget{}, fmt.Errorf("invalid path %q: traversal not allowed", key)
+	}
 	if _, err := os.Stat(sessionPath); os.IsNotExist(err) {
 		return preparedSessionTrashTarget{}, nil
 	} else if err != nil {
@@ -559,7 +587,18 @@ func prepareSessionTrashTarget(dir, sessionPath, key string) (preparedSessionTra
 }
 
 func ReserveUniqueSessionTrashItemDir(dir, key string) (string, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
+	if strings.Contains(key, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", key)
+	}
 	root := SessionTrashPath(dir)
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(root, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", root)
+	}
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return "", err
 	}
@@ -607,6 +646,10 @@ func LiveSessionDiscardable(sessionPath string) (bool, error) {
 }
 
 func LiveSessionContentDiscardable(sessionPath string) (bool, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return false, fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+	}
 	info, err := os.Stat(sessionPath)
 	if os.IsNotExist(err) {
 		return true, nil
@@ -628,6 +671,13 @@ func LiveSessionContentDiscardable(sessionPath string) (bool, error) {
 }
 
 func TrashSessionMatchesLive(sessionPath, trashPath string) (bool, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return false, fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+	}
+	if strings.Contains(trashPath, "..") {
+		return false, fmt.Errorf("invalid path %q: traversal not allowed", trashPath)
+	}
 	if _, err := os.Stat(sessionPath); err != nil {
 		if os.IsNotExist(err) {
 			return true, nil
@@ -650,6 +700,10 @@ func TrashSessionMatchesLive(sessionPath, trashPath string) (bool, error) {
 // session, tl1223); the probe turns it into a byte scan. The error contract
 // is unchanged: a failed load reads as no content.
 func SessionFileHasConversationContent(sessionPath string) bool {
+	// tl2296 path-injection barrier: has-content = keep (conservative).
+	if strings.Contains(sessionPath, "..") {
+		return true
+	}
 	if strings.TrimSpace(sessionPath) == "" || agent.IsCleanupPending(sessionPath) {
 		return false
 	}
@@ -661,6 +715,16 @@ func SessionFileHasConversationContent(sessionPath string) bool {
 }
 
 func TrashSessionArtifactsBeforeMove(dir, sessionPath, key string, beforeMove func()) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
+	if strings.Contains(sessionPath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+	}
+	if strings.Contains(key, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", key)
+	}
 	if err := ValidateSessionTrashTarget(dir, sessionPath, key); err != nil {
 		return err
 	}
@@ -682,6 +746,10 @@ func TrashSessionArtifactsBeforeMove(dir, sessionPath, key string, beforeMove fu
 		return err
 	}
 	itemDir := target.itemDir
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(itemDir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", itemDir)
+	}
 	if target.allocateUnique {
 		itemDir, err = ReserveUniqueSessionTrashItemDir(dir, key)
 		if err != nil {
@@ -734,7 +802,15 @@ type TrashedBucketRecord struct {
 // deletedAt captured from the same meta read instead of a second file read
 // per record. Restore/purge/clear keep consuming ListTrashedSessionFiles.
 func ListTrashedSessionBuckets(dir string) ([]TrashedBucketRecord, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return nil, fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	root := SessionTrashPath(dir)
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(root, "..") {
+		return nil, fmt.Errorf("invalid path %q: traversal not allowed", root)
+	}
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -794,6 +870,10 @@ func ListTrashedSessionBuckets(dir string) ([]TrashedBucketRecord, error) {
 			if err != nil {
 				continue
 			}
+			// tl2296 path-injection barrier: guard the exact sink-reaching variable.
+			if strings.Contains(validPath, "..") {
+				continue
+			}
 			info, statErr := os.Stat(validPath)
 			if statErr != nil && !os.IsNotExist(statErr) {
 				continue
@@ -833,9 +913,20 @@ func TrashedSessionDeletedAt(path string) int64 {
 }
 
 func PurgeTrashedSessionFile(dir, path string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	_, key, itemDir, err := ValidateTrashedSessionPath(dir, path)
 	if err != nil {
 		return err
+	}
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(itemDir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", itemDir)
 	}
 	if err := os.RemoveAll(itemDir); err != nil {
 		return err
@@ -859,6 +950,13 @@ func PurgeTrashedSessionFile(dir, path string) error {
 }
 
 func MovePathIfExists(src, dst string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(src, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", src)
+	}
+	if strings.Contains(dst, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dst)
+	}
 	if _, err := os.Lstat(src); os.IsNotExist(err) {
 		return nil
 	} else if err != nil {
@@ -903,6 +1001,10 @@ func isRenameCrossDeviceOrBusy(err error) bool {
 }
 
 func sourcePathMissing(src string) bool {
+	// tl2296 path-injection barrier: missing = skip the move (conservative).
+	if strings.Contains(src, "..") {
+		return true
+	}
 	if strings.TrimSpace(src) == "" {
 		return true
 	}
@@ -916,6 +1018,13 @@ var CopyPathFn = CopyPath
 // CopyAndRemove recursively copies src to dst, then removes src. Used as a
 // fallback when os.Rename fails (cross-device or Windows file-lock races).
 func CopyAndRemove(src, dst string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(src, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", src)
+	}
+	if strings.Contains(dst, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dst)
+	}
 	if err := CopyPathFn(src, dst); err != nil {
 		if sourcePathMissing(src) {
 			// The source vanished mid-copy; drop the partial destination so
@@ -932,6 +1041,13 @@ func CopyAndRemove(src, dst string) error {
 }
 
 func CopyPath(src, dst string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(src, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", src)
+	}
+	if strings.Contains(dst, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dst)
+	}
 	info, err := os.Lstat(src)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -953,6 +1069,13 @@ func CopyPath(src, dst string) error {
 }
 
 func CopyDir(src, dst string, mode os.FileMode) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(src, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", src)
+	}
+	if strings.Contains(dst, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dst)
+	}
 	if err := os.MkdirAll(dst, mode); err != nil {
 		return err
 	}
@@ -975,6 +1098,13 @@ func CopyDir(src, dst string, mode os.FileMode) error {
 }
 
 func CopyFile(src, dst string, mode os.FileMode) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(src, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", src)
+	}
+	if strings.Contains(dst, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dst)
+	}
 	// Open source file.
 	in, err := os.Open(src)
 	if err != nil {
@@ -1004,6 +1134,13 @@ func CopyFile(src, dst string, mode os.FileMode) error {
 }
 
 func CopySymlink(src, dst string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(src, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", src)
+	}
+	if strings.Contains(dst, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dst)
+	}
 	target, err := os.Readlink(src)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -1037,7 +1174,18 @@ func TrashSubagentArtifacts(dir, sessionPath, itemDir string, report *agent.Tras
 }
 
 func CheckRestoreSubagentConflicts(dir, itemDir string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
+	if strings.Contains(itemDir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", itemDir)
+	}
 	trashSubagentDir := filepath.Join(itemDir, "subagents")
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(trashSubagentDir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", trashSubagentDir)
+	}
 	entries, err := os.ReadDir(trashSubagentDir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -1050,6 +1198,10 @@ func CheckRestoreSubagentConflicts(dir, itemDir string) error {
 			continue
 		}
 		target := filepath.Join(dir, "subagents", entry.Name())
+		// tl2296 path-injection barrier: guard the exact sink-reaching variable.
+		if strings.Contains(target, "..") {
+			return err
+		}
 		if _, err := os.Stat(target); err == nil {
 			return fmt.Errorf("subagent artifact already exists: %s", entry.Name())
 		} else if !os.IsNotExist(err) {
@@ -1060,7 +1212,18 @@ func CheckRestoreSubagentConflicts(dir, itemDir string) error {
 }
 
 func RestoreSubagentArtifacts(dir, itemDir string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
+	if strings.Contains(itemDir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", itemDir)
+	}
 	trashSubagentDir := filepath.Join(itemDir, "subagents")
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(trashSubagentDir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", trashSubagentDir)
+	}
 	entries, err := os.ReadDir(trashSubagentDir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -1122,6 +1285,10 @@ func ValidateSessionPath(dir, sessionPath string) (string, string, error) {
 		path = filepath.Join(absDir, path)
 	}
 	absPath, err := filepath.Abs(path)
+	// tl2296 path-injection barrier: guard the exact sink-reaching variable (tl2076 param guard upstream already present).
+	if strings.Contains(absPath, "..") {
+		return "", "", fmt.Errorf("session path outside session dir: %s", absPath)
+	}
 	if err != nil {
 		return "", "", err
 	}
@@ -1155,6 +1322,13 @@ func ValidateSessionPath(dir, sessionPath string) (string, string, error) {
 }
 
 func ValidateTrashedSessionPath(dir, sessionPath string) (string, string, string, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return "", "", "", fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
+	if strings.Contains(sessionPath, "..") {
+		return "", "", "", fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+	}
 	if strings.TrimSpace(sessionPath) == "" {
 		return "", "", "", fmt.Errorf("empty session path")
 	}
@@ -1167,6 +1341,10 @@ func ValidateTrashedSessionPath(dir, sessionPath string) (string, string, string
 		path = filepath.Join(root, path)
 	}
 	absPath, err := filepath.Abs(path)
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(absPath, "..") {
+		return "", "", "", fmt.Errorf("invalid path %q: traversal not allowed", absPath)
+	}
 	if err != nil {
 		return "", "", "", err
 	}
@@ -1248,6 +1426,13 @@ func ValidateTrashedSessionPath(dir, sessionPath string) (string, string, string
 // stuck second record. The strict error rides the log line so the next field
 // report carries the WHY without another package round-trip.
 func acceptTrashContainedSessionPath(root, absPath string, strictErr error) (bool, string, string) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(root, "..") {
+		return false, "", ""
+	}
+	if strings.Contains(absPath, "..") {
+		return false, "", ""
+	}
 	if !store.IsSessionTranscriptName(filepath.Base(absPath)) {
 		return false, "", ""
 	}
@@ -1345,6 +1530,10 @@ func loadSessionPlannerDisplaysForUpdate(dir string) (SessionPlannerDisplayMap, 
 }
 
 func SaveSessionPlannerDisplays(dir string, m SessionPlannerDisplayMap) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	b, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return err
@@ -1362,6 +1551,10 @@ func SaveSessionPlannerDisplays(dir string, m SessionPlannerDisplayMap) error {
 }
 
 func SaveOrRemoveSessionPlannerDisplays(dir string, m SessionPlannerDisplayMap) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	if len(m) == 0 {
 		err := os.Remove(SessionPlannerDisplayPath(dir))
 		if os.IsNotExist(err) {
@@ -1379,6 +1572,10 @@ func SaveOrRemoveSessionPlannerDisplays(dir string, m SessionPlannerDisplayMap) 
 }
 
 func UpdateSessionPlannerDisplays(dir string, recoverCorrupt bool, mutate func(SessionPlannerDisplayMap) bool) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	if strings.TrimSpace(dir) == "" {
 		return errors.New("planner display directory is empty")
 	}
@@ -1512,6 +1709,10 @@ func isSentinelTransientNoticeRow(msg tabcore.HistoryMessage) bool {
 }
 
 func SaveSessionDisplays(dir string, m SessionDisplayMap) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	b, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return err
@@ -1523,6 +1724,10 @@ func SaveSessionDisplays(dir string, m SessionDisplayMap) error {
 }
 
 func saveOrRemoveSessionDisplays(dir string, m SessionDisplayMap) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	if len(m) == 0 {
 		err := os.Remove(SessionDisplayPath(dir))
 		if os.IsNotExist(err) {
@@ -1538,6 +1743,10 @@ func saveOrRemoveSessionDisplays(dir string, m SessionDisplayMap) error {
 // protects readers from partial JSON but cannot prevent the last writer from
 // replacing another tab's freshly added keys (#6873).
 func updateSessionDisplays(dir string, mutate func(SessionDisplayMap) bool) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	if strings.TrimSpace(dir) == "" {
 		return errors.New("display directory is empty")
 	}

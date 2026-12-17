@@ -56,6 +56,10 @@ func topicArchiveLeaseOwners(removed []removedSessionRuntime) map[string]*Worksp
 // restored tab or stale binding pointing at a lost or already-trashed session.
 // Such a target has nothing to protect and nothing to move.
 func sessionTrashTargetFileMissing(sessionPath string) bool {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return false
+	}
 	if strings.TrimSpace(sessionPath) == "" {
 		return false
 	}
@@ -296,5 +300,3 @@ func (b *topicArchiveOwnershipBatch) release() {
 		}
 	}
 }
-
-

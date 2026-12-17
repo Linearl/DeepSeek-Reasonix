@@ -12,6 +12,13 @@ import (
 )
 
 func RestoreTrashedSessionFile(dir, path string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	_, key, itemDir, err := ValidateTrashedSessionPath(dir, path)
 	if err != nil {
 		return err
@@ -70,6 +77,19 @@ func RestoreTrashedSessionFile(dir, path string) error {
 // onto the restored session's stem. The meta file and the subagents directory
 // are not stem-prefixed and keep their own restore mechanisms.
 func restoreSweptStragglers(dir, itemDir, target, key string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
+	if strings.Contains(itemDir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", itemDir)
+	}
+	if strings.Contains(target, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", target)
+	}
+	if strings.Contains(key, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", key)
+	}
 	keyStem := strings.TrimSuffix(key, store.SessionTranscriptSuffix)
 	targetStem := strings.TrimSuffix(filepath.Base(target), store.SessionTranscriptSuffix)
 	entries, err := os.ReadDir(itemDir)
@@ -105,6 +125,19 @@ func restoreSweptStragglers(dir, itemDir, target, key string) error {
 // straggler form: stem-prefixed bucket entries outside the inventory must
 // find their mapped destinations free too.
 func checkRestoreSessionArtifactConflicts(dir, itemDir, target, key string, allowDiscardableTranscript bool) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
+	if strings.Contains(itemDir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", itemDir)
+	}
+	if strings.Contains(target, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", target)
+	}
+	if strings.Contains(key, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", key)
+	}
 	for _, artifact := range SessionTrashArtifacts(target, key) {
 		if allowDiscardableTranscript && artifact.Src == target {
 			continue

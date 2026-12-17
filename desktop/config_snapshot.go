@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reasonix/desktop/internal/desktop/appstate"
+	"strings"
 	"time"
 
 	"reasonix/internal/config"
@@ -42,10 +43,6 @@ import (
 // count how often the read path really hits the disk (task 609 acceptance:
 // zero full loads on warm reads).
 var configLoadForRoot = config.LoadForRoot
-
-
-
-
 
 // get serves the cached config while every tracked source fingerprint still
 // matches, and reloads exactly once otherwise.
@@ -91,8 +88,6 @@ func configSnapshotGetTimed(s *appstate.ConfigSnapshot, root string, mark func(s
 	return cfg, timing, nil
 }
 
-
-
 // configSnapshotSources mirrors loadForRoot's file selection for the sources
 // that can move effort-relevant config, fingerprinting each one. Mirrors, not
 // reuses: the config package keeps its path resolution unexported, and this
@@ -111,6 +106,10 @@ func configSnapshotSources(root string) ([]string, []appstate.ConfigFileStamp) {
 }
 
 func configFileStampOf(path string) appstate.ConfigFileStamp {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return appstate.ConfigFileStamp{}
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		return appstate.ConfigFileStamp{}
@@ -134,6 +133,10 @@ func configFileStampOf(path string) appstate.ConfigFileStamp {
 // fingerprint (bindingRecordMeta), so topic renames and scope changes
 // re-heal exactly as before.
 func sessionTranscriptStampOf(path string) appstate.ConfigFileStamp {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return appstate.ConfigFileStamp{}
+	}
 	if _, err := os.Stat(path); err != nil {
 		return appstate.ConfigFileStamp{}
 	}

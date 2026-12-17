@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -554,6 +555,10 @@ func eventsAgingDecision(overCap, busy, compressFloorOK, mainActed bool, current
 // eventsAgingIdleDays. Pure filesystem + injected busy mark: no App state, so
 // tests drive it against fixture trees. depth counts remaining recursion.
 func eventsAgingCollectDir(dir string, depth int, now time.Time, busyFor func(path string, lastActivity time.Time) bool, out *[]eventsIdleSweepCandidate) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return
+	}
 	if dir == "" || out == nil {
 		return
 	}
@@ -902,6 +907,10 @@ func (l *eventsIdleSweepLoop) tick(now time.Time) {
 // statFileSize is the never-erroring stat the sweep candidates need: a missing
 // file reads as zero (skipped by the candidate filter).
 func statFileSize(path string) int64 {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return 0
+	}
 	if path == "" {
 		return 0
 	}

@@ -164,6 +164,10 @@ func heartbeatSessionStatsFromApp(app *App) func(topicID string) (heartbeat.Hear
 		if newest == nil {
 			return heartbeat.HeartbeatSessionStats{}, false
 		}
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(newest.path, "..") {
+			return heartbeat.HeartbeatSessionStats{}, false
+		}
 		stats := heartbeat.HeartbeatSessionStats{TopicID: topicID, SessionPath: newest.path}
 		// Turns live in the listing sidecar (<session>.jsonl.meta); a missing or
 		// unreadable sidecar means "unknown", which only silences the turn
@@ -187,12 +191,6 @@ func heartbeatSessionStatsFromApp(app *App) func(topicID string) (heartbeat.Hear
 		return stats, true
 	}
 }
-
-
-
-
-
-
 
 // sessionRepairTopicTitle sanitizes the title the tab-build index repair feeds
 // into the topic registry (task 755). The workspace label is not a
@@ -231,24 +229,6 @@ func restoreHeartbeatTopicOrigin(scope, topicID, title string) {
 		log.Printf("[heartbeat] restore origin(%q): %v", topicID, err)
 	}
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 // heartbeatTopicIsShellOnApp is the engine-free face of heartbeatTopicIsShell
 // (task tl-1144): the delete_session registry-shell probe and trash call this

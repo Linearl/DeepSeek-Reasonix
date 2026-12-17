@@ -1,16 +1,16 @@
-# WIP-NOTES tl2296 波1（冷恢复锚，2026-12-17 宿主重启前快照）
+# WIP-NOTES tl2296 波1（2026-12-17 终态更新）
 
 （根目录 `WIP-NOTES.md` 是 tl1902 已完结留档 tracked 文件，不覆盖；本件为 tl2296 专锚。）
 
-分支 `feat-tl2296w1`，worktree `github-repo/worktrees/wt-tl2296`，基线 main-v2-stable tip=bb716ba71d。
+**终态**：本地交付支=`feat-tl2296w1-pure`（origin/main-v2-stable b17d5a4ee7 + cherry-pick 四 commit：cded407cd9 barrier+登记 / 118e4a7e8c 随件修正 / 3d61b60c40 本锚 / 3a0051e52e repolint 基线外科吸收），推送到远端 `feat-tl2296w1`。旧 sha 66e9af3480/05f51871b2 内容与新支逐字节等价（diff 空）；历史废支 `feat-tl2296w1`（旧合并树）与 `feat-tl2296w1-rebased-backup`（重放中间态）留本机未删，滚合会话确认后可清。
 
-## ① 当前进度
+包级全量测试 **绿**：ok 802.742s（4852 RUN/3900 PASS/0 FAIL/17 SKIP）。首轮 2406s 超时=push 重试环全仓 vet 抢占的环境负载，非代码问题。
 
-- **已完成**：452 条 CodeQL go/path-injection 全量拉取+分布分析；triage 25 样本跨 top6 域定性；修复策略定稿；**波1（internal/agent 域 151 条）代码全部落地**，2 个 commit：
-  - `66e9af3480`：94 函数入口 DotDotCheck barrier（42 文件，553 行）+ internal/security/taintentry.go 登记 94 条
-  - `05f51871b2`：随件修正（nil 顺序×5/门禁点号 token/派生局部 guard×14/vet 抓漏 return×4+元数×1）
-- **验证读数（已绿）**：`go build ./...`=0、`go vet ./internal/agent/`=干净、`node scripts/check-taint-path-barriers.mjs`=绿（105 注册函数全保 barrier）、定向测试：agent 子集（Trash|Cleanup|Subagent|BranchMeta|Recovery|SessionEvent|Lease）71s 绿、./internal/serve/ 146s 绿、./internal/checkpoint/ 6.7s 绿。
-- **中断点**：`./internal/agent/` **包级全量测试未跑完**（后台被宿主重启打断，结果未知）。这是唯一未闭环的验收项。
+## ① 已完成清单
+
+- 452 条全量拉取+分布分析+triage 25 样本+策略定稿+波1（internal/agent 151 条）落地+全部验证。
+- 读数：build 0/vet 干净/barrier 门禁绿（105 注册）/integrity 885/885/repolint exit 0（外科吸收 17 pair+3 limits，逐项=插入权重精确闭合 file-size+279/complexity+4/function-size+18）/包级全量绿。
+- triage+策略报告（终态已回填）：全局仓 `docs/reasonix/handoff/包159-交付-tl2296-triage-20261217.md`。
 
 ## ② 关键发现（已验证结论）
 
@@ -33,3 +33,18 @@
 - 本地无 codeql CLI；Go 1.26.3；并发 go test 用独立 GOCACHE（防缓存写幻象，判例 tl1787）。
 - 变换脚本（可复审）：全局仓 `tmp/tl2296/apply_barriers.py`（94 函数 SPEC 驱动插入）、`tmp/tl2296/fix_gate_reds.py`（14 函数派生局部 guard）。
 - 主仓 detached 是旧树假象，一切操作在 wt-tl2296。
+
+## 波2 追加（2026-12-17 晚）
+
+- 分支 `feat-tl2296w2`（基线=本地 main tip b7caa2783e，含波1 滚合 389bd0d5bb）；commit：33963caa2f（NOTES 回填）→ 10b25f7d3d（96 函数 barrier+taintentry 登记 96 条，38 文件 152 条 alert 全覆盖，126+守卫操作）→ e7d180b263（repolint 基线外科吸收 13 文件/15 pair：file-size+268/complexity+3/function-size+13）。
+- 读数：root+desktop 双 module build/vet 绿；barrier 门禁 201 注册（105 w1+96 w2）全绿；integrity 885/885；repolint exit 0；desktop 四包测试运行中候回填。
+- **环境事件（已处置）**：git stash 栈全仓共享，tl2302 会话与本人 stash/pop 竞态——我 19:31 的 stash（半成品 Go 改动）被其 19:32:25 的 pop apply 进 wt-tl2302（39 项残盘，含 types.go 半成品编译错）；本人树经脚本确定性重放恢复+编译修链清零。残盘已按令 `git -C ../wt-tl2302 checkout -- .` 清理（清理前核对：残盘=我初版插入的子集，无我缺的内容）。tl2302 的 styles.css WIP 曾误落我树，**未提交未触碰**，可经 `git show 7b88c6e4d:desktop/frontend/src/styles.css` 恢复。教训：多会话仓禁用共享 stash 栈，基线对拍改用 `git show <ref>:file`。
+- desktop 为独立 go module——测试必须 `cd desktop` 后按 `./internal/...` 路径跑；root `go build ./...` 不覆盖 desktop。
+
+## 波2 终态读数（push 前定格）
+
+- commit 链（feat-tl2296w2，基线 b7caa2783e）：33963caa2f → 10b25f7d3d（本体 844+/227-）→ e7d180b263（repolint 吸收）→ 55cc69c5e0（NOTES）→ 086eaac237（tl2076 文案回归）。
+- 测试四包全绿：desktop 根 ok 1002.962s / session ok 12.589s（tl2076 文案回归修复后复跑）/ topic ok 0.514s / tabcore ok 0.152s。
+- 门禁：barrier 201 注册全绿 / integrity 885/885 / repolint exit 0 / 双 module vet 干净。
+- 覆盖核对：desktop 域 38 文件 152 条 alert 全部落在 96 个 barrier 函数内。
+- 随件修正教训（波2 新增）：①归一化 pass 不得触碰预存守卫（tl2076 文案被误重写→TestTl2076 红，文案回归修复）；②afterline/after 插入点的 exit 不得引用未声明变量（err/report/undefined-err 共 53+ 处，靠 desktop 独立 module 的 vet/build 逐包暴露）；③go test 包路径必须 cd 进 desktop module 跑；④`git diff --name-only | grep .go` 输出的 26 个「gofmt 脏」=CRLF 行尾假阳性为主，gofmt -w 仅限基线干净文件。

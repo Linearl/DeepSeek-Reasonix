@@ -8,14 +8,6 @@ import (
 	"reasonix/internal/agent"
 )
 
-
-
-
-
-
-
-
-
 func parentSessionPathForTodoDismissal(sessionPath string) string {
 	meta, ok, err := agent.LoadBranchMeta(sessionPath)
 	if err != nil || !ok {
@@ -44,6 +36,10 @@ func uniqueExistingSessionPaths(paths []string) []string {
 	seen := make(map[string]struct{}, len(paths))
 	out := make([]string, 0, len(paths))
 	for _, path := range paths {
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(path, "..") {
+			continue
+		}
 		path = strings.TrimSpace(path)
 		if path == "" {
 			continue

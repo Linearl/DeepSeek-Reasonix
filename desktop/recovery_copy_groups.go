@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -108,6 +109,10 @@ func recoveryScanDirectories() []string {
 // recoveryCopiesByMain groups one directory's recovery copies under their
 // canonical transcripts, keeping only names, sizes and labels.
 func recoveryCopiesByMain(dir string) (map[string][]RecoveryCopyView, []string, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return nil, nil, fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, nil, err
@@ -392,7 +397,21 @@ const recoveryParentStemTruncatedAt = 80
 // stems common in this codebase (timestamp-hex ids) are never mis-stripped
 // first.
 func recoveryStemMatchIn(dir, stem, excludePath string) string {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return ""
+	}
+	if strings.Contains(stem, "..") {
+		return ""
+	}
+	if strings.Contains(excludePath, "..") {
+		return ""
+	}
 	exact := filepath.Join(dir, stem+".jsonl")
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(exact, "..") {
+		return ""
+	}
 	if _, err := os.Stat(exact); err == nil {
 		return exact
 	}
@@ -408,6 +427,10 @@ func recoveryStemMatchIn(dir, stem, excludePath string) string {
 // recoveryStemPrefixScanIn is one deterministic pass over dir's live session
 // transcripts for stems carrying the given prefix.
 func recoveryStemPrefixScanIn(dir, prefix, excludePath string) string {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return ""
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return ""
@@ -457,7 +480,15 @@ func trimTruncatedStemHash(stem string) (string, bool) {
 // sidebar's own precedence: custom_title first, then topic_title. Missing or
 // unreadable sidecar is the ordinary fallback case and returns "".
 func recoverySidecarTitle(transcriptPath string) string {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(transcriptPath, "..") {
+		return ""
+	}
 	if metaPath := store.SessionMeta(transcriptPath); metaPath != "" {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(metaPath, "..") {
+		return ""
+	}
 		if b, err := os.ReadFile(metaPath); err == nil {
 			var meta struct {
 				TopicTitle  string `json:"topic_title"`

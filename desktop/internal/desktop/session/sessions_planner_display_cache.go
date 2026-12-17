@@ -81,12 +81,20 @@ func PlannerDisplayCacheKey(dir string) string {
 // LoadCachedSessionPlannerDisplays 是 LoadSessionPlannerDisplays 的缓存实现。
 // 对外语义与原实现一致：文件缺席、读失败、解析失败一律回非 nil 空 map。
 func LoadCachedSessionPlannerDisplays(dir string) SessionPlannerDisplayMap {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return SessionPlannerDisplayMap{}
+	}
 	empty := SessionPlannerDisplayMap{}
 	key := PlannerDisplayCacheKey(dir)
 	if key == "" || key == "." {
 		return empty
 	}
 	path := SessionPlannerDisplayPath(key)
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return SessionPlannerDisplayMap{}
+	}
 	fi, statErr := os.Stat(path)
 
 	PlannerDisplayCacheMu.Lock()

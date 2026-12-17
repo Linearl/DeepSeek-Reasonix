@@ -161,6 +161,10 @@ func relocateTabWorkspaceRoot(tab *WorkspaceTab, from, to string) bool {
 // at the old one, which the returned error makes visible.
 func (a *App) relocateSessionWorkspaceRoots(from, to string) (moved, total int, err error) {
 	for _, dir := range a.knownSessionDirs() {
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(dir, "..") {
+			continue
+		}
 		entries, readErr := os.ReadDir(dir)
 		if readErr != nil {
 			// A missing directory (the new root's slug dir does not exist
@@ -1740,6 +1744,10 @@ func (a *App) discardUnusedTransientBlankSessions(dirs []string, keepPath string
 	}
 	seen := map[string]bool{}
 	for _, dir := range dirs {
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(dir, "..") {
+			continue
+		}
 		dir = strings.TrimSpace(dir)
 		if dir == "" || seen[dir] {
 			continue

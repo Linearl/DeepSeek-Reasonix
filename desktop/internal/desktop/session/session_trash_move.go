@@ -3,6 +3,7 @@ package session
 // 迁移自根（tl2011 S2c，trash 搬移族）；分层归属=域服务。
 
 import (
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -68,7 +69,15 @@ func LogSessionTrashMove(dir, key string, report *agent.TrashMoveReport) {
 // (the removal guard deletes the lock files at release; ClearCleanupPending
 // owns the marker).
 func sweepSessionTrashResidueHard(sessionPath string, report *agent.TrashMoveReport) (int, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return 0, fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+	}
 	dir := filepath.Dir(sessionPath)
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return 0, fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	stem := strings.TrimSuffix(filepath.Base(sessionPath), store.SessionTranscriptSuffix)
 	excluded := agent.TrashRuntimeHandleNames(sessionPath)
 	entries, err := os.ReadDir(dir)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"reasonix/internal/agent"
@@ -26,6 +27,16 @@ func ReconcileDesktopTrashSessionArtifacts(dir, sessionPath, key string) error {
 func TrashSessionArtifactsWithGuard(dir, sessionPath, key string, guard *agent.SessionRemovalGuard) error {
 	if guard == nil {
 		return ErrSessionBusyElsewhere
+	}
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
+	if strings.Contains(sessionPath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+	}
+	if strings.Contains(key, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", key)
 	}
 	// tl1429b: the transcript is already gone — a previous archive moved it
 	// and the caller (the cleanup-pending reconcile) is re-trashing residue.
