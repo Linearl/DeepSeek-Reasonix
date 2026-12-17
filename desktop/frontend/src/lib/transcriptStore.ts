@@ -24,8 +24,9 @@
 //     discarded (Wails calls are not abortable).
 //   - Lazy content: entries carrying refs[] keep preview text inline;
 //     requestFullContent fetches and assembles HistoryContentForTab chunks on
-//     demand (and automatically for refs in the newest page). A stale chunk
-//     marks the ref stale and keeps the preview.
+//     demand (tl2312: no automatic fetch — mount-driven requestEntryFullContent
+//     covers visible rows; speculative/background loads never pull full text).
+//     A stale chunk marks the ref stale and keeps the preview.
 //
 // Rendering consumes the store through TranscriptProjection (items + paging
 // state); useController dispatches projections into per-tab reducer state.
@@ -1136,7 +1137,11 @@ export class TranscriptStore {
     session.revisionKnown = sliceRevisionKnown(slice);
     session.digest = slice.digest ?? "";
     session.epoch = slice.epoch ?? session.epoch;
-    this.autoFetchRefs(session);
+    // tl2312（面③，报告 §5.2 全文行）：切断推测读取触发的全文请求——最新页
+    // 返回后不再遍历 refs 自动取全文。全文只在用户看见（TranscriptBlockView
+    // 挂载 → requestEntryFullContent）、展开/复制/检索/导出（requestFullContent
+    // 原契约）时按需取；去重（pendingContent）与旧代拒收（generation 守卫）不变。
+    // 预取/后台加载由此不再产生未展示的全文传输与持有。
     this.enforceBudgets();
     if (this.sessions.get(key) !== session) return undefined; // evicted by the budget
     return this.projectionOf(session);
@@ -1314,14 +1319,9 @@ export class TranscriptStore {
     for (const listener of listeners) listener(change);
   }
 
-  /** Newest-page refs resolve eagerly so the visible transcript is complete. */
-  private autoFetchRefs(session: SessionTranscript): void {
-    for (const rec of session.records) {
-      for (const ref of rec.refs) {
-        void this.requestFullContent(session.tabId, rec.entryId, ref.field).catch(() => {});
-      }
-    }
-  }
+  // tl2312（面③）：autoFetchRefs（最新页 refs 自动取全文）已删除——推测性
+  // 全文拉取切断，见 loadLatest 内注释；按需入口 = requestEntryFullContent
+  // （挂载，用户看见）+ requestFullContent（展开/复制/检索/导出，原契约）。
 
   // ── markdown cache (populated by the rendering/worker phase) ──────────────
   //
