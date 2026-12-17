@@ -104,8 +104,12 @@ function walkFiles(root) {
 
 function goImports(src) {
   const out = [];
-  const block = src.match(/import\s*\(([^)]*)\)/s);
-  if (block) for (const m of block[1].matchAll(/"([^"]+)"/g)) out.push(m[1]);
+  // 多 import 块（chat_repl.go 等按 std/internal/三方分块的形态）必须逐块收集：
+  // match 只取首块会漏掉后续块里的仓内边（tl2288 实证：cli→基建 32 条存量边
+  // 漏 6 条，禁环/host 等包级规则的边聚合同样受害——读数缺口伪装成无违规）。
+  for (const m of src.matchAll(/import\s*\(([^)]*)\)/g)) {
+    for (const q of m[1].matchAll(/"([^"]+)"/g)) out.push(q[1]);
+  }
   for (const m of src.matchAll(/^import\s+(?:[.\w]+\s+)?"([^"]+)"/gm)) out.push(m[1]);
   return out;
 }
