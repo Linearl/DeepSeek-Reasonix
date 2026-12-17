@@ -2,7 +2,7 @@
 
 包158：**GC 桌面代理模式收官（审批/回答透传+分组树显示治本）+消息阅读体验四件+工具面聚合（100→89）+events 老化转正+死码清理批**——全批 24 号收官，21 支滚合（20 特性+CLI 文档）。
 
-<!-- claims: fix-tl2191,fix-tl2189,chore-tl2261,feat-tl2173,feat-tl2232,feat-tl2178,fix-tl2287,feat-tl2274,feat-tl2281,fix-tl2262,feat-tl2278,feat-tl2279,feat-tl2272,feat-tl2222p3,fix-tl2131,feat-tl2293,feat-tl2205,fix-tl2265,feat-tl2273,feat-tl2266,cli-arch-docs-20261216 -->
+<!-- claims: feat-tl2191,fix-tl2189,chore-tl2261,feat-tl2173,feat-tl2232,feat-tl2178,fix-tl2287,feat-tl2274,feat-tl2281,fix-tl2262,feat-tl2278,feat-tl2279,feat-tl2272,feat-tl2222p3,fix-tl2131,feat-tl2293,feat-tl2205,fix-tl2265,feat-tl2273,feat-tl2266,cli-arch-docs-20261216 -->
 
 > 内部包（非 Release）。基线 = 包157 出包点（20261216-1530，tip 81510cdacb）。
 
