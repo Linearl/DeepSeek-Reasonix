@@ -6,7 +6,7 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22129,
-    "file-size": 189099,
+    "file-size": 189097,
     "function-size": 19570,
     "layering": 2,
     "marker": 0,
@@ -594,7 +594,7 @@
       "file-size": 67
     },
     "desktop/frontend/src/lib/transcriptKernel.ts": {
-      "file-size": 564
+      "file-size": 559
     },
     "desktop/frontend/src/lib/transcriptRows.ts": {
       "file-size": 269
@@ -612,7 +612,7 @@
       "file-size": 76
     },
     "desktop/frontend/src/lib/useTranscriptKernel.ts": {
-      "file-size": 444
+      "file-size": 447
     },
     "desktop/gateway_tabs_bridge.go": {
       "banner": 3,
