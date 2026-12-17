@@ -29,6 +29,10 @@ function eq(actual: unknown, expected: unknown, label: string) {
   }
 }
 
+function ok(value: boolean, label: string) {
+  eq(value, true, label);
+}
+
 const TAB = "tab-2313";
 const SESSION = "/tmp/session-2313.jsonl";
 
@@ -300,6 +304,90 @@ console.log("\ntl2313 resident-expiry three-state matrix (store layer)");
   const texts = (result?.items ?? []).map((item) => (item.kind === "user" ? item.text : "")).join(",");
   eq(texts, "m-a,m-b,m-c,m-d", "破坏即红: externally appended tail lands without losing the old prefix or duplicating rows");
   eq(new Set(result?.items.map((item) => item.id) ?? []).size, result?.items.length, "破坏即红: merged ids stay unique");
+}
+
+// ── 状态①失效条件：版本变化 → 复用捷径让位，读发生且新版本落地 ─────────────
+{
+  const backend = backendOf([
+    () => sliceOf({ entries: [entry("a", 1)], totalTurns: 1, endTurn: 1 }),
+    () => sliceOf({ entries: [entry("a", 1), entry("b", 2)], totalTurns: 2, endTurn: 2, revision: 8, digest: "d8" }),
+  ]);
+  const store = new TranscriptStore(backend as unknown as TranscriptBackend);
+  await store.loadLatest(TAB, SESSION);
+  const result = await store.loadLatest(TAB, SESSION, {
+    preferResident: true,
+    expectedRevision: 8,
+    expectedDigest: "d8",
+  });
+  eq(result?.items.length, 2, "状态①/版本变化: mismatched fingerprint never serves the resident shortcut");
+  ok(backend.calls.length >= 2, "状态①/版本变化: a backend read happened (复用被失效条件打断)");
+}
+
+// ── 状态①失效条件：同路径换绑（新世系同路径）→ 旧页不当新页，重读落新世系 ────
+{
+  // 新世系 rewrite epoch=0（entryId r 分量同源）+ 内容全异。试读页身份（epoch 0
+  // 异 digest）被证明五判据拒绝 → 正常页读取 replaceRecords，旧世系内容清场。
+  const rebound = (id: string, turn: number): HistoryEntry => ({
+    entryId: `s2313:r0:m${turn}:o0`,
+    turn,
+    order: turn,
+    message: { role: "user", content: `new-lineage-${id}` } as unknown as HistoryMessage,
+    refs: [],
+  });
+  const backend = backendOf([
+    () => sliceOf({ entries: [entry("a", 1), entry("b", 2)], totalTurns: 2, endTurn: 2, nextCursor: "c1", hasOlder: true }),
+    () => sliceOf({ entries: [rebound("k", 1)], totalTurns: 1, endTurn: 1, revision: 3, digest: "d-rebind", epoch: 0 }),
+    () => sliceOf({ entries: [rebound("k", 1), rebound("j", 2)], totalTurns: 2, endTurn: 2, revision: 3, digest: "d-rebind", epoch: 0 }),
+  ]);
+  const store = new TranscriptStore(backend as unknown as TranscriptBackend);
+  await store.loadLatest(TAB, SESSION);
+  const result = await store.loadLatest(TAB, SESSION, {
+    preferResident: true,
+    expectedRevision: 3,
+    expectedDigest: "d-rebind",
+  });
+  const texts = (result?.items ?? []).map((item) => (item.kind === "user" ? item.text : "")).join(",");
+  eq(texts, "new-lineage-k,new-lineage-j", "状态①/路径重绑: the rebound lineage replaces the page, old content gone");
+  eq(store.stats().historyIncrementalMerges, 0, "状态①/路径重绑: cross-lineage never merges");
+}
+
+// ── 状态①失效条件：删除/读失败（slice.error）→ 明确抛错，驻留内容不被空页抹掉 ──
+{
+  const backend = backendOf([
+    () => sliceOf({ entries: [entry("a", 1), entry("b", 2)], totalTurns: 2, endTurn: 2, nextCursor: "c1", hasOlder: true }),
+    () => sliceOf({ entries: [], error: "session file no longer exists" }),
+  ]);
+  const store = new TranscriptStore(backend as unknown as TranscriptBackend);
+  await store.loadLatest(TAB, SESSION);
+  const before = store.peek(TAB, SESSION)?.items.length ?? 0;
+  let threw: unknown;
+  try {
+    await store.loadLatest(TAB, SESSION, {
+      preferResident: true,
+      expectedRevision: 99,
+      expectedDigest: "other",
+    });
+  } catch (err) {
+    threw = err;
+  }
+  ok(threw instanceof Error && /no longer exists/.test((threw as Error).message),
+    "状态①/删除: an error slice throws (错误不吞成空历史——暂不可读≠历史为空)");
+  eq(store.peek(TAB, SESSION)?.items.length ?? 0, before, "状态①/删除: resident content survives the failed read (保留草稿)");
+}
+
+// ── 展示侧变更口径钉：store 层的展示依赖=调用方指纹（expectedRevision/Digest）。
+// 视图规则（fold/markdown 缓存）无读侧版本证据，按「现有接口给不出证明就不造新
+// 机制」不新增视图版本索引；其失效由调用方指纹与 convertRecord 现算投影承载。 ──
+{
+  const backend = backendOf([
+    () => sliceOf({ entries: [entry("a", 1), entry("b", 2)], totalTurns: 2, endTurn: 2, nextCursor: "c1", hasOlder: true }),
+  ]);
+  const store = new TranscriptStore(backend as unknown as TranscriptBackend);
+  await store.loadLatest(TAB, SESSION);
+  // 无指纹意见（expected* 缺省）→ 复用捷径生效；指纹一到即让位——展示侧变更
+  // 走调用方指纹通道表达，store 不自造第二真相源。
+  const reused = await store.loadLatest(TAB, SESSION, { preferResident: true });
+  eq(reused?.items.length, 2, "展示侧口径: absent expectation still means no opinion (复用捷径按现契约生效)");
 }
 
 console.log(`\ntl2313 resident-expiry three-state: ${passed} passed, ${failed} failed`);
