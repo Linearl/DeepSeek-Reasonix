@@ -590,10 +590,13 @@ export function useTranscriptKernel({
   // kernel's single rAF retry with a visible diagnostic when it exhausts.
   const restoreLanding = useCallback(() => {
     const element = scrollRef.current;
-    // tl 1241: hand the authority the CURRENT geometry so a measured-at-bottom
-    // viewport can demote a stale block snapshot to the tail (leak A). The
-    // verdict itself stays inside the kernel (single authority); the snapshot
-    // shape is structurally the viewport geometry triple it asks for.
+    // tl 1241: the wrapper used to hand the authority the CURRENT geometry so
+    // a measured-at-bottom viewport could demote a stale block snapshot to
+    // the tail (leak A).
+    // tl2287 R2: that demotion is gone — the per-tab anchor IS the authority
+    // (a switch-back measurement describes the OUTGOING surface's leftover
+    // scrollTop, not this tab's reading position), so the wrapper passes only
+    // the block resolver. `geometry` stays for the tl1341 deferral gate below.
     const geometry = snapshot();
     // tl 1341: a deferred switch-back tail landing is discharged by THIS
     // authority entry once the observation is fresh (hydrate-complete frame,
@@ -607,7 +610,7 @@ export function useTranscriptKernel({
       else if (geometryFreshSinceSwap(geometry)) pendingTailLandingRef.current = null;
       else return false;
     }
-    const landed = kernel.restoreLanding(element ? (key) => blockTop(element, key) : undefined, geometry ?? undefined);
+    const landed = kernel.restoreLanding(element ? (key) => blockTop(element, key) : undefined);
     refresh();
     return landed;
   }, [geometryFreshSinceSwap, kernel, refresh, snapshot]);

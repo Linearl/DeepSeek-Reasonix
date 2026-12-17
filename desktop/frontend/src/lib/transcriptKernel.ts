@@ -595,44 +595,26 @@ export class TranscriptKernel {
    * this method IS the protocol. Returns whether the position was applied
    * synchronously.
    *
-   * tl 1241: `measuredViewport` (when supplied) is CURRENT evidence and beats
-   * the anchor snapshot: the snapshot family is conditional (a programmatic
-   * bottom write never passes the gesture gate in observeNativeScroll), so the
-   * verdict stored at switch-away time can say "reader" while the viewport is
-   * measurably at the bottom. A viewport that IS at the bottom lands on the
-   * tail. This is a measured demotion, not a bottom force: a reader parked
-   * mid-transcript measures false and keeps its block landing (1196 forms 2/3
-   * stay protected), and no measurement means pre-1241 behavior byte for byte. */
-  restoreLanding(
-    blockTop?: (blockKey: string) => number | undefined,
-    measuredViewport?: { scrollTop: number; scrollHeight: number; clientHeight: number },
-  ): boolean {
-    if (measuredViewport && this.anchorValue.kind !== "tail" && this.isViewportAtBottom(measuredViewport)) {
-      const prevIntent = this.intentValue;
-      const prevAtBottom = this.atBottomValue;
-      this.anchorValue = { kind: "tail" };
-      this.intentValue = "tail";
-      this.atBottomValue = true;
-      this.anchors.set(this.session, this.anchorValue);
-      this.surfaceRestoreKey = null;
-      // tl2287: the demotion reaches the same tail landing as replaceSurface's
-      // tail restore — arm the instant landing for it too (the viewport
-      // measures at the bottom, so the write is usually a ≤4px no-op; arming
-      // keeps the semantics uniform when the landing write still carries a
-      // real gap).
-      this.tailLandingPendingValue = true;
-      this.trace?.recordAtBottomFlip({
-        source: "kernel.restore-landing",
-        generation: this.generationValue,
-        geometry: measuredViewport,
-        prevIntent,
-        nextIntent: "tail",
-        prevAtBottom,
-        nextAtBottom: true,
-        measuredAtBottom: true,
-        userGesture: this.userGesture,
-      });
-    }
+   * tl2287 R2: the former tl 1241 `measuredViewport` demotion is REMOVED. It
+   * demoted a restored block anchor to the tail whenever the viewport
+   * measured at-bottom ("current evidence beats the anchor snapshot"). On the
+   * switch-back path that measurement is polluted: the reused scroller still
+   * carries the OUTGOING surface's scrollTop, and the browser clamp parks it
+   * at the incoming surface's floor whenever the leftover scrollTop exceeds
+   * the incoming extent — so "measured at the bottom" described the switch
+   * artifact, not the reader's intent for this tab. Demoting on it discarded
+   * the stored reading position AND overwrote the per-session anchor with
+   * tail, so every later switch-back pulled to the bottom too (tl2287 R2,
+   * 包158 返修1053: 未贴底 tab 切过去也自动贴底). R2 semantics: the per-tab
+   * memory IS the authority — a bottom-verdict tab restores the tail (its
+   * reading position IS the bottom), a reader tab restores its block
+   * position, and no post-switch measurement overrides either. The stale
+   * verdicts tl1241 covered self-heal through the anchor: a programmatic
+   * jump writes anchorValue=tail (scrollToTail), and a content shrink clamps
+   * the restored position to the floor naturally. The viewport-artifact
+   * forms are pinned red by tl2287-tab-switch-instant-landing.test.tsx P8
+   * (hook layer). */
+  restoreLanding(blockTop?: (blockKey: string) => number | undefined): boolean {
     if (this.anchorValue.kind === "block") {
       const transaction = this.begin("restore", this.anchorValue);
       if (!transaction) return false;
@@ -943,12 +925,25 @@ export class TranscriptKernel {
     // transaction is cancelled and the tail re-pin lands in the same tick
     // ("restore 后立即恢复贴底"). Scoped to owner=restore on purpose:
     // composer-resize re-pins via resolveWidthTarget's tail leg and
-    // display-change via restoreLanding's measured demotion, so the sibling
-    // structural owners already carry their own bottom protection. Escape
+    // display-change keeps its structural input-owned anchor (a tail view
+    // re-pins through the tail-sync subsidy), so the sibling structural
+    // owners already carry their own bottom protection. Escape
     // hatches stay intact: a fresh upward wheel (tl1740 window) keeps its
     // exit, downward/within-tolerance corrections pass untouched, and a
     // reader parked away from the bottom never satisfies the pinned
     // predicate (双向保护：上滚停驻不受影响).
+    // tl2287 R2: the switch-back surface restore's FIRST correction is owned
+    // by the per-tab memory (tl1184 anchor + verdict), not by viewport facts:
+    // at this instant the viewport shows the OUTGOING surface's leftover
+    // scrollTop (browser-clamped to the incoming floor whenever the leftover
+    // is deeper), so "pinned at the bottom" here is the switch artifact, not
+    // a reader verdict — letting the sticky-bottom/park guards act on it
+    // cancelled the reader's restore and pulled/parked the view at the
+    // artifact (tl2287 R2, 包158 返修1053). surfaceRestoreKey is consumed
+    // below exactly as before, so every LATER correction on this surface is
+    // guarded as before — streaming passive restores keep tl2017/tl2131
+    // byte-for-byte.
+    const surfaceRestoreFirst = active.anchor.kind === "block" && this.surfaceRestoreKey === active.anchor.blockKey;
     const stickyBottomPinned =
       viewport != null
       && ((viewport.scrollHeight !== undefined
@@ -985,6 +980,7 @@ export class TranscriptKernel {
     const restorePullGuard =
       viewport != null
       && !wheelIntentFresh
+      && !surfaceRestoreFirst
       && active.transaction.kind === "restore"
       && active.anchor.kind === "block"
       && this.intentValue === "reader"
@@ -1085,7 +1081,6 @@ export class TranscriptKernel {
     // pre-931 first-alignment semantics byte-for-byte). The surface-restore
     // key (AC8) additionally exempts the restored block's first correction.
     const sameAnchorAligned = this.alignedAnchor?.key === active.anchor.blockKey;
-    const surfaceRestoreFirst = active.anchor.kind === "block" && this.surfaceRestoreKey === active.anchor.blockKey;
     if (surfaceRestoreFirst && viewport) this.surfaceRestoreKey = null;
     const passiveFirstAlignment = active.passive
       && !surfaceRestoreFirst
