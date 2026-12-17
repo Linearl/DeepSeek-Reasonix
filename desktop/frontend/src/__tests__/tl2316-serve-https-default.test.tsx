@@ -19,7 +19,8 @@
 
 import { JSDOM } from "jsdom";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+
+import type { AppBindings } from "../lib/bridge";
 
 let passed = 0;
 let failed = 0;
@@ -295,6 +296,16 @@ function freshSlate() {
   statusHosts = ["192.168.1.5", "100.100.2.3"];
 }
 
+/** unmountPage tears the mounted page down (narrowed through a local const so
+ *  the mutable module binding never leaks a null into the closure). */
+async function unmountPage() {
+  const cur = mounted;
+  if (!cur) return;
+  mounted = null;
+  await act(async () => { cur.root.unmount(); });
+  cur.el.remove();
+}
+
 // ① default OFF + the reported path end-to-end (switch untouched)
 freshSlate();
 await mountPage();
@@ -371,12 +382,7 @@ ok(
   "the switch hint key exists in all three locales",
 );
 
-if (mounted) {
-  const cur = mounted;
-  mounted = null;
-  await act(async () => { cur.root.unmount(); });
-  cur.el.remove();
-}
+await unmountPage();
 
 dom.window.close();
 console.log(`\n${passed} passed, ${failed} failed, ${passed + failed} total`);
