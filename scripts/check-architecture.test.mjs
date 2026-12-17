@@ -52,6 +52,11 @@ function makeFixture(policyOver = {}) {
   w("src/lib/k.ts", `import { renderP } from "../components/P";\nexport const k = renderP;\n`);
   w("src/components/P.tsx", `export const renderP = () => null;\n`);
   w("src/lib/ktype.ts", `import type { Shape } from "../components/P";\nexport const k2: Shape = null;\n`);
+  // tl2286 回归对偶：中段（非首行）导入的行提取。修复前行尾从匹配锚点找，
+  // 锚点吃掉的换行令行内容恒为空串 → 中段 import type 豁免永不命中（假阳性）、
+  // 中段运行时导入则靠空串侥幸报出。两条都必须按行语义判定。
+  w("src/lib/ktype2.ts", `const a = 1;\nimport type { Shape } from "../components/P";\nexport const k3: Shape = null;\n`);
+  w("src/lib/kmid.ts", `const b = 2;\nimport { renderP } from "../components/P";\nexport const k4 = renderP;\n`);
   w("src/store/s.ts", `import { k } from "../lib/k";\nexport const s = k;\n`);
   const policy = {
     version: 1,
@@ -78,12 +83,16 @@ test("干净边不报、五类规则各自命中样例", async () => {
   try {
     const graph = await scanGraph(fx.root);
     const findings = runEdgeRules(graph, fx.policy);
-    // a->b 是合法内核边；q->p、r->q 合法；type-only 不构成边。
+    // a->b 是合法内核边；q->p、r->q 合法；type-only 不构成边（首行与中段形态都豁免）。
     assert.ok(!ids(findings).some((id) => id.startsWith("go-host-import:internal/a/")));
     assert.ok(ids(findings).includes("go-host-import:internal/y/y.go"));
     assert.ok(ids(findings).includes("go-testonly:internal/x/x.go"));
     assert.ok(ids(findings).includes("ts-kernel-no-presentation:src/lib/k.ts"));
     assert.ok(!ids(findings).includes("ts-kernel-no-presentation:src/lib/ktype.ts"));
+    assert.ok(!ids(findings).includes("ts-kernel-no-presentation:src/lib/ktype2.ts"),
+      "中段 import type 同样豁免（tl2286：行提取修复前此处假阳性）");
+    assert.ok(ids(findings).includes("ts-kernel-no-presentation:src/lib/kmid.ts"),
+      "中段运行时导入仍报（对偶：豁免不得吞掉真实边）");
     assert.ok(ids(findings).includes("deep-import:go/tree:internal/z/z.go"));
     assert.equal(findings.filter((f) => f.rule.startsWith("deep-import")).length, 1, "经入口 internal/tree 的导入不违规");
   } finally {
@@ -173,7 +182,7 @@ test("源码扩展名过滤：构建产物不进收集集（613 OOM 根因）", 
     writeFileSync(join(fx.root, "desktop", "build", "bin-old", "reasonix.exe"), Buffer.from([0x4d, 0x5a, 0x00, 0x01]));
     writeFileSync(join(fx.root, "desktop", "desktop"), Buffer.alloc(4096, 0x7f));
     const graph = await scanGraph(fx.root);
-    assert.equal(graph.tsFiles.size, 4, "夹具 4 个 TS 生产文件，二进制不影响图");
+    assert.equal(graph.tsFiles.size, 6, "夹具 6 个 TS 生产文件，二进制不影响图");
     assert.equal(graph.go.size, 17, "夹具 17 个 Go 包，.exe 不成包");
   } finally {
     fx.cleanup();
@@ -214,7 +223,7 @@ test("formatContextPackage：文件清单圈定模块内、消费方只收直接
   const fx = makeFixture();
   try {
     const graph = await scanGraph(fx.root);
-    // ts/lib：本模块文件 = k.ts + ktype.ts；消费方 = src/store/s.ts（直接导入）。
+    // ts/lib：本模块文件 = k.ts + ktype.ts + ktype2.ts + kmid.ts；消费方 = src/store/s.ts（直接导入）。
     const pkg = formatContextPackage(fx.policy, graph, "ts/lib");
     assert.match(pkg, /本模块文件/);
     assert.match(pkg, /src\/lib\/k\.ts/);

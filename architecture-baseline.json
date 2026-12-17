@@ -3,33 +3,8 @@
     "note": "存量违规一次性登记（任务 392）。本文件只能人工核对后编辑，检查器无自动刷新通道（CLI 无 update 参数）。条目只减不增：违规还清后删除对应指纹。",
     "generated": "2026-10-08",
     "commit": "0d30e5812abf",
-    "count": 5
+    "count": 0,
+    "history": "2026-12-17 tl2286 清零：原 5 条 ts-kernel-no-presentation 全销——4 条（useComposerInboxRefresh→ComposerGuidanceShelf / workspacePathCopyMenuItems→FloatingMenu / automationDrafts→heartbeat.types+heartbeat.presentation）为检查器行提取 bug 的假阳性（中段 import type 豁免失效，修复 commit 10fad46983），1 条真边（markdownWorkerClient→markdown.worker）随 worker 归位 lib 消除（commit 82b4f423fd）。"
   },
-  "violations": {
-    "081e12cb81a1542e25f519938425fe52a66a8828f7fb5fe8564d2c35e99e393d": {
-      "rule": "ts-kernel-no-presentation",
-      "file": "desktop/frontend/src/lib/markdownWorkerClient.ts",
-      "target": "desktop/frontend/src/components/markdown.worker.ts"
-    },
-    "cfb7752dd33b6dad6354355bf1375682a7ff8c7bb404b9a42eced13397102d43": {
-      "rule": "ts-kernel-no-presentation",
-      "file": "desktop/frontend/src/lib/useComposerInboxRefresh.ts",
-      "target": "desktop/frontend/src/components/ComposerGuidanceShelf.tsx"
-    },
-    "68c2602e1d04c169bf0b7e80f08c9a1fa1fbecb4722ba2525bebc73f58a4c5b8": {
-      "rule": "ts-kernel-no-presentation",
-      "file": "desktop/frontend/src/lib/workspacePathCopyMenuItems.tsx",
-      "target": "desktop/frontend/src/components/FloatingMenu.tsx"
-    },
-    "788f8a8ddfbffe704158005dac13bd1c98f43f4cf6bb22024b6df0ad9da36f22": {
-      "rule": "ts-kernel-no-presentation",
-      "file": "desktop/frontend/src/store/automationDrafts.ts",
-      "target": "desktop/frontend/src/custom/features/heartbeat/heartbeat.types.ts"
-    },
-    "5ef776c8156c42900947bc30281d5b40be9456a01fbb2fa67a1e177df3805b2a": {
-      "rule": "ts-kernel-no-presentation",
-      "file": "desktop/frontend/src/store/automationDrafts.ts",
-      "target": "desktop/frontend/src/custom/features/heartbeat/heartbeat.presentation.ts"
-    }
-  }
+  "violations": {}
 }

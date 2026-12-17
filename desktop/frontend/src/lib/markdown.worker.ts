@@ -4,8 +4,8 @@
 // JSON-serializable HAST blocks. The worker never cancels in-flight work; the
 // client drops stale responses by request id.
 
-import { parseMarkdown } from "../lib/markdownPipeline";
-import type { MarkdownParseRequest, MarkdownParseResponse } from "../lib/markdownWorkerClient";
+import { parseMarkdown } from "./markdownPipeline";
+import type { MarkdownParseRequest, MarkdownParseResponse } from "./markdownWorkerClient";
 
 const workerScope = globalThis as unknown as {
   onmessage: ((event: MessageEvent<MarkdownParseRequest>) => void) | null;

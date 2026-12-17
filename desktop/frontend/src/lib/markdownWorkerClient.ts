@@ -298,7 +298,9 @@ export class MarkdownWorkerClient {
 }
 
 async function createInlineMarkdownWorker(): Promise<MarkdownWorkerLike> {
-  const { default: MarkdownWorkerConstructor } = await import("../components/markdown.worker?worker&inline");
+  // tl2286：worker 与 client 同层而居（regexSearchClient 先例=worker 贴着
+  // client 放），内核层不再反向 import 展示层。
+  const { default: MarkdownWorkerConstructor } = await import("./markdown.worker?worker&inline");
   return new MarkdownWorkerConstructor();
 }
 
