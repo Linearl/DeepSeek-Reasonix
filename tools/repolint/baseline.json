@@ -5,8 +5,8 @@
     "complexity": 2781,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22215,
-    "file-size": 183896,
+    "essay": 22225,
+    "file-size": 183975,
     "function-size": 19625,
     "layering": 2,
     "marker": 0,
@@ -194,7 +194,7 @@
     "desktop/binds_history.go": {
       "complexity": 66,
       "essay": 124,
-      "file-size": 2687,
+      "file-size": 2681,
       "function-size": 332
     },
     "desktop/binds_mcp.go": {
@@ -602,7 +602,7 @@
       "file-size": 269
     },
     "desktop/frontend/src/lib/transcriptStore.ts": {
-      "file-size": 579
+      "file-size": 664
     },
     "desktop/frontend/src/lib/types.ts": {
       "file-size": 2391
@@ -677,6 +677,9 @@
     "desktop/history_cold_gate_test.go": {
       "essay": 3
     },
+    "desktop/history_cold_read_share.go": {
+      "essay": 8
+    },
     "desktop/history_idle_prefetch.go": {
       "essay": 18
     },
@@ -703,6 +706,9 @@
     "desktop/history_test.go": {
       "essay": 1,
       "test-file-size": 1174
+    },
+    "desktop/history_tl2312_shared_read_test.go": {
+      "essay": 2
     },
     "desktop/history_warm_page_shims.go": {
       "essay": 4
