@@ -50,6 +50,8 @@ export interface TranscriptCacheDiagnostic {
   markdownBudgetBytes: number;
   historyEvictions: number;
   markdownEvictions: number;
+  /** tl2311: monotonic version of the budget snapshot the reporter applied. */
+  budgetVersion: number;
 }
 
 export interface MountedRowsDiagnostic {

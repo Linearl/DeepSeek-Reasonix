@@ -16,7 +16,7 @@ import type { BotRuntimeStatusView } from "../lib/types";
 import { app } from "../lib/bridge";
 import { applyPreferencesAppearance, layoutStyleFromSnapshot, synchronizeDesktopPreferences, type DesktopPreferencesSnapshot } from "./desktopPreferencesAdapter";
 import { sidebarImConnectionsFromBot, sidebarImTopicSourcesFromBot } from "./sidebarImProjection";
-import { applyDesktopCacheTuning } from "../lib/resourceBudgets";
+import { applyDesktopCacheTuning, currentResourceBudgetSnapshot } from "../lib/resourceBudgets";
 
 export function useDesktopPreferences() {
   const { locale, setPref } = useI18n();
@@ -53,6 +53,10 @@ export function useDesktopPreferences() {
         historyBodyBudgetMb: (settings as { historyBodyBudgetMb?: number }).historyBodyBudgetMb,
         markdownBudgetMb: (settings as { markdownBudgetMb?: number }).markdownBudgetMb,
       });
+      // tl2311: push the freshly applied snapshot to the live store — ceilings
+      // take effect at runtime (in-place shrink of releasable parts, no
+      // rebuild, no selection loss); the store rejects stale versions itself.
+      getTranscriptStore().applyBudgetSnapshot(currentResourceBudgetSnapshot());
     }
     setSnapshot(settings);
     setBotRuntime(runtime);

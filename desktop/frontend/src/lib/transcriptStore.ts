@@ -45,9 +45,8 @@ import {
 } from "./useController";
 import { historyNoticeItems } from "./controllerNotices";
 import {
-  effectiveHistoryBodyBudgetBytes,
-  effectiveMarkdownBudgetBytes,
-  effectiveMaxResidentSessions,
+  currentResourceBudgetSnapshot,
+  type ResourceBudgetSnapshotVersioned,
 } from "./resourceBudgets";
 import type {
   HistoryContentChunk,
@@ -221,11 +220,11 @@ interface SessionTranscript {
 //
 // Task 137: the numeric ceilings live in resourceBudgets so preview/DOM/diagnostics
 // read the same source. Values are unchanged.
-// Task 161: effective accessors honor user overrides (Settings → 缓存大小调整)
-// applied during App boot, before the first store construction.
-const DEFAULT_MAX_RESIDENT_SESSIONS = effectiveMaxResidentSessions();
-const DEFAULT_HISTORY_BODY_BUDGET = effectiveHistoryBodyBudgetBytes();
-const DEFAULT_MARKDOWN_BUDGET = effectiveMarkdownBudgetBytes();
+// Task 161: effective accessors honor user overrides (Settings → 缓存大小调整).
+// tl2311: instances no longer freeze these at module init (that raced the
+// preferences sync and left instance/config/diagnostics reading three
+// different numbers). Construction reads the live snapshot exit, and runtime
+// pushes flow through applyBudgetSnapshot() with out-of-order rejection.
 
 function sessionKeyFor(tabId: string, sessionPath: string): string {
   return `${tabId}\n${sessionPath}`;
@@ -448,8 +447,15 @@ function applyResolvedField(rec: TranscriptRecord, ref: HistoryContentRef, data:
 
 export class TranscriptStore {
   private readonly backend: TranscriptBackend;
-  private readonly maxResidentSessions: number;
-  private readonly historyBodyBudgetBytes: number;
+  private maxResidentSessions: number;
+  private historyBodyBudgetBytes: number;
+  /**
+   * tl2311: version of the budget snapshot this instance last applied. Seeded
+   * from the live snapshot at construction; applyBudgetSnapshot() only accepts
+   * strictly newer versions, so a stale (out-of-order) push can never overwrite
+   * a newer budget.
+   */
+  private appliedBudgetVersion: number;
   /** Insertion-ordered (oldest first); touch re-inserts at the end. */
   private readonly sessions = new Map<string, SessionTranscript>();
   private readonly tabPins = new Map<string, { live: boolean; active: boolean }>();
@@ -471,12 +477,41 @@ export class TranscriptStore {
 
   constructor(backend: TranscriptBackend, options: TranscriptStoreOptions = {}) {
     this.backend = backend;
-    this.maxResidentSessions = Math.max(1, options.maxResidentSessions ?? DEFAULT_MAX_RESIDENT_SESSIONS);
-    this.historyBodyBudgetBytes = Math.max(0, options.historyBodyBudgetBytes ?? DEFAULT_HISTORY_BODY_BUDGET);
-    this.markdown = new TranscriptMarkdownCache(Math.max(0, options.markdownBudgetBytes ?? DEFAULT_MARKDOWN_BUDGET));
+    // tl2311: the applied budget snapshot is the single truth source. Options
+    // (test seams / embedders) still win per-field at construction, but a
+    // runtime snapshot push always supersedes them.
+    const defaults = currentResourceBudgetSnapshot();
+    this.appliedBudgetVersion = defaults.version;
+    this.maxResidentSessions = Math.max(1, options.maxResidentSessions ?? defaults.maxResidentSessions);
+    this.historyBodyBudgetBytes = Math.max(0, options.historyBodyBudgetBytes ?? defaults.historyBodyBudgetBytes);
+    this.markdown = new TranscriptMarkdownCache(Math.max(0, options.markdownBudgetBytes ?? defaults.markdownBudgetBytes));
     this.evictCooldownMs = Math.max(0, options.evictCooldownMs ?? DEFAULT_EVICT_COOLDOWN_MS);
     this.recentActiveExemptMs = Math.max(0, options.recentActiveExemptMs ?? DEFAULT_RECENT_ACTIVE_EXEMPT_MS);
     this.residentPolicy = Boolean(options.activeTabResident);
+  }
+
+  /** tl2311: version of the last applied budget snapshot (diagnostics/prefetch admission). */
+  get budgetVersion(): number {
+    return this.appliedBudgetVersion;
+  }
+
+  /**
+   * tl2311: apply a versioned budget snapshot in place — ceilings update, the
+   * markdown cache and the body pool shrink their releasable parts (pinned
+   * selections, the active tab, cooldown/recent-active exemptions all
+   * survive), no store rebuild, no selection loss. Rejects versions older
+   * than or equal to the applied one, so an out-of-order push is a no-op.
+   * Returns whether the snapshot was applied.
+   */
+  applyBudgetSnapshot(snapshot: ResourceBudgetSnapshotVersioned): boolean {
+    const version = Number(snapshot?.version ?? 0);
+    if (!Number.isFinite(version) || version <= this.appliedBudgetVersion) return false;
+    this.appliedBudgetVersion = version;
+    this.maxResidentSessions = Math.max(1, Math.floor(snapshot.maxResidentSessions));
+    this.historyBodyBudgetBytes = Math.max(0, Math.floor(snapshot.historyBodyBudgetBytes));
+    this.markdown.setBudgetBytes(Math.floor(snapshot.markdownBudgetBytes));
+    this.enforceBudgets();
+    return true;
   }
 
   /** Task 192: flip the residency policy at runtime (settings hydrate, no restart). */
@@ -798,6 +833,7 @@ export class TranscriptStore {
       markdownBudgetBytes: this.markdown.budgetBytes,
       historyEvictions: this.historyEvictions,
       markdownEvictions: this.markdown.evictions,
+      budgetVersion: this.appliedBudgetVersion,
     };
   }
 
@@ -1312,16 +1348,20 @@ export function getTranscriptStore(): TranscriptStore {
 }
 
 // Diagnostics provider: cache weights flow to the crash/perf context without
-// crash.ts importing this module's bridge-backed graph.
-registerTranscriptCacheDiagnostics(() =>
-  singleton?.stats() ?? {
+// crash.ts importing this module's bridge-backed graph. The no-instance
+// fallback reads the live snapshot exit — never a module-init copy (tl2311).
+registerTranscriptCacheDiagnostics(() => {
+  if (singleton) return singleton.stats();
+  const snapshot = currentResourceBudgetSnapshot();
+  return {
     residentSessions: 0,
-    maxResidentSessions: DEFAULT_MAX_RESIDENT_SESSIONS,
+    maxResidentSessions: snapshot.maxResidentSessions,
     bodyBytes: 0,
-    bodyBudgetBytes: DEFAULT_HISTORY_BODY_BUDGET,
+    bodyBudgetBytes: snapshot.historyBodyBudgetBytes,
     markdownBytes: 0,
-    markdownBudgetBytes: DEFAULT_MARKDOWN_BUDGET,
+    markdownBudgetBytes: snapshot.markdownBudgetBytes,
     historyEvictions: 0,
     markdownEvictions: 0,
-  },
-);
+    budgetVersion: snapshot.version,
+  };
+});

@@ -16,6 +16,7 @@
 
 import { reportFrontendLog } from "./frontendLog";
 import { getTranscriptStore, type TranscriptStore } from "./transcriptStore";
+import { currentResourceBudgetSnapshot } from "./resourceBudgets";
 
 /** The newest-page turn budget. Must stay equal to HISTORY_PAGE_TURNS in
  * lib/historyPaging.ts (and useController's copy of it): a warmed page is only
@@ -58,6 +59,12 @@ function prefetchKey(candidate: PrefetchCandidate): string {
 }
 
 function prefetchBudgetAllows(store: TranscriptStore): boolean {
+  // tl2311: a budget snapshot that has not been confirmed by the store yet
+  // blocks new speculative reads — the in-flight read must not start under a
+  // ceiling the store is about to shrink out from under it. Mock stores
+  // without a budgetVersion (older test seams) skip this check.
+  const appliedVersion = (store as { budgetVersion?: unknown }).budgetVersion;
+  if (typeof appliedVersion === "number" && appliedVersion !== currentResourceBudgetSnapshot().version) return false;
   const stats = store.stats();
   const budget = stats.bodyBudgetBytes || 0;
   if (budget <= 0) return false;
