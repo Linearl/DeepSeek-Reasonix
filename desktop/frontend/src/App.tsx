@@ -5474,7 +5474,8 @@ export default function App() {
   //   ② ListProjectTree——按 topicId/sessionPath 找会话节点，取 lastActivityAt/
   //      turns/modelRef/metaModel（queryCoalesce 白名单内，同一过渡窗共享）；
   //   ③ 努力档——仅活跃会话可得（useController state.effort）；非活跃如实缺席
-  //      （卡片不渲染该行，不硬造）。
+  //      （卡片不渲染该行，不硬造）。tl2319 语义协调：缺席指「值」缺席——composer
+  //      侧值级缺失已改占位恒显（控件不消失），本卡片行仍只认值到位才渲染。
   // 任何一路失败都只降级对应行，不整卡失败。file 型 tab 无会话节点，树查找
   // 返回 undefined（findProjectNodeForTab 内建闸）。
   const fetchTabHoverInfo = useCallback(async (tab: TabMeta): Promise<TabHoverExtra | null> => {

@@ -22,7 +22,8 @@ import type { ContextInfo, CostQuote, ProjectNode, TabMeta } from "./types";
  *  - 树查找（ProjectNode，ListProjectTree）：lastActivityAt/turns/modelRef/metaModel；
  *  - ContextUsageForTab：used/window/compactRatio/sessionCost/sessionCurrency；
  *  - 努力档：仅活跃会话可得（useController state.effort）；非活跃不可得，
- *    extra.effortLabel 缺席即不渲染该行（不硬造）。 */
+ *    extra.effortLabel 缺席即不渲染该行（不硬造）。tl2319 语义协调：缺席指
+ *    「值」缺席，不是控件缺席——composer 侧值级缺失占位恒显，本卡片行仍值到位才渲染。 */
 export interface TabHoverExtra {
   /** ProjectNode.lastActivityAt（types.ts:777）；0/undefined = 未得。 */
   lastActivityAt?: number;
