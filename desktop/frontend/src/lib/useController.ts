@@ -34,7 +34,8 @@ import { reportBootHydrateArrival } from "./bootTimeline";
 import { createRafBatch } from "./rafBatch";
 import { foregroundRunningFromRuntimeMeta, type RuntimeMetaSnapshot } from "./runtimeMeta";
 import { aliasActivationRequest, noteActivationRequested, noteActivationSettled, noteActivationStarted } from "./sessionDiagnostics";
-import { currentSwitchSeq, noteBeginSwitch, noteEviction, noteHydrateDecision, noteStageTiming, reportStageSummary } from "./sessionMonitor";
+import { currentSwitchSeq, isSessionMonitorEnabled, noteBeginSwitch, noteEviction, noteHydrateDecision, noteStageTiming, reportStageSummary } from "./sessionMonitor";
+import { beginSwitchTrace } from "./switchTrace";
 import { applyLiveSegments, coalesceStreamDeltas, completeLiveReasoning, type StreamDeltaEntry, type StreamSegment } from "./streamDeltaBatch";
 import { assistantHasContent, ensureActiveAssistant, ensureAssistant, removeEmptyAssistantItems } from "./assistantItems";
 // tl1802: 消息渲染通道归一化单一准入闸——七 case 准入判定与行身份 SSOT 的唯一入口。
@@ -4974,6 +4975,9 @@ export function useController() {
       // peek); over resident rows they reconcile too (tl1518).
       let freshMeta: Meta | undefined;
       let residentStale = false;
+      // tl2310 实测数③：过期重载的证据在重载前抓取——旧驻留 items（id 序列
+      // 供 append-only 前缀判定）与旧记录字节。只在真正走向重载的分支抓取。
+      let staleReloadEvidence: { items: readonly { id: string }[]; bytes: number } | undefined;
       // tl1332 (tl1083 §5.1 最小档): when the freshness gate un-skips a
       // resident page heavy enough that the full reload re-filled thousands of
       // rows on the main thread (the 45MB switch-back stall), degrade to a
@@ -5003,6 +5007,16 @@ export function useController() {
         if (residentStale) {
           tailFirstFill = residentPageHeavy(getTranscriptStore().sessionStats(tabId, sessionPath));
           skipHistory = false;
+          // tl2310 实测数③：重载前的旧驻留快照（items id 序列 + 记录字节）。
+          // 字节从 store 取（residentSurfaceFresh 用的同一 resident state 的
+          // 记录字节在 store 侧口径一致）。
+          const residentItems = resident?.items;
+          if (residentItems && residentItems.length > 0) {
+            staleReloadEvidence = {
+              items: residentItems,
+              bytes: getTranscriptStore().sessionStats(tabId, sessionPath)?.bodyBytes ?? 0,
+            };
+          }
         }
       }
       // Task 123: record which branch decided, so the monitor board can answer
@@ -5070,7 +5084,12 @@ export function useController() {
       // Task 268 (6.1): open a new stage group for THIS hydrate. Every stage
       // timed below joins this seq, so a summary can never assemble rows from
       // two switches even when this hydrate exits before writing its total.
-      noteBeginSwitch(tabId);
+      // tl2310: 同一 seq 也是分层关联计时的前端半边（Go 聚合行 tab#seq 的
+      // seq 来源）；采集器在此开组，validity 段回填从 hydrate 起点的差值。
+      const switchTraceSeq = noteBeginSwitch(tabId);
+      const traceCollector = beginSwitchTrace(tabId, switchTraceSeq, isSessionMonitorEnabled());
+      traceCollector.noteState(hydrateDecisionReason);
+      traceCollector.noteValidity(Date.now() - hydrateStartedAt);
       ensureTranscriptSubscription(tabId);
       dispatchTo(tabId, { type: "hydrate_start", reason, placeholderItems: resolveHydratePlaceholders(options.placeholderItems) });
       // tl2103: the「加载中…」spinner has a hard upper bound. A hydrate whose
@@ -5183,6 +5202,17 @@ export function useController() {
         // application. Same split Task 196 built for resume-session: read is the
         // load round trip (this point), apply is the controller dispatch below.
         noteStageTiming(tabId, "hydrate:read", Date.now() - historyStartedAt);
+        // tl2310: 装配段前半（bridge 读）进采集器；append-only 判定在页到达
+        // 后立即比对（projection 仍在本闭包作用域内）。
+        traceCollector.noteRead(Date.now() - historyStartedAt);
+        if (staleReloadEvidence && projection) {
+          traceCollector.noteStaleReload(
+            staleReloadEvidence.items,
+            projection.items,
+            staleReloadEvidence.bytes,
+            getTranscriptStore().sessionStats(tabId, sessionPath)?.bodyBytes ?? 0,
+          );
+        }
       }
 
       if (!stillCurrent()) return;
@@ -5273,6 +5303,8 @@ export function useController() {
           "info",
         );
         noteStageTiming(tabId, "hydrate:apply", Date.now() - historyApplyStartedAt);
+        // tl2310: 装配段后半（store 应用 dispatch）。
+        traceCollector.noteApply(Date.now() - historyApplyStartedAt);
         addBreadcrumb(
           "tab.hydrate",
           `history page ${tabId} items=${projection.items.length} turns=${projection.startTurn}-${projection.endTurn}/${projection.totalTurns} ms=${Date.now() - historyStartedAt}`,
@@ -5310,6 +5342,13 @@ export function useController() {
       addBreadcrumb("tab.hydrate", `done ${reason} ${tabId} ms=${hydrateElapsed}`);
       reportStageTiming(tabId, `${reason}:total`, hydrateElapsed);
       reportStageSummary(tabId, reason);
+      // tl2310: 装配落定——启动视口/发送就绪观察（实测数①②；采样关闭时
+      // 采集器内部零轮询零回传）。观察起点在 hydrate_done 之后，视口段从
+      // transcript 首帧埋点取数（组件层零改动）。
+      traceCollector.observeSendReady({
+        getMeta: () => statesRef.current.get(tabId)?.meta,
+        residency: getTranscriptStore().switchResidencySnapshot(),
+      });
       if (reason === "startup") {
         // 任务 824 ③: 启动 hydrate 的到达时刻上报（每 tab 一次，fire-and-
         // forget）。只观测，不进入任何加载决策。
