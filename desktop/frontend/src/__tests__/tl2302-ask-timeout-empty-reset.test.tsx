@@ -8,6 +8,8 @@
 // harness 骨架沿 tl1179（SettingsPanel + window.go.main.App Proxy 打桩）。
 
 import * as React from "react"; // tsconfig exclude 了 __tests__，tsx 对本文件走 classic JSX——必须显式绑定 React
+// tsc(tsconfig.test.json, react-jsx) 视 import 为未用（TS6133）——显式引用消除。
+void React;
 import { registerHooks } from "node:module";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -49,7 +51,6 @@ Object.assign(globalThis, {
 });
 Object.defineProperty(globalThis, "navigator", { configurable: true, value: dom.window.navigator });
 globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
-// @ts-expect-error test harness global
 globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window);
 
 let passed = 0;
