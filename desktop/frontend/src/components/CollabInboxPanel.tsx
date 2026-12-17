@@ -922,8 +922,12 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
 
   // 任务 856 ②：清空全部——并入清理条件区的入口 + 二次确认（不可撤销；
   // 同样的「仅清留档」语义句）。
+  // tl2302①：确认计数必须用全库数 allTotal 而非筛选数 total——ClearAll 后端
+  // 全量清空（含各桶/已处理/已折叠），筛选态下报筛选数会让人误以为只清筛选
+  // 命中部分（评审 20261217 防误删）。allTotal 缺席（极端旧 bindings）才退
+  // total 兜底，正文措辞此时已写明「整个信件中心」全库范围。
   const clearAll = async () => {
-    const total = snapshot?.total ?? 0;
+    const total = snapshot?.allTotal ?? snapshot?.total ?? 0;
     const ok = await confirm({
       title: t("collabInbox.clearAllConfirmTitle"),
       message: (

@@ -376,6 +376,9 @@ export function ExperimentalSection({ s, busy, apply, focusEntry, focusAnchor }:
   // 前端工作。只在本实验室页每次挂载时上报一次，不随后续 state 抖动重复打。
   const labMountedAt = useRef<number | null>(null);
   const labPaintReported = useRef(false);
+  // tl2303：ask 超时秒数输入框（非受控 defaultValue）的句柄——「恢复默认」
+  // 按钮显式保存 15 后同步刷新框内显示，不必整卡重挂。
+  const askWaitSecondsInputRef = useRef<HTMLInputElement | null>(null);
   if (labMountedAt.current === null) labMountedAt.current = Date.now();
   useEffect(() => {
     if (labPaintReported.current) return undefined;
@@ -2895,6 +2898,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
               </SettingsField>
               <SettingsField label={t("settings.autopilotAskWaitSeconds")} hint={t("settings.autopilotAskWaitSecondsHint")} icon={<ShieldCheck size={18} />}>
                 <input
+                  ref={askWaitSecondsInputRef}
                   className="set-input"
                   type="number"
                   min={1}
@@ -2903,8 +2907,32 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                   disabled={busy || !Boolean(s.experimentalAutopilotAskTimeout)}
                   placeholder="15"
                   aria-label={t("settings.autopilotAskWaitSeconds")}
-                  onBlur={(e) => void apply(() => app.SetDesktopAutopilotAskTimeout(Boolean(s.experimentalAutopilotAskTimeout), Number(e.target.value)))}
+                  onBlur={(e) => {
+                    // tl2303：留空/0/非法值兑现提示「留空/0 用默认 15 秒」——
+                    // 前端显式翻译成保存 15。后端共享桥 0=跳过写入的约定不动
+                    // （settings_app.go），不做前端传 0 让后端猜的旧路径。
+                    const raw = e.target.value.trim();
+                    const n = Number(raw);
+                    const seconds = !raw || !Number.isFinite(n) || n <= 0 ? 15 : n;
+                    if (seconds !== n) e.target.value = String(seconds);
+                    void apply(() => app.SetDesktopAutopilotAskTimeout(Boolean(s.experimentalAutopilotAskTimeout), seconds));
+                  }}
                 />
+                {/* tl2303：「恢复默认」从提示语落成明确动作——显式保存 15 并
+                    同步框内显示（原路径 0=跳过写入会让旧值继续生效，与提示
+                    不符）。关开关时随秒数输入框一同禁用。 */}
+                <button
+                  type="button"
+                  className="btn btn--small"
+                  disabled={busy || !Boolean(s.experimentalAutopilotAskTimeout)}
+                  aria-label={t("settings.autopilotAskWaitSecondsReset")}
+                  onClick={() => {
+                    if (askWaitSecondsInputRef.current) askWaitSecondsInputRef.current.value = "15";
+                    void apply(() => app.SetDesktopAutopilotAskTimeout(Boolean(s.experimentalAutopilotAskTimeout), 15));
+                  }}
+                >
+                  {t("settings.autopilotAskWaitSecondsReset")}
+                </button>
               </SettingsField>
               {/* Task 544: the experimental ask auto-continue sub-option. Off
                   (the default) keeps the idle stop after an answered ask; on

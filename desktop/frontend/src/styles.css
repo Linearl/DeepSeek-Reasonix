@@ -7660,6 +7660,15 @@ button.reasoning-summary:focus-visible {
   overflow-wrap: anywhere;
   word-break: break-word;
 }
+/* tl2305（tl2302 合批④）：换行态短中文表头保底两字宽——anywhere 任意断行
+   曾把「代价」「极低」类两字表头在长说明列挤压下拆成两行。min-width=
+   2em（两字）+ 20px（两侧内边距）+ 2px（边框）。仅换行态生效：普通态走
+   max-content 横滚零变化（铁律：不动普通态布局与虚拟化）；min-width 只是
+   下限，长说明/长链接照常换行；各列保底相加超栏宽时表格照常溢出
+   .md-table-scroll 走现有横滚。 */
+.transcript-shell--table-wrap .md th {
+  min-width: calc(2em + 22px);
+}
 .md th,
 .md td {
   border: 1px solid var(--border);
@@ -33596,35 +33605,6 @@ button.statusbar__mcp:focus-visible {
   container-name: context-panel-body;
 }
 
-/* tl1129: 246px 窄态 rail（内容区 ~222px）下指标网格单列展开——会话指标
-   「费用不可估算」「196分5秒」与用量分析「总计 107,164,532」不再被 2/3 列
-   挤裁。断点 319px：低于它单列（每列拿到全部行宽），达到即恢复多列（宽态
-   720px 与中间拖宽态观感不变）。 */
-@container context-panel-body (max-width: 319px) {
-  .context-panel__summary-rows {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  /* 单列后奇偶项的左右 padding / 分隔竖线不再有意义，恢复对称行。 */
-  .context-panel__mini-stat:nth-child(odd) {
-    padding-right: 0;
-  }
-
-  .context-panel__mini-stat:nth-child(even) {
-    padding-left: 0;
-    border-left: 0;
-  }
-
-  .context-panel__source-summary,
-  .context-panel__source-metrics {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .context-panel__source-legend {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 .context-panel__overview {
   display: flex;
   flex-direction: column;
@@ -34930,6 +34910,48 @@ button.statusbar__mcp:focus-visible {
   .context-panel__source-legend,
   .context-panel__source-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* tl1129: 246px 窄态 rail（内容区 ~222px）下指标网格单列展开——会话指标
+   「费用不可估算」「196分5秒」与用量分析「总计 107,164,532」不再被 2/3 列
+   挤裁。断点 319px：低于它单列（每列拿到全部行宽），达到即恢复多列（宽态
+   720px 与中间拖宽态观感不变）。
+   tl2302③：本块移到基础段与媒体查询段之后——容器查询不增特异性，原位置
+   （基础段之前）被后文同特异性的 repeat(2) 常规规则（summary-rows /
+   mini-stat 奇偶 / source-summary / source-metrics / source-legend / 明细
+   .source-details .source-metrics）按来源顺序整体覆盖，窄栏单列自引入起即
+   失效（评审 20261217 核实成立）。调序=恢复既有单列设计，代价仅窄栏纵向
+   滚动变长；明细选择器同步补齐同特异性对位（.source-details 前缀），恢复
+   后仍按本块在后压出单列。 */
+@container context-panel-body (max-width: 319px) {
+  .context-panel__summary-rows {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* 单列后奇偶项的左右 padding / 分隔竖线不再有意义，恢复对称行。 */
+  .context-panel__mini-stat:nth-child(odd) {
+    padding-right: 0;
+  }
+
+  .context-panel__mini-stat:nth-child(even) {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .context-panel__source-summary,
+  .context-panel__source-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* 明细展开段的同语义规则是 0,2,0 特异性（.source-details 前缀），窄栏块
+     内必须以同特异性对位，否则 0,1,0 压不过（tl2302③）。 */
+  .context-panel__source-details .context-panel__source-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .context-panel__source-legend {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
