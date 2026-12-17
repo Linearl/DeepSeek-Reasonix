@@ -33,3 +33,10 @@
 - 本地无 codeql CLI；Go 1.26.3；并发 go test 用独立 GOCACHE（防缓存写幻象，判例 tl1787）。
 - 变换脚本（可复审）：全局仓 `tmp/tl2296/apply_barriers.py`（94 函数 SPEC 驱动插入）、`tmp/tl2296/fix_gate_reds.py`（14 函数派生局部 guard）。
 - 主仓 detached 是旧树假象，一切操作在 wt-tl2296。
+
+## 波2 追加（2026-12-17 晚）
+
+- 分支 `feat-tl2296w2`（基线=本地 main tip b7caa2783e，含波1 滚合 389bd0d5bb）；commit：33963caa2f（NOTES 回填）→ 10b25f7d3d（96 函数 barrier+taintentry 登记 96 条，38 文件 152 条 alert 全覆盖，126+守卫操作）→ e7d180b263（repolint 基线外科吸收 13 文件/15 pair：file-size+268/complexity+3/function-size+13）。
+- 读数：root+desktop 双 module build/vet 绿；barrier 门禁 201 注册（105 w1+96 w2）全绿；integrity 885/885；repolint exit 0；desktop 四包测试运行中候回填。
+- **环境事件（已处置）**：git stash 栈全仓共享，tl2302 会话与本人 stash/pop 竞态——我 19:31 的 stash（半成品 Go 改动）被其 19:32:25 的 pop apply 进 wt-tl2302（39 项残盘，含 types.go 半成品编译错）；本人树经脚本确定性重放恢复+编译修链清零。残盘已按令 `git -C ../wt-tl2302 checkout -- .` 清理（清理前核对：残盘=我初版插入的子集，无我缺的内容）。tl2302 的 styles.css WIP 曾误落我树，**未提交未触碰**，可经 `git show 7b88c6e4d:desktop/frontend/src/styles.css` 恢复。教训：多会话仓禁用共享 stash 栈，基线对拍改用 `git show <ref>:file`。
+- desktop 为独立 go module——测试必须 `cd desktop` 后按 `./internal/...` 路径跑；root `go build ./...` 不覆盖 desktop。
