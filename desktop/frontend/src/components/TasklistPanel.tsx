@@ -33,7 +33,7 @@
 //   通道（Go diff → tl.py set/edit）；失败（含 conflict）行值不变。
 //   护栏1：probe 不可用 → 新建/态迁/内联编辑入口全部置灰只读降级。
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Activity, BarChart3, Download, ExternalLink, PieChart, Plus, RefreshCw, RotateCcw, Settings2, X } from "lucide-react";
 import { createSafeMeasureElement, createSafeObserveElementRect } from "../lib/virtualViewport";
@@ -72,7 +72,13 @@ import {
   type TasklistTab,
   type TasklistViewState,
 } from "../lib/tasklistViewMemory";
-import { buildTasklistPieSlices, type TasklistPieModel } from "../lib/tasklistPieChart";
+import {
+  buildTasklistPieHotGradient,
+  buildTasklistPieSlices,
+  tasklistPieAngleFromPoint,
+  tasklistPieIndexAtAngle,
+  type TasklistPieModel,
+} from "../lib/tasklistPieChart";
 import { useAppNavigationStore } from "../store/appNavigation";
 import { useT } from "../lib/i18n";
 import { useMountTransition } from "../lib/useMountTransition";
@@ -1489,10 +1495,14 @@ function StatCard({ label, value, tone }: { label: string; value: number; tone?:
   );
 }
 
-/** tl2281 — 饼形态渲染：conic-gradient 盘面（纯 CSS，零图表库依赖）+ 图例
- *  （色槽/标签/计数）。空数据集（总和 0）渲染空态盘面（--empty 素盘）。
- *  色槽变量 --tl-pie-N 由 styles.css `.tlpanel__pie-disc` 承载（主题 token
- *  color-mix，深浅主题自适应）；分片占比一致性由 tl2281 测试钉面。 */
+/** tl2281 — 饼形态渲染：conic-gradient 盘面（纯 CSS，零图表库依赖）+ 图例。
+ *  tl2281 R1 四点：①盘面放大（150px，卡片高度允许的合理上限）；②布局改
+ *  「饼居中 + 图例分列两侧」（grid 三列，扇形多时两列均分不空旷）；③图例
+ *  完整「名称+数值」且色槽与扇区一一对应；④hover 双向联动——悬停图例行 ↔
+ *  对应扇区高亮（其余降透明度）、悬停扇区 ↔ 图例行高亮 + tooltip（名称+数值）。
+ *  高亮实现=主盘面降透明度 + 顶层只涂单片的高亮层（buildTasklistPieHotGradient，
+ *  停靠边界与主 gradient 同源），扇区命中=盘面坐标→角度→下标（纯函数）。
+ *  仍不做点击分片筛选（non-goal 不变）。空数据集（总和 0）渲染空态素盘。 */
 function DistPie({
   model,
   testId,
@@ -1504,23 +1514,90 @@ function DistPie({
   ariaLabel: string;
   renderLabel: (key: string) => ReactNode;
 }) {
-  return (
-    <div className="tlpanel__pie" data-testid={`tl-pie-${testId}`}>
-      <div
-        className={`tlpanel__pie-disc${model.gradient ? "" : " tlpanel__pie-disc--empty"}`}
-        role="img"
-        aria-label={ariaLabel}
-        style={model.gradient ? { background: model.gradient } : undefined}
-      />
-      <ul className="tlpanel__pie-legend">
-        {model.slices.map((slice) => (
-          <li className="tlpanel__pie-legend-item" key={slice.key || "__unlabeled__"}>
+  const [hot, setHot] = useState<number | null>(null);
+  const [tipPos, setTipPos] = useState<{ x: number; y: number } | null>(null);
+  const hotValid = hot !== null && hot >= 0 && hot < model.slices.length;
+  const hotSlice = hotValid ? model.slices[hot] : null;
+  // 图例两列均分：左列取前半（向上取整），扇形多时左右不失衡。
+  const leftCount = Math.ceil(model.slices.length / 2);
+  const leftSlices = model.slices.slice(0, leftCount);
+  const rightSlices = model.slices.slice(leftCount);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+
+  const renderLegend = (slices: typeof leftSlices, offset: number, side: "left" | "right") => (
+    <ul className={`tlpanel__pie-legend tlpanel__pie-legend--${side}`}>
+      {slices.map((slice, i) => {
+        const index = offset + i;
+        const isHot = hotValid && hot === index;
+        return (
+          <li
+            className={`tlpanel__pie-legend-item${isHot ? " tlpanel__pie-legend-item--hot" : ""}`}
+            key={slice.key || "__unlabeled__"}
+            data-testid={`tl-pie-${testId}-legend-${index}`}
+            onMouseEnter={() => setHot(index)}
+            onMouseLeave={() => setHot((prev) => (prev === index ? null : prev))}
+          >
             <span aria-hidden="true" className="tlpanel__pie-swatch" style={{ background: `var(${slice.colorVar})` }} />
             <span className="tlpanel__pie-legend-label">{renderLabel(slice.key)}</span>
             <span className="tlpanel__pie-legend-count">{slice.count}</span>
           </li>
-        ))}
-      </ul>
+        );
+      })}
+    </ul>
+  );
+
+  // 扇区 hover 命中：盘面坐标 → 角度 → 下标（jsdom 无布局，矩形由运行时注入）。
+  const handleDiscMove = (e: ReactMouseEvent<HTMLDivElement>) => {
+    if (!model.gradient || model.slices.length === 0) return;
+    const disc = e.currentTarget;
+    const rect = disc.getBoundingClientRect();
+    const deg = tasklistPieAngleFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2, e.clientX, e.clientY);
+    setHot(tasklistPieIndexAtAngle(model.slices, deg));
+    const stage = stageRef.current;
+    const stageRect = stage?.getBoundingClientRect();
+    if (stageRect) setTipPos({ x: e.clientX - stageRect.left, y: e.clientY - stageRect.top });
+  };
+  const clearHot = () => {
+    setHot(null);
+    setTipPos(null);
+  };
+
+  return (
+    <div className="tlpanel__pie" data-testid={`tl-pie-${testId}`}>
+      {renderLegend(leftSlices, 0, "left")}
+      <div className="tlpanel__pie-stage" ref={stageRef}>
+        <div
+          className={`tlpanel__pie-disc${model.gradient ? "" : " tlpanel__pie-disc--empty"}${hotValid ? " tlpanel__pie-disc--dim" : ""}`}
+          role="img"
+          aria-label={ariaLabel}
+          style={model.gradient ? { background: model.gradient } : undefined}
+          onMouseMove={handleDiscMove}
+          onMouseLeave={clearHot}
+        />
+        {/* hover 高亮层：只涂 hot 片满色，盖在降透明度主盘上=双向联动可视面。
+            data-hot-index=破坏即红断言锚（图例↔扇区 DOM 级对应）。 */}
+        {hot !== null && hot >= 0 && hot < model.slices.length ? (
+          <div
+            aria-hidden="true"
+            className="tlpanel__pie-hot"
+            data-hot-index={hot}
+            style={{ background: buildTasklistPieHotGradient(model.slices, hot) }}
+          />
+        ) : null}
+        {/* tooltip（悬停扇区时）：名称 + 数值。 */}
+        {hotSlice && tipPos ? (
+          <div
+            className="tlpanel__pie-tip"
+            role="status"
+            data-testid={`tl-pie-${testId}-tip`}
+            style={{ left: tipPos.x, top: tipPos.y }}
+          >
+            {renderLabel(hotSlice.key)}
+            <span className="tlpanel__pie-tip-count">{hotSlice.count}</span>
+          </div>
+        ) : null}
+      </div>
+      {renderLegend(rightSlices, leftCount, "right")}
     </div>
   );
 }

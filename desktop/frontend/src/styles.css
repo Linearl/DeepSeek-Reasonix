@@ -48648,19 +48648,26 @@ button.statusbar__mcp:focus-visible {
   color: var(--fg);
   border-color: var(--fg-dim);
 }
-/* 饼形态：conic-gradient 盘面 + 图例（色槽/标签/计数）。盘面色槽全走主题
-   token 的 color-mix（原色 + 60% 混 surface 两轮共 8 槽）——深浅主题自适应，
-   裸色值零新增（color-ratchet / class-contract 门契约）。槽序与
-   tasklistPieChart.TASKLIST_PIE_PALETTE_SIZE=8 一一对应，改槽数须两处同步。 */
+/* 饼形态（tl2281 R1）：饼居中 + 图例分列两侧（grid 三列，扇形多时两列均分
+   不空旷）+ hover 双向联动高亮。盘面色槽全走主题 token 的 color-mix（原色 +
+   60% 混 surface 两轮共 8 槽）——深浅主题自适应，裸色值零新增（color-ratchet /
+   class-contract 门契约）。槽序与 tasklistPieChart.TASKLIST_PIE_PALETTE_SIZE=8
+   一一对应，改槽数须两处同步。 */
 .tlpanel__pie {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.tlpanel__pie-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
 }
 .tlpanel__pie-disc {
-  width: 108px;
-  height: 108px;
+  /* R1①：直径放大至卡片高度允许的合理上限（原 108px → 150px）。 */
+  width: 150px;
+  height: 150px;
   flex: 0 0 auto;
   border-radius: 50%;
   --tl-pie-1: var(--accent);
@@ -48671,6 +48678,34 @@ button.statusbar__mcp:focus-visible {
   --tl-pie-6: color-mix(in srgb, var(--ok) 60%, var(--surface));
   --tl-pie-7: color-mix(in srgb, var(--warn) 60%, var(--surface));
   --tl-pie-8: color-mix(in srgb, var(--err) 60%, var(--surface));
+}
+/* R1④ hover：主盘降透明度（其余扇区变暗），顶层高亮层只涂 hot 片满色。 */
+.tlpanel__pie-disc--dim {
+  opacity: 0.28;
+}
+.tlpanel__pie-hot {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.tlpanel__pie-tip {
+  position: absolute;
+  transform: translate(-50%, -130%);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--fg);
+  font-size: var(--text-xs);
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: var(--z-local-popover);
+}
+.tlpanel__pie-tip-count {
+  margin-left: 6px;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 .tlpanel__pie-disc--empty {
   background: var(--surface);
@@ -48684,6 +48719,13 @@ button.statusbar__mcp:focus-visible {
   margin: 0;
   padding: 0;
 }
+/* 左列行内容右对齐（贴近饼体），右列左对齐。 */
+.tlpanel__pie-legend--left {
+  align-items: flex-end;
+}
+.tlpanel__pie-legend--right {
+  align-items: flex-start;
+}
 .tlpanel__pie-legend-item {
   display: flex;
   align-items: center;
@@ -48691,6 +48733,11 @@ button.statusbar__mcp:focus-visible {
   font-size: var(--text-xs);
   color: var(--fg-dim);
   min-width: 0;
+  max-width: 100%;
+  cursor: default;
+}
+.tlpanel__pie-legend-item--hot {
+  color: var(--fg);
 }
 .tlpanel__pie-swatch {
   width: 10px;

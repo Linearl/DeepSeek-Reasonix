@@ -35,6 +35,56 @@ function fmtPct(value: number): string {
   return String(Number(value.toFixed(2)));
 }
 
+/**
+ * tl2281 R1 — hover 命中：盘面坐标 → 角度（度，0-360）。
+ * 口径：0° = 12 点钟方向，顺时针递增（与 conic-gradient `from 0deg`
+ * 起始/走向一致）。纯几何换算，jsdom 无布局也可用注入矩形测。
+ */
+export function tasklistPieAngleFromPoint(cx: number, cy: number, x: number, y: number): number {
+  // atan2(dx, -dy)：上=0、右=90、下=180、左=270（屏幕 y 轴向下，取负翻正）。
+  const deg = (Math.atan2(x - cx, -(y - cy)) * 180) / Math.PI;
+  return deg < 0 ? deg + 360 : deg;
+}
+
+/**
+ * tl2281 R1 — hover 命中：角度（度，0-360，0°=12 点钟顺时针）→ 扇区下标
+ * （null=无命中）。角度先折算停靠百分比（deg/3.6，与 conic-gradient 停靠
+ * 同一满圈口径）；边界左闭右开 [start, end)，末片收口 100% 兜底；
+ * 零计数分片停靠段零宽（start==end）永不被角度命中——hover 走图例行。
+ * 空数据集 / 总和 0 → null（空态盘面无 hover 语义）。
+ */
+export function tasklistPieIndexAtAngle(slices: readonly TasklistPieSlice[], deg: number): number | null {
+  const total = slices.reduce((sum, s) => sum + s.count, 0);
+  if (slices.length === 0 || total <= 0) return null;
+  const point = deg / 3.6;
+  let acc = 0;
+  for (let i = 0; i < slices.length; i += 1) {
+    const next = i === slices.length - 1 ? 100 : acc + (slices[i].count / total) * 100;
+    if (point >= acc && point < next) return i;
+    acc = next;
+  }
+  return slices.length - 1;
+}
+
+/**
+ * tl2281 R1 — hover 高亮层：只涂第 index 片、其余透明（覆盖在降透明度的
+ * 主盘面之上=该片满色、其余变暗）。停靠边界与主 gradient 同源同口径
+ * （原样 counts 累计、末片收口 100%），叠加后与主盘严丝合缝。
+ * index 越界 / 空数据集 → ""（不渲染高亮层）。
+ */
+export function buildTasklistPieHotGradient(slices: readonly TasklistPieSlice[], index: number): string {
+  const total = slices.reduce((sum, s) => sum + s.count, 0);
+  if (index < 0 || index >= slices.length || total <= 0) return "";
+  let acc = 0;
+  for (let i = 0; i < index; i += 1) {
+    acc = i === slices.length - 1 ? 100 : acc + (slices[i].count / total) * 100;
+  }
+  const start = acc;
+  const end = index === slices.length - 1 ? 100 : start + (slices[index].count / total) * 100;
+  const slot = slices[index].colorVar;
+  return `conic-gradient(from 0deg, transparent ${fmtPct(start)}% ${fmtPct(start)}%, var(${slot}) ${fmtPct(start)}% ${fmtPct(end)}%, transparent ${fmtPct(end)}% ${fmtPct(end)}%)`;
+}
+
 /** 分布计数 → 饼图分片模型（停靠序列累计衔接，末片收口 100% 防浮点缺口露底）。 */
 export function buildTasklistPieSlices(entries: readonly { key: string; count: number }[]): TasklistPieModel {
   const total = entries.reduce((sum, e) => sum + e.count, 0);
