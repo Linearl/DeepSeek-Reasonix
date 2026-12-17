@@ -6686,6 +6686,8 @@ export const zhTW: Record<DictKey, string> = {
   "localserver.qrTitle": "掃碼連線（GrandCouncil）",
   "localserver.qrHint": "手機與電腦需在同一區域網路或同一 Tailscale 網路；在 GC App 連線表單點「📷 掃碼」掃此碼，自動填入連線位址與認證，免手動輸入 Token。",
   "localserver.qrCopyLink": "複製連結",
+  "localserver.qrHttpsHint": "開啟後新輸入的位址自動補 https 前綴（https 反向代理 / Cloudflare tunnel 場景）；本機直連（裸 IP）請保持關閉。",
+  "localserver.qrHttpsToggle": "啟用 https",
   "localserver.qrHostPick": "選擇要寫入二維碼的網路位址",
   "localserver.qrAddrManage": "管理自訂位址",
   "localserver.qrAddrGroupBuiltin": "內建位址（模擬器 / 區域網路）",

@@ -24,6 +24,29 @@ export const CUSTOM_BASES_STORAGE_KEY = "serve.customBases.v1";
 /** 旧单值 base_override → 列表的一次性迁移标记（写入即视为已迁移，此后
  *  列表与 base_override 独立演化——移除迁移条目不会在下次挂载被重新种入）。 */
 export const CUSTOM_BASES_MIGRATED_KEY = "serve.customBasesMigrated.v1";
+/** tl2316：「启用 https」偏好键（本机语义，与地址簿同走 localStorage，跨会话
+ *  持久）。默认关 = 裸 ip/localhost 新输入补 http://（本地 serve 无 TLS）；
+ *  开 = 裸输入一律补 https://（https 反代/Cloudflare tunnel 场景）。带 scheme
+ *  的存量地址与地址簿已有条目永不受开关影响（只影响新输入的归一化）。 */
+export const SERVE_HTTPS_PREF_KEY = "serve.preferHttps.v1";
+
+/** loadPreferHttps tolerates a missing/corrupted store: anything but the
+ *  persisted "1" reads as OFF (the default). */
+export function loadPreferHttps(): boolean {
+  try {
+    return window.localStorage.getItem(SERVE_HTTPS_PREF_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function savePreferHttps(on: boolean): void {
+  try {
+    window.localStorage.setItem(SERVE_HTTPS_PREF_KEY, on ? "1" : "0");
+  } catch {
+    // 存储不可用（隐私模式等）：静默降级为会话内开关，本页功能不受影响。
+  }
+}
 
 /** loadCustomBases tolerates a corrupted/foreign payload: any non-array or
  *  unparsable value degrades to an empty book instead of throwing at mount. */
@@ -50,9 +73,12 @@ export function saveCustomBases(list: string[]): void {
 /** migrateLegacyCustomBase is the tl2205 R4 migration (pure, unit-testable):
  *  the tl1539-era single base_override becomes the FIRST element of the
  *  custom book - append semantics, nothing replaced or dropped. Empty legacy
- *  values are a no-op. */
-export function migrateLegacyCustomBase(legacyBase: string, existing: string[]): string[] {
-  const b = normalizeServeConnectBase(legacyBase);
+ *  values are a no-op. tl2316: preferHttps threads the 「启用 https」 switch
+ *  into the seeding normalization (a bare-IP legacy value seeds http:// with
+ *  the switch off - the fix - and https:// with it on; callers may omit it
+ *  for the default-off shape). */
+export function migrateLegacyCustomBase(legacyBase: string, existing: string[], preferHttps = false): string[] {
+  const b = normalizeServeConnectBase(legacyBase, preferHttps);
   if (b === "") return existing;
   return existing.includes(b) ? existing : [b, ...existing];
 }
@@ -64,6 +90,10 @@ export type ServeAddressPickerProps = {
   activeBuiltinIdx: number;
   /** 当前生效的自定义 base（= base_override，trim 后；"" = 内置 lan 模式）。 */
   activeCustomBase: string;
+  /** tl2316：「启用 https」开关态（父组件持有并持久化）。只影响本组件内
+   *  「新输入」的归一化（添加/编辑/迁移播种）——地址簿已有条目与带 scheme
+   *  的值一律不触碰。 */
+  preferHttps: boolean;
   busy: boolean;
   /** 选中内置候选：父组件清 base_override 并切 hostIdx。 */
   onPickBuiltin: (idx: number) => void;
@@ -75,7 +105,7 @@ export type ServeAddressPickerProps = {
  *  plus its two popovers: the candidate menu and the manage panel. It owns
  *  the custom address book (localStorage) and the legacy-base migration; the
  *  parent owns the backend override channel and the QR itself. */
-export function ServeAddressPicker({ builtinHosts, activeBuiltinIdx, activeCustomBase, busy, onPickBuiltin, onPickCustom }: ServeAddressPickerProps) {
+export function ServeAddressPicker({ builtinHosts, activeBuiltinIdx, activeCustomBase, preferHttps, busy, onPickBuiltin, onPickCustom }: ServeAddressPickerProps) {
   const t = useT();
   const [customBases, setCustomBases] = useState<string[]>(loadCustomBases);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -97,14 +127,14 @@ export function ServeAddressPicker({ builtinHosts, activeBuiltinIdx, activeCusto
     }
     if (activeCustomBase.trim() === "") return;
     setCustomBases((cur) => {
-      const next = migrateLegacyCustomBase(activeCustomBase, cur);
+      const next = migrateLegacyCustomBase(activeCustomBase, cur, preferHttps);
       saveCustomBases(next);
       return next;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const normActive = normalizeServeConnectBase(activeCustomBase);
+  const normActive = normalizeServeConnectBase(activeCustomBase, preferHttps);
   const activeIsCustom = normActive !== "";
   // 按钮显示当前生效地址：自定义模式显示 base 本身（诚实显示实际生效值，
   // 即便它刚被编辑改名尚未刷新），内置模式显示选中 host。
@@ -131,7 +161,7 @@ export function ServeAddressPicker({ builtinHosts, activeBuiltinIdx, activeCusto
   };
 
   const addEntry = () => {
-    const b = normalizeServeConnectBase(addDraft);
+    const b = normalizeServeConnectBase(addDraft, preferHttps);
     if (b === "") {
       setManageError(t("localserver.qrAddrInvalid"));
       return;
@@ -153,7 +183,7 @@ export function ServeAddressPicker({ builtinHosts, activeBuiltinIdx, activeCusto
 
   const saveEdit = () => {
     if (editIdx === null) return;
-    const b = normalizeServeConnectBase(editDraft);
+    const b = normalizeServeConnectBase(editDraft, preferHttps);
     if (b === "") {
       setManageError(t("localserver.qrAddrInvalid"));
       return;
@@ -169,7 +199,7 @@ export function ServeAddressPicker({ builtinHosts, activeBuiltinIdx, activeCusto
     setEditDraft("");
     setManageError("");
     // 编辑的正是当前生效项：base_override 同步改名，QR 与选中态保持一致。
-    if (normalizeServeConnectBase(prev) === normActive && b !== normActive) onPickCustom(b);
+    if (normalizeServeConnectBase(prev, preferHttps) === normActive && b !== normActive) onPickCustom(b);
   };
 
   const removeEntry = (i: number) => {
@@ -182,7 +212,7 @@ export function ServeAddressPicker({ builtinHosts, activeBuiltinIdx, activeCusto
     }
     // 移除的正是当前生效项：清 base_override 回内置（诚实行为——生效地址
     // 不该指向一个已从地址簿删除的值；内置候选不受影响，R3 语义保持）。
-    if (normalizeServeConnectBase(removed) === normActive) onPickCustom("");
+    if (normalizeServeConnectBase(removed, preferHttps) === normActive) onPickCustom("");
   };
 
   const pickBuiltin = (idx: number) => {
@@ -257,8 +287,8 @@ export function ServeAddressPicker({ builtinHosts, activeBuiltinIdx, activeCusto
                 key={`custom-${b}`}
                 type="button"
                 role="option"
-                aria-selected={normalizeServeConnectBase(b) === normActive}
-                className={`serve-addr-menu__item${normalizeServeConnectBase(b) === normActive ? " serve-addr-menu__item--active" : ""}`}
+                aria-selected={normalizeServeConnectBase(b, preferHttps) === normActive}
+                className={`serve-addr-menu__item${normalizeServeConnectBase(b, preferHttps) === normActive ? " serve-addr-menu__item--active" : ""}`}
                 data-testid="serve-addr-option-custom"
                 onClick={() => pickCustom(b)}
               >
@@ -298,7 +328,7 @@ export function ServeAddressPicker({ builtinHosts, activeBuiltinIdx, activeCusto
                   </div>
                 ) : (
                   <div key={`row-${b}`} className="serve-addr-manage__row" data-testid="serve-addr-manage-row">
-                    <span className={`serve-addr-manage__addr${normalizeServeConnectBase(b) === normActive ? " serve-addr-manage__addr--active" : ""}`} title={b}>{b}</span>
+                    <span className={`serve-addr-manage__addr${normalizeServeConnectBase(b, preferHttps) === normActive ? " serve-addr-manage__addr--active" : ""}`} title={b}>{b}</span>
                     <button className="serve-addr-manage__icon" type="button" aria-label={t("localserver.qrAddrEdit")} title={t("localserver.qrAddrEdit")} onClick={() => startEdit(i)}>✎</button>
                     <button className="serve-addr-manage__icon" type="button" aria-label={t("localserver.qrAddrRemove")} title={t("localserver.qrAddrRemove")} onClick={() => removeEntry(i)}>🗑</button>
                   </div>

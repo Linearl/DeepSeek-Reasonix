@@ -6773,6 +6773,8 @@ export const en = {
   "localserver.qrTitle": "Scan to connect (GrandCouncil)",
   "localserver.qrHint": "Phone and desktop must share a LAN or the same Tailscale network; tap \"📷 Scan\" in the GC app connection form to fill in the address and auth automatically - no need to type the token.",
   "localserver.qrCopyLink": "Copy link",
+  "localserver.qrHttpsHint": "New entries are normalized with an https:// prefix (for https reverse proxies / Cloudflare tunnels); keep it off for direct local (bare-IP) connections.",
+  "localserver.qrHttpsToggle": "Enable https",
   "localserver.qrHostPick": "Pick the network address to encode in the QR",
   "localserver.qrAddrManage": "Manage custom addresses",
   "localserver.qrAddrGroupBuiltin": "Built-in addresses (emulator / LAN)",
