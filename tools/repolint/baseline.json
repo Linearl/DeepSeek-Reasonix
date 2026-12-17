@@ -5,8 +5,8 @@
     "complexity": 2772,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22136,
-    "file-size": 189453,
+    "essay": 22173,
+    "file-size": 189551,
     "function-size": 19588,
     "layering": 2,
     "marker": 0,
@@ -6494,8 +6494,8 @@
       "essay": 4
     },
     "internal/servepool/gateway.go": {
-      "essay": 57,
-      "file-size": 212,
+      "essay": 65,
+      "file-size": 266,
       "narrative": 1
     },
     "internal/servepool/gateway_accesslog_tl2219_test.go": {
@@ -6553,8 +6553,8 @@
       "banner": 2
     },
     "internal/servepool/servepool.go": {
-      "essay": 63,
-      "file-size": 238,
+      "essay": 66,
+      "file-size": 282,
       "function-size": 74
     },
     "internal/servepool/slug_test.go": {
@@ -6564,7 +6564,10 @@
       "essay": 19
     },
     "internal/servepool/spawn_timeout_1049_test.go": {
-      "essay": 7
+      "essay": 8
+    },
+    "internal/servepool/tl2300_deadserve_retry_test.go": {
+      "essay": 25
     },
     "internal/session/history_index.go": {
       "essay": 4,
