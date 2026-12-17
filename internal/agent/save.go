@@ -281,6 +281,10 @@ func (s *Session) SaveRewriteCompact(path string) error {
 // Rewrite-then-SaveRewriteCompact pair, so callers' failure handling is
 // unchanged.
 func (s *Session) RewriteAndSaveCompact(path string, reason string, fold func(complete []provider.Message) []provider.Message) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	if strings.TrimSpace(path) == "" {
 		return fmt.Errorf("empty session path")
 	}
@@ -324,6 +328,10 @@ func (s *Session) save(path string, mode sessionSaveMode) error {
 }
 
 func (s *Session) withSessionSaveLocks(path string, fn func() error) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	if strings.TrimSpace(path) == "" {
 		return fmt.Errorf("empty session path")
 	}
@@ -419,6 +427,10 @@ func lockSessionSavePathWithin(path string, budget time.Duration, holder string)
 // and the file untouched; once the attempt commits (path mutex held), a
 // failure surfaces as attempted=true plus the error, like the blocking form.
 func (s *Session) tryWithSessionSaveLocks(path string, fn func() error) (attempted bool, err error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return false, fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	if strings.TrimSpace(path) == "" {
 		return false, fmt.Errorf("empty session path")
 	}

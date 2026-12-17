@@ -346,6 +346,10 @@ func IsVisibleSession(sessionPath string) bool {
 // ListCleanupPending returns delayed-cleanup markers left in dir. A missing
 // directory is not an error.
 func ListCleanupPending(dir string) ([]CleanupPendingInfo, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return nil, fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
 		return nil, nil
@@ -425,6 +429,10 @@ func ReconcileCleanupPending(dir string, cleanup func(CleanupPendingInfo) error)
 // older runtimes. It never removes .jsonl transcripts; recovered conversations
 // may contain useful user history even when their names are ugly.
 func ReconcileSessionSidecars(dir string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
 		return nil
@@ -515,6 +523,13 @@ func removeStaleSessionLeaseLockSidecar(basePath, _ string) error {
 // The info file itself is never held open by anyone, so a plain remove under
 // the lock is safe on every platform.
 func removeStaleSessionLeaseInfoSidecar(basePath, sidecarPath string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(basePath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", basePath)
+	}
+	if strings.Contains(sidecarPath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", sidecarPath)
+	}
 	basePath = canonicalSessionSavePath(basePath)
 	if sessionLeaseHeldLocally(basePath) {
 		return nil
@@ -572,6 +587,10 @@ func sessionLeaseSidecarFits(basePath string) bool {
 // are named; branch meta moves along with its ID rewritten, and sessions
 // pointing at the old ID are re-parented so lineage survives the rename.
 func reconcileOverlongSessionFilenames(dir string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -617,6 +636,10 @@ func reconcileOverlongSessionFilenames(dir string) error {
 // migrates the sidecars that carry user state. It returns the new branch ID,
 // or "" when the session was skipped because a runtime may still own it.
 func renameOverlongSession(oldPath string) (string, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(oldPath, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", oldPath)
+	}
 	oldID := BranchID(oldPath)
 	newID := recoveryParentStem(oldID)
 	if newID == oldID {
@@ -702,6 +725,13 @@ func renameOverlongSession(oldPath string) (string, error) {
 // and the checkpoint/job directories. Lock and lease files are disposable and
 // are removed by the caller instead.
 func migrateSessionSidecars(oldPath, newPath, newID string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(oldPath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", oldPath)
+	}
+	if strings.Contains(newPath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", newPath)
+	}
 	errs := []error{migratePinnedContextSidecar(oldPath, newPath, newID)}
 	if len(filepath.Base(oldPath))+len(".meta") <= nameMaxBytes {
 		if meta, ok, err := LoadBranchMeta(oldPath); err != nil {
@@ -745,6 +775,10 @@ func migrateSessionSidecars(oldPath, newPath, newID string) error {
 // reparentSessionBranches rewrites ParentID references from renamed branch IDs
 // to their bounded replacements so the branch tree stays connected.
 func reparentSessionBranches(dir string, renamed map[string]string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err

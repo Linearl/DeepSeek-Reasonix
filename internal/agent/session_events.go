@@ -1032,6 +1032,10 @@ func decodeSessionEventMessages(
 // index's LogSize doubles as a cheap intact check so the common case never
 // re-reads the log.
 func repairSessionEventLogTail(sessionPath string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+	}
 	path := store.SessionEventLog(sessionPath)
 	if path == "" {
 		return nil
@@ -1104,6 +1108,13 @@ func repairSessionEventLogTail(sessionPath string) error {
 // forensic artifact for recovery, never replayed by the loader, and is removed
 // with the session's other sidecars on delete.
 func preserveDamagedEventLogTail(sessionPath, logPath string, from, to int64) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+	}
+	if strings.Contains(logPath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", logPath)
+	}
 	if to <= from {
 		return nil
 	}
@@ -1137,6 +1148,10 @@ func preserveDamagedEventLogTail(sessionPath, logPath string, from, to int64) er
 }
 
 func appendSessionEvent(sessionPath string, rec sessionEventRecord, sync bool) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+	}
 	path := store.SessionEventLog(sessionPath)
 	if path == "" {
 		return fmt.Errorf("empty session event log path")
@@ -1341,6 +1356,10 @@ func writeSessionEventIndex(path string, msgs []provider.Message, digest [sha256
 }
 
 func writeSessionEventIndexContext(ctx context.Context, path string, msgs []provider.Message, digest [sha256.Size]byte, revision int64) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	indexPath := store.SessionEventIndex(path)
 	if indexPath == "" {
 		return nil

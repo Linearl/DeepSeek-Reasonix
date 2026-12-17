@@ -283,6 +283,10 @@ func tryLockSessionMetaPath(path string) (func(), bool, error) {
 }
 
 func sessionMetaLockTarget(path string) (string, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	if strings.TrimSpace(path) == "" {
 		return "", fmt.Errorf("empty session path")
 	}

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"os"
+	"strings"
 	"time"
 
 	"reasonix/internal/provider"
@@ -30,6 +31,10 @@ type SessionHeadIndex struct {
 
 // Current reports whether the index still describes the log on disk.
 func (idx *SessionHeadIndex) Current(sessionPath string) bool {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return false
+	}
 	if idx == nil {
 		return false
 	}

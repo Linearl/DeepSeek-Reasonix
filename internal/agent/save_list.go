@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -77,6 +78,10 @@ type sessionOrderMetaEntry struct {
 // (20261214 exported for serve/sessions_http.go — topic-group resolution for the
 // /sessions response.)
 func LoadBranchMetaCached(sessionPath string) (BranchMeta, bool, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return BranchMeta{}, false, fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+	}
 	metaPath := BranchMetaPath(sessionPath)
 	if metaPath == "" {
 		return BranchMeta{}, false, nil
@@ -112,6 +117,10 @@ func ListSessionOrder(dir string) ([]SessionOrderInfo, error) {
 // reuse its wave-local transcript snapshot when validating explicit choices.
 // Other callers keep the ordinary ListSessionOrder behavior above.
 func ListSessionOrderWithRecoveryPreferenceResolver(dir string, resolve RecoveryPreferenceResolver) ([]SessionOrderInfo, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return nil, fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	if resolve == nil {
 		resolve = RecoveryPreferenceCurrent
 	}

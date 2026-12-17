@@ -666,6 +666,10 @@ var statusStreamSpanReader = func(f *os.File) io.Reader { return f }
 // rescan), filters by the subscription target and the whitelist, and advances
 // the cursor so the same event cannot fire twice.
 func consumeStatusStream(path string, sub Subscription, cur *subscribeCursor, want map[string]bool) (kinds, details []string) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return nil, nil
+	}
 	if path == "" {
 		return nil, nil
 	}

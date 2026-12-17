@@ -52,9 +52,9 @@ type SubagentMeta struct {
 	// outcome itself is the load-bearing part. Consumers outside this package
 	// read it as a display fallback; read_subagent_result always re-extracts
 	// from the transcript and does not depend on this field.
-	PartialSummary string         `json:"partialSummary,omitempty"`
-	Kind           string         `json:"kind"` // task | skill
-	Name           string         `json:"name"`
+	PartialSummary string `json:"partialSummary,omitempty"`
+	Kind           string `json:"kind"` // task | skill
+	Name           string `json:"name"`
 	// Description is the human-readable dispatch line (task 工具的 description
 	// 入参, tl1209). Display-only: panels prefer it over Name so same-profile
 	// runs are distinguishable. Deliberately NOT part of the continuation
@@ -353,6 +353,10 @@ func (s *SubagentStore) WithParentSessionProbe(fn func(sessionPath string) bool)
 // ListSubagentsByParent returns persisted sub-agent artifacts whose metadata
 // declares the given parent session owner.
 func ListSubagentsByParent(sessionDir, parentSession string) ([]SubagentArtifact, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionDir, "..") {
+		return nil, fmt.Errorf("invalid path %q: traversal not allowed", sessionDir)
+	}
 	parentSession = strings.TrimSpace(parentSession)
 	if strings.TrimSpace(sessionDir) == "" || parentSession == "" {
 		return nil, nil
@@ -472,6 +476,13 @@ func DeleteSubagentArtifact(sessionDir, parentSession, ref string) error {
 // so no earlier build's artifacts survive the delete; files that are already
 // gone are not an error.
 func removeSubagentArtifactFiles(artifact SubagentArtifact) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(artifact.SessionPath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", artifact.SessionPath)
+	}
+	if strings.Contains(artifact.MetaPath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", artifact.MetaPath)
+	}
 	paths := []string{artifact.SessionPath, artifact.MetaPath}
 	paths = append(paths, store.SessionSidecarFiles(artifact.SessionPath)...)
 	for _, path := range paths {
@@ -498,6 +509,10 @@ func removeSubagentArtifactFiles(artifact SubagentArtifact) error {
 // another process therefore keeps its children untouched, while crash leftovers
 // remain repairable before this process accepts new background work.
 func (s *SubagentStore) CleanupStaleRunning() (int, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(s.dir, "..") {
+		return 0, fmt.Errorf("invalid path %q: traversal not allowed", s.dir)
+	}
 	if s == nil {
 		return 0, nil
 	}
@@ -1123,6 +1138,10 @@ func (s *SubagentStore) validateMeta(meta SubagentMeta, spec SubagentSpec) error
 // may have died between the last meta save and the terminal write, leaving the
 // transcript newer than the in-file timestamp.
 func (s *SubagentStore) staleRunningRecoverable(meta SubagentMeta) bool {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(s.dir, "..") {
+		return false
+	}
 	if s == nil {
 		return false
 	}
@@ -1287,6 +1306,10 @@ func (s *SubagentStore) sessionPath(ref string) string { return filepath.Join(s.
 func (s *SubagentStore) metaPath(ref string) string    { return filepath.Join(s.dir, ref+".meta.json") }
 
 func (s *SubagentStore) saveMeta(meta SubagentMeta) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(s.dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", s.dir)
+	}
 	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		return err
 	}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 
 	"reasonix/internal/store"
 )
@@ -35,6 +36,10 @@ import (
 // 对齐恰恰是必须回拨的唯一场景。这里在 meta 锁内做同形态的原子写（tmp+
 // rename、0600），锁保证没有并发账本写者可被回拨伤害。
 func ReconcileBranchMetaIdentity(sessionPath string) (bool, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return false, fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+	}
 	unlock, err := LockSessionMetaPath(sessionPath)
 	if err != nil {
 		return false, err

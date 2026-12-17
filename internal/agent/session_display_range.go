@@ -85,6 +85,10 @@ func validateSessionPreviewDisplayIndex(path string, index *SessionDisplayIndex)
 // index. Callers must separately compare the index revision and digest with
 // the authoritative content ledger before trusting it.
 func LoadSessionDisplayMessageRange(path string, start, end int) ([]provider.Message, *SessionDisplayIndex, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return nil, nil, fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	index, err := LoadSessionDisplayIndex(store.SessionDisplayIndex(path))
 	if err != nil {
 		return nil, nil, err

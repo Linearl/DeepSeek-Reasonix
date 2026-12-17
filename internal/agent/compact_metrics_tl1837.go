@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"encoding/json"
 	"errors"
 	"io"
@@ -193,6 +194,10 @@ func (a *Agent) recordCompactMetrics(rec CompactMetricsRecord) {
 // appendCompactMetricsRecord appends one JSON line and enforces the size cap
 // (rolling tail). A failed append aborts before touching existing content.
 func appendCompactMetricsRecord(path string, rec CompactMetricsRecord) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	blob, err := json.Marshal(rec)
 	if err != nil {
 		return err
@@ -218,6 +223,10 @@ func appendCompactMetricsRecord(path string, rec CompactMetricsRecord) error {
 // (fat records shrink the line count; the byte bound always holds). Upper
 // bound overall = compactMetricsMaxFileBytes + one appended line.
 func truncateCompactMetricsTail(path string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	st, err := os.Stat(path)
 	if err != nil {
 		if os.IsNotExist(err) {

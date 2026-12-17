@@ -377,6 +377,10 @@ func BackupSessionFiles(path string) (string, error) {
 // the backup directory. The backup dir itself is excluded by construction
 // (it is a directory, and its name carries the suffix).
 func backupSessionFiles(path string) (string, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	stem := sessionFileStem(path)
 	if stem == "" {
 		return "", fmt.Errorf("no stem for %s", path)
@@ -771,6 +775,10 @@ func foldProjectionTail(msgs []provider.Message, budgetTokens int) ([]provider.M
 // failed log write must never fail the repair itself — the log is the
 // audit trail, not the fix.
 func writeRepairLogRecord(path string, rec RepairRecord) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return
+	}
 	logPath := sessionSiblingPath(path, selfHealRepairLogSuffix)
 	if logPath == "" {
 		return
@@ -813,6 +821,10 @@ func WriteSelfHealRepairRecord(path, backupDir string, actions []string, before 
 // first. A missing log is an empty list, not an error — healthy sessions
 // never grew one.
 func ListSessionRepairRecordsFor(path string) ([]RepairRecord, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return nil, fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	logPath := sessionSiblingPath(strings.TrimSpace(path), selfHealRepairLogSuffix)
 	if logPath == "" {
 		return nil, nil
@@ -924,6 +936,13 @@ func sessionFileStem(path string) string {
 }
 
 func copyFile(src, dst string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(src, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", src)
+	}
+	if strings.Contains(dst, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dst)
+	}
 	in, err := os.Open(src)
 	if err != nil {
 		return err

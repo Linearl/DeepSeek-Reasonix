@@ -82,6 +82,10 @@ func sessionInfoFromOrder(session SessionOrderInfo, preview string, turns int, c
 }
 
 func sessionArtifactsHaveContent(path string) bool {
+	// tl2296 path-injection barrier: has-content = keep (conservative).
+	if strings.Contains(path, "..") {
+		return true
+	}
 	if info, err := os.Stat(path); err == nil && !info.IsDir() && info.Size() > 0 {
 		return true
 	}

@@ -386,6 +386,13 @@ type GraftExternalPrefixReport struct {
 // graftPrefixOntoLines 本就把 system 行留在主线头部（插入点在其后），裁剪
 // 与接回执行核的既有假设一致。
 func GraftSessionExternalPrefix(mainPath, externalTranscript string) (GraftExternalPrefixReport, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(mainPath, "..") {
+		return GraftExternalPrefixReport{}, fmt.Errorf("invalid path %q: traversal not allowed", mainPath)
+	}
+	if strings.Contains(externalTranscript, "..") {
+		return GraftExternalPrefixReport{}, fmt.Errorf("invalid path %q: traversal not allowed", externalTranscript)
+	}
 	report := GraftExternalPrefixReport{ForkIndex: -1}
 	plan := planGraftSessionExternalPrefix(mainPath, externalTranscript)
 	if plan.Status == ExternalPrefixGraftBlocked {

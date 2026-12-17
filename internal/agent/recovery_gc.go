@@ -149,6 +149,10 @@ var contentSnapshotCache = struct {
 const contentSnapshotCacheLimit = 12
 
 func contentSnapshotCacheKey(path string) string {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return path + "|?"
+	}
 	// Task 195 (the same self-destruct pattern 187 fixed for v4 reads): a
 	// size:mtime key changes on every append-only write, so the memoization
 	// never survived a single save and every recovery-coverage check reloaded
@@ -261,6 +265,10 @@ const contentSnapshotRefusalLimit = 512
 var contentSnapshotLoadHook func(path string)
 
 func contentSnapshotFileStamp(path string) string {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return "-"
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		return "-"
@@ -927,6 +935,10 @@ func reconcileRecoveryTrashPending(item CleanupPendingInfo) (bool, error) {
 // item: it has neither a session-shaped directory name nor .trash-meta.json.
 // Once complete, the whole directory is renamed into place atomically.
 func reconcileRecoveryTrashStages(dir string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
 		return nil
@@ -960,6 +972,13 @@ func reconcileRecoveryTrashStages(dir string) error {
 }
 
 func reconcileRecoveryTrashStage(dir, itemDir string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
+	if strings.Contains(itemDir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", itemDir)
+	}
 	pending, err := readRecoveryTrashPending(itemDir)
 	if err != nil {
 		return err
@@ -1020,6 +1039,10 @@ func reconcileRecoveryTrashStage(dir, itemDir string) error {
 }
 
 func regularRecoveryTrashPath(path string) (bool, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return false, fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	info, err := os.Lstat(path)
 	if os.IsNotExist(err) {
 		return false, nil
@@ -1034,6 +1057,10 @@ func regularRecoveryTrashPath(path string) (bool, error) {
 }
 
 func removeEmptyRecoveryTrashStage(itemDir string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(itemDir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", itemDir)
+	}
 	entries, err := os.ReadDir(itemDir)
 	if err != nil {
 		return err
@@ -1045,6 +1072,10 @@ func removeEmptyRecoveryTrashStage(itemDir string) error {
 }
 
 func reserveRecoveryTrashStage(dir string) (string, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	root := filepath.Join(dir, recoveryTrashDir)
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return "", err
@@ -1114,6 +1145,13 @@ func LogTrashMoveCounts(msg, dir, key string, report *TrashMoveReport) {
 }
 
 func publishRecoveryTrashStage(dir, key, stageDir string) (string, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
+	if strings.Contains(stageDir, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", stageDir)
+	}
 	root := filepath.Join(dir, recoveryTrashDir)
 	stem := strings.TrimSuffix(key, filepath.Ext(key))
 	stamp := time.Now().UTC().UnixMilli()
@@ -1153,6 +1191,10 @@ func writeRecoveryTrashPending(itemDir, key string) error {
 }
 
 func readRecoveryTrashPending(itemDir string) (recoveryTrashPendingMeta, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(itemDir, "..") {
+		return recoveryTrashPendingMeta{}, fmt.Errorf("invalid path %q: traversal not allowed", itemDir)
+	}
 	b, err := os.ReadFile(filepath.Join(itemDir, recoveryTrashPendingFile))
 	if err != nil {
 		return recoveryTrashPendingMeta{}, err
@@ -1165,6 +1207,10 @@ func readRecoveryTrashPending(itemDir string) (recoveryTrashPendingMeta, error) 
 }
 
 func clearRecoveryTrashPending(itemDir string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(itemDir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", itemDir)
+	}
 	err := os.Remove(filepath.Join(itemDir, recoveryTrashPendingFile))
 	if os.IsNotExist(err) {
 		return nil
@@ -1199,6 +1245,16 @@ func reserveRecoveryTrashItemDir(dir, key string) (string, string, error) {
 }
 
 func finishRecoveryTrashMove(dir, path, key, itemDir string, guard *SessionRemovalGuard) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
+	if strings.Contains(itemDir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", itemDir)
+	}
 	if err := os.MkdirAll(itemDir, 0o755); err != nil {
 		return err
 	}
@@ -1291,6 +1347,13 @@ type TrashMoveReport = recoveryTrashMoveReport
 // should not happen for paths the inventory derives) falls back to its full
 // base name.
 func MoveTrashArtifactTo(src, dst, stem string, report *TrashMoveReport) (bool, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(src, "..") {
+		return false, fmt.Errorf("invalid path %q: traversal not allowed", src)
+	}
+	if strings.Contains(dst, "..") {
+		return false, fmt.Errorf("invalid path %q: traversal not allowed", dst)
+	}
 	info, err := os.Lstat(src)
 	if os.IsNotExist(err) {
 		return false, nil
@@ -1369,6 +1432,13 @@ func sweepRecoveryTrashStragglers(dir, stem string, excluded map[string]bool, it
 // with "-recovery-<hash>" or nothing, never with a dot, so another transcript
 // (or its sidecars) never matches this prefix.
 func SweepTrashStragglers(dir, stem string, excluded map[string]bool, itemDir string, seen map[string]bool, report *TrashMoveReport) (int, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return 0, fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
+	if strings.Contains(itemDir, "..") {
+		return 0, fmt.Errorf("invalid path %q: traversal not allowed", itemDir)
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -1425,6 +1495,10 @@ func prepareRecoveryTrashEntry(path, key, itemDir string) error {
 }
 
 func writeRecoveryTrashMeta(itemDir, key string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(itemDir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", itemDir)
+	}
 	meta := recoveryTrashMeta{Key: key, DeletedAt: time.Now().UnixMilli()}
 	b, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
@@ -1437,6 +1511,10 @@ func writeRecoveryTrashMeta(itemDir, key string) error {
 }
 
 func writeRecoveryTrashMetaExisting(itemDir, key string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(itemDir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", itemDir)
+	}
 	meta := recoveryTrashMeta{Key: key, DeletedAt: time.Now().UnixMilli()}
 	b, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
@@ -1479,6 +1557,13 @@ func moveRecoverySubagentArtifacts(dir, path, itemDir string, report *recoveryTr
 }
 
 func moveRecoveryTrashPath(src, dst string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(src, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", src)
+	}
+	if strings.Contains(dst, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dst)
+	}
 	if strings.TrimSpace(src) == "" {
 		return nil
 	}

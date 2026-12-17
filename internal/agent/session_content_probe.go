@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"bufio"
 	"bytes"
 	"encoding/json"
@@ -153,6 +154,10 @@ type probeEventRecord struct {
 // prefix). Budget and cap refusals read as no-content, matching the desktop
 // callers' treatment of a failed load.
 func probeEventLogHasConversationContent(logPath string, limits sessionReplayLimits) (bool, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(logPath, "..") {
+		return false, fmt.Errorf("invalid path %q: traversal not allowed", logPath)
+	}
 	f, err := os.Open(logPath)
 	if err != nil {
 		return false, err
@@ -215,6 +220,10 @@ func probeEventLogHasConversationContent(logPath string, limits sessionReplayLim
 // probeJSONLHasConversationContent scans a legacy .jsonl checkpoint one message
 // per line, roles only — the bounded shadow of loadSessionMessagesFromJSONL.
 func probeJSONLHasConversationContent(sessionPath string) (bool, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return false, fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+	}
 	f, err := os.Open(sessionPath)
 	if err != nil {
 		return false, err

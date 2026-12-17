@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"reasonix/internal/provider"
@@ -28,6 +29,10 @@ func (s *Session) writeRecoveryBranchAtPath(
 	recoveryDepth int,
 	shutdown bool,
 ) (RecoveryBranchInfo, bool, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return RecoveryBranchInfo{}, false, fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	// 946: the in-process wait is bounded like every other save-path lock
 	// acquisition; the ErrSessionFileLockHeld wrap keeps the caller's
 	// degrade-one-more-lane machinery engaged.
@@ -175,6 +180,10 @@ func copyValidContextProjection(originalPath, targetPath string, msgs []provider
 // healEmptyCheckpointFromWAL rebuilds a missing or 0-byte checkpoint from its
 // own valid event log. Healthy checkpoints return before probing the WAL.
 func healEmptyCheckpointFromWAL(path string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	info, statErr := os.Stat(path)
 	needHeal := statErr != nil && os.IsNotExist(statErr)
 	if statErr == nil {

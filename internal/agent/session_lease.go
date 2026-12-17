@@ -415,6 +415,10 @@ func SessionLeaseHeldByOtherRuntime(path string) bool {
 // and reported as not cleared. No record at all also reports false: there is
 // nothing to clear.
 func ClearStaleSessionLeaseInfo(path string) (bool, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return false, fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	path = canonicalSessionSavePath(path)
 	if strings.TrimSpace(path) == "" {
 		return false, fmt.Errorf("empty session path")
@@ -485,6 +489,10 @@ func ClearStaleSessionLeaseInfo(path string) (bool, error) {
 // with no registered object to release) returns cleared=0 and the caller
 // keeps its normal refusal path.
 func SweepOrphanInProcessSessionLease(path string) (cleared int, err error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return 0, fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	path = canonicalSessionSavePath(path)
 	if strings.TrimSpace(path) == "" {
 		return 0, fmt.Errorf("empty session path")

@@ -1,11 +1,13 @@
 package agent
 
 import (
+	"fmt"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 	"time"
 
 	"reasonix/internal/store"
@@ -134,6 +136,10 @@ func (s *Session) flushRewriteAttribution() {
 // write aborts the whole batch (the caller re-queues it) so the sidecar never
 // holds a partial ordering ambiguity.
 func appendRewriteAttributionRecords(logPath string, recs []RewriteAttributionRecord) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(logPath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", logPath)
+	}
 	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err

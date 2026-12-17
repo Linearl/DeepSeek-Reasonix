@@ -129,6 +129,10 @@ func (t getSessionInfoTool) Execute(_ context.Context, args json.RawMessage) (st
 // visibility; task 285 group + lineage) evaluate at call time: a nil probe
 // leaves its field absent, never guessed.
 func (t getSessionInfoTool) sessionInfo(id sessioncollab.Identity) map[string]any {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(id.SessionPath, "..") {
+		return map[string]any{}
+	}
 	meta, _, metaErr := LoadBranchMeta(id.SessionPath)
 	updatedAt := id.UpdatedAt
 	if id.TopicID == "" {
@@ -200,6 +204,13 @@ func (t getSessionInfoTool) sessionInfo(id sessioncollab.Identity) map[string]an
 // into `exists` so a caller sees which companions are actually present instead
 // of probing one by one or sweeping the whole projects tree.
 func sessionFilePaths(sessionPath, workspace string) map[string]any {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return nil
+	}
+	if strings.Contains(workspace, "..") {
+		return nil
+	}
 	dir := filepath.Dir(sessionPath)
 	paths := map[string]any{
 		"main":         sessionPath,

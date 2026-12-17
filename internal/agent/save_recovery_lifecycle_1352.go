@@ -130,6 +130,10 @@ func RecoveryTopicRootID(path string) string {
 // restarts — the 20261031 storm accumulated six copies across writer lanes,
 // which an in-process counter would never have seen.
 func RecoveryForkCountForTopic(path string) int {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return 0
+	}
 	root := RecoveryTopicRootID(path)
 	dir := filepath.Dir(path)
 	entries, err := os.ReadDir(dir)

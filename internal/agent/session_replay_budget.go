@@ -2,6 +2,7 @@ package agent
 
 import (
 	"os"
+	"strings"
 )
 
 // SessionReplayBudget reports how close a session event log is to the replay
@@ -18,6 +19,10 @@ type SessionReplayBudget struct {
 // SessionReplayBudgetFor measures one session event log against the adaptive
 // replay allowance (the same limitsForSessionLog the loader uses).
 func SessionReplayBudgetFor(path string) SessionReplayBudget {
+	// tl2296 path-injection barrier: zero budget = tightest limits (conservative).
+	if strings.Contains(path, "..") {
+		return SessionReplayBudget{}
+	}
 	limits := limitsForSessionLog(path, defaultSessionReplayLimits)
 	out := SessionReplayBudget{Path: path, Limit: limits.maxBytes}
 	info, err := os.Stat(path)
