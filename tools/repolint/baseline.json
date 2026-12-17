@@ -5,8 +5,8 @@
     "complexity": 2781,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22202,
-    "file-size": 183811,
+    "essay": 22215,
+    "file-size": 183896,
     "function-size": 19625,
     "layering": 2,
     "marker": 0,
@@ -1737,7 +1737,7 @@
       "essay": 5
     },
     "desktop/servepool_host.go": {
-      "essay": 12,
+      "essay": 16,
       "narrative": 1
     },
     "desktop/servepool_host_test.go": {
@@ -6532,8 +6532,8 @@
       "essay": 4
     },
     "internal/servepool/gateway.go": {
-      "essay": 65,
-      "file-size": 266,
+      "essay": 74,
+      "file-size": 351,
       "narrative": 1
     },
     "internal/servepool/gateway_accesslog_tl2219_test.go": {
