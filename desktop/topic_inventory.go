@@ -180,6 +180,10 @@ func (a *App) reconcileTopicInventory(ctx context.Context) *TopicInventoryReconc
 		if tab.sessionPath == "" {
 			continue
 		}
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(tab.sessionPath, "..") {
+			continue
+		}
 		if _, err := os.Stat(tab.sessionPath); err != nil {
 			result.Mismatches = append(result.Mismatches, TopicInventoryMismatch{
 				Kind: topicInventoryTabWithoutSessionFile, Scope: tab.scope, WorkspaceRoot: tab.root,

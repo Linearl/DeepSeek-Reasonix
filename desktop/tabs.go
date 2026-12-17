@@ -11012,6 +11012,13 @@ func restoreSessionTopicIndex(dir, sessionPath string) (string, error) {
 // sits split across scopes.
 
 func moveEmptyShellSessionToScope(sessionPath, workspaceRoot string) (string, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return sessionPath, fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+	}
+	if strings.Contains(workspaceRoot, "..") {
+		return sessionPath, fmt.Errorf("invalid path %q: traversal not allowed", workspaceRoot)
+	}
 
 	info, err := os.Stat(sessionPath)
 
@@ -13687,6 +13694,10 @@ func loadTabSessionProfile(sessionPath string) tabSessionProfile {
 // ---- topic session index family reverted (tl2010e round3) ----
 
 func topicSessionDirSnapshot(dir string) ([]topicSessionFileSignature, []string, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return nil, nil, fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 
 	entries, err := os.ReadDir(dir)
 

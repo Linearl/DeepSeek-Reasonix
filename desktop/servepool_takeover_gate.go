@@ -136,8 +136,16 @@ func (a *App) servePoolTakeoverGate(req servepool.TakeoverGateRequest) (bool, in
 // session dirs as a fallback (the gateway may front a project whose root it
 // cannot map).
 func (a *App) resolveGatewayTakeoverSessionPath(projectRoot, sessionName string) string {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(projectRoot, "..") {
+		return ""
+	}
 	name := strings.TrimSpace(sessionName)
 	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+		return ""
+	}
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(name, "..") {
 		return ""
 	}
 	dirs := make([]string, 0, 4)
@@ -150,6 +158,10 @@ func (a *App) resolveGatewayTakeoverSessionPath(projectRoot, sessionName string)
 			continue
 		}
 		abs, err := filepath.Abs(filepath.Join(dir, name+".jsonl"))
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(abs, "..") {
+			continue
+		}
 		if err != nil {
 			continue
 		}

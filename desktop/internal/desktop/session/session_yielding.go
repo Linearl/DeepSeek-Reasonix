@@ -24,6 +24,7 @@ import (
 	"log/slog"
 	"os"
 	"reasonix/desktop/internal/desktop/tabcore"
+	"strings"
 	"sync"
 	"time"
 
@@ -222,6 +223,10 @@ func (y *sessionYield) run() {
 // refreshMarker reads the request marker, publishes the accepted state for a
 // plain request, and returns the discovered target writer id ("" when none).
 func (y *sessionYield) refreshMarker(currentTarget string) string {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(y.marker, "..") {
+		return currentTarget
+	}
 	raw, err := os.ReadFile(y.marker)
 	if err != nil {
 		if os.IsNotExist(err) && !y.markerSeen && time.Since(y.startedAt) < sessionYieldMarkerDiscoveryGrace {
@@ -264,6 +269,10 @@ func (y *sessionYield) refreshMarker(currentTarget string) string {
 // markerGone reports a withdrawal: the marker existed (seen) and is now
 // missing without our own completion — the serve poll gave up.
 func (y *sessionYield) markerGone() bool {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(y.marker, "..") {
+		return false
+	}
 	if !y.markerSeen {
 		return false
 	}
@@ -277,6 +286,10 @@ func (y *sessionYield) markerGone() bool {
 // writer when known), publishes the yield-ack, and retires the tab's watcher.
 func (y *sessionYield) complete(target string) {
 	if !unregisterSessionYield(y) {
+		return
+	}
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(y.marker, "..") {
 		return
 	}
 	tab := y.tab

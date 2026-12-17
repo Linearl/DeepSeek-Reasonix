@@ -437,8 +437,6 @@ type historyWindowController interface {
 	SessionPersistedState() (agent.PersistedState, bool)
 }
 
-
-
 // liveControllerBehindLedger reports that the tab controller's in-memory
 // transcript provably lags the on-disk branch-meta ledger — the signature of
 // an external writer (collab line, CLI, another window) appending to the same
@@ -474,10 +472,6 @@ func liveControllerBehindLedger(ctrl control.SessionAPI, sessionPath string) boo
 	// the disk is authoritative.
 	return ps.Revision == ledger.Revision && ps.DigestHex != ledger.DigestHex
 }
-
-
-
-
 
 // newInMemoryHistorySliceSource builds a source by classifying a full
 // in-memory snapshot with the resolver-based visible-turn rule — the same
@@ -528,8 +522,6 @@ func historyDerivedSourceKey(sessionPath string, src *historySliceSource) string
 	}
 	return fmt.Sprintf("%s|%t|%d|%s|%d", agent.CanonicalSessionPath(sessionPath), src.revKnown, src.revision, src.digest, src.total)
 }
-
-
 
 // coldTailHistorySource builds the 任务 836 first-paint tail-window source for
 // a cold read whose display index is missing or stale. Instead of paying the
@@ -625,14 +617,16 @@ func coldTailHistorySource(sessionPath string, identity agent.PersistedState, id
 	return src, sess, true, nil
 }
 
-
-
 // historyIndexTimestampValid is the cheap file-generation guard for
 // cold offset reads. Save/scan publish the index atomically after the transcript
 // is complete. Equal timestamps are ambiguous on coarse filesystems, so cold
 // readers verify the streamed digest before trusting offsets. The migration
 // probe may accept equality because it never reads indexed content.
 func historyIndexTimestampValid(indexPath, sessionPath string, transcriptInfo os.FileInfo, idx *agent.SessionDisplayIndex, verifyEqual bool) bool {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(indexPath, "..") {
+		return false
+	}
 	indexInfo, err := os.Stat(indexPath)
 	if err != nil || indexInfo.IsDir() || idx == nil {
 		return false
@@ -755,6 +749,10 @@ func readSessionMessagesAtOffsets(sessionPath string, entries []agent.DisplayInd
 // event-record log rather than a provider-message transcript: event records
 // carry kind/type and no role.
 func historySessionLooksEventFormat(path string) bool {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return false
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return false
@@ -779,8 +777,6 @@ func historySessionLooksEventFormat(path string) bool {
 	}
 	return probe.Role == "" && (probe.Kind != "" || probe.Type != "")
 }
-
-
 
 func historyWindowContainsTodoWrite(msgs []provider.Message) bool {
 	for _, msg := range msgs {
@@ -1114,8 +1110,6 @@ func historyContentChunkAt(s string, index int) (string, int) {
 	return s[off:historyContentChunkEnd(s, off)], chunks
 }
 
-
-
 // parseHistoryEntryID parses s<id>:r<epoch>:m<msgIndex>:o<sub> and the legacy
 // event-format s<id>:r<epoch>:e<row>:o0 form.
 func parseHistoryEntryID(entryID string) (msgIndex, sub, legacyRow int, ok bool) {
@@ -1143,12 +1137,6 @@ func entryIDSession(entryID string) string {
 	}
 	return strings.TrimPrefix(rest[0], "s")
 }
-
-
-
-
-
-
 
 // historyEntryFieldValue reads one field of a converted row by ref field name.
 func historyEntryFieldValue(m *HistoryMessage, field, toolCallID string) (string, bool) {
@@ -1284,20 +1272,16 @@ func pageHistoryEventRows(src *historySliceSource, rows []HistoryMessage, req Hi
 	return page
 }
 
-
-
-
-
-
-
-
-
 // historySessionIndexOnDiskValid reports whether the on-disk display index
 // loads and describes the current transcript file size. The size guard is the
 // Phase A stale-anchor rule: append-only saves leave the .jsonl anchor behind
 // the canonical transcript, and the reverse (a rewritten anchor with an old
 // index) must not be sliced by stale offsets either.
 func historySessionIndexOnDiskValid(sessionPath string) bool {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return false
+	}
 	indexPath := store.SessionDisplayIndex(sessionPath)
 	idx, err := agent.LoadSessionDisplayIndex(indexPath)
 	if err != nil {

@@ -129,6 +129,10 @@ func (m *TopicStateManager) AutoMetaRaw(workspaceRoot, topicID string) (json.Raw
 
 func (m *TopicStateManager) mutate(workspaceRoot string, mutation func(context.Context, *topicstate.Store) (topicstate.State, error), legacyFallback func() error) error {
 	scope := m.scope(workspaceRoot)
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(scope.path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", scope.path)
+	}
 	scope.mu.Lock()
 	defer scope.mu.Unlock()
 	if scope.root != "" && !tabcore.ExistingDirectory(scope.root) {
@@ -170,6 +174,10 @@ func (m *TopicStateManager) mutate(workspaceRoot string, mutation func(context.C
 }
 
 func (m *TopicStateManager) ensureOpenLocked(scope *topicStateScope) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(scope.path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", scope.path)
+	}
 	if scope.store != nil {
 		return nil
 	}
@@ -606,6 +614,13 @@ func mergeKnownAutoMeta(existing json.RawMessage, value tabcore.TopicAutoTitleMe
 }
 
 func ensureLegacyTopicStateDir(workspaceRoot, path string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(workspaceRoot, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", workspaceRoot)
+	}
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	if root := strings.TrimSpace(workspaceRoot); root != "" && !tabcore.ExistingDirectory(root) {
 		return fmt.Errorf("workspace root %q no longer exists", root)
 	}

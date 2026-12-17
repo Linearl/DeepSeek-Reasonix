@@ -25,8 +25,6 @@ type topicArchiveTrace struct {
 	runtimeCount int
 }
 
-
-
 // tl 1103: the only errors TrashTopicForce can actually clear are the
 // active-work gate and a held session lease (it skips the gate and reclaims
 // self-held leases). Those failures are marked with a stable machine code over
@@ -54,16 +52,6 @@ func markTopicArchiveForceable(err error) error {
 	return err
 }
 
-
-
-
-
-
-
-
-
-
-
 // forceRetireStaleLeaseRecord retires one stale lease record during a force
 // archive and logs the retired holder identity (tl1367 line 1 discipline: a
 // destructive unlock leaves a traceable record). Logged values name the holder
@@ -81,16 +69,6 @@ func forceRetireStaleLeaseRecord(key string, info *agent.SessionLeaseInfo) {
 	}
 }
 
-
-
-
-
-
-
-
-
-
-
 // topicArchiveMetadataDeleteSettleAttempts / Interval bound the in-process
 // settle chain for a topic-archive metadata delete that lost both in-place
 // attempts (tl1429b-2).
@@ -98,10 +76,6 @@ var (
 	topicArchiveMetadataDeleteSettleAttempts = 4
 	topicArchiveMetadataDeleteSettleInterval = 2 * time.Second
 )
-
-
-
-
 
 // retryTopicMetadataDeleteUntilSettled runs delete(topicID) up to attempts
 // times, sleeping interval between tries. It reports whether some attempt
@@ -152,10 +126,6 @@ type topicTrashTarget struct {
 	key         string
 }
 
-
-
-
-
 func topicIndexedInRegistry(scope, workspaceRoot, topicID string) bool {
 	topicID = strings.TrimSpace(topicID)
 	if topicID == "" {
@@ -174,11 +144,20 @@ func topicIndexedInRegistry(scope, workspaceRoot, topicID string) bool {
 	return false
 }
 
-
-
 func unusedTransientBlankSession(dir, path string) bool {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return false
+	}
+	if strings.Contains(path, "..") {
+		return false
+	}
 	resolved, ok := pinnedTabSessionPath(dir, path)
 	if !ok {
+		return false
+	}
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(resolved, "..") {
 		return false
 	}
 	info, err := os.Stat(resolved)
@@ -205,6 +184,10 @@ func unusedTransientBlankSession(dir, path string) bool {
 func transientTopicHasSibling(dirs []string, excludedPath string, target agent.BranchMeta) bool {
 	seen := make(map[string]bool, len(dirs))
 	for _, dir := range dirs {
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(dir, "..") {
+			continue
+		}
 		dir = strings.TrimSpace(dir)
 		key := projectRootKey(dir)
 		if dir == "" || seen[key] {

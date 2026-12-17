@@ -3,6 +3,7 @@ package main
 import (
 	"log/slog"
 	"os"
+	"strings"
 	"time"
 
 	"reasonix/internal/agent"
@@ -59,8 +60,6 @@ type transcriptZstdSweepLoop struct {
 	a *App
 }
 
-
-
 func (l *transcriptZstdSweepLoop) run() {
 	timer := time.NewTimer(transcriptZstdSweepFirstDelay)
 	defer timer.Stop()
@@ -96,6 +95,10 @@ func (l *transcriptZstdSweepLoop) tick(now time.Time) {
 				break
 			}
 			path := info.Path
+			// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+			if strings.Contains(path, "..") {
+				continue
+			}
 			fi, statErr := os.Stat(path)
 			if statErr != nil {
 				continue // 归档态（明文缺失）：已压缩，无活可干

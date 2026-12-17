@@ -76,6 +76,10 @@ type SubagentArtifactView struct {
 // session path yields an empty list, not an error: the panel calls this
 // whenever the active tab has no bound session yet.
 func (a *App) ListSubagentsByParent(sessionPath string) ([]SubagentArtifactView, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return nil, fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+	}
 	sessionPath = strings.TrimSpace(sessionPath)
 	if sessionPath == "" {
 		return []SubagentArtifactView{}, nil
@@ -103,6 +107,10 @@ func (a *App) ListSubagentsByParent(sessionPath string) ([]SubagentArtifactView,
 	// cost is one failed ReadDir at most.
 	mailHub := &subagentmailbox.Hub{Dir: filepath.Join(dir, "subagents")}
 	for _, artifact := range artifacts {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(artifact.SessionPath, "..") {
+		continue
+	}
 		_, statErr := os.Stat(artifact.SessionPath)
 		out = append(out, SubagentArtifactView{
 			Ref:              artifact.Ref,
@@ -132,6 +140,10 @@ func (a *App) ListSubagentsByParent(sessionPath string) ([]SubagentArtifactView,
 // the parent's own artifact list — membership is proven before any path is
 // built, so a traversal-shaped ref can only fail with "not found".
 func (a *App) ReadSubagentSession(sessionPath, ref string) ([]HistoryMessage, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return nil, fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+	}
 	sessionPath = strings.TrimSpace(sessionPath)
 	ref = strings.TrimSpace(ref)
 	if sessionPath == "" {
@@ -149,6 +161,10 @@ func (a *App) ReadSubagentSession(sessionPath, ref string) ([]HistoryMessage, er
 		return nil, err
 	}
 	for _, artifact := range artifacts {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(artifact.SessionPath, "..") {
+		continue
+	}
 		if artifact.Ref != ref {
 			continue
 		}

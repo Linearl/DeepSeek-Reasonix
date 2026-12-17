@@ -32,6 +32,10 @@ const (
 )
 
 func InvalidateTopicDirMarkers(dir string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
 		return nil
@@ -75,6 +79,10 @@ func topicDirMarkerDone(dir, marker string) bool {
 const emptySessionDirSignature = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
 func sessionDirMigrationSignature(dir string) (string, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return "", err
@@ -127,6 +135,10 @@ func migrationSignatureArtifact(name string) bool {
 // fields, which move with the rewrite's own metadata, and the old form's
 // per-turn invalidation is exactly the cost task 195 removes.
 func migrationArtifactSignature(path, name string) (string, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	if store.IsSessionEventLogName(name) {
 		if _, err := os.Stat(path); err != nil {
 			return "", err
@@ -198,6 +210,10 @@ func TopicIndexRepairDone(dir string) bool {
 }
 
 func markTopicDirMarkerDone(dir, marker string) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return
+	}
 	dir = strings.TrimSpace(dir)
 	marker = strings.TrimSpace(marker)
 	if dir == "" || marker == "" {

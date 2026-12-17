@@ -129,6 +129,10 @@ func ResumeWithFreshSystemPrompt(ctrl interface {
 // seeding Goal state before Resume. A goal-state sidecar is authoritative;
 // only legacy sessions that predate the sidecar fall back to the tab profile.
 func resumeWithFreshSystemPromptAndGoal(ctrl control.SessionAPI, messages []provider.Message, path, legacyGoal string) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return
+	}
 	if ctrl == nil {
 		return
 	}
@@ -140,6 +144,10 @@ func resumeWithFreshSystemPromptAndGoal(ctrl control.SessionAPI, messages []prov
 }
 
 func ResumeLoadedSessionAndGoal(ctrl control.SessionAPI, session *agent.Session, path, legacyGoal string) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return
+	}
 	if ctrl == nil || session == nil {
 		return
 	}

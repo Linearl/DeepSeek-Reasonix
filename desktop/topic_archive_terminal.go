@@ -13,9 +13,11 @@ package main
 // 不是死局。本进程名下的全部状态才是终局的清场范围。
 
 import (
+	"strings"
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -113,6 +115,16 @@ func terminalFallbackReason(err error) string {
 // vanished transcript takes the direct pass: nothing to move, no bucket (an
 // empty trash bucket is tl1363 zombie-entry debris), just residue teardown.
 func trashSessionArtifactsTerminal(dir, sessionPath, key string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
+	if strings.Contains(sessionPath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+	}
+	if strings.Contains(key, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", key)
+	}
 	defer invalidateTopicSessionIndexForPath(sessionPath)
 	if sessionTrashTargetFileMissing(sessionPath) {
 		slog.Warn("desktop: terminal archive tearing a missing-file target's residue",
@@ -123,6 +135,10 @@ func trashSessionArtifactsTerminal(dir, sessionPath, key string) error {
 	itemDir, err := reserveUniqueSessionTrashItemDir(dir, key)
 	if err != nil {
 		return err
+	}
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(itemDir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", itemDir)
 	}
 	if err := invalidateTopicDirMarkers(dir); err != nil {
 		return err
@@ -160,8 +176,19 @@ func trashSessionArtifactsTerminal(dir, sessionPath, key string) error {
 // process exits (Windows deletes only under FILE_SHARE_DELETE handles); the
 // slog line is the attribution trail (what was cleared, what was blocked).
 func removeSessionOwnedResidue(sessionPath, key string) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return
+	}
+	if strings.Contains(key, "..") {
+		return
+	}
 	removed, blocked := 0, 0
 	tear := func(path string, kind string) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return
+	}
 		if path == "" {
 			return
 		}

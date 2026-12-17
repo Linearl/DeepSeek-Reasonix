@@ -147,6 +147,10 @@ func tabSwapSessionLease(t *tabcore.WorkspaceTab, lease *agent.SessionLease) *ag
 // tab never cancels the turn here — only a forced request does (T3).
 
 func tabStartTakeoverRequestWatcher(t *tabcore.WorkspaceTab, path string) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return
+	}
 
 	if t == nil || t.TakeoverWatchStopCh != nil {
 
@@ -161,6 +165,10 @@ func tabStartTakeoverRequestWatcher(t *tabcore.WorkspaceTab, path string) {
 	go func() {
 
 		marker := path[:len(path)-len(".jsonl")] + ".takeover-request"
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(marker, "..") {
+			return
+		}
 
 		slog.Info("desktop: takeover watcher started", "path", path, "marker", marker)
 

@@ -14,6 +14,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"reasonix/internal/agent"
@@ -202,25 +203,11 @@ func workflowRunsWire() []workflowRunWire {
 // 逐事件推送会把面板打爆；窗口内的信号合并为一次快照推送。
 const workflowRunsCoalesce = 250 * time.Millisecond
 
-
-
-
-
-
-
-
-
-
-
 // workflowResumeWire 是续跑请求的回执（面板凭 runId 继续选中该运行）。
 type workflowResumeWire struct {
 	RunID string `json:"runId"`
 	State string `json:"state"`
 }
-
-
-
-
 
 // readWorkflowNodeSubagentMessages 是查看桥的可测内核（svc 与目录表注入）。
 // 归属证明两道闸：① service 登记表（ref 只能来自引擎派发登记）；② 父会话
@@ -239,6 +226,10 @@ func readWorkflowNodeSubagentMessages(svc *workflow.Service, runID, nodeID strin
 	}
 	var notFound error
 	for _, dir := range sessionDirs {
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(dir, "..") {
+			continue
+		}
 		// parentSession 已是分支号（controller.parentSessionID = BranchID(会话
 		// 路径)，与 meta.ParentSession 同一身份），直接作归属键——subagents
 		// 目录按会话根聚拢，分支号区分归属（与 subagents_app.go 同一身份链）。
@@ -248,6 +239,10 @@ func readWorkflowNodeSubagentMessages(svc *workflow.Service, runID, nodeID strin
 			continue
 		}
 		for _, artifact := range artifacts {
+			// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+			if strings.Contains(artifact.SessionPath, "..") {
+				continue
+			}
 			if artifact.Ref != ref {
 				continue
 			}

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -102,8 +103,16 @@ type promptHistoryLoadedFile struct {
 // recency rule as agent.SessionContentModTime, kept here with the size so a
 // same-timestamp append is still detected (tl 1150).
 func promptHistoryStamp(path string) promptHistoryFileStamp {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return promptHistoryFileStamp{path: path, missing: true}
+	}
 	target := path
 	if logPath := store.SessionEventLog(path); logPath != "" {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(logPath, "..") {
+		return promptHistoryFileStamp{path: path, missing: true}
+	}
 		if info, err := os.Stat(logPath); err == nil && !info.IsDir() && info.Size() > 0 {
 			target = logPath
 		}
@@ -150,6 +159,13 @@ func promptHistoryLimit(limit int) int {
 
 
 func newPromptHistoryTape(dir, currentPath string) (*promptHistoryTape, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return nil, fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
+	if strings.Contains(currentPath, "..") {
+		return nil, fmt.Errorf("invalid path %q: traversal not allowed", currentPath)
+	}
 	tape := &promptHistoryTape{
 		nonce:       rand.Text(),
 		dir:         dir,
@@ -290,6 +306,10 @@ func (t *promptHistoryTape) entriesForSession(index int) ([]PromptHistoryEntry, 
 		return nil, nil
 	}
 	path := t.sessions[index].path
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return nil, nil
+	}
 	if cached, ok := t.loaded[path]; ok {
 		if cached.stamp == promptHistoryStamp(path) {
 			return cached.entries, nil
@@ -409,7 +429,15 @@ func collectPromptHistoryEntries(path string, info os.FileInfo, resolveUserConte
 }
 
 func collectEventLogUserPrompts(path string, info os.FileInfo, resolveUserContent func(string) string, emit func(PromptHistoryEntry)) (bool, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return false, fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	logPath := store.SessionEventLog(path)
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(logPath, "..") {
+		return false, nil
+	}
 	if logPath == "" {
 		return false, nil
 	}
@@ -452,6 +480,10 @@ func collectEventLogUserPrompts(path string, info os.FileInfo, resolveUserConten
 }
 
 func collectJSONLUserPrompts(path string, info os.FileInfo, resolveUserContent func(string) string, emit func(PromptHistoryEntry)) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return err

@@ -191,6 +191,10 @@ func canonicalRuntimeRoot(root string) string {
 }
 
 func canonicalRuntimeRootErr(root string) (string, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(root, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", root)
+	}
 	root = strings.TrimSpace(root)
 	if root == "" {
 		return "", fmt.Errorf("workspace root is empty")
@@ -200,6 +204,10 @@ func canonicalRuntimeRootErr(root string) (string, error) {
 		return "", err
 	}
 	probe := filepath.Clean(abs)
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(probe, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", probe)
+	}
 	suffix := []string{}
 	var probeInfo os.FileInfo
 	for {

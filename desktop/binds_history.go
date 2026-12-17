@@ -1856,10 +1856,18 @@ func (a *App) consolidateSessionRecoveryCopies(path string, winnerPath string, f
 // session path's own parent (tl1414) so the lookup and the trash gate see the
 // scan face's spelling, not the gate's folded one.
 func (a *App) DeleteConversationWithCopies(mainPath string) (DeleteConversationReport, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(mainPath, "..") {
+		return DeleteConversationReport{}, fmt.Errorf("invalid path %q: traversal not allowed", mainPath)
+	}
 	report := DeleteConversationReport{}
 	_, sessionPath, err := a.sessionDirForPath(mainPath)
 	if err != nil {
 		return report, friendlySessionFileError(err)
+	}
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return report, fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
 	}
 
 	// ① Archive the copies first (see ordering note above). Each copy walks

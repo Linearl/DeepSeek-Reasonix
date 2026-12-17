@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 
 	"reasonix/internal/agent"
@@ -58,6 +59,10 @@ var panelHeadsCache = struct {
 
 // panelHeadsCacheKey 是主转录文件的身份键（events 日志缺失时的退路）。
 func panelHeadsCacheKey(path string) (string, int64, bool) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return path + "|?", 0, false
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		return path + "|?", 0, false
@@ -69,7 +74,15 @@ func panelHeadsCacheKey(path string) (string, int64, bool) {
 // （物化断层形态下它比主转录大得多，事故样本 47 MB vs 25 MB），量主文件
 // 会放行真正贵的那一侧。读不到 events 日志时退回主文件大小。
 func panelHeadsReplaySize(path string) (string, int64, bool) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return panelHeadsCacheKey(path)
+	}
 	if eventLog := store.SessionEventLog(path); eventLog != "" {
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(eventLog, "..") {
+			return panelHeadsCacheKey(path)
+		}
 		if info, err := os.Stat(eventLog); err == nil {
 			return fmt.Sprintf("%s|%d|%d", path, info.Size(), info.ModTime().UnixNano()), info.Size(), true
 		}

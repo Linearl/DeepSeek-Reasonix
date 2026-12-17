@@ -54,6 +54,10 @@ func TopicArchivedInTrashDirs(dirs []string, topicID string) bool {
 }
 
 func topicArchivedInTrashDir(dir, topicID string) bool {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return false
+	}
 	buckets, err := os.ReadDir(filepath.Join(dir, session.SessionTrashDir))
 	if err != nil {
 		return false
