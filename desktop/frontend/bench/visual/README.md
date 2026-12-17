@@ -95,3 +95,13 @@ node node_modules/playwright/cli.js show-report playwright-report-visual
 
 - **做**：暗主题（单）+ 设置页全走查（标签取自构建本身，改名不会静默漏页）+ 主对话面（含 settings 往返后的主面），单视口 1600×1000、单 DPI。
 - **不做**：多主题×亮暗全量；onboarding mock 场景；CI/出包链接线；对比度姊妹门；真机 CDP 截图棘轮（DPI 不确定，真机保留给运行时行为验证）。
+
+## 8. 候需求登记：reduce 态视觉基线（tl2294，2026-12-17，仅登记未实作）
+
+**候选需求**：`prefers-reduced-motion: reduce` 态下的视觉基线——应用内有随系统 reduce 态改变渲染形态的面（动画降级/骨架屏替代等），当前门只覆盖默认态。
+
+**现状边界**：本门现有两层防抖——`toHaveScreenshot` 自带 `animations: "disabled"`（截图时禁 CSS 动画/过渡）+ spec 内 frame forcing——只保证「截图那一刻动画冻结」，**不等于** reduce 态渲染路径被覆盖：`bootToShell` 建的 context 未设 `reducedMotion`，应用侧读 `prefers-reduced-motion` 分支（JS 驱动的降级/替代渲染）仍走默认态。
+
+**实作形态（候选，未做）**：playwright 原生支持 context 级 `reducedMotion: "reduce"`。候选做法二选一——① 加第二个 project（同 spec、不同 snapshot 后缀如 `*-reduced`）；② 环境旋钮 `REASONIX_VISUAL_REDUCED_MOTION=1` 切换 context 选项，基线目录分组。需先盘点应用内真正响应 reduce 态的渲染面再定截图范围，避免整批基线翻倍而覆盖面不变。
+
+**触发条件**：出现「reduce 态渲染回退」类缺陷、或某视觉改动以 reduce 分支为交付物时，再立实作件。登记时不占观察期数据，不算防线缺口。
