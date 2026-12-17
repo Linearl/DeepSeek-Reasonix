@@ -5,8 +5,8 @@
     "complexity": 2768,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22112,
-    "file-size": 189081,
+    "essay": 22129,
+    "file-size": 189099,
     "function-size": 19570,
     "layering": 2,
     "marker": 0,
@@ -235,8 +235,8 @@
     },
     "desktop/binds_turn.go": {
       "complexity": 1,
-      "essay": 42,
-      "file-size": 2187,
+      "essay": 43,
+      "file-size": 2191,
       "function-size": 13
     },
     "desktop/binds_workspace.go": {
@@ -6493,8 +6493,8 @@
       "essay": 4
     },
     "internal/servepool/gateway.go": {
-      "essay": 53,
-      "file-size": 198,
+      "essay": 57,
+      "file-size": 212,
       "narrative": 1
     },
     "internal/servepool/gateway_accesslog_tl2219_test.go": {
@@ -6513,8 +6513,11 @@
     "internal/servepool/gateway_proxy_cache_test.go": {
       "essay": 2
     },
+    "internal/servepool/gateway_reflected_xss_tl2297_test.go": {
+      "essay": 11
+    },
     "internal/servepool/gateway_root_events_tl2220_test.go": {
-      "essay": 10
+      "essay": 11
     },
     "internal/servepool/gateway_tabs.go": {
       "essay": 35,
