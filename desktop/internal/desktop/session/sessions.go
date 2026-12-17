@@ -1274,7 +1274,7 @@ func ValidateSessionPath(dir, sessionPath string) (string, string, error) {
 	// is provably traversal-free. No-op for real session paths, which never
 	// contain ".."; fail-closed for names carrying ".." as a bare substring.
 	if strings.Contains(sessionPath, "..") {
-		return "", "", fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+		return "", "", fmt.Errorf("session path outside session dir: %s", sessionPath)
 	}
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
@@ -1287,7 +1287,7 @@ func ValidateSessionPath(dir, sessionPath string) (string, string, error) {
 	absPath, err := filepath.Abs(path)
 	// tl2296 path-injection barrier: guard the exact sink-reaching variable (tl2076 param guard upstream already present).
 	if strings.Contains(absPath, "..") {
-		return "", "", fmt.Errorf("invalid path %q: traversal not allowed", absPath)
+		return "", "", fmt.Errorf("session path outside session dir: %s", absPath)
 	}
 	if err != nil {
 		return "", "", err
