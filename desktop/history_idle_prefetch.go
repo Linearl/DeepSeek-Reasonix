@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"reasonix/desktop/internal/desktop/procutil"
+	"sort"
 	"strings"
 	"time"
 )
@@ -38,7 +39,11 @@ const (
 	// historyIdlePrefetchYield 是一轮内会话之间的让步间隔。
 	historyIdlePrefetchYield = 50 * time.Millisecond
 	// historyIdlePrefetchMaxSessions 是单轮预取的会话数上限。
-	historyIdlePrefetchMaxSessions = 4
+	// tl2312（面②，报告 §5.2 后端行）：从 4 收敛到 1——空闲只补一页，全局
+	// 最多一个猜测任务；候选按读侧近期实际访问排序（history_cold_read_share.go
+	// 的访问证据），无证据候选跳过（没有明确候选就不做推测读取）。满额一轮
+	// 少 3 次候选页请求；其余候选由用户悬停/点击时的实际读取覆盖。
+	historyIdlePrefetchMaxSessions = 1
 	// historyIdlePrefetchTurns 必须与前端最新页的 HISTORY_PAGE_TURNS
 	// （useController.ts / historyPaging.ts，均 60）一致：预取页只有与
 	// 切换时请求的页同形才会被 historyWarmPageCache 命中。
@@ -173,10 +178,25 @@ func (a *App) historyIdlePrefetchRound(ctx context.Context) {
 		seen[c.sessionPath] = true
 		deduped = append(deduped, c)
 	}
-	if len(deduped) > historyIdlePrefetchMaxSessions {
-		deduped = deduped[:historyIdlePrefetchMaxSessions]
+	// tl2312（面②）：按读侧近期实际访问排序，无证据候选跳过——周期扫描改为
+	// 「补最近真实读过的那一页」的对照形态：没有明确候选就不做推测读取，
+	// 与前端悬停预取（用户意图最强候选）共用同一次在途读取。
+	type rankedCandidate struct {
+		candidate prefetchCandidate
+		at        time.Time
 	}
+	ranked := make([]rankedCandidate, 0, len(deduped))
 	for _, c := range deduped {
+		if at, ok := historyRecentAccessFor(c.sessionPath); ok {
+			ranked = append(ranked, rankedCandidate{candidate: c, at: at})
+		}
+	}
+	sort.Slice(ranked, func(i, j int) bool { return ranked[i].at.After(ranked[j].at) })
+	if len(ranked) > historyIdlePrefetchMaxSessions {
+		ranked = ranked[:historyIdlePrefetchMaxSessions]
+	}
+	for _, rankedC := range ranked {
+		c := rankedC.candidate
 		if ctx.Err() != nil {
 			return
 		}

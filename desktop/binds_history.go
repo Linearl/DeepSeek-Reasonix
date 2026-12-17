@@ -681,23 +681,17 @@ func (a *App) liveHistorySliceSource(ctrl control.SessionAPI, sessionPath string
 // 方案 B：最新页形状的请求先查暖缓存（idle 预取与首次冷读的写入面），命中
 // 一次 stat 即回；未命中走原有冷读路径，成功页回写缓存。其余语义（错误、
 // Stale、跳页/手动参数）全部原样透传。
+// tl2312（面②）：warm 查找/在途合并/冷读/回写统一走共用在途入口
+// （coldHistorySliceShared）——前端点击、悬停预取与后端 idle 预取并发到达
+// 同一页时共用一次底层读；每次真实到达记读侧访问证据（idle 预取排序用）。
 func (a *App) coldHistorySlice(sessionDir, path string, req HistorySliceRequest, tr *historySliceTrace) (HistorySlice, error) {
 	sessionPath, _, err := validateSessionPath(sessionDir, path)
 	if err != nil {
 		return emptyHistorySlice(), err
 	}
-	if slice, ok := lookupHistoryWarmPage(sessionPath, req); ok {
-		tr.markSource("warm")
-		// 切片按值拷出，改 Source 不影响缓存内的共享条目；前端与打点
-		// 两侧都把这次读认作 warm 命中。
-		slice.Source = "warm"
-		return slice, nil
-	}
-	slice, err := a.coldHistorySliceRead(sessionDir, sessionPath, req, tr)
-	if err == nil {
-		storeHistoryWarmPage(sessionPath, req, slice)
-	}
-	return slice, err
+	return a.coldHistorySliceShared(sessionPath, req, tr, func() (HistorySlice, error) {
+		return a.coldHistorySliceRead(sessionDir, sessionPath, req, tr)
+	})
 }
 
 // coldHistorySliceRead is the uncached cold read: a valid on-disk display
