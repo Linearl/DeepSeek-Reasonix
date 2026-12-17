@@ -5,9 +5,11 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -957,10 +959,62 @@ func (g *Gateway) proxyFor(id string, port int) *httputil.ReverseProxy {
 		// the running cache so the next request re-spawns instead of every
 		// call failing against the dead port.
 		g.mgr.Invalidate(id)
+		// tl2300: a dial-level failure means the request never reached any
+		// upstream process — nothing was consumed, so nothing can be
+		// double-applied — and the state=running cache has just been
+		// invalidated. Respawn synchronously and retry bodyless requests
+		// once: the client then pays the same lazy-start wait every cold
+		// open already pays instead of a 502 (the GC "conversation never
+		// loads, GET /sessions → 502 while the manifest says running"
+		// report). GET/HEAD only: their bodies are never consumed by the
+		// failed attempt's transport; a bodyful retry could silently send a
+		// truncated or empty body. The retry marker keeps a pathological
+		// second dial failure from recursing.
+		if canRetryAfterDialFailure(r, err) {
+			if openErr := g.mgr.Open(id); openErr == nil {
+				if port := g.mgr.Port(id); port > 0 {
+					retry := g.proxyFor(id, port)
+					retried := r.Clone(context.WithValue(r.Context(), retriedProxyKey{}, true))
+					retry.ServeHTTP(w, retried)
+					return
+				}
+			} else {
+				// The respawn itself failed: answer 503 with the spawn error
+				// (same shape as handleProxy's Open failure) instead of the
+				// less specific 502.
+				writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": openErr.Error()})
+				return
+			}
+		}
 		writeJSONStatus(w, http.StatusBadGateway, map[string]string{"error": "upstream serve unreachable"})
 	}
 	g.proxy[id] = &proxyEntry{port: port, proxy: p}
 	return p
+}
+
+// retriedProxyKey marks a request that is already the tl2300 one-shot retry,
+// so a pathological second dial failure answers 502 instead of recursing.
+type retriedProxyKey struct{}
+
+// canRetryAfterDialFailure reports whether the failed proxy attempt is safe
+// to replay once against a freshly spawned serve (tl2300): the client is
+// still connected, this is not already the retry, the method carries no body
+// the transport may have consumed, and the failure is a dial error — i.e.
+// the request never reached an upstream process. Non-dial failures (mid-body
+// aborts, upstream protocol errors) and every bodyful method keep the old
+// 502-and-self-heal-next-request behavior.
+func canRetryAfterDialFailure(r *http.Request, err error) bool {
+	if r.Context().Err() != nil {
+		return false // the client is gone; replaying serves nobody
+	}
+	if r.Context().Value(retriedProxyKey{}) != nil {
+		return false
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	var opErr *net.OpError
+	return errors.As(err, &opErr) && opErr.Op == "dial"
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

@@ -41,6 +41,14 @@ func runFakeServeHelper() {
 		_, _ = os.Stderr.WriteString("SERVEPOOL1049 fake serve output (exit-now stderr)\n")
 		os.Exit(2)
 	}
+	// tl2300: HTTP dispatch — binds, writes the port file, and answers every
+	// request with a fixed marker body, so the dead-serve retry tests have a
+	// real upstream that distinguishes "proxied to the live serve" (200 with
+	// the marker) from "dialed a dead port" (502/503).
+	if os.Getenv("REASONIX_SERVEPOOL_HELPER_HTTP") == "1" {
+		runHTTPServeHelperTL2300()
+		return
+	}
 	// tl1867: ready-mode dispatch — the persisted-serve-log tests need a
 	// helper that becomes ready, runs, and is killed by the pool (see
 	// servelog_tl1867_test.go runReadyServeHelperTL1867).
