@@ -49073,7 +49073,19 @@ button.statusbar__mcp:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
+}
+/* tl2292：横向伸缩只归「行内」字段——原规则 flex:1 1 200px 挂在基类上，
+   在 column 方向的 .tlpanel__detail-form 里被解释成**高度 basis 200px**
+   （新建弹窗标题输入框与领域/优先级行之间的大段空白根因），收窄到
+   fieldrow 上下文后行内仍按宽度伸缩、纵排不再纵向撑高。 */
+.tlpanel__detail-fieldrow .tlpanel__detail-field {
   flex: 1 1 200px;
+}
+/* tl2292：徽章型选择器（优先级/状态）不参与宽度伸缩，按内容自适应、
+   压缩时可收——三控件（领域+优先级+状态）在 560px 弹窗内同一行放得下。 */
+.tlpanel__detail-fieldrow .tlpanel__detail-field--ctl {
+  flex: 0 1 auto;
 }
 .tlpanel__detail-field > span {
   font-size: var(--text-xs);
@@ -49267,6 +49279,87 @@ button.statusbar__mcp:focus-visible {
   display: flex;
   gap: 8px;
   justify-content: flex-end;
+}
+
+/* ── tl2292：新建表单下拉选择器（领域/优先级/状态）──────────────────
+   触发按钮=值 + ▼ caret（tl2205 ServeAddressPicker 同款 affordance）；
+   弹层复用 tlpanel__cell-menu/item（与任务列表内联下拉同一视觉语言）。
+   徽章本体（.tlpanel__prio / .tlpanel__status）走 tl2159 既有配色表，不在此重复。 */
+.tlpanel__create-select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 96px;
+  padding: 5px 10px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 6px);
+  color: var(--fg);
+  cursor: pointer;
+  font-size: var(--text-sm);
+  font-family: inherit;
+  text-align: left;
+}
+.tlpanel__create-select:hover {
+  border-color: var(--accent);
+}
+.tlpanel__create-select:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+.tlpanel__create-select__value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tlpanel__create-select__empty {
+  color: var(--fg-faint);
+}
+.tlpanel__create-select__caret {
+  flex: none;
+  opacity: 0.6;
+  font-size: 10px;
+}
+/* 「自定义…」展开的文本输入行（+返回下拉的 ✕）。 */
+.tlpanel__create-custom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tlpanel__create-custom input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.tlpanel__create-custom-back {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
+  color: var(--fg-dim);
+  cursor: pointer;
+}
+.tlpanel__create-custom-back:hover {
+  color: var(--fg);
+  border-color: var(--accent);
+}
+/* 领域下拉空态（库内暂无领域——只剩自定义通道可用）。 */
+.tlpanel__create-menu-empty {
+  padding: 5px 10px;
+  color: var(--fg-faint);
+  font-size: var(--text-xs);
+}
+.tlpanel__create-menu-domain {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 第11项：导出菜单（同内联下拉基底） */

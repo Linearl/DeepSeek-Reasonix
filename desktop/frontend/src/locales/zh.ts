@@ -7283,6 +7283,14 @@ export const zh: Record<DictKey, string> = {
   "tasklist.create.open": "新建任务",
   "tasklist.create.title": "新建任务",
   "tasklist.create.required": "标题、领域、优先级为必填（tl.py add 20261205 令：漏传产生空字段件）",
+  // tl2292 领域下拉（已有领域+自定义）/状态三态
+  "tasklist.create.domainPick": "选择领域",
+  "tasklist.create.domainCustom": "自定义…",
+  "tasklist.create.domainPlaceholder": "输入新领域",
+  "tasklist.create.domainBack": "返回下拉选择",
+  "tasklist.create.domainEmpty": "任务库暂无已有领域",
+  "tasklist.create.prioPick": "选择优先级",
+  "tasklist.create.statusPick": "选择状态",
   // 第11项 导出筛选结果（csv/md）
   "tasklist.export.button": "导出",
   "tasklist.export.working": "导出中…",

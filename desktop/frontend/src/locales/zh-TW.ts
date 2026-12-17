@@ -7269,6 +7269,14 @@ export const zhTW: Record<DictKey, string> = {
   "tasklist.create.open": "新增任務",
   "tasklist.create.title": "新增任務",
   "tasklist.create.required": "標題、領域、優先級為必填（tl.py add 20261205 令：漏傳產生空欄位件）",
+  // tl2292 領域下拉（已有領域+自訂）/狀態三態
+  "tasklist.create.domainPick": "選擇領域",
+  "tasklist.create.domainCustom": "自訂…",
+  "tasklist.create.domainPlaceholder": "輸入新領域",
+  "tasklist.create.domainBack": "返回下拉選擇",
+  "tasklist.create.domainEmpty": "任務庫暫無已有領域",
+  "tasklist.create.prioPick": "選擇優先級",
+  "tasklist.create.statusPick": "選擇狀態",
   // 第11項 匯出篩選結果（csv/md）
   "tasklist.export.button": "匯出",
   "tasklist.export.working": "匯出中…",
