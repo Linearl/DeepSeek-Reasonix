@@ -5,14 +5,14 @@
     "complexity": 2778,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22173,
-    "file-size": 190155,
+    "essay": 22172,
+    "file-size": 187634,
     "function-size": 19605,
     "layering": 2,
     "marker": 0,
     "narrative": 187,
     "struct-state": 234,
-    "test-file-size": 60030
+    "test-file-size": 58115
   },
   "files": {
     "benchmarks/experience/collect.go": {
@@ -4499,6 +4499,11 @@
     "internal/cli/chat_render_test.go": {
       "essay": 6
     },
+    "internal/cli/chat_repl.go": {
+      "complexity": 39,
+      "essay": 12,
+      "function-size": 285
+    },
     "internal/cli/chat_tui.go": {
       "complexity": 280,
       "essay": 82,
@@ -4513,22 +4518,16 @@
       "test-file-size": 3611
     },
     "internal/cli/cli.go": {
-      "complexity": 101,
-      "essay": 24,
-      "file-size": 2071,
-      "function-size": 612,
+      "complexity": 20,
+      "essay": 2,
+      "function-size": 38,
       "narrative": 1
     },
-    "internal/cli/cli_test.go": {
-      "essay": 1,
-      "test-file-size": 1539
+    "internal/cli/cli_telemetry.go": {
+      "essay": 1
     },
     "internal/cli/complete.go": {
-      "essay": 1,
-      "file-size": 51
-    },
-    "internal/cli/complete_test.go": {
-      "test-file-size": 15
+      "essay": 1
     },
     "internal/cli/composer_selection.go": {
       "essay": 1
@@ -4563,12 +4562,6 @@
     "internal/cli/mathnode.go": {
       "essay": 1
     },
-    "internal/cli/mcp.go": {
-      "complexity": 8,
-      "essay": 2,
-      "file-size": 66,
-      "function-size": 7
-    },
     "internal/cli/mcp_manager.go": {
       "complexity": 15,
       "function-size": 12
@@ -4576,8 +4569,10 @@
     "internal/cli/mcp_manager_actions.go": {
       "essay": 5
     },
-    "internal/cli/mcp_test.go": {
-      "test-file-size": 361
+    "internal/cli/mcp_parse.go": {
+      "complexity": 8,
+      "essay": 1,
+      "function-size": 7
     },
     "internal/cli/md.go": {
       "essay": 1
@@ -4600,6 +4595,11 @@
     "internal/cli/rewind_test.go": {
       "narrative": 2
     },
+    "internal/cli/run.go": {
+      "complexity": 32,
+      "essay": 9,
+      "function-size": 210
+    },
     "internal/cli/run_metrics.go": {
       "essay": 1
     },
@@ -4619,17 +4619,22 @@
     "internal/cli/serve_pool.go": {
       "essay": 1
     },
+    "internal/cli/serve_run.go": {
+      "complexity": 10,
+      "function-size": 79
+    },
     "internal/cli/session_takeover_cli.go": {
       "complexity": 1,
-      "essay": 2,
-      "file-size": 195
+      "essay": 2
     },
     "internal/cli/sessions_import_v5.go": {
       "essay": 2
     },
+    "internal/cli/setup_cli_test.go": {
+      "essay": 1
+    },
     "internal/cli/setup_manager.go": {
-      "essay": 1,
-      "file-size": 138
+      "essay": 1
     },
     "internal/cli/shell_completion.go": {
       "function-size": 148
