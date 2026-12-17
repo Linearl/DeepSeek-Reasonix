@@ -18,8 +18,8 @@ import (
 
 	"reasonix/internal/baseproc/pidalive"
 	"reasonix/internal/config"
+	"reasonix/internal/contracts"
 	"reasonix/internal/fileutil"
-	"reasonix/internal/store"
 )
 
 func serveConfigWithCommandDefaults(command string, authExplicit bool, cfg config.ServeConfig) config.ServeConfig {
@@ -86,7 +86,7 @@ func validateWebSessionID(id string) error {
 	if id == "." || id == ".." || strings.ContainsAny(id, `/\`) || strings.IndexByte(id, 0) >= 0 {
 		return fmt.Errorf("invalid Web session identity %q", id)
 	}
-	if !store.IsSessionTranscriptName(id + ".jsonl") {
+	if !contracts.Sessions.IsSessionTranscriptName(id + ".jsonl") {
 		return fmt.Errorf("invalid Web session identity %q", id)
 	}
 	return nil

@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"reasonix/internal/agent"
+	"reasonix/internal/contracts"
 	"reasonix/internal/provider"
-	"reasonix/internal/store"
 )
 
 // exportTestSession builds a session covering every wire shape the 任务 229 G6
@@ -130,7 +130,7 @@ func TestRunExportTranscriptDamagedMarker(t *testing.T) {
 	// Append a torn record the way an interrupted writer would leave it; the
 	// loader salvages the bytes and reports the damage without a healing save
 	// (export is read-only).
-	logPath := store.SessionEventLog(path)
+	logPath := contracts.Sessions.SessionEventLog(path)
 	f, err := os.OpenFile(logPath, os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		t.Fatal(err)

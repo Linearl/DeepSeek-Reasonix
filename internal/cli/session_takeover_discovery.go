@@ -18,9 +18,9 @@ import (
 import (
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
 	"reasonix/internal/remote/bootstrap"
-	"reasonix/internal/store"
 )
 
 // cliTakeoverTimeout bounds the drain window of a wait-mode takeover.
@@ -78,7 +78,7 @@ func discoverCLIServes() []cliServeRecord {
 		}
 		slug := strings.TrimSuffix(strings.TrimPrefix(name, "serve-"), ".json")
 		addr := state.Addr
-		if port, err := os.ReadFile(filepath.Join(dir, store.RemoteServePortName(slug))); err == nil {
+		if port, err := os.ReadFile(filepath.Join(dir, contracts.Sessions.RemoteServePortName(slug))); err == nil {
 			if trimmed := strings.TrimSpace(string(port)); trimmed != "" {
 				addr = trimmed
 			}
@@ -87,7 +87,7 @@ func discoverCLIServes() []cliServeRecord {
 			continue
 		}
 		token := ""
-		if data, err := os.ReadFile(filepath.Join(dir, store.RemoteServeTokenName(slug))); err == nil {
+		if data, err := os.ReadFile(filepath.Join(dir, contracts.Sessions.RemoteServeTokenName(slug))); err == nil {
 			token = strings.TrimSpace(string(data))
 		}
 		if token == "" {
