@@ -124,6 +124,38 @@ func TestTL1281ColdHistorySliceOversizeDeferredWhenScanFails(t *testing.T) {
 	}
 }
 
+// tl2313 验收③：暂不可读/大文件保护不得转换成「历史为空」。切片层的延迟契约由
+// TestTL1281ColdHistorySliceOversizeDeferredWhenScanFails 钉（deferred 报错而非
+// 空 slice）；本件钉字段层——oversize 且索引失效的字段查值回落为 stale（binds_
+// history.go 头注「字段查值回落为未命中」的合同化）。HistoryContentForTab 把
+// stale 翻译成 chunk.Stale=true，前端保预览拒发——绝不能以 found=true+空串的
+// 「正常空内容」形态出去，更不能在切片层伪装成 entries 为空的真实空会话。
+func TestTL2313ColdFieldValueOversizeReportsStale(t *testing.T) {
+	path := tl1281SavedSession(t)
+	tl1281OverwriteCheckpointGrows(t, path, 33)
+	_ = os.Remove(store.SessionDisplayIndex(path))
+
+	a := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{}, activeTabID: ""}
+	value, found, stale := a.coldHistoryFieldValue(filepath.Dir(path), path, 0, 0, HistoryContentRef{EntryID: "x", Field: "content"})
+	if !stale {
+		t.Fatalf("oversize field lookup stale = %v, want true (defer-with-stale, never plain missing)", stale)
+	}
+	if found || value != "" {
+		t.Fatalf("oversize field lookup = found:%v value:%d bytes, want the deferred miss shape", found, len(value))
+	}
+
+	// 对照组：扫描也拒绝时（垃圾字节），切片层读出的是显式失败（deferred 错误）
+	// 而非空 slice——两条腿合起来钉死「不可读 ≠ 历史为空」，任何一条改回空切片
+	// /静默未命中即红。
+	if err := os.WriteFile(path, []byte(strings.Repeat("x", 33<<20)), 0o600); err != nil {
+		t.Fatalf("overwrite garbage: %v", err)
+	}
+	tr := newHistorySliceTrace("tab_tl2313")
+	if _, err := a.coldHistorySlice(filepath.Dir(path), path, HistorySliceRequest{Turns: 60}, tr); err == nil || !strings.Contains(err.Error(), "deferred") {
+		t.Fatalf("oversize slice read err = %v, want the deferred gate error", err)
+	}
+}
+
 // tl1281EvictableTab builds an App with one built tab over the given session,
 // mirroring the appWithIdleTabAt fixture shape.
 func tl1281EvictableTab(t *testing.T, path string) (*App, *WorkspaceTab) {

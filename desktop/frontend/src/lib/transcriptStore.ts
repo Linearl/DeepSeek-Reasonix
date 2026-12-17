@@ -137,18 +137,6 @@ export interface TranscriptContentChange {
   patches: Record<string, Item>;
 }
 
-interface TranscriptRecord {
-  entryId: string;
-  turn: number;
-  order: number;
-  message: HistoryMessage;
-  refs: HistoryContentRef[];
-  /** field -> full content once fetched; also applied into message. */
-  resolved?: Record<string, string>;
-  /** field -> true when the backend reported the ref stale; preview is kept. */
-  staleRefs?: Record<string, true>;
-  bytes: number;
-}
 
 interface RecordConversion {
   items: Item[];
@@ -230,29 +218,10 @@ function sessionKeyFor(tabId: string, sessionPath: string): string {
   return `${tabId}\n${sessionPath}`;
 }
 
-function sliceRevisionKnown(slice: Pick<HistorySlice, "revision" | "revisionKnown">): boolean {
-  // Compatibility with the first HistorySlice contract: positive revisions
-  // were already canonical, but revisionKnown was not exposed yet.
-  return slice.revisionKnown ?? (slice.revision ?? 0) > 0;
-}
-
-function compareRecords(a: Pick<TranscriptRecord, "order" | "entryId">, b: Pick<TranscriptRecord, "order" | "entryId">): number {
-  if (a.order !== b.order) return a.order - b.order;
-  return a.entryId < b.entryId ? -1 : a.entryId > b.entryId ? 1 : 0;
-}
-
 import { recordBytes } from "./transcriptRecordBytes";
+import { applyResolvedField, entryToRecord, type TranscriptRecord } from "./transcriptRecord";
+import { compareRecords, sameFingerprint, sliceRevisionKnown, tailAppendProven, TAIL_APPEND_PROBE_TURNS } from "./transcriptLineage";
 
-function entryToRecord(entry: HistoryEntry): TranscriptRecord {
-  return {
-    entryId: entry.entryId,
-    turn: entry.turn,
-    order: entry.order,
-    message: entry.message,
-    refs: asArray<HistoryContentRef>(entry.refs),
-    bytes: recordBytes(entry.message),
-  };
-}
 
 // itemIdForToolCall mirrors the single-shot conversion: id-addressed tool
 // items take the toolCallId whether they come from the call or from a
@@ -415,35 +384,6 @@ function convertRecord(
   return { items, claims, unresolvedIds, pendingPositional, matches };
 }
 
-function applyResolvedField(rec: TranscriptRecord, ref: HistoryContentRef, data: string): boolean {
-  const m = rec.message;
-  switch (ref.field) {
-    case "content": rec.message = { ...m, content: data }; return true;
-    case "reasoning": rec.message = { ...m, reasoning: data }; return true;
-    case "submitText": rec.message = { ...m, submitText: data }; return true;
-    case "detail": rec.message = { ...m, detail: data }; return true;
-    case "code": rec.message = { ...m, code: data }; return true;
-    case "summary": rec.message = { ...m, summary: data }; return true;
-    case "archive": rec.message = { ...m, archive: data }; return true;
-    case "toolResultError": rec.message = { ...m, toolResultError: data }; return true;
-    case "toolArguments":
-    case "toolSubject":
-    case "toolSummary":
-    case "toolDiff": {
-      const toolCalls = (m.toolCalls ?? []).map((tc) => {
-        if (tc.id !== ref.toolCallId) return tc;
-        if (ref.field === "toolArguments") return { ...tc, arguments: data };
-        if (ref.field === "toolSubject") return { ...tc, subject: data };
-        if (ref.field === "toolSummary") return { ...tc, summary: data };
-        return { ...tc, diff: data };
-      });
-      rec.message = { ...m, toolCalls };
-      return true;
-    }
-    default:
-      return false;
-  }
-}
 
 export class TranscriptStore {
   private readonly backend: TranscriptBackend;
@@ -462,6 +402,16 @@ export class TranscriptStore {
   private readonly listeners = new Map<string, Set<(change: TranscriptContentChange) => void>>();
   private readonly markdown: TranscriptMarkdownCache;
   private historyEvictions = 0;
+  /**
+   * tl2313 三态验证计数器（实例内存诊断，同 historyEvictions 模式，非持久化）：
+   * - historyStaleExits：loadLatest 连续两次 stale 的报告退出次数（矩阵第三态
+   *   失效条件——不发布过期结果不忙循环）；
+   * - historyIncrementalMerges / historyIncrementalFallbacks：尾部追加证明成立
+   *   的增量复用命中 / 证明不足回退正常页读取（读量对证的分母分子）。
+   */
+  private historyStaleExits = 0;
+  private historyIncrementalMerges = 0;
+  private historyIncrementalFallbacks = 0;
   private readonly evictCooldownMs: number;
   private readonly recentActiveExemptMs: number;
   private readonly lastActiveAt = new Map<string, number>();
@@ -856,6 +806,9 @@ export class TranscriptStore {
       markdownBudgetBytes: this.markdown.budgetBytes,
       historyEvictions: this.historyEvictions,
       markdownEvictions: this.markdown.evictions,
+      historyStaleExits: this.historyStaleExits,
+      historyIncrementalMerges: this.historyIncrementalMerges,
+      historyIncrementalFallbacks: this.historyIncrementalFallbacks,
       budgetVersion: this.appliedBudgetVersion,
     };
   }
@@ -1072,6 +1025,10 @@ export class TranscriptStore {
   ): Promise<TranscriptProjection | undefined> {
     const key = sessionKeyFor(tabId, sessionPath);
     const existing = this.sessions.get(key);
+    // tl2313 状态②准入：驻留快照在手且调用方指纹已前进（驻留过期刷新）时，
+    // 先试「仅尾部追加」证明读；指纹一致的复用（状态①）与无驻留/身份未知的
+    // 加载保持原路径字节不动。
+    let residentBase: SessionTranscript | undefined;
     if (options.preferResident && existing && existing.records.length > 0) {
       // The resident shortcut must still honour the caller's fingerprint. Serving the page
       // without checking it means a session rewritten while the tab was away - a new turn, a
@@ -1087,6 +1044,9 @@ export class TranscriptStore {
         return this.projectionOf(existing);
       }
       // Fingerprint advanced: fall through and refetch against the settled revision.
+      // 身份未知（revision 不带 known 标记）的驻留页给不出证明，直接走正常页
+      // 读取（矩阵第三态：身份未知禁止旧页当新页，连试读都不花）。
+      if (existing.revisionKnown) residentBase = existing;
     }
     const session = existing ?? this.newSession(key, tabId, sessionPath);
     session.tabId = tabId;
@@ -1105,6 +1065,40 @@ export class TranscriptStore {
     const roundPhaseMs = (elapsed: number): number =>
       Number.isFinite(elapsed) && elapsed > 0 ? Math.round(elapsed) : 0;
     let phaseStartedAt = nowMs();
+
+    // ── tl2313 状态②：尾窗试读 + 读前后双验证（读前=residentBase 指纹与
+    // cutBytes 身份锚，读后=tailAppendProven）。证明成立→保留已验证稳定前缀、
+    // 仅按 entryId 身份并入尾增量；证明不足→弃用试读结果、走正常页读取。 ──
+    if (residentBase) {
+      phaseStartedAt = nowMs();
+      const probe = await this.fetchSlice(tabId, {
+        cursor: "",
+        turns: TAIL_APPEND_PROBE_TURNS,
+        entries,
+        bytes,
+      });
+      options.onPhase?.("bridge", roundPhaseMs(nowMs() - phaseStartedAt));
+      if (this.sessions.get(key) !== session || session.generation !== generation) return undefined;
+      if (tailAppendProven(residentBase, probe)) {
+        this.appendRecords(session, asArray<HistoryEntry>(probe.entries));
+        // 驻留窗口翻页态（nextCursor/hasOlder/startTurn）原样保留——窗口底没动，
+        // loadOlder 的续页语义不变；身份与回合水位按试读页推进。
+        session.revision = probe.revision ?? session.revision;
+        session.revisionKnown = sliceRevisionKnown(probe);
+        session.digest = probe.digest ?? session.digest;
+        session.epoch = probe.epoch ?? session.epoch;
+        session.totalTurns = Math.max(session.totalTurns, probe.totalTurns ?? 0);
+        session.endTurn = Math.max(session.endTurn, probe.endTurn ?? 0);
+        this.historyIncrementalMerges += 1;
+        this.autoFetchRefs(session);
+        this.enforceBudgets();
+        if (this.sessions.get(key) !== session) return undefined; // evicted by the budget
+        return this.projectionOf(session);
+      }
+      this.historyIncrementalFallbacks += 1;
+      phaseStartedAt = nowMs();
+    }
+
     let slice = await this.fetchSlice(tabId, { cursor: "", turns, entries, bytes });
     options.onPhase?.("bridge", roundPhaseMs(nowMs() - phaseStartedAt));
     if (this.sessions.get(key) !== session || session.generation !== generation) return undefined;
@@ -1115,6 +1109,14 @@ export class TranscriptStore {
       slice = await this.fetchSlice(tabId, { cursor: "", turns, entries, bytes });
       options.onPhase?.("bridge-retry", roundPhaseMs(nowMs() - phaseStartedAt));
       if (this.sessions.get(key) !== session || session.generation !== generation) return undefined;
+      if (slice.stale) {
+        // tl2313 状态③失效条件：连续两次过期 = 校验重读仍未就绪。报告退出：
+        // 不发布过期结果（旧路径会把 stale 页的空 entries replaceRecords 成
+        // 错误空白、抹掉驻留内容），不忙循环——下一步归调用方的有界自动重试，
+        // 预算耗尽落手动重试横幅（未就绪保留草稿 + 明确状态）。
+        this.historyStaleExits += 1;
+        return undefined;
+      }
     }
     phaseStartedAt = nowMs();
     this.replaceRecords(session, asArray<HistoryEntry>(slice.entries));
@@ -1170,7 +1172,7 @@ export class TranscriptStore {
         const projection = await this.loadLatest(tabId, sessionPath, options);
         return projection ? { ...projection, kind: "reload", prependItems: [], removeIds: [] } : undefined;
       }
-      if (!this.sameFingerprint(session, slice)) {
+      if (!sameFingerprint(session, slice)) {
         // A backend that raced a rewrite may return a fresh page instead of a
         // stale marker. Never prepend rows from a different canonical state.
         const projection = await this.loadLatest(tabId, sessionPath, options);
@@ -1191,22 +1193,6 @@ export class TranscriptStore {
     } finally {
       session.olderInFlight = false;
     }
-  }
-
-  private sameFingerprint(session: SessionTranscript, slice: HistorySlice): boolean {
-    // 任务 523: history is append-only at the tail. A same-epoch slice whose
-    // ledger revision moved forward is tail growth over an unchanged prefix —
-    // the backend already re-validated the cursor against it (v2 epoch check;
-    // a rewrite bumps the epoch and comes back stale or reloaded) — so it
-    // prepends instead of collapsing into a latest-page reload. That collapse
-    // is what made every mid-turn "load earlier" request fail. Equal
-    // revisions fall through to the strict check below, which still compares
-    // the digest: same revision + different digest stays a rewrite.
-    const sliceEpoch = slice.epoch ?? 0;
-    if (session.epoch === sliceEpoch && (slice.revision ?? 0) > session.revision) return true;
-    return session.revision === (slice.revision ?? 0) &&
-      session.revisionKnown === sliceRevisionKnown(slice) &&
-      session.digest === (slice.digest ?? "");
   }
 
   // ── lazy content ──────────────────────────────────────────────────────────
@@ -1385,6 +1371,9 @@ registerTranscriptCacheDiagnostics(() => {
     markdownBudgetBytes: snapshot.markdownBudgetBytes,
     historyEvictions: 0,
     markdownEvictions: 0,
+    historyStaleExits: 0,
+    historyIncrementalMerges: 0,
+    historyIncrementalFallbacks: 0,
     budgetVersion: snapshot.version,
   };
 });
