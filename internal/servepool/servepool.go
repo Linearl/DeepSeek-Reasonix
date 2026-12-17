@@ -998,8 +998,16 @@ func (m *Manager) loop() {
 
 func (m *Manager) sweep() {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	now := time.Now()
+	// tl2300: running projects are collected for the out-of-lock liveness
+	// probe below. The probe (OpenProcess + a full system thread snapshot on
+	// Windows) can take hundreds of milliseconds, so it must not run under
+	// m.mu — every request-path method (Open/Port/Token) contends on it.
+	type liveCheck struct {
+		id  string
+		pid int
+	}
+	var candidates []liveCheck
 	for _, p := range m.projects {
 		if p.state == "running" && now.Sub(p.lastUse) > m.cfg.IdleTimeout {
 			// Idle reclamation is the fork's own lifecycle (upstream has no pool), and a
@@ -1008,7 +1016,43 @@ func (m *Manager) sweep() {
 			slog.Info("serve pool: reclaiming idle project",
 				"feature", "servepool", "project", p.id, "idle", now.Sub(p.lastUse).Round(time.Second).String())
 			m.stopLocked(p)
+			continue
 		}
+		// tl2300: a running project whose process died out from under the
+		// pool (crash, external kill, upgrade) otherwise stays state=running
+		// with a stale port indefinitely — the /manifest split GC reported
+		// for tl2300 ("manifest state=running but the instance 502s"): the
+		// next proxy request dials the dead port and eats a 502 before the
+		// gateway's Invalidate finally converges the state.
+		if p.state == "running" && p.cmd != nil && p.cmd.Process != nil {
+			candidates = append(candidates, liveCheck{id: p.id, pid: p.cmd.Process.Pid})
+		}
+	}
+	m.mu.Unlock()
+
+	var dead []liveCheck
+	for _, c := range candidates {
+		if !processAlive(c.pid) {
+			dead = append(dead, c)
+		}
+	}
+	if len(dead) == 0 {
+		return
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, c := range dead {
+		p, ok := m.projects[c.id]
+		// The probe ran without the lock, so the project may have been
+		// respawned (new pid), stopped, or removed in between; only converge
+		// when this exact process is still the one the pool believes running.
+		if !ok || p.state != "running" || p.cmd == nil || p.cmd.Process == nil || p.cmd.Process.Pid != c.pid {
+			continue
+		}
+		slog.Info("serve pool: reclaiming dead project serve",
+			"feature", "servepool", "project", p.id, "pid", c.pid)
+		m.stopLocked(p)
 	}
 }
 
