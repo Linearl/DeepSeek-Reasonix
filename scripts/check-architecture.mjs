@@ -177,6 +177,7 @@ async function readAllSources(entries) {
 // 全仓单遍扫描：Go 按包聚合生产导入，TS 按文件聚合解析后的相对边。
 export async function scanGraph(root = SCRIPT_ROOT) {
   const go = new Map(); // pkg -> { files, imports: Set<"reasonix/..."> }
+  const goFileImports = new Map(); // rel -> Set<"reasonix/...">（file 级生产 import）
   const tsFiles = new Map(); // rel -> Set<resolved rel>
   const all = walkFiles(root).map((abs) => ({ abs, rel: relative(root, abs).replaceAll("\\", "/") }));
   const sources = await readAllSources(all);
@@ -190,7 +191,17 @@ export async function scanGraph(root = SCRIPT_ROOT) {
       const pkg = dirname(rel).replaceAll("\\", "/");
       const entry = go.get(pkg) ?? { files: [], imports: new Set() };
       entry.files.push(rel);
-      if (!rel.endsWith("_test.go")) for (const path of goImports(src)) entry.imports.add(path);
+      if (!rel.endsWith("_test.go")) {
+        // file 级生产 import 单独留档（tl2288）：方向规则 Go 侧按真实落点文件
+        // 发射指纹；若按包级 imports×files 笛卡尔积发射，同包无辜文件连坐，
+        // 基线会虚胖两个数量级且销账语义错位。
+        const fileImports = new Set();
+        for (const path of goImports(src)) {
+          entry.imports.add(path);
+          fileImports.add(path);
+        }
+        goFileImports.set(rel, fileImports);
+      }
       go.set(pkg, entry);
     } else if (/\.[jt]sx?$/.test(rel) && isProductionTs(rel)) {
       const imports = new Set();
@@ -218,7 +229,7 @@ export async function scanGraph(root = SCRIPT_ROOT) {
       tsImporters.get(target).add(rel);
     }
   }
-  return { go, tsFiles, goImporters, tsImporters };
+  return { go, tsFiles, goFileImports, goImporters, tsImporters };
 }
 
 // ── 规则 ────────────────────────────────────────────────────────
@@ -327,7 +338,11 @@ export function ruleCycles(graph, policy) {
   }));
 }
 
-// directionRules：from 里的模块不得 import forbid 里的模块（TS 侧按解析后文件归属）。
+// directionRules：from 里的模块不得 import forbid 里的模块。
+// TS 侧按解析后文件归属；Go 侧按 file 级生产 import（tl2288 扩展）：
+// import 路径剥掉 reasonix/ 前缀后按模块 roots/patterns 归属，子包随根前缀
+// 归入父模块（internal/cli/sub、internal/provider/openai 均覆盖）；
+// _test.go 导入不构成生产边（goFileImports 已只含生产文件）。
 function ruleDirections(graph, policy, files) {
   const out = [];
   for (const rule of policy.directionRules ?? []) {
@@ -341,6 +356,19 @@ function ruleDirections(graph, policy, files) {
         const targetMod = tsModuleOf(target, policy);
         if (!targetMod || !forbidMods.has(targetMod.id)) continue;
         out.push({ rule: rule.id, file: rel, target });
+      }
+    }
+    const goFileImports = graph.goFileImports ?? new Map();
+    for (const [rel, imports] of goFileImports) {
+      if (files && !files.has(rel)) continue;
+      const pkg = rel.slice(0, rel.lastIndexOf("/")) || ".";
+      const mod = moduleForPath(pkg, policy);
+      if (!mod || mod.kind !== "go" || !fromMods.has(mod.id)) continue;
+      for (const path of imports) {
+        if (!path.startsWith("reasonix/")) continue;
+        const depMod = moduleForPath(path.slice("reasonix/".length), policy);
+        if (!depMod || depMod.kind !== "go" || !forbidMods.has(depMod.id)) continue;
+        out.push({ rule: rule.id, file: rel, target: path });
       }
     }
   }
