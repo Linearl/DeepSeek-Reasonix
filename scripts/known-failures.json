@@ -27,14 +27,18 @@
         "date": "2026-12-15",
         "action": "tl2234 TestConnectionReuseBaseline 复跑读数回填（tl2206 退役条目候回填欠账补证）",
         "detail": "干净环境定向复跑 ok reasonix/internal/provider 0.318s EXITCODE=0（go-test-iso.cmd 独立缓存 GO_TEST_ISO_TAG=tl2234-t3，wt-tl2234 基线 a2d8cb125b）——tl2206 退役时「本机复跑读数候回填」（tl2206-r11 外部终止+tl2201-r11 超时被杀均无读数）至此补证完成：tl2110 修复后用例确定性转绿实证，退役维持、cap provider-connection-reuse 0 不变。回滚路径不变（archived_entries 恢复登记）"
+      },
+      {
+        "date": "2026-12-17",
+        "action": "tl2295 TestUpdateRestartExitArmedAtEveryMarkerSite RECOVERED 退役（updater-restart-marker 族删族）",
+        "detail": "tl2191 滚合门禁登记的唯一活跃条目按 RECOVERED 流程退役归档：修复件 tl2295 定性实红为全部 5 处 marker 写点（非登记的 1 处），根因=tl2259 plannedexit.Register 块插入把 arm 距离推到 9-13 行越出 8 行守护窗口、五处语义均完整已 arm；修法=五处 arm 上移紧邻 marker（零行为变化、守护测试一字未动）；守护单跑 PASS ok reasonix/desktop 0.888s EXITCODE=0。活跃 entries 8→7，family_caps 删 updater-restart-marker 族。回滚路径=archived_entries 恢复登记"
       }
     ]
   },
   "family_caps": {
     "desktop-slow": 6,
     "control-legacy": 1,
-    "provider-connection-reuse": 0,
-    "updater-restart-marker": 1
+    "provider-connection-reuse": 0
   },
   "entries": [
     {
@@ -92,17 +96,16 @@
       "reason": "主线同红实证（tl1607 回板 2026-11-15）。tl1879 包归属修正 2026-11-30：实际在 internal/control（包124巡检 grep 实证），原值精确匹配永不命中=防线空挂。",
       "registered": "2026-11-15",
       "source": "to-main tl1607 DONE 块"
-    },
-    {
-      "family": "updater-restart-marker",
-      "package": "reasonix/desktop",
-      "test": "TestUpdateRestartExitArmedAtEveryMarkerSite",
-      "reason": "静态结构断言预存红：updater_app.go:477 写 update-restart marker 未在 8 行窗口内 arm updateRestartExit（更新重启绕过 exit 拦截的风险位）；tl2191 滚合门禁发现，基线 2eea1fe13b 单跑复核实锤非本件引入——修复件 tl2295 已立项，修毕 RECOVERED 退役",
-      "registered": "2026-12-17",
-      "source": "tl2191 滚合门禁申报 → tl2295"
     }
   ],
   "archived_entries": [
+    {
+      "package": "reasonix/desktop",
+      "test": "TestUpdateRestartExitArmedAtEveryMarkerSite",
+      "reason": "[tl2295 RECOVERED 退役] 静态结构断言预存红（登记 2026-12-17，族 updater-restart-marker cap=1）：登记口径=updater_app.go:477 写 update-restart marker 未在 8 行窗口内 arm updateRestartExit。退役证据链：①修复时复跑实红为全部 5 处写点（restart_update.go:190/560、version_switch.go:274、updater_app.go:395/477）非登记的 1 处——根因=tl2259 在每个提交点 marker 与 arm 之间插入 plannedexit.Register 块（4-6 行）把 arm 距离推到 9-13 行越出 8 行窗口；五处语义均完整（全部已 arm），非「缺失 arm」也非「合法免 arm」，属窗口启发式被插块推过期。②修法=五处 arm（含任务763 注释）上移紧邻 marker 写点、plannedexit 块之前（marker+arm 是 461-P2/763「本次退出=更新重启」成对语义；arm 仅在 a.shutdown() 的 retire 检查被消费、Register 失败仅打日志、marker→arm 间无早退分支，上移零行为变化）；守护测试一字未动（无白名单无改窗）。③复跑读数：守护单跑 -count=1 PASS ok reasonix/desktop 0.888s EXITCODE=0（独立缓存 go-test-iso）；desktop 全包与 updater 域定向复跑见 feat-tl2295 分支 tl2295 退役 commit 说明。④若后续复跑实红=修复未彻底，从 archived_entries 恢复登记即回滚（原文完整留档于此）",
+      "registered": "2026-12-17",
+      "source": "tl2191 滚合门禁申报 → tl2295 修复并退役（family_caps updater-restart-marker 1→删族）"
+    },
     {
       "package": "reasonix/internal/provider",
       "test": "TestConnectionReuseBaseline",
