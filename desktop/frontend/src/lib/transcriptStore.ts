@@ -24,8 +24,9 @@
 //     discarded (Wails calls are not abortable).
 //   - Lazy content: entries carrying refs[] keep preview text inline;
 //     requestFullContent fetches and assembles HistoryContentForTab chunks on
-//     demand (and automatically for refs in the newest page). A stale chunk
-//     marks the ref stale and keeps the preview.
+//     demand (tl2312: no automatic fetch — mount-driven requestEntryFullContent
+//     covers visible rows; speculative/background loads never pull full text).
+//     A stale chunk marks the ref stale and keeps the preview.
 //
 // Rendering consumes the store through TranscriptProjection (items + paging
 // state); useController dispatches projections into per-tab reducer state.
@@ -584,10 +585,38 @@ export class TranscriptStore {
   /** Drop all sessions of a tab (pruned surface, closed tab). */
   evictTab(tabId: string): void {
     for (const [key, session] of Array.from(this.sessions.entries())) {
-      if (session.tabId === tabId) this.sessions.delete(key);
+      if (session.tabId === tabId) {
+        this.sessions.delete(key);
+        // tl2312（面①）：撤出记账之外同步松开旧代重引用——在途全文请求的闭包
+        // 会继续持有会话容器直到下一个 chunk 边界，容器字段不松开时整代
+        // records/索引/投影都被拖着（引用链对证：WeakRef 探针不回收）。
+        this.releaseSessionRecords(session);
+      }
     }
     this.tabPins.delete(tabId);
     this.lastActiveAt.delete(tabId);
+  }
+
+  /**
+   * tl2312（面①，报告 §2.2 修法）：同一代记录撤出时同步检查并松开全部持有面
+   * ——store 记录数组、身份/归属/匹配索引、投影缓存、挂起全文请求。记账
+   * （bodyBytes/eviction 事件）先行读数，随后才松引用；Markdown 缓存按
+   * revision 内容寻址、不随会话撤出（预算 LRU 自治），正文与可见选区保护
+   * 由其 pin 机制继续承担。
+   */
+  private releaseSessionRecords(session: SessionTranscript): void {
+    session.records = [];
+    session.byId = new Map();
+    session.toolResultOwners = new Map();
+    session.contributions = new Map();
+    session.consumed = new Set();
+    session.consumedBy = new Map();
+    session.unresolvedCalls = new Map();
+    session.pendingPositional = new Map();
+    session.matchTables = new Map();
+    session.itemsCache = null;
+    session.pendingContent = new Map();
+    session.bodyBytes = 0;
   }
 
   private evictSession(
@@ -602,6 +631,7 @@ export class TranscriptStore {
     // say which tab lost its transcript or why. Record it for the monitor board.
     // Task 196: also record the pressure that triggered it, so "why is the cache
     // cold" is answerable from the log instead of only from the veto it causes.
+    // 读数先取（records/bodyBytes），随后松引用（releaseSessionRecords）。
     noteEviction({
       tabId: session.tabId,
       sessionPath: session.sessionPath,
@@ -611,6 +641,7 @@ export class TranscriptStore {
       residentSessions: pressure?.residentSessions,
       totalBodyBytes: pressure?.totalBodyBytes,
     });
+    this.releaseSessionRecords(session);
   }
 
   /** True when the tab left the active slot inside the recent-active window. */
@@ -809,6 +840,7 @@ export class TranscriptStore {
       historyStaleExits: this.historyStaleExits,
       historyIncrementalMerges: this.historyIncrementalMerges,
       historyIncrementalFallbacks: this.historyIncrementalFallbacks,
+      markdownOversizedSkips: this.markdown.oversizedSkips,
       budgetVersion: this.appliedBudgetVersion,
     };
   }
@@ -1007,6 +1039,9 @@ export class TranscriptStore {
    * Load the newest page. preferResident serves an LRU-resident session
    * synchronously-equivalent projection without a backend round trip.
    * Returns undefined when the load was superseded/evicted mid-flight.
+   * tl2312（面②）：同一身份 + 同一页形状的在途读合并为一次底层读——点击
+   * 路径加入在途预取（共用一次读取），不同形状/旧代次的调用方照旧自起新读
+   * 并取代在途请求（重入取代语义逐字节保留）。
    */
   async loadLatest(
     tabId: string,
@@ -1048,6 +1083,22 @@ export class TranscriptStore {
       // 读取（矩阵第三态：身份未知禁止旧页当新页，连试读都不花）。
       if (existing.revisionKnown) residentBase = existing;
     }
+    // tl2312（面②）：在途合并门。join 键 = 身份 + 页形状（turns/entries/bytes）；
+    // expectedRevision/expectedDigest 不进 join 键——它们只裁决 resident 快捷道，
+    // 真正的抓取路径两种指纹下返回的都是权威新页。校验在途条目仍是当前会话的
+    // 当前代次：被更新取代（generation 已进）或已被逐出的在途读不可加入。
+    const joinKey = `${key}\n${options.turns ?? 0}\n${options.entries ?? 0}\n${options.bytes ?? 0}`;
+    const current = this.sessions.get(key);
+    const inFlight = this.latestInFlight.get(joinKey);
+    if (
+      inFlight &&
+      current &&
+      inFlight.session === current &&
+      inFlight.generation === current.generation
+    ) {
+      this.touch(current);
+      return inFlight.promise;
+    }
     const session = existing ?? this.newSession(key, tabId, sessionPath);
     session.tabId = tabId;
     session.sessionPath = sessionPath;
@@ -1057,6 +1108,36 @@ export class TranscriptStore {
     this.sessions.set(key, session);
     this.touch(session);
 
+    const request = this.fetchLatestPage(tabId, key, session, generation, options);
+    this.latestInFlight.set(joinKey, { session, generation, promise: request });
+    // 结讫清理：只清自己仍是登记者的条目（被更新形状/代次顶掉的不动）。
+    // then(onOk, onErr) 而非 finally——finally 的派生 promise 会在读失败时
+    // 变成无人处理的 rejection；这里两条路都走清理且派生 promise 落定。
+    const cleanupJoinEntry = () => {
+      if (this.latestInFlight.get(joinKey)?.promise === request) this.latestInFlight.delete(joinKey);
+    };
+    void request.then(cleanupJoinEntry, cleanupJoinEntry);
+    return request;
+  }
+
+  /** tl2312（面②）：在途最新页读登记（join 门与结讫清理见 loadLatest）。 */
+  private readonly latestInFlight = new Map<
+    string,
+    { session: SessionTranscript; generation: number; promise: Promise<TranscriptProjection | undefined> }
+  >();
+
+  private async fetchLatestPage(
+    tabId: string,
+    key: string,
+    session: SessionTranscript,
+    generation: number,
+    options: {
+      turns?: number;
+      entries?: number;
+      bytes?: number;
+      onPhase?: (phase: "bridge" | "bridge-retry" | "convert", ms: number) => void;
+    },
+  ): Promise<TranscriptProjection | undefined> {
     const { turns, entries, bytes } = options;
     const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
     // tl2123: performance.now() yields sub-millisecond floats (DOMHighResTimeStamp);
@@ -1130,7 +1211,11 @@ export class TranscriptStore {
     session.revisionKnown = sliceRevisionKnown(slice);
     session.digest = slice.digest ?? "";
     session.epoch = slice.epoch ?? session.epoch;
-    this.autoFetchRefs(session);
+    // tl2312（面③，报告 §5.2 全文行）：切断推测读取触发的全文请求——最新页
+    // 返回后不再遍历 refs 自动取全文。全文只在用户看见（TranscriptBlockView
+    // 挂载 → requestEntryFullContent）、展开/复制/检索/导出（requestFullContent
+    // 原契约）时按需取；去重（pendingContent）与旧代拒收（generation 守卫）不变。
+    // 预取/后台加载由此不再产生未展示的全文传输与持有。
     this.enforceBudgets();
     if (this.sessions.get(key) !== session) return undefined; // evicted by the budget
     return this.projectionOf(session);
@@ -1292,14 +1377,9 @@ export class TranscriptStore {
     for (const listener of listeners) listener(change);
   }
 
-  /** Newest-page refs resolve eagerly so the visible transcript is complete. */
-  private autoFetchRefs(session: SessionTranscript): void {
-    for (const rec of session.records) {
-      for (const ref of rec.refs) {
-        void this.requestFullContent(session.tabId, rec.entryId, ref.field).catch(() => {});
-      }
-    }
-  }
+  // tl2312（面③）：autoFetchRefs（最新页 refs 自动取全文）已删除——推测性
+  // 全文拉取切断，见 loadLatest 内注释；按需入口 = requestEntryFullContent
+  // （挂载，用户看见）+ requestFullContent（展开/复制/检索/导出，原契约）。
 
   // ── markdown cache (populated by the rendering/worker phase) ──────────────
   //

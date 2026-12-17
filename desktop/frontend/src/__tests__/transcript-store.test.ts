@@ -449,10 +449,14 @@ console.log("\ntranscript store");
   const changes: string[] = [];
   store.subscribe("tab-c", (change) => changes.push(...Object.keys(change.patches)));
   const first = await store.loadLatest("tab-c", "/s/c.jsonl", { turns: 12 });
-  // The newest page's refs auto-resolve (asynchronously after the projection).
+  // tl2312 (face ③): the newest page's refs no longer auto-resolve — a load on
+  // its own fetches no full text. The mount-driven entry resolves on demand.
   await new Promise((resolve) => setTimeout(resolve, 0));
-  eq(backend.contentCalls.length, 2, "refs in the newest page auto-fetch their chunks");
+  eq(backend.contentCalls.length, 0, "the newest-page load fetches no full content on its own");
   eq(first?.hasOlder, false, "fixture fits in one page");
+  store.requestEntryFullContent("tab-c", "s1:r0:m1:o0");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  eq(backend.contentCalls.length, 2, "mount-driven request fetches the ref's chunks");
   const assistant = (store.peek("tab-c", "/s/c.jsonl")?.items ?? []).find((item) => item.kind === "assistant");
   eq(assistant?.kind === "assistant" && assistant.text, full, "resolved full content replaces the inline preview");
   ok(changes.includes("he:s1:r0:m1:o0"), "content resolution notifies subscribers with item patches");
@@ -483,10 +487,13 @@ console.log("\ntranscript store");
   const store = new TranscriptStore(backend);
   backend.sliceGate = deferred<HistorySlice>();
   const firstGate = backend.sliceGate;
-  const p1 = store.loadLatest("tab-g", "/s/g.jsonl");
+  const p1 = store.loadLatest("tab-g", "/s/g.jsonl", { turns: 12 });
   backend.sliceGate = deferred<HistorySlice>();
   const secondGate = backend.sliceGate;
-  const p2 = store.loadLatest("tab-g", "/s/g.jsonl"); // supersedes: bumps generation
+  // tl2312 (face ②): same-shape loads now JOIN the in-flight read; a superseding
+  // load is a shape-mismatched one — it starts its own read and discards the
+  // first load's late response as before.
+  const p2 = store.loadLatest("tab-g", "/s/g.jsonl", { turns: 60 }); // supersedes: bumps generation
   firstGate.resolve(backend.slice(0, 2));
   eq(await p1, undefined, "superseded load discards its late response");
   secondGate.resolve(backend.slice(0, 2));
@@ -511,20 +518,24 @@ console.log("\ntranscript store");
     refs,
   );
   const store = new TranscriptStore(backend);
+  await store.loadLatest("tab-l", "/s/l.jsonl", { turns: 12 });
   backend.contentGate = deferred<HistoryContentChunk>();
   const staleGate = backend.contentGate;
-  const first = store.loadLatest("tab-l", "/s/l.jsonl", { turns: 12 });
+  // tl2312 (face ③): the in-flight content request starts from the on-demand
+  // (mount-driven) entry, not from the load itself.
+  const pending = store.requestFullContent("tab-l", "s1:r0:m1:o0", "content");
   await new Promise((resolve) => setTimeout(resolve, 0));
-  eq(backend.contentCalls.length, 1, "auto-fetch of the first load is in flight");
+  eq(backend.contentCalls.length, 1, "on-demand full-content request is in flight");
   // A fresh load (session switch/rebind) bumps the generation while the first
   // load's content request is still awaiting its chunk.
   const reload = store.loadLatest("tab-l", "/s/l.jsonl", { turns: 12 });
   staleGate.resolve({ entryId: "s1:r0:m1:o0", field: "content", chunk: 0, chunks: 2, data: "STALE", done: true, stale: false });
-  await first;
+  eq(await pending, undefined, "superseded content request resolves undefined");
   await reload;
   await new Promise((resolve) => setTimeout(resolve, 0));
+  eq(backend.contentCalls.length, 1, "the discarded request issued no further chunk reads");
   const assistant = (store.peek("tab-l", "/s/l.jsonl")?.items ?? []).find((item) => item.kind === "assistant");
-  eq(assistant?.kind === "assistant" && assistant.text, full, "late content chunk from a previous generation is discarded");
+  eq(assistant?.kind === "assistant" && assistant.text, "y".repeat(16), "late content chunk from a previous generation is discarded (preview kept)");
 }
 
 // ── stale cursor reloads from the latest page ───────────────────────────────
