@@ -1125,12 +1125,15 @@ export class TranscriptStore {
     this.sessions.set(key, session);
     this.touch(session);
 
-    const request = this.fetchLatestPage(tabId, sessionPath, key, session, generation, options);
+    const request = this.fetchLatestPage(tabId, key, session, generation, options);
     this.latestInFlight.set(joinKey, { session, generation, promise: request });
     // 结讫清理：只清自己仍是登记者的条目（被更新形状/代次顶掉的不动）。
-    void request.finally(() => {
+    // then(onOk, onErr) 而非 finally——finally 的派生 promise 会在读失败时
+    // 变成无人处理的 rejection；这里两条路都走清理且派生 promise 落定。
+    const cleanupJoinEntry = () => {
       if (this.latestInFlight.get(joinKey)?.promise === request) this.latestInFlight.delete(joinKey);
-    });
+    };
+    void request.then(cleanupJoinEntry, cleanupJoinEntry);
     return request;
   }
 
@@ -1142,7 +1145,6 @@ export class TranscriptStore {
 
   private async fetchLatestPage(
     tabId: string,
-    sessionPath: string,
     key: string,
     session: SessionTranscript,
     generation: number,

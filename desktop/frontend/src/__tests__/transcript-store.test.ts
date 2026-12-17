@@ -487,10 +487,13 @@ console.log("\ntranscript store");
   const store = new TranscriptStore(backend);
   backend.sliceGate = deferred<HistorySlice>();
   const firstGate = backend.sliceGate;
-  const p1 = store.loadLatest("tab-g", "/s/g.jsonl");
+  const p1 = store.loadLatest("tab-g", "/s/g.jsonl", { turns: 12 });
   backend.sliceGate = deferred<HistorySlice>();
   const secondGate = backend.sliceGate;
-  const p2 = store.loadLatest("tab-g", "/s/g.jsonl"); // supersedes: bumps generation
+  // tl2312 (face ②): same-shape loads now JOIN the in-flight read; a superseding
+  // load is a shape-mismatched one — it starts its own read and discards the
+  // first load's late response as before.
+  const p2 = store.loadLatest("tab-g", "/s/g.jsonl", { turns: 60 }); // supersedes: bumps generation
   firstGate.resolve(backend.slice(0, 2));
   eq(await p1, undefined, "superseded load discards its late response");
   secondGate.resolve(backend.slice(0, 2));
