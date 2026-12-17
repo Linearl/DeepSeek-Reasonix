@@ -1,4 +1,19 @@
 {
+  "limits": {
+    "banner": 192,
+    "commented-code": 5,
+    "complexity": 2778,
+    "desktop-dep": 0,
+    "desktop-shell-symbol": 0,
+    "essay": 22173,
+    "file-size": 190155,
+    "function-size": 19605,
+    "layering": 2,
+    "marker": 0,
+    "narrative": 187,
+    "struct-state": 234,
+    "test-file-size": 60030
+  },
   "files": {
     "benchmarks/experience/collect.go": {
       "complexity": 7,
@@ -5309,7 +5324,7 @@
     },
     "internal/control/refs.go": {
       "essay": 9,
-      "file-size": 890,
+      "file-size": 885,
       "function-size": 3
     },
     "internal/control/refs_test.go": {
@@ -7260,20 +7275,5 @@
     "workers/crash-report/src/index.ts": {
       "file-size": 892
     }
-  },
-  "limits": {
-    "banner": 192,
-    "commented-code": 5,
-    "complexity": 2778,
-    "desktop-dep": 0,
-    "desktop-shell-symbol": 0,
-    "essay": 22173,
-    "file-size": 190160,
-    "function-size": 19605,
-    "layering": 2,
-    "marker": 0,
-    "narrative": 187,
-    "struct-state": 234,
-    "test-file-size": 60030
   }
 }
