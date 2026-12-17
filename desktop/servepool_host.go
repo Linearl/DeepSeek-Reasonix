@@ -78,6 +78,14 @@ func (a *App) startServePool(ctx context.Context) {
 		Sessions:   a.globalServePoolSessions,
 		History:    serve.HistoryJSONForFile,
 		AllowedDir: globalVirtualDir,
+		// tl2323: GC 代理模式把 POST /p/global/resume 与 GET /p/global/history
+		// 当统一读取入口——真实项目的会话路径在各项目的会话目录，单 AllowedDir
+		// 会把项目会话 403 挡死（桌面日志 20261218 00:08:10 手机端实测）。这里
+		// 供出 live 的桌面托管会话目录集（global + 每个注册项目根），逐请求
+		// 解析（项目注册表运行时可变）。放行面=同一 bearer 调用方经各项目
+		// /p/<id>/sessions、/p/<id>/history 本就能读的同一批目录，不新增访问类；
+		// gateway 侧 Dir(path) 仍须精确等于集合内目录（子目录/穿越仍拒）。
+		AllowedDirsFn: a.virtualGlobalAllowedDirs,
 	})
 	// Task 249: every explicit remote takeover (GC 获取所有权) prompts the
 	// desktop user before the request reaches the pooled serve — the marker
@@ -248,6 +256,27 @@ func loadSessionGroupTitles() map[string]string {
 		}
 	}
 	return out
+}
+
+// virtualGlobalAllowedDirs lists the session directories the virtual "global"
+// scope may read session files from (tl2323, the VirtualSource.AllowedDirsFn
+// hook): the global session dir plus every registered project root's session
+// dir — exactly the desktop-managed dirs the pool's per-project proxied
+// endpoints already expose. Evaluated per request (the projects registry
+// changes at runtime, and resume/history are rare control reads, so the
+// registry read here is not a hot path). Returns raw OS paths; the gateway
+// normalizes. Empty entries are skipped.
+func (a *App) virtualGlobalAllowedDirs() []string {
+	dirs := []string{}
+	if d := strings.TrimSpace(desktopSessionDir("")); d != "" {
+		dirs = append(dirs, d)
+	}
+	for _, root := range projectRootsFromRegistry() {
+		if d := strings.TrimSpace(desktopSessionDir(strings.TrimSpace(root))); d != "" {
+			dirs = append(dirs, d)
+		}
+	}
+	return dirs
 }
 
 // projectColorsFromRegistry maps each project root (cleaned) to its color
