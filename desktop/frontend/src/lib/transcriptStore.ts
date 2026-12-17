@@ -148,6 +148,12 @@ interface TranscriptRecord {
   /** field -> true when the backend reported the ref stale; preview is kept. */
   staleRefs?: Record<string, true>;
   bytes: number;
+  /**
+   * tl2313 状态②：本条目落页时刻的字节量（截断预览形态）。bytes 会随 ref 全文
+   * 折入而变化（applyResolvedField 改写 message 后重算），不能作跨读身份比对；
+   * cutBytes 冻结落页形态，供「仅尾部追加」证明的重叠锚逐字节核对。
+   */
+  cutBytes: number;
 }
 
 interface RecordConversion {
@@ -230,6 +236,14 @@ function sessionKeyFor(tabId: string, sessionPath: string): string {
   return `${tabId}\n${sessionPath}`;
 }
 
+/**
+ * tl2313 状态②「仅尾部追加」证明的尾窗试读预算：最后未闭合回合重取 + 1 个
+ * 重叠锚回合。证明成立时这次轻读替代整页重取（读字节下降的对证口径）；证明
+ * 不成立即弃用试读结果、走正常页读取（省 0 可接受）。turns 计可见用户回合，
+ * 后端 normalize 只对 <=0 设默认下限，2 原样生效。
+ */
+const TAIL_APPEND_PROBE_TURNS = 2;
+
 function sliceRevisionKnown(slice: Pick<HistorySlice, "revision" | "revisionKnown">): boolean {
   // Compatibility with the first HistorySlice contract: positive revisions
   // were already canonical, but revisionKnown was not exposed yet.
@@ -244,13 +258,15 @@ function compareRecords(a: Pick<TranscriptRecord, "order" | "entryId">, b: Pick<
 import { recordBytes } from "./transcriptRecordBytes";
 
 function entryToRecord(entry: HistoryEntry): TranscriptRecord {
+  const bytes = recordBytes(entry.message);
   return {
     entryId: entry.entryId,
     turn: entry.turn,
     order: entry.order,
     message: entry.message,
     refs: asArray<HistoryContentRef>(entry.refs),
-    bytes: recordBytes(entry.message),
+    bytes,
+    cutBytes: bytes,
   };
 }
 
@@ -1062,6 +1078,10 @@ export class TranscriptStore {
   ): Promise<TranscriptProjection | undefined> {
     const key = sessionKeyFor(tabId, sessionPath);
     const existing = this.sessions.get(key);
+    // tl2313 状态②准入：驻留快照在手且调用方指纹已前进（驻留过期刷新）时，
+    // 先试「仅尾部追加」证明读；指纹一致的复用（状态①）与无驻留/身份未知的
+    // 加载保持原路径字节不动。
+    let residentBase: SessionTranscript | undefined;
     if (options.preferResident && existing && existing.records.length > 0) {
       // The resident shortcut must still honour the caller's fingerprint. Serving the page
       // without checking it means a session rewritten while the tab was away - a new turn, a
@@ -1077,6 +1097,9 @@ export class TranscriptStore {
         return this.projectionOf(existing);
       }
       // Fingerprint advanced: fall through and refetch against the settled revision.
+      // 身份未知（revision 不带 known 标记）的驻留页给不出证明，直接走正常页
+      // 读取（矩阵第三态：身份未知禁止旧页当新页，连试读都不花）。
+      if (existing.revisionKnown) residentBase = existing;
     }
     const session = existing ?? this.newSession(key, tabId, sessionPath);
     session.tabId = tabId;
@@ -1095,6 +1118,40 @@ export class TranscriptStore {
     const roundPhaseMs = (elapsed: number): number =>
       Number.isFinite(elapsed) && elapsed > 0 ? Math.round(elapsed) : 0;
     let phaseStartedAt = nowMs();
+
+    // ── tl2313 状态②：尾窗试读 + 读前后双验证（读前=residentBase 指纹与
+    // cutBytes 身份锚，读后=tailAppendProven）。证明成立→保留已验证稳定前缀、
+    // 仅按 entryId 身份并入尾增量；证明不足→弃用试读结果、走正常页读取。 ──
+    if (residentBase) {
+      phaseStartedAt = nowMs();
+      const probe = await this.fetchSlice(tabId, {
+        cursor: "",
+        turns: TAIL_APPEND_PROBE_TURNS,
+        entries,
+        bytes,
+      });
+      options.onPhase?.("bridge", roundPhaseMs(nowMs() - phaseStartedAt));
+      if (this.sessions.get(key) !== session || session.generation !== generation) return undefined;
+      if (this.tailAppendProven(residentBase, probe)) {
+        this.appendRecords(session, asArray<HistoryEntry>(probe.entries));
+        // 驻留窗口翻页态（nextCursor/hasOlder/startTurn）原样保留——窗口底没动，
+        // loadOlder 的续页语义不变；身份与回合水位按试读页推进。
+        session.revision = probe.revision ?? session.revision;
+        session.revisionKnown = sliceRevisionKnown(probe);
+        session.digest = probe.digest ?? session.digest;
+        session.epoch = probe.epoch ?? session.epoch;
+        session.totalTurns = Math.max(session.totalTurns, probe.totalTurns ?? 0);
+        session.endTurn = Math.max(session.endTurn, probe.endTurn ?? 0);
+        this.historyIncrementalMerges += 1;
+        this.autoFetchRefs(session);
+        this.enforceBudgets();
+        if (this.sessions.get(key) !== session) return undefined; // evicted by the budget
+        return this.projectionOf(session);
+      }
+      this.historyIncrementalFallbacks += 1;
+      phaseStartedAt = nowMs();
+    }
+
     let slice = await this.fetchSlice(tabId, { cursor: "", turns, entries, bytes });
     options.onPhase?.("bridge", roundPhaseMs(nowMs() - phaseStartedAt));
     if (this.sessions.get(key) !== session || session.generation !== generation) return undefined;
@@ -1205,6 +1262,44 @@ export class TranscriptStore {
     return session.revision === (slice.revision ?? 0) &&
       session.revisionKnown === sliceRevisionKnown(slice) &&
       session.digest === (slice.digest ?? "");
+  }
+
+  /**
+   * tl2313 状态②「仅尾部追加」证明——增量复用的前提断言（读前后双验证的读后
+   * 半；读前半=residentBase 的指纹与 cutBytes 身份锚）。全部成立才允许把试读
+   * 页并入驻留前缀，任何一条不成立=证明不足→调用方走正常页读取（省 0 可接
+   * 受）。只用读侧已有证据，单凭页变大/mtime 不算证明（DP-0032：不新增持久
+   * 化索引，不放松既有身份校验）：
+   *
+   *  ① 试读页未标 stale（后端身份校验的显式否决）；
+   *  ② 双侧身份已知——revision 不可知的会话给不出证明，走矩阵第三态；
+   *  ③ rewrite epoch 相同：改写/压缩替换必 bump epoch（entryId 的 r 分量同源，
+   *     同 epoch=无改写落盘；与 Go cursorMatchesPrefix 的 lineage 论证同源）；
+   *  ④ ledger revision 单调不回退；等 revision 必等 digest（同 revision 异
+   *     digest=改写，即「相同大小替换」类伪装的读侧判据）；
+   *  ⑤ 重叠锚：试读页与驻留记录按 entryId 相交 ≥1，且相交条目 turn/order 一致、
+   *     cutBytes 逐字节相等——同 id 异内容（同路径换绑/旧记录被改/跨页工具结果
+   *     改内容）在这里现形；零重叠=前缀证明不足。
+   */
+  private tailAppendProven(base: SessionTranscript, slice: HistorySlice): boolean {
+    if (!base || base.records.length === 0) return false;
+    if (slice.stale) return false;
+    if (!base.revisionKnown || !sliceRevisionKnown(slice)) return false;
+    if ((slice.epoch ?? 0) !== base.epoch) return false;
+    const sliceRevision = slice.revision ?? 0;
+    if (sliceRevision < base.revision) return false;
+    if (sliceRevision === base.revision && (slice.digest ?? "") !== base.digest) return false;
+    const entries = asArray<HistoryEntry>(slice.entries);
+    if (entries.length === 0) return false;
+    let overlap = 0;
+    for (const entry of entries) {
+      const rec = base.byId.get(entry.entryId);
+      if (!rec) continue;
+      if (rec.turn !== entry.turn || rec.order !== entry.order) return false;
+      if (rec.cutBytes !== recordBytes(entry.message)) return false;
+      overlap += 1;
+    }
+    return overlap > 0;
   }
 
   // ── lazy content ──────────────────────────────────────────────────────────
