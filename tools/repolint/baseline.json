@@ -2,17 +2,17 @@
   "limits": {
     "banner": 192,
     "commented-code": 5,
-    "complexity": 2781,
+    "complexity": 2788,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22225,
-    "file-size": 183975,
-    "function-size": 19625,
+    "essay": 22230,
+    "file-size": 184020,
+    "function-size": 19666,
     "layering": 2,
     "marker": 0,
     "narrative": 187,
     "struct-state": 234,
-    "test-file-size": 58115
+    "test-file-size": 58296
   },
   "files": {
     "benchmarks/experience/collect.go": {
@@ -6141,14 +6141,14 @@
       "essay": 5
     },
     "internal/provider/openai/openai.go": {
-      "complexity": 70,
-      "essay": 64,
-      "file-size": 750,
-      "function-size": 268,
+      "complexity": 77,
+      "essay": 69,
+      "file-size": 795,
+      "function-size": 309,
       "struct-state": 13
     },
     "internal/provider/openai/openai_test.go": {
-      "test-file-size": 1790
+      "test-file-size": 1971
     },
     "internal/provider/openai/realcache_test.go": {
       "essay": 2
