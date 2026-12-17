@@ -341,6 +341,36 @@ ok(
   `switch OFF again: new bare input goes http:// (got "${qrCodeText()}")`,
 );
 
+// ── F3: 「复制链接」 copy pins (tri-locale source level) ──
+ok(
+  zhSource.includes('"localserver.qrCopyLink": "复制链接"'),
+  'zh qrCopyLink reads 「复制链接」 (the 复制连接 typo is gone)',
+);
+ok(
+  zhSource.includes('"localserver.qrCopyLink": "复制连接"') === false,
+  "BREAK-IF-RED copy pin: the zh typo form must not reappear",
+);
+ok(
+  zhTWSource.includes('"localserver.qrCopyLink": "複製連結"'),
+  'zh-TW qrCopyLink reads 「複製連結」 (correct, pinned)',
+);
+ok(
+  enSource.includes('"localserver.qrCopyLink": "Copy link"'),
+  'en qrCopyLink reads "Copy link" (correct, pinned)',
+);
+ok(
+  zhSource.includes('"localserver.qrHttpsToggle": "启用 https"')
+    && zhTWSource.includes('"localserver.qrHttpsToggle": "啟用 https"')
+    && enSource.includes('"localserver.qrHttpsToggle": "Enable https"'),
+  "the switch label key exists in all three locales",
+);
+ok(
+  zhSource.includes('"localserver.qrHttpsHint"')
+    && zhTWSource.includes('"localserver.qrHttpsHint"')
+    && enSource.includes('"localserver.qrHttpsHint"'),
+  "the switch hint key exists in all three locales",
+);
+
 if (mounted) {
   const cur = mounted;
   mounted = null;
