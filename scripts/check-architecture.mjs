@@ -122,7 +122,10 @@ function tsSpecifiers(src) {
   for (const re of TS_SPEC_RES) {
     for (const m of src.matchAll(re)) {
       const lineStart = src.lastIndexOf("\n", m.index) + 1;
-      let lineEnd = src.indexOf("\n", m.index);
+      // 行尾从 lineStart 起找：前缀锚 (?:^|\n) 会吃掉换行符，若从 m.index 找
+      // 行尾会命中匹配前的那个换行，行内容恒为空串，中段 import type 的豁免
+      // 判据永不命中（tl2286：4 条 kernel→presentation 假阳性根因）。
+      let lineEnd = src.indexOf("\n", lineStart);
       if (lineEnd === -1) lineEnd = src.length;
       const line = src.slice(lineStart, lineEnd);
       if (/^[ \t]*(?:import|export)\s+type\b/.test(line)) continue; // 纯类型导入不构成运行时边
