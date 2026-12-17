@@ -188,6 +188,12 @@ func (a *App) publishStagedVersion(sourceDir, version, callerSession string) (st
 	// record it so the next launch's auto-resume family may fire (a plain
 	// RestartDesktop deliberately writes no marker).
 	writeUpdateRestartMarker("publish", version)
+	// 任务763: this process exits as an update restart, so
+	// the shutdown retire-superseded check (running ≠ active is the design
+	// here) defers to the relaunched version instead of WARNing.
+	// tl2295: armed immediately after the marker — the two are one
+	// commit-point pair, and the structure guard pins them within 8 lines.
+	a.updateRestartExit.Store(true)
 	// tl2259: the crash judges (launcher watchdog + next boot's residue
 	// disposition) vouch through the single planned-exit registry, not the
 	// resume marker — register at the same commit point. A grace-window
@@ -197,10 +203,6 @@ func (a *App) publishStagedVersion(sourceDir, version, callerSession string) (st
 	if err := plannedexit.Register(plannedexit.ReasonUpdatePublish, version); err != nil {
 		slog.Warn("restart: register planned update publish exit", "err", err)
 	}
-	// 任务763: same commit point — this process exits as an update restart, so
-	// the shutdown retire-superseded check (running ≠ active is the design
-	// here) defers to the relaunched version instead of WARNing.
-	a.updateRestartExit.Store(true)
 
 	slog.Info("restart: publish committed; relaunching", "version", version)
 	if err := restartStartLauncher(filepath.Join(installRoot, launcherName), os.Getpid()); err != nil {
@@ -558,6 +560,12 @@ func (a *App) restartActiveVersionExempt(callerSession, markerReason string) (re
 			version = ptr.ActiveVersion
 		}
 		writeUpdateRestartMarker(markerReason, version)
+		// 任务763: an armed marker means an update-family exit — arm the
+		// shutdown retire-superseded exemption the same way (763 注：该检查
+		// 交由重启后的新版本进程执行)。
+		// tl2295: armed immediately after the marker — the two are one
+		// commit-point pair, and the structure guard pins them within 8 lines.
+		a.updateRestartExit.Store(true)
 		// tl2259: same commit point — the restart_update tool's restart action
 		// registers its planned exit (reason restart_active) for the single
 		// crash-judge registry. 破坏即红：删掉本行，
@@ -565,10 +573,6 @@ func (a *App) restartActiveVersionExempt(callerSession, markerReason string) (re
 		if err := plannedexit.Register(plannedexit.ReasonRestartActive, markerReason); err != nil {
 			slog.Warn("restart: register planned restart-active exit", "err", err)
 		}
-		// 任务763: an armed marker means an update-family exit — arm the
-		// shutdown retire-superseded exemption the same way (763 注：该检查
-		// 交由重启后的新版本进程执行)。
-		a.updateRestartExit.Store(true)
 	}
 	if err := restartStartLauncher(launcherPath, os.Getpid()); err != nil {
 		slog.Error("restart: launcher start failed", "err", err)
