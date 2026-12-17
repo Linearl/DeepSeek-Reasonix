@@ -1108,7 +1108,7 @@ export class TranscriptStore {
     this.sessions.set(key, session);
     this.touch(session);
 
-    const request = this.fetchLatestPage(tabId, key, session, generation, options);
+    const request = this.fetchLatestPage(tabId, key, session, generation, residentBase, options);
     this.latestInFlight.set(joinKey, { session, generation, promise: request });
     // 结讫清理：只清自己仍是登记者的条目（被更新形状/代次顶掉的不动）。
     // then(onOk, onErr) 而非 finally——finally 的派生 promise 会在读失败时
@@ -1131,6 +1131,10 @@ export class TranscriptStore {
     key: string,
     session: SessionTranscript,
     generation: number,
+    // tl2313 状态②准入（loadLatest 捕获、此处消费）：指纹已前进且身份已知的
+    // 驻留页——尾窗试读的证明基座。tl2312×tl2313 滚合随件：抓取体抽取成
+    // fetchLatestPage 后经参数穿线，作用域断修复、语义不变。
+    residentBase: SessionTranscript | undefined,
     options: {
       turns?: number;
       entries?: number;
@@ -1171,7 +1175,8 @@ export class TranscriptStore {
         session.totalTurns = Math.max(session.totalTurns, probe.totalTurns ?? 0);
         session.endTurn = Math.max(session.endTurn, probe.endTurn ?? 0);
         this.historyIncrementalMerges += 1;
-        this.autoFetchRefs(session);
+        // tl2312 面③：推测全文拉取已切断——合并条目的 refs 按需经
+        // requestEntryFullContent 拉取（用户看见/展开/复制时），此处不再自动取全文。
         this.enforceBudgets();
         if (this.sessions.get(key) !== session) return undefined; // evicted by the budget
         return this.projectionOf(session);
