@@ -1063,6 +1063,9 @@ export class TranscriptStore {
    * Load the newest page. preferResident serves an LRU-resident session
    * synchronously-equivalent projection without a backend round trip.
    * Returns undefined when the load was superseded/evicted mid-flight.
+   * tl2312（面②）：同一身份 + 同一页形状的在途读合并为一次底层读——点击
+   * 路径加入在途预取（共用一次读取），不同形状/旧代次的调用方照旧自起新读
+   * 并取代在途请求（重入取代语义逐字节保留）。
    */
   async loadLatest(
     tabId: string,
@@ -1097,6 +1100,22 @@ export class TranscriptStore {
       }
       // Fingerprint advanced: fall through and refetch against the settled revision.
     }
+    // tl2312（面②）：在途合并门。join 键 = 身份 + 页形状（turns/entries/bytes）；
+    // expectedRevision/expectedDigest 不进 join 键——它们只裁决 resident 快捷道，
+    // 真正的抓取路径两种指纹下返回的都是权威新页。校验在途条目仍是当前会话的
+    // 当前代次：被更新取代（generation 已进）或已被逐出的在途读不可加入。
+    const joinKey = `${key}\n${options.turns ?? 0}\n${options.entries ?? 0}\n${options.bytes ?? 0}`;
+    const current = this.sessions.get(key);
+    const inFlight = this.latestInFlight.get(joinKey);
+    if (
+      inFlight &&
+      current &&
+      inFlight.session === current &&
+      inFlight.generation === current.generation
+    ) {
+      this.touch(current);
+      return inFlight.promise;
+    }
     const session = existing ?? this.newSession(key, tabId, sessionPath);
     session.tabId = tabId;
     session.sessionPath = sessionPath;
@@ -1106,6 +1125,34 @@ export class TranscriptStore {
     this.sessions.set(key, session);
     this.touch(session);
 
+    const request = this.fetchLatestPage(tabId, sessionPath, key, session, generation, options);
+    this.latestInFlight.set(joinKey, { session, generation, promise: request });
+    // 结讫清理：只清自己仍是登记者的条目（被更新形状/代次顶掉的不动）。
+    void request.finally(() => {
+      if (this.latestInFlight.get(joinKey)?.promise === request) this.latestInFlight.delete(joinKey);
+    });
+    return request;
+  }
+
+  /** tl2312（面②）：在途最新页读登记（join 门与结讫清理见 loadLatest）。 */
+  private readonly latestInFlight = new Map<
+    string,
+    { session: SessionTranscript; generation: number; promise: Promise<TranscriptProjection | undefined> }
+  >();
+
+  private async fetchLatestPage(
+    tabId: string,
+    sessionPath: string,
+    key: string,
+    session: SessionTranscript,
+    generation: number,
+    options: {
+      turns?: number;
+      entries?: number;
+      bytes?: number;
+      onPhase?: (phase: "bridge" | "bridge-retry" | "convert", ms: number) => void;
+    },
+  ): Promise<TranscriptProjection | undefined> {
     const { turns, entries, bytes } = options;
     const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
     // tl2123: performance.now() yields sub-millisecond floats (DOMHighResTimeStamp);

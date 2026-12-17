@@ -30,9 +30,13 @@ export type PrefetchCandidate = {
   digest?: string;
 };
 
-/** How many tabs one switch may warm. More than two rarely pays off: switching
- * is a two-tab motion (leave, arrive) plus at most one return. */
-export const PREFETCH_MAX_PER_TRIGGER = 2;
+/**
+ * How many tabs one switch may warm. tl2312（面②，报告 §5.2）：只留意图最强的
+ * 1 个候选——悬停预取本就单候选，MRU 预取从 2 收敛到 1，满额一轮少 0.5 MiB
+ * 传输、少 1 MiB 潜在前端持有；被移出的候选由点击路径按需读（store 的在途
+ * 合并门保证与在途预取共用一次底层读）。
+ */
+export const PREFETCH_MAX_PER_TRIGGER = 1;
 
 /** A tab already warmed stays warm for a while; re-reading it on every switch
  * would turn a background nicety into steady I/O. */
