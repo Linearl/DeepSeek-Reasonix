@@ -15,6 +15,8 @@ export class TranscriptMarkdownCache {
   private readonly pins = new Map<string, number>();
   bytes = 0;
   evictions = 0;
+  /** tl2312: 单条超大解析结果被拒存的次数（诊断面，随 stats 外发）。 */
+  oversizedSkips = 0;
 
   constructor(budgetBytes: number) {
     this.budgetBytes = Math.max(0, budgetBytes);
@@ -58,13 +60,27 @@ export class TranscriptMarkdownCache {
   }
 
   set(entryId: string | undefined, revision: number, value: ParsedMarkdownValue): void {
+    const bytes = Math.max(0, value.bytes);
+    // tl2312（面①，报告 §2.2③）：单个过大的解析结果当次展示不入缓存——调用方
+    // 拿到的 value 照常用于本次渲染，只是不再进可复用 LRU。理由：enforceBudget
+    // 永远保底一条，一条超大条目会把工作集全部挤出去还自己占死预算，之后每次
+    // 滚动都全量重解析（同路径滚动变慢的实证形态）。上限 = max(1MiB, 预算/8)：
+    // 预算为 0/极小时仍有 1MiB 下限，常规条目不受影响。
+    if (bytes > this.maxEntryBytes()) {
+      this.oversizedSkips += 1;
+      return;
+    }
     const key = this.key(entryId, revision);
     const previous = this.entries.get(key);
     if (previous) this.bytes -= previous.bytes;
-    const bytes = Math.max(0, value.bytes);
     this.entries.set(key, { value, bytes });
     this.bytes += bytes;
     this.enforceBudget();
+  }
+
+  /** 单条入缓存上限：max(1MiB, 预算/8)。 */
+  private maxEntryBytes(): number {
+    return Math.max(1 << 20, Math.floor(this.budgetBytes / 8));
   }
 
   pin(entryId: string | undefined, revision: number): () => void {

@@ -634,10 +634,38 @@ export class TranscriptStore {
   /** Drop all sessions of a tab (pruned surface, closed tab). */
   evictTab(tabId: string): void {
     for (const [key, session] of Array.from(this.sessions.entries())) {
-      if (session.tabId === tabId) this.sessions.delete(key);
+      if (session.tabId === tabId) {
+        this.sessions.delete(key);
+        // tl2312（面①）：撤出记账之外同步松开旧代重引用——在途全文请求的闭包
+        // 会继续持有会话容器直到下一个 chunk 边界，容器字段不松开时整代
+        // records/索引/投影都被拖着（引用链对证：WeakRef 探针不回收）。
+        this.releaseSessionRecords(session);
+      }
     }
     this.tabPins.delete(tabId);
     this.lastActiveAt.delete(tabId);
+  }
+
+  /**
+   * tl2312（面①，报告 §2.2 修法）：同一代记录撤出时同步检查并松开全部持有面
+   * ——store 记录数组、身份/归属/匹配索引、投影缓存、挂起全文请求。记账
+   * （bodyBytes/eviction 事件）先行读数，随后才松引用；Markdown 缓存按
+   * revision 内容寻址、不随会话撤出（预算 LRU 自治），正文与可见选区保护
+   * 由其 pin 机制继续承担。
+   */
+  private releaseSessionRecords(session: SessionTranscript): void {
+    session.records = [];
+    session.byId = new Map();
+    session.toolResultOwners = new Map();
+    session.contributions = new Map();
+    session.consumed = new Set();
+    session.consumedBy = new Map();
+    session.unresolvedCalls = new Map();
+    session.pendingPositional = new Map();
+    session.matchTables = new Map();
+    session.itemsCache = null;
+    session.pendingContent = new Map();
+    session.bodyBytes = 0;
   }
 
   private evictSession(
@@ -652,6 +680,7 @@ export class TranscriptStore {
     // say which tab lost its transcript or why. Record it for the monitor board.
     // Task 196: also record the pressure that triggered it, so "why is the cache
     // cold" is answerable from the log instead of only from the veto it causes.
+    // 读数先取（records/bodyBytes），随后松引用（releaseSessionRecords）。
     noteEviction({
       tabId: session.tabId,
       sessionPath: session.sessionPath,
@@ -661,6 +690,7 @@ export class TranscriptStore {
       residentSessions: pressure?.residentSessions,
       totalBodyBytes: pressure?.totalBodyBytes,
     });
+    this.releaseSessionRecords(session);
   }
 
   /** True when the tab left the active slot inside the recent-active window. */
@@ -833,6 +863,7 @@ export class TranscriptStore {
       markdownBudgetBytes: this.markdown.budgetBytes,
       historyEvictions: this.historyEvictions,
       markdownEvictions: this.markdown.evictions,
+      markdownOversizedSkips: this.markdown.oversizedSkips,
       budgetVersion: this.appliedBudgetVersion,
     };
   }
