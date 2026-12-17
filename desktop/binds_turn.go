@@ -2926,7 +2926,11 @@ func (a *App) servePoolInboxGate(req servepool.InboxGateRequest) (bool, int, str
 	gatewayInboxJSONError := func(status int, code, message string) (bool, int, string, []byte) {
 		payload, merr := json.Marshal(map[string]string{"error": message, "code": code})
 		if merr != nil {
-			payload = []byte(fmt.Sprintf(`{"error":%q,"code":%q}`, message, code))
+			// Unreachable for map[string]string (Marshal cannot fail here);
+			// the fallback answers a fixed coded body so request-derived
+			// text (message may carry err text quoting the input) never
+			// leaves the encoder's HTML escaping (tl2297 reflected-xss).
+			payload = []byte(`{"error":"inbox enqueue failed","code":"inbox_not_submitted"}`)
 		}
 		return true, status, "application/json", payload
 	}
