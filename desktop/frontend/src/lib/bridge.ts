@@ -1536,13 +1536,16 @@ export interface TasklistWriteProbe {
 }
 
 /** tl2160 第10项：面板内新建请求（title/domain/prio 必填——tl.py add
- * 20261205 令；body 可选）。编号由 tl.py 自增分配（claims 台账语义单点）。 */
+ * 20261205 令；body 可选）。编号由 tl.py 自增分配（claims 台账语义单点）。
+ * status（tl2292）：初始状态，"" = tl.py 默认 pending；Go 侧白名单仅
+ * 面板三态 pending/in_progress/blocked（终态不入新建）。 */
 export interface TasklistTaskAddRequest {
   path: string;
   title: string;
   body: string;
   priority: string;
   domain: string;
+  status: string;
 }
 
 /** tl2160 第10项：新建结果。num=tl.py 分配的编号（回执解析失败时 0，

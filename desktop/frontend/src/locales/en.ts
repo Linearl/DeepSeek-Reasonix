@@ -7370,6 +7370,14 @@ export const en = {
   "tasklist.create.open": "New task",
   "tasklist.create.title": "New task",
   "tasklist.create.required": "Title, domain and priority are required (tl.py add rule since 2026-12-05: missing values created empty-field tasks)",
+  // tl2292 domain dropdown (existing + custom) / status tri-state
+  "tasklist.create.domainPick": "Pick a domain",
+  "tasklist.create.domainCustom": "Custom…",
+  "tasklist.create.domainPlaceholder": "Enter a new domain",
+  "tasklist.create.domainBack": "Back to dropdown",
+  "tasklist.create.domainEmpty": "No existing domains yet",
+  "tasklist.create.prioPick": "Pick a priority",
+  "tasklist.create.statusPick": "Pick a status",
   // Item 11 export filtered rows (csv/md)
   "tasklist.export.button": "Export",
   "tasklist.export.working": "Exporting…",

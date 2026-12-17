@@ -280,7 +280,7 @@ function fixtureProbe(available = true): TasklistWriteProbe {
   const queryCalls: { offset?: number; limit?: number }[] = [];
   const detailCalls: number[] = [];
   const saveCellCalls: { num: number; status?: string; priority?: string; baseHash: string }[] = [];
-  const addCalls: { title?: string; domain?: string; priority?: string }[] = [];
+  const addCalls: { title?: string; domain?: string; priority?: string; status?: string }[] = [];
   let cellSaveFail: "conflict" | "error" | null = null;
   const bindings: TasklistPanelBindings = {
     getOverview: () => Promise.resolve({
@@ -318,7 +318,7 @@ function fixtureProbe(available = true): TasklistWriteProbe {
       return Promise.resolve({ ok: true, conflict: false, error: "", output: "updated", num: req.num });
     },
     addTask: (req) => {
-      addCalls.push({ title: req.title, domain: req.domain, priority: req.priority });
+      addCalls.push({ title: req.title, domain: req.domain, priority: req.priority, status: req.status });
       return Promise.resolve({ ok: true, error: "", output: "created: 任务 2161", num: 2161 });
     },
     probeWrite: () => Promise.resolve(fixtureProbe()),
@@ -455,7 +455,8 @@ function fixtureProbe(available = true): TasklistWriteProbe {
   ok(!document.querySelector("[data-testid='tl-cell-menu-status-pending']"), "Esc closes the cell menu");
   ok(Boolean(document.querySelector("[data-testid='tl-panel']")), "panel stays open after cell-menu Esc (不叠关)");
 
-  // 验收3：新建任务。
+  // 验收3：新建任务（tl2292 改造后交互驱动：领域=无常驻自由文本，走
+  // 「自定义…」展开输入通道；优先级=同源徽章下拉 P1）。
   ok(!(document.querySelector("[data-testid='tl-create']") as HTMLButtonElement)?.disabled, "create button enabled when the write channel is available");
   await act(async () => {
     (document.querySelector("[data-testid='tl-create']") as HTMLButtonElement)?.click();
@@ -463,17 +464,22 @@ function fixtureProbe(available = true): TasklistWriteProbe {
   });
   ok(Boolean(document.querySelector("[data-testid='tl-create-modal']")), "create form modal opens");
   const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value")?.set;
-  const setterSel = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, "value")?.set;
   await act(async () => {
     const title = document.querySelector("[data-testid='tl-create-f-title']") as HTMLInputElement;
     setter?.call(title, "面板新建的任务");
     title.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    // tl2292：领域下拉 → 「自定义…」→ 展开的文本输入录新领域。
+    (document.querySelector("[data-testid='tl-create-domain-btn']") as HTMLButtonElement)?.click();
+    await flush();
+    (document.querySelector("[data-testid='tl-create-domain-custom']") as HTMLButtonElement)?.click();
+    await flush();
     const domain = document.querySelector("[data-testid='tl-create-f-domain']") as HTMLInputElement;
     setter?.call(domain, "UI与交互");
     domain.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-    const prio = document.querySelector("[data-testid='tl-create-f-prio']") as HTMLSelectElement;
-    setterSel?.call(prio, "P1");
-    prio.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    // tl2292：优先级下拉（PrioLabel 徽章菜单）选 P1。
+    (document.querySelector("[data-testid='tl-create-prio-btn']") as HTMLButtonElement)?.click();
+    await flush();
+    (document.querySelector("[data-testid='tl-create-prio-opt-P1']") as HTMLButtonElement)?.click();
     await flush();
   });
   const detailBase = detailCalls.length;

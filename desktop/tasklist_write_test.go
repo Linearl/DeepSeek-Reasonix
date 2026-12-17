@@ -620,6 +620,68 @@ func TestAddTasklistTaskArgvWhitelist(t *testing.T) {
 	}
 }
 
+// tl2292：新建任务初始状态三钉面（面板三态 pending/in_progress/blocked）。
+// ① 非默认态 → --status=in_progress 进 add argv（旗标值等号形式，安全面③）；
+// ② 空态 → 无 --status 旗标（tl.py 落默认 pending，旧调用方 argv 零变化）；
+// ③ 终态（done/verified）→ 校验拒绝且零 spawn（白名单=面板三态，
+//    non-goals「不开放全部状态枚举入新建」的 Go 侧防线，拆除即红）。
+func TestAddTasklistTaskStatus(t *testing.T) {
+	path := seedTasklistDB(t)
+	resetTasklistCaches(t)
+	tempTlPyScript(t)
+	calls := installTlPyStub(t)
+	app := &App{}
+
+	res := app.AddTasklistTask(TasklistTaskAddRequest{
+		Path: path, Title: "状态件", Domain: "域", Priority: "P1", Status: "in_progress",
+	})
+	if !res.Ok {
+		t.Fatalf("add with status failed: %+v", res)
+	}
+	var add [][]string
+	for _, argv := range *calls {
+		if len(argv) > 0 && argv[0] == "add" {
+			add = append(add, argv)
+		}
+	}
+	if len(add) != 1 || !containsExact(add[0], "--status=in_progress") {
+		t.Fatalf("add argv must carry --status=in_progress, calls=%v", *calls)
+	}
+
+	*calls = nil
+	res = app.AddTasklistTask(TasklistTaskAddRequest{
+		Path: path, Title: "默认态件", Domain: "域", Priority: "P1", Status: "",
+	})
+	if !res.Ok {
+		t.Fatalf("add with empty status failed: %+v", res)
+	}
+	for _, argv := range *calls {
+		if len(argv) > 0 && argv[0] == "add" {
+			for _, arg := range argv {
+				if strings.HasPrefix(arg, "--status=") {
+					t.Fatalf("empty status must not emit --status flag: %v", argv)
+				}
+			}
+		}
+	}
+
+	for _, bad := range []string{"done", "verified", "cancelled", "watching", "partial"} {
+		*calls = nil
+		res := app.AddTasklistTask(TasklistTaskAddRequest{
+			Path: path, Title: "终态拒绝件", Domain: "域", Priority: "P1", Status: bad,
+		})
+		if res.Ok {
+			t.Fatalf("status %q must be rejected (终态不入新建)", bad)
+		}
+		if !strings.Contains(res.Error, "pending/in_progress/blocked") {
+			t.Fatalf("rejection message names the allowed set: %q", res.Error)
+		}
+		if len(*calls) != 0 {
+			t.Fatalf("status %q rejected but spawned tl.py (零 spawn 防线失效): %v", bad, *calls)
+		}
+	}
+}
+
 // 破坏即红对偶：必填校验缺失（空 title / 空 domain / 非法 prio）→ 拒绝且
 // 业务零 spawn（过滤器拆除即红）。
 func TestAddTasklistTaskValidationRejection(t *testing.T) {

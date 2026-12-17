@@ -327,12 +327,15 @@ func tlpyCommitArgv(num int) []string {
 
 // TasklistTaskAddRequest is one 面板内新建（title/domain/prio 必填——tl.py
 // add 的 20261205 令：漏传产生空字段件 tl2045 判例；body 可选）。
+// Status（tl2292）：初始状态，空串=tl.py 默认 pending；白名单仅面板三态
+// pending/in_progress/blocked（done/verified 等终态不入新建——tl2292 non-goals）。
 type TasklistTaskAddRequest struct {
 	Path     string `json:"path"`
 	Title    string `json:"title"`
 	Body     string `json:"body"`
 	Priority string `json:"priority"` // P0-P3（tl.py _norm_prio 口径）
 	Domain   string `json:"domain"`
+	Status   string `json:"status"`
 }
 
 // TasklistTaskAddResult: Num=tl.py 分配的新编号（回执解析失败时 0，不阻塞
@@ -351,8 +354,13 @@ var tlpyCreatedNumRe = regexp.MustCompile(`created: 任务 (\d+)`)
 // tlpyAddArgv assembles the `add` invocation: flags first, positional title
 // last. Title 以 "-" 开头时插入 "--" 分隔符（argparse：-- 之后全部按位置
 // 参数解析，旗标值不受影响——实测钉死的行为）.
-func tlpyAddArgv(title, domain, prio string) []string {
+func tlpyAddArgv(title, domain, prio, status string) []string {
 	argv := []string{"add", "--domain=" + domain, "--prio=" + prio}
+	// tl2292：初始状态旗标。空串不传（tl.py 落默认 pending——旧调用方零变化）；
+	// 非空必经 validateTlPyAddRequest 白名单（旗标值始终等号形式，安全面③）。
+	if status != "" {
+		argv = append(argv, "--status="+status)
+	}
 	if strings.HasPrefix(title, "-") {
 		argv = append(argv, "--")
 	}
@@ -361,20 +369,29 @@ func tlpyAddArgv(title, domain, prio string) []string {
 
 // validateTlPyAddRequest enforces the add-side whitelist before spawn
 //（安全面④：add 形态的必填校验+枚举校验，与 edit/set 分开钉面）.
-func validateTlPyAddRequest(req TasklistTaskAddRequest) (title, domain, prio string, err error) {
+// status（tl2292）：小写归一后白名单=面板三态 pending/in_progress/blocked，
+// 空串=默认 pending（不传旗标）；其余枚举（终态/部分态）拒绝——新建不开放
+// done/verified 等态（tl2292 non-goals），改态走任务列表内联下拉（tl2160 14）。
+func validateTlPyAddRequest(req TasklistTaskAddRequest) (title, domain, prio, status string, err error) {
 	title = strings.TrimSpace(req.Title)
 	domain = strings.TrimSpace(req.Domain)
 	prio = strings.ToUpper(strings.TrimSpace(req.Priority))
+	status = strings.ToLower(strings.TrimSpace(req.Status))
 	if title == "" {
-		return "", "", "", fmt.Errorf("标题不能为空")
+		return "", "", "", "", fmt.Errorf("标题不能为空")
 	}
 	if domain == "" {
-		return "", "", "", fmt.Errorf("领域必填（tl.py add 自 20261205 起拒绝空领域）")
+		return "", "", "", "", fmt.Errorf("领域必填（tl.py add 自 20261205 起拒绝空领域）")
 	}
 	if !tlpyPrioPattern.MatchString(prio) {
-		return "", "", "", fmt.Errorf("优先级必填且须为 P0/P1/P2/P3：%q", req.Priority)
+		return "", "", "", "", fmt.Errorf("优先级必填且须为 P0/P1/P2/P3：%q", req.Priority)
 	}
-	return title, domain, prio, nil
+	switch status {
+	case "", "pending", "in_progress", "blocked":
+	default:
+		return "", "", "", "", fmt.Errorf("状态仅允许 pending/in_progress/blocked（done/verified 等终态不入新建，改态用任务列表下拉）：%q", req.Status)
+	}
+	return title, domain, prio, status, nil
 }
 
 // AddTasklistTask is the 第10项写通道入口：校验 → tl.py add（编号由 tl.py
@@ -388,7 +405,7 @@ func (a *App) AddTasklistTask(req TasklistTaskAddRequest) TasklistTaskAddResult 
 		res.Error = err.Error()
 		return res
 	}
-	title, domain, prio, err := validateTlPyAddRequest(req)
+	title, domain, prio, status, err := validateTlPyAddRequest(req)
 	if err != nil {
 		res.Error = err.Error()
 		return res
@@ -409,7 +426,7 @@ func (a *App) AddTasklistTask(req TasklistTaskAddRequest) TasklistTaskAddResult 
 		outputs = append(outputs, strings.TrimRight(stdout, "\n"))
 		return true
 	}
-	if !runStep(tlpyAddArgv(title, domain, prio)) {
+	if !runStep(tlpyAddArgv(title, domain, prio, status)) {
 		return res
 	}
 	for _, out := range outputs {

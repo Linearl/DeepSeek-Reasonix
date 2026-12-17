@@ -170,6 +170,10 @@ const SORT_FIRST_DIR: Record<"num" | "priority" | "created", TasklistSortDir> = 
  * 非标准优先级（空/遗留符号）不参与方向翻转，恒排末尾、并列保持原相对序。 */
 const PRIO_SORT_RANK: Record<string, number> = { P0: 0, P1: 1, P2: 2, P3: 3 };
 
+/** tl2292 — 新建弹窗可选的初始状态三态（done/verified 等终态不入新建，
+ * tl2292 non-goals；Go 侧 validateTlPyAddRequest 同一白名单双面钉）。 */
+const CREATE_STATUS_KEYS = ["pending", "in_progress", "blocked"] as const;
+
 function prioSortRank(value: string): number {
   const rank = PRIO_SORT_RANK[value.trim().toUpperCase()];
   return rank === undefined ? Number.POSITIVE_INFINITY : rank;
@@ -260,10 +264,18 @@ export function TasklistPanel({
   const [writeProbe, setWriteProbe] = useState<TasklistWriteProbe | null>(null);
   const writeAvailable = writeProbe?.available === true;
   // tl2160 第10项：新建任务表单态（title/domain/prio 必填 + body 可选）。
+  // tl2292：domain 改下拉（已有领域 + 自定义…），status 可选三态（默认 pending），
+  // createMenu 记三个下拉的互斥开合态（单开——开一个关其余），ref 供 Esc 判空让路。
   const [createOpen, setCreateOpen] = useState(false);
-  const [createForm, setCreateForm] = useState({ title: "", domain: "", priority: "", body: "" });
+  const [createForm, setCreateForm] = useState({ title: "", domain: "", priority: "", body: "", status: "pending" });
   const [createSaving, setCreateSaving] = useState(false);
   const [createError, setCreateError] = useState("");
+  const [createDomainCustom, setCreateDomainCustom] = useState(false);
+  const [createMenu, setCreateMenu] = useState<"domain" | "prio" | "status" | null>(null);
+  const createMenuRef = useRef<"domain" | "prio" | "status" | null>(null);
+  const createDomainBtnRef = useRef<HTMLButtonElement | null>(null);
+  const createPrioBtnRef = useRef<HTMLButtonElement | null>(null);
+  const createStatusBtnRef = useRef<HTMLButtonElement | null>(null);
   // tl2160 第11项：导出（循环 offset 拉全量）在飞态 + 菜单开关。
   const [exporting, setExporting] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
@@ -582,7 +594,27 @@ export function TasklistPanel({
     }
   }, [activePath, b, exporting, filters, t]);
 
-  // ── tl2160 第10项：新建任务提交 ───────────────────────────────────
+  // ── tl2160 第10项：新建任务提交（tl2292：加初始状态；成功/关闭统一清
+  //     下拉与自定义领域态）──────────────────────────────────────────
+  const closeCreateMenus = useCallback(() => {
+    createMenuRef.current = null;
+    setCreateMenu(null);
+  }, []);
+  const openCreateMenu = useCallback((which: "domain" | "prio" | "status") => {
+    createMenuRef.current = which;
+    setCreateMenu(which);
+  }, []);
+  const toggleCreateMenu = useCallback((which: "domain" | "prio" | "status") => {
+    if (createMenuRef.current === which) {
+      closeCreateMenus();
+    } else {
+      openCreateMenu(which);
+    }
+  }, [closeCreateMenus, openCreateMenu]);
+  const resetCreateUi = useCallback(() => {
+    closeCreateMenus();
+    setCreateDomainCustom(false);
+  }, [closeCreateMenus]);
   const createSubmit = useCallback(async () => {
     if (createSaving) return;
     setCreateSaving(true);
@@ -594,14 +626,16 @@ export function TasklistPanel({
         body: createForm.body,
         priority: createForm.priority.trim().toUpperCase(),
         domain: createForm.domain,
+        status: createForm.status,
       });
       if (!res.ok) {
         setCreateError(res.error);
         return;
       }
       setCreateOpen(false);
-      setCreateForm({ title: "", domain: "", priority: "", body: "" });
+      setCreateForm({ title: "", domain: "", priority: "", body: "", status: "pending" });
       setCreateError("");
+      resetCreateUi();
       void loadOverview(true);
       void loadList();
       if (res.num > 0) openDetail(res.num); // 直接开新件详情（回执编号可见化）
@@ -610,7 +644,7 @@ export function TasklistPanel({
     } finally {
       setCreateSaving(false);
     }
-  }, [activePath, b, createForm, createSaving, loadList, loadOverview, openDetail]);
+  }, [activePath, b, createForm, createSaving, loadList, loadOverview, openDetail, resetCreateUi]);
 
   // ── tl2160 第13项：`/` 聚焦搜索（焦点不在任何输入控件时生效）────────
   // 面板 open 且列表 tab；搜索框内按 `/` 时 target 已是输入框 → 命中
@@ -662,6 +696,7 @@ export function TasklistPanel({
   // 让路（弹窗自己的捕获级 Esc 先关弹窗）。tl2160：内联下拉/新建表单开着时
   // 面板同样让路——下拉的 Esc 由 AnchoredPopover window 级 handler 消费，
   // 这里判空让路避免「关下拉连面板一起关」叠关；新建表单置顶层先关表单。
+  // tl2292：新建表单里的领域/优先级/状态下拉开着时 Esc 只关下拉（再按才关表单）。
   const createOpenRef = useRef(false);
   useEffect(() => { createOpenRef.current = createOpen; }, [createOpen]);
   useEffect(() => {
@@ -671,6 +706,10 @@ export function TasklistPanel({
         if (detailNumRef.current !== null) return;
         if (cellMenuRef.current !== null) {
           closeCellMenu(); // 兜底（AnchoredPopover 通常先消费）；防叠关
+          return;
+        }
+        if (createMenuRef.current !== null) {
+          closeCreateMenus(); // 兜底（AnchoredPopover 通常先消费）；只关下拉不关表单
           return;
         }
         if (createOpenRef.current) {
@@ -684,7 +723,7 @@ export function TasklistPanel({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, onClose, closeCellMenu]);
+  }, [open, onClose, closeCellMenu, closeCreateMenus]);
 
   const onBackdropPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
@@ -736,6 +775,20 @@ export function TasklistPanel({
     const base = (overview?.byDomain ?? []).map((c) => c.key).filter((k) => k !== "");
     return filters.domain && !base.includes(filters.domain) ? [filters.domain, ...base] : base;
   }, [overview, filters.domain]);
+  // tl2292：新建弹窗的领域下拉候选=任务库已有领域去重（全库口径 byDomain +
+  // 当前列表行兜底——overview 未回包/失败时下拉仍有已有领域可选，自定义通道不受影响）。
+  const createDomainOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const d of [...(overview?.byDomain ?? []).map((c) => c.key), ...(list?.rows ?? []).map((r) => r.domain)]) {
+      const k = d.trim();
+      if (k !== "" && !seen.has(k)) {
+        seen.add(k);
+        out.push(k);
+      }
+    }
+    return out;
+  }, [overview, list]);
   const hasActiveFilters = useMemo(() => hasActiveTasklistFilters(filters), [filters]);
   // tl1971：列表本地排序（QueryTasks 返回后；未选排序键 = 查询默认序原样透传）。
   // 筛选变化走 loadList 重查，排序键在结果之上独立作用——排序与筛选共存。
@@ -816,7 +869,7 @@ export function TasklistPanel({
           <button type="button" className="btn btn--secondary btn--sm" data-testid="tl-create"
             title={writeAvailable ? t("tasklist.create.open") : (writeProbe?.reason || t("tasklist.create.open"))}
             disabled={!writeAvailable}
-            onClick={() => { setCreateForm({ title: "", domain: "", priority: "", body: "" }); setCreateError(""); setCreateOpen(true); }}>
+            onClick={() => { setCreateForm({ title: "", domain: "", priority: "", body: "", status: "pending" }); setCreateError(""); resetCreateUi(); setCreateOpen(true); }}>
             <Plus size={13} />
             {t("tasklist.create.open")}
           </button>
@@ -1206,14 +1259,18 @@ export function TasklistPanel({
         )}
       </AnchoredPopover>
       {/* tl2160 第10项：新建任务表单（tl.py add 通道；title/domain/prio
-          必填——tl.py 20261205 令；body 可选）。 */}
+          必填——tl.py 20261205 令；body 可选）。
+          tl2292 返修：①领域改下拉（已有领域去重 + 「自定义…」展开文本输入，
+          无常驻自由文本直写）；②优先级控件=任务列表同款 PrioLabel 徽章
+          （tlpanel__prio--p0..p3 同源 class）；③状态可选三态（徽章样式同
+          任务列表状态列，文案走 locale）；④Esc 递进：下拉→表单→面板。 */}
       {createOpen && (
         <div className="tlpanel__detail-backdrop" data-testid="tl-create-backdrop">
           <div className="tlpanel__detail tlpanel__create" role="dialog" aria-modal="true" aria-label={t("tasklist.create.open")} data-testid="tl-create-modal">
             <div className="tlpanel__detail-head">
               <span className="tlpanel__detail-title">{t("tasklist.create.title")}</span>
               <span className="res-panel__spacer" />
-              <button type="button" className="palette__esc" onClick={() => { setCreateOpen(false); setCreateError(""); }} aria-label={t("tasklist.close")} data-testid="tl-create-close">
+              <button type="button" className="palette__esc" onClick={() => { setCreateOpen(false); setCreateError(""); resetCreateUi(); }} aria-label={t("tasklist.close")} data-testid="tl-create-close">
                 <X size={13} />
               </button>
             </div>
@@ -1227,17 +1284,54 @@ export function TasklistPanel({
                 <div className="tlpanel__detail-fieldrow">
                   <label className="tlpanel__detail-field">
                     <span>{t("tasklist.list.col.domain")} *</span>
-                    <input data-testid="tl-create-f-domain" value={createForm.domain}
-                      onChange={(e) => setCreateForm({ ...createForm, domain: e.target.value })} />
+                    {createDomainCustom ? (
+                      <span className="tlpanel__create-custom">
+                        <input data-testid="tl-create-f-domain" value={createForm.domain}
+                          placeholder={t("tasklist.create.domainPlaceholder")}
+                          onChange={(e) => setCreateForm({ ...createForm, domain: e.target.value })} />
+                        <button type="button" className="tlpanel__create-custom-back" data-testid="tl-create-domain-back"
+                          title={t("tasklist.create.domainBack")} aria-label={t("tasklist.create.domainBack")}
+                          onClick={() => { setCreateDomainCustom(false); setCreateForm({ ...createForm, domain: "" }); }}>
+                          <X size={12} />
+                        </button>
+                      </span>
+                    ) : (
+                      <button type="button" ref={createDomainBtnRef} className="tlpanel__create-select"
+                        data-testid="tl-create-domain-btn" aria-haspopup="listbox"
+                        aria-expanded={createMenu === "domain"}
+                        title={createForm.domain || t("tasklist.create.domainPick")}
+                        onClick={() => toggleCreateMenu("domain")}>
+                        <span className="tlpanel__create-select__value">{createForm.domain || "—"}</span>
+                        <span className="tlpanel__create-select__caret" aria-hidden="true">▼</span>
+                      </button>
+                    )}
                   </label>
-                  <label className="tlpanel__detail-field">
+                  <div className="tlpanel__detail-field tlpanel__detail-field--ctl">
                     <span>{t("tasklist.list.col.priority")} *</span>
-                    <select data-testid="tl-create-f-prio" value={createForm.priority}
-                      onChange={(e) => setCreateForm({ ...createForm, priority: e.target.value })}>
-                      <option value="">—</option>
-                      {["P0", "P1", "P2", "P3"].map((p) => <option key={p} value={p}>{p}</option>)}
-                    </select>
-                  </label>
+                    <button type="button" ref={createPrioBtnRef} className="tlpanel__create-select"
+                      data-testid="tl-create-prio-btn" aria-haspopup="listbox"
+                      aria-expanded={createMenu === "prio"}
+                      title={t("tasklist.create.prioPick")}
+                      onClick={() => toggleCreateMenu("prio")}>
+                      {createForm.priority
+                        ? <PrioLabel value={createForm.priority} t={t} />
+                        : <span className="tlpanel__create-select__empty">—</span>}
+                      <span className="tlpanel__create-select__caret" aria-hidden="true">▼</span>
+                    </button>
+                  </div>
+                  <div className="tlpanel__detail-field tlpanel__detail-field--ctl">
+                    <span>{t("tasklist.list.col.status")}</span>
+                    <button type="button" ref={createStatusBtnRef} className="tlpanel__create-select"
+                      data-testid="tl-create-status-btn" aria-haspopup="listbox"
+                      aria-expanded={createMenu === "status"}
+                      title={t("tasklist.create.statusPick")}
+                      onClick={() => toggleCreateMenu("status")}>
+                      <span className={`tlpanel__status tlpanel__status--${createForm.status}`}>
+                        {tasklistStatusLabel(createForm.status, t)}
+                      </span>
+                      <span className="tlpanel__create-select__caret" aria-hidden="true">▼</span>
+                    </button>
+                  </div>
                 </div>
                 <label className="tlpanel__detail-field">
                   <span>{t("tasklist.detail.body")}</span>
@@ -1256,7 +1350,7 @@ export function TasklistPanel({
                   </button>
                   <button type="button" className="btn btn--secondary btn--sm" data-testid="tl-create-cancel"
                     disabled={createSaving}
-                    onClick={() => { setCreateOpen(false); setCreateError(""); }}>
+                    onClick={() => { setCreateOpen(false); setCreateError(""); resetCreateUi(); }}>
                     {t("tasklist.detail.cancel")}
                   </button>
                 </div>
@@ -1265,6 +1359,65 @@ export function TasklistPanel({
           </div>
         </div>
       )}
+      {/* tl2292：新建表单三个下拉（AnchoredPopover portal 到 body，挂在
+          createOpen 块内随表单卸载；互斥单开；Esc 由 popover 自身 window 级
+          handler 先消费，面板级 handler 判空兜底只关下拉不关表单）。 */}
+      <AnchoredPopover open={createOpen && createMenu === "domain"} anchorRef={createDomainBtnRef}
+        onClose={closeCreateMenus} className="tlpanel__cell-menu" placement="flip">
+        <div role="listbox" aria-label={t("tasklist.list.col.domain")} data-testid="tl-create-domain-menu">
+          {createDomainOptions.length === 0 && (
+            <div className="tlpanel__create-menu-empty" data-testid="tl-create-domain-empty">
+              {t("tasklist.create.domainEmpty")}
+            </div>
+          )}
+          {createDomainOptions.map((d) => (
+            <button key={d} type="button" role="option" aria-selected={createForm.domain === d}
+              className="tlpanel__cell-menu-item" data-testid="tl-create-domain-opt" data-domain={d}
+              title={d}
+              onClick={() => { setCreateForm({ ...createForm, domain: d }); setCreateDomainCustom(false); closeCreateMenus(); }}>
+              <span className="tlpanel__create-menu-domain">{d}</span>
+            </button>
+          ))}
+          <button type="button" role="option" aria-selected={createDomainCustom}
+            className="tlpanel__cell-menu-item" data-testid="tl-create-domain-custom"
+            onClick={() => { setCreateDomainCustom(true); setCreateForm({ ...createForm, domain: "" }); closeCreateMenus(); }}>
+            {t("tasklist.create.domainCustom")}
+          </button>
+        </div>
+      </AnchoredPopover>
+      <AnchoredPopover open={createOpen && createMenu === "prio"} anchorRef={createPrioBtnRef}
+        onClose={closeCreateMenus} className="tlpanel__cell-menu" placement="flip">
+        <div role="listbox" aria-label={t("tasklist.create.prioPick")} data-testid="tl-create-prio-menu">
+          {["P0", "P1", "P2", "P3"].map((p) => (
+            <button key={p} type="button" role="option" aria-selected={createForm.priority === p}
+              className="tlpanel__cell-menu-item" data-testid={`tl-create-prio-opt-${p}`}
+              onClick={() => { setCreateForm({ ...createForm, priority: p }); closeCreateMenus(); }}>
+              {/* tl2292 同源断言面：此处 PrioLabel 与任务列表徽章同一出口，
+                  class 契约 tlpanel__prio tlpanel__prio--p0..p3 完全一致。 */}
+              <PrioLabel value={p} t={t} />
+            </button>
+          ))}
+          <button type="button" role="option" aria-selected={createForm.priority === ""}
+            className="tlpanel__cell-menu-item" data-testid="tl-create-prio-clear"
+            onClick={() => { setCreateForm({ ...createForm, priority: "" }); closeCreateMenus(); }}>
+            {t("tasklist.cell.clearPrio")}
+          </button>
+        </div>
+      </AnchoredPopover>
+      <AnchoredPopover open={createOpen && createMenu === "status"} anchorRef={createStatusBtnRef}
+        onClose={closeCreateMenus} className="tlpanel__cell-menu" placement="flip">
+        <div role="listbox" aria-label={t("tasklist.create.statusPick")} data-testid="tl-create-status-menu">
+          {CREATE_STATUS_KEYS.map((s) => (
+            <button key={s} type="button" role="option" aria-selected={createForm.status === s}
+              className="tlpanel__cell-menu-item" data-testid={`tl-create-status-opt-${s}`}
+              onClick={() => { setCreateForm({ ...createForm, status: s }); closeCreateMenus(); }}>
+              {/* tl2292 同源断言面：状态徽章与任务列表状态列同一 class 契约。 */}
+              <span className={`tlpanel__status tlpanel__status--${s}`}>{tasklistStatusLabel(s, t)}</span>
+              <span className="tlpanel__cell-menu-key">{s}</span>
+            </button>
+          ))}
+        </div>
+      </AnchoredPopover>
     </div>
   );
 }
