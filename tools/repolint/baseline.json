@@ -6,7 +6,7 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22129,
-    "file-size": 189097,
+    "file-size": 189174,
     "function-size": 19570,
     "layering": 2,
     "marker": 0,
@@ -549,7 +549,7 @@
       "file-size": 65
     },
     "desktop/frontend/src/components/TasklistPanel.tsx": {
-      "file-size": 726
+      "file-size": 803
     },
     "desktop/frontend/src/components/ThemeGallery.tsx": {
       "file-size": 497
