@@ -6,7 +6,7 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22173,
-    "file-size": 189707,
+    "file-size": 189739,
     "function-size": 19588,
     "layering": 2,
     "marker": 0,
@@ -501,7 +501,7 @@
       "file-size": 621
     },
     "desktop/frontend/src/components/CollabInboxPanel.tsx": {
-      "file-size": 949
+      "file-size": 953
     },
     "desktop/frontend/src/components/Composer.tsx": {
       "file-size": 6820
@@ -510,7 +510,7 @@
       "file-size": 612
     },
     "desktop/frontend/src/components/ExperimentalLabSection.tsx": {
-      "file-size": 3135
+      "file-size": 3163
     },
     "desktop/frontend/src/components/HistoryPanel.tsx": {
       "file-size": 218
