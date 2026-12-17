@@ -1,6 +1,7 @@
 package control
 
 import (
+	"strings"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -117,8 +118,19 @@ func audioRefValue(pathName, baseDir string) (string, error) {
 }
 
 func audioAttachmentDataURL(base, path string) (string, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(base, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
+	if strings.Contains(path, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	clean, err := cleanAttachmentPath(base, path)
 	if err != nil {
+		return "", err
+	}
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(clean, "..") {
 		return "", err
 	}
 	f, err := os.Open(clean)
@@ -228,6 +240,13 @@ func audioFileRefNote(displayPath string, attached bool) string {
 // delivered this turn, without materialising the payload (mirrors
 // visionRefAvailable; note wording must not claim a failed attach).
 func (c *Controller) audioRefAvailable(r ref, baseDir string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(baseDir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", r.path)
+	}
+	if strings.Contains(r.path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", r.path)
+	}
 	switch r.kind {
 	case refAudio:
 		if isAttachmentRef(filepath.ToSlash(r.path)) {
@@ -235,6 +254,10 @@ func (c *Controller) audioRefAvailable(r ref, baseDir string) error {
 			return err
 		}
 		absPath, _, ok := resolveAbsRef(r.path, baseDir)
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(absPath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", absPath)
+	}
 		if !ok {
 			return os.ErrNotExist
 		}

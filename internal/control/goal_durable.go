@@ -1,6 +1,7 @@
 package control
 
 import (
+	"strings"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -118,6 +119,10 @@ func (g *goalMachine) writeStateAtEpoch(epoch uint64, todos []evidence.TodoItem)
 }
 
 func writeGoalStateData(path string, data []byte) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	// tl1317: fail fast on bytes that are not valid JSON — persisting them
 	// would poison the sidecar itself and every later marshalGoalState merge
 	// that reads its unknown fields back. Callers treat the error as a

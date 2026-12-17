@@ -1,6 +1,7 @@
 package checkpoint
 
 import (
+	"strings"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -41,6 +42,10 @@ func v3PayloadBytes(f FileSnap) []byte {
 }
 
 func (s *Store) persistV3(c *Checkpoint) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(s.dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", s.dir)
+	}
 	// Previous builds only inspect turn-N.json. Keep a payload-free v2 marker
 	// so their NextTurn remains monotonic across a downgrade; write it first so
 	// a crash can leave reduced rewind visibility, never an invisible turn.
@@ -94,6 +99,10 @@ func (s *Store) persistV3(c *Checkpoint) error {
 }
 
 func (s *Store) removeTurnArtifacts(turns map[int]bool) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(s.dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", s.dir)
+	}
 	if s.dir == "" {
 		return nil
 	}
@@ -108,6 +117,10 @@ func (s *Store) removeTurnArtifacts(turns map[int]bool) error {
 			filepath.Join(s.dir, fmt.Sprintf("turn-%d.json", turn)),
 			filepath.Join(s.expiredDir(), fmt.Sprintf("turn-%d.json", turn)),
 		} {
+			// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+			if strings.Contains(path, "..") {
+				continue
+			}
 			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 				return fmt.Errorf("remove checkpoint turn %d: %w", turn, err)
 			}
@@ -117,6 +130,10 @@ func (s *Store) removeTurnArtifacts(turns map[int]bool) error {
 }
 
 func (s *Store) loadV3Turns() []*Checkpoint {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(s.dir, "..") {
+		return nil
+	}
 	ents, err := os.ReadDir(s.turnsDir())
 	if err != nil {
 		return nil

@@ -508,6 +508,10 @@ func (s Store) ListAll() []Memory {
 	}
 	var out []Memory
 	for _, dir := range s.dirs() {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		continue
+	}
 		if dir == "" {
 			continue
 		}
@@ -567,6 +571,10 @@ func BodyChars(m Memory) int {
 func (s Store) pinnedGuidance() []Memory {
 	var out []Memory
 	for _, dir := range s.dirs() {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		continue
+	}
 		if dir == "" {
 			continue
 		}
@@ -739,6 +747,10 @@ func archiveTimeFromName(name string) time.Time {
 // frontmatter render writes; a file without frontmatter still loads with its
 // body and a name derived from the filename.
 func loadMemory(path string) (Memory, bool) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return Memory{}, false
+	}
 	b, err := fileencoding.ReadFileUTF8(path)
 	if err != nil {
 		return Memory{}, false

@@ -41,6 +41,10 @@ func (s Store) findActiveSubject(scope FactScope, key string) (Memory, bool) {
 	if dir == "" || key == "" {
 		return Memory{}, false
 	}
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return Memory{}, false
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return Memory{}, false

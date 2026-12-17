@@ -516,6 +516,10 @@ func (s *Store) checkpointPath(c *Checkpoint) string {
 }
 
 func (s *Store) persist(c *Checkpoint) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(s.dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", s.dir)
+	}
 	if s.dir == "" || c == nil {
 		return nil
 	}
@@ -533,6 +537,10 @@ func (s *Store) persist(c *Checkpoint) error {
 		return err
 	}
 	path := s.checkpointPath(c)
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -607,6 +615,10 @@ func (s *Store) gcLocked() {
 // persisted. Transaction manifests and the current undo slot also keep their
 // forward/restore payloads live. Caller holds s.mu.
 func (s *Store) pruneBlobsLocked() {
+	// tl2296 path-injection barrier: transaction dir is config-derived; fail closed.
+	if strings.Contains(s.txDir(), "..") {
+		return
+	}
 	if s.blobs == nil {
 		return
 	}
@@ -901,6 +913,13 @@ func splitLocalPath(rel string) []string {
 }
 
 func validateWorkspacePath(root, abs string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(root, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", root)
+	}
+	if strings.Contains(abs, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", abs)
+	}
 	rel, err := workspaceRelative(root, abs)
 	if err != nil {
 		return err
@@ -908,6 +927,10 @@ func validateWorkspacePath(root, abs string) error {
 	cur := filepath.Clean(root)
 	for _, part := range splitLocalPath(rel) {
 		cur = filepath.Join(cur, part)
+	// tl2296 path-injection barrier: validator fail-closed on traversal-shaped component (unreachable post workspaceRelative).
+	if strings.Contains(cur, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", cur)
+	}
 		info, statErr := os.Lstat(cur)
 		if os.IsNotExist(statErr) {
 			return nil

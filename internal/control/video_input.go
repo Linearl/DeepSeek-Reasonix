@@ -1,6 +1,7 @@
 package control
 
 import (
+	"strings"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -120,8 +121,19 @@ func videoRefValue(pathName, baseDir string) (string, error) {
 }
 
 func videoAttachmentDataURL(base, path string) (string, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(base, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
+	if strings.Contains(path, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	clean, err := cleanAttachmentPath(base, path)
 	if err != nil {
+		return "", err
+	}
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(clean, "..") {
 		return "", err
 	}
 	f, err := os.Open(clean)
@@ -231,6 +243,13 @@ func videoFileRefNote(displayPath string, attached bool) string {
 // delivered this turn, without materialising the payload (mirrors
 // audioRefAvailable; note wording must not claim a failed attach).
 func (c *Controller) videoRefAvailable(r ref, baseDir string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(baseDir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", r.path)
+	}
+	if strings.Contains(r.path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", r.path)
+	}
 	switch r.kind {
 	case refVideo:
 		if isAttachmentRef(filepath.ToSlash(r.path)) {
@@ -238,6 +257,10 @@ func (c *Controller) videoRefAvailable(r ref, baseDir string) error {
 			return err
 		}
 		absPath, _, ok := resolveAbsRef(r.path, baseDir)
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(absPath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", absPath)
+	}
 		if !ok {
 			return os.ErrNotExist
 		}

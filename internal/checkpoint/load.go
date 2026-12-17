@@ -1,6 +1,7 @@
 package checkpoint
 
 import (
+	"strings"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -29,6 +30,10 @@ func (s *Store) load() {
 		}
 	}
 	loadDir := func(dir string, expired bool) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return
+	}
 		ents, err := os.ReadDir(dir)
 		if err != nil {
 			return

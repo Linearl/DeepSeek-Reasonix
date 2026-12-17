@@ -632,9 +632,20 @@ func visionImageDataURL(base, path string) (string, error) {
 }
 
 func readAttachmentImage(base, path string) (raw []byte, mime string, err error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(base, "..") {
+		return nil, "", fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
+	if strings.Contains(path, "..") {
+		return nil, "", fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	clean, err := cleanAttachmentPath(base, path)
 	if err != nil {
 		slog.Warn("control: attachment path rejected", "path", path, "err", err)
+		return nil, "", err
+	}
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(clean, "..") {
 		return nil, "", err
 	}
 	info, err := os.Lstat(clean)
@@ -711,6 +722,13 @@ func cleanAttachmentPath(base, path string) (string, error) {
 }
 
 func rejectSymlinkComponents(path, root string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
+	if strings.Contains(root, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", root)
+	}
 	rel, err := filepath.Rel(root, path)
 	if err != nil {
 		return err
@@ -724,6 +742,10 @@ func rejectSymlinkComponents(path, root string) error {
 			continue
 		}
 		cur = filepath.Join(cur, part)
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(cur, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", cur)
+	}
 		info, err := os.Lstat(cur)
 		if err != nil {
 			return err
@@ -749,7 +771,15 @@ func ensureAttachmentRoot() error {
 }
 
 func ensureAttachmentRootIn(base string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(base, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", base)
+	}
 	root := filepath.Join(base, ".reasonix", "attachments")
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(root, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", root)
+	}
 	if info, err := os.Lstat(root); err == nil {
 		if info.Mode()&os.ModeSymlink != 0 {
 			return fmt.Errorf("attachment directory must not be a symlink")

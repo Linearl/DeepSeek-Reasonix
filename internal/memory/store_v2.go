@@ -116,6 +116,10 @@ func readMigrateScanMarker(s Store) *migrateScanMarker {
 	if path == "" {
 		return nil
 	}
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return nil
+	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil
@@ -152,6 +156,10 @@ func recordMigrateScanMarker(s Store, files map[string]string) {
 func classifyMigrations(files []factFileState, marker *migrateScanMarker) (candidates []migrationCandidate, confirmed map[string]string, err error) {
 	confirmed = make(map[string]string, len(files))
 	for _, f := range files {
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(f.path, "..") {
+			continue
+		}
 		if marker != nil {
 			if verdict, ok := marker.Files[f.path]; ok && verdict == f.hash {
 				confirmed[f.path] = f.hash
@@ -288,6 +296,13 @@ func (s Store) migrationCandidates() ([]migrationCandidate, error) {
 // phase 1 ran without the lock: a concurrent write may have migrated the
 // file in between.
 func (s Store) migrateFile(dir, path string) (bool, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return false, fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
+	if strings.Contains(path, "..") {
+		return false, fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return false, err
@@ -311,6 +326,10 @@ func (s Store) migrateFile(dir, path string) (bool, error) {
 	// The .bak suffix keeps it out of every reader — fact discovery,
 	// index, recall, and revisions all filter on ".md".
 	bakPath := path + ".bak"
+	// tl2296 path-injection barrier: guard the exact sink-reaching variable.
+	if strings.Contains(bakPath, "..") {
+		return false, fmt.Errorf("invalid path %q: traversal not allowed", bakPath)
+	}
 	bakInfo, bakErr := os.Stat(bakPath)
 	switch {
 	case os.IsNotExist(bakErr):
@@ -344,6 +363,10 @@ func memoryNeedsMigration(raw string) bool {
 // frontmatter block does not fit in it), and the caller must fall back to a
 // full read.
 func needsMigration(path string) (needs bool, complete bool, err error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return false, false, fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return false, false, err
@@ -624,6 +647,10 @@ func (s Store) SaveWithOptions(m Memory, opts SaveOptions) (SaveResult, error) {
 	if dir == "" {
 		return SaveResult{}, fmt.Errorf("memory store unavailable (no user config dir)")
 	}
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return SaveResult{}, fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return SaveResult{}, err
 	}
@@ -697,6 +724,10 @@ func (s Store) findActive(ref string) (Memory, string, bool) {
 }
 
 func (s Store) findActiveInDir(dir, ref string) (Memory, string, bool) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return Memory{}, "", false
+	}
 	if strings.TrimSpace(dir) == "" {
 		return Memory{}, "", false
 	}
@@ -937,6 +968,13 @@ func snapshotMemoryRevision(path string, memory Memory) error {
 }
 
 func snapshotMemoryRevisionInDir(base, path string, memory Memory) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(base, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", base)
+	}
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	if memory.ID == "" || memory.Revision < 1 {
 		return nil
 	}
@@ -945,6 +983,10 @@ func snapshotMemoryRevisionInDir(base, path string, memory Memory) error {
 		return err
 	}
 	dir := filepath.Join(base, ".revisions", memory.ID)
+	// tl2296 path-injection barrier: guard the exact sink-reaching variable.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -955,6 +997,10 @@ func snapshotMemoryRevisionInDir(base, path string, memory Memory) error {
 // writeMemoryAtomic publishes a fact file through the shared crash-safe
 // writer (temp + fsync + replace), creating the parent directory on demand.
 func writeMemoryAtomic(path string, data []byte, mode os.FileMode) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}

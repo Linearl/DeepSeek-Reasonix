@@ -81,6 +81,13 @@ func imageAttachmentFailedNote(path string, err error) string {
 // whether the note may claim attachment. Building the data URL here would
 // encode (and for large images possibly upload) the same bytes a second time.
 func (c *Controller) visionRefAvailable(r ref, baseDir string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(baseDir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", r.path)
+	}
+	if strings.Contains(r.path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", r.path)
+	}
 	switch r.kind {
 	case refImage:
 		if isAttachmentRef(filepath.ToSlash(r.path)) {
@@ -88,6 +95,10 @@ func (c *Controller) visionRefAvailable(r ref, baseDir string) error {
 			return err
 		}
 		absPath, _, ok := resolveAbsRef(r.path, baseDir)
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(absPath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", absPath)
+	}
 		if !ok {
 			return os.ErrNotExist
 		}
