@@ -6,7 +6,7 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22173,
-    "file-size": 190155,
+    "file-size": 190195,
     "function-size": 19605,
     "layering": 2,
     "marker": 0,
@@ -601,7 +601,7 @@
       "file-size": 269
     },
     "desktop/frontend/src/lib/transcriptStore.ts": {
-      "file-size": 527
+      "file-size": 567
     },
     "desktop/frontend/src/lib/types.ts": {
       "file-size": 2391
