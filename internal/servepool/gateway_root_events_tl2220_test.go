@@ -51,9 +51,10 @@ func TestGatewayRootEventsNotImplemented(t *testing.T) {
 
 	// ② Body must be the semantic JSON, carrying both the "why" and the
 	// "where to go instead" so a client can stop retrying and redirect to a
-	// per-project stream. Note the gateway's writeJSONStatus uses Go's
-	// json.Encoder with HTML escaping on (task 415 reflected-XSS guard), so
-	// "<id>" arrives as "<id>" — assert the escaped form, not the literal.
+	// per-project stream. Note the gateway's writeJSONStatus HTML-escapes via
+	// json.Marshal (task 415 reflected-XSS guard; Marshal since tl2297 — same
+	// escaping, sanitizer-recognized), so "<id>" arrives as "<id>" — assert
+	// the escaped form, not the literal.
 	s := string(body)
 	if !strings.Contains(s, "gateway root has no event stream") {
 		t.Fatalf("body missing semantic message: %s", s)

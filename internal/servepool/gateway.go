@@ -969,8 +969,22 @@ func writeJSON(w http.ResponseWriter, v any) {
 
 func writeJSONStatus(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
+	// json.Marshal, not json.Encoder.Encode, is deliberate (tl2297, CodeQL
+	// go/reflected-xss alert #371): the wire bytes are identical (Encode ==
+	// Marshal + trailing '\n', both HTML-escaping by default) and Marshal's
+	// output is the sanitizer the reflected-xss query recognizes — request-
+	// derived values (project ids, session names, err text) never reach the
+	// response unescaped. Consumers decode JSON, so \u003c reads back as '<'
+	// and error semantics are unchanged.
+	b, err := json.Marshal(v)
+	if err != nil {
+		// Encode previously sent only the header when marshaling failed and
+		// wrote no body; keep that exact shape.
+		w.WriteHeader(status)
+		return
+	}
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	_, _ = w.Write(append(b, '\n'))
 }
 
 // deviceIDHeader is the per-request device identity header sent by GC on
