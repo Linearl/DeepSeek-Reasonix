@@ -272,15 +272,17 @@ func (a *App) switchToVersionExempt(version, callerSession string) (string, erro
 	// 任务461-P2: the pointer swap committed — this relaunch continues an
 	// update (rollback counts). Record it for the next launch's resume gate.
 	writeUpdateRestartMarker("switch", version)
+	// 任务763: same commit point — arm the shutdown retire-superseded
+	// exemption (running ≠ active is the design past the swap).
+	// tl2295: armed immediately after the marker — the two are one
+	// commit-point pair, and the structure guard pins them within 8 lines.
+	a.updateRestartExit.Store(true)
 	// tl2259: same commit point — register the planned exit (version switch)
 	// for the single crash-judge registry. 破坏即红：删掉本行，
 	// TestVersionSwitchRegistersPlannedExit 必红。
 	if err := plannedexit.Register(plannedexit.ReasonVersionSwitch, version); err != nil {
 		slog.Warn("restart: register planned version switch exit", "err", err)
 	}
-	// 任务763: same commit point — arm the shutdown retire-superseded
-	// exemption (running ≠ active is the design past the swap).
-	a.updateRestartExit.Store(true)
 
 	launcherPath := filepath.Join(installRoot, installlayout.LauncherBinaryName())
 	if info, statErr := os.Lstat(launcherPath); statErr != nil || !info.Mode().IsRegular() {
