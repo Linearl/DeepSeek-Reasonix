@@ -3,16 +3,10 @@
     "note": "存量违规一次性登记（任务 392）。本文件只能人工核对后编辑，检查器无自动刷新通道（CLI 无 update 参数）。条目只减不增：违规还清后删除对应指纹。",
     "generated": "2026-12-18",
     "commit": "67319cc2af",
-    "count": 32,
-    "history": "2026-12-17 tl2286 清零：原 5 条 ts-kernel-no-presentation 全销——4 条（useComposerInboxRefresh→ComposerGuidanceShelf / workspacePathCopyMenuItems→FloatingMenu / automationDrafts→heartbeat.types+heartbeat.presentation）为检查器行提取 bug 的假阳性（中段 import type 豁免失效，修复 commit 10fad46983），1 条真边（markdownWorkerClient→markdown.worker）随 worker 归位 lib 消除（commit 82b4f423fd）。2026-12-18 tl2288 登记：go-cli-no-adapters 新增 32 条 cli→基建存量直连（forbid=store/proc/netclient/provider/fileutil/shellrun/mcplaunch 七件；基线钉点=tl2283/2284 拆包后 main-v2-stable 67319cc2af，file 级落点指纹），批1-3 收编一批销一批指纹。"
+    "count": 22,
+    "history": "2026-12-17 tl2286 清零：原 5 条 ts-kernel-no-presentation 全销——4 条（useComposerInboxRefresh→ComposerGuidanceShelf / workspacePathCopyMenuItems→FloatingMenu / automationDrafts→heartbeat.types+heartbeat.presentation）为检查器行提取 bug 的假阳性（中段 import type 豁免失效，修复 commit 10fad46983），1 条真边（markdownWorkerClient→markdown.worker）随 worker 归位 lib 消除（commit 82b4f423fd）。2026-12-18 tl2288 登记：go-cli-no-adapters 新增 32 条 cli→基建存量直连（forbid=store/proc/netclient/provider/fileutil/shellrun/mcplaunch 七件；基线钉点=tl2283/2284 拆包后 main-v2-stable 67319cc2af，file 级落点指纹），批1-3 收编一批销一批指纹。 2026-12-18 tl2289 批1 销账：store/netclient 收编落地（internal/contracts 门面，cli 直连边清零含测试），本批 10 条指纹还清（netclient 6+store 4），count 32→22。"
   },
   "violations": {
-    "1be4cb4e6a2e19eb7f5f7301734d93890ba04b74c6000e378ea7714503c1485b": {
-      "rule": "go-cli-no-adapters",
-      "file": "internal/cli/acp.go",
-      "target": "reasonix/internal/netclient",
-      "reason": "存量直连；tl2289 批1（store/proc/netclient 收编）落地后销此指纹"
-    },
     "32031fe8d4faceba170699aec16ca83b27b678eb413aecb4eb62112524a4c994": {
       "rule": "go-cli-no-adapters",
       "file": "internal/cli/acp.go",
@@ -67,23 +61,11 @@
       "target": "reasonix/internal/provider",
       "reason": "存量直连；批2（provider 收编）落地后销此指纹"
     },
-    "d45c5cfdac3ac61ea6dda27b7e14a2bc89141d48b1f7bf54d0c35eed389644ca": {
-      "rule": "go-cli-no-adapters",
-      "file": "internal/cli/doctor_unfiled.go",
-      "target": "reasonix/internal/store",
-      "reason": "存量直连；tl2289 批1（store/proc/netclient 收编）落地后销此指纹"
-    },
     "2ee858d9d9d08a194d1f14ecabbdbd41d62f0e7d63d3ee7bcf61bcd27025aa69": {
       "rule": "go-cli-no-adapters",
       "file": "internal/cli/export_transcript.go",
       "target": "reasonix/internal/provider",
       "reason": "存量直连；批2（provider 收编）落地后销此指纹"
-    },
-    "8b912703af7a77df9459853a8fd1dc92c88d32cbc914e4d88115450cc5aa6db8": {
-      "rule": "go-cli-no-adapters",
-      "file": "internal/cli/mcp_oauth.go",
-      "target": "reasonix/internal/netclient",
-      "reason": "存量直连；tl2289 批1（store/proc/netclient 收编）落地后销此指纹"
     },
     "b73af32203e50c867310761a84d288155c10dd5b1dd0a992c0fd62dc04abd778": {
       "rule": "go-cli-no-adapters",
@@ -96,12 +78,6 @@
       "file": "internal/cli/pinned_context_visibility.go",
       "target": "reasonix/internal/provider",
       "reason": "存量直连；批2（provider 收编）落地后销此指纹"
-    },
-    "a261cce8198babc4f9cf9d884a908483984d7fa785577c1ba407e0bb9ec8ceaa": {
-      "rule": "go-cli-no-adapters",
-      "file": "internal/cli/remote_connect.go",
-      "target": "reasonix/internal/netclient",
-      "reason": "存量直连；tl2289 批1（store/proc/netclient 收编）落地后销此指纹"
     },
     "834a38e0ac9ef6d5ab4191ee1ffe5a31692434ee8f455ae6c4018e8a2571baa2": {
       "rule": "go-cli-no-adapters",
@@ -127,35 +103,11 @@
       "target": "reasonix/internal/fileutil",
       "reason": "存量直连；批3（fileutil/shellrun/mcplaunch 收编）落地后销此指纹"
     },
-    "559f4804163f580538d605611a62e01c7298e86158be4f29f401e090461074ea": {
-      "rule": "go-cli-no-adapters",
-      "file": "internal/cli/session_machine.go",
-      "target": "reasonix/internal/store",
-      "reason": "存量直连；tl2289 批1（store/proc/netclient 收编）落地后销此指纹"
-    },
-    "e3d969e3edfbdabaf8400a867d4c404456757585291f865f6d953649323c2e8a": {
-      "rule": "go-cli-no-adapters",
-      "file": "internal/cli/session_takeover_discovery.go",
-      "target": "reasonix/internal/store",
-      "reason": "存量直连；tl2289 批1（store/proc/netclient 收编）落地后销此指纹"
-    },
-    "fcae0fbb596df6bc5fe613e11b09fa814a0206ab626e11cd822576b3b52fa68a": {
-      "rule": "go-cli-no-adapters",
-      "file": "internal/cli/setup_manager_menu.go",
-      "target": "reasonix/internal/netclient",
-      "reason": "存量直连；tl2289 批1（store/proc/netclient 收编）落地后销此指纹"
-    },
     "b7fc9d659d0b390596e407b039a17ad875c0b05d9e01a93b7922852f785c933d": {
       "rule": "go-cli-no-adapters",
       "file": "internal/cli/setup_provider_prompt.go",
       "target": "reasonix/internal/fileutil/encoding",
       "reason": "存量直连；批3（fileutil/shellrun/mcplaunch 收编）落地后销此指纹"
-    },
-    "6858c95caae0f0ef8755feacfbb9904e8a8ec5115fcb400fd78b158fa17ea722": {
-      "rule": "go-cli-no-adapters",
-      "file": "internal/cli/setup_provider_prompt.go",
-      "target": "reasonix/internal/netclient",
-      "reason": "存量直连；tl2289 批1（store/proc/netclient 收编）落地后销此指纹"
     },
     "e5ece9544a89e156ffb7969a47294791b3f3818a7560f3b21dda4caa9a9eaf75": {
       "rule": "go-cli-no-adapters",
@@ -181,23 +133,11 @@
       "target": "reasonix/internal/provider",
       "reason": "存量直连；批2（provider 收编）落地后销此指纹"
     },
-    "6b9e5616c5948d276d05b6a375d593ed46be6557fbcd79fc701b530f2a4d53ed": {
-      "rule": "go-cli-no-adapters",
-      "file": "internal/cli/upgrade.go",
-      "target": "reasonix/internal/netclient",
-      "reason": "存量直连；tl2289 批1（store/proc/netclient 收编）落地后销此指纹"
-    },
     "a059aae6d845ab0e445eb0f2683c4307afa657c2c549a53952a97b10e4190032": {
       "rule": "go-cli-no-adapters",
       "file": "internal/cli/web_runtime.go",
       "target": "reasonix/internal/fileutil",
       "reason": "存量直连；批3（fileutil/shellrun/mcplaunch 收编）落地后销此指纹"
-    },
-    "5d910399c98601ac0b4defb82104ba8c28866a2b6723cca6ff82d0016998ff08": {
-      "rule": "go-cli-no-adapters",
-      "file": "internal/cli/web_runtime.go",
-      "target": "reasonix/internal/store",
-      "reason": "存量直连；tl2289 批1（store/proc/netclient 收编）落地后销此指纹"
     }
   }
 }
