@@ -578,12 +578,7 @@ func (a *App) liveHistorySlice(ctrl control.SessionAPI, sessionDir, sessionPath 
 	var src *historySliceSource
 	var indexUsed bool
 	tr.run("live-source", func() { src, indexUsed = a.liveHistorySliceSource(ctrl, sessionPath, resolver, tr) })
-	if src == nil {
-		// tl2313 验收③：暂不可读/大文件保护不得转换成「历史为空」。空切片且无
-		// Error 在线协议里=真实空会话（HistorySlice 契约注释）；「来源不可服务」
-		// 必须显式报错，前端把 Error 当失败处理（hydrate 保内容+可重试），绝不
-		// 把不可读渲染成空 transcript。今日 liveHistorySliceSource 不返回 nil，
-		// 本分支是防御位——一旦未来出现不可服务路径，从这里出去的是失败不是空白。
+	if src == nil { // tl2313 验收③：不可服务必须显式报错——无 Error 空切片=真实空会话（暂不可读渲染成空 transcript 即破坏即红；合同钉 TestTL2313ColdFieldValueOversizeReportsStale）
 		return failedHistorySlice("history source unavailable for live tab")
 	}
 	src.trace = tr
