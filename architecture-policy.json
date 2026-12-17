@@ -63,7 +63,8 @@
       "frontend": true,
       "managed": true,
       "owner": "前端传输层-TUI",
-      "notes": "TUI 前端（tl2283/2284 拆后多文件形态，含未来拆出子包）；go-cli-no-adapters 红线禁直连基建 adapters，存量已登记 architecture-baseline.json，批1-3 契约面收编后逐条销指纹。"
+      "publicEntrypoints": ["internal/cli"],
+      "notes": "TUI 前端（tl2283/2284 拆后多文件形态，含未来拆出子包）；go-cli-no-adapters 红线禁直连基建 adapters，存量已登记 architecture-baseline.json，批1-3 契约面收编后逐条销指纹。tl2285 deep-import 试点：入口=internal/cli 包本身（tl2283/2284 为同包拆文件，chat/mcp/session/web/theme/skill 等文件簇共享单一 import 边界，注册表按路径匹配故以包为登记粒度，未来子包化后子包均受本入口约束）；外部生产消费方仅 cmd 装配根（实测 0 条绕入口深导入，2026-12-18 启用）。"
     },
     {
       "id": "go/frontends",
@@ -244,6 +245,6 @@
     "note": "internal/** 生产包导入图禁止环（SCC>1 即违规）。实测 0 违规。"
   },
   "deepImportRule": {
-    "note": "模块声明 publicEntrypoints 后，外部导入只许经过入口包，直达子包即违规（禁深导入）。渐进启用：当前无模块声明入口，机制由单测把守。"
+    "note": "模块声明 publicEntrypoints 后，外部导入只许经过入口包，直达子包即违规（禁深导入）。渐进启用：go/cli 已声明 internal/cli 入口（tl2285 试点，存量外部深导入实测 0），机制由单测把守。"
   }
 }
