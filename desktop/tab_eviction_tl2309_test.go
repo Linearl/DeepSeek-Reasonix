@@ -77,6 +77,45 @@ func TestTL2309StaleLeaveCallbackMustNotEvict(t *testing.T) {
 	}
 }
 
+// TestTL2309EvictionArmedIdentityGate 直测序号门（无时序依赖）：离开①武装的
+// 身份在有更新离开后必须被弃权；最新武装照常驱逐。与时序测试互为补充——时序
+// 测试证竞态现场，本测试钉死门判定本身。
+func TestTL2309EvictionArmedIdentityGate(t *testing.T) {
+	path := tl1281SavedSession(t)
+	tl1281OverwriteCheckpointGrows(t, path, 33)
+	a, tab := tl1281EvictableTab(t, path)
+	a.activeTabID = "other_tab"
+
+	armedTab, seq1, ok := a.armTabEviction(tab.ID)
+	if !ok || armedTab != tab || seq1 == 0 {
+		t.Fatal("fixture premise: arming must return the live tab and a fresh generation")
+	}
+	// 离开②武装更新的序号：离开①的回调即刻过期。
+	_, seq2, ok := a.armTabEviction(tab.ID)
+	if !ok || seq2 != seq1+1 {
+		t.Fatalf("fixture premise: consecutive arms must bump the generation, got %d then %d", seq1, seq2)
+	}
+
+	a.mu.RLock()
+	current := a.tabEvictionLeaveSeq[tab.ID]
+	a.mu.RUnlock()
+	if current != seq2 {
+		t.Fatalf("fixture premise: latest leave seq = %d, want %d", current, seq2)
+	}
+
+	// 破坏即红①的对偶：过期回调（seq1）必须弃权，控制器保持原样。
+	a.evictIdleTabRuntimeFor(tab.ID, armedTab, seq1)
+	if tab.Ctrl == nil {
+		t.Fatal("a callback armed by an older leave must be discarded: the newer leave's debounce window is still running")
+	}
+
+	// 最新武装（seq2）照常驱逐。
+	a.evictIdleTabRuntimeFor(tab.ID, armedTab, seq2)
+	if tab.Ctrl != nil {
+		t.Fatal("the latest armed eviction must still land")
+	}
+}
+
 // TestTL2309EvictionAbortMustRestorePersistence 注入一个不结束的在途保存
 // （tab.Saving 恒真），把等待上限压到毫秒级逼出中止分支：驱逐放弃后控制器
 // 留在服务，路径必须恢复绑定、下一条消息必须能落盘。

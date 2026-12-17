@@ -645,26 +645,67 @@ func (a *App) handleTabControllerBootError(
 // (a.Ctx non-nil), the same convention as startHistoryIdlePrefetch /
 // startHistoryIndexMigration: a test-constructed App never spawns background
 // goroutines that would reach back into a stale App after the test returns.
+//
+// tl2309：每次武装登记一个新的离开序号，回调携带「武装时的 tab 指针 + 序号」。
+// 两连离开交叉时（离开① → 中途回来 → 离开②），离开①的回调在防抖窗到期时
+// 已相对最新离开过期，按序号废弃——否则它会在第二次离开仅 1 秒后就驱逐，
+// 第二次防抖窗失效。
 func (a *App) kickTabEviction(tabID string) {
 	if tabID == "" || a.ctx == nil {
 		return
 	}
-	a.mu.RLock()
-	_, live := a.tabs[tabID]
-	a.mu.RUnlock()
-	if !live {
+	tab, seq, ok := a.armTabEviction(tabID)
+	if !ok {
 		return
 	}
 	procutil.GoSafe("tabEviction", func() {
 		time.Sleep(historyTabEvictionDebounce)
-		a.evictIdleTabRuntime(tabID)
+		a.evictIdleTabRuntimeFor(tabID, tab, seq)
 	}, a.panicSink)
 }
 
+// armTabEviction records a new leave generation for the tab and returns the
+// armed identity (tab pointer + seq) the callback must carry. Caller-visible
+// copy so the sleeping goroutine never re-reads "latest" state as its own.
+func (a *App) armTabEviction(tabID string) (*WorkspaceTab, uint64, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	tab, live := a.tabs[tabID]
+	if !live {
+		return nil, 0, false
+	}
+	if a.tabEvictionLeaveSeq == nil {
+		a.tabEvictionLeaveSeq = make(map[string]uint64)
+	}
+	a.tabEvictionLeaveSeq[tabID]++
+	return tab, a.tabEvictionLeaveSeq[tabID], true
+}
+
 // evictIdleTabRuntime releases one backgrounded tab's session runtime when
-// every guard holds. One-shot: a failed gate just drops this round.
+// every guard holds. One-shot: a failed gate just drops this round. Direct
+// callers (tests, non-armed paths) run under the CURRENT leave generation, so
+// they behave exactly as before tl2309; only callbacks armed by an older
+// kickTabEviction can be discarded.
 func (a *App) evictIdleTabRuntime(tabID string) {
-	a.evictIdleTabRuntimeUnderBarrier(tabID)
+	a.mu.RLock()
+	tab := a.tabs[tabID]
+	var seq uint64
+	if a.tabEvictionLeaveSeq != nil {
+		seq = a.tabEvictionLeaveSeq[tabID]
+	}
+	a.mu.RUnlock()
+	if tab == nil {
+		return
+	}
+	a.evictIdleTabRuntimeFor(tabID, tab, seq)
+}
+
+// evictIdleTabRuntimeFor is the eviction body carrying the armed identity from
+// a specific leave. The identity is re-checked inside the barrier: a callback
+// armed by an older leave (newer leave exists) or against a tab whose binding
+// changed (closed / recreated with the same ID) is discarded.
+func (a *App) evictIdleTabRuntimeFor(tabID string, armedTab *WorkspaceTab, armedSeq uint64) {
+	a.evictIdleTabRuntimeUnderBarrier(tabID, armedTab, armedSeq)
 	// 竞态收口：用户在驱逐执行窗内点回该 tab 时，Ctrl 仍非 nil——SetActiveTab
 	// 的 kickLazyBuild 判 false，不会起构建；驱逐落地后它就是个没人构建的
 	// 骨架。屏障已释放，此处按最新状态补探测重建（ lazyTabNeedsBuildLocked
@@ -679,7 +720,7 @@ func (a *App) evictIdleTabRuntime(tabID string) {
 	}
 }
 
-func (a *App) evictIdleTabRuntimeUnderBarrier(tabID string) {
+func (a *App) evictIdleTabRuntimeUnderBarrier(tabID string, armedTab *WorkspaceTab, armedSeq uint64) {
 	defer a.lockRuntimeMutation("evict-tab")()
 	a.sessionRemovalMu.Lock()
 	defer a.sessionRemovalMu.Unlock()
@@ -688,6 +729,13 @@ func (a *App) evictIdleTabRuntimeUnderBarrier(tabID string) {
 	tab := a.tabs[tabID]
 	if tab == nil || tab.Removed || tab.Closing || tab.Autopilot || tab.ReadOnly {
 		a.mu.RUnlock()
+		return
+	}
+	// tl2309：过期回调废弃——武装序号已不是最新（有更新的离开）或绑定身份
+	// 已变（tab 被关闭后同 ID 重建），本轮弃权；最新离开自有自己的回调。
+	if tab != armedTab || a.tabEvictionLeaveSeq[tabID] != armedSeq {
+		a.mu.RUnlock()
+		slog.Debug("desktop: idle tab eviction dropped (stale leave callback)", "tab", tabID)
 		return
 	}
 	if a.activeTabID == tabID {
