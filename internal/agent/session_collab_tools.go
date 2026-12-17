@@ -847,6 +847,10 @@ func directoryPageFiltered(cfg SessionCollabConfig, limit int, archived *bool, q
 // the same file. A missing log (fresh session, or one still on the array
 // format) reports 0/0 — unknown, never a guessed activity time.
 func sessionEventLogStats(sessionPath string) (eventsBytes, lastActivityAtMS int64) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return 0, 0
+	}
 	info, err := os.Stat(store.SessionEventLog(sessionPath))
 	if err != nil {
 		return 0, 0
@@ -929,6 +933,10 @@ func (t readSessionTailTool) executeFull(target string, n int) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(id.SessionPath, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", id.SessionPath)
+	}
 	b, err := os.ReadFile(id.SessionPath)
 	if err != nil {
 		return "", fmt.Errorf("cannot read session %q: %w", target, err)
@@ -966,6 +974,10 @@ func (t readSessionTailTool) executeOutline(target string, n int) (string, error
 	id, err := ResolveTarget(ids, target)
 	if err != nil {
 		return "", err
+	}
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(id.SessionPath, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", id.SessionPath)
 	}
 	f, err := os.Open(id.SessionPath)
 	if err != nil {

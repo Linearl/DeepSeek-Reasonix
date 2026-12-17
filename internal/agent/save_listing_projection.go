@@ -261,6 +261,10 @@ func SessionListingActivityMismatch(path string, updatedAt time.Time) (behind, a
 // sessionListingActivityProbeWindow / sessionListingActivityProbeMaxWindow).
 // ok is false when no tail line carries a usable CreatedAt.
 func probeTranscriptTailNewestCreatedAt(path string) (int64, bool) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return 0, false
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return 0, false

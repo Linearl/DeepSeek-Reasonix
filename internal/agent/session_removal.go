@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"reasonix/internal/store"
 )
@@ -188,6 +189,10 @@ func (g *SessionRemovalGuard) Release() {
 	if g == nil {
 		return
 	}
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(g.path, "..") {
+		return
+	}
 	if g.restoreOwner != 0 {
 		// A converted lease no longer has an active owner. Do not leave its
 		// identity sidecar naming a writer after an abort that chose not to
@@ -212,6 +217,10 @@ func (g *SessionRemovalGuard) Release() {
 // while the lease lock is still held, so no probe can adopt it mid-removal.
 func (g *SessionRemovalGuard) RemoveSidecarsAndRelease() error {
 	if g == nil {
+		return nil
+	}
+	// tl2296 path-injection barrier: keep sidecars on traversal-shaped path (conservative).
+	if strings.Contains(g.path, "..") {
 		return nil
 	}
 	var errs []error

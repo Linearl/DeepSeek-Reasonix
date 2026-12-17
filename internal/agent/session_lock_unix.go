@@ -5,6 +5,7 @@ package agent
 import (
 	"errors"
 	"os"
+	"strings"
 
 	"reasonix/internal/store"
 
@@ -14,6 +15,10 @@ import (
 // tryLockSessionFile attempts the compatibility save lock once without
 // blocking. The shared wrapper in save.go supplies the bounded retry window.
 func tryLockSessionFile(path string) (func(), error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return nil, fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	f, err := os.OpenFile(store.SessionLockFile(path), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err

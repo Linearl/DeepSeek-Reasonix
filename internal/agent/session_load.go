@@ -241,6 +241,10 @@ func loadSessionTranscriptMode(ctx context.Context, sessionPath string, limits s
 // error so the caller falls back to the full decode instead of inventing a
 // shorter transcript.
 func loadCheckpointTailWindowContext(ctx context.Context, sessionPath string, hasher *sessionTranscriptHasher) ([]provider.Message, bool, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return nil, false, fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+	}
 	info, err := os.Stat(sessionPath)
 	if err != nil {
 		return nil, false, err

@@ -148,6 +148,10 @@ func (a *Agent) extractDecisionPatterns() error {
 	if transcript == "" {
 		return fmt.Errorf("no transcript path bound")
 	}
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(transcript, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", transcript)
+	}
 	if _, err := os.Stat(transcript); err != nil {
 		return fmt.Errorf("transcript unreadable: %w", err)
 	}

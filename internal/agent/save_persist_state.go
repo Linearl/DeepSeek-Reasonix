@@ -104,6 +104,10 @@ func (s *Session) ownsPersistedState(path string, existingDigest [sha256.Size]by
 // the cost the no-op exists to avoid is the full-transcript serialize + digest,
 // which stays gone.
 func (s *Session) snapshotNoOpReason(path string) string {
+	// tl2296 path-injection barrier: empty reason = do the full save (conservative).
+	if strings.Contains(path, "..") {
+		return ""
+	}
 	key := canonicalSessionSavePath(path)
 	s.mu.RLock()
 	if !s.persisted.ok || s.persisted.path != key ||
@@ -185,6 +189,10 @@ func (s *Session) SnapshotUpToDateForPath(path string) bool {
 // external remover cannot be audited from inside this process, but its effect
 // on every writer must at least stop being silent.
 func (s *Session) warnVanishedPersistedFiles(path string) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return
+	}
 	key := canonicalSessionSavePath(path)
 	s.mu.RLock()
 	armed := s.persisted.ok && s.persisted.path == key
@@ -240,6 +248,10 @@ func (s *Session) warnVanishedPersistedFiles(path string) {
 // and the skip — the same class the no-op path already carries — and the next
 // real save still runs the full upgrade and probes for divergence.
 func (s *Session) snapshotTailWindowClean(path string) bool {
+	// tl2296 path-injection barrier: not clean = take the full save path (conservative).
+	if strings.Contains(path, "..") {
+		return false
+	}
 	key := canonicalSessionSavePath(path)
 	s.mu.RLock()
 	if !s.tailTruncated || s.normalizedDirty || s.eventLogDamaged ||

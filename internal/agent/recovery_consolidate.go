@@ -140,6 +140,10 @@ func normalizeTranscriptInPlaceIfDirty(path string) (bool, error) {
 // recoveryCopiesForMain lists the recovery copies that belong to mainPath by
 // the stable <stem>-recovery-* naming convention in the same directory.
 func recoveryCopiesForMain(mainPath string) ([]string, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(mainPath, "..") {
+		return nil, fmt.Errorf("invalid path %q: traversal not allowed", mainPath)
+	}
 	dir := filepath.Dir(mainPath)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -520,6 +524,16 @@ func ConsolidateSessionRecoveryBranchesWithOptions(mainPath string, opts Consoli
 // Returns the number of messages grafted onto the new main and the losing
 // chain's fork index, so the caller can report what was recovered.
 func promoteRecoveryCopyToMain(mainPath, winnerPath, dir string, force bool) (grafted int, forkIndex int, err error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(mainPath, "..") {
+		return 0, 0, fmt.Errorf("invalid path %q: traversal not allowed", mainPath)
+	}
+	if strings.Contains(winnerPath, "..") {
+		return 0, 0, fmt.Errorf("invalid path %q: traversal not allowed", winnerPath)
+	}
+	if strings.Contains(dir, "..") {
+		return 0, 0, fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	paths := []string{mainPath, winnerPath}
 	sort.Strings(paths)
 	guards := make([]*SessionRemovalGuard, 0, len(paths))
@@ -798,6 +812,10 @@ func promoteRecoveryCopyToMain(mainPath, winnerPath, dir string, force bool) (gr
 // file. A document without a sessionId field is skipped untouched — there is
 // no ownership to rewrite, and inventing one is not this function's job.
 func RewritePinnedContextSessionID(path, ownerID string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return err

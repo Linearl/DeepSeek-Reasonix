@@ -366,6 +366,10 @@ func ContextStatePath(sessionPath string) string {
 // LoadCompactionState reads the context sidecar. Missing files return ok=false.
 // Corrupt or unsupported schema returns an error so callers can drop and rebuild.
 func LoadCompactionState(sessionPath string) (CompactionState, bool, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return CompactionState{}, false, fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+	}
 	path := ContextStatePath(sessionPath)
 	if path == "" {
 		return CompactionState{}, false, nil
@@ -467,6 +471,10 @@ func SaveCompactionState(sessionPath string, st CompactionState) error {
 
 // RemoveCompactionState deletes a corrupt or invalidated projection sidecar.
 func RemoveCompactionState(sessionPath string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+	}
 	path := ContextStatePath(sessionPath)
 	if path == "" {
 		return nil

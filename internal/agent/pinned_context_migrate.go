@@ -5,12 +5,20 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"reasonix/internal/fileutil"
 	"reasonix/internal/store"
 )
 
 func migratePinnedContextSidecar(oldPath, newPath, newID string) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(oldPath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", oldPath)
+	}
+	if strings.Contains(newPath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", newPath)
+	}
 	source := store.SessionPinnedContext(oldPath)
 	// As with the other session sidecars, an overlong source component cannot
 	// exist. Avoid turning the recovery pass itself into ENAMETOOLONG.

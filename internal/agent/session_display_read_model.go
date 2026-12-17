@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"reasonix/internal/provider"
@@ -131,6 +132,10 @@ func RepairSessionDisplayReadModel(path string) error {
 // prefix. false,nil asks the caller to leave the old model/index untouched and
 // let background repair rebuild them; it never guesses from file size alone.
 func appendSessionDisplayReadModel(path string, msgs []provider.Message, appendFrom int, baseRevision int64) (bool, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return false, fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	if appendFrom <= 0 || appendFrom > len(msgs) {
 		return false, nil
 	}

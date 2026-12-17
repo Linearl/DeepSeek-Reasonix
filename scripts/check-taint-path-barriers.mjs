@@ -41,7 +41,10 @@ const TAINT_ENTRY_FILE = "internal/security/taintentry.go";
 const SINK_RE = /\b(?:os\.(?:Stat|Open|OpenFile|Create|WriteFile|MkdirAll)|sql\.Open)\s*\(/g;
 
 // The only barrier shape this gate accepts: strings.Contains(<ident>, "..").
-const GUARD_RE = /strings\.Contains\(\s*([A-Za-z_]\w*)\s*,\s*"\.\."\s*\)/g;
+// tl2296: <ident> widened to dotted selectors (s.dir / g.path / id.SessionPath)
+// — barriered fields are real dataflow variables and their sinks take the same
+// selector form; the guard shape itself stays exactly strings.Contains(x, "..").
+const GUARD_RE = /strings\.Contains\(\s*([A-Za-z_][\w.]*)\s*,\s*"\.\."\s*\)/g;
 
 // Blank out string literal / rune contents (keep the quote characters and
 // line structure) so brace counting in extractFuncBody never sees braces or
@@ -222,7 +225,10 @@ export function scanTaintFuncBody(body) {
     const openIdx = m.index + m[0].length - 1;
     const args = balancedArgs(body, openIdx);
     const idents = new Set();
-    for (const id of args.matchAll(/\b[A-Za-z_]\w*\b/g)) idents.add(id[0]);
+    // tl2296: dotted-selector tokens (s.dir / id.SessionPath / filepath.Dir)
+    // count as ONE token so barriered fields match their sink arguments
+    // verbatim; plain identifiers behave exactly as before.
+    for (const id of args.matchAll(/\b[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\b/g)) idents.add(id[0]);
     sinks.push({ call: m[0].replace(/\s+/g, " ").trim(), args: args.replace(/\s+/g, " ").trim(), idents: [...idents] });
   }
   const violated = sinks.length > 0 && !sinks.some((s) => s.idents.some((id) => guards.has(id)));

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -24,6 +25,10 @@ type CustomAgentDefinition struct {
 // LoadCustomAgents scans dir (typically <workspace>/.reasonix/agent) for *.md
 // files with YAML-like frontmatter. Missing dir is not an error.
 func LoadCustomAgents(dir string) ([]CustomAgentDefinition, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return nil, fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
 		return nil, nil

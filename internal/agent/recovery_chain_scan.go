@@ -2,6 +2,7 @@ package agent
 
 import (
 	"os"
+	"strings"
 	"time"
 
 	"reasonix/internal/provider"
@@ -101,6 +102,10 @@ func lastMessageActivity(msgs []provider.Message) time.Time {
 // leading system line. A file that cannot be read counts zero — an identity
 // row, not an invented number.
 func countTranscriptLines(path string) int {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return 0
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return 0
@@ -172,6 +177,10 @@ func ScanSessionChainViews(paths []string) []ChainScanView {
 	views := make([]ChainScanView, 0, len(paths))
 	start := chainScanClock()
 	for _, path := range paths {
+		// tl2296 path-injection barrier: drop traversal-shaped rows instead of scanning them.
+		if strings.Contains(path, "..") {
+			continue
+		}
 		v := ChainScanView{Path: path}
 		var modTime time.Time
 		if info, err := os.Stat(path); err == nil {

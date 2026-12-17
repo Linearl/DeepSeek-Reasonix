@@ -3,6 +3,7 @@ package agent
 import (
 	"crypto/sha256"
 	"os"
+	"strings"
 
 	"reasonix/internal/provider"
 	"reasonix/internal/store"
@@ -22,6 +23,10 @@ func (s *Session) classifySnapshotWrite(path string, next []provider.Message, ne
 // ok is false unless a live SessionWriter authority, a paired persist view,
 // and an unchanged event-log tail (size + index revision/digest) all agree.
 func (s *Session) writerTailDecision(path string, next []provider.Message, nextDigest [sha256.Size]byte, allowOwnedRewrite bool) (snapshotWriteDecision, bool) {
+	// tl2296 path-injection barrier: no decision = normal writer path (conservative).
+	if strings.Contains(path, "..") {
+		return snapshotWriteDecision{}, false
+	}
 	s.mu.RLock()
 	auth := s.writeAuth
 	normalizedDirty := s.normalizedDirty

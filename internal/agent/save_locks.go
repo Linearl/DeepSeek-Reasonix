@@ -283,10 +283,18 @@ func tryLockSessionMetaPath(path string) (func(), bool, error) {
 }
 
 func sessionMetaLockTarget(path string) (string, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	if strings.TrimSpace(path) == "" {
 		return "", fmt.Errorf("empty session path")
 	}
 	canonical := canonicalSessionSavePath(path)
+	// tl2296 path-injection barrier: guard the exact sink-reaching variable.
+	if strings.Contains(canonical, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", canonical)
+	}
 	if err := os.MkdirAll(filepath.Dir(canonical), 0o755); err != nil {
 		return "", fmt.Errorf("create session metadata dir: %w", err)
 	}

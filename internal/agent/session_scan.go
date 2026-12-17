@@ -71,6 +71,10 @@ func (r sessionToolCallRecord) toolName() string {
 // Malformed lines are skipped: an extraction pass must never fail because one
 // record is unreadable.
 func scanSessionJSONL(path string, cutoff time.Time) (users []sessionUserLine, tools []sessionToolCall) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return nil, nil
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, nil

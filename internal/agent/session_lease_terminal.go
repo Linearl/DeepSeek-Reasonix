@@ -63,6 +63,10 @@ func (l *SessionLease) ForceReleaseNow() {
 // only: the evidence discipline of the ordinary sweep primitives does not
 // apply here.
 func ForceReleaseInProcessSessionLease(path string) (released bool) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return false
+	}
 	path = canonicalSessionSavePath(path)
 	if strings.TrimSpace(path) == "" {
 		return false

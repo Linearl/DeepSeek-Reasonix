@@ -144,6 +144,10 @@ type preRepairSpliceLedgerDoc struct {
 // ReadPreRepairSpliceLedger 读主线的拼接档案袋。缺失=空表非错误（健康会话
 // 从未长过这份文件）。
 func ReadPreRepairSpliceLedger(sessionPath string) ([]PreRepairSpliceEntry, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return nil, fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+	}
 	path := store.SessionSpliceLedger(sessionPath)
 	if path == "" {
 		return nil, nil
@@ -222,6 +226,10 @@ var prepairSpliceDegradedMemo = struct {
 const prepairSpliceDegradedMemoLimit = 8
 
 func prepairSpliceFileStamp(path string) string {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return "-"
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		return "-"

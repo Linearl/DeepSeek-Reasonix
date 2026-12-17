@@ -52,9 +52,9 @@ type SubagentMeta struct {
 	// outcome itself is the load-bearing part. Consumers outside this package
 	// read it as a display fallback; read_subagent_result always re-extracts
 	// from the transcript and does not depend on this field.
-	PartialSummary string         `json:"partialSummary,omitempty"`
-	Kind           string         `json:"kind"` // task | skill
-	Name           string         `json:"name"`
+	PartialSummary string `json:"partialSummary,omitempty"`
+	Kind           string `json:"kind"` // task | skill
+	Name           string `json:"name"`
 	// Description is the human-readable dispatch line (task 工具的 description
 	// 入参, tl1209). Display-only: panels prefer it over Name so same-profile
 	// runs are distinguishable. Deliberately NOT part of the continuation
@@ -353,6 +353,10 @@ func (s *SubagentStore) WithParentSessionProbe(fn func(sessionPath string) bool)
 // ListSubagentsByParent returns persisted sub-agent artifacts whose metadata
 // declares the given parent session owner.
 func ListSubagentsByParent(sessionDir, parentSession string) ([]SubagentArtifact, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionDir, "..") {
+		return nil, fmt.Errorf("invalid path %q: traversal not allowed", sessionDir)
+	}
 	parentSession = strings.TrimSpace(parentSession)
 	if strings.TrimSpace(sessionDir) == "" || parentSession == "" {
 		return nil, nil
@@ -472,6 +476,13 @@ func DeleteSubagentArtifact(sessionDir, parentSession, ref string) error {
 // so no earlier build's artifacts survive the delete; files that are already
 // gone are not an error.
 func removeSubagentArtifactFiles(artifact SubagentArtifact) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(artifact.SessionPath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", artifact.SessionPath)
+	}
+	if strings.Contains(artifact.MetaPath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", artifact.MetaPath)
+	}
 	paths := []string{artifact.SessionPath, artifact.MetaPath}
 	paths = append(paths, store.SessionSidecarFiles(artifact.SessionPath)...)
 	for _, path := range paths {
@@ -500,6 +511,10 @@ func removeSubagentArtifactFiles(artifact SubagentArtifact) error {
 func (s *SubagentStore) CleanupStaleRunning() (int, error) {
 	if s == nil {
 		return 0, nil
+	}
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(s.dir, "..") {
+		return 0, fmt.Errorf("invalid path %q: traversal not allowed", s.dir)
 	}
 	// On Windows, os.ReadDir can report ERROR_DIRECTORY as an IsNotExist
 	// error when the store path exists but is a regular file. Check the leaf
@@ -1126,11 +1141,24 @@ func (s *SubagentStore) staleRunningRecoverable(meta SubagentMeta) bool {
 	if s == nil {
 		return false
 	}
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(s.dir, "..") {
+		return false
+	}
+	metaPath := s.metaPath(meta.Ref)
+	sessPath := s.sessionPath(meta.Ref)
+	// tl2296 path-injection barrier: guard the exact sink-reaching variables.
+	if strings.Contains(metaPath, "..") {
+		return false
+	}
+	if strings.Contains(sessPath, "..") {
+		return false
+	}
 	last := meta.UpdatedAt
-	if fi, err := os.Stat(s.metaPath(meta.Ref)); err == nil && fi.ModTime().After(last) {
+	if fi, err := os.Stat(metaPath); err == nil && fi.ModTime().After(last) {
 		last = fi.ModTime()
 	}
-	if fi, err := os.Stat(s.sessionPath(meta.Ref)); err == nil && fi.ModTime().After(last) {
+	if fi, err := os.Stat(sessPath); err == nil && fi.ModTime().After(last) {
 		last = fi.ModTime()
 	}
 	return last.Before(s.startedAt)
@@ -1287,6 +1315,10 @@ func (s *SubagentStore) sessionPath(ref string) string { return filepath.Join(s.
 func (s *SubagentStore) metaPath(ref string) string    { return filepath.Join(s.dir, ref+".meta.json") }
 
 func (s *SubagentStore) saveMeta(meta SubagentMeta) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(s.dir, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", s.dir)
+	}
 	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		return err
 	}

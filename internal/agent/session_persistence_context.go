@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"reasonix/internal/fileutil"
 	"reasonix/internal/provider"
@@ -62,6 +63,10 @@ func marshalJSONWithIndentContext(ctx context.Context, value any, indent bool) (
 }
 
 func atomicWriteFileContext(ctx context.Context, path, pattern, crashOp string, data []byte, perm os.FileMode, syncFile bool) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -136,6 +141,10 @@ func writeSessionMessages(path string, msgs []provider.Message) error {
 }
 
 func writeSessionMessagesContext(ctx context.Context, path string, msgs []provider.Message) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	// The compatibility transcript is a crash-safe anchor when the event log
 	// is damaged. Maintenance checks cancellation before every publish step.
 	if err := ctx.Err(); err != nil {

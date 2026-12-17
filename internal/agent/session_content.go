@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"reasonix/internal/provider"
@@ -115,6 +116,10 @@ func loadSessionUserMessagesWithLimits(path string, limits sessionReplayLimits) 
 // disk: the newer of the .jsonl checkpoint and the event log. The checkpoint
 // alone goes stale between checkpoints, so recency ordering must use this.
 func SessionContentModTime(path string) time.Time {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(path, "..") {
+		return time.Time{}
+	}
 	var mod time.Time
 	if info, err := os.Stat(path); err == nil && !info.IsDir() {
 		mod = info.ModTime()

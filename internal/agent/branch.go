@@ -378,6 +378,10 @@ func saveBranchMeta(sessionPath string, m BranchMeta, touchUpdated bool) error {
 }
 
 func saveBranchMetaContext(ctx context.Context, sessionPath string, m BranchMeta, touchUpdated bool) error {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+	}
 	metaPath := BranchMetaPath(sessionPath)
 	if metaPath == "" {
 		return fmt.Errorf("empty session path")
@@ -466,6 +470,10 @@ func EnsureBranchMetaLocked(sessionPath string) (BranchMeta, error) {
 }
 
 func ensureBranchMetaUnlocked(sessionPath string) (BranchMeta, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(sessionPath, "..") {
+		return BranchMeta{}, fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
+	}
 	if sessionPath == "" {
 		return BranchMeta{}, fmt.Errorf("empty session path")
 	}
@@ -634,6 +642,10 @@ func sameInFlightTurn(a, b InFlightTurnMeta) bool {
 }
 
 func ListBranches(dir string) ([]BranchInfo, error) {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(dir, "..") {
+		return nil, fmt.Errorf("invalid path %q: traversal not allowed", dir)
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
