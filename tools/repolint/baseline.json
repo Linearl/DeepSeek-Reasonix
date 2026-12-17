@@ -5,7 +5,7 @@
     "complexity": 2768,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22129,
+    "essay": 22136,
     "file-size": 189174,
     "function-size": 19570,
     "layering": 2,
@@ -1683,7 +1683,7 @@
       "essay": 4
     },
     "desktop/restart_update.go": {
-      "essay": 29
+      "essay": 33
     },
     "desktop/restart_update_guard_test.go": {
       "essay": 2
@@ -2338,14 +2338,14 @@
       "file-size": 554
     },
     "desktop/updater_app.go": {
-      "essay": 4
+      "essay": 6
     },
     "desktop/updater_test.go": {
       "essay": 1,
       "test-file-size": 776
     },
     "desktop/version_switch.go": {
-      "essay": 23
+      "essay": 24
     },
     "desktop/version_switch_scenario_test.go": {
       "essay": 2
