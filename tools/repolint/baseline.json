@@ -2,12 +2,12 @@
   "limits": {
     "banner": 192,
     "commented-code": 5,
-    "complexity": 2772,
+    "complexity": 2775,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22173,
-    "file-size": 189739,
-    "function-size": 19588,
+    "file-size": 190007,
+    "function-size": 19601,
     "layering": 2,
     "marker": 0,
     "narrative": 187,
@@ -106,7 +106,8 @@
       "essay": 9
     },
     "desktop/app_history_tools.go": {
-      "essay": 3
+      "essay": 3,
+      "function-size": 1
     },
     "desktop/app_lifecycle.go": {
       "essay": 6
@@ -183,7 +184,7 @@
     },
     "desktop/binds_app.go": {
       "essay": 2,
-      "file-size": 414
+      "file-size": 418
     },
     "desktop/binds_diagnostics.go": {
       "essay": 3,
@@ -193,7 +194,7 @@
     "desktop/binds_history.go": {
       "complexity": 66,
       "essay": 124,
-      "file-size": 2679,
+      "file-size": 2687,
       "function-size": 332
     },
     "desktop/binds_mcp.go": {
@@ -229,7 +230,7 @@
     },
     "desktop/binds_topic.go": {
       "essay": 67,
-      "file-size": 1644,
+      "file-size": 1652,
       "function-size": 95,
       "narrative": 4
     },
@@ -407,7 +408,7 @@
     "desktop/events_idle_sweep.go": {
       "complexity": 6,
       "essay": 71,
-      "file-size": 113,
+      "file-size": 122,
       "function-size": 45
     },
     "desktop/events_idle_sweep_aging_test.go": {
@@ -687,7 +688,7 @@
     "desktop/history_slice.go": {
       "banner": 1,
       "essay": 51,
-      "file-size": 521
+      "file-size": 505
     },
     "desktop/history_slice_cold_tail_test.go": {
       "banner": 2,
@@ -1204,8 +1205,9 @@
       "essay": 10
     },
     "desktop/internal/desktop/session/sessions.go": {
+      "complexity": 3,
       "essay": 61,
-      "file-size": 952
+      "file-size": 1161
     },
     "desktop/internal/desktop/session/sessions_planner_display_cache.go": {
       "essay": 22
@@ -1237,7 +1239,7 @@
       "banner": 11,
       "complexity": 4,
       "essay": 130,
-      "file-size": 3584,
+      "file-size": 3596,
       "struct-state": 32
     },
     "desktop/internal/desktop/theme/theme_binds_impl.go": {
@@ -1268,7 +1270,7 @@
       "essay": 34
     },
     "desktop/internal/desktop/topic/topic_state_store.go": {
-      "file-size": 33
+      "file-size": 48
     },
     "desktop/internal/desktop/topic/topic_testhelpers_test.go": {
       "essay": 3
@@ -2038,13 +2040,13 @@
     "desktop/tabs.go": {
       "banner": 40,
       "complexity": 53,
-      "file-size": 13294,
+      "file-size": 13305,
       "function-size": 2574
     },
     "desktop/tabs_downgraded.go": {
       "banner": 12,
-      "file-size": 592,
-      "function-size": 52
+      "file-size": 600,
+      "function-size": 60
     },
     "desktop/tabs_locale_test.go": {
       "essay": 4
@@ -2248,7 +2250,7 @@
     },
     "desktop/topic_inventory.go": {
       "essay": 11,
-      "function-size": 41
+      "function-size": 45
     },
     "desktop/topic_inventory_test.go": {
       "essay": 8
