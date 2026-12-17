@@ -40,3 +40,11 @@
 - 读数：root+desktop 双 module build/vet 绿；barrier 门禁 201 注册（105 w1+96 w2）全绿；integrity 885/885；repolint exit 0；desktop 四包测试运行中候回填。
 - **环境事件（已处置）**：git stash 栈全仓共享，tl2302 会话与本人 stash/pop 竞态——我 19:31 的 stash（半成品 Go 改动）被其 19:32:25 的 pop apply 进 wt-tl2302（39 项残盘，含 types.go 半成品编译错）；本人树经脚本确定性重放恢复+编译修链清零。残盘已按令 `git -C ../wt-tl2302 checkout -- .` 清理（清理前核对：残盘=我初版插入的子集，无我缺的内容）。tl2302 的 styles.css WIP 曾误落我树，**未提交未触碰**，可经 `git show 7b88c6e4d:desktop/frontend/src/styles.css` 恢复。教训：多会话仓禁用共享 stash 栈，基线对拍改用 `git show <ref>:file`。
 - desktop 为独立 go module——测试必须 `cd desktop` 后按 `./internal/...` 路径跑；root `go build ./...` 不覆盖 desktop。
+
+## 波2 终态读数（push 前定格）
+
+- commit 链（feat-tl2296w2，基线 b7caa2783e）：33963caa2f → 10b25f7d3d（本体 844+/227-）→ e7d180b263（repolint 吸收）→ 55cc69c5e0（NOTES）→ 086eaac237（tl2076 文案回归）。
+- 测试四包全绿：desktop 根 ok 1002.962s / session ok 12.589s（tl2076 文案回归修复后复跑）/ topic ok 0.514s / tabcore ok 0.152s。
+- 门禁：barrier 201 注册全绿 / integrity 885/885 / repolint exit 0 / 双 module vet 干净。
+- 覆盖核对：desktop 域 38 文件 152 条 alert 全部落在 96 个 barrier 函数内。
+- 随件修正教训（波2 新增）：①归一化 pass 不得触碰预存守卫（tl2076 文案被误重写→TestTl2076 红，文案回归修复）；②afterline/after 插入点的 exit 不得引用未声明变量（err/report/undefined-err 共 53+ 处，靠 desktop 独立 module 的 vet/build 逐包暴露）；③go test 包路径必须 cd 进 desktop module 跑；④`git diff --name-only | grep .go` 输出的 26 个「gofmt 脏」=CRLF 行尾假阳性为主，gofmt -w 仅限基线干净文件。
