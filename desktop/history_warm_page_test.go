@@ -219,7 +219,8 @@ func TestHistoryWarmPageErrorNotCached(t *testing.T) {
 	}
 }
 
-// 验收 5：预取轮把冷候选的最新页切好；随后同形状请求命中 warm。
+// 验收 5：预取轮把「近期实际访问过的」冷候选最新页切好（tl2312 面②新契约：
+// 按读侧访问证据排序、无证据跳过、每轮只补一页）；随后同形状请求命中 warm。
 func TestHistoryIdlePrefetchRoundWarmsColdTabs(t *testing.T) {
 	root := t.TempDir()
 	app := warmPageTestApp(t)
@@ -228,14 +229,25 @@ func TestHistoryIdlePrefetchRoundWarmsColdTabs(t *testing.T) {
 	app.mu.Lock()
 	app.activeTabID = "some-other-tab"
 	app.mu.Unlock()
+	// 访问证据：A 先、B 后——一轮只补最近访问的 B；A 由下一轮补。
+	noteHistoryColdAccess(tabA.SessionPath)
+	time.Sleep(20 * time.Millisecond)
+	noteHistoryColdAccess(tabB.SessionPath)
+	t.Cleanup(resetHistoryColdReadShare)
 
 	app.historyIdlePrefetchRound(context.Background())
 
-	for _, tab := range []*WorkspaceTab{tabA, tabB} {
-		page := app.HistorySliceForTab(tab.ID, newWarmPageReq())
-		if page.Source != "warm" || page.Error != "" {
-			t.Fatalf("tab %s not warmed by prefetch round: source=%q err=%q", tab.ID, page.Source, page.Error)
-		}
+	if page := app.HistorySliceForTab(tabB.ID, newWarmPageReq()); page.Source != "warm" || page.Error != "" {
+		t.Fatalf("most-recently-accessed tab not warmed by the round: source=%q err=%q", page.Source, page.Error)
+	}
+	if page := app.HistorySliceForTab(tabA.ID, newWarmPageReq()); page.Source == "warm" {
+		t.Fatal("one round warms exactly one page (tl2312 面②：空闲只补一页)")
+	}
+
+	// 下一轮补次新候选 A。
+	app.historyIdlePrefetchRound(context.Background())
+	if page := app.HistorySliceForTab(tabA.ID, newWarmPageReq()); page.Source != "warm" || page.Error != "" {
+		t.Fatalf("next round warms the remaining ranked candidate: source=%q err=%q", page.Source, page.Error)
 	}
 }
 
