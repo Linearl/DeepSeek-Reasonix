@@ -5,9 +5,9 @@
     "complexity": 2778,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22172,
-    "file-size": 183665,
-    "function-size": 19605,
+    "essay": 22188,
+    "file-size": 183749,
+    "function-size": 19622,
     "layering": 2,
     "marker": 0,
     "narrative": 187,
@@ -241,9 +241,9 @@
       "function-size": 13
     },
     "desktop/binds_workspace.go": {
-      "essay": 38,
-      "file-size": 2376,
-      "function-size": 19
+      "essay": 39,
+      "file-size": 2388,
+      "function-size": 31
     },
     "desktop/builtin_roots.go": {
       "essay": 1
@@ -583,7 +583,7 @@
       "file-size": 8
     },
     "desktop/frontend/src/lib/bridge.ts": {
-      "file-size": 2879
+      "file-size": 2884
     },
     "desktop/frontend/src/lib/bridgeBrowserMock.ts": {
       "file-size": 5091
@@ -601,13 +601,13 @@
       "file-size": 269
     },
     "desktop/frontend/src/lib/transcriptStore.ts": {
-      "file-size": 567
+      "file-size": 590
     },
     "desktop/frontend/src/lib/types.ts": {
       "file-size": 2391
     },
     "desktop/frontend/src/lib/useController.ts": {
-      "file-size": 7999
+      "file-size": 8038
     },
     "desktop/frontend/src/lib/useRemoteSession.ts": {
       "file-size": 76
@@ -2022,6 +2022,9 @@
     "desktop/subagents_records_delete_test.go": {
       "essay": 4
     },
+    "desktop/switch_trace.go": {
+      "essay": 15
+    },
     "desktop/tab_event_sink_922_test.go": {
       "essay": 8
     },
@@ -2040,8 +2043,8 @@
     "desktop/tabs.go": {
       "banner": 40,
       "complexity": 53,
-      "file-size": 13305,
-      "function-size": 2574
+      "file-size": 13310,
+      "function-size": 2579
     },
     "desktop/tabs_downgraded.go": {
       "banner": 12,
