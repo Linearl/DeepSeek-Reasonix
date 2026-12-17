@@ -48,3 +48,9 @@
 - 门禁：barrier 201 注册全绿 / integrity 885/885 / repolint exit 0 / 双 module vet 干净。
 - 覆盖核对：desktop 域 38 文件 152 条 alert 全部落在 96 个 barrier 函数内。
 - 随件修正教训（波2 新增）：①归一化 pass 不得触碰预存守卫（tl2076 文案被误重写→TestTl2076 红，文案回归修复）；②afterline/after 插入点的 exit 不得引用未声明变量（err/report/undefined-err 共 53+ 处，靠 desktop 独立 module 的 vet/build 逐包暴露）；③go test 包路径必须 cd 进 desktop module 跑；④`git diff --name-only | grep .go` 输出的 26 个「gofmt 脏」=CRLF 行尾假阳性为主，gofmt -w 仅限基线干净文件。
+
+## 波3 追加（2026-12-17 夜）
+
+- 分支 `feat-tl2296w3`（基线 ede271cbc5=波2 滚合后主线 tip）；commit：342d528c52（本体：45 函数 barrier+taintentry 登记 45 条=累计 246，20 文件 62 条 alert 全覆盖+GOOS=linux 全仓编译补通 wave-1 session_lock_unix 缺 fmt）→ repolint 吸收 commit（9 文件/12 pair：file-size+153/complexity+3/function-size+4）→ d1d34face7（refs 守卫形态回归特性语义修正）。
+- 随件教训（波3 新增）：①守卫语义必须对齐函数的**特性语义**——root-escape 注入是 tl2214 测试保护的故意特性，拦截型守卫误伤（两用例红），改 tl1373 SanitizeFilePath 归一化形态（门禁识别+特性保活）；②unix-only 文件（//go:build !windows）Windows 构建从不编译——wave-1 的 fmt 缺失到波3 GOOS 矩阵才暴露，GOOS 矩阵从本波起纳入每波验收；③guard exit 变量作用域/元数错误靠独立 module/逐包 build 迭代暴露（波2 同款）。
+- 读数：checkpoint ok 3.564s / memory ok 217.671s / control 414.1s 首跑两红（refs=我引入已修；passthrough=负载偶发，隔离 ×3 绿）→control 复跑候回填；三 GOOS build/vet 绿；barrier 门禁 246 全绿；integrity 885/885；repolint exit 0。
