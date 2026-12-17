@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -162,7 +163,15 @@ func TestTL2309EvictionAbortMustRestorePersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read back: %v", err)
 	}
-	if !strings.Contains(string(onDisk), draft) {
-		t.Fatal("the post-abort message must reach disk: a persistence-detached controller silently no-ops every later snapshot and the turn would be lost on reopen")
+	// 保存面有两个权威落点：主 checkpoint 与事件追加日志（LoadSession 优先
+	// 读后者）。任一收到中止后的新消息即算持久化恢复；两处皆无才是脱离态。
+	eventsPath := strings.TrimSuffix(path, filepath.Ext(path)) + ".events.jsonl"
+	eventsOnDisk, eventsErr := os.ReadFile(eventsPath)
+	if eventsErr != nil {
+		eventsOnDisk = nil
+	}
+	if !strings.Contains(string(onDisk), draft) && !strings.Contains(string(eventsOnDisk), draft) {
+		t.Fatalf("the post-abort message must reach disk: a persistence-detached controller silently no-ops every later snapshot and the turn would be lost on reopen (checkpoint=%d bytes, events=%d bytes)",
+			len(onDisk), len(eventsOnDisk))
 	}
 }

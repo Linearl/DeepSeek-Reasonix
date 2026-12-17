@@ -797,10 +797,35 @@ func (a *App) evictIdleTabRuntimeUnderBarrier(tabID string, armedTab *WorkspaceT
 
 	slog.Info("desktop: evicting idle background tab runtime (tl1281)",
 		"tab", tabID, "path", sessionPath)
-	ctrl.SetSessionPath("") // future snapshots become no-ops
+	// tl2127 屏障第一步：先清路径阻断新快照进入释放区（在途保存经 snapshotMu
+	// 串行自然落定，新保存从此刻起 no-op）。
+	ctrl.SetSessionPath("")
+	restore := func(reason string) {
+		// tl2309 屏障中止恢复：控制器仍在服务，持久化必须回到普通态——
+		// 非空重绑撤销 persistenceDetached（tl2127 契约），否则后续每笔
+		// 快照静默 no-op，重开即丢内容。重绑在 snapshotMu 上排队，与在途
+		// 保存互斥；本函数持有的 sessionRemovalMu/runtimeAdmission 写锁均
+		// 不在保存方所需锁链上，不构成等待死锁。
+		slog.Debug("desktop: idle tab eviction aborted, persistence restored", "tab", tabID, "reason", reason)
+		ctrl.SetSessionPath(sessionPath)
+	}
 	if !a.awaitIdleTabAutosave(tab) {
 		// 快照迟迟不落：放弃本轮，别让 Close 跟一次在飞的保存竞写。
-		slog.Debug("desktop: idle tab eviction skipped (snapshot still saving)", "tab", tabID)
+		// tl2309：放弃前恢复绑定（改前直接 return，留下脱离态的存活控制器）。
+		restore("snapshot still saving")
+		return
+	}
+	// tl2309 等待窗重验：awaitIdleTabAutosave 可长至 5 秒，期间用户可切回
+	// （SetActiveTab 不持 sessionRemovalMu）、可再离开（新离开序号武装）。
+	// 重验不过=身份/活跃/序号任一已变，恢复绑定放弃本轮——不可逆解绑只在
+	// 重验通过后执行。
+	a.mu.RLock()
+	tab = a.tabs[tabID]
+	rebound := tab == nil || tab.Removed || tab.Ctrl != ctrl ||
+		a.activeTabID == tabID || a.tabEvictionLeaveSeq[tabID] != armedSeq
+	a.mu.RUnlock()
+	if rebound {
+		restore("tab rebound during save wait")
 		return
 	}
 	ctrl.Cancel()
