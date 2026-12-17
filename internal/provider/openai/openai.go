@@ -1044,6 +1044,15 @@ func (c *client) readStream(ctx context.Context, resp *http.Response, out chan<-
 	started := map[int]bool{}
 	argBucket := map[int]int{}
 	var order []int
+	// Index-less delta routing (tl2321). Some gateways omit the tool-call
+	// index entirely; the id is then the only discriminator between
+	// parallel calls. Implicit buckets allocate keys above the highest
+	// explicit index seen so the two shapes never collide, in arrival
+	// order so the final assembly (sort.Ints) preserves stream order.
+	implicitNext := 0
+	implicitKey := 0
+	haveImplicit := false
+	implicitByID := map[string]int{}
 	var lastFinishReason string
 	var sawDone bool
 	var think thinkSplitter
@@ -1114,11 +1123,43 @@ func (c *client) readStream(ctx context.Context, resp *http.Response, out chan<-
 			}
 		}
 		for _, tc := range delta.ToolCalls {
-			cur, ok := acc[tc.Index]
+			var key int
+			if tc.Index != nil {
+				key = *tc.Index
+				if key >= implicitNext {
+					implicitNext = key + 1
+				}
+			} else {
+				// Index absent: route by id — a known id resumes its bucket,
+				// an unseen id starts a new parallel call. An id-less delta
+				// continues the current implicit bucket; when the current one
+				// is still id-less, an arriving id claims it (late fill)
+				// instead of splitting.
+				if !haveImplicit {
+					haveImplicit = true
+					implicitKey = implicitNext
+					implicitNext++
+					if tc.ID != "" {
+						implicitByID[tc.ID] = implicitKey
+					}
+				} else if tc.ID != "" {
+					if k, ok := implicitByID[tc.ID]; ok {
+						implicitKey = k
+					} else if acc[implicitKey].ID == "" {
+						implicitByID[tc.ID] = implicitKey
+					} else {
+						implicitKey = implicitNext
+						implicitNext++
+						implicitByID[tc.ID] = implicitKey
+					}
+				}
+				key = implicitKey
+			}
+			cur, ok := acc[key]
 			if !ok {
 				cur = &provider.ToolCall{}
-				acc[tc.Index] = cur
-				order = append(order, tc.Index)
+				acc[key] = cur
+				order = append(order, key)
 			}
 			if tc.ID != "" {
 				cur.ID = tc.ID
@@ -1143,8 +1184,8 @@ func (c *client) readStream(ctx context.Context, resp *http.Response, out chan<-
 			// Signal the call's start the moment its name is known, so a frontend
 			// can show the tool card immediately rather than only after its
 			// (possibly large) arguments finish streaming.
-			if !started[tc.Index] && cur.Name != "" {
-				started[tc.Index] = true
+			if !started[key] && cur.Name != "" {
+				started[key] = true
 				emitted = true
 				if !sendChunk(ctx, out, provider.Chunk{Type: provider.ChunkToolCallStart, ToolCall: &provider.ToolCall{ID: cur.ID, Name: cur.Name}}) {
 					return emitted, ctx.Err()
@@ -1153,9 +1194,9 @@ func (c *client) readStream(ctx context.Context, resp *http.Response, out chan<-
 			// Progress ticks while a large argument payload streams (a 30KB
 			// write_file body can take a minute-plus): one chunk per 2KB bucket
 			// so the consumer can show liveness without per-delta spam.
-			if started[tc.Index] {
-				if bucket := len(cur.Arguments) / 2048; bucket > argBucket[tc.Index] {
-					argBucket[tc.Index] = bucket
+			if started[key] {
+				if bucket := len(cur.Arguments) / 2048; bucket > argBucket[key] {
+					argBucket[key] = bucket
 					emitted = true
 					if !sendChunk(ctx, out, provider.Chunk{Type: provider.ChunkToolCallArgsDelta, ToolCall: &provider.ToolCall{ID: cur.ID, Name: cur.Name}, ArgChars: len(cur.Arguments), ArgsPreview: provider.ArgsPreviewExcerpt(cur.Arguments)}) {
 						return emitted, ctx.Err()
@@ -1494,7 +1535,11 @@ type chatFunction struct {
 }
 
 type chatToolCall struct {
-	Index        int                       `json:"index,omitempty"`
+	// Pointer so an absent index is observable on decode (tl2321): with a
+	// plain int + omitempty every index-less delta decodes as 0 and parallel
+	// calls collapse into the first accumulator. Requests never set the field
+	// (response-only), so the nil pointer keeps the wire bytes unchanged.
+	Index        *int                      `json:"index,omitempty"`
 	ID           string                    `json:"id,omitempty"`
 	Type         string                    `json:"type,omitempty"`
 	ExtraContent *chatToolCallExtraContent `json:"extra_content,omitempty"`
