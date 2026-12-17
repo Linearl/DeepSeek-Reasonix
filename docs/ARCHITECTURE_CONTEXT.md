@@ -56,7 +56,8 @@ node scripts/check-architecture.mjs --changed --base main-v2-stable   # 分支�
 | `go-cycles` | `internal/**` 生产包导入图禁环（SCC） | 0，硬门禁 |
 | `ts-kernel-no-presentation` | `ts/lib`、`ts/store` 不得 import `ts/components`、`ts/app-shell`、`ts/custom` | 15 条存量登记基线，新增即报错 |
 | `ts-components-no-app` | `ts/components` 不得上探 `ts/app-runtime`、`ts/app-shell` | 0，硬门禁 |
-| `deep-import:<模块>` | 模块声明 `publicEntrypoints` 后外部只许经入口包进入（渐进启用，机制由单测把守） | 当前无模块声明 |
+| `go-cli-no-adapters` | `go/cli`（TUI 前端，含未来拆出子包）不得直连基建 adapters（store/proc/netclient/provider/fileutil/shellrun/mcplaunch） | 32 条存量登记基线（tl2288），tl2289 批1 销账后余 22 条，批2/3 收编一批销一批 |
+| `deep-import:<模块>` | 模块声明 `publicEntrypoints` 后外部只许经入口包进入（渐进启用，机制由单测把守） | 试点首模块：`go/cli` 入口=`internal/cli`（tl2285），存量外部深导入实测 0 |
 
 行数量级说明：zcode 参考值（单文件 400 行等）未照搬——fork 实测存量远超
 （`controller.go` 6653 行等），且**行数红线已由 `tools/repolint` 持有**（800 行
@@ -96,6 +97,9 @@ node scripts/check-architecture.mjs --changed --base main-v2-stable   # 分支�
 - 新方向红线：`directionRules` 加一对 from/forbid（先跑 `--strict` 数一数存量，
   有存量就随本变更登记基线，评审可见代价）。
 - 禁深导入：给模块声明 `publicEntrypoints` 即启用（先实测存量直连，为 0 再开）。
+  现状（tl2285，2026-12-18）：试点首模块 `go/cli` 已声明入口 `internal/cli`，
+  实测外部生产消费仅 `cmd` 装配根导入入口包本身、绕入口深导入存量 0，门禁已实跑；
+  后续模块照此口径逐个「实测为 0 → 声明 → 实跑」，不为凑数预声明。
 
 ## 与审计/合并流程的衔接（任务 682）
 
