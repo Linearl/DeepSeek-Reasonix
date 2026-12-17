@@ -48700,7 +48700,7 @@ button.statusbar__mcp:focus-visible {
   border-radius: var(--radius-sm);
   white-space: nowrap;
   pointer-events: none;
-  z-index: 2;
+  z-index: var(--z-local-popover);
 }
 .tlpanel__pie-tip-count {
   margin-left: 6px;
