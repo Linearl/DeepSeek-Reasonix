@@ -1170,6 +1170,11 @@ func (a *App) SetActiveTab(tabID string) error {
 	active := a.tabs[a.activeTabID]
 	a.mu.RUnlock()
 	path = "local"
+	// tl2310: 切换分层关联计时的 backend 记录从这里开（已排除 remote /
+	// same-active 非切换形态）。保存链两段与运行时构建段随后回填；前端段由
+	// 前端 hydrate 完成时经 ReportSwitchTrace 一次性合并成聚合行。采样关闭
+	// 时 trace=nil，以下各 note 全部空操作。
+	switchTrace := switchTraces.beginBackend(tabID)
 	segStart := time.Now()
 	if err := a.snapshotTabForSwitch(active); err != nil {
 		return err
@@ -1209,6 +1214,8 @@ func (a *App) SetActiveTab(tabID string) error {
 	segStart = time.Now()
 	a.saveTabsWrite(dir, entries, activeID, version)
 	saveMs = time.Since(segStart).Milliseconds()
+	// tl2310: 保存链段（snapshot 调度 + tabs 写盘）回填 backend 记录。
+	switchTraces.noteSave(switchTrace, snapshotMs, saveMs)
 	if active != nil {
 		active.ClearRuntimeDisplayCurrency()
 	}
@@ -1220,6 +1227,11 @@ func (a *App) SetActiveTab(tabID string) error {
 	}
 	if kickLazyBuild {
 		a.startTabControllerBuild(next)
+	} else {
+		// tl2310: 未触发构建 = controller 已就绪（驻留命中形态），运行时段
+		// 记 0 闭环；触发构建的切换由 buildTabControllerWithContextCore 终态
+		// 回填（晚于前端回传时输出 runtime 补发行）。
+		switchTraces.noteRuntimeReady(switchTrace, 0)
 	}
 	// tl1281 切换驱逐：旧活跃 tab 防抖后空闲即释放解码态（oversize 会话才
 	// 驱逐；守卫在 evictIdleTabRuntime 内全量重查）。async——切换路径零延迟。

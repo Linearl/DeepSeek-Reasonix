@@ -4694,6 +4694,11 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 
 		boottime.BootTimelineNoteLeg(legTabID, legOutcome, time.Since(legStart), bootStageSummary)
 
+		// tl2310: 切换触发的 controller build 终态回填（运行时构建段）。
+		// 该 tab 没有待合并的切换记录（启动恢复链 build、已被消费）时静默
+		// ——启动 build 不冒充切换段。outcome 非 ok 回填 -2 显式标记。
+		switchTraces.noteRuntimeBuildDone(legTabID, time.Since(legStart).Milliseconds(), legOutcome)
+
 	}()
 
 	keepBuildContext := false

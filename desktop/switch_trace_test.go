@@ -206,3 +206,84 @@ func mustParseSample(t *testing.T, payload string) switchTraceSample {
 	}
 	return s
 }
+
+// tl2310 Commit 2：运行时构建段回填——build 先于前端回传完成时聚合行直接
+// 合并耗时，无补发行。
+func TestSwitchTraceRuntimeDoneBeforeMerge(t *testing.T) {
+	r, buf := newCaptureTraceRegistry()
+	base := time.Now()
+	r.nowFn = func() time.Time { return base }
+
+	_ = r.beginBackend("tab-pre")
+	r.noteRuntimeBuildDone("tab-pre", 777, "ok")
+	payload := `{"seq":21,"state":"cold","validMs":1,"assembleMs":2,"viewportMs":3}`
+	if !r.mergeFrontend("tab-pre", mustParseSample(t, payload)) {
+		t.Fatal("mergeFrontend must emit")
+	}
+	out := buf.String()
+	if !strings.Contains(out, "runtime_ms=777") {
+		t.Fatalf("pre-merge build must merge into the line:\n%s", out)
+	}
+	if strings.Contains(out, "session switch trace runtime") {
+		t.Fatalf("no late line expected when build finished first:\n%s", out)
+	}
+}
+
+// build 晚于前端回传完成：聚合行 runtime_ms=-1，随后补发行带同 tab#seq。
+func TestSwitchTraceRuntimeDoneAfterMerge(t *testing.T) {
+	r, buf := newCaptureTraceRegistry()
+	base := time.Now()
+	r.nowFn = func() time.Time { return base }
+
+	_ = r.beginBackend("tab-post")
+	payload := `{"seq":22,"state":"cold","validMs":1,"assembleMs":2,"viewportMs":3}`
+	_ = r.mergeFrontend("tab-post", mustParseSample(t, payload))
+	r.noteRuntimeBuildDone("tab-post", 640, "ok")
+	out := buf.String()
+	if !strings.Contains(out, "runtime_ms=-1") || !strings.Contains(out, "seq=22") {
+		t.Fatalf("merged line must mark runtime pending:\n%s", out)
+	}
+	if !strings.Contains(out, "runtime_ms=640") {
+		t.Fatalf("late line must carry the build ms:\n%s", out)
+	}
+}
+
+// superseded/error build：回填 -2 显式标记（不冒充 0 / 永远 pending）。
+func TestSwitchTraceRuntimeDoneSuperseded(t *testing.T) {
+	r, buf := newCaptureTraceRegistry()
+	_ = r.beginBackend("tab-sup")
+	r.noteRuntimeBuildDone("tab-sup", 5000, "superseded")
+	payload := `{"seq":23,"state":"cold","validMs":1,"assembleMs":2,"viewportMs":3}`
+	_ = r.mergeFrontend("tab-sup", mustParseSample(t, payload))
+	if out := buf.String(); !strings.Contains(out, "runtime_ms=-2") {
+		t.Fatalf("superseded build must surface as -2:\n%s", out)
+	}
+}
+
+// 启动恢复链的 build（该 tab 无待合并切换记录）静默：不产生任何行。
+func TestSwitchTraceRuntimeDoneWithoutSwitchRecord(t *testing.T) {
+	r, buf := newCaptureTraceRegistry()
+	r.noteRuntimeBuildDone("tab-startup-build", 9000, "ok")
+	if out := buf.String(); strings.Contains(out, "session switch trace") {
+		t.Fatalf("startup build must stay silent:\n%s", out)
+	}
+}
+
+// 同一条 backend 记录只允许合并一次：第二次前端回传（同 tab 旧回包/重试）
+// 不得再次输出 backend 段（防跨切换双计）。
+func TestSwitchTraceBackendMergesOnce(t *testing.T) {
+	r, buf := newCaptureTraceRegistry()
+	rec := r.beginBackend("tab-once")
+	r.noteSave(rec, 10, 20)
+	p1 := `{"seq":31,"state":"cold","validMs":1,"assembleMs":2,"viewportMs":3}`
+	p2 := `{"seq":32,"state":"cold","validMs":1,"assembleMs":2,"viewportMs":3}`
+	_ = r.mergeFrontend("tab-once", mustParseSample(t, p1))
+	_ = r.mergeFrontend("tab-once", mustParseSample(t, p2))
+	out := buf.String()
+	if strings.Count(out, "save_ms=30") != 1 {
+		t.Fatalf("backend segments must merge exactly once:\n%s", out)
+	}
+	if !strings.Contains(out, "seq=32") {
+		t.Fatalf("second frontend trace must still emit:\n%s", out)
+	}
+}

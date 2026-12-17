@@ -71,6 +71,7 @@ type switchTraceBackend struct {
 	saveWriteMs int64
 	runtimeMs   int64
 	runtimeSet  bool // 区分「构建段为 0（已就绪）」与「尚未回填」
+	merged      bool // 已被一次前端回传合并过：不再合并 backend 段（记录留给 runtime 晚到回填）
 }
 
 // switchTraceRegistry 是聚合器本体。tab 键控、只留最近一条 backend 记录：
@@ -149,6 +150,33 @@ func (r *switchTraceRegistry) noteRuntimeReady(rec *switchTraceBackend, buildMs 
 	rec.runtimeSet = true
 }
 
+// noteRuntimeBuildDone 是 controller build 终态回填口：build 先于前端回传
+// 完成时，耗时在记录里等合并（不补行）；晚于回传时输出 runtime 补发行
+// （同一 tab#seq）。outcome 非 ok（superseded/error）回填 -2——该切换的
+// 构建段没有可信读数，宁可显式标记也不冒充 0。没有待合并记录（启动链
+// build、TTL 前已消费）时静默。
+func (r *switchTraceRegistry) noteRuntimeBuildDone(tabID string, buildMs int64, outcome string) {
+	if !r.enabled() || tabID == "" {
+		return
+	}
+	r.mu.Lock()
+	rec := r.latest[tabID]
+	if rec == nil || rec.runtimeSet {
+		r.mu.Unlock()
+		return
+	}
+	if outcome == "ok" {
+		rec.runtimeMs = buildMs
+	} else {
+		rec.runtimeMs = -2
+	}
+	rec.runtimeSet = true
+	r.mu.Unlock()
+	// 前端已回传过（mergedSeq 有 seq）才补行；build 先完成时聚合行稍后
+	// 直接合并该值。emitRuntimeLate 内部查无 seq 即静默。
+	r.emitRuntimeLate(tabID, rec.runtimeMs)
+}
+
 // mergeFrontend 合并前端回传与 backend 记录并输出一行聚合汇总。返回是否
 // 输出（采样关闭或载荷全空时不输出）。backend 记录按 tab 取最近一条，
 // 超过 TTL 或不存在时只用前端段（仍输出：前端段自含五段中的三段）。
@@ -163,7 +191,9 @@ func (r *switchTraceRegistry) mergeFrontend(tabID string, s switchTraceSample) b
 	now := r.nowFn()
 	r.mu.Lock()
 	rec := r.latest[tabID]
-	if rec != nil && now.Sub(rec.startedAt) > switchTraceBackendTTL {
+	if rec != nil && (rec.merged || now.Sub(rec.startedAt) > switchTraceBackendTTL) {
+		// 已合并过（同记录二次回传）或超 TTL：backend 段不再合并，防止
+		// 跨切换串数据；记录本身保留在位——runtime 晚到回填仍要写它。
 		rec = nil
 	}
 	var snapshotMs, saveMs, runtimeMs int64
@@ -172,7 +202,7 @@ func (r *switchTraceRegistry) mergeFrontend(tabID string, s switchTraceSample) b
 		snapshotMs, saveMs = rec.snapshotMs, rec.saveWriteMs
 		runtimeMs = rec.runtimeMs
 		runtimePending = !rec.runtimeSet
-		delete(r.latest, tabID)
+		rec.merged = true
 	}
 	// 记住输出过的 seq：runtime build 晚到时补发行能对上同一 trace。
 	r.mergedSeq[tabID] = s.Seq
