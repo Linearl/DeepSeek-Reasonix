@@ -5867,6 +5867,13 @@ export function Composer({
     : "";
   const effortAutoTitle = defaultEffortLabel ? t("status.effortAutoTitle", { def: defaultEffortLabel }) : undefined;
   const hasEffort = Boolean(effort?.supported && effortLevels.length > 0);
+  // tl2319 两态拆分：值级缺失（EffortInfo 整体未推——evict 切回/runtime 重建/
+  // hydrate 空窗；远端=首个权威 status 未落）→ 占位恒显，控件不消失，数据到位
+  // 填值无布局跳动。后端实证：EffortForTab 恒返回有值对象（entry 解析失败也回
+  // supported:false，app_effort.go effortForTabDirect），故 undefined 严格=取数
+  // 在飞；supported=false 或词汇空=词汇表级缺失，维持隐藏（zcode
+  // ThoughtLevelCycleControl 同款：词汇表缺失才 return null，值缺失显占位）。
+  const effortPending = !hasEffort && effort === undefined;
   const chooseEffortLevel = (level: string) => {
     if (level !== currentEffort) onSetEffort(level);
   };
@@ -7319,14 +7326,22 @@ export function Composer({
               }} /></Suspense>
               {/* tl1389：fallback 重建在飞（recovery-fork 会话实测 12.3s）——模型名旁过渡态提示，落定由 tab:meta 推送/runtime:rebuilt 清除。复用 effort 的 applying 样式类，零新 UI 载体。 */}
               {modelApplying && <span className="composer-effort-applying" role="status">{t("composer.modelApplying")}</span>}
-              {hasEffort && <div className="composer-effort-control">
-                <ComposerChoice key={`effort-${tabId}`} label={effortLabel(currentEffort)}
+              {/* tl2319：值级缺失（effortPending）占位恒显——同载体 ComposerChoice、
+                  同结构（icon+label+chevron）保证数据到位填值零布局跳动；禁交互，
+                  title/aria 走「正在加载」文案。词汇表级缺失整体不渲染（维持现状）。 */}
+              {(hasEffort || effortPending) && <div className="composer-effort-control">
+                {hasEffort ? <ComposerChoice key={`effort-${tabId}`} label={effortLabel(currentEffort)}
                   title={currentEffort === "auto" ? effortAutoTitle : undefined}
                   ariaLabel={`${t("status.effortTitle")}: ${effortLabel(currentEffort)}`}
                   icon={<Brain size={16} />} showChevron
                   value={currentEffort} disabled={disabled || readOnly || running || effortApplying}
                   onPick={chooseEffortLevel}
                   options={effortLevels.map(level => ({ value: level, label: effortLabel(level), title: level === "auto" ? effortAutoTitle : undefined }))} />
+                : <ComposerChoice key={`effort-pending-${tabId}`} label={t("composer.effortPlaceholder")}
+                  title={t("composer.effortLoading")}
+                  ariaLabel={t("composer.effortLoading")}
+                  icon={<Brain size={16} />} showChevron
+                  value="" options={[]} disabled onPick={() => {}} />}
                 {/* 任务1301：fallback 重建在飞（recovery-fork 会话实测 ~2.4s）——控件旁过渡态提示，重建完成由 settle/runtime:rebuilt 清除。 */}
                 {effortApplying && <span className="composer-effort-applying" role="status">{t("composer.effortApplying")}</span>}
               </div>}
