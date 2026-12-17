@@ -78,6 +78,9 @@ export function CommandPalette({
   const inputRef = useRef<HTMLInputElement>(null);
   const isOpenRef = useRef(false);
   isOpenRef.current = open;
+  // tl2306③：Esc 关闭时把焦点还给呼出面板前的元素（验收「Esc 关闭并回焦点」）。
+  // 与 ConfirmDialog 的 restoreFocusRef 同模式：open 时抓 activeElement。
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   // Keep the palette mounted through its exit animation after `open` flips
   // false; `status` drives the enter/exit keyframes via data-state.
   const { mounted, status } = useMountTransition(open, 200);
@@ -90,6 +93,7 @@ export function CommandPalette({
   // can interfere.
   useLayoutEffect(() => {
     if (open) {
+      returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setQuery("");
       setActive(items.length > 0 ? 0 : -1);
       inputRef.current?.focus();
@@ -177,11 +181,18 @@ export function CommandPalette({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
+      // tl2306④：输入法合成态（拼音选字/预编辑）的键盘事件全部归 IME——面板
+      // 键盘导航不抢。候选确认的回车不触发命令、合成态 Esc 取消合成不关面板。
+      // isComposing 是标准属性；keyCode 229 兜底不暴露 isComposing 的旧
+      // webview（合成 keystroke 恒 229）。
+      if (e.isComposing || e.keyCode === 229) return;
       const closeButtonHasFocus = e.target instanceof HTMLElement && Boolean(e.target.closest("[data-palette-close]"));
       if (closeButtonHasFocus && (e.key === "Enter" || e.key === " ")) return;
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();
+        // tl2306③：Esc 关闭回焦点（呼出面板前的元素仍在文档里才恢复）。
+        if (returnFocusRef.current?.isConnected) returnFocusRef.current.focus();
         return;
       }
       if (e.key === "ArrowDown") {
@@ -197,7 +208,10 @@ export function CommandPalette({
       if (e.key === "Enter") {
         e.preventDefault();
         const it = flat[active];
-        if (it) void it.run();
+        // tl2306④：零命中回车留在原地——不执行、也不关面板（旧行为无条件
+        // onClose，零命中回车会意外把面板关掉）。
+        if (!it) return;
+        void it.run();
         onClose();
         return;
       }
@@ -334,16 +348,17 @@ export function CommandPalette({
             })
           )}
         </div>
+        {/* tl2306③：底栏随界面语言（旧硬编码英文与中文界面相悖）。 */}
         <div className="palette__foot">
           <span>
             <kbd>↑</kbd>
-            <kbd>↓</kbd> navigate
+            <kbd>↓</kbd> {t("palette.foot.navigate")}
           </span>
           <span>
-            <kbd>↵</kbd> run
+            <kbd>↵</kbd> {t("palette.foot.run")}
           </span>
           <span>
-            <kbd>esc</kbd> close
+            <kbd>esc</kbd> {t("palette.foot.close")}
           </span>
         </div>
       </div>
