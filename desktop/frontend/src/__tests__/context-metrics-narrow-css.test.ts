@@ -85,5 +85,88 @@ ok(/\.context-panel__source-metrics/.test(containerBody), "容器查询覆盖明
 ok(/\.context-panel__source-legend/.test(containerBody), "容器查询覆盖来源图例（source-legend）");
 ok(/nth-child\(even\)[^{]*\{[^}]*border-left:\s*0/.test(containerBody), "单列后奇偶行分隔竖线/边距重置（对称行）");
 
+// ── tl2302③：真实列数级联断言（升级自「规则块存在」检查）────────────────
+// tl2304 根因：容器查询不增特异性，容器块若排在基础段/媒体段之前，会被后文
+// 同特异性 repeat(2/3) 常规规则按来源顺序整体覆盖——规则存在但窄栏单列失效。
+// 此段模拟 CSS 级联：对每个断言面收集全文 grid-template-columns 声明（区分
+// 容器块内/外 + 记录源序），按容器命中与否取实际生效值并解析真实列数。
+// 破坏即红：把容器块挪回基础段之前（恢复旧位置）→ 窄栏读出 repeat(2/3)，
+// 下面的「实际单列」断言即失败。
+interface ColDecl { order: number; inContainer: boolean; inMedia430: boolean; value: string; }
+
+function containerRange(): [number, number] {
+  const start = styles.indexOf("@container context-panel-body (max-width: 319px)");
+  if (start < 0) return [-1, -1];
+  // 外层闭合=容器块起点后第一个顶格 `\n}`（内层规则闭合带缩进，不误配）。
+  const end = styles.indexOf("\n}", start) + 2;
+  return [start, end];
+}
+
+function declaredColumns(selector: string): ColDecl[] {
+  const [cStart, cEnd] = containerRange();
+  // 视口媒体块（@media max-width:430px）是独立维度：容器断点看面板宽、媒体
+  // 断点看视口宽，两者独立命中——级联模拟分维记位。
+  const mStart = styles.indexOf("@media (max-width: 430px)");
+  const mEnd = mStart >= 0 ? styles.indexOf("\n}", mStart) + 2 : -1;
+  const out: ColDecl[] = [];
+  const rule = /([^{}]+)\{([^{}]*)\}/g;
+  let m: RegExpExecArray | null;
+  while ((m = rule.exec(styles)) !== null) {
+    const selectors = m[1].split(",").map((part) => part.trim());
+    if (!selectors.includes(selector)) continue;
+    const decl = m[2].match(/grid-template-columns:\s*([^;]+);?/);
+    if (!decl) continue;
+    out.push({
+      order: m.index,
+      inContainer: m.index >= cStart && m.index < cEnd,
+      inMedia430: m.index >= mStart && m.index < mEnd,
+      value: decl[1].trim(),
+    });
+  }
+  return out;
+}
+
+function columnCount(value: string): number {
+  const repeat = value.match(/repeat\(\s*(\d+)/);
+  if (repeat) return Number(repeat[1]);
+  // 顶层轨道数：按不在括号内的空白切分（minmax(0, 1fr) 内部空格不切）。
+  return value.split(/\s+(?![^()]*\))/).filter(Boolean).length;
+}
+
+function effectiveColumns(selector: string, containerHit: boolean, viewportNarrow = false): number | null {
+  let decls = declaredColumns(selector);
+  if (!containerHit) decls = decls.filter((d) => !d.inContainer);
+  if (!viewportNarrow) decls = decls.filter((d) => !d.inMedia430);
+  const last = decls[decls.length - 1];
+  return last ? columnCount(last.value) : null;
+}
+
+// 容器块必须位于所有同语义常规规则之后（调序兑现的静态形态断言）。
+const [cStart, cEnd] = containerRange();
+ok(cStart > 0, "容器块存在可定位");
+for (const sel of [".context-panel__summary-rows", ".context-panel__source-summary", ".context-panel__source-metrics", ".context-panel__source-legend"]) {
+  const lastWide = declaredColumns(sel).filter((d) => !d.inContainer).at(-1);
+  ok(lastWide !== undefined && lastWide.order < cStart,
+    `容器块排在 ${sel.replace(".context-panel__", "")} 常规规则之后（同特异性来源顺序获胜）`);
+}
+
+// 真实列数：≤319px（容器命中）→ 全部单列。
+eq(effectiveColumns(".context-panel__summary-rows", true), 1, "≤319px summary-rows 实际单列（级联生效）");
+eq(effectiveColumns(".context-panel__source-summary", true), 1, "≤319px source-summary 实际单列");
+eq(effectiveColumns(".context-panel__source-metrics", true), 1, "≤319px source-metrics 实际单列");
+eq(effectiveColumns(".context-panel__source-legend", true), 1, "≤319px source-legend 实际单列");
+eq(effectiveColumns(".context-panel__source-details .context-panel__source-metrics", true), 1, "≤319px 明细展开 metrics 实际单列（明细选择器同特异性对位）");
+
+// 320/608px（容器不命中）→ 保持原列数（summary 2 / 摘要 3 / 图例 2 / 明细 2）。
+eq(effectiveColumns(".context-panel__summary-rows", false), 2, "320/608px summary-rows 保持两列");
+eq(effectiveColumns(".context-panel__source-summary", false), 3, "320/608px source-summary 保持三列");
+eq(effectiveColumns(".context-panel__source-metrics", false), 3, "320/608px source-metrics 保持三列（视口≥430）");
+
+eq(effectiveColumns(".context-panel__source-legend", false), 2, "320/608px source-legend 保持两列");
+eq(effectiveColumns(".context-panel__source-details .context-panel__source-metrics", false), 2, "320/608px 明细展开 metrics 保持两列");
+
+// 607/608 页签断点（tl2090 截断策略）不属本断言面，单验不混入本文件——
+// 页签断点用例由其自有测试承载，此处仅登记不测（tl2304 验收④）。
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);
