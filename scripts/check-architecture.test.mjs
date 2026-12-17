@@ -240,3 +240,85 @@ test("formatContextPackage：文件清单圈定模块内、消费方只收直接
     fx.cleanup();
   }
 });
+
+// tl2288：directionRules Go 侧（go-cli-no-adapters 同构）。
+// 落点文件精确（非包级连坐）、from/forbid 两侧子包随根归属、_test.go 豁免、
+// 非 forbid 模块的边不报、基线指纹吸收与未登记仍报（破坏即红）。
+test("Go 方向红线：cli→基建直连按落点文件报，子包归属，测试豁免", async () => {
+  const root = mkdtempSync(join(tmpdir(), "archcheck-godir-"));
+  const w = (rel, body) => {
+    mkdirSync(join(root, rel, ".."), { recursive: true });
+    writeFileSync(join(root, rel), body);
+  };
+  w("internal/cli/conn.go", `package cli\n\nimport (\n\t"reasonix/internal/store"\n\t"reasonix/internal/provider/openai"\n)\n\nvar _ = store.S\nvar _ = openai.O\n`);
+  // 多 import 块形态（tl2288 实证）：仓内边落在第二块，goImports 旧实现
+  // match 只取首块 → 此边漏报（读数缺口伪装成无违规，假绿族）。
+  w("internal/cli/multi.go", `package cli\n\nimport (\n\t"context"\n\t"fmt"\n)\n\nimport (\n\t"reasonix/internal/netclient"\n)\n\nimport (\n\t"golang.org/x/term"\n)\n\nvar _ = netclient.N\n`);
+  w("internal/cli/helper.go", `package cli\n\nconst H = 1\n`);
+  w("internal/cli/sub/deep.go", `package sub\n\nimport "reasonix/internal/fileutil"\n\nvar _ = fileutil.F\n`);
+  w("internal/cli/core_edge.go", `package cli\n\nimport "reasonix/internal/control"\n\nvar _ = control.C\n`);
+  w("internal/cli/conn_test.go", `package cli\n\nimport "reasonix/internal/netclient"\n\nvar _ = netclient.N\n`);
+  w("internal/store/store.go", `package store\n\nconst S = 1\n`);
+  w("internal/provider/openai/openai.go", `package openai\n\nconst O = 1\n`);
+  w("internal/fileutil/fileutil.go", `package fileutil\n\nconst F = 1\n`);
+  w("internal/netclient/netclient.go", `package netclient\n\nconst N = 1\n`);
+  w("internal/control/control.go", `package control\n\nconst C = 1\n`);
+  const policy = {
+    version: 1,
+    modules: [
+      { id: "go/cli", kind: "go", roots: ["internal/cli"], managed: true },
+      { id: "go/store", kind: "go", roots: ["internal/store"], managed: false },
+      { id: "go/provider", kind: "go", roots: ["internal/provider"], managed: false },
+      { id: "go/fileutil", kind: "go", roots: ["internal/fileutil"], managed: false },
+      { id: "go/netclient", kind: "go", roots: ["internal/netclient"], managed: false },
+      { id: "go/control", kind: "go", roots: ["internal/control"], managed: true },
+    ],
+    directionRules: [{
+      id: "go-cli-no-adapters",
+      from: ["go/cli"],
+      forbid: ["go/store", "go/provider", "go/fileutil", "go/netclient"],
+      note: "cli 不得直连基建 adapters",
+    }],
+    cycleRule: { roots: ["internal"] },
+  };
+  try {
+    const graph = await scanGraph(root);
+    const findings = runEdgeRules(graph, policy);
+    const hits = findings.filter((f) => f.rule === "go-cli-no-adapters");
+    const hitKeys = hits.map((f) => `${f.file} -> ${f.target}`).sort();
+    assert.deepEqual(hitKeys, [
+      "internal/cli/conn.go -> reasonix/internal/provider/openai",
+      "internal/cli/conn.go -> reasonix/internal/store",
+      "internal/cli/multi.go -> reasonix/internal/netclient",
+      "internal/cli/sub/deep.go -> reasonix/internal/fileutil",
+    ], "forbid 侧子包（provider/openai）随根归属；落点精确到文件（helper.go 不连坐）；多 import 块第二块的仓内边必须收到（tl2288 对偶）");
+    assert.ok(!hits.some((f) => f.file.endsWith("_test.go")), "_test.go 导入不构成生产边");
+    assert.ok(!hits.some((f) => f.target === "reasonix/internal/control"), "非 forbid 模块的边不报");
+    // 基线吸收与销账：登记后不报（基线外=0）；未登记的仍报。
+    const baseline = { violations: {} };
+    for (const f of hits) baseline.violations[fingerprint(f)] = { rule: f.rule, file: f.file, target: f.target };
+    const { fresh, stale, suppressed } = filterBaseline(hits, baseline);
+    assert.equal(fresh.length, 0, "登记指纹全部吸收");
+    assert.equal(suppressed, 4);
+    assert.equal(stale.length, 0);
+    const partial = { violations: { [fingerprint(hits[0])]: { rule: hits[0].rule } } };
+    const { fresh: fresh2 } = filterBaseline(hits, partial);
+    assert.equal(fresh2.length, 3, "未登记指纹仍报（破坏即红对偶）");
+    // 销账可用：边消失后指纹转陈旧（批1 收编后销指纹的机制前提）。
+    const pruned = await (async () => {
+      const root2 = mkdtempSync(join(tmpdir(), "archcheck-godir2-"));
+      try {
+        mkdirSync(join(root2, "internal/cli"), { recursive: true });
+        writeFileSync(join(root2, "internal/cli/conn.go"), `package cli\n\nconst H = 1\n`);
+        const g2 = await scanGraph(root2);
+        const f2 = runEdgeRules(g2, policy).filter((f) => f.rule === "go-cli-no-adapters");
+        return { stale: filterBaseline(f2, baseline).stale, cleanup: null };
+      } finally {
+        rmSync(root2, { recursive: true, force: true });
+      }
+    })();
+    assert.equal(pruned.stale.length, 4, "四处直连边全部还清后指纹转陈旧");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
