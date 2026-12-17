@@ -3740,6 +3740,7 @@ export const en = {
   "settings.autopilotAskTimeout.off": "Off",
   "settings.autopilotAskWaitSeconds": "Ask timeout seconds",
   "settings.autopilotAskWaitSecondsHint": "Seconds before an unattended ask times out, 1..3600; empty/0 uses the built-in 15.",
+  "settings.autopilotAskWaitSecondsReset": "Reset to default",
   "settings.autopilotAskAutoContinue": "Ask auto-continue after an answer",
   "settings.autopilotAskAutoContinueHint": "When on: a turn that stops on an error right after an ask was answered is resumed once by the host with the recorded decision — no second \"continue\" needed. Default off = the turn stays stopped. Independent of the ask-timeout switch; works for attended and unattended sessions alike.",
   "settings.autopilotAskAutoContinue.on": "On",

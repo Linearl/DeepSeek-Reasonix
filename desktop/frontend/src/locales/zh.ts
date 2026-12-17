@@ -3706,6 +3706,7 @@ export const zh: Record<DictKey, string> = {
   "settings.autopilotAskTimeout.off": "关",
   "settings.autopilotAskWaitSeconds": "ask 超时秒数",
   "settings.autopilotAskWaitSecondsHint": "ask 等待超时的秒数，1~3600；留空/0 用默认 15 秒。",
+  "settings.autopilotAskWaitSecondsReset": "恢复默认",
   "settings.autopilotAskAutoContinue": "ask 答复后自动续跑",
   "settings.autopilotAskAutoContinueHint": "开启后：回合在 ask 被答复（含超时自动回答）后因错误停止时，宿主带着已记录的决策自动续跑一次，无需用户再发一条「继续」。默认关=回合原地停等。与 ask 超时开关互相独立，有人值守/无人值守会话均生效。",
   "settings.autopilotAskAutoContinue.on": "开",
