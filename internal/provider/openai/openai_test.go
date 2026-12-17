@@ -2312,6 +2312,187 @@ func TestStreamSynthesizesMissingToolCallIDs(t *testing.T) {
 	}
 }
 
+// TestStreamSplitsIndexlessParallelToolCalls proves parallel tool calls whose
+// deltas omit the index field do not collapse into one accumulator (tl2321).
+// chatToolCall.Index carries omitempty, so an absent index decodes as 0 and
+// every delta buckets into acc[0]: the second call overwrites the first call's
+// id/name and the two argument fragments concatenate into invalid JSON. The
+// wire has no index to go on, so the id is the only discriminator — a delta
+// carrying a distinct id must start a new call.
+func TestStreamSplitsIndexlessParallelToolCalls(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"tool_calls":[{"id":"call_a","function":{"name":"read_file","arguments":"{\"p\":\"a\"}"}}]}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"tool_calls":[{"id":"call_b","function":{"name":"grep","arguments":"{\"q\":\"b\"}"}}]}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`+"\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+
+	p, err := New(provider.Config{Name: "local", BaseURL: srv.URL, Model: "qwen", APIKey: "k"})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	ch, err := p.Stream(context.Background(), provider.Request{})
+	if err != nil {
+		t.Fatalf("Stream: %v", err)
+	}
+	var calls []provider.ToolCall
+	for chunk := range ch {
+		if chunk.Type == provider.ChunkToolCall && chunk.ToolCall != nil {
+			calls = append(calls, *chunk.ToolCall)
+		}
+	}
+	if len(calls) != 2 {
+		t.Fatalf("parallel index-less calls collapsed to %d call(s), want 2: %+v", len(calls), calls)
+	}
+	byID := map[string]provider.ToolCall{}
+	for _, tc := range calls {
+		byID[tc.ID] = tc
+	}
+	a, ok := byID["call_a"]
+	if !ok {
+		t.Fatalf("call_a missing from %+v — its id was overwritten by a later delta", calls)
+	}
+	b, ok := byID["call_b"]
+	if !ok {
+		t.Fatalf("call_b missing from %+v", calls)
+	}
+	if a.Name != "read_file" || a.Arguments != `{"p":"a"}` {
+		t.Errorf("call_a = %+v — name or arguments contaminated by another call", a)
+	}
+	if b.Name != "grep" || b.Arguments != `{"q":"b"}` {
+		t.Errorf("call_b = %+v — name or arguments contaminated by another call", b)
+	}
+}
+
+// TestStreamKeepsIndexlessSingleCallWhole guards the fix against over-splitting:
+// a single tool call streamed without index must stay one call across the
+// shapes real gateways emit — the id repeated on every delta, the id only on
+// the first delta, the id arriving late on a delta that started empty, and no
+// id at all (synthesized at assembly, same as the indexed shape).
+func TestStreamKeepsIndexlessSingleCallWhole(t *testing.T) {
+	cases := []struct {
+		name      string
+		deltas    []string
+		wantID    string // "" = any non-empty id is acceptable
+		wantNargs int
+	}{
+		{
+			name: "id repeated on every delta",
+			deltas: []string{
+				`{"id":"call_x","function":{"name":"ls","arguments":"{\"d\":"}}`,
+				`{"id":"call_x","function":{"name":"","arguments":"\".\"}"}}`,
+			},
+			wantID: "call_x",
+		},
+		{
+			name: "id only on first delta",
+			deltas: []string{
+				`{"id":"call_x","function":{"name":"ls","arguments":"{\"d\":"}}`,
+				`{"function":{"name":"","arguments":"\".\"}"}}`,
+			},
+			wantID: "call_x",
+		},
+		{
+			name: "id arrives late",
+			deltas: []string{
+				`{"function":{"name":"ls","arguments":"{\"d\":"}}`,
+				`{"id":"call_x","function":{"name":"","arguments":"\".\"}"}}`,
+			},
+			wantID: "call_x",
+		},
+		{
+			name: "no id at all",
+			deltas: []string{
+				`{"function":{"name":"ls","arguments":"{\"d\":"}}`,
+				`{"function":{"name":"","arguments":"\".\"}"}}`,
+			},
+			wantID: "",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				for _, d := range tc.deltas {
+					_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"tool_calls":[`+d+`]}}]}`+"\n\n")
+				}
+				_, _ = io.WriteString(w, `data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`+"\n\n")
+				_, _ = io.WriteString(w, "data: [DONE]\n\n")
+			}))
+			defer srv.Close()
+
+			p, err := New(provider.Config{Name: "local", BaseURL: srv.URL, Model: "qwen", APIKey: "k"})
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+			ch, err := p.Stream(context.Background(), provider.Request{})
+			if err != nil {
+				t.Fatalf("Stream: %v", err)
+			}
+			var calls []provider.ToolCall
+			for chunk := range ch {
+				if chunk.Type == provider.ChunkToolCall && chunk.ToolCall != nil {
+					calls = append(calls, *chunk.ToolCall)
+				}
+			}
+			if len(calls) != 1 {
+				t.Fatalf("single index-less call split into %d calls: %+v", len(calls), calls)
+			}
+			got := calls[0]
+			if got.Name != "ls" || got.Arguments != `{"d":"."}` {
+				t.Errorf("call = %+v, want name=ls arguments={\"d\":\".\"}", got)
+			}
+			if tc.wantID != "" && got.ID != tc.wantID {
+				t.Errorf("id = %q, want %q", got.ID, tc.wantID)
+			}
+			if tc.wantID == "" && got.ID == "" {
+				t.Errorf("no-id shape must get a synthesized id, got empty")
+			}
+		})
+	}
+}
+
+// TestStreamMixedExplicitAndIndexlessNoCollision locks the watermark rule: an
+// explicit index bumps the implicit key allocation, so an index-less delta can
+// never land on an explicit-index bucket (tl2321). Without the bump the
+// implicit call would merge into acc[0] and corrupt the indexed call's args.
+func TestStreamMixedExplicitAndIndexlessNoCollision(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_a","function":{"name":"read_file","arguments":"{\"p\":\"a\"}"}}]}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"tool_calls":[{"id":"call_b","function":{"name":"grep","arguments":"{\"q\":\"b\"}"}}]}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`+"\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+
+	p, err := New(provider.Config{Name: "local", BaseURL: srv.URL, Model: "qwen", APIKey: "k"})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	ch, err := p.Stream(context.Background(), provider.Request{})
+	if err != nil {
+		t.Fatalf("Stream: %v", err)
+	}
+	var calls []provider.ToolCall
+	for chunk := range ch {
+		if chunk.Type == provider.ChunkToolCall && chunk.ToolCall != nil {
+			calls = append(calls, *chunk.ToolCall)
+		}
+	}
+	if len(calls) != 2 {
+		t.Fatalf("want 2 calls from mixed explicit/index-less stream, got %d: %+v", len(calls), calls)
+	}
+	if calls[0].ID != "call_a" || calls[0].Arguments != `{"p":"a"}` {
+		t.Errorf("indexed call contaminated by index-less delta: %+v", calls[0])
+	}
+	if calls[1].ID != "call_b" || calls[1].Arguments != `{"q":"b"}` {
+		t.Errorf("index-less call merged into an indexed bucket: %+v", calls[1])
+	}
+}
+
 func TestBuildRequestContentNullForAssistantToolCalls(t *testing.T) {
 	c := &client{name: "x", model: "m", baseURL: "https://api.example.com/v1"}
 	req := provider.Request{
