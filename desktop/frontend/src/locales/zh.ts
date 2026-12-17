@@ -6700,6 +6700,8 @@ export const zh: Record<DictKey, string> = {
   "localserver.qrTitle": "扫码连接（GrandCouncil）",
   "localserver.qrHint": "手机与电脑需在同一局域网或同一 Tailscale 网络；在 GC App 连接表单点「📷 扫码」扫此码，自动填入连接地址与认证，无需手输 Token。",
   "localserver.qrCopyLink": "复制连接",
+  "localserver.qrHttpsHint": "开启后新输入的地址自动补 https 前缀（https 反向代理 / Cloudflare tunnel 场景）；本地直连（裸 IP）请保持关闭。",
+  "localserver.qrHttpsToggle": "启用 https",
   "localserver.qrHostPick": "选择要写入二维码的网络地址",
   "localserver.qrAddrManage": "管理自定义地址",
   "localserver.qrAddrGroupBuiltin": "内置地址（模拟器 / 局域网）",

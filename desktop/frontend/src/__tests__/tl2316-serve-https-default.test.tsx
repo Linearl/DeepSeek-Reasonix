@@ -18,6 +18,8 @@
 // F3 「复制连接」→「复制链接」 copy fix, tri-locale. (pinned below)
 
 import { JSDOM } from "jsdom";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 let passed = 0;
 let failed = 0;
@@ -121,5 +123,231 @@ ok(
   "legacy bare DOMAIN migration keeps https (tl2205 R4 pin stays green)",
 );
 
+// ── F2 source-level pins: switch storage + threading + placement ──
+const localServerSource = readFileSync(new URL("../components/LocalServerPage.tsx", import.meta.url), "utf8");
+const pickerSource = readFileSync(new URL("../components/ServeAddressPicker.tsx", import.meta.url), "utf8");
+const zhSource = readFileSync(new URL("../locales/zh.ts", import.meta.url), "utf8");
+const enSource = readFileSync(new URL("../locales/en.ts", import.meta.url), "utf8");
+const zhTWSource = readFileSync(new URL("../locales/zh-TW.ts", import.meta.url), "utf8");
+
+ok(
+  pickerSource.includes('SERVE_HTTPS_PREF_KEY = "serve.preferHttps.v1"'),
+  "the switch persists in localStorage (serve.preferHttps.v1) beside the address book",
+);
+ok(
+  pickerSource.includes("normalizeServeConnectBase(addDraft, preferHttps)")
+    && pickerSource.includes("normalizeServeConnectBase(editDraft, preferHttps)")
+    && pickerSource.includes("migrateLegacyCustomBase(activeCustomBase, cur, preferHttps)"),
+  "the switch threads into add / edit / migration normalization (new input only)",
+);
+ok(
+  localServerSource.includes('data-testid="serve-https-toggle"') && localServerSource.includes("aria-pressed={preferHttps}"),
+  "the QR block carries the switch button with aria-pressed wiring",
+);
+ok(
+  localServerSource.indexOf('data-testid="serve-https-toggle"') > localServerSource.indexOf('t("localserver.qrCopyLink")'),
+  "the switch sits to the RIGHT of the copy-link button (placement pin)",
+);
+
+// Storage helper unit pins (fresh JSDOM store).
+const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+  pretendToBeVisual: true,
+  url: "http://localhost/",
+});
+(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+globalThis.window = dom.window as unknown as Window & typeof globalThis;
+globalThis.document = dom.window.document;
+Object.defineProperty(globalThis, "navigator", { configurable: true, value: dom.window.navigator });
+globalThis.HTMLElement = dom.window.HTMLElement;
+globalThis.Node = dom.window.Node;
+globalThis.Event = dom.window.Event;
+globalThis.MouseEvent = dom.window.MouseEvent;
+Object.defineProperty(globalThis.window, "matchMedia", {
+  configurable: true,
+  value: (query: string) => ({
+    matches: false,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+    onchange: null,
+  }),
+});
+
+const { loadPreferHttps, savePreferHttps, loadCustomBases } = await import("../components/ServeAddressPicker");
+
+ok(loadPreferHttps() === false, "loadPreferHttps degrades to OFF on a fresh store");
+savePreferHttps(true);
+ok(loadPreferHttps() === true && window.localStorage.getItem("serve.preferHttps.v1") === "1", "savePreferHttps(true) persists the ON state");
+savePreferHttps(false);
+ok(loadPreferHttps() === false && window.localStorage.getItem("serve.preferHttps.v1") === "0", "savePreferHttps(false) persists the OFF state");
+
+// ── F2 render-level pins ──
+const [{ createRoot }, { LocalServerPage }, { LocaleProvider }] = await Promise.all([
+  import("react-dom/client"),
+  import("../components/LocalServerPage"),
+  import("../lib/i18n"),
+]);
+const { act } = await import("react");
+
+let overrideNow = "";
+let statusHosts: string[] = ["192.168.1.5", "100.100.2.3"];
+const savedBases: string[] = [];
+type StatusShape = {
+  enabled: boolean; running: boolean; bind: string; addr: string; port: number;
+  token: string; listen: string; lan_hosts: string[]; base_override: string;
+};
+const statusNow = (): StatusShape => ({
+  enabled: true, running: true, bind: "0.0.0.0:18789", addr: "0.0.0.0:18789", port: 18789,
+  token: "tl2316-token", listen: "0.0.0.0:18789", lan_hosts: statusHosts, base_override: overrideNow,
+});
+
+window.go = { main: { App: {
+  async ServePoolStatus() { return statusNow(); },
+  async SetServePoolEnabled() {},
+  async SetServePoolPort() {},
+  async SetServePoolConnectBase(b: unknown) { savedBases.push(String(b)); overrideNow = String(b); },
+} as Partial<AppBindings> as AppBindings } };
+
+let mounted: { root: ReturnType<typeof createRoot>; el: HTMLDivElement } | null = null;
+async function mountPage() {
+  if (mounted) {
+    const prev = mounted;
+    mounted = null;
+    await act(async () => { prev.root.unmount(); });
+    prev.el.remove();
+  }
+  const el = document.createElement("div");
+  document.body.appendChild(el);
+  const r = createRoot(el);
+  mounted = { root: r, el };
+  await act(async () => {
+    r.render(
+      <LocaleProvider>
+        <LocalServerPage />
+      </LocaleProvider>,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  await act(async () => {
+    for (let i = 0; i < 6; i++) {
+      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  });
+}
+async function settle(ms = 220) {
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
+}
+async function waitFor(fn: () => boolean, tries = 24) {
+  for (let i = 0; i < tries; i++) {
+    if (fn()) return;
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); });
+  }
+}
+const click = (elm: Element) => {
+  act(() => { elm.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true })); });
+};
+const setInput = (elm: HTMLInputElement, value: string) => {
+  const set = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value")?.set;
+  act(() => {
+    set?.call(elm, value);
+    elm.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+};
+
+const qrCodeText = () => document.querySelector('[data-testid="serve-qr"] code')?.textContent ?? "";
+const pickerBtn = () => document.querySelector<HTMLButtonElement>('[data-testid="serve-addr-picker"]');
+const gearBtn = () => document.querySelector<HTMLButtonElement>('[data-testid="serve-addr-manage"]');
+const manageRows = () => document.querySelectorAll('[data-testid="serve-addr-manage-row"]');
+const customOptions = () => document.querySelectorAll('[data-testid="serve-addr-option-custom"]');
+const httpsToggle = () => document.querySelector<HTMLButtonElement>('[data-testid="serve-https-toggle"]');
+const addInput = () => document.querySelector<HTMLInputElement>('[data-testid="serve-addr-add-input"]');
+const addBtn = () => document.querySelector<HTMLButtonElement>('[data-testid="serve-addr-add-btn"]');
+
+async function openManage() {
+  click(gearBtn()!);
+  await waitFor(() => addInput() !== null);
+}
+/** addAndPick adds a draft through the manage panel (waiting until the book
+ *  grows to expectedRows - a stale-pick race would poison the QR read), then
+ *  selects the new entry from the dropdown so the QR re-encodes - the full
+ *  user-reported scan path (add bare ip → pick → read the encoded URL). */
+async function addAndPick(draft: string, expectedRows: number) {
+  await openManage();
+  setInput(addInput()!, draft);
+  click(addBtn()!);
+  await waitFor(() => manageRows().length === expectedRows);
+  click(gearBtn()!); // close manage
+  await settle(30);
+  click(pickerBtn()!);
+  await waitFor(() => customOptions().length === expectedRows);
+  click(customOptions()[expectedRows - 1]!);
+  await settle();
+}
+
+function freshSlate() {
+  window.localStorage.clear();
+  overrideNow = "";
+  savedBases.length = 0;
+  statusHosts = ["192.168.1.5", "100.100.2.3"];
+}
+
+// ① default OFF + the reported path end-to-end (switch untouched)
+freshSlate();
+await mountPage();
+ok(httpsToggle() !== null, "the switch renders in the QR block");
+ok(httpsToggle()?.getAttribute("aria-pressed") === "false", "the switch ships OFF (aria-pressed=false, default)");
+await addAndPick("100.66.1.3", 1);
+ok(
+  qrCodeText() === "http://100.66.1.3?token=tl2316-token",
+  `BREAK-IF-RED render: scan-path QR for a bare IP is the http URL (got "${qrCodeText()}")`,
+);
+ok(
+  JSON.stringify(loadCustomBases()) === JSON.stringify(["http://100.66.1.3"]),
+  `the book stores the normalized http:// entry (got "${JSON.stringify(loadCustomBases())}")`,
+);
+
+// ② switch ON: persists, flips NEW input end-to-end, keeps old entries
+click(httpsToggle()!);
+await settle(30);
+ok(httpsToggle()?.getAttribute("aria-pressed") === "true", "clicking the switch turns it ON (aria-pressed=true)");
+ok(window.localStorage.getItem("serve.preferHttps.v1") === "1", "the ON state persists to localStorage immediately");
+await addAndPick("100.66.1.4", 2);
+ok(
+  qrCodeText() === "https://100.66.1.4?token=tl2316-token",
+  `switch ON: the newly added bare IP normalizes to https:// end-to-end (got "${qrCodeText()}")`,
+);
+await mountPage(); // remount = simulated next session (same localStorage)
+ok(httpsToggle()?.getAttribute("aria-pressed") === "true", "switch ON survives a remount (跨会话持久, lazy init from localStorage)");
+ok(
+  JSON.stringify(loadCustomBases()) === JSON.stringify(["http://100.66.1.3", "https://100.66.1.4"]),
+  "the earlier OFF-era entry keeps its http:// shape (存量不自动改写)",
+);
+
+// ③ switch OFF again: never rewrites stored https entries
+click(httpsToggle()!);
+await settle(30);
+ok(httpsToggle()?.getAttribute("aria-pressed") === "false", "clicking again turns the switch OFF");
+ok(
+  JSON.stringify(loadCustomBases()) === JSON.stringify(["http://100.66.1.3", "https://100.66.1.4"]),
+  "turning the switch OFF leaves stored https entries untouched (只影响新输入)",
+);
+await addAndPick("100.66.1.5", 3);
+ok(
+  qrCodeText() === "http://100.66.1.5?token=tl2316-token",
+  `switch OFF again: new bare input goes http:// (got "${qrCodeText()}")`,
+);
+
+if (mounted) {
+  const cur = mounted;
+  mounted = null;
+  await act(async () => { cur.root.unmount(); });
+  cur.el.remove();
+}
+
+dom.window.close();
 console.log(`\n${passed} passed, ${failed} failed, ${passed + failed} total`);
 if (failed > 0) process.exit(1);

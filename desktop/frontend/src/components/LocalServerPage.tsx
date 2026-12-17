@@ -6,7 +6,7 @@ import { EXPERIMENT_FEATURE_TIERS } from "../lib/experimentTiers";
 import type { SettingsView } from "../lib/settingsViewTypes";
 import { SettingsField } from "./SettingsForm";
 import { SettingsOptions } from "./SettingsOptions";
-import { ServeAddressPicker } from "./ServeAddressPicker";
+import { ServeAddressPicker, loadPreferHttps, savePreferHttps } from "./ServeAddressPicker";
 import { TierBadge } from "./TierBadge";
 
 const QRCodeSVG = lazy(() => import("qrcode.react").then((module) => ({ default: module.QRCodeSVG })));
@@ -138,6 +138,11 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
   // s 是异步注入的 prop，晚到时输入框显示快照值而非卡空）。
   const [cdpPortDraft, setCdpPortDraft] = useState<string | null>(null);
   const [cdpPortLocal, setCdpPortLocal] = useState<number | null>(null);
+  // tl2316：「启用 https」开关（扫码页，复制链接右侧；默认关）。本机偏好落
+  // localStorage（serve.preferHttps.v1，与地址簿同存储，跨会话持久）；
+  // 只影响「新输入」的归一化（地址簿添加/编辑/旧值迁移播种）——存量地址簿
+  // 与 base_override 一律不改写。
+  const [preferHttps, setPreferHttps] = useState<boolean>(loadPreferHttps);
 
   // failWith renders the classified cause and keeps the raw text beside it: the
   // category is what the user acts on, the detail is what they paste in a report.
@@ -281,6 +286,16 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
     }
   };
 
+  // tl2316：「启用 https」翻转（纯本机偏好——不进后端 config，无需 busy/
+  // 重启语义）。落值即时持久化，防存储不可用时视觉态与持久态漂移。
+  const togglePreferHttps = () => {
+    setPreferHttps((v) => {
+      const next = !v;
+      savePreferHttps(next);
+      return next;
+    });
+  };
+
   // Task 130: persist the port and restart the gateway when it is enabled.
   const savePort = async () => {
     if (!status || busy) return;
@@ -387,6 +402,8 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
           color: var(--text, #222); text-align: left;
         }
         .token-display__eye { font-size: var(--text-base); opacity: .7; margin-left: 8px; flex: none; }
+        /* tl2316：「启用 https」开态着色（关态=普通 secondary 按钮）。 */
+        .serve-https-toggle[aria-pressed="true"] { border-color: var(--link, #4a9eff); color: var(--link, #4a9eff); }
         .settings-field__link { color: var(--link, #4a9eff); font-size: var(--text-md); text-decoration: none; }
         .settings-field__link:hover { text-decoration: underline; }
       `}</style>
@@ -487,6 +504,7 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
                   builtinHosts={lanHosts}
                   activeBuiltinIdx={Math.min(hostIdx, Math.max(lanHosts.length - 1, 0))}
                   activeCustomBase={baseOverride}
+                  preferHttps={preferHttps}
                   busy={busy}
                   onPickBuiltin={(idx) => void pickBuiltinHost(idx)}
                   onPickCustom={(base) => void pickCustomBase(base)}
@@ -495,6 +513,20 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
                 <div className="settings-actions">
                   <button className="btn btn--secondary btn--small" onClick={copyConnectLink} type="button">
                     {qrCopied ? t("localserver.copied") : t("localserver.qrCopyLink")}
+                  </button>
+                  {/* tl2316：「启用 https」开关（复制链接右侧，默认关）——开启后
+                      新输入的裸地址按 https 归一化（https 反代/tunnel 场景）；
+                      本地直连（裸 ip）保持关闭。aria-pressed 表达开态。 */}
+                  <button
+                    className="btn btn--secondary btn--small serve-https-toggle"
+                    data-testid="serve-https-toggle"
+                    type="button"
+                    aria-pressed={preferHttps}
+                    title={t("localserver.qrHttpsHint")}
+                    disabled={busy}
+                    onClick={togglePreferHttps}
+                  >
+                    {t("localserver.qrHttpsToggle")}
                   </button>
                 </div>
                 <small>{t("localserver.qrHint")}</small>
