@@ -462,6 +462,16 @@ export class TranscriptStore {
   private readonly listeners = new Map<string, Set<(change: TranscriptContentChange) => void>>();
   private readonly markdown: TranscriptMarkdownCache;
   private historyEvictions = 0;
+  /**
+   * tl2313 三态验证计数器（实例内存诊断，同 historyEvictions 模式，非持久化）：
+   * - historyStaleExits：loadLatest 连续两次 stale 的报告退出次数（矩阵第三态
+   *   失效条件——不发布过期结果不忙循环）；
+   * - historyIncrementalMerges / historyIncrementalFallbacks：尾部追加证明成立
+   *   的增量复用命中 / 证明不足回退正常页读取（读量对证的分母分子）。
+   */
+  private historyStaleExits = 0;
+  private historyIncrementalMerges = 0;
+  private historyIncrementalFallbacks = 0;
   private readonly evictCooldownMs: number;
   private readonly recentActiveExemptMs: number;
   private readonly lastActiveAt = new Map<string, number>();
@@ -833,6 +843,9 @@ export class TranscriptStore {
       markdownBudgetBytes: this.markdown.budgetBytes,
       historyEvictions: this.historyEvictions,
       markdownEvictions: this.markdown.evictions,
+      historyStaleExits: this.historyStaleExits,
+      historyIncrementalMerges: this.historyIncrementalMerges,
+      historyIncrementalFallbacks: this.historyIncrementalFallbacks,
       budgetVersion: this.appliedBudgetVersion,
     };
   }
@@ -1092,6 +1105,14 @@ export class TranscriptStore {
       slice = await this.fetchSlice(tabId, { cursor: "", turns, entries, bytes });
       options.onPhase?.("bridge-retry", roundPhaseMs(nowMs() - phaseStartedAt));
       if (this.sessions.get(key) !== session || session.generation !== generation) return undefined;
+      if (slice.stale) {
+        // tl2313 状态③失效条件：连续两次过期 = 校验重读仍未就绪。报告退出：
+        // 不发布过期结果（旧路径会把 stale 页的空 entries replaceRecords 成
+        // 错误空白、抹掉驻留内容），不忙循环——下一步归调用方的有界自动重试，
+        // 预算耗尽落手动重试横幅（未就绪保留草稿 + 明确状态）。
+        this.historyStaleExits += 1;
+        return undefined;
+      }
     }
     phaseStartedAt = nowMs();
     this.replaceRecords(session, asArray<HistoryEntry>(slice.entries));
@@ -1362,6 +1383,9 @@ registerTranscriptCacheDiagnostics(() => {
     markdownBudgetBytes: snapshot.markdownBudgetBytes,
     historyEvictions: 0,
     markdownEvictions: 0,
+    historyStaleExits: 0,
+    historyIncrementalMerges: 0,
+    historyIncrementalFallbacks: 0,
     budgetVersion: snapshot.version,
   };
 });
