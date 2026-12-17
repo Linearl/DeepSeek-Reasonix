@@ -42,16 +42,32 @@ export function buildServeConnectURL(host: string, port: number, token: string):
   return `http://${host}:${port}${serveConnectTokenQuery(token)}`;
 }
 
+/** isBareLocalServeHost is the tl2316 bare-host shape that defaults to
+ *  http://: an IPv4 literal or "localhost", optionally with a :port - the
+ *  shapes a phone scans to reach the local serve directly, which is plain
+ *  http (no TLS). Tunnel domains are NOT in this set: a bare
+ *  "xxx.trycloudflare.com" keeps the tl1539 https default (scannable without
+ *  flipping any switch). */
+export function isBareLocalServeHost(b: string): boolean {
+  return /^(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?$/.test(b) || /^localhost(?::\d+)?$/i.test(b);
+}
+
 /** normalizeServeConnectBase tidies a user-supplied tunnel base (tl1539):
- *  trim, strip trailing slashes, and default the scheme to https:// (a bare
- *  "xxx.trycloudflare.com" must still produce a scannable URL). Exported since
- *  tl2205: ServeAddressPicker reuses it so the address book stores exactly the
- *  shape the QR constructors consume - this stays the single place URL-shape
+ *  trim, strip trailing slashes, and default the scheme for BARE input.
+ *  tl2316 (用户 20261217 报障拍板): the default scheme now depends on the
+ *  shape - a bare IP/localhost gets http:// (the old blanket https:// default
+ *  made "100.66.1.3" unconnectable: local serve has no TLS), a bare domain
+ *  keeps https:// (tunnel default, byte-identical to the tl1539 behavior).
+ *  preferHttps=true (「启用 https」开关, default OFF) forces https:// for ALL
+ *  bare input - the https reverse-proxy / tunnel case. Scheme-carrying input
+ *  is always verbatim (the switch never rewrites it). Exported since tl2205:
+ *  ServeAddressPicker reuses it so the address book stores exactly the shape
+ *  the QR constructors consume - this stays the single place URL-shape
  *  normalization happens. The Go side still stores the raw trimmed string. */
-export function normalizeServeConnectBase(base: string): string {
+export function normalizeServeConnectBase(base: string, preferHttps = false): string {
   const b = base.trim().replace(/\/+$/, "");
   if (b === "" || /^[a-z][a-z0-9+.-]*:\/\//i.test(b) || b.startsWith("//")) return b;
-  return `https://${b}`;
+  return preferHttps || !isBareLocalServeHost(b) ? `https://${b}` : `http://${b}`;
 }
 
 /** buildServeConnectURLFromBase is the custom-base constructor (tl1539): the

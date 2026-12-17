@@ -50,9 +50,12 @@ export function saveCustomBases(list: string[]): void {
 /** migrateLegacyCustomBase is the tl2205 R4 migration (pure, unit-testable):
  *  the tl1539-era single base_override becomes the FIRST element of the
  *  custom book - append semantics, nothing replaced or dropped. Empty legacy
- *  values are a no-op. */
-export function migrateLegacyCustomBase(legacyBase: string, existing: string[]): string[] {
-  const b = normalizeServeConnectBase(legacyBase);
+ *  values are a no-op. tl2316: preferHttps threads the 「启用 https」 switch
+ *  into the seeding normalization (a bare-IP legacy value seeds http:// with
+ *  the switch off - the fix - and https:// with it on; callers may omit it
+ *  for the default-off shape). */
+export function migrateLegacyCustomBase(legacyBase: string, existing: string[], preferHttps = false): string[] {
+  const b = normalizeServeConnectBase(legacyBase, preferHttps);
   if (b === "") return existing;
   return existing.includes(b) ? existing : [b, ...existing];
 }
