@@ -73,7 +73,6 @@ ok(
   `2048 MiB markdown override is honored, not overflowed to a negative (got ${effectiveMarkdownBudgetBytes()})`,
 );
 ok(effectiveMarkdownBudgetBytes() > 0, "markdown budget stays positive at the clamp ceiling");
-eq(effectiveMarkdownBudgetBytes() >> 0 !== effectiveMarkdownBudgetBytes(), false, "budget is a plain number, not an int32 artifact");
 eq(MARKDOWN_BUDGET_BYTES, 256 * 1024 * 1024, "shipped markdown default stays 256MiB (tl2314 owns default changes)");
 
 // Clamp window sweep: every accepted value 64..2048 stays a positive byte

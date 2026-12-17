@@ -16,7 +16,18 @@ export class TranscriptMarkdownCache {
   bytes = 0;
   evictions = 0;
 
-  constructor(readonly budgetBytes: number) {}
+  constructor(budgetBytes: number) {
+    this.budgetBytes = Math.max(0, budgetBytes);
+  }
+
+  /** tl2311: budget snapshots apply at runtime; the new ceiling takes effect
+   * immediately by evicting unpinned LRU entries. A negative input clamps to
+   * 0 (never a negative budget), and enforcement always keeps at least one
+   * entry plus every pinned selection — the current page is never dropped. */
+  setBudgetBytes(budgetBytes: number): void {
+    this.budgetBytes = Math.max(0, budgetBytes);
+    this.enforceBudget();
+  }
 
   /**
    * Cache key: the revision alone.
@@ -73,6 +84,8 @@ export class TranscriptMarkdownCache {
   size(): number {
     return this.entries.size;
   }
+
+  budgetBytes = 0;
 
   private enforceBudget(): void {
     while (this.bytes > this.budgetBytes && this.entries.size > 1) {
