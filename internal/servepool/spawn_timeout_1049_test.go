@@ -197,7 +197,8 @@ func TestGateway503BodyCarriesServeOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := string(bodyBytes)
-	if !strings.Contains(body, "did not become ready within 700ms") {
+	if !strings.Contains(body, "did not become ready within") || strings.Contains(body, "700ms") {
+		// 晨报 D2 20261217：预算 700ms→2s，断言改形态匹配（含超时句式且不再绑死 700ms 字样）
 		t.Fatalf("503 body = %q, want the timeout sentence", body)
 	}
 	if !strings.Contains(body, "SERVEPOOL1049 fake serve output") {
