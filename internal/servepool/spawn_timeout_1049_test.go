@@ -174,7 +174,7 @@ func TestGateway503BodyCarriesServeOutput(t *testing.T) {
 	m, err := NewManager(Config{
 		ReasonixBin:  self,
 		ProjectRoots: []string{root},
-		SpawnTimeout: 700 * time.Millisecond,
+		SpawnTimeout: 2 * time.Second, // 晨报 D2 用户拍板 20261217：700ms→2s（503 not-ready 窗口放宽，Windows 冷启动方差偶发红根治）
 	})
 	if err != nil {
 		t.Fatal(err)

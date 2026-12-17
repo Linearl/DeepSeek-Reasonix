@@ -314,7 +314,7 @@ func TestSpawnFailurePersistsCapturedOutputTL1867(t *testing.T) {
 	m, err := NewManager(Config{
 		ReasonixBin:  self, // 1049 helper mode: prints markers, never ready
 		ProjectRoots: []string{root},
-		SpawnTimeout: 700 * time.Millisecond,
+		SpawnTimeout: 2 * time.Second, // 晨报 D2 用户拍板 20261217：700ms→2s（Windows 冷启动方差下就绪预算一劳永逸，偶发红根治）
 		ServeLogDir:  logDir,
 	})
 	if err != nil {
