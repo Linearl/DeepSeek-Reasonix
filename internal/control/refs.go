@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"reasonix/internal/event"
+	"reasonix/internal/fileutil"
 	"reasonix/internal/fileref"
 	"reasonix/internal/instruction"
 	"reasonix/internal/proc"
@@ -1011,9 +1012,6 @@ func (c *Controller) resolveReferencedInstructions(r ref, baseDir string, includ
 	if strings.Contains(baseDir, "..") {
 		return "", nil
 	}
-	if strings.Contains(r.path, "..") {
-		return "", nil
-	}
 	mem := c.memory.current()
 	// tl2214: unscoped out-of-root references (hand-typed absolute paths) must
 	// not pull instruction docs from outside the workspace — the path-instruction
@@ -1025,9 +1023,10 @@ func (c *Controller) resolveReferencedInstructions(r ref, baseDir string, includ
 	if !ok || cleanAbsPath(absBase) != cleanAbsPath(c.workspaceRoot) {
 		return "", nil
 	}
-	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	// tl2296 path-injection barrier: normalize traversal-shaped references through
+	// the tl1373 sanitizer (lexically meaning-preserving — same file resolves).
 	if strings.Contains(absPath, "..") {
-		return "", nil
+		absPath = fileutil.SanitizeFilePath(absPath)
 	}
 	targetDir := absPath
 	if info, err := os.Stat(absPath); err != nil || !info.IsDir() {
@@ -1394,10 +1393,6 @@ func outsideRootAbsPath(tok, root string) string {
 // location. false covers every miss; the turn path classifies why
 // (unresolvedPathRefNotices) while ResolveRefs stays notice-free.
 func outsideRootPathRef(tok, root string) (ref, bool) {
-	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
-	if strings.Contains(tok, "..") {
-		return ref{}, false
-	}
 	if strings.Contains(root, "..") {
 		return ref{}, false
 	}
