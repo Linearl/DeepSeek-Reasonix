@@ -782,7 +782,7 @@ func (a *App) awaitIdleTabAutosave(tab *WorkspaceTab) bool {
 	if tab == nil {
 		return true
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(idleTabAutosaveWaitLimit)
 	for {
 		tab.SaveMu.Lock()
 		saving := tab.Saving
