@@ -1040,6 +1040,10 @@ func repairSessionEventLogTail(sessionPath string) error {
 	if path == "" {
 		return nil
 	}
+	// tl2296 path-injection barrier: guard the exact sink-reaching variable.
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", path)
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -1155,6 +1159,10 @@ func appendSessionEvent(sessionPath string, rec sessionEventRecord, sync bool) e
 	path := store.SessionEventLog(sessionPath)
 	if path == "" {
 		return fmt.Errorf("empty session event log path")
+	}
+	// tl2296 path-injection barrier: guard the exact sink-reaching variable.
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", path)
 	}
 	fileutil.Crash("wal-append", path)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

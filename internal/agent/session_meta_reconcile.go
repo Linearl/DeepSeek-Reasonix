@@ -60,6 +60,10 @@ func ReconcileBranchMetaIdentity(sessionPath string) (bool, error) {
 		changed = true
 	}
 	logPath := store.SessionEventLog(sessionPath)
+	// tl2296 path-injection barrier: guard the exact sink-reaching variable.
+	if strings.Contains(logPath, "..") {
+		return false, fmt.Errorf("invalid path %q: traversal not allowed", logPath)
+	}
 	if info, statErr := os.Stat(logPath); statErr == nil && !info.IsDir() && info.Size() > 0 {
 		replay, replayErr := replaySessionEventLog(logPath)
 		if replayErr == nil && replay.records > 0 && replay.lastRevision > 0 {

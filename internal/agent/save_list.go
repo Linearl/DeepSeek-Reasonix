@@ -83,6 +83,10 @@ func LoadBranchMetaCached(sessionPath string) (BranchMeta, bool, error) {
 		return BranchMeta{}, false, fmt.Errorf("invalid path %q: traversal not allowed", sessionPath)
 	}
 	metaPath := BranchMetaPath(sessionPath)
+	// tl2296 path-injection barrier: guard the exact sink-reaching variable.
+	if strings.Contains(metaPath, "..") {
+		return BranchMeta{}, false, fmt.Errorf("invalid path %q: traversal not allowed", metaPath)
+	}
 	if metaPath == "" {
 		return BranchMeta{}, false, nil
 	}

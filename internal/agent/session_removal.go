@@ -186,11 +186,11 @@ func (g *SessionRemovalGuard) RestoreSessionLease() (*SessionLease, error) {
 // when the destructive operation did not happen. Safe to call after
 // RemoveSidecarsAndRelease (it becomes a no-op).
 func (g *SessionRemovalGuard) Release() {
-	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
-	if strings.Contains(g.path, "..") {
+	if g == nil {
 		return
 	}
-	if g == nil {
+	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+	if strings.Contains(g.path, "..") {
 		return
 	}
 	if g.restoreOwner != 0 {
@@ -216,11 +216,11 @@ func (g *SessionRemovalGuard) Release() {
 // atomically with the release, then ends the guard. The lease info goes first,
 // while the lease lock is still held, so no probe can adopt it mid-removal.
 func (g *SessionRemovalGuard) RemoveSidecarsAndRelease() error {
-	// tl2296 path-injection barrier: keep sidecars on traversal-shaped path (conservative).
-	if strings.Contains(g.path, "..") {
+	if g == nil {
 		return nil
 	}
-	if g == nil {
+	// tl2296 path-injection barrier: keep sidecars on traversal-shaped path (conservative).
+	if strings.Contains(g.path, "..") {
 		return nil
 	}
 	var errs []error

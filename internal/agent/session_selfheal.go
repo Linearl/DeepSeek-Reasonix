@@ -387,6 +387,10 @@ func backupSessionFiles(path string) (string, error) {
 	}
 	dir := filepath.Dir(path)
 	backupDir := filepath.Join(dir, stem+selfHealBackupSuffix+time.Now().UTC().Format("20060102T150405"))
+	// tl2296 path-injection barrier: guard the exact sink-reaching variable.
+	if strings.Contains(backupDir, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", backupDir)
+	}
 	if err := os.MkdirAll(backupDir, 0o755); err != nil {
 		return "", err
 	}
@@ -780,6 +784,10 @@ func writeRepairLogRecord(path string, rec RepairRecord) {
 		return
 	}
 	logPath := sessionSiblingPath(path, selfHealRepairLogSuffix)
+	// tl2296 path-injection barrier: guard the exact sink-reaching variable.
+	if strings.Contains(logPath, "..") {
+		return
+	}
 	if logPath == "" {
 		return
 	}
@@ -826,6 +834,10 @@ func ListSessionRepairRecordsFor(path string) ([]RepairRecord, error) {
 		return nil, fmt.Errorf("invalid path %q: traversal not allowed", path)
 	}
 	logPath := sessionSiblingPath(strings.TrimSpace(path), selfHealRepairLogSuffix)
+	// tl2296 path-injection barrier: guard the exact sink-reaching variable.
+	if strings.Contains(logPath, "..") {
+		return nil, fmt.Errorf("invalid path %q: traversal not allowed", logPath)
+	}
 	if logPath == "" {
 		return nil, nil
 	}

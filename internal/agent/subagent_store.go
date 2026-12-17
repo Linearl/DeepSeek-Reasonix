@@ -509,12 +509,12 @@ func removeSubagentArtifactFiles(artifact SubagentArtifact) error {
 // another process therefore keeps its children untouched, while crash leftovers
 // remain repairable before this process accepts new background work.
 func (s *SubagentStore) CleanupStaleRunning() (int, error) {
+	if s == nil {
+		return 0, nil
+	}
 	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
 	if strings.Contains(s.dir, "..") {
 		return 0, fmt.Errorf("invalid path %q: traversal not allowed", s.dir)
-	}
-	if s == nil {
-		return 0, nil
 	}
 	// On Windows, os.ReadDir can report ERROR_DIRECTORY as an IsNotExist
 	// error when the store path exists but is a regular file. Check the leaf
@@ -1138,18 +1138,27 @@ func (s *SubagentStore) validateMeta(meta SubagentMeta, spec SubagentSpec) error
 // may have died between the last meta save and the terminal write, leaving the
 // transcript newer than the in-file timestamp.
 func (s *SubagentStore) staleRunningRecoverable(meta SubagentMeta) bool {
+	if s == nil {
+		return false
+	}
 	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
 	if strings.Contains(s.dir, "..") {
 		return false
 	}
-	if s == nil {
+	metaPath := s.metaPath(meta.Ref)
+	sessPath := s.sessionPath(meta.Ref)
+	// tl2296 path-injection barrier: guard the exact sink-reaching variables.
+	if strings.Contains(metaPath, "..") {
+		return false
+	}
+	if strings.Contains(sessPath, "..") {
 		return false
 	}
 	last := meta.UpdatedAt
-	if fi, err := os.Stat(s.metaPath(meta.Ref)); err == nil && fi.ModTime().After(last) {
+	if fi, err := os.Stat(metaPath); err == nil && fi.ModTime().After(last) {
 		last = fi.ModTime()
 	}
-	if fi, err := os.Stat(s.sessionPath(meta.Ref)); err == nil && fi.ModTime().After(last) {
+	if fi, err := os.Stat(sessPath); err == nil && fi.ModTime().After(last) {
 		last = fi.ModTime()
 	}
 	return last.Before(s.startedAt)

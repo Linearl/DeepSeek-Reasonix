@@ -957,6 +957,9 @@ func reconcileRecoveryTrashStages(dir string) error {
 			continue
 		}
 		itemDir := filepath.Join(root, entry.Name())
+		if strings.Contains(itemDir, "..") {
+			continue
+		}
 		if _, err := os.Stat(filepath.Join(itemDir, recoveryTrashPendingFile)); err != nil {
 			if os.IsNotExist(err) {
 				continue
@@ -1077,6 +1080,10 @@ func reserveRecoveryTrashStage(dir string) (string, error) {
 		return "", fmt.Errorf("invalid path %q: traversal not allowed", dir)
 	}
 	root := filepath.Join(dir, recoveryTrashDir)
+	// tl2296 path-injection barrier: guard the exact sink-reaching variable.
+	if strings.Contains(root, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", root)
+	}
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return "", err
 	}

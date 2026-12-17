@@ -229,6 +229,9 @@ func sessionFilePaths(sessionPath, workspace string) map[string]any {
 	exists := make(map[string]bool, len(paths))
 	for key, value := range paths {
 		if s, ok := value.(string); ok {
+			if strings.Contains(s, "..") {
+				continue
+			}
 			if _, err := os.Stat(s); err == nil {
 				exists[key] = true
 			}

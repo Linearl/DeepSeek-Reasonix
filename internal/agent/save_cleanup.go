@@ -535,6 +535,10 @@ func removeStaleSessionLeaseInfoSidecar(basePath, sidecarPath string) error {
 		return nil
 	}
 	lockPath := store.SessionLeaseLock(basePath)
+	// tl2296 path-injection barrier: guard the exact sink-reaching variable.
+	if strings.Contains(lockPath, "..") {
+		return fmt.Errorf("invalid path %q: traversal not allowed", lockPath)
+	}
 	if _, err := os.Stat(lockPath); err == nil {
 		unlock, err := tryLockSessionLeaseFile(basePath)
 		if err != nil {
@@ -646,6 +650,10 @@ func renameOverlongSession(oldPath string) (string, error) {
 		return "", nil
 	}
 	newPath := filepath.Join(filepath.Dir(oldPath), newID+".jsonl")
+	// tl2296 path-injection barrier: guard the exact sink-reaching variable.
+	if strings.Contains(newPath, "..") {
+		return "", fmt.Errorf("invalid path %q: traversal not allowed", newPath)
+	}
 	if _, err := os.Stat(newPath); err == nil {
 		return "", fmt.Errorf("rename target %s already exists", filepath.Base(newPath))
 	} else if !os.IsNotExist(err) {
