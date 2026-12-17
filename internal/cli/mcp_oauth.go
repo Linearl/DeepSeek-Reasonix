@@ -9,8 +9,8 @@ import (
 
 	"reasonix/internal/boot"
 	"reasonix/internal/config"
+	"reasonix/internal/contracts"
 	"reasonix/internal/mcpdiag"
-	"reasonix/internal/netclient"
 	"reasonix/internal/plugin"
 )
 
@@ -43,7 +43,7 @@ func mcpAuthCLI(args []string) int {
 		fmt.Fprintln(os.Stderr, "MCP OAuth is only available for Streamable HTTP MCP servers without configured authentication")
 		return 1
 	}
-	client, err := netclient.NewHTTPClient(cfg.NetworkProxySpec(), netclient.TransportOptions{})
+	client, err := contracts.Net.NewHTTPClient(cfg.NetworkProxySpec(), contracts.TransportOptions{})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -86,7 +86,7 @@ func probeMCPReadiness(entry config.PluginEntry) (plugin.MCPInstallResult, error
 	if err != nil {
 		return plugin.InstallResultForError(entry.Name, err), err
 	}
-	client, err := netclient.NewHTTPClient(cfg.NetworkProxySpec(), netclient.TransportOptions{})
+	client, err := contracts.Net.NewHTTPClient(cfg.NetworkProxySpec(), contracts.TransportOptions{})
 	if err != nil {
 		return plugin.InstallResultForError(entry.Name, err), err
 	}

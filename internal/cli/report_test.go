@@ -10,9 +10,9 @@ import (
 	"testing"
 
 	"reasonix/internal/config"
+	"reasonix/internal/contracts"
 	"reasonix/internal/crashreport"
 	"reasonix/internal/i18n"
-	"reasonix/internal/netclient"
 )
 
 func isolateCLIReports(t *testing.T) string {
@@ -61,7 +61,7 @@ func TestReportCommandPreviewDoesNotSendNonInteractive(t *testing.T) {
 	pending := captureCLIReport(t, home)
 	previous := sendCLIReport
 	t.Cleanup(func() { sendCLIReport = previous })
-	sendCLIReport = func(context.Context, crashreport.Report, netclient.ProxySpec, string) error {
+	sendCLIReport = func(context.Context, crashreport.Report, contracts.ProxySpec, string) error {
 		t.Fatal("non-interactive preview attempted upload")
 		return nil
 	}
@@ -85,7 +85,7 @@ func TestReportCommandInteractiveConfirmationSendsAndDeletes(t *testing.T) {
 	previous := sendCLIReport
 	t.Cleanup(func() { sendCLIReport = previous })
 	calls := 0
-	sendCLIReport = func(_ context.Context, report crashreport.Report, _ netclient.ProxySpec, endpoint string) error {
+	sendCLIReport = func(_ context.Context, report crashreport.Report, _ contracts.ProxySpec, endpoint string) error {
 		calls++
 		if report.Source != "cli.go" {
 			t.Fatalf("report=%+v", report)
@@ -114,7 +114,7 @@ func TestReportCommandFailedSendKeepsReport(t *testing.T) {
 	pending := captureCLIReport(t, home)
 	previous := sendCLIReport
 	t.Cleanup(func() { sendCLIReport = previous })
-	sendCLIReport = func(context.Context, crashreport.Report, netclient.ProxySpec, string) error {
+	sendCLIReport = func(context.Context, crashreport.Report, contracts.ProxySpec, string) error {
 		return errors.New("offline")
 	}
 
@@ -138,7 +138,7 @@ func TestLegacySafeModeEnvDoesNotBlockReportSendOrDelete(t *testing.T) {
 	previous := sendCLIReport
 	t.Cleanup(func() { sendCLIReport = previous })
 	calls := 0
-	sendCLIReport = func(context.Context, crashreport.Report, netclient.ProxySpec, string) error {
+	sendCLIReport = func(context.Context, crashreport.Report, contracts.ProxySpec, string) error {
 		calls++
 		return nil
 	}
@@ -167,7 +167,7 @@ func TestReportSendWithoutEndpointFailsClosedAndKeepsReport(t *testing.T) {
 	pending := captureCLIReport(t, home)
 	previous := sendCLIReport
 	t.Cleanup(func() { sendCLIReport = previous })
-	sendCLIReport = func(context.Context, crashreport.Report, netclient.ProxySpec, string) error {
+	sendCLIReport = func(context.Context, crashreport.Report, contracts.ProxySpec, string) error {
 		t.Fatal("send attempted an upload without a configured endpoint")
 		return nil
 	}
@@ -191,7 +191,7 @@ func TestReportPreviewSkipsPromptWithoutEndpoint(t *testing.T) {
 	pending := captureCLIReport(t, home)
 	previous := sendCLIReport
 	t.Cleanup(func() { sendCLIReport = previous })
-	sendCLIReport = func(context.Context, crashreport.Report, netclient.ProxySpec, string) error {
+	sendCLIReport = func(context.Context, crashreport.Report, contracts.ProxySpec, string) error {
 		t.Fatal("preview attempted an upload without a configured endpoint")
 		return nil
 	}

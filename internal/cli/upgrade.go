@@ -21,9 +21,9 @@ import (
 	"time"
 
 	"reasonix/internal/config"
+	"reasonix/internal/contracts"
 	"reasonix/internal/forkupdate"
 	"reasonix/internal/i18n"
-	"reasonix/internal/netclient"
 
 	"github.com/spf13/pflag"
 	"golang.org/x/mod/semver"
@@ -222,7 +222,7 @@ func upgradeCommand(args []string, version string) int {
 		fmt.Fprintln(os.Stderr, i18n.M.UpgradeChannelDeprecated)
 	}
 	spec := cfg.NetworkProxySpec()
-	c, err := netclient.NewHTTPClient(spec, netclient.TransportOptions{
+	c, err := contracts.Net.NewHTTPClient(spec, contracts.TransportOptions{
 		ResponseHeaderTimeout: upgradeTimeout,
 	})
 	if err != nil {

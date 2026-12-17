@@ -17,8 +17,8 @@ import (
 
 import (
 	"reasonix/internal/config"
+	"reasonix/internal/contracts"
 	"reasonix/internal/i18n"
-	"reasonix/internal/netclient"
 	"reasonix/internal/provider"
 )
 
@@ -50,7 +50,7 @@ func TestFetchOrFallback(t *testing.T) {
 			BaseURL: "",
 			Models:  []string{"preset-a", "preset-b"},
 		}
-		got := fetchOrFallback(&probe, "Test", netclient.ProxySpec{})
+		got := fetchOrFallback(&probe, "Test", contracts.ProxySpec{})
 		if !reflect.DeepEqual(got, []string{"preset-a", "preset-b"}) {
 			t.Errorf("got %v, want preset-a/b", got)
 		}
@@ -63,7 +63,7 @@ func TestFetchOrFallback(t *testing.T) {
 			APIKeyEnv: "REASONIX_FETCH_TEST_KEY",
 			Models:    []string{"preset-a"},
 		}
-		got := fetchOrFallback(&probe, "Test", netclient.ProxySpec{})
+		got := fetchOrFallback(&probe, "Test", contracts.ProxySpec{})
 		if !reflect.DeepEqual(got, []string{"preset-a"}) {
 			t.Errorf("got %v, want preset-a", got)
 		}
@@ -93,7 +93,7 @@ func TestFetchModelListCompatWalksCandidates(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		models, err := fetchModelListCompat(context.Background(), srv.URL, "k", netclient.ProxySpec{})
+		models, err := fetchModelListCompat(context.Background(), srv.URL, "k", contracts.ProxySpec{})
 		if err != nil {
 			t.Fatalf("fetchModelListCompat: %v", err)
 		}
@@ -115,7 +115,7 @@ func TestFetchModelListCompatWalksCandidates(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		models, err := fetchModelListCompat(context.Background(), srv.URL+"/v1", "k", netclient.ProxySpec{})
+		models, err := fetchModelListCompat(context.Background(), srv.URL+"/v1", "k", contracts.ProxySpec{})
 		if err != nil {
 			t.Fatalf("fetchModelListCompat: %v", err)
 		}
@@ -133,7 +133,7 @@ func TestFetchModelListCompatWalksCandidates(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		models, err := fetchModelListCompat(context.Background(), srv.URL, "k", netclient.ProxySpec{})
+		models, err := fetchModelListCompat(context.Background(), srv.URL, "k", contracts.ProxySpec{})
 		if err != nil {
 			t.Fatalf("expected graceful empty result on all-miss, got err: %v", err)
 		}
@@ -144,7 +144,7 @@ func TestFetchModelListCompatWalksCandidates(t *testing.T) {
 
 	t.Run("non-404 network error short-circuits with the real error", func(t *testing.T) {
 		// Point at a closed port — connection refused, not a 404.
-		models, err := fetchModelListCompat(context.Background(), "http://127.0.0.1:1", "k", netclient.ProxySpec{})
+		models, err := fetchModelListCompat(context.Background(), "http://127.0.0.1:1", "k", contracts.ProxySpec{})
 		if err == nil {
 			t.Fatalf("expected error for unreachable host, got models=%v", models)
 		}
@@ -162,7 +162,7 @@ func TestFetchModelListCompatWalksCandidates(t *testing.T) {
 		}))
 		defer proxy.Close()
 
-		spec := netclient.ProxySpec{Mode: netclient.ModeCustom, URL: proxy.URL}
+		spec := contracts.ProxySpec{Mode: contracts.ModeCustom, URL: proxy.URL}
 		models, err := fetchModelListCompat(context.Background(), gateway, "k", spec)
 		if err != nil {
 			t.Fatalf("fetchModelListCompat through proxy: %v", err)
@@ -186,7 +186,7 @@ func TestFetchOrFallbackUsesConfiguredProxy(t *testing.T) {
 	defer proxy.Close()
 
 	probe := config.ProviderEntry{BaseURL: gateway, Models: []string{"preset-model"}}
-	spec := netclient.ProxySpec{Mode: netclient.ModeCustom, URL: proxy.URL}
+	spec := contracts.ProxySpec{Mode: contracts.ModeCustom, URL: proxy.URL}
 	if got := fetchOrFallback(&probe, "Test", spec); !reflect.DeepEqual(got, []string{"live-model"}) {
 		t.Fatalf("models = %v, want live proxy result", got)
 	}
