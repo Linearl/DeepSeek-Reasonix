@@ -1576,7 +1576,7 @@ function DistPie({
         />
         {/* hover 高亮层：只涂 hot 片满色，盖在降透明度主盘上=双向联动可视面。
             data-hot-index=破坏即红断言锚（图例↔扇区 DOM 级对应）。 */}
-        {hotSlice ? (
+        {hot !== null && hot >= 0 && hot < model.slices.length ? (
           <div
             aria-hidden="true"
             className="tlpanel__pie-hot"

@@ -47,18 +47,20 @@ export function tasklistPieAngleFromPoint(cx: number, cy: number, x: number, y: 
 }
 
 /**
- * tl2281 R1 — hover 命中：角度 → 扇区下标（null=无命中）。
- * 边界口径与停靠序列一致：左闭右开 [start, end)，末片收口 100% 兜底；
+ * tl2281 R1 — hover 命中：角度（度，0-360，0°=12 点钟顺时针）→ 扇区下标
+ * （null=无命中）。角度先折算停靠百分比（deg/3.6，与 conic-gradient 停靠
+ * 同一满圈口径）；边界左闭右开 [start, end)，末片收口 100% 兜底；
  * 零计数分片停靠段零宽（start==end）永不被角度命中——hover 走图例行。
  * 空数据集 / 总和 0 → null（空态盘面无 hover 语义）。
  */
 export function tasklistPieIndexAtAngle(slices: readonly TasklistPieSlice[], deg: number): number | null {
   const total = slices.reduce((sum, s) => sum + s.count, 0);
   if (slices.length === 0 || total <= 0) return null;
+  const point = deg / 3.6;
   let acc = 0;
   for (let i = 0; i < slices.length; i += 1) {
     const next = i === slices.length - 1 ? 100 : acc + (slices[i].count / total) * 100;
-    if (deg >= acc && deg < next) return i;
+    if (point >= acc && point < next) return i;
     acc = next;
   }
   return slices.length - 1;

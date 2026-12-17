@@ -16,6 +16,14 @@
 //   ① 均分实现即红——gradient 精确停靠断言（[3,1]≠50/50）；
 //   ② rows.length 基计数实现即红——3/20≠7/20 断言；
 //   ③ overview 缺席不渲染计数——杜绝 total/total 误导（tl2231 同约定）。
+// tl2281 R1（20261217 返修四点）追加面：
+//   R1① 盘面 150px 放大（CSS 静态）；
+//   R1② 饼居中 + 图例两列均分（左 ceil 半右余，grid 三列 CSS 静态）；
+//   R1③ 图例名称+数值齐全、色槽一一对应；
+//   R1④ hover 双向联动：图例行 hover ↔ 扇区高亮（dim 盘面 + data-hot-index
+//        单片高亮层，DOM 级可断言=破坏即红）；扇区 hover（角度命中纯函数 +
+//        注入矩形 mousemove）↔ 图例行高亮 + tooltip（名称+数值）。
+//   R1 恒等：图例行数 = gradient 停靠数（status 8=8、domain 3=3）。
 //
 // harness 约束同 tl2160/tl1907：jsdom 先于 react-dom 安装；react/react-dom/
 // 组件一律动态 import。
@@ -37,7 +45,13 @@ async function flush() {
 
 // ── ① 纯函数面：buildTasklistPieSlices（无需 DOM）────────────────────
 {
-  const { buildTasklistPieSlices, TASKLIST_PIE_PALETTE_SIZE } = await import("../lib/tasklistPieChart");
+  const {
+    buildTasklistPieSlices,
+    buildTasklistPieHotGradient,
+    tasklistPieAngleFromPoint,
+    tasklistPieIndexAtAngle,
+    TASKLIST_PIE_PALETTE_SIZE,
+  } = await import("../lib/tasklistPieChart");
 
   // R1-a2 + 破坏即红①：[3,1] → 75/25，非均分。色槽必须包 var()——裸
   // `--tl-pie-1` 为无效 CSS 值会被整体丢弃（首跑 DOM 面实锤的缺陷形态）。
@@ -64,6 +78,18 @@ async function flush() {
   const nine = buildTasklistPieSlices(Array.from({ length: 9 }, (_, i) => ({ key: `k${i}`, count: 1 })));
   ok(TASKLIST_PIE_PALETTE_SIZE === 8, "pie: palette size contract = 8 (styles.css --tl-pie-1..8)");
   ok(nine.slices[8]?.colorVar === "--tl-pie-1", "pie: 9th slice cycles back to slot 1");
+
+  // tl2281 R1 — hover 命中纯函数面：角度（0°=12 点钟顺时针）与停靠口径。
+  ok(tasklistPieAngleFromPoint(0, 0, 0, -1) === 0 && tasklistPieAngleFromPoint(0, 0, 1, 0) === 90, "pie r1: angle map top=0 right=90");
+  ok(tasklistPieAngleFromPoint(0, 0, 0, 1) === 180 && tasklistPieAngleFromPoint(0, 0, -1, 0) === 270, "pie r1: angle map bottom=180 left=270");
+  ok(tasklistPieIndexAtAngle(two.slices, 0) === 0 && tasklistPieIndexAtAngle(two.slices, 280) === 1, "pie r1: index at angle hits percent band (280°=77.8% → slice 1)");
+  ok(tasklistPieIndexAtAngle(two.slices, 269.9) === 0 && tasklistPieIndexAtAngle(two.slices, 270.1) === 1, "pie r1: 75% boundary (270°) splits slices left-open/right-closed");
+  ok(tasklistPieIndexAtAngle([], 90) === null && tasklistPieIndexAtAngle(empty.slices, 90) === null, "pie r1: empty/zero-total dataset → null hit");
+
+  // tl2281 R1 — 单片高亮层 gradient：只涂 hot 片、两侧透明停靠与主盘同源。
+  ok(buildTasklistPieHotGradient(two.slices, 0) === "conic-gradient(from 0deg, transparent 0% 0%, var(--tl-pie-1) 0% 75%, transparent 75% 75%)", "pie r1: hot gradient paints only slice 0");
+  ok(buildTasklistPieHotGradient(two.slices, 1) === "conic-gradient(from 0deg, transparent 75% 75%, var(--tl-pie-2) 75% 100%, transparent 100% 100%)", "pie r1: hot gradient slice 1 closes at 100%");
+  ok(buildTasklistPieHotGradient(two.slices, 2) === "" && buildTasklistPieHotGradient(empty.slices, 0) === "", "pie r1: hot gradient out-of-range/zero-total → empty");
 }
 
 // ── DOM 安装（tl2160 同款）──────────────────────────────────────────
@@ -249,6 +275,59 @@ function cssBlock(selector: string): string {
   const lastSwatch = legendItems[7]?.querySelector(".tlpanel__pie-swatch") as HTMLElement | null;
   ok((lastSwatch?.style.background ?? "").includes("var(--tl-pie-8)"), "R1-a2: legend swatch slot matches slice slot");
 
+  // tl2281 R1①③：盘面 150px 放大 + 饼居中三列 grid（CSS 静态）；图例名称+数值齐全。
+  const discBlock = cssBlock("\\.tlpanel__pie-disc");
+  ok(discBlock.includes("width: 150px") && discBlock.includes("height: 150px"), "R1: disc enlarged 108→150px (CSS static)");
+  const pieBlock = cssBlock("\\.tlpanel__pie ");
+  ok(pieBlock.includes("grid-template-columns") && pieBlock.includes("minmax(0, 1fr)"), "R1: pie centered 3-track grid (CSS static)");
+  let legendComplete = true;
+  for (const row of legendItems) {
+    const label = row.querySelector(".tlpanel__pie-legend-label")?.textContent ?? "";
+    const count = row.querySelector(".tlpanel__pie-legend-count")?.textContent ?? "";
+    if (!label || count === "" || Number.isNaN(Number(count))) legendComplete = false;
+  }
+  ok(legendComplete, "R1: every legend row carries name + numeric value");
+
+  // tl2281 R1② 破坏即红：图例两列均分（8 扇区 4/4）+ 行数=停靠数恒等。
+  const leftRows = document.querySelectorAll("[data-testid='tl-pie-status'] .tlpanel__pie-legend--left .tlpanel__pie-legend-item");
+  const rightRows = document.querySelectorAll("[data-testid='tl-pie-status'] .tlpanel__pie-legend--right .tlpanel__pie-legend-item");
+  ok(leftRows.length === 4 && rightRows.length === 4, "R1: legend split two flanking columns 4/4 for 8 slices");
+  const stopCount = (disc?.getAttribute("style") ?? "").split("var(--tl-pie-").length - 1;
+  ok(stopCount === legendItems.length && stopCount === 8, "R1 red-dual: gradient stops === legend rows identity (8=8)");
+
+  // tl2281 R1④ 破坏即红：hover 图例行 ↔ 对应扇区 DOM 级高亮（dim + 单片高亮层）。
+  const fire = (el: Element | null, type: string, x = 0, y = 0) => {
+    if (!el) throw new Error(`missing element for ${type}`);
+    el.dispatchEvent(new dom.window.MouseEvent(type, { bubbles: true, clientX: x, clientY: y }));
+  };
+  const row0 = document.querySelector("[data-testid='tl-pie-status-legend-0']");
+  const row1 = document.querySelector("[data-testid='tl-pie-status-legend-1']");
+  await act(async () => { fire(row1, "mouseover"); await flush(); });
+  const statusDisc = document.querySelector("[data-testid='tl-pie-status'] .tlpanel__pie-disc");
+  ok((statusDisc?.className ?? "").includes("tlpanel__pie-disc--dim"), "R1 red-dual: legend hover dims disc (DOM class asserted)");
+  const hotLayer = document.querySelector("[data-testid='tl-pie-status'] .tlpanel__pie-hot") as HTMLElement | null;
+  ok(hotLayer?.getAttribute("data-hot-index") === "1", "R1 red-dual: hot layer targets slice 1 (data-hot-index)");
+  ok((hotLayer?.getAttribute("style") ?? "").includes("var(--tl-pie-2)"), "R1 red-dual: hot layer paints slice-1 slot var");
+  ok((row1?.className ?? "").includes("tlpanel__pie-legend-item--hot"), "R1: hovered legend row highlighted");
+  ok(!(row0?.className ?? "").includes("tlpanel__pie-legend-item--hot"), "R1: non-hovered legend row not highlighted");
+  await act(async () => { fire(row1, "mouseout"); await flush(); });
+  ok(!document.querySelector("[data-testid='tl-pie-status'] .tlpanel__pie-hot"), "R1: legend mouseleave clears hot layer");
+  ok(!((document.querySelector("[data-testid='tl-pie-status'] .tlpanel__pie-disc")?.className ?? "").includes("tlpanel__pie-disc--dim")), "R1: legend mouseleave clears dim");
+
+  // tl2281 R1④ hover 扇区 ↔ 图例行高亮 + tooltip（名称+数值）：注入矩形 + mousemove。
+  const pieDisc = document.querySelector("[data-testid='tl-pie-status'] .tlpanel__pie-disc") as HTMLElement | null;
+  if (!pieDisc) throw new Error("missing pie disc for hover test");
+  pieDisc.getBoundingClientRect = () => ({ left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+  await act(async () => { fire(pieDisc, "mousemove", 50, 0); await flush(); });
+  ok(document.querySelector("[data-testid='tl-pie-status'] .tlpanel__pie-hot")?.getAttribute("data-hot-index") === "0", "R1: disc hover top quadrant hits slice 0");
+  ok((row0?.className ?? "").includes("tlpanel__pie-legend-item--hot"), "R1: disc hover highlights matching legend row (bidirectional)");
+  const tip = document.querySelector("[data-testid='tl-pie-status-tip']");
+  ok(tip?.textContent?.includes("Pending") && tip?.textContent?.includes("9"), `R1: sector tooltip shows name + value (got ${tip?.textContent})`);
+  await act(async () => { fire(pieDisc, "mousemove", 50, 100); await flush(); });
+  ok(document.querySelector("[data-testid='tl-pie-status'] .tlpanel__pie-hot")?.getAttribute("data-hot-index") === "1", "R1: disc hover bottom quadrant (50%) hits slice 1");
+  await act(async () => { fire(pieDisc, "mouseout"); await flush(); });
+  ok(!document.querySelector("[data-testid='tl-pie-status-tip']"), "R1: disc mouseleave clears tooltip");
+
   // R1-b：localStorage 写入。
   const stored = window.localStorage.getItem("reasonix.tasklist.chartmodes");
   ok(stored === '{"status":"pie","domain":"bar","prio":"bar"}', `R1-b: chartmodes persisted (got ${stored})`);
@@ -275,6 +354,19 @@ function cssBlock(selector: string): string {
   const emptyDisc = document.querySelector("[data-testid='tl-pie-status'] .tlpanel__pie-disc");
   ok(emptyDisc?.className.includes("tlpanel__pie-disc--empty"), "R1-b: empty db + persisted pie → empty disc (no fake gradient)");
   ok((emptyDisc as HTMLElement | null)?.style.background === "", "R1-b: empty disc carries no background");
+  await act(async () => { root.unmount(); });
+  window.localStorage.clear();
+
+  // tl2281 R1 恒等跨卡：领域卡 3 扇区 → 3 图例行（行数=停靠数）、奇数片左列 ceil 均分 2/1。
+  root = await renderPanel(fixtureBindings());
+  await act(async () => {
+    (document.querySelector("[data-testid='tl-chart-toggle-domain']") as HTMLButtonElement).click();
+    await flush();
+  });
+  const domainRows = document.querySelectorAll("[data-testid='tl-pie-domain'] .tlpanel__pie-legend-item");
+  const domainStops = (document.querySelector("[data-testid='tl-pie-domain'] .tlpanel__pie-disc")?.getAttribute("style") ?? "").split("var(--tl-pie-").length - 1;
+  ok(domainRows.length === 3 && domainStops === 3, "R1 red-dual: domain pie rows=stops identity (3=3)");
+  ok(document.querySelectorAll("[data-testid='tl-pie-domain'] .tlpanel__pie-legend--left .tlpanel__pie-legend-item").length === 2, "R1: odd slices split ceil-left (2/1)");
   await act(async () => { root.unmount(); });
   window.localStorage.clear();
 }
