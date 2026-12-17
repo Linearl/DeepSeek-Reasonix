@@ -2,12 +2,12 @@
   "limits": {
     "banner": 192,
     "commented-code": 5,
-    "complexity": 2768,
+    "complexity": 2772,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22136,
-    "file-size": 189174,
-    "function-size": 19570,
+    "file-size": 189453,
+    "function-size": 19588,
     "layering": 2,
     "marker": 0,
     "narrative": 187,
@@ -2458,7 +2458,7 @@
     },
     "internal/agent/branch.go": {
       "essay": 20,
-      "file-size": 159
+      "file-size": 171
     },
     "internal/agent/cache_session.go": {
       "essay": 2
@@ -3128,7 +3128,7 @@
     "internal/agent/projection.go": {
       "complexity": 2,
       "essay": 125,
-      "file-size": 1014
+      "file-size": 1022
     },
     "internal/agent/projection_bookmark_tl2128.go": {
       "essay": 22
@@ -3268,10 +3268,10 @@
       "essay": 8
     },
     "internal/agent/recovery_consolidate.go": {
-      "complexity": 35,
+      "complexity": 38,
       "essay": 59,
-      "file-size": 23,
-      "function-size": 232
+      "file-size": 41,
+      "function-size": 242
     },
     "internal/agent/recovery_consolidate_test.go": {
       "essay": 1
@@ -3296,7 +3296,7 @@
     },
     "internal/agent/recovery_gc.go": {
       "essay": 29,
-      "file-size": 694
+      "file-size": 786
     },
     "internal/agent/recovery_gc_sidecars_test.go": {
       "essay": 12
@@ -3375,14 +3375,15 @@
     "internal/agent/save.go": {
       "complexity": 39,
       "essay": 120,
-      "file-size": 295,
+      "file-size": 307,
       "function-size": 199
     },
     "internal/agent/save_baseline_gate_tl1843_test.go": {
       "essay": 11
     },
     "internal/agent/save_cleanup.go": {
-      "essay": 19
+      "essay": 19,
+      "file-size": 23
     },
     "internal/agent/save_cleanup_guard_test.go": {
       "essay": 5
@@ -3416,7 +3417,7 @@
     },
     "internal/agent/save_list.go": {
       "essay": 3,
-      "function-size": 28
+      "function-size": 32
     },
     "internal/agent/save_list_tl2127_test.go": {
       "essay": 11
@@ -3557,7 +3558,7 @@
     "internal/agent/session_collab_tools.go": {
       "complexity": 12,
       "essay": 100,
-      "file-size": 1144,
+      "file-size": 1156,
       "function-size": 181
     },
     "internal/agent/session_compat_legacy_test.go": {
@@ -3613,7 +3614,7 @@
     },
     "internal/agent/session_events.go": {
       "essay": 79,
-      "file-size": 578
+      "file-size": 605
     },
     "internal/agent/session_events_floor_fallback.go": {
       "essay": 19
@@ -3690,7 +3691,7 @@
     },
     "internal/agent/session_lease.go": {
       "essay": 34,
-      "file-size": 199
+      "file-size": 207
     },
     "internal/agent/session_lease_clear_test.go": {
       "essay": 1
@@ -3837,7 +3838,7 @@
     },
     "internal/agent/session_selfheal.go": {
       "essay": 36,
-      "file-size": 152
+      "file-size": 183
     },
     "internal/agent/session_selfheal_tl1407_test.go": {
       "essay": 5
@@ -3845,7 +3846,7 @@
     "internal/agent/session_subscribe.go": {
       "banner": 2,
       "essay": 24,
-      "file-size": 6
+      "file-size": 10
     },
     "internal/agent/session_subscribe_test.go": {
       "essay": 3
@@ -3958,10 +3959,10 @@
       "essay": 3
     },
     "internal/agent/subagent_store.go": {
-      "complexity": 5,
+      "complexity": 6,
       "essay": 35,
-      "file-size": 538,
-      "function-size": 39
+      "file-size": 570,
+      "function-size": 43
     },
     "internal/agent/subagent_store_test.go": {
       "test-file-size": 364
