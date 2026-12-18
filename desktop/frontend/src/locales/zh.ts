@@ -6786,7 +6786,7 @@ export const zh: Record<DictKey, string> = {
   "transcriptFind.earlierCancel": "取消搜索",
   "transcriptFind.earlierCancelLocate": "取消定位",
   "transcriptFind.earlierSearching": "正在搜索更早消息…",
-  "transcriptFind.earlierNoMatches": "更早消息无匹配；当前已加载内容无匹配",
+  "transcriptFind.earlierNoMatches": "更早消息无匹配",
   "transcriptFind.earlierPartial": "查找不完整，可重新搜索",
   "transcriptFind.earlierError": "查找失败，可重新搜索",
   "transcriptFind.earlierStale": "历史结果已失效，可重新搜索",

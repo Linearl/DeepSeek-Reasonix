@@ -6859,7 +6859,7 @@ export const en = {
   "transcriptFind.earlierCancel": "Cancel search",
   "transcriptFind.earlierCancelLocate": "Cancel locating",
   "transcriptFind.earlierSearching": "Searching earlier messages…",
-  "transcriptFind.earlierNoMatches": "No earlier matches; no matches in loaded messages",
+  "transcriptFind.earlierNoMatches": "No matches in earlier messages",
   "transcriptFind.earlierPartial": "Search incomplete; search again",
   "transcriptFind.earlierError": "Search failed; search again",
   "transcriptFind.earlierStale": "History results expired; search again",

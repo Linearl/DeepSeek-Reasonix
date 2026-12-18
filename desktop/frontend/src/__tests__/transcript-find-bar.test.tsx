@@ -19,6 +19,10 @@ if (typeof globalThis.requestAnimationFrame !== "function") {
   globalThis.requestAnimationFrame = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0) as unknown as number;
   globalThis.cancelAnimationFrame = (id: number) => clearTimeout(id);
 }
+// Tell React that this harness uses act and provide browser input event hooks.
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+(dom.window.HTMLElement.prototype as unknown as { attachEvent?: () => void }).attachEvent = () => {};
+(dom.window.HTMLElement.prototype as unknown as { detachEvent?: () => void }).detachEvent = () => {};
 
 import { TranscriptFindBar } from "../components/TranscriptFindBar";
 import { LocaleProvider } from "../lib/i18n";
@@ -199,6 +203,45 @@ console.log("\ntranscript find bar (task 399)");
   const input = container.querySelector("input.transcript-find__input") as HTMLInputElement;
   eq(document.activeElement === input, true, "focusSignal=1 focuses the input");
   eq(input.selectionEnd, 3, "repeat Ctrl+F selects the whole query");
+  await act(async () => root.unmount());
+  container.remove();
+}
+
+// Earlier-history UI states and actions.
+{
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const calls = { search: 0, cancel: 0, selected: "", prev: 0 };
+  const earlier = (status: "idle"|"searching"|"ready"|"partial"|"error"|"locating"|"stale", hits: {entryId:string;turn:number;snippet:string}[] = []) => ({
+    status, hits, onSearch: () => { calls.search++; }, onCancel: () => { calls.cancel++; },
+    onSelect: (id: string) => { calls.selected = id; },
+  });
+  const renderEarlier = async (status: "idle"|"searching"|"ready"|"partial"|"error"|"locating"|"stale", hits: {entryId:string;turn:number;snippet:string}[] = []) => act(async () => {
+    root.render(<LocaleProvider><TranscriptFindBar open query="needle" onQueryChange={() => {}} activeIndex={1}
+      matchCount={1} capped={false} noMatches={false} onPrev={() => { calls.prev++; }} onNext={() => {}} onClose={() => {}}
+      earlier={earlier(status, hits)} /></LocaleProvider>);
+  });
+  await renderEarlier("idle");
+  eq(container.textContent?.includes("搜索更早"), true, "idle exposes explicit earlier search");
+  eq(container.querySelector(".transcript-find__earlier"), null, "idle has no results panel");
+  await renderEarlier("partial");
+  eq(container.textContent?.includes("查找不完整"), true, "partial state explains incomplete search");
+  await renderEarlier("error");
+  eq(container.textContent?.includes("查找失败"), true, "error state explains failed search");
+  await renderEarlier("locating", [{entryId:"entry-7",turn:7,snippet:"<b>plain text</b>"}]);
+  const cancel = Array.from(container.querySelectorAll("button")).find(b => b.textContent === "取消定位");
+  await act(async () => cancel?.dispatchEvent(new dom.window.MouseEvent("click", {bubbles:true})));
+  eq(calls.cancel, 1, "locating can be cancelled");
+  eq(container.querySelector(".transcript-find__earlier")?.textContent?.includes("<b>plain text</b>"), true, "locating retains plain-text summary");
+  eq(container.querySelector("b"), null, "snippet is never interpreted as HTML");
+  await renderEarlier("ready", [{entryId:"target-id",turn:4,snippet:"needle result"}]);
+  const hit = Array.from(container.querySelectorAll(".transcript-find__earlier button")).find(b => b.textContent?.includes("needle result"));
+  await act(async () => hit?.dispatchEvent(new dom.window.MouseEvent("click", {bubbles:true})));
+  eq(calls.selected, "target-id", "ready hit selects the exact entry id");
+  const searchButton = Array.from(container.querySelectorAll("button")).find(b => b.textContent === "搜索更早")!;
+  await act(async () => searchButton.dispatchEvent(new dom.window.KeyboardEvent("keydown", {key:"Enter",bubbles:true})));
+  eq(calls.prev, 0, "Enter on earlier button does not trigger local navigation");
   await act(async () => root.unmount());
   container.remove();
 }

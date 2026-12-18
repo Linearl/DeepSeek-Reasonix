@@ -6772,7 +6772,7 @@ export const zhTW: Record<DictKey, string> = {
   "transcriptFind.earlierCancel": "取消搜尋",
   "transcriptFind.earlierCancelLocate": "取消定位",
   "transcriptFind.earlierSearching": "正在搜尋更早訊息…",
-  "transcriptFind.earlierNoMatches": "更早訊息無匹配；目前已載入內容無匹配",
+  "transcriptFind.earlierNoMatches": "更早訊息無匹配",
   "transcriptFind.earlierPartial": "查找不完整，可重新搜尋",
   "transcriptFind.earlierError": "查找失敗，可重新搜尋",
   "transcriptFind.earlierStale": "歷史結果已失效，可重新搜尋",
