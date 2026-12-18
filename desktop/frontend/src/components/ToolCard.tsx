@@ -55,6 +55,8 @@ import {
 import { SubagentLiveContext } from "./LiveStreamContext";
 import type { Translator } from "../lib/i18n";
 import { ReadOnlyBatch } from "./ReadOnlyBatch";
+import { ViewedImageLazy } from "./ViewedImageLazy";
+import { resolveViewedImagePath } from "../lib/viewedImage";
 import { useWorkProcessPresentation } from "../lib/sessionExperience";
 import { useTranscriptUserResizeIntent } from "./TranscriptLayoutIntentContext";
 import { resolveToolCardDefaultOpen } from "../lib/transcriptRowGeometry";
@@ -236,7 +238,7 @@ function splitPreview(text: string, n: number): { preview: string; total: number
 // ToolCard renders one tool call. `subcalls` are sub-agent calls nested under a
 // `task` card (their ParentID points at this call); they render inline, live, so
 // the sub-agent's work is visible as it happens.
-export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayName }: { item: ToolItem; subcalls?: ToolItem[]; tabId?: string; displayName?: string }) {
+export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayName, hideViewedImage = false }: { item: ToolItem; subcalls?: ToolItem[]; tabId?: string; displayName?: string; hideViewedImage?: boolean }) {
   const t = useT();
   const beginUserResize = useTranscriptUserResizeIntent();
   const nested = subcalls ?? [];
@@ -385,6 +387,7 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
   // writes. Cleared the moment the full dispatch lands (args take over).
   const streamingPreview = item.status === "running" && !item.args && !fullData ? item.argsPreview || "" : "";
   const effectiveArgs = archivedWithoutFullData ? "" : (fullData?.args ?? (item.args || streamingPreview));
+  const viewedImagePath = resolveViewedImagePath(item.name, effectiveArgs);
   const effectiveOutput = fullData?.output ?? item.output;
   const execution = fullData?.execution ?? item.execution;
   const isWebSearch = item.name === "web_search";
@@ -697,6 +700,10 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
 
         {!isWebSearch && hasArgsOrOutput && (
           <>
+            {!hideViewedImage && viewedImagePath && item.status === "done" && <div className="tool__viewed-images">
+              <div className="tool__viewed-images-title">{t("tool.viewedImages", { n: 1 })}</div>
+              <ViewedImageLazy paths={[viewedImagePath]} tabId={tabId} />
+            </div>}
             {effectiveArgs && !shellCommand && <CodeViewer value={pretty(effectiveArgs)} language="json" maxHeight={180} />}
             {inspectSchema && (
               <details className="tool__schema">

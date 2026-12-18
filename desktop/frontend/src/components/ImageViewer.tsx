@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Download, PenTool, X } from "lucide-react";
 import { app } from "../lib/bridge";
@@ -25,6 +25,14 @@ const IMAGE_MIME_EXTENSIONS: Record<string, string> = {
   "image/gif": ".gif",
   "image/bmp": ".bmp",
 };
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
+  }
+  return btoa(binary);
+}
 
 export interface ImageViewerProps {
   open: boolean;
@@ -71,6 +79,10 @@ export function ImageViewer({ open, imageUrl, imageName, onClose, images, initia
   // is either cancel (back to the preview, original untouched) or complete
   // (composite PNG handed to the composer channel, viewer closes).
   const [annotating, setAnnotating] = useState(false);
+  const [scale, setScale] = useState(1);
+  const [zoomOrigin, setZoomOrigin] = useState("50% 50%");
+  const [imageMenu, setImageMenu] = useState<{ x: number; y: number } | null>(null);
+  const imageViewport = useRef<HTMLDivElement>(null);
 
   const total = images?.length ?? 0;
   const multi = total > 1;
@@ -87,10 +99,44 @@ export function ImageViewer({ open, imageUrl, imageName, onClose, images, initia
   // Freshly opened viewers (and switched entries) always start in preview.
   useEffect(() => {
     if (!open) setAnnotating(false);
+    if (!open) setScale(1);
   }, [open]);
   useEffect(() => {
     setAnnotating(false);
+    setScale(1);
+    setImageMenu(null);
   }, [imageUrl, safeIndex]);
+
+  useEffect(() => {
+    const viewport = imageViewport.current;
+    if (!open || !viewport) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const rect = viewport.getBoundingClientRect();
+      setZoomOrigin(`${Math.max(0, Math.min(100, ((event.clientX - rect.left) / Math.max(1, rect.width)) * 100))}% ${Math.max(0, Math.min(100, ((event.clientY - rect.top) / Math.max(1, rect.height)) * 100))}%`);
+      setScale((currentScale) => Math.max(0.5, Math.min(3, currentScale * Math.exp(-Math.max(-300, Math.min(300, event.deltaY)) * 0.002))));
+    };
+    viewport.addEventListener("wheel", onWheel, { passive: false });
+    return () => viewport.removeEventListener("wheel", onWheel);
+  }, [open, current.url]);
+
+  const copyCurrentImage = useCallback(async () => {
+    try {
+      const source = await (await fetch(current.url)).blob();
+      if (!source.type.startsWith("image/") || !navigator.clipboard?.write || typeof ClipboardItem === "undefined") throw new Error("Clipboard image support unavailable");
+      const bitmap = await createImageBitmap(source);
+      const canvas = document.createElement("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      const png = await new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new Error("Could not encode PNG")), "image/png"));
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+      showToast(t("imageViewer.copySucceeded"), "info");
+    } catch (error) {
+      showToast(t("imageViewer.copyFailed", { error: error instanceof Error ? error.message : String(error) }), "error");
+    } finally { setImageMenu(null); }
+  }, [current.url, showToast, t]);
 
   const goPrev = useCallback(() => {
     setIndex((i) => Math.max(0, Math.min(i, total - 1) - 1));
@@ -107,9 +153,26 @@ export function ImageViewer({ open, imageUrl, imageName, onClose, images, initia
   // no re-encoding happens (PNG stays PNG, JPG stays JPG).
   const handleSaveToLocal = useCallback(async () => {
     if (saving) return;
-    const match = /^data:([^;,]+);base64,([\s\S]+)$/.exec(current.url);
-    const mime = match?.[1] ?? "";
-    const payload = match?.[2] ?? "";
+    let mime = "";
+    let payload = "";
+    const dataUrl = /^data:([^;,]+);base64,([\s\S]+)$/.exec(current.url);
+    if (dataUrl) {
+      mime = dataUrl[1].toLowerCase();
+      payload = dataUrl[2];
+    } else {
+      try {
+        const mediaUrl = new URL(current.url, window.location.href);
+        if (mediaUrl.origin !== window.location.origin || !mediaUrl.pathname.startsWith("/__reasonix_workspace_media/")) throw new Error("Unsupported image source");
+        const response = await fetch(mediaUrl.href, { credentials: "same-origin" });
+        if (!response.ok) throw new Error(`Image request failed (${response.status})`);
+        mime = (response.headers.get("content-type") ?? "").split(";", 1)[0].trim().toLowerCase();
+        if (!IMAGE_MIME_EXTENSIONS[mime]) throw new Error("Unsupported image type");
+        payload = bytesToBase64(new Uint8Array(await response.arrayBuffer()));
+      } catch (error) {
+        showToast(t("imageViewer.saveFailed", { error: error instanceof Error ? error.message : String(error) }), "error");
+        return;
+      }
+    }
     const ext = IMAGE_MIME_EXTENSIONS[mime] ?? "";
     if (!ext || !payload || typeof app.PickExportFile !== "function" || typeof app.SaveExportFile !== "function") {
       showToast(t("imageViewer.saveFailed", { error: "" }), "error");
@@ -276,16 +339,26 @@ export function ImageViewer({ open, imageUrl, imageName, onClose, images, initia
           onComplete={handleAnnotateComplete}
         />
       ) : (
-        <div className="image-viewer__content">
+        <div className="image-viewer__content" ref={imageViewport} onDoubleClick={() => { setScale(1); setZoomOrigin("50% 50%"); }} onContextMenu={(event) => { event.preventDefault(); setImageMenu({ x: Math.max(8, Math.min(event.clientX, window.innerWidth - 184)), y: Math.max(8, Math.min(event.clientY, window.innerHeight - 96)) }); }}>
           <img
             className="image-viewer__image"
             src={current.url}
             alt={current.name || ""}
             draggable={false}
+            style={{ transform: `scale(${scale})`, transformOrigin: zoomOrigin }}
           />
           {current.name && <div className="image-viewer__name">{current.name}</div>}
         </div>
       )}
+      {!annotating && <div className="image-viewer__zoom" aria-label={t("imageViewer.zoom")}>
+        <button type="button" onClick={() => setScale((value) => Math.max(0.5, value - 0.1))} aria-label={t("imageViewer.zoomOut")}>−</button>
+        <span>{Math.round(scale * 100)}%</span>
+        <button type="button" onClick={() => setScale((value) => Math.min(3, value + 0.1))} aria-label={t("imageViewer.zoomIn")}>+</button>
+      </div>}
+      {imageMenu && <div className="image-viewer__context-menu" style={{ left: imageMenu.x, top: imageMenu.y }} role="menu">
+        <button type="button" role="menuitem" onClick={() => void copyCurrentImage()}>{t("imageViewer.copyImage")}</button>
+        <button type="button" role="menuitem" onClick={() => { setImageMenu(null); void handleSaveToLocal(); }}>{t("imageViewer.saveToLocal")}</button>
+      </div>}
     </div>
   );
 
