@@ -294,7 +294,7 @@ var pendingStateManifest = []pendingStateEntry{
 	{"desktop\\internal\\desktop\\remote\\tab.go", "TabRuntimeState.PendingPrompt", dispPersistedElsewhere, "投影（tl2012 自 remote_projects.go 迁入重钉）"},
 	{"desktop\\internal\\desktop\\remote\\snapshot.go", "TabStatusPayload.PendingPrompt", dispPersistedElsewhere, "投影（tl2070 波1 自 remote_tab_snapshot.go 迁入重钉）"},
 	{"desktop\\internal\\desktop\\remote\\snapshot.go", "RemoteTabSnapshot.PendingEvents", dispPersistedElsewhere, "快照投影（tl2070 波1 自 remote_tab_snapshot.go 迁入重钉）"},
-	{"desktop\\binds_remote.go", "anon.DrainedApprovalIDs", dispPersistedElsewhere, "composer-profile JSON 响应解码投影（已消费审批 ID 列表），非内存待落盘态（tl2065 收拢随卷改键：remote_tab.go→binds_remote.go）"},
+	{"desktop\\binds_remote_tab_commands.go", "anon.DrainedApprovalIDs", dispPersistedElsewhere, "composer-profile JSON 响应解码投影（已消费审批 ID 列表），非内存待落盘态（tl2012 E 批拆分改键：binds_remote.go→binds_remote_tab_commands.go；前史 tl2065 remote_tab.go→binds_remote.go）"},
 	{"desktop\\restart_update.go", "restartWindowReport.unstaged", dispPersistedElsewhere, "报告字段"},
 	{"desktop\\internal\\desktop\\session\\session_catalog_types.go", "ProjectTopicPage.PendingDirectories", dispPersistedElsewhere, "投影（包143 ①catalog C1a 随迁）"},
 	{"desktop\\internal\\desktop\\session\\session_catalog_types.go", "SessionCatalogStatus.RepairPending", dispPersistedElsewhere, "投影（包143 ①catalog C1a 随迁）"},
