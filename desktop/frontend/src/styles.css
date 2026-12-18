@@ -8463,6 +8463,12 @@ body > .mermaid-diagram--fullscreen {
   max-width: 90vw;
   max-height: 90vh;
 }
+.image-viewer__zoom { position: absolute; bottom: 16px; left: 50%; z-index: var(--z-local-raised); display: flex; align-items: center; gap: 8px; transform: translateX(-50%); padding: 5px 8px; border: 1px solid var(--border-soft); border-radius: var(--radius-md); background: var(--bg-elev); color: var(--fg); font-size: var(--text-sm); }
+.image-viewer__zoom button { min-width: 28px; min-height: 28px; border: 0; border-radius: var(--radius-sm); background: transparent; color: inherit; cursor: pointer; }
+.image-viewer__zoom button:hover { background: var(--bg-soft); }
+.image-viewer__context-menu { position: fixed; z-index: var(--z-floating-menu); min-width: 160px; padding: 5px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elev); box-shadow: 0 4px 18px color-mix(in srgb, var(--shadow-color) 20%, transparent); }
+.image-viewer__context-menu button { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--fg); text-align: left; font-size: var(--text-md); cursor: pointer; }
+.image-viewer__context-menu button:hover { background: var(--bg-soft); }
 .image-viewer__image {
   max-width: 90vw;
   max-height: 80vh;
@@ -8470,6 +8476,15 @@ body > .mermaid-diagram--fullscreen {
   border-radius: var(--radius-sm);
   box-shadow: 0 4px 24px color-mix(in srgb, var(--shadow-color) 18%, transparent);
 }
+.tool__viewed-images { display: grid; gap: 6px; margin: 8px 0; }
+.tool__viewed-images-title { color: var(--fg-dim); font-size: var(--text-sm); }
+.tool__viewed-image-grid { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+.tool__viewed-image-more { align-self: center; min-width: 42px; min-height: 42px; border: 1px solid var(--border-soft); border-radius: var(--radius-sm); background: var(--bg-soft); color: var(--fg-dim); cursor: pointer; }
+.tool__viewed-image-details { margin-top: 4px; color: var(--fg-dim); font-size: var(--text-sm); }
+.tool__viewed-image-details > summary { cursor: pointer; }
+.tool__viewed-image-button { display: block; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
+.tool__viewed-image img { display: block; max-width: min(420px, 100%); max-height: 220px; object-fit: contain; border: 1px solid var(--border-soft); border-radius: var(--radius-sm); }
+.tool__viewed-image-failed { display: flex; align-items: center; gap: 8px; width: min(420px, 100%); min-height: 72px; padding: 8px; box-sizing: border-box; border: 1px dashed var(--border-soft); border-radius: var(--radius-sm); color: var(--fg-dim); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .image-viewer__name {
   color: var(--fg-dim);
   font-size: var(--text-md);

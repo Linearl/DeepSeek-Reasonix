@@ -1541,6 +1541,7 @@ function historyFingerprintMatchesMeta(history: { revision: number; revisionKnow
 export function isReadOnlyTool(name: string): boolean {
   switch (name) {
     case "read_file":
+    case "view_image":
     case "ls":
     case "grep":
     case "glob":

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Download, PenTool, X } from "lucide-react";
 import { app } from "../lib/bridge";
@@ -71,6 +71,10 @@ export function ImageViewer({ open, imageUrl, imageName, onClose, images, initia
   // is either cancel (back to the preview, original untouched) or complete
   // (composite PNG handed to the composer channel, viewer closes).
   const [annotating, setAnnotating] = useState(false);
+  const [scale, setScale] = useState(1);
+  const [zoomOrigin, setZoomOrigin] = useState("50% 50%");
+  const [imageMenu, setImageMenu] = useState<{ x: number; y: number } | null>(null);
+  const imageViewport = useRef<HTMLDivElement>(null);
 
   const total = images?.length ?? 0;
   const multi = total > 1;
@@ -87,10 +91,37 @@ export function ImageViewer({ open, imageUrl, imageName, onClose, images, initia
   // Freshly opened viewers (and switched entries) always start in preview.
   useEffect(() => {
     if (!open) setAnnotating(false);
+    if (!open) setScale(1);
   }, [open]);
   useEffect(() => {
     setAnnotating(false);
+    setScale(1);
+    setImageMenu(null);
   }, [imageUrl, safeIndex]);
+
+  useEffect(() => {
+    const viewport = imageViewport.current;
+    if (!open || !viewport) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const rect = viewport.getBoundingClientRect();
+      setZoomOrigin(`${Math.max(0, Math.min(100, ((event.clientX - rect.left) / Math.max(1, rect.width)) * 100))}% ${Math.max(0, Math.min(100, ((event.clientY - rect.top) / Math.max(1, rect.height)) * 100))}%`);
+      setScale((currentScale) => Math.max(0.5, Math.min(3, currentScale * Math.exp(-Math.max(-300, Math.min(300, event.deltaY)) * 0.002))));
+    };
+    viewport.addEventListener("wheel", onWheel, { passive: false });
+    return () => viewport.removeEventListener("wheel", onWheel);
+  }, [open, current.url]);
+
+  const copyCurrentImage = useCallback(async () => {
+    try {
+      const blob = await (await fetch(current.url)).blob();
+      if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") throw new Error("Clipboard image support unavailable");
+      await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
+      showToast(t("imageViewer.copySucceeded"), "info");
+    } catch (error) {
+      showToast(t("imageViewer.copyFailed", { error: error instanceof Error ? error.message : String(error) }), "error");
+    } finally { setImageMenu(null); }
+  }, [current.url, showToast, t]);
 
   const goPrev = useCallback(() => {
     setIndex((i) => Math.max(0, Math.min(i, total - 1) - 1));
@@ -276,16 +307,26 @@ export function ImageViewer({ open, imageUrl, imageName, onClose, images, initia
           onComplete={handleAnnotateComplete}
         />
       ) : (
-        <div className="image-viewer__content">
+        <div className="image-viewer__content" ref={imageViewport} onDoubleClick={() => { setScale(1); setZoomOrigin("50% 50%"); }} onContextMenu={(event) => { event.preventDefault(); setImageMenu({ x: event.clientX, y: event.clientY }); }}>
           <img
             className="image-viewer__image"
             src={current.url}
             alt={current.name || ""}
             draggable={false}
+            style={{ transform: `scale(${scale})`, transformOrigin: zoomOrigin }}
           />
           {current.name && <div className="image-viewer__name">{current.name}</div>}
         </div>
       )}
+      {!annotating && <div className="image-viewer__zoom" aria-label={t("imageViewer.zoom")}>
+        <button type="button" onClick={() => setScale((value) => Math.max(0.5, value - 0.1))} aria-label={t("imageViewer.zoomOut")}>−</button>
+        <span>{Math.round(scale * 100)}%</span>
+        <button type="button" onClick={() => setScale((value) => Math.min(3, value + 0.1))} aria-label={t("imageViewer.zoomIn")}>+</button>
+      </div>}
+      {imageMenu && <div className="image-viewer__context-menu" style={{ left: imageMenu.x, top: imageMenu.y }} role="menu">
+        <button type="button" role="menuitem" onClick={() => void copyCurrentImage()}>{t("imageViewer.copyImage")}</button>
+        <button type="button" role="menuitem" onClick={() => { setImageMenu(null); void handleSaveToLocal(); }}>{t("imageViewer.saveToLocal")}</button>
+      </div>}
     </div>
   );
 

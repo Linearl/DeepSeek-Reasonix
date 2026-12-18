@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { useT } from "../lib/i18n";
 import { useCollapseAnimation } from "../lib/useCollapseAnimation";
@@ -6,6 +6,8 @@ import type { Item } from "../lib/useController";
 import { ToolCard } from "./ToolCard";
 import { useTranscriptUserResizeIntent } from "./TranscriptLayoutIntentContext";
 import { useWorkProcessPresentation } from "../lib/sessionExperience";
+import { resolveViewedImagePath } from "../lib/viewedImage";
+import { ViewedImage } from "./ViewedImage";
 
 type ToolItem = Extract<Item, { kind: "tool" }>;
 
@@ -54,9 +56,36 @@ export const ReadOnlyBatch = memo(function ReadOnlyBatch({ items, subcalls, tabI
         <span className="readonly-batch__label">{label}</span>
       </button>
       <div ref={bodyRef} className="readonly-batch__body">
-        {items.map((it) => (
-          <ToolCard key={it.id} item={it} subcalls={subcalls.get(it.id)} tabId={tabId} />
-        ))}
+        {(() => {
+          const content: ReactNode[] = [];
+          for (let index = 0; index < items.length;) {
+            const item = items[index];
+            const path = item.status === "done" ? resolveViewedImagePath(item.name, item.args) : "";
+            if (path) {
+              const paths = [path];
+              let end = index + 1;
+              while (end < items.length && items[end].status === "done") {
+                const nextPath = resolveViewedImagePath(items[end].name, items[end].args);
+                if (!nextPath) break;
+                paths.push(nextPath);
+                end++;
+              }
+              content.push(<section className="tool__viewed-images" key={`viewed-${item.id}`}>
+                <div className="tool__viewed-images-title">{t("tool.viewedImages", { n: paths.length })}</div>
+                <ViewedImage paths={paths} tabId={tabId} />
+                <details className="tool__viewed-image-details">
+                  <summary>{t("tool.viewedImageDetails")}</summary>
+                  {items.slice(index, end).map((imageTool) => <ToolCard key={imageTool.id} item={imageTool} subcalls={subcalls.get(imageTool.id)} tabId={tabId} hideViewedImage />)}
+                </details>
+              </section>);
+              index = end;
+              continue;
+            }
+            content.push(<ToolCard key={item.id} item={item} subcalls={subcalls.get(item.id)} tabId={tabId} />);
+            index++;
+          }
+          return content;
+        })()}
       </div>
     </div>
   );
