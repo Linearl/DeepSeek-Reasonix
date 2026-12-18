@@ -54,6 +54,8 @@ function ok(value: unknown, label: string) {
 const { createElement } = await import("react");
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
+const { preloadLocale } = await import("../lib/i18n");
+await preloadLocale("en");
 const { ToastProvider } = await import("../lib/toast");
 const { RichMarkdownLink } = await import("../components/githubLink");
 

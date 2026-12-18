@@ -7,6 +7,8 @@ const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></
 Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, MutationObserver: dom.window.MutationObserver, CSS: { escape: (value: string) => value.replaceAll('"', '\\"') } });
 Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true });
 Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", { value: true, configurable: true });
+const openedUrls: string[] = [];
+(dom.window as unknown as { runtime: { BrowserOpenURL: (url: string) => void } }).runtime = { BrowserOpenURL: (url) => openedUrls.push(url) };
 let calls = 0;
 let responseStatus = 200;
 let failure: "timeout" | "offline" | null = null;
@@ -29,6 +31,11 @@ assert.equal(calls, 1, "preview requests the public GitHub API once");
 assert.equal(requestOptions[0]?.credentials, "omit", "the API request sends no credentials");
 assert.equal(requestOptions[0]?.referrerPolicy, "no-referrer", "the API request sends no referrer");
 assert.equal(document.querySelector(".github-repo-preview header a")?.getAttribute("href"), initialHref, "the card opens the original URL including query and fragment");
+const openButton = document.querySelector<HTMLAnchorElement>(".github-repo-preview header a")!;
+await act(async () => { openButton.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true })); });
+assert.deepEqual(openedUrls, [initialHref], "the open action calls BrowserOpenURL with the original URL");
+await act(async () => { openButton.dispatchEvent(new dom.window.MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 })); });
+assert.deepEqual(openedUrls, [initialHref, initialHref], "middle click also opens the original URL through BrowserOpenURL");
 const card = document.querySelector("[role='dialog']")!;
 await act(async () => { card.dispatchEvent(new dom.window.MouseEvent("mouseover", { bubbles: true })); anchor.dispatchEvent(new dom.window.MouseEvent("mouseleave")); await new Promise((resolve) => setTimeout(resolve, 190)); });
 assert.ok(document.querySelector("[role='dialog']"), "moving into the card keeps it open across the anchor gap");
@@ -67,6 +74,13 @@ await act(async () => { root.render(createElement(RichMarkdownLink, { href: quic
 const quickAnchor = [...document.querySelectorAll("a")].find((link) => link.href === quickHref)!;
 await act(async () => { quickAnchor.dispatchEvent(new dom.window.MouseEvent("mouseenter")); await new Promise((resolve) => setTimeout(resolve, 60)); quickAnchor.dispatchEvent(new dom.window.MouseEvent("mouseleave")); await new Promise((resolve) => setTimeout(resolve, 430)); });
 assert.equal(calls, beforeQuickHover, "brief pointer passes do not trigger API requests");
+const beforeCancelledHover = calls;
+const cancelledHref = "https://github.com/owner/cancelled-hover";
+await act(async () => { root.render(createElement(RichMarkdownLink, { href: cancelledHref, children: cancelledHref })); });
+const cancelledAnchor = [...document.querySelectorAll("a")].find((link) => link.href === cancelledHref)!;
+await act(async () => { cancelledAnchor.dispatchEvent(new dom.window.MouseEvent("mouseenter")); });
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, 70)); window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape" })); await new Promise((resolve) => setTimeout(resolve, 430)); });
+assert.equal(calls, beforeCancelledHover, "Escape cancels the active hover delay before any API request");
 // A response arriving after pointer exit cannot resurrect a dismissed card.
 let resolveDeferred!: (response: Response) => void;
 pendingResponse = new Promise<Response>((resolve) => { resolveDeferred = resolve; });
@@ -78,6 +92,17 @@ resolveDeferred(new Response(JSON.stringify({ full_name: "owner/delayed-response
 pendingResponse = null;
 await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
 assert.equal(document.querySelector("[role='dialog']"), null, "a late API response cannot reopen the card after pointer exit");
+let resolveScroll!: (response: Response) => void;
+pendingResponse = new Promise<Response>((resolve) => { resolveScroll = resolve; });
+const scrolledHref = "https://github.com/owner/scrolled-response";
+await act(async () => { root.render(createElement(RichMarkdownLink, { href: scrolledHref, children: scrolledHref })); });
+const scrolledAnchor = [...document.querySelectorAll("a")].find((link) => link.href === scrolledHref)!;
+await act(async () => { scrolledAnchor.dispatchEvent(new dom.window.MouseEvent("mouseenter")); });
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, 420)); window.dispatchEvent(new dom.window.Event("scroll")); });
+resolveScroll(new Response(JSON.stringify({ full_name: "owner/scrolled-response", stargazers_count: 1, forks_count: 1 }), { status: 200 }));
+pendingResponse = null;
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
+assert.equal(document.querySelector("[role='dialog']"), null, "scroll cancels an active request response");
 // In-flight requests for simultaneous duplicate links share one Promise.
 const beforeConcurrent = calls;
 await act(async () => { root.render(createElement("div", null,
