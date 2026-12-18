@@ -11,10 +11,15 @@ import (
 )
 
 // A launcher (cmd.exe) that spawns a long-lived grandchild (ping) which inherits
-// the stdout pipe: killing only the direct child leaves the grandchild holding
-// the pipe, so cmd.Wait blocks until the grandchild exits. KillTree must take
-// the whole tree down so Wait returns promptly.
-func TestKillTreeUnblocksWaitOnSurvivingGrandchild(t *testing.T) {
+// the stdout pipe. os/exec's cmd.Wait waits only for the direct child to exit:
+// with StdoutPipe the internal stdout is an *os.File, so Wait starts no copy
+// loop and returns as soon as cmd.exe exits — a surviving grandchild holding
+// the pipe's write handle does not block Wait. What it does do is linger as an
+// orphan and keep any reader of the pipe from reaching EOF (the blocking form
+// is a Cmd whose Stdout is not an *os.File: there Wait's internal copy loop
+// waits for EOF). So whether KillTree reaped the tree must be proven against
+// the grandchild's process directly, not inferred from Wait returning.
+func TestKillTreeReapsGrandchildHoldingPipe(t *testing.T) {
 	cmd := exec.Command("cmd", "/c", "ping", "-n", "30", "127.0.0.1")
 	HideWindow(cmd)
 	stdout, err := cmd.StdoutPipe()
