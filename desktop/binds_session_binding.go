@@ -4,12 +4,6 @@ package main
 // agent trash 委托、tab 替换授权、写权威修复、绑定快照、notice、频道附件、feedback 回填、todo dismissal。
 // 方法体逐字节搬运零变更。
 
-// binds_session.go — tl2065 binds 收拢卷2（session 域）。
-// 28 根文件 153 方法物理收拢：字节级 cut&paste，零行为变更（session_shims.go 垫片件随件跳过）。
-// 守卫核对：tl1208 豁免表 (文件,函数) 双键与本卷零交集；根 *.go glob 扫描面自动含新卷文件。
-// 登记见 docs/reasonix/handoff/包143-交付-tl2065-20261207.md
-// 来源 28 文件 / 153 方法，字节级搬运（cut&paste）。
-
 import (
 	"context"
 	"fmt"

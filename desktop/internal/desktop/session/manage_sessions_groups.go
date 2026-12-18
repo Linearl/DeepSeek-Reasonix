@@ -4,34 +4,6 @@ package session
 // Create/Rename/Delete/Reorder group、project group 五操作、roster/depth/views 投影、ManageSessionsList、RollbackManageOperation、equalProjectGroups。
 // 逐字节搬运零变更；分层归属=域服务。
 
-// 迁移自根 manage_sessions.go（包143 manage 簇二刷 M2：任务 892A manage_sessions 工具族
-// 实现迁包；分层归属=域服务，禁 import 壳与前端类型）。宿主面经 ManageSessionsHost 端口
-// 注入（根侧 manage_hooks_wiring.go 适配器，壳调用时逐次传入）：分组 roster 读写、
-// projects 文件、写变更信号、collab/topic 跨域操作，以及仍留根的
-// project_tree_organization 分组纯函数族（该域迁包后端口对应方法退役改直连）。
-// 本文件无显式取锁（manageSessionsOpMu 只串行化域内操作日志追加）：宿主写口的锁纪律
-// 留在宿主实现内（GetProjectGroups/SaveSessionGroups*/UpdateProjectsFile），锁获取点未
-// 随迁（评估报告 §6-2 铁律）。注释随符号走，原文零改动。
-
-// 任务 892A：manage_sessions 工具族的宿主半。单工具多 action（而非一堆小工具），
-// 覆盖会话与分组的整理操作：
-//
-//	list / rename_session / move_session / reorder_session /
-//	group_create / group_rename / group_delete（以上两套分组通用，kind 区分）/
-//	rollback / op_log
-//
-// 设计约束（任务书）：
-//   - 每个写 action ①写数据源（经 updateProjectsFile/SaveSessionGroupsVersioned，
-//     sidecar 走 host API 链路，不直改文件）②发出 reason="metadata" 的
-//     project-tree-changed-v2 事件——侧栏刷新只认它（20261009 清理战役实证）；
-//   - 分级安全：轻操作（单实体 rename/reorder/create/move）自动执行；
-//     删除（含批量影响面）强制提案制——先 dry-run 返回计划，confirm=true 才落地；
-//   - 每次写留操作日志（JSONL，含 before/after 快照），rollback 可据此回退。
-//
-// 层级语义（892 拍板）：分组任意嵌套（ parentId ），默认删除 = 子组升顶
-// （promote 到被删组的父层），cascade=true 才连子树一起删；会话只被摘组，
-// 永不随组删除。
-
 import (
 	"encoding/json"
 	"fmt"

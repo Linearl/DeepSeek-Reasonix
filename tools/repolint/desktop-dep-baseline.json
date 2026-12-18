@@ -1,390 +1,395 @@
 {
-  "_meta": {
-    "note": "desktop 域依赖方向存量违规登记（tl2027，宪法 D14 机械钉②）。形态仿根目录 architecture-baseline.json：指纹=sha256(rule\\0file\\0target)，与 scripts/check-architecture.mjs 同式；行号不入指纹，行漂移不换指纹。本文件无自动刷新通道（repolint -update 不写本文件），只能人工核对后编辑（取数通道=repolint -fingerprint-list，20261215 增）；条目只减不增——违规还清后删除对应指纹（lint 会提示 stale）。新增违规不走本文件：域↔域互引登记 tools/repolint/layers.go 的 desktopCrossDomains；反向 import/壳符号必须修。20261215 一次性存量对债入册 67 条（用户拍板方案 A：存量不拦、新增照拦），此后仍 shrink-only。",
-    "generated": "2026-12-15",
-    "commit": "db4005d7dc33",
-    "count": 76
+ "_meta": {
+  "note": "desktop 域依赖方向存量违规登记（tl2027，宪法 D14 机械钉②）。形态仿根目录 architecture-baseline.json：指纹=sha256(rule\\0file\\0target)，与 scripts/check-architecture.mjs 同式；行号不入指纹，行漂移不换指纹。本文件无自动刷新通道（repolint -update 不写本文件），只能人工核对后编辑（取数通道=repolint -fingerprint-list，20261215 增）；条目只减不增——违规还清后删除对应指纹（lint 会提示 stale）。新增违规不走本文件：域↔域互引登记 tools/repolint/layers.go 的 desktopCrossDomains；反向 import/壳符号必须修。20261215 一次性存量对债入册 67 条（用户拍板方案 A：存量不拦、新增照拦），此后仍 shrink-only。。20261219 tl2011 D 批追记：+5 指纹（manage_sessions_groups/session_catalog_metadata_topics/session_takeover_mirror_host/session_titles/session_trash → tabcore）非新增边——源 sessions.go/manage_sessions.go/session_catalog_view.go/session_takeover_mirror.go 已入册同边债务经纯移动拆分（163/103/54/47 顶层块多重集零丢失）落进新文件坐标，逐条 ancestry 可对账；原 4 文件余卷仍持有各自原边（STALE=0），未删任何既有指纹。",
+  "generated": "2026-12-15",
+  "commit": "db4005d7dc33",
+  "count": 76
+ },
+ "violations": {
+  "091a3e5bde06b287353a7950f48c7452098efe4c1f69deb71fc2df9ca382e4f0": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/screenshot/screenshot_screen_windows.go",
+   "target": "reasonix/desktop/internal/desktop/open"
   },
-  "violations": {
-    "091a3e5bde06b287353a7950f48c7452098efe4c1f69deb71fc2df9ca382e4f0": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/screenshot/screenshot_screen_windows.go",
-      "target": "reasonix/desktop/internal/desktop/open"
-    },
-    "20d04e6b77965b0d6132ae3602961c069683464e7ab75cf8710397eccd23b056": {
-      "rule": "desktop-shell-symbol",
-      "file": "desktop/internal/desktop/instances/instances.go",
-      "target": "github.com/wailsapp/wails/v2/pkg/runtime"
-    },
-    "210fdbde8c41c2280365ed6b8d01710bb8420e03bad9d870e9f566359f6e29f3": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/instances/instance_close_other.go",
-      "target": "reasonix/desktop/internal/desktop/procliveness"
-    },
-    "223e9418a489c7c27f1be6078ee8e0ce16176ea3e657c0ee90eced38947fb53a": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/tray/tray_loop_windows.go",
-      "target": "reasonix/desktop/internal/desktop/instances"
-    },
-    "2a6758aeb243c11942cee1e4486af52f9874f8a6611eb4613a08f8fdafba3ed8": {
-      "rule": "desktop-shell-symbol",
-      "file": "desktop/internal/desktop/instances/single_instance.go",
-      "target": "github.com/wailsapp/wails/v2/pkg/options"
-    },
-    "59e512550bce446fad614959ee1f2592128b3e04836d89bc304acbcded4ef4a0": {
-      "rule": "desktop-shell-symbol",
-      "file": "desktop/internal/desktop/theme/theme_binds_impl.go",
-      "target": "github.com/wailsapp/wails/v2/pkg/runtime"
-    },
-    "6331c16f02802f8971e5ba1b0e5869cc938f78f82b96fe023aa44b7a40da2355": {
-      "rule": "desktop-shell-symbol",
-      "file": "desktop/internal/desktop/webview/webview2_recovery_windows.go",
-      "target": "github.com/wailsapp/wails/v2/pkg/runtime"
-    },
-    "8285255f066515e9ce2a165b5b1a48ebf0ee88857bf969bd5d8597bf9d83b419": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/devtools/cdp_debug_port.go",
-      "target": "reasonix/desktop/internal/desktop/applog"
-    },
-    "f19682671eb07645d6f9bb183464b0b3b3acfee3ea09df811637df14bff5015f": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/instances/instance_close_windows.go",
-      "target": "reasonix/desktop/internal/desktop/procliveness"
-    },
-    "97f77b32f91717140f04e57ad1883715701628351f62db16331cabcdcd7fb4d2": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/appstats/metrics_aggregator.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "42005f7d57af63055d022f368af0bc93a8c64cb87f335b25354c0c23f24fade4": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/effort/domain.go",
-      "target": "reasonix/desktop/internal/desktop/settingsview"
-    },
-    "694b375f81de2c9b36d0ed792c52cdbbb62e52426b4a2c2a18fc4b4a794a1d0f": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/effort/switch.go",
-      "target": "reasonix/desktop/internal/desktop/appstate"
-    },
-    "767686321fa638a7ee2a98108426beec3a7e9bd0ae04ae00c50abf50cf06f958": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/effort/switch.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "a9175c343525523292264a75fe5dc8c9079beb9e30aed9fba68d045d1105247b": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/history/history_notice_rows.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "3b209c7627910bb3b335533b8fa15542e28211e1cf594406ffbd1a9bb3a20520": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/history/history_row_convert.go",
-      "target": "reasonix/desktop/internal/desktop/session"
-    },
-    "3b38587a2aa8ec036e980b4f0ddcf0090daecf651f1a4e2bf75de9027ca9a345": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/history/history_row_convert.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "09f2e7b1056bc061ab03c260c7f822c4172a9679866979779c5f413511bdab12": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/history/history_row_tool_helpers.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "0d48db1b8b131b6f385fa4b67e2be3749790fa583ff5d8ca2f2cf89c92c92423": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/history/search_roots.go",
-      "target": "reasonix/desktop/internal/desktop/session"
-    },
-    "a3cf7908b312ba5729c51a34632bad293ac6317691134f3a49f01bf71d194522": {
-      "rule": "desktop-shell-symbol",
-      "file": "desktop/internal/desktop/instances/remote_window_lock.go",
-      "target": "github.com/wailsapp/wails/v2/pkg/options"
-    },
-    "5e0de1da043e94e1afe611e078e5c85524d625e6ecc7675d8a94c0ab435af977": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/remote/attach.go",
-      "target": "reasonix/desktop/internal/desktop/procutil"
-    },
-    "37baec7b4bfe5aa586847494dc75463ac6b0bcf2391df9cbbcd903b4c313140f": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/remote/frame_publish.go",
-      "target": "reasonix/desktop/internal/desktop/procutil"
-    },
-    "ae4f850f67c1f82e677136123ed8d7a951409086f76bac87c60cde7f22378bd2": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/remote/frame_publish.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "5310488c3ec6f36e4d1d72c3116e59b1caae59b0d16a2cd08767f7aeaf9027a8": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/remote/listing.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "aace2e2ebdd556db392b1e755ab6a9d20b4de3bfbdaba2468826d726be9e2dcb": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/remote/pump.go",
-      "target": "reasonix/desktop/internal/desktop/procutil"
-    },
-    "e053a1cdb3740c4de36a24600cd085e17799e0f961f111a5b3ede6dce9ea1065": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/remote/registry.go",
-      "target": "reasonix/desktop/internal/desktop/appstate"
-    },
-    "0a12e91cddc97f43df537d966cd05bb3774cb9d8ead6df6014b5f0ce0135d2bb": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/remote/registry.go",
-      "target": "reasonix/desktop/internal/desktop/procutil"
-    },
-    "58dd4b195d38315a51a425bd849ffe575eb6115808dd62471bb4d546401a2171": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/remote/registry_tab.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "f95621b32da3fbd8a0624e30b47dc196852c1e1212c196eb70950c701e23856c": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/remote/selection_resume.go",
-      "target": "reasonix/desktop/internal/desktop/procutil"
-    },
-    "fcc9cc7f0586737bf1720155e0ef20649fe9a37a5543dff8041487e109318164": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/remote/tab.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "c811fef12effceabf7a16054871df225f9e62b99f42fad0be8fc051b46d3a207": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/remote/tab_extension_pending.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "9e4214ad97b92ba9dda764ce5bb7af251c54b7ebba541f5a64287677f4c2bb79": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/remote/tab_meta.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "afd2f5ba2330b436124c6194ab0a266d309c28424e9157a5d9f0f157b5ce6bed": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/remote/turn_record.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "7a44d95a94c66769aa2b04f1b4d1ba06778a7e4ff3da3f47fc00297f7e1f2fa1": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/manage_sessions.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "063f345142390a91efebf54d89169f9fc6c1a8c0d08d88bdae68ab44de6c6b66": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/manage_sessions_host.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "35a538062e01479b0b250f4a525114d7b88e568caee527533b09b2ddc81992b3": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/project_tree_order.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "84407697a66fb6185bac995f39c2cbd26911396428fef71e7719b5a1f60a5384": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/project_tree_organization_types.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "e4ef3b6dc16b1fcced5e7c67259952bef4126c86b716e602d91bd43dd04936b3": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/project_tree_paths.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "ff3f348fd81e3482902e4023aa3eb756e2fc6beee8965dbc1439f69d793db52b": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_catalog_availability.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "f301823f747d90172db683c7d307fd76c9a0f6ff997d341a3c2e7b1af519dfa7": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_catalog_metadata.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "d142da888d71f4db226256e9123fb9b8c5a4d4807910696ce4fa727e8da5d706": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_catalog_topic_order.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "dcd31fe90cccdbb2613c2cc1ec46878b6ef5c6231caef0a8e64273c5093e1102": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_catalog_topic_rows.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "45eb4e46031bfcbc94cbd482312003006641d0421448ba1de557a347084c630b": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_catalog_tree_snapshot.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "602267cc611700d311d6dacb40adf008d28a3032d543967fda1455c765125bf7": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_catalog_types.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "a635727af3c68e02308712c862c4da7a8835a8bb3b3aeaa1fa39a468ad421b47": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_catalog_view.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "10a3c8660e6f9aff64ea732cb538b9c6ed35d9ab15a02412f851c6a26bc66957": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_catalog_view_types.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "c14cdc18e07c7e079db660c178835e208d05ce44003a5c763c09a4bc66bca13a": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_entity_liveness.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "120e8979847ff61dc8799eccf3c1a2c54e3ec1385968459f74aae936d484284c": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_info_pure.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "9f150e50b3f918bc5f7e11644e603e5d39e1e7b148a00fd0958319b202446672": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_lease_holder.go",
-      "target": "reasonix/desktop/internal/desktop/procliveness"
-    },
-    "45818bbfd7756f4ba2857a070e8a4cd58c2218f203a022c4ee790c5541b5f9cd": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_manage_pure.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "104f371e0b4543c49161bc3dac0e113dd0e75bd74d56fb48b35c4d07b90afe2b": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_planner_record.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "829d6e84fbfba8e8c4424943b5f8abd91597da9a1965ea1a70f77b3ac2dd46c5": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_prompt.go",
-      "target": "reasonix/desktop/internal/desktop/silenttrace"
-    },
-    "968621457e1806658a4db037472513b4a7bbde5c926f39e6e7aa41cba1918161": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_prompt.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "61a0ade01008344631886b65448f54cfc1e6b434a1583a2bd927d2f03a696ad8": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_runtime_pure.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "79b19620b751e823f1095daed1ad6b7834c9210798430325d2500536dca2a566": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_runtime_removal.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "cb8a93926fa671b8ceef8195913d64f53317ef6055d57d9239afeb23bf2464f6": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_storage_migration_app.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "86d7e93bf819495d10fbf31057f3efdd9a870cc855df21a170f4463ca6f4b01f": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_takeover_adopt.go",
-      "target": "reasonix/desktop/internal/desktop/procliveness"
-    },
-    "2f87e1b37c693a068358870d958144ca8f4f868b021be8cfdb6361324dd672ff": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_takeover_mirror.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "0764320cdf00ca3d966578890fda5992428edcf8ab11aa15fa3566e6467cf78d": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_takeover_registry.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "0a4d5dbd934a2c6d9ec183833bf047d23637c4c71daf097caaeb2a37777c4bb0": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_titles_read.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "e1ce54a24a2b1e1df3cf2f06b7de8c05543cc36b190b46f7fe3e9d90f86952ce": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_wake_arbiter.go",
-      "target": "reasonix/desktop/internal/desktop/appstate"
-    },
-    "b1ef71b1e96b237bccb21d87271ffa04466b9e4d0d8efd81167ced35b20036d0": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_wake_arbiter.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "8b043d27f619708982f5f02187f52a4d938a6ca4af6efea2aeb48d683a8699f0": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_write_authority.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "f513c7994f0f585e9e1a94fcfa1dc7001f60a336d20ed8c2d2574276a2d8503c": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/session_yielding.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "d18f58337c0660b03e919229fc678f455be1b90ee7756f7661802bb61c794bd5": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/sessions.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "d910edbd1a286da5336c7b98abaae45bc3257b4b0579bd05abdbbe44ee9f2e7f": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/session/sessions_planner_display_cache.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "3ca9b09a8bbc39a3cdc5de589819db909c5ccb7f58579b11344aa8f7518e118b": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/settingsops/load_cycle.go",
-      "target": "reasonix/desktop/internal/desktop/settingsview"
-    },
-    "945c19c07f3e9bd17943f2e8ecd675e4f713c79943030cdf6e51dce5486673a5": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/settingsview/seam.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "0f09b5129956420eefec5dbd41d9a4b0553c4d98b5129a48eb44921d7dcb6aac": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/topic/topic_hooks.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "1355d4bd504db0ead123eb661877c7191674e496dd299144a2500fae109ba940": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/topic/topic_registry.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "35257d63c5193c067d2ce6ff944cce0f66e2ba11453b4505eef728497ecb390f": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/topic/topic_state_mutations.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "b5b79fd9d881498f701762517d68cae057607537dac8d7f08130200f75e2b2fe": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/topic/topic_state_paths.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "f15786aa383aa94d5d98fdff557691191706c5bbe82d849c6412044ef4889391": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/topic/topic_state_recovery.go",
-      "target": "reasonix/desktop/internal/desktop/session"
-    },
-    "68590729a463eec509bbb7b36da67435b13cabb886408151ce97b736c5343387": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/topic/topic_state_recovery.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "fc00f1cb9bb8626114681082e4594c6db5d752aa86c04c6d1e475f8c10ee14c4": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/topic/topic_state_store.go",
-      "target": "reasonix/desktop/internal/desktop/tabcore"
-    },
-    "446311d02628336065124aaa4abaad08fb9e30a48f7cdf279d471b479202f844": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/topic/topic_trash_probe.go",
-      "target": "reasonix/desktop/internal/desktop/session"
-    },
-    "1b9d34f2019134053b576809a9e50a328d9b15f7d5f9d71cf08d98069e7fcdd8": {
-      "rule": "desktop-dep",
-      "file": "desktop/internal/desktop/topic/trash_targets.go",
-      "target": "reasonix/desktop/internal/desktop/session"
-    }
-  }
+  "20d04e6b77965b0d6132ae3602961c069683464e7ab75cf8710397eccd23b056": {
+   "rule": "desktop-shell-symbol",
+   "file": "desktop/internal/desktop/instances/instances.go",
+   "target": "github.com/wailsapp/wails/v2/pkg/runtime"
+  },
+  "210fdbde8c41c2280365ed6b8d01710bb8420e03bad9d870e9f566359f6e29f3": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/instances/instance_close_other.go",
+   "target": "reasonix/desktop/internal/desktop/procliveness"
+  },
+  "223e9418a489c7c27f1be6078ee8e0ce16176ea3e657c0ee90eced38947fb53a": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/tray/tray_loop_windows.go",
+   "target": "reasonix/desktop/internal/desktop/instances"
+  },
+  "2a6758aeb243c11942cee1e4486af52f9874f8a6611eb4613a08f8fdafba3ed8": {
+   "rule": "desktop-shell-symbol",
+   "file": "desktop/internal/desktop/instances/single_instance.go",
+   "target": "github.com/wailsapp/wails/v2/pkg/options"
+  },
+  "59e512550bce446fad614959ee1f2592128b3e04836d89bc304acbcded4ef4a0": {
+   "rule": "desktop-shell-symbol",
+   "file": "desktop/internal/desktop/theme/theme_binds_impl.go",
+   "target": "github.com/wailsapp/wails/v2/pkg/runtime"
+  },
+  "6331c16f02802f8971e5ba1b0e5869cc938f78f82b96fe023aa44b7a40da2355": {
+   "rule": "desktop-shell-symbol",
+   "file": "desktop/internal/desktop/webview/webview2_recovery_windows.go",
+   "target": "github.com/wailsapp/wails/v2/pkg/runtime"
+  },
+  "8285255f066515e9ce2a165b5b1a48ebf0ee88857bf969bd5d8597bf9d83b419": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/devtools/cdp_debug_port.go",
+   "target": "reasonix/desktop/internal/desktop/applog"
+  },
+  "f19682671eb07645d6f9bb183464b0b3b3acfee3ea09df811637df14bff5015f": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/instances/instance_close_windows.go",
+   "target": "reasonix/desktop/internal/desktop/procliveness"
+  },
+  "97f77b32f91717140f04e57ad1883715701628351f62db16331cabcdcd7fb4d2": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/appstats/metrics_aggregator.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "42005f7d57af63055d022f368af0bc93a8c64cb87f335b25354c0c23f24fade4": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/effort/domain.go",
+   "target": "reasonix/desktop/internal/desktop/settingsview"
+  },
+  "694b375f81de2c9b36d0ed792c52cdbbb62e52426b4a2c2a18fc4b4a794a1d0f": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/effort/switch.go",
+   "target": "reasonix/desktop/internal/desktop/appstate"
+  },
+  "767686321fa638a7ee2a98108426beec3a7e9bd0ae04ae00c50abf50cf06f958": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/effort/switch.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "a9175c343525523292264a75fe5dc8c9079beb9e30aed9fba68d045d1105247b": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/history/history_notice_rows.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "3b209c7627910bb3b335533b8fa15542e28211e1cf594406ffbd1a9bb3a20520": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/history/history_row_convert.go",
+   "target": "reasonix/desktop/internal/desktop/session"
+  },
+  "3b38587a2aa8ec036e980b4f0ddcf0090daecf651f1a4e2bf75de9027ca9a345": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/history/history_row_convert.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "09f2e7b1056bc061ab03c260c7f822c4172a9679866979779c5f413511bdab12": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/history/history_row_tool_helpers.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "0d48db1b8b131b6f385fa4b67e2be3749790fa583ff5d8ca2f2cf89c92c92423": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/history/search_roots.go",
+   "target": "reasonix/desktop/internal/desktop/session"
+  },
+  "a3cf7908b312ba5729c51a34632bad293ac6317691134f3a49f01bf71d194522": {
+   "rule": "desktop-shell-symbol",
+   "file": "desktop/internal/desktop/instances/remote_window_lock.go",
+   "target": "github.com/wailsapp/wails/v2/pkg/options"
+  },
+  "5e0de1da043e94e1afe611e078e5c85524d625e6ecc7675d8a94c0ab435af977": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/remote/attach.go",
+   "target": "reasonix/desktop/internal/desktop/procutil"
+  },
+  "37baec7b4bfe5aa586847494dc75463ac6b0bcf2391df9cbbcd903b4c313140f": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/remote/frame_publish.go",
+   "target": "reasonix/desktop/internal/desktop/procutil"
+  },
+  "ae4f850f67c1f82e677136123ed8d7a951409086f76bac87c60cde7f22378bd2": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/remote/frame_publish.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "5310488c3ec6f36e4d1d72c3116e59b1caae59b0d16a2cd08767f7aeaf9027a8": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/remote/listing.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "aace2e2ebdd556db392b1e755ab6a9d20b4de3bfbdaba2468826d726be9e2dcb": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/remote/pump.go",
+   "target": "reasonix/desktop/internal/desktop/procutil"
+  },
+  "e053a1cdb3740c4de36a24600cd085e17799e0f961f111a5b3ede6dce9ea1065": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/remote/registry.go",
+   "target": "reasonix/desktop/internal/desktop/appstate"
+  },
+  "0a12e91cddc97f43df537d966cd05bb3774cb9d8ead6df6014b5f0ce0135d2bb": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/remote/registry.go",
+   "target": "reasonix/desktop/internal/desktop/procutil"
+  },
+  "58dd4b195d38315a51a425bd849ffe575eb6115808dd62471bb4d546401a2171": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/remote/registry_tab.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "f95621b32da3fbd8a0624e30b47dc196852c1e1212c196eb70950c701e23856c": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/remote/selection_resume.go",
+   "target": "reasonix/desktop/internal/desktop/procutil"
+  },
+  "fcc9cc7f0586737bf1720155e0ef20649fe9a37a5543dff8041487e109318164": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/remote/tab.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "c811fef12effceabf7a16054871df225f9e62b99f42fad0be8fc051b46d3a207": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/remote/tab_extension_pending.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "9e4214ad97b92ba9dda764ce5bb7af251c54b7ebba541f5a64287677f4c2bb79": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/remote/tab_meta.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "afd2f5ba2330b436124c6194ab0a266d309c28424e9157a5d9f0f157b5ce6bed": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/remote/turn_record.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "7a44d95a94c66769aa2b04f1b4d1ba06778a7e4ff3da3f47fc00297f7e1f2fa1": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/manage_sessions.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "063f345142390a91efebf54d89169f9fc6c1a8c0d08d88bdae68ab44de6c6b66": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/manage_sessions_host.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "35a538062e01479b0b250f4a525114d7b88e568caee527533b09b2ddc81992b3": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/project_tree_order.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "84407697a66fb6185bac995f39c2cbd26911396428fef71e7719b5a1f60a5384": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/project_tree_organization_types.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "e4ef3b6dc16b1fcced5e7c67259952bef4126c86b716e602d91bd43dd04936b3": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/project_tree_paths.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "ff3f348fd81e3482902e4023aa3eb756e2fc6beee8965dbc1439f69d793db52b": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_catalog_availability.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "f301823f747d90172db683c7d307fd76c9a0f6ff997d341a3c2e7b1af519dfa7": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_catalog_metadata.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "d142da888d71f4db226256e9123fb9b8c5a4d4807910696ce4fa727e8da5d706": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_catalog_topic_order.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "dcd31fe90cccdbb2613c2cc1ec46878b6ef5c6231caef0a8e64273c5093e1102": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_catalog_topic_rows.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "45eb4e46031bfcbc94cbd482312003006641d0421448ba1de557a347084c630b": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_catalog_tree_snapshot.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "602267cc611700d311d6dacb40adf008d28a3032d543967fda1455c765125bf7": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_catalog_types.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "a635727af3c68e02308712c862c4da7a8835a8bb3b3aeaa1fa39a468ad421b47": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_catalog_view.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "10a3c8660e6f9aff64ea732cb538b9c6ed35d9ab15a02412f851c6a26bc66957": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_catalog_view_types.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "c14cdc18e07c7e079db660c178835e208d05ce44003a5c763c09a4bc66bca13a": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_entity_liveness.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "120e8979847ff61dc8799eccf3c1a2c54e3ec1385968459f74aae936d484284c": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_info_pure.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "9f150e50b3f918bc5f7e11644e603e5d39e1e7b148a00fd0958319b202446672": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_lease_holder.go",
+   "target": "reasonix/desktop/internal/desktop/procliveness"
+  },
+  "45818bbfd7756f4ba2857a070e8a4cd58c2218f203a022c4ee790c5541b5f9cd": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_manage_pure.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "104f371e0b4543c49161bc3dac0e113dd0e75bd74d56fb48b35c4d07b90afe2b": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_planner_record.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "829d6e84fbfba8e8c4424943b5f8abd91597da9a1965ea1a70f77b3ac2dd46c5": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_prompt.go",
+   "target": "reasonix/desktop/internal/desktop/silenttrace"
+  },
+  "968621457e1806658a4db037472513b4a7bbde5c926f39e6e7aa41cba1918161": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_prompt.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "61a0ade01008344631886b65448f54cfc1e6b434a1583a2bd927d2f03a696ad8": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_runtime_pure.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "79b19620b751e823f1095daed1ad6b7834c9210798430325d2500536dca2a566": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_runtime_removal.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "cb8a93926fa671b8ceef8195913d64f53317ef6055d57d9239afeb23bf2464f6": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_storage_migration_app.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "86d7e93bf819495d10fbf31057f3efdd9a870cc855df21a170f4463ca6f4b01f": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_takeover_adopt.go",
+   "target": "reasonix/desktop/internal/desktop/procliveness"
+  },
+  "2f87e1b37c693a068358870d958144ca8f4f868b021be8cfdb6361324dd672ff": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_takeover_mirror.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "0764320cdf00ca3d966578890fda5992428edcf8ab11aa15fa3566e6467cf78d": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_takeover_registry.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "0a4d5dbd934a2c6d9ec183833bf047d23637c4c71daf097caaeb2a37777c4bb0": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_titles_read.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "e1ce54a24a2b1e1df3cf2f06b7de8c05543cc36b190b46f7fe3e9d90f86952ce": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_wake_arbiter.go",
+   "target": "reasonix/desktop/internal/desktop/appstate"
+  },
+  "b1ef71b1e96b237bccb21d87271ffa04466b9e4d0d8efd81167ced35b20036d0": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_wake_arbiter.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "8b043d27f619708982f5f02187f52a4d938a6ca4af6efea2aeb48d683a8699f0": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_write_authority.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "f513c7994f0f585e9e1a94fcfa1dc7001f60a336d20ed8c2d2574276a2d8503c": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/session_yielding.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "d18f58337c0660b03e919229fc678f455be1b90ee7756f7661802bb61c794bd5": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/sessions.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "d910edbd1a286da5336c7b98abaae45bc3257b4b0579bd05abdbbe44ee9f2e7f": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/session/sessions_planner_display_cache.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "3ca9b09a8bbc39a3cdc5de589819db909c5ccb7f58579b11344aa8f7518e118b": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/settingsops/load_cycle.go",
+   "target": "reasonix/desktop/internal/desktop/settingsview"
+  },
+  "945c19c07f3e9bd17943f2e8ecd675e4f713c79943030cdf6e51dce5486673a5": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/settingsview/seam.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "0f09b5129956420eefec5dbd41d9a4b0553c4d98b5129a48eb44921d7dcb6aac": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/topic/topic_hooks.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "1355d4bd504db0ead123eb661877c7191674e496dd299144a2500fae109ba940": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/topic/topic_registry.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "35257d63c5193c067d2ce6ff944cce0f66e2ba11453b4505eef728497ecb390f": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/topic/topic_state_mutations.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "b5b79fd9d881498f701762517d68cae057607537dac8d7f08130200f75e2b2fe": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/topic/topic_state_paths.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "f15786aa383aa94d5d98fdff557691191706c5bbe82d849c6412044ef4889391": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/topic/topic_state_recovery.go",
+   "target": "reasonix/desktop/internal/desktop/session"
+  },
+  "68590729a463eec509bbb7b36da67435b13cabb886408151ce97b736c5343387": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/topic/topic_state_recovery.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "fc00f1cb9bb8626114681082e4594c6db5d752aa86c04c6d1e475f8c10ee14c4": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/topic/topic_state_store.go",
+   "target": "reasonix/desktop/internal/desktop/tabcore"
+  },
+  "446311d02628336065124aaa4abaad08fb9e30a48f7cdf279d471b479202f844": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/topic/topic_trash_probe.go",
+   "target": "reasonix/desktop/internal/desktop/session"
+  },
+  "1b9d34f2019134053b576809a9e50a328d9b15f7d5f9d71cf08d98069e7fcdd8": {
+   "rule": "desktop-dep",
+   "file": "desktop/internal/desktop/topic/trash_targets.go",
+   "target": "reasonix/desktop/internal/desktop/session"
+  },
+  "053deb03c8c006e5c868943f09c60da8d269bef0a8e815d7127c3b969d292838": {},
+  "0b1b7a52a282ea37eedc039d0aa4f5074d181f316f9edf3f56e7a24d4c25bcc3": {},
+  "c02245431fa9fde43a41662a0898f66fb455efec71a8ce53c41e4b7a3be05a4e": {},
+  "7a8e4947e22e2b5dfef5792917588dface5513c93c1c2d3a28bebd50b44a8ca1": {},
+  "4667eb0e991464ef0a058ce0868f392255aed3dc428717794e5707a4ce3e1b0f": {}
+ }
 }

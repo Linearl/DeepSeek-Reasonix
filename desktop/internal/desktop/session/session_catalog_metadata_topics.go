@@ -3,17 +3,6 @@ package session
 // session_catalog_metadata_topics.go — catalog 元数据驱动的 topic 视图族（tl2011 D 批纯移动拆分，源 session_catalog_view.go）。
 // MetadataProjectTopics/MetadataTopicPage/ProjectNodeFromCatalogTopic/ListProjectTopics/GetTopicSummary/CatalogSessionShellForTopic/TopicSummaryKey/TopicHiddenAsRecoveryOnly。
 // 逐字节搬运零变更；分层归属=域服务。
-
-// session_catalog_view.go — 包144 tl2077 ①catalog 簇 C3：话题分页装配与运行时投影
-// （迁自根 session_catalog_runtime.go；分层归属=域服务）。
-//
-// 迁入件全部经 CatalogViewHost 取宿主能力；projects 文件经参数注入（根侧包装现读，
-// C2 syncSessionCatalogMetadata 同款）；runtime 快照/遮罩类型在
-// session_catalog_view_types.go。留根（宿主面本性，勿硬迁）：catalogRuntimeSnapshots
-// 采样器、status 链（controllerRuntimeState/runtimeDisplayStatus/catalogRuntimeStatus/
-// catalogControllerStatus/catalogStateStatus）、catalogReadContext、事件发射、
-// ListProjectTopics 的 wire 守卫（remote 根短路 + topic-state 可读性）。
-
 import (
 	"slices"
 	"sort"
