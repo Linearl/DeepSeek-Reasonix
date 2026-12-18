@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
+	"reasonix/internal/contracts"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-
-	"reasonix/internal/gitcmd"
 )
 
 const gitStatusTimeout = 700 * time.Millisecond
@@ -75,7 +75,7 @@ func runGit(ctx context.Context, cwd string, args ...string) (string, error) {
 	// cwd goes through gitcmd's dir parameter, not cmd.Dir, so the gitcmd
 	// baseline can resolve the repository's own config relative to it (the
 	// filter-driver neutralization reads <cwd>/.git/config).
-	cmd := gitcmd.Command(ctx, cwd, args...)
+	cmd := contracts.GitCommand(ctx, cwd, args...)
 	out, err := cmd.Output()
 	if err != nil {
 		return "", err

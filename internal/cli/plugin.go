@@ -10,10 +10,10 @@ import (
 	"strings"
 
 	"reasonix/internal/config"
+	"reasonix/internal/contracts"
 	"reasonix/internal/hook"
 	"reasonix/internal/installsource"
 	"reasonix/internal/pluginpkg"
-	"reasonix/internal/secrets"
 )
 
 func pluginCommand(args []string) int {
@@ -178,7 +178,7 @@ func runInstallSourceJSON(body map[string]any) int {
 	}
 	// Install-source 输出可能携带 provider 配置面的 env 名/回显文本，打印前统一
 	// 脱敏（与 418 六处日志边界 RedactError 同一纪律；codeql[go/clear-text-logging]）。
-	fmt.Println(secrets.Redact(out))
+	fmt.Println(contracts.Redact(out))
 	var resp struct {
 		OK bool `json:"ok"`
 	}

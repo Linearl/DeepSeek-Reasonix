@@ -31,6 +31,7 @@ frontend  →  internal/contracts  →  基建实现包（store / netclient / pr
 | 批1 | proc（进程原语） | 直连边=0（tl2283/2284 拆包成果），批1 仅登记不建接口 |
 | 批2 | provider（含 openai）、fileutil（含 encoding）、shellrun | tl2290 收编；CLI 直连清零 |
 | 批2 | mcplaunch | tl2290 核实 CLI 生产与测试直连边=0，无需预造门面 |
+| 批3 | projectiondb / secrets / gitcmd / crashreport / filelock | tl2291 收编 CLI 的诊断、脱敏环境、Git 命令、崩溃报告及文件锁消费；薄委托保持实现包为唯一真相源 |
 
 ## 3. proc 现状登记（批1 核实结论）
 
@@ -50,10 +51,10 @@ frontend  →  internal/contracts  →  基建实现包（store / netclient / pr
 1. **contracts 禁止承载逻辑**——只允许别名、常量转发与一行委托；超过一行委托的实现说明该能力该留在实现包。
 2. **契约等值测试守护**：`contracts_test.go` 断言门面委托与实现包直调等值（签名/行为漂移即红）。
 3. **实现包零改动**：收编只改调用侧与 contracts；实现包（store/netclient/proc）不因收编改动签名或行为。
-4. **红线 enforce 归 tl2288**：cli 禁直连 store/proc/netclient 的检查器规则（directionRules）由 tl2288 登记；本件只收编不设卡。
+4. **红线 enforce 归 tl2288/tl2291**：`go-cli-no-adapters` 覆盖十二类受限基建并常开；基线清零，CLI 直连及其深导入不接受基线豁免。
 5. **新基建包入册**：新收编须同步更新第 2 节分批台账与归属说明，随件交付。
 
 ## 6. 与既有防线分工
 
 - `tools/repolint`（layers.go）：管 leaf 纯净（leaf 不得 import 他包）与前端/控制层粗分层；**不**管 frontend→基建直连。contracts 为普通包（非 leaf），不被 layers 规则约束。
-- `scripts/check-architecture.mjs`：管模块归属、依赖方向红线、internal 禁环。contracts→store/netclient 单向依赖无环；directionRules 红线（cli 禁直连基建）待 tl2288 注册。
+- `scripts/check-architecture.mjs`：管模块归属、依赖方向红线、internal 禁环。contracts→基建实现单向依赖无环；CLI 禁直连与 deep-import 红线常开。

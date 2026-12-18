@@ -64,7 +64,7 @@
       "managed": true,
       "owner": "前端传输层-TUI",
       "publicEntrypoints": ["internal/cli"],
-      "notes": "TUI 前端（tl2283/2284 拆后多文件形态，含未来拆出子包）；go-cli-no-adapters 红线禁直连基建 adapters，存量已登记 architecture-baseline.json，批1-3 契约面收编后逐条销指纹。tl2285 deep-import 试点：入口=internal/cli 包本身（tl2283/2284 为同包拆文件，chat/mcp/session/web/theme/skill 等文件簇共享单一 import 边界，注册表按路径匹配故以包为登记粒度，未来子包化后子包均受本入口约束）；外部生产消费方仅 cmd 装配根（实测 0 条绕入口深导入，2026-12-18 启用）。"
+      "notes": "TUI 前端（tl2283/2284 拆后多文件形态，含未来拆出子包）；go-cli-no-adapters 禁止直连受限基建，十二类均经 internal/contracts，基线已清零且规则常开。存量回流也会立即报错。deep-import 入口=internal/cli 包本身；外部生产消费方仅 cmd 装配根，其他消费者必须经入口包。"
     },
     {
       "id": "go/frontends",
@@ -81,7 +81,7 @@
       "roots": ["internal/store"],
       "managed": false,
       "owner": "基础设施-存储",
-      "notes": "会话持久化存储；go-cli-no-adapters 的 forbid 侧（tl2289 批1 收编）。"
+      "notes": "会话持久化存储；go-cli-no-adapters 的 forbid 侧（已收编，规则常开）。"
     },
     {
       "id": "go/proc",
@@ -89,7 +89,7 @@
       "roots": ["internal/proc"],
       "managed": false,
       "owner": "基础设施-进程",
-      "notes": "子进程管理；go-cli-no-adapters 的 forbid 侧（tl2289 批1 收编）。cli 现无直连边（0 条），登记为防新增。"
+      "notes": "子进程管理；go-cli-no-adapters 的 forbid 侧（已收编，规则常开）。"
     },
     {
       "id": "go/netclient",
@@ -97,7 +97,7 @@
       "roots": ["internal/netclient"],
       "managed": false,
       "owner": "基础设施-网络",
-      "notes": "HTTP 客户端；go-cli-no-adapters 的 forbid 侧（tl2289 批1 收编）。"
+      "notes": "HTTP 客户端；go-cli-no-adapters 的 forbid 侧（已收编，规则常开）。"
     },
     {
       "id": "go/provider",
@@ -105,7 +105,7 @@
       "roots": ["internal/provider"],
       "managed": false,
       "owner": "基础设施-模型接入",
-      "notes": "LLM provider 接入（含 openai 子包）；go-cli-no-adapters 的 forbid 侧（批2 收编）。"
+      "notes": "LLM provider 接入（含 openai 子包）；go-cli-no-adapters 的 forbid 侧（已收编，规则常开）。"
     },
     {
       "id": "go/fileutil",
@@ -113,7 +113,7 @@
       "roots": ["internal/fileutil"],
       "managed": false,
       "owner": "基础设施-文件",
-      "notes": "文件工具（含 encoding 子包）；go-cli-no-adapters 的 forbid 侧（批3 收编）。"
+      "notes": "文件工具（含 encoding 子包）；go-cli-no-adapters 的 forbid 侧（已收编，规则常开）。"
     },
     {
       "id": "go/shellrun",
@@ -121,7 +121,7 @@
       "roots": ["internal/shellrun"],
       "managed": false,
       "owner": "基础设施-Shell",
-      "notes": "Shell 执行；go-cli-no-adapters 的 forbid 侧（批3 收编）。"
+      "notes": "Shell 执行；go-cli-no-adapters 的 forbid 侧（已收编，规则常开）。"
     },
     {
       "id": "go/mcplaunch",
@@ -129,7 +129,47 @@
       "roots": ["internal/mcplaunch"],
       "managed": false,
       "owner": "基础设施-MCP",
-      "notes": "MCP server 拉起；go-cli-no-adapters 的 forbid 侧（批3 收编）。cli 现无直连边（0 条），登记为防新增。"
+      "notes": "MCP server 拉起；go-cli-no-adapters 的 forbid 侧（已核对 cli 无直连，规则常开防回流）。"
+    },
+    {
+      "id": "go/secrets",
+      "kind": "go",
+      "roots": ["internal/secrets"],
+      "managed": false,
+      "owner": "基础设施-凭据",
+      "notes": "凭据访问；cli 禁止绕 contracts 直连。"
+    },
+    {
+      "id": "go/gitcmd",
+      "kind": "go",
+      "roots": ["internal/gitcmd"],
+      "managed": false,
+      "owner": "基础设施-Git",
+      "notes": "Git 子进程与命令；cli 禁止绕 contracts 直连。"
+    },
+    {
+      "id": "go/crashreport",
+      "kind": "go",
+      "roots": ["internal/crashreport"],
+      "managed": false,
+      "owner": "基础设施-崩溃报告",
+      "notes": "崩溃报告；cli 禁止绕 contracts 直连。"
+    },
+    {
+      "id": "go/projectiondb",
+      "kind": "go",
+      "roots": ["internal/projectiondb"],
+      "managed": false,
+      "owner": "基础设施-投影存储",
+      "notes": "投影数据库；cli 禁止绕 contracts 直连。"
+    },
+    {
+      "id": "go/filelock",
+      "kind": "go",
+      "roots": ["internal/filelock"],
+      "managed": false,
+      "owner": "基础设施-文件锁",
+      "notes": "跨进程文件锁；cli 禁止绕 contracts 直连。"
     },
     {
       "id": "go/testutil",
@@ -233,8 +273,8 @@
     {
       "id": "go-cli-no-adapters",
       "from": ["go/cli"],
-      "forbid": ["go/store", "go/proc", "go/netclient", "go/provider", "go/fileutil", "go/shellrun", "go/mcplaunch"],
-      "note": "TUI 前端不得直连基建 adapters（tl2288）：契约面改造（tl2289 批1=store/proc/netclient，批2=provider，批3=fileutil/shellrun/mcplaunch）期间与之后，新增直连被门禁当场拦下；存量 32 条直连边已按指纹登记 architecture-baseline.json（基线钉点=拆包后 main-v2-stable 67319cc2af），收编一批销一批指纹，清零后按宪法 IV 转常开。长尾基建（secrets/gitcmd/crashreport/projectiondb/filelock 等）不在本规则 forbid 面，随后续批次另行扩面；_test.go 导入不构成生产边。"
+      "forbid": ["go/store", "go/proc", "go/netclient", "go/provider", "go/fileutil", "go/shellrun", "go/mcplaunch", "go/secrets", "go/gitcmd", "go/crashreport", "go/projectiondb", "go/filelock"],
+      "note": "TUI 前端不得绕 internal/contracts 直连基建 adapters；覆盖存储、进程、网络、模型、文件、Shell、MCP、凭据、Git、崩溃报告、投影存储与文件锁。基线已清零，规则常开；任何新增或存量回流立即报错。_test.go 不构成生产边。"
     }
   ],
   "hostImportRule": {
@@ -245,6 +285,6 @@
     "note": "internal/** 生产包导入图禁止环（SCC>1 即违规）。实测 0 违规。"
   },
   "deepImportRule": {
-    "note": "模块声明 publicEntrypoints 后，外部导入只许经过入口包，直达子包即违规（禁深导入）。渐进启用：go/cli 已声明 internal/cli 入口（tl2285 试点，存量外部深导入实测 0），机制由单测把守。"
+    "note": "模块声明 publicEntrypoints 后，外部导入只许经过入口包，直达子包即违规（禁深导入）。go/cli 的 internal/cli 入口常开；存量深导入实测为 0，深导入违规不应登记为基线豁免。"
   }
 }

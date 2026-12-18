@@ -8,13 +8,13 @@ import (
 	"os"
 	"time"
 
-	"reasonix/internal/projectiondb"
+	"reasonix/internal/contracts"
 	"reasonix/internal/sessioncatalog"
 )
 
 type catalogInspection struct {
-	Name string                  `json:"name"`
-	Info projectiondb.Inspection `json:"info"`
+	Name string                         `json:"name"`
+	Info contracts.ProjectionInspection `json:"info"`
 }
 
 type catalogCommand struct {
@@ -51,10 +51,10 @@ func doctorCatalogsCommand(args []string) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	items := []catalogInspection{
-		{Name: "sessions", Info: projectiondb.Inspect(ctx, sessioncatalog.DefaultPath())},
+		{Name: "sessions", Info: contracts.InspectProjection(ctx, sessioncatalog.DefaultPath())},
 	}
 	for _, command := range catalogCommands {
-		items = append(items, catalogInspection{Name: command.name, Info: projectiondb.Inspect(ctx, command.path())})
+		items = append(items, catalogInspection{Name: command.name, Info: contracts.InspectProjection(ctx, command.path())})
 	}
 	if *jsonOut {
 		enc := json.NewEncoder(os.Stdout)

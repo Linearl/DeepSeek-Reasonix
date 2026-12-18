@@ -20,7 +20,6 @@ import (
 	"reasonix/internal/contracts"
 	"reasonix/internal/control"
 	"reasonix/internal/i18n"
-	"reasonix/internal/secrets"
 	"reasonix/internal/shellparse"
 )
 
@@ -502,7 +501,7 @@ func pasteMiddleClick() tea.Cmd {
 // client command does for an interactive shell inside the pane.
 func readTmuxBuffer() (string, error) {
 	cmd := newPasteCommand("tmux", "save-buffer", "-")
-	cmd.Env = secrets.ProcessEnv()
+	cmd.Env = contracts.ProcessEnv()
 	out, err := cmd.Output()
 	if err != nil {
 		return "", fmt.Errorf("read tmux paste buffer: %w", err)
@@ -520,7 +519,7 @@ func readPrimarySelection() (string, error) {
 		{"xsel", "--output", "--primary"},
 	} {
 		cmd := newPasteCommand(args[0], args[1:]...)
-		cmd.Env = secrets.ProcessEnv()
+		cmd.Env = contracts.ProcessEnv()
 		out, err := cmd.Output()
 		if err == nil {
 			return string(out), nil
