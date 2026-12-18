@@ -1415,6 +1415,8 @@ export interface AppBindings extends ModelSettingsBindings, SessionCatalogBindin
   // tl1447 缺陷②: 「继续」续轮桥——静默子代理的活性处置通道（固定载荷
   // persist-first；不挂 experimental_subagent_messaging 开关）。
   ContinueSubagentForSession(sessionPath: string, ref: string): Promise<SubagentSendReceiptView>;
+  SetSwitchTraceSampling(enabled: boolean): Promise<void>;
+  SwitchTraceSamplingEnabled(): Promise<boolean>;
 }
 
 // ── tl1746 phase 1: 任务面板只读直读视图类型（手写，与 Go JSON 同构）────
