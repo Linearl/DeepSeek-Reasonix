@@ -552,6 +552,14 @@ func writeMCPJSON(path string, root map[string]json.RawMessage) error {
 		return fmt.Errorf("mcp config %s: %w", path, err)
 	}
 	dir := filepath.Dir(resolved)
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// resolved mcp.json dir ahead of the os.MkdirAll/os.CreateTemp sinks
+	// below. resolved comes from resolveConfigAccessPath; the traversal-shape
+	// guard is the CodeQL-visible barrier form on the same variable and is
+	// behaviorally a no-op for resolved config paths.
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("mcp config %s: refuses a traversal-shaped dir", path)
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("mcp config %s: create dir: %w", path, err)
 	}

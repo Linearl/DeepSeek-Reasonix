@@ -116,6 +116,12 @@ func editLegacyDeepSeekProtocolFileLocked(path, target string) (bool, error) {
 	if err != nil || !exists {
 		return false, err
 	}
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// resolved config path ahead of the os.Stat/os.ReadFile sinks below (same
+	// recipe as upgradeDeepSeekChatDefaultFileLocked).
+	if strings.Contains(resolved, "..") {
+		return false, fmt.Errorf("config %s: refuses a traversal-shaped path", resolved)
+	}
 	info, err := os.Stat(resolved)
 	if err != nil {
 		return false, err

@@ -355,6 +355,13 @@ func executableNames(command, pathext string) []string {
 }
 
 func isExecutableFile(path string) bool {
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// resolved command path ahead of the os.Stat probe below. A
+	// traversal-shaped candidate is not executable, the same answer a
+	// missing file gives.
+	if strings.Contains(path, "..") {
+		return false
+	}
 	info, err := os.Stat(path)
 	if err != nil || info.IsDir() {
 		return false

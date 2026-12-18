@@ -1653,6 +1653,14 @@ func migrateArtifactDir(src, dst string) error {
 }
 
 func migrateArtifactDirSkipping(src, dst string, skip map[string]bool) error {
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// migration endpoints ahead of the os.ReadDir/os.Remove sinks below. src
+	// is a legacy artifact dir and dst the privatized replacement; a
+	// traversal-shaped endpoint returns the same error shape as any failed
+	// migration — behaviorally a no-op for real artifact roots.
+	if strings.Contains(src, "..") || strings.Contains(dst, "..") {
+		return fmt.Errorf("jobs: artifact migration refuses a traversal-shaped path")
+	}
 	entries, err := os.ReadDir(src)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -1722,6 +1730,15 @@ func copyArtifactFile(src, dst string) error {
 }
 
 func (m *Manager) loadSessionArtifacts(parentSession, sessionPath, dir string) {
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// artifact dir ahead of the os.ReadDir sink below. A traversal-shaped dir
+	// marks the session loaded-but-empty, exactly like an unreadable dir.
+	if strings.Contains(dir, "..") {
+		m.mu.Lock()
+		m.loaded[parentSession] = true
+		m.mu.Unlock()
+		return
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		m.mu.Lock()

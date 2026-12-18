@@ -65,6 +65,13 @@ func resolveConfigAccessPathUnpinned(path string, userConfig bool) (string, erro
 // the bug. 安全面（写权限判定）不随 tl1617 收口进 sandbox 引擎，保持本实现。
 func evalSymlinksStrictForWrite(path string) (string, error) {
 	path = filepath.Clean(path)
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// config path ahead of the os.Lstat sink in the parent-climb loop below.
+	// Callers pass user/project config paths; a traversal-shaped path is
+	// refused with the same error shape as any resolution failure.
+	if strings.Contains(path, "..") {
+		return "", fmt.Errorf("config path %q: refuses a traversal-shaped path", path)
+	}
 	current := path
 	var suffix []string
 	for {
@@ -98,6 +105,12 @@ func statConfigPath(path string) (resolved string, exists bool, err error) {
 	resolved, err = resolveConfigReadPath(path)
 	if err != nil {
 		return "", false, err
+	}
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// resolved config path ahead of the os.Stat sink below (same recipe as
+	// evalSymlinksStrictForWrite; behaviorally a no-op for resolved paths).
+	if strings.Contains(resolved, "..") {
+		return "", false, fmt.Errorf("config %s: refuses a traversal-shaped path", resolved)
 	}
 	if _, err = os.Stat(resolved); err != nil {
 		if os.IsNotExist(err) {

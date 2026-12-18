@@ -3348,6 +3348,14 @@ func newConfigSourceEdit(path string, write func() error) (configSourceEdit, err
 	if err != nil {
 		return configSourceEdit{}, err
 	}
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// resolved config path ahead of the os.Stat/os.ReadFile sinks below.
+	// resolveConfigAccessPath already symlinks-and-scope-checks; the
+	// traversal-shape guard is the CodeQL-visible barrier form on the same
+	// variable and is behaviorally a no-op for resolved config paths.
+	if strings.Contains(resolved, "..") {
+		return configSourceEdit{}, fmt.Errorf("config %s: refuses a traversal-shaped path", resolved)
+	}
 	info, err := os.Stat(resolved)
 	if err != nil {
 		return configSourceEdit{}, err
@@ -3430,6 +3438,12 @@ func planLegacyMCPDisable(path, name string) (configSourceEdit, bool, error) {
 	resolved, err := resolveConfigAccessPath(path, true)
 	if err != nil {
 		return configSourceEdit{}, false, err
+	}
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// resolved legacy config path ahead of the os.Stat sink below (same
+	// recipe as newConfigSourceEdit).
+	if strings.Contains(resolved, "..") {
+		return configSourceEdit{}, false, fmt.Errorf("config %s: refuses a traversal-shaped path", resolved)
 	}
 	info, err := os.Stat(resolved)
 	if err != nil {

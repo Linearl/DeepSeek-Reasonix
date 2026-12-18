@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -406,6 +407,12 @@ func legacyTranscriptExists(sessionPath string) bool {
 	if sessionPath == "" {
 		return false
 	}
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// transcript path ahead of the os.Stat probe below. A traversal-shaped
+	// path reports "absent" — the same answer an unreadable path gives.
+	if strings.Contains(sessionPath, "..") {
+		return false
+	}
 	info, err := os.Stat(sessionPath)
 	return err == nil && !info.IsDir() && info.Size() > 0
 }
@@ -693,6 +700,14 @@ func (l *Ledger) appendLineLocked(line []byte, terminal bool) error {
 func (l *Ledger) ensureWriterLocked() error {
 	if l.path == "" || l.writer != nil {
 		return nil
+	}
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// ledger path ahead of the os.MkdirAll/os.OpenFile sinks below. The path
+	// is the per-session ledger fixed at Open; a traversal-shaped path fails
+	// the writer open with the same error shape as any unwritable ledger,
+	// and the caller poisons exactly as it would for an I/O failure.
+	if strings.Contains(l.path, "..") {
+		return fmt.Errorf("turn event ledger %s: refuses a traversal-shaped path", l.path)
 	}
 	if err := os.MkdirAll(filepath.Dir(l.path), 0o700); err != nil {
 		return err
@@ -1161,6 +1176,14 @@ func latencyBucket(elapsed time.Duration) int {
 
 func (l *Ledger) readAndRepairLocked() (parsedLedger, error) {
 	result := parsedLedger{records: []Envelope{}, summaries: []TerminalSummary{}, acks: make(map[string]uint64)}
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// ledger and damaged-tail paths ahead of the os.ReadFile/os.WriteFile/
+	// os.Truncate sinks below. Both are fixed at Open; traversal-shaped paths
+	// return the same error shape as any unreadable ledger, which the Open
+	// caller surfaces as its standard failure.
+	if strings.Contains(l.path, "..") || strings.Contains(l.damaged, "..") {
+		return result, fmt.Errorf("turn event ledger %s: refuses a traversal-shaped path", l.path)
+	}
 	data, err := os.ReadFile(l.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return result, nil

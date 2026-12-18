@@ -94,6 +94,14 @@ func (settings *ModelRuntimeSettings) Apply(c *Config, root string) error {
 	if settings == nil {
 		return nil
 	}
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// project root ahead of the os.ReadFile(reasonix.toml) sink below. root
+	// is the workspace root handed in by the boot builder; a traversal-shaped
+	// root fails the overlay with the same error shape as an unreadable
+	// project config — behaviorally a no-op for real workspace roots.
+	if strings.Contains(root, "..") {
+		return fmt.Errorf("model runtime settings: refuses a traversal-shaped root %q", root)
+	}
 	raw, err := json.Marshal(settings)
 	if err != nil {
 		return fmt.Errorf("encode model snapshot: %w", err)

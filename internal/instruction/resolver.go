@@ -398,6 +398,13 @@ func physicalIdentity(path string, info os.FileInfo) string {
 
 func nearestGitRoot(dir string) string {
 	dir = absolutePath(dir)
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// search dir ahead of the os.Stat(.git probe) sinks below. A
+	// traversal-shaped start resolves no git root, the same answer the
+	// not-found path gives — behaviorally a no-op for real workspace dirs.
+	if strings.Contains(dir, "..") {
+		return ""
+	}
 	for dir != "" {
 		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
 			return dir

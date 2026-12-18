@@ -95,6 +95,13 @@ func (c *Catalog) reconcileDirectory(ctx context.Context, target DirectoryTarget
 }
 
 func directorySignature(dir string) (string, error) {
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// session dir ahead of the os.Stat/os.ReadDir sinks below. Dirs come from
+	// registered catalog targets; a traversal-shaped dir returns the same
+	// error shape as any unreadable directory.
+	if strings.Contains(dir, "..") {
+		return "", fmt.Errorf("not a directory: %s", dir)
+	}
 	// os.ReadDir of a plain file returns the file itself on Windows but
 	// ENOTDIR on POSIX; stat first so both platforms reject non-directories.
 	info, err := os.Stat(dir)

@@ -187,6 +187,13 @@ func load(sessionPath string) (queue, error) {
 	if dir == "" {
 		return q, fmt.Errorf("reminder: empty session path")
 	}
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// reminders dir ahead of the os.Stat probe below. dir derives from the
+	// session path; a traversal-shaped path returns the same refusal shape as
+	// the empty-path guard above.
+	if strings.Contains(dir, "..") {
+		return q, fmt.Errorf("reminder: refuses a traversal-shaped session path")
+	}
 	if _, err := os.Stat(dir); os.IsNotExist(err) {
 		return q, nil
 	}
@@ -202,6 +209,12 @@ func load(sessionPath string) (queue, error) {
 
 func readLocked(dir string) (queue, error) {
 	var q queue
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// reminders dir ahead of the os.ReadFile sink below (same recipe as
+	// load; callers are load/mutate which already barrier the derived dir).
+	if strings.Contains(dir, "..") {
+		return q, fmt.Errorf("reminder: refuses a traversal-shaped dir")
+	}
 	data, err := os.ReadFile(filepath.Join(dir, fileName))
 	if os.IsNotExist(err) {
 		return q, nil
@@ -221,6 +234,12 @@ func mutate(sessionPath string, fn func(*queue) error) error {
 	dir := store.SessionRemindersDir(sessionPath)
 	if dir == "" {
 		return fmt.Errorf("reminder: empty session path")
+	}
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// reminders dir ahead of the os.MkdirAll sink below (same recipe as
+	// load/readLocked; same dir derivation, hardened against re-flagging).
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("reminder: refuses a traversal-shaped session path")
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("reminder: create dir: %w", err)

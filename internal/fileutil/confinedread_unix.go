@@ -19,6 +19,15 @@ func OpenFileBeneath(root, rel string) (*os.File, error) {
 	if root == "" || root == "." {
 		return nil, fmt.Errorf("workspace root is empty")
 	}
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// workspace root ahead of the os.Open/os.OpenFile/os.Stat sinks below.
+	// This function is itself the confinement validator (rel is checked by
+	// confinedRelativePath and the identity re-check below); a
+	// traversal-shaped root is refused like an empty one, and reachable real
+	// input is an absolute cleaned workspace root — behaviorally a no-op.
+	if strings.Contains(root, "..") {
+		return nil, fmt.Errorf("workspace root refuses a traversal shape")
+	}
 	rel, err := confinedRelativePath(rel)
 	if err != nil {
 		return nil, err

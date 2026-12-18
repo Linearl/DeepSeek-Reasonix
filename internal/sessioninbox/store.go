@@ -671,6 +671,14 @@ func (s *Store) removeBlobLocked(blobName string) {
 	}
 	path, err := s.blobPath(blobName)
 	if err == nil {
+		// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on
+		// the resolved blob path ahead of the os.Remove sink below. blobPath
+		// already validates the stem and confines the join under the blobs
+		// dir; the traversal-shape guard is the CodeQL-visible barrier form
+		// on the same variable, behaviorally a no-op for valid blob paths.
+		if strings.Contains(path, "..") {
+			return
+		}
 		_ = os.Remove(path)
 	}
 }

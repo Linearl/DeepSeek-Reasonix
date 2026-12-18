@@ -159,6 +159,12 @@ func normalizeIdentity(identity ProjectLaunchIdentity, envCaseInsensitive bool) 
 }
 
 func FileSHA256(path string) (string, error) {
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// hashed file path ahead of the os.ReadFile sink below. A traversal-shaped
+	// path returns the same error shape as any unreadable file.
+	if strings.Contains(path, "..") {
+		return "", fmt.Errorf("mcplaunch: refuses a traversal-shaped path %q", path)
+	}
 	body, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
