@@ -22,9 +22,10 @@
 // ⑥ [tl2205 update] the custom base entry moved from a <details> expand item
 //    into the unified ServeAddressPicker (dropdown + gear-managed book). The
 //    QR-value contract here is unchanged: the override still flows through
-//    SetServePoolConnectBase, still trimmed/scheme-defaulted, and the builtin
-//    hosts STAY listed in custom mode (append-not-replace). The full
-//    add/edit/remove/migration matrix lives in tl2205-serve-addr-picker.test.tsx.
+//    SetServePoolConnectBase, still stored verbatim (user-typed scheme kept,
+//    none added - tl2316 R2 存取分离), and the builtin hosts STAY listed in
+//    custom mode (append-not-replace). The full add/edit/remove/migration
+//    matrix lives in tl2205-serve-addr-picker.test.tsx.
 
 import { JSDOM } from "jsdom";
 import { readFileSync } from "node:fs";
@@ -89,9 +90,9 @@ ok(
   "token encoding lives in exactly one place (encodeURIComponent(token) x1) — the single-encoder contract holds",
 );
 ok(
-  localServerSource.includes('export function buildServeConnectURLFromBase(base: string, token: string): string')
+  localServerSource.includes('export function buildServeConnectURLFromBase(base: string, token: string, preferHttps = false): string')
     && localServerSource.split("serveConnectTokenQuery(token)").length - 1 === 2,
-  "buildServeConnectURLFromBase delegates to the shared token query helper (no second encoder)",
+  "buildServeConnectURLFromBase delegates to the shared token query helper (no second encoder); tl2316 R2 threads preferHttps",
 );
 ok(
   servepoolHostSource.includes('json:"serve_connect_base_override') && servepoolHostSource.includes("SetServePoolConnectBase"),
@@ -156,8 +157,9 @@ ok(
   "trailing slash on the custom base is stripped",
 );
 ok(
-  buildServeConnectURLFromBase("tunnel.example.com", "t") === "https://tunnel.example.com?token=t",
-  "scheme-less custom base defaults to https://",
+  buildServeConnectURLFromBase("tunnel.example.com", "t") === "http://tunnel.example.com?token=t"
+    && buildServeConnectURLFromBase("tunnel.example.com", "t", true) === "https://tunnel.example.com?token=t",
+  "scheme-less custom base follows the 「启用 https」 switch (OFF=http default, ON=https - tl2316 R2 纯开关口径)",
 );
 ok(
   buildServeConnectURLFromBase("   ", "t") === "",
@@ -266,8 +268,8 @@ await renderWithStatus({ enabled: true, running: true, bind: "0.0.0.0:18789", ad
 ok(qrBlock() !== null && qrSvg() !== null, "custom mode renders the QR even with no lan hosts (tunnel-only setup)");
 
 // ⑥ [tl2205] the trimmed-save flow moved into ServeAddressPicker's manage
-// panel (add normalizes trim + scheme default before persisting) and is
-// pinned in tl2205-serve-addr-picker.test.tsx. Here we keep the backend
+// panel (add stores the sanitized raw value before persisting - tl2316 R2)
+// and is pinned in tl2205-serve-addr-picker.test.tsx. Here we keep the backend
 // channel contract: whatever value the override channel carries reaches the
 // QR verbatim after a refresh.
 await renderWithStatus({ enabled: true, running: true, bind: "0.0.0.0:18789", addr: "0.0.0.0:18789", port: 18789, token: "tl1536-test-token", listen: "0.0.0.0:18789", lan_hosts: ["192.168.1.5"], base_override: "https://typed.example.com" });
