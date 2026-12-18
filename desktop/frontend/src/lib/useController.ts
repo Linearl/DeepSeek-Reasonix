@@ -991,6 +991,55 @@ function handlePromptFailure(dispatchTo: (tabId: string, action: Action) => void
 export function isSteerNoticeText(text: string): boolean {
   return text.startsWith(STEER_NOTICE_PREFIX);
 }
+
+// 任务723 消费时刻配对（guidance/steer 气泡 ↔ 本次输入物化）的单一判定。
+//
+// 主键：inboxItemId（气泡与消费事件同属一个 durable inbox 项）——命中即降级
+// 该键下全部未降级 notice（现状语义逐字节：hit 不看降级态、map 只动未降级行）。
+//
+// tl2256 R2 重建面兜底：历史通道的 steer 行（SteerRows）既不带 inboxItemId 也
+// 不带 messageId，表面重建（切 tab / 投影器 reset / tl2313 空闲刷新 →
+// history_replace/rebase）后收据气泡的配对键消失——injected-but-unconsumed
+// steer 转下回合输入时配对脱靶：↪ 气泡全文（含附件缩略图）与实体行同屏双份
+// （20261217 包159/2030 复发现场，tl2256 R2）。重建后身份不可恢复（notice 上
+// 无任何持久键），兜底只按确定性残迹配对：**最后一个**未降级、且自身不带
+// inboxItemId 的 steer 形 notice，正文与本次输入全文相等——
+//   ① 尾邻纪律（tl2216 同款）：从尾向头扫，任意更早的同文历史 steer 不配对；
+//   ② 带键气泡永不文本偷配：带 inboxItemId 的 notice 属于别的 inbox 项，其
+//     归属由主键裁决（580 case 5：同文异项合法）；
+//   ③ typed/direct 面不入路径：无 itemId 的消费（composer 从不发 user_input，
+//     直提 announce 无键）恒 hit=false，现状不变。
+// 与 K9（tl2256 身份闸）的分工：K9 裁 user 行 id 面；notice 通道无 id 可裁，
+// 本配对是该通道唯一的消费侧身份残迹判定。启发式定位与退役观察：兜底分支
+// 服务「无键重建面」，后端若给 steer 行透传持久键（HistoryMessage.ItemID/
+// MessageID）即可按 id 收敛并退役——登记进 surfaceAdmission 头部退役观察
+// 清单同源口径，本件不扩 wire。
+export function steerConsumePairing(items: readonly Item[], inboxItemId: string | undefined, inputText: string): { hit: boolean; deferIds: ReadonlySet<string> } {
+  const deferIds = new Set<string>();
+  if (!inboxItemId) return { hit: false, deferIds };
+  let primaryPresent = false;
+  for (const item of items) {
+    if (item.kind === "notice" && item.inboxItemId === inboxItemId && isSteerNoticeText(item.text)) { primaryPresent = true; break; }
+  }
+  if (primaryPresent) {
+    // 现状语义：降级该键下全部未降级 notice（不限 steer 形——原 map 同款）。
+    for (const item of items) {
+      if (item.kind === "notice" && item.inboxItemId === inboxItemId && !item.steerDeferred) deferIds.add(item.id);
+    }
+    return { hit: true, deferIds };
+  }
+  const body = inputText.trim();
+  if (!body) return { hit: false, deferIds };
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index];
+    if (item.kind !== "notice" || !isSteerNoticeText(item.text) || item.steerDeferred) continue;
+    if (item.inboxItemId) continue; // 他项气泡：永不文本偷配
+    if (item.text.slice(STEER_NOTICE_PREFIX.length).trim() !== body) continue;
+    deferIds.add(item.id);
+    return { hit: true, deferIds };
+  }
+  return { hit: false, deferIds };
+}
 export interface State extends ReadStatusHost {
   items: Item[];
   /** Exact backend-owned turn targeted by Stop/Ask. */
@@ -3243,9 +3292,23 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       // steered message stays distinguishable from a typed one even after the
       // ↪ bubble above it collapsed. Follow-up items (no steer notice with
       // this id) keep the plain bubble.
-      const steerNoticeHit = Boolean(e.itemId && s.items.some((item) => item.kind === "notice" && item.inboxItemId === e.itemId && isSteerNoticeText(item.text)));
-      const items = e.itemId
-        ? s.items.map((item) => item.kind === "notice" && item.inboxItemId === e.itemId && !item.steerDeferred ? { ...item, steerDeferred: true } : item)
+      // 任务723: a receipt-time steer bubble (guidance_bubble / consume-time
+      // steer, same inboxItemId) whose message just became THIS turn's input
+      // must stop rendering as a full ↪ bubble — the user row below is the
+      // entity now, and the older row downgrades to the collapsed
+      // "sent · handled next turn" placeholder. Keyed by inboxItemId, never
+      // by text (same text from different items is legal — 580 case 5).
+      // tl2256 R2: 主键脱靶时按重建面兜底配对（steerConsumePairing——历史通道
+      // steer 行无键，尾邻同文残迹判定；带键气泡不偷配、无 itemId 不入路径）。
+      // tl1611: the same pairing also decides the user row's steer
+      // provenance — the entity itself carries the ↪ mark (UserMessage), so a
+      // steered message stays distinguishable from a typed one even after the
+      // ↪ bubble above it collapsed. Follow-up items (no steer notice with
+      // this id) keep the plain bubble.
+      const steerPair = steerConsumePairing(s.items, e.itemId, text);
+      const steerNoticeHit = steerPair.hit;
+      const items = steerPair.hit
+        ? s.items.map((item) => item.kind === "notice" && steerPair.deferIds.has(item.id) ? { ...item, steerDeferred: true } : item)
         : s.items;
       return {
         ...s,

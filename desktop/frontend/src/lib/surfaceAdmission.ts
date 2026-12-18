@@ -36,6 +36,10 @@
 //   6. replayUserPageTwin（tl2216 G4 重放方向尾邻同文）
 //   7. judgeOptimisticUser / K8 submissionId（乐观行无消息 id，天然不在 K9
 //      覆盖面）
+//   8. steerConsumePairing 重建面兜底分支（tl2256 R2，useController）——主键
+//      inboxItemId 现状保留；兜底只服务「历史 steer 行无键」的重建面，后端
+//      给 steer 行透传持久键（HistoryMessage.ItemID/MessageID）后按 id 收敛
+//      退役（tl2256 R2 回执登记）
 // 退役路径：后端发射端全量带 id + 存量会话翻页占比归零后，按宪法 IV 三终局
 // 走「删除」；观察期记入 tl2256 note。
 import type { Item, State } from "./useController";
