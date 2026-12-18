@@ -10,7 +10,7 @@ import type { ExternalOpenerView, ExternalOpenersView } from "../lib/types";
 import { useToast } from "../lib/toast";
 import { MarkdownImageTabContext } from "./MarkdownImageContext";
 import { ContextMenu, contextMenuPointFromEvent, type ContextMenuItem, type ContextMenuPoint } from "./ContextMenu";
-import { GitHubRepositoryPreview, prefetchGitHubRepository } from "./GitHubRepositoryPreview";
+import { GitHubRepositoryPreview } from "./GitHubRepositoryPreview";
 
 export { localPathFromHref } from "../lib/localFileUrl";
 
@@ -431,6 +431,7 @@ export function RichMarkdownLink({
   const { showToast } = useToast();
   const github = parseGitHubLink(href);
   const repositoryHref = github ? null : parseGitHubRepositoryHref(href);
+  const repositoryAnchorRef = useRef<HTMLAnchorElement>(null);
   const [menuPoint, setMenuPoint] = useState<ContextMenuPoint | null>(null);
   const closeMenu = useCallback(() => setMenuPoint(null), []);
   const copyText = useCallback((text: string) => {
@@ -483,12 +484,13 @@ export function RichMarkdownLink({
   return (
     <>
       <a
+        ref={repositoryHref ? repositoryAnchorRef : undefined}
         aria-label={compactLabel ? accessibleLabel : undefined}
+        aria-haspopup={repositoryHref ? "dialog" : undefined}
         className={`md-rich-link md-rich-link--${iconKind}`}
         href={href}
         title={github ? accessibleLabel : undefined}
         {...handlers}
-        onMouseEnter={repositoryHref ? () => prefetchGitHubRepository(repositoryHref) : undefined}
         onContextMenu={openMenu}
         onKeyDown={(event) => {
           if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
@@ -503,7 +505,7 @@ export function RichMarkdownLink({
           {children}
         </span>
       </a>
-      {repositoryHref && <GitHubRepositoryPreview href={repositoryHref} />}
+      {repositoryHref && <GitHubRepositoryPreview href={repositoryHref} openHref={href ?? repositoryHref} anchorRef={repositoryAnchorRef} />}
       <ContextMenu
         open={menuPoint !== null}
         point={menuPoint}
