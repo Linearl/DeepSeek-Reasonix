@@ -5,8 +5,8 @@
     "complexity": 2788,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22278,
-    "file-size": 184054,
+    "essay": 22287,
+    "file-size": 184062,
     "function-size": 19671,
     "layering": 2,
     "marker": 0,
@@ -2871,7 +2871,7 @@
     "internal/agent/execute_batch.go": {
       "complexity": 27,
       "essay": 32,
-      "file-size": 114,
+      "file-size": 122,
       "function-size": 204,
       "narrative": 1
     },
@@ -3345,6 +3345,9 @@
     },
     "internal/agent/recovery_save_meta.go": {
       "essay": 6
+    },
+    "internal/agent/recovery_steps_tl2328_test.go": {
+      "essay": 3
     },
     "internal/agent/rename_topic_tool_test.go": {
       "essay": 2
@@ -7107,6 +7110,9 @@
     "internal/tool/builtin/recall.go": {
       "essay": 6
     },
+    "internal/tool/builtin/recovery_steps_tl2328_test.go": {
+      "essay": 1
+    },
     "internal/tool/builtin/sanitize.go": {
       "essay": 23
     },
@@ -7184,6 +7190,9 @@
     },
     "internal/tool/recall.go": {
       "essay": 2
+    },
+    "internal/tool/recovery_steps.go": {
+      "essay": 5
     },
     "internal/tool/resolved.go": {
       "essay": 3
