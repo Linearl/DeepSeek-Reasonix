@@ -7,32 +7,7 @@ import { buildTranscriptFindIndex, searchTranscriptFind } from "../lib/transcrip
 import { buildTranscriptRowBlocks, buildTurnModels } from "../lib/transcriptRows";
 import { EMPTY_FOLDS } from "../lib/transcriptRows";
 import { historyMessagesToItems } from "../lib/useController";
-import type { TimelineBlock } from "../lib/transcriptTimeline";
-import type { TranscriptRow } from "../lib/transcriptRows";
 import type { HistoryEntry, HistoryMessage, HistorySlice, HistorySliceRequest } from "../lib/types";
-
-function block(turn: number): TimelineBlock {
-  const answer = `unique answer ${String(turn).padStart(3, "0")}`;
-  const rows: TranscriptRow[] = [
-    { kind: "user", key: `u:${turn}`, item: { kind: "user", id: `u${turn}`, text: "same question" }, turn, layoutVariant: "text-flow" },
-    { kind: "answer", key: `a:${turn}`, item: { kind: "assistant", id: `a${turn}`, text: answer, reasoning: "", streaming: false }, layoutVariant: "text-flow" },
-    { kind: "tool", key: `t:${turn}`, item: { kind: "tool", id: `t${turn}`, name: "read_file", args: `file-${turn}`, readOnly: true, status: "done", output: `tool output ${turn}` } },
-  ];
-  // Search blocks are the production find model's input. Keep the prompt and
-  // answer together as one complete turn, just like TimelineProjection.
-  return { key: `turn:${turn}`, turn, phase: "completed", rows, contentRevision: 1, measurementRevision: "1" };
-}
-
-const retained = Array.from({ length: 80 }, (_, index) => block(index + 1));
-const fullIndex = buildTranscriptFindIndex(retained);
-const fullRepeated = searchTranscriptFind(fullIndex, "same question");
-assert.equal(fullRepeated.hits.length, 80, "all repeated prompts remain independently searchable");
-assert.equal(searchTranscriptFind(fullIndex, "unique answer 080").hits.length, 1, "the farthest page answer remains searchable");
-assert.equal(searchTranscriptFind(fullIndex, "read_file").hits.length, 80, "tools from all pages remain searchable by tool name");
-
-const clippedIndex = buildTranscriptFindIndex(retained.slice(38, 41));
-assert.equal(searchTranscriptFind(clippedIndex, "same question").hits.length, 3, "clipped-page control demonstrates lost repeated prompts");
-assert.equal(searchTranscriptFind(clippedIndex, "unique answer 080").hits.length, 0, "clipped-page control exposes the distant-page search hole");
 
 // Exercise the production TranscriptStore merge and rendering-model path with
 // the same slice backend shape used by transcript-store.test.ts.
@@ -54,7 +29,7 @@ const backend: TranscriptBackend = {
       stale: false, revision: 1, revisionKnown: true, digest: "tl2314" };
   },
   async HistoryContentForTab() { throw new Error("content refs not used"); },
-} as unknown as TranscriptBackend;
+};
 const store = new TranscriptStore(backend);
 let projection = await store.loadLatest("tl2314", "/tl2314.jsonl", { turns: 20 });
 assert.ok(projection);
@@ -67,11 +42,14 @@ const reference = historyMessagesToItems(pageMessages, "history").items;
 assert.deepEqual(projection.items.map((item) => item.kind === "user" ? item.text : item.kind === "assistant" ? item.text : item.kind),
   reference.map((item) => item.kind === "user" ? item.text : item.kind === "assistant" ? item.text : item.kind), "store paging equals single-shot history conversion");
 const models = buildTurnModels(projection.items, { id: "", hasAnswerText: false, hasReasoning: false, reasoningComplete: false }, false);
-const blocks = buildTranscriptRowBlocks(models, { folds: EMPTY_FOLDS, sessionExperience: "standard", hasOlderHistory: false, creationMode: false,
+const blocks = buildTranscriptRowBlocks(models, { folds: EMPTY_FOLDS, sessionExperience: "standard", hasOlderHistory: false,
   turnForUser: (item) => (item.historyTurn ?? 1) - 1 });
 const storedIndex = buildTranscriptFindIndex(blocks);
 assert.equal(searchTranscriptFind(storedIndex, "same question").hits.length, 80, "TranscriptStore projection keeps every repeated question searchable");
 assert.ok(searchTranscriptFind(storedIndex, "unique answer 080").hits.length > 0, "TranscriptStore projection can find the far page");
+const clippedIndex = buildTranscriptFindIndex(blocks.slice(38, 41));
+assert.equal(searchTranscriptFind(clippedIndex, "same question").hits.length, 3, "clipped production blocks expose lost repeated prompts");
+assert.equal(searchTranscriptFind(clippedIndex, "unique answer 080").hits.length, 0, "clipped production blocks expose the distant-page search hole");
 
 const pairedMessages: HistoryMessage[] = [
   { role: "user", content: "call/result boundary" },
@@ -88,7 +66,7 @@ const pairBackend: TranscriptBackend = {
       totalTurns: 2, startTurn: request.cursor ? 1 : 1, endTurn: 2, stale: false, revision: 1, revisionKnown: true, digest: "pair" };
   },
   async HistoryContentForTab() { throw new Error("content refs not used"); },
-} as unknown as TranscriptBackend;
+};
 const pairStore = new TranscriptStore(pairBackend);
 const pairFirst = await pairStore.loadLatest("pair", "/pair.jsonl", { turns: 12 });
 assert.equal(pairFirst?.items.filter((item) => item.kind === "tool").length, 1, "cross-page tool result starts as one standalone item");
@@ -106,7 +84,7 @@ assert.deepEqual(pairOlder?.items.map((item) => {
     if (item.kind === "tool") return [item.kind, item.args, item.output];
     if (item.kind === "user" || item.kind === "assistant") return [item.kind, item.text];
     return [item.kind];
-  }).map((item) => item),
+  }),
   "cross-page tool merge matches single-shot conversion");
 
 console.log("PASS tl2314 retained-page find integrity (80 retained, clipped control 3)");

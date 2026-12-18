@@ -30,8 +30,11 @@ func TestHistorySliceColdPageCursorsRemainReplayableUntilRewrite(t *testing.T) {
 
 	// Discover all opaque page boundaries from the real no-controller cold path.
 	var pages []HistorySlice
+	pageCursor := map[int]string{}
 	cursor := ""
 	for len(pages) < 100 {
+		requestedTurn := 80 - len(pages)
+		pageCursor[requestedTurn] = cursor
 		page := app.HistorySliceForTab(tab.ID, HistorySliceRequest{Cursor: cursor, Turns: 1})
 		if page.Error != "" || page.Stale || len(page.Entries) == 0 {
 			t.Fatalf("cold page %d failed: error=%q stale=%v entries=%d", len(pages), page.Error, page.Stale, len(page.Entries))
@@ -48,13 +51,16 @@ func TestHistorySliceColdPageCursorsRemainReplayableUntilRewrite(t *testing.T) {
 	if len(pages) != 80 {
 		t.Fatalf("cold page count = %d, want 80", len(pages))
 	}
-	// Cold arbitrary access: start with the saved cursor at page 40, visit
-	// pages 39 and 41, then revisit 80. Compare every entry and its content.
-	for _, n := range []int{39, 38, 40, 0, 78, 39} {
-		want := pages[n+1]
-		got := app.HistorySliceForTab(tab.ID, HistorySliceRequest{Cursor: pages[n].NextCursor, Turns: 1})
+	// Re-read saved request cursors in the required nonsequential order.
+	for _, turn := range []int{80, 40, 39, 41, 1, 80, 40} {
+		pageIndex := 80 - turn
+		want := pages[pageIndex]
+		got := app.HistorySliceForTab(tab.ID, HistorySliceRequest{Cursor: pageCursor[turn], Turns: 1})
 		if got.Stale || !reflect.DeepEqual(got.Entries, want.Entries) {
-			t.Fatalf("replay saved cursor from page %d mismatch: stale=%v got=%d want=%d", n, got.Stale, len(got.Entries), len(want.Entries))
+			t.Fatalf("replay saved page %d mismatch: stale=%v got=%d want=%d", turn, got.Stale, len(got.Entries), len(want.Entries))
+		}
+		if len(got.Entries) != 2 || got.Entries[0].Message.Content != "same question" || got.Entries[1].Message.Content != fmt.Sprintf("answer-%03d", turn) {
+			t.Fatalf("replayed page %d content mismatch: %#v", turn, got.Entries)
 		}
 	}
 	// Prompts are identical but entry identity is unique and pagination retains
@@ -78,7 +84,7 @@ func TestHistorySliceColdPageCursorsRemainReplayableUntilRewrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitHistoryIndexRebuilds(t, app)
-	stale := app.HistorySliceForTab(tab.ID, HistorySliceRequest{Cursor: pages[40].NextCursor, Turns: 1})
+	stale := app.HistorySliceForTab(tab.ID, HistorySliceRequest{Cursor: pageCursor[40], Turns: 1})
 	if !stale.Stale {
 		t.Fatal("cursor from before rewrite must be rejected as stale")
 	}
