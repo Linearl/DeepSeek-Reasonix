@@ -40,6 +40,13 @@
 //      inboxItemId 现状保留；兜底只服务「历史 steer 行无键」的重建面，后端
 //      给 steer 行透传持久键（HistoryMessage.ItemID/MessageID）后按 id 收敛
 //      退役（tl2256 R2 回执登记）
+//   9. assistantLiveRowPageTwin 签名孪生（tl2256 R3，本件新增）——live
+//      assistant 行在段落 commit 前无终局 id（R1 交底 §七遗留 2），合并点
+//      （rebase/prepend）对其只余内容签名可判；「text+reasoning 全等 + 页面
+//      增长在场证据 + multiset 配额」三重收窄后误杀面=重复同文且页增长配额
+//      耗尽的形态（信息论不可分，与 tl2216 尾邻纪律同级的确定性残迹判定）。
+//      live 面接线终局 id（wire 扩展或 append 后回填）后按
+//      assistantLiveRowPageTwinByID 收敛退役
 // 退役路径：后端发射端全量带 id + 存量会话翻页占比归零后，按宪法 IV 三终局
 // 走「删除」；观察期记入 tl2256 note。
 import type { Item, State } from "./useController";
@@ -83,6 +90,11 @@ export function surfaceRowFacts(items: readonly Item[]): SurfaceRowFacts {
     } else if (item.kind === "user") {
       if (item.inboxItemId) userInboxItemIds.add(item.inboxItemId);
       if (item.submissionId) userSubmissionIds.add(item.submissionId);
+      if (item.messageId) renderedMessageIds.add(item.messageId);
+    } else if (item.kind === "assistant") {
+      // tl2256 R3：assistant 水合行携带同一 durable id（provider Message.ID，
+      // Go historyMessageRow 对全部 role 1:1 透传）——K9 事实源扩展到 assistant
+      // 面。live 流式行在段落 commit 前无终局 id（R1 交底 §七遗留 2），天然缺席。
       if (item.messageId) renderedMessageIds.add(item.messageId);
     }
   }
@@ -388,6 +400,98 @@ export function replayUserPageTwin(s: Pick<State, "items" | "historyPrefixCount"
     return item.text === text;
   }
   return false;
+}
+
+// ── tl2256 R3 assistant 正文双源收敛（合并点第三行种）──────────────────────────
+//
+// R3 复现定性（包161 装机 2127，证据 tmp/cdp-161/32-dup-evidence.png）：结算轮
+// 的 live assistant 行（`a:<turnId>:<ordinal>`）留在尾区，投影器 reset / epoch
+// 翻代 / tl2313 空闲刷新 → history_rebase（useController resetTurnEventProjection）
+// 倒回含同一已落盘消息的页——retainedLiveTail 的 task-316 id 并集判「留存」
+// （`a:*` 与 `he:*`/`h*` 两套 id 体系永不碰撞），tl1712/1902/K9 孪生折叠又只裁
+// user 行 → 同文本两份 msg__body 同构气泡。tool 行两链共享 toolCallId（id 并集
+// 天然去重）、user 行有孪生折叠，assistant 行是唯一双面共存行种。
+//
+// 收敛判定两面（消费侧兼容，无 id 路径行为确定性可证伪）：
+//   ① id 判定（assistantLiveRowPageTwinByID）：双端都带 durable messageId 时按
+//      身份裁决——不存在「同文不同消息」误杀形态（与 user 侧 liveRowPageTwinByID
+//      同构）。live 流式行现无终局 id，此路为 live 面接线 id 后的收敛通道。
+//   ② 签名孪生（assistantLiveRowPageTwin）：无 id live 行的现行判定。三重收窄：
+//      a) 全签名相等（text+reasoning 字节级）——assistant 消息按段落 commit
+//         落盘（run_loop appendTurnMessage 在流收尾后），页行永远是终态全文，
+//         流中行（streaming）是全文的严格前缀、字节不等 → 漏流式形态结构性
+//         不可能，另加 streaming 硬护栏；
+//      b) 增长在场证据（assistantPageTwinGrowth multiset 差集：page−prev 按数
+//         相减负数钳零）——只折「本页新增长」的签名，页里任意同文历史行
+//         （重复 prompt 场景）不在增长区不折（tl1902 零份面同款防线）；
+//      c) multiset 配额（consumed 计数）——页增长 N 份同签名至多折 N 份 live
+//         行，重复同文独立消息不连坐。
+
+// assistant 行的内容签名（text+reasoning 字节级）。空正文行不参与折叠
+// （页行从不为空——historySearchAndAnswer 跳过空内容；空 live 行由
+// removeEmptyAssistantItems 在 turn_done 收除，不进合并点）。
+export function assistantRowSignature(item: Item): string | undefined {
+  if (item.kind !== "assistant") return undefined;
+  if (item.text.trim() === "" && (item.reasoning ?? "").trim() === "") return undefined;
+  return `${item.text}\u0000${item.reasoning ?? ""}`;
+}
+
+// 页面到达方向的 assistant 增长签名 multiset：page 的签名多重集减去 prev
+// （被替换前缀区）的签名多重集，按数相减、负数钳零——只有页面**新增长**的
+// 签名才是折叠候选。比尾锚对齐（pageUserTwinExtension 同款）更精确：prev=[X]
+// / page=[X,Y] 形态下对齐法会把未增长的 X 误计入候选（零份风险），差集法
+// 正确给出 {Y}；持平页 → 空（零份防线）；rewind 发散页 → 差集只含新写行，
+// 旧行不折（漏检方向=放行，与现状同向）。冷路径（页面到达合并点），不在
+// 流式热路径上。
+export function assistantPageTwinGrowth(prevItems: readonly Item[], pageItems: readonly Item[]): ReadonlyMap<string, number> {
+  const prev = new Map<string, number>();
+  for (const item of prevItems) {
+    const sig = assistantRowSignature(item);
+    if (sig !== undefined) prev.set(sig, (prev.get(sig) ?? 0) + 1);
+  }
+  const growth = new Map<string, number>();
+  for (const item of pageItems) {
+    const sig = assistantRowSignature(item);
+    if (sig === undefined) continue;
+    const remaining = prev.get(sig) ?? 0;
+    if (remaining > 0) {
+      prev.set(sig, remaining - 1);
+      continue;
+    }
+    growth.set(sig, (growth.get(sig) ?? 0) + 1);
+  }
+  return growth;
+}
+
+// tl2256 R3：live assistant 行的页面孪生判定（rebase/prepend 合并点共用）。
+// 返回 true=该行是页面已携带消息的 live 面，调用方折叠（动作与日志留在调用
+// 方，与 user 孪生同分工）。consumed 由调用方持有（同一次合并的配额账本）。
+// id 判定先于签名判定（身份权威）；无 id live 行走签名孪生。
+export function assistantLiveRowPageTwin(
+  item: Item,
+  growth: ReadonlyMap<string, number>,
+  consumed: Map<string, number>,
+  pageMessageIds: ReadonlySet<string>,
+): boolean {
+  if (item.kind !== "assistant") return false;
+  // 漏流式硬护栏：流中行是终态全文的严格前缀（落盘=段落 commit 粒度），
+  // 永不与页行字节相等；护栏防未来落盘粒度变化时静默失守。
+  if (item.streaming) return false;
+  if (item.messageId && pageMessageIds.has(item.messageId)) return true;
+  const sig = assistantRowSignature(item);
+  if (sig === undefined) return false;
+  const remaining = growth.get(sig) ?? 0;
+  if (remaining <= 0) return false;
+  const used = consumed.get(sig) ?? 0;
+  if (used >= remaining) return false;
+  consumed.set(sig, used + 1);
+  return true;
+}
+
+// tl2256 R3：assistant 面的 id 判定单测形态（双端带 id 的收敛通道；与 user 侧
+// liveRowPageTwinByID 同构——id 相等即同一消息，无 id 回退签名孪生）。
+export function assistantLiveRowPageTwinByID(item: Item, pageMessageIds: ReadonlySet<string>): boolean {
+  return item.kind === "assistant" && Boolean(item.messageId) && pageMessageIds.has(item.messageId as string);
 }
 
 // ── 行 id 集合派生（W2 装配层消费者共用）────────────────────────────────────

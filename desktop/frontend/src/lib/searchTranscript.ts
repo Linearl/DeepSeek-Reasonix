@@ -38,7 +38,7 @@ export function historySearchSources(
 
 export function historySearchAndAnswer(
   id: string,
-  m: { content: string; reasoning?: string; workDurationMs?: number; createdAt?: number; memoryCitations?: Extract<Item, { kind: "assistant" }>["memoryCitations"]; serverSearch?: { id?: string; query?: string; sources_status?: "available" | "not_provided"; results?: { title?: string; url?: string }[] }[] },
+  m: { content: string; reasoning?: string; workDurationMs?: number; createdAt?: number; memoryCitations?: Extract<Item, { kind: "assistant" }>["memoryCitations"]; serverSearch?: { id?: string; query?: string; sources_status?: "available" | "not_provided"; results?: { title?: string; url?: string }[] }[]; /** tl2256 R3: durable message id passthrough (hydrate half of the three-channel identity; absent on legacy no-id rows). */ messageId?: string },
 ): Item[] {
   const out: Item[] = historySearchCards(m.serverSearch);
   const searchSources = historySearchSources(m.serverSearch);
@@ -54,6 +54,9 @@ export function historySearchAndAnswer(
       // CreatedAt for every message; conditional spread keeps pre-704 item
       // shapes byte-identical when the field is absent.
       ...(m.createdAt != null ? { createdAt: m.createdAt } : {}),
+      // tl2256 R3: conditional spread keeps pre-R3 item shapes byte-identical
+      // when the wire row carries no durable id (两形态读取).
+      ...(m.messageId ? { messageId: m.messageId } : {}),
       memoryCitations: m.memoryCitations,
       searchSources,
     });
