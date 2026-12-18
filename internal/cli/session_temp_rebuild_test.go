@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"reasonix/internal/boot"
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
-	"reasonix/internal/provider"
 )
 
 // TestCLIHotRebuildPathsKeepSessionTemp covers the CLI commands that replace a
@@ -38,7 +38,7 @@ func TestCLIHotRebuildPathsKeepSessionTemp(t *testing.T) {
 			m := newTestChatTUI()
 			m.ctrl = oldCtrl
 			m.modelRef = "deepseek-flash/deepseek-v4-flash"
-			m.buildController = func(_ controllerBuildSpec, _ []provider.Message, _ string, outgoing control.SessionAPI) (*control.Controller, error) {
+			m.buildController = func(_ controllerBuildSpec, _ []contracts.Message, _ string, outgoing control.SessionAPI) (*control.Controller, error) {
 				return control.New(control.Options{
 					Label:       "deepseek-flash",
 					SessionTemp: sessionTempFromCLIController(outgoing),

@@ -8,12 +8,12 @@ import (
 	"path/filepath"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
 	"reasonix/internal/i18n"
 	"reasonix/internal/migration"
 	"reasonix/internal/outputstyle"
-	"reasonix/internal/provider"
 	"reasonix/internal/sandbox"
 	"reasonix/internal/skill"
 	"strconv"
@@ -429,11 +429,11 @@ func (m *chatTUI) runExportCommand(input string) {
 
 	var b strings.Builder
 	b.WriteString("# reasonix session\n\n")
-	lastRole := provider.Role("")
+	lastRole := contracts.Role("")
 	exportedMessages := 0
 	for _, msg := range cliHistoryWithoutPinnedContextRevisions(msgs) {
 		switch msg.Role {
-		case provider.RoleUser:
+		case contracts.RoleUser:
 			// Skip internal steer messages.
 			if _, isSteer := agent.SteerText(msg.Content); isSteer {
 				continue
@@ -442,25 +442,25 @@ func (m *chatTUI) runExportCommand(input string) {
 			if content == "" {
 				continue
 			}
-			if lastRole != provider.RoleUser {
+			if lastRole != contracts.RoleUser {
 				b.WriteString("## User\n\n")
 			}
 			b.WriteString(content)
 			b.WriteString("\n\n")
 			exportedMessages++
-			lastRole = provider.RoleUser
-		case provider.RoleAssistant:
+			lastRole = contracts.RoleUser
+		case contracts.RoleAssistant:
 			content := strings.TrimSpace(msg.Content)
 			if content == "" {
 				continue
 			}
-			if lastRole != provider.RoleAssistant {
+			if lastRole != contracts.RoleAssistant {
 				b.WriteString("## Assistant\n\n")
 			}
 			b.WriteString(content)
 			b.WriteString("\n\n")
 			exportedMessages++
-			lastRole = provider.RoleAssistant
+			lastRole = contracts.RoleAssistant
 		}
 	}
 	if exportedMessages == 0 {

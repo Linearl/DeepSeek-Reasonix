@@ -7,9 +7,9 @@ import (
 	"testing"
 
 	"reasonix/internal/agent"
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
-	"reasonix/internal/provider"
 )
 
 // newBranchFlowChatTUI builds a fresh flat session (schema-1 since tl-1173 P1;
@@ -21,8 +21,8 @@ func newBranchFlowChatTUI(t *testing.T) (chatTUI, *control.Controller, string) {
 	t.Helper()
 	dir := t.TempDir()
 	sess := agent.NewSession("sys")
-	sess.Add(provider.Message{Role: provider.RoleUser, Content: "root prompt"})
-	sess.Add(provider.Message{Role: provider.RoleAssistant, Content: "root answer"})
+	sess.Add(contracts.Message{Role: contracts.RoleUser, Content: "root prompt"})
+	sess.Add(contracts.Message{Role: contracts.RoleAssistant, Content: "root answer"})
 	exec := agent.New(nil, nil, sess, agent.Options{}, event.Discard)
 	ctrl := control.New(control.Options{Executor: exec, SessionDir: dir, Label: "test", Sink: event.Discard})
 	path := filepath.Join(dir, "root.jsonl")
@@ -56,7 +56,7 @@ func TestBranchAndSwitchCommandsMoveBetweenSessionFiles(t *testing.T) {
 	}
 	// The controller bound a fresh session object for the child file; grow the
 	// live one (not the source session the fixture captured).
-	ctrl.Executor().Session().Add(provider.Message{Role: provider.RoleUser, Content: "on the branch"})
+	ctrl.Executor().Session().Add(contracts.Message{Role: contracts.RoleUser, Content: "on the branch"})
 	if err := ctrl.Snapshot(); err != nil {
 		t.Fatal(err)
 	}
@@ -81,8 +81,8 @@ func TestSessionsDiagnoseCountsSessionLogHeadsAndCleanupLeavesThem(t *testing.T)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "log.jsonl")
 	s := agent.NewSession("system")
-	s.Add(provider.Message{Role: provider.RoleUser, Content: "shared question"})
-	s.Add(provider.Message{Role: provider.RoleAssistant, Content: "shared answer"})
+	s.Add(contracts.Message{Role: contracts.RoleUser, Content: "shared question"})
+	s.Add(contracts.Message{Role: contracts.RoleAssistant, Content: "shared answer"})
 	if err := s.Save(path); err != nil {
 		t.Fatal(err)
 	}

@@ -9,10 +9,10 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"reasonix/internal/billing"
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
 	"reasonix/internal/i18n"
-	"reasonix/internal/provider"
 )
 
 func TestTurnReceiptKeepsCompletePerTurnBreakdown(t *testing.T) {
@@ -22,7 +22,7 @@ func TestTurnReceiptKeepsCompletePerTurnBreakdown(t *testing.T) {
 	configureCLITheme("dark")
 	i18n.DetectLanguage("zh")
 
-	u := &provider.Usage{
+	u := &contracts.Usage{
 		PromptTokens:     13_625,
 		CompletionTokens: 392,
 		TotalTokens:      14_017,
@@ -30,7 +30,7 @@ func TestTurnReceiptKeepsCompletePerTurnBreakdown(t *testing.T) {
 		CacheMissTokens:  441,
 		ReasoningTokens:  24,
 	}
-	p := &provider.Pricing{CacheHit: .1, Input: 1, Output: 2}
+	p := &contracts.Pricing{CacheHit: .1, Input: 1, Output: 2}
 	got := renderTurnReceipt(u, p, nil)
 	for _, want := range []string{
 		"本轮", "14.0K tok", "in 13.6K", "cached 13.2K", "new 441",
@@ -51,7 +51,7 @@ func TestTurnReceiptShowsOccurrenceRateBand(t *testing.T) {
 	activeColorProfile = colorprofile.NoTTY
 	configureCLITheme("dark")
 	i18n.DetectLanguage("zh")
-	u := &provider.Usage{PromptTokens: 1, TotalTokens: 1}
+	u := &contracts.Usage{PromptTokens: 1, TotalTokens: 1}
 	q := &billing.CostQuote{Original: billing.Money{Amount: "0.01", Currency: "CNY"}, CostComplete: true, RateBand: billing.RateBandOffPeak}
 	if got := ansi.Strip(renderQuotedTurnReceipt(u, q, nil)); !strings.Contains(got, "低峰") {
 		t.Fatalf("receipt = %q, want low-rate label", got)
@@ -93,7 +93,7 @@ func TestTurnReceiptFallsBackToDerivedFreshTokensAndWrapsCleanly(t *testing.T) {
 	configureCLITheme("dark")
 	i18n.DetectLanguage("en")
 
-	got := renderTurnReceipt(&provider.Usage{
+	got := renderTurnReceipt(&contracts.Usage{
 		PromptTokens: 1_200, CompletionTokens: 80, TotalTokens: 1_280, CacheHitTokens: 900,
 	}, nil, &event.CacheDiagnostics{PrefixChanged: true, PrefixChangeReasons: []string{"tools"}})
 	plain := ansi.Strip(got)
@@ -113,7 +113,7 @@ func TestTurnReceiptIgnoresEmptyUsage(t *testing.T) {
 	if got := renderTurnReceipt(nil, nil, nil); got != "" {
 		t.Fatalf("nil usage receipt = %q, want empty", got)
 	}
-	if got := renderTurnReceipt(&provider.Usage{}, nil, nil); got != "" {
+	if got := renderTurnReceipt(&contracts.Usage{}, nil, nil); got != "" {
 		t.Fatalf("empty usage receipt = %q, want empty", got)
 	}
 }
@@ -125,7 +125,7 @@ func TestTurnReceiptMarksEstimatedUsage(t *testing.T) {
 	configureCLITheme("dark")
 	i18n.DetectLanguage("en")
 
-	got := renderTurnReceipt(&provider.Usage{TotalTokens: 1_024, Estimated: true}, nil, nil)
+	got := renderTurnReceipt(&contracts.Usage{TotalTokens: 1_024, Estimated: true}, nil, nil)
 	for _, want := range []string{"≈1.0K tok", "estimated"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("estimated turn receipt %q missing %q", got, want)
@@ -168,7 +168,7 @@ func TestTurnReceiptAdaptsContrastAcrossThemes(t *testing.T) {
 	} {
 		t.Run(tt.mode, func(t *testing.T) {
 			configureCLITheme(tt.mode)
-			receipt := renderTurnReceipt(&provider.Usage{
+			receipt := renderTurnReceipt(&contracts.Usage{
 				PromptTokens: 900, CompletionTokens: 100, TotalTokens: 1_000,
 			}, nil, nil)
 			band := renderTurnReceiptBand(receipt, 80)

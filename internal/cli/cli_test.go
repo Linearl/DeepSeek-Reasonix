@@ -12,8 +12,8 @@ import (
 import (
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
-	"reasonix/internal/provider"
 )
 
 func TestChdirTo(t *testing.T) {
@@ -51,7 +51,7 @@ func TestModelForResumePathUsesStoredModelWhenAvailable(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "session.jsonl")
 	session := agent.NewSession("sys")
-	session.Add(provider.Message{Role: provider.RoleUser, Content: "hello"})
+	session.Add(contracts.Message{Role: contracts.RoleUser, Content: "hello"})
 	if err := session.Save(path); err != nil {
 		t.Fatal(err)
 	}

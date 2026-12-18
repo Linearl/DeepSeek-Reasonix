@@ -8,7 +8,7 @@ import (
 
 	"github.com/spf13/pflag"
 	"reasonix/internal/agent"
-	"reasonix/internal/provider"
+	"reasonix/internal/contracts"
 )
 
 func TestSplitAllowedToolRules(t *testing.T) {
@@ -166,8 +166,8 @@ func saveQueryTestSession(t *testing.T, dir, name, prompt string) string {
 	t.Helper()
 	path := filepath.Join(dir, name)
 	session := agent.NewSession("")
-	session.Add(provider.Message{Role: provider.RoleUser, Content: prompt})
-	session.Add(provider.Message{Role: provider.RoleAssistant, Content: "done"})
+	session.Add(contracts.Message{Role: contracts.RoleUser, Content: prompt})
+	session.Add(contracts.Message{Role: contracts.RoleAssistant, Content: "done"})
 	if err := session.Save(path); err != nil {
 		t.Fatal(err)
 	}

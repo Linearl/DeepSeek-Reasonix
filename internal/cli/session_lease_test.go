@@ -12,7 +12,6 @@ import (
 	"reasonix/internal/contracts"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
-	"reasonix/internal/provider"
 )
 
 // holdSessionLease simulates another runtime owning path for the duration of
@@ -195,8 +194,8 @@ func TestCopySessionForWritingDuplicatesTranscript(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src.jsonl")
 	s := agent.NewSession("sys")
-	s.Add(provider.Message{Role: provider.RoleUser, Content: "question"})
-	s.Add(provider.Message{Role: provider.RoleAssistant, Content: "answer"})
+	s.Add(contracts.Message{Role: contracts.RoleUser, Content: "question"})
+	s.Add(contracts.Message{Role: contracts.RoleAssistant, Content: "answer"})
 	if err := s.Save(src); err != nil {
 		t.Fatal(err)
 	}

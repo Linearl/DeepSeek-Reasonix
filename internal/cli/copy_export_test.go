@@ -10,12 +10,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"reasonix/internal/agent"
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
-	"reasonix/internal/provider"
 )
 
-func newTestChatTUIWithMessages(t *testing.T, workspaceRoot string, msgs ...provider.Message) chatTUI {
+func newTestChatTUIWithMessages(t *testing.T, workspaceRoot string, msgs ...contracts.Message) chatTUI {
 	t.Helper()
 	sess := agent.NewSession("system prompt should not export")
 	for _, msg := range msgs {
@@ -64,13 +64,13 @@ func sessionExportFiles(t *testing.T, dir string) []string {
 
 func TestSlashCopyDirectIndexUsesCurrentTurnNewestFirst(t *testing.T) {
 	m := newTestChatTUIWithMessages(t, "",
-		provider.Message{Role: provider.RoleUser, Content: "old prompt"},
-		provider.Message{Role: provider.RoleAssistant, Content: "old answer"},
-		provider.Message{Role: provider.RoleUser, Content: "current prompt"},
-		provider.Message{Role: provider.RoleAssistant, Content: "first current answer"},
-		provider.Message{Role: provider.RoleAssistant, Content: "..."},
-		provider.Message{Role: provider.RoleTool, Content: "tool result"},
-		provider.Message{Role: provider.RoleAssistant, Content: "second current answer"},
+		contracts.Message{Role: contracts.RoleUser, Content: "old prompt"},
+		contracts.Message{Role: contracts.RoleAssistant, Content: "old answer"},
+		contracts.Message{Role: contracts.RoleUser, Content: "current prompt"},
+		contracts.Message{Role: contracts.RoleAssistant, Content: "first current answer"},
+		contracts.Message{Role: contracts.RoleAssistant, Content: "..."},
+		contracts.Message{Role: contracts.RoleTool, Content: "tool result"},
+		contracts.Message{Role: contracts.RoleAssistant, Content: "second current answer"},
 	)
 
 	requireClipboardCommand(t, m.runCopyCommand("/copy 1"), "second current answer")
@@ -82,9 +82,9 @@ func TestSlashCopyDirectIndexUsesCurrentTurnNewestFirst(t *testing.T) {
 
 func TestSlashCopyPickerCopiesSelectedAssistantMessage(t *testing.T) {
 	m := newTestChatTUIWithMessages(t, "",
-		provider.Message{Role: provider.RoleUser, Content: "current prompt"},
-		provider.Message{Role: provider.RoleAssistant, Content: "first current answer"},
-		provider.Message{Role: provider.RoleAssistant, Content: "second current answer"},
+		contracts.Message{Role: contracts.RoleUser, Content: "current prompt"},
+		contracts.Message{Role: contracts.RoleAssistant, Content: "first current answer"},
+		contracts.Message{Role: contracts.RoleAssistant, Content: "second current answer"},
 	)
 
 	if cmd := m.runCopyCommand("/copy"); cmd != nil {
@@ -115,20 +115,20 @@ func TestSlashExportFiltersInternalAndReferencedContext(t *testing.T) {
 		"<file path=\"auth_private.go\">\nconst hiddenReference = true\n</file>\n\n" +
 		"please explain @auth_private.go"
 	m := newTestChatTUIWithMessages(t, dir,
-		provider.Message{Role: provider.RoleUser, Origin: provider.MessageOriginHost, Content: "<pinned_context_revision>private pinned body</pinned_context_revision>"},
-		provider.Message{Role: provider.RoleUser, Content: expandedReference},
-		provider.Message{Role: provider.RoleUser, Content: agent.MidTurnSteerPrefix + "\ninternal steer should not export"},
-		provider.Message{
-			Role:             provider.RoleAssistant,
+		contracts.Message{Role: contracts.RoleUser, Origin: contracts.MessageOriginHost, Content: "<pinned_context_revision>private pinned body</pinned_context_revision>"},
+		contracts.Message{Role: contracts.RoleUser, Content: expandedReference},
+		contracts.Message{Role: contracts.RoleUser, Content: agent.MidTurnSteerPrefix + "\ninternal steer should not export"},
+		contracts.Message{
+			Role:             contracts.RoleAssistant,
 			Content:          "visible answer",
 			ReasoningContent: "private thinking should not export",
-			ToolCalls: []provider.ToolCall{{
+			ToolCalls: []contracts.ToolCall{{
 				ID:        "call_1",
 				Name:      "read_file",
 				Arguments: `{"path":"private-tool-input.txt"}`,
 			}},
 		},
-		provider.Message{Role: provider.RoleTool, ToolCallID: "call_1", Name: "read_file", Content: "tool output should not export"},
+		contracts.Message{Role: contracts.RoleTool, ToolCallID: "call_1", Name: "read_file", Content: "tool output should not export"},
 	)
 
 	m.runExportCommand("/export")
@@ -171,10 +171,10 @@ func TestSlashExportFiltersInternalAndReferencedContext(t *testing.T) {
 }
 
 func TestSlashCopyIgnoresTrailingPinnedRevision(t *testing.T) {
-	msgs := []provider.Message{
-		{Role: provider.RoleUser, Content: "current prompt"},
-		{Role: provider.RoleAssistant, Content: "current answer"},
-		{Role: provider.RoleUser, Origin: provider.MessageOriginHost, Content: "<pinned_context_revision>private pinned body</pinned_context_revision>"},
+	msgs := []contracts.Message{
+		{Role: contracts.RoleUser, Content: "current prompt"},
+		{Role: contracts.RoleAssistant, Content: "current answer"},
+		{Role: contracts.RoleUser, Origin: contracts.MessageOriginHost, Content: "<pinned_context_revision>private pinned body</pinned_context_revision>"},
 	}
 	if got := copyAssistantParts(msgs); !reflect.DeepEqual(got, []string{"current answer"}) {
 		t.Fatalf("copyAssistantParts() = %#v, want current answer", got)
@@ -184,18 +184,18 @@ func TestSlashCopyIgnoresTrailingPinnedRevision(t *testing.T) {
 func TestSlashExportDoesNotWriteEmptyMarkdown(t *testing.T) {
 	tests := []struct {
 		name string
-		msgs []provider.Message
+		msgs []contracts.Message
 	}{
 		{
 			name: "system only",
 		},
 		{
 			name: "filtered only",
-			msgs: []provider.Message{
-				{Role: provider.RoleUser, Content: agent.MidTurnSteerPrefix + "\ninternal steer should not export"},
-				{Role: provider.RoleUser, Content: control.PlanModeMarker},
-				{Role: provider.RoleAssistant, Content: "   "},
-				{Role: provider.RoleTool, ToolCallID: "call_1", Name: "read_file", Content: "tool output should not export"},
+			msgs: []contracts.Message{
+				{Role: contracts.RoleUser, Content: agent.MidTurnSteerPrefix + "\ninternal steer should not export"},
+				{Role: contracts.RoleUser, Content: control.PlanModeMarker},
+				{Role: contracts.RoleAssistant, Content: "   "},
+				{Role: contracts.RoleTool, ToolCallID: "call_1", Name: "read_file", Content: "tool output should not export"},
 			},
 		},
 	}

@@ -15,10 +15,10 @@ import (
 	"reasonix/internal/boot"
 	"reasonix/internal/command"
 	"reasonix/internal/config"
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
 	"reasonix/internal/plugin"
-	"reasonix/internal/provider"
 	"reasonix/internal/skill"
 )
 
@@ -107,7 +107,7 @@ type chatTUI struct {
 	// pinned just above the input (see renderTodoPanel). "" when there's no list.
 	// Persists across turns until the work completes or a new session starts.
 	todoArgs      string
-	searchSources []provider.ServerSearchHit // post-answer footnotes; cleared when the turn settles
+	searchSources []contracts.ServerSearchHit // post-answer footnotes; cleared when the turn settles
 
 	// marker rides in outgoing user messages so the cache-stable prompt prefix is
 	// left untouched.
@@ -137,7 +137,7 @@ type chatTUI struct {
 
 	// history is a resumed session's messages, committed to scrollback once on
 	// the first WindowSizeMsg so a reopened chat shows its prior transcript.
-	history []provider.Message
+	history []contracts.Message
 
 	// reasoning accumulates the in-progress thinking stream (dim); pending
 	// accumulates the in-progress answer (raw markdown). They are committed to
@@ -364,7 +364,7 @@ type chatTUI struct {
 	// outgoing controller, passed through so the replacement can carry forward
 	// same-session tool grants and Plan-mode read-only command trust that
 	// don't travel through carry/resumePath (see Controller.RestoreSessionAuthorizations).
-	buildController func(spec controllerBuildSpec, carry []provider.Message, resumePath string, oldCtrl control.SessionAPI) (*control.Controller, error)
+	buildController func(spec controllerBuildSpec, carry []contracts.Message, resumePath string, oldCtrl control.SessionAPI) (*control.Controller, error)
 	// rebuildRuntime builds the /reload replacement through boot.Rebuild:
 	// same model/profile/effort, but tools, skills, commands, hooks, MCP
 	// servers, and providers are discovered fresh and the session state

@@ -5,11 +5,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"errors"
 	"fmt"
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
 	"reasonix/internal/i18n"
 	"reasonix/internal/memory"
-	"reasonix/internal/provider"
 	"reasonix/internal/sessioninbox"
 	"runtime"
 	"strings"
@@ -35,7 +35,7 @@ func (m chatTUI) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// that the width is known.
 		if !m.started {
 			m.started = true
-			history := append([]provider.Message(nil), m.history...)
+			history := append([]contracts.Message(nil), m.history...)
 			m.commitTranscriptSource(transcriptSource{
 				kind: transcriptSourceReplayBundle, raw: m.missing, history: history,
 			})

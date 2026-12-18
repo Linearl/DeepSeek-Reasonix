@@ -12,7 +12,7 @@ import (
 	"github.com/atotto/clipboard"
 	"github.com/charmbracelet/x/ansi"
 
-	"reasonix/internal/provider"
+	"reasonix/internal/contracts"
 )
 
 type transcriptSourceKind uint8
@@ -43,7 +43,7 @@ type transcriptSource struct {
 	copyRendered string
 	planMode     bool
 	maxLines     int
-	history      []provider.Message
+	history      []contracts.Message
 }
 
 func (m *chatTUI) ensureTranscriptSources() {

@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
-	"reasonix/internal/provider"
 	"reasonix/internal/sessioninbox"
 )
 
@@ -86,7 +86,7 @@ func TestDrainedLifecyclePreservesOrder(t *testing.T) {
 func TestDrainedTurnStartResetsBeforeNewUsage(t *testing.T) {
 	events := make(chan event.Event, 2)
 	events <- event.Event{Kind: event.TurnStarted}
-	events <- event.Event{Kind: event.Usage, Usage: &provider.Usage{CompletionTokens: 3}}
+	events <- event.Event{Kind: event.Usage, Usage: &contracts.Usage{CompletionTokens: 3}}
 	m := newChatTUI(control.New(control.Options{}), "", events, 80)
 	m.state = tuiRunning
 	m.turnTokens = 100

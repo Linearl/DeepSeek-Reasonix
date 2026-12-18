@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"reasonix/internal/agent"
+	"reasonix/internal/contracts"
 	"reasonix/internal/event"
-	"reasonix/internal/provider"
 )
 
 func TestRunOutputTextPrintsOnlyFinalMessage(t *testing.T) {
@@ -32,7 +32,7 @@ func TestRunOutputJSONResult(t *testing.T) {
 	var out bytes.Buffer
 	sink := newRunOutputSink(&out, runOutputJSON)
 	sink.Emit(event.Event{Kind: event.Message, Text: "done"})
-	sink.Emit(event.Event{Kind: event.Usage, Usage: &provider.Usage{
+	sink.Emit(event.Event{Kind: event.Usage, Usage: &contracts.Usage{
 		PromptTokens: 12, CompletionTokens: 3, CacheHitTokens: 8, CacheMissTokens: 4, Estimated: true,
 	}})
 	sink.Emit(event.Event{Kind: event.TurnDone})
@@ -68,8 +68,8 @@ func TestRunOutputJSONIncludesCurrencyAwareCostFields(t *testing.T) {
 			sink := newRunOutputSink(&out, runOutputJSON)
 			sink.Emit(event.Event{
 				Kind:    event.Usage,
-				Usage:   &provider.Usage{PromptTokens: 1_000_000, CompletionTokens: 500_000},
-				Pricing: &provider.Pricing{Input: 1, Output: 2, Currency: tt.currency},
+				Usage:   &contracts.Usage{PromptTokens: 1_000_000, CompletionTokens: 500_000},
+				Pricing: &contracts.Pricing{Input: 1, Output: 2, Currency: tt.currency},
 			})
 			if err := sink.Finalize("abc", time.Now(), nil); err != nil {
 				t.Fatal(err)
@@ -91,8 +91,8 @@ func TestRunOutputJSONTotalsMoreThanAuditLimit(t *testing.T) {
 	for range 65 {
 		sink.Emit(event.Event{
 			Kind:    event.Usage,
-			Usage:   &provider.Usage{PromptTokens: 1_000_000},
-			Pricing: &provider.Pricing{Input: 1, Currency: "USD"},
+			Usage:   &contracts.Usage{PromptTokens: 1_000_000},
+			Pricing: &contracts.Pricing{Input: 1, Currency: "USD"},
 		})
 	}
 	if err := sink.Finalize("abc", time.Now(), nil); err != nil {
@@ -118,8 +118,8 @@ func TestRunOutputJSONRejectsMixedPricingCurrencies(t *testing.T) {
 	for _, currency := range []string{"$", "¥"} {
 		sink.Emit(event.Event{
 			Kind:    event.Usage,
-			Usage:   &provider.Usage{PromptTokens: 1_000_000},
-			Pricing: &provider.Pricing{Input: 1, Currency: currency},
+			Usage:   &contracts.Usage{PromptTokens: 1_000_000},
+			Pricing: &contracts.Pricing{Input: 1, Currency: currency},
 		})
 	}
 	if err := sink.Finalize("abc", time.Now(), nil); err != nil {
@@ -183,7 +183,7 @@ func TestRunOutputEventsJSONLIsStructuredAndRedacted(t *testing.T) {
 		ID: "PRIVATE TOOL ID", Name: "PRIVATE TOOL NAME", Args: `{"command":"PRIVATE COMMAND"}`, Output: "PRIVATE OUTPUT", Err: "PRIVATE ERROR",
 	}})
 	sink.Emit(event.Event{Kind: event.ToolProgress, Tool: event.Tool{ID: "PRIVATE TOOL ID", Name: "PRIVATE TOOL NAME"}})
-	sink.Emit(event.Event{Kind: event.Usage, Usage: &provider.Usage{PromptTokens: 4, CompletionTokens: 2, Estimated: true}})
+	sink.Emit(event.Event{Kind: event.Usage, Usage: &contracts.Usage{PromptTokens: 4, CompletionTokens: 2, Estimated: true}})
 	if err := sink.Finalize("session-1", time.Now(), nil); err != nil {
 		t.Fatal(err)
 	}

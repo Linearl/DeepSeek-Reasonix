@@ -13,9 +13,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"reasonix/internal/agent"
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
-	"reasonix/internal/provider"
 )
 
 func TestExpandPastedBlocksImage(t *testing.T) {
@@ -39,8 +39,8 @@ func TestRecoverOrphanedPasteLabelFromHistory(t *testing.T) {
 		label: "[Pasted text #4 · 2 lines]",
 		text:  "old\nbody",
 	}
-	history := []provider.Message{{
-		Role:    provider.RoleUser,
+	history := []contracts.Message{{
+		Role:    contracts.RoleUser,
 		Content: renderFoldedPasteBlock(block),
 	}}
 
@@ -56,8 +56,8 @@ func TestRecoverOrphanedPasteLabelPreservesOriginalWhitespace(t *testing.T) {
 		label: "[Pasted text #5 · 5 lines]",
 		text:  "\n  first line\nsecond line  \n\n",
 	}
-	history := []provider.Message{{
-		Role:    provider.RoleUser,
+	history := []contracts.Message{{
+		Role:    contracts.RoleUser,
 		Content: renderFoldedPasteBlock(block),
 	}}
 
@@ -74,8 +74,8 @@ func TestRecoverOrphanedPasteLabelPreservesEmbeddedEndMarker(t *testing.T) {
 		label: label,
 		text:  "first\n--- End " + label + " ---\nlast",
 	}
-	history := []provider.Message{{
-		Role:    provider.RoleUser,
+	history := []contracts.Message{{
+		Role:    contracts.RoleUser,
 		Content: renderFoldedPasteBlock(block),
 	}}
 
@@ -88,10 +88,10 @@ func TestRecoverOrphanedPasteLabelPreservesEmbeddedEndMarker(t *testing.T) {
 
 func TestRecoverOrphanedPasteLabelLeavesConflictingExpansionsUnchanged(t *testing.T) {
 	label := "[Pasted text #4 · 2 lines]"
-	history := []provider.Message{
-		{Role: provider.RoleUser, Content: renderFoldedPasteBlock(pastedBlock{label: label, text: "old\nbody"})},
-		{Role: provider.RoleAssistant, Content: renderFoldedPasteBlock(pastedBlock{label: label, text: "untrusted\nbody"})},
-		{Role: provider.RoleUser, Content: renderFoldedPasteBlock(pastedBlock{label: label, text: "new\nbody"})},
+	history := []contracts.Message{
+		{Role: contracts.RoleUser, Content: renderFoldedPasteBlock(pastedBlock{label: label, text: "old\nbody"})},
+		{Role: contracts.RoleAssistant, Content: renderFoldedPasteBlock(pastedBlock{label: label, text: "untrusted\nbody"})},
+		{Role: contracts.RoleUser, Content: renderFoldedPasteBlock(pastedBlock{label: label, text: "new\nbody"})},
 	}
 
 	if got := recoverOrphanedPasteLabelsFromHistory(label, nil, history); got != label {
@@ -102,10 +102,10 @@ func TestRecoverOrphanedPasteLabelLeavesConflictingExpansionsUnchanged(t *testin
 func TestRecoverOrphanedPasteLabelAcceptsRepeatedIdenticalExpansion(t *testing.T) {
 	label := "[Pasted text #4 · 2 lines]"
 	block := pastedBlock{label: label, text: "same\nbody"}
-	history := []provider.Message{
-		{Role: provider.RoleUser, Content: renderFoldedPasteBlock(block)},
-		{Role: provider.RoleAssistant, Content: renderFoldedPasteBlock(pastedBlock{label: label, text: "untrusted\nbody"})},
-		{Role: provider.RoleUser, Content: renderFoldedPasteBlock(block)},
+	history := []contracts.Message{
+		{Role: contracts.RoleUser, Content: renderFoldedPasteBlock(block)},
+		{Role: contracts.RoleAssistant, Content: renderFoldedPasteBlock(pastedBlock{label: label, text: "untrusted\nbody"})},
+		{Role: contracts.RoleUser, Content: renderFoldedPasteBlock(block)},
 	}
 
 	got := recoverOrphanedPasteLabelsFromHistory(label, nil, history)
@@ -117,8 +117,8 @@ func TestRecoverOrphanedPasteLabelAcceptsRepeatedIdenticalExpansion(t *testing.T
 
 func TestRecoverOrphanedPasteLabelLeavesUnverifiedTextUnchanged(t *testing.T) {
 	sent := "explain [Pasted text #9 · 10 lines] syntax"
-	history := []provider.Message{{
-		Role:    provider.RoleAssistant,
+	history := []contracts.Message{{
+		Role:    contracts.RoleAssistant,
 		Content: renderFoldedPasteBlock(pastedBlock{label: "[Pasted text #9 · 10 lines]", text: "assistant\ncontent"}),
 	}}
 
@@ -129,8 +129,8 @@ func TestRecoverOrphanedPasteLabelLeavesUnverifiedTextUnchanged(t *testing.T) {
 
 func TestRecoverOrphanedPasteLabelIgnoresPinnedRevision(t *testing.T) {
 	block := pastedBlock{label: "[Pasted text #9 · 2 lines]", text: "private\nbody"}
-	history := []provider.Message{{
-		Role: provider.RoleUser, Origin: provider.MessageOriginHost,
+	history := []contracts.Message{{
+		Role: contracts.RoleUser, Origin: contracts.MessageOriginHost,
 		Content: "<pinned_context_revision>" + renderFoldedPasteBlock(block) + "</pinned_context_revision>",
 	}}
 	if got := recoverOrphanedPasteLabelsFromHistory(block.label, nil, history); got != block.label {
@@ -141,7 +141,7 @@ func TestRecoverOrphanedPasteLabelIgnoresPinnedRevision(t *testing.T) {
 func TestRecoverOrphanedPasteLabelDoesNotReexpandRenderedBlock(t *testing.T) {
 	block := pastedBlock{label: "[Pasted text #4 · 2 lines]", text: "old\nbody"}
 	rendered := renderFoldedPasteBlock(block)
-	history := []provider.Message{{Role: provider.RoleUser, Content: rendered}}
+	history := []contracts.Message{{Role: contracts.RoleUser, Content: rendered}}
 
 	if got := recoverOrphanedPasteLabelsFromHistory(rendered, nil, history); got != rendered {
 		t.Fatalf("rendered block = %q, want unchanged %q", got, rendered)
@@ -149,9 +149,9 @@ func TestRecoverOrphanedPasteLabelDoesNotReexpandRenderedBlock(t *testing.T) {
 }
 
 func TestNextPasteIDForHistoryContinuesAcrossReload(t *testing.T) {
-	history := []provider.Message{
-		{Role: provider.RoleUser, Content: "[Pasted text #2 · 4 lines]"},
-		{Role: provider.RoleAssistant, Content: "--- Begin [Pasted text #7 · 3 lines] ---"},
+	history := []contracts.Message{
+		{Role: contracts.RoleUser, Content: "[Pasted text #2 · 4 lines]"},
+		{Role: contracts.RoleAssistant, Content: "--- Begin [Pasted text #7 · 3 lines] ---"},
 	}
 	if got, _ := pasteIDStateForHistory(history); got != 8 {
 		t.Fatalf("pasteIDStateForHistory = %d, want 8", got)
@@ -162,8 +162,8 @@ func TestNextPasteIDForHistoryContinuesAcrossReload(t *testing.T) {
 }
 
 func TestNextPasteIDForHistoryDoesNotOverflow(t *testing.T) {
-	history := []provider.Message{{
-		Role:    provider.RoleAssistant,
+	history := []contracts.Message{{
+		Role:    contracts.RoleAssistant,
 		Content: foldedPasteLabel(math.MaxInt, 1),
 	}}
 	if got, _ := pasteIDStateForHistory(history); got != 1 {
@@ -172,10 +172,10 @@ func TestNextPasteIDForHistoryDoesNotOverflow(t *testing.T) {
 }
 
 func TestTakeNextPasteIDSkipsUsedIDsAcrossWrap(t *testing.T) {
-	history := []provider.Message{
-		{Role: provider.RoleUser, Content: foldedPasteLabel(1, 1)},
-		{Role: provider.RoleAssistant, Content: foldedPasteLabel(math.MaxInt-1, 1)},
-		{Role: provider.RoleAssistant, Content: foldedPasteLabel(math.MaxInt, 1)},
+	history := []contracts.Message{
+		{Role: contracts.RoleUser, Content: foldedPasteLabel(1, 1)},
+		{Role: contracts.RoleAssistant, Content: foldedPasteLabel(math.MaxInt-1, 1)},
+		{Role: contracts.RoleAssistant, Content: foldedPasteLabel(math.MaxInt, 1)},
 	}
 	next, used := pasteIDStateForHistory(history)
 	m := &chatTUI{nextPasteID: next, usedPasteIDs: used}
@@ -201,7 +201,7 @@ func TestTakeNextPasteIDWrapsAfterMaxInt(t *testing.T) {
 func TestTakeNextPasteIDSynchronizesAdoptedControllerHistory(t *testing.T) {
 	first := pastedBlock{label: "[Pasted text #1 · 1 lines]", text: "first"}
 	session := agent.NewSession("system")
-	session.Add(provider.Message{Role: provider.RoleUser, Content: renderFoldedPasteBlock(first)})
+	session.Add(contracts.Message{Role: contracts.RoleUser, Content: renderFoldedPasteBlock(first)})
 	executor := agent.New(nil, nil, session, agent.Options{}, event.Discard)
 	ctrl := control.New(control.Options{Executor: executor, Label: "review"})
 	t.Cleanup(ctrl.Close)
@@ -210,8 +210,8 @@ func TestTakeNextPasteIDSynchronizesAdoptedControllerHistory(t *testing.T) {
 
 	second := pastedBlock{label: "[Pasted text #2 · 1 lines]", text: "second"}
 	adopted := agent.NewSession("system")
-	adopted.Add(provider.Message{Role: provider.RoleUser, Content: renderFoldedPasteBlock(first)})
-	adopted.Add(provider.Message{Role: provider.RoleUser, Content: renderFoldedPasteBlock(second)})
+	adopted.Add(contracts.Message{Role: contracts.RoleUser, Content: renderFoldedPasteBlock(first)})
+	adopted.Add(contracts.Message{Role: contracts.RoleUser, Content: renderFoldedPasteBlock(second)})
 	executor.SetSession(adopted)
 
 	if got := m.takeNextPasteID(); got != 3 {

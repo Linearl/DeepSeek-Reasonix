@@ -22,10 +22,10 @@ import (
 	"reasonix/internal/checkpoint"
 	"reasonix/internal/command"
 	"reasonix/internal/config"
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
 	"reasonix/internal/i18n"
-	"reasonix/internal/provider"
 	"reasonix/internal/secrets"
 	"reasonix/internal/skill"
 	"reasonix/internal/testenv"
@@ -703,7 +703,7 @@ func TestMCPManagerHidesComposerBox(t *testing.T) {
 func TestClearCommandRequiresConfirmationAndDiscardsSession(t *testing.T) {
 	dir := t.TempDir()
 	sess := agent.NewSession("sys")
-	sess.Add(provider.Message{Role: provider.RoleUser, Content: "old context"})
+	sess.Add(contracts.Message{Role: contracts.RoleUser, Content: "old context"})
 	exec := agent.New(nil, nil, sess, agent.Options{}, event.Discard)
 	path := filepath.Join(dir, "session.jsonl")
 	ctrl := control.New(control.Options{Executor: exec, SystemPrompt: "sys", SessionDir: dir, SessionPath: path, Label: "test"})
@@ -769,7 +769,7 @@ func TestClearCommandRequiresConfirmationAndDiscardsSession(t *testing.T) {
 		t.Fatalf("confirmed /clear should remove the old transcript, stat err=%v", err)
 	}
 	current := exec.Session().Snapshot()
-	if len(current) != 1 || current[0].Role != provider.RoleSystem || current[0].Content != "sys" {
+	if len(current) != 1 || current[0].Role != contracts.RoleSystem || current[0].Content != "sys" {
 		t.Fatalf("cleared context = %+v, want only system prompt", current)
 	}
 	if len(m.transcript) == 0 || strings.Contains(strings.Join(m.transcript, "\n"), "old context") {
@@ -787,7 +787,7 @@ func TestClearCommandRequiresConfirmationAndDiscardsSession(t *testing.T) {
 func TestClearCommandInYOLOModeSkipsConfirmation(t *testing.T) {
 	dir := t.TempDir()
 	sess := agent.NewSession("sys")
-	sess.Add(provider.Message{Role: provider.RoleUser, Content: "old context"})
+	sess.Add(contracts.Message{Role: contracts.RoleUser, Content: "old context"})
 	exec := agent.New(nil, nil, sess, agent.Options{}, event.Discard)
 	path := filepath.Join(dir, "session.jsonl")
 	ctrl := control.New(control.Options{Executor: exec, SystemPrompt: "sys", SessionDir: dir, SessionPath: path, Label: "test"})
@@ -810,7 +810,7 @@ func TestClearCommandInYOLOModeSkipsConfirmation(t *testing.T) {
 		t.Fatalf("/clear in YOLO mode should remove the old transcript, stat err=%v", err)
 	}
 	current := exec.Session().Snapshot()
-	if len(current) != 1 || current[0].Role != provider.RoleSystem || current[0].Content != "sys" {
+	if len(current) != 1 || current[0].Role != contracts.RoleSystem || current[0].Content != "sys" {
 		t.Fatalf("cleared context = %+v, want only system prompt", current)
 	}
 }
@@ -818,7 +818,7 @@ func TestClearCommandInYOLOModeSkipsConfirmation(t *testing.T) {
 func TestClearCommandFailureKeepsDisplayAndDoesNotClearScreen(t *testing.T) {
 	dir := t.TempDir()
 	sess := agent.NewSession("sys")
-	sess.Add(provider.Message{Role: provider.RoleUser, Content: "old context"})
+	sess.Add(contracts.Message{Role: contracts.RoleUser, Content: "old context"})
 	exec := agent.New(nil, nil, sess, agent.Options{}, event.Discard)
 	path := filepath.Join(dir, "session.jsonl")
 	runner := &blockingTurnRunner{started: make(chan struct{})}
@@ -1404,8 +1404,8 @@ func TestIngestEventRoutesByKind(t *testing.T) {
 	}{
 		{"dispatch", event.Event{Kind: event.ToolDispatch, Tool: event.Tool{Name: "read_file", Args: `{"path":"x"}`}}, "● Read(x)"},
 		{"blocked", event.Event{Kind: event.ToolResult, Tool: event.Tool{Name: "bash", Err: "blocked by permission policy"}}, "● Bash ⊘ blocked by permission policy"},
-		{"usage", event.Event{Kind: event.Usage, Usage: &provider.Usage{PromptTokens: 1000, CompletionTokens: 200, TotalTokens: 1200, CacheHitTokens: 900, CacheMissTokens: 100}}, "TURN  1.2K tok"},
-		{"usage-diagnostics", event.Event{Kind: event.Usage, Usage: &provider.Usage{PromptTokens: 1000, CompletionTokens: 200, TotalTokens: 1200}, CacheDiagnostics: &event.CacheDiagnostics{PrefixChanged: true, PrefixChangeReasons: []string{"tools"}}}, "cache prefix changed: tools"},
+		{"usage", event.Event{Kind: event.Usage, Usage: &contracts.Usage{PromptTokens: 1000, CompletionTokens: 200, TotalTokens: 1200, CacheHitTokens: 900, CacheMissTokens: 100}}, "TURN  1.2K tok"},
+		{"usage-diagnostics", event.Event{Kind: event.Usage, Usage: &contracts.Usage{PromptTokens: 1000, CompletionTokens: 200, TotalTokens: 1200}, CacheDiagnostics: &event.CacheDiagnostics{PrefixChanged: true, PrefixChangeReasons: []string{"tools"}}}, "cache prefix changed: tools"},
 		{"notice-info", event.Event{Kind: event.Notice, Level: event.LevelInfo, Text: "compacted 8 messages → summary"}, "  · compacted 8 messages → summary"},
 		{"notice-warn", event.Event{Kind: event.Notice, Level: event.LevelWarn, Text: "response truncated: hit max output tokens"}, "  ! response truncated: hit max output tokens"},
 		{"phase", event.Event{Kind: event.Phase, Text: "planner · planning"}, "[planner · planning]"},
@@ -2432,7 +2432,7 @@ func TestEffortCommandWritesCurrentDeepSeekProvider(t *testing.T) {
 	m := newTestChatTUI()
 	m.ctrl = control.New(control.Options{Label: "deepseek-flash"})
 	m.modelRef = "deepseek-flash/deepseek-v4-flash"
-	m.buildController = func(_ controllerBuildSpec, _ []provider.Message, _ string, _ control.SessionAPI) (*control.Controller, error) {
+	m.buildController = func(_ controllerBuildSpec, _ []contracts.Message, _ string, _ control.SessionAPI) (*control.Controller, error) {
 		return control.New(control.Options{Label: "deepseek-flash"}), nil
 	}
 
@@ -2457,7 +2457,7 @@ func TestEffortCommandRejectsUnsupportedProvider(t *testing.T) {
 	m := newTestChatTUI()
 	m.ctrl = control.New(control.Options{Label: "mimo-pro"})
 	m.modelRef = "mimo-pro/mimo-v2.5-pro"
-	m.buildController = func(_ controllerBuildSpec, _ []provider.Message, _ string, _ control.SessionAPI) (*control.Controller, error) {
+	m.buildController = func(_ controllerBuildSpec, _ []contracts.Message, _ string, _ control.SessionAPI) (*control.Controller, error) {
 		return control.New(control.Options{Label: "mimo-pro"}), nil
 	}
 
@@ -2475,7 +2475,7 @@ func TestEffortCommandAutoClearsProviderEffort(t *testing.T) {
 	m := newTestChatTUI()
 	m.ctrl = control.New(control.Options{Label: "deepseek-flash"})
 	m.modelRef = "deepseek-flash/deepseek-v4-flash"
-	m.buildController = func(_ controllerBuildSpec, _ []provider.Message, _ string, _ control.SessionAPI) (*control.Controller, error) {
+	m.buildController = func(_ controllerBuildSpec, _ []contracts.Message, _ string, _ control.SessionAPI) (*control.Controller, error) {
 		return control.New(control.Options{Label: "deepseek-flash"}), nil
 	}
 
@@ -2581,7 +2581,7 @@ func TestLanguageCommandRefreshesCurrentController(t *testing.T) {
 	m.ctrl = oldCtrl
 	m.modelRef = "deepseek-flash/deepseek-v4-flash"
 	var gotSpec controllerBuildSpec
-	m.buildController = func(spec controllerBuildSpec, _ []provider.Message, _ string, _ control.SessionAPI) (*control.Controller, error) {
+	m.buildController = func(spec controllerBuildSpec, _ []contracts.Message, _ string, _ control.SessionAPI) (*control.Controller, error) {
 		gotSpec = spec
 		return control.New(control.Options{Label: "deepseek-flash"}), nil
 	}
@@ -2612,7 +2612,7 @@ func TestCurrencyCommandPersistsAndRefreshesCurrentController(t *testing.T) {
 	m.ctrl = oldCtrl
 	m.modelRef = "deepseek-flash/deepseek-v4-flash"
 	var gotSpec controllerBuildSpec
-	m.buildController = func(spec controllerBuildSpec, _ []provider.Message, _ string, _ control.SessionAPI) (*control.Controller, error) {
+	m.buildController = func(spec controllerBuildSpec, _ []contracts.Message, _ string, _ control.SessionAPI) (*control.Controller, error) {
 		gotSpec = spec
 		return control.New(control.Options{Label: "deepseek-flash"}), nil
 	}
@@ -2643,7 +2643,7 @@ func TestCurrencyRefreshFailureKeepsCurrentController(t *testing.T) {
 	m := newTestChatTUI()
 	m.ctrl = oldCtrl
 	m.modelRef = "deepseek-flash/deepseek-v4-flash"
-	m.buildController = func(controllerBuildSpec, []provider.Message, string, control.SessionAPI) (*control.Controller, error) {
+	m.buildController = func(controllerBuildSpec, []contracts.Message, string, control.SessionAPI) (*control.Controller, error) {
 		return nil, errors.New("build failed")
 	}
 

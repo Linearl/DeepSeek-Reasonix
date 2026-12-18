@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"reasonix/internal/contracts"
 	"reasonix/internal/event"
 	"reasonix/internal/evidence"
-	"reasonix/internal/provider"
 )
 
 func TestMetricsSinkForwardsEachEventOnce(t *testing.T) {
@@ -52,12 +52,12 @@ func TestMetricsSinkUsesProviderCacheWriteCost(t *testing.T) {
 	s := &metricsSink{inner: event.Discard}
 	s.Emit(event.Event{
 		Kind: event.Usage,
-		Usage: &provider.Usage{
+		Usage: &contracts.Usage{
 			CacheMissTokens:        500_000,
 			CacheWriteTokens:       100_000,
 			CacheWriteBilledTokens: 200_000,
 		},
-		Pricing: &provider.Pricing{Input: 2},
+		Pricing: &contracts.Pricing{Input: 2},
 	})
 	if got := s.Snapshot().Cost; got != 1.2 {
 		t.Fatalf("metrics cost = %f, want 1.2", got)

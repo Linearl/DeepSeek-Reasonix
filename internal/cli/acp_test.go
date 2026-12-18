@@ -11,7 +11,6 @@ import (
 	"reasonix/internal/config"
 	"reasonix/internal/contracts"
 	"reasonix/internal/event"
-	"reasonix/internal/provider"
 
 	_ "reasonix/internal/tool/builtin"
 )
@@ -19,10 +18,10 @@ import (
 const acpTestProviderKind = "acp-test-provider"
 
 func init() {
-	provider.RegisterReasoning(acpTestProviderKind, func(cfg provider.Config) provider.ReasoningCapability {
-		return provider.DeclaredReasoning(cfg, provider.ReasoningOptions(""))
+	contracts.RegisterReasoning(acpTestProviderKind, func(cfg contracts.Config) contracts.ReasoningCapability {
+		return contracts.DeclaredReasoning(cfg, contracts.ReasoningOptions(""))
 	})
-	provider.Register(acpTestProviderKind, func(cfg provider.Config) (provider.Provider, error) {
+	contracts.Register(acpTestProviderKind, func(cfg contracts.Config) (contracts.Provider, error) {
 		return &acpTestProvider{cfg: cfg}, nil
 	})
 }
@@ -362,14 +361,14 @@ func findACPConfigOption(options []acp.SessionConfigOption, id string) (acp.Sess
 }
 
 type acpTestProvider struct {
-	cfg provider.Config
+	cfg contracts.Config
 }
 
 func (p *acpTestProvider) Name() string { return p.cfg.Name }
 
-func (p *acpTestProvider) Stream(context.Context, provider.Request) (<-chan provider.Chunk, error) {
-	ch := make(chan provider.Chunk, 1)
-	ch <- provider.Chunk{Type: provider.ChunkDone}
+func (p *acpTestProvider) Stream(context.Context, contracts.Request) (<-chan contracts.Chunk, error) {
+	ch := make(chan contracts.Chunk, 1)
+	ch <- contracts.Chunk{Type: contracts.ChunkDone}
 	close(ch)
 	return ch, nil
 }

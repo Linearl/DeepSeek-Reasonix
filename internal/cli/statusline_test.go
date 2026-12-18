@@ -16,10 +16,10 @@ import (
 	"reasonix/internal/agent"
 	"reasonix/internal/agent/testutil"
 	"reasonix/internal/config"
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
 	"reasonix/internal/i18n"
-	"reasonix/internal/provider"
 	"reasonix/internal/tool"
 )
 
@@ -360,7 +360,7 @@ func renderStatuslineViewWithCache(t *testing.T) string {
 
 	prov := testutil.NewMock("deepseek-v4-flash", testutil.Turn{
 		Text: "ok",
-		Usage: &provider.Usage{
+		Usage: &contracts.Usage{
 			CacheHitTokens:   900,
 			CacheMissTokens:  100,
 			CompletionTokens: 50,

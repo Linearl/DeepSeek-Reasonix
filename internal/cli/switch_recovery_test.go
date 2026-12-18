@@ -15,10 +15,10 @@ import (
 	"reasonix/internal/agent"
 	"reasonix/internal/boot"
 	"reasonix/internal/config"
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
 	"reasonix/internal/jobs"
-	"reasonix/internal/provider"
 )
 
 func chatTUIWithRunningBackgroundJob(t *testing.T) chatTUI {
@@ -33,7 +33,7 @@ func chatTUIWithRunningBackgroundJob(t *testing.T) chatTUI {
 	m := newTestChatTUI()
 	m.ctrl = ctrl
 	m.modelRef = "deepseek-flash/deepseek-v4-flash"
-	m.buildController = func(controllerBuildSpec, []provider.Message, string, control.SessionAPI) (*control.Controller, error) {
+	m.buildController = func(controllerBuildSpec, []contracts.Message, string, control.SessionAPI) (*control.Controller, error) {
 		t.Fatal("runtime switch built a replacement while a background job was running")
 		return nil, nil
 	}
@@ -104,17 +104,17 @@ func divergedSessionController(t *testing.T, dir, path string) *control.Controll
 func divergedSessionControllerWithRecovery(t *testing.T, dir, path string, onRecovered func(control.SessionRecoveryInfo) error) *control.Controller {
 	t.Helper()
 	disk := agent.NewSession("sys prompt")
-	disk.Add(provider.Message{Role: provider.RoleUser, Content: "first"})
-	disk.Add(provider.Message{Role: provider.RoleAssistant, Content: "one"})
-	disk.Add(provider.Message{Role: provider.RoleUser, Content: "disk second"})
+	disk.Add(contracts.Message{Role: contracts.RoleUser, Content: "first"})
+	disk.Add(contracts.Message{Role: contracts.RoleAssistant, Content: "one"})
+	disk.Add(contracts.Message{Role: contracts.RoleUser, Content: "disk second"})
 	if err := disk.Save(path); err != nil {
 		t.Fatalf("save disk session: %v", err)
 	}
 
 	stale := agent.NewSession("sys prompt")
-	stale.Add(provider.Message{Role: provider.RoleUser, Content: "first"})
-	stale.Add(provider.Message{Role: provider.RoleAssistant, Content: "one"})
-	stale.Add(provider.Message{Role: provider.RoleUser, Content: "local second"})
+	stale.Add(contracts.Message{Role: contracts.RoleUser, Content: "first"})
+	stale.Add(contracts.Message{Role: contracts.RoleAssistant, Content: "one"})
+	stale.Add(contracts.Message{Role: contracts.RoleUser, Content: "local second"})
 	return control.New(control.Options{
 		Executor:           agent.New(nil, nil, stale, agent.Options{}, event.Discard),
 		SessionDir:         dir,
@@ -222,7 +222,7 @@ func TestModelSwitchCarriesRecoveryPathAfterSnapshotConflict(t *testing.T) {
 	m.ctrl = divergedSessionController(t, dir, originalPath)
 	m.modelRef = "old/old-model"
 	var gotResumePath string
-	m.buildController = func(_ controllerBuildSpec, _ []provider.Message, resumePath string, _ control.SessionAPI) (*control.Controller, error) {
+	m.buildController = func(_ controllerBuildSpec, _ []contracts.Message, resumePath string, _ control.SessionAPI) (*control.Controller, error) {
 		gotResumePath = resumePath
 		return control.New(control.Options{Label: "deepseek-flash"}), nil
 	}
@@ -253,7 +253,7 @@ func TestEffortSwitchCarriesRecoveryPathAfterSnapshotConflict(t *testing.T) {
 	m.ctrl = divergedSessionController(t, dir, originalPath)
 	m.modelRef = "deepseek-flash/deepseek-v4-flash"
 	var gotResumePath string
-	m.buildController = func(_ controllerBuildSpec, _ []provider.Message, resumePath string, _ control.SessionAPI) (*control.Controller, error) {
+	m.buildController = func(_ controllerBuildSpec, _ []contracts.Message, resumePath string, _ control.SessionAPI) (*control.Controller, error) {
 		gotResumePath = resumePath
 		return control.New(control.Options{Label: "deepseek-flash"}), nil
 	}
@@ -283,7 +283,7 @@ func TestSkillRefreshCarriesRecoveryPathAfterSnapshotConflict(t *testing.T) {
 	m.ctrl = divergedSessionController(t, dir, originalPath)
 	m.modelRef = "deepseek-flash/deepseek-v4-flash"
 	var gotResumePath string
-	m.buildController = func(_ controllerBuildSpec, _ []provider.Message, resumePath string, _ control.SessionAPI) (*control.Controller, error) {
+	m.buildController = func(_ controllerBuildSpec, _ []contracts.Message, resumePath string, _ control.SessionAPI) (*control.Controller, error) {
 		gotResumePath = resumePath
 		return control.New(control.Options{Label: "deepseek-flash"}), nil
 	}
@@ -315,7 +315,7 @@ func TestWorkModeSwitchUpdatesInPlaceWithoutRebuildOrLeaseMove(t *testing.T) {
 		t.Fatalf("seed active lease: %v", err)
 	}
 	builds := 0
-	m.buildController = func(_ controllerBuildSpec, _ []provider.Message, resumePath string, _ control.SessionAPI) (*control.Controller, error) {
+	m.buildController = func(_ controllerBuildSpec, _ []contracts.Message, resumePath string, _ control.SessionAPI) (*control.Controller, error) {
 		builds++
 		return control.New(control.Options{Label: "deepseek-flash"}), nil
 	}
@@ -519,7 +519,7 @@ func TestModelSwitchFailureKeepsLeaseOnRecoveryPathAfterSnapshotConflict(t *test
 	m := newTestChatTUI()
 	m.ctrl = divergedSessionController(t, dir, active)
 	m.modelRef = "old/old-model"
-	m.buildController = func(controllerBuildSpec, []provider.Message, string, control.SessionAPI) (*control.Controller, error) {
+	m.buildController = func(controllerBuildSpec, []contracts.Message, string, control.SessionAPI) (*control.Controller, error) {
 		return nil, fmt.Errorf("build failed")
 	}
 	m.leases = control.NewSessionLeaseKeeper()
@@ -563,7 +563,7 @@ func TestModelSwitchMovesLeaseToRecoveryPathBeforeRebuild(t *testing.T) {
 		t.Fatalf("seed active lease: %v", err)
 	}
 	var heldAtBuild string
-	m.buildController = func(_ controllerBuildSpec, _ []provider.Message, _ string, _ control.SessionAPI) (*control.Controller, error) {
+	m.buildController = func(_ controllerBuildSpec, _ []contracts.Message, _ string, _ control.SessionAPI) (*control.Controller, error) {
 		heldAtBuild = m.leases.HeldPath()
 		return control.New(control.Options{Label: "deepseek-flash"}), nil
 	}
@@ -594,7 +594,7 @@ func TestEffortSwitchMovesLeaseToRecoveryPathBeforeRebuild(t *testing.T) {
 		t.Fatalf("seed active lease: %v", err)
 	}
 	var heldAtBuild string
-	m.buildController = func(_ controllerBuildSpec, _ []provider.Message, _ string, _ control.SessionAPI) (*control.Controller, error) {
+	m.buildController = func(_ controllerBuildSpec, _ []contracts.Message, _ string, _ control.SessionAPI) (*control.Controller, error) {
 		heldAtBuild = m.leases.HeldPath()
 		return control.New(control.Options{Label: "deepseek-flash"}), nil
 	}
@@ -624,7 +624,7 @@ func TestSkillRefreshMovesLeaseToRecoveryPathBeforeRebuild(t *testing.T) {
 		t.Fatalf("seed active lease: %v", err)
 	}
 	var heldAtBuild string
-	m.buildController = func(_ controllerBuildSpec, _ []provider.Message, _ string, _ control.SessionAPI) (*control.Controller, error) {
+	m.buildController = func(_ controllerBuildSpec, _ []contracts.Message, _ string, _ control.SessionAPI) (*control.Controller, error) {
 		heldAtBuild = m.leases.HeldPath()
 		return control.New(control.Options{Label: "deepseek-flash"}), nil
 	}
@@ -672,10 +672,10 @@ func TestAdoptCarriedHistoryRefreshesLeadingSystemPrompt(t *testing.T) {
 	fresh := control.New(control.Options{
 		Executor: agent.New(nil, nil, agent.NewSession("system prompt for profile delivery"), agent.Options{}, event.Discard),
 	})
-	carry := []provider.Message{
-		{Role: provider.RoleSystem, Content: "system prompt for profile balanced"},
-		{Role: provider.RoleUser, Content: "hello"},
-		{Role: provider.RoleAssistant, Content: "hi"},
+	carry := []contracts.Message{
+		{Role: contracts.RoleSystem, Content: "system prompt for profile balanced"},
+		{Role: contracts.RoleUser, Content: "hello"},
+		{Role: contracts.RoleAssistant, Content: "hi"},
 	}
 
 	if err := adoptCarriedHistoryPreservingProfileAndGrants(fresh, carry, "", nil); err != nil {
@@ -683,7 +683,7 @@ func TestAdoptCarriedHistoryRefreshesLeadingSystemPrompt(t *testing.T) {
 	}
 
 	history := fresh.History()
-	if len(history) != 3 || history[0].Role != provider.RoleSystem {
+	if len(history) != 3 || history[0].Role != contracts.RoleSystem {
 		t.Fatalf("history = %+v, want 3 messages with a leading system message", history)
 	}
 	if got, want := history[0].Content, "system prompt for profile delivery"; got != want {
@@ -734,8 +734,8 @@ func TestAdoptCarriedHistoryPersistsRefreshedSystemPromptToDisk(t *testing.T) {
 	path := filepath.Join(dir, "adopt-persist.jsonl")
 
 	oldSession := agent.NewSession("system prompt for profile balanced")
-	oldSession.Add(provider.Message{Role: provider.RoleUser, Content: "hello"})
-	oldSession.Add(provider.Message{Role: provider.RoleAssistant, Content: "hi"})
+	oldSession.Add(contracts.Message{Role: contracts.RoleUser, Content: "hello"})
+	oldSession.Add(contracts.Message{Role: contracts.RoleAssistant, Content: "hi"})
 	if err := oldSession.Save(path); err != nil {
 		t.Fatalf("save base session: %v", err)
 	}
@@ -744,10 +744,10 @@ func TestAdoptCarriedHistoryPersistsRefreshedSystemPromptToDisk(t *testing.T) {
 		Executor:   agent.New(nil, nil, agent.NewSession("system prompt for profile delivery"), agent.Options{}, event.Discard),
 		SessionDir: dir,
 	})
-	carry := []provider.Message{
-		{Role: provider.RoleSystem, Content: "system prompt for profile balanced"},
-		{Role: provider.RoleUser, Content: "hello"},
-		{Role: provider.RoleAssistant, Content: "hi"},
+	carry := []contracts.Message{
+		{Role: contracts.RoleSystem, Content: "system prompt for profile balanced"},
+		{Role: contracts.RoleUser, Content: "hello"},
+		{Role: contracts.RoleAssistant, Content: "hi"},
 	}
 
 	if err := adoptCarriedHistoryPreservingProfileAndGrants(fresh, carry, path, nil); err != nil {
@@ -759,7 +759,7 @@ func TestAdoptCarriedHistoryPersistsRefreshedSystemPromptToDisk(t *testing.T) {
 		t.Fatalf("load transcript after adopt: %v", err)
 	}
 	msgs := loaded.Snapshot()
-	if len(msgs) != 3 || msgs[0].Role != provider.RoleSystem {
+	if len(msgs) != 3 || msgs[0].Role != contracts.RoleSystem {
 		t.Fatalf("on-disk history after adopt = %+v, want 3 messages with a leading system message", msgs)
 	}
 	if got, want := msgs[0].Content, "system prompt for profile delivery"; got != want {
@@ -775,9 +775,9 @@ func TestAdoptCarriedHistoryReportsSnapshotFailure(t *testing.T) {
 	fresh := control.New(control.Options{
 		Executor: agent.New(nil, nil, agent.NewSession("system prompt for profile delivery"), agent.Options{}, event.Discard),
 	})
-	carry := []provider.Message{
-		{Role: provider.RoleSystem, Content: "system prompt for profile balanced"},
-		{Role: provider.RoleUser, Content: "hello"},
+	carry := []contracts.Message{
+		{Role: contracts.RoleSystem, Content: "system prompt for profile balanced"},
+		{Role: contracts.RoleUser, Content: "hello"},
 	}
 
 	err := adoptCarriedHistoryPreservingProfileAndGrants(fresh, carry, invalidPath, nil)

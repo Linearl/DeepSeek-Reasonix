@@ -7,9 +7,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"reasonix/internal/config"
+	"reasonix/internal/contracts"
 	"reasonix/internal/extension/providerext"
 	"reasonix/internal/i18n"
-	"reasonix/internal/provider"
 )
 
 // runModelSubcommand handles "/model": with no argument it opens the configured
@@ -102,7 +102,7 @@ func (m *chatTUI) runModelSubcommand(input string) {
 }
 
 func (m *chatTUI) openModelPicker() {
-	var catalog []provider.Descriptor
+	var catalog []contracts.Descriptor
 	if m.ctrl != nil {
 		catalog = m.ctrl.ProviderCatalog()
 	}
@@ -185,7 +185,7 @@ func modelRefs() []string {
 // (plugin/<plugin>/<provider>/<model>); entries already listed (or blank) are
 // dropped so a claim-replaced config ref never appears twice. A nil catalog
 // returns base unchanged — the no-extension path is untouched.
-func mergeExtensionModelRefs(base []string, catalog []provider.Descriptor) []string {
+func mergeExtensionModelRefs(base []string, catalog []contracts.Descriptor) []string {
 	if len(catalog) == 0 {
 		return base
 	}

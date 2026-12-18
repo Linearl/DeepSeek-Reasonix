@@ -19,7 +19,6 @@ import (
 	"reasonix/internal/config"
 	"reasonix/internal/contracts"
 	"reasonix/internal/i18n"
-	"reasonix/internal/provider"
 )
 
 // TestGroupByFamily verifies the wizard groups the default preset into
@@ -223,8 +222,8 @@ func TestFamilyStaticModelsDedupes(t *testing.T) {
 // entries carrying their own price, rather than collapsing into one entry that
 // would bill pro at flash's rate.
 func TestBuildFamilyEntriesSplitsPricing(t *testing.T) {
-	flash := config.ProviderEntry{Name: "deepseek-flash", BaseURL: "https://api.deepseek.com", Model: "deepseek-v4-flash", Price: &provider.Pricing{Input: 1, Output: 2}}
-	pro := config.ProviderEntry{Name: "deepseek-pro", BaseURL: "https://api.deepseek.com", Model: "deepseek-v4-pro", Price: &provider.Pricing{Input: 3, Output: 6}}
+	flash := config.ProviderEntry{Name: "deepseek-flash", BaseURL: "https://api.deepseek.com", Model: "deepseek-v4-flash", Price: &contracts.Pricing{Input: 1, Output: 2}}
+	pro := config.ProviderEntry{Name: "deepseek-pro", BaseURL: "https://api.deepseek.com", Model: "deepseek-v4-pro", Price: &contracts.Pricing{Input: 3, Output: 6}}
 	got := buildFamilyEntries(flash, []config.ProviderEntry{flash, pro}, []string{"deepseek-v4-flash", "deepseek-v4-pro"})
 	if len(got) != 2 {
 		t.Fatalf("got %d entries, want 2", len(got))
@@ -244,7 +243,7 @@ func TestBuildFamilyEntriesSplitsPricing(t *testing.T) {
 // TestBuildFamilyEntriesUnknownModelUsesProbe puts a live-only SKU (no matching
 // preset) under the probe entry rather than dropping it.
 func TestBuildFamilyEntriesUnknownModelUsesProbe(t *testing.T) {
-	flash := config.ProviderEntry{Name: "deepseek-flash", Model: "deepseek-v4-flash", Price: &provider.Pricing{Input: 1}}
+	flash := config.ProviderEntry{Name: "deepseek-flash", Model: "deepseek-v4-flash", Price: &contracts.Pricing{Input: 1}}
 	got := buildFamilyEntries(flash, []config.ProviderEntry{flash}, []string{"deepseek-v4-flash", "deepseek-v9-experimental"})
 	if len(got) != 1 || got[0].Name != "deepseek-flash" {
 		t.Fatalf("got %+v, want one deepseek-flash entry", got)

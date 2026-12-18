@@ -8,9 +8,9 @@ import (
 
 	"reasonix/internal/command"
 	"reasonix/internal/config"
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
-	"reasonix/internal/provider"
 	"reasonix/internal/skill"
 )
 
@@ -115,7 +115,7 @@ func TestQuickPickerModelSwitch(t *testing.T) {
 		},
 		selected: 0,
 	}
-	m.buildController = func(_ controllerBuildSpec, _ []provider.Message, _ string, _ control.SessionAPI) (*control.Controller, error) {
+	m.buildController = func(_ controllerBuildSpec, _ []contracts.Message, _ string, _ control.SessionAPI) (*control.Controller, error) {
 		return newCtrl, nil
 	}
 
@@ -182,7 +182,7 @@ func TestQuickPickerProviderSingleModelSwitch(t *testing.T) {
 		items:    []quickPickerItem{{ID: "new-provider", Label: "new-provider"}},
 		selected: 0,
 	}
-	m.buildController = func(_ controllerBuildSpec, _ []provider.Message, _ string, _ control.SessionAPI) (*control.Controller, error) {
+	m.buildController = func(_ controllerBuildSpec, _ []contracts.Message, _ string, _ control.SessionAPI) (*control.Controller, error) {
 		return newCtrl, nil
 	}
 

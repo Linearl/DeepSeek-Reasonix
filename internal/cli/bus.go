@@ -11,7 +11,7 @@ import (
 
 	"reasonix/internal/busmcp"
 	"reasonix/internal/config"
-	"reasonix/internal/fileutil"
+	"reasonix/internal/contracts"
 )
 
 // runBus dispatches `reasonix bus ...` — the CLI face of the task bus. It
@@ -177,7 +177,7 @@ func writeZcodeBusConfig(wsRoot, role, token, url string) (string, error) {
 	}
 	// 0600: the file now carries a bearer token, same posture as the
 	// reasonix side.
-	if err := fileutil.AtomicWriteFile(path, b, 0o600); err != nil {
+	if err := contracts.AtomicWriteFile(path, b, 0o600); err != nil {
 		return "", err
 	}
 	return path, nil
