@@ -526,8 +526,8 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	if scope != RenderScopeProject {
 		fmt.Fprintf(&b, "credentials_store = %q   # legacy compatibility; provider keys are saved in Reasonix's global .env\n", normalizeCredentialsStore(c.CredentialsStore))
 	}
+	renderHistorySearchConfig(&b, c, scope)
 	b.WriteString("\n")
-
 	if shouldRenderUI(c, defaults, scope) {
 		b.WriteString("[ui]\n")
 		fmt.Fprintf(&b, "theme = %q   # auto|dark|light; CLI colors only; REASONIX_THEME can override per run\n", c.UITheme())

@@ -19,7 +19,6 @@ import (
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/outputstyle"
-	"reasonix/internal/pluginpkg"
 	"reasonix/internal/provider"
 	"reasonix/internal/sandbox"
 	"reasonix/internal/sentinel"
@@ -1647,14 +1646,5 @@ func (a *App) populateWebSearchSettings(v *SettingsView, cfg *config.Config, roo
 			v.WebSearchModelStatus = "invalid"
 			v.WebSearchModelReason = "Search connection is not added"
 		}
-	}
-}
-
-func (a *App) StorageSettings() StorageSettingsView {
-	return StorageSettingsView{
-		DefaultWorkspace: storageDefaultWorkspace(),
-		StatePath:        config.MemoryUserDir(),
-		CachePath:        config.CacheDir(),
-		ExtensionsPath:   pluginpkg.PluginsDir(config.ReasonixHomeDir()),
 	}
 }

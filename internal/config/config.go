@@ -63,8 +63,7 @@ type Config struct {
 	// EventsRotationFactor is the auto-mode multiple threshold: rotate once the
 	// event log exceeds this multiple of the live transcript content (2-16).
 	EventsRotationFactor float64 `toml:"events_rotation_factor"`
-	// EventsRotationCapMB is the optional auto-mode absolute ceiling in MiB
-	// (0 = disabled). Factor and cap OR together.
+	// EventsRotationCapMB triggers rotation by MiB instead of factor alone (0 disables the cap).
 	EventsRotationCapMB int64 `toml:"events_rotation_cap_mb"`
 	// ExperimentalEventsSlimOversize 启用任务 1172 的三级降级瘦身（默认关，
 	// 档位可选）：auto+cap 下 fold 不回本（省 <10%）的超限 events 日志不再
@@ -102,6 +101,7 @@ type Config struct {
 	Secrets       SecretsConfig       `toml:"secrets"`
 	Sentinel      SentinelConfig      `toml:"sentinel"`
 	Remote        RemoteConfig        `toml:"remote"`
+	HistorySearch HistorySearchConfig `toml:"history_search"`
 
 	systemPromptFileSource     promptFileSource
 	providerSources            map[string]providerSourceScope
