@@ -168,7 +168,6 @@ export function ChatPaneRegion(props: ChatPaneRegionProps) {
                 hydrating={transcript.transcriptHydrating || (transitioning && !transcript.navigationDataReady)}
                 hasOlderHistory={!transitioning && state.historyHasOlder && !rewind.stateActive}
                 historyStartTurn={state.historyStartTurn}
-                historySessionPath={state.meta?.sessionPath}
                 historyTotalTurns={state.historyTotalTurns}
                 loadingOlderHistory={state.historyOlderLoading}
                 olderHistoryError={state.historyOlderError}
