@@ -2,7 +2,7 @@
 
 包160：**CLI 治理批收官（拆包+红线+契约面）+内存批①②③（驱逐屏障/预算快照/增量复用）+安全批（path-injection 三波 365 条+xss+Dependabot+预存红清零）+GC 验收关键路径（resume 403 根治）+UX 批（https bug/effort 空窗/测试防护）**——14 支滚合。
 
-<!-- claims: fix-tl2311,fix-tl2316,fix-tl2284,fix-tl2283,feat-tl2319,feat-tl2313,feat-tl2310,feat-tl2309,fix-tl2285,fix-tl2271,fix-tl2321,fix-tl2288,fix-tl2289,fix-tl2323 -->
+<!-- claims: fix-tl2311,fix-tl2316,fix-tl2284,fix-tl2283,fix-tl2319,fix-tl2313,fix-tl2310,fix-tl2309,fix-tl2285,fix-tl2271,fix-tl2321,fix-tl2288,fix-tl2289,fix-tl2323 -->
 
 > 内部包（非 Release）。基线 = 包159 出包点（20261217-2030，tip ac09ec6634）。
 
