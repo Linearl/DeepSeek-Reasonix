@@ -7,7 +7,7 @@ import { ToolCard } from "./ToolCard";
 import { useTranscriptUserResizeIntent } from "./TranscriptLayoutIntentContext";
 import { useWorkProcessPresentation } from "../lib/sessionExperience";
 import { resolveViewedImagePath } from "../lib/viewedImage";
-import { ViewedImage } from "./ViewedImage";
+import { ViewedImageLazy } from "./ViewedImageLazy";
 
 type ToolItem = Extract<Item, { kind: "tool" }>;
 
@@ -72,7 +72,7 @@ export const ReadOnlyBatch = memo(function ReadOnlyBatch({ items, subcalls, tabI
               }
               content.push(<section className="tool__viewed-images" key={`viewed-${item.id}`}>
                 <div className="tool__viewed-images-title">{t("tool.viewedImages", { n: paths.length })}</div>
-                <ViewedImage paths={paths} tabId={tabId} />
+                <ViewedImageLazy paths={paths} tabId={tabId} />
                 <details className="tool__viewed-image-details">
                   <summary>{t("tool.viewedImageDetails")}</summary>
                   {items.slice(index, end).map((imageTool) => <ToolCard key={imageTool.id} item={imageTool} subcalls={subcalls.get(imageTool.id)} tabId={tabId} hideViewedImage />)}

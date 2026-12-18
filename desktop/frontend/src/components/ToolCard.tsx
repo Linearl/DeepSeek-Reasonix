@@ -55,7 +55,7 @@ import {
 import { SubagentLiveContext } from "./LiveStreamContext";
 import type { Translator } from "../lib/i18n";
 import { ReadOnlyBatch } from "./ReadOnlyBatch";
-import { ViewedImage } from "./ViewedImage";
+import { ViewedImageLazy } from "./ViewedImageLazy";
 import { resolveViewedImagePath } from "../lib/viewedImage";
 import { useWorkProcessPresentation } from "../lib/sessionExperience";
 import { useTranscriptUserResizeIntent } from "./TranscriptLayoutIntentContext";
@@ -702,7 +702,7 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
           <>
             {!hideViewedImage && viewedImagePath && item.status === "done" && <div className="tool__viewed-images">
               <div className="tool__viewed-images-title">{t("tool.viewedImages", { n: 1 })}</div>
-              <ViewedImage paths={[viewedImagePath]} tabId={tabId} />
+              <ViewedImageLazy paths={[viewedImagePath]} tabId={tabId} />
             </div>}
             {effectiveArgs && !shellCommand && <CodeViewer value={pretty(effectiveArgs)} language="json" maxHeight={180} />}
             {inspectSchema && (

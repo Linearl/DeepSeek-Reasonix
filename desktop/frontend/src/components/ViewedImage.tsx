@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { app } from "../lib/bridge";
 import { useT } from "../lib/i18n";
-import { ImageViewer } from "./ImageViewer";
+
+const ImageViewer = lazy(() => import("./ImageViewer").then((module) => ({ default: module.ImageViewer })));
 
 /** Inline previews for exact workspace-relative paths passed to view_image. */
 export function ViewedImage({ paths, tabId }: { paths: string[]; tabId?: string }) {
@@ -54,6 +55,6 @@ export function ViewedImage({ paths, tabId }: { paths: string[]; tabId?: string 
       })}
       {!showAll && images.length > 4 && <button className="tool__viewed-image-more" type="button" onClick={() => setShowAll(true)} aria-expanded="false">+{images.length - 4}</button>}
     </div>
-    {activeImage?.url && <ImageViewer open imageUrl={activeImage.url} imageName={activeImage.path.split(/[\\/]/).filter(Boolean).pop() || activeImage.path} onClose={() => setActive(null)} />}
+    {activeImage?.url && <Suspense fallback={null}><ImageViewer open imageUrl={activeImage.url} imageName={activeImage.path.split(/[\\/]/).filter(Boolean).pop() || activeImage.path} onClose={() => setActive(null)} /></Suspense>}
   </>;
 }

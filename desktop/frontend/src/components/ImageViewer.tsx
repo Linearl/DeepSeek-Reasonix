@@ -26,6 +26,14 @@ const IMAGE_MIME_EXTENSIONS: Record<string, string> = {
   "image/bmp": ".bmp",
 };
 
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
+  }
+  return btoa(binary);
+}
+
 export interface ImageViewerProps {
   open: boolean;
   /** data-URL of the image to display */
@@ -114,9 +122,16 @@ export function ImageViewer({ open, imageUrl, imageName, onClose, images, initia
 
   const copyCurrentImage = useCallback(async () => {
     try {
-      const blob = await (await fetch(current.url)).blob();
-      if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") throw new Error("Clipboard image support unavailable");
-      await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
+      const source = await (await fetch(current.url)).blob();
+      if (!source.type.startsWith("image/") || !navigator.clipboard?.write || typeof ClipboardItem === "undefined") throw new Error("Clipboard image support unavailable");
+      const bitmap = await createImageBitmap(source);
+      const canvas = document.createElement("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      const png = await new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new Error("Could not encode PNG")), "image/png"));
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
       showToast(t("imageViewer.copySucceeded"), "info");
     } catch (error) {
       showToast(t("imageViewer.copyFailed", { error: error instanceof Error ? error.message : String(error) }), "error");
@@ -138,9 +153,26 @@ export function ImageViewer({ open, imageUrl, imageName, onClose, images, initia
   // no re-encoding happens (PNG stays PNG, JPG stays JPG).
   const handleSaveToLocal = useCallback(async () => {
     if (saving) return;
-    const match = /^data:([^;,]+);base64,([\s\S]+)$/.exec(current.url);
-    const mime = match?.[1] ?? "";
-    const payload = match?.[2] ?? "";
+    let mime = "";
+    let payload = "";
+    const dataUrl = /^data:([^;,]+);base64,([\s\S]+)$/.exec(current.url);
+    if (dataUrl) {
+      mime = dataUrl[1].toLowerCase();
+      payload = dataUrl[2];
+    } else {
+      try {
+        const mediaUrl = new URL(current.url, window.location.href);
+        if (mediaUrl.origin !== window.location.origin || !mediaUrl.pathname.startsWith("/__reasonix_workspace_media/")) throw new Error("Unsupported image source");
+        const response = await fetch(mediaUrl.href, { credentials: "same-origin" });
+        if (!response.ok) throw new Error(`Image request failed (${response.status})`);
+        mime = (response.headers.get("content-type") ?? "").split(";", 1)[0].trim().toLowerCase();
+        if (!IMAGE_MIME_EXTENSIONS[mime]) throw new Error("Unsupported image type");
+        payload = bytesToBase64(new Uint8Array(await response.arrayBuffer()));
+      } catch (error) {
+        showToast(t("imageViewer.saveFailed", { error: error instanceof Error ? error.message : String(error) }), "error");
+        return;
+      }
+    }
     const ext = IMAGE_MIME_EXTENSIONS[mime] ?? "";
     if (!ext || !payload || typeof app.PickExportFile !== "function" || typeof app.SaveExportFile !== "function") {
       showToast(t("imageViewer.saveFailed", { error: "" }), "error");
@@ -307,7 +339,7 @@ export function ImageViewer({ open, imageUrl, imageName, onClose, images, initia
           onComplete={handleAnnotateComplete}
         />
       ) : (
-        <div className="image-viewer__content" ref={imageViewport} onDoubleClick={() => { setScale(1); setZoomOrigin("50% 50%"); }} onContextMenu={(event) => { event.preventDefault(); setImageMenu({ x: event.clientX, y: event.clientY }); }}>
+        <div className="image-viewer__content" ref={imageViewport} onDoubleClick={() => { setScale(1); setZoomOrigin("50% 50%"); }} onContextMenu={(event) => { event.preventDefault(); setImageMenu({ x: Math.max(8, Math.min(event.clientX, window.innerWidth - 184)), y: Math.max(8, Math.min(event.clientY, window.innerHeight - 96)) }); }}>
           <img
             className="image-viewer__image"
             src={current.url}
