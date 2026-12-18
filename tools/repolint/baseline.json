@@ -2,12 +2,12 @@
   "limits": {
     "banner": 192,
     "commented-code": 5,
-    "complexity": 2788,
+    "complexity": 2785,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22230,
-    "file-size": 184085,
-    "function-size": 19666,
+    "essay": 22223,
+    "file-size": 183904,
+    "function-size": 19663,
     "layering": 2,
     "marker": 0,
     "narrative": 187,
@@ -75,7 +75,7 @@
       "essay": 1
     },
     "desktop/app.go": {
-      "essay": 78,
+      "essay": 74,
       "struct-state": 2
     },
     "desktop/app_binding_snapshot.go": {
@@ -225,7 +225,7 @@
     },
     "desktop/binds_settings.go": {
       "essay": 9,
-      "file-size": 860,
+      "file-size": 850,
       "narrative": 1
     },
     "desktop/binds_topic.go": {
@@ -241,10 +241,9 @@
       "function-size": 13
     },
     "desktop/binds_workspace.go": {
-      "complexity": 3,
-      "essay": 42,
-      "file-size": 2461,
-      "function-size": 34
+      "essay": 38,
+      "file-size": 2316,
+      "function-size": 31
     },
     "desktop/builtin_roots.go": {
       "essay": 1
@@ -509,7 +508,7 @@
       "file-size": 6835
     },
     "desktop/frontend/src/components/ContextPanel.tsx": {
-      "file-size": 612
+      "file-size": 603
     },
     "desktop/frontend/src/components/ExperimentalLabSection.tsx": {
       "file-size": 3163
@@ -557,7 +556,7 @@
       "file-size": 497
     },
     "desktop/frontend/src/components/Transcript.tsx": {
-      "file-size": 244
+      "file-size": 236
     },
     "desktop/frontend/src/components/TranscriptCards.tsx": {
       "file-size": 81
@@ -602,7 +601,7 @@
       "file-size": 269
     },
     "desktop/frontend/src/lib/transcriptStore.ts": {
-      "file-size": 664
+      "file-size": 662
     },
     "desktop/frontend/src/lib/types.ts": {
       "file-size": 2391
@@ -1973,7 +1972,7 @@
     },
     "desktop/settings_app.go": {
       "essay": 20,
-      "file-size": 1365,
+      "file-size": 1358,
       "function-size": 334
     },
     "desktop/settings_app_test.go": {
@@ -6070,6 +6069,9 @@
     },
     "internal/pluginpkg/pluginpkg_test.go": {
       "test-file-size": 67
+    },
+    "internal/proc/kill_windows_test.go": {
+      "essay": 1
     },
     "internal/proc/spawn_coverage_test.go": {
       "essay": 1
