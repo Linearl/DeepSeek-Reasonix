@@ -554,7 +554,8 @@ func HasHereDoc(file *syntax.File) bool {
 		if node == nil || has {
 			return false
 		}
-		if redir, ok := node.(*syntax.Redirect); ok && redir.Hdoc != nil {
+		if redir, ok := node.(*syntax.Redirect); ok &&
+			(redir.Op == syntax.Hdoc || redir.Op == syntax.DashHdoc || redir.Hdoc != nil) {
 			has = true
 			return false
 		}
