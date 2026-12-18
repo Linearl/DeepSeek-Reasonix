@@ -70,14 +70,40 @@ export function normalizeServeConnectBase(base: string, preferHttps = false): st
   return preferHttps || !isBareLocalServeHost(b) ? `https://${b}` : `http://${b}`;
 }
 
+/** appendServeListenPort is the tl2325 port-completion half of the QR exit
+ *  (用户 20261218 报障拍板，排包161): it runs AFTER scheme resolution inside
+ *  buildServeConnectURLFromBase so scheme strategy and port strategy stay
+ *  two orthogonal halves of ONE exit (never two half-built URLs). The port
+ *  truth source is the settings「监听端口」config read LIVE at QR generation
+ *  (ServePoolStatus.port - the gateway restarts on a port change and the
+ *  refreshed status carries the new value; nothing is cached). A bare-local
+ *  authority WITHOUT an explicit :port gets the current listen port appended
+ *  ("10.222.222.1" → http://10.222.222.1:<listenPort>, the user-reported
+ *  pairing blocker); an explicit port wins verbatim ("100.66.1.3:9000" is
+ *  never rewritten); tunnel domains are NEVER touched (a portless https
+ *  domain is the public tunnel shape); listenPort<=0 / non-integer /
+ *  out-of-range skips completion so legacy two-arg calls stay byte-identical
+ *  (the tl1536/tl2316 pins). */
+function appendServeListenPort(b: string, listenPort: number): string {
+  if (!Number.isInteger(listenPort) || listenPort <= 0 || listenPort > 65535) return b;
+  const authority = b.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/^\/\//, "").split("/")[0];
+  if (!isBareLocalServeHost(authority) || authority.includes(":")) return b;
+  return `${b}:${listenPort}`;
+}
+
 /** buildServeConnectURLFromBase is the custom-base constructor (tl1539): the
  *  QR encodes a tunnel/public base (e.g. https://xxx.trycloudflare.com)
  *  instead of the lan host:port pair. Token encoding is shared with
  *  buildServeConnectURL - one encodeURIComponent, two base shapes. An empty
- *  base yields "" so callers fall back to hiding the QR block. */
-export function buildServeConnectURLFromBase(base: string, token: string): string {
+ *  base yields "" so callers fall back to hiding the QR block. tl2325 adds
+ *  the listenPort input (default 0 = skip): a portless bare-local base is
+ *  completed with the CURRENT listen port so the QR is actually pairable -
+ *  the QR/link/copy exits all consume this one string, so completion here
+ *  keeps all three consistent by construction. */
+export function buildServeConnectURLFromBase(base: string, token: string, listenPort = 0): string {
   const b = normalizeServeConnectBase(base);
-  return b === "" ? "" : `${b}${serveConnectTokenQuery(token)}`;
+  if (b === "") return "";
+  return `${appendServeListenPort(b, listenPort)}${serveConnectTokenQuery(token)}`;
 }
 
 /** ServeFailureKind splits a failed gateway operation into the four causes a user
@@ -379,7 +405,10 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
   const customMode = baseOverride !== "";
   const qrURL = running && status?.token
     ? customMode
-      ? buildServeConnectURLFromBase(baseOverride, status.token)
+      // tl2325: the listen port rides along so a portless bare-local
+      // base_override (the picker-stored "http://10.222.222.1" shape) gets
+      // completed with the CURRENT listen port - dynamic read, never cached.
+      ? buildServeConnectURLFromBase(baseOverride, status.token, status.port)
       : qrHost
         ? buildServeConnectURL(qrHost, status.port, status.token)
         : ""

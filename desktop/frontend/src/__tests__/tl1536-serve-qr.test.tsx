@@ -89,7 +89,9 @@ ok(
   "token encoding lives in exactly one place (encodeURIComponent(token) x1) — the single-encoder contract holds",
 );
 ok(
-  localServerSource.includes('export function buildServeConnectURLFromBase(base: string, token: string): string')
+  // tl2325: the signature grew the listenPort input (default 0 keeps legacy
+  // two-arg calls byte-identical); the single-encoder contract still holds.
+  localServerSource.includes('export function buildServeConnectURLFromBase(base: string, token: string, listenPort = 0): string')
     && localServerSource.split("serveConnectTokenQuery(token)").length - 1 === 2,
   "buildServeConnectURLFromBase delegates to the shared token query helper (no second encoder)",
 );
