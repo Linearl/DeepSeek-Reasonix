@@ -37,7 +37,7 @@ go.go = { main: { App: { ReadFileForTab: async (_tab: string, path: string) => {
 const root = createRoot(document.getElementById("root")!);
 const items = Array.from({ length: 5 }, (_, i) => imageTool(`image-${i}`, `image-${i}.png`));
 items.push(imageTool("missing", "missing.png"));
-items.push({ ...imageTool("error-image", "error.png", "failed"), error: "read rejected" });
+items.push({ ...imageTool("error-image", "error.png", "error"), error: "read rejected" });
 items.push(imageTool("running-image", "running.png", "running"));
 items.push({ kind: "tool", id: "other", name: "read_file", readOnly: true, status: "done", args: '{"path":"note.txt"}', output: "ordinary tool output" });
 try {
@@ -54,6 +54,8 @@ try {
   assert.ok(document.body.textContent?.includes("read rejected"), "failed invocation remains visible as its tool card");
   assert.ok(document.body.textContent?.includes("running.png"), "running invocation remains on the ordinary tool card path");
   assert.ok(document.body.textContent?.includes("ordinary tool output"), "non-image tools remain unchanged");
+  assert.equal(document.querySelector('img[src="data:image/png;base64,error.png"]'), null, "error invocations never render image thumbnails");
+  assert.equal(document.querySelector('img[src="data:image/png;base64,running.png"]'), null, "running invocations never render image thumbnails");
   assert.equal(reads.length, 6, "running/error invocations are not preview-loaded");
   await act(async () => { document.querySelector<HTMLButtonElement>(".tool__viewed-image-more")!.click(); await wait(); });
   assert.equal(document.querySelectorAll("[data-viewed-image=true] img").length, 5, "expanding +N shows every image");
@@ -74,6 +76,7 @@ try {
   failures = new Set();
   await act(async () => { document.querySelector<HTMLButtonElement>(".tool__viewed-image-failed button")!.click(); await wait(); });
   assert.ok(document.querySelector('img[src="data:image/png;base64,missing.png"]'), "retry recovers a failed preview");
+  await act(async () => { await wait(); await wait(); await wait(); });
   console.log("tl2320 DOM image gallery: PASS");
 } finally {
   await act(async () => root.unmount());
