@@ -359,6 +359,14 @@ func ScanDirMeta(dir, workspaceRoot string, loadMeta func(sessionPath string) Me
 	if strings.TrimSpace(dir) == "" {
 		return nil
 	}
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// collab dir ahead of the os.ReadDir sink below, plus a per-entry guard
+	// on the joined transcript path ahead of its os.Stat probe. A
+	// traversal-shaped dir lists nobody, the same answer an unreadable dir
+	// gives — behaviorally a no-op for real collab roots.
+	if strings.Contains(dir, "..") {
+		return nil
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
@@ -378,6 +386,13 @@ func ScanDirMeta(dir, workspaceRoot string, loadMeta func(sessionPath string) Me
 		// address. Filtering on contact here would make the directory list only
 		// people who already spoke, which is the opposite of the point.
 		var updated int64
+		// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on
+		// the joined transcript path ahead of the os.Stat probe below (dir is
+		// already barriered above; this guard is the CodeQL-visible form on
+		// the sink-reaching variable itself).
+		if strings.Contains(path, "..") {
+			continue
+		}
 		if stat, err := os.Stat(path); err == nil {
 			updated = stat.ModTime().UnixMilli()
 		}

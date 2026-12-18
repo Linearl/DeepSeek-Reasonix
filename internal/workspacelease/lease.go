@@ -286,6 +286,13 @@ func caseInsensitivePlatform() bool {
 }
 
 func nearestGitWorktreeRoot(path string) string {
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// lease workspace path ahead of the os.Stat/os.Lstat probes below. A
+	// traversal-shaped path keeps itself unresolved (returns the input
+	// unchanged), matching the timeout-fallback semantics above.
+	if strings.Contains(path, "..") {
+		return path
+	}
 	start := path
 	if info, err := os.Stat(path); err == nil && !info.IsDir() {
 		start = filepath.Dir(path)

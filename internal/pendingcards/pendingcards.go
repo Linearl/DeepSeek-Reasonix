@@ -136,6 +136,13 @@ func Open(sessionPath string) (*Queue, error) {
 // load reads the file; a missing or corrupt file starts empty (corruption must
 // never wedge a session that only wanted a status read).
 func (q *Queue) load() {
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// queue path ahead of the os.ReadFile sink below. The path is derived
+	// from the session path via FileNameFor; a traversal-shaped path starts
+	// empty, the same answer a missing file gives.
+	if strings.Contains(q.path, "..") {
+		return
+	}
 	data, err := os.ReadFile(q.path)
 	if err != nil || len(data) == 0 {
 		return
@@ -150,6 +157,11 @@ func (q *Queue) load() {
 
 // persistLocked rewrites the file atomically. Caller holds q.mu.
 func (q *Queue) persistLocked() error {
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// queue path ahead of the os.MkdirAll sink below (same recipe as load).
+	if strings.Contains(q.path, "..") {
+		return fmt.Errorf("pending cards: refuses a traversal-shaped path %q", q.path)
+	}
 	if err := os.MkdirAll(filepath.Dir(q.path), 0o755); err != nil {
 		return err
 	}

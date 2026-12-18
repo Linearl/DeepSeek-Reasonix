@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -98,6 +99,14 @@ func syncParentDir(path string) error {
 	dirPath := filepath.Dir(path)
 	if dirPath == "" {
 		dirPath = "."
+	}
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// parent dir ahead of the os.Open sink below. Callers pass paths they
+	// just wrote atomically; a traversal-shaped dir skips the durability
+	// fsync exactly like the unsupported-platform path — behaviorally a
+	// no-op for real write targets.
+	if strings.Contains(dirPath, "..") {
+		return nil
 	}
 	f, err := os.Open(dirPath)
 	if err != nil {

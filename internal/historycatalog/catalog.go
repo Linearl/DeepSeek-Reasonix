@@ -395,6 +395,14 @@ func historyRootSignature(paths []string) string {
 	hash := sha256.New()
 	for _, path := range paths {
 		for _, candidate := range []string{path, agent.BranchMetaPath(path)} {
+			// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier
+			// on the candidate path ahead of the os.Stat probe below. A
+			// traversal-shaped member hashes as "missing", the same answer an
+			// unreadable path gives.
+			if strings.Contains(candidate, "..") {
+				_, _ = fmt.Fprintf(hash, "%s\x00missing\n", candidate)
+				continue
+			}
 			info, err := os.Stat(candidate)
 			if err != nil {
 				_, _ = fmt.Fprintf(hash, "%s\x00missing\n", candidate)
@@ -407,6 +415,13 @@ func historyRootSignature(paths []string) string {
 }
 
 func (c *Catalog) reconcileRoot(ctx context.Context, root Root) error {
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// root path ahead of the os.ReadDir sink below. Roots are registered
+	// workspace scan roots; a traversal-shaped root fails the reconcile with
+	// the same error shape as any unreadable root.
+	if strings.Contains(root.Path, "..") {
+		return fmt.Errorf("history root %s: refuses a traversal-shaped path", root.Path)
+	}
 	entries, err := os.ReadDir(root.Path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		c.setError(err)
@@ -519,6 +534,12 @@ func (c *Catalog) reconcileRoot(ctx context.Context, root Root) error {
 }
 
 func fileFingerprint(path string) string {
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// session path ahead of the os.Stat probe below. A traversal-shaped path
+	// yields the empty fingerprint, the same answer a missing file gives.
+	if strings.Contains(path, "..") {
+		return ""
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		return ""

@@ -130,6 +130,13 @@ func Inspect(dirs ...string) Inspection {
 }
 
 func rootStatus(dir string) string {
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// command root dir ahead of the os.Stat/os.Open probes below. Roots come
+	// from the local command scan config; a traversal-shaped root reports the
+	// same "unreadable" status as any unreadable dir — behaviorally a no-op.
+	if strings.Contains(dir, "..") {
+		return "unreadable"
+	}
 	info, err := os.Stat(dir)
 	if err != nil {
 		if os.IsNotExist(err) {

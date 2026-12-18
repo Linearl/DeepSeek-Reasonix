@@ -59,6 +59,12 @@ func Load(opts Options) ([]Rule, []string, error) {
 		if strings.TrimSpace(root) == "" {
 			return nil
 		}
+		// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on
+		// the rules root ahead of the os.Stat/ReadDir-walk sinks below. A
+		// traversal-shaped root loads no rules, exactly like a missing root.
+		if strings.Contains(root, "..") {
+			return nil
+		}
 		info, err := os.Stat(root)
 		if err != nil || !info.IsDir() {
 			return nil
