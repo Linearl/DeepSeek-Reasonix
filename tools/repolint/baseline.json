@@ -6,13 +6,13 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22283,
-    "file-size": 178315,
+    "file-size": 175384,
     "function-size": 19671,
     "layering": 2,
     "marker": 0,
     "narrative": 187,
     "struct-state": 234,
-    "test-file-size": 57440
+    "test-file-size": 57255
   },
   "files": {
     "benchmarks/experience/collect.go": {
@@ -209,9 +209,17 @@
     "desktop/binds_plugins.go": {
       "essay": 4
     },
-    "desktop/binds_remote.go": {
-      "essay": 12,
-      "file-size": 2931
+    "desktop/binds_remote_host.go": {
+      "essay": 2
+    },
+    "desktop/binds_remote_tab_commands.go": {
+      "essay": 2
+    },
+    "desktop/binds_remote_tab_lifecycle.go": {
+      "essay": 2
+    },
+    "desktop/binds_remote_tab_runtime.go": {
+      "essay": 6
     },
     "desktop/binds_runtime.go": {
       "essay": 33,
@@ -1668,13 +1676,11 @@
     "desktop/remote_shims.go": {
       "essay": 5
     },
-    "desktop/remote_tab_review_regressions_test.go": {
-      "essay": 1,
-      "test-file-size": 56
+    "desktop/remote_tab_review_adoption_test.go": {
+      "essay": 1
     },
     "desktop/remote_window_test.go": {
-      "essay": 1,
-      "test-file-size": 129
+      "essay": 1
     },
     "desktop/remote_write_authority_session_test.go": {
       "essay": 1

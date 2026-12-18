@@ -4,12 +4,6 @@ package main
 // 帧接受、状态投影、连接同步、server stop、末次 workspace、可见 tab 收敛、观众标记/探针/attached ready。
 // 方法体逐字节搬运零变更。
 
-// binds_remote.go — tl2065 binds 收拢卷3（remote 域）。
-// 28 根文件 192 方法物理收拢：字节级 cut&paste，零行为变更。
-// tl2066 E2-W1 兼容面：方法签名/接收者恒等，NewRegistry 装配面不受文件位置影响。
-// 登记见 docs/reasonix/handoff/包143-交付-tl2065-20261207.md
-// 来源 28 文件 / 192 方法，字节级搬运（cut&paste）。
-
 import (
 	"context"
 	"encoding/json"
