@@ -279,7 +279,7 @@ func (g *Gateway) virtualResolveSessionName(name string, src *VirtualSource) (st
 	if !strings.HasSuffix(name, ".jsonl") {
 		name += ".jsonl"
 	}
-	if !store.IsSessionTranscriptName(name) {
+	if !filepath.IsLocal(name) || !store.IsSessionTranscriptName(name) {
 		return "", false
 	}
 	for _, dir := range g.virtualAllowedDirs(src) {

@@ -177,12 +177,26 @@ func (s *Store) commitManifestLocked(next *manifest) error {
 }
 
 func (s *Store) quarantineFileLocked(path, tag string) error {
+	if err := s.validateInboxChildPath(path); err != nil {
+		return err
+	}
 	qdir := filepath.Join(s.dir, quarantineName)
 	if err := ensurePrivateDir(qdir); err != nil {
 		return err
 	}
 	base := filepath.Base(path) + "." + tag + "." + fmt.Sprintf("%d", time.Now().UnixNano())
 	return os.Rename(path, filepath.Join(qdir, base))
+}
+
+func (s *Store) validateInboxChildPath(path string) error {
+	if s == nil || strings.TrimSpace(s.dir) == "" || strings.TrimSpace(path) == "" {
+		return fmt.Errorf("sessioninbox: invalid inbox path")
+	}
+	rel, err := filepath.Rel(s.dir, path)
+	if err != nil || !filepath.IsLocal(rel) || rel == "." {
+		return fmt.Errorf("sessioninbox: path is outside inbox")
+	}
+	return nil
 }
 
 func (s *Store) gcOrphansLocked() {
@@ -272,6 +286,9 @@ func (s *Store) salvageOrphanBlobsLocked() []InboxItemMeta {
 }
 
 func (s *Store) quarantineUnknownLocked(path string) error {
+	if err := s.validateInboxChildPath(path); err != nil {
+		return err
+	}
 	qdir := filepath.Join(s.dir, quarantineName)
 	if err := ensurePrivateDir(qdir); err != nil {
 		return err
