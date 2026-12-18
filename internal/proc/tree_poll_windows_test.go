@@ -91,9 +91,6 @@ func TestTreeTrackerKillsGrandchildSpawnedBetweenTicks(t *testing.T) {
 	}
 
 	killed := tr.Kill()
-	if killed < 2 {
-		t.Fatalf("Kill terminated %d processes, want >=2 (cmd.exe root + between-ticks grandchild)", killed)
-	}
 
 	// The between-ticks grandchild must be gone: poll the live table until its
 	// PID disappears (same exe, same pid, pid reuse would carry a new creation
@@ -118,7 +115,7 @@ func TestTreeTrackerKillsGrandchildSpawnedBetweenTicks(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	select {
-	case <-done: // cmd.exe reaped too
+	case <-done: // cmd.exe exited too; TerminateProcess call counts can race with normal parent exit.
 	case <-time.After(8 * time.Second):
 		t.Fatal("cmd.Wait blocked after tracker Kill — root survived")
 	}
