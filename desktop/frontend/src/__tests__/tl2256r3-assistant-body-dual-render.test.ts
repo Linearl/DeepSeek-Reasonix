@@ -161,11 +161,16 @@ console.log("\nR3-C3: 判定单测——流中行不折 / id 通道 / 增长对�
   eq(assistantLiveRowPageTwinByID({ kind: "assistant", id: "a:t:0", text: "x", messageId: "other-id" } as Extract<Item, { kind: "assistant" }>, pageIds), false, "异 id=不同消息（不折）");
   eq(assistantLiveRowPageTwin({ kind: "assistant", id: "a:t:0", text: "显示变换后的文本", reasoning: "", streaming: false, messageId: MSG_ID } as Extract<Item, { kind: "assistant" }>, new Map(), new Map(), pageIds), true, "id 命中时签名不等也折（身份权威）");
 
-  // 增长对齐（尾锚）：页=[old, X]、prev=[old] → 增长=[X]；页与 prev 持平 → 空。
+  // 增长=multiset 差集：页=[old, X]、prev=[old] → 增长={X}；prev=[X]、页=[X,Y]
+  // → 增长={Y}（未增长的 X 不入候选——尾锚对齐法的误计形态）；持平 → 空。
   const oldSig = sigOf("旧轮回复", "");
   const prevItems: Item[] = [{ kind: "assistant", id: "p1", text: "旧轮回复", reasoning: "", streaming: false }];
   const grownPage: Item[] = [{ kind: "assistant", id: "q1", text: "旧轮回复", reasoning: "", streaming: false }, { kind: "assistant", id: "q2", text: BODY, reasoning: REASONING, streaming: false }];
-  eq((assistantPageTwinGrowth(prevItems, grownPage).get(sig) ?? 0), 1, "尾锚对齐：增长区含新结算轮签名");
+  eq((assistantPageTwinGrowth(prevItems, grownPage).get(sig) ?? 0), 1, "差集：增长区含新结算轮签名");
+  const prevX: Item[] = [{ kind: "assistant", id: "p2", text: BODY, reasoning: REASONING, streaming: false }];
+  const pageXY: Item[] = [{ kind: "assistant", id: "q3", text: BODY, reasoning: REASONING, streaming: false }, { kind: "assistant", id: "q4", text: "另一条", reasoning: "", streaming: false }];
+  eq((assistantPageTwinGrowth(prevX, pageXY).get(sig) ?? 0), 0, "未增长的同文行不入候选（差集精确于尾锚对齐）");
+  eq((assistantPageTwinGrowth(prevX, pageXY).get(sigOf("另一条", "")) ?? 0), 1, "真增长行入候选");
   eq((assistantPageTwinGrowth(prevItems, prevItems).get(oldSig) ?? 0), 0, "页与 prev 持平 → 增长为空（零份防线）");
 
   // multiset 配额：页增长 N 份至多折 N 份。

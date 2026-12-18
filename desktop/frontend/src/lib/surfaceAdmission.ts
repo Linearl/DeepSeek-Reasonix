@@ -421,9 +421,9 @@ export function replayUserPageTwin(s: Pick<State, "items" | "historyPrefixCount"
 //         落盘（run_loop appendTurnMessage 在流收尾后），页行永远是终态全文，
 //         流中行（streaming）是全文的严格前缀、字节不等 → 漏流式形态结构性
 //         不可能，另加 streaming 硬护栏；
-//      b) 增长在场证据（assistantPageTwinGrowth 尾锚对齐，pageUserTwinExtension
-//         同构）——只折「本页新增长」的签名，页里任意同文历史行（重复 prompt
-//         场景）不在增长区不折（tl1902 零份面同款防线）；
+//      b) 增长在场证据（assistantPageTwinGrowth multiset 差集：page−prev 按数
+//         相减负数钳零）——只折「本页新增长」的签名，页里任意同文历史行
+//         （重复 prompt 场景）不在增长区不折（tl1902 零份面同款防线）；
 //      c) multiset 配额（consumed 计数）——页增长 N 份同签名至多折 N 份 live
 //         行，重复同文独立消息不连坐。
 
@@ -436,38 +436,29 @@ export function assistantRowSignature(item: Item): string | undefined {
   return `${item.text}\u0000${item.reasoning ?? ""}`;
 }
 
-// 页面到达方向的 assistant 增长签名 multiset：prev（被替换前缀区）与 page 的
-// assistant 签名序列做尾锚对齐（pageUserTwinExtension 同算法），重叠之后的
-// 增长行才是折叠候选。冷路径（页面到达合并点），不在流式热路径上。
+// 页面到达方向的 assistant 增长签名 multiset：page 的签名多重集减去 prev
+// （被替换前缀区）的签名多重集，按数相减、负数钳零——只有页面**新增长**的
+// 签名才是折叠候选。比尾锚对齐（pageUserTwinExtension 同款）更精确：prev=[X]
+// / page=[X,Y] 形态下对齐法会把未增长的 X 误计入候选（零份风险），差集法
+// 正确给出 {Y}；持平页 → 空（零份防线）；rewind 发散页 → 差集只含新写行，
+// 旧行不折（漏检方向=放行，与现状同向）。冷路径（页面到达合并点），不在
+// 流式热路径上。
 export function assistantPageTwinGrowth(prevItems: readonly Item[], pageItems: readonly Item[]): ReadonlyMap<string, number> {
-  const prevSigs: string[] = [];
+  const prev = new Map<string, number>();
   for (const item of prevItems) {
     const sig = assistantRowSignature(item);
-    if (sig !== undefined) prevSigs.push(sig);
-  }
-  const pageSigs: string[] = [];
-  for (const item of pageItems) {
-    const sig = assistantRowSignature(item);
-    if (sig !== undefined) pageSigs.push(sig);
-  }
-  let overlap = 0;
-  const max = Math.min(prevSigs.length, pageSigs.length);
-  for (let k = max; k > 0; k -= 1) {
-    let same = true;
-    for (let i = 0; i < k; i += 1) {
-      if (prevSigs[prevSigs.length - k + i] !== pageSigs[i]) {
-        same = false;
-        break;
-      }
-    }
-    if (same) {
-      overlap = k;
-      break;
-    }
+    if (sig !== undefined) prev.set(sig, (prev.get(sig) ?? 0) + 1);
   }
   const growth = new Map<string, number>();
-  for (let i = overlap; i < pageSigs.length; i += 1) {
-    growth.set(pageSigs[i], (growth.get(pageSigs[i]) ?? 0) + 1);
+  for (const item of pageItems) {
+    const sig = assistantRowSignature(item);
+    if (sig === undefined) continue;
+    const remaining = prev.get(sig) ?? 0;
+    if (remaining > 0) {
+      prev.set(sig, remaining - 1);
+      continue;
+    }
+    growth.set(sig, (growth.get(sig) ?? 0) + 1);
   }
   return growth;
 }
