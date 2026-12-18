@@ -853,28 +853,36 @@ export const ContextPanel = memo(function ContextPanel({
             </SectionHeading>
             {!sessionMetricsCollapsed && (
             <div className="context-panel__session-metrics" id={sessionMetricsPanelId}>
+              {/* tl2344: 前四项两两配对装进可换行 pair——同一对容不下才整项
+                  换行（内容与宽度共同决定布局，非固定单/双列，断点见 styles
+                  summary-pair 段）；累计 tokens/分组/恢复保持原顺序作为 rows
+                  直接子通栏，不挤占前两对的空位。 */}
               <div className="context-panel__summary-rows">
-                <MiniStat label={t("status.cacheAvgLabel")} value={formatCacheHitRate(sessionCacheHit, sessionCacheMiss)} tone={cacheHitTone(sessionCacheHit, sessionCacheMiss)} />
-                {/* tl1557: 会话费用项交互态——hover 选中效果+费用明细悬停卡片+
-                    右键重置（确认弹窗）。tabId 缺失（remote 面）时退化为纯展示，
-                    与原 MiniStat 形态一致。 */}
-                <SessionCostStat
-                  label={t("context.sessionCost")}
-                  value={sessionCostLabel}
-                  title={sessionRateBandTitle}
-                  badge={sessionRateBandBadge}
-                  tabId={tabId}
-                  quote={cost.quote}
-                  costLabelKind={cost.labelKind}
-                  costPartialPricedCount={cost.partialPricedCount}
-                  sourceRows={sourceUsageRows}
-                  onResetComplete={() => {
-                    void refresh();
-                    if (tabId) refreshContextForTab?.(tabId);
-                  }}
-                />
-                <MiniStat label={t("context.time")} value={fmtDuration(elapsed, t)} />
-                <MiniStat label={t("context.requests")} value={requestCount > 0 ? String(requestCount) : "-"} />
+                <div className="context-panel__summary-pair">
+                  <MiniStat label={t("status.cacheAvgLabel")} value={formatCacheHitRate(sessionCacheHit, sessionCacheMiss)} tone={cacheHitTone(sessionCacheHit, sessionCacheMiss)} />
+                  {/* tl1557: 会话费用项交互态——hover 选中效果+费用明细悬停卡片+
+                      右键重置（确认弹窗）。tabId 缺失（remote 面）时退化为纯展示，
+                      与原 MiniStat 形态一致。 */}
+                  <SessionCostStat
+                    label={t("context.sessionCost")}
+                    value={sessionCostLabel}
+                    title={sessionRateBandTitle}
+                    badge={sessionRateBandBadge}
+                    tabId={tabId}
+                    quote={cost.quote}
+                    costLabelKind={cost.labelKind}
+                    costPartialPricedCount={cost.partialPricedCount}
+                    sourceRows={sourceUsageRows}
+                    onResetComplete={() => {
+                      void refresh();
+                      if (tabId) refreshContextForTab?.(tabId);
+                    }}
+                  />
+                </div>
+                <div className="context-panel__summary-pair">
+                  <MiniStat label={t("context.time")} value={fmtDuration(elapsed, t)} />
+                  <MiniStat label={t("context.requests")} value={requestCount > 0 ? String(requestCount) : "-"} />
+                </div>
                 <MiniStat label={t("context.sessionTokensShort")} value={markEstimated(totalTokensMetric.display, sessionEstimated)} title={totalTokensTitle} wide />
                 {sessionInfoState?.groupTitle && <MiniStat label={t("context.sessionGroup")} value={sessionInfoState.groupTitle} wide />}
                 {sessionInfoState?.recovery && <MiniStat label={t("recovery.badge")} value={t(sessionInfoState.recovery.labelKey)} title={sessionInfoState.recovery.role} />}

@@ -104,11 +104,14 @@ ok(/container-name:\s*context-panel-body/.test(bodyBlocks), "容器具名 contex
 const containerQuery = styles.match(/@container context-panel-body \(max-width:\s*319px\)\s*\{[\s\S]*?\n\}/);
 ok(containerQuery !== null, "@container ≤319px 单列规则块存在");
 const containerBody = containerQuery ? containerQuery[0] : "";
-ok(/\.context-panel__summary-rows/.test(containerBody), "容器查询覆盖会话指标网格（summary-rows）");
+// tl2344: 会话指标改两两配对自适应，窄栏容器查询不再管理 summary-rows——
+// 旧版强制单列若恢复（容器块重新覆盖 summary-rows / mini-stat 奇偶重置），
+// 本组断言在常规样本布局上失败。
+ok(!/\.context-panel__summary-rows/.test(containerBody), "容器查询不再覆盖会话指标（pair 自适应接管）");
+ok(!/\.context-panel__mini-stat/.test(containerBody), "容器查询不再重置 mini-stat 奇偶缩进/竖线");
 ok(!/\.context-panel__source-summary/.test(containerBody), "容器查询不覆盖用量分析摘要（source-summary）");
 ok(/\.context-panel__source-metrics/.test(containerBody), "容器查询覆盖明细展开四列（source-metrics）");
 ok(/\.context-panel__source-legend/.test(containerBody), "容器查询覆盖来源图例（source-legend）");
-ok(/nth-child\(even\)[^{]*\{[^}]*border-left:\s*0/.test(containerBody), "单列后奇偶行分隔竖线/边距重置（对称行）");
 
 // ── tl2302③：真实列数级联断言（升级自「规则块存在」检查）────────────────
 // tl2304 根因：容器查询不增特异性，容器块若排在基础段/媒体段之前，会被后文
@@ -169,24 +172,50 @@ function effectiveColumns(selector: string, containerHit: boolean, viewportNarro
 // 容器块必须位于所有同语义常规规则之后（调序兑现的静态形态断言）。
 const [cStart] = containerRange();
 ok(cStart > 0, "容器块存在可定位");
-for (const sel of [".context-panel__summary-rows", ".context-panel__source-metrics", ".context-panel__source-legend"]) {
+for (const sel of [".context-panel__source-metrics", ".context-panel__source-legend"]) {
   const lastWide = declaredColumns(sel).filter((d) => !d.inContainer).at(-1);
   ok(lastWide !== undefined && lastWide.order < cStart,
     `容器块排在 ${sel.replace(".context-panel__", "")} 常规规则之后（同特异性来源顺序获胜）`);
 }
 
 // 真实列数：≤319px（容器命中）→ 容器查询管理的网格单列。
-eq(effectiveColumns(".context-panel__summary-rows", true), 1, "≤319px summary-rows 实际单列（级联生效）");
 eq(effectiveColumns(".context-panel__source-metrics", true), 1, "≤319px source-metrics 实际单列");
 eq(effectiveColumns(".context-panel__source-legend", true), 1, "≤319px source-legend 实际单列");
 eq(effectiveColumns(".context-panel__source-details .context-panel__source-metrics", true), 1, "≤319px 明细展开 metrics 实际单列（明细选择器同特异性对位）");
 
-// 320/608px（容器不命中）→ 保持原列数（summary 2 / 图例 2 / 明细 2）。
-eq(effectiveColumns(".context-panel__summary-rows", false), 2, "320/608px summary-rows 保持两列");
+// 320/608px（容器不命中）→ 保持原列数（图例 2 / 明细 2）。
 eq(effectiveColumns(".context-panel__source-metrics", false), 3, "320/608px source-metrics 保持三列（视口≥430）");
 
 eq(effectiveColumns(".context-panel__source-legend", false), 2, "320/608px source-legend 保持两列");
 eq(effectiveColumns(".context-panel__source-details .context-panel__source-metrics", false), 2, "320/608px 明细展开 metrics 保持两列");
+
+// ── tl2344: 会话指标两两配对自适应（替代固定两列 + ≤319 强制单列）─────────
+// 「同一对容不下才拆行」由 flex-wrap 换行判定承载：换行判定宽度=整项完整
+// 读数宽（min-width:min(max-content,100%)），大额费用/长读数不压缩不省略，
+// 超过整行宽才退为数值内部断行（anywhere 兜底，与旧版极窄行为一致）；
+// 容器宽度充裕时两项等分（flex:1 1 0，沿用旧两等列视觉）。破坏即红：
+// 回滚旧 grid repeat(2)（强制双列）→ pair/rows 断言红（长值样本失败）；
+// 回滚旧 ≤319 强制单列 → 上方容器块断言红（常规样本失败）。
+const pairBlocks = matchingBlocks(".context-panel__summary-pair").join("\n");
+ok(/display:\s*flex/.test(pairBlocks), "会话指标 pair 使用 flex 布局");
+ok(/flex-wrap:\s*wrap/.test(pairBlocks), "pair 空间不足时整项换行（同一对容不下才拆行）");
+const pairItem = matchingBlocks(".context-panel__summary-pair > .context-panel__mini-stat").join("\n");
+ok(/flex:\s*1\s+1\s+max-content/.test(pairItem), "换行判定用整项完整读数宽（flex-basis:max-content，大额费用/长读数完整显示）");
+ok(/min-width:\s*0/.test(pairItem), "超宽退让保留收缩兜底（极窄时数值内部断行而非溢出）");
+const rowsBlocks = matchingBlocks(".context-panel__summary-rows").join("\n");
+ok(!/grid-template-columns/.test(rowsBlocks), "会话指标不再使用固定单列/双列网格");
+// 换行态不留悬空竖线/缩进：竖线改第二项伪元素定位缝中央，换行后越界被裁。
+const pairLast = matchingBlocks(".context-panel__summary-pair > .context-panel__mini-stat:last-child").join("\n");
+ok(/border-left:\s*0/.test(pairLast), "pair 第二项不再挂结构性 border-left 竖线");
+ok(/position:\s*relative/.test(pairLast), "pair 第二项改伪元素承载中缝竖线");
+const pairDivider = matchingBlocks(".context-panel__summary-pair > .context-panel__mini-stat:last-child::before").join("\n");
+ok(/left:\s*-10px/.test(pairDivider), "中缝竖线定位在缝中央（同行可见，旧 border-left 同位）");
+ok(/overflow:\s*hidden/.test(pairBlocks), "pair 裁切越界竖线（换行后无悬空竖线；弹层 portal 不受影响）");
+const rowsDirect = matchingBlocks(".context-panel__summary-rows > .context-panel__mini-stat").join("\n");
+ok(/padding-right:\s*0/.test(rowsDirect) && /padding-left:\s*0/.test(rowsDirect), "通栏/可选行不吃奇偶缩进（对称行）");
+// pair 顶横线跨缝补全（A::after 延伸 20px 中缝），换行后同样越界被裁。
+const pairBridge = matchingBlocks(".context-panel__summary-pair > .context-panel__mini-stat:first-child::after").join("\n");
+ok(/left:\s*100%/.test(pairBridge) && /width:\s*20px/.test(pairBridge), "中缝处顶横线由第一项伪元素补全（无断线）");
 
 // 607/608 页签断点（tl2090 截断策略）不属本断言面，单验不混入本文件——
 // 页签断点用例由其自有测试承载，此处仅登记不测（tl2304 验收④）。
