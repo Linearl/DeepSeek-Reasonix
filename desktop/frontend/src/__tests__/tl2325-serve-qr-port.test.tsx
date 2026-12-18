@@ -18,7 +18,6 @@
 
 import { JSDOM } from "jsdom";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 
 import type { AppBindings } from "../lib/bridge";
 
@@ -261,12 +260,17 @@ ok(
   `builtin lan URL unchanged after the fix (got "${qrCodeText()}")`,
 );
 
-if (mounted) {
+// Final unmount inside a function (tl2316 unmountPage pattern): module-scope
+// CFA can't see the in-function assignments, so an inline `if (mounted)` at
+// the top level narrows the module let to null→never.
+async function finalUnmount() {
   const cur = mounted;
+  if (!cur) return;
   mounted = null;
   await act(async () => { cur.root.unmount(); });
   cur.el.remove();
 }
+await finalUnmount();
 
 process.stdout.write(`\n${passed} passed, ${failed} failed, ${passed + failed} total\n`);
 process.exit(failed > 0 ? 1 : 0);
