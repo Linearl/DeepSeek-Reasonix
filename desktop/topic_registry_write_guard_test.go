@@ -76,8 +76,8 @@ var topicRegistryWriteAllowlist = map[string][]string{
 	// 视图类型（ManageSessionsGroupView / ProjectTreeRuntime 投影），不是
 	// desktop-projects.json 的注册列表。按精确函数名豁免——这些函数体内
 	// 若出现真正的注册列表赋值属于评审可见的故意行为。
-	"manage_sessions.go": {
-		"func manageSessionsGroupViews(", // ManageSessionsGroupView 视图投影
+	"manage_sessions_groups.go": {
+		"func manageSessionsGroupViews(", // ManageSessionsGroupView 视图投影（tl2011 D 批随件换代：manageSessionsGroupViews 自 manage_sessions.go 迁入）
 	},
 	"runtime_state.go": {
 		"func (a *App) GetRuntimeStateSnapshot(", // 侧栏运行态投影（cloneRuntimeTopics）
