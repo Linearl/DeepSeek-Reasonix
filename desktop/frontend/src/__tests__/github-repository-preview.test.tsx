@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
+import { createElement } from "react";
+import { createRoot } from "react-dom/client";
+
+const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", { url: "https://app.test" });
+Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, CSS: { escape: (value: string) => value.replaceAll('"', '\\"') } });
+Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true });
+Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", { value: true, configurable: true });
+let calls = 0;
+globalThis.fetch = (async () => { calls++; return new Response(JSON.stringify({ full_name: "owner/repo", description: "A repository", stargazers_count: 12, forks_count: 3, language: "TypeScript", license: { spdx_id: "MIT" } }), { status: 200, headers: { "content-type": "application/json" } }); }) as typeof fetch;
+const { RichMarkdownLink } = await import("../components/githubLink");
+const { act } = await import("react");
+const root = createRoot(document.getElementById("root")!);
+await act(async () => { root.render(createElement(RichMarkdownLink, { href: "https://github.com/owner/repo", children: "https://github.com/owner/repo" })); });
+const anchor = document.querySelector("a[href='https://github.com/owner/repo']")!;
+await act(async () => { anchor.dispatchEvent(new dom.window.MouseEvent("mouseenter", { bubbles: false })); await new Promise((resolve) => setTimeout(resolve, 460)); });
+assert.match(document.body.textContent ?? "", /owner\/repo/);
+assert.match(document.body.textContent ?? "", /12/);
+assert.match(document.body.textContent ?? "", /MIT/);
+assert.equal(calls, 1, "preview requests the public GitHub API once");
+const card = document.querySelector("[role='dialog']")!;
+await act(async () => { card.dispatchEvent(new dom.window.MouseEvent("mouseenter")); anchor.dispatchEvent(new dom.window.MouseEvent("mouseleave")); await new Promise((resolve) => setTimeout(resolve, 150)); });
+assert.ok(document.querySelector("[role='dialog']"), "moving into the card keeps it open across the anchor gap");
+await act(async () => { window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape" })); });
+assert.equal(document.querySelector("[role='dialog']"), null, "Escape closes the preview");
+await act(async () => { root.unmount(); });
+console.log("github repository preview: DOM hover, API mock, pointer transfer, Escape passed");

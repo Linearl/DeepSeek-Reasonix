@@ -10,6 +10,7 @@ import type { ExternalOpenerView, ExternalOpenersView } from "../lib/types";
 import { useToast } from "../lib/toast";
 import { MarkdownImageTabContext } from "./MarkdownImageContext";
 import { ContextMenu, contextMenuPointFromEvent, type ContextMenuItem, type ContextMenuPoint } from "./ContextMenu";
+import { GitHubRepositoryPreview, prefetchGitHubRepository } from "./GitHubRepositoryPreview";
 
 export { localPathFromHref } from "../lib/localFileUrl";
 
@@ -429,6 +430,7 @@ export function RichMarkdownLink({
   // links keep their own richer menu inside LocalPathMarkdownLink below.
   const { showToast } = useToast();
   const github = parseGitHubLink(href);
+  const repositoryHref = github ? null : parseGitHubRepositoryHref(href);
   const [menuPoint, setMenuPoint] = useState<ContextMenuPoint | null>(null);
   const closeMenu = useCallback(() => setMenuPoint(null), []);
   const copyText = useCallback((text: string) => {
@@ -486,6 +488,7 @@ export function RichMarkdownLink({
         href={href}
         title={github ? accessibleLabel : undefined}
         {...handlers}
+        onMouseEnter={repositoryHref ? () => prefetchGitHubRepository(repositoryHref) : undefined}
         onContextMenu={openMenu}
         onKeyDown={(event) => {
           if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
@@ -500,6 +503,7 @@ export function RichMarkdownLink({
           {children}
         </span>
       </a>
+      {repositoryHref && <GitHubRepositoryPreview href={repositoryHref} />}
       <ContextMenu
         open={menuPoint !== null}
         point={menuPoint}
@@ -510,4 +514,17 @@ export function RichMarkdownLink({
       />
     </>
   );
+}
+
+export function parseGitHubRepositoryHref(href?: string): string | null {
+  if (!href) return null;
+  try {
+    const url = new URL(href);
+    if (url.protocol !== "https:" || !["github.com", "www.github.com"].includes(url.hostname.toLowerCase())) return null;
+    const parts = url.pathname.split("/").filter(Boolean);
+    if (parts.length !== 2 || parts.some((part) => part === "." || part === "..")) return null;
+    return `https://github.com/${encodeURIComponent(decodeURIComponent(parts[0]))}/${encodeURIComponent(decodeURIComponent(parts[1]))}`;
+  } catch {
+    return null;
+  }
 }
