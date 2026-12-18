@@ -34665,7 +34665,7 @@ button.statusbar__mcp:focus-visible {
 
 .context-panel__source-head span,
 .context-panel__source-head em,
-.context-panel__source-metric span {
+.context-panel__source-metric > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -34708,11 +34708,18 @@ button.statusbar__mcp:focus-visible {
 .context-panel__source-tone--rose { background: var(--ctx-rose); }
 .context-panel__source-tone--default { background: var(--fg-faint); }
 
-.context-panel__source-summary,
 .context-panel__source-metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px 6px;
+}
+
+.context-panel__source-summary {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
 }
 
 .context-panel__source-metric {
@@ -34721,7 +34728,7 @@ button.statusbar__mcp:focus-visible {
   gap: 1px;
 }
 
-.context-panel__source-metric span {
+.context-panel__source-metric > span {
   color: var(--fg-faint);
   font-size: var(--text-xs);
 }
@@ -34730,6 +34737,42 @@ button.statusbar__mcp:focus-visible {
   color: var(--fg);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
+}
+
+.context-panel__source-summary .context-panel__source-metric {
+  display: flex;
+  flex: 1 1 max-content;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1px 0.42em;
+  max-width: 100%;
+}
+
+.context-panel__source-summary .context-panel__source-metric:first-child {
+  flex-basis: 100%;
+}
+
+.context-panel__source-summary .context-panel__source-metric > strong {
+  margin-inline-start: auto;
+  text-align: right;
+}
+
+.context-panel__source-summary .context-panel__metric-value {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  overflow-wrap: normal;
+}
+
+.context-panel__source-summary .context-panel__metric-unit {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
+.context-panel__source-summary .context-panel__metric-group {
+  white-space: pre;
 }
 
 .context-panel__source-bar-row {
@@ -34939,13 +34982,13 @@ button.statusbar__mcp:focus-visible {
   }
 }
 
-/* tl1129: 246px 窄态 rail（内容区 ~222px）下指标网格单列展开——会话指标
-   「费用不可估算」「196分5秒」与用量分析「总计 107,164,532」不再被 2/3 列
-   挤裁。断点 319px：低于它单列（每列拿到全部行宽），达到即恢复多列（宽态
-   720px 与中间拖宽态观感不变）。
+/* tl1129: 246px 窄态 rail（内容区 ~222px）下会话指标、来源明细和图例网格
+   单列展开，避免「费用不可估算」「196分5秒」与明细数字被 2/3 列挤裁。
+   来源摘要由 tl2343 的 flex 规则自适应空间，不受此容器查询控制。此断点
+   仅约束下方列出的网格；超过 319px 由各网格的常规规则决定布局。
    tl2302③：本块移到基础段与媒体查询段之后——容器查询不增特异性，原位置
    （基础段之前）被后文同特异性的 repeat(2) 常规规则（summary-rows /
-   mini-stat 奇偶 / source-summary / source-metrics / source-legend / 明细
+   mini-stat 奇偶 / source-metrics / source-legend / 明细
    .source-details .source-metrics）按来源顺序整体覆盖，窄栏单列自引入起即
    失效（评审 20261217 核实成立）。调序=恢复既有单列设计，代价仅窄栏纵向
    滚动变长；明细选择器同步补齐同特异性对位（.source-details 前缀），恢复
@@ -34965,7 +35008,6 @@ button.statusbar__mcp:focus-visible {
     border-left: 0;
   }
 
-  .context-panel__source-summary,
   .context-panel__source-metrics {
     grid-template-columns: minmax(0, 1fr);
   }
