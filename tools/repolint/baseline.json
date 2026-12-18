@@ -5,14 +5,14 @@
     "complexity": 2788,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22287,
-    "file-size": 184062,
+    "essay": 22283,
+    "file-size": 178315,
     "function-size": 19671,
     "layering": 2,
     "marker": 0,
     "narrative": 187,
     "struct-state": 234,
-    "test-file-size": 58296
+    "test-file-size": 57440
   },
   "files": {
     "benchmarks/experience/collect.go": {
@@ -218,10 +218,28 @@
       "file-size": 2869,
       "function-size": 34
     },
-    "desktop/binds_session.go": {
-      "essay": 81,
-      "file-size": 3156,
-      "narrative": 2
+    "desktop/binds_session_binding.go": {
+      "essay": 4
+    },
+    "desktop/binds_session_catalog.go": {
+      "essay": 2
+    },
+    "desktop/binds_session_listing.go": {
+      "essay": 22
+    },
+    "desktop/binds_session_openpath.go": {
+      "essay": 33,
+      "narrative": 1
+    },
+    "desktop/binds_session_recovery.go": {
+      "essay": 1
+    },
+    "desktop/binds_session_runtime.go": {
+      "essay": 2
+    },
+    "desktop/binds_session_transition.go": {
+      "essay": 17,
+      "narrative": 1
     },
     "desktop/binds_settings.go": {
       "essay": 9,
@@ -1033,10 +1051,14 @@
       "essay": 5
     },
     "desktop/internal/desktop/session/manage_sessions.go": {
+      "essay": 22
+    },
+    "desktop/internal/desktop/session/manage_sessions_dispatch.go": {
       "complexity": 14,
-      "essay": 23,
-      "file-size": 353,
       "function-size": 93
+    },
+    "desktop/internal/desktop/session/manage_sessions_groups.go": {
+      "essay": 1
     },
     "desktop/internal/desktop/session/manage_sessions_host.go": {
       "essay": 4
@@ -1075,6 +1097,9 @@
     "desktop/internal/desktop/session/session_catalog_metadata_test.go": {
       "essay": 2
     },
+    "desktop/internal/desktop/session/session_catalog_metadata_topics.go": {
+      "essay": 2
+    },
     "desktop/internal/desktop/session/session_catalog_queries.go": {
       "essay": 1
     },
@@ -1101,8 +1126,7 @@
     },
     "desktop/internal/desktop/session/session_catalog_view.go": {
       "complexity": 1,
-      "essay": 33,
-      "file-size": 41,
+      "essay": 31,
       "function-size": 22
     },
     "desktop/internal/desktop/session/session_catalog_view_test.go": {
@@ -1152,6 +1176,9 @@
     "desktop/internal/desktop/session/session_heads_scan.go": {
       "essay": 21
     },
+    "desktop/internal/desktop/session/session_lease_guard.go": {
+      "essay": 34
+    },
     "desktop/internal/desktop/session/session_lease_holder.go": {
       "essay": 21
     },
@@ -1183,14 +1210,19 @@
       "essay": 5
     },
     "desktop/internal/desktop/session/session_takeover_mirror.go": {
-      "essay": 13,
-      "file-size": 74
+      "essay": 13
     },
     "desktop/internal/desktop/session/session_takeover_protocol.go": {
       "essay": 4
     },
     "desktop/internal/desktop/session/session_takeover_registry.go": {
       "essay": 14
+    },
+    "desktop/internal/desktop/session/session_titles.go": {
+      "essay": 4
+    },
+    "desktop/internal/desktop/session/session_trash.go": {
+      "essay": 9
     },
     "desktop/internal/desktop/session/session_trash_agent.go": {
       "essay": 1
@@ -1212,14 +1244,10 @@
     },
     "desktop/internal/desktop/session/sessions.go": {
       "complexity": 3,
-      "essay": 61,
-      "file-size": 1161
+      "essay": 10
     },
     "desktop/internal/desktop/session/sessions_planner_display_cache.go": {
       "essay": 22
-    },
-    "desktop/internal/desktop/session/sessions_test.go": {
-      "test-file-size": 716
     },
     "desktop/internal/desktop/session/sessions_tl2076_test.go": {
       "essay": 10
@@ -1770,8 +1798,7 @@
       "essay": 12
     },
     "desktop/session_catalog_app_test.go": {
-      "essay": 1,
-      "test-file-size": 140
+      "essay": 1
     },
     "desktop/session_catalog_attribution_740_test.go": {
       "essay": 9
@@ -1791,11 +1818,6 @@
     "desktop/session_catalog_runtime.go": {
       "essay": 3
     },
-    "desktop/session_collab.go": {
-      "essay": 70,
-      "file-size": 962,
-      "function-size": 24
-    },
     "desktop/session_collab_585_test.go": {
       "essay": 5
     },
@@ -1813,6 +1835,13 @@
     },
     "desktop/session_collab_boot_reclaim_test.go": {
       "essay": 1
+    },
+    "desktop/session_collab_create.go": {
+      "essay": 33
+    },
+    "desktop/session_collab_delivery.go": {
+      "essay": 26,
+      "function-size": 24
     },
     "desktop/session_collab_delivery_observ_test.go": {
       "essay": 9
@@ -1839,8 +1868,14 @@
     "desktop/session_collab_idle_turn_retrying_test.go": {
       "essay": 2
     },
+    "desktop/session_collab_pump.go": {
+      "essay": 6
+    },
     "desktop/session_collab_receipt_test.go": {
       "essay": 1
+    },
+    "desktop/session_collab_roster.go": {
+      "essay": 5
     },
     "desktop/session_content_probe_switch_test.go": {
       "essay": 1
