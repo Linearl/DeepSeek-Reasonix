@@ -41,7 +41,7 @@ import { assistantHasContent, ensureActiveAssistant, ensureAssistant, removeEmpt
 // tl1802: 消息渲染通道归一化单一准入闸——七 case 准入判定与行身份 SSOT 的唯一入口。
 // tl1902 零份面收口：页面到达方向同文折叠的孪生在场证据（pageUserTwinExtension）
 // 与有序 user 同文序列派生（pageUserTextSequence）同样只经闸入口。
-import { historyRevisionIsOlder, judgeDurableUserMessageArrival, judgeEventSeq, judgeGuidanceBubble, judgeHistoryRevision, judgeOptimisticUser, judgeSteerNoticeArrival, judgeStreamSegments, liveRowPageTwinByID, pageMessageIdSet, pageUserTextSequence, pageUserTwinExtension, replayDuplicatesRenderedTurn, replayUserPageTwin, userInputRowWithItemIdRendered, userLiveRowPageTwin } from "./surfaceAdmission";
+import { assistantLiveRowPageTwin, assistantPageTwinGrowth, historyRevisionIsOlder, judgeDurableUserMessageArrival, judgeEventSeq, judgeGuidanceBubble, judgeHistoryRevision, judgeOptimisticUser, judgeSteerNoticeArrival, judgeStreamSegments, liveRowPageTwinByID, pageMessageIdSet, pageUserTextSequence, pageUserTwinExtension, replayDuplicatesRenderedTurn, replayUserPageTwin, userInputRowWithItemIdRendered, userLiveRowPageTwin } from "./surfaceAdmission";
 import { getTranscriptStore } from "./transcriptStore";
 import { recordFrontendDiagnostic } from "./frontendDiagnosticBridge";
 import { setDraftRewriteTraceSink } from "./draftRewriteTraceBridge";
@@ -783,7 +783,7 @@ const HISTORY_PAGE_TURNS = 60;
 export type TurnPhaseName = "working" | "checking" | "verifying" | "reviewing" | string;
 export type Item =
   | { kind: "user"; id: string; submissionId?: string; text: string; submitText?: string; failed?: boolean; createdAt?: number; checkpointTurn?: number; historyTurn?: number; inboxItemId?: string; /** tl1611: this row is a mid-turn steer's next-turn materialization (the 723 pairing key hit a steer notice) — UserMessage renders the ↪ mark so the entity stays distinguishable from a typed message. */ steerProvenance?: boolean; /** tl1712: in-memory only (never persisted/history). This row came from a no-itemId `user_input` announce — a backend direct submission. The rebase merge uses the marker to collapse the row into its already-persisted page twin; composer rows carry no marker and typed duplicates stay untouched. */ hostAnnounced?: boolean; /** tl2151: the merged carrier's structured segments stamp (mergedSegmentsV1 JSON) from the user_input event. Absent on history/replay-without-stamp rows — MergedMessageBody degrades to the text-split path (两形态兼容). */ mergedSegments?: string; /** tl2256: the transcript message's durable id — the SAME id the live announce (msgId), the ledger replay and the hydrate page (HistoryMessage.messageId) carry. The admission gate adjudicates duplicates by this key first; absent on optimistic composer rows and legacy no-id data (those keep the existing heuristics). */ messageId?: string }
-  | { kind: "assistant"; id: string; text: string; reasoning: string; streaming: boolean; wasStreamed?: true; reasoningComplete?: boolean; reasoningDurationMs?: number; workDurationMs?: number; createdAt?: number; memoryCitations?: MemoryCitation[]; searchSources?: SearchSource[]; turnDoneAt?: number; turnUsage?: import("./turnToolTally").TurnUsageSnapshot }
+  | { kind: "assistant"; id: string; text: string; reasoning: string; streaming: boolean; wasStreamed?: true; reasoningComplete?: boolean; reasoningDurationMs?: number; workDurationMs?: number; createdAt?: number; memoryCitations?: MemoryCitation[]; searchSources?: SearchSource[]; turnDoneAt?: number; turnUsage?: import("./turnToolTally").TurnUsageSnapshot; /** tl2256 R3: the transcript message's durable id (provider Message.ID) — the hydrate page half of the three-channel identity (Go historyMessageRow passes it 1:1 for every role). Absent on live stream rows (the durable id only exists once the segment commit appends the message) and legacy no-id data; the merge-point twin fold adjudicates by id when present, by the growth-evidenced content signature otherwise. */ messageId?: string }
   | { kind: "phase"; id: string; text: string }
   | { kind: "notice"; id: string; level: "info" | "warn"; text: string; detail?: string; code?: string; suggestion?: string; title?: string; variant?: "delivery" | "completion"; action?: "continue_delivery" | "open_changes" | "recover_context" | "consolidate_recovery" | "manual_continue" | "view_versions" | "retry_reasoning_only"; recoveryId?: string; completionSummary?: WireCompletionSummary; decisionReceipt?: WireDecisionReceipt; missing?: string[]; inboxItemId?: string; steerDeferred?: boolean; createdAt?: number; /** tl1427: trajectory-ledger-only record — the chat row projection skips it; the trajectory view still consumes it. */ trajectoryOnly?: boolean }
   | {
@@ -1819,6 +1819,10 @@ export function historyMessagesToItems(messages: HistoryMessage[], idPrefix: str
         reasoning: m.reasoning,
         workDurationMs: m.workDurationMs,
         createdAt: m.createdAt,
+        // tl2256 R3: durable message identity passthrough (same semantics as the
+        // user row above — hydrate half of the three-channel identity; absent on
+        // legacy no-id rows, 两形态读取).
+        messageId: m.messageId,
         memoryCitations: memoryCitations.length > 0 ? memoryCitations : undefined,
         serverSearch: m.serverSearch,
       });
@@ -4050,11 +4054,24 @@ export function reducer(s: State, a: Action): State {
       // tl2256 K9：页面行的 durable id 集——带 id live 行的折叠判定从这里走身份
       // （确定性），无 id 行回退下方文本孪生（现状不变）。
       const rebasePageMsgIds = pageMessageIdSet(rebasePageItems);
+      // tl2256 R3：assistant 行双源收敛——live `a:*` 行与页行 id 永不碰撞
+      // （retainedLiveTail id 并集全保留），tl1712/1902/K9 孪生又只裁 user 行，
+      // assistant 行是唯一双面共存行种（包161 装机复现：结算轮 + 投影器
+      // reset/rebase → 同文本两份 msg__body）。判定=assistantLiveRowPageTwin
+      // （id 优先 + 增长证据签名孪生 + multiset 配额），增长证据从被替换前缀区
+      // 派生（pageUserTwinExtension 同构——页里任意同文历史行不在增长区不折）。
+      const rebaseAssistantGrowth = assistantPageTwinGrowth(s.items.slice(0, rebasePrefixLen), rebasePageItems);
+      const rebaseAssistantConsumed = new Map<string, number>();
       const retainedTail = retainedLiveTail(liveTail, rebasePageItems).filter((item) => {
         if (liveRowPageTwinByID(item, rebasePageMsgIds)) {
           const userItem = item as Extract<Item, { kind: "user" }>;
           reportFrontendLog("user-row", "live user row folded into persisted page twin",
             `mode=rebase reason=twin_fold_by_id messageId=${userItem.messageId} text=${userItem.text.slice(0, 80)}`);
+          return false;
+        }
+        if (assistantLiveRowPageTwin(item, rebaseAssistantGrowth, rebaseAssistantConsumed, rebasePageMsgIds)) {
+          reportFrontendLog("assistant-row", "live assistant row folded into persisted page twin",
+            `mode=rebase reason=twin_fold entryId=${item.id} text=${item.kind === "assistant" ? item.text.slice(0, 80) : ""}`);
           return false;
         }
         if (!userLiveRowPageTwin(item, rebaseTwinTexts)) return true;
@@ -4114,12 +4131,23 @@ export function reducer(s: State, a: Action): State {
       // tl2256 K9：id 折叠与文本孪生同 scope（首页落空前缀形态——旧区 prepend
       // 页在替换区之前落位，live 行的持久化孪生不可能在其中，身份判定同样不展开）。
       const prependPageMsgIds = prefix.length === 0 ? pageMessageIdSet(prependPageItems) : new Set<string>();
+      // tl2256 R3：assistant 行同 scope——首页落空前缀时签名增长证据=整页
+      // （prev 空）；旧区 prepend 不展开（与身份/文本孪生同一 scope 纪律）。
+      const prependAssistantGrowth = prefix.length === 0
+        ? assistantPageTwinGrowth([], prependPageItems)
+        : new Map<string, number>();
+      const prependAssistantConsumed = new Map<string, number>();
       const retainedPrefix = drop.size > 0 ? prefix.filter(keep) : prefix;
       const retainedLive = (drop.size > 0 ? liveTail.filter(keep) : liveTail).filter((item) => {
         if (liveRowPageTwinByID(item, prependPageMsgIds)) {
           const userItem = item as Extract<Item, { kind: "user" }>;
           reportFrontendLog("user-row", "live user row folded into persisted page twin",
             `mode=prepend reason=twin_fold_by_id messageId=${userItem.messageId} text=${userItem.text.slice(0, 80)}`);
+          return false;
+        }
+        if (assistantLiveRowPageTwin(item, prependAssistantGrowth, prependAssistantConsumed, prependPageMsgIds)) {
+          reportFrontendLog("assistant-row", "live assistant row folded into persisted page twin",
+            `mode=prepend reason=twin_fold entryId=${item.id} text=${item.kind === "assistant" ? item.text.slice(0, 80) : ""}`);
           return false;
         }
         if (!userLiveRowPageTwin(item, prependTwinTexts)) return true;

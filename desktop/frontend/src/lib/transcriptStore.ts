@@ -288,6 +288,10 @@ function convertRecord(
       reasoning: m.reasoning,
       workDurationMs: m.workDurationMs,
       createdAt: m.createdAt,
+      // tl2256 R3: durable message identity passthrough（与 useController
+      // historyMessagesToItems 同一语义——水合行携带三通道同一 id；无 id 旧
+      // 数据缺省 undefined，两形态读取）。
+      messageId: m.messageId,
       memoryCitations: memoryCitations.length > 0 ? memoryCitations : undefined,
       serverSearch: m.serverSearch,
     }));

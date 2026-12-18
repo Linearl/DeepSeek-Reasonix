@@ -29,7 +29,7 @@
 //        见 tl2256r3-assistant-body-dom.test.tsx）。
 
 import { historyMessagesToItems, initialState, reducer, type Item, type State } from "../lib/useController";
-import { pageMessageIdSet } from "../lib/surfaceAdmission";
+import { assistantLiveRowPageTwin, assistantLiveRowPageTwinByID, assistantPageTwinGrowth, assistantRowSignature, pageMessageIdSet } from "../lib/surfaceAdmission";
 import type { HistoryMessage, WireEvent } from "../lib/types";
 
 let passed = 0;
@@ -134,6 +134,45 @@ console.log("\nR3-C2: 无增长证据不折（tl1902 零份防线对偶——持
   s = settledLiveTurn(s);
   s = reducer(s, { type: "history_rebase", items: pageItems(), startTurn: 0, totalTurns: 2, hasOlder: false, revision: 8101, digest: "d-r3-c2" });
   eq(bodiesWithText(s, BODY).length, 2, "持平页到达：页行 1 + live 独立新消息 1（=2；误折成 1 即零份红）");
+}
+
+console.log("\nR3-C3: 判定单测——流中行不折 / id 通道 / 增长对齐 / multiset 配额");
+{
+  const sigOf = (text: string, reasoning: string) => assistantRowSignature({ kind: "assistant", id: "x", text, reasoning } as Extract<Item, { kind: "assistant" }>);
+  const sig = sigOf(BODY, REASONING);
+  // 签名派生：text+reasoning 全等才是同一签名。
+  eq(sigOf(BODY, REASONING), sig, "同文同 reasoning=同签名");
+  ok(sigOf(BODY, "r2") !== sig, "reasoning 异=异签名");
+  ok(sigOf("b2", REASONING) !== sig, "text 异=异签名");
+  eq(assistantRowSignature({ kind: "assistant", id: "x", text: "  ", reasoning: "" } as Extract<Item, { kind: "assistant" }>), undefined, "空正文行不参与折叠");
+
+  // 漏流式硬护栏：streaming 行即使签名撞也不折。
+  const growth = new Map<string, number>([[sig, 1]]);
+  const streaming: Item = { kind: "assistant", id: "a:turn:0", text: BODY, reasoning: REASONING, streaming: true, wasStreamed: true };
+  eq(assistantLiveRowPageTwin(streaming, growth, new Map(), new Set()), false, "streaming=true → 不折（页覆盖可能残缺）");
+  const settled: Item = { kind: "assistant", id: "a:turn:0", text: BODY, reasoning: REASONING, streaming: false, wasStreamed: true };
+  eq(assistantLiveRowPageTwin(settled, growth, new Map(), new Set()), true, "settled 行 + 增长证据 → 折");
+  eq(assistantLiveRowPageTwin({ kind: "user", id: "u1", text: BODY } as Item, growth, new Map(), new Set()), false, "user 行不入 assistant 判定（行种分面）");
+
+  // id 通道（双端带 id 的收敛通道；身份权威先于签名）。
+  const pageIds = new Set([MSG_ID]);
+  eq(assistantLiveRowPageTwinByID({ kind: "assistant", id: "a:t:0", text: "x", messageId: MSG_ID } as Extract<Item, { kind: "assistant" }>, pageIds), true, "同 id=折（显示文本可不同——身份判定不依赖同文）");
+  eq(assistantLiveRowPageTwinByID({ kind: "assistant", id: "a:t:0", text: "x" } as Extract<Item, { kind: "assistant" }>, pageIds), false, "无 id=回退签名孪生（false）");
+  eq(assistantLiveRowPageTwinByID({ kind: "assistant", id: "a:t:0", text: "x", messageId: "other-id" } as Extract<Item, { kind: "assistant" }>, pageIds), false, "异 id=不同消息（不折）");
+  eq(assistantLiveRowPageTwin({ kind: "assistant", id: "a:t:0", text: "显示变换后的文本", reasoning: "", streaming: false, messageId: MSG_ID } as Extract<Item, { kind: "assistant" }>, new Map(), new Map(), pageIds), true, "id 命中时签名不等也折（身份权威）");
+
+  // 增长对齐（尾锚）：页=[old, X]、prev=[old] → 增长=[X]；页与 prev 持平 → 空。
+  const oldSig = sigOf("旧轮回复", "");
+  const prevItems: Item[] = [{ kind: "assistant", id: "p1", text: "旧轮回复", reasoning: "", streaming: false }];
+  const grownPage: Item[] = [{ kind: "assistant", id: "q1", text: "旧轮回复", reasoning: "", streaming: false }, { kind: "assistant", id: "q2", text: BODY, reasoning: REASONING, streaming: false }];
+  eq((assistantPageTwinGrowth(prevItems, grownPage).get(sig) ?? 0), 1, "尾锚对齐：增长区含新结算轮签名");
+  eq((assistantPageTwinGrowth(prevItems, prevItems).get(oldSig) ?? 0), 0, "页与 prev 持平 → 增长为空（零份防线）");
+
+  // multiset 配额：页增长 N 份至多折 N 份。
+  const consumed = new Map<string, number>();
+  const row = (id: string): Item => ({ kind: "assistant", id, text: BODY, reasoning: REASONING, streaming: false, wasStreamed: true });
+  eq(assistantLiveRowPageTwin(row("a:t:0"), growth, consumed, new Set()), true, "第 1 份同文：折（配额 1）");
+  eq(assistantLiveRowPageTwin(row("a:t:1"), growth, consumed, new Set()), false, "第 2 份同文：配额耗尽不折（独立消息面保留）");
 }
 
 // ── R3-E：prepend 形态（首页落空前缀折叠；旧区 prepend scope 纪律）────────────
