@@ -6790,7 +6790,7 @@ export const zh: Record<DictKey, string> = {
   "transcriptFind.earlierPartial": "查找不完整，可重新搜索",
   "transcriptFind.earlierError": "查找失败，可重新搜索",
   "transcriptFind.earlierStale": "历史结果已失效，可重新搜索",
-  "transcriptFind.earlierTurn": "第 {{turn}} 轮",
+  "transcriptFind.earlierTurn": "第 {turn} 轮",
   "settings.addGlobalWriteRoot": "添加",
   "settings.addSessionWriteRoot": "添加",
   "settings.browseGlobalWriteRoot": "浏览",

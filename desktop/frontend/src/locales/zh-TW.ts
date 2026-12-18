@@ -6776,7 +6776,7 @@ export const zhTW: Record<DictKey, string> = {
   "transcriptFind.earlierPartial": "查找不完整，可重新搜尋",
   "transcriptFind.earlierError": "查找失敗，可重新搜尋",
   "transcriptFind.earlierStale": "歷史結果已失效，可重新搜尋",
-  "transcriptFind.earlierTurn": "第 {{turn}} 輪",
+  "transcriptFind.earlierTurn": "第 {turn} 輪",
   "settings.addGlobalWriteRoot": "新增",
   "settings.addSessionWriteRoot": "新增",
   "settings.browseGlobalWriteRoot": "瀏覽",

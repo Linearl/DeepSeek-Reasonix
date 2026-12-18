@@ -6863,7 +6863,7 @@ export const en = {
   "transcriptFind.earlierPartial": "Search incomplete; search again",
   "transcriptFind.earlierError": "Search failed; search again",
   "transcriptFind.earlierStale": "History results expired; search again",
-  "transcriptFind.earlierTurn": "Turn {{turn}}",
+  "transcriptFind.earlierTurn": "Turn {turn}",
   "settings.addGlobalWriteRoot": "Add",
   "settings.addSessionWriteRoot": "Add",
   "settings.browseGlobalWriteRoot": "Browse",

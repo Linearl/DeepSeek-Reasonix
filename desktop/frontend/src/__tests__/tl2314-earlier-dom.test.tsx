@@ -84,6 +84,7 @@ for (const action of ["cancel", "query", "tab"]) {
 }
 holdScan = false;
 await click("搜索更早");
+assert.ok(button("第 1 轮"), "the hit must show the turn number without template braces");
 assert.equal(loads, 0);
 await click("needle in first");
 assert.ok(button("取消定位"));
