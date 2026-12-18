@@ -218,6 +218,12 @@ func (s *Store) quarantineFileLocked(path, tag string) error {
 		return err
 	}
 	qdir := filepath.Join(s.dir, quarantineName)
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// quarantine destination dir too — the rename destination derives from
+	// the store root just like the source side.
+	if strings.Contains(qdir, "..") {
+		return fmt.Errorf("sessioninbox: refuses a traversal-shaped quarantine dir %q", qdir)
+	}
 	if err := ensurePrivateDir(qdir); err != nil {
 		return err
 	}
@@ -257,6 +263,12 @@ func (s *Store) gcOrphansLocked() {
 		live[blobNameFor(it)] = struct{}{}
 	}
 	qdir := filepath.Join(s.dir, quarantineName)
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// quarantine destination dir (same recipe as quarantineFileLocked; a
+	// traversal-shaped quarantine dir aborts the GC pass).
+	if strings.Contains(qdir, "..") {
+		return
+	}
 	for _, e := range entries {
 		if e.IsDir() {
 			continue
@@ -346,6 +358,11 @@ func (s *Store) quarantineUnknownLocked(path string) error {
 		return err
 	}
 	qdir := filepath.Join(s.dir, quarantineName)
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// quarantine destination dir too (same recipe as quarantineFileLocked).
+	if strings.Contains(qdir, "..") {
+		return fmt.Errorf("sessioninbox: refuses a traversal-shaped quarantine dir %q", qdir)
+	}
 	if err := ensurePrivateDir(qdir); err != nil {
 		return err
 	}

@@ -235,6 +235,12 @@ func mutate(sessionPath string, fn func(*queue) error) error {
 	if dir == "" {
 		return fmt.Errorf("reminder: empty session path")
 	}
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// reminders dir ahead of the os.MkdirAll sink below (same recipe as
+	// load/readLocked; same dir derivation, hardened against re-flagging).
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("reminder: refuses a traversal-shaped session path")
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("reminder: create dir: %w", err)
 	}

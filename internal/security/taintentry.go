@@ -319,6 +319,7 @@ var TaintEntryFuncs = map[string]string{
 	"internal/plugin/transport_stdio.go:isExecutableFile":                                                 "tl2296 波4（go/path-injection 长尾域 83 条）：(path) DotDot barrier，保守出口",
 	"internal/reminder/reminder.go:load":                                                                  "tl2296 波4（go/path-injection 长尾域 83 条）：(dir) DotDot barrier，保守出口",
 	"internal/reminder/reminder.go:readLocked":                                                            "tl2296 波4（go/path-injection 长尾域 83 条）：(dir) DotDot barrier，保守出口",
+	"internal/reminder/reminder.go:mutate":                                                                "tl2296 波4（go/path-injection 长尾域 83 条）：(dir) DotDot barrier，保守出口（同 load 机制预防性登记）",
 	"internal/rules/rules.go:Load":                                                                        "tl2296 波4（go/path-injection 长尾域 83 条）：(root) DotDot barrier，保守出口",
 	"internal/sessioncatalog/reconcile.go:directorySignature":                                             "tl2296 波4（go/path-injection 长尾域 83 条）：(dir) DotDot barrier，保守出口",
 	"internal/sessioncollab/sessioncollab.go:ScanDirMeta":                                                 "tl2296 波4（go/path-injection 长尾域 83 条）：(dir, path) DotDot barrier，保守出口",
