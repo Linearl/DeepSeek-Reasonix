@@ -22,8 +22,12 @@ func SetProcessGroupKill(*exec.Cmd) {}
 
 // KillTree terminates cmd and every descendant it spawned. Process.Kill only
 // signals the direct child, so a launcher (cmd.exe → node.exe) leaves the
-// grandchild alive holding the inherited stdout/stderr pipes — which makes
-// cmd.Wait block forever. taskkill /T walks the live tree and kills it all.
+// grandchild alive as an orphan still holding the inherited stdout/stderr
+// handles. cmd.Wait itself only waits for the direct child, so the orphan
+// does not block Wait — what it blocks is the output: the pipes never reach
+// EOF, so anything reading that output (including exec's internal copy loop
+// when Stdout is not an *os.File) hangs until the orphan exits. taskkill /T
+// walks the live tree and kills it all.
 func KillTree(cmd *exec.Cmd) {
 	if cmd == nil || cmd.Process == nil {
 		return
