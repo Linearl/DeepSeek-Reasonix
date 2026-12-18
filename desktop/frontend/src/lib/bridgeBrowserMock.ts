@@ -14,6 +14,7 @@ function stripLegacyGoalBudgetFlags(arg: string): string {
   return parts.join(" ");
 }
 import { makeMockModelSettingsBindings } from "./modelSettingsBridge";
+import { makeMockStorageSettingsBindings } from "./storageSettingsBridge";
 import { mockProviderTemplate, mockPreset, mockBundlePreset, mockKimiAPIModels, mockLongCatModels, mockTokenRhythmModels, mockTokenRhythmModelOverrides, mockMiMoV25Models, mockMiniMaxModels, mockGLMAPIModels, mockGLMCodingModels, mockGLMAnthropicModels, mockQwenAPIModels, mockQwenPlanModels, mockQwenPlanVisionModels, mockStepFunModels, mockOpenCodeGoModels, mockNovitaModels, mockGMIModels, mockVercelModels, mockOllamaCloudModels } from "./mockProviderTemplates";
 import { FORK_RELEASES_URL } from "./forkLinks";
 import { makeMockSessionCatalogBindings } from "./sessionCatalogBridge";
@@ -4036,9 +4037,8 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
       })) as DesktopStartupSettingsView;
     },
     ...makeMockModelSettingsBindings(settings, loadMockProviderCatalog, mockProviderPresetViews),
-    async StorageSettings() { return { defaultWorkspace: cwd, statePath: `${cwd}/.reasonix`, cachePath: `${cwd}/.reasonix/cache`, extensionsPath: `${cwd}/.reasonix/plugins` }; },
-    // Task 846 mocks: browser mode never migrates anything; the six risk ids
-    // mirror internal/homemigrate/risks.go so the wizard flow is exercisable.
+    ...makeMockStorageSettingsBindings(() => cwd),
+    // Task 846: mock internal/homemigrate/risks.go without performing a migration.
     async HomePointerStatus() {
       return { experimentalEnabled: false, pointerPath: `${cwd}/.reasonix/home-pointer.json`, activeHome: `${cwd}/.reasonix`, defaultHome: `${cwd}/.reasonix`, pointerActive: false, pointerError: "", migrationLockActive: false };
     },

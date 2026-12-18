@@ -1,4 +1,5 @@
 import type { ModelSettingsBindings } from "./modelSettingsBridge";
+import type { StorageSettingsBindings } from "./storageSettingsBridge";
 // Wails and the browser mock share this React-to-Go contract.
 // @ts-ignore generated locally; fresh checkouts use the disabled drift check below.
 import type * as GeneratedApp from "../../wailsjs/go/main/App";
@@ -1583,7 +1584,7 @@ export interface TasklistBoardOpenResult {
   error: string;
 }
 
-export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings, SessionCatalogBindings, ProjectTreeOrganizationBindings, HistoryCatalogBindings, TaskCatalogBindings, BlankProjectBindings, QualityFloorBindings, SessionTitleBindings, ScrollDiagnosticBindings, RemoteProjectBindings, MCPAppBindings, PinnedContextBindings, FollowupBindings {
+export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings, StorageSettingsBindings, SessionCatalogBindings, ProjectTreeOrganizationBindings, HistoryCatalogBindings, TaskCatalogBindings, BlankProjectBindings, QualityFloorBindings, SessionTitleBindings, ScrollDiagnosticBindings, RemoteProjectBindings, MCPAppBindings, PinnedContextBindings, FollowupBindings {
   /** Task 36 Phase 1: answer an app:takeover-request prompt; false when stale. */
   ResolveTakeoverDecision(marker: string, accept: boolean): Promise<boolean>;
   Platform(): Promise<string>;
@@ -2752,7 +2753,6 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   OpenDownloadPage(): Promise<void>;
   OpenUserConfigPath?(): Promise<void>;
   ReloadUserConfig?(): Promise<{ configWarnings?: string[]; configWarningsRevision?: number; configPath?: string } | null>;
-  StorageSettings(): Promise<{ defaultWorkspace: string; statePath: string; cachePath: string; extensionsPath: string }>;
   // Task 846: change-data-home wizard (lab feature; write path gated by
   // experimental_home_pointer on the Go side too).
   HomePointerStatus(): Promise<{ experimentalEnabled: boolean; pointerPath: string; activeHome: string; defaultHome: string; pointerActive: boolean; pointerError: string; migrationLockActive: boolean }>;

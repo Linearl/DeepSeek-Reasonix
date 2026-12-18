@@ -1026,10 +1026,8 @@ func mergeFile(cfg *Config, path string) error {
 	return err
 }
 
-// mergeFileSnapshot decodes one immutable read of a TOML file onto cfg and
-// returns metadata from those exact bytes. Callers that derive source or
-// precedence decisions from metadata must use this result instead of reading
-// the path again: a config file may be atomically replaced between reads.
+// mergeFileSnapshot returns metadata from the same bytes as cfg. Never
+// re-read the path for precedence decisions: files can be replaced atomically.
 func mergeFileSnapshot(cfg *Config, path string) (toml.MetaData, error) {
 	return mergeFileSnapshotWithRead(cfg, path, fileencoding.ReadFileUTF8)
 }
@@ -1046,18 +1044,20 @@ func mergeFileSnapshotWithRead(cfg *Config, path string, readFile func(string) (
 	if err != nil {
 		return toml.MetaData{}, fmt.Errorf("config %s: %w", path, err)
 	}
-	// BurntSushi/toml decodes struct fields incrementally and can leave earlier
-	// fields mutated when a later value has the wrong type. Validate the complete
-	// snapshot against a disposable Config before merging those same bytes into
-	// the active object. This makes user LKG fallback, project-level isolation,
-	// and metadata-derived provenance transactional with respect to file changes.
+	// Validate before merging. A TOML type error can otherwise leave the
+	// active config partially overwritten and break last-known-good fallback.
 	var validated Config
 	if _, err := decodeTOMLBytes(data, &validated); err != nil {
 		return toml.MetaData{}, fmt.Errorf("config %s: %w", path, err)
 	}
+	globalHistory := cfg.HistorySearch
 	meta, err := decodeTOMLBytes(data, cfg)
 	if err != nil {
 		return toml.MetaData{}, fmt.Errorf("config %s: %w", path, err)
+	}
+	// Project overrides must not follow a first-time import into the user file.
+	if cfg.HistorySearch != globalHistory && !isUserConfigPath(path) {
+		cfg.HistorySearch = globalHistory
 	}
 	if meta.IsDefined("providers") {
 		var persisted Config

@@ -22251,6 +22251,16 @@ button.statusbar__mcp:focus-visible {
   max-width: 520px;
 }
 
+.settings-field__control.history-search-budget {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.history-search-budget > .mem-input {
+  width: 11ch;
+  text-align: right;
+}
+
 .settings-field--stacked .settings-field__control {
   display: block;
 }

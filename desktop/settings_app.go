@@ -941,7 +941,7 @@ func (a *App) loadDesktopUserConfigForView() (*config.Config, string, error) {
 }
 
 func (a *App) loadDesktopUserConfigForViewForRoot(root string) (*config.Config, string, error) {
-	return a.loadDesktopUserConfigReadOnlyForRoot(root, config.LoadForEditWithoutCredentialsReadOnlyStrict)
+	return settingsops.LoadUserConfigReadOnly(root, config.LoadForEditWithoutCredentialsReadOnlyStrict)
 }
 
 // loadDesktopUserConfigForViewWithCredentials is loadDesktopUserConfigForView
@@ -955,14 +955,7 @@ func (a *App) loadDesktopUserConfigForViewWithCredentials() (*config.Config, str
 }
 
 func (a *App) loadDesktopUserConfigForViewWithCredentialsForRoot(root string) (*config.Config, string, error) {
-	return a.loadDesktopUserConfigReadOnlyForRoot(root, config.LoadForEditReadOnlyStrict)
-}
-
-// loadDesktopUserConfigReadOnlyForRoot is the shared pure-read loader behind
-// the View variants; the pure cycle body lives in
-// internal/desktop/settingsops.LoadUserConfigReadOnly (tl2058 S3).
-func (a *App) loadDesktopUserConfigReadOnlyForRoot(root string, load func(string) (*config.Config, error)) (*config.Config, string, error) {
-	return settingsops.LoadUserConfigReadOnly(root, load)
+	return settingsops.LoadUserConfigReadOnly(root, config.LoadForEditReadOnlyStrict)
 }
 
 // tl1500 刀①: snapshot read. This is the root step of loadDesktopUserConfigForView

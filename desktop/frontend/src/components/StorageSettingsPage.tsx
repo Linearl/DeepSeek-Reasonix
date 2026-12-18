@@ -5,7 +5,7 @@ import { useT } from "../lib/i18n";
 import { useRevealLocation } from "../lib/revealLocation";
 import { RecoveryCopiesSection } from "./RecoveryCopiesSection";
 
-type StorageSettingsView = Awaited<ReturnType<typeof app.StorageSettings>>;
+import type { StorageSettingsView } from "../lib/storageSettingsBridge";
 
 /** SectionBoundary keeps one storage page section's crash local (任务 1039r).
  *
@@ -106,6 +106,7 @@ export function StorageSettingsPage() {
         <StoragePathField label={t("settings.storageState")} value={view.statePath} />
         <StoragePathField label={t("settings.storageCache")} value={view.cachePath} />
         <StoragePathField label={t("settings.storageExtensions")} value={view.extensionsPath} />
+        {view.historySearchMaxMb !== undefined && <HistorySearchBudgetField view={view} onSaved={setView} />}
       </div>
         {/* 任务 1039r：分区各自局部兜底——分区渲染抛错降级为该分区的
             原因横幅+重试，不再上抛给设置 surface 的整页 fail-closed 边界
@@ -117,6 +118,67 @@ export function StorageSettingsPage() {
           <RecoveryCopiesSection />
         </SectionBoundary>
 </section>
+  );
+}
+
+function HistorySearchBudgetField({ view, onSaved }: {
+  view: StorageSettingsView;
+  onSaved: (result: StorageSettingsView) => void;
+}) {
+  const t = useT();
+  const [draft, setDraft] = useState(String(view.historySearchMaxMb));
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<"saved" | "failed" | null>(null);
+  const valid = /^\d+$/.test(draft) && Number(draft) >= 1 && Number(draft) <= 1048576;
+
+  const save = async (mb: number) => {
+    if (busy) return;
+    setBusy(true);
+    setStatus(null);
+    try {
+      await app.SetHistorySearchMaxMB(mb);
+      const result = await app.StorageSettings();
+      const expected = mb === 0 ? 256 : mb;
+      if (result.historySearchMaxMb !== expected) throw new Error("history index limit readback mismatch");
+      onSaved(result);
+      setDraft(String(expected));
+      setStatus("saved");
+    } catch {
+      setStatus("failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="settings-field">
+      <div className="settings-field__copy">
+        <div className="settings-field__label">{t("settings.historySearchBudget")}</div>
+        <div className="settings-field__hint" id="history-search-budget-hint">
+          <span className="settings-field__hint-line">{t("settings.historySearchBudgetHint")}</span>
+          {typeof view.historySearchSizeBytes === "number" && (
+            <span className="settings-field__hint-line">{t("settings.historySearchUsage", { size: (view.historySearchSizeBytes / 1048576).toFixed(1) })}</span>
+          )}
+          {!!view.historySearchActiveMb && (
+            <span className="settings-field__hint-line">{t("settings.historySearchActive", { size: view.historySearchActiveMb })}</span>
+          )}
+        </div>
+        {!valid && <div id="history-search-budget-error" role="alert">{t("settings.historySearchRange")}</div>}
+        {status === "saved" && <div role="status">{t("settings.historySearchSaved")}</div>}
+        {status === "failed" && <div role="alert">{t("settings.historySearchSaveFailed")}</div>}
+      </div>
+      <div className="settings-field__control history-search-budget">
+        <input className="mem-input" type="text" inputMode="numeric" value={draft} disabled={busy}
+          aria-label={t("settings.historySearchBudget")} aria-invalid={!valid}
+          aria-describedby={valid ? "history-search-budget-hint" : "history-search-budget-error"}
+          onChange={(event) => { setDraft(event.target.value); setStatus(null); }} />
+        <span>MiB</span>
+        <button className="btn btn--secondary btn--small" type="button" disabled={busy || !valid}
+          onClick={() => void save(Number(draft))}>{t("common.save")}</button>
+        <button className="btn btn--secondary btn--small" type="button" disabled={busy}
+          onClick={() => void save(0)}>{t("settings.historySearchReset")}</button>
+      </div>
+    </div>
   );
 }
 
