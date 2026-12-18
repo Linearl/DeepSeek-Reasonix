@@ -1640,8 +1640,8 @@ export const CHECKS = [
   // projectTreeTopicMetaLine/hoverCard/topicActivityTime + ProjectTree.tsx:1905
   // 行内联），壳行只带 createdAt 时按创建年龄显示（tl1485 现场形态）。merge
   // 顶掉任一壳行的赋值即复发。
-  { feature: "tl1485e 壳行活动值一体取（GetTopic 单查询回 path+activity，包144 tl2077 迁包）", file: "desktop/internal/desktop/session/session_catalog_view.go", patterns: ["func CatalogSessionShellForTopic", "LastActivityAt: shellActivity"] },
-  { feature: "tl1485e 置顶壳行同源修复（包144 tl2077 迁包，元数据投影侧）", file: "desktop/internal/desktop/session/session_catalog_view.go", patterns: ["shellPath, shellActivity := CatalogSessionShellForTopic", "LastActivityAt: shellActivity"] },
+  { feature: "tl1485e 壳行活动值一体取（GetTopic 单查询回 path+activity，包144 tl2077 迁包）", file: "desktop/internal/desktop/session/session_catalog_metadata_topics.go", patterns: ["func CatalogSessionShellForTopic", "LastActivityAt: shellActivity"] },
+  { feature: "tl1485e 置顶壳行同源修复（包144 tl2077 迁包，元数据投影侧）", file: "desktop/internal/desktop/session/session_catalog_metadata_topics.go", patterns: ["shellPath, shellActivity := CatalogSessionShellForTopic", "LastActivityAt: shellActivity"] },
   { feature: "tl1485e 置顶壳行同源修复（包144 tl2077 迁包，置顶壳侧一拆二）", file: "desktop/internal/desktop/session/session_catalog_tree_snapshot.go", patterns: ["shellPath, shellActivity := CatalogSessionShellForTopic", "LastActivityAt: shellActivity"] },
 
   // ── tl1819 P8 短期锚：release notes embed 链（防 rename 静默破坏）────
