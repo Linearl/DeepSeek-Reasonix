@@ -10,7 +10,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-
 func tryLockFileMode(path string, mode Mode) (func(), error) {
 	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
 	// lock path ahead of the os.OpenFile sink below. Callers pass resolved
