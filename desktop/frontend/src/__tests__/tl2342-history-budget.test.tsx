@@ -51,7 +51,7 @@ const button = (text: string) => {
 };
 const click = (text: string) => act(async () => { button(text).click(); });
 assert(input?.value === "256", "initial value is loaded from storage settings");
-assert(!!page.host.textContent?.includes("Index usage 10.0 MiB"), "bytes are converted to MiB");
+assert(!!page.host.textContent?.includes("Index usage 10.0 MB"), "used bytes use the shared MB formatter");
 for (const value of ["", "0", "-1", "1.5", "1048577", "1e3"]) {
   await changeInput(input, value);
   assert(button("Save").disabled && input.getAttribute("aria-invalid") === "true", "reject " + value);
@@ -62,7 +62,7 @@ await changeInput(input, "512");
 await click("Save");
 assert(writes[0] === 512 && limit === 512, "save writes the requested limit");
 assert(!!page.host.textContent?.includes("Saved and verified"), "successful save reads back and reports success");
-assert(!!page.host.textContent?.includes("Currently active limit 128 MiB"), "saved limit is distinct from the live limit");
+assert(!!page.host.textContent?.includes("Currently active limit 128 MB"), "saved limit is distinct from the live limit");
 
 failSave = true;
 await changeInput(input, "300");

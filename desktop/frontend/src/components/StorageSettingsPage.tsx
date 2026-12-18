@@ -3,6 +3,7 @@ import { Copy, Check, Folder } from "lucide-react";
 import { app } from "../lib/bridge";
 import { useT } from "../lib/i18n";
 import { useRevealLocation } from "../lib/revealLocation";
+import { formatBytesInUnit } from "../lib/format";
 import { RecoveryCopiesSection } from "./RecoveryCopiesSection";
 
 import type { StorageSettingsView } from "../lib/storageSettingsBridge";
@@ -157,7 +158,7 @@ function HistorySearchBudgetField({ view, onSaved }: {
         <div className="settings-field__hint" id="history-search-budget-hint">
           <span className="settings-field__hint-line">{t("settings.historySearchBudgetHint")}</span>
           {typeof view.historySearchSizeBytes === "number" && (
-            <span className="settings-field__hint-line">{t("settings.historySearchUsage", { size: (view.historySearchSizeBytes / 1048576).toFixed(1) })}</span>
+            <span className="settings-field__hint-line">{t("settings.historySearchUsage", { size: formatBytesInUnit(view.historySearchSizeBytes, "MB") })}</span>
           )}
           {!!view.historySearchActiveMb && (
             <span className="settings-field__hint-line">{t("settings.historySearchActive", { size: view.historySearchActiveMb })}</span>
@@ -172,7 +173,7 @@ function HistorySearchBudgetField({ view, onSaved }: {
           aria-label={t("settings.historySearchBudget")} aria-invalid={!valid}
           aria-describedby={valid ? "history-search-budget-hint" : "history-search-budget-error"}
           onChange={(event) => { setDraft(event.target.value); setStatus(null); }} />
-        <span>MiB</span>
+        <span>MB</span>
         <button className="btn btn--secondary btn--small" type="button" disabled={busy || !valid}
           onClick={() => void save(Number(draft))}>{t("common.save")}</button>
         <button className="btn btn--secondary btn--small" type="button" disabled={busy}
