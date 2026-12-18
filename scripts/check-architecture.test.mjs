@@ -16,6 +16,7 @@ import {
   formatContext,
   formatContextPackage,
   isSourceFile,
+  loadPolicy,
   moduleForPath,
   resolveTsTarget,
   runEdgeRules,
@@ -128,6 +129,28 @@ test("基线：指纹精确吸收存量，新增仍报，陈旧指纹提示", as
   } finally {
     fx.cleanup();
   }
+});
+
+test("CLI 契约红线不可由基线豁免回流", () => {
+  const findings = [
+    { rule: "go-cli-no-adapters", file: "internal/cli/a.go", target: "reasonix/internal/secrets" },
+    { rule: "deep-import:go/cli", file: "internal/serve/a.go", target: "reasonix/internal/cli/sub" },
+  ];
+  const baseline = { violations: Object.fromEntries(findings.map((f) => [fingerprint(f), { rule: f.rule }])) };
+  const { fresh, suppressed } = filterBaseline(findings, baseline);
+  assert.deepEqual(fresh, findings, "CLI 禁直连与禁深导入即使出现旧指纹也必须报错");
+  assert.equal(suppressed, 0);
+});
+
+test("CLI 受限基建清单与 deep-import 入口保持常开", () => {
+  const policy = loadPolicy();
+  const cli = policy.modules.find((mod) => mod.id === "go/cli");
+  const rule = policy.directionRules.find((item) => item.id === "go-cli-no-adapters");
+  assert.deepEqual(cli.publicEntrypoints, ["internal/cli"]);
+  assert.deepEqual(rule.forbid, [
+    "go/store", "go/proc", "go/netclient", "go/provider", "go/fileutil", "go/shellrun", "go/mcplaunch",
+    "go/secrets", "go/gitcmd", "go/crashreport", "go/projectiondb", "go/filelock",
+  ], "配置回退或漏掉任一长尾包时立即失败");
 });
 
 test("直接反向依赖（一层）：改动 p 收直接导入方 q，不收传递导入方 r", async () => {
@@ -298,12 +321,12 @@ test("Go 方向红线：cli→基建直连按落点文件报，子包归属，�
     const baseline = { violations: {} };
     for (const f of hits) baseline.violations[fingerprint(f)] = { rule: f.rule, file: f.file, target: f.target };
     const { fresh, stale, suppressed } = filterBaseline(hits, baseline);
-    assert.equal(fresh.length, 0, "登记指纹全部吸收");
-    assert.equal(suppressed, 4);
+    assert.equal(fresh.length, 4, "CLI 红线指纹不得被基线吸收");
+    assert.equal(suppressed, 0);
     assert.equal(stale.length, 0);
     const partial = { violations: { [fingerprint(hits[0])]: { rule: hits[0].rule } } };
     const { fresh: fresh2 } = filterBaseline(hits, partial);
-    assert.equal(fresh2.length, 3, "未登记指纹仍报（破坏即红对偶）");
+    assert.equal(fresh2.length, 4, "无论登记与否，CLI 红线均报（破坏即红对偶）");
     // 销账可用：边消失后指纹转陈旧（批1 收编后销指纹的机制前提）。
     const pruned = await (async () => {
       const root2 = mkdtempSync(join(tmpdir(), "archcheck-godir2-"));

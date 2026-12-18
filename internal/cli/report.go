@@ -11,11 +11,11 @@ import (
 	"time"
 
 	"reasonix/internal/config"
-	"reasonix/internal/crashreport"
+	"reasonix/internal/contracts"
 	"reasonix/internal/i18n"
 )
 
-var sendCLIReport = crashreport.Send
+var sendCLIReport = contracts.SendCrashReport
 
 func reportCommand(args []string) int {
 	return reportCommandWithIO(args, cliIsInteractive(), os.Stdin, os.Stdout, os.Stderr)
@@ -42,7 +42,7 @@ func reportCommandWithIO(args []string, interactive bool, in io.Reader, out, err
 			reportUsage(errOut)
 			return 2
 		}
-		reports, err := crashreport.List(home)
+		reports, err := contracts.ListCrashReports(home)
 		if err != nil {
 			fmt.Fprintln(errOut, i18n.M.ErrorPrefix, err)
 			return 1
@@ -68,7 +68,7 @@ func reportCommandWithIO(args []string, interactive bool, in io.Reader, out, err
 		if err != nil {
 			return reportLoadResult(err, out)
 		}
-		if err := crashreport.Remove(home, pending.ID); err != nil {
+		if err := contracts.RemoveCrashReport(home, pending.ID); err != nil {
 			fmt.Fprintln(errOut, i18n.M.ErrorPrefix, err)
 			return 1
 		}
@@ -108,13 +108,13 @@ func reportCommandWithIO(args []string, interactive bool, in io.Reader, out, err
 	}
 }
 
-func loadCLIReport(home, id string, errOut io.Writer) (crashreport.Pending, error) {
-	pending, err := crashreport.Load(home, id)
+func loadCLIReport(home, id string, errOut io.Writer) (contracts.PendingCrashReport, error) {
+	pending, err := contracts.LoadCrashReport(home, id)
 	if err != nil {
-		if !errors.Is(err, crashreport.ErrNoReports) {
+		if !errors.Is(err, contracts.ErrNoCrashReports) {
 			fmt.Fprintln(errOut, i18n.M.ErrorPrefix, err)
 		}
-		return crashreport.Pending{}, err
+		return contracts.PendingCrashReport{}, err
 	}
 	return pending, nil
 }
@@ -128,15 +128,15 @@ func showCLIReport(home, id string, out, errOut io.Writer) int {
 }
 
 func reportLoadResult(err error, out io.Writer) int {
-	if errors.Is(err, crashreport.ErrNoReports) {
+	if errors.Is(err, contracts.ErrNoCrashReports) {
 		fmt.Fprintln(out, i18n.M.ReportNoPending)
 		return 0
 	}
 	return 1
 }
 
-func printCLIReport(pending crashreport.Pending, out, errOut io.Writer) int {
-	preview, err := crashreport.Preview(pending.Report)
+func printCLIReport(pending contracts.PendingCrashReport, out, errOut io.Writer) int {
+	preview, err := contracts.PreviewCrashReport(pending.Report)
 	if err != nil {
 		fmt.Fprintln(errOut, i18n.M.ErrorPrefix, err)
 		return 1
@@ -157,7 +157,7 @@ func crashReportSendEndpoint(cfg *config.Config) string {
 	return strings.TrimRight(base, "/") + "/v1/report"
 }
 
-func sendPendingCLIReport(home string, pending crashreport.Pending, out, errOut io.Writer) int {
+func sendPendingCLIReport(home string, pending contracts.PendingCrashReport, out, errOut io.Writer) int {
 	cfg, err := config.Load()
 	if err != nil {
 		fmt.Fprintln(errOut, i18n.M.ErrorPrefix, fmt.Sprintf(i18n.M.ReportConfigFailedFmt, err))
@@ -171,7 +171,7 @@ func sendPendingCLIReport(home string, pending crashreport.Pending, out, errOut 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := sendCLIReport(ctx, pending.Report, cfg.NetworkProxySpec(), endpoint); err != nil {
-		if errors.Is(err, crashreport.ErrEndpointUnconfigured) {
+		if errors.Is(err, contracts.ErrCrashReportEndpointUnset) {
 			// Defensive second gate — the check above should have caught it.
 			fmt.Fprintln(out, i18n.M.ReportEndpointUnconfigured)
 			return 0
@@ -179,7 +179,7 @@ func sendPendingCLIReport(home string, pending crashreport.Pending, out, errOut 
 		fmt.Fprintln(errOut, i18n.M.ErrorPrefix, fmt.Sprintf(i18n.M.ReportUploadFailedFmt, err))
 		return 1
 	}
-	if err := crashreport.Remove(home, pending.ID); err != nil {
+	if err := contracts.RemoveCrashReport(home, pending.ID); err != nil {
 		fmt.Fprintln(errOut, i18n.M.ErrorPrefix, fmt.Sprintf(i18n.M.ReportSentDeleteFailedFmt, err))
 		return 1
 	}

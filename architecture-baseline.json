@@ -4,7 +4,7 @@
     "generated": "2026-12-18",
     "commit": "67319cc2af",
     "count": 0,
-    "history": "2026-12-17 tl2286 清零：原 5 条 ts-kernel-no-presentation 全销——4 条（useComposerInboxRefresh→ComposerGuidanceShelf / workspacePathCopyMenuItems→FloatingMenu / automationDrafts→heartbeat.types+heartbeat.presentation）为检查器行提取 bug 的假阳性（中段 import type 豁免失效，修复 commit 10fad46983），1 条真边（markdownWorkerClient→markdown.worker）随 worker 归位 lib 消除（commit 82b4f423fd）。2026-12-18 tl2288 登记：go-cli-no-adapters 新增 32 条 cli→基建存量直连（forbid=store/proc/netclient/provider/fileutil/shellrun/mcplaunch 七件；基线钉点=tl2283/2284 拆包后 main-v2-stable 67319cc2af，file 级落点指纹），批1-3 收编一批销一批指纹。 2026-12-18 tl2289 批1 销账：store/netclient 收编落地（internal/contracts 门面，cli 直连边清零含测试），本批 10 条指纹还清（netclient 6+store 4），count 32→22。 2026-12-18 tl2290 批2 销账：provider/provider-openai/fileutil/fileutil-encoding/shellrun 收编到 internal/contracts，CLI 直连清零；mcplaunch 经全量生产+测试 import 核对直连原为 0；本批余下指纹全部销账（22 条）。"
+    "history": "2026-12-17 tl2286 清零：原 5 条 ts-kernel-no-presentation 全销——4 条（useComposerInboxRefresh→ComposerGuidanceShelf / workspacePathCopyMenuItems→FloatingMenu / automationDrafts→heartbeat.types+heartbeat.presentation）为检查器行提取 bug 的假阳性（中段 import type 豁免失效，修复 commit 10fad46983），1 条真边（markdownWorkerClient→markdown.worker）随 worker 归位 lib 消除（commit 82b4f423fd）。2026-12-18 tl2288 登记：go-cli-no-adapters 新增 32 条 cli→基建存量直连（七类受限基建；基线钉点=拆包后 main-v2-stable 67319cc2af，file 级落点指纹），批1-3 收编一批销一批指纹。tl2289 批1 清除 store/netclient 10 条；tl2290 批2 清除余下 22 条。tl2291 批3 确认基线为 0，并将 go-cli-no-adapters 与 deep-import:go/cli 设为不可基线豁免；forbid 扩至 secrets/gitcmd/crashreport/projectiondb/filelock 长尾。"
   },
   "violations": {}
 }

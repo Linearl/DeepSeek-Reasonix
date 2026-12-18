@@ -418,7 +418,11 @@ export function filterBaseline(findings, baseline, allFindings = findings) {
   const registered = baseline.violations ?? {};
   const seen = new Set(findings.map(fingerprint));
   const allSeen = new Set(allFindings.map(fingerprint));
-  const fresh = findings.filter((f) => !registered[fingerprint(f)]);
+  const fresh = findings.filter((f) => {
+    // 已转常开的 CLI 契约红线不可借基线豁免回流。
+    if (f.rule === "go-cli-no-adapters" || f.rule === "deep-import:go/cli") return true;
+    return !registered[fingerprint(f)];
+  });
   // 陈旧指纹只按全量结果判定：增量模式下闭包外的存量违规没被评估，不能算还清。
   const stale = Object.keys(registered).filter((fp) => !allSeen.has(fp));
   return { fresh, stale, suppressed: findings.length - fresh.length };
