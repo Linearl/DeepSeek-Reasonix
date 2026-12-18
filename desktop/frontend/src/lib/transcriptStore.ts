@@ -45,6 +45,7 @@ import {
   type Item,
 } from "./useController";
 import { historyNoticeItems } from "./controllerNotices";
+import { earlierPositionOf, type SearchSession } from "./transcriptSearchPosition";
 import {
   currentResourceBudgetSnapshot,
   type ResourceBudgetSnapshotVersioned,
@@ -151,20 +152,15 @@ interface RecordConversion {
   matches: Map<number, string>;
 }
 
-interface SessionTranscript {
+interface SessionTranscript extends SearchSession {
   key: string;
   tabId: string;
   sessionPath: string;
   records: TranscriptRecord[];
-  byId: Map<string, TranscriptRecord>;
   /** toolCallId -> result record entryId (first record wins, like resultByID). */
   toolResultOwners: Map<string, string>;
-  /** entryId -> projected items of that record ([] when consumed). */
-  contributions: Map<string, Item[]>;
   /** Result record entryIds folded into a call's tool item. */
   consumed: Set<string>;
-  /** result entryId -> claimer (assistant) entryId. */
-  consumedBy: Map<string, string>;
   /** toolCallId -> assistant record entryId whose call still lacks a result. */
   unresolvedCalls: Map<string, string>;
   /** assistant entryId -> unmatched positional call indexes. */
@@ -172,8 +168,6 @@ interface SessionTranscript {
   /** assistant entryId -> callIndex -> result entryId (for re-conversion). */
   matchTables: Map<string, Map<number, string>>;
   itemsCache: Item[] | null;
-  nextCursor: string;
-  hasOlder: boolean;
   totalTurns: number;
   startTurn: number;
   endTurn: number;
@@ -184,7 +178,6 @@ interface SessionTranscript {
    *  across pages proves the persisted prefix is unchanged, so a revision bump
    *  is append-only tail growth and an older-page cursor stays valid. */
   epoch: number;
-  generation: number;
   bodyBytes: number;
   olderInFlight: boolean;
   pendingContent: Map<string, { generation: number; promise: Promise<string | undefined> }>;
@@ -493,6 +486,7 @@ export class TranscriptStore {
       key,
       tabId,
       sessionPath,
+      searchIdentity: {},
       records: [],
       byId: new Map(),
       toolResultOwners: new Map(),
@@ -863,6 +857,10 @@ export class TranscriptStore {
       source: slice.source ?? "",
     });
     return slice;
+  }
+
+  earlierPosition(tabId: string, sessionPath: string, entryId?: string) {
+    return earlierPositionOf(this.sessions.get(sessionKeyFor(tabId, sessionPath)), entryId);
   }
 
   generationOf(tabId: string, sessionPath: string): number | undefined {

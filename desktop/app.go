@@ -255,14 +255,10 @@ type App struct {
 	// topic/workspace removal trash the same files while it is in flight.
 	sessionRemovalMu sync.Mutex
 
-	// tabEvictionLeaveSeq (tl2309) records the latest leave generation per tab
-	// ID. Every kickTabEviction arms a new generation and the sleeping callback
-	// carries the one it was armed with, so a callback scheduled by an OLDER
-	// leave is discarded at fire time instead of evicting a tab whose fresh
-	// debounce window (second leave) is still running. Guarded by App.Mu;
-	// lazily allocated. Entries for closed tabs are harmless (the counter only
-	// grows and identity is re-checked against the live tab pointer).
-	tabEvictionLeaveSeq map[string]uint64
+	// tabEvictionState groups the per-tab leave generation and the single revisit
+	// retention slot under one lifecycle owner. The generation map is guarded by
+	// App.Mu; the atomic slot is reserved independently during eviction.
+	tabEvictionState
 
 	// runtimeRebuildMu serializes controller rebuilds (build + swap), teardown,
 	// and MCP lifecycle mutations. Two concurrent rebuilds of the same tab both

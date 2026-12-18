@@ -247,6 +247,7 @@ const modelsPath = join(repoRoot, "desktop/frontend/wailsjs/go/models.ts");
 const EXPECTED_NAMESPACE_CLASS_COUNTS = {
   agent: 12, appstate: 1, appstats: 2, billing: 4, botapp: 1, capdiag: 16,
   effort: 2,
+  history: 2, // tl2314: FindPage and FindHit, read-only earlier-message search.
   // event 5 = 4 + CompactionSegment 域面（internal/event/event.go，tl2105b 增量3
   // 393ef4b1dd 与 eventwire 线面同笔双面惯例；线面早已并账 eventwire 41——
   // build r2 首次现形系主仓 wailsjs 滞后未 regen，非新漂移，build 链兜底实锤）

@@ -41,6 +41,10 @@ func tl2309ShortenTimings(t *testing.T, debounce, autosaveWait time.Duration) {
 // 两连离开竞态：离开①武装的回调到期时，用户已「回来又再离开」——该回调
 // 相对最新离开已过期，必须弃权；第二次离开的防抖窗独立走完并正常驱逐。
 func TestTL2309StaleLeaveCallbackMustNotEvict(t *testing.T) {
+	// Exercise the original two-leave race independently of machine headroom.
+	oldRetention := historyTabEvictionRetention
+	historyTabEvictionRetention = 0
+	t.Cleanup(func() { historyTabEvictionRetention = oldRetention })
 	const debounce = 150 * time.Millisecond
 	tl2309ShortenTimings(t, debounce, debounce)
 
@@ -105,13 +109,13 @@ func TestTL2309EvictionArmedIdentityGate(t *testing.T) {
 	}
 
 	// 破坏即红①的对偶：过期回调（seq1）必须弃权，控制器保持原样。
-	a.evictIdleTabRuntimeFor(tab.ID, armedTab, seq1)
+	runIdleTabEviction(a, tab.ID, armedTab, seq1, tabRevisitPolicy{})
 	if tab.Ctrl == nil {
 		t.Fatal("a callback armed by an older leave must be discarded: the newer leave's debounce window is still running")
 	}
 
 	// 最新武装（seq2）照常驱逐。
-	a.evictIdleTabRuntimeFor(tab.ID, armedTab, seq2)
+	runIdleTabEviction(a, tab.ID, armedTab, seq2, tabRevisitPolicy{})
 	if tab.Ctrl != nil {
 		t.Fatal("the latest armed eviction must still land")
 	}

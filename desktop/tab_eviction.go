@@ -34,14 +34,9 @@ import (
 // 不改写，语义与原 const 完全一致。
 var historyTabEvictionDebounce = 10 * time.Second
 
+// At most one eligible oversized idle session gets this additional grace period.
+var historyTabEvictionRetention = 50 * time.Second
+
 // idleTabAutosaveWaitLimit 是空闲驱逐等待在途快照的上限：超时即放弃本轮
 // （保守，下次切走重试）。var 仅为测试注入（tl2309 用短时限驱动中止分支）。
 var idleTabAutosaveWaitLimit = 5 * time.Second
-
-
-
-
-
-
-
-
