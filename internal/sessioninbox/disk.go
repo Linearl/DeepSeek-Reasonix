@@ -88,6 +88,14 @@ func (s *Store) readBlobLocked(blobName, wantChecksum string) (PromptEnvelope, e
 }
 
 func ensurePrivateDir(path string) error {
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// inbox dir ahead of the os.MkdirAll sink below. dir derives from the
+	// store root handed in at Open; a traversal-shaped path is refused with
+	// the same error shape as an unwritable dir, and every reachable real
+	// input is an absolute cleaned store path — behaviorally a no-op.
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("sessioninbox: refuses a traversal-shaped dir %q", path)
+	}
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		return err
 	}
@@ -95,6 +103,12 @@ func ensurePrivateDir(path string) error {
 }
 
 func validatePrivateDir(path string) error {
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// inbox dir ahead of the os.Lstat sink below (same recipe as
+	// ensurePrivateDir; refusal matches the not-a-dir error shape).
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("sessioninbox: refuses a traversal-shaped dir %q", path)
+	}
 	info, err := os.Lstat(path)
 	if err != nil {
 		return err
@@ -106,6 +120,14 @@ func validatePrivateDir(path string) error {
 }
 
 func readRegularFile(path string, maxBytes int64) ([]byte, error) {
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// file path ahead of the os.Lstat/os.Open sinks below. Callers pass
+	// blobPath()-resolved or ReadDir-joined names inside the store dir; a
+	// traversal-shaped path returns the same error shape as any unreadable
+	// file, so the guard is behaviorally a no-op on reachable real input.
+	if strings.Contains(path, "..") {
+		return nil, fmt.Errorf("sessioninbox: refuses a traversal-shaped file %q", path)
+	}
 	before, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
@@ -146,6 +168,13 @@ func (s *Store) commitManifestLocked(next *manifest) error {
 	if next == nil {
 		return fmt.Errorf("sessioninbox: nil manifest")
 	}
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// store dir ahead of the best-effort os.Open(dir) fsync probe below. The
+	// dir is fixed at Open; a traversal-shaped root is refused with the same
+	// error shape as any manifest commit failure.
+	if strings.Contains(s.dir, "..") {
+		return fmt.Errorf("sessioninbox: refuses a traversal-shaped store dir %q", s.dir)
+	}
 	if err := validateManifest(next, false); err != nil {
 		return fmt.Errorf("sessioninbox: invalid manifest: %w", err)
 	}
@@ -177,6 +206,14 @@ func (s *Store) commitManifestLocked(next *manifest) error {
 }
 
 func (s *Store) quarantineFileLocked(path, tag string) error {
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// quarantined path ahead of the os.Rename sink below. validateInboxChildPath
+	// already confines the path under the store dir; the traversal-shape guard
+	// is the CodeQL-visible barrier form on the same variable, behaviorally a
+	// no-op for inbox-contained paths.
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("sessioninbox: refuses a traversal-shaped path %q", path)
+	}
 	if err := s.validateInboxChildPath(path); err != nil {
 		return err
 	}
@@ -201,6 +238,13 @@ func (s *Store) validateInboxChildPath(path string) error {
 
 func (s *Store) gcOrphansLocked() {
 	bdir := filepath.Join(s.dir, blobsDirName)
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// blobs dir ahead of the os.ReadDir/os.Rename sinks below. bdir is derived
+	// from the store root fixed at Open; a traversal-shaped root leaves the
+	// GC pass as a no-op, matching the unreadable-dir path.
+	if strings.Contains(bdir, "..") {
+		return
+	}
 	if err := validatePrivateDir(bdir); err != nil {
 		return
 	}
@@ -236,6 +280,12 @@ func (s *Store) gcOrphansLocked() {
 // corrupt-manifest quarantine. Bodies stay on disk; the user reviews before resume.
 func (s *Store) salvageOrphanBlobsLocked() []InboxItemMeta {
 	bdir := filepath.Join(s.dir, blobsDirName)
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// blobs dir ahead of the os.ReadDir sink below (same recipe as
+	// gcOrphansLocked; a traversal-shaped root salvages nothing).
+	if strings.Contains(bdir, "..") {
+		return nil
+	}
 	if err := validatePrivateDir(bdir); err != nil {
 		return nil
 	}
@@ -286,6 +336,12 @@ func (s *Store) salvageOrphanBlobsLocked() []InboxItemMeta {
 }
 
 func (s *Store) quarantineUnknownLocked(path string) error {
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// unknown-entry path ahead of the os.Rename sink below (same recipe as
+	// quarantineFileLocked).
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("sessioninbox: refuses a traversal-shaped path %q", path)
+	}
 	if err := s.validateInboxChildPath(path); err != nil {
 		return err
 	}

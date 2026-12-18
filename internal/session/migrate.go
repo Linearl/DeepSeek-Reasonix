@@ -173,6 +173,14 @@ func parseFrozenLegacy(ctx context.Context, artifacts []frozenArtifact, sourcePa
 		return frozenLegacyParse{}, os.ErrNotExist
 	}
 	messageSpool := filepath.Join(filepath.Dir(frozenSourcePath), ".migration-messages.jsons")
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// spool path ahead of the os.OpenFile sink below. The spool is derived
+	// from the frozen copy inside the MkdirTemp freeze dir; a traversal-shaped
+	// path returns the same error shape as any unreadable spool, and reachable
+	// real input is always a freeze-dir join — behaviorally a no-op.
+	if strings.Contains(messageSpool, "..") {
+		return frozenLegacyParse{}, fmt.Errorf("session: migration spool %s refuses a traversal-shaped path", messageSpool)
+	}
 	spool, err := os.OpenFile(messageSpool, os.O_CREATE|os.O_TRUNC|os.O_RDWR, 0o600)
 	if err != nil {
 		return frozenLegacyParse{}, err
@@ -267,6 +275,14 @@ func (f *frozenLegacyHead) publish(ctx context.Context, targetRoot string) (Migr
 	}
 	const messageBatchSize = 128
 	var appendErr error
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// spool path ahead of the os.Open sink below (parseFrozenLegacy wrote it
+	// inside the freeze dir; a traversal-shaped path fails the publish with
+	// the same error shape as any unreadable spool).
+	if strings.Contains(f.messageSpool, "..") {
+		_ = target.Close(context.Background())
+		return MigrationResult{}, fmt.Errorf("session: migration spool %s refuses a traversal-shaped path", f.messageSpool)
+	}
 	spool, err := os.Open(f.messageSpool)
 	if err != nil {
 		_ = target.Close(context.Background())
@@ -383,6 +399,13 @@ func freezeLegacyArtifacts(ctx context.Context, sourcePath string) ([]frozenArti
 			continue
 		}
 		seen[path] = true
+		// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on
+		// the source-derived sidecar path ahead of the os.Stat sink below.
+		// paths come from sourcePath plus its sidecar derivations; a
+		// traversal-shaped member is skipped exactly like a missing one.
+		if strings.Contains(path, "..") {
+			continue
+		}
 		info, err := os.Stat(path)
 		if os.IsNotExist(err) {
 			continue
@@ -410,6 +433,13 @@ func freezeLegacyArtifacts(ctx context.Context, sourcePath string) ([]frozenArti
 		name := filepath.Base(artifact.path)
 		hash.Write([]byte(name))
 		hash.Write([]byte{0})
+		// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on
+		// the frozen copy path ahead of the os.Open sink below. frozenPath is
+		// a freeze-dir join minted above; a traversal-shaped member fails the
+		// freeze with the same error shape as any unreadable artifact.
+		if strings.Contains(artifact.frozenPath, "..") {
+			return nil, Source{}, "", fmt.Errorf("session: frozen artifact %s refuses a traversal-shaped path", artifact.frozenPath)
+		}
 		file, err := os.Open(artifact.frozenPath)
 		if err != nil {
 			return nil, Source{}, "", err
@@ -429,6 +459,14 @@ func freezeLegacyArtifacts(ctx context.Context, sourcePath string) ([]frozenArti
 func copyFrozenArtifact(ctx context.Context, source, target string, mode fs.FileMode) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// copy endpoints ahead of the os.MkdirAll/os.Open/os.CreateTemp sinks
+	// below. source is a source-derived sidecar and target a freeze-dir join;
+	// a traversal-shaped endpoint returns the same error shape as any copy
+	// failure — behaviorally a no-op on reachable real input.
+	if strings.Contains(source, "..") || strings.Contains(target, "..") {
+		return fmt.Errorf("session: frozen artifact copy refuses a traversal-shaped path")
 	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 		return err
@@ -490,6 +528,13 @@ func copyStreamWithContext(ctx context.Context, dst io.Writer, src io.Reader) (i
 }
 
 func sanitizedLegacyGoal(sourcePath string) map[string]any {
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// source path ahead of the os.ReadFile(goal-state sidecar) sink below. A
+	// traversal-shaped source simply yields no goal snapshot, matching the
+	// unreadable-sidecar path.
+	if strings.Contains(sourcePath, "..") {
+		return nil
+	}
 	b, err := os.ReadFile(store.SessionGoalState(sourcePath))
 	if err != nil {
 		return nil

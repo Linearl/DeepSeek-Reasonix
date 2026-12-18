@@ -80,6 +80,14 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if path == "" {
 		return nil, errors.New("topic state path is empty")
 	}
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// db path itself ahead of the os.MkdirAll/os.Chmod/sql.Open sinks below.
+	// The path is the per-scope topic db handed in by the desktop caller; a
+	// traversal-shaped path returns the same refusal shape as an empty one,
+	// and every reachable real input is an absolute cleaned scope path.
+	if strings.Contains(path, "..") {
+		return nil, errors.New("topic state path refuses a traversal shape")
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("create topic state directory: %w", err)
 	}
@@ -705,6 +713,13 @@ func IsCorruptionError(err error) bool {
 func Quarantine(path string, now time.Time) (string, error) {
 	if strings.TrimSpace(path) == "" {
 		return "", errors.New("topic state path is empty")
+	}
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// db path itself ahead of the os.Rename sinks below. Quarantine only ever
+	// runs on a db path Open already accepted; a traversal-shaped path is
+	// refused with the same error shape as the empty-path refusal above.
+	if strings.Contains(path, "..") {
+		return "", errors.New("topic state path refuses a traversal shape")
 	}
 	quarantined := fmt.Sprintf("%s.corrupt-%d", path, now.UnixMilli())
 	if err := os.Rename(path, quarantined); err != nil {
