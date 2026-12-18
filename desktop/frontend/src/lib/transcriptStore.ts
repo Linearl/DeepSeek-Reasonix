@@ -45,6 +45,7 @@ import {
   type Item,
 } from "./useController";
 import { historyNoticeItems } from "./controllerNotices";
+import { earlierPositionOf, type SearchSession } from "./transcriptSearchPosition";
 import {
   currentResourceBudgetSnapshot,
   type ResourceBudgetSnapshotVersioned,
@@ -151,22 +152,15 @@ interface RecordConversion {
   matches: Map<number, string>;
 }
 
-interface SessionTranscript {
-  // Opaque identity lets searches detect eviction/recreation without keeping the records alive.
-  readonly searchIdentity: object;
+interface SessionTranscript extends SearchSession {
   key: string;
   tabId: string;
   sessionPath: string;
   records: TranscriptRecord[];
-  byId: Map<string, TranscriptRecord>;
   /** toolCallId -> result record entryId (first record wins, like resultByID). */
   toolResultOwners: Map<string, string>;
-  /** entryId -> projected items of that record ([] when consumed). */
-  contributions: Map<string, Item[]>;
   /** Result record entryIds folded into a call's tool item. */
   consumed: Set<string>;
-  /** result entryId -> claimer (assistant) entryId. */
-  consumedBy: Map<string, string>;
   /** toolCallId -> assistant record entryId whose call still lacks a result. */
   unresolvedCalls: Map<string, string>;
   /** assistant entryId -> unmatched positional call indexes. */
@@ -174,8 +168,6 @@ interface SessionTranscript {
   /** assistant entryId -> callIndex -> result entryId (for re-conversion). */
   matchTables: Map<string, Map<number, string>>;
   itemsCache: Item[] | null;
-  nextCursor: string;
-  hasOlder: boolean;
   totalTurns: number;
   startTurn: number;
   endTurn: number;
@@ -186,7 +178,6 @@ interface SessionTranscript {
    *  across pages proves the persisted prefix is unchanged, so a revision bump
    *  is append-only tail growth and an older-page cursor stays valid. */
   epoch: number;
-  generation: number;
   bodyBytes: number;
   olderInFlight: boolean;
   pendingContent: Map<string, { generation: number; promise: Promise<string | undefined> }>;
@@ -869,16 +860,7 @@ export class TranscriptStore {
   }
 
   earlierPosition(tabId: string, sessionPath: string, entryId?: string) {
-    const s = this.sessions.get(sessionKeyFor(tabId, sessionPath));
-    if (!s) return undefined;
-    const record = entryId ? s.byId.get(entryId) : undefined;
-    const owner = record && (s.consumedBy.get(record.entryId) ?? record.entryId);
-    return {
-      identity: s.searchIdentity, generation: s.generation,
-      cursor: s.hasOlder ? s.nextCursor : "",
-      turn: record?.turn,
-      itemIds: owner ? s.contributions.get(owner)?.map(item => item.id) : undefined,
-    };
+    return earlierPositionOf(this.sessions.get(sessionKeyFor(tabId, sessionPath)), entryId);
   }
 
   generationOf(tabId: string, sessionPath: string): number | undefined {

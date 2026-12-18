@@ -27,7 +27,17 @@ func (a *App) FindHistoryPageForTab(tabID, cursor, query string) desktophistory.
 	out.NextCursor, out.HasOlder = page.NextCursor, page.HasOlder
 	out.StartTurn, out.EndTurn = page.StartTurn, page.EndTurn
 	for _, entry := range page.Entries {
-		out.Match(entry.EntryID, entry.Turn, entry.Message, needle, len(entry.Refs) > 0)
+		msg := entry.Message
+		record := desktophistory.FindRecord{
+			Role:    msg.Role,
+			Fields:  []string{msg.Content, msg.SubmitText, msg.Reasoning, msg.Detail, msg.Summary, msg.ToolName, msg.ToolResultError},
+			Partial: len(entry.Refs) > 0 || msg.ToolResultArchived,
+		}
+		for _, call := range msg.ToolCalls {
+			record.Fields = append(record.Fields, call.Name, call.Arguments, call.Summary, call.Subject)
+			record.Partial = record.Partial || call.ArgumentsArchived
+		}
+		out.Match(entry.EntryID, entry.Turn, record, needle)
 	}
 	return out
 }

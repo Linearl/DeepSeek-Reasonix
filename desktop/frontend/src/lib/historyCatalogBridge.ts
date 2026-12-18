@@ -3,8 +3,11 @@ import type {
   HistorySearchRequest, HistorySessionPage, HistorySessionPageRequest,
 } from "./historyCatalogTypes";
 import type { SessionMeta } from "./types";
+import type { EarlierPage } from "./earlierHistorySearch";
 
 export interface HistoryCatalogBindings {
+  // Single-session search uses the history slice cursor, independent of the disk index.
+  FindHistoryPageForTab(tabID: string, cursor: string, query: string): Promise<EarlierPage>;
   ListHistorySessions(req: HistorySessionPageRequest): Promise<HistorySessionPage>;
   SearchHistoryContent(req: HistorySearchRequest): Promise<HistorySearchPage>;
   GetHistorySearchContext(req: HistorySearchContextRequest): Promise<HistorySearchContextLine[]>;
@@ -17,6 +20,12 @@ export function makeMockHistoryCatalogBindings(sessions: SessionMeta[]): History
     state: "ready", mode: "memory", revision: 1, indexed: sessions.length, total: sessions.length, pending: 0, failed: 0,
   });
   return {
+    async FindHistoryPageForTab() {
+      return {
+        hits: [], nextCursor: "", hasOlder: false, startTurn: 0, endTurn: 0,
+        stale: false, partial: true, error: "history unavailable",
+      };
+    },
     async ListHistorySessions(req) {
       const start = req.cursor ? Number(req.cursor) || 0 : 0;
       const query = req.query.trim().toLowerCase();

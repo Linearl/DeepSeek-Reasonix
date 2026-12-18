@@ -62,7 +62,7 @@ import { findFirstFoldSegmentRowHit, foldSegmentContentIds, foldSegmentSpan } fr
 import {
   EMPTY_FIND_INDEX,
   buildTranscriptFindIndex,
-  findAttributeSelector,
+  measureTranscriptRowOffset,
   foldBodyRowKeys,
   searchTranscriptFind,
   stepFindHit,
@@ -404,15 +404,7 @@ export const Transcript = memo(function Transcript(props: TranscriptProps) {
     document.getSelection()?.removeAllRanges();
     clearSelection("find-navigation");
     viewportRef.current?.mountBlock(hit.blockKey);
-    const measure = (): number | null => {
-      const blockEl = element.querySelector<HTMLElement>(findAttributeSelector("data-transcript-block-key", hit.blockKey));
-      const rowEl = element.querySelector<HTMLElement>(findAttributeSelector("data-row-key", hit.rowKey));
-      if (!blockEl || !rowEl) return null;
-      // Land the row a little below the viewport top so the find bar doesn't
-      // cover the hit; clamp at 0 (kernel never scrolls to a negative offset).
-      const rowOffset = Math.round(rowEl.getBoundingClientRect().top - blockEl.getBoundingClientRect().top);
-      return Math.max(0, rowOffset - 56);
-    };
+    const measure = () => measureTranscriptRowOffset(element, hit.blockKey, hit.rowKey);
     const offset = measure();
     if (offset !== null) return jumpToBlock(hit.blockKey, offset);
     // Pinned block hasn't painted yet — jump after the next frame, once the
@@ -448,15 +440,7 @@ export const Transcript = memo(function Transcript(props: TranscriptProps) {
       document.getSelection()?.removeAllRanges();
       clearSelection("fold-map");
       if (element) viewportRef.current?.mountBlock(blockKey);
-      const measure = (): number | null => {
-        if (!element) return null;
-        const blockEl = element.querySelector<HTMLElement>(findAttributeSelector("data-transcript-block-key", blockKey));
-        const rowEl = element.querySelector<HTMLElement>(findAttributeSelector("data-row-key", rowKey));
-        if (!blockEl || !rowEl) return null;
-        // 落点行略低于视口顶（同 find 56px 余量），clamp 0（内核不出负偏移）。
-        const rowOffset = Math.round(rowEl.getBoundingClientRect().top - blockEl.getBoundingClientRect().top);
-        return Math.max(0, rowOffset - 56);
-      };
+      const measure = () => measureTranscriptRowOffset(element, blockKey, rowKey);
       const offset = measure();
       if (offset !== null) return jumpToBlock(blockKey, offset);
       // Pin 未画完——下一帧补测（同 find 的 late 路径）；测不到落 block 顶。
@@ -1015,30 +999,20 @@ export const Transcript = memo(function Transcript(props: TranscriptProps) {
       )}
         {findOpen && <Suspense fallback={null}><HistoryFindBar
           open={findOpen}
-          tabId={tabId}
-          path={props.historySessionPath ?? ""}
-          enabled={hasOlderHistory && !!onLoadOlderHistory}
-          surface={surfaceKey}
-          kernel={transcriptKernel}
-          requestOlder={requestOlder}
-          blocks={blocks}
-          localHits={findResult.hits}
-          selectIndex={setFindCursor}
+          tabId={tabId} path={props.historySessionPath ?? ""}
+          enabled={hasOlderHistory && !!onLoadOlderHistory} surface={surfaceKey}
+          kernel={transcriptKernel} requestOlder={requestOlder}
+          blocks={blocks} localHits={findResult.hits} selectIndex={setFindCursor}
           jump={jumpToFindHit}
           jumpTurn={turn => {
             const question = loadedByTurn.get(turn - 1);
             return !!question && jumpToLoadedQuestion(question);
           }}
-          query={findQuery}
-          onQueryChange={setFindQuery}
-          activeIndex={activeFindIndex + 1}
-          matchCount={findResult.hits.length}
-          capped={findResult.capped}
-          noMatches={findNoMatches}
-          onPrev={() => stepFind(-1)}
-          onNext={() => stepFind(1)}
-          onClose={() => onCloseFind?.()}
-          focusSignal={findPulse}
+          query={findQuery} onQueryChange={setFindQuery}
+          activeIndex={activeFindIndex + 1} matchCount={findResult.hits.length}
+          capped={findResult.capped} noMatches={findNoMatches}
+          onPrev={() => stepFind(-1)} onNext={() => stepFind(1)}
+          onClose={() => onCloseFind?.()} focusSignal={findPulse}
         /></Suspense>}
         {!empty && <button type="button" className="transcript__jump-bottom" hidden={!jumpBottomVisible} onClick={() => { endStaleGesture(); scrollToBottom(); }} aria-label={t("transcript.jumpToBottom")} title={t("transcript.jumpToBottom")}><ArrowDown size={18} strokeWidth={2.2} aria-hidden="true" /></button>}
         {FrontendDiagnosticsPanel && <Suspense fallback={null}><FrontendDiagnosticsPanel scrollElement={scrollElement} totalRows={allRows.length} /></Suspense>}

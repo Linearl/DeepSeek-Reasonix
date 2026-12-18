@@ -230,6 +230,17 @@ export function findAttributeSelector(name: string, value: string): string {
   return `[${name}="${escaped}"]`;
 }
 
+// Both find and fold navigation land below the 56px find bar. A missing row
+// can still mount on the next frame, so callers decide when to retry.
+export function measureTranscriptRowOffset(element: HTMLElement | null, blockKey: string, rowKey: string): number | null {
+  if (!element) return null;
+  const block = element.querySelector<HTMLElement>(findAttributeSelector("data-transcript-block-key", blockKey));
+  const row = element.querySelector<HTMLElement>(findAttributeSelector("data-row-key", rowKey));
+  if (!block || !row) return null;
+  const offset = Math.round(row.getBoundingClientRect().top - block.getBoundingClientRect().top);
+  return Math.max(0, offset - 56);
+}
+
 // ── tl2148 ②: fold-expansion flash handoff ────────────────────────────────────
 // A hit on a CLOSED process fold lands on the header row (`ph:<segment.key>`,
 // the row model carries the segment's text for search). When the user expands

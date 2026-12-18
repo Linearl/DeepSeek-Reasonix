@@ -3,8 +3,6 @@ package history
 import (
 	"strings"
 	"unicode/utf8"
-
-	"reasonix/desktop/internal/desktop/tabcore"
 )
 
 // FindPage is a bounded set of display-record matches. It contains neither
@@ -26,23 +24,25 @@ type FindHit struct {
 	Snippet string `json:"snippet"`
 }
 
+// FindRecord holds the text selected by the caller for a single display row.
+type FindRecord struct {
+	Role    string
+	Fields  []string
+	Partial bool
+}
+
 // Match consumes one display record. A field represented by a preview can
 // still match, but cannot prove absence. Do not resolve references on scan.
-func (p *FindPage) Match(id string, turn int, msg tabcore.HistoryMessage, needle string, hasRefs bool) {
-	if needle == "" || msg.Role == "system" {
+func (p *FindPage) Match(id string, turn int, record FindRecord, needle string) {
+	if needle == "" || record.Role == "system" {
 		return
 	}
 	if turn < 1 || id == "" {
 		p.Partial = true
 		return
 	}
-	p.Partial = p.Partial || hasRefs || msg.ToolResultArchived
-	fields := []string{msg.Content, msg.SubmitText, msg.Reasoning, msg.Detail, msg.Summary, msg.ToolName, msg.ToolResultError}
-	for _, call := range msg.ToolCalls {
-		fields = append(fields, call.Name, call.Arguments, call.Summary, call.Subject)
-		p.Partial = p.Partial || call.ArgumentsArchived
-	}
-	for _, field := range fields {
+	p.Partial = p.Partial || record.Partial
+	for _, field := range record.Fields {
 		if field == "" {
 			continue
 		}

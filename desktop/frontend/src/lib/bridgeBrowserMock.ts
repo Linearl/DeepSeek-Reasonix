@@ -2612,10 +2612,6 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
           }
           return turns;
         },
-        async FindHistoryPageForTab() {
-          return { hits: [], nextCursor: "", hasOlder: false, startTurn: 0, endTurn: 0,
-            stale: false, partial: true, error: "history unavailable" };
-        },
         async HistorySliceForTab(tabID: string, req: HistorySliceRequest) {
           return mockHistorySlice(tabID, await this.HistoryForTab(tabID), req, benchMock, benchStaleMeta ? benchMetaRevision : 0);
         },

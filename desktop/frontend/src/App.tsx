@@ -7027,8 +7027,7 @@ export default function App() {
                       revealSignal={transcriptRevealSignal}
                       hydrating={runtimeTransitioning || transcriptHydrating}
                       hasOlderHistory={!runtimeTransitioning && state.historyHasOlder && !rewindState}
-                      historyStartTurn={state.historyStartTurn}
-                      historySessionPath={state.meta?.sessionPath}
+                      historyStartTurn={state.historyStartTurn} historySessionPath={state.meta?.sessionPath}
                       historyTotalTurns={state.historyTotalTurns}
                       loadingOlderHistory={state.historyOlderLoading}
                       olderHistoryError={state.historyOlderError}

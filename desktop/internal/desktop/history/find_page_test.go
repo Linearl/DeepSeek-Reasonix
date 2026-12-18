@@ -1,7 +1,6 @@
 package history
 
 import (
-	"reasonix/desktop/internal/desktop/tabcore"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -19,7 +18,7 @@ func TestFindPageText(t *testing.T) {
 		{"user", "normal", "  ", false, false},
 	} {
 		page := FindPage{}
-		page.Match("id", 2, tabcore.HistoryMessage{Role: tc.role, Content: tc.text}, strings.ToLower(strings.TrimSpace(tc.query)), false)
+		page.Match("id", 2, FindRecord{Role: tc.role, Fields: []string{tc.text}}, strings.ToLower(strings.TrimSpace(tc.query)))
 		if (len(page.Hits) > 0) != tc.want || page.Partial != tc.partial {
 			t.Fatalf("role=%s query=%s hits=%d partial=%v", tc.role, tc.query, len(page.Hits), page.Partial)
 		}
@@ -29,5 +28,13 @@ func TestFindPageText(t *testing.T) {
 				t.Fatal("snippet must be bounded, valid and centered on match")
 			}
 		}
+	}
+}
+
+func TestFindPageTextPartialPreview(t *testing.T) {
+	page := FindPage{}
+	page.Match("id", 1, FindRecord{Role: "tool", Fields: []string{"", "needle", "needle"}, Partial: true}, "needle")
+	if !page.Partial || len(page.Hits) != 1 || page.Hits[0].EntryID != "id" {
+		t.Fatalf("expected one partial preview match, got %+v", page)
 	}
 }
