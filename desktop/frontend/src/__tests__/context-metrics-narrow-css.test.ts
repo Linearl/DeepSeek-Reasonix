@@ -4,7 +4,8 @@
 // 「196分5秒」与用量分析「总计 107,164,532」曾被 nowrap+ellipsis × 多列 grid
 // 硬裁（mini-stat/source-metric 数值列），且多数读数无悬浮 title —— 静默截断。
 // 修复两层：数值列允许换行（overflow-wrap:anywhere）；面板体挂容器查询，
-// ≤319px 时指标网格单列展开（每项拿全行宽，完整可读）。JSDOM 无布局引擎，
+// ≤319px 时会话指标、来源图例和明细网格单列展开（每项拿全行宽，完整可读）。
+// 来源摘要由 tl2343 单独改为 flex 自适应。JSDOM 无布局引擎，
 // 沿 context-capacity-badge-css.test.ts（任务 665 同族问题）的静态样式断言。
 
 import { readFileSync } from "node:fs";
@@ -50,6 +51,30 @@ function matchingBlocks(selector: string): string[] {
 
 console.log("\ncontext metrics narrow container css (tl1129 截断消除)");
 
+// tl2343: 分析来源摘要单独使用自适应 flex 布局。对偶断言会在旧的等分三列
+// 或 ≤319px 强制单列规则恢复时失败；会话指标、图例和展开明细仍保留旧窄栏规则。
+const sourceSummaryBlocks = matchingBlocks(".context-panel__source-summary").join("\n");
+ok(/display:\s*flex/.test(sourceSummaryBlocks), "来源摘要使用可换行 flex 布局");
+ok(/flex-wrap:\s*wrap/.test(sourceSummaryBlocks), "来源摘要空间不足时允许整项换行");
+ok(!/grid-template-columns\s*:/.test(sourceSummaryBlocks), "来源摘要不再使用等分网格");
+const sourceSummaryContainer = styles.match(/@container context-panel-body \(max-width:\s*319px\)\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+ok(!/\.context-panel__source-summary/.test(sourceSummaryContainer), "窄栏不再强制来源摘要整体单列");
+const sourceMetricLabel = matchingBlocks(".context-panel__source-metric > span").join("\n");
+ok(/color:\s*var\(--fg-faint\)/.test(sourceMetricLabel), "标签样式只匹配直接子标签");
+eq(matchingBlocks(".context-panel__source-metric span").length, 0, "不再把标签省略样式扩散到数值内部 span");
+const summaryMetric = matchingBlocks(".context-panel__source-summary .context-panel__source-metric").join("\n");
+ok(/flex-wrap:\s*wrap/.test(summaryMetric), "极窄时总计或费用值可整体移到标签下方");
+const summaryStrong = matchingBlocks(".context-panel__source-summary .context-panel__source-metric > strong").join("\n");
+ok(/margin-inline-start:\s*auto/.test(summaryStrong), "缓存等普通摘要值换行后仍靠右");
+ok(/text-align:\s*right/.test(summaryStrong), "来源摘要值右对齐");
+const metricValue = matchingBlocks(".context-panel__source-summary .context-panel__metric-value").join("\n");
+ok(/overflow-wrap:\s*normal/.test(metricValue), "费用数值不在任意字符间断开");
+const metricUnit = matchingBlocks(".context-panel__source-summary .context-panel__metric-unit").join("\n");
+ok(/flex:\s*0\s+1\s+auto/.test(metricUnit), "各币种金额作为整组优先换行");
+ok(/max-width:\s*100%/.test(metricUnit), "单个币种超出卡宽时可在千分位断行");
+const metricGroup = matchingBlocks(".context-panel__source-summary .context-panel__metric-group").join("\n");
+ok(/white-space:\s*pre/.test(metricGroup), "币种前置空格保留且千分位片段不拆分");
+
 // ── 数值列允许换行（基础段 + creation 覆写段 + 用量分析数值列） ──────────
 const miniStrong = matchingBlocks(".context-panel__mini-stat strong").join("\n");
 ok(/overflow-wrap:\s*anywhere/.test(miniStrong), "mini-stat 数值列允许任意断行（overflow-wrap:anywhere）");
@@ -80,7 +105,7 @@ const containerQuery = styles.match(/@container context-panel-body \(max-width:\
 ok(containerQuery !== null, "@container ≤319px 单列规则块存在");
 const containerBody = containerQuery ? containerQuery[0] : "";
 ok(/\.context-panel__summary-rows/.test(containerBody), "容器查询覆盖会话指标网格（summary-rows）");
-ok(/\.context-panel__source-summary/.test(containerBody), "容器查询覆盖用量分析三列摘要（source-summary）");
+ok(!/\.context-panel__source-summary/.test(containerBody), "容器查询不覆盖用量分析摘要（source-summary）");
 ok(/\.context-panel__source-metrics/.test(containerBody), "容器查询覆盖明细展开四列（source-metrics）");
 ok(/\.context-panel__source-legend/.test(containerBody), "容器查询覆盖来源图例（source-legend）");
 ok(/nth-child\(even\)[^{]*\{[^}]*border-left:\s*0/.test(containerBody), "单列后奇偶行分隔竖线/边距重置（对称行）");
@@ -142,24 +167,22 @@ function effectiveColumns(selector: string, containerHit: boolean, viewportNarro
 }
 
 // 容器块必须位于所有同语义常规规则之后（调序兑现的静态形态断言）。
-const [cStart, cEnd] = containerRange();
+const [cStart] = containerRange();
 ok(cStart > 0, "容器块存在可定位");
-for (const sel of [".context-panel__summary-rows", ".context-panel__source-summary", ".context-panel__source-metrics", ".context-panel__source-legend"]) {
+for (const sel of [".context-panel__summary-rows", ".context-panel__source-metrics", ".context-panel__source-legend"]) {
   const lastWide = declaredColumns(sel).filter((d) => !d.inContainer).at(-1);
   ok(lastWide !== undefined && lastWide.order < cStart,
     `容器块排在 ${sel.replace(".context-panel__", "")} 常规规则之后（同特异性来源顺序获胜）`);
 }
 
-// 真实列数：≤319px（容器命中）→ 全部单列。
+// 真实列数：≤319px（容器命中）→ 容器查询管理的网格单列。
 eq(effectiveColumns(".context-panel__summary-rows", true), 1, "≤319px summary-rows 实际单列（级联生效）");
-eq(effectiveColumns(".context-panel__source-summary", true), 1, "≤319px source-summary 实际单列");
 eq(effectiveColumns(".context-panel__source-metrics", true), 1, "≤319px source-metrics 实际单列");
 eq(effectiveColumns(".context-panel__source-legend", true), 1, "≤319px source-legend 实际单列");
 eq(effectiveColumns(".context-panel__source-details .context-panel__source-metrics", true), 1, "≤319px 明细展开 metrics 实际单列（明细选择器同特异性对位）");
 
-// 320/608px（容器不命中）→ 保持原列数（summary 2 / 摘要 3 / 图例 2 / 明细 2）。
+// 320/608px（容器不命中）→ 保持原列数（summary 2 / 图例 2 / 明细 2）。
 eq(effectiveColumns(".context-panel__summary-rows", false), 2, "320/608px summary-rows 保持两列");
-eq(effectiveColumns(".context-panel__source-summary", false), 3, "320/608px source-summary 保持三列");
 eq(effectiveColumns(".context-panel__source-metrics", false), 3, "320/608px source-metrics 保持三列（视口≥430）");
 
 eq(effectiveColumns(".context-panel__source-legend", false), 2, "320/608px source-legend 保持两列");
