@@ -263,6 +263,8 @@ type App struct {
 	// lazily allocated. Entries for closed tabs are harmless (the counter only
 	// grows and identity is re-checked against the live tab pointer).
 	tabEvictionLeaveSeq map[string]uint64
+	// One extra, short-lived retention slot for a recently backgrounded large tab.
+	tabRevisitOccupied atomic.Bool
 
 	// runtimeRebuildMu serializes controller rebuilds (build + swap), teardown,
 	// and MCP lifecycle mutations. Two concurrent rebuilds of the same tab both

@@ -1778,6 +1778,7 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   HistoryPageForTab(tabID: string, beforeTurn: number, limit: number): Promise<HistoryPage>;
   // Windowed history paging (supersedes HistoryPageForTab for tab history).
   HistorySliceForTab(tabID: string, req: HistorySliceRequest): Promise<HistorySlice>;
+  FindHistoryPageForTab(tabID: string, cursor: string, query: string): Promise<import("./earlierHistorySearch").EarlierPage>;
   // 任务 560：会话加载分阶段文案——该 tab 正在执行的 history 读阶段名（既有
   // 埋点名，如 live-index-load / cold-eventlog）；空串=无进行中的读或阶段未知。
   // 纯内存读（sync.Map），无任何 IO。

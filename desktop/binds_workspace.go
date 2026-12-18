@@ -660,7 +660,7 @@ func (a *App) kickTabEviction(tabID string) {
 	}
 	procutil.GoSafe("tabEviction", func() {
 		time.Sleep(historyTabEvictionDebounce)
-		a.evictIdleTabRuntimeFor(tabID, tab, seq)
+		runIdleTabEviction(a, tabID, tab, seq, defaultTabRevisitPolicy())
 	}, a.panicSink)
 }
 
@@ -697,15 +697,25 @@ func (a *App) evictIdleTabRuntime(tabID string) {
 	if tab == nil {
 		return
 	}
-	a.evictIdleTabRuntimeFor(tabID, tab, seq)
+	runIdleTabEviction(a, tabID, tab, seq, tabRevisitPolicy{})
 }
 
-// evictIdleTabRuntimeFor is the eviction body carrying the armed identity from
-// a specific leave. The identity is re-checked inside the barrier: a callback
-// armed by an older leave (newer leave exists) or against a tab whose binding
-// changed (closed / recreated with the same ID) is discarded.
-func (a *App) evictIdleTabRuntimeFor(tabID string, armedTab *WorkspaceTab, armedSeq uint64) {
-	a.evictIdleTabRuntimeUnderBarrier(tabID, armedTab, armedSeq)
+// runIdleTabEviction carries the identity and sequence from one leave.
+// Direct callers use the zero policy to skip the optional revisit window.
+func runIdleTabEviction(a *App, tabID string, armedTab *WorkspaceTab, armedSeq uint64, policy tabRevisitPolicy) {
+	retained := false
+	a.evictIdleTabRuntimeUnderBarrier(tabID, armedTab, armedSeq, func() bool {
+		retained = policy.reserve(a)
+		return retained
+	})
+	if retained {
+		// Wait without holding either runtime barrier. Re-enter the exact same
+		// guards once, without permission to extend the deadline again.
+		if !policy.wait(a, armedTab, tabID, armedSeq) {
+			return
+		}
+		a.evictIdleTabRuntimeUnderBarrier(tabID, armedTab, armedSeq, nil)
+	}
 	// 竞态收口：用户在驱逐执行窗内点回该 tab 时，Ctrl 仍非 nil——SetActiveTab
 	// 的 kickLazyBuild 判 false，不会起构建；驱逐落地后它就是个没人构建的
 	// 骨架。屏障已释放，此处按最新状态补探测重建（ lazyTabNeedsBuildLocked
@@ -720,7 +730,7 @@ func (a *App) evictIdleTabRuntimeFor(tabID string, armedTab *WorkspaceTab, armed
 	}
 }
 
-func (a *App) evictIdleTabRuntimeUnderBarrier(tabID string, armedTab *WorkspaceTab, armedSeq uint64) {
+func (a *App) evictIdleTabRuntimeUnderBarrier(tabID string, armedTab *WorkspaceTab, armedSeq uint64, retain func() bool) {
 	defer a.lockRuntimeMutation("evict-tab")()
 	a.sessionRemovalMu.Lock()
 	defer a.sessionRemovalMu.Unlock()
@@ -795,6 +805,9 @@ func (a *App) evictIdleTabRuntimeUnderBarrier(tabID string, armedTab *WorkspaceT
 	closeSink := tab.Sink
 	a.mu.RUnlock()
 
+	if retain != nil && retain() {
+		return
+	}
 	slog.Info("desktop: evicting idle background tab runtime (tl1281)",
 		"tab", tabID, "path", sessionPath)
 	// tl2127 屏障第一步：先清路径阻断新快照进入释放区（在途保存经 snapshotMu

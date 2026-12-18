@@ -152,6 +152,8 @@ interface RecordConversion {
 }
 
 interface SessionTranscript {
+  // Opaque identity lets searches detect eviction/recreation without keeping the records alive.
+  readonly searchIdentity: object;
   key: string;
   tabId: string;
   sessionPath: string;
@@ -493,6 +495,7 @@ export class TranscriptStore {
       key,
       tabId,
       sessionPath,
+      searchIdentity: {},
       records: [],
       byId: new Map(),
       toolResultOwners: new Map(),
@@ -863,6 +866,19 @@ export class TranscriptStore {
       source: slice.source ?? "",
     });
     return slice;
+  }
+
+  earlierPosition(tabId: string, sessionPath: string, entryId?: string) {
+    const s = this.sessions.get(sessionKeyFor(tabId, sessionPath));
+    if (!s) return undefined;
+    const record = entryId ? s.byId.get(entryId) : undefined;
+    const owner = record && (s.consumedBy.get(record.entryId) ?? record.entryId);
+    return {
+      identity: s.searchIdentity, generation: s.generation,
+      cursor: s.hasOlder ? s.nextCursor : "",
+      turn: record?.turn,
+      itemIds: owner ? s.contributions.get(owner)?.map(item => item.id) : undefined,
+    };
   }
 
   generationOf(tabId: string, sessionPath: string): number | undefined {

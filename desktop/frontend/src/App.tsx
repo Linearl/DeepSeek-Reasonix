@@ -7028,6 +7028,7 @@ export default function App() {
                       hydrating={runtimeTransitioning || transcriptHydrating}
                       hasOlderHistory={!runtimeTransitioning && state.historyHasOlder && !rewindState}
                       historyStartTurn={state.historyStartTurn}
+                      historySessionPath={state.meta?.sessionPath}
                       historyTotalTurns={state.historyTotalTurns}
                       loadingOlderHistory={state.historyOlderLoading}
                       olderHistoryError={state.historyOlderError}

@@ -42967,13 +42967,20 @@ button.statusbar__mcp:focus-visible {
   opacity: 0.4;
   cursor: default;
 }
+.transcript-find__search-older {
+  width: auto;
+  padding: 0 4px;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
 .transcript-find__earlier {
-  position: fixed;
+  position: absolute;
+  z-index: var(--z-popover);
   top: 52px;
   left: 50%;
   transform: translateX(-50%);
   width: min(460px, calc(100% - 48px));
-  max-height: min(220px, calc(100vh - 72px));
+  max-height: min(220px, calc(100% - 72px));
   overflow-y: auto;
   display: grid;
   gap: 4px;
@@ -42987,6 +42994,7 @@ button.statusbar__mcp:focus-visible {
 }
 .transcript-find__earlier > button {
   min-width: 0;
+  overflow-wrap: anywhere;
   padding: 5px 7px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);

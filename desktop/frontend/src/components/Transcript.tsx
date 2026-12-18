@@ -109,7 +109,7 @@ const QUESTION_NAV_MIN_COUNT = 2;
 const FIND_FLASH_NO_ROWS: ReadonlySet<string> = new Set<string>();
 const TranscriptQuestionNavigator = lazy(() => import("./TranscriptQuestionNavigator"));
 const QuestionSearchPanel = lazy(() => import("./QuestionSearchPanel"));
-import { TranscriptFindBar } from "./TranscriptFindBar";
+const HistoryFindBar = lazy(() => import("./HistoryFindBar"));
 import { TranscriptFindContext } from "./TranscriptFindContext";
 const SHOW_FRONTEND_DIAGNOSTICS = typeof __BUILD_CHANNEL__ === "undefined"
   || __BUILD_CHANNEL__ === "test"
@@ -160,6 +160,7 @@ export type TranscriptProps = {
   hydrating?: boolean;
   hasOlderHistory?: boolean;
   historyStartTurn?: number;
+  historySessionPath?: string;
   historyTotalTurns?: number;
   loadingOlderHistory?: boolean;
   olderHistoryError?: string;
@@ -397,7 +398,7 @@ export const Transcript = memo(function Transcript(props: TranscriptProps) {
   // visible, not just their block header. Falls back to a plain block jump
   // when measurement isn't possible yet; the kernel re-anchors on geometry
   // changes either way.
-  const jumpToFindHit = useTranscriptCommand((hit: TranscriptFindHit) => {
+  const jumpToFindHit = useTranscriptCommand((hit: TranscriptFindHit, current?: () => boolean) => {
     const element = scrollRef.current;
     if (!element) return false;
     document.getSelection()?.removeAllRanges();
@@ -416,7 +417,10 @@ export const Transcript = memo(function Transcript(props: TranscriptProps) {
     if (offset !== null) return jumpToBlock(hit.blockKey, offset);
     // Pinned block hasn't painted yet — jump after the next frame, once the
     // row exists; offset 0 (block top) is the honest fallback if it never does.
+    const { generation, interactionRevision } = transcriptKernel;
     requestAnimationFrame(() => {
+      if (generation !== transcriptKernel.generation || interactionRevision !== transcriptKernel.interactionRevision
+          || (current && !current()) || scrollRef.current !== element) return;
       const lateOffset = measure();
       jumpToBlock(hit.blockKey, lateOffset ?? 0);
     });
@@ -1009,8 +1013,22 @@ export const Transcript = memo(function Transcript(props: TranscriptProps) {
           />
         </Suspense>
       )}
-        <TranscriptFindBar
+        {findOpen && <Suspense fallback={null}><HistoryFindBar
           open={findOpen}
+          tabId={tabId}
+          path={props.historySessionPath ?? ""}
+          enabled={hasOlderHistory && !!onLoadOlderHistory}
+          surface={surfaceKey}
+          kernel={transcriptKernel}
+          requestOlder={requestOlder}
+          blocks={blocks}
+          localHits={findResult.hits}
+          selectIndex={setFindCursor}
+          jump={jumpToFindHit}
+          jumpTurn={turn => {
+            const question = loadedByTurn.get(turn - 1);
+            return !!question && jumpToLoadedQuestion(question);
+          }}
           query={findQuery}
           onQueryChange={setFindQuery}
           activeIndex={activeFindIndex + 1}
@@ -1021,7 +1039,7 @@ export const Transcript = memo(function Transcript(props: TranscriptProps) {
           onNext={() => stepFind(1)}
           onClose={() => onCloseFind?.()}
           focusSignal={findPulse}
-        />
+        /></Suspense>}
         {!empty && <button type="button" className="transcript__jump-bottom" hidden={!jumpBottomVisible} onClick={() => { endStaleGesture(); scrollToBottom(); }} aria-label={t("transcript.jumpToBottom")} title={t("transcript.jumpToBottom")}><ArrowDown size={18} strokeWidth={2.2} aria-hidden="true" /></button>}
         {FrontendDiagnosticsPanel && <Suspense fallback={null}><FrontendDiagnosticsPanel scrollElement={scrollElement} totalRows={allRows.length} /></Suspense>}
         <Suspense fallback={null}>
