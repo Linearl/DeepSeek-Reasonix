@@ -42,32 +42,43 @@ export function buildServeConnectURL(host: string, port: number, token: string):
   return `http://${host}:${port}${serveConnectTokenQuery(token)}`;
 }
 
-/** isBareLocalServeHost is the tl2316 bare-host shape that defaults to
- *  http://: an IPv4 literal or "localhost", optionally with a :port - the
- *  shapes a phone scans to reach the local serve directly, which is plain
- *  http (no TLS). Tunnel domains are NOT in this set: a bare
- *  "xxx.trycloudflare.com" keeps the tl1539 https default (scannable without
- *  flipping any switch). */
+/** sanitizeBase tidies a user-supplied custom address for STORAGE - the
+ *  save-side half of the tl2316 R2 split (用户 20261218 口径推翻 R1 存时拼头):
+ *  trim and strip trailing slashes ONLY. The value is stored byte-exactly as
+ *  typed, scheme included - NO scheme is ever added here, so the address book
+ *  / base_override stay the bare-input truth (「192.168.30.100:8080」 存裸；
+ *  「http://…」/「https://…」 手写原样存). Scheme resolution is exclusively
+ *  the use-side resolveBaseScheme's job - one function, one semantics. */
+export function sanitizeBase(base: string): string {
+  return base.trim().replace(/\/+$/, "");
+}
+
+/** isBareLocalServeHost is the bare-host shape test for the PORT half of the
+ *  QR exit (tl2325 appendServeListenPort): an IPv4 literal or "localhost",
+ *  optionally with a :port - the shapes a portless authority gets completed
+ *  with the current listen port, because a phone scans them to reach the
+ *  local serve directly. Tunnel domains are NOT in this set (a portless
+ *  https domain is the public tunnel shape - never port-completed).
+ *  滚合并集注（tl2316R2×tl2325）：scheme 默认职责已归 resolveBaseScheme
+ *  （R2 口径：裸值按开关拼头，不做形状区分），本判别只服务端口补全。 */
 export function isBareLocalServeHost(b: string): boolean {
   return /^(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?$/.test(b) || /^localhost(?::\d+)?$/i.test(b);
 }
 
-/** normalizeServeConnectBase tidies a user-supplied tunnel base (tl1539):
- *  trim, strip trailing slashes, and default the scheme for BARE input.
- *  tl2316 (用户 20261217 报障拍板): the default scheme now depends on the
- *  shape - a bare IP/localhost gets http:// (the old blanket https:// default
- *  made "100.66.1.3" unconnectable: local serve has no TLS), a bare domain
- *  keeps https:// (tunnel default, byte-identical to the tl1539 behavior).
- *  preferHttps=true (「启用 https」开关, default OFF) forces https:// for ALL
- *  bare input - the https reverse-proxy / tunnel case. Scheme-carrying input
- *  is always verbatim (the switch never rewrites it). Exported since tl2205:
- *  ServeAddressPicker reuses it so the address book stores exactly the shape
- *  the QR constructors consume - this stays the single place URL-shape
- *  normalization happens. The Go side still stores the raw trimmed string. */
-export function normalizeServeConnectBase(base: string, preferHttps = false): string {
-  const b = base.trim().replace(/\/+$/, "");
+/** resolveBaseScheme is the USE-side single scheme resolution point (the
+ *  other half of the tl2316 R2 split): a scheme-less value gets its scheme
+ *  from the 「启用 https」 switch AT URL-GENERATION time (switch OFF =
+ *  http://, the local-serve default; ON = https:// for the reverse-proxy /
+ *  tunnel case), while a value that already carries a scheme is returned
+ *  as-is - user-typed http(s):// means HARDCODED, the switch never rewrites
+ *  it (写死不跟随). The old R1 latent bug - the switch never reaching the QR
+ *  constructor - is structurally impossible now: every consumer exit (QR +
+ *  copy link) rides buildServeConnectURLFromBase below, which threads the
+ *  switch here. Exported as the single exit tl2325's port completion rides. */
+export function resolveBaseScheme(base: string, preferHttps = false): string {
+  const b = sanitizeBase(base);
   if (b === "" || /^[a-z][a-z0-9+.-]*:\/\//i.test(b) || b.startsWith("//")) return b;
-  return preferHttps || !isBareLocalServeHost(b) ? `https://${b}` : `http://${b}`;
+  return preferHttps ? `https://${b}` : `http://${b}`;
 }
 
 /** appendServeListenPort is the tl2325 port-completion half of the QR exit
@@ -94,14 +105,22 @@ function appendServeListenPort(b: string, listenPort: number): string {
 /** buildServeConnectURLFromBase is the custom-base constructor (tl1539): the
  *  QR encodes a tunnel/public base (e.g. https://xxx.trycloudflare.com)
  *  instead of the lan host:port pair. Token encoding is shared with
- *  buildServeConnectURL - one encodeURIComponent, two base shapes. An empty
- *  base yields "" so callers fall back to hiding the QR block. tl2325 adds
- *  the listenPort input (default 0 = skip): a portless bare-local base is
- *  completed with the CURRENT listen port so the QR is actually pairable -
- *  the QR/link/copy exits all consume this one string, so completion here
- *  keeps all three consistent by construction. */
-export function buildServeConnectURLFromBase(base: string, token: string, listenPort = 0): string {
-  const b = normalizeServeConnectBase(base);
+ *  buildServeConnectURL - one encodeURIComponent, two base shapes.
+ *  tl2316 R2 takes preferHttps here and threads it into resolveBaseScheme
+ *  (the R1 shape defaulted it OFF inside the constructor, so the switch
+ *  never reached URL generation and was masked by save-time prefixing) -
+ *  the QR and the copy-link action consume the same returned string. An
+ *  empty base yields "" so callers fall back to hiding the QR block.
+ *  tl2325 adds the listenPort input (default 0 = skip): a portless bare-local
+ *  base is completed with the CURRENT listen port so the QR is actually
+ *  pairable - the QR/link/copy exits all consume this one string, so
+ *  completion here keeps all three consistent by construction.
+ *  滚合并集（tl2316R2×tl2325）：出口一函数两正交半边——先 resolveBaseScheme
+ *  拼 scheme 头（外层），后 appendServeListenPort 补端口（内层）；preferHttps
+ *  居第 3 参（R2 口径 56 断言 3 参形态保真），listenPort 居第 4 参（缺省 0，
+ *  旧 2/3 参调用字节不变）。 */
+export function buildServeConnectURLFromBase(base: string, token: string, preferHttps = false, listenPort = 0): string {
+  const b = resolveBaseScheme(base, preferHttps);
   if (b === "") return "";
   return `${appendServeListenPort(b, listenPort)}${serveConnectTokenQuery(token)}`;
 }
@@ -165,9 +184,11 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
   const [cdpPortDraft, setCdpPortDraft] = useState<string | null>(null);
   const [cdpPortLocal, setCdpPortLocal] = useState<number | null>(null);
   // tl2316：「启用 https」开关（扫码页，复制链接右侧；默认关）。本机偏好落
-  // localStorage（serve.preferHttps.v1，与地址簿同存储，跨会话持久）；
-  // 只影响「新输入」的归一化（地址簿添加/编辑/旧值迁移播种）——存量地址簿
-  // 与 base_override 一律不改写。
+  // localStorage（serve.preferHttps.v1，与地址簿同存储，跨会话持久）。
+  // tl2316 R2（用户 20261218 口径）：开关只喂 URL 生成的单点出口
+  // （buildServeConnectURLFromBase → resolveBaseScheme）——无 scheme 的值按
+  // 开关补 http/https 头，带 scheme 的值写死原样；地址簿存量与 base_override
+  // 一律不改写（存侧 sanitizeBase 与开关完全解耦）。
   const [preferHttps, setPreferHttps] = useState<boolean>(loadPreferHttps);
 
   // failWith renders the classified cause and keeps the raw text beside it: the
@@ -404,11 +425,11 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
   const baseOverride = (status?.base_override ?? "").trim();
   const customMode = baseOverride !== "";
   const qrURL = running && status?.token
-    ? customMode
-      // tl2325: the listen port rides along so a portless bare-local
-      // base_override (the picker-stored "http://10.222.222.1" shape) gets
-      // completed with the CURRENT listen port - dynamic read, never cached.
-      ? buildServeConnectURLFromBase(baseOverride, status.token, status.port)
+      ? customMode
+      // tl2316R2×tl2325 并集：开关与监听端口同程入出口——scheme 段
+      // （resolveBaseScheme 按开关拼头）在端口段（appendServeListenPort 按
+      // status.port 动态补）外层，一次调用产出完整连接串。
+      ? buildServeConnectURLFromBase(baseOverride, status.token, preferHttps, status.port)
       : qrHost
         ? buildServeConnectURL(qrHost, status.port, status.token)
         : ""
@@ -533,7 +554,6 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
                   builtinHosts={lanHosts}
                   activeBuiltinIdx={Math.min(hostIdx, Math.max(lanHosts.length - 1, 0))}
                   activeCustomBase={baseOverride}
-                  preferHttps={preferHttps}
                   busy={busy}
                   onPickBuiltin={(idx) => void pickBuiltinHost(idx)}
                   onPickCustom={(base) => void pickCustomBase(base)}

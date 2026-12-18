@@ -124,8 +124,8 @@ ok(
   "existing book entries are preserved - migration appends, never replaces",
 );
 ok(
-  JSON.stringify(migrateLegacyCustomBase("  legacy.example.com/  ", [])) === JSON.stringify(["https://legacy.example.com"]),
-  "legacy value is normalized (trim + trailing slash + https default) before seeding",
+  JSON.stringify(migrateLegacyCustomBase("  legacy.example.com/  ", [])) === JSON.stringify(["legacy.example.com"]),
+  "legacy value is sanitized before seeding (trim + trailing slash, stored RAW - no scheme added, tl2316 R2 口径)",
 );
 ok(
   JSON.stringify(migrateLegacyCustomBase("", ["https://a.example.com"])) === JSON.stringify(["https://a.example.com"])
@@ -261,7 +261,7 @@ ok(addInput !== null, "manage panel exposes the add input");
 setInput(addInput!, "  https://ts.example.com  ");
 click(document.querySelector('[data-testid="serve-addr-add-btn"]')!);
 await waitFor(() => manageRows().length === 1);
-ok(manageRows().length === 1 && rowAddr(0) === "https://ts.example.com", "add normalizes (trim + scheme default) and lists the entry");
+ok(manageRows().length === 1 && rowAddr(0) === "https://ts.example.com", "add stores the sanitized raw value (trim + trailing slash; user-typed scheme kept) and lists the entry");
 const storedRaw = window.localStorage.getItem("serve.customBases.v1") ?? "";
 ok(storedRaw.includes("https://ts.example.com"), "the book persists to localStorage immediately (R2 restart survival)");
 

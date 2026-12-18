@@ -41,56 +41,61 @@ const { buildServeConnectURLFromBase } = await import("../components/LocalServer
 // BREAK-IF-RED core: the portless output below is byte-for-byte the reported
 // defect shape - remove the completion and this file goes red.
 ok(
-  buildServeConnectURLFromBase("10.222.222.1", "t", 18789) === "http://10.222.222.1:18789?token=t",
-  `BREAK-IF-RED: bare IP completes with the current listen port (got "${buildServeConnectURLFromBase("10.222.222.1", "t", 18789)}")`,
+  buildServeConnectURLFromBase("10.222.222.1", "t", false, 18789) === "http://10.222.222.1:18789?token=t",
+  `BREAK-IF-RED: bare IP completes with the current listen port (got "${buildServeConnectURLFromBase("10.222.222.1", "t", false, 18789)}")`,
 );
 ok(
-  buildServeConnectURLFromBase("http://10.222.222.1", "t", 18789) === "http://10.222.222.1:18789?token=t",
-  `four-shape ①b: the picker-stored scheme-carrying portless shape completes too (got "${buildServeConnectURLFromBase("http://10.222.222.1", "t", 18789)}")`,
+  buildServeConnectURLFromBase("http://10.222.222.1", "t", false, 18789) === "http://10.222.222.1:18789?token=t",
+  `four-shape ①b: the picker-stored scheme-carrying portless shape completes too (got "${buildServeConnectURLFromBase("http://10.222.222.1", "t", false, 18789)}")`,
 );
 ok(
-  buildServeConnectURLFromBase("localhost", "t", 18789) === "http://localhost:18789?token=t",
-  `four-shape ①c: bare localhost completes as well (got "${buildServeConnectURLFromBase("localhost", "t", 18789)}")`,
+  buildServeConnectURLFromBase("localhost", "t", false, 18789) === "http://localhost:18789?token=t",
+  `four-shape ①c: bare localhost completes as well (got "${buildServeConnectURLFromBase("localhost", "t", false, 18789)}")`,
 );
 ok(
-  buildServeConnectURLFromBase("10.222.222.1:9000", "t", 18789) === "http://10.222.222.1:9000?token=t"
-    && buildServeConnectURLFromBase("http://10.222.222.1:9000", "t", 18789) === "http://10.222.222.1:9000?token=t",
-  `four-shape ②: explicit port wins verbatim, listen port never overrides (got "${buildServeConnectURLFromBase("10.222.222.1:9000", "t", 18789)}")`,
+  buildServeConnectURLFromBase("10.222.222.1:9000", "t", false, 18789) === "http://10.222.222.1:9000?token=t"
+    && buildServeConnectURLFromBase("http://10.222.222.1:9000", "t", false, 18789) === "http://10.222.222.1:9000?token=t",
+  `four-shape ②: explicit port wins verbatim, listen port never overrides (got "${buildServeConnectURLFromBase("10.222.222.1:9000", "t", false, 18789)}")`,
 );
 ok(
-  buildServeConnectURLFromBase("http://192.168.1.5:18789", "t", 18789) === "http://192.168.1.5:18789?token=t",
-  `four-shape ③: built-in address with a port is untouched (got "${buildServeConnectURLFromBase("http://192.168.1.5:18789", "t", 18789)}")`,
+  buildServeConnectURLFromBase("http://192.168.1.5:18789", "t", false, 18789) === "http://192.168.1.5:18789?token=t",
+  `four-shape ③: built-in address with a port is untouched (got "${buildServeConnectURLFromBase("http://192.168.1.5:18789", "t", false, 18789)}")`,
 );
 ok(
-  buildServeConnectURLFromBase("xxx.trycloudflare.com", "t", 18789) === "https://xxx.trycloudflare.com?token=t"
-    && buildServeConnectURLFromBase("https://xxx.trycloudflare.com", "t", 18789) === "https://xxx.trycloudflare.com?token=t",
-  `four-shape ④: tunnel domain never gets a port (got "${buildServeConnectURLFromBase("xxx.trycloudflare.com", "t", 18789)}")`,
+  // 滚合并集（tl2316R2×tl2325）：scheme 段归 R2 口径——裸域名 + switch OFF =
+  // http://（不再走 R1 的「域名→https」形状区分）；端口段不变——隧道域名
+  // 永不补端口（无端口 https 域名是公开隧道形态）。手写 https:// 原样。
+  buildServeConnectURLFromBase("xxx.trycloudflare.com", "t", false, 18789) === "http://xxx.trycloudflare.com?token=t"
+    && buildServeConnectURLFromBase("https://xxx.trycloudflare.com", "t", false, 18789) === "https://xxx.trycloudflare.com?token=t",
+  `four-shape ④: tunnel domain never gets a port (got "${buildServeConnectURLFromBase("xxx.trycloudflare.com", "t", false, 18789)}")`,
 );
 
 // Port truth source = the LIVE listen-port value: same base, a different
 // current listen port changes the output - nothing is hardcoded or cached.
 ok(
-  buildServeConnectURLFromBase("10.222.222.1", "t", 9000) === "http://10.222.222.1:9000?token=t",
-  `port truth source is dynamic: listen port 9000 completes :9000 (got "${buildServeConnectURLFromBase("10.222.222.1", "t", 9000)}")`,
+  buildServeConnectURLFromBase("10.222.222.1", "t", false, 9000) === "http://10.222.222.1:9000?token=t",
+  `port truth source is dynamic: listen port 9000 completes :9000 (got "${buildServeConnectURLFromBase("10.222.222.1", "t", false, 9000)}")`,
 );
 // Legacy two-arg calls stay byte-identical (listenPort defaults 0 = skip):
 // the tl1536/tl2316 pins rely on this exact shape.
 ok(
   buildServeConnectURLFromBase("100.66.1.3", "t") === "http://100.66.1.3?token=t"
-    && buildServeConnectURLFromBase("10.222.222.1", "t", 0) === "http://10.222.222.1?token=t"
-    && buildServeConnectURLFromBase("10.222.222.1", "t", -1) === "http://10.222.222.1?token=t"
-    && buildServeConnectURLFromBase("10.222.222.1", "t", 70000) === "http://10.222.222.1?token=t",
+    && buildServeConnectURLFromBase("10.222.222.1", "t", false, 0) === "http://10.222.222.1?token=t"
+    && buildServeConnectURLFromBase("10.222.222.1", "t", false, -1) === "http://10.222.222.1?token=t"
+    && buildServeConnectURLFromBase("10.222.222.1", "t", false, 70000) === "http://10.222.222.1?token=t",
   "legacy two-arg call + invalid listenPort (0/-1/70000) skip completion byte-identically",
 );
 ok(
-  buildServeConnectURLFromBase("   ", "t", 18789) === "",
+  buildServeConnectURLFromBase("   ", "t", false, 18789) === "",
   "empty base still yields \"\" so callers keep hiding the QR block",
 );
 
 // ── F2: source-level pins — caller wiring + single-exit placement ──
 const localServerSource = readFileSync(new URL("../components/LocalServerPage.tsx", import.meta.url), "utf8");
 ok(
-  localServerSource.includes("buildServeConnectURLFromBase(baseOverride, status.token, status.port)"),
+  // 滚合并集（tl2316R2×tl2325）：调用点同程穿开关与监听端口——
+  // preferHttps（R2 第 3 参）+ status.port（tl2325 第 4 参，动态读）。
+  localServerSource.includes("buildServeConnectURLFromBase(baseOverride, status.token, preferHttps, status.port)"),
   "BREAK-IF-RED (wiring): the QR exit is called with status.port - the live listen-port read (a caller that drops it re-breaks pairing)",
 );
 ok(
