@@ -312,9 +312,12 @@ await mountPage();
 ok(httpsToggle() !== null, "the switch renders in the QR block");
 ok(httpsToggle()?.getAttribute("aria-pressed") === "false", "the switch ships OFF (aria-pressed=false, default)");
 await addAndPick("100.66.1.3", 1);
+// tl2325: the rendered QR now completes the portless bare-local base with the
+// CURRENT listen port (harness status.port=18789) - the portless shape these
+// pins used to expect was precisely the user-reported pairing blocker.
 ok(
-  qrCodeText() === "http://100.66.1.3?token=tl2316-token",
-  `BREAK-IF-RED render: scan-path QR for a bare IP is the http URL (got "${qrCodeText()}")`,
+  qrCodeText() === "http://100.66.1.3:18789?token=tl2316-token",
+  `BREAK-IF-RED render: scan-path QR for a bare IP is the http URL with the listen port (got "${qrCodeText()}")`,
 );
 ok(
   JSON.stringify(loadCustomBases()) === JSON.stringify(["http://100.66.1.3"]),
@@ -328,8 +331,8 @@ ok(httpsToggle()?.getAttribute("aria-pressed") === "true", "clicking the switch 
 ok(window.localStorage.getItem("serve.preferHttps.v1") === "1", "the ON state persists to localStorage immediately");
 await addAndPick("100.66.1.4", 2);
 ok(
-  qrCodeText() === "https://100.66.1.4?token=tl2316-token",
-  `switch ON: the newly added bare IP normalizes to https:// end-to-end (got "${qrCodeText()}")`,
+  qrCodeText() === "https://100.66.1.4:18789?token=tl2316-token",
+  `switch ON: the newly added bare IP normalizes to https:// end-to-end, port completed (got "${qrCodeText()}")`,
 );
 await mountPage(); // remount = simulated next session (same localStorage)
 ok(httpsToggle()?.getAttribute("aria-pressed") === "true", "switch ON survives a remount (跨会话持久, lazy init from localStorage)");
@@ -348,8 +351,8 @@ ok(
 );
 await addAndPick("100.66.1.5", 3);
 ok(
-  qrCodeText() === "http://100.66.1.5?token=tl2316-token",
-  `switch OFF again: new bare input goes http:// (got "${qrCodeText()}")`,
+  qrCodeText() === "http://100.66.1.5:18789?token=tl2316-token",
+  `switch OFF again: new bare input goes http:// with the listen port (got "${qrCodeText()}")`,
 );
 
 // ── F3: 「复制链接」 copy pins (tri-locale source level) ──
