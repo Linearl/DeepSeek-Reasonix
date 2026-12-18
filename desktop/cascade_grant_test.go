@@ -55,7 +55,7 @@ func TestCascadeGrantRegistryAndExpiry(t *testing.T) {
 // the successful Deliver branch of queueCollabFirstMessage, with the same
 // target/source orientation as onDelivered (recipient, sender).
 func TestFirstMessageDeliveryBindsCascadeGrant(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join("session_collab.go"))
+	src, err := os.ReadFile(filepath.Join("session_collab_create.go"))
 	if err != nil {
 		t.Fatal(err)
 	}

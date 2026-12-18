@@ -264,7 +264,7 @@ var wakeGuardTokens = []string{
 
 // wakeGuardedFuncs 是四触发源的开轮判定函数（文件 → 函数名）。
 var wakeGuardedFuncs = map[string][]string{
-	"session_collab.go":              {"drain"},
+	"session_collab_delivery.go":     {"drain"},
 	"session_collab_idle_turn.go":    {"sweepIdleInboxTurns", "idleTurnTargetViews"},
 	"session_collab_dormant_wake.go": {"collectDormant", "dormantIdleTurnTargets", "dormantTurnView", "wakeDormantRuntime"},
 	"restart_inbox_gate.go":          {"autoContinueInboxGateForTab"},

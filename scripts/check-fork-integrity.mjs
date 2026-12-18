@@ -151,7 +151,7 @@ export const CHECKS = [
   //（hop>0 无父 threadId 的消息被溯源门静默丢弃，拒收还结算 seen，失败信号不可达）。
   { feature: "任务548 P0-1 投递层源头拒发（hop>0 无父 threadId 写前即拒）", file: "internal/sessioncollab/sessioncollab.go", patterns: ["ErrHopWithoutParentThread", "hop=%d claimed but threadId does not name a parent"] },
   { feature: "任务548 P0-1 工具面预校验（发送前拒绝，模型可自纠重发）", file: "internal/agent/session_collab_tools.go", patterns: ["p.Hop > 0 && !isReply", "hop=%d 需要可解析的父 thread_id"] },
-  { feature: "任务548 P0-2 死信通知新链形态（必过发送方溯源门）", file: "desktop/session_collab.go", patterns: ["任务548 P0-2（死信可达）", "死信信号在一切拒收场景下可达"] },
+  { feature: "任务548 P0-2 死信通知新链形态（必过发送方溯源门）", file: "desktop/session_collab_delivery.go", patterns: ["任务548 P0-2（死信可达）", "死信信号在一切拒收场景下可达"] },
   // 任务461-P16（0119「ask 不弹窗+终止无效」）：P7 三级终止 × ask 等待的交叉
   // 回归钉——终止第一击必须打断 ask 等待并撤下挂起问题，丢了即现场复发。
   { feature: "任务461-P16 P7×ask 交叉钉（终止打断 ask 等待+撤僵尸卡片）", file: "internal/control/stop_escalation_ask_test.go", patterns: ["TestCancelStopInterruptsAskWait", "TestCancelStopInterruptsQueuedAsk"] },
@@ -488,7 +488,7 @@ export const CHECKS = [
   // openCodeGoUsageSwitchOn/ExperimentalOpenCodeGoUsage 门控面已不存在；用量查询本体
   // 由 task 163 后端锚（opencode_go_usage.go）继续把守。
   { feature: "任务564 守卫测试（A 级文案↔代码对照 + tl1487 pathRules 整卡移除负断言）", file: "desktop/frontend/src/__tests__/task564-a-copy.test.tsx", patterns: ["!panel.includes('{ id: \"pathRules\"')", "SetExperimentalPathRules", "always available|始终可用|始終可用"] },
-  { feature: "任务365 级联审批断链：create 首信即挂 grant（C5）+ 15s 超时再评转父（C6）", file: "desktop/session_collab.go", patterns: ["Task 365 C5", "registerCascadeGrant(item.ContactID, from)"] },
+  { feature: "任务365 级联审批断链：create 首信即挂 grant（C5）+ 15s 超时再评转父（C6）", file: "desktop/session_collab_create.go", patterns: ["Task 365 C5", "registerCascadeGrant(item.ContactID, from)"] },
   { feature: "任务365 C6 unattended 超时 cascade 再评", file: "internal/control/autopilot_approval.go", patterns: ["cascade re-evaluation missed", "cascaded to task source"] },
   { feature: "任务367 C1 hop 单跳恒放行钉死（对照表入码）", file: "internal/agent/cascade_hop.go", patterns: ["single-hop delegation is always allowed", "depth <= 1"] },
   { feature: "任务367 C2 父侧决策留痕 slog", file: "internal/control/controller.go", patterns: ["cascade %s by parent %s"] },
@@ -501,14 +501,14 @@ export const CHECKS = [
   { feature: "任务383 #10 layout 枚举注释两值一致（tl1450 后） + 十条裁决验收 harness（#2 菜单接线 / #8 locale 去重守卫）", file: "desktop/frontend/src/__tests__/task383-layout-consistency.test.tsx", patterns: ["new-project-group", "Go normalizer emits exactly the two canonical values", "no longer defines sidebar.automation"] },
   { feature: "任务375 collab unknown 状态自解释 hint（status+talk 回执+FORK）", file: "internal/agent/session_collab_tools.go", patterns: ["unknown = this process cannot see the session", "targetStatusHint", "authoritative dispatch evidence"] },
   { feature: "任务387 跨会话换模型增强：非己拒绝+审计行+effort note+actionable 列表", file: "internal/agent/session_control_tool.go", patterns: ["calling session itself", "cross-session model change", "old_model", "resets to the new model"] },
-  { feature: "任务387 unknown-model actionable 列表包装", file: "desktop/session_collab.go", patterns: ["wrapUnknownModelErr", "available models on that session"] },
+  { feature: "任务387 unknown-model actionable 列表包装", file: "desktop/session_collab_roster.go", patterns: ["wrapUnknownModelErr", "available models on that session"] },
   // 任务 569 + 579：desktop 空闲开轮桥（接 Bot/ACP RunInboxTurn）。锚点按链路
   // 登记——桥本体（N 常量 + active-tab 判据 + RunInboxTurn 接桥 + 579 有界预算）、
   // pump drainOnce 的接线点、579 去开关（桥始终打开，唯一剩余门是守卫④互斥）、
   // 控制器侧失效路径留痕 + 5/15/45s 有界重试 + 用尽可见（570 状态面新结局）。
   // 少任何一个都会退回「降级 follow-up 静默死锁 / 4s 无限重试 / 无痕滞留」。
   { feature: "任务569 空闲开轮桥本体（RunInboxTurn 接桥+active-tab 判据）", file: "desktop/internal/desktop/session/session_collab_idle_turn.go", patterns: ["SessionCollabIdleTurnDelay", "target.ActiveTab", "RunInboxTurn", "SweepTargets"], anchorNote: "tl2011 波C2' 状态机核出包（RunInboxTurn 接桥语义经 view.run 回调字段保留）" },
-  { feature: "任务569 pump 接线（drainOnce 每拍过桥）", file: "desktop/session_collab.go", patterns: ["p.sweepIdleInboxTurns(time.Now())"] },
+  { feature: "任务569 pump 接线（drainOnce 每拍过桥）", file: "desktop/session_collab_pump.go", patterns: ["p.sweepIdleInboxTurns(time.Now())"] },
   { feature: "任务579 去开关（桥始终打开；3 次有界预算+守卫④互斥门保留）", file: "desktop/internal/desktop/session/session_collab_idle_turn.go", patterns: ["IdleTurnMaxAttempts", "IdleTurnSweepActive", "recordOpeningFailure"], anchorNote: "tl2011 波C2'（常量/函数导出+方法小写共存形态）" },
   { feature: "任务579 控制器侧失效路径留痕+有界重试（5/15/45s，上限 3 次）", file: "internal/control/inbox_dispatch.go", patterns: ["inboxDispatchRuntimePending", "inboxRuntimeRetryBackoff", "scheduleInboxRuntimeRetry", "SetOnInboxDispatchExhausted"] },
   { feature: "任务579 用尽可见（get_message_status 新结局 open_retry_exhausted）", file: "internal/sessioncollab/receipt.go", patterns: ["ReceiptOpenRetryExhausted", "open_retry_exhausted"] },
@@ -691,7 +691,7 @@ export const CHECKS = [
   // 发送方对投递失败曾经完全无感知（queued 恒绿灯、降级回执无人能读）。
   // 泵定局写回执 → 按 id 查询 → 只读 peek 自己信箱，三处少一处链路就断。
   { feature: "任务570 c1 投递回执存储（结局词汇+attempts 续接+原子写）", file: "internal/sessioncollab/receipt.go", patterns: ["RecordDeliveryReceipt", "func (s *MailStore) DeliveryReceipt", "ReceiptFailedRetrying", "ValidDeliveryReceiptOutcome"] },
-  { feature: "任务570 c1 泵定局写回执（降级/注入/拒绝/重试四类落盘）", file: "desktop/session_collab.go", patterns: ["p.recordDeliveryReceipt", "RecordReceipt: p.recordDeliveryReceipt"], anchorNote: "tl2011 波C1：CollabDelivery.RecordReceipt 注入字段迁 desktop/internal/desktop/session/collab_delivery_core.go；写回执 pump 方法留根" },
+  { feature: "任务570 c1 泵定局写回执（降级/注入/拒绝/重试四类落盘）", file: "desktop/session_collab_delivery.go", patterns: ["p.recordDeliveryReceipt", "RecordReceipt: p.recordDeliveryReceipt"], anchorNote: "tl2011 波C1：CollabDelivery.RecordReceipt 注入字段迁 desktop/internal/desktop/session/collab_delivery_core.go；写回执 pump 方法留根" },
   { feature: "任务570 c1 get_message_status 查询工具（双方可查+pending 不假绿）", file: "internal/agent/collab_message_status_tool.go", patterns: ["NewGetMessageStatusTool", "get_message_status", "receiptStatusSemantics"] },
   { feature: "任务570 c2 peek_own_inbox 只读自读信箱（不 Claim 不写游标）", file: "internal/agent/collab_inbox_peek_tool.go", patterns: ["NewPeekOwnInboxTool", "peek_own_inbox", "peekInboxPreview"] },
   { feature: "任务570 c2 自读信箱的一次锁定读口（行+游标单次读，只读）", file: "internal/sessioncollab/sessioncollab.go", patterns: ["func (s *MailStore) InboxWithCursor"] },
@@ -1075,7 +1075,7 @@ export const CHECKS = [
   // 相位退回每请求整读 12MB。
   { feature: "任务451 history 切片分相打点（historySliceTrace）", file: "desktop/history_slice_timing.go", patterns: ["historySliceSlowLogMs", "desktop: history slice timing", "func (t *historySliceTrace) run("] },
   { feature: "任务451 A：planner 侧车缓存（mtime+size 校验+单飞+上限）", file: "desktop/internal/desktop/session/sessions_planner_display_cache.go", patterns: ["LoadCachedSessionPlannerDisplays", "PlannerDisplayCacheMaxEntries", "PlannerDisplayCacheInflight"] },
-  { feature: "任务451 A：写侧失效（save/remove 双出口清条目）", file: "desktop/internal/desktop/session/sessions.go", patterns: ["InvalidateSessionPlannerDisplayCache(dir)"] },
+  { feature: "任务451 A：写侧失效（save/remove 双出口清条目）", file: "desktop/internal/desktop/session/session_titles.go", patterns: ["InvalidateSessionPlannerDisplayCache(dir)"] },
   { feature: "任务451 C：尾读缓存单飞（inflight 共享冷读）", file: "desktop/internal/desktop/history/history_time_overlay.go", patterns: ["historyTimeOverlayInflight", "delete(historyTimeOverlayCache.inflight, cacheKey)"] }, // tl2013 波2 随件换代：file 路径随 history 包迁位（patterns 不变）
   // 任务451 B（2026-10-09）：history 最新页暖缓存 + idle 预取——冷读常态
   // 0.8-2.2s 的 page-cut 大头按会话身份整页存住（stat 校验+LRU 8+只缓存
@@ -1242,7 +1242,7 @@ export const CHECKS = [
   // agent 侧活动租约键快照是 P1 的数据源，静默回退会让扫描空转。
   { feature: "485 P1 agent 活动租约键快照", file: "internal/agent/session_lease.go", patterns: ["func SessionLeaseActiveOwnerKeys()"] },
   // collab 拒绝退避 + 自持文案：回退则拒绝日志风暴与「另一个窗口」误导复现。
-  { feature: "485 P2 collab 拒绝重试退避", file: "desktop/session_collab.go", patterns: ["collabRetryDelay", "deferContactRetry", "p.drain(true)"] },
+  { feature: "485 P2 collab 拒绝重试退避", file: "desktop/session_collab_pump.go", patterns: ["collabRetryDelay", "deferContactRetry", "p.drain(true)"] },
   { feature: "485 P2 自持 busy 文案去误导", file: "desktop/app_lease.go", patterns: ["already open in this Reasonix instance"] },
   // ── 483（wt-483-optimistic-parallel）─────────────────────────────
   // optimistic_write 的子代理间半边（上游提案 #12052 对照实现）：两处 gate
@@ -1640,8 +1640,8 @@ export const CHECKS = [
   // projectTreeTopicMetaLine/hoverCard/topicActivityTime + ProjectTree.tsx:1905
   // 行内联），壳行只带 createdAt 时按创建年龄显示（tl1485 现场形态）。merge
   // 顶掉任一壳行的赋值即复发。
-  { feature: "tl1485e 壳行活动值一体取（GetTopic 单查询回 path+activity，包144 tl2077 迁包）", file: "desktop/internal/desktop/session/session_catalog_view.go", patterns: ["func CatalogSessionShellForTopic", "LastActivityAt: shellActivity"] },
-  { feature: "tl1485e 置顶壳行同源修复（包144 tl2077 迁包，元数据投影侧）", file: "desktop/internal/desktop/session/session_catalog_view.go", patterns: ["shellPath, shellActivity := CatalogSessionShellForTopic", "LastActivityAt: shellActivity"] },
+  { feature: "tl1485e 壳行活动值一体取（GetTopic 单查询回 path+activity，包144 tl2077 迁包）", file: "desktop/internal/desktop/session/session_catalog_metadata_topics.go", patterns: ["func CatalogSessionShellForTopic", "LastActivityAt: shellActivity"] },
+  { feature: "tl1485e 置顶壳行同源修复（包144 tl2077 迁包，元数据投影侧）", file: "desktop/internal/desktop/session/session_catalog_metadata_topics.go", patterns: ["shellPath, shellActivity := CatalogSessionShellForTopic", "LastActivityAt: shellActivity"] },
   { feature: "tl1485e 置顶壳行同源修复（包144 tl2077 迁包，置顶壳侧一拆二）", file: "desktop/internal/desktop/session/session_catalog_tree_snapshot.go", patterns: ["shellPath, shellActivity := CatalogSessionShellForTopic", "LastActivityAt: shellActivity"] },
 
   // ── tl1819 P8 短期锚：release notes embed 链（防 rename 静默破坏）────

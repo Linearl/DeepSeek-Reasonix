@@ -38,14 +38,14 @@ var topicRegistryWriteAllowlist = map[string][]string{
 		"func removeTopicFromProjectsFile(",
 	},
 	"topic_registry.go": {
-		"func registerTopic(",              // 收点一（前置插入 + pinUpdate 分派）
-		"func registerTopicPrependMutator", // 收点一变更体（原 prependTopicsInProjectsFileOpts）
-		"func registerTopicPinMutator",     // 收点一变更体（原 SetTopicPinned 变更）
-		"func convergeGlobalRegistration(", // tl1262 收点一的跨 scope 收敛半体：project 登记同事务清 global 侧注册（唯一归属写侧落地），仅由 registerTopicPrependMutator 调用
+		"func registerTopic(",                    // 收点一（前置插入 + pinUpdate 分派）
+		"func registerTopicPrependMutator",       // 收点一变更体（原 prependTopicsInProjectsFileOpts）
+		"func registerTopicPinMutator",           // 收点一变更体（原 SetTopicPinned 变更）
+		"func convergeGlobalRegistration(",       // tl1262 收点一的跨 scope 收敛半体：project 登记同事务清 global 侧注册（唯一归属写侧落地），仅由 registerTopicPrependMutator 调用
 		"func convergeCrossProjectRegistration(", // tl2180 收点一的跨项目收敛半体：project 登记同事务清其它项目条目的双挂注册（唯一归属 project↔project 半边），仅由 registerTopicPrependMutator 调用
-		"func unregisterTopic(",            // 收点二
-		"func unregisterTopicMutator",      // 收点二变更体（原 removeTopicFromProjectsFile）
-		"func reorderTopicOrder(",          // 保序重排收口（置换，见置换性质验证）
+		"func unregisterTopic(",                  // 收点二
+		"func unregisterTopicMutator",            // 收点二变更体（原 removeTopicFromProjectsFile）
+		"func reorderTopicOrder(",                // 保序重排收口（置换，见置换性质验证）
 	},
 	"tabs.go": {
 		"func normalizeProjectsFile(", // 加载视图去重合并（不新增成员）
@@ -76,8 +76,8 @@ var topicRegistryWriteAllowlist = map[string][]string{
 	// 视图类型（ManageSessionsGroupView / ProjectTreeRuntime 投影），不是
 	// desktop-projects.json 的注册列表。按精确函数名豁免——这些函数体内
 	// 若出现真正的注册列表赋值属于评审可见的故意行为。
-	"manage_sessions.go": {
-		"func manageSessionsGroupViews(", // ManageSessionsGroupView 视图投影
+	"manage_sessions_groups.go": {
+		"func manageSessionsGroupViews(", // ManageSessionsGroupView 视图投影（tl2011 D 批随件换代：manageSessionsGroupViews 自 manage_sessions.go 迁入）
 	},
 	"runtime_state.go": {
 		"func (a *App) GetRuntimeStateSnapshot(", // 侧栏运行态投影（cloneRuntimeTopics）
