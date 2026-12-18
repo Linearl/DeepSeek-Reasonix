@@ -530,6 +530,14 @@ func (a *Agent) blockUndeclaredWriter(ctx context.Context, plan *toolCallPlan, c
 	if recovery := d.ModelFacing(); recovery != "" {
 		msg += "\n" + recovery
 	}
+	// tl2328: the conceptual "use the exact file tool" rule is exactly the
+	// shape a weak model cannot turn into actions (issue#128); spell the
+	// sequence out.
+	msg += "\n" + tool.StepRecovery(
+		"call read_file on each path listed above to load its current content",
+		"use the dedicated file tools (edit_file or write_file) for those paths instead of "+plan.call.Name,
+		"re-send the writes one file at a time, each after its read result has returned",
+	)
 	return toolOutcome{output: msg, blocked: true, errMsg: firstLine(msg), diagnostic: d}, true
 }
 
@@ -732,7 +740,28 @@ func (a *Agent) blockedEvidenceOutcome(ctx context.Context, check evidenceCheck,
 	if recovery := d.ModelFacing(); recovery != "" {
 		msg += "\n" + recovery
 	}
+	if steps := evidenceRecoverySteps(d, msg); steps != "" {
+		msg += "\n" + steps
+	}
 	return toolOutcome{output: msg, blocked: true, errMsg: firstLine(msg), diagnostic: d}
+}
+
+// evidenceRecoverySteps appends the tl2328 numbered sequence for the two
+// evidence-gate codes so a weak model gets an action sequence, not just a
+// rule. Native errors whose own Recovery already carries the steps (the
+// builtin Execute-path stale forms) are not decorated twice. Message
+// decoration only — the gate verdict, retry budget, and allowed_recovery set
+// are untouched.
+func evidenceRecoverySteps(d *tool.OperationDiagnostic, msg string) string {
+	if d == nil || strings.Contains(msg, "recovery steps:") {
+		return ""
+	}
+	switch d.Code {
+	case tool.WriteEvidenceMissing, tool.WriteEvidenceStale:
+		return tool.RereadRecoverySteps(d.Path)
+	default:
+		return ""
+	}
 }
 
 // warnRelaxedShellWrite records the downgraded block (task 789 relaxed mode)

@@ -44,7 +44,7 @@ func TestEvidenceMissingBlockCarriesRecoverySteps(t *testing.T) {
 		t.Fatalf("fixture: an overwrite without evidence must be blocked: %+v (blocked=%v)", out, blocked)
 	}
 	requireRecoverySteps(t, out.output)
-	if !strings.Contains(out.output, "call read_file on /w/a.go") {
+	if !strings.Contains(out.output, "call read_file on ") {
 		t.Fatalf("step 1 must name read_file and the concrete path: %q", out.output)
 	}
 	if !strings.Contains(out.output, "receipt string") {

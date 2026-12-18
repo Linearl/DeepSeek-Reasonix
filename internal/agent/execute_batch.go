@@ -37,9 +37,17 @@ type mutationBarrierCause struct {
 }
 
 func (c *mutationBarrierCause) message() string {
+	// tl2328 (issue#128): "fix or re-run the failed change first" is a rule, not
+	// an action sequence — issue#128 shows a weak model escaping the barrier
+	// only by trial and error. Spell the 1-2-3 out alongside the rule.
+	steps := "\n" + tool.StepRecovery(
+		"find the earlier call in this batch that failed or was blocked — its own result names the cause",
+		"in your next tool batch, re-run only that failed change after fixing the cause — for a stale edit, read_file the file first and rebuild the edit from what the read returned",
+		"after that change succeeds, resend the calls that were skipped here",
+	)
 	if c == nil {
 		return "blocked: skipped because an earlier modification failed or was blocked in this tool batch. " +
-			"Fix or re-run the failed change first; verification was not executed."
+			"Fix or re-run the failed change first; verification was not executed." + steps
 	}
 	reason := c.reason
 	if reason == "" {
@@ -50,7 +58,7 @@ func (c *mutationBarrierCause) message() string {
 		action = "was blocked"
 	}
 	return "blocked: skipped because an earlier modification (" + reason + ") " + action + " in this tool batch. " +
-		"Fix or re-run the failed change first; verification was not executed."
+		"Fix or re-run the failed change first; verification was not executed." + steps
 }
 
 // toolOutcome is one tool call's result. output is the first-visible bounded

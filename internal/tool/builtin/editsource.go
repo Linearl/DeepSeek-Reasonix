@@ -31,14 +31,14 @@ func readEditSource(ctx context.Context, overlay FileOverlay, path string) (sour
 	defer func() {
 		if readErr != nil {
 			if expected, ok := tool.ExpectedWriteSource(ctx); ok && expected.Path == path && !expected.Absent && os.IsNotExist(readErr) {
-				readErr = &tool.OperationError{Diagnostic: tool.OperationDiagnostic{Code: tool.WriteEvidenceStale, Path: path, ExpectedSnapshot: expected.Snapshot, Recovery: "the expected source disappeared; re-read before retrying"}, Cause: ErrFileChanged}
+				readErr = &tool.OperationError{Diagnostic: tool.OperationDiagnostic{Code: tool.WriteEvidenceStale, Path: path, ExpectedSnapshot: expected.Snapshot, Recovery: "the expected source disappeared; re-read before retrying\n" + tool.RereadRecoverySteps(path)}, Cause: ErrFileChanged}
 				return
 			}
 			return
 		}
 		if expected, ok := tool.ExpectedWriteSource(ctx); ok && expected.Path == path {
 			if expected.Absent || (expected.SourceTextDigest != "" && expected.SourceTextDigest != digestText(source.content)) || (expected.Snapshot != "" && expected.Snapshot != source.readSnapshot(path)) {
-				readErr = &tool.OperationError{Diagnostic: tool.OperationDiagnostic{Code: tool.WriteEvidenceStale, Path: path, ExpectedSnapshot: expected.Snapshot, ActualSnapshot: source.readSnapshot(path), RequiredRanges: expected.Ranges, Recovery: "re-read the file, then retry this operation"}, Cause: fmt.Errorf("%w: source differs from the read-evidence preflight", ErrFileChanged)}
+				readErr = &tool.OperationError{Diagnostic: tool.OperationDiagnostic{Code: tool.WriteEvidenceStale, Path: path, ExpectedSnapshot: expected.Snapshot, ActualSnapshot: source.readSnapshot(path), RequiredRanges: expected.Ranges, Recovery: "re-read the file, then retry this operation\n" + tool.RereadRecoverySteps(path)}, Cause: fmt.Errorf("%w: source differs from the read-evidence preflight", ErrFileChanged)}
 			}
 		}
 	}()
