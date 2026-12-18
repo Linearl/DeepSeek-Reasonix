@@ -6,7 +6,9 @@
 //   高对比层 = 对话名（topic-label，含 --session 行）+ 会话分组名（group-main/group-title）。
 // ①档位断言：低对比层 color 恰为 --fg-dim 档（含 color-mix 既有形态），高对比层
 //   恰为 --fg——任一层回弹（如 pgroup 回弹 inherit/fg、topic 回落 fg-dim）即红；
-// ②weight 断言：项目分组头回落 560 档（任务书「560 档以下」），会话分组头 600 保持；
+// ②weight 断言（tl2345 更新：用户 20261218 拍板 A，字重统一 600；tl2249 原
+//   钉 560 档退役）：项目分组头=600（与项目名/会话分组标题同质感），会话分组头
+//   600 保持；字重单调——大档（项目分组名）≥ 中档（项目名，双皮肤）不得倒挂；
 // ③负钉：group-main 不再引用未定义 token --color-text-muted（曾致两分组头恒 inherit=fg
 //   粗黑、全树最抢眼的根因）；
 // ④WCAG 数值钉：dark 默认（:root）、light 默认、graphite（style 档代表）三档下
@@ -143,9 +145,40 @@ eq(
 );
 eq(
   finalDeclaration(styles, ".project-tree__pgroup-main", "font-weight"),
-  "560",
-  "project group header weight rests at the 560 tier (below the old 600)",
+  "600",
+  "project group header weight unified to 600 (tl2345, matches project/session-group titles)",
 );
+// tl2345 字重单调断言（破坏即红）：大档分组名字重 ≥ 中档项目名字重（双皮肤）。
+// 回落 560/400 即红；主题作用域若新开分组名字重规则块（同机制漂移）同样即红。
+{
+  const pgWeight = Number.parseInt(finalDeclaration(styles, ".project-tree__pgroup-main", "font-weight") ?? "", 10);
+  const folderWeight = Number.parseInt(finalDeclaration(styles, ".project-tree__folder-main", "font-weight") ?? "", 10);
+  const styleFolderWeight = Number.parseInt(
+    finalDeclaration(styles, ":root[data-theme-style] .project-tree__folder-main", "font-weight") ?? "",
+    10,
+  );
+  const styleRowWeight = Number.parseInt(
+    finalDeclaration(styles, ":root[data-theme-style] .project-tree__folder", "font-weight") ?? "",
+    10,
+  );
+  ok(
+    Number.isFinite(pgWeight) && pgWeight >= folderWeight,
+    `group header weight >= project name weight (base skin: ${pgWeight} >= ${folderWeight})`,
+  );
+  ok(
+    Number.isFinite(pgWeight) && pgWeight >= styleFolderWeight,
+    `group header weight >= style-skin project name weight (${pgWeight} >= ${styleFolderWeight})`,
+  );
+  ok(
+    Number.isFinite(pgWeight) && pgWeight >= styleRowWeight,
+    `group header weight >= style-skin project row weight (${pgWeight} >= ${styleRowWeight})`,
+  );
+  eq(
+    allBlocks(styles, ":root[data-theme-style] .project-tree__pgroup-main").length,
+    0,
+    "no theme-style-scoped group-header rule block may fork the unified weight (single source)",
+  );
+}
 eq(
   finalDeclaration(styles, ".project-tree__folder", "color"),
   "var(--fg-dim)",

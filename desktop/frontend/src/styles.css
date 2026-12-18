@@ -42647,12 +42647,14 @@ button.statusbar__mcp:focus-visible {
 .project-tree__pgroup-main {
   position: relative;
   font-size: var(--project-tree-group-font);
-  /* tl2249 对比度分层：项目分组名=低对比层（框架性名字退后）。原走 group-main
-     基类 inherit=fg+600 粗黑（全树最抢眼，层级倒挂）；降为 --fg-dim 档 +
-     weight 560（任务书口径「560 档以下，与项目名观感接近」）。fg-dim 是项目名
-     既有档，全主题可读性已验证，不触碰 fg-faint 定义（tl1377/1546 先例）。 */
+  /* tl2249 对比度分层：项目分组名=低对比层（框架性名字退后）→ --fg-dim 档。
+     fg-dim 是项目名既有档，全主题可读性已验证，不触碰 fg-faint 定义
+     （tl1377/1546 先例）。 */
   color: var(--fg-dim);
-  font-weight: 560;
+  /* tl2345（用户 20261218 拍板 A）：字重与项目名/会话分组标题统一到 600——
+     层级辨识只留字号（+1px Task 827 设计）+颜色（本条 fg-dim）+缩进；
+     tl2249 原钉 560 的字重档随本件退役，对比度颜色分层不动。 */
+  font-weight: 600;
 }
 .project-tree__pgroup-main--menu-open {
   background: color-mix(in srgb, var(--accent) 6%, var(--sidebar-hover));

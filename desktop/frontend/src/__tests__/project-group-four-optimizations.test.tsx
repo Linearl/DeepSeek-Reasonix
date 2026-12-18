@@ -134,7 +134,11 @@ ok(/:root\[data-theme-style\]\s*\{[^}]*--project-tree-project-font:\s*(?:calc\(1
 ok(/:root\[data-theme-style\] \.sidebar--workbench[^{]*\{[^}]*--project-tree-project-font:\s*(?:calc\(15px \* var\(--font-scale\)\)|15px)/.test(cssSource.replace(/\n/g, " ")) ||
   /--project-tree-project-font:\s*(?:calc\(15px \* var\(--font-scale\)\)|15px)/.test(cssSource),
   "the workbench skin keeps the token in step with its 15px project title");
-ok(cssSource.includes(".project-tree__pgroup-main") && /--project-tree-group-font/.test(cssSource.slice(cssSource.indexOf(".project-tree__pgroup-main"), cssSource.indexOf(".project-tree__pgroup-main") + 300)),
+// tl2345 随件修：原 indexOf(".project-tree__pgroup-main") 首次出现是 tl2249 在
+// group-main 规则里的注释提及（styles.css 会话分组头段），300 字符窗到不了真
+// 规则体 → 断言预存红。改行首锚定（选择器顶格 + `{`）取真规则块再验 token。
+const pgRuleAt = cssSource.indexOf("\n.project-tree__pgroup-main {");
+ok(pgRuleAt >= 0 && /--project-tree-group-font/.test(cssSource.slice(pgRuleAt, pgRuleAt + 300)),
   "the group row consumes the group font token");
 ok(treeSource.includes("project-tree__pgroup-main"), "the group row carries the pgroup font class");
 // 暗色主题正常：token 是纯字号声明（无颜色/背景依赖），暗色无需特判
