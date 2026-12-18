@@ -75,49 +75,57 @@ func (c *Controller) contextMaintenanceSnapshotMemoized() agent.ContextMaintenan
 	if c.executor == nil {
 		return agent.ContextMaintenanceSnapshot{}
 	}
-	key := c.contextSnapshotMemoKey()
-	if snap, ok := c.ctxSnapshotMemo.lookup(key); ok {
+	return c.ctxSnapshotMemo.get(c.contextSnapshotMemoKey, c.executor.ContextMaintenanceSnapshot)
+}
+
+func (m *contextSnapshotMemo) get(currentKey func() controllerSnapshotMemoKey, compute func() agent.ContextMaintenanceSnapshot) agent.ContextMaintenanceSnapshot {
+	key := currentKey()
+	if snap, ok := m.lookup(key); ok {
 		return snap
 	}
 	for {
-		c.ctxSnapshotMemo.mu.Lock()
-		if snap, ok := c.ctxSnapshotMemo.lookupLocked(key); ok {
-			c.ctxSnapshotMemo.mu.Unlock()
+		m.mu.Lock()
+		if snap, ok := m.lookupLocked(key); ok {
+			m.mu.Unlock()
 			return snap
 		}
-		if c.ctxSnapshotMemo.computing && c.ctxSnapshotMemo.inflightKey == key {
+		if m.computing && m.inflightKey == key {
 			// Someone is already computing THIS key: wait for the broadcast,
 			// then re-read (the owner stores the result before closing done).
-			done := c.ctxSnapshotMemo.done
-			c.ctxSnapshotMemo.mu.Unlock()
+			done := m.done
+			m.mu.Unlock()
 			<-done
+			key = currentKey()
 			continue
 		}
 		// Become the owner.
-		c.ctxSnapshotMemo.computing = true
-		c.ctxSnapshotMemo.inflightKey = key
-		c.ctxSnapshotMemo.done = make(chan struct{})
-		c.ctxSnapshotMemo.mu.Unlock()
+		m.computing = true
+		m.inflightKey = key
+		done := make(chan struct{})
+		m.done = done
+		m.mu.Unlock()
 
 		started := time.Now()
-		snap := c.executor.ContextMaintenanceSnapshot()
+		snap := compute()
 		took := time.Since(started)
 
 		// Re-read the key AFTER the compute: if the transcript moved under us
 		// the snapshot describes the older moment, so it must NOT enter the
 		// memo under the newer key (正确性优先：宁可下次重算，不可错键存真).
 		landed := false
-		nowKey := c.contextSnapshotMemoKey()
-		c.ctxSnapshotMemo.mu.Lock()
-		if nowKey == key {
-			c.ctxSnapshotMemo.armed = true
-			c.ctxSnapshotMemo.key = key
-			c.ctxSnapshotMemo.snap = snap
-			landed = true
+		nowKey := currentKey()
+		m.mu.Lock()
+		if m.done == done {
+			if nowKey == key {
+				m.armed = true
+				m.key = key
+				m.snap = snap
+				landed = true
+			}
+			m.computing = false
 		}
-		c.ctxSnapshotMemo.computing = false
-		close(c.ctxSnapshotMemo.done)
-		c.ctxSnapshotMemo.mu.Unlock()
+		close(done)
+		m.mu.Unlock()
 		// tl2255 观测口: one Debug line per real compute (miss), keyed and
 		// timed. Debug level on purpose — the healthy path hits the memo and
 		// must stay log-silent, while装机开 debug 即可读出每次真算的耗时
