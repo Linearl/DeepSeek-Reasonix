@@ -2,12 +2,12 @@
   "limits": {
     "banner": 192,
     "commented-code": 5,
-    "complexity": 2785,
+    "complexity": 2788,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22223,
-    "file-size": 183912,
-    "function-size": 19663,
+    "essay": 22278,
+    "file-size": 184022,
+    "function-size": 19671,
     "layering": 2,
     "marker": 0,
     "narrative": 187,
@@ -4771,6 +4771,9 @@
     "internal/collabinbox/stale_holder_test.go": {
       "essay": 1
     },
+    "internal/command/inspect.go": {
+      "essay": 1
+    },
     "internal/config/autopilot_composer_tl1796_test.go": {
       "essay": 10
     },
@@ -4815,6 +4818,9 @@
     "internal/config/decision_pattern_config_test.go": {
       "narrative": 1
     },
+    "internal/config/deepseek_chat_default_upgrade.go": {
+      "essay": 2
+    },
     "internal/config/desktop_preferences.go": {
       "essay": 238,
       "narrative": 1
@@ -4823,8 +4829,8 @@
       "test-file-size": 171
     },
     "internal/config/edit.go": {
-      "essay": 14,
-      "file-size": 3755,
+      "essay": 16,
+      "file-size": 3769,
       "narrative": 1
     },
     "internal/config/edit_test.go": {
@@ -4876,12 +4882,15 @@
       "essay": 9
     },
     "internal/config/load.go": {
-      "essay": 29,
-      "file-size": 1862,
+      "essay": 30,
+      "file-size": 1875,
       "function-size": 76
     },
     "internal/config/main_test.go": {
       "essay": 1
+    },
+    "internal/config/mcpjson.go": {
+      "essay": 2
     },
     "internal/config/mcpjson_test.go": {
       "essay": 1,
@@ -4899,6 +4908,9 @@
     "internal/config/model_ranges_compact_config_test.go": {
       "essay": 2
     },
+    "internal/config/model_runtime_settings.go": {
+      "essay": 2
+    },
     "internal/config/model_runtime_snapshot.go": {
       "essay": 2
     },
@@ -4910,6 +4922,9 @@
     },
     "internal/config/parallel_access.go": {
       "essay": 6
+    },
+    "internal/config/path_access.go": {
+      "essay": 1
     },
     "internal/config/plugin_entry.go": {
       "essay": 9
@@ -5731,11 +5746,17 @@
       "essay": 5,
       "narrative": 1
     },
+    "internal/filelock/lock_unix.go": {
+      "essay": 1
+    },
     "internal/fileutil/atomicwrite.go": {
-      "essay": 7
+      "essay": 9
     },
     "internal/fileutil/atomicwrite_test.go": {
       "essay": 2
+    },
+    "internal/fileutil/confinedread_unix.go": {
+      "essay": 3
     },
     "internal/fileutil/pathsanitize.go": {
       "essay": 25
@@ -5760,8 +5781,8 @@
     },
     "internal/historycatalog/catalog.go": {
       "complexity": 6,
-      "essay": 9,
-      "file-size": 71,
+      "essay": 11,
+      "file-size": 92,
       "function-size": 21
     },
     "internal/historycatalog/incremental.go": {
@@ -5838,7 +5859,7 @@
       "essay": 1
     },
     "internal/instruction/resolver.go": {
-      "essay": 1
+      "essay": 2
     },
     "internal/iostate/iostate.go": {
       "essay": 22
@@ -5851,8 +5872,8 @@
       "test-file-size": 327
     },
     "internal/jobs/jobs.go": {
-      "essay": 36,
-      "file-size": 1468,
+      "essay": 38,
+      "file-size": 1485,
       "narrative": 1,
       "struct-state": 12
     },
@@ -5987,6 +6008,9 @@
     "internal/pathidentity/path_test.go": {
       "essay": 1
     },
+    "internal/pendingcards/pendingcards.go": {
+      "essay": 1
+    },
     "internal/permission/bash_decompose.go": {
       "essay": 13
     },
@@ -6053,7 +6077,7 @@
       "essay": 8
     },
     "internal/plugin/transport_stdio.go": {
-      "essay": 8
+      "essay": 9
     },
     "internal/pluginpkg/claude_compat.go": {
       "essay": 3,
@@ -6236,7 +6260,7 @@
       "file-size": 211
     },
     "internal/reminder/reminder.go": {
-      "essay": 2
+      "essay": 3
     },
     "internal/remote/auth.go": {
       "essay": 1
@@ -6632,8 +6656,9 @@
       "essay": 1
     },
     "internal/session/migrate.go": {
-      "complexity": 7,
-      "function-size": 20
+      "complexity": 8,
+      "essay": 8,
+      "function-size": 28
     },
     "internal/session/persistence_binding.go": {
       "essay": 1
@@ -6717,7 +6742,7 @@
       "function-size": 2
     },
     "internal/sessioncatalog/reconcile.go": {
-      "essay": 10
+      "essay": 11
     },
     "internal/sessioncatalog/repair.go": {
       "essay": 7,
@@ -6752,8 +6777,11 @@
       "essay": 16
     },
     "internal/sessioncollab/sessioncollab.go": {
-      "essay": 28,
-      "file-size": 899
+      "essay": 31,
+      "file-size": 914
+    },
+    "internal/sessioninbox/disk.go": {
+      "essay": 8
     },
     "internal/sessioninbox/held_queued_test.go": {
       "essay": 2
@@ -6791,7 +6819,7 @@
       "essay": 64
     },
     "internal/sessioninbox/store.go": {
-      "essay": 23,
+      "essay": 25,
       "function-size": 13
     },
     "internal/sessioninbox/store_test.go": {
@@ -7178,10 +7206,13 @@
     "internal/topicregistry/topicregistry.go": {
       "essay": 16
     },
+    "internal/topicstate/store.go": {
+      "essay": 3
+    },
     "internal/turnevent/ledger.go": {
-      "complexity": 4,
-      "essay": 7,
-      "file-size": 519,
+      "complexity": 6,
+      "essay": 11,
+      "file-size": 542,
       "struct-state": 5
     },
     "internal/turnevent/ledger_compact.go": {
@@ -7272,8 +7303,8 @@
       "essay": 1
     },
     "internal/workspacelease/lease.go": {
-      "essay": 3,
-      "file-size": 14
+      "essay": 4,
+      "file-size": 21
     },
     "internal/zcodebridge/mock_test.go": {
       "essay": 3
