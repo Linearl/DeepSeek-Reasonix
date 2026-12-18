@@ -29,6 +29,9 @@ globalThis.CustomEvent = dom.window.CustomEvent;
 globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
 globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window);
 Object.defineProperty(globalThis, "navigator", { configurable: true, value: dom.window.navigator });
+// 断言用简中 label 匹配（cost-reset 同款）：detectLocale 读 navigator.language；
+// zh 字典动态 preload，挂载后 flush 一次再断言。
+Object.defineProperty(dom.window.navigator, "language", { configurable: true, value: "zh-CN" });
 Object.defineProperty(window, "matchMedia", {
   configurable: true,
   value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
@@ -83,6 +86,11 @@ await act(async () => {
   // zh 字典动态 preload 落定后再断言（label 用中文匹配）。
   await sleep(50);
 });
+// 字典 preload 完成后 provider 会 bump dictionaryVersion 重渲染；固定 sleep
+// 在慢机上可能不足，轮询到首个中文 label 出现（上限 2s）再进入结构断言。
+for (let i = 0; i < 40 && document.querySelector(".context-panel__mini-stat-label")?.textContent !== "平均命中"; i++) {
+  await act(async () => { await sleep(50); });
+}
 
 const section = document.querySelector<HTMLElement>(".context-panel__session-section");
 ok(section !== null, "the session metrics card renders");

@@ -34153,12 +34153,73 @@ button.statusbar__mcp:focus-visible {
   padding: 0;
 }
 
+/* tl2344: 概览会话指标两两配对自适应——rows 由固定两列 grid 改纵向 flex，
+   前四项两两装进 summary-pair：flex-wrap 整项换行，同一对容不下才拆行
+   （内容与容器宽度共同决定 2+2+1 基准与退让形态，不再固定单/双列）。 */
 .context-panel__summary-rows {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 12px;
-  row-gap: 0;
+  display: flex;
+  flex-direction: column;
   margin-top: 0;
+}
+
+.context-panel__summary-pair {
+  display: flex;
+  flex-wrap: wrap;
+  /* 中缝 20px 接续旧左右项 padding 造缝的分工：换行后单列项无中缝、
+     无多余缩进（gap 只作用于同一行相邻项之间）。 */
+  column-gap: 20px;
+  /* 同行时缝内伪元素（竖线/补线）可见；换行后落在本 pair 盒外被裁——
+     换行态无悬空竖线。费用弹层/右键菜单均 portal 到 body，不受此裁切。 */
+  overflow: hidden;
+}
+
+.context-panel__summary-pair > .context-panel__mini-stat {
+  /* 同行两项等分剩余空间（沿用旧两等列视觉）；换行判定宽度=整项完整读数
+     宽：大额费用/长读数不压缩不省略，超过整行宽才退为数值内部断行
+     （strong 的 overflow-wrap:anywhere 兜底，与旧版极窄行为一致）。 */
+  flex: 1 1 0;
+  min-width: min(max-content, 100%);
+}
+
+.context-panel__summary-pair > .context-panel__mini-stat:first-child {
+  position: relative;
+}
+
+.context-panel__summary-pair > .context-panel__mini-stat:last-child {
+  position: relative;
+  border-left: 0;
+}
+
+/* 中缝竖线：定位在缝中央；换行后该项独占整行，伪元素越出 pair 盒被
+   overflow 裁掉（替代旧 nth-child even 的 border-left）。 */
+.context-panel__summary-pair > .context-panel__mini-stat:last-child::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -10px;
+  width: 1px;
+  background: var(--border-soft);
+}
+
+/* 顶横线跨缝补全：第一项伪元素从右缘延伸 20px 接上第二项 border-top；
+   换行后越出 pair 盒被裁（该行无中缝，无需补线）。 */
+.context-panel__summary-pair > .context-panel__mini-stat:first-child::after {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 100%;
+  width: 20px;
+  height: 1px;
+  background: var(--border-soft);
+}
+
+/* rows 直接子（累计 tokens/分组/恢复通栏行）保持对称：不吃任何奇偶缩进
+   与竖线（防奇偶缩进规则复活时污染通栏行，断言钉在 narrow-css）。 */
+.context-panel__summary-rows > .context-panel__mini-stat {
+  padding-right: 0;
+  padding-left: 0;
+  border-left: 0;
 }
 
 .context-panel__mini-stat {
@@ -34174,15 +34235,6 @@ button.statusbar__mcp:focus-visible {
   color: var(--fg-dim);
   font-size: var(--text-sm);
   line-height: 1.2;
-}
-
-.context-panel__mini-stat:nth-child(odd) {
-  padding-right: 10px;
-}
-
-.context-panel__mini-stat:nth-child(even) {
-  padding-left: 10px;
-  border-left: 1px solid var(--border-soft);
 }
 
 .context-panel__mini-stat-head {
@@ -34246,8 +34298,8 @@ button.statusbar__mcp:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+/* tl2344: rows 已是纵向 flex，通栏由文档流自然承担（旧 grid-column 退役）。 */
 .context-panel__mini-stat--wide {
-  grid-column: 1 / -1;
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
@@ -34286,7 +34338,8 @@ button.statusbar__mcp:focus-visible {
 }
 
 /* tl1557: 会话费用项交互态（SessionCostStat）——hover 选中效果。零布局漂移：
-   不动 padding/border（nth-child 分栏布局保持原样），只叠背景+圆角+过渡。 */
+   不动 padding/border（tl2344 起 pair 分栏缝距/竖线由 pair 与伪元素承担），
+   只叠背景+圆角+过渡。 */
 .context-panel__mini-stat--interactive {
   border-radius: 8px;
   transition: background-color 120ms ease;
@@ -34982,32 +35035,19 @@ button.statusbar__mcp:focus-visible {
   }
 }
 
-/* tl1129: 246px 窄态 rail（内容区 ~222px）下会话指标、来源明细和图例网格
-   单列展开，避免「费用不可估算」「196分5秒」与明细数字被 2/3 列挤裁。
-   来源摘要由 tl2343 的 flex 规则自适应空间，不受此容器查询控制。此断点
-   仅约束下方列出的网格；超过 319px 由各网格的常规规则决定布局。
+/* tl1129: 246px 窄态 rail（内容区 ~222px）下来源明细和图例网格单列展开，
+   避免明细数字被多列挤裁。会话指标自 tl2344 起由 summary-pair 的
+   flex-wrap 整项换行自适应接管（同一对容不下才拆行，内容参与决策），
+   不再走本容器查询的强制单列；来源摘要由 tl2343 的 flex 规则自适应空间，
+   同样不受此容器查询控制。此断点仅约束下方列出的网格；超过 319px 由各
+   网格的常规规则决定布局。
    tl2302③：本块移到基础段与媒体查询段之后——容器查询不增特异性，原位置
-   （基础段之前）被后文同特异性的 repeat(2) 常规规则（summary-rows /
-   mini-stat 奇偶 / source-metrics / source-legend / 明细
-   .source-details .source-metrics）按来源顺序整体覆盖，窄栏单列自引入起即
-   失效（评审 20261217 核实成立）。调序=恢复既有单列设计，代价仅窄栏纵向
-   滚动变长；明细选择器同步补齐同特异性对位（.source-details 前缀），恢复
-   后仍按本块在后压出单列。 */
+   （基础段之前）被后文同特异性的 repeat(2/3) 常规规则（source-metrics /
+   source-legend / 明细 .source-details .source-metrics）按来源顺序整体
+   覆盖，窄栏单列自引入起即失效（评审 20261217 核实成立）。调序=恢复既有
+   单列设计，代价仅窄栏纵向滚动变长；明细选择器同步补齐同特异性对位
+   （.source-details 前缀），恢复后仍按本块在后压出单列。 */
 @container context-panel-body (max-width: 319px) {
-  .context-panel__summary-rows {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  /* 单列后奇偶项的左右 padding / 分隔竖线不再有意义，恢复对称行。 */
-  .context-panel__mini-stat:nth-child(odd) {
-    padding-right: 0;
-  }
-
-  .context-panel__mini-stat:nth-child(even) {
-    padding-left: 0;
-    border-left: 0;
-  }
-
   .context-panel__source-metrics {
     grid-template-columns: minmax(0, 1fr);
   }
