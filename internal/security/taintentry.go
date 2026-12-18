@@ -293,4 +293,12 @@ var TaintEntryFuncs = map[string]string{
 	"internal/turnevent/ledger.go:legacyTranscriptExists":                                                 "tl2296 波4（go/path-injection 长尾域 83 条）：(sessionPath) DotDot barrier，保守出口",
 	"internal/turnevent/ledger.go:ensureWriterLocked":                                                     "tl2296 波4（go/path-injection 长尾域 83 条）：(l.path) DotDot barrier，保守出口",
 	"internal/turnevent/ledger.go:readAndRepairLocked":                                                    "tl2296 波4（go/path-injection 长尾域 83 条）：(l.path, l.damaged) DotDot barrier，保守出口",
+	"internal/config/deepseek_chat_default_upgrade.go:upgradeDeepSeekChatDefaultFileLocked":               "tl2296 波4（go/path-injection 长尾域 83 条）：(resolved) DotDot barrier，保守出口",
+	"internal/config/deepseek_protocol_migration.go:editLegacyDeepSeekProtocolFileLocked":                 "tl2296 波4（go/path-injection 长尾域 83 条）：(resolved) DotDot barrier，保守出口",
+	"internal/config/edit.go:newConfigSourceEdit":                                                         "tl2296 波4（go/path-injection 长尾域 83 条）：(resolved) DotDot barrier，保守出口",
+	"internal/config/edit.go:planLegacyMCPDisable":                                                        "tl2296 波4（go/path-injection 长尾域 83 条）：(resolved) DotDot barrier，保守出口",
+	"internal/config/load.go:mergeRuntimeTOMLFileSnapshot":                                                "tl2296 波4（go/path-injection 长尾域 83 条）：(path) DotDot barrier，保守出口",
+	"internal/config/load.go:migrateRetiredConfigKeysFile":                                                "tl2296 波4（go/path-injection 长尾域 83 条）：(resolved) DotDot barrier，保守出口",
+	"internal/config/mcpjson.go:writeMCPJSON":                                                             "tl2296 波4（go/path-injection 长尾域 83 条）：(dir) DotDot barrier，保守出口",
+	"internal/config/model_runtime_settings.go:Apply":                                                     "tl2296 波4（go/path-injection 长尾域 83 条）：(root) DotDot barrier，保守出口",
 }

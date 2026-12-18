@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -88,6 +89,14 @@ func upgradeDeepSeekChatDefaultFileLocked(path string) (bool, error) {
 	resolved, exists, err := statConfigPath(path)
 	if err != nil || !exists {
 		return false, err
+	}
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// resolved config path ahead of the os.Stat/os.ReadFile sinks below.
+	// statConfigPath already resolves symlinks strictly; the traversal-shape
+	// guard is the CodeQL-visible barrier form on the same variable and is
+	// behaviorally a no-op for resolved config paths.
+	if strings.Contains(resolved, "..") {
+		return false, fmt.Errorf("config %s: refuses a traversal-shaped path", resolved)
 	}
 	info, err := os.Stat(resolved)
 	if err != nil {

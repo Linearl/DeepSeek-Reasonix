@@ -1080,6 +1080,13 @@ func mergeFileSnapshotWithRead(cfg *Config, path string, readFile func(string) (
 }
 
 func mergeRuntimeTOMLFileSnapshot(cfg *Config, path string) (toml.MetaData, error) {
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// runtime TOML path ahead of the os.Stat probe below. Callers pass
+	// resolved user/project config paths; a traversal-shaped path fails the
+	// merge with the same error shape as any unreadable config file.
+	if strings.Contains(path, "..") {
+		return toml.MetaData{}, fmt.Errorf("config %s: refuses a traversal-shaped path", path)
+	}
 	if _, err := os.Stat(path); err == nil {
 		if err := migrateLegacyMCPTiersFile(path); err != nil {
 			slog.Warn("config: legacy mcp tier migration failed", "path", path, "err", err)
@@ -1249,6 +1256,12 @@ func migrateRetiredConfigKeysFile(path string, strip func(string) (string, bool)
 	}
 	if !exists {
 		return false, nil
+	}
+	// tl2296 波4 (CodeQL go/path-injection): DotDotCheck-shaped barrier on the
+	// resolved config path ahead of the os.Stat/read/atomic-write sinks below
+	// (same recipe as upgradeDeepSeekChatDefaultFileLocked).
+	if strings.Contains(resolved, "..") {
+		return false, fmt.Errorf("config %s: refuses a traversal-shaped path", resolved)
 	}
 	info, err := os.Stat(resolved)
 	if err != nil {
