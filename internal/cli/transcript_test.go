@@ -11,7 +11,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"reasonix/internal/provider"
+	"reasonix/internal/contracts"
 )
 
 func TestAssistantMarkdownHasIdentityAndIndentedBody(t *testing.T) {
@@ -45,10 +45,10 @@ func TestReplaySectionsKeepAssistantIdentity(t *testing.T) {
 	activeColorProfile = colorprofile.NoTTY
 	configureCLITheme("dark")
 
-	sections := replaySectionsForWithRenderers([]provider.Message{
-		{Role: provider.RoleUser, Origin: provider.MessageOriginHost, Content: "<pinned_context_revision>private pinned body</pinned_context_revision>"},
-		{Role: provider.RoleUser, Content: "Which version?"},
-		{Role: provider.RoleAssistant, Content: "Version 1.2.3"},
+	sections := replaySectionsForWithRenderers([]contracts.Message{
+		{Role: contracts.RoleUser, Origin: contracts.MessageOriginHost, Content: "<pinned_context_revision>private pinned body</pinned_context_revision>"},
+		{Role: contracts.RoleUser, Content: "Which version?"},
+		{Role: contracts.RoleAssistant, Content: "Version 1.2.3"},
 	}, 48, renderAssistantMarkdown, reasoningBlock)
 	if len(sections) != 2 {
 		t.Fatalf("replay sections = %d, want user and assistant", len(sections))
@@ -66,13 +66,13 @@ func TestReplaySectionsRestoreInterruptedLocalOutput(t *testing.T) {
 	activeColorProfile = colorprofile.NoTTY
 	configureCLITheme("dark")
 
-	sections := replaySectionsForWithRenderers([]provider.Message{
-		{Role: provider.RoleUser, Content: "change config"},
+	sections := replaySectionsForWithRenderers([]contracts.Message{
+		{Role: contracts.RoleUser, Content: "change config"},
 		{
-			Role: provider.RoleTool, ToolCallID: provider.LocalOnlyToolID, Name: provider.LocalOnlyToolName,
+			Role: contracts.RoleTool, ToolCallID: contracts.LocalOnlyToolID, Name: contracts.LocalOnlyToolName,
 			LocalOnly: true, Content: "partial answer", ReasoningContent: "checking config",
-			ToolCalls:       []provider.ToolCall{{ID: "p1", Name: "write_file"}},
-			InterruptedTurn: &provider.InterruptedTurnRecovery{Pending: true},
+			ToolCalls:       []contracts.ToolCall{{ID: "p1", Name: "write_file"}},
+			InterruptedTurn: &contracts.InterruptedTurnRecovery{Pending: true},
 		},
 	}, 64, renderAssistantMarkdown, reasoningBlock)
 	plain := ansi.Strip(strings.Join(sections, ""))
@@ -84,9 +84,9 @@ func TestReplaySectionsRestoreInterruptedLocalOutput(t *testing.T) {
 }
 
 func TestReplaySectionsRestoreFinalReadinessRecoveryHint(t *testing.T) {
-	sections := replaySectionsForWithRenderers([]provider.Message{{
-		Role: provider.RoleTool, ToolCallID: provider.LocalOnlyToolID, Name: provider.LocalOnlyToolName, LocalOnly: true,
-		FinalReadinessRecovery: &provider.FinalReadinessRecovery{Pending: true, Missing: []string{"verification"}},
+	sections := replaySectionsForWithRenderers([]contracts.Message{{
+		Role: contracts.RoleTool, ToolCallID: contracts.LocalOnlyToolID, Name: contracts.LocalOnlyToolName, LocalOnly: true,
+		FinalReadinessRecovery: &contracts.FinalReadinessRecovery{Pending: true, Missing: []string{"verification"}},
 	}}, 64, renderAssistantMarkdown, reasoningBlock)
 	plain := ansi.Strip(strings.Join(sections, ""))
 	if !strings.Contains(plain, "/continue-checks") {
@@ -221,8 +221,8 @@ func TestSelectedTextRestoresMathFromReplayBundle(t *testing.T) {
 	m.viewport.SetWidth(contentWidth)
 	source := transcriptSource{
 		kind: transcriptSourceReplayBundle,
-		history: []provider.Message{
-			{Role: provider.RoleAssistant, Content: `before $\alpha$ after`},
+		history: []contracts.Message{
+			{Role: contracts.RoleAssistant, Content: `before $\alpha$ after`},
 			{LocalOnly: true, Content: `local $\beta$ recovery`},
 		},
 	}
@@ -408,19 +408,19 @@ func TestCopyToClipboard(t *testing.T) {
 
 func TestReplaySearchMissingSourcesIsExplicitAndKeepsSummary(t *testing.T) {
 	render := func(s string, _ int) string { return s }
-	for _, msg := range []provider.Message{
-		{Role: provider.RoleAssistant, ServerSearch: []provider.ServerSearchCall{{ID: "s", SourcesStatus: provider.SourcesNotProvided}}},
-		{Role: provider.RoleTool, Name: "web_search", Content: `{"sources_status":"not_provided","summary":"retained search summary"}`},
+	for _, msg := range []contracts.Message{
+		{Role: contracts.RoleAssistant, ServerSearch: []contracts.ServerSearchCall{{ID: "s", SourcesStatus: contracts.SourcesNotProvided}}},
+		{Role: contracts.RoleTool, Name: "web_search", Content: `{"sources_status":"not_provided","summary":"retained search summary"}`},
 	} {
-		got := strings.Join(replaySectionsForWithRenderers([]provider.Message{msg}, 80, render, reasoningBlock), "")
+		got := strings.Join(replaySectionsForWithRenderers([]contracts.Message{msg}, 80, render, reasoningBlock), "")
 		if !strings.Contains(got, i18n.M.SearchSourcesNotProvided) {
 			t.Fatal("missing source notice")
 		}
-		if msg.Role == provider.RoleTool && !strings.Contains(got, "retained search summary") {
+		if msg.Role == contracts.RoleTool && !strings.Contains(got, "retained search summary") {
 			t.Fatal("summary lost")
 		}
 	}
-	old := provider.Message{Role: provider.RoleAssistant, ServerSearch: []provider.ServerSearchCall{{ID: "s", Raw: json.RawMessage(`[]`)}}}
+	old := contracts.Message{Role: contracts.RoleAssistant, ServerSearch: []contracts.ServerSearchCall{{ID: "s", Raw: json.RawMessage(`[]`)}}}
 	if got := searchHistorySections(old, 80, render); len(got) != 0 {
 		t.Fatal("inferred unrecorded old status")
 	}

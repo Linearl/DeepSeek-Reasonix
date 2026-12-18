@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"reasonix/internal/fileutil"
+	"reasonix/internal/contracts"
 )
 
 // readServeTokenFile loads the auth=token pre-shared token from a file so the
@@ -51,11 +51,11 @@ func readServeTokenFile(path string) (string, error) {
 // supervisor that started serve with --addr 127.0.0.1:0 can discover the real
 // port. Written atomically with owner-only permissions.
 func writeServeAddrFile(path, addr string) error {
-	return fileutil.AtomicWriteFile(path, []byte(addr+"\n"), 0o600)
+	return contracts.AtomicWriteFile(path, []byte(addr+"\n"), 0o600)
 }
 
 // writeServePidFile records the server's pid for supervisors that cannot
 // capture the shell's $! (or want a belt-and-braces check).
 func writeServePidFile(path string) error {
-	return fileutil.AtomicWriteFile(path, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600)
+	return contracts.AtomicWriteFile(path, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600)
 }

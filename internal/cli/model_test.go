@@ -9,7 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"reasonix/internal/config"
-	"reasonix/internal/provider"
+	"reasonix/internal/contracts"
 )
 
 // TestModelRefsFromConfig verifies the /model picker enumerates configured
@@ -150,7 +150,7 @@ func TestPersistModelAcceptsPluginRef(t *testing.T) {
 // duplicates collapse, and a nil catalog leaves the base list untouched.
 func TestMergeExtensionModelRefs(t *testing.T) {
 	base := []string{"deepseek/deepseek-v4", "mimo/mimo-v2"}
-	catalog := []provider.Descriptor{
+	catalog := []contracts.Descriptor{
 		{Ref: "plugin/demo/fake/x"},
 		{Ref: "plugin/demo/fake/y"},
 		{Ref: "deepseek/deepseek-v4"},  // claim-replaced duplicate must not repeat

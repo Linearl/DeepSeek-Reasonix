@@ -1,11 +1,16 @@
 package contracts
 
 import (
+	"os"
 	"testing"
 	"time"
 
+	"reasonix/internal/fileutil"
 	"reasonix/internal/netclient"
+	"reasonix/internal/provider"
+	"reasonix/internal/shellrun"
 	"reasonix/internal/store"
+	"reasonix/internal/tool"
 )
 
 // 契约等值守护（tl2289）：门面委托与实现包直调必须等值。实现包改签名或
@@ -42,6 +47,41 @@ func TestNetFactoryDelegates(t *testing.T) {
 	}
 	if _, ok := dialer.(netclient.StreamDialer); !ok {
 		t.Fatal("Net.NewStreamDialer result no longer satisfies netclient.StreamDialer (alias drift)")
+	}
+}
+
+func TestProviderFacadeDelegates(t *testing.T) {
+	hits := []provider.ServerSearchHit{{Title: "title", URL: "https://example.test"}}
+	if got, want := FormatServerSearchFootnotes(hits), provider.FormatServerSearchFootnotes(hits); got != want {
+		t.Fatalf("FormatServerSearchFootnotes = %q, want %q", got, want)
+	}
+	output := `{"sources":[{"title":"title","url":"https://example.test"}]}`
+	if got, want := ParseServerSearchOutput(output), provider.ParseServerSearchOutput(output); len(got) != len(want) || got[0] != want[0] {
+		t.Fatalf("ParseServerSearchOutput = %#v, want %#v", got, want)
+	}
+	raw := []byte(`{"state":"failed"}`)
+	gotRecord, gotOK := DecodeProtocolRecovery(raw)
+	wantRecord, wantOK := provider.DecodeProtocolRecovery(raw)
+	if gotOK != wantOK || gotRecord != wantRecord {
+		t.Fatalf("DecodeProtocolRecovery = %#v, %v; want %#v, %v", gotRecord, gotOK, wantRecord, wantOK)
+	}
+}
+
+func TestFilesystemFacadeDelegates(t *testing.T) {
+	path := t.TempDir() + string(os.PathSeparator) + "facade.txt"
+	data := []byte("facade")
+	if err := AtomicWriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := fileutil.AtomicWriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := AtomicCreateFile(path+".created", data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	execution := &tool.ShellExecution{Shell: "bash", ShellVersion: "5.2"}
+	if got, want := DisplayShellName(execution), shellrun.DisplayName(execution); got != want {
+		t.Fatalf("DisplayShellName = %q, want %q", got, want)
 	}
 }
 

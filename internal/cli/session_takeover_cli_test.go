@@ -16,11 +16,11 @@ import (
 	"time"
 
 	"reasonix/internal/agent"
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
 	"reasonix/internal/eventwire"
 	"reasonix/internal/jobs"
-	"reasonix/internal/provider"
 )
 
 type takeoverRecordSink struct {
@@ -156,7 +156,7 @@ func TestCLITakeoverManagerReclaimReturnsLeaseAndSignalsExit(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "active.jsonl")
 	session := agent.NewSession("system")
-	session.Add(provider.Message{Role: provider.RoleUser, Content: "hello"})
+	session.Add(contracts.Message{Role: contracts.RoleUser, Content: "hello"})
 	if err := session.Save(path); err != nil {
 		t.Fatal(err)
 	}

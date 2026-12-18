@@ -8,16 +8,16 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/internal/contracts"
 	"reasonix/internal/event"
-	"reasonix/internal/provider"
 )
 
 func usageEvent(source string, prompt, completion int) event.Event {
 	return event.Event{
 		Kind:        event.Usage,
 		UsageSource: source,
-		Usage:       &provider.Usage{PromptTokens: prompt, CompletionTokens: completion, CacheMissTokens: prompt},
-		Pricing:     &provider.Pricing{Input: 1, Output: 2, CacheHit: 0.1, Currency: "$"},
+		Usage:       &contracts.Usage{PromptTokens: prompt, CompletionTokens: completion, CacheMissTokens: prompt},
+		Pricing:     &contracts.Pricing{Input: 1, Output: 2, CacheHit: 0.1, Currency: "$"},
 	}
 }
 

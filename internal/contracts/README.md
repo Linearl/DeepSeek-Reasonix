@@ -1,6 +1,6 @@
 # internal/contracts 契约面接口归属规范
 
-> 立件：tl2289（契约面改造批1，2026-12-18）。红线门禁 enforce=tl2288（另立件，候批）。
+> 立件：tl2289（契约面改造批1，2026-12-18）；tl2290（契约面改造批2，2026-12-18）。红线门禁 enforce=tl2288（另立件，候批）。
 
 ## 1. 定位
 
@@ -29,7 +29,8 @@ frontend  →  internal/contracts  →  基建实现包（store / netclient / pr
 | 批1 | store（会话文件布局协议） | 本件收编（`sessionlayout.go`） |
 | 批1 | netclient（代理网络工厂） | 本件收编（`net.go`） |
 | 批1 | proc（进程原语） | 直连边=0（tl2283/2284 拆包成果），批1 仅登记不建接口 |
-| 批2/3 | provider / mcplaunch / fileutil / shellrun 等 | tl2289 non-goals，验收后另件滚动 |
+| 批2 | provider（含 openai）、fileutil（含 encoding）、shellrun | tl2290 收编；CLI 直连清零 |
+| 批2 | mcplaunch | tl2290 核实 CLI 生产与测试直连边=0，无需预造门面 |
 
 ## 3. proc 现状登记（批1 核实结论）
 
@@ -37,7 +38,7 @@ frontend  →  internal/contracts  →  基建实现包（store / netclient / pr
 
 ## 4. 包组织与命名
 
-- **一能力域一文件**：`net.go`（网络工厂）、`sessionlayout.go`（会话布局）、未来 `process.go`（进程原语）。文件内含该域的接口 + 类型别名 + 默认实现 + 注入缝 var。
+- **一能力域一文件**：`net.go`（网络工厂接口）、`sessionlayout.go`（会话布局接口）、`provider.go`（provider/openai 类型别名与函数转发）、`filesystem.go`（fileutil/encoding/shellrun 函数转发）、未来 `process.go`（进程原语）。按消费面选择接口、别名转发或薄委托，不为无替换需求的包预造接口。
 - **接口名 = 能力域名词**：`NetFactory`、`SessionLayout`。接口方法名与实现包导出名保持一致，调用侧改动最小、审阅可对照。
 - **接口方法集 = 已登记消费面**：只收前端实际消费的符号；前端要消费新符号，先扩接口再改调用（随件在 PR 描述列明增量）。
 - **类型别名转发**：`type ProxySpec = netclient.ProxySpec`——零拷贝、零漂移，真相源仍在实现包。

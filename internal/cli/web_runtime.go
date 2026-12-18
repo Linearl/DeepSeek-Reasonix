@@ -19,7 +19,6 @@ import (
 	"reasonix/internal/baseproc/pidalive"
 	"reasonix/internal/config"
 	"reasonix/internal/contracts"
-	"reasonix/internal/fileutil"
 )
 
 func serveConfigWithCommandDefaults(command string, authExplicit bool, cfg config.ServeConfig) config.ServeConfig {
@@ -183,7 +182,7 @@ func (r *webInstanceRegistry) register(addr string, pid int) (*webInstanceRegist
 		if err != nil {
 			return nil, err
 		}
-		if err := fileutil.AtomicCreateFile(path, data, 0o600); err != nil {
+		if err := contracts.AtomicCreateFile(path, data, 0o600); err != nil {
 			if errors.Is(err, os.ErrExist) {
 				continue
 			}
@@ -286,7 +285,7 @@ func (r *webInstanceRegistration) heartbeat() {
 		case <-ticker.C:
 			r.record.HeartbeatAt = r.registry.now().UnixMilli()
 			if data, err := json.Marshal(r.record); err == nil {
-				_ = fileutil.AtomicWriteFile(r.path, data, 0o600)
+				_ = contracts.AtomicWriteFile(r.path, data, 0o600)
 			}
 		case <-r.stop:
 			return

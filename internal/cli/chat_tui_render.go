@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"github.com/charmbracelet/x/ansi"
 	"reasonix/internal/agent"
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
 	"reasonix/internal/i18n"
-	"reasonix/internal/provider"
 	"regexp"
 	"strconv"
 	"strings"
@@ -622,7 +622,7 @@ func (m chatTUI) computeStatusLineCount(width int) int {
 // and tool cards replay from provider-excluded LocalOnly records so restart
 // matches the live view.
 func replaySectionsForWithRenderers(
-	history []provider.Message,
+	history []contracts.Message,
 	width int,
 	renderAssistant func(string, int) string,
 	renderReasoning func(string, int, int) string,
@@ -630,7 +630,7 @@ func replaySectionsForWithRenderers(
 	var out []string
 	for _, m := range cliHistoryWithoutPinnedContextRevisions(history) {
 		if m.LocalOnly {
-			if recovery, ok := provider.DecodeProtocolRecovery(m.ProtocolRecovery); ok && recovery.State == "pending" {
+			if recovery, ok := contracts.DecodeProtocolRecovery(m.ProtocolRecovery); ok && recovery.State == "pending" {
 				out = append(out, fmt.Sprintf("  · %s: /recover-context %s\n\n", i18n.M.ProtocolRecoveryLabel, recovery.ID))
 			}
 			if m.FinalReadinessRecovery != nil && m.FinalReadinessRecovery.Pending {
@@ -653,7 +653,7 @@ func replaySectionsForWithRenderers(
 		}
 		out = append(out, searchHistorySections(m, width, renderAssistant)...)
 		switch m.Role {
-		case provider.RoleUser:
+		case contracts.RoleUser:
 			// Steer messages are surfaced as a notice line, not a user bubble.
 			if text, handled := agent.ReplaySteerText(m.Content); handled {
 				if text != "" {
@@ -663,7 +663,7 @@ func replaySectionsForWithRenderers(
 			}
 			content := control.StripComposePrefixes(m.Content)
 			out = append(out, renderUserBubble(content, width, false)+"\n\n")
-		case provider.RoleAssistant:
+		case contracts.RoleAssistant:
 			if reasoning := strings.TrimSpace(m.ReasoningContent); reasoning != "" {
 				out = append(out, dim("  ▎ "+i18n.M.ChatThinking)+"\n"+renderReasoning(reasoning, width, 0)+"\n\n")
 			}

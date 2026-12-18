@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	"reasonix/internal/agent"
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
-	"reasonix/internal/provider"
 )
 
 func TestWebSlashRequestsFrontendHandoff(t *testing.T) {
@@ -50,7 +50,7 @@ func TestWebSlashResumesMaterializedSession(t *testing.T) {
 	t.Cleanup(ctrl.Close)
 	path := ctrl.SessionPath()
 	sess := agent.NewSession("system")
-	sess.Add(provider.Message{Role: provider.RoleUser, Content: "hello"})
+	sess.Add(contracts.Message{Role: contracts.RoleUser, Content: "hello"})
 	if err := sess.Save(path); err != nil {
 		t.Fatal(err)
 	}

@@ -5,15 +5,15 @@ import (
 	"strings"
 
 	"reasonix/internal/agent"
-	"reasonix/internal/provider"
+	"reasonix/internal/contracts"
 )
 
-func cliHistoryWithoutPinnedContextRevisions(messages []provider.Message) []provider.Message {
+func cliHistoryWithoutPinnedContextRevisions(messages []contracts.Message) []contracts.Message {
 	for i, message := range messages {
 		if !agent.IsPinnedContextRevision(message) {
 			continue
 		}
-		visible := make([]provider.Message, 0, len(messages)-1)
+		visible := make([]contracts.Message, 0, len(messages)-1)
 		visible = append(visible, messages[:i]...)
 		for _, candidate := range messages[i+1:] {
 			if !agent.IsPinnedContextRevision(candidate) {
@@ -28,10 +28,10 @@ func cliHistoryWithoutPinnedContextRevisions(messages []provider.Message) []prov
 // copyAssistantParts returns the Content of assistant messages after the last
 // user message in msgs, skipping empty strings and model placeholders ("…", "...").
 // The result is chronological (oldest first).
-func copyAssistantParts(msgs []provider.Message) []string {
+func copyAssistantParts(msgs []contracts.Message) []string {
 	lastUserIdx := -1
 	for i, v := range slices.Backward(msgs) {
-		if v.Role == provider.RoleUser && !agent.IsPinnedContextRevision(v) {
+		if v.Role == contracts.RoleUser && !agent.IsPinnedContextRevision(v) {
 			lastUserIdx = i
 			break
 		}
@@ -42,7 +42,7 @@ func copyAssistantParts(msgs []provider.Message) []string {
 	}
 	var parts []string
 	for i := start; i < len(msgs); i++ {
-		if msgs[i].Role != provider.RoleAssistant {
+		if msgs[i].Role != contracts.RoleAssistant {
 			continue
 		}
 		c := strings.TrimSpace(msgs[i].Content)

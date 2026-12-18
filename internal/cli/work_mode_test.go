@@ -9,10 +9,10 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"reasonix/internal/boot"
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
 	"reasonix/internal/i18n"
-	"reasonix/internal/provider"
 )
 
 func resetPresetDeprecationForTest() {
@@ -155,7 +155,7 @@ func TestPresetCommandSwitchesFloorInPlace(t *testing.T) {
 	m := newChatTUI(oldCtrl, "", make(chan event.Event, 1), 100)
 	m.modelRef = "provider/model"
 	builds := 0
-	m.buildController = func(controllerBuildSpec, []provider.Message, string, control.SessionAPI) (*control.Controller, error) {
+	m.buildController = func(controllerBuildSpec, []contracts.Message, string, control.SessionAPI) (*control.Controller, error) {
 		builds++
 		return control.New(control.Options{Label: "new"}), nil
 	}
@@ -191,7 +191,7 @@ func TestPresetCommandRejectsInvalidValue(t *testing.T) {
 	m.ctrl = control.New(control.Options{Label: "model"})
 	m.modelRef = "provider/model"
 	builds := 0
-	m.buildController = func(controllerBuildSpec, []provider.Message, string, control.SessionAPI) (*control.Controller, error) {
+	m.buildController = func(controllerBuildSpec, []contracts.Message, string, control.SessionAPI) (*control.Controller, error) {
 		builds++
 		return control.New(control.Options{Label: "new"}), nil
 	}
@@ -218,7 +218,7 @@ func TestPresetCommandSwitchesWhenBusy(t *testing.T) {
 	m.modelRef = "provider/model"
 	m.pendingApproval = &event.Approval{ID: "approval", Tool: "bash"}
 	builds := 0
-	m.buildController = func(controllerBuildSpec, []provider.Message, string, control.SessionAPI) (*control.Controller, error) {
+	m.buildController = func(controllerBuildSpec, []contracts.Message, string, control.SessionAPI) (*control.Controller, error) {
 		builds++
 		return control.New(control.Options{Label: "new"}), nil
 	}
@@ -251,7 +251,7 @@ func TestPresetCommandSwitchesDuringRunningTurn(t *testing.T) {
 	m.ctrl = ctrl
 	m.modelRef = "provider/model"
 	builds := 0
-	m.buildController = func(controllerBuildSpec, []provider.Message, string, control.SessionAPI) (*control.Controller, error) {
+	m.buildController = func(controllerBuildSpec, []contracts.Message, string, control.SessionAPI) (*control.Controller, error) {
 		builds++
 		return control.New(control.Options{}), nil
 	}

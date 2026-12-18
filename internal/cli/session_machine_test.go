@@ -10,7 +10,7 @@ import (
 
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
-	"reasonix/internal/provider"
+	"reasonix/internal/contracts"
 )
 
 func TestSessionMachineListIsStableAndRedacted(t *testing.T) {
@@ -164,8 +164,8 @@ func saveMachineTestSession(t *testing.T, dir, id string, updatedAt time.Time) {
 	t.Helper()
 	path := filepath.Join(dir, id+".jsonl")
 	session := agent.NewSession("")
-	session.Add(provider.Message{Role: provider.RoleUser, Content: "private prompt"})
-	session.Add(provider.Message{Role: provider.RoleAssistant, Content: "private answer"})
+	session.Add(contracts.Message{Role: contracts.RoleUser, Content: "private prompt"})
+	session.Add(contracts.Message{Role: contracts.RoleAssistant, Content: "private answer"})
 	if err := session.Save(path); err != nil {
 		t.Fatalf("save session: %v", err)
 	}

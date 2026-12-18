@@ -6,8 +6,8 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
-	"reasonix/internal/provider"
 )
 
 func (m *chatTUI) showBranchTree() {
@@ -146,6 +146,6 @@ func (m *chatTUI) replayActiveBranch(title string) {
 	}
 	m.commitTranscriptSource(transcriptSource{
 		kind:    transcriptSourceReplayBundle,
-		history: append([]provider.Message(nil), m.ctrl.History()...),
+		history: append([]contracts.Message(nil), m.ctrl.History()...),
 	})
 }

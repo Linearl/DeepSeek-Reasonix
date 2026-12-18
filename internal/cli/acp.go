@@ -18,7 +18,6 @@ import (
 	"reasonix/internal/control"
 	"reasonix/internal/extension/providerext"
 	"reasonix/internal/i18n"
-	"reasonix/internal/provider"
 	"reasonix/internal/sandbox"
 )
 
@@ -452,8 +451,8 @@ func cloneStringPtr(p *string) *string {
 	return &cp
 }
 
-func newACPSubagentProviderResolver(cfg *config.Config, parent *config.ProviderEntry, proxySpec contracts.ProxySpec) func(string, string) (provider.Provider, *provider.Pricing, int, error) {
-	return func(modelRef, effort string) (provider.Provider, *provider.Pricing, int, error) {
+func newACPSubagentProviderResolver(cfg *config.Config, parent *config.ProviderEntry, proxySpec contracts.ProxySpec) func(string, string) (contracts.Provider, *contracts.Pricing, int, error) {
+	return func(modelRef, effort string) (contracts.Provider, *contracts.Pricing, int, error) {
 		modelRef = strings.TrimSpace(modelRef)
 		effort = strings.TrimSpace(effort)
 

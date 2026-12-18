@@ -19,7 +19,6 @@ import (
 	"reasonix/internal/config"
 	"reasonix/internal/contracts"
 	"reasonix/internal/filelock"
-	"reasonix/internal/fileutil"
 	"reasonix/internal/recovery"
 )
 
@@ -388,7 +387,7 @@ func loadMachineIdentityKey() ([]byte, error) {
 	if _, err := rand.Read(key); err != nil {
 		return nil, fmt.Errorf("machine identity: generate key: %w", err)
 	}
-	if err := fileutil.AtomicWriteFile(path, key, 0o600); err != nil {
+	if err := contracts.AtomicWriteFile(path, key, 0o600); err != nil {
 		return nil, fmt.Errorf("machine identity: persist key: %w", err)
 	}
 	return key, nil

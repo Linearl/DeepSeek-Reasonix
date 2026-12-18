@@ -21,9 +21,7 @@ import (
 import (
 	"reasonix/internal/config"
 	"reasonix/internal/contracts"
-	fileencoding "reasonix/internal/fileutil/encoding"
 	"reasonix/internal/i18n"
-	"reasonix/internal/provider/openai"
 )
 
 import (
@@ -91,12 +89,12 @@ func fetchModelListCompat(ctx context.Context, baseURL, apiKey string, proxy con
 	var lastErr error
 	var firstHardErr error
 	for _, u := range candidates {
-		models, err := openai.FetchModelsWithOptions(ctx, u, apiKey, openai.FetchModelsOptions{Proxy: proxy})
+		models, err := contracts.FetchModelsWithOptions(ctx, u, apiKey, contracts.FetchModelsOptions{Proxy: proxy})
 		if err == nil {
 			return models, nil
 		}
 		lastErr = err
-		if !openai.IsModelFetchEndpointMiss(err) && firstHardErr == nil {
+		if !contracts.IsModelFetchEndpointMiss(err) && firstHardErr == nil {
 			firstHardErr = err
 		}
 	}
@@ -689,7 +687,7 @@ func appendEnv(path string, lines []string) error {
 	}
 
 	var kept []string
-	if data, err := fileencoding.ReadFileUTF8(path); err == nil {
+	if data, err := contracts.ReadFileUTF8(path); err == nil {
 		for raw := range strings.SplitSeq(string(data), "\n") {
 			trimmed := strings.TrimSpace(raw)
 			check := strings.TrimPrefix(trimmed, "export ")

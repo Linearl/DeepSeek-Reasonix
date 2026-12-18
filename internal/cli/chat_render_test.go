@@ -7,8 +7,8 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	"github.com/charmbracelet/x/ansi"
 
+	"reasonix/internal/contracts"
 	"reasonix/internal/event"
-	"reasonix/internal/provider"
 )
 
 // newTestChatTUI builds a chatTUI with just the pieces the streaming/commit and
@@ -125,7 +125,7 @@ func TestTurnReceiptLeavesOneBlankRowAfterAssistantAnswer(t *testing.T) {
 	m := newTestChatTUI()
 	m.ingestEvent(event.Event{Kind: event.Text, Text: "Answer"})
 	m.ingestEvent(event.Event{Kind: event.Message})
-	m.ingestEvent(event.Event{Kind: event.Usage, Usage: &provider.Usage{
+	m.ingestEvent(event.Event{Kind: event.Usage, Usage: &contracts.Usage{
 		PromptTokens: 10, CompletionTokens: 2, TotalTokens: 12,
 	}})
 
@@ -145,7 +145,7 @@ func TestTurnReceiptCanBeHiddenWithoutDisablingUsageAccounting(t *testing.T) {
 	m.showTurnUsage = false
 	m.ingestEvent(event.Event{Kind: event.Text, Text: "Answer"})
 	m.ingestEvent(event.Event{Kind: event.Message})
-	m.ingestEvent(event.Event{Kind: event.Usage, Usage: &provider.Usage{
+	m.ingestEvent(event.Event{Kind: event.Usage, Usage: &contracts.Usage{
 		PromptTokens: 10, CompletionTokens: 2, TotalTokens: 12,
 	}})
 

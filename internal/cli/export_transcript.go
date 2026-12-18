@@ -11,7 +11,7 @@ import (
 
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
-	"reasonix/internal/provider"
+	"reasonix/internal/contracts"
 )
 
 // 任务 229 G6（transcript 解析单一信源）: `reasonix export-transcript` turns a
@@ -114,13 +114,13 @@ func resolveExportSessionPath(value string) (string, error) {
 // normalizeTranscriptRecords maps loader messages onto the wire shape.
 // Content prefers the stable provider-visible field and falls back to the
 // raw original so user edits never blank an exported line.
-func normalizeTranscriptRecords(msgs []provider.Message) []transcriptRecord {
+func normalizeTranscriptRecords(msgs []contracts.Message) []transcriptRecord {
 	records := make([]transcriptRecord, 0, len(msgs))
 	for _, m := range msgs {
 		role := string(m.Role)
 		timestamp := m.CreatedAt
 		switch m.Role {
-		case provider.RoleAssistant:
+		case contracts.RoleAssistant:
 			content := firstNonEmpty(m.Content, m.RawContent)
 			records = append(records, transcriptRecord{Seq: int64(len(records) + 1), Role: role, ID: m.ID, Origin: string(m.Origin), Content: content, Timestamp: timestamp})
 			for _, call := range m.ToolCalls {
@@ -130,18 +130,18 @@ func normalizeTranscriptRecords(msgs []provider.Message) []transcriptRecord {
 					ID:         m.ID,
 					ToolName:   call.Name,
 					ToolCallID: call.ID,
-					IsError:    call.Recovery != nil && call.Recovery.State == provider.ToolRunFailed,
+					IsError:    call.Recovery != nil && call.Recovery.State == contracts.ToolRunFailed,
 				})
 			}
 			continue
-		case provider.RoleTool:
+		case contracts.RoleTool:
 			records = append(records, transcriptRecord{
 				Seq:        int64(len(records) + 1),
 				Role:       role,
 				ID:         m.ID,
 				ToolName:   m.Name,
 				ToolCallID: m.ToolCallID,
-				IsError:    m.ToolRunState == provider.ToolRunFailed,
+				IsError:    m.ToolRunState == contracts.ToolRunFailed,
 				Content:    firstNonEmpty(m.Content, m.RawContent),
 				Timestamp:  timestamp,
 			})

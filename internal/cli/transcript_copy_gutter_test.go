@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
-	"reasonix/internal/provider"
+	"reasonix/internal/contracts"
 )
 
 func transcriptSelectionModel(source transcriptSource) chatTUI {
@@ -128,8 +128,8 @@ func TestSelectedTextStripsReplayReasoningConnector(t *testing.T) {
 
 	m := transcriptSelectionModel(transcriptSource{
 		kind: transcriptSourceReplayBundle,
-		history: []provider.Message{{
-			Role: provider.RoleAssistant, ReasoningContent: "first\nsecond",
+		history: []contracts.Message{{
+			Role: contracts.RoleAssistant, ReasoningContent: "first\nsecond",
 		}},
 	})
 	first := transcriptLineContaining(t, m.wrappedLines, "⎿  first")

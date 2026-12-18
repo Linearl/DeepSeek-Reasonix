@@ -9,7 +9,6 @@ import (
 
 	"reasonix/internal/agent"
 	"reasonix/internal/contracts"
-	"reasonix/internal/provider"
 )
 
 // exportTestSession builds a session covering every wire shape the 任务 229 G6
@@ -18,13 +17,13 @@ import (
 func exportTestSession(t *testing.T, path string) {
 	t.Helper()
 	s := agent.NewSession("sys")
-	s.Add(provider.Message{Role: provider.RoleUser, Content: "check the file"})
-	s.Add(provider.Message{Role: provider.RoleAssistant, Content: "reading", ToolCalls: []provider.ToolCall{
-		{ID: "call-1", Name: "read_file", Recovery: &provider.ToolCallRecord{State: provider.ToolRunFailed}},
+	s.Add(contracts.Message{Role: contracts.RoleUser, Content: "check the file"})
+	s.Add(contracts.Message{Role: contracts.RoleAssistant, Content: "reading", ToolCalls: []contracts.ToolCall{
+		{ID: "call-1", Name: "read_file", Recovery: &contracts.ToolCallRecord{State: contracts.ToolRunFailed}},
 		{ID: "call-2", Name: "grep"},
 	}})
-	s.Add(provider.Message{Role: provider.RoleTool, ToolCallID: "call-1", Name: "read_file", Content: "boom", ToolRunState: provider.ToolRunFailed})
-	s.Add(provider.Message{Role: provider.RoleAssistant, Content: "done"})
+	s.Add(contracts.Message{Role: contracts.RoleTool, ToolCallID: "call-1", Name: "read_file", Content: "boom", ToolRunState: contracts.ToolRunFailed})
+	s.Add(contracts.Message{Role: contracts.RoleAssistant, Content: "done"})
 	if err := s.Save(path); err != nil {
 		t.Fatal(err)
 	}

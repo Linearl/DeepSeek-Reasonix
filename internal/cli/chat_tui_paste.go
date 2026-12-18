@@ -17,9 +17,9 @@ import (
 	"github.com/atotto/clipboard"
 
 	"reasonix/internal/agent"
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
 	"reasonix/internal/i18n"
-	"reasonix/internal/provider"
 	"reasonix/internal/secrets"
 	"reasonix/internal/shellparse"
 )
@@ -98,14 +98,14 @@ var foldedPasteLabelRe = regexp.MustCompile(`\[Pasted text #(\d+) · (\d+) lines
 // reuse; labels that cannot be proven to belong to a prior expanded user
 // message are left unchanged rather than rewriting literal user text.
 func (m *chatTUI) recoverOrphanedPasteLabels(sent string) string {
-	var history []provider.Message
+	var history []contracts.Message
 	if m.ctrl != nil {
 		history = m.ctrl.History()
 	}
 	return recoverOrphanedPasteLabelsFromHistory(sent, m.pastedBlocks, history)
 }
 
-func recoverOrphanedPasteLabelsFromHistory(sent string, knownBlocks []pastedBlock, history []provider.Message) string {
+func recoverOrphanedPasteLabelsFromHistory(sent string, knownBlocks []pastedBlock, history []contracts.Message) string {
 	// Fast path: no label-like tokens at all.
 	if !strings.Contains(sent, "[Pasted text #") {
 		return sent
@@ -130,7 +130,7 @@ func recoverOrphanedPasteLabelsFromHistory(sent string, knownBlocks []pastedBloc
 		found := false
 		ambiguous := false
 		for _, v := range slices.Backward(history) {
-			if v.Role != provider.RoleUser || agent.IsPinnedContextRevision(v) {
+			if v.Role != contracts.RoleUser || agent.IsPinnedContextRevision(v) {
 				continue
 			}
 			for _, body := range expandedPasteBodies(v.Content, label) {
@@ -217,7 +217,7 @@ func foldedPasteLineCount(label string) (int, bool) {
 // next free ID plus the used set. Starting above the maximum keeps every newly
 // created label unambiguous after resume or restart (older sessions may
 // contain duplicate legacy IDs).
-func pasteIDStateForHistory(history []provider.Message) (int, map[int]struct{}) {
+func pasteIDStateForHistory(history []contracts.Message) (int, map[int]struct{}) {
 	next := 1
 	used := make(map[int]struct{})
 	for _, msg := range history {
@@ -264,7 +264,7 @@ func (m *chatTUI) takeNextPasteID() int {
 	}
 }
 
-func (m *chatTUI) syncPasteIDStateFromHistory(history []provider.Message) {
+func (m *chatTUI) syncPasteIDStateFromHistory(history []contracts.Message) {
 	next, used := pasteIDStateForHistory(history)
 	if m.usedPasteIDs == nil {
 		m.usedPasteIDs = make(map[int]struct{}, len(used))

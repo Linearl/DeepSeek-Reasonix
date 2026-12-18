@@ -12,9 +12,9 @@ import (
 
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
-	"reasonix/internal/provider"
 )
 
 // TestResumeDispatchOpensPicker proves bare "/resume" opens the interactive
@@ -108,14 +108,14 @@ func TestRunResumeKeepsCompletedIndexStableAcrossRecoveryGC(t *testing.T) {
 	dir := t.TempDir()
 	parentPath := filepath.Join(dir, "recovery-parent.jsonl")
 	disk := agent.NewSession("sys")
-	disk.Add(provider.Message{Role: provider.RoleUser, Content: "shared prompt"})
-	disk.Add(provider.Message{Role: provider.RoleAssistant, Content: "disk answer"})
+	disk.Add(contracts.Message{Role: contracts.RoleUser, Content: "shared prompt"})
+	disk.Add(contracts.Message{Role: contracts.RoleAssistant, Content: "disk answer"})
 	if err := disk.Save(parentPath); err != nil {
 		t.Fatalf("save parent: %v", err)
 	}
 	stale := agent.NewSession("sys")
-	stale.Add(provider.Message{Role: provider.RoleUser, Content: "shared prompt"})
-	stale.Add(provider.Message{Role: provider.RoleAssistant, Content: "recovered answer"})
+	stale.Add(contracts.Message{Role: contracts.RoleUser, Content: "shared prompt"})
+	stale.Add(contracts.Message{Role: contracts.RoleAssistant, Content: "recovered answer"})
 	recovery, err := stale.SaveRecoveryBranch(agent.RecoveryBranchOptions{OriginalPath: parentPath})
 	if err != nil {
 		t.Fatalf("save recovery branch: %v", err)
@@ -124,8 +124,8 @@ func TestRunResumeKeepsCompletedIndexStableAcrossRecoveryGC(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load recovery parent: %v", err)
 	}
-	covered.Replace(append([]provider.Message(nil), stale.Snapshot()...))
-	covered.Add(provider.Message{Role: provider.RoleUser, Content: "later parent turn"})
+	covered.Replace(append([]contracts.Message(nil), stale.Snapshot()...))
+	covered.Add(contracts.Message{Role: contracts.RoleUser, Content: "later parent turn"})
 	if err := covered.SaveRewrite(parentPath); err != nil {
 		t.Fatalf("cover recovery branch in parent: %v", err)
 	}
@@ -165,7 +165,7 @@ func TestRunResumeKeepsCompletedIndexStableAcrossRecoveryGC(t *testing.T) {
 	}
 
 	active := agent.NewSession("sys")
-	active.Add(provider.Message{Role: provider.RoleUser, Content: "active prompt"})
+	active.Add(contracts.Message{Role: contracts.RoleUser, Content: "active prompt"})
 	exec := agent.New(nil, nil, active, agent.Options{}, event.Discard)
 	ctrl := control.New(control.Options{Executor: exec, SessionDir: dir, Label: "test"})
 	ctrl.SetSessionPath(filepath.Join(dir, "active-unpersisted.jsonl"))
@@ -300,7 +300,7 @@ func TestResumePickerEscDismisses(t *testing.T) {
 func TestResumeDispatchSwitchesAndReplays(t *testing.T) {
 	dir := t.TempDir()
 	active := agent.NewSession("sys")
-	active.Add(provider.Message{Role: provider.RoleUser, Content: "active prompt"})
+	active.Add(contracts.Message{Role: contracts.RoleUser, Content: "active prompt"})
 	exec := agent.New(nil, nil, active, agent.Options{}, event.Discard)
 	ctrl := control.New(control.Options{Executor: exec, SessionDir: dir, Label: "test"})
 	ctrl.SetSessionPath(filepath.Join(dir, "active.jsonl"))
@@ -342,7 +342,7 @@ func TestResumeWhileScrolledUpPinsViewportToBottom(t *testing.T) {
 	dir := t.TempDir()
 	active := agent.NewSession("sys")
 	for i := range 18 {
-		active.Add(provider.Message{Role: provider.RoleUser, Content: "active prompt " + strconv.Itoa(i)})
+		active.Add(contracts.Message{Role: contracts.RoleUser, Content: "active prompt " + strconv.Itoa(i)})
 	}
 	exec := agent.New(nil, nil, active, agent.Options{}, event.Discard)
 	ctrl := control.New(control.Options{Executor: exec, SessionDir: dir, Label: "test"})
@@ -401,7 +401,7 @@ func TestResumeWhileScrolledUpPinsViewportToBottom(t *testing.T) {
 func saveTestSession(t *testing.T, path, prompt string) {
 	t.Helper()
 	s := agent.NewSession("sys")
-	s.Add(provider.Message{Role: provider.RoleUser, Content: prompt})
+	s.Add(contracts.Message{Role: contracts.RoleUser, Content: prompt})
 	if err := s.Save(path); err != nil {
 		t.Fatal(err)
 	}
@@ -456,7 +456,7 @@ func TestRunResumeSwitchesSession(t *testing.T) {
 	dir := t.TempDir()
 
 	active := agent.NewSession("sys")
-	active.Add(provider.Message{Role: provider.RoleUser, Content: "active prompt"})
+	active.Add(contracts.Message{Role: contracts.RoleUser, Content: "active prompt"})
 	exec := agent.New(nil, nil, active, agent.Options{}, event.Discard)
 	ctrl := control.New(control.Options{Executor: exec, SessionDir: dir, Label: "test"})
 	activePath := filepath.Join(dir, "active.jsonl")
@@ -534,7 +534,7 @@ func TestResumeEntriesIncludeOtherProjects(t *testing.T) {
 func saveResumeTestSession(t *testing.T, path, content string) {
 	t.Helper()
 	s := agent.NewSession("sys")
-	s.Add(provider.Message{Role: provider.RoleUser, Content: content})
+	s.Add(contracts.Message{Role: contracts.RoleUser, Content: content})
 	if err := s.Save(path); err != nil {
 		t.Fatal(err)
 	}

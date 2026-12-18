@@ -7,10 +7,10 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"reasonix/internal/billing"
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
 	"reasonix/internal/i18n"
-	"reasonix/internal/provider"
 )
 
 const (
@@ -45,7 +45,7 @@ func footerMetric(label, value string) string {
 // the assistant response. Unlike the persistent footer, this is historical
 // message metadata: it stays in transcript scrollback and deliberately uses a
 // quieter palette than runtime/session state.
-func renderTurnReceipt(u *provider.Usage, p *provider.Pricing, d *event.CacheDiagnostics) string {
+func renderTurnReceipt(u *contracts.Usage, p *contracts.Pricing, d *event.CacheDiagnostics) string {
 	var quote *billing.CostQuote
 	if u != nil && p != nil {
 		quote = event.EnsureCostQuote(event.Event{Kind: event.Usage, Usage: u, Pricing: p}, nil)
@@ -53,7 +53,7 @@ func renderTurnReceipt(u *provider.Usage, p *provider.Pricing, d *event.CacheDia
 	return renderQuotedTurnReceipt(u, quote, d)
 }
 
-func renderQuotedTurnReceipt(u *provider.Usage, q *billing.CostQuote, d *event.CacheDiagnostics) string {
+func renderQuotedTurnReceipt(u *contracts.Usage, q *billing.CostQuote, d *event.CacheDiagnostics) string {
 	if u == nil || u.TotalTokens == 0 {
 		return ""
 	}

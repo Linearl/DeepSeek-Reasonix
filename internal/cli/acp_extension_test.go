@@ -15,9 +15,9 @@ import (
 
 	"reasonix/internal/acp"
 	"reasonix/internal/config"
+	"reasonix/internal/contracts"
 	"reasonix/internal/event"
 	"reasonix/internal/pluginpkg"
-	"reasonix/internal/provider"
 )
 
 // ACP-level coverage for extension-hosted providers: a plugin/... model in
@@ -170,7 +170,7 @@ api_key_env = "REASONIX_TEST_KEY"
 
 func runACPTurnAssistant(t *testing.T, ctrl interface {
 	RunTurn(context.Context, string) error
-	History() []provider.Message
+	History() []contracts.Message
 }, input string,
 ) string {
 	t.Helper()
@@ -181,7 +181,7 @@ func runACPTurnAssistant(t *testing.T, ctrl interface {
 	}
 	var sb strings.Builder
 	for _, m := range ctrl.History() {
-		if m.Role == provider.RoleAssistant {
+		if m.Role == contracts.RoleAssistant {
 			sb.WriteString(m.Content)
 		}
 	}

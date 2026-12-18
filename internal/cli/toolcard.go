@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"reasonix/internal/contracts"
 	"reasonix/internal/event"
-	"reasonix/internal/shellrun"
 	"reasonix/internal/tool"
 )
 
@@ -141,7 +141,7 @@ func toolDisplayName(name string) string {
 // execution metadata is present (Git Bash / Windows PowerShell / PowerShell 7+).
 func shellToolDisplayName(name string, ex *event.ShellExecution) string {
 	if name == "bash" && ex != nil && ex.Shell != "" {
-		return shellrun.DisplayName(&tool.ShellExecution{Shell: ex.Shell, ShellVersion: ex.ShellVersion})
+		return contracts.DisplayShellName(&tool.ShellExecution{Shell: ex.Shell, ShellVersion: ex.ShellVersion})
 	}
 	return toolDisplayName(name)
 }

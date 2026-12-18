@@ -11,9 +11,9 @@ import (
 
 	"reasonix/internal/billing"
 	"reasonix/internal/capability"
+	"reasonix/internal/contracts"
 	"reasonix/internal/event"
 	"reasonix/internal/evidence"
-	"reasonix/internal/fileutil"
 )
 
 // SourceUsage is one Usage origin's share of a run. Steps counts every billed
@@ -264,7 +264,7 @@ func (s *metricsSink) writeSnapshot() {
 	snap := s.m.clone()
 	snap.Complete = false
 	if data, err := json.MarshalIndent(snap, "", "  "); err == nil {
-		_ = fileutil.AtomicWriteFile(s.partialPath, data, 0o644)
+		_ = contracts.AtomicWriteFile(s.partialPath, data, 0o644)
 	}
 }
 
@@ -670,7 +670,7 @@ func writeMetrics(path string, m RunMetrics) error {
 	if err != nil {
 		return err
 	}
-	if err := fileutil.AtomicWriteFile(path, b, 0o644); err != nil {
+	if err := contracts.AtomicWriteFile(path, b, 0o644); err != nil {
 		return err
 	}
 	_ = os.Remove(partialMetricsPath(path))

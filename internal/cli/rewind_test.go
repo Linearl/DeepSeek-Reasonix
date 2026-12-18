@@ -9,9 +9,9 @@ import (
 
 	"reasonix/internal/agent"
 	"reasonix/internal/checkpoint"
+	"reasonix/internal/contracts"
 	"reasonix/internal/control"
 	"reasonix/internal/i18n"
-	"reasonix/internal/provider"
 )
 
 type rewindConfirmationController struct {
@@ -43,8 +43,8 @@ func (c *rewindConfirmationController) SwitchBranch(ref string) (agent.BranchInf
 	return agent.BranchInfo{Path: ref}, nil
 }
 
-func (c *rewindConfirmationController) SetPlanMode(bool)            {}
-func (c *rewindConfirmationController) History() []provider.Message { return nil }
+func (c *rewindConfirmationController) SetPlanMode(bool)             {}
+func (c *rewindConfirmationController) History() []contracts.Message { return nil }
 
 func (c *rewindConfirmationController) SummarizeFrom(context.Context, int) error { return nil }
 func (c *rewindConfirmationController) SummarizeUpTo(context.Context, int) error { return nil }
