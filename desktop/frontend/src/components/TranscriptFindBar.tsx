@@ -9,6 +9,7 @@ import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { useT } from "../lib/i18n";
 
 export interface TranscriptFindBarProps {
+  earlier?: { status: 'idle'|'searching'|'ready'|'partial'|'error'|'locating'|'stale'; hits: readonly { entryId:string; turn:number; snippet:string }[]; onSearch:()=>void; onCancel:()=>void; onSelect:(entryId:string)=>void; locatingId?:string };
   open: boolean;
   query: string;
   onQueryChange: (query: string) => void;
@@ -40,6 +41,7 @@ export function TranscriptFindBar({
   onNext,
   onClose,
   focusSignal = 0,
+  earlier,
 }: TranscriptFindBarProps) {
   const t = useT();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -92,7 +94,13 @@ export function TranscriptFindBar({
       ? `${activeIndex}/${matchCount}${capped ? "+" : ""}`
       : "";
 
+  const showEarlier = Boolean(earlier && query.trim());
+  const earlierMessage = earlier && ({
+    partial: t("transcriptFind.earlierPartial"), error: t("transcriptFind.earlierError"), stale: t("transcriptFind.earlierStale"),
+    ready: earlier.hits.length ? "" : t("transcriptFind.earlierNoMatches"),
+  } as Record<string, string>)[earlier.status];
   return (
+    <>
     <div className="transcript-find" ref={barRef} role="search" aria-label={t("transcriptFind.label")}>
       <Search size={14} className="transcript-find__icon" aria-hidden="true" />
       <input
@@ -106,6 +114,7 @@ export function TranscriptFindBar({
         onKeyDown={handleInputKeyDown}
       />
       <span className="transcript-find__count" aria-live="polite">{counter}</span>
+      {showEarlier && earlier && <button type="button" className="transcript-find__btn" onClick={earlier.status === "searching" ? earlier.onCancel : earlier.onSearch}>{earlier.status === "searching" ? t("transcriptFind.earlierCancel") : t("transcriptFind.earlierSearch")}</button>}
       <button
         type="button"
         className="transcript-find__btn"
@@ -136,6 +145,13 @@ export function TranscriptFindBar({
         <X size={14} aria-hidden="true" />
       </button>
     </div>
+    {showEarlier && earlier && earlier.status !== "idle" && <section className="transcript-find__earlier" aria-live="polite">
+      {earlier.status === "searching" && <span>{t("transcriptFind.earlierSearching")}</span>}
+      {earlier.status === "locating" && <button type="button" onClick={earlier.onCancel}>{t("transcriptFind.earlierCancelLocate")}</button>}
+      {earlierMessage && <span>{earlierMessage}</span>}
+      {earlier.hits.map(hit => <button type="button" key={hit.entryId} onClick={() => earlier.onSelect(hit.entryId)}><span>{t("transcriptFind.earlierTurn", { turn: hit.turn })}</span> {hit.snippet}</button>)}
+    </section>}
+    </>
   );
 }
 
