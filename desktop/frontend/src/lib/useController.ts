@@ -1536,7 +1536,6 @@ function historyFingerprintMatchesMeta(history: { revision: number; revisionKnow
   // (unit-tested there); this wrapper keeps the projection call sites' shape.
   return fingerprintMatchesMeta(history, meta);
 }
-
 /** Mirrors Go backend's ReadOnly() hints. */
 export function isReadOnlyTool(name: string): boolean {
   switch (name) {

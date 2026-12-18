@@ -18,13 +18,7 @@ const MCPAppCard = lazy(() => import("./MCPAppCard").then((m) => ({ default: m.M
 const SubagentOutcomeCard = lazy(() => import("./SubagentOutcomeCard").then((m) => ({ default: m.SubagentOutcomeCard })));
 const SubagentPreview = lazy(() => import("./SubagentPreview").then((m) => ({ default: m.SubagentPreview })));
 
-function MCPAppCardLazy({
-  instance,
-  presentation,
-  toolArgs,
-  toolOutput,
-  onDispose,
-}: {
+function MCPAppCardLazy(props: {
   instance: MCPAppInstanceView;
   presentation: MCPAppPresentation;
   toolArgs: string;
@@ -33,13 +27,7 @@ function MCPAppCardLazy({
 }) {
   return (
     <Suspense fallback={null}>
-      <MCPAppCard
-        instance={instance}
-        presentation={presentation}
-        toolArgs={toolArgs}
-        toolOutput={toolOutput}
-        onDispose={onDispose}
-      />
+      <MCPAppCard {...props} />
     </Suspense>
   );
 }
