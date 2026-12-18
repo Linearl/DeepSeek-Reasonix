@@ -301,6 +301,8 @@ var TaintEntryFuncs = map[string]string{
 	"internal/config/load.go:migrateRetiredConfigKeysFile":                                                "tl2296 波4（go/path-injection 长尾域 83 条）：(resolved) DotDot barrier，保守出口",
 	"internal/config/mcpjson.go:writeMCPJSON":                                                             "tl2296 波4（go/path-injection 长尾域 83 条）：(dir) DotDot barrier，保守出口",
 	"internal/config/model_runtime_settings.go:Apply":                                                     "tl2296 波4（go/path-injection 长尾域 83 条）：(root) DotDot barrier，保守出口",
+	"internal/config/path_access.go:evalSymlinksStrictForWrite":                                           "tl2296 波4（go/path-injection 长尾域 83 条）：(path) DotDot barrier，保守出口",
+	"internal/config/path_access.go:statConfigPath":                                                       "tl2296 波4（go/path-injection 长尾域 83 条）：(resolved) DotDot barrier，保守出口",
 	"internal/command/inspect.go:rootStatus":                                                              "tl2296 波4（go/path-injection 长尾域 83 条）：(dir) DotDot barrier，保守出口",
 	"internal/filelock/lock_unix.go:tryLockFileMode":                                                      "tl2296 波4（go/path-injection 长尾域 83 条）：(path) DotDot barrier，保守出口",
 	"internal/fileutil/atomicwrite.go:syncParentDir":                                                      "tl2296 波4（go/path-injection 长尾域 83 条）：(dirPath) DotDot barrier，保守出口",
