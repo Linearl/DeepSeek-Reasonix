@@ -6,7 +6,7 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22278,
-    "file-size": 184022,
+    "file-size": 184054,
     "function-size": 19671,
     "layering": 2,
     "marker": 0,
@@ -601,13 +601,13 @@
       "file-size": 269
     },
     "desktop/frontend/src/lib/transcriptStore.ts": {
-      "file-size": 662
+      "file-size": 666
     },
     "desktop/frontend/src/lib/types.ts": {
       "file-size": 2391
     },
     "desktop/frontend/src/lib/useController.ts": {
-      "file-size": 8101
+      "file-size": 8129
     },
     "desktop/frontend/src/lib/useRemoteSession.ts": {
       "file-size": 76
