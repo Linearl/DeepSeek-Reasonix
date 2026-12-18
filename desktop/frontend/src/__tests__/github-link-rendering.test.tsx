@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { classifyLinkIcon, parseGitHubLink } from "../components/githubLink";
+import { classifyLinkIcon, parseGitHubLink, parseGitHubRepositoryHref } from "../components/githubLink";
 import { RichMarkdownLink } from "../components/githubLink";
 
 let passed = 0;
@@ -54,6 +54,8 @@ eq(parseGitHubLink("https://github.com/esengine/DeepSeek-Reasonix/commit/abcdef1
 }, "recognizes GitHub commit links");
 
 eq(parseGitHubLink("https://github.com/esengine/DeepSeek-Reasonix"), null, "leaves repository links unchanged");
+eq(parseGitHubRepositoryHref("https://www.github.com/EsEngine/DeepSeek-Reasonix/?tab=readme#top"), "https://github.com/EsEngine/DeepSeek-Reasonix", "recognizes normalized repository homepage links");
+eq(parseGitHubRepositoryHref("https://github.com/esengine/repo/issues/2"), null, "does not recognize issue links as repositories");
 eq(parseGitHubLink("http://github.com/esengine/DeepSeek-Reasonix/issues/1"), null, "rejects insecure GitHub links");
 eq(parseGitHubLink("https://example.com/issues/6856"), null, "leaves non-GitHub links unchanged");
 eq(parseGitHubLink("javascript:alert(1)"), null, "does not enhance unsafe links");
