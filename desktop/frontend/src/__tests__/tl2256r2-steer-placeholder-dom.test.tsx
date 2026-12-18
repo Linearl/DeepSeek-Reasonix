@@ -6,7 +6,6 @@
 // 缩略图形态（SteerGuidanceBody 同一组件，缩略图入口与主流同源不分叉）。
 
 import { JSDOM } from "jsdom";
-import * as React from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
