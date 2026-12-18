@@ -200,8 +200,8 @@ const pairBlocks = matchingBlocks(".context-panel__summary-pair").join("\n");
 ok(/display:\s*flex/.test(pairBlocks), "会话指标 pair 使用 flex 布局");
 ok(/flex-wrap:\s*wrap/.test(pairBlocks), "pair 空间不足时整项换行（同一对容不下才拆行）");
 const pairItem = matchingBlocks(".context-panel__summary-pair > .context-panel__mini-stat").join("\n");
-ok(/min-width:\s*min\(max-content,\s*100%\)/.test(pairItem), "换行判定用整项完整读数宽（大额费用/长读数完整显示）");
-ok(/flex:\s*1\s+1\s+0/.test(pairItem), "pair 同行两项等分列宽（沿用旧两等列视觉）");
+ok(/flex:\s*1\s+1\s+max-content/.test(pairItem), "换行判定用整项完整读数宽（flex-basis:max-content，大额费用/长读数完整显示）");
+ok(/min-width:\s*0/.test(pairItem), "超宽退让保留收缩兜底（极窄时数值内部断行而非溢出）");
 const rowsBlocks = matchingBlocks(".context-panel__summary-rows").join("\n");
 ok(!/grid-template-columns/.test(rowsBlocks), "会话指标不再使用固定单列/双列网格");
 // 换行态不留悬空竖线/缩进：竖线改第二项伪元素定位缝中央，换行后越界被裁。

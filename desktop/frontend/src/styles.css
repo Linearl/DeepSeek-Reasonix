@@ -34174,11 +34174,15 @@ button.statusbar__mcp:focus-visible {
 }
 
 .context-panel__summary-pair > .context-panel__mini-stat {
-  /* 同行两项等分剩余空间（沿用旧两等列视觉）；换行判定宽度=整项完整读数
-     宽：大额费用/长读数不压缩不省略，超过整行宽才退为数值内部断行
-     （strong 的 overflow-wrap:anywhere 兜底，与旧版极窄行为一致）。 */
-  flex: 1 1 0;
-  min-width: min(max-content, 100%);
+  /* 换行判定宽度=整项完整读数宽（flex-basis:max-content，tl2343 source-metric
+     同款思路）：大额费用/长读数不压缩不省略，同一对容不下才整项换行；同行
+     两项 grow 均分剩余空间（读数宽相近时接近等宽，不再强制两等列）。
+     min-width:0 保留收缩兜底——超过整行宽时收缩、数值内部断行（strong 的
+     overflow-wrap:anywhere），不溢出不裁切。Chromium 不支持 min-width 上的
+     intrinsic 关键字进 min()/fit-content()（实测 computed=0px 丢弃声明），
+     等宽与内容判定不可兼得，取内容判定优先（bench 矩阵 37 例全绿实证）。 */
+  flex: 1 1 max-content;
+  min-width: 0;
 }
 
 .context-panel__summary-pair > .context-panel__mini-stat:first-child {
