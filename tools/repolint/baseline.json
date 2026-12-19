@@ -2,12 +2,12 @@
   "limits": {
     "banner": 195,
     "commented-code": 5,
-    "complexity": 2788,
+    "complexity": 2790,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22379,
-    "file-size": 175593,
-    "function-size": 19706,
+    "essay": 22397,
+    "file-size": 175654,
+    "function-size": 19735,
     "layering": 2,
     "marker": 0,
     "narrative": 187,
@@ -630,7 +630,7 @@
       "file-size": 666
     },
     "desktop/frontend/src/lib/types.ts": {
-      "file-size": 2391
+      "file-size": 2399
     },
     "desktop/frontend/src/lib/useController.ts": {
       "file-size": 8129
@@ -3418,10 +3418,10 @@
       "essay": 1
     },
     "internal/agent/run_loop.go": {
-      "complexity": 26,
-      "essay": 116,
-      "file-size": 357,
-      "function-size": 428
+      "complexity": 27,
+      "essay": 123,
+      "file-size": 377,
+      "function-size": 448
     },
     "internal/agent/run_usage.go": {
       "complexity": 1
@@ -5063,8 +5063,8 @@
       "essay": 2
     },
     "internal/control/admission_guard.go": {
-      "essay": 26,
-      "function-size": 29
+      "essay": 28,
+      "function-size": 34
     },
     "internal/control/admission_park_replay.go": {
       "essay": 24
@@ -5189,7 +5189,7 @@
     "internal/control/controller.go": {
       "complexity": 55,
       "essay": 495,
-      "file-size": 7940,
+      "file-size": 7944,
       "function-size": 883,
       "narrative": 4,
       "struct-state": 50
@@ -5664,8 +5664,8 @@
       "essay": 1
     },
     "internal/event/event.go": {
-      "essay": 58,
-      "file-size": 277,
+      "essay": 63,
+      "file-size": 302,
       "narrative": 1
     },
     "internal/event/notice_codes.go": {
@@ -5685,13 +5685,13 @@
       "narrative": 1
     },
     "internal/eventwire/event.go": {
-      "essay": 12
+      "essay": 16
     },
     "internal/eventwire/wire.go": {
-      "complexity": 4,
+      "complexity": 5,
       "essay": 8,
-      "file-size": 70,
-      "function-size": 8
+      "file-size": 74,
+      "function-size": 12
     },
     "internal/evidence/classify_profile.go": {
       "essay": 5
