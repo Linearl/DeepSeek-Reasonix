@@ -4992,6 +4992,12 @@ export const zhTW: Record<DictKey, string> = {
   "richLink.copyEmail": "複製電子郵件地址",
   "richLink.copied": "已複製",
   "richLink.copyFailed": "複製失敗",
+  // tl2348：倉庫 hover 卡四格統計標籤 + 語言色條「其他」段。
+  "repoPreview.contributors": "貢獻者",
+  "repoPreview.issues": "議題",
+  "repoPreview.stars": "星標",
+  "repoPreview.forks": "複刻",
+  "repoPreview.languageOther": "其他",
   "workspace.filterReferencedFiles": "篩選依賴檔案…",
   "workspace.clearFileScope": "顯示完整檔案樹",
   "workspace.clearChangeScope": "顯示全部改動",

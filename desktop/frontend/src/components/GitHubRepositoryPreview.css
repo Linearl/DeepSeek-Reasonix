@@ -14,6 +14,19 @@
 }
 .github-repo-preview header, .github-repo-preview footer { display: flex; align-items: center; gap: 8px; color: var(--fg-dim); }
 .github-repo-preview header a { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--accent); text-decoration: none; }
-.github-repo-preview strong { display: block; margin-top: 10px; font-size: var(--text-base); font-weight: var(--font-weight-strong); }
+/* tl2348: the repo name shares its row with the owner avatar — the 10px top
+   offset moves to the row so the name keeps its original position. */
+.github-repo-preview__title-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
+.github-repo-preview strong { display: block; font-size: var(--text-base); font-weight: var(--font-weight-strong); overflow-wrap: anywhere; }
+.github-repo-preview__avatar { width: 60px; height: 60px; flex: none; border: 1px solid var(--border-soft); border-radius: 8px; background: var(--bg-elev); object-fit: cover; }
 .github-repo-preview p { margin: 6px 0; color: var(--fg-dim); overflow-wrap: anywhere; }
+/* tl2348: four-cell stat grid (Contributors / Issues / Stars / Fork). */
+.github-repo-preview__stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border-soft); }
+.github-repo-preview__stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.github-repo-preview__stat-value { display: inline-flex; align-items: center; gap: 4px; color: var(--fg); font-weight: var(--font-weight-strong); }
+.github-repo-preview__stat-label { color: var(--fg-dim); font-size: var(--text-xs); }
+/* tl2348: language composition bar with Linguist-colored segments; per-segment
+   title attributes carry the readable name + share tooltip. */
+.github-repo-preview__languages { display: flex; height: 6px; margin-top: 8px; border-radius: 3px; overflow: hidden; }
+.github-repo-preview__language-segment { display: block; height: 100%; }
 .github-repo-preview footer { flex-wrap: wrap; margin-top: 8px; }
