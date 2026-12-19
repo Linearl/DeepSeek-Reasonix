@@ -248,15 +248,15 @@ const EXPECTED_NAMESPACE_CLASS_COUNTS = {
   agent: 12, appstate: 1, appstats: 2, billing: 4, botapp: 1, capdiag: 16,
   effort: 2,
   history: 2, // tl2314: FindPage and FindHit, read-only earlier-message search.
-  // event 5 = 4 + CompactionSegment 域面（internal/event/event.go，tl2105b 增量3
-  // 393ef4b1dd 与 eventwire 线面同笔双面惯例；线面早已并账 eventwire 41——
-  // build r2 首次现形系主仓 wailsjs 滞后未 regen，非新漂移，build 链兜底实锤）
+  // event 6 = 4 + CompactionSegment（tl2105b 增量3 393ef4b1dd）+ TurnUserMessage
+  // （tl2355 6a240047b8 TURN_STARTED 携带 userMessage，wire 类随 regen 现形；
+  // build r1 门禁拦=NAMESPACE 登记未同笔，本笔登记即收口）
   checkpoint: 2, collab: 7, collabchannel: 6, collabinbox: 12, config: 3,
   // collabinbox 12 = 11 + DirectChainEntry（tl2147 93f07ecbdc 对话链回放读口
   // 全文 Body 结构化 wire 类，包147 claims 在册；tl2147 合并点未含 bridge 门致
   // 漂移滞留到 build r2——合并点门清单判例：Go wire 类型引用变化件合并点必含
   // check:bridge-signatures）
-  control: 3, desktopremote: 22, event: 5, eventwire: 41, evidence: 1,
+  control: 3, desktopremote: 22, event: 6, eventwire: 41, evidence: 1,
   heartbeat: 5, homemigrate: 1,
   // main 251 = 246 + 5（tl2159 详情弹窗/写通道 wire 类：TasklistTaskDetail/
   // TasklistTimelineEntry/TasklistTaskSaveRequest/TasklistTaskSaveResult/
