@@ -4,13 +4,13 @@
 
 **两类版本的区别**：标 <span class="vtag vtag-release">正式 Release</span> 的是发布到 GitHub Releases 的版本，可从 Release 页直接下载安装；标 <span class="vtag vtag-internal">内部包</span> 的是持续集成的开发快照，未经发布流程，仅供内部验证与升级链路使用。本 fork 的开发节奏是每个工作日可能出多个内部包，正式 Release 按里程碑单独发布。
 
-**统计**（更新至 2026-12-18）　自 10 月 12 日起共 127 个不同版本（内部包 122、正式 Release 5）。按版本号去重，10 月 31 日重复列出的 2357 只计一次。另有 10 个早期正式版本，见归档页。更早的内部开发包详见仓库 [`release-notes/`](https://github.com/Linearl/DeepSeek-Reasonix/tree/main-v2-stable/release-notes)。
+**统计**（更新至 2026-12-19）　自 10 月 12 日起共 128 个不同版本（内部包 123、正式 Release 5）。按版本号去重，10 月 31 日重复列出的 2357 只计一次。另有 10 个早期正式版本，见归档页。更早的内部开发包详见仓库 [`release-notes/`](https://github.com/Linearl/DeepSeek-Reasonix/tree/main-v2-stable/release-notes)。
 
 ## 分页
 
 | 页面 | 期间 | 包数 |
 | --- | --- | --- |
-| [2026-12](2026-12.html) | 2026-12-01 起按日倒序 | 30（内部 29／Release 1） |
+| [2026-12](2026-12.html) | 2026-12-01 起按日倒序 | 31（内部 30／Release 1） |
 | [2026-11](2026-11.html) | 2026-11 按日倒序 | 59（内部 56／Release 3） |
 | [2026-10](2026-10.html) | 2026-10-12 起按日倒序 | 38（内部 37／Release 1） |
 | [正式 Release 归档](releases.html) | 2026-08-25 ~ 09-21 | 10（全部 Release） |
