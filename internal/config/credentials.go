@@ -270,7 +270,13 @@ func (e *ProviderEntry) ResolveAPIKeyForRoot(root string) {
 }
 
 func loadCredentialStoreForRoot(root string) {
-	names := credentialEnvNamesForRoot(root)
+	loadCredentialStoreForConfigNames(credentialEnvNamesForRoot(root))
+}
+
+// loadCredentialStoreForConfigNames pins the global credential store under the
+// given env-name set (tl1860: the boot assembly path derives the same set from
+// the assembled config instead of re-deriving it from files).
+func loadCredentialStoreForConfigNames(names []string) {
 	if len(names) == 0 {
 		return
 	}

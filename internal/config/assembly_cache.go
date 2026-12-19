@@ -324,6 +324,27 @@ func configJSONEncode(v any) ([]byte, error) {
 	return json.Marshal(v)
 }
 
+// providerEntriesJSONDecode decodes cached provider entries with the same
+// number fidelity as configJSONDecode (plain Unmarshal would turn ExtraBody
+// integers into float64).
+func providerEntriesJSONDecode(data []byte) ([]ProviderEntry, error) {
+	entries := []ProviderEntry{}
+	if len(data) == 0 {
+		return entries, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if err := dec.Decode(&entries); err != nil {
+		return nil, err
+	}
+	for i := range entries {
+		if len(entries[i].ExtraBody) > 0 {
+			entries[i].ExtraBody = normalizeNumberTree(entries[i].ExtraBody).(map[string]any)
+		}
+	}
+	return entries, nil
+}
+
 // normalizeExtraBodyNumbers converts json.Number leaves inside every
 // provider ExtraBody back to int64 (exact via the literal) or float64, so a
 // cached round-trip is indistinguishable from a fresh TOML decode.
@@ -377,21 +398,13 @@ func normalizeNumberTree(v any) any {
 // LoadBootRuntimeSnapshotForRoot is the tl1860 boot config path: it returns
 // the same observable result as LoadModelRuntimeSnapshot (load + freeze +
 // edit-lock contract) assembled through the three-layer cache, plus the
-// migration report boot needs for its notices. Locking matches
-// LoadModelRuntimeSnapshot exactly: boot cannot mix half of two connection
-// transactions, and a held config edit lock fails the load.
+// migration report boot needs for its notices. The snapshot locks cover the
+// assemble+credentials+freeze section exactly like LoadModelRuntimeSnapshot;
+// migrations run OUTSIDE them (same as boot.go:407-413's historical order —
+// the migration helpers take LockConfigFileEdits, which shares the userEditMu
+// process mutex with LockUserConfigEdits, so holding the outer lock across a
+// migration would self-deadlock).
 func LoadBootRuntimeSnapshotForRoot(root string) (*Config, BootAssemblyInfo, error) {
-	unlock := LockUserConfigEdits()
-	defer unlock()
-	unlockCredentials, err := LockUserCredentialEdits()
-	if err != nil {
-		return nil, BootAssemblyInfo{}, err
-	}
-	defer unlockCredentials()
-	if err := currentUserConfigEditLockError(); err != nil {
-		return nil, BootAssemblyInfo{}, err
-	}
-
 	started := time.Now()
 	info := BootAssemblyInfo{}
 
@@ -412,6 +425,10 @@ func LoadBootRuntimeSnapshotForRoot(root string) (*Config, BootAssemblyInfo, err
 		}
 	}
 
+	// 锁序契约（与旧 boot 完全同形）：迁移与项目级退役键迁移在快照锁外跑
+	// （它们自带文件锁；boot.go:407-413 旧顺序就是锁外）。锁内只做拼装+
+	// 凭据解析+冻结——迁移函数取 LockConfigFileEdits→userEditMu，与本
+	// loader 的 LockUserConfigEdits 同一把进程互斥锁，锁内重入即死锁。
 	buildStart := time.Now()
 	if entry == nil {
 		entry, err = userAssemblyBuild(root, key)
@@ -422,9 +439,9 @@ func LoadBootRuntimeSnapshotForRoot(root string) (*Config, BootAssemblyInfo, err
 		// key's bytes were read. Re-hash and file the entry under the key the
 		// NEXT boot will compute, so the upgraded config is cached on first
 		// build instead of rebuilding once more.
-		if newKey, _, keyErr := userAssemblyCacheKey(); keyErr == nil && newKey != key {
+		if newKey, newPrefix, keyErr := userAssemblyCacheKey(); keyErr == nil && newKey != key {
 			entry.key = newKey
-			info.KeyPrefix = newKey[:8]
+			info.KeyPrefix = newPrefix
 		}
 		// Migration errors must not be cached: the next boot has to retry
 		// (matching today's per-boot behavior for failed migrations).
@@ -434,7 +451,22 @@ func LoadBootRuntimeSnapshotForRoot(root string) (*Config, BootAssemblyInfo, err
 		}
 	}
 	info.BuildMS = time.Since(buildStart).Milliseconds()
-	info.Migrations = entry.migrations
+
+	// 项目级退役键迁移：每 root 每 boot 一次（锁外），结果并入迁移报告。
+	projectMig := migrateProjectRetiredKeysForRoot(root)
+	info.Migrations = combineAssemblyMigrations(&entry.migrations, &projectMig)
+
+	// --- 锁内装配段：LoadModelRuntimeSnapshot 同一契约 ---
+	unlock := LockUserConfigEdits()
+	defer unlock()
+	unlockCredentials, err := LockUserCredentialEdits()
+	if err != nil {
+		return nil, info, err
+	}
+	defer unlockCredentials()
+	if err := currentUserConfigEditLockError(); err != nil {
+		return nil, info, err
+	}
 
 	l2Start := time.Now()
 	cfg, err := userAssemblyApplyForRoot(entry, root)
@@ -443,6 +475,11 @@ func LoadBootRuntimeSnapshotForRoot(root string) (*Config, BootAssemblyInfo, err
 		return nil, info, err
 	}
 	credsStart := time.Now()
+	// Credential store pinning: identical effect to loadCredentialStoreForRoot,
+	// with the env-name set derived from the assembled config (the merged
+	// provider list at this point is the same set the file-based derivation
+	// recomputes) — no second full parse per boot.
+	loadCredentialStoreForConfigNames(credentialEnvNamesFromConfig(cfg))
 	resolveProviderCredentialsForRoot(root, cfg)
 	cfg.FreezeProviderCredentials()
 	info.CredsMS = time.Since(credsStart).Milliseconds()
@@ -459,6 +496,61 @@ func LoadBootRuntimeSnapshotForRoot(root string) (*Config, BootAssemblyInfo, err
 		"total_ms", info.TotalMS,
 	)
 	return cfg, info, nil
+}
+
+// migrateProjectRetiredKeysForRoot strips retired keys from THIS root's
+// project reasonix.toml (unlocked — the strip helpers take their own file
+// locks). Files without retired keys are untouched; absent files are skipped.
+func migrateProjectRetiredKeysForRoot(root string) BootAssemblyMigrations {
+	var mig BootAssemblyMigrations
+	root = resolveRoot(root)
+	projectPath := "reasonix.toml"
+	if root != "." {
+		projectPath = filepath.Join(root, "reasonix.toml")
+	}
+	resolved, exists, err := statConfigPath(projectPath)
+	if err != nil || !exists {
+		return mig
+	}
+	for _, item := range []struct {
+		strip func(string) (string, bool)
+		set   func(changed bool, err error)
+	}{
+		{stripLegacyAgentStepLimitLines, func(changed bool, err error) { mig.StepLimitsChanged, mig.StepLimitsErr = changed, err }},
+		{stripLegacyRedactToolOutputLines, func(changed bool, err error) { mig.RedactChanged, mig.RedactErr = changed, err }},
+		{stripLegacyMemoryCompilerLines, func(changed bool, err error) { mig.MemoryCompilerChanged, mig.MemoryCompilerErr = changed, err }},
+		{stripLegacyMultiThresholdCompactionLines, func(changed bool, err error) { mig.MultiThresholdChanged, mig.MultiThresholdErr = changed, err }},
+	} {
+		changed, err := migrateRetiredConfigKeysFile(resolved, item.strip)
+		item.set(changed, err)
+	}
+	if err := migrateLegacyMCPTiersFile(resolved); err != nil {
+		slog.Warn("config: legacy mcp tier migration failed", "path", resolved, "err", err)
+	}
+	return mig
+}
+
+// combineAssemblyMigrations merges cached user-side results with this boot's
+// project-side results. Cached entries never carry errors (error builds are
+// not cached), so a fresh project error surfaces as-is.
+func combineAssemblyMigrations(cached, project *BootAssemblyMigrations) BootAssemblyMigrations {
+	merged := *cached
+	merged.StepLimitsChanged = cached.StepLimitsChanged || project.StepLimitsChanged
+	merged.StepLimitsErr = firstNonNilError(cached.StepLimitsErr, project.StepLimitsErr)
+	merged.RedactChanged = cached.RedactChanged || project.RedactChanged
+	merged.RedactErr = firstNonNilError(cached.RedactErr, project.RedactErr)
+	merged.MemoryCompilerChanged = cached.MemoryCompilerChanged || project.MemoryCompilerChanged
+	merged.MemoryCompilerErr = firstNonNilError(cached.MemoryCompilerErr, project.MemoryCompilerErr)
+	merged.MultiThresholdChanged = cached.MultiThresholdChanged || project.MultiThresholdChanged
+	merged.MultiThresholdErr = firstNonNilError(cached.MultiThresholdErr, project.MultiThresholdErr)
+	return merged
+}
+
+func firstNonNilError(a, b error) error {
+	if a != nil {
+		return a
+	}
+	return b
 }
 
 func assemblyMigrationsFailed(m *BootAssemblyMigrations) bool {
@@ -527,7 +619,11 @@ func userAssemblyBuild(root string, key string) (*userAssemblyEntry, error) {
 
 	// --- template: Default + user merge (loadForRoot user half) ---
 	cfg := Default()
-	cfg.CredentialsStore = credentialsStoreModeFromEnv()
+	// Environment override only: with no env, keep Default's CredentialsStore
+	// (the merged file value wins later, exactly like credentialsStoreMode).
+	if envMode := credentialsStoreModeFromEnv(); envMode != "" {
+		cfg.CredentialsStore = envMode
+	}
 	var expansionEnv map[string]string // project .env is L2; template carries none
 	cfg.setExpansionEnv(expansionEnv)
 
@@ -544,7 +640,9 @@ func userAssemblyBuild(root string, key string) (*userAssemblyEntry, error) {
 			// snapshot in memory, then built-in defaults (load.go LKG contract).
 			lkgCfg := Default()
 			lkgCfg.setExpansionEnv(expansionEnv)
-			lkgCfg.CredentialsStore = credentialsStoreModeFromEnv()
+			if envMode := credentialsStoreModeFromEnv(); envMode != "" {
+				lkgCfg.CredentialsStore = envMode
+			}
 			if lkgErr := loadLastKnownGoodUserConfig(lkgCfg); lkgErr == nil {
 				*cfg = *lkgCfg
 				cfg.addLoadWarning(fmt.Sprintf(
@@ -566,15 +664,6 @@ func userAssemblyBuild(root string, key string) (*userAssemblyEntry, error) {
 	}
 	if cfg.systemPromptFileSource == promptFileSourceUnknown && cfg.Agent.SystemPromptFile != "" {
 		cfg.systemPromptFileSource = promptFileSourceUser
-	}
-
-	// Lowest-priority legacy MCP merge is user-global (marker-gated per home).
-	if !mcpGlobalMigrationComplete() {
-		legacyEntries, legacyErr := loadLegacyMCP(legacyConfigPath())
-		if legacyErr != nil {
-			cfg.addLoadWarning(fmt.Sprintf("legacy %s is invalid (%v); MCP servers from that file are ignored", legacyConfigPath(), legacyErr))
-		}
-		cfg.mergeMCPJSON(legacyEntries)
 	}
 
 	// User-source entry merges — the parse results L2 reuses (later-wins
@@ -634,37 +723,25 @@ func userAssemblyApplyForRoot(entry *userAssemblyEntry, root string) (*Config, e
 		return nil, fmt.Errorf("config assembly: decode template: %w", err)
 	}
 	cfg.systemPromptFileSource = entry.systemPromptFileSource
-	cfg.providerSources = cloneProviderSourceScopeMap(entry.providerSources)
 	cfg.loadWarnings = slices.Clone(entry.loadWarnings)
 
 	projectTOML := "reasonix.toml"
 	if root != "." {
 		projectTOML = filepath.Join(root, "reasonix.toml")
 	}
-	projectResolved, projectExists, err := statConfigPath(projectTOML)
+	_, projectExists, err := statConfigPath(projectTOML)
 	if err != nil {
-		projectResolved, projectExists = "", false
+		projectExists = false
 	}
 	projectValid := false
 	if projectExists {
 		if _, err := resolveConfigAccessPath(projectTOML, false); err != nil {
 			return nil, err
 		}
-		// Project-side retired-key migrations run before the merge so retired
-		// keys neither decode nor warn (matches boot's historical order).
-		for _, strip := range []func(string) (string, bool){
-			stripLegacyAgentStepLimitLines,
-			stripLegacyRedactToolOutputLines,
-			stripLegacyMemoryCompilerLines,
-			stripLegacyMultiThresholdCompactionLines,
-		} {
-			if _, err := migrateRetiredConfigKeysFile(projectResolved, strip); err != nil {
-				slog.Warn("config: project retired-key migration failed", "path", projectResolved, "err", err)
-			}
-		}
-		if err := migrateLegacyMCPTiersFile(projectResolved); err != nil {
-			slog.Warn("config: legacy mcp tier migration failed", "path", projectResolved, "err", err)
-		}
+		// Project-side retired-key migrations run in the loader's unlocked
+		// phase (migrateProjectRetiredKeysForRoot) so retired keys neither
+		// decode nor warn here — and so the strip helpers' file locks never
+		// nest inside this function's caller-held snapshot locks.
 	}
 
 	cfg.setExpansionEnv(loadProjectDotEnvForExpansion(root))
@@ -715,9 +792,11 @@ func userAssemblyApplyForRoot(entry *userAssemblyEntry, root string) (*Config, e
 	} else {
 		cfg.Plugins = plugins
 	}
+	sawProviders := false
 	if providers, sources, shadowed, saw, err := userAssemblyMergeProviders(entry, projectSourcePath); err != nil {
 		cfg.addLoadWarning(fmt.Sprintf("provider configuration could not be merged (%v); keeping providers already loaded", err))
 	} else if saw {
+		sawProviders = true
 		cfg.Providers = providers
 		cfg.providerSources = sources
 		cfg.shadowedProjectProviders = shadowed
@@ -726,6 +805,17 @@ func userAssemblyApplyForRoot(entry *userAssemblyEntry, root string) (*Config, e
 		cfg.addLoadWarning(fmt.Sprintf("provider access configuration could not be merged (%v)", err))
 	} else if ok {
 		cfg.Desktop.ProviderAccess = access
+	}
+
+	// Lowest-priority legacy MCP merge (v0.x window, marker-gated) runs after
+	// the TOML entry re-merges — exactly loadForRoot's order, so cached-user
+	// merges cannot drop legacy entries.
+	if !mcpGlobalMigrationComplete() {
+		legacyEntries, legacyErr := loadLegacyMCP(legacyConfigPath())
+		if legacyErr != nil {
+			cfg.addLoadWarning(fmt.Sprintf("legacy %s is invalid (%v); MCP servers from that file are ignored", legacyConfigPath(), legacyErr))
+		}
+		cfg.mergeMCPJSON(legacyEntries)
 	}
 
 	// Claude Code's .mcp.json (project root) merges after TOML sources.
@@ -745,8 +835,12 @@ func userAssemblyApplyForRoot(entry *userAssemblyEntry, root string) (*Config, e
 	}
 	// persistedOfficialCurrency is derived (per-provider, from its own
 	// persisted pricing fields) and unexported, so a cached round-trip loses
-	// it — re-derive before the normalizers that read it.
-	markPersistedDeepSeekOfficialPricing(cfg)
+	// it — re-derive before the normalizers that read it. Only file-defined
+	// providers carry the marker in the legacy path; Default's built-ins stay
+	// unmarked (mirror load.go's marker contract exactly).
+	if sawProviders {
+		markPersistedDeepSeekOfficialPricing(cfg)
+	}
 	if err := normalizeLoadedConfig(cfg); err != nil {
 		return nil, err
 	}
@@ -785,11 +879,9 @@ func userAssemblyMergePlugins(entry *userAssemblyEntry, projectPath string) ([]P
 }
 
 func userAssemblyMergeProviders(entry *userAssemblyEntry, projectPath string) ([]ProviderEntry, map[string]providerSourceScope, []ProviderEntry, bool, error) {
-	userProviders := []ProviderEntry{}
-	if len(entry.userProvidersJSON) > 0 {
-		if err := json.Unmarshal(entry.userProvidersJSON, &userProviders); err != nil {
-			return nil, nil, nil, false, fmt.Errorf("cached provider entries: %w", err)
-		}
+	userProviders, err := providerEntriesJSONDecode(entry.userProvidersJSON)
+	if err != nil {
+		return nil, nil, nil, false, fmt.Errorf("cached provider entries: %w", err)
 	}
 	var shadowedProject []ProviderEntry
 	sources := map[string]providerSourceScope{}

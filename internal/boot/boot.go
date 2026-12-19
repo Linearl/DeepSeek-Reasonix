@@ -402,19 +402,20 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Import v1/v0.5 config before Load so this boot sees the new config + ~/.env.
-	// CLI Run also calls this before config-only commands; keep a shared fallback.
-	migrated, migErr := config.MigrateLegacyIfNeededForRoot(root)
-	deepSeekProtocolMigrated, deepSeekProtocolMigErr := config.ApplyUserConfigUpgradesOnStartup(config.UserConfigPath())
-	stepLimitsMigrated, stepLimitMigErr := config.MigrateLegacyAgentStepLimitsForRoot(root)
-	redactToolOutputMigrated, redactToolOutputMigErr := config.MigrateLegacyRedactToolOutputForRoot(root)
-	memoryCompilerMigrated, memoryCompilerMigErr := config.MigrateLegacyMemoryCompilerForRoot(root)
-	multiThresholdMigrated, multiThresholdMigErr := config.MigrateLegacyMultiThresholdCompactionForRoot(root)
-	config.MigrateLegacyMCPTiersForRoot(root)
-	cfg, err := config.LoadModelRuntimeSnapshot(root)
+	// tl1860 方案B：config 段三层缓存。用户级迁移并入 L1（每 user-config
+	// 内容版本一次），项目级退役键迁移并入 L2（每 root），锁与冻结契约与
+	// LoadModelRuntimeSnapshot 完全一致。迁移结果经 info.Migrations 供通知面。
+	cfg, assemblyInfo, err := config.LoadBootRuntimeSnapshotForRoot(root)
 	if err != nil {
 		return nil, err
 	}
+	mig := &assemblyInfo.Migrations
+	migrated, migErr := mig.LegacyResult, mig.LegacyErr
+	deepSeekProtocolMigrated, deepSeekProtocolMigErr := mig.UserUpgradesChanged, mig.UserUpgradesErr
+	stepLimitsMigrated, stepLimitMigErr := mig.StepLimitsChanged, mig.StepLimitsErr
+	redactToolOutputMigrated, redactToolOutputMigErr := mig.RedactChanged, mig.RedactErr
+	memoryCompilerMigrated, memoryCompilerMigErr := mig.MemoryCompilerChanged, mig.MemoryCompilerErr
+	multiThresholdMigrated, multiThresholdMigErr := mig.MultiThresholdChanged, mig.MultiThresholdErr
 	if err := opts.ModelSettings.Apply(cfg, root); err != nil {
 		return nil, err
 	}
