@@ -380,7 +380,10 @@ export const CHECKS = [
   // ── 任务 170：会话管理工具集「改」（2026-09-18）──────────────────
   { feature: "任务170 rename_session / move_topic_to_group 工具", file: "internal/agent/session_manage_tools.go", patterns: ["func NewRenameSessionTool", "func NewMoveTopicToGroupTool", "\"move_topic_to_group\""] },
   { feature: "任务170 host 接线（改名三处同步 + 移动发 metadata 信号）", file: "desktop/session_manage_collab.go", patterns: ["func (a *App) renameCollabSession", "func (a *App) moveCollabTopicToGroup", "emitProjectTreeMetadataChanged"] },
-  { feature: "任务170 移动语义（先摘旧组再加入）", file: "desktop/project_tree_organization.go", patterns: ["func (a *App) MoveTopicToGroup", "func groupContainsTopic"] },
+  { feature: "任务170 移动语义（先摘旧组再加入；tl2358 迁 session 域，helper 随迁）", file: "desktop/internal/desktop/session/session_group_membership.go", patterns: ["func MoveTopicToGroup", "func GroupContainsTopic"] },
+  { feature: "任务170 根侧薄绑定（签名零变化，tl2358）", file: "desktop/project_tree_organization.go", patterns: ["func (a *App) MoveTopicToGroup", "session.MoveTopicToGroup(manageHost{a}"] },
+  { feature: "任务170 批移语义（tl2358 迁 session 域）", file: "desktop/internal/desktop/session/session_group_membership.go", patterns: ["func BatchMoveToGroup"] },
+  { feature: "任务170 加入路径（tl2358 迁 session 域）", file: "desktop/internal/desktop/session/session_group_membership.go", patterns: ["func AddTopicToGroup"] },
   { feature: "任务170 工具注册（tl2178 rename 聚合件换代：NewRenameTool 恒注册保 self 面+旧门别名保持）", file: "internal/boot/boot.go", patterns: ["agent.NewRenameTool(collab", "renameSelfTool"] },
 
   // ── 任务 187：大会话首开读放大治理（尾部重放 + 写保护）（2026-09-20）──

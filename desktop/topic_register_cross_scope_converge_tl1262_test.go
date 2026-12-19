@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/sessioncatalog"
 	"reasonix/internal/topicregistry"
 )
@@ -80,7 +81,7 @@ func TestRegisterProjectConvergesGlobalRegistrationTL1262(t *testing.T) {
 		t.Fatalf("globalPinnedTopics still holds the topic: %#v", f.GlobalPinnedTopics)
 	}
 	for _, group := range f.GlobalGroups {
-		if groupContainsTopic(group, topicID) {
+		if session.GroupContainsTopic(group, topicID) {
 			t.Fatalf("global group %q still holds the topic: %#v", group.ID, group.TopicIDs)
 		}
 	}

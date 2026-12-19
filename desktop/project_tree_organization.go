@@ -13,7 +13,6 @@ import (
 
 	"reasonix/internal/config"
 	"reasonix/internal/i18n"
-	"reasonix/internal/textutil"
 	"reasonix/internal/topicregistry"
 )
 
@@ -565,160 +564,24 @@ func topicOriginIsHeartbeat(raw json.RawMessage) bool {
 }
 
 // AddTopicToGroup files a topic into a collaboration group, creating the group
-// when it does not exist yet (task 144). Grouping is organisational only: it
-// uses the topic id, so renaming a session never moves it out of its group, and
-// addressing still goes through the session's contact_id.
-//
-// groupID, when given, is authoritative: an existing group is matched by id, not
-// by title. Matching on the title alone made two teams with the same name merge,
-// and made a group renamed by the user unreachable.
+// when it does not exist yet (task 144). Thin binding (tl2358): the retry and
+// matching semantics live in the session domain
+// (internal/desktop/session.AddTopicToGroup) — the conflict reread keeps
+// addressing by the caller's original id/title, never by a generated id from a
+// previous attempt.
 func (a *App) AddTopicToGroup(scope, workspaceRoot, topicID, groupID, groupTitle string) error {
-	topicID = strings.TrimSpace(topicID)
-	groupID = strings.TrimSpace(groupID)
-	groupTitle = strings.TrimSpace(groupTitle)
-	if topicID == "" {
-		return fmt.Errorf("topicId is required")
-	}
-	if groupID == "" && groupTitle == "" {
-		return nil
-	}
-	// CAS retry: another writer (sidebar drag, heartbeat filing) may hold the
-	// snapshot we just read, and a lost update would silently drop the new
-	// session out of its team.
-	for attempt := 0; attempt < 5; attempt++ {
-		snapshot, err := a.GetProjectGroups(scope, workspaceRoot)
-		if err != nil {
-			return err
-		}
-		groups := append([]desktopGroup(nil), snapshot.Groups...)
-		target := -1
-		for i, g := range groups {
-			if groupID != "" {
-				if strings.EqualFold(strings.TrimSpace(g.ID), groupID) {
-					target = i
-					break
-				}
-				continue
-			}
-			if strings.EqualFold(strings.TrimSpace(g.Title), groupTitle) {
-				target = i
-				break
-			}
-		}
-		if target < 0 {
-			if groupID == "" {
-				groupID = "collab-" + strings.ToLower(groupTitle)
-			}
-			if groupTitle == "" {
-				// An id with no title is not a usable group label; fall back to
-				// the id so the row is still readable in the sidebar.
-				groupTitle = groupID
-			}
-			groups = append(groups, desktopGroup{ID: groupID, Title: groupTitle, TopicIDs: []string{topicID}})
-		} else {
-			for _, member := range groups[target].TopicIDs {
-				if member == topicID {
-					return nil
-				}
-			}
-			groups[target].TopicIDs = append(groups[target].TopicIDs, topicID)
-		}
-		result, err := a.SaveSessionGroupsVersioned(scope, workspaceRoot, snapshot.Revision, groups)
-		if err != nil {
-			return err
-		}
-		if result.Applied {
-			return nil
-		}
-	}
-	return fmt.Errorf("session group %q: config changed concurrently, retry", textutil.First(groupID, groupTitle))
+	return session.AddTopicToGroup(manageHost{a}, scope, workspaceRoot, topicID, groupID, groupTitle)
 }
 
 // MoveTopicToGroup files a topic into a group AND removes it from every other
-// group, so the session ends up in exactly one place (task 170).
-//
-// AddTopicToGroup only appends, and normalizeGroups keeps a topic in the FIRST
-// group that lists it, so an append-only "move" leaves the session behind in its
-// old group whenever that group is written first - the visible symptom is a
-// session that appears in both groups, or that never leaves the old one.
-//
-// It returns the target group, the titles the session was removed from, and
-// whether it was already filed there (in which case nothing is written).
+// group, so the session ends up in exactly one place (task 170). Thin binding
+// (tl2358): the retry and matching semantics live in the session domain
+// (internal/desktop/session.MoveTopicToGroup) — a save error reports the
+// current attempt's removals, a conflict reread keeps addressing by the
+// caller's original id/title.
 func (a *App) MoveTopicToGroup(scope, workspaceRoot, topicID, groupID, groupTitle string) (desktopGroup, []string, bool, error) {
-	topicID = strings.TrimSpace(topicID)
-	groupID = strings.TrimSpace(groupID)
-	groupTitle = strings.TrimSpace(groupTitle)
-	if topicID == "" {
-		return desktopGroup{}, nil, false, fmt.Errorf("topicId is required")
-	}
-	if groupID == "" && groupTitle == "" {
-		return desktopGroup{}, nil, false, fmt.Errorf("group or groupId is required")
-	}
-	// CAS retry, same contract as AddTopicToGroup: the sidebar may hold the
-	// snapshot we just read, and a lost update would silently drop the move.
-	for attempt := 0; attempt < 5; attempt++ {
-		snapshot, err := a.GetProjectGroups(scope, workspaceRoot)
-		if err != nil {
-			return desktopGroup{}, nil, false, err
-		}
-		groups := append([]desktopGroup(nil), snapshot.Groups...)
-		target := -1
-		for i, g := range groups {
-			if groupID != "" {
-				if strings.EqualFold(strings.TrimSpace(g.ID), groupID) {
-					target = i
-					break
-				}
-				continue
-			}
-			if strings.EqualFold(strings.TrimSpace(g.Title), groupTitle) {
-				target = i
-				break
-			}
-		}
-		alreadyFiled := target >= 0 && groupContainsTopic(groups[target], topicID)
-		removed := make([]string, 0, 1)
-		for i := range groups {
-			if i == target || !groupContainsTopic(groups[i], topicID) {
-				continue
-			}
-			kept := make([]string, 0, len(groups[i].TopicIDs))
-			for _, member := range groups[i].TopicIDs {
-				if member != topicID {
-					kept = append(kept, member)
-				}
-			}
-			groups[i].TopicIDs = kept
-			removed = append(removed, strings.TrimSpace(groups[i].Title))
-		}
-		if target < 0 {
-			if groupID == "" {
-				groupID = "collab-" + strings.ToLower(groupTitle)
-			}
-			if groupTitle == "" {
-				// An id with no title is not a usable label; the sidebar shows
-				// the id rather than an empty row.
-				groupTitle = groupID
-			}
-			groups = append(groups, desktopGroup{ID: groupID, Title: groupTitle, TopicIDs: []string{topicID}})
-			target = len(groups) - 1
-		} else if !alreadyFiled {
-			groups[target].TopicIDs = append(append([]string(nil), groups[target].TopicIDs...), topicID)
-		}
-		moved := groups[target]
-		if alreadyFiled && len(removed) == 0 {
-			// Nothing to write: the session is already only in the target group.
-			return moved, nil, true, nil
-		}
-		result, err := a.SaveSessionGroupsVersioned(scope, workspaceRoot, snapshot.Revision, groups)
-		if err != nil {
-			return desktopGroup{}, removed, alreadyFiled, err
-		}
-		if result.Applied {
-			return moved, removed, alreadyFiled, nil
-		}
-	}
-	return desktopGroup{}, nil, false, fmt.Errorf("session group %q: config changed concurrently, retry", textutil.First(groupID, groupTitle))
+	group, removed, alreadyFiled, err := session.MoveTopicToGroup(manageHost{a}, scope, workspaceRoot, topicID, groupID, groupTitle)
+	return group, removed, alreadyFiled, err
 }
 
 type desktopBatchMoveToGroupItem struct {
@@ -739,106 +602,34 @@ type desktopBatchMoveToGroupResult struct {
 
 // BatchMoveToGroup files several topics into one group AND removes each from
 // every other group (MoveTopicToGroup's task-170 semantics, applied batch-wise).
-// tl1240: the whole batch is ONE read-modify-write of the groups file — N
-// single-topic CAS calls would race each other on the same file and amplify
-// IO through retries. One CAS retry loop covers the batch like the single move.
+// tl1240: the whole batch is ONE read-modify-write of the groups file. Thin
+// binding (tl2358): the batch lives in the session domain
+// (internal/desktop/session.BatchMoveToGroup); the root types
+// (desktopBatchMoveToGroupItem/Result) keep their JSON shape and the adapter
+// maps failures too — only a confirmed round carries Group and counters.
 func (a *App) BatchMoveToGroup(scope, workspaceRoot string, topicIDs []string, groupID, groupTitle string) (desktopBatchMoveToGroupResult, error) {
-	result := desktopBatchMoveToGroupResult{Items: []desktopBatchMoveToGroupItem{}}
+	empty := desktopBatchMoveToGroupResult{Items: []desktopBatchMoveToGroupItem{}}
 	ordered := normalizedBatchTopicIDs(topicIDs)
 	if len(ordered) == 0 {
-		return result, fmt.Errorf("topicId is required")
+		return empty, fmt.Errorf("topicId is required")
 	}
 	groupID = strings.TrimSpace(groupID)
 	groupTitle = strings.TrimSpace(groupTitle)
 	if groupID == "" && groupTitle == "" {
-		return result, fmt.Errorf("group or groupId is required")
+		return empty, fmt.Errorf("group or groupId is required")
 	}
-	for _, topicID := range ordered {
-		result.Items = append(result.Items, desktopBatchMoveToGroupItem{TopicID: topicID})
+	outcome, err := session.BatchMoveToGroup(manageHost{a}, scope, workspaceRoot, ordered, groupID, groupTitle)
+	result := desktopBatchMoveToGroupResult{Items: []desktopBatchMoveToGroupItem{}}
+	for _, item := range outcome.Items {
+		result.Items = append(result.Items, desktopBatchMoveToGroupItem{TopicID: item.TopicID, OK: item.OK, AlreadyFiled: item.AlreadyFiled, Error: item.Error})
 	}
-	// CAS retry, same contract as MoveTopicToGroup: the sidebar may hold the
-	// snapshot we just read, and a lost update would silently drop the moves.
-	for attempt := 0; attempt < 5; attempt++ {
-		snapshot, err := a.GetProjectGroups(scope, workspaceRoot)
-		if err != nil {
-			return result, err
-		}
-		groups := append([]desktopGroup(nil), snapshot.Groups...)
-		target := -1
-		for i, g := range groups {
-			if groupID != "" {
-				if strings.EqualFold(strings.TrimSpace(g.ID), groupID) {
-					target = i
-					break
-				}
-				continue
-			}
-			if strings.EqualFold(strings.TrimSpace(g.Title), groupTitle) {
-				target = i
-				break
-			}
-		}
-		if target < 0 {
-			if groupID == "" {
-				groupID = "collab-" + strings.ToLower(groupTitle)
-			}
-			if groupTitle == "" {
-				// An id with no title is not a usable label; the sidebar shows
-				// the id rather than an empty row.
-				groupTitle = groupID
-			}
-			groups = append(groups, desktopGroup{ID: groupID, Title: groupTitle, TopicIDs: []string{}})
-			target = len(groups) - 1
-		}
-		changed := false
-		for idx := range result.Items {
-			item := &result.Items[idx]
-			topicID := item.TopicID
-			alreadyFiled := groupContainsTopic(groups[target], topicID)
-			removedFrom := 0
-			for i := range groups {
-				if i == target || !groupContainsTopic(groups[i], topicID) {
-					continue
-				}
-				kept := make([]string, 0, len(groups[i].TopicIDs))
-				for _, member := range groups[i].TopicIDs {
-					if member != topicID {
-						kept = append(kept, member)
-					}
-				}
-				groups[i].TopicIDs = kept
-				removedFrom++
-			}
-			if !alreadyFiled {
-				groups[target].TopicIDs = append(groups[target].TopicIDs, topicID)
-			}
-			item.AlreadyFiled = alreadyFiled && removedFrom == 0
-			item.OK = true
-			if !item.AlreadyFiled {
-				changed = true
-			}
-		}
-		moved := groups[target]
-		if !changed {
-			// Every topic is already only in the target group: nothing to write.
-			result.Group = moved
-			return finalizeBatchMoveResult(result), nil
-		}
-		saved, err := a.SaveSessionGroupsVersioned(scope, workspaceRoot, snapshot.Revision, groups)
-		if err != nil {
-			return result, err
-		}
-		if saved.Applied {
-			result.Group = moved
-			return finalizeBatchMoveResult(result), nil
-		}
-		// Revision moved underneath us: reset per-topic flags and recompute
-		// against the fresh snapshot on the next attempt.
-		for idx := range result.Items {
-			result.Items[idx] = desktopBatchMoveToGroupItem{TopicID: result.Items[idx].TopicID}
-		}
+	result.Group = outcome.Group
+	if err != nil {
+		// Failure paths map too: bare ordered ids / this-round flags, counters
+		// zero — the domain round that failed was never confirmed.
+		return result, err
 	}
-	return result, fmt.Errorf("session group %q: config changed concurrently, retry", textutil.First(groupID, groupTitle))
+	return finalizeBatchMoveResult(result), nil
 }
 
 // finalizeBatchMoveResult recomputes the batch counters from the per-topic
@@ -852,16 +643,6 @@ func finalizeBatchMoveResult(result desktopBatchMoveToGroupResult) desktopBatchM
 		}
 	}
 	return result
-}
-
-// groupContainsTopic reports whether a group lists the topic.
-func groupContainsTopic(group desktopGroup, topicID string) bool {
-	for _, member := range group.TopicIDs {
-		if member == topicID {
-			return true
-		}
-	}
-	return false
 }
 
 func (a *App) SaveSessionGroups(scope, workspaceRoot string, groups []desktopGroup) error {

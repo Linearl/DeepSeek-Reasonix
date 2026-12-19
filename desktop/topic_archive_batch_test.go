@@ -373,8 +373,14 @@ func TestBatchMoveToGroupValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := NewApp()
-	if _, err := app.BatchMoveToGroup("project", root, nil, "", "Two"); err == nil {
+	// tl2358: parameter errors keep the Items empty-array semantics — the
+	// frontend contract serialises [] , never null.
+	rejected, err := app.BatchMoveToGroup("project", root, nil, "", "Two")
+	if err == nil {
 		t.Fatal("empty topic list should be rejected")
+	}
+	if rejected.Items == nil {
+		t.Fatal("rejected batch must keep Items as an empty array, not nil")
 	}
 	if _, err := app.BatchMoveToGroup("project", root, []string{"m1"}, "", ""); err == nil {
 		t.Fatal("missing group args should be rejected")

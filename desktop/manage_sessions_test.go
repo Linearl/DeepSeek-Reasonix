@@ -254,7 +254,7 @@ func TestManageSessionsMoveAction(t *testing.T) {
 	if !slices.Equal(byID["collab-team"].TopicIDs, []string{"topic-a"}) {
 		t.Fatalf("groups after move = %#v", groups)
 	}
-	if groupContainsTopic(byID["grp-old"], "topic-a") {
+	if session.GroupContainsTopic(byID["grp-old"], "topic-a") {
 		t.Fatalf("session left behind in old group: %#v", groups)
 	}
 }
