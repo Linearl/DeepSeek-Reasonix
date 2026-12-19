@@ -379,10 +379,8 @@ type Settings interface {
 	SetDisplayRecorder(fn func(content, display string))
 	ApplyComposerProfile(plan bool, toolApprovalMode, goal string) ([]string, error)
 	// ApplyComposerProfileAutopilot (tl2382) is ApplyComposerProfile for the
-	// autopilot tier: the serve /composer-profile entry reads the [desktop]
-	// preference-derived bounds into posture and the controller applies the
-	// task-465 two-axis semantics (implied yolo, dim-2 survives, live posture
-	// arm/fallback). See composer_profile_autopilot.go.
+	// autopilot tier (implied yolo, dim-2 survives, posture arm/fallback).
+	// See composer_profile_autopilot.go.
 	ApplyComposerProfileAutopilot(toolApprovalMode, goal string, posture AutopilotPosture) ([]string, error)
 	SystemPrompt() string
 }

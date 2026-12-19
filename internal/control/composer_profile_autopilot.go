@@ -30,27 +30,19 @@ type AutopilotPosture struct {
 
 // ApplyComposerProfileAutopilot is ApplyComposerProfile for the autopilot tier
 // (task 465 two-axis matrix; serve POST /composer-profile case "autopilot",
-// tl2382). The desktop authority for this operation is
-// SetCollaborationModeForTab("autopilot") + applyCollabModeEffects:
+// tl2382). Desktop authority: SetCollaborationModeForTab("autopilot") plus
+// applyCollabModeEffects. Semantics:
 //
-//   - the task-325 yolo precondition is AUTO-SATISFIED, never refused: a
-//     non-yolo request approval moves to yolo by itself (assumed yolo) and
-//     that switch drains pending approvals exactly like a manual yolo pick;
-//     an already-yolo controller keeps its drain history untouched;
-//   - dim-2 (plan/goal) survives the tier switch: an empty goal neither sets
-//     nor clears the durable goal and the plan axis stays untouched — goal ×
-//     autopilot is a legal product state; a non-empty goal is a full-profile
-//     write that sets the goal and drops plan (goal outranks plan, same as
-//     ApplyComposerProfile);
-//   - posture.MaxRuntime > 0 arms the unattended posture on a live controller
-//     (ArmAutopilotPosture: an already-armed controller is never re-armed, so
-//     the goal machine's wall-clock deadline never extends); MaxRuntime <= 0
-//     drops a live posture instead (the preference-off fallback, tl1795 leave
-//     direction) and leaves the approval axis untouched.
+//   - the task-325 yolo precondition is AUTO-SATISFIED, never refused (assumed
+//     yolo), draining like a manual yolo pick; already-yolo never re-drains;
+//   - dim-2 survives: an empty goal neither sets nor clears the durable goal
+//     and plan stays untouched (goal × autopilot is legal); a non-empty goal
+//     is a full-profile write (goal lands, plan drops);
+//   - MaxRuntime > 0 arms the live posture (already-armed never re-arms, so
+//     the wall-clock deadline never extends); <= 0 drops a live posture
+//     (preference-off fallback) and leaves approval untouched.
 //
-// Transactional like ApplyComposerProfile: the only fallible mutation (durable
-// Goal state) commits first, so a persistence failure leaves the posture and
-// approval axes unchanged.
+// Transactional: the fallible durable Goal write commits first; a failure leaves posture and approval unchanged.
 func (c *Controller) ApplyComposerProfileAutopilot(toolApprovalMode, goal string, posture AutopilotPosture) ([]string, error) {
 	toolApprovalMode = strings.ToLower(strings.TrimSpace(toolApprovalMode))
 	switch toolApprovalMode {
@@ -71,20 +63,17 @@ func (c *Controller) ApplyComposerProfileAutopilot(toolApprovalMode, goal string
 	wasAutopilot := c.autopilot.Load()
 	if posture.MaxRuntime <= 0 {
 		// Preference off / unbounded bound: the tier falls back — approval and
-		// dim-2 stay untouched, and a live unattended posture drops with the
-		// tier (the desktop leave direction) so the ask chain keeps no
-		// unattended timers behind an attended session. Nothing was
-		// auto-allowed, so the drain list stays empty.
+		// dim-2 stay untouched, and a live posture drops with the tier (tl1795
+		// leave direction). Nothing was auto-allowed, so drained stays empty.
 		if wasAutopilot {
 			c.ClearAutopilotPosture()
 		}
 		return []string{}, nil
 	}
 	if !wasAutopilot {
-		// tl1804 join direction: raises the unattended posture on the live
-		// controller before the approval pin, mirroring the desktop
-		// applyCollabModeEffects ordering. A refused arm (unbounded or
-		// already-armed) changes nothing.
+		// tl1804 join direction: raise the unattended posture before the
+		// approval pin (desktop applyCollabModeEffects ordering). A refused
+		// arm (unbounded or already-armed) changes nothing.
 		c.ArmAutopilotPosture(posture.ApprovalGrace, posture.AskWait, posture.AskTimeoutEnabled, posture.AskAutoContinue, posture.MaxRuntime)
 	}
 	// The drain list stays a non-nil empty slice when no approval switch

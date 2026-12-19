@@ -51,10 +51,9 @@ func (s *Server) composerProfile(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return
 		}
-		// X4 判据锚 (desktop parity: "desktop: autopilot toggle" in
-		// SetCollaborationModeForTab): every input and the outcome in one
-		// line, so "did my autopilot toggle actually land" is answerable from
-		// the serve log alone. assumed_yolo is the task-465 decision record.
+		// X4 判据锚 (desktop parity: "desktop: autopilot toggle"): every input
+		// and the outcome in one line, answerable from the serve log alone.
+		// assumed_yolo is the task-465 decision record.
 		approval := strings.ToLower(strings.TrimSpace(body.ToolApprovalMode))
 		slog.Info("serve: autopilot toggle", "preference_on", posture.MaxRuntime > 0,
 			"approval_mode", approval, "applied", posture.MaxRuntime > 0,

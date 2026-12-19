@@ -1,13 +1,8 @@
 package serve
 
-// tl2382: POST /composer-profile accepts the autopilot collaboration tier.
-// The desktop authority for the semantics is SetCollaborationModeForTab
-// ("autopilot") + applyCollabModeEffects: implied yolo (task 465 auto-satisfy
-// of the task-325 precondition), dim-2 (plan/goal) survives the tier switch,
-// and the [desktop] preference gate refuses to start an unbounded unattended
-// run (tier falls back instead). Every test isolates the user config under
-// REASONIX_HOME so the preference gate reads a fixture, never a developer's
-// real config.toml.
+// tl2382: POST /composer-profile accepts the autopilot tier. Semantics
+// authority = desktop SetCollaborationModeForTab("autopilot") (implied yolo,
+// dim-2 survives, preference gate). Tests isolate user config under REASONIX_HOME.
 
 import (
 	"context"
@@ -35,11 +30,9 @@ func tl2382TestServer(t *testing.T, maxRuntime string) (*httptest.Server, *contr
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("REASONIX_HOME", filepath.Join(home, "reasonix"))
-	// The redirected cache home hosts process-local SQLite singletons
-	// (usage/history/task catalogs). Close them before the TempDir RemoveAll
-	// or the Windows unlink fails — same discipline as the desktop
-	// isolateDesktopUserDirs helper. Registered before the server cleanup so
-	// LIFO order closes the server first.
+	// Process-local SQLite singletons live under the redirected cache home;
+	// close them before TempDir RemoveAll or the Windows unlink fails (same
+	// discipline as desktop isolateDesktopUserDirs). LIFO closes the server first.
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

@@ -2,8 +2,7 @@ package control
 
 // tl2382: ApplyComposerProfileAutopilot controller-level semantics. The
 // transactional discipline mirrors TestApplyComposerProfileIsTransactional…
-// (the only fallible mutation — durable Goal state — commits first, so a
-// persistence failure leaves the posture and approval axes unchanged).
+// (fallible durable Goal state commits first; failure leaves posture/approval).
 
 import (
 	"os"
