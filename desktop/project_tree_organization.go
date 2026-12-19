@@ -645,16 +645,6 @@ func finalizeBatchMoveResult(result desktopBatchMoveToGroupResult) desktopBatchM
 	return result
 }
 
-// groupContainsTopic reports whether a group lists the topic.
-func groupContainsTopic(group desktopGroup, topicID string) bool {
-	for _, member := range group.TopicIDs {
-		if member == topicID {
-			return true
-		}
-	}
-	return false
-}
-
 func (a *App) SaveSessionGroups(scope, workspaceRoot string, groups []desktopGroup) error {
 	scope, workspaceRoot, err := normalizeOrganizationTarget(scope, workspaceRoot)
 	if err != nil {

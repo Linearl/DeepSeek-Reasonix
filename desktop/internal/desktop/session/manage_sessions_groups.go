@@ -21,12 +21,12 @@ import (
 type mutateStage int
 
 const (
-	mutateStageApplied mutateStage = iota // the versioned save applied
-	mutateStageUnchanged                  // the callback reported no change; nothing written
-	mutateStageRejected                   // the callback refused (domain-level error)
-	mutateStageReadError                  // reading the roster failed
-	mutateStageWriteError                 // the save call itself failed
-	mutateStageExhausted                  // five conflicts in a row; caller sees the retry error
+	mutateStageApplied    mutateStage = iota // the versioned save applied
+	mutateStageUnchanged                     // the callback reported no change; nothing written
+	mutateStageRejected                      // the callback refused (domain-level error)
+	mutateStageReadError                     // reading the roster failed
+	mutateStageWriteError                    // the save call itself failed
+	mutateStageExhausted                     // five conflicts in a row; caller sees the retry error
 )
 
 // mutateAttempt carries one terminal loop exit: the attempt's result (this

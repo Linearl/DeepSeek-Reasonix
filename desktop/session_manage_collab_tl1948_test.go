@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/i18n"
@@ -198,7 +199,7 @@ func TestTL1948MoveTopicToGroupLegacyMissingWorkspaceRootAndFallback(t *testing.
 	}
 	foundOrphan := false
 	for _, g := range globalGroups {
-		if g.Title == "5.定时任务" && groupContainsTopic(g, "topic_legacy_orphan_no_ws") {
+		if g.Title == "5.定时任务" && session.GroupContainsTopic(g, "topic_legacy_orphan_no_ws") {
 			foundOrphan = true
 		}
 	}

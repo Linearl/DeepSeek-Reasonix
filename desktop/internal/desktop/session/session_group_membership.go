@@ -130,9 +130,9 @@ type moveTopicResult struct {
 // It returns the target group, the titles the session was removed from, and
 // whether it was already filed there (in which case nothing is written).
 //
-// tl2358 (red stage): the lookup below is the faithful root implementation —
-// including the stale generated id it reuses after a conflict; the fix lands
-// with the green commit.
+// Like AddTopicToGroup, the lookup keeps addressing by the caller's original
+// id/title every round — a conflict reread finds a concurrently created
+// same-title group instead of building a duplicate under a generated id.
 func MoveTopicToGroup(host ManageSessionsHost, scope, workspaceRoot, topicID, groupID, groupTitle string) (tabcore.DesktopGroup, []string, bool, error) {
 	topicID = strings.TrimSpace(topicID)
 	groupID = strings.TrimSpace(groupID)
@@ -145,20 +145,7 @@ func MoveTopicToGroup(host ManageSessionsHost, scope, workspaceRoot, topicID, gr
 	}
 	out, stage, err := mutateSessionGroupsCas[moveTopicResult](host, scope, workspaceRoot, textutil.First(groupID, groupTitle), func(groups []tabcore.DesktopGroup) ([]tabcore.DesktopGroup, tabcore.DesktopGroup, moveTopicResult, bool, error) {
 		removed := make([]string, 0, 1)
-		target := -1
-		for i, g := range groups {
-			if groupID != "" {
-				if strings.EqualFold(strings.TrimSpace(g.ID), groupID) {
-					target = i
-					break
-				}
-				continue
-			}
-			if strings.EqualFold(strings.TrimSpace(g.Title), groupTitle) {
-				target = i
-				break
-			}
-		}
+		target := findSessionGroup(groups, groupID, groupTitle)
 		alreadyFiled := target >= 0 && GroupContainsTopic(groups[target], topicID)
 		for i := range groups {
 			if i == target || !GroupContainsTopic(groups[i], topicID) {
@@ -174,15 +161,9 @@ func MoveTopicToGroup(host ManageSessionsHost, scope, workspaceRoot, topicID, gr
 			removed = append(removed, strings.TrimSpace(groups[i].Title))
 		}
 		if target < 0 {
-			if groupID == "" {
-				groupID = "collab-" + strings.ToLower(groupTitle)
-			}
-			if groupTitle == "" {
-				// An id with no title is not a usable label; the sidebar shows
-				// the id rather than an empty row.
-				groupTitle = groupID
-			}
-			groups = append(groups, tabcore.DesktopGroup{ID: groupID, Title: groupTitle, TopicIDs: []string{topicID}})
+			createID, createTitle := deriveMissingGroup(groupID, groupTitle)
+			created := tabcore.DesktopGroup{ID: createID, Title: createTitle, TopicIDs: []string{topicID}}
+			groups = append(groups, created)
 			target = len(groups) - 1
 		} else if !alreadyFiled {
 			members := append([]string(nil), groups[target].TopicIDs...)
@@ -242,8 +223,9 @@ type batchMoveRound struct {
 // topicIDs must arrive trimmed/deduped in first-seen order (the root entry
 // normalizes with normalizedBatchTopicIDs before calling in).
 //
-// tl2358 (red stage): faithful root implementation — including the in-place
-// member append and the stale generated id reused after a conflict.
+// Like the single move, the lookup keeps addressing by the caller's original
+// id/title every round, and the target member slice is copied before each
+// append so the pre-save snapshot the conflict reread depends on stays intact.
 func BatchMoveToGroup(host ManageSessionsHost, scope, workspaceRoot string, topicIDs []string, groupID, groupTitle string) (BatchMoveTopicOutcome, error) {
 	groupID = strings.TrimSpace(groupID)
 	groupTitle = strings.TrimSpace(groupTitle)
@@ -260,30 +242,10 @@ func BatchMoveToGroup(host ManageSessionsHost, scope, workspaceRoot string, topi
 		skeleton = append(skeleton, BatchMoveTopicItem{TopicID: topicID})
 	}
 	out, stage, err := mutateSessionGroupsCas[batchMoveRound](host, scope, workspaceRoot, textutil.First(groupID, groupTitle), func(groups []tabcore.DesktopGroup) ([]tabcore.DesktopGroup, tabcore.DesktopGroup, batchMoveRound, bool, error) {
-		target := -1
-		for i, g := range groups {
-			if groupID != "" {
-				if strings.EqualFold(strings.TrimSpace(g.ID), groupID) {
-					target = i
-					break
-				}
-				continue
-			}
-			if strings.EqualFold(strings.TrimSpace(g.Title), groupTitle) {
-				target = i
-				break
-			}
-		}
+		target := findSessionGroup(groups, groupID, groupTitle)
 		if target < 0 {
-			if groupID == "" {
-				groupID = "collab-" + strings.ToLower(groupTitle)
-			}
-			if groupTitle == "" {
-				// An id with no title is not a usable label; the sidebar shows
-				// the id rather than an empty row.
-				groupTitle = groupID
-			}
-			groups = append(groups, tabcore.DesktopGroup{ID: groupID, Title: groupTitle, TopicIDs: []string{}})
+			createID, createTitle := deriveMissingGroup(groupID, groupTitle)
+			groups = append(groups, tabcore.DesktopGroup{ID: createID, Title: createTitle, TopicIDs: []string{}})
 			target = len(groups) - 1
 		}
 		flags := make([]BatchMoveTopicItem, len(skeleton))
@@ -307,7 +269,9 @@ func BatchMoveToGroup(host ManageSessionsHost, scope, workspaceRoot string, topi
 				removedFrom++
 			}
 			if !alreadyFiled {
-				groups[target].TopicIDs = append(groups[target].TopicIDs, topicID)
+				// Copy the backing array before appending (see AddTopicToGroup).
+				members := append([]string(nil), groups[target].TopicIDs...)
+				groups[target].TopicIDs = append(members, topicID)
 			}
 			flags[idx].AlreadyFiled = alreadyFiled && removedFrom == 0
 			flags[idx].OK = true

@@ -32,6 +32,7 @@ import (
 	"os"
 	"path/filepath"
 	"reasonix/desktop/internal/desktop/heartbeat"
+	"reasonix/desktop/internal/desktop/session"
 	"slices"
 	"strings"
 	"testing"
@@ -376,7 +377,7 @@ func TestMigratedHeartbeatTopicNotRefiledIntoGlobalHeartbeatGroup(t *testing.T) 
 	filed := app.fileHeartbeatTopics([]desktopGroup{})
 	found := false
 	for _, group := range filed {
-		if group.ID == heartbeatGroupID && groupContainsTopic(group, "topic-hb") {
+		if group.ID == heartbeatGroupID && session.GroupContainsTopic(group, "topic-hb") {
 			found = true
 		}
 	}
@@ -392,7 +393,7 @@ func TestMigratedHeartbeatTopicNotRefiledIntoGlobalHeartbeatGroup(t *testing.T) 
 
 	// 迁移动后：话题注册归属已在项目，filing 不得再拉回 global。
 	for _, group := range app.fileHeartbeatTopics([]desktopGroup{}) {
-		if groupContainsTopic(group, "topic-hb") {
+		if session.GroupContainsTopic(group, "topic-hb") {
 			t.Fatalf("migrated heartbeat topic re-filed into global roster: %+v", group)
 		}
 	}
@@ -401,7 +402,7 @@ func TestMigratedHeartbeatTopicNotRefiledIntoGlobalHeartbeatGroup(t *testing.T) 
 		t.Fatalf("read global roster: %v", err)
 	}
 	for _, group := range roster.Groups {
-		if groupContainsTopic(group, "topic-hb") {
+		if session.GroupContainsTopic(group, "topic-hb") {
 			t.Fatalf("migrated heartbeat topic visible in global roster: %+v", group)
 		}
 	}
