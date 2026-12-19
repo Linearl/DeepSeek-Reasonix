@@ -2,13 +2,13 @@
   "limits": {
     "banner": 195,
     "commented-code": 5,
-    "complexity": 2797,
+    "complexity": 2798,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22484,
-    "file-size": 175665,
+    "essay": 22502,
+    "file-size": 175606,
     "function-size": 19778,
-    "layering": 2,
+    "layering": 3,
     "marker": 0,
     "narrative": 187,
     "struct-state": 234,
@@ -6577,6 +6577,12 @@
     "internal/serve/manage_groups.go": {
       "essay": 7
     },
+    "internal/serve/models_view.go": {
+      "essay": 7
+    },
+    "internal/serve/models_view_tl2377_test.go": {
+      "essay": 3
+    },
     "internal/serve/projects_test.go": {
       "essay": 2
     },
@@ -6591,7 +6597,7 @@
     },
     "internal/serve/serve.go": {
       "essay": 86,
-      "file-size": 1679,
+      "file-size": 1592,
       "function-size": 26,
       "narrative": 6
     },
@@ -6642,8 +6648,10 @@
       "essay": 4
     },
     "internal/servepool/gateway.go": {
-      "essay": 74,
-      "file-size": 351,
+      "complexity": 1,
+      "essay": 79,
+      "file-size": 379,
+      "layering": 1,
       "narrative": 1
     },
     "internal/servepool/gateway_accesslog_tl2219_test.go": {
@@ -6687,6 +6695,9 @@
     "internal/servepool/gateway_virtual_inbox_tl2264_test.go": {
       "banner": 1,
       "essay": 9
+    },
+    "internal/servepool/gateway_virtual_models_tl2377_test.go": {
+      "essay": 3
     },
     "internal/servepool/open_singleflight_tl2211_test.go": {
       "essay": 5
