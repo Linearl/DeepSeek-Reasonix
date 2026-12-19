@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"reasonix/internal/config"
+	"reasonix/internal/obsredact"
 )
 
 const (
@@ -152,7 +153,15 @@ func InstallDesktopLogging() {
 		// breaking startup over diagnostics.
 		return
 	}
-	log.SetOutput(w)
+	// tl1980: every byte reaching the desktop.log family (full log via std
+	// log + slog, alert log via the split handler below) passes the
+	// obsredact boundary first — credential-shaped values and user-path
+	// account names are replaced before they land on an observation surface.
+	// One wrapper instance serves both sinks that share the rolling writer
+	// (std log and the slog full handler); lines from both are complete, so
+	// the internal line buffer stays empty in practice.
+	redacted := obsredact.NewWriter(w)
+	log.SetOutput(redacted)
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 	// slog defaults to stderr too, and the serve/servepool layers log via
 	// slog — rebind the default logger so those lines land in the file.
@@ -162,7 +171,7 @@ func InstallDesktopLogging() {
 	// nothing else observes, and their detail lives at Debug. The default stays Info
 	// so an ordinary log is not buried; REASONIX_DESKTOP_LOG=debug is what a bug
 	// report should be reproduced under.
-	fullHandler := slog.NewTextHandler(w, &slog.HandlerOptions{Level: desktopLogLevel()})
+	fullHandler := slog.NewTextHandler(redacted, &slog.HandlerOptions{Level: desktopLogLevel()})
 	// tl 1097: after the full-log writer is in place, layer the WARN/ERROR-only
 	// alert-log writer on top (desktop-alerts.log, same directory). The full
 	// handler keeps writing every level to desktop.log byte-for-byte unchanged.
@@ -179,8 +188,10 @@ func desktopAlertSplitHandler(full slog.Handler, alert *alertLogLevelWriter) slo
 		return full
 	}
 	return &compositeSlogHandler{
-		full:  full,
-		alert: slog.NewTextHandler(alert, &slog.HandlerOptions{Level: slog.LevelWarn}),
+		full: full,
+		// tl1980: the alert family is an observation surface too — same
+		// redaction boundary as the full log.
+		alert: slog.NewTextHandler(obsredact.NewWriter(alert), &slog.HandlerOptions{Level: slog.LevelWarn}),
 	}
 }
 

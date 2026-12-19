@@ -44,6 +44,7 @@ import (
 	"time"
 
 	"reasonix/internal/config"
+	"reasonix/internal/obsredact"
 )
 
 const (
@@ -106,6 +107,27 @@ type serveLogFile struct {
 	// f/size are owned exclusively by the drain goroutine — no lock.
 	f    *os.File
 	size int64
+
+	// redact (tl1980) is the observation-exit sanitization boundary for the
+	// captured serve output: credential-shaped values and user-path account
+	// names never reach serve.log. Owned exclusively by the drain goroutine
+	// (like f/size), so its line buffer needs no lock.
+	redact *obsredact.Writer
+}
+
+// drainFileWriter adapts a serveLogFile to the io.Writer the redaction
+// boundary writes into: every Write re-reads the drain goroutine's current
+// file handle (rotate may swap it) and updates the size accounting with the
+// actual redacted byte count.
+type drainFileWriter serveLogFile
+
+func (d *drainFileWriter) Write(p []byte) (int, error) {
+	if d.f == nil {
+		return 0, fmt.Errorf("serve log: file closed")
+	}
+	n, err := d.f.Write(p)
+	d.size += int64(n)
+	return n, err
 }
 
 // newServeLogFile opens the log file synchronously (so open failure is the
@@ -144,6 +166,7 @@ func newServeLogHandle(path string, maxSizeBytes int64, maxBackups, queueDepth i
 		f:          f,
 		size:       size,
 	}
+	w.redact = obsredact.NewWriter((*drainFileWriter)(w))
 	if header != "" {
 		// Construction-time enqueue cannot overflow: the queue was just made.
 		w.ch <- []byte(header)
@@ -226,6 +249,9 @@ func (w *serveLogFile) drain() {
 	for b := range w.ch {
 		w.writeChunk(b)
 	}
+	// Flush the redaction boundary's partial-line buffer before the summary
+	// line so the file tail stays well-formed (tl1980).
+	_ = w.redact.Close()
 	if d := w.dropped.Load(); d > 0 {
 		_, _ = w.f.WriteString(fmt.Sprintf(
 			"[serve-log] closed; %d chunk(s) dropped (async queue overflow or write failure) — the tail is approximate\n", d))
@@ -247,8 +273,10 @@ func (w *serveLogFile) writeChunk(b []byte) {
 		w.dropped.Add(1)
 		return
 	}
-	n, err := w.f.Write(b)
-	w.size += int64(n)
+	// tl1980: bytes reach serve.log only through the redaction boundary; the
+	// adapter updates size with the redacted count (rotation estimation above
+	// stays on the raw chunk length — a few bytes early rotation, bounded).
+	n, err := w.redact.Write(b)
 	if err != nil || n < len(b) {
 		w.dropped.Add(1)
 	}
