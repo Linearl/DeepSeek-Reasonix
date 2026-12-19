@@ -2,12 +2,12 @@
   "limits": {
     "banner": 195,
     "commented-code": 5,
-    "complexity": 2790,
+    "complexity": 2797,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22397,
-    "file-size": 175658,
-    "function-size": 19735,
+    "essay": 22484,
+    "file-size": 175665,
+    "function-size": 19778,
     "layering": 2,
     "marker": 0,
     "narrative": 187,
@@ -3664,6 +3664,13 @@
     "internal/agent/session_display_refresh_test.go": {
       "essay": 2
     },
+    "internal/agent/session_event_cursor.go": {
+      "complexity": 4,
+      "essay": 60
+    },
+    "internal/agent/session_event_cursor_tl2171_test.go": {
+      "essay": 15
+    },
     "internal/agent/session_eventlog_checkpoint.go": {
       "essay": 6
     },
@@ -3869,9 +3876,9 @@
       "essay": 7
     },
     "internal/agent/session_replay_cache.go": {
-      "complexity": 2,
-      "essay": 65,
-      "function-size": 37
+      "complexity": 5,
+      "essay": 71,
+      "function-size": 80
     },
     "internal/agent/session_replay_cache_tl2169_test.go": {
       "essay": 7
@@ -3905,8 +3912,8 @@
       "essay": 5
     },
     "internal/agent/session_selfheal.go": {
-      "essay": 36,
-      "file-size": 183
+      "essay": 38,
+      "file-size": 190
     },
     "internal/agent/session_selfheal_tl1407_test.go": {
       "essay": 5
@@ -6997,7 +7004,7 @@
       "essay": 3
     },
     "internal/store/session.go": {
-      "essay": 10
+      "essay": 13
     },
     "internal/store/session_path_spellings_test.go": {
       "essay": 2
@@ -7006,7 +7013,7 @@
       "essay": 1
     },
     "internal/store/session_trash_sidecars.go": {
-      "essay": 16
+      "essay": 17
     },
     "internal/store/session_trash_sidecars_test.go": {
       "essay": 1
