@@ -565,73 +565,13 @@ func topicOriginIsHeartbeat(raw json.RawMessage) bool {
 }
 
 // AddTopicToGroup files a topic into a collaboration group, creating the group
-// when it does not exist yet (task 144). Grouping is organisational only: it
-// uses the topic id, so renaming a session never moves it out of its group, and
-// addressing still goes through the session's contact_id.
-//
-// groupID, when given, is authoritative: an existing group is matched by id, not
-// by title. Matching on the title alone made two teams with the same name merge,
-// and made a group renamed by the user unreachable.
+// when it does not exist yet (task 144). Thin binding (tl2358): the retry and
+// matching semantics live in the session domain
+// (internal/desktop/session.AddTopicToGroup) — the conflict reread keeps
+// addressing by the caller's original id/title, never by a generated id from a
+// previous attempt.
 func (a *App) AddTopicToGroup(scope, workspaceRoot, topicID, groupID, groupTitle string) error {
-	topicID = strings.TrimSpace(topicID)
-	groupID = strings.TrimSpace(groupID)
-	groupTitle = strings.TrimSpace(groupTitle)
-	if topicID == "" {
-		return fmt.Errorf("topicId is required")
-	}
-	if groupID == "" && groupTitle == "" {
-		return nil
-	}
-	// CAS retry: another writer (sidebar drag, heartbeat filing) may hold the
-	// snapshot we just read, and a lost update would silently drop the new
-	// session out of its team.
-	for attempt := 0; attempt < 5; attempt++ {
-		snapshot, err := a.GetProjectGroups(scope, workspaceRoot)
-		if err != nil {
-			return err
-		}
-		groups := append([]desktopGroup(nil), snapshot.Groups...)
-		target := -1
-		for i, g := range groups {
-			if groupID != "" {
-				if strings.EqualFold(strings.TrimSpace(g.ID), groupID) {
-					target = i
-					break
-				}
-				continue
-			}
-			if strings.EqualFold(strings.TrimSpace(g.Title), groupTitle) {
-				target = i
-				break
-			}
-		}
-		if target < 0 {
-			if groupID == "" {
-				groupID = "collab-" + strings.ToLower(groupTitle)
-			}
-			if groupTitle == "" {
-				// An id with no title is not a usable group label; fall back to
-				// the id so the row is still readable in the sidebar.
-				groupTitle = groupID
-			}
-			groups = append(groups, desktopGroup{ID: groupID, Title: groupTitle, TopicIDs: []string{topicID}})
-		} else {
-			for _, member := range groups[target].TopicIDs {
-				if member == topicID {
-					return nil
-				}
-			}
-			groups[target].TopicIDs = append(groups[target].TopicIDs, topicID)
-		}
-		result, err := a.SaveSessionGroupsVersioned(scope, workspaceRoot, snapshot.Revision, groups)
-		if err != nil {
-			return err
-		}
-		if result.Applied {
-			return nil
-		}
-	}
-	return fmt.Errorf("session group %q: config changed concurrently, retry", textutil.First(groupID, groupTitle))
+	return session.AddTopicToGroup(manageHost{a}, scope, workspaceRoot, topicID, groupID, groupTitle)
 }
 
 // MoveTopicToGroup files a topic into a group AND removes it from every other
