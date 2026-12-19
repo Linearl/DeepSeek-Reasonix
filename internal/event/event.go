@@ -768,6 +768,31 @@ type Event struct {
 	Completion *CompletionSummaryInfo
 	// Workflow is set on WorkflowNode events (task 685).
 	Workflow *WorkflowNodeInfo
+	// UserMessage (tl2355) rides TurnStarted with the user message that opens
+	// the turn, so a remote frontend can render the user's own row the moment
+	// the turn starts instead of waiting for a transcript hydrate. Emitters
+	// that have the text at the emission point fill it; emitters that cannot
+	// (the controller admission frame precedes the transcript append and the
+	// serve submission path mints the durable id at append time) leave it nil
+	// or carry an empty ID — consumers keep their existing behavior on
+	// omission. Nil for every other kind.
+	UserMessage *TurnUserMessage
+}
+
+// TurnUserMessage (tl2355) is the user message payload TurnStarted carries so
+// remote frontends can render the opening user row immediately (see
+// Event.UserMessage). ID is the transcript message's durable id (tl2256 chain)
+// when the emitter minted it before emission — the SAME id the announce, the
+// appended transcript row and the hydrate page carry — and empty when the id
+// only exists after append (serve submission path); consumers must treat an
+// empty ID as "dedupe by content/time", not "no dedupe". Content is the
+// user-authored text (display text, unexpanded references). Timestamp is unix
+// milliseconds.
+type TurnUserMessage struct {
+	ID        string `json:"id,omitempty"`
+	Role      string `json:"role"`
+	Content   string `json:"content"`
+	Timestamp int64  `json:"timestamp,omitempty"`
 }
 
 type WorkspaceWatchState string

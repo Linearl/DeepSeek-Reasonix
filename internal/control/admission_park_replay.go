@@ -34,7 +34,9 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"time"
 
+	"reasonix/internal/event"
 	"reasonix/internal/sessioninbox"
 	"reasonix/internal/textutil"
 )
@@ -63,6 +65,10 @@ type parkedTurnReplay struct {
 	source string
 	// display is the user-visible row label; empty falls back to text.
 	display string
+	// createdAtMs (tl2355) is the submit-receipt wall clock (unix ms) stamped
+	// at construction — the moment the user's words were accepted, which may
+	// be long before a parked body actually drains into a turn.
+	createdAtMs int64
 
 	mu      sync.Mutex
 	rowID   string
@@ -70,11 +76,35 @@ type parkedTurnReplay struct {
 }
 
 func newTurnParkReplay(submit, display, source string) *parkedTurnReplay {
-	return &parkedTurnReplay{kind: parkReplayTurn, text: submit, display: display, source: source, written: make(chan struct{})}
+	return &parkedTurnReplay{kind: parkReplayTurn, text: submit, display: display, source: source, createdAtMs: time.Now().UnixMilli(), written: make(chan struct{})}
 }
 
 func newDockParkReplay(text, source string) *parkedTurnReplay {
-	return &parkedTurnReplay{kind: parkReplayDock, text: text, source: source, written: make(chan struct{})}
+	return &parkedTurnReplay{kind: parkReplayDock, text: text, source: source, createdAtMs: time.Now().UnixMilli(), written: make(chan struct{})}
+}
+
+// turnUserMessage (tl2355) is the payload the admission turn_started frame
+// carries so remote frontends can render the user's row the moment the turn
+// starts. display (the user-visible submit text) wins over the raw submit,
+// matching the inbox announce's FirstTrimmed(display, submit) convention; a
+// blank payload yields nil so the frame keeps the exact legacy shape. The ID
+// stays empty here: the serve submission path mints the transcript id at
+// append time (tl2256 desktop-direct-announce precedent), so consumers dedupe
+// by content/time on this channel.
+func (r *parkedTurnReplay) turnUserMessage() *event.TurnUserMessage {
+	if r == nil {
+		return nil
+	}
+	content := textutil.FirstTrimmed(r.display, r.text)
+	if strings.TrimSpace(content) == "" {
+		return nil
+	}
+	role := "user"
+	createdAtMs := r.createdAtMs
+	if createdAtMs == 0 {
+		createdAtMs = time.Now().UnixMilli()
+	}
+	return &event.TurnUserMessage{Role: role, Content: content, Timestamp: createdAtMs}
 }
 
 // dockedRowID returns the manifest row written at park time; empty when the

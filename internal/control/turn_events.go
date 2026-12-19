@@ -347,7 +347,13 @@ func (c *Controller) turnEventLedgerError() error {
 // refused before prepareTurnAdmission gives it one clear-and-retry (tl1292).
 const turnAdmissionRetryCooldown = 30 * time.Second
 
-func (c *Controller) prepareTurnAdmission(body func(context.Context) error) func(context.Context) error {
+// prepareTurnAdmission wraps the turn body with the durable admission
+// sequence. userMessage (tl2355) rides the persisted turn_started frame with
+// the user message that opens the turn — remote frontends render the user's
+// own row the moment the frame lands instead of waiting for a transcript
+// hydrate. Nil keeps the frame byte-identical to the legacy shape (emitters
+// without the text at hand — host-generated turns — pass nil).
+func (c *Controller) prepareTurnAdmission(body func(context.Context) error, userMessage *event.TurnUserMessage) func(context.Context) error {
 	admissionErr := c.turnEventLedgerError()
 	if admissionErr != nil {
 		var conflict *agent.SessionSnapshotConflictError
@@ -395,7 +401,7 @@ func (c *Controller) prepareTurnAdmission(body func(context.Context) error) func
 			admissionErr = err
 		} else if err := c.emitTurnEventChecked(event.Event{Kind: event.TurnStatusChanged, Status: event.TurnQueued}); err != nil {
 			admissionErr = err
-		} else if err := c.emitTurnEventChecked(event.Event{Kind: event.TurnStarted, Status: event.TurnInProgress}); err != nil {
+		} else if err := c.emitTurnEventChecked(event.Event{Kind: event.TurnStarted, Status: event.TurnInProgress, UserMessage: userMessage}); err != nil {
 			admissionErr = err
 		}
 	}

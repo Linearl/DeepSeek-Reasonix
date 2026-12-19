@@ -95,6 +95,14 @@ type Event struct {
 	// Workflow is set on workflow_node events (task 685): one DAG node state
 	// transition consumed by the workflow visualization panel.
 	Workflow *WorkflowNode `json:"workflow,omitempty"`
+	// UserMessage (tl2355) rides turn_started with the user message that opens
+	// the turn: remote frontends render the user's own row the moment the turn
+	// starts instead of waiting for a history hydrate. Additive omitempty —
+	// older frontends ignore the unknown field and keep their existing
+	// behavior; emitters that cannot know the payload leave it omitted. The
+	// field persists inside the turn-event ledger's Envelope.Event, so a
+	// replayed turn_started keeps it like MessageID/At do.
+	UserMessage *event.TurnUserMessage `json:"userMessage,omitempty"`
 }
 
 // WorkflowNode is the JSON form of event.WorkflowNodeInfo: one node state
