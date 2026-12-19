@@ -29425,9 +29425,12 @@ button.statusbar__mcp:focus-visible {
   display: flex;
   gap: 8px;
 }
-/* 性能报告面独有折叠胶囊（.crash-collapse-toggle 绝对定位右上）：head 让出
-   64px，标题与关闭 × 才不会压到胶囊下（EN「Collapse」约 68px 宽）。 */
-#performance-report-prompt .rt-notice__head {
+/* 族级折叠胶囊（.crash-collapse-toggle 绝对定位右上；tl2341 起三卡统一，
+   不再是性能报告面独有）：head 让出 64px，标题与关闭 × 才不会压到胶囊下
+   （EN「Collapse」约 68px 宽）。 */
+#performance-report-prompt .rt-notice__head,
+#hang-analysis-prompt .rt-notice__head,
+#pending-crash-entry .rt-notice__head {
   padding-right: 64px;
 }
 /* 任务 674: 真实面的「发送报告」按钮已移除（.performance-report__send 样式随之清掉）；
@@ -29440,7 +29443,8 @@ button.statusbar__mcp:focus-visible {
    过去的硬编码橙边框与 --accent 橙标题两种来源就此统一）。 */
 /* 任务 674: 弹窗折叠/收起 —— 仅切换 host 上的 crash-face--collapsed 类，
    子元素全部保留在 DOM（display:none），展开即完整还原（含分析中的提示行）；
-   折叠态缩成右下角胶囊，不再遮挡输入区。两个兜底面共用同一套类。 */
+   折叠态缩成右下角胶囊，不再遮挡输入区。tl2341 起 rt-notice 三卡 + 全窗
+   overlay 四面共用同一套类（工厂收敛进 rtNotice.ts，族内自动挂载）。 */
 .crash-collapse-toggle {
   position: absolute;
   top: 8px;
@@ -29456,7 +29460,9 @@ button.statusbar__mcp:focus-visible {
 .crash-overlay__title {
   padding-right: 84px;
 }
-#performance-report-prompt.crash-face--collapsed {
+#performance-report-prompt.crash-face--collapsed,
+#hang-analysis-prompt.crash-face--collapsed,
+#pending-crash-entry.crash-face--collapsed {
   /* 网格骨架在折叠态只剩胶囊（toggle 是 host 直接子元素）：切回 block，
      否则 3px 色条列会把胶囊挤进 3px 栅格。 */
   display: block;
@@ -29464,6 +29470,8 @@ button.statusbar__mcp:focus-visible {
   padding: 6px 10px;
 }
 #performance-report-prompt.crash-face--collapsed > :not(.crash-collapse-toggle),
+#hang-analysis-prompt.crash-face--collapsed > :not(.crash-collapse-toggle),
+#pending-crash-entry.crash-face--collapsed > :not(.crash-collapse-toggle),
 #crash-overlay.crash-face--collapsed > :not(.crash-collapse-toggle) {
   display: none;
 }

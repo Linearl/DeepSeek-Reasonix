@@ -10,9 +10,17 @@
 //   严重度语义固定（谁都不许换色）：崩溃=danger / 卡顿=warn / 性能强调=accent /
 //   中性=info。堆叠由 .rt-notice-stack 承载（column-reverse，先出现的在下）。
 //
-// 本模块只搭 DOM 骨架，不带业务语义：各面（crash.ts / hangPrompt.ts /
+// 本模块搭 DOM 骨架与族层统一能力，不带业务语义：各面（crash.ts / hangPrompt.ts /
 // pendingCrashEntry.ts）保留自己的 #id 与族类名（既有测试钩子），仅在其上挂
-// rt-notice 结构类与 data-level。
+// rt-notice 结构类与 data-level。tl2341 起折叠 affordance 也收进本层（见
+// rtNoticeCollapseToggle / rtNoticeMount）：新卡走 rtNoticeMount 即默认带折叠，
+// 不再逐卡手接——过去 affordance 各面各自决定是否挂，崩溃入口/卡顿入口两面
+// 漏挂即 20261218 用户报障。
+
+// tl2341：折叠 toggle 的文案走共用键（common.collapse/common.expand，三语齐）。
+// 本模块此前零依赖；引入 i18n 是族层折叠能力的文案来源——i18n 不反向依赖本
+// 模块，无循环。
+import { t } from "./i18n";
 
 /** 四档严重度，与 styles.css 的 .rt-notice[data-level] 规则一一对应。 */
 export type RtNoticeLevel = "info" | "warn" | "danger" | "accent";
@@ -145,7 +153,36 @@ export function rtNoticeHead(
 }
 
 /**
- * 挂载骨架：host.replaceChildren(色条, 内容列[head, ...可选槽位])。
+ * tl2341：族层统一折叠 affordance（唯一工厂实现）。行为口径照抄 Task 674 的
+ * 折叠契约（原 crash.ts 私有 collapseFaceToggle，20261219 收敛进本层）：
+ * 点击只在宿主上切换 crash-face--collapsed 类——子元素全部留在 DOM（display:none
+ * 由 CSS 承载），展开即完整还原（含进行中分析提示行）；折叠态缩成右下角小胶囊，
+ * 不遮挡 composer 输入区。label 由调用方传（族内默认走 common.collapse/expand
+ * 见 rtNoticeMount；族外参照 crash overlay 保留自己的语义键）。
+ * 重复 paint 兼容：sync() 读宿主当前类回放状态，repaint 重建 toggle 后文案与
+ * aria 自动同步（locale flip 重渲染路径依赖这一点）。
+ */
+export function rtNoticeCollapseToggle(collapseLabel: string, expandLabel: string): HTMLButtonElement {
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "crash-collapse-toggle";
+  const sync = () => {
+    const collapsed = toggle.parentElement?.classList.contains("crash-face--collapsed") ?? false;
+    toggle.textContent = collapsed ? expandLabel : collapseLabel;
+    toggle.title = collapsed ? expandLabel : collapseLabel;
+    toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+  };
+  toggle.onclick = () => {
+    toggle.parentElement?.classList.toggle("crash-face--collapsed");
+    sync();
+  };
+  sync();
+  return toggle;
+}
+
+/**
+ * 挂载骨架：host.replaceChildren(色条, 内容列[head, ...可选槽位])，末尾自动挂
+ * 统一折叠 toggle（tl2341：新卡默认带折叠，不再逐卡手接）。
  * 可选槽位传 null/undefined 自动跳过（intro / 数据块 / note 按面裁剪）。
  */
 export function rtNoticeMount(
@@ -162,4 +199,5 @@ export function rtNoticeMount(
     if (slot) inner.append(slot);
   }
   host.replaceChildren(bar, inner);
+  host.appendChild(rtNoticeCollapseToggle(t("common.collapse"), t("common.expand")));
 }

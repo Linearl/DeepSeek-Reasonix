@@ -70,10 +70,15 @@ function ok(cond: unknown, label: string) {
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const styles = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 const stylesNoComment = styles.replace(/\/\*[\s\S]*?\*\//g, " ");
+// Family rules share one selector list (#perf, #hang, #pending { … }) — parse
+// rule blocks and match any selector within the list, not just "selector {".
 function ruleBodies(selector: string): string[] {
   const bodies: string[] = [];
-  const pattern = new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^{}]*)\\}`, "g");
-  for (const match of stylesNoComment.matchAll(pattern)) bodies.push(match[1]);
+  const pattern = /([^{}]+)\{([^{}]*)\}/g;
+  for (const match of stylesNoComment.matchAll(pattern)) {
+    const selectors = match[1].split(",").map((s) => s.trim());
+    if (selectors.includes(selector)) bodies.push(match[2]);
+  }
   return bodies;
 }
 

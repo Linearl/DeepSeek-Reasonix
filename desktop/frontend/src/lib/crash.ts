@@ -13,7 +13,7 @@ import { FORK_ISSUES_URL } from "./forkLinks";
 import { recordNotification } from "./notifyArchive";
 import { isNotifyKindEnabled } from "./notifyDisplayPrefs";
 // 任务 910：性能/卡顿/崩溃入口三面共用的 .rt-notice 骨架挂载器。
-import { rtNoticeHead, rtNoticeHost, rtNoticeMount } from "./rtNotice";
+import { rtNoticeCollapseToggle, rtNoticeHead, rtNoticeHost, rtNoticeMount } from "./rtNotice";
 import type { CrashAnalysisAvailabilityReport } from "./types";
 declare const __BUILD_COMMIT__: string;
 declare const __BUILD_CHANNEL__: string;
@@ -986,27 +986,12 @@ export function openIssueTracker(url = ISSUE_TRACKER_URL): void {
 }
 
 // Task 674: collapse/expand for the last-resort faces. While an analysis runs
-// the face must not block ongoing work: collapsing only toggles a CSS class on
-// the host — every child stays in the DOM (display:none via CSS), so the exact
-// content (including an in-flight analysis note) is restored on expand, and the
-// collapsed capsule sits clear of the composer input area.
-function collapseFaceToggle(collapseLabel: string, expandLabel: string): HTMLButtonElement {
-  const toggle = document.createElement("button");
-  toggle.type = "button";
-  toggle.className = "crash-collapse-toggle";
-  const sync = () => {
-    const collapsed = toggle.parentElement?.classList.contains("crash-face--collapsed") ?? false;
-    toggle.textContent = collapsed ? expandLabel : collapseLabel;
-    toggle.title = collapsed ? expandLabel : collapseLabel;
-    toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
-  };
-  toggle.onclick = () => {
-    toggle.parentElement?.classList.toggle("crash-face--collapsed");
-    sync();
-  };
-  sync();
-  return toggle;
-}
+// the face must not block ongoing work. tl2341: the toggle factory moved to the
+// rtNotice host layer (rtNoticeCollapseToggle) so the whole rt-notice family
+// shares one implementation — behavior unchanged: collapsing only toggles a CSS
+// class on the host, every child stays in the DOM (display:none via CSS), the
+// exact content (including an in-flight analysis note) is restored on expand,
+// and the collapsed capsule sits clear of the composer input area.
 
 // Task 642: the lab mock drill keeps its send button — ReportMockCrash runs the
 // same real channel and queues the report on upload failure like a native
@@ -1366,10 +1351,11 @@ function paintPerformancePrompt(payload: CrashPayload, snapshot: PerformanceSnap
   note.className = "performance-report__note rt-notice__note";
   note.textContent = t("performanceReport.privacyNote");
   const head = rtNoticeHead(title, "accent", t("common.close"), closePrompt);
+  // tl2341: rtNoticeMount auto-appends the family collapse toggle
+  // (common.collapse/expand captions) — collapse to a capsule so the prompt
+  // stops covering the composer while the analysis runs; expanding restores
+  // the exact content. No per-face append anymore.
   rtNoticeMount(host, head, body, actions, analyze ? analysisNote : null, note);
-  // Task 674: collapse to a capsule so the prompt stops covering the composer
-  // while the analysis runs; expanding restores the exact content.
-  host.appendChild(collapseFaceToggle(t("performanceReport.collapse"), t("performanceReport.expand")));
 }
 
 export function paintCrashOverlay(payload: CrashPayload, options?: { mock?: boolean }) {
@@ -1433,7 +1419,9 @@ export function paintCrashOverlay(payload: CrashPayload, options?: { mock?: bool
   // Task 674: the overlay is a full-window modal, so while an analysis runs it
   // must be collapsible the same way as the performance prompt — CSS-only
   // class toggle, content preserved, capsule clear of the composer.
-  host.appendChild(collapseFaceToggle(t("crash.collapse"), t("crash.expand")));
+  // tl2341: same shared factory as the rt-notice family (one implementation);
+  // this face keeps its own semantic caption keys (outside the family scope).
+  host.appendChild(rtNoticeCollapseToggle(t("crash.collapse"), t("crash.expand")));
 }
 
 export function reportCrash(label: string, err: unknown, extra?: string) {
