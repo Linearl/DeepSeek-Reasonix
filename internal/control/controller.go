@@ -1716,8 +1716,12 @@ func (c *Controller) rebindCheckpoints(sessionPath string) {
 
 // spawnGuardedTurn launches an admitted turn body plus its autosave companion.
 // The caller must already have claimed admission (running=true) under c.mu.
-func (c *Controller) spawnGuardedTurn(ctx context.Context, cancel context.CancelFunc, body func(ctx context.Context) error) {
-	body = c.prepareTurnAdmission(body)
+// userMessage (tl2355) rides the admission turn_started frame with the user
+// message that opens the turn so remote frontends can render it immediately;
+// callers without the text at hand pass nil and the frame keeps the legacy
+// shape.
+func (c *Controller) spawnGuardedTurn(ctx context.Context, cancel context.CancelFunc, body func(ctx context.Context) error, userMessage *event.TurnUserMessage) {
+	body = c.prepareTurnAdmission(body, userMessage)
 	ctx, completion := withGuardedTurnCompletion(ctx)
 	// Task 303: stamp the generation this completion belongs to, so a late
 	// finish from a turn abandoned by the deadlock self-heal is recognized as
@@ -1880,7 +1884,7 @@ func (c *Controller) finishGuardedTurn(err error, completion *guardedTurnComplet
 		c.releaseUnownedInboxClaims("finish_close_parked")
 		// tl1357b: the entry's wrapper settles its replay row (核销) at body
 		// start — see runGuardedOrParkReplay / settleParkReplay.
-		c.spawnGuardedTurn(ctx, cancel, next.run)
+		c.spawnGuardedTurn(ctx, cancel, next.run, next.replay.turnUserMessage())
 		c.refreshRuntimeState(event.Event{})
 	}()
 	c.inbox.mu.Lock()

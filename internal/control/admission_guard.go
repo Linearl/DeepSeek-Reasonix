@@ -413,7 +413,7 @@ func (c *Controller) onCompactionSettled() {
 	// plain bodies); spawnGuardedTurn runs entry.run and the wrapper settles
 	// the row (核销) at body start.
 	c.releaseUnownedInboxClaims("compaction_settle")
-	c.spawnGuardedTurn(ctx, cancel, next.run)
+	c.spawnGuardedTurn(ctx, cancel, next.run, next.replay.turnUserMessage())
 	c.refreshRuntimeState(event.Event{})
 }
 
@@ -532,10 +532,15 @@ func (c *Controller) admitGuardedTurn(body func(ctx context.Context) error, park
 	// bodies parked behind the compaction window lost their settle kick (hook
 	// rebind, controller rebuild). This submit joins the tail and the oldest
 	// parked body starts first, so order is preserved and nothing strands.
+	// tl2355: the payload must follow the body that actually starts (the old
+	// head), not the submit that opened the gate.
 	oursParked := false
+	startReplay := replay
 	if len(c.parkedTurns) > 0 {
 		c.parkedTurns = append(c.parkedTurns, parkedTurnEntry{run: body, replay: replay})
-		body = c.parkedTurns[0].run
+		head := c.parkedTurns[0]
+		body = head.run
+		startReplay = head.replay
 		c.parkedTurns = c.parkedTurns[1:]
 		oursParked = true
 	}
@@ -570,6 +575,6 @@ func (c *Controller) admitGuardedTurn(body func(ctx context.Context) error, park
 		onStart()
 	}
 	c.refreshRuntimeState(event.Event{})
-	c.spawnGuardedTurn(ctx, cancel, body)
+	c.spawnGuardedTurn(ctx, cancel, body, startReplay.turnUserMessage())
 	return turnStarted
 }

@@ -203,6 +203,10 @@ func ToWire(e event.Event) Event {
 		}
 	case event.CompletionSummary:
 		w.Completion = toWireCompletionSummary(e.Completion)
+	case event.TurnStarted:
+		// tl2355: the user message that opens the turn (nil stays omitted so
+		// emitters that cannot know the payload keep the exact legacy frame).
+		w.UserMessage = e.UserMessage
 	}
 	return w
 }

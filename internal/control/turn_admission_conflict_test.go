@@ -52,7 +52,7 @@ func latchDivergedAdmission(c *Controller, conflict *agent.SessionSnapshotConfli
 func admissionError(t *testing.T, c *Controller) error {
 	t.Helper()
 	body := func(context.Context) error { return nil }
-	fn := c.prepareTurnAdmission(body)
+	fn := c.prepareTurnAdmission(body, nil)
 	return fn(context.Background())
 }
 
@@ -238,7 +238,7 @@ func TestDivergedAdmissionSelfHealClearsLatch(t *testing.T) {
 
 	bodyRan := false
 	body := func(context.Context) error { bodyRan = true; return nil }
-	fn := c.prepareTurnAdmission(body)
+	fn := c.prepareTurnAdmission(body, nil)
 	if fn == nil {
 		t.Fatal("admission blocked after successful self-heal, want the body admitted")
 	}

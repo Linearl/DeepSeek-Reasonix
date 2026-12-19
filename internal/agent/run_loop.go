@@ -165,7 +165,31 @@ func (a *Agent) beginRunTurn(ctx context.Context, input string, pinned pinnedRev
 	a.ensureUnreplayableHistoryRecovery()
 	providerInput = withInterruptedRecovery(providerInput, a.verifyInterruptedWrites(ctx, a.pendingInterruptedRecovery()))
 	a.task.prepareScope(scoped, scope.ID)
-	a.svc.sink.Emit(event.Event{Kind: event.TurnStarted})
+	// tl2256/tl2355: take the pre-minted transcript id exactly once — the
+	// TurnStarted frame (tl2355 userMessage), the announce-side identity and
+	// the appended transcript row below must surface ONE id. Take-once: goal
+	// continuation turns land here with an empty slot and mint fresh via
+	// AddBatch below (their frames carry no id, matching the row).
+	turnUserMessageID := TakeTurnUserMessageID(ctx)
+	userCreatedAt := time.Now().UnixMilli()
+	rawContent := rawInput
+	if rawContent == "" {
+		rawContent = a.turn.turnInput
+	}
+	// tl2355: ride the opening user message on TurnStarted so frontends render
+	// the user's row the moment the turn starts (this chain has no admission
+	// frame — synchronous inbox/bot/ACP turns and bare agent runs — so this is
+	// the only turn_started that reaches the wire). Blank text keeps the
+	// legacy payload-free frame. The controller admission chain (serve
+	// submissions) suppresses this frame as a duplicate transition, its own
+	// admission frame carries the payload there.
+	startUserMessage := &event.TurnUserMessage{
+		ID: turnUserMessageID, Role: "user", Content: rawContent, Timestamp: userCreatedAt,
+	}
+	if strings.TrimSpace(rawContent) == "" {
+		startUserMessage = nil
+	}
+	a.svc.sink.Emit(event.Event{Kind: event.TurnStarted, UserMessage: startUserMessage})
 	a.emitTurnPhase(event.TurnPhaseWorking)
 	input = a.prepareProviderTurn(ctx, providerInput)
 	// tl2017 (B leg)：回合间隙 flush 点②——新回合的 user 消息尚未落盘
@@ -176,21 +200,17 @@ func (a *Agent) beginRunTurn(ctx context.Context, input string, pinned pinnedRev
 	// 读数落 compactmetrics（规格 §五 F「实测差值计价」，验收⑤）；无未消费
 	// 安装戳时零成本返回。
 	a.recordRangesGapFoldTurnStart()
-	userCreatedAt := time.Now().UnixMilli()
 	a.activeTurnCreatedAt.Store(userCreatedAt)
-	rawContent := rawInput
-	if rawContent == "" {
-		rawContent = a.turn.turnInput
-	}
 	userMessage := provider.Message{
 		Role: provider.RoleUser, Origin: inputMessageOrigin(ctx), Content: input, RawContent: rawContent,
 		Images: userImages(ctx), Audio: userAudio(ctx), Video: userVideo(ctx), VisionSummary: VisionSummaryFromContext(ctx), CreatedAt: userCreatedAt,
 		// tl2256: the id the admission-time announce already carried (wire
-		// `messageId`). Take-once: goal continuation turns land here with an
-		// empty slot and mint fresh via AddBatch below. AddBatch keeps a preset
-		// id (mintMessageIDs only fills empty), so live announce, ledger replay
+		// `messageId`). Taken once above and shared with the TurnStarted frame
+		// (tl2355): goal continuation turns land here with an empty slot and
+		// mint fresh via AddBatch below. AddBatch keeps a preset id
+		// (mintMessageIDs only fills empty), so live announce, ledger replay
 		// and hydrate pages all surface this one identity.
-		ID: TakeTurnUserMessageID(ctx),
+		ID: turnUserMessageID,
 	}
 	a.appendPinnedRevisionAndUser(ctx, pinned, userMessage)
 

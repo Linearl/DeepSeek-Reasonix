@@ -531,6 +531,14 @@ export interface WireEvent extends RecoveryEventFields {
    * back to the existing text-split path (两形态兼容). Persists inside the
    * turn-event ledger, so replays keep it like `at` does. */
   mergedSegments?: string;
+  /** tl2355: turn_started carries the user message that opens the turn so the
+   * frontend can render the user's own row immediately instead of waiting for
+   * a history hydrate. Absent (key omitted) on payload-free frames — host
+   * generated turns keep the exact legacy shape. `id` is the transcript
+   * message's durable id when minted before emission (inbox/bot/ACP chains);
+   * empty on the serve submission path (id mints at append time) — dedupe by
+   * content/time there. timestamp is unix ms. */
+  userMessage?: { id?: string; role: string; content: string; timestamp?: number };
   sessionPath?: string; // Serve multi-session routing tag; absent locally.
   workspace?: WireWorkspaceChanged;
   /** turn_phase: working | checking | verifying | reviewing */
