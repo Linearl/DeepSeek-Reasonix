@@ -82,6 +82,13 @@ const (
 	SessionCompactMetricsLogSuffix = ".compactmetrics.jsonl"
 	SessionEventIndexSuffix        = ".event-index.json"
 	SessionDisplayIndexSuffix      = ".display-index.json"
+	// SessionEventCursorSuffix 是读侧重放断点游标侧车的尾缀（tl2171：
+	// <stem>.events-cursor.json）。读路径在干净重放播种/续放成功后顺路发布的
+	// ~几百字节 JSON（offset+ordinal+锚），进程重启后读侧据此跳过事件日志
+	// 全量重放（基态由既有 checkpoint .jsonl 承载）。纯派生缓存：删文件即回
+	// 全量重放（=改动前行为），不承载任何唯一副本数据；与 guardian 增量游标
+	// （.guardian.cursor.json）是两个机制两种文件，互不替代。
+	SessionEventCursorSuffix = ".events-cursor.json"
 	// SessionGuardianTranscriptSuffix 是 guardian 伴随转录的尾缀
 	// （<stem>.guardian.jsonl）。它是会话形态的伴随文件：经同一会话层存取、带
 	// 自己的 meta/events/index 侧车，但不进会话列表（IsSessionTranscriptName
@@ -418,6 +425,19 @@ func SessionDisplayIndex(sessionPath string) string {
 	return sessionStem(sessionPath) + SessionDisplayIndexSuffix
 }
 
+// SessionEventCursor is the read-side replay resume cursor (tl2171:
+// <id>.events-cursor.json). It carries the byte offset/ordinal a previous
+// clean replay reached plus the freshness anchors binding it to the event log
+// and the checkpoint base — derived cache bookkeeping, never transcript
+// content. Deleting it is always safe: the next read falls back to the
+// ordinary full replay (the pre-tl2171 behavior).
+func SessionEventCursor(sessionPath string) string {
+	if sessionPath == "" {
+		return ""
+	}
+	return sessionStem(sessionPath) + SessionEventCursorSuffix
+}
+
 // SessionConflictLog is the append-only diagnostic log for snapshot conflict
 // recoveries (<id>.conflicts.jsonl). It contains revision counters and branch
 // ids, not transcript content.
@@ -603,5 +623,12 @@ func SessionSidecarFiles(sessionPath string) []string {
 		SessionRecoveryState(sessionPath),
 		SessionContext(sessionPath),
 		SessionPinnedContext(sessionPath),
+		// tl2171：读侧重放断点游标（.events-cursor.json）同纪律随行。纯派生
+		// 缓存（删文件即回全量重放），但漏登记=删会话后残留孤儿游标，指向
+		// 一个不再存在的事件日志——下一个同 stem 会话会读到它的锚（安全失配
+		// 回退，但属泄漏面）。清单单一来源纪律（加一行=全删除链同 commit
+		// 生效）；归档白名单同 commit 补键（session_selfheal.go，差集门禁
+		// TestSessionBackupAllowlistGateCoversStaticInventory 钉两表）。
+		SessionEventCursor(sessionPath),
 	}
 }

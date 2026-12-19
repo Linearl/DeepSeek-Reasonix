@@ -223,6 +223,10 @@ func TestSessionSidecarFiles(t *testing.T) {
 		"/home/u/.reasonix/sessions/abc.recovery.json",
 		"/home/u/.reasonix/sessions/abc.context.json",
 		"/home/u/.reasonix/sessions/abc.pinned-context.json",
+		// tl2171：读侧重放断点游标（.events-cursor.json）随家族走删除/还原/
+		// 身份换位全链——纯派生缓存但漏登记=删会话残留孤儿游标（泄漏面）。
+		// 归档白名单同 commit 补键（差集门禁钉两表）。
+		"/home/u/.reasonix/sessions/abc.events-cursor.json",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("SessionSidecarFiles = %v, want %v", got, want)

@@ -87,6 +87,11 @@ func SessionGuardianSidecarFiles(guardianPath string) []string {
 		SessionEventIndex(guardianPath),
 		SessionDisplayIndex(guardianPath),
 		SessionRewriteAttributionLog(guardianPath),
+		// tl2171：读侧重放断点游标随 guardian 真实数据面同 commit 登记——
+		// guardian 转录经同一读路径（loadSessionTranscriptMode），播种时会
+		// 产出自己的游标文件；漏登记=删除/换位链留孤儿（tl1841 差集门禁
+		// 同 commit 纪律，归档白名单键同 commit 补）。
+		SessionEventCursor(guardianPath),
 	}
 }
 
