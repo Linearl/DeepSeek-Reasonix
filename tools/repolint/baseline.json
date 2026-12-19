@@ -5,9 +5,9 @@
     "complexity": 2788,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22283,
-    "file-size": 175372,
-    "function-size": 19671,
+    "essay": 22343,
+    "file-size": 175401,
+    "function-size": 19680,
     "layering": 2,
     "marker": 0,
     "narrative": 187,
@@ -769,7 +769,10 @@
       "essay": 11
     },
     "desktop/internal/desktop/applog/desktop_log.go": {
-      "essay": 5
+      "essay": 9
+    },
+    "desktop/internal/desktop/applog/trend_log.go": {
+      "essay": 9
     },
     "desktop/internal/desktop/appruntime/appruntime.go": {
       "essay": 3
@@ -1019,7 +1022,7 @@
       "essay": 4
     },
     "desktop/internal/desktop/remote/serve_session.go": {
-      "essay": 1
+      "essay": 2
     },
     "desktop/internal/desktop/remote/tab.go": {
       "essay": 1
@@ -1277,11 +1280,14 @@
     "desktop/internal/desktop/tabcore/telemetry.go": {
       "essay": 6
     },
+    "desktop/internal/desktop/tabcore/turntrace_trend_tl1980.go": {
+      "essay": 14
+    },
     "desktop/internal/desktop/tabcore/types.go": {
       "banner": 11,
       "complexity": 4,
       "essay": 130,
-      "file-size": 3596,
+      "file-size": 3617,
       "struct-state": 32
     },
     "desktop/internal/desktop/theme/theme_binds_impl.go": {
@@ -1390,7 +1396,7 @@
     },
     "desktop/main.go": {
       "essay": 27,
-      "function-size": 79
+      "function-size": 84
     },
     "desktop/main_test.go": {
       "essay": 19
@@ -4043,8 +4049,8 @@
     "internal/agent/task.go": {
       "complexity": 14,
       "essay": 29,
-      "file-size": 822,
-      "function-size": 109,
+      "file-size": 827,
+      "function-size": 113,
       "struct-state": 7
     },
     "internal/agent/task1029_compaction_rescue_test.go": {
@@ -6036,6 +6042,9 @@
     "internal/netclient/netclient_test.go": {
       "essay": 1
     },
+    "internal/obsredact/obsredact.go": {
+      "essay": 16
+    },
     "internal/organization/manage.go": {
       "essay": 7,
       "file-size": 90
@@ -6552,12 +6561,15 @@
     "internal/serve/provider_setup.go": {
       "essay": 4
     },
+    "internal/serve/req_trace_tl1980.go": {
+      "essay": 6
+    },
     "internal/serve/runtime_http.go": {
       "essay": 3
     },
     "internal/serve/serve.go": {
       "essay": 86,
-      "file-size": 1676,
+      "file-size": 1679,
       "function-size": 26,
       "narrative": 6
     },
@@ -6661,7 +6673,7 @@
       "essay": 13
     },
     "internal/servepool/servelog.go": {
-      "essay": 29
+      "essay": 30
     },
     "internal/servepool/servelog_tl1867_test.go": {
       "banner": 2
@@ -7270,6 +7282,9 @@
     },
     "internal/turnevent/ledger_firstresponse_test.go": {
       "essay": 1
+    },
+    "internal/turntrace/crossproc_tl1980.go": {
+      "essay": 9
     },
     "internal/turntrace/turntrace.go": {
       "essay": 28
