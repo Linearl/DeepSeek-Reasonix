@@ -6,7 +6,7 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22397,
-    "file-size": 175654,
+    "file-size": 175658,
     "function-size": 19735,
     "layering": 2,
     "marker": 0,
@@ -630,7 +630,7 @@
       "file-size": 666
     },
     "desktop/frontend/src/lib/types.ts": {
-      "file-size": 2399
+      "file-size": 2403
     },
     "desktop/frontend/src/lib/useController.ts": {
       "file-size": 8129
