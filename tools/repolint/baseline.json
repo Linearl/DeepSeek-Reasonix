@@ -5,8 +5,8 @@
     "complexity": 2798,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22502,
-    "file-size": 175606,
+    "essay": 22523,
+    "file-size": 175387,
     "function-size": 19778,
     "layering": 3,
     "marker": 0,
@@ -1178,6 +1178,15 @@
     "desktop/internal/desktop/session/session_events_wire.go": {
       "essay": 12
     },
+    "desktop/internal/desktop/session/session_group_membership.go": {
+      "essay": 8
+    },
+    "desktop/internal/desktop/session/session_group_membership_move_batch_test.go": {
+      "essay": 3
+    },
+    "desktop/internal/desktop/session/session_group_membership_test.go": {
+      "essay": 10
+    },
     "desktop/internal/desktop/session/session_group_migrate_artifacts.go": {
       "essay": 4
     },
@@ -1543,7 +1552,7 @@
     },
     "desktop/project_tree_organization.go": {
       "essay": 1,
-      "file-size": 222
+      "file-size": 3
     },
     "desktop/project_tree_reload.go": {
       "essay": 21
