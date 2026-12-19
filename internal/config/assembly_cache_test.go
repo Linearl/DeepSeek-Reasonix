@@ -19,12 +19,29 @@ import (
 //   - 硬边界：resolvedAPIKey 等凭据绝不落盘。
 
 // assemblyTestReset 清空 L1 池与 L3 磁盘槽，保证用例互不串味。
-func assemblyTestReset(t *testing.T) {
+// assemblyTestReset binds THIS test to its own REASONIX_HOME and clears both
+// cache layers. Call it ONCE per test (t.TempDir() mints a fresh directory per
+// call — a second call would strand the test on an empty home); mid-test cache
+// flushes use assemblyTestFlush.
+func assemblyTestReset(t *testing.T) string {
 	t.Helper()
-	InvalidateUserConfigAssemblyCache()
+	// 每用例独立 REASONIX_HOME：包级共享隔离 home 会被本组测试写入的
+	// user config/LKG/凭据文件污染后续假设空配置的测试（TestLoadMergesMCPJSON
+	// 判例）。独立 home 同时让装配缓存键天然按用例隔离。
+	home := t.TempDir()
+	t.Setenv("REASONIX_HOME", home)
+	assemblyTestFlush(t)
 	t.Cleanup(func() {
 		InvalidateUserConfigAssemblyCache()
 	})
+	return home
+}
+
+// assemblyTestFlush clears the L1 pool and the L3 disk slot without touching
+// the test's REASONIX_HOME binding.
+func assemblyTestFlush(t *testing.T) {
+	t.Helper()
+	InvalidateUserConfigAssemblyCache()
 	if dir := userAssemblyDiskPath(); dir != "" {
 		_ = os.RemoveAll(dir)
 	}
@@ -183,7 +200,7 @@ provider_access = ["shared"]
 			// 旧路径先行：迁移会重写文件（退役键剥离），新路径在剥离后的
 			// 内容上重建——与真实 boot 升级后的稳态一致。
 			oldCfg := bootAssemblyLegacyPath(t, root)
-			assemblyTestReset(t)
+			assemblyTestFlush(t)
 			newCfg, info, err := LoadBootRuntimeSnapshotForRoot(root)
 			if err != nil {
 				t.Fatalf("LoadBootRuntimeSnapshotForRoot: %v", err)
@@ -620,7 +637,7 @@ func TestBootAssemblyLKGFallbackEquivalent(t *testing.T) {
 	root := assemblyTestRoot(t)
 
 	oldCfg := bootAssemblyLegacyPath(t, root)
-	assemblyTestReset(t)
+	assemblyTestFlush(t)
 	newCfg, _, err := LoadBootRuntimeSnapshotForRoot(root)
 	if err != nil {
 		t.Fatalf("LoadBootRuntimeSnapshotForRoot: %v", err)

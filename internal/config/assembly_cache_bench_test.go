@@ -63,6 +63,9 @@ func benchReset(t *testing.T) {
 
 func benchSetup(b *testing.B, providerCount int) string {
 	b.Helper()
+	// 独立 home（同 assemblyTestReset 口径）：基准写真实 UserConfigPath 会
+	// 污染同二进制内其他测试。
+	b.Setenv("REASONIX_HOME", b.TempDir())
 	path := UserConfigPath()
 	if path == "" {
 		b.Fatal("user config path unavailable")
