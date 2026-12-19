@@ -121,7 +121,6 @@ ok(
   !/border-bottom:\s*1px solid #/i.test(frameBlock + yieldBlock),
   "④ 负钉：tl2350 两规则块零新增裸色值",
 );
-const forcedBlock = forcedIdx >= 0 ? blockAfter(stylesSource, forcedNeedle, forcedIdx) : "";
 ok(
   forcedText.includes(".md td") && forcedText.includes(".md-table-virtual"),
   "④ 负钉：tl2135 原 .md th/.md td/.md-table-virtual 三面仍在（深色面成果不回退）",
