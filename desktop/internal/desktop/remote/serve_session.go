@@ -8,6 +8,8 @@ package desktopremote
 import (
 	"bytes"
 	"context"
+	crand "crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,6 +18,9 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"strings"
+	"time"
+
+	"reasonix/internal/turntrace"
 )
 
 const (
@@ -156,6 +161,34 @@ func ServeDo(ctx context.Context, client *http.Client, method, url string, body 
 	return ServeDoForSession(ctx, client, method, url, body, "")
 }
 
+// ReqTraceIDHeader 是跨进程 trace 传播头（tl1980）。serve 侧 internal/serve
+// 持同一字面量（跨模块常量不共享——schema 文档是权威钉面）。
+const ReqTraceIDHeader = "X-Reasonix-Req-Id"
+
+// newReqTraceID 生成 req_<16hex> 形态的请求 trace id（serve 侧
+// validReqTraceID 只认本形态）。
+func newReqTraceID() string {
+	b := make([]byte, 8)
+	if _, err := crand.Read(b); err != nil {
+		return ""
+	}
+	return "req_" + hex.EncodeToString(b)
+}
+
+// spanStatusClass 折叠响应状态到观测枚举（serve 侧 httpStatusClass 同表）。
+func spanStatusClass(code int) string {
+	switch {
+	case code >= 200 && code < 300:
+		return "ok"
+	case code >= 300 && code < 400:
+		return "redirect"
+	case code >= 400 && code < 500:
+		return "client-error"
+	default:
+		return "server-error"
+	}
+}
+
 func ServeDoForSession(ctx context.Context, client *http.Client, method, url string, body []byte, expectedPath string, modelRevision ...string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
 	if err != nil {
@@ -167,6 +200,27 @@ func ServeDoForSession(ctx context.Context, client *http.Client, method, url str
 	}
 	if expectedPath = strings.TrimSpace(expectedPath); expectedPath != "" {
 		req.Header.Set(ExpectedSessionPathHeader, expectedPath)
+	}
+	// tl1980 跨进程 span：POST 附 req id 头并在出站前后落 serve-send span 对
+	// （serve 侧对应 serve-recv；双方同一 trace_id 供脚本合并）。GET（事件泵
+	// /listing）不打点——长连与高频读不应产行。id 生成失败（熵不可用）时
+	// 跳过打点直发，绝不因观测阻塞请求。
+	if method == http.MethodPost {
+		reqID := newReqTraceID()
+		if reqID != "" && turntrace.IsValidCrossProcSpan("serve-send") {
+			req.Header.Set(ReqTraceIDHeader, reqID)
+			turntrace.SpanNote("serve-send", reqID, "begin", 0, "")
+			start := time.Now()
+			resp, doErr := client.Do(req)
+			status := "ok"
+			if doErr != nil {
+				status = "err"
+			} else {
+				status = spanStatusClass(resp.StatusCode)
+			}
+			turntrace.SpanNote("serve-send", reqID, "end", time.Since(start).Milliseconds(), status)
+			return resp, doErr
+		}
 	}
 	return client.Do(req)
 }

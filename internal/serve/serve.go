@@ -733,7 +733,10 @@ func (s *Server) handler() http.Handler {
 	// 任务 701（Web Remote）：web_dist 配置后才挂载 /web 静态托管；未配置
 	// 时 /web* 保持 404（零行为）。
 	s.mountWebDist(mux)
-	return logMiddleware(securityHeaders(gzipMiddleware(s.auth.middleware(s.hostGuard(csrfGuard(mux))))))
+	// tl1980：最外层包 reqTraceMiddleware——携带 X-Reasonix-Req-Id 的请求落
+	// serve-recv span 对（desktop 出站 serve-send 的跨进程对偶），无头直通
+	// 零开销。
+	return reqTraceMiddleware(logMiddleware(securityHeaders(gzipMiddleware(s.auth.middleware(s.hostGuard(csrfGuard(mux)))))))
 }
 
 func (s *Server) reloadExtensionsHTTP(w http.ResponseWriter, r *http.Request) {
