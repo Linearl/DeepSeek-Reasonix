@@ -20,7 +20,9 @@ import (
 	"sync"
 	"time"
 
+	"reasonix/internal/config"
 	"reasonix/internal/organization"
+	"reasonix/internal/serve"
 	"reasonix/internal/store"
 )
 
@@ -613,8 +615,10 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 // streams SSE, GET /status serves the session view, GET /context serves the
 // token gauge, POST /heartbeat answers the no-body 204. tl2264: POST
 // /inbox/items routes through the same desktop inbox gate a real project's
-// desktop-held session uses. All file paths are confined to the source's
-// AllowedDir; unknown routes answer 501 so clients degrade gracefully.
+// desktop-held session uses. tl2377: GET /models serves the model picker
+// from the app config (the GC 代理模式 menu). All file paths are confined to
+// the source's AllowedDir; unknown routes answer 501 so clients degrade
+// gracefully.
 func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail string) {
 	src := g.virtualSource(id)
 	if src == nil {
@@ -715,11 +719,35 @@ func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail
 			return
 		}
 		writeJSON(w, payload)
+	case r.Method == http.MethodGet && tail == "models":
+		// tl2377: GC 代理模式 pulls the model picker from the virtual scope.
+		// The response is the SAME wire shape as a project-level serve's
+		// /models — serve.BuildModelsView is the shared single implementation
+		// (SSOT), so the two cannot drift. A virtual project has no
+		// controller: the active/default context degrades to the app config's
+		// DefaultModel, the label stays empty, and the controller-generation
+		// ProviderCatalog merge segment is skipped (nil catalog — plugin
+		// descriptors are controller state a virtual scope does not have).
+		g.serveVirtualModels(w)
 	default:
 		writeJSONStatus(w, http.StatusNotImplemented, map[string]string{
-			"error": "virtual project supports GET /sessions, POST /resume, GET /history, GET /events, GET /status, GET /context, POST /heartbeat, POST /inbox/items only",
+			"error": "virtual project supports GET /sessions, POST /resume, GET /history, GET /events, GET /status, GET /context, POST /heartbeat, POST /inbox/items, GET /models only",
 		})
 	}
+}
+
+// serveVirtualModels answers GET /p/<id>/models for a virtual project
+// (tl2377): the project-level /models wire shape via the shared
+// serve.BuildModelsView, with the controller-dependent context degraded to
+// the app config's DefaultModel (see the switch case above for the exact
+// degradation and why).
+func (g *Gateway) serveVirtualModels(w http.ResponseWriter) {
+	cfg, err := config.Load()
+	if err != nil {
+		writeJSONStatus(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, serve.BuildModelsView(cfg, cfg.DefaultModel, "", nil))
 }
 
 // handleVirtualInbox answers POST /p/<id>/inbox/items for a virtual project

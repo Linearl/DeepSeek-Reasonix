@@ -1549,105 +1549,18 @@ func (s *Server) branches(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, map[string]any{"branches": branches, "tree": tree})
 }
 
-// models lists configured chat models for the browser model picker.
+// models lists configured chat models for the browser model picker. tl2377:
+// the body assembly lives in BuildModelsView (models_view.go) — the single
+// implementation the gateway's virtual-project GET /p/<id>/models route shares,
+// so the two wire shapes cannot drift (servepool imports this package).
 func (s *Server) models(w http.ResponseWriter, _ *http.Request) {
 	cfg, err := config.Load()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	type modelEntry struct {
-		Ref      string `json:"ref"`
-		Provider string `json:"provider"`
-		Model    string `json:"model"`
-		Kind     string `json:"kind,omitempty"`
-		Active   bool   `json:"active,omitempty"`
-		Default  bool   `json:"default,omitempty"`
-	}
 	ctrl := s.ctl()
-	current := currentModelRef(ctrl)
-	label := ctrl.Label()
-	modelCounts := make(map[string]int)
-	for i := range cfg.Providers {
-		p := &cfg.Providers[i]
-		if !p.Configured() {
-			continue
-		}
-		models := p.ChatModelList()
-		if len(models) == 0 {
-			models = p.ModelList()
-		}
-		for _, model := range models {
-			modelCounts[model]++
-		}
-	}
-	var out []modelEntry
-	seen := make(map[string]struct{})
-	for i := range cfg.Providers {
-		p := &cfg.Providers[i]
-		if !p.Configured() {
-			continue
-		}
-		models := p.ChatModelList()
-		if len(models) == 0 {
-			models = p.ModelList()
-		}
-		for _, model := range models {
-			ref := p.Name + "/" + model
-			seen[ref] = struct{}{}
-			active := ref == current || p.Name == current
-			if !active && current == label && model == label {
-				if modelCounts[model] == 1 {
-					active = true
-				} else {
-					active = ref == cfg.DefaultModel
-				}
-			}
-			out = append(out, modelEntry{
-				Ref:      ref,
-				Provider: p.Name,
-				Model:    model,
-				Kind:     p.Kind,
-				Active:   active,
-				Default:  ref == cfg.DefaultModel || p.Name == cfg.DefaultModel,
-			})
-		}
-	}
-	// ProviderCatalog is the controller-generation's authoritative merged view.
-	// Add descriptors not already represented by configured providers; this is
-	// where plugin/<plugin>/<provider>/<model> refs enter the Serve picker.
-	for _, d := range ctrl.ProviderCatalog() {
-		ref := strings.TrimSpace(d.Ref)
-		if ref == "" {
-			continue
-		}
-		if _, ok := seen[ref]; ok {
-			continue
-		}
-		seen[ref] = struct{}{}
-		parts := strings.Split(ref, "/")
-		if len(parts) < 4 || parts[0] != "plugin" {
-			// ProviderCatalog also contains the config-backed base. Configured
-			// base refs were handled above; do not resurrect unconfigured ones.
-			continue
-		}
-		providerName := strings.Join(parts[:3], "/")
-		model := strings.TrimSpace(d.Model)
-		if model == "" {
-			model = parts[len(parts)-1]
-		}
-		out = append(out, modelEntry{
-			Ref:      ref,
-			Provider: providerName,
-			Model:    model,
-			Kind:     "extension",
-			Active:   ref == current,
-		})
-	}
-	if out == nil {
-		out = []modelEntry{}
-	}
-	writeJSON(w, map[string]any{"current": current, "label": label, "default": cfg.DefaultModel, "models": out})
+	writeJSON(w, BuildModelsView(cfg, currentModelRef(ctrl), ctrl.Label(), ctrl.ProviderCatalog()))
 }
 
 // status returns a combined status snapshot. The desktop's runtime-only path
