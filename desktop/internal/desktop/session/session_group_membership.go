@@ -98,3 +98,233 @@ func AddTopicToGroup(host ManageSessionsHost, scope, workspaceRoot, topicID, gro
 	})
 	return err
 }
+
+// GroupContainsTopic reports whether a group lists the topic. Root tests and
+// the check-fork-integrity anchor reference this helper by name.
+func GroupContainsTopic(group tabcore.DesktopGroup, topicID string) bool {
+	for _, member := range group.TopicIDs {
+		if member == topicID {
+			return true
+		}
+	}
+	return false
+}
+
+// moveTopicResult is one move attempt's outcome (tl2358): a conflicted attempt
+// discards it wholesale; a save error hands THIS attempt's removals back so
+// the caller can report where the topic was being pulled from.
+type moveTopicResult struct {
+	Moved   tabcore.DesktopGroup
+	Removed []string
+	Already bool
+}
+
+// MoveTopicToGroup files a topic into a group AND removes it from every other
+// group, so the session ends up in exactly one place (task 170).
+//
+// AddTopicToGroup only appends, and normalizeGroups keeps a topic in the FIRST
+// group that lists it, so an append-only "move" leaves the session behind in
+// its old group whenever that group is written first - the visible symptom is
+// a session that appears in both groups, or that never leaves the old one.
+//
+// It returns the target group, the titles the session was removed from, and
+// whether it was already filed there (in which case nothing is written).
+//
+// tl2358 (red stage): the lookup below is the faithful root implementation —
+// including the stale generated id it reuses after a conflict; the fix lands
+// with the green commit.
+func MoveTopicToGroup(host ManageSessionsHost, scope, workspaceRoot, topicID, groupID, groupTitle string) (tabcore.DesktopGroup, []string, bool, error) {
+	topicID = strings.TrimSpace(topicID)
+	groupID = strings.TrimSpace(groupID)
+	groupTitle = strings.TrimSpace(groupTitle)
+	if topicID == "" {
+		return tabcore.DesktopGroup{}, nil, false, fmt.Errorf("topicId is required")
+	}
+	if groupID == "" && groupTitle == "" {
+		return tabcore.DesktopGroup{}, nil, false, fmt.Errorf("group or groupId is required")
+	}
+	out, stage, err := mutateSessionGroupsCas[moveTopicResult](host, scope, workspaceRoot, textutil.First(groupID, groupTitle), func(groups []tabcore.DesktopGroup) ([]tabcore.DesktopGroup, tabcore.DesktopGroup, moveTopicResult, bool, error) {
+		removed := make([]string, 0, 1)
+		target := -1
+		for i, g := range groups {
+			if groupID != "" {
+				if strings.EqualFold(strings.TrimSpace(g.ID), groupID) {
+					target = i
+					break
+				}
+				continue
+			}
+			if strings.EqualFold(strings.TrimSpace(g.Title), groupTitle) {
+				target = i
+				break
+			}
+		}
+		alreadyFiled := target >= 0 && GroupContainsTopic(groups[target], topicID)
+		for i := range groups {
+			if i == target || !GroupContainsTopic(groups[i], topicID) {
+				continue
+			}
+			kept := make([]string, 0, len(groups[i].TopicIDs))
+			for _, member := range groups[i].TopicIDs {
+				if member != topicID {
+					kept = append(kept, member)
+				}
+			}
+			groups[i].TopicIDs = kept
+			removed = append(removed, strings.TrimSpace(groups[i].Title))
+		}
+		if target < 0 {
+			if groupID == "" {
+				groupID = "collab-" + strings.ToLower(groupTitle)
+			}
+			if groupTitle == "" {
+				// An id with no title is not a usable label; the sidebar shows
+				// the id rather than an empty row.
+				groupTitle = groupID
+			}
+			groups = append(groups, tabcore.DesktopGroup{ID: groupID, Title: groupTitle, TopicIDs: []string{topicID}})
+			target = len(groups) - 1
+		} else if !alreadyFiled {
+			members := append([]string(nil), groups[target].TopicIDs...)
+			groups[target].TopicIDs = append(members, topicID)
+		}
+		moved := groups[target]
+		if alreadyFiled && len(removed) == 0 {
+			// Nothing to write: the session is already only in the target group.
+			return nil, moved, moveTopicResult{Moved: moved, Removed: nil, Already: true}, false, nil
+		}
+		return groups, moved, moveTopicResult{Moved: moved, Removed: removed, Already: alreadyFiled}, true, nil
+	})
+	switch stage {
+	case mutateStageApplied:
+		return out.Result.Moved, out.Result.Removed, out.Result.Already, nil
+	case mutateStageUnchanged:
+		return out.Result.Moved, nil, out.Result.Already, nil
+	case mutateStageWriteError:
+		// The save failed: hand back THIS attempt's removals and already-filed
+		// flag, never a previous round's.
+		return tabcore.DesktopGroup{}, out.Result.Removed, out.Result.Already, err
+	default: // rejected / read error / exhausted: no output leaves the loop
+		return tabcore.DesktopGroup{}, nil, false, err
+	}
+}
+
+// BatchMoveTopicItem is the per-topic outcome of one batch attempt; the root
+// adapter maps it onto the Wails-bound desktopBatchMoveToGroupItem unchanged.
+type BatchMoveTopicItem struct {
+	TopicID string
+	OK      bool
+	// AlreadyFiled: the topic was already only in the target group, so nothing
+	// was written for it (same semantics as MoveTopicToGroup's third return).
+	AlreadyFiled bool
+	Error        string
+}
+
+// BatchMoveTopicOutcome is one batch attempt's outcome; Group stays zero until
+// a round is confirmed (applied or unchanged).
+type BatchMoveTopicOutcome struct {
+	Items []BatchMoveTopicItem
+	Group tabcore.DesktopGroup
+}
+
+// batchMoveRound is the loop's per-attempt result type for the batch writer.
+type batchMoveRound struct {
+	Items []BatchMoveTopicItem
+	Group tabcore.DesktopGroup
+}
+
+// BatchMoveToGroup files several topics into one group AND removes each from
+// every other group (MoveTopicToGroup's task-170 semantics, applied batch-wise).
+// tl1240: the whole batch is ONE read-modify-write of the groups file — N
+// single-topic CAS calls would race each other on the same file and amplify
+// IO through retries. One CAS retry loop covers the batch like the single move.
+//
+// topicIDs must arrive trimmed/deduped in first-seen order (the root entry
+// normalizes with normalizedBatchTopicIDs before calling in).
+//
+// tl2358 (red stage): faithful root implementation — including the in-place
+// member append and the stale generated id reused after a conflict.
+func BatchMoveToGroup(host ManageSessionsHost, scope, workspaceRoot string, topicIDs []string, groupID, groupTitle string) (BatchMoveTopicOutcome, error) {
+	groupID = strings.TrimSpace(groupID)
+	groupTitle = strings.TrimSpace(groupTitle)
+	if len(topicIDs) == 0 {
+		return BatchMoveTopicOutcome{Items: []BatchMoveTopicItem{}}, fmt.Errorf("topicId is required")
+	}
+	if groupID == "" && groupTitle == "" {
+		return BatchMoveTopicOutcome{Items: []BatchMoveTopicItem{}}, fmt.Errorf("group or groupId is required")
+	}
+	// The ordered topic skeleton survives failed rounds: errors hand back the
+	// bare list (flags recomputed per round), never a previous round's flags.
+	skeleton := make([]BatchMoveTopicItem, 0, len(topicIDs))
+	for _, topicID := range topicIDs {
+		skeleton = append(skeleton, BatchMoveTopicItem{TopicID: topicID})
+	}
+	out, stage, err := mutateSessionGroupsCas[batchMoveRound](host, scope, workspaceRoot, textutil.First(groupID, groupTitle), func(groups []tabcore.DesktopGroup) ([]tabcore.DesktopGroup, tabcore.DesktopGroup, batchMoveRound, bool, error) {
+		target := -1
+		for i, g := range groups {
+			if groupID != "" {
+				if strings.EqualFold(strings.TrimSpace(g.ID), groupID) {
+					target = i
+					break
+				}
+				continue
+			}
+			if strings.EqualFold(strings.TrimSpace(g.Title), groupTitle) {
+				target = i
+				break
+			}
+		}
+		if target < 0 {
+			if groupID == "" {
+				groupID = "collab-" + strings.ToLower(groupTitle)
+			}
+			if groupTitle == "" {
+				// An id with no title is not a usable label; the sidebar shows
+				// the id rather than an empty row.
+				groupTitle = groupID
+			}
+			groups = append(groups, tabcore.DesktopGroup{ID: groupID, Title: groupTitle, TopicIDs: []string{}})
+			target = len(groups) - 1
+		}
+		flags := make([]BatchMoveTopicItem, len(skeleton))
+		copy(flags, skeleton)
+		changed := false
+		for idx := range flags {
+			topicID := flags[idx].TopicID
+			alreadyFiled := GroupContainsTopic(groups[target], topicID)
+			removedFrom := 0
+			for i := range groups {
+				if i == target || !GroupContainsTopic(groups[i], topicID) {
+					continue
+				}
+				kept := make([]string, 0, len(groups[i].TopicIDs))
+				for _, member := range groups[i].TopicIDs {
+					if member != topicID {
+						kept = append(kept, member)
+					}
+				}
+				groups[i].TopicIDs = kept
+				removedFrom++
+			}
+			if !alreadyFiled {
+				groups[target].TopicIDs = append(groups[target].TopicIDs, topicID)
+			}
+			flags[idx].AlreadyFiled = alreadyFiled && removedFrom == 0
+			flags[idx].OK = true
+			if !flags[idx].AlreadyFiled {
+				changed = true
+			}
+		}
+		moved := groups[target]
+		return groups, moved, batchMoveRound{Items: flags, Group: moved}, changed, nil
+	})
+	switch stage {
+	case mutateStageApplied, mutateStageUnchanged:
+		return BatchMoveTopicOutcome{Items: out.Result.Items, Group: out.Result.Group}, nil
+	case mutateStageWriteError:
+		// Keep this round's per-topic flags; Group and the counters stay zero.
+		return BatchMoveTopicOutcome{Items: out.Result.Items}, err
+	default: // rejected / read error / exhausted: bare ordered ids only
+		return BatchMoveTopicOutcome{Items: skeleton}, err
+	}
+}
