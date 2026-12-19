@@ -18,7 +18,7 @@
    offset moves to the row so the name keeps its original position. */
 .github-repo-preview__title-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
 .github-repo-preview strong { display: block; font-size: var(--text-base); font-weight: var(--font-weight-strong); overflow-wrap: anywhere; }
-.github-repo-preview__avatar { width: 56px; height: 56px; flex: none; border: 1px solid var(--border-soft); border-radius: 8px; background: var(--bg-elev); object-fit: cover; }
+.github-repo-preview__avatar { width: 60px; height: 60px; flex: none; border: 1px solid var(--border-soft); border-radius: 8px; background: var(--bg-elev); object-fit: cover; }
 .github-repo-preview p { margin: 6px 0; color: var(--fg-dim); overflow-wrap: anywhere; }
 /* tl2348: four-cell stat grid (Contributors / Issues / Stars / Fork). */
 .github-repo-preview__stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border-soft); }
