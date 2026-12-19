@@ -3,18 +3,18 @@
 // tl2256 持久消息 id 下沉数据层——验收矩阵（任务书四态 + 破坏即红对偶）：
 //
 //   A1 同一消息经 live+重放双通道到达 → 只绘一次
-//      入列方向：页面行（hydrate，messageId=X）在屏 → 重放 user_input(msgId=X)
+//      入列方向：页面行（hydrate，messageId=X）在屏 → 重放 user_input(messageId=X)
 //      被拒。页面到达方向：live announce（messageId=X）在屏 → rebase 页携
 //      同 id 行 → live 面按 id 折叠（身份判定，文本可不同=显示变换形态）。
 //   A2 无 id 旧数据 → 行为与现状逐字节一致（golden）
-//      无 msgId 事件/页面行：tl2216 尾邻同文折叠照旧折叠；非尾邻照旧物化
+//      无 messageId 事件/页面行：tl2216 尾邻同文折叠照旧折叠；非尾邻照旧物化
 //      （2 行）；前缀同文扫描照旧折叠。即：K9 不在场时一切现状路径原样。
 //   A3 id 跨重启/切 tab 稳定 → hydrate 页行携带与 live 同一 id
 //      historyMessagesToItems 透传断言 + pageMessageIdSet 派生。
 //   A4 user 行三键并存 → 以 id 为准
 //      行携带 messageId+inboxItemId（+hostAnnounced 面分开验证）；事件带同
-//      msgId 但不同 itemId 仍被拒（id 优先于 K7 键）。
-//   R1 破坏即红：去掉 id 后双绘用例必红——同一形态剥掉 msgId → 第二行物化
+//      messageId 但不同 itemId 仍被拒（id 优先于 K7 键）。
+//   R1 破坏即红：去掉 id 后双绘用例必红——同一形态剥掉 messageId → 第二行物化
 //      （证明 K9 的拒收判定真由 id 驱动，不是摆设）。
 //   R2 带 id 重复投递被拒：judge 单测 reason=durable_message_idempotent。
 //
@@ -40,9 +40,15 @@ const userRows = (s: State): Extract<Item, { kind: "user" }>[] => s.items.filter
 
 const MSG_ID = "01JZTL2256AAAAAAAAAAAAAAAA";
 
-// user_input 事件（带/不带 msgId 双形态构造）。
-function userInput(text: string, opts: { msgId?: string; itemId?: string; seq?: number } = {}): WireEvent {
-  return { kind: "user_input", turnId: "turn-tl2256", text, ...(opts.itemId ? { itemId: opts.itemId } : {}), ...(opts.msgId ? { msgId: opts.msgId } : {}), seq: opts.seq } as unknown as WireEvent;
+// user_input 事件（带/不带 durable id 双形态构造）。tl2356：fixtures 一律走
+// wire 真键 `messageId`（eventwire event.go `json:"messageId"`）——不再用前端
+// 曾误写的 `msgId` 旧键（那会让 fixtures 与前端同错自洽、真通道假绿）。
+function userInput(text: string, opts: { messageId?: string; itemId?: string; seq?: number } = {}): WireEvent {
+  const ev: Record<string, unknown> = { kind: "user_input", turnId: "turn-tl2256", text, seq: opts.seq };
+  if (opts.itemId) ev.itemId = opts.itemId;
+  if (opts.messageId) ev.messageId = opts.messageId;
+  if ("msgId" in ev) throw new Error("fixture 形态破坏：user_input 事件不得携带旧键 msgId（wire 真键=messageId）");
+  return ev as unknown as WireEvent;
 }
 
 // A3 前半：hydrate 转换器透传（页行携带 durable id；无 id 页行保持 undefined）。
@@ -76,7 +82,7 @@ console.log("\nA1/R2: 入列方向单键幂等（页面在屏 → 同 id 重放�
   ok(!verdict.admit && verdict.reason === "durable_message_idempotent", "R2：拒收由因 = durable_message_idempotent");
 
   // live 通道首达 + 重放通道同 id 再达：只绘一次。
-  s = reducer(s, { type: "event", e: userInput("What caused the outage?", { msgId: MSG_ID, itemId: "inbox-1", seq: 452901 }) });
+  s = reducer(s, { type: "event", e: userInput("What caused the outage?", { messageId: MSG_ID, itemId: "inbox-1", seq: 452901 }) });
   eq(userRows(s).length, 1, "A1：同 id 重放物化被拒——user 行仍恰 1");
 
   eq(judgeDurableUserMessageArrival(s, undefined).admit, true, "无 id 判定放行（回退现状路径）");
@@ -86,10 +92,10 @@ console.log("\nA1/R2: 入列方向单键幂等（页面在屏 → 同 id 重放�
 console.log("\nA1: 页面到达方向 id 折叠（rebase；身份判定不依赖同文）");
 {
   let s: State = reducer(initialState, { type: "reset" });
-  // live announce：无 itemId 直提形态，带 durable msgId；文本=原始内容。
-  s = reducer(s, { type: "event", e: userInput("summarize the incident", { msgId: MSG_ID, seq: 101 }) });
-  eq(userRows(s).length, 1, "announce 行物化（u<seq>，带 msgId）");
-  eq(userRows(s)[0]?.messageId, MSG_ID, "物化行携带 msgId");
+  // live announce：无 itemId 直提形态，带 durable messageId；文本=原始内容。
+  s = reducer(s, { type: "event", e: userInput("summarize the incident", { messageId: MSG_ID, seq: 101 }) });
+  eq(userRows(s).length, 1, "announce 行物化（u<seq>，带 messageId）");
+  eq(userRows(s)[0]?.messageId, MSG_ID, "物化行携带 messageId");
   eq(userRows(s)[0]?.hostAnnounced, true, "announce 形态 hostAnnounced 标记保持");
 
   // 页面行：同一消息的持久化面，显示文本经 display 变换（与 live 原文不同文）
@@ -125,7 +131,7 @@ console.log("\nR1: 破坏即红对偶（去 id → 双绘）");
       { role: "user", content: "What caused the outage? (display form)", messageId: MSG_ID },
     ] as unknown as HistoryMessage[], "h5-", 0);
     s2 = reducer(s2, { type: "history_replace", items: idPage.items, startTurn: 5, totalTurns: 20, hasOlder: false, revision: 7508, digest: "d3" });
-    s2 = reducer(s2, { type: "event", e: userInput("What caused the outage?", { itemId: "inbox-9", msgId: MSG_ID, seq: 452903 }) });
+    s2 = reducer(s2, { type: "event", e: userInput("What caused the outage?", { itemId: "inbox-9", messageId: MSG_ID, seq: 452903 }) });
     eq(userRows(s2).length, 2, "对照：带 id 同形态单绘（页行+无新增=2，id 是生效判定依据）");
   }
   // 形态 2（页面到达方向）：live 行不带 id + 页面携「同消息」行（显示文本不同）
@@ -139,7 +145,7 @@ console.log("\nR1: 破坏即红对偶（去 id → 双绘）");
     eq(userRows(s).length, 2, "R1：去 id 双面共存（双绘=红）");
 
     let s2: State = reducer(initialState, { type: "reset" });
-    s2 = reducer(s2, { type: "event", e: userInput("summarize the incident", { msgId: MSG_ID, seq: 202 }) });
+    s2 = reducer(s2, { type: "event", e: userInput("summarize the incident", { messageId: MSG_ID, seq: 202 }) });
     s2 = reducer(s2, { type: "history_rebase", items: [{ kind: "user", id: "h0-0", text: "summarize the incident (display form)", messageId: MSG_ID }], startTurn: 0, totalTurns: 1, hasOlder: false });
     eq(userRows(s2).length, 1, "对照：带 id 单绘（K9 身份折叠生效）");
   }
@@ -167,7 +173,7 @@ console.log("\nA2: 无 id 旧数据 golden（现状启发式原样）");
   s2 = reducer(s2, { type: "event", e: userInput("What caused the outage?", { itemId: "inbox-item-2", seq: 452906 }) });
   eq(userRows(s2).length, before, "A2：K7 inboxItemId 幂等照旧（重复投递原样拒）");
 
-  // 无 msgId announce 的前缀同文折叠（tl1712 form-1）照旧。
+  // 无 messageId announce 的前缀同文折叠（tl1712 form-1）照旧。
   let s3: State = reducer(initialState, { type: "reset" });
   s3 = reducer(s3, { type: "history_replace", items: [{ kind: "user", id: "h0-0", text: "The app updated" }], startTurn: 0, totalTurns: 1, hasOlder: false, revision: 7511, digest: "d6" });
   s3 = reducer(s3, { type: "event", e: userInput("The app updated", { seq: 301 }) });
@@ -180,8 +186,8 @@ console.log("\nA4: id 优先于其余键");
   let s: State = reducer(initialState, { type: "reset" });
   s = reducer(s, { type: "history_replace", items: historyMessagesToItems([{ role: "user", content: "one question", messageId: MSG_ID } as unknown as HistoryMessage], "h2-", 0).items, startTurn: 2, totalTurns: 9, hasOlder: false, revision: 7512, digest: "d7" });
   eq(userRows(s)[0]?.messageId, MSG_ID, "行带 messageId");
-  // 同 msgId 但不同 itemId 的重投：id 闸先裁（不靠 K7）。
-  s = reducer(s, { type: "event", e: userInput("one question", { msgId: MSG_ID, itemId: "a-different-inbox-item", seq: 452907 }) });
+  // 同 messageId 但不同 itemId 的重投：id 闸先裁（不靠 K7）。
+  s = reducer(s, { type: "event", e: userInput("one question", { messageId: MSG_ID, itemId: "a-different-inbox-item", seq: 452907 }) });
   eq(userRows(s).length, 1, "A4：同 id 不同 itemId 仍被拒——id 优先于 inboxItemId 键");
 
   // liveRowPageTwinByID 单测：id 相等即折，无 id 行不折。
@@ -196,14 +202,14 @@ console.log("\nprepend: id 折叠（空前缀形态）+ scope（旧区 prepend �
 {
   // 空前缀：announce 在屏 → 首页携同 id（显示文本不同）→ id 折叠。
   let s: State = reducer(initialState, { type: "reset" });
-  s = reducer(s, { type: "event", e: userInput("summarize the incident", { msgId: MSG_ID, seq: 401 }) });
+  s = reducer(s, { type: "event", e: userInput("summarize the incident", { messageId: MSG_ID, seq: 401 }) });
   s = reducer(s, { type: "history_prepend", items: [{ kind: "user", id: "h0-0", text: "summarize the incident (display form)", messageId: MSG_ID }], removeIds: [], startTurn: 0, totalTurns: 1, hasOlder: false });
   eq(userRows(s).length, 1, "prepend 空前缀：同 id 页行折叠 live 面（恰 1 行）");
 
   // 旧区 prepend（前缀非空）：身份判定不展开（scope 纪律与文本孪生一致）。
   let s2: State = reducer(initialState, { type: "reset" });
   s2 = reducer(s2, { type: "history_replace", items: [{ kind: "user", id: "h0-0", text: "older turn" }], startTurn: 0, totalTurns: 3, hasOlder: true, revision: 7513, digest: "d8" });
-  s2 = reducer(s2, { type: "event", e: userInput("summarize the incident", { msgId: MSG_ID, seq: 402 }) });
+  s2 = reducer(s2, { type: "event", e: userInput("summarize the incident", { messageId: MSG_ID, seq: 402 }) });
   s2 = reducer(s2, { type: "history_prepend", items: [{ kind: "user", id: "h0-9", text: "even older turn", messageId: "01JZTL2256BBBBBBBBBBBBBBBBBBBBBBBB" }], removeIds: [], startTurn: 0, totalTurns: 3, hasOlder: false });
   eq(userRows(s2).length, 3, "旧区 prepend：live 行保留（身份判定不越过替换区，现状 scope 一致）");
 }
@@ -222,6 +228,23 @@ console.log("\nfacts: renderedMessageIds 派生");
   eq(facts.userInboxItemIds.size, 0, "user 键集不含 notice 键（语义分面不变）");
   // 引用 memo：同数组引用命中缓存（结果一致性由构造保证，此处只验幂等）。
   eq(surfaceRowFacts(items) === facts, true, "同引用 memo 命中（O(1) 形态保持）");
+}
+
+// R3（tl2356）wire 键形钉死：事件只携 wire 真键 `messageId`（绝无 `msgId`），
+// K9 全链（入列拒收→物化行带 id→页面到达方向 id 折叠）必须由该键驱动。
+// 撤消费侧对齐（e.messageId 改回 e.msgId）→ 物化行丢 id → 折叠失效双绘 → 本块红。
+console.log("\nR3: wire 键=messageId 钉死（撤对齐即红）");
+{
+  const ev = userInput("pin the wire key", { messageId: MSG_ID, seq: 501 }) as unknown as Record<string, unknown>;
+  ok(!("msgId" in ev), "R3：事件形态不含旧键 msgId（fixtures 与 wire 真键一致）");
+  ok(ev.messageId === MSG_ID, "R3：事件携带 wire 真键 messageId");
+
+  let s: State = reducer(initialState, { type: "reset" });
+  s = reducer(s, { type: "event", e: userInput("pin the wire key", { messageId: MSG_ID, seq: 502 }) });
+  eq(userRows(s).length, 1, "R3：announce 物化 1 行");
+  eq(userRows(s)[0]?.messageId, MSG_ID, "R3：物化行 id 来自 wire 键 messageId（e.msgId 读不到=恒走 legacy 的形态必红）");
+  s = reducer(s, { type: "history_rebase", items: [{ kind: "user", id: "h0-0", text: "pin the wire key (display form)", messageId: MSG_ID }], startTurn: 0, totalTurns: 1, hasOlder: false });
+  eq(userRows(s).length, 1, "R3：页面到达方向按 id 折叠（K9 全链由 messageId 键驱动）");
 }
 
 console.log(`\ntl2256 durable-id admission: ${passed} passed, ${failed} failed`);
