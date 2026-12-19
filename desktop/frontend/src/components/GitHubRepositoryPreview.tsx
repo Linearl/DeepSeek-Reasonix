@@ -106,7 +106,7 @@ function languageShares(payload: Record<string, number>): LanguageShare[] {
   const total = names.reduce((sum, name) => sum + payload[name], 0);
   if (names.length === 0 || total <= 0) return [];
   const ranked = names.map((name) => ({ name, percent: (payload[name] / total) * 100 })).sort((a, b) => b.percent - a.percent);
-  const shares = ranked.slice(0, MAX_LANGUAGE_SEGMENTS - 1).map((item) => ({
+  const shares: LanguageShare[] = ranked.slice(0, MAX_LANGUAGE_SEGMENTS - 1).map((item) => ({
     name: item.name,
     percent: item.percent,
     color: LINGUIST_COLORS[item.name] ?? FALLBACK_LANGUAGE_COLOR,
