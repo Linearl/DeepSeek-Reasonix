@@ -541,6 +541,12 @@ export const en = {
   "richLink.copyEmail": "Copy email address",
   "richLink.copied": "Copied",
   "richLink.copyFailed": "Could not copy",
+  // tl2348: repository hover card stat grid labels + composition-bar remainder.
+  "repoPreview.contributors": "Contributors",
+  "repoPreview.issues": "Issues",
+  "repoPreview.stars": "Stars",
+  "repoPreview.forks": "Forks",
+  "repoPreview.languageOther": "Other",
 
   // scope labels
   "scope.global": "Scope: Global",

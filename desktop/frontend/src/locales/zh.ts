@@ -531,6 +531,12 @@ export const zh: Record<DictKey, string> = {
   "richLink.copyEmail": "复制邮箱地址",
   "richLink.copied": "已复制",
   "richLink.copyFailed": "复制失败",
+  // tl2348：仓库 hover 卡四格统计标签 + 语言色条「其他」段。
+  "repoPreview.contributors": "贡献者",
+  "repoPreview.issues": "议题",
+  "repoPreview.stars": "星标",
+  "repoPreview.forks": "复刻",
+  "repoPreview.languageOther": "其他",
 
   // 范围标签
   "scope.global": "范围：全局",

@@ -81,7 +81,7 @@ assert.equal(segments[0].title, "TypeScript 80%", "the tooltip reads as language
 assert.equal(segments[1].title, "Go 15%", "the tooltip orders languages by share");
 assert.equal(segments[2].title, "JavaScript 5%", "the tooltip covers the smallest share");
 assert.equal(segments[0].style.width, "80%", "segment widths follow the normalized byte shares");
-assert.match(segments[0].getAttribute("style") ?? "", /#3178c6/, "segments use the GitHub Linguist color");
+assert.match(segments[0].getAttribute("style") ?? "", /rgb\(49, 120, 198\)/, "segments use the GitHub Linguist color (#3178c6 as rgb)");
 const openButton = document.querySelector<HTMLAnchorElement>(".github-repo-preview header a")!;
 await act(async () => { openButton.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true })); });
 assert.deepEqual(openedUrls, [initialHref], "the open action calls BrowserOpenURL with the original URL");
@@ -112,7 +112,7 @@ Date.now = realNow;
 await act(async () => { window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape" })); });
 // 403, 404 and offline failures are silent and leave the ordinary anchor intact.
 for (const [status, kind] of [[403, null], [404, null], [0, "timeout"], [0, "offline"]] as const) {
-  responseStatus = status; failure = kind;
+  repoStatus = status; failure = kind;
   const url = `https://github.com/owner/repo-${status}-${kind}`;
   await act(async () => { root.render(createElement(RichMarkdownLink, { href: url, children: url })); });
   const failedAnchor = [...document.querySelectorAll("a")].find((link) => link.href === url)!;
@@ -120,7 +120,7 @@ for (const [status, kind] of [[403, null], [404, null], [0, "timeout"], [0, "off
   assert.equal(document.querySelector("[role='dialog']"), null, `${kind ?? status} failure shows no card`);
   assert.equal(failedAnchor.getAttribute("href"), url, "the original link remains available after failure");
 }
-responseStatus = 200; failure = null;
+repoStatus = 200; failure = null;
 // tl2348 red-breaking 1: when only the enhancement endpoints fail (rate limit /
 // offline), the card degrades to the current static form with every existing
 // field intact — a wiped existing field here is exactly the regression this
@@ -139,7 +139,7 @@ assert.match(degradedText, /12/, "stars survive degradation");
 assert.match(degradedText, /3/, "forks survive degradation");
 assert.match(degradedText, /MIT/, "the license survives degradation");
 assert.match(degradedText, /TypeScript/, "the primary language survives degradation");
-assert.equal(document.querySelector(".github-repo-preview__avatar"), null, "no broken avatar renders without enrichment data");
+assert.ok(document.querySelector(".github-repo-preview__avatar"), "the avatar still renders from the repo payload under degradation (it is repo-endpoint data, not enrichment)");
 assert.equal(document.querySelector(".github-repo-preview__languages"), null, "no empty composition bar renders without enrichment data");
 const degradedStatText = document.querySelector(".github-repo-preview__stats")?.textContent ?? "";
 assert.match(degradedStatText, /-/, "missing enhancement values fall back to a dash placeholder");
