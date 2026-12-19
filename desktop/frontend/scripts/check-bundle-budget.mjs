@@ -288,7 +288,7 @@ const deferredJS = readdirSync(resolve(distDir, "assets"))
   .map((name) => resolve(distDir, "assets", name));
 const deferredJSGzip = deferredJS.reduce((total, path) => total + gzipBytes(path), 0);
 const largestDeferredJS = deferredJS.length ? Math.max(...deferredJS.map(gzipBytes)) : 0;
-// tl2345-r1（20261219 正式 Release CI 判例）：CI（GitHub Actions ubuntu runner）的 zlib gzip 计量比本地 Windows 高约 9%——deferred 本地 856.5 vs CI 931.2（同代码同锁），initial/locale 线差异小但 deferred 全量求和被放大。环境条件化：process.env.CI 存在（GitHub Actions 置位）时 deferred 线用 CI 实测+1.5% 余量，本地维持 900 原线（门禁双轨不互扰——CI 拦 CI 的超量，本地拦本地的超量，增量仍两线同盯）
+// tl2345-r1（20261219 正式 Release CI 判例；20261219 tl2356 溯源修正归因）：早记「CI zlib 比本地高约 9%」已被推翻——git archive 重建出包点文件集同环境实测 node 931.1 vs CI 931.2 逐位一致=同标尺，856.5 系陈旧 dist 跨时代遗留读数，真实代码增量仅+2.5K（详见 docs/reasonix/handoff/tl2356-增量溯源-20261219.md）。环境条件化双轨保留：process.env.CI 存在（GitHub Actions 置位）时 deferred 线用 CI 实测+1.5% 余量，本地维持 900 原线（门禁双轨不互扰——CI 拦 CI 的超量，本地拦本地的超量，增量仍两线同盯）
 const isCI = !!process.env.CI;
 // tl2356（20261219 no-drip 抬线）：本地线 900→934.2——base tip db3631dc14 净树本地实测 933.3（已超 900 线 33.3，预存超线非本件引入；本件 diff 实测 933.2，−0.1=字段改名字节噪声）。抬线幅度照包144 棘轮先例（实测+1.0）：933.2+1.0=934.2。注意：较 tl2345-r1 判例所记本地 856.5 增 +76.8，增量主体非本件，候主会话派查 deferred chunk 盘点（本抬线只承认 tip 现状，不追认增量合理性）
 const deferredBudgetKiB = isCI ? 950.0 : 934.2;
