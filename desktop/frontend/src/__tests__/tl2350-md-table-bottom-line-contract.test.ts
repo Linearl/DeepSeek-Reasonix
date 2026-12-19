@@ -66,7 +66,8 @@ const tlMarker = "tl2350";
 ok(stylesSource.includes(tlMarker), "① styles.css 存在 tl2350 标记注释（删块=红）");
 
 const markerIndex = stylesSource.indexOf(tlMarker);
-const frameNeedle = ".md-table-scroll {";
+// 行首锚："\n.md-table-scroll {" 避开 tl2135 组内复合选择器（:root… .md-table-scroll）
+const frameNeedle = "\n.md-table-scroll {";
 const frameIdx = markerIndex >= 0 ? stylesSource.indexOf(frameNeedle, markerIndex) : -1;
 ok(frameIdx > 0, "① tl2350 规则块命中 .md-table-scroll（删规则=红）");
 const frameBlock = frameIdx > 0 ? blockAfter(stylesSource, frameNeedle, frameIdx) : "";

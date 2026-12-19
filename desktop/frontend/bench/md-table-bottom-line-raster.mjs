@@ -68,17 +68,15 @@ async function SCAN_FN({ b64, dpr, geo }) {
   ctx.drawImage(bmp, 0, 0);
   const x0 = Math.max(0, Math.round((geo.leftCss + 6) * dpr));
   const x1 = Math.min(bmp.width - 1, Math.round((geo.rightCss - 6) * dpr));
-  function rowData(y) {
+  function rowData(y, baseline) {
     const data = ctx.getImageData(x0, y, x1 - x0, 1).data;
     const lums = [];
     for (let x = 0; x < data.length; x += 4) {
       lums.push(0.2126 * data[x] + 0.7152 * data[x + 1] + 0.0722 * data[x + 2]);
     }
     const sum = lums.reduce((a, b) => a + b, 0);
-    const sorted = [...lums].sort((a, b) => a - b);
-    const median = sorted[sorted.length >> 1];
     let cov = 0;
-    for (const l of lums) if (Math.abs(l - median) > 18) cov++;
+    for (const l of lums) if (Math.abs(l - baseline) > 12) cov++;
     return { mean: sum / lums.length, coverage: cov / lums.length };
   }
   const center = Math.round(geo.bottomCss * dpr);
@@ -86,11 +84,11 @@ async function SCAN_FN({ b64, dpr, geo }) {
   for (let dy = -10; dy <= 10; dy++) {
     const y = center + dy;
     if (y < 0 || y >= bmp.height) continue;
-    const d = rowData(y);
-    rows.push({ dy, ...d });
+    rows.push({ dy, mean: rowData(y, 0).mean });
   }
   const base = [...rows.slice(0, 4), ...rows.slice(-4)].map((r) => r.mean);
   const baseline = base.reduce((a, b) => a + b, 0) / base.length;
+  for (const r of rows) r.coverage = rowData(center + r.dy, baseline).coverage;
   const valleys = [];
   let cur = null;
   for (const r of rows) {
