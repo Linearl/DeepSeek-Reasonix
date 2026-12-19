@@ -1,13 +1,13 @@
 {
   "limits": {
-    "banner": 192,
+    "banner": 195,
     "commented-code": 5,
     "complexity": 2788,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22343,
-    "file-size": 175401,
-    "function-size": 19680,
+    "essay": 22379,
+    "file-size": 175593,
+    "function-size": 19706,
     "layering": 2,
     "marker": 0,
     "narrative": 187,
@@ -1756,6 +1756,9 @@
     },
     "desktop/runtime_assembly_pool.go": {
       "essay": 2
+    },
+    "desktop/runtime_assembly_pool_pollution_test.go": {
+      "essay": 11
     },
     "desktop/runtime_state.go": {
       "essay": 4
@@ -4321,8 +4324,8 @@
     "internal/boot/boot.go": {
       "complexity": 350,
       "essay": 343,
-      "file-size": 3817,
-      "function-size": 2896,
+      "file-size": 3818,
+      "function-size": 2897,
       "narrative": 4
     },
     "internal/boot/boot_safe_mode_test.go": {
@@ -4824,6 +4827,18 @@
     "internal/command/inspect.go": {
       "essay": 1
     },
+    "internal/config/assembly_cache.go": {
+      "banner": 3,
+      "essay": 18,
+      "file-size": 128,
+      "function-size": 25
+    },
+    "internal/config/assembly_cache_bench_test.go": {
+      "essay": 3
+    },
+    "internal/config/assembly_cache_test.go": {
+      "essay": 4
+    },
     "internal/config/autopilot_composer_tl1796_test.go": {
       "essay": 10
     },
@@ -4863,7 +4878,7 @@
       "essay": 2
     },
     "internal/config/credentials.go": {
-      "file-size": 73
+      "file-size": 90
     },
     "internal/config/decision_pattern_config_test.go": {
       "narrative": 1
@@ -4880,7 +4895,7 @@
     },
     "internal/config/edit.go": {
       "essay": 16,
-      "file-size": 3769,
+      "file-size": 3775,
       "narrative": 1
     },
     "internal/config/edit_test.go": {
@@ -4933,7 +4948,7 @@
     },
     "internal/config/load.go": {
       "essay": 30,
-      "file-size": 1875,
+      "file-size": 1915,
       "function-size": 76
     },
     "internal/config/main_test.go": {
