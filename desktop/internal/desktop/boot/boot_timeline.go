@@ -63,6 +63,13 @@ type BootTimeline struct {
 	// emit 时从 iostate 状态文件消费（读后重置）注入；零值时 attrs 缺省不出现，
 	// 汇总行与基线逐字节一致。
 	prevIO iostate.Snapshot
+
+	// tl1980 metrics 趋势：进程级累计 hydrate 计数（次数/峰值/最近耗时）。
+	// 与 arrivals 不同（emitted 后停收），这里在 emitted 早退之前无条件累加，
+	// 趋势行经 tabcore.TrendHydrateCounters 缝隙读取。
+	hydrateCount  int64
+	hydrateMaxMs  int64
+	hydrateLastMs int64
 }
 
 // BootTimelineLeg is one P3/P4 controller build (a "leg"): the desktop-side
@@ -235,10 +242,29 @@ func BootTimelineNoteFrontendEvent(detail string) {
 	obs := BootTimelineObs
 	obs.mu.Lock()
 	defer obs.mu.Unlock()
+	// tl1980：趋势累计在 emitted 早退之前无条件进行——boot 汇总只收启动窗，
+	// 趋势计数收整个进程生命周期。
+	if arrival.Kind == "hydrate" && arrival.HydrateMs > 0 {
+		obs.hydrateCount++
+		if arrival.HydrateMs > obs.hydrateMaxMs {
+			obs.hydrateMaxMs = arrival.HydrateMs
+		}
+		obs.hydrateLastMs = arrival.HydrateMs
+	}
 	if obs.emitted {
 		return
 	}
 	obs.arrivals = append(obs.arrivals, arrival)
+}
+
+// HydrateTrendCounters 返回进程级累计 hydrate 计数（次数/峰值 ms/最近一次
+// ms）。tl1980 metrics 趋势行的 hydrate 耗时源；tabcore 经包级函数缝读取，
+// 避免 tabcore→boot 依赖。
+func HydrateTrendCounters() (count, maxMs, lastMs int64) {
+	obs := BootTimelineObs
+	obs.mu.Lock()
+	defer obs.mu.Unlock()
+	return obs.hydrateCount, obs.hydrateMaxMs, obs.hydrateLastMs
 }
 
 // parseKeyValueFields splits "a=1 b=two" into a map. Values keep their order-
