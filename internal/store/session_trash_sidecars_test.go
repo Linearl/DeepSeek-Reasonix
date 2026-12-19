@@ -70,9 +70,10 @@ func TestSessionStaticTrashSidecarsDeterministicPairing(t *testing.T) {
 	}
 }
 
-// tl1850 收窄钉（tl1850r2 修正）：清单的 guardian 家族段必须恰好等于
-// guardian 路径的实际数据面（转录+游标+meta+events+双 index+rewritelog，
-// 共 7 件）——此前对 guardianPath 全量重跑 SessionSidecarFiles，把 11 个
+// tl1850 收窄钉（tl1850r2 修正；tl2171 数据面 7→8）：清单的 guardian 家族段
+// 必须恰好等于 guardian 路径的实际数据面（转录+游标+meta+events+双
+// index+rewritelog，tl2171 起再加读侧断点游标 events-cursor，共 8 件）——
+// 此前对 guardianPath 全量重跑 SessionSidecarFiles，把 11 个
 // 从未有写入方的形态（goal-state/recovery/context/pinned-context/turns×2/
 // conflicts/zst×3/damaged）当成幽灵清单条目派生进每条删除链（tl1849 实证
 // 磁盘零实例）。rewritelog 起初也被一并收窄，但 guardian 自己就是入队源
@@ -87,7 +88,8 @@ func TestSessionStaticTrashSidecarsGuardianFamilyMatchesRealDataFace(t *testing.
 	stem := strings.TrimSuffix(filepath.Base(path), SessionTranscriptSuffix)
 	guardianPath := SessionGuardianTranscript(path)
 
-	// 实际数据面：7 件（转录+游标+meta+events+双 index+rewritelog）。
+	// 实际数据面：8 件（转录+游标+meta+events+双 index+rewritelog+tl2171
+	// 读侧断点游标）。
 	want := map[string]bool{
 		filepath.Base(guardianPath):                               true,
 		filepath.Base(SessionGuardianCursor(path)):                true,
@@ -96,6 +98,10 @@ func TestSessionStaticTrashSidecarsGuardianFamilyMatchesRealDataFace(t *testing.
 		filepath.Base(SessionEventIndex(guardianPath)):            true,
 		filepath.Base(SessionDisplayIndex(guardianPath)):          true,
 		filepath.Base(SessionRewriteAttributionLog(guardianPath)): true,
+		// tl2171：读侧重放断点游标（.guardian.events-cursor.json）随 guardian
+		// 真实数据面同 commit 登记（guardian 经同一读路径，播种产出自己的
+		// 游标文件）；归档白名单同 commit 补键（差集门禁钉）。
+		filepath.Base(SessionEventCursor(guardianPath)): true,
 	}
 	inventory := SessionStaticTrashSidecars(path)
 	got := map[string]bool{}

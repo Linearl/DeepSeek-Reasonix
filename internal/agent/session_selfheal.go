@@ -109,6 +109,13 @@ var sessionBackupAllowlist = map[string]struct{}{
 	// splices 维持收窄（无 guardian 写入方结论不变）。主会话三键（上方
 	// TrimPrefix 行）不受影响。
 	"guardian" + store.SessionRewriteAttributionLogSuffix: {},
+	// tl2171：读侧重放断点游标（.events-cursor.json）补登——清单（store
+	// SessionSidecarFiles + SessionGuardianSidecarFiles）同 commit 已进，
+	// 转正链「先归档后换位」依赖本白名单；差集门禁
+	// TestSessionBackupAllowlistGateCoversStaticInventory 钉两表不再漂移。
+	// 纯派生缓存（非唯一副本），归档是「换位不丢派生读数」的同款保全语义。
+	strings.TrimPrefix(store.SessionEventCursorSuffix, "."): {},
+	"guardian" + store.SessionEventCursorSuffix:             {},
 }
 
 // SelfHealOptions picks which repair steps run. Every step is independent and
