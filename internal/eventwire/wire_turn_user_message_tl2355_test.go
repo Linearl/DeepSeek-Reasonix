@@ -49,7 +49,7 @@ func TestToWireTurnStartedCarriesUserMessage(t *testing.T) {
 // UserMessage 拷贝或改掉 omitempty → 本断言红。同时验证旧帧（不含
 // userMessage 键的 JSON）解析不炸——向后兼容读侧。
 func TestToWireTurnStartedWithoutUserMessageStaysLegacy(t *testing.T) {
-	plain := ToWire(event.Event{Kind: event.TurnStarted, Status: 1})
+	plain := ToWire(event.Event{Kind: event.TurnStarted, Status: event.TurnInProgress})
 	pb, err := json.Marshal(plain)
 	if err != nil {
 		t.Fatalf("marshal plain: %v", err)
