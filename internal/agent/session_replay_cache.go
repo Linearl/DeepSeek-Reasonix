@@ -602,8 +602,8 @@ func replayFullAndMaybeSeed(ctx context.Context, key, logPath string, limits ses
 		// tl2171：cursor 与内存缓存 seed 同位发布（惰性建索引=首载重放副产品，
 		// 零额外解码）。巨日志（超 per-entry 上限不入内存缓存）同样发布——
 		// 磁盘游标不占内存预算，恰是重启首载全款最痛的形态。并发顶大形态由
-		// 发布侧 lastGoodEnd==size 守卫拒绝（下一读重试）。
-		if res.lastGoodEnd == info.Size() {
+		// 发布侧尾空白守卫拒绝（下一读重试）。
+		if res.lastGoodEnd <= info.Size() {
 			publishSessionEventCursor(ctx, logPath, res, seedState, sessionTranscriptDigestHex(hasher))
 		}
 	}

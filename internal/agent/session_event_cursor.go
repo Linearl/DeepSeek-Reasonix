@@ -27,9 +27,11 @@ package agent
 //
 // 锚定与基态（评估 §一.5 留白「cursor 与 checkpoint 基态的对接 schema 属
 // 实施件范围」——本文件即该对接的实现，口径钉死如下）：
-//   - next_offset == 发布时日志 size（干净重放打到 EOF 才发布），next_ordinal
-//     == 干净施加记录数（records 是全量记录计数器，replace 不清零——与全量
-//     重放同口径），last_revision/collection_items 同边界簿记；
+//   - next_offset = 干净重放边界（JSON 解码器 InputOffset 停在末记录值尾，
+//     不含 JSONL 尾行换行——实测 lastGoodEnd = size-1，故 next_offset ∈
+//     (0, log_size] 且间隙纯纯空白才发布，见 sessionEventLogTailIsWhitespace），
+//     next_ordinal = 干净施加记录数（records 是全量记录计数器，replace 不清
+//     零——与全量重放同口径），last_revision/collection_items 同边界簿记；
 //   - content_digest = 该边界转录摘要（hex，tl1459F2 身份折口径）。续放正确
 //     性由锚校验+同代绑定承载：发布点与 checkpoint 同代，锚全等 ⇒ checkpoint
 //     字节 == 发布时字节 ⇒ 其解码基态 == 重放基态（CAS 红线不破——tl2171
@@ -67,6 +69,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"strings"
@@ -89,8 +92,9 @@ type sessionEventCursor struct {
 	// 锚①：事件日志（发布时 size+mtime；消费时逐位全等才续放）。
 	LogSize    int64     `json:"log_size"`
 	LogModTime time.Time `json:"log_mtime"`
-	// 断点：干净重放边界（next_offset==log_size 由发布条件保证，仍独立存——
-	// 语义角色不同：offset 是续放点，size/mtime 是新鲜度锚；Codex 同款双列）。
+	// 断点：干净重放边界（发布条件保证 next_offset ≤ log_size 且间隙纯空白，
+	// 尾行换行不计入边界；仍独立存——语义角色不同：offset 是续放点，
+	// size/mtime 是新鲜度锚；Codex 同款双列）。
 	NextOffset  int64 `json:"next_offset"`
 	NextOrdinal int64 `json:"next_ordinal"`
 	// 边界簿记：ledger 位置与集合预算账（续放基态字段，缺失按形状非法弃用）。
@@ -146,18 +150,26 @@ func sessionTranscriptDigestHex(hasher *sessionTranscriptHasher) string {
 func publishSessionEventCursor(ctx context.Context, logPath string, res sessionEventReplay, hasherState []byte, contentDigest string) {
 	path := sessionEventCursorPath(logPath)
 	if path == "" || strings.Contains(path, "..") {
+		slog.Debug("cursor: publish skip", "logPath", logPath, "why", "path_guard")
 		return
 	}
 	info, err := os.Stat(logPath)
-	if err != nil || info.IsDir() || info.Size() != res.lastGoodEnd {
-		// 日志在重放后又被顶大（并发写形态）：本边界不发布，下一次读侧
-		// seed/resume 会带着新边界重试。
+	if err != nil || info.IsDir() || info.Size() < res.lastGoodEnd {
+		// 日志缩到边界之下（轮转/重写形态）：本边界不发布。
+		slog.Debug("cursor: publish skip", "logPath", logPath, "why", "log_guard")
+		return
+	}
+	if !sessionEventLogTailIsWhitespace(logPath, res.lastGoodEnd, info.Size()) {
+		// 边界之后不是纯空白 = 重放止于半途（并发顶大/撕尾形态）：本边界
+		// 不发布，下一次读侧 seed/resume 会带着新边界重试。
+		slog.Debug("cursor: publish skip", "logPath", logPath, "why", "tail_guard")
 		return
 	}
 	ckptPath := sessionEventCursorCheckpointPath(logPath)
 	ckpt, err := os.Stat(ckptPath)
 	if err != nil || ckpt.IsDir() {
 		// 无 checkpoint 基态的会话（创建后从未保存）游标无用武之地，不发布。
+		slog.Debug("cursor: publish skip", "logPath", logPath, "why", "ckpt_guard", "ckptPath", ckptPath, "statErr", err != nil)
 		return
 	}
 	c := sessionEventCursor{
@@ -205,6 +217,43 @@ func loadSessionEventCursor(logPath string) (*sessionEventCursor, error) {
 		return nil, fmt.Errorf("unsupported session event cursor schema %d", c.SchemaVersion)
 	}
 	return &c, nil
+}
+
+// sessionEventLogTailIsWhitespace reports whether bytes [from, size) of the
+// log are pure ASCII whitespace. The JSON decoder's InputOffset stops at the
+// end of the last decoded VALUE, so a newline-terminated JSONL log ends with
+// a trailing newline the boundary never counts (measured: lastGoodEnd =
+// size-1 on every clean pass). A cursor may therefore publish next_offset <
+// log_size as long as the gap is whitespace-only — resuming from that offset
+// decodes the whitespace harmlessly into EOF. Anything else after the boundary
+// (real records the replay never saw, torn bytes) refuses the publication; the
+// next read-side seed/resume re-publishes with the fresh boundary.
+func sessionEventLogTailIsWhitespace(logPath string, from, size int64) bool {
+	if size <= from {
+		return true
+	}
+	span := size - from
+	if span > 4096 {
+		return false // 纯空白间隙不该有这么长：按非边界处理
+	}
+	f, err := os.Open(logPath)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	if _, err := f.Seek(from, io.SeekStart); err != nil {
+		return false
+	}
+	buf := make([]byte, span)
+	if _, err := io.ReadFull(f, buf); err != nil {
+		return false
+	}
+	for _, b := range buf {
+		if b != ' ' && b != '\t' && b != '\r' && b != '\n' {
+			return false
+		}
+	}
+	return true
 }
 
 // sessionEventCursorResumeOutcome labels a cursor miss for the Debug line
@@ -258,8 +307,13 @@ func sessionEventCursorResume(
 		// 见文件头。
 		return sessionEventReplay{}, nil, false, cursorMissAnchorLog
 	}
-	if c.NextOffset != c.LogSize || c.NextOffset <= 0 || c.NextOrdinal <= 0 ||
+	if c.NextOffset <= 0 || c.NextOffset > c.LogSize || c.NextOrdinal <= 0 ||
 		c.NextOrdinal > int64(^uint(0)>>1) || c.CollectionItems < 0 {
+		return sessionEventReplay{}, nil, false, cursorMissShape
+	}
+	if !sessionEventLogTailIsWhitespace(logPath, c.NextOffset, c.LogSize) {
+		// 边界与锚尺寸之间夹了非空白字节（同 mtime 就地追加的极端形态）：
+		// 弃用回全量重放（belt-and-braces，锚已挡住常态）。
 		return sessionEventReplay{}, nil, false, cursorMissShape
 	}
 	ckptPath := sessionEventCursorCheckpointPath(logPath)
