@@ -84,6 +84,11 @@ var (
 	sessionReplayCacheMissRewrote atomic.Uint64 // 真变化：同尺寸 mtime 变（同尺寸改写）
 	sessionReplayCacheMissDirty   atomic.Uint64 // 增长续放遇脏尾/错误 → 回退全量
 	sessionReplayCacheMissFullErr atomic.Uint64 // 全量重放本身报错（拒付/超限，不入缓存）
+	// tl2171 磁盘游标续放命中（重启首载跨进程桥）：内存缓存 miss 时 cursor
+	// 锚全等 → checkpoint 基态 + offset 断点续放。独立计数器+独立 getter，
+	// 不动 tl2169 统计签名；`cache: load` 行上以 reason=hit detail=cursor_disk
+	// 区分（tl2200 封闭枚举不扩——该类描述的是内存缓存决策树）。
+	sessionReplayCursorHits atomic.Uint64
 	// tl2200 失效镜像清理标记：InvalidateSessionGraph 清掉的键记一笔，下一次
 	// load 据此把 miss 归因为 invalidated（否则与 first_load 无法区分——缓存键
 	// 被清后条目同样不存在）。只喂日志行，不参与任何命中/失效判定（零行为
@@ -244,6 +249,13 @@ func SessionReplayCacheStats() (hitsFull, hitsResumed, seeds, missNoEntry, missS
 		sessionReplayCacheMissFullErr.Load()
 }
 
+// SessionReplayCursorHits reports the tl2171 disk-cursor resume hits (the
+// restart bridge: in-memory miss + valid cursor → checkpoint base + offset
+// resume). Separate getter so the tl2169 stats signature stays stable.
+func SessionReplayCursorHits() uint64 {
+	return sessionReplayCursorHits.Load()
+}
+
 // invalidateSessionReplayCache drops one session's replay cache entry (session
 // path or log path, same normalization as the graph cache). Dropping is always
 // correct: the next read replays fully and re-seeds.
@@ -386,13 +398,51 @@ func replaySessionEventLogForReadObserved(ctx context.Context, logPath string, l
 	}
 	obs.path = logPath
 	obs.logBytes = info.Size()
+	entry := sessionReplayCacheLookup(key)
+	// tl2171 读侧三期：磁盘断点游标预层——内存缓存 miss（entry==nil：进程
+	// 重启/驱逐/失效）时先问 cursor；锚全等 → checkpoint 基态 + 从
+	// next_offset 断点续放（跳过重放前缀，验收①的「重放起点 offset>0」）。
+	// 早失效在此静默落 Debug 后落入下方既有 switch（=改动前路径）；迟失效
+	// （脏续放/竞态）由 helper 自回退全量重放并直接服务（结果通道，不重复
+	// 重放）。巨日志同样可达（游标是磁盘层，不占内存预算——命中只服务不
+	// 入内存缓存）；tl2169 开关关态整个预层不可达（回退=改动前行为）。
+	if entry == nil {
+		cursorSeed := func(res sessionEventReplay, fi os.FileInfo) {
+			committed, _ := hasher.marshalState()
+			sessionReplayCacheStore(key, &sessionReplayCacheEntry{
+				msgs: res.msgs, times: res.times,
+				records: res.records, collectionItems: res.collectionItems,
+				lastRevision: res.lastRevision, lastGoodEnd: res.lastGoodEnd,
+				logSize: fi.Size(), logModTime: fi.ModTime(),
+				hasherState: committed,
+			})
+		}
+		res, resErr, served, outcome := sessionEventCursorResume(ctx, logPath, limits, hasher, cursorSeed)
+		if served {
+			if outcome == "" {
+				sessionReplayCursorHits.Add(1)
+				obs.reason = replayLoadHit
+				obs.detail = "cursor_disk"
+				// 缓存切片只换不改：调用方拿私有副本（tl2169 契约③同款）。
+				msgs, times := copyTranscript(res.msgs, res.times)
+				res.msgs, res.times = msgs, times
+				return res, nil
+			}
+			// 迟失效：helper 已自回退全量重放（含 rehash 兜底），直接服务。
+			cursorDebugLine(logPath, outcome, "")
+			sessionReplayCacheMissDirty.Add(1)
+			obs.reason = replayLoadSaveBump
+			obs.detail = "cursor_" + string(outcome)
+			return res, resErr
+		}
+		cursorDebugLine(logPath, outcome, "")
+	}
 	if info.Size() > sessionReplayCacheEntryMaxBytes {
 		// 同图缓存 per-entry 拒收口径：巨日志不入缓存（收益换内存账）。
 		obs.reason = replayLoadOther
 		obs.detail = "entry_oversize"
 		return replayFullAndMaybeSeed(ctx, key, logPath, limits, hasher)
 	}
-	entry := sessionReplayCacheLookup(key)
 	switch {
 	case entry == nil:
 		sessionReplayCacheMissNoEntry.Add(1)
@@ -461,6 +511,11 @@ func replaySessionEventLogForReadObserved(ctx context.Context, logPath string, l
 					logSize: fresh.Size(), logModTime: fresh.ModTime(),
 					hasherState: resumedState,
 				})
+				// tl2171：cursor 与内存缓存 seed/resume 同位发布——干净续放把
+				// 断点推进到新边界，磁盘游标顺路跟上（桌面「存后必读」现场
+				// 形态下即每 append +1 次 ~300B 原子发布的节奏；仍在读侧，写
+				// 路径零触碰）。
+				publishSessionEventCursor(ctx, logPath, res, resumedState, sessionTranscriptDigestHex(hasher))
 				sessionReplayCacheHitsResumed.Add(1)
 				msgs, times := copyTranscript(res.msgs, res.times)
 				obs.reason = replayLoadResumed
@@ -526,22 +581,31 @@ func replayFullAndMaybeSeed(ctx context.Context, key, logPath string, limits ses
 		}
 		return res, err
 	}
-	if info, statErr := os.Stat(logPath); statErr == nil && !info.IsDir() && info.Size() <= sessionReplayCacheEntryMaxBytes {
+	if info, statErr := os.Stat(logPath); statErr == nil && !info.IsDir() {
 		// tl2170: capture the fresh full replay's digest state — the hasher
 		// holds exactly the stored transcript's accumulation here (miss paths
 		// feed nothing before the replay; internal replace rehashes already
 		// folded in), so a hit restores it instead of re-feeding N messages.
 		seedState, _ := hasher.marshalState()
-		sessionReplayCacheStore(key, &sessionReplayCacheEntry{
-			msgs: res.msgs, times: res.times,
-			records: res.records, collectionItems: res.collectionItems,
-			lastRevision: res.lastRevision, lastGoodEnd: res.lastGoodEnd,
-			logSize: info.Size(), logModTime: info.ModTime(),
-			hasherState: seedState,
-		})
-		sessionReplayCacheSeeds.Add(1)
-		msgs, times := copyTranscript(res.msgs, res.times)
-		res.msgs, res.times = msgs, times
+		if info.Size() <= sessionReplayCacheEntryMaxBytes {
+			sessionReplayCacheStore(key, &sessionReplayCacheEntry{
+				msgs: res.msgs, times: res.times,
+				records: res.records, collectionItems: res.collectionItems,
+				lastRevision: res.lastRevision, lastGoodEnd: res.lastGoodEnd,
+				logSize: info.Size(), logModTime: info.ModTime(),
+				hasherState: seedState,
+			})
+			sessionReplayCacheSeeds.Add(1)
+			msgs, times := copyTranscript(res.msgs, res.times)
+			res.msgs, res.times = msgs, times
+		}
+		// tl2171：cursor 与内存缓存 seed 同位发布（惰性建索引=首载重放副产品，
+		// 零额外解码）。巨日志（超 per-entry 上限不入内存缓存）同样发布——
+		// 磁盘游标不占内存预算，恰是重启首载全款最痛的形态。并发顶大形态由
+		// 发布侧 lastGoodEnd==size 守卫拒绝（下一读重试）。
+		if res.lastGoodEnd == info.Size() {
+			publishSessionEventCursor(ctx, logPath, res, seedState, sessionTranscriptDigestHex(hasher))
+		}
 	}
 	return res, nil
 }

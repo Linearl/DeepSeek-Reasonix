@@ -323,6 +323,24 @@ func loadSessionMessagesFromJSONL(path string, hasher *sessionTranscriptHasher) 
 }
 
 func loadSessionMessagesFromJSONLContext(ctx context.Context, path string, hasher *sessionTranscriptHasher) ([]provider.Message, error) {
+	msgs, err := decodeSessionJSONLMessagesContext(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	for i := range msgs {
+		msgs[i] = hasher.add(msgs[i])
+	}
+	return msgs, nil
+}
+
+// decodeSessionJSONLMessagesContext is the single checkpoint decode loop (one
+// fold, never two — failure-mode ①): the checkpoint is one provider.Message
+// per line (writeSessionMessages encodes per message) and every reader of that
+// format goes through here. tl2171 split it out of
+// loadSessionMessagesFromJSONLContext so the replay-cursor resume can decode
+// the checkpoint base WITHOUT feeding the caller's hasher (the cursor carries
+// the tl2170 O(1) digest state to restore instead; re-feeding would double-count).
+func decodeSessionJSONLMessagesContext(ctx context.Context, path string) ([]provider.Message, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -343,9 +361,6 @@ func loadSessionMessagesFromJSONLContext(ctx context.Context, path string, hashe
 			return nil, fmt.Errorf("decode %s: %w", path, err)
 		}
 		msgs = append(msgs, m)
-	}
-	for i := range msgs {
-		msgs[i] = hasher.add(msgs[i])
 	}
 	return msgs, nil
 }
