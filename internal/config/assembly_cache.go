@@ -455,6 +455,10 @@ func LoadBootRuntimeSnapshotForRoot(root string) (*Config, BootAssemblyInfo, err
 	// 项目级退役键迁移：每 root 每 boot 一次（锁外），结果并入迁移报告。
 	projectMig := migrateProjectRetiredKeysForRoot(root)
 	info.Migrations = combineAssemblyMigrations(&entry.migrations, &projectMig)
+	// 一次性迁移标志投递后即清零：entry 会被同进程后续 boot（其他 root）
+	// 复用，不清零会重复发「User configuration was upgraded」类通知。
+	// L3 快照不持久化迁移报告，跨进程天然只投递一次。
+	entry.migrations = BootAssemblyMigrations{}
 
 	// --- 锁内装配段：LoadModelRuntimeSnapshot 同一契约 ---
 	unlock := LockUserConfigEdits()

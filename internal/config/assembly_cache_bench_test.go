@@ -108,13 +108,21 @@ func BenchmarkBootAssemblyLegacy(b *testing.B) {
 
 func BenchmarkBootAssemblyCold(b *testing.B) {
 	root := benchSetup(b, 40)
-	InvalidateUserConfigAssemblyCache()
+	clearAssemblyCacheAll()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		InvalidateUserConfigAssemblyCache()
+		// 真冷口径：池与 L3 磁盘槽都清（首次装升级后的形态）。
+		clearAssemblyCacheAll()
 		if _, _, err := LoadBootRuntimeSnapshotForRoot(root); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func clearAssemblyCacheAll() {
+	InvalidateUserConfigAssemblyCache()
+	if dir := userAssemblyDiskPath(); dir != "" {
+		_ = os.RemoveAll(dir)
 	}
 }
 

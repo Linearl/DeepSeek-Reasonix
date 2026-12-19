@@ -59,11 +59,12 @@ func assemblyTestRoot(t *testing.T) string {
 // 作为 golden 对照基准。
 func bootAssemblyLegacyPath(t *testing.T, root string) *Config {
 	t.Helper()
+	// 迁移报错是旧 boot 的合法形态（坏配置 → 警告通知 + 继续跑），不 fatal。
 	if _, err := MigrateLegacyIfNeededForRoot(root); err != nil {
-		t.Fatalf("legacy migration: %v", err)
+		t.Logf("legacy migration error (boot would warn): %v", err)
 	}
 	if _, err := ApplyUserConfigUpgradesOnStartup(UserConfigPath()); err != nil {
-		t.Fatalf("user upgrades: %v", err)
+		t.Logf("user upgrades error (boot would warn): %v", err)
 	}
 	for _, migrate := range []func(string) (bool, error){
 		MigrateLegacyAgentStepLimitsForRoot,
@@ -72,7 +73,7 @@ func bootAssemblyLegacyPath(t *testing.T, root string) *Config {
 		MigrateLegacyMultiThresholdCompactionForRoot,
 	} {
 		if _, err := migrate(root); err != nil {
-			t.Fatalf("retired-key migration: %v", err)
+			t.Logf("retired-key migration error (boot would warn): %v", err)
 		}
 	}
 	MigrateLegacyMCPTiersForRoot(root)
@@ -595,5 +596,47 @@ default_model = "deepseek-flash"
 	}
 	if cfg.IgnoredProjectDefaultModel() == "" {
 		t.Fatal("ignored project default model must be reported")
+	}
+}
+
+// TestBootAssemblyLKGFallbackEquivalent：user config 损坏时走 LKG 快照回退，
+// 新旧路径逐字段一致；原始坏文件保持不动。
+func TestBootAssemblyLKGFallbackEquivalent(t *testing.T) {
+	assemblyTestReset(t)
+	home := ReasonixHomeDir()
+	if home == "" {
+		t.Fatal("isolated home unavailable")
+	}
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("[broken\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lkgDir := filepath.Join(home, "repair")
+	if err := os.MkdirAll(lkgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(LastKnownGoodConfigPath(), []byte("default_model = \"from-lkg\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root := assemblyTestRoot(t)
+
+	oldCfg := bootAssemblyLegacyPath(t, root)
+	assemblyTestReset(t)
+	newCfg, _, err := LoadBootRuntimeSnapshotForRoot(root)
+	if err != nil {
+		t.Fatalf("LoadBootRuntimeSnapshotForRoot: %v", err)
+	}
+	if !reflect.DeepEqual(oldCfg, newCfg) {
+		t.Fatalf("LKG fallback diverged from legacy path: %s", bootAssemblyDiff(t, oldCfg, newCfg))
+	}
+	if newCfg.DefaultModel != "from-lkg" {
+		t.Fatalf("LKG default_model = %q, want from-lkg", newCfg.DefaultModel)
+	}
+	if !newCfg.HasLoadWarnings() {
+		t.Fatal("LKG fallback must carry a load warning")
+	}
+	// 原始坏文件不动。
+	raw, err := os.ReadFile(filepath.Join(home, "config.toml"))
+	if err != nil || string(raw) != "[broken\n" {
+		t.Fatalf("original broken config was rewritten: %q err=%v", raw, err)
 	}
 }
