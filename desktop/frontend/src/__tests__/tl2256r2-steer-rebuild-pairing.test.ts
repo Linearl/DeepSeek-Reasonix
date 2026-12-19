@@ -16,7 +16,7 @@
 //
 // 验收（tl2256 R2 追加 + 本件落地面）：
 //   R2-A 重建面配对兜底：页内 steer notice（无 inboxItemId，同文）+ 消费
-//        user_input(itemId,msgId) → notice 降级（steerDeferred）+ 实体行
+//        user_input(itemId,messageId) → notice 降级（steerDeferred）+ 实体行
 //        steerProvenance + user 行恰 1 —— 单份全文渲染。
 //   R2-B 破坏即红对偶：同形态但页内 notice 异文 → 不跨文配对（另一条消息
 //        的 ↪ 气泡绝不因本次消费被降级），实体行无 ↪ 标。
@@ -26,7 +26,7 @@
 //        （文本永不偷配带 id 气泡）；typed 重复（无 itemId）不入配对路径。
 //   R2-E DOM 形态：降级后的 ↪ 占位不渲染正文与附件缩略图（单份渲染的
 //        视觉面）；未降级气泡渲染正文（附件缩略图仅随全文份出现的现场形态）。
-//   R1 回归锚：announce(msgId) → rebase 同 id display-form 页行 → 单挂
+//   R1 回归锚：announce(messageId) → rebase 同 id display-form 页行 → 单挂
 //        （tl2256 身份闸不回退）。
 
 import { initialState, reducer, type Item, type State } from "../lib/useController";
@@ -49,8 +49,13 @@ const MSG_ID = "01JZTL2256R2AAAAAAAAAAAAAAA";
 const ITEM_ID = "inbox-item-tl2256r2";
 const STEER_BODY = "补一张截图佐证 @[screenshot](.reasonix/attachments/20261217-230612.png) 然后继续";
 
-function userInput(text: string, opts: { msgId?: string; itemId?: string; seq?: number } = {}): WireEvent {
-  return { kind: "user_input", turnId: "turn-tl2256r2", text, ...(opts.itemId ? { itemId: opts.itemId } : {}), ...(opts.msgId ? { msgId: opts.msgId } : {}), seq: opts.seq } as unknown as WireEvent;
+// tl2356：fixture 走 wire 真键 messageId（eventwire `json:"messageId"`），不走前端曾误写的 msgId。
+function userInput(text: string, opts: { messageId?: string; itemId?: string; seq?: number } = {}): WireEvent {
+  const ev: Record<string, unknown> = { kind: "user_input", turnId: "turn-tl2256r2", text, seq: opts.seq };
+  if (opts.itemId) ev.itemId = opts.itemId;
+  if (opts.messageId) ev.messageId = opts.messageId;
+  if ("msgId" in ev) throw new Error("fixture 形态破坏：user_input 事件不得携带旧键 msgId（wire 真键=messageId）");
+  return ev as unknown as WireEvent;
 }
 
 // ── R2-A：重建面配对兜底（修前红）────────────────────────────────────────────
@@ -70,8 +75,8 @@ console.log("\nR2-A: 重建面（页内 steer notice 无 inboxItemId）→ 消�
   eq(steerNotices(s).length, 1, "重建后页内 ↪ notice 在屏（无配对键）");
   eq(steerNotices(s)[0]?.inboxItemId, undefined, "页内 steer notice 不带 inboxItemId（SteerRows 现状形态）");
 
-  // 消费：该 inbox 项转下回合输入（announce 带 itemId+msgId）。
-  s = reducer(s, { type: "event", e: userInput(STEER_BODY, { itemId: ITEM_ID, msgId: MSG_ID, seq: 453100 }) });
+  // 消费：该 inbox 项转下回合输入（announce 带 itemId+messageId）。
+  s = reducer(s, { type: "event", e: userInput(STEER_BODY, { itemId: ITEM_ID, messageId: MSG_ID, seq: 453100 }) });
   eq(userRows(s).length, 1, "实体行物化（恰 1 条 user 行）");
   eq(steerNotices(s)[0]?.steerDeferred, true, "R2-A：页内 ↪ 气泡降级为占位（修前红：脱靶不降级=全文+实体行双份）");
   eq(userRows(s)[0]?.steerProvenance, true, "实体行带 ↪ 出处标（配对命中语义保持）");
@@ -84,7 +89,7 @@ console.log("\nR2-B: 破坏即红对偶（页内 notice 异文 → 不降级、�
   let s: State = reducer(initialState, { type: "reset" });
   const rebuiltPage: Item[] = [{ kind: "notice", id: "h8-0", level: "info", text: "↪ 另一条完全不同的引导：把构建脚本换成独立缓存" }];
   s = reducer(s, { type: "history_replace", items: rebuiltPage, startTurn: 8, totalTurns: 40, hasOlder: false, revision: 8101, digest: "d-r2b" });
-  s = reducer(s, { type: "event", e: userInput(STEER_BODY, { itemId: ITEM_ID, msgId: MSG_ID, seq: 453101 }) });
+  s = reducer(s, { type: "event", e: userInput(STEER_BODY, { itemId: ITEM_ID, messageId: MSG_ID, seq: 453101 }) });
   ok(steerNotices(s)[0]?.steerDeferred !== true, "R2-B：异文 notice 不被本次消费降级（另一条消息的气泡保持全貌）");
   eq(userRows(s)[0]?.steerProvenance, undefined, "R2-B：实体行无 ↪ 标（无配对证据不强贴）");
   eq(userRows(s).length, 1, "R2-B：实体行照常物化（恰 1）");
@@ -102,7 +107,7 @@ console.log("\nR2-C: 主键回归（live 气泡带 inboxItemId → 消费降级�
     { kind: "notice", id: "h9-1", level: "info", text: `↪ ${STEER_BODY}`, inboxItemId: ITEM_ID },
   ];
   s = reducer(s, { type: "history_replace", items: page, startTurn: 9, totalTurns: 40, hasOlder: false, revision: 8102, digest: "d-r2c" });
-  s = reducer(s, { type: "event", e: userInput(STEER_BODY, { itemId: ITEM_ID, msgId: MSG_ID, seq: 453102 }) });
+  s = reducer(s, { type: "event", e: userInput(STEER_BODY, { itemId: ITEM_ID, messageId: MSG_ID, seq: 453102 }) });
   eq(steerNotices(s).filter((n) => n.steerDeferred).length, 1, "R2-C：主键命中只降级带同 id 的气泡（恰 1）");
   eq(steerNotices(s).find((n) => n.id === "h9-1")?.steerDeferred, true, "R2-C：降级的是带 inboxItemId 的页行");
   ok(steerNotices(s).find((n) => n.id === "h9-0")?.steerDeferred !== true, "R2-C：同文无键页行不被兜底二次降级（主键在场即裁决）");
@@ -115,7 +120,7 @@ console.log("\nR2-D: 不抢配（带 id 气泡属别的项不偷配；typed 重�
   let s: State = reducer(initialState, { type: "reset" });
   const page: Item[] = [{ kind: "notice", id: "h10-0", level: "info", text: `↪ ${STEER_BODY}`, inboxItemId: "inbox-item-another" }];
   s = reducer(s, { type: "history_replace", items: page, startTurn: 10, totalTurns: 40, hasOlder: false, revision: 8103, digest: "d-r2d" });
-  s = reducer(s, { type: "event", e: userInput(STEER_BODY, { itemId: ITEM_ID, msgId: MSG_ID, seq: 453103 }) });
+  s = reducer(s, { type: "event", e: userInput(STEER_BODY, { itemId: ITEM_ID, messageId: MSG_ID, seq: 453103 }) });
   ok(steerNotices(s)[0]?.steerDeferred !== true, "R2-D：同文但带他项 id 的气泡不被文本偷配降级");
   eq(userRows(s)[0]?.steerProvenance, undefined, "R2-D：实体行无 ↪ 标（无配对命中）");
 
@@ -124,16 +129,16 @@ console.log("\nR2-D: 不抢配（带 id 气泡属别的项不偷配；typed 重�
   const page2: Item[] = [{ kind: "notice", id: "h11-0", level: "info", text: `↪ ${STEER_BODY}` }];
   s2 = reducer(s2, { type: "history_replace", items: page2, startTurn: 11, totalTurns: 40, hasOlder: false, revision: 8104, digest: "d-r2d2" });
   const beforeNotices = steerNotices(s2).length;
-  s2 = reducer(s2, { type: "event", e: userInput(STEER_BODY, { msgId: "01JZTL2256R2BBBBBBBBBBBBBBB", seq: 453104 }) });
+  s2 = reducer(s2, { type: "event", e: userInput(STEER_BODY, { messageId: "01JZTL2256R2BBBBBBBBBBBBBBB", seq: 453104 }) });
   eq(steerNotices(s2).length, beforeNotices, "R2-D：无 itemId 消费不触发任何降级（typed/direct 面）");
   eq(userRows(s2).length, 1, "R2-D：无 itemId 实体行照常物化");
 }
 
 // ── R1 回归锚：身份闸不回退（tl2256 既有形态重放）────────────────────────────
-console.log("\nR1 锚: announce(msgId) → rebase 同 id display-form 页行 → 单挂");
+console.log("\nR1 锚: announce(messageId) → rebase 同 id display-form 页行 → 单挂");
 {
   let s: State = reducer(initialState, { type: "reset" });
-  s = reducer(s, { type: "event", e: userInput("summarize the incident", { msgId: MSG_ID, seq: 453105 }) });
+  s = reducer(s, { type: "event", e: userInput("summarize the incident", { messageId: MSG_ID, seq: 453105 }) });
   const pageItems: Item[] = [{ kind: "user", id: "h0-0", text: "summarize the incident (display form)", messageId: MSG_ID }];
   s = reducer(s, { type: "history_rebase", items: pageItems, startTurn: 0, totalTurns: 1, hasOlder: false });
   eq(userRows(s).length, 1, "R1 锚：K9 身份折叠单挂（tl2256 语义保持）");

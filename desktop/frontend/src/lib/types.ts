@@ -515,8 +515,12 @@ export interface WireEvent extends RecoveryEventFields {
    * the hydrate page (HistoryMessage.messageId) carry the SAME id, so the
    * admission gate adjudicates duplicates by identity instead of content
    * twins. Absent on older backends and emitters that cannot know the id yet
-   * — consumers fall back to the existing heuristics (消费侧兼容两形态). */
-  msgId?: string;
+   * — consumers fall back to the existing heuristics (消费侧兼容两形态).
+   * tl2356: key renamed msgId→messageId to mirror the wire 1:1
+   * (eventwire.Event.MessageID `json:"messageId"`); the old key never existed
+   * on the wire, so consumers reading msgId saw undefined on every real event
+   * and the K9 identity gate silently degraded to legacy heuristics. */
+  messageId?: string;
   /** tl 1152: the payload's durable domain time (unix ms) — user_input carries
    * the inbox item's enqueue wall clock. Stamped by the backend emitter, NOT
    * the wire-serialization instant (that's emittedAt, re-stamped on replays);

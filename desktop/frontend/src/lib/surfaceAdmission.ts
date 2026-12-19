@@ -300,7 +300,7 @@ export function pageUserTextSet(pageItems: readonly Item[]): Set<string> {
 // tl1712 (form-2): live announce 行（id `u<seq>`，hostAnnounced 标记）与其已
 // 持久化页面行是同一条消息——两个 id 体系永不碰撞，按同文折叠。composer 行
 // 无标记，打字重复不受影响（判定收敛，语义与 useController 原 hostTwin 一致）。
-// tl2256 退役观察：带 msgId 的 announce 行已在 rebase/prepend 走 K9 身份折叠
+// tl2256 退役观察：带 messageId 的 announce 行已在 rebase/prepend 走 K9 身份折叠
 // （liveRowPageTwinByID）；本判定只服务无 id announce（desktop 直提面）。
 export function isHostAnnouncedTwin(item: Item, pageUserTexts: ReadonlySet<string>): boolean {
   return item.kind === "user" && Boolean(item.hostAnnounced) && pageUserTexts.has(item.text);
@@ -389,8 +389,8 @@ export function pageUserTwinExtension(prevUserTexts: readonly string[], pageUser
 //
 // 只对带 itemId 的 user_input（重放/durable 形态）生效：无 itemId 的 announce
 // 已有独立的前缀同文折叠（useController user_input `!e.itemId` 分支），此处不重复。
-// tl2256 退役观察：带 msgId 的重放物化由 K9 单键幂等接管（id 在屏即拒，id 不
-// 在屏即物化——不再看文本）；本判定只服务无 msgId 的重放（旧 ledger/旧后端）。
+// tl2256 退役观察：带 messageId 的重放物化由 K9 单键幂等接管（id 在屏即拒，id 不
+// 在屏即物化——不再看文本）；本判定只服务无 messageId 的重放（旧 ledger/旧后端）。
 export function replayUserPageTwin(s: Pick<State, "items" | "historyPrefixCount">, text: string, inboxItemId: string | undefined): boolean {
   if (!inboxItemId) return false;
   const prefixEnd = Math.min(s.historyPrefixCount ?? 0, s.items.length);

@@ -56,11 +56,15 @@ const REASONING = "先核对六步装机链，再逐件对照 handoff 条目。"
 
 // live 面：announce user 行 → turn_started（建空 a: 气泡）→ 流式增量 → turn_done
 // （就地结算：streaming=false、清 activeTurnId/live/currentAssistant——a: 行留在尾区）。
-function settledLiveTurn(s: State, opts: { msgId?: string; userText?: string; body?: string; reasoning?: string } = {}): State {
+function settledLiveTurn(s: State, opts: { messageId?: string; userText?: string; body?: string; reasoning?: string } = {}): State {
   const userText = opts.userText ?? PROMPT;
   const body = opts.body ?? BODY;
   const reasoning = opts.reasoning ?? REASONING;
-  s = reducer(s, { type: "event", e: { kind: "user_input", turnId: TURN_ID, text: userText, ...(opts.msgId ? { msgId: opts.msgId } : {}), seq: 100 } as unknown as WireEvent });
+  // tl2356：fixture 走 wire 真键 messageId（eventwire `json:"messageId"`）。
+  const ev: Record<string, unknown> = { kind: "user_input", turnId: TURN_ID, text: userText, seq: 100 };
+  if (opts.messageId) ev.messageId = opts.messageId;
+  if ("msgId" in ev) throw new Error("fixture 形态破坏：user_input 事件不得携带旧键 msgId（wire 真键=messageId）");
+  s = reducer(s, { type: "event", e: ev as unknown as WireEvent });
   s = reducer(s, { type: "event", e: { kind: "turn_started", turnId: TURN_ID, seq: 101 } as unknown as WireEvent });
   s = reducer(s, { type: "stream_batch", segments: [{ kind: "reasoning", delta: reasoning, seq: 102 }, { kind: "text", delta: body, seq: 103 }] });
   s = reducer(s, { type: "event", e: { kind: "turn_done", turnId: TURN_ID, seq: 104 } as unknown as WireEvent });
