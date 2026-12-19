@@ -25,6 +25,7 @@ import (
 	"reasonix/internal/sandbox"
 	"reasonix/internal/subagentmailbox"
 	"reasonix/internal/textutil"
+	"reasonix/internal/turntrace"
 	"reasonix/internal/tool"
 	"reasonix/internal/workspacelease"
 )
@@ -892,6 +893,10 @@ func (t *TaskTool) runProfileSpec(ctx context.Context, spec ProfileExecSpec) (re
 	run.markRunStart()
 	dispatchMeta.Ref = run.Ref
 	dispatchMeta.ExecutionID = run.ExecutionID
+	// tl1980 跨进程/跨身份 trace 关联：子代理派发落一行 link（parent=父 agent
+	// 身份，trace_id=子 ref）——观测面「子代理 trace 与父会话 trace 关联展示」
+	// 的关联边。一行/派发，频率有界；只携带 id，红线同 span。
+	turntrace.Link("subagent", parentID, run.Ref)
 	openTr.describe(spec.Worker.Name, run.Ref)
 	openTr.mark("transcript")
 	prov, pricing, ctxWin, err := t.resolveSubSessionRuntime(modelRef, effortRef)

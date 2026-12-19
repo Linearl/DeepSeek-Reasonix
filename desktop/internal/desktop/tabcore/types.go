@@ -25,6 +25,7 @@ import (
 	"unicode/utf8"
 
 	"reasonix/desktop/internal/desktop/appruntime"
+	"reasonix/desktop/internal/desktop/applog"
 	"reasonix/desktop/internal/desktop/silenttrace"
 	"reasonix/internal/agent"
 	"reasonix/internal/fileutil"
@@ -2506,6 +2507,10 @@ type TurnTraceRecord struct {
 	SubDeltas    int64 `json:"subDeltas,omitempty"`    // subscription-deliver
 	CommitDeltas int64 `json:"commitDeltas,omitempty"` // reducer-commit
 	FlushCount   int64 `json:"flushCount,omitempty"`   // render-flush
+
+	// GoCounted（tl1980）：本回合的 Go 摘要已并入进程级趋势累计面——重复
+	// TurnDone（tl1979r2 双落形态）不重复计趋势。不进 telemetry 快照。
+	GoCounted bool `json:"-"`
 	FenceDrops   int64 `json:"fenceDrops,omitempty"`   // stream-fence 丢弃
 	ReplaySkips  int64 `json:"replaySkips,omitempty"`  // replay 已渲染跳过
 }
@@ -3263,6 +3268,11 @@ type TurnTraceSession struct {
 type TurnTraceHub struct {
 	Mu       sync.Mutex
 	Sessions map[string]*TurnTraceSession
+
+	// tl1980 metrics 趋势：进程级累计面 + 节流落盘出口（锁同 Mu）。
+	trendAcc      TurnTraceTrend
+	trendLog      *applog.TrendLog
+	trendLastEmit int64
 }
 
 func (h *TurnTraceHub) SnapshotForSession(sessionPath string) *turnTraceSnapshotBlock {
@@ -4288,6 +4298,13 @@ func (h *TurnTraceHub) NoteGoSummary(sessionPath string, sum turntrace.Summary) 
 			s.Order = s.Order[1:]
 		}
 	}
+	// tl1980 趋势累计：每回合的 Go 摘要恰计一次（重复 TurnDone 双落形态
+	// 不重复计——tl1979r2 判例），随后按节流落一行趋势快照。
+	if !rec.GoCounted {
+		rec.GoCounted = true
+		h.noteTrendGoLocked(sum)
+		h.maybeEmitTrendRowLocked()
+	}
 	rec.WireDeltas = sum.WireDeltas
 	rec.BridgeDeltas = sum.BridgeDeltas
 	rec.WireBeginMs = sum.WireBeginMs
@@ -4321,6 +4338,10 @@ func (h *TurnTraceHub) NoteFrontendMetrics(sessionPath string, rec TurnTraceReco
 	cur.FlushCount += rec.FlushCount
 	cur.FenceDrops += rec.FenceDrops
 	cur.ReplaySkips += rec.ReplaySkips
+	// tl1980 趋势累计：随回传行累加（与记录并入同语义），并尝试落一行
+	// 趋势快照（节流内为空转；让前端晚到的计数不必等下一回合才可见）。
+	h.noteTrendFrontendLocked(rec)
+	h.maybeEmitTrendRowLocked()
 }
 
 // tabQualityFloor 迁入（纯函数，QualityFloorSafe 依赖）

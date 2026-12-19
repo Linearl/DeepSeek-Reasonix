@@ -17,6 +17,7 @@ import (
 	"reasonix/desktop/internal/desktop/devtools"
 	"reasonix/desktop/internal/desktop/instances"
 	"reasonix/desktop/internal/desktop/remote"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/desktop/internal/desktop/updater"
 	"reasonix/desktop/internal/desktop/webview"
 	"reasonix/desktop/internal/desktop/window"
@@ -179,6 +180,11 @@ func main() {
 	// slog line lands in logs\desktop\desktop.log instead of a console the
 	// GUI subsystem does not have (fd=2 writes are lost on Windows GUI).
 	applog.InstallDesktopLogging()
+	// tl1980 metrics 趋势：进程级累计观测计数按节流落 logs/metrics/trend.jsonl
+	// （60s 最小间隔 + 回合收口触发；best-effort，装不上不连累主路径）。
+	tabcore.AppTurnTraceHub.SetTrendLog(applog.NewTrendLog(applog.TrendLogPath()))
+	tabcore.TrendVersion = version
+	tabcore.TrendHydrateCounters = boot.HydrateTrendCounters
 	// tl1977 steer③: pin this boot's provenance into the log before anything
 	// else happens — launch mode (update-restart marker present) plus the
 	// previous abnormal exit's PID/code/class read-only from the launcher's

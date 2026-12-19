@@ -82,12 +82,14 @@ desktop 侧 `ReportFrontendLog` 特判（boot-timeline 同款先例）解析后�
 
 <!-- FEATURE-LIST:frontend -->
 ask-panel
+assistant-row
 boot-timeline
 collab-group
 collab-inbox
 collabDispatch
 compaction
 composer-focus
+delivery-watchdog
 desktop-prefs
 draft
 event-heartbeat
@@ -107,14 +109,20 @@ send
 session-monitor
 sessionWall
 settings
+speech
 stream-fence
+tab-restore
 tab-switch
 trash-page
+transcript-position
+turn-finalize-watchdog
 turn-trace
 turn_actions_diag
 turn-metrics
 turn-runtime
 turn-watchdog
+turnid-guard
+user-row
 workflowDefinitions
 workflowPanel
 workflowTemplates
@@ -196,3 +204,70 @@ node scripts/turn-trace.mjs --turn <turnId> --log <desktop.log 或目录> --out 
 - 现状：`desktop_log.go:19-20` 4MB/份 × 25 份 ≈ 100MB 硬顶。
 - 增量估算：span 行 ≤12 行/回合（10 span + 1 汇总 + 偶发 fence/replay 行），约 150B/行 ≈ 1.8KB/回合；重度使用 ~100 回合/天 ≈ **0.2MB/天**，远低于任务书按 +20-30%（≈5MB/天）的保守口径。
 - 结论：**无需调整**。体积增量只是让 4MB/份更早滚出，硬顶（100MB）与备份份数不变——滚出的是最老日志而非溢出磁盘；tl1970 类排查窗口（数小时）不受影响。
+
+## 8. metrics 趋势：trend.jsonl（tl1980 模块 1）
+
+`<MemoryUserDir>/logs/metrics/trend.jsonl`（1MB×7 滚动，独立文件族）：进程级累计计数行，**cumulative-since-boot**——一行 = 自启动起的累计快照，跨 boot 对比/按天增量由查询脚本折算。
+
+```bash
+node scripts/metrics-trend.mjs --file <trend.jsonl|目录> [--days N] [--compare <dateA>,<dateB>]
+```
+
+行 schema（`applog.TrendRow`，脚本侧 `TREND_METRICS` 同名单）：
+
+| 字段 | 语义 |
+|---|---|
+| `ts` / `boot` / `ver` | 行时刻 / 进程启动 unix ms（分段键）/ 版本串 |
+| `turns` | 回合收口数（Go 侧首见语义——重复 TurnDone 不重复计） |
+| `wire` / `bridge` / `sub` / `commit` / `flush` | 五环节增量累计（与 §5 窗口记录并行，互不替代） |
+| `fenceDrops` / `replaySkips` | 前端丢弃/跳过累计（突增告警对象） |
+| `gapLt50/200/1000/ge1000` | wire-arrive 间隔桶累计 |
+| `lockWaits` / `lockWaitMaxMs` | iostate 进程级快照（行时刻直读） |
+| `hydrateCount` / `hydrateMaxMs` / `hydrateLastMs` | tab hydrate 次数/峰值/最近（boot timeline 进程级累计） |
+
+- **触发与节流**：回合收口（Go/前端并入 hub 时）触发，最小写间隔 60s；闲置进程不产行。崩溃最多丢最近一个节流窗的增量（趋势口径可接受）。
+- **按天增量折算**：每行增量 = 本行累计 − 同 boot 上一行累计（脚本 `dayBuckets`），归入本行日期；隔夜静默窗口增量为 0 归后一天（计数只在活动时前进，归账无损）。
+- **突增检测**：当日增量 ≥ max(3 × 前 ≤7 天中位数, 3) 标记（中位数偶数取下中位，确定性优先）。
+- 落盘失败静默（best-effort，绝不连累 turn 主路径）。
+
+## 9. 观测出口脱敏（tl1980 模块 4，硬边界）
+
+`internal/obsredact`：**每一个落进观测面的字节**都过脱敏边界——desktop.log（全量 + std log）、desktop-alerts.log、serve.log 三出口接线；前端通道行（reportFrontendLog）经 slog 汇入同出口，一并覆盖。
+
+规则（Go 侧 `rules` 表与面板 JS 镜像 `redactHtml` 同表维护，改名/增删必须两侧同步）：
+
+| 类 | 形态 → 替换 |
+|---|---|
+| Bearer / Basic | `Bearer <token≥12>` / `Basic <b64≥12>` → `[redacted]` |
+| 供 应 商 key | `sk-…` → `sk-[redacted]`；`gh[pousr]_…`/`github_pat_…`；`AKIA…`；`AIza…`；`eyJ.x.y`(JWT) → `[redacted-…]` |
+| 密钥键值对 | `(api[_-]?key\|token\|secret\|password\|passwd\|pwd\|credential\|authorization…)[=:]"value≥6"` → `key=[redacted]`（值类排除空白/引号/括号，`password= (unset)` 不误伤） |
+| 用户路径 | `X:\Users\<name>\…` → `X:\Users\<user>\…`（含 slog 引号内 `\\` 双反斜杠转义形态）；`/home/<name>`、`/Users/<name>` → `<user>` |
+
+- **实现形态**：io.Writer 边界逐行替换（非逐打点行）——std log/panic 文本等绕过 slog 属性面的输出同被覆盖。行界缓冲有界（1MiB）；**超长行整行丢弃出占位符**，绝不原样穿透（硬边界 stance）。
+- **红线不变**：span/link/trend 行只记 id/计数/毫秒/状态枚举（§2.2/§3），本层是纵深防御而非唯一防线。
+- **已知边界（诚实申报）**：不回溯改写已落盘的历史字节（滚动自然淘汰）；`\b` 词边界语义下词中片段（如 `turn_sk-…`）不命中 sk- 规则——id 生成面无凭据形态，属可接受残留。
+- 破坏即红：构造含 token 样本验证出口无泄漏（obsredact/applog/servepool 三处测试 + 面板渲染镜像测试）。
+
+## 10. 跨进程 span（tl1980 模块 3）
+
+trace 身份跨进程传播：**desktop → serve HTTP 跳**（远程会话/servepool 场景）。非 OTel（无 collector 常驻，任务书 non-goal）；自建最小形态 = 一个请求头 + 两个传输 span + 一行关联，脚本按 trace_id 归并。
+
+```
+desktop（POST 出站）                     serve（handler 入口）
+serve-send begin ── X-Reasonix-Req-Id ──▶ serve-recv begin
+serve-send end(90ms, ok)                 serve-recv end(88ms, ok)
+                                          （turn 内五环节 span 照旧：
+                                           wire-arrive→serve.log，
+                                           bridge-enqueue+前端三 span→desktop.log）
+```
+
+| 项 | 语义 |
+|---|---|
+| `X-Reasonix-Req-Id` | 请求头，`req_<16hex>`（serve 侧 `validReqTraceID` 只认本形态——外来头值不进观测行） |
+| `serve-send` / `serve-recv` | 传输 span（`internal/turntrace.SpanNote`），行同 §2.2 形态（deltas 恒 0）+ `status=ok/redirect/client-error/server-error`（end 行） |
+| `desktop: turn trace link` | 关联行：`trace_id=<child> relation=<enum> parent=<id>`；现枚举 `subagent`（internal/agent 派发点：parent=父 agent 身份，trace_id=子 ref） |
+| 频率纪律 | 每个 POST 恰两行（GET/事件泵/SSE 不打点）；每行/派发一行 |
+
+- **查询**：`node scripts/turn-trace.mjs --turn <turn_id|req_id> --log <desktop.log 目录> --serve-log <serve.log 目录> --out trace.json`——多来源按 trace_id 归并、跨源逐值全同行去重、传输 span 落 hop 槽位（tid=5+）、links 进 `otherData`。
+- **诚实边界（known limitation）**：req id 与 turn id 的关联目前**无显式边**（submit 202 时 turn id 尚未由 ledger 派生，不做时间窗启发式采纳——误导性关联数据比缺失更糟）；req 瀑布（send→recv 传输跳）与 turn 瀑布（五环节）各自成图，按时间轴邻接人工对读。子代理关联是 agent 身份粒度（parent agent ↔ 子 ref），非 turn 粒度。
+- CLI 直连 serve 走浏览器客户端，无 CLI 侧 HTTP 打点面（non-goal）。
