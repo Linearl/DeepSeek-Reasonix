@@ -524,22 +524,32 @@ func mergeTOMLPlugins(paths []string) ([]PluginEntry, error) {
 		if _, err := decodeTOMLFile(path, &f); err != nil {
 			return nil, fmt.Errorf("config %s: %w", path, err)
 		}
-		for _, p := range f.Plugins {
-			p, _ = NormalizePluginCommandLine(p)
-			if isUserConfigPath(path) {
-				p.Source = MCPSourceUserConfig
-			} else {
-				p.Source = MCPSourceProjectConfig
-			}
-			if i, ok := index[p.Name]; ok {
-				merged[i] = p
-				continue
-			}
-			index[p.Name] = len(merged)
-			merged = append(merged, p)
-		}
+		scope := providerSourceForPath(path)
+		merged = appendPluginEntries(merged, index, f.Plugins, scope)
 	}
 	return merged, nil
+}
+
+// appendPluginEntries is the shared later-wins-by-name plugin merge core:
+// normalize command lines, tag each entry with its source scope, replace
+// same-name entries (tl1860 L2 reuses it over cached user entries + project
+// entries so the rules stay single-source).
+func appendPluginEntries(merged []PluginEntry, index map[string]int, incoming []PluginEntry, scope providerSourceScope) []PluginEntry {
+	for _, p := range incoming {
+		p, _ = NormalizePluginCommandLine(p)
+		if scope == providerSourceUser {
+			p.Source = MCPSourceUserConfig
+		} else {
+			p.Source = MCPSourceProjectConfig
+		}
+		if i, ok := index[p.Name]; ok {
+			merged[i] = p
+			continue
+		}
+		index[p.Name] = len(merged)
+		merged = append(merged, p)
+	}
+	return merged
 }
 
 // mergeTOMLProviders merges [[providers]] across TOML sources by provider name.
@@ -569,28 +579,34 @@ func mergeTOMLProviders(paths []string) ([]ProviderEntry, map[string]providerSou
 		if len(f.Providers) == 0 {
 			continue
 		}
+		merged = appendProviderEntries(merged, index, sources, &shadowedProject, f.Providers, providerSourceForPath(path))
 		saw = true
-		source := providerSourceForPath(path)
-		for _, p := range f.Providers {
-			normalizeProviderEffortFields(&p)
-			key := providerMergeKey(p)
-			if i, ok := index[key]; ok {
-				if sources[key] == providerSourceProject && source == providerSourceUser {
-					shadowedProject = append(shadowedProject, merged[i])
-					merged[i] = p
-					sources[key] = source
-				} else if sources[key] == providerSourceUser && source == providerSourceProject {
-					shadowedProject = append(shadowedProject, p)
-				}
-				continue
-			} else {
-				index[key] = len(merged)
-				merged = append(merged, p)
-				sources[key] = source
-			}
-		}
 	}
 	return merged, sources, shadowedProject, saw, nil
+}
+
+// appendProviderEntries is the shared provider merge core: user-global
+// providers win over same-named project providers; project providers only
+// fill names the earlier sources do not define (tl1860 L2 reuses it).
+func appendProviderEntries(merged []ProviderEntry, index map[string]int, sources map[string]providerSourceScope, shadowed *[]ProviderEntry, incoming []ProviderEntry, scope providerSourceScope) []ProviderEntry {
+	for _, p := range incoming {
+		normalizeProviderEffortFields(&p)
+		key := providerMergeKey(p)
+		if i, ok := index[key]; ok {
+			if sources[key] == providerSourceProject && scope == providerSourceUser {
+				*shadowed = append(*shadowed, merged[i])
+				merged[i] = p
+				sources[key] = scope
+			} else if sources[key] == providerSourceUser && scope == providerSourceProject {
+				*shadowed = append(*shadowed, p)
+			}
+			continue
+		}
+		index[key] = len(merged)
+		merged = append(merged, p)
+		sources[key] = scope
+	}
+	return merged
 }
 
 func providerSourceForPath(path string) providerSourceScope {
@@ -608,10 +624,7 @@ func providerMergeKey(p ProviderEntry) string {
 // project desktop settings do not hide account-level providers from the desktop
 // model switcher.
 func mergeTOMLProviderAccess(paths []string) ([]string, bool, error) {
-	var merged []string
-	seen := map[string]bool{}
-	saw := false
-	userDeclared := false
+	var srcs []providerAccessSource
 	for _, path := range paths {
 		_, exists, err := statConfigPath(path)
 		if err != nil {
@@ -625,7 +638,34 @@ func mergeTOMLProviderAccess(paths []string) ([]string, bool, error) {
 		if err != nil {
 			return nil, false, fmt.Errorf("config %s: %w", path, err)
 		}
-		if !meta.IsDefined("desktop", "provider_access") {
+		srcs = append(srcs, providerAccessSource{
+			declared: meta.IsDefined("desktop", "provider_access"),
+			names:    f.Desktop.ProviderAccess,
+			user:     isUserConfigPath(path),
+		})
+	}
+	merged, saw := mergeProviderAccessSources(srcs)
+	return merged, saw, nil
+}
+
+// providerAccessSource is one file's (or cached scope's) desktop.provider_access
+// declaration for the shared merge core.
+type providerAccessSource struct {
+	declared bool
+	names    []string
+	user     bool
+}
+
+// mergeProviderAccessSources unions provider_access across sources (first
+// wins per name; an undeclared user list means "allow all", so a project-only
+// list must not narrow access — tl1860 L2 reuses the same core).
+func mergeProviderAccessSources(srcs []providerAccessSource) ([]string, bool) {
+	var merged []string
+	seen := map[string]bool{}
+	saw := false
+	userDeclared := false
+	for _, src := range srcs {
+		if !src.declared {
 			continue
 		}
 		if !saw {
@@ -635,10 +675,10 @@ func mergeTOMLProviderAccess(paths []string) ([]string, bool, error) {
 			merged = []string{}
 		}
 		saw = true
-		if isUserConfigPath(path) {
+		if src.user {
 			userDeclared = true
 		}
-		for _, name := range f.Desktop.ProviderAccess {
+		for _, name := range src.names {
 			name = strings.TrimSpace(name)
 			if name == "" || seen[name] {
 				continue
@@ -650,9 +690,9 @@ func mergeTOMLProviderAccess(paths []string) ([]string, bool, error) {
 	// An undeclared user list means "allow all"; a union with a project-only
 	// list would silently narrow that to whatever the project happens to name.
 	if saw && !userDeclared {
-		return nil, false, nil
+		return nil, false
 	}
-	return merged, saw, nil
+	return merged, saw
 }
 
 // ConfigFileDeclarations contains provider settings explicitly declared by one
