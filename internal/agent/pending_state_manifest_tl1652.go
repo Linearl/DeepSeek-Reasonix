@@ -351,6 +351,11 @@ var pendingStateManifest = []pendingStateEntry{
 	// 变化，行号以 manifest 测试实测为准）。
 	{"internal\\config\\config.go", "AgentConfig.RetryQueueMax", dispPersistedElsewhere, "配置"},
 	{"internal\\servepool\\servelog.go", "serveLogFile.queueDepth", dispPersistedElsewhere, "轮转队列深度=构造参数镜像，重启由配置重建"},
+	// tl1980 随件登记：metrics 趋势累计面的 Flush 计数字段（语义=render-flush
+	// 帧数累计，非待冲刷队列）。TrendRow 随行落 logs/metrics/trend.jsonl；
+	// TurnTraceTrend 是同数据的进程级累计源（节流快照写同一文件）。
+	{"desktop\\internal\\desktop\\applog\\trend_log.go", "TrendRow.Flush", dispPersistedElsewhere, "tl1980：趋势行累计字段（render-flush 帧数），随行落 trend.jsonl"},
+	{"desktop\\internal\\desktop\\tabcore\\turntrace_trend_tl1980.go", "TurnTraceTrend.Flush", dispPersistedElsewhere, "tl1980：进程级累计源，节流快照落 trend.jsonl"},
 	{"internal\\sidecarsweep\\classify.go", "classification.deferredReason", dispExplicitDrop, "扫描分类统计，重启重扫重算"},
 	{"internal\\sidecarsweep\\scan.go", "Totals.Deferred", dispExplicitDrop, "扫描汇总统计，重启重扫重算"},
 	{"internal\\sidecarsweep\\scan.go", "DirReport.Deferred", dispExplicitDrop, "目录扫描统计，重启重扫重算"},
