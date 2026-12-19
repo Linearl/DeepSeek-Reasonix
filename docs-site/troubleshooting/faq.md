@@ -1,53 +1,70 @@
-<!--meta title=常见问题 FAQ desc=安装、配置、数据与故障的常见问题速答。 -->
+<!--meta title="常见问题 FAQ" desc="识别 Linearl 发行版，排查模型配置、写入权限、会话恢复和更新问题。" -->
 
 # 常见问题 FAQ
 
 ## 安装与版本
 
-**Q：本 fork 和官方版是什么关系？**
-A：本仓库是 [esengine/DeepSeek-Reasonix](https://github.com/esengine/DeepSeek-Reasonix) 的长期维护 fork。会话数据与上游完全兼容（按上游格式写、宽松读，另加修复路径）；随时可用官方安装包覆盖切回。
+**本 fork 和上游是什么关系？**
 
-**Q：哪些版本是稳定的？**
-A：`1.31.4` – `1.34` 与 `1.38.3`。`1.38.1` 已知不稳定，请勿使用。本 fork 只验证 Windows 桌面版 + 经典布局。
+Linearl 版从 [esengine/DeepSeek-Reasonix](https://github.com/esengine/DeepSeek-Reasonix) 分出，独立维护。两个版本可能共用本地数据目录。切回上游或旧版前先退出应用，备份[配置和会话](../reference/config.html#目录位置)，核实目标版本能否读取当前会话格式。
 
-**Q：桌面端和 CLI 要分别配置吗？**
-A：不用。两端共用同一份全局配置（Reasonix home 下的 `config.toml` 与 `.env`），一端配置另一端直接可用。
+**怎么选稳定版本？**
+
+以 [Linearl 最新正式发行页](https://github.com/Linearl/DeepSeek-Reasonix/releases/latest) 为准。时间戳标识构建时间，内部测试包也可能使用相同格式。Windows x64 用户建议选择安装器和经典桌面风格。本 fork 的发行流程不提供代码签名，核对来源后再安装。见[安装与升级](../getting-started/install.html)。
+
+**桌面端和 CLI 要分别配置吗？**
+
+默认共用全局配置。若两端看到的模型不同，核对是否使用相同的用户目录、`REASONIX_HOME` 和程序版本。终端里的 `reasonix` 也可能来自上游安装渠道。
 
 ## 配置与凭据
 
-**Q：API Key 存在哪里？会泄露给模型或工具吗？**
-A：密钥值只存 `<Reasonix home>/.env`；`config.toml` 里只有 `api_key_env` 变量名。模型、文件读取工具、受沙箱保护的 shell 命令与 MCP server 都读不到全局凭据。
+**API Key 保存在什么地方？**
 
-**Q：配置改了不生效？**
-A：检查配置优先级：命令行参数 > 项目 `./reasonix.toml` > 全局 `config.toml` > 旧配置 > 内置默认。项目级覆盖会压过全局值。
+模型服务的密钥存放在 `<Reasonix home>/.env`，`config.toml` 只保存对应的变量名。项目里的普通 `.env` 不享有全局凭据文件的读取保护。不要把密钥粘贴到对话、截图或反馈中。见[配置项参考](../reference/config.html)。
 
-**Q：从很旧的版本升级，数据会丢吗？**
-A：v1.8.1 起启动时自动做一次性非破坏性迁移（旧文件保留）。没迁到可以在会话里跑 `/migrate`；旧 v0.x 自定义数据目录用 `/migrate --from "<旧目录>"`（只导入 sessions）。
+**改了项目配置，为什么还在连旧地址？**
+
+一般配置项由命令行优先指定，项目配置通常优先于全局配置。**同名 provider 例外**，优先使用全局定义。检查全局 `config.toml` 中的服务商名称和地址。项目可用不同的名字补充服务商。见[配置优先级](../reference/config.html#配置优先级)。
+
+**从旧版本升级后找不到会话怎么办？**
+
+先核对状态目录是否变更，保留原始文件。需要补迁移时参见[旧版本迁移](../reference/config.html#旧版本迁移)。旧版自定义目录的 `/migrate --from` 只导入会话。
 
 ## 日常使用
 
-**Q：命令面板怎么打开？**
-A：Windows/Linux `Ctrl+K`（macOS `Cmd+K`）。产品文档入口也在面板里，或直接按 `F1`（fork 新增）。全部快捷键见[快捷键](../getting-started/shortcuts.html)。
+**命令面板怎么打开？**
 
-**Q：怎么让任务全自动执行？**
-A：一次性任务用 `reasonix run --auto "..."`；交互会话用 `Ctrl+Y` 切 YOLO 模式。只建议在可信任务与受控目录使用；配合逐轮 checkpoint 可随时 `/rewind` 回退。
+按 `Ctrl+K`（macOS 用 `Cmd+K`）搜索会话、任务面板或协作中心。`F1` 打开产品文档。更多操作见[快捷键](../getting-started/shortcuts.html)。
 
-**Q：上下文太长被压缩，关键决策丢了？**
-A：把关键决策写进项目文档（如 AGENTS.md / 记忆）；压缩前会先 snip/prune 旧工具输出再做摘要。可用 `/context` 查看占用、`/compact` 手动压缩、`reasonix config compact-ratio` 调阈值。
+**想减少审批，Auto 会直接改文件吗？**
 
-**Q：多个会话同时写一个项目会互相卡住吗？**
-A：默认整工作区串行写锁（安全）。fork 提供乐观并发写入（write-if-unchanged 陈旧检测），可在设置 → 沙箱/权限中改并行 + 逐写校验。
+会。没有额外规则时，Ask 需要确认普通写入，Auto 和 YOLO 可以直接写入。工具规则明确要求询问时，交互式 Auto 仍会询问，`reasonix run --auto` 无人应答会拒绝，YOLO 可跳过普通询问。明确禁止或要求本人当次确认的操作仍受限制。离开电脑前请核对[权限与审批](../getting-started/first-run.html#权限与审批)和[自动驾驶的超时处理](../features/key-features.html#away)。
+
+**刚才的操作可以撤销吗？**
+
+用 `/rewind` 核对可恢复的内容。文件恢复依赖编辑前成功保存的快照。shell 命令的副作用、超出快照限制的文件和已发送的外部消息都不保证能恢复。重要修改前先提交或备份。
+
+**长会话被压缩后，如何保留关键决定？**
+
+把决定写入项目文档或记忆。用 `/context` 查看占用、`/compact` 手动压缩、`reasonix config compact-ratio` 调整阈值。
+
+**多个会话同时写一个项目会互相等待吗？**
+
+默认在同一工作区内串行写入。开启「乐观并行」后，写入时会检查目标内容是否已经发生变化。若两个任务都要改同一文件，建议分开执行，减少返工。
 
 ## 故障
 
-**Q：应用更新卡住 / 提示 pending update？**
-A：见[日志与诊断](logs.html#应用内更新卡住)：先「放弃上次更新 → 重试」，不行就官方安装包覆盖安装，**不要先卸载**。
+**应用更新卡住或提示 pending update？**
 
-**Q：怀疑配置或安装坏了？**
-A：跑 `reasonix doctor` 检查；确认后 `reasonix doctor repair` 做安全修复。
+先「放弃上次更新」再「重试」，仍有问题时退出并重启。最后再从 [Linearl 正式发行页](https://github.com/Linearl/DeepSeek-Reasonix/releases/latest)下载同平台安装器覆盖安装，**不要先卸载**。详见[应用内更新卡住](logs.html#应用内更新卡住)。
 
-**Q：会话列表空了 / Catalog 损坏？**
-A：会话 JSONL 与 event log 是权威数据，Catalog 只是可重建投影，删除后下次启动自动重建。
+**怀疑配置或安装有问题？**
+
+安装了 CLI 时先用 `reasonix doctor` 检查。`reasonix doctor repair` 默认仅预览配置修复，应用更改需要另加 `--apply`。见[诊断命令](logs.html#诊断命令)。
+
+**会话列表空了或提示 Catalog 损坏？**
+
+先核对数据目录，备份文件后查看[数据恢复步骤](logs.html#数据恢复)。列表索引和原始会话文件用途不同，请保留会话、事件日志和相关元数据。
 
 ## 下一步
 

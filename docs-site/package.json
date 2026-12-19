@@ -3,9 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Reasonix 产品文档静态站（GitHub Pages）。零运行时依赖，纯 Markdown + 一个构建脚本。",
+  "description": "Reasonix 产品文档静态站（GitHub Pages），仅使用 Node 标准库构建。",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "preview": "npx serve dist"
+    "preview": "node scripts/build.mjs --preview && python -m http.server 8000 --bind 127.0.0.1 --directory dist",
+    "test": "node scripts/build.mjs && node --test scripts/changelog.test.mjs scripts/site.test.mjs"
   }
 }

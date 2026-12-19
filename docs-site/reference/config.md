@@ -2,7 +2,7 @@
 
 # 配置项参考
 
-Reasonix 使用一个用户可见的全局目录（Reasonix home）存放配置和用户状态，CLI 与桌面端共用。本文是速查表；完整权威源见仓库 [`docs/CONFIG_PATHS.zh-CN.md`](https://github.com/Linearl/DeepSeek-Reasonix/blob/main-v2-stable/docs/CONFIG_PATHS.zh-CN.md)。
+桌面端和命令行默认共用全局目录（Reasonix home）。如果两边的模型列表或会话不同，先核对它们实际使用的目录。完整路径说明见仓库 [`docs/CONFIG_PATHS.zh-CN.md`](https://github.com/Linearl/DeepSeek-Reasonix/blob/main-v2-stable/docs/CONFIG_PATHS.zh-CN.md)。
 
 ## 目录位置
 
@@ -12,7 +12,11 @@ Reasonix 使用一个用户可见的全局目录（Reasonix home）存放配置�
 | macOS | `~/.reasonix` |
 | Linux | `~/.reasonix` |
 
-可设 `REASONIX_HOME` 覆盖（自包含模式，主要用于测试 / CI / 便携安装）；`REASONIX_STATE_HOME` 只移动会话、归档、记忆等运行状态；缓存默认在系统缓存目录（Windows 为 `%LOCALAPPDATA%\reasonix\cache`），可用 `REASONIX_CACHE_HOME` 覆盖。
+- `REASONIX_HOME` 适合测试或便携使用，可把配置、状态和缓存等放在指定目录下。
+- `REASONIX_STATE_HOME` 只改变会话、归档、记忆等运行状态的存放位置（下表的 `<state root>`），全局配置和凭据仍在 Reasonix home。
+- `REASONIX_CACHE_HOME` 可覆盖缓存目录。Windows 默认使用 `%LOCALAPPDATA%\reasonix\cache`。
+
+备份前请先退出程序。若设置过独立状态目录，请把它和全局配置目录一起备份。备份可能包含凭据和对话内容，请妥善保管。
 
 ## 目录内容速查
 
@@ -29,6 +33,8 @@ Reasonix 使用一个用户可见的全局目录（Reasonix home）存放配置�
 
 ## 配置优先级
 
+同一选项在多处设置时，多数普通配置项按以下顺序取值，越靠前优先级越高。
+
 ```text
 命令行参数
 > 项目 ./reasonix.toml
@@ -37,7 +43,11 @@ Reasonix 使用一个用户可见的全局目录（Reasonix home）存放配置�
 > 内置默认值
 ```
 
+**同名模型服务商是例外。** 合并 `[[providers]]` 时，用户全局定义优先，项目只能补充全局没有的名称。例如全局和项目都定义了 `name = "work"`，只改项目里的 `base_url`，连接地址仍取全局定义。需要仅给当前项目换地址时，可用另一个名称添加服务商，再选择该服务商的模型。这个规则只针对服务商合并。
+
 ## 全局 `config.toml` 常用内容
+
+下列片段用于辨认配置字段。请按实际开通的服务和模型填写，保留自己的现有配置。
 
 ```toml
 config_version = 1
@@ -59,17 +69,13 @@ models      = ["deepseek-v4-flash", "deepseek-v4-pro"]
 default     = "deepseek-v4-flash"
 api_key_env = "DEEPSEEK_API_KEY"
 web_search  = true
-
-[[plugins]]
-name    = "example"
-command = "example-mcp-server"
 ```
 
-要点：
-
-- **API Key 真实值不进 `config.toml`**。provider 条目只有 `api_key_env` 变量名，密钥值统一存全局 `.env`；文件读取工具与受沙箱保护的 shell 均读不到该文件。
+- **API Key 只保存在全局 `.env`**。`config.toml` 里使用 `api_key_env` 指向密钥名。仅在项目 `.env` 或终端环境里设置同名变量，不能替代全局凭据。请通过「设置 → 模型服务」或 `reasonix setup` 保存密钥。
 - 自定义 provider 的 `api_key_env` 由名称稳定生成（如 `LOCAL_GATEWAY_API_KEY`），同名 provider 重启后仍读同一凭据槽位。
 - 桌面端自定义 provider 表单里的「API 地址」按完整请求地址写入 `request_url`，不会被追加路径。
+
+全局凭据文件受到读取保护。项目内的普通 `.env` 不享有同等保护。Windows 上尤其要谨慎授予 shell 权限，只允许可信命令，分享日志前移除凭据。
 
 ## 常用配置命令
 

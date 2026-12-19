@@ -1,35 +1,29 @@
 #!/usr/bin/env node
-// 任务 1102：产品文档静态站构建脚本。
-//
-// 设计取舍：**零依赖**。任务书要求「站点本身要长期低维护」，所以不用
-// VitePress/Docusaurus，只用 Node 标准库把四个目录里的 Markdown 转成一套
-// 自带布局的静态 HTML（首页 + 每个目录一个落地页 + 每篇 md 一个页面）。
-// Markdown 语法按「文档骨架够用」的子集实现（标题/段落/列表/链接/代码块/
-// 表格/行内代码/粗体斜体/引用），不追求 CommonMark 全覆盖——文档作者按
-// 骨架写就不会踩边界。后续若内容复杂到需要完整渲染器，再单独引入（届时
-// 仅改这一个脚本，站点结构不变）。
-//
-// 输入：docs-site/{index.md + getting-started,features,reference,troubleshooting}/**/*.md
-// 输出：docs-site/dist/（Git 忽略；Pages workflow 每次重新构建）
-//
-// 每篇 md 支持可选 front-matter（文件顶部的 `<!--meta title=... desc=... -->`），
-// 用于指定页面标题与副标题；缺省时从首个 H1 推导。
+// 产品文档静态站。仅使用 Node 标准库，支持的 Markdown 子集见 docs-site/README.md。
 
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { prepareChangelog } from "./changelog.mjs";
+import { validateSite } from "./check.mjs";
+import { legacyIds } from "./legacy-ids.mjs";
+
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
-const dist = join(root, "dist");
+const output = join(root, "dist");
 
 // ── 站点元信息 ────────────────────────────────────────────────────────────
 const SITE = {
   name: "Reasonix 产品文档",
   tagline: "Reasonix —— 面向个人与团队的 AI 编码协作桌面端。",
-  baseUrl: process.env.DOCS_BASE_URL || "/DeepSeek-Reasonix/docs-site/",
+  baseUrl: process.env.DOCS_BASE_URL || "/DeepSeek-Reasonix/",
   repoUrl: "https://github.com/Linearl/DeepSeek-Reasonix",
 };
+
+// 本地预览在服务根下还原 Pages 前缀，生产构建仍直接上传 dist/。
+if (!/^\/(?:[a-zA-Z0-9_-]+\/)*$/.test(SITE.baseUrl)) throw new Error("DOCS_BASE_URL 必须是以 / 开头和结尾的站内路径");
+const dist = process.argv.includes("--preview") ? join(output, SITE.baseUrl.slice(1)) : output;
 
 // 目录定义：slug 决定 URL 前缀与 dist 子目录，label/navOrder 决定导航顺序。
 const SECTIONS = [
@@ -37,9 +31,7 @@ const SECTIONS = [
   { slug: "features", label: "功能", navOrder: 2, blurb: "会话、工作区、扩展、实验室等核心能力。" },
   { slug: "reference", label: "参考", navOrder: 3, blurb: "配置项、命令、工具清单的查表式参考。" },
   { slug: "troubleshooting", label: "疑难排查", navOrder: 4, blurb: "日志位置、常见报错、诊断入口。" },
-  // 任务 1263：about 根级单页（rootPage 指向根目录 md，不生成目录落地页）。
-  // 任务 1358：changelog 改回目录 section——docs-site/changelog/{index,2026-11,2026-10,releases}.md
-  // 按月分页；目录落地页 listing 会被 index.md 覆盖（落地页先 push、文章页后 push，写入后者胜）。
+
   { slug: "changelog", label: "更新日志", navOrder: 5, blurb: "版本时间线：按月分页，正式 Release 与内部包分开标注。" },
   { slug: "about", label: "关于", navOrder: 6, blurb: "上游问题、开发方法论、fork 取舍、版本规则与路线图。", rootPage: "about.md" },
 ];
@@ -77,7 +69,63 @@ function inline(text) {
   return out;
 }
 
-function markdownToHtml(md) {
+// 标题允许显式的短链接。徽章、包数发生变化时，保留此前分享过的旧地址。
+function slug(text) {
+  return text.toLowerCase().replace(/[^\w\u4e00-\u9fa5]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
+function heading(level, source, context) {
+  const explicit = /\s+\{#([a-z][\w-]*)\}$/i.exec(source);
+  const text = explicit ? source.slice(0, explicit.index) : source;
+  const label = text.replace(/<span class="[^"]+">.*?<\/span>/g, "").replace(/（\d+ 个包）$/, "").trim();
+  const id = explicit?.[1] || slug(label) || slug(text);
+  const aliases = new Set([slug(text), ...(context.aliases?.[id] ?? [])]);
+  // 同一天继续出包时，先前按包数分享过的链接也要可达。
+  const day = /^(\d{4}-\d{2}-\d{2})（(\d+) 个包）$/.exec(text);
+  if (day && context.month) {
+    for (let n = 1; n < Number(day[2]); n++) aliases.add(`${day[1]}-${n}-个包`);
+  }
+  if (context.month && text.includes('class="vtag vtag-release"')) {
+    aliases.add(slug(text.replace("vtag-release", "vtag-internal").replace("正式 Release", "内部包")));
+  }
+  aliases.delete(id);
+  const targets = [...aliases].map(key => `<span class="anchor" id="${key}"></span>`).join("");
+  if (level === 2 || (level === 3 && explicit)) {
+    context.toc?.push(`<li><a href="#${id}">${inline(label)}</a></li>`);
+  }
+  return `<h${level} id="${id}">${targets}${inline(text)}</h${level}>`;
+}
+
+function renderArticle(md, path) {
+  const toc = [];
+  const body = markdownToHtml(md, {
+    toc, aliases: legacyIds[path],
+    month: /^changelog\/\d{4}-\d\d\.md$/.test(path),
+    featureIndex: path === "features/feature-index.md",
+  });
+  const article = `<article class="prose">${body}</article>`;
+  if (toc.length < 2) return article;
+  const links = `<ul>${toc.join("")}</ul>`;
+  return `<div class="reading">
+    <nav class="toc" aria-label="本页目录">
+      <details><summary>本页目录</summary>${links}</details>
+      <div><strong>本页目录</strong>${links}</div>
+    </nav>${article}</div>`;
+}
+
+function renderHome(md) {
+  const blocks = md.split(/^<!-- home:(\w+) -->\s*$/gm);
+  if (blocks.filter((_, i) => i % 2).join() !== "start,tasks,reference") throw new Error("index.md 首页分区或顺序有误");
+  const parts = blocks.filter((_, i) => i % 2 === 0);
+  const [hero, start, tasks, reference] = parts.map(part => markdownToHtml(part, { aliases: legacyIds["index.md"] }));
+  return `<article class="home">
+    <div class="hero"><div class="intro">${hero}</div><aside>${start}</aside></div>
+    <section class="tasks">${tasks}</section>
+    <section class="prose">${reference}</section>
+  </article>`;
+}
+
+function markdownToHtml(md, context = {}) {
   const lines = md.replace(/\r\n/g, "\n").split("\n");
   const out = [];
   let i = 0;
@@ -88,12 +136,7 @@ function markdownToHtml(md) {
   while (i < lines.length) {
     const line = lines[i];
 
-    // 块级白名单 HTML（任务 1263；任务 1358 后 changelog 不再用，但保留：
-    // features/key-features 的手风琴（tl1271，details.acc+summary+内联 JS）
-    // 依赖本分支，收窄会致其转义成可见文本）。
-    // 整行匹配的 <div class="timeline|inner"> / <section ...> / <details>/
-    // <summary>（允许带内容）/ <p class="tl-date"> / 闭合标签原样输出，
-    // 不进段落（否则会被 <p> 包裹或被上一行吞掉，导致计数缺失与嵌套 p）。
+    // 折叠区标签独占一行，避免被裹进段落。
     if (/^\s*<(?:div class="(?:timeline|inner|acc)"|\/div|section[^>]*|\/section|details[^>]*|\/details|\/summary)>\s*$/.test(line)
       || /^\s*<summary[^>]*>[\s\S]*<\/summary>\s*$/.test(line)
       || /^\s*<p class="tl-date">[^<]*<\/p>\s*$/.test(line)) {
@@ -124,9 +167,7 @@ function markdownToHtml(md) {
     if (h) {
       closeList();
       const level = h[1].length;
-      const text = h[2].trim();
-      const id = text.toLowerCase().replace(/[^\w\u4e00-\u9fa5]+/g, "-").replace(/^-+|-+$/g, "");
-      out.push(`<h${level} id="${id}">${inline(text)}</h${level}>`);
+      out.push(heading(level, h[2].trim(), context));
       i += 1;
       continue;
     }
@@ -147,11 +188,16 @@ function markdownToHtml(md) {
       i += 2;
       const rows = [];
       while (i < lines.length && /^\|.*\|\s*$/.test(lines[i])) { rows.push(splitRow(lines[i])); i += 1; }
-      let t = "<table><thead><tr>";
-      for (const c of header) t += `<th>${inline(c)}</th>`;
+      let t = `<div class="table-scroll" tabindex="0" role="region" aria-label="${escapeHtml(header.join("、"))}"><table><thead><tr>`;
+      for (const c of header) t += `<th scope="col">${inline(c)}</th>`;
       t += "</tr></thead><tbody>";
-      for (const r of rows) { t += "<tr>"; for (const c of r) t += `<td>${inline(c)}</td>`; t += "</tr>"; }
-      t += "</tbody></table>";
+      for (const row of rows) {
+        const number = context.featureIndex && /<span class="fnum">(\d+)<\/span>/.exec(row[0]);
+        t += number ? `<tr id="f-${number[1]}">` : "<tr>";
+        for (const cell of row) t += `<td>${inline(cell)}</td>`;
+        t += "</tr>";
+      }
+      t += "</tbody></table></div>";
       out.push(t);
       continue;
     }
@@ -227,7 +273,7 @@ function walkMarkdown(dir) {
 function navHtml(activeSlug) {
   let nav = "";
   for (const s of [...SECTIONS].sort((a, b) => a.navOrder - b.navOrder)) {
-    const cls = s.slug === activeSlug ? ' class="is-active"' : "";
+    const cls = s.slug === activeSlug ? ' class="is-active" aria-current="page"' : "";
     nav += `<li><a href="${SITE.baseUrl}${s.slug}/"${cls}>${s.label}</a></li>`;
   }
   return nav;
@@ -242,21 +288,23 @@ function layout({ title, description, activeSlug, body, breadcrumb }) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(full)}</title>
 <meta name="description" content="${escapeHtml(description || SITE.tagline)}">
+<link rel="icon" href="${SITE.baseUrl}assets/logo-symbol.svg" type="image/svg+xml">
 <link rel="stylesheet" href="${SITE.baseUrl}assets/styles.css">
 </head>
 <body>
+<a class="skip" href="#main">跳到正文</a>
 <header class="site-header">
   <div class="wrap">
-    <a class="brand" href="${SITE.baseUrl}">${escapeHtml(SITE.name)}</a>
+    <a class="brand" href="${SITE.baseUrl}"><img src="${SITE.baseUrl}assets/logo-symbol.svg" width="30" height="30" alt="">${escapeHtml(SITE.name)}</a>
     <nav aria-label="文档目录"><ul>${navHtml(activeSlug)}</ul></nav>
     <a class="repo-link" href="${SITE.repoUrl}" rel="noopener" target="_blank">GitHub</a>
   </div>
 </header>
-<main class="wrap">
+<main class="wrap" id="main">
 ${breadcrumb ? `<nav class="crumbs" aria-label="面包屑">${breadcrumb}</nav>` : ""}
 ${body}
 </main>
-<footer class="site-footer"><div class="wrap">${escapeHtml(SITE.name)} · <a href="${SITE.repoUrl}" rel="noopener" target="_blank">GitHub</a></div></footer>
+<footer class="site-footer"><div class="wrap">${escapeHtml(SITE.name)} · <a href="${SITE.repoUrl}/tree/main-v2-stable/docs-site">文档源文件</a> · <a href="${SITE.repoUrl}/issues">反馈问题</a> · <a href="#main">回到顶部 ↑</a></div></footer>
 </body>
 </html>
 `;
@@ -264,11 +312,12 @@ ${body}
 
 // ── 构建 ──────────────────────────────────────────────────────────────────
 function build() {
-  rmSync(dist, { recursive: true, force: true });
+  rmSync(output, { recursive: true, force: true });
   mkdirSync(join(dist, "assets"), { recursive: true });
   // 整目录拷贝：styles.css + 介绍视频 reasonix-fork-intro.mp4（33MB，任务 20261113 视频部署）
   cpSync(join(root, "assets"), join(dist, "assets"), { recursive: true });
 
+  cpSync(join(root, "../desktop/frontend/src/assets/logo-symbol.svg"), join(dist, "assets/logo-symbol.svg"));
   const pages = [];
 
   // 首页
@@ -280,12 +329,12 @@ function build() {
       title: null,
       description: indexParsed.meta.desc || SITE.tagline,
       activeSlug: null,
-      body: `<article class="prose">${markdownToHtml(indexParsed.body)}</article>`,
+      body: renderHome(indexParsed.body),
       breadcrumb: null,
     }),
   });
 
-    // 每个目录：落地页（列出该目录全部文章）+ 每篇文章一个页面
+  // 每个目录：落地页（列出该目录全部文章）+ 每篇文章一个页面
   for (const section of SECTIONS) {
     // 根级单页（任务 1263）：md 在 docs-site/ 根，输出 dist/<slug>/index.html。
     if (section.rootPage) {
@@ -299,7 +348,7 @@ function build() {
             title,
             description: meta.desc || section.blurb,
             activeSlug: section.slug,
-            body: `<article class="prose">${markdownToHtml(body)}</article>`,
+            body: renderArticle(body, section.rootPage),
             breadcrumb: `<a href="${SITE.baseUrl}">首页</a> / ${escapeHtml(section.label)}`,
           }),
         });
@@ -315,34 +364,38 @@ function build() {
       const rel = relative(sectionDir, file).split(sep).join("/");
       const urlBase = rel.replace(/\.md$/, "");
       const title = meta.title || firstH1(body) || urlBase;
-      return { title, desc: meta.desc || "", navOrder: Number(meta.navOrder || 0), body, url: `${SITE.baseUrl}${section.slug}/${urlBase}.html`, out: join(dist, section.slug, `${urlBase}.html`) };
+      return { rel, title, desc: meta.desc || "", navOrder: Number(meta.navOrder || 0), body, url: `${SITE.baseUrl}${section.slug}/${urlBase}.html`, out: join(dist, section.slug, `${urlBase}.html`) };
     });
 
-    // 目录落地页
-    // tl 1271: meta.navOrder 控制落地页条目顺序（升序；无值/0 排后按文件名），
-    // 功能页四条目的用户指定顺序（上游特性/fork 特性/一览表/内置 skill）靠它。
-    const landingItems = [...items].sort((a, b) => {
-      const na = a.navOrder || 0;
-      const nb = b.navOrder || 0;
-      if (na && nb && na !== nb) return na - nb;
-      if (na !== nb) return na ? -1 : 1;
-      return a.title.localeCompare(b.title, "zh-Hans-CN");
-    });
-    let listing = `<h1>${section.label}</h1><p class="lede">${section.blurb}</p><ul class="page-list">`;
-    for (const it of landingItems) {
-      listing += `<li><a href="${it.url}">${escapeHtml(it.title)}</a>${it.desc ? `<p>${escapeHtml(it.desc)}</p>` : ""}</li>`;
+    if (section.slug === "changelog") prepareChangelog(items);
+
+    if (!items.some(it => it.rel === "index.md")) {
+      // 目录落地页
+      // tl 1271: meta.navOrder 控制落地页条目顺序（升序；无值/0 排后按文件名），
+      // 功能页四条目的用户指定顺序（上游特性/fork 特性/一览表/内置 skill）靠它。
+      const landingItems = [...items].sort((a, b) => {
+        const na = a.navOrder || 0;
+        const nb = b.navOrder || 0;
+        if (na && nb && na !== nb) return na - nb;
+        if (na !== nb) return na ? -1 : 1;
+        return a.title.localeCompare(b.title, "zh-Hans-CN");
+      });
+      let listing = `<h1>${section.label}</h1><p class="lede">${section.blurb}</p><ul class="page-list">`;
+      for (const it of landingItems) {
+        listing += `<li><a href="${it.url}">${escapeHtml(it.title)}</a>${it.desc ? `<p>${escapeHtml(it.desc)}</p>` : ""}</li>`;
+      }
+      listing += "</ul>";
+      pages.push({
+        out: join(dist, section.slug, "index.html"),
+        html: layout({
+          title: section.label,
+          description: section.blurb,
+          activeSlug: section.slug,
+          body: `<article class="prose">${listing}</article>`,
+          breadcrumb: `<a href="${SITE.baseUrl}">首页</a> / ${escapeHtml(section.label)}`,
+        }),
+      });
     }
-    listing += "</ul>";
-    pages.push({
-      out: join(dist, section.slug, "index.html"),
-      html: layout({
-        title: section.label,
-        description: section.blurb,
-        activeSlug: section.slug,
-        body: `<article class="prose">${listing}</article>`,
-        breadcrumb: `<a href="${SITE.baseUrl}">首页</a> / ${escapeHtml(section.label)}`,
-      }),
-    });
 
     // 文章页
     for (const it of items) {
@@ -352,8 +405,10 @@ function build() {
           title: it.title,
           description: it.desc,
           activeSlug: section.slug,
-          body: `<article class="prose">${markdownToHtml(it.body)}</article>`,
-          breadcrumb: `<a href="${SITE.baseUrl}">首页</a> / <a href="${SITE.baseUrl}${section.slug}/">${section.label}</a> / ${escapeHtml(it.title)}`,
+          body: renderArticle(it.body, `${section.slug}/${it.rel}`),
+          breadcrumb: it.rel === "index.md"
+            ? `<a href="${SITE.baseUrl}">首页</a> / ${escapeHtml(it.title)}`
+            : `<a href="${SITE.baseUrl}">首页</a> / <a href="${SITE.baseUrl}${section.slug}/">${section.label}</a> / ${escapeHtml(it.title)}`,
         }),
       });
     }
@@ -373,6 +428,7 @@ function build() {
     breadcrumb: null,
   }), "utf8");
 
+  validateSite(dist, SITE.baseUrl);
   const bytes = pages.reduce((n, p) => n + statSync(p.out).size, 0);
   console.log(`docs-site: built ${pages.length} pages (${(bytes / 1024).toFixed(1)} KB) into ${relative(process.cwd(), dist) || "dist"}`);
 }

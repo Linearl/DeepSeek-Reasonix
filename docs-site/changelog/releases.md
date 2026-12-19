@@ -2,9 +2,11 @@
 
 # 更新日志 · 正式 Release 归档
 
-[← 全部更新日志](index.html) ｜ 本页 10 个正式 Release（2026-08-25 v1.31.3 ~ 2026-09-21）。之后的正式 Release 见各月页（含 2026-10-12 的 v1.38.3-20261012-0045）。
+[← 全部更新日志](index.html)
 
-标 <span class="vtag vtag-release">正式 Release</span> 的版本发布在 [GitHub Releases](https://github.com/Linearl/DeepSeek-Reasonix/releases)，可直接下载安装。
+<!-- changelog:counts -->
+
+这里保留 2026 年 8 月 25 日至 9 月 21 日的发行记录，供查阅历史。旧版可能无法读取新版会话，安装或升级请选 [最新桌面正式版](https://github.com/Linearl/DeepSeek-Reasonix/releases/latest)。
 
 ### desktop-v1.38.3-20260921-1600 <span class="vtag vtag-release">正式 Release</span>
 

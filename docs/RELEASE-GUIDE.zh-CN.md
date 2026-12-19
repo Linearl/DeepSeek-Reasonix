@@ -20,7 +20,7 @@
 ### 阶段 1 · 材料四件套（构建前完成）
 6. **发版级 notes**：`release-notes/FORK-v<版本>.md`（文件名=包版本，精确到分钟）。七段结构：头部引用块（必含 `FORK-vs-upstream.md` 链接）/概览/主线特性（用户视角：效果→入口→原理 1~2 句）/其他改进/升级提醒（5 必含项）/安装。写法细则见 WRITING-GUIDE §4-5。**写完必查：有无夸大虚构和遗漏**（数字口径=用户操作起点终点；未完成项如实标注不虚构）。
 7. **差异台账**：`release-notes/FORK-vs-upstream.md` **顶部追加本版表**（改动|来源|上游吸收状态）。⚠️ `release-fork.yml` 会 grep 本文件，**缺本版表=workflow 直接失败**。上一版漏记的在此补注并入。
-8. **文档站 changelog 三处**：①`docs-site/changelog/<YYYY-MM>.md` 顶部插当日日期节（`## YYYY-MM-DD（N 个包）` + `### v<版本> <span class="vtag vtag-release">正式 Release</span>`）②**月页头部统计行**（本页 N 个包…）③**`index.md` 统计行与分页表计数**。push 自动触发 `Deploy docs site`。
+8. **准备文档站更新日志**。在 `docs-site/changelog/<YYYY-MM>.md` 的 `## YYYY-MM-DD` 下记录每个包。同日不另开一节。待发布版本先保留 `vtag-internal`，另备升级摘要。原清单的“三处同步”现指核对生成的日、月和总览数字，手填汇总会阻断构建。执行 `npm --prefix docs-site test`。正式版标记留到第 19 步。
 9. **README**：告示类内容按需增删（原则：问题修复了就把告示**直接删掉**，不改「已修复」版长期挂着——用户 20261119 定）；「独有改进一览」表维护口径见 workspace AGENTS.md 第 8 条④。
 
 ### 阶段 2 · 构建与装机
@@ -43,7 +43,7 @@
 16. **discussion 公告**：更新 fork 仓库 `discussion #95`（稳定性/发版公告位）为已修复+新版本（参照 #57 格式：一句话亮点+链接 notes/issue）。
 17. **issue 状态更新**：本版修复对应的 issue 评论进展并按需关闭/改状态；公告类 issue 创建后自行 `gh issue edit <N> --add-pin`。
 18. **出包台账**：`docs/reasonix/handoff/fork开发-出包台账-<日期>.md` 追加本包条目（版本/基线/三证/内容清单）。
-19. **双 workflow 终态核验**：`Release fork desktop` + `Deploy docs site` **均 success**（changelog 已上线）；arm runner 卡 15 分钟按踩坑 #14 处置。
+19. **双 workflow 终态核验**。确认 `Release fork desktop` 成功、正式版本和资产公开后，在原月页保留版本前缀，仅将徽章换成 `<span class="vtag vtag-release">正式 Release</span>`，下一段单行写 `> **升级看点** 相对上个正式版的用户可见变化`。按[文档站说明](../docs-site/README.md#更新日志)对照 GitHub。通过后更新核对日期，跑站点测试并推送文档，确认 `Deploy docs site` 成功并回读线上更新日志。arm runner 卡 15 分钟按踩坑 #14 处置。
 
 ---
 
@@ -57,7 +57,7 @@
 | 4 | 构建 `wails: command not found`（EXIT=127） | PATH 注入 `~/go/bin` |
 | 5 | 构建 `makensis not found`（EXIT=1） | PATH 注入 `AppData/Local/reasonix-nsis/nsis-3.12/Bin`（本机 NSIS 不在 Program Files） |
 | 6 | build 启动后才滚合的 commit 不进本包 | 先合完再构建；build 后滚的登记「待下包」 |
-| 7 | changelog 头部统计行忘更新（本页 N 个包） | 改条目时同步改计数行 + `index.md`；vtag 区分 内部包/正式 Release |
+| 7 | changelog 汇总或状态不一致 | 只改月页原条目，运行站点测试。发行后对照 GitHub 公开标签和下载资产 |
 | 8 | gh 命令解析到上游仓库（esengine） | 带 `-R Linearl/DeepSeek-Reasonix` 或在 fork 仓库目录内跑 |
 | 9 | git push 443 端口失败 | `-c http.proxy=http://127.0.0.1:40808`（gh API 通而 git 不通时同用） |
 | 10 | 上游已于 2026-11-12 停止维护 | 不再向上游提 issue/PR 对照；动向巡检=`git fetch upstream` + `git log upstream/studio` |
@@ -71,7 +71,7 @@
 
 ```
 装机验收硬门 → 盘点基线 + 技能双写 diff=0 + embed 差集
-  → notes（写完查虚构）+ vs-upstream表 + changelog三处 + README
+  → notes（写完查虚构）+ vs-upstream表 + changelog 月页与站点测试 + README
   → desktop-build.sh（PATH 注入 wails+NSIS）→ staging 校验 → 装机三证
   → push（40808代理）→ tag desktop-v<版本> → unset GITHUB_TOKEN → gh workflow run（-R）
   → discussion #95 / issue 公告 / 出包台账 / 双 workflow success 核验

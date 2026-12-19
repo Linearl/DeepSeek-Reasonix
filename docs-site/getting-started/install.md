@@ -1,58 +1,67 @@
-<!--meta title=安装 desc=安装 Reasonix：CLI/TUI、桌面端、VS Code 扩展或从源码构建。 -->
+<!--meta title=安装 desc="从 Linearl 正式发行页选择桌面安装包，核对平台、签名与更新方式。" navOrder=1 -->
 
 # 安装
 
-Reasonix 是开源（MIT）的单 Go 二进制编码 Agent，一套本地引擎提供四个入口：终端（CLI/TUI）、桌面端、浏览器（Web）与编辑器（ACP/VS Code）。所有入口共用同一套本地引擎与会话数据。
+打开 [Linearl 桌面版最新正式发行页](https://github.com/Linearl/DeepSeek-Reasonix/releases/latest)，确认仓库名为 `Linearl/DeepSeek-Reasonix`，展开页面下方的 **Assets**。大多数 Windows 电脑使用 x64，选 `Reasonix-windows-amd64-installer.exe`。安装后建议用**经典桌面风格**。
+
+> **下载前请核对来源。** 本 fork 的发布流程生成未签名的桌面安装包和归档，不提供 Windows 代码签名或 Apple 公证。系统提示发布者未知时，请先核对下载地址、版本和文件名。来源存疑就停止安装。
+
+## 桌面端 {#desktop}
+
+先在系统信息里查看处理器架构。下表列出常见资产名，实际可用文件以该次发行页为准。选安装包时跳过 GitHub 自动生成的 Source code 源码压缩包。
+
+| 系统 | 选择与安装 |
+| --- | --- |
+| Windows x64 | 运行上面的安装器。要用便携版，下载 `Reasonix-windows-amd64.zip`，完整解压后再启动 |
+| Windows ARM64 | 选文件名含 `windows-arm64` 的安装器或便携包 |
+| macOS | Intel 与 Apple Silicon 均可选 `Reasonix-darwin-universal.dmg`，打开后将应用拖入「应用程序」。也可按架构选对应的 ZIP |
+| Linux x64 | Debian 或 Ubuntu 选 `.deb`，需要解压运行时选 `.tar.gz` |
+
+本项目重点验证 Windows x64 桌面版的经典布局。其他平台和布局请先查看对应的发行说明。打开应用后，按[首次运行](first-run.html)配置模型并试发一条消息。
 
 ## 系统要求
 
-- 操作系统：Windows 10+、macOS 12+、主流 Linux 发行版
-- 网络：需访问所配置的模型 provider（如 DeepSeek API）
-- CLI 构建需要 Go 1.25+；桌面端源码构建需要 Node 24+ 与 pnpm 10
+- 桌面端需要平台对应的 WebView 运行环境。Windows 使用 WebView2，Linux 需要 WebKitGTK。安装桌面包无需准备 Go 或 Node.js。
+- 发起对话前需要能访问所选的模型服务，并准备好该服务要求的凭据。
 
-## 路径 A：CLI / TUI
+## 升级
 
-任意支持的平台都可以通过 npm 安装原生二进制；macOS 也可以使用 Homebrew：
+在桌面端打开「设置 → 更新」检查新版。也可以从 [Linearl 正式发行页](https://github.com/Linearl/DeepSeek-Reasonix/releases/latest)下载同平台安装器。先保存工作，退出应用，再覆盖安装。更新卡住请按[更新故障处理步骤](../troubleshooting/logs.html#应用内更新卡住)操作，**不要先卸载**。
+
+时间戳构建的命令行工具运行 `reasonix upgrade` 时只检查新版。`--check` 和 `--force` 都不会安装或重装。请看输出区分「已是最新」「发现新版」和「暂时无法检查」，网络失败也可能返回退出码 0。要更新随桌面版附带的命令行工具，请更新桌面版。
+
+**准备降级或切换到上游版本时**，先退出应用，备份[配置和会话目录](../reference/config.html#目录位置)，再核对目标版本的存储格式。旧版可能拒绝加载升级后的会话。请保留能读原数据的程序和备份，避免让旧程序直接操作唯一副本。
+
+## CLI / TUI {#cli}
+
+需要 Linearl 版的命令行工具时，先看桌面包内是否附带 `reasonix`，或按下面的源码步骤构建。发行页未必另列独立 CLI 压缩包和 `SHA256SUMS`。
+
+以下是**上游项目**的终端安装渠道。只在明确需要上游 CLI 时选择其一，安装后注意检查终端实际调用的是哪个版本。
 
 ```sh
-npm i -g reasonix                  # 任意系统；自动拉取对应平台的原生二进制
+npm i -g reasonix
 brew install esengine/reasonix/reasonix   # macOS
 ```
 
-预编译归档（`darwin|linux|windows × amd64|arm64`）和 `SHA256SUMS` 见每个 [GitHub release](https://github.com/Linearl/DeepSeek-Reasonix/releases)。
+## VS Code 扩展 {#vscode}
 
-## 路径 B：桌面端
+上游扩展会调用本机的 `reasonix acp` 后端。使用前确认终端能找到你想使用的 CLI，并核对扩展版本与后端的兼容性。
 
-前往[官方下载页](https://reasonix.io/?download=desktop#start)获取最新桌面版本。
+- VS Code 可从 [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=SivanLiu.reasonix-agent) 获取。
+- VSCodium 或 Eclipse Theia 可从 [Open VSX Registry](https://open-vsx.org/extension/SivanLiu/reasonix-agent) 获取。
+- 扩展 ID 为 `SivanLiu.reasonix-agent`。
 
-| 平台 | 安装包 | 架构 |
-| --- | --- | --- |
-| macOS | 通用 `.dmg` 或 `.zip` | Apple Silicon / Intel |
-| Windows | 安装器 `.exe` 或便携 `.zip` | x64 / ARM64 |
-| Linux | `.deb` 或 `.tar.gz` | x64 |
+## 从源码构建 {#source}
 
-Windows 安装器通过 [SignPath.io](https://signpath.io/) 完成代码签名，证书由 [SignPath 基金会](https://signpath.org/) 免费提供。
-
-> 本仓库（fork）只验证 Windows 桌面版（`win-amd64-desktop` + 经典布局）；其他平台与布局未经验证。稳定版本为 `1.31.4` – `1.34` 以及 `1.38.3`，`1.38.1` 已知不稳定请勿使用。
-
-## 路径 C：VS Code 扩展
-
-请先完成路径 A：扩展不内置 CLI，而是启动本机的 `reasonix acp` 后端，提供原生聊天、编辑器上下文、工具调用审批、模型选择和工作区会话。
-
-- VS Code：[从 Visual Studio Marketplace 安装](https://marketplace.visualstudio.com/items?itemName=SivanLiu.reasonix-agent)
-- VSCodium / Eclipse Theia：[从 Open VSX Registry 安装](https://open-vsx.org/extension/SivanLiu/reasonix-agent)
-- 扩展 ID：`SivanLiu.reasonix-agent`
-
-## 路径 D：从源码构建
+准备 Git、Make、兼容的 shell 与 Go 工具链。当前仓库要求 Go 1.26，具体版本见 `go.mod`。以下命令从本 fork 的稳定分支构建 CLI。
 
 ```sh
-git clone https://github.com/esengine/DeepSeek-Reasonix.git
+git clone --branch main-v2-stable https://github.com/Linearl/DeepSeek-Reasonix.git
 cd DeepSeek-Reasonix
-make build      # CLI -> bin/reasonix(.exe)
-make cross      # 交叉编译 -> dist/（darwin|linux|windows × amd64|arm64）
+make build      # CLI 输出到 bin/reasonix 或 bin/reasonix.exe
 ```
 
-桌面端构建额外需要 Wails CLI（与仓库 `.wails-version` 固定版本一致）：
+如需交叉编译 CLI，可另运行 `make cross`。构建桌面端还需 Node.js 24、pnpm 10、平台 WebView 开发依赖及 Wails CLI。请先查看 [桌面构建说明](https://github.com/Linearl/DeepSeek-Reasonix/blob/main-v2-stable/desktop/README.md)，再从仓库根目录运行以下命令。
 
 ```sh
 make wails-install
@@ -60,19 +69,7 @@ cd desktop
 wails build
 ```
 
-平台相关的 WebView 依赖见仓库 `desktop/README.md`。
-
-## 升级
-
-```sh
-reasonix upgrade            # 安装最新正式版
-reasonix upgrade --check    # 只报告目标版本
-reasonix upgrade --force    # 重新安装当前正式版
-```
-
-更新器只选择严格的 `vX.Y.Z` 非 prerelease GitHub Release。桌面端可在「设置 → 更新」中检查更新。
-
 ## 下一步
 
-- [首次运行](first-run.html)
-- [快捷键](shortcuts.html)
+- [首次运行 · 配置模型并检查连接](first-run.html)
+- [快捷键 · 打开命令面板和设置](shortcuts.html)
