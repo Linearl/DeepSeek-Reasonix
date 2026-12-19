@@ -50,7 +50,7 @@ export const CHECKS = [
   // （DOM 保留），上游 merge 若丢 crash-collapse-toggle/crash-face--collapsed 任一端
   // 折叠即失效；send 的移除与 mock 面保留由 crash-mock/crash-analyze 测试把守。
   { feature: "任务674 折叠机制 CSS（两面共用）", file: "desktop/frontend/src/styles.css", patterns: [".crash-collapse-toggle", ".crash-face--collapsed > :not(.crash-collapse-toggle)", "#crash-overlay.crash-face--collapsed"] },
-  { feature: "任务674 折叠/无确认一键分析前端", file: "desktop/frontend/src/lib/crash.ts", patterns: ["collapseFaceToggle", "ISSUE_TRACKER_URL", "openIssueTracker", "crash.analyzeCloning"] },
+  { feature: "任务674 折叠/无确认一键分析前端（tl2341 换代：折叠收敛 rtNotice 宿主层，crash.ts 调统一工厂）", file: "desktop/frontend/src/lib/crash.ts", patterns: ["rtNoticeCollapseToggle", "ISSUE_TRACKER_URL", "openIssueTracker", "crash.analyzeCloning"] },
   { feature: "任务674 折叠往返测试", file: "desktop/frontend/src/__tests__/crash-collapse.test.ts", patterns: ["round trip restores identical content", "analyze sits in the old send slot (first action)"] },
   { feature: "任务674 一键分析自动 clone（后端）", file: "desktop/crash_analysis.go", patterns: ["ensureCrashAnalysisSource", "ghCloneArgs", "crashAnalysisSourceDirCandidate"] },
   { feature: "任务674 自动 clone 测试", file: "desktop/crash_analysis_clone_test.go", patterns: ["TestEnsureCrashAnalysisSourceRefusesNonCheckoutDir", "TestGhCloneArgsIsShallowRepoClone"] },
