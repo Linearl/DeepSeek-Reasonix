@@ -14,38 +14,91 @@ import (
 
 // ── session-group write operations ──────────────────────────────────────────
 
-// mutateSessionGroups applies one semantic change to a workspace's group
-// roster through the CAS loop AddTopicToGroup uses: read snapshot, mutate,
-// versioned save, retry on conflict. The mutate callback returns the group the
-// change is about (for the result envelope) plus whether anything changed.
-func mutateSessionGroups(host ManageSessionsHost, scope, workspaceRoot, subject string, mutate func(groups []tabcore.DesktopGroup) ([]tabcore.DesktopGroup, tabcore.DesktopGroup, bool, error)) (tabcore.DesktopGroup, []tabcore.DesktopGroup, []tabcore.DesktopGroup, error) {
+// mutateStage names which path a CAS loop exit took, so callers never have to
+// infer the failure phase from nil-ness of the before snapshot (tl2358): the
+// read failed, the mutate callback refused, the save itself errored, or five
+// conflicts exhausted the loop.
+type mutateStage int
+
+const (
+	mutateStageApplied mutateStage = iota // the versioned save applied
+	mutateStageUnchanged                  // the callback reported no change; nothing written
+	mutateStageRejected                   // the callback refused (domain-level error)
+	mutateStageReadError                  // reading the roster failed
+	mutateStageWriteError                 // the save call itself failed
+	mutateStageExhausted                  // five conflicts in a row; caller sees the retry error
+)
+
+// mutateAttempt carries one terminal loop exit: the attempt's result (this
+// round's outcome — a conflicted round is discarded wholesale and its result
+// never surfaces), the target group it computed, and the before/after rosters
+// for logging.
+type mutateAttempt[R any] struct {
+	Result R
+	Target tabcore.DesktopGroup
+	Before []tabcore.DesktopGroup
+	After  []tabcore.DesktopGroup
+}
+
+// mutateSessionGroupsCas is THE versioned retry loop of the session-group
+// domain (tl2358): read snapshot, mutate, versioned save, retry on conflict.
+// Every semantic writer (create/rename/delete/reorder/add/move/batch) goes
+// through it, so the roster's CAS contract lives in exactly one place. The
+// result type parameter lets each caller shape its per-attempt outcome; a
+// conflicted attempt's result is dropped with the attempt, a save error hands
+// THIS attempt's result back to the caller (never a previous round's).
+func mutateSessionGroupsCas[R any](host ManageSessionsHost, scope, workspaceRoot, subject string, mutate func(groups []tabcore.DesktopGroup) (next []tabcore.DesktopGroup, target tabcore.DesktopGroup, result R, changed bool, err error)) (mutateAttempt[R], mutateStage, error) {
 	scope, workspaceRoot, err := host.NormalizeOrganizationTarget(scope, workspaceRoot)
 	if err != nil {
-		return tabcore.DesktopGroup{}, nil, nil, err
+		return mutateAttempt[R]{}, mutateStageReadError, err
 	}
 	for attempt := 0; attempt < 5; attempt++ {
 		snapshot, err := host.GetProjectGroups(scope, workspaceRoot)
 		if err != nil {
-			return tabcore.DesktopGroup{}, nil, nil, err
+			return mutateAttempt[R]{}, mutateStageReadError, err
 		}
 		before := append([]tabcore.DesktopGroup(nil), snapshot.Groups...)
-		groups := append([]tabcore.DesktopGroup(nil), snapshot.Groups...)
-		next, target, changed, err := mutate(groups)
+		next, target, result, changed, err := mutate(append([]tabcore.DesktopGroup(nil), snapshot.Groups...))
 		if err != nil {
-			return tabcore.DesktopGroup{}, nil, nil, err
+			return mutateAttempt[R]{}, mutateStageRejected, err
 		}
 		if !changed {
-			return target, before, before, nil
+			return mutateAttempt[R]{Result: result, Target: target, Before: before, After: before}, mutateStageUnchanged, nil
 		}
-		result, err := host.SaveSessionGroupsVersioned(scope, workspaceRoot, snapshot.Revision, next)
+		saved, err := host.SaveSessionGroupsVersioned(scope, workspaceRoot, snapshot.Revision, next)
 		if err != nil {
-			return tabcore.DesktopGroup{}, before, nil, err
+			return mutateAttempt[R]{Result: result, Target: target, Before: before}, mutateStageWriteError, err
 		}
-		if result.Applied {
-			return target, before, result.Groups, nil
+		if saved.Applied {
+			return mutateAttempt[R]{Result: result, Target: target, Before: before, After: saved.Groups}, mutateStageApplied, nil
 		}
 	}
-	return tabcore.DesktopGroup{}, nil, nil, fmt.Errorf("session group %q: config changed concurrently, retry", subject)
+	return mutateAttempt[R]{}, mutateStageExhausted, fmt.Errorf("session group %q: config changed concurrently, retry", subject)
+}
+
+// noResult is the result type for writers that only need the loop's error —
+// a named stand-in for struct{} (a brace type argument trips the parser).
+type noResult struct{}
+
+// mutateSessionGroups applies one semantic change through the CAS loop and
+// reports (target, before, after) for the operation log. Thin wrapper over
+// mutateSessionGroupsCas preserving the exact per-stage return shape the four
+// roster writers (create/rename/delete/reorder) have always seen.
+func mutateSessionGroups(host ManageSessionsHost, scope, workspaceRoot, subject string, mutate func(groups []tabcore.DesktopGroup) ([]tabcore.DesktopGroup, tabcore.DesktopGroup, bool, error)) (tabcore.DesktopGroup, []tabcore.DesktopGroup, []tabcore.DesktopGroup, error) {
+	attempt, stage, err := mutateSessionGroupsCas[noResult](host, scope, workspaceRoot, subject, func(groups []tabcore.DesktopGroup) ([]tabcore.DesktopGroup, tabcore.DesktopGroup, noResult, bool, error) {
+		next, target, changed, err := mutate(groups)
+		return next, target, noResult{}, changed, err
+	})
+	switch stage {
+	case mutateStageApplied:
+		return attempt.Target, attempt.Before, attempt.After, nil
+	case mutateStageUnchanged:
+		return attempt.Target, attempt.Before, attempt.Before, nil
+	case mutateStageWriteError:
+		return tabcore.DesktopGroup{}, attempt.Before, nil, err
+	default: // rejected / read error / exhausted: no snapshot leaves the loop
+		return tabcore.DesktopGroup{}, nil, nil, err
+	}
 }
 
 // CreateSessionGroup creates an empty group, optionally nested under parentID.
