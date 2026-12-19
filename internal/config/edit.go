@@ -3935,7 +3935,13 @@ func writeConfigFileResolved(path, body string, perm os.FileMode) error {
 	if strings.TrimSpace(path) == "" {
 		return fmt.Errorf("save: empty config path")
 	}
-	return fileutil.AtomicWriteFile(path, []byte(body), perm)
+	err := fileutil.AtomicWriteFile(path, []byte(body), perm)
+	// tl1860 失效广播：user config 内容变 → 下一装配键变。正确性由内容哈希
+	// 键保证（不依赖本钩子）；广播只为及时释放旧代模板内存。
+	if err == nil && isUserConfigPath(path) {
+		InvalidateUserConfigAssemblyCache()
+	}
+	return err
 }
 
 // atomicWriteToConfigFile resolves the path once and writes only the validated

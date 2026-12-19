@@ -131,8 +131,8 @@ func normalizeCredentialsStore(mode string) string {
 }
 
 func credentialsStoreMode() string {
-	if mode := strings.TrimSpace(os.Getenv("REASONIX_CREDENTIALS_STORE")); mode != "" {
-		return normalizeCredentialsStore(mode)
+	if mode := credentialsStoreModeFromEnv(); mode != "" {
+		return mode
 	}
 	var partial struct {
 		CredentialsStore string `toml:"credentials_store"`
@@ -141,6 +141,17 @@ func credentialsStoreMode() string {
 		_, _ = decodeTOMLFile(path, &partial)
 	}
 	return normalizeCredentialsStore(partial.CredentialsStore)
+}
+
+// credentialsStoreModeFromEnv returns the environment-forced credentials
+// store mode, or "" when the environment does not force one (tl1860: the
+// boot assembly cache splits env from the file-derived value so a cached
+// template never bakes in process environment state).
+func credentialsStoreModeFromEnv() string {
+	if mode := strings.TrimSpace(os.Getenv("REASONIX_CREDENTIALS_STORE")); mode != "" {
+		return normalizeCredentialsStore(mode)
+	}
+	return ""
 }
 
 func credentialEnvNamesForRoot(root string) []string {
