@@ -1,8 +1,18 @@
 package heartbeat
 
 import (
+	"time"
+
 	"reasonix/internal/event"
 )
+
+// timeNow is the engine's single clock-reading point (tl2391 replay evidence):
+// production value = time.Now, byte-for-byte identical behavior; the miss
+// replay test (heartbeat_miss_replay_test.go) swaps it wholesale so Tick's due
+// check, LastRunAt stamping and charge timestamps land on a fixed-timezone
+// replay axis. Package var, same "tests may compress" contract as
+// ControllerWaitTimeout; rollback = restore time.Now at the call sites.
+var timeNow = time.Now
 
 // Host 是引擎对 App 侧能力的唯一依赖面（tl2009 分包批次 B 注入）。
 //
