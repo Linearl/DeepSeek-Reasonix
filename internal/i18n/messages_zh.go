@@ -79,6 +79,7 @@ var Chinese = Messages{
 		"unproven_criterion":  "验收项没有证据",
 		"missing_check":       "预期的检查从未通过",
 		"failed_verification": "验证失败",
+		"no_tests_run":        "命令运行了但没跑任何测试",
 		"stale_verification":  "验证早于最后一次改动",
 		"unverified_change":   "改动了但没有任何验证",
 		"unreviewed_change":   "改动后再没看过",

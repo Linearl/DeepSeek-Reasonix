@@ -32,6 +32,14 @@ func ran(command string, ok bool) evidence.Receipt {
 	return evidence.Receipt{ToolName: "bash", Success: ok, Command: command, OutputBytes: 64}
 }
 
+// ranNoTests files an exit-0 verification whose own summary shows it ran no
+// test case (tl2392). Under the old exit-code-only classification this
+// receipt read as a verified pass; keeping it in the suite pins the change.
+func ranNoTests(command string) evidence.Receipt {
+	code := 0
+	return evidence.Receipt{ToolName: "bash", Success: true, Command: command, OutputBytes: 64, ExitCode: &code, Verification: evidence.VerificationNoTests}
+}
+
 func gapKinds(rep Report) []string { return rep.GapKinds() }
 
 func TestBuildWithNothingToJudgeStaysUnknown(t *testing.T) {
@@ -290,5 +298,66 @@ func TestStaleCommandIsAGapWhenNothingFreshPassed(t *testing.T) {
 	))
 	if got := gapKinds(rep); !slices.Contains(got, "stale_verification") {
 		t.Fatalf("gap kinds = %v, want the stale command named", got)
+	}
+}
+
+// tl2392 破坏即红：exit 0 但零用例的测试命令不提供已验证的正向证据。旧分类
+// 纯看退出码时此用例判 done（盲区反证），改动后必须以 partial 收场。
+func TestBuildZeroCaseRunDoesNotProveTheChange(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		command string
+	}{
+		{name: "empty package", command: "go test ./empty/"},
+		{name: "filter matched nothing", command: "go test -run=NoSuch ./pkg/"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rep := Build(nil, ledgerOf(wrote("parser.go"), read("parser.go"), ranNoTests(tc.command)))
+			if len(rep.Verifications) != 1 || rep.Verifications[0].Passed {
+				t.Fatalf("verifications = %+v, want the zero-case run recorded without a pass", rep.Verifications)
+			}
+			if !rep.Verifications[0].NoTests {
+				t.Fatalf("verifications = %+v, want the zero-case shape named", rep.Verifications[0])
+			}
+			if got := gapKinds(rep); !slices.Contains(got, "no_tests_run") || !slices.Contains(got, "unverified_change") {
+				t.Fatalf("gap kinds = %v, want no_tests_run plus the unverified change", got)
+			}
+			if rep.Verdict != VerdictPartial {
+				t.Fatalf("verdict = %v, want partial: exit 0 with no test case is not a verified pass", rep.Verdict)
+			}
+		})
+	}
+}
+
+// The command did execute, so "failed" would misstate the fact: the gap must
+// name the zero-case shape, not a failure.
+func TestBuildZeroCaseRunIsNotAFailedVerification(t *testing.T) {
+	rep := Build(nil, ledgerOf(wrote("parser.go"), ranNoTests("go test ./empty/")))
+	if got := gapKinds(rep); slices.Contains(got, "failed_verification") {
+		t.Fatalf("gap kinds = %v, want no failed_verification for an exit-0 zero-case run", got)
+	}
+}
+
+// 真实测试成功与非测试类检查（vet 等）不误降级：exit 0 依旧为通过。
+func TestBuildKeepsRealPassAndStaticChecksVerified(t *testing.T) {
+	rep := Build(nil, ledgerOf(wrote("parser.go"), read("parser.go"), ran("go test ./...", true), ran("go vet ./...", true)))
+	if rep.Verdict != VerdictDone {
+		t.Fatalf("verdict = %v (%+v), want done for a real pass plus a static check", rep.Verdict, rep.Gaps)
+	}
+	for _, v := range rep.Verifications {
+		if !v.Passed || v.NoTests {
+			t.Fatalf("verification = %+v, want a normal fresh pass", v)
+		}
+	}
+}
+
+// 重验恢复信任的对称面：零用例跑之后同命令真跑一次，最新一次胜出，缺口清零。
+func TestBuildRerunningForRealClearsTheZeroCaseGap(t *testing.T) {
+	rep := Build(nil, ledgerOf(wrote("parser.go"), read("parser.go"), ranNoTests("go test ./..."), ran("go test ./...", true)))
+	if rep.Verdict != VerdictDone {
+		t.Fatalf("verdict = %v (%+v), want done once a real run supersedes the zero-case one", rep.Verdict, rep.Gaps)
+	}
+	if got := gapKinds(rep); len(got) != 0 {
+		t.Fatalf("gap kinds = %v, want none", got)
 	}
 }

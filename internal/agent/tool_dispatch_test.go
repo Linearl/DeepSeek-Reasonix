@@ -94,3 +94,57 @@ func TestDispatchResolvedToolNeverRetriesCancellationOrAmbiguousDispatch(t *test
 }
 
 var _ tool.Tool = (*transientOnceTool)(nil)
+
+// tl2392: the verification classification must distinguish a real pass from
+// an exit-0 run with no test cases, and must not call an exit code that never
+// arrived a pass.
+type fakeShellVerifier struct {
+	output   string
+	exitCode *int
+}
+
+func (t *fakeShellVerifier) Name() string            { return "bash" }
+func (t *fakeShellVerifier) Description() string     { return "" }
+func (t *fakeShellVerifier) Schema() json.RawMessage { return json.RawMessage(`{"type":"object"}`) }
+func (t *fakeShellVerifier) ReadOnly() bool          { return true }
+func (t *fakeShellVerifier) Execute(context.Context, json.RawMessage) (string, error) {
+	return t.output, nil
+}
+func (t *fakeShellVerifier) ExecutionDescriptor(json.RawMessage) *tool.ShellExecution {
+	return &tool.ShellExecution{}
+}
+func (t *fakeShellVerifier) ExecuteDetailed(context.Context, json.RawMessage) (tool.DetailedResult, error) {
+	ex := &tool.ShellExecution{State: tool.ShellStateCompleted, ExitCode: t.exitCode}
+	return tool.DetailedResult{Output: t.output, Execution: ex}, nil
+}
+
+func TestVerificationClassificationDistinguishesZeroCaseRuns(t *testing.T) {
+	zero := 0
+	three := 3
+	for _, tc := range []struct {
+		name        string
+		args        string
+		exitCode    *int
+		output      string
+		want        string
+	}{
+		{name: "empty package keeps command record without a pass", args: `{"command":"go test ./empty/"}`, exitCode: &zero, output: "?  \texample.com/empty\t[no test files]\n", want: tool.ShellVerificationNoTests},
+		{name: "filter matched nothing is not a pass", args: `{"command":"go test -run=NoSuch ./pkg/"}`, exitCode: &zero, output: "ok  \texample.com/pkg\t0.609s [no tests to run]\n", want: tool.ShellVerificationNoTests},
+		{name: "real pass stays a pass", args: `{"command":"go test ./..."}`, exitCode: &zero, output: "ok  \texample.com/pkg\t0.639s\n", want: tool.ShellVerificationPassed},
+		{name: "static checks are never downgraded", args: `{"command":"go vet ./..."}`, exitCode: &zero, output: "ok  \texample.com/pkg\t0.010s\n", want: tool.ShellVerificationPassed},
+		{name: "nonzero exit stays failed", args: `{"command":"go test ./..."}`, exitCode: &three, output: "FAIL\texample.com/pkg\t0.639s\n", want: tool.ShellVerificationFailed},
+		{name: "missing exit code is not a pass", args: `{"command":"go test ./..."}`, exitCode: nil, output: "", want: tool.ShellVerificationNotRun},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := &fakeShellVerifier{output: tc.output, exitCode: tc.exitCode}
+			plan := &toolCallPlan{runTool: target, runArgs: json.RawMessage(tc.args), evidenceArgs: json.RawMessage(tc.args), verification: true}
+			_, _, execution, err := (&Agent{}).invokeResolvedTool(context.Background(), plan)
+			if err != nil {
+				t.Fatalf("invoke: %v", err)
+			}
+			if execution == nil || execution.Verification != tc.want {
+				t.Fatalf("verification = %+v, want %q", execution, tc.want)
+			}
+		})
+	}
+}

@@ -118,7 +118,9 @@ func reconcile(rep Report, claim Claim, receipts []evidence.Receipt) Report {
 }
 
 // unbackedClaim returns why a claimed verification is not backed by the
-// ledger, or "" when a successful run of it survives the latest mutation.
+// ledger, or "" when a successful run of it survives the latest mutation. A
+// run that exited 0 without executing any test case (tl2392) does not back a
+// verified claim either: it kept the command record, but it verified nothing.
 func unbackedClaim(command string, receipts []evidence.Receipt) string {
 	lastMutation := -1
 	for i, r := range receipts {
@@ -126,7 +128,7 @@ func unbackedClaim(command string, receipts []evidence.Receipt) string {
 			lastMutation = i
 		}
 	}
-	matched, index, success := false, -1, false
+	matched, index, success, noTests := false, -1, false, false
 	for i, r := range receipts {
 		ran := strings.TrimSpace(r.Command)
 		if ran == "" {
@@ -136,12 +138,15 @@ func unbackedClaim(command string, receipts []evidence.Receipt) string {
 			continue
 		}
 		matched, index, success = true, i, r.Success
+		noTests = r.Verification == evidence.VerificationNoTests
 	}
 	switch {
 	case !matched:
 		return command + " — claimed as verification, but no run of it was recorded"
 	case !success:
 		return command + " — claimed as verification, but its last run failed"
+	case noTests:
+		return command + " — claimed as verification, but its last run executed no tests"
 	case index < lastMutation:
 		return command + " — claimed as verification, but it last ran before the latest change"
 	default:

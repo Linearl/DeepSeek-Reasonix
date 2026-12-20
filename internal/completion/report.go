@@ -51,11 +51,14 @@ type Change struct {
 
 // Verification is a delivery-verification command's latest outcome. Stale
 // means it last ran before the newest mutation, so it proves nothing about
-// the current tree.
+// the current tree. NoTests means its latest run exited 0 but demonstrably
+// executed no test case (tl2392): the command ran, so it is not a failure,
+// but it carries no positive verified evidence.
 type Verification struct {
 	Command     string
 	Passed      bool
 	Stale       bool
+	NoTests     bool
 	ToolCallID  string
 	Interrupted bool
 	ExitCode    *int
@@ -71,6 +74,10 @@ const (
 	GapUnprovenCriterion
 	GapMissingCheck
 	GapFailedVerification
+	// GapNoTestsRun names a verification whose exit-0 run executed no test
+	// case (tl2392). Unlike a failure, the command itself succeeded; the gap
+	// is that nothing was verified.
+	GapNoTestsRun
 	GapStaleVerification
 	GapUnverifiedChange
 	GapUnreviewedChange
@@ -89,6 +96,8 @@ func (k GapKind) String() string {
 		return "missing_check"
 	case GapFailedVerification:
 		return "failed_verification"
+	case GapNoTestsRun:
+		return "no_tests_run"
 	case GapStaleVerification:
 		return "stale_verification"
 	case GapUnverifiedChange:
@@ -233,7 +242,11 @@ func verificationsOf(receipts []evidence.Receipt, workspaceRoot string, scratchR
 			at[command] = len(out)
 			out = append(out, Verification{Command: command})
 		}
-		out[at[command]].Passed = r.Success && (r.ExitCode == nil || *r.ExitCode == 0) && r.Verification != evidence.VerificationFailed
+		out[at[command]].NoTests = r.Verification == evidence.VerificationNoTests
+		// tl2392: a no-tests run is not positive evidence, so it never reads as
+		// passed — even though its exit code was 0.
+		out[at[command]].Passed = r.Success && (r.ExitCode == nil || *r.ExitCode == 0) &&
+			r.Verification != evidence.VerificationFailed && !out[at[command]].NoTests
 		out[at[command]].Stale = i < lastMutation
 		out[at[command]].ToolCallID = r.ToolCallID
 		out[at[command]].Interrupted = r.Interrupted
@@ -267,6 +280,10 @@ func gapsOf(rep Report, c *taskcontract.Contract) []Gap {
 	}
 	for _, v := range rep.Verifications {
 		switch {
+		case v.NoTests:
+			// tl2392: the command ran and exited 0, so "failed" would misstate
+			// the fact; the honest gap is that the run verified nothing.
+			gaps = append(gaps, Gap{GapNoTestsRun, v.Command})
 		case !v.Passed:
 			gaps = append(gaps, Gap{GapFailedVerification, v.Command})
 		case v.Stale && !proven:
@@ -336,7 +353,7 @@ func (r Report) Summary() string {
 func (r Report) GapKinds() []string {
 	seen := map[GapKind]bool{}
 	var out []string
-	for _, kind := range []GapKind{GapUnbackedClaim, GapUnprovenCriterion, GapMissingCheck, GapFailedVerification, GapStaleVerification, GapUnverifiedChange, GapUnreviewedChange, GapDeclaredUnverified} {
+	for _, kind := range []GapKind{GapUnbackedClaim, GapUnprovenCriterion, GapMissingCheck, GapFailedVerification, GapNoTestsRun, GapStaleVerification, GapUnverifiedChange, GapUnreviewedChange, GapDeclaredUnverified} {
 		for _, gap := range r.Gaps {
 			if gap.Kind == kind && !seen[kind] {
 				seen[kind] = true

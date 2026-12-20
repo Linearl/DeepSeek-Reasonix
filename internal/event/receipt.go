@@ -24,10 +24,12 @@ type ReceiptChange struct {
 
 // ReceiptVerification is a verification command's last outcome. Stale means it
 // ran before the newest change, so it proves nothing about the current tree.
+// NoTests (tl2392) means it exited 0 without executing any test case.
 type ReceiptVerification struct {
 	Command      string
 	Passed       bool
 	Stale        bool
+	NoTests      bool
 	ToolCallID   string
 	ToolResultID string
 	Interrupted  bool
