@@ -641,8 +641,22 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 			contentValid = true
 			needsNormalization = true
 		}
+		// tl2366: the graft lane also serves the lineage-change branch — a
+		// model/workspace switch must only invalidate the provider cache
+		// anchor, never discard a prepend relation the corpus can prove.
+		if !contentValid && migrateGraftedPrependedPrefixHash(&st, msgs) {
+			contentValid = true
+			needsNormalization = true
+		}
 		if contentValid {
 			normalized, keyOK = key, true
+			// tl2366: 旧 lineage key 下的缓存锚随重绑一并失效 — 不复用旧
+			// 模型的缓存标识；下一次请求按断点重新计量。
+			if st.LastReceipt != nil && !st.LastReceipt.CacheBreak {
+				receipt := *st.LastReceipt
+				receipt.CacheBreak = true
+				st.LastReceipt = &receipt
+			}
 		}
 	}
 	if (key != "" && !keyOK) || !hasMaintenanceSignal {
