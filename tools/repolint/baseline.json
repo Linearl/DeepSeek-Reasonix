@@ -6,8 +6,8 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22523,
-    "file-size": 175387,
-    "function-size": 19778,
+    "file-size": 175429,
+    "function-size": 19781,
     "layering": 3,
     "marker": 0,
     "narrative": 187,
@@ -5205,7 +5205,7 @@
     "internal/control/controller.go": {
       "complexity": 55,
       "essay": 495,
-      "file-size": 7944,
+      "file-size": 7949,
       "function-size": 883,
       "narrative": 4,
       "struct-state": 50
@@ -6606,8 +6606,8 @@
     },
     "internal/serve/serve.go": {
       "essay": 86,
-      "file-size": 1592,
-      "function-size": 26,
+      "file-size": 1629,
+      "function-size": 29,
       "narrative": 6
     },
     "internal/serve/serve_test.go": {

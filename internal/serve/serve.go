@@ -1335,8 +1335,39 @@ func (s *Server) autoApproveTools(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// autopilotPostureControl is the optional controller capability behind the
+// tl2399 serve leave paths (serve mirror of the desktop autopilotPostureDropper,
+// desktop/autopilot_gate.go). Optional so SessionAPI test fakes keep compiling;
+// a controller without it is treated as attended.
+type autopilotPostureControl interface {
+	AutopilotActive() bool
+	LeaveAutopilotIfActive()
+}
+
+// tl2399LeaveAutopilot drops the live unattended posture through the optional
+// capability above, so an HTTP client switching to an attended mode is
+// actually attended.
+func tl2399LeaveAutopilot(ctl control.SessionAPI) {
+	if c, ok := ctl.(autopilotPostureControl); ok {
+		c.LeaveAutopilotIfActive()
+	}
+}
+
+// tl2399AutopilotActive reads the live unattended flag through the optional
+// capability; a controller without it reports attended.
+func tl2399AutopilotActive(ctl control.SessionAPI) bool {
+	if c, ok := ctl.(autopilotPostureControl); ok {
+		return c.AutopilotActive()
+	}
+	return false
+}
+
 // toolApprovalMode selects ask, auto, or yolo approval behavior for interactive
 // frontends. Plan remains a separate workflow governed by the selected mode.
+// tl2399 (task-325 reverse linkage): ask/auto also drop the unattended
+// posture; yolo deliberately keeps it — programmatic writers (heartbeat,
+// unattended runs) legitimately pin yolo mid-run, and a yolo leave rides
+// POST /composer-profile.
 func (s *Server) toolApprovalMode(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Mode string `json:"mode"`
@@ -1345,8 +1376,11 @@ func (s *Server) toolApprovalMode(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad body", http.StatusBadRequest)
 		return
 	}
-	switch strings.ToLower(strings.TrimSpace(body.Mode)) {
+	switch mode := strings.ToLower(strings.TrimSpace(body.Mode)); mode {
 	case control.ToolApprovalAsk, control.ToolApprovalAuto, control.ToolApprovalYolo:
+		if mode != control.ToolApprovalYolo {
+			tl2399LeaveAutopilot(s.ctl())
+		}
 		s.ctl().SetToolApprovalMode(body.Mode)
 	default:
 		http.Error(w, "mode must be ask, auto, or yolo", http.StatusBadRequest)
@@ -1611,6 +1645,9 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		"autoApproveTools": ctrl.AutoApproveTools(),
 		"bypass":           ctrl.AutoApproveTools(),
 		"toolApprovalMode": ctrl.ToolApprovalMode(),
+		// tl2399: the raw unattended flag (always present); toolApprovalMode
+		// reads yolo under autopilot, so this is what tells plain yolo from the tier.
+		"autopilot": tl2399AutopilotActive(ctrl),
 		"goal":             ctrl.Goal(),
 		"goalStatus":       ctrl.GoalStatus(),
 		"qualityFloor":     ctrl.QualityFloor(),

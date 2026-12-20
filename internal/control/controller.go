@@ -7879,8 +7879,12 @@ func (c *Controller) ApplyMode(plan, autoApproveTools bool) []string {
 
 // ApplyComposerProfile publishes the collaboration, approval, and Goal axes as
 // one controller operation. The only fallible mutation (durable Goal state)
-// commits first, so a persistence failure leaves Plan and approval unchanged.
-// Serve serializes this call with turn admission and controller replacement.
+// commits first, so a persistence failure leaves Plan, approval, and the
+// autopilot posture unchanged. Serve serializes this call with turn admission
+// and controller replacement. tl2399 (task-595 parity): an attended-tier
+// profile write also leaves autopilot under any approval mode — goal commits
+// first, then the infallible posture drop, then plan/approval; the autopilot
+// tier rides ApplyComposerProfileAutopilot and never passes through here.
 func (c *Controller) ApplyComposerProfile(plan bool, toolApprovalMode, goal string) ([]string, error) {
 	toolApprovalMode = strings.ToLower(strings.TrimSpace(toolApprovalMode))
 	switch toolApprovalMode {
@@ -7894,6 +7898,7 @@ func (c *Controller) ApplyComposerProfile(plan bool, toolApprovalMode, goal stri
 			return nil, fmt.Errorf("persist goal state: %w", err)
 		}
 	}
+	c.LeaveAutopilotIfActive()
 	if goal != "" {
 		plan = false
 	}
