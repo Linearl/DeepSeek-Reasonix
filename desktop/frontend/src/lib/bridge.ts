@@ -1574,14 +1574,19 @@ export interface TestTasklistDBResult {
   readOnly: boolean;
 }
 
-/** tl1775 面板头部「浏览器打开」结果：打开 tl.py export 静态看板
- * （tasklist.html，与 db 同目录）。stale=true = 导出早于数据库（可能过期，
- * 只提示不拦截——Go 侧不自动跑 export）。 */
+/** tl1775「浏览器打开」结果（tl2363 兜底刷新：缺失/过期先跑 export --no-xlsx，
+ * 失败不拦截打开——refreshError 带回原因提示已打开旧看板）。 */
 export interface TasklistBoardOpenResult {
   path: string;
   stale: boolean;
   opened: boolean;
   error: string;
+  /** tl2363: true = 本次点击实际跑了 tl.py export。 */
+  refreshed: boolean;
+  /** tl2363: 刷新耗时毫秒（未触发/未成功为 0）。 */
+  refreshMs: number;
+  /** tl2363: 刷新失败原因（空=成功或未触发）。 */
+  refreshError: string;
 }
 
 export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings, StorageSettingsBindings, SessionCatalogBindings, ProjectTreeOrganizationBindings, HistoryCatalogBindings, TaskCatalogBindings, BlankProjectBindings, QualityFloorBindings, SessionTitleBindings, ScrollDiagnosticBindings, RemoteProjectBindings, MCPAppBindings, PinnedContextBindings, FollowupBindings {

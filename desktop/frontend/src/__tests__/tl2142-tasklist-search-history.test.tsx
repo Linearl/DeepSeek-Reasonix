@@ -108,7 +108,7 @@ function captureBindings(calls: TasklistQueryFilters[]): TasklistPanelBindings {
     },
     // fixture 只喂面板读的单字段；整体形状 as SettingsView（tl2047 同款 harness 缝）。
     settings: () => Promise.resolve({ tasklistDbPath: "" } as SettingsView),
-    openBoard: () => Promise.resolve({ path: "", stale: false, opened: false, error: "" }),
+    openBoard: () => Promise.resolve({ path: "", stale: false, opened: false, error: "", refreshed: false, refreshMs: 0, refreshError: "" }),
     // tl2159 批1：详情弹窗/写通道注入缝（既有用例不触达，给可用桩保形状齐）。
     getTaskDetail: () => Promise.reject(new Error("not wired in this fixture")),
     saveTask: () => Promise.reject(new Error("not wired in this fixture")),

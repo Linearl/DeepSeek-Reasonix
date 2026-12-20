@@ -126,7 +126,7 @@ function fixtureProbe(available = true) {
     }),
     queryTasks: () => Promise.resolve({ path: "D:/fixture/tasklist.db", rows: allRows.map((r) => ({ ...r })), total: allRows.length, limited: false, elapsedMs: 1 }),
     settings: (() => Promise.resolve({ tasklistDbPath: "" })) as unknown as TasklistPanelBindings["settings"],
-    openBoard: () => Promise.resolve({ path: "", stale: false, opened: false, error: "" }),
+    openBoard: () => Promise.resolve({ path: "", stale: false, opened: false, error: "", refreshed: false, refreshMs: 0, refreshError: "" }),
     getTaskDetail: (_path, num) => Promise.resolve({
       num, title: `任务${num}`, status: "pending", priority: "P2", domain: "域",
       createdAt: "2026-12-10", doneAt: "", leftover: "", blockReason: "", commitRef: "",

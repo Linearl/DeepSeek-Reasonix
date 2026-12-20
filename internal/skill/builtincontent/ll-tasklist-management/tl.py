@@ -1144,8 +1144,8 @@ def _auto_board_refresh(a, rc):
         if os.path.normcase(os.path.normpath(board_dir)) != os.path.normcase(os.path.normpath(db_dir)):
             # --db 单独换库：HTML_PATH 仍锚默认 TLDIR（tl.py 既有锚点），那块板
             # 不是本库的看板——重绘只会把别家的板刷成本库数据。跳过并明说。
-            print("[board] 跳过自动刷新看板（html 锚定 %s，本库在 %s——对该库请显式 `tl export --no-xlsx`）"
-                  % (board_dir, db_dir), file=sys.stderr)
+            print("[board] 跳过自动刷新看板（看板锚定 %s，本库在 %s——tl.py 既有锚点下 --db 换库不出本库看板；"
+                  "要本库看板请用 TL_DIR 把数据目录指到本库目录）" % (board_dir, db_dir), file=sys.stderr)
             return
         if not os.path.exists(DB_PATH):
             return

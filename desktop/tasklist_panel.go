@@ -450,10 +450,13 @@ func (a *App) OpenTasklistDBLocation(path string) error {
 
 // TasklistBoardOpenResult is the 面板头部「浏览器打开」按钮 payload.
 type TasklistBoardOpenResult struct {
-	Path   string `json:"path"`   // 看板 html 实际路径
-	Stale  bool   `json:"stale"`  // true = 导出早于数据库（看板可能过期）
-	Opened bool   `json:"opened"` // true = 已交给系统默认浏览器
-	Error  string `json:"error"`  // 非空 = 失败原因（前端直接展示）
+	Path         string `json:"path"`         // 看板 html 实际路径
+	Stale        bool   `json:"stale"`        // true = 打开时看板仍早于数据库（刷新失败时可能成立）
+	Opened       bool   `json:"opened"`       // true = 已交给系统默认浏览器
+	Error        string `json:"error"`        // 非空 = 失败原因（前端直接展示）
+	Refreshed    bool   `json:"refreshed"`    // tl2363: true = 本次点击实际跑了 tl.py export
+	RefreshMs    int64  `json:"refreshMs"`    // tl2363: 刷新耗时毫秒（未触发/未成功为 0）
+	RefreshError string `json:"refreshError"` // tl2363: 刷新失败原因（空=成功或未触发；已打开旧看板时前端提示）
 }
 
 // tasklistBoardFileName 与 tl.py HTML_PATH 同名同目录约定（<TLDIR>/
@@ -480,11 +483,37 @@ func defaultOpenTasklistBoardFile(path string) error {
 	}
 }
 
+// tasklistDataModTime returns the freshest mtime over the db and its WAL
+// companion（tl2363 过期判定修正：SQLite 写入先落 tasklist.db-wal，主库文件
+// mtime 可能数小时不动——本机实测主库停在 12:41 而 wal 到 13:57。只比主库会
+// 漏判过期；取两者较大值，wal 不存在时即主库自身）.
+func tasklistDataModTime(dbPath string) time.Time {
+	latest := time.Time{}
+	for _, p := range []string{dbPath, dbPath + "-wal"} {
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() && fi.ModTime().After(latest) {
+			latest = fi.ModTime()
+		}
+	}
+	return latest
+}
+
+// boardState is the staleness verdict over the board file: exists=false 表示
+// 看板尚未导出；stale = 看板 mtime 早于 db/db-wal 的最新 mtime.
+func boardState(resolved, board string) (exists bool, stale bool) {
+	bfi, err := os.Stat(board)
+	if err != nil || bfi.IsDir() {
+		return false, false
+	}
+	return true, bfi.ModTime().Before(tasklistDataModTime(resolved))
+}
+
 // OpenTasklistBoard opens the tl.py export 看板（tasklist.html，与 db 同目录）
 // in the system default browser（tl1775：方案 a=静态看板，file 关联打开；
-// tl serve 动态版不在本期）. Staleness = board mtime earlier than db mtime;
-// 过期不拦截也不自动跑 export（非目标：不改 export 逻辑、不拉 python 子进程）
-// ——只在结果里标 Stale，由面板提示「可刷新」.
+// tl serve 动态版不在本期）. tl2363 起打开前兜底保证新鲜：看板缺失或过期
+// （含 WAL 判定）先经 tl.py 子进程通道跑 `export --no-xlsx`（tl.py 旧版不认
+// 该旗标时退回全量 export），互斥保证连点只跑一个导出。纯优化层：刷新失败
+// 不拦截打开——看板还在就照样开并把原因带回 RefreshError；只有看板根本
+// 不存在且刷新失败才报错.
 func (a *App) OpenTasklistBoard(path string) TasklistBoardOpenResult {
 	resolved := resolveTasklistDBPath(path)
 	res := TasklistBoardOpenResult{}
@@ -494,18 +523,32 @@ func (a *App) OpenTasklistBoard(path string) TasklistBoardOpenResult {
 	}
 	board := filepath.Join(filepath.Dir(resolved), tasklistBoardFileName)
 	res.Path = board
-	bfi, err := os.Stat(board)
-	if err != nil || bfi.IsDir() {
-		res.Error = fmt.Sprintf("看板尚未导出：%s（在任务目录运行 python scripts/tl.py export 生成）", board)
-		return res
+	exists, stale := boardState(resolved, board)
+	if !exists || stale {
+		if tasklistBoardRefreshMu.TryLock() {
+			outcome := refreshTasklistBoard(resolved)
+			tasklistBoardRefreshMu.Unlock()
+			res.Refreshed = outcome.refreshed
+			res.RefreshMs = outcome.elapsedMs
+			res.RefreshError = outcome.err
+			exists, stale = boardState(resolved, board)
+		}
+		// TryLock 未拿到 = 已有刷新在飞（连点第二击）：不重复起导出、不等待，
+		// 直接按当前板状态走（多半 stale=true 照样打开旧板）。
 	}
-	if dbfi, err := os.Stat(resolved); err == nil && bfi.ModTime().Before(dbfi.ModTime()) {
-		res.Stale = true
+	if !exists {
+		if res.RefreshError != "" {
+			res.Error = fmt.Sprintf("看板不存在且自动导出失败：%s。导出依赖本机 Python + tl.py（%s）；修复后重新点击「浏览器打开」即会自动生成", res.RefreshError, tlPyScriptPath())
+		} else {
+			res.Error = fmt.Sprintf("看板尚未导出：%s（点击「浏览器打开」会自动运行 tl.py export 生成，需本机可用 Python）", board)
+		}
+		return res
 	}
 	if err := openTasklistBoardFile(board); err != nil {
 		res.Error = fmt.Sprintf("无法在系统浏览器打开看板：%v", err)
 		return res
 	}
 	res.Opened = true
+	res.Stale = stale
 	return res
 }

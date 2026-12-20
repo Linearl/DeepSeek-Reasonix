@@ -351,7 +351,7 @@ async function renderModal(root: ReturnType<typeof createRoot>, bindings: Taskli
     // 面板运行时只消费 tasklistDbPath；SettingsView 全字段由 settingsViewTypes
     // 真实加载面供——测试桩只钉本面板消费的字段（unknown 双跳显式标注类型缝隙）。
     settings: (() => Promise.resolve({ tasklistDbPath: "" })) as unknown as () => Promise<SettingsView>,
-    openBoard: () => Promise.resolve({ path: "", stale: false, opened: false, error: "" }),
+    openBoard: () => Promise.resolve({ path: "", stale: false, opened: false, error: "", refreshed: false, refreshMs: 0, refreshError: "" }),
     getTaskDetail: () => Promise.resolve({ ...FIX_DETAIL }),
     saveTask: () => Promise.resolve({ ok: true, conflict: false, error: "", output: "", num: 0 }),
     addTask: () => Promise.resolve({ ok: true, error: "", output: "", num: 0 }),

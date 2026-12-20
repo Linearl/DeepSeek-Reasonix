@@ -190,7 +190,7 @@ function fixtureBindings(overview: TasklistOverview = FIX_OVERVIEW): TasklistPan
     getOverview: () => Promise.resolve({ ...overview, byStatus: overview.byStatus.map((c) => ({ ...c })), openByDomain: overview.openByDomain.map((c) => ({ ...c })), openByPriority: overview.openByPriority.map((c) => ({ ...c })) }),
     queryTasks: (_path, filters) => Promise.resolve(fixtureQuery(filters)),
     settings: (() => Promise.resolve({ tasklistDbPath: "" })) as unknown as TasklistPanelBindings["settings"],
-    openBoard: () => Promise.resolve({ path: "", stale: false, opened: false, error: "" }),
+    openBoard: () => Promise.resolve({ path: "", stale: false, opened: false, error: "", refreshed: false, refreshMs: 0, refreshError: "" }),
     getTaskDetail: () => Promise.reject(new Error("not used in tl2281")),
     saveTask: () => Promise.reject(new Error("not used in tl2281")),
     addTask: () => Promise.reject(new Error("not used in tl2281")),

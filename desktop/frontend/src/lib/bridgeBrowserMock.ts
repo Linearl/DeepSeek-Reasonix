@@ -4374,7 +4374,7 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     async TestTasklistDB() { return { path: "", ok: false, tasks: 0, error: "browser mock has no tasklist database", readOnly: true }; },
     async CreateTasklistDB() { return ""; },
     async OpenTasklistDBLocation() { console.info("mock OpenTasklistDBLocation"); },
-    async OpenTasklistBoard() { console.info("mock OpenTasklistBoard"); return { path: "", stale: false, opened: false, error: "browser mock cannot open the exported board" }; },
+    async OpenTasklistBoard() { console.info("mock OpenTasklistBoard"); return { path: "", stale: false, opened: false, error: "browser mock cannot open the exported board", refreshed: false, refreshMs: 0, refreshError: "" }; },
     async SetTasklistDBPath() {},
     async ScanEventLogMigration() { return { sessions: [], scanned: 0, backups: 0, elapsedMs: 0 }; },
     async RunEventLogMigration() { return { sessions: [], migrated: 0, active: 0, skipped: 0, failed: 0, elapsedMs: 0 }; },

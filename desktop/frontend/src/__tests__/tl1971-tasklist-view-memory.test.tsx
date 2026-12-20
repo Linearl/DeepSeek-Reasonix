@@ -175,7 +175,7 @@ function makeBindings(options: { withProjects?: boolean } = {}): TasklistPanelBi
       rows: FIXTURE_ROWS.map((row) => ({ ...row })),
     }),
     settings: () => Promise.resolve({ tasklistDbPath: "" } as SettingsView),
-    openBoard: () => Promise.resolve({ path: "D:/fixture/tasklist.html", stale: false, opened: true, error: "" }),
+    openBoard: () => Promise.resolve({ path: "D:/fixture/tasklist.html", stale: false, opened: true, error: "", refreshed: false, refreshMs: 0, refreshError: "" }),
     // tl2159 批1：详情弹窗/写通道注入缝（既有用例不触达，给可用桩保形状齐）。
     getTaskDetail: () => Promise.reject(new Error("not wired in this fixture")),
     saveTask: () => Promise.reject(new Error("not wired in this fixture")),

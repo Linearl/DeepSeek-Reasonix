@@ -255,6 +255,8 @@ export function TasklistPanel({
   // tl1775 浏览器打开看板：stale = 导出早于数据库（提示可刷新，不拦截）；
   // error = 未导出/库缺失/打开失败（直接展示 Go 侧文案，任务列表错误同款）。
   const [boardHint, setBoardHint] = useState<{ kind: "stale" | "error"; text: string } | null>(null);
+  // tl2363：打开前 Go 侧兜底刷新进行中（「正在刷新看板…」提示行）。
+  const [boardRefreshing, setBoardRefreshing] = useState(false);
   // tl2159 详情弹窗：detailNum 非空即弹窗开着（详情列/标题双入口）；Esc 让
   // 路由——面板 Esc 处理器见 detailNumRef 判空跳过，先关弹窗再关面板。
   const [detailNum, setDetailNum] = useState<number | null>(null);
@@ -732,14 +734,18 @@ export function TasklistPanel({
     [onClose],
   );
 
-  // tl1775「浏览器打开」：交给 Go 侧 shell 打开（cmd start 后台化，面板不阻塞）；
-  // 过期只在面板提示（不自动跑 export——子进程生命周期不在本期）。
+  // tl1775「浏览器打开」+ tl2363 打开前兜底刷新：刷新期间显示「正在刷新看板…」；
+  // 刷新失败不拦截打开（refreshError→「已打开旧看板」提示），stale=可重试。
   const openBoard = useCallback(async () => {
+    setBoardRefreshing(true);
+    setBoardHint(null);
     try {
       const res = await b.openBoard(activePath);
       if (!mountedRef.current) return;
       if (res.error) {
         setBoardHint({ kind: "error", text: res.error });
+      } else if (res.refreshError) {
+        setBoardHint({ kind: "stale", text: t("tasklist.board.refreshFailed", { reason: res.refreshError }) });
       } else if (res.stale) {
         setBoardHint({ kind: "stale", text: t("tasklist.board.stale") });
       } else {
@@ -748,6 +754,8 @@ export function TasklistPanel({
     } catch (err) {
       if (!mountedRef.current) return;
       setBoardHint({ kind: "error", text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      if (mountedRef.current) setBoardRefreshing(false);
     }
   }, [b, activePath, t]);
 
@@ -879,6 +887,9 @@ export function TasklistPanel({
         </div>
 
         <div className="res-panel__body">
+          {boardRefreshing && (
+            <p className="settings-field__hint-line" data-testid="tl-board-refreshing">{t("tasklist.board.refreshing")}</p>
+          )}
           {boardHint?.kind === "stale" && (
             <p className="settings-field__hint-line" data-testid="tl-board-stale">{boardHint.text}</p>
           )}
