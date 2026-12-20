@@ -1,8 +1,8 @@
 package main
 
 // tl1775/tl2363 tests ——「浏览器打开」看板兜底刷新。钉面：新鲜零导出/过期走
-// --no-xlsx+argv 带脚本路径/旧版退全量/无 Python 仍开/缺失先导出/缺失+失败报错
-// /WAL 判定/连点单导出。未覆盖：板缺失+并发第二击瞬态（合并语义下次点击自愈）。
+// --no-xlsx+argv 带脚本路径+env TL_DIR=库目录（收货裁决）/旧版退全量/无 Python
+// 仍开/缺失先导出/缺失+失败报错/WAL 判定/连点单导出。未覆盖：板缺失+并发第二击瞬态。
 
 import (
 	"database/sql"
@@ -33,24 +33,26 @@ func exitCodeErr(code int) error {
 	return exec.Command("cmd", "/c", "exit", strconv.Itoa(code)).Run()
 }
 
-// boardExportStub is the tlpyRun capture stub scoped to board tests: --help
-// 探测放行，export 调用记录并交给 onExport——三元组直接透传（失败形态由
+// boardExportStub is the tlpyRunEnv capture stub scoped to board tests: --help
+// 探测放行（tlpyRun 转发 tlpyRunEnv，替换一个 seam 即拦住 probe+export 两路），
+// export 调用记录 argv+extraEnv 并交给 onExport——三元组直接透传（失败形态由
 // 用例自选：旧版=exit2+unrecognized+ExitError；普通失败=非零退出+stderr）.
 type boardExportCall struct {
 	argv []string
+	env  []string
 }
 
 func installBoardExportStub(t *testing.T, onExport func(argv []string) (string, string, error)) *[]boardExportCall {
 	t.Helper()
 	tempTlPyScript(t) // REASONIX_TL_PY fixture + python 发现缓存清理
 	calls := &[]boardExportCall{}
-	orig := tlpyRun
-	t.Cleanup(func() { tlpyRun = orig })
-	tlpyRun = func(python string, argv []string, timeout time.Duration) (string, string, error) {
+	orig := tlpyRunEnv
+	t.Cleanup(func() { tlpyRunEnv = orig })
+	tlpyRunEnv = func(python string, argv []string, extraEnv []string, timeout time.Duration) (string, string, error) {
 		if len(argv) >= 2 && argv[len(argv)-1] == "--help" {
 			return "usage: tl", "", nil
 		}
-		*calls = append(*calls, boardExportCall{argv: argv})
+		*calls = append(*calls, boardExportCall{argv: argv, env: extraEnv})
 		if onExport != nil {
 			return onExport(argv)
 		}
@@ -338,6 +340,43 @@ func TestOpenTasklistBoardStaleJudgedViaWal(t *testing.T) {
 	}
 	if !res.Refreshed || !res.Opened {
 		t.Fatalf("refresh+open expected, got %+v", res)
+	}
+}
+
+func TestOpenTasklistBoardExportCarriesTlDirEnv(t *testing.T) {
+	// 收货裁决钉面：自定义库路径（临时子目录作 resolved）下，export 子进程必须
+	// 带 env TL_DIR=该库所在目录——tl.py 的 HTML_PATH 锚 TL_DIR，产物因此落在
+	// 面板打开的库同目录（而非 tl.py 默认向上解析位置）。
+	customDir := filepath.Join(t.TempDir(), "custom", "project")
+	if err := os.MkdirAll(customDir, 0o755); err != nil {
+		t.Fatalf("mkdir custom dir fixture: %v", err)
+	}
+	dbPath := filepath.Join(customDir, "tasklist.db")
+	if err := os.WriteFile(dbPath, []byte("fixture"), 0o644); err != nil {
+		t.Fatalf("write fixture db: %v", err)
+	}
+	board := filepath.Join(customDir, tasklistBoardFileName)
+	calls := installBoardExportStub(t, func(argv []string) (string, string, error) {
+		if err := os.WriteFile(board, []byte("<html>fresh</html>"), 0o644); err != nil {
+			return "", "", err
+		}
+		return "[html] board ok\n", "", nil
+	})
+	var got string
+	stubTasklistBoardOpener(t, func(p string) error { got = p; return nil })
+	res := (&App{}).OpenTasklistBoard(dbPath)
+	if res.Error != "" {
+		t.Fatalf("unexpected error: %s", res.Error)
+	}
+	steps := exportCalls(calls)
+	if len(steps) != 1 || steps[0].argv[2] != "--no-xlsx" {
+		t.Fatalf("missing board must trigger board-only export, got %v", steps)
+	}
+	if len(steps[0].env) != 1 || steps[0].env[0] != "TL_DIR="+customDir {
+		t.Fatalf("export must carry TL_DIR=<db dir>, got env=%v", steps[0].env)
+	}
+	if !res.Opened || !res.Refreshed || got != board {
+		t.Fatalf("exported board must open, got %+v got=%q", res, got)
 	}
 }
 

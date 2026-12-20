@@ -172,18 +172,29 @@ var tlpyMu sync.Mutex
 // re-probes once (lookup paths can change mid-session).
 var tlpyPythonCache = ""
 
-// runTlPy is the subprocess seam: tests replace it to capture argv without
-// spawning python. Production runs python hidden (proc.CommandContext) with
-// separate stdout/stderr capture and a hard timeout.
-var tlpyRun = func(python string, argv []string, timeout time.Duration) (string, string, error) {
+// tlpyRunEnv is the subprocess seam with an env-carrying variant（tl2363 收货
+// 裁决：看板兜底刷新用 TL_DIR 把 export 产物锚到面板打开的库所在目录——
+// tl.py 官方支持 TL_DIR 优先于目录向上探测；tlpyRun 保持原签名转发到此，
+// 既有调用方与测试桩零变化）. extraEnv 以 K=V 元素追加在 os.Environ() 之后.
+var tlpyRunEnv = func(python string, argv []string, extraEnv []string, timeout time.Duration) (string, string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := proc.CommandContext(ctx, python, argv...)
+	if len(extraEnv) > 0 {
+		cmd.Env = append(os.Environ(), extraEnv...)
+	}
 	var out, errBuf bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errBuf
 	err := cmd.Run()
 	return out.String(), errBuf.String(), err
+}
+
+// tlpyRun is the subprocess seam: tests replace it to capture argv without
+// spawning python. Production runs python hidden (proc.CommandContext) with
+// separate stdout/stderr capture and a hard timeout.
+var tlpyRun = func(python string, argv []string, timeout time.Duration) (string, string, error) {
+	return tlpyRunEnv(python, argv, nil, timeout)
 }
 
 // probeTlPyWith validates one python launcher against the script with a

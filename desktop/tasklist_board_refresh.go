@@ -1,7 +1,7 @@
 package main
 
 // tl2363 —— 看板兜底刷新通道：面板「浏览器打开」打开前先保证看板新鲜。
-// 安全面同 tasklist_write.go 顶部说明（tlpyRun 不经 shell、argv 全字面量）。
+// 安全面同 tasklist_write.go 顶部说明（不经 shell、argv 全字面量、env 仅服务端算出的 TL_DIR）。
 // 纯优化层：刷新失败绝不拦截打开——看板还在就照样开并把原因带回前端。
 
 import (
@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -58,6 +59,9 @@ func boardExportFailure(stderr string, err error) string {
 
 // refreshTasklistBoard runs tl.py export via the subprocess channel: 先
 // --no-xlsx，旧版 tl.py 不认该旗标（exit2+unrecognized）时退回全量 export.
+// 收货裁决（主会话）：子进程注入 env TL_DIR=库所在目录（tlpyRunEnv，服务端
+// 注入非外部输入）——tl.py 的 HTML_PATH 锚定 TL_DIR，从此 --db 换库场景产物
+// 也落在面板打开的库同目录，与 OpenTasklistBoard 的 board 路径预期一致.
 // 成功=refreshed+耗时；失败=err 带用户可读原因（调用方决定是否拦截打开）.
 func refreshTasklistBoard(resolved string) tlpyBoardRefreshOutcome {
 	out := tlpyBoardRefreshOutcome{}
@@ -75,14 +79,15 @@ func refreshTasklistBoard(resolved string) tlpyBoardRefreshOutcome {
 		out.err = reason
 		return out
 	}
+	boardEnv := []string{"TL_DIR=" + filepath.Dir(resolved)}
 	start := time.Now()
-	_, stderr, err := tlpyRun(python, tlpyBoardExportArgv(script, true), tlpyBoardExportTimeout)
+	_, stderr, err := tlpyRunEnv(python, tlpyBoardExportArgv(script, true), boardEnv, tlpyBoardExportTimeout)
 	if err != nil {
 		if !boardExportUnrecognized(err, stderr) {
 			out.err = boardExportFailure(stderr, err)
 			return out
 		}
-		_, stderr, err = tlpyRun(python, tlpyBoardExportArgv(script, false), tlpyBoardExportTimeout)
+		_, stderr, err = tlpyRunEnv(python, tlpyBoardExportArgv(script, false), boardEnv, tlpyBoardExportTimeout)
 		if err != nil {
 			out.err = boardExportFailure(stderr, err)
 			return out
