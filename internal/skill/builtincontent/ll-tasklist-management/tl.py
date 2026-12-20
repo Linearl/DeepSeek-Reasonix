@@ -21,6 +21,8 @@
     python tl.py add "标题" --domain "UI与交互" --prio P1
     python tl.py set 565 in_progress
     python tl.py set 565 done --note "接口封装完成"
+    python tl.py edit 565 --renum 570   # 改号（撞已有号/预占号拒绝，tl2190⑧）
+    python tl.py del 566                # 删除（默认软删留痕；--hard 物理删，tl2190⑥）
     python tl.py list --status pending --limit 20
     python tl.py show 565
     python tl.py export                 # 同时出 xlsx 与 html
@@ -32,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import sqlite3
@@ -72,15 +75,41 @@ def _default_tldir() -> str:
 
 TLDIR = _default_tldir()
 DB_PATH = os.path.normpath(os.environ.get("TL_DB") or os.path.join(TLDIR, "tasklist.db"))
-CLAIM_PATH = os.path.join(TLDIR, ".claimed-ids.json")
 XLSX_PATH = os.path.join(TLDIR, "tasklist.xlsx")
 HTML_PATH = os.path.join(TLDIR, "tasklist.html")
 DEFAULT_PORT = int(os.environ.get("TL_PORT") or 8760)
 # 备份保留份数（用户 2026-10-07 定：滚动 5 份）。db 与 SQL dump 都放 _backup-*/，均不进 git。
 BACKUP_KEEP = int(os.environ.get("TL_BACKUP_KEEP") or 5)
 # 变更日志：一行一次变更，用于追溯「谁在何时改了什么」（1746 Q2 起随数据目录
-# 迁 .reasonix/tasklist、脱离 git；旧行为下仍可被 tl commit 提交）
+# 迁 .reasonix/tasklist、脱离 git；旧行为下仍可被 tl commit 提交）。
+# tl2190②③：CLAIM_PATH / CHANGELOG 不再钉死 TLDIR——由下方 _derive_paths()
+# 锚定 **db 所在目录**（20261212 用户裁定「claims 台账应该要跟着 db 走，不能是
+# 全局」）。默认全局库时 dirname(DB_PATH)==TLDIR，派生结果与旧版逐字一致。
+CLAIM_PATH = os.path.join(TLDIR, ".claimed-ids.json")
 CHANGELOG = os.path.join(TLDIR, "changelog.tsv")
+
+
+def _derive_paths():
+    """tl2190②③：号段台账（.claimed-ids.json）与 changelog.tsv 锚定 db 所在目录。
+
+    --db / --dir / TL_DB 换库即换独立号段与独立日志，多项目互不串台——新项目库
+    首任务 num=1（旧版全局台账 max+1，实测新库首件拿 1921 的根因修点）；
+    doctor 占号 warn 只对本库台账核对，不再跨库报全局孤儿号。
+    既有全局 changelog 文件不迁移（non-goal）；旧文件留在原目录继续可读。"""
+    global CLAIM_PATH, CHANGELOG
+    db_dir = os.path.dirname(DB_PATH) or "."
+    CLAIM_PATH = os.path.join(db_dir, ".claimed-ids.json")
+    CHANGELOG = os.path.join(db_dir, "changelog.tsv")
+
+
+def _tl_home() -> str:
+    """tl2190②③：当前库的数据根（db 所在目录）。号段台账/changelog/滚动备份/
+    doctor git 体检/commit 全部以它为锚（默认全局库与 --dir 用法下 == TLDIR，
+    逐字回归；仅 --db 单独换库时随库走，消除「数据文件双锚点」混放同族问题）。"""
+    return os.path.dirname(DB_PATH) or "."
+
+
+_derive_paths()
 
 # 状态枚举（8 态，与 tasklist_db.py 的七态对齐全 + verified 为用户口径的「关闭」）
 STATUSES = ["pending", "in_progress", "partial", "watching", "blocked", "done", "verified", "cancelled"]
@@ -97,16 +126,16 @@ import _tl_lock  # noqa: E402
 
 def _ensure_dir_override(a):
     """命令行 --dir / --db 覆盖环境变量（参数化：任何路径都可指定）。"""
-    global TLDIR, DB_PATH, CLAIM_PATH, XLSX_PATH, HTML_PATH
+    global TLDIR, DB_PATH, XLSX_PATH, HTML_PATH
     d = getattr(a, "dir", None)
     if d:
         TLDIR = os.path.normpath(d)
         DB_PATH = os.path.normpath(getattr(a, "db", None) or os.path.join(TLDIR, "tasklist.db"))
-        CLAIM_PATH = os.path.join(TLDIR, ".claimed-ids.json")
         XLSX_PATH = os.path.join(TLDIR, "tasklist.xlsx")
         HTML_PATH = os.path.join(TLDIR, "tasklist.html")
     elif getattr(a, "db", None):
         DB_PATH = os.path.normpath(a.db)
+    _derive_paths()  # tl2190②③：claims/changelog 随 db 所在目录（--db 单独换库同样生效）
 
 
 def _log_change(num, field, old, new):
@@ -241,7 +270,8 @@ def cmd_next(a) -> int:
 # ---------------- 建任务 ----------------
 
 def cmd_edit(a) -> int:
-    """改正文/标题/领域/优先级（body 支持 --body-file 读文件，避免 shell 反引号/引号问题）"""
+    """改正文/标题/领域/优先级/编号（body 支持 --body-file 读文件，避免 shell 反引号/引号问题；
+    --renum 改号：事务内改 num+查重校验+changelog 留痕，撞已有号/预占号直接拒绝——tl2190⑧）"""
     c = conn(write=True)
     try:
         r = c.execute("SELECT * FROM tasks WHERE num=?", (a.num,)).fetchone()
@@ -268,14 +298,45 @@ def cmd_edit(a) -> int:
             new_body = a.body
         if new_body is not None:
             sets.append("body=?"); vals.append(new_body); shown.append("body(%d 字符)" % len(new_body))
-        if not sets:
-            print("错误：没给任何要改的字段（--title / --domain / --prio / --body / --body-file）", file=sys.stderr)
+        # tl2190⑧：改号（查重校验在任何 UPDATE 之前，拒绝即零副作用）
+        new_num = getattr(a, "renum", None)
+        if new_num is not None:
+            if new_num == a.num:
+                print("错误：--renum 新旧编号相同（%d），无事可做" % a.num, file=sys.stderr)
+                return 1
+            hit = c.execute("SELECT title FROM tasks WHERE num=?", (new_num,)).fetchone()
+            if hit:
+                print("错误：改号拒绝——编号 %d 已被任务「%s」占用" % (new_num, (hit["title"] or "")[:40]),
+                      file=sys.stderr)
+                return 1
+            if new_num in load_claims():
+                print("错误：改号拒绝——编号 %d 已被 `tl next` 预占（本库 claim 台账）；确要占用先 "
+                      "`tl next --release %d`" % (new_num, new_num), file=sys.stderr)
+                return 1
+            shown.append("num:%d->%d" % (a.num, new_num))
+        if not sets and new_num is None:
+            print("错误：没给任何要改的字段（--title / --domain / --prio / --body / --body-file / --renum）",
+                  file=sys.stderr)
             return 1
-        vals.append(a.num)
-        c.execute("UPDATE tasks SET %s WHERE num=?" % ",".join(sets), vals)
+        # 同一事务：改号与字段更新一次 commit（任一失败整体不落库）
+        if new_num is not None:
+            c.execute("UPDATE tasks SET num=? WHERE num=?", (new_num, a.num))
+        if sets:
+            vals.append(new_num if new_num is not None else a.num)
+            c.execute("UPDATE tasks SET %s WHERE num=?" % ",".join(sets), vals)
         c.commit()
-        _log_change(a.num, "edit", "", "改了 " + ", ".join(str(x) for x in shown))
-        print("updated: 任务 %d  已改 %s" % (a.num, ", ".join(str(x) for x in shown)))
+        if new_num is not None:
+            claims = load_claims()
+            if a.num in claims:  # 旧号若残留预占台账，随改号释放（号已空出可复用）
+                del claims[a.num]
+                save_claims(claims)
+            _log_change(a.num, "renum", str(a.num), "改号 -> %d" % new_num)
+        field_shown = [x for x in shown if not str(x).startswith("num:")]
+        if field_shown:
+            _log_change(new_num if new_num is not None else a.num, "edit", "",
+                        "改了 " + ", ".join(str(x) for x in field_shown))
+        print("updated: 任务 %s  已改 %s" % (("%d->%d" % (a.num, new_num)) if new_num is not None
+                                             else str(a.num), ", ".join(str(x) for x in shown)))
         print("  => 提示：用 `tl export` 刷新视图")
         return 0
     finally:
@@ -300,6 +361,253 @@ def _norm_prio(p):
     raise SystemExit(1)
 
 
+# ---------------- tl2269 add 召回式查重（记忆召回式：词法+BM25，仅提示不拦截） ----------------
+# 同构移植 internal/retrieval/bm25.go（memory recall 本体=纯 BM25 词法零模型）：
+# CJK bigram 分词 + SQL LIKE 预筛候选 + BM25 打分；top-N 相关件附在 add 返回值 stdout
+# （agent 必读面，非 stderr）。是否重复由 agent/人判（改用旧件/合并/继续新建）；
+# 本机制不拦写入、不改 db 状态机（tl2269 non-goals）。
+RECALL_TOP_N = int(os.environ.get("TL_RECALL_N") or 3)                  # top-N 条数（验收口径 top3）
+RECALL_MIN_SCORE = float(os.environ.get("TL_RECALL_MIN_SCORE") or 1.5)  # 绝对地板（配合稀有词门/证据门/相对截断防噪声）
+RECALL_REL_RATIO = float(os.environ.get("TL_RECALL_RATIO") or 0.30)     # 相对截断：<top×ratio 的弱相关丢弃（同 bm25.go KeepTopRelativeScore）
+RECALL_RARE_RATIO = 0.02  # 稀有词判据：df ≤ max(3, 2%×N) 才算有效命中（防 df 大的常用词凑分噪声）
+RECALL_MIN_TERMS = int(os.environ.get("TL_RECALL_MIN_TERMS") or 4)      # 证据强度门：纯直引命中≥4 枚才算数（CJK bigram 碎片化，单枚稀有=巧合）
+RECALL_TITLE_W = 2.0    # title 命中权重（立项意图最浓缩面）
+RECALL_BODY_W = 1.0     # body 命中权重
+RECALL_IDENT_W = 3.0    # 标识符（端点/错误码/文件名）高权重倍率（tl2269：硬门作废后高权重词保留）
+RECALL_QUERY_BODY_CHARS = 800   # 查询侧取正文前 N 字符（防超长正文稀释标题意图）
+RECALL_QUERY_TERM_CAP = 40      # 查询词上限（title 词优先；预算=body LIKE 全表扫是召回主耗时）
+RECALL_DOC_BODY_CHARS = 2000    # 候选侧参与打分的正文长度上限（界最坏成本）
+
+# 跨语言同义/别名词组（tl2269 可维护数据结构）。口径：一行一组；查询侧命中组内任一成员，
+# 其余成员的 token 以 0.8 折算参与召回（显示为 词≈）；只收「确认同义」，宁缺勿滥（误召回伤信任）。
+SYNONYM_GROUPS = [
+    ("接管", "remote", "远程控制", "takeover"),          # tl2222 判例（接管语义 vs 远程打字机）
+    ("分组", "group", "groups", "projectgroups"),        # tl2265/2266/2268 判例（GET /tabs 缺 group）
+    ("贴底", "scroll-follow", "滚动跟随", "跟随滚动"),    # 滚动回弹/贴底补偿族判例
+]
+
+_CJK_RANGES = (
+    (0x3400, 0x4DBF), (0x4E00, 0x9FFF),      # Han（含扩展A）
+    (0x3040, 0x309F), (0x30A0, 0x30FF),      # Hiragana / Katakana
+    (0xAC00, 0xD7AF), (0x1100, 0x11FF),      # Hangul
+    (0xF900, 0xFAFF), (0x20000, 0x2A6DF),    # 兼容表意 / 扩展B
+)
+
+
+def _is_cjk(ch):
+    o = ord(ch)
+    return any(lo <= o <= hi for lo, hi in _CJK_RANGES)
+
+
+def _tokens(s):
+    """bm25.go Tokens 的 Python 移植：CJK 串切重叠 bigram（孤字保留为单词），
+    拉丁字母/数字/下划线连成小写词。"""
+    out, buf = [], []
+    prev, cjk_run = "", 0
+
+    def _flush():
+        if buf:
+            out.append("".join(buf).lower())
+            del buf[:]
+
+    def _end_cjk():
+        nonlocal cjk_run
+        if cjk_run == 1:
+            out.append(prev)
+        cjk_run = 0
+
+    for ch in s:
+        if _is_cjk(ch):
+            _flush()
+            if cjk_run > 0:
+                out.append(prev + ch)
+            prev, cjk_run = ch, cjk_run + 1
+        elif ch.isalnum() or ch == "_":
+            _end_cjk()
+            buf.append(ch.lower())
+        else:
+            _flush()
+            _end_cjk()
+    _flush()
+    _end_cjk()
+    return out
+
+
+def _unique(seq):
+    seen, out = set(), []
+    for x in seq:
+        if x and x not in seen:
+            seen.add(x)
+            out.append(x)
+    return out
+
+
+# 标识符（打分高权重词，显示为 词*）：HTTP 动词、3 位错误码、带扩展名文件名。
+# 注意：大小写敏感（开 IGNORECASE 会把英文正文里的 get/post 误当 HTTP 动词）。
+_IDENT_RE = re.compile(
+    r"\b(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\b"
+    r"|\b\d{3}\b"
+    r"|\b[\w\-]+\.(?:go|py|ts|tsx|js|mjs|json|md|ya?ml|toml|sql|css|html|rs|sh)\b")
+
+
+def _like_pat(p):
+    """LIKE 模式转义（%/_/\\），配 ESCAPE '\\' 使用——token 含 _ 时裸 LIKE 会误配。"""
+    return "%" + p.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def _expand_synonyms(q_terms):
+    """同义词组展开：查询词命中组内任一成员 → 其余成员的 token 以别名身份并入查询。"""
+    extra = []
+    for grp in SYNONYM_GROUPS:
+        grp_tokens = _tokens(" ".join(grp))
+        if any(t in q_terms for t in grp_tokens):
+            extra += [t for t in grp_tokens if t not in q_terms]
+    return _unique(extra)
+
+
+def _recall_related(c, title, body):
+    """tl2269 机制 A：对库内全件做词法召回，返回 top-N 相关件。
+
+    返回 [{num,title,status,score,matched}]；matched=[(词, kind)]，kind:
+    'hit' 直引 / 'alias' 别名(≈) / 'ident' 标识符(*)。只读不写库；任何异常
+    降级为 []（不阻塞立项主流程）并向 stderr 留一行警示（禁静默）。
+    """
+    try:
+        n_rows = int(c.execute("SELECT COUNT(*) FROM tasks").fetchone()[0])
+        if n_rows <= 0:
+            return []
+        t_title = _tokens(title or "")
+        t_body = _tokens((body or "")[:RECALL_QUERY_BODY_CHARS])
+        q_terms = _unique(t_title + t_body)[:RECALL_QUERY_TERM_CAP]
+        if not q_terms:
+            return []
+        alias_terms = _expand_synonyms(q_terms)[:RECALL_QUERY_TERM_CAP]
+        q_raw = (title or "") + " " + (body or "")[:RECALL_QUERY_BODY_CHARS]
+        idents = _unique(m.lower() for m in _IDENT_RE.findall(q_raw))[:20]
+
+        # 预筛：任一查询词/别名/标识符在 title 或 body 子串命中才进入打分（界候选量）
+        pats = q_terms + alias_terms + idents
+        conds, vals = [], []
+        for p in pats:
+            like = _like_pat(p)
+            conds.append("(title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')")
+            vals += [like, like]
+        cands = c.execute("SELECT num,title,status,body FROM tasks WHERE " + " OR ".join(conds),
+                          vals).fetchall()
+        if not cands:
+            return []
+
+        # 语料统计：N + 平均文档长（与候选侧 doclen 同式：加权字符数/2.5）
+        row_avg = c.execute(
+            "SELECT AVG(%f * LENGTH(COALESCE(title,'')) + %f * MIN(LENGTH(COALESCE(body,'')), %d)) "
+            "FROM tasks" % (RECALL_TITLE_W, RECALL_BODY_W, RECALL_DOC_BODY_CHARS)).fetchone()[0]
+        avglen = max((row_avg or 0) / 2.5, 1.0)
+
+        # df 只查「命中过至少一个候选」的词（未命中的词贡献恒 0，不必查）
+        texts = []  # (tok_counts_title, tok_counts_body, raw_lower, title_len, body_len)
+        for r in cands:
+            ct = _tokens(r["title"] or "")
+            cb = _tokens((r["body"] or "")[:RECALL_DOC_BODY_CHARS])
+            texts.append((_counts(ct), _counts(cb),
+                          ((r["title"] or "") + "\n" + (r["body"] or "")).lower(),
+                          len(r["title"] or ""), len(r["body"] or "")))
+
+        K1, B = 1.2, 0.75  # 同 bm25.go
+        scored = []
+        rare_cap = max(3.0, RECALL_RARE_RATIO * n_rows)
+        need_df = _unique(q_terms + alias_terms + idents)
+        df_map = {}
+        for term in need_df:
+            if not any(term in tc or term in bc or (term in idents and term in raw)
+                       for tc, bc, raw, _tl, _bl in texts):
+                continue
+            like = _like_pat(term)
+            df_map[term] = int(c.execute(
+                "SELECT COUNT(*) FROM tasks WHERE title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\'",
+                (like, like)).fetchone()[0])
+
+        for i, r in enumerate(cands):
+            tc, bc, raw, tlen, blen = texts[i]
+            t_raw = (r["title"] or "").lower()
+            doclen = (RECALL_TITLE_W * tlen + RECALL_BODY_W * blen) / 2.5
+            score, matched = 0.0, []
+            for term in need_df:
+                df = df_map.get(term)
+                if not df:
+                    continue
+                kind, w = "hit", 1.0
+                if term in idents:
+                    kind, w = "ident", RECALL_IDENT_W
+                    tf = min(raw.count(term), 3)
+                    in_title = term in t_raw
+                else:
+                    tf_title, tf_body = tc.get(term, 0), bc.get(term, 0)
+                    tf = RECALL_TITLE_W * tf_title + RECALL_BODY_W * tf_body
+                    if tf <= 0:
+                        continue
+                    if term in alias_terms:
+                        kind, w = "alias", 0.8
+                    tf = min(tf, 8.0)
+                    in_title = tf_title > 0
+                idf = math.log(1 + (n_rows - df + 0.5) / (df + 0.5))
+                contrib = w * idf * (tf * (K1 + 1)) / (tf + K1 * (1 - B + B * doclen / avglen))
+                score += contrib
+                matched.append((term, kind, contrib, df, in_title))
+            # 展示门（四重防噪声）：①绝对地板 ②稀有词有效命中（防 df 大的常用词凑分）
+            # ③标题接触——候选标题须命中至少 1 枚查询词（标题=立项意图；纯正文巧合
+            # 多为引用式弱相关，不是同题）④证据强度——纯直引命中须 ≥RECALL_MIN_TERMS
+            # 枚（CJK bigram 天然碎片化，单枚稀有 bigram 巧合无语义）；别名（人工维护
+            # =高精度）与 df≤rare_cap 的稀有标识符（如错误码 501）可单独作证据。
+            if matched and score >= RECALL_MIN_SCORE:
+                has_rare = has_alias = has_rare_ident = has_title_hit = False
+                for _t, k, _c, df, t_hit in matched:
+                    if df <= rare_cap:
+                        has_rare = True
+                        if k == "ident":
+                            has_rare_ident = True
+                    if k == "alias":
+                        has_alias = True
+                    if t_hit:
+                        has_title_hit = True
+                if (has_rare and has_title_hit
+                        and (len(matched) >= RECALL_MIN_TERMS or has_alias or has_rare_ident)):
+                    matched.sort(key=lambda x: -x[2])
+                    scored.append({"num": r["num"], "title": r["title"], "status": r["status"],
+                                   "score": score,
+                                   "matched": [(t, k) for t, k, _c, _df, _h in matched[:4]]})
+        scored.sort(key=lambda x: -x["score"])
+        if scored:  # 相对截断（同 bm25.go KeepTopRelativeScore）：强 top 在场时弱尾随丢弃
+            cut = scored[0]["score"] * RECALL_REL_RATIO
+            scored = [s for s in scored if s["score"] >= cut]
+        return scored[:RECALL_TOP_N]
+    except Exception as e:  # 召回是提示面：失败降级不阻塞立项，但必须留痕（禁静默）
+        try:
+            sys.stderr.write("recall skipped: %r\n" % e)
+        except Exception:
+            pass
+        return []
+
+
+def _print_recall(recall):
+    if not recall:
+        return
+    print("—— 相关历史任务 top%d（tl2269 召回式查重：仅提示不拦截；重复请改用旧件/合并/继续新建）——"
+          % len(recall))
+    for r in recall:
+        hits = " ".join(t + ("" if k == "hit" else "≈" if k == "alias" else "*")
+                        for t, k in r["matched"])
+        print("  #%d [%s] %s" % (r["num"], CN.get(r["status"], r["status"]),
+                                 (r["title"] or "")[:60]))
+        print("      命中: %s   score=%.1f" % (hits, r["score"]))
+
+
+def _counts(seq):
+    d = {}
+    for x in seq:
+        d[x] = d.get(x, 0) + 1
+    return d
+
+
 def cmd_add(a) -> int:
     c = conn(write=True)
     try:
@@ -320,7 +628,13 @@ def cmd_add(a) -> int:
             return 1
         prio = _norm_prio(a.prio)
         body = a.body or ""
+        if getattr(a, "body_file", None):  # tl2190①：add 补 --body-file（与 edit 同口径；>8KB 长文必用）
+            if not os.path.exists(a.body_file):
+                print("错误：正文文件不存在 %s" % a.body_file, file=sys.stderr)
+                return 1
+            body = open(a.body_file, encoding="utf-8").read()
         title = a.title.strip()
+        recall = _recall_related(c, title, body)  # tl2269：立项即召回相关历史件（只读，在 INSERT 前算，天然排除自身）
         import datetime as _dt
         c.execute(
             "INSERT INTO tasks (num,title,status,domain,priority,prio_mark,created_at,is_experimental,"
@@ -335,6 +649,7 @@ def cmd_add(a) -> int:
         if body:
             print("  正文 %d 字符已写入 DB" % len(body))
         print("  => 提示：用 `tl export` 刷新 xlsx 视图")
+        _print_recall(recall)  # tl2269：相关历史任务段附在返回值 stdout（agent 必读面）
         return 0
     finally:
         close(c, write=True)
@@ -393,6 +708,48 @@ def cmd_set(a) -> int:
         print("updated: 任务 %d  %s -> %s" % (a.num, r["status"], st))
         if a.note:
             print("  note: %s" % a.note[:120])
+        print("  => 提示：用 `tl export` 刷新视图")
+        return 0
+    finally:
+        close(c, write=True)
+
+
+# ---------------- 删除（tl2190⑥ 生命周期族） ----------------
+
+def cmd_del(a) -> int:
+    """删除任务：默认软删（status→cancelled，行保留，changelog 留痕）；
+    --hard 物理删（行移除，不可逆，changelog 留唯一痕——删除走回收语义同源）。
+    误分配号建议优先 `edit --renum` 改号收敛（tl2190⑧），del 留给真不要的件。"""
+    c = conn(write=True)
+    try:
+        r = c.execute("SELECT * FROM tasks WHERE num=?", (a.num,)).fetchone()
+        if not r:
+            print("错误：任务 %d 不存在" % a.num, file=sys.stderr)
+            return 1
+        title = r["title"] or ""
+        old_st = r["status"]
+        if a.hard:
+            c.execute("DELETE FROM tasks WHERE num=?", (a.num,))
+            c.commit()
+            _log_change(a.num, "del", "%s [%s] %s" % (title, old_st, r["domain"] or "-"),
+                        "--hard 物理删（行已移除，本行=唯一留痕）")
+            print("deleted(hard): 任务 %d 已物理移除（changelog 留痕）" % a.num)
+            print("  title: %s" % title[:80])
+        else:
+            if old_st == "cancelled":
+                print("任务 %d 已是 cancelled（软删态），无需重复；要物理删加 --hard" % a.num)
+                return 0
+            c.execute("UPDATE tasks SET status='cancelled', done_at=NULL, block_reason=NULL WHERE num=?",
+                      (a.num,))
+            c.commit()
+            _log_change(a.num, "del", old_st, "cancelled(软删，行保留)")
+            print("deleted(soft): 任务 %d  %s -> cancelled（行保留；物理删加 --hard）" % (a.num, old_st))
+        # 号若残留在本库预占台账（误占场景），删除时一并释放
+        claims = load_claims()
+        if a.num in claims:
+            del claims[a.num]
+            save_claims(claims)
+            print("  同时释放预占台账中的号 %d" % a.num)
         print("  => 提示：用 `tl export` 刷新视图")
         return 0
     finally:
@@ -515,10 +872,12 @@ def clean_title(t):
 
 
 def cmd_export(a) -> int:
-    """DB -> xlsx（工作区）+ html（显示面板）。"""
-    from openpyxl import Workbook
-    from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
-    from openpyxl.utils import get_column_letter
+    """DB -> xlsx（工作区）+ html（显示面板）。--no-xlsx 只出 html（tl2363：
+    看板自动刷新通道——大库实测 xlsx 逐格样式占全量导出 98% 时耗，只出 html
+    0.07s vs 全量 5.6~7.2s；两个 no 旗标同给=不产出任何文件，直接拒绝）。"""
+    if getattr(a, "no_xlsx", False) and a.no_html:
+        print("错误：--no-xlsx 与 --no-html 同给将不产出任何文件", file=sys.stderr)
+        return 2
 
     c = conn()
     rows = [dict(r) for r in c.execute("SELECT * FROM tasks ORDER BY num")]
@@ -526,6 +885,20 @@ def cmd_export(a) -> int:
     todo = [r for r in rows if r["status"] in ("pending", "in_progress", "partial", "watching", "blocked")]
     done = [r for r in rows if r["status"] in ("done", "verified")]
     canc = [r for r in rows if r["status"] == "cancelled"]
+
+    if not getattr(a, "no_xlsx", False):
+        _export_xlsx(a, rows, todo, done, canc)
+    if a.html:
+        _write_html(rows, todo, out_html=None)
+    return 0
+
+
+def _export_xlsx(a, rows, todo, done, canc):
+    """xlsx 工作区渲染（tl2363 从 cmd_export 拆出：--no-xlsx 通道跳过整段
+    openpyxl 逐格样式构建，行为与原内联段逐字一致）。"""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
+    from openpyxl.utils import get_column_letter
 
     HDR = PatternFill("solid", fgColor="1F4E78")
     HF = Font(bold=True, color="FFFFFF", size=11)
@@ -606,10 +979,6 @@ def cmd_export(a) -> int:
     wb.save(out_x)
     print("[xlsx] %s  (%d 行：总 %d / 待办 %d / 已完成 %d / 已取消 %d)"
           % (out_x, len(rows), len(rows), len(todo), len(done), len(canc)))
-
-    if a.html:
-        _write_html(rows, todo, out_html=None)
-    return 0
 
 
 def _write_html(rows, todo, out_html=None):
@@ -729,9 +1098,66 @@ q.oninput=f;st.onchange=f;pr.onchange=f;dm.onchange=f;df.onchange=f;d1.onchange=
     doc = (doc.replace("__CARDS__", cards).replace("__STS__", sts)
               .replace("__DOMS__", opts).replace("__TRS__", "".join(trs))
               .replace("__DIST__", dist))
-    with open(out, "w", encoding="utf-8") as f:
-        f.write(doc)
+    # tl2363：原子落盘（同目录临时文件 + os.replace）——浏览器（或面板「浏览器
+    # 打开」）不再可能读到半截文件；写者中途崩掉也只留一个可清理的 .tmp 残件，
+    # 不会把旧看板截成坏文件。
+    tmp = "%s.%d.tmp" % (out, os.getpid())
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(doc)
+        os.replace(tmp, out)
+    except Exception:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
     print("[html] %s  (%d 行，只读显示面板)" % (out, len(rows)))
+
+
+# ---------------- 写后自动刷新看板（tl2363）----------------
+
+# 会改任务数据的子命令（判据：写路径 conn(write=True) 且实际 INSERT/UPDATE/
+# DELETE 了 tasks 行）。只取号不改数据的 next（仅动预占台账）与只做 git 提交/
+# 滚动备份的 commit 不在名单；sync / clean-titles 的 --dry-run 与 import-md
+# 不带 --apply 时零写入，由下方分流排除。
+AUTO_BOARD_CMDS = {"add", "set", "edit", "del", "sync", "clean-titles", "restore", "import-md"}
+
+
+def _auto_board_refresh(a, rc):
+    """tl2363：写操作成功后自动刷新看板 html（仅 html，不碰 xlsx）。
+
+    纯优化层（失败模式总纲第九族）：任何异常都不得让写操作失败——整体
+    try/except，捕获后向 stderr 打一行明确警告即回，退出码不受影响。
+    可用环境变量 TL_NO_AUTO_BOARD=1 关闭（批量脚本逐件写库时免逐笔重绘）。"""
+    try:
+        if os.environ.get("TL_NO_AUTO_BOARD") == "1":
+            return
+        if rc != 0 or getattr(a, "cmd", None) not in AUTO_BOARD_CMDS:
+            return
+        if getattr(a, "dry_run", False):  # sync / clean-titles 只看不写
+            return
+        if a.cmd == "import-md" and not getattr(a, "apply", False):
+            return
+        board_dir = os.path.dirname(HTML_PATH) or "."
+        db_dir = os.path.dirname(DB_PATH) or "."
+        if os.path.normcase(os.path.normpath(board_dir)) != os.path.normcase(os.path.normpath(db_dir)):
+            # --db 单独换库：HTML_PATH 仍锚默认 TLDIR（tl.py 既有锚点），那块板
+            # 不是本库的看板——重绘只会把别家的板刷成本库数据。跳过并明说。
+            print("[board] 跳过自动刷新看板（看板锚定 %s，本库在 %s——tl.py 既有锚点下 --db 换库不出本库看板；"
+                  "要本库看板请用 TL_DIR 把数据目录指到本库目录）" % (board_dir, db_dir), file=sys.stderr)
+            return
+        if not os.path.exists(DB_PATH):
+            return
+        c = conn()
+        try:
+            rows = [dict(r) for r in c.execute("SELECT * FROM tasks ORDER BY num")]
+        finally:
+            close(c)
+        todo = [r for r in rows if r["status"] in ("pending", "in_progress", "partial", "watching", "blocked")]
+        _write_html(rows, todo, out_html=None)
+    except Exception as e:
+        print("[board] 自动刷新看板失败（写操作已成功，不受影响）：%s" % e, file=sys.stderr)
 
 
 # 显示面板静态页（由 tl serve 提供；数据每次从 /api/tasks 拉取，不再内嵌快照）
@@ -1053,8 +1479,9 @@ def cmd_commit(a) -> int:
     用户 2026-10-07 定的策略：**手动提交**（`tl commit -m "..."`），不做自动提交。
     """
     import subprocess
+    home = _tl_home()  # tl2190②③：commit 锚定 db 所在仓（全局库==TLDIR 逐字回归）
     def git(*args, **kw):
-        return subprocess.run(["git", "-C", TLDIR] + list(args), capture_output=True,
+        return subprocess.run(["git", "-C", home] + list(args), capture_output=True,
                               text=True, encoding="utf-8", errors="replace", **kw)
     # 1746 Q2：数据迁 .reasonix 后脱离 git——changelog 不再被跟踪时，commit 降级为
     # 「滚动备份 + 提示」（数据安全兜底不变，追溯改用 tl log）。旧行为（数据仍在
@@ -1071,7 +1498,7 @@ def cmd_commit(a) -> int:
         return 0
     st = git("status", "--short")
     if st.returncode != 0:
-        print("错误：%s 不是 git 仓库？\n%s" % (TLDIR, st.stderr.strip()), file=sys.stderr)
+        print("错误：%s 不是 git 仓库？\n%s" % (home, st.stderr.strip()), file=sys.stderr)
         return 1
     # 提交前先滚动备份（db + 可读 sql 落 _backup-*/，**都不进 git**）；
     # git 只收 changelog.tsv / md / 脚本 —— 这是「db 不进 git 又要数据安全」的落点。
@@ -1233,16 +1660,18 @@ def cmd_clean_titles(a) -> int:
 #     ③ `tl doctor` —— 一次体检，把上面两层 + git 状态都看一遍。
 
 def _backup_dirs():
-    return sorted([x for x in os.listdir(TLDIR) if x.startswith("_backup-") and
-                   os.path.isdir(os.path.join(TLDIR, x))])
+    home = _tl_home()  # tl2190②③：备份随 db 目录（--db 换库即项目内备份，不混全局）
+    return sorted([x for x in os.listdir(home) if x.startswith("_backup-") and
+                   os.path.isdir(os.path.join(home, x))])
 
 
 def _newest_backup_dir(mk=False):
     import datetime as _dt
+    home = _tl_home()
     dirs = _backup_dirs()
     if dirs and not mk:
-        return os.path.join(TLDIR, dirs[-1])
-    d = os.path.join(TLDIR, "_backup-%s" % _dt.datetime.now().strftime("%Y%m%d-%H%M"))
+        return os.path.join(home, dirs[-1])
+    d = os.path.join(home, "_backup-%s" % _dt.datetime.now().strftime("%Y%m%d-%H%M"))
     os.makedirs(d, exist_ok=True)
     return d
 
@@ -1287,7 +1716,7 @@ def cmd_backup(a) -> int:
         print("错误：找不到 %s" % DB_PATH, file=sys.stderr); return 1
     tag = (_dt.datetime.now().strftime("%Y%m%d-%H%M%S") if a.stamp
            else _dt.datetime.now().strftime("%Y%m%d-%H%M"))
-    d = os.path.join(TLDIR, "_backup-%s" % tag)
+    d = os.path.join(_tl_home(), "_backup-%s" % tag)  # tl2190②③：备份随 db 目录
     os.makedirs(d, exist_ok=True)
     dst = os.path.join(d, "tasklist.db")
     # 用 sqlite 的 backup API（不是文件拷贝）：WAL 模式下拷文件可能拿到不一致的页
@@ -1309,7 +1738,7 @@ def cmd_backup(a) -> int:
     keep = a.keep if getattr(a, "keep", None) else BACKUP_KEEP
     if len(dirs) > keep:
         for old in dirs[: len(dirs) - keep]:
-            shutil.rmtree(os.path.join(TLDIR, old), ignore_errors=True)
+            shutil.rmtree(os.path.join(_tl_home(), old), ignore_errors=True)
             print("  pruned %s" % old)
     print("  现有备份 %d 份（保留上限 %d）" % (len(_backup_dirs()), keep))
     return 0
@@ -1370,33 +1799,50 @@ def cmd_log(a) -> int:
 
 
 def cmd_doctor(a) -> int:
-    """一键体检：check + 备份/dump/日志新鲜度 + git 状态。**agent 上手第一件事跑它。**"""
+    """一键体检：check + 备份/dump/日志新鲜度 + git 状态。**agent 上手第一件事跑它。**
+    tl2190②③⑨：备份与 git 体检锚定 db 所在目录（_tl_home()），全局库/`--dir` 用法
+    逐字回归；`--db` 换库后整段体检随库走，不再看全局目录。"""
     import time as _t
     import subprocess
+    home = _tl_home()
     print("=== tl doctor ===")
     print("目录   %s" % TLDIR)
+    if os.path.normcase(home) != os.path.normcase(os.path.normpath(TLDIR)):
+        print("数据根 %s（随 db 目录——号段/日志/备份/git 体检均以此为准，tl2190②③）" % home)
     print("数据库 %s" % (("%s  (%.1f KB)" % (DB_PATH, os.path.getsize(DB_PATH) / 1024))
                         if os.path.exists(DB_PATH) else "(缺失!)"))
     print("日志   %s" % (CHANGELOG if os.path.exists(CHANGELOG) else "(无，首次写操作会自动建)"))
     rc = cmd_check(a)
     dirs = _backup_dirs()
     if dirs:
-        age_h = (_t.time() - os.path.getmtime(os.path.join(TLDIR, dirs[-1]))) / 3600
+        age_h = (_t.time() - os.path.getmtime(os.path.join(home, dirs[-1]))) / 3600
         print("[%s] 最新备份 %s（%.1f 小时前，共 %d 份，上限 %d）"
               % ("ok" if age_h < 24 else "warn(>24h)", dirs[-1], age_h, len(dirs), BACKUP_KEEP))
-        sqlp = os.path.join(TLDIR, dirs[-1], "tasklist.sql")
+        sqlp = os.path.join(home, dirs[-1], "tasklist.sql")
         if os.path.exists(sqlp):
             print("[ok] 同目录含可读 SQL（不进 git）")
     else:
         print("[warn] 没有任何备份 —— db 不在 git 内，建议 `tl backup`")
-    g = subprocess.run(["git", "-C", TLDIR, "status", "--short"], capture_output=True,
-                       text=True, encoding="utf-8", errors="replace")
-    if g.returncode == 0:
-        dirty = [l for l in g.stdout.splitlines() if l.strip()]
-        print("[%s] git：%d 项未提交%s" % ("ok" if not dirty else "warn", len(dirty),
-                                          "" if not dirty else "  => `tl commit -m \"...\"`"))
+    # tl2190⑨：区分「tl 数据仓未提交」vs「宿主项目仓未提交」。旧版一律
+    # `git -C TLDIR status` 并把未提交数关联 tl commit 提示——项目自有库场景
+    # TLDIR 无 .git，status 报的是宿主仓全部脏文件（card-game 实测 464 项），
+    # 误导执行者跑 tl commit 解决宿主仓问题（tl commit 1746 Q2 后只管 tl 数据兜底）。
+    top = subprocess.run(["git", "-C", home, "rev-parse", "--show-toplevel"],
+                         capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if top.returncode != 0:
+        print("[info] %s 不是 git 仓库（tl 数据无 git 追踪，数据安全走 `tl backup`）" % home)
     else:
-        print("[info] %s 不是 git 仓库" % TLDIR)
+        repo_top = os.path.normpath(top.stdout.strip() or "")
+        is_tl_repo = os.path.normcase(repo_top) == os.path.normcase(os.path.normpath(home))
+        g = subprocess.run(["git", "-C", home, "status", "--short"], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace")
+        dirty = [l for l in g.stdout.splitlines() if l.strip()] if g.returncode == 0 else []
+        if is_tl_repo:
+            print("[%s] git（tl 数据仓）：%d 项未提交%s" % ("ok" if not dirty else "warn", len(dirty),
+                                                          "" if not dirty else "  => `tl commit -m \"...\"`"))
+        else:
+            print("[info] tl 数据目录无自有 git（归属宿主仓 %s）；宿主仓 %d 项未提交——与 tl 数据无关，"
+                  "如需提交走宿主仓 git（tl commit 只管 tl 数据仓/滚动备份）" % (repo_top, len(dirty)))
     return rc
 
 
@@ -1413,14 +1859,17 @@ def build():
     s.add_argument("--release", type=int, metavar="N", help="释放误占的号")
     s.set_defaults(fn=cmd_next)
 
-    s = sub.add_parser("add", help="建任务（写 DB）；--domain/--prio 必填（20261205 用户令：漏传产生空字段件 tl2045 判例）")
+    s = sub.add_parser("add", help="建任务（写 DB）；--domain/--prio 必填（20261205 用户令：漏传产生空字段件 tl2045 判例）；返回值自动附「相关历史任务」召回段（tl2269 查重提示，仅提示不拦截）")
     s.add_argument("title")
-    s.add_argument("--num", type=int, help="指定编号（默认自动取 max+1）")
+    s.add_argument("--num", type=int, help="指定编号（默认自动取 max(库内最大号, 本库预占台账)+1；"
+                    "台账随 db 所在目录，--db 换库即独立号段——tl2190②⑤）")
     s.add_argument("--status", default="pending", choices=STATUSES)
     s.add_argument("--domain", required=True, help="领域（必填），如 UI与交互 / 执行引擎与上下文")
     s.add_argument("--prio", "--priority", dest="prio", required=True, help="必填，如 P0/P1/P2（--priority 为别名）")
     s.add_argument("--created", default="", help="立项日期 YYYY-MM-DD")
-    s.add_argument("--body", default="", help="正文（Markdown）")
+    s.add_argument("--body", default="", help="正文（Markdown；短文本用）")
+    s.add_argument("--body-file", default=None, help="从文件读正文（推荐；>8KB 长文必用——"
+                    "Windows 命令行 ≈8KB 截断红线，tl2190①）")
     s.add_argument("--experimental", action="store_true")
     s.set_defaults(fn=cmd_add)
 
@@ -1432,14 +1881,22 @@ def build():
     s.add_argument("--watch-days", type=int, default=0)
     s.set_defaults(fn=cmd_set)
 
-    s = sub.add_parser("edit", help="改正文/标题/领域/优先级（正文建议用 --body-file）")
+    s = sub.add_parser("edit", help="改正文/标题/领域/优先级/编号（正文建议用 --body-file）")
     s.add_argument("num", type=int)
     s.add_argument("--title", default=None)
     s.add_argument("--domain", default=None)
     s.add_argument("--prio", "--priority", dest="prio", default=None)
     s.add_argument("--body", default=None, help="正文（短文本用）")
     s.add_argument("--body-file", default=None, help="从文件读正文（推荐，避免 shell 转义）")
+    s.add_argument("--renum", type=int, default=None, metavar="NEW_NUM",
+                   help="改号到 NEW_NUM（tl2190⑧：事务内查重+changelog 留痕；撞已有号/预占号拒绝）")
     s.set_defaults(fn=cmd_edit)
+
+    s = sub.add_parser("del", aliases=["rm"],
+                       help="删除任务（默认软删：status→cancelled 行保留留痕；--hard 物理删+changelog 留痕，tl2190⑥）")
+    s.add_argument("num", type=int)
+    s.add_argument("--hard", action="store_true", help="物理删（行移除不可逆；changelog 留唯一痕——回收语义）")
+    s.set_defaults(fn=cmd_del)
 
     s = sub.add_parser("show", help="看单条详情")
     s.add_argument("num", type=int)
@@ -1463,6 +1920,8 @@ def build():
     s.add_argument("--out", help="xlsx 输出路径")
     s.add_argument("--html", action="store_true", help="同时输出 html")
     s.add_argument("--no-html", action="store_true", help="只出 xlsx")
+    s.add_argument("--no-xlsx", action="store_true", help="只出看板 html（tl2363：面板自动刷新通道；"
+                   "大库跳过 xlsx 逐格样式，秒级→亚秒级）")
     s.set_defaults(fn=cmd_export)
 
     s = sub.add_parser("sync", help="xlsx（工作区）-> DB（回写）")
@@ -1527,7 +1986,9 @@ def main() -> int:
     PAGE_HTML = PAGE_HTML.replace("__CN__", json.dumps(CN, ensure_ascii=False))
     if getattr(a, "port", None) is None:
         a.port = DEFAULT_PORT
-    return a.fn(a)
+    rc = a.fn(a)
+    _auto_board_refresh(a, rc)  # tl2363：写后自动刷新看板（纯优化层，失败不影响 rc）
+    return rc
 
 
 if __name__ == "__main__":

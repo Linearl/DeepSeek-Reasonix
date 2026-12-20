@@ -14,8 +14,7 @@ package main
 // ① 子进程永远不经 shell：proc.Command（exec.Command + Windows 隐藏窗口），
 //    name/args 是独立 argv 元素，Go 负责转义引号——值里任何引号/分号/管道
 //    符号都只是数据，不可能拼接出新命令。
-// ② 子命令白名单：只有 "edit" / "set" / "commit" 三个字面量分支（tl.py 的
-//    argparse 定义；tl2159 面板编辑只需要这三个语义）。
+// ② 子命令白名单："edit" / "set" / "commit" / "add" / "export" 五个字面量分支（tl.py argparse 定义；export 形态见 tasklist_board_refresh.go）。
 // ③ 旗标白名单 + 等号值形式：可变值一律以 --flag=<value> 单 argv 元素传递
 //    （argparse 把等号后的内容恒当旗标值解析，值以 "-" 开头也无法伪装成
 //    旗标）；flag 名本身是编译期字面量，不接受任何外部字符串拼旗标。
@@ -58,6 +57,10 @@ import (
 // tlpySaveTimeout bounds one tl.py invocation (edit/set/commit；commit 附带
 // 滚动备份，大库上留足余量).
 const tlpySaveTimeout = 90 * time.Second
+
+// tlpyBoardExportTimeout bounds one board export（tl2363）: --no-xlsx 亚秒级
+//（真实库 2334 件实测 0.07s）、旧版全量退路秒级~十秒级，120s 含慢盘余量.
+const tlpyBoardExportTimeout = 120 * time.Second
 
 // tlpyProbeTimeout bounds the --help availability probe.
 const tlpyProbeTimeout = 10 * time.Second
@@ -169,18 +172,29 @@ var tlpyMu sync.Mutex
 // re-probes once (lookup paths can change mid-session).
 var tlpyPythonCache = ""
 
-// runTlPy is the subprocess seam: tests replace it to capture argv without
-// spawning python. Production runs python hidden (proc.CommandContext) with
-// separate stdout/stderr capture and a hard timeout.
-var tlpyRun = func(python string, argv []string, timeout time.Duration) (string, string, error) {
+// tlpyRunEnv is the subprocess seam with an env-carrying variant（tl2363 收货
+// 裁决：看板兜底刷新用 TL_DIR 把 export 产物锚到面板打开的库所在目录——
+// tl.py 官方支持 TL_DIR 优先于目录向上探测；tlpyRun 保持原签名转发到此，
+// 既有调用方与测试桩零变化）. extraEnv 以 K=V 元素追加在 os.Environ() 之后.
+var tlpyRunEnv = func(python string, argv []string, extraEnv []string, timeout time.Duration) (string, string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := proc.CommandContext(ctx, python, argv...)
+	if len(extraEnv) > 0 {
+		cmd.Env = append(os.Environ(), extraEnv...)
+	}
 	var out, errBuf bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errBuf
 	err := cmd.Run()
 	return out.String(), errBuf.String(), err
+}
+
+// tlpyRun is the subprocess seam: tests replace it to capture argv without
+// spawning python. Production runs python hidden (proc.CommandContext) with
+// separate stdout/stderr capture and a hard timeout.
+var tlpyRun = func(python string, argv []string, timeout time.Duration) (string, string, error) {
+	return tlpyRunEnv(python, argv, nil, timeout)
 }
 
 // probeTlPyWith validates one python launcher against the script with a
@@ -314,6 +328,9 @@ func tlpySetArgv(num int, status string) []string {
 func tlpyCommitArgv(num int) []string {
 	return []string{"commit", fmt.Sprintf("--message=tl面板: 任务 %d 编辑保存", num)}
 }
+
+// tl2363 看板兜底刷新通道在 tasklist_board_refresh.go（同包；安全面同本文件
+// 顶部说明，子命令白名单含 "export"）。
 
 // ── tl2160 第10项：新建任务（tl.py add 通道，编号自增语义单点在 tl.py）──
 //
