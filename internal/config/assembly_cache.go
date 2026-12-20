@@ -395,6 +395,14 @@ func normalizeNumberTree(v any) any {
 	}
 }
 
+// tl2390BuildHook is a deterministic test seam placed exactly in the save
+// interleave window: after the build consumed every template byte and before
+// the re-key read. Always nil in production (one nil comparison, zero cost);
+// tests run a real save through writeConfigFileResolved at that fixed point
+// instead of guessing with sleeps. The window semantics are independent of
+// goroutine scheduling — a cross-process save lands in the same interval.
+var tl2390BuildHook func()
+
 // LoadBootRuntimeSnapshotForRoot is the tl1860 boot config path: it returns
 // the same observable result as LoadModelRuntimeSnapshot (load + freeze +
 // edit-lock contract) assembled through the three-layer cache, plus the
@@ -434,6 +442,10 @@ func LoadBootRuntimeSnapshotForRoot(root string) (*Config, BootAssemblyInfo, err
 		entry, err = userAssemblyBuild(root, key)
 		if err != nil {
 			return nil, info, err
+		}
+		// tl2390 测试同步缝:窗口=模板字节消费完成→再次取键之前。
+		if tl2390BuildHook != nil {
+			tl2390BuildHook()
 		}
 		// User-side migrations may have rewritten the config file after the
 		// key's bytes were read. Re-hash and file the entry under the key the
