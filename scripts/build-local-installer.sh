@@ -16,6 +16,7 @@
 # Usage:
 #   scripts/build-local-installer.sh [VERSION] [--keep N] [--verify-notes FILE]
 #                                    [--verify-baseline auto|COMMIT] [--no-ancestry]
+#                                    [--no-realdata-smoke]
 #     VERSION defaults to 1.38.3-<timestamp> (see below); --keep N (or env
 #     REASONIX_VERSIONS_KEEP, default 5) sets how many newest versions/ trees
 #     survive the post-build prune (task 411).
@@ -29,9 +30,15 @@
 #       或传 --verify-baseline auto 自动推导（排除本包 notes 后最新的日期形包
 #       notes 的入库提交; 推导不到 = FATAL）。显式越线 = --no-ancestry（WARN 后
 #       继续, 与 --allow-dirty / --allow-stale-notes 同款越线风格）。
+#     - 真实数据冒烟门 (tl2397, 包165 出厂启动必崩的机制修复④) 默认启用: 在
+#       ancestry 门后、构建段前, 用本机真实会话的只读副本跑一遍启动读路径冒烟
+#       (TestStartupReadPathRealDataSmoke), 非零即 FATAL。源目录缺省探测
+#       %APPDATA%/reasonix/projects (可用 REASONIX_REALDATA_SMOKE_SRC 覆盖);
+#       不存在 (CI/其它机器) = 一行 WARN 后继续。显式越线 = --no-realdata-smoke
+#       (WARN, 同款越线风格)。
 #   REASONIX_BUILD_PREFLIGHT_ONLY=1: 只跑 preflight + fork-integrity + ancestry
-#     门, 门全绿即 exit 0 不进入构建（tl2385; 验门红绿不烧十分钟构建, 也为后续
-#     独立门步骤留接缝, 如 tl2397 冒烟门）。
+#     + 真实数据冒烟四门, 门全绿即 exit 0 不进入构建（tl2385; 验门红绿不烧十分钟
+#     构建, tl2397 冒烟门在该出口前接入——它本身就是门, preflight-only 照跑）。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -46,6 +53,7 @@ VERIFY_BASELINE=""
 ALLOW_DIRTY=0
 ALLOW_STALE_NOTES=0
 SKIP_ANCESTRY=0
+SKIP_REALDATA_SMOKE=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--keep)
@@ -61,6 +69,8 @@ while [ $# -gt 0 ]; do
 			VERIFY_BASELINE="$2"; shift 2 ;;
 		--no-ancestry)
 			SKIP_ANCESTRY=1; shift ;;
+		--no-realdata-smoke)
+			SKIP_REALDATA_SMOKE=1; shift ;;
 		--allow-dirty)
 			ALLOW_DIRTY=1; shift ;;
 		--allow-stale-notes)
@@ -274,12 +284,50 @@ else
 	}
 fi
 
-# ── PREFLIGHT-ONLY 出口（tl2385 件5）───────────────────────────────────────────
-# REASONIX_BUILD_PREFLIGHT_ONLY=1 → 跑完 preflight + fork-integrity + ancestry
-# 三门即退,不进入构建。用途=验门红绿不烧十分钟构建;后续独立门步骤(tl2397 冒烟门)
-# 在此接入。门全绿时 echo+exit 0。
+# ── 真实数据冒烟门（tl2397，包165 出厂启动必崩的机制修复④）────────────────────
+# 事故判例：包165（1.38.3-20261220-1031）出包时门禁全绿, 装机启动必崩——出包链
+# 此前没有任何一步「用真实会话数据跑一遍启动读路径」, 合成夹具覆盖不到真实数据
+# 形态, 第一次真实运行就是用户装机（事后对照: 18 个带 cursor 的真实会话旧代码
+# 18/18 panic）。内部出包线就跑在日常使用机上, 真实会话数据现成可得: 本门在
+# ancestry 门后、构建段前, 用本机真实会话的只读副本（保留 mtime, 源目录零写入,
+# 测试内自带跑前跑后 size+mtime 对账）跑一遍启动读路径冒烟。
+#   - 源目录: REASONIX_REALDATA_SMOKE_SRC 显式传入, 缺省探测 %APPDATA%/reasonix/
+#     projects; 不存在（CI/其它机器）→ 一行 WARN 后继续, 不拦无人能跑的门。
+#   - 测试非零（panic/断言红/对账红）→ FATAL 中止出包。
+#   - 显式越线 = --no-realdata-smoke（WARN, 与 --allow-dirty 同款风格; 须在出包
+#     台账写明理由）。红了的读法见 FAILED 文案。
+if [ "$SKIP_REALDATA_SMOKE" = "1" ]; then
+	echo "WARN[preflight]: --no-realdata-smoke in effect — skipping the real-data smoke gate (tl2397 显式越线; 请在出包台账写明理由)"
+else
+	SMOKE_SRC="${REASONIX_REALDATA_SMOKE_SRC:-}"
+	if [ -z "$SMOKE_SRC" ]; then
+		for cand in "${APPDATA:-}/reasonix/projects" "$HOME/AppData/Roaming/reasonix/projects"; do
+			if [ -d "$cand" ]; then SMOKE_SRC="$cand"; break; fi
+		done
+	fi
+	if [ -z "$SMOKE_SRC" ] || [ ! -d "$SMOKE_SRC" ]; then
+		echo "WARN[realdata-smoke]: 真实数据冒烟跳过：本机无真实会话目录（CI/其它机器属预期; 可用 REASONIX_REALDATA_SMOKE_SRC 显式指定）"
+	else
+		echo "==> Real-data smoke gate (tl2397): src=$SMOKE_SRC"
+		SMOKE_SRC_WIN="$(cygpath -m "$SMOKE_SRC" 2>/dev/null || printf '%s' "$SMOKE_SRC")"
+		if ( cd "$ROOT" && REASONIX_REALDATA_SMOKE_SRC="$SMOKE_SRC_WIN" go test ./internal/agent/ -run=TestStartupReadPathRealDataSmoke -count=1 -timeout 10m -v ); then
+			echo "==> Real-data smoke gate PASSED (tl2397)"
+		else
+			echo "==> Real-data smoke gate FAILED — build aborted (tl2397): 启动读路径在本机真实会话数据上失败, 修复前不得出包。" >&2
+			echo "  读法: 测试输出 [smoke] FAIL 行=断言红（按行修）; panic 栈=崩溃形态（对齐包165 判例）; " >&2
+			echo "       「零写入红线」行且 reasonix-desktop 在跑=活跃会话并发写, 退出桌面重跑确认（读路径红不会因此消失）。" >&2
+			echo "  显式越线 = --no-realdata-smoke（须在出包台账写明理由）。" >&2
+			exit 1
+		fi
+	fi
+fi
+
+# ── PREFLIGHT-ONLY 出口（tl2385 件5；tl2397 冒烟门在其前接入，本出口=四门全绿）──
+# REASONIX_BUILD_PREFLIGHT_ONLY=1 → 跑完 preflight + fork-integrity + ancestry +
+# 真实数据冒烟（tl2397; 无数据目录时 WARN 跳过亦视为过）即退, 不进入构建。用途=
+# 验门红绿不烧十分钟构建。门全绿时 echo+exit 0。
 if [ "${REASONIX_BUILD_PREFLIGHT_ONLY:-0}" = "1" ]; then
-	echo "==> PREFLIGHT-ONLY (REASONIX_BUILD_PREFLIGHT_ONLY=1): preflight+integrity+ancestry gates passed, build skipped (tl2385)"
+	echo "==> PREFLIGHT-ONLY (REASONIX_BUILD_PREFLIGHT_ONLY=1): preflight+integrity+ancestry+realdata-smoke gates passed, build skipped (tl2385+tl2397)"
 	exit 0
 fi
 
