@@ -117,6 +117,10 @@ var pendingStateManifest = []pendingStateEntry{
 	{"internal\\historycatalog\\catalog.go", "Catalog.queue", dispShutdownFlush, "FlushSharedCatalog+CloseSharedCatalog 在 shutdown 链"},
 	{"internal\\historycatalog\\catalog.go", "Catalog.flushCh", dispShutdownFlush, "同上 flush 通道"},
 	{"internal\\historycatalog\\catalog.go", "Catalog.dirtyRoots", dispShutdownFlush, "同上脏标记，Close flush 收敛；派生可重建"},
+	// tl2397 收货抓出的 tl2386 漏登记：wipe 空窗抬 Pending 的内存旗（atomic.Bool，
+	// 不落盘）。持久语义由 history_roots 行承载——重启后 refreshStatus 按未 ready
+	// 的 root 重算 Pending，本旗显式丢弃即可。
+	{"internal\\historycatalog\\catalog.go", "Catalog.wipePending", dispExplicitDrop, "tl2386 wipe 空窗标记；重启由 history_roots 行重判（未 ready 根重抬 Pending）"},
 	{"internal\\recovery\\gate.go", "Gate.persistPending", dispShutdownFlush, "异步快照在途计数；persist 链 + persistCond 管理收敛"},
 	{"internal\\session\\persistence_binding.go", "PersistenceBinding.queue", dispShutdownFlush, "事件日志写入缓冲；Close 实测 flush（needsFlush 后接 Flush）"},
 	{"internal\\session\\persistence_binding.go", "PersistenceBinding.draining", dispShutdownFlush, "drain 在途标志；Close flush 链管理"},
