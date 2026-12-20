@@ -1,3 +1,5 @@
+//go:build windows
+
 package main
 
 // tl1404: 归档路径的终局保证。正常归档 → 强制归档(撕 lease+save 锁)之后,

@@ -1,3 +1,5 @@
+//go:build windows
+
 package main
 
 // tl1429 拒绝日志 identity 钉(18:39 口径:日志必须给 identity,禁止恒 pid=0)。

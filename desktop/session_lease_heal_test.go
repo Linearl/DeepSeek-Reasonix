@@ -1,3 +1,5 @@
+//go:build windows
+
 package main
 
 // tl1383: the removal-guard heal. The 2026-11-04 08:23/09:08 archive refusals

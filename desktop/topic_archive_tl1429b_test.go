@@ -1,3 +1,5 @@
+//go:build windows
+
 package main
 
 // tl1429b 回归钉:包 78 装机现场四缺陷的修复面。

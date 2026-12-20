@@ -1,3 +1,5 @@
+//go:build windows
+
 package main
 
 // tl1429c 回归钉:归档同流程自撞(2026-11-06 17:46 装机现场,包 80 v1.38.3)。
