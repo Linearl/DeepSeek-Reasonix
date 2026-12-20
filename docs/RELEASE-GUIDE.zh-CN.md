@@ -92,8 +92,10 @@
    上一包 notes 入库提交 `git log -1 --format=%H -- release-notes/FORK-<上一版>.md`，
    或传 `--verify-baseline auto` 自动推导（排除本包 notes 后最新的日期形包 notes 入库提交；
    推导不到=FATAL）；显式越线=`--no-ancestry`（WARN 后继续，台账写明理由）。
-   `REASONIX_BUILD_PREFLIGHT_ONLY=1` 只跑 preflight+integrity+ancestry 三门不进入构建
-   （验门红绿不烧十分钟构建；tl2397 冒烟门等后续独立门步骤在此接缝接入）。
+2b. **真实数据冒烟门（tl2397）**：ancestry 后、构建段前，用本机真实会话的只读副本跑一遍
+   启动读路径冒烟，非零即 FATAL——何时跑/怎么越线/红了怎么读见**第六节**。
+   `REASONIX_BUILD_PREFLIGHT_ONLY=1` 只跑 preflight+integrity+ancestry+真实数据冒烟四门
+   不进入构建（验门红绿不烧十分钟构建；tl2397 冒烟门在该出口前接入——它本身就是门）。
 3. **[1.55/3] 桥签名新鲜度（tl2198 A3）**：检出漂移/缺失 → 自动 `wails generate module`
    （wails CLI 解析序=REASONIX_WAILS_BIN→PATH→GOPATH 全路径）→ 重检；regen 后仍红=
    真契约失配（models.ts 注册表并账人工，pkg148-r7 判例）。
@@ -134,3 +136,37 @@
 
 判例=包165：首发 1031 装机启动必崩（tl2171）→ 热修重出 1140；changelog 曾写成两个版本条目，
 站点日计数按版本标题数计渲染成「2026-12-20（2 个包）」，已并回单条目（12dff1052d）。
+
+## 六、真实数据冒烟门（tl2397，20261220）
+
+**何时跑**：`build-local-installer.sh` 每轮自动跑（ancestry 门后、构建段前），无需手工触发。
+门=把本机真实会话（缺省自动探测 `%APPDATA%\reasonix\projects`；`REASONIX_REALDATA_SMOKE_SRC`
+可显式指定）的**只读副本**（保留 mtime；源目录零写入，测试内自带跑前跑后 size+mtime 对账）
+喂给启动读路径：nil-hasher 三入口（崩溃栈同款）+ 带 hasher 对照加载逐字节比对 + schema-1
+导出。手工跑法：
+
+```bash
+REASONIX_REALDATA_SMOKE_SRC="$(cygpath -m "$APPDATA/reasonix/projects")" \
+  go test ./internal/agent/ -run=TestStartupReadPathRealDataSmoke -count=1 -timeout 10m -v
+```
+
+**怎么越线**：`--no-realdata-smoke`（WARN 后继续，与 `--allow-dirty` 同款越线风格；须在
+出包台账写明理由）。源目录不存在（CI/其它机器）自动 WARN 跳过、不拦无人能跑的门。
+`REASONIX_BUILD_PREFLIGHT_ONLY=1` 模式下本门照跑（它本身就是门）。
+
+**红了怎么读**（FATAL 文案同款口径）：
+- `[smoke] FAIL` 行=断言红，按行处置：
+  - `两路读路径结果逐字节不一致`/`times ... 不相等`：nil-hasher 路 vs hasher 路结果差异。
+    比对已折叠**记录级时间戳**（tl1642 记录级 wall-clock 只在事件重放路径存在、cursor
+    resume 的 checkpoint 基态无时间可回填——已知合法不对称，见测试文件头注）；折叠之外
+    的差异按行修，出门前必须全过。
+  - `零写入红线`：源文件 size/mtime 在跑前后被改。若 reasonix-desktop 正在运行，活跃会话
+    的并发写入会触发——**退出桌面后重跑**确证测试自身零写入（读路径红不会因此消失）。
+- panic 栈=崩溃形态（包165 判例：nil hasher 读路径直访字段）——修复前不得出包。
+- `skip（他进程独占/不可读）`行=桌面独占打开的 lock 类族员被跳过（不参与读路径与对账，
+  非红项）。
+
+判例：包165（1.38.3-20261220-1031）出包时门禁全绿、装机启动必崩——出包链此前没有任何
+一步「用真实数据跑一遍启动读路径」，合成夹具覆盖不到真实数据形态，第一次真实运行就是
+用户装机。本门接入后，同事故形态在出包前即被拦下（1031 出包点代码上红证复现 panic、
+当前主线全过，读数见 tl2397 提交说明）。

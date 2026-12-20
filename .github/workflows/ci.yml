@@ -992,6 +992,8 @@ jobs:
           bash scripts/release-workflows.test.sh
           # tl2385：ancestry 门默认启用（fail-closed）成出包硬门后，其行为级冒烟随本行进 CI
           # （fixture 仓跑真实脚本四场景；自测红=门本身坏了，先修门——tl1819 同款先例）。
+          # tl2397：真实数据冒烟门（存在性/越线）场景 5~8 同行进 CI（桩 go 承载门红绿，
+          # fixture 仓无 go.mod 不真跑 go test；接缝错位=门挪到 PREFLIGHT-ONLY 出口后即红）。
           bash scripts/build-local-installer.test.sh
           node scripts/check-single-release-public-contract.mjs
 
