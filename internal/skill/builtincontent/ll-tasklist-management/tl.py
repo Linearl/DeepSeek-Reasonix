@@ -872,10 +872,12 @@ def clean_title(t):
 
 
 def cmd_export(a) -> int:
-    """DB -> xlsx（工作区）+ html（显示面板）。"""
-    from openpyxl import Workbook
-    from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
-    from openpyxl.utils import get_column_letter
+    """DB -> xlsx（工作区）+ html（显示面板）。--no-xlsx 只出 html（tl2363：
+    看板自动刷新通道——大库实测 xlsx 逐格样式占全量导出 98% 时耗，只出 html
+    0.07s vs 全量 5.6~7.2s；两个 no 旗标同给=不产出任何文件，直接拒绝）。"""
+    if getattr(a, "no_xlsx", False) and a.no_html:
+        print("错误：--no-xlsx 与 --no-html 同给将不产出任何文件", file=sys.stderr)
+        return 2
 
     c = conn()
     rows = [dict(r) for r in c.execute("SELECT * FROM tasks ORDER BY num")]
@@ -883,6 +885,20 @@ def cmd_export(a) -> int:
     todo = [r for r in rows if r["status"] in ("pending", "in_progress", "partial", "watching", "blocked")]
     done = [r for r in rows if r["status"] in ("done", "verified")]
     canc = [r for r in rows if r["status"] == "cancelled"]
+
+    if not getattr(a, "no_xlsx", False):
+        _export_xlsx(a, rows, todo, done, canc)
+    if a.html:
+        _write_html(rows, todo, out_html=None)
+    return 0
+
+
+def _export_xlsx(a, rows, todo, done, canc):
+    """xlsx 工作区渲染（tl2363 从 cmd_export 拆出：--no-xlsx 通道跳过整段
+    openpyxl 逐格样式构建，行为与原内联段逐字一致）。"""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
+    from openpyxl.utils import get_column_letter
 
     HDR = PatternFill("solid", fgColor="1F4E78")
     HF = Font(bold=True, color="FFFFFF", size=11)
@@ -963,10 +979,6 @@ def cmd_export(a) -> int:
     wb.save(out_x)
     print("[xlsx] %s  (%d 行：总 %d / 待办 %d / 已完成 %d / 已取消 %d)"
           % (out_x, len(rows), len(rows), len(todo), len(done), len(canc)))
-
-    if a.html:
-        _write_html(rows, todo, out_html=None)
-    return 0
 
 
 def _write_html(rows, todo, out_html=None):
@@ -1086,9 +1098,66 @@ q.oninput=f;st.onchange=f;pr.onchange=f;dm.onchange=f;df.onchange=f;d1.onchange=
     doc = (doc.replace("__CARDS__", cards).replace("__STS__", sts)
               .replace("__DOMS__", opts).replace("__TRS__", "".join(trs))
               .replace("__DIST__", dist))
-    with open(out, "w", encoding="utf-8") as f:
-        f.write(doc)
+    # tl2363：原子落盘（同目录临时文件 + os.replace）——浏览器（或面板「浏览器
+    # 打开」）不再可能读到半截文件；写者中途崩掉也只留一个可清理的 .tmp 残件，
+    # 不会把旧看板截成坏文件。
+    tmp = "%s.%d.tmp" % (out, os.getpid())
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(doc)
+        os.replace(tmp, out)
+    except Exception:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
     print("[html] %s  (%d 行，只读显示面板)" % (out, len(rows)))
+
+
+# ---------------- 写后自动刷新看板（tl2363）----------------
+
+# 会改任务数据的子命令（判据：写路径 conn(write=True) 且实际 INSERT/UPDATE/
+# DELETE 了 tasks 行）。只取号不改数据的 next（仅动预占台账）与只做 git 提交/
+# 滚动备份的 commit 不在名单；sync / clean-titles 的 --dry-run 与 import-md
+# 不带 --apply 时零写入，由下方分流排除。
+AUTO_BOARD_CMDS = {"add", "set", "edit", "del", "sync", "clean-titles", "restore", "import-md"}
+
+
+def _auto_board_refresh(a, rc):
+    """tl2363：写操作成功后自动刷新看板 html（仅 html，不碰 xlsx）。
+
+    纯优化层（失败模式总纲第九族）：任何异常都不得让写操作失败——整体
+    try/except，捕获后向 stderr 打一行明确警告即回，退出码不受影响。
+    可用环境变量 TL_NO_AUTO_BOARD=1 关闭（批量脚本逐件写库时免逐笔重绘）。"""
+    try:
+        if os.environ.get("TL_NO_AUTO_BOARD") == "1":
+            return
+        if rc != 0 or getattr(a, "cmd", None) not in AUTO_BOARD_CMDS:
+            return
+        if getattr(a, "dry_run", False):  # sync / clean-titles 只看不写
+            return
+        if a.cmd == "import-md" and not getattr(a, "apply", False):
+            return
+        board_dir = os.path.dirname(HTML_PATH) or "."
+        db_dir = os.path.dirname(DB_PATH) or "."
+        if os.path.normcase(os.path.normpath(board_dir)) != os.path.normcase(os.path.normpath(db_dir)):
+            # --db 单独换库：HTML_PATH 仍锚默认 TLDIR（tl.py 既有锚点），那块板
+            # 不是本库的看板——重绘只会把别家的板刷成本库数据。跳过并明说。
+            print("[board] 跳过自动刷新看板（html 锚定 %s，本库在 %s——对该库请显式 `tl export --no-xlsx`）"
+                  % (board_dir, db_dir), file=sys.stderr)
+            return
+        if not os.path.exists(DB_PATH):
+            return
+        c = conn()
+        try:
+            rows = [dict(r) for r in c.execute("SELECT * FROM tasks ORDER BY num")]
+        finally:
+            close(c)
+        todo = [r for r in rows if r["status"] in ("pending", "in_progress", "partial", "watching", "blocked")]
+        _write_html(rows, todo, out_html=None)
+    except Exception as e:
+        print("[board] 自动刷新看板失败（写操作已成功，不受影响）：%s" % e, file=sys.stderr)
 
 
 # 显示面板静态页（由 tl serve 提供；数据每次从 /api/tasks 拉取，不再内嵌快照）
@@ -1851,6 +1920,8 @@ def build():
     s.add_argument("--out", help="xlsx 输出路径")
     s.add_argument("--html", action="store_true", help="同时输出 html")
     s.add_argument("--no-html", action="store_true", help="只出 xlsx")
+    s.add_argument("--no-xlsx", action="store_true", help="只出看板 html（tl2363：面板自动刷新通道；"
+                   "大库跳过 xlsx 逐格样式，秒级→亚秒级）")
     s.set_defaults(fn=cmd_export)
 
     s = sub.add_parser("sync", help="xlsx（工作区）-> DB（回写）")
@@ -1915,7 +1986,9 @@ def main() -> int:
     PAGE_HTML = PAGE_HTML.replace("__CN__", json.dumps(CN, ensure_ascii=False))
     if getattr(a, "port", None) is None:
         a.port = DEFAULT_PORT
-    return a.fn(a)
+    rc = a.fn(a)
+    _auto_board_refresh(a, rc)  # tl2363：写后自动刷新看板（纯优化层，失败不影响 rc）
+    return rc
 
 
 if __name__ == "__main__":

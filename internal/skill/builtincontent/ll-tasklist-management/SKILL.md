@@ -33,6 +33,7 @@ description: tasklist（tl）操作速查——agent 无内置 tasklist 工具�
 | `edit <num> --renum <new>` | 改号（tl2190⑧：撞已有号/预占号拒绝+changelog 留痕——误分配号用它收敛，不必删库重建） |
 | `del <num>`（别名 `rm`） | 删任务（tl2190⑥）：默认软删（status→cancelled 行保留留痕）；`--hard` 物理删+changelog 留唯一痕（回收语义） |
 | `log` | changelog 最近 40 条 |
+| `export --no-xlsx` | 只出看板 html（tl2363：跳过 xlsx 逐格样式，大库秒级→亚秒级；任务面板「浏览器打开」自动刷新即走此通道） |
 | `commit -m "…"` | 提交（1746 Q2 数据迁 .reasonix 后**降级为滚动备份**，追溯用 `tl log`；旧行为=提交 workspace 仓） |
 | `doctor` | 自检 |
 
@@ -67,7 +68,7 @@ tl 状态可能失真（回板 DONE≠主线已含）。三查：
 - **`tl list` 恒显 `显示/总数 条`**（20261206 工具改进：截断时带「已截断——加 --limit N 看全量」提示）——默认 limit=40 仍会截断，但总数可见不再误判；普查要全量行仍加 `--limit 200`。
 - status 参数必须英文（`done/verified/…`），中文显示名只在输出层。
 - 长正文/含反引号：**必须 `--body-file`**（shell 会吞反引号）。
-- 改完提示 `tl export 刷新视图` 属正常（xlsx 视图需手动刷新）。
+- 改完提示 `tl export 刷新视图` 属正常（xlsx 视图需手动刷新）。**看板 html 已自动刷新**（tl2363：add/set/edit/del/sync/clean-titles/restore 写操作成功后自动重绘看板，仅 html 不碰 xlsx；批量脚本用 `TL_NO_AUTO_BOARD=1` 关闭；`--db` 换库且看板不在本库目录时自动跳过不误刷）。
 - 立项正文必含 **Non-goals 段**（DP-0019）。
 - 两通道查重（DP-0020）：先 `search` 查 tl 是否已有同款，再决定补证据还是新立。
 
