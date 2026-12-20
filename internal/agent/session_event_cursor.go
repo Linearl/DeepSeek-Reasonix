@@ -339,7 +339,9 @@ func sessionEventCursorResume(
 		fed := true
 		for _, m := range ckptMsgs {
 			hasher.add(m)
-			if hasher.err != nil {
+			// hasher 可为 nil（只读调用方传 nil）：只走 nil 安全方法、禁直访字段
+			// ——直访 hasher.err 即包165 装机启动必崩的栈顶（tl2171 R1）。
+			if hasher.failed() {
 				fed = false
 				break
 			}

@@ -657,6 +657,13 @@ func (s *sessionTranscriptHasher) sum() (digest [sha256.Size]byte, ok bool) {
 	return digest, true
 }
 
+// failed reports whether a message failed to encode. nil-safe like every other
+// method: read-only callers pass a nil hasher, so err must never be read
+// directly off the struct — that nil deref crashed startup in pkg 1.38.3-20261220-1031.
+func (s *sessionTranscriptHasher) failed() bool {
+	return s != nil && s.err != nil
+}
+
 func messagesHavePrefix(full, prefix []provider.Message) bool {
 	if len(prefix) > len(full) {
 		return false
