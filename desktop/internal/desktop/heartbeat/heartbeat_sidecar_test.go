@@ -142,6 +142,11 @@ func TestHeartbeatRunHistorySidecarSurvivesCrashBeforeConfigCommit(t *testing.T)
 	func() {
 		defer func() {
 			if recovered := recover(); recovered != nil {
+				// tl2383: fileutil.Crash wraps the injected panic as
+				// CrashInjection (simulated crash identity) — unwrap first.
+				if ci, ok := recovered.(fileutil.CrashInjection); ok {
+					recovered = ci.Inner
+				}
 				if recovered != crashMarker {
 					panic(recovered)
 				}

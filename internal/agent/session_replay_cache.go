@@ -89,6 +89,9 @@ var (
 	// 不动 tl2169 统计签名；`cache: load` 行上以 reason=hit detail=cursor_disk
 	// 区分（tl2200 封闭枚举不扩——该类描述的是内存缓存决策树）。
 	sessionReplayCursorHits atomic.Uint64
+	// tl2383 缓存边界 fail-open 计数：读包装层/前缀缓存读门内任何 panic 在
+	// 此 +1 并降级为 miss/一次全量重放（panic 绝不上抛）。
+	sessionReplayCachePanics atomic.Uint64
 	// tl2200 失效镜像清理标记：InvalidateSessionGraph 清掉的键记一笔，下一次
 	// load 据此把 miss 归因为 invalidated（否则与 first_load 无法区分——缓存键
 	// 被清后条目同样不存在）。只喂日志行，不参与任何命中/失效判定（零行为
@@ -256,6 +259,13 @@ func SessionReplayCursorHits() uint64 {
 	return sessionReplayCursorHits.Load()
 }
 
+// SessionReplayCachePanics reports the tl2383 fail-open counter: panics caught
+// at the cache read boundary and degraded to the full-replay miss path (grep
+// the ERROR "cache: read panic" lines for path and stack).
+func SessionReplayCachePanics() uint64 {
+	return sessionReplayCachePanics.Load()
+}
+
 // invalidateSessionReplayCache drops one session's replay cache entry (session
 // path or log path, same normalization as the graph cache). Dropping is always
 // correct: the next read replays fully and re-seeds.
@@ -350,7 +360,7 @@ func copyTranscript(msgs []provider.Message, times []time.Time) ([]provider.Mess
 // emitted per load after the work completes (see logSessionReplayCacheLoad).
 func replaySessionEventLogForRead(ctx context.Context, logPath string, limits sessionReplayLimits, hasher *sessionTranscriptHasher) (sessionEventReplay, error) {
 	obs := sessionReplayCacheLoadObs{start: time.Now()}
-	res, err := replaySessionEventLogForReadObserved(ctx, logPath, limits, hasher, &obs)
+	res, err := replaySessionEventLogReadGuarded(ctx, logPath, limits, hasher, &obs) // tl2383 fail-open
 	logSessionReplayCacheLoad(obs, len(res.msgs), err)
 	return res, err
 }

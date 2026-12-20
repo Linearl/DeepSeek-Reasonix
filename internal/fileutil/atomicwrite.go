@@ -34,11 +34,29 @@ var (
 // leaves it nil.
 var CrashPoint func(op, path string)
 
-// Crash invokes the optional crash-consistency fault-injection hook.
+// CrashInjection wraps a panic raised inside a CrashPoint callback: it is a
+// simulated process crash (durability fault injection), NOT a library defect.
+// Fail-open recovery boundaries must re-panic Inner unwrapped, so the injected
+// crash keeps its identity and reaches the test's own recover.
+type CrashInjection struct {
+	Op    string
+	Path  string
+	Inner any
+}
+
+// Crash invokes the optional crash-consistency fault-injection hook (tl2383:
+// a panicking callback is wrapped as CrashInjection so fail-open boundaries
+// can tell a simulated crash from a real defect).
 func Crash(op, path string) {
-	if CrashPoint != nil {
-		CrashPoint(op, path)
+	if CrashPoint == nil {
+		return
 	}
+	defer func() {
+		if r := recover(); r != nil {
+			panic(CrashInjection{Op: op, Path: path, Inner: r})
+		}
+	}()
+	CrashPoint(op, path)
 }
 
 // AtomicWriteFile writes via temp + fsync + ReplaceFile. On rename-capable
