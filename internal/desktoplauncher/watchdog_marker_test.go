@@ -43,9 +43,11 @@ func TestSuperviseMarkerVouches(t *testing.T) {
 	if supervisePlannedExitVouches(9999) {
 		t.Fatal("a different PID must never vouch")
 	}
-	// Stale registration (beyond the registry TTL): no vouch.
-	register(t, 4242, 15*time.Minute, "update_publish")
-	if supervisePlannedExitVouches(4242) {
+	// Stale registration: no vouch. A dedicated PID isolates the scenario —
+	// the pre-tl2389 fixture reused 4242, so the append-shaped registry
+	// answered with the still-fresh entry from step one instead.
+	register(t, 4343, 15*time.Minute, "update_publish")
+	if supervisePlannedExitVouches(4343) {
 		t.Fatal("a stale registration must not vouch")
 	}
 	// Missing registry (plain crash): no vouch.

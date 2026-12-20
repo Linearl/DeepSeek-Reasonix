@@ -5571,7 +5571,7 @@
     "internal/control/tl1795_autopilot_posture_test.go": {
       "essay": 8
     },
-    "internal/control/tl1804_autopilot_arm_test.go": {
+    "internal/control/tl1804_autopilot_entry_test.go": {
       "essay": 10
     },
     "internal/control/tool_transcript_checkpoint.go": {
