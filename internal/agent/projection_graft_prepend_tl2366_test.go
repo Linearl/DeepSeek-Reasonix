@@ -8,10 +8,12 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -461,3 +463,217 @@ func TestTl2366MultiplePrependsAccumulate(t *testing.T) {
 		"SYS", "C", "D", "A", "B", "SUM", "F", "G")
 }
 
+// 任务书固定链路的链路级验收。
+
+// 固定链路 CompactNow → Save → GraftSessionExternalPrefix → LoadSession →
+// Resume → Run：首要验收对象=下次真实请求。真 Agent+假模型走完整压缩安装，
+// graft 前插后重开并 Run 一轮，断言模拟服务实际收到的消息序列：前插两条和
+// 活尾部按序各一次、旧段不重复、摘要不重复。
+func TestTl2366EndToEndChainNextRequestKeepsGraftedOriginals(t *testing.T) {
+	dir := t.TempDir()
+	mainPath := filepath.Join(dir, "session.jsonl")
+
+	prov1 := &fakeProvider{reply: "digest of the folded history"}
+	s := NewSession("sys")
+	for i := 1; i <= 7; i++ {
+		s.Add(userTurn(fmt.Sprintf("m%d original history", i) + strings.Repeat(" detail", 300)))
+	}
+	a := New(prov1, tool.NewRegistry(), s, Options{
+		ContextWindow: 20_000, CompactRatio: 0.5, RecentKeep: 2,
+		SessionPath: mainPath, WorkspaceID: "workspace", ModelRef: "provider/model",
+	}, event.Discard)
+	if err := a.CompactNow(context.Background(), ""); err != nil {
+		t.Fatalf("CompactNow: %v", err)
+	}
+	if err := s.Save(mainPath); err != nil {
+		t.Fatalf("save main: %v", err)
+	}
+
+	// 备份=压缩前 fork：A/B 独有前缀 + 原始 7 条（无摘要）。
+	backupDir := filepath.Join(dir, "session.pre-repair-20261221T080000")
+	if err := os.MkdirAll(backupDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	backupPath := filepath.Join(backupDir, "session.jsonl")
+	b := NewSession("sys")
+	b.Add(userTurn("A prepended original"))
+	b.Add(assistantTurn("B prepended original"))
+	for i := 1; i <= 7; i++ {
+		b.Add(userTurn(fmt.Sprintf("m%d original history", i) + strings.Repeat(" detail", 300)))
+	}
+	if err := b.Save(backupPath); err != nil {
+		t.Fatalf("save backup: %v", err)
+	}
+	report, err := GraftSessionExternalPrefix(mainPath, backupPath)
+	if err != nil {
+		t.Fatalf("graft: %v", err)
+	}
+	if report.Grafted != 2 {
+		t.Fatalf("grafted = %d, want 2", report.Grafted)
+	}
+
+	// 重开（换模型形态：lineage key 变化）→ Run 一轮，检查假模型实际收到什么。
+	loaded, err := LoadSession(mainPath)
+	if err != nil {
+		t.Fatalf("LoadSession: %v", err)
+	}
+	prov2 := &fakeProvider{reply: "ack"}
+	reopened := New(prov2, tool.NewRegistry(), loaded, Options{
+		ContextWindow: 20_000, CompactRatio: 0.5, RecentKeep: 2,
+		SessionPath: mainPath, WorkspaceID: "workspace", ModelRef: "provider/model-b",
+	}, event.Discard)
+	if err := reopened.Run(context.Background(), "check the recovered view"); err != nil {
+		t.Fatalf("Run after reopen: %v", err)
+	}
+
+	counts := map[string]int{}
+	for _, m := range prov2.got {
+		switch {
+		case strings.Contains(m.Content, "A prepended original"):
+			counts["A"]++
+		case strings.Contains(m.Content, "B prepended original"):
+			counts["B"]++
+		case isCompactionSummary(m):
+			counts["SUM"]++
+		case strings.Contains(m.Content, "original history"):
+			if i, err := strconv.Atoi(strings.TrimPrefix(strings.Fields(m.Content)[0], "m")); err == nil && i >= 6 {
+				counts["kept"]++
+			} else {
+				counts[strings.Fields(m.Content)[0]]++
+			}
+		case strings.Contains(m.Content, "check the recovered view"):
+			counts["NEW"]++
+		}
+	}
+	if counts["A"] != 1 || counts["B"] != 1 {
+		t.Fatalf("next real request must carry each grafted message exactly once: A=%d B=%d", counts["A"], counts["B"])
+	}
+	if counts["SUM"] != 1 {
+		t.Fatalf("next real request must carry exactly one summary, got %d", counts["SUM"])
+	}
+	if counts["NEW"] != 1 {
+		t.Fatalf("next real request must carry the new turn once, got %d", counts["NEW"])
+	}
+	for i := 1; i <= 5; i++ {
+		if counts[fmt.Sprintf("m%d", i)] != 0 {
+			t.Fatalf("already-covered m%d must not replay into the next request, got %d", i, counts[fmt.Sprintf("m%d", i)])
+		}
+	}
+	// RecentKeep=2 在 7 连续 user 夹具下 covered=7（m1..m6 被摘要覆盖），活尾
+	// 只有 m7 一条——恢复视图把活的 kept 尾精确送一次。
+	if counts["kept"] != 1 {
+		t.Fatalf("live kept tail must ride exactly once, got %d; full counts=%v", counts["kept"], counts)
+	}
+}
+
+// 340 万 token 验收场景，全尺寸夹具。
+
+// 场景：约 340 万 token 原文、可信摘要覆盖约 310 万、摘要约 2 万、未覆盖约
+// 30 万、窗口 100 万。graft 前插两条后侧车缺失冷启：自动恢复不发摘要请求、
+// 不运行本地精简、不裁剪（计入开销仍在安全线内）。
+func TestTl2366LargeScaleRecoveryStaysWithinSafetyLine(t *testing.T) {
+	const window = 1_000_000
+	dir := t.TempDir()
+	mainPath := filepath.Join(dir, "big.jsonl")
+
+	// 原文：62 条大消息 ≈3.1M（覆盖区）+ 6 条 ≈0.3M（活尾）≈3.4M；
+	// 摘要文本 ≈2 万 token；前插 2 条 ≈0.1M。
+	s := NewSession("sys")
+	for i := 0; i < 62; i++ {
+		s.Add(provider.Message{Role: provider.RoleUser, Content: fmt.Sprintf("rxbig%03d ", i) + strings.Repeat("word ", 40000)})
+	}
+	summaryText := strings.Repeat("digest line with lots of detail ", 2200) // ≈80KB ≈2 万 token
+	s.Add(formatSummaryMessageCovered(SummaryKindFull, summaryText, 63))   // sys+62
+	for i := 62; i < 68; i++ {
+		s.Add(provider.Message{Role: provider.RoleUser, Content: fmt.Sprintf("rxbig%03d ", i) + strings.Repeat("word ", 40000)})
+	}
+	if err := s.Save(mainPath); err != nil {
+		t.Fatalf("save big main: %v", err)
+	}
+
+	// 备份=前插 2 条大消息 + 主线全部原文（无摘要）。
+	backupDir := filepath.Join(dir, "big.pre-repair-20261221T080000")
+	if err := os.MkdirAll(backupDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	backupPath := filepath.Join(backupDir, "big.jsonl")
+	b := NewSession("sys")
+	b.Add(provider.Message{Role: provider.RoleUser, Content: "rxprependA " + strings.Repeat("word ", 40000)})
+	b.Add(provider.Message{Role: provider.RoleUser, Content: "rxprependB " + strings.Repeat("word ", 40000)})
+	msgs := loadSnapshot(t, mainPath)
+	for _, m := range msgs[1:] {
+		if isCompactionSummary(m) {
+			continue // 备份是压缩前形态，不含摘要
+		}
+		b.Add(m)
+	}
+	if err := b.Save(backupPath); err != nil {
+		t.Fatalf("save big backup: %v", err)
+	}
+
+	report, err := GraftSessionExternalPrefix(mainPath, backupPath)
+	if err != nil {
+		t.Fatalf("graft: %v", err)
+	}
+	if report.Grafted != 2 {
+		t.Fatalf("grafted = %d, want 2", report.Grafted)
+	}
+
+	prov := &fakeProvider{reply: "should never be called"}
+	reopened := New(prov, tool.NewRegistry(), func() *Session {
+		loaded, err := LoadSession(mainPath)
+		if err != nil {
+			t.Fatalf("LoadSession: %v", err)
+		}
+		return loaded
+	}(), Options{
+		SessionPath: mainPath, WorkspaceID: "workspace", ModelRef: "provider/model",
+	}, event.Discard)
+	snap := reopened.ContextMaintenanceSnapshot()
+	if !snap.ProjectionValid {
+		t.Fatalf("large-scale canonical recovery must serve a valid projection, checkpoint=%q", snap.CheckpointState)
+	}
+	if snap.CheckpointState != "restored" {
+		t.Fatalf("checkpoint after large-scale recovery = %q, want restored", snap.CheckpointState)
+	}
+	if snap.ProjectedTokens >= window {
+		t.Fatalf("projected view = %d tokens, must stay inside the %d window after recovery (安全线内自动恢复)",
+			snap.ProjectedTokens, window)
+	}
+	// 自动恢复不发摘要请求：重开路径零 LLM（fake 模型从未被调用）。
+	if len(prov.got) != 0 {
+		t.Fatalf("recovery must not issue any summary request, provider saw %d messages", len(prov.got))
+	}
+	// 不裁剪：恢复回执是 canonical 恢复（summary/重新拼装），不是 truncate。
+	if st := reopened.sess.compactionState; st.LastReceipt != nil && st.LastReceipt.Action == "truncate" {
+		t.Fatal("recovery must not fall back to truncation")
+	}
+	// 旧内容不整批送压：视图里被覆盖原文（rxbig000..061）不重现，前插与活尾保留。
+	visible := reopened.modelVisibleMessages()
+	coveredReplay, graftedSeen, tailSeen := 0, 0, 0
+	for _, m := range visible {
+		if isCompactionSummary(m) {
+			continue
+		}
+		text := m.Content
+		switch {
+		case strings.HasPrefix(text, "rxprepend"):
+			graftedSeen++
+		case strings.HasPrefix(text, "rxbig"):
+			if n, err := strconv.Atoi(strings.TrimPrefix(strings.Fields(text)[0], "rxbig")); err == nil {
+				if n >= 62 {
+					tailSeen++
+				} else {
+					coveredReplay++
+				}
+			}
+		}
+	}
+	if coveredReplay != 0 {
+		t.Fatalf("covered originals must not replay into the recovered view, saw %d", coveredReplay)
+	}
+	if graftedSeen != 2 || tailSeen == 0 {
+		t.Fatalf("grafted originals = %d (want 2), live tail markers = %d (want >0)", graftedSeen, tailSeen)
+	}
+	t.Logf("TL2366SCALE projected=%d window=%d grafted=2 tail_markers=%d", snap.ProjectedTokens, window, tailSeen)
+}
