@@ -296,7 +296,7 @@ func (e *HeartbeatEngine) Tick() {
 	tasks = append([]HeartbeatTask(nil), e.Tasks...)
 	e.Mu.Unlock()
 
-	now := time.Now()
+	now := timeNow()
 	for _, t := range tasks {
 		if !t.Enabled {
 			continue
@@ -555,7 +555,7 @@ func (e *HeartbeatEngine) ResolveHeartbeatTopic(t HeartbeatTask, scope, workspac
 			createdID, err := e.host.CreateTopic(scope, workspaceRoot, title)
 			if err != nil {
 				log.Printf("[heartbeat] CreateTopic(%q): %v", t.Title, err)
-				t.LastRunAt = time.Now().UnixMilli()
+				t.LastRunAt = timeNow().UnixMilli()
 				return t, "", false, false
 			}
 			topicID = createdID
@@ -574,7 +574,7 @@ func (e *HeartbeatEngine) ResolveHeartbeatTopic(t HeartbeatTask, scope, workspac
 			createdID, err := e.host.CreateTopic(scope, workspaceRoot, title)
 			if err != nil {
 				log.Printf("[heartbeat] CreateTopic(%q): %v", t.Title, err)
-				t.LastRunAt = time.Now().UnixMilli()
+				t.LastRunAt = timeNow().UnixMilli()
 				return t, "", false, false
 			}
 			topicID = createdID
@@ -596,7 +596,7 @@ func (e *HeartbeatEngine) ResolveHeartbeatTopic(t HeartbeatTask, scope, workspac
 			createdID, err := e.host.CreateTopic(scope, workspaceRoot, title)
 			if err != nil {
 				log.Printf("[heartbeat] CreateTopic(%q): %v", t.Title, err)
-				t.LastRunAt = time.Now().UnixMilli()
+				t.LastRunAt = timeNow().UnixMilli()
 				return t, "", false, false
 			}
 			topicID = createdID
@@ -1135,7 +1135,7 @@ func (e *HeartbeatEngine) ExecuteTaskOwned(t HeartbeatTask) HeartbeatTask {
 	}
 	if err != nil {
 		log.Printf("[heartbeat] OpenTab(%q): %s", t.Title, secrets.RedactError(err))
-		t.LastRunAt = time.Now().UnixMilli()
+		t.LastRunAt = timeNow().UnixMilli()
 		return e.SpendRunBudget(t) // clock spent a slot → charge with it (task 327)
 	}
 
@@ -1330,7 +1330,7 @@ func (e *HeartbeatEngine) ExecuteTaskOwned(t HeartbeatTask) HeartbeatTask {
 		e.Mu.Unlock()
 	}
 
-	t.LastRunAt = time.Now().UnixMilli()
+	t.LastRunAt = timeNow().UnixMilli()
 	if t.CreatedAt == 0 {
 		t.CreatedAt = t.LastRunAt
 	}

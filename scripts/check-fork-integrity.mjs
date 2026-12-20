@@ -1004,6 +1004,12 @@ export const CHECKS = [
   { feature: "任务327 maxRuns 引擎（触发即计数+跑满自禁用）", file: "desktop/internal/desktop/heartbeat/engine.go", patterns: ["func (e *HeartbeatEngine) SpendRunBudget", "func BudgetExhausted", "MaxRuns int", "RunsUsed int"] },
   { feature: "任务327 maxRuns 持久化合并与重开重置", file: "desktop/internal/desktop/heartbeat/heartbeat_store.go", patterns: ["update.RunsUsed >= tasks[i].MaxRuns && !update.Enabled", "diskTask.RunsUsed > out[i].RunsUsed", "重开 = 重置计数"] },
   { feature: "任务327 maxRuns schema 前向保护", file: "desktop/internal/desktop/heartbeat/engine.go", patterns: ["const SchemaVersion = 5"] }, // tl2172 4→5 迁移（priority 字段）随件换锚
+  // tl2391（20261220）：引擎统一时钟读数口——真实调度器回放验证件的唯一生产
+  // 改动。var 在 host.go（注入面），调用点在 engine.go；上游 merge 若把 timeNow()
+  // 静默还原成裸 time.Now()，回放测试会因时钟不可注入而失效。
+  { feature: "tl2391 引擎时钟读数口 var（host.go 注入面）", file: "desktop/internal/desktop/heartbeat/host.go", patterns: ["var timeNow = time.Now"] },
+  { feature: "tl2391 时钟读数口调用点（Tick 判定 + LastRunAt 置位）", file: "desktop/internal/desktop/heartbeat/engine.go", patterns: ["now := timeNow()", "t.LastRunAt = timeNow().UnixMilli()"] },
+  { feature: "tl2391 真实调度器回放测试（漏跑/扣次归因：等待档×3/defer/睡眠×3/提交失败/原因矩阵/同分去重守护）", file: "desktop/internal/desktop/heartbeat/heartbeat_miss_replay_test.go", patterns: ["TestReplayWaitTiers", "TestReplayTimeoutDefer", "TestReplaySleepResume", "TestReplaySubmitFailBudgetDrain", "TestReplaySkipReasonMatrix", "TestReplayCronSameMinuteDedupGuard"] },
 
   { feature: "任务327 maxRuns agent 工具面", file: "internal/tool/builtin/heartbeat_tasks.go", patterns: ["\"maxRuns\":{\"type\":\"integer\"", "\"runsUsed\": true", "maxRuns: integer budget"] },
   { feature: "任务327 maxRuns 编辑器（无限/单次/自定义 N）", file: "desktop/frontend/src/custom/features/heartbeat/HeartbeatTaskEditor.tsx", patterns: ["heartbeat.maxRunsUnlimited", "heartbeat.maxRunsOnce", "data-testid=\"heartbeat-max-runs-input\""] },
