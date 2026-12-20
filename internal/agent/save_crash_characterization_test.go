@@ -57,6 +57,11 @@ func (c crashInjected) Error() string { return "crash injected at " + c.op + " (
 func saveCrashing(fn func()) (crash error) {
 	defer func() {
 		if r := recover(); r != nil {
+			// tl2383: fileutil.Crash wraps the injected panic as CrashInjection
+			// (simulated crash, explicit identity) — unwrap before the type check.
+			if ci, ok := r.(fileutil.CrashInjection); ok {
+				r = ci.Inner
+			}
 			if ci, ok := r.(crashInjected); ok {
 				crash = ci
 				return

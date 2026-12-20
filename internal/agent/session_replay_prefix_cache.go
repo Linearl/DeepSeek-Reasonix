@@ -7,6 +7,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"reasonix/internal/fileutil"
 )
 
 // tl2132 R2: the schema-1 replay prefix cache.
@@ -242,7 +244,17 @@ func sessionReplayPrefixHeadMatches(logPath string, head []byte) bool {
 // window always had — the tail replay reads the file the save path writes.
 // ok=false means "fall through to the ordinary full replay": every guard
 // failure is a normal miss, never an error.
-func cachedSessionReplayResult(ctx context.Context, sessionPath, logPath string, hasher *sessionTranscriptHasher) (sessionLoadResult, bool) {
+func cachedSessionReplayResult(ctx context.Context, sessionPath, logPath string, hasher *sessionTranscriptHasher) (out sessionLoadResult, ok bool) {
+	// tl2383 fail-open boundary: same "work-only" contract as the replay cache,
+	// so a panic degrades to the ordinary miss (zero result, ok=false).
+	defer func() {
+		if r := recover(); r != nil {
+			if ci, ok := r.(fileutil.CrashInjection); ok {
+				panic(ci.Inner) // 崩溃注入 ≠ 缓存缺陷：穿透 fail-open（durability 通道）
+			}
+			sessionReplayCacheFailOpen("prefix_cache_read", logPath, hasher, r)
+		}
+	}()
 	if !SessionReplayPrefixCacheEnabled() || logPath == "" || sessionPath == "" {
 		return sessionLoadResult{}, false
 	}
@@ -290,6 +302,7 @@ func cachedSessionReplayResult(ctx context.Context, sessionPath, logPath string,
 			// capture): re-hash the prefix, the exact full-replay behavior.
 			hasher.addAll(entry.replay.msgs)
 		}
+		sessionReplayCachePanicHookCall("prefix_after_hasher") // tl2383 seam
 		res, err := replaySessionEventLogTailWithContext(ctx, logPath, entry.lastGoodEnd, entry.replay, defaultSessionReplayLimits, hasher)
 		if err != nil {
 			// Hard tail error (limit trip, IO): miss into the full replay,
@@ -338,6 +351,7 @@ func cachedSessionReplayResult(ctx context.Context, sessionPath, logPath string,
 	if !hasher.restoreState(entry.hasherState) {
 		hasher.addAll(entry.replay.msgs)
 	}
+	sessionReplayCachePanicHookCall("prefix_after_hasher") // tl2383 seam
 	served := cloneSessionEventReplay(entry.replay)
 	// The drift verdict runs here too — same gate, same inputs as the full
 	// path, so downstream consumers cannot tell the two apart.

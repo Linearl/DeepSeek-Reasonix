@@ -352,6 +352,9 @@ func sessionEventCursorResume(
 			return sessionEventReplay{}, nil, false, cursorMissNoDigestState
 		}
 	}
+	// tl2383 seam: past the digest commit — the caller's hasher may now hold
+	// restored/partial state (what the fail-open boundary must reset).
+	sessionReplayCachePanicHookCall("cursor_after_restore")
 	base := sessionEventReplay{
 		msgs:            ckptMsgs,
 		times:           make([]time.Time, len(ckptMsgs)),

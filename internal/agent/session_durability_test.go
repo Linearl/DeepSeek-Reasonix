@@ -68,6 +68,12 @@ func (d *durabilityRun) crashAt(n int, fn func()) (crashed bool) {
 	defer func() { fileutil.CrashPoint = nil }()
 	defer func() {
 		if r := recover(); r != nil {
+			// tl2383: fileutil.Crash wraps a panicking callback as
+			// CrashInjection (simulated process crash, explicit identity) —
+			// unwrap back to the injected value before the sentinel check.
+			if ci, ok := r.(fileutil.CrashInjection); ok {
+				r = ci.Inner
+			}
 			if _, ok := r.(crashSentinel); !ok {
 				panic(r)
 			}
