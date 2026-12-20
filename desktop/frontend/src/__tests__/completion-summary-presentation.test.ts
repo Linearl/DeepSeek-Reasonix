@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import { completionSummaryPresentation, normalizeCompletionSummary } from "../lib/completionSummary";
 import { mergeTurnResult, normalizeTurnChanges, turnChangeText, turnCheckState } from "../lib/turnResult";
 import { historicalResultNotice, withTurnResult, withRunningChecks } from "../lib/completionResultState";
+// tl2116 made the en dictionary lazy; this top-level test script must await
+// the load or every t() call below silently falls back to the raw key.
+import { preloadLocale } from "../lib/i18n";
+
+await preloadLocale("en");
 import { partitionTurnItems } from "../lib/transcriptRows";
 import { initialState, type State, type Item } from "../lib/useController";
 import { t } from "../lib/i18n";
@@ -25,6 +30,17 @@ for (const [check, expected] of [
   [{ command: "test", passed: false, interrupted: true }, "interrupted"],
   [{ command: "test", passed: true, exitCode: 0 }, "passed"],
 ] as const) assert.equal(turnCheckState(mergeTurnResult(undefined, { ...receipt, verifications: [check] })).status, expected);
+// tl2392: an exit-0 run with no test case is withheld evidence, never a pass.
+const zeroCase = { command: "go test ./empty/", passed: false, exitCode: 0, noTests: true };
+const zeroState = turnCheckState(mergeTurnResult(undefined, { ...receipt, verifications: [zeroCase] }));
+assert.equal(zeroState.status, "no_tests");
+assert.equal(zeroState.count, 1);
+assert.equal(turnCheckState(mergeTurnResult(undefined, { ...receipt, verifications: [{ ...zeroCase, passed: true }] })).status, "no_tests", "a noTests flag downgrades even a passed=true payload");
+const mixed = turnCheckState(mergeTurnResult(undefined, { ...receipt, verifications: [zeroCase, { command: "go test ./pkg/", passed: true, exitCode: 0 }] }));
+assert.equal(mixed.status, "passed");
+assert.equal(mixed.count, 1, "the passed count credits only real runs");
+assert.equal(turnCheckState(mergeTurnResult(undefined, { ...receipt, verifications: [zeroCase, { command: "go test ./broken/", passed: false, exitCode: 1 }] })).status, "failed");
+assert.equal(turnCheckState(mergeTurnResult(undefined, { ...receipt, verifications: [{ command: "test", passed: true, exitCode: 0 }] })).status, "passed", "legacy records without the noTests field keep the old face");
 const user: Item = { kind: "user", id: "u0", text: "change" };
 let state = withTurnResult({ ...initialState, items: [user], seq: 10 } as State, result);
 const stableId = state.items[1].id;

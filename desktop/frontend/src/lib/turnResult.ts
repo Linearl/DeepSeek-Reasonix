@@ -26,7 +26,7 @@ export function normalizeCompletionReceipt(value?: WireCompletionReceipt): WireC
     interrupted: value.interrupted === true,
     changes: Array.isArray(value.changes) ? value.changes : [],
     verifications: (Array.isArray(value.verifications) ? value.verifications : []).filter(v => v && typeof v.command === "string").map(v => ({
-      ...v, passed: v.passed === true && (v.exitCode === undefined || v.exitCode === 0), stale: v.stale === true,
+      ...v, passed: v.passed === true && (v.exitCode === undefined || v.exitCode === 0) && v.noTests !== true, stale: v.stale === true, noTests: v.noTests === true,
     })),
     gaps: (Array.isArray(value.gaps) ? value.gaps : []).filter(g => g && typeof g.kind === "string"),
     risks: (Array.isArray(value.risks) ? value.risks : []).filter((v): v is string => typeof v === "string"),
@@ -65,27 +65,34 @@ export function turnChangeText(summary: WireCompletionSummary, t: Translator): s
   return `${files} · +${diff.added} −${diff.removed}${suffix}`;
 }
 
-export type TurnCheckStatus = "running" | "failed" | "interrupted" | "stale" | "passed" | "none" | "unknown";
+export type TurnCheckStatus = "running" | "failed" | "interrupted" | "stale" | "no_tests" | "passed" | "none" | "unknown";
 
 export function turnCheckState(summary: WireCompletionSummary): { status: TurnCheckStatus; count: number; stale: boolean } {
   const checks = summary.receipt?.verifications ?? [];
   const stale = checks.some(v => v.stale) || (summary.gap_kinds ?? []).some(kind => kind === "stale_check" || kind === "stale_verification");
-  const failed = summary.receipt ? checks.filter(v => !v.passed && !v.interrupted).length : summary.checks_failed;
+  const failed = summary.receipt ? checks.filter(v => !v.passed && !v.interrupted && !v.noTests).length : summary.checks_failed;
   const interrupted = checks.some(v => v.interrupted) || Boolean(summary.receipt?.interrupted && summary.liveChecks?.length);
+  // tl2392: every recorded check exited 0 without running a test case — that
+  // is not a pass, it is withheld evidence, and it gets its own honest state.
+  const noTests = checks.length > 0 && checks.every(v => v.noTests);
   const status: TurnCheckStatus = summary.checking ? "running"
     : failed > 0 ? "failed"
     : interrupted ? "interrupted"
     : stale ? "stale"
+    : noTests ? "no_tests"
     : !summary.receipt ? "unknown"
     : checks.length > 0 ? "passed" : "none";
-  return { status, count: status === "failed" ? failed : checks.length, stale };
+  // A mixed set still reads "passed", but the count must only credit the runs
+  // that actually proved something (zero-case entries are never passed).
+  const passedCount = checks.filter(v => v.passed).length;
+  return { status, count: status === "failed" ? failed : status === "passed" ? passedCount : checks.length, stale };
 }
 
 export function turnCheckText(summary: WireCompletionSummary, t: Translator): string {
   const { status, count, stale } = turnCheckState(summary);
   const labels = {
     running: "completion.checkRunning", failed: "completion.checkFailed", interrupted: "completion.checkInterrupted",
-    stale: "completion.checkStale", passed: "completion.checkPassed", none: "completion.checkNone", unknown: "completion.checkUnknown",
+    stale: "completion.checkStale", no_tests: "completion.checkNoTests", passed: "completion.checkPassed", none: "completion.checkNone", unknown: "completion.checkUnknown",
   } as const;
   const text = t(labels[status], { count });
   return status === "failed" && stale ? `${text} · ${t("completion.someStale")}` : text;

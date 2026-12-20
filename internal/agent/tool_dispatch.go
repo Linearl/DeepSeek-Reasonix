@@ -63,8 +63,19 @@ func (a *Agent) invokeResolvedTool(ctx context.Context, plan *toolCallPlan) (res
 			switch {
 			case err != nil || (execution.ExitCode != nil && *execution.ExitCode != 0):
 				execution.Verification = tool.ShellVerificationFailed
+			case execution.ExitCode == nil:
+				// tl2392: an exit code that never arrived (background start,
+				// timeout migration) is not a completed verification — do not
+				// masquerade it as passed while the run may still be in flight.
+				execution.Verification = tool.ShellVerificationNotRun
 			default:
+				// tl2392: an exit-0 test run whose own summary shows no test
+				// case executed is withheld evidence, not a pass; unrecognized
+				// shapes stay fail-open and static checks are never downgraded.
 				execution.Verification = tool.ShellVerificationPassed
+				if evidence.IsNoTestsRun(bashCommandFromArgs(plan.evidenceArgs), detailed.Output) {
+					execution.Verification = tool.ShellVerificationNoTests
+				}
 			}
 		} else if execution != nil && execution.Verification == "" {
 			execution.Verification = tool.ShellVerificationNotVerification

@@ -26,6 +26,7 @@ type ReceiptVerification struct {
 	Command      string `json:"command"`
 	Passed       bool   `json:"passed"`
 	Stale        bool   `json:"stale,omitempty"`
+	NoTests      bool   `json:"noTests,omitempty"`
 	ToolCallID   string `json:"toolCallId,omitempty"`
 	ToolResultID string `json:"toolResultId,omitempty"`
 	Interrupted  bool   `json:"interrupted,omitempty"`
@@ -48,7 +49,7 @@ func completionReceiptWire(r *event.CompletionReceipt) *CompletionReceipt {
 		out.Changes = append(out.Changes, ReceiptChange{Path: c.Path, Reviewed: c.Reviewed})
 	}
 	for _, v := range r.Verifications {
-		out.Verifications = append(out.Verifications, ReceiptVerification{Command: v.Command, Passed: v.Passed, Stale: v.Stale, ToolCallID: v.ToolCallID, ToolResultID: v.ToolResultID, ExitCode: v.ExitCode, Interrupted: v.Interrupted})
+		out.Verifications = append(out.Verifications, ReceiptVerification{Command: v.Command, Passed: v.Passed, Stale: v.Stale, NoTests: v.NoTests, ToolCallID: v.ToolCallID, ToolResultID: v.ToolResultID, ExitCode: v.ExitCode, Interrupted: v.Interrupted})
 	}
 	for _, g := range r.Gaps {
 		out.Gaps = append(out.Gaps, ReceiptGap{Kind: g.Kind, Detail: g.Detail})
@@ -66,7 +67,7 @@ func CompletionReceiptEvent(r *CompletionReceipt) *event.CompletionReceipt {
 		out.Changes = append(out.Changes, event.ReceiptChange{Path: c.Path, Reviewed: c.Reviewed})
 	}
 	for _, v := range r.Verifications {
-		out.Verifications = append(out.Verifications, event.ReceiptVerification{Command: v.Command, Passed: v.Passed, Stale: v.Stale, ToolCallID: v.ToolCallID, ToolResultID: v.ToolResultID, ExitCode: v.ExitCode, Interrupted: v.Interrupted})
+		out.Verifications = append(out.Verifications, event.ReceiptVerification{Command: v.Command, Passed: v.Passed, Stale: v.Stale, NoTests: v.NoTests, ToolCallID: v.ToolCallID, ToolResultID: v.ToolResultID, ExitCode: v.ExitCode, Interrupted: v.Interrupted})
 	}
 	for _, g := range r.Gaps {
 		out.Gaps = append(out.Gaps, event.ReceiptGap{Kind: g.Kind, Detail: g.Detail})

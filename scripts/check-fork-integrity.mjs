@@ -1011,6 +1011,18 @@ export const CHECKS = [
   { feature: "tl2391 时钟读数口调用点（Tick 判定 + LastRunAt 置位）", file: "desktop/internal/desktop/heartbeat/engine.go", patterns: ["now := timeNow()", "t.LastRunAt = timeNow().UnixMilli()"] },
   { feature: "tl2391 真实调度器回放测试（漏跑/扣次归因：等待档×3/defer/睡眠×3/提交失败/原因矩阵/同分去重守护）", file: "desktop/internal/desktop/heartbeat/heartbeat_miss_replay_test.go", patterns: ["TestReplayWaitTiers", "TestReplayTimeoutDefer", "TestReplaySleepResume", "TestReplaySubmitFailBudgetDrain", "TestReplaySkipReasonMatrix", "TestReplayCronSameMinuteDedupGuard"] },
 
+  // tl2392（2026-12-20）：零用例不报通过——exit 0 但明确未运行任何测试的
+  // 验证命令不得计入通过证据。判定符号在 evidence（输出特征+分类器）、
+  // agent（dispatch 分类）、completion（报告/宣称）；上游 merge 若把
+  // IsNoTestsRun 调用或 no_tests 分类静默还原为纯退出码判定，零用例盲区
+  // 即回归——TestBuildZeroCaseRunDoesNotProveTheChange 是破坏即红面。
+  { feature: "tl2392 零用例输出判定（go test 固定摘要特征，fail-open）", file: "internal/evidence/verification_output.go", patterns: ["func IsNoTestsRun", "goTestOutputShowsNoTests", "bashSegmentIsTestRunner"] },
+  { feature: "tl2392 dispatch 分类（exit 0 零用例→no_tests，退出码缺失→not_run）", file: "internal/agent/tool_dispatch.go", patterns: ["evidence.IsNoTestsRun(bashCommandFromArgs(plan.evidenceArgs), detailed.Output)", "tool.ShellVerificationNoTests"] },
+  { feature: "tl2392 完成报告（no_tests_run 缺口 + no_tests 不计通过）", file: "internal/completion/report.go", patterns: ["GapNoTestsRun", "evidence.VerificationNoTests"] },
+  { feature: "tl2392 宣称核验（零用例运行的 verified 宣称不背书）", file: "internal/completion/claim.go", patterns: ["executed no tests"] },
+  { feature: "tl2392 破坏即红用例（旧纯退出码分类下此组判 done）", file: "internal/completion/report_test.go", patterns: ["TestBuildZeroCaseRunDoesNotProveTheChange", "TestBuildRerunningForRealClearsTheZeroCaseGap"] },
+  { feature: "tl2392 前端结果卡（no_tests 状态 + 三语文案 + 旧记录缺字段兼容）", file: "desktop/frontend/src/lib/turnResult.ts", patterns: ["no_tests", "completion.checkNoTests", "noTests: v.noTests === true"] },
+
   { feature: "任务327 maxRuns agent 工具面", file: "internal/tool/builtin/heartbeat_tasks.go", patterns: ["\"maxRuns\":{\"type\":\"integer\"", "\"runsUsed\": true", "maxRuns: integer budget"] },
   { feature: "任务327 maxRuns 编辑器（无限/单次/自定义 N）", file: "desktop/frontend/src/custom/features/heartbeat/HeartbeatTaskEditor.tsx", patterns: ["heartbeat.maxRunsUnlimited", "heartbeat.maxRunsOnce", "data-testid=\"heartbeat-max-runs-input\""] },
   { feature: "任务327 类型徽标（纯派生一次性/k·N/周期+终态，tl2172 替换 MaxRunsBadge）", file: "desktop/frontend/src/custom/features/heartbeat/HeartbeatPanel.tsx", patterns: ["heartbeat-type-badge", "heartbeat-type-badge--done", "heartbeat.typeOnce"] },

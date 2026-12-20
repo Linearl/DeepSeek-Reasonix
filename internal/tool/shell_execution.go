@@ -71,6 +71,10 @@ const (
 	ShellVerificationNotRun          = "not_run"
 	ShellVerificationPassed          = "passed"
 	ShellVerificationFailed          = "failed"
+	// ShellVerificationNoTests marks a verification command that exited 0 but
+	// demonstrably ran no test case (tl2392): the command executed, so it is
+	// not a failure, but it provides no positive verified evidence either.
+	ShellVerificationNoTests = "no_tests"
 )
 
 // Shell name values for ShellExecution.Shell.

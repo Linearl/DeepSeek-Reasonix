@@ -25,7 +25,7 @@ export interface WireCompletionReceipt {
   diff?: TurnChanges;
   interrupted?: boolean;
   changes?: { path: string; reviewed: boolean }[];
-  verifications?: { command: string; passed: boolean; stale?: boolean; interrupted?: boolean; toolCallId?: string; toolResultId?: string; exitCode?: number }[];
+  verifications?: { command: string; passed: boolean; stale?: boolean; noTests?: boolean; interrupted?: boolean; toolCallId?: string; toolResultId?: string; exitCode?: number }[];
   gaps?: { kind: string; detail?: string }[];
   risks?: string[];
 }

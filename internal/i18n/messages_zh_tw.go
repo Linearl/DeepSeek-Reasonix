@@ -79,6 +79,7 @@ var ChineseTraditional = Messages{
 		"unproven_criterion":  "驗收項沒有證據",
 		"missing_check":       "預期的檢查從未通過",
 		"failed_verification": "驗證失敗",
+		"no_tests_run":        "命令執行了但沒跑任何測試",
 		"stale_verification":  "驗證早於最後一次改動",
 		"unverified_change":   "改動了但沒有任何驗證",
 		"unreviewed_change":   "改動後再沒看過",

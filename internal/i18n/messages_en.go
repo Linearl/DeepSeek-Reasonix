@@ -78,6 +78,7 @@ var English = Messages{
 		"unproven_criterion":  "criterion without proof",
 		"missing_check":       "expected check never passed",
 		"failed_verification": "verification failed",
+		"no_tests_run":        "ran but executed no test case",
 		"stale_verification":  "verified before the last change",
 		"unverified_change":   "changed with nothing verifying it",
 		"unreviewed_change":   "changed, never looked at again",

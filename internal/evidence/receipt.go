@@ -156,4 +156,8 @@ const (
 	VerificationNotRun          = "not_run"
 	VerificationPassed          = "passed"
 	VerificationFailed          = "failed"
+	// VerificationNoTests (tl2392) is an exit-0 verification command whose own
+	// summary shows it ran no test case. It keeps the command's execution
+	// record visible while withholding the positive "passed" evidence.
+	VerificationNoTests = "no_tests"
 )

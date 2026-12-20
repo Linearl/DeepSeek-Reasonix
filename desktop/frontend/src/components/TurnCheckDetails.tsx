@@ -33,8 +33,8 @@ export function TurnCheckDetails({ summary, tabId = "", sessionPath = "" }: { su
   return <div className="turn-check-details">
     <p className="turn-check-details__status">{turnCheckText(summary, t)}</p>
     {checks.map((check, index) => <div className="turn-check-details__entry" key={check.toolCallId ?? `${index}:${check.command}`}>
-      <div className="turn-check-details__head"><code>{check.command}</code><span className={check.interrupted || check.stale ? "turn-result-warning" : check.passed ? "turn-result-added" : "turn-result-removed"}>
-        {t(check.interrupted ? "completion.checkInterruptedItem" : check.passed ? "completion.checkPassedItem" : "completion.checkFailedItem")}
+      <div className="turn-check-details__head"><code>{check.command}</code><span className={check.interrupted || check.stale || check.noTests ? "turn-result-warning" : check.passed ? "turn-result-added" : "turn-result-removed"}>
+        {t(check.interrupted ? "completion.checkInterruptedItem" : check.noTests ? "completion.checkNoTestsItem" : check.passed ? "completion.checkPassedItem" : "completion.checkFailedItem")}
         {check.stale && ` · ${t("completion.checkStaleItem")}`}
       </span></div>
       {check.exitCode !== undefined && <div>{t("completion.exitCode", { code: check.exitCode })}</div>}

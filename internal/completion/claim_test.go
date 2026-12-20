@@ -54,6 +54,23 @@ func TestClaimedVerificationBeforeTheLatestChangeIsUnbacked(t *testing.T) {
 	}
 }
 
+// tl2392: an exit-0 run that executed no test case does not back a verified
+// claim — the command record stays, but nothing was verified.
+func TestClaimedVerificationWithZeroTestsIsUnbacked(t *testing.T) {
+	rep := Build(nil, ledgerOf(
+		wrote("parser.go"),
+		read("parser.go"),
+		ranNoTests("go test ./..."),
+		claimed("complete", `{"verified":["go test ./..."]}`),
+	))
+	if got := gapKinds(rep); !slices.Contains(got, "unbacked_claim") {
+		t.Fatalf("gap kinds = %v, want the zero-test claim caught", got)
+	}
+	if !strings.Contains(rep.Gaps[0].Detail, "executed no tests") {
+		t.Fatalf("gap = %+v, want the zero-test reason named", rep.Gaps[0])
+	}
+}
+
 func TestBackedClaimAddsNoGap(t *testing.T) {
 	rep := Build(nil, ledgerOf(
 		wrote("parser.go"),
