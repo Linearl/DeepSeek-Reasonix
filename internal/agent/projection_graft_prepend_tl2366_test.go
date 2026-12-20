@@ -8,14 +8,17 @@
 package agent
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"reasonix/internal/event"
 	"reasonix/internal/provider"
+	"reasonix/internal/store"
 	"reasonix/internal/tool"
 )
 
@@ -255,3 +258,206 @@ func TestTl2366ModelSwitchRecoveryKeepsGraftedOriginals(t *testing.T) {
 
 // 重锚往返①：full wrapper covered 平移 N→N+K、声明累计 P→P+K、声明行落在
 // 元数据区（kind/covered 之后、lead 之前）。
+func TestTl2366ReanchorFullWrapperRoundTrip(t *testing.T) {
+	m := formatSummaryMessageCovered(SummaryKindFull, "digest of E1..E5", 6)
+	re, ok := reanchorSummaryWrapperContent(m, 2)
+	if !ok {
+		t.Fatal("full wrapper with coverage must re-anchor")
+	}
+	if got := summaryCoveredOf(re); got != 8 {
+		t.Fatalf("covered after re-anchor = %d, want 8 (6+2)", got)
+	}
+	if got := summaryPrependedOf(re); got != 2 {
+		t.Fatalf("prepended after re-anchor = %d, want 2", got)
+	}
+	if got := unwrapSummaryText(re); got != "digest of E1..E5" {
+		t.Fatalf("digest text must survive re-anchor byte-for-byte, got %q", got)
+	}
+	if summaryContentHash(unwrapSummaryText(re)) != summaryContentHash("digest of E1..E5") {
+		t.Fatal("SummaryHash input must not drift across re-anchor")
+	}
+	// 累计：再前插 3 条 → covered 11、声明 5。
+	re2, ok := reanchorSummaryWrapperContent(re, 3)
+	if !ok {
+		t.Fatal("second prepend must re-anchor again")
+	}
+	if got := summaryCoveredOf(re2); got != 11 {
+		t.Fatalf("covered after second re-anchor = %d, want 11 (8+3)", got)
+	}
+	if got := summaryPrependedOf(re2); got != 5 {
+		t.Fatalf("prepended after second re-anchor = %d, want 5 (2+3 累计)", got)
+	}
+}
+
+// 重锚往返②：range wrapper 平移 covered 但不带前插声明（声明只属于 full
+// anchor）；legacy（无 covered 行）wrapper 不动；摘要正文引用标记字面量不得
+// 被读成声明。
+func TestTl2366ReanchorRangeAndLegacyWrapper(t *testing.T) {
+	rangeWrap := formatSummaryMessageCovered(SummaryKindRange, "range note", 4)
+	re, ok := reanchorSummaryWrapperContent(rangeWrap, 2)
+	if !ok {
+		t.Fatal("range wrapper with coverage must shift its coverage")
+	}
+	if got := summaryCoveredOf(re); got != 6 {
+		t.Fatalf("range covered after re-anchor = %d, want 6", got)
+	}
+	if got := summaryPrependedOf(re); got != 0 {
+		t.Fatalf("range wrapper must not carry a prepend declaration, got %d", got)
+	}
+	legacy := formatSummaryMessage(SummaryKindFull, "legacy digest")
+	re, ok = reanchorSummaryWrapperContent(legacy, 2)
+	if ok {
+		t.Fatal("legacy wrapper without coverage must stay untouched")
+	}
+	if re.Content != legacy.Content {
+		t.Fatal("legacy wrapper content must remain byte-identical")
+	}
+	quoted := formatSummaryMessageCovered(SummaryKindFull,
+		"the digest quotes "+summaryPrependedLine(99)+" in prose", 6)
+	re, ok = reanchorSummaryWrapperContent(quoted, 2)
+	if !ok {
+		t.Fatal("quoted marker must not block re-anchoring")
+	}
+	if got := summaryPrependedOf(re); got != 2 {
+		t.Fatalf("digest-quoted marker must not override the declaration: got %d, want 2", got)
+	}
+}
+
+// 反例（破坏即红）：伪造过大的前插声明（前插块越过平移后的代表区终点）→
+// canonical 恢复拒绝候选（fail-closed），不产出错位视图。
+func TestTl2366PrependDeclarationOverrunRefused(t *testing.T) {
+	// covered 平移后伪造声明 99：sysCount=1，1+99 > covered → 自洽性破坏。
+	// 字符串手术直接替换声明行的值（模拟外部篡改/写入方 bug）。
+	base := formatSummaryMessageCovered(SummaryKindFull, "digest", 8)
+	shifted, ok := reanchorSummaryWrapperContent(base, 1)
+	if !ok {
+		t.Fatal("fixture wrapper must re-anchor")
+	}
+	tampered := shifted
+	tampered.Content = strings.Replace(shifted.Content,
+		summaryPrependedLine(1), summaryPrependedLine(99), 1)
+	if got := summaryPrependedOf(tampered); got != 99 {
+		t.Fatalf("fixture must carry the tampered declaration, got %d", got)
+	}
+	canonical := []provider.Message{
+		{Role: provider.RoleSystem, Content: "sys"},
+		userTurn("A"), assistantTurn("B"),
+		userTurn("m1"), assistantTurn("m2"),
+		userTurn("m3"), assistantTurn("m4"),
+		tampered,
+		userTurn("live tail"),
+	}
+	a := New(nil, tool.NewRegistry(), &Session{Messages: append([]provider.Message(nil), canonical...)}, Options{}, event.Discard)
+	if _, ok := a.recoverCanonicalSummaryProjection(canonical); ok {
+		t.Fatal("prepend declaration overrunning its coverage must refuse (fail-closed)")
+	}
+}
+
+// 反例（历史样本门）：本修复之前发生的 graft（事件日志留痕、主记录无声明
+// 行）→ canonical 恢复拒绝候选，不产出吞前插块+重放旧段的假绿视图。
+func TestTl2366PreTl2366GraftSampleRefused(t *testing.T) {
+	dir := t.TempDir()
+	mainPath := seedTl2366FoldedMain(t, dir, "topic")
+	// 手工构造「修复前 graft 过」的主记录形态：消息层前插 A/B（graft 的
+	// 结果），covered 声明保持 graft 前旧值、无前插声明行（tl2366 之前的
+	// 写口不会写）——完全同构于历史数据。行层直写绕过 Session 版本检查。
+	msgs := loadSnapshot(t, mainPath)
+	inserted := []provider.Message{
+		userTurn("A prepended original"),
+		assistantTurn("B prepended original"),
+	}
+	rewritten := append(append([]provider.Message(nil), msgs[:1]...), inserted...)
+	rewritten = append(rewritten, msgs[1:]...)
+	lines := make([]string, 0, len(rewritten))
+	for _, m := range rewritten {
+		b, err := json.Marshal(m)
+		if err != nil {
+			t.Fatalf("marshal message: %v", err)
+		}
+		lines = append(lines, string(b))
+	}
+	if err := os.WriteFile(mainPath, joinTranscriptLines(lines), 0o600); err != nil {
+		t.Fatalf("rewrite main: %v", err)
+	}
+	// 事件日志写入前插族 replace 记录（graft 事务本就折叠出的痕迹）。
+	tracePath := store.SessionEventLog(mainPath)
+	rec := sessionEventRecord{
+		SchemaVersion: sessionEventSchemaVersion,
+		Type:          sessionEventTypeReplace,
+		Reason:        "external-prefix-graft",
+		CreatedAt:     time.Now().UTC(),
+	}
+	b, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatalf("marshal event: %v", err)
+	}
+	if err := os.WriteFile(tracePath, append(b, '\n'), 0o600); err != nil {
+		t.Fatalf("write event trace: %v", err)
+	}
+	if !sessionHasPrependGraftTrace(mainPath) {
+		t.Fatal("trace probe must find the graft replace record")
+	}
+	a := reopenProjectionAgent(t, mainPath)
+	snap := a.ContextMaintenanceSnapshot()
+	if snap.ProjectionValid && snap.CheckpointState == "restored" {
+		// 历史样本必须拒绝 canonical 候选；恢复失败走 kick/尾部视图，
+		// 不允许假绿投影重新入场。
+		t.Fatalf("pre-tl2366 sample must be refused, got valid projection (checkpoint=%q)", snap.CheckpointState)
+	}
+}
+
+// 对照：从未前插的会话（无事件痕迹+无声明行）→ canonical 恢复照常工作
+//（删侧车自愈现状路径不得被历史样本门误伤）。
+func TestTl2366PurePrependFreeSessionStillRecovers(t *testing.T) {
+	dir := t.TempDir()
+	mainPath := seedTl2366FoldedMain(t, dir, "topic")
+	a := reopenProjectionAgent(t, mainPath)
+	snap := a.ContextMaintenanceSnapshot()
+	if !snap.ProjectionValid {
+		t.Fatalf("prepend-free session must keep the canonical recovery lane, checkpoint=%q", snap.CheckpointState)
+	}
+	wantSequence(t, visibleMarkersOf(a.modelVisibleMessages()),
+		"SYS", "SUM", "F", "G")
+}
+
+// 多次前插：两次 graft 声明累计（2+2=4），恢复视图前插块=4 条且旧段不重放。
+func TestTl2366MultiplePrependsAccumulate(t *testing.T) {
+	dir := t.TempDir()
+	mainPath := seedTl2366FoldedMain(t, dir, "topic")
+	backup1 := seedTl2366Backup(t, dir, "topic")
+	if _, err := GraftSessionExternalPrefix(mainPath, backup1); err != nil {
+		t.Fatalf("graft 1: %v", err)
+	}
+	// 第二份备份：再往头上叠两条（C/D + 原 A/B 前缀），与合并后主线共享
+	// A/B 及其后全部 → gap=[C,D]。
+	backupDir := filepath.Join(dir, "topic.second-20261221T000000")
+	if err := os.MkdirAll(backupDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	backup2 := filepath.Join(backupDir, "topic.jsonl")
+	b := NewSession("sys")
+	b.Add(userTurn("C second prepend"))
+	b.Add(assistantTurn("D second prepend"))
+	msgs := loadSnapshot(t, mainPath)
+	for _, m := range msgs[1:] { // 去掉 sys 前导后整链共享
+		b.Add(m)
+	}
+	if err := b.Save(backup2); err != nil {
+		t.Fatalf("save backup2: %v", err)
+	}
+	report, err := GraftSessionExternalPrefix(mainPath, backup2)
+	if err != nil {
+		t.Fatalf("graft 2: %v", err)
+	}
+	if report.Grafted != 2 {
+		t.Fatalf("second graft = %d, want 2", report.Grafted)
+	}
+	a := reopenProjectionAgent(t, mainPath)
+	snap := a.ContextMaintenanceSnapshot()
+	if !snap.ProjectionValid {
+		t.Fatalf("twice-prepended session must recover, checkpoint=%q", snap.CheckpointState)
+	}
+	wantSequence(t, visibleMarkersOf(a.modelVisibleMessages()),
+		"SYS", "C", "D", "A", "B", "SUM", "F", "G")
+}
+

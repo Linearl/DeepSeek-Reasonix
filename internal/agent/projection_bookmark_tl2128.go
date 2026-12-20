@@ -275,6 +275,24 @@ func (a *Agent) recoverBookmarkProjection(st CompactionState, canonical []provid
 	for sysCount < len(canonical) && canonical[sysCount].Role == provider.RoleSystem {
 		sysCount++
 	}
+	// tl2366: 主记录 full anchor 带覆盖声明时，活尾边界以主记录为准 — 侧车
+	// 旧 CoveredCount 是已被平移/拒绝的旧边界，书签链不得重新接受为拼装边界
+	// （防旧段重放）。存量会话（无 usable anchor）时侧车 n 仍是唯一边界事实。
+	if anchorCovered, anchorIdx, hasAnchor := canonicalFullAnchorCoverage(canonical); hasAnchor {
+		if anchorCovered <= sysCount || anchorCovered > anchorIdx {
+			// 主记录声明越过锚位/未覆盖对话：canonical lane 刚据此拒绝的异常
+			// 形态，书签链同样拒绝（同门 fail-closed，不降格接受）。
+			return CompactionState{}, false
+		}
+		if n < anchorCovered {
+			slog.Warn("agent: bookmark lane re-anchored to the canonical coverage boundary (tl2366)",
+				"writer", SessionWriterID(),
+				"sidecar_covered", n,
+				"canonical_covered", anchorCovered,
+				"anchor_index", anchorIdx)
+		}
+		n = anchorCovered
+	}
 	body := make([]provider.Message, 0, sysCount+len(chain)+len(canonical)-n)
 	body = append(body, canonical[:sysCount]...)
 	for _, idx := range chain {

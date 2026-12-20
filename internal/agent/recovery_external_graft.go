@@ -424,6 +424,9 @@ func GraftSessionExternalPrefix(mainPath, externalTranscript string) (GraftExter
 	if err != nil {
 		return report, err
 	}
+	// tl2366: 前插覆盖重锚 — 同一原子事务里平移 covered 声明 N→N+K 并累计
+	// 前插声明。否则 canonical 恢复吞前插块+旧段重放+假绿校验（诊断 §4.5）。
+	mergedLines, reanchored := reanchorSummaryCoverageLines(mergedLines, len(plan.gapMessages))
 	if err := atomicWriteFileContext(context.Background(), mainPath, "external-prefix-graft", "transcript.external-prefix-graft", joinTranscriptLines(mergedLines), 0o600, true); err != nil {
 		return report, err
 	}
@@ -440,6 +443,13 @@ func GraftSessionExternalPrefix(mainPath, externalTranscript string) (GraftExter
 	if err := compactSessionEventLog(mainPath, mergedMsgs, digest, legacyMeta.Revision, "external-prefix-graft"); err != nil {
 		return report, err
 	}
+	// tl2366: 侧车当场迁移 + 写后核对（tl2257 写后核对同族）。侧车在场且能
+	// 证明前插形状时立即重锚落盘，不等下次打开的读路径迁移；核对只观测，
+	// 失败降级为历史样本形态（读侧痕迹门兜底）。
+	migrateSidecarForGraft(mainPath, mergedMsgs, len(plan.gapMessages))
+	auditGraftSummaryReanchor(mainPath, len(plan.gapMessages))
+	slog.Info("graft: summary coverage re-anchored",
+		"main", mainPath, "prepended", len(plan.gapMessages), "wrappers", reanchored)
 	// tl1919: graft 原地改写转录后清理该路径的内存快照缓存，避免紧接其后的
 	// dry-run 复扫（徽章刷新）或二次点击读到合并前的陈旧 RAM 缓存。
 	invalidateContentSnapshotCache(mainPath)

@@ -64,11 +64,8 @@ func (a *Agent) recoverCanonicalSummaryProjection(canonical []provider.Message) 
 	if !ok {
 		return CompactionState{}, false
 	}
-	// The anchor is the NEWEST full-kind summary with coverage metadata — the
-	// writer stamps both lines (formatSummaryMessageCovered). Kind-less legacy
-	// wrappers cannot anchor here: the structural judge is meaningless on
-	// canonical (folded raw stays in the transcript), so coverage metadata is
-	// the admission gate.
+	// The anchor is the NEWEST full-kind summary with coverage metadata (the
+	// writer stamps both lines); kind-less legacy wrappers cannot anchor here.
 	anchor := -1
 	anchorCovered := 0
 	for _, idx := range chain {
@@ -85,23 +82,9 @@ func (a *Agent) recoverCanonicalSummaryProjection(canonical []provider.Message) 
 	for sysCount < len(canonical) && canonical[sysCount].Role == provider.RoleSystem {
 		sysCount++
 	}
-	chainKeys := make(map[string]bool, len(chain))
-	for _, idx := range chain {
-		chainKeys[summaryContentKey(canonical[idx])] = true
-	}
-	body := make([]provider.Message, 0, sysCount+len(chain)+len(canonical)-anchorCovered)
-	body = append(body, canonical[:sysCount]...)
-	for _, idx := range chain {
-		body = append(body, canonical[idx])
-	}
-	// Tail splice drops chain members (the anchor itself rides past covered —
-	// the append is always beyond the sealed boundary); non-chain content is
-	// never touched.
-	for _, m := range canonical[anchorCovered:] {
-		if isCompactionSummary(m) && chainKeys[summaryContentKey(m)] {
-			continue
-		}
-		body = append(body, m)
+	body, ok := canonicalRecoveryView(a, canonical, chain, anchor, anchorCovered, sysCount)
+	if !ok {
+		return CompactionState{}, false
 	}
 	covered := len(canonical)
 	projected, _, err := rebasePinnedContextProjection(projectionMessagesPreservingPinnedContext(body), canonical, covered)
@@ -111,6 +94,73 @@ func (a *Agent) recoverCanonicalSummaryProjection(canonical []provider.Message) 
 	if len(projected) == 0 {
 		return CompactionState{}, false
 	}
+	return a.canonicalRecoveredState(canonical, projected, anchor, anchorCovered, chain)
+}
+
+// canonicalRecoveryView 拼装 canonical 恢复视图（system + 前插块 + 摘要链 +
+// 活尾），并执行 tl2366 的两道前插声明门。ok=false 时拒绝候选（记录原因），
+// 调用方走既有 drop/kick 安全恢复。
+//
+// tl2366 前插声明恢复：graft/promote 前插族写口在同一个原子重写事务里把摘要
+// wrapper 的 covered 声明平移 N → N+K，并在 full-kind wrapper 上累计写入
+// compaction-summary-prepended: K（写入时点可证明的结构映射）。恢复侧读声明
+// 行：前插块 canonical[sysCount : sysCount+P] 以原文放回视图（诊断三组冷启的
+// "新增两条都缺"正源于它被旧覆盖声明吞掉）。covered 行值此时已是平移后的代表
+// 区终点 — 活尾从它起拼（现状读数），**不得**再加 P（双重平移会把平移后活尾
+// 的首条原文切掉）。声明缺失（从未前插的会话）保持现状拼装零行为变化。
+func canonicalRecoveryView(a *Agent, canonical []provider.Message, chain []int, anchor, anchorCovered, sysCount int) ([]provider.Message, bool) {
+	prepended := summaryPrependedOf(canonical[anchor])
+	if prepended == 0 && a != nil && a.sess.conversation != nil && sessionHasPrependGraftTrace(a.sess.path) {
+		// tl2366 历史样本门：主记录没有前插声明，但事件日志记录过前插族写口
+		// — 本修复之前发生的 graft。covered 声明指旧坐标，按它拼装会吞前插块
+		// +重放旧段且校验假绿。证明不足则拒绝候选、保留原文，转既有 kick 全量
+		// 重算（任务书边界④）。
+		slog.Warn("agent: canonical summary carries no prepend declaration but the event log records a prepend family write; recovery refused as a pre-tl2366 sample (tl2366)",
+			"writer", SessionWriterID(),
+			"anchor_index", anchor,
+			"anchor_covered", anchorCovered,
+			"path", a.sess.path)
+		return nil, false
+	}
+	if prepended > 0 && sysCount+prepended > anchorCovered {
+		// 前插块越过平移后的代表区终点：声明自洽性破坏，任何拼装都无法证明
+		// 覆盖 — 拒绝候选（边界④ fail-closed）。
+		slog.Warn("agent: canonical summary prepend declaration overruns its own coverage; recovery refused (tl2366)",
+			"writer", SessionWriterID(),
+			"anchor_index", anchor,
+			"anchor_covered", anchorCovered,
+			"prepended", prepended,
+			"sys_count", sysCount)
+		return nil, false
+	}
+	chainKeys := make(map[string]bool, len(chain))
+	for _, idx := range chain {
+		chainKeys[summaryContentKey(canonical[idx])] = true
+	}
+	body := make([]provider.Message, 0, sysCount+len(chain)+len(canonical)-anchorCovered)
+	body = append(body, canonical[:sysCount]...)
+	// The grafted block re-enters the view as verbatim originals — the summary
+	// was written before they existed and must not pretend to cover them.
+	body = append(body, canonical[sysCount:sysCount+prepended]...)
+	for _, idx := range chain {
+		body = append(body, canonical[idx])
+	}
+	// Tail splice drops chain members; anchorCovered is the SHIFTED covered
+	// boundary (the graft transaction re-anchored it) — the stale pre-graft
+	// value would replay already-covered old turns, and adding prepended here
+	// would double-shift and drop the first live-tail message.
+	for _, m := range canonical[anchorCovered:] {
+		if isCompactionSummary(m) && chainKeys[summaryContentKey(m)] {
+			continue
+		}
+		body = append(body, m)
+	}
+	return body, true
+}
+
+// canonicalRecoveredState 组装恢复 state（投影体已通过 rebase 与非空校验）。
+func (a *Agent) canonicalRecoveredState(canonical, projected []provider.Message, anchor, anchorCovered int, chain []int) (CompactionState, bool) {
+	covered := len(canonical)
 	now := time.Now().UTC()
 	version := uint64(0)
 	if a != nil && a.sess.conversation != nil {
