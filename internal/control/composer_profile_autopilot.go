@@ -28,6 +28,21 @@ type AutopilotPosture struct {
 	AskAutoContinue bool
 }
 
+// LeaveAutopilotIfActive drops the live unattended posture when one is armed
+// (tl2399). It is the shared serve-side leave entry: the attended composer
+// tiers reach it through ApplyComposerProfile, and POST /tool-approval-mode
+// calls it directly for the ask/auto half of the task-325 reverse linkage —
+// a programmatic yolo writer (heartbeat tasks, unattended runs) legitimately
+// keeps the posture, so that endpoint must not leave unconditionally. Nil- and
+// attended-safe, so callers need no pre-check; the ordering contract is
+// ClearAutopilotPosture's (durations zeroed before the atomic store).
+func (c *Controller) LeaveAutopilotIfActive() {
+	if c == nil || !c.autopilot.Load() {
+		return
+	}
+	c.ClearAutopilotPosture()
+}
+
 // ApplyComposerProfileAutopilot is ApplyComposerProfile for the autopilot tier
 // (task 465 two-axis matrix; serve POST /composer-profile case "autopilot",
 // tl2382). Desktop authority: SetCollaborationModeForTab("autopilot") plus
