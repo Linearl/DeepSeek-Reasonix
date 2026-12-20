@@ -79,9 +79,27 @@ CREATE INDEX idx_history_documents_source
 ON history_documents(source_path,message_index,part_index,id);
 `
 
+// migrationV2 adds the oversize-wipe mark (tl2386): the on-disk size and cap
+// recorded when governSize last wiped the projection for a rebuild. A later
+// govern pass whose size is still at or above the recorded pre-wipe size knows
+// the rebuild failed to converge and must stop wiping (degrade to eviction)
+// instead of looping wipe→full rebuild→wipe forever. Both columns live on the
+// single history_state row, so the mark shares the projection's authoritative
+// storage and is reset by an explicit sibling rebuild (fresh database).
+const migrationV2 = `
+ALTER TABLE history_state ADD COLUMN oversize_wipe_size INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE history_state ADD COLUMN oversize_wipe_cap INTEGER NOT NULL DEFAULT 0;
+`
+
 func migrations() []projectiondb.Migration {
-	return []projectiondb.Migration{{Version: 1, Apply: func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, migrationV1)
-		return err
-	}}}
+	return []projectiondb.Migration{
+		{Version: 1, Apply: func(ctx context.Context, tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, migrationV1)
+			return err
+		}},
+		{Version: 2, Apply: func(ctx context.Context, tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, migrationV2)
+			return err
+		}},
+	}
 }

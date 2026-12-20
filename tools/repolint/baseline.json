@@ -5,8 +5,8 @@
     "complexity": 2798,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22523,
-    "file-size": 175387,
+    "essay": 22524,
+    "file-size": 175401,
     "function-size": 19778,
     "layering": 3,
     "marker": 0,
@@ -194,7 +194,7 @@
     "desktop/binds_history.go": {
       "complexity": 66,
       "essay": 124,
-      "file-size": 2681,
+      "file-size": 2688,
       "function-size": 332
     },
     "desktop/binds_mcp.go": {
@@ -5862,8 +5862,8 @@
     },
     "internal/historycatalog/catalog.go": {
       "complexity": 6,
-      "essay": 11,
-      "file-size": 92,
+      "essay": 12,
+      "file-size": 99,
       "function-size": 21
     },
     "internal/historycatalog/incremental.go": {
