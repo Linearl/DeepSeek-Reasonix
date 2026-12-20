@@ -14,10 +14,24 @@
 #   Shortcuts in project.nsi also point their icon at the main exe.
 #
 # Usage:
-#   scripts/build-local-installer.sh [VERSION] [--keep N]
+#   scripts/build-local-installer.sh [VERSION] [--keep N] [--verify-notes FILE]
+#                                    [--verify-baseline auto|COMMIT] [--no-ancestry]
 #     VERSION defaults to 1.38.3-<timestamp> (see below); --keep N (or env
 #     REASONIX_VERSIONS_KEEP, default 5) sets how many newest versions/ trees
 #     survive the post-build prune (task 411).
+#   Release gates (tl2385: opt-in 改 fail-closed, 默认启用——包164/165 首发漏传
+#   参数=门未启用的判例, 改为不显式越线就必然过门):
+#     - notes 自动采用: --verify-notes 未传时自动采用 release-notes/FORK-<VERSION>.md
+#       (notes 是出包必备件, AGENTS.md 纪律 8); 该文件也不存在 = FATAL。
+#     - ancestry 门 (tl1760) 默认启用: --verify-baseline 缺省即 FATAL。取法:
+#       上一包构建点 = 上一包 notes 入库提交
+#         git log -1 --format=%H -- release-notes/FORK-<上一版>.md
+#       或传 --verify-baseline auto 自动推导（排除本包 notes 后最新的日期形包
+#       notes 的入库提交; 推导不到 = FATAL）。显式越线 = --no-ancestry（WARN 后
+#       继续, 与 --allow-dirty / --allow-stale-notes 同款越线风格）。
+#   REASONIX_BUILD_PREFLIGHT_ONLY=1: 只跑 preflight + fork-integrity + ancestry
+#     门, 门全绿即 exit 0 不进入构建（tl2385; 验门红绿不烧十分钟构建, 也为后续
+#     独立门步骤留接缝, 如 tl2397 冒烟门）。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -31,6 +45,7 @@ VERIFY_NOTES=""
 VERIFY_BASELINE=""
 ALLOW_DIRTY=0
 ALLOW_STALE_NOTES=0
+SKIP_ANCESTRY=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--keep)
@@ -42,8 +57,10 @@ while [ $# -gt 0 ]; do
 			[ -n "${2:-}" ] || { echo "ERROR: --verify-notes needs a release-notes file" >&2; exit 1; }
 			VERIFY_NOTES="$2"; shift 2 ;;
 		--verify-baseline)
-			[ -n "${2:-}" ] || { echo "ERROR: --verify-baseline needs a commit (previous package build point)" >&2; exit 1; }
+			[ -n "${2:-}" ] || { echo "ERROR: --verify-baseline needs a commit (previous package build point) or 'auto'" >&2; exit 1; }
 			VERIFY_BASELINE="$2"; shift 2 ;;
+		--no-ancestry)
+			SKIP_ANCESTRY=1; shift ;;
 		--allow-dirty)
 			ALLOW_DIRTY=1; shift ;;
 		--allow-stale-notes)
@@ -149,7 +166,20 @@ if [ -n "$UNTRACKED" ]; then
 	echo "WARN[preflight]: untracked files present（不进 git 源；但 desktop/ 下杂散 .go 会被编译，源文件请清走）:"
 	echo "$UNTRACKED"
 fi
-# ③ notes 必须在本 checkout 内（pkg149-wtf ENOENT 判例）且是最新一份（pkg149
+# ③ notes 必备件（tl2385 fail-closed 第一半）：--verify-notes 未传时自动采用
+#    release-notes/FORK-$VER.md（notes 是出包必备件, AGENTS.md 纪律 8）；两者皆无
+#    即 FATAL。旧口径「不传参=notes/门都不管」正是包164/165 首发门未启用的形态。
+if [ -z "$VERIFY_NOTES" ]; then
+	if [ -f "$ROOT/release-notes/FORK-$VER.md" ]; then
+		VERIFY_NOTES="release-notes/FORK-$VER.md"
+		echo "==> preflight: notes auto-adopted (tl2385): $VERIFY_NOTES"
+	else
+		echo "FATAL[preflight]: release-notes/FORK-$VER.md not found and --verify-notes not passed (tl2385: notes 是出包必备件, AGENTS.md 纪律 8)"
+		echo "  修法：先写 release-notes/FORK-$VER.md（含 <!-- claims: ... --> 行）再出包；写作规范见 release-notes/WRITING-GUIDE.md。"
+		exit 1
+	fi
+fi
+# ③b notes 必须在本 checkout 内（pkg149-wtf ENOENT 判例）且是最新一份（pkg149
 #    误调用判例：沿用上一包参数时 notes 与构建点不配对，ANCESTRY 必白拦一轮）。
 if [ -n "$VERIFY_NOTES" ]; then
 	if [ ! -f "$VERIFY_NOTES" ] && [ -f "$ROOT/$VERIFY_NOTES" ]; then
@@ -182,21 +212,55 @@ echo "==> [0/3] preflight ✓ (branch=$CUR_BRANCH, tree clean, notes ok)"
 # Fork integrity gate (tl1819 出包硬门,与 tl1760 ancestry 门并排):fork-only
 # 锚清单(见 scripts/check-fork-integrity.mjs CHECKS)任一缺失即中止建包——
 # 此前锚清单只在 CI lint 与上游合并检查单跑,本地出包可静默带着丢锚树出包。
-# 无条件门(ancestry 门仅 --verify-notes 时启用),非零即中止。
+# 无条件门,非零即中止。
 echo "==> Fork integrity gate (tl1819)"
 ( cd "$ROOT" && node scripts/check-fork-integrity.mjs ) || {
 	echo "==> Fork integrity gate FAILED — build aborted: fork-only feature anchors missing from tree." >&2
 	exit 1
 }
 
-# Ancestry gate (tl1760 防线接线,20261124 包112 补滚事故判例):tl1760 的门此前只挂
-# fork-release.sh,实际出包路径(本脚本)无门——包112 notes 预写三支未滚合支(tl1786/
-# 1788/1789)虚报,防线空转。传 --verify-notes <release-notes 含 claims 行> +
-# --verify-baseline <上一包构建点> 即启用:notes 的 "<!-- claims: feat-a,... -->"
-# 行是唯一声称源,门拒 MISSING/EMPTY/ERROR(any 非零即中止建包)。
-if [ -n "$VERIFY_NOTES" ]; then
+# Ancestry gate (tl1760 防线接线,20261124 包112 补滚事故判例;tl2385 改默认启用):
+# tl1760 的门此前只挂 fork-release.sh,实际出包路径(本脚本)无门——包112 notes 预写
+# 三支未滚合支(tl1786/1788/1789)虚报,防线空转;包164/165 首发再次漏传参数=门未启用
+# (opt-in 是同族第二次,按失败模式总纲⑥治标复发转源头改 fail-closed)。默认启用后:
+# notes 自动采用/必须显式给出,claims 行 "<!-- claims: feat-a,... -->" 是唯一声称源,
+# --verify-baseline 缺省即 FATAL(取法见文案)或传 auto 自动推导;门拒
+# MISSING/EMPTY/ERROR(any 非零即中止建包);唯一越线口=--no-ancestry(WARN)。
+if [ "$SKIP_ANCESTRY" = "1" ]; then
+	echo "WARN[preflight]: --no-ancestry in effect — skipping the ancestry gate (tl2385 显式越线; 请在出包台账写明理由)"
+elif [ -z "$VERIFY_NOTES" ]; then
+	# 理论不可达:③ 已保证 VERIFY_NOTES 非空(自动采用或 FATAL)。留此兜底防
+	# 上游改动掏空 ③ 后门静默消失(失败模式④假绿防线)。
+	echo "FATAL[preflight]: ancestry gate (tl2385 default-on) has no notes to verify — expected unreachable, check preflight ③"
+	exit 1
+else
+	if [ "$VERIFY_BASELINE" = "auto" ]; then
+		# tl2385: 上一包构建点 = 上一包 notes 入库提交。推导=release-notes/ 内
+		# 日期形包 notes,排除本包那份,取最新一份,取其最后入库提交。
+		CUR_NOTES_NAME="$(basename "$VERIFY_NOTES")"
+		PREV_NOTES="$(ls "$ROOT"/release-notes/FORK-*.md 2>/dev/null | grep -E 'FORK-[0-9.]+-[0-9]{8}-[0-9]{4}\.md$' | grep -vF -- "/$CUR_NOTES_NAME" | sort | tail -1 || true)"
+		if [ -z "$PREV_NOTES" ]; then
+			echo "FATAL[preflight]: --verify-baseline auto: checkout 内没有其它日期形包 notes,推导不到上一包构建点 (tl2385)"
+			echo "  修法：手工传上一包 notes 入库提交："
+			echo "    git log -1 --format=%H -- release-notes/FORK-<上一版>.md"
+			exit 1
+		fi
+		PREV_NOTES_REL="${PREV_NOTES#"$ROOT"/}"
+		PREV_BASELINE="$(git -C "$ROOT" log -1 --format=%H -- "$PREV_NOTES_REL")"
+		if [ -z "$PREV_BASELINE" ]; then
+			echo "FATAL[preflight]: --verify-baseline auto: $PREV_NOTES_REL 无入库提交(untracked?) — 推导不到上一包构建点 (tl2385)"
+			exit 1
+		fi
+		echo "==> preflight: baseline auto (tl2385): $PREV_BASELINE"
+		echo "    derived from: $PREV_NOTES_REL (git log -1 --format=%H — 上一包 notes 入库提交)"
+		echo "    subject: $(git -C "$ROOT" log -1 --format=%s -- "$PREV_NOTES_REL")"
+		VERIFY_BASELINE="$PREV_BASELINE"
+	fi
 	if [ -z "$VERIFY_BASELINE" ]; then
-		echo "ERROR: --verify-notes requires --verify-baseline <previous package build point>" >&2
+		echo "FATAL[preflight]: --verify-baseline missing — ancestry gate is default-on since tl2385 (包164/165 首发漏传=门未启用, opt-in 改 fail-closed)"
+		echo "  取法：上一包构建点 = 上一包 notes 入库提交："
+		echo "    git log -1 --format=%H -- release-notes/FORK-<上一版>.md"
+		echo "  或传 --verify-baseline auto 自动推导；显式越线 --no-ancestry（须在出包台账写明理由）。"
 		exit 1
 	fi
 	echo "==> Ancestry gate: notes=$VERIFY_NOTES baseline=$VERIFY_BASELINE build-point=$(git rev-parse HEAD)"
@@ -208,6 +272,15 @@ if [ -n "$VERIFY_NOTES" ]; then
 		echo "==> Ancestry gate FAILED — release aborted: fix notes claims or roll up missing branches before building (tl1760 判例)." >&2
 		exit 1
 	}
+fi
+
+# ── PREFLIGHT-ONLY 出口（tl2385 件5）───────────────────────────────────────────
+# REASONIX_BUILD_PREFLIGHT_ONLY=1 → 跑完 preflight + fork-integrity + ancestry
+# 三门即退,不进入构建。用途=验门红绿不烧十分钟构建;后续独立门步骤(tl2397 冒烟门)
+# 在此接入。门全绿时 echo+exit 0。
+if [ "${REASONIX_BUILD_PREFLIGHT_ONLY:-0}" = "1" ]; then
+	echo "==> PREFLIGHT-ONLY (REASONIX_BUILD_PREFLIGHT_ONLY=1): preflight+integrity+ancestry gates passed, build skipped (tl2385)"
+	exit 0
 fi
 
 export HTTP_PROXY="${HTTP_PROXY:-http://127.0.0.1:10808}"

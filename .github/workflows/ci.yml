@@ -990,6 +990,9 @@ jobs:
           # 告警对账/P4 测试面协议黑名单）单测（P4 自测纯 node 依赖，无 pnpm 需求）。
           node --test scripts/desktop-release-artifacts.test.mjs scripts/ci-workflow.test.mjs scripts/check-architecture.test.mjs scripts/check-fork-integrity.test.mjs scripts/check-known-failures.test.mjs scripts/check-govulncheck.test.mjs scripts/check-prered-ledger.test.mjs scripts/check-taint-path-barriers.test.mjs scripts/check-make-size-arithmetic.test.mjs scripts/check-codeql-open-alerts.test.mjs desktop/frontend/scripts/check-test-url-scheme.test.mjs
           bash scripts/release-workflows.test.sh
+          # tl2385：ancestry 门默认启用（fail-closed）成出包硬门后，其行为级冒烟随本行进 CI
+          # （fixture 仓跑真实脚本四场景；自测红=门本身坏了，先修门——tl1819 同款先例）。
+          bash scripts/build-local-installer.test.sh
           node scripts/check-single-release-public-contract.mjs
 
       # Keep lint's verdict covering the split gates: failed or cancelled gate

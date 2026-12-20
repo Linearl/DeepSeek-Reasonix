@@ -86,7 +86,14 @@
    工作树干净（未提交 WIP 会被静默打进包，pkg148-r1 判例；白名单=dist/.gitkeep 受控翻动，
    untracked 只警告）；notes 在本 checkout（pkg149-wtf 判例）且是最新**日期形**包 notes
    （沿用上一包命令模板判例 pkg149-I2）。显式越线旗标：`--allow-dirty` / `--allow-stale-notes`。
-2. **fork-integrity（tl1819）** → **ancestry（tl1760；`--verify-notes`+`--verify-baseline` 时启用）**。
+2. **fork-integrity（tl1819）** → **ancestry（tl1760；tl2385 起**默认启用**，opt-in 改 fail-closed——包164/165 首发漏传参数=门未启用的判例）**：
+   notes 未传 `--verify-notes` 时自动采用 `release-notes/FORK-<版本>.md`（该文件也缺失即 FATAL；
+   notes 是出包必备件=AGENTS.md 纪律 8）；`--verify-baseline` 缺省即 FATAL。上一包构建点取法=
+   上一包 notes 入库提交 `git log -1 --format=%H -- release-notes/FORK-<上一版>.md`，
+   或传 `--verify-baseline auto` 自动推导（排除本包 notes 后最新的日期形包 notes 入库提交；
+   推导不到=FATAL）；显式越线=`--no-ancestry`（WARN 后继续，台账写明理由）。
+   `REASONIX_BUILD_PREFLIGHT_ONLY=1` 只跑 preflight+integrity+ancestry 三门不进入构建
+   （验门红绿不烧十分钟构建；tl2397 冒烟门等后续独立门步骤在此接缝接入）。
 3. **[1.55/3] 桥签名新鲜度（tl2198 A3）**：检出漂移/缺失 → 自动 `wails generate module`
    （wails CLI 解析序=REASONIX_WAILS_BIN→PATH→GOPATH 全路径）→ 重检；regen 后仍红=
    真契约失配（models.ts 注册表并账人工，pkg148-r7 判例）。
@@ -109,3 +116,21 @@
 7. **拦截日志自动归档（tl2198 件5）**：每轮 build 全量 tee 到
    `<workspace>/docs/reasonix/build-logs/<版本>/r<N>-<HHMMSS>.log`（轮次自动递增；轮转策略见
    脚本头注释与交付报告）——包149 r2~r9 八轮明细未留档的教训，判例复盘不再靠文件名考古。
+
+## 五、同包返修重出（tl2385 固化，20261220 用户定）
+
+装机后发现致命问题、返修且**无新功能点**时，**仍算同一个包**，不另起包号：
+
+| 项 | 口径 |
+|---|---|
+| 包号 | **不变**；下一批新功能才起新包号 |
+| 版本号 | **换新**——RestartAndUpdate 需要唯一版本号，不能沿用坏版本号（时间戳后缀天然唯一） |
+| release notes | **每版本一份**（出包门按文件名取最新一份）；新 notes 的 `<!-- claims: ... -->` 只列返修分支 |
+| changelog | 同一日期分节下**只保留一个版本条目**（现行版本；前一版在条目内标作废；日计数不增——站点按版本标题数计） |
+| 版本计划矩阵 | 该包行**原地更新**（版本/日期/状态），不新增行 |
+| 出包台账 | 同一台账文件追加**热修节**，不另开新台账 |
+| tl 号 | 返修用**原 tl 号**（回 done）；机制修复类新工作**另立项** |
+| 门 | 出包必须带 ancestry 门（tl2385 起默认启用，见第四节第 2 条） |
+
+判例=包165：首发 1031 装机启动必崩（tl2171）→ 热修重出 1140；changelog 曾写成两个版本条目，
+站点日计数按版本标题数计渲染成「2026-12-20（2 个包）」，已并回单条目（12dff1052d）。
