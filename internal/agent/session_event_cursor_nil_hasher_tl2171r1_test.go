@@ -1,23 +1,13 @@
 package agent
 
-// tl2171 R1 回归面：nil hasher 读路径 × 已发布 cursor。
-//
-// 包165（1.38.3-20261220-1031）装机致命崩溃的复现钉
-// （crash-fatal/69940.log，栈顶 sessionEventCursorResume）：digest 逐条
-// 重喂循环里直接访问字段 hasher.err，而只读调用方按既有契约传 nil hasher
-// （session_content.go loadSessionUserMessagesWithLimits 的
-// loadSessionTranscript(..., nil)）→ nil 解引用 panic。触发链=恢复标签页 →
-// rebindInbox → reconcileInboxOnRecovery → AppliedSteerReceiptTexts →
-// LoadSessionUserMessages：只要该会话磁盘上有合法 cursor 就必崩（升级后
-// 启动即崩）。
-//
-// 契约钉法：*sessionTranscriptHasher 的全部方法容忍 nil 接收者（见
-// save_persist_state.go 的 s == nil 守卫）；新增代码不得绕过方法直接访问
-// 其字段。本面两条均为稳定复现类（确定性构造），×1 口径。
+// tl2171 R1 回归面：nil hasher 读路径 × 已发布 cursor——包165（1.38.3-20261220-1031）
+// 装机启动必崩的复现钉（crash-fatal/69940.log）。*sessionTranscriptHasher 全部方法
+// 容忍 nil 接收者，只读调用方按契约传 nil；触碰它只能走方法、禁直访字段。
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -157,4 +147,21 @@ func TestTL2171R1SessionExportDoesNotPanicAfterCursorPublished(t *testing.T) {
 	}
 	// 夹具无 canonical 摘要可剥：导出必须与源转录逐字节一致。
 	tl2171RequireSameMsgsAndDigest(t, exported, reference, "export after cursor")
+}
+
+// TestTL2171R1HasherFailedIsNilSafe pins the accessor the fix relies on: a nil
+// hasher is a legitimate production shape and must report "not failed".
+func TestTL2171R1HasherFailedIsNilSafe(t *testing.T) {
+	var nilHasher *sessionTranscriptHasher
+	if nilHasher.failed() {
+		t.Fatalf("nil hasher must not report failure")
+	}
+	fresh := newSessionTranscriptHasher()
+	if fresh.failed() {
+		t.Fatalf("fresh hasher must not report failure")
+	}
+	fresh.err = errors.New("boom")
+	if !fresh.failed() {
+		t.Fatalf("hasher with err must report failure")
+	}
 }

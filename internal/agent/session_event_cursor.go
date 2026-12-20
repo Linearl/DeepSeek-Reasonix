@@ -339,11 +339,9 @@ func sessionEventCursorResume(
 		fed := true
 		for _, m := range ckptMsgs {
 			hasher.add(m)
-			// hasher 可为 nil（只读调用方不需要摘要，loadSessionUserMessages 一族
-			// 显式传 nil）：其方法全部容忍 nil 接收者，这里同样不得绕过方法直接
-			// 触碰字段——否则有 cursor 的会话走只读路径即 nil 解引用崩溃
-			// （tl2171 R1，包165 装机崩溃 69940.log 的栈顶）。
-			if hasher != nil && hasher.err != nil {
+			// hasher 可为 nil（只读调用方传 nil）：只走 nil 安全方法、禁直访字段
+			// ——直访 hasher.err 即包165 装机启动必崩的栈顶（tl2171 R1）。
+			if hasher.failed() {
 				fed = false
 				break
 			}
