@@ -84,7 +84,10 @@ func BuildModelsView(cfg *config.Config, current, label string, catalog []provid
 	modelCounts := make(map[string]int)
 	for i := range cfg.Providers {
 		p := &cfg.Providers[i]
-		if !p.Configured() {
+		// tl2400: Hidden = "out of every picker" (ProviderEntry.Hidden), and this
+		// view feeds the serve/servepool model pickers — a disabled provider
+		// stays out even when configured, matching the desktop filter.
+		if !p.Configured() || p.Hidden {
 			continue
 		}
 		models := p.ChatModelList()
