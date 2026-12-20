@@ -49,6 +49,17 @@ var allRules = []string{
 	ruleDesktopDep, ruleDesktopShell,
 }
 
+// defaultGatePaths fills in the baseline locations under the scanned root
+// when the matching flags were not given.
+func defaultGatePaths(root, baselinePath, desktopBaselinePath *string) {
+	if *baselinePath == "" {
+		*baselinePath = filepath.Join(*root, "tools", "repolint", "baseline.json")
+	}
+	if *desktopBaselinePath == "" {
+		*desktopBaselinePath = filepath.Join(*root, "tools", "repolint", "desktop-dep-baseline.json")
+	}
+}
+
 func main() {
 	root := flag.String("root", ".", "repository root to scan")
 	baselinePath := flag.String("baseline", "", "baseline file (default <root>/tools/repolint/baseline.json)")
@@ -59,12 +70,7 @@ func main() {
 	fingerprintList := flag.Bool("fingerprint-list", false, "print desktop rule findings as fingerprint triples (sha256, rule, file, target) for hand-reviewing desktop-dep-baseline.json; does not judge or write anything")
 	flag.Parse()
 
-	if *baselinePath == "" {
-		*baselinePath = filepath.Join(*root, "tools", "repolint", "baseline.json")
-	}
-	if *desktopBaselinePath == "" {
-		*desktopBaselinePath = filepath.Join(*root, "tools", "repolint", "desktop-dep-baseline.json")
-	}
+	defaultGatePaths(root, baselinePath, desktopBaselinePath)
 
 	findings, err := run(*root)
 	if err != nil {
@@ -80,6 +86,9 @@ func main() {
 		}
 		return
 	}
+
+	// The nil-receiver redline (tl2384) is zero-tolerance (see nilreceiver.go).
+	gateNilReceiver(&findings)
 
 	// The process-enumeration redline (tl2278) is fingerprint-gated like the
 	// desktop rules below: shrink-only whitelist, no -update channel, never
@@ -177,25 +186,54 @@ func run(root string) ([]Finding, error) {
 	}
 	var findings []Finding
 	imports := map[string][]importRef{}
-	for _, rel := range paths {
-		src, err := parseSource(root, rel)
-		if err != nil {
-			return nil, err
+	// nil-receiver needs one whole Go package at once: sorted walk order
+	// interleaves a package's files with its subpackages', so batch by
+	// directory and drop each package's ASTs once it has been checked.
+	for _, group := range groupByDir(paths) {
+		var pkgFiles []*sourceFile
+		for _, rel := range group {
+			src, err := parseSource(root, rel)
+			if err != nil {
+				return nil, err
+			}
+			if src == nil {
+				continue
+			}
+			if src.file != nil && !src.isTest() {
+				pkgFiles = append(pkgFiles, src)
+			}
+			findings = append(findings, checkSize(src)...)
+			if src.file == nil {
+				continue
+			}
+			findings = append(findings, checkComments(src)...)
+			findings = append(findings, checkComplexity(src)...)
+			findings = append(findings, checkStructState(src)...)
+			findings = append(findings, checkProcEnum(src)...)
+			imports[rel] = src.importRefs()
 		}
-		if src == nil {
-			continue
-		}
-		findings = append(findings, checkSize(src)...)
-		if src.file == nil {
-			continue
-		}
-		findings = append(findings, checkComments(src)...)
-		findings = append(findings, checkComplexity(src)...)
-		findings = append(findings, checkStructState(src)...)
-		findings = append(findings, checkProcEnum(src)...)
-		imports[rel] = src.importRefs()
+		findings = append(findings, checkNilReceiverPkg(pkgFiles)...)
 	}
 	return append(findings, append(checkLayering(imports), checkDesktopDeps(imports)...)...), nil
+}
+
+// groupByDir splits the walk order into per-directory batches, keeping every
+// file of one directory in the same batch (first-appearance order).
+func groupByDir(paths []string) [][]string {
+	buckets := map[string][]string{}
+	var order []string
+	for _, rel := range paths {
+		dir := filepath.Dir(rel)
+		if _, seen := buckets[dir]; !seen {
+			order = append(order, dir)
+		}
+		buckets[dir] = append(buckets[dir], rel)
+	}
+	groups := make([][]string, 0, len(order))
+	for _, dir := range order {
+		groups = append(groups, buckets[dir])
+	}
+	return groups
 }
 
 func report(findings []Finding) {
