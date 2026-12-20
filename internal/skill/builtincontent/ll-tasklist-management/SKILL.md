@@ -8,7 +8,7 @@ description: tasklist（tl）操作速查——agent 无内置 tasklist 工具�
 > 权威全文=`docs/reasonix/tasklist/README.md`（接口与状态语义）+ workspace `AGENTS.md`「tasklist（tl）」节（回写纪律）；本技能=agent 速查层，冲突时以 README 为准。
 > 适用：宿主工具列表**没有**内置 tasklist 工具的会话；有内置工具时优先用工具。
 >
-> **技能自带脚本**（1746 双通道定稿：外部 agent 用技能中的脚本）：本技能目录随包内置 `tl.py` + `_tl_lock.py`——外部 agent（zcode/Codex 等）拿到技能即可直接运行，无需另装：`python <技能目录>/tl.py <子命令>`。数据路径自动定位 `<workspace>/.reasonix/tasklist`（1746 Q2 迁移后），跨机用 `TL_DIR`/`TL_DB` 或 `--dir/--db` 指定；写操作（add/set/edit/commit）全部走此脚本，与本机 tl.py 同源同语义。
+> **技能自带脚本**（1746 双通道定稿：外部 agent 用技能中的脚本）：本技能目录随包内置 `tl.py` + `_tl_lock.py`——外部 agent（zcode/Codex 等）拿到技能即可直接运行，无需另装：`python <技能目录>/tl.py <子命令>`。数据路径自动定位 `<workspace>/.reasonix/tasklist`（1746 Q2 迁移后），跨机用 `TL_DIR`/`TL_DB` 或 `--dir/--db` 指定；写操作（add/del/set/edit/commit）全部走此脚本，与本机 tl.py 同源同语义。
 
 ## 1. 定位与路径
 
@@ -18,18 +18,20 @@ description: tasklist（tl）操作速查——agent 无内置 tasklist 工具�
 
 ## 2. 子命令速查（注意：没有 `get` 和 `sql`）
 
-> **`--dir` / `--db` 是全局参数，放在子命令之前**：`python tl.py --db <path> add …`（写在 `add` 后面会报 unrecognized arguments，20261129 实锤）。`--db` 指向新路径时**首任务自动开库**（写路径 makedirs+最小 schema；读路径不建，未建库读=报错属预期）。
+> **`--dir` / `--db` 是全局参数，放在子命令之前**：`python tl.py --db <path> add …`（写在 `add` 后面会报 unrecognized arguments，20261129 实锤）。`--db` 指向新路径时**首任务自动开库**（写路径 makedirs+最小 schema；读路径不建，未建库读=报错属预期）。**号段台账（`.claimed-ids.json`）与 `changelog.tsv` 随 db 所在目录（tl2190②③）**——`--db` 换库即独立号段，新库首件 num=1，不再接全局号段；doctor 占号 warn 只核对本库台账。
 >
 > **脚本三处同步纪律**（本技能带脚本后新增）：改 `tl.py` 必须同步三份——①workspace `docs/reasonix/tasklist/scripts/`（主用）②仓 `internal/skill/builtincontent/ll-tasklist-management/`（随包 embed）③本机 `%APPDATA%/reasonix/skills/ll-tasklist-management/`（物化副本）。只改①=技能副本滞后（20261130 实锤：exe 内嵌旧版缺懒创建）。
 
 | 命令 | 用途 |
 |---|---|
-| `add "标题" --prio P1 --domain 领域 --body "$(cat file)"` | 立项。**`--prio` 与 `--domain` 均必填**（缺省 argparse 直接拒绝——20261205 起强制，tl2045 空字段判例）；**prio 取值 P0-P3**（写数字 2 会被拒）；正文含 shell 反引号/长文用 `--body-file` |
+| `add "标题" --prio P1 --domain 领域 --body-file file.md` | 立项。**`--prio` 与 `--domain` 均必填**（缺省 argparse 直接拒绝——20261205 起强制，tl2045 空字段判例）；**prio 取值 P0-P3**（写数字 2 会被拒）；正文用 `--body-file`（tl2190① add 原生支持，>8KB 长文必用；短文本可用 `--body "…"`） |
 | `set <num> <status> --note "…"` | 改状态+追加备注（status 必须英文枚举）；只给 `--note` 不给 status=只补备注 |
 | `show <num>` | 看单条（**没有 `get` 子命令**） |
 | `list --status pending` / `search 关键词` | 列表/搜索 |
 | `stats` | 按状态/优先级/领域统计 |
 | `edit <num> --title/--prio/--body-file` | 改正文字段 |
+| `edit <num> --renum <new>` | 改号（tl2190⑧：撞已有号/预占号拒绝+changelog 留痕——误分配号用它收敛，不必删库重建） |
+| `del <num>`（别名 `rm`） | 删任务（tl2190⑥）：默认软删（status→cancelled 行保留留痕）；`--hard` 物理删+changelog 留唯一痕（回收语义） |
 | `log` | changelog 最近 40 条 |
 | `commit -m "…"` | 提交（1746 Q2 数据迁 .reasonix 后**降级为滚动备份**，追溯用 `tl log`；旧行为=提交 workspace 仓） |
 | `doctor` | 自检 |
@@ -44,9 +46,11 @@ description: tasklist（tl）操作速查——agent 无内置 tasklist 工具�
 - **r2/r3 返修件（同域 ≥2 轮打回）升 verified 前必须复现用户原始报障路径一次**（复盘 S3：测试绿≠用户场景覆盖，1255「41/0 全绿用户实锤仍跳」判例）。
 - blocked=冻结/候前置；cancelled=不需要/被取代（附决策依据）。
 
-## 4. 禁预写件号（硬纪律）
+## 4. 立项顺序：先拿号，再写任务书（硬纪律，禁预判号）
 
-`tl add` **返回件号之前**，任何文档/note/commit 里不得写死该件号——用占位后回填（20261129 实锤：曾笔误 1856）。add 成功后拿到真实号再引用。
+**顺序原则**：`tl add` 拿号 → **用返回号写任务书文件（文件命名含在内）** → `edit --body-file` 回写。`tl add` **返回件号之前**，任何文档/note/commit/**任务书文件名**里不得写死该件号——用占位后回填（20261129 实锤：曾笔误 1856）。add 成功后拿到真实号再引用。
+
+> 判例（20261216 gc线撞号事故）：先用预判号（tl2255/2256/2257）命名任务书文件、再 `tl add` 拿号，返回真号（tl2265/2266/2267）后没回头改文件名，预判号文件覆盖了同名旧任务书。**拿号在前、写书在后；文件名同禁预判号。**
 
 ## 5. 判 done 真伪：查重三查（派单/汇报前）
 
@@ -83,4 +87,22 @@ python scripts/tl.py commit -m "回写 <num> done"
 - **同一套接口**：外部 agent 在同机工作区直接跑 `python docs/reasonix/tasklist/scripts/tl.py …`（路径以 `global-workspace` 根为基准），子命令/状态语义/禁裸 sqlite/禁预写件号全部同样适用——本技能即为「宿主未内置 tasklist 工具」的 agent（含 zcode）提供的参考。
 - **分工惯例**：交付方（如 zcode）交付时可直接 `set done --note` 回写自己的件并 `commit`；**verified（验收）通常由验收方升级**——r2/r3 件升 verified 前仍须复现用户报障路径。
 - **跨方一致**：回写后 `git status` 确认 db+changelog 已提交，避免单方未提交造成对方 pull 冲突；note 里注明证据（commit 号/装机版本），供对方三查验真。
+
+## 9. 新项目开库（项目级任务库，tl2190④）
+
+非 global-workspace 的新项目要独立任务库时（号段/日志随库独立，tl2190②③）：
+
+```bash
+# 1) 首个写操作自动开库（makedirs + 最小 schema；读路径不建库）
+python <技能目录>/tl.py --db <项目根>/.reasonix/tasklist/tasklist.db \
+  add "首件标题" --prio P1 --domain <领域> --body-file <任务书.md>
+# 2) 确认：新库首件 num=1（不接全局号段）、doctor 日志行指向项目内
+python <技能目录>/tl.py --db <项目根>/.reasonix/tasklist/tasklist.db doctor
+python <技能目录>/tl.py --db <项目根>/.reasonix/tasklist/tasklist.db list
+```
+
+- `--db` 必须放在子命令**之前**（全局参数，见 §2 注意）。
+- 号段台账（`.claimed-ids.json`）与 `changelog.tsv` 落在 db 同目录——多项目互不串台；doctor 占号 warn 只核对本库台账。
+- 误分配号用 `edit <num> --renum <new>` 收敛（撞号拒绝）；不要的件用 `del <num>`（默认软删留痕）——无需删库重建（Harry_Potter 20261212 现场即此场景）。
+- 项目库的 doctor git 行只报宿主仓状态并注明「与 tl 数据无关」（tl2190⑨），不会出现「未提交 => `tl commit`」误导关联；tl 数据安全用 `tl backup`。
 
