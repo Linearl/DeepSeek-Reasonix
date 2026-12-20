@@ -18,8 +18,6 @@ package config
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -89,6 +87,9 @@ type userAssemblyEntry struct {
 	key       string
 	createdAt time.Time
 
+	// tl2390:构建实际消费的原始字节键。再次取键==该键才可重挂/发布;
+	// 空=无法自证(LKG/默认模板),不进任何缓存层。
+	consumedKey              string
 	templateJSON             []byte
 	systemPromptFileSource   promptFileSource
 	providerSources          map[string]providerSourceScope
@@ -194,17 +195,7 @@ func userAssemblyCacheKey() (string, string, error) {
 			}
 		}
 	}
-	digest := sha256.New()
-	digest.Write([]byte(ReasonixHomeDir()))
-	digest.Write([]byte{0})
-	digest.Write([]byte(userPath))
-	digest.Write([]byte{0})
-	digest.Write(content)
-	digest.Write([]byte{0})
-	digest.Write([]byte(userAssemblyBuildIdentity()))
-	digest.Write([]byte{0})
-	fmt.Fprintf(digest, "%d/%d", userAssemblyDefaultStructureVersion, userAssemblyDiskFormatVersion)
-	key := hex.EncodeToString(digest.Sum(nil))
+	key := userAssemblyCacheKeyForContent(userPath, content)
 	return key, key[:8], nil
 }
 
@@ -395,14 +386,6 @@ func normalizeNumberTree(v any) any {
 	}
 }
 
-// tl2390BuildHook is a deterministic test seam placed exactly in the save
-// interleave window: after the build consumed every template byte and before
-// the re-key read. Always nil in production (one nil comparison, zero cost);
-// tests run a real save through writeConfigFileResolved at that fixed point
-// instead of guessing with sleeps. The window semantics are independent of
-// goroutine scheduling — a cross-process save lands in the same interval.
-var tl2390BuildHook func()
-
 // LoadBootRuntimeSnapshotForRoot is the tl1860 boot config path: it returns
 // the same observable result as LoadModelRuntimeSnapshot (load + freeze +
 // edit-lock contract) assembled through the three-layer cache, plus the
@@ -443,21 +426,20 @@ func LoadBootRuntimeSnapshotForRoot(root string) (*Config, BootAssemblyInfo, err
 		if err != nil {
 			return nil, info, err
 		}
-		// tl2390 测试同步缝:窗口=模板字节消费完成→再次取键之前。
 		if tl2390BuildHook != nil {
 			tl2390BuildHook()
 		}
-		// User-side migrations may have rewritten the config file after the
-		// key's bytes were read. Re-hash and file the entry under the key the
-		// NEXT boot will compute, so the upgraded config is cached on first
-		// build instead of rebuilding once more.
-		if newKey, newPrefix, keyErr := userAssemblyCacheKey(); keyErr == nil && newKey != key {
+		// tl2390 键↔模板同源门:迁移改写 → 再取键==consumedKey 重挂合法
+		// (升级首建即缓存);外部并发保存 → 不等,条目不发布,下次启动重算。
+		if newKey, newPrefix, keyErr := userAssemblyCacheKey(); keyErr == nil && newKey == entry.consumedKey {
 			entry.key = newKey
 			info.KeyPrefix = newPrefix
+		} else if keyErr == nil {
+			slog.Warn("config: assembly build raced an external save; skipping cache for this boot",
+				"built_key", key[:8], "file_key", newKey[:8])
 		}
-		// Migration errors must not be cached: the next boot has to retry
-		// (matching today's per-boot behavior for failed migrations).
-		if !assemblyMigrationsFailed(&entry.migrations) {
+		// 迁移报错不缓存;tl2390:键与模板不同源(含 LKG)不发布。
+		if !assemblyMigrationsFailed(&entry.migrations) && entry.key == entry.consumedKey {
 			userAssemblyPoolInsert(entry)
 			userAssemblyDiskSave(entry.key, entry)
 		}
@@ -645,20 +627,18 @@ func userAssemblyBuild(root string, key string) (*userAssemblyEntry, error) {
 
 	var tomlSources []string
 	userDefaultModelExplicit := false
-	if uc := userConfigLoadPath(); uc != "" {
+	var consumedRaw []byte // tl2390:模板实际消费的 user config 原始字节;LKG 分支清空
+	if uc := userPath; uc != "" {
 		if _, err := resolveConfigAccessPath(uc, true); err != nil {
 			return nil, err
 		}
 		tomlSources = append(tomlSources, uc)
-		meta, err := mergeFileSnapshot(cfg, uc)
+		meta, err := mergeFileSnapshotWithRead(cfg, uc, tl2390TemplateReader(&consumedRaw))
 		if err != nil {
+			consumedRaw = nil // LKG/默认模板无法与文件字节建立关系
 			// Never rewrite the broken original file. Prefer the last verified
 			// snapshot in memory, then built-in defaults (load.go LKG contract).
-			lkgCfg := Default()
-			lkgCfg.setExpansionEnv(expansionEnv)
-			if envMode := credentialsStoreModeFromEnv(); envMode != "" {
-				lkgCfg.CredentialsStore = envMode
-			}
+			lkgCfg := userAssemblyLkgTemplate(expansionEnv)
 			if lkgErr := loadLastKnownGoodUserConfig(lkgCfg); lkgErr == nil {
 				*cfg = *lkgCfg
 				cfg.addLoadWarning(fmt.Sprintf(
@@ -678,6 +658,7 @@ func userAssemblyBuild(root string, key string) (*userAssemblyEntry, error) {
 			}
 		}
 	}
+	entry.consumedKey = userAssemblyCacheKeyForContent(userPath, consumedRaw) // tl2390:键=模板消费字节键;nil=无文件形态
 	if cfg.systemPromptFileSource == promptFileSourceUnknown && cfg.Agent.SystemPromptFile != "" {
 		cfg.systemPromptFileSource = promptFileSourceUser
 	}
