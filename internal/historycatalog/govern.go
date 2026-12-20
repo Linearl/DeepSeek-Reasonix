@@ -20,6 +20,14 @@ const (
 	// persist batch does not immediately re-trigger eviction.
 	evictTargetPercent = 80
 	maxEvictRounds     = 8
+	// wipeConvergenceFloorPercent (tl2386): a wipe+rebuild only pays off when
+	// the rebuilt projection is meaningfully smaller than the pre-wipe size —
+	// that is the legacy-rows case (#8717) where old rules indexed untruncated
+	// tool text. When the rebuilt size stays at or above this share of the
+	// recorded pre-wipe size, the live working set simply exceeds the cap and
+	// wiping again would loop wipe→full rebuild→wipe forever; the govern pass
+	// then degrades to evicting down to the 80% target, which is stable.
+	wipeConvergenceFloorPercent = 60
 )
 
 func resolveMaxBytes(option int64, configuredMB int) int64 {
@@ -63,10 +71,45 @@ func (c *Catalog) governSize(ctx context.Context) {
 		return
 	}
 	if size > rebuildOversizeFactor*c.opts.MaxBytes {
+		// tl2386: a prior wipe+rebuild under this cap that failed to converge
+		// must not repeat the empty-window/full-reload cycle — degrade to
+		// eviction. The mark is reset by a changed cap or an explicit rebuild.
+		if c.oversizeWipeExhausted(ctx, size) {
+			c.evictToTarget(ctx, size)
+			return
+		}
+		c.setOversizeWipeMark(ctx, size, c.opts.MaxBytes)
 		c.wipeForRebuild(ctx)
 		return
 	}
 	c.evictToTarget(ctx, size)
+}
+
+// oversizeWipeMark reads the persisted pre-wipe size and cap recorded by the
+// last oversize wipe. Zero size means the mark is unset.
+func (c *Catalog) oversizeWipeMark(ctx context.Context) (size, capBytes int64) {
+	err := c.db.QueryRowContext(ctx, `SELECT oversize_wipe_size,oversize_wipe_cap FROM history_state WHERE id=1`).Scan(&size, &capBytes)
+	if err != nil {
+		return 0, 0
+	}
+	return size, capBytes
+}
+
+// setOversizeWipeMark persists the pre-wipe size and the cap in effect, so the
+// next govern pass can tell a failed rebuild from a legacy-rows convergence.
+func (c *Catalog) setOversizeWipeMark(ctx context.Context, size, capBytes int64) {
+	_, _ = c.db.ExecContext(ctx, `UPDATE history_state SET oversize_wipe_size=?,oversize_wipe_cap=? WHERE id=1`, size, capBytes)
+}
+
+// oversizeWipeExhausted reports whether the persisted mark proves that a
+// wipe+rebuild under the current cap cannot shrink the projection enough: the
+// rebuilt size stayed at or above wipeConvergenceFloorPercent of the recorded
+// pre-wipe size. A mark recorded under a different cap (max_mb changed and the
+// process restarted) does not apply.
+func (c *Catalog) oversizeWipeExhausted(ctx context.Context, size int64) bool {
+	markSize, markCap := c.oversizeWipeMark(ctx)
+	return markSize > 0 && markCap == c.opts.MaxBytes &&
+		size >= markSize*wipeConvergenceFloorPercent/100
 }
 
 func wipeProjectionRows(ctx context.Context, tx *sql.Tx) error {
@@ -113,6 +156,9 @@ func (c *Catalog) wipeForRebuild(ctx context.Context) {
 		return
 	}
 	c.reclaimDiskSpace(ctx)
+	// tl2386: coverage is unknown until every registered root rebuilds to a
+	// ready row; refreshStatus reports still building meanwhile.
+	c.wipePending.Store(true)
 	c.markAllRootsDirty()
 	c.publish(revision, nil, "rebuild-oversize")
 }

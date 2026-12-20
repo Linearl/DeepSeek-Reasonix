@@ -89,7 +89,10 @@ func (t historyTool) Execute(ctx context.Context, args json.RawMessage) (string,
 		formatted := formatHits(in.Query, hits)
 		if statusProvider, ok := t.searcher.(interface{ IndexStatus() historycatalog.Status }); ok {
 			status := statusProvider.IndexStatus()
-			if status.State != "ready" || status.Pending > 0 || (status.Total > 0 && status.Indexed < status.Total) {
+			// tl2386: one shared coverage predicate with the desktop consumer —
+			// governance wipes and rebuild hand-offs must never present unknown
+			// coverage as a complete empty result.
+			if historycatalog.CoverageIncomplete(status) {
 				formatted = fmt.Sprintf("History index is still building (%d/%d); results may be incomplete.\n\n%s", status.Indexed, status.Total, formatted)
 			}
 		}

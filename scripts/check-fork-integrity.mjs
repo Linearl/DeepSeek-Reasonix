@@ -1726,6 +1726,16 @@ export const CHECKS = [
   // #9692 对齐——宪法 II 独立演进后永假。防回流：包内任一文件重现即红。
   { feature: "tl2261 turncontrol 死包已删（防回流钉：包不存在）", fileMustBeAbsent: "internal/turncontrol/server.go" },
 
+  // tl2386（2026-12-20）历史索引超限治理：假空结果与反复全量重建两防线。
+  // ①覆盖判据单源——桌面 binds_history.go 与 agent history 工具 tool.go 共用
+  //   CoverageIncomplete，refreshStatus 在 wipe 空窗抬 Pending；任一端改回手写
+  //   公式或判据丢失=假空回归（清空后报「完整空结果」）。
+  // ②防循环——wipe 前体积持久标记（history_state V2 列），重建后未收敛则
+  //   降级逐出不再清空；Open 启动检查同守。机制被删=wipe→重建→wipe 循环回归。
+  { feature: "tl2386 覆盖完整性判据单源（桌面/工具共用，空窗抬 Pending）·判据本体", file: "internal/historycatalog/coverage.go", patterns: ["func CoverageIncomplete(status Status) bool"] },
+  { feature: "tl2386 覆盖完整性判据单源（桌面/工具共用，空窗抬 Pending）·空窗抬升状态", file: "internal/historycatalog/catalog.go", patterns: ["wipePending atomic.Bool"] },
+  { feature: "tl2386 索引超限防循环（wipe 无效降级逐出 + 持久标记）", file: "internal/historycatalog/govern.go", patterns: ["oversizeWipeExhausted", "wipeConvergenceFloorPercent", "setOversizeWipeMark"] },
+
 ];
 
 // Run the checklist against `root` (defaults to the full CHECKS manifest).

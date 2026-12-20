@@ -45,6 +45,9 @@ type Catalog struct {
 	closeDone  chan struct{}
 	closeErr   error
 	stats      indexStats
+	// tl2386: a wipe that committed before any root was registered (startup
+	// wipe, tokenizer bump) leaves coverage unknown; see coverage.go.
+	wipePending atomic.Bool
 }
 
 // indexStats counts how indexing spends its work (task 195). The counters are
@@ -142,9 +145,10 @@ func Open(ctx context.Context, opts Options) (*Catalog, error) {
 	go c.worker()
 	// A far-over-cap index from before the cap existed (#8717) is cheaper to
 	// rebuild than to evict session-by-session; wipe async so startup never
-	// blocks. Registered roots rescan afterwards and re-index truncated.
+	// blocks. tl2386: a non-converged rebuild won't restart the cycle on startup.
 	if !opts.InMemory && strings.TrimSpace(opts.Path) != "" &&
-		historyDBFileSize(opts.Path) > rebuildOversizeFactor*opts.MaxBytes {
+		historyDBFileSize(opts.Path) > rebuildOversizeFactor*opts.MaxBytes &&
+		!c.oversizeWipeExhausted(ctx, historyDBFileSize(opts.Path)) {
 		c.wg.Go(func() {
 			c.wipeForRebuild(c.ctx)
 		})
@@ -172,6 +176,7 @@ func (c *Catalog) ensureTokenizerVersion(ctx context.Context) error {
 		_ = tx.Rollback()
 		return err
 	}
+	c.wipePending.Store(true)
 	return tx.Commit()
 }
 
@@ -700,7 +705,7 @@ func bump(ctx context.Context, tx *sql.Tx) (uint64, error) {
 }
 
 func (c *Catalog) Search(ctx context.Context, req SearchRequest) (SearchResult, error) {
-	out := SearchResult{Items: []Candidate{}, Revision: c.revision.Load(), Partial: c.Status().Pending > 0}
+	out := SearchResult{Items: []Candidate{}, Revision: c.revision.Load(), Partial: CoverageIncomplete(c.Status())}
 	terms, err := retrieval.QueryTerms(req.Query)
 	if err != nil {
 		return out, err
@@ -841,6 +846,7 @@ func (c *Catalog) refreshStatus(ctx context.Context) {
 	_ = c.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(total),0) FROM history_roots`).Scan(&total)
 	_ = c.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM history_roots WHERE state<>'ready'`).Scan(&pending)
 	_ = c.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM history_sources WHERE health='corrupt'`).Scan(&failed)
+	pending = c.raisePendingForUnfinishedRebuild(ctx, pending) // tl2386, see coverage.go
 	c.statusMu.Lock()
 	c.status.Indexed, c.status.Total, c.status.Pending, c.status.Failed = indexed, total, pending, failed
 	c.status.Revision = c.revision.Load()

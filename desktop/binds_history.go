@@ -308,7 +308,7 @@ func (a *App) GetHistoryIndexStatus() HistoryIndexStatus {
 func (a *App) SearchHistoryContent(req HistorySearchRequest) HistorySearchPage {
 	status := a.GetHistoryIndexStatus()
 	out := HistorySearchPage{Items: []HistorySearchHit{}, Status: status, Revision: status.Revision,
-		Partial: status.State != "ready" || status.Pending > 0 || (status.Total > 0 && status.Indexed < status.Total)}
+		Partial: historycatalog.CoverageIncomplete(status)}
 	catalog := history.SharedCatalog()
 	if catalog == nil || strings.TrimSpace(req.Query) == "" {
 		return out
@@ -344,6 +344,13 @@ func (a *App) SearchHistoryContent(req HistorySearchRequest) HistorySearchPage {
 		return out
 	}
 	out.Items, out.NextCursor = items, nextCursor
+	// tl2386: governance/rebuild may have started or finished while the pages
+	// were pulled; re-apply the shared predicate. A settled complete coverage
+	// keeps the pre-query status (and revision) untouched for cursor consistency.
+	if refreshed := catalog.Status(); historycatalog.CoverageIncomplete(refreshed) {
+		out.Status = refreshed
+		out.Partial = true
+	}
 	return out
 }
 
