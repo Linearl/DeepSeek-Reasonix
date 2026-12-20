@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -137,4 +138,23 @@ func TestTL2171R1UserMessageReadDoesNotPanicAfterCursorPublished(t *testing.T) {
 	if len(got.msgs) != len(reference.msgs) {
 		t.Fatalf("hasher-backed read diverges: got %d msgs want %d", len(got.msgs), len(reference.msgs))
 	}
+}
+
+// TestTL2171R1SessionExportDoesNotPanicAfterCursorPublished covers the second
+// nil-hasher production entry (session_export_v1.go ExportSessionSchemaOne →
+// loadSessionTranscript(..., nil)): the crash report only surfaced the first
+// one, and both funnel into the same choke point.
+func TestTL2171R1SessionExportDoesNotPanicAfterCursorPublished(t *testing.T) {
+	sessionPath, _, reference := tl2171R1SessionWithPublishedCursor(t)
+
+	dst := filepath.Join(t.TempDir(), "export.jsonl")
+	if err := ExportSessionSchemaOne(sessionPath, dst); err != nil {
+		t.Fatalf("export with a published cursor: %v", err)
+	}
+	exported, err := tl2169DecodeTranscript(t, dst, newSessionTranscriptHasher())
+	if err != nil {
+		t.Fatalf("read back export: %v", err)
+	}
+	// 夹具无 canonical 摘要可剥：导出必须与源转录逐字节一致。
+	tl2171RequireSameMsgsAndDigest(t, exported, reference, "export after cursor")
 }
