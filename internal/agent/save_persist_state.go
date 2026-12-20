@@ -563,7 +563,11 @@ func sessionMessagesEncodedSize(msgs []provider.Message) (int64, error) {
 
 // sessionTranscriptHasher accumulates the transcript digest one message at a
 // time, exactly like digestAndSizeSessionMessages, so load paths hash during
-// decode instead of re-serializing. A nil receiver disables hashing.
+// decode instead of re-serializing. nil is a legal production value —
+// read-only callers pass a nil hasher — so its fields are touched only by its
+// own nil-safe methods (tl2384: repolint nil-receiver watches this contract).
+//
+//repolint:nil-receiver
 type sessionTranscriptHasher struct {
 	h   hash.Hash
 	err error
