@@ -190,8 +190,14 @@ func tl2368Observe(a *Agent, prov *tl2368EchoProvider, rec *tl2368EventRecorder)
 	for i := 0; i < 68; i++ {
 		k := fmt.Sprintf("rxmarker%03d", i)
 		inDigest := strings.Contains(digest, k)
+		// 「逐字保留」只数非摘要消息——canonical 全量摘要副本本身在视图里，
+		// 其文本（回声摘要）含全部被折标记，混数会把「由摘要代表」误判成
+		// 「原文保留」。
 		inView := false
 		for _, m := range view {
+			if isCompactionSummary(m) {
+				continue
+			}
 			if strings.Contains(m.Content, k) {
 				inView = true
 				break

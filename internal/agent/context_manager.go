@@ -449,11 +449,55 @@ func (m ContextManager) prepareOnce(ctx context.Context, policy ContextPreparePo
 	return m.foldContext(ctx, prepared, policy, inputHash, est, fold, hard, forceFold)
 }
 
+// compactionOperationTrace 是 tl2368 的一次操作跨轮累计：「一次操作统计涵盖
+// 所有轮次」。轮数与各轮出口在此累计，foldContext 的所有返回路径经 defer 一
+// 次成行；每轮的分段/合并/请求明细仍由各轮自身的 extract chunk plan /
+// chunked summary run / compaction done 行与遥测承载，本行只做操作级对账。
+type compactionOperationTrace struct {
+	agent    *Agent
+	trigger  string
+	start    time.Time
+	rounds   int
+	outcomes []string
+}
+
+func (t *compactionOperationTrace) round(outcome CompactionOutcome, err error) {
+	t.rounds++
+	switch {
+	case err != nil:
+		t.outcomes = append(t.outcomes, "error")
+	case outcome == CompactionInstalled:
+		t.outcomes = append(t.outcomes, "installed")
+	case outcome == CompactionNoop:
+		t.outcomes = append(t.outcomes, "noop")
+	case outcome == CompactionDeferred:
+		t.outcomes = append(t.outcomes, "deferred")
+	default:
+		t.outcomes = append(t.outcomes, fmt.Sprintf("outcome_%d", int(outcome)))
+	}
+}
+
+func (t *compactionOperationTrace) finish() {
+	action := ""
+	t.agent.sess.compactionMu.Lock()
+	if r := t.agent.sess.compactionState.LastReceipt; r != nil {
+		action = r.Action
+	}
+	t.agent.sess.compactionMu.Unlock()
+	slog.Info("agent: compaction operation summary",
+		"trigger", t.trigger, "rounds", t.rounds, "round_outcomes", t.outcomes,
+		"receipt_action", action, "elapsed_ms", time.Since(t.start).Milliseconds())
+}
+
 func (m ContextManager) foldContext(ctx context.Context, prepared PreparedContext, policy ContextPreparePolicy, inputHash string, est, fold, hard int, forceFold bool) (PreparedContext, error) {
 	a := m.agent
 	maxSummaries := maxSummariesFor(policy, est >= hard)
 	ladder := newSummaryLadder(maxSummaries)
 	result := prepared
+	// tl2368: one operation's cross-round tally — every exit funnels through
+	// the deferred finish so the operation-level readout covers all rounds.
+	op := &compactionOperationTrace{agent: a, trigger: policy.Trigger, start: time.Now()}
+	defer op.finish()
 	// Task 303: tracks whether an earlier ladder round already installed a
 	// fold, so a later round's summary failure is reported as a summary-only
 	// problem (compaction kept) instead of "the compaction failed".
@@ -462,6 +506,7 @@ func (m ContextManager) foldContext(ctx context.Context, prepared PreparedContex
 		mustFree := policy.Trigger == CompactionTriggerOverflow || result.InputTokens >= hard
 		outcome, err := a.compactToProjectionLocked(ctx, policy.Trigger, policy.Instructions,
 			ladder.request(forceFold, mustFree, policy.AllowChunkedFallback))
+		op.round(outcome, err)
 		if err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				// tl2367: 取消单独成类（取消），不武装失败 backoff，tl2369 可区分。

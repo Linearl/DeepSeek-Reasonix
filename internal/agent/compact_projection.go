@@ -1082,7 +1082,9 @@ func (a *Agent) summarizeFold(ctx context.Context, trigger string, fold []provid
 	// 单发放行；tl1889 的「850K 视图单发正常完成」形态仍在预算内不受影响）。
 	// pressure 道的预判在规划位点（req.oversizedFold，封顶前区域）——此处
 	// post-cap 判定对被钳到 94% 窗的 pressure fold 永不触发；manual 道不封
-	// 顶，本地判定仍然咬合。tl1675 纪律：道口决策必须落日志，不静默。
+	// 顶，本地判定仍然咬合。tl2368：req.segmentPlan=规划位点「完整折叠区超
+	// 单发预算且不收窄」的统一规划判定，与 oversizedFold 同向直达分段道。
+	// tl1675 纪律：道口决策必须落日志，不静默。
 	// slim（转写梯级）是「单请求替代形态」——它的输入按转写尺自带边界，与
 	// chunkedFallbackApplies「先转写后分块」的既有次序同源：预判不得抢跑。
 	// overflow 道豁免同上（规划点）；mustFree 的 est≥hard pressure 入口不豁免。
@@ -1090,7 +1092,7 @@ func (a *Agent) summarizeFold(ctx context.Context, trigger string, fold []provid
 	// 重写曾把块重复成两份，latched 同 pass 再叠 latch notice，tl1675 守卫
 	// 数出 3 条（want 1）；②latched 同现时只发 latch 那条（同一道口决策的
 	// 第二理由不重复播报，且 tl1675 断言 notices[0] 必须是 latch 理由）。
-	oversized := !req.slim && trigger != CompactionTriggerOverflow && (req.oversizedFold || (segmentEngaged && singleBudget > 0 && foldTokens > singleBudget && foldTokens > a.effectiveContextWindow()))
+	oversized := !req.slim && trigger != CompactionTriggerOverflow && (req.oversizedFold || req.segmentPlan || (segmentEngaged && singleBudget > 0 && foldTokens > singleBudget && foldTokens > a.effectiveContextWindow()))
 	if oversized {
 		slog.Warn("agent: summary pass entering the segmented lane — the fold exceeds one summary request budget",
 			"trigger", trigger, "session", a.sessionLogRef(),
@@ -1407,6 +1409,38 @@ func (a *Agent) compactToProjectionLocked(ctx context.Context, trigger, instruct
 				"fold_tokens", a.guardedSummaryInputTokens(preliminaryFold), "window", window)
 		}
 	}
+	// tl2368 分段保底①（统一规划判定，收窄之前）：先判需要压缩（上方经济性
+	// 门已过），再判能否安全单发——完整折叠区（未截短）装不进一次摘要请求预
+	// 算（summaryInputBudget = 窗口−输出预算−指令−协议余量，#9572 同族安全线）
+	// 时本次必须分段。分段形态下【不再用单发安全前缀收窄折叠区】：完整折叠
+	// 区一次交给 session_extract 的阶梯规划/并发池/合并函数，逐段真实请求由
+	// 分段管线的 pre-send admission 逐次校验。此前收窄在前、分段判定在后——
+	// 分段道只能看见局部前缀，每轮从最小档重切、同一折叠区被多轮分别规划
+	// （诊断 20261219 §3.2/§3.3：手动 3 轮 12 段+3 合并；压力 2 轮后转裁剪、
+	// 17 个标记漏段）。
+	// 道域：只在「会被安全前缀收窄」的道（mustFree 或非 manual 族）且分段道
+	// 可达（allowChunked/pressure）时武装；overflow（物理恢复道的最大可纳前
+	// 缀单发契约原样）、slim（转写形态自带边界）、manual 族非 mustFree（本就
+	// 不收窄，summarizeFold 本地判定照旧咬合）均不变。窗口未知（无尺）不判
+	// ——没有尺就没有「超预算」（与收窄豁免同源）。
+	planSegmented := false
+	if !req.slim && trigger != CompactionTriggerOverflow &&
+		(req.mustFree || !IsManualClassTrigger(trigger)) &&
+		(req.allowChunked || trigger == CompactionTriggerPressure) {
+		if singleBudget := a.summaryInputBudget(instructions); singleBudget > 0 {
+			if fullFoldTokens := a.guardedSummaryInputTokens(preliminaryFold); fullFoldTokens > singleBudget {
+				planSegmented = true
+				// tl1675 纪律：道口决策落日志。计划范围=完整折叠区、安全前缀
+				// =不适用，是本轮（统一规划后一轮即本次操作全部）的范围读数。
+				slog.Warn("agent: fold operation plans the segmented lane over the complete fold region — the single-shot safe prefix does not apply",
+					"trigger", trigger, "session", a.sessionLogRef(),
+					"planned_start", start, "fold_messages", len(preliminaryFold),
+					"fold_tokens", fullFoldTokens, "single_budget", singleBudget,
+					"safe_prefix_applied", false)
+			}
+		}
+	}
+	req.segmentPlan = planSegmented
 	// tl1713 打点定案（协调线 20261120）：折叠边界与砍区分支的常驻观测面。
 	// active=-1 时砍区分支（activeTurnFoldBoundary）不可达——压力触发若发生
 	// 在活跃轮内（四条触发面：turn 内 / 发送前 preflight / 回合后观察者 /
@@ -1417,7 +1451,8 @@ func (a *Agent) compactToProjectionLocked(ctx context.Context, trigger, instruct
 	slog.Info("agent: fold plan", "trigger", trigger, "session", a.sessionLogRef(),
 		"head", head, "start", start, "view_messages", len(msgs), "on_projection", onProjection,
 		"active_turn", planActiveTurn, "split_active", splitActive,
-		"kept_messages", len(preliminaryKept), "fold_messages", len(preliminaryFold))
+		"kept_messages", len(preliminaryKept), "fold_messages", len(preliminaryFold),
+		"tail_messages", len(msgs)-start) // tl2368: 受保护尾部（不参加摘要的逐字尾）读数
 	// tl1837：计划半边落侧车——desktop.log 轮转后 fold 计划读数（案B「计划
 	// 1384」）不再丢失。
 	a.recordCompactMetrics(foldPlanMetricsRecord(trigger, head, start, len(msgs), onProjection,
@@ -1485,8 +1520,13 @@ func (a *Agent) compactToProjectionLocked(ctx context.Context, trigger, instruct
 			return CompactionNoop, nil
 		}
 		// tl1889：判定区与实际 fold 裁剪同源（maximumSafe，#9572 only）——
-		// 段预算退役后不再有 1/4 前缀可供判定。
-		if gateStart := a.maximumSafeSummaryPrefixEnd(msgs, head, start, instructions); gateStart > head {
+		// 段预算退役后不再有 1/4 前缀可供判定。tl2368：分段形态（segmentPlan）
+		// 不收窄，实际处理区=完整折叠区，判定区同源跟进。
+		gateStart := start
+		if !planSegmented {
+			gateStart = a.maximumSafeSummaryPrefixEnd(msgs, head, start, instructions)
+		}
+		if gateStart > head {
 			if yieldTokens, sourceTokens := a.roundFoldYield(msgs, head, gateStart, latestContext); lowYieldRound(yieldTokens, sourceTokens, a.roundFoldYieldFloor()) {
 				a.sess.compaction.lowYieldParkEst.Store(int64(sourceTokens))
 				slog.Warn("agent: compaction declined — fold yield too low for this view",
@@ -1532,8 +1572,17 @@ func (a *Agent) compactToProjectionLocked(ctx context.Context, trigger, instruct
 	// fold 仍被 0.25 裁死只会留下 middle/tail 逐字投影（压不到位+park 循环）。
 	// 保留 #9572 safe 预算（防真超模型窗口的物理边界）；分块恢复道的段预算
 	// （summarySegmentInputBudget）不动，仅超长摘要请求才进。
-	if req.mustFree || !IsManualClassTrigger(trigger) {
+	if !planSegmented && (req.mustFree || !IsManualClassTrigger(trigger)) {
+		beforeShorten := start
 		start = a.maximumSafeSummaryPrefixEnd(msgs, head, start, instructions)
+		if start != beforeShorten {
+			// tl2368 逐轮读数：安全前缀收窄量（「安全前缀（或不适用）」半边；
+			// 分段形态在规划位点已记 safe_prefix_applied=false）。
+			slog.Info("agent: fold region narrowed to the single-shot safe prefix",
+				"trigger", trigger, "session", a.sessionLogRef(),
+				"planned_start", beforeShorten, "safe_prefix_start", start,
+				"narrowed_messages", beforeShorten-start)
+		}
 		if start <= head {
 			a.emitCompactionAborted(trigger)
 			return CompactionNoop, fmt.Errorf("%w: no balanced prefix leaves enough room for a summary response", errCheckpointRejected)
@@ -1579,14 +1628,16 @@ func (a *Agent) compactToProjectionLocked(ctx context.Context, trigger, instruct
 	// input on the AUTOMATIC lane is rejected before any spend — an extension
 	// cannot force a near-window prefill (the pre-1770 guard contract). Only
 	// the natural view gets the 拍板③ head-trim; manual keeps trimming the
-	// replacement (its pre-1770 behavior too).
-	if !req.slim && rewritten && (req.mustFree || !IsManualClassTrigger(trigger)) {
+	// replacement (its pre-1770 behavior too). tl2368：分段形态（segmentPlan）
+	// 的摘要素材=完整折叠区分段后的逐段真实请求，hooked/fullSend 不出门、
+	// 单发折叠区校验无对象——逐段校验由分段管线的 pre-send admission 承担。
+	if !req.slim && !planSegmented && rewritten && (req.mustFree || !IsManualClassTrigger(trigger)) {
 		if err := a.validateSafeSummaryRequest(hooked, instructions, false); err != nil {
 			a.emitCompactionAborted(trigger)
 			return CompactionNoop, err
 		}
 	}
-	if req.mustFree || !IsManualClassTrigger(trigger) {
+	if !planSegmented && (req.mustFree || !IsManualClassTrigger(trigger)) {
 		if err := a.validateSafeSummaryRequest(fold, instructions, req.slim); err != nil {
 			a.emitCompactionAborted(trigger)
 			return CompactionNoop, err
@@ -1611,7 +1662,7 @@ func (a *Agent) compactToProjectionLocked(ctx context.Context, trigger, instruct
 	// validateSafeSummaryRequest above keeps guarding the FOLD form — the fold
 	// stays inside the segment cap the guard already admits; the SEND form's
 	// admission is preFoldFullSendInput's contract.
-	if !req.slim {
+	if !req.slim && !planSegmented {
 		req.fullSend = a.preFoldFullSendInput(hooked, instructions, &inputMode)
 	}
 	// tl1691: the canonical span this fold newly hides — [pointerFrom, covered)
