@@ -2,16 +2,16 @@
   "limits": {
     "banner": 194,
     "commented-code": 5,
-    "complexity": 2802,
+    "complexity": 2798,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22521,
-    "file-size": 175465,
-    "function-size": 19794,
+    "file-size": 175504,
+    "function-size": 19789,
     "layering": 3,
     "marker": 0,
     "narrative": 187,
-    "struct-state": 234,
+    "struct-state": 233,
     "test-file-size": 57255
   },
   "files": {
@@ -462,7 +462,7 @@
       "essay": 26
     },
     "desktop/frontend/src/App.tsx": {
-      "file-size": 7453
+      "file-size": 7454
     },
     "desktop/frontend/src/__tests__/capabilities-panel-actions.test.ts": {
       "test-file-size": 1
@@ -573,7 +573,7 @@
       "file-size": 786
     },
     "desktop/frontend/src/components/TabBar.tsx": {
-      "file-size": 65
+      "file-size": 127
     },
     "desktop/frontend/src/components/TasklistPanel.tsx": {
       "file-size": 967
@@ -2807,10 +2807,10 @@
       "essay": 1
     },
     "internal/agent/context_manager.go": {
-      "complexity": 7,
+      "complexity": 3,
       "essay": 93,
-      "file-size": 117,
-      "function-size": 38,
+      "file-size": 93,
+      "function-size": 33,
       "struct-state": 6
     },
     "internal/agent/context_receipt.go": {
@@ -3966,7 +3966,7 @@
     },
     "internal/agent/sessionstate.go": {
       "essay": 34,
-      "struct-state": 4
+      "struct-state": 3
     },
     "internal/agent/sessionstate_test.go": {
       "essay": 1

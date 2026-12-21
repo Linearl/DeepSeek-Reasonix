@@ -42,6 +42,9 @@ export interface AppChromeProps {
   /** tl1797：tab 悬停卡片补充数据 resolver（透传 TabBar；缺省则卡片只渲染
    *  TabMeta 直读区块）。 */
   onFetchTabHoverInfo?: (tab: TabMeta) => Promise<TabHoverExtra | null>;
+  /** tl2408：标签页右键「复制 ▸ 日志路径」取值源（透传 TabBar；与标题栏
+   *  「更多」菜单同一装配层变量）。 */
+  logDirectory?: string;
 }
 
 export const AppChrome = memo(function AppChrome({
@@ -74,6 +77,7 @@ export const AppChrome = memo(function AppChrome({
   onFetchLastSessionWorkspace,
   onNewTabInWorkspace,
   onFetchTabHoverInfo,
+  logDirectory,
 }: AppChromeProps) {
   const t = useT();
   const darwinChrome = platform === "darwin";
@@ -104,6 +108,7 @@ export const AppChrome = memo(function AppChrome({
       onFetchLastSessionWorkspace={onFetchLastSessionWorkspace}
       onNewTabInWorkspace={onNewTabInWorkspace}
       onFetchTabHoverInfo={onFetchTabHoverInfo}
+      logDirectory={logDirectory}
     />
   );
 

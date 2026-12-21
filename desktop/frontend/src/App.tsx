@@ -6458,6 +6458,7 @@ export default function App() {
               onFetchLastSessionWorkspace={fetchLastSessionWorkspace}
               onNewTabInWorkspace={(hint) => void handleNewTabInWorkspace(hint)}
               onFetchTabHoverInfo={fetchTabHoverInfo}
+              logDirectory={topicbarLogDirectory}
               />
           </Suspense>
         )}
