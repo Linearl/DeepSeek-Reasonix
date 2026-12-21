@@ -284,14 +284,18 @@ func (a *Agent) runToolLoop(ctx context.Context, state *turnRuntime) (runErr err
 			// CAS (the tl1648 consumeSteer gate already keeps the ENTRY queued
 			// while the pass runs; this closes the window between dequeue and
 			// landing).
+			// tl2256 R4: mint once before the append — persisted row, live
+			// event, ledger replay and the hydrate page share ONE steer
+			// identity (local metadata only; folded out of every digest).
+			steerMessageID := NewMessageID()
 			a.appendTurnMessage(ctx, provider.Message{
 				Role: provider.RoleUser, Origin: provider.MessageOriginUser,
 				Content: a.withTurnPreferences(midTurnSteerMessage(payload.Text)), RawContent: payload.Text,
-				Images: payload.Images, CreatedAt: steerAt,
+				Images: payload.Images, CreatedAt: steerAt, ID: steerMessageID,
 			})
 
 			a.logSteerCacheKeyAfter(steerKeyBefore)
-			a.svc.sink.Emit(event.Event{Kind: event.Steer, Text: payload.Text, ItemID: itemID, At: steerAt})
+			a.svc.sink.Emit(event.Event{Kind: event.Steer, Text: payload.Text, ItemID: itemID, MessageID: steerMessageID, At: steerAt})
 			// tl1514 验收④: a fresh steer is the direction change the user just
 			// asked for. The loop breaker's counting restarts here and its
 			// threshold tightens to the ≤2-boundary window: if the next two tool

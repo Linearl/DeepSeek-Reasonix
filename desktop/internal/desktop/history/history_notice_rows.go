@@ -79,12 +79,14 @@ func SteerRows(m provider.Message, unapplied bool) ([]tabcore.HistoryMessage, bo
 			Content:   agent.UnappliedSteerNotice(text),
 			Code:      event.NoticeCodeUnappliedSteer,
 			Level:     "warn",
+			MessageID: m.ID,
 			CreatedAt: m.CreatedAt,
 		}}, true
 	}
-	// 任务998：steer 行带 CreatedAt（tl2146 r2 起前端不再兜底重建时刻——缺
-	// 字段降级不显示，带字段的行显示真实时刻）。
-	return []tabcore.HistoryMessage{{Role: "notice", Content: "↪ " + text, CreatedAt: m.CreatedAt}}, true
+	// 任务998：steer 行带 CreatedAt（tl2146 r2 缺字段降级不显示）。
+	// tl2256 R4：透传源消息 id 与明确 steer 类型——水合页与实时回执/事件按
+	// 同一身份收敛；宿主引导不带此字段，不入 steer 身份类。
+	return []tabcore.HistoryMessage{{Role: "notice", Content: "↪ " + text, Code: "steer", MessageID: m.ID, CreatedAt: m.CreatedAt}}, true
 }
 
 // LocalOnlyRows converts a LocalOnly message into its notice rows

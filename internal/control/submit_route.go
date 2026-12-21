@@ -131,9 +131,16 @@ func classifyDocsSubmit(trimmed, command string) SubmitDisposition {
 // admission locks are released (任务900, upstream #9806/PR10781: a runtime
 // rebuild in that window — /compact being the reproducible case — leaves the
 // tab holding a replacement controller that never held the receipt).
+//
+// MessageID (tl2256 R4) carries the transcript message id minted at admission
+// for this submission (harvested by the desktop via MessageIDForSubmission —
+// this struct is built before the turn goroutine starts, so the controller
+// cannot stamp it here). The desktop receipt closes the identity chain to the
+// optimistic row before any history page is fetched.
 type SubmitResult struct {
 	Disposition SubmitDisposition `json:"disposition"`
 	TurnID      string            `json:"turnId,omitempty"`
+	MessageID   string            `json:"messageId,omitempty"`
 }
 
 // SubmitDisplayWithResult preserves the existing asynchronous submit behavior

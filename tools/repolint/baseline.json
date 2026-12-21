@@ -2,16 +2,16 @@
   "limits": {
     "banner": 194,
     "commented-code": 5,
-    "complexity": 2802,
+    "complexity": 2800,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22521,
-    "file-size": 175465,
-    "function-size": 19794,
+    "essay": 22525,
+    "file-size": 175602,
+    "function-size": 19800,
     "layering": 3,
     "marker": 0,
     "narrative": 187,
-    "struct-state": 234,
+    "struct-state": 233,
     "test-file-size": 57255
   },
   "files": {
@@ -263,8 +263,8 @@
     "desktop/binds_turn.go": {
       "complexity": 1,
       "essay": 43,
-      "file-size": 2191,
-      "function-size": 13
+      "file-size": 2198,
+      "function-size": 20
     },
     "desktop/binds_workspace.go": {
       "essay": 38,
@@ -633,7 +633,7 @@
       "file-size": 2403
     },
     "desktop/frontend/src/lib/useController.ts": {
-      "file-size": 8129
+      "file-size": 8199
     },
     "desktop/frontend/src/lib/useRemoteSession.ts": {
       "file-size": 76
@@ -2807,10 +2807,10 @@
       "essay": 1
     },
     "internal/agent/context_manager.go": {
-      "complexity": 7,
+      "complexity": 3,
       "essay": 93,
-      "file-size": 117,
-      "function-size": 38,
+      "file-size": 93,
+      "function-size": 33,
       "struct-state": 6
     },
     "internal/agent/context_receipt.go": {
@@ -3427,9 +3427,9 @@
     },
     "internal/agent/run_loop.go": {
       "complexity": 27,
-      "essay": 123,
-      "file-size": 377,
-      "function-size": 448
+      "essay": 126,
+      "file-size": 381,
+      "function-size": 452
     },
     "internal/agent/run_usage.go": {
       "complexity": 1
@@ -3966,7 +3966,7 @@
     },
     "internal/agent/sessionstate.go": {
       "essay": 34,
-      "struct-state": 4
+      "struct-state": 3
     },
     "internal/agent/sessionstate_test.go": {
       "essay": 1
@@ -5203,8 +5203,8 @@
     },
     "internal/control/controller.go": {
       "complexity": 55,
-      "essay": 495,
-      "file-size": 7949,
+      "essay": 496,
+      "file-size": 7974,
       "function-size": 883,
       "narrative": 4,
       "struct-state": 50
@@ -7313,9 +7313,9 @@
       "essay": 3
     },
     "internal/turnevent/ledger.go": {
-      "complexity": 6,
+      "complexity": 8,
       "essay": 11,
-      "file-size": 542,
+      "file-size": 597,
       "struct-state": 5
     },
     "internal/turnevent/ledger_compact.go": {

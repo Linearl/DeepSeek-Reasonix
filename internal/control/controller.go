@@ -1720,7 +1720,32 @@ func (c *Controller) rebindCheckpoints(sessionPath string) {
 // message that opens the turn so remote frontends can render it immediately;
 // callers without the text at hand pass nil and the frame keeps the legacy
 // shape.
+//
+// tl2256 R4 (B1): mint the transcript id once HERE, before the admission
+// frame is emitted, and bridge it to the run ctx (WithTurnUserMessageID —
+// announce id == transcript id), the frame (existing frame stamped; a nil
+// frame upgrades to an id-only payload for desktop direct submits) and the
+// submission→message ledger record (SubmitResult.MessageID receipt). Inbox
+// paths that pre-minted reach this point pre-stamped and stay untouched.
 func (c *Controller) spawnGuardedTurn(ctx context.Context, cancel context.CancelFunc, body func(ctx context.Context) error, userMessage *event.TurnUserMessage) {
+	preMinted := userMessage != nil && strings.TrimSpace(userMessage.ID) != ""
+	if !preMinted {
+		msgID := agent.NewMessageID()
+		innerBody := body
+		body = func(turnCtx context.Context) error { return innerBody(agent.WithTurnUserMessageID(turnCtx, msgID)) }
+		if userMessage != nil {
+			userMessage.ID = msgID
+		} else if c.turnEventRoutingSubmissionID() != "" {
+			// Desktop direct submit: no display text reached the admission
+			// chain (the optimistic row lives on the frontend), so the frame
+			// carries the identity only. The ledger record below is what the
+			// submit receipt reads back.
+			userMessage = &event.TurnUserMessage{ID: msgID, Role: "user"}
+		}
+		if ledger := c.turnEventLedger(); ledger != nil {
+			ledger.RecordMessageIDForPendingSubmission(msgID)
+		}
+	}
 	body = c.prepareTurnAdmission(body, userMessage)
 	ctx, completion := withGuardedTurnCompletion(ctx)
 	// Task 303: stamp the generation this completion belongs to, so a late

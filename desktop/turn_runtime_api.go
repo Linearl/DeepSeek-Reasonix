@@ -19,6 +19,9 @@ type TurnStartView struct {
 	Disposition  control.SubmitDisposition `json:"disposition"`
 	RuntimeEpoch string                    `json:"runtimeEpoch,omitempty"`
 	SubmissionID string                    `json:"submissionId,omitempty"`
+	// MessageID (tl2256 R4 B1): the admission-time minted transcript id —
+	// the frontend tags its optimistic row before any history page lands.
+	MessageID string `json:"messageId,omitempty"`
 }
 
 // validatePromptIdentity fences a decision to the runtime and turn that
@@ -102,10 +105,16 @@ func (a *App) StartTurnForTab(tabID, input, submissionID string) (TurnStartView,
 	if tab != nil && tab.Sink != nil {
 		epoch = tab.Sink.RuntimeEpochSnapshot()
 	}
+	// tl2256 R4 B1: the admission-time minted transcript id rides the receipt —
+	// the tab tags its optimistic row before any history page is fetched.
+	messageID := ""
+	if admitted, ok := ctrl.(interface{ MessageIDForSubmission(string) string }); ok {
+		messageID = admitted.MessageIDForSubmission(submissionID)
+	}
 	// This is an admission receipt, not a potentially raced runtime snapshot.
 	// Ordered events carry every later transition, including a provider that
 	// completed before the Wails Promise was delivered.
-	return TurnStartView{TurnID: turnID, Status: event.TurnQueued, Disposition: control.SubmitTurnStarted, RuntimeEpoch: epoch, SubmissionID: submissionID}, nil
+	return TurnStartView{TurnID: turnID, Status: event.TurnQueued, Disposition: control.SubmitTurnStarted, RuntimeEpoch: epoch, SubmissionID: submissionID, MessageID: messageID}, nil
 }
 
 // errTurnNotRunning tells the frontend the tab is already idle so it can
