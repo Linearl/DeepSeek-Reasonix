@@ -1082,9 +1082,7 @@ func (a *Agent) summarizeFold(ctx context.Context, trigger string, fold []provid
 	// 单发放行；tl1889 的「850K 视图单发正常完成」形态仍在预算内不受影响）。
 	// pressure 道的预判在规划位点（req.oversizedFold，封顶前区域）——此处
 	// post-cap 判定对被钳到 94% 窗的 pressure fold 永不触发；manual 道不封
-	// 顶，本地判定仍然咬合。tl2368：req.segmentPlan=规划位点「完整折叠区超
-	// 单发预算且不收窄」的统一规划判定，与 oversizedFold 同向直达分段道。
-	// tl1675 纪律：道口决策必须落日志，不静默。
+	// 顶，本地判定仍然咬合。tl1675 纪律：道口决策必须落日志，不静默。
 	// slim（转写梯级）是「单请求替代形态」——它的输入按转写尺自带边界，与
 	// chunkedFallbackApplies「先转写后分块」的既有次序同源：预判不得抢跑。
 	// overflow 道豁免同上（规划点）；mustFree 的 est≥hard pressure 入口不豁免。
@@ -1409,38 +1407,10 @@ func (a *Agent) compactToProjectionLocked(ctx context.Context, trigger, instruct
 				"fold_tokens", a.guardedSummaryInputTokens(preliminaryFold), "window", window)
 		}
 	}
-	// tl2368 分段保底①（统一规划判定，收窄之前）：先判需要压缩（上方经济性
-	// 门已过），再判能否安全单发——完整折叠区（未截短）装不进一次摘要请求预
-	// 算（summaryInputBudget = 窗口−输出预算−指令−协议余量，#9572 同族安全线）
-	// 时本次必须分段。分段形态下【不再用单发安全前缀收窄折叠区】：完整折叠
-	// 区一次交给 session_extract 的阶梯规划/并发池/合并函数，逐段真实请求由
-	// 分段管线的 pre-send admission 逐次校验。此前收窄在前、分段判定在后——
-	// 分段道只能看见局部前缀，每轮从最小档重切、同一折叠区被多轮分别规划
-	// （诊断 20261219 §3.2/§3.3：手动 3 轮 12 段+3 合并；压力 2 轮后转裁剪、
-	// 17 个标记漏段）。
-	// 道域：只在「会被安全前缀收窄」的道（mustFree 或非 manual 族）且分段道
-	// 可达（allowChunked/pressure）时武装；overflow（物理恢复道的最大可纳前
-	// 缀单发契约原样）、slim（转写形态自带边界）、manual 族非 mustFree（本就
-	// 不收窄，summarizeFold 本地判定照旧咬合）均不变。窗口未知（无尺）不判
-	// ——没有尺就没有「超预算」（与收窄豁免同源）。
-	planSegmented := false
-	if !req.slim && trigger != CompactionTriggerOverflow &&
-		(req.mustFree || !IsManualClassTrigger(trigger)) &&
-		(req.allowChunked || trigger == CompactionTriggerPressure) {
-		if singleBudget := a.summaryInputBudget(instructions); singleBudget > 0 {
-			if fullFoldTokens := a.guardedSummaryInputTokens(preliminaryFold); fullFoldTokens > singleBudget {
-				planSegmented = true
-				// tl1675 纪律：道口决策落日志。计划范围=完整折叠区、安全前缀
-				// =不适用，是本轮（统一规划后一轮即本次操作全部）的范围读数。
-				slog.Warn("agent: fold operation plans the segmented lane over the complete fold region — the single-shot safe prefix does not apply",
-					"trigger", trigger, "session", a.sessionLogRef(),
-					"planned_start", start, "fold_messages", len(preliminaryFold),
-					"fold_tokens", fullFoldTokens, "single_budget", singleBudget,
-					"safe_prefix_applied", false)
-			}
-		}
-	}
-	req.segmentPlan = planSegmented
+	// tl2368 统一规划判定（判据/道域/道口日志见 planFoldSegmentation）：
+	// 不能安全单发即置位，折叠区不收窄、完整折叠区直达分段道。
+	req.segmentPlan = a.planFoldSegmentation(req, trigger, instructions, preliminaryFold, start)
+	planSegmented := req.segmentPlan
 	// tl1713 打点定案（协调线 20261120）：折叠边界与砍区分支的常驻观测面。
 	// active=-1 时砍区分支（activeTurnFoldBoundary）不可达——压力触发若发生
 	// 在活跃轮内（四条触发面：turn 内 / 发送前 preflight / 回合后观察者 /
@@ -1575,9 +1545,7 @@ func (a *Agent) compactToProjectionLocked(ctx context.Context, trigger, instruct
 	if !planSegmented && (req.mustFree || !IsManualClassTrigger(trigger)) {
 		beforeShorten := start
 		start = a.maximumSafeSummaryPrefixEnd(msgs, head, start, instructions)
-		if start != beforeShorten {
-			// tl2368 逐轮读数：安全前缀收窄量（「安全前缀（或不适用）」半边；
-			// 分段形态在规划位点已记 safe_prefix_applied=false）。
+		if start != beforeShorten { // tl2368 逐轮读数：安全前缀收窄量（分段形态已记 safe_prefix_applied=false）
 			slog.Info("agent: fold region narrowed to the single-shot safe prefix",
 				"trigger", trigger, "session", a.sessionLogRef(),
 				"planned_start", beforeShorten, "safe_prefix_start", start,
@@ -1628,10 +1596,11 @@ func (a *Agent) compactToProjectionLocked(ctx context.Context, trigger, instruct
 	// input on the AUTOMATIC lane is rejected before any spend — an extension
 	// cannot force a near-window prefill (the pre-1770 guard contract). Only
 	// the natural view gets the 拍板③ head-trim; manual keeps trimming the
-	// replacement (its pre-1770 behavior too). tl2368：分段形态（segmentPlan）
-	// 的摘要素材=完整折叠区分段后的逐段真实请求，hooked/fullSend 不出门、
-	// 单发折叠区校验无对象——逐段校验由分段管线的 pre-send admission 承担。
-	if !req.slim && !planSegmented && rewritten && (req.mustFree || !IsManualClassTrigger(trigger)) {
+	// replacement (its pre-1770 behavior too). tl2368：hook 改写校验原样保留
+	// （含分段形态——膨胀替换在花费任何请求前拒绝）；仅 fold 的单发校验按
+	// segmentPlan 跳过——完整折叠区的逐段真实请求由分段管线 pre-send
+	// admission 逐次校验。
+	if !req.slim && rewritten && (req.mustFree || !IsManualClassTrigger(trigger)) {
 		if err := a.validateSafeSummaryRequest(hooked, instructions, false); err != nil {
 			a.emitCompactionAborted(trigger)
 			return CompactionNoop, err

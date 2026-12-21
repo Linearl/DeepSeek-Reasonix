@@ -29,13 +29,9 @@ type foldRequest struct {
 	// post-plan check (manual lanes skip the cap, so the local check still
 	// bites there).
 	oversizedFold bool
-	// tl2368 分段保底①（统一规划）：规划位点判定「本次必须分段」——完整折叠
-	// 区（未截短）装不进一次摘要请求预算（summaryInputBudget），且该道原本会
-	// 被单发安全前缀收窄。置位时收窄被跳过、完整折叠区直达分段道（一次交阶
-	// 梯/并发池/合并），单发 rung、validateSafeSummaryRequest 与 fullSend
-	// admission 同步跳过——逐段真实请求由分段管线的 pre-send admission 逐次
-	// 校验。此前收窄在前、分段判定在后，分段道只见局部前缀：每轮从最小档重
-	// 切、同一折叠区被多轮分别规划（诊断 20261219 §3.2/§3.3）。
+	// tl2368 统一规划：完整折叠区超一次摘要请求预算即必须分段——安全前缀收
+	// 窄/单发 rung/fold 校验/fullSend 均跳过，完整折叠区直达分段道，逐段真实
+	// 请求由分段管线 pre-send admission 逐次校验（判定见 planFoldSegmentation）。
 	segmentPlan bool
 }
 
