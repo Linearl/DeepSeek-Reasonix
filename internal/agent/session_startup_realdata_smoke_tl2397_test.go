@@ -256,10 +256,9 @@ func TestStartupReadPathRealDataSmoke(t *testing.T) {
 			nCursor++
 		}
 	}
-	// tl2404 实战修正：reasonix-desktop 运行中出包是常态（构建安装包不碰会话
-	// 数据），但活跃会话的文件族每几秒被宿主追加一次 events——零写入对账对它
-	// 天然误报。活跃会话（文件族任一文件 mtime 距启动 <90s）跳过读路径与对账
-	// 并留痕（与独占锁 skip 同款）；历史会话照常全量对账，门的有效性不变。
+	// tl2404 实战修正：桌面运行中出包是常态，但活跃会话文件族每几秒被宿主
+	// 追加 events——零写入对账对它天然误报。活跃会话（任一文件 mtime 距启动
+	// <90s）跳过读路径与对账并留痕；历史会话照常全量对账，门有效性不变。
 	nowT := time.Now()
 	var activeSkip []string
 	kept := selected[:0]
