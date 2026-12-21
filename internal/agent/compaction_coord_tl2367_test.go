@@ -78,11 +78,13 @@ func tl2367Agent(t *testing.T, prov provider.Provider, path string) *Agent {
 }
 
 // tl2367StubProvider 记录每个请求并按脚本延迟；onRequest 在每次请求前同步
-// 回调（注入点：竞态屏障与改写注入都挂这里）。
+// 回调（注入点：竞态屏障与改写注入都挂这里）。errHook 非 nil 且返回错误时
+// 本请求以该错误失败（取消/传输断开形态注入）。
 type tl2367StubProvider struct {
 	mu        sync.Mutex
 	delay     time.Duration
 	onRequest func(n int, req provider.Request)
+	errHook   func(n int, req provider.Request) error
 	requests  []provider.Request
 }
 
@@ -102,9 +104,18 @@ func (p *tl2367StubProvider) Stream(_ context.Context, req provider.Request) (<-
 	n := len(p.requests)
 	p.requests = append(p.requests, cp)
 	hook := p.onRequest
+	errHook := p.errHook
 	p.mu.Unlock()
 	if hook != nil {
 		hook(n, req)
+	}
+	if errHook != nil {
+		if err := errHook(n, req); err != nil {
+			ch := make(chan provider.Chunk, 2)
+			ch <- provider.Chunk{Type: provider.ChunkError, Err: err}
+			close(ch)
+			return ch, nil
+		}
 	}
 	if p.delay > 0 {
 		time.Sleep(p.delay)
@@ -323,17 +334,19 @@ func TestTL2367FoldedRegionRewriteMustNotInstallStaleDigest(t *testing.T) {
 			if gotVersion != planVersion {
 				t.Fatalf("run %d: a stale digest was installed over a rewritten folded region (projection %d -> %d)", run, planVersion, gotVersion)
 			}
-			// 下一次请求可见新事实：改写内容必须出现在模型可见视图
-			// （未被旧摘要吞掉）。
-			visible := strings.Join(func() []string {
+			// 下一次请求可见新事实：旧摘要安装数为 0（投影版本未动）⇒ 下一
+			// 请求从主记录/降级视图服务——改写事实必须原样留在主记录里（未被
+			// 摘要吞掉）。midsize 夹具在硬顶之上时视图走 tl719 限尾降级，改写
+			// 槽位可能不在尾窗内——所以直接钉主记录与投影缺失两个事实。
+			canonicalText := strings.Join(func() []string {
 				out := []string{}
-				for _, m := range a.modelVisibleMessages() {
+				for _, m := range a.sess.conversation.Snapshot() {
 					out = append(out, m.Content)
 				}
 				return out
 			}(), "\n")
-			if !strings.Contains(visible, "REWRITTEN-BY-OUTSIDE-WRITER") {
-				t.Fatalf("run %d: the rewritten fact is invisible to the next request — the stale digest swallowed it", run)
+			if !strings.Contains(canonicalText, "REWRITTEN-BY-OUTSIDE-WRITER") {
+				t.Fatalf("run %d: the rewritten fact vanished from the canonical transcript", run)
 			}
 		})
 	}

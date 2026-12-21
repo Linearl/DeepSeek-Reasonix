@@ -843,6 +843,11 @@ func (a *Agent) observeProjectionFallback(est int) {
 		}
 		msgs, curVersion := a.sess.conversation.snapshotMessagesVersion()
 		a.warnProjectionFallback("no_projection", st, est, window, projectionDriftEvidence(st, msgs, curVersion), "")
+		// tl2367: the diet kick is decoupled from the warn cooldown — the warn
+		// throttles the LOG LINE, never the rewrite decision. A kick while the
+		// warn is cooling down still lands on the diet's own gates (ceiling,
+		// anchor grace, dedup, rewrite-right queue).
+		a.kickOverflowDiet("no_projection", est)
 		return
 	}
 	msgs, curVersion := a.sess.conversation.snapshotMessagesVersion()
@@ -870,6 +875,8 @@ func (a *Agent) observeProjectionFallback(est int) {
 	if key != "" {
 		if _, ok := lineageKeyCompatible(st.PromptCacheKey, key); !ok {
 			a.warnProjectionFallback("lineage_key_mismatch", st, est, window, diff, failDetail)
+			// tl2367: kick decoupled from the warn cooldown (see no_projection).
+			a.kickOverflowDiet("lineage_key_mismatch", est)
 			return
 		}
 	}
@@ -887,6 +894,8 @@ func (a *Agent) observeProjectionFallback(est int) {
 		return
 	}
 	a.warnProjectionFallback("content_mismatch", st, est, window, diff, failDetail)
+	// tl2367: kick decoupled from the warn cooldown (see no_projection).
+	a.kickOverflowDiet("content_mismatch", est)
 }
 
 // warnProjectionFallback emits the throttled fallback warning. Checks the
@@ -927,8 +936,8 @@ func (a *Agent) warnProjectionFallback(reason string, st CompactionState, est, w
 		"transcript_version", diff.TranscriptVersion,
 		"suppressed", suppressed)
 	// 任务1114: a real fallback episode with the canonical at or above the hard
-	// ceiling is the 新9 shape (3.02M/1M with no auto convergence until manual
-	// help) — arm the local overflow diet so the episode converges on its own.
-	// The kick re-checks the ceiling, dedupes, and runs in the background.
-	a.kickOverflowDiet(reason, est)
+	// ceiling is the 新9 shape. tl2367: the kick moved OUT of this function —
+	// it now rides observeProjectionFallback directly so the warn cooldown
+	// (this function's throttle) can never decide whether a rewrite arms; the
+	// log line and the rewrite decision are independent surfaces now.
 }
