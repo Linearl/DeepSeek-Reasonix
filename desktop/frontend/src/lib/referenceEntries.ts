@@ -74,8 +74,8 @@ export function decodeRefEntryField(value: string): string {
 export function sanitizeEntryTitle(value: string): string {
   return value
     .replace(/[\r\n\t]+/gu, " ")
-    .replace(/[「」]/gu, "『")
-    .replace(/『』/gu, "")
+    .replace(/「/gu, "『")
+    .replace(/」/gu, "』")
     .replace(/`/gu, "")
     .replace(/\s{2,}/gu, " ")
     .trim();
