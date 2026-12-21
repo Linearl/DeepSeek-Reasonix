@@ -2,17 +2,17 @@
   "limits": {
     "banner": 194,
     "commented-code": 5,
-    "complexity": 2802,
+    "complexity": 2798,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22521,
-    "file-size": 175465,
-    "function-size": 19794,
+    "file-size": 175963,
+    "function-size": 19789,
     "layering": 3,
     "marker": 0,
     "narrative": 187,
-    "struct-state": 234,
-    "test-file-size": 57255
+    "struct-state": 233,
+    "test-file-size": 57259
   },
   "files": {
     "benchmarks/experience/collect.go": {
@@ -474,7 +474,7 @@
       "test-file-size": 403
     },
     "desktop/frontend/src/__tests__/composer-goal-toggle.test.tsx": {
-      "test-file-size": 1810
+      "test-file-size": 1814
     },
     "desktop/frontend/src/__tests__/composer-session-draft.test.tsx": {
       "test-file-size": 549
@@ -516,7 +516,7 @@
       "test-file-size": 7
     },
     "desktop/frontend/src/components/ApprovalModal.tsx": {
-      "file-size": 324
+      "file-size": 329
     },
     "desktop/frontend/src/components/CapabilitiesPanel.tsx": {
       "file-size": 2650
@@ -525,13 +525,13 @@
       "file-size": 257
     },
     "desktop/frontend/src/components/ChannelChatPanel.tsx": {
-      "file-size": 621
+      "file-size": 623
     },
     "desktop/frontend/src/components/CollabInboxPanel.tsx": {
       "file-size": 953
     },
     "desktop/frontend/src/components/Composer.tsx": {
-      "file-size": 6835
+      "file-size": 7263
     },
     "desktop/frontend/src/components/ContextPanel.tsx": {
       "file-size": 611
@@ -549,10 +549,10 @@
       "file-size": 399
     },
     "desktop/frontend/src/components/ProjectTree.tsx": {
-      "file-size": 3282
+      "file-size": 3295
     },
     "desktop/frontend/src/components/ProjectTreeOrganization.tsx": {
-      "file-size": 557
+      "file-size": 612
     },
     "desktop/frontend/src/components/RecoveryCopiesSection.tsx": {
       "file-size": 4073
@@ -573,7 +573,7 @@
       "file-size": 786
     },
     "desktop/frontend/src/components/TabBar.tsx": {
-      "file-size": 65
+      "file-size": 84
     },
     "desktop/frontend/src/components/TasklistPanel.tsx": {
       "file-size": 967
@@ -2807,10 +2807,10 @@
       "essay": 1
     },
     "internal/agent/context_manager.go": {
-      "complexity": 7,
+      "complexity": 3,
       "essay": 93,
-      "file-size": 117,
-      "function-size": 38,
+      "file-size": 93,
+      "function-size": 33,
       "struct-state": 6
     },
     "internal/agent/context_receipt.go": {
@@ -3966,7 +3966,7 @@
     },
     "internal/agent/sessionstate.go": {
       "essay": 34,
-      "struct-state": 4
+      "struct-state": 3
     },
     "internal/agent/sessionstate_test.go": {
       "essay": 1
