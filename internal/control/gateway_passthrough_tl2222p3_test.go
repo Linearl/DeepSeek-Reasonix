@@ -24,8 +24,11 @@ type passthroughApprovalResult struct {
 
 // startApprovalTurn runs one turn whose body parks behind a pending tool
 // approval, publishing the ApprovalRequest event the gateway would read and
-// the eventual decision outcome.
-func startApprovalTurn(t *testing.T, subject string, result chan<- passthroughApprovalResult) (*Controller, <-chan event.Event) {
+// the eventual decision outcome. A non-nil hold gates the turn body AFTER the
+// outcome is published: the turn stays alive (same active turnID, not yet
+// terminal) until the gate closes, letting tests probe the resolved-but-live
+// window deterministically (tl2402) instead of racing the turn teardown.
+func startApprovalTurn(t *testing.T, subject string, result chan<- passthroughApprovalResult, hold <-chan struct{}) (*Controller, <-chan event.Event) {
 	t.Helper()
 	requests := make(chan event.Event, 1)
 	root := t.TempDir()
@@ -46,6 +49,12 @@ func startApprovalTurn(t *testing.T, subject string, result chan<- passthroughAp
 		allow, _, feedback, err := c.requestApprovalWithReason(ctx, "bash", subject, nil, "tl2222p3")
 		if result != nil {
 			result <- passthroughApprovalResult{allow: allow, feedback: feedback, err: err}
+		}
+		if err == nil && hold != nil {
+			select {
+			case <-hold:
+			case <-ctx.Done():
+			}
 		}
 		return err
 	})
@@ -70,7 +79,7 @@ func pendingIdentityFor(t *testing.T, c *Controller, requestID string) PromptIde
 // allow-once semantics — the reply path is the desktop card's own.
 func TestPassthroughApprovalApproveTL2222p3(t *testing.T) {
 	result := make(chan passthroughApprovalResult, 1)
-	c, requests := startApprovalTurn(t, "echo hello", result)
+	c, requests := startApprovalTurn(t, "echo hello", result, nil)
 	request := waitForValue(t, "approval request", requests)
 
 	identity := pendingIdentityFor(t, c, request.ItemID)
@@ -94,7 +103,7 @@ func TestPassthroughApprovalApproveTL2222p3(t *testing.T) {
 // the reply feedback — the tl1480 deny arm the desktop card uses.
 func TestPassthroughApprovalDenyCarriesFeedbackTL2222p3(t *testing.T) {
 	result := make(chan passthroughApprovalResult, 1)
-	c, requests := startApprovalTurn(t, "rm -rf draft", result)
+	c, requests := startApprovalTurn(t, "rm -rf draft", result, nil)
 	request := waitForValue(t, "approval request", requests)
 
 	identity := pendingIdentityFor(t, c, request.ItemID)
@@ -177,13 +186,19 @@ func TestPassthroughAnswerUsesRealQuestionIDsTL2222p3(t *testing.T) {
 }
 
 // TestPassthroughTurnEndedRejectionTL2222p3 (破坏即红·回合已结束拒绝透传):
-// after the decision boundary resolved a prompt, the same identity is
-// already_resolved and the pending set is empty — a pass-through retry that
-// missed the idempotency window still gets an honest coded rejection, never
-// a silent re-execution.
+// a pass-through retry that missed the idempotency window still gets an
+// honest coded rejection, never a silent re-execution. Both honest-rejection
+// arms are pinned under deterministic conditions (tl2402; the original single
+// arm raced the turn teardown — replay before teardown read
+// already_resolved, after it read stale_turn, and only the former passed):
+//   - turn still alive behind the hold gate + prompt already resolved →
+//     ErrPromptAlreadyResolved (turnID still matches, WasResolved set);
+//   - gate closed and the turn fully torn down (ActiveTurnID empty) →
+//     ErrPromptStaleTurn.
 func TestPassthroughTurnEndedRejectionTL2222p3(t *testing.T) {
 	result := make(chan passthroughApprovalResult, 1)
-	c, requests := startApprovalTurn(t, "echo again", result)
+	hold := make(chan struct{})
+	c, requests := startApprovalTurn(t, "echo again", result, hold)
 	request := waitForValue(t, "approval request", requests)
 	identity := pendingIdentityFor(t, c, request.ItemID)
 
@@ -195,14 +210,25 @@ func TestPassthroughTurnEndedRejectionTL2222p3(t *testing.T) {
 		t.Fatalf("requestApprovalWithReason: %v", got.err)
 	}
 
-	// Retry with the same identity: already decided — the coded rejection.
+	// Arm 1 — resolved-but-live window, held open by the gate: the turnID
+	// still matches, so the retry must hit the resolved-set rejection, not a
+	// teardown-dependent verdict.
 	err := c.ResolvePromptExact(identity, PromptAnswer{Allow: true})
 	if !errors.Is(err, ErrPromptAlreadyResolved) {
-		t.Fatalf("retry after decision = %v, want ErrPromptAlreadyResolved", err)
+		t.Fatalf("retry while turn alive = %v, want ErrPromptAlreadyResolved", err)
 	}
 	// And the pending set is empty: the identity-lookup stage of the gateway
 	// answers no_pending_request for any NEW pass-through.
 	if left := c.PendingPromptIdentities(); len(left) != 0 {
 		t.Fatalf("pending identities after resolution = %+v, want empty", left)
+	}
+
+	// Arm 2 — let the turn finish for real, then replay: the identity now
+	// belongs to a terminal turn, so the rejection is the stale-turn code.
+	close(hold)
+	waitIdle(t, c)
+	err = c.ResolvePromptExact(identity, PromptAnswer{Allow: true})
+	if !errors.Is(err, ErrPromptStaleTurn) {
+		t.Fatalf("retry after turn ended = %v, want ErrPromptStaleTurn", err)
 	}
 }
