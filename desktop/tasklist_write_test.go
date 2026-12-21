@@ -1,19 +1,8 @@
 package main
 
 // tl2159 批1 tests —— 写通道（tl.py 子进程）+ 详情读 + offset 续载 + body 搜索。
-//
-// 破坏即红对偶钉面（任务书验收 7 与安全面逐条）：
-//   ① 白名单对偶：非法状态值/非法优先级/非法编号 → 拒绝且 runner 零调用
-//      （TestSaveTasklistTaskWhitelistRejection——过滤器拆除即红：删掉
-//      validateTlPyFieldChange 后本测试必红）。
-//   ② 护栏2 对偶：哈希不一致 → Conflict 拒写零 spawn（TestSaveTasklistTaskConflict
-//      ——删掉 BaseHash 比对即红）。
-//   ③ 护栏3 对偶：tl.py 非零退出 → stderr 原文进 Error（TestSaveTasklistTaskNonZeroExit）。
-//   ④ 护栏1 对偶：tl.py 缺失 → probe Available=false 带原因（TestProbeTasklistWriteUnavailable）。
-//   ⑤ offset 续载 + Limited 逐页语义（TestQueryTasksOffsetPagination）。
-//   ⑥ body 全文搜索命中标题不含词的任务（TestQueryTasksSearchBody——验收 5）。
-//
-// runner seam：tlpyRun 全程用捕获桩替换——单测零真 python、零真 spawn。
+// 破坏即红对偶①白名单拒写零 spawn ②哈希冲突拒写 ③非零退出 stderr 原文
+// ④probe 缺失带原因 ⑤offset 续载 ⑥body 搜索；桩基建见 tasklist_write_stub_test.go。
 
 import (
 	"errors"
@@ -23,38 +12,6 @@ import (
 	"testing"
 	"time"
 )
-
-// installTlPyStub swaps the runner seam (argv capture, all-success) and
-// restores it on cleanup. Single tests that need failure shapes re-stub with
-// their own closure (见 TestSaveTasklistTaskNonZeroExit / ProbeTasklistWriteAvailable).
-func installTlPyStub(t *testing.T) *[][]string {
-	t.Helper()
-	calls := &[][]string{}
-	orig := tlpyRun
-	t.Cleanup(func() { tlpyRun = orig })
-	tlpyRun = func(python string, argv []string, timeout time.Duration) (string, string, error) {
-		*calls = append(*calls, argv)
-		return "ok stdout\n", "", nil
-	}
-	return calls
-}
-
-// tempTlPyScript touches a real file for REASONIX_TL_PY (probe 的 stat 门槛)
-// 并重置 python 发现缓存（包级缓存跨用例污染）.
-func tempTlPyScript(t *testing.T) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "tl.py")
-	if err := os.WriteFile(path, []byte("# fixture tl.py\n"), 0o600); err != nil {
-		t.Fatalf("write fixture tl.py: %v", err)
-	}
-	t.Setenv("REASONIX_TL_PY", path)
-	t.Cleanup(func() {
-		tlpyMu.Lock()
-		tlpyPythonCache = ""
-		tlpyMu.Unlock()
-	})
-	return path
-}
 
 // ── ① 白名单对偶 ────────────────────────────────────────────────────
 
@@ -122,10 +79,10 @@ func TestSaveTasklistTaskArgvWhitelist(t *testing.T) {
 	// body 临时文件在保存返回后已被清理（生产正确行为）——内容只能在 stub
 	// 执行窗口内捕获：stub 看到 --body-file= 时立刻把文件内容抄下来。
 	bodySeen := &[]string{}
-	orig := tlpyRun
-	t.Cleanup(func() { tlpyRun = orig })
-	inner := tlpyRun
-	tlpyRun = func(python string, argv []string, timeout time.Duration) (string, string, error) {
+	orig := tlpyRunEnv
+	t.Cleanup(func() { tlpyRunEnv = orig })
+	inner := tlpyRunEnv
+	tlpyRunEnv = func(python string, argv []string, extraEnv []string, timeout time.Duration) (string, string, error) {
 		for _, arg := range argv {
 			if strings.HasPrefix(arg, "--body-file=") {
 				raw, err := os.ReadFile(strings.TrimPrefix(arg, "--body-file="))
@@ -135,7 +92,7 @@ func TestSaveTasklistTaskArgvWhitelist(t *testing.T) {
 				*bodySeen = append(*bodySeen, string(raw))
 			}
 		}
-		return inner(python, argv, timeout)
+		return inner(python, argv, extraEnv, timeout)
 	}
 	app := &App{}
 
@@ -173,13 +130,15 @@ func TestSaveTasklistTaskArgvWhitelist(t *testing.T) {
 		"--message=": true,
 	}
 	allowedSubs := map[string]bool{"edit": true, "set": true, "commit": true}
+	scriptPath := os.Getenv("REASONIX_TL_PY")
 
 	edit := steps[0]
-	if edit[0] != "edit" || edit[1] != "4" {
+	// tl2401 完整 argv 形态：脚本路径先行，子命令在 argv[1]。
+	if edit[0] != scriptPath || edit[1] != "edit" || edit[2] != "4" {
 		t.Fatalf("edit argv head: %v", edit)
 	}
 	sawTitle, sawBody := false, false
-	for _, arg := range edit[2:] {
+	for _, arg := range edit[3:] {
 		eq := strings.Index(arg, "=")
 		if eq <= 0 || !allowedFlags[arg[:eq+1]] {
 			t.Fatalf("edit argv carries non-whitelisted element %q (full: %v)", arg, edit)
@@ -212,33 +171,27 @@ func TestSaveTasklistTaskArgvWhitelist(t *testing.T) {
 	}
 
 	set := steps[1]
-	if len(set) != 3 || set[0] != "set" || set[1] != "4" || set[2] != "done" {
+	if len(set) != 4 || set[0] != scriptPath || set[1] != "set" || set[2] != "4" || set[3] != "done" {
 		t.Fatalf("set argv: %v", set)
 	}
 	commit := steps[2]
-	if commit[0] != "commit" {
+	if commit[0] != scriptPath || commit[1] != "commit" {
 		t.Fatalf("commit argv head: %v", commit)
 	}
-	for _, arg := range commit[1:] {
+	for _, arg := range commit[2:] {
 		eq := strings.Index(arg, "=")
 		if eq <= 0 || !allowedFlags[arg[:eq+1]] {
 			t.Fatalf("commit argv carries non-whitelisted element %q", arg)
 		}
 	}
 	for _, argv := range steps {
-		if !allowedSubs[argv[0]] {
-			t.Fatalf("non-whitelisted subcommand %q", argv[0])
+		if argv[0] != scriptPath {
+			t.Fatalf("business argv must carry the script path first, got %v", argv)
+		}
+		if !allowedSubs[argv[1]] {
+			t.Fatalf("non-whitelisted subcommand %q", argv[1])
 		}
 	}
-}
-
-func containsExact(argv []string, want string) bool {
-	for _, a := range argv {
-		if a == want {
-			return true
-		}
-	}
-	return false
 }
 
 // 未变化字段零 spawn（diff 裁剪）。
@@ -300,9 +253,9 @@ func TestSaveTasklistTaskNonZeroExit(t *testing.T) {
 	path := seedTasklistDB(t)
 	resetTasklistCaches(t)
 	tempTlPyScript(t)
-	orig := tlpyRun
-	t.Cleanup(func() { tlpyRun = orig })
-	tlpyRun = func(python string, argv []string, timeout time.Duration) (string, string, error) {
+	orig := tlpyRunEnv
+	t.Cleanup(func() { tlpyRunEnv = orig })
+	tlpyRunEnv = func(python string, argv []string, extraEnv []string, timeout time.Duration) (string, string, error) {
 		// python 发现期的 --help 探测放行（否则保存卡在探测阶段，到不了
 		// 业务调用——护栏3 断言的是业务调用的 stderr 回传）。
 		if len(argv) >= 2 && argv[len(argv)-1] == "--help" {
@@ -534,13 +487,13 @@ func TestAddTasklistTaskArgvWhitelist(t *testing.T) {
 	calls := installTlPyStub(t)
 	// stub 回执模拟 tl.py add stdout（编号解析基准）；body 临时文件内容在
 	// stub 执行窗口内抄录（保存返回后临时文件已删，与 save 同款做法）。
-	orig := tlpyRun
-	t.Cleanup(func() { tlpyRun = orig })
-	inner := tlpyRun
+	orig := tlpyRunEnv
+	t.Cleanup(func() { tlpyRunEnv = orig })
+	inner := tlpyRunEnv
 	bodySeen := &[]string{}
-	tlpyRun = func(python string, argv []string, timeout time.Duration) (string, string, error) {
-		if len(argv) > 0 && argv[0] == "add" {
-			*calls = append(*calls, argv) // add 分支不走 inner（回执定 制），手动捕获
+	tlpyRunEnv = func(python string, argv []string, extraEnv []string, timeout time.Duration) (string, string, error) {
+		if len(argv) > 1 && argv[1] == "add" {
+			*calls = append(*calls, argv) // add 分支不走 inner（回执定制），手动捕获
 			return "created: 任务 8 [待做] 新建标题\n  => 提示：用 `tl export` 刷新 xlsx 视图\n", "", nil
 		}
 		for _, arg := range argv {
@@ -552,7 +505,7 @@ func TestAddTasklistTaskArgvWhitelist(t *testing.T) {
 				*bodySeen = append(*bodySeen, string(raw))
 			}
 		}
-		return inner(python, argv, timeout)
+		return inner(python, argv, extraEnv, timeout)
 	}
 	app := &App{}
 	res := app.AddTasklistTask(TasklistTaskAddRequest{
@@ -579,8 +532,9 @@ func TestAddTasklistTaskArgvWhitelist(t *testing.T) {
 		t.Fatalf("want add+edit+commit, got %v", *calls)
 	}
 	add := steps[0]
-	if add[0] != "add" {
-		t.Fatalf("add subcommand: %v", add)
+	scriptPath := os.Getenv("REASONIX_TL_PY")
+	if add[0] != scriptPath || add[1] != "add" {
+		t.Fatalf("add argv head（tl2401：脚本路径先行）: %v", add)
 	}
 	if !containsExact(add, "--domain=UI与交互") || !containsExact(add, "--prio=P1") {
 		t.Fatalf("add flags: %v", add)
@@ -589,11 +543,11 @@ func TestAddTasklistTaskArgvWhitelist(t *testing.T) {
 		t.Fatalf("positional title must be last (trimmed): %v", add)
 	}
 	edit := steps[1]
-	if edit[0] != "edit" || edit[1] != "8" {
+	if edit[0] != scriptPath || edit[1] != "edit" || edit[2] != "8" {
 		t.Fatalf("edit argv head: %v", edit)
 	}
 	sawBody := false
-	for _, arg := range edit[2:] {
+	for _, arg := range edit[3:] {
 		eq := strings.Index(arg, "=")
 		if eq <= 0 || !strings.HasPrefix(arg, "--body-file=") {
 			t.Fatalf("edit argv carries non-whitelisted element %q (full: %v)", arg, edit)
@@ -607,11 +561,11 @@ func TestAddTasklistTaskArgvWhitelist(t *testing.T) {
 		t.Fatalf("body temp file content drift: %q", *bodySeen)
 	}
 	commit := steps[2]
-	if commit[0] != "commit" {
+	if commit[0] != scriptPath || commit[1] != "commit" {
 		t.Fatalf("commit argv head: %v", commit)
 	}
 	// 临时文件用后即删。
-	for _, arg := range edit[2:] {
+	for _, arg := range edit[3:] {
 		if strings.HasPrefix(arg, "--body-file=") {
 			if _, err := os.Stat(strings.TrimPrefix(arg, "--body-file=")); !os.IsNotExist(err) {
 				t.Fatalf("body temp file not removed: %v", err)
@@ -640,7 +594,7 @@ func TestAddTasklistTaskStatus(t *testing.T) {
 	}
 	var add [][]string
 	for _, argv := range *calls {
-		if len(argv) > 0 && argv[0] == "add" {
+		if len(argv) > 1 && argv[1] == "add" {
 			add = append(add, argv)
 		}
 	}
@@ -656,7 +610,7 @@ func TestAddTasklistTaskStatus(t *testing.T) {
 		t.Fatalf("add with empty status failed: %+v", res)
 	}
 	for _, argv := range *calls {
-		if len(argv) > 0 && argv[0] == "add" {
+		if len(argv) > 1 && argv[1] == "add" {
 			for _, arg := range argv {
 				if strings.HasPrefix(arg, "--status=") {
 					t.Fatalf("empty status must not emit --status flag: %v", argv)
@@ -721,14 +675,14 @@ func TestAddTasklistTaskAddStepFailure(t *testing.T) {
 	resetTasklistCaches(t)
 	tempTlPyScript(t)
 	calls := &[][]string{}
-	orig := tlpyRun
-	t.Cleanup(func() { tlpyRun = orig })
-	tlpyRun = func(python string, argv []string, timeout time.Duration) (string, string, error) {
+	orig := tlpyRunEnv
+	t.Cleanup(func() { tlpyRunEnv = orig })
+	tlpyRunEnv = func(python string, argv []string, extraEnv []string, timeout time.Duration) (string, string, error) {
 		if len(argv) >= 2 && argv[len(argv)-1] == "--help" {
 			return "usage: tl.py", "", nil
 		}
 		*calls = append(*calls, argv)
-		if argv[0] == "add" {
+		if len(argv) > 1 && argv[1] == "add" {
 			return "", "错误：任务 8 已存在", errors.New("exit status 1")
 		}
 		return "ok stdout\n", "", nil
@@ -755,15 +709,15 @@ func TestAddTasklistTaskTitleLeadingDash(t *testing.T) {
 	resetTasklistCaches(t)
 	tempTlPyScript(t)
 	calls := installTlPyStub(t)
-	orig := tlpyRun
-	t.Cleanup(func() { tlpyRun = orig })
-	inner := tlpyRun
-	tlpyRun = func(python string, argv []string, timeout time.Duration) (string, string, error) {
-		if len(argv) > 0 && argv[0] == "add" {
+	orig := tlpyRunEnv
+	t.Cleanup(func() { tlpyRunEnv = orig })
+	inner := tlpyRunEnv
+	tlpyRunEnv = func(python string, argv []string, extraEnv []string, timeout time.Duration) (string, string, error) {
+		if len(argv) > 1 && argv[1] == "add" {
 			*calls = append(*calls, argv) // add 分支不走 inner（回执定制），手动捕获
 			return "created: 任务 8 [待做] -斜杠开头标题\n", "", nil
 		}
-		return inner(python, argv, timeout)
+		return inner(python, argv, extraEnv, timeout)
 	}
 	app := &App{}
 	res := app.AddTasklistTask(TasklistTaskAddRequest{
@@ -774,7 +728,7 @@ func TestAddTasklistTaskTitleLeadingDash(t *testing.T) {
 	}
 	var add []string
 	for _, argv := range *calls {
-		if len(argv) > 0 && argv[0] == "add" {
+		if len(argv) > 1 && argv[1] == "add" {
 			add = argv
 		}
 	}
@@ -790,9 +744,9 @@ func TestAddTasklistTaskNumParseFailure(t *testing.T) {
 	resetTasklistCaches(t)
 	tempTlPyScript(t)
 	calls := &[][]string{}
-	orig := tlpyRun
-	t.Cleanup(func() { tlpyRun = orig })
-	tlpyRun = func(python string, argv []string, timeout time.Duration) (string, string, error) {
+	orig := tlpyRunEnv
+	t.Cleanup(func() { tlpyRunEnv = orig })
+	tlpyRunEnv = func(python string, argv []string, extraEnv []string, timeout time.Duration) (string, string, error) {
 		if len(argv) >= 2 && argv[len(argv)-1] == "--help" {
 			return "usage: tl.py", "", nil
 		}
@@ -810,7 +764,7 @@ func TestAddTasklistTaskNumParseFailure(t *testing.T) {
 		t.Fatalf("warning must surface in output: %q", res.Output)
 	}
 	for _, argv := range *calls {
-		if argv[0] == "edit" {
+		if len(argv) > 1 && argv[1] == "edit" {
 			t.Fatalf("edit must not spawn without a parsed num: %v", calls)
 		}
 	}
