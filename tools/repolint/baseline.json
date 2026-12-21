@@ -12,7 +12,7 @@
     "marker": 0,
     "narrative": 187,
     "struct-state": 233,
-    "test-file-size": 57259
+    "test-file-size": 57310
   },
   "files": {
     "benchmarks/experience/collect.go": {
@@ -5387,7 +5387,7 @@
       "essay": 5
     },
     "internal/control/input_test.go": {
-      "test-file-size": 736
+      "test-file-size": 760
     },
     "internal/control/interrupted_auto_resume.go": {
       "essay": 35
@@ -5463,7 +5463,7 @@
       "function-size": 3
     },
     "internal/control/refs_test.go": {
-      "test-file-size": 388
+      "test-file-size": 415
     },
     "internal/control/rewind_e2e_test.go": {
       "essay": 1
