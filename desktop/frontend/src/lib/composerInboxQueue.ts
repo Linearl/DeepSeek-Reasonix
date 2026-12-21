@@ -124,6 +124,11 @@ export function mergeGuidanceTexts(current: string, next: string): string {
   return `${current.trimEnd()}\n\n${next.trimStart()}`;
 }
 
+// tl2409 批 A（R15）：含 {N} 编号引用的队列项不参与合并——两段各自带
+// `{1}` 定义时合并产物会出现两个 {1} 定义（同一编号指两个对象）。手工
+// 合并路径在 Composer 里给出提示；本守卫覆盖 mergeGuidanceWithNext 的
+// 全部调用者（含未来任何自动合并路径），语义=「含编号引用的项不跨段
+// 认号」，含引用即跳过合并、两行原样保留。
 export function mergeGuidanceWithNext<T extends { id: string; text: string; submitText: string }>(
   items: T[],
   id: string,
@@ -132,6 +137,11 @@ export function mergeGuidanceWithNext<T extends { id: string; text: string; subm
   if (index < 0 || index + 1 >= items.length) return items;
   const current = items[index];
   const next = items[index + 1];
+  const hasNumberedRef = (value: string): boolean => /\{\d+\}/u.test(value);
+  if (hasNumberedRef(current.text) || hasNumberedRef(next.text)
+    || hasNumberedRef(current.submitText) || hasNumberedRef(next.submitText)) {
+    return items;
+  }
   const merged: T = {
     ...current,
     text: mergeGuidanceTexts(current.text, next.text),

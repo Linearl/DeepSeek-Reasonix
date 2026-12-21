@@ -342,6 +342,11 @@ export interface SessionReference {
 // tl2173: SessionPointer is a session selected via @ sessions: for pointer-only
 // referencing — submit serializes contact_id/topic_id so the model can locate
 // and read the session itself via session_hub tail; content is never injected.
+//
+// tl2409 批 A（R4）：脚注式引用条目模型扩展——同一字段面承载五类拖入对象
+// （session / topicGroup / project / projectGroup），全部可选、缺省即旧行为
+// （缺 kind 视为 session，旧草稿逐字兼容）。编号（slot）一经分配不重排，
+// 随草稿持久化（R10）；发信号仍走 sessionPointers 单一数组，不另起状态。
 export interface SessionPointer {
   contactId: string;
   topicId?: string;
@@ -349,4 +354,21 @@ export interface SessionPointer {
   purpose?: string;
   /** Live flag from ListAddressableSessions (row.open) — display only. */
   open?: boolean;
+  /** tl2409 条目类别；缺省 = "session"（tl2173 旧指针形态）。 */
+  kind?: "session" | "topicGroup" | "project" | "projectGroup";
+  /** 脚注编号（从 1 起，删除留空洞、新条目取最大+1）。旧指针无号时发送
+   *  保持无 {N} 前缀行（R9 兼容口径）。 */
+  slot?: number;
+  /** 非 session 对象的稳定 ID：project=projectDragKey、projectGroup=group.id、
+   *  topicGroup=分组节点 id。session 的身份由 topicId/contactId 承载。 */
+  refId?: string;
+  /** topicGroup：树内会话分组的 id 与标题（groupTitle 供文案与卡面）。 */
+  groupId?: string;
+  groupTitle?: string;
+  /** 所属项目显示名 / 根路径（缺省 → 文案省略所属项目段 / 只留项目名）。 */
+  projectName?: string;
+  projectRoot?: string;
+  /** session 无 contactId 的降级状态：missing=通讯录无匹配、
+   *  unverified=查询失败。有 contactId 时必须清空。 */
+  contactState?: "missing" | "unverified";
 }

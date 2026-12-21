@@ -17,12 +17,32 @@ const STORAGE_KEY = "composer:drafts:v1";
 const MAX_PERSISTED_BYTES = 256 * 1024; // per-draft JSON budget
 const DEBOUNCE_MS = 150;
 
+// tl2409 批 A（R10）：引用条目随草稿持久化的最小信息面。只存恢复所需
+// 字段（类型/编号/身份/标题/必要显示字段），不持久化转录全文；旧版本读
+// 到未知字段按 JSON.parse 语义自然忽略，双向兼容。
+export type PersistedReferenceEntry = {
+  kind?: string;
+  slot?: number;
+  contactId?: string;
+  topicId?: string;
+  title?: string;
+  purpose?: string;
+  open?: boolean;
+  refId?: string;
+  groupId?: string;
+  groupTitle?: string;
+  projectName?: string;
+  projectRoot?: string;
+  contactState?: string;
+};
+
 export type PersistedComposerDraft = {
   text: string;
   pastedBlocks: { label: string; text: string }[];
   attachments: { path: string; displayName?: string }[];
   attachmentDedupKeys: Record<string, { hash: string; source: string }>;
   workspaceRefs: { path: string; isDir?: boolean }[];
+  referenceEntries: PersistedReferenceEntry[];
 };
 
 type PersistedDrafts = Record<string, PersistedComposerDraft>;
@@ -83,6 +103,34 @@ function writeAll(drafts: PersistedDrafts): boolean {
 // 随「输入与选区」页整页移除退役；「存储异常自动降级为纯内存」保底保留
 // （readAll/writeAll 的 catch 降级即保底，不改后端持久化机制本身）。
 
+// loadPersistedReferenceEntries：逐项形态闸——非对象项丢弃、slot 非正数
+// 丢弃、字段形态不符丢弃该字段。恢复侧（Composer）再做 kind/slot 补齐。
+function loadPersistedReferenceEntries(value: unknown): PersistedReferenceEntry[] {
+  if (!Array.isArray(value)) return [];
+  const entries: PersistedReferenceEntry[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const raw = item as Record<string, unknown>;
+    const slot = typeof raw.slot === "number" && Number.isInteger(raw.slot) && raw.slot > 0 ? raw.slot : undefined;
+    if (slot === undefined) continue;
+    const entry: PersistedReferenceEntry = { slot };
+    if (typeof raw.kind === "string") entry.kind = raw.kind;
+    if (typeof raw.contactId === "string") entry.contactId = raw.contactId;
+    if (typeof raw.topicId === "string") entry.topicId = raw.topicId;
+    if (typeof raw.title === "string") entry.title = raw.title;
+    if (typeof raw.purpose === "string") entry.purpose = raw.purpose;
+    if (typeof raw.open === "boolean") entry.open = raw.open;
+    if (typeof raw.refId === "string") entry.refId = raw.refId;
+    if (typeof raw.groupId === "string") entry.groupId = raw.groupId;
+    if (typeof raw.groupTitle === "string") entry.groupTitle = raw.groupTitle;
+    if (typeof raw.projectName === "string") entry.projectName = raw.projectName;
+    if (typeof raw.projectRoot === "string") entry.projectRoot = raw.projectRoot;
+    if (typeof raw.contactState === "string") entry.contactState = raw.contactState;
+    entries.push(entry);
+  }
+  return entries;
+}
+
 export function loadPersistedComposerDraft(draftKey: string): PersistedComposerDraft | null {
   if (!draftKey) return null;
   const draft = readAll()[draftKey];
@@ -96,6 +144,7 @@ export function loadPersistedComposerDraft(draftKey: string): PersistedComposerD
         ? draft.attachmentDedupKeys
         : {},
     workspaceRefs: Array.isArray(draft.workspaceRefs) ? draft.workspaceRefs : [],
+    referenceEntries: loadPersistedReferenceEntries(draft.referenceEntries),
   };
 }
 
@@ -109,6 +158,8 @@ function normalize(draft: PersistedComposerDraft): PersistedComposerDraft {
     })),
     attachmentDedupKeys: draft.attachmentDedupKeys ?? {},
     workspaceRefs: draft.workspaceRefs ?? [],
+    // tl2409（R10）：纯引用草稿也算非空——empty 判定纳入 referenceEntries。
+    referenceEntries: draft.referenceEntries ?? [],
   };
 }
 
@@ -123,7 +174,7 @@ export function persistComposerDraft(draftKey: string, draft: PersistedComposerD
   const clean = normalize(draft);
   const empty =
     clean.text === "" && clean.pastedBlocks.length === 0 && clean.attachments.length === 0
-      && clean.workspaceRefs.length === 0;
+      && clean.workspaceRefs.length === 0 && clean.referenceEntries.length === 0;
   if (empty || JSON.stringify(clean).length > MAX_PERSISTED_BYTES) {
     // Sent/emptied drafts and oversize drafts are not persisted. The oversize case is the one
     // worth recording: the text was typed, no error was shown, and it will not come back.
@@ -151,7 +202,7 @@ export function deletePersistedComposerDraft(draftKey: string): void {
   if (!draftKey) return;
   persistComposerDraft(
     draftKey,
-    { text: "", pastedBlocks: [], attachments: [], attachmentDedupKeys: {}, workspaceRefs: [] },
+    { text: "", pastedBlocks: [], attachments: [], attachmentDedupKeys: {}, workspaceRefs: [], referenceEntries: [] },
     true,
   );
 }
