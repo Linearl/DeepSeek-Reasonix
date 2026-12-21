@@ -241,6 +241,30 @@ export function measureTranscriptRowOffset(element: HTMLElement | null, blockKey
   return Math.max(0, offset - 56);
 }
 
+// tl2314 返修断点②：mountBlock 钉住块后行可能仍晚一帧才可测量——旧逻辑单帧
+// 测不到就落块顶（offset 0）=「跳了但没到」。这里跨帧重测，预算内拿到行偏移
+// 才返回；预算耗尽返回 null（调用方落块顶，诚实兜底不变）。
+export const LATE_MEASURE_BUDGET_FRAMES = 10;
+
+export function measureRowOffsetWhenMounted(
+  element: HTMLElement | null, blockKey: string, rowKey: string,
+  options: { schedule: (step: () => void) => void; cancelled?: () => boolean; budget?: number },
+): Promise<number | null> {
+  const budget = options.budget ?? LATE_MEASURE_BUDGET_FRAMES;
+  return new Promise(resolve => {
+    let frames = 0;
+    const step = () => {
+      if (options.cancelled?.()) { resolve(null); return; }
+      const offset = measureTranscriptRowOffset(element, blockKey, rowKey);
+      if (offset !== null) { resolve(offset); return; }
+      if (frames >= budget) { resolve(null); return; }
+      frames += 1;
+      options.schedule(step);
+    };
+    options.schedule(step);
+  });
+}
+
 // ── tl2148 ②: fold-expansion flash handoff ────────────────────────────────────
 // A hit on a CLOSED process fold lands on the header row (`ph:<segment.key>`,
 // the row model carries the segment's text for search). When the user expands

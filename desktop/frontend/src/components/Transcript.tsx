@@ -62,6 +62,7 @@ import { findFirstFoldSegmentRowHit, foldSegmentContentIds, foldSegmentSpan } fr
 import {
   EMPTY_FIND_INDEX,
   buildTranscriptFindIndex,
+  measureRowOffsetWhenMounted,
   measureTranscriptRowOffset,
   foldBodyRowKeys,
   searchTranscriptFind,
@@ -407,15 +408,13 @@ export const Transcript = memo(function Transcript(props: TranscriptProps) {
     const measure = () => measureTranscriptRowOffset(element, hit.blockKey, hit.rowKey);
     const offset = measure();
     if (offset !== null) return jumpToBlock(hit.blockKey, offset);
-    // Pinned block hasn't painted yet — jump after the next frame, once the
-    // row exists; offset 0 (block top) is the honest fallback if it never does.
+    // tl2314 断点②：钉块后行可测可能再晚几帧——预算内跨帧重测，落空才退块顶。
     const { generation, interactionRevision } = transcriptKernel;
-    requestAnimationFrame(() => {
-      if (generation !== transcriptKernel.generation || interactionRevision !== transcriptKernel.interactionRevision
-          || (current && !current()) || scrollRef.current !== element) return;
-      const lateOffset = measure();
-      jumpToBlock(hit.blockKey, lateOffset ?? 0);
-    });
+    const stale = () => generation !== transcriptKernel.generation || interactionRevision !== transcriptKernel.interactionRevision
+      || (current && !current()) || scrollRef.current !== element;
+    void measureRowOffsetWhenMounted(element, hit.blockKey, hit.rowKey, {
+      schedule: step => requestAnimationFrame(step), cancelled: stale,
+    }).then(lateOffset => { if (!stale()) jumpToBlock(hit.blockKey, lateOffset ?? 0); });
     return true;
   });
 
@@ -443,9 +442,10 @@ export const Transcript = memo(function Transcript(props: TranscriptProps) {
       const measure = () => measureTranscriptRowOffset(element, blockKey, rowKey);
       const offset = measure();
       if (offset !== null) return jumpToBlock(blockKey, offset);
-      // Pin 未画完——下一帧补测（同 find 的 late 路径）；测不到落 block 顶。
-      requestAnimationFrame(() => {
-        const lateOffset = measure();
+      // Pin 未画完——同 find 的 late 路径：预算内跨帧补测拿行偏移，测不到落 block 顶。
+      void measureRowOffsetWhenMounted(element, blockKey, rowKey, {
+        schedule: step => requestAnimationFrame(step),
+      }).then(lateOffset => {
         jumpToBlock(blockKey, lateOffset ?? 0);
       });
       return true;
