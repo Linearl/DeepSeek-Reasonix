@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { app } from "../lib/bridge";
 import { type FoldSegmentRowLike, findFirstFoldSegmentRowHit } from "../lib/compactionFoldMap";
-import { locateEarlier, sameHistory, scanEarlier, type EarlierPosition } from "../lib/earlierHistorySearch";
+import { locateEarlier, mergeEarlierHits, sameHistory, scanEarlier, type EarlierPosition } from "../lib/earlierHistorySearch";
 import { recordFrontendDiagnostic } from "../lib/frontendDiagnosticBridge";
 import type { TranscriptFindHit } from "../lib/transcriptFind";
 import type { TranscriptKernel } from "../lib/transcriptKernel";
@@ -9,7 +9,8 @@ import { getTranscriptStore } from "../lib/transcriptStore";
 import { useTranscriptCommand } from "../lib/useTranscriptCommand";
 import { TranscriptFindBar, type TranscriptFindBarProps } from "./TranscriptFindBar";
 
-type Results = Pick<NonNullable<TranscriptFindBarProps["earlier"]>, "status" | "hits" | "locatingId">;
+type Results = Pick<NonNullable<TranscriptFindBarProps["earlier"]>,
+  "status" | "hits" | "locatingId" | "hitLimit" | "partialReason">;
 const idle: Results = { status: "idle", hits: [] };
 interface Props extends TranscriptFindBarProps {
   tabId?: string;
@@ -36,17 +37,40 @@ export default function HistoryFindBar({
   const [result, setResult] = useState<Results>(idle);
   const serial = useRef(0);
   const origin = useRef<EarlierPosition | undefined>(undefined);
+  // tl2412: 续扫断点——达上限停扫时记录续扫游标，「继续搜完剩余」从这里接着扫。
+  const resume = useRef<{ cursor: string } | null>(null);
   const query = bar.query.trim();
   useLayoutEffect(() => {
     setResult(idle);
     origin.current = undefined;
+    resume.current = null;
     return () => { serial.current++; };
   }, [tabId, path, query, surface, kernel]);
 
   function cancel() {
     serial.current++;
+    resume.current = null;
     setResult(idle);
   }
+
+  const currentGuard = (id: number, source: EarlierPosition) => () =>
+    id === serial.current && sameHistory(source, getTranscriptStore().earlierPosition(tabId, path));
+
+  // 终态落盘守卫：cancelled/stale 状态或守卫已失效（会话已换）一律落 stale，
+  // 迟到的 ready 不得写入旧视口（tl2314 原验收）。
+  const applyOutcome = (outcome: import("../lib/earlierHistorySearch").EarlierScanOutcome, current: () => boolean) => {
+    if (outcome.status === "cancelled" || outcome.status === "stale" || !current()) {
+      setResult({ status: "stale", hits: [] });
+      resume.current = null;
+      return;
+    }
+    setResult({
+      status: outcome.status, hits: outcome.hits,
+      hitLimit: outcome.hitLimit, partialReason: outcome.partialReason,
+    });
+    resume.current = outcome.status === "partial" && outcome.hitLimit !== undefined && outcome.nextCursor
+      ? { cursor: outcome.nextCursor } : null;
+  };
 
   function start() {
     const id = ++serial.current;
@@ -56,7 +80,7 @@ export default function HistoryFindBar({
       setResult({ status: "stale", hits: [] });
       return;
     }
-    const current = () => id === serial.current && sameHistory(source, getTranscriptStore().earlierPosition(tabId, path));
+    const current = currentGuard(id, source);
     const started = performance.now();
     let first = true;
     setResult({ status: "searching", hits: [] });
@@ -68,13 +92,34 @@ export default function HistoryFindBar({
       setResult({ status: "searching", hits });
     }).then(outcome => {
       if (serial.current !== id) return;
-      if (outcome.status === "cancelled" || outcome.status === "stale" || !current()) {
-        setResult({ status: "stale", hits: [] });
+      applyOutcome(outcome, current);
+    });
+  }
+
+  // tl2412 要点4：从上限停扫处的游标续扫，命中追加显示直至 ready；中途取消
+  // 走 cancel（面板清空，按钮随之消失）。
+  function continueSearch() {
+    const from = resume.current;
+    const source = origin.current;
+    if (!from || !source) return;
+    const id = ++serial.current;
+    const current = currentGuard(id, source);
+    setResult(prev => ({ status: "searching", hits: prev.hits }));
+    void scanEarlier(from.cursor, cursor => app.FindHistoryPageForTab(tabId, cursor, query), current,
+      incoming => setResult(prev => ({ status: "searching", hits: mergeEarlierHits(prev.hits, incoming) })),
+    ).then(outcome => {
+      if (serial.current !== id) return;
+      if (outcome.status === "ready" || outcome.status === "partial") {
+        const mergedHits = mergeEarlierHits(resultHits.current, outcome.hits);
+        applyOutcome({ ...outcome, hits: mergedHits }, current);
       } else {
-        setResult({ status: outcome.status, hits: outcome.hits });
+        applyOutcome(outcome, current);
       }
     });
   }
+  // publish 回调与终态合并都拿不到彼此的累积值，用 ref 持有当前展示集。
+  const resultHits = useRef<readonly import("../lib/earlierHistorySearch").EarlierHit[]>([]);
+  resultHits.current = result.hits;
 
   const land = useTranscriptCommand((ids: string[], turn: number, current: () => boolean) => {
     const targets = new Set(ids);
@@ -98,6 +143,7 @@ export default function HistoryFindBar({
     const source = origin.current;
     if (!target || !source) return;
     const id = ++serial.current;
+    const kept = result.hits;
     const { generation, interactionRevision } = kernel;
     const current = () => id === serial.current && generation === kernel.generation
       && interactionRevision === kernel.interactionRevision;
@@ -108,7 +154,13 @@ export default function HistoryFindBar({
       current, paint, ids => land(ids, target.turn, () => current() && sameHistory(source, read()))).then(status => {
       if (id !== serial.current) return;
       recordFrontendDiagnostic("history", "history.find-locate", { status, ms: Math.round(performance.now() - started) });
-      setResult(status === "located" || status === "cancelled" ? idle : { status, hits: [] });
+      if (status === "located" || status === "cancelled") {
+        setResult(idle);
+      } else {
+        // tl2314 返修：定位失败不再清空命中列表——保留列表让用户可直接换一个
+        // 命中重试（此前失败连列表一起消失，加重「跳转不过去」的体感）。
+        setResult({ status, hits: kept.length ? kept : [target] });
+      }
     });
   }
 
@@ -118,6 +170,7 @@ export default function HistoryFindBar({
     onClose={() => { cancel(); bar.onClose(); }}
     earlier={(enabled && tabId || result.status !== "idle") ? {
       ...result, onSearch: start, onCancel: cancel, onSelect: select,
+      onContinue: resume.current ? continueSearch : undefined,
     } : undefined}
   />;
 }

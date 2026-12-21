@@ -1,9 +1,10 @@
-// Run: tsx src/__tests__/transcript-find-bar.test.tsx
+// Run: tsx --tsconfig tsconfig.tsx-runner.json src/__tests__/transcript-find-bar.test.tsx
 // Task 399: the find bar UI — counter, empty state, keyboard nav, Escape.
+// tl2412: 输入经 React 合成 onChange 驱动——React 必须在 jsdom globals 就绪后
+// 动态加载（静态加载时点击/键盘仍工作，但 change 事件链静默失效）。
 
 import { JSDOM } from "jsdom";
-import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost" });
 (globalThis as unknown as { document: Document }).document = dom.window.document;
@@ -15,17 +16,19 @@ if (!("navigator" in globalThis)) {
     writable: true,
   });
 }
-if (typeof globalThis.requestAnimationFrame !== "function") {
-  globalThis.requestAnimationFrame = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0) as unknown as number;
-  globalThis.cancelAnimationFrame = (id: number) => clearTimeout(id);
-}
+(globalThis as unknown as { requestAnimationFrame: (cb: FrameRequestCallback) => number }).requestAnimationFrame =
+  (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0) as unknown as number;
+(globalThis as unknown as { cancelAnimationFrame: (id: number) => void }).cancelAnimationFrame = (id: number) => clearTimeout(id);
 // Tell React that this harness uses act and provide browser input event hooks.
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 (dom.window.HTMLElement.prototype as unknown as { attachEvent?: () => void }).attachEvent = () => {};
 (dom.window.HTMLElement.prototype as unknown as { detachEvent?: () => void }).detachEvent = () => {};
 
-import { TranscriptFindBar } from "../components/TranscriptFindBar";
-import { LocaleProvider } from "../lib/i18n";
+const React = (await import("react")).default;
+const { act } = await import("react");
+const { createRoot } = await import("react-dom/client");
+const { TranscriptFindBar } = await import("../components/TranscriptFindBar");
+const { LocaleProvider } = await import("../lib/i18n");
 
 let passed = 0;
 let failed = 0;
@@ -153,13 +156,15 @@ console.log("\ntranscript find bar (task 399)");
   await h.unmount();
 }
 
-// 5. Buttons fire handlers
+// 5. Buttons fire handlers (the tail trio prev/next/close stays at the DOM
+// tail regardless of locale or earlier/search buttons added before them)
 {
   const h = await render({ matchCount: 5 });
+  const [prev, next, close] = h.buttons.slice(-3);
   await act(async () => {
-    h.buttons[0].dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
-    h.buttons[1].dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
-    h.buttons[2].dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    prev.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    next.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    close.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
   });
   eq(h.calls.prev, 1, "prev button steps backward");
   eq(h.calls.next, 1, "next button steps forward");
@@ -242,6 +247,187 @@ console.log("\ntranscript find bar (task 399)");
   const searchButton = Array.from(container.querySelectorAll("button")).find(b => b.textContent === "搜索更早")!;
   await act(async () => searchButton.dispatchEvent(new dom.window.KeyboardEvent("keydown", {key:"Enter",bubbles:true})));
   eq(calls.prev, 0, "Enter on earlier button does not trigger local navigation");
+  await act(async () => root.unmount());
+  container.remove();
+}
+
+// ── tl2412：防抖兜底 + 显式提交 + 上限文案 + 继续搜完 ──────────────────────────
+// Fake timers scoped to these blocks: install after render (real timers settle
+// the focus rAF), restore before unmount.
+{
+  const realSetTimeout = globalThis.setTimeout;
+  const realClearTimeout = globalThis.clearTimeout;
+  let now = 0;
+  let seq = 0;
+  const tasks = new Map<number, { at: number; cb: () => void }>();
+  const fakeInstall = () => {
+    (globalThis as unknown as { setTimeout: typeof setTimeout }).setTimeout = ((cb: (...args: unknown[]) => void, delay = 0) => {
+      seq += 1;
+      tasks.set(seq, { at: now + delay, cb });
+      return seq as unknown as ReturnType<typeof setTimeout>;
+    }) as typeof setTimeout;
+    (globalThis as unknown as { clearTimeout: typeof clearTimeout }).clearTimeout = ((id: unknown) => {
+      tasks.delete(Number(id));
+    }) as typeof clearTimeout;
+  };
+  const fakeRestore = () => {
+    globalThis.setTimeout = realSetTimeout;
+    globalThis.clearTimeout = realClearTimeout;
+    tasks.clear();
+  };
+  const advance = async (ms: number) => {
+    now += ms;
+    for (;;) {
+      const due = Array.from(tasks.entries()).filter(([, task]) => task.at <= now)
+        .sort((a, b) => a[1].at - b[1].at);
+      if (due.length === 0) break;
+      for (const [id, task] of due) {
+        tasks.delete(id);
+        await act(async () => { task.cb(); });
+      }
+    }
+  };
+  const typeInto = async (input: HTMLInputElement, value: string) => {
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value")?.set;
+      setter?.call(input, value);
+      input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    });
+  };
+
+  // 要点1：300ms 内连续多键只触发一次全量匹配（破坏即红对偶：移除防抖→红）。
+  // 防抖时序按偶发口径 ×3（同路径三轮全过）。
+  for (let round = 1; round <= 3; round += 1) {
+    now = 0;
+    seq = 0;
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const commits: string[] = [];
+    const Harness = () => {
+      const [query, setQuery] = React.useState("");
+      return <LocaleProvider><TranscriptFindBar open query={query}
+        onQueryChange={(q: string) => { commits.push(q); setQuery(q); }}
+        activeIndex={0} matchCount={0} capped={false} noMatches={false}
+        onPrev={() => {}} onNext={() => {}} onClose={() => {}} /></LocaleProvider>;
+    };
+    await act(async () => { root.render(<Harness />); });
+    await act(async () => { await new Promise(resolve => realSetTimeout(resolve, 10)); });
+    const input = container.querySelector("input.transcript-find__input") as HTMLInputElement;
+    fakeInstall();
+    await typeInto(input, "a");
+    await advance(150);
+    eq(commits.length, 0, `[round ${round}] debounce holds the first commit inside the 300ms window (去防抖→红)`);
+    await typeInto(input, "ab");
+    await advance(150);
+    eq(commits.length, 0, `[round ${round}] each keystroke resets the debounce window`);
+    await typeInto(input, "abc");
+    await advance(299);
+    eq(commits.length, 0, `[round ${round}] still holding at 299ms after the last keystroke`);
+    await advance(10);
+    eq(commits.length, 1, `[round ${round}] multi-key burst commits exactly once`);
+    eq(commits[0], "abc", `[round ${round}] the committed value is the full typed query`);
+    eq(document.activeElement === input, true, `[round ${round}] focus stays on the input across the commit re-render`);
+    fakeRestore();
+    await act(async () => root.unmount());
+    container.remove();
+  }
+
+  // 要点2：Enter 显式提交跳过防抖；提交后定时器不得二次提交
+  {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const commits: string[] = [];
+    const Harness = () => {
+      const [query, setQuery] = React.useState("");
+      return <LocaleProvider><TranscriptFindBar open query={query}
+        onQueryChange={(q: string) => { commits.push(q); setQuery(q); }}
+        activeIndex={0} matchCount={0} capped={false} noMatches={false}
+        onPrev={() => {}} onNext={() => {}} onClose={() => {}} /></LocaleProvider>;
+    };
+    await act(async () => { root.render(<Harness />); });
+    await act(async () => { await new Promise(resolve => realSetTimeout(resolve, 10)); });
+    const input = container.querySelector("input.transcript-find__input") as HTMLInputElement;
+    fakeInstall();
+    await typeInto(input, "needle");
+    await advance(50);
+    await act(async () => {
+      input.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    eq(commits.length, 1, "Enter commits the pending draft immediately (跳过防抖)");
+    eq(commits[0], "needle", "Enter commits the typed value");
+    await advance(400);
+    eq(commits.length, 1, "the debounce timer must not double-commit after an explicit commit");
+    fakeRestore();
+    await act(async () => root.unmount());
+    container.remove();
+  }
+
+  // 要点2：「搜索」按钮显式提交；无待提交差异时禁用
+  {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const commits: string[] = [];
+    const Harness = () => {
+      const [query, setQuery] = React.useState("");
+      return <LocaleProvider><TranscriptFindBar open query={query}
+        onQueryChange={(q: string) => { commits.push(q); setQuery(q); }}
+        activeIndex={0} matchCount={0} capped={false} noMatches={false}
+        onPrev={() => {}} onNext={() => {}} onClose={() => {}} /></LocaleProvider>;
+    };
+    await act(async () => { root.render(<Harness />); });
+    await act(async () => { await new Promise(resolve => realSetTimeout(resolve, 10)); });
+    const input = container.querySelector("input.transcript-find__input") as HTMLInputElement;
+    const searchNow = () => Array.from(container.querySelectorAll("button"))
+      .find(b => b.getAttribute("aria-label") === "搜索" || b.getAttribute("aria-label") === "Search") as HTMLButtonElement;
+    eq(searchNow().disabled, true, "search button is disabled without a pending draft");
+    fakeInstall();
+    await typeInto(input, "explicit");
+    await advance(50);
+    fakeRestore();
+    eq(searchNow().disabled, false, "search button enables while a draft is pending");
+    await act(async () => { searchNow().dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true })); });
+    eq(commits.length, 1, "search button commits immediately (跳过防抖)");
+    eq(commits[0], "explicit", "search button commits the typed value");
+    await act(async () => root.unmount());
+    container.remove();
+  }
+}
+
+// tl2412 要点3/4：上限文案、真截断原因、继续搜完按钮
+{
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  let continues = 0;
+  const renderEarlierState = async (extra: Record<string, unknown>) => act(async () => {
+    root.render(<LocaleProvider><TranscriptFindBar open query="needle" onQueryChange={() => {}}
+      activeIndex={1} matchCount={1} capped={false} noMatches={false}
+      onPrev={() => {}} onNext={() => {}} onClose={() => {}}
+      earlier={{ status: "partial", hits: [{ entryId: "e1", turn: 3, snippet: "hit" }],
+        onSearch: () => {}, onCancel: () => {}, onSelect: () => {}, ...extra }} /></LocaleProvider>);
+  });
+  await renderEarlierState({ hitLimit: 500, onContinue: () => { continues += 1; } });
+  const text = container.querySelector(".transcript-find__earlier")?.textContent ?? "";
+  eq(text.includes("已达 500 条上限，仅显示前 500 条"), true, "cap-stop shows the hit-limit copy (回退旧文案→红)");
+  eq(text.includes("查找不完整"), false, "cap-stop must NOT show the misleading incomplete copy");
+  const continueButton = Array.from(container.querySelectorAll(".transcript-find__earlier button"))
+    .find(b => b.textContent === "继续搜完剩余");
+  eq(continueButton !== undefined, true, "cap-stop exposes the continue-search button");
+  await act(async () => { continueButton?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true })); });
+  eq(continues, 1, "continue-search button triggers onContinue");
+  await renderEarlierState({ partialReason: "cursor" });
+  eq((container.querySelector(".transcript-find__earlier")?.textContent ?? "").includes("查找不完整（游标异常）"),
+    true, "cursor truncation keeps 查找不完整 with the reason phrase");
+  await renderEarlierState({ partialReason: "page" });
+  eq((container.querySelector(".transcript-find__earlier")?.textContent ?? "").includes("结果页中断"),
+    true, "page truncation keeps 查找不完整 with the reason phrase");
+  await renderEarlierState({ partialReason: "cursor", onContinue: () => {} });
+  eq(Array.from(container.querySelectorAll(".transcript-find__earlier button"))
+    .find(b => b.textContent === "继续搜完剩余") === undefined, true,
+    "true truncation offers no continue button");
   await act(async () => root.unmount());
   container.remove();
 }
