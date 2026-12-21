@@ -14,7 +14,7 @@ package main
 // ① 子进程永远不经 shell：proc.Command（exec.Command + Windows 隐藏窗口），
 //    name/args 是独立 argv 元素，Go 负责转义引号——值里任何引号/分号/管道
 //    符号都只是数据，不可能拼接出新命令。
-// ② 子命令白名单："edit" / "set" / "commit" / "add" / "export" 五个字面量分支（tl.py argparse 定义；export 形态见 tasklist_board_refresh.go）。
+// ② 子命令白名单："edit" / "set" / "commit" / "add" / "export" 五个字面量分支（tl.py argparse 定义；export 形态见 tasklist_board_refresh.go）。tl2401 起业务 argv 以脚本路径先行（此前 argv[0] 是子命令、子进程实为 `python edit …` 必失败），并经 tlpyRunEnv 注 env TL_DIR=面板当前库目录（tasklistWriteEnv 单点构造）——写落面板打开的库而非 tl.py 默认解析位置。
 // ③ 旗标白名单 + 等号值形式：可变值一律以 --flag=<value> 单 argv 元素传递
 //    （argparse 把等号后的内容恒当旗标值解析，值以 "-" 开头也无法伪装成
 //    旗标）；flag 名本身是编译期字面量，不接受任何外部字符串拼旗标。
@@ -192,9 +192,22 @@ var tlpyRunEnv = func(python string, argv []string, extraEnv []string, timeout t
 
 // tlpyRun is the subprocess seam: tests replace it to capture argv without
 // spawning python. Production runs python hidden (proc.CommandContext) with
-// separate stdout/stderr capture and a hard timeout.
+// separate stdout/stderr capture and a hard timeout. 现役调用方仅剩 probe
+// 探测（写步骤自 tl2401 起经 runTlPyStep 直连 tlpyRunEnv 携带 TL_DIR）.
 var tlpyRun = func(python string, argv []string, timeout time.Duration) (string, string, error) {
 	return tlpyRunEnv(python, argv, nil, timeout)
+}
+
+// tasklistWriteEnv builds the write-channel subprocess env（tl2401）: TL_DIR
+// 锚到面板当前库所在目录（任务书口径，与 tl2363 看板刷新同源——旧版 tl.py
+// 的目录级兜底）；TL_DB 精确到库文件（tl.py DB_PATH 推导 TL_DB 优先于
+// TLDIR/tasklist.db——覆盖自定义库文件名非 tasklist.db 的形态；旧版不认
+// 环境变量会静默忽略、自然降级到 TL_DIR，不会像未知旗标那样报错）. 编辑
+// 保存/新建因此写落面板打开的库，与读侧 resolveTasklistDBPath 完全对齐.
+// 两值同源于服务端算出的 resolved，非外部输入；单一构造点即破坏即红对偶
+// 的单一拆除面：摘掉本注入，自定义路径用例必红.
+func tasklistWriteEnv(resolved string) []string {
+	return []string{"TL_DIR=" + filepath.Dir(resolved), "TL_DB=" + resolved}
 }
 
 // probeTlPyWith validates one python launcher against the script with a
@@ -305,10 +318,13 @@ var tlpyEditFlags = map[string]bool{
 	"--title": true, "--domain": true, "--prio": true, "--body-file": true,
 }
 
-// tlpyEditArgv assembles the `edit` invocation. Every changed field rides in
-// a single --flag=<value> argv element（安全面③）.
-func tlpyEditArgv(num int, changes []tlpyEditFlag) []string {
-	argv := []string{"edit", strconv.Itoa(num)}
+// tlpyEditArgv assembles the `edit` invocation. Complete-argv form（tl2401）:
+// script path first（与 probe --help / tl2363 board export 同形——此前 argv[0]
+// 是子命令字面量、子进程实为 `python edit …` 必失败，本件连同 TL_DIR 一起
+// 统一写通道调用形态）. Every changed field rides in a single
+// --flag=<value> argv element（安全面③）.
+func tlpyEditArgv(script string, num int, changes []tlpyEditFlag) []string {
+	argv := []string{script, "edit", strconv.Itoa(num)}
 	for _, c := range changes {
 		if !tlpyEditFlags[c.flag] {
 			continue // 纵深防御：未登记旗标静默丢弃（调用方不该传）
@@ -319,14 +335,15 @@ func tlpyEditArgv(num int, changes []tlpyEditFlag) []string {
 }
 
 // tlpySetArgv assembles the `set` invocation for a status transition.
-func tlpySetArgv(num int, status string) []string {
-	return []string{"set", strconv.Itoa(num), status}
+func tlpySetArgv(script string, num int, status string) []string {
+	return []string{script, "set", strconv.Itoa(num), status}
 }
 
 // tlpyCommitArgv assembles the 留痕 invocation（tl.py 既有 commit 机制；
-// 数据目录脱离 git 时 tl.py 自行降级为滚动备份，exit 0）.
-func tlpyCommitArgv(num int) []string {
-	return []string{"commit", fmt.Sprintf("--message=tl面板: 任务 %d 编辑保存", num)}
+// 数据目录脱离 git 时 tl.py 自行降级为滚动备份，exit 0）. message 由调用方
+// 给字面量（Save=编辑保存 / Add=新建任务，历史文案保持不变）.
+func tlpyCommitArgv(script, message string) []string {
+	return []string{script, "commit", "--message=" + message}
 }
 
 // tl2363 看板兜底刷新通道在 tasklist_board_refresh.go（同包；安全面同本文件
@@ -368,11 +385,12 @@ type TasklistTaskAddResult struct {
 // ("created: 任务 1921 [待做] 标题").
 var tlpyCreatedNumRe = regexp.MustCompile(`created: 任务 (\d+)`)
 
-// tlpyAddArgv assembles the `add` invocation: flags first, positional title
-// last. Title 以 "-" 开头时插入 "--" 分隔符（argparse：-- 之后全部按位置
-// 参数解析，旗标值不受影响——实测钉死的行为）.
-func tlpyAddArgv(title, domain, prio, status string) []string {
-	argv := []string{"add", "--domain=" + domain, "--prio=" + prio}
+// tlpyAddArgv assembles the `add` invocation: script path first（tl2401 完整
+// argv 形态，同 tlpyEditArgv）, flags next, positional title last. Title 以
+// "-" 开头时插入 "--" 分隔符（argparse：-- 之后全部按位置参数解析，旗标值
+// 不受影响——实测钉死的行为）.
+func tlpyAddArgv(script, title, domain, prio, status string) []string {
+	argv := []string{script, "add", "--domain=" + domain, "--prio=" + prio}
 	// tl2292：初始状态旗标。空串不传（tl.py 落默认 pending——旧调用方零变化）；
 	// 非空必经 validateTlPyAddRequest 白名单（旗标值始终等号形式，安全面③）。
 	if status != "" {
@@ -434,8 +452,9 @@ func (a *App) AddTasklistTask(req TasklistTaskAddRequest) TasklistTaskAddResult 
 		return res
 	}
 	var outputs []string
+	tlEnv := tasklistWriteEnv(resolved)
 	runStep := func(argv []string) bool {
-		stdout, err := runTlPyStep(python, argv)
+		stdout, err := runTlPyStep(python, tlEnv, argv)
 		if err != nil {
 			res.Error = err.Error()
 			return false
@@ -443,7 +462,7 @@ func (a *App) AddTasklistTask(req TasklistTaskAddRequest) TasklistTaskAddResult 
 		outputs = append(outputs, strings.TrimRight(stdout, "\n"))
 		return true
 	}
-	if !runStep(tlpyAddArgv(title, domain, prio, status)) {
+	if !runStep(tlpyAddArgv(script, title, domain, prio, status)) {
 		return res
 	}
 	for _, out := range outputs {
@@ -468,12 +487,13 @@ func (a *App) AddTasklistTask(req TasklistTaskAddRequest) TasklistTaskAddResult 
 			return res
 		}
 		defer os.Remove(bodyPath)
-		if !runStep(tlpyEditArgv(res.Num, []tlpyEditFlag{{flag: "--body-file", value: bodyPath}})) {
+		if !runStep(tlpyEditArgv(script, res.Num, []tlpyEditFlag{{flag: "--body-file", value: bodyPath}})) {
 			return res
 		}
 	}
 	// 留痕：commit 失败不回滚已落库字段，Output 附注可见（Save 同款语义）。
-	if stdout, err := runTlPyStep(python, []string{"commit", fmt.Sprintf("--message=tl面板: 新建任务 %d", res.Num)}); err != nil {
+	//（tl2401：内联 commit argv 收编进构造器——完整 argv 形态单点成型。）
+	if stdout, err := runTlPyStep(python, tlEnv, tlpyCommitArgv(script, fmt.Sprintf("tl面板: 新建任务 %d", res.Num))); err != nil {
 		res.Ok = true
 		res.Output = strings.Join(outputs, "\n") + "\n留痕失败：" + err.Error()
 		return res
@@ -505,11 +525,12 @@ func writeBodyTempFile(body string) (string, error) {
 	return path, nil
 }
 
-// runTlPyStep runs one whitelisted invocation, mapping a non-zero exit to a
-// user-facing error that carries the stderr原文（护栏3：失败不丢稿——前端
-// 据此展示 stderr 并保留编辑器内容）.
-func runTlPyStep(python string, argv []string) (string, error) {
-	stdout, stderr, err := tlpyRun(python, argv, tlpySaveTimeout)
+// runTlPyStep runs one whitelisted invocation with the caller-supplied
+// write-channel env（tl2401：TL_DIR 经 tasklistWriteEnv 注入）, mapping a
+// non-zero exit to a user-facing error that carries the stderr原文（护栏3：
+// 失败不丢稿——前端据此展示 stderr 并保留编辑器内容）.
+func runTlPyStep(python string, extraEnv []string, argv []string) (string, error) {
+	stdout, stderr, err := tlpyRunEnv(python, argv, extraEnv, tlpySaveTimeout)
 	if err != nil {
 		reason := strings.TrimSpace(stderr)
 		if reason == "" {
@@ -589,8 +610,9 @@ func (a *App) SaveTasklistTask(req TasklistTaskSaveRequest) TasklistTaskSaveResu
 	}
 
 	var outputs []string
+	tlEnv := tasklistWriteEnv(resolved)
 	runStep := func(argv []string) bool {
-		stdout, err := runTlPyStep(python, argv)
+		stdout, err := runTlPyStep(python, tlEnv, argv)
 		if err != nil {
 			res.Error = err.Error()
 			return false
@@ -623,18 +645,18 @@ func (a *App) SaveTasklistTask(req TasklistTaskSaveRequest) TasklistTaskSaveResu
 		if bodyPath != "" {
 			changes = append(changes, tlpyEditFlag{flag: "--body-file", value: bodyPath})
 		}
-		if !runStep(tlpyEditArgv(req.Num, changes)) {
+		if !runStep(tlpyEditArgv(script, req.Num, changes)) {
 			return res
 		}
 	}
 	if changedStatus {
-		if !runStep(tlpySetArgv(req.Num, newStatus)) {
+		if !runStep(tlpySetArgv(script, req.Num, newStatus)) {
 			return res
 		}
 	}
 	// 留痕：tl.py 既有 commit 机制（脱管目录自动降级滚动备份）。失败不回滚
 	// 已落库字段，但要在结果里可见（Output 附注）。
-	if stdout, err := runTlPyStep(python, tlpyCommitArgv(req.Num)); err != nil {
+	if stdout, err := runTlPyStep(python, tlEnv, tlpyCommitArgv(script, fmt.Sprintf("tl面板: 任务 %d 编辑保存", req.Num))); err != nil {
 		res.Ok = true
 		res.Output = strings.Join(outputs, "\n") + "\n留痕失败：" + err.Error()
 		return res
