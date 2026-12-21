@@ -256,8 +256,36 @@ func TestStartupReadPathRealDataSmoke(t *testing.T) {
 			nCursor++
 		}
 	}
-	t.Logf("[smoke] 取样: %d 个会话（cursor 事故形态 %d + 最近其它 %d）, src=%s",
-		len(selected), nCursor, len(selected)-nCursor, src)
+	// tl2404 实战修正：reasonix-desktop 运行中出包是常态（构建安装包不碰会话
+	// 数据），但活跃会话的文件族每几秒被宿主追加一次 events——零写入对账对它
+	// 天然误报。活跃会话（文件族任一文件 mtime 距启动 <90s）跳过读路径与对账
+	// 并留痕（与独占锁 skip 同款）；历史会话照常全量对账，门的有效性不变。
+	nowT := time.Now()
+	var activeSkip []string
+	kept := selected[:0]
+	for _, s := range selected {
+		fam, famErr := tl2397ReadSessionFileFamily(s.sessionPath)
+		if famErr != nil {
+			kept = append(kept, s)
+			continue
+		}
+		active := false
+		for _, st := range fam {
+			if nowT.Sub(st.modTime) < 90*time.Second {
+				active = true
+				break
+			}
+		}
+		if active {
+			activeSkip = append(activeSkip, filepath.Base(s.sessionPath))
+			continue
+		}
+		kept = append(kept, s)
+	}
+	selected = kept
+	sort.Slice(selected, func(i, j int) bool { return selected[i].hasCursor && !selected[j].hasCursor })
+	t.Logf("[smoke] 取样: %d 个会话（cursor 事故形态 %d + 最近其它 %d）, src=%s；活跃跳过 %d（%v）",
+		len(selected), nCursor, len(selected)-nCursor, src, len(activeSkip), activeSkip)
 
 	// 跑前快照：所有选中会话的源侧文件族（size+mtime）。
 	families := make(map[string]map[string]tl2397FileStamp, len(selected))
@@ -396,8 +424,8 @@ func TestStartupReadPathRealDataSmoke(t *testing.T) {
 
 	totalDur := time.Since(totalStart)
 	passed := len(selected) - len(failures)
-	t.Logf("[smoke] summary: sessions=%d passed=%d cursorHit=%d total=%dms (上限 3 分钟)",
-		len(selected), passed, cursorHitCount, totalDur.Milliseconds())
+	t.Logf("[smoke] summary: sessions=%d（活跃跳过 %d）passed=%d cursorHit=%d total=%dms (上限 3 分钟)",
+		len(selected), len(activeSkip), passed, cursorHitCount, totalDur.Milliseconds())
 	if totalStampDiff > 0 {
 		t.Logf("[smoke] 读数: stampdiff 合计 %d 条（tl1642 记录级时间戳回填只在事件重放路径存在、checkpoint 基态无时间可回填——已知合法不对称，身份/摘要漏斗外字段，非门红项；如需对齐另立 tl 修 checkpoint 基态回填）", totalStampDiff)
 	}
