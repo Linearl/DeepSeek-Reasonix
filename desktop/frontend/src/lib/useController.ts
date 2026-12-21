@@ -41,7 +41,7 @@ import { assistantHasContent, ensureActiveAssistant, ensureAssistant, removeEmpt
 // tl1802: 消息渲染通道归一化单一准入闸——七 case 准入判定与行身份 SSOT 的唯一入口。
 // tl1902 零份面收口：页面到达方向同文折叠的孪生在场证据（pageUserTwinExtension）
 // 与有序 user 同文序列派生（pageUserTextSequence）同样只经闸入口。
-import { assistantLiveRowPageTwin, assistantPageTwinGrowth, historyRevisionIsOlder, judgeDurableUserMessageArrival, judgeEventSeq, judgeGuidanceBubble, judgeHistoryRevision, judgeOptimisticUser, judgeSteerNoticeArrival, judgeStreamSegments, liveRowPageTwinByID, pageMessageIdSet, pageUserTextSequence, pageUserTwinExtension, replayDuplicatesRenderedTurn, replayUserPageTwin, userInputRowWithItemIdRendered, userLiveRowPageTwin } from "./surfaceAdmission";
+import { assistantLiveRowPageTwin, assistantPageTwinGrowth, durableRowPageTwinByID, historyRevisionIsOlder, judgeDurableUserMessageArrival, judgeEventSeq, judgeGuidanceBubble, judgeHistoryRevision, judgeOptimisticUser, judgeSteerNoticeArrival, judgeStreamSegments, pageMessageIdKinds, pageMessageIdSet, pageUserTextSequence, pageUserTwinExtension, replayDuplicatesRenderedTurn, replayUserPageTwin, steerNoticeWithMessageIdRendered, userInputRowWithItemIdRendered, userLiveRowPageTwin } from "./surfaceAdmission";
 import { getTranscriptStore } from "./transcriptStore";
 import { recordFrontendDiagnostic } from "./frontendDiagnosticBridge";
 import { setDraftRewriteTraceSink } from "./draftRewriteTraceBridge";
@@ -785,7 +785,7 @@ export type Item =
   | { kind: "user"; id: string; submissionId?: string; text: string; submitText?: string; failed?: boolean; createdAt?: number; checkpointTurn?: number; historyTurn?: number; inboxItemId?: string; /** tl1611: this row is a mid-turn steer's next-turn materialization (the 723 pairing key hit a steer notice) — UserMessage renders the ↪ mark so the entity stays distinguishable from a typed message. */ steerProvenance?: boolean; /** tl1712: in-memory only (never persisted/history). This row came from a no-itemId `user_input` announce — a backend direct submission. The rebase merge uses the marker to collapse the row into its already-persisted page twin; composer rows carry no marker and typed duplicates stay untouched. */ hostAnnounced?: boolean; /** tl2151: the merged carrier's structured segments stamp (mergedSegmentsV1 JSON) from the user_input event. Absent on history/replay-without-stamp rows — MergedMessageBody degrades to the text-split path (两形态兼容). */ mergedSegments?: string; /** tl2256: the transcript message's durable id — the SAME id the live announce (wire key messageId), the ledger replay and the hydrate page (HistoryMessage.messageId) carry. The admission gate adjudicates duplicates by this key first; absent on optimistic composer rows and legacy no-id data (those keep the existing heuristics). */ messageId?: string }
   | { kind: "assistant"; id: string; text: string; reasoning: string; streaming: boolean; wasStreamed?: true; reasoningComplete?: boolean; reasoningDurationMs?: number; workDurationMs?: number; createdAt?: number; memoryCitations?: MemoryCitation[]; searchSources?: SearchSource[]; turnDoneAt?: number; turnUsage?: import("./turnToolTally").TurnUsageSnapshot; /** tl2256 R3: the transcript message's durable id (provider Message.ID) — the hydrate page half of the three-channel identity (Go historyMessageRow passes it 1:1 for every role). Absent on live stream rows (the durable id only exists once the segment commit appends the message) and legacy no-id data; the merge-point twin fold adjudicates by id when present, by the growth-evidenced content signature otherwise. */ messageId?: string }
   | { kind: "phase"; id: string; text: string }
-  | { kind: "notice"; id: string; level: "info" | "warn"; text: string; detail?: string; code?: string; suggestion?: string; title?: string; variant?: "delivery" | "completion"; action?: "continue_delivery" | "open_changes" | "recover_context" | "consolidate_recovery" | "manual_continue" | "view_versions" | "retry_reasoning_only"; recoveryId?: string; completionSummary?: WireCompletionSummary; decisionReceipt?: WireDecisionReceipt; missing?: string[]; inboxItemId?: string; steerDeferred?: boolean; createdAt?: number; /** tl1427: trajectory-ledger-only record — the chat row projection skips it; the trajectory view still consumes it. */ trajectoryOnly?: boolean }
+  | { kind: "notice"; id: string; level: "info" | "warn"; text: string; detail?: string; code?: string; suggestion?: string; title?: string; variant?: "delivery" | "completion"; action?: "continue_delivery" | "open_changes" | "recover_context" | "consolidate_recovery" | "manual_continue" | "view_versions" | "retry_reasoning_only"; recoveryId?: string; completionSummary?: WireCompletionSummary; decisionReceipt?: WireDecisionReceipt; missing?: string[]; inboxItemId?: string; steerDeferred?: boolean; createdAt?: number; /** tl2256 R4: the steer source message's durable id — SteerRows hydrate rows and (B2) live Steer events carry the SAME id the persisted transcript row does, so the receipt bubble / consume notice / history notice join by identity. Absent on every other notice kind (host guidance, system notices) — they never enter the steer identity class. */ messageId?: string; /** tl1427: trajectory-ledger-only record — the chat row projection skips it; the trajectory view still consumes it. */ trajectoryOnly?: boolean }
   | {
       kind: "compaction";
       id: string;
@@ -1592,7 +1592,7 @@ type Action =
   // rehydrate that already cleaned it is a no-op.
   | { type: "resent_failed_turn"; turn: number }
   | { type: "management_confirmed"; submissionId: string }
-  | { type: "turn_admitted"; turnId: string; submissionId: string }
+  | { type: "turn_admitted"; turnId: string; submissionId: string; /** tl2256 R4 B1: the admission-time minted transcript id — the optimistic row adopts it (update-in-place, never append). */ messageId?: string }
   // tl1446-4: `error` is the localized human line; `detail` carries the raw
   // backend error for the M1 folded form (same shape as the retryExhausted
   // branch — human text first, technical raw in the expandable detail).
@@ -1760,7 +1760,9 @@ export function historyMessagesToItems(messages: HistoryMessage[], idPrefix: str
         continue;
       }
       if (m.content.trim() !== "" || m.decisionReceipt) {
-        const next = appendNoticeItem(items, seq, `${idPrefix}${seq}`, m.level === "warn" ? "warn" : "info", m.content, m.detail, m.code, m.decisionReceipt, m.createdAt, m.suggestion);
+        // tl2256 R4 (B2)：steer 水合行（SteerRows）透传源消息 id——通知转换
+        // 保留身份，重放/合并点按 id 收敛；其余 notice 种缺字段走原路径。
+        const next = appendNoticeItem(items, seq, `${idPrefix}${seq}`, m.level === "warn" ? "warn" : "info", m.content, m.detail, m.code, m.decisionReceipt, m.createdAt, m.suggestion, m.messageId);
         items = next.items;
         seq = next.seq;
       }
@@ -2121,6 +2123,41 @@ function resetTurnTiming(now = Date.now()): Pick<State, "turnStartAt" | "turnDon
 function confirmPendingUser(s: State, submissionId: string | undefined): State {
   if (!submissionId || s.pendingSubmissionId !== submissionId) return s;
   return { ...s, pendingUser: undefined, pendingSubmissionId: undefined };
+}
+
+// tl2256 R4 (B1 桌面直发身份链回送)：受理回执（turn_admitted）或受理帧
+// （turn_started userMessage.id）到达时，把 durable messageId 补给本次提交
+// 的乐观行——**更新临时行不再追加**。历史先到时（前缀已按同一 id 显示水合
+// 行），补身份后立即折叠乐观行——映射到达补执行一次合并。幂等：同
+// submissionId 同 messageId 重复到达零变化；键是 submissionId 精确相等，
+// 失败/取消/重试/旧会话迟到的回执键不匹配任何行（createTurnSubmissionId
+// 内嵌 sessionGen+epoch），永不串到新提交。
+function tagOptimisticUserMessageId(s: State, submissionId: string | undefined, messageId: string | undefined): State {
+  if (!submissionId || !messageId) return s;
+  const idx = s.items.findIndex((item) => item.kind === "user" && item.submissionId === submissionId && item.messageId !== messageId);
+  if (idx < 0) return s;
+  const prefixEnd = Math.min(s.historyPrefixCount ?? 0, s.items.length);
+  const pageTwinShown = s.items.slice(0, prefixEnd).some((item) => item.kind === "user" && item.messageId === messageId);
+  const tagged = s.items.map((item, i) => (i === idx ? { ...item, messageId } : item));
+  if (!pageTwinShown) return { ...s, items: tagged };
+  return { ...s, seq: s.seq + 1, items: tagged.filter((_, i) => i !== idx) };
+}
+
+// tl2256 R4 (B2 steer 回执补身份)：Steer 事件（itemId+messageId）到达而已有
+// 回执气泡在屏时，按队列项号把 messageId 补给该气泡——**补身份后再去重**
+// （不能因「已显示」直接返回：气泡没拿到 id，下一次合并点就无法按身份折叠）。
+// 补完若历史前缀已按同一 id 显示水合 steer 行（历史先到），就地折叠回执气泡
+// ——映射到达补执行一次合并。宿主引导/未应用通知等无 inboxItemId 的 ↪ 行
+// 永不入此路径（队列项号是主键）。
+function tagSteerNoticeMessageId(s: State, inboxItemId: string | undefined, messageId: string | undefined): State {
+  if (!inboxItemId || !messageId) return s;
+  const idx = s.items.findIndex((item) => item.kind === "notice" && item.inboxItemId === inboxItemId && item.messageId !== messageId);
+  if (idx < 0) return s;
+  const prefixEnd = Math.min(s.historyPrefixCount ?? 0, s.items.length);
+  const pageTwinShown = s.items.slice(0, prefixEnd).some((item) => item.kind === "notice" && item.messageId === messageId);
+  const tagged = s.items.map((item, i) => (i === idx ? { ...item, messageId } : item));
+  if (!pageTwinShown) return { ...s, items: tagged };
+  return { ...s, seq: s.seq + 1, items: tagged.filter((_, i) => i !== idx) };
 }
 
 function beginTurnModelActivity(s: State, now = Date.now()): State {
@@ -2518,7 +2555,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       const startsNewTurn = s.assistantSegmentOrdinal === 0
         || !s.turnActive
         || (Boolean(e.turnId) && e.turnId !== s.activeTurnId);
-      const fresh = {
+      const fresh = tagOptimisticUserMessageId({
         ...s,
         // A new turn starts from no live read status: the previous turn's
         // progress is history, not this turn's state.
@@ -2527,7 +2564,11 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
         activeTurnId: e.turnId ?? s.activeTurnId,
         assistantSegmentOrdinal: startsNewTurn ? 0 : s.assistantSegmentOrdinal,
         pendingSearchSources: undefined,
-      };
+      // tl2256 R4 (B1)：受理帧携带 userMessage.id（submissionId 经 sink 关联
+      // 同帧到达）——受理回执通道（turn_admitted）之外的第二条身份回送路径，
+      // 覆盖 void 契约的提交面（SubmitDisplayToTabWithID 等不回 TurnStartView）
+      // 与重放帧。幂等：回执已标签则零变化。
+      }, e.submissionId, e.userMessage?.id);
       if (fresh.items.some((it) => it.id === "provider-unreachable")) {
         fresh.items = fresh.items.filter((it) => it.id !== "provider-unreachable");
       }
@@ -3230,16 +3271,25 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
     }
     case "steer":
       if (isHostRecoveryGuidance(e.text ?? "")) return s;
+      // tl2256 R4 (B2 回执补身份)：回执气泡已在屏（K7 将拒）时先把事件的
+      // messageId 补给它——按队列项号补身份后再去重，不能因「已显示」直接
+      // 返回。历史前缀已按同一 id 显示（历史先到）时随补随折。无可补行时
+      // 零变化，K7 语义不变。
+      s = tagSteerNoticeMessageId(s, e.itemId, e.messageId);
       // Task 258: the receipt-time guidance_bubble already rendered this item;
       // the consume-time event must not double it.
       // tl1802: K7 幂等判定收拢到 surfaceAdmission（O(1) 查表，语义逐字节沿现状）。
       if (!judgeSteerNoticeArrival(s, e.itemId).admit) return s;
+      // tl2256 R4 (B2 历史先到)：水合页 steer 行（SteerRows 透传 messageId）
+      // 已按身份显示该补充——notice 角色同 id 在场即拒，不再追加第二份。
+      // 宿主引导/未应用通知不带 steer 身份（无 messageId），不受影响。
+      if (steerNoticeWithMessageIdRendered(s, e.messageId)) return s;
       // tl 1152: prefer the event's durable domain time when the backend
       // stamps one (same field user_input uses); steer emitters don't set it
       // yet, so emittedAt (backend emit clock) stays the live fallback — both
       // outrank the local processing clock, which a replay batch would
       // collapse every notice onto.
-      return { ...s, seq: s.seq + 1, items: [...s.items, { kind: "notice", id: `s${s.seq}`, level: "info", text: `${STEER_NOTICE_PREFIX}${e.text ?? ""}`, inboxItemId: e.itemId, createdAt: e.at ?? e.emittedAt ?? Date.now() }] };
+      return { ...s, seq: s.seq + 1, items: [...s.items, { kind: "notice", id: `s${s.seq}`, level: "info", text: `${STEER_NOTICE_PREFIX}${e.text ?? ""}`, inboxItemId: e.itemId, ...(e.messageId ? { messageId: e.messageId } : {}), createdAt: e.at ?? e.emittedAt ?? Date.now() }] };
     case "user_input": {
       // 任务580: a durable inbox item just became a NEW turn's input. The wire
       // protocol has no other user-message channel (composer submissions
@@ -3265,7 +3315,11 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       // tl2256: 带 messageId 时跳过（K9 已裁决；此处文本孪生退化为无 id 旧数据兜底，
       // 见 surfaceAdmission 退役观察清单 6）。
       if (!e.messageId && replayUserPageTwin(s, text, e.itemId)) return s;
-      if (s.pendingUser !== undefined && s.pendingUser === text) return s;
+      // tl2256 R4 (B3 位置3 待确认早退)：带 messageId 的事件身份已裁决（K9
+      // 放行 = 该消息的 user 面不在屏），不得再因 pendingUser 同文早退丢行——
+      // 同文不同 id 是用户有意重复发送（1712 族钉），文本在此形态无裁决权。
+      // 无 id（旧 ledger 重放 / 直提 announce）逐字节走现状。
+      if (!e.messageId && s.pendingUser !== undefined && s.pendingUser === text) return s;
       // tl1712 (form-1): a no-itemId user_input event is ALWAYS a backend
       // direct-submission announce — the composer renders its row optimistically
       // and never emits this kind, and durable-inbox events carry an itemId.
@@ -3705,10 +3759,15 @@ export function reducer(s: State, a: Action): State {
     }
     case "send_confirmed": return confirmPendingUser(s, a.submissionId);
     case "management_confirmed": return reduceManagementConfirmation(s, a.submissionId, promptEventClock());
-    case "turn_admitted":
-      return s.pendingSubmissionId === a.submissionId && a.turnId
-        ? { ...s, activeTurnId: a.turnId }
-        : s;
+    case "turn_admitted": {
+      // tl2256 R4 (B1)：受理回执回送 messageId——乐观行补身份（更新不追加）；
+      // 历史先到时随补随折（tagOptimisticUserMessageId 内合并）。先标签再绑
+      // activeTurnId，两个消费面共享一次 arrival。
+      const admitted = tagOptimisticUserMessageId(s, a.submissionId, a.messageId);
+      return admitted.pendingSubmissionId === a.submissionId && a.turnId
+        ? { ...admitted, activeTurnId: a.turnId }
+        : admitted;
+    }
     case "turn_submit_rejected":
     case "send_failed": return reduceSubmitFailure(s, a.submissionId, a.error, a.type === "turn_submit_rejected", promptEventClock(), a.detail);
     case "submit_degraded": return reduceSubmitDegraded(s, a.submissionId, a.text, a.inboxItemId, a.turnId, a.queued);
@@ -4053,7 +4112,11 @@ export function reducer(s: State, a: Action): State {
       );
       // tl2256 K9：页面行的 durable id 集——带 id live 行的折叠判定从这里走身份
       // （确定性），无 id 行回退下方文本孪生（现状不变）。
+      // tl2256 R4 (B3)：id 集升级为 id→展示角色位映射（durableRowPageTwinByID
+      // 消费）——user/assistant/notice 三行种统一「同角色同 id 折、异 id 绝不
+      // 按正文折」。steer 的 ↪ notice 面（B2 透传 messageId）自此入身份折叠。
       const rebasePageMsgIds = pageMessageIdSet(rebasePageItems);
+      const rebasePageIdKinds = pageMessageIdKinds(rebasePageItems);
       // tl2256 R3：assistant 行双源收敛——live `a:*` 行与页行 id 永不碰撞
       // （retainedLiveTail id 并集全保留），tl1712/1902/K9 孪生又只裁 user 行，
       // assistant 行是唯一双面共存行种（包161 装机复现：结算轮 + 投影器
@@ -4063,10 +4126,11 @@ export function reducer(s: State, a: Action): State {
       const rebaseAssistantGrowth = assistantPageTwinGrowth(s.items.slice(0, rebasePrefixLen), rebasePageItems);
       const rebaseAssistantConsumed = new Map<string, number>();
       const retainedTail = retainedLiveTail(liveTail, rebasePageItems).filter((item) => {
-        if (liveRowPageTwinByID(item, rebasePageMsgIds)) {
-          const userItem = item as Extract<Item, { kind: "user" }>;
-          reportFrontendLog("user-row", "live user row folded into persisted page twin",
-            `mode=rebase reason=twin_fold_by_id messageId=${userItem.messageId} text=${userItem.text.slice(0, 80)}`);
+        if (durableRowPageTwinByID(item, rebasePageIdKinds)) {
+          const kind = item.kind;
+          const messageId = (item as { messageId?: string }).messageId;
+          reportFrontendLog("user-row", "live row folded into persisted page twin by identity",
+            `mode=rebase reason=twin_fold_by_id kind=${kind} messageId=${messageId} text=${(item as { text?: string }).text?.slice(0, 80) ?? ""}`);
           return false;
         }
         if (assistantLiveRowPageTwin(item, rebaseAssistantGrowth, rebaseAssistantConsumed, rebasePageMsgIds)) {
@@ -4130,7 +4194,10 @@ export function reducer(s: State, a: Action): State {
         : new Set<string>();
       // tl2256 K9：id 折叠与文本孪生同 scope（首页落空前缀形态——旧区 prepend
       // 页在替换区之前落位，live 行的持久化孪生不可能在其中，身份判定同样不展开）。
+      // tl2256 R4 (B3)：id 集升级为 id→展示角色位映射（rebase 同款，notice 面
+      // 随 B2 透传入折叠）；旧区 prepend 同样不展开。
       const prependPageMsgIds = prefix.length === 0 ? pageMessageIdSet(prependPageItems) : new Set<string>();
+      const prependPageIdKinds = prefix.length === 0 ? pageMessageIdKinds(prependPageItems) : new Map<string, number>();
       // tl2256 R3：assistant 行同 scope——首页落空前缀时签名增长证据=整页
       // （prev 空）；旧区 prepend 不展开（与身份/文本孪生同一 scope 纪律）。
       const prependAssistantGrowth = prefix.length === 0
@@ -4139,10 +4206,11 @@ export function reducer(s: State, a: Action): State {
       const prependAssistantConsumed = new Map<string, number>();
       const retainedPrefix = drop.size > 0 ? prefix.filter(keep) : prefix;
       const retainedLive = (drop.size > 0 ? liveTail.filter(keep) : liveTail).filter((item) => {
-        if (liveRowPageTwinByID(item, prependPageMsgIds)) {
-          const userItem = item as Extract<Item, { kind: "user" }>;
-          reportFrontendLog("user-row", "live user row folded into persisted page twin",
-            `mode=prepend reason=twin_fold_by_id messageId=${userItem.messageId} text=${userItem.text.slice(0, 80)}`);
+        if (durableRowPageTwinByID(item, prependPageIdKinds)) {
+          const kind = item.kind;
+          const messageId = (item as { messageId?: string }).messageId;
+          reportFrontendLog("user-row", "live row folded into persisted page twin by identity",
+            `mode=prepend reason=twin_fold_by_id kind=${kind} messageId=${messageId} text=${(item as { text?: string }).text?.slice(0, 80) ?? ""}`);
           return false;
         }
         if (assistantLiveRowPageTwin(item, prependAssistantGrowth, prependAssistantConsumed, prependPageMsgIds)) {
@@ -7259,7 +7327,9 @@ export function useController() {
             return;
           }
           if (receipt && typeof receipt === "object" && "turnId" in receipt && typeof receipt.turnId === "string") {
-            dispatchTo(tabId, { type: "turn_admitted", turnId: receipt.turnId, submissionId });
+            // tl2256 R4 B1：受理回执回送 admission-time minted transcript id——
+            // 乐观行补身份（更新不追加），切回合并按身份折叠。
+            dispatchTo(tabId, { type: "turn_admitted", turnId: receipt.turnId, submissionId, messageId: (receipt as { messageId?: string }).messageId });
           }
           dispatchTo(tabId, { type: "send_confirmed", submissionId });
           settleOutcome({ confirmed: true, degraded: false });

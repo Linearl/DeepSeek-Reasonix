@@ -66,6 +66,47 @@ export interface SurfaceRowFacts {
   readonly userSubmissionIds: ReadonlySet<string>;
   /** user 行携带的 durable messageId（tl2256 K9：三通道同一身份的单键幂等）。 */
   readonly renderedMessageIds: ReadonlySet<string>;
+  /**
+   * tl2256 R4：durable messageId → 展示角色位（user/assistant/notice）。
+   * 同一消息可以在屏上以两种角色各有一面（tl2256 R2 配对：steer ↪ 气泡降级
+   * 占位 + 转新一轮 user 实体行，同 messageId），K9 身份判定必须按「同会话
+   * 同消息同展示角色」裁决——user_input 物化不得被同 id 的 notice 面误拒。
+   */
+  readonly renderedMessageIdKinds: ReadonlyMap<string, number>;
+}
+
+/** tl2256 R4 展示角色位（renderedMessageIdKinds 的值语义）。 */
+export const MESSAGE_ROLE_USER = 1;
+export const MESSAGE_ROLE_ASSISTANT = 2;
+export const MESSAGE_ROLE_NOTICE = 4;
+
+// 行的 durable 身份读取（判别联合收窄：只有带 messageId 字段的行种可读）。
+function durableMessageIdOf(item: Item): string | undefined {
+  switch (item.kind) {
+    case "user":
+    case "assistant":
+    case "notice":
+      return item.messageId;
+    default:
+      return undefined;
+  }
+}
+
+// 行的 durable 身份角色位：该行种带 messageId 时返回对应角色位，否则 0。
+function rowMessageRoleBit(item: Item): number {
+  if (!durableMessageIdOf(item)) return 0;
+  switch (item.kind) {
+    case "user": return MESSAGE_ROLE_USER;
+    case "assistant": return MESSAGE_ROLE_ASSISTANT;
+    case "notice": return MESSAGE_ROLE_NOTICE;
+    default: return 0;
+  }
+}
+
+/** tl2256 R4：同 id 的指定展示角色面是否已在屏（K9 身份判定的角色感知形态）。 */
+export function messageRoleRendered(kinds: ReadonlyMap<string, number>, messageId: string | undefined, role: number): boolean {
+  if (!messageId) return false;
+  return ((kinds.get(messageId) ?? 0) & role) !== 0;
 }
 
 const rowFactsCache = new WeakMap<readonly Item[], SurfaceRowFacts>();
@@ -81,24 +122,25 @@ export function surfaceRowFacts(items: readonly Item[]): SurfaceRowFacts {
   const userInboxItemIds = new Set<string>();
   const userSubmissionIds = new Set<string>();
   const renderedMessageIds = new Set<string>();
+  const renderedMessageIdKinds = new Map<string, number>();
   for (const item of items) {
     if (item.id) renderedItemIds.add(item.id);
     const turnId = turnRowIdOf(item);
     if (turnId) renderedTurnRows.set(turnId, (renderedTurnRows.get(turnId) ?? 0) + 1);
+    const roleBit = rowMessageRoleBit(item);
+    if (roleBit) {
+      const durableId = durableMessageIdOf(item) as string;
+      renderedMessageIds.add(durableId);
+      renderedMessageIdKinds.set(durableId, (renderedMessageIdKinds.get(durableId) ?? 0) | roleBit);
+    }
     if (item.kind === "notice") {
       if (item.inboxItemId) noticeInboxItemIds.add(item.inboxItemId);
     } else if (item.kind === "user") {
       if (item.inboxItemId) userInboxItemIds.add(item.inboxItemId);
       if (item.submissionId) userSubmissionIds.add(item.submissionId);
-      if (item.messageId) renderedMessageIds.add(item.messageId);
-    } else if (item.kind === "assistant") {
-      // tl2256 R3：assistant 水合行携带同一 durable id（provider Message.ID，
-      // Go historyMessageRow 对全部 role 1:1 透传）——K9 事实源扩展到 assistant
-      // 面。live 流式行在段落 commit 前无终局 id（R1 交底 §七遗留 2），天然缺席。
-      if (item.messageId) renderedMessageIds.add(item.messageId);
     }
   }
-  const facts: SurfaceRowFacts = { renderedTurnRows, renderedItemIds, noticeInboxItemIds, userInboxItemIds, userSubmissionIds, renderedMessageIds };
+  const facts: SurfaceRowFacts = { renderedTurnRows, renderedItemIds, noticeInboxItemIds, userInboxItemIds, userSubmissionIds, renderedMessageIds, renderedMessageIdKinds };
   rowFactsCache.set(items, facts);
   return facts;
 }
@@ -199,17 +241,27 @@ export function judgeOptimisticUser(s: State, submissionId: string | undefined):
 
 // ── K9 durable messageId（tl2256 身份驱动判定）───────────────────────────────
 
-// tl2256 K9 入列方向单键幂等：同一 durable messageId 已在屏 → 拒。id 是
-// 落盘/重放/live 三通道共享的唯一身份（provider Message.ID，写侧 mint 一次
-// 三处透传），双端都带 id 时不再依赖任何内容启发式。无 id（旧数据/乐观行/
-// desktop 直提 announce）返回放行——调用方继续走既有启发式（消费侧兼容，
-// 行为与现状逐字节一致）。
+// tl2256 K9 入列方向单键幂等：同一 durable messageId 的同一展示角色面已在屏
+// → 拒。id 是落盘/重放/live 三通道共享的唯一身份（provider Message.ID，写侧
+// mint 一次三处透传），双端都带 id 时不再依赖任何内容启发式。无 id（旧数据/
+// 乐观行/desktop 直提 announce）返回放行——调用方继续走既有启发式（消费侧
+// 兼容，行为与现状逐字节一致）。
+// tl2256 R4 角色感知：判定收窄为「同会话同消息同展示角色」——steer 的 ↪
+// notice 面（R2 配对降级占位）与转新一轮的 user 实体行可同屏共持同一
+// messageId，user_input 物化不得被 notice 面误拒（反之亦然）。
 export function judgeDurableUserMessageArrival(s: State, messageId: string | undefined): SurfaceVerdict {
   if (!messageId) return { admit: true };
-  if (surfaceRowFacts(s.items).renderedMessageIds.has(messageId)) {
+  if (messageRoleRendered(surfaceRowFacts(s.items).renderedMessageIdKinds, messageId, MESSAGE_ROLE_USER)) {
     return { admit: false, reason: "durable_message_idempotent" };
   }
   return { admit: true };
+}
+
+// tl2256 R4 (B2) steer 通道的历史先到判定：水合页（SteerRows 透传 messageId）
+// 已按身份显示该补充 → 同角色（notice）id 在场即拒。宿主引导/未应用通知等
+// 其他 ↪ 形 notice 不带 steer 身份，永不入此判定（明确类型边界）。
+export function steerNoticeWithMessageIdRendered(s: State, messageId: string | undefined): boolean {
+  return messageRoleRendered(surfaceRowFacts(s.items).renderedMessageIdKinds, messageId, MESSAGE_ROLE_NOTICE);
 }
 
 // tl2256 K9 页面到达方向 id 折叠：live 行带 messageId 且页面（本次到达的
@@ -221,10 +273,26 @@ export function liveRowPageTwinByID(item: Item, pageMessageIds: ReadonlySet<stri
   return item.kind === "user" && Boolean(item.messageId) && pageMessageIds.has(item.messageId as string);
 }
 
+// tl2256 R4 (B3 统一判定顺序) 页面到达方向的跨行种身份折叠：user/assistant/
+// notice 三行种统一走「双侧 ID 一致且同展示角色 → 折 live 保页面；双侧 ID
+// 不同 → 绝不按正文折叠（本判定返回 false 后，调用方链上的文本孪生对带 id
+// 行一律不再展开）」。一条历史候选至多消费一次由调用方的单遍 filter 保证。
+export function durableRowPageTwinByID(item: Item, pageIdKinds: ReadonlyMap<string, number>): boolean {
+  const bit = rowMessageRoleBit(item);
+  if (!bit) return false;
+  return ((pageIdKinds.get(durableMessageIdOf(item) as string) ?? 0) & bit) !== 0;
+}
+
 // tl2256：页面行集合的 durable id 集（rebase/prepend 到达合并点共用）。
 // 复用 surfaceRowFacts 派生（同一事实源，memo 共享）。
 export function pageMessageIdSet(pageItems: readonly Item[]): ReadonlySet<string> {
   return surfaceRowFacts(pageItems).renderedMessageIds;
+}
+
+// tl2256 R4：页面行集合的 durable id → 展示角色位映射（durableRowPageTwinByID
+// 的输入；与 pageMessageIdSet 同一次 surfaceRowFacts 派生，memo 共享）。
+export function pageMessageIdKinds(pageItems: readonly Item[]): ReadonlyMap<string, number> {
+  return surfaceRowFacts(pageItems).renderedMessageIdKinds;
 }
 
 // ── tl1739r2 渲染入口 turn-id 去重（自 assistantItems.ts 内迁，实现走 O(1) 查表）──
@@ -330,8 +398,12 @@ export function isHostAnnouncedTwin(item: Item, pageUserTexts: ReadonlySet<strin
 // task-316 id-drop，同文前缀行是历史消息（同文不同消息合法），绝不可折叠。
 // tl2256 退役观察：双端带 id 的行面由 K9（liveRowPageTwinByID）身份折叠接管；
 // 本判定只服务无 id live 行（乐观 composer 行 / desktop 直提 announce）。
+// tl2256 R4 (B3)：带 messageId 的 live 行一律不进文本孪生——身份判定已裁决
+// （同角色同 id 在 durableRowPageTwinByID 折叠；异 id = 不同消息，绝不按正文
+// 折叠。现场实证：异 ID 同文退回文本比较 → 3/3 只剩 M1（漏显），故此 guard
+// 是「防同文误删」的承重墙，破坏即红对偶钉在 tl2256r4 用例。
 export function userLiveRowPageTwin(item: Item, twinCandidateTexts: ReadonlySet<string>): boolean {
-  return item.kind === "user" && twinCandidateTexts.has(item.text);
+  return item.kind === "user" && !item.messageId && twinCandidateTexts.has(item.text);
 }
 
 // tl1902 零份面收口（20261211 复发升级）：页面到达方向同文折叠的「孪生在场
@@ -467,6 +539,9 @@ export function assistantPageTwinGrowth(prevItems: readonly Item[], pageItems: r
 // 返回 true=该行是页面已携带消息的 live 面，调用方折叠（动作与日志留在调用
 // 方，与 user 孪生同分工）。consumed 由调用方持有（同一次合并的配额账本）。
 // id 判定先于签名判定（身份权威）；无 id live 行走签名孪生。
+// tl2256 R4 (B3)：带 messageId 的行「只认身份」——同 id 折（true）、异 id
+// 不折（false，绝不退回签名/正文比较）。现场实证：合成 M1/M2 同签名异 ID
+// 时签名孪生 3/3 只留 M1（漏显形态），故带 id 行的签名分支必须关死。
 export function assistantLiveRowPageTwin(
   item: Item,
   growth: ReadonlyMap<string, number>,
@@ -477,7 +552,7 @@ export function assistantLiveRowPageTwin(
   // 漏流式硬护栏：流中行是终态全文的严格前缀（落盘=段落 commit 粒度），
   // 永不与页行字节相等；护栏防未来落盘粒度变化时静默失守。
   if (item.streaming) return false;
-  if (item.messageId && pageMessageIds.has(item.messageId)) return true;
+  if (item.messageId) return pageMessageIds.has(item.messageId);
   const sig = assistantRowSignature(item);
   if (sig === undefined) return false;
   const remaining = growth.get(sig) ?? 0;
