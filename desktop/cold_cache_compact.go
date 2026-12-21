@@ -458,7 +458,13 @@ func (l *coldCacheCompactLoop) parkNoFoldable(path string, lastActivityAt int64)
 // every round (20261215 16:06/16:16/16:26, ~60s each). Every other failure
 // class (provider errors, cancellations) stays retryable on the next tick.
 func coldCacheCompactTerminal(err error) bool {
-	return errors.Is(err, agent.ErrNoFoldableRegion) || agent.CompactionDeterministicallyRejected(err)
+	// tl2369: the merge no-progress terminal class joins the same park
+	// contract — the identical digests under the identical window re-produce
+	// the identical no-progress verdict, so the per-tick retry is a pure
+	// summary-request burn (the 20261210 08:39 现场 shape: 40,715 >= 40,715).
+	return errors.Is(err, agent.ErrNoFoldableRegion) ||
+		agent.CompactionDeterministicallyRejected(err) ||
+		agent.CompactionMergeRecoveryExhausted(err)
 }
 
 // headlessCompactOne compacts a controller-less session: a throwaway
