@@ -189,6 +189,10 @@ func (a *Agent) commitAndAnnounceFoldInstall(in foldProjectionInstall) (Compacti
 		// failureStreak（与烧了请求的 failed 同责，tl1669 熔断的计数语义）。
 		// 确定性拒绝（no-reduction）由错误链哨兵承载：冷缓存循环据此 park 而
 		// 非（tl2216 R2 B-2）每 tick 重试。
+		// tl2369：这份摘要在同一视图下已被证明装不进去——保留 carry 只会让
+		// 下一轮零请求复用后再撞同一拒绝（无进展循环），按「相同条件无进展
+		// 即停」在此清场；提交冲突（stale）分支不在此列，carry 是它的续跑路。
+		a.clearSegmentedCarry("checkpoint candidate rejected — the digest cannot install under this view")
 		a.sess.compaction.failureStreak.Add(1)
 		a.emitCompactionAbortedReason(in.trigger, err)
 		return CompactionNoop, err
@@ -223,6 +227,20 @@ func (a *Agent) commitAndAnnounceFoldInstall(in foldProjectionInstall) (Compacti
 	if last := a.sess.lastCompactionSuccessAt.Load(); last > 0 {
 		compactionIntervalMin = time.Since(time.UnixMilli(last)).Minutes()
 	}
+	a.announceFoldInstallSuccess(in, tele, spliced, projTokens, compactionIntervalMin)
+
+	// tl2369 范围1：摘要已确认应用——其 complete carry 的生命周期到此为止
+	// （「仅在确认应用后按原生命周期清理」）。提交链的 stale 分支不经过此
+	// 处（上面已 return），那份暂存正好活着供下一轮零请求续跑。
+	a.clearSegmentedCarry("install confirmed")
+	return CompactionInstalled, nil
+}
+
+// announceFoldInstallSuccess is the success announcement tail (done line,
+// pre/post buckets, sidecar metrics, miss attribution) — extracted from
+// commitAndAnnounceFoldInstall (tl2369 拆线, repolint function-size) with
+// byte-identical logging.
+func (a *Agent) announceFoldInstallSuccess(in foldProjectionInstall, tele CompactionTelemetry, spliced []provider.Message, projTokens int, compactionIntervalMin float64) {
 	// tl1689 补强: the success receipt now carries the compaction telemetry
 	// (duration / tokens / cache hit-miss) so the done-line and the hover
 	// card read from one source.
@@ -271,7 +289,6 @@ func (a *Agent) commitAndAnnounceFoldInstall(in foldProjectionInstall) (Compacti
 	// Task 317 (cache 保全 面 b): the automatic fold attributes its miss the
 	// same way the explicit tool does (shared helper, both entry points).
 	a.logCompactionMissAttribution(in.trigger, tele, in.sourceTokens)
-	return CompactionInstalled, nil
 }
 
 // compactionViewBuckets prices one compaction view's composition by message

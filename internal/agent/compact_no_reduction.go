@@ -39,3 +39,26 @@ func CompactionDeterministicallyRejected(err error) bool {
 	}
 	return errors.Is(err, errCheckpointNoReduction)
 }
+
+// tl2369 范围4：合并恢复的无进展终局（诊断 §4.2 现场：合并输入 40,715 →
+// 40,715 未缩小）。mergeGroup 的降级梯（截断降级→收缩输入→二分）已验证
+// 「每次输入确有缩小」才重试；二分产物未缩小时这条链到头了——同一批
+// digests 在同一窗口下重跑注定同一结局，错误链挂哨兵供停车面分类。
+var errMergeNoProgress = errors.New("merge recovery exhausted")
+
+// ErrMergeNoProgress is the exported face of errMergeNoProgress: the desktop
+// cold-cache loop parks the session on it (same re-arm-on-activity contract
+// as ErrCheckpointNoReduction) instead of re-running the identical merge
+// next tick.
+var ErrMergeNoProgress = errMergeNoProgress
+
+// CompactionMergeRecoveryExhausted reports the tl2369 merge no-progress
+// terminal class: the merge input provably did not shrink across the degrade
+// ladder, so retrying the identical merge can never succeed until the session
+// itself changes.
+func CompactionMergeRecoveryExhausted(err error) bool {
+	if err == nil {
+		return false
+	}
+	return errors.Is(err, errMergeNoProgress)
+}

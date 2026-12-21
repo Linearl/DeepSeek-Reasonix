@@ -487,10 +487,14 @@ func (a *Agent) chunkedFoldSummary(ctx context.Context, fold []provider.Message,
 		result.Spans = run.calls
 	}()
 	// tl2120r3 L2: a stashed stale-carry resumes the incremental chain — the
-	// missing chunks + the canonical tail delta only, carried digests merge
+	// missing chunks + the planned delta only, carried digests merge
 	// verbatim. Consumed even on failure (the failure re-stashes progressed
 	// state), so a fresh full run only happens without a valid carry.
-	if text, consumed, resumeErr := a.tryResumeSegmentedCarry(ctx, instructions, progress, run); consumed {
+	// tl2369: the resume validates against THIS pass's planned fold (the
+	// carried window must be its content prefix) and, on success, promotes
+	// the verified merged digest into the stash — the install confirmation
+	// clears it, a commit conflict keeps it for a zero-request retry.
+	if text, consumed, resumeErr := a.tryResumeSegmentedCarry(ctx, fold, instructions, progress, run); consumed {
 		if resumeErr != nil {
 			return result, resumeErr
 		}
@@ -533,10 +537,16 @@ func (a *Agent) chunkedFoldSummary(ctx context.Context, fold []provider.Message,
 		// tl2120r3 L2: a stale verdict must not void the finished fragments —
 		// stash them for the next pass's incremental retry.
 		if errors.Is(err, errCompressStaleContext) {
-			a.stashSegmentedCarry(fold, chunks, run.completedParts())
+			a.stashSegmentedCarry(fold, chunks, run.completedParts(), "", instructions)
 		}
 		return result, err
 	}
+	// tl2369 故障①：分段+合并全部完成后、提交链跑完之前，摘要产物就以
+	// complete carry 形态留驻（全段 digests+已验证合并文本）。提交冲突/
+	// 保存异常不经过这里——它们发生在 install 层——所以这份暂存正好覆盖
+	// 「合并成功后至最终提交前」的窗口；确认安装后由
+	// clearSegmentedCarry 释放。
+	a.stashSegmentedCarry(fold, chunks, run.completedParts(), text, instructions)
 	result.Text = text
 	return result, nil
 }
@@ -723,7 +733,10 @@ func (a *Agent) summarizeChunksToDigests(ctx context.Context, chunks [][]provide
 		}
 		wg.Wait()
 		if firstErr != nil {
-			return nil, firstErr
+			// tl2369 故障③：失败也返回索引对齐的部分 digests——续跑链的
+			// restash 收回本轮已完成的段，不因某段失败抹去其他段（诊断
+			// §4.4.2：旧实现返回 nil，续跑中新完成的部分未被收回）。
+			return run.completedParts(), firstErr
 		}
 	}
 	return run.completedParts(), nil
@@ -962,7 +975,11 @@ func (a *Agent) mergeGroup(ctx context.Context, group []string, instructions str
 	next := []string{left, right}
 	after := estimateMessagesTokens(mergeDigestMessages(next))
 	if after >= before {
-		return "", fmt.Errorf("merge recovery made no progress (%d >= %d tokens): %w", after, before, mergeErr)
+		// tl2369 范围4：相同条件无进展即停——错误链挂确定性哨兵，冷缓存
+		// 定时扫描据此 park（与 tl2216 R2 B-2 的 no-reduction 同一停车语义），
+		// 不再原样反复调用；同会话进程内的下一次 pass 由 carry 的 merge-only
+		// 复用面兜住请求量（一次合并请求），但不宣称完整成功。
+		return "", fmt.Errorf("%w: merge recovery made no progress (%d >= %d tokens): %w", errMergeNoProgress, after, before, mergeErr)
 	}
 	return a.mergeGroup(ctx, next, instructions, run, depth+1, reserveAfter)
 }

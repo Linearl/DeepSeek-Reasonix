@@ -313,8 +313,15 @@ func TestSegmentedCarryResumesIncrementally(t *testing.T) {
 	if !sawMissing || !sawDelta {
 		t.Fatalf("run2 fragments missing the expected shapes: sawMissing=%v sawDelta=%v (missing marker %s)", sawMissing, sawDelta, missingMarker)
 	}
-	if a.sess.compaction.segmentedCarry.Load() != nil {
-		t.Fatal("carry not cleared after the successful resume")
+	// tl2369 语义：resume 成功不清场——已验证合并文本升级进 carry，由安装
+	// 确认点（commitAndAnnounceFoldInstall 成功 → clearSegmentedCarry）
+	// 释放；直调面没有安装环节，carry 停留为「待安装」形态且 merged 就绪。
+	upgraded := a.sess.compaction.segmentedCarry.Load()
+	if upgraded == nil {
+		t.Fatal("the successful resume did not keep a carry for the install-confirmation lifecycle")
+	}
+	if upgraded.merged != "MERGED-FINAL" {
+		t.Fatalf("the resumed carry does not carry the verified merged digest: %.80s", upgraded.merged)
 	}
 }
 
@@ -418,7 +425,11 @@ func TestSegmentedCarryTTLExpire(t *testing.T) {
 	if !reburned {
 		t.Fatal("expired carry was not dropped: the full run never re-requested the oldest chunk")
 	}
-	if a.sess.compaction.segmentedCarry.Load() != nil {
-		t.Fatal("carry not cleared after the fresh run")
+	// tl2369 语义：fresh run 完成后摘要产物同样以 complete carry 形态待装
+	// （安装确认点负责清场）——过期 carry 的验证断言在重烧行为上，不再钉
+	// 「清空」这个已被生命周期面接管的出口。
+	fresh := a.sess.compaction.segmentedCarry.Load()
+	if fresh == nil || fresh.merged != "MERGED-FRESH" {
+		t.Fatalf("the fresh run did not stage its verified digest for the install (carry=%+v)", fresh)
 	}
 }

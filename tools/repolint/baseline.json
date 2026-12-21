@@ -5,14 +5,14 @@
     "complexity": 2806,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22528,
-    "file-size": 176213,
+    "essay": 22550,
+    "file-size": 176230,
     "function-size": 19820,
     "layering": 3,
     "marker": 0,
     "narrative": 187,
     "struct-state": 233,
-    "test-file-size": 57310
+    "test-file-size": 57293
   },
   "files": {
     "benchmarks/experience/collect.go": {
@@ -307,7 +307,10 @@
       "essay": 25
     },
     "desktop/cold_cache_compact.go": {
-      "essay": 42
+      "essay": 43
+    },
+    "desktop/cold_cache_compact_test.go": {
+      "essay": 1
     },
     "desktop/cold_cache_prewarm_release_test.go": {
       "essay": 2
@@ -2172,10 +2175,6 @@
     "desktop/tasklist_write.go": {
       "essay": 38
     },
-    "desktop/tasklist_write_test.go": {
-      "essay": 11,
-      "test-file-size": 17
-    },
     "desktop/tasks_app.go": {
       "essay": 1
     },
@@ -2639,7 +2638,7 @@
       "essay": 9
     },
     "internal/agent/compact_install.go": {
-      "essay": 20
+      "essay": 23
     },
     "internal/agent/compact_live.go": {
       "essay": 12,
@@ -2778,6 +2777,9 @@
     },
     "internal/agent/compact_tl2156_test.go": {
       "essay": 4
+    },
+    "internal/agent/compact_tl2369_test.go": {
+      "essay": 19
     },
     "internal/agent/compact_tool_surface_atomicity_971_test.go": {
       "essay": 9
@@ -3733,14 +3735,14 @@
       "essay": 3
     },
     "internal/agent/session_extract.go": {
-      "essay": 18,
-      "file-size": 282
+      "essay": 25,
+      "file-size": 299
     },
     "internal/agent/session_extract_budget_test.go": {
       "essay": 1
     },
     "internal/agent/session_extract_carry_tl2120r3.go": {
-      "essay": 10
+      "essay": 12
     },
     "internal/agent/session_extract_test.go": {
       "essay": 5
