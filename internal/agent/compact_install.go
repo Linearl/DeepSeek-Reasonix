@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -21,12 +22,31 @@ type foldProjectionInstall struct {
 	// projectionCoverageForFold against the refreshed view snapshot.
 	foldStart                               int
 	onProjection                            bool
+	// tl2367: transcriptVersion is the PLAN-time canonical version and never
+	// refreshes — it is the CAS's plan identity, along with
+	// startProjectionVersion/startGeneration and the plan canonical above.
+	// currentCanonical/currentTranscriptVersion carry the snapshot the rebase
+	// re-derived against (nil/0 = no rebase ran; the plan snapshot IS the
+	// commit-time snapshot). The old behavior refreshed the plan identity
+	// itself, letting two refreshed snapshots mutually certify a digest whose
+	// input had been rewritten underneath it.
 	transcriptVersion                       uint64
+	currentCanonical                        []provider.Message
+	currentTranscriptVersion                uint64
 	startProjectionVersion, startGeneration uint64
 	activeTurn                              int64
 	viewInputHash                           string
 	res                                     foldSummary
 	tele                                    CompactionTelemetry
+}
+
+// commitCanonical is the canonical the projection BODY is constructed from:
+// the rebase's refreshed snapshot when one ran, the plan snapshot otherwise.
+func (in foldProjectionInstall) commitCanonical() []provider.Message {
+	if in.currentCanonical != nil {
+		return in.currentCanonical
+	}
+	return in.canonical
 }
 
 func (a *Agent) installFoldProjection(in foldProjectionInstall) (CompactionOutcome, error) {
@@ -46,44 +66,89 @@ func (a *Agent) installFoldProjection(in foldProjectionInstall) (CompactionOutco
 	return a.commitAndAnnounceFoldInstall(in)
 }
 
+// transcriptEvolvedLegally is the tl2367 single-source verdict for "the plan's
+// canonical can still stand under this digest": current may only be the plan
+// transcript PLUS a pure tail append, with the leading system slots allowed to
+// refresh (the shared tl2126 lane core). A rewrite, prepend, fork, rewind or
+// truncation — any byte change inside the plan prefix outside those slots —
+// voids the digest.
+func transcriptEvolvedLegally(plan, current []provider.Message) bool {
+	if len(current) < len(plan) {
+		return false
+	}
+	sealedHash := coveredPrefixHash(plan, len(plan))
+	if coveredPrefixHash(current, len(plan)) == sealedHash {
+		return true
+	}
+	return prefixMatchesIgnoringLeadingSystems(plan, current, len(plan), sealedHash)
+}
+
 // rebaseFoldInstallForCommit re-derives the snapshot-dependent install inputs
 // against the CURRENT canonical (tl2017 B: between the mid-stream park and the
-// turn-gap flush the turn kept appending — the plan-time CAS inputs are stale
-// by construction). The fold region [head, foldStart) is prefix-stable, so the
-// partition and the summary text (the expensive artifact) carry over; only the
-// view snapshots refresh. A degenerate re-partition (empty fold — should not
-// happen on a prefix-stable region) keeps the plan-time inputs and lets the
-// CAS reject the commit through the existing reported-failure path.
-func (a *Agent) rebaseFoldInstallForCommit(in foldProjectionInstall) foldProjectionInstall {
+// turn-gap flush the turn kept appending — the plan-time view coordinates need
+// re-deriving). tl2367 判据红线：重导的前提是「演化合法」——
+//
+//  1. 当前记录相对计划基准只允许纯尾部追加 + leading system 刷新
+//     （transcriptEvolvedLegally）。已折叠前缀被改写/前插/分叉/回退的快照
+//     一律作废：摘要描述的是计划时的前缀，前缀变了摘要就不再对应输入。
+//  2. 计划之后任何其他维护计划安装过投影（投影版本或代次前进）同样作废
+//     ——同一会话同一版本只允许一个提交投影的计划。
+//
+// 判据通过时只刷新视图快照与覆盖边界；计划身份（canonical 基准、
+// transcriptVersion、投影版本、代次）从计划冻结到提交，CAS 拿计划基准对
+// 当前记录终验——两份刷新后的快照互证不再可能。任何作废都走
+// errCompressStaleContext 的已上报失败路径（烧掉的摘要请求留下 failed 痕迹）。
+func (a *Agent) rebaseFoldInstallForCommit(in foldProjectionInstall) (foldProjectionInstall, error) {
 	canonical, transcriptVersion := a.sess.conversation.snapshotMessagesVersion()
 	if transcriptVersion == in.transcriptVersion && len(canonical) == len(in.canonical) {
 		// Canonical quiet since the plan snapshot — the rebase would be a no-op.
-		return in
+		// (A same-version same-length content tamper still fails closed: the
+		// commit CAS re-hashes the plan prefix against the live record.)
+		if in.currentCanonical == nil {
+			in.currentCanonical = canonical
+			in.currentTranscriptVersion = transcriptVersion
+		}
+		return in, nil
+	}
+	if !transcriptEvolvedLegally(in.canonical, canonical) {
+		slog.Warn("agent: fold install voided — the canonical moved beyond a pure append since the plan",
+			"trigger", in.trigger, "plan_messages", len(in.canonical), "plan_version", in.transcriptVersion,
+			"current_messages", len(canonical), "current_version", transcriptVersion)
+		return in, fmt.Errorf("%w: folded region moved since the plan (plan %d msgs v%d, now %d msgs v%d)", errCompressStaleContext, len(in.canonical), in.transcriptVersion, len(canonical), transcriptVersion)
 	}
 	a.sess.compactionMu.Lock()
 	stateSnapshot := a.sess.compactionState
 	a.sess.compactionMu.Unlock()
+	if stateSnapshot.Projection.ProjectionVersion != in.startProjectionVersion || stateSnapshot.Generation != in.startGeneration {
+		slog.Warn("agent: fold install voided — another maintenance plan installed a projection since the plan",
+			"trigger", in.trigger,
+			"plan_projection_version", in.startProjectionVersion, "plan_generation", in.startGeneration,
+			"current_projection_version", stateSnapshot.Projection.ProjectionVersion, "current_generation", stateSnapshot.Generation)
+		return in, fmt.Errorf("%w: projection identity moved since the plan (plan proj v%d gen %d, now v%d gen %d)", errCompressStaleContext, in.startProjectionVersion, in.startGeneration, stateSnapshot.Projection.ProjectionVersion, stateSnapshot.Generation)
+	}
 	msgs, onProjection := a.visibleInputForFold(stateSnapshot, canonical, transcriptVersion)
 	if in.head > in.foldStart || in.foldStart > len(msgs) {
 		slog.Warn("agent: fold rebase skipped — region no longer matches the view",
 			"trigger", in.trigger, "head", in.head, "fold_start", in.foldStart, "view_len", len(msgs))
-		return in
+		return in, fmt.Errorf("%w: fold region no longer matches the view (head=%d fold_start=%d view_len=%d)", errCompressStaleContext, in.head, in.foldStart, len(msgs))
 	}
 	latestContext := sessionContextCarrierSet(msgs)
 	kept, fold, retention := a.partitionFoldForProjectionAt(msgs[in.head:in.foldStart], in.head, latestContext)
 	if len(fold) == 0 {
 		slog.Warn("agent: fold rebase skipped — re-partition produced an empty fold",
 			"trigger", in.trigger, "head", in.head, "fold_start", in.foldStart)
-		return in
+		return in, fmt.Errorf("%w: re-partition produced an empty fold", errCompressStaleContext)
 	}
 	covered, bodySuffix := projectionCoverageForFold(stateSnapshot, canonical, msgs, in.foldStart, onProjection)
-	in.msgs, in.canonical, in.transcriptVersion = msgs, canonical, transcriptVersion
-	in.kept, in.fold, in.retention = kept, fold, retention
+	in.msgs, in.kept, in.fold, in.retention = msgs, kept, fold, retention
 	in.covered, in.bodySuffix = covered, bodySuffix
 	in.onProjection = onProjection
-	in.startProjectionVersion = stateSnapshot.Projection.ProjectionVersion
-	in.startGeneration = stateSnapshot.Generation
-	return in
+	// tl2367: the plan identity stays frozen; only the re-derived view inputs
+	// refresh. The commit CAS re-verifies the plan prefix against the live
+	// record one final time.
+	in.currentCanonical = canonical
+	in.currentTranscriptVersion = transcriptVersion
+	return in, nil
 }
 
 // commitAndAnnounceFoldInstall is the install tail: rebase (tl2017), commit
@@ -92,7 +157,19 @@ func (a *Agent) rebaseFoldInstallForCommit(in foldProjectionInstall) foldProject
 // and the turn-gap flush executor run, so the parked install lands with
 // byte-identical bookkeeping.
 func (a *Agent) commitAndAnnounceFoldInstall(in foldProjectionInstall) (CompactionOutcome, error) {
-	in = a.rebaseFoldInstallForCommit(in)
+	in, rebaseErr := a.rebaseFoldInstallForCommit(in)
+	if rebaseErr != nil {
+		// tl2367: a voided install carries the burned summary request into the
+		// same reported-failure path as a CAS rejection (telemetry + failed
+		// event + sidecar metrics) — the diagnosis §4.4.1 shape (no surviving
+		// result after the void) keeps its visible trail.
+		tele := in.tele
+		tele.Error = rebaseErr.Error()
+		a.emitCompactionTelemetry(tele)
+		a.emitCompactionFailed(in.trigger, rebaseErr)
+		a.recordCompactMetrics(foldFailedMetricsRecord(in.trigger, rebaseErr.Error()))
+		return CompactionNoop, rebaseErr
+	}
 	tele := in.tele
 	// tl2152: ONE construction, two destinations — the canonical-authority copy
 	// and the sidecar body's embedded copy are the same message (built after
@@ -118,7 +195,7 @@ func (a *Agent) commitAndAnnounceFoldInstall(in foldProjectionInstall) (Compacti
 	// 217KB memory block was riding twice after a mid-session memory save.
 	projMsgs = collapseSessionContextChain(projMsgs, in.msgs)
 	tele.UserTurnsKept, tele.UserTurnsDropped = in.retention.Kept, in.retention.Dropped
-	projMsgs, spliced, projTokens, err := a.preparePinnedCheckpointCandidate(in.trigger, projMsgs, in.canonical, in.covered, in.sourceTokens, &tele)
+	projMsgs, spliced, projTokens, err := a.preparePinnedCheckpointCandidate(in.trigger, projMsgs, in.commitCanonical(), in.covered, in.sourceTokens, &tele)
 	if err != nil {
 		// tl2216 R2 A（Go 半）：烧了摘要请求的拒绝不能静默摘卡——aborted Done
 		// 携带可显示 reason（前端把候选预览撤回的同时留下失败痕迹），并计入
@@ -131,8 +208,12 @@ func (a *Agent) commitAndAnnounceFoldInstall(in foldProjectionInstall) (Compacti
 	}
 	viewOutputHash := providerVisibleFingerprint(modelInputMessages(spliced))
 	_, err = a.commitSummaryProjection(summaryProjectionCommit{
-		canonical: in.canonical, fold: in.fold, projected: projMsgs, result: in.res,
-		transcriptVersion: in.transcriptVersion, projectionVersion: in.startProjectionVersion,
+		// tl2367: canonical is the PLAN-time base the CAS finally prices the
+		// live record against; evolvedCanonical (non-nil on a rebased install)
+		// declares "append-only growth was already proven at rebase time".
+		canonical: in.canonical, evolvedCanonical: in.currentCanonical,
+		fold: in.fold, projected: projMsgs, result: in.res,
+		transcriptVersion: in.currentTranscriptVersion, projectionVersion: in.startProjectionVersion,
 		generation: in.startGeneration, activeTurn: in.activeTurn, trigger: in.trigger,
 		summary: in.summary, inputHash: in.viewInputHash, outputHash: viewOutputHash,
 		sourceTokens: in.sourceTokens, projectionTokens: projTokens, covered: in.covered,

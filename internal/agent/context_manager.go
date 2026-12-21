@@ -418,6 +418,13 @@ func (m ContextManager) prepareOnce(ctx context.Context, policy ContextPreparePo
 		// (ranges_turn_gap_tl2045.go rangesFoldAtTurnGap),折叠不再阻塞请求。
 		// 低于触发线的 Prepare 如今就是「用当前视图发请求」(消息先到不等
 		// 折叠的常态半边);触发线之上的回收责任仍归全量路径(非 goals)。
+		//
+		// tl2367: a diet queued on the rewrite right in front of this
+		// transaction just rewrote the canonical — the re-read estimate above
+		// sits back under the trigger with zero summary requests. Latch that
+		// as an explicit `recovered` receipt (已回窗无需压缩), distinguishable
+		// from an ordinary below-trigger pass.
+		a.recordRecoveredAfterDietReceipt(policy.Trigger, est)
 		return prepared, nil
 	}
 
@@ -497,6 +504,11 @@ func (m ContextManager) foldContext(ctx context.Context, prepared PreparedContex
 			ladder.request(forceFold, mustFree, policy.AllowChunkedFallback))
 		if err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				// tl2367: a cancellation is its own receipt class (取消), not a
+				// failure — the next check may retry immediately without the
+				// failure backoff, and tl2369 reads the distinction.
+				a.recordContextMaintenanceOutcome(inputHash, policy.Trigger, "summary", "cancelled",
+					"compaction cancelled: "+err.Error(), foldInstalled)
 				return PreparedContext{}, err
 			}
 			if ladder.absorbOverflow(err) {
@@ -567,7 +579,12 @@ func (m ContextManager) summaryFailed(policy ContextPreparePolicy, inputHash str
 	if errors.Is(err, errCompressStaleContext) && !IsManualClassTrigger(policy.Trigger) {
 		reason := "context changed during summary; automatic retry blocked for this generation"
 		slog.Warn("agent: context summary blocked", "reason", reason, "trigger", policy.Trigger, "fold_installed", foldInstalled)
-		a.recordContextMaintenanceBlocked(inputHash, policy.Trigger, "summary", reason)
+		// tl2367: an input conflict (stale CAS / mid-pass canonical rewrite) is
+		// its own receipt class (输入冲突) — distinct from a plain failure so
+		// tl2369 can decide segment-carry reuse against it. The conflict does
+		// NOT arm the failure backoff: the plan is stale exactly because the
+		// input moved, and the next check must re-plan on the new input.
+		a.recordContextMaintenanceOutcome(inputHash, policy.Trigger, "summary", "conflict", reason, foldInstalled)
 		return m.rescueOrFail(policy, hard, est, errors.New(reason))
 	}
 	status := "failed"

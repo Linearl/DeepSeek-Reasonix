@@ -126,12 +126,18 @@ func (a *Agent) recordContextMaintenanceBlocked(inputHash, trigger, action, reas
 	a.recordContextMaintenanceOutcome(inputHash, trigger, action, "blocked", reason, false)
 }
 
-// recordContextMaintenanceOutcome records blocked or failed for the current
-// generation. Automatic Prepare will not re-enter summary until the generation
-// advances (successful install, manual compress, or lineage change).
+// recordContextMaintenanceOutcome records blocked, failed, conflict or
+// cancelled for the current generation. Automatic Prepare will not re-enter
+// summary until the generation advances (successful install, manual compress,
+// or lineage change).
 // foldInstalled reports that an earlier ladder round of the same pass already
 // installed a fold (task 303), so the failure is a missing summary refresh on a
 // kept compaction, not the compaction itself failing.
+// tl2367 taxonomy: "conflict" (输入冲突 — the plan's input moved, e.g. a stale
+// CAS) and "cancelled" (取消 — the caller's context ended) are their own
+// receipt classes; neither arms the failure backoff (contextMaintenanceBlocked
+// only prices blocked/failed), because the next check must re-plan on the new
+// input rather than wait out a growth step.
 func (a *Agent) recordContextMaintenanceOutcome(inputHash, trigger, action, status, reason string, foldInstalled bool) {
 	if a == nil || a.sess.conversation == nil {
 		return
@@ -147,7 +153,9 @@ func (a *Agent) recordContextMaintenanceOutcome(inputHash, trigger, action, stat
 	if action == "" {
 		action = "summary"
 	}
-	if status != "failed" {
+	switch status {
+	case "failed", "conflict", "cancelled":
+	default:
 		status = "blocked"
 	}
 	// tl2257: canonical 快照本行原本就取（丢弃 msgs 半边），现复用给写口审计。
@@ -197,6 +205,56 @@ func (a *Agent) recordContextMaintenanceOutcome(inputHash, trigger, action, stat
 	// 状态（折叠体可能为空=无可对账，审计自然跳过）。
 	auditProjectionWriteExit(a.sess.path, "receipt_blocked", state, msgsForAudit)
 	a.sess.compaction.failedTurn.Store(a.activeTurnCreatedAt.Load())
+	a.sess.compactionMu.Unlock()
+	a.emitContextMaintenance(state.LastReceipt)
+}
+
+// recordRecoveredAfterDietReceipt emits the tl2367 `recovered` receipt when
+// this Prepare found the window already back under the trigger because the
+// overflow diet rewrote the canonical ahead of it (the transaction queued on
+// the transcript-rewrite right). The latch fires once per diet: ordinary
+// below-trigger passes consume nothing and pay one atomic CAS.
+func (a *Agent) recordRecoveredAfterDietReceipt(trigger string, est int) {
+	if a == nil || a.sess.conversation == nil {
+		return
+	}
+	if !a.sess.dietRecoveredWindow.CompareAndSwap(true, false) {
+		return
+	}
+	visible := a.modelVisibleMessages()
+	inputHash := a.contextMaintenanceInputHash(visible)
+	inputTokens := est
+	if inputTokens <= 0 {
+		inputTokens = a.estimatedVisibleRequestTokens(visible)
+	}
+	if trigger == "" {
+		trigger = CompactionTriggerPressure
+	}
+	a.sess.compactionMu.Lock()
+	state := a.sess.compactionState
+	now := time.Now().UTC()
+	state.SchemaVersion = compactionStateSchemaCurrent
+	state.TranscriptVersion = a.sess.conversation.TranscriptVersion()
+	state.PromptCacheKey = a.currentPromptCacheKeyLocked()
+	// Generation advances like every other receipt so a plan planned against
+	// the PRE-diet canonical cannot CAS-install over this recovery (tl2367:
+	// 同一会话同一版本只允许一个改写输入或提交投影的计划).
+	state.Generation++
+	state.BlockedInputHash = ""
+	state.BlockedReason = ""
+	state.LastReceipt = &ContextMaintenanceReceipt{
+		OperationID: fmt.Sprintf("recovered-%d", state.Generation), Status: "recovered", Action: "noop",
+		Trigger: trigger, SourceProjection: state.Projection.ProjectionVersion,
+		ProjectionVersion: state.Projection.ProjectionVersion, InputHash: inputHash,
+		InputTokens: inputTokens,
+		Reason:      "overflow diet recovered the window; compaction not needed", CreatedAt: now,
+	}
+	state.UpdatedAt = now
+	a.sess.compactionState = state
+	if err := a.persistCompactionStateLocked(); err != nil {
+		a.sess.compactionMu.Unlock()
+		return
+	}
 	a.sess.compactionMu.Unlock()
 	a.emitContextMaintenance(state.LastReceipt)
 }

@@ -113,13 +113,28 @@ func (a *Agent) kickOverflowDiet(reason string, est int) {
 		"estimate_tokens", est, "hard_ceiling", a.hardInputCeiling(),
 		"window_tokens", a.effectiveContextWindow(),
 		"anchored_view_tokens", anchored, "anchor_trusted", anchorOK)
+	// tl2367: the kick stamps the lineage epoch it was armed under — the
+	// goroutine re-checks it once the rewrite right is in hand, so a diet that
+	// queued behind a minutes-long compaction never rewrites a session the
+	// control plane has since swapped (切会话竞态）。
+	kickEpoch := a.conversationEpoch()
+	// tl2367: also stamp whether a projection was VALID at kick time. The
+	// observation gate only reaches here on a fallback episode (no projection
+	// / invalid body), so a valid-at-kick projection means a direct kick —
+	// the re-judgement below must then keep the canonical-ceiling verdict
+	// instead of reading the valid view back as "already recovered".
+	msgsAtKick, _ := a.sess.conversation.snapshotMessagesVersion()
+	a.sess.compactionMu.Lock()
+	stAtKick := a.sess.compactionState
+	a.sess.compactionMu.Unlock()
+	kickProjectedValid := len(stAtKick.Projection.Messages) > 0 && projectionValid(stAtKick, msgsAtKick)
 	go func() {
 		defer a.sess.dietPending.Store(false)
 		s := a.sess.session()
 		if s == nil {
 			return
 		}
-		a.runOverflowDiet(s, reason, est)
+		a.runOverflowDiet(s, reason, est, kickEpoch, kickProjectedValid)
 	}()
 }
 
@@ -198,7 +213,66 @@ func verifyRewrittenTranscript(path string, want []provider.Message) error {
 // cannot fail it. The tl1083 gate sits first: a transcript that cannot be
 // verified on disk refuses the whole pass (fail-safe, same discipline as the
 // 1116 no-backup-no-diet rule).
-func (a *Agent) runOverflowDiet(s *Session, reason string, est int) {
+//
+// tl2367 协调门（任务书第 2 条）：diet 会改写落盘主记录，是「会改写输入的
+// 维护计划」，与模型压缩共享同一把改写权（compactionRunMu）——谁先拿到谁
+// 先动手，后到者在锁上排队（模型摘要进行分钟级，本地 diet 排队等待不占
+// 额外资源；期间 maintaining=0，用户写入漏斗不受阻塞）。拿到改写权后先
+// 重判：①血统换绑（切会话）放弃；②按最终有效视图重新估算，已回窗直接
+// 结束（模型压缩先完成回窗时，diet 的秒级重写就是纯浪费）。这就是「模型
+// 已在跑时延后冲突触发，结束后重判」——而非把 diet 变成所有压缩的前置
+// 动作：diet 不持锁时，压缩照常直接规划，不经过任何 diet 门槛。
+func (a *Agent) runOverflowDiet(s *Session, reason string, est int, kickEpoch int64, kickProjectedValid bool) {
+	// tl2367: acquire the transcript-rewrite right. A compaction pass holding
+	// it queues this diet behind the pass; the re-read below re-prices the
+	// view the pass left behind before a single byte moves.
+	a.sess.compactionRunMu.Lock()
+	defer a.sess.compactionRunMu.Unlock()
+	a.sess.dietRewriteArmed.Store(true)
+	defer a.sess.dietRewriteArmed.Store(false)
+	slog.Warn("session: overflow diet holds the transcript-rewrite right",
+		"path", filepath.Base(a.sess.path), "reason", reason,
+		"queued_estimate_tokens", est, "hard_ceiling", a.hardInputCeiling())
+	if a.conversationEpoch() != kickEpoch {
+		// 切会话竞态：kick 之后血统换绑（SetSession/recovery adopt），这份
+		// 改写意图属于旧血统——放弃，让新血统自己的观测重新发起。
+		slog.Warn("session: overflow diet abandoned — lineage rebound while queued for the rewrite right",
+			"path", filepath.Base(a.sess.path), "reason", reason,
+			"kick_epoch", kickEpoch, "current_epoch", a.conversationEpoch())
+		return
+	}
+	// 拿到改写权后按最终有效视图重新估算（任务书第 2 条：先精简、重读和
+	// 重估——反过来同样成立：压缩先完成时 diet 重读后已回窗即到此结束）。
+	// 锚宽限（tl1644）已在 kick 时判定过；重判读数按当下服务形态取：
+	//   • 有效投影在位：视图读数。视图回窗时只有「kick 时投影不在位」（=
+	//     观测门槛形态）才取消——那是压缩刚装好投影把视图收回窗内，本地
+	//     重写只会打失效刚装好的投影（tl1601）再触发重建，纯浪费；kick 时
+	//     投影已有效（直调 kick 的守护/工具形态）维持 canonical 超顶判定。
+	//   • 无有效投影：canonical 物理占用（不经过 modelVisibleMessages 的
+	//     降级钳制——尾视图永远「回窗」，用它判会把真正超窗的 canonical
+	//     误判成已恢复）。
+	msgsNow, _ := a.sess.conversation.snapshotMessagesVersion()
+	a.sess.compactionMu.Lock()
+	stNow := a.sess.compactionState
+	a.sess.compactionMu.Unlock()
+	var latest int
+	projValidNow := len(stNow.Projection.Messages) > 0 && projectionValid(stNow, msgsNow)
+	switch {
+	case projValidNow:
+		latest = a.estimatedVisibleRequestTokens(a.modelVisibleMessages())
+	case len(msgsNow) > 0:
+		latest = a.estimatedVisibleRequestTokens(msgsNow)
+	}
+	recoveredByCompaction := projValidNow && !kickProjectedValid && latest > 0 && latest < a.hardInputCeiling()
+	recoveredLocally := !projValidNow && latest > 0 && latest < a.hardInputCeiling()
+	if recoveredByCompaction || recoveredLocally {
+		slog.Warn("session: overflow diet cancelled — the latest view is back under the ceiling without a rewrite",
+			"path", filepath.Base(a.sess.path), "reason", reason,
+			"latest_estimate_tokens", latest, "kick_estimate_tokens", est,
+			"hard_ceiling", a.hardInputCeiling(),
+			"projection_valid_now", projValidNow, "projection_valid_at_kick", kickProjectedValid)
+		return
+	}
 	path := a.sess.path
 	if err := verifyMaterializedTranscript(path); err != nil {
 		// tl1083：可校验判据 fail-safe——校验失败即拒绝重写。ERROR 留排查
@@ -263,6 +337,11 @@ func (a *Agent) runOverflowDiet(s *Session, reason string, est int) {
 		"path", filepath.Base(path), "reason", reason, "actions", strings.Join(names, "+"),
 		"estimate_tokens_before", est, "estimate_tokens_after", estimateProjectionTokens(folded),
 		"window_tokens", window, "verify", verifyStatus, "backup", backupDir)
+	// tl2367: the canonical just shrank — latch the recovery so the next
+	// automatic Prepare (queued on the rewrite right during the diet) re-reads
+	// the smaller view, returns without a summary, and emits the `recovered`
+	// receipt the receipt taxonomy promises.
+	a.sess.dietRecoveredWindow.Store(true)
 	// tl1601: the diet replaced the canonical the projection's covered prefix
 	// was fingerprinted against — the installed fold can never validate again
 	// (covered_count > the dieted canonical, or a stripped-image byte drift

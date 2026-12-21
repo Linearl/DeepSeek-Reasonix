@@ -15,6 +15,16 @@ type summaryProjectionCommit struct {
 	activeTurn                                       int64
 	trigger, summary, inputHash, outputHash          string
 	sourceTokens, projectionTokens                   int
+	// tl2367: canonical is the PLAN-time base — the digest describes THIS
+	// prefix, and the final CAS prices the live record against it. It is never
+	// refreshed along the way: letting it track the current record turned the
+	// final check into two refreshed snapshots certifying each other.
+	// evolvedCanonical is non-nil when the rebase already proved the live
+	// record = plan prefix + pure tail append (+ leading system refresh): the
+	// CAS then admits the append instead of voiding it, while a null value
+	// keeps the strict same-length verdict (a plan-snapshot commit with a
+	// later append stays stale, tl2126 形态 B).
+	evolvedCanonical []provider.Message
 	// covered is the canonical length the frozen projection body represents;
 	// messages past it splice live from the transcript.
 	covered int
@@ -77,17 +87,41 @@ func (a *Agent) commitSummaryProjection(commit summaryProjectionCommit) (Compact
 	state := a.summaryProjectionState(commit)
 	a.sess.compactionMu.Lock()
 	current, _ := a.sess.conversation.snapshotMessagesVersion()
-	if len(current) != len(commit.canonical) ||
+	// tl2367 CAS 判据：计划基准（canonical）对当前记录终验，两份比较对象是
+	// 「计划时快照」与「提交时活记录」——不是两份刷新后的快照。
+	//
+	//   ① 投影身份：版本/代次必须仍是计划时的值——计划之后任何其他维护
+	//      计划安装过投影即作废（同一会话同一版本只允许一个提交投影的计划）。
+	//   ② 内容依据：当前记录不得短于计划基准（回退/截断=分叉形态）；前缀
+	//      [0, planLen) 必须逐字节一致（leading system 刷新豁免，tl2126 单源
+	//      判据）。改写、前插、分叉、回退、切会话一律 stale。
+	//   ③ 尾部：rebase 已证明演化（evolvedCanonical 非 nil）时允许纯尾部
+	//      追加——摘要接续原前缀，新尾部由投影 live splice 保留；未走 rebase
+	//      的计划快照直提交保持长度相等旧判据（tl2126 形态 B）。
+	if len(current) < len(commit.canonical) ||
 		a.sess.compactionState.Projection.ProjectionVersion != commit.projectionVersion ||
 		a.sess.compactionState.Generation != commit.generation {
 		a.sess.compactionMu.Unlock()
 		return CompactionState{}, errCompressStaleContext
 	}
-	sealedHash := coveredPrefixHash(commit.canonical, len(commit.canonical))
-	if coveredPrefixHash(current, len(current)) != sealedHash &&
-		!prefixMatchesIgnoringLeadingSystems(commit.canonical, current, len(current), sealedHash) {
-		a.sess.compactionMu.Unlock()
-		return CompactionState{}, errCompressStaleContext
+	baseLen := len(commit.canonical)
+	sealedHash := coveredPrefixHash(commit.canonical, baseLen)
+	if commit.evolvedCanonical != nil {
+		if coveredPrefixHash(current, baseLen) != sealedHash &&
+			!prefixMatchesIgnoringLeadingSystems(commit.canonical, current, baseLen, sealedHash) {
+			a.sess.compactionMu.Unlock()
+			return CompactionState{}, errCompressStaleContext
+		}
+	} else {
+		if len(current) != baseLen {
+			a.sess.compactionMu.Unlock()
+			return CompactionState{}, errCompressStaleContext
+		}
+		if coveredPrefixHash(current, baseLen) != sealedHash &&
+			!prefixMatchesIgnoringLeadingSystems(commit.canonical, current, baseLen, sealedHash) {
+			a.sess.compactionMu.Unlock()
+			return CompactionState{}, errCompressStaleContext
+		}
 	}
 	prev := a.sess.compactionState
 	// tl2007: carry the fold-range log across the state replacement. The
