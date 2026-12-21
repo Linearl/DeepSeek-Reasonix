@@ -6817,6 +6817,12 @@ export const zh: Record<DictKey, string> = {
   "transcriptFind.earlierSearching": "正在搜索更早消息…",
   "transcriptFind.earlierNoMatches": "更早消息无匹配",
   "transcriptFind.earlierPartial": "查找不完整，可重新搜索",
+  // tl2412：上限截断与真截断文案分开——上限是「已达上限」不是「没搜完」。
+  "transcriptFind.searchNow": "搜索",
+  "transcriptFind.earlierHitLimit": "已达 {limit} 条上限，仅显示前 {limit} 条",
+  "transcriptFind.earlierPartialCursor": "查找不完整（游标异常），可重新搜索",
+  "transcriptFind.earlierPartialPage": "查找不完整（结果页中断），可重新搜索",
+  "transcriptFind.earlierContinue": "继续搜完剩余",
   "transcriptFind.earlierError": "查找失败，可重新搜索",
   "transcriptFind.earlierStale": "历史结果已失效，可重新搜索",
   "transcriptFind.earlierTurn": "第 {turn} 轮",

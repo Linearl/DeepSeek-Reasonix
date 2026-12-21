@@ -6890,6 +6890,12 @@ export const en = {
   "transcriptFind.earlierSearching": "Searching earlier messages…",
   "transcriptFind.earlierNoMatches": "No matches in earlier messages",
   "transcriptFind.earlierPartial": "Search incomplete; search again",
+  // tl2412: cap-stop vs true truncation split — a cap is a limit, not a failed search.
+  "transcriptFind.searchNow": "Search",
+  "transcriptFind.earlierHitLimit": "Hit cap of {limit} reached; showing the first {limit}",
+  "transcriptFind.earlierPartialCursor": "Search incomplete (cursor error); search again",
+  "transcriptFind.earlierPartialPage": "Search incomplete (page interrupted); search again",
+  "transcriptFind.earlierContinue": "Search the rest",
   "transcriptFind.earlierError": "Search failed; search again",
   "transcriptFind.earlierStale": "History results expired; search again",
   "transcriptFind.earlierTurn": "Turn {turn}",

@@ -43111,7 +43111,8 @@ button.statusbar__mcp:focus-visible {
   opacity: 0.4;
   cursor: default;
 }
-.transcript-find__search-older {
+.transcript-find__search-older,
+.transcript-find__search-now {
   width: auto;
   padding: 0 4px;
   font-size: var(--text-sm);

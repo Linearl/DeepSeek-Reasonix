@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { scanEarlier, locateEarlier, type EarlierPage, type EarlierPosition } from "../lib/earlierHistorySearch";
+import { mergeEarlierHits, scanEarlier, locateEarlier, type EarlierPage, type EarlierPosition } from "../lib/earlierHistorySearch";
 import { TranscriptStore } from "../lib/transcriptStore";
 
 const hit = (turn: number) => ({ turn, entryId: "m" + turn, snippet: "same question" });
@@ -57,4 +57,24 @@ assert.equal(reads, 8);
 assert.equal(pos()?.cursor, "");
 assert.equal(await locate(() => pos("m2"), async () => {throw Error("already resident");}), "located");
 assert.equal(jumped, 2);
+// tl2412: partial 成因分报——达上限（hitLimit+续扫游标）与真截断（原因短语）。
+{
+  const capped = await scan(async () => ({ ...page(1, 620, "rest"), hasOlder: true }));
+  assert.equal(capped.status, "partial");
+  assert.equal(capped.hitLimit, 500, "cap-stop reports the hit limit");
+  assert.equal(capped.nextCursor, "rest", "cap-stop reports the resume cursor");
+  assert.equal(capped.partialReason, undefined, "cap-stop is not a truncation");
+  const cursorLoop = await scan(async () => page(1, 3, "70"));
+  assert.equal(cursorLoop.status, "partial");
+  assert.equal(cursorLoop.partialReason, "cursor", "cursor anomaly reports its reason");
+  assert.equal(cursorLoop.hitLimit, undefined, "cursor anomaly offers no cap resume");
+  const pageTruncated = await scan(async () => ({ ...page(1, 0), partial: true }));
+  assert.equal(pageTruncated.status, "partial");
+  assert.equal(pageTruncated.partialReason, "page", "page truncation reports its reason");
+  const merged = mergeEarlierHits(
+    [{ entryId: "a", turn: 2, snippet: "x" }, { entryId: "b", turn: 1, snippet: "y" }],
+    [{ entryId: "b", turn: 1, snippet: "y" }, { entryId: "c", turn: 0, snippet: "z" }],
+  );
+  assert.deepEqual(merged.map(hit => hit.entryId), ["a", "b", "c"], "merge appends unseen hits in order");
+}
 console.log("tl2314 search and navigation passed");
