@@ -101,34 +101,10 @@ func InferReasoningLanguageFromText(source string) string {
 }
 
 func reasoningLanguageSourceText(source string) string {
-	s := strings.TrimSpace(StripTransientUserBlocks(source))
-	const preamble = "Referenced context:"
-	if !strings.HasPrefix(s, preamble) {
-		return s
-	}
-	s = strings.TrimSpace(s[len(preamble):])
-	for {
-		s = strings.TrimSpace(s)
-		if s == "" || !strings.HasPrefix(s, "<") {
-			return s
-		}
-		tagEnd := strings.IndexAny(s, " >\t\r\n")
-		if tagEnd <= 1 {
-			return s
-		}
-		tag := s[1:tagEnd]
-		switch tag {
-		case "file", "dir", "resource", "image":
-			closeTag := "</" + tag + ">"
-			i := strings.Index(s, closeTag)
-			if i < 0 {
-				return s
-			}
-			s = strings.TrimSpace(s[i+len(closeTag):])
-		default:
-			return s
-		}
-	}
+	// tl2411: whitelist collapsed into StripReferencedContextBlocks (single
+	// registry in refblocks.go); the old local four-tag copy missed
+	// audio/video/path-instructions and let big payloads skew detection.
+	return StripReferencedContextBlocks(strings.TrimSpace(StripTransientUserBlocks(source)))
 }
 
 func reasoningLanguageScriptCounts(source string) (han, cjkPunct int) {
