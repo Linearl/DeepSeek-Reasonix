@@ -172,6 +172,16 @@ func TestColdCacheCompactTerminalClass(t *testing.T) {
 	if !coldCacheCompactTerminal(agent.ErrCheckpointNoReduction) {
 		t.Fatal("bare no-reduction sentinel must classify as terminal")
 	}
+	// tl2369: the merge no-progress terminal class parks the same way — the
+	// identical digests under the identical window re-produce the identical
+	// no-progress verdict (诊断 §4.2 现场：40,715 >= 40,715），so the per-tick
+	// retry would re-burn the merge for a foregone conclusion.
+	if !coldCacheCompactTerminal(fmt.Errorf("merge: %w", agent.ErrMergeNoProgress)) {
+		t.Fatal("wrapped merge no-progress error must classify as terminal (park, not per-tick retry)")
+	}
+	if !coldCacheCompactTerminal(agent.ErrMergeNoProgress) {
+		t.Fatal("bare merge no-progress sentinel must classify as terminal")
+	}
 	retryable := []error{
 		nil,
 		errors.New("connection reset"),
@@ -199,6 +209,12 @@ func TestColdCacheTerminalWiringCoversNoReduction(t *testing.T) {
 		strings.Contains(text, "agent.ErrCheckpointNoReduction")
 	if !wired {
 		t.Fatal("coldCacheCompactTerminal no longer classifies the checkpoint no-reduction rejection — the per-tick retry storm (tl2216 R2) is back")
+	}
+	// tl2369 破坏即红：摘除合并无进展哨兵的接线 = 同输入合并每 tick 重烧的
+	// 风暴回归。
+	if !strings.Contains(text, "agent.CompactionMergeRecoveryExhausted") &&
+		!strings.Contains(text, "agent.ErrMergeNoProgress") {
+		t.Fatal("coldCacheCompactTerminal no longer classifies the merge no-progress verdict — the identical-merge retry storm (tl2369) is back")
 	}
 }
 
