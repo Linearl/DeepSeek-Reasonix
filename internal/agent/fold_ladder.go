@@ -29,6 +29,10 @@ type foldRequest struct {
 	// post-plan check (manual lanes skip the cap, so the local check still
 	// bites there).
 	oversizedFold bool
+	// tl2368 统一规划：完整折叠区超一次摘要请求预算即必须分段——安全前缀收
+	// 窄/单发 rung/fold 校验/fullSend 均跳过，完整折叠区直达分段道，逐段真实
+	// 请求由分段管线 pre-send admission 逐次校验（判定见 planFoldSegmentation）。
+	segmentPlan bool
 }
 
 // summaryInputModeFor labels the summarizer input for telemetry and the

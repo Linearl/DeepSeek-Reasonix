@@ -454,6 +454,10 @@ func (m ContextManager) foldContext(ctx context.Context, prepared PreparedContex
 	maxSummaries := maxSummariesFor(policy, est >= hard)
 	ladder := newSummaryLadder(maxSummaries)
 	result := prepared
+	// tl2368: one operation's cross-round tally — every exit funnels through
+	// the deferred finish so the operation-level readout covers all rounds.
+	op := newCompactionOperationTrace(a, policy.Trigger)
+	defer op.finish()
 	// Task 303: tracks whether an earlier ladder round already installed a
 	// fold, so a later round's summary failure is reported as a summary-only
 	// problem (compaction kept) instead of "the compaction failed".
@@ -462,6 +466,7 @@ func (m ContextManager) foldContext(ctx context.Context, prepared PreparedContex
 		mustFree := policy.Trigger == CompactionTriggerOverflow || result.InputTokens >= hard
 		outcome, err := a.compactToProjectionLocked(ctx, policy.Trigger, policy.Instructions,
 			ladder.request(forceFold, mustFree, policy.AllowChunkedFallback))
+		op.round(outcome, err)
 		if err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				// tl2367: 取消单独成类（取消），不武装失败 backoff，tl2369 可区分。
