@@ -37,9 +37,10 @@ var sessionReset = map[string]bool{
 	// 任务549: a new conversation has no rebuild in flight; the flag belongs to
 	// the replaced lineage's invalidation window.
 	"rebuildPending": true,
-	// 任务1114: same ownership as rebuildPending — an in-flight overflow diet
-	// belongs to the replaced lineage's fallback episode.
-	"dietPending": true,
+	// 任务1114/tl2367: same ownership as rebuildPending — the overflow diet's
+	// coordination struct (dedup, rewrite-right armed, recovered latch) belongs
+	// to the replaced lineage's fallback episode; reset clears all three.
+	"dietCoord": true,
 	// tl1648: the last successful compaction stamp belongs to the replaced
 	// lineage; a new conversation starts with no compaction history.
 	"lastCompactionSuccessAt": true,
