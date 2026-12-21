@@ -54,7 +54,7 @@ export function noticeSuggestion(code?: string): string | undefined {
   return key ? t(key) : undefined;
 }
 
-export function appendNoticeItem(items: Item[], seq: number, id: string, level: "info" | "warn", rawText: string, detail?: string, code?: string, decisionReceipt?: WireDecisionReceipt, createdAt?: number, backendSuggestion?: string): { items: Item[]; seq: number } {
+export function appendNoticeItem(items: Item[], seq: number, id: string, level: "info" | "warn", rawText: string, detail?: string, code?: string, decisionReceipt?: WireDecisionReceipt, createdAt?: number, backendSuggestion?: string, messageId?: string): { items: Item[]; seq: number } {
   if (quietTranscriptNoticeKey(rawText, code)) return { items, seq };
   const trimmedDetail = detail?.trim();
   const text = localizedNoticeText(rawText, code, trimmedDetail);
@@ -63,7 +63,10 @@ export function appendNoticeItem(items: Item[], seq: number, id: string, level: 
   // 1079：「怎么办」行——后端显式携带优先，否则按 code 从 locale 词典取；
   // 两者皆空 → 不渲染该行（与改动前逐字一致）。
   const suggestion = backendSuggestion?.trim() || noticeSuggestion(code);
-  return { items: [...items, { kind: "notice", id, level, text, ...(trimmedDetail ? { detail: trimmedDetail } : {}), ...(code ? { code } : {}), ...(suggestion ? { suggestion } : {}), ...(decisionReceipt ? { decisionReceipt } : {}), ...(inlineAction ? { action: inlineAction } : {}), ...(createdAt ? { createdAt } : {}) }], seq: seq + 1 };
+  // tl2256 R4 (B2)：水合 notice 行透传源消息 durable id（SteerRows 等）——
+  // 水合页与实时回执/事件按同一身份收敛；缺字段（旧后端/其他 notice 种）走
+  // 原路径，两形态读取。
+  return { items: [...items, { kind: "notice", id, level, text, ...(trimmedDetail ? { detail: trimmedDetail } : {}), ...(code ? { code } : {}), ...(suggestion ? { suggestion } : {}), ...(decisionReceipt ? { decisionReceipt } : {}), ...(inlineAction ? { action: inlineAction } : {}), ...(createdAt ? { createdAt } : {}), ...(messageId ? { messageId } : {}) }], seq: seq + 1 };
 }
 
 export function errorMessage(err: unknown): string {
@@ -471,5 +474,10 @@ export function historyNoticeItems(m: HistoryMessage, id: string): Item[] {
   // （host guidance / decision receipt / interrupted turn）透传上来。
   return [{ kind: "notice", id, level: m.level === "warn" ? "warn" : "info", text,
     ...(detail ? { detail } : {}), ...(m.decisionReceipt ? { decisionReceipt: m.decisionReceipt } : {}),
-    ...(inlineAction ? { action: inlineAction } : {}), ...(m.createdAt ? { createdAt: m.createdAt } : {}) }];
+    ...(inlineAction ? { action: inlineAction } : {}), ...(m.createdAt ? { createdAt: m.createdAt } : {}),
+    // tl2256 R4 (B2)：steer 水合行透传源消息 durable id 与明确的 steer 类型
+    // （SteerRows Code="steer"）——通知转换与重放都保留身份；宿主引导/未应用
+    // 通知等不带此 id（无 MessageID），code 透传只认 steer 标记，其余 notice
+    // 种保持现状逐字节一致。
+    ...(m.messageId ? { messageId: m.messageId } : {}), ...(m.code === "steer" ? { code: m.code } : {}) }];
 }

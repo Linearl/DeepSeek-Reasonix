@@ -419,6 +419,8 @@ type SignatureItem = {
   messages?: number;
   surfaceKey?: string;
   generation?: number;
+  /** tl2256 R4: the durable transcript identity when the row carries one. */
+  messageId?: string;
 };
 
 function itemSignature(item: SignatureItem): string {
@@ -428,6 +430,19 @@ function itemSignature(item: SignatureItem): string {
     case "compaction": return `compaction|${item.trigger ?? ""}|${item.messages ?? 0}`;
     default: return `${item.kind}|${item.level ?? ""}|${item.text ?? ""}|${item.reasoning ?? ""}`;
   }
+}
+
+// tl2256 R4 (B3 位置1 · removeIds 前置过滤)：同一消息判定。
+//   双侧都带 durable messageId → 只认身份：同 id = 同一条；异 id = 不同消息，
+//   绝不按正文折叠（现场实证：异 ID 同文退回文本比较 3/3 漏显——「非空旧页
+//   前插把老问题认作新提交」的防误删承重墙）。
+//   单侧缺身份 → 不判同（保守方向=保留 live 行，重复显示由合并层按身份/在场
+//   证据裁决；提前删除不可逆，两害取其轻）。
+//   双侧都缺身份 → 内容签名（旧数据兼容，行为与现状逐字节一致）。
+function pageLiveSameMessage(page: SignatureItem, live: SignatureItem): boolean {
+  if (page.messageId && live.messageId) return page.messageId === live.messageId;
+  if (page.messageId || live.messageId) return false;
+  return itemSignature(page) === itemSignature(live);
 }
 
 // A page read while its turn is live can already carry rows the live stream
@@ -440,7 +455,7 @@ export function duplicateLiveItemIds(
   for (let k = Math.min(pageItems.length, liveItems.length); k > 0; k -= 1) {
     let same = true;
     for (let i = 0; i < k && same; i += 1) {
-      same = itemSignature(pageItems[pageItems.length - k + i]) === itemSignature(liveItems[i]);
+      same = pageLiveSameMessage(pageItems[pageItems.length - k + i], liveItems[i]);
     }
     if (same) return liveItems.slice(0, k).map((item) => item.id);
   }

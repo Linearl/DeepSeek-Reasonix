@@ -231,7 +231,11 @@ type Ledger struct {
 	nextRouting  routingMetadata
 	transcript   transcriptSnapshot
 
-	submissionTurns            map[string]string
+	submissionTurns map[string]string
+	// submissionMessages (tl2256 R4): submission → admission-time minted
+	// transcript id, read back by the desktop receipt; rebuilt from persisted
+	// TurnStarted frames on load.
+	submissionMessages         map[string]string
 	records                    []Envelope
 	summaries                  []TerminalSummary
 	projectionAcks             map[string]uint64
@@ -276,7 +280,7 @@ func Open(sessionPath, sessionID string) (*Ledger, error) {
 	l := &Ledger{
 		path: store.SessionTurnEventLog(sessionPath), damaged: store.SessionTurnEventLogDamaged(sessionPath),
 		sessionID: sessionID, nextSeq: 1, writeVersion: schemaVersion,
-		submissionTurns: make(map[string]string), projectionAcks: make(map[string]uint64),
+		submissionTurns: make(map[string]string), submissionMessages: make(map[string]string), projectionAcks: make(map[string]uint64),
 		compactBytes: defaultCompactBytes, compactEvents: defaultCompactEvents,
 	}
 	if l.path == "" {
@@ -336,6 +340,10 @@ func Open(sessionPath, sessionID string) (*Ledger, error) {
 			l.routing = routingMetadata{runtimeEpoch: rec.RuntimeEpoch, submissionID: rec.SubmissionID}
 			if rec.SubmissionID != "" {
 				l.submissionTurns[rec.SubmissionID] = rec.TurnID
+				// tl2256 R4: rebuild submission→message from the frame id.
+				if rec.Event.UserMessage != nil && rec.Event.UserMessage.ID != "" {
+					l.submissionMessages[rec.SubmissionID] = rec.Event.UserMessage.ID
+				}
 			}
 			l.transcript = transcriptSnapshot{revision: rec.TranscriptRevision, digest: rec.TranscriptDigest, headID: rec.HeadID, leafID: rec.LeafMessageID}
 		}
@@ -480,6 +488,20 @@ func (l *Ledger) SetRoutingMetadata(runtimeEpoch, submissionID string) {
 	l.mu.Unlock()
 }
 
+// PendingSubmissionRoutingID (tl2256 R4) reports the submission id staged for
+// the NEXT admission; empty for turns without submission routing.
+func (l *Ledger) PendingSubmissionRoutingID() string {
+	if l == nil {
+		return ""
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.nextRouting.submissionID != "" {
+		return l.nextRouting.submissionID
+	}
+	return l.routing.submissionID
+}
+
 func (l *Ledger) RequireProjectionAck(required bool) {
 	if l == nil {
 		return
@@ -505,6 +527,39 @@ func (l *Ledger) TurnIDForSubmission(submissionID string) string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.submissionTurns[submissionID]
+}
+
+// RecordMessageIDForPendingSubmission (tl2256 R4) records the transcript id
+// minted at admission for the pending submission; empty routing (durable
+// inbox / host turns) records nothing.
+func (l *Ledger) RecordMessageIDForPendingSubmission(messageID string) {
+	if l == nil || messageID == "" {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	submissionID := l.nextRouting.submissionID
+	if submissionID == "" {
+		submissionID = l.routing.submissionID
+	}
+	if submissionID == "" {
+		return
+	}
+	if l.submissionMessages == nil {
+		l.submissionMessages = make(map[string]string)
+	}
+	l.submissionMessages[submissionID] = messageID
+}
+
+// MessageIDForSubmission (tl2256 R4) mirrors TurnIDForSubmission for the
+// admission-time minted transcript id; empty when none was minted.
+func (l *Ledger) MessageIDForSubmission(submissionID string) string {
+	if l == nil || submissionID == "" {
+		return ""
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.submissionMessages[submissionID]
 }
 
 // ObserveRawEvent counts provider stream pressure before the coalescer. It

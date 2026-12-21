@@ -2,12 +2,12 @@
   "limits": {
     "banner": 194,
     "commented-code": 5,
-    "complexity": 2804,
+    "complexity": 2806,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22524,
-    "file-size": 175530,
-    "function-size": 19809,
+    "essay": 22528,
+    "file-size": 175691,
+    "function-size": 19820,
     "layering": 3,
     "marker": 0,
     "narrative": 187,
@@ -263,8 +263,8 @@
     "desktop/binds_turn.go": {
       "complexity": 1,
       "essay": 43,
-      "file-size": 2191,
-      "function-size": 13
+      "file-size": 2198,
+      "function-size": 20
     },
     "desktop/binds_workspace.go": {
       "essay": 38,
@@ -633,7 +633,7 @@
       "file-size": 2403
     },
     "desktop/frontend/src/lib/useController.ts": {
-      "file-size": 8129
+      "file-size": 8199
     },
     "desktop/frontend/src/lib/useRemoteSession.ts": {
       "file-size": 76
@@ -3427,9 +3427,9 @@
     },
     "internal/agent/run_loop.go": {
       "complexity": 27,
-      "essay": 123,
-      "file-size": 377,
-      "function-size": 448
+      "essay": 126,
+      "file-size": 381,
+      "function-size": 452
     },
     "internal/agent/run_usage.go": {
       "complexity": 1
@@ -5203,8 +5203,8 @@
     },
     "internal/control/controller.go": {
       "complexity": 55,
-      "essay": 495,
-      "file-size": 7949,
+      "essay": 496,
+      "file-size": 7974,
       "function-size": 883,
       "narrative": 4,
       "struct-state": 50
@@ -7313,9 +7313,9 @@
       "essay": 3
     },
     "internal/turnevent/ledger.go": {
-      "complexity": 6,
+      "complexity": 8,
       "essay": 11,
-      "file-size": 542,
+      "file-size": 597,
       "struct-state": 5
     },
     "internal/turnevent/ledger_compact.go": {

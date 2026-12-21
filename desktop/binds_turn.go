@@ -1658,6 +1658,13 @@ func (a *App) submitToTabResult(tabID, input string, fromBridge, classifyManagem
 				result.TurnID = admitted.TurnIDForSubmission(firstSubmissionID(submissionID))
 			}
 		}
+		// tl2256 R4 B1: harvest the admission-time minted transcript id the same
+		// way as the turn id — one synchronous read after Submit returned.
+		if result.MessageID == "" && firstSubmissionID(submissionID) != "" {
+			if admitted, ok := c.(interface{ MessageIDForSubmission(string) string }); ok {
+				result.MessageID = admitted.MessageIDForSubmission(firstSubmissionID(submissionID))
+			}
+		}
 	}
 	submitTurnBody(ctrl)
 	started := admission.finish(ctrl)

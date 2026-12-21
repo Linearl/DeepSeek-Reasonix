@@ -659,3 +659,27 @@ func (c *Controller) TurnIDForSubmission(submissionID string) string {
 	}
 	return ledger.TurnIDForSubmission(submissionID)
 }
+
+// turnEventRoutingSubmissionID reports the submission id staged for the next
+// admission (tl2256 R4) — the desktop submit path stages routing before Submit,
+// durable inbox turns stage nothing. Empty means "no submission-keyed receipt
+// channel": the mint-once bridge must not upgrade the admission frame.
+func (c *Controller) turnEventRoutingSubmissionID() string {
+	ledger := c.turnEventLedger()
+	if ledger == nil {
+		return ""
+	}
+	return ledger.PendingSubmissionRoutingID()
+}
+
+// MessageIDForSubmission exposes the admission-time minted transcript message
+// id for one submission (tl2256 R4 B1): the desktop submit receipt hands it
+// back to the tab that drew the optimistic row, closing the identity chain
+// before any history page is fetched.
+func (c *Controller) MessageIDForSubmission(submissionID string) string {
+	ledger := c.turnEventLedger()
+	if ledger == nil {
+		return ""
+	}
+	return ledger.MessageIDForSubmission(submissionID)
+}
