@@ -4,7 +4,7 @@ import { crossGroupDropIntent, isSplitViewEnabled, onSplitViewEnabledChange } fr
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, DragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
-import { CheckCheck, ChevronDown, FileText, FolderSymlink, Plus, Search, X } from "lucide-react";
+import { CheckCheck, ChevronDown, Copy, FileJson, FileText, Folder, FolderSymlink, MessageSquare, Plus, Search, X } from "lucide-react";
 import { normalizeCollaborationMode, normalizeMode, normalizeToolApprovalMode, type CollaborationMode, type LastSessionWorkspaceInfo, type Mode, type TabMeta, type ToolApprovalMode } from "../lib/types";
 import { projectColorValue } from "../lib/projectColors";
 import { prefetchTabTranscript } from "../lib/transcriptPrefetch";
@@ -21,6 +21,9 @@ import { labFlagEnabled, onLabFlagsChange, tabPermissionIndicatorMode } from "..
 // 原 TabBar 模块内函数，转 lib 供卡片模型与标签条共用同一事实源）。
 import { tabDisplayTitle, tabFullTitle, tabHoverCardModel, type TabHoverExtra, type TabHoverCardSections } from "../lib/tabHoverCard";
 import { useTick } from "../lib/workStatus";
+// tl2408：标签页右键「复制 ▸」——剪贴板出口与项目栏会话右键同一出口（writeClipboardText）。
+import { writeClipboardText } from "../lib/clipboard";
+import { useToast } from "../lib/toast";
 
 interface TabBarProps {
   tabs: TabMeta[];
@@ -46,6 +49,9 @@ interface TabBarProps {
   /** tl1797：拉取悬停卡片补充数据（树查找 + ContextUsageForTab）；未提供时
    * 卡片只渲染 TabMeta 直读字段（身份/运行两区块的直读部分）。 */
   onFetchTabHoverInfo?: (tab: TabMeta) => Promise<TabHoverExtra | null>;
+  /** tl2408：「复制 ▸ 日志路径」叶取值源，与标题栏「更多」菜单同一装配层
+   * 变量（App topicbarLogDirectory）；缺省时该叶置灰。 */
+  logDirectory?: string;
 }
 
 type DropSide = "before" | "after";
@@ -193,7 +199,7 @@ function projectAccentStyle(color?: string): CSSProperties | undefined {
   return { "--project-accent": value } as CSSProperties;
 }
 
-export const TabBar = memo(function TabBar({ tabs, activeTabId, onTabChange, onTabClose, onTabsClose, onTabStopAndClose, onTabsReorder, onNewTab, onOpenPalette, commandCompact = false, revealActiveSignal = 0, splitTabId = null, onToggleSplit, onFetchLastSessionWorkspace, onNewTabInWorkspace, onFetchTabHoverInfo }: TabBarProps) {
+export const TabBar = memo(function TabBar({ tabs, activeTabId, onTabChange, onTabClose, onTabsClose, onTabStopAndClose, onTabsReorder, onNewTab, onOpenPalette, commandCompact = false, revealActiveSignal = 0, splitTabId = null, onToggleSplit, onFetchLastSessionWorkspace, onNewTabInWorkspace, onFetchTabHoverInfo, logDirectory }: TabBarProps) {
   // Task 70-1: the split is an experiment - with the switch off the menu below is
   // exactly the pre-split list.
   const [splitViewEnabled, setSplitViewEnabled] = useState(isSplitViewEnabled());
@@ -221,6 +227,14 @@ export const TabBar = memo(function TabBar({ tabs, activeTabId, onTabChange, onT
     setMeasuredAvailWidth(measureTabStripAvailWidth(bar, strip));
   }, []);
   const { t, locale } = useI18n();
+  // tl2408：复制叶的剪贴板出口与项目栏会话右键同式（writeClipboardText +
+  // msg.copied toast；失败静默——沿用现有出口的既有行为）。
+  const { showToast } = useToast();
+  const copyToClipboard = useCallback((value: string) => {
+    void writeClipboardText(value)
+      .then(() => showToast(t("msg.copied")))
+      .catch(() => {});
+  }, [showToast, t]);
   const [draggingTabId, setDraggingTabId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ id: string; side: DropSide } | null>(null);
   const [menuTabId, setMenuTabId] = useState<string | null>(null);
@@ -443,6 +457,13 @@ export const TabBar = memo(function TabBar({ tabs, activeTabId, onTabChange, onT
   };
 
   const menuTabIndex = menuTabId ? tabs.findIndex((tab) => tab.id === menuTabId) : -1;
+  // tl2408：右键目标 tab 及其四叶取值——与标题栏「更多」菜单同一字段/同一式
+  // （TopicbarMoreMenuContent：topicTitle / sessionPath / logDirectory /
+  // topicId||id），不另造第二套口径。
+  const menuTab = menuTabId && menuTabIndex >= 0 ? tabs[menuTabIndex] : undefined;
+  const menuTopicTitle = menuTab?.topicTitle || "";
+  const menuSessionPath = menuTab?.sessionPath ?? "";
+  const menuSessionId = menuTab ? (menuTab.topicId || menuTab.id) : "";
   const tabMenuItems: ContextMenuItem[] = menuTabId && menuTabIndex >= 0
     ? [
         ...(splitViewEnabled
@@ -460,6 +481,47 @@ export const TabBar = memo(function TabBar({ tabs, activeTabId, onTabChange, onT
           label: t("projectTree.markAllRead"),
           onSelect: () => markTabsAllRead(tabs),
         },
+        // tl2408：标签页右键「复制 ▸」——四叶顺序/图标/文案键与项目栏会话
+        // 右键（ProjectTree copy-info）逐项相同，取值与标题栏「更多」菜单
+        // 同源（见上方 menuTopicTitle 等四个局部量）；远端标签页整体不显示
+        // （同项目栏 !node.remoteSession 口径），取值源缺失置灰不隐藏；
+        // 叶点击后菜单自动关闭（ContextMenu 契约），无需再调 closeTabMenu。
+        ...(!(menuTab?.remote) ? [{
+          type: "submenu" as const,
+          key: "copy-info",
+          icon: <Copy size={13} />,
+          label: t("topicBar.copyInfo"),
+          items: [
+            {
+              key: "copy-session-name",
+              icon: <MessageSquare size={13} />,
+              label: t("topicBar.copyName"),
+              disabled: !menuTopicTitle,
+              onSelect: () => copyToClipboard(menuTopicTitle),
+            },
+            {
+              key: "copy-session-path",
+              icon: <Folder size={13} />,
+              label: t("topicBar.copySessionPath"),
+              disabled: !menuSessionPath,
+              onSelect: () => copyToClipboard(menuSessionPath),
+            },
+            {
+              key: "copy-log-path",
+              icon: <FileText size={13} />,
+              label: t("topicBar.copyLogPath"),
+              disabled: !logDirectory,
+              onSelect: () => copyToClipboard(logDirectory ?? ""),
+            },
+            {
+              key: "copy-session-id",
+              icon: <FileJson size={13} />,
+              label: t("topicBar.copySessionId"),
+              disabled: !menuSessionId,
+              onSelect: () => copyToClipboard(menuSessionId),
+            },
+          ] satisfies ContextMenuItem[],
+        }] : []),
         {
           // tl1290: the last tab is closable — the backend replenishes a fresh
           // session tab after the close, so no length guard on this item.

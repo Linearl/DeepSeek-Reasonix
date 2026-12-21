@@ -6,7 +6,7 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22521,
-    "file-size": 175442,
+    "file-size": 175505,
     "function-size": 19789,
     "layering": 3,
     "marker": 0,
@@ -462,7 +462,7 @@
       "essay": 26
     },
     "desktop/frontend/src/App.tsx": {
-      "file-size": 7453
+      "file-size": 7454
     },
     "desktop/frontend/src/__tests__/capabilities-panel-actions.test.ts": {
       "test-file-size": 1
@@ -573,7 +573,7 @@
       "file-size": 786
     },
     "desktop/frontend/src/components/TabBar.tsx": {
-      "file-size": 65
+      "file-size": 127
     },
     "desktop/frontend/src/components/TasklistPanel.tsx": {
       "file-size": 967
