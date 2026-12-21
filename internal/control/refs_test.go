@@ -163,6 +163,33 @@ func TestParseRefTokens(t *testing.T) {
 	}
 }
 
+// TestParseRefTokensNoHitOnEncodedEntryLines（tl2409 批 A · A27 前段对偶）：
+// 组装侧对自动生成字段做 @ 可逆编码（半角 @ → 字面量反斜杠+u0040 六字符）
+// 后，条目行经 parseRefTokens 逐字符扫描不得产出任何文件引用 token——后端
+// 不会把标题/路径里的 @ 当读取请求去读盘。编码不变量：编码后不含半角 @。
+// 注意 Go 源码里 "\\u0040" 的字符串值才是字面量 \u0040 六字符（"\u0040"
+// 会被编译成 '@' 本身，正是编码要规避的形态）。
+func TestParseRefTokensNoHitOnEncodedEntryLines(t *testing.T) {
+	lines := []string{
+		"{1} [会话指针] 会话「标题含\\u0040fixture.txt」（contact_id: sc_1; topic_id: topic_1）",
+		`{2} 项目 D:\1.workspace\proj\u0040scope\pkg（D:\1.workspace\proj\u0040scope\pkg）`,
+		"{3} 项目 Global 的分组「1.\\u0040常用」",
+		"正文里手写的邮箱 someone\\u0040example.com 保持编码形态",
+	}
+	for _, line := range lines {
+		if strings.Contains(line, "@") {
+			t.Fatalf("encoded entry line must not contain a half-width @: %q", line)
+		}
+		if got := parseRefTokens(line); len(got) != 0 {
+			t.Errorf("parseRefTokens(%q) = %v, want no ref tokens", line, got)
+		}
+	}
+	// 对照：未编码的真 @ 仍按既有语法产出 token（后端解析器行为零改动）。
+	if got := parseRefTokens(`{9} 项目 D:\x（D:\x） 附带 @real.txt`); !reflect.DeepEqual(got, []string{"real.txt"}) {
+		t.Errorf("parseRefTokens on unencoded @ must keep existing grammar, got %v", got)
+	}
+}
+
 func TestClassifyRef(t *testing.T) {
 	known := map[string]bool{"docs": true}
 	files := map[string]bool{
