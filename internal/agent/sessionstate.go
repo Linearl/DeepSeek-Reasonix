@@ -66,10 +66,14 @@ type sessionRuntime struct {
 	// (task 549): a burst of history rewrites must not queue one summary per
 	// invalidation. CAS false→true arms exactly one rebuild goroutine.
 	rebuildPending atomic.Bool
-	// dietPending deduplicates the 任务1114 overflow diet kick: one projection
-	// fallback episode arms at most one automatic strip+fold rewrite, the same
-	// way rebuildPending arms at most one summary rebuild.
-	dietPending atomic.Bool
+	// dietCoord 收拢 任务1114 diet 的三个协调位（tl2367）：pending=去重（一个
+	// fallback episode 至多一次本地重写）；rewriteArmed=持有转录改写权（armed
+	// 观测面）；recoveredWindow=改写落地且回窗，下一 Prepare 消费落 recovered 回执。
+	dietCoord struct {
+		pending         atomic.Bool
+		rewriteArmed    atomic.Bool
+		recoveredWindow atomic.Bool
+	}
 	// staleRebuildArmed (tl1203) marks that the CURRENT stale-serving episode
 	// already consumed its one forced background rebuild. While an unusable
 	// projection body serves the wire, the view sits far below the fold
@@ -193,7 +197,10 @@ func (r *sessionRuntime) reset(s *Session) {
 	r.staleRebuildArmed.Store(false)
 	// 任务1114: a new conversation has no overflow diet in flight — the flag
 	// belongs to the replaced lineage's fallback episode, same as rebuildPending.
-	r.dietPending.Store(false)
+	r.dietCoord.pending.Store(false)
+	// tl2367: the diet coordination flags belong to the replaced lineage's episode.
+	r.dietCoord.rewriteArmed.Store(false)
+	r.dietCoord.recoveredWindow.Store(false)
 	// 任务719: a new conversation starts unbounded — the tail view belongs to
 	// the replaced lineage's degraded window.
 	r.tailView = tailViewState{}

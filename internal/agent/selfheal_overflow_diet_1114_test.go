@@ -74,7 +74,7 @@ func waitForDietSettled1114(t *testing.T, a *Agent) bool {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		if !a.sess.dietPending.Load() {
+		if !a.sess.dietCoord.pending.Load() {
 			return true
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -170,7 +170,7 @@ func Test1114OverflowDietSkippedBelowCeiling(t *testing.T) {
 	}
 
 	a.observeProjectionFallback(est)
-	if a.sess.dietPending.Load() {
+	if a.sess.dietCoord.pending.Load() {
 		t.Fatal("below-ceiling episode must not arm the overflow diet")
 	}
 	dieted := mustSnapshot(t, path)
@@ -197,7 +197,7 @@ func Test1114OverflowDietDeduplicatesWhileInFlight(t *testing.T) {
 	path := imageDominantSchemaOneSession(t, testenv.RobustTempDir(t), "dup.jsonl")
 	a := agentOnDisk1114(t, path)
 
-	a.sess.dietPending.Store(true)
+	a.sess.dietCoord.pending.Store(true)
 	a.kickOverflowDiet("test_dedup", a.hardInputCeiling()+1)
 	if records, _ := ListSessionRepairRecordsFor(path); len(records) != 0 {
 		t.Fatalf("in-flight flag must suppress the kick: %+v", records)

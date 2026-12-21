@@ -128,7 +128,7 @@ func TestTL1644DietDeferredByAnchorBelowCeiling(t *testing.T) {
 
 	est := a.hardInputCeiling() + 500_000 // fallback 全量占用：远超硬顶
 	a.kickOverflowDiet("no_projection", est)
-	if a.sess.dietPending.Load() {
+	if a.sess.dietCoord.pending.Load() {
 		t.Fatal("an anchor below the ceiling must defer the diet, not arm it")
 	}
 	if records, _ := ListSessionRepairRecordsFor(path); len(records) != 0 {
@@ -147,7 +147,7 @@ func TestTL1644DietDeferredByAnchorBelowCeiling(t *testing.T) {
 
 	// 宽限内的重复 kick（fallback 每 5 分钟节流重发）仍然 defer，零折叠。
 	a.kickOverflowDiet("no_projection", est)
-	if a.sess.dietPending.Load() {
+	if a.sess.dietCoord.pending.Load() {
 		t.Fatal("a kick inside the defer grace must stay deferred")
 	}
 	if records, _ := ListSessionRepairRecordsFor(path); len(records) != 0 {
@@ -190,7 +190,7 @@ func TestTL1644HealthyCompactionRoundNeverDietsOrDefers(t *testing.T) {
 		a.observeProjectionFallback(viewEst)
 		a.kickOverflowDiet("no_projection", viewEst)
 	}
-	if a.sess.dietPending.Load() {
+	if a.sess.dietCoord.pending.Load() {
 		t.Fatal("a healthy compaction round must never arm the overflow diet")
 	}
 	a.sess.compactionMu.Lock()
@@ -235,7 +235,7 @@ func TestTL1644DietDeferExpiresIntoFold(t *testing.T) {
 
 	setTrustedAnchor(a, 60_000)
 	a.kickOverflowDiet("no_projection", a.hardInputCeiling()+500_000)
-	if a.sess.dietPending.Load() {
+	if a.sess.dietCoord.pending.Load() {
 		t.Fatal("fixture setup: the first kick must defer")
 	}
 	// 把首次 defer 拨回宽限之前：模拟 rebuild 长期不落地。

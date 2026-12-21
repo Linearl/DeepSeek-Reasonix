@@ -238,7 +238,7 @@ func TestTL1983ForeignPairingFallbackWarnNotContentMismatch(t *testing.T) {
 	a.sess.compactionMu.Unlock()
 	// 预占重建/ diet 单飞闩：本测试钉 WARN 面，不放后台 goroutine 竞争断言。
 	a.sess.staleRebuildArmed.Store(true)
-	a.sess.dietPending.Store(true)
+	a.sess.dietCoord.pending.Store(true)
 
 	a.observeProjectionFallback(100)
 

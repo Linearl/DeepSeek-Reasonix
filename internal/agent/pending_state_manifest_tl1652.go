@@ -195,7 +195,10 @@ var pendingStateManifest = []pendingStateEntry{
 	{"internal\\agent\\services.go", "agentServices.memQueue", dispExplicitDrop, "turn-tail 提示队列；记忆本体已先落盘（AppendDoc/WriteDoc），提示语可再生"},
 	{"internal\\agent\\session_head.go", "sessionHeadState.pending", dispExplicitDrop, "schema-2 头追踪 pending entries；schema-2 状态由事件日志可重建（session_eventlog_replay）"},
 	{"internal\\agent\\sessionstate.go", "sessionRuntime.rebuildPending", dispExplicitDrop, "自愈重建 dedup 标志；重启由盘上投影状态自然重新武装"},
-	{"internal\\agent\\sessionstate.go", "sessionRuntime.dietPending", dispExplicitDrop, "overflow diet dedup 标志；同上自愈语义"},
+	// tl2367：dietPending 改名收拢进 dietCoord 匿名 struct（去重/改写权/回窗三
+	// 位一体）；扫描器对匿名实例按 anon.pending 合并登记，处置语义不变——全部
+	// 协调位 reset 清零，重启由盘上投影状态与 fallback 观测自然重新武装。
+	{"internal\\agent\\sessionstate.go", "anon.pending", dispExplicitDrop, "overflow diet 协调位（dietCoord.pending 去重标志）的匿名实例合并登记；同上自愈语义"},
 	{"internal\\agent\\context_manager.go", "compactionProgress.overflowDietDeferredAt", dispExplicitDrop, "tl1644：压缩进度内的 defer 时间戳，进度态重启重建；757 行重置"},
 	{"internal\\agent\\subagent_progress.go", "progressSlot.dirty", dispExplicitDrop, "未发送进度预览（UI 瞬态）"},
 	{"internal\\agent\\subagent_progress.go", "progressStatusSlot.dirty", dispExplicitDrop, "未发送 phase 预览（UI 瞬态）"},

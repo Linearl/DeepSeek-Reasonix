@@ -15,6 +15,10 @@ type summaryProjectionCommit struct {
 	activeTurn                                       int64
 	trigger, summary, inputHash, outputHash          string
 	sourceTokens, projectionTokens                   int
+	// tl2367: canonical 是计划时基准（摘要描述这个前缀），终验拿它对活记录计价、
+	// 全程不刷新（跟随当前记录=两份刷新快照互证）。evolvedCanonical 非 nil=rebase
+	// 已证明纯尾部追加（+system 刷新），CAS 放行；nil 保持旧判据（tl2126 B）。
+	evolvedCanonical []provider.Message
 	// covered is the canonical length the frozen projection body represents;
 	// messages past it splice live from the transcript.
 	covered int
@@ -77,17 +81,33 @@ func (a *Agent) commitSummaryProjection(commit summaryProjectionCommit) (Compact
 	state := a.summaryProjectionState(commit)
 	a.sess.compactionMu.Lock()
 	current, _ := a.sess.conversation.snapshotMessagesVersion()
-	if len(current) != len(commit.canonical) ||
+	// tl2367 CAS 判据（计划基准对活记录终验，非两份刷新快照互证）：①投影身份=计划
+	// 时值（前进即作废，同版本单计划）；②活记录不短于计划基准、前缀 [0,planLen) 逐
+	// 字节一致（system 刷新豁免）；③evolved 非 nil 放行纯追加，nil 保持旧判据。
+	if len(current) < len(commit.canonical) ||
 		a.sess.compactionState.Projection.ProjectionVersion != commit.projectionVersion ||
 		a.sess.compactionState.Generation != commit.generation {
 		a.sess.compactionMu.Unlock()
 		return CompactionState{}, errCompressStaleContext
 	}
-	sealedHash := coveredPrefixHash(commit.canonical, len(commit.canonical))
-	if coveredPrefixHash(current, len(current)) != sealedHash &&
-		!prefixMatchesIgnoringLeadingSystems(commit.canonical, current, len(current), sealedHash) {
-		a.sess.compactionMu.Unlock()
-		return CompactionState{}, errCompressStaleContext
+	baseLen := len(commit.canonical)
+	sealedHash := coveredPrefixHash(commit.canonical, baseLen)
+	if commit.evolvedCanonical != nil {
+		if coveredPrefixHash(current, baseLen) != sealedHash &&
+			!prefixMatchesIgnoringLeadingSystems(commit.canonical, current, baseLen, sealedHash) {
+			a.sess.compactionMu.Unlock()
+			return CompactionState{}, errCompressStaleContext
+		}
+	} else {
+		if len(current) != baseLen {
+			a.sess.compactionMu.Unlock()
+			return CompactionState{}, errCompressStaleContext
+		}
+		if coveredPrefixHash(current, baseLen) != sealedHash &&
+			!prefixMatchesIgnoringLeadingSystems(commit.canonical, current, baseLen, sealedHash) {
+			a.sess.compactionMu.Unlock()
+			return CompactionState{}, errCompressStaleContext
+		}
 	}
 	prev := a.sess.compactionState
 	// tl2007: carry the fold-range log across the state replacement. The
