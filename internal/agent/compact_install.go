@@ -22,14 +22,9 @@ type foldProjectionInstall struct {
 	// projectionCoverageForFold against the refreshed view snapshot.
 	foldStart                               int
 	onProjection                            bool
-	// tl2367: transcriptVersion is the PLAN-time canonical version and never
-	// refreshes — it is the CAS's plan identity, along with
-	// startProjectionVersion/startGeneration and the plan canonical above.
-	// currentCanonical/currentTranscriptVersion carry the snapshot the rebase
-	// re-derived against (nil/0 = no rebase ran; the plan snapshot IS the
-	// commit-time snapshot). The old behavior refreshed the plan identity
-	// itself, letting two refreshed snapshots mutually certify a digest whose
-	// input had been rewritten underneath it.
+	// tl2367: transcriptVersion 与投影版本/代次、计划 canonical 构成 CAS 计划身份，
+	// 全程不刷新（旧行为刷新身份=两份刷新快照互证）。currentCanonical/Version 承载
+	// rebase 重导所对快照（nil/0=未 rebase）。
 	transcriptVersion                       uint64
 	currentCanonical                        []provider.Message
 	currentTranscriptVersion                uint64
@@ -40,13 +35,26 @@ type foldProjectionInstall struct {
 	tele                                    CompactionTelemetry
 }
 
-// commitCanonical is the canonical the projection BODY is constructed from:
-// the rebase's refreshed snapshot when one ran, the plan snapshot otherwise.
+// commitCanonical is the projection BODY's canonical: the rebase's refreshed
+// snapshot when one ran, the plan snapshot otherwise.
 func (in foldProjectionInstall) commitCanonical() []provider.Message {
 	if in.currentCanonical != nil {
 		return in.currentCanonical
 	}
 	return in.canonical
+}
+
+// reportVoidedFoldInstall routes a tl2367-voided install through the same
+// reported-failure path as a CAS rejection (telemetry + failed event + sidecar
+// metrics) — the diagnosis §4.4.1 shape (no surviving result after the void)
+// keeps its visible trail.
+func (a *Agent) reportVoidedFoldInstall(in foldProjectionInstall, cause error) (CompactionOutcome, error) {
+	tele := in.tele
+	tele.Error = cause.Error()
+	a.emitCompactionTelemetry(tele)
+	a.emitCompactionFailed(in.trigger, cause)
+	a.recordCompactMetrics(foldFailedMetricsRecord(in.trigger, cause.Error()))
+	return CompactionNoop, cause
 }
 
 func (a *Agent) installFoldProjection(in foldProjectionInstall) (CompactionOutcome, error) {
@@ -66,12 +74,8 @@ func (a *Agent) installFoldProjection(in foldProjectionInstall) (CompactionOutco
 	return a.commitAndAnnounceFoldInstall(in)
 }
 
-// transcriptEvolvedLegally is the tl2367 single-source verdict for "the plan's
-// canonical can still stand under this digest": current may only be the plan
-// transcript PLUS a pure tail append, with the leading system slots allowed to
-// refresh (the shared tl2126 lane core). A rewrite, prepend, fork, rewind or
-// truncation — any byte change inside the plan prefix outside those slots —
-// voids the digest.
+// transcriptEvolvedLegally 是 tl2367 单源判据：current 只允许=计划转录+纯尾部
+// 追加（system 槽位可刷新，tl2126 共享核心）；前缀内改写/前插/分叉/回退一律作废。
 func transcriptEvolvedLegally(plan, current []provider.Message) bool {
 	if len(current) < len(plan) {
 		return false
@@ -86,18 +90,10 @@ func transcriptEvolvedLegally(plan, current []provider.Message) bool {
 // rebaseFoldInstallForCommit re-derives the snapshot-dependent install inputs
 // against the CURRENT canonical (tl2017 B: between the mid-stream park and the
 // turn-gap flush the turn kept appending — the plan-time view coordinates need
-// re-deriving). tl2367 判据红线：重导的前提是「演化合法」——
-//
-//  1. 当前记录相对计划基准只允许纯尾部追加 + leading system 刷新
-//     （transcriptEvolvedLegally）。已折叠前缀被改写/前插/分叉/回退的快照
-//     一律作废：摘要描述的是计划时的前缀，前缀变了摘要就不再对应输入。
-//  2. 计划之后任何其他维护计划安装过投影（投影版本或代次前进）同样作废
-//     ——同一会话同一版本只允许一个提交投影的计划。
-//
-// 判据通过时只刷新视图快照与覆盖边界；计划身份（canonical 基准、
-// transcriptVersion、投影版本、代次）从计划冻结到提交，CAS 拿计划基准对
-// 当前记录终验——两份刷新后的快照互证不再可能。任何作废都走
-// errCompressStaleContext 的已上报失败路径（烧掉的摘要请求留下 failed 痕迹）。
+// re-deriving). tl2367 判据红线：重导前提=①演化合法（纯尾部追加+system 刷新，
+// 改写/前插/分叉/回退一律作废）②计划后无其他投影安装（同版本单计划）。通过时只
+// 刷新视图快照与覆盖边界，计划身份冻结到提交、由 CAS 对活记录终验；作废走
+// errCompressStaleContext 已上报失败路径（烧的请求留痕）。
 func (a *Agent) rebaseFoldInstallForCommit(in foldProjectionInstall) (foldProjectionInstall, error) {
 	canonical, transcriptVersion := a.sess.conversation.snapshotMessagesVersion()
 	if transcriptVersion == in.transcriptVersion && len(canonical) == len(in.canonical) {
@@ -159,16 +155,7 @@ func (a *Agent) rebaseFoldInstallForCommit(in foldProjectionInstall) (foldProjec
 func (a *Agent) commitAndAnnounceFoldInstall(in foldProjectionInstall) (CompactionOutcome, error) {
 	in, rebaseErr := a.rebaseFoldInstallForCommit(in)
 	if rebaseErr != nil {
-		// tl2367: a voided install carries the burned summary request into the
-		// same reported-failure path as a CAS rejection (telemetry + failed
-		// event + sidecar metrics) — the diagnosis §4.4.1 shape (no surviving
-		// result after the void) keeps its visible trail.
-		tele := in.tele
-		tele.Error = rebaseErr.Error()
-		a.emitCompactionTelemetry(tele)
-		a.emitCompactionFailed(in.trigger, rebaseErr)
-		a.recordCompactMetrics(foldFailedMetricsRecord(in.trigger, rebaseErr.Error()))
-		return CompactionNoop, rebaseErr
+		return a.reportVoidedFoldInstall(in, rebaseErr)
 	}
 	tele := in.tele
 	// tl2152: ONE construction, two destinations — the canonical-authority copy

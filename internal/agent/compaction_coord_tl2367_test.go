@@ -1,19 +1,8 @@
 package agent
 
-// tl2367 — 投影预防②：协调本地精简（Diet）与模型压缩，禁止旧摘要覆盖新会话内容。
-//
-// 依据《投影失效与分段压缩-根因诊断-20261219》§4.3/§4.4：
-//
-//   竞态①（费用浪费）：已保存的超窗会话同时触发本地精简与模型压缩。本地
-//   已回窗后模型仍发出 3 段+1 合并，旧覆盖边界 1,314 超出精简后的 855 条，
-//   提交失败全部作废——白烧。
-//   竞态②（正确性损害）：合并期间改写已折叠正文后，重取快照（rebase）把
-//   计划时的 canonical 基准/投影版本/代次全部刷新成当前值，最终 CAS 拿
-//   「rebase 时刻的快照」与「提交时刻的快照」互证——两份都是刷新后的——
-//   旧摘要通过提交，覆盖在已被改写的正文上。
-//
-// 本文件先落竞态夹具与红证（旧实现在反例上失败），修复（提交 2）后转绿。
-// 时序敏感路径每种连续三次（20261216 用户拍板的偶发类验收口径）。
+// tl2367 竞态夹具与红证（诊断 §4.3/§4.4）：竞态①=diet 与压缩并发致摘要作废
+// （费用浪费）；竞态②=rebase 刷新计划身份让两份刷新快照互证、旧摘要错误安装
+// （正确性损害）。红证旧实现失败、修复后转绿；时序敏感路径 ×3（偶发验收口径）。
 
 import (
 	"context"
@@ -183,7 +172,7 @@ func TestTL2367DietDeferredWhileCompactionInFlight(t *testing.T) {
 			// 诊断入口：observeProjectionFallback 在超窗无投影形态下 kick
 			// diet，与 PrepareContext 的压缩事务并发。
 			a.observeProjectionFallback(a.hardInputCeiling() + 1)
-			if !a.sess.dietPending.Load() {
+			if !a.sess.dietCoord.pending.Load() {
 				t.Fatal("fixture: the overflow kick must arm the diet")
 			}
 
@@ -308,10 +297,8 @@ func TestTL2367FoldedRegionRewriteMustNotInstallStaleDigest(t *testing.T) {
 			injected := false
 			p.mu.Lock()
 			p.onRequest = func(n int, _ provider.Request) {
-				// 摘要请求（n==0）返回后、提交前：改写已折叠区第 3 条
-				// （折叠必覆盖它——RecentKeep=2 只保尾部）。同长度替换，
-				// transcriptVersion 在 Add 版本号之外手动 bump 模拟漏网
-				// 写入者的重写形态。
+				// 摘要请求返回后、提交前：同长度改写已折叠区第 3 条（折叠必覆盖
+				// 它——RecentKeep=2 只保尾部），手动 bump version 模拟漏网写入者。
 				if n == 0 && !injected {
 					injected = true
 					s := a.sess.conversation
@@ -334,10 +321,9 @@ func TestTL2367FoldedRegionRewriteMustNotInstallStaleDigest(t *testing.T) {
 			if gotVersion != planVersion {
 				t.Fatalf("run %d: a stale digest was installed over a rewritten folded region (projection %d -> %d)", run, planVersion, gotVersion)
 			}
-			// 下一次请求可见新事实：旧摘要安装数为 0（投影版本未动）⇒ 下一
-			// 请求从主记录/降级视图服务——改写事实必须原样留在主记录里（未被
-			// 摘要吞掉）。midsize 夹具在硬顶之上时视图走 tl719 限尾降级，改写
-			// 槽位可能不在尾窗内——所以直接钉主记录与投影缺失两个事实。
+			// 下一次请求可见新事实：旧摘要安装数为 0（投影版本未动）⇒ 下一请求
+			// 从主记录/降级视图服务——改写事实必须原样留在主记录里（midsize 夹具
+			// 硬顶之上时视图走 tl719 限尾降级，改写槽位可能不在尾窗内）。
 			canonicalText := strings.Join(func() []string {
 				out := []string{}
 				for _, m := range a.sess.conversation.Snapshot() {

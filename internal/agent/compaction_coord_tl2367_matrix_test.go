@@ -1,9 +1,8 @@
 package agent
 
-// tl2367 验收矩阵补全：六种竞态的剩余四种（切会话、后台×手动同时触发、
-// 最终比较前改写、告警冷却解耦）、CAS 对账面单元级（含「故意恢复刷新后
-// 互证必须失败」反例钉）、回执分型（cancelled/recovered/conflict）、锚读数
-// 不误用、并行不同会话、不需精简的正常手动压缩。时序敏感路径每种 ×3。
+// tl2367 验收矩阵补全：六种竞态剩余四种（切会话、后台×手动、最终比较前改写、
+// 冷却解耦）、CAS 对账面单元级（「刷新后互证必须失败」反例钉）、回执分型验收、
+// 锚读数不误用、并行会话、正常手动压缩。时序敏感路径 ×3。
 
 import (
 	"context"
@@ -117,7 +116,7 @@ func TestTL2367DietAbandonedAfterLineageRebind(t *testing.T) {
 			// 人为占用改写权（模拟压缩在跑），kick 排队，随后换绑血统。
 			a.sess.compactionRunMu.Lock()
 			a.observeProjectionFallback(a.hardInputCeiling() + 1)
-			if !a.sess.dietPending.Load() {
+			if !a.sess.dietCoord.pending.Load() {
 				a.sess.compactionRunMu.Unlock()
 				t.Fatal("fixture: the kick must arm the diet while the rewrite right is held")
 			}
@@ -207,7 +206,7 @@ func TestTL2367KickFiresWhileWarnCooldownActive(t *testing.T) {
 	// 在飞去重。释放改写权后 diet 照常落地。
 	a.sess.compactionRunMu.Lock()
 	a.observeProjectionFallback(a.hardInputCeiling() + 1)
-	if !a.sess.dietPending.Load() {
+	if !a.sess.dietCoord.pending.Load() {
 		a.sess.compactionRunMu.Unlock()
 		t.Fatal("fixture: the kick must arm the diet while the rewrite right is held")
 	}
@@ -288,7 +287,7 @@ func TestTL2367DietRejudgesOnCurrentReading(t *testing.T) {
 
 	a.sess.compactionRunMu.Lock()
 	a.observeProjectionFallback(a.hardInputCeiling() + 1)
-	if !a.sess.dietPending.Load() {
+	if !a.sess.dietCoord.pending.Load() {
 		a.sess.compactionRunMu.Unlock()
 		t.Fatal("fixture: the kick must arm the diet")
 	}

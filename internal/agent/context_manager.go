@@ -418,12 +418,8 @@ func (m ContextManager) prepareOnce(ctx context.Context, policy ContextPreparePo
 		// (ranges_turn_gap_tl2045.go rangesFoldAtTurnGap),折叠不再阻塞请求。
 		// 低于触发线的 Prepare 如今就是「用当前视图发请求」(消息先到不等
 		// 折叠的常态半边);触发线之上的回收责任仍归全量路径(非 goals)。
-		//
-		// tl2367: a diet queued on the rewrite right in front of this
-		// transaction just rewrote the canonical — the re-read estimate above
-		// sits back under the trigger with zero summary requests. Latch that
-		// as an explicit `recovered` receipt (已回窗无需压缩), distinguishable
-		// from an ordinary below-trigger pass.
+		// tl2367: 排队在改写权后面的 diet 刚改写过主记录时重读 est 已回窗——落
+		// 显式 recovered 回执（已回窗无需压缩），见 recordRecoveredAfterDietReceipt。
 		a.recordRecoveredAfterDietReceipt(policy.Trigger, est)
 		return prepared, nil
 	}
@@ -439,54 +435,18 @@ func (m ContextManager) prepareOnce(ctx context.Context, policy ContextPreparePo
 	// A manual compact over the hard ceiling is a rescue, not a convenience:
 	// prune first so the never-folded recent tail can shrink too.
 	if shouldPruneBeforeFold(policy.Trigger, est >= hard) {
-		applied, err := a.pruneToolResultsToProjectionLocked(policy.Trigger)
-		if err != nil {
-			return PreparedContext{}, err
+		var done bool
+		var pruneErr error
+		prepared, est, done, pruneErr = m.pruneForRescue(policy, prepared, est, fold, hard, &inputHash)
+		if pruneErr != nil {
+			return PreparedContext{}, pruneErr
 		}
-		if applied {
-			prepared = m.currentPrepared()
-			// 任务822: re-read the physical occupancy, not the refreshed view —
-			// the rescue-level decisions below (maxSummaries, ladder-end
-			// truncation) must keep seeing the pre-prune overshoot the view
-			// alone can no longer express.
-			est = a.maintenanceOccupancyEstimate()
-			inputHash = a.contextMaintenanceInputHash(prepared.Messages)
-			if (policy.Trigger == CompactionTriggerPressure && est < fold) ||
-				(policy.Trigger == CompactionTriggerOverflow && est < hard) {
-				return prepared, nil
-			}
+		if done {
+			return prepared, nil
 		}
 	}
 
 	return m.foldContext(ctx, prepared, policy, inputHash, est, fold, hard, forceFold)
-}
-
-func shouldPruneBeforeFold(trigger string, overHardCeiling bool) bool {
-	switch {
-	case trigger == CompactionTriggerPressure || trigger == CompactionTriggerOverflow:
-		return true
-	case IsManualClassTrigger(trigger):
-		return overHardCeiling
-	default:
-		return false
-	}
-}
-
-// manualRecoverySummaries bounds the rescue loop for a manual compact that
-// starts at or above the hard input ceiling. Each batch folds the largest
-// admissible prefix, so a handful of batches recovers even a view several
-// times the window while capping summarizer spend on pathological input.
-const manualRecoverySummaries = 4
-
-func maxSummariesFor(policy ContextPreparePolicy, overCeiling bool) int {
-	switch {
-	case IsManualClassTrigger(policy.Trigger) && overCeiling:
-		return manualRecoverySummaries
-	case policy.Trigger == CompactionTriggerPressure:
-		return 2
-	default:
-		return 1
-	}
 }
 
 func (m ContextManager) foldContext(ctx context.Context, prepared PreparedContext, policy ContextPreparePolicy, inputHash string, est, fold, hard int, forceFold bool) (PreparedContext, error) {
@@ -504,9 +464,7 @@ func (m ContextManager) foldContext(ctx context.Context, prepared PreparedContex
 			ladder.request(forceFold, mustFree, policy.AllowChunkedFallback))
 		if err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				// tl2367: a cancellation is its own receipt class (取消), not a
-				// failure — the next check may retry immediately without the
-				// failure backoff, and tl2369 reads the distinction.
+				// tl2367: 取消单独成类（取消），不武装失败 backoff，tl2369 可区分。
 				a.recordContextMaintenanceOutcome(inputHash, policy.Trigger, "summary", "cancelled",
 					"compaction cancelled: "+err.Error(), foldInstalled)
 				return PreparedContext{}, err
@@ -579,11 +537,8 @@ func (m ContextManager) summaryFailed(policy ContextPreparePolicy, inputHash str
 	if errors.Is(err, errCompressStaleContext) && !IsManualClassTrigger(policy.Trigger) {
 		reason := "context changed during summary; automatic retry blocked for this generation"
 		slog.Warn("agent: context summary blocked", "reason", reason, "trigger", policy.Trigger, "fold_installed", foldInstalled)
-		// tl2367: an input conflict (stale CAS / mid-pass canonical rewrite) is
-		// its own receipt class (输入冲突) — distinct from a plain failure so
-		// tl2369 can decide segment-carry reuse against it. The conflict does
-		// NOT arm the failure backoff: the plan is stale exactly because the
-		// input moved, and the next check must re-plan on the new input.
+		// tl2367: 输入冲突单独成类——不武装失败 backoff（输入已变，下一次检查
+		// 按新输入重规划）；tl2369 据此判分段 carry 复用。
 		a.recordContextMaintenanceOutcome(inputHash, policy.Trigger, "summary", "conflict", reason, foldInstalled)
 		return m.rescueOrFail(policy, hard, est, errors.New(reason))
 	}
@@ -843,10 +798,8 @@ func (a *Agent) observeProjectionFallback(est int) {
 		}
 		msgs, curVersion := a.sess.conversation.snapshotMessagesVersion()
 		a.warnProjectionFallback("no_projection", st, est, window, projectionDriftEvidence(st, msgs, curVersion), "")
-		// tl2367: the diet kick is decoupled from the warn cooldown — the warn
-		// throttles the LOG LINE, never the rewrite decision. A kick while the
-		// warn is cooling down still lands on the diet's own gates (ceiling,
-		// anchor grace, dedup, rewrite-right queue).
+		// tl2367: kick 与告警冷却解耦——warn 节流只管日志行，改写判定走 diet
+		// 自身门槛（顶/锚宽限/去重/改写权队列）。以下两处同。
 		a.kickOverflowDiet("no_projection", est)
 		return
 	}
@@ -935,9 +888,6 @@ func (a *Agent) warnProjectionFallback(reason string, st CompactionState, est, w
 		"projection_transcript_version", diff.ProjectionTranscript,
 		"transcript_version", diff.TranscriptVersion,
 		"suppressed", suppressed)
-	// 任务1114: a real fallback episode with the canonical at or above the hard
-	// ceiling is the 新9 shape. tl2367: the kick moved OUT of this function —
-	// it now rides observeProjectionFallback directly so the warn cooldown
-	// (this function's throttle) can never decide whether a rewrite arms; the
-	// log line and the rewrite decision are independent surfaces now.
+	// 任务1114 的 kick 已迁出本函数（tl2367）：observeProjectionFallback 直接
+	// 调用，本函数的冷却节流永远不再决定是否并发改写。
 }

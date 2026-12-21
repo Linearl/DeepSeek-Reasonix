@@ -213,12 +213,14 @@ func (a *Agent) recordContextMaintenanceOutcome(inputHash, trigger, action, stat
 // this Prepare found the window already back under the trigger because the
 // overflow diet rewrote the canonical ahead of it (the transaction queued on
 // the transcript-rewrite right). The latch fires once per diet: ordinary
-// below-trigger passes consume nothing and pay one atomic CAS.
+// below-trigger passes consume nothing and pay one atomic CAS. Generation
+// advances like every receipt, so a plan planned against the PRE-diet
+// canonical cannot CAS-install over this recovery.
 func (a *Agent) recordRecoveredAfterDietReceipt(trigger string, est int) {
 	if a == nil || a.sess.conversation == nil {
 		return
 	}
-	if !a.sess.dietRecoveredWindow.CompareAndSwap(true, false) {
+	if !a.sess.dietCoord.recoveredWindow.CompareAndSwap(true, false) {
 		return
 	}
 	visible := a.modelVisibleMessages()
@@ -236,9 +238,8 @@ func (a *Agent) recordRecoveredAfterDietReceipt(trigger string, est int) {
 	state.SchemaVersion = compactionStateSchemaCurrent
 	state.TranscriptVersion = a.sess.conversation.TranscriptVersion()
 	state.PromptCacheKey = a.currentPromptCacheKeyLocked()
-	// Generation advances like every other receipt so a plan planned against
-	// the PRE-diet canonical cannot CAS-install over this recovery (tl2367:
-	// 同一会话同一版本只允许一个改写输入或提交投影的计划).
+	// Generation 照常推进：对 pre-diet canonical 规划的计划不能越过本次恢复
+	// 去 CAS 安装（tl2367 同版本单计划判据）。
 	state.Generation++
 	state.BlockedInputHash = ""
 	state.BlockedReason = ""
