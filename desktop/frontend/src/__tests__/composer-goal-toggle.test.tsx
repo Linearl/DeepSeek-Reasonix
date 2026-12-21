@@ -956,7 +956,9 @@ console.log("\ncomposer goal toggle");
 {
   const externalToken = "__reasonix_external_folder/mock/Folder-With-Spaces/src/outside.txt";
   const externalDisplayPath = "/Users/example/Folder With Spaces/src/outside.txt";
-  const picked = composerPickFileEntry("ask @outside", "outside", "", {
+  // tl2409（R6c）：composerPickFileEntry 改按 token 起止切片（传范围对象），
+  // token 之后的文本（含不可见尾换行）逐字保留。
+  const picked = composerPickFileEntry("ask @outside", { start: 4, end: 12, raw: "outside" }, "", {
     name: "src/outside.txt",
     path: externalToken,
     isDir: false,
@@ -964,17 +966,18 @@ console.log("\ncomposer goal toggle");
     displayPath: externalDisplayPath,
   });
   eq(picked.text, "ask ", "external search selection removes the token fragment from the draft");
+  eq(picked.caret, 4, "external search selection caret returns to the token start");
   eq(picked.workspaceRef?.path, externalToken, "external search selection submits the session ref token");
   eq(picked.workspaceRef?.displayPath, externalDisplayPath, "external search selection keeps the real display path");
 
-  const localFile = composerPickFileEntry("ask @src/mai", "src/mai", "src/", { name: "main.go", isDir: false });
+  const localFile = composerPickFileEntry("ask @src/mai", { start: 4, end: 12, raw: "src/mai" }, "src/", { name: "main.go", isDir: false });
   eq(localFile.text, "ask @src/main.go ", "local file selection still completes inline text");
 
-  const localDir = composerPickFileEntry("ask @sr", "sr", "", { name: "src", isDir: true });
+  const localDir = composerPickFileEntry("ask @sr", { start: 4, end: 7, raw: "sr" }, "", { name: "src", isDir: true });
   eq(localDir.text, "ask @src/", "local dir selection still keeps the menu-open slash");
 
-  const trailingNewline = composerPickFileEntry("ask @src/mai\n", "src/mai", "src/", { name: "main.go", isDir: false });
-  eq(trailingNewline.text, "ask @src/main.go ", "file selection ignores an invisible trailing newline");
+  const trailingNewline = composerPickFileEntry("ask @src/mai\n", { start: 4, end: 12, raw: "src/mai" }, "src/", { name: "main.go", isDir: false });
+  eq(trailingNewline.text, "ask @src/main.go \n", "file selection replaces only the token and keeps the trailing newline");
 }
 
 {
@@ -2214,7 +2217,8 @@ console.log("\ncomposer goal toggle");
     typedSessionButton.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
     await flushTimers();
   });
-  eq(textarea.value, "", "selecting a typed recent-session reference removes the # token");
+  // tl2409（R6c）：#token 消费只删 token 本体，其后的不可见换行逐字保留。
+  eq(textarea.value, "\n", "selecting a typed recent-session reference removes the # token only");
   ok(document.querySelector(".composer-context__item--session")?.textContent?.includes("Recent session") === true, "selecting a typed recent-session reference adds its context card");
   const removeTypedSession = document.querySelector<HTMLButtonElement>(".composer-context__item--session button");
   await act(async () => {

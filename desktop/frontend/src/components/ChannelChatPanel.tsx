@@ -535,6 +535,8 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
       attachments: saved.map((c) => ({ path: c.path!, ...(c.displayName ? { displayName: c.displayName } : {}) })),
       attachmentDedupKeys: Object.fromEntries(saved.map((c) => [c.path!, { hash: "", source: `channel-hub:${c.path}` }])),
       workspaceRefs: [],
+      // tl2409（R10）：群聊面板无引用条目，显式空数组（必填字段面）。
+      referenceEntries: [],
     });
   }, [draft, chips]);
 

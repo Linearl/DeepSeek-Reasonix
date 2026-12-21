@@ -13,6 +13,7 @@ import {
 import { animateElementExit, DUR_FAST } from "../lib/motion";
 import {
   FileReferenceMenu,
+  activeFileReferenceToken,
   insertTextAtSelection,
   pickInlineFileReference,
   useFileReferenceMenu,
@@ -633,7 +634,11 @@ export function ApprovalModal({
   }, [insertRequest, insertRevisionText]);
 
   const pickRevisionFile = (entry: DirEntry) => {
-    const next = pickInlineFileReference(revisionText, fileMenu.atRaw, fileMenu.atDir, entry);
+    // tl2409（R6c）：按 token 起止切片替换。hook 的 tokenRange 可能滞后一帧
+    //（onChange 后同步 pick），此时按文末 token 现算兜底——与旧实现的
+    //「剥不可见尾换行」语义一致。
+    const token = fileMenu.tokenRange ?? activeFileReferenceToken(revisionText);
+    const next = pickInlineFileReference(revisionText, token, fileMenu.atDir, entry);
     setRevisionText(next);
     focusRevisionInput(next.length);
   };
