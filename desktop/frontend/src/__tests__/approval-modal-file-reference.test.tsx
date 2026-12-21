@@ -157,10 +157,12 @@ console.log("\napproval modal file references");
 {
   const token = activeFileReferenceToken("please inspect @README\n");
   eq(token?.raw, "README", "plan revision file trigger ignores an invisible trailing newline");
+  // tl2409（R6c）：按 token 起止切片替换——token 后的不可见换行属于「token
+  // 之后的文本」，逐字保留（不再被吞）。
   eq(
-    pickInlineFileReference("please inspect @README\n", token?.raw ?? null, token?.dir ?? "", { name: "README.md", isDir: false }),
-    "please inspect @README.md ",
-    "plan revision file selection removes an invisible trailing newline",
+    pickInlineFileReference("please inspect @README\n", token ?? null, token?.dir ?? "", { name: "README.md", isDir: false }),
+    "please inspect @README.md \n",
+    "plan revision file selection replaces only the token and keeps the trailing newline",
   );
 }
 

@@ -20,6 +20,7 @@ import { labFlagEnabled, onLabFlagsChange, tabPermissionIndicatorMode } from "..
 // tl1797：tab 悬停卡片——纯模型与完整标题迁库（tabDisplayTitle/tabFullTitle
 // 原 TabBar 模块内函数，转 lib 供卡片模型与标签条共用同一事实源）。
 import { tabDisplayTitle, tabFullTitle, tabHoverCardModel, type TabHoverExtra, type TabHoverCardSections } from "../lib/tabHoverCard";
+import { writeObjectRefDrag } from "../lib/objectRefDrag";
 import { useTick } from "../lib/workStatus";
 // tl2408：标签页右键「复制 ▸」——剪贴板出口与项目栏会话右键同一出口（writeClipboardText）。
 import { writeClipboardText } from "../lib/clipboard";
@@ -347,8 +348,26 @@ export const TabBar = memo(function TabBar({ tabs, activeTabId, onTabChange, onT
     cancelTabHoverCard();
     setDraggingTabId(tabId);
     setDropTarget(null);
-    event.dataTransfer.effectAllowed = "move";
+    // tl2409（R1）：允许 copy——输入框接收对象引用落点用 dropEffect=copy；
+    // 既有树内重排/分屏跨组的 move 消费不受影响（copyMove 允许 move）。
+    event.dataTransfer.effectAllowed = "copyMove";
     event.dataTransfer.setData("text/plain", tabId);
+    // tl2409（R1）：追加统一对象引用载荷——只追加新类型，不改 text/plain
+    // 原值格式。仅当标签带可靠主题身份（topicId 非空）才生成会话引用；
+    // 不能把任意标签 ID 当会话 ID（desktop/tabs.go 同口径），file 型标签
+    // 与无主题身份的标签不生成。
+    const draggedTab = tabs.find((candidate) => candidate.id === tabId);
+    const topicId = (draggedTab?.topicId ?? "").trim();
+    if (draggedTab && topicId && draggedTab.tabType !== "file" && draggedTab.scope !== "file") {
+      writeObjectRefDrag(event.dataTransfer, {
+        kind: "session",
+        id: topicId,
+        topicId,
+        title: (draggedTab.topicTitle || draggedTab.label || "").replace(/^●\s*/, "") || tabId,
+        ...(draggedTab.workspaceName ? { projectName: draggedTab.workspaceName } : {}),
+        ...(draggedTab.workspaceRoot ? { projectRoot: draggedTab.workspaceRoot } : {}),
+      });
+    }
   };
 
   const handleDragOver = (event: DragEvent<HTMLButtonElement>, tabId: string) => {

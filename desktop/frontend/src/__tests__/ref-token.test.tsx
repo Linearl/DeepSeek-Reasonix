@@ -36,23 +36,32 @@ eq(activeRefTokenRe.exec("see @docs/x plain")?.[1], undefined, "unescaped space 
 
 console.log("\nfile reference menu");
 
+// tl2409（R6c）：token 附带起止位置（识别与替换共用同一段范围）。
 eq(
   activeFileReferenceToken("look at @docs/my\\ dir/fra"),
-  { raw: "docs/my\\ dir/fra", dir: "docs/my\\ dir/", frag: "fra" },
-  "token splits dir/frag with escapes intact",
+  { raw: "docs/my\\ dir/fra", start: 8, end: 25, dir: "docs/my\\ dir/", frag: "fra" },
+  "token splits dir/frag with escapes intact and carries its range",
 );
 eq(activeFileReferenceToken("@my\\ f")?.frag, "my f", "frag is unescaped for entry matching");
 
 const spacedFile: DirEntry = { name: "my file.md", isDir: false };
+// tl2409（R6c）：pickInlineFileReference 改按 token 起止切片——传范围对象，
+// 只动 [start,end)，前后文本逐字保留。
 eq(
-  pickInlineFileReference("see @docs/", "docs/", "docs/", spacedFile),
+  pickInlineFileReference("see @docs/", { start: 4, end: 10, raw: "docs/" }, "docs/", spacedFile),
   "see @docs/my\\ file.md ",
   "inline pick escapes whitespace in the inserted ref",
 );
 eq(
-  pickInlineFileReference("see @docs/my\\ dir/", "docs/my\\ dir/", "docs/my\\ dir/", spacedFile),
+  pickInlineFileReference("see @docs/my\\ dir/", { start: 4, end: 18, raw: "docs/my\\ dir/" }, "docs/my\\ dir/", spacedFile),
   "see @docs/my\\ dir/my\\ file.md ",
   "inline pick through an escaped dir stays escaped once",
+);
+// tl2409（B10 对偶）：句中 token 替换不得吃掉前后字符。
+eq(
+  pickInlineFileReference("a @docs/ b", { start: 2, end: 8, raw: "docs/" }, "docs/", spacedFile),
+  "a @docs/my\\ file.md  b",
+  "mid-text pick keeps both neighbours byte-for-byte",
 );
 
 console.log("\ntl2214 R2 windows backslash separators");
@@ -78,17 +87,20 @@ eq(activeFileReferenceToken("@docs/my\\ dir/fra")?.dir, "docs/my\\ dir/", "slash
 
 console.log("\ncomposer pick");
 
-const inline = composerPickFileEntry("note @sr", "sr", "", { name: "my report.pdf", isDir: false });
+const inline = composerPickFileEntry("note @sr", { start: 5, end: 8, raw: "sr" }, "", { name: "my report.pdf", isDir: false });
 eq(inline.text, "note @my\\ report.pdf ", "composer inline fallback escapes whitespace");
 eq(inline.workspaceRef, undefined, "no structured ref for a name-only entry");
+// tl2409（R6c）：inline 选中后光标停在插入串尾（句中场景不再是全文末尾）。
+eq(inline.caret, "note @my\\ report.pdf ".length, "inline pick caret lands after the inserted ref");
 
-const structured = composerPickFileEntry("note @sr", "sr", "", {
+const structured = composerPickFileEntry("note @sr", { start: 5, end: 8, raw: "sr" }, "", {
   name: "my report.pdf",
   path: "docs/my report.pdf",
   isDir: false,
 });
 eq(structured.workspaceRef?.path, "docs/my report.pdf", "structured ref keeps the real unescaped path");
 eq(structured.text, "note ", "structured pick removes the typed token");
+eq(structured.caret, 5, "structured pick caret returns to the token start");
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
 if (failed > 0) process.exit(1);

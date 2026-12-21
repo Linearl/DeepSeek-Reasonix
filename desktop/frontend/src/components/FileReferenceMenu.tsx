@@ -3,7 +3,7 @@ import { FileText, Folder } from "lucide-react";
 import { asArray } from "../lib/array";
 import { filterAtMatches } from "../lib/atMatches";
 import { app } from "../lib/bridge";
-import { activeRefTokenRe, escapeRefPath, unescapeRefPath } from "../lib/refToken";
+import { activeRefTokenAt, escapeRefPath, unescapeRefPath, type ActiveRefTokenRange } from "../lib/refToken";
 import type { DirEntry } from "../lib/types";
 import { VirtualMenu } from "./VirtualMenu";
 
@@ -47,28 +47,44 @@ function lastPathSeparatorIndex(raw: string): number {
   return last;
 }
 
-export function activeFileReferenceToken(text: string): { raw: string; dir: string; frag: string } | null {
-  const queryText = text.replace(/[\r\n]+$/u, "");
-  const match = activeRefTokenRe.exec(queryText);
-  if (!match) return null;
-  const raw = match[1];
+// tl2409 批 A（R6b/c）：token 不再以全文末尾为条件——以光标处（caret）
+// 为锚，返回 token 起止位置（range）。caret 缺省=全文末尾（与旧行为逐字
+// 兼容的调用形态）。后接空白/换行也可触发（activeRefTokenAt 内剥尾空白）。
+// 识别与替换共用 range，替换按起止切片，禁长度倒推。
+export function activeFileReferenceToken(
+  text: string,
+  caret?: number,
+): ({ raw: string; dir: string; frag: string } & ActiveRefTokenRange) | null {
+  const range = activeRefTokenAt(text, caret ?? text.length);
+  if (!range) return null;
+  const raw = range.raw;
   const slash = lastPathSeparatorIndex(raw);
   return {
     raw,
+    start: range.start,
+    end: range.end,
     dir: slash >= 0 ? raw.slice(0, slash + 1) : "",
     frag: unescapeRefPath(slash >= 0 ? raw.slice(slash + 1) : raw).toLowerCase(),
   };
 }
 
 // pickInlineFileReference replaces the typed token with an inline @reference.
+// tl2409（R6c）：按 token 起止位置切片替换——只动 [start, end)，前后文本
+// 逐字保留（含 token 之后的空格与换行）；不再从全文长度倒推 @ 位置。
 // Whitespace in the path is escaped so the ref survives @-token parsing on
 // submit (the control layer unescapes it back to the real path).
-export function pickInlineFileReference(text: string, atRaw: string | null, atDir: string, entry: DirEntry): string {
-  const queryText = text.replace(/[\r\n]+$/u, "");
-  const atPos = queryText.length - (atRaw?.length ?? 0) - 1;
-  const prefix = queryText.slice(0, Math.max(0, atPos));
+export function pickInlineFileReference(
+  text: string,
+  token: ActiveRefTokenRange | null,
+  atDir: string,
+  entry: DirEntry,
+): string {
+  const start = token?.start ?? text.length;
+  const end = token?.end ?? text.length;
+  const prefix = text.slice(0, Math.max(0, Math.min(start, text.length)));
+  const suffix = text.slice(Math.max(start, Math.min(end, text.length)));
   const refPath = dirEntrySubmitPath(entry, atDir);
-  return prefix + "@" + escapeRefPath(refPath) + (entry.isDir ? "/" : " ");
+  return prefix + "@" + escapeRefPath(refPath) + (entry.isDir ? "/" : " ") + suffix;
 }
 
 export function insertTextAtSelection(
@@ -180,6 +196,8 @@ export function useFileReferenceMenu(text: string, cwd?: string, tabId?: string,
   return {
     atRaw,
     atDir,
+    // tl2409（R6c）：token 起止位置随 hook 返回——消费方按范围切片替换。
+    tokenRange: token ? { start: token.start, end: token.end, raw: token.raw } : null,
     items,
     active,
     setActive,

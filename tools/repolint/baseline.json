@@ -6,13 +6,13 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22528,
-    "file-size": 175691,
+    "file-size": 176213,
     "function-size": 19820,
     "layering": 3,
     "marker": 0,
     "narrative": 187,
     "struct-state": 233,
-    "test-file-size": 57255
+    "test-file-size": 57310
   },
   "files": {
     "benchmarks/experience/collect.go": {
@@ -474,7 +474,7 @@
       "test-file-size": 403
     },
     "desktop/frontend/src/__tests__/composer-goal-toggle.test.tsx": {
-      "test-file-size": 1810
+      "test-file-size": 1814
     },
     "desktop/frontend/src/__tests__/composer-session-draft.test.tsx": {
       "test-file-size": 549
@@ -516,7 +516,7 @@
       "test-file-size": 7
     },
     "desktop/frontend/src/components/ApprovalModal.tsx": {
-      "file-size": 324
+      "file-size": 329
     },
     "desktop/frontend/src/components/CapabilitiesPanel.tsx": {
       "file-size": 2650
@@ -525,13 +525,13 @@
       "file-size": 257
     },
     "desktop/frontend/src/components/ChannelChatPanel.tsx": {
-      "file-size": 621
+      "file-size": 623
     },
     "desktop/frontend/src/components/CollabInboxPanel.tsx": {
       "file-size": 953
     },
     "desktop/frontend/src/components/Composer.tsx": {
-      "file-size": 6835
+      "file-size": 7263
     },
     "desktop/frontend/src/components/ContextPanel.tsx": {
       "file-size": 611
@@ -549,10 +549,10 @@
       "file-size": 399
     },
     "desktop/frontend/src/components/ProjectTree.tsx": {
-      "file-size": 3282
+      "file-size": 3295
     },
     "desktop/frontend/src/components/ProjectTreeOrganization.tsx": {
-      "file-size": 557
+      "file-size": 612
     },
     "desktop/frontend/src/components/RecoveryCopiesSection.tsx": {
       "file-size": 4073
@@ -573,7 +573,7 @@
       "file-size": 786
     },
     "desktop/frontend/src/components/TabBar.tsx": {
-      "file-size": 127
+      "file-size": 146
     },
     "desktop/frontend/src/components/TasklistPanel.tsx": {
       "file-size": 967
@@ -5387,7 +5387,7 @@
       "essay": 5
     },
     "internal/control/input_test.go": {
-      "test-file-size": 736
+      "test-file-size": 760
     },
     "internal/control/interrupted_auto_resume.go": {
       "essay": 35
@@ -5463,7 +5463,7 @@
       "function-size": 3
     },
     "internal/control/refs_test.go": {
-      "test-file-size": 388
+      "test-file-size": 415
     },
     "internal/control/rewind_e2e_test.go": {
       "essay": 1

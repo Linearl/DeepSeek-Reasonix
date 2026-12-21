@@ -1438,6 +1438,30 @@ func TestStripReferencedContextPrefix(t *testing.T) {
 	}
 }
 
+// TestStripReferencedContextPrefixKeepsNumberedEntryLines（tl2409 批 A · A30
+// 联用对偶）：一条消息同时带后端引用块（首块 Referenced context: 前置的
+// XML 块）与前端编号引用段（每行 {N} + 条目文案）时，剥离只吃首块白名单，
+// 条目行与正文 {N} 逐字保留、不被误伤、不提前中断。条目行形态
+// `{1} [会话指针] …` / `{2} 项目 …` 不是任何被剥离的头部。
+func TestStripReferencedContextPrefixKeepsNumberedEntryLines(t *testing.T) {
+	input := "Referenced context:\n\n" +
+		"<file path=\"notes.md\">\nnote body\n</file>\n\n" +
+		"{1} [会话指针] 会话「联网调研1」（contact_id: sc_1; topic_id: topic_1）——如需内容请自行用 session_hub 的 tail 动作读取。\n" +
+		"{2} 项目 Global 的分组「1.常用」\n\n" +
+		"关于压缩问题，你可以去找一下 {1}，另外 {2} 里也有相关讨论。再回看 {1}。"
+	want := "{1} [会话指针] 会话「联网调研1」（contact_id: sc_1; topic_id: topic_1）——如需内容请自行用 session_hub 的 tail 动作读取。\n" +
+		"{2} 项目 Global 的分组「1.常用」\n\n" +
+		"关于压缩问题，你可以去找一下 {1}，另外 {2} 里也有相关讨论。再回看 {1}。"
+	if got := StripReferencedContextPrefix(input); got != want {
+		t.Fatalf("StripReferencedContextPrefix ate numbered entry lines:\n got=%q\nwant=%q", got, want)
+	}
+	// 无后端引用块（首块即条目行）→ 原样返回（HasPrefix preamble 不命中）。
+	entryOnly := "{1} [会话指针] 会话「x」（contact_id: sc; topic_id: t）\n\n正文 {1}"
+	if got := StripReferencedContextPrefix(entryOnly); got != entryOnly {
+		t.Fatalf("entry-only message must pass through verbatim, got %q", got)
+	}
+}
+
 func TestIsSyntheticUserMessage(t *testing.T) {
 	tests := []struct {
 		name  string

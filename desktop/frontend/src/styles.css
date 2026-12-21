@@ -28819,6 +28819,52 @@ button.statusbar__mcp:focus-visible {
   border-color: color-mix(in srgb, var(--accent) 24%, var(--border));
   background: color-mix(in srgb, var(--accent) 7%, var(--panel));
 }
+/* tl2409 批 A（R4/R7）：编号引用条目卡——{N} 徽标、后果副标题、移除三选一
+   的条目旁三按钮（不新增独立弹窗）。 */
+.composer-context__slot {
+  flex-shrink: 0;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--text-sm, 12px);
+  color: var(--fg-faint);
+}
+.composer-context__meta {
+  flex-shrink: 0;
+  max-width: 88px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm, 12px);
+  color: var(--fg-faint);
+}
+.composer-context__remove-actions {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 3px 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev, var(--panel));
+  z-index: 1;
+}
+.composer-context__remove-actions > button {
+  border: none;
+  background: none;
+  padding: 1px 4px;
+  font-size: var(--text-sm, 12px);
+  color: var(--fg-dim);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.composer-context__remove-actions > button:hover {
+  color: var(--fg);
+}
 .composer-context__label {
   display: inline-flex;
   align-items: center;

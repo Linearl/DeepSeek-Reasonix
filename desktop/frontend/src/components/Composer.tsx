@@ -15,7 +15,7 @@ import { pendingFollowups, confirmFollowup, followupNotSubmitted, followupSessio
 import { useAppNavigationStore } from "../store/appNavigation";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, ClipboardEvent, DragEvent, KeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
-import { ArrowUp, ChevronsDown, ChevronsUp, Columns2, Brain, Check, Clock, CornerDownRight, Crop, Eye, FileText, Folder, Lightbulb, List, MessageSquare, Plus, RefreshCw, Search, Shield, ShieldAlert, ShieldCheck, Smile, Square, Target, Trash2, Users, Wand2, X, Zap } from "lucide-react";
+import { ArrowUp, ChevronsDown, ChevronsUp, Columns2, Brain, Check, Clock, CornerDownRight, Crop, Eye, FileText, Folder, FolderInput, FolderOpen, Lightbulb, List, MessageSquare, Plus, RefreshCw, Search, Shield, ShieldAlert, ShieldCheck, Smile, Square, Target, Trash2, Users, Wand2, X, Zap } from "lucide-react";
 import { useSessionExperience } from "../lib/sessionExperience";
 import { useWorkProcessFoldAggregate } from "../lib/workProcessFoldState";
 // tl1508b 修①：状态行折叠/展开持久化偏好（localStorage 单键，跨刷新/重开保持）。
@@ -26,7 +26,7 @@ import { filterAtMatches } from "../lib/atMatches";
 import { DedupIndex, sha256 } from "../lib/attachDedup";
 import {
   deletePersistedComposerDraft, loadPersistedComposerDraft, persistComposerDraft,
-  type PersistedComposerDraft,
+  type PersistedComposerDraft, type PersistedReferenceEntry,
 } from "../lib/composerDraftPersistence";
 import { bareTabIdFromDraftKey, isSessionScopedDraftKey, parkedStartupDraftStorageKey } from "../lib/composerDraftKey";
 import { app, onFilesDropped } from "../lib/bridge";
@@ -121,7 +121,27 @@ import {
 } from "./RichComposerInput";
 import { VirtualMenu } from "./VirtualMenu";
 import { activeFileReferenceToken, dirEntryMenuLabel, dirEntrySubmitPath } from "./FileReferenceMenu";
-import { activeRefTokenRe, escapeRefPath, unescapeRefPath } from "../lib/refToken";
+import { activeRefTokenAt, activePastChatTokenAt, escapeRefPath, unescapeRefPath } from "../lib/refToken";
+// tl2409 批 A：对象引用拖放载荷、统一格式化入口、指针行序列化下沉件。
+import {
+  hasObjectRefDrag,
+  onObjectRefDrop,
+  readObjectRefDrag,
+  type ObjectRefDragPayload,
+} from "../lib/objectRefDrag";
+import {
+  buildPlaceholderInsert,
+  countPlaceholderHits,
+  danglingPlaceholderSlots,
+  formatNumberedReferenceBlock,
+  guidanceTextHasNumberedReference,
+  referenceEntryKindOf,
+  removePlaceholderHits,
+  sanitizeEntryTitle,
+} from "../lib/referenceEntries";
+// 兼容 re-export（tl2173 既有测试与外部调用面不变；SESSION_POINTERS_MENU_ITEM
+// 仍在本文件定义）。
+export { formatSessionPointerEntryLine, formatSessionPointersContext } from "../lib/sessionPointerLines";
 import { ContextMenu, contextMenuPointFromEvent, type ContextMenuItem, type ContextMenuPoint } from "./ContextMenu";
 import {
   formatSelectedTextContext,
@@ -227,6 +247,9 @@ type ComposerEditSnapshot = {
   invocations: ComposerInvocation[];
   pastedBlocks: PastedBlock[];
   openPastedLabels: string[];
+  // tl2409 批 A（R5）：引用条目与编号随同一次撤销/重做——首次插入的撤销
+  // = 去掉新条目 + 去掉本次文字；复用插入的撤销 = 只撤本次文字。
+  sessionPointers: SessionPointer[];
   nextPasteId: number;
   selection: RichComposerSelection;
 };
@@ -390,33 +413,90 @@ function workspaceReferenceKey(ref: WorkspaceReference): string {
   return `${ref.isDir ? "dir" : "file"}:${ref.path}`;
 }
 
-type PastChatToken = {
-  from: number;
-  query: string;
-};
-
-function activePastChatToken(text: string): PastChatToken | null {
-  const queryText = text.replace(/[\r\n]+$/u, "");
-  const match = /(?:^|\s)#([^\s#]*)$/u.exec(queryText);
-  if (!match) return null;
-  return { from: match.index, query: match[1] };
-}
+// tl2409 批 A（R6b/c）：# 触发放宽——activePastChatTokenAt（lib/refToken）
+// 以光标为锚返回起止位置；token 后接空白/换行同样处于触发态，前须行首或
+// 空白。识别与替换共用同一段范围（禁长度倒推）。
 
 export function composerPickFileEntry(
   text: string,
-  atRaw: string | null,
+  token: { start: number; end: number; raw: string } | null,
   atDir: string,
   entry: DirEntry,
-): { text: string; workspaceRef?: WorkspaceReference } {
-  const queryText = text.replace(/[\r\n]+$/u, "");
-  const atPos = queryText.length - (atRaw?.length ?? 0) - 1; // index of '@'
-  const prefix = queryText.slice(0, Math.max(0, atPos));
+): { text: string; caret: number; workspaceRef?: WorkspaceReference } {
+  // tl2409（R6c）：按 token 起止切片——只动 [start, end)，前后文本逐字
+  // 保留；不再从全文长度倒推 @ 位置，也不再吞掉 token 之后的内容。
+  const start = Math.max(0, Math.min(token?.start ?? text.length, text.length));
+  const end = Math.max(start, Math.min(token?.end ?? text.length, text.length));
+  const prefix = text.slice(0, start);
+  const suffix = text.slice(end);
   const refPath = dirEntrySubmitPath(entry, atDir);
   if (entry.path || entry.displayPath) {
-    return { text: prefix, workspaceRef: { path: refPath, isDir: entry.isDir, displayPath: entry.displayPath } };
+    return {
+      text: prefix + suffix,
+      caret: prefix.length,
+      workspaceRef: { path: refPath, isDir: entry.isDir, displayPath: entry.displayPath },
+    };
   }
   // Inline fallback: escape whitespace so the ref survives @-token parsing.
-  return { text: prefix + "@" + escapeRefPath(refPath) + (entry.isDir ? "/" : " ") };
+  const inline = "@" + escapeRefPath(refPath) + (entry.isDir ? "/" : " ");
+  return { text: prefix + inline + suffix, caret: prefix.length + inline.length };
+}
+
+// tl2409 批 A（R10）：条目 → 持久化最小信息面（draftTo 与写穿 effect 共用）。
+function persistReferenceEntries(pointers: SessionPointer[]): PersistedReferenceEntry[] {
+  return pointers.map((pointer) => ({
+    ...(pointer.kind !== undefined ? { kind: pointer.kind } : {}),
+    ...(pointer.slot !== undefined ? { slot: pointer.slot } : {}),
+    ...(pointer.contactId ? { contactId: pointer.contactId } : {}),
+    ...(pointer.topicId !== undefined ? { topicId: pointer.topicId } : {}),
+    title: pointer.title,
+    ...(pointer.purpose !== undefined ? { purpose: pointer.purpose } : {}),
+    ...(pointer.open !== undefined ? { open: pointer.open } : {}),
+    ...(pointer.refId !== undefined ? { refId: pointer.refId } : {}),
+    ...(pointer.groupId !== undefined ? { groupId: pointer.groupId } : {}),
+    ...(pointer.groupTitle !== undefined ? { groupTitle: pointer.groupTitle } : {}),
+    ...(pointer.projectName !== undefined ? { projectName: pointer.projectName } : {}),
+    ...(pointer.projectRoot !== undefined ? { projectRoot: pointer.projectRoot } : {}),
+    ...(pointer.contactState !== undefined ? { contactState: pointer.contactState } : {}),
+  }));
+}
+
+// tl2409 批 A（R10/A13）：持久化条目 → 组件内引用条目。旧草稿（无 kind /
+// slot）→ kind 视为 session、按当前顺序补编号（取 max+1 递补）；已有有效
+// 号与空洞原样保留（编号一经分配不重排）。新草稿被旧版本读到时未知字段
+// 按 JSON 语义自然忽略（双向兼容）。
+function normalizeReferenceEntries(entries: PersistedReferenceEntry[]): SessionPointer[] {
+  const out: SessionPointer[] = [];
+  let maxSlot = 0;
+  for (const entry of entries) {
+    const slot = Number.isInteger(entry.slot) && (entry.slot ?? 0) > 0 ? (entry.slot as number) : 0;
+    if (slot > maxSlot) maxSlot = slot;
+    const kind = entry.kind === "topicGroup" || entry.kind === "project" || entry.kind === "projectGroup" || entry.kind === "session"
+      ? entry.kind
+      : "session";
+    out.push({
+      contactId: typeof entry.contactId === "string" ? entry.contactId : "",
+      ...(entry.topicId !== undefined ? { topicId: entry.topicId } : {}),
+      title: typeof entry.title === "string" ? entry.title : "",
+      ...(entry.purpose !== undefined ? { purpose: entry.purpose } : {}),
+      ...(entry.open !== undefined ? { open: entry.open } : {}),
+      kind,
+      ...(slot > 0 ? { slot } : {}),
+      ...(entry.refId !== undefined ? { refId: entry.refId } : {}),
+      ...(entry.groupId !== undefined ? { groupId: entry.groupId } : {}),
+      ...(entry.groupTitle !== undefined ? { groupTitle: entry.groupTitle } : {}),
+      ...(entry.projectName !== undefined ? { projectName: entry.projectName } : {}),
+      ...(entry.projectRoot !== undefined ? { projectRoot: entry.projectRoot } : {}),
+      ...(entry.contactState === "missing" || entry.contactState === "unverified" ? { contactState: entry.contactState } : {}),
+    });
+  }
+  for (const pointer of out) {
+    if (pointer.slot === undefined) {
+      maxSlot += 1;
+      pointer.slot = maxSlot;
+    }
+  }
+  return out;
 }
 
 function emptyComposerDraft(): ComposerDraft {
@@ -467,10 +547,12 @@ function cloneComposerDraft(draft: ComposerDraft): ComposerDraft {
 
 // 任务 825：启动期草稿是否值得迁移——文本/粘贴块/附件任一非空才算用户输入。
 // 与持久化层 empty 判定口径一致（workspaceRefs/invocations 不参与）。
+// tl2409（R10）：纯引用草稿也算非空——正文空、条目在场时同样不能被丢。
 function startupCarryIsNotEmpty(draft: ComposerDraft): boolean {
   return Boolean(String(draft.text ?? "").trim())
     || draft.pastedBlocks.length > 0
-    || draft.attachments.length > 0;
+    || draft.attachments.length > 0
+    || draft.sessionPointers.length > 0;
 }
 
 function attachmentDedupFromKeys(keys: Record<string, AttachmentDedupKey>): DedupIndex {
@@ -673,29 +755,9 @@ async function buildSessionContext(refs: SessionReference[], t: Translator): Pro
 // topic_id + a session_hub tail hint) so the model locates and reads the
 // session itself. Pure and synchronous — no bridge calls by design; the
 // red-line test asserts app.PreviewSession stays at zero calls on this path.
+// tl2409 批 A：序列化本体下沉到 lib/sessionPointerLines.ts（统一格式化入口
+// 逐字同源复用 + 避免组件↔lib 循环依赖），本文件 re-export 保持调用面不变。
 export const SESSION_POINTERS_MENU_ITEM = "sessions:";
-
-// One pointer line. A pointer without contact_id is an invalid reference
-// (red-line ②): it cannot be resolved by session_hub, so it renders nothing.
-export function formatSessionPointerEntryLine(pointer: SessionPointer, t: Translator): string | null {
-  const contactId = (pointer.contactId ?? "").trim();
-  if (!contactId) return null;
-  const topicId = (pointer.topicId ?? "").trim();
-  const title = pointer.title || shortContactId(contactId);
-  return topicId
-    ? t("composer.sessionPointerEntry", { title, contactId, topicId })
-    : t("composer.sessionPointerEntryNoTopic", { title, contactId });
-}
-
-// All pointers joined one per line; empty when none of them is valid.
-export function formatSessionPointersContext(pointers: SessionPointer[], t: Translator): string {
-  const lines: string[] = [];
-  for (const pointer of pointers) {
-    const line = formatSessionPointerEntryLine(pointer, t);
-    if (line) lines.push(line);
-  }
-  return lines.join("\n");
-}
 
 export function Composer({
   running,
@@ -1373,6 +1435,9 @@ export function Composer({
   const [sessionPointerQuery, setSessionPointerQuery] = useState("");
   const [sessionPointerRows, setSessionPointerRows] = useState<SessionPointer[]>([]);
   const [loadingSessionPointers, setLoadingSessionPointers] = useState(false);
+  // tl2409 批 A（R7）：条目移除三选一的未决提示——key 命中该条目时在其
+  // 卡片旁渲染「同时删除正文 N 处 / 仅移除条目 / 取消」，不新增独立弹窗。
+  const [pointerRemovePrompt, setPointerRemovePrompt] = useState<{ key: string; count: number } | null>(null);
   const [selectedTextRefs, setSelectedTextRefs] = useState<SelectedTextReference[]>([]);
   const [pendingGuidance, setPendingGuidance] = useState<PendingGuidance[]>([]);
   const [guidanceExpanded, setGuidanceExpanded] = useState(false);
@@ -1479,6 +1544,9 @@ export function Composer({
   const sessionPointerSearchComposingRef = useRef(false);
   const sessionPointerSearchLastCompositionEndAt = useRef(0);
   const lastSelectionRef = useRef({ start: 0, end: 0 });
+  // tl2409 批 A（R5）：用户是否真实触碰过输入（选择/输入/聚焦）——「无光标
+  // 记录 → 追加末尾」的判定依据；lastSelectionRef 初值 (0,0) 不能当记录。
+  const caretEverTouchedRef = useRef(false);
   const consumedInsertIdByDraftRef = useRef<Record<string, number>>({});
   const consumedSelectedTextIdByDraftRef = useRef<Record<string, number>>({});
   const lastTransientDismissSignal = useRef(transientDismissSignal);
@@ -1660,6 +1728,8 @@ export function Composer({
     draft.attachments = persisted.attachments.map((a) => ({ ...a }));
     draft.attachmentDedupKeys = { ...persisted.attachmentDedupKeys };
     draft.workspaceRefs = persisted.workspaceRefs.map((ref) => ({ ...ref }));
+    // tl2409（R10/A13）：引用条目随草稿恢复（旧草稿补 kind/slot）。
+    draft.sessionPointers = normalizeReferenceEntries(persisted.referenceEntries);
     draft.nextPasteId = persisted.pastedBlocks.reduce((max, b) => {
       const match = /#(\d+)/.exec(b.label);
       return match ? Math.max(max, Number(match[1])) : max;
@@ -1679,6 +1749,9 @@ export function Composer({
       path: ref.path,
       ...(ref.isDir ? { isDir: ref.isDir } : {}),
     })),
+    // tl2409（R10）：最小条目信息面——不持久化转录全文；slot 随草稿持久化，
+    // 恢复后编号不变。
+    referenceEntries: persistReferenceEntries(draft.sessionPointers),
   });
 
   // 收槽：仅非空值得收（空值静默跳过，不产生提示）。
@@ -1730,6 +1803,8 @@ export function Composer({
         invocations: invocationsRef.current.map((invocation) => ({ ...invocation, command: { ...invocation.command } })),
         pastedBlocks: [...pastedBlocksRef.current],
         openPastedLabels: [...openPastedLabelsRef.current],
+        // tl2409（R5）：条目快照逐条浅拷贝，编号随同一次撤销。
+        sessionPointers: sessionPointersRef.current.map((pointer) => ({ ...pointer })),
         nextPasteId: nextPasteId.current,
         selection: selection ?? getComposerSelection(),
       };
@@ -1741,6 +1816,7 @@ export function Composer({
       invocations: draft.invocations.map((invocation) => ({ ...invocation, command: { ...invocation.command } })),
       pastedBlocks: [...draft.pastedBlocks],
       openPastedLabels: [...draft.openPastedLabels],
+      sessionPointers: draft.sessionPointers.map((pointer) => ({ ...pointer })),
       nextPasteId: draft.nextPasteId,
       selection: {
         start,
@@ -1754,7 +1830,8 @@ export function Composer({
     left.text === right.text
     && left.nextPasteId === right.nextPasteId
     && JSON.stringify(left.invocations) === JSON.stringify(right.invocations)
-    && JSON.stringify(left.pastedBlocks) === JSON.stringify(right.pastedBlocks);
+    && JSON.stringify(left.pastedBlocks) === JSON.stringify(right.pastedBlocks)
+    && JSON.stringify(left.sessionPointers) === JSON.stringify(right.sessionPointers);
 
   const editHistoryForDraft = (targetDraftKey: string): ComposerEditHistory => {
     const existing = editHistoryByDraftRef.current[targetDraftKey];
@@ -1843,12 +1920,16 @@ export function Composer({
     const invocations = snapshot.invocations.map((invocation) => ({ ...invocation, command: { ...invocation.command } }));
     const pastedBlocks = [...snapshot.pastedBlocks];
     const openPastedLabels = [...snapshot.openPastedLabels];
+    // tl2409（R5）：撤销/重做同步还原引用条目与编号（条目旁三选一的同时
+    // 删除也是一笔事务，一次撤销恢复全文和条目）。
+    const sessionPointers = snapshot.sessionPointers.map((pointer) => ({ ...pointer }));
     if (targetDraftKey !== activeDraftKeyRef.current) {
       const draft = cloneComposerDraft(draftsBySessionRef.current[targetDraftKey] ?? emptyComposerDraft());
       draft.text = snapshot.text;
       draft.invocations = invocations;
       draft.pastedBlocks = pastedBlocks;
       draft.openPastedLabels = openPastedLabels;
+      draft.sessionPointers = sessionPointers;
       draft.nextPasteId = snapshot.nextPasteId;
       draftsBySessionRef.current[targetDraftKey] = draft;
       return;
@@ -1857,11 +1938,15 @@ export function Composer({
     invocationsRef.current = invocations;
     pastedBlocksRef.current = pastedBlocks;
     openPastedLabelsRef.current = openPastedLabels;
+    sessionPointersRef.current = sessionPointers;
     nextPasteId.current = snapshot.nextPasteId;
     setText(snapshot.text);
     setInvocations(invocations);
     setPastedBlocks(pastedBlocks);
     setOpenPastedLabels(openPastedLabels);
+    setSessionPointers(sessionPointers);
+    // 条目被撤销还原后，未决的三选一提示不再有对象——一并收回。
+    setPointerRemovePrompt(null);
     setComposerPrompt(null);
     resetPromptHistoryNavigation();
     setComposerSelection(
@@ -1986,8 +2071,8 @@ export function Composer({
     const previousSnapshot = snapshotComposerDraft();
     draftsBySessionRef.current[previousKey] = previousSnapshot;
     // Flush the outgoing draft immediately: the app may close before the
-    // debounced write fires (#9580).
-    persistComposerDraft(previousKey, previousSnapshot, true);
+    // debounced write fires (#9580). tl2409（R10）：条目随同笔落盘。
+    persistComposerDraft(previousKey, draftToPersistedComposerDraft(previousSnapshot), true);
     draftActivationEpochRef.current += 1;
     // 任务 276 探针 1：草稿 epoch 自增只发生在草稿键切换。调研类高频会话若出
     // 现键抖动，这里就是挂起的焦点恢复被连坐取消的源头；复发时 grep
@@ -2022,10 +2107,16 @@ export function Composer({
     // 完毕的草稿看起来是两个」）。
     const incomingMemory = draftsBySessionRef.current[draftKey];
     const incomingPersisted = incomingMemory ?? loadPersistedComposerDraft(draftKey);
+    // tl2409（R10）：纯引用草稿也算非空——不因正文为空而丢草稿/被启动期
+    // 输入覆盖。内存形态看 sessionPointers，持久化形态看 referenceEntries。
+    const incomingHasReferenceEntries = incomingMemory
+      ? incomingMemory.sessionPointers.length > 0
+      : ((incomingPersisted as unknown as PersistedComposerDraft | null)?.referenceEntries?.length ?? 0) > 0;
     const draftIsEmpty = !incomingPersisted
       || (!String(incomingPersisted.text ?? "").trim()
         && (incomingPersisted.pastedBlocks?.length ?? 0) === 0
-        && (incomingPersisted.attachments?.length ?? 0) === 0);
+        && (incomingPersisted.attachments?.length ?? 0) === 0
+        && !incomingHasReferenceEntries);
     const previousCarryNonEmpty = startupCarryIsNotEmpty(previousSnapshot);
     const draftTargetTabId = bareTabIdFromDraftKey(draftKey);
     const sameTabKeyChange = previousTabId !== null
@@ -2033,7 +2124,7 @@ export function Composer({
     const startupWindowCarry = (previousKey === "" && draftKey !== "") || sameTabKeyChange;
     if (startupWindowCarry && draftIsEmpty && previousCarryNonEmpty) {
       draftsBySessionRef.current[draftKey] = previousSnapshot;
-      persistComposerDraft(draftKey, previousSnapshot, true);
+      persistComposerDraft(draftKey, draftToPersistedComposerDraft(previousSnapshot), true);
       restoreComposerDraft(previousSnapshot);
       return;
     }
@@ -2050,7 +2141,7 @@ export function Composer({
     if (pendingStartupClaim && isSessionScopedDraftKey(draftKey) && draftIsEmpty) {
       delete pendingStartupCarryByTabRef.current[currentTabId];
       draftsBySessionRef.current[draftKey] = pendingStartupClaim;
-      persistComposerDraft(draftKey, pendingStartupClaim, true);
+      persistComposerDraft(draftKey, draftToPersistedComposerDraft(pendingStartupClaim), true);
       restoreComposerDraft(pendingStartupClaim);
       return;
     } else if (pendingStartupClaim && isSessionScopedDraftKey(draftKey) && !draftIsEmpty) {
@@ -2139,13 +2230,19 @@ export function Composer({
     // the empty input. Later keys go through the switch effect above. State
     // mirrors (text/pastedBlocks/attachments/workspaceRefs) refresh their
     // refs on the next render; dedup keys have no state and are set directly.
+    // tl2409（R10）：纯引用草稿也在此恢复（正文为空、条目非空）。
     const persisted = loadPersistedComposerDraft(draftKey);
-    if (persisted && (persisted.text || persisted.pastedBlocks.length || persisted.attachments.length)) {
+    if (persisted && (persisted.text || persisted.pastedBlocks.length || persisted.attachments.length || persisted.referenceEntries.length)) {
       setText(persisted.text);
       setPastedBlocks(persisted.pastedBlocks.map((block) => ({ ...block })));
       setAttachments(persisted.attachments.map((a) => ({ ...a })));
       setWorkspaceRefs(persisted.workspaceRefs.map((ref) => ({ ...ref })));
       attachmentDedupKeysRef.current = { ...persisted.attachmentDedupKeys };
+      const restoredPointers = normalizeReferenceEntries(persisted.referenceEntries);
+      if (restoredPointers.length > 0) {
+        sessionPointersRef.current = restoredPointers;
+        setSessionPointers(restoredPointers);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -2154,14 +2251,16 @@ export function Composer({
     // Debounced write-through (#9580): draft edits land in localStorage
     // ~500ms after they stop; an emptied composer removes the persisted
     // entry. State mirrors live in refs updated during render.
+    // tl2409（R10）：引用条目随同笔写穿（纯引用草稿也算非空）。
     persistComposerDraft(draftKey, {
       text,
       pastedBlocks: pastedBlocksRef.current,
       attachments: attachmentsRef.current,
       attachmentDedupKeys: attachmentDedupKeysRef.current,
       workspaceRefs: workspaceRefsRef.current,
+      referenceEntries: persistReferenceEntries(sessionPointersRef.current),
     });
-  }, [draftKey, text, pastedBlocks, attachments, workspaceRefs]);
+  }, [draftKey, text, pastedBlocks, attachments, workspaceRefs, sessionPointers]);
 
   useEffect(() => {
     return () => {
@@ -2326,15 +2425,24 @@ export function Composer({
     };
   }, [invocations.length, slashText]);
 
-  // --- @ file references (token at the end of the text) ---
-  // atRaw is everything after a trailing "@token"; atDir is its path up to the
-  // last "/", atFrag the part after. The menu lists one directory level (atDir)
-  // and filters by atFrag — descending one level per pick.
-  const activeAtToken = useMemo(() => activeFileReferenceToken(text), [text]);
+  // --- @ file references (token at the caret — tl2409 触发放宽 R6b/c) ---
+  // atToken 以光标为锚返回起止位置：token 不再要求位于全文末尾（后接空白
+  // 或换行同样触发），识别与替换共用同一段范围。atDir is its path up to the
+  // last "/", atFrag the part after. The menu lists one directory level
+  // (atDir) and filters by atFrag — descending one level per pick.
+  const activeSelectionForToken = invocations.length > 0 ? richSelection : plainSelection;
+  const activeAtToken = useMemo(
+    () => activeFileReferenceToken(text, activeSelectionForToken.start),
+    [text, activeSelectionForToken.start],
+  );
+  const atTokenRange = activeAtToken ? { start: activeAtToken.start, end: activeAtToken.end, raw: activeAtToken.raw } : null;
   const atRaw = activeAtToken?.raw ?? null;
   const atDir = activeAtToken?.dir ?? "";
   const atFrag = activeAtToken?.frag ?? "";
-  const pastChatToken = useMemo(() => activePastChatToken(text), [text]);
+  const pastChatToken = useMemo(
+    () => activePastChatTokenAt(text, activeSelectionForToken.start),
+    [text, activeSelectionForToken.start],
+  );
   const pastChatTokenQuery = pastChatToken?.query ?? null;
 
   const [entries, setEntries] = useState<DirEntry[]>([]);
@@ -2859,6 +2967,7 @@ export function Composer({
   };
 
   const rememberCaret = () => {
+    caretEverTouchedRef.current = true;
     if (invocationsRef.current.length > 0) {
       const selection = richInputRef.current?.getSelection();
       if (selection) lastSelectionRef.current = { start: selection.start, end: selection.end };
@@ -3390,6 +3499,10 @@ export function Composer({
     const currentSessionPointers = sessionPointersRef.current;
     const currentSelectedTextRefs = selectedTextRefsRef.current;
     const currentPastedBlocks = [...pastedBlocksRef.current];
+    // tl2409（R8）：正文出现 {N} 而无对应条目 → 发送前提示一次，不阻塞、
+    // 不改写（占位符无来源标识，无法分清用户意图）。
+    const danglingSlots = danglingPlaceholderSlots(trimmedText, currentSessionPointers);
+    if (danglingSlots.length > 0) showToast(t("composer.referenceDanglingWarning"), "warn");
     try {
       if (finishing && !submitPendingKey) throw new Error("reasonix_error:inbox_not_submitted");
       const target = finishing && app.CaptureInboxTarget
@@ -3412,7 +3525,10 @@ export function Composer({
       // tl2173: pointer-only refs (sessions:) prepend a self-describing pointer
       // block ahead of any transcript — no content injection, no PreviewSession
       // call by design; displayText stays untouched (PR-B precedent).
-      const sessionPointerContext = formatSessionPointersContext(currentSessionPointers, t);
+      // tl2409（R9/A7/A8）：编号引用段经统一格式化入口 formatNumberedReferenceBlock
+      // （每行 {N} + 条目文案，含 @ 可逆编码）；无条目时输出空串，与原流程
+      // 逐字一致。
+      const sessionPointerContext = formatNumberedReferenceBlock(currentSessionPointers, t);
       const pointerPrefix = sessionPointerContext ? `${sessionPointerContext}\n\n` : "";
       const sessionContext = currentSessionRefs.length === 0 ? "" : await buildSessionContext(currentSessionRefs, t);
       const selectedTextContext = formatSelectedTextContext(currentSelectedTextRefs);
@@ -3790,6 +3906,12 @@ export function Composer({
       const nextBody = next.id.startsWith("local-")
         ? (next.submitText.trim() || next.text.trim())
         : await readGuidanceBody(next);
+      // tl2409（R15）：含 {N} 编号引用的项不手工合并——合并产物会出现两个
+      // 同号定义。（自动合并路径由 mergeGuidanceWithNext 的守卫统一覆盖。）
+      if (guidanceTextHasNumberedReference(currentBody) || guidanceTextHasNumberedReference(nextBody)) {
+        showToast(t("composer.referenceMergeBlocked"), "warn");
+        return;
+      }
       const merged = mergeGuidanceTexts(currentBody, nextBody);
       if (!item.id.startsWith("local-")) {
         await app.UpdateInboxItem(targetTabId, item.id, merged, merged);
@@ -4460,6 +4582,221 @@ export function Composer({
   const hasWorkspaceReferenceDrag = (dataTransfer: DataTransfer): boolean =>
     Array.from(dataTransfer.types).includes(WORKSPACE_REF_DRAG_TYPE);
 
+  // ── tl2409 批 A：对象引用拖入（R3/R4/R5/R7）───────────────────────────────
+
+  // referenceEntryKey：条目卡片 React key 与移除三选一的命中键（编号优先，
+  // 旧式无号指针回退 contactId——tl2173 形态）。
+  const referenceEntryKey = (pointer: SessionPointer): string =>
+    Number.isInteger(pointer.slot) && (pointer.slot ?? 0) > 0 ? `slot:${pointer.slot}` : `contact:${pointer.contactId}`;
+
+  // nextReferenceSlot（R4 编号规则）：当前最大编号 + 1——删除留空洞，新条
+  // 目永不重排既有编号。
+  const nextReferenceSlot = (pointers: SessionPointer[]): number =>
+    pointers.reduce(
+      (max, pointer) => Math.max(max, Number.isInteger(pointer.slot) && (pointer.slot ?? 0) > 0 ? (pointer.slot as number) : 0),
+      0,
+    ) + 1;
+
+  // findReusableReferenceEntry（R4 去重复用）：会话按可靠主题 ID（拖入载荷
+  // 必带）、其他对象按类型 + 稳定 ID；命中即沿用已有编号，不新增条目。
+  const findReusableReferenceEntry = (pointers: SessionPointer[], payload: ObjectRefDragPayload): SessionPointer | null => {
+    for (const pointer of pointers) {
+      if (referenceEntryKindOf(pointer) !== payload.kind) continue;
+      if (payload.kind === "session") {
+        if ((pointer.topicId ?? "").trim() !== "" && (pointer.topicId ?? "").trim() === (payload.topicId ?? "").trim()) return pointer;
+        continue;
+      }
+      if ((pointer.refId ?? pointer.groupId ?? "") === payload.id) return pointer;
+    }
+    return null;
+  };
+
+  // applyContactLookup：异步 contact_id 回填（R4/A23）。守卫=同草稿 + 编号
+  // + 对象（topicId）三要素同时匹配、且该条目仍无联系人——「删除并复用
+  // 最高号」「切标签」之后迟到的旧回调不得串写（不能只看编号）。
+  const applyContactLookup = (
+    targetDraftKey: string,
+    topicId: string,
+    slot: number,
+    hit: { contactId: string; title: string; open?: boolean } | null,
+    failed: boolean,
+  ) => {
+    const update = (pointers: SessionPointer[]): SessionPointer[] =>
+      pointers.map((pointer) => {
+        if (referenceEntryKindOf(pointer) !== "session") return pointer;
+        if (pointer.slot !== slot || (pointer.topicId ?? "").trim() !== topicId) return pointer;
+        if ((pointer.contactId ?? "").trim() !== "") return pointer;
+        if (hit) {
+          return {
+            ...pointer,
+            contactId: hit.contactId,
+            ...(hit.title ? { title: sanitizeEntryTitle(hit.title) || pointer.title } : {}),
+            ...(hit.open !== undefined ? { open: hit.open } : {}),
+            contactState: undefined,
+          };
+        }
+        // 未命中保持 missing；查询失败如实降级 unverified（R4）。
+        return { ...pointer, contactState: failed ? "unverified" : pointer.contactState };
+      });
+    if (targetDraftKey === activeDraftKeyRef.current) {
+      const next = update(sessionPointersRef.current);
+      sessionPointersRef.current = next;
+      setSessionPointers(next);
+      return;
+    }
+    const draft = cloneComposerDraft(draftsBySessionRef.current[targetDraftKey] ?? emptyComposerDraft());
+    draft.sessionPointers = update(draft.sessionPointers);
+    draftsBySessionRef.current[targetDraftKey] = draft;
+  };
+
+  // scheduleContactLookup：drop 时按 topicId 查通讯录——复用 @ sessions:
+  // 子面板的同一数据源（ListAddressableSessions），不另造映射（R4）。
+  const scheduleContactLookup = (targetDraftKey: string, topicId: string, slot: number) => {
+    void (async () => {
+      try {
+        const rows = await app.ListAddressableSessions();
+        const list = asArray<{ contactId?: string; title?: string; topicId?: string; open?: boolean }>(rows);
+        const row = list.find((candidate) =>
+          (candidate?.topicId ?? "") === topicId
+          && typeof candidate?.contactId === "string"
+          && candidate.contactId.trim() !== "");
+        applyContactLookup(
+          targetDraftKey,
+          topicId,
+          slot,
+          row ? { contactId: (row.contactId as string).trim(), title: (row.title ?? "").trim(), open: row.open } : null,
+          false,
+        );
+      } catch {
+        applyContactLookup(targetDraftKey, topicId, slot, null, true);
+      }
+    })();
+  };
+
+  // acceptObjectRefDrag：拖入 → 注册条目（或命中复用）→ 光标处行内插入
+  // {N}，一次 recordComposerEdit 覆盖文字 + 条目 + 编号（R5 撤销语义）。
+  // 引用注册是纯前端动作：不读盘、不成附件、不受 attachmentInputEnabled
+  // 限制（R3）。
+  const acceptObjectRefDrag = (payload: ObjectRefDragPayload) => {
+    const targetDraftKey = activeDraftKeyRef.current;
+    const beforeEdit = composerEditSnapshot(targetDraftKey);
+    const hasCaretRecord = caretEverTouchedRef.current;
+    const selection = getComposerSelection();
+    const current = textRef.current;
+    const start = hasCaretRecord ? Math.max(0, Math.min(selection.start, current.length)) : current.length;
+    const end = hasCaretRecord ? Math.max(start, Math.min(selection.end, current.length)) : current.length;
+
+    let slot: number;
+    const existing = findReusableReferenceEntry(sessionPointersRef.current, payload);
+    if (existing && Number.isInteger(existing.slot) && (existing.slot ?? 0) > 0) {
+      // 复用插入：条目不动，只插本次文字——撤销=只撤文字。
+      slot = existing.slot as number;
+    } else {
+      slot = nextReferenceSlot(sessionPointersRef.current);
+      // R7 尾条：删最高号后再复用该号（正文残留 {N}）→ 复用前提示可能改指。
+      if (countPlaceholderHits(current, slot) > 0) {
+        showToast(t("composer.referenceSlotReuseWarning"), "warn");
+      }
+      const entryTitle = sanitizeEntryTitle(payload.title) || payload.title;
+      const entry: SessionPointer = { contactId: "", title: entryTitle, kind: payload.kind, slot };
+      if (payload.kind === "session") {
+        entry.topicId = payload.topicId;
+        entry.contactState = "missing";
+      } else {
+        entry.refId = payload.id;
+        if (payload.kind === "topicGroup") {
+          entry.groupId = payload.id;
+          entry.groupTitle = entryTitle;
+        }
+      }
+      if (payload.projectName) entry.projectName = sanitizeEntryTitle(payload.projectName) || payload.projectName;
+      if (payload.projectRoot) entry.projectRoot = payload.projectRoot.replace(/[\r\n\t]+/gu, " ").trim();
+      const next = [...sessionPointersRef.current, entry];
+      sessionPointersRef.current = next;
+      setSessionPointers(next);
+      if (payload.kind === "session" && entry.topicId) scheduleContactLookup(targetDraftKey, entry.topicId, slot);
+    }
+
+    const insert = buildPlaceholderInsert(current, start, end, slot);
+    const updated = replaceInvocationTextRange(current, invocationsRef.current, start, end, insert);
+    const caret = start + insert.length;
+    textRef.current = updated.text;
+    invocationsRef.current = updated.invocations;
+    setText(updated.text);
+    setInvocations(updated.invocations);
+    setComposerSelection(caret);
+    recordComposerEdit(
+      targetDraftKey,
+      beforeEdit,
+      composerEditSnapshot(targetDraftKey, { start: caret, end: caret }),
+    );
+    requestActiveDraftFrame(focusComposerInput);
+  };
+
+  // 分组手势（R2）经 window 事件落点通知——handler 经 ref 转接，监听只挂一次。
+  const acceptObjectRefDragRef = useRef<(payload: ObjectRefDragPayload) => void>(() => {});
+  acceptObjectRefDragRef.current = acceptObjectRefDrag;
+  useEffect(() => onObjectRefDrop((payload) => acceptObjectRefDragRef.current(payload)), []);
+
+  // removeReferenceEntry：按本草稿的具体条目删除（R4 删除口径——不按联系
+  // 人批删）。可选联动删除正文占位符，一笔事务（一次撤销全恢复）。
+  const removeReferenceEntry = (target: SessionPointer, mode: "entry" | "entryAndText") => {
+    const targetDraftKey = activeDraftKeyRef.current;
+    const beforeEdit = composerEditSnapshot(targetDraftKey);
+    const slotMatches = (pointer: SessionPointer) =>
+      Number.isInteger(target.slot) && pointer.slot === target.slot
+      && referenceEntryKindOf(pointer) === referenceEntryKindOf(target)
+      && (pointer.topicId ?? "") === (target.topicId ?? "")
+      && (pointer.refId ?? "") === (target.refId ?? "");
+    const nextPointers = sessionPointersRef.current.filter((pointer) => !slotMatches(pointer));
+    sessionPointersRef.current = nextPointers;
+    setSessionPointers(nextPointers);
+    let caret = textRef.current.length;
+    if (mode === "entryAndText" && Number.isInteger(target.slot) && (target.slot ?? 0) > 0) {
+      const updated = removePlaceholderHits(textRef.current, target.slot as number);
+      if (updated.removed > 0) {
+        const next = replaceInvocationTextRange(textRef.current, invocationsRef.current, 0, textRef.current.length, updated.text);
+        textRef.current = next.text;
+        invocationsRef.current = next.invocations;
+        setText(next.text);
+        setInvocations(next.invocations);
+        caret = next.text.length;
+      }
+    }
+    recordComposerEdit(
+      targetDraftKey,
+      beforeEdit,
+      composerEditSnapshot(targetDraftKey, { start: Math.min(caret, textRef.current.length), end: Math.min(caret, textRef.current.length) }),
+    );
+    setPointerRemovePrompt(null);
+    if (mode === "entry") {
+      // R7：仅移除 → 正文悬空 {N} 按 R8 提醒一次。
+      const slotValue = Number.isInteger(target.slot) ? (target.slot as number) : 0;
+      if (slotValue > 0 && countPlaceholderHits(textRef.current, slotValue) > 0) {
+        showToast(t("composer.referenceDanglingWarning"), "warn");
+      }
+    }
+  };
+
+  // beginReferenceRemove（R7 三选一入口）：先数正文精确命中——有命中先弹
+  // 三项（同时删除正文 N 处 / 仅移除条目 / 取消），无命中直接移除。
+  const beginReferenceRemove = (target: SessionPointer) => {
+    const slotValue = Number.isInteger(target.slot) ? (target.slot as number) : 0;
+    if (slotValue <= 0) {
+      // 旧式无号指针（tl2173 形态）：维持直接移除，正文无占位符可言。
+      const nextPointers = sessionPointersRef.current.filter((pointer) => pointer !== target);
+      sessionPointersRef.current = nextPointers;
+      setSessionPointers(nextPointers);
+      return;
+    }
+    const hits = countPlaceholderHits(textRef.current, slotValue);
+    if (hits === 0) {
+      removeReferenceEntry(target, "entry");
+      return;
+    }
+    setPointerRemovePrompt({ key: referenceEntryKey(target), count: hits });
+  };
+
   const hasFileDrag = (dataTransfer: DataTransfer): boolean =>
     Array.from(dataTransfer.items).some((it) => it.kind === "file") || dataTransfer.files.length > 0;
 
@@ -4489,7 +4826,8 @@ export function Composer({
   };
 
   const onFileDropCapture = (e: DragEvent<HTMLDivElement>) => {
-    if (hasWorkspaceReferenceDrag(e.dataTransfer) || !hasFileDrag(e.dataTransfer)) return;
+    // tl2409（R3/B5）：新对象引用类型首行放行——不得被文件拖放路径拦截。
+    if (hasWorkspaceReferenceDrag(e.dataTransfer) || hasObjectRefDrag(e.dataTransfer) || !hasFileDrag(e.dataTransfer)) return;
     e.preventDefault();
     if (!attachmentInputEnabled) {
       stopNativeFileDrop(e);
@@ -4505,6 +4843,18 @@ export function Composer({
   };
 
   const onDrop = (e: DragEvent<HTMLDivElement>) => {
+    // tl2409（R3）：对象引用分支最先——先同步阻止浏览器默认插入（会话行
+    // 同时携带 text/plain=topicID，不拦会把裸 ID 插进正文）并隔离外层拖放，
+    // 再做载荷校验与注册；无效载荷不降级插入裸 ID。
+    if (hasObjectRefDrag(e.dataTransfer)) {
+      stopNativeFileDrop(e);
+      setDragOver(false);
+      const payload = readObjectRefDrag(e.dataTransfer);
+      if (!payload) return;
+      acceptObjectRefDrag(payload);
+      return;
+    }
+
     const droppedWorkspaceRef = readWorkspaceReferenceDrag(e.dataTransfer);
     if (droppedWorkspaceRef) {
       e.preventDefault();
@@ -4523,6 +4873,14 @@ export function Composer({
   };
 
   const onDragOver = (e: DragEvent<HTMLDivElement>) => {
+    // tl2409（R3）：识别新类型 → preventDefault + copy + 拖入高亮。引用注册
+    // 不受附件开关限制，dropEffect 恒 copy。
+    if (hasObjectRefDrag(e.dataTransfer)) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+      setDragOver(true);
+      return;
+    }
     if (!hasWorkspaceReferenceDrag(e.dataTransfer) && !hasFileDrag(e.dataTransfer)) return;
     e.preventDefault(); // required for the drop event to fire
     e.dataTransfer.dropEffect = attachmentInputEnabled ? "copy" : "none";
@@ -5012,14 +5370,32 @@ export function Composer({
   };
 
   const pickEntry = (e: DirEntry) => {
-    const picked = composerPickFileEntry(text, atRaw, atDir, e);
-    if (picked.workspaceRef) {
-      setTextCaretEnd(picked.text);
-      addWorkspaceReference(picked.workspaceRef);
-      return;
-    }
-    // A directory keeps the menu open (trailing "/"); a file completes it (space).
-    setTextCaretEnd(picked.text);
+    // tl2409（R6c/A29）：按 token 起止切片替换，前后文本逐字保留；范围过期
+    // （菜单开着时改稿，token 已不在）→ 取消本次选择，不删新输入。目录
+    // 补全尾随 "/"、文件补全尾随空格的既有语义不变。
+    const token = atTokenRange;
+    if (!token) return;
+    if (textRef.current.slice(token.start, token.end + 1) !== `@${token.raw}`) return;
+    const refPath = dirEntrySubmitPath(e, atDir);
+    const targetDraftKey = activeDraftKeyRef.current;
+    const beforeEdit = composerEditSnapshot(targetDraftKey, { start: token.start, end: token.end });
+    const workspaceRef = e.path || e.displayPath
+      ? { path: refPath, isDir: e.isDir, displayPath: e.displayPath }
+      : undefined;
+    const insert = workspaceRef ? "" : "@" + escapeRefPath(refPath) + (e.isDir ? "/" : " ");
+    const next = replaceInvocationTextRange(textRef.current, invocationsRef.current, token.start, token.end, insert);
+    const caret = token.start + insert.length;
+    textRef.current = next.text;
+    invocationsRef.current = next.invocations;
+    setText(next.text);
+    setInvocations(next.invocations);
+    setComposerSelection(caret);
+    recordComposerEdit(
+      targetDraftKey,
+      beforeEdit,
+      composerEditSnapshot(targetDraftKey, { start: caret, end: caret }),
+    );
+    if (workspaceRef) addWorkspaceReference(workspaceRef);
   };
 
   // --- past:chats session reference ---
@@ -5059,9 +5435,11 @@ export function Composer({
 
   const clearDirectPastChatToken = () => {
     const current = textRef.current;
-    const token = activePastChatToken(current);
+    const token = activePastChatTokenAt(current, lastSelectionRef.current.start) ?? activePastChatTokenAt(current, current.length);
     if (!token) return current.length;
-    const next = replaceInvocationTextRange(current, invocationsRef.current, token.from, current.length, "");
+    // tl2409（R6c）：只删 [from, to) 的 #token 本体，后文逐字保留——不再
+    // 按全文末尾吞到行尾。
+    const next = replaceInvocationTextRange(current, invocationsRef.current, token.from, token.to, "");
     textRef.current = next.text;
     invocationsRef.current = next.invocations;
     setText(next.text);
@@ -5203,8 +5581,13 @@ export function Composer({
     setActive((prev) => (prev > maxIdx ? (menuMode === "quickCommands" ? -1 : 0) : prev));
   }, [active, count, menuMode, slashSelectableIndices]);
 
+  // tl2409（R6c）：@token 删除改按当前光标 token 的起止范围——句中触发的
+  // 选中只吃掉 token 本体，前后文本逐字保留（B10 对偶）。
   const removeAtToken = (value: string) => {
-    return value.replace(/[\r\n]+$/u, "").replace(activeRefTokenRe, "").trimEnd();
+    const caret = lastSelectionRef.current.start;
+    const token = activeRefTokenAt(value, caret) ?? activeRefTokenAt(value, value.length);
+    if (!token) return value;
+    return value.slice(0, token.start) + value.slice(token.end);
   };
 
   const pickSession = (session: SessionMeta) => {
@@ -5281,7 +5664,14 @@ export function Composer({
       if (prev.some((x) => x.contactId === pointer.contactId)) {
         return prev;
       }
-      return [...prev, pointer];
+      // tl2409（R4 统一模型）：@ sessions: 选中的指针也进编号引用模型（分配
+      // slot，卡片升级同一形态）；正文仍按 tl2173「menu-only」删除 @token
+      // 不留 {N}（R6d 的原位替换不在批 A 交付面，行为变更留待确认）。
+      const slot = prev.reduce(
+        (max, item) => Math.max(max, Number.isInteger(item.slot) && (item.slot ?? 0) > 0 ? (item.slot as number) : 0),
+        0,
+      ) + 1;
+      return [...prev, { ...pointer, kind: pointer.kind ?? "session", slot }];
     });
     setShowSessionPointers(false);
     setSessionPointerQuery("");
@@ -5290,9 +5680,8 @@ export function Composer({
     setComposerSelection(textRef.current.length);
   };
 
-  const removeSessionPointer = (contactId: string) => {
-    setSessionPointers((prev) => prev.filter((ref) => ref.contactId !== contactId));
-  };
+  // tl2409（R4/R7）：移除入口改走三选一（beginReferenceRemove）；旧式无号
+  // 指针在 beginReferenceRemove 内保持直接移除。
 
   // pickArg replaces just the current token with the suggestion. A "descend" item
   // (e.g. "/skill show ") ends with a space, so the effect re-fetches the next
@@ -6719,27 +7108,62 @@ export function Composer({
               </Tooltip>
             </div>
           ))}
-          {sessionPointers.map((ref) => (
-            <div
-              className="composer-context__item composer-context__item--session"
-              key={ref.contactId}
-            >
-              <Tooltip label={`contact_id: ${ref.contactId}${ref.topicId ? ` · topic_id: ${ref.topicId}` : ""}`}>
-                <span className="composer-context__label">
-                  <Users size={15} />
-                  <span>{ref.title}</span>
-                </span>
-              </Tooltip>
-              <Tooltip label={t("composer.removeSessionPointer")}>
-                <button
-                  type="button"
-                  onClick={() => removeSessionPointer(ref.contactId)}
-                >
-                  <X size={13} />
-                </button>
-              </Tooltip>
-            </div>
-          ))}
+          {sessionPointers.map((ref) => {
+            // tl2409（R4）：卡片升级为编号引用形态——{N} + 类型图标 + 标题 +
+            // 后果副标题，悬停显示 id；移除走 R7 三选一。
+            const kind = referenceEntryKindOf(ref);
+            const slotValue = Number.isInteger(ref.slot) && (ref.slot ?? 0) > 0 ? (ref.slot as number) : null;
+            const entryIcon = kind === "session" ? Users : kind === "topicGroup" ? Folder : kind === "project" ? FolderOpen : FolderInput;
+            const identityLabel = kind === "session"
+              ? `contact_id: ${ref.contactId}${ref.topicId ? ` · topic_id: ${ref.topicId}` : ""}`
+              : `${ref.refId ?? ref.groupId ?? ""}${ref.projectName ? ` · ${ref.projectName}` : ""}`;
+            const removePrompt = pointerRemovePrompt && pointerRemovePrompt.key === referenceEntryKey(ref) ? pointerRemovePrompt : null;
+            return (
+              <div
+                className="composer-context__item composer-context__item--session"
+                key={referenceEntryKey(ref)}
+              >
+                <Tooltip label={identityLabel}>
+                  <span className="composer-context__label">
+                    {slotValue !== null && <span className="composer-context__slot">{`{${slotValue}}`}</span>}
+                    {(() => { const Icon = entryIcon; return <Icon size={15} />; })()}
+                    <span>{ref.title}</span>
+                    <span className="composer-context__meta">{t("composer.referenceCardAddressSubtitle")}</span>
+                  </span>
+                </Tooltip>
+                <Tooltip label={t("composer.removeSessionPointer")}>
+                  <button
+                    type="button"
+                    onClick={() => beginReferenceRemove(ref)}
+                  >
+                    <X size={13} />
+                  </button>
+                </Tooltip>
+                {removePrompt && (
+                  <div className="composer-context__remove-actions" role="group" aria-label={t("composer.removeSessionPointer")}>
+                    <button
+                      type="button"
+                      onClick={() => removeReferenceEntry(ref, "entryAndText")}
+                    >
+                      {t("composer.referenceRemoveWithBody", { count: removePrompt.count })}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeReferenceEntry(ref, "entry")}
+                    >
+                      {t("composer.referenceRemoveEntryOnly")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPointerRemovePrompt(null)}
+                    >
+                      {t("common.cancel")}
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
           {selectedTextRefs.map((reference) => (
             <ComposerContextCard
               key={reference.id}
@@ -6829,6 +7253,9 @@ export function Composer({
       </div>}
       <div
         className={`composer-card${composerHeight !== null || composerResizing ? " composer-card--resized" : ""}${composerAutoExpanded ? " composer-card--autosized" : ""}${composerAutoOverflow ? " composer-card--auto-overflow" : ""}${composerResizing ? " composer-card--resizing" : ""}${running && !finishing && !runtimeState.unknown ? (waitingPrompt ? " composer-card--waiting" : " composer-card--running") : ""}`}
+        // tl2409（R2）：会话分组指针手势的落点判定标记——松手命中本标记的
+        // 祖先 = 输入框落点，走只复制分支（树不变）。
+        data-object-ref-drop-zone="true"
         ref={composerCardRef}
         style={composerCardStyle}
       >
@@ -6966,6 +7393,7 @@ export function Composer({
                   onSelectionChange={(selection, query) => {
                     setRichSelection(selection);
                     setRichSlashQuery(query);
+                    caretEverTouchedRef.current = true;
                     lastSelectionRef.current = { start: selection.start, end: selection.end };
                   }}
                   onKeyDown={onKeyDown}

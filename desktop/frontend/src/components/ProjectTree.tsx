@@ -89,6 +89,8 @@ import { loadReadActivityStore, markReadKeysRead, persistReadActivity, readActiv
 import { ProjectTreeHeaderAddControl, ProjectTreeRemoteAction } from "./ProjectTreeAddControls";
 import { activeRemoteProjectAncestorKeys, buildRemoteProjectMenuItems, useRemoteRuntimeTree, openRemoteSessionNode, remoteProjectKey, remoteServeBadgeState, renameRemoteProjectTitle, RemoteProjectEmptyState, useRemoteProjectGroups, useRemoteSessionActions } from "./ProjectTreeRemoteGroups";
 import type { ProjectTreeProps } from "./ProjectTreeProps";
+// tl2409 批 A（R1）：统一对象引用载荷注册（项目行 / 项目分组拖出）。
+import { writeObjectRefDrag } from "../lib/objectRefDrag";
 import { reportFrontendLog } from "../lib/frontendLog";
 	import { loadFoldExcessSessions, onFoldExcessSessionsChanged } from "../lib/foldExcessSessions";
 
@@ -2628,12 +2630,20 @@ export function ProjectTree({
         event.preventDefault();
         return;
       }
-      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.effectAllowed = "copyMove";
       // tl 1199 ②: the dedicated type rides alongside text/plain (some drop
       // targets only read the plain-text channel) so the group header can
       // tell a project drag from a topic drag even via the dataTransfer.
+      // tl2409（R1）：追加统一对象引用载荷（只加类型不改既有值格式；Global
+      // 伪项目 projectRoot 缺省 → 条目文案只留项目名）。
       event.dataTransfer.setData(PROJECT_ROW_DRAG_TYPE, projectDragKey);
       event.dataTransfer.setData("text/plain", projectDragKey);
+      writeObjectRefDrag(event.dataTransfer, {
+        kind: "project",
+        id: projectDragKey,
+        title: projectLabel,
+        ...(scope === "project" && projectRoot ? { projectRoot } : {}),
+      });
       setDragProjectRoot(projectDragKey);
       setDropProject(null);
       setProjectDropInto(null);
@@ -3615,8 +3625,11 @@ export function ProjectTree({
                   event.preventDefault();
                   return;
                 }
-                event.dataTransfer.effectAllowed = "move";
+                // tl2409（R1）：effectAllowed 放宽 copyMove；PROJECT_GROUP_DRAG_TYPE
+                // 仍是原 group.id 值格式，只追加统一对象引用载荷。
+                event.dataTransfer.effectAllowed = "copyMove";
                 event.dataTransfer.setData(PROJECT_GROUP_DRAG_TYPE, group.id);
+                writeObjectRefDrag(event.dataTransfer, { kind: "projectGroup", id: group.id, title: group.title });
                 setDragGroupId(group.id);
                 setDropGroup(null);
               }}

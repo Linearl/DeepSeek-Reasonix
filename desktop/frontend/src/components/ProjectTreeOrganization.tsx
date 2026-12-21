@@ -8,6 +8,8 @@ import { useToast } from "../lib/toast";
 import { isTopicNode, projectTreeGroupActiveCount, projectTreeGroupDotStatus, projectTreeTopicArchiveBlocked } from "../lib/projectTreeTopic";
 import { loadSessionGroupCollapsed, persistSessionGroupCollapsed } from "../lib/projectGroups";
 import { canNestUnder, childGroups, descendantGroupIDs, inheritedMemberIDs, nestGroup as nestInRoster, nestTargetRows, placeGroup, topLevelGroups, unnestGroup as unnestInRoster, type GroupDropZone } from "../lib/sessionGroupTree";
+// tl2409 批 A（R1/R2）：统一对象引用载荷注册 + 会话分组手势的输入框落点通知。
+import { emitObjectRefDrop, writeObjectRefDrag } from "../lib/objectRefDrag";
 import type { ProjectTreeRefresh } from "../lib/projectTreeArchive";
 import { formatSessionBusyError } from "../lib/sessionBusyError";
 import type { DeleteGroupsPlan, ProjectNode, ProjectTreeOrganizationBindings, SessionGroup, SessionGroupMigrationResult, SessionTopicMigrationResult } from "../lib/types";
@@ -403,9 +405,25 @@ export function useProjectTreeOrganization({
     props.onDragStart = (event) => {
       const context = splitOrganizationKey(key);
       dragContextRef.current = context;
+      // tl2409（R1 硬约束）：既有类型与原值格式逐字保留（TOPIC_DRAG_TYPE 仍
+      // 是纯 topicID），只追加统一对象引用载荷；effectAllowed 放宽 copyMove，
+      // 树内 move 消费不变。
       event.dataTransfer.setData(TOPIC_DRAG_TYPE, topicID);
       event.dataTransfer.setData("text/plain", topicID);
-      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.effectAllowed = "copyMove";
+      const projectRoot = context.root;
+      const projectName = context.scope === "project"
+        ? (tree.find((candidate) => candidate.kind === "project" && candidate.root === projectRoot)?.label ?? "")
+        : "Global";
+      writeObjectRefDrag(event.dataTransfer, {
+        kind: "session",
+        id: topicID,
+        topicId: topicID,
+        // 会话显示名剥 ● 活动前缀（与 projectTreeTopic 取名同式）。
+        title: (node.label || node.preview || topicID).replace(/^●\s*/, "") || topicID,
+        ...(context.scope === "project" && projectRoot ? { projectRoot } : {}),
+        ...(projectName ? { projectName } : {}),
+      });
       setDragTopicID(topicID);
     };
     props.onDragOver = (event) => {
@@ -754,7 +772,44 @@ export function ProjectTreeGroupRows({
         groupPressTimerRef.current = null;
       }
       const { from, to, zone, moved } = groupDragRef.current;
-      if (moved && from && to && from !== to) {
+      // tl2409 批 A（R2）松手三分——沿用既有指针手势，只在松手时区分落点：
+      // ① 输入框落点 → 只复制（走 R1 统一载荷经 emitObjectRefDrop 通知
+      //    Composer），树零变化；
+      // ② pointercancel / 树外其他区域释放 → 清理状态，不提交上次悬停目标
+      //    （「按住甲组、先经过乙组、再松手到别处」不再误移入乙组，B7 对偶）；
+      // ③ 树内释放 → 按既有规则移动（排序 / 嵌套 / Alt 强制嵌套全部不变）。
+      if (event.type === "pointercancel") {
+        groupSuppressClickRef.current = moved;
+        groupDragRef.current = { from: null, to: null, zone: "after", moved: false };
+        setDraggingGroup(null);
+        setGroupDropTarget(null);
+        return;
+      }
+      const releaseTarget = event.target instanceof Element ? event.target : null;
+      const dropZoneEl = releaseTarget?.closest("[data-object-ref-drop-zone]") ?? null;
+      if (dropZoneEl && from) {
+        const sourceGroup = groups.find((group) => group.id === from);
+        if (sourceGroup) {
+          emitObjectRefDrop({
+            kind: "topicGroup",
+            id: sourceGroup.id,
+            title: sourceGroup.title,
+            ...(folder.kind === "project" && folder.root ? { projectRoot: folder.root } : {}),
+            ...(folder.label ? { projectName: folder.label } : {}),
+          });
+        }
+        groupSuppressClickRef.current = true;
+        groupDragRef.current = { from: null, to: null, zone: "after", moved: false };
+        setDraggingGroup(null);
+        setGroupDropTarget(null);
+        return;
+      }
+      // 「有效树目标」= 释放点仍在树根或树行元素上（harness/真实 DOM 两种
+      // 形态都覆盖）；树外其他区域释放 = 取消，不提交上次悬停目标。target
+      // 非 Element（window/document 级派发，目标未知）时沿用既有提交行为。
+      const insideTree = releaseTarget === null
+        || releaseTarget.closest(".project-tree, .project-tree__group, .project-tree__topic") != null;
+      if (moved && from && to && from !== to && insideTree) {
         // Task 350: Alt+drop keeps its force-nest meaning (display-only
         // hierarchy, cycle/depth-guarded by canNestUnder).
         // Task 892-B: a plain drop follows the zone the pointer hovered —
@@ -777,7 +832,7 @@ export function ProjectTreeGroupRows({
       window.removeEventListener("pointerup", finish);
       window.removeEventListener("pointercancel", finish);
     };
-  }, [draggingGroup, groups, key, organization]);
+  }, [draggingGroup, folder, groups, key, organization]);
 
   // tl 1199: pointerType gates the entry delay. A mouse press starts the drag
   // machine immediately — the same press-and-move feel as the topic rows
