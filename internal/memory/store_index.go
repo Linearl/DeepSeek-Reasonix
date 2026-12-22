@@ -1,40 +1,53 @@
 package memory
 
 import (
+	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
-
-	fileencoding "reasonix/internal/fileutil/encoding"
 )
-
-// readIndexIn treats a missing index as empty, but does not hide other read errors.
-func readIndexIn(dir string) ([]byte, error) {
-	existing, err := fileencoding.ReadFileUTF8(filepath.Join(dir, indexFile))
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
-	return existing, err
-}
 
 // indexLinesExceptIn returns the managed MEMORY.md lines keyed by filename stem,
 // dropping the entry for name and reporting whether it was present.
+//
+// tl2406: streams the file (scanIndexLines) instead of the previous
+// whole-file readIndexIn — the write path must never materialize the full
+// index in memory (tl2404 incident: a 4.2GB malformed index peaked ~8.4GB on
+// every save). Non-managed lines are skipped here by construction: the
+// keep-map only ever holds managed lines, so a giant malformed line costs one
+// bounded scan, not one full-file allocation. A giant managed line (matched
+// by prefix despite truncation) is kept truncated — safe, because its only
+// consumer is flushIndexIn, which replaces it with the fresh render or drops
+// it; the truncated text itself is never written back verbatim.
 func indexLinesExceptIn(dir, name string) (map[string]string, bool, error) {
-	existing, err := readIndexIn(dir)
+	f, err := os.Open(filepath.Join(dir, indexFile))
 	if err != nil {
+		if os.IsNotExist(err) {
+			return map[string]string{}, false, nil
+		}
 		return nil, false, err
 	}
+	defer f.Close()
 	keep := map[string]string{}
 	contains := false
-	for line := range strings.SplitSeq(string(existing), "\n") {
-		if mt := indexLineRe.FindStringSubmatch(line); mt != nil {
+	_, err = scanIndexLines(f, func(l indexLine) error {
+		trimmed := strings.TrimRight(l.text, "\r")
+		if mt := indexLineRe.FindStringSubmatch(trimmed); mt != nil {
 			if mt[1] == name {
 				contains = true
 			} else {
-				keep[mt[1]] = strings.TrimRight(line, "\r")
+				keep[mt[1]] = trimmed
 			}
 		}
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, errIndexEncodingUnsupported) {
+			slog.Error("memory: MEMORY.md is not UTF-8; refusing to rewrite", "dir", dir)
+		}
+		return nil, false, err
 	}
 	return keep, contains, nil
 }

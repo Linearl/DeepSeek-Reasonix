@@ -12,7 +12,6 @@ import (
 	"unicode/utf8"
 
 	"reasonix/internal/config"
-	"reasonix/internal/fileutil"
 	fileencoding "reasonix/internal/fileutil/encoding"
 	"reasonix/internal/frontmatter"
 )
@@ -383,63 +382,8 @@ func repairOwnerWrite(root *os.Root, path string, dir bool) {
 // MEMORY.md.
 var indexLineRe = regexp.MustCompile(`(?m)^\s*-\s\[.+?\]\(([^)]+)\.md\)\s*—\s.*$`)
 
-// flushIndexIn rewrites MEMORY.md in the given directory from the managed lines,
-// preserving hand-written content. Managed lines are updated or removed, and
-// new managed entries are appended in sorted order.
-func flushIndexIn(dir string, lines map[string]string) error {
-	path := filepath.Join(dir, indexFile)
-	existing, err := readIndexIn(dir)
-	if err != nil {
-		return err
-	}
-	processed := map[string]bool{}
-	var preserved strings.Builder
-	preservedEmpty := true
-	for line := range strings.SplitSeq(string(existing), "\n") {
-		trimmed := strings.TrimRight(line, "\r")
-		if mt := indexLineRe.FindStringSubmatch(trimmed); mt != nil {
-			name := mt[1]
-			if fresh, ok := lines[name]; ok {
-				preserved.WriteString(fresh)
-				preserved.WriteString("\n")
-				processed[name] = true
-				preservedEmpty = false
-			}
-			continue
-		}
-		preserved.WriteString(trimmed)
-		preserved.WriteString("\n")
-		if strings.TrimSpace(trimmed) != "" {
-			preservedEmpty = false
-		}
-	}
-
-	names := make([]string, 0, len(lines))
-	for n := range lines {
-		if !processed[n] {
-			names = append(names, n)
-		}
-	}
-	sort.Strings(names)
-
-	var b strings.Builder
-	if preservedEmpty && len(names) > 0 {
-		b.WriteString("# Memory\n\n")
-	} else {
-		b.WriteString(preserved.String())
-	}
-	for _, n := range names {
-		b.WriteString(lines[n])
-		b.WriteString("\n")
-	}
-	result := strings.TrimRight(b.String(), "\n")
-	if result != "" {
-		result += "\n"
-	}
-	// The index is derived state, but a torn write would still hide facts
-	// from the next real turn's session-context until the next reindex.
-	return fileutil.AtomicWriteFile(path, []byte(result), 0o644)
-}
+// flushIndexIn moved to index_flush_tl2406.go (tl2406 streaming rewrite:
+// the old whole-file preserve-everything loop made malformed lines immortal).
 
 // reindexIn rewrites the MEMORY.md line for name in the given directory,
 // preserving every other managed line.
@@ -508,10 +452,10 @@ func (s Store) ListAll() []Memory {
 	}
 	var out []Memory
 	for _, dir := range s.dirs() {
-	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
-	if strings.Contains(dir, "..") {
-		continue
-	}
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(dir, "..") {
+			continue
+		}
 		if dir == "" {
 			continue
 		}
@@ -571,10 +515,10 @@ func BodyChars(m Memory) int {
 func (s Store) pinnedGuidance() []Memory {
 	var out []Memory
 	for _, dir := range s.dirs() {
-	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
-	if strings.Contains(dir, "..") {
-		continue
-	}
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(dir, "..") {
+			continue
+		}
 		if dir == "" {
 			continue
 		}
