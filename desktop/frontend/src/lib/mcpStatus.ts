@@ -33,12 +33,35 @@ export function summarizeMcpServers(servers: readonly ServerView[]): McpStatusSu
 }
 
 /**
- * Signature of the fields the chip renders. The store publishes through this
- * gate so an unchanged snapshot never triggers a React update — that is what
- * keeps the chip flicker-free across settings reloads (task 559 acceptance).
+ * Field-by-field equality of the snapshots the chip renders (tl2360). The
+ * previous string signature covered only name/status/runtimeState/availability,
+ * so a same-name failure that only changed its error text or authStatus was
+ * dropped at the store's publish gate — the advice popover kept showing the
+ * first failure's classification, raw error and clipboard payload. Equality is
+ * explicit now: array length, then per-item (original order) name, status,
+ * runtimeState and availability (the latter two keep the old empty-value
+ * normalization). While a server is "failed", its authStatus and FULL error
+ * text also compare verbatim — no trim, no lowercasing, no digest — because
+ * they drive the popover's kind, suggestion, expanded details and copy.
+ * Deliberately NOT a joined signature (no separator collisions), not sorted,
+ * not a deep whole-object compare, and no side cache of error text. Any
+ * difference returns false immediately.
  */
-export function mcpServersSignature(servers: readonly ServerView[]): string {
-  return (servers ?? [])
-    .map((server) => `${server.name}:${server.status}:${server.runtimeState ?? ""}:${server.availability ?? ""}`)
-    .join("|");
+export function sameMcpStatusSnapshot(previous: readonly ServerView[], next: readonly ServerView[]): boolean {
+  const prev = previous ?? [];
+  const nextList = next ?? [];
+  if (prev.length !== nextList.length) return false;
+  for (let i = 0; i < prev.length; i += 1) {
+    const a = prev[i];
+    const b = nextList[i];
+    if (a.name !== b.name) return false;
+    if (a.status !== b.status) return false;
+    if ((a.runtimeState ?? "") !== (b.runtimeState ?? "")) return false;
+    if ((a.availability ?? "") !== (b.availability ?? "")) return false;
+    if (a.status === "failed") {
+      if ((a.authStatus ?? "") !== (b.authStatus ?? "")) return false;
+      if ((a.error ?? "") !== (b.error ?? "")) return false;
+    }
+  }
+  return true;
 }

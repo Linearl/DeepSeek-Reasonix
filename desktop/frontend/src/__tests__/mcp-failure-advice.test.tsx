@@ -190,6 +190,106 @@ console.log("\nmcp failure advice: level 3 — error details one hop below");
   ok(advicePopover() == null, "Escape closes the advice popover");
 }
 
+console.log("\nmcp failure advice: tl2360 — repeated same-name failures refresh advice, details and copy in place");
+
+{
+  // 模拟剪贴板：只捕获 writeText 实参，测试不写系统剪贴板（收尾恢复原型行为）。
+  const clipboardCalls: string[] = [];
+  const fakeClipboard = {
+    writeText: (value: string): Promise<void> => {
+      clipboardCalls.push(value);
+      return Promise.resolve();
+    },
+  };
+  Object.defineProperty(window.navigator, "clipboard", { configurable: true, value: fakeClipboard });
+
+  // 初始清场允许 setState；随后只走 publish——本节红证必须打在真实比较入口上。
+  await act(async () => { useMcpStatusStore.setState({ servers: [], failStreak: 0, paused: false }); });
+  useMcpStatusStore.getState().publish([server({ name: "tool-a", status: "failed", error: "launch failure: command not found" })]);
+  await renderChip();
+  await act(async () => {
+    failedButton()?.click();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  });
+  let popover = advicePopover();
+  ok(popover != null, "tl2360 铺垫：弹窗随首次失败打开");
+  ok(popover?.textContent?.includes("Executable missing") === true, "tl2360 铺垫：首次分类 command-unavailable");
+  await act(async () => { popover?.querySelector<HTMLButtonElement>(".mcp-advice-popover__detail-actions button")?.click(); });
+  let pre = advicePopover()?.querySelector("pre");
+  ok(pre?.textContent === "launch failure: command not found", "tl2360 铺垫：展开详情展示首次原文");
+  clipboardCalls.length = 0;
+  await act(async () => { advicePopover()?.querySelector<HTMLButtonElement>(".mcp-advice-popover__logbar button")?.click(); });
+  await settle();
+  ok(clipboardCalls[0] === "launch failure: command not found", "tl2360 铺垫：首次复制拿到首次原文");
+
+  // 场景 a：同名失败、error 换为 timeout。弹窗保持打开（同名服务不用关闭重开），
+  // 分类随新原文刷新，展开详情与复制值同步为新原文。
+  useMcpStatusStore.getState().publish([server({ name: "tool-a", status: "failed", error: "context deadline exceeded: dial tcp: i/o timeout" })]);
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  popover = advicePopover();
+  ok(popover != null, "tl2360：同名服务第二次失败弹窗保持打开，无需关闭重开");
+  ok(popover?.textContent?.includes("Connection failure") === true, "tl2360 红证：分类随新原文刷新 command-unavailable → network");
+  pre = advicePopover()?.querySelector("pre");
+  ok(pre?.textContent === "context deadline exceeded: dial tcp: i/o timeout", "tl2360 红证：已展开详情更新为第二次完整原文");
+  ok(advicePopover()?.querySelector<HTMLButtonElement>(".mcp-advice-popover__detail-actions button")?.getAttribute("aria-expanded") === "true", "tl2360：详情不错误折叠");
+  clipboardCalls.length = 0;
+  await act(async () => { advicePopover()?.querySelector<HTMLButtonElement>(".mcp-advice-popover__logbar button")?.click(); });
+  await settle();
+  ok(clipboardCalls[0] === "context deadline exceeded: dial tcp: i/o timeout", "tl2360 红证：复制参数为第二次新原文（旧行为拿到旧原文）");
+
+  // 场景 b：同类原文 timeout: A → timeout: B，含换行、冒号、竖线——逐字符更新，
+  // 分类同为 network。
+  const errorA = "timeout: request to 10.0.0.7:9000 failed\nretry 1 of 3: upstream|backend";
+  const errorB = "timeout: request to 10.0.0.9:9000 failed\nretry 2 of 3: upstream|storage";
+  useMcpStatusStore.getState().publish([server({ name: "tool-a", status: "failed", error: errorA })]);
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  ok(advicePopover()?.querySelector("pre")?.textContent === errorA, "tl2360 场景b铺垫：详情展示原文 A（含换行与 | :）");
+  useMcpStatusStore.getState().publish([server({ name: "tool-a", status: "failed", error: errorB })]);
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  popover = advicePopover();
+  ok(popover?.textContent?.includes("Connection failure") === true, "tl2360 场景b：分类同为 network");
+  ok(advicePopover()?.querySelector("pre")?.textContent === errorB, "tl2360 场景b红证：详情逐字符更新为原文 B，不错误折叠");
+  clipboardCalls.length = 0;
+  await act(async () => { advicePopover()?.querySelector<HTMLButtonElement>(".mcp-advice-popover__logbar button")?.click(); });
+  await settle();
+  ok(clipboardCalls[0] === errorB, "tl2360 场景b红证：复制参数为原文 B");
+
+  // 场景 c：原文不变、单改 authStatus → auth 分类优先；撤销后回到原建议。
+  useMcpStatusStore.getState().publish([server({ name: "tool-a", status: "failed", error: errorB, authStatus: "required" })]);
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  popover = advicePopover();
+  ok(popover?.textContent?.includes("Authentication") === true, "tl2360 场景c红证：authStatus=required 分类切到 auth（旧门丢弃该快照）");
+  useMcpStatusStore.getState().publish([server({ name: "tool-a", status: "failed", error: errorB, authStatus: "none" })]);
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  popover = advicePopover();
+  ok(popover?.textContent?.includes("Connection failure") === true, "tl2360 场景c：authStatus 撤销回到原 network 建议");
+
+  // 场景 e：两个失败服务，恢复其一弹窗仍开、计数准确；最后一项恢复才收起。
+  useMcpStatusStore.getState().publish([
+    server({ name: "z-net", status: "failed", error: "ECONNREFUSED" }),
+    server({ name: "a-cmd", status: "failed", error: "command not found" }),
+  ]);
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  ok(document.getElementById("root")!.innerHTML.includes("MCP failed 2"), "tl2360 场景e：计数准确为 2");
+  const listHTML = advicePopover()?.querySelector(".mcp-advice-popover__list")?.innerHTML ?? "";
+  ok(listHTML.indexOf("a-cmd") >= 0 && listHTML.indexOf("a-cmd") < listHTML.indexOf("z-net"), "tl2360 场景e：弹窗仍按名称排序（与入库顺序无关）");
+  useMcpStatusStore.getState().publish([
+    server({ name: "a-cmd" }),
+    server({ name: "z-net", status: "failed", error: "ECONNREFUSED" }),
+  ]);
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  ok(advicePopover() != null, "tl2360 场景e：其一恢复弹窗仍开");
+  ok(document.getElementById("root")!.innerHTML.includes("MCP failed 1"), "tl2360 场景e：计数降为 1");
+  useMcpStatusStore.getState().publish([server({ name: "a-cmd" }), server({ name: "z-net" })]);
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  await settle();
+  ok(advicePopover() == null, "tl2360 场景e：最后一项恢复才收起弹窗");
+
+  // 收尾：恢复剪贴板 mock 与初始状态。
+  delete (window.navigator as unknown as { clipboard?: unknown }).clipboard;
+  await act(async () => { useMcpStatusStore.setState({ servers: [], failStreak: 0, paused: false }); });
+}
+
 console.log("\nmcp failure advice: mapping — all five kinds render their own advice");
 
 {

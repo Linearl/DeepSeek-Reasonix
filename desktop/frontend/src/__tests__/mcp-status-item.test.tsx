@@ -8,7 +8,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { StatusBar } from "../components/StatusBar";
 import { LocaleProvider } from "../lib/i18n";
-import { mcpServersSignature, summarizeMcpServers } from "../lib/mcpStatus";
+import { sameMcpStatusSnapshot, summarizeMcpServers } from "../lib/mcpStatus";
 import { DEFAULT_STATUS_BAR_ITEMS, normalizeStatusBarItems } from "../lib/statusBarItems";
 import { useMcpStatusStore } from "../store/mcpStatus";
 import type { ServerView } from "../lib/types";
@@ -50,12 +50,35 @@ console.log("\nmcp status chip: aggregation");
   ok(failed.state === "failed" && failed.failed === 1, "failed takes precedence over connecting");
 }
 
-console.log("\nmcp status chip: snapshot signature");
+console.log("\nmcp status chip: snapshot equality");
 
 {
+  // tl2360: the old joined signature only covered name/status/runtimeState/
+  // availability; equality is field-by-field now and failure payloads compare.
   const base = [server({ name: "a" })];
-  ok(mcpServersSignature(base) === mcpServersSignature([server({ name: "a" })]), "equal snapshots share a signature");
-  ok(mcpServersSignature(base) !== mcpServersSignature([server({ name: "a", status: "initializing" })]), "status change moves the signature");
+  ok(sameMcpStatusSnapshot(base, [server({ name: "a" })]), "equal snapshots are the same snapshot");
+  ok(!sameMcpStatusSnapshot(base, [server({ name: "a", status: "initializing" })]), "status change is a different snapshot");
+  ok(!sameMcpStatusSnapshot(base, [server({ name: "a", status: "failed", error: "boom" })]), "a failed server with an error is never equal to its connected form");
+  ok(
+    sameMcpStatusSnapshot([server({ name: "a", status: "failed", error: "boom" })], [server({ name: "a", status: "failed", error: "boom" })]),
+    "identical failure snapshots stay equal (dedupe keeps the chip flicker-free)",
+  );
+  ok(
+    !sameMcpStatusSnapshot([server({ name: "a", status: "failed", error: "timeout" })], [server({ name: "a", status: "failed", error: "timeout " })]),
+    "error text compares verbatim — trailing whitespace is a difference (no trim)",
+  );
+  ok(
+    !sameMcpStatusSnapshot([server({ name: "a", status: "failed", error: "TIMEOUT" })], [server({ name: "a", status: "failed", error: "timeout" })]),
+    "error text compares verbatim — case is a difference (no lowercasing)",
+  );
+  ok(
+    !sameMcpStatusSnapshot([server({ name: "a", status: "failed", error: "x" })], [server({ name: "a", status: "failed", error: "x", authStatus: "required" })]),
+    "authStatus change on a failed server is a difference",
+  );
+  ok(
+    sameMcpStatusSnapshot([server({ name: "a", error: "carried" })], [server({ name: "a", error: "carried", tools: 99 })]),
+    "irrelevant metadata on a non-failed server does not refresh",
+  );
 }
 
 console.log("\nmcp status chip: store publish diff gate");
@@ -67,6 +90,63 @@ console.log("\nmcp status chip: store publish diff gate");
   ok(after !== before && after.length === 2, "publish stores a changed snapshot");
   useMcpStatusStore.getState().publish([server({ name: "a" }), server({ name: "b", status: "failed" })]);
   ok(useMcpStatusStore.getState().servers === after, "publishing an unchanged snapshot keeps the state reference (no re-render, no flicker)");
+}
+
+console.log("\nmcp status chip: tl2360 — publish diff gate covers failure reason, authStatus and copy payload");
+
+{
+  // 初始清场允许 setState；随后只走 publish（部分旧用例 setState 绕过
+  // publish，无法证明门本身——tl2360 的红证必须打在真实比较入口上）。
+  await act(async () => { useMcpStatusStore.setState({ servers: [], failStreak: 0, paused: false }); });
+  const first = [server({ name: "a", status: "failed", error: "launch failure: command not found" })];
+  useMcpStatusStore.getState().publish(first);
+  const afterFirst = useMcpStatusStore.getState().servers;
+  ok(afterFirst === first, "tl2360 铺垫：首次失败快照入库（引用即传入对象）");
+
+  // 场景 a：同名失败、仅 error 换原文。失败数仍 1，但用户必须立刻看到
+  // 第二次的错误原文——门必须放行（旧签名 name:status:runtime:availability
+  // 不含 error，签名不变 → 引用未换 → 弹窗与复制都是旧原文，tl2360 红证）。
+  const second = [server({ name: "a", status: "failed", error: "dial tcp 127.0.0.1:8080: i/o timeout" })];
+  useMcpStatusStore.getState().publish(second);
+  const afterSecond = useMcpStatusStore.getState().servers;
+  ok(afterSecond !== afterFirst, "tl2360 红证：同名失败仅换 error 原文必须替换 servers 引用");
+  ok(afterSecond[0]?.error === "dial tcp 127.0.0.1:8080: i/o timeout", "tl2360 红证：入库快照携带第二次完整原文");
+  ok(summarizeMcpServers(afterSecond).state === "failed" && (summarizeMcpServers(afterSecond) as { failed: number }).failed === 1, "tl2360：失败数仍为 1（同一服务）");
+
+  // 对照：内容相同的新数组仍不刷新（tl559 去重保留）。
+  useMcpStatusStore.getState().publish([server({ name: "a", status: "failed", error: "dial tcp 127.0.0.1:8080: i/o timeout" })]);
+  ok(useMcpStatusStore.getState().servers === afterSecond, "tl2360 对照：相同内容新数组保持 servers 引用（去重保留）");
+
+  // 场景 c：原文不变、单改 authStatus → 门也必须放行（auth 分类优先）。
+  const withAuth = [server({ name: "a", status: "failed", error: "dial tcp 127.0.0.1:8080: i/o timeout", authStatus: "required" })];
+  useMcpStatusStore.getState().publish(withAuth);
+  const afterAuth = useMcpStatusStore.getState().servers;
+  ok(afterAuth !== afterSecond, "tl2360 红证：同名失败原文不变仅 authStatus 变化必须替换 servers 引用");
+  // 撤销授权要求：回到原建议。
+  const authRevoked = [server({ name: "a", status: "failed", error: "dial tcp 127.0.0.1:8080: i/o timeout", authStatus: "none" })];
+  useMcpStatusStore.getState().publish(authRevoked);
+  ok(useMcpStatusStore.getState().servers !== afterAuth, "tl2360：authStatus 撤销同样替换引用（回到原建议）");
+
+  // 对照：connected 仅无关字段变化保持引用（非失败项无关元数据不刷新）。
+  useMcpStatusStore.getState().publish([server({ name: "a" })]);
+  const afterConn = useMcpStatusStore.getState().servers;
+  useMcpStatusStore.getState().publish([server({ name: "a", tools: 42, toolCount: 42 })]);
+  ok(useMcpStatusStore.getState().servers === afterConn, "tl2360 对照：connected 仅无关字段变化保持 servers 引用");
+
+  // 场景 e：重排、增删、failed → connected 改变渲染内容必须入库（状态库保留新顺序）。
+  const reordered = [server({ name: "b", status: "failed", error: "boom" }), server({ name: "a" })];
+  useMcpStatusStore.getState().publish(reordered);
+  const afterReordered = useMcpStatusStore.getState().servers;
+  ok(afterReordered === reordered, "tl2360：服务重排/增删内容已变必须入库");
+  useMcpStatusStore.getState().publish([server({ name: "b" }), server({ name: "a" })]);
+  ok(useMcpStatusStore.getState().servers !== afterReordered, "tl2360：最后一项 failed → connected 入库（失败归零收起弹窗）");
+
+  // 暂停中的恢复读数即使内容相同也清 paused 与 failStreak（门描述查询健康，
+  // 非载荷内容——tl1496b 语义保留）。
+  useMcpStatusStore.setState({ failStreak: 3, paused: true });
+  useMcpStatusStore.getState().publish([server({ name: "b" }), server({ name: "a" })]);
+  const restored = useMcpStatusStore.getState();
+  ok(restored.paused === false && restored.failStreak === 0, "tl2360：相同快照的恢复读数仍清 paused 与 failStreak");
 }
 
 console.log("\nmcp status chip: item registry");

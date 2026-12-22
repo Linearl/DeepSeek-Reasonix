@@ -17,7 +17,7 @@
 import { create } from "zustand";
 
 import { app } from "../lib/bridge";
-import { mcpServersSignature } from "../lib/mcpStatus";
+import { sameMcpStatusSnapshot } from "../lib/mcpStatus";
 import type { ServerView } from "../lib/types";
 
 type McpStatusState = {
@@ -57,9 +57,13 @@ export const useMcpStatusStore = create<McpStatusState>((set, get) => ({
     // bounded-retry gates clear even when the snapshot itself is unchanged
     // (they describe query health, not payload content).
     if (get().failStreak !== 0 || get().paused) set({ failStreak: 0, paused: false });
-    // Diff gate: identical snapshots never touch state, so React does not
-    // re-render the chip within a refresh cycle (flicker-free acceptance).
-    if (mcpServersSignature(get().servers) === mcpServersSignature(next)) return;
+    // Diff gate (tl2360): identical snapshots never touch state, so React
+    // does not re-render the chip within a refresh cycle (flicker-free
+    // acceptance). The comparison is field-by-field now, so a same-name
+    // failure whose error text or authStatus changed also passes through and
+    // the popover/copy payload refresh in place; content-equal snapshots
+    // still keep the reference (dedupe preserved).
+    if (sameMcpStatusSnapshot(get().servers, next)) return;
     set({ servers: next });
   },
   refresh: () => {
