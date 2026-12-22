@@ -97,6 +97,20 @@ type ScreenMetrics struct {
 	Y      int `json:"y"`
 }
 
+// packMonitorPoint packs a screen coordinate into the single uintptr value a
+// by-value POINT argument occupies on the stack: x in the low 32 bits, y in
+// the high 32 bits. Each word keeps the whole signed coordinate, so negative
+// origins (a display left of or above the primary) survive the call.
+//
+// Regression (2026-12-22): the original code packed y into bit 16 instead
+// (`uint32(uint16(x)) | uint32(uint16(y))<<16`), which truncated both
+// coordinates to 16 bits and overlapped them. On a dual-monitor setup with a
+// display below the primary, a cursor at y=1600 resolved to the primary
+// display — the screenshot captured the wrong screen.
+func packMonitorPoint(x, y int32) uintptr {
+	return uintptr(uint64(uint32(x)) | (uint64(uint32(y)) << 32))
+}
+
 // cursorMonitorRect resolves the monitor that currently holds the mouse
 // cursor. Plan A (tl 1087): the screenshot always targets that one display;
 // MonitorFromPoint with MONITOR_DEFAULTTONEAREST keeps a cursor parked on a
@@ -139,9 +153,7 @@ func cursorMonitorFromPoint() (uintptr, screenshotMonitorInfo, error) {
 	// hand the API freed memory (same hazard class as the unsafe.Pointer
 	// verdict in the task-233 window capture).
 	runtime.KeepAlive(cur)
-	// Pack the POINT as a single uintptr (x low word, y high word) exactly as
-	// the win32 by-value signature expects.
-	packed := uintptr(uint32(uint16(cur.x)) | (uint32(uint16(cur.y)) << 16))
+	packed := packMonitorPoint(cur.x, cur.y)
 	hmon, _, _ := screenshotProcMonitorFromPt.Call(packed, monitorDefaultToNearest)
 	if hmon == 0 {
 		return 0, screenshotMonitorInfo{}, fmt.Errorf("MonitorFromPoint failed for cursor at (%d,%d)", cur.x, cur.y)
