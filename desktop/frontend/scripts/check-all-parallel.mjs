@@ -56,6 +56,10 @@ const checks = [
   ["check:test-url-scheme", "node", ["scripts/check-test-url-scheme.mjs"]],
   ["check:bridge-json-tags", "node", ["../../scripts/check-bridge-json-tags.mjs", "../.."]],
   ["check:bridge-signatures", "node", ["../../scripts/check-bridge-signatures.mjs", "../.."]],
+  // tl2359 B2：桌面 WireEvent 顶层字段来源检查（TS AST × Go 三层标签集合差）。
+  // 独立子检查：旧桥脚本保持单独可用，本检查专门覆盖 wails 事件总线内联传输、
+  // 旧解析不展开的 WireEvent/RecoveryEventFields 组。
+  ["check:wire-contract", "node", ["scripts/check-wire-contract.mjs"]],
 ];
 
 function run(label, command, args) {

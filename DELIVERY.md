@@ -1,74 +1,88 @@
-# tl2413 交付回执 · 输入框引用升级批 B（气泡内会话引用卡片＋重开识别＋编辑重发引用保真＋队列合并编号冲突保护）
+# tl2359 交付 · B1+B2 完整验收
 
-- 分支：**feat-tl2413-ref-bubble**（wt-tl2413，基线 main-v2-stable@f2db3be562）
-- commit：
-  - **6b9581609d** B-1 段（编辑重发引用保真 A26＋队列合并编号冲突保护 A28＋消息身份关联 A31）
-  - **7f7f22a6a6** B-2 段（气泡内引用卡 A24＋重开识别 A25＋说明文案 A32＋bundle/repolint 同笔抬线）
-- 段完成度：**B-1 完成、B-2 完成**（两段同支交付，按任务书 §9 顺序实现）
+**任务**：【空闲额度储备 B】为桌面 WireEvent 增补 Go 发送与前端消费字段核对（P3，排包168）
+**阶段**：完整 B1+B2（本次正式开发，非短窗口）
+**分支**：`test-tl2359`　**基点**：`dbc812491659ae7fa070fe430197139065b4f737`（main-v2-stable tip，2026-12-22）
+**当前 SHA**：见文末提交记录　**工作树**：`github-repo/worktrees/wt-tl2359`（提交后干净）
+**未合入**：仅交开发分支，未 merge / 未推送 / 未出包（等待指定合入方）
 
-## 复现用例实证（任务书 §10 证据边界，先复现后动手）
+## 改动面（共 5 处，全为新增测试与检查，零产品代码改动）
 
-| GPT 隔离实验 | 我方复现结果 | 处置 |
+| 文件 | 内容 |
+|---|---|
+| `desktop/internal/desktop/tabcore/wire_contract_2359_test.go` | B1 Go 半边：真实 `ToWireTabWithSubmission` 三形态产出 × 样例子集比较 × 缺席约束 × 突变对照 + `TestWireContract2359Regen` 样例再生入口（env 门，默认只读） |
+| `desktop/internal/desktop/tabcore/testdata/wire-user-input-2359.json` | B1 共同样例（Go 实发 × 前端消费单一事实源；emittedAt 归一 1750000000000） |
+| `desktop/frontend/src/__tests__/tl2359-wire-contract.test.ts` | B1 前端半边：读同一样例直接送 reducer + `keyof WireEvent` 编译期约束 + 历史页场景 + 突变对照 |
+| `desktop/frontend/scripts/check-wire-contract.mjs` | B2 子检查：TS 编译器 AST（WireEvent + RecoveryEventFields）× Go 三层显式标签集合差 + `--selftest` 12 项突变对照 |
+| `desktop/frontend/scripts/check-all-parallel.mjs` | B2 接线：`check:wire-contract` 进并行检查链（原桥脚本未动、保持单独可用） |
+
+## B1 证据：Go 实发 × 前端真实消费同源
+
+**三形态**（固定 tab-2359 / epoch-2359 / 代次 7，事件 `event.Event{Kind: UserInput, Text: "question-2359", ItemID: "inbox-2359", MessageID: "m-2359"}`）：
+- **plain**：空 submission → `WireEventTab` 本体，无 `submissionId`，`messageId="m-2359"`
+- **correlated**：`submit-2359` → 包 `CorrelatedWireEventTab` 外层，`submissionId="submit-2359"`
+- **legacy**：MessageID 空 → 无 `messageId` 键（omitempty 字节兼容面）；三形态均无 `msgId`
+
+**测试读数**：
+- `TestWireContract2359`（含 `mutation-msgId-rename-is-rejected` / `mutation-unknown-key-injection-passes` 子测试）：PASS（`go -C desktop test -v -run WireContract2359 ./internal/desktop/tabcore` 实际运行确认）
+- `tl2359-wire-contract.test.ts`：**51 passed, 0 failed**（S1 键值缺席 / S2 三形态真实进 reducer 含前后状态检查 / S3 已加载历史页入列方向 / S4 先事件后历史 / S5 异 ID 同文 2 行对照 / S6 无 ID 兼容 / S7 突变对照 / OBS 输入顺序观察）
+
+**旧失败摘要（破坏即红实证）**：
+1. 样例回放 tl2356 修复前形态（messageId→msgId 改名）→ 红 `样例 plain case 缺 messageId——带 id 形态必须显式固定该键`
+2. 并存形态（保留 messageId 额外拼 msgId）→ 红 `case plain: 样例键 "msgId" 在实际 wire 输出中不存在`
+3. 前端 S7：改名副本被校验器点名 `messageId 缺失` + `未知键 msgId`；并存 msgId 被点名；注入无关新键（`futureOptionalField`）校验通过与 reducer 消费不受影响（正向对照绿）
+4. 两层防线：样例完整性自检（缺依赖键红）+ 子集比较（样例键在实际输出不存在红）；实际输出新增无关键不参与比较（允许演进）
+
+## B2 证据：顶层字段来源检查（含继承与嵌入）
+
+**主检查**：`node scripts/check-wire-contract.mjs` → PASS：TS 传输键 60（WireEvent 57 + RecoveryEventFields 继承 3）/ Go 可发键 62（eventwire.Event 51 + WireEventTab 10 + CorrelatedWireEventTab 1）；`TS−Go=∅`；`messageId` 双侧在场；Go 独有键恰为 `runtimeState, sessionCurrent`（信息性放行）——与任务书预估完全一致。继承存在性、`types.ts:555` 同行双字段（制表符形态）由 AST 解析覆盖并带哨兵断言。
+
+**selftest 12 项突变对照**（`--selftest`，同一检查函数、内存副本、不写盘）：当前源通过 / TS 改名退回 msgId 红（点名 msgId）/ 删 extends RecoveryEventFields 红 / 丢外层嵌入红（submissionId 失源）/ 两侧删 messageId 红（双侧断言路径）/ 仅 Go messageId 键漂移红（集合差路径）/ Go 新增可选字段通过 / Go 无标签字段红 / 未知嵌入红 / types.ts 解析为空红 / **git 回放 `26f844998a^` types.ts（msgId 旧键形态）红**。日常检查不依赖 Git（回放项不可达时其余 11 项即独立确定性对照）。
+
+**真实旧形态红摘要**（回放单独执行）：`前端独有键（TS 声明但 Go 发不出）1 个：msgId` + `WireEvent 缺 messageId 声明`，exit 1。
+
+**接线**：`check-all-parallel.mjs` 17 项全过（`check:wire-contract` 1.2s；bridge-json-tags / bridge-signatures / fork-integrity 900/900 / architecture 全绿——tl72/tl1842 桥检查原样保留未动）。
+
+## 验证读数汇总
+
+| 检查 | 命令 | 结果 |
 |---|---|---|
-| §2.4 格1/2/5（尾部匹配成功保留隐藏头） | **成立**（现路径即保真） | 无需改动，测试钉住 |
-| §2.4 格3 路径别名（显示 @D:/docs/ vs 提交 @token/docs/）丢引用 | **成立**（复现脚本实证：输出退回裸 fallbackSubmit） | 修复＝剥头恢复（restored）：解析器严格模板+互证成功 → 隐藏头逐字拼回+正文区间替换编辑稿 |
-| §2.4 格4 粘贴块展开丢引用 | **成立** | 同格3 剥头恢复 |
-| 队列合并两 {1}（mergeGuidanceTexts 拼接） | 纯函数层成立（拼接产物确含两个 {1}）；批A 已落守卫（mergeGuidanceWithNext + Composer 手工按钮 toast），本件复验+补读全保护 | 无需新修 |
-| §2.2 同文异源（手输相同全文） | 互证规则可执行覆盖：头部行出现在显示稿 → 整体拒绝（不剥字不画卡） | 解析器 displayText 互证 |
+| eventwire 包级 | `go test -count=1 ./internal/eventwire` | ok 1.784s（含 tl2256 `TestToWireUserInputCarriesMessageID` 通过） |
+| tabcore 包级 | `go -C desktop test -count=1 -timeout 30m ./internal/desktop/tabcore` | ok（独立 GOCACHE） |
+| 前端三文件 | `tsx-test.mjs` tl2359 + tl2256 + tl2256r2 | **51 + 42 + 19 = 112 passed, 0 failed** |
+| typecheck | `pnpm test:typecheck` | tl2359 相关 **0** 诊断；29 条基线外为**预存**（tl2370 21 + tl2413 系列 8，主线 tip 预存，与本件无关，分列待主线处理） |
+| 并行检查链 | `check-all-parallel.mjs` | 17/17 PASS（wire-contract 新增在内） |
+| 绑定核对 | wails generate module（`~/go/bin/wails.exe`）+ 三脚本 | signatures OK 1004/1004、json-tags OK 97、fork-integrity 900/900、architecture clean |
+| build | `pnpm build` | exit 0，耗时 145s；bundle budgets 全 PASS 且与基线持平（initial JS gzip 505.0/505.1 KiB、deferred 935.0/935.3 KiB 等）——本件改动（测试/检查脚本）不进 vite 产物，**bundle 零增量**；type 新增诊断 0 |
 
-## 验收逐条（A24–A32）
+## 已覆盖部分免改造证据
 
-| # | 结果 | 证据层 | 读数 |
-|---|---|---|---|
-| A24 气泡内即时卡 | **过**（代码+DOM；真机段遗留） | tl2413-ref-bubble-dom 26 断言 | 三张卡升序（{1}/{3}/附带不编号）、正文 {N} 原样、data-transcript-selection-ignore、复制钮读屏名含标题 |
-| A25 重开识别 | **过** | tl2413-ref-cards 41 + ref-bubble-dom | 已知可逆新消息卡与即时卡一致（title/ID 原值）；伪头/同文异源/旧稿/空提交稿不误画不删字；8KiB 预算；三语模板 |
-| A26 编辑重发保真 | **过** | tl2413-edit-replay 28 + edit-replay-dom 72（restored×3+degraded×3 竞态族） | 五格表全过：格3/格4 restored（隐藏头恰好一份）；转录伪分隔 degraded 停靠（onEdit=0、警示条、编辑稿保留、留编辑/仅可见正文两选择） |
-| A28 队列保护 | **过** | tl2413-inbox-queue-guard-dom 9 + Go TestMergeInboxEnvelopeSegmentsKeepNumberedRefs | 含 {N} 合并拦（Update/Delete=0）、普通合并照常、读全失败不更新不删除不进编辑器；Go 面合并稿分段保留+头部形态契约 |
-| A31 身份关联 | **过** | tl2413-ref-summary-identity 16（基线=tl2256 R4 已滚合 864dd55f8e；wt 起点 f2db3be562） | 同文两条只带摘要条出卡；turn_admitted 后摘要随 messageId 原位迁移不串行；迟到回执不串线 |
-| A32 说明文案 | **过** | tl2413-ref-cards 41 | 三语 14 键无缺；三态文案（已附带 N 条/无可用对话内容/读取失败未附带内容）；无「已省略」「会话为空」字样（B22 红） |
-| 交叉义务 | **过** | 批A tl2409a 三套件 66+32+11；tl2256r4 三套件 75+42+15；tl2411 Go 族 | 全绿（批A A1–A30 未破） |
+- **tl2356 msgId/messageId 错配修复不重做**：`26f844998a` 经 `git merge-base --is-ancestor` 确认为基点祖先；现行 `types.ts` 已是 `messageId` 真键（4 消费点已对齐）；`wire_message_id_tl2256_test.go` 在 eventwire 包级测试中通过。本件只增核对，不动该修复。
+- **tl72/tl1842 桥检查保留**：仓根 `scripts/` 零改动（`git diff HEAD --stat -- scripts/` 空），两桥脚本独立运行全绿。
+- **eventwire/tl2355 既有测试沿用**：`wire_message_id_tl2256_test.go`、`wire_turn_user_message_tl2355_test.go` 原样在库原样通过，未重复改造。
 
-## 门禁读数
+## 另记观察（不并入本件修复，交协调线核对）
 
-- **tsc --noEmit**：基线外诊断 **0**（唯一诊断 `bridge.ts` wailsjs 模块缺失＝fresh wt 无生成物的基线同款，主仓无此目录，构建时生成）
-- **check-lazy-boundaries**：PASS（30 目标 clean）——首版曾因 submitHeadRefBlock 静态 import 三语 locale 焊死懒边界（initial 500→935 KiB 实证），改硬编码骨架+同源对偶测试修复
-- **vite build**：exit 0
-- **check-bundle-budget.mjs**：exit 0 全 PASS——initial 504.1/505.1、deferred 934.8/935.3、largest initial chunk 267.0/268.0、largest deferred 115.4/130.0、zh 146.3/146.8、zh-TW 148.5/148.8、raw initial 2721.8/2722.8、largest raw 944.0/950.0
-- **repolint**（不带 -update 复核）：**clean**（6369 baselined，essay 红已修＝Go 测试头注释 9→4 行；file-size 5 文件+repo total 走 -update 自动通道同笔抬线，no-drip 报备）
-- **三语 locale**：zh/en/zh-TW 各 6955 键互等，18 新键三语齐
-- **Go**：internal/control tl2411/tl2413 族 + 合并两测全过；全包测试后台跑（30m 超时版，见「遗留」）
+任务书记录（基准 `0534d13562`）：「先 history_replace 后 event 可见两条；反向先 event 后 history_rebase 只留 m-other 一条（未匹配到 ID 后仍可能按文本折叠）」。
 
-## sidecar 核对（仓库纪律 11 / 任务书 §8）
+**最新代码（基点 dbc8124916）实测**：
+- 先 history_replace(m-other, 同文) 后 event(m-2359, 同文)：**2 行**（与任务书一致，已固化为 S5 断言）；
+- 先 event(m-2359, 同文, 带 itemId) 后 history_rebase(m-other, 同文)：**2 行都保留**（h0-0:m-other + u0:m-2359）——与任务书基准描述**不同**。原因：tl2256r4 (B3) 给 `userLiveRowPageTwin`（surfaceAdmission.ts）加了 `!item.messageId` guard——带 id live 行一律不进文本孪生，异 id 同文=不同消息绝不按正文折叠；其注释自证旧「异 ID 同文退回文本比较」是 3/3 只剩 M1 的漏显 bug（guard 是防同文误删承重墙，破坏即红对偶钉在 tl2256r4 用例）。
+- 无 id live 行（hostAnnounced 形态）+ 同文页行：文本折叠照旧（rebase 后折剩页行 1 行）——tl1712/tl1902 路径现状保持。
 
-本件对 f2db3be562 基线的真实改动面 20 文件（前端 19+Go 测试 1），**零触碰** transcript kernel / transcriptStore / 投影 / hashing / history_slice / JSONL 面；提交文本拼接逐字未改（buildSessionContext 仅返回结构加 perRef 统计，text 产物一致）；refSummary 是内存旁路摘要不进模型输入。投影签名与首次请求前缀口径零变化，无需只读副本实测对比。
+结论：任务书描述的「反向只留一条」在当前主线已被 tl2256r4 guard 取代（带 id 行为按身份各自保留，漏显 bug 已修）。reducer 未做任何改动；两个观察值（带 id 2 行 / 无 id 1 行）均在 `tl2359-wire-contract.test.ts` OBS 块以非断言输出记录，请协调线核对真实业务预期。
 
-## 破坏即红清单（全部落地并有断言）
+## Non-goals 遵守与回退
 
-- B16（全文找 {1}/从转录标题推断附带）：ref-bubble-dom——正文伪 {1} 不出卡、无摘要无「已附带」
-- B17（退回裸显示稿/重复拼头）：edit-replay——头部恰好一份断言、旧函数裸退对照面
-- B18（手工合并两 {1}/跨段认号/预览覆盖）：queue-guard-dom Update/Delete=0 + tl2409a R15 复跑 + Go 合并稿形态契约
-- B21（按正文补卡/第三种键）：ref-summary-identity——无摘要行不补挂、摘要不从同文行串过来
-- B22（「已省略 N 条」/「会话为空」）：ref-cards 字面断言
-- 同源对偶（新增）：硬编码三语骨架 vs locale 运行时产物互证（三语×七类+转录头尾配对）——locale 改模板即红
+未改收发协议、GC、Wails 生成物、reducer 产品逻辑、消息 ID 生成、历史投影、运行时性能、现有基线；未引入新编译依赖（B2 子检查只消费 frontend 已安装的 typescript）；无前端环境时的检查流程未变（子检查 `--selftest` 突变对照独立于 Git 历史）。
+回退：整支 revert 即回到基点（本件零产品代码改动）；或按块回退 B2 接线（check-all-parallel.mjs 一处）/ B1 测试与样例（三个新文件）。tl2356 原修复（26f844998a）不受影响。
 
-## bundle/repolint 抬线报备（no-drip）
+## 预存失败与未测项
 
-| 线 | 旧→新 | 本件实测 | 依据 |
-|---|---|---|---|
-| initial JS gzip | 500.0→505.1 | 504.1 | 气泡卡功能面（设计使然静态面，懒边界 30 目标全绿佐证非泄漏）；基线已余 0.2 预存超线 |
-| largest initial chunk | 264.0→268.0 | 267.0 | 同源 |
-| raw initial JS+CSS | 2710.0→2722.8 | 2721.8 | 基线 2706.9 余 3.1；增量含三语 18 键×3 |
-| zh-TW 词典 | 148.5→148.8 | 148.5（恰等） | 抖动必炸区先例 +0.3 |
-| repolint file-size | -update 自动 | App+22/Composer+64/Message+69/Transcript+2/useController+8 净行 | tl2405 判例（c883dbae83）同款 no-drip 报备 |
+- typecheck 29 条基线外诊断为 tl2370/tl2413 系列预存（主线 tip 带病，本件未触及对应文件），按纪律分列，不在本件修。
+- 桌面根包（`desktop` 包级 928s-2696s 档）未跑——本件未改任何产品代码，改动面全在 tabcore 测试 / 前端测试 / 检查脚本，包级跑 tabcore + eventwire 已覆盖改动直接触及的 Go 面。
+- 时序类 ×3：本件无新时序逻辑（纯契约核对），未适用 ×3；对照类稳定性以 mutation 子测试固定。
 
-## 遗留项
+## tl 状态与下一步
 
-1. **真机验收段未做**（A24 真机 ×1、A25 大字段预览真机、A26 Windows 桌面运行时）：任务书要求的 Windows 桌面运行时验收需协调线装机执行；DOM 层已覆盖同等断言（浏览器 jsdom）。
-2. **internal/control 全包测试判定＝超时+栈转储卡死**（20261222 54 分钟后核实）：`-timeout 30m` 后台进程已死、输出文件 0 字节（连 panic 栈转储都未落盘）、系统无残留 go/test 进程——非测试失败，是长测进程静默死法（两次实测：10m 与 30m 超时版同结局）。**绿色证据以子集为准**：TL2411/TL2413/Merge/Strip 族与本次新增 `TestMergeInboxEnvelopeSegmentsKeepNumberedRefs`/`TestMergeInboxEnvelopeSingleSegmentStaysVerbatim` 均显式跑过全绿（0.4s 级）。滚合点复跑建议：分包分批（`go test ./internal/control/ -run` 按族切）或带 `-v` 落盘逐测试读数，不跑整包一把梭。
-3. **A28 Composer 整体挂载链**（InboxSnapshot→pendingGuidance→lazy Shelf）在 tsx runner 下未能复现（改 Shelf 直挂验证按钮激活面+守卫纯函数层）；读全双态（readGuidanceBodyFull）的写回保护由代码走查+Go 面覆盖，真机验收段补完整链。
-4. **A25 附带对话卡重开态**：历史行只还原编号卡（附带条数不在提交稿头部结构里可靠恢复，不虚构结果——R2「宁少画」口径）。
-5. React 19 + jsdom 的受控 textarea onChange 在 IE polyfill 分支不稳定（本测试改 fiber 直调 updateDraftText 同一代码路径）；真实键入路径由真机段覆盖。
-
-## 滚合注意
-
-- 基线 f2db3be562 之后主线已前移（tl2414/tl2405/tl2415/tl2370 等已滚合），本分支未 rebase；滚合点按「批A 先滚合、批B 后开工」既定顺序执行，合并点把批A/tl2411/tl2256r4 测试族一起复跑（任务书 §4.1）。
+tl2359 = in_progress（完整 B1+B2 已交付，**不标 done**——滚合由指定合入方执行，合入后同笔写 done + 合入 SHA）。下一条命令：合入方 `git -C <主仓> merge test-tl2359` 前先过三证核验（ancestry / wt 干净 / rev-list 非零）。

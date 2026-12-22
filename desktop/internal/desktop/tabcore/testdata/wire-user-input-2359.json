@@ -1,0 +1,35 @@
+{
+  "$comment": "tl2359 B1 共同样例（Go 实发 × 前端真实消费单一事实源）。由 desktop/internal/desktop/tabcore/wire_contract_2359_test.go 的 TestWireContract2359Regen 从 ToWireTabWithSubmission 真实 json.Marshal 输出产生；再生命令=TL2359_REGEN=1 go -C desktop test -run TestWireContract2359Regen ./internal/desktop/tabcore。正常测试只读，样例不随测试自动刷新。emittedAt 已归一为固定值；cases 为依赖键子集，实际输出多出的无关可选键不参与比较。",
+  "cases": {
+    "correlated": {
+      "emittedAt": 1750000000000,
+      "itemId": "inbox-2359",
+      "kind": "user_input",
+      "messageId": "m-2359",
+      "runtimeEpoch": "epoch-2359",
+      "sessionGeneration": 7,
+      "submissionId": "submit-2359",
+      "tabId": "tab-2359",
+      "text": "question-2359"
+    },
+    "legacy": {
+      "emittedAt": 1750000000000,
+      "itemId": "inbox-2359",
+      "kind": "user_input",
+      "runtimeEpoch": "epoch-2359",
+      "sessionGeneration": 7,
+      "tabId": "tab-2359",
+      "text": "question-2359"
+    },
+    "plain": {
+      "emittedAt": 1750000000000,
+      "itemId": "inbox-2359",
+      "kind": "user_input",
+      "messageId": "m-2359",
+      "runtimeEpoch": "epoch-2359",
+      "sessionGeneration": 7,
+      "tabId": "tab-2359",
+      "text": "question-2359"
+    }
+  }
+}
