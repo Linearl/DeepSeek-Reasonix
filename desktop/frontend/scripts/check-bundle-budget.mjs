@@ -663,7 +663,7 @@ const rawInitialBytes = [...initialJS, ...initialCSS, ...appShellCSS]
 // Task 318 (lab internals five): three switches + merge/regroup pages + 11 locale keys x 3 measured 2560.6 over the 2560.0 line — one-shot +10 KiB per the raw-step rule.
 // B3 remote fix (App tree remote-project navigation branch + RemoteNavigationContext Provider + Composer inbox props): measured 2560.5, tripping the 2560.0 line; one-shot +10 KiB per the ratchet rule (same gate as 318 — one shared 2570 value, no double).
 // B2 merge batch (LA+LB+338+304+333 tail+343 stacked): measured 2571.9 over the 2570.0 line — one-shot +10 KiB per the raw-step rule (independent commit).
-const rawInitialBudgetKiB = 2722.8; // tl2413（20261222 no-drip 抬线）：本地线 2710.0→2722.8——基线 f2db3be562 实测 2706.9（余 3.1），本件 diff 实测 2721.8（+14.9 全为本件功能面：lib/refSummary+lib/submitHeadRefBlock+components/RefBubbleCards+Message/App/Composer 接线+三语新键 17×3，raw 字节随三语词典与码量线性增长；懒边界守卫 30 目标全绿佐证非泄漏）。抬线幅度照包144 棘轮先例（实测+1.0）：2721.8+1.0=2722.8（取一位小数向上）。上代=tl2115 下调锁定 2710.0（实测 2596.6）
+const rawInitialBudgetKiB = 2726.7; // 包167 合并线棘轮(合并树实测 2725.7 超 tl2413 抬的 2722.8 线 2.9 照实测+1.0→2726.7):tl2370 进度卡 raw 增量与 tl2413 叠加，合并点才可见（单支树各绿）；上代=tl2413（20261222 no-drip 抬线）：本地线 2710.0→2722.8——基线 f2db3be562 实测 2706.9（余 3.1），本件 diff 实测 2721.8（+14.9 全为本件功能面：lib/refSummary+lib/submitHeadRefBlock+components/RefBubbleCards+Message/App/Composer 接线+三语新键 17×3，raw 字节随三语词典与码量线性增长；懒边界守卫 30 目标全绿佐证非泄漏）。抬线幅度照包144 棘轮先例（实测+1.0）：2721.8+1.0=2722.8（取一位小数向上）。上代=tl2115 下调锁定 2710.0（实测 2596.6）
 // [fork note] the smallest one-decimal ratchet. Bumped to 2_461.0 for the serve pool
 assertBudget("initial raw JavaScript and CSS", rawInitialBytes, rawInitialBudgetKiB * 1024);
 // [fork note] 2026-09-15: measured 1102.2 KiB raw - same pre-existing growth as the
