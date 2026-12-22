@@ -34,7 +34,7 @@ export interface SelectedTextContextParts {
 
 export const SELECTED_TEXT_MAX_CHARS = 12_000;
 const SELECTED_TEXT_TRUNCATION_MARKER = "\n\n[Selection truncated]";
-const SELECTED_TEXT_CONTEXT_OPEN = "<reasonix-selected-chat-context>";
+export const SELECTED_TEXT_CONTEXT_OPEN = "<reasonix-selected-chat-context>";
 const SELECTED_TEXT_CONTEXT_CLOSE = "</reasonix-selected-chat-context>";
 
 export function normalizeSelectedText(value: string): { text: string; truncated: boolean } {

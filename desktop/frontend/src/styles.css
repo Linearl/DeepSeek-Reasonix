@@ -5959,6 +5959,25 @@ a[href] {
   justify-content: flex-end;
   gap: 8px;
 }
+/* tl2413（批 B）R3/A26：编辑重发 replay 退化警示条——停在编辑态、给两个
+   显式选择（留编辑 / 以新消息仅发送可见正文），绝不静默丢隐藏引用。 */
+.msg-edit__replay-warning {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--warn-border, rgba(214, 158, 46, 0.55));
+  border-radius: var(--button-radius);
+  background: var(--warn-bg, rgba(214, 158, 46, 0.12));
+  color: inherit;
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+.msg-edit__replay-warning-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
 .msg-edit__btn {
   min-height: 34px;
   padding: 0 14px;

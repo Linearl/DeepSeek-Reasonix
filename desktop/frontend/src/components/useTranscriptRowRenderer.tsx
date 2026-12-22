@@ -42,6 +42,7 @@ export function useTranscriptRowRenderer({
   onViewVersions,
   onEditPrompt,
   onResendPrompt,
+  onSendVisibleOnly,
   onRewind,
 }: {
   tabId?: string;
@@ -72,6 +73,9 @@ export function useTranscriptRowRenderer({
   onEditPrompt?: (turn: number, displayText: string, submitText?: string) => boolean | void | Promise<boolean | void>;
   /** 任务461-P3: one-click resend for a failed submission (same channel as onEditPrompt). */
   onResendPrompt?: (turn: number, displayText: string, submitText?: string) => boolean | void | Promise<boolean | void>;
+  /** tl2413（批 B）R3/A26：编辑重发 replay 退化时「以新消息仅发送可见正文」
+   * （不带隐藏上下文、不回退历史）。 */
+  onSendVisibleOnly?: (displayText: string, submitText: string) => boolean | void | Promise<boolean | void>;
   onRewind?: (turn: number, scope: string) => void;
 }): (row: TranscriptRow) => ReactNode {
   const t = useT();
@@ -108,6 +112,7 @@ export function useTranscriptRowRenderer({
           failed={row.item.failed} createdAt={row.item.createdAt} turn={row.turn}
           anchorId={questionAnchorId(row.item.id)} onEdit={onEditPrompt}
           onResend={onResendPrompt}
+          onSendVisibleOnly={onSendVisibleOnly}
           // tl1611: a steer's next-turn materialization carries the ↪ mark on
           // the entity row (pairing stamped in the reducer's user_input case).
           steerMark={row.item.steerProvenance === true}

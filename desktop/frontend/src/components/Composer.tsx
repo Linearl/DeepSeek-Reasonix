@@ -3900,12 +3900,18 @@ export function Composer({
     const next = index >= 0 ? queue[index + 1] : undefined;
     if (!next) return;
     try {
+      // tl2413（批 B）R4/A28：读全失败 → 不更新、不删除、不重排（用预览合并
+      // 会把截断稿写回完整原件）。
       const currentBody = item.id.startsWith("local-")
         ? (item.submitText.trim() || item.text.trim())
-        : await readGuidanceBody(item);
+        : await readGuidanceBodyFull(item);
       const nextBody = next.id.startsWith("local-")
         ? (next.submitText.trim() || next.text.trim())
-        : await readGuidanceBody(next);
+        : await readGuidanceBodyFull(next);
+      if (currentBody === null || nextBody === null) {
+        showToast(t("composer.guidanceReadFailed"), "warn");
+        return;
+      }
       // tl2409（R15）：含 {N} 编号引用的项不手工合并——合并产物会出现两个
       // 同号定义。（自动合并路径由 mergeGuidanceWithNext 的守卫统一覆盖。）
       if (guidanceTextHasNumberedReference(currentBody) || guidanceTextHasNumberedReference(nextBody)) {
@@ -3939,21 +3945,35 @@ export function Composer({
   const [guidanceCompose, setGuidanceCompose] = useState<{ id: string; tabId: string } | null>(null);
   const guidanceComposeStashRef = useRef<ComposerDraft | null>(null);
 
-  const readGuidanceBody = async (item: PendingGuidance): Promise<string> => {
+  // tl2413（批 B）R4/A28：读全双态。ReadInboxItem 失败 = 读全失败 → 返回
+  // null；调用方允许看预览，但**不得用预览覆盖原件**（更新 / 删除 / 重排全停）。
+  const readGuidanceBodyFull = async (item: PendingGuidance): Promise<string | null> => {
     const preview = item.submitText.trim() || item.text.trim();
     if (item.id.startsWith("local-")) return preview;
     try {
       const env = await app.ReadInboxItem(tabId || "", item.id);
       return (env.submitText || env.displayText || preview).trim() || preview;
     } catch {
-      // Preview-only text still beats refusing to open the editor at all.
-      return preview;
+      return null;
     }
+  };
+
+  // 纯预览读（只读不写）：读全失败回退预览文本——预览展示的诚实回退
+  // （A28「允许看预览」），任何改写路径不得使用本函数。
+  const readGuidancePreview = async (item: PendingGuidance): Promise<string> => {
+    const full = await readGuidanceBodyFull(item);
+    return full ?? (item.submitText.trim() || item.text.trim());
   };
 
   const beginGuidanceCompose = async (item: PendingGuidance) => {
     if (guidanceCompose) return;
-    const body = await readGuidanceBody(item);
+    const body = await readGuidanceBodyFull(item);
+    if (body === null) {
+      // 读全失败：预览可以看（队列预览语义），但带着预览进编辑器、保存时就会
+      // 用截断稿覆盖完整原件（A28 的「不允许用预览覆盖」）。直接拒绝打开编辑。
+      showToast(t("composer.guidanceReadFailed"), "warn");
+      return;
+    }
     const stash = snapshotComposerDraft();
     guidanceComposeStashRef.current = stash;
     restoreComposerDraft({ ...stash, text: body });
@@ -7049,7 +7069,7 @@ export function Composer({
             onMergeNext={collabGuidanceMergeEnabled ? (item) => void mergeQueuedGuidance(item) : undefined}
             mergeMode={inboxMergeMode}
             onEdit={(item) => void beginGuidanceCompose(item)}
-            onPreviewText={(item) => readGuidanceBody(item)}
+            onPreviewText={(item) => readGuidancePreview(item)}
           />
         </Suspense>
       )}

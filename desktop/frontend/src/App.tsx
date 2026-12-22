@@ -5067,6 +5067,23 @@ export default function App() {
     }
   }, [activeTab?.readOnly, activeTabId, clearContextPending, controllerReady, hydratePlaceholderActive, sendToTab, state.approval, state.ask, state.items, state.messageAction, state.running, rewindForTabDetailed]);
 
+  // tl2413（批 B）R3/A26：编辑重发 replay 退化时的第二选择——以新消息仅发送
+  // 可见正文。不回退历史、不带隐藏上下文（调用方已保证 submit 无隐藏段），
+  // 历史保持原样（原消息与其后回合原封不动）。
+  const handleSendVisibleOnly = useCallback(async (displayText: string, submitText: string): Promise<boolean> => {
+    const sourceTabId = activeTabId;
+    if (!sourceTabId || activeTab?.readOnly || !controllerReady || hydratePlaceholderActive || state.running || state.messageAction != null || state.approval != null || state.ask != null || clearContextPending) return false;
+    const next = displayText.trim();
+    const submit = submitText.trim();
+    if (!next || !submit) return false;
+    try {
+      await sendToTab(sourceTabId, next, submit, "");
+      return true;
+    } catch {
+      return false;
+    }
+  }, [activeTab?.readOnly, activeTabId, clearContextPending, controllerReady, hydratePlaceholderActive, sendToTab, state.approval, state.ask, state.messageAction, state.running]);
+
   // tl1342②: the failed-message resend button's dedicated handler. The old
   // wiring reused handleEditPrompt, whose rewind-first flow is wrong for a
   // FAILED submission (it never entered the backend conversation, so the
@@ -7015,6 +7032,7 @@ export default function App() {
                       onViewVersions={() => requestTopicVersionsForSession(tabMetas.find((tab) => tab.id === (visibleTranscriptTabId ?? activeTabId)) ?? activeTab)}
                       onEditPrompt={handleEditPrompt}
                       onResendPrompt={handleResendFailedPrompt}
+                      onSendVisibleOnly={handleSendVisibleOnly}
                       onRewind={handleMessageAction}
                       checkpoints={state.checkpoints}
                       actionPending={state.messageAction != null}
