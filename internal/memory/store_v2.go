@@ -639,6 +639,12 @@ func (s Store) SaveWithOptions(m Memory, opts SaveOptions) (SaveResult, error) {
 	} else {
 		m.Scope = NormalizeFactScope(string(m.Scope))
 	}
+	// tl2405 size caps: truncate-first + structural backstop (index_limits.go).
+	capped, capErr := enforceMemorySizeCaps(m)
+	if capErr != nil {
+		return SaveResult{}, capErr
+	}
+	m = capped
 	if err := s.validateSave(m); err != nil {
 		return SaveResult{}, err
 	}

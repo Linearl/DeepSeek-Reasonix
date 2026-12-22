@@ -401,9 +401,12 @@ func renderIndexLine(name string, m Memory) string {
 	if ResolveActivation(m) == ActivationPinned {
 		marker = " pinned" // the body already rides session-context; no need to read it
 	}
+	// tl2405: the description is capped at render time so a legacy oversized
+	// entry heals on every rewrite, not only on the next Save.
 	return fmt.Sprintf("- [%s](%s.md) — [%s/%s%s] %s",
 		displayTitle(m.Title, name), name,
-		NormalizeFactScope(string(m.Scope)), NormalizeType(string(m.Type)), marker, oneLine(m.Description))
+		NormalizeFactScope(string(m.Scope)), NormalizeType(string(m.Type)), marker,
+		truncateRunes(oneLine(m.Description), IndexDescriptionMaxRunes))
 }
 
 // List returns the saved memories parsed from their files, sorted by name. Used
@@ -818,9 +821,12 @@ func oneLine(s string) string {
 
 // displayTitle is the index link label: the given title, or a de-kebabed name
 // when none was supplied, so a bare slug never leaks into the index.
+// tl2405: bounded to IndexTitleMaxRunes at the single shared choke point, so
+// every surface that renders a label (persisted index, prompt index, recall,
+// pinned tier) inherits the cap without each one re-deriving it.
 func displayTitle(title, name string) string {
 	if t := oneLine(title); t != "" {
-		return t
+		return truncateRunes(t, IndexTitleMaxRunes)
 	}
-	return strings.ReplaceAll(name, "-", " ")
+	return truncateRunes(strings.ReplaceAll(name, "-", " "), IndexTitleMaxRunes)
 }

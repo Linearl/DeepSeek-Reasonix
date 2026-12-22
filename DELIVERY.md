@@ -1,94 +1,82 @@
-# tl2406 交付回执 — 记忆索引畸形行永生机制治理
+# tl2405 交付回执 — 记忆系统大小治理：索引行/条目长度上限+写入大小闸
 
-- **分支**：`fix-tl2406-malformed-index`（基于 main-v2-stable @ f2db3be562）
-- **工作树**：`github-repo/worktrees/wt-tl2406/`
-- **状态**：开发完成，验收 6 条全部落地（读数见下），未 merge（按纪律交分支）
+- **分支**：`fix-tl2405-memory-size-governance`（基于 main-v2-stable @ 0b4dd7a59e，含 tl2406 滚合件）
+- **工作树**：`github-repo/worktrees/wt-tl2405/`
+- **状态**：开发完成，验收 5 条全部落地（读数见下），未 merge（按纪律交分支）
+- 约定沿用 tl2406：本文件为分支随附回执，滚合后由下一件覆盖。
 
 ## 交付面
 
-### B 段（核心）断永生 + 流式化
 | 文件 | 内容 |
 |---|---|
-| `internal/memory/index_limits.go` | **阈值常量单源 + 结构判据**（tl2405 消费，见下） |
-| `internal/memory/index_scan.go` | 流式逐行扫描器（任意行长内存有界；UTF-16 BOM 拒绝；截断上报） |
-| `internal/memory/index_flush_tl2406.go` | `flushIndexIn` 流式重写（两遍扫描：classify → execute）+ 写入侧自愈 |
-| `internal/memory/store_index.go` | `indexLinesExceptIn` 流式化（删除整读 `readIndexIn`） |
-| `internal/memory/store.go` | 旧 `flushIndexIn` 移除（指针注释） |
+| `internal/memory/index_limits.go` | **新增 4 个写入侧阈值常量**（与 tl2406 既有常量同文件单源）+ `enforceMemorySizeCaps`（Save 入口字段截断+响亮日志）+ `CheckIndexLineBudget`（单行总长结构性拒绝） |
+| `internal/memory/store_v2.go` | `SaveWithOptions` 接入 caps（截断→单行预算拒绝→既有校验，全部在落盘前，净 +6 行） |
+| `internal/memory/store.go` | `displayTitle` 收口 `IndexTitleMaxRunes`（单一咽喉点，持久索引/prompt 索引/召回/pinned 四面同享）；`renderIndexLine` desc 截断（遗留超长条目每次重写自愈） |
+| `internal/memory/index_flush_tl2406.go` | flush 写回侧**文件级大小闸**：产物将超 `IndexFileMaxBytes` 时只拒巨行（≥`ManagedIndexLineMaxBytes`）追加，正常条目永远放行；流式写入器加字节记账（不新增任何读文件代码，静态流式门零风险） |
+| `internal/memory/size_governance_tl2405_test.go` | 6 个新用例（破坏即红/字段截断/结构性拒绝/闸降级/闸不阻断/截断回路） |
 
-### A 段存量治理工具
-| 文件 | 内容 |
-|---|---|
-| `internal/memory/reclaim.go` | `ReportMalformedIndex`（只读报表，任意文件含备份）/ `ReclaimMalformedIndex`（备份→重建→隔离→原子发布，幂等） |
-| `cmd/memoryindexreclaim/main.go` | CLI 入口（`-file` / `-dir -report` / `-dir -execute`） |
+## 常量归属（DP-0049 单源声明）
 
-### 测试件（4 个新增测试文件）
-`index_scan_tl2406_test.go`（8 测试）、`index_flush_tl2406_test.go`（6 测试）、`reclaim_tl2406_test.go`（6 测试）、`reclaim_memory_tl2406_test.go`（1 内存安全门）
+**消费 tl2406 导出**：`ManagedIndexLineMaxBytes = 4096`（写入侧单行预算+闸的巨行判据，与读侧隔离共用同一值）；`classifyIndexLine`/`ReclaimedDirName` 本件未新增消费面。
 
-## 阈值常量单源（供 tl2405 消费）
+**本件新增常量（全部定义在 `internal/memory/index_limits.go`，grep 全仓仅此一处）**：
 
-位置：`internal/memory/index_limits.go`
-- **`ManagedIndexLineMaxBytes = 4096`**（导出）——索引行字节上限。tl2406 用于「巨行」判定（≥此值的非托管行隔离）；**tl2405 写入侧上限请直接消费此常量，勿另设**。
-- `indexScanBufferBytes = 64*1024`（包私有）——扫描器缓冲。
-- `ReclaimedDirName = "_reclaimed"`（导出）——隔离目录名。
-- 结构判据 `indexTargetRe`（`- [x](name.md)` 无需 em-dash）与分类器 `classifyIndexLine` 亦在此文件，tl2405 若需「长度只是巨行子类标记」的语义直接复用。
+| 常量 | 值 | 依据 |
+|---|---|---|
+| `IndexTitleMaxRunes` | 80 | 任务书量级「title ≤80 字符」；提取链既有上限附近，合法标题零触碰 |
+| `IndexDescriptionMaxRunes` | 200 | 任务书量级；注入层既有 150（`InjectionDescriptionRunes`），持久索引略放宽（人读+扫描器读，不进前缀） |
+| `FactBodyMaxRunes` | 20000 | tl2406 第二轮取证上限：513 次真实写入 >20k = 0 条，合法写入永不截断 |
+| `IndexFileMaxBytes` | 2MB | 任务书「如 2MB」；≈500 条满预算行/≈6600 条健康行，健康库（tl2404 时实测 ~34KB）远离它，触发即病理 |
 
-## B 段修法评估定案（任务书 §四.B 三候选）
+单源 grep 读数：`ManagedIndexLineMaxBytes/IndexTitleMaxRunes/IndexDescriptionMaxRunes/FactBodyMaxRunes/IndexFileMaxBytes` 五个定义行全部仅存在于 `internal/memory/index_limits.go`（24/40/47/54/62 行），全仓无第二定义、无包外引用。
 
-- **选定：候选 1 写入侧自愈（flushIndexIn 内联处置）**。理由：畸形行的全部代价集中在写路径（Save/Archive/Delete/reindex 每次整读两次+双副本）；在 flush 内联处置让畸形行在第一次写入时即被重建/隔离，断根且无需独立入口；正常文件只多一个正则+长度检查，零额外开销。
-- **候选 2 读取侧瘦身：在代码现状下天然成立，无需实现**。注入链（`Load → ListAll → IndexFrom/RenderInjectionIndex`）从条目文件本体渲染，不读 MEMORY.md；畸形行从不进入 session-context。此为实况核实（非假设）。
-- **候选 3 文件级自愈：冗余，不另建**。候选 1 已让每次写入自带治理，超阈值文件在下次写入即收敛；再加阈值触发器是第二真相源。
-- **附带修复**：`flushIndexIn` 与 `indexLinesExceptIn` 整读全部流式化（内存放大器本体，tl2404 事故路径），峰值内存 O(64KB 缓冲) 与输入体积无关。
-
-## 任务书偏差（以代码实况为准）
-
-1. **验收 3 的 `decisionPatternsIndexLines`**：该函数（`internal/agent/decision_pattern_block.go`）解析的是**决策模式固化文件**（DP-NNNN），与 MEMORY.md 无耦合；`effectiveDecisionPatternCount`（decision_solidify.go）同属 DP 链。MEMORY.md 真正的注入链是 `Store.IndexFrom / RenderInjectionIndex`（条目本体渲染）——验收 3 按此实测（回收前后逐字节一致）。
-2. **数据源**：`memory/_backup/MEMORY-bloated-4.2GB-20261221-0952.md.bak` 与健康版对照**均已不在盘上**（全盘 `.zcode/cli/memories` 与 tmp 搜索无 `.bak`）——按任务书预授权改用**等比缩小样本**（9,050,836 字节、77 行：60 空行 + 8 条 ~1MB 巨行 + 6 健康托管行 + 短孤儿，生成器 `global-workspace/tmp/scripts/tl2406-gen-sample.py`）。
-3. **当前真实 MEMORY.md**（33.5KB、227 行）：**221 行全部健康托管、零畸形零巨行**（tl2404 止血后已恢复健康；任务书 §四.A 所述「12 条非托管行」批次已不存在）→ A 段重建路径以 fixture 测试验证（`TestFlushRebuildsDamagedLineWithLiveTarget`），真实库无需清理，report 模式确认零写入。
-4. **「巨行重建失败」处置补充**：任务书两分类（可重建 / 真孤儿）之外，实测第三态「有 `](name.md)` 结构但目标文件不存在且巨行」（4.2GB 批次 277 条族）——若降级为保留则永生未断。定案：**巨行+重建失败 → 一并隔离**；短行+重建失败 → 保留+响亮日志（热路径不删手工内容）。
-5. **`internal/agent/memory.go:23` 已不存在**：整文件常驻点已随架构演进消失（现 `Set.Index` 由条目池渲染）；本件消除的是写路径残余的整读放大器。
-
-## 验收 6 条读数
+## 验收 5 条读数
 
 | # | 验收 | 结果 | 证据 |
 |---|---|---|---|
-| 1 | 破坏即红 | ✅ | `TestSaveQuarantinesGiantUnmanagedLine` / `TestSaveQuarantinesGiantLineWithDeadTarget`：4MB/12MB 巨行 fixture 一次 Save 后 `Contains(巨行前缀)` 反断言 + 体积 <64KB + `_reclaimed` 记录含行号/字节数 + 健康行零丢失 |
-| 2 | 存量清理 | ✅ | `TestReclaimExecutesAndPreservesEntries`（List() name 集合前后一致）+ 等比样本 CLI 端到端：**9,050,836B → 896B**，8 巨行隔离、6 健康行+标题保留、`_reclaimed/` 含 quarantine+backup+头注 |
-| 3 | 注入链不受影响 | ✅ | `TestReclaimInjectionChainUnchanged`：回收前后 `RenderInjectionIndex` 与 `Index()` 逐字节一致（偏差说明见上 #1） |
-| 4 | 失败隔离 | ✅ | `TestReclaimBackupFailureAborts`（备份失败 → err + MEMORY.md 字节不变）+ `TestFlushFailureIsolationOnQuarantineError`（隔离写失败 → flush 中止零变化，解除障碍后下次写入自愈重试成功） |
-| 5 | 回归门 | 见下 | go vet 0 诊断；repolint（不带 -update）exit 0；包级全量测试全绿（读数见下） |
-| 6 | 内存安全门 | ✅ | 动态：`TestReclaimAllocSublinearInInputSize`——输入 8×（1.5MB→12MB），TotalAlloc 增量比 **1.85**（线性应为 8×，阈值 5×）读数 316KB vs 585KB；静态：`TestNoWholeFileIndexReads` 断言包源码无 `ReadFileUTF8/os.ReadFile/io.ReadAll` 对 MEMORY.md 的整读模式 |
+| 1 | 破坏即红 | ✅ | `TestSaveTruncatesOversizedDescriptionIndexLine`：1.8M 字符「锟」（≈5.4MB，tl2404 同款字节形态）desc 走 `Save`。**修复前红**（断点1=bc306a1d93）：`MEMORY.md max index line is 5400047 bytes, over the 4096-byte budget`；同批 `TestSaveTruncatesOversizedTitleAndBody`（title 500 字符原样）、`TestIndexSizeGateSkipsGiantAppendKeepsNormal`（巨行追加无闸）、`TestNormalEntriesSurviveTruncationRoundTrip` 全数 FAIL。**修复后全绿**：行 ≤4096、desc ≤201 字符（含省略号）、`Read`/`List` 可检索、Warn 日志（含 `truncated` 字样）被断言捕获 |
+| 2 | 正常条目零影响 | ✅ | 既有记忆测试族全绿（包级全量 ok，读数见下）；截断后条目 `Read`/`List()`/`renderIndexLine` 三路可检索（`TestNormalEntriesSurviveTruncationRoundTrip`） |
+| 3 | 常量单源 | ✅ | grep 读数见上节；tl2406/tl2405 两件滚合后同组阈值仅 `index_limits.go` 一处定义 |
+| 4 | 闸不阻断 | ✅ | `TestIndexSizeGateSkipsGiantAppendKeepsNormal`：2.1MB 手写 prose fixture（>2MB 阈值）上 flush 巨行 5MB 追加被拒、normal 行保留、产物 <预算+64KB、`size gate` Warn 存在；端到端 `TestSaveSucceedsOnOverBudgetIndexFile`：超阈值 fixture 上正常 `Save` 成功且索引行落盘 |
+| 5 | 回归门 | ✅ | `go vet ./internal/memory` 0 诊断；`go run ./tools/repolint`（不带 -update）exit 0 = `repolint: clean (6369 baselined findings, 82 exempted by desktop baseline, 1 exempted by procenum baseline)`；包级全量 ok（终验行见下）；类型诊断数：纯 Go 件、前端零改动，tsc 不适用=0 |
 
-## 测试命令与读数
+**测试命令与读数**（GOCACHE=`%TEMP%\gocache-iso-tl2405`）：
 
 ```
-scripts\go-test-iso.cmd <wt> "-count=1" "-run=TestScan" ./internal/memory        → ok 1.095s
-scripts\go-test-iso.cmd <wt> "-count=1" "-run=TestFlush" ./internal/memory       → ok 1.340s
-scripts\go-test-iso.cmd <wt> "-count=1" "-run=TestSaveQuarantines" ...           → ok 0.738s
-scripts\go-test-iso.cmd <wt> "-count=1" "-run=TestReclaim" ./internal/memory     → ok 2.006s
-scripts\go-test-iso.cmd <wt> "-count=1" "-timeout=25m" ./internal/memory         → 包级全量（读数见下方补记）
-go run ./tools/repolint（不带 -update）                                          → exit 0（读数见下方补记）
-go vet ./internal/memory ./cmd/memoryindexreclaim                                → 0 诊断
+go test -count=1 -run='TestSaveTruncates|TestCheckIndexLineBudget|TestIndexSizeGate|TestSaveSucceedsOnOverBudget|TestNormalEntriesSurvive' ./internal/memory   → 修复前 FAIL×4（红取证）；修复后 ok 1.656s
+go test -count=1 -timeout=30m ./internal/memory                                                                                                               → ok 529.281s（重构前树首跑）；最终树终验 ok 700.353s
+go vet ./internal/memory                                                                                                                                      → 0 诊断
+go run ./tools/repolint（不带 -update）                                                                                                                        → exit 0 clean
+go build ./...                                                                                                                                                → exit 0
 ```
+
+## 任务书偏差（以代码实况为准）
+
+1. **单行总长拒绝阈值取 4096 而非任务书例值 1KB**：交付契约（tl2406 已滚合）规定写入侧上限直接消费 `ManagedIndexLineMaxBytes`，禁第二真相源（DP-0049）；且读侧（tl2406）以同值判巨行，写入侧若用 1KB 会造出「写侧合规、读侧隔离」的双口径。
+2. **「oneLine/displayTitle 写入路径加 truncate」的落点修正**：实况 `oneLine` 是 frontmatter/召回/注入/pinned 多用途共享件（keywords/triggers 也走它），在其内部加 200 字符帽会改变召回语义（违反 non-goal「不改记忆召回/注入业务语义」）。改为：字段级截断在 `Save` 入口（`enforceMemorySizeCaps`，持久值自愈）+ 渲染位截断（`displayTitle`/`renderIndexLine`），对齐既有 `InjectionDescriptionRunes`/`PinnedIndexDescriptionRunes` 的「消费点自截」模式。
+3. **truncate 优先、reject 兜底的实现形态**：reject 仅用于「截断后仍不可能合规」的结构形态（失控 name 等，`CheckIndexLineBudget`，落盘前 fail-fast）。经字段截断+slug 限长后正常路径在数学上到不了 4096，该分支为防御性死保险，以单测直接驱动（`TestCheckIndexLineBudgetRejectsStructuralOverflow`，6KB name 构造）。
+4. **计数暴露=Warn 日志计数字段**：包内无 metrics 设施（usage_stats 是召回 JSON 台账、prometheus 只在 bot 域），对齐 tl2406 惯例——闸 Warn 携 `lines/bytes/file_bytes/budget`，截断 Warn 携 `fields`（`title:1234` 形态原字符数）与 `caps`。
+5. **keywords/triggers 不设帽**（non-goal 召回语义，且不进 MEMORY.md 行）：已知边界=直接 API 调用者可写入超长 keywords 使 fact 文件/FTS 变大——一次性负载、非永生机制（tl2406 流式化后内存有界），登记遗留观察不扩面。
+
+## repolint 棘轮抬线报备（no-drip）
+
+`tools/repolint/baseline.json` 同笔抬线，全部为本件 +6 净行（`SaveWithOptions` 接入 caps）的算术增量，无新增语义债、无桌面依赖（desktop-dep 不涉及）：
+
+- `internal/memory/store_v2.go`：function-size 14→20（134→140 行）、complexity 15→16（45→46）、file-size 240→246（1040→1046 行）
+- repo limits：complexity 2806→2807、function-size 19820→19826
+- **附带 shrink-only 收紧**：`internal/memory/store.go` 82→32、repo file-size 176272→176228——tl2406 从 store.go 移除旧 flushIndexIn（−81 行）后未重生成快照的历史虚高，本次 `-update` 自动回归（棘轮只紧不松，方向正确）
+- 备选方案说明：可通过对 `SaveWithOptions` 做行为无关抽取把增量消到零，但在缺陷修复件里重构高规格写入主函数风险大于收益，按纪律 10c 走 `-update` 自动通道。
 
 ## Commit 清单
 
 | sha | 内容 |
 |---|---|
-| `b62ee5885a` | B 段：flushIndexIn 流式重写断永生 + 常量单源 + 流式扫描器（7 文件，+1160/−81） |
-| `c5f600bddf` | A 段：Reclaim API + cmd/memoryindexreclaim + 内存安全门（4 文件，+761） |
-| `69ffbf3aa4` | style：gofmt 补课 tl2296 缩进残留（5 文件，与本件逻辑无关的既有格式偏差顺带修正） |
-| `b0cca075bb` | docs：本回执 |
-
-## 终验读数补记（定稿代码）
-
-- 包级全量：`scripts\go-test-iso.cmd <wt> "-count=1" "-timeout=25m" ./internal/memory` → **EXITCODE=0**（ok，无 FAIL 无 panic）
-- repolint（不带 -update）：**"repolint: clean (6369 baselined findings, 82 exempted by desktop baseline, 1 exempted by procenum baseline)"，REPOLINT_EXIT=0**
-- go vet（internal/memory + cmd/memoryindexreclaim）：**0 诊断**（Go 件无 tsc 流程，类型诊断报数以 go vet 基线外行数为准 = 0）
-- 分族读数：TestScan ok 1.095s / TestFlush ok 1.340s / TestSaveQuarantines ok 0.738s / TestReclaim ok 2.006s（均 -count=1 隔离 GOCACHE）
+| `bc306a1d93` | test-tl2405: 破坏即红用例+阈值常量（先红取证，行为级 FAIL×4） |
+| 见 git log | fix-tl2405: 写入侧截断+单行预算拒绝+flush 大小闸（实现全绿） |
+| 见 git log | 棘轮·repolint baseline 同笔抬线（store_v2 +6 净行增量；store.go 82→32 shrink 回归；no-drip 报备） |
+| 见 git log | docs-tl2405: 本回执 |
 
 ## 遗留项
 
-1. **tl2405 消费契约**：写入侧上限取 `ManagedIndexLineMaxBytes`；fresh 行 desc 截断逻辑在 tl2405 内实现（现 renderIndexLine 的 `oneLine(m.Description)` 仍无截断——托管行替换路径不受本件阈值影响，属 tl2405 范围）。
-2. **真实 4.2GB 备份不在盘上**：若后续找回原件，可直接 `memoryindexreclaim -file <原件>` 只读报表（流式，安全）。
-3. **flush 热路径的重复 Warn**：含畸形行的库在清理前每次写入都会打一条聚合 Warn——这是响亮日志的预期行为，清理后消失。
-4. **rebuild 的 frontmatter title 覆盖**：重建行以条目文件 frontmatter 的 name/title 为准（`rebuildIndexLine`），若畸形行与本体元数据冲突以本体为准——符合「条目本体是权威源」。
+- keywords/triggers 超长写入边界（偏差 5）：观察项，如需收口另立项（帽值建议对齐 desc 或单列，须过竞品/语义三问）。
+- `renderQualifiedIndexLine`（prompt 索引，内存态派生面）desc 未设帽：displayTitle 收口后 title 已有界；desc 的持久值经本件 Save 截断后必 ≤201 字符，仅「从未重存的遗留文件」可能在一次 Index() 渲染中变大（一次性、有界、下次保存自愈），不在任务书三面内，未扩面。
