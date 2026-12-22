@@ -6,7 +6,7 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22568,
-    "file-size": 176523,
+    "file-size": 176684,
     "function-size": 19836,
     "layering": 3,
     "marker": 0,
@@ -465,7 +465,7 @@
       "essay": 26
     },
     "desktop/frontend/src/App.tsx": {
-      "file-size": 7454
+      "file-size": 7476
     },
     "desktop/frontend/src/__tests__/capabilities-panel-actions.test.ts": {
       "test-file-size": 1
@@ -534,7 +534,7 @@
       "file-size": 953
     },
     "desktop/frontend/src/components/Composer.tsx": {
-      "file-size": 7263
+      "file-size": 7327
     },
     "desktop/frontend/src/components/ContextPanel.tsx": {
       "file-size": 611
@@ -549,7 +549,7 @@
       "file-size": 1172
     },
     "desktop/frontend/src/components/Message.tsx": {
-      "file-size": 399
+      "file-size": 468
     },
     "desktop/frontend/src/components/ProjectTree.tsx": {
       "file-size": 3295
@@ -585,7 +585,7 @@
       "file-size": 497
     },
     "desktop/frontend/src/components/Transcript.tsx": {
-      "file-size": 236
+      "file-size": 238
     },
     "desktop/frontend/src/components/TranscriptCards.tsx": {
       "file-size": 126
@@ -636,7 +636,7 @@
       "file-size": 2438
     },
     "desktop/frontend/src/lib/useController.ts": {
-      "file-size": 8263
+      "file-size": 8267
     },
     "desktop/frontend/src/lib/useRemoteSession.ts": {
       "file-size": 76
