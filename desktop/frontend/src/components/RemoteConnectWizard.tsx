@@ -5,7 +5,7 @@ import { app } from "../lib/bridge";
 import { formatBytes } from "../lib/format";
 import { useT } from "../lib/i18n";
 import { useRemoteNavigationCommand } from "../lib/remoteNavigationCommands";
-import { useRemoteStore, waitForRemoteConnection } from "../store/remote";
+import { useRemoteStore, connectAndAwaitRemoteHost } from "../store/remote";
 import { RemoteStatusChip } from "./RemoteHostsPage";
 import type { RemoteDirEntry, RemoteHostInput, RemoteHostView } from "../lib/types";
 
@@ -41,8 +41,9 @@ function parentOf(path: string): string {
  *
  *   1. connection config (host suggestions from saved SSH connections,
  *      port, user, auth = password | key file, CLI download method)
- *   2. connecting (ConnectRemoteHost + waitForRemoteConnection; TOFU and
- *      secret prompts surface through the global dialogs)
+ *   2. connecting (connectAndAwaitRemoteHost wraps ConnectRemoteHost and
+ *      the fresh-event wait; TOFU and secret prompts surface through the
+ *      global dialogs)
  *   3. remote workspace picker (SFTP browse + free-text path); finish pins
  *      the canonical workspace and opens its in-app remote session tab.
  */
@@ -247,9 +248,15 @@ export function RemoteConnectWizard({
     const target = targetHost ? `${targetHost.user ? `${targetHost.user}@` : ""}${targetHost.host}${targetHost.port && targetHost.port !== 22 ? `:${targetHost.port}` : ""}` : id;
     pushLog("info", t("remoteWizard.logConnecting", { target }));
     try {
-      await app.ConnectRemoteHost(id);
-      pushLog("info", t("remoteWizard.logDetecting"));
-      await waitForRemoteConnection(id);
+      // tl2361 D2: first connect and retry share the unified prepare→launch→
+      // await path; the "detecting" line still logs right after the launch
+      // call returns, before the wait, and the platform check stays sequenced
+      // after a real success.
+      await connectAndAwaitRemoteHost(id, () =>
+        app.ConnectRemoteHost(id).then(() => {
+          pushLog("info", t("remoteWizard.logDetecting"));
+        }),
+      );
       pushLog("info", t("remoteWizard.logConnected"));
       // Reject unsupported remote OSes (V1: Linux/macOS) before directory
       // browsing; the error keeps the wizard on the connecting step.

@@ -10,7 +10,7 @@ import type { ToastContextValue } from "../lib/toast";
 import { loadRemoteSessionCache, removeRemoteSessionCache, saveRemoteSessionCache } from "../lib/remoteSessionCache";
 import { useRemoteNavigationCommand } from "../lib/remoteNavigationCommands";
 import { publishNavigationIntent } from "../lib/useNavigationIntentFence";
-import { useRemoteStore, waitForRemoteConnection } from "../store/remote";
+import { useRemoteStore, connectAndAwaitRemoteHost } from "../store/remote";
 import type { ContextMenuItem } from "./ContextMenu";
 
 export function remoteProjectKey(ref: RemoteTabRefView): string {
@@ -238,17 +238,16 @@ export function useRemoteProjectGroups(
 
   const openRemoteWindow = useCallback(async (ref: RemoteTabRefView) => {
     try {
-      const state = statuses[ref.hostId]?.state;
-      if (state !== "connected" && state !== "degraded") {
-        await app.ConnectRemoteHost(ref.hostId);
-        await waitForRemoteConnection(ref.hostId);
-      }
+      // tl2361 D2: read the live store inside the shared connect helper —
+      // never the render closure's statuses snapshot — so a stale failure or
+      // an on-screen prompt cannot decide this attempt.
+      await connectAndAwaitRemoteHost(ref.hostId, () => app.ConnectRemoteHost(ref.hostId));
       await publishNavigationIntent("remote-workspace");
       await app.OpenRemoteWorkspace(ref.hostId, ref.workspace);
     } catch (error) {
       showToast(formatActionError("action.remoteWorkspaceOpen", error), "error");
     }
-  }, [showToast, statuses]);
+  }, [showToast]);
 
   useEffect(() => onRemoteTabOpened(() => setRevision((current) => current + 1)), []);
 
