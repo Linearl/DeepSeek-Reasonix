@@ -67,6 +67,10 @@ func (a *App) startDevNotifyPoller() {
 			return devNotifyEnabled(cfg)
 		},
 		InstallID: installID,
+		// tl2421 targeted push: declare os/arch on every fetch so the receiver
+		// can filter platform-targeted notifications/polls server-side. Same
+		// dash-form identity as the beacon envelope (beaconPlatform).
+		Platform: beaconPlatform(),
 		PublicIP: func(ctx context.Context) string {
 			if beaconPublicIPResolver == nil {
 				return ""

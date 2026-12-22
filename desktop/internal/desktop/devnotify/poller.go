@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	mathrand "math/rand/v2"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -34,11 +35,15 @@ type PollerConfig struct {
 	RandDuration     func(max time.Duration) time.Duration
 	Allowed          func() bool
 	InstallID        func() (string, error)
-	PublicIP         func(ctx context.Context) string
-	HTTPClient       *http.Client
-	Store            *Store
-	OnUpdated        func(Snapshot)
-	Now              func() time.Time
+	// Platform is the os/arch identity string (e.g. "windows-amd64") sent as
+	// the platform query param on every fetch (tl2421 targeted push). Empty
+	// omits the param: the receiver answers as anonymous (non-targeted only).
+	Platform   string
+	PublicIP   func(ctx context.Context) string
+	HTTPClient *http.Client
+	Store      *Store
+	OnUpdated  func(Snapshot)
+	Now        func() time.Time
 }
 
 // Poller performs randomized polling against /t/notifications and /t/polls,
@@ -212,7 +217,7 @@ func (p *Poller) postVote(ctx context.Context, base string, payload VotePayload)
 }
 
 func (p *Poller) fetchNotifications(ctx context.Context, base string) ([]Notification, error) {
-	raw, err := p.getJSON(ctx, base+"/t/notifications")
+	raw, err := p.getJSON(ctx, p.fetchURL(base, "/t/notifications"))
 	if err != nil {
 		return nil, err
 	}
@@ -231,7 +236,7 @@ func (p *Poller) fetchNotifications(ctx context.Context, base string) ([]Notific
 }
 
 func (p *Poller) fetchPolls(ctx context.Context, base string) ([]Poll, error) {
-	raw, err := p.getJSON(ctx, base+"/t/polls")
+	raw, err := p.getJSON(ctx, p.fetchURL(base, "/t/polls"))
 	if err != nil {
 		return nil, err
 	}
@@ -248,10 +253,34 @@ func (p *Poller) fetchPolls(ctx context.Context, base string) ([]Poll, error) {
 	return wrapped.Polls, nil
 }
 
-func (p *Poller) getJSON(ctx context.Context, url string) ([]byte, error) {
+// fetchURL appends the tl2421 identity query (install_id + platform) to a
+// fetch path. The client performs zero filtering — it only declares who is
+// asking; the receiver filters targeted items server-side. Each param degrades
+// independently: an unavailable install id or an empty platform simply omits
+// that param, and the receiver answers as for the documented anonymous path
+// (non-targeted items only) — the fetch itself never fails on identity.
+func (p *Poller) fetchURL(base, path string) string {
+	q := url.Values{}
+	if p.cfg.InstallID != nil {
+		if id, err := p.cfg.InstallID(); err == nil {
+			if id = strings.TrimSpace(id); id != "" {
+				q.Set("install_id", id)
+			}
+		}
+	}
+	if plat := strings.TrimSpace(p.cfg.Platform); plat != "" {
+		q.Set("platform", plat)
+	}
+	if len(q) == 0 {
+		return base + path
+	}
+	return base + path + "?" + q.Encode()
+}
+
+func (p *Poller) getJSON(ctx context.Context, rawurl string) ([]byte, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, p.cfg.RequestTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, rawurl, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +293,7 @@ func (p *Poller) getJSON(ctx context.Context, url string) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("GET %s status %d", url, resp.StatusCode)
+		return nil, fmt.Errorf("GET %s status %d", rawurl, resp.StatusCode)
 	}
 	return io.ReadAll(io.LimitReader(resp.Body, 512*1024))
 }

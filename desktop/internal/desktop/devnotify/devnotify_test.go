@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -218,4 +220,225 @@ func TestPoller_SilentDegradeWhenNASUnreachable(t *testing.T) {
 	})
 	// Must not panic or block when NAS is unreachable.
 	poller.PollOnce(context.Background())
+}
+
+// tl2421 A-side: both fetches must declare the caller's identity — the
+// anonymous telemetry install id and the os/arch dash-form platform — so the
+// receiver can filter targeted items server-side. The client performs zero
+// filtering; these assertions pin the wire contract (params present, platform
+// is the full os/arch string, encoding is query-safe).
+func TestPoller_FetchCarriesInstallIDAndPlatform(t *testing.T) {
+	var mu sync.Mutex
+	queries := map[string][]url.Values{}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		queries[r.URL.Path] = append(queries[r.URL.Path], r.URL.Query())
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode([]Notification{{UUID: "n-1", Title: "T", Content: "C"}})
+	}))
+	defer srv.Close()
+
+	store := NewStore(t.TempDir())
+	poller := NewPoller(PollerConfig{
+		BaseURL:         srv.URL,
+		BeaconKeyHeader: "X-Beacon-Key",
+		BeaconKey:       "test-key",
+		Allowed:         func() bool { return true },
+		InstallID:       func() (string, error) { return "11111111-1111-4111-8111-111111111111", nil },
+		Platform:        "windows-amd64",
+		HTTPClient:      srv.Client(),
+		Store:           store,
+	})
+	poller.PollOnce(context.Background())
+
+	mu.Lock()
+	defer mu.Unlock()
+	for _, path := range []string{"/t/notifications", "/t/polls"} {
+		got := queries[path]
+		if len(got) != 1 {
+			t.Fatalf("expected exactly one fetch of %s, got %d", path, len(got))
+		}
+		q := got[0]
+		if id := q.Get("install_id"); id != "11111111-1111-4111-8111-111111111111" {
+			t.Fatalf("%s: install_id param = %q, want the telemetry uuid", path, id)
+		}
+		// Full os/arch dash string, never the slash form (receiver 422s it).
+		if plat := q.Get("platform"); plat != "windows-amd64" {
+			t.Fatalf("%s: platform param = %q, want full os/arch dash form", path, plat)
+		}
+		if extra := len(q); extra != 2 {
+			t.Fatalf("%s: unexpected extra query params: %v", path, q)
+		}
+	}
+}
+
+// tl2421 backward-compat path: a config without identity (the pre-tl2421
+// shape) must issue param-less fetches — the receiver answers with
+// non-targeted items only, which is the documented §4.2 anonymous contract.
+func TestPoller_FetchBackwardCompatNoParams(t *testing.T) {
+	var mu sync.Mutex
+	rawQueries := map[string][]string{}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		rawQueries[r.URL.Path] = append(rawQueries[r.URL.Path], r.URL.RawQuery)
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode([]Notification{{UUID: "n-1", Title: "T", Content: "C"}})
+	}))
+	defer srv.Close()
+
+	store := NewStore(t.TempDir())
+	poller := NewPoller(PollerConfig{
+		BaseURL:    srv.URL,
+		Allowed:    func() bool { return true },
+		HTTPClient: srv.Client(),
+		Store:      store,
+	})
+	poller.PollOnce(context.Background())
+
+	mu.Lock()
+	defer mu.Unlock()
+	for _, path := range []string{"/t/notifications", "/t/polls"} {
+		got := rawQueries[path]
+		if len(got) != 1 {
+			t.Fatalf("expected exactly one fetch of %s, got %d", path, len(got))
+		}
+		if got[0] != "" {
+			t.Fatalf("%s: expected no query params (anonymous fetch), got %q", path, got[0])
+		}
+	}
+}
+
+// tl2421 degrade path: when the install id is unavailable the fetch must not
+// fail — it omits install_id and still carries platform, landing on the
+// receiver's anonymous-compatible answer instead of an error round.
+func TestPoller_InstallIDFailureDegradesToPlatformOnly(t *testing.T) {
+	var mu sync.Mutex
+	rawQueries := map[string][]string{}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		rawQueries[r.URL.Path] = append(rawQueries[r.URL.Path], r.URL.RawQuery)
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode([]Notification{{UUID: "n-1", Title: "T", Content: "C"}})
+	}))
+	defer srv.Close()
+
+	store := NewStore(t.TempDir())
+	poller := NewPoller(PollerConfig{
+		BaseURL:    srv.URL,
+		Allowed:    func() bool { return true },
+		InstallID:  func() (string, error) { return "", context.DeadlineExceeded },
+		Platform:   "darwin-arm64",
+		HTTPClient: srv.Client(),
+		Store:      store,
+	})
+	poller.PollOnce(context.Background())
+
+	mu.Lock()
+	defer mu.Unlock()
+	for _, path := range []string{"/t/notifications", "/t/polls"} {
+		got := rawQueries[path]
+		if len(got) != 1 {
+			t.Fatalf("expected exactly one fetch of %s, got %d", path, len(got))
+		}
+		if got[0] != "platform=darwin-arm64" {
+			t.Fatalf("%s: expected platform-only query, got %q", path, got[0])
+		}
+	}
+}
+
+// tl2421 end-to-end over the §4.2 server contract: the mock receiver filters
+// targeted items by the request's install_id and hides every targeted item
+// from param-less (old client) requests. A poller declaring a matching
+// install id must receive the targeted notification plus the broadcast one;
+// an identity-less poller must receive only the broadcast one. If the client
+// ever stops sending install_id (filter bypass), the first half turns red.
+func TestPoller_TargetedFilterEndToEnd(t *testing.T) {
+	const targetID = "22222222-2222-4222-8222-222222222222"
+
+	// Server-side targeted bookkeeping (NAS owns it; the client has no field).
+	targets := map[string][]string{
+		"n-targeted":  {targetID},
+		"n-broadcast": nil,
+	}
+	handle := func(w http.ResponseWriter, r *http.Request) {
+		broadcast := []Notification{{UUID: "n-broadcast", Title: "All", Content: "everyone"}}
+		out := append([]Notification{}, broadcast...)
+		if id := r.URL.Query().Get("install_id"); id != "" {
+			// Targeted item ships only to listed install ids.
+			for _, tID := range targets["n-targeted"] {
+				if tID == id {
+					out = append(out, Notification{UUID: "n-targeted", Title: "Just you", Content: "targeted"})
+					break
+				}
+			}
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/t/notifications":
+			handle(w, r)
+		case "/t/polls":
+			_ = json.NewEncoder(w).Encode([]Poll{})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	// Targeted client: declares the listed install id.
+	targeted := NewPoller(PollerConfig{
+		BaseURL:    srv.URL,
+		Allowed:    func() bool { return true },
+		InstallID:  func() (string, error) { return targetID, nil },
+		Platform:   "windows-amd64",
+		HTTPClient: srv.Client(),
+		Store:      NewStore(t.TempDir()),
+	})
+	targeted.PollOnce(context.Background())
+	snap := targeted.cfg.Store.Snapshot(true, targeted.cfg.Now())
+	if len(snap.Notifications) != 2 {
+		t.Fatalf("targeted client: expected broadcast + targeted notifications, got %+v", snap.Notifications)
+	}
+	uuids := map[string]bool{}
+	for _, n := range snap.Notifications {
+		uuids[n.UUID] = true
+	}
+	if !uuids["n-targeted"] || !uuids["n-broadcast"] {
+		t.Fatalf("targeted client: missing expected items, got %v", uuids)
+	}
+
+	// Old client (pre-tl2421 wire shape): no identity params — targeted items
+	// must stay hidden, never a full fallback (§4.2 禁回退全量).
+	legacy := NewPoller(PollerConfig{
+		BaseURL:    srv.URL,
+		Allowed:    func() bool { return true },
+		HTTPClient: srv.Client(),
+		Store:      NewStore(t.TempDir()),
+	})
+	legacy.PollOnce(context.Background())
+	legacySnap := legacy.cfg.Store.Snapshot(true, legacy.cfg.Now())
+	if len(legacySnap.Notifications) != 1 || legacySnap.Notifications[0].UUID != "n-broadcast" {
+		t.Fatalf("legacy client: expected only the broadcast notification, got %+v", legacySnap.Notifications)
+	}
+
+	// tl2421 B1 reverse assertion (rx-visible half): a declared install id
+	// that is NOT in the target list must not receive the targeted item.
+	outsider := NewPoller(PollerConfig{
+		BaseURL:    srv.URL,
+		Allowed:    func() bool { return true },
+		InstallID:  func() (string, error) { return "99999999-9999-4999-8999-999999999999", nil },
+		Platform:   "windows-amd64",
+		HTTPClient: srv.Client(),
+		Store:      NewStore(t.TempDir()),
+	})
+	outsider.PollOnce(context.Background())
+	outsiderSnap := outsider.cfg.Store.Snapshot(true, outsider.cfg.Now())
+	if len(outsiderSnap.Notifications) != 1 || outsiderSnap.Notifications[0].UUID != "n-broadcast" {
+		t.Fatalf("non-listed install id: expected only the broadcast notification, got %+v", outsiderSnap.Notifications)
+	}
 }

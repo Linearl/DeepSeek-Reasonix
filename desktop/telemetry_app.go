@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -182,6 +183,15 @@ func installID() (string, error) {
 		return "", err
 	}
 	return id, nil
+}
+
+// beaconPlatform returns the os/arch identity in the receiver's dash form
+// ("windows-amd64" — the only shape the SAFE validation accepts; the slash
+// form comes back 422, verified live 2026-12-04, see deliverBeacons). Shared
+// by the beacon envelope and the tl2421 devnotify fetch identity so the two
+// channels can never drift apart. Content-free.
+func beaconPlatform() string {
+	return runtime.GOOS + "-" + runtime.GOARCH
 }
 
 // beaconReleaseBuild reports whether this binary looks like a published

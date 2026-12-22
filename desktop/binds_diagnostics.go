@@ -373,7 +373,7 @@ func (a *App) deliverBeacons() {
 		// dash form only ("windows-amd64" — the shape in the tl1997 deployment
 		// report's T4 example; the slash form POSTs fine otherwise and comes
 		// back 422, verified live 2026-12-04). Platform stays content-free.
-		Platform: runtime.GOOS + "-" + runtime.GOARCH,
+		Platform: beaconPlatform(),
 		Surface:  "desktop",
 		Theme:    beaconThemeValue(cfg),
 		TS:       time.Now().UTC().Format(time.RFC3339),
