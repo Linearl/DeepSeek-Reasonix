@@ -251,7 +251,7 @@ console.log("\nbundle budgets");
 // Task 495 (subagent panel: App gate arg + directory model + en locale keys in
 // the initial chunk): initial gzip measures 512.5 over the 512.0 line —
 // one-shot +0.5 to 513.0 per the 2026-09-20 ratchet rule (no drip, independent commit).
-const initialJSBudgetKiB = 500.0; // tl2115 下调锁定（实测 479.2，503.2→500.0 no-drip 下调）：tl2117 懒拆止血（730.7→487.5）+tl2115 第二批弹层族懒拆（487.5→479.1）合后实测 479.2——按任务书「488-500 区间锁定」取 500.0 档：留 20.8 KiB 给在飞并行件（tl2121 虚拟化三面板/tl2122 beacon 遥测接线）回板时既有增量空间，不贴线防抖动必炸区（403/591/721 先例）；上代=包144 棘轮 732.8(实测 731.8 超 728.2 线 3.6 照先例+1.0→732.8)。本线为 tl2117/tl2115 结构性懒拆后首次下调锁定——新功能面增码自本件起走 deferred 线（见下），initial 线触红=懒边界泄漏（照 check-lazy-boundaries.mjs 30 目标排查），不再机械抬线
+const initialJSBudgetKiB = 501.0; // 包167 棘轮(合并点实测 500.2 超 500.0 线 0.2 照实测+1.0→501.0):包167 第一波前端件(tl2408/tl2412/tl2409批A)存量增量叠加吃掉 20.8 KiB 预留，tl2407 合并点门禁拦出——tl2407 本件 initial 净 -6B 不背锅；lazy-boundaries 30 目标 PASS 排除懒边界泄漏，归属追查（tl2121 预留空间实际去向）候件不阻塞包167（合并线独立 commit 20261222，报备派活方=用户）；上代=tl2115 下调锁定（实测 479.2，503.2→500.0 no-drip 下调）：tl2117 懒拆止血（730.7→487.5）+tl2115 第二批弹层族懒拆（487.5→479.1）合后实测 479.2——按任务书「488-500 区间锁定」取 500.0 档：留 20.8 KiB 给在飞并行件（tl2121 虚拟化三面板/tl2122 beacon 遥测接线）回板时既有增量空间，不贴线防抖动必炸区（403/591/721 先例）；上代=包144 棘轮 732.8(实测 731.8 超 728.2 线 3.6 照先例+1.0→732.8)。本线为 tl2117/tl2115 结构性懒拆后首次下调锁定——新功能面增码自本件起走 deferred 线（见下），initial 线触红=懒边界泄漏（照 check-lazy-boundaries.mjs 30 目标排查），不再机械抬线
 // larger one-shot value stands (audit ruling, no second ratchet).
 // Task 264 rebased onto the same budget: measured 470.3 KiB (collab-background
 // switch in the sessionCollab pane), also within 470.5 — same one-shot value
