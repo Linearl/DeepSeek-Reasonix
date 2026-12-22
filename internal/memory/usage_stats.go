@@ -52,20 +52,20 @@ func (e usageSessionEntry) lastEvent() time.Time {
 // usageEntry is one memory's counters: memory-level totals plus the bounded
 // per-session ledger Block2 scores over.
 type usageEntry struct {
-	RecallTotal  int                           `json:"recall_total,omitempty"`
-	ViewTotal    int                           `json:"view_total,omitempty"`
-	LastRecallAt time.Time                     `json:"last_recall_at,omitempty"`
-	LastViewAt   time.Time                     `json:"last_view_at,omitempty"`
-	Sessions     map[string]usageSessionEntry  `json:"sessions,omitempty"`
+	RecallTotal  int                          `json:"recall_total,omitempty"`
+	ViewTotal    int                          `json:"view_total,omitempty"`
+	LastRecallAt time.Time                    `json:"last_recall_at,omitempty"`
+	LastViewAt   time.Time                    `json:"last_view_at,omitempty"`
+	Sessions     map[string]usageSessionEntry `json:"sessions,omitempty"`
 }
 
 // usageFile is the serialized shape of usage-counts.json. StartedAt is the
 // data-maturity anchor: the zero-recall cutoff (tl1733 Block1 item 3) stays
 // inert until the ledger has been accumulating for usageMaturityDays.
 type usageFile struct {
-	Version   int                     `json:"version"`
-	StartedAt time.Time               `json:"started_at,omitempty"`
-	Memories  map[string]*usageEntry  `json:"memories,omitempty"`
+	Version   int                    `json:"version"`
+	StartedAt time.Time              `json:"started_at,omitempty"`
+	Memories  map[string]*usageEntry `json:"memories,omitempty"`
 }
 
 // usageStore is the process-resident handle over one ledger file. Stores are

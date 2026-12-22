@@ -155,10 +155,10 @@ type factFileState struct {
 func scanFactFiles(store Store) []factFileState {
 	var out []factFileState
 	for _, dir := range store.dirs() {
-	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
-	if strings.Contains(dir, "..") {
-		continue
-	}
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(dir, "..") {
+			continue
+		}
 		if dir == "" {
 			continue
 		}

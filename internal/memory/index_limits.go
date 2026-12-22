@@ -1,0 +1,140 @@
+// tl2406: shared thresholds and structural classifiers for MEMORY.md index
+// lines — the single source of truth (DP-0049) for every index-line size
+// limit; tl2405's write-side cap must consume these constants, not redefine
+// them. The classifier judges *structure* (can a `- [title](name.md)` target
+// be parsed from the line start), never length: the em-dash `—` eaten by a
+// UTF-8↔GBK double decode is what made malformed lines immortal
+// (indexLineRe misses them forever), and a pure size filter misses 72 short
+// malformed lines (tl2404/tl2406 forensics, task book §三/§四.A).
+package memory
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+// ManagedIndexLineMaxBytes caps one rendered MEMORY.md index line in bytes —
+// the shared budget for tl2406 giant-line quarantine and tl2405's write-side
+// cap (truncate/reject there; never a second constant). Healthy lines are a
+// few hundred bytes; the forensic max was 18.4MB.
+const ManagedIndexLineMaxBytes = 4096
+
+// indexScanBufferBytes is the streaming scanner's read buffer; line handling
+// stays O(buffer) regardless of file size — longer lines surface as truncated
+// prefixes with their original length reported separately.
+const indexScanBufferBytes = 64 * 1024
+
+// ReclaimedDirName is the quarantine dir inside a memory dir: reclaimed lines
+// and pre-reclaim backups land here (reversible by hand), never deleted.
+const ReclaimedDirName = "_reclaimed"
+
+// errIndexEncodingUnsupported: MEMORY.md carries a UTF-16 BOM. The index is
+// always written UTF-8, so this means heavy external re-encoding; callers
+// treat it like an unreadable index (report, never overwrite) with a loud log.
+var errIndexEncodingUnsupported = errors.New("memory index is not UTF-8 (UTF-16 BOM detected)")
+
+// indexTargetRe parses the `- [title](<name>.md)` target WITHOUT requiring the
+// em-dash — the structural-parseability criterion (task book §四.A). A target
+// means "damaged shape, recoverable entry"; the em-dash's absence is only the
+// symptom the double decode produces, which indexLineRe requires and misses.
+var indexTargetRe = regexp.MustCompile(`^\s*-\s\[.*?\]\(([^)]+)\.md\)`)
+
+// indexLineClass is what the streaming scanner decided about one line of
+// MEMORY.md.
+type indexLineClass int
+
+const (
+	// indexLineManaged matches indexLineRe: a managed index line. flushIndexIn
+	// replaces it with the fresh line (or drops it when the fact is gone).
+	indexLineManaged indexLineClass = iota
+	// indexLineRebuildable fails indexLineRe but has a `](<name>.md)` target:
+	// damaged shape, recoverable from the fact file's frontmatter.
+	indexLineRebuildable
+	// indexLineGiant is a non-managed line at or above ManagedIndexLineMaxBytes
+	// (with or without a parseable target): quarantined, never preserved
+	// verbatim again.
+	indexLineGiant
+	// indexLineKeep is everything else (blank lines, hand-written prose,
+	// headings, short junk): preserved byte-for-byte like pre-tl2406.
+	indexLineKeep
+)
+
+// classifyIndexLine maps a raw line (newline stripped, CR still present, as
+// the pre-tl2406 TrimRight handling saw it) to its class. Managed lines are
+// never length-checked — only non-managed lines can be giant: length marks
+// the subclass, it is never the primary criterion.
+func classifyIndexLine(line string) indexLineClass {
+	if indexLineRe.MatchString(line) {
+		return indexLineManaged
+	}
+	if indexTargetRe.MatchString(line) {
+		return indexLineRebuildable
+	}
+	if len(line) >= ManagedIndexLineMaxBytes {
+		return indexLineGiant
+	}
+	return indexLineKeep
+}
+
+// indexLineTargetName extracts the fact-file stem a rebuildable line points
+// at. Returns "" when the line has no parseable target.
+func indexLineTargetName(line string) string {
+	m := indexTargetRe.FindStringSubmatch(line)
+	if m == nil {
+		return ""
+	}
+	return strings.TrimSpace(m[1])
+}
+
+// rebuildIndexLine re-renders the canonical index line from the fact file a
+// damaged line points at — the task book's repair path (rebuild from the
+// body, never delete: deleting would orphan healthy entries). ok=false means
+// the target is unresolvable and the caller keeps the original line.
+func rebuildIndexLine(dir, name string) (string, bool) {
+	if name == "" {
+		return "", false
+	}
+	// tl2296 path-injection barrier: a malformed line's target is untrusted
+	// input; only local single-component stems are resolved.
+	if !filepathIsLocalName(name) {
+		return "", false
+	}
+	path, err := safeJoin(dir, name+".md")
+	if err != nil {
+		return "", false
+	}
+	m, ok := loadMemory(path)
+	if !ok {
+		return "", false
+	}
+	if mName := m.Name; mName != "" && mName != name {
+		name = mName // trust the frontmatter: it is what the store resolves
+	}
+	return renderIndexLine(name, m), true
+}
+
+// filepathIsLocalName: a plain single-component stem. safeJoin already
+// rejects traversal; this also rejects "a/b" targets outside the layout.
+func filepathIsLocalName(name string) bool {
+	if name == "" || !filepath.IsLocal(name) {
+		return false
+	}
+	return !strings.ContainsAny(name, `/\`)
+}
+
+// reclaimRecord is a quarantined line's provenance: line number, byte length,
+// bounded preview. Full bodies stay in the pre-reclaim backup, which carries
+// the original bytes for true rollback.
+type reclaimRecord struct {
+	lineNumber int
+	byteLen    int
+	preview    string
+}
+
+// header returns the provenance comment written above the quarantined line.
+func (r reclaimRecord) header() string {
+	return fmt.Sprintf("<!-- line %d, %d bytes -->", r.lineNumber, r.byteLen)
+}
