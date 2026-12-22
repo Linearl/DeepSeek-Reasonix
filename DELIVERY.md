@@ -1,74 +1,67 @@
-# tl2413 交付回执 · 输入框引用升级批 B（气泡内会话引用卡片＋重开识别＋编辑重发引用保真＋队列合并编号冲突保护）
+# tl2423 交付回执：崩溃报告横幅文案按报告类型对齐（P2 · 包168 首件）
 
-- 分支：**feat-tl2413-ref-bubble**（wt-tl2413，基线 main-v2-stable@f2db3be562）
-- commit：
-  - **6b9581609d** B-1 段（编辑重发引用保真 A26＋队列合并编号冲突保护 A28＋消息身份关联 A31）
-  - **7f7f22a6a6** B-2 段（气泡内引用卡 A24＋重开识别 A25＋说明文案 A32＋bundle/repolint 同笔抬线）
-- 段完成度：**B-1 完成、B-2 完成**（两段同支交付，按任务书 §9 顺序实现）
+- 分支：**fix-tl2423-crash-banner-kind**（wt-tl2423，基线 main-v2-stable@dbc8124916；任务书基线 71bf7bc702→tip 间相关文件零漂移已核对，行号事实表全部有效）
+- commit：**e7d1b9a099**（代码 6 文件 + bundle 棘轮同笔 no-drip 抬线；DELIVERY.md 随后单独提交）
 
-## 复现用例实证（任务书 §10 证据边界，先复现后动手）
+## 改动面（纯前端，零 Go 改动，6 文件）
 
-| GPT 隔离实验 | 我方复现结果 | 处置 |
+| 文件 | 改动 |
+|---|---|
+| `src/lib/pendingCrashEntry.ts` | 新增 `payloadKindIsPerformance`（解析载荷 kind；解析失败/字段缺失→按非卡顿，R1 保守=宁可叫崩溃）、`queueIsAllPerformance`（崩溃优先，R2：任一非卡顿或 reports 空/缺失→崩溃文案）、`pendingCrashTitleKey/IntroKey/PreviewNoteKey`（DictKey 返回，R6 横幅与留档同一取值函数）；`renderPendingCrashBanner` 三句（:92/:95/:106）与 `paintPendingCrashPrompt` 留档标题（:193）改走映射；R3 预览说明跟随 reports[0]；文件头与判定处补同源标注（R5 → `desktop/crash_analysis.go` `crashAnalysisTitleBase`，改一处必改另一处） |
+| `src/locales/zh.ts` / `zh-TW.ts` / `en.ts` | 新增 `pendingCrash.titlePerformance / introPerformance / previewNotePerformance` 三键（zh 6608 后 / zh-TW 6649 后 / en 6677 后，含同源注释）；现有崩溃三键逐字未动 |
+| `src/__tests__/pending-crash-entry.test.ts` | 新增 tl2423 用例段 23 条断言（详见下）；既有断言含 ：155 未动 |
+| `scripts/check-bundle-budget.mjs` | 棘轮同笔抬线两处（zh locale、initial JS，见门禁读数） |
+
+## 验收逐条
+
+| # | 结果 | 读数 |
 |---|---|---|
-| §2.4 格1/2/5（尾部匹配成功保留隐藏头） | **成立**（现路径即保真） | 无需改动，测试钉住 |
-| §2.4 格3 路径别名（显示 @D:/docs/ vs 提交 @token/docs/）丢引用 | **成立**（复现脚本实证：输出退回裸 fallbackSubmit） | 修复＝剥头恢复（restored）：解析器严格模板+互证成功 → 隐藏头逐字拼回+正文区间替换编辑稿 |
-| §2.4 格4 粘贴块展开丢引用 | **成立** | 同格3 剥头恢复 |
-| 队列合并两 {1}（mergeGuidanceTexts 拼接） | 纯函数层成立（拼接产物确含两个 {1}）；批A 已落守卫（mergeGuidanceWithNext + Composer 手工按钮 toast），本件复验+补读全保护 | 无需新修 |
-| §2.2 同文异源（手输相同全文） | 互证规则可执行覆盖：头部行出现在显示稿 → 整体拒绝（不剥字不画卡） | 解析器 displayText 互证 |
+| A1 纯卡顿队列 | **过** | en 标题=Responsiveness report left…（1）、intro/预览说明=卡顿版、预览正文=payload 原行逐字 |
+| A2 纯崩溃 | **过** | :155 现有断言（zh flip→「检测到上次运行遗留的崩溃报告（1）」）不改即过 |
+| A3 混合队列 | **过** | (a) 最新崩溃→崩溃标题+panic 说明；(b) 最新卡顿其余含崩溃→崩溃标题+事件摘要说明 |
+| A4 非法/缺失 | **过** | reports[0] 非 JSON→崩溃文案不抛异常；reports 缺失→崩溃标题 |
+| A5 入口实参 | **过** | performance 队列点分析 → `StartCrashAnalysis("crash", reports[0])` 实参逐字不变 |
+| A6 语言切换 | **过** | 卡顿队列 zh→zh-TW 逐跳重渲染三句同步，判定不漂移 |
+| A7 留档一致 | **过** | `listNotifications()` 留档 text 与横幅标题逐字相等、level=error |
+| A8 三语齐 | **过** | en/zh/zh-TW 三键运行时断言全绿 + `Record<DictKey,string>` 编译门 |
+| A9 真机 | **待装机**（见遗留） | — |
+| A10 档位 | **过** | host.dataset.level=danger + kind=diagnostic 不变 |
 
-## 验收逐条（A24–A32）
+## 破坏即红（B1–B6 全落地）
 
-| # | 结果 | 证据层 | 读数 |
-|---|---|---|---|
-| A24 气泡内即时卡 | **过**（代码+DOM；真机段遗留） | tl2413-ref-bubble-dom 26 断言 | 三张卡升序（{1}/{3}/附带不编号）、正文 {N} 原样、data-transcript-selection-ignore、复制钮读屏名含标题 |
-| A25 重开识别 | **过** | tl2413-ref-cards 41 + ref-bubble-dom | 已知可逆新消息卡与即时卡一致（title/ID 原值）；伪头/同文异源/旧稿/空提交稿不误画不删字；8KiB 预算；三语模板 |
-| A26 编辑重发保真 | **过** | tl2413-edit-replay 28 + edit-replay-dom 72（restored×3+degraded×3 竞态族） | 五格表全过：格3/格4 restored（隐藏头恰好一份）；转录伪分隔 degraded 停靠（onEdit=0、警示条、编辑稿保留、留编辑/仅可见正文两选择） |
-| A28 队列保护 | **过** | tl2413-inbox-queue-guard-dom 9 + Go TestMergeInboxEnvelopeSegmentsKeepNumberedRefs | 含 {N} 合并拦（Update/Delete=0）、普通合并照常、读全失败不更新不删除不进编辑器；Go 面合并稿分段保留+头部形态契约 |
-| A31 身份关联 | **过** | tl2413-ref-summary-identity 16（基线=tl2256 R4 已滚合 864dd55f8e；wt 起点 f2db3be562） | 同文两条只带摘要条出卡；turn_admitted 后摘要随 messageId 原位迁移不串行；迟到回执不串线 |
-| A32 说明文案 | **过** | tl2413-ref-cards 41 | 三语 14 键无缺；三态文案（已附带 N 条/无可用对话内容/读取失败未附带内容）；无「已省略」「会话为空」字样（B22 红） |
-| 交叉义务 | **过** | 批A tl2409a 三套件 66+32+11；tl2256r4 三套件 75+42+15；tl2411 Go 族 | 全绿（批A A1–A30 未破） |
+- **B1 实测红**：注入恒走崩溃文案 → 卡顿用例 6 条红（A1×4/R2/A6 系），既有断言不受影响，已还原
+- **B3 实测红**：注入标题跟随最新一份 → 仅 A3b 一条红（精确命中），已还原
+- B2：:155 既有断言 + A3a 锁定；B4：A4 两子态；B5：A6 翻转用例；B6：`Record<DictKey,string>` 编译门 + A8 运行时断言双兜底
+- **R5 同源锁定**：测试 readFileSync 读 `desktop/crash_analysis.go` 断言 `crashAnalysisTitleBase` 仍为 performance→卡顿分析 映射——Go 侧判定改动而前端未跟（或反向）即红
 
 ## 门禁读数
 
-- **tsc --noEmit**：基线外诊断 **0**（唯一诊断 `bridge.ts` wailsjs 模块缺失＝fresh wt 无生成物的基线同款，主仓无此目录，构建时生成）
-- **check-lazy-boundaries**：PASS（30 目标 clean）——首版曾因 submitHeadRefBlock 静态 import 三语 locale 焊死懒边界（initial 500→935 KiB 实证），改硬编码骨架+同源对偶测试修复
+- 本套件：`node scripts/tsx-test.mjs src/__tests__/pending-crash-entry.test.ts` → **62 passed, 0 failed**
+- 回归面：rt-notice-collapse **36** / rt-notice-unification **121** / tl1464-notify-unification **61**，全绿
+- tsc：应用面 `tsc --noEmit` 本件文件 **0 诊断**（初版 4 条新增诊断=辅助函数返回 string，改标 `DictKey` 修净）；测试面 `tsc-test-gate` 基线外 29 条**均不含本件文件**（本件文件零命中；主仓未改动同门 39 条，同为 tip 既有欠账，本件未登记任何新基线条目）
 - **vite build**：exit 0
-- **check-bundle-budget.mjs**：exit 0 全 PASS——initial 504.1/505.1、deferred 934.8/935.3、largest initial chunk 267.0/268.0、largest deferred 115.4/130.0、zh 146.3/146.8、zh-TW 148.5/148.8、raw initial 2721.8/2722.8、largest raw 944.0/950.0
-- **repolint**（不带 -update 复核）：**clean**（6369 baselined，essay 红已修＝Go 测试头注释 9→4 行；file-size 5 文件+repo total 走 -update 自动通道同笔抬线，no-drip 报备）
-- **三语 locale**：zh/en/zh-TW 各 6955 键互等，18 新键三语齐
-- **Go**：internal/control tl2411/tl2413 族 + 合并两测全过；全包测试后台跑（30m 超时版，见「遗留」）
+- **check-bundle-budget**：exit 0 全 PASS——initial 505.1/**506.1**、deferred 935.1/935.3、largest initial chunk 267.8/268.0、largest deferred 115.4/130.0、zh 146.8/**147.8**、zh-TW 149.0/149.8、raw initial 2726.3/2726.7、largest raw 947.6/950.0
+- **check-lazy-boundaries**：PASS（30 目标 clean，pendingCrashEntry 接线未焊死 locale 懒边界）
+- **棘轮同笔抬线（no-drip 报备，两处）**：
+  - zh locale 146.8→**147.8**：本件三键实测恰等 146.8/146.8=抖动必炸区（恰等先例，build E1 真实拦截一次），照 09-30 步长 +1.0 含余量（包159 恰等 +1.0 同判）；正是包167 注记「下批带 zh 增量的件预抬」兑现件
+  - initial JS 505.1→**506.1**：pendingCrashEntry 属 eager 启动面，本件接线实测恰等 505.1/505.1=抖动必炸区，+1.0 预抬（tl2413 同款）；largest initial chunk 267.8/268.0 未触线不动
+  - zh-TW 149.0 对 149.8 余 0.8，不动
 
-## sidecar 核对（仓库纪律 11 / 任务书 §8）
+## non-goals 遵守
 
-本件对 f2db3be562 基线的真实改动面 20 文件（前端 19+Go 测试 1），**零触碰** transcript kernel / transcriptStore / 投影 / hashing / history_slice / JSONL 面；提交文本拼接逐字未改（buildSessionContext 仅返回结构加 perRef 统计，text 产物一致）；refSummary 是内存旁路摘要不进模型输入。投影签名与首次请求前缀口径零变化，无需只读副本实测对比。
+N1 `pendingReportPromptWorthy` 零 diff；N2 danger/error 不变（用例锁定）；N3 `StartCrashAnalysis("crash", …)` 实参不变（用例锁定）；N4/N5/N6 未触碰（tl2341 折叠、一键分析范围、运行期/设置页文案零 diff）。
 
-## 破坏即红清单（全部落地并有断言）
+## 遗留与移交
 
-- B16（全文找 {1}/从转录标题推断附带）：ref-bubble-dom——正文伪 {1} 不出卡、无摘要无「已附带」
-- B17（退回裸显示稿/重复拼头）：edit-replay——头部恰好一份断言、旧函数裸退对照面
-- B18（手工合并两 {1}/跨段认号/预览覆盖）：queue-guard-dom Update/Delete=0 + tl2409a R15 复跑 + Go 合并稿形态契约
-- B21（按正文补卡/第三种键）：ref-summary-identity——无摘要行不补挂、摘要不从同文行串过来
-- B22（「已省略 N 条」/「会话为空」）：ref-cards 字面断言
-- 同源对偶（新增）：硬编码三语骨架 vs locale 运行时产物互证（三语×七类+转录头尾配对）——locale 改模板即红
+1. **A9 真机 ×1 待装机验收**（协调线执行）：用一份 kind=performance 遗留报告启动 → 横幅应称「卡顿报告」→ 一键分析 → 会话标题「卡顿分析-<时间>」。样本=本机 `%APPDATA%/reasonix/crash-pending/1797940771340432100-45032-1.json`；注意水位机制（文件新于 `diagnostics/crash-prompt-watermark.json` 才重弹）。
+2. **同类面待拍板**（任务书 §7 已上报）：设置页诊断队列 `diag.crashPending.*`（zh.ts:2714 等）固定崩溃称呼但队列含 performance 报告——另一展示面，不在本件。
+3. **tl2182 会话标题映射观察期**：本件 R5 用 Go 源断言把两端锁住，tl2182 观察（20261230 到期）结论不影响本件机制。
+4. wt 内曾有 tl2413 残留 DELIVERY.md（tl2413 交付时误入库成跟踪文件，被本 wt checkout 带出；原文件在 wt-tl2413 有完整副本）——本文件直接覆盖，tl2413 原内容无损。
 
-## bundle/repolint 抬线报备（no-drip）
+## 回退
 
-| 线 | 旧→新 | 本件实测 | 依据 |
-|---|---|---|---|
-| initial JS gzip | 500.0→505.1 | 504.1 | 气泡卡功能面（设计使然静态面，懒边界 30 目标全绿佐证非泄漏）；基线已余 0.2 预存超线 |
-| largest initial chunk | 264.0→268.0 | 267.0 | 同源 |
-| raw initial JS+CSS | 2710.0→2722.8 | 2721.8 | 基线 2706.9 余 3.1；增量含三语 18 键×3 |
-| zh-TW 词典 | 148.5→148.8 | 148.5（恰等） | 抖动必炸区先例 +0.3 |
-| repolint file-size | -update 自动 | App+22/Composer+64/Message+69/Transcript+2/useController+8 净行 | tl2405 判例（c883dbae83）同款 no-drip 报备 |
-
-## 遗留项
-
-1. **真机验收段未做**（A24 真机 ×1、A25 大字段预览真机、A26 Windows 桌面运行时）：任务书要求的 Windows 桌面运行时验收需协调线装机执行；DOM 层已覆盖同等断言（浏览器 jsdom）。
-2. **internal/control 全包测试判定＝超时+栈转储卡死**（20261222 54 分钟后核实）：`-timeout 30m` 后台进程已死、输出文件 0 字节（连 panic 栈转储都未落盘）、系统无残留 go/test 进程——非测试失败，是长测进程静默死法（两次实测：10m 与 30m 超时版同结局）。**绿色证据以子集为准**：TL2411/TL2413/Merge/Strip 族与本次新增 `TestMergeInboxEnvelopeSegmentsKeepNumberedRefs`/`TestMergeInboxEnvelopeSingleSegmentStaysVerbatim` 均显式跑过全绿（0.4s 级）。滚合点复跑建议：分包分批（`go test ./internal/control/ -run` 按族切）或带 `-v` 落盘逐测试读数，不跑整包一把梭。
-3. **A28 Composer 整体挂载链**（InboxSnapshot→pendingGuidance→lazy Shelf）在 tsx runner 下未能复现（改 Shelf 直挂验证按钮激活面+守卫纯函数层）；读全双态（readGuidanceBodyFull）的写回保护由代码走查+Go 面覆盖，真机验收段补完整链。
-4. **A25 附带对话卡重开态**：历史行只还原编号卡（附带条数不在提交稿头部结构里可靠恢复，不虚构结果——R2「宁少画」口径）。
-5. React 19 + jsdom 的受控 textarea onChange 在 IE polyfill 分支不稳定（本测试改 fiber 直调 updateDraftText 同一代码路径）；真实键入路径由真机段覆盖。
+还原本分支 6 文件即回原状（无数据迁移、无接口变更、无 Go 改动）。
 
 ## 滚合注意
 
-- 基线 f2db3be562 之后主线已前移（tl2414/tl2405/tl2415/tl2370 等已滚合），本分支未 rebase；滚合点按「批A 先滚合、批B 后开工」既定顺序执行，合并点把批A/tl2411/tl2256r4 测试族一起复跑（任务书 §4.1）。
+基线 dbc8124916 后主线若继续前移，合并点复跑：pending-crash-entry 套件 + 回归面三套件 + `check:bridge-signatures`（dbc8124916 判例）+ bundle budget（合并树组合体积以合并点实测为准，initial/zh 两线已留 1.0 余量）。
