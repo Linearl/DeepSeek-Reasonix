@@ -1,67 +1,88 @@
-# tl2423 交付回执：崩溃报告横幅文案按报告类型对齐（P2 · 包168 首件）
+# tl2359 交付 · B1+B2 完整验收
 
-- 分支：**fix-tl2423-crash-banner-kind**（wt-tl2423，基线 main-v2-stable@dbc8124916；任务书基线 71bf7bc702→tip 间相关文件零漂移已核对，行号事实表全部有效）
-- commit：**e7d1b9a099**（代码 6 文件 + bundle 棘轮同笔 no-drip 抬线；DELIVERY.md 随后单独提交）
+**任务**：【空闲额度储备 B】为桌面 WireEvent 增补 Go 发送与前端消费字段核对（P3，排包168）
+**阶段**：完整 B1+B2（本次正式开发，非短窗口）
+**分支**：`test-tl2359`　**基点**：`dbc812491659ae7fa070fe430197139065b4f737`（main-v2-stable tip，2026-12-22）
+**当前 SHA**：见文末提交记录　**工作树**：`github-repo/worktrees/wt-tl2359`（提交后干净）
+**未合入**：仅交开发分支，未 merge / 未推送 / 未出包（等待指定合入方）
 
-## 改动面（纯前端，零 Go 改动，6 文件）
+## 改动面（共 5 处，全为新增测试与检查，零产品代码改动）
 
-| 文件 | 改动 |
+| 文件 | 内容 |
 |---|---|
-| `src/lib/pendingCrashEntry.ts` | 新增 `payloadKindIsPerformance`（解析载荷 kind；解析失败/字段缺失→按非卡顿，R1 保守=宁可叫崩溃）、`queueIsAllPerformance`（崩溃优先，R2：任一非卡顿或 reports 空/缺失→崩溃文案）、`pendingCrashTitleKey/IntroKey/PreviewNoteKey`（DictKey 返回，R6 横幅与留档同一取值函数）；`renderPendingCrashBanner` 三句（:92/:95/:106）与 `paintPendingCrashPrompt` 留档标题（:193）改走映射；R3 预览说明跟随 reports[0]；文件头与判定处补同源标注（R5 → `desktop/crash_analysis.go` `crashAnalysisTitleBase`，改一处必改另一处） |
-| `src/locales/zh.ts` / `zh-TW.ts` / `en.ts` | 新增 `pendingCrash.titlePerformance / introPerformance / previewNotePerformance` 三键（zh 6608 后 / zh-TW 6649 后 / en 6677 后，含同源注释）；现有崩溃三键逐字未动 |
-| `src/__tests__/pending-crash-entry.test.ts` | 新增 tl2423 用例段 23 条断言（详见下）；既有断言含 ：155 未动 |
-| `scripts/check-bundle-budget.mjs` | 棘轮同笔抬线两处（zh locale、initial JS，见门禁读数） |
+| `desktop/internal/desktop/tabcore/wire_contract_2359_test.go` | B1 Go 半边：真实 `ToWireTabWithSubmission` 三形态产出 × 样例子集比较 × 缺席约束 × 突变对照 + `TestWireContract2359Regen` 样例再生入口（env 门，默认只读） |
+| `desktop/internal/desktop/tabcore/testdata/wire-user-input-2359.json` | B1 共同样例（Go 实发 × 前端消费单一事实源；emittedAt 归一 1750000000000） |
+| `desktop/frontend/src/__tests__/tl2359-wire-contract.test.ts` | B1 前端半边：读同一样例直接送 reducer + `keyof WireEvent` 编译期约束 + 历史页场景 + 突变对照 |
+| `desktop/frontend/scripts/check-wire-contract.mjs` | B2 子检查：TS 编译器 AST（WireEvent + RecoveryEventFields）× Go 三层显式标签集合差 + `--selftest` 12 项突变对照 |
+| `desktop/frontend/scripts/check-all-parallel.mjs` | B2 接线：`check:wire-contract` 进并行检查链（原桥脚本未动、保持单独可用） |
 
-## 验收逐条
+## B1 证据：Go 实发 × 前端真实消费同源
 
-| # | 结果 | 读数 |
+**三形态**（固定 tab-2359 / epoch-2359 / 代次 7，事件 `event.Event{Kind: UserInput, Text: "question-2359", ItemID: "inbox-2359", MessageID: "m-2359"}`）：
+- **plain**：空 submission → `WireEventTab` 本体，无 `submissionId`，`messageId="m-2359"`
+- **correlated**：`submit-2359` → 包 `CorrelatedWireEventTab` 外层，`submissionId="submit-2359"`
+- **legacy**：MessageID 空 → 无 `messageId` 键（omitempty 字节兼容面）；三形态均无 `msgId`
+
+**测试读数**：
+- `TestWireContract2359`（含 `mutation-msgId-rename-is-rejected` / `mutation-unknown-key-injection-passes` 子测试）：PASS（`go -C desktop test -v -run WireContract2359 ./internal/desktop/tabcore` 实际运行确认）
+- `tl2359-wire-contract.test.ts`：**51 passed, 0 failed**（S1 键值缺席 / S2 三形态真实进 reducer 含前后状态检查 / S3 已加载历史页入列方向 / S4 先事件后历史 / S5 异 ID 同文 2 行对照 / S6 无 ID 兼容 / S7 突变对照 / OBS 输入顺序观察）
+
+**旧失败摘要（破坏即红实证）**：
+1. 样例回放 tl2356 修复前形态（messageId→msgId 改名）→ 红 `样例 plain case 缺 messageId——带 id 形态必须显式固定该键`
+2. 并存形态（保留 messageId 额外拼 msgId）→ 红 `case plain: 样例键 "msgId" 在实际 wire 输出中不存在`
+3. 前端 S7：改名副本被校验器点名 `messageId 缺失` + `未知键 msgId`；并存 msgId 被点名；注入无关新键（`futureOptionalField`）校验通过与 reducer 消费不受影响（正向对照绿）
+4. 两层防线：样例完整性自检（缺依赖键红）+ 子集比较（样例键在实际输出不存在红）；实际输出新增无关键不参与比较（允许演进）
+
+## B2 证据：顶层字段来源检查（含继承与嵌入）
+
+**主检查**：`node scripts/check-wire-contract.mjs` → PASS：TS 传输键 60（WireEvent 57 + RecoveryEventFields 继承 3）/ Go 可发键 62（eventwire.Event 51 + WireEventTab 10 + CorrelatedWireEventTab 1）；`TS−Go=∅`；`messageId` 双侧在场；Go 独有键恰为 `runtimeState, sessionCurrent`（信息性放行）——与任务书预估完全一致。继承存在性、`types.ts:555` 同行双字段（制表符形态）由 AST 解析覆盖并带哨兵断言。
+
+**selftest 12 项突变对照**（`--selftest`，同一检查函数、内存副本、不写盘）：当前源通过 / TS 改名退回 msgId 红（点名 msgId）/ 删 extends RecoveryEventFields 红 / 丢外层嵌入红（submissionId 失源）/ 两侧删 messageId 红（双侧断言路径）/ 仅 Go messageId 键漂移红（集合差路径）/ Go 新增可选字段通过 / Go 无标签字段红 / 未知嵌入红 / types.ts 解析为空红 / **git 回放 `26f844998a^` types.ts（msgId 旧键形态）红**。日常检查不依赖 Git（回放项不可达时其余 11 项即独立确定性对照）。
+
+**真实旧形态红摘要**（回放单独执行）：`前端独有键（TS 声明但 Go 发不出）1 个：msgId` + `WireEvent 缺 messageId 声明`，exit 1。
+
+**接线**：`check-all-parallel.mjs` 17 项全过（`check:wire-contract` 1.2s；bridge-json-tags / bridge-signatures / fork-integrity 900/900 / architecture 全绿——tl72/tl1842 桥检查原样保留未动）。
+
+## 验证读数汇总
+
+| 检查 | 命令 | 结果 |
 |---|---|---|
-| A1 纯卡顿队列 | **过** | en 标题=Responsiveness report left…（1）、intro/预览说明=卡顿版、预览正文=payload 原行逐字 |
-| A2 纯崩溃 | **过** | :155 现有断言（zh flip→「检测到上次运行遗留的崩溃报告（1）」）不改即过 |
-| A3 混合队列 | **过** | (a) 最新崩溃→崩溃标题+panic 说明；(b) 最新卡顿其余含崩溃→崩溃标题+事件摘要说明 |
-| A4 非法/缺失 | **过** | reports[0] 非 JSON→崩溃文案不抛异常；reports 缺失→崩溃标题 |
-| A5 入口实参 | **过** | performance 队列点分析 → `StartCrashAnalysis("crash", reports[0])` 实参逐字不变 |
-| A6 语言切换 | **过** | 卡顿队列 zh→zh-TW 逐跳重渲染三句同步，判定不漂移 |
-| A7 留档一致 | **过** | `listNotifications()` 留档 text 与横幅标题逐字相等、level=error |
-| A8 三语齐 | **过** | en/zh/zh-TW 三键运行时断言全绿 + `Record<DictKey,string>` 编译门 |
-| A9 真机 | **待装机**（见遗留） | — |
-| A10 档位 | **过** | host.dataset.level=danger + kind=diagnostic 不变 |
+| eventwire 包级 | `go test -count=1 ./internal/eventwire` | ok 1.784s（含 tl2256 `TestToWireUserInputCarriesMessageID` 通过） |
+| tabcore 包级 | `go -C desktop test -count=1 -timeout 30m ./internal/desktop/tabcore` | ok（独立 GOCACHE） |
+| 前端三文件 | `tsx-test.mjs` tl2359 + tl2256 + tl2256r2 | **51 + 42 + 19 = 112 passed, 0 failed** |
+| typecheck | `pnpm test:typecheck` | tl2359 相关 **0** 诊断；29 条基线外为**预存**（tl2370 21 + tl2413 系列 8，主线 tip 预存，与本件无关，分列待主线处理） |
+| 并行检查链 | `check-all-parallel.mjs` | 17/17 PASS（wire-contract 新增在内） |
+| 绑定核对 | wails generate module（`~/go/bin/wails.exe`）+ 三脚本 | signatures OK 1004/1004、json-tags OK 97、fork-integrity 900/900、architecture clean |
+| build | `pnpm build` | exit 0，耗时 145s；bundle budgets 全 PASS 且与基线持平（initial JS gzip 505.0/505.1 KiB、deferred 935.0/935.3 KiB 等）——本件改动（测试/检查脚本）不进 vite 产物，**bundle 零增量**；type 新增诊断 0 |
 
-## 破坏即红（B1–B6 全落地）
+## 已覆盖部分免改造证据
 
-- **B1 实测红**：注入恒走崩溃文案 → 卡顿用例 6 条红（A1×4/R2/A6 系），既有断言不受影响，已还原
-- **B3 实测红**：注入标题跟随最新一份 → 仅 A3b 一条红（精确命中），已还原
-- B2：:155 既有断言 + A3a 锁定；B4：A4 两子态；B5：A6 翻转用例；B6：`Record<DictKey,string>` 编译门 + A8 运行时断言双兜底
-- **R5 同源锁定**：测试 readFileSync 读 `desktop/crash_analysis.go` 断言 `crashAnalysisTitleBase` 仍为 performance→卡顿分析 映射——Go 侧判定改动而前端未跟（或反向）即红
+- **tl2356 msgId/messageId 错配修复不重做**：`26f844998a` 经 `git merge-base --is-ancestor` 确认为基点祖先；现行 `types.ts` 已是 `messageId` 真键（4 消费点已对齐）；`wire_message_id_tl2256_test.go` 在 eventwire 包级测试中通过。本件只增核对，不动该修复。
+- **tl72/tl1842 桥检查保留**：仓根 `scripts/` 零改动（`git diff HEAD --stat -- scripts/` 空），两桥脚本独立运行全绿。
+- **eventwire/tl2355 既有测试沿用**：`wire_message_id_tl2256_test.go`、`wire_turn_user_message_tl2355_test.go` 原样在库原样通过，未重复改造。
 
-## 门禁读数
+## 另记观察（不并入本件修复，交协调线核对）
 
-- 本套件：`node scripts/tsx-test.mjs src/__tests__/pending-crash-entry.test.ts` → **62 passed, 0 failed**
-- 回归面：rt-notice-collapse **36** / rt-notice-unification **121** / tl1464-notify-unification **61**，全绿
-- tsc：应用面 `tsc --noEmit` 本件文件 **0 诊断**（初版 4 条新增诊断=辅助函数返回 string，改标 `DictKey` 修净）；测试面 `tsc-test-gate` 基线外 29 条**均不含本件文件**（本件文件零命中；主仓未改动同门 39 条，同为 tip 既有欠账，本件未登记任何新基线条目）
-- **vite build**：exit 0
-- **check-bundle-budget**：exit 0 全 PASS——initial 505.1/**506.1**、deferred 935.1/935.3、largest initial chunk 267.8/268.0、largest deferred 115.4/130.0、zh 146.8/**147.8**、zh-TW 149.0/149.8、raw initial 2726.3/2726.7、largest raw 947.6/950.0
-- **check-lazy-boundaries**：PASS（30 目标 clean，pendingCrashEntry 接线未焊死 locale 懒边界）
-- **棘轮同笔抬线（no-drip 报备，两处）**：
-  - zh locale 146.8→**147.8**：本件三键实测恰等 146.8/146.8=抖动必炸区（恰等先例，build E1 真实拦截一次），照 09-30 步长 +1.0 含余量（包159 恰等 +1.0 同判）；正是包167 注记「下批带 zh 增量的件预抬」兑现件
-  - initial JS 505.1→**506.1**：pendingCrashEntry 属 eager 启动面，本件接线实测恰等 505.1/505.1=抖动必炸区，+1.0 预抬（tl2413 同款）；largest initial chunk 267.8/268.0 未触线不动
-  - zh-TW 149.0 对 149.8 余 0.8，不动
+任务书记录（基准 `0534d13562`）：「先 history_replace 后 event 可见两条；反向先 event 后 history_rebase 只留 m-other 一条（未匹配到 ID 后仍可能按文本折叠）」。
 
-## non-goals 遵守
+**最新代码（基点 dbc8124916）实测**：
+- 先 history_replace(m-other, 同文) 后 event(m-2359, 同文)：**2 行**（与任务书一致，已固化为 S5 断言）；
+- 先 event(m-2359, 同文, 带 itemId) 后 history_rebase(m-other, 同文)：**2 行都保留**（h0-0:m-other + u0:m-2359）——与任务书基准描述**不同**。原因：tl2256r4 (B3) 给 `userLiveRowPageTwin`（surfaceAdmission.ts）加了 `!item.messageId` guard——带 id live 行一律不进文本孪生，异 id 同文=不同消息绝不按正文折叠；其注释自证旧「异 ID 同文退回文本比较」是 3/3 只剩 M1 的漏显 bug（guard 是防同文误删承重墙，破坏即红对偶钉在 tl2256r4 用例）。
+- 无 id live 行（hostAnnounced 形态）+ 同文页行：文本折叠照旧（rebase 后折剩页行 1 行）——tl1712/tl1902 路径现状保持。
 
-N1 `pendingReportPromptWorthy` 零 diff；N2 danger/error 不变（用例锁定）；N3 `StartCrashAnalysis("crash", …)` 实参不变（用例锁定）；N4/N5/N6 未触碰（tl2341 折叠、一键分析范围、运行期/设置页文案零 diff）。
+结论：任务书描述的「反向只留一条」在当前主线已被 tl2256r4 guard 取代（带 id 行为按身份各自保留，漏显 bug 已修）。reducer 未做任何改动；两个观察值（带 id 2 行 / 无 id 1 行）均在 `tl2359-wire-contract.test.ts` OBS 块以非断言输出记录，请协调线核对真实业务预期。
 
-## 遗留与移交
+## Non-goals 遵守与回退
 
-1. **A9 真机 ×1 待装机验收**（协调线执行）：用一份 kind=performance 遗留报告启动 → 横幅应称「卡顿报告」→ 一键分析 → 会话标题「卡顿分析-<时间>」。样本=本机 `%APPDATA%/reasonix/crash-pending/1797940771340432100-45032-1.json`；注意水位机制（文件新于 `diagnostics/crash-prompt-watermark.json` 才重弹）。
-2. **同类面待拍板**（任务书 §7 已上报）：设置页诊断队列 `diag.crashPending.*`（zh.ts:2714 等）固定崩溃称呼但队列含 performance 报告——另一展示面，不在本件。
-3. **tl2182 会话标题映射观察期**：本件 R5 用 Go 源断言把两端锁住，tl2182 观察（20261230 到期）结论不影响本件机制。
-4. wt 内曾有 tl2413 残留 DELIVERY.md（tl2413 交付时误入库成跟踪文件，被本 wt checkout 带出；原文件在 wt-tl2413 有完整副本）——本文件直接覆盖，tl2413 原内容无损。
+未改收发协议、GC、Wails 生成物、reducer 产品逻辑、消息 ID 生成、历史投影、运行时性能、现有基线；未引入新编译依赖（B2 子检查只消费 frontend 已安装的 typescript）；无前端环境时的检查流程未变（子检查 `--selftest` 突变对照独立于 Git 历史）。
+回退：整支 revert 即回到基点（本件零产品代码改动）；或按块回退 B2 接线（check-all-parallel.mjs 一处）/ B1 测试与样例（三个新文件）。tl2356 原修复（26f844998a）不受影响。
 
-## 回退
+## 预存失败与未测项
 
-还原本分支 6 文件即回原状（无数据迁移、无接口变更、无 Go 改动）。
+- typecheck 29 条基线外诊断为 tl2370/tl2413 系列预存（主线 tip 带病，本件未触及对应文件），按纪律分列，不在本件修。
+- 桌面根包（`desktop` 包级 928s-2696s 档）未跑——本件未改任何产品代码，改动面全在 tabcore 测试 / 前端测试 / 检查脚本，包级跑 tabcore + eventwire 已覆盖改动直接触及的 Go 面。
+- 时序类 ×3：本件无新时序逻辑（纯契约核对），未适用 ×3；对照类稳定性以 mutation 子测试固定。
 
-## 滚合注意
+## tl 状态与下一步
 
-基线 dbc8124916 后主线若继续前移，合并点复跑：pending-crash-entry 套件 + 回归面三套件 + `check:bridge-signatures`（dbc8124916 判例）+ bundle budget（合并树组合体积以合并点实测为准，initial/zh 两线已留 1.0 余量）。
+tl2359 = in_progress（完整 B1+B2 已交付，**不标 done**——滚合由指定合入方执行，合入后同笔写 done + 合入 SHA）。下一条命令：合入方 `git -C <主仓> merge test-tl2359` 前先过三证核验（ancestry / wt 干净 / rev-list 非零）。
