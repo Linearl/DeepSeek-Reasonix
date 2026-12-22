@@ -28920,7 +28920,7 @@ button.statusbar__mcp:focus-visible {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg-elev, var(--panel));
-  z-index: 1;
+  z-index: var(--z-app-content);
 }
 .composer-context__remove-actions > button {
   border: none;
