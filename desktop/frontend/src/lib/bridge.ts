@@ -3,6 +3,7 @@ import type { StorageSettingsBindings } from "./storageSettingsBridge";
 // Wails and the browser mock share this React-to-Go contract.
 // @ts-ignore generated locally; fresh checkouts use the disabled drift check below.
 import type * as GeneratedApp from "../../wailsjs/go/main/App";
+// @ts-ignore generated locally (same fresh-checkout tolerance as the import above).
 import type { appstate as GeneratedAppstate } from "../../wailsjs/go/models";
 import type { InvocationRequest } from "./invocationDisplay";
 import type { PlanUsageResult } from "./planUsage";

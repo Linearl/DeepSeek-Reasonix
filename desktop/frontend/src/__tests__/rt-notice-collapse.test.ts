@@ -127,6 +127,7 @@ console.log("\npaint all three diagnostic cards");
     visibility: "visible",
     focused: true,
     online: true,
+    hardwareConcurrency: 8,
   });
 }
 

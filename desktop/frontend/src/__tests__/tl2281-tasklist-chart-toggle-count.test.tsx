@@ -322,7 +322,7 @@ function cssBlock(selector: string): string {
   ok(document.querySelector("[data-testid='tl-pie-status'] .tlpanel__pie-hot")?.getAttribute("data-hot-index") === "0", "R1: disc hover top quadrant hits slice 0");
   ok((row0?.className ?? "").includes("tlpanel__pie-legend-item--hot"), "R1: disc hover highlights matching legend row (bidirectional)");
   const tip = document.querySelector("[data-testid='tl-pie-status-tip']");
-  ok(tip?.textContent?.includes("Pending") && tip?.textContent?.includes("9"), `R1: sector tooltip shows name + value (got ${tip?.textContent})`);
+  ok(Boolean(tip?.textContent?.includes("Pending") && tip?.textContent?.includes("9")), `R1: sector tooltip shows name + value (got ${tip?.textContent})`);
   await act(async () => { fire(pieDisc, "mousemove", 50, 100); await flush(); });
   ok(document.querySelector("[data-testid='tl-pie-status'] .tlpanel__pie-hot")?.getAttribute("data-hot-index") === "1", "R1: disc hover bottom quadrant (50%) hits slice 1");
   await act(async () => { fire(pieDisc, "mouseout"); await flush(); });
@@ -352,7 +352,7 @@ function cssBlock(selector: string): string {
   await act(async () => { root.unmount(); });
   root = await renderPanel(fixtureBindings(EMPTY_OVERVIEW));
   const emptyDisc = document.querySelector("[data-testid='tl-pie-status'] .tlpanel__pie-disc");
-  ok(emptyDisc?.className.includes("tlpanel__pie-disc--empty"), "R1-b: empty db + persisted pie → empty disc (no fake gradient)");
+  ok(Boolean(emptyDisc?.className.includes("tlpanel__pie-disc--empty")), "R1-b: empty db + persisted pie → empty disc (no fake gradient)");
   ok((emptyDisc as HTMLElement | null)?.style.background === "", "R1-b: empty disc carries no background");
   await act(async () => { root.unmount(); });
   window.localStorage.clear();

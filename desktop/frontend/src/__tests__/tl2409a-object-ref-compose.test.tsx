@@ -50,7 +50,7 @@ function installDom() {
     url: "http://localhost/",
   });
   dom = d;
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.window = d.window as unknown as Window & typeof globalThis;
   globalThis.document = d.window.document;
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: d.window.navigator });
@@ -249,7 +249,7 @@ console.log("\ntl2409a 对象引用拖入（A1/A2/A3）与撤销（A22）");
     harness.calls.send.length === 0,
     "拖入本身不触发发送",
   );
-  const addressable = window.app as unknown as { ListAddressableSessions?: { mockCalls?: number } };
+  const addressable = (window as unknown as { app?: { ListAddressableSessions?: { mockCalls?: number } } }).app;
   void addressable;
   ok(pointerSlots().length === 1, "回填窗口内条目不重复");
 
@@ -275,7 +275,7 @@ console.log("\ntl2409a 对象引用拖入（A1/A2/A3）与撤销（A22）");
   void beforeUndo;
 
   await harness.close();
-  dom?.window.close();
+  (dom as unknown as JSDOM | undefined)?.window.close();
 }
 
 console.log("\ntl2409a A5 移除三选一 / A6 手打复用 / A12 悬空提醒");
@@ -347,11 +347,11 @@ console.log("\ntl2409a A5 移除三选一 / A6 手打复用 / A12 悬空提醒")
   await submitViaKey();
   void sendButton;
   ok(harness.calls.send.length === 1, "A12：含悬空占位符的发送不被阻塞", String(harness.calls.send.length));
-  ok(harness.calls.submit[0]?.includes("手打 {9} 测试"), "A6/A7：正文含占位符原样进入提交文本", harness.calls.submit[0] ?? "");
+  ok(Boolean(harness.calls.submit[0]?.includes("手打 {9} 测试")), "A6/A7：正文含占位符原样进入提交文本", harness.calls.submit[0] ?? "");
   ok(harness.calls.submit[0]?.startsWith("{1} [会话指针]") === false, "条目已移除 → 引用段不前置");
 
   await harness.close();
-  dom?.window.close();
+  (dom as unknown as JSDOM | undefined)?.window.close();
 }
 
 console.log("\ntl2409a A7 发送组装（引用段前置 + 每行 {N} 前缀）+ A23 基线读数");
@@ -382,7 +382,7 @@ console.log("\ntl2409a A7 发送组装（引用段前置 + 每行 {N} 前缀）+
 
   // A23 撤销后再拖同对象：迟到的回填只对仍存在且无联系人的条目生效。
   await harness.close();
-  dom?.window.close();
+  (dom as unknown as JSDOM | undefined)?.window.close();
 }
 
 void flushSync;

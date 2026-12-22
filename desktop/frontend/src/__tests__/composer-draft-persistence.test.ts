@@ -34,6 +34,7 @@ function sample(overrides?: Partial<PersistedComposerDraft>): PersistedComposerD
     attachments: [],
     attachmentDedupKeys: {},
     workspaceRefs: [],
+    referenceEntries: [],
     ...overrides,
   };
 }

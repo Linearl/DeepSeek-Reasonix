@@ -17,7 +17,7 @@
 
 import { JSDOM } from "jsdom";
 
-import React, { act } from "react";
+import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Composer } from "../components/Composer";
 import { LocaleProvider, preloadLocale } from "../lib/i18n";
@@ -105,7 +105,7 @@ function installDom() {
 const GATE_SENTINEL = "image attachment exceeds the 50 MB inline limit";
 
 type BridgeCalls = { pastedImages: string[]; droppedPaths: string[] };
-let calls: BridgeCalls;
+let calls!: BridgeCalls;
 let savePastedImageImpl: (dataUrl: string) => Promise<string>;
 let attachDroppedImpl: (path: string) => Promise<unknown>;
 let fileDropSink: ((x: number, y: number, paths: string[]) => void) | null;
@@ -161,14 +161,16 @@ async function renderComposer(props: ComposerProps = {}) {
     cwd: "/repo",
     modelLabel: "mimo-v2.6",
     onSend: () => {},
-    onCancel: () => undefined,
+    onPauseGoal: () => {},
+    onResumeGoal: () => {},
+    onCancel: async () => ({ discardedItemIds: [] }),
     onCycleMode: () => {},
     onSetMode: () => {},
     onSetCollaborationMode: () => {},
     onSetToolApprovalMode: () => {},
     onToggleYoloApprovalMode: () => {},
     onClearGoal: () => {},
-    onSwitchModel: () => {},
+    onSwitchModel: () => true,
     onSetEffort: () => {},
     ready: true,
     ...props,

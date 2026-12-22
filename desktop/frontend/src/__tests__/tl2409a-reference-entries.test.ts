@@ -287,15 +287,16 @@ console.log("\ntl2409a A13/A4 草稿持久化双向");
   eq(loaded?.referenceEntries?.[0]?.slot, 1, "slot 随草稿持久化（A4：恢复后编号不变）");
   eq(loaded?.referenceEntries?.[1]?.kind, "project", "kind 保真");
 
-  // 旧形态（无 referenceEntries 字段）读回不报错、条目为空。
-  const legacy: PersistedComposerDraft = {
+  // 旧形态（无 referenceEntries 字段）读回不报错、条目为空——不注解 PersistedComposerDraft
+  // 是刻意的：fixture 模拟的是该字段成为必填之前的落盘形态，读回兼容由形态闸承担。
+  const legacy = {
     text: "旧草稿",
     pastedBlocks: [],
     attachments: [],
     attachmentDedupKeys: {},
     workspaceRefs: [],
   };
-  persistComposerDraft("key-legacy", legacy as PersistedComposerDraft, true);
+  persistComposerDraft("key-legacy", legacy as unknown as PersistedComposerDraft, true);
   const loadedLegacy = loadPersistedComposerDraft("key-legacy");
   ok(loadedLegacy !== null && loadedLegacy.text === "旧草稿", "旧版本草稿读回不报错");
   eq(loadedLegacy?.referenceEntries?.length, 0, "旧草稿条目面=空数组");

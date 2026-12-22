@@ -24,7 +24,6 @@
 
 import { JSDOM } from "jsdom";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 
 import type { AppBindings } from "../lib/bridge";
 
@@ -43,7 +42,6 @@ function ok(value: boolean, label: string) {
 console.log("\ntl2205 serve address picker (three-in-one)");
 
 // ── source-level pins ──
-const frontendSrc = fileURLToPath(new URL("..", import.meta.url));
 const localServerSource = readFileSync(new URL("../components/LocalServerPage.tsx", import.meta.url), "utf8");
 const pickerSource = readFileSync(new URL("../components/ServeAddressPicker.tsx", import.meta.url), "utf8");
 const zhSource = readFileSync(new URL("../locales/zh.ts", import.meta.url), "utf8");
@@ -356,7 +354,8 @@ ok(document.querySelector('[data-testid="serve-addr-manage-list"]') !== null && 
 ok(document.querySelector('[role="alert"]') === null, "no stray errors after the migration cycle");
 
 if (mounted) {
-  const cur = mounted;
+  // 闭包内赋值不进 tsc 模块顶层数据流——这里显式断言绕开「恒 null → never」误窄化。
+  const cur = mounted as { root: ReturnType<typeof createRoot>; el: HTMLDivElement };
   mounted = null;
   await act(async () => { cur.root.unmount(); });
   cur.el.remove();

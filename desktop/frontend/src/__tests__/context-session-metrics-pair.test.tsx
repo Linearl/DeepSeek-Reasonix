@@ -99,7 +99,7 @@ const rows = section?.querySelector<HTMLElement>(".context-panel__summary-rows")
 ok(rows !== null, "the summary rows container renders");
 
 // ── ① pair 结构 ──────────────────────────────────────────────────────────
-const pairs = rows ? Array.from(rows.querySelectorAll(":scope > .context-panel__summary-pair")) : [];
+const pairs = rows ? Array.from(rows.querySelectorAll<HTMLElement>(":scope > .context-panel__summary-pair")) : [];
 ok(pairs.length === 2, `the first four stats are grouped into exactly two pairs (got ${pairs.length})`);
 
 const pairLabels = (pair: HTMLElement | undefined) =>
