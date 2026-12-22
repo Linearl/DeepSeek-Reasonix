@@ -19,9 +19,9 @@ import (
 	"reasonix/internal/control"
 )
 
-// tl1804AttendedTab mirrors the pre-join start state: a tab whose live
-// controller was built attended (the mirror of tl1795PostureTab's built-
-// unattended start), YOLO approval per the tl1741 new-tab default.
+// tl1804AttendedTab mirrors the pre-join start state (tl1795PostureTab's
+// built-unattended start, mirrored attended), YOLO per the tl1741 default;
+// field names follow the current exported WorkspaceTab shape (tl2362 E0).
 func tl1804AttendedTab(t *testing.T, app *App, id string) (*WorkspaceTab, *control.Controller) {
 	t.Helper()
 	ag := control.New(control.Options{
@@ -33,13 +33,13 @@ func tl1804AttendedTab(t *testing.T, app *App, id string) (*WorkspaceTab, *contr
 		WorkspaceRoot:              globalTabWorkspaceRoot(),
 		Ready:                      true,
 		Ctrl:                       ag,
-		mode:                       tabModeFromAxes(false, true),
-		disabledMCP:                map[string]ServerView{},
-		toolApprovalMode:           control.ToolApprovalYolo,
-		autopilot:                  false,
-		autopilotMaxRuntime:        0,
-		autopilotAskTimeoutEnabled: false,
-		autopilotAskWait:           0,
+		Mode:                       tabModeFromAxes(false, true),
+		DisabledMCP:                map[string]ServerView{},
+		ToolApprovalMode:           control.ToolApprovalYolo,
+		Autopilot:                  false,
+		AutopilotMaxRuntime:        0,
+		AutopilotAskTimeoutEnabled: false,
+		AutopilotAskWait:           0,
 	}
 	tab.Sink = newTabSink(tab.ID, app, context.Background())
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
@@ -54,7 +54,7 @@ func TestTl1804TierJoinArmsLiveAutopilotPosture(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	tl1795AutopilotConfig(t)
 	app := NewApp()
-	app.Ctx = context.Background()
+	app.ctx = context.Background()
 	app.readyHook = func() {}
 	tab, ag := tl1804AttendedTab(t, app, "tl1804-join")
 	defer tab.Ctrl.Close()
@@ -85,7 +85,7 @@ func TestTl1804JoinThenLeaveRoundTrip(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	tl1795AutopilotConfig(t)
 	app := NewApp()
-	app.Ctx = context.Background()
+	app.ctx = context.Background()
 	app.readyHook = func() {}
 	tab, ag := tl1804AttendedTab(t, app, "tl1804-roundtrip")
 	defer tab.Ctrl.Close()
@@ -109,12 +109,18 @@ func TestTl1804JoinThenLeaveRoundTrip(t *testing.T) {
 func TestTl1804TierJoinWithoutBoundStaysAttended(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	cfg := config.Default()
-	// 不设 AutopilotMaxRuntime：desktopAutopilotDefaults 降级为关。
+	// tl2362 E0: Default() already ships the 8h companion bound — only an
+	// explicit 0s is a real no-bound input; re-read desktopAutopilotDefaults
+	// to prove the degrade-to-off contract (fixture-level, no product change).
+	cfg.Desktop.AutopilotMaxRuntime = "0s"
 	if err := cfg.SaveTo(config.UserConfigPath()); err != nil {
 		t.Fatalf("save config: %v", err)
 	}
+	if on, maxRuntime, _, _, _, _ := desktopAutopilotDefaults(); on || maxRuntime > 0 {
+		t.Fatalf("precondition failed: a 0s bound must degrade to off with no effective runtime, got on=%v maxRuntime=%v", on, maxRuntime)
+	}
 	app := NewApp()
-	app.Ctx = context.Background()
+	app.ctx = context.Background()
 	app.readyHook = func() {}
 	tab, ag := tl1804AttendedTab(t, app, "tl1804-nobound")
 	defer tab.Ctrl.Close()

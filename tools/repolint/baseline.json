@@ -465,7 +465,7 @@
       "essay": 26
     },
     "desktop/frontend/src/App.tsx": {
-      "file-size": 7476
+      "file-size": 7474
     },
     "desktop/frontend/src/__tests__/capabilities-panel-actions.test.ts": {
       "test-file-size": 1
@@ -2117,7 +2117,7 @@
     "desktop/tabs.go": {
       "banner": 40,
       "complexity": 53,
-      "file-size": 13310,
+      "file-size": 13312,
       "function-size": 2579
     },
     "desktop/tabs_downgraded.go": {
@@ -2236,7 +2236,7 @@
     "desktop/tl1795_autopilot_reconcile_test.go": {
       "essay": 9
     },
-    "desktop/tl1804_autopilot_arm_test.go": {
+    "desktop/tl1804_autopilot_entry_test.go": {
       "essay": 6
     },
     "desktop/tl1859_root_only_key_test.go": {
