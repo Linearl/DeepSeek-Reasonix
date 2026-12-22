@@ -394,6 +394,11 @@ func (r *chunkedSummaryRun) accountDispatch(res foldSummary, merge, retry bool) 
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// tl2370: the run usage aggregate keeps the pre-refactor behavior — every
+	// attempt's usage folds in here (the refactor had dropped this line and
+	// voided the fold telemetry's RequestCount aggregate; caught by
+	// TestChunkedFallbackPreservesFocusAndAggregatesTelemetry).
+	r.usage = mergeSamplingUsage(r.usage, res.Usage)
 	if merge {
 		r.stats.MergeRequests += sends
 	} else {

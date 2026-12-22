@@ -104,8 +104,8 @@ export function CompactionMetricsCard({ item }: { item: CompactionItem }) {
       rows.push({
         label: t("compaction.metricsPlanLabel"),
         value: (stats.splitCount ?? 0) > 0
-          ? t("compaction.metricsPlanSplitValue", { n: stats.plannedSegments, splits: stats.splitCount })
-          : t("compaction.metricsPlanValue", { n: stats.plannedSegments }),
+          ? t("compaction.metricsPlanSplitValue", { n: stats.plannedSegments ?? 0, splits: stats.splitCount ?? 0 })
+          : t("compaction.metricsPlanValue", { n: stats.plannedSegments ?? 0 }),
       });
     }
     if ((stats.segmentRequests ?? 0) > 0 || (stats.mergeRequests ?? 0) > 0) {
@@ -118,7 +118,7 @@ export function CompactionMetricsCard({ item }: { item: CompactionItem }) {
       });
     }
     if ((stats.reusedSegments ?? 0) > 0) {
-      rows.push({ label: t("compaction.metricsReusedLabel"), value: t("compaction.metricsReusedValue", { n: stats.reusedSegments }) });
+      rows.push({ label: t("compaction.metricsReusedLabel"), value: t("compaction.metricsReusedValue", { n: stats.reusedSegments ?? 0 }) });
     }
   }
   const sess = item.sessionStats;

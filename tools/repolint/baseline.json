@@ -5,8 +5,8 @@
     "complexity": 2806,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22567,
-    "file-size": 176520,
+    "essay": 22568,
+    "file-size": 176525,
     "function-size": 19830,
     "layering": 3,
     "marker": 0,
@@ -3734,8 +3734,8 @@
       "essay": 3
     },
     "internal/agent/session_extract.go": {
-      "essay": 24,
-      "file-size": 402
+      "essay": 25,
+      "file-size": 407
     },
     "internal/agent/session_extract_budget_test.go": {
       "essay": 1

@@ -665,6 +665,31 @@ func TestSessionStatsResetOnNewSession(t *testing.T) {
 	}
 }
 
+// TestReusedSegmentsRideTheWire: the carry-reuse counter reaches the progress
+// wire (复用不重发 — carried digests never re-send a request; SegmentRequests
+// stays untouched).
+func TestReusedSegmentsRideTheWire(t *testing.T) {
+	sink := &tl2370CollectingSink{}
+	a := tl2370Agent(t, &tl2370StubProvider{window: 1_000_000}, 1_000_000, sink)
+	a.compactionLiveBegin("manual", 1)
+	defer a.compactionLiveStop()
+	run := newChunkedSummaryRun(a)
+	run.initSegments([][]provider.Message{tl2370Chunk(100, 2)})
+	run.setReusedSegments(3)
+	found := false
+	for _, e := range sink.snapshot() {
+		if e.Kind == event.CompactionProgress && e.Compaction.Stats != nil && e.Compaction.Stats.ReusedSegments == 3 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("reusedSegments never reached the progress wire")
+	}
+	if run.statsForTest().SegmentRequests != 0 {
+		t.Fatalf("reuse must not count segment requests: %d", run.statsForTest().SegmentRequests)
+	}
+}
+
 // ── 测试面小助手 ─────────────────────────────────────────────────────────────
 
 func (r *chunkedSummaryRun) snapshotForTest() []event.CompactionSegment {
