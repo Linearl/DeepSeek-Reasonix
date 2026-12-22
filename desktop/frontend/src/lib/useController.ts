@@ -283,6 +283,38 @@ export function turnWorkingFacesPresent(s: Pick<State, "running" | "turnActive" 
   return s.items.some((it) => it.kind === "tool" && it.status === "running");
 }
 
+/**
+ * tl2410：reducer 出口统一摘卡——「工作中」面在场时，最后一个 user 分界之后的
+ * completion 卡（「本轮结果」）必须摘（产品契约：两者永不同屏）。
+ *
+ * 判定收口史：任务522 把摘卡挂在 turn_started 的 startsNewTurn 分支；tl1636
+ * 收窄为「卡跟着自己的轮走」（只摘最后一个 user 分界之后，tl2102/tl2216 G5 把
+ * 同一判定带进 hydration 面 stripLiveCompletionNotices）。tl2410 现场证明
+ * turn_started 单入口不够（H2 结构面）：turn_done 挂卡后，续段 delta 先行
+ * （ensureAssistant 把 assistantSegmentOrdinal 0→1、live 尾流重建）+
+ * turn_status queued / turn_phase 把 activeTurnId 对齐并置 turnActive=true，
+ * startsNewTurn 三分支全不命中 → 摘卡被整体跳过 → 上一轮卡当运行中轮 footer
+ * 与「工作中」同屏（随机洗牌 200 序性质测试在单入口修复下仍抓到 152 处违反，
+ * 违反源=turn_phase / turn_status / delta 尾流三类置活窗口）。置活信号不止
+ * turn_started 一个入口（turn_phase / turn_status / delta 重建 live / 运行中
+ * tool item），摘卡必须跟着「面」走而不是跟着「某个事件」走 → 出口统一。
+ *
+ * 判据与 stripLiveCompletionNotices 调用方实参同源（running || turnActive ||
+ * live !== undefined，即 turnWorkingFacesPresent 的 session 级三信号；此处用
+ * 完整函数，transcript 级 running tool 遗留面也纳入——同屏契约按面判定）。
+ * 例外（既有语义，非本件新增）：exit_plan_mode 审批开启时 turn_done 保留挂卡
+ * （「Plan approval can arrive before turn_done...Keep that gate visible」），
+ * 审批开启期间不 strip。收尾态（面不在场）零行为——turn_done 挂卡与迟到
+ * completion_summary 的 turn_done 挂载语义不受影响。
+ */
+function stripCompletionOnLiveFace(s: State): State {
+  if (s.approval?.tool === "exit_plan_mode") return s;
+  if (!turnWorkingFacesPresent(s)) return s;
+  if (!s.items.some((item) => item.kind === "notice" && item.variant === "completion")) return s;
+  const stripped = stripLiveCompletionNotices(s.items, true);
+  return stripped === s.items ? s : { ...s, items: stripped };
+}
+
 // tl2056r1: the sweep's trigger verdict, extracted as a pure function so the
 // acceptance test pins every gate and the 破坏即红 dual-state (remove the fire
 // branch → red) is testable without a timer harness. Gates in order:
@@ -2584,10 +2616,11 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       // 分界之后（auto-continue 无新气泡，卡与运行中轮同块）时成立；有新
       // user 气泡时卡归上一轮块尾，与新轮不同块，保留之——live 与 hydration
       // （历史 turn_result 无差别重建）由此共用同一判定：卡跟着自己的轮走。
-      if (startsNewTurn) {
-        const lastUserBoundary = fresh.items.reduce((acc, it, index) => (it.kind === "user" ? index : acc), -1);
-        fresh.items = fresh.items.filter((it, index) => !(it.kind === "notice" && it.variant === "completion" && index > lastUserBoundary));
-      }
+      // tl2410：该判定的收口上移到 reducer 出口统一 strip
+      // （stripCompletionOnLiveFace）——本 case 的 startsNewTurn 摘卡被
+      // turn_done 挂卡后续段 delta 先行（ordinal 0→1）+ turn_status queued /
+      // turn_phase 对齐置 turnActive 的三分支全不命中序整体跳过（H2 实锤），
+      // 且置活信号不止 turn_started 一个入口；出口统一覆盖全部置活路径。
       const active = startsNewTurn || fresh.currentAssistant ? ensureActiveAssistant(fresh) : fresh;
       return {
         ...active,
@@ -3667,6 +3700,14 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
 }
 
 export function reducer(s: State, a: Action): State {
+  // tl2410：出口统一收口——「工作中」面在场时摘最后一个 user 分界之后的
+  // completion 卡（详见 stripCompletionOnLiveFace）。挂在 reducer 顶层而非
+  // applyEvent case 内：置活 action 不只 wire event 一条通道（stream_batch
+  // 的合并 delta 不经 applyEvent），逐入口补会漏（H2 结构面）。
+  return stripCompletionOnLiveFace(reduceState(s, a));
+}
+
+function reduceState(s: State, a: Action): State {
   switch (a.type) {
     case "user": {
       // tl1802 W5×W5 空白格收口：乐观写入准入最小门（K8 submissionId 幂等）——
