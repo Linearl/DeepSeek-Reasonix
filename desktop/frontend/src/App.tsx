@@ -319,7 +319,7 @@ function RemoteSecretDialogHost() {
     </Suspense>
   );
 }
-import { RemoteConnectionTimeoutError, useRemoteStore, waitForRemoteConnection } from "./store/remote";
+import { RemoteConnectionTimeoutError, useRemoteStore, connectAndAwaitRemoteHost } from "./store/remote";
 import { RemoteWorkspaceLaunchGate, resolveRemoteWorkspace } from "./lib/remoteWorkspace";
 import type { PaletteItem } from "./components/CommandPalette";
 const CommandPalette = lazy(() => import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette })));
@@ -4051,12 +4051,10 @@ export default function App() {
       try {
         const status = useRemoteStore.getState().statuses[host.id]?.state;
         if (status !== "connected" && status !== "degraded") {
-          // Clear any stale failure before the new generation starts; otherwise a
-          // previous stopped+error snapshot could make the waiter reject before
-          // the kernel's fresh connecting event reaches the frontend.
-          useRemoteStore.getState().applyStatus({ hostId: host.id, state: "connecting" });
-          await app.ConnectRemoteHost(host.id);
-          await waitForRemoteConnection(host.id);
+          // tl2361 D2: the shared prepare→launch→await path keeps a previous
+          // attempt's stopped+error snapshot (or an on-screen prompt) from
+          // ending this attempt early; only fresh kernel events decide.
+          await connectAndAwaitRemoteHost(host.id, () => app.ConnectRemoteHost(host.id));
         }
       } catch (err) {
         if (err instanceof RemoteConnectionTimeoutError) {

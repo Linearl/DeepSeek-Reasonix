@@ -577,6 +577,80 @@ ok(
   "a merged finish notifies through onMerged",
 );
 
+// ── Third harness: a retry whose launch returns before the fresh status
+// events arrive must wait for this attempt's result, not fail on the prior
+// run's stopped+error snapshot (tl2361). The launch-first ordering is the
+// case the original mock (event lands while the launch is pending) never
+// exercised. ──
+{
+  useRemoteStore.setState((st) => {
+    const statuses = { ...st.statuses };
+    delete statuses["gpu-box"];
+    return { statuses };
+  });
+  let lateMode = false;
+  const wizardTape: string[] = [];
+  const wizardApp = (window as unknown as { go: { main: { App: Record<string, unknown> } } }).go.main.App;
+  wizardApp.ConnectRemoteHost = async (hostId: string) => {
+    wizardTape.push(`ConnectRemoteHost:${hostId}`);
+    if (!lateMode) {
+      // First attempt fails exactly like the prior run: the stopped+error
+      // event lands before the launch call resolves.
+      await delay(30);
+      useRemoteStore.getState().applyStatus({ hostId, state: "stopped", error: "ssh: previous run failed" });
+      return undefined;
+    }
+    // Retry: the launch resolves first; the fresh events arrive ~40ms later.
+    setTimeout(() => {
+      useRemoteStore.getState().applyStatus({ hostId, state: "connecting" });
+      useRemoteStore.getState().applyStatus({ hostId, state: "connected" });
+    }, 40);
+    return undefined;
+  };
+
+  const thirdRootEl = document.createElement("div");
+  document.body.appendChild(thirdRootEl);
+  const thirdRoot = createRoot(thirdRootEl);
+  await act(async () => {
+    thirdRoot.render(<WizardHarness />);
+  });
+  await act(async () => flush());
+  const thirdHostInput = document.querySelector<HTMLInputElement>(".remote-wizard__suggest input");
+  ok(Boolean(thirdHostInput), "third harness opens on the config step");
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>(".remote-wizard__suggest-toggle")?.click();
+    await Promise.resolve();
+  });
+  const gpuItem = [...document.querySelectorAll<HTMLButtonElement>('.remote-wizard__suggest-list [role="menuitem"]')].find((b) => b.textContent?.includes("gpu-box"));
+  await act(async () => {
+    gpuItem?.click();
+    await Promise.resolve();
+  });
+  await act(async () => {
+    buttonByText("Next")?.click();
+    await delay(80);
+    await flush();
+  });
+  ok(
+    Boolean(document.querySelector(".remote-wizard__connecting .remote-wizard__error")?.textContent?.includes("previous run failed")),
+    "the prior-run failure surfaces on the first attempt",
+  );
+  ok(Boolean(buttonByText("Retry")), "retry is offered after the prior-run failure");
+  lateMode = true;
+  await act(async () => {
+    buttonByText("Retry")?.click();
+    await flush();
+  });
+  await act(async () => {
+    await delay(150);
+    await flush();
+  });
+  ok(wizardTape.filter((entry) => entry === "ConnectRemoteHost:gpu-box").length === 2, "the retry re-launches exactly once");
+  ok(railItems()[2]?.className.includes("--current") === true, "the launch-first retry lands on the workspace step instead of the stale error");
+  ok(!document.querySelector(".remote-wizard__connecting .remote-wizard__error"), "the stale error does not resurface during the launch-first retry");
+  await act(async () => thirdRoot.unmount());
+}
+
 dom.window.close();
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
 if (failed > 0) process.exit(1);

@@ -1,88 +1,96 @@
-# tl2359 交付 · B1+B2 完整验收
+# tl2361 交付说明（DELIVERY）
 
-**任务**：【空闲额度储备 B】为桌面 WireEvent 增补 Go 发送与前端消费字段核对（P3，排包168）
-**阶段**：完整 B1+B2（本次正式开发，非短窗口）
-**分支**：`test-tl2359`　**基点**：`dbc812491659ae7fa070fe430197139065b4f737`（main-v2-stable tip，2026-12-22）
-**当前 SHA**：见文末提交记录　**工作树**：`github-repo/worktrees/wt-tl2359`（提交后干净）
-**未合入**：仅交开发分支，未 merge / 未推送 / 未出包（等待指定合入方）
+## 任务与阶段 / 已交付范围
 
-## 改动面（共 5 处，全为新增测试与检查，零产品代码改动）
+- **任务**：tl2361【空闲额度储备 D】统一 SSH 连接发起与等待，重试隔离上一轮错误（P3 · 会话协作与远程）
+- **已交付**：D0（旧测试路径阻碍修复，独立 commit）+ D1（统一准备/发起/等待共用函数）+ D2（三入口迁移 + 行为测试）+ 验收矩阵全部三组时序 ×3 与破坏对照
+- **剩余项**：无代码剩余。实际 SSH 装机验证未做（本件验收=内存重放，不触真实 SSH；装机归协调线）
+- 注：本文件路径在 main-v2-stable 上被 tl2413 回执占用（疑似误提交遗留），本工作树按本件覆盖，不影响其他件
 
-| 文件 | 内容 |
+## 工作树 / 分支 / 基点 / SHA
+
+- 工作树：`github-repo/worktrees/wt-tl2361`
+- 分支：`fix-tl2361`
+- 基点：`dbc8124916`（main-v2-stable HEAD，2026-12-22；任务书基准行号 0534d13562 仅定位用，已按最新代码核对符号）
+- commit：
+  - D0：`bf2683c5b6`（remote-project-tree 测试路径随迁 tl2070 包内新落点 + 补代次拒绝检查，36/36 绿）
+  - D1/D2：见分支顶端 commit（store 共用函数 + 三入口迁移 + 行为测试）
+- 工作树状态：干净（交付时）
+
+## 旧行为复现（先红证，内存重放，未触真实 SSH）
+
+红证临时文件（已删，摘要如下）在修复前实测：
+
+```text
+FAIL R1 retry after prior failure waits for the fresh result: expected success, got failed-old-error
+FAIL R2 unconditional connecting write must not clear the credential prompt: expected present, got missing
+```
+
+- R1：上一轮 stopped+error 后再次点击，`waitForRemoteConnection` 立即以旧错 reject（根因：`store/remote.ts` 等待函数以「当前快照」判定，重试时快照还是上一轮的失败）
+- R2：App 入口旧逻辑无条件 `applyStatus(connecting)` 清旧错，把已挂出的 pending_secret 凭据提示一并清掉（applyStatus 对同主机非 pending 状态清提示）
+
+## 新行为结果（D1 共用函数 `connectAndAwaitRemoteHost`）
+
+`desktop/frontend/src/store/remote.ts` 新增：
+
+- 按任务书五类发起前实况分流（待答提示→不发起只等待真实结果；connecting/reconnecting→复用等待；connected/degraded→直接返回；仅旧 stopped+error→保存旧对象+写本轮唯一临时 connecting 再发起；无状态/无错停止→直接发起）
+- **基线感知等待**（`awaitFreshRemoteConnection`）：只有状态对象**引用**离开基线（新事件到达）才判定终态，进入时先读现状——旧错快照与已有提示都不能提前结束本次；事件先到也认
+- 临时 connecting 对象按**对象引用**回滚（且要求无新提示），不按 state 字符串；后到的真实 connecting/停止/认证/终态全部保留
+- 发起直接拒绝/等待超时向原调用者传出真实错误；默认 60 秒与 `RemoteConnectionTimeoutError` 沿用；计时器与订阅在 settle 后清理
+- 按主机短暂持有的 in-flight 表防相邻双击重复发起；settle（成功/失败/超时）均释放，引用比较防误删新一轮
+- 单纯等待函数 `waitForRemoteConnection` 原样保留给不负责发起的调用者；状态库零反向导入
+
+D2 三入口迁移（原行为全保留）：
+
+| 入口 | 迁移后 |
 |---|---|
-| `desktop/internal/desktop/tabcore/wire_contract_2359_test.go` | B1 Go 半边：真实 `ToWireTabWithSubmission` 三形态产出 × 样例子集比较 × 缺席约束 × 突变对照 + `TestWireContract2359Regen` 样例再生入口（env 门，默认只读） |
-| `desktop/internal/desktop/tabcore/testdata/wire-user-input-2359.json` | B1 共同样例（Go 实发 × 前端消费单一事实源；emittedAt 归一 1750000000000） |
-| `desktop/frontend/src/__tests__/tl2359-wire-contract.test.ts` | B1 前端半边：读同一样例直接送 reducer + `keyof WireEvent` 编译期约束 + 历史页场景 + 突变对照 |
-| `desktop/frontend/scripts/check-wire-contract.mjs` | B2 子检查：TS 编译器 AST（WireEvent + RecoveryEventFields）× Go 三层显式标签集合差 + `--selftest` 12 项突变对照 |
-| `desktop/frontend/scripts/check-all-parallel.mjs` | B2 接线：`check:wire-contract` 进并行检查链（原桥脚本未动、保持单独可用） |
+| `App.tsx` connectRemoteWorkspace | 调共用函数；timeout 分支（断开重试）与其他错误（主机状态弹层）原样；remoteWorkspaceLaunchGate 请求序号不动 |
+| `ProjectTreeRemoteGroups.tsx` openRemoteWindow | 删渲染闭包 statuses 判据，共用函数内部 getState；publishNavigationIntent → OpenRemoteWorkspace（原主机原目录）顺序不动 |
+| `RemoteConnectWizard.tsx` connect | 首次/重试共用；「连接调用返回后记录检测」打点嵌进 launch 回调保持原序；CheckRemotePlatform 仍只在成功后；失败保留提示与 busy 清理 |
 
-## B1 证据：Go 实发 × 前端真实消费同源
+`RemoteHostsPage.tsx`、`RemotePanel.tsx` 只发起不等待，按任务书不扩入。
 
-**三形态**（固定 tab-2359 / epoch-2359 / 代次 7，事件 `event.Event{Kind: UserInput, Text: "question-2359", ItemID: "inbox-2359", MessageID: "m-2359"}`）：
-- **plain**：空 submission → `WireEventTab` 本体，无 `submissionId`，`messageId="m-2359"`
-- **correlated**：`submit-2359` → 包 `CorrelatedWireEventTab` 外层，`submissionId="submit-2359"`
-- **legacy**：MessageID 空 → 无 `messageId` 键（omitempty 字节兼容面）；三形态均无 `msgId`
+## 测试名与通过数（全部内存重放）
 
-**测试读数**：
-- `TestWireContract2359`（含 `mutation-msgId-rename-is-rejected` / `mutation-unknown-key-injection-passes` 子测试）：PASS（`go -C desktop test -v -run WireContract2359 ./internal/desktop/tabcore` 实际运行确认）
-- `tl2359-wire-contract.test.ts`：**51 passed, 0 failed**（S1 键值缺席 / S2 三形态真实进 reducer 含前后状态检查 / S3 已加载历史页入列方向 / S4 先事件后历史 / S5 异 ID 同文 2 行对照 / S6 无 ID 兼容 / S7 突变对照 / OBS 输入顺序观察）
+| 文件 | 读数 |
+|---|---|
+| `remote-store.test.ts` | **70 passed, 0 failed**（原 32 + 新 38：三组时序 ×3 两种到达顺序、pending_secret/pending_hostkey 两待答态、发起直接拒绝+按引用回滚、拒绝但事件已到不回滚、超时回滚+释放后重试、degraded、同主机双击、两主机并行、新事件同为 connecting、无错 stopped、破坏对照 3 条） |
+| `remote-project-tree.test.tsx` | **41 passed, 0 failed**（36 源码锚含 D0 随迁与共用函数→导航→开窗断言 + 5 行为锚观察开窗实参：`OpenRemoteWorkspace:tree-host:/repo` 与 connect→导航→开窗顺序） |
+| `remote-connect-wizard.test.tsx` | **88 passed, 0 failed**（82 原有 + 6 新增 third harness：launch 先返回的旧错重试场景——旧行为从未覆盖的到达顺序） |
+| `remote-workspace-launch.test.ts` | 5 passed, 0 failed（最后请求胜出基线核对） |
+| `pnpm test:remote` 其余文件 | remote-error-ux 9、remote-hosts-page 18、add-project-entries 12、remote-secret-dialog 5、remote-server-panel 16、remote-running-reconcile 18、remote-session-cache 10、remote-tab-opened 9、statusbar-workspace 76、remote-panel-large-dir 53 全绿 |
+| `pnpm typecheck` | exit 0 |
+| `pnpm build` | 16 项前置检查全 PASS（含 wails regen 后 check:bridge-signatures）；vite build 绿 |
+| bundle 预算（check-bundle-budget） | 初跑 3 条红（本件共用函数/接线进 initial 静态面）→ 同笔 no-drip 抬线后全 PASS：initial gzip 505.4/506.4、largest initial chunk 268.1/269.1、initial raw 2727.2/2728.2（均照棘轮先例实测+1.0） |
+| `pnpm test:typecheck` | 29 条基线外诊断全部来自 tl2370/tl2413 既有测试文件（WireEvent/Action 事件域，本件未触碰、不 import store/remote，主线遗留）；**本件三测试文件 0 条新增诊断** |
+| Go 侧关联 | `go test -run TestRemoteTab .`（desktop 包，独立 GOCACHE）ok 22.2s——本件零 Go 改动，仅基线核对 |
 
-**旧失败摘要（破坏即红实证）**：
-1. 样例回放 tl2356 修复前形态（messageId→msgId 改名）→ 红 `样例 plain case 缺 messageId——带 id 形态必须显式固定该键`
-2. 并存形态（保留 messageId 额外拼 msgId）→ 红 `case plain: 样例键 "msgId" 在实际 wire 输出中不存在`
-3. 前端 S7：改名副本被校验器点名 `messageId 缺失` + `未知键 msgId`；并存 msgId 被点名；注入无关新键（`futureOptionalField`）校验通过与 reducer 消费不受影响（正向对照绿）
-4. 两层防线：样例完整性自检（缺依赖键红）+ 子集比较（样例键在实际输出不存在红）；实际输出新增无关键不参与比较（允许演进）
+### 时序 ×3 读数
 
-## B2 证据：顶层字段来源检查（含继承与嵌入）
+- 旧失败→新成功：顺序 A（事件后到）×3 绿、顺序 B（事件先到，等待先读现状）×3 绿
+- 旧失败→新失败：顺序 A ×3 绿（只传播 fresh failure）、顺序 B ×3 绿
+- 上表三组均在 `remote-store.test.ts` 常驻断言（每轮标签含 round 0/1/2）
 
-**主检查**：`node scripts/check-wire-contract.mjs` → PASS：TS 传输键 60（WireEvent 57 + RecoveryEventFields 继承 3）/ Go 可发键 62（eventwire.Event 51 + WireEventTab 10 + CorrelatedWireEventTab 1）；`TS−Go=∅`；`messageId` 双侧在场；Go 独有键恰为 `runtimeState, sessionCurrent`（信息性放行）——与任务书预估完全一致。继承存在性、`types.ts:555` 同行双字段（制表符形态）由 AST 解析覆盖并带哨兵断言。
+### 破坏对照（常驻断言，验证测试能抓三类回归）
 
-**selftest 12 项突变对照**（`--selftest`，同一检查函数、内存副本、不写盘）：当前源通过 / TS 改名退回 msgId 红（点名 msgId）/ 删 extends RecoveryEventFields 红 / 丢外层嵌入红（submissionId 失源）/ 两侧删 messageId 红（双侧断言路径）/ 仅 Go messageId 键漂移红（集合差路径）/ Go 新增可选字段通过 / Go 无标签字段红 / 未知嵌入红 / types.ts 解析为空红 / **git 回放 `26f844998a^` types.ts（msgId 旧键形态）红**。日常检查不依赖 Git（回放项不可达时其余 11 项即独立确定性对照）。
+1. 撤掉旧错处理（旧行为变体）→ `BREAKING-CONTROL 1` 断言证实旧错用例会红 ✓
+2. 无条件写 connecting → `BREAKING-CONTROL 2` 断言证实凭据提示用例会红 ✓
+3. 无条件回滚（不看引用）→ `BREAKING-CONTROL 3` 断言证实新状态保留用例会红 ✓
 
-**真实旧形态红摘要**（回放单独执行）：`前端独有键（TS 声明但 Go 发不出）1 个：msgId` + `WireEvent 缺 messageId 声明`，exit 1。
+## 预存失败（无关失败对照基线，非本件新红）
 
-**接线**：`check-all-parallel.mjs` 17 项全过（`check:wire-contract` 1.2s；bridge-json-tags / bridge-signatures / fork-integrity 900/900 / architecture 全绿——tl72/tl1842 桥检查原样保留未动）。
+- `remote-session-surface.test.tsx`：**基线即红**（stash 本件全部改动后对照实测，基线同样 FAIL，时序脆弱——失败断言集合在基线与本件下均漂移，崩溃点在该文件自身 approval 段 `dialog!` 空引用）。本件未触碰该组件与域。已在 test:remote 链分列，不并入本件读数。建议另立件修。
+- `pnpm test:typecheck`：29 条基线外诊断（tl2370-progress-card 21 条 WireEvent/Action 域 + tl2413 系列 8 条），文件均在 main-v2-stable 既有、本件未触碰且不 import 本件改动面，属主线遗留（tl2370/tl2413 合入时基线登记未同步）。候拍板：是否另立件修/登记 scripts/tsc-test-baseline.json。
+- 主线 `DELIVERY.md` 被 tl2413 回执占用（疑误提交遗留），本工作树已按本件覆盖——合并点需留意两件对该文件的冲突。
 
-## 验证读数汇总
+## 环境注记
 
-| 检查 | 命令 | 结果 |
-|---|---|---|
-| eventwire 包级 | `go test -count=1 ./internal/eventwire` | ok 1.784s（含 tl2256 `TestToWireUserInputCarriesMessageID` 通过） |
-| tabcore 包级 | `go -C desktop test -count=1 -timeout 30m ./internal/desktop/tabcore` | ok（独立 GOCACHE） |
-| 前端三文件 | `tsx-test.mjs` tl2359 + tl2256 + tl2256r2 | **51 + 42 + 19 = 112 passed, 0 failed** |
-| typecheck | `pnpm test:typecheck` | tl2359 相关 **0** 诊断；29 条基线外为**预存**（tl2370 21 + tl2413 系列 8，主线 tip 预存，与本件无关，分列待主线处理） |
-| 并行检查链 | `check-all-parallel.mjs` | 17/17 PASS（wire-contract 新增在内） |
-| 绑定核对 | wails generate module（`~/go/bin/wails.exe`）+ 三脚本 | signatures OK 1004/1004、json-tags OK 97、fork-integrity 900/900、architecture clean |
-| build | `pnpm build` | exit 0，耗时 145s；bundle budgets 全 PASS 且与基线持平（initial JS gzip 505.0/505.1 KiB、deferred 935.0/935.3 KiB 等）——本件改动（测试/检查脚本）不进 vite 产物，**bundle 零增量**；type 新增诊断 0 |
+- 新树 `desktop/frontend/node_modules` 按交接规范建目录联接指到主仓（锁文件一致）；`wailsjs` 由 `wails generate module`（pinned CLI `~/go/bin/wails.exe`）在本树生成——gitignored 契约件，不入 commit
+- Go 测试用独立 GOCACHE（`%TEMP%\gocache-iso-tl2361`）
 
-## 已覆盖部分免改造证据
+## 未测项目 / 需要装机的路径 / 风险及回退
 
-- **tl2356 msgId/messageId 错配修复不重做**：`26f844998a` 经 `git merge-base --is-ancestor` 确认为基点祖先；现行 `types.ts` 已是 `messageId` 真键（4 消费点已对齐）；`wire_message_id_tl2256_test.go` 在 eventwire 包级测试中通过。本件只增核对，不动该修复。
-- **tl72/tl1842 桥检查保留**：仓根 `scripts/` 零改动（`git diff HEAD --stat -- scripts/` 空），两桥脚本独立运行全绿。
-- **eventwire/tl2355 既有测试沿用**：`wire_message_id_tl2256_test.go`、`wire_turn_user_message_tl2355_test.go` 原样在库原样通过，未重复改造。
-
-## 另记观察（不并入本件修复，交协调线核对）
-
-任务书记录（基准 `0534d13562`）：「先 history_replace 后 event 可见两条；反向先 event 后 history_rebase 只留 m-other 一条（未匹配到 ID 后仍可能按文本折叠）」。
-
-**最新代码（基点 dbc8124916）实测**：
-- 先 history_replace(m-other, 同文) 后 event(m-2359, 同文)：**2 行**（与任务书一致，已固化为 S5 断言）；
-- 先 event(m-2359, 同文, 带 itemId) 后 history_rebase(m-other, 同文)：**2 行都保留**（h0-0:m-other + u0:m-2359）——与任务书基准描述**不同**。原因：tl2256r4 (B3) 给 `userLiveRowPageTwin`（surfaceAdmission.ts）加了 `!item.messageId` guard——带 id live 行一律不进文本孪生，异 id 同文=不同消息绝不按正文折叠；其注释自证旧「异 ID 同文退回文本比较」是 3/3 只剩 M1 的漏显 bug（guard 是防同文误删承重墙，破坏即红对偶钉在 tl2256r4 用例）。
-- 无 id live 行（hostAnnounced 形态）+ 同文页行：文本折叠照旧（rebase 后折剩页行 1 行）——tl1712/tl1902 路径现状保持。
-
-结论：任务书描述的「反向只留一条」在当前主线已被 tl2256r4 guard 取代（带 id 行为按身份各自保留，漏显 bug 已修）。reducer 未做任何改动；两个观察值（带 id 2 行 / 无 id 1 行）均在 `tl2359-wire-contract.test.ts` OBS 块以非断言输出记录，请协调线核对真实业务预期。
-
-## Non-goals 遵守与回退
-
-未改收发协议、GC、Wails 生成物、reducer 产品逻辑、消息 ID 生成、历史投影、运行时性能、现有基线；未引入新编译依赖（B2 子检查只消费 frontend 已安装的 typescript）；无前端环境时的检查流程未变（子检查 `--selftest` 突变对照独立于 Git 历史）。
-回退：整支 revert 即回到基点（本件零产品代码改动）；或按块回退 B2 接线（check-all-parallel.mjs 一处）/ B1 测试与样例（三个新文件）。tl2356 原修复（26f844998a）不受影响。
-
-## 预存失败与未测项
-
-- typecheck 29 条基线外诊断为 tl2370/tl2413 系列预存（主线 tip 带病，本件未触及对应文件），按纪律分列，不在本件修。
-- 桌面根包（`desktop` 包级 928s-2696s 档）未跑——本件未改任何产品代码，改动面全在 tabcore 测试 / 前端测试 / 检查脚本，包级跑 tabcore + eventwire 已覆盖改动直接触及的 Go 面。
-- 时序类 ×3：本件无新时序逻辑（纯契约核对），未适用 ×3；对照类稳定性以 mutation 子测试固定。
-
-## tl 状态与下一步
-
-tl2359 = in_progress（完整 B1+B2 已交付，**不标 done**——滚合由指定合入方执行，合入后同笔写 done + 合入 SHA）。下一条命令：合入方 `git -C <主仓> merge test-tl2359` 前先过三证核验（ancestry / wt 干净 / rev-list 非零）。
+- **未测**：真实 SSH 主机（任务书明确验收=内存重放，禁真实连接）；装机后协调线在获准测试主机上重试原路径（上一轮失败→再点→本轮成功/失败）
+- **风险**：低。共用函数只改前端等待语义；Go 连接管理、认证、主机信任、SFTP、代次协议、超时默认值均未动（任务书 non-goals 全部遵守）
+- **回退**：先撤三入口迁移（App/ProjectTreeRemoteGroups/RemoteConnectWizard 各自还原为旧发起+等待调用）及其测试段，再撤 `store/remote.ts` 共用函数段；D0（bf2683c5b6）独立有效可单独保留
+- **tl 状态**：in_progress（本次领取 note 已更新）；完整实现交指定合入方合入后同笔写 done——本件不自行 merge

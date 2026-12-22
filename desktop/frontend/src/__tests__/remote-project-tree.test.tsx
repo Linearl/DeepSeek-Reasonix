@@ -15,8 +15,13 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { activeRemoteProjectAncestorKeys } from "../components/ProjectTreeRemoteGroups";
-import type { ProjectNode } from "../lib/types";
+import { JSDOM } from "jsdom";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { activeRemoteProjectAncestorKeys, useRemoteProjectGroups } from "../components/ProjectTreeRemoteGroups";
+import { useRemoteStore } from "../store/remote";
+import { RemoteNavigationHarness } from "./helpers/RemoteNavigationHarness";
+import type { ProjectNode, RemoteTabRefView } from "../lib/types";
 
 let passed = 0;
 let failed = 0;
@@ -40,8 +45,11 @@ const contentMenuSource = readFileSync(resolve(here, "../components/ComposerCont
 const remoteIntegrationSource = readFileSync(resolve(here, "../lib/useRemoteComposerIntegration.ts"), "utf8");
 const topicbarMenuSource = readFileSync(resolve(here, "../components/TopicbarMoreMenuContent.tsx"), "utf8");
 const bridgeSource = readFileSync(resolve(here, "../lib/remoteProjectBridge.ts"), "utf8");
-const remoteOpenSource = readFileSync(resolve(here, "../../../remote_projects.go"), "utf8");
-const remotePendingSelectionSource = readFileSync(resolve(here, "../../../remote_tab_pending_selection.go"), "utf8");
+// tl2361 D0 随迁：tl2070 波1 把开 tab 选区状态机从 desktop 根（remote_tab_pending_selection.go）
+// 迁入 internal/desktop/remote 包（registry_tab.go 代次自增 / selection_resume.go 异步恢复+代次栅栏），
+// remote_projects.go 内旧符号已清空，两条读取路径与断言随之指向新落点。
+const registryTabSource = readFileSync(resolve(here, "../../../internal/desktop/remote/registry_tab.go"), "utf8");
+const selectionResumeSource = readFileSync(resolve(here, "../../../internal/desktop/remote/selection_resume.go"), "utf8");
 // 件5d 随迁：27fa47f76/a141c4aa1 分层重构后的新落点（App.tsx 单体 → 投影/owner 层）。
 const remoteComposerOwnerSource = readFileSync(resolve(here, "../app-runtime/remoteComposerOwner.ts"), "utf8");
 const composerModeOwnerSource = readFileSync(resolve(here, "../app-runtime/composerModeOwner.ts"), "utf8");
@@ -89,8 +97,8 @@ ok(
 ok(
   /key: "remote-new-session"[\s\S]*?openRemoteProject\(ref, \{ newSession: true \}\)/.test(remoteSource) &&
     /app\.OpenRemoteProjectTab\(request\.remote\.hostId, request\.remote\.workspace, request\.options\)/.test(appSource) &&
-    /app\.ConnectRemoteHost\(ref\.hostId\)[\s\S]*?waitForRemoteConnection\(ref\.hostId\)[\s\S]*?app\.OpenRemoteWorkspace\(ref\.hostId, ref\.workspace\)/.test(remoteSource),
-  "in-app tabs use the remote-session bridge while the browser surface reconnects first",
+    /connectAndAwaitRemoteHost\(ref\.hostId, \(\) => app\.ConnectRemoteHost\(ref\.hostId\)\)[\s\S]*?publishNavigationIntent\("remote-workspace"\)[\s\S]*?app\.OpenRemoteWorkspace\(ref\.hostId, ref\.workspace\)/.test(remoteSource),
+  "in-app tabs use the remote-session bridge while the browser surface reconnects first through the shared helper",
 );
 ok(
   /app\.RemoveRemoteProject\(ref\.hostId, ref\.workspace\)/.test(remoteSource) && /void refresh\(\);/.test(remoteSource),
@@ -228,14 +236,102 @@ ok(
   "remote groups render retryable connect/error rows instead of going silent",
 );
 ok(
-  /existing\.selectionRevision\+\+/.test(remoteOpenSource) &&
-    /a\.goRemoteTabSafe\("remoteTabResume"[\s\S]*?resumeRemoteTabSessionPathForOpenSelection/.test(remotePendingSelectionSource),
+  /existing\.SelectionRevision\+\+/.test(registryTabSource) &&
+    /GoRemoteTabSafe\(&r\.Tasks, "remoteTabResume"[\s\S]*?ResumeTabSessionPathForOpenSelection/.test(selectionResumeSource) &&
+    /tab\.SelectionRevision != selectionRevision/.test(selectionResumeSource),
   "session switches resume in the background behind a generation guard",
 );
 ok(
   /if \(\(project\.kind !== "project" && project\.kind !== "global_folder"\) \|\| project\.remote\) return;/.test(source),
   "remote groups never reach ListProjectTopics with their virtual root",
 );
+
+// ── tl2361 行为段：hook 级观察 openRemoteWindow 的开窗实参与事件顺序 ──
+// 上一轮失败留下的旧错 + launch 先返回 + fresh 事件后到，浏览器开窗仍按
+// 「共用函数 → 导航意图 → 原主机原目录开窗」收尾（内存重放，不触真实 SSH）。
+{
+  const behDom = new JSDOM("<!doctype html><html><body><div id=\"root\"></div></body></html>", {
+    pretendToBeVisual: true,
+    url: "http://localhost/",
+  });
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.window = behDom.window as unknown as Window & typeof globalThis;
+  globalThis.document = behDom.window.document;
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: behDom.window.navigator });
+  globalThis.HTMLElement = behDom.window.HTMLElement;
+  globalThis.Event = behDom.window.Event;
+
+  const windowTape: string[] = [];
+  (behDom.window as unknown as { go: unknown }).go = { main: { App: {
+    async RemoteConnectionStatuses() {
+      return [];
+    },
+    async RemoteServerStatus() {
+      return undefined;
+    },
+    async RegisterNavigationIntent(token: string) {
+      windowTape.push(`RegisterNavigationIntent:${token}`);
+      return token;
+    },
+    async ConnectRemoteHost(hostId: string) {
+      windowTape.push(`ConnectRemoteHost:${hostId}`);
+      // 调用先返回：fresh 状态事件 30ms 后才落库。
+      setTimeout(() => {
+        useRemoteStore.getState().applyStatus({ hostId, state: "connecting" });
+        useRemoteStore.getState().applyStatus({ hostId, state: "connected" });
+      }, 30);
+      return undefined;
+    },
+    async OpenRemoteWorkspace(hostId: string, workspace: string) {
+      windowTape.push(`OpenRemoteWorkspace:${hostId}:${workspace}`);
+      return undefined;
+    },
+    async OpenRemoteProjectTab() {
+      return undefined;
+    },
+  } } };
+
+  const treeRemote: RemoteTabRefView = { hostId: "tree-host", workspace: "/repo" };
+  function OpenWindowFixture({ remote, onSettled }: { remote: RemoteTabRefView; onSettled: () => void }) {
+    const groups = useRemoteProjectGroups([{ key: "k", remote }], () => {}, new Set(), "");
+    return (
+      <button onClick={() => { void groups.openRemoteWindow(remote).then(onSettled, onSettled); }}>
+        open-window
+      </button>
+    );
+  }
+
+  useRemoteStore.setState({ statuses: {}, pendingFingerprint: null, pendingSecretPrompt: null });
+  // 上一轮失败留下的旧错。
+  useRemoteStore.getState().applyStatus({ hostId: "tree-host", state: "stopped", error: "previous run failed" });
+
+  const behRootEl = behDom.window.document.getElementById("root");
+  if (!behRootEl) throw new Error("missing behavior root");
+  const behRoot = createRoot(behRootEl);
+  let settled = false;
+  await act(async () => {
+    behRoot.render(
+      <RemoteNavigationHarness>
+        <OpenWindowFixture remote={treeRemote} onSettled={() => { settled = true; }} />
+      </RemoteNavigationHarness>,
+    );
+  });
+  await act(async () => {
+    (behDom.window.document.querySelector("button") as HTMLButtonElement).click();
+    await Promise.resolve();
+  });
+  for (let i = 0; i < 100 && !settled; i += 1) await new Promise((r) => setTimeout(r, 10));
+  ok(settled, "the browser-window flow settles with late status events");
+  const connectIdx = windowTape.indexOf("ConnectRemoteHost:tree-host");
+  const navIdx = windowTape.findIndex((entry) => entry.startsWith("RegisterNavigationIntent:"));
+  const openIdx = windowTape.indexOf("OpenRemoteWorkspace:tree-host:/repo");
+  ok(connectIdx >= 0, "the tree reconnects through the shared helper");
+  ok(connectIdx >= 0 && navIdx > connectIdx && openIdx > navIdx, "connect → navigation intent → open order holds");
+  ok(openIdx >= 0, "the original host and workspace reach the open call");
+  ok(useRemoteStore.getState().statuses["tree-host"]?.state === "connected", "the fresh terminal state wins over the prior error");
+  await act(async () => behRoot.unmount());
+  behDom.window.close();
+}
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
 if (failed > 0) process.exit(1);

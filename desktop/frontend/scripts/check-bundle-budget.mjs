@@ -251,7 +251,7 @@ console.log("\nbundle budgets");
 // Task 495 (subagent panel: App gate arg + directory model + en locale keys in
 // the initial chunk): initial gzip measures 512.5 over the 512.0 line —
 // one-shot +0.5 to 513.0 per the 2026-09-20 ratchet rule (no drip, independent commit).
-const initialJSBudgetKiB = 506.1; // tl2423 本件棘轮(20261222 no-drip 抬线)：505.1→506.1——本件 pendingCrashEntry 接线（tl2423 kind 判定+三句文案映射，启动横幅属 eager 面）实测恰等 505.1/505.1=抖动必炸区（包110/403/591 恰等先例），照 09-30 步长 +1.0 含余量（tl2413 同款取一位小数向上）；largest initial chunk 267.8/268.0 未触线不动。上代=tl2413（20261222 no-drip 抬线）：本地线 500.0→505.1——本件 diff 实测 504.1（气泡内引用卡功能面：lib/refSummary+lib/submitHeadRefBlock+components/RefBubbleCards+Message/Composer/useTranscriptRowRenderer 接线；卡片随消息行即时渲染属设计使然的静态面，非懒边界泄漏——check-lazy-boundaries 30 目标全绿佐证）。抬线幅度照包144/tl2356/tl2412 棘轮先例（实测+1.0）：504.1+1.0=505.1（取一位小数向上）。上代=tl2115 下调锁定 500.0（实测 479.2）
+const initialJSBudgetKiB = 506.4; // tl2361（20261222 no-drip 抬线）：本地线 505.1→506.4——本件 diff 实测 505.4（统一 SSH 连接发起与等待：store/remote.ts 新增 connectAndAwaitRemoteHost 共用函数，store 为 App 直接依赖链属设计使然的静态面，非懒边界泄漏）。抬线幅度照包144/tl2356/tl2413 棘轮先例（实测+1.0）：505.4+1.0=506.4（取一位小数向上）。上代=tl2413 505.1（实测 504.1）
 // larger one-shot value stands (audit ruling, no second ratchet).
 // Task 264 rebased onto the same budget: measured 470.3 KiB (collab-background
 // switch in the sessionCollab pane), also within 470.5 — same one-shot value
@@ -306,7 +306,7 @@ assertBudget("largest deferred app chunk gzip", largestDeferredJS, 130.0 * 1024)
 // 741 修复后实测 320.9 超 320.8 线 0.1（projectTreePageLoadFlipsIndicator 门函数+loadProjectTopics 条件包裹进 initial chunk）— +0.2 一次到位 → 321.0 含抖动余量（分支 wt-740 自报，报备派活方，独立 commit）——三支同值 321.0，合并三段并集
 // 21 版九支合并叠加实测 322.0 超 321.0 线 1.0（九支前端面进 largest chunk：739 预取/742 lab 管理/740 项目树等）— largest 棘轮 +2.0 一次到位 → 324.0 含余量（合并线独立 commit，报备派活方）
 // 802 微信式群聊 UI（ChannelChatPanel 组件+CollabGroupPanel 换装进 largest chunk）实测 325.8 超 324.0 线 1.8 — largest 棘轮 +2.5 一次到位 → 326.5 含 0.7 抖动余量（721/731 同款；分支 wt-802 自报，报备派活方，独立 commit） // 24.1 出包（833 token 化批量替换+833/834/826 叠加）实测 327.6 超 326.5 线 1.1 — largest 棘轮 +1.0 一次到位 → 327.5 含抖动余量（主对话出包前独立 commit，报备派活方=用户） // 24.1 二轮构建实测 327.6 仍超 327.5 线 0.1（构建间内容重排抖动）——连续三道线卡关，照用户 20261002「连续卡就一次多提」站规 one-shot → 330.0 含足量余量（nine-batch +6.8/+4 先例）
-assertBudget("largest initial JavaScript chunk gzip", largestInitialJS, 268.0 * 1024); // tl2413（20261222 no-drip 抬线）：本地线 264.0→268.0——本件 diff 实测 267.0（气泡内引用卡功能面进 largest chunk：lib/refSummary+lib/submitHeadRefBlock+components/RefBubbleCards+Message/App/Composer 接线；与 initial 线同源同性质，非懒边界泄漏）。抬线幅度照包144/tl2409a 棘轮先例（实测+1.0 向上）：267.0+1.0=268.0。上代=tl2409a 上调 264.0（实测 263.0）。触红排查路径同 initial 线=懒边界泄漏优先
+assertBudget("largest initial JavaScript chunk gzip", largestInitialJS, 269.1 * 1024); // tl2361（20261222 no-drip 抬线）：本地线 268.0→269.1——本件 diff 实测 268.1（统一 SSH 连接发起与等待：App.tsx connectRemoteWorkspace 改调 store/remote 共用函数，接线进 largest chunk；与 initial 线同源同性质，非懒边界泄漏）。抬线幅度照包144/tl2413 棘轮先例（实测+1.0 向上）：268.1+1.0=269.1。上代=tl2413 上调 268.0（实测 267.0）。触红排查路径同 initial 线=懒边界泄漏优先
 // Render-blocking CSS is intentionally absent: styles.css loads deferred via
 // ?url, and feature styles (heartbeat) live in lazy chunks loaded on demand.
 // An empty initial CSS list is the desired state, not a build error.
@@ -663,7 +663,7 @@ const rawInitialBytes = [...initialJS, ...initialCSS, ...appShellCSS]
 // Task 318 (lab internals five): three switches + merge/regroup pages + 11 locale keys x 3 measured 2560.6 over the 2560.0 line — one-shot +10 KiB per the raw-step rule.
 // B3 remote fix (App tree remote-project navigation branch + RemoteNavigationContext Provider + Composer inbox props): measured 2560.5, tripping the 2560.0 line; one-shot +10 KiB per the ratchet rule (same gate as 318 — one shared 2570 value, no double).
 // B2 merge batch (LA+LB+338+304+333 tail+343 stacked): measured 2571.9 over the 2570.0 line — one-shot +10 KiB per the raw-step rule (independent commit).
-const rawInitialBudgetKiB = 2726.7; // 包167 合并线棘轮(合并树实测 2725.7 超 tl2413 抬的 2722.8 线 2.9 照实测+1.0→2726.7):tl2370 进度卡 raw 增量与 tl2413 叠加，合并点才可见（单支树各绿）；上代=tl2413（20261222 no-drip 抬线）：本地线 2710.0→2722.8——基线 f2db3be562 实测 2706.9（余 3.1），本件 diff 实测 2721.8（+14.9 全为本件功能面：lib/refSummary+lib/submitHeadRefBlock+components/RefBubbleCards+Message/App/Composer 接线+三语新键 17×3，raw 字节随三语词典与码量线性增长；懒边界守卫 30 目标全绿佐证非泄漏）。抬线幅度照包144 棘轮先例（实测+1.0）：2721.8+1.0=2722.8（取一位小数向上）。上代=tl2115 下调锁定 2710.0（实测 2596.6）
+const rawInitialBudgetKiB = 2728.2; // tl2361（20261222 no-drip 抬线）：本地线 2726.7→2728.2——本件 diff 实测 2727.2（统一 SSH 连接发起与等待：store/remote.ts 新增 connectAndAwaitRemoteHost 共用函数 + 三入口接线，raw 字节随码量线性增长；懒边界守卫佐证非泄漏）。抬线幅度照包144 棘轮先例（实测+1.0）：2727.2+1.0=2728.2（取一位小数向上）。上代=包167 合并线 2726.7（合并树实测 2725.7）
 // [fork note] the smallest one-decimal ratchet. Bumped to 2_461.0 for the serve pool
 assertBudget("initial raw JavaScript and CSS", rawInitialBytes, rawInitialBudgetKiB * 1024);
 // [fork note] 2026-09-15: measured 1102.2 KiB raw - same pre-existing growth as the
