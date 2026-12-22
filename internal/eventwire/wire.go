@@ -143,6 +143,10 @@ func ToWire(e event.Event) Event {
 			SummaryOutputTokens: e.Compaction.SummaryOutputTokens,
 			DurationMs: e.Compaction.DurationMs,
 			Segments: toWireCompactionSegments(e.Compaction.Segments),
+			Stage: e.Compaction.Stage,
+			Stats: toWireCompactionRunStats(e.Compaction.Stats),
+			SessionStats: toWireCompactionRunStats(e.Compaction.SessionStats),
+			SummaryTruncated: e.Compaction.SummaryTruncated,
 		}
 	case event.ContextMaintenanceEvent:
 		if m := e.Maintenance; m != nil {
@@ -340,12 +344,29 @@ func ToWireMemoryCitations(in []provider.MemoryCitation) []MemoryCitation {
 // Compaction is the JSON form of an event.Compaction.
 // CompactionSegment is the wire face of one fragment's live state
 // (tl2105b 增量3). omitempty keeps Started/Done payloads byte-identical.
+// tl2370: Parent links a child to the segment it was split from (0 = plan
+// root); the list itself is kept in source order (children insert at the
+// parent's position).
 type CompactionSegment struct {
 	Index        int    `json:"index"`
 	Status       string `json:"status"`
 	Messages     int    `json:"messages,omitempty"`
 	Tokens       int    `json:"tokens,omitempty"`
 	OutputTokens int    `json:"outputTokens,omitempty"`
+	Parent       int    `json:"parent,omitempty"`
+}
+
+// CompactionRunStats is the wire face of event.CompactionRunStats (tl2370):
+// the pass's (or session's) request accounting. Categories are mutually
+// exclusive except RetryRequests, a DECLARED subset of
+// SegmentRequests+MergeRequests. All counts, no content.
+type CompactionRunStats struct {
+	PlannedSegments int `json:"plannedSegments,omitempty"`
+	SplitCount      int `json:"splitCount,omitempty"`
+	SegmentRequests int `json:"segmentRequests,omitempty"`
+	MergeRequests   int `json:"mergeRequests,omitempty"`
+	RetryRequests   int `json:"retryRequests,omitempty"` // subset of SegmentRequests+MergeRequests
+	ReusedSegments  int `json:"reusedSegments,omitempty"`
 }
 
 type Compaction struct {
@@ -403,6 +424,23 @@ type Compaction struct {
 	// tl2105b 增量3 (Progress-only): per-fragment state for the pending card's
 	// hover popover. nil = legacy sender / single-summary pass (no popover).
 	Segments []CompactionSegment `json:"segments,omitempty"`
+	// tl2370 (Progress + Done): the chunked pass's stage — "segments"
+	// (分块压缩中) | "segments_done" (分段完成) | "merging" (合并中) |
+	// "committing" (待提交). "" = legacy sender / single-summary pass.
+	Stage string `json:"stage,omitempty"`
+	// tl2370 (Progress + Done): THIS pass's request accounting; nil =
+	// legacy sender / single-summary pass (frontend hides the rows instead of
+	// inferring requests from the segment count).
+	Stats *CompactionRunStats `json:"stats,omitempty"`
+	// tl2370 (Progress + Done): the compression SESSION's cumulative
+	// accounting — absolute values re-sent on every event (a replayed event
+	// replaces, never accumulates). nil = legacy sender / no chunked work.
+	SessionStats *CompactionRunStats `json:"sessionStats,omitempty"`
+	// tl2370 (Done-ok only): the installed digest carries the provider
+	// truncation tail marker — the terminal card states 摘要缺尾. Deliberately
+	// NO omitempty: the false itself is the complete-digest fact (same wire
+	// convention as foldInstalled).
+	SummaryTruncated bool `json:"summaryTruncated"`
 }
 
 // toWireCompactionSegments maps nil to nil (payload stays byte-identical for
@@ -416,10 +454,22 @@ func toWireCompactionSegments(segs []event.CompactionSegment) []CompactionSegmen
 	for i, seg := range segs {
 		out[i] = CompactionSegment{
 			Index: seg.Index, Status: seg.Status, Messages: seg.Messages,
-			Tokens: seg.Tokens, OutputTokens: seg.OutputTokens,
+			Tokens: seg.Tokens, OutputTokens: seg.OutputTokens, Parent: seg.Parent,
 		}
 	}
 	return out
+}
+
+// toWireCompactionRunStats maps nil to nil (legacy payload byte-identical).
+func toWireCompactionRunStats(stats *event.CompactionRunStats) *CompactionRunStats {
+	if stats == nil {
+		return nil
+	}
+	return &CompactionRunStats{
+		PlannedSegments: stats.PlannedSegments, SplitCount: stats.SplitCount,
+		SegmentRequests: stats.SegmentRequests, MergeRequests: stats.MergeRequests,
+		RetryRequests: stats.RetryRequests, ReusedSegments: stats.ReusedSegments,
+	}
 }
 
 // AskOption is one JSON-formatted choice in a structured ask request.

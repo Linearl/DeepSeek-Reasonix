@@ -25,12 +25,19 @@ export function compactionHasMetrics(item: CompactionItem): boolean {
     || Boolean(item.startedAt && item.endedAt && item.endedAt > item.startedAt);
   const released = (item.sourceTokens ?? 0) > 0 && (item.projectionTokens ?? 0) > 0;
   const input = ((item.summaryHitTokens ?? 0) + (item.summaryMissTokens ?? 0)) > 0;
+  // tl2370: 计数行（计划段/实际请求/复用/整次累计）有任一数据即挂。
+  const stats = item.stats;
+  const hasStats = Boolean(stats && ((stats.plannedSegments ?? 0) > 0 || (stats.segmentRequests ?? 0) > 0 || (stats.mergeRequests ?? 0) > 0 || (stats.reusedSegments ?? 0) > 0));
+  const sess = item.sessionStats;
+  const hasSession = Boolean(sess && ((sess.plannedSegments ?? 0) > 0 || (sess.segmentRequests ?? 0) + (sess.mergeRequests ?? 0) > 0));
   return timed
     || (item.tokensPerSec ?? 0) > 0
     || (item.tokens ?? 0) > 0
     || (item.summaryOutputTokens ?? 0) > 0
     || released
-    || input;
+    || input
+    || hasStats
+    || hasSession;
 }
 
 export function CompactionMetricsCard({ item }: { item: CompactionItem }) {
@@ -87,6 +94,39 @@ export function CompactionMetricsCard({ item }: { item: CompactionItem }) {
     rows.push({ label: t("compaction.metricsTokensLabel"), value: t("compaction.metricsTokensValue", { n: formatTokens(tokens) }) });
   } else if (actualOutput > 0) {
     rows.push({ label: t("compaction.metricsTokensLabel"), value: t("compaction.metricsTokensActualValue", { n: formatTokens(actualOutput) }) });
+  }
+  // tl2370: 请求计数行——数字全部来自后端事件实测（provider 层 HTTP 发送数），
+  // 缺数据整行隐藏（未知≠0）；绝不据段数推算请求或费用。重试是分段/合并
+  // 请求的声明子集（不是第三类）。
+  const stats = item.stats;
+  if (stats && ((stats.plannedSegments ?? 0) > 0 || (stats.segmentRequests ?? 0) > 0 || (stats.mergeRequests ?? 0) > 0 || (stats.reusedSegments ?? 0) > 0)) {
+    if ((stats.plannedSegments ?? 0) > 0) {
+      rows.push({
+        label: t("compaction.metricsPlanLabel"),
+        value: (stats.splitCount ?? 0) > 0
+          ? t("compaction.metricsPlanSplitValue", { n: stats.plannedSegments, splits: stats.splitCount })
+          : t("compaction.metricsPlanValue", { n: stats.plannedSegments }),
+      });
+    }
+    if ((stats.segmentRequests ?? 0) > 0 || (stats.mergeRequests ?? 0) > 0) {
+      const retry = stats.retryRequests ?? 0;
+      rows.push({
+        label: t("compaction.metricsRequestsLabel"),
+        value: retry > 0
+          ? t("compaction.metricsRequestsRetryValue", { seg: stats.segmentRequests ?? 0, merge: stats.mergeRequests ?? 0, retry })
+          : t("compaction.metricsRequestsValue", { seg: stats.segmentRequests ?? 0, merge: stats.mergeRequests ?? 0 }),
+      });
+    }
+    if ((stats.reusedSegments ?? 0) > 0) {
+      rows.push({ label: t("compaction.metricsReusedLabel"), value: t("compaction.metricsReusedValue", { n: stats.reusedSegments }) });
+    }
+  }
+  const sess = item.sessionStats;
+  if (sess) {
+    const sessReqs = (sess.segmentRequests ?? 0) + (sess.mergeRequests ?? 0);
+    if ((sess.plannedSegments ?? 0) > 0 || sessReqs > 0) {
+      rows.push({ label: t("compaction.metricsSessionLabel"), value: t("compaction.metricsSessionValue", { segs: sess.plannedSegments ?? 0, reqs: sessReqs }) });
+    }
   }
   if (rows.length === 0) return null;
   return (

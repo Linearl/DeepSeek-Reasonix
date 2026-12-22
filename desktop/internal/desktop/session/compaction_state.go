@@ -36,6 +36,10 @@ type TabCompactionState struct {
 	// same live readout the pending card's CompactionProgress events carry.
 	// nil = single-summary pass.
 	Segments []event.CompactionSegment `json:"segments,omitempty"`
+	// tl2370: stage + request accounting ride the reconcile snapshot too —
+	// a tab switching back restores the same rows the live stream carried.
+	Stage string                    `json:"stage,omitempty"`
+	Stats *event.CompactionRunStats `json:"stats,omitempty"`
 }
 
 // compactionLiveProbe is the narrow surface the real Controller exposes
@@ -47,6 +51,11 @@ type compactionLiveProbe interface {
 
 // TabCompactionStateFrom maps one live compaction state to the wire shape.
 func TabCompactionStateFrom(st agent.CompactionLiveState) TabCompactionState {
+	var stats *event.CompactionRunStats
+	if st.Stats != (event.CompactionRunStats{}) {
+		s := st.Stats
+		stats = &s
+	}
 	return TabCompactionState{
 		Running:      st.Running,
 		Trigger:      st.Trigger,
@@ -56,5 +65,7 @@ func TabCompactionStateFrom(st agent.CompactionLiveState) TabCompactionState {
 		Done:         st.Done,
 		Total:        st.Total,
 		Segments:     st.Segments,
+		Stage:        st.Stage,
+		Stats:        stats,
 	}
 }

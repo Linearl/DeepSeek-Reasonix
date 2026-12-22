@@ -119,6 +119,31 @@ func estimateLiveTokensFromRunes(runes int) int {
 //
 // The meter is deliberately coarse: it never sees transcript content, only
 // non-CJK / CJK rune counts, so nothing sensitive rides the progress events.
+// compactionRunFrame groups the chunked pass's run-dimension state (tl2370:
+// pushed by the run, replaced wholesale).
+type compactionRunFrame struct {
+	// tl2105b 增量3: per-fragment states of the chunked pass (nil = single-
+	// summary pass). lastSegmentsSnapshot suppresses no-change emissions.
+	segments             []event.CompactionSegment
+	lastSegmentsSnapshot []event.CompactionSegment
+	// tl2370: stage + request accounting. Zero = legacy/single-summary pass.
+	stage string
+	stats event.CompactionRunStats
+	lastStats event.CompactionRunStats
+	lastStage string
+}
+
+// compactionEmitFrame groups the throttle bookkeeping (last emitted snapshot
+// + wall clock; read only inside the emit gate).
+type compactionEmitFrame struct {
+	hasLastEmit        bool
+	lastEmit           time.Time
+	lastEmitASCIIRunes int
+	lastEmitCJKRunes   int
+	lastEmitDone       int
+	lastEmitTotal      int
+}
+
 type compactionLiveMeter struct {
 	mu      sync.Mutex
 	active  bool
@@ -147,21 +172,11 @@ type compactionLiveMeter struct {
 
 	// Chunked-fold progress, written by the chunkedFoldSummary callback.
 	done, total int
-	// tl2105b 增量3: per-fragment states of the chunked pass, pushed by the
-	// run's advance callbacks. Nil = single-summary pass (no popover leg).
-	segments []event.CompactionSegment
-	// lastSegmentsSnapshot suppresses no-change emissions (same contract as
-	// lastEmitDone/Total, deep-compared by the wire-ready rendering).
-	lastSegmentsSnapshot []event.CompactionSegment
 
-	// Throttle bookkeeping: last emitted snapshot + wall clock.
-	hasLastEmit        bool
-	lastEmit           time.Time
-	lastEmitASCIIRunes int
-	lastEmitCJKRunes   int
-	lastEmitDone       int
-	lastEmitTotal      int
-	emittedCount       int // diagnostics/tests: total emissions this pass
+	run compactionRunFrame
+	bk  compactionEmitFrame
+
+	emittedCount int // diagnostics/tests: total emissions this pass
 }
 
 func (m *compactionLiveMeter) clock() time.Time {
@@ -186,11 +201,9 @@ func (m *compactionLiveMeter) begin(trigger string, pass int) {
 	m.streamStarted = false
 	m.asciiRunes, m.cjkRunes = 0, 0
 	m.done, m.total = 0, 0
-	m.hasLastEmit = false
-	m.lastEmit = time.Time{}
-	m.lastEmitASCIIRunes, m.lastEmitCJKRunes = 0, 0
-	m.lastEmitDone, m.lastEmitTotal = 0, 0
+	m.bk = compactionEmitFrame{}
 	m.emittedCount = 0
+	m.run = compactionRunFrame{}
 }
 
 // stop closes the metering window. Events after stop are impossible: the
@@ -254,10 +267,26 @@ func (m *compactionLiveMeter) setSegments(segs []event.CompactionSegment) bool {
 	if !m.active {
 		return false
 	}
-	if compactionSegmentsEqual(m.segments, segs) {
+	if compactionSegmentsEqual(m.run.segments, segs) {
 		return false
 	}
-	m.segments = segs
+	m.run.segments = segs
+	return m.tryEmitLocked(false)
+}
+
+// setRunStats replaces the pass's stage + request accounting (tl2370) and
+// emits when either changed — transitions are bounded, so they bypass the 1s
+// interval (a 合并中/待提交 flip must reach the card without waiting a tick).
+func (m *compactionLiveMeter) setRunStats(stats event.CompactionRunStats, stage string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.active {
+		return false
+	}
+	if m.run.stats == stats && m.run.stage == stage {
+		return false
+	}
+	m.run.stats, m.run.stage = stats, stage
 	return m.tryEmitLocked(false)
 }
 
@@ -291,20 +320,22 @@ func compactionSegmentsEqual(a, b []event.CompactionSegment) bool {
 // so the plain changed-check takes over.
 func (m *compactionLiveMeter) tryEmitLocked(respectInterval bool) bool {
 	now := m.clock()
-	segmentsChanged := !compactionSegmentsEqual(m.segments, m.lastSegmentsSnapshot)
-	changed := m.asciiRunes != m.lastEmitASCIIRunes || m.cjkRunes != m.lastEmitCJKRunes || m.done != m.lastEmitDone || m.total != m.lastEmitTotal || segmentsChanged
-	invisible := estimateLiveTokensFromCounts(m.asciiRunes, m.cjkRunes) == 0 && m.done == 0 && m.total == 0 && len(m.segments) == 0
+	segmentsChanged := !compactionSegmentsEqual(m.run.segments, m.run.lastSegmentsSnapshot)
+	statsChanged := m.run.stats != m.run.lastStats || m.run.stage != m.run.lastStage
+	changed := m.asciiRunes != m.bk.lastEmitASCIIRunes || m.cjkRunes != m.bk.lastEmitCJKRunes || m.done != m.bk.lastEmitDone || m.total != m.bk.lastEmitTotal || segmentsChanged || statsChanged
+	invisible := estimateLiveTokensFromCounts(m.asciiRunes, m.cjkRunes) == 0 && m.done == 0 && m.total == 0 && len(m.run.segments) == 0 && m.run.stats == (event.CompactionRunStats{}) && m.run.stage == ""
 	if !changed || invisible {
 		return false
 	}
-	if respectInterval && m.hasLastEmit && now.Sub(m.lastEmit) < compactionLiveEmitInterval && !segmentsChanged {
+	if respectInterval && m.bk.hasLastEmit && now.Sub(m.bk.lastEmit) < compactionLiveEmitInterval && !segmentsChanged && !statsChanged {
 		return false
 	}
-	m.hasLastEmit = true
-	m.lastEmit = now
-	m.lastEmitASCIIRunes, m.lastEmitCJKRunes = m.asciiRunes, m.cjkRunes
-	m.lastEmitDone, m.lastEmitTotal = m.done, m.total
-	m.lastSegmentsSnapshot = m.segments
+	m.bk.hasLastEmit = true
+	m.bk.lastEmit = now
+	m.bk.lastEmitASCIIRunes, m.bk.lastEmitCJKRunes = m.asciiRunes, m.cjkRunes
+	m.bk.lastEmitDone, m.bk.lastEmitTotal = m.done, m.total
+	m.run.lastSegmentsSnapshot = m.run.segments
+	m.run.lastStats, m.run.lastStage = m.run.stats, m.run.stage
 	m.emittedCount++
 	return true
 }
@@ -319,6 +350,10 @@ type compactionLiveReadout struct {
 	Total        int
 	// tl2105b 增量3: per-fragment states; nil = single-summary pass.
 	Segments []event.CompactionSegment
+	// tl2370: the pass's stage + request accounting (zero value = legacy/
+	// single-summary pass).
+	Stage string
+	Stats event.CompactionRunStats
 }
 
 // snapshot renders the current readout. ok is false when no pass is active.
@@ -340,7 +375,9 @@ func (m *compactionLiveMeter) snapshot() (compactionLiveReadout, bool) {
 		TokensPerSec: tps,
 		Done:         m.done,
 		Total:        m.total,
-		Segments:     m.segments,
+		Segments:     m.run.segments,
+		Stage:        m.run.stage,
+		Stats:        m.run.stats,
 	}, true
 }
 
@@ -372,12 +409,19 @@ func (m *compactionLiveMeter) sealReadout() (compactionLiveReadout, bool) {
 		TokensPerSec: tps,
 		Done:         m.done,
 		Total:        m.total,
-		Segments:     m.segments,
+		Segments:     m.run.segments,
+		Stage:        m.run.stage,
+		Stats:        m.run.stats,
 	}, true
 }
 
 // compactionLiveBegin opens the metering window at a CompactionStarted emit.
-func (a *Agent) compactionLiveBegin(trigger string, pass int) { a.compactionLive.begin(trigger, pass) }
+// A pass-1 Started also resets the session-cumulative run stats (tl2370): a
+// fresh compression session starts its 整次累计 from zero.
+func (a *Agent) compactionLiveBegin(trigger string, pass int) {
+	a.compactionSessionStatsResetIfNewSession(pass)
+	a.compactionLive.begin(trigger, pass)
+}
 
 // compactionLiveElapsedMs reports the ACTIVE pass's begin→now wall duration
 // (tl1689 补强); 0 when no pass is active — the Done caller runs inside the
@@ -427,12 +471,33 @@ func (a *Agent) compactionLiveSeal() {
 func (a *Agent) compactionLiveSegmentsSnapshot() []event.CompactionSegment {
 	a.compactionLive.mu.Lock()
 	defer a.compactionLive.mu.Unlock()
-	if !a.compactionLive.active || len(a.compactionLive.segments) == 0 {
+	if !a.compactionLive.active || len(a.compactionLive.run.segments) == 0 {
 		return nil
 	}
-	out := make([]event.CompactionSegment, len(a.compactionLive.segments))
-	copy(out, a.compactionLive.segments)
+	out := make([]event.CompactionSegment, len(a.compactionLive.run.segments))
+	copy(out, a.compactionLive.run.segments)
 	return out
+}
+
+// compactionLiveStatsSnapshot returns the in-flight pass's final request
+// accounting for the Done events (tl2370): burned sends stay visible on every
+// outcome. nil = single-summary pass or nothing dispatched (缺数据=未知).
+func (a *Agent) compactionLiveStatsSnapshot() *event.CompactionRunStats {
+	a.compactionLive.mu.Lock()
+	defer a.compactionLive.mu.Unlock()
+	if !a.compactionLive.active || a.compactionLive.run.stats == (event.CompactionRunStats{}) {
+		return nil
+	}
+	stats := a.compactionLive.run.stats
+	return &stats
+}
+
+// compactionLiveStageSnapshot returns the in-flight pass's current stage for
+// the Done events (tl2370). "" = legacy/single-summary pass.
+func (a *Agent) compactionLiveStageSnapshot() string {
+	a.compactionLive.mu.Lock()
+	defer a.compactionLive.mu.Unlock()
+	return a.compactionLive.run.stage
 }
 
 // CompactionRunning reports whether a compaction pass is in flight. 任务1147:
@@ -467,6 +532,10 @@ type CompactionLiveState struct {
 	Total        int
 	// tl2105b 增量3: per-fragment states (nil = single-summary pass).
 	Segments []event.CompactionSegment
+	// tl2370: stage + request accounting — the tab switch-back reconcile
+	// rebuilds the card with the same 阶段/计数 rows the live stream carried.
+	Stage string
+	Stats event.CompactionRunStats
 }
 
 // CompactionLiveState snapshots the in-flight pass; Running=false (no pass)
@@ -489,6 +558,8 @@ func (a *Agent) CompactionLiveState() CompactionLiveState {
 		Done:         readout.Done,
 		Total:        readout.Total,
 		Segments:     readout.Segments,
+		Stage:        readout.Stage,
+		Stats:        readout.Stats,
 	}
 }
 
@@ -525,6 +596,16 @@ func (a *Agent) compactionLiveSetSegments(segs []event.CompactionSegment) {
 	a.compactionLive.setSegments(segs)
 }
 
+// compactionLiveSetRunStats pushes the chunked run's stage + accounting into
+// the meter (tl2370) and emits on admit — stage flips ride no fold-progress
+// transition, so unlike setSegments the stats path emits on its own.
+func (a *Agent) compactionLiveSetRunStats(stats event.CompactionRunStats, stage string) {
+	if !a.compactionLive.setRunStats(stats, stage) {
+		return
+	}
+	a.emitCompactionLiveProgress()
+}
+
 func (a *Agent) compactionLiveFoldProgress(done, total int) {
 	if !a.compactionLive.setFoldProgress(done, total) {
 		return
@@ -556,10 +637,72 @@ func (a *Agent) emitCompactionLiveProgressFrom(readout compactionLiveReadout) {
 	slog.Info("agent: compaction progress emit", "trigger", readout.Trigger,
 		"pass", readout.Pass,
 		"tokens", readout.Tokens, "tokens_per_sec", readout.TokensPerSec,
-		"fold_done", readout.Done, "fold_total", readout.Total)
+		"fold_done", readout.Done, "fold_total", readout.Total,
+		"stage", readout.Stage, "seg_reqs", readout.Stats.SegmentRequests, "merge_reqs", readout.Stats.MergeRequests)
 	a.svc.sink.Emit(event.Event{Kind: event.CompactionProgress, Compaction: event.Compaction{
 		Trigger: readout.Trigger, Pass: readout.Pass, Done: readout.Done, Total: readout.Total,
 		Tokens: readout.Tokens, TokensPerSec: readout.TokensPerSec,
 		Segments: readout.Segments,
+		Stage:    readout.Stage, Stats: statsOrWireNil(readout.Stats),
+		SessionStats: a.compactionSessionStatsSnapshot(readout.Stats),
 	}})
+}
+
+// statsOrWireNil maps the meter's zero-value stats to a nil wire face: a
+// single-summary pass carries no accounting (the frontend hides the rows
+// instead of showing zeros), a chunked pass carries its real counters.
+func statsOrWireNil(stats event.CompactionRunStats) *event.CompactionRunStats {
+	if stats == (event.CompactionRunStats{}) {
+		return nil
+	}
+	s := stats
+	return &s
+}
+
+// compactionSessionStatsSnapshot returns the SESSION's cumulative accounting
+// including the in-flight pass's current numbers (tl2370): absolute values on
+// every event — a replayed event or tab switch-back replaces, never accumulates.
+func (a *Agent) compactionSessionStatsSnapshot(current event.CompactionRunStats) *event.CompactionRunStats {
+	a.sess.compactionSessionStatsMu.Lock()
+	total := a.sess.compactionSessionStatsTotal
+	a.sess.compactionSessionStatsMu.Unlock()
+	total.PlannedSegments += current.PlannedSegments
+	total.SplitCount += current.SplitCount
+	total.SegmentRequests += current.SegmentRequests
+	total.MergeRequests += current.MergeRequests
+	total.RetryRequests += current.RetryRequests
+	total.ReusedSegments += current.ReusedSegments
+	if total == (event.CompactionRunStats{}) {
+		return nil
+	}
+	return &total
+}
+
+// compactionSessionStatsClose adds a finished pass's final stats into the
+// session cumulative (tl2370). Called from every Done emit site (ok, failed,
+// aborted) — burned requests count even when the pass did not land.
+func (a *Agent) compactionSessionStatsClose(stats *event.CompactionRunStats) {
+	if stats == nil {
+		return
+	}
+	a.sess.compactionSessionStatsMu.Lock()
+	defer a.sess.compactionSessionStatsMu.Unlock()
+	a.sess.compactionSessionStatsTotal.PlannedSegments += stats.PlannedSegments
+	a.sess.compactionSessionStatsTotal.SplitCount += stats.SplitCount
+	a.sess.compactionSessionStatsTotal.SegmentRequests += stats.SegmentRequests
+	a.sess.compactionSessionStatsTotal.MergeRequests += stats.MergeRequests
+	a.sess.compactionSessionStatsTotal.RetryRequests += stats.RetryRequests
+	a.sess.compactionSessionStatsTotal.ReusedSegments += stats.ReusedSegments
+}
+
+// compactionSessionStatsResetIfNewSession zeroes the cumulative accounting
+// when a FRESH compression session opens (pass 1) (tl2370). Called from
+// compactionLiveBegin, which every Started site runs right after emitting.
+func (a *Agent) compactionSessionStatsResetIfNewSession(pass int) {
+	if pass != 1 {
+		return
+	}
+	a.sess.compactionSessionStatsMu.Lock()
+	defer a.sess.compactionSessionStatsMu.Unlock()
+	a.sess.compactionSessionStatsTotal = event.CompactionRunStats{}
 }

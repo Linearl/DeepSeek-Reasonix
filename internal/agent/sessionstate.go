@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"reasonix/internal/evidence"
+	"reasonix/internal/event"
 )
 
 // sessionRuntime is the host state one conversation owns. Its lifetime sits
@@ -92,6 +93,15 @@ type sessionRuntime struct {
 	// it so the frontend keeps ONE in-progress card instead of showing the
 	// first pass's「已压缩」terminal card while a later pass still runs.
 	compactionSessionPass atomic.Int64
+	// tl2370: the compression SESSION's cumulative chunked-run accounting —
+	// every pass's final request stats summed (failed and aborted passes
+	// included), so the card can state 整次累计 (12 段 / 15 请求) beside the
+	// current pass's own figures. Absolute values ride every event (replayed
+	// events replace, never accumulate). Reset when a fresh session opens
+	// (pass 1 begins) and at the lineage reset. Grouped updates take
+	// compactionSessionStatsMu.
+	compactionSessionStatsMu    sync.Mutex
+	compactionSessionStatsTotal event.CompactionRunStats
 	// tl1648: unix-millis stamp of the last successful fold install
 	// (emitCompactionSucceeded). The failed-card surface reads it so the user
 	// can tell "the reading is stale because THIS pass installed nothing"
@@ -188,6 +198,11 @@ func (r *sessionRuntime) reset(s *Session) {
 	// episode, same as the fallbackWarnAt throttle it mirrors.
 	r.compaction.overflowDietDeferredAt = time.Time{}
 	r.compactionSessionPass.Store(0) // 任务 1021: a new lineage starts a fresh session count
+	// tl2370: the cumulative chunked-run accounting belongs to the replaced
+	// lineage's compression session — the new conversation starts empty.
+	r.compactionSessionStatsMu.Lock()
+	r.compactionSessionStatsTotal = event.CompactionRunStats{}
+	r.compactionSessionStatsMu.Unlock()
 	// tl1648: the stamp belongs to the replaced lineage; the new conversation
 	// starts unknown (0) until its own first successful fold.
 	r.lastCompactionSuccessAt.Store(0)

@@ -6742,6 +6742,21 @@ export const en = {
   "compaction.segTokens": "~{n} in",
   "compaction.segOutput": "~{n} out",
   "compaction.segOutputDone": "{n} out",
+  // tl2370: stage words (backend stage token) + stat rows + parent/child links + reused state.
+  "compaction.stageSegmentsDone": "Segments done",
+  "compaction.stageMerging": "Merging",
+  "compaction.stageCommitting": "Pending commit",
+  "compaction.segReused": "reused",
+  "compaction.segChildOf": "of #{n}",
+  "compaction.segSplitTo": "split into #{a}, #{b}",
+  "compaction.statPlanned": "planned {n} segments",
+  "compaction.statSplits": "{n} runtime splits",
+  "compaction.statSegReqs": "{n} segment requests sent",
+  "compaction.statMergeReqs": "{n} merge requests",
+  "compaction.statRetries": "{n} retries",
+  "compaction.statReused": "{n} segments reused (no re-send)",
+  "compaction.statSession": "session total {segs} segments · {reqs} requests",
+  "compaction.summaryTruncatedRow": "Summary tail missing: output was truncated; entries written last may be absent",
   // 任务 556 / tl1911: live compaction readout (chars÷4 estimate, marked with ~)
   "compaction.liveReadout": "~{tokens} tokens · ~{tps} tokens/s",
   // tl1689: compaction-card hover metrics (mirrors the tl1671 thinking
@@ -6762,6 +6777,17 @@ export const en = {
   "compaction.metricsReleasedValue": "{from} → {to}",
   "compaction.metricsInputLabel": "Summary input",
   "compaction.metricsInputValue": "{hit} hit / {miss} miss",
+  // tl2370: terminal/failed card counter rows (backend-measured figures; rows hide when absent).
+  "compaction.metricsPlanLabel": "Initial plan",
+  "compaction.metricsPlanValue": "{n} segments",
+  "compaction.metricsPlanSplitValue": "{n} segments ({splits} runtime splits)",
+  "compaction.metricsRequestsLabel": "Requests sent",
+  "compaction.metricsRequestsValue": "{seg} segment · {merge} merge",
+  "compaction.metricsRequestsRetryValue": "{seg} segment · {merge} merge ({retry} retries)",
+  "compaction.metricsReusedLabel": "Reused (no re-send)",
+  "compaction.metricsReusedValue": "{n} segments",
+  "compaction.metricsSessionLabel": "Session total",
+  "compaction.metricsSessionValue": "{segs} segments · {reqs} requests",
   // tl1559: placeholder leg before the first token estimate lands (summarizer
   // TTFT window) — surfaces opt in via compactionLiveReadout's options.
   "compaction.liveEstimating": "estimating…",

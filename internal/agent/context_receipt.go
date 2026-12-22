@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"reasonix/internal/event"
@@ -286,7 +287,12 @@ func (a *Agent) emitCompactionTelemetry(t CompactionTelemetry) {
 }
 
 func (a *Agent) emitCompactionAborted(trigger string) {
-	a.svc.sink.Emit(event.Event{Kind: event.CompactionDone, Compaction: event.Compaction{Trigger: trigger, Pass: int(a.sess.compactionSessionPass.Load()), Outcome: "aborted"}})
+	stats := a.compactionLiveStatsSnapshot()
+	a.compactionSessionStatsClose(stats)
+	a.svc.sink.Emit(event.Event{Kind: event.CompactionDone, Compaction: event.Compaction{
+		Trigger: trigger, Pass: int(a.sess.compactionSessionPass.Load()), Outcome: "aborted",
+		Stats: stats, SessionStats: a.compactionSessionStatsSnapshot(statsValue(stats)),
+	}})
 }
 
 // emitCompactionAbortedReason is emitCompactionAborted with a display-safe
@@ -297,10 +303,22 @@ func (a *Agent) emitCompactionAborted(trigger string) {
 // contract the failed outcome uses (compactionFailureReason), so the frontend
 // can log/notice it and the user can tell why the token reading never moved.
 func (a *Agent) emitCompactionAbortedReason(trigger string, err error) {
+	stats := a.compactionLiveStatsSnapshot()
+	a.compactionSessionStatsClose(stats)
 	a.svc.sink.Emit(event.Event{Kind: event.CompactionDone, Compaction: event.Compaction{
 		Trigger: trigger, Pass: int(a.sess.compactionSessionPass.Load()), Outcome: "aborted",
 		Reason: compactionFailureReason(err),
+		Stats:  stats, SessionStats: a.compactionSessionStatsSnapshot(statsValue(stats)),
 	}})
+}
+
+// statsValue normalizes a nil pass-stats snapshot into the zero value so the
+// session snapshot math stays correct (nil adds nothing, tl2370).
+func statsValue(stats *event.CompactionRunStats) event.CompactionRunStats {
+	if stats == nil {
+		return event.CompactionRunStats{}
+	}
+	return *stats
 }
 
 // emitCompactionFailed closes a failed pass with a visible outcome (任务 867):
@@ -335,11 +353,14 @@ func (a *Agent) emitCompactionFailed(trigger string, err error) {
 	// tl1689: seal frame BEFORE the failed Done — the burned pass's final
 	// readout reaches the failed card (任务 867 keeps it on the transcript),
 	// so "failed after N tokens at M tok/s" is visible without the log.
-	a.compactionLiveSeal()
+	// tl2370: the failed Done also carries the final request accounting.
+	stats := a.compactionLiveStatsSnapshot()
+	a.compactionSessionStatsClose(stats)
 	a.svc.sink.Emit(event.Event{Kind: event.CompactionDone, Compaction: event.Compaction{
 		Trigger: trigger, Pass: int(a.sess.compactionSessionPass.Load()), Outcome: "failed", Attempt: int(attempt), Reason: compactionFailureReason(err),
 		FoldInstalled: a.projectionLiveForCard(), LastSuccessAt: a.sess.lastCompactionSuccessAt.Load(),
 		ErrType: compactionFailureErrType(err), Segments: a.compactionLiveSegmentsSnapshot(),
+		Stats:   stats, SessionStats: a.compactionSessionStatsSnapshot(statsValue(stats)),
 	}})
 	// tl1714: a failed pass now also reaches the notice surface — the failed
 	// card lives in the transcript, but a single failure (empty output, warm
@@ -435,12 +456,19 @@ func (a *Agent) emitCompactionSucceeded(trigger string, messages int, summary, a
 	// whole stream fit inside one 1s throttle window still shows its final
 	// tokens/tps before the card resolves. Wire order: …frames → seal → Done.
 	a.compactionLiveSeal()
+	// tl2370: the ok Done carries the final request accounting and the
+	// digest-completeness verdict (摘要已应用 vs 摘要缺尾); the truncated
+	// marker is a fixed non-content string (tl2120r3 L3①), never transcript.
+	stats := a.compactionLiveStatsSnapshot()
+	a.compactionSessionStatsClose(stats)
 	a.svc.sink.Emit(event.Event{Kind: event.CompactionDone, Compaction: event.Compaction{
 		Trigger: trigger, Pass: pass, Messages: messages, Summary: summary, Archive: archive, Outcome: "ok",
 		SourceTokens: tele.SourceTokens, ProjectionTokens: tele.ProjectionTokens,
 		SummaryHitTokens: tele.CacheHitTokens, SummaryMissTokens: tele.CacheMissTokens,
 		SummaryOutputTokens: tele.OutputTokens,
-		DurationMs: a.compactionLiveElapsedMs(),
+		DurationMs:          a.compactionLiveElapsedMs(),
+		Stats:               stats, SessionStats: a.compactionSessionStatsSnapshot(statsValue(stats)),
+		SummaryTruncated:    strings.Contains(summary, truncatedDigestTailMarker),
 	}})
 }
 

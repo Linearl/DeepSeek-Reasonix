@@ -587,16 +587,50 @@ type Compaction struct {
 	// sender or a single-summary pass (no popover). Transcript content never
 	// rides this — counts and statuses only (the meter's no-content contract).
 	Segments []CompactionSegment
+	// tl2370 (Progress + Done): the chunked pass's stage — "segments" |
+	// "segments_done" | "merging" | "committing" (分段中/分段完成/合并中/
+	// 待提交). "" = legacy sender / single-summary pass. Forward-only latch;
+	// late events after Done cannot resurrect a terminal card.
+	Stage string
+	// tl2370 (Progress + Done): THIS pass's request accounting. nil = legacy
+	// sender / single-summary pass — rows hide (未知), never inferred from the
+	// segment count. Actual dispatches only.
+	Stats *CompactionRunStats
+	// tl2370 (Progress + Done): the SESSION's cumulative accounting (failed
+	// and aborted passes included) — absolute values, replaced on every event
+	// (replay-safe). nil = legacy sender.
+	SessionStats *CompactionRunStats
+	// tl2370 (Done-ok only): the digest carries the provider truncation tail
+	// marker (tl2120r3 L3①) — the terminal card states 摘要缺尾, not fully
+	// applied. false = complete digest or legacy sender.
+	SummaryTruncated bool
 }
 
 // CompactionSegment is one fragment's live state within a chunked compaction
-// pass (tl2105b 增量3). Wire-safe by construction: counts, statuses, indexes.
+// pass (tl2105b 增量3). tl2370: the list is kept in SOURCE order (children
+// insert at the parent's position); Parent links a child to the segment it
+// was split from (0 = plan root) — the retired parent stays traceable.
 type CompactionSegment struct {
 	Index        int    `json:"index"`                  // 1-based, oldest fragment = 1
 	Status       string `json:"status"`                 // "pending" | "running" | "done" | "split"
 	Messages     int    `json:"messages,omitempty"`     // fragment body message count
-	Tokens       int    `json:"tokens,omitempty"`       // fragment body size, planner-ruler estimate
+	Tokens       int    `json:"tokens,omitempty"`       // fragment body size, planner-ruler estimate (tl2370: estimatedPromptTokens — the same caliber the splitter priced the split with)
 	OutputTokens int    `json:"outputTokens,omitempty"` // digest output: provider-billed actual when usage is reported, dual-density estimate otherwise (tl2156)
+	Parent       int    `json:"parent,omitempty"`       // tl2370: index of the segment this one was split from; 0 = plan root
+}
+
+// CompactionRunStats is the per-pass (or per-session) request accounting of a
+// chunked compaction pass (tl2370): SegmentRequests+MergeRequests = every
+// summarizer request dispatched; RetryRequests is a DECLARED SUBSET of those
+// two. PlannedSegments = the pre-run split plan; SplitCount = runtime half-
+// splits; ReusedSegments = carry-served digests without a re-send. Counts only.
+type CompactionRunStats struct {
+	PlannedSegments int `json:"plannedSegments,omitempty"`
+	SplitCount      int `json:"splitCount,omitempty"`
+	SegmentRequests int `json:"segmentRequests,omitempty"`
+	MergeRequests   int `json:"mergeRequests,omitempty"`
+	RetryRequests   int `json:"retryRequests,omitempty"` // subset of SegmentRequests+MergeRequests
+	ReusedSegments  int `json:"reusedSegments,omitempty"`
 }
 
 // ContextMaintenance is the typed wire-safe receipt for snip/prune/noop/

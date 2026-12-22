@@ -297,6 +297,11 @@ func (a *Agent) tryResumeSegmentedCarry(ctx context.Context, fold []provider.Mes
 		"delta_tokens", a.estimatedPromptTokens(delta),
 		"merged_ready", carry.merged != "", "instructions_changed", carry.instructionsFP != instructions)
 
+	// tl2370: the reuse fact rides the pass stats (复用不重发) — carried
+	// digests never re-send a request, so ReusedSegments grows without
+	// SegmentRequests.
+	run.setReusedSegments(reused)
+
 	// tl2369 故障②：无待处理段禁止进分段执行器——直接使用已验证结果或只
 	// 进必要的合并。
 	if len(todo) == 0 {
@@ -337,6 +342,10 @@ func (a *Agent) tryResumeSegmentedCarry(ctx context.Context, fold []provider.Mes
 		k++
 	}
 	digests = append(digests, newDigests[k:]...)
+	// tl2370: segment pool complete — card reads 分段完成 → 合并中 → (after
+	// the verified merge below) 待提交.
+	run.setStage(compactionStageSegmentsDone)
+	run.setStage(compactionStageMerging)
 	mergeInstructions := extractMergeInstructionWithFocus(instructions)
 	text, mergeErr := a.mergeFragmentsWithRun(ctx, digests, mergeInstructions, run, 0)
 	if mergeErr != nil {
@@ -346,6 +355,7 @@ func (a *Agent) tryResumeSegmentedCarry(ctx context.Context, fold []provider.Mes
 		return "", true, mergeErr
 	}
 	a.upgradeSegmentedCarry(carry, fold, canonical, text, instructions)
+	run.setStage(compactionStageCommitting)
 	return text, true, nil
 }
 
@@ -364,6 +374,9 @@ func (a *Agent) resumeSegmentedCarryWithoutPending(ctx context.Context, carry *s
 		}
 		slog.Info("agent: segmented carry reused the verified merged digest — zero model requests",
 			"items", len(carry.items), "degraded", carry.mergedDegraded)
+		// tl2370: zero-request reuse — the card jumps straight to 待提交 (the
+		// verified digest only waits for the install chain).
+		run.setStage(compactionStageCommitting)
 		return carry.merged, true, nil
 	}
 	mergeReason := "no merged digest carried"
@@ -371,6 +384,10 @@ func (a *Agent) resumeSegmentedCarryWithoutPending(ctx context.Context, carry *s
 		mergeReason = "summary instructions changed"
 	}
 	digests := carryDigests(carry)
+	// tl2370: every carried segment is reused here — the merge-only resume
+	// sends ZERO segment requests, and the card reads 分段完成 → 合并中.
+	run.setStage(compactionStageSegmentsDone)
+	run.setStage(compactionStageMerging)
 	mergeInstructions := extractMergeInstructionWithFocus(instructions)
 	text, mergeErr := a.mergeFragmentsWithRun(ctx, digests, mergeInstructions, run, 0)
 	if mergeErr != nil {
@@ -380,6 +397,7 @@ func (a *Agent) resumeSegmentedCarryWithoutPending(ctx context.Context, carry *s
 		return "", true, fmt.Errorf("segmented carry merge-only resume (%s): %w", mergeReason, mergeErr)
 	}
 	a.upgradeSegmentedCarry(carry, fold, canonical, text, instructions)
+	run.setStage(compactionStageCommitting)
 	return text, true, nil
 }
 

@@ -157,7 +157,7 @@ func TestSegmentRateLimitWaitsAndResumes(t *testing.T) {
 	}, sess)
 
 	run := newChunkedSummaryRun(a)
-	got, err := run.summarize(context.Background(), sess.Messages, "", 0)
+	got, err := run.summarizeSegment(context.Background(), sess.Messages, "", 0)
 	if err != nil {
 		t.Fatalf("run.summarize = %v, want the fragment to resume after the wait", err)
 	}

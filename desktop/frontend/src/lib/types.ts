@@ -93,12 +93,29 @@ export interface WireStreamAttempt {
 // tl2105b 增量3: one fragment's live state within a chunked compaction pass —
 // the pending card's hover popover renders 分几段/几段在压/每段长度/每段进度
 // from it. Counts and statuses only, never transcript content.
+// tl2370: "reused" = the incremental carry served this digest without a
+// re-send; parent links a child to the segment it was split from (absent/0 =
+// plan root). The list itself arrives in source order (children insert at the
+// parent's position).
 export interface CompactionSegmentView {
   index: number; // 1-based, oldest fragment = 1
-  status: "pending" | "running" | "done" | "split";
+  status: "pending" | "running" | "done" | "split" | "reused";
   messages?: number; // fragment body message count
-  tokens?: number; // fragment body size (planner-ruler estimate)
+  tokens?: number; // fragment body size (planner-ruler estimate — same caliber as the split plan)
   outputTokens?: number; // digest output so far (chars÷4-style estimate)
+  parent?: number; // tl2370: the segment this one was split from
+}
+
+// tl2370: one compaction pass's (or session's) request accounting. Categories
+// are mutually exclusive except retryRequests, a DECLARED subset of
+// segmentRequests+mergeRequests.
+export interface WireCompactionRunStats {
+  plannedSegments?: number;
+  splitCount?: number;
+  segmentRequests?: number;
+  mergeRequests?: number;
+  retryRequests?: number;
+  reusedSegments?: number;
 }
 
 export interface WireCompaction {
@@ -150,6 +167,20 @@ export interface WireCompaction {
   // …) — the same class the backend telemetry prints after err_type=. The
   // failed card's expandable err_type line renders it; absent = legacy sender.
   errType?: string;
+  // tl2370 (progress + done): the chunked pass's stage — "segments" |
+  // "segments_done" | "merging" | "committing". absent = legacy sender or a
+  // single-summary pass (the card keeps its historical label).
+  stage?: string;
+  // tl2370 (progress + done): THIS pass's request accounting. absent =
+  // legacy sender / single-summary pass — rows hide (未知), never inferred
+  // from the segment count.
+  stats?: WireCompactionRunStats;
+  // tl2370 (progress + done): the compression session's cumulative
+  // accounting — absolute values, replaced on every event (replay-safe).
+  sessionStats?: WireCompactionRunStats;
+  // tl2370 (done-ok only): the installed digest carries the provider
+  // truncation tail marker — the terminal card states 摘要缺尾.
+  summaryTruncated?: boolean;
 }
 export interface WireProfile {
   model?: string;
@@ -1373,6 +1404,10 @@ export interface CompactionStateView {
   // switch-back reconcile rebuilds the 段进度悬浮卡 with it. Absent = legacy
   // backend or single-summary pass.
   segments?: CompactionSegmentView[];
+  // tl2370: stage + request accounting — the tab switch-back rebuilds the
+  // card with the same 阶段/计数 rows the live stream carried.
+  stage?: string;
+  stats?: WireCompactionRunStats;
 }
 
 export interface Meta extends RemoteSessionMetaFields {

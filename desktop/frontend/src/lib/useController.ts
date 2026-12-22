@@ -96,7 +96,7 @@ import type { SearchSource } from "./searchSources";
 import { attachWebSearchOutput, historySearchAndAnswer } from "./searchTranscript";
 import { fileDiffFromWire, parseTodos, summarize, summarizeFileDiff, type ToolFileDiff } from "./tools";
 import { modeHasAutoApproveTools, normalizeMode, normalizeToolApprovalMode, type QualityFloor } from "./types";
-import type { CompactionSegmentView } from "./types";
+import type { CompactionSegmentView, WireCompactionRunStats } from "./types";
 import type {
   BalanceInfo,
   CheckpointMeta,
@@ -856,6 +856,16 @@ export type Item =
       // "compress" | …，遥测 err_type= 同源）——失败卡 err_type 展开行的数据
       // 源。absent = legacy 后端/水合旧载荷，行整行隐藏。
       errType?: string;
+      // tl2370: 本 pass 的阶段（"segments" | "segments_done" | "merging" |
+      // "committing"）与请求计数（stats=本 pass、sessionStats=整次累计）。
+      // absent/undefined = legacy 后端/单发摘要 pass——行不渲染（未知），
+      // 绝不据段数推算。替换语义：每次事件整包替换（重放不累加）。
+      stage?: string;
+      stats?: WireCompactionRunStats;
+      sessionStats?: WireCompactionRunStats;
+      // tl2370 (ok 终局卡)：摘要带缺尾标记（合并输出被 provider 截断降级，
+      // tl2120r3 L3①）——终局卡明示「摘要缺尾」而非读作完整已应用。
+      summaryTruncated?: boolean;
       // tl1689 补强 (ok 终局卡)：Done 事件直带的释放指标——释放前后计费
       // tokens（释放量）、摘要请求缓存命中/未命中拆分（摘要输入）、pass
       // begin→Done 墙钟耗时。0 = 未携带（legacy 后端/水合卡），hover 卡
@@ -3124,7 +3134,10 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
         // real progress (and the 段进度悬浮卡) instead of a bare spinner.
         // A backend-emitted Started carries none of these — the fields below
         // collapse to the historical zeros and nothing changes.
-        const restarted: Item = { ...cur, pending: true, failed, attempt: failed ? cur.attempt : undefined, reason: failed ? cur.reason : undefined, foldInstalled: undefined, lastSuccessAt: undefined, errType: undefined, segments: c?.segments, messages: 0, summary: "", archive: "", done: c?.done ?? 0, total: c?.total ?? 0, tokens: c?.tokens ?? 0, tokensPerSec: c?.tokensPerSec ?? 0, startedAt: Date.now(), createdAt: Date.now(), pass, interimSummary: undefined };
+        // tl2370: stage/stats/sessionStats 替换语义——后端直发的 Started 不带这些
+        // 字段（undefined）=新 pass 计数清零；tl2126 reconcile 合成的 Started 预载
+        // 同一读数，切标签回来恢复相同进度。
+        const restarted: Item = { ...cur, pending: true, failed, attempt: failed ? cur.attempt : undefined, reason: failed ? cur.reason : undefined, foldInstalled: undefined, lastSuccessAt: undefined, errType: undefined, segments: c?.segments, messages: 0, summary: "", archive: "", done: c?.done ?? 0, total: c?.total ?? 0, tokens: c?.tokens ?? 0, tokensPerSec: c?.tokensPerSec ?? 0, startedAt: Date.now(), createdAt: Date.now(), pass, interimSummary: undefined, ...(c?.stats ? { stats: c.stats, sessionStats: c.sessionStats, stage: c.stage } : { stats: undefined, sessionStats: undefined, stage: undefined }), summaryTruncated: undefined };
         return { ...s, seq: s.seq + 1, compactionSessionOpen: true, compactionSessionPass: pass, items: s.items.map((it, i) => (i === at ? restarted : it)) };
       }
       // tl1687: a NEW pending card is a historical anchor — the pass runs
@@ -3145,7 +3158,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       // readout (done/total/tokens/tps/segments) — the tab switch-back builds
       // the card already showing real progress; a backend-emitted Started
       // carries none of these and reads as the historical zero-state card.
-      const card: Item = { kind: "compaction", id: `c${s.seq}`, pending: true, trigger: c?.trigger ?? "", messages: 0, summary: "", archive: "", done: c?.done ?? 0, total: c?.total ?? 0, tokens: c?.tokens ?? 0, tokensPerSec: c?.tokensPerSec ?? 0, ...(c?.segments?.length ? { segments: c.segments } : {}), startedAt: Date.now(), createdAt: Date.now(), pass };
+      const card: Item = { kind: "compaction", id: `c${s.seq}`, pending: true, trigger: c?.trigger ?? "", messages: 0, summary: "", archive: "", done: c?.done ?? 0, total: c?.total ?? 0, tokens: c?.tokens ?? 0, tokensPerSec: c?.tokensPerSec ?? 0, ...(c?.segments?.length ? { segments: c.segments } : {}), ...(c?.stats ? { stats: c.stats, sessionStats: c.sessionStats, stage: c.stage } : {}), startedAt: Date.now(), createdAt: Date.now(), pass };
       const items = emptyLiveAssistant
         ? [...s.items.slice(0, lastIdx), card, ...s.items.slice(lastIdx)]
         : [...s.items, card];
@@ -3171,7 +3184,9 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       if (idx < 0) return s;
       const at = s.items.length - 1 - idx;
       const cur = s.items[at] as Extract<Item, { kind: "compaction" }>;
-      const updated: Item = { ...cur, done: c.done ?? cur.done, total: c.total ?? cur.total, tokens: c.tokens ?? cur.tokens, tokensPerSec: c.tokensPerSec ?? cur.tokensPerSec, segments: c.segments ?? cur.segments, ...(c.pass && c.pass > 0 ? { pass: c.pass } : {}) };
+      // tl2370: stage/stats/sessionStats 走替换语义（整包替换，重放事件不重复
+      // 累加；缺字段保持现值——旧后端 progress 不抹掉已有读数）。
+      const updated: Item = { ...cur, done: c.done ?? cur.done, total: c.total ?? cur.total, tokens: c.tokens ?? cur.tokens, tokensPerSec: c.tokensPerSec ?? cur.tokensPerSec, segments: c.segments ?? cur.segments, ...(c.stage !== undefined ? { stage: c.stage } : {}), ...(c.stats !== undefined ? { stats: c.stats } : {}), ...(c.sessionStats !== undefined ? { sessionStats: c.sessionStats } : {}), ...(c.pass && c.pass > 0 ? { pass: c.pass } : {}) };
       return { ...s, seq: s.seq + 1, items: s.items.map((it, i) => (i === at ? updated : it)) };
     }
     case "compaction_done": {
@@ -3217,7 +3232,9 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
           // vanishing with the pending state (信息不丢). errType feeds the
           // expandable err_type line. tokens/tokensPerSec deliberately do NOT
           // inherit: a dead pass has no live readout (TPS 清).
-          const failedCard: Item = { kind: "compaction", id: at < 0 ? `c${s.seq}` : prev!.id, pending: false, failed: true, attempt: c.attempt ?? 0, reason: c.reason ?? "", trigger: c.trigger || prev?.trigger || "", messages: 0, summary: "", archive: "", pass: (c.pass && c.pass > 0 ? c.pass : undefined) ?? prev?.pass, foldInstalled: c.foldInstalled, lastSuccessAt: c.lastSuccessAt || undefined, errType: c.errType, done: prev?.done ?? c.done ?? 0, total: prev?.total ?? c.total ?? 0, segments: prev?.segments ?? c.segments, ...(prev?.createdAt ? { createdAt: prev.createdAt } : {}), ...(prev?.episodeNotes?.length ? { episodeNotes: prev.episodeNotes } : {}) };
+          // tl2370: 失败卡继承终值计数（Done 直带优先，回退 pending 卡现值）——
+          // 「15/15 段完成、31 次发送、合并失败」读数与段数不混淆。
+          const failedCard: Item = { kind: "compaction", id: at < 0 ? `c${s.seq}` : prev!.id, pending: false, failed: true, attempt: c.attempt ?? 0, reason: c.reason ?? "", trigger: c.trigger || prev?.trigger || "", messages: 0, summary: "", archive: "", pass: (c.pass && c.pass > 0 ? c.pass : undefined) ?? prev?.pass, foldInstalled: c.foldInstalled, lastSuccessAt: c.lastSuccessAt || undefined, errType: c.errType, done: prev?.done ?? c.done ?? 0, total: prev?.total ?? c.total ?? 0, segments: prev?.segments ?? c.segments, stats: c.stats ?? prev?.stats, sessionStats: c.sessionStats ?? prev?.sessionStats, stage: undefined, ...(prev?.createdAt ? { createdAt: prev.createdAt } : {}), ...(prev?.episodeNotes?.length ? { episodeNotes: prev.episodeNotes } : {}) };
           const items = at < 0 ? [...s.items, failedCard] : s.items.map((it, i) => (i === at ? failedCard : it));
           return { ...s, running: s.turnActive ? s.running : false, seq: s.seq + 1, items };
         }
@@ -3265,7 +3282,9 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       // 耗时/平均吞吐/折叠消息/摘要输出 after resolution. Hydrated cards carry
       // none of these (in-memory convention); the hover shows only rows with
       // data — no zero-value noise.
-      const filled: Item = { kind: "compaction", id: at < 0 ? `c${s.seq}` : cur!.id, pending: false, trigger: c.trigger || cur?.trigger || "", messages: c.messages || cur?.messages || 0, summary, archive: c.archive ?? "", pass, tokens: cur?.tokens ?? 0, tokensPerSec: cur?.tokensPerSec ?? 0, sourceTokens: c.sourceTokens ?? 0, projectionTokens: c.projectionTokens ?? 0, summaryHitTokens: c.summaryHitTokens ?? 0, summaryMissTokens: c.summaryMissTokens ?? 0, summaryOutputTokens: c.summaryOutputTokens ?? 0, durationMs: c.durationMs ?? 0, ...(cur?.startedAt ? { startedAt: cur.startedAt } : {}), ...(cur?.createdAt ? { createdAt: cur.createdAt } : {}), endedAt: Date.now(), ...(cur?.episodeNotes?.length ? { episodeNotes: cur.episodeNotes } : {}) };
+      // tl2370: 终局卡携带 Done 直带的终值计数（本 pass + 整次累计）与摘要
+      // 完整性判定（summaryTruncated →「摘要缺尾」行）。
+      const filled: Item = { kind: "compaction", id: at < 0 ? `c${s.seq}` : cur!.id, pending: false, trigger: c.trigger || cur?.trigger || "", messages: c.messages || cur?.messages || 0, summary, archive: c.archive ?? "", pass, tokens: cur?.tokens ?? 0, tokensPerSec: cur?.tokensPerSec ?? 0, sourceTokens: c.sourceTokens ?? 0, projectionTokens: c.projectionTokens ?? 0, summaryHitTokens: c.summaryHitTokens ?? 0, summaryMissTokens: c.summaryMissTokens ?? 0, summaryOutputTokens: c.summaryOutputTokens ?? 0, durationMs: c.durationMs ?? 0, ...(c.stats ? { stats: c.stats } : cur?.stats ? { stats: cur.stats } : {}), ...(c.sessionStats ? { sessionStats: c.sessionStats } : cur?.sessionStats ? { sessionStats: cur.sessionStats } : {}), ...(c.summaryTruncated ? { summaryTruncated: true } : {}), ...(cur?.startedAt ? { startedAt: cur.startedAt } : {}), ...(cur?.createdAt ? { createdAt: cur.createdAt } : {}), endedAt: Date.now(), ...(cur?.episodeNotes?.length ? { episodeNotes: cur.episodeNotes } : {}) };
       const items = at < 0 ? [...s.items, filled] : s.items.map((it, i) => (i === at ? filled : it));
       return { ...s, running: s.turnActive ? s.running : false, seq: s.seq + 1, compactionSessionOpen: closesSession ? false : s.compactionSessionOpen, items };
     }
@@ -5019,6 +5038,10 @@ export function useController() {
       tokensPerSec: state.tokensPerSec ?? 0,
       ...(state.pass > 0 ? { pass: state.pass } : {}),
       ...(state.segments?.length ? { segments: state.segments } : {}),
+      // tl2370: the reconcile snapshot carries the same 阶段/计数 rows —
+      // 切标签回来恢复相同进度.
+      ...(state.stage ? { stage: state.stage } : {}),
+      ...(state.stats ? { stats: state.stats } : {}),
     };
     if (current.items.some((it) => it.kind === "compaction" && it.pending)) {
       return { kind: "compaction_progress", compaction } as WireEvent;

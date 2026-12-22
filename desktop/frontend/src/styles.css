@@ -15125,6 +15125,12 @@ button.statusbar__mcp:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* tl2370: 分段悬浮卡统计行（初始计划/拆分/请求/合并/重试/复用/整次累计）——
+   同行宽约束类（tooltip__segments-row）之上弱化一级，与逐段行区分；
+   无 stats 的载荷整行不渲染，legacy 卡面逐字节不变。 */
+.tooltip__segments-stats {
+  color: var(--fg-faint);
+}
 .tooltip--top {
   --tooltip-from-y: var(--motion-rise);
   --tooltip-from-x: 0;

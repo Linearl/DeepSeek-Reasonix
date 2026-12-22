@@ -5,13 +5,13 @@
     "complexity": 2806,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22550,
-    "file-size": 176230,
-    "function-size": 19820,
+    "essay": 22567,
+    "file-size": 176520,
+    "function-size": 19830,
     "layering": 3,
     "marker": 0,
     "narrative": 187,
-    "struct-state": 233,
+    "struct-state": 228,
     "test-file-size": 57293
   },
   "files": {
@@ -588,7 +588,7 @@
       "file-size": 236
     },
     "desktop/frontend/src/components/TranscriptCards.tsx": {
-      "file-size": 81
+      "file-size": 126
     },
     "desktop/frontend/src/components/TranscriptSelectionMenu.tsx": {
       "file-size": 487
@@ -633,10 +633,10 @@
       "file-size": 666
     },
     "desktop/frontend/src/lib/types.ts": {
-      "file-size": 2403
+      "file-size": 2438
     },
     "desktop/frontend/src/lib/useController.ts": {
-      "file-size": 8199
+      "file-size": 8222
     },
     "desktop/frontend/src/lib/useRemoteSession.ts": {
       "file-size": 76
@@ -2641,8 +2641,7 @@
       "essay": 23
     },
     "internal/agent/compact_live.go": {
-      "essay": 12,
-      "struct-state": 5
+      "essay": 12
     },
     "internal/agent/compact_live_test.go": {
       "essay": 1
@@ -2816,7 +2815,7 @@
       "struct-state": 6
     },
     "internal/agent/context_receipt.go": {
-      "essay": 16
+      "essay": 17
     },
     "internal/agent/context_recovery_test.go": {
       "essay": 8
@@ -3735,17 +3734,21 @@
       "essay": 3
     },
     "internal/agent/session_extract.go": {
-      "essay": 25,
-      "file-size": 299
+      "essay": 24,
+      "file-size": 402
     },
     "internal/agent/session_extract_budget_test.go": {
       "essay": 1
     },
     "internal/agent/session_extract_carry_tl2120r3.go": {
-      "essay": 12
+      "essay": 12,
+      "function-size": 6
     },
     "internal/agent/session_extract_test.go": {
       "essay": 5
+    },
+    "internal/agent/session_extract_tl2370_test.go": {
+      "essay": 11
     },
     "internal/agent/session_head.go": {
       "essay": 5
@@ -3967,7 +3970,7 @@
       "essay": 7
     },
     "internal/agent/sessionstate.go": {
-      "essay": 34,
+      "essay": 38,
       "struct-state": 3
     },
     "internal/agent/sessionstate_test.go": {
@@ -5681,8 +5684,8 @@
       "essay": 1
     },
     "internal/event/event.go": {
-      "essay": 63,
-      "file-size": 302,
+      "essay": 64,
+      "file-size": 336,
       "narrative": 1
     },
     "internal/event/notice_codes.go": {
@@ -5706,9 +5709,9 @@
     },
     "internal/eventwire/wire.go": {
       "complexity": 5,
-      "essay": 8,
-      "file-size": 74,
-      "function-size": 12
+      "essay": 9,
+      "file-size": 124,
+      "function-size": 16
     },
     "internal/evidence/classify_profile.go": {
       "essay": 5

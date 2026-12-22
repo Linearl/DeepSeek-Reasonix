@@ -119,7 +119,7 @@ func TestChunkedSummaryRunReservesCallsAfterRequest(t *testing.T) {
 	a := New(prov, tool.NewRegistry(), extractStubSession(), Options{}, event.Discard)
 	run := newChunkedSummaryRun(a)
 	run.calls = maxChunkedSummaryCalls - 1
-	_, err := run.summarize(context.Background(), []provider.Message{{Role: provider.RoleUser, Content: "x"}}, extractMergeInstruction, 1)
+	_, err := run.summarizeMerge(context.Background(), []provider.Message{{Role: provider.RoleUser, Content: "x"}}, extractMergeInstruction, 1, false)
 	if err == nil || !strings.Contains(err.Error(), "call budget exhausted") {
 		t.Fatalf("reservation error = %v", err)
 	}

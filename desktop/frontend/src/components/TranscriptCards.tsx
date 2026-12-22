@@ -679,25 +679,47 @@ function CompactionEpisodeBlock({ notes }: { notes: readonly CompactionEpisodeNo
 // 不新造弹层；无内容片段行，只有计数与状态。
 // tl2156: exported for the copy/width assertions (tl1689 CompactionMetricsCard
 // same pattern — render the popover card directly; Tooltip label is hover-only).
-export function CompactionSegmentsCard({ segments }: { segments: NonNullable<CompactionItem["segments"]> }) {
+// tl2370: 标题计数与明细同源一致——标题只数有效段（排除已拆父段），明细里
+// 父段行保留为可追溯历史（已并入子段 → 子段号），子段行标注所属父段；列表
+// 本身来自后端的来源顺序（子段插在父段原位）。统计行（初始计划/运行时拆分/
+// 实际分段请求/合并/重试/复用/整次累计）读 stats/sessionStats，缺数据整块
+// 不渲染（未知≠0，绝不据段数推算请求）。
+export function CompactionSegmentsCard({ segments, stats, sessionStats }: { segments: NonNullable<CompactionItem["segments"]>; stats?: CompactionItem["stats"]; sessionStats?: CompactionItem["sessionStats"] }) {
   const t = useT();
   const live = segments.filter((seg) => seg.status !== "split");
   const running = live.filter((seg) => seg.status === "running").length;
-  const done = live.filter((seg) => seg.status === "done").length;
+  const done = live.filter((seg) => seg.status === "done" || seg.status === "reused").length;
   const statusLabel = (status: string): string => {
     switch (status) {
       case "running": return t("compaction.segRunning");
       case "done": return t("compaction.segDone");
       case "split": return t("compaction.segSplit");
+      case "reused": return t("compaction.segReused");
       default: return t("compaction.segPending");
     }
   };
+  const childrenOf = (index: number): number[] => segments.filter((seg) => seg.parent === index).map((seg) => seg.index);
+  const statRows: string[] = [];
+  if (stats) {
+    if ((stats.plannedSegments ?? 0) > 0) statRows.push(t("compaction.statPlanned", { n: stats.plannedSegments ?? 0 }));
+    if ((stats.splitCount ?? 0) > 0) statRows.push(t("compaction.statSplits", { n: stats.splitCount ?? 0 }));
+    if ((stats.segmentRequests ?? 0) > 0) statRows.push(t("compaction.statSegReqs", { n: stats.segmentRequests ?? 0 }));
+    if ((stats.mergeRequests ?? 0) > 0) statRows.push(t("compaction.statMergeReqs", { n: stats.mergeRequests ?? 0 }));
+    if ((stats.retryRequests ?? 0) > 0) statRows.push(t("compaction.statRetries", { n: stats.retryRequests ?? 0 }));
+    if ((stats.reusedSegments ?? 0) > 0) statRows.push(t("compaction.statReused", { n: stats.reusedSegments ?? 0 }));
+  }
+  const sessionReqs = sessionStats ? (sessionStats.segmentRequests ?? 0) + (sessionStats.mergeRequests ?? 0) : 0;
+  const sessionSegs = sessionStats?.plannedSegments ?? 0;
+  const sessionRow = sessionStats && (sessionReqs > 0 || sessionSegs > 0)
+    ? t("compaction.statSession", { segs: sessionSegs, reqs: sessionReqs })
+    : "";
   // tl2156（用户报障四问之1+3）三点：
   //  ① 文案去 tokens 冗余（locale 三语同步）；
   //  ② 完成态输出用实测——Go 回填 provider completion tokens（tl2156 Go 半
-  //     segmentDoneOutTokens），done 行走 segOutputDone 无「约/~」；非 done
-  //     保持「约」（估计口径）。输入侧恒为 planner 体量估计（无实测替代），
-  //     保留「约」——不把估计标成实测（读数口径诚实）。
+  //     segmentDoneOutTokens），done 行走 segOutputDone 无「约/~」；其余
+  //     （含 reused——携带摘要只有估算形态，tl2370）保持「约」（估计口径）。
+  //     输入侧恒为 planner 体量估计（无实测替代），保留「约」——不把估计
+  //     标成实测（读数口径诚实）。
   //  ③ 行挂 tooltip__segments-row 宽度约束类：长行 nowrap 的 min-content 会
   //     撑破 .tooltip 的 320px 上限（fixed 元素 min-content 优先于 max-width），
   //     文本溢出卡边与背景文案重叠（20261210 用户截图）。行内省略号截断，
@@ -705,9 +727,13 @@ export function CompactionSegmentsCard({ segments }: { segments: NonNullable<Com
   return (
     <span className="tooltip__thoughtcard tooltip__thoughtcard--segments">
       <span className="tooltip__thoughtcard-row tooltip__segments-title">{t("compaction.segmentsTitle", { total: live.length, running, done })}</span>
+      {statRows.length ? <span className="tooltip__thoughtcard-row tooltip__segments-row tooltip__segments-stats">{statRows.join(" · ")}</span> : null}
+      {sessionRow ? <span className="tooltip__thoughtcard-row tooltip__segments-row tooltip__segments-stats">{sessionRow}</span> : null}
       {segments.map((seg) => (
         <span className="tooltip__thoughtcard-row tooltip__segments-row" key={seg.index}>
           #{seg.index} · {statusLabel(seg.status)}
+          {seg.parent ? ` · ${t("compaction.segChildOf", { n: seg.parent })}` : ""}
+          {seg.status === "split" && childrenOf(seg.index).length ? ` · ${t("compaction.segSplitTo", { a: childrenOf(seg.index)[0], b: childrenOf(seg.index)[1] })}` : ""}
           {seg.messages ? ` · ${t("compaction.segMessages", { n: seg.messages })}` : ""}
           {seg.tokens ? ` · ${t("compaction.segTokens", { n: formatTokens(seg.tokens) })}` : ""}
           {seg.outputTokens ? ` · ${t(seg.status === "done" ? "compaction.segOutputDone" : "compaction.segOutput", { n: formatTokens(seg.outputTokens) })}` : ""}
@@ -753,7 +779,19 @@ export function CompactionCard({ item, onFoldRefClick, segmentActive }: { item: 
     // 任务 1021: a multi-pass compression session shows its round —「压缩中（第 2 轮…）」—
     // so the user never reads a mid-session round as the final state. The
     // round suffix appends to the chunk-progress label when both exist.
-    const base = (item.total ?? 0) > 0 ? t("compaction.progress", { done: item.done ?? 0, total: (item.total ?? 0) }) : t("compaction.working");
+    // tl2370: 阶段词收口——后端 stage 直述当前阶段（分段完成/合并中/待提交），
+    // "segments"/缺省保持历史文案（分块压缩中 N/M）；进度读数（round+readout）
+    // 不动。只有真正跑过分段道的载荷才带 stage，legacy 卡逐字节不变。
+    const stageBase = (stage: string | undefined): string | null => {
+      switch (stage) {
+        case "segments_done": return t("compaction.stageSegmentsDone");
+        case "merging": return t("compaction.stageMerging");
+        case "committing": return t("compaction.stageCommitting");
+        default: return null;
+      }
+    };
+    const stageLabel = stageBase(item.stage);
+    const base = stageLabel ?? ((item.total ?? 0) > 0 ? t("compaction.progress", { done: item.done ?? 0, total: (item.total ?? 0) }) : t("compaction.working"));
     const round = (item.pass ?? 0) > 1 ? t("compaction.round", { n: item.pass ?? 0 }) : "";
     const label = round ? `${base} ${round}` : base;
     const readout = compactionLiveReadout(item, now, t);
@@ -763,7 +801,8 @@ export function CompactionCard({ item, onFoldRefClick, segmentActive }: { item: 
     // tl2105b 增量3: per-fragment hover popover（悬浮查看分段进度）——复用
     // 终局卡指标的同一条 Tooltip 载体（ReactNode 直渲，不新造弹层），默认
     // 视图零改动：无 segments 的载荷（legacy/单发摘要）卡面逐字节不变。
-    return item.segments?.length ? <Tooltip side="top" label={<CompactionSegmentsCard segments={item.segments} />}>{card}</Tooltip> : card;
+    // tl2370: 计数行随 stats/sessionStats 进悬浮卡（缺数据整块不渲染）。
+    return item.segments?.length ? <Tooltip side="top" label={<CompactionSegmentsCard segments={item.segments} stats={item.stats} sessionStats={item.sessionStats} />}>{card}</Tooltip> : card;
   }
   // 任务 867: a failed pass renders as its own visible card instead of the
   // historical silent removal — the user sees which attempt failed and why,
@@ -811,7 +850,9 @@ export function CompactionCard({ item, onFoldRefClick, segmentActive }: { item: 
     );
     // tl2157: 分段悬浮腿与 pending 卡同一条 Tooltip 载体（tl2105b 先例）；
     // 无 segments 的载荷（legacy/单发摘要）直接渲染裸卡，形态不变。
-    return item.segments?.length ? <Tooltip side="top" label={<CompactionSegmentsCard segments={item.segments} />}>{failedBody}</Tooltip> : failedBody;
+    // tl2370: 计数行随 stats/sessionStats 进悬浮卡——「15/15 段完成、31 次
+    // 发送、合并失败」读数与段数不混淆。
+    return item.segments?.length ? <Tooltip side="top" label={<CompactionSegmentsCard segments={item.segments} stats={item.stats} sessionStats={item.sessionStats} />}>{failedBody}</Tooltip> : failedBody;
   }
   // tl1689: 终局卡 hover 指标——对标 tl1671 思考指标卡，同一条 Tooltip 载体
   // （ReactNode 直渲，不新造弹层）。有任一可显数据行（耗时/吞吐/摘要输出/
@@ -841,6 +882,10 @@ export function CompactionCard({ item, onFoldRefClick, segmentActive }: { item: 
   );
   return (
     <div className="compaction compaction--episode" data-entrance={item.id} data-transcript-layout-variant={open ? "compaction-expanded" : "compaction-collapsed"}>
+      {/* tl2370: 摘要缺尾——ok 终局但合并输出被 provider 截断降级（tl2120r3 L3①
+          尾标记），明示「缺尾」防止读作完整已应用。无标记（false/undefined）
+          零渲染，卡面与改动前逐字节一致。 */}
+      {item.summaryTruncated ? <div className="compaction__rescue" role="status">{t("compaction.summaryTruncatedRow")}</div> : null}
       {hasMetrics ? <Tooltip side="top" label={<CompactionMetricsCard item={item} />}>{head}</Tooltip> : head}
       {/* tl2144: 展开摘要接划选通道（marker 在 pre 上）+ 复制钮并入展开区
           末尾——折叠态默认视图零改动；payload=summary 原文（#n 源引用分段
