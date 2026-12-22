@@ -5,7 +5,51 @@ import { assistantAnswerOnly } from "../lib/transcriptLiveTurn";
 import { questionAnchorId } from "../lib/transcriptGrouping";
 import { reportFrontendLog } from "../lib/frontendLog";
 import { isSteerNoticeText } from "../lib/useController";
-import { useT } from "../lib/i18n";
+import { useT, type Translator } from "../lib/i18n";
+import { parseRefSummary, type RefBubbleCard } from "../lib/refSummary";
+import { parseSubmitHeadRefBlock, describeSubmitHeadRefLine, type RefHeadLineInfo } from "../lib/submitHeadRefBlock";
+
+// tl2413（批 B）A25：重开识别卡。提交稿头部=连续合法编号行（R2 规则全量在
+// parseSubmitHeadRefBlock：三语模板、唯一正整数、空行停、8KiB 预算）+ 显示稿
+// 互证（伪头/同文异源不画）。附带对话卡重开态不可证（转录条数不在提交稿头部
+// 结构里可靠恢复）——不虚构附带结果，历史只还原编号卡。识别结果是只读对照：
+// 不修改显示稿、不参与编辑重发的改写依据（R2）。
+function reopenCardSubtitle(info: RefHeadLineInfo, t: Translator): string {
+  if (info.kind === "session") {
+    const id = info.contactId || info.topicId || "";
+    return t("msg.refCardSessionSubtitle", { id });
+  }
+  if (info.kind === "topicGroup") {
+    return info.projectName ? t("msg.refCardTopicGroupSubtitle", { project: info.projectName }) : t("msg.refCardTopicGroupNoProjectSubtitle");
+  }
+  if (info.kind === "project") {
+    return info.projectRoot ? t("msg.refCardProjectSubtitle", { path: info.projectRoot }) : t("msg.refCardProjectNoRootSubtitle");
+  }
+  return t("msg.refCardProjectGroupSubtitle");
+}
+
+function detectReopenRefCards(
+  submitText: string | undefined,
+  displayText: string,
+  t: Translator,
+): RefBubbleCard[] {
+  if (!submitText || !submitText.trim()) return [];
+  const head = parseSubmitHeadRefBlock(submitText, { displayText });
+  if (!head) return [];
+  const cards: RefBubbleCard[] = [];
+  for (const line of head.lines) {
+    const info = describeSubmitHeadRefLine(line);
+    if (!info || info.slot === undefined) continue;
+    cards.push({
+      slot: info.slot,
+      kind: info.kind,
+      title: info.title,
+      subtitle: reopenCardSubtitle(info, t),
+      copyValue: info.contactId || info.projectRoot || undefined,
+    });
+  }
+  return cards;
+}
 import { TurnActions, UserMessage } from "./Message";
 import { ProcessFoldHeader } from "./ProcessFoldHeader";
 import { InlineAssistantReasoning } from "./InlineAssistantReasoning";
@@ -107,12 +151,23 @@ export function useTranscriptRowRenderer({
       case "date-separator": return <DateSeparatorCard dayKey={row.dayKey} atMs={row.atMs} />;
       case "user": {
         const checkpoint = row.turn == null ? undefined : checkpointsByTurn.get(row.turn);
+        // tl2413（批 B）R2/A24/A25：气泡内引用卡。
+        //   即时卡：行上 refSummary（发送现场一次产出，随 tl2256 R4 身份链迁移）。
+        //   重开识别：仅对**完整**本地用户消息（有提交稿）从提交稿开头解析连续
+        //   合法编号行——互证原显示稿（伪头不画）、8KiB 预算、转录块边界不猜；
+        //   证据不足一律 null（宁少画、不删字、不改写）。回显行（无 submitText）
+        //   与历史同文歧义行天然落入 null。解析是纯同步、无桥调用（不取全文、
+        //   不查通讯录、不调 PreviewSession）。
+        const refCards = row.item.refSummary
+          ? parseRefSummary(row.item.refSummary)
+          : detectReopenRefCards(row.item.submitText, row.item.text, t);
         return <UserMessage
           id={row.item.id} text={row.item.text} submitText={row.item.submitText}
           failed={row.item.failed} createdAt={row.item.createdAt} turn={row.turn}
           anchorId={questionAnchorId(row.item.id)} onEdit={onEditPrompt}
           onResend={onResendPrompt}
           onSendVisibleOnly={onSendVisibleOnly}
+          refCards={refCards}
           // tl1611: a steer's next-turn materialization carries the ↪ mark on
           // the entity row (pairing stamped in the reducer's user_input case).
           steerMark={row.item.steerProvenance === true}

@@ -1,4 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { RefBubbleCards } from "./RefBubbleCards";
+import type { RefBubbleCard } from "../lib/refSummary";
 import type { FormEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { BrainCircuit, ChevronDown, FileText, GitBranch, Image, MessageSquare, Pencil, RotateCcw, ScrollText } from "lucide-react";
 import { Markdown } from "./Markdown";
@@ -236,6 +238,7 @@ export const UserMessage = memo(function UserMessage({
   steerMark = false,
   editDisabled = false,
   mergedSegments,
+  refCards,
 }: {
   text: string;
   submitText?: string;
@@ -249,6 +252,9 @@ export const UserMessage = memo(function UserMessage({
    * history rows and legacy data lack it — MergedMessageBody falls back to
    * the text-split path (两形态兼容). */
   mergedSegments?: string;
+  /** tl2413（批 B）R1/A24/A25：气泡内引用卡数据。即时卡来自行上 refSummary
+   * 的解析；重开识别卡来自提交稿头部解析（调用方解析后传入——解析失败/证据
+   * 不足时缺省=不画卡，宁少画）。 */
   onEdit?: (turn: number, displayText: string, submitText?: string) => boolean | void | Promise<boolean | void>;
   /** 任务461-P3: one-click resend of a failed submission — the same channel as
    * the edit-and-resend flow (rewind to the turn, re-submit the ORIGINAL
@@ -257,6 +263,7 @@ export const UserMessage = memo(function UserMessage({
   /** tl2413（批 B）R3/A26：编辑重发 replay 退化时的第二选择——以新消息仅发
    * 送可见正文（不带隐藏上下文、不回退历史）。缺省时只显示「留在编辑」。 */
   onSendVisibleOnly?: (displayText: string, submitText: string) => boolean | void | Promise<boolean | void>;
+  refCards?: RefBubbleCard[];
   /** tl1611: the row materialized a mid-turn steer (reducer stamped
    * steerProvenance via the 723 inboxItemId pairing) — renders the same ↪
    * mark the steer bubble and cross-session card heads carry, so the entity
@@ -848,6 +855,10 @@ export const UserMessage = memo(function UserMessage({
             )}
           </div>
         )}
+        {/* tl2413（批 B）R1/A24：气泡内引用卡——即时卡（refSummary）或重开
+            识别卡（submitText 头部解析，A25）在正文之后、附件区之前；原附件
+            区整体随后（图片仍在文件区最前）。 */}
+        {(refCards?.length ?? 0) > 0 && <RefBubbleCards cards={refCards ?? []} />}
         {parsedAttachments.length > 0 && <Suspense fallback={null}><MessageAttachments attachments={parsedAttachments} /></Suspense>}
         {/* Task 234: restore the fork's edit-state image viewer render (the
             upstream move into MessageAttachments dropped this JSX while the

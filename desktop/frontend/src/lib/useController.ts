@@ -7269,6 +7269,10 @@ export function useController() {
     // resend surfaces (resendFailedToTab, commitThenSend's banner channel)
     // pass true: they must tell delivered from refused for the toast face.
     awaitReceipt?: boolean,
+    // tl2413（批 B）R2/A24：气泡内即时摘要（Composer 发送现场一次产出），
+    // 随乐观行挂载（tl2256 R4 身份链承载迁移）；内存字段，不进模型输入、
+    // 不进历史持久化。
+    refSummary?: string,
   ) => {
     if (!tabId) throw new Error(t("composer.workspaceStarting"));
     const currentState = getOrCreateState(statesRef.current, tabId);
@@ -7283,7 +7287,7 @@ export function useController() {
     const original = originalText?.trim() ?? "";
     bumpCancelHydrateSeq(tabId);
     if (currentState.hydrateReason === "rewind") dispatchTo(tabId, { type: "hydrate_done" });
-    dispatchTo(tabId, { type: "user", text: displayText, submitText: display !== submit ? submit : undefined, seq, submissionId });
+    dispatchTo(tabId, { type: "user", text: displayText, submitText: display !== submit ? submit : undefined, seq, submissionId, ...(refSummary ? { refSummary } : {}) });
     invalidateCache();
     // tl1342②: settle() resolves the outcome the moment the receipt (or its
     // refusal) lands, so callers awaiting the return value can tell delivery

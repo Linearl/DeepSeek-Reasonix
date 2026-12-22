@@ -21,30 +21,64 @@
 //     问题：」footer 的**唯一**出现（同语言配对）；出现 0 次（截断）或 ≥2 次
 //     （转录内容含伪分隔）都判不可恢复，不猜。
 
-import { en } from "../locales/en";
-import { zh } from "../locales/zh";
-import { zhTW } from "../locales/zh-TW";
+import { decodeRefEntryField } from "./referenceEntries";
 
 /** 头部解析预算（字符数，初始值 8 KiB；任务书 §R2：可按实测调整）。 */
 export const SUBMIT_HEAD_PARSE_BUDGET = 8 * 1024;
 
-type Dict = Record<string, string>;
+// ── 三语模板骨架（硬编码）─────────────────────────────────────────────────
+//
+// 为什么不用 import locale：三语词典是 deferred chunk（懒加载），静态 import
+// 会把全部词典拉进 initial（懒边界守卫 check-lazy-boundaries 必红，实测
+// initial 500→935 KiB）。模板骨架是批 A 拍板的**稳定发送契约**（A8：前缀与
+// 提示语逐字不变），此处逐字固化；漂移风险由对偶测试钉死——
+// tl2413-ref-cards「同源对偶」段把 formatReferenceEntryLine 的运行时产物与
+// 本表互证，locale 改模板 → 测试立即红（不做无人看管的第二真相源）。
+//
+// 占位符沿用 locale 形态 {title} 等；识别时按「出现顺序=字段顺序」提取。
 
-// 批 A 条目行模板键（三语同键）。骨架形态固定，动态字段单行。
-const ENTRY_TEMPLATE_KEYS = [
-  "composer.sessionPointerEntry",
-  "composer.sessionPointerEntryNoTopic",
-  "composer.sessionPointerEntryNoContact",
-  "composer.sessionPointerEntryUnverified",
-  "composer.referenceEntryTopicGroup",
-  "composer.referenceEntryTopicGroupNoProject",
-  "composer.referenceEntryProject",
-  "composer.referenceEntryProjectNoRoot",
-  "composer.referenceEntryProjectGroup",
-] as const;
+const POINTER_TAIL_ZH = "——如需内容请自行用 session_hub 的 tail 动作读取。";
+const POINTER_TAIL_ZHTW = "——如需內容請自行用 session_hub 的 tail 動作讀取。";
+const POINTER_TAIL_EN = " — if you need its content, read it yourself via the session_hub tail action.";
 
-const TRANSCRIPT_HEADER_KEY = "composer.sessionContextHeader";
-const TRANSCRIPT_FOOTER_KEY = "composer.sessionContextFooter";
+const TEMPLATE_LINES: ReadonlyArray<{ template: string; fields: readonly ("title" | "contactId" | "topicId" | "projectName" | "projectRoot")[]; kind: "session" | "topicGroup" | "project" | "projectGroup" }> = [
+  // zh
+  { template: `[会话指针] 会话「{title}」（contact_id: {contactId}；topic_id: {topicId}）${POINTER_TAIL_ZH}`, fields: ["title", "contactId", "topicId"], kind: "session" },
+  { template: `[会话指针] 会话「{title}」（contact_id: {contactId}）${POINTER_TAIL_ZH}`, fields: ["title", "contactId"], kind: "session" },
+  { template: `[会话指针] 会话「{title}」（topic_id: {topicId}；contact_id: 未查到联系人）${POINTER_TAIL_ZH}`, fields: ["title", "topicId"], kind: "session" },
+  { template: `[会话指针] 会话「{title}」（topic_id: {topicId}；contact_id: 地址未核实）${POINTER_TAIL_ZH}`, fields: ["title", "topicId"], kind: "session" },
+  { template: "项目 {projectName} 的分组「{title}」", fields: ["projectName", "title"], kind: "topicGroup" },
+  { template: "分组「{title}」", fields: ["title"], kind: "topicGroup" },
+  { template: "项目 {title}（{projectRoot}）", fields: ["title", "projectRoot"], kind: "project" },
+  { template: "项目分组「{title}」", fields: ["title"], kind: "projectGroup" },
+  { template: "项目 {title}", fields: ["title"], kind: "project" },
+  // zh-TW
+  { template: `[會話指標] 會話「{title}」（contact_id: {contactId}；topic_id: {topicId}）${POINTER_TAIL_ZHTW}`, fields: ["title", "contactId", "topicId"], kind: "session" },
+  { template: `[會話指標] 會話「{title}」（contact_id: {contactId}）${POINTER_TAIL_ZHTW}`, fields: ["title", "contactId"], kind: "session" },
+  { template: `[會話指標] 會話「{title}」（topic_id: {topicId}；contact_id: 未查到聯絡人）${POINTER_TAIL_ZHTW}`, fields: ["title", "topicId"], kind: "session" },
+  { template: `[會話指標] 會話「{title}」（topic_id: {topicId}；contact_id: 位址未核實）${POINTER_TAIL_ZHTW}`, fields: ["title", "topicId"], kind: "session" },
+  { template: "專案 {projectName} 的分組「{title}」", fields: ["projectName", "title"], kind: "topicGroup" },
+  { template: "分組「{title}」", fields: ["title"], kind: "topicGroup" },
+  { template: "專案 {title}（{projectRoot}）", fields: ["title", "projectRoot"], kind: "project" },
+  { template: "專案分組「{title}」", fields: ["title"], kind: "projectGroup" },
+  { template: "專案 {title}", fields: ["title"], kind: "project" },
+  // en
+  { template: `[Session pointer] Session "{title}" (contact_id: {contactId}; topic_id: {topicId})${POINTER_TAIL_EN}`, fields: ["title", "contactId", "topicId"], kind: "session" },
+  { template: `[Session pointer] Session "{title}" (contact_id: {contactId})${POINTER_TAIL_EN}`, fields: ["title", "contactId"], kind: "session" },
+  { template: `[Session pointer] Session "{title}" (topic_id: {topicId}; contact_id: not found)${POINTER_TAIL_EN}`, fields: ["title", "topicId"], kind: "session" },
+  { template: `[Session pointer] Session "{title}" (topic_id: {topicId}; contact_id: unverified)${POINTER_TAIL_EN}`, fields: ["title", "topicId"], kind: "session" },
+  { template: 'Group "{title}" of project {projectName}', fields: ["title", "projectName"], kind: "topicGroup" },
+  { template: 'Group "{title}"', fields: ["title"], kind: "topicGroup" },
+  { template: "Project {title} ({projectRoot})", fields: ["title", "projectRoot"], kind: "project" },
+  { template: 'Project group "{title}"', fields: ["title"], kind: "projectGroup" },
+  { template: "Project {title}", fields: ["title"], kind: "project" },
+];
+
+const TRANSCRIPT_PAIRS: ReadonlyArray<{ header: string; footer: string }> = [
+  { header: "以下是用户引用的历史会话上下文：", footer: "当前用户问题：" },
+  { header: "以下是使用者引用的歷史會話上下文：", footer: "目前使用者問題：" },
+  { header: "The user referenced the following earlier session context:", footer: "Current user request:" },
+];
 
 // 模板占位符 → 宽松单行匹配段（非贪婪，模板尾部骨架锚定终点）。
 // 两步法：先把占位符换成哨兵（\u0000）再转义——直接转义后 `{` 变 `\{`，
@@ -64,6 +98,18 @@ function templateToRegExp(template: string): RegExp {
   return new RegExp(`^${body}$`, "u");
 }
 
+// 捕获组版（A25 反向字段提取专用）：第 i 个占位符 → 第 i 个捕获组，
+// 与 TEMPLATE_LINES.fields 顺序一一对应。
+function templateToCaptureRegExp(template: string): RegExp {
+  let index = 0;
+  const withSentinels = template.replace(PLACEHOLDER_RE, () => `\u0000${++index}\u0000`);
+  let body = escapeRegExp(withSentinels);
+  for (let i = index; i >= 1; i -= 1) {
+    body = body.split(`\u0000${i}\u0000`).join("([^\\n]*?)");
+  }
+  return new RegExp(`^${body}$`, "u");
+}
+
 interface TranscriptTemplates {
   header: string;
   footer: string;
@@ -71,37 +117,20 @@ interface TranscriptTemplates {
 
 // 同语言 header/footer 配对（三语各一对；header 缺失的语言整对剔除）。
 let ENTRY_LINE_REGEXPS: RegExp[] | null = null;
-let TRANSCRIPT_TEMPLATE_PAIRS: TranscriptTemplates[] | null = null;
-
-function locales(): readonly Dict[] {
-  return [zh as unknown as Dict, en as unknown as Dict, zhTW as unknown as Dict];
-}
+let TRANSCRIPT_TEMPLATE_PAIRS_LOCAL: TranscriptTemplates[] | null = null;
 
 function entryLineRegexps(): RegExp[] {
   if (!ENTRY_LINE_REGEXPS) {
-    const list: RegExp[] = [];
-    for (const locale of locales()) {
-      for (const key of ENTRY_TEMPLATE_KEYS) {
-        const template = locale[key];
-        if (template) list.push(templateToRegExp(template));
-      }
-    }
-    ENTRY_LINE_REGEXPS = list;
+    ENTRY_LINE_REGEXPS = TEMPLATE_LINES.map((entry) => templateToRegExp(entry.template));
   }
   return ENTRY_LINE_REGEXPS;
 }
 
 function transcriptTemplatePairs(): TranscriptTemplates[] {
-  if (!TRANSCRIPT_TEMPLATE_PAIRS) {
-    const pairs: TranscriptTemplates[] = [];
-    for (const locale of locales()) {
-      const header = locale[TRANSCRIPT_HEADER_KEY];
-      const footer = locale[TRANSCRIPT_FOOTER_KEY];
-      if (header && footer) pairs.push({ header, footer });
-    }
-    TRANSCRIPT_TEMPLATE_PAIRS = pairs;
+  if (!TRANSCRIPT_TEMPLATE_PAIRS_LOCAL) {
+    TRANSCRIPT_TEMPLATE_PAIRS_LOCAL = TRANSCRIPT_PAIRS.map((pair) => ({ ...pair }));
   }
-  return TRANSCRIPT_TEMPLATE_PAIRS;
+  return TRANSCRIPT_TEMPLATE_PAIRS_LOCAL;
 }
 
 export interface SubmitHeadRefBlock {
@@ -142,6 +171,7 @@ export function parseSubmitHeadRefBlock(
   submitText: string,
   options: ParseSubmitHeadRefBlockOptions = {},
 ): SubmitHeadRefBlock | null {
+  if (!submitText) return null; // 空稿（回显行等无提交面）=无可证头部
   const budget = options.budget ?? SUBMIT_HEAD_PARSE_BUDGET;
   const truncated = submitText.length > budget;
   const source = truncated ? submitText.slice(0, budget) : submitText;
@@ -226,4 +256,66 @@ export function splitTranscriptFromRemainder(remainder: string): TranscriptSplit
 /** 三语任一转录块头是否出现在文本中。 */
 export function hasTranscriptHeader(text: string): boolean {
   return transcriptTemplatePairs().some((pair) => text.includes(pair.header));
+}
+
+// ── 头部行反向描述（A25 重开卡的字段恢复）─────────────────────────────────
+//
+// 模板骨架与动态字段一一对应：从行文本反提取 title / projectName /
+// projectRoot / contact_id / topic_id（原值经 decodeRefEntryField 还原——
+// 卡面与复制取原值）。匹配不上任何模板的行返回 null（宁少画）。
+
+export interface RefHeadLineInfo {
+  slot?: number;
+  kind: "session" | "topicGroup" | "project" | "projectGroup";
+  title: string;
+  projectName?: string;
+  projectRoot?: string;
+  contactId?: string;
+  topicId?: string;
+}
+
+interface TemplateWithFields {
+  re: RegExp;
+  fields: readonly ("title" | "contactId" | "topicId" | "projectName" | "projectRoot")[];
+  kind: RefHeadLineInfo["kind"];
+}
+
+let LINE_FIELD_TEMPLATES: TemplateWithFields[] | null = null;
+
+function lineFieldTemplates(): TemplateWithFields[] {
+  if (!LINE_FIELD_TEMPLATES) {
+    LINE_FIELD_TEMPLATES = TEMPLATE_LINES.map((entry) => ({
+      re: templateToCaptureRegExp(entry.template),
+      fields: entry.fields,
+      kind: entry.kind,
+    }));
+  }
+  return LINE_FIELD_TEMPLATES;
+}
+
+/** 单行反向描述：`{N} <文案>` 或裸指针行。null=不像系统生成行。 */
+export function describeSubmitHeadRefLine(line: string): RefHeadLineInfo | null {
+  const numberedMatch = line.match(/^\{(\d+)\} (.+)$/);
+  const slot = numberedMatch ? Number(numberedMatch[1]) : undefined;
+  const content = numberedMatch ? numberedMatch[2] : line;
+  const slotValid = slot === undefined || (Number.isSafeInteger(slot) && slot > 0);
+  if (!slotValid) return null;
+  for (const template of lineFieldTemplates()) {
+    const match = content.match(template.re);
+    if (!match) continue;
+    const info: RefHeadLineInfo = { kind: template.kind, title: "" };
+    if (slot !== undefined) info.slot = slot;
+    template.fields.forEach((field, i) => {
+      const raw = (match[i + 1] ?? "").trim();
+      const value = decodeRefEntryField(raw);
+      if (field === "title") info.title = value;
+      else if (field === "contactId") info.contactId = value;
+      else if (field === "topicId") info.topicId = value;
+      else if (field === "projectName") info.projectName = value;
+      else if (field === "projectRoot") info.projectRoot = value;
+    });
+    if (!info.title) return null;
+    return info;
+  }
+  return null;
 }

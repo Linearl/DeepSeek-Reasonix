@@ -5978,6 +5978,52 @@ a[href] {
   justify-content: flex-end;
   gap: 8px;
 }
+/* tl2413（批 B）R1/A24：气泡内引用卡——复用 msg-attachments 布局（另一数据
+   类型，不伪造 path）。编号独立列保持完整、窄栏标题截断；卡面只展示，仅
+   复制钮显式取原值；不跳转、不读盘。 */
+.msg-refcards {
+  margin-top: 6px;
+}
+.msg-refcard {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  cursor: default;
+}
+.msg-refcard__slot {
+  flex: none;
+  min-width: 30px;
+  font: inherit;
+  font-weight: 650;
+  opacity: 0.85;
+}
+.msg-refcard__icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+.msg-refcard .msg-attachment__main {
+  min-width: 0;
+}
+.msg-refcard__copy {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+  min-width: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--button-border);
+  border-radius: var(--button-radius);
+  background: var(--button-bg);
+  color: var(--button-fg);
+  font: inherit;
+  cursor: pointer;
+}
+.msg-refcard__copy:hover {
+  opacity: 0.85;
+}
 .msg-edit__btn {
   min-height: 34px;
   padding: 0 14px;
