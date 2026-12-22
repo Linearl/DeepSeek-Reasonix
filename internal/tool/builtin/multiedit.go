@@ -84,7 +84,7 @@ func (m multiEdit) Schema() json.RawMessage {
       "required":["old_string","new_string"]
     }
   },
-  "source_token":{"type":"string","description":"Optional: the source_token printed by the read_file that showed you this file. Citing it names the exact version you are editing, so a change made outside this session is caught instead of silently overwritten."}` + readBackField + `
+  "source_token":{"type":"string","description":"Optional: the source_token printed by the read_file that showed you this file. Citing it names the exact version you are editing, so a change made outside this session is caught instead of silently overwritten. The token is optional: omit it and the host checks this write against every window you have read this turn; a cited token must cover every line this write replaces."}` + readBackField + `
 },
 "required":["path","edits"]
 }`)

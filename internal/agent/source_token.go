@@ -29,7 +29,17 @@ func citedSourceToken(arguments string) string {
 // the exact content this write replaces. A token that names another file, an
 // older version, or an incomplete window is rejected once with the concrete
 // recovery — re-read the target — instead of an open invitation to retry.
-func (a *Agent) checkCitedSourceToken(call provider.ToolCall, check evidenceCheck, info tool.EvidenceTargetInfo, token string) evidenceCheck {
+//
+// tl2418 R1: a valid token that covers only part of the write no longer fails
+// on its own. A multi_edit is one evidence target with a single token slot, so
+// its edits across disjoint ranges can never be covered by one cited read.
+// When the cited token is valid (it names a read of this file and matches the
+// current snapshot) the remaining ranges are re-judged after merging the
+// generic path's eligible observations — same path, same snapshot, after the
+// last successful write, before the batch boundary. Coverage is still decided
+// by evidenceCoversTarget line-hash comparison; windows from different
+// snapshots are never stitched together.
+func (a *Agent) checkCitedSourceToken(call provider.ToolCall, check evidenceCheck, info tool.EvidenceTargetInfo, token string, boundary uint64) evidenceCheck {
 	canonical := filepath.Clean(info.Path)
 	observations := slices.DeleteFunc(a.task.ledger.SourceToken(token), func(o evidence.TextObservation) bool {
 		return filepath.Clean(o.Path) != canonical
@@ -59,19 +69,38 @@ func (a *Agent) checkCitedSourceToken(call provider.ToolCall, check evidenceChec
 			}
 		}
 	}
-	if satisfied, missing := evidenceCoversTarget(observations, info); satisfied {
+	satisfied, missing := evidenceCoversTarget(observations, info)
+	if !satisfied {
+		// tl2418 R1: token is valid and snapshot-fresh; merge the generic path's
+		// eligible observations and re-judge with evidenceCoversTarget.
+		merged := slices.Clone(observations)
+		extra := a.eligibleObservations(info.Path, boundary)
+		if info.Snapshot != "" {
+			extra = slices.DeleteFunc(extra, func(o evidence.TextObservation) bool {
+				return o.Snapshot != info.Snapshot && (info.WholeFile || o.Snapshot != "")
+			})
+		}
+		if info.WholeFile {
+			// tl2250: the merge must not smuggle WindowOnly windows into a
+			// whole-file replace either (#9994/#9995); B5 in tl2418.
+			extra = slices.DeleteFunc(extra, func(o evidence.TextObservation) bool {
+				return o.WindowOnly
+			})
+		}
+		merged = append(merged, extra...)
+		satisfied, missing = evidenceCoversTarget(merged, info)
+	}
+	if satisfied {
 		check.Satisfied = true
+		// The cited token still binds to the operation even when the pass came
+		// from the merged windows: the handle the model cited stays the
+		// declared version of record.
 		a.operations().NoteSourceToken(evidence.OperationID(call.Name, json.RawMessage(call.Arguments)), token)
 		return check
-	} else {
-		check.Missing = missing
 	}
+	check.Missing = missing
 	check.Reason = "stale_or_partial_evidence"
-	// tl2418 R2: a multi-range write (multi_edit) is one evidence target with a
-	// single token slot, so "re-read and cite" alone can only recover one range
-	// per retry. Name the second exit — omit the token and the generic path
-	// checks the write against every window read this turn (operation_evidence
-	// eligibleObservations), which needs no extra round.
+	// tl2418 R2: name the second exit — omit source_token, judge all turn windows.
 	check.Recovery = fmt.Sprintf("source_token %q covers only part of what this write replaces; re-read the missing lines of %s and cite the new source_token, or omit source_token to have this write checked against everything you have read this turn", token, info.Path)
 	return check
 }

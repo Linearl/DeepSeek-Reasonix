@@ -155,10 +155,7 @@ func allowedRecoveryFor(code string, decision evidence.RecoveryDecision) []strin
 	}
 	switch code {
 	case tool.WriteEvidenceStale:
-		// tl2418 R3: omit_source_token is a real exit only when the cited token
-		// was valid but covered only part of the write. WRITE_EVIDENCE_MISSING
-		// and ReadSourceChanged have no token to drop, so they keep the plain
-		// reread/abandon pair.
+		// tl2418 R3: omit_source_token fits only a valid-but-partial token.
 		return []string{tool.RecoveryRereadTarget, tool.RecoveryOmitSourceToken, tool.RecoveryAbandonEdit}
 	case tool.WriteEvidenceMissing, tool.ReadSourceChanged:
 		return []string{tool.RecoveryRereadTarget, tool.RecoveryAbandonEdit}
