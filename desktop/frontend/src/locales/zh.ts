@@ -6606,6 +6606,12 @@ export const zh: Record<DictKey, string> = {
   "crash.collapse": "收起",
   "crash.expand": "展开错误报告",
   "pendingCrash.previewNote": "以下为上次运行捕获的 panic 原文摘要（技术原文保留，供根因分析）：",
+  // tl2423：kind=performance（卡顿/无响应）报告走卡顿话术，与会话标题「卡顿分析」
+  // 同词根（Go 侧 desktop/crash_analysis.go crashAnalysisTitleBase，改一处必改另一处）；
+  // 上方崩溃键逐字不动，继续作为崩溃类文案。
+  "pendingCrash.titlePerformance": "检测到上次运行遗留的卡顿报告",
+  "pendingCrash.introPerformance": "上次运行在退出前记录了一次卡顿或无响应。除了静默上报，现在可以对它一键分析。",
+  "pendingCrash.previewNotePerformance": "以下为上次运行记录的事件摘要（技术原文保留，供根因分析）：",
   // 任务 642：实验室模拟崩溃演练 —— 每个界面都重复 test/mock 标注，模拟报告不会被误读（或误分类）为真实故障。
   "crash.mockBadge": "模拟",
   "crash.mockBanner": "这是一条模拟测试报告（实验室-开发调试 → 模拟崩溃测试生成），不是真实故障。发送、复制与一键分析均走真实管道。",
