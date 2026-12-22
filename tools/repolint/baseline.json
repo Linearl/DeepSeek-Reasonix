@@ -2233,7 +2233,7 @@
     "desktop/tl1795_autopilot_reconcile_test.go": {
       "essay": 9
     },
-    "desktop/tl1804_autopilot_arm_test.go": {
+    "desktop/tl1804_autopilot_entry_test.go": {
       "essay": 6
     },
     "desktop/tl1859_root_only_key_test.go": {
