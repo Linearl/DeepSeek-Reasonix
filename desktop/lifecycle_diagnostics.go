@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reasonix/desktop/internal/desktop/procliveness"
@@ -431,6 +432,16 @@ func (t *desktopLifecycleTracker) consumePrevious(emit bool) []desktopLifecycleO
 			continue
 		}
 		if t.processAlive(state.PID) {
+			// tl2416: PID reuse can put a new process behind this PID after
+			// the owner died, making this skip a false "owner alive" that the
+			// next boot's stale gate silently retires — log it (no behavior change).
+			slog.Warn("desktop: lifecycle consume skipped residue — record PID alive at consume; PID may have been reused, record not written",
+				"pid", state.PID,
+				"alivePID", state.PID,
+				"record", entry.Name(),
+				"runId", state.RunID,
+				"startedAt", state.StartedAt,
+				"updatedAt", state.UpdatedAt)
 			continue
 		}
 		claimed := path + ".claimed-" + t.state.RunID
