@@ -17,7 +17,7 @@
 // Harness note: react/react-dom must be imported AFTER the JSDOM globals are
 // in place（同 collab-inbox-panel.test.tsx）。
 
-import * as React from "react"; // tsconfig exclude 了 __tests__，tsx 对本文件走 classic JSX——必须显式绑定 React（同 collab-hub-panel.test.tsx）
+// tsconfig jsx=react-jsx：JSX 走自动 runtime，无需显式绑定 React。
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 
@@ -68,6 +68,7 @@ const { createRoot } = await import("react-dom/client");
 const { CollabHubPanel, setCollabHubOpen, isCollabHubOpen } = await import("../components/CollabHubPanel");
 const { LocaleProvider } = await import("../lib/i18n");
 type CollabInboxBindings = import("../components/CollabInboxPanel").CollabInboxBindings;
+type CollabSessionDirectory = import("../components/CollabInboxPanel").CollabSessionDirectory;
 type CollabMailEntry = import("../components/CollabInboxPanel").CollabMailEntry;
 type CollabMailSnapshot = import("../components/CollabInboxPanel").CollabMailSnapshot;
 type CollabSessionDirectoryRow = import("../components/CollabInboxPanel").CollabSessionDirectoryRow;
@@ -105,7 +106,9 @@ const lastListCall = () => calls.filter((c) => c.name === "ListCollabMail").pop(
 
 // 最小 bindings fake：本 harness 只走「列表读取 + 目录读取」两条缝，其余写路径
 // 不触达（面板测试拥有全量行为契约，这里只证 Hub 开合与选中透传）。
-const bindings: CollabInboxBindings = {
+// 目录缝在类型上也是独立 seam（CollabSessionDirectory）——面板运行时 duck-check
+// Partial<CollabSessionDirectory>，fake 挂上该方法即采用，与生产契约同形。
+const bindings: CollabInboxBindings & Partial<CollabSessionDirectory> = {
   async ListCollabMail(bucket, from, to, state, limit, includeDismissed, order) {
     calls.push({ name: "ListCollabMail", args: [bucket, from, to, state, limit, includeDismissed, order] });
     const filtered = snapshot.entries.filter((e) => (bucket === "all" ? true : e.bucket === bucket))
@@ -117,12 +120,14 @@ const bindings: CollabInboxBindings = {
     calls.push({ name: "ListCollabMailChains", args: [bucket, limit] });
     return { revision: snapshot.revision, settings: snapshot.settings, total: 0, chains: [] };
   },
+  async CountUnreadCollabMail() { calls.push({ name: "CountUnreadCollabMail", args: [] }); return 0; },
   async DismissCollabMail(ids) { calls.push({ name: "DismissCollabMail", args: [ids] }); return snapshot; },
   async MarkCollabMailRead(ids) { calls.push({ name: "MarkCollabMailRead", args: [ids] }); return snapshot; },
   async UndismissCollabMail(ids) { calls.push({ name: "UndismissCollabMail", args: [ids] }); return snapshot; },
   async MarkCollabMailDecided(messageID, by) { calls.push({ name: "MarkCollabMailDecided", args: [messageID, by] }); return snapshot; },
   async SetCollabMailRetention(retention) { calls.push({ name: "SetCollabMailRetention", args: [retention] }); return snapshot; },
   async SetCollabMailCleanupRule(rule) { calls.push({ name: "SetCollabMailCleanupRule", args: [rule] }); return snapshot; },
+  async CleanCollabMailNow() { calls.push({ name: "CleanCollabMailNow", args: [] }); return { removed: 0, snapshot }; },
   async ClearAllCollabMail() { calls.push({ name: "ClearAllCollabMail", args: [] }); return { removed: 0, snapshot }; },
   async DeleteCollabMail(ids) { calls.push({ name: "DeleteCollabMail", args: [ids] }); return snapshot; },
   // 目录缝挂 bindings 上（面板的 dir seam 第二分支：bindings 携带该方法即采用）。

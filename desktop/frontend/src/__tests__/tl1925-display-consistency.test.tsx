@@ -139,7 +139,7 @@ console.log("\ntl1925 ① bytes & memory units");
     jsHeap: { usedMb: 120, totalMb: 256, limitMb: 2048, usagePercent: 5.9 },
     sessionPipeline: {
       history: { entries: 10, inlineBytes: 4096, durationMs: 12, source: "disk", stale: false, pages: 1, staleCount: 0, indexHits: 1, indexMisses: 0 },
-      transcriptCache: { residentSessions: 1, maxResidentSessions: 4, bodyBytes: 2 * 1024 * 1024, bodyBudgetBytes: 192 * 1024 * 1024, markdownBytes: 512 * 1024, markdownBudgetBytes: 256 * 1024 * 1024, historyEvictions: 0, markdownEvictions: 0 },
+      transcriptCache: { residentSessions: 1, maxResidentSessions: 4, bodyBytes: 2 * 1024 * 1024, bodyBudgetBytes: 192 * 1024 * 1024, markdownBytes: 512 * 1024, markdownBudgetBytes: 256 * 1024 * 1024, historyEvictions: 0, markdownEvictions: 0, budgetVersion: 0 },
     },
   });
   ok(!/\b(?:KiB|MiB|GiB)\b/.test(perfText), "crash.ts performance context emits zero KiB/MiB/GiB units");

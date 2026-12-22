@@ -164,7 +164,7 @@ console.log("\nA2: 无 id 旧数据 golden（现状启发式原样）");
   let s2: State = reducer(initialState, { type: "reset" });
   s2 = reducer(s2, { type: "history_replace", items: [
     { kind: "user", id: "h5-1", text: "Earlier question" },
-    { kind: "assistant", id: "h5-2", text: "answer", reasoning: "" },
+    { kind: "assistant", id: "h5-2", text: "answer", reasoning: "", streaming: false },
     { kind: "user", id: "h5-3", text: "A different later question" },
   ], startTurn: 5, totalTurns: 20, hasOlder: false, revision: 7510, digest: "d5" });
   s2 = reducer(s2, { type: "event", e: userInput("What caused the outage?", { itemId: "inbox-item-2", seq: 452905 }) });

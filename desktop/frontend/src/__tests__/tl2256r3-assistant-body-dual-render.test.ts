@@ -142,7 +142,8 @@ console.log("\nR3-C2: 无增长证据不折（tl1902 零份防线对偶——持
 
 console.log("\nR3-C3: 判定单测——流中行不折 / id 通道 / 增长对齐 / multiset 配额");
 {
-  const sigOf = (text: string, reasoning: string) => assistantRowSignature({ kind: "assistant", id: "x", text, reasoning } as Extract<Item, { kind: "assistant" }>);
+  // 本 harness 的调用 text 恒非空 → assistantRowSignature 必返回签名（?? "" 仅为类型收窄）。
+  const sigOf = (text: string, reasoning: string) => assistantRowSignature({ kind: "assistant", id: "x", text, reasoning } as Extract<Item, { kind: "assistant" }>) ?? "";
   const sig = sigOf(BODY, REASONING);
   // 签名派生：text+reasoning 全等才是同一签名。
   eq(sigOf(BODY, REASONING), sig, "同文同 reasoning=同签名");
@@ -195,7 +196,7 @@ console.log("\nR3-E: prepend 形态");
   let s2: State = reducer(initialState, { type: "reset" });
   s2 = reducer(s2, { type: "history_replace", items: pageItems(), startTurn: 0, totalTurns: 2, hasOlder: false, revision: 8201, digest: "d-r3-e" });
   s2 = settledLiveTurn(s2, { userText: "旧区 prepend 场景的独立问题" });
-  s2 = reducer(s2, { type: "history_prepend", items: [{ kind: "assistant", id: "h9-0", text: "更旧区的历史回复", reasoning: "" }], removeIds: [], startTurn: 0, totalTurns: 3, hasOlder: false });
+  s2 = reducer(s2, { type: "history_prepend", items: [{ kind: "assistant", id: "h9-0", text: "更旧区的历史回复", reasoning: "", streaming: false }], removeIds: [], startTurn: 0, totalTurns: 3, hasOlder: false });
   eq(bodiesWithText(s2, BODY).length, 2, "旧区 prepend（页在替换区之前落位）：live 行保留（scope 纪律——页行+live 独立消息=2，误折成 1 即越界红）");
 }
 

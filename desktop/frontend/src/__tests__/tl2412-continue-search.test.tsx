@@ -99,7 +99,8 @@ for (let round = 1; round <= 3; round += 1) {
     await settle();
     await click("取消搜索");
     holdRest = false;
-    if (release) { const r = release; release = undefined; await act(async () => { r(); }); }
+    // 闭包内赋值不进 tsc 模块顶层数据流——显式断言绕开「恒 undefined → never」误窄化。
+    if (release) { const r = release as () => void; release = undefined; await act(async () => { r(); }); }
     await settle();
     assert.equal(continueVisible(), false, "中途取消后按钮必须消失");
     assert.equal(button("取消搜索"), undefined, "取消后搜索态应复位");

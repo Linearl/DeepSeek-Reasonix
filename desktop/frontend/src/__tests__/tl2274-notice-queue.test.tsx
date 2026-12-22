@@ -68,7 +68,7 @@ const fire = (name: string, payload: unknown) => listeners.get(name)?.forEach((c
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const {
-  enqueueNotice, dismissNotice, dismissNoticesWhere, clearFamilyNotices,
+  enqueueNotice, dismissNotice,
   sweepExpiredNotices, getVisibleNotices, setNoticeQueueMaxForTest, resetNoticeQueueForTest,
 } = await import("../lib/noticeQueue");
 const { LocaleProvider } = await import("../lib/i18n");
@@ -110,7 +110,6 @@ let root = createRoot(document.getElementById("root")!);
 {
   resetNoticeQueueForTest();
   setNoticeQueueMaxForTest("ask-bg", 10);
-  const now = Date.now();
   await act(async () => {
     for (let i = 1; i <= 12; i++) {
       enqueueNotice({
@@ -148,7 +147,7 @@ let root = createRoot(document.getElementById("root")!);
   const clickSideEffects: string[] = [];
   await act(async () => {
     const clicked = getVisibleNotices("ask-bg").find((e) => e.id === "ask-bg:c")!;
-    clickSideEffects.push(clicked.payload.kind);
+    clickSideEffects.push((clicked.payload as { kind: string }).kind);
     dismissNotice(clicked.id);
   });
   assert.deepEqual(getVisibleNotices("ask-bg").map((e) => e.id), ["ask-bg:a", "ask-bg:b"], "点击只移除自己");

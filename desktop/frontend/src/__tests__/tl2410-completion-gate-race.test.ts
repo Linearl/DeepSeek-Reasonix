@@ -36,17 +36,6 @@ function eq(actual: unknown, expected: unknown, label: string) {
   }
 }
 
-function ok(value: boolean, label: string) {
-  if (value) {
-    process.stdout.write(`  PASS  ${label}\n`);
-    passed += 1;
-  } else {
-    process.stdout.write(`  FAIL  ${label}\n`);
-    failed += 1;
-    process.exitCode = 1;
-  }
-}
-
 function completionNotices(s: State): Extract<Item, { kind: "notice" }>[] {
   return s.items.filter((item): item is Extract<Item, { kind: "notice" }> => item.kind === "notice" && item.variant === "completion");
 }

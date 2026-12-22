@@ -4,7 +4,6 @@
 // 前缀判定（实测数③）、回访间隔（实测数②）与 collector 闭环回传（实测数①
 // 载荷字段）逐条断言；采样关闭 = 零回传；同 tab 新 hydrate 自动取消旧观察。
 
-import assert from "node:assert/strict";
 import { prefixAppendOnly, switchTraceState, beginSwitchTrace, lastRevisitGapMs, resetSwitchTrace } from "../lib/switchTrace";
 import { noteStageTiming, resetSessionMonitor } from "../lib/sessionMonitor";
 
