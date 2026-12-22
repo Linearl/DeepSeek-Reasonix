@@ -1351,7 +1351,7 @@ func TopicTitleUserTurnsFromSession(path string) []string {
 		// (and runs HandoffTask), so internal wrappers can never become a
 		// title basis (#5666).
 		content := control.StripComposePrefixes(agent.UserPreviewText(agent.UserMessageText(msg.Message)))
-		content = control.StripReferencedContextPrefix(content)
+		content = agent.StripNumberedReferenceEntryLines(control.StripReferencedContextPrefix(content))
 		if strings.TrimSpace(content) != "" {
 			users = append(users, content)
 		}
