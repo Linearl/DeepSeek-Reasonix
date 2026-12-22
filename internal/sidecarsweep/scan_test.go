@@ -170,6 +170,34 @@ func TestShapeTableCoversStoreConstructors(t *testing.T) {
 	}
 }
 
+// TestEventCursorShapesRegistered 钉死 tl2415 的 events-cursor 两形态（master
+// 与 guardian 级联）：数据面、kind 与 owner/masterStem 派生正确（形态表漏接
+// 任一侧会落入 unrecognized 或派生错位）。
+func TestEventCursorShapesRegistered(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		owner      string
+		masterStem string
+	}{
+		{masterStem + store.SessionEventCursorSuffix, masterName, masterStem},
+		{guardStem + guardianTranscriptSegment + store.SessionEventCursorSuffix, guardName, guardStem},
+	} {
+		c := classifyName(tc.name)
+		if c.class != classData || c.kind != "event-cursor" {
+			t.Errorf("%s: class=%v kind=%q, want classData/event-cursor", tc.name, c.class, c.kind)
+		}
+		if c.owner != tc.owner {
+			t.Errorf("%s: owner=%q, want %q", tc.name, c.owner, tc.owner)
+		}
+		if c.masterStem != tc.masterStem {
+			t.Errorf("%s: masterStem=%q, want %q", tc.name, c.masterStem, tc.masterStem)
+		}
+		if !c.moveDefault {
+			t.Errorf("%s: moveDefault=false, want true", tc.name)
+		}
+	}
+}
+
 // ── 只读钉：缺 --confirm 零写盘 ──────────────────────────────────────────
 
 // TestScanIsReadOnly 钉验收1的后半句：扫描前后目录树字节级一致（含内容），

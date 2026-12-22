@@ -96,6 +96,10 @@ var suffixTable = []sidecarShape{
 	{store.SessionEventLogDamagedSuffix, store.SessionEventLogDamagedSuffix, "event-log-damaged", classData, formStem, false},
 	{store.SessionEventLogZstSuffix, store.SessionEventLogZstSuffix, "event-log-zst", classData, formStem, false},
 	{store.SessionEventLogSuffix, store.SessionEventLogSuffix, "event-log", classData, formStem, false},
+	// tl2415：events-cursor 读侧游标（.events-cursor.json）——tl2171/tl2397 随
+	// SessionSidecarFiles/SessionGuardianSidecarFiles 进删除链，形态表漏接致
+	// master 与 guardian 两形态落不明；同后缀 formStem 经 guardian 级联同表命中。
+	{store.SessionEventCursorSuffix, store.SessionEventCursorSuffix, "event-cursor", classData, formStem, false},
 	{store.SessionTurnEventLogSuffix + ".damaged", store.SessionTurnEventLogSuffix + ".damaged", "turn-log-damaged", classData, formStem, false},
 	{store.SessionTurnEventLogSuffix, store.SessionTurnEventLogSuffix, "turn-log", classData, formStem, false},
 	{store.SessionConflictPreserveLogSuffix, store.SessionConflictPreserveLogSuffix, "conflict-preserve-log", classData, formStem, false},
