@@ -256,7 +256,9 @@ const EXPECTED_NAMESPACE_CLASS_COUNTS = {
   // 全文 Body 结构化 wire 类，包147 claims 在册；tl2147 合并点未含 bridge 门致
   // 漂移滞留到 build r2——合并点门清单判例：Go wire 类型引用变化件合并点必含
   // check:bridge-signatures）
-  control: 3, desktopremote: 22, event: 6, eventwire: 41, evidence: 1,
+  // tl2370: CompactionRunStats（分段压缩进度卡统计 wire 类）event 6→7 /
+  // eventwire 41→42（2 个命名空间各 +1；build r3 门禁拦=并入未同笔）
+  control: 3, desktopremote: 22, event: 7, eventwire: 42, evidence: 1,
   heartbeat: 5, homemigrate: 1,
   // main 251 = 246 + 5（tl2159 详情弹窗/写通道 wire 类：TasklistTaskDetail/
   // TasklistTimelineEntry/TasklistTaskSaveRequest/TasklistTaskSaveResult/
