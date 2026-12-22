@@ -27,6 +27,39 @@ const ManagedIndexLineMaxBytes = 4096
 // prefixes with their original length reported separately.
 const indexScanBufferBytes = 64 * 1024
 
+// tl2405 write-side caps (task book §二): the prevention half for the tl2404
+// bloat incident. Every memory size threshold lives in this file only
+// (DP-0049 single source); write paths consume them, never redefine them.
+
+// IndexTitleMaxRunes caps the index link label. Task-book magnitude
+// ("title ≤80 字符"): a label is a sentence fragment that must stay on one
+// line at any prompt width; the extraction chain already truncates near this
+// size, so legitimate titles are untouched and the cap only stops runaway
+// callers and corrupted inputs.
+const IndexTitleMaxRunes = 80
+
+// IndexDescriptionMaxRunes caps the one-line summary on the persisted index
+// line. Task-book magnitude (200): the injection tiers already bound theirs at
+// 150 runes (InjectionDescriptionRunes); the persisted index allows a modest
+// step above that because it is read by humans and the streaming scanner, not
+// carried in the session prefix.
+const IndexDescriptionMaxRunes = 200
+
+// FactBodyMaxRunes caps one fact's body. 20,000 is the tl2404 forensic
+// ceiling: across the 513 real write calls examined in the tl2406 forensics,
+// none produced content above 20k runes — so a legitimate write never
+// truncates, and anything larger arrives only from runaway callers or
+// external corruption.
+const FactBodyMaxRunes = 20000
+
+// IndexFileMaxBytes arms the flush-time size gate on the append path (task
+// book §二.2 "如 2MB"). 2MB fits ~500 budget-size (4KB) index lines or ~6,600
+// healthy ~300B lines — far above any real store (the healthy MEMORY.md at
+// the tl2404 incident measured ~34KB), yet ~2000× below the 4.2GB incident
+// scale, so tripping it always means pathology. The gate only refuses
+// giant-line appends (≥ ManagedIndexLineMaxBytes); normal entries always pass.
+const IndexFileMaxBytes = 2 << 20
+
 // ReclaimedDirName is the quarantine dir inside a memory dir: reclaimed lines
 // and pre-reclaim backups land here (reversible by hand), never deleted.
 const ReclaimedDirName = "_reclaimed"
