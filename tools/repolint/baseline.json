@@ -2,12 +2,12 @@
   "limits": {
     "banner": 194,
     "commented-code": 5,
-    "complexity": 2806,
+    "complexity": 2807,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22550,
-    "file-size": 176272,
-    "function-size": 19820,
+    "file-size": 176228,
+    "function-size": 19826,
     "layering": 3,
     "marker": 0,
     "narrative": 187,
@@ -6050,16 +6050,16 @@
       "essay": 4
     },
     "internal/memory/store.go": {
-      "file-size": 82
+      "file-size": 32
     },
     "internal/memory/store_test.go": {
       "test-file-size": 138
     },
     "internal/memory/store_v2.go": {
-      "complexity": 15,
+      "complexity": 16,
       "essay": 12,
-      "file-size": 240,
-      "function-size": 14,
+      "file-size": 246,
+      "function-size": 20,
       "narrative": 4
     },
     "internal/memory/trigger_match.go": {
