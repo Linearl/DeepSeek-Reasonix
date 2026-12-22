@@ -6,6 +6,12 @@
 // "previous run crashed" banner with the same one-click analysis flow, instead
 // of the old silent ship-or-drop.
 //
+// tl2423: the queue also carries performance reports (kind=performance), which
+// used to inherit the crash copy while their analysis session was titled
+// 卡顿分析. The banner copy now follows the report kind (all-performance
+// queue → 卡顿 wording; any crash in the queue → crash wording verbatim), in
+// lockstep with the Go-side session title map crashAnalysisTitleBase.
+//
 // Task 694: the banner is imperative DOM painted once, and it races the locale
 // boot — the install runs before LocaleProvider's first render flips the
 // currentLocale mirror (and before the lazy zh/zh-TW dictionary lands), so on
@@ -20,6 +26,7 @@ import { analyzeEntryButton } from "./crash";
 import { isNotifyKindEnabled } from "./notifyDisplayPrefs";
 import { recordNotification } from "./notifyArchive";
 import { rtNoticeHead, rtNoticeHost, rtNoticeMount } from "./rtNotice";
+import type { DictKey } from "../locales/en";
 import type { PendingCrashSnapshotReport } from "./types";
 
 const PENDING_CRASH_DISMISS_KEY = "reasonix:pending-crash-dismissed";
@@ -80,6 +87,53 @@ export function pendingCrashPreview(report: PendingCrashSnapshotReport): string 
   }
 }
 
+// tl2423: the pending queue holds more than crashes — a performance report
+// (kind=performance, e.g. a window-restore timeout) rides the same queue and
+// used to be announced as "crash report / captured a panic" while its
+// one-click analysis session was titled 卡顿分析. The banner now picks its copy
+// by report kind. 同源标注（R5）：desktop/crash_analysis.go 的
+// crashAnalysisTitleBase 以同一个判定（kind == "performance"）映射会话标题
+// 「卡顿分析」——横幅面与会话列表必须让用户看到同一个词根，改一处必须改
+// 另一处；pending-crash-entry.test.ts 的同源映射断言把两端锁在一起。
+// 保守取向（R1）：解析失败或 kind 缺失/非法 → 按非卡顿处理——宁可叫崩溃，
+// 不淡化（与 Go 侧 normalizeReportKind 未知类型归一为 crash 的口径一致）。
+function payloadKindIsPerformance(payloadJson: string): boolean {
+  try {
+    const payload = JSON.parse(payloadJson) as { kind?: unknown };
+    return typeof payload.kind === "string" && payload.kind.trim() === "performance";
+  } catch {
+    return false;
+  }
+}
+
+// 崩溃优先（R2）：队列里只要有一份非卡顿（含解析失败/字段缺失），整条横幅
+// 维持崩溃话术逐字不变；reports 为空/缺失也按崩溃处理。全部为 performance
+// 才换卡顿话术。
+function queueIsAllPerformance(report: PendingCrashSnapshotReport): boolean {
+  const reports = report.reports ?? [];
+  if (reports.length === 0) return false;
+  return reports.every(payloadKindIsPerformance);
+}
+
+// R6：横幅标题与通知留档标题必须逐字一致——共用同一个取值函数（档位 danger
+// 与留档级别 error 不变，见 non-goals N2）。
+function pendingCrashTitleKey(report: PendingCrashSnapshotReport): DictKey {
+  return queueIsAllPerformance(report) ? "pendingCrash.titlePerformance" : "pendingCrash.title";
+}
+
+function pendingCrashIntroKey(report: PendingCrashSnapshotReport): DictKey {
+  return queueIsAllPerformance(report) ? "pendingCrash.introPerformance" : "pendingCrash.intro";
+}
+
+// R3：预览说明跟随被预览的那一份（reports[0]）的类型——预览的是卡顿份就用
+// 事件摘要说明，是崩溃份就用 panic 说明。预览为空时整个预览块不渲染（现状）。
+function pendingCrashPreviewNoteKey(report: PendingCrashSnapshotReport): DictKey {
+  const newest = report.reports?.[0];
+  return newest && payloadKindIsPerformance(newest)
+    ? "pendingCrash.previewNotePerformance"
+    : "pendingCrash.previewNote";
+}
+
 // Split from paint so the locale-flip watch can re-render the same report in
 // place. The spend-confirmation/progress note resets on a repaint — the flip
 // happens at boot (or on a settings language switch), where losing a half-armed
@@ -89,10 +143,10 @@ function renderPendingCrashBanner(host: HTMLElement, report: PendingCrashSnapsho
   const tt = tFor(localeFromHtmlLang());
   const title = document.createElement("div");
   title.className = "pending-crash__title rt-notice__title";
-  title.textContent = `${tt("pendingCrash.title")}（${report.count}）`;
+  title.textContent = `${tt(pendingCrashTitleKey(report))}（${report.count}）`;
   const intro = document.createElement("div");
   intro.className = "pending-crash__intro rt-notice__intro";
-  intro.textContent = tt("pendingCrash.intro");
+  intro.textContent = tt(pendingCrashIntroKey(report));
   const slots: HTMLElement[] = [intro];
   const preview = pendingCrashPreview(report);
   if (preview) {
@@ -103,7 +157,7 @@ function renderPendingCrashBanner(host: HTMLElement, report: PendingCrashSnapsho
     // prompt, zero CSS delta (ratchet stays untouched).
     const previewNote = document.createElement("div");
     previewNote.className = "pending-crash__intro rt-notice__intro";
-    previewNote.textContent = tt("pendingCrash.previewNote");
+    previewNote.textContent = tt(pendingCrashPreviewNoteKey(report));
     slots.push(previewNote);
     const body = document.createElement("pre");
     body.className = "pending-crash__body rt-notice__body";
@@ -190,7 +244,8 @@ function paintPendingCrashPrompt(report: PendingCrashSnapshotReport): void {
   recordNotification({
     level: "error",
     source: "rt-notice",
-    text: `${tFor(localeFromHtmlLang())("pendingCrash.title")}（${report.count}）`,
+    // tl2423 R6：留档标题与横幅标题走同一个取值函数，逐字一致。
+    text: `${tFor(localeFromHtmlLang())(pendingCrashTitleKey(report))}（${report.count}）`,
     detail: pendingCrashPreview(report),
   });
   // tl1464 C 类开关：关闭 = 不展示。visibleReport 不置位——locale flip 的重

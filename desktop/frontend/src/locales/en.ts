@@ -6675,6 +6675,13 @@ export const en = {
   "crash.collapse": "Collapse",
   "crash.expand": "Expand error report",
   "pendingCrash.previewNote": "Panic summary captured by the previous run (kept verbatim):",
+  // tl2423: kind=performance (responsiveness) reports get hang wording, sharing
+  // the 卡顿 word root with the session title map in desktop/crash_analysis.go
+  // (crashAnalysisTitleBase — change one, change both); the crash keys above
+  // stay verbatim and keep serving crash-class reports.
+  "pendingCrash.titlePerformance": "Responsiveness report left from the previous run",
+  "pendingCrash.introPerformance": "The previous run recorded a responsiveness problem before it exited. Analyze it now instead of letting it ship silently.",
+  "pendingCrash.previewNotePerformance": "Event summary captured by the previous run (kept verbatim):",
   // Task 642: lab mock-crash drill — every surface repeats the test/mock marking
   // so a simulated report can never be read (or triaged) as a real failure.
   "crash.mockBadge": "MOCK",

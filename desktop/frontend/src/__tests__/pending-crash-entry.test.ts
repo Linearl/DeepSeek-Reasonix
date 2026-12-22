@@ -4,6 +4,9 @@
 // banner with the shared one-click analysis flow, instead of the old silent
 // ship-or-drop. Dismissal persists for the current run (sessionStorage).
 
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
@@ -66,6 +69,16 @@ const {
   pendingCrashDismissedThisRun,
   resetPendingCrashEntryForTest,
 } = await import("../lib/pendingCrashEntry");
+
+// tl2423: the three locale dictionaries are read directly so the new
+// performance-copy assertions stay in lockstep with the actual dictionary
+// values instead of restating them.
+const { en } = await import("../locales/en");
+const { zh } = await import("../locales/zh");
+const { zhTW } = await import("../locales/zh-TW");
+const { resetNotifyArchiveForTest, listNotifications } = await import("../lib/notifyArchive");
+
+const testDir = dirname(fileURLToPath(import.meta.url));
 
 let passed = 0;
 let failed = 0;
@@ -244,6 +257,202 @@ ok(
   "a missing binding surfaces the 'not available' copy instead of throwing",
 );
 ok(document.getElementById("pending-crash-entry") !== null, "a missing binding leaves the banner up");
+
+// ===== tl2423: the banner copy follows the report kind =====
+
+// 真实形态样本（20261222 本机遗留报告：window restore 12s 超时，无 panic）。
+const perfPayload = JSON.stringify({
+  schemaVersion: 2,
+  kind: "performance",
+  source: "native.window",
+  label: "windows.window_restore.timeout",
+  errorType: "DesktopWindowRestoreFailure",
+  errorMessage: "Desktop window restore timed out after 12s.",
+});
+
+// R5 同源锁定：横幅面的 kind 判定与 Go 侧会话标题映射 crashAnalysisTitleBase
+// （desktop/crash_analysis.go）必须同源——任一侧把 performance 判定改掉而
+// 另一侧未跟，此断言即红。
+const goAnalysisSource = readFileSync(resolve(testDir, "../../../crash_analysis.go"), "utf8");
+ok(
+  /func crashAnalysisTitleBase\([\s\S]{0,200}?"performance"[\s\S]{0,200}卡顿分析[\s\S]{0,200}崩溃分析/.test(goAnalysisSource),
+  "R5 lockstep: the Go session-title map still keys on kind==performance → 卡顿分析",
+);
+
+// A8/B6: 三语新键齐全且逐字非空（zh/zhTW 的键集由 Record<DictKey, string> 在
+// tsc 编译门锁定；这里再锁运行时值本身，删键/清值即红）。
+const dicts: Array<[string, Record<string, string>]> = [
+  ["en", en],
+  ["zh", zh],
+  ["zh-TW", zhTW],
+];
+for (const [name, dict] of dicts) {
+  ok(
+    (dict["pendingCrash.titlePerformance"] ?? "").length > 0 &&
+      (dict["pendingCrash.introPerformance"] ?? "").length > 0 &&
+      (dict["pendingCrash.previewNotePerformance"] ?? "").length > 0,
+    `A8: ${name} carries all three performance-copy keys`,
+  );
+}
+
+// A1/B1: 纯卡顿队列 → 卡顿话术（en 默认 locale 下先断言 en 文案）。
+installBindings();
+resetPendingCrashEntryForTest();
+resetNotifyArchiveForTest();
+snapshot = { count: 1, reports: [perfPayload] };
+startCalls = [];
+document.documentElement.lang = "";
+installPendingCrashAnalysisEntry();
+await tick();
+await tick();
+host = document.getElementById("pending-crash-entry");
+ok(host !== null, "A1: the all-performance queue paints the banner");
+ok(
+  host?.querySelector(".pending-crash__title")?.textContent === `${en["pendingCrash.titlePerformance"]}（1）`,
+  "A1: an all-performance queue titles as responsiveness, not crash (B1 reds if the crash copy is hardcoded)",
+);
+ok(
+  host?.querySelector(".pending-crash__intro")?.textContent === en["pendingCrash.introPerformance"],
+  "A1: the intro line switches to the performance copy",
+);
+ok(
+  (host?.querySelector(".pending-crash__body")?.previousElementSibling?.textContent ?? "") ===
+    en["pendingCrash.previewNotePerformance"],
+  "A1/R3: the preview caption follows the previewed payload's kind (event summary, not panic)",
+);
+ok(
+  host?.querySelector(".pending-crash__body")?.textContent?.includes("Desktop window restore timed out after 12s.") ===
+    true,
+  "A1: the preview body stays the payload's own verbatim line",
+);
+ok(
+  host?.dataset.level === "danger" && host?.dataset.kind === "diagnostic",
+  "A10: the banner keeps the danger level on the pending-crash-entry host",
+);
+const archived = listNotifications().find((e) => e.source === "rt-notice");
+ok(
+  archived !== undefined && archived.text === host?.querySelector(".pending-crash__title")?.textContent,
+  "A7/R6: the notification archive records the banner title verbatim",
+);
+ok(archived?.level === "error", "R6: the archive level stays error");
+
+// A5/N3: the analysis entry still starts with the crash kind and the raw payload.
+const perfAnalyze = host?.querySelector(".pending-crash__analyze") as HTMLButtonElement;
+perfAnalyze.click();
+await tick();
+await tick();
+await tick();
+await tick();
+ok(
+  startCalls.length === 1 && startCalls[0]?.[0] === "crash" && startCalls[0]?.[1] === perfPayload,
+  'A5: the analyze click still calls StartCrashAnalysis("crash", reports[0]) unchanged',
+);
+
+// R2 多份全卡顿队列同样走卡顿话术（every 语义，崩溃优先规则不误伤纯卡顿多份）。
+resetPendingCrashEntryForTest();
+snapshot = { count: 2, reports: [perfPayload, perfPayload] };
+installPendingCrashAnalysisEntry();
+await tick();
+await tick();
+host = document.getElementById("pending-crash-entry");
+ok(
+  host?.querySelector(".pending-crash__title")?.textContent === `${en["pendingCrash.titlePerformance"]}（2）`,
+  "R2: an all-performance multi-report queue keeps the performance wording",
+);
+// 不 dismiss：这条双卡顿横幅留在屏上，直接作为 A6 locale-flip 的重渲染载体。
+
+// A6/B5: 卡顿队列下的 locale flip——zh、zh-TW 逐跳重渲染，判定不随语言漂移。
+await preloadLocale("zh");
+document.documentElement.lang = "zh-CN";
+await tick();
+await tick();
+host = document.getElementById("pending-crash-entry");
+ok(
+  host?.querySelector(".pending-crash__title")?.textContent === `${zh["pendingCrash.titlePerformance"]}（2）`,
+  "A6: the zh flip re-renders the performance title (卡顿报告 wording)",
+);
+ok(
+  host?.querySelector(".pending-crash__intro")?.textContent === zh["pendingCrash.introPerformance"],
+  "A6/B5: the zh intro re-renders in the performance copy instead of freezing",
+);
+await preloadLocale("zh-TW");
+document.documentElement.lang = "zh-TW";
+await tick();
+await tick();
+host = document.getElementById("pending-crash-entry");
+ok(
+  host?.querySelector(".pending-crash__title")?.textContent === `${zhTW["pendingCrash.titlePerformance"]}（2）` &&
+    host?.querySelector(".pending-crash__intro")?.textContent === zhTW["pendingCrash.introPerformance"],
+  "A6: the zh-TW flip re-renders both lines in the performance copy",
+);
+(host?.querySelector(".pending-crash__dismiss") as HTMLButtonElement).click();
+
+// A3(a): 最新一份是崩溃、其余卡顿 → 崩溃优先：标题/说明句逐字崩溃文案，预览说明为 panic 版（zh 面）。
+installBindings();
+resetPendingCrashEntryForTest();
+snapshot = { count: 2, reports: [newestPayload, perfPayload] };
+document.documentElement.lang = "zh-CN";
+installPendingCrashAnalysisEntry();
+await tick();
+await tick();
+host = document.getElementById("pending-crash-entry");
+ok(
+  host?.querySelector(".pending-crash__title")?.textContent === `${zh["pendingCrash.title"]}（2）` &&
+    host?.querySelector(".pending-crash__intro")?.textContent === zh["pendingCrash.intro"],
+  "A3a/B2: a mixed queue with a newest crash keeps the crash title and intro verbatim",
+);
+ok(
+  (host?.querySelector(".pending-crash__body")?.previousElementSibling?.textContent ?? "") === zh["pendingCrash.previewNote"],
+  "A3a: the preview caption stays the panic wording when the previewed payload is a crash",
+);
+(host?.querySelector(".pending-crash__dismiss") as HTMLButtonElement).click();
+
+// A3(b)/B3: 最新一份是卡顿、其余含崩溃 → 标题仍为崩溃文案，预览说明跟随最新一份（事件摘要版）。
+resetPendingCrashEntryForTest();
+snapshot = { count: 2, reports: [perfPayload, newestPayload] };
+installPendingCrashAnalysisEntry();
+await tick();
+await tick();
+host = document.getElementById("pending-crash-entry");
+ok(
+  host?.querySelector(".pending-crash__title")?.textContent === `${zh["pendingCrash.title"]}（2）` &&
+    host?.querySelector(".pending-crash__intro")?.textContent === zh["pendingCrash.intro"],
+  "A3b/B3: a mixed queue with a newest performance report still titles as crash (crash-first rule)",
+);
+ok(
+  (host?.querySelector(".pending-crash__body")?.previousElementSibling?.textContent ?? "") ===
+    zh["pendingCrash.previewNotePerformance"],
+  "A3b: the preview caption follows the newest (performance) payload — event summary wording",
+);
+(host?.querySelector(".pending-crash__dismiss") as HTMLButtonElement).click();
+
+// A4(a): reports[0] 非法 JSON → 崩溃文案，不抛异常，横幅照常渲染。
+resetPendingCrashEntryForTest();
+snapshot = { count: 1, reports: ["{broken json"] };
+installPendingCrashAnalysisEntry();
+await tick();
+await tick();
+host = document.getElementById("pending-crash-entry");
+ok(
+  host !== null &&
+    host?.querySelector(".pending-crash__title")?.textContent === `${zh["pendingCrash.title"]}（1）` &&
+    host?.querySelector(".pending-crash__intro")?.textContent === zh["pendingCrash.intro"],
+  "A4/B4: an unparseable newest payload falls back to the crash copy without throwing",
+);
+(host?.querySelector(".pending-crash__dismiss") as HTMLButtonElement).click();
+
+// A4(b): reports 缺失（count>0）→ 崩溃文案（R2 保守取向：宁可叫崩溃，不淡化）。
+resetPendingCrashEntryForTest();
+snapshot = { count: 1 };
+installPendingCrashAnalysisEntry();
+await tick();
+await tick();
+host = document.getElementById("pending-crash-entry");
+ok(
+  host !== null && host?.querySelector(".pending-crash__title")?.textContent === `${zh["pendingCrash.title"]}（1）`,
+  "A4: a snapshot without reports keeps the crash title (conservative, never soften to 卡顿)",
+);
+(host?.querySelector(".pending-crash__dismiss") as HTMLButtonElement).click();
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
 if (failed > 0) process.exit(1);
