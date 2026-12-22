@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -205,6 +207,50 @@ func TestDesktopLifecycleLiveRecordIsPreserved(t *testing.T) {
 	}
 	if _, err := os.Stat(live.path); err != nil {
 		t.Fatalf("live record was removed: %v", err)
+	}
+}
+
+// tl2416: when the alive gate says the residue's PID is alive, the record is
+// skipped (and later silently retired by the stale-consume gate). Windows PID
+// reuse can make that verdict a false "owner alive", so the skip must leave a
+// named Warn log — pid, record name, timestamps, and the reuse hint — or the
+// swallow is unobservable. Behavior itself must stay "preserve, don't
+// consume".
+func TestDesktopLifecycleAliveGateSkipLogsPIDReuseWarning(t *testing.T) {
+	root := t.TempDir()
+	residue := lifecycleTrackerForTest(t, root, 4242, "pid-reuse")
+	if err := residue.start(); err != nil {
+		t.Fatal(err)
+	}
+	residue.mark("healthy")
+	residue.stopWriter()
+
+	// PID-reuse fixture: the residue owner (4242) is gone, but a NEW process
+	// now sits behind the same PID, so processAlive reports it alive.
+	reader := lifecycleTrackerForTest(t, root, os.Getpid(), "reader")
+	reader.processAlive = func(pid int) bool { return pid == 4242 }
+
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	if got := reader.consumePrevious(true); len(got) != 0 {
+		t.Fatalf("alive record must stay unconsumed: %+v", got)
+	}
+	out := buf.String()
+	for _, want := range []string{
+		"PID may have been reused",
+		"pid=4242",
+		"alivePID=4242",
+		"record=pid-reuse.json",
+		"runId=pid-reuse",
+		"startedAt=",
+		"updatedAt=",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("alive-gate skip log missing %q; got: %s", want, out)
+		}
 	}
 }
 
