@@ -42,7 +42,7 @@ func (c *mutationBarrierCause) message() string {
 	// only by trial and error. Spell the 1-2-3 out alongside the rule.
 	steps := "\n" + tool.StepRecovery(
 		"find the earlier call in this batch that failed or was blocked — its own result names the cause",
-		"in your next tool batch, re-run only that failed change after fixing the cause — for a stale edit, read_file the file first and rebuild the edit from what the read returned",
+		"in your next tool batch, re-run only that failed change after fixing the cause — for a stale edit, read_file the file first and rebuild the edit from what the read returned; if the write spans ranges one read did not cover, omit source_token and let the host check every window you read this turn",
 		"after that change succeeds, resend the calls that were skipped here",
 	)
 	if c == nil {
