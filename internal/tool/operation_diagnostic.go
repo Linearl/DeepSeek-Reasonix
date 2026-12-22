@@ -53,10 +53,15 @@ const (
 // model selects rather than composes.
 const (
 	RecoveryRereadTarget = "reread_target"
-	RecoveryRunVerifier  = "run_verifier"
-	RecoveryMarkManual   = "mark_manual"
-	RecoveryAbandonEdit  = "abandon_edit"
-	RecoveryUseReceipt   = "use_receipt:"
+	// RecoveryOmitSourceToken (tl2418 R3): resend the same write without the
+	// cited source_token; the host then checks it against every window read
+	// this turn. Only meaningful when the cited token was valid but covered
+	// only part of the write (WRITE_EVIDENCE_STALE).
+	RecoveryOmitSourceToken = "omit_source_token"
+	RecoveryRunVerifier     = "run_verifier"
+	RecoveryMarkManual      = "mark_manual"
+	RecoveryAbandonEdit     = "abandon_edit"
+	RecoveryUseReceipt      = "use_receipt:"
 )
 
 // ModelFacing renders the closed set of recovery choices as compact JSON. The

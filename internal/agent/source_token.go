@@ -67,6 +67,11 @@ func (a *Agent) checkCitedSourceToken(call provider.ToolCall, check evidenceChec
 		check.Missing = missing
 	}
 	check.Reason = "stale_or_partial_evidence"
-	check.Recovery = fmt.Sprintf("source_token %q covers only part of what this write replaces; re-read the missing lines of %s and cite the new source_token", token, info.Path)
+	// tl2418 R2: a multi-range write (multi_edit) is one evidence target with a
+	// single token slot, so "re-read and cite" alone can only recover one range
+	// per retry. Name the second exit — omit the token and the generic path
+	// checks the write against every window read this turn (operation_evidence
+	// eligibleObservations), which needs no extra round.
+	check.Recovery = fmt.Sprintf("source_token %q covers only part of what this write replaces; re-read the missing lines of %s and cite the new source_token, or omit source_token to have this write checked against everything you have read this turn", token, info.Path)
 	return check
 }
