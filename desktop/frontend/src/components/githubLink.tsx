@@ -6,7 +6,7 @@ import { writeClipboardText } from "../lib/clipboard";
 import { t } from "../lib/i18n";
 import { localPathFromHref } from "../lib/localFileUrl";
 import { localPathHref, relativePathFromHref } from "../lib/localPathLinks";
-import type { ExternalOpenerView, ExternalOpenersView } from "../lib/types";
+import type { ExternalOpenerView } from "../lib/types";
 import { useToast } from "../lib/toast";
 import { MarkdownImageTabContext } from "./MarkdownImageContext";
 import { ContextMenu, contextMenuPointFromEvent, type ContextMenuItem, type ContextMenuPoint } from "./ContextMenu";
@@ -184,6 +184,64 @@ function richLinkMenuItems(
   ];
 }
 
+// tl2407: opener discovery used to splice "separator + N items" into the
+// MIDDLE of the level-1 chip menu once it resolved, so "Reveal in file
+// manager" jumped from row 2 to row 6 while the pointer was travelling toward
+// it. The fix decouples the level-1 menu from the discovery result entirely:
+// the openers live in a "Open with ▸" submenu (ContextMenu type:"submenu")
+// and the level-1 menu is a fixed 6 rows regardless of discovery timing.
+//
+// Discovery results are shared at module level: every chip in the session
+// reads the same snapshot, so sibling chips do not each re-fire the IPC after
+// their first right-click. The TTL mirrors the backend catalog cache
+// (desktop/internal/desktop/open/opener_core.go ExternalOpenerCatalogTTL =
+// 15s). In-flight requests are deliberately NOT deduplicated: a fresh
+// right-click always re-asks (cheap for the backend thanks to its own cache),
+// which keeps the latest-response race semantics of the pre-tl2407 menu.
+type OpenersSnapshot = {
+  status: "ready" | "failed";
+  openers: ExternalOpenerView[];
+  preferred: string;
+};
+const OPENERS_CACHE_TTL_MS = 15_000;
+let openersCache: OpenersSnapshot | null = null;
+let openersCacheAt = 0;
+
+async function fetchExternalOpeners(): Promise<OpenersSnapshot> {
+  try {
+    const next = await app.ExternalOpeners();
+    const snap: OpenersSnapshot = {
+      status: "ready",
+      openers: Array.isArray(next.openers) ? next.openers : [],
+      preferred: next.preferred ?? "",
+    };
+    openersCache = snap;
+    openersCacheAt = Date.now();
+    return snap;
+  } catch {
+    // tl2407: a failed discovery degrades to the "none found" placeholder —
+    // it must never surface as an unhandled rejection nor collapse the level-1
+    // menu. The failure is cached under the same TTL so sibling chips do not
+    // re-fail within the window.
+    const snap: OpenersSnapshot = { status: "failed", openers: [], preferred: "" };
+    openersCache = snap;
+    openersCacheAt = Date.now();
+    return snap;
+  }
+}
+
+function cachedOpeners(): OpenersSnapshot | null {
+  return openersCache !== null && Date.now() - openersCacheAt < OPENERS_CACHE_TTL_MS
+    ? openersCache
+    : null;
+}
+
+type OpenersView =
+  | { status: "pending"; openers: []; preferred: "" }
+  | OpenersSnapshot;
+
+const PENDING_OPENERS: OpenersView = { status: "pending", openers: [], preferred: "" };
+
 function LocalPathMarkdownLink({
   href,
   path,
@@ -195,20 +253,23 @@ function LocalPathMarkdownLink({
 }) {
   const { showToast } = useToast();
   const [menuPoint, setMenuPoint] = useState<ContextMenuPoint | null>(null);
-  const [openers, setOpeners] = useState<ExternalOpenersView>({ openers: [], preferred: "" });
+  const [openers, setOpeners] = useState<OpenersView>(PENDING_OPENERS);
 
   const closeMenu = useCallback(() => setMenuPoint(null), []);
   const openerRequestRef = useRef(0);
   const mountedRef = useRef(true);
   const refreshOpeners = useCallback(() => {
+    const cached = cachedOpeners();
+    if (cached) {
+      setOpeners(cached);
+      return;
+    }
+    setOpeners(PENDING_OPENERS);
     const request = ++openerRequestRef.current;
-    void app.ExternalOpeners().then((next) => {
+    void fetchExternalOpeners().then((snap) => {
       if (!mountedRef.current || request !== openerRequestRef.current) return;
-      setOpeners({
-        openers: Array.isArray(next.openers) ? next.openers : [],
-        preferred: next.preferred ?? "",
-      });
-    }).catch(() => {});
+      setOpeners(snap);
+    });
   }, []);
 
   useEffect(() => {
@@ -229,11 +290,22 @@ function LocalPathMarkdownLink({
   }, [closeMenu, path, showToast]);
 
   const menuItems = useMemo<ContextMenuItem[]>(() => {
-    const openerItems = openers.openers.filter((opener) => opener.kind !== "file-manager").map((opener) => ({
-      key: `open-with-${opener.id}`,
-      label: t("externalOpener.openIn", { name: opener.name }),
-      onSelect: () => openWith(opener),
-    }));
+    // The submenu body's three states keep the LEVEL-1 row set constant:
+    // pending → searching placeholder; failed or empty → none-found
+    // placeholder; ready → the non-file-manager openers (backend order).
+    // The placeholder rows are disabled leaves, not an empty array — an empty
+    // items array would disable the whole submenu row (ContextMenu contract).
+    const available = openers.openers.filter((opener) => opener.kind !== "file-manager");
+    const openWithItems: ContextMenuItem[] =
+      openers.status === "pending"
+        ? [{ key: "open-with-searching", label: t("externalOpener.searching"), disabled: true, onSelect: () => {} }]
+        : openers.status === "failed" || available.length === 0
+          ? [{ key: "open-with-none", label: t("externalOpener.noneFound"), disabled: true, onSelect: () => {} }]
+          : available.map((opener) => ({
+              key: `open-with-${opener.id}`,
+              label: t("externalOpener.openIn", { name: opener.name }),
+              onSelect: () => openWith(opener),
+            }));
     return [
       {
         key: "open-default",
@@ -244,10 +316,6 @@ function LocalPathMarkdownLink({
           openLink(href, showToast);
         },
       },
-      ...(openerItems.length > 0
-        ? [{ type: "separator" as const, key: "open-with-separator" }, ...openerItems]
-        : []),
-      { type: "separator" as const, key: "path-separator" },
       {
         key: "reveal",
         icon: <FolderOpen size={13} />,
@@ -259,6 +327,13 @@ function LocalPathMarkdownLink({
           });
         },
       },
+      {
+        type: "submenu",
+        key: "open-with",
+        label: t("externalOpener.openWith"),
+        items: openWithItems,
+      },
+      { type: "separator" as const, key: "path-separator" },
       {
         key: "copy-path",
         icon: <Copy size={13} />,
@@ -284,7 +359,7 @@ function LocalPathMarkdownLink({
         },
       },
     ];
-  }, [closeMenu, href, openWith, openers.openers, path, showToast]);
+  }, [closeMenu, href, openWith, openers, path, showToast]);
 
   // Task 1138: the chip carries a file-type hint — a trailing separator marks
   // a directory ("templates/", "D:\docs\"), anything else renders as a file.

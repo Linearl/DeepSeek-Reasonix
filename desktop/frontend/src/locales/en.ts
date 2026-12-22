@@ -495,6 +495,10 @@ export const en = {
   "topicBar.sessionView": "Session view",
   "localPath.openFailed": "Could not open {path}: {error}",
   "localPath.notFound": "target does not exist or cannot be opened",
+  "externalOpener.openWith": "Open with",
+  // tl2407: submenu placeholder rows while discovery is in flight / after it fails.
+  "externalOpener.searching": "Searching for available apps…",
+  "externalOpener.noneFound": "No other applications found",
   "externalOpener.openIn": "Open in {name}",
   "externalOpener.openDefault": "Open with default application",
   "externalOpener.reveal": "Reveal in file manager",

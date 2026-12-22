@@ -485,6 +485,10 @@ export const zh: Record<DictKey, string> = {
   "topicBar.sessionView": "会话视图",
   "localPath.openFailed": "无法打开 {path}：{error}",
   "localPath.notFound": "目标不存在或不可打开",
+  "externalOpener.openWith": "打开方式",
+  // tl2407：二级子菜单占位项——发现中 / 失败或为空。
+  "externalOpener.searching": "正在查找可用的应用…",
+  "externalOpener.noneFound": "未找到其他可用的应用",
   "externalOpener.openIn": "使用 {name} 打开",
   "externalOpener.openDefault": "使用默认应用打开",
   "externalOpener.reveal": "在文件管理器中显示",

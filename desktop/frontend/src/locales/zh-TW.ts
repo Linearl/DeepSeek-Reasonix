@@ -4950,6 +4950,10 @@ export const zhTW: Record<DictKey, string> = {
   "topicBar.sessionView": "會話檢視",
   "localPath.openFailed": "無法開啟 {path}：{error}",
   "localPath.notFound": "目標不存在或無法開啟",
+  "externalOpener.openWith": "開啟方式",
+  // tl2407：二級子選單佔位項——尋找中 / 失敗或為空。
+  "externalOpener.searching": "正在尋找可用的應用程式…",
+  "externalOpener.noneFound": "未找到其他可用的應用程式",
   "externalOpener.openIn": "使用 {name} 開啟",
   "externalOpener.openDefault": "使用預設應用程式開啟",
   "externalOpener.reveal": "在檔案管理器中顯示",
