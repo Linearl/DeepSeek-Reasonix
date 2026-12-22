@@ -326,10 +326,14 @@ func (a *App) SetCollaborationModeForTab(tabID, mode string) {
 	}
 	// Task 465 two-axis matrix: plan/goal/normal are the SECOND axis and no
 	// longer touch the first (approval posture + autopilot flag): a dim-2
-	// switch seeds autopilot fields from the tab's current values.
+	// switch seeds autopilot fields from the tab's current values. The
+	// task-544 ask auto-continue switch rides along (tl2362): seeding it from
+	// the tab keeps the dim-2 branches from writing a stale false back over a
+	// live setting; the autopilot tier branch re-judges it via
+	// gateRestoredAutopilotDefaults like the five fields before it.
 	autopilotOn, autopilotRuntime, autopilotGrace := tab.Autopilot, tab.AutopilotMaxRuntime, tab.AutopilotApprovalGrace
 	autopilotAskEnabled, autopilotAskWait := tab.AutopilotAskTimeoutEnabled, tab.AutopilotAskWait
-	var autopilotAskAutoContinue bool
+	autopilotAskAutoContinue := tab.AutopilotAskAutoContinue
 	// Remember whether autopilot was on before this switch so the [tab-mode]
 	// switch log carries the before/after edge (task 806).
 	wasAutopilot := tab.Autopilot
