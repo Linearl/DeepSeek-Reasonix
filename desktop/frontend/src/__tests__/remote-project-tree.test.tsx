@@ -40,8 +40,11 @@ const contentMenuSource = readFileSync(resolve(here, "../components/ComposerCont
 const remoteIntegrationSource = readFileSync(resolve(here, "../lib/useRemoteComposerIntegration.ts"), "utf8");
 const topicbarMenuSource = readFileSync(resolve(here, "../components/TopicbarMoreMenuContent.tsx"), "utf8");
 const bridgeSource = readFileSync(resolve(here, "../lib/remoteProjectBridge.ts"), "utf8");
-const remoteOpenSource = readFileSync(resolve(here, "../../../remote_projects.go"), "utf8");
-const remotePendingSelectionSource = readFileSync(resolve(here, "../../../remote_tab_pending_selection.go"), "utf8");
+// tl2361 D0 随迁：tl2070 波1 把开 tab 选区状态机从 desktop 根（remote_tab_pending_selection.go）
+// 迁入 internal/desktop/remote 包（registry_tab.go 代次自增 / selection_resume.go 异步恢复+代次栅栏），
+// remote_projects.go 内旧符号已清空，两条读取路径与断言随之指向新落点。
+const registryTabSource = readFileSync(resolve(here, "../../../internal/desktop/remote/registry_tab.go"), "utf8");
+const selectionResumeSource = readFileSync(resolve(here, "../../../internal/desktop/remote/selection_resume.go"), "utf8");
 // 件5d 随迁：27fa47f76/a141c4aa1 分层重构后的新落点（App.tsx 单体 → 投影/owner 层）。
 const remoteComposerOwnerSource = readFileSync(resolve(here, "../app-runtime/remoteComposerOwner.ts"), "utf8");
 const composerModeOwnerSource = readFileSync(resolve(here, "../app-runtime/composerModeOwner.ts"), "utf8");
@@ -228,8 +231,9 @@ ok(
   "remote groups render retryable connect/error rows instead of going silent",
 );
 ok(
-  /existing\.selectionRevision\+\+/.test(remoteOpenSource) &&
-    /a\.goRemoteTabSafe\("remoteTabResume"[\s\S]*?resumeRemoteTabSessionPathForOpenSelection/.test(remotePendingSelectionSource),
+  /existing\.SelectionRevision\+\+/.test(registryTabSource) &&
+    /GoRemoteTabSafe\(&r\.Tasks, "remoteTabResume"[\s\S]*?ResumeTabSessionPathForOpenSelection/.test(selectionResumeSource) &&
+    /tab\.SelectionRevision != selectionRevision/.test(selectionResumeSource),
   "session switches resume in the background behind a generation guard",
 );
 ok(
