@@ -6,8 +6,10 @@
 - commit：
   - **9b92fd74d3** 段2 Go 读写通道：读侧 TasklistTaskRow.TargetPack/QueryFilters.TargetPack/ListTasklistVersions（旧库无列探测降级读不崩）、写侧 SaveRequest.TargetPack→tl.py set --target（released 拒改 tl.py 权威兜底+Go 形态白名单先拒）、hash 纳入 targetPack（护栏2 覆盖排期）；破坏即红测试 6 项；repolint -update 同笔登记；bridge-signatures main 253→255 同笔（TasklistVersion/VersionsResult）
   - **61369b4c66** 段3 前端：目标版本列/行内下拉/筛选/详情弹窗全链（bridge 四接口可选+TasklistVersion(s)+AppBindings.ListTasklistVersions；Panel colSpan 8→9+cellMenu target 分支 released 置灰+versions 降级；Modal 六字段+快捷态迁保排期；filterMemory 增 number 字段通道=7 字段口径；export 8→9 列；三语 9 键）；tl2420 前端测试 13 断言；11 处 harness 注入+tl1746 双桩；bundle 棘轮同笔自抬 ×2（deferred 935.3→936.7 / zh locale 146.8→147.8，兑现包167 预抬嘱托）
+  - **02c2b0e34b** 本回执
+  - **fec386457f** bundle 棘轮自抬脚本本体（补笔：抬线数值落 check-bundle-budget.mjs，注释含实测值与依据）
 
-段1（tl.py 技能）在 `%APPDATA%\reasonix\skills\ll-tasklist-management\tl.py`（技能目录，不进 wt）；迁移测试 `docs/reasonix/tasklist/scripts/test_tl2420_target_pack.py`（workspace 仓，未 commit，留主会话处置）。分支共 3 笔（含本回执），工作树干净。
+段1（tl.py 技能）在 `%APPDATA%\reasonix\skills\ll-tasklist-management\tl.py`（技能目录，不进 wt）；迁移测试 `docs/reasonix/tasklist/scripts/test_tl2420_target_pack.py`（workspace 仓，未 commit，留主会话处置）。分支共 5 笔（含本回执与补笔），工作树干净。
 
 ## 一、四段完成度
 
