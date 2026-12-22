@@ -14,7 +14,9 @@ import type { TasklistTaskRow } from "./bridge";
 
 export type TasklistExportFormat = "csv" | "md";
 
-const EXPORT_HEADERS = ["num", "status", "priority", "domain", "title", "created", "done", "note"];
+// tl2420：8→9 列——追加 targetPack（目标版本；0 显示空串=未排期，机器可读口径
+// 与 tl.py `tl list` 的数字/空一致）。
+const EXPORT_HEADERS = ["num", "status", "priority", "domain", "title", "created", "done", "note", "targetPack"];
 
 function rowCells(row: TasklistTaskRow, statusLabel: (row: TasklistTaskRow) => string): string[] {
   return [
@@ -26,6 +28,7 @@ function rowCells(row: TasklistTaskRow, statusLabel: (row: TasklistTaskRow) => s
     row.createdAt || "",
     row.doneAt || "",
     row.note || "",
+    row.targetPack ? String(row.targetPack) : "", // tl2420：可选缺省=未排期空串
   ];
 }
 

@@ -195,6 +195,7 @@ function fixtureBindings(overview: TasklistOverview = FIX_OVERVIEW): TasklistPan
     saveTask: () => Promise.reject(new Error("not used in tl2281")),
     addTask: () => Promise.reject(new Error("not used in tl2281")),
     probeWrite: () => Promise.resolve({ available: true, reason: "", python: "python", scriptPath: "C:/tl.py" }),
+    listVersions: () => Promise.resolve({ path: "", hasTable: false, versions: [] }), // tl2420：旧库形态降级
   };
 }
 

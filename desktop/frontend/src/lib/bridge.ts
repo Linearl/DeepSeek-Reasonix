@@ -1462,9 +1462,12 @@ export interface TasklistTaskRow {
   /** tl2160 第12项：commit_ref 备注列（watching 行观察期解析源——
    *  「观察期 20261216→20261230」现行格式；其余行为普通备注前端零消费）。 */
   note: string;
+  /** tl2420：排期目标包号。0 = 未排期（旧库无列恒 0，读侧 Go 降级）。 */
+  targetPack?: number;
 }
 
-/** 任务列表 tab 筛选（全部可省略 = 不过滤）。offset：tl2159 懒加载续载分页。 */
+/** 任务列表 tab 筛选（全部可省略 = 不过滤）。offset：tl2159 懒加载续载分页。
+ *  targetPack（tl2420）：0=不过滤；-1=仅未排期；>0=精确包号。 */
 export interface TasklistQueryFilters {
   status?: string;
   priority?: string;
@@ -1474,6 +1477,7 @@ export interface TasklistQueryFilters {
   createdTo?: string;
   limit?: number;
   offset?: number;
+  targetPack?: number;
 }
 
 /** 任务列表 tab 结果（rows 已在 Go 侧保证非 null 空数组）。limited（tl2159
@@ -1508,12 +1512,33 @@ export interface TasklistTaskDetail {
   commitRef: string;
   body: string;
   groupTag: string;
+  /** tl2420：排期目标包号；0 = 未排期（旧库无列恒 0）。 */
+  targetPack?: number;
   hash: string;
   timeline: TasklistTimelineEntry[];
 }
 
-/** tl2159 编辑保存请求（五字段送编辑器全量态；Go diff 后只传变化字段给
- * tl.py——零变化不 spawn）。 */
+/** tl2420：versions 表一行（包级元数据）。status=released → target 锁定
+ * （tl.py set --target 拒改），前端下拉据此置灰。 */
+export interface TasklistVersion {
+  pack: number;
+  version: string;
+  releaseDate: string;
+  status: string;
+  note: string;
+}
+
+/** tl2420：ListTasklistVersions payload。旧库无 versions 表 → hasTable=false
+ * + 空数组（前端下拉退化为「未排期」单项，不报错）。 */
+export interface TasklistVersionsResult {
+  path: string;
+  hasTable: boolean;
+  versions: TasklistVersion[];
+}
+
+/** tl2159 编辑保存请求（六字段送编辑器全量态；Go diff 后只传变化字段给
+ * tl.py——零变化不 spawn）。targetPack（tl2420）：0=未排期；变化走
+ * tl.py set --target（released 拒改在 tl.py 兜底）。 */
 export interface TasklistTaskSaveRequest {
   path: string;
   num: number;
@@ -1523,6 +1548,7 @@ export interface TasklistTaskSaveRequest {
   status: string;
   priority: string;
   domain: string;
+  targetPack?: number;
 }
 
 /** tl2159 保存结果：conflict=true（护栏2）时前端保持编辑器并提示外部修改；
@@ -2490,6 +2516,8 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   /** tl2160 第10项：面板内新建（tl.py add 通道；编号自增语义单点在 tl.py）。 */
   AddTasklistTask(req: TasklistTaskAddRequest): Promise<TasklistTaskAddResult>;
   ProbeTasklistWrite(): Promise<TasklistWriteProbe>;
+  /** tl2420：versions 表全量（pack 倒序）——目标版本列/筛选下拉数据源。 */
+  ListTasklistVersions(path: string): Promise<TasklistVersionsResult>;
   // tl1796 r2：SetExperimentalAutopilotComposer 随撤开关退役（autopilot 档
   // 恒显）——生成面与手写契约同步收口，_CheckGenToApp 防漂移面两侧一致。
   // Task 173: the collaboration panel gates (settings → 实验特性 → 跨会话通信).

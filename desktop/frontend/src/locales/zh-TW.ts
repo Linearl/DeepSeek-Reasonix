@@ -2414,6 +2414,9 @@ export const zhTW: Record<DictKey, string> = {
   "tasklist.list.allStatuses": "全部狀態",
   "tasklist.list.allPriorities": "全部優先級",
   "tasklist.list.allDomains": "全部領域",
+  "tasklist.list.col.target": "目標版本",
+  "tasklist.list.allTargets": "全部目標版本",
+  "tasklist.list.targetNone": "未排程",
   "tasklist.list.dateFrom": "建立日期起",
   "tasklist.list.dateTo": "建立日期止",
   "tasklist.list.resetFilters": "重設篩選",
@@ -7405,6 +7408,12 @@ export const zhTW: Record<DictKey, string> = {
   // 第14項 狀態/優先級下拉內聯編輯
   "tasklist.cell.editHint": "點擊選擇（Excel 式內聯編輯）",
   "tasklist.cell.clearPrio": "清除優先級",
+  "tasklist.cell.targetNone": "未排程",
+  "tasklist.cell.targetPack": "包{pack}",
+  "tasklist.cell.planned": "開發中",
+  "tasklist.cell.released": "已出包",
+  "tasklist.cell.releasedLocked": "已出包鎖定，不可改排（勘誤先 tl version set 解鎖）",
+  "tasklist.cell.versionPending": "版本待定",
   // 第8項 body 目錄導航
   "tasklist.detail.toc": "正文目錄",
   // 第9項 態遷快捷按鈕確認框

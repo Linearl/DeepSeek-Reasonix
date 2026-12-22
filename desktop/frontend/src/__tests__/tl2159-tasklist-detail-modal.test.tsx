@@ -356,6 +356,7 @@ async function renderModal(root: ReturnType<typeof createRoot>, bindings: Taskli
     saveTask: () => Promise.resolve({ ok: true, conflict: false, error: "", output: "", num: 0 }),
     addTask: () => Promise.resolve({ ok: true, error: "", output: "", num: 0 }),
     probeWrite: () => Promise.resolve(fixtureProbe()),
+    listVersions: () => Promise.resolve({ path: "", hasTable: false, versions: [] }), // tl2420：旧库形态降级
   };
   await act(async () => {
     root.render(

@@ -322,6 +322,7 @@ function fixtureProbe(available = true): TasklistWriteProbe {
       return Promise.resolve({ ok: true, error: "", output: "created: 任务 2161", num: 2161 });
     },
     probeWrite: () => Promise.resolve(fixtureProbe()),
+    listVersions: () => Promise.resolve({ path: "", hasTable: false, versions: [] }), // tl2420：旧库形态降级
   };
   await act(async () => {
     root.render(
@@ -522,6 +523,7 @@ function fixtureProbe(available = true): TasklistWriteProbe {
     saveTask: () => Promise.resolve({ ok: true, conflict: false, error: "", output: "", num: 500 }),
     addTask: () => Promise.resolve({ ok: true, error: "", output: "", num: 501 }),
     probeWrite: () => Promise.resolve(fixtureProbe(false)),
+    listVersions: () => Promise.resolve({ path: "", hasTable: false, versions: [] }), // tl2420：旧库形态降级
   };
   await act(async () => {
     root.render(

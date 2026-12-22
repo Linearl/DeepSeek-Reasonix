@@ -3166,6 +3166,9 @@ export const en = {
   "tasklist.list.allStatuses": "All statuses",
   "tasklist.list.allPriorities": "All priorities",
   "tasklist.list.allDomains": "All domains",
+  "tasklist.list.col.target": "Target version",
+  "tasklist.list.allTargets": "All target versions",
+  "tasklist.list.targetNone": "Unscheduled",
   "tasklist.list.dateFrom": "Created from",
   "tasklist.list.dateTo": "Created to",
   "tasklist.list.resetFilters": "Reset filters",
@@ -7506,6 +7509,12 @@ export const en = {
   // Item 14 status/priority inline dropdown edit
   "tasklist.cell.editHint": "Click to pick (Excel-style inline edit)",
   "tasklist.cell.clearPrio": "Clear priority",
+  "tasklist.cell.targetNone": "Unscheduled",
+  "tasklist.cell.targetPack": "Pack {pack}",
+  "tasklist.cell.planned": "In development",
+  "tasklist.cell.released": "Released",
+  "tasklist.cell.releasedLocked": "Released and locked; rescheduling denied (unlock via tl version set first)",
+  "tasklist.cell.versionPending": "Version pending",
   // Item 8 body outline navigation
   "tasklist.detail.toc": "Outline",
   // Item 9 quick status transition confirm dialog

@@ -31,14 +31,16 @@ import { Check, Copy, Pencil, Save, X } from "lucide-react";
 import { writeClipboardText } from "./CopyButton";
 import { useConfirmDialog } from "./ConfirmDialog";
 import { parseTasklistOutline } from "../lib/tasklistOutline";
-import type { TasklistTaskDetail, TasklistTaskSaveRequest, TasklistTaskSaveResult, TasklistWriteProbe } from "../lib/bridge";
+import type { TasklistTaskDetail, TasklistTaskSaveRequest, TasklistTaskSaveResult, TasklistVersion, TasklistWriteProbe } from "../lib/bridge";
 import { useT } from "../lib/i18n";
 import { TASKLIST_STATUS_DICT, TASKLIST_STATUS_KEYS, tasklistStatusLabel } from "../lib/tasklistStatus";
 
-/** 数据通道注入缝：面板透传，harness 传 fixture。 */
+/** 数据通道注入缝：面板透传，harness 传 fixture。listVersions（tl2420）可选
+ * ——harness fixture 未提供时目标版本下拉退化为「保留原值/未排期」两态。 */
 export interface TasklistModalBindings {
   getTaskDetail(path: string, num: number): Promise<TasklistTaskDetail>;
   saveTask(req: TasklistTaskSaveRequest): Promise<TasklistTaskSaveResult>;
+  listVersions?(path: string): Promise<{ path: string; hasTable: boolean; versions: TasklistVersion[] }>;
 }
 
 const MODAL_STATUSES = TASKLIST_STATUS_KEYS;
@@ -60,14 +62,16 @@ interface TasklistTaskModalProps {
   onSaved: () => void;
 }
 
-/** 编辑器表单态（五字段全量；保存请求整体送 Go，Go diff 决定传给 tl.py 的
- * 字段——前端不做白名单裁剪，非法值由 Go 侧拒绝并回显）。 */
+/** 编辑器表单态（六字段全量；保存请求整体送 Go，Go diff 决定传给 tl.py 的
+ * 字段——前端不做白名单裁剪，非法值由 Go 侧拒绝并回显。tl2420：targetPack
+ * 排期目标包号，0=未排期；released 拒改由 tl.py stderr 透传错误条）。 */
 interface EditorForm {
   title: string;
   body: string;
   status: string;
   priority: string;
   domain: string;
+  targetPack: number;
 }
 
 export function TasklistTaskModal({ num, path, bindings, probe, onClose, onSaved }: TasklistTaskModalProps) {
@@ -75,7 +79,9 @@ export function TasklistTaskModal({ num, path, bindings, probe, onClose, onSaved
   const [detail, setDetail] = useState<TasklistTaskDetail | null>(null);
   const [loadError, setLoadError] = useState("");
   const [mode, setMode] = useState<"view" | "edit">("view");
-  const [form, setForm] = useState<EditorForm>({ title: "", body: "", status: "", priority: "", domain: "" });
+  const [form, setForm] = useState<EditorForm>({ title: "", body: "", status: "", priority: "", domain: "", targetPack: 0 });
+  // tl2420：目标版本下拉数据源（加载失败/未注入 → 空数组，下拉退化为当前值+未排期）。
+  const [versions, setVersions] = useState<TasklistVersion[]>([]);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [conflict, setConflict] = useState(false);
@@ -101,9 +107,18 @@ export function TasklistTaskModal({ num, path, bindings, probe, onClose, onSaved
       const d = await bindings.getTaskDetail(path, num);
       setDetail(d);
       setLoadError("");
-      setForm({ title: d.title, body: d.body, status: d.status, priority: d.priority, domain: d.domain });
+      setForm({ title: d.title, body: d.body, status: d.status, priority: d.priority, domain: d.domain, targetPack: d.targetPack ?? 0 });
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : String(err));
+    }
+    // tl2420：versions 全量顺带加载（失败静默降级——下拉保留当前值+未排期）。
+    if (bindings.listVersions) {
+      try {
+        const r = await bindings.listVersions(path);
+        setVersions(r.versions);
+      } catch {
+        setVersions([]);
+      }
     }
   }, [bindings, path, num]);
 
@@ -140,7 +155,7 @@ export function TasklistTaskModal({ num, path, bindings, probe, onClose, onSaved
 
   const startEdit = useCallback(() => {
     if (!detail) return;
-    setForm({ title: detail.title, body: detail.body, status: detail.status, priority: detail.priority, domain: detail.domain });
+    setForm({ title: detail.title, body: detail.body, status: detail.status, priority: detail.priority, domain: detail.domain, targetPack: detail.targetPack ?? 0 });
     setSaveError("");
     setConflict(false);
     setMode("edit");
@@ -167,6 +182,7 @@ export function TasklistTaskModal({ num, path, bindings, probe, onClose, onSaved
         status: form.status,
         priority: form.priority,
         domain: form.domain,
+        targetPack: form.targetPack, // tl2420：排期变化走 Go diff → tl.py set --target
       });
       if (res.ok) {
         setMode("view");
@@ -193,6 +209,7 @@ export function TasklistTaskModal({ num, path, bindings, probe, onClose, onSaved
     lines.push(`- ${t("tasklist.list.col.status")}: ${detail.status}`);
     lines.push(`- ${t("tasklist.list.col.priority")}: ${detail.priority || "—"}`);
     lines.push(`- ${t("tasklist.list.col.domain")}: ${detail.domain || "—"}`);
+    lines.push(`- ${t("tasklist.list.col.target")}: ${detail.targetPack ? t("tasklist.cell.targetPack", { pack: detail.targetPack }) : t("tasklist.cell.targetNone")}`);
     lines.push(`- ${t("tasklist.detail.created")}: ${detail.createdAt || "—"}`);
     lines.push(`- ${t("tasklist.detail.done")}: ${detail.doneAt || "—"}`);
     if (detail.commitRef) lines.push(`- ${t("tasklist.detail.commitRef")}: ${detail.commitRef}`);
@@ -243,6 +260,7 @@ export function TasklistTaskModal({ num, path, bindings, probe, onClose, onSaved
         status: target,
         priority: detail.priority,
         domain: detail.domain,
+        targetPack: detail.targetPack ?? 0, // tl2420：快捷态迁不动排期（原值送 diff）
       });
       if (res.ok) {
         setSaveError("");
@@ -371,6 +389,24 @@ export function TasklistTaskModal({ num, path, bindings, probe, onClose, onSaved
                     <span>{t("tasklist.list.col.domain")}</span>
                     <input data-testid="tl-detail-f-domain" value={form.domain} onChange={(e) => setForm({ ...form, domain: e.target.value })} />
                   </label>
+                  <label className="tlpanel__detail-field">
+                    <span>{t("tasklist.list.col.target")}</span>
+                    {/* tl2420：目标版本下拉（0=未排期；released 包置灰=锁定）。
+                        当前值不在 versions（未知包/加载失败）时保留显示为附加项。 */}
+                    <select data-testid="tl-detail-f-target" value={form.targetPack}
+                      onChange={(e) => setForm({ ...form, targetPack: parseInt(e.target.value, 10) || 0 })}>
+                      <option value={0}>{t("tasklist.cell.targetNone")}</option>
+                      {!versions.some((v) => v.pack === form.targetPack) && form.targetPack !== 0 && (
+                        <option value={form.targetPack}>{t("tasklist.cell.targetPack", { pack: form.targetPack })}</option>
+                      )}
+                      {versions.map((v) => (
+                        <option key={v.pack} value={v.pack} disabled={v.status === "released" && v.pack !== form.targetPack}>
+                          {t("tasklist.cell.targetPack", { pack: v.pack })}
+                          {v.status === "released" ? ` · ${v.version || t("tasklist.cell.versionPending")}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 </div>
                 <label className="tlpanel__detail-field">
                   <span>{t("tasklist.detail.body")}</span>
@@ -406,6 +442,11 @@ export function TasklistTaskModal({ num, path, bindings, probe, onClose, onSaved
                     <span className="tlpanel__prio">{t("tasklist.overview.unlabeled")}</span>
                   )}
                   <span className="tlpanel__detail-meta-item">{t("tasklist.list.col.domain")}: {detail.domain || "—"}</span>
+                  {(detail.targetPack ?? 0) !== 0 && (
+                    <span className="tlpanel__detail-meta-item" data-testid="tl-detail-targetpack">
+                      {t("tasklist.list.col.target")}: {t("tasklist.cell.targetPack", { pack: detail.targetPack ?? 0 })}
+                    </span>
+                  )}
                   <span className="tlpanel__detail-meta-item">{t("tasklist.detail.created")}: {detail.createdAt || "—"}</span>
                   <span className="tlpanel__detail-meta-item">{t("tasklist.detail.done")}: {detail.doneAt || "—"}</span>
                   {detail.commitRef && (

@@ -48,6 +48,8 @@ import {
   type TasklistQueryResult,
   type TasklistTaskAddRequest,
   type TasklistTaskRow,
+  type TasklistVersion,
+  type TasklistVersionsResult,
   type TasklistWriteProbe,
 } from "../lib/bridge";
 import type { SettingsView } from "../lib/settingsViewTypes";
@@ -110,6 +112,8 @@ export interface TasklistPanelBindings extends TasklistModalBindings {
   addTask(req: TasklistTaskAddRequest): Promise<{ ok: boolean; error: string; output: string; num: number }>;
   /** tl1907: 可选项目树注入缝；缺省时 fixture 保持全局默认语义（1746 harness 零变化）。 */
   listProjectTree?(): Promise<ProjectNode[]>;
+  /** tl2420: versions 表全量（目标版本列/下拉/筛选数据源；旧库空数组降级）。 */
+  listVersions(path: string): Promise<TasklistVersionsResult>;
 }
 
 const REAL_BINDINGS: TasklistPanelBindings = {
@@ -121,6 +125,7 @@ const REAL_BINDINGS: TasklistPanelBindings = {
   saveTask: (req) => app.SaveTasklistTask(req),
   addTask: (req) => app.AddTasklistTask(req),
   probeWrite: () => app.ProbeTasklistWrite(),
+  listVersions: (path) => app.ListTasklistVersions(path),
 };
 
 /** tl1810 — 标准优先级集 → 定义字典键。合法口径与 tl.py _norm_prio 一致
@@ -144,6 +149,27 @@ function PrioLabel({ value, t, fallback }: { value: string; t: ReturnType<typeof
   return (
     <Tooltip label={t(key)} delay={300} side="top">
       <span className={`tlpanel__prio tlpanel__prio--${norm.toLowerCase()}`}>{value}</span>
+    </Tooltip>
+  );
+}
+
+/** tl2420 — 目标版本显示出口：0（未排期/旧库）→「—」（title=未排期）；有包号
+ * →「包N」（versions 命中 released 时 title 附版本串与锁定提示；未知包仅包号
+ * ——防御 versions 加载失败/包被裁剪的形态）。 */
+function tasklistTargetLabel(pack: number, versions: TasklistVersion[], t: ReturnType<typeof useT>): ReactNode {
+  if (!pack) {
+    return <Tooltip label={t("tasklist.cell.targetNone")} delay={300} side="top"><span>—</span></Tooltip>;
+  }
+  const v = versions.find((x) => x.pack === pack);
+  const base = t("tasklist.cell.targetPack", { pack });
+  const title = v?.status === "released"
+    ? `${base} · ${v.version || t("tasklist.cell.versionPending")} · ${t("tasklist.cell.released")}`
+    : v
+      ? `${base} · ${t("tasklist.cell.planned")}`
+      : base;
+  return (
+    <Tooltip label={title} delay={300} side="top">
+      <span className={`tlpanel__target${v?.status === "released" ? " tlpanel__target--released" : ""}`}>{base}</span>
     </Tooltip>
   );
 }
@@ -285,11 +311,13 @@ export function TasklistPanel({
   // tl2160 第13项：`/` 聚焦搜索框目标。
   const searchRef = useRef<HTMLInputElement | null>(null);
   // tl2160 第14项：内联下拉编辑态（Excel 式）。anchor 用函数式 ref 捕获
-  // 单元格按钮元素；savingCell 挡重入。
-  const [cellMenu, setCellMenu] = useState<{ num: number; field: "status" | "priority"; anchor: HTMLElement } | null>(null);
+  // 单元格按钮元素；savingCell 挡重入。tl2420：field 扩 "target"（目标版本）。
+  const [cellMenu, setCellMenu] = useState<{ num: number; field: "status" | "priority" | "target"; anchor: HTMLElement } | null>(null);
   const cellMenuAnchorRef = useRef<HTMLElement | null>(null);
-  const cellMenuRef = useRef<{ num: number; field: "status" | "priority" } | null>(null);
+  const cellMenuRef = useRef<{ num: number; field: "status" | "priority" | "target" } | null>(null);
   const [savingCell, setSavingCell] = useState(false);
+  // tl2420：versions 表全量（目标版本下拉/筛选选项；旧库空数组降级）。
+  const [versions, setVersions] = useState<TasklistVersion[]>([]);
   // tl2159 懒加载续载：列表 rows 累积态（首批 500 + 滚动到底续载下一批）。
   // 累积在 list.rows 上做 append；queryingMore 防滚动事件重入。
   const [loadingMore, setLoadingMore] = useState(false);
@@ -510,6 +538,21 @@ export function TasklistPanel({
     return () => { alive = false; };
   }, [open, b]);
 
+  // tl2420：versions 全量加载（面板打开/换库时刷新；失败降级空数组——
+  // 下拉与筛选退化为「未排期」单项，不阻塞面板）。
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    void b.listVersions?.(activePath) // ?.：旧 harness 未注入时运行时降级空数组（tl1746 形态防御）
+      .then((r: TasklistVersionsResult) => {
+        if (alive) setVersions(r.versions);
+      })
+      .catch(() => {
+        if (alive) setVersions([]);
+      });
+    return () => { alive = false; };
+  }, [open, activePath, b]);
+
   // tl2159 保存成功回调：重拉总览 + 列表（首批），批次内立即可见。
   const onDetailSaved = useCallback(() => {
     void loadOverview(true);
@@ -519,7 +562,7 @@ export function TasklistPanel({
   // ── tl2160 第14项：状态/优先级单元格内联下拉 ───────────────────────
   // （writeAvailable 的闸门在渲染层：通道不可用单元格退纯文本，本回调
   // 只会被可编辑按钮触达——这里不重复判定，避免空依赖闭包捕获旧 probe。）
-  const openCellMenu = useCallback((num: number, field: "status" | "priority", anchor: HTMLElement) => {
+  const openCellMenu = useCallback((num: number, field: "status" | "priority" | "target", anchor: HTMLElement) => {
     cellMenuAnchorRef.current = anchor;
     cellMenuRef.current = { num, field };
     setCellMenu({ num, field, anchor });
@@ -529,16 +572,21 @@ export function TasklistPanel({
     setCellMenu(null);
   }, []);
 
-  // 选择即保存：先 getTaskDetail 取护栏2 内容哈希与五字段原值，再 saveTask
+  // 选择即保存：先 getTaskDetail 取护栏2 内容哈希与六字段原值，再 saveTask
   // 同源通道（与弹窗编辑一致：Go diff 后只把变化字段交给 tl.py set/edit）。
   // 失败（含 conflict）→ listError 错误条 + 行值不动（破坏即红对偶钉面：
   // 伪造「直接改内存态」的路径在这里没有 saveTask 调用，测试断言即红）。
-  const cellSave = useCallback(async (num: number, field: "status" | "priority", value: string) => {
+  // tl2420：field="target" 时 value 是 "clear" 或包号字符串（released 拒改
+  // 由 tl.py stderr 透传——错误条显示原文）。
+  const cellSave = useCallback(async (num: number, field: "status" | "priority" | "target", value: string) => {
     closeCellMenu();
     if (savingCell) return;
     setSavingCell(true);
     try {
       const detail = await b.getTaskDetail(activePath, num);
+      const targetValue = field === "target"
+        ? (value === "clear" ? 0 : parseInt(value, 10) || 0)
+        : (detail.targetPack ?? 0);
       const req = {
         path: activePath,
         num,
@@ -548,6 +596,7 @@ export function TasklistPanel({
         status: field === "status" ? value : detail.status,
         priority: field === "priority" ? value : detail.priority,
         domain: detail.domain,
+        targetPack: targetValue,
       };
       const res = await b.saveTask(req);
       if (!res.ok) {
@@ -1115,6 +1164,17 @@ export function TasklistPanel({
                     <option key={key} value={key}>{key}</option>
                   ))}
                 </select>
+                {/* tl2420：目标版本筛选（0=全部 / -1=未排期 / 包号精确）。 */}
+                <select value={filters.targetPack ?? 0} data-testid="tl-target-filter"
+                  onChange={(e) => updateFilter({ targetPack: parseInt(e.target.value, 10) || 0 })}>
+                  <option value={0}>{t("tasklist.list.allTargets")}</option>
+                  <option value={-1}>{t("tasklist.list.targetNone")}</option>
+                  {versions.map((v) => (
+                    <option key={v.pack} value={v.pack}>
+                      {t("tasklist.cell.targetPack", { pack: v.pack })}{v.status === "released" ? ` · ${t("tasklist.cell.released")}` : ""}
+                    </option>
+                  ))}
+                </select>
                 <input type="date" value={filters.createdFrom ?? ""} data-testid="tl-from"
                   title={t("tasklist.list.dateFrom")}
                   onChange={(e) => updateFilter({ createdFrom: e.target.value })} />
@@ -1202,6 +1262,7 @@ export function TasklistPanel({
                   writeAvailable={writeAvailable}
                   writeBlockedReason={writeProbe?.reason || ""}
                   onOpenCellMenu={openCellMenu}
+                  versions={versions}
                 />
               )}
             </>
@@ -1265,6 +1326,36 @@ export function TasklistPanel({
               onClick={() => { void cellSave(cellMenu.num, "priority", ""); }}
             >
               {t("tasklist.cell.clearPrio")}
+            </button>
+          </>
+        )}
+        {/* tl2420：目标版本下拉（versions 全量；released 置灰=锁定，tl.py 亦拒）。
+            versions 空（旧库/加载失败）→ 仅「未排期」单项可用。 */}
+        {cellMenu?.field === "target" && (
+          <>
+            {versions.map((v) => (
+              <button
+                key={v.pack}
+                type="button"
+                className="tlpanel__cell-menu-item"
+                data-testid={`tl-cell-menu-target-${v.pack}`}
+                disabled={v.status === "released"}
+                title={v.status === "released"
+                  ? `${v.version || t("tasklist.cell.versionPending")} · ${t("tasklist.cell.releasedLocked")}`
+                  : (v.version || t("tasklist.cell.planned"))}
+                onClick={() => { void cellSave(cellMenu.num, "target", String(v.pack)); }}
+              >
+                <span>{t("tasklist.cell.targetPack", { pack: v.pack })}</span>
+                <span className="tlpanel__cell-menu-key">{v.status === "released" ? t("tasklist.cell.released") : ""}</span>
+              </button>
+            ))}
+            <button
+              type="button"
+              className="tlpanel__cell-menu-item"
+              data-testid="tl-cell-menu-target-clear"
+              onClick={() => { void cellSave(cellMenu.num, "target", "clear"); }}
+            >
+              {t("tasklist.cell.targetNone")}
             </button>
           </>
         )}
@@ -1464,6 +1555,7 @@ function TasklistVirtualTable({
   writeAvailable,
   writeBlockedReason,
   onOpenCellMenu,
+  versions,
 }: {
   rows: TasklistTaskRow[];
   t: ReturnType<typeof useT>;
@@ -1479,7 +1571,9 @@ function TasklistVirtualTable({
   /** tl2160 第14项：写通道可用才开放内联下拉（护栏1 只读降级）。 */
   writeAvailable: boolean;
   writeBlockedReason: string;
-  onOpenCellMenu: (num: number, field: "status" | "priority", anchor: HTMLElement) => void;
+  onOpenCellMenu: (num: number, field: "status" | "priority" | "target", anchor: HTMLElement) => void;
+  /** tl2420：versions 全量（行内目标版本 tooltip 的版本串/锁定态来源）。 */
+  versions: TasklistVersion[];
 }) {
   const tableWrapRef = useRef<HTMLDivElement>(null);
   const rowVirtualizer = useVirtualizer({
@@ -1551,6 +1645,8 @@ function TasklistVirtualTable({
               </button>
             </th>
             <th>{t("tasklist.list.col.done")}</th>
+            {/* tl2420：目标版本列（行内下拉编辑；旧库全为未排期）。 */}
+            <th>{t("tasklist.list.col.target")}</th>
             {/* tl2159：详情列——点击开详情弹窗（与标题点击双入口）。 */}
             <th>{t("tasklist.list.col.detail")}</th>
           </tr>
@@ -1558,7 +1654,7 @@ function TasklistVirtualTable({
         <tbody>
           {virtualPaddingTop > 0 && (
             <tr aria-hidden="true" className="tlpanel__virtual-spacer">
-              <td colSpan={8} style={{ height: virtualPaddingTop, padding: 0, border: 0 }} />
+              <td colSpan={9} style={{ height: virtualPaddingTop, padding: 0, border: 0 }} />
             </tr>
           )}
           {virtualRows.map((virtualRow) => {
@@ -1627,6 +1723,24 @@ function TasklistVirtualTable({
                 </td>
                 <td className="tlpanel__date">{row.createdAt || "—"}</td>
                 <td className="tlpanel__date">{row.doneAt || "—"}</td>
+                <td className="tlpanel__cell-editable">
+                  {/* tl2420：目标版本单元格（写通道可用=按钮弹版本下拉；否则纯文本）。 */}
+                  {writeAvailable ? (
+                    <button
+                      type="button"
+                      className="tlpanel__cell-btn"
+                      data-testid={`tl-cell-target-${row.num}`}
+                      title={t("tasklist.cell.editHint")}
+                      onClick={(e) => onOpenCellMenu(row.num, "target", e.currentTarget)}
+                    >
+                      {tasklistTargetLabel(row.targetPack ?? 0, versions, t)}
+                    </button>
+                  ) : (
+                    <span title={writeBlockedReason}>
+                      {tasklistTargetLabel(row.targetPack ?? 0, versions, t)}
+                    </span>
+                  )}
+                </td>
                 <td>
                   <button type="button" className="btn btn--secondary btn--sm tlpanel__detail-btn" data-testid={`tl-detail-${row.num}`}
                     onClick={() => onOpenDetail(row.num)}>
@@ -1638,7 +1752,7 @@ function TasklistVirtualTable({
           })}
           {virtualPaddingBottom > 0 && (
             <tr aria-hidden="true" className="tlpanel__virtual-spacer">
-              <td colSpan={8} style={{ height: virtualPaddingBottom, padding: 0, border: 0 }} />
+              <td colSpan={9} style={{ height: virtualPaddingBottom, padding: 0, border: 0 }} />
             </tr>
           )}
         </tbody>

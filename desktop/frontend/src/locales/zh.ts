@@ -3136,6 +3136,9 @@ export const zh: Record<DictKey, string> = {
   "tasklist.list.allStatuses": "全部状态",
   "tasklist.list.allPriorities": "全部优先级",
   "tasklist.list.allDomains": "全部领域",
+  "tasklist.list.col.target": "目标版本",
+  "tasklist.list.allTargets": "全部目标版本",
+  "tasklist.list.targetNone": "未排期",
   "tasklist.list.dateFrom": "创建日期起",
   "tasklist.list.dateTo": "创建日期止",
   "tasklist.list.resetFilters": "重置筛选",
@@ -7419,6 +7422,12 @@ export const zh: Record<DictKey, string> = {
   // 第14项 状态/优先级下拉内联编辑
   "tasklist.cell.editHint": "点击选择（Excel 式内联编辑）",
   "tasklist.cell.clearPrio": "清除优先级",
+  "tasklist.cell.targetNone": "未排期",
+  "tasklist.cell.targetPack": "包{pack}",
+  "tasklist.cell.planned": "开发中",
+  "tasklist.cell.released": "已出包",
+  "tasklist.cell.releasedLocked": "已出包锁定，不可改排（勘误先 tl version set 解锁）",
+  "tasklist.cell.versionPending": "版本待定",
   // 第8项 body 目录导航
   "tasklist.detail.toc": "正文目录",
   // 第9项 态迁快捷按钮确认框
