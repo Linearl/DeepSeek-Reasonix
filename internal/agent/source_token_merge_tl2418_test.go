@@ -72,6 +72,21 @@ func TestMergeFallbackWorksForWholeFileWhenRemainingLinesWereReallyRead(t *testi
 	}
 }
 
+// 调用方实参形态 (empty snapshot): when the target carries no snapshot the
+// merge skips snapshot filtering, mirroring the generic path's expression.
+func TestMergeFallbackHandlesEmptySnapshotForm(t *testing.T) {
+	target := twoRangeTarget("/w/a.go")
+	target.Snapshot = ""
+	writer := evidenceWriter{target: target}
+	a, ledger := newEvidenceAgent(t, writer, true)
+	recordWindowObservation(ledger, "r_read1", "/w/a.go", "", 1, false, "l1", "l2", "l3", "l4", "l5", "l6")
+	recordWindowObservation(ledger, "", "/w/a.go", "", 24, false, "l24", "l25", "l26", "l27")
+
+	if check := sourceTokenGate(a, "/w/a.go", "r_read1"); !check.Satisfied {
+		t.Fatalf("empty-snapshot target must merge unbounded observations like the generic path: %+v", check)
+	}
+}
+
 // B2 (对偶): the merged window comes from an OLD snapshot (the file was
 // rewritten after that read, though these lines happen to hash identically).
 // Only the same-snapshot filter keeps it out — a merge that skipped snapshot
