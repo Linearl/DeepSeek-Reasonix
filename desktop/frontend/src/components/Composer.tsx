@@ -139,6 +139,7 @@ import {
   removePlaceholderHits,
   sanitizeEntryTitle,
 } from "../lib/referenceEntries";
+import { buildRefSummary, shortRefId } from "../lib/refSummary";
 // 兼容 re-export（tl2173 既有测试与外部调用面不变；SESSION_POINTERS_MENU_ITEM
 // 仍在本文件定义）。
 export { formatSessionPointerEntryLine, formatSessionPointersContext } from "../lib/sessionPointerLines";
@@ -727,25 +728,38 @@ function formatSessionContext(
     .join("\n");
 }
 
+// tl2413（批 B）A32：附带结果统计——每会话实际纳入条数/失败态，供气泡内
+// 附带对话卡（R1「不编号」）与 R5 说明文案（「已附带 N 条」「无可用对话内
+// 容」「读取失败，未附带内容」；截断不翻译成「已省略」、零条不写「会话为
+// 空」）。文本产物与原逐字一致（不因统计改字）。
+export interface SessionContextRefStats {
+  title: string;
+  count: number;
+  failed: boolean;
+}
+
 // buildSessionContext reads each referenced session, formats the most recent
 // slice, and joins them with a separator. A single failed read must not block
 // the others; a localized read-failure note marks the bad one and the
 // remaining refs still flow through.
-async function buildSessionContext(refs: SessionReference[], t: Translator): Promise<string> {
-  if (refs.length === 0) return "";
+async function buildSessionContext(refs: SessionReference[], t: Translator): Promise<{ text: string; perRef: SessionContextRefStats[] }> {
+  if (refs.length === 0) return { text: "", perRef: [] };
+  const perRef: SessionContextRefStats[] = [];
   let context = `${t("composer.sessionContextHeader")}\n\n`;
   for (const ref of refs) {
     try {
       const raw = await app.PreviewSession(ref.path);
       const limited = limitSessionMessages(asArray(raw));
       context += `${formatSessionContext(ref, limited.messages, limited.truncated, t)}\n\n---\n\n`;
+      perRef.push({ title: ref.title, count: limited.messages.length, failed: false });
     } catch (error) {
       console.error("[past:chats] failed to preview session", ref.path, error);
       context += `[${t("composer.sessionContextSession", { title: ref.title })}]\n${t("composer.sessionContextReadFailed")}\n\n---\n\n`;
+      perRef.push({ title: ref.title, count: 0, failed: true });
     }
   }
   context += `${t("composer.sessionContextFooter")}\n`;
-  return context;
+  return { text: context, perRef };
 }
 
 // --- sessions: pointer-only references (tl2173) ---
@@ -930,7 +944,7 @@ export function Composer({
   effortApplying?: boolean;
   /** tl1389：本 tab 的模型切换正走 fallback 重建（在飞）——模型名旁渲染「正在应用模型…」过渡态；快速通道与既有队列语义不变，仅补提示。 */
   modelApplying?: boolean;
-  onSend: (displayText: string, submitText?: string, tabId?: string, structured?: StructuredInvocationSubmit) => void | Promise<void>;
+  onSend: (displayText: string, submitText?: string, tabId?: string, structured?: StructuredInvocationSubmit, refSummary?: string) => void | Promise<void>;
   /** Split view (task 70, B): where the composer sends while a split is open. */
   splitTarget?: "primary" | "secondary" | "both";
   onSplitTargetChange?: (target: "primary" | "secondary" | "both") => void;
@@ -3530,7 +3544,10 @@ export function Composer({
       // 逐字一致。
       const sessionPointerContext = formatNumberedReferenceBlock(currentSessionPointers, t);
       const pointerPrefix = sessionPointerContext ? `${sessionPointerContext}\n\n` : "";
-      const sessionContext = currentSessionRefs.length === 0 ? "" : await buildSessionContext(currentSessionRefs, t);
+      // tl2413（批 B）A24/A32：同一批已规整字段一次产出只读摘要（R2）——
+      // 条目卡（编号对象）+ 附带对话卡（每会话一张，不编号）。
+      const sessionContextResult = currentSessionRefs.length === 0 ? { text: "", perRef: [] as SessionContextRefStats[] } : await buildSessionContext(currentSessionRefs, t);
+      const sessionContext = sessionContextResult.text;
       const selectedTextContext = formatSelectedTextContext(currentSelectedTextRefs);
       const invocationText = serializeInvocationSubmit(trimmedText, trimmedDraft.invocations);
       const baseSubmitText = [expandPastedBlocks(invocationText, currentPastedBlocks), refs].filter(Boolean).join(" ");
@@ -3542,6 +3559,33 @@ export function Composer({
         input: [sessionContext ? `${pointerPrefix}${sessionContext}${structuredInput}` : `${pointerPrefix}${structuredInput}`, selectedTextContext].filter(Boolean).join("\n\n"),
         invocations: invocationRequests(trimmedDraft.invocations),
       } satisfies StructuredInvocationSubmit : undefined;
+      // tl2413（批 B）R2/R5：气泡内即时摘要。卡面副标题与复制取原值（批 A 的
+      // @ 编码不进卡面）；附带对话卡按 A32 三态如实显示。
+      const refSummary = buildRefSummary(
+        currentSessionPointers.map((p) => {
+          const kind = referenceEntryKindOf(p);
+          const title = p.title ?? "";
+          const id = p.contactId || p.topicId || "";
+          return {
+            slot: p.slot,
+            kind,
+            title,
+            subtitle: kind === "session"
+              ? t("msg.refCardSessionSubtitle", { id: shortRefId(id) })
+              : kind === "topicGroup"
+                ? (p.projectName ? t("msg.refCardTopicGroupSubtitle", { project: p.projectName }) : t("msg.refCardTopicGroupNoProjectSubtitle"))
+                : kind === "project"
+                  ? (p.projectRoot ? t("msg.refCardProjectSubtitle", { path: p.projectRoot }) : t("msg.refCardProjectNoRootSubtitle"))
+                  : t("msg.refCardProjectGroupSubtitle"),
+            copyValue: kind === "session" ? (p.contactId || undefined) : (kind === "project" ? (p.projectRoot || undefined) : undefined),
+          };
+        }),
+        sessionContextResult.perRef.map((r) => ({
+          title: r.title,
+          transcriptState: (r.failed ? "failed" : r.count > 0 ? "attached" : "empty") as "failed" | "attached" | "empty",
+          attachedCount: r.count,
+        })),
+      );
       if (running) {
         // An entity-only submit has an empty displayText (entities live
         // outside the text model); fall back to the serialized slash form so
@@ -3630,7 +3674,7 @@ export function Composer({
         }
         return;
       }
-      await onSend(displayText, submitText, submitTabId, structured);
+      await onSend(displayText, submitText, submitTabId, structured, refSummary);
       // tl1162（切模型后输入丢失+重发无响应）：非 running 主分支的受理等待没
       // 有上界——切模型/切 effort 触发 runtime 重建时（desktop.log 2026-10-25
       // 23:34 事故：set-effort fallback 重建 61s，controller_submit 阻塞 27s），
@@ -3900,12 +3944,18 @@ export function Composer({
     const next = index >= 0 ? queue[index + 1] : undefined;
     if (!next) return;
     try {
+      // tl2413（批 B）R4/A28：读全失败 → 不更新、不删除、不重排（用预览合并
+      // 会把截断稿写回完整原件）。
       const currentBody = item.id.startsWith("local-")
         ? (item.submitText.trim() || item.text.trim())
-        : await readGuidanceBody(item);
+        : await readGuidanceBodyFull(item);
       const nextBody = next.id.startsWith("local-")
         ? (next.submitText.trim() || next.text.trim())
-        : await readGuidanceBody(next);
+        : await readGuidanceBodyFull(next);
+      if (currentBody === null || nextBody === null) {
+        showToast(t("composer.guidanceReadFailed"), "warn");
+        return;
+      }
       // tl2409（R15）：含 {N} 编号引用的项不手工合并——合并产物会出现两个
       // 同号定义。（自动合并路径由 mergeGuidanceWithNext 的守卫统一覆盖。）
       if (guidanceTextHasNumberedReference(currentBody) || guidanceTextHasNumberedReference(nextBody)) {
@@ -3939,21 +3989,35 @@ export function Composer({
   const [guidanceCompose, setGuidanceCompose] = useState<{ id: string; tabId: string } | null>(null);
   const guidanceComposeStashRef = useRef<ComposerDraft | null>(null);
 
-  const readGuidanceBody = async (item: PendingGuidance): Promise<string> => {
+  // tl2413（批 B）R4/A28：读全双态。ReadInboxItem 失败 = 读全失败 → 返回
+  // null；调用方允许看预览，但**不得用预览覆盖原件**（更新 / 删除 / 重排全停）。
+  const readGuidanceBodyFull = async (item: PendingGuidance): Promise<string | null> => {
     const preview = item.submitText.trim() || item.text.trim();
     if (item.id.startsWith("local-")) return preview;
     try {
       const env = await app.ReadInboxItem(tabId || "", item.id);
       return (env.submitText || env.displayText || preview).trim() || preview;
     } catch {
-      // Preview-only text still beats refusing to open the editor at all.
-      return preview;
+      return null;
     }
+  };
+
+  // 纯预览读（只读不写）：读全失败回退预览文本——预览展示的诚实回退
+  // （A28「允许看预览」），任何改写路径不得使用本函数。
+  const readGuidancePreview = async (item: PendingGuidance): Promise<string> => {
+    const full = await readGuidanceBodyFull(item);
+    return full ?? (item.submitText.trim() || item.text.trim());
   };
 
   const beginGuidanceCompose = async (item: PendingGuidance) => {
     if (guidanceCompose) return;
-    const body = await readGuidanceBody(item);
+    const body = await readGuidanceBodyFull(item);
+    if (body === null) {
+      // 读全失败：预览可以看（队列预览语义），但带着预览进编辑器、保存时就会
+      // 用截断稿覆盖完整原件（A28 的「不允许用预览覆盖」）。直接拒绝打开编辑。
+      showToast(t("composer.guidanceReadFailed"), "warn");
+      return;
+    }
     const stash = snapshotComposerDraft();
     guidanceComposeStashRef.current = stash;
     restoreComposerDraft({ ...stash, text: body });
@@ -7049,7 +7113,7 @@ export function Composer({
             onMergeNext={collabGuidanceMergeEnabled ? (item) => void mergeQueuedGuidance(item) : undefined}
             mergeMode={inboxMergeMode}
             onEdit={(item) => void beginGuidanceCompose(item)}
-            onPreviewText={(item) => readGuidanceBody(item)}
+            onPreviewText={(item) => readGuidancePreview(item)}
           />
         </Suspense>
       )}

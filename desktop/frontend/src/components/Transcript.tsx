@@ -141,6 +141,8 @@ export type TranscriptProps = {
   onEditPrompt?: (turn: number, displayText: string, submitText?: string) => boolean | void | Promise<boolean | void>;
   /** 任务461-P3: one-click resend for a failed submission (same channel as onEditPrompt). */
   onResendPrompt?: (turn: number, displayText: string, submitText?: string) => boolean | void | Promise<boolean | void>;
+  /** tl2413（批 B）R3/A26：编辑重发 replay 退化时「以新消息仅发送可见正文」。 */
+  onSendVisibleOnly?: (displayText: string, submitText: string) => boolean | void | Promise<boolean | void>;
   onRewind?: (turn: number, scope: string) => void;
   checkpoints?: CheckpointMeta[];
   actionPending?: boolean;
@@ -183,7 +185,7 @@ export const Transcript = memo(function Transcript(props: TranscriptProps) {
   const {
     items, live: liveProp, liveStore, subagentLiveProgress, activeJobs, tabId, geometrySessionKey, footerHeight = 0,
     onPrompt, onDeliveryContinue, onAcceptDelivery, onOpenChanges, onOpenVerification, onConsolidateRecovery,
-    onViewVersions, onEditPrompt, onResendPrompt, onRewind, checkpoints = EMPTY_CHECKPOINTS, actionPending = false,
+    onViewVersions, onEditPrompt, onResendPrompt, onSendVisibleOnly, onRewind, checkpoints = EMPTY_CHECKPOINTS, actionPending = false,
     rewindDisabled = false, running = false, questionNavigator = true,
     questionSearchOpen = false, onCloseQuestionSearch,
     findOpen = false, onCloseFind, findPulse = 0,
@@ -658,7 +660,7 @@ export const Transcript = memo(function Transcript(props: TranscriptProps) {
     onFoldToggle: handleFoldToggle, onFoldRefClick: jumpToFoldSegment, onReasoningManualOpen: handleReasoningManualOpen,
     reasoningFoldIntent, onReasoningFoldIntent,
     onPrompt, onDeliveryContinue, onAcceptDelivery, onOpenChanges, onOpenVerification, onConsolidateRecovery,
-    onViewVersions, onEditPrompt, onResendPrompt, onRewind,
+    onViewVersions, onEditPrompt, onResendPrompt, onSendVisibleOnly, onRewind,
   });
 
   const jumpToLoadedQuestion = useTranscriptCommand((question: QuestionAnchor) => {

@@ -1,4 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { RefBubbleCards } from "./RefBubbleCards";
+import type { RefBubbleCard } from "../lib/refSummary";
 import type { FormEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { BrainCircuit, ChevronDown, FileText, GitBranch, Image, MessageSquare, Pencil, RotateCcw, ScrollText } from "lucide-react";
 import { Markdown } from "./Markdown";
@@ -9,7 +11,7 @@ import type { DisplayAttachment } from "../lib/attachmentDisplay";
 import { app } from "../lib/bridge";
 import { collabDisplayLabel, useCollabContactNames } from "../lib/collabContactNames";
 import { collabAsImSource, type CollabImSourceMessage } from "../lib/collabMessage";
-import { replaySubmitTextPreservingSelectedContext } from "../lib/editReplay";
+import { replaySubmitTextEx } from "../lib/editReplay";
 import { getLocale, useT } from "../lib/i18n";
 import { reportFrontendLog } from "../lib/frontendLog";
 import { Tooltip } from "./Tooltip";
@@ -232,9 +234,11 @@ export const UserMessage = memo(function UserMessage({
   createdAt,
   onEdit,
   onResend,
+  onSendVisibleOnly,
   steerMark = false,
   editDisabled = false,
   mergedSegments,
+  refCards,
 }: {
   text: string;
   submitText?: string;
@@ -248,11 +252,18 @@ export const UserMessage = memo(function UserMessage({
    * history rows and legacy data lack it — MergedMessageBody falls back to
    * the text-split path (两形态兼容). */
   mergedSegments?: string;
+  /** tl2413（批 B）R1/A24/A25：气泡内引用卡数据。即时卡来自行上 refSummary
+   * 的解析；重开识别卡来自提交稿头部解析（调用方解析后传入——解析失败/证据
+   * 不足时缺省=不画卡，宁少画）。 */
   onEdit?: (turn: number, displayText: string, submitText?: string) => boolean | void | Promise<boolean | void>;
   /** 任务461-P3: one-click resend of a failed submission — the same channel as
    * the edit-and-resend flow (rewind to the turn, re-submit the ORIGINAL
    * payload), just without touching the text. */
   onResend?: (turn: number, displayText: string, submitText?: string) => boolean | void | Promise<boolean | void>;
+  /** tl2413（批 B）R3/A26：编辑重发 replay 退化时的第二选择——以新消息仅发
+   * 送可见正文（不带隐藏上下文、不回退历史）。缺省时只显示「留在编辑」。 */
+  onSendVisibleOnly?: (displayText: string, submitText: string) => boolean | void | Promise<boolean | void>;
+  refCards?: RefBubbleCard[];
   /** tl1611: the row materialized a mid-turn steer (reducer stamped
    * steerProvenance via the 723 inboxItemId pairing) — renders the same ↪
    * mark the steer bubble and cross-session card heads carry, so the entity
@@ -480,9 +491,12 @@ export const UserMessage = memo(function UserMessage({
     setDraftAttachments((prev) => prev.filter((attachment) => attachment.path !== path));
   };
 
-  const submitEdit = async (event?: FormEvent) => {
-    event?.preventDefault();
-    if (!canEdit || editSubmitting) return;
+  // tl2413（批 B）R3/A26：编辑重发的保真停靠。replay 退化（原提交含隐藏头
+  // 但无法证明可逆——路径别名 / 粘贴展开 / 转录伪分隔）时**不回退、不提交、
+  // 编辑稿保留**，交用户显式选择（A26 断言：回退与提交调用均为 0）。
+  const [editReplayDegraded, setEditReplayDegraded] = useState(false);
+
+  const buildEditPayload = () => {
     const parsedDraft = parseAttachmentRefsForDisplay(draftText);
     const nextAttachments = sortDisplayAttachments(mergeDisplayAttachments(draftAttachments, parsedDraft.attachments));
     const bodyText = parsedDraft.text.trim();
@@ -491,12 +505,43 @@ export const UserMessage = memo(function UserMessage({
     const nextEditable = [bodyText, displayRefs].filter(Boolean).join(bodyText && displayRefs ? " " : "");
     const next = [nextEditable, selectionLabels].filter(Boolean).join(nextEditable && selectionLabels ? " " : "");
     const fallbackSubmit = [bodyText, submitRefs].filter(Boolean).join(bodyText && submitRefs ? " " : "");
-    const submit = replaySubmitTextPreservingSelectedContext(submitText, editableActionText, nextEditable, fallbackSubmit);
+    return { next, nextEditable, fallbackSubmit };
+  };
+
+  const submitEdit = async (event?: FormEvent) => {
+    event?.preventDefault();
+    if (!canEdit || editSubmitting) return;
+    const { next, nextEditable, fallbackSubmit } = buildEditPayload();
+    const outcome = replaySubmitTextEx(submitText, editableActionText, nextEditable, fallbackSubmit);
+    if (!next) return;
+    if (outcome.fidelity === "degraded") {
+      // 先校验、后回退（R3）：不可证时停在编辑态，绝不「先回退再发现缺料」。
+      setEditReplayDegraded(true);
+      return;
+    }
+    setEditReplayDegraded(false);
+    setEditSubmitting(true);
+    try {
+      const ok = await onEdit?.(turn as number, next, outcome.submit);
+      if (ok !== false) setEditing(false);
+    } finally {
+      setEditSubmitting(false);
+    }
+  };
+
+  // tl2413（批 B）R3：degraded 时的第二选择——以新消息仅发送可见正文（不带
+  // 隐藏上下文、不回退历史）。走独立回调，复用编辑区已拼好的可见提交稿。
+  const sendVisibleOnly = async () => {
+    if (!canEdit || editSubmitting) return;
+    const { next, fallbackSubmit } = buildEditPayload();
     if (!next) return;
     setEditSubmitting(true);
     try {
-      const ok = await onEdit?.(turn as number, next, submit);
-      if (ok !== false) setEditing(false);
+      const ok = await onSendVisibleOnly?.(next, fallbackSubmit);
+      if (ok !== false) {
+        setEditReplayDegraded(false);
+        setEditing(false);
+      }
     } finally {
       setEditSubmitting(false);
     }
@@ -599,6 +644,26 @@ export const UserMessage = memo(function UserMessage({
               onChange={(event) => updateDraftText(event.target.value)}
               onKeyDown={onEditKeyDown}
             />
+            {editReplayDegraded && (
+              <div className="msg-edit__replay-warning" role="alert" data-testid="edit-replay-degraded">
+                <span>{t("msg.editReplayDegradedWarning")}</span>
+                <div className="msg-edit__replay-warning-actions">
+                  <button
+                    className="msg-edit__btn"
+                    type="button"
+                    disabled={editSubmitting}
+                    onClick={() => setEditReplayDegraded(false)}
+                  >
+                    {t("msg.editReplayStayEditing")}
+                  </button>
+                  {onSendVisibleOnly && (
+                    <button className="msg-edit__btn" type="button" disabled={editSubmitting} onClick={() => void sendVisibleOnly()}>
+                      {t("msg.editReplaySendVisibleOnly")}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
             <div className="msg-edit__actions">
               <button className="msg-edit__btn" type="button" disabled={editSubmitting} onClick={cancelEdit}>
                 {t("common.cancel")}
@@ -790,6 +855,10 @@ export const UserMessage = memo(function UserMessage({
             )}
           </div>
         )}
+        {/* tl2413（批 B）R1/A24：气泡内引用卡——即时卡（refSummary）或重开
+            识别卡（submitText 头部解析，A25）在正文之后、附件区之前；原附件
+            区整体随后（图片仍在文件区最前）。 */}
+        {(refCards?.length ?? 0) > 0 && <RefBubbleCards cards={refCards ?? []} />}
         {parsedAttachments.length > 0 && <Suspense fallback={null}><MessageAttachments attachments={parsedAttachments} /></Suspense>}
         {/* Task 234: restore the fork's edit-state image viewer render (the
             upstream move into MessageAttachments dropped this JSX while the
