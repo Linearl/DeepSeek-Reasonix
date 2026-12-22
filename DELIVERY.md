@@ -1,74 +1,58 @@
-# tl2413 交付回执 · 输入框引用升级批 B（气泡内会话引用卡片＋重开识别＋编辑重发引用保真＋队列合并编号冲突保护）
+# tl2421 交付回执 · 通知/投票定向推送筛选——rx 端拉取带身份参数（方案 A，P2）
 
-- 分支：**feat-tl2413-ref-bubble**（wt-tl2413，基线 main-v2-stable@f2db3be562）
-- commit：
-  - **6b9581609d** B-1 段（编辑重发引用保真 A26＋队列合并编号冲突保护 A28＋消息身份关联 A31）
-  - **7f7f22a6a6** B-2 段（气泡内引用卡 A24＋重开识别 A25＋说明文案 A32＋bundle/repolint 同笔抬线）
-- 段完成度：**B-1 完成、B-2 完成**（两段同支交付，按任务书 §9 顺序实现）
+- 分支：**feat-tl2421-targeted-push**（wt-tl2421，基线 main-v2-stable@dbc8124916）
+- commit：见分支 tip（单笔提交，源码+测试+本回执同笔）
+- NAS 端已先行实现完毕（本件只落 rx 端 §5 改动清单）；客户端零过滤逻辑，过滤全在服务端
 
-## 复现用例实证（任务书 §10 证据边界，先复现后动手）
+## 改动清单（任务书 §5 逐条）
 
-| GPT 隔离实验 | 我方复现结果 | 处置 |
+| # | 任务书要求 | 落点 |
 |---|---|---|
-| §2.4 格1/2/5（尾部匹配成功保留隐藏头） | **成立**（现路径即保真） | 无需改动，测试钉住 |
-| §2.4 格3 路径别名（显示 @D:/docs/ vs 提交 @token/docs/）丢引用 | **成立**（复现脚本实证：输出退回裸 fallbackSubmit） | 修复＝剥头恢复（restored）：解析器严格模板+互证成功 → 隐藏头逐字拼回+正文区间替换编辑稿 |
-| §2.4 格4 粘贴块展开丢引用 | **成立** | 同格3 剥头恢复 |
-| 队列合并两 {1}（mergeGuidanceTexts 拼接） | 纯函数层成立（拼接产物确含两个 {1}）；批A 已落守卫（mergeGuidanceWithNext + Composer 手工按钮 toast），本件复验+补读全保护 | 无需新修 |
-| §2.2 同文异源（手输相同全文） | 互证规则可执行覆盖：头部行出现在显示稿 → 整体拒绝（不剥字不画卡） | 解析器 displayText 互证 |
+| 1 | fetchNotifications/fetchPolls 的 getJSON URL 追加 `?install_id=<id>&platform=<os/arch>` | `desktop/internal/desktop/devnotify/poller.go`：新增 `fetchURL(base, path)` 统一拼参（`net/url.Values` 编码），两个 fetch 都走它 |
+| 2 | 复用 PollerConfig.InstallID | 直接复用，未动签名 |
+| 3 | platform 复用 telemetry 的 os/arch 拼装，抽公共函数或小复制，禁新依赖 | `desktop/telemetry_app.go` 新增 `beaconPlatform()`（返回 `runtime.GOOS + "-" + runtime.GOARCH`），beacon 信封（binds_diagnostics.go deliverBeacons）与 poller 装配（dev_notify_app.go）共用，两通道不漂移；零新依赖（runtime/net/url 均 stdlib） |
+| 4 | VotePayload 之外不新增身份字段 | 未加 wire 类型字段；仅 `PollerConfig` 加 `Platform string` 配置项（进程内，非上送 JSON 新结构） |
+| 5 | 拉取失败降级行为不变（fail-closed silent-degrading） | PollOnce 失败保缓存逻辑逐字未动；身份不可用只省参数（→服务端匿名口径），fetch 本身不因身份失败 |
 
-## 验收逐条（A24–A32）
+## 隐私语义（任务书 §3）
 
-| # | 结果 | 证据层 | 读数 |
-|---|---|---|---|
-| A24 气泡内即时卡 | **过**（代码+DOM；真机段遗留） | tl2413-ref-bubble-dom 26 断言 | 三张卡升序（{1}/{3}/附带不编号）、正文 {N} 原样、data-transcript-selection-ignore、复制钮读屏名含标题 |
-| A25 重开识别 | **过** | tl2413-ref-cards 41 + ref-bubble-dom | 已知可逆新消息卡与即时卡一致（title/ID 原值）；伪头/同文异源/旧稿/空提交稿不误画不删字；8KiB 预算；三语模板 |
-| A26 编辑重发保真 | **过** | tl2413-edit-replay 28 + edit-replay-dom 72（restored×3+degraded×3 竞态族） | 五格表全过：格3/格4 restored（隐藏头恰好一份）；转录伪分隔 degraded 停靠（onEdit=0、警示条、编辑稿保留、留编辑/仅可见正文两选择） |
-| A28 队列保护 | **过** | tl2413-inbox-queue-guard-dom 9 + Go TestMergeInboxEnvelopeSegmentsKeepNumberedRefs | 含 {N} 合并拦（Update/Delete=0）、普通合并照常、读全失败不更新不删除不进编辑器；Go 面合并稿分段保留+头部形态契约 |
-| A31 身份关联 | **过** | tl2413-ref-summary-identity 16（基线=tl2256 R4 已滚合 864dd55f8e；wt 起点 f2db3be562） | 同文两条只带摘要条出卡；turn_admitted 后摘要随 messageId 原位迁移不串行；迟到回执不串线 |
-| A32 说明文案 | **过** | tl2413-ref-cards 41 | 三语 14 键无缺；三态文案（已附带 N 条/无可用对话内容/读取失败未附带内容）；无「已省略」「会话为空」字样（B22 红） |
-| 交叉义务 | **过** | 批A tl2409a 三套件 66+32+11；tl2256r4 三套件 75+42+15；tl2411 Go 族 | 全绿（批A A1–A30 未破） |
+拉取从匿名升级为带匿名 UUID install_id + os/arch platform，与同进程既有先例同级（vote 已带 install_id+public_ip、beacon 已带 install_id+platform），无实质扩张。出包时 release notes 注明一句。
+
+## 验收读数（devnotify 包 `-count=1 -v` 全绿，10/10 PASS）
+
+新增 4 用例（`desktop/internal/desktop/devnotify/devnotify_test.go`）：
+
+| 用例 | 钉住什么 | 读数 |
+|---|---|---|
+| `TestPoller_FetchCarriesInstallIDAndPlatform` | **URL 带参+平台全串**：/t/notifications 与 /t/polls 各恰好一次请求，`install_id` = telemetry uuid、`platform` = `windows-amd64`（os/arch 全串 dash 形，非 slash 形）、无多余参数 | PASS |
+| `TestPoller_FetchBackwardCompatNoParams` | **向后兼容**：无 InstallID/Platform 的旧版形态 → 两端点 RawQuery 逐字为空（=任务书 §4.2 匿名请求，服务端只回无定向条目） | PASS |
+| `TestPoller_InstallIDFailureDegradesToPlatformOnly` | 降级路径：install_id 取失败 → 该参数省略、platform 仍在（`platform=darwin-arm64`），fetch 不因身份失败 | PASS |
+| `TestPoller_TargetedFilterEndToEnd` | **端到端一条**：mock 服务端按 §4.2 过滤——带匹配 install_id 的 poller 收到 定向+广播 两条；无参旧客户端只收广播一条（禁回退全量）；**B1 反向断言**：带 install_id 但不在定向列内 → 拿不到定向件（过滤被绕过即红）；客户端存服务端原样返回（零客户端过滤） | PASS |
+
+既有 6 用例（启动零同步拉取/已读去重/action 白名单/投票捎带/IP 解析降级/NAS 不可达静默）全绿未破。
 
 ## 门禁读数
 
-- **tsc --noEmit**：基线外诊断 **0**（唯一诊断 `bridge.ts` wailsjs 模块缺失＝fresh wt 无生成物的基线同款，主仓无此目录，构建时生成）
-- **check-lazy-boundaries**：PASS（30 目标 clean）——首版曾因 submitHeadRefBlock 静态 import 三语 locale 焊死懒边界（initial 500→935 KiB 实证），改硬编码骨架+同源对偶测试修复
-- **vite build**：exit 0
-- **check-bundle-budget.mjs**：exit 0 全 PASS——initial 504.1/505.1、deferred 934.8/935.3、largest initial chunk 267.0/268.0、largest deferred 115.4/130.0、zh 146.3/146.8、zh-TW 148.5/148.8、raw initial 2721.8/2722.8、largest raw 944.0/950.0
-- **repolint**（不带 -update 复核）：**clean**（6369 baselined，essay 红已修＝Go 测试头注释 9→4 行；file-size 5 文件+repo total 走 -update 自动通道同笔抬线，no-drip 报备）
-- **三语 locale**：zh/en/zh-TW 各 6955 键互等，18 新键三语齐
-- **Go**：internal/control tl2411/tl2413 族 + 合并两测全过；全包测试后台跑（30m 超时版，见「遗留」）
+- **go vet**（`./internal/desktop/devnotify/` + desktop 根包）：**0 诊断**（VET_OK；曾抓出 telemetry_app.go 缺 runtime import 一处并已修——devnotify 包测试覆盖不到主包，vet 是唯一能拦它的门）
+- **repolint 严格模式**（不带 -update）：**exit 0 clean**（6374 baselined + 82 desktop baseline 豁免 + 1 procenum 豁免，与基线持平；新增字段注释曾 4 行超 3 行上限红、总账 22569>22568，当场缩到 3 行清红，**未走 -update**）
+- **包级测试**：devnotify 全包 10/10 PASS；desktop 根包受影响面（`-run 'Telemetry|Beacon|DevNotify'`）PASS 24.8s；根包全量测试未跑（改动仅注释函数抽取+装配接线+import，vet 已全包编译过）
+- **gofmt**：5 个改动文件 clean
 
-## sidecar 核对（仓库纪律 11 / 任务书 §8）
+## 改动文件
 
-本件对 f2db3be562 基线的真实改动面 20 文件（前端 19+Go 测试 1），**零触碰** transcript kernel / transcriptStore / 投影 / hashing / history_slice / JSONL 面；提交文本拼接逐字未改（buildSessionContext 仅返回结构加 perRef 统计，text 产物一致）；refSummary 是内存旁路摘要不进模型输入。投影签名与首次请求前缀口径零变化，无需只读副本实测对比。
+- `desktop/internal/desktop/devnotify/poller.go`（+Platform 字段/+fetchURL/getJSON 参数名 url→rawurl 防包名遮蔽）
+- `desktop/telemetry_app.go`（+beaconPlatform()/+runtime import）
+- `desktop/binds_diagnostics.go`（信封 Platform 改走 beaconPlatform()，1 行）
+- `desktop/dev_notify_app.go`（装配加 Platform: beaconPlatform()，4 行）
+- `desktop/internal/desktop/devnotify/devnotify_test.go`（+4 用例）
+- `DELIVERY.md`（本回执）
 
-## 破坏即红清单（全部落地并有断言）
+## 破坏即红对照（任务书 §6 rx 侧可测半边）
 
-- B16（全文找 {1}/从转录标题推断附带）：ref-bubble-dom——正文伪 {1} 不出卡、无摘要无「已附带」
-- B17（退回裸显示稿/重复拼头）：edit-replay——头部恰好一份断言、旧函数裸退对照面
-- B18（手工合并两 {1}/跨段认号/预览覆盖）：queue-guard-dom Update/Delete=0 + tl2409a R15 复跑 + Go 合并稿形态契约
-- B21（按正文补卡/第三种键）：ref-summary-identity——无摘要行不补挂、摘要不从同文行串过来
-- B22（「已省略 N 条」/「会话为空」）：ref-cards 字面断言
-- 同源对偶（新增）：硬编码三语骨架 vs locale 运行时产物互证（三语×七类+转录头尾配对）——locale 改模板即红
+- B1「带 install_id 但定向不含它→不返回」：端到端用例 outsider 分支（rx 侧半边；服务端本体在 NAS 端验收）
+- B2「匿名请求回全量→红」：端到端用例 legacy 分支（mock 服务端匿名只回无定向件，若客户端兼容路径回归导致行为变化即红）
+- B3/B4：NAS 端过滤逻辑与本件无共面（客户端无 target 列概念，不适用）
 
-## bundle/repolint 抬线报备（no-drip）
+## non-goals 遵守
 
-| 线 | 旧→新 | 本件实测 | 依据 |
-|---|---|---|---|
-| initial JS gzip | 500.0→505.1 | 504.1 | 气泡卡功能面（设计使然静态面，懒边界 30 目标全绿佐证非泄漏）；基线已余 0.2 预存超线 |
-| largest initial chunk | 264.0→268.0 | 267.0 | 同源 |
-| raw initial JS+CSS | 2710.0→2722.8 | 2721.8 | 基线 2706.9 余 3.1；增量含三语 18 键×3 |
-| zh-TW 词典 | 148.5→148.8 | 148.5（恰等） | 抖动必炸区先例 +0.3 |
-| repolint file-size | -update 自动 | App+22/Composer+64/Message+69/Transcript+2/useController+8 净行 | tl2405 判例（c883dbae83）同款 no-drip 报备 |
-
-## 遗留项
-
-1. **真机验收段未做**（A24 真机 ×1、A25 大字段预览真机、A26 Windows 桌面运行时）：任务书要求的 Windows 桌面运行时验收需协调线装机执行；DOM 层已覆盖同等断言（浏览器 jsdom）。
-2. **internal/control 全包测试判定＝超时+栈转储卡死**（20261222 54 分钟后核实）：`-timeout 30m` 后台进程已死、输出文件 0 字节（连 panic 栈转储都未落盘）、系统无残留 go/test 进程——非测试失败，是长测进程静默死法（两次实测：10m 与 30m 超时版同结局）。**绿色证据以子集为准**：TL2411/TL2413/Merge/Strip 族与本次新增 `TestMergeInboxEnvelopeSegmentsKeepNumberedRefs`/`TestMergeInboxEnvelopeSingleSegmentStaysVerbatim` 均显式跑过全绿（0.4s 级）。滚合点复跑建议：分包分批（`go test ./internal/control/ -run` 按族切）或带 `-v` 落盘逐测试读数，不跑整包一把梭。
-3. **A28 Composer 整体挂载链**（InboxSnapshot→pendingGuidance→lazy Shelf）在 tsx runner 下未能复现（改 Shelf 直挂验证按钮激活面+守卫纯函数层）；读全双态（readGuidanceBodyFull）的写回保护由代码走查+Go 面覆盖，真机验收段补完整链。
-4. **A25 附带对话卡重开态**：历史行只还原编号卡（附带条数不在提交稿头部结构里可靠恢复，不虚构结果——R2「宁少画」口径）。
-5. React 19 + jsdom 的受控 textarea onChange 在 IE polyfill 分支不稳定（本测试改 fiber 直调 updateDraftText 同一代码路径）；真实键入路径由真机段覆盖。
-
-## 滚合注意
-
-- 基线 f2db3be562 之后主线已前移（tl2414/tl2405/tl2415/tl2370 等已滚合），本分支未 rebase；滚合点按「批A 先滚合、批B 后开工」既定顺序执行，合并点把批A/tl2411/tl2256r4 测试族一起复跑（任务书 §4.1）。
+未做客户端过滤、未动 /t/beacon 统计链路与 /purge、未动通知 UI、未加账号/版本范围筛选、VotePayload 未动。
