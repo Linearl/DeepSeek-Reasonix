@@ -13325,6 +13325,8 @@ func snapshotTabRuntimeLocked(tab *WorkspaceTab) tabRuntimeSnapshot {
 		AutopilotAskTimeoutEnabled: tab.AutopilotAskTimeoutEnabled,
 
 		AutopilotAskWait: tab.AutopilotAskWait,
+
+		AutopilotAskAutoContinue: tab.AutopilotAskAutoContinue,
 	}
 
 }
