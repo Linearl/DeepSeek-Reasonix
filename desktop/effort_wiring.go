@@ -269,6 +269,7 @@ func (h effortSwitchHost) NewEffortBootOptions(tab *tabcore.WorkspaceTab, snap t
 		AutopilotApprovalGrace:     tab.AutopilotApprovalGrace,
 		AutopilotAskTimeoutEnabled: tab.AutopilotAskTimeoutEnabled,
 		AutopilotAskWait:           tab.AutopilotAskWait,
+		AutopilotAskAutoContinue:   tab.AutopilotAskAutoContinue,
 		RequireKey:                 false,
 		StatsSource:                "desktop",
 		TaskStore:                  a.taskStore(),
