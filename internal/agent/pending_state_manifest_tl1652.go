@@ -428,4 +428,8 @@ var pendingStateManifest = []pendingStateEntry{
 	// 配对」的传输缓冲标志（下一笔 Write 即消费清除），非会话持久态；基线
 	// 2bc90635a6 同红（字段在基线已存在、测试与清单自基线零改动），非本支引入。
 	{"internal\\remote\\sshtest\\sftp_shim.go", "delayingChannel.pending", dispExplicitDrop, "tl2188r3 随件补登：测试 shim 延迟配对传输缓冲，丢配对仅测试退化秒回，无害"},
+	// tl2422 补登（tl2406 滚合漏登记）：流式重写器尾部空行合帧计数，写目标为
+	// 一次性 staging 文件——崩溃即弃、下次 flush 全量重跑自愈（源=盘上
+	// MEMORY.md+记忆文件，零丢失），非跨进程待落盘态。
+	{"internal\\memory\\index_flush_tl2406.go", "indexStreamWriter.pending", dispExplicitDrop, "tl2406 流式重写尾部空行合帧计数（崩塌即弃 staging，下次 flush 自愈重建，源盘上数据零丢失）"},
 }
