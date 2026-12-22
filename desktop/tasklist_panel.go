@@ -82,10 +82,14 @@ type TasklistTaskRow struct {
 	Leftover    string `json:"leftover"`    // partial 备注
 	BlockReason string `json:"blockReason"` // blocked 原因
 	GroupTag    string `json:"groupTag"`
-	// Note = commit_ref 备注列（tl.py set --note 落点）。tl2160 第12项：
+	// Note = commit_ref 备注列（tl2160 第12项：
 	// watching 行的观察期起算/截止日从这里解析（「观察期 20261216→20261230」
 	// 现行格式）；其余行为空或普通备注，前端零消费。
 	Note string `json:"note"`
+	// TargetPack = 排期目标包号（tl2420）。0 = 未排期（tasks.target_pack IS NULL
+	// 归一）；旧库无该列时恒 0——读侧用 tasklistTasksHasTargetPack 探测降级，
+	// 不依赖迁移先跑（nil 形态验收：旧库读不崩）。
+	TargetPack int `json:"targetPack"`
 }
 
 // TasklistQueryFilters is the 任务列表 tab filter bar（全部可空 = 不过滤）。
@@ -98,6 +102,10 @@ type TasklistQueryFilters struct {
 	CreatedTo   string `json:"createdTo"`   // YYYY-MM-DD（含）
 	Limit       int    `json:"limit"`       // 行上限；<=0 用 tasklistQueryLimit
 	Offset      int    `json:"offset"`      // tl2159 懒加载续载：跳过前 offset 行（分页；0 = 首批）
+	// TargetPack（tl2420）：0 = 不过滤；-1 = 仅未排期（target_pack IS NULL/0）；
+	// >0 = 精确包号。旧库无列时：未排期筛选等价于全量（该库全部未排期），
+	// 包号筛选返回空集（buildTasklistWhere 内降级）。
+	TargetPack int `json:"targetPack"`
 }
 
 // TasklistQueryResult is the 任务列表 tab payload.
@@ -107,6 +115,62 @@ type TasklistQueryResult struct {
 	Total     int               `json:"total"`     // 命中总数（不受 limit 截断影响）
 	Limited   bool              `json:"limited"`   // true = rows 被 limit 截断
 	ElapsedMs int64             `json:"elapsedMs"` // 本次查询耗时（性能验收 <10ms 量级可见化）
+}
+
+// TasklistVersion is one row of the tl2420 versions 表（包级元数据：包号 /
+// 版本串 / 出包日期 / 状态 planned|released|void / 备注）。status=released 的包
+// target 锁定（tl.py set --target 拒改），前端据此在下拉里置灰。
+type TasklistVersion struct {
+	Pack        int    `json:"pack"`
+	Version     string `json:"version"`
+	ReleaseDate string `json:"releaseDate"`
+	Status      string `json:"status"`
+	Note        string `json:"note"`
+}
+
+// TasklistVersionsResult is the ListTasklistVersions payload. Versions 在 Go
+// 侧保证非 null 空数组；旧库无 versions 表 → 空数组 + HasTable=false（前端下拉
+// 退化为「未排期」单项，不报错——nil 形态）。
+type TasklistVersionsResult struct {
+	Path     string            `json:"path"`
+	HasTable bool              `json:"hasTable"`
+	Versions []TasklistVersion `json:"versions"`
+}
+
+// ListTasklistVersions reads the tl2420 versions table (pack DESC) for the
+// 面板「目标版本」下拉与筛选选项。只读直连（同 QueryTasks 通道）；表不存在
+// （旧库）返回空数组不报错。
+func (a *App) ListTasklistVersions(path string) (*TasklistVersionsResult, error) {
+	resolved := resolveTasklistDBPath(path)
+	if err := statTasklistDB(resolved); err != nil {
+		return nil, err
+	}
+	db, err := openTasklistReadOnly(resolved)
+	if err != nil {
+		return nil, fmt.Errorf("任务数据库无法打开（只读模式）：%w", err)
+	}
+	out := &TasklistVersionsResult{Path: resolved, Versions: []TasklistVersion{}}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='versions'`).Scan(&n); err != nil || n == 0 {
+		return out, nil // 旧库无 versions 表：空结果（nil 形态，不崩）
+	}
+	rows, err := db.Query(`SELECT pack, COALESCE(version,''), COALESCE(release_date,''), status, COALESCE(note,'') FROM versions ORDER BY pack DESC`)
+	if err != nil {
+		return nil, fmt.Errorf("任务数据库读取失败：%w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var v TasklistVersion
+		if err := rows.Scan(&v.Pack, &v.Version, &v.ReleaseDate, &v.Status, &v.Note); err != nil {
+			return nil, fmt.Errorf("任务数据库读取失败：%w", err)
+		}
+		out.Versions = append(out.Versions, v)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("任务数据库读取失败：%w", err)
+	}
+	out.HasTable = true
+	return out, nil
 }
 
 // TestTasklistDBResult is the 实验室「测试连接」payload.
@@ -315,7 +379,7 @@ func (a *App) QueryTasks(path string, filters TasklistQueryFilters) (*TasklistQu
 	if err != nil {
 		return nil, fmt.Errorf("任务数据库无法打开（只读模式）：%w", err)
 	}
-	where, args := buildTasklistWhere(filters)
+	where, args := buildTasklistWhere(filters, tasklistTasksHasTargetPack(db))
 	limit := filters.Limit
 	if limit <= 0 || limit > 2000 {
 		limit = tasklistQueryLimit
@@ -330,7 +394,12 @@ func (a *App) QueryTasks(path string, filters TasklistQueryFilters) (*TasklistQu
 	if err := db.QueryRow(`SELECT COUNT(*) FROM tasks`+where, args...).Scan(&total); err != nil {
 		return nil, fmt.Errorf("任务数据库读取失败：%w", err)
 	}
-	rows, err := db.Query(`SELECT num, title, status, COALESCE(prio_mark,''), COALESCE(domain,''), COALESCE(created_at,''), COALESCE(done_at,''), COALESCE(leftover,''), COALESCE(block_reason,''), COALESCE(group_tag,''), COALESCE(commit_ref,'') FROM tasks`+where+` ORDER BY num DESC LIMIT ? OFFSET ?`, append(args, limit, offset)...)
+	// tl2420：target_pack 列按库探测（旧库无列 → 字面 0，全行归一未排期，读不崩）。
+	tpCol := "0"
+	if tasklistTasksHasTargetPack(db) {
+		tpCol = "COALESCE(target_pack,0)"
+	}
+	rows, err := db.Query(`SELECT num, title, status, COALESCE(prio_mark,''), COALESCE(domain,''), COALESCE(created_at,''), COALESCE(done_at,''), COALESCE(leftover,''), COALESCE(block_reason,''), COALESCE(group_tag,''), COALESCE(commit_ref,''), `+tpCol+` FROM tasks`+where+` ORDER BY num DESC LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 	if err != nil {
 		return nil, fmt.Errorf("任务数据库读取失败：%w", err)
 	}
@@ -340,7 +409,7 @@ func (a *App) QueryTasks(path string, filters TasklistQueryFilters) (*TasklistQu
 	out := &TasklistQueryResult{Path: resolved, Total: total, Limited: total > offset+limit, Rows: []TasklistTaskRow{}}
 	for rows.Next() {
 		var r TasklistTaskRow
-		if err := rows.Scan(&r.Num, &r.Title, &r.Status, &r.Priority, &r.Domain, &r.CreatedAt, &r.DoneAt, &r.Leftover, &r.BlockReason, &r.GroupTag, &r.Note); err != nil {
+		if err := rows.Scan(&r.Num, &r.Title, &r.Status, &r.Priority, &r.Domain, &r.CreatedAt, &r.DoneAt, &r.Leftover, &r.BlockReason, &r.GroupTag, &r.Note, &r.TargetPack); err != nil {
 			return nil, fmt.Errorf("任务数据库读取失败：%w", err)
 		}
 		out.Rows = append(out.Rows, r)
@@ -354,7 +423,9 @@ func (a *App) QueryTasks(path string, filters TasklistQueryFilters) (*TasklistQu
 
 // buildTasklistWhere AND-combines the filter bar into a WHERE clause with
 // bound parameters (无字符串拼接用户输入——搜索词走参数化+LIKE 转义).
-func buildTasklistWhere(filters TasklistQueryFilters) (string, []any) {
+// hasTargetPack（tl2420）：false = 旧库无 target_pack 列——「未排期」筛选
+// 退化为无条件（该库全部行都未排期，语义等价），包号筛选恒空集（0=1）。
+func buildTasklistWhere(filters TasklistQueryFilters, hasTargetPack bool) (string, []any) {
 	var conds []string
 	var args []any
 	if s := strings.TrimSpace(filters.Status); s != "" {
@@ -393,10 +464,36 @@ func buildTasklistWhere(filters TasklistQueryFilters) (string, []any) {
 		conds = append(conds, `COALESCE(created_at,'') < date(?, '+1 day')`)
 		args = append(args, to)
 	}
+	// tl2420 排期筛选：TargetPack<0 = 未排期（含历史 NULL 与 0）；>0 = 精确包号。
+	if f := filters.TargetPack; f != 0 && hasTargetPack {
+		if f < 0 {
+			conds = append(conds, `COALESCE(target_pack,0) = 0`)
+		} else {
+			conds = append(conds, `COALESCE(target_pack,0) = ?`)
+			args = append(args, f)
+		}
+	} else if f > 0 {
+		conds = append(conds, `0 = 1`) // 旧库无列：包号筛选必空（无行能匹配）
+	}
 	if len(conds) == 0 {
 		return "", nil
 	}
 	return " WHERE " + strings.Join(conds, " AND "), args
+}
+
+// tasklistTasksHasTargetPack probes whether this db's tasks table carries the
+// tl2420 target_pack column（旧库兼容：无列 → false，读路径全部降级为「未排期」，
+// 不依赖迁移先跑）。探测走 sqlite_master 建表 SQL 文本包含性——PRAGMA table_info
+// 各驱动 Scan 形态不稳，文本探测零 Scan 面且只读。不缓存：迁移只加列，缓存会
+// 在「迁移后首个查询」给出 stale false（纯优化层失败模式第九族：缓存不得成为
+// 失败源）；单次探测一条读语句，成本可忽略。
+func tasklistTasksHasTargetPack(db *sql.DB) bool {
+	var createSQL sql.NullString
+	err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='tasks'`).Scan(&createSQL)
+	if err != nil {
+		return false
+	}
+	return strings.Contains(createSQL.String, "target_pack")
 }
 
 // escapeTasklistLike escapes LIKE wildcards in user search input.
