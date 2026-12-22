@@ -277,9 +277,9 @@ func TestInjectionBudgetFallback(t *testing.T) {
 	for i := range 5 {
 		desc := strings.Repeat("x", 6000)
 		m := Memory{
-			ID:    fmt.Sprintf("mem-%02d", i),
-			Name:  fmt.Sprintf("fact-%02d", i),
-			Title: fmt.Sprintf("Fact %02d", i),
+			ID:          fmt.Sprintf("mem-%02d", i),
+			Name:        fmt.Sprintf("fact-%02d", i),
+			Title:       fmt.Sprintf("Fact %02d", i),
 			Description: desc, Type: TypeProject, Scope: FactScopeProject, Body: "b",
 			CreatedAt: injectionTestNow.Add(-time.Duration(50-i) * 24 * time.Hour),
 			UpdatedAt: injectionTestNow.Add(-time.Duration(50-i) * 24 * time.Hour),
@@ -304,9 +304,9 @@ func TestInjectionBudgetFallback(t *testing.T) {
 	small := recallTestStore(t)
 	for i := range 3 {
 		recallTestWrite(t, small.Dir, Memory{
-			ID:    fmt.Sprintf("mem-%02d", i),
-			Name:  fmt.Sprintf("fact-%02d", i),
-			Title: fmt.Sprintf("Fact %02d", i),
+			ID:          fmt.Sprintf("mem-%02d", i),
+			Name:        fmt.Sprintf("fact-%02d", i),
+			Title:       fmt.Sprintf("Fact %02d", i),
 			Description: "tiny", Type: TypeProject, Scope: FactScopeProject, Body: "b",
 		})
 	}
@@ -323,9 +323,9 @@ func TestInjectionNoticeLine(t *testing.T) {
 	// 25 cold facts (trimmed) + 1 live fact (kept) → notice with count 25.
 	for i := range 25 {
 		recallTestWrite(t, store.Dir, Memory{
-			ID:    fmt.Sprintf("mem-cold-%02d", i),
-			Name:  fmt.Sprintf("cold-%02d", i),
-			Title: fmt.Sprintf("Cold %02d", i),
+			ID:          fmt.Sprintf("mem-cold-%02d", i),
+			Name:        fmt.Sprintf("cold-%02d", i),
+			Title:       fmt.Sprintf("Cold %02d", i),
 			Description: "silent", Type: TypeProject, Scope: FactScopeProject, Body: "b",
 			CreatedAt: injectionTestNow.Add(-60 * 24 * time.Hour),
 			UpdatedAt: injectionTestNow.Add(-60 * 24 * time.Hour),
@@ -347,9 +347,9 @@ func TestInjectionNoticeLine(t *testing.T) {
 	light := recallTestStore(t)
 	for i := range 5 {
 		recallTestWrite(t, light.Dir, Memory{
-			ID:    fmt.Sprintf("mem-cold-%02d", i),
-			Name:  fmt.Sprintf("cold-%02d", i),
-			Title: fmt.Sprintf("Cold %02d", i),
+			ID:          fmt.Sprintf("mem-cold-%02d", i),
+			Name:        fmt.Sprintf("cold-%02d", i),
+			Title:       fmt.Sprintf("Cold %02d", i),
 			Description: "silent", Type: TypeProject, Scope: FactScopeProject, Body: "b",
 			CreatedAt: injectionTestNow.Add(-60 * 24 * time.Hour),
 			UpdatedAt: injectionTestNow.Add(-60 * 24 * time.Hour),
@@ -381,9 +381,9 @@ func TestInjectionTokenBudget(t *testing.T) {
 			desc = strings.Repeat("d", 220)
 		}
 		recallTestWrite(t, store.Dir, Memory{
-			ID:    fmt.Sprintf("mem-%04d", i),
-			Name:  fmt.Sprintf("fact-%04d", i),
-			Title: fmt.Sprintf("Fact %04d", i),
+			ID:          fmt.Sprintf("mem-%04d", i),
+			Name:        fmt.Sprintf("fact-%04d", i),
+			Title:       fmt.Sprintf("Fact %04d", i),
 			Description: desc, Type: TypeProject, Scope: FactScopeProject, Body: "b",
 		})
 	}
@@ -409,9 +409,9 @@ func TestSearchFullPoolUnderSlim(t *testing.T) {
 	store := recallTestStore(t)
 	for i := range 30 {
 		recallTestWrite(t, store.Dir, Memory{
-			ID:    fmt.Sprintf("mem-%02d", i),
-			Name:  fmt.Sprintf("fact-%02d", i),
-			Title: fmt.Sprintf("Fact %02d", i),
+			ID:          fmt.Sprintf("mem-%02d", i),
+			Name:        fmt.Sprintf("fact-%02d", i),
+			Title:       fmt.Sprintf("Fact %02d", i),
 			Description: fmt.Sprintf("subject number %02d", i), Type: TypeProject, Scope: FactScopeProject, Body: "body",
 			CreatedAt: injectionTestNow.Add(-60 * 24 * time.Hour),
 			UpdatedAt: injectionTestNow.Add(-60 * 24 * time.Hour),

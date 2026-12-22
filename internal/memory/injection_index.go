@@ -98,6 +98,7 @@ type injectionLine struct {
 //   - a 20K-rune budget admits lines most-recently-recalled-first (item 4);
 //   - omitting ≥InjectionNoticeMinOmitted facts prepends the adaptive notice
 //     (item 7).
+//
 // Pinned facts are exempt from every cut.
 func (s Store) RenderInjectionIndex(all []Memory, now time.Time) string {
 	memories := all

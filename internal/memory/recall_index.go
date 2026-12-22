@@ -70,10 +70,10 @@ func (s Store) fingerprint() string {
 	}
 	h := sha256.New()
 	for _, dir := range s.dirs() {
-	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
-	if strings.Contains(dir, "..") {
-		continue
-	}
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(dir, "..") {
+			continue
+		}
 		if dir == "" {
 			continue
 		}
