@@ -174,7 +174,7 @@ func newMultiEditMergeAgent(t *testing.T, path string) *Agent {
 		t.Fatal(err)
 	}
 	reg := tool.NewRegistry()
-	for _, name := range []string{"read_file", "multi_edit", "edit_file"} {
+	for _, name := range []string{"read_file", "multi_edit", "edit_file", "write_file"} {
 		tl, ok := tool.LookupBuiltin(name)
 		if !ok {
 			t.Fatalf("%s builtin missing", name)
@@ -342,5 +342,50 @@ func TestMergeFallbackDoesNotCountAReadThatHasNotRunYet(t *testing.T) {
 	// whole write stays blocked, so NEITHER edit may land.
 	if strings.Contains(string(data), "l26-edited") || strings.Contains(string(data), "l03-edited") {
 		t.Fatal("a read scheduled after the write must not complete the coverage (B4): the write stays blocked whole")
+	}
+}
+
+// 调用方实参形态 (write_file, 真实工具端到端): an overwrite citing a token
+// whose window plus another real read's window covers the whole file passes
+// via the merge; the cited token binds to the operation.
+func TestWriteFileOverwriteCitingHeadTokenMergesTheTailRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "body.md")
+	a := newMultiEditMergeAgent(t, path)
+
+	head := mergeArgsJSON(t, map[string]any{"path": path, "offset": 0, "limit": 6})
+	tail := mergeArgsJSON(t, map[string]any{"path": path, "offset": 6, "limit": 24})
+	results := relaxedEvidenceRound(t, a, []provider.ToolCall{
+		{ID: "r1", Name: "read_file", Arguments: head},
+		{ID: "r2", Name: "read_file", Arguments: tail},
+	})
+	token := sourceTokenFromResult(results[0])
+	if token == "" {
+		t.Fatalf("head read carries no token: %q", results[0])
+	}
+
+	lines := make([]string, 0, 30)
+	for i := 1; i <= 30; i++ {
+		lines = append(lines, fmt.Sprintf("w%02d", i))
+	}
+	write := mergeArgsJSON(t, map[string]any{
+		"path":         path,
+		"content":      strings.Join(lines, "\n") + "\n",
+		"source_token": token,
+	})
+	relaxedEvidenceRound(t, a, []provider.ToolCall{
+		{ID: "w1", Name: "write_file", Arguments: write},
+	})
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "w01") || !strings.Contains(string(data), "w30") {
+		t.Fatalf("write_file overwrite citing the head token must apply:\n%s", data)
+	}
+
+	id := evidence.OperationID("write_file", json.RawMessage(write))
+	op, ok := a.operations().Get(id)
+	if !ok || !containsString(op.SourceTokens, token) {
+		t.Fatalf("the cited head token must bind to the operation: %+v", op)
 	}
 }
