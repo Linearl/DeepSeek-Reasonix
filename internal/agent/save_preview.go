@@ -31,8 +31,13 @@ func SessionPreviewWithError(path string) (string, int, error) {
 // the noise rows the preview must not show. Empty output marks a noise-only
 // turn (a bare file dump, an empty steer) that carries nothing recognizable —
 // the tail-first walk skips it and keeps looking at older turns.
+//
+// tl2414: numbered reference entry lines ({N} + locale template, tl2409 批A)
+// are dropped before the noise chain runs; a pure-entry-line turn resolves
+// to "" and falls through to older turns. Data untouched (A30 对偶).
 func sessionPreviewNoiseless(msg provider.Message) string {
-	text := strings.TrimSpace(StripPasteDisplayLabel(previewProse(UserMessageText(msg))))
+	text := StripNumberedReferenceEntryLines(UserMessageText(msg))
+	text = strings.TrimSpace(StripPasteDisplayLabel(previewProse(text)))
 	// previewProse deliberately keeps a prompt that is nothing but @file
 	// references verbatim ("there is nothing else to show"); for the preview
 	// that IS the noise the user asked us to filter (tl 1177), so a remaining
