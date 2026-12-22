@@ -305,3 +305,68 @@ func TestRuntimeSettings2362RestoreClosedPreferenceStaysCleared(t *testing.T) {
 	}
 	tl2362AssertTabSix(t, tab, tl2362Six{}, "restore with a closed preference must not resurrect any of the six settings")
 }
+
+// ── 关闭对照（E2.3：开关关闭仍须全部通过）───────────────────────────────────
+
+// ⑦ 续跑开关关闭时，快照与两条重建装配面都不得意外开启其余设置——修复是把
+// tab 的真值随前五项传播，不是「一律补 true」：关态输入必须原样传播为关。
+func TestRuntimeSettings2362ClosedSwitchStaysClosedAcrossAssembly(t *testing.T) {
+	isolateDesktopUserDirs(t)
+	app := NewApp()
+	app.ctx = context.Background()
+	app.readyHook = func() {}
+	tab, _ := tl2362SixValueTab(t, app, "tl2362-closed-assembly")
+	tab.AutopilotAskAutoContinue = false
+	want := tl2362DistinctSix
+	want.AskAutoContinue = false
+
+	snap := snapshotTabRuntimeLocked(tab)
+	if snap.AutopilotAskAutoContinue {
+		t.Fatal("closed auto-continue must not be re-enabled by the runtime snapshot")
+	}
+	h := effortSwitchHost{effortFetchHost{app}}
+	effortOpts := h.NewEffortBootOptions(tab, snap, "official-ds/deepseek-v4-pro", "low", nil, nil)
+	gotEffort := tl2362Six{effortOpts.Autopilot, effortOpts.MaxRuntime, effortOpts.AutopilotApprovalGrace, effortOpts.AutopilotAskTimeoutEnabled, effortOpts.AutopilotAskWait, effortOpts.AutopilotAskAutoContinue}
+	if gotEffort != want {
+		t.Fatalf("closed-switch effort assembly drifted — got %+v, want %+v", gotEffort, want)
+	}
+	clearOpts := app.clearSessionBuildOptions(tab, snap, newTabSink(tab.ID, app, context.Background()), nil)
+	gotClear := tl2362Six{clearOpts.Autopilot, clearOpts.MaxRuntime, clearOpts.AutopilotApprovalGrace, clearOpts.AutopilotAskTimeoutEnabled, clearOpts.AutopilotAskWait, clearOpts.AutopilotAskAutoContinue}
+	if gotClear != want {
+		t.Fatalf("closed-switch clear-session assembly drifted — got %+v, want %+v", gotClear, want)
+	}
+}
+
+// ── effort 回退重建整链（E2：等待真实控制器替换）────────────────────────────
+
+// ⑧ 快路径 decline 的 effort 切换走后台回退重建（tl1388）：等待真实控制器
+// 替换完成后，六项设置保持、替换控制器仍带 unattended 姿态。参照
+// async_effort_rebuild_test.go 的 settle 轮询，不用固定睡眠冒充完成。
+func TestRuntimeSettings2362EffortFallbackRebuildKeepsSixFieldsAndPosture(t *testing.T) {
+	asyncEffortTestConfig(t)
+	app := NewApp()
+	app.ctx = context.Background()
+	app.readyHook = func() {}
+	dir := config.SessionDir()
+	tab, oldCtrl := asyncEffortTab(t, app, dir, func(string) {})
+	tab.Autopilot = tl2362DistinctSix.On
+	tab.AutopilotMaxRuntime = tl2362DistinctSix.MaxRuntime
+	tab.AutopilotApprovalGrace = tl2362DistinctSix.Grace
+	tab.AutopilotAskTimeoutEnabled = tl2362DistinctSix.AskTimeoutEnabled
+	tab.AutopilotAskWait = tl2362DistinctSix.AskWait
+	tab.AutopilotAskAutoContinue = tl2362DistinctSix.AskAutoContinue
+
+	if err := app.SetEffortForTab(tab.ID, "low"); err != nil {
+		t.Fatalf("declined effort switch returned an error: %v", err)
+	}
+	waitForEffortSettled(t, app, tab.ID)
+
+	if tab.Ctrl == oldCtrl {
+		t.Fatal("the fallback rebuild must replace the controller for the six settings to travel at all")
+	}
+	tl2362AssertTabSix(t, tab, tl2362DistinctSix, "after the effort fallback rebuild")
+	live, ok := tab.Ctrl.(*control.Controller)
+	if !ok || !live.AutopilotActive() {
+		t.Fatal("the replacement controller must carry the unattended posture the tab reassembled (options.Autopilot + positive bound)")
+	}
+}
