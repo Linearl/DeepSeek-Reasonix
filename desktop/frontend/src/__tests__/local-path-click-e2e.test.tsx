@@ -112,6 +112,19 @@ const { remarkLocalPathLinks, relativePathFromHref } = await import("../lib/loca
 const { localPathFromHref, RichMarkdownLink } = await import("../components/githubLink");
 const { ToastProvider } = await import("../lib/toast");
 const { MarkdownImageTabContext } = await import("../components/MarkdownImageContext");
+// tl2407: the chips share a module-level opener cache (TTL 15s). Preload the
+// English dict so submenu leaves render real labels, and expire the shared
+// cache per case so each one exercises its own discovery instead of reading
+// the previous case's snapshot.
+const { preloadLocale } = await import("../lib/i18n");
+await preloadLocale("en");
+let clockShiftMs = 0;
+const realDateNow = Date.now.bind(Date);
+Date.now = () => realDateNow() + clockShiftMs;
+function expireOpenersCache(): void {
+  clockShiftMs += 20_000;
+}
+expireOpenersCache();
 
 const markdownUrlTransform = (value: string) =>
   localPathFromHref(value) !== null || relativePathFromHref(value) !== null
@@ -189,6 +202,7 @@ console.log("\nheadless click-to-open e2e");
 
 // 4. Explicit markdown link to a local file keeps working through the same path.
 {
+  expireOpenersCache();
   const anchors = await renderClick("[验收单](file:///D:/docs/acceptance.md)");
   await act(async () => {
     anchors[0].dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
@@ -200,10 +214,25 @@ console.log("\nheadless click-to-open e2e");
   });
   const contextMenu = window.document.querySelector('[role="menu"]');
   ok(contextMenu !== null, "local path context menu opens on right click");
-  const vscodeItem = Array.from(contextMenu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])
-    .find((item) => item.textContent?.includes("VS Code"));
+  // tl2407: the openers moved into the "Open with ▸" submenu — the level-1
+  // panel must not carry any opener label, and the submenu trigger row is the
+  // only row with aria-haspopup.
   ok(!Array.from(contextMenu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])
-    .some((item) => item.textContent?.includes("使用 Finder 打开")), "file manager is not duplicated in the open-with list");
+    .some((item) => item.textContent?.includes("Open in VS Code")), "level-1 menu carries no opener label (tl2407 submenu)");
+  const openWithTrigger = Array.from(contextMenu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])
+    .find((item) => item.getAttribute("aria-haspopup") === "menu");
+  ok(openWithTrigger !== undefined, "the 'Open with ▸' submenu trigger is present");
+  await act(async () => {
+    openWithTrigger?.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    await Promise.resolve();
+  });
+  const flyout = window.document.querySelector(".context-menu--flyout");
+  ok(flyout !== null, "clicking the trigger expands the openers flyout");
+  const vscodeItem = Array.from(flyout?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])
+    .find((item) => item.textContent?.includes("VS Code"));
+  ok(!Array.from(flyout?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])
+    .some((item) => item.textContent?.includes("使用 Finder 打开") || item.textContent?.includes("Finder")),
+    "file manager is not duplicated in the open-with list");
   await act(async () => {
     vscodeItem?.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
   });
@@ -230,15 +259,23 @@ console.log("\nheadless click-to-open e2e");
 // 6. React StrictMode replays effect setup and cleanup in development. Opener
 // discovery after that replay must still populate the context menu.
 {
+  expireOpenersCache();
   const anchors = await renderClick("[严格模式](file:///D:/strict.md)", { strictMode: true });
   await act(async () => {
     anchors[0].dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     await Promise.resolve();
   });
-  const menus = window.document.querySelectorAll('[role="menu"]');
-  const strictMenu = menus[menus.length - 1];
-  ok(strictMenu?.textContent?.includes("VS Code") === true,
-    "StrictMode opener discovery populates the local-path menu");
+  // tl2407: the discovered openers live in the submenu — expand it and look
+  // inside the flyout panel.
+  const strictTrigger = Array.from(window.document.querySelectorAll<HTMLButtonElement>('[role="menu"] > [role="menuitem"]'))
+    .find((item) => item.getAttribute("aria-haspopup") === "menu");
+  await act(async () => {
+    strictTrigger?.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    await Promise.resolve();
+  });
+  const strictFlyout = window.document.querySelector(".context-menu--flyout");
+  ok(strictFlyout?.textContent?.includes("VS Code") === true,
+    "StrictMode opener discovery populates the local-path submenu");
   await act(async () => {
     window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
   });
@@ -246,6 +283,7 @@ console.log("\nheadless click-to-open e2e");
 
 // 7. Overlapping opener discovery keeps the latest response.
 {
+  expireOpenersCache();
   openerRaceMode = true;
   const anchors = await renderClick("[竞态](file:///D:/race.md)");
   await act(async () => {
@@ -255,9 +293,15 @@ console.log("\nheadless click-to-open e2e");
     anchors[0].dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 50 }));
     await Promise.resolve();
   });
-  const raceMenu = window.document.querySelector('[role="menu"]');
-  ok(openerRaceCalls === 2 && raceMenu?.textContent?.includes("Xcode") === true,
-    "latest opener discovery populates the local-path menu");
+  const raceTrigger = Array.from(window.document.querySelectorAll<HTMLButtonElement>('[role="menu"] > [role="menuitem"]'))
+    .find((item) => item.getAttribute("aria-haspopup") === "menu");
+  await act(async () => {
+    raceTrigger?.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    await Promise.resolve();
+  });
+  const raceFlyout = window.document.querySelector(".context-menu--flyout");
+  ok(openerRaceCalls === 2 && raceFlyout?.textContent?.includes("Xcode") === true,
+    "latest opener discovery populates the local-path submenu");
   await act(async () => {
     resolveStaleOpeners?.({
       openers: [{ id: "stale", name: "Stale Editor", kind: "editor" }],
@@ -265,7 +309,7 @@ console.log("\nheadless click-to-open e2e");
     });
     await Promise.resolve();
   });
-  ok(raceMenu?.textContent?.includes("Xcode") === true && !raceMenu?.textContent?.includes("Stale Editor"),
+  ok(raceFlyout?.textContent?.includes("Xcode") === true && !raceFlyout?.textContent?.includes("Stale Editor"),
     "stale opener discovery cannot replace the latest result");
 }
 
