@@ -6,7 +6,7 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22568,
-    "file-size": 176684,
+    "file-size": 176686,
     "function-size": 19836,
     "layering": 3,
     "marker": 0,
@@ -2114,7 +2114,7 @@
     "desktop/tabs.go": {
       "banner": 40,
       "complexity": 53,
-      "file-size": 13310,
+      "file-size": 13312,
       "function-size": 2579
     },
     "desktop/tabs_downgraded.go": {

@@ -1,12 +1,8 @@
 package main
 
-// tl2362 E1 六项运行设置传播对照：六项固定顺序 Autopilot / AutopilotMaxRuntime /
-// AutopilotApprovalGrace / AutopilotAskTimeoutEnabled / AutopilotAskWait /
-// AutopilotAskAutoContinue（task-544：提问已有答复、随后回合异常停止时额外续跑
-// 一次；不决定超时选哪个答案、不授予高危权限）。先证明哪些状态丢失，再做受限
-// 修复（E2）——不按「发现漏字段一律补 true」执行。
-//  各用例的预期值与实际读取面分开写死（测试自己的六元组），预期和实际不共用
-//  同一复制函数。时长取互不相同值以便肉眼与断言都能区分来源。
+// tl2362 六项传播对照：固定顺序 Autopilot/MaxRuntime/ApprovalGrace/
+// AskTimeoutEnabled/AskWait/AskAutoContinue；先证丢失再受限修复，不按
+// 「漏字段一律补 true」。预期值与实际读取面分开写死，时长互不相同防串位。
 
 import (
 	"context"
