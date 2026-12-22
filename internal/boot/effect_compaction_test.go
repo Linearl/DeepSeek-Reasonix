@@ -173,9 +173,22 @@ context_window = 40000
 	if rec.overflows == 0 {
 		t.Fatalf("no summary request overflowed; the fixture did not reproduce the dense-summary shape (summaries=%v samplings=%v)", rec.summaries, rec.samplings)
 	}
+	// #9818: after an overflow, the first fitting summary must shrink well
+	// below it (256 slack = tl2418 R4's constant schema growth + jitter). A
+	// real compaction failure — a success sized like its overflow — still trips.
 	for i := 1; i < len(rec.summaries); i++ {
-		if rec.summaries[i-1]+8192 > rec.window && rec.summaries[i] >= rec.summaries[i-1] {
-			t.Fatalf("summary request after an overflow did not shrink: %v", rec.summaries)
+		if rec.summaries[i-1]+8192 <= rec.window {
+			continue
+		}
+		j := i
+		for j < len(rec.summaries) && rec.summaries[j]+8192 > rec.window {
+			j++
+		}
+		if j >= len(rec.summaries) {
+			break
+		}
+		if rec.summaries[j] > rec.summaries[i-1]-256 {
+			t.Fatalf("summary after an overflow did not shrink: %v", rec.summaries)
 		}
 	}
 }

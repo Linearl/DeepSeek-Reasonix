@@ -154,7 +154,10 @@ func allowedRecoveryFor(code string, decision evidence.RecoveryDecision) []strin
 		return []string{tool.RecoveryAbandonEdit}
 	}
 	switch code {
-	case tool.WriteEvidenceStale, tool.WriteEvidenceMissing, tool.ReadSourceChanged:
+	case tool.WriteEvidenceStale:
+		// tl2418 R3: omit_source_token fits only a valid-but-partial token.
+		return []string{tool.RecoveryRereadTarget, tool.RecoveryOmitSourceToken, tool.RecoveryAbandonEdit}
+	case tool.WriteEvidenceMissing, tool.ReadSourceChanged:
 		return []string{tool.RecoveryRereadTarget, tool.RecoveryAbandonEdit}
 	case tool.VerificationReceiptMissing, tool.VerificationReceiptMismatch:
 		return []string{tool.RecoveryRunVerifier, tool.RecoveryMarkManual}

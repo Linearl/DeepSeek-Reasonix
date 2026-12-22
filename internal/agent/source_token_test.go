@@ -2,6 +2,8 @@ package agent
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"testing"
 
 	"reasonix/internal/evidence"
@@ -113,5 +115,52 @@ func TestFileReadsPublishASourceTokenAndOtherReadsDoNot(t *testing.T) {
 	}
 	if got := appendReceiptCitation("a done", evidence.Receipt{ID: "r_2", Success: true, Read: true, ToolName: "list_dir"}); got != "a done" {
 		t.Fatalf("a read with no versioned window must not carry a token: %q", got)
+	}
+}
+
+// tl2418 R2/R3 (A4): a valid-but-partial token rejection must offer the second
+// exit — omit source_token — both in the prose recovery and in the
+// machine-readable allowed_recovery set, so a multi-range write can recover by
+// resending without the token instead of looping on reread-and-cite.
+func TestPartialTokenRecoveryNamesTheOmitExit(t *testing.T) {
+	writer := evidenceWriter{target: tool.EvidenceTargetInfo{
+		Path: "/w/a.go", Snapshot: "ss1", WholeFile: true, Hashes: hashesFor("alpha", "beta", "gamma"),
+	}}
+	a, ledger := newEvidenceAgent(t, writer, true)
+	recordTokenObservation(ledger, "r_read1", "/w/a.go", "ss1", "alpha", "beta")
+
+	plan := &toolCallPlan{call: provider.ToolCall{Name: "write_file", Arguments: `{"path":"/w/a.go","source_token":"r_read1"}`}}
+	out, blocked := a.applyEvidenceGates(context.Background(), plan)
+	if !blocked || !out.blocked {
+		t.Fatalf("fixture: a partial token must still block: %+v (blocked=%v)", out, blocked)
+	}
+	if !strings.Contains(out.output, "omit source_token") {
+		t.Fatalf("recovery must name the omit-source_token exit (tl2418 R2): %q", out.output)
+	}
+	if out.diagnostic == nil {
+		t.Fatal("expected a diagnosed block")
+	}
+	if !slices.Contains(out.diagnostic.AllowedRecovery, tool.RecoveryOmitSourceToken) {
+		t.Fatalf("allowed_recovery must offer %q, got %v", tool.RecoveryOmitSourceToken, out.diagnostic.AllowedRecovery)
+	}
+}
+
+// tl2418 R3 (对偶): omit_source_token is a real exit only for a token that
+// was valid but covered part of the write. The other evidence codes have no
+// token to drop; offering the action there would point the model at a move
+// that cannot lift the rejection.
+func TestOmitSourceTokenOnlyOfferedForStaleEvidence(t *testing.T) {
+	stale := allowedRecoveryFor(tool.WriteEvidenceStale, evidence.RecoveryDecision{Retryable: true})
+	if !slices.Contains(stale, tool.RecoveryOmitSourceToken) {
+		t.Fatalf("stale evidence must offer the omit exit: %v", stale)
+	}
+	for _, code := range []string{tool.WriteEvidenceMissing, tool.ReadSourceChanged} {
+		actions := allowedRecoveryFor(code, evidence.RecoveryDecision{Retryable: true})
+		if slices.Contains(actions, tool.RecoveryOmitSourceToken) {
+			t.Fatalf("%s has no token to drop, must not offer the omit exit: %v", code, actions)
+		}
+		if !slices.Contains(actions, tool.RecoveryRereadTarget) || !slices.Contains(actions, tool.RecoveryAbandonEdit) {
+			t.Fatalf("%s keeps the plain reread/abandon pair: %v", code, actions)
+		}
 	}
 }

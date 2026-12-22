@@ -123,7 +123,7 @@ func (a *Agent) checkOperationEvidence(ctx context.Context, call provider.ToolCa
 	check.Target = info
 
 	if token := citedSourceToken(call.Arguments); token != "" {
-		return a.checkCitedSourceToken(call, check, info, token)
+		return a.checkCitedSourceToken(call, check, info, token, boundary)
 	}
 	observations := a.eligibleObservations(info.Path, boundary)
 	if info.Snapshot != "" {
