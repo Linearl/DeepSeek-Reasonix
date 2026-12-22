@@ -489,11 +489,11 @@ func TestChunkedSummaryRunEnforcesCallBudget(t *testing.T) {
 	a := New(prov, tool.NewRegistry(), extractStubSession(), Options{}, event.Discard)
 	run := newChunkedSummaryRun(a)
 	for i := range maxChunkedSummaryCalls {
-		if _, err := run.summarize(context.Background(), []provider.Message{{Role: provider.RoleUser, Content: "x"}}, extractMergeInstruction, 0); err != nil {
+		if _, err := run.summarizeMerge(context.Background(), []provider.Message{{Role: provider.RoleUser, Content: "x"}}, extractMergeInstruction, 0, false); err != nil {
 			t.Fatalf("call %d: %v", i+1, err)
 		}
 	}
-	if _, err := run.summarize(context.Background(), []provider.Message{{Role: provider.RoleUser, Content: "x"}}, extractMergeInstruction, 0); err == nil || !strings.Contains(err.Error(), "call budget exhausted") {
+	if _, err := run.summarizeMerge(context.Background(), []provider.Message{{Role: provider.RoleUser, Content: "x"}}, extractMergeInstruction, 0, false); err == nil || !strings.Contains(err.Error(), "call budget exhausted") {
 		t.Fatalf("budget error = %v", err)
 	}
 	if prov.calls != maxChunkedSummaryCalls {

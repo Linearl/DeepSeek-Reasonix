@@ -138,17 +138,29 @@ type chunkedSummaryRun struct {
 	mu    sync.Mutex
 	calls int
 	usage *provider.Usage
-	// tl2105b 增量3: per-fragment states the pending card's hover popover
-	// renders (分几段/几段在压/每段长度/每段进度). One entry per live work
-	// item; a half-split retires its parent (status "split") and appends the
-	// two halves, so the list stays the run's true work set.
+	// tl2105b 增量3 + tl2370: per-fragment states in SOURCE order (children
+	// insert at the parent's position); a retired parent stays as history.
 	segments []event.CompactionSegment
 	segSeq   int
+	// tl2370: the pass's request accounting + stage for the progress card.
+	// Segment/Merge count ACTUAL wire dispatches; Retry is a declared subset.
+	stats event.CompactionRunStats
+	stage string
 	// tl2120r3 L2: per-chunk digests, oldest first, mirrored under mu so a
 	// stale-context failure can stash the finished fragments for the
 	// incremental retry (segmentedRunCarry) instead of voiding the run.
 	parts []string
 }
+
+// Chunked-pass stage tokens (tl2370). Forward-only inside one pass; the
+// frontend localizes them (分段中/分段完成/合并中/待提交). "" = no stage
+// carried (legacy sender / single-summary pass).
+const (
+	compactionStageSegments     = "segments"
+	compactionStageSegmentsDone = "segments_done"
+	compactionStageMerging      = "merging"
+	compactionStageCommitting   = "committing"
+)
 
 // initParts sizes the digest mirror for one chunked round.
 func (r *chunkedSummaryRun) initParts(n int) {
@@ -173,9 +185,10 @@ func (r *chunkedSummaryRun) completedParts() []string {
 	return append([]string(nil), r.parts...)
 }
 
-// initSegments seeds one entry per byte-table chunk, oldest first. Tokens use
-// the planner ruler (estimateMessagesTokens) — the same 口径 the merge
-// grouping prices with, and transcript-content-free by construction.
+// initSegments seeds one entry per chunk, oldest first; tokens ride the SPLIT
+// planner ruler (estimatedPromptTokens — the caliber splitExtractChunks priced
+// with). The old estimateMessagesTokens census diverges with content
+// (诊断 §4.6) — restoring it fails TestSegmentTokensMatchPlanningCaliber.
 func (r *chunkedSummaryRun) initSegments(chunks [][]provider.Message) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -186,10 +199,13 @@ func (r *chunkedSummaryRun) initSegments(chunks [][]provider.Message) {
 			Index:    r.segSeq,
 			Status:   "pending",
 			Messages: len(chunk),
-			Tokens:   estimateMessagesTokens(modelInputMessages(chunk)),
+			Tokens:   r.a.estimatedPromptTokens(modelInputMessages(chunk)),
 		})
 	}
+	r.stats = event.CompactionRunStats{PlannedSegments: len(chunks)}
+	r.stage = compactionStageSegments
 	r.pushSegmentsLocked()
+	r.pushStatsLocked()
 }
 
 // pushSegmentsLocked hands the current snapshot to the pass meter (caller
@@ -200,6 +216,12 @@ func (r *chunkedSummaryRun) pushSegmentsLocked() {
 		copy(cp, r.segments)
 		r.a.compactionLiveSetSegments(cp)
 	}
+}
+
+// pushStatsLocked hands the current run stats + stage to the pass meter
+// (caller holds r.mu).
+func (r *chunkedSummaryRun) pushStatsLocked() {
+	r.a.compactionLiveSetRunStats(r.stats, r.stage)
 }
 
 // segmentRunning marks fragment id in flight.
@@ -224,31 +246,48 @@ func (r *chunkedSummaryRun) segmentDone(id int, outputTokens int) {
 	}
 }
 
-// segmentSplit retires fragment id (its digest now comes from two children)
-// and appends the halves, sizes included.
-func (r *chunkedSummaryRun) segmentSplit(id int, leftMessages, rightMessages int, leftTokens, rightTokens int) {
+// segmentSplit retires fragment id and inserts its halves AT the parent's
+// position, returning the two child indexes assigned under the SAME lock as
+// the insert (tl2370① — the old lastSegmentID()−1 back-derivation ran outside
+// that lock and swapped/miss-attributed under the parallel pool; restoring it
+// fails TestSegmentSplitConcurrentOwnership). The parent stays as "split"
+// history; segmentLocked refuses it, so it can never take a completion event.
+func (r *chunkedSummaryRun) segmentSplit(id int, leftMessages, rightMessages int, leftTokens, rightTokens int) (leftID, rightID int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if seg := r.segmentLocked(id); seg != nil {
-		seg.Status = "split"
-		for _, child := range []event.CompactionSegment{
-			{Messages: leftMessages, Tokens: leftTokens, Status: "pending"},
-			{Messages: rightMessages, Tokens: rightTokens, Status: "pending"},
-		} {
-			r.segSeq++
-			child.Index = r.segSeq
-			r.segments = append(r.segments, child)
-		}
-		r.pushSegmentsLocked()
+	seg := r.segmentLocked(id)
+	if seg == nil {
+		return 0, 0
 	}
+	seg.Status = "split"
+	leftID, rightID = r.segSeq+1, r.segSeq+2
+	children := []event.CompactionSegment{
+		{Index: leftID, Messages: leftMessages, Tokens: leftTokens, Status: "pending", Parent: id},
+		{Index: rightID, Messages: rightMessages, Tokens: rightTokens, Status: "pending", Parent: id},
+	}
+	// Insert at the parent's position (source order), parent row first.
+	at := r.indexOfSegmentLocked(id)
+	out := make([]event.CompactionSegment, 0, len(r.segments)+2)
+	out = append(out, r.segments[:at+1]...)
+	out = append(out, children...)
+	out = append(out, r.segments[at+1:]...)
+	r.segments = out
+	r.segSeq += 2
+	r.stats.SplitCount++
+	r.pushSegmentsLocked()
+	r.pushStatsLocked()
+	return leftID, rightID
 }
 
-// lastSegmentID names the two children segmentSplit just appended (rightmost
-// two indexes); the resilient half-split reads them right after a split.
-func (r *chunkedSummaryRun) lastSegmentID() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.segSeq
+// indexOfSegmentLocked returns the list position of segment id (-1 when
+// absent). Caller holds r.mu.
+func (r *chunkedSummaryRun) indexOfSegmentLocked(id int) int {
+	for i := range r.segments {
+		if r.segments[i].Index == id {
+			return i
+		}
+	}
+	return -1
 }
 
 func (r *chunkedSummaryRun) segmentLocked(id int) *event.CompactionSegment {
@@ -280,7 +319,7 @@ func (r *chunkedSummaryRun) requireCallsLocked(required int) error {
 	return nil
 }
 
-func (r *chunkedSummaryRun) summarize(ctx context.Context, fold []provider.Message, instructions string, reserveAfter int) (foldSummary, error) {
+func (r *chunkedSummaryRun) summarize(ctx context.Context, fold []provider.Message, instructions string, reserveAfter int, merge, retry bool) (foldSummary, error) {
 	if err := ctx.Err(); err != nil {
 		return foldSummary{}, err
 	}
@@ -295,6 +334,9 @@ func (r *chunkedSummaryRun) summarize(ctx context.Context, fold []provider.Messa
 	r.calls++
 	r.mu.Unlock()
 	res, err := r.a.foldToSummary(ctx, fold, instructions)
+	// tl2370: account this attempt's sends on return (a 429'd attempt still
+	// reached the wire; its usage is discarded when the resume overwrites res).
+	r.accountDispatch(res, merge, retry)
 	// Task 330: a mid-chain 429 waits THIS fragment out and resumes it - the
 	// already-summarized siblings are not redone (per-fragment wait, not a
 	// whole-chain restart). The resume call passes the shared budget like any
@@ -317,19 +359,76 @@ func (r *chunkedSummaryRun) summarize(ctx context.Context, fold []provider.Messa
 			return res, ctx.Err()
 		case <-time.After(wait):
 		}
-		resumed, resumeErr := r.a.foldToSummary(ctx, fold, instructions)
+		res, resumeErr := r.a.foldToSummary(ctx, fold, instructions)
 		if resumeErr == nil {
 			slog.Info("agent: summary fragment resumed after rate-limit wait",
 				"messages", len(fold))
-			res, err = resumed, nil
-		} else {
-			res, err = resumed, resumeErr
 		}
+		// The resume re-sends the SAME content: it counts as a retry (a
+		// declared subset of the merge/segment category, tl2370).
+		r.accountDispatch(res, merge, true)
+		return res, resumeErr
+	}
+	return res, err
+}
+
+// summarizeSegment is the fragment-summary entry (kind: segment).
+func (r *chunkedSummaryRun) summarizeSegment(ctx context.Context, fold []provider.Message, instructions string, reserveAfter int) (foldSummary, error) {
+	return r.summarize(ctx, fold, instructions, reserveAfter, false, false)
+}
+
+// summarizeMerge is the merge entry (kind: merge); retry marks the
+// input-shrunk re-send of the same group (tl2120r3 L3②).
+func (r *chunkedSummaryRun) summarizeMerge(ctx context.Context, fold []provider.Message, instructions string, reserveAfter int, retry bool) (foldSummary, error) {
+	return r.summarize(ctx, fold, instructions, reserveAfter, true, retry)
+}
+
+// accountDispatch folds one logical call's ACTUAL wire sends into the pass
+// stats (tl2370): the provider layer's HTTP attempt count (≥1 once the wire
+// was reached, 0 = never left, e.g. admission rejection). 逻辑调用(r.calls)
+// 与实际发送分开计数. Caller does NOT hold r.mu (takes it).
+func (r *chunkedSummaryRun) accountDispatch(res foldSummary, merge, retry bool) {
+	sends := 0
+	if res.Usage != nil && res.Usage.RequestCount > 0 {
+		sends = res.Usage.RequestCount
 	}
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	// tl2370: the run usage aggregate keeps the pre-refactor behavior — every
+	// attempt's usage folds in here (the refactor had dropped this line and
+	// voided the fold telemetry's RequestCount aggregate; caught by
+	// TestChunkedFallbackPreservesFocusAndAggregatesTelemetry).
 	r.usage = mergeSamplingUsage(r.usage, res.Usage)
-	r.mu.Unlock()
-	return res, err
+	if merge {
+		r.stats.MergeRequests += sends
+	} else {
+		r.stats.SegmentRequests += sends
+	}
+	if retry && sends > 0 {
+		r.stats.RetryRequests += sends
+	}
+	r.pushStatsLocked()
+}
+
+// setStage advances the pass stage (tl2370). Forward-only by convention;
+// late setStage calls after the meter stopped are no-ops (the meter gates).
+func (r *chunkedSummaryRun) setStage(stage string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.stage == stage {
+		return
+	}
+	r.stage = stage
+	r.pushStatsLocked()
+}
+
+// setReusedSegments records how many digests the incremental carry served
+// without a re-send (tl2370 复用不重发).
+func (r *chunkedSummaryRun) setReusedSegments(n int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.stats.ReusedSegments = n
+	r.pushStatsLocked()
 }
 
 // legacyExtractChunkSizes is the pre-tl2105b fixed table, unchanged: the
@@ -547,6 +646,9 @@ func (a *Agent) chunkedFoldSummary(ctx context.Context, fold []provider.Message,
 	// 「合并成功后至最终提交前」的窗口；确认安装后由
 	// clearSegmentedCarry 释放。
 	a.stashSegmentedCarry(fold, chunks, run.completedParts(), text, instructions)
+	// tl2370: the digest is complete and only the install/commit chain lies
+	// ahead — the card reads 待提交, not 压缩中.
+	run.setStage(compactionStageCommitting)
 	result.Text = text
 	return result, nil
 }
@@ -632,6 +734,8 @@ func (a *Agent) summarizeExtractChunks(ctx context.Context, chunks [][]provider.
 	if err != nil {
 		return "", err
 	}
+	run.setStage(compactionStageSegmentsDone)
+	run.setStage(compactionStageMerging)
 	mergeInstructions := extractMergeInstructionWithFocus(instructions)
 	text, err := a.mergeFragmentsWithRun(ctx, digests, mergeInstructions, run, 0)
 	if err != nil {
@@ -759,7 +863,7 @@ func (a *Agent) summarizeChunksToDigests(ctx context.Context, chunks [][]provide
 // behind a dropped 约 would be a fake actual). 0 = usage absent → callers
 // fall back to the estimate via segmentDoneOutTokens.
 func (a *Agent) extractFragmentResilient(ctx context.Context, chunk []provider.Message, instructions, mergeInstructions string, report func(grown bool), run *chunkedSummaryRun, reserveAfter int, segmentID int) (string, int, error) {
-	res, err := run.summarize(ctx, chunk, instructions, reserveAfter)
+	res, err := run.summarizeSegment(ctx, chunk, instructions, reserveAfter)
 	if err == nil {
 		// 任务 556: a leaf fragment finished — advance done/total. The #9082
 		// callback documented this leg ("report(false) marks one leaf
@@ -782,13 +886,17 @@ func (a *Agent) extractFragmentResilient(ctx context.Context, chunk []provider.M
 	// read straight from these lines plus the fragment-done lines below.
 	slog.Info("agent: summary fragment split",
 		"parent_messages", len(chunk), "left_messages", len(leftChunk), "right_messages", len(rightChunk))
-	// tl2105b 增量3: the popover's work set grows — the parent retires
-	// (status "split") and the halves join as fresh pending entries.
-	run.segmentSplit(segmentID, len(leftChunk), len(rightChunk),
-		estimateMessagesTokens(modelInputMessages(leftChunk)), estimateMessagesTokens(modelInputMessages(rightChunk)))
+	// tl2105b 增量3 + tl2370: parent retires as "split" history, halves join
+	// at its position (source order); IDs come back under the insert lock.
+	// Input readings ride the planner ruler (tl2370②).
+	leftID, rightID := run.segmentSplit(segmentID, len(leftChunk), len(rightChunk),
+		a.estimatedPromptTokens(modelInputMessages(leftChunk)), a.estimatedPromptTokens(modelInputMessages(rightChunk)))
+	if leftID == 0 {
+		// The parent already retired (a sibling's failure cancelled this
+		// worker mid-split): nothing to track, the run is over anyway.
+		return "", 0, err
+	}
 	report(true)
-	leftID := run.lastSegmentID()
-	rightID := run.lastSegmentID() - 1
 	left, leftOut, err := a.extractFragmentResilient(ctx, leftChunk, instructions, mergeInstructions, report, run, reserveAfter+2, leftID)
 	if err != nil {
 		return "", 0, err
@@ -932,7 +1040,7 @@ func shrinkMergeGroup(group []string, target int) ([]string, bool) {
 // truncated, bisection bottomed out at "no progress" and voided the whole
 // 12.5-minute run).
 func (a *Agent) mergeGroup(ctx context.Context, group []string, instructions string, run *chunkedSummaryRun, depth, reserveAfter int) (string, error) {
-	merged, err := run.summarize(ctx, mergeDigestMessages(group), instructions, reserveAfter)
+	merged, err := run.summarizeMerge(ctx, mergeDigestMessages(group), instructions, reserveAfter, false)
 	if err == nil {
 		return strings.TrimSpace(merged.Text), nil
 	}
@@ -954,7 +1062,7 @@ func (a *Agent) mergeGroup(ctx context.Context, group []string, instructions str
 			"group", len(group),
 			"before_tokens", estimateMessagesTokens(mergeDigestMessages(group)),
 			"after_tokens", estimateMessagesTokens(mergeDigestMessages(shrunk)))
-		retried, retryErr := run.summarize(ctx, mergeDigestMessages(shrunk), instructions, reserveAfter)
+		retried, retryErr := run.summarizeMerge(ctx, mergeDigestMessages(shrunk), instructions, reserveAfter, true)
 		if retryErr == nil {
 			return strings.TrimSpace(retried.Text), nil
 		}

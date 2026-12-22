@@ -6662,6 +6662,21 @@ export const zhTW: Record<DictKey, string> = {
   "compaction.segTokens": "輸入約 {n}",
   "compaction.segOutput": "輸出約 {n}",
   "compaction.segOutputDone": "輸出 {n}",
+  // tl2370：階段詞（後端 stage 直述）+ 計數行 + 父子段連結 + 復用態。
+  "compaction.stageSegmentsDone": "分段完成",
+  "compaction.stageMerging": "合併中",
+  "compaction.stageCommitting": "待提交",
+  "compaction.segReused": "復用",
+  "compaction.segChildOf": "屬 #{n}",
+  "compaction.segSplitTo": "已拆為 #{a}、#{b}",
+  "compaction.statPlanned": "初始計劃 {n} 段",
+  "compaction.statSplits": "運行時拆分 {n} 次",
+  "compaction.statSegReqs": "實際分段請求 {n}",
+  "compaction.statMergeReqs": "合併請求 {n}",
+  "compaction.statRetries": "其中重試 {n}",
+  "compaction.statReused": "復用不重發 {n} 段",
+  "compaction.statSession": "整次累計 {segs} 段 · {reqs} 請求",
+  "compaction.summaryTruncatedRow": "摘要缺尾：輸出被截斷，靠後寫入的條目可能缺失",
   // 任務 556 / tl1911: 壓縮進行中的即時估算讀數（chars÷4，統一帶 ~ 前綴）
   "compaction.liveReadout": "~{tokens} tokens · ~{tps} tokens/s",
   // tl1689: 壓縮卡 hover 指標卡（對標 tl1671 思考指標卡；資料取自壓縮卡既有
@@ -6681,6 +6696,17 @@ export const zhTW: Record<DictKey, string> = {
   "compaction.metricsReleasedValue": "{from} → {to}",
   "compaction.metricsInputLabel": "摘要輸入",
   "compaction.metricsInputValue": "命中 {hit} / 未命中 {miss}",
+  // tl2370：終局/失敗卡計數行（數字來自後端實測，缺數據整行隱藏）。
+  "compaction.metricsPlanLabel": "初始計劃",
+  "compaction.metricsPlanValue": "{n} 段",
+  "compaction.metricsPlanSplitValue": "{n} 段（運行時拆分 {splits} 次）",
+  "compaction.metricsRequestsLabel": "實際請求",
+  "compaction.metricsRequestsValue": "分段 {seg} · 合併 {merge}",
+  "compaction.metricsRequestsRetryValue": "分段 {seg} · 合併 {merge}（重試 {retry}）",
+  "compaction.metricsReusedLabel": "復用不重發",
+  "compaction.metricsReusedValue": "{n} 段",
+  "compaction.metricsSessionLabel": "整次累計",
+  "compaction.metricsSessionValue": "{segs} 段 · {reqs} 請求",
   // tl1559: 首個 token 估計到達前的佔位腿（摘要請求首 token 延遲空窗），
   // 呼叫面經 compactionLiveReadout 的 options 顯式啟用。
   "compaction.liveEstimating": "估算中…",

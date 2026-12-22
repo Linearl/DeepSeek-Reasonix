@@ -6676,6 +6676,21 @@ export const zh: Record<DictKey, string> = {
   "compaction.segTokens": "输入约 {n}",
   "compaction.segOutput": "输出约 {n}",
   "compaction.segOutputDone": "输出 {n}",
+  // tl2370：阶段词（后端 stage 直述）+ 计数行 + 父子段链接 + 复用态。
+  "compaction.stageSegmentsDone": "分段完成",
+  "compaction.stageMerging": "合并中",
+  "compaction.stageCommitting": "待提交",
+  "compaction.segReused": "复用",
+  "compaction.segChildOf": "属 #{n}",
+  "compaction.segSplitTo": "已拆为 #{a}、#{b}",
+  "compaction.statPlanned": "初始计划 {n} 段",
+  "compaction.statSplits": "运行时拆分 {n} 次",
+  "compaction.statSegReqs": "实际分段请求 {n}",
+  "compaction.statMergeReqs": "合并请求 {n}",
+  "compaction.statRetries": "其中重试 {n}",
+  "compaction.statReused": "复用不重发 {n} 段",
+  "compaction.statSession": "整次累计 {segs} 段 · {reqs} 请求",
+  "compaction.summaryTruncatedRow": "摘要缺尾：输出被截断，靠后写入的条目可能缺失",
   // 任务 556 / tl1911: 压缩进行中的实时估算读数（chars÷4，统一带 ~ 前缀）
   "compaction.liveReadout": "~{tokens} tokens · ~{tps} tokens/s",
   // tl1689: 压缩卡 hover 指标卡（对标 tl1671 思考指标卡；数据取自压缩卡既有
@@ -6695,6 +6710,17 @@ export const zh: Record<DictKey, string> = {
   "compaction.metricsReleasedValue": "{from} → {to}",
   "compaction.metricsInputLabel": "摘要输入",
   "compaction.metricsInputValue": "命中 {hit} / 未命中 {miss}",
+  // tl2370：终局/失败卡计数行（数字来自后端实测，缺数据整行隐藏）。
+  "compaction.metricsPlanLabel": "初始计划",
+  "compaction.metricsPlanValue": "{n} 段",
+  "compaction.metricsPlanSplitValue": "{n} 段（运行时拆分 {splits} 次）",
+  "compaction.metricsRequestsLabel": "实际请求",
+  "compaction.metricsRequestsValue": "分段 {seg} · 合并 {merge}",
+  "compaction.metricsRequestsRetryValue": "分段 {seg} · 合并 {merge}（重试 {retry}）",
+  "compaction.metricsReusedLabel": "复用不重发",
+  "compaction.metricsReusedValue": "{n} 段",
+  "compaction.metricsSessionLabel": "整次累计",
+  "compaction.metricsSessionValue": "{segs} 段 · {reqs} 请求",
   // tl1559: 首个 token 估计到达前的占位腿（摘要请求首 token 延迟空窗），
   // 调用面经 compactionLiveReadout 的 options 显式启用。
   "compaction.liveEstimating": "估算中…",

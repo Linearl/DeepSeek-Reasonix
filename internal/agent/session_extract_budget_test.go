@@ -119,7 +119,7 @@ func TestChunkedSummaryRunReservesCallsAfterRequest(t *testing.T) {
 	a := New(prov, tool.NewRegistry(), extractStubSession(), Options{}, event.Discard)
 	run := newChunkedSummaryRun(a)
 	run.calls = maxChunkedSummaryCalls - 1
-	_, err := run.summarize(context.Background(), []provider.Message{{Role: provider.RoleUser, Content: "x"}}, extractMergeInstruction, 1)
+	_, err := run.summarizeMerge(context.Background(), []provider.Message{{Role: provider.RoleUser, Content: "x"}}, extractMergeInstruction, 1, false)
 	if err == nil || !strings.Contains(err.Error(), "call budget exhausted") {
 		t.Fatalf("reservation error = %v", err)
 	}
@@ -136,11 +136,15 @@ func TestRecursiveRecoveryPreservesOuterCallBudget(t *testing.T) {
 		prov := &extractStubProvider{failFirst: 2, reply: "digest"}
 		a := New(prov, tool.NewRegistry(), extractStubSession(), Options{}, event.Discard)
 		run := newChunkedSummaryRun(a)
-		run.calls = maxChunkedSummaryCalls - 4
+		// tl2370: the resilient half-split needs the parent segment seeded
+		// (the split returns child ids under the parent's lock; an unseeded id
+		// fails fast instead of recursing).
 		chunk := []provider.Message{
 			{Role: provider.RoleUser, Content: "left"},
 			{Role: provider.RoleUser, Content: "right"},
 		}
+		run.initSegments([][]provider.Message{chunk})
+		run.calls = maxChunkedSummaryCalls - 4
 		_, _, err := a.extractFragmentResilient(context.Background(), chunk, extractFragmentInstruction(1, 1, ""), extractMergeInstruction, func(bool) {}, run, 1, 1)
 		if err == nil || !strings.Contains(err.Error(), "call budget exhausted") {
 			t.Fatalf("fragment recovery error = %v", err)
