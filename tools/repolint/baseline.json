@@ -5,7 +5,7 @@
     "complexity": 2807,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22568,
+    "essay": 22591,
     "file-size": 176684,
     "function-size": 19836,
     "layering": 3,
@@ -1301,6 +1301,9 @@
       "essay": 130,
       "file-size": 3617,
       "struct-state": 32
+    },
+    "desktop/internal/desktop/tabcore/wire_contract_2359_test.go": {
+      "essay": 23
     },
     "desktop/internal/desktop/theme/theme_binds_impl.go": {
       "complexity": 9,
