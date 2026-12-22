@@ -66,9 +66,10 @@ type indexClassification struct {
 // empty).
 type indexStreamWriter struct {
 	w             *bufio.Writer
-	pending       int  // consecutive strictly-empty lines not yet written
-	body          bool // any non-empty line written
-	headerWritten bool // "# Memory\n\n" prologue already written
+	pending       int   // consecutive strictly-empty lines not yet written
+	body          bool  // any non-empty line written
+	headerWritten bool  // "# Memory\n\n" prologue already written
+	bytes         int64 // total bytes written so far (tl2405 gate accounting)
 }
 
 // header writes the prologue for an empty preserved section with new entries.
@@ -77,6 +78,7 @@ func (s *indexStreamWriter) header() {
 	s.headerWritten = true
 	s.body = true
 	s.w.WriteString("# Memory\n\n")
+	s.bytes += int64(len("# Memory\n\n"))
 }
 
 // line writes one output line. Strictly empty lines are deferred so the
@@ -91,6 +93,7 @@ func (s *indexStreamWriter) line(text string) {
 	s.flushPending()
 	s.w.WriteString(text)
 	s.w.WriteByte('\n')
+	s.bytes += int64(len(text)) + 1
 	s.body = true
 }
 
@@ -239,8 +242,22 @@ func writeIndexStreaming(path, dir string, lines map[string]string, c indexClass
 	if c.hasIndex && c.trailingNewline && !sw.headerWritten && len(names) > 0 {
 		sw.line("")
 	}
+	// tl2405 file-level size gate: past IndexFileMaxBytes a giant append
+	// (≥ ManagedIndexLineMaxBytes) is refused, normal entries always pass —
+	// degrade this line only, never block the flush (failure-mode ⑨).
+	gateLines, gateBytes := 0, int64(0)
 	for _, n := range names {
-		sw.line(lines[n])
+		line := lines[n]
+		if len(line) >= ManagedIndexLineMaxBytes && sw.bytes+int64(len(line)) > IndexFileMaxBytes {
+			gateLines++
+			gateBytes += int64(len(line))
+			continue
+		}
+		sw.line(line)
+	}
+	if gateLines > 0 {
+		slog.Warn("memory: index size gate refused giant-line append; the fact file stays on disk without an index line",
+			"dir", dir, "lines", gateLines, "bytes", gateBytes, "file_bytes", sw.bytes, "budget", IndexFileMaxBytes)
 	}
 	sw.finish()
 	if err := bw.Flush(); err != nil {

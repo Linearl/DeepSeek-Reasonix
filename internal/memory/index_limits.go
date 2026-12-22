@@ -11,9 +11,11 @@ package memory
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // ManagedIndexLineMaxBytes caps one rendered MEMORY.md index line in bytes —
@@ -110,6 +112,58 @@ func classifyIndexLine(line string) indexLineClass {
 		return indexLineGiant
 	}
 	return indexLineKeep
+}
+
+// enforceMemorySizeCaps is the Save-path application of the tl2405 caps
+// (task book §二.1/§二.3, truncate-first): title/description collapse to their
+// single-line form and cap, the body caps at FactBodyMaxRunes, and the result
+// must still pass CheckIndexLineBudget. Fields within the caps pass through
+// byte-identical to the pre-cap path — normal entries are never cut, and a
+// cut is always loud (Warn: the fact's content changed, that must be
+// noticeable). Values are bounded before budget checks, the frontmatter
+// render, and the index render see them, so the stored file, the index line,
+// and the returned Memory all agree on the bounded shape.
+func enforceMemorySizeCaps(m Memory) (Memory, error) {
+	var cut []string
+	if t := oneLine(m.Title); utf8.RuneCountInString(t) > IndexTitleMaxRunes {
+		m.Title = truncateRunes(t, IndexTitleMaxRunes)
+		cut = append(cut, fmt.Sprintf("title:%d", utf8.RuneCountInString(t)))
+	}
+	if d := oneLine(m.Description); utf8.RuneCountInString(d) > IndexDescriptionMaxRunes {
+		m.Description = truncateRunes(d, IndexDescriptionMaxRunes)
+		cut = append(cut, fmt.Sprintf("description:%d", utf8.RuneCountInString(d)))
+	}
+	if n := utf8.RuneCountInString(m.Body); n > FactBodyMaxRunes {
+		m.Body = truncateRunes(m.Body, FactBodyMaxRunes)
+		cut = append(cut, fmt.Sprintf("body:%d", n))
+	}
+	if len(cut) > 0 {
+		slog.Warn("memory: oversized fact fields truncated to write-side caps",
+			"name", m.Name,
+			"fields", strings.Join(cut, ","),
+			"caps", fmt.Sprintf("title=%d,description=%d,body=%d", IndexTitleMaxRunes, IndexDescriptionMaxRunes, FactBodyMaxRunes))
+	}
+	if err := CheckIndexLineBudget(m.Name, m); err != nil {
+		return Memory{}, err
+	}
+	return m, nil
+}
+
+// CheckIndexLineBudget is tl2405's structural reject (task book §二.1): it
+// renders the managed index line for name/m and refuses writes whose rendered
+// line alone would exceed ManagedIndexLineMaxBytes. After field truncation a
+// compliant render cannot approach the budget (name is slug-bounded to ~250
+// bytes, title/description are rune-capped), so only a runaway identity — the
+// task book's "structurally impossible to comply" shape — can trip this;
+// truncate-first everywhere else, reject only here.
+func CheckIndexLineBudget(name string, m Memory) error {
+	line := renderIndexLine(name, m)
+	if len(line) <= ManagedIndexLineMaxBytes {
+		return nil
+	}
+	slog.Warn("memory: rendered index line exceeds the single-line budget; refusing write",
+		"name", name, "bytes", len(line), "budget", ManagedIndexLineMaxBytes)
+	return fmt.Errorf("memory %q: rendered index line is %d bytes, over the %d-byte single-line budget; the memory name must shrink", name, len(line), ManagedIndexLineMaxBytes)
 }
 
 // indexLineTargetName extracts the fact-file stem a rebuildable line points

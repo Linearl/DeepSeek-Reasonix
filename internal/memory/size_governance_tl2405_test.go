@@ -11,12 +11,11 @@ import (
 )
 
 // tl2405 size-governance tests: the write-side caps (field truncation, the
-// single-line budget reject, and the file-level size gate). Acceptance #1 is
-// break-it-red: the oversized-description test must fail on the pre-fix tree,
-// where Save writes the untruncated 5MB index line straight into MEMORY.md.
+// single-line budget reject, the file-level size gate). Acceptance #1 is
+// break-it-red: the oversized-description test fails on the pre-fix tree.
 
-// captureLogs redirects the default slog logger into a buffer for the test's
-// lifetime (same pattern as internal/agent log assertions).
+// captureLogs redirects the default slog logger into a buffer for the
+// test's lifetime (same pattern as internal/agent log assertions).
 func captureLogs(t *testing.T) *bytes.Buffer {
 	t.Helper()
 	var buf bytes.Buffer
@@ -130,6 +129,24 @@ func TestSaveTruncatesOversizedTitleAndBody(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "truncated") {
 		t.Fatalf("expected a truncation warning, got %q", logs.String())
+	}
+}
+
+// TestCheckIndexLineBudgetRejectsStructuralOverflow exercises the reject
+// branch: after field truncation a compliant render can never exceed the
+// budget, so only a runaway identity (an unslugged multi-KB name) can trip
+// it — the task book's "structurally impossible to comply" shape.
+func TestCheckIndexLineBudgetRejectsStructuralOverflow(t *testing.T) {
+	logs := captureLogs(t)
+	m := Memory{Name: strings.Repeat("n", 6000), Title: "t", Description: "d", Scope: FactScopeProject, Type: TypeProject}
+	if err := CheckIndexLineBudget(m.Name, m); err == nil {
+		t.Fatal("expected the single-line budget to reject a 6KB identity render")
+	}
+	if !strings.Contains(logs.String(), "single-line budget") {
+		t.Fatalf("expected a loud budget warning, got %q", logs.String())
+	}
+	if err := CheckIndexLineBudget("healthy-name", Memory{Title: "Healthy", Description: "short", Scope: FactScopeProject, Type: TypeProject}); err != nil {
+		t.Fatalf("healthy render rejected: %v", err)
 	}
 }
 
