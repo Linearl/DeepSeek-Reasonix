@@ -83,7 +83,14 @@ function isMidTurnPartialCard(item: Extract<Item, { kind: "notice" }>): boolean 
  * A late event after the turn settled keeps the turn_done mounting semantics.
  */
 export function withLiveTurnResult(s: State, summary: WireCompletionSummary): State {
-  if (!s.turnActive) return withTurnResult(s, summary);
+  // tl2410（H1 双真相源收敛）：live 门与 G5 strip 面读同一 live-face 判据
+  // （running || turnActive || live !== undefined——「工作中」面判定
+  // turnWorkingFacesPresent 的三信号）。此前本门只读 turnActive：reset 擦
+  // turnActive 而 delta 在途重建 live 时，completion_summary 走 !turnActive
+  // 分支直接挂卡，与「工作中」同屏——G5 修了 strip 面但 live 面未同步同源
+  // 判定（修模式不修形态的另一半）。三信号全空的收尾态（turn_done 后迟到
+  // completion_summary）仍走 withTurnResult，turn_done 挂载语义不变。
+  if (!(s.running || s.turnActive || s.live !== undefined)) return withTurnResult(s, summary);
   const items = s.items.some((item) => item.kind === "notice" && item.variant === "completion")
     ? s.items.filter((item) => !(item.kind === "notice" && item.variant === "completion"))
     : s.items;
