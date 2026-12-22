@@ -347,13 +347,17 @@ func TestGetTasklistTaskDetail(t *testing.T) {
 	if d.Hash == "" || len(d.Hash) != 64 {
 		t.Fatalf("detail hash: %q", d.Hash)
 	}
-	want := tasklistContentHash(d.Title, d.Status, d.Priority, d.Domain, d.Body)
+	want := tasklistContentHash(d.Title, d.Status, d.Priority, d.Domain, d.Body, d.TargetPack)
 	if d.Hash != want {
 		t.Fatalf("hash drift: %q vs %q", d.Hash, want)
 	}
 	// 哈希敏感性：任一可编辑字段变化 → 哈希变化（护栏2 的比较基准必须动）。
-	if tasklistContentHash(d.Title+"x", d.Status, d.Priority, d.Domain, d.Body) == d.Hash {
+	if tasklistContentHash(d.Title+"x", d.Status, d.Priority, d.Domain, d.Body, d.TargetPack) == d.Hash {
 		t.Fatal("hash insensitive to title")
+	}
+	// tl2420：targetPack 变化同样必须动哈希（排期改动进冲突检测基线）。
+	if tasklistContentHash(d.Title, d.Status, d.Priority, d.Domain, d.Body, d.TargetPack+1) == d.Hash {
+		t.Fatal("hash insensitive to targetPack")
 	}
 	// 时间线只收本任务、按文件序（最近在末）、病行/他任务行被滤。
 	if len(d.Timeline) != 2 {

@@ -138,6 +138,7 @@ function fixtureProbe(available = true) {
       return Promise.resolve({ ok: true, error: "", output: `created: 任务 ${2292 + addCalls.length}`, num: 2292 + addCalls.length });
     },
     probeWrite: () => Promise.resolve(fixtureProbe()),
+    listVersions: () => Promise.resolve({ path: "", hasTable: false, versions: [] }), // tl2420：旧库形态降级
   };
   await act(async () => {
     root.render(

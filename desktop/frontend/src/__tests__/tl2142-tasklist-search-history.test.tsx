@@ -114,6 +114,7 @@ function captureBindings(calls: TasklistQueryFilters[]): TasklistPanelBindings {
     saveTask: () => Promise.reject(new Error("not wired in this fixture")),
     addTask: () => Promise.resolve({ ok: true, error: "", output: "", num: 0 }),
     probeWrite: () => Promise.resolve({ available: true, reason: "", python: "python", scriptPath: "tl.py" }),
+    listVersions: () => Promise.resolve({ path: "", hasTable: false, versions: [] }), // tl2420：旧库形态降级
   };
 }
 

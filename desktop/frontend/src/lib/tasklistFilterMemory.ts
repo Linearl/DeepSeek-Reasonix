@@ -9,7 +9,9 @@
 //       * 项目态（非空 root）    → `reasonix.tasklist.filters:project:<normRoot>`
 //     路径归一化统一反斜杠→正斜杠、去尾斜杠、全小写（同 recoveryExpandedMemory.ts
 //     防 Windows 路径大小写/斜杠漂移）；
-//   - 仅持久化 6 个筛选字段的非空字符串值；全空时直接删除对应 key，不留 `{}` 垃圾；
+//   - 仅持久化 7 个筛选字段的非默认值（6 个字符串字段存非空串；tl2420 的
+//     targetPack 数值字段存非 0 整数——0=不过滤不落盘）；全空时直接删除对应 key，
+//     不留 `{}` 垃圾；
 //   - 损坏 JSON / 私密模式 / 存储配额异常静默回落默认 `{}`，绝不阻塞面板。
 
 import type { TasklistQueryFilters } from "./bridge";
@@ -24,6 +26,9 @@ const FILTER_STRING_FIELDS = [
   "createdFrom",
   "createdTo",
 ] as const;
+
+/** tl2420：数值筛选字段（目标版本）。0 = 不过滤（与「未持久化」同义）。 */
+const FILTER_NUMBER_FIELDS = ["targetPack"] as const;
 
 /** tl1971 起导出共用：任务面板视图态记忆（tasklistViewMemory.ts）走同一条
  * 路径归一化，保证整个任务面板命名空间下 key 隔离口径只有这一套。 */
@@ -42,7 +47,8 @@ export function tasklistFilterStorageKey(root: string): string {
     : `${TASKLIST_FILTER_STORAGE_PREFIX}global`;
 }
 
-/** 仅保留 TasklistQueryFilters 中 6 个 UI 筛选字段的非空字符串值，过滤脏数据与空串。 */
+/** 仅保留 TasklistQueryFilters 中 7 个 UI 筛选字段的非默认值（6 字符串存非空
+ * 串 + tl2420 targetPack 存非 0 整数），过滤脏数据与空串/0。 */
 export function normalizeTasklistFilters(raw: unknown): TasklistQueryFilters {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const src = raw as Record<string, unknown>;
@@ -53,14 +59,24 @@ export function normalizeTasklistFilters(raw: unknown): TasklistQueryFilters {
       out[field] = value;
     }
   }
+  for (const field of FILTER_NUMBER_FIELDS) {
+    const value = src[field];
+    if (typeof value === "number" && Number.isInteger(value) && value !== 0) {
+      out[field] = value;
+    }
+  }
   return out;
 }
 
-/** 是否存在任意非空筛选条件（驱动「重置筛选」按钮可用态与空存储清理）。 */
+/** 是否存在任意非默认筛选条件（驱动「重置筛选」按钮可用态与空存储清理）。 */
 export function hasActiveTasklistFilters(filters: TasklistQueryFilters): boolean {
   for (const field of FILTER_STRING_FIELDS) {
     const value = filters[field];
     if (typeof value === "string" && value.length > 0) return true;
+  }
+  for (const field of FILTER_NUMBER_FIELDS) {
+    const value = filters[field];
+    if (typeof value === "number" && value !== 0) return true;
   }
   return false;
 }

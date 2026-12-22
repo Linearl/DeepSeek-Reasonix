@@ -77,6 +77,31 @@ var tlpyStatuses = map[string]bool{
 // 大小写容错后归一传大写）。
 var tlpyPrioPattern = regexp.MustCompile(`^[Pp][0-3]$`)
 
+// tlpyTargetValuePattern is the 目标版本值形态白名单（tl2420）：包号正整数或
+// "clear"（清空未排期）。上限 9 位数字防溢出噪声；存在性/released 拒改在 tl.py。
+var tlpyTargetValuePattern = regexp.MustCompile(`^(clear|[1-9][0-9]{0,8})$`)
+
+// tasklistTargetDiff computes the tl2420 target diff against the current row
+// value and validates the wire value（安全面④：负值/形态非法先于 spawn 拒绝）.
+// Returns the --target flag payload ("clear" | decimal pack string) and whether
+// the field actually changed（同值零变化不 spawn）.
+func tasklistTargetDiff(current, req int) (string, bool, error) {
+	if req < 0 {
+		return "", false, fmt.Errorf("目标版本值非法（须为包号正整数或 clear）：%d", req)
+	}
+	if req == current {
+		return "", false, nil
+	}
+	value := "clear"
+	if req != 0 {
+		value = strconv.Itoa(req)
+	}
+	if err := validateTlPyFieldChange("target", value); err != nil {
+		return "", false, err
+	}
+	return value, true, nil
+}
+
 // TasklistWriteProbe is the 护栏1 payload：面板据此置灰/启用编辑入口。
 type TasklistWriteProbe struct {
 	Available  bool   `json:"available"`  // true = python+tl.py 均可用
@@ -108,21 +133,25 @@ type TasklistTaskDetail struct {
 	CommitRef   string `json:"commitRef"`
 	Body        string `json:"body"`
 	GroupTag    string `json:"groupTag"`
+	// TargetPack（tl2420）：排期目标包号；0 = 未排期。旧库无列 → 恒 0
+	// （读侧探测降级，nil 形态不崩）。
+	TargetPack int `json:"targetPack"`
 	Hash        string `json:"hash"`
 	Timeline    []TasklistTimelineEntry `json:"timeline"`
 }
 
-// TasklistTaskSaveRequest is one 面板编辑保存（五字段全量送编辑器态；Go 侧
+// TasklistTaskSaveRequest is one 面板编辑保存（六字段全量送编辑器态；Go 侧
 // diff 后只把真正变化的字段传给 tl.py，零变化不 spawn）。
 type TasklistTaskSaveRequest struct {
-	Path     string `json:"path"`
-	Num      int    `json:"num"`
-	BaseHash string `json:"baseHash"`
-	Title    string `json:"title"`
-	Body     string `json:"body"`
-	Status   string `json:"status"`
-	Priority string `json:"priority"` // 编辑器值 = prio_mark
-	Domain   string `json:"domain"`
+	Path       string `json:"path"`
+	Num        int    `json:"num"`
+	BaseHash   string `json:"baseHash"`
+	Title      string `json:"title"`
+	Body       string `json:"body"`
+	Status     string `json:"status"`
+	Priority   string `json:"priority"` // 编辑器值 = prio_mark
+	Domain     string `json:"domain"`
+	TargetPack int    `json:"targetPack"` // tl2420：0=未排期；变化走 tl.py set --target（released 拒改在 tl.py 兜底）
 }
 
 // TasklistTaskSaveResult is the 保存结果（Ok=false 时 Error 给前端直接展示；
@@ -136,9 +165,11 @@ type TasklistTaskSaveResult struct {
 }
 
 // tasklistContentHash computes the 护栏2 baseline over the editable fields.
-// \x00 分隔防拼接歧义（"ab"+"c" vs "a"+"bc"）。
-func tasklistContentHash(title, status, prio, domain, body string) string {
-	h := sha256.Sum256([]byte(title + "\x00" + status + "\x00" + prio + "\x00" + domain + "\x00" + body))
+// \x00 分隔防拼接歧义（"ab"+"c" vs "a"+"bc"）。tl2420：targetPack 纳入基线
+// （排期改动同样触发冲突检测；前后端同版本发布，无需兼容旧 hash 值）。
+func tasklistContentHash(title, status, prio, domain, body string, targetPack int) string {
+	h := sha256.Sum256([]byte(title + "\x00" + status + "\x00" + prio + "\x00" + domain + "\x00" + body +
+		"\x00" + strconv.Itoa(targetPack)))
 	return hex.EncodeToString(h[:])
 }
 
@@ -300,6 +331,13 @@ func validateTlPyFieldChange(field, value string) error {
 		if value != "" && !tlpyPrioPattern.MatchString(value) {
 			return fmt.Errorf("优先级超出白名单（须为 P0/P1/P2/P3）：%q", value)
 		}
+	case "target":
+		// tl2420：目标版本值形态白名单——"clear"（清空未排期）或包号正整数；
+		// 存在性/released 拒改校验是 tl.py 权威（tl2401 安全面④同款：Go 层
+		// 只挡形态，语义拒绝由 tl.py stderr 透传前端）。
+		if !tlpyTargetValuePattern.MatchString(value) {
+			return fmt.Errorf("目标版本值非法（须为包号正整数或 clear）：%q", value)
+		}
 	}
 	return nil
 }
@@ -337,6 +375,14 @@ func tlpyEditArgv(script string, num int, changes []tlpyEditFlag) []string {
 // tlpySetArgv assembles the `set` invocation for a status transition.
 func tlpySetArgv(script string, num int, status string) []string {
 	return []string{script, "set", strconv.Itoa(num), status}
+}
+
+// tlpyTargetArgv assembles the `set --target` invocation（tl2420 排期通道）：
+// target-only 形态——不动 status/commit_ref，只改 target_pack + changelog。
+// released 拒改（双向锁）由 tl.py 权威兜底，stderr 透传前端（护栏3）。
+// 值必须先过 validateTlPyFieldChange("target", …)（形态白名单，安全面④）。
+func tlpyTargetArgv(script string, num int, target string) []string {
+	return []string{script, "set", strconv.Itoa(num), "--target=" + target}
 }
 
 // tlpyCommitArgv assembles the 留痕 invocation（tl.py 既有 commit 机制；
@@ -564,7 +610,7 @@ func (a *App) SaveTasklistTask(req TasklistTaskSaveRequest) TasklistTaskSaveResu
 		res.Error = err.Error()
 		return res
 	}
-	currentHash := tasklistContentHash(current.title, current.status, current.prio, current.domain, current.body)
+	currentHash := tasklistContentHash(current.title, current.status, current.prio, current.domain, current.body, current.targetPack)
 	if currentHash != req.BaseHash {
 		res.Conflict = true
 		res.Error = "任务已被外部修改（tl.py / 其他面板），保存被拒绝——请刷新详情后重试，以免覆盖他人改动"
@@ -577,6 +623,13 @@ func (a *App) SaveTasklistTask(req TasklistTaskSaveRequest) TasklistTaskSaveResu
 	}
 	newPrio := strings.TrimSpace(req.Priority)
 	newStatus := strings.TrimSpace(req.Status)
+
+	// tl2420：target diff+校验独立函数（负值不归一——形态白名单拒绝，R4 钉面）。
+	targetValue, changedTarget, err := tasklistTargetDiff(current.targetPack, req.TargetPack)
+	if err != nil {
+		res.Error = err.Error()
+		return res
+	}
 
 	// diff：只把真正变化的字段交给 tl.py；变化值先过白名单校验（安全面④）。
 	changedTitle := newTitle != current.title
@@ -597,7 +650,7 @@ func (a *App) SaveTasklistTask(req TasklistTaskSaveRequest) TasklistTaskSaveResu
 		}
 	}
 	changedEdit := changedTitle || changedDomain || changedPrio || changedBody
-	if !changedEdit && !changedStatus {
+	if !changedEdit && !changedStatus && !changedTarget {
 		res.Ok = true
 		res.Output = "无变更"
 		return res
@@ -654,6 +707,13 @@ func (a *App) SaveTasklistTask(req TasklistTaskSaveRequest) TasklistTaskSaveResu
 			return res
 		}
 	}
+	if changedTarget {
+		// tl2420：排期步（target-only set；与 status 步并列独立——两步 set
+		// 各自带锁与 changelog，互不耦合）。
+		if !runStep(tlpyTargetArgv(script, req.Num, targetValue)) {
+			return res
+		}
+	}
 	// 留痕：tl.py 既有 commit 机制（脱管目录自动降级滚动备份）。失败不回滚
 	// 已落库字段，但要在结果里可见（Output 附注）。
 	if stdout, err := runTlPyStep(python, tlEnv, tlpyCommitArgv(script, fmt.Sprintf("tl面板: 任务 %d 编辑保存", req.Num))); err != nil {
@@ -670,23 +730,29 @@ func (a *App) SaveTasklistTask(req TasklistTaskSaveRequest) TasklistTaskSaveResu
 
 // tasklistEditableFields is the 护栏2 read shape.
 type tasklistEditableFields struct {
-	title  string
-	status string
-	prio   string
-	domain string
-	body   string
+	title      string
+	status     string
+	prio       string
+	domain     string
+	body       string
+	targetPack int // tl2420：0=未排期；旧库无列恒 0
 }
 
-// readTasklistEditableFields reads the five editable fields via the pooled
+// readTasklistEditableFields reads the six editable fields via the pooled
 // mode=ro handle（写通道自身的读同样走只读 DSN——本文件依旧零写 SQL）.
+// tl2420：target_pack 列按库探测，无列取字面 0（旧库 nil 形态不崩）.
 func readTasklistEditableFields(path string, num int) (tasklistEditableFields, error) {
 	db, err := openTasklistReadOnly(path)
 	if err != nil {
 		return tasklistEditableFields{}, fmt.Errorf("任务数据库无法打开（只读模式）：%w", err)
 	}
+	tpCol := "0"
+	if tasklistTasksHasTargetPack(db) {
+		tpCol = "COALESCE(target_pack,0)"
+	}
 	var f tasklistEditableFields
-	err = db.QueryRow(`SELECT title, status, COALESCE(prio_mark,''), COALESCE(domain,''), COALESCE(body,'') FROM tasks WHERE num = ?`, num).
-		Scan(&f.title, &f.status, &f.prio, &f.domain, &f.body)
+	err = db.QueryRow(`SELECT title, status, COALESCE(prio_mark,''), COALESCE(domain,''), COALESCE(body,''), `+tpCol+` FROM tasks WHERE num = ?`, num).
+		Scan(&f.title, &f.status, &f.prio, &f.domain, &f.body, &f.targetPack)
 	if err != nil {
 		return tasklistEditableFields{}, fmt.Errorf("任务 %d 不存在或读取失败：%w", num, err)
 	}
@@ -706,16 +772,20 @@ func (a *App) GetTasklistTaskDetail(path string, num int) (*TasklistTaskDetail, 
 		return nil, fmt.Errorf("任务数据库无法打开（只读模式）：%w", err)
 	}
 	d := &TasklistTaskDetail{Num: num, Timeline: []TasklistTimelineEntry{}}
+	tpCol := "0"
+	if tasklistTasksHasTargetPack(db) {
+		tpCol = "COALESCE(target_pack,0)"
+	}
 	err = db.QueryRow(
 		`SELECT title, status, COALESCE(prio_mark,''), COALESCE(domain,''), COALESCE(created_at,''), COALESCE(done_at,''),
-		        COALESCE(leftover,''), COALESCE(block_reason,''), COALESCE(commit_ref,''), COALESCE(body,''), COALESCE(group_tag,'')
+		        COALESCE(leftover,''), COALESCE(block_reason,''), COALESCE(commit_ref,''), COALESCE(body,''), COALESCE(group_tag,''), `+tpCol+`
 		 FROM tasks WHERE num = ?`, num,
 	).Scan(&d.Title, &d.Status, &d.Priority, &d.Domain, &d.CreatedAt, &d.DoneAt,
-		&d.Leftover, &d.BlockReason, &d.CommitRef, &d.Body, &d.GroupTag)
+		&d.Leftover, &d.BlockReason, &d.CommitRef, &d.Body, &d.GroupTag, &d.TargetPack)
 	if err != nil {
 		return nil, fmt.Errorf("任务 %d 不存在或读取失败：%w", num, err)
 	}
-	d.Hash = tasklistContentHash(d.Title, d.Status, d.Priority, d.Domain, d.Body)
+	d.Hash = tasklistContentHash(d.Title, d.Status, d.Priority, d.Domain, d.Body, d.TargetPack)
 	d.Timeline = readTasklistTimeline(resolved, num)
 	return d, nil
 }
