@@ -7,6 +7,11 @@
 
 import assert from "node:assert/strict";
 import { appendNoticeItem, historyNoticeItems, localizedNoticeText, quietTranscriptNoticeKey } from "../lib/controllerNotices";
+import { preloadLocale } from "../lib/i18n";
+
+// tl2116 懒加载：裸 tsx 直跑环境先落定 en 字典，t() 才返回真实文案（见
+// notice-write-authority-1296.test.ts 同款头部注释；tl2443 排查中实锤转红）。
+await preloadLocale("en");
 
 const cases: Array<[string, string, string]> = [
   ["session_concurrent_writer", "another writer appended to this session log", "Another Reasonix window or process added to this conversation. Its content is kept as a separate version; select the conversation in the history panel and use View versions to switch."],
