@@ -62,6 +62,7 @@ import {
   isTurnAlreadyRunningRejection,
   localizedNoticeText,
   readinessMissingIds,
+  retractStaleWriteAuthorityForRecovery,
 } from "./controllerNotices";
 // tl1588: 压缩回合状态收敛——分流判定/沉淀/人话 rescue 行的纯逻辑收口。
 import {
@@ -1807,6 +1808,9 @@ export function historyMessagesToItems(messages: HistoryMessage[], idPrefix: str
         const next = appendNoticeItem(items, seq, `${idPrefix}${seq}`, m.level === "warn" ? "warn" : "info", m.content, m.detail, m.code, m.decisionReceipt, m.createdAt, m.suggestion, m.messageId);
         items = next.items;
         seq = next.seq;
+        // tl2443: heal 互斥水合面——绿到达撤回未遂红，与 live 通路同一函数，
+        // 重载后视图一致（落盘事件流不动，append-only）。
+        items = retractStaleWriteAuthorityForRecovery(items, m.code);
       }
       continue;
     }
@@ -3059,7 +3063,12 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
         const items = at >= 0 ? [...s.items.slice(0, at), notice, ...s.items.slice(at)] : built.items;
         return { ...s, running: s.turnActive ? s.running : false, seq: built.seq, items };
       }
-      const next = appendNoticeToState(s, e.level ?? "info", e.text ?? "", e.detail, e.code, e.decisionReceipt, e.emittedAt ?? Date.now(), e.suggestion);
+      const appended = appendNoticeToState(s, e.level ?? "info", e.text ?? "", e.detail, e.code, e.decisionReceipt, e.emittedAt ?? Date.now(), e.suggestion);
+      // tl2443: write-authority heal 互斥——绿（write_authority_auto_recovered）
+      // 到达即撤回未遂红（session_write_authority_stale），杜绝红绿双横幅同刻
+      // 并存矛盾；对偶契约与多红一绿语义见 retractStaleWriteAuthorityForRecovery。
+      const retractedItems = retractStaleWriteAuthorityForRecovery(appended.items, e.code);
+      const next = retractedItems === appended.items ? appended : { ...appended, items: retractedItems };
       // tl2056r2: two backend anchors land here —
       //   R2-2 fired (tool_settle_watchdog): card-targeted unknown→unverified
       //   flip (the stuck card leaves its running spinner);
