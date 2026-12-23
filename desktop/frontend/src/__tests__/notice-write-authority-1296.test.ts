@@ -11,9 +11,16 @@
 
 import assert from "node:assert/strict";
 import { appendNoticeItem, localizedNoticeText } from "../lib/controllerNotices";
+import { preloadLocale } from "../lib/i18n";
 import { en } from "../locales/en";
 import { zh } from "../locales/zh";
 import { zhTW } from "../locales/zh-TW";
+
+// tl2116 把 locales/en.ts 改为按需懒加载后，裸 tsx 直跑环境里 DICTS 未落定、
+// t() 兜底返回 key 本身——本钉的映射断言（localizedNoticeText → en 文案）在
+// tl2443 排查中实锤由此转红。直跑入口先显式 preload 再断言（其余词典断言读
+// 的是同步 import 的词典对象，不受懒加载影响）。
+await preloadLocale("en");
 
 const staleKey = "notice.writeAuthorityStale";
 const recoveredKey = "notice.writeAuthorityRecovered";

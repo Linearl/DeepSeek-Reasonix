@@ -310,6 +310,69 @@ export function localizedNoticeText(text: string, code?: string, detail?: string
   return key ? t(key) : localizedBackendNoticeText(text);
 }
 
+// tl2443: write-authority heal 互斥（红绿双横幅同刻矛盾收敛）。stale 拒绝的红
+// 横幅（session_write_authority_stale）由 control 层 admission gate 在 heal 判定
+// **前**同步 emit（internal/control/session_write_authority.go submitCommandOrTurn
+// 与 admission_guard.go admitGuardedTurn 两点）——它是「未遂断言」：desktop
+// heal+retry（tl1342 submit 面 / tl1296 inbox 面）随后恢复写权并实际受理时，绿
+// 横幅（write_authority_auto_recovered，Go 侧在验证受理事实后才 emit：
+// binds_turn.go retryStarted 才发 / delivery 验证后才发）与红同刻并存互相矛盾
+// （20261223 现场：消息 16 秒前已落盘受理，红横幅仍宣称「未被受理」，用户若信
+// 其重发=重复受理）。属失败模式②「门/判据耦合不稳定状态」：横幅判据=瞬时锁
+// 状态，非受理事实。
+//
+// 收敛原则「横幅=事实或撤回」：绿是 heal 成功+受理事实的权威信号，到达即撤回
+// 其之前最近一条未撤回的红；heal 失败时 Go 两处 declined 均不 emit 绿
+// （turn_write_authority_retry_test.go / inbox_write_authority_retry_test.go 对偶
+// 锁定），红留存=「未被受理」事实。撤回形态=从视图 items 移除该条（绿文案已
+// 完整承载「已恢复、消息在跑、不丢失」）；落盘事件流不动（append-only），live
+// 与水合两通路共用本函数保证视图一致。多红连发+一绿（用户连发多条被拒、一次
+// heal 只重试队首）时每个绿只撤最近一个红——更早的红对应消息确实未受理，保留。
+export function retractStaleWriteAuthorityForRecovery(items: Item[], code?: string): Item[] {
+  if (code !== "write_authority_auto_recovered") return items;
+  let sawOwnGreen = false;
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    const item = items[i];
+    if (item.kind === "notice" && item.code === "write_authority_auto_recovered") {
+      // 尾部第一条绿是本次到达的绿本体（跳过）；再往前遇到绿=上一个 heal 对的
+      // 右端点——本绿的配对红只可能在其右侧（更早的红要么已被上一条绿撤走、
+      // 要么对应确实未受理的更早拒绝——不得越界错撤）。
+      if (sawOwnGreen) return items;
+      sawOwnGreen = true;
+      continue;
+    }
+    if (item.kind === "notice" && item.code === "session_write_authority_stale") {
+      return [...items.slice(0, i), ...items.slice(i + 1)];
+    }
+  }
+  return items;
+}
+
+// tl2443: 批量成对互斥——同一序列上与 retractStaleWriteAuthorityForRecovery 逐条
+// 送达语义等价（贪心最近匹配，从右往左；内层遇另一条绿即停，配对严格局部）。
+// 供整段投影合成（transcriptStore.rebuildProjection 等 record store 重投影）一
+// 次性收敛用；live 逐条通路用上面的单步版，两条通路读数一致。
+export function retractSupersededStaleWriteAuthorityNotices(items: Item[]): Item[] {
+  const removed = new Set<number>();
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    const item = items[i];
+    if (item.kind !== "notice" || item.code !== "write_authority_auto_recovered" || removed.has(i)) continue;
+    for (let j = i - 1; j >= 0; j -= 1) {
+      if (removed.has(j)) continue;
+      const candidate = items[j];
+      if (candidate.kind !== "notice") continue;
+      if (candidate.code === "session_write_authority_stale") {
+        removed.add(j);
+        break;
+      }
+      // 已配对的绿是上一个 heal 对的右端点——本绿的红配对只能在其左侧。
+      if (candidate.code === "write_authority_auto_recovered") break;
+    }
+  }
+  if (removed.size === 0) return items;
+  return items.filter((_, index) => !removed.has(index));
+}
+
 // detailParams parses the key=value reading list the backend puts in a
 // notice's Detail field (任务 1010). Each key is also registered in camelCase
 // so both placeholder styles interpolate: the 1010 copy reads

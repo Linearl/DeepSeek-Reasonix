@@ -44,7 +44,7 @@ import {
   isReadOnlyTool,
   type Item,
 } from "./useController";
-import { historyNoticeItems } from "./controllerNotices";
+import { historyNoticeItems, retractSupersededStaleWriteAuthorityNotices } from "./controllerNotices";
 import { earlierPositionOf, type SearchSession } from "./transcriptSearchPosition";
 import {
   currentResourceBudgetSnapshot,
@@ -718,8 +718,12 @@ export class TranscriptStore {
       const contribution = session.contributions.get(rec.entryId);
       if (contribution) items.push(...contribution);
     }
-    session.itemsCache = items;
-    return items;
+    // tl2443: write-authority heal 互斥（批量成对）——落盘记录里红绿对都在
+    // （append-only 事件流不动），重投影时按同一互斥语义收敛，杜绝重载/翻页后
+    // 「未被受理」未遂红与「已恢复」绿在历史视图里复活并存。与 live/水合逐条
+    // 通路（retractStaleWriteAuthorityForRecovery）读数一致。
+    session.itemsCache = retractSupersededStaleWriteAuthorityNotices(items);
+    return session.itemsCache;
   }
 
   private projectionOf(session: SessionTranscript): TranscriptProjection {
@@ -963,8 +967,21 @@ export class TranscriptStore {
     session.consumed = consumed;
     const removeSet = new Set(removeIds);
     const base = session.itemsCache ?? this.rebuildProjection(session);
-    session.itemsCache = removeSet.size > 0 ? [...prependItems, ...base.filter((item) => !removeSet.has(item.id))] : [...prependItems, ...base];
-    return { items: prependItems, removeIds };
+    const merged = removeSet.size > 0 ? [...prependItems, ...base.filter((item) => !removeSet.has(item.id))] : [...prependItems, ...base];
+    // tl2443: heal 互斥（增量 prepend 面）——红绿对可跨新旧段边界（绿在已驻留
+    // 段、其未遂红随更早历史翻入），拼接结果统一成对收敛；返回的新贡献 items
+    // 与 removeIds 同步剔除被撤条目，保持与 itemsCache 一致。
+    const converged = retractSupersededStaleWriteAuthorityNotices(merged);
+    session.itemsCache = converged;
+    if (converged === merged) {
+      return { items: prependItems, removeIds };
+    }
+    const kept = new Set(converged.map((item) => item.id));
+    const mutualRemoveIds: string[] = [];
+    for (const item of merged) {
+      if (!kept.has(item.id) && !removeSet.has(item.id)) mutualRemoveIds.push(item.id);
+    }
+    return { items: prependItems.filter((item) => kept.has(item.id)), removeIds: [...removeIds, ...mutualRemoveIds] };
   }
 
   /**
@@ -1030,7 +1047,16 @@ export class TranscriptStore {
     if (dirty || session.itemsCache === null) {
       this.rebuildProjection(session);
     } else {
-      session.itemsCache = [...session.itemsCache, ...appendedItems];
+      // tl2443: heal 互斥（增量 append 面）——新落盘段携带绿（write_authority_
+      // auto_recovered）时对拼接结果成对收敛撤红；无绿时批量函数原引用返回，
+      // 行为与改动前逐字一致（快路径零额外成本）。
+      const merged = [...session.itemsCache, ...appendedItems];
+      const converged = retractSupersededStaleWriteAuthorityNotices(merged);
+      session.itemsCache = converged;
+      if (converged !== merged) {
+        const kept = new Set(converged.map((item) => item.id));
+        return appendedItems.filter((item) => kept.has(item.id));
+      }
     }
     return appendedItems;
   }
