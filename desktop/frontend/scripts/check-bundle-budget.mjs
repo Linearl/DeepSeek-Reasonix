@@ -664,7 +664,7 @@ const rawInitialBytes = [...initialJS, ...initialCSS, ...appShellCSS]
 // Task 318 (lab internals five): three switches + merge/regroup pages + 11 locale keys x 3 measured 2560.6 over the 2560.0 line — one-shot +10 KiB per the raw-step rule.
 // B3 remote fix (App tree remote-project navigation branch + RemoteNavigationContext Provider + Composer inbox props): measured 2560.5, tripping the 2560.0 line; one-shot +10 KiB per the ratchet rule (same gate as 318 — one shared 2570 value, no double).
 // B2 merge batch (LA+LB+338+304+333 tail+343 stacked): measured 2571.9 over the 2570.0 line — one-shot +10 KiB per the raw-step rule (independent commit).
-const rawInitialBudgetKiB = 2728.2; // tl2361（20261222 no-drip 抬线）：本地线 2726.7→2728.2——本件 diff 实测 2727.2（统一 SSH 连接发起与等待：store/remote.ts 新增 connectAndAwaitRemoteHost 共用函数 + 三入口接线，raw 字节随码量线性增长；懒边界守卫佐证非泄漏）。抬线幅度照包144 棘轮先例（实测+1.0）：2727.2+1.0=2728.2（取一位小数向上）。上代=包167 合并线 2726.7（合并树实测 2725.7）
+const rawInitialBudgetKiB = 2729.2; // tl2435（20261223 no-drip 抬线）：本地线 2728.2→2729.2——本件 diff 实测 2728.3（信箱清理/清空四态反馈：CollabInboxPanel 反馈机器+三语 8 键入 eager locale chunk+CSS 状态槽，raw 字节随码量线性增长；懒边界守卫佐证非泄漏）。抬线幅度照 09-30 步长规则（实测超 0.1 +1.0）：2728.3+1.0=2729.2 含余量。上代=tl2361 2728.2（本地实测 2727.2）。棘轮史台账: docs/bundle-budget-ratchet台账.md
 // [fork note] the smallest one-decimal ratchet. Bumped to 2_461.0 for the serve pool
 assertBudget("initial raw JavaScript and CSS", rawInitialBytes, rawInitialBudgetKiB * 1024);
 // [fork note] 2026-09-15: measured 1102.2 KiB raw - same pre-existing growth as the
