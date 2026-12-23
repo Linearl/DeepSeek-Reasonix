@@ -1,77 +1,62 @@
-# tl2448 交付回执：实验室批量开关推荐档缺口三段合一件（批量层实证+徽章层摘行+家族子键层补徽章）
+# tl2436 交付回执 — 收拢本轮结果和底栏，保留失败提示与用户定制
 
 > 注：DELIVERY.md 在 main-v2-stable 上为各件覆盖复用的回执文件，本件按惯例整文件覆盖为本件回执。
 
-- 分支：`fix-tl2448-lab-bulk-gap`（自 main-v2-stable tip `0e44265fec` 建工作树 `wt-tl2448`）· 20261223
-- 任务书：tl2448（P2，20261223 用户拍板方案 A+徽章层 a 案+家族子键层补注册，随包 168 出包前落地）
-- 分析报告：`docs/reasonix/issues/reports/调研报告【非诊断】/实验室推荐档批量开启缺口分析-20261223.md`
+- **分支**：`fix-tl2436-result-dock-collapse`（wt=`github-repo/worktrees/wt-tl2436`）
+- **tip**：`d8231c9cf6`（merge-base=`86a8041ffc` = main-v2-stable tip，五提交线性）
+- **提交链**：
+  1. `fee1edf5bf` 底栏默认精简（前端 DEFAULT 18→6 + 面板池全集口径 + 4 既有测试面适配）
+  2. `f6f92b32ee` 运行详情入口明确化（⋯N→⋯运行详情）
+  3. `a29a471439` 结果收拢分层（完成汇报折叠化 + 结果展开层待验证事项 + tl2098 契约表补登记）
+  4. `8afad12d64` Go 侧默认同步 + known 白名单拆钩（顺手修 mcp/session_requests/session_elapsed 不可保存的现存缺陷）
+  5. `d8231c9cf6` no-drip 棘轮报备（bundle initial raw 抬线 + repolint baseline 刷新）
+- **树净自证**：`git status --porcelain` = 空；`rev-list --count main-v2-stable..HEAD` = 5。
 
-## 分段 commit（断点制，各自可回退）
+## 交付范围逐条读数
 
-| sha | 段 | 内容 |
+### 1. 结果收拢（保留助手原文，避免多层重复卡片）
+- **助手原文不动**：`LiveAssistantMessage` 的 AssistantMessage 渲染链零改动（tl1636 单面契约复验绿：6/6）。
+- **完成汇报卡折叠化**（`CompletionReportCard.tsx`）：首层由「4 行 dl 大卡」压为 details/summary 一行（键盘可达、`--focus-ring` 可见焦点），展开后交付物/变更/验证/未做四字段全可达；读数：测试「默认折叠 details.open=false / 点击展开 open=true / 四字段逐一可达」5 断言全过。
+- **尚待验证事项进结果卡展开层**（`TranscriptCards.tsx` notice-line__pending）：receipt.gaps/risks 此前只在「查看检查详情」弹层，现在结果卡展开层一等行；gaps/risks 均空不渲染容器；读数：展开层含「装机验证还没做」「待装机复核」两断言过 + 空容器不渲染断言过。
+- **运行时不提前出现结束卡 / 重开结论不变**：tl2410 生命周期（withLiveTurnResult turnActive gate）与 historicalResultNotice 零改动；turn-result-panel-gating 29/29、turn-result-notice-collapse 19/19、tl1636 6/6 复验绿。
+
+### 2. 运行详情入口
+- Composer run strip 开关可见文本 `⋯ 6` → `⋯ 运行详情`（en "Run details"；三语键 `composer.runStripDetails` 既有复用，aria-label/title 同源不变）；`runStripDetailCount` 保留为「有无明细」门槛；展开/折叠 localStorage 单键记忆不变（tl1508b）。读数：tl2436-run-details-entry 9/9（含反例「不再是 /^⋯\s*\d+$/ 裸计数」）。
+- 模式/远程/停止/待审批/错误恢复操作零改动（composer-run-strip 92/92、fold 27/27 复验绿）。
+
+### 3. 底栏默认精简 + 定制保留
+- 前端 `DEFAULT_STATUS_BAR_ITEMS` 18→6：`workspace, session_tokens, turn_cost, context, compact, cost`；全集 `STATUS_BAR_ITEM_IDS`（18 项）仍为面板池与 normalize 白名单——mcp/session_requests/session_elapsed 等 12 项在隐藏面板可加回。
+- **定制原样保留**：normalize 只对未设置/空列表回落新默认；任何显式列表（含旧全量 18 项、乱序子集）逐项原样保留——反例钉 2 条（旧全量不重置、乱序子集不重排）。
+- Go 侧 `defaultDesktopStatusBarItems` 同步 18→6；known 白名单与默认拆钩（独立全集 20 项=18 前端项+model/git_branch 旧 ID 兼容）。**顺手修现存缺陷**：前端面板可勾选 mcp/session_requests/session_elapsed 但 `SetStatusBarItems` 曾以 unknown item 拒绝保存——现在合法（Go 测试钉）。
+- 面板摘要改「可见/全集」口径（`6/18 shown`，避免误导性 `6/6`）；「恢复默认」回到精简 6 项。
+
+## 破坏即红证据（实施前红 → 实施后绿，均在提交前复跑）
+| 断言 | 实施前 | 实施后 |
 |---|---|---|
-| `eda6629246` | 附带收口 | check-bundle-budget 棘轮冲突残留修复（tl2432/tl2430 同日双抬线滚合冲突标记阻塞出包链，取 max=2731.8） |
-| `bc9377f54b` | 段2 | stalledIntentNudge/standardContinuation 两行摘除+概要同步+task1099 断言换代（+31/-54） |
-| `825c24519d` | 段3 | sessionCollab 家族子键登记面重建+徽章面+562/1005/2069 断言换代+repolint 基线随件（8 文件，+48/-10） |
+| DEFAULT=精简 6 项（硬编码期望） | FAIL（got 18 项全量） | PASS |
+| 面板隐藏池含 mcp/session_requests/session_elapsed | FAIL（池=旧全量，三项在可见区） | PASS |
+| run strip 可见文本非「⋯数字」裸计数 | FAIL（got "⋯ 2"） | PASS |
+| 完成汇报卡默认折叠 details.open=false | FAIL（渲染即展开大卡） | PASS |
+| 结果展开层含 gaps/risks 文本 | FAIL（只在弹层） | PASS |
+| 反例：零用例（全 noTests）不标检查通过 | PASS（tl2392 语义既有，复验钉） | PASS |
+| 反例：旧全量定制列表不被 normalize 重置 | PASS | PASS |
 
-## 段1：批量层——主线现值已满足拍板意图，零代码变更（实证记录）
+## 验证读数汇总
+- **新测试 ×3 轮**（同条件连续 3 次全过）：tl2436-statusbar-default-preset 19/19、tl2436-run-details-entry 9/9、tl2436-result-dock-collapse 20/20 ×3 轮零波动（本件为稳定复现类行为变更，×3 为加强证据）。
+- **既有受影响面**：composer-run-strip 92、composer-run-strip-fold 27、statusbar-workspace 76、status-bar-items-editor 11、mcp-status-item 48、mcp-failure-advice 68、completion-report-path-links 52、completion-summary-ui 10、turn-result-notice-collapse 19、turn-result-panel-gating 29、tl1636 6、tl1609 52、tl2144 70、tl2098 25——全部 0 failed。
+- **Go**：`go test ./internal/config/ -count=1` 全包 ok（含新增 TestDesktopStatusBarItemsCompactPresetKeepsFullCatalog）。
+- **tsc**（tsc-test-gate）：tl2436 新增诊断 **0**（开发中曾 +2，均为新测试文件 props 字面量缺必填 onPauseGoal/onResumeGoal 及 onCancel/onSwitchModel 签名，已自修）；基线外存量 33 条全部预存（tl2413/tl2420/tl933 等他件欠账，未动）。
+- **bundle**（vite build + check-bundle-budget）：全项 PASS。initial raw 2735.0 超预算 2734.6 达 0.4 → 照棘轮先例抬线 **2735.4**（no-drip 独立 commit `d8231c9cf6` 报备；gzip 各项 507.1/507.9、937.1/938.0、950.9/951.5 均在既有预算内未抬）。build 一次过。
+- **repolint**（不带 -update）：先红（5 个既有大文件行数预算增量超限）→ `-update` 刷 baseline.json → 严格模式复跑 **clean**（6379 findings, EXIT=0）。
+- **三语互等**：zh/en/zh-TW 各 6985 键集合完全互等；新键 `completion.pendingVerification` 三语齐。
 
-**重大偏差说明：分析报告的缺口清单与 main-v2-stable 现值不符。** 逐项实测核对：
+## 偏差与说明（与任务书对照）
+1. **「工具原始统计」不进结果卡展开层**：工具 tally（「N 工具 · 识别 M 个工具路径 · K 检索」）只在 run strip 运行详情展开层（现状已有）。原因：历史重开路径 `historicalResultNotice(message,id)` 无本轮 items 上下文可算 tally；把 tally 塞进 completionSummary 持久化=改记录格式（任务书 non-goal 明禁）。数字口径消费 tl2434（已滚合），无重写。
+2. **CompletionReportCard 未删未改内容**，只加折叠壳——评审建议布局仍保留完成汇报四字段；「助手自述不替代装机证据」由结果卡检查状态独立承载（助手卡「验证」字段是自述文本，系统状态来自 receipt，两源未合并）。
+3. **tl2098 补登记**（`date-separator` 行）：主线预存红（date-separator 功能滚合时漏登记间距契约表，4A 完备性门红），与本件无因果；补登记后 36×36=1296 组相邻对零违规。归属候验：如需独立追溯可 cherry 该 hunk。
+4. **旧测试口径适配 4 文件**（mcp-status-item/mcp-failure-advice/statusbar-workspace/status-bar-items-editor）：断言「新 ID 在默认列表」改为「在全集目录可配置」——默认精简后的有意语义变更，非放水。
 
-- 报告声称「labBulkSetters 33 项登记 vs 表A 62 项、12 项推荐子项静默跳过」。**实测主线 tip：setter 52 项、excluded 5 项；表A 62 项；推荐档 38 项 → PlanLabBulk(recommended/on) 输出 Targets=37 + Skipped 仅 3 条（fullAccess/cdpDebugPort=danger_gate、messageMerge=not_bool_switch），零 no_bulk_setter。**
-- 报告缺口 12 项清单逐项核对：11 项布尔 setter **全部在位**（pinnedIndex tl1193b 20261029 入表、multiEdit 族 tl-1218 20261028、toolOptimizations/editEvidenceRelaxed 20261019-21 等，git blame 实锤）；messageMerge 在 labBulkExcluded:245 正确排除。**全部不是缺口。**
-- 任务书要求的破坏即红门 `TestLabBulkSettersCoverRecommended`：**等价门已存在且覆盖面更大**——`TestLabBulkSettersRegistryHygiene`（lab_bulk_test.go:233，tl1006 首版 20261019 即含覆盖率检查段:248-264）遍历表A **推荐档+可选档**强制 setter∪excluded 二选一，缺失即红。不新增子集重复测试（防双真相源）。
-
-**验收读数**：临时枚举测试（跑后即删）输出：`表A 总数=62 推荐=38 stable=2；Targets=37；11 项 watched 全部 inTargets=true；Skipped=3 条全部带显式原因码；setter=52 excluded=5`。internal/config 全量 `ok 66.5s`。
-
-结论：段1 拍板意图（推荐档批量全生效+防复发门）主线已满足，本件不重复落地。报告偏差疑源：装机版弹窗截图可能来自旧版本（用户实装包基线），或登记数统计口径有误——建议协调线知悉，若装机复验仍现 skip.no_bulk_setter 请回传弹窗明细逐项核对。
-
-## 段2：徽章层 a 案——摘行（sha bc9377f54b）
-
-按 tl1569 拍板语义收口「摘徽章不摘行」执行缺口：
-
-- `ExperimentalLabSection.tsx`：「后台与续跑」族卡内 stalledIntentNudge/standardContinuation 两个开关行整块摘除（tl1569 已定「[agent] 正式键恒开摘实验徽章」，行还在卡里可切换=拍板语义与渲染现状自相矛盾）；smartAutomation 卡顶部概要列表（set-lab-brief）同步摘该两项（概要不提卡里不存在的开关）。
-- **不动面**：SetStalledIntentNudge/SetStandardContinuation 的 Go API（binds_settings.go）、配置键（config.go/edit.go/render 渲染行）、boot 消费链、卡灯 onKeys 灯键（tl1569 出表时既定口径）、settingsViewTypes 字段、locale 键（brief 孤儿键保留不删，无引用无碍）。
-- 测试随件换代：task1099 ② 行正钉改**负钉防回潮**（裸 label/labLabel 两形态+卡内 setter 接线负钉；正则锚定行尾引号，settings.*Hint 兄弟键不误伤）；④ setter 接线清单摘两条；头注更新。
-
-**验收读数**：task1099 `51 passed, 0 failed`。
-
-## 段3：家族子键层——sessionCollabBackground/ReplyNudge 补徽章（sha 825c24519d）
-
-- **Go 端登记面**（internal/config/render.go）：表A 重建 `{"sessionCollab", LabTierStable, []string{"session_collab_background", "session_collab_reply_nudge"}, "automation"}`——主键 experimental_session_collab 退役不变（tl1741 拍板：无开关无批量面），renderKeys 仅收拍板两活键；labSpecialKeys 补两键 owner 登记（非 experimental_ 前缀实验室键此前漏账）；labBulkExcluded 显式登记 `sessionCollab: no_bulk_setter`（stable 档进批量计划不走静默兜底；TestLabBulkSettersRegistryHygiene 反向门禁 excluded⊆表A 亦满足）。
-- **前端徽章面**：experimentTiers.ts 两子键同名注册 tier=stable 跟家族（类型联合+注册表）；ExperimentalLabSection.tsx 两行 label 包 labLabel 出稳定徽章（此前硬编码 t() 从未有徽章=报告附录「徽章层」根因）。默认关语义不变（档位只表达成熟度；行级开关不接 labStableLocked，collabHub 特例豁免同口径）。
-- 测试随件换代：562 ③ feOnly 精确清单（sessionCollab 出→两侧共享；两子键 id 入 feOnly）；1005 Go 表断言随拍板换代（sessionCollab 条目负钉→正钉 renderKeys 恰两键+主键退役负钉维持）；2069 ⑥ 行键闭包正则补 labLabel 形态（floor guard 12 键不因徽章包装跌出）。
-- 批量面零行为变化实证：excluded 登记后 PlanLabBulk 各 scope 的 Targets 集合不变（TestLabBulkRecommendedOffCoversFourStableAndNotSilent / TestLabBulkStableScopeTargetsBulkableStable 全绿；sessionCollab 经 excluded 落 Skipped 带显式原因码）。
-
-## 门禁读数
-
-| 门 | 结果 |
-|---|---|
-| Go internal/config 全量 | `ok 66.5s`（独立 GOCACHE=%TEMP%\gocache-iso-tl2448） |
-| Go lab 族定向（TestLabBulk*/TestLabStable*/TestRetiredLab*/TestExperimentalKeys*/TestLabOwner*/TestLabMirror*） | 全绿 11.5s |
-| gofmt（两改动文件） | 干净（render.go/lab_bulk.go gofmt -l 零输出；仓内 5 个他文件预存 gofmt 漂移基点同值非本件） |
-| repolint 严格模式（不带 -update 复验） | **exit 0**；基线 -update 随件 5 处 file-size（render.go +8=段3 登记净增走复杂度自动通道 AGENTS.md 10c③；ExperimentalLabSection -30=段2 摘行；projection.go/boot.go 两处预存余额 shrink 收口；limits 总额跟随） |
-| 前端关联测试族（lab/experiment/tier/settings/collab 等 61 套件） | 全绿（1005 21+2069 233+562 46+1099 51 等；621 15/16 见预存红清单） |
-| 前端基线运行集 run-tests.mjs | ask-card-layout 1 失败=**预存红**（基点复现实锤：selection 摘要断言 expected "" got "none"，与本件无交集） |
-| tsc 基线外诊断 | 33 条=基点同数（tl2413/tl2420 等他件测试文件预存，**本件零新增**） |
-| vite build | exit 0（分段 commit 后重跑） |
-| check-bundle-budget | 脚本可运行（冲突修复）；raw 线 2731.8 预算内；gzip 线 506.9 KiB 超 506.4 预算 0.5 KiB=**预存红**（基点临时补丁复跑同值 506.9 实锤，见预存红清单第 5 条） |
-
-## 预存红清单（基点 0e44265fec 复现实锤，均与本件无交集，不修）
-
-1. **task621 ②** `sibling/dial rows render bare labels`：activeTabResident 行被 tl2432（在飞 wt-tl2432，缓存调优卡行级状态徽章件）改成 JSX 复合 label（tuningBadge），621 裸 label 断言过时——归 tl2432 线收口。
-2. **ask-card-layout.test.ts** selection 摘要断言：基点同红。
-3. **tsc 基线外 33 条**：tl2413/tl2420 等他件测试文件，基点同数。
-4. **check-bundle-budget 冲突残留**：已由本件附带收口（eda6629246）——此项是主线 tip 阻塞缺陷（tl2432 2731.8/tl2430 2729.2 同日双抬线滚合时未解决），修复前任何出包构建的 budget 门必炸；**请协调线转告 tl2432/tl2430 线核认取值**（本件按棘轮 no-drip 取 max=2731.8）。
-5. **gzip 线预存超线**：initial JavaScript gzip 506.9 KiB > 预算 506.4 KiB（超 0.5 KiB）——基点（临时补丁修复冲突标记后）复跑同值 506.9 实锤，**非本件引入**（本件前端净减 ~17 行）。候拍板：①抬线 no-drip 独立报备（建议归出包前统一处理或 tl2432/tl2430 线——两件抬 raw 线时 gzip 线未同步，疑似滚合冲突中丢失）；②维持现状（出包脚本若硬卡 gzip 门则包 168 出包前必处理）。本件不代抬（超三段拍板范围）。
-
-## 同机制影响面与 non-goals
-
-- 同机制（家族子键徽章）扫描：sessionCollab 卡其余子项（hopLimit/gates 五键/mail defaults/daily limit/delete_unread_gate/registry_shell_cleanup）仍为无独立徽章的参数/子开关行——**不在拍板范围**（拍板仅列 Background/ReplyNudge 两子项），维持 tl1741「活键无实验室独立登记」口径；renderKeys 未收全家族键即为此（不越拍板扩大）。
-- messageMerge 三态键批量排除不动；tl1569/tl2039 档位史决策不动；徽章渲染契约（621 恰一枚）不变。
-- sessionCollabReplyNudge 行的 on/off 按钮文案键复用 `settings.sessionCollab.on/off`（父键文案，现值如此）——顺手发现未动（超范围，候后续卫生批）。
-- locale brief 孤儿键（stalledIntentNudge/standardContinuation × 三语）保留未删（无引用无碍，删除会产生三语 diff 噪音）。
-
-## 回滚
-
-逐段可回退：`git revert bc9377f54b`（段2）/ `git revert 825c24519d`（段3）/ `git revert eda6629246`（budget 修复；不建议回退——回退即恢复出包链阻塞）。段1 零代码变更无需回退。
+## 未覆盖项
+- 验收矩阵第 4 行「同一回合原版/建议版各看 5 秒人评」：属评审人肉眼验收，测试内已供 DOM 级结构对照（折叠头一行+展开层分层），装机时人评。
+- 窄窗口/长金额/输入区拖动：composer-run-strip 既有窄态折行测试（92 断言族）复验绿；未新增长金额专项（费用格式化链路 `resolveTurnCostReadout`/`resolveSessionCostReadout` 零改动，精度不变）。
+- 浅色/深色/自定义主题：新 CSS 仅用既有语义变量（--fg-dim/--border-soft/--focus-ring 等，全主题已定义）；tl2098 的 10 主题间距零回退复验覆盖。
