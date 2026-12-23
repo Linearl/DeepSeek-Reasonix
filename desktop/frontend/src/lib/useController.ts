@@ -42,6 +42,7 @@ import { assistantHasContent, ensureActiveAssistant, ensureAssistant, removeEmpt
 // tl1902 零份面收口：页面到达方向同文折叠的孪生在场证据（pageUserTwinExtension）
 // 与有序 user 同文序列派生（pageUserTextSequence）同样只经闸入口。
 import { assistantLiveRowPageTwin, assistantPageTwinGrowth, durableRowPageTwinByID, historyRevisionIsOlder, judgeDurableUserMessageArrival, judgeEventSeq, judgeGuidanceBubble, judgeHistoryRevision, judgeOptimisticUser, judgeSteerNoticeArrival, judgeStreamSegments, pageMessageIdKinds, pageMessageIdSet, pageUserTextSequence, pageUserTwinExtension, replayDuplicatesRenderedTurn, replayUserPageTwin, steerNoticeWithMessageIdRendered, userInputRowWithItemIdRendered, userLiveRowPageTwin } from "./surfaceAdmission";
+import { backfillRefSendFaces, refSendFacesByMessageId, type RefSendFace } from "./refSendFace";
 import { getTranscriptStore } from "./transcriptStore";
 import { recordFrontendDiagnostic } from "./frontendDiagnosticBridge";
 import { setDraftRewriteTraceSink } from "./draftRewriteTraceBridge";
@@ -1741,6 +1742,9 @@ export function selectTabStateLruEvictions(
     .slice(limit - 1)
     .filter((entry) => !isRetained(entry.id));
 }
+
+// tl2430：页面到达五通道的发送面过户判定在 ./refSendFace（repolint file-size
+// 基线纪律：本文件已超限，净增行数即红；helper 独立成模块后本文件净减行）。
 
 export function historyMessagesToItems(messages: HistoryMessage[], idPrefix: string, startSeq = 0): { items: Item[]; seq: number } {
   const resultByID = new Map<string, HistoryMessage>();
@@ -4063,8 +4067,11 @@ function reduceState(s: State, a: Action): State {
       // result card — same last-user-boundary judgment as turn_started.
       const rebuilt = stripLiveCompletionNotices(items, s.running || s.turnActive || s.live !== undefined);
       const hydrated = reattachLiveSubagentProgress(rebuilt, s.subagentLiveProgress);
+      // tl2430: 整表重建按 messageId 过户被替换行的发送面（跨水合形态收敛）。
+      const refSummaries = refSendFacesByMessageId(s.items);
+      const refHydrated = backfillRefSendFaces(hydrated, refSummaries);
       // Remote cards have no local ToolResultForTab fallback; retain expansion data.
-      return { ...s, items: a.remote ? hydrated : compactArchivedToolItems(hydrated), historyPrefixCount: hydrated.length, pendingSubmissionId: undefined, seq, hydrateHistoryLoaded: true, hydratePlaceholderItems: undefined, historyStartTurn: 0, historyTotalTurns: 0, historyHasOlder: false, historyOlderLoading: false, historyOlderError: undefined, historyRevision: undefined, historyDigest: undefined, historyMutation: { seq: s.historyMutation.seq + 1, kind: "replace" } };
+      return { ...s, items: a.remote ? refHydrated : compactArchivedToolItems(refHydrated), historyPrefixCount: refHydrated.length, pendingSubmissionId: undefined, seq, hydrateHistoryLoaded: true, hydratePlaceholderItems: undefined, historyStartTurn: 0, historyTotalTurns: 0, historyHasOlder: false, historyOlderLoading: false, historyOlderError: undefined, historyRevision: undefined, historyDigest: undefined, historyMutation: { seq: s.historyMutation.seq + 1, kind: "replace" } };
     }
     case "history_page": {
       if (!judgeHistoryRevision(s, a.page.revision).admit) return s;
@@ -4079,10 +4086,13 @@ function reduceState(s: State, a: Action): State {
       // 在其中——同文折叠整体撤除。此前按「页面同文全集」折叠没有孪生在场证据
       // （误杀点之一）：重复 prompt + 在途回合 + 旧区页到达 = 在途行被同文历史
       // 行顶掉，气泡整条消失（零份面），回合结束重新水合才恢复。
+      // tl2430: replace 页行过户发送面；prepend 保留区原样无需回填。
       const nextItems = a.mode === "prepend" ? [...items, ...s.items] : items;
+      const pageRefSummaries = a.mode === "replace" ? refSendFacesByMessageId(s.items) : new Map<string, RefSendFace>();
+      const refNextItems = backfillRefSendFaces(nextItems, pageRefSummaries);
       return {
         ...s,
-        items: compactArchivedToolItems(reattachLiveSubagentProgress(nextItems, s.subagentLiveProgress)),
+        items: compactArchivedToolItems(reattachLiveSubagentProgress(refNextItems, s.subagentLiveProgress)),
         historyPrefixCount: a.mode === "prepend" ? items.length + s.historyPrefixCount : items.length,
         pendingSubmissionId: a.mode === "replace" ? undefined : s.pendingSubmissionId,
         seq: Math.max(s.seq, seq),
@@ -4119,9 +4129,12 @@ function reduceState(s: State, a: Action): State {
         reportFrontendLog("user-row", "live user row dropped by history replace",
           `mode=replace reason=replace_wipe entryId=${item.id} text=${item.text.slice(0, 80)}`);
       }
+      // tl2430: 切回整表重建（replace_wipe 面）按 messageId 过户发送面。
+      const replaceRefSummaries = refSendFacesByMessageId(s.items);
+      const refReplacePageItems = backfillRefSendFaces(replacePageItems, replaceRefSummaries);
       return {
         ...s,
-        items: compactArchivedToolItems(reattachLiveSubagentProgress(replacePageItems, s.subagentLiveProgress)),
+        items: compactArchivedToolItems(reattachLiveSubagentProgress(refReplacePageItems, s.subagentLiveProgress)),
         historyPrefixCount: replacePageItems.length,
         pendingSubmissionId: undefined,
         hydrateHistoryLoaded: true,
@@ -4205,9 +4218,13 @@ function reduceState(s: State, a: Action): State {
           `mode=rebase reason=twin_fold entryId=${item.id} text=${userItem.text.slice(0, 80)}`);
         return false;
       });
+      // tl2430（主现场）：twin_fold_by_id 折叠乐观行时发送面随 messageId 过户
+      // 给接管页行——sidecar 拉页时序窗内的 raw 形态页也直接出卡，不再依赖
+      // fallback 对 text 形态的敏感性（判读详情见 ./refSendFace 头注）。
+      const rebaseRefSummaries = refSendFacesByMessageId(s.items);
       return {
         ...s,
-        items: compactArchivedToolItems(reattachLiveSubagentProgress([...rebasePageItems, ...retainedTail], s.subagentLiveProgress)),
+        items: compactArchivedToolItems(reattachLiveSubagentProgress(backfillRefSendFaces([...rebasePageItems, ...retainedTail], rebaseRefSummaries), s.subagentLiveProgress)),
         historyPrefixCount: rebasePageItems.length,
         hydrateHistoryLoaded: true,
         hydratePlaceholderItems: undefined,
@@ -4286,9 +4303,11 @@ function reduceState(s: State, a: Action): State {
         return false;
       });
       const rest = [...retainedPrefix, ...retainedLive];
+      // tl2430: 首页落空前缀折叠 live 行时发送面同门过户（旧区 prepend 不命中=不变）。
+      const prependRefSummaries = refSendFacesByMessageId(s.items);
       return {
         ...s,
-        items: compactArchivedToolItems([...prependPageItems, ...rest]),
+        items: compactArchivedToolItems(backfillRefSendFaces([...prependPageItems, ...rest], prependRefSummaries)),
         historyPrefixCount: prependPageItems.length + retainedPrefix.length,
         hydrateHistoryLoaded: true,
         hydratePlaceholderItems: undefined,
