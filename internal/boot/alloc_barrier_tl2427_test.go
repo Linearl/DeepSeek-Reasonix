@@ -1,7 +1,9 @@
-// tl2427 CodeQL go/allocation-size-overflow barrier 对偶测试：
-// appendUniquePaths 的 seen-set 尺寸钳制（具名常量 uniquePathsMaxEntries）。
-// 可达输入行为不变；超界输入钳制必走（map hint 不可观测，行为级锁定 +
-// CodeQL 形态门禁）。
+// tl2427 CodeQL go/allocation-size-overflow barrier 对偶测试（r2 形态升级）：
+// appendUniquePaths 已从 tl2427 钳制式（len 求和+具名常量钳制，被新版
+// CodeQL 复标 #836-841，双 alert 同行）升级为 tl2207 认证的单一 len 形态。
+// 守卫两层：go/parser 形态扫描（len 不得参与加减算术、make 尺寸位禁算术
+// ——改回任一形态即红，见 allocshape_tl2427_test.go）+ 行为等价回归（map
+// 按需增长兜底，去重语义不变）。
 package boot
 
 import (
@@ -9,12 +11,11 @@ import (
 	"testing"
 )
 
-// TestTl2427AppendUniquePathsOversizePreservesDedup 对偶（tl2427）：
-// appendUniquePaths 的 make(map) size hint 钳制。map hint 本身不可观测
-// （Go 不暴露 size hint），本测试锁定钳制不得改变去重语义：可达输入逐字节
-// 不变；超界输入（base+extra 合计 > uniquePathsMaxEntries）去重完整、顺序
-// 保持。形态门禁（len(out)+len(extra) 不得直通 make）由 CodeQL 扫描承载。
-func TestTl2427AppendUniquePathsOversizePreservesDedup(t *testing.T) {
+// TestTl2427AppendUniquePathsSingleLenShape 行为等价回归（tl2427r2）：map
+// hint 不可观测（Go 不暴露 size hint），本测试锁定单一 len 形态不得改变
+// 去重语义：可达输入逐字节不变；base 同键重复原样保留、extra 相对 seen
+// 去重、顺序保持。
+func TestTl2427AppendUniquePathsSingleLenShape(t *testing.T) {
 	// 可达输入：重复键去重 + 顺序保持。
 	got := appendUniquePaths([]string{`C:\a`, `C:\b`}, `C:\a`, `C:\c`)
 	want := []string{`C:\a`, `C:\b`, `C:\c`}
@@ -22,22 +23,22 @@ func TestTl2427AppendUniquePathsOversizePreservesDedup(t *testing.T) {
 		t.Fatalf("reachable input behavior drift: got %v want %v", got, want)
 	}
 
-	// 超界输入：base 同键重复 60000 条 + extra 另一键重复 40006 条（合计
-	// 100006 > 上界 → 钳制必走；重复键全量命中 canonical 缓存仅 2 次 walk）。
-	// 锁定：base 原样保留（内部重复本就不去重）；extra 相对 seen 去重 → 60001。
+	// 兜底回归（规模取 tl2427 原超界用例的收敛版）：base 同键重复 3000 条
+	// + extra 另一键重复 2001 条。锁定：base 原样保留（内部重复本就不去
+	// 重）；extra 相对 seen 去重 → 3001。
 	baseDup := `C:\tl2427-dup`
-	base := make([]string, 0, 60_000)
-	for i := 0; i < 60_000; i++ {
+	base := make([]string, 0, 3000)
+	for i := 0; i < 3000; i++ {
 		base = append(base, baseDup)
 	}
 	extraDup := `C:\tl2427-extra-dup`
-	extra := make([]string, 0, 40_006)
-	for i := 0; i < 40_006; i++ {
+	extra := make([]string, 0, 2001)
+	for i := 0; i < 2001; i++ {
 		extra = append(extra, extraDup)
 	}
 	got = appendUniquePaths(base, extra...)
-	if len(got) != 60_001 {
-		t.Fatalf("oversize input dedup drift: len=%d want=60001", len(got))
+	if len(got) != 3001 {
+		t.Fatalf("dedup drift: len=%d want=3001", len(got))
 	}
 	if got[0] != baseDup {
 		t.Fatalf("base must be preserved as-is, got %q", got[0])
@@ -50,4 +51,13 @@ func TestTl2427AppendUniquePathsOversizePreservesDedup(t *testing.T) {
 			t.Fatalf("base body must stay untouched at %d, got %q", i, got[i])
 		}
 	}
+}
+
+// TestTl2427BootAllocShapeNoArithmetic 破坏即红形态守卫（tl2427r2，tl2207
+// 同款 go/parser 配方）：治理函数（appendUniquePaths）体内 ①len() 不得参与
+// 加减算术（钳制式 `hint := len(out)+len(extra)` 回归即红——新版 CodeQL
+// alert 精确落在求和项 #836-841，钳制救不了）②make 尺寸/容量位禁任何算术
+// （直通形态回归即红）。
+func TestTl2427BootAllocShapeNoArithmetic(t *testing.T) {
+	tl2427ScanFuncAllocShape(t, "boot.go", "appendUniquePaths")
 }
