@@ -976,6 +976,31 @@ func migrateLoadRepairedPrefixHash(st *CompactionState, current, preRepair []pro
 // not describe it. A matching last receipt is repointed the same way. The
 // caller republishes the sidecar through the established needsNormalization
 // lane (same schema, re-anchored values — no format change).
+
+// graftMigratedMaxMessages caps the merged-transcript allocation (tl2427,
+// CodeQL go/allocation-size-overflow): the len(body)+len(grafted) make hint is
+// clamped — behaviorally inert (append grows on demand); reachable inputs stay
+// below the 400k replay-record bound (cf. historyChainMaxItems).
+const graftMigratedMaxMessages = 500_000
+
+// concatGraftedBody merges the grafted block into the projection body after
+// its leading system block; the clamped hint never truncates output.
+func concatGraftedBody(body, grafted []provider.Message) []provider.Message {
+	bodySys := 0
+	for bodySys < len(body) && body[bodySys].Role == provider.RoleSystem {
+		bodySys++
+	}
+	hint := len(body) + len(grafted)
+	if hint > graftMigratedMaxMessages {
+		hint = graftMigratedMaxMessages
+	}
+	migrated := make([]provider.Message, 0, hint)
+	migrated = append(migrated, body[:bodySys]...)
+	migrated = append(migrated, grafted...)
+	migrated = append(migrated, body[bodySys:]...)
+	return migrated
+}
+
 func migrateGraftedPrependedPrefixHash(st *CompactionState, current []provider.Message) bool {
 	if st == nil {
 		return false
@@ -1049,15 +1074,7 @@ func migrateGraftedPrependedPrefixHash(st *CompactionState, current []provider.M
 			continue
 		}
 		grafted := append([]provider.Message(nil), current[sysCanon:graftStart]...)
-		body := st.Projection.Messages
-		bodySys := 0
-		for bodySys < len(body) && body[bodySys].Role == provider.RoleSystem {
-			bodySys++
-		}
-		migrated := make([]provider.Message, 0, len(body)+len(grafted))
-		migrated = append(migrated, body[:bodySys]...)
-		migrated = append(migrated, grafted...)
-		migrated = append(migrated, body[bodySys:]...)
+		migrated := concatGraftedBody(st.Projection.Messages, grafted)
 		st.Projection.Messages = migrated
 		st.Projection.CoveredCount = newN
 		st.Projection.CoveredPrefixHash = newHash

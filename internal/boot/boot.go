@@ -3149,14 +3149,14 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		OnCascadeSourceCapability: opts.OnCascadeSourceCapability,
 		// tl2081: the host's approval-mail recorder (approval-bucket data
 		// producer). Nil on hosts that do not wire one — ask behavior unchanged.
-		AskApprovalRecorder: opts.AskApprovalRecorder,
-		OnFallbackSwitch:          opts.OnFallbackSwitch,
-		SessionRecoveryMeta:       opts.SessionRecoveryMeta,
-		OnSessionRecovered:        opts.OnSessionRecovered,
-		OnSessionTransition:       opts.OnSessionTransition,
-		OnSessionPromoted:         opts.OnSessionPromoted,
-		BeforeInboxDispatch:       opts.BeforeInboxDispatch,
-		OnInboxDispatchExhausted:  opts.OnInboxDispatchExhausted,
+		AskApprovalRecorder:      opts.AskApprovalRecorder,
+		OnFallbackSwitch:         opts.OnFallbackSwitch,
+		SessionRecoveryMeta:      opts.SessionRecoveryMeta,
+		OnSessionRecovered:       opts.OnSessionRecovered,
+		OnSessionTransition:      opts.OnSessionTransition,
+		OnSessionPromoted:        opts.OnSessionPromoted,
+		BeforeInboxDispatch:      opts.BeforeInboxDispatch,
+		OnInboxDispatchExhausted: opts.OnInboxDispatchExhausted,
 		// The merged catalog lets frontends enumerate sidecar providers.
 		ProviderResolver:  extensionResolver,
 		RuntimeGeneration: generation,
@@ -3928,9 +3928,20 @@ func boundedStat(path string) (fs.FileInfo, error) {
 	}
 }
 
+// uniquePathsMaxEntries caps the seen-set allocation (tl2427, CodeQL
+// go/allocation-size-overflow): len(out)+len(extra) is an unbounded int
+// expression feeding make, so the size hint is explicitly clamped to this
+// named constant. The clamp is behaviorally inert — the map grows on demand —
+// and root lists carry tens of entries, far below the cap.
+const uniquePathsMaxEntries = 100_000
+
 func appendUniquePaths(base []string, extra ...string) []string {
 	out := append([]string(nil), base...)
-	seen := make(map[string]struct{}, len(out)+len(extra))
+	hint := len(out) + len(extra)
+	if hint > uniquePathsMaxEntries {
+		hint = uniquePathsMaxEntries
+	}
+	seen := make(map[string]struct{}, hint)
 	for _, path := range out {
 		seen[pathComparisonKey(path)] = struct{}{}
 	}

@@ -127,8 +127,19 @@ func isStdioSpecType(typ string) bool {
 	return typ == "" || typ == "stdio"
 }
 
+// defaultEnvMaxEntries caps the default-env map allocation (tl2427, CodeQL
+// go/allocation-size-overflow): len(existing)+1 is an unbounded int
+// expression feeding make, so the size hint is explicitly clamped to this
+// named constant. The clamp is behaviorally inert — the map grows on demand —
+// and known-server env blocks carry a handful of entries, far below the cap.
+const defaultEnvMaxEntries = 100_000
+
 func mergeDefaultEnv(existing map[string]string, key, value string) map[string]string {
-	out := make(map[string]string, len(existing)+1)
+	hint := len(existing) + 1
+	if hint > defaultEnvMaxEntries {
+		hint = defaultEnvMaxEntries
+	}
+	out := make(map[string]string, hint)
 	maps.Copy(out, existing)
 	if _, ok := out[key]; !ok {
 		out[key] = value
