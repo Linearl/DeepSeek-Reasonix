@@ -512,6 +512,13 @@ type quoteAccumulator struct {
 	modes             map[string]struct{}
 	rateBands         map[string]struct{}
 	unknownRateBand   bool
+	// A partial_priced segment bills 0 because its model has no price; the
+	// currency it carries is a guess (display request currency or the CNY
+	// fallback), not a price-book fact. Keep the first guess aside and let
+	// finish() decide the anchor: a priced segment owns the currency, a
+	// zero-only session keeps the guessed one.
+	zeroPricedSeen     bool
+	zeroPricedCurrency string
 }
 
 func emptyAggregate(display string) CostQuote {
@@ -560,6 +567,18 @@ func (a *quoteAccumulator) add(quote CostQuote) {
 		a.out.RateDate = quote.RateDate
 	}
 	originalCurrency := NormalizeCurrency(quote.Original.Currency)
+	// A zero-priced segment's currency must not enter the original-currency
+	// tally: a USD-priced session that switched through an unpriced model got a
+	// CNY zero bucket (from the auto-display fallback) and aggregated into
+	// currency buckets — the "多币种" readout. Partial_priced + zero amount is
+	// currency-neutral; finish() anchors a zero-only session.
+	if quote.DisplayStatus == DisplayStatusPartialPriced && quote.Original.IsZero() && len(quote.OriginalTotals) == 0 {
+		a.zeroPricedSeen = true
+		if a.zeroPricedCurrency == "" {
+			a.zeroPricedCurrency = originalCurrency
+		}
+		return
+	}
 	if quote.DisplayStatus == DisplayStatusPartialPriced && originalCurrency == "" && len(quote.Valuations) == 0 {
 		// Legacy no_price records carry no currency fact. Anchor the zero
 		// segment to the aggregate's currency so the display path keeps a
@@ -648,6 +667,23 @@ func (a *quoteAccumulator) finish() CostQuote {
 	a.out.PartialPricedCount = a.partialPriced
 	if a.partialPriced > 0 {
 		a.out.IncompleteReason = textutil.FirstTrimmed(a.out.IncompleteReason, "missing_price_or_usage")
+	}
+	if a.originalCurrency == "" && a.zeroPricedSeen {
+		// Zero-only session (every segment unpriced): anchor the zero total to
+		// the display currency, else the segment's guessed currency, else CNY —
+		// keeping the partial_priced zero readout instead of currency buckets.
+		anchor := a.display
+		if anchor == "" {
+			anchor = a.zeroPricedCurrency
+		}
+		if anchor == "" {
+			anchor = "CNY"
+		}
+		a.addOriginal(MoneyOf(Zero, anchor), anchor)
+		a.addValuation(anchor, Valuation{
+			Money: MoneyOf(Zero, anchor), Basis: BasisIdentity, Source: "aggregate",
+			AsOf: time.Now().UTC().Format("2006-01-02"),
+		})
 	}
 	if a.originalComplete && a.originalCurrency != "" {
 		a.out.Original = MoneyOf(a.originalTotal, a.originalCurrency)
