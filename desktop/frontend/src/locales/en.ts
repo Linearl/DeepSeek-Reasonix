@@ -7140,6 +7140,20 @@ export const en = {
   "collabInbox.clearAllHint": "Physically empty the whole mail archive (every bucket, processed and hidden entries included)",
   "collabInbox.clearAllConfirmTitle": "Clear the entire mailbox?",
   "collabInbox.clearAllConfirmBody": "This clears all {n} archive entries in the entire mailbox — not just the current filter results (every bucket, processed and hidden included). This cannot be undone.",
+  // tl2435③: when the whole-library total (allTotal) is missing (legacy
+  // bindings), omit the count instead of passing a filtered count off as the
+  // whole-library number; the scope line keeps the entire-mailbox wording.
+  "collabInbox.clearAllConfirmBodyNoTotal": "This clears the entire mailbox archive — every bucket, processed and hidden entries included. This cannot be undone.",
+  // tl2435: four-state feedback for clean/clear-all. Unknown (lost receipt) is
+  // neither failure nor success and only offers a read-only refresh; failure
+  // stays until dismissed and never echoes internal error text.
+  "collabInbox.cleanProcessing": "Cleaning…",
+  "collabInbox.cleanFailed": "Cleaning failed — nothing was removed. You can retry later.",
+  "collabInbox.clearAllFailed": "Clearing failed — nothing was removed. You can retry later.",
+  "collabInbox.clearAllDone": "Cleared — removed {n}",
+  "collabInbox.cleanUnknown": "Could not confirm the cleanup result — refresh to verify before acting again.",
+  "collabInbox.cleanVerifyRefresh": "Refresh & verify",
+  "collabInbox.cleanAck": "Got it",
   "collabInbox.cleaned": "Cleaned {n}",
   "collabInbox.cleanNothing": "Nothing to clean",
   "collabInbox.bucket.all": "All",

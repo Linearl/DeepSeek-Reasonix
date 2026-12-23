@@ -44955,12 +44955,24 @@ button.statusbar__mcp:focus-visible {
   border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
   color: color-mix(in srgb, var(--warn) 80%, var(--fg));
 }
-/* 任务620：立即清理的一次性反馈（已清理 N 封 / 没有可清理的信件），
-   弱化前景、随维护行内联，数秒后由组件侧定时移除。 */
-.collab-inbox-panel__cleannote {
+/* tl2435（承接任务620 的内联反馈位）：清理/清空四态反馈槽。success/processing
+   弱化前景内联（620 语言保留）；failed 用 danger 前景 + 「知道了」处置键，
+   unknown 用 warn 前景 + 「刷新核对」只读键——两态都不自动消失。配色全部走
+   主题 token（--danger/--warn/--fg-dim），浅色/深色/自定义主题自动跟随；
+   状态语义由文字承载，不单靠颜色表达。 */
+.collab-inbox-panel__cleanstatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
   font-size: var(--text-xs);
   color: var(--fg-dim);
-  white-space: nowrap;
+}
+.collab-inbox-panel__cleanstatus--failed {
+  color: var(--danger);
+}
+.collab-inbox-panel__cleanstatus--unknown {
+  color: color-mix(in srgb, var(--warn) 80%, var(--fg));
 }
 .collab-inbox-panel__buckets,
 .collab-inbox-panel__states {

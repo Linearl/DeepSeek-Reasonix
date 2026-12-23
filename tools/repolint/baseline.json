@@ -6,7 +6,7 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22614,
-    "file-size": 177011,
+    "file-size": 177176,
     "function-size": 19860,
     "layering": 3,
     "marker": 0,
@@ -531,7 +531,7 @@
       "file-size": 623
     },
     "desktop/frontend/src/components/CollabInboxPanel.tsx": {
-      "file-size": 953
+      "file-size": 1118
     },
     "desktop/frontend/src/components/Composer.tsx": {
       "file-size": 7327
