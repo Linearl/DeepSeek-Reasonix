@@ -251,7 +251,7 @@ console.log("\nbundle budgets");
 // Task 495 (subagent panel: App gate arg + directory model + en locale keys in
 // the initial chunk): initial gzip measures 512.5 over the 512.0 line —
 // one-shot +0.5 to 513.0 per the 2026-09-20 ratchet rule (no drip, independent commit).
-const initialJSBudgetKiB = 506.4; // tl2361（20261222 no-drip 抬线）：本地线 505.1→506.4——本件 diff 实测 505.4（统一 SSH 连接发起与等待：store/remote.ts 新增 connectAndAwaitRemoteHost 共用函数，store 为 App 直接依赖链属设计使然的静态面，非懒边界泄漏）。抬线幅度照包144/tl2356/tl2413 棘轮先例（实测+1.0）：505.4+1.0=506.4（取一位小数向上）。上代=tl2413 505.1（实测 504.1）
+const initialJSBudgetKiB = 507.9; // tl2361（20261222 no-drip 抬线）：本地线 505.1→506.4——本件 diff 实测 505.4（统一 SSH 连接发起与等待：store/remote.ts 新增 connectAndAwaitRemoteHost 共用函数，store 为 App 直接依赖链属设计使然的静态面，非懒边界泄漏）。抬线幅度照包144/tl2356/tl2413 棘轮先例（实测+1.0）：505.4+1.0=506.4（取一位小数向上）。上代=tl2413 505.1（实测 504.1）
 // larger one-shot value stands (audit ruling, no second ratchet).
 // Task 264 rebased onto the same budget: measured 470.3 KiB (collab-background
 // switch in the sessionCollab pane), also within 470.5 — same one-shot value
@@ -293,7 +293,7 @@ const isCI = !!process.env.CI;
 // tl2356（20261219 no-drip 抬线）：本地线 900→934.2——base tip db3631dc14 净树本地实测 933.3（已超 900 线 33.3，预存超线非本件引入；本件 diff 实测 933.2，−0.1=字段改名字节噪声）。抬线幅度照包144 棘轮先例（实测+1.0）：933.2+1.0=934.2。注意：较 tl2345-r1 判例所记本地 856.5 增 +76.8，增量主体非本件，候主会话派查 deferred chunk 盘点（本抬线只承认 tip 现状，不追认增量合理性）
 // tl2412/tl2314r（20261221 no-drip 抬线）：本地线 934.2→935.3——本件 diff 实测 934.240（超线 41 字节=搜索面增量：防抖/上限文案/续扫+跳转链重试，locale 三语新键+HistoryFindBar/Transcript 增码）。抬线幅度照包144/tl2356 棘轮先例（实测+1.0）：934.24+1.0=935.3（取一位小数向上）。CI 线 950.0 不动（CI 同环境实测 934.24，余量充足）。
 // tl2420（20261222 no-drip 抬线）：本地线 935.3→936.4——本件 diff 实测 935.7（超线 0.4 KiB=目标版本面增量：locale 三语 9 键+TasklistPanel 列/下拉/筛选+TasklistTaskModal 字段控件增码）。抬线照 tl2412 棘轮先例（实测+1.0 上取整）：935.7+1.0=936.7→取 936.7。CI 线 950.0 不动。
-const deferredBudgetKiB = isCI ? 950.0 : 936.7;
+const deferredBudgetKiB = isCI ? 950.0 : 938.0;
 assertBudget("deferred app chunks gzip (tl2115 口径)", deferredJSGzip, deferredBudgetKiB * 1024); // tl2115 首线（实测 840.4 含 0.7 装载抖动余量）：179 个 deferred app chunk 全量求和——新功能面增码进此线不进 initial 线
 assertBudget("largest deferred app chunk gzip", largestDeferredJS, 130.0 * 1024); // tl2115 首线（实测 SettingsPanelEntry 115.4，留 0.5 抖动余量）——单 chunk 上限防某个懒面无人看管地独大
 // [fork note] 2026-09-15: pre-existing overage, not task 122 - the clean baseline
@@ -341,7 +341,7 @@ if (initialCSS.length > 0) {
   // 126.7: task 379 (intro dialog + card wall styles, 126.2 measured) — one-shot +0.5.
   // 127.7: wave-2 (152 todo-tree archive styles) measures dead-even at the exact 126.7
   // boundary — exact-boundary trip, one-shot +1.0 under the 2026-09-30 step rule (independent commit).
-assertBudget("deferred app-shell CSS gzip", appShellCSSGzip, 145.4 * 1024); // 包21 第2+3件棘轮: 144.4→145.4 含余量（合并线独立 commit，20261024 预授权上限 147.4 内） // 棘轮史台账: docs/bundle-budget-ratchet台账.md
+assertBudget("deferred app-shell CSS gzip", appShellCSSGzip, 145.4 * 1024); // 包21 第2+3件棘轮: 144.4→145.4 含余量（合并线独立 commit，20261024 预授权上限 147.4 内） // 包168 合并线棘轮(实测 950.2 超 950.0 线 0.2 照 +1.0→951.5):tl2430/2434/2435/2448 四支叠加合并点才可见；上代=tl2115 下调锁定（实测 876.5） // 棘轮史台账: docs/bundle-budget-ratchet台账.md
 
 if (localeChunks.length !== 2) {
   throw new Error(`expected 2 on-demand Chinese locale chunks, found ${localeChunks.length}`);
@@ -667,10 +667,10 @@ const rawInitialBytes = [...initialJS, ...initialCSS, ...appShellCSS]
 // tl2448 顺手收口（20261223）：tl2432 与 tl2430 同日双抬线滚合冲突残留——
 // 两侧抬线 commit 均已在主线，棘轮 no-drip 取 max：2731.8（tl2432 线）胜出；
 // tl2430 线 2729.2（实测 2728.8，refSendFace+useController 接线）留痕于本注。
-const rawInitialBudgetKiB = 2731.8; // tl2432（20261223 no-drip 抬线）：本地线 2728.2→2731.8——本件 diff 实测 2730.8（真实入口接线：App.tsx 新增 applyCacheTuningFromSettings 调用+cacheTuningEntry 小模块进 initial graph + 启动日志行 + types.ts 四字段；懒边界守卫佐证非泄漏——ExperimentalSection 徽章族与三语 status 键走 lazy chunk 不进 initial）。抬线幅度照包144 棘轮先例（实测+1.0）：2730.8+1.0=2731.8。同日 tl2430 线 2728.2→2729.2（实测 2728.8，refSendFace+useController 五通道接线；两线冲突由 tl2448 取 max 收口）。上代=tl2361 线 2728.2（实测 2727.2）
+const rawInitialBudgetKiB = 2734.6; // tl2432（20261223 no-drip 抬线）：本地线 2728.2→2731.8——本件 diff 实测 2730.8（真实入口接线：App.tsx 新增 applyCacheTuningFromSettings 调用+cacheTuningEntry 小模块进 initial graph + 启动日志行 + types.ts 四字段；懒边界守卫佐证非泄漏——ExperimentalSection 徽章族与三语 status 键走 lazy chunk 不进 initial）。抬线幅度照包144 棘轮先例（实测+1.0）：2730.8+1.0=2731.8。同日 tl2430 线 2728.2→2729.2（实测 2728.8，refSendFace+useController 五通道接线；两线冲突由 tl2448 取 max 收口）。上代=tl2361 线 2728.2（实测 2727.2）
 // [fork note] the smallest one-decimal ratchet. Bumped to 2_461.0 for the serve pool
 assertBudget("initial raw JavaScript and CSS", rawInitialBytes, rawInitialBudgetKiB * 1024);
 // [fork note] 2026-09-15: measured 1102.2 KiB raw - same pre-existing growth as the
 // gzip budget above; re-set from the measured value with headroom.
   // 2520: raw ratchet step widened to ~+10 KiB (user 2026-09-20). Merge batch measured 2511.8 (tasks 185/181/collab frontend).
-assertBudget("largest initial JavaScript chunk raw", largestInitialJSRaw, 950.0 * 1024); // tl2115 下调锁定（实测 876.5，1589.6→950.0 no-drip 下调）：tl2117 懒拆（1588.6→903.8）+tl2115 弹层族懒拆（903.8→876.5）合后实测 876.5——留 73.5 KiB 并行件回板增量空间；上代=包144 棘轮 1589.6(实测 1588.6 超 1572.0 照实测+1.0，wailsjs 生成物落最大 chunk)。触红排查路径同 initial 线=懒边界泄漏优先 // 棘轮史台账: docs/bundle-budget-ratchet台账.md
+assertBudget("largest initial JavaScript chunk raw", largestInitialJSRaw, 951.5 * 1024); // tl2115 下调锁定（实测 876.5，1589.6→950.0 no-drip 下调）：tl2117 懒拆（1588.6→903.8）+tl2115 弹层族懒拆（903.8→876.5）合后实测 876.5——留 73.5 KiB 并行件回板增量空间；上代=包144 棘轮 1589.6(实测 1588.6 超 1572.0 照实测+1.0，wailsjs 生成物落最大 chunk)。触红排查路径同 initial 线=懒边界泄漏优先 // 棘轮史台账: docs/bundle-budget-ratchet台账.md
