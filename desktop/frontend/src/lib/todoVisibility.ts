@@ -40,6 +40,14 @@ export function todoTerminalStatus(status: Todo["status"]): boolean {
   }
 }
 
+// tl2434: progress reads "已结束 5/8" — the ended count is the terminal-status
+// count (completed + archived + abandoned), NOT a "completed" count. An
+// abandoned or archived item is finished-with-outcome, and a bare "3/8" badge
+// read as "completed" while the panel showed abandoned rows.
+export function todoEndedProgress(todos: Todo[]): { ended: number; total: number } {
+  return { ended: todos.filter((todo) => todoTerminalStatus(todo.status)).length, total: todos.length };
+}
+
 export function todoPresentationStatus(
   status: Todo["status"],
   runtime: TodoRuntimePresentation,
@@ -211,6 +219,14 @@ export function todoFocusRows(todos: Todo[]): TodoFocusRow[] {
       rows.push({ kind: "focus", indices: [anchor] });
       return;
     }
+    // tl2434: a unit with an in-progress member never folds — collapsing the
+    // tail must not swallow a live task (defence for degenerate batches that
+    // carry more than one in_progress item; the pinned lookahead window only
+    // follows the FIRST current item).
+    if (anchorMembers.get(anchor)!.some((i) => todoStatus(todos[i]!.status) === "in_progress")) {
+      rows.push({ kind: "focus", indices: [anchor] });
+      return;
+    }
     // Everything outside the window folds into the tail group; a terminal
     // unit BEFORE the current item is already covered by the done header.
     if (!anchorOpen.get(anchor) && anchor < currentPosition) return;
@@ -230,6 +246,36 @@ export function todoFocusGroupTodos(todos: Todo[], row: TodoFocusRow): Todo[] {
   const { anchorOf } = todoFocusUnits(todos);
   const units = new Set(row.indices);
   return todos.filter((_, index) => units.has(anchorOf[index]!));
+}
+
+// tl2434: what a collapsed group header must say about itself. The header
+// describes POSITION and COUNT ("后面还有 4 项"), never a status guess — a
+// tail group collects open AND terminal units alike, so "待处理 N 项" was a
+// misread whenever an archived/abandoned item sat past the window. When any
+// unit is a real subtree (more than one member), the title also carries the
+// unit count so the expansion shape is visible before opening.
+export interface TodoFocusGroupInfo {
+  /** Every item the group stands for, subtree members included. */
+  items: number;
+  /** Collapsed rows (units) the header stands for — the expansion face. */
+  units: number;
+  /** Units with more than one member (real subtrees). */
+  subtreeUnits: number;
+}
+
+export function todoFocusGroupInfo(todos: Todo[], row: TodoFocusRow): TodoFocusGroupInfo {
+  const { anchorOf } = todoFocusUnits(todos);
+  let items = 0;
+  let subtreeUnits = 0;
+  for (const anchor of row.indices) {
+    let members = 0;
+    todos.forEach((_, index) => {
+      if (anchorOf[index] === anchor) members += 1;
+    });
+    items += members;
+    if (members > 1) subtreeUnits += 1;
+  }
+  return { items, units: row.indices.length, subtreeUnits };
 }
 
 // todoFocusUnits derives the grouping units (task 1107 pit ①: a subtree always

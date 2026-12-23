@@ -6,6 +6,8 @@ import type { GoalObjectInfo } from "../lib/types";
 import { goalActivationLabel, goalPhaseLabel } from "../lib/goalObjectLabels";
 import {
   shouldOpenTodoPanelByDefault,
+  todoEndedProgress,
+  todoFocusGroupInfo,
   todoFocusGroupTodos,
   todoFocusRows,
   todoHierarchyCodes,
@@ -127,9 +129,12 @@ export const TodoPanel = memo(function TodoPanel({
   const t = useT();
   const currentRef = useRef<HTMLLIElement | null>(null);
 
-  const done = todos.filter((t) => todoTerminalStatus(t.status)).length;
+  // tl2434: 进度读数写「已结束 5/8」——ended 按终止状态口径（completed +
+  // archived + abandoned），不再是裸「5/8」也不是「已完成」（放弃/归档项
+  // 会被「已完成」误读）。
+  const { ended, total } = todoEndedProgress(todos);
   const current = todos.find((t) => t.status === "in_progress");
-  const allDone = todos.length > 0 && done === todos.length;
+  const allDone = todos.length > 0 && ended === todos.length;
   const summary = current?.activeForm || current?.content || todos[todos.length - 1]?.content || "";
   const [open, setOpen] = useState(() => loadOpenState(stateKey, defaultOpen ?? shouldOpenTodoPanelByDefault()));
   // Task 893-C: only a batch restored already-all-done starts hidden (session
@@ -152,7 +157,7 @@ export const TodoPanel = memo(function TodoPanel({
     <PromptShelf
       titleId="todo-shelf-title"
       title={t("todo.title")}
-      badges={<PromptBadge>{done}/{todos.length}</PromptBadge>}
+      badges={<PromptBadge>{t("todo.endedProgress", { done: ended, total })}</PromptBadge>}
       meta={summary}
       role="region"
       cardClassName="prompt-shelf--todo"
@@ -376,9 +381,18 @@ function TodoGroupRow({
       hideTimer.current = null;
     }
   };
+  // tl2434: 折叠标题描述「数量+位置」（尾组「后面还有 N 项」、首组「已结束
+  // N 项」），不再按状态命名——尾组按位置收集，里面混有完成/归档/放弃项，
+  // 「待处理 N 项」是误读。组内有真实子树时附组数（展开的行数），展开后
+  // SubtreeRows 呈现子项的真实状态。items 计子树成员，比旧的锚数更实。
+  const info = useMemo(() => todoFocusGroupInfo(todos, row), [todos, row]);
   const title = kind === "done"
-    ? t("todo.doneGroup", { n: row.indices.length })
-    : t("todo.pendingGroup", { n: row.indices.length });
+    ? (info.subtreeUnits > 0
+      ? t("todo.doneGroupUnits", { n: info.items, g: info.units })
+      : t("todo.doneGroup", { n: info.items }))
+    : (info.subtreeUnits > 0
+      ? t("todo.tailGroupUnits", { n: info.items, g: info.units })
+      : t("todo.tailGroup", { n: info.items }));
 
   return (
     <li className={`todobar__group todobar__group--${kind}`}>
