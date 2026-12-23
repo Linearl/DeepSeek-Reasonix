@@ -7,6 +7,13 @@ import type { AppBindings } from "../lib/bridge";
 import { LocaleProvider } from "../lib/i18n";
 import type { CapabilityDiagnosticsReport, SettingsTab } from "../lib/types";
 
+// tl2423 r2: the three locale dictionaries are read directly so the
+// neutral-queue-copy assertions stay in lockstep with the actual dictionary
+// values instead of restating them.
+const { en } = await import("../locales/en");
+const { zh } = await import("../locales/zh");
+const { zhTW } = await import("../locales/zh-TW");
+
 function ok(value: unknown, message: string) {
   if (!value) throw new Error(message);
 }
@@ -283,12 +290,15 @@ console.log("diagnostics settings page");
   });
 
   // Task 618: the crash-pending queue must be visible in the diagnostics page,
-  // with the cap warning when uploads stay failing.
-  await waitFor("crash pending section", () => (rootEl.textContent || "").includes("Crash report local queue"));
+  // with the cap warning when uploads stay failing. tl2423 r2 renamed the
+  // queue copy to the type-neutral "diagnostic report" wording.
+  await waitFor("crash pending section", () => (rootEl.textContent || "").includes("Diagnostic report local queue"));
   const text = rootEl.textContent || "";
   ok(text.includes("10 pending"), "pending count renders with capacity context");
   ok(text.includes("queue is full"), "at-capacity warning renders");
-  ok(Boolean(rootEl.querySelector('[data-testid="crash-pending-diagnostics"]')), "crash pending section is testable");
+  const queueSection = rootEl.querySelector('[data-testid="crash-pending-diagnostics"]');
+  ok(Boolean(queueSection), "crash pending section is testable");
+  ok(!/crash/i.test(queueSection?.textContent || ""), "queue section must not use crash wording (tl2423 r2)");
 
   await act(async () => {
     root.unmount();
@@ -569,5 +579,137 @@ console.log("diagnostics-settings: ok");
   await act(async () => {
     root.unmount();
   });
+}
+
+// tl2423 r2 (A11/B7): the diagnostics-settings local queue copy must stay
+// type-neutral — the queue also holds performance (card-style) reports, so
+// "crash" wording misnames them. Dictionary-level assertions stay in lockstep
+// with the actual three-locale values; summary/range carry no type reference
+// and must stay verbatim.
+{
+  const neutralKeys = [
+    "diag.crashPending.title",
+    "diag.crashPending.empty",
+    "diag.crashPending.atCapacity",
+  ] as const;
+  type Dict = Record<string, string>;
+
+  for (const [name, dict] of [["zh", zh], ["zh-TW", zhTW], ["en", en]] as Array<[string, Dict]>) {
+    for (const key of neutralKeys) {
+      const value = dict[key];
+      ok(typeof value === "string" && value.length > 0, `${name} ${key} exists (no missing-key fallback)`);
+    }
+  }
+
+  // Neutral wording present, crash wording gone (B7: reverting any locale's
+  // key to crash copy flips these to red).
+  for (const [name, dict] of [["zh", zh], ["zh-TW", zhTW]] as Array<[string, Dict]>) {
+    const neutralRoot = name === "zh" ? "诊断报告" : "診斷報告";
+    for (const key of neutralKeys) {
+      const value = dict[key];
+      ok(value.includes(neutralRoot), `${name} ${key} uses the diagnostic-report wording`);
+      ok(!value.includes("崩溃") && !value.includes("當機"), `${name} ${key} drops the crash wording`);
+    }
+  }
+  for (const key of neutralKeys) {
+    const value = en[key];
+    ok(/diagnostic report/i.test(value), `en ${key} uses the diagnostic-report wording`);
+    ok(!/crash/i.test(value), `en ${key} drops the crash wording`);
+  }
+
+  // summary/range carry no type reference and must stay verbatim (B7: touching
+  // either flips these to red).
+  ok(
+    zh["diag.crashPending.summary"] === "{count} 条待发送（队列上限 {capacity} 条，本地保留 {retention} 天后自动清理）",
+    "zh summary stays verbatim",
+  );
+  ok(zh["diag.crashPending.range"] === "最早 {oldest} · 最新 {newest}", "zh range stays verbatim");
+  ok(
+    zhTW["diag.crashPending.summary"] === "{count} 筆待傳送（佇列上限 {capacity} 筆，本機保留 {retention} 天後自動清理）",
+    "zh-TW summary stays verbatim",
+  );
+  ok(zhTW["diag.crashPending.range"] === "最早 {oldest} · 最新 {newest}", "zh-TW range stays verbatim");
+  ok(
+    en["diag.crashPending.summary"] === "{count} pending (queue cap {capacity}, locally kept {retention} days before auto-cleanup)",
+    "en summary stays verbatim",
+  );
+  ok(en["diag.crashPending.range"] === "oldest {oldest} · newest {newest}", "en range stays verbatim");
+}
+
+// tl2423 r2 (A12, component-level): under zh the queue section renders the
+// neutral title, and a locale switch re-renders it in lockstep. The on-device
+// step (真机) rides the A9 install-acceptance run per the task brief.
+{
+  installDom();
+  // Locale detection falls back to navigator.language when no explicit pref is
+  // set (same mechanism as the zh block above).
+  Object.defineProperty(window.navigator, "language", { configurable: true, value: "zh" });
+
+  window.go = {
+    main: {
+      App: {
+        CapabilityDiagnostics: async () => baseReport(false),
+        CrashPendingDiagnostics: async () => ({
+          count: 2,
+          capacity: 50,
+          retentionDays: 14,
+          oldestAt: "2026-12-20T01:25:00Z",
+          newestAt: "2026-12-21T01:32:00Z",
+          atCapacity: false,
+        }),
+      } as Partial<AppBindings> as AppBindings,
+    },
+  };
+
+  let currentRoot: ReturnType<typeof createRoot> | null = null;
+  const mount = async (): Promise<HTMLElement> => {
+    const rootEl = document.getElementById("root");
+    if (!rootEl) throw new Error("missing root");
+    const root = createRoot(rootEl);
+    currentRoot = root;
+    await act(async () => {
+      root.render(
+        React.createElement(
+          LocaleProvider,
+          null,
+          React.createElement(DiagnosticsSettingsPage),
+        ),
+      );
+      await flush();
+    });
+    return rootEl;
+  };
+  const unmount = async () => {
+    await act(async () => {
+      currentRoot?.unmount();
+    });
+  };
+
+  // zh: neutral title + untouched summary/range wording with live interpolation.
+  const zhEl = await mount();
+  await waitFor("zh queue section", () => (zhEl.textContent || "").includes("诊断报告本地队列"));
+  {
+    const zhQueue = zhEl.querySelector('[data-testid="crash-pending-diagnostics"]');
+    ok(Boolean(zhQueue), "zh queue section renders");
+    const zhQueueText = zhQueue?.textContent || "";
+    ok(zhQueueText.includes("2 条待发送"), "zh summary interpolation still works (count)");
+    ok(zhQueueText.includes("队列上限 50 条"), "zh summary interpolation still works (capacity)");
+    ok(zhQueueText.includes("最早"), "zh range still renders");
+    ok(!zhQueueText.includes("崩溃"), "zh queue section shows no crash wording");
+  }
+  await unmount();
+
+  // Locale switch (zh → zh-TW): the same three keys re-render in Traditional
+  // Chinese with the neutral wording.
+  Object.defineProperty(window.navigator, "language", { configurable: true, value: "zh-TW" });
+  const twEl = await mount();
+  await waitFor("zh-TW queue section", () => (twEl.textContent || "").includes("診斷報告本佇列"));
+  {
+    const twQueue = twEl.querySelector('[data-testid="crash-pending-diagnostics"]');
+    const twQueueText = twQueue?.textContent || "";
+    ok(twQueueText.includes("2 筆待傳送"), "zh-TW summary interpolation still works (count)");
+    ok(!twQueueText.includes("當機"), "zh-TW queue section shows no crash wording");
+  }
+  await unmount();
 }
 
