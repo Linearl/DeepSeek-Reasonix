@@ -12,7 +12,7 @@
     "marker": 0,
     "narrative": 187,
     "struct-state": 228,
-    "test-file-size": 57312
+    "test-file-size": 57349
   },
   "files": {
     "benchmarks/experience/collect.go": {
