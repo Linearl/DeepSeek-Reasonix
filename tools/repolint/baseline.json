@@ -6,13 +6,13 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22614,
-    "file-size": 177193,
+    "file-size": 177237,
     "function-size": 19860,
     "layering": 3,
     "marker": 0,
     "narrative": 187,
     "struct-state": 228,
-    "test-file-size": 57293
+    "test-file-size": 57330
   },
   "files": {
     "benchmarks/experience/collect.go": {
@@ -510,7 +510,7 @@
       "test-file-size": 82
     },
     "desktop/frontend/src/__tests__/tl2098-transcript-row-spacing.test.ts": {
-      "test-file-size": 226
+      "test-file-size": 236
     },
     "desktop/frontend/src/__tests__/transcript-selection-menu.test.tsx": {
       "test-file-size": 23
@@ -534,7 +534,7 @@
       "file-size": 1118
     },
     "desktop/frontend/src/components/Composer.tsx": {
-      "file-size": 7327
+      "file-size": 7332
     },
     "desktop/frontend/src/components/ContextPanel.tsx": {
       "file-size": 611
@@ -588,7 +588,7 @@
       "file-size": 238
     },
     "desktop/frontend/src/components/TranscriptCards.tsx": {
-      "file-size": 126
+      "file-size": 142
     },
     "desktop/frontend/src/components/TranscriptSelectionMenu.tsx": {
       "file-size": 487
@@ -4896,7 +4896,7 @@
     },
     "internal/config/config.go": {
       "essay": 549,
-      "file-size": 3212,
+      "file-size": 3235,
       "narrative": 4
     },
     "internal/config/config_key_warn.go": {
@@ -4927,7 +4927,7 @@
       "narrative": 1
     },
     "internal/config/edit_test.go": {
-      "test-file-size": 2435
+      "test-file-size": 2462
     },
     "internal/config/effort.go": {
       "complexity": 13,
