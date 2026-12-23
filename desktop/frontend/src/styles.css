@@ -5984,7 +5984,10 @@ a[href] {
 .msg-refcards {
   margin-top: 6px;
 }
-.msg-refcard {
+/* tl2429 R1：选择器加 .msg-attachment 提高特异性——.msg-attachment 基础规则
+   （display:grid 等）在本文件更靠后处、同特异性会盖掉这里的 flex，引用卡被
+   摆成 2 列 grid：标题行折到第 2 行溢出卡外，与下方图片附件行重叠。 */
+.msg-attachment.msg-refcard {
   display: flex;
   align-items: center;
   gap: 8px;
