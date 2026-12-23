@@ -40,6 +40,14 @@ import type { SettingsView } from "../lib/types";
 import { chimeLocalAssetsEnabled, normalizeUpdateChimeTune, UPDATE_CHIME_TUNES } from "../lib/sound";
 import { SettingsPageShell, type SectionProps } from "./SettingsPageShell";
 import { LAB_PANE_IDS, type ExperimentFeatureId } from "../lab/labPaneRegistry";
+// tl2432: the applied-budget truth source — the badges read the SAME live
+// state the store enforces (single-truth contract, tl2311), so「使用中」
+// reflects reality instead of the form's own claim.
+import {
+  effectiveHistoryBodyBudgetBytes,
+  effectiveMarkdownBudgetBytes,
+  effectiveMaxResidentSessions,
+} from "../lib/resourceBudgets";
 
 
 const HomePointerLabPane = lazy(() => import("./HomePointerLabPane").then((module) => ({ default: module.HomePointerLabPane })));
@@ -63,6 +71,45 @@ function DailySendLimitInput({ value, disabled, onCommit }: { value: number; dis
       }}
     />
   );
+}
+
+/** tl2432 — 缓存调优行级状态徽章（使用中 / 已保存 / 尚未确认 / 保存失败）。
+ * 纯展示：文字由调用方以 t() 预先翻好；「使用中」由调用方从 resourceBudgets
+ * 的 effective* 读数判定（tl2311 单一真相源）——徽章表达「当前实际生效」，
+ * 不是表单的自我声称，接线索开时自动退回「已保存」。语义由文字承载，色点
+ * 仅作辅助（状态不只靠颜色表达）；配色走主题变量，浅色/深色/自定义主题
+ * 同源。role="status" 让读屏可感知变化。 */
+function TuningStatusBadge({ tone, label, title }: { tone: "ok" | "neutral" | "warn" | "danger"; label: string; title?: string }) {
+  return (
+    <span className={`tuning-status-badge tuning-status-badge--${tone}`} title={title} role="status">
+      <span aria-hidden="true" className="tuning-status-badge__dot" />
+      {label}
+    </span>
+  );
+}
+
+/** tl2432 — 缓存调优保存链的行级状态机（缓存调优卡专用）。
+ * apply 包装 SettingsPanel 的 apply（写 Go → reload → onChanged → 真实入口
+ * 推送）：挂起=「尚未确认」，apply 返回 false（写盘或读回失败）=「保存失败」
+ * 且永不报已应用，true=「已保存」——是否「使用中」另由 effective 读数判定。 */
+type TuningSaveState = "pending" | "failed" | "saved";
+
+/** tl2432 — 缓存调优「使用中」实时判定：开关开 且 生效读数 === 保存值
+ * （clamp 后；驻留 0 按预算函数语义视作默认 24）。读数来自 resourceBudgets
+ * 的 effective*（tl2311 单一真相源），不是表单的自我声称——接线索开时
+ * inUse 恒 false，徽章退回「已保存」，UI 不再为断链说谎。 */
+function cacheTuningAppliedState(s: SettingsView) {
+  const tuningOn = Boolean(s.experimentalCacheTuning);
+  const tabsSaved = Math.max(0, Math.min(64, Math.floor(s.maxCachedTabs || 0)));
+  const tabsApplied = tabsSaved > 0 ? tabsSaved : 24; // 驻留上限 0 = 恢复默认 24
+  const bodySavedMb = Math.max(32, Math.min(512, Math.floor(s.historyBodyBudgetMb || 192)));
+  const markdownSavedMb = Math.max(64, Math.min(2048, Math.floor(s.markdownBudgetMb || 256)));
+  return {
+    tuningOn, tabsSaved, tabsApplied, bodySavedMb, markdownSavedMb,
+    tabsInUse: tuningOn && effectiveMaxResidentSessions() === tabsApplied,
+    bodyInUse: tuningOn && effectiveHistoryBodyBudgetBytes() === bodySavedMb * 1048576,
+    markdownInUse: tuningOn && effectiveMarkdownBudgetBytes() === markdownSavedMb * 1048576,
+  };
 }
 
 
@@ -397,6 +444,27 @@ export function ExperimentalSection({ s, busy, apply, focusEntry, focusAnchor }:
   // Set when a boot-time setting is saved: apply() reloads the view, so the fact that a
   // restart is pending has to live outside the data being reloaded.
   const [restartNeeded, setRestartNeeded] = useState(false);
+  // tl2432: per-row save state for the cache-tuning card（pending=写盘/读回在飞，
+  // failed=保存链任何一环失败——徽章报「保存失败」且永不报已应用，saved=写盘
+  // 且读回成功；是否「使用中」由 effective 读数实时判定，与本状态解耦）。
+  const [tuningSaveStates, setTuningSaveStates] = useState<Record<string, TuningSaveState>>({});
+  const applyTuning = useCallback(async (key: string, fn: () => Promise<unknown>): Promise<void> => {
+    setTuningSaveStates((m) => ({ ...m, [key]: "pending" }));
+    const okResult = await apply(fn);
+    setTuningSaveStates((m) => ({ ...m, [key]: okResult ? "saved" : "failed" }));
+  }, [apply]);
+  // tl2432: 行级徽章工厂——保存链状态优先（尚未确认/保存失败），其余按
+  // inUse 实时判定落「使用中/已保存」。savedTitle 解释开关关时的「已保存」
+  // （数值已存、默认值在跑）；hideWhenSaved 给免重启开关行用（off 本身就是
+  // 生效态，不标「已保存」避免误导）；回放缓存行值即生效值（Go 即时推送），
+  // 非失败/未确认恒「使用中」。
+  const tuningBadge = (key: string, inUse: boolean, opts?: { inUseLabel?: string; savedTitle?: string; hideWhenSaved?: boolean }) => {
+    const st = tuningSaveStates[key];
+    if (st === "pending") return <TuningStatusBadge tone="warn" label={t("settings.cacheTuning.status.pending")} title={t("settings.cacheTuning.status.pendingTitle")} />;
+    if (st === "failed") return <TuningStatusBadge tone="danger" label={t("settings.cacheTuning.status.failed")} />;
+    if (inUse) return <TuningStatusBadge tone="ok" label={opts?.inUseLabel ?? t("settings.cacheTuning.status.inUse")} />;
+    return opts?.hideWhenSaved ? null : <TuningStatusBadge tone="neutral" label={t("settings.cacheTuning.status.saved")} title={opts?.savedTitle} />;
+  };
   // Task 259 (audit-2 minor c): the "keep at least one tab" guard counts only
   // tabs that can actually render, so it needs the live remote-host presence
   // and the configured layout.
@@ -3409,7 +3477,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                 {!Boolean(s.experimentalCacheTuning) && (
                   <p className="settings-field__hint-line">{t("settings.cacheTuning.inactiveHint")}</p>
                 )}
-                  <SettingsField label={t("settings.cacheTuning.tabs")} hint={t("settings.cacheTuning.tabsHint")}>
+                  <SettingsField label={<>{t("settings.cacheTuning.tabs")}{tuningBadge("tabs", cacheTuningAppliedState(s).tabsInUse, { inUseLabel: cacheTuningAppliedState(s).tabsSaved > 0 ? undefined : t("settings.cacheTuning.status.inUseDefaultLabel") })}</>} hint={t("settings.cacheTuning.tabsHint")}>
                       <input
                         type="number"
                         min={0}
@@ -3419,11 +3487,11 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                         onBlur={(e) => {
                           const v = Math.max(0, Math.min(64, Math.floor(Number(e.target.value) || 0)));
                           e.target.value = String(v);
-                          void apply(() => app.SetTranscriptCacheTuning(v, s.historyBodyBudgetMb || 192, s.markdownBudgetMb || 256));
+                          void applyTuning("tabs", () => app.SetTranscriptCacheTuning(v, s.historyBodyBudgetMb || 192, s.markdownBudgetMb || 256));
                         }}
                       />
                     </SettingsField>
-                    <SettingsField label={t("settings.cacheTuning.body")} hint={t("settings.cacheTuning.bodyHint")}>
+                    <SettingsField label={<>{t("settings.cacheTuning.body")}{tuningBadge("body", cacheTuningAppliedState(s).bodyInUse)}</>} hint={t("settings.cacheTuning.bodyHint")}>
                       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                         <input
                           type="range"
@@ -3436,7 +3504,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                           onChange={(e) => { const n = e.target.parentElement!.querySelector("input[type=number]") as HTMLInputElement | null; if (n) n.value = e.target.value; }}
                           onMouseUp={(e) => {
                             const v = Math.max(32, Math.min(512, Math.floor(Number((e.target as HTMLInputElement).value))));
-                            void apply(() => app.SetTranscriptCacheTuning(s.maxCachedTabs || 0, v, s.markdownBudgetMb || 256));
+                            void applyTuning("body", () => app.SetTranscriptCacheTuning(s.maxCachedTabs || 0, v, s.markdownBudgetMb || 256));
                           }}
                         />
                         <input
@@ -3449,13 +3517,15 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                           onBlur={(e) => {
                             const v = Math.max(32, Math.min(512, Math.floor(Number(e.target.value) || 192)));
                             e.target.value = String(v);
-                            void apply(() => app.SetTranscriptCacheTuning(s.maxCachedTabs || 0, v, s.markdownBudgetMb || 256));
+                            void applyTuning("body", () => app.SetTranscriptCacheTuning(s.maxCachedTabs || 0, v, s.markdownBudgetMb || 256));
                           }}
                         />
-                        <span>MB</span>
+                        {/* tl2432: 数值语义是 MiB（2 的幂），按共享内存上限的
+                            真实单位显示——「MB」十进制标注会误导换算。 */}
+                        <span>MiB</span>
                       </div>
                     </SettingsField>
-                    <SettingsField label={t("settings.cacheTuning.markdown")} hint={t("settings.cacheTuning.markdownHint")}>
+                    <SettingsField label={<>{t("settings.cacheTuning.markdown")}{tuningBadge("markdown", cacheTuningAppliedState(s).markdownInUse)}</>} hint={t("settings.cacheTuning.markdownHint")}>
                       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                         <input
                           type="range"
@@ -3468,7 +3538,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                           onChange={(e) => { const n = e.target.parentElement!.querySelector("input[type=number]") as HTMLInputElement | null; if (n) n.value = e.target.value; }}
                           onMouseUp={(e) => {
                             const v = Math.max(64, Math.min(2048, Math.floor(Number((e.target as HTMLInputElement).value))));
-                            void apply(() => app.SetTranscriptCacheTuning(s.maxCachedTabs || 0, s.historyBodyBudgetMb || 192, v));
+                            void applyTuning("markdown", () => app.SetTranscriptCacheTuning(s.maxCachedTabs || 0, s.historyBodyBudgetMb || 192, v));
                           }}
                         />
                         <input
@@ -3481,10 +3551,10 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                           onBlur={(e) => {
                             const v = Math.max(64, Math.min(2048, Math.floor(Number(e.target.value) || 256)));
                             e.target.value = String(v);
-                            void apply(() => app.SetTranscriptCacheTuning(s.maxCachedTabs || 0, s.historyBodyBudgetMb || 192, v));
+                            void applyTuning("markdown", () => app.SetTranscriptCacheTuning(s.maxCachedTabs || 0, s.historyBodyBudgetMb || 192, v));
                           }}
                         />
-                        <span>MB</span>
+                        <span>MiB</span>
                       </div>
                     </SettingsField>
 
@@ -3492,14 +3562,14 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                         resident exemption is NOT the tabs pool limit above:
                         pool = total resident LRU line, this = active/running
                         exemption quota (two parameters, two hints). */}
-                    <SettingsField label={t("settings.activeTabResident")} hint={t("settings.activeTabResidentHint")}>
+                    <SettingsField label={<>{t("settings.activeTabResident")}{tuningBadge("resident", Boolean(s.experimentalActiveTabResident), { hideWhenSaved: true })}</>} hint={t("settings.activeTabResidentHint")}>
                       <SettingsOptions layout="field" className="set-seg">
                         {[false, true].map((on) => (
                           <button
                             key={String(on)}
                             className={`set-seg__btn${Boolean(s.experimentalActiveTabResident) === on ? " set-seg__btn--on" : ""}`}
                             disabled={busy}
-                            onClick={() => void apply(() => app.SetExperimentalActiveTabResident(on))}
+                            onClick={() => void applyTuning("resident", () => app.SetExperimentalActiveTabResident(on))}
                           >
                             {t(on ? "settings.activeTabResident.on" : "settings.activeTabResident.off")}
                           </button>
@@ -3508,8 +3578,11 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                     </SettingsField>
                     {/* Task 347: tunable replayed-graph cache LRU (task 196fix2
                         contract: 1..16, write pushes immediately, the view
-                        reports the effective value so 0-in-file shows 3). */}
-                    <SettingsField label={t("settings.cacheTuning.dagCache")} hint={t("settings.cacheTuning.dagCacheHint")}>
+                        reports the effective value so 0-in-file shows 3).
+                        tl2432: 徽章按「保存成功即使用中」渲染——Go 侧保存链
+                        即时推送 agent（binds_settings.go SetSessionGraphCache
+                        Capacity），免重启，无「已保存未生效」态。 */}
+                    <SettingsField label={<>{t("settings.cacheTuning.dagCache")}{tuningBadge("dagCache", tuningSaveStates.dagCache !== "pending" && tuningSaveStates.dagCache !== "failed")}</>} hint={t("settings.cacheTuning.dagCacheHint")}>
                       <input
                         type="number"
                         min={1}
@@ -3519,11 +3592,15 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                         onBlur={(e) => {
                           const v = Math.max(1, Math.min(16, Math.floor(Number(e.target.value) || 3)));
                           e.target.value = String(v);
-                          void apply(() => app.SetSessionGraphCacheCapacity(v));
+                          void applyTuning("dagCache", () => app.SetSessionGraphCacheCapacity(v));
                         }}
                       />
                     </SettingsField>
-                    <p style={{ opacity: 0.7, fontSize: 12 }}>{t("settings.cacheTuning.restartHint")}</p>
+                    {/* tl2432: 卡尾整行「⚠️ 修改后需重启」提示删除——接线后本卡
+                        全部项目（开关、三项预算、活跃驻留、回放缓存）保存即生效，
+                        重启提示只留在确需重启的项目旁（本卡已无此类项目）；旧
+                        整行提示对免重启的回放缓存是误导（交付3「回放不误导重
+                        启」）。键随文案三语同删。 */}
               </div>
               {/* tl1309：optimisticParallel 散条并入本卡（任务书①，961 先例）——
                   独立 pane 退役为卡尾成员行：乐观并行主行（写并发，lamp 键
