@@ -16,7 +16,6 @@
 //   ⑥ 键盘焦点可见：workbench-dock__tab:focus-visible outline 钉
 //   ⑦ 三语互等：八个入口键 zh/zh-TW/en 键集合一致（文案差异合法、键不得缺）
 import { readFileSync } from "node:fs";
-import assert from "node:assert/strict";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const css = read("../styles.css");
@@ -55,18 +54,26 @@ ok(/:root\[data-theme-style\] \.workbench-dock__tabs--wrap \.workbench-dock__tab
   "theme 窄档: svg 折叠复述（缺这层 themed 构建下 0-3-0 压过 base，窄档不生效）");
 eq((narrowBody.match(/padding-left: 6px/g) ?? []).length, 2, "窄档衬距 11→6 双层各一处");
 eq((narrowBody.match(/^\s+gap: 0;$/gm) ?? []).length, 2, "窄档图文 gap 归零双层各一处");
-eq((narrowBody.match(/white-space: normal/g) ?? []).length, 2, "窄档 label 允许稳定换行（EN 长译文降级）双层各一处");
-eq((narrowBody.match(/overflow-wrap: anywhere/g) ?? []).length, 2, "窄档 label anywhere 断行（换行稳定、行数不设限）");
 eq((narrowBody.match(/\.workbench-dock__tab-count \{\s*\n\s*display: none;/g) ?? []).length, 2,
   "窄档 count 徽标隐藏双层各一处（数量移面板标题+可访问名）");
-ok(/height: auto;\s*\n\s*min-height: 24px;/.test(narrowBody), "base 窄档 tab 高度随开（min-height=base 原值 24）");
-ok(/height: auto;\s*\n\s*min-height: 27px;/.test(narrowBody), "theme 窄档 tab 高度随开（min-height=theme 原值 27）");
 
+// ── ①b wrap 全域换行降级域（三档共用，tl2437 补） ─────────────────────────
+// zh 两字各档单行放得下（26 ≤ 40.5/29/27.5）换行永不触发；EN 长词各档从
+// ellipsis 截断升级为完整换行。必须在 label 恢复块之后（theme label 规则与
+// 恢复块同选择器同特异性，源序取胜——放前面会被 nowrap 压回，EN@320 实测
+// 根因）。
+const globalBody = cssRules.slice(cssRules.indexOf(":root[data-theme-style] .workbench-dock__tabs--wrap .workbench-dock__tab-label {"));
+const globalSegment = globalBody.slice(0, globalBody.indexOf(".app--classic .workbench-dock__tab + .workbench-dock__tab"));
+ok((globalSegment.match(/white-space: normal/g) ?? []).length === 2, "全域换行段 label normal 双层各一处");
+ok((globalSegment.match(/overflow-wrap: anywhere/g) ?? []).length === 2, "全域换行段 anywhere 双层（换行稳定、行数不设限）");
+ok((globalSegment.match(/align-items: stretch/g) ?? []).length === 2, "全域换行段 stretch 双层（换行参差防错落）");
+ok(/height: auto;\s*\n\s*min-height: 24px;/.test(globalSegment) && /height: auto;\s*\n\s*min-height: 27px;/.test(globalSegment),
+  "全域换行段 tab 高度随开双层（min-height 各保原值 24/27）");
 // theme 窄档必须在 label 恢复块之后（同特异性源序取胜 nowrap→normal）。
 const themeLabelRestore = cssRules.indexOf(":root[data-theme-style] .workbench-dock__tabs--wrap .workbench-dock__tab-label {");
-const themeNarrowLabel = cssRules.indexOf(":root[data-theme-style] .workbench-dock__tabs--wrap .workbench-dock__tab-label {", themeLabelRestore + 1);
-ok(themeLabelRestore >= 0 && themeNarrowLabel > themeLabelRestore,
-  "theme 窄档 label 规则源序在恢复块之后（white-space normal 压过 nowrap）");
+const globalLabel = cssRules.indexOf(":root[data-theme-style] .workbench-dock__tabs--wrap .workbench-dock__tab-label {", themeLabelRestore + 1);
+ok(themeLabelRestore >= 0 && globalLabel > themeLabelRestore,
+  "全域换行段 theme label 规则源序在恢复块之后（white-space normal 压过 nowrap）");
 
 // ── ② 断点锚 ────────────────────────────────────────────────────────────────
 ok(/断点 304=两层全图文/.test(css) && /min\(base 305, theme 308\)-1/.test(css),
@@ -89,6 +96,10 @@ eq((cssRules.match(/@container \(max-width: 304px\)/g) ?? []).length, 2, "max-30
 ok(/@container \(min-width: 608px\)/.test(cssRules), "608 单行档断点原样保留");
 ok(/flex: 0 0 calc\(25% - 2\.5px\)/.test(cssRules) && /flex: 0 0 calc\(25% - 3\.5px\)/.test(cssRules),
   "305-607 全图文 4+4 双层 quarter 原样保留");
+
+// 305-607 与 ≥608 的长译文换行由全域段统一承载（无容器分段）——mid 段不再
+// 存在，防「分段漂移」（608 校准锚档也被全域覆盖，EN 换行降级、zh 永不触发）。
+eq((cssRules.match(/@container \(min-width: 305px\)/g) ?? []).length, 0, "无 mid 分段容器（换行降级全域化，无分段漂移面）");
 // 反例基线（破坏即红）：窄档 svg 折叠/换行规则任一被还原时上面 ① 的断言即红；
 // icon-only（label 隐藏）或缩字号新形态出现时 ③ 的禁令即红——断言对象就是
 // 任务书反例本体。
