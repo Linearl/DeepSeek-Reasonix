@@ -6,7 +6,7 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22614,
-    "file-size": 177211,
+    "file-size": 177230,
     "function-size": 19860,
     "layering": 3,
     "marker": 0,
@@ -636,7 +636,7 @@
       "file-size": 2447
     },
     "desktop/frontend/src/lib/useController.ts": {
-      "file-size": 8276
+      "file-size": 8295
     },
     "desktop/frontend/src/lib/useRemoteSession.ts": {
       "file-size": 76
