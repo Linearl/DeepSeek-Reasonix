@@ -1,20 +1,21 @@
 {
-  "_meta": {
-    "note": "tl2210 P3 CodeQL open 告警登记表：远端 open 告警必须逐条登记（number/rule/path/reason/expires 全字段强制，单次豁免上限 90 天，到期自动回红），禁止无理由登记、禁止自动增项；已 fixed 条目=提示 shrink 退役（棘轮向下）；API 不可达/空输出=fail-closed 红（check-govulncheck.mjs 同款）。scope=仅对账 origin（Linearl/DeepSeek-Reasonix；CI 内 GITHUB_REPOSITORY 即 origin）——mirror 仓 Linearl/reasonix 的 203 条 open 是第二告警面，不在本门 scope（tl2202 §四4 候拍板单独处置）。",
-    "generated": "2026-12-14",
-    "commit": "f7f9a8077c",
-    "task": "tl2210",
-    "action": "init",
-    "founding_precedent": "#370 go/allocation-size-overflow internal/serve/history_delta.go——tl2186 文档态销案 vs 远端 open 漂移，≥6 轮重扫未兑现（tl2202 §1.5）；2026-12-13 15:19Z tl2207（cf4a5b7b54 cap-hint 真修）转 fixed。本门即该漂移的制度化：有门在，12-12 重扫后即红。",
-    "baseline_check": "gh api repos/Linearl/DeepSeek-Reasonix/code-scanning/alerts?state=open 实测 0 条（2026-12-14），故首版 entries 为空",
-    "policy": {
-      "scope": "origin repo only",
-      "unregistered_open": "red",
-      "expired": "red (auto-revert to blocking)",
-      "recovered": "shrink hint, not red",
-      "api_unreachable": "fail-closed red",
-      "max_exemption_days": 90
-    }
+ "_meta": {
+  "note": "tl2210 P3 CodeQL open 告警登记表：远端 open 告警必须逐条登记（number/rule/path/reason/expires 全字段强制，单次豁免上限 90 天，到期自动回红），禁止无理由登记、禁止自动增项；已 fixed 条目=提示 shrink 退役（棘轮向下）；API 不可达/空输出=fail-closed 红（check-govulncheck.mjs 同款）。scope=仅对账 origin（Linearl/DeepSeek-Reasonix；CI 内 GITHUB_REPOSITORY 即 origin）——mirror 仓 Linearl/reasonix 的 203 条 open 是第二告警面，不在本门 scope（tl2202 §四4 候拍板单独处置）。",
+  "generated": "2026-12-14",
+  "commit": "f7f9a8077c",
+  "task": "tl2210",
+  "action": "shrink ratchet: tl2427r2 形态升级后 CodeQL 复扫 #836-841 全部转 fixed（08:42:48Z），登记条目棘轮退役——origin 实测 open=0",
+  "founding_precedent": "#370 go/allocation-size-overflow internal/serve/history_delta.go——tl2186 文档态销案 vs 远端 open 漂移，≥6 轮重扫未兑现（tl2202 §1.5）；2026-12-13 15:19Z tl2207（cf4a5b7b54 cap-hint 真修）转 fixed。本门即该漂移的制度化：有门在，12-12 重扫后即红。",
+  "baseline_check": "gh api repos/Linearl/DeepSeek-Reasonix/code-scanning/alerts?state=open 实测 0 条（2026-12-14），故首版 entries 为空",
+  "policy": {
+   "scope": "origin repo only",
+   "unregistered_open": "red",
+   "expired": "red (auto-revert to blocking)",
+   "recovered": "shrink hint, not red",
+   "api_unreachable": "fail-closed red",
+   "max_exemption_days": 90
   },
-  "entries": []
+  "updated": "2026-12-23"
+ },
+ "entries": []
 }
