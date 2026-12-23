@@ -203,17 +203,6 @@ async function mountHarnessWithHost(
   };
 }
 
-// jsdom 下 React 走 change-detection polyfill（先例：tl2433 typeText）。
-function typeText(input: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(
-    (input.ownerDocument.defaultView as unknown as typeof globalThis).HTMLInputElement.prototype,
-    "value",
-  )?.set;
-  setter?.call(input, value);
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-  input.dispatchEvent(new KeyboardEvent("keyup", { key: "Process", bubbles: true }));
-}
-
 function pressKey(key: string, init: Partial<KeyboardEventInit> = {}) {
   const ev = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
   document.dispatchEvent(ev);
@@ -346,6 +335,7 @@ for (let round = 1; round <= 3; round += 1) {
   const newTarget = document.createElement("input");
   newTarget.id = "new-surface-input";
   document.body.appendChild(newTarget);
+  installTrigger(); // 触发点在场（jump 路径若失败焦点会回落到它，断言能区分）
   // 命令项：run 同步打开新面板并让新目标抓焦点（App 内跳转命令的真实形态）
   const h = await mountHarness(dom, [
     makeItem("jump-cmd", "Jump to somewhere", "Commands", {
@@ -458,7 +448,7 @@ for (let round = 1; round <= 3; round += 1) {
 //    证明常挂载组的「中间帧仍在」「焦点交还」断言有区分力（×1）──
 {
   const dom = installDom();
-  const trigger = installTrigger();
+  installTrigger();
   const h = await mountHarnessWithHost(dom, commandItems(6), "immediate");
   ok(h.hostNode() !== null, "[legacy-host] palette mounts while open (precondition)");
 
