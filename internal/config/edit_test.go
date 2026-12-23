@@ -348,10 +348,13 @@ func TestDesktopStatusBarItemsNormalizeAndValidate(t *testing.T) {
 	if got, want := Default().DesktopStatusBarItems(), DefaultDesktopStatusBarItems(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("default desktop status bar items = %v, want %v", got, want)
 	}
-	for _, id := range []string{"workspace", "git_branch"} {
-		if !slices.Contains(DefaultDesktopStatusBarItems(), id) {
-			t.Fatalf("default desktop status bar items must include configurable item %q", id)
-		}
+	// tl2436: workspace stays a default item; git_branch is legacy — it must
+	// remain KNOWN (old configs keep loading) but is no longer a default.
+	if !slices.Contains(DefaultDesktopStatusBarItems(), "workspace") {
+		t.Fatalf("default desktop status bar items must include %q", "workspace")
+	}
+	if !knownDesktopStatusBarItems["git_branch"] {
+		t.Fatalf("legacy item %q must stay known for old configs", "git_branch")
 	}
 
 	c := Default()
@@ -385,6 +388,30 @@ func TestDesktopStatusBarItemsNormalizeAndValidate(t *testing.T) {
 
 	if err := c.SetDesktopStatusBarItems([]string{"ghost"}); err == nil {
 		t.Fatal("expected error for unknown status bar item")
+	}
+}
+
+// tl2436: the shipped preset is compact; every chip the settings editor can
+// offer (the frontend STATUS_BAR_ITEM_IDS catalog, plus legacy ids) must stay
+// persistable — shrinking the default must not shrink the known set.
+func TestDesktopStatusBarItemsCompactPresetKeepsFullCatalog(t *testing.T) {
+	want := []string{"workspace", "session_tokens", "turn_cost", "context", "compact", "cost"}
+	if got := DefaultDesktopStatusBarItems(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("compact default preset = %v, want %v", got, want)
+	}
+	// Secondary counters stay selectable/persistable (the pre-tl2436 known set
+	// rejected mcp / session_requests / session_elapsed outright).
+	for _, id := range []string{"mcp", "session_requests", "session_elapsed", "balance", "plan", "turn_tps", "cache_avg"} {
+		if !knownDesktopStatusBarItems[id] {
+			t.Fatalf("secondary item %q must remain persistable after the preset shrank", id)
+		}
+	}
+	c := Default()
+	if err := c.SetDesktopStatusBarItems([]string{"workspace", "mcp", "session_requests", "session_elapsed"}); err != nil {
+		t.Fatalf("SetDesktopStatusBarItems secondary counters: %v", err)
+	}
+	if got, want := c.DesktopStatusBarItems(), []string{"workspace", "mcp", "session_requests", "session_elapsed"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("saved secondary-counter items = %v, want %v", got, want)
 	}
 }
 

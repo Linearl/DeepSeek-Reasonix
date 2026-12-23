@@ -605,7 +605,26 @@ func (c *Config) DesktopStatusBarStyle() string {
 	}
 }
 
+// tl2436: the shipped default is a compact preset (workspace + context +
+// costs). Secondary counters (cache family, per-turn counters, balance, plan,
+// mcp, session requests/elapsed) stay selectable in the settings editor —
+// they remain valid in saved lists via knownDesktopStatusBarItems.
+// Legacy ids "model" and "git_branch" stay in the known set so older config
+// files keep loading; the frontend maps/removes them on read.
 var defaultDesktopStatusBarItems = []string{
+	"workspace",
+	"session_tokens",
+	"turn_cost",
+	"context",
+	"compact",
+	"cost",
+}
+
+// allDesktopStatusBarItems is the full valid catalog: everything the settings
+// editor may save, plus the legacy ids kept for old config compatibility.
+// The known set deliberately no longer derives from the default preset —
+// shrinking the preset must not shrink what users may persist.
+var allDesktopStatusBarItems = []string{
 	"model",
 	"workspace",
 	"git_branch",
@@ -622,9 +641,13 @@ var defaultDesktopStatusBarItems = []string{
 	"compact",
 	"cost",
 	"balance",
+	"plan",
+	"mcp",
+	"session_requests",
+	"session_elapsed",
 }
 
-var knownDesktopStatusBarItems = desktopStatusBarItemSet(defaultDesktopStatusBarItems)
+var knownDesktopStatusBarItems = desktopStatusBarItemSet(allDesktopStatusBarItems)
 
 func desktopStatusBarItemSet(items []string) map[string]bool {
 	out := make(map[string]bool, len(items))
