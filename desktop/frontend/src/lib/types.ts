@@ -2981,6 +2981,15 @@ export interface DesktopStartupSettingsView {
   preapproveBashEscape?: boolean;
   /** Task 192: active-tab residency policy; ships off; boot snapshot. */
   experimentalActiveTabResident?: boolean;
+  /** tl2432: Task 161 cache-tuning readback. The Go view fields existed from
+   * day one but were never populated on the boot path (and the only consumer
+   * was a hook with zero production callers), so the persisted tuning never
+   * reached the live budgets. Optional: a backend older than the fill simply
+   * reports undefined and the entry falls back to the shipped defaults. */
+  experimentalCacheTuning?: boolean;
+  maxCachedTabs?: number;
+  historyBodyBudgetMb?: number;
+  markdownBudgetMb?: number;
   /** Task 575: heavy-bash write guard under optimistic_write; ships off. Task 815: lab optimistic-parallel card entry. */
   experimentalBashHeavyGuard?: boolean;
   /** tl1487 四组：OpenCode Go 用量开关随「不提供开关、始终打开」退役移除。 */
