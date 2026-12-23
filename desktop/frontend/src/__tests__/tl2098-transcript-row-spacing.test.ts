@@ -531,6 +531,16 @@ const ROW_SPECS: readonly RowSpec[] = [
 
   // ── 紧凑过程类（目标：8–12px） ──
   {
+    // tl2436 交付途中补登记：date-separator 行（TranscriptCards.DateSeparatorCard，
+    // `.date-sep` 居中分隔条，margin-bottom=--transcript-row-gap-compact）此前
+    // 滚合进主线未登记本契约表，4A 完备性门预存红。tier=compact 档。
+    id: "date-separator",
+    rowKind: "date-separator",
+    tier: "compact",
+    fromZeroMarginAudit: true,
+    html: `<div class="date-sep"><span class="date-sep__label">今天</span></div>`,
+  },
+  {
     id: "host-protocol-notice",
     rowKind: "notice",
     tier: "compact",

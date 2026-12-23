@@ -6051,6 +6051,8 @@ export const zh: Record<DictKey, string> = {
   "completion.checkPassed": "检查通过 · {count} 项",
   "completion.checkNone": "未记录检查",
   "completion.checkUnknown": "检查信息不完整",
+  // tl2436：本轮结果展开层的「尚待验证事项」行标题（gaps/risks 集中展示）。
+  "completion.pendingVerification": "尚待验证事项",
   "completion.someStale": "部分结果已过期",
   "completion.turnDiff": "本轮差异",
   "completion.allChanges": "当前工作区全部差异",

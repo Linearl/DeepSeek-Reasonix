@@ -29,7 +29,22 @@ export const STATUS_BAR_ITEM_IDS = [
 
 export type StatusBarItemId = typeof STATUS_BAR_ITEM_IDS[number];
 
-export const DEFAULT_STATUS_BAR_ITEMS: StatusBarItemId[] = [...STATUS_BAR_ITEM_IDS];
+// tl2436: the shipped default is a compact preset (workspace + context +
+// costs — the always-wanted readouts). Secondary counters stay configurable:
+// STATUS_BAR_ITEM_IDS remains the settings-panel pool and the normalize
+// allow-list, so any hidden chip can be re-enabled without losing its place.
+// Saved preference lists always win over the preset — normalize can't tell a
+// deliberate "show everything" from a stale default, so it keeps the stored
+// value verbatim (order and visibility) and only falls back to the preset for
+// unset/empty lists.
+export const DEFAULT_STATUS_BAR_ITEMS: StatusBarItemId[] = [
+  "workspace",
+  "session_tokens",
+  "turn_cost",
+  "context",
+  "compact",
+  "cost",
+];
 
 const statusBarItemSet = new Set<string>(STATUS_BAR_ITEM_IDS);
 

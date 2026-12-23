@@ -4805,10 +4805,13 @@ a[href] {
   font-size: var(--text-sm);
   line-height: 1.5;
 }
-/* Task 112: structured completion hand-off card at the answer tail. */
+/* Task 112: structured completion hand-off card at the answer tail.
+   tl2436: defaults to a collapsed one-line header (details/summary) so the
+   answer tail doesn't stack a second full card next to the turn-result
+   notice — fields stay reachable via the native toggle. */
 .completion-report {
   margin-top: 10px;
-  padding: 10px 12px;
+  padding: 0 12px;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--bg-soft) 72%, var(--bg-elev));
@@ -4816,17 +4819,38 @@ a[href] {
   font-size: var(--text-md);
   line-height: 1.45;
 }
-.completion-report__head {
+.completion-report__summary {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 8px;
+  min-height: 34px;
   color: var(--fg);
   font-weight: 600;
   font-size: var(--text-md);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
 }
-.completion-report__head svg {
+.completion-report__summary::-webkit-details-marker {
+  display: none;
+}
+.completion-report__summary svg {
   color: var(--fg-faint);
+}
+.completion-report__chevron {
+  margin-left: auto;
+  transition: transform var(--dur-fast) ease;
+}
+.completion-report[open] .completion-report__chevron {
+  transform: rotate(90deg);
+}
+.completion-report__summary:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: var(--radius-sm);
+}
+.completion-report__body {
+  padding: 0 0 10px;
 }
 .completion-report__fields {
   display: grid;
@@ -5219,6 +5243,26 @@ a[href] {
 }
 .notice-line__expanded {
   margin-top: 6px;
+}
+/* tl2436: 尚待验证事项（gaps/risks）——结果卡展开层内的一等行，
+   次要色弱化但不依赖颜色单独表达（保留列表符号与文字本身）。 */
+.notice-line__pending {
+  margin-top: 6px;
+}
+.notice-line__pending-title {
+  color: var(--fg-dim);
+  font-weight: 600;
+  font-size: var(--text-sm);
+}
+.notice-line__pending-list {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  color: var(--fg-dim);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+.notice-line__pending-list li + li {
+  margin-top: 2px;
 }
 .notice-line__actions {
   display: flex;

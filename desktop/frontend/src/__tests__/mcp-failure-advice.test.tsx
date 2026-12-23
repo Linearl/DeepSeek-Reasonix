@@ -11,7 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { StatusBar } from "../components/StatusBar";
 import { LocaleProvider } from "../lib/i18n";
 import { failureKind } from "../components/CapabilitiesPanel";
-import { DEFAULT_STATUS_BAR_ITEMS, normalizeStatusBarItems } from "../lib/statusBarItems";
+import { STATUS_BAR_ITEM_IDS, normalizeStatusBarItems } from "../lib/statusBarItems";
 import { useMcpStatusStore } from "../store/mcpStatus";
 import type { ServerView } from "../lib/types";
 
@@ -52,7 +52,8 @@ console.log("\nmcp failure advice: mapping reuses the existing failure taxonomy"
   ok(failureKind(server({ status: "failed", error: "launch failure: command not found" })) === "command-unavailable", "command not found classifies as command-unavailable");
   ok(failureKind(server({ status: "failed", error: "dial tcp: connect ECONNREFUSED 127.0.0.1:8080" })) === "network", "ECONNREFUSED classifies as network");
   ok(failureKind(server({ status: "failed", error: "boom" })) === "other", "unclassified error stays other");
-  ok(DEFAULT_STATUS_BAR_ITEMS.includes("mcp") && normalizeStatusBarItems(["mcp"]).join(",") === "mcp", "mcp stays a default status item (registry untouched)");
+  // tl2436: 默认组合精简后 mcp 不再默认可见——注册表契约改为「全集目录可配置」。
+  ok(STATUS_BAR_ITEM_IDS.includes("mcp") && normalizeStatusBarItems(["mcp"]).join(",") === "mcp", "mcp stays a configurable catalog item (registry untouched)");
 }
 
 // Everything below renders the real component tree. jsdom + createRoot is

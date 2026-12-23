@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { StatusBar } from "../components/StatusBar";
 import { LocaleProvider, preloadLocale } from "../lib/i18n";
-import { DEFAULT_STATUS_BAR_ITEMS, normalizeStatusBarItems } from "../lib/statusBarItems";
+import { DEFAULT_STATUS_BAR_ITEMS, STATUS_BAR_ITEM_IDS, normalizeStatusBarItems } from "../lib/statusBarItems";
 
 // tl2116 把全部词典（含 en）转为按需懒加载：LocaleProvider 首渲时词条尚未落
 // DICTS，文本断言读到的是裸 key（rot154 批3 同款对冲）。本文件断言全为英文且
@@ -477,12 +477,14 @@ console.log("\nstatus bar workspace");
 
 // tl1500: 对话请求数 / 运行时间 join the managed status bar items — the same
 // registry + settings + render-condition contract task 559 established for mcp.
+// tl2436: 默认组合精简后，次要计数不再默认可见——契约改为「仍在全集目录
+// （STATUS_BAR_ITEM_IDS）里可配置」，保存列表顺序契约不变。
 {
-  const defaultItems = DEFAULT_STATUS_BAR_ITEMS as readonly string[];
-  ok(defaultItems.includes("session_requests") && defaultItems.includes("session_elapsed"),
-    "session requests and elapsed join the configurable defaults (same kind as session_tokens)");
-  ok(defaultItems.indexOf("session_requests") > defaultItems.indexOf("mcp"),
-    "the new items append after mcp so saved preference lists keep their order");
+  const catalog = STATUS_BAR_ITEM_IDS as readonly string[];
+  ok(catalog.includes("session_requests") && catalog.includes("session_elapsed"),
+    "session requests and elapsed stay configurable in the full catalog (tl2436: no longer default-visible)");
+  ok(catalog.indexOf("session_requests") > catalog.indexOf("mcp"),
+    "the new items append after mcp in the catalog so saved preference lists keep their order");
   ok(normalizeStatusBarItems(["context", "cache"]).join(",") === "context,cache",
     "saved lists predating the new items keep their exact order");
   ok(normalizeStatusBarItems(["session_elapsed", "session_requests"]).join(",") === "session_elapsed,session_requests",

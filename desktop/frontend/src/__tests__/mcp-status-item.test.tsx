@@ -9,7 +9,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { StatusBar } from "../components/StatusBar";
 import { LocaleProvider } from "../lib/i18n";
 import { sameMcpStatusSnapshot, summarizeMcpServers } from "../lib/mcpStatus";
-import { DEFAULT_STATUS_BAR_ITEMS, normalizeStatusBarItems } from "../lib/statusBarItems";
+import { STATUS_BAR_ITEM_IDS, normalizeStatusBarItems } from "../lib/statusBarItems";
 import { useMcpStatusStore } from "../store/mcpStatus";
 import type { ServerView } from "../lib/types";
 
@@ -152,7 +152,9 @@ console.log("\nmcp status chip: tl2360 — publish diff gate covers failure reas
 console.log("\nmcp status chip: item registry");
 
 {
-  ok(DEFAULT_STATUS_BAR_ITEMS.includes("mcp"), "mcp is a default configurable status item");
+  // tl2436: 默认组合精简后 mcp 不再默认可见——契约改为「仍在全集目录里可配置」
+  // （芯片本身在舰队稳定时自隐藏，语义不变）。
+  ok(STATUS_BAR_ITEM_IDS.includes("mcp"), "mcp stays configurable in the full item catalog");
   ok(normalizeStatusBarItems(["workspace", "mcp"]).join(",") === "workspace,mcp", "mcp survives normalization");
   ok(!normalizeStatusBarItems(["workspace", "cache"]).includes("mcp"), "a saved list without mcp keeps the user's explicit choice");
 }
