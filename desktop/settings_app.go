@@ -211,6 +211,17 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		view.CollabInboxMerge = config.NormalizeCollabInboxMerge(cfg.Agent.CollabInboxMerge)
 		view.CollabGuidanceMerge = cfg.Agent.CollabGuidanceMerge
 		view.ExperimentalLocalServer = cfg.Desktop.ExperimentalLocalServer
+		// tl2432: cache-tuning readback rides the boot snapshot. The Task 161
+		// view fields existed below but were never populated on any load path
+		// (and the only frontend consumer was the useDesktopPreferences hook,
+		// which has zero production callers — see reachability-baseline.json),
+		// so persisted values never reached the live budgets. Filling them
+		// here means the boot snapshot and the settings save path (both land
+		// in applyDesktopPreferences) read one truth.
+		view.ExperimentalCacheTuning = cfg.Desktop.ExperimentalCacheTuning
+		view.MaxCachedTabs = cfg.Desktop.MaxCachedTabs
+		view.HistoryBodyBudgetMb = cfg.Desktop.HistoryBodyBudgetMb
+		view.MarkdownBudgetMb = cfg.Desktop.MarkdownBudgetMb
 		return view
 	}
 	cfg, path, err := a.loadDesktopUserConfigForView()
