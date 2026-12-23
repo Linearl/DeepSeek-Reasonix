@@ -235,6 +235,14 @@ func summaryPrependedOf(m provider.Message) int {
 	return 0
 }
 
+// summaryReanchorMaxLines caps the re-anchor output allocation (tl2427,
+// CodeQL go/allocation-size-overflow): len(lines)+1 is an unbounded int
+// expression feeding make, so the capacity hint is explicitly clamped to this
+// named constant. The clamp is behaviorally inert — it only caps the hint and
+// append grows as needed — and a real wrapper is a few dozen lines (one line
+// per metadata field plus the digest body), far below the cap.
+const summaryReanchorMaxLines = 1_000_000
+
 // reanchorSummaryWrapperContent rewrites a summary wrapper's coverage metadata
 // in place for a prepend of k conversation messages: the covered declaration
 // shifts N → N+K (the represented region moves with the grafted block) and
@@ -277,7 +285,11 @@ func reanchorSummaryWrapperContent(m provider.Message, k int) (provider.Message,
 		return m, false
 	}
 	fullKind := explicitSummaryKind(m) == SummaryKindFull
-	out := make([]string, 0, len(lines)+1)
+	hint := len(lines) + 1
+	if hint > summaryReanchorMaxLines {
+		hint = summaryReanchorMaxLines
+	}
+	out := make([]string, 0, hint)
 	out = append(out, lines[:1]...) // open 行
 	inserted := false
 	for _, line := range lines[1:metaEnd] {
