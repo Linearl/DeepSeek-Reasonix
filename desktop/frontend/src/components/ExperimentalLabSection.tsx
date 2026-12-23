@@ -2070,8 +2070,10 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                     {([
                       "decisionPatterns",
                       "heartbeatBackground",
-                      "stalledIntentNudge",
-                      "standardContinuation",
+                      // tl2448 段2（2026-12-23 拍板徽章层 a 案）：概要列表摘
+                      // stalledIntentNudge/standardContinuation 两项——两行开关
+                      // 同批摘除（下方），正式键不再有实验室开关行，概要不再
+                      // 提到卡里不存在的开关。
                     ] as const).map((id) => (
                       <li key={id} className="set-lab-brief__item">{t(`settings.smartAutomation.brief.${id}`)}</li>
                     ))}
@@ -2230,49 +2232,14 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                     ))}
                   </SettingsOptions>
                 </SettingsField>
-                {/* 任务 1069：模型提前结束判定器续轮提醒（stalled_intent_nudge，
-                    117 首落地，本件补设置页入口）。Boot snapshot 读闸：保存后
-                    需重启生效（决策模式提取/固化同款先例）。 */}
-                {/* tl1569 第4轮（2026-12-11 拍板）：stalledIntentNudge 出表——
-                    [agent] 正式键恒开摘实验徽章，行级 label 去 labLabel 包装。 */}
-                <SettingsField testId="lab-toggle-stalledIntentNudge" label={t("settings.stalledIntentNudge")} hint={t("settings.stalledIntentNudgeHint")} icon={<Sparkles size={18} />}>
-                  <SettingsOptions layout="field" className="set-seg">
-                    {[false, true].map((on) => (
-                      <button
-                        key={String(on)}
-                        className={`set-seg__btn${Boolean(s.stalledIntentNudge) === on ? " set-seg__btn--on" : ""}`}
-                        disabled={busy}
-                        onClick={() => void apply(async () => {
-                          await app.SetStalledIntentNudge(on);
-                        })}
-                      >
-                        {t(on ? "settings.stalledIntentNudge.on" : "settings.stalledIntentNudge.off")}
-                      </button>
-                    ))}
-                  </SettingsOptions>
-                </SettingsField>
-                {/* 任务 1070：Standard 流续跑总闸——普通对话续跑通道开闸
-                    （todo 续跑/stalled-intent 修复/executor-handoff nudge）。默认
-                    关=普通对话永不自动续跑（现状一致）；开启后仍有界上限与各
-                    边界排除。保存即换态，下一次 run 生效（免重启）。 */}
-                {/* tl1569 第4轮（2026-12-11 拍板）：standardContinuation 出表——
-                    [agent] 正式键恒开摘实验徽章，行级 label 去 labLabel 包装。 */}
-                <SettingsField testId="lab-toggle-standardContinuation" label={t("settings.standardContinuation")} hint={t("settings.standardContinuationHint")} icon={<Sparkles size={18} />}>
-                  <SettingsOptions layout="field" className="set-seg">
-                    {[false, true].map((on) => (
-                      <button
-                        key={String(on)}
-                        className={`set-seg__btn${Boolean(s.standardContinuation) === on ? " set-seg__btn--on" : ""}`}
-                        disabled={busy}
-                        onClick={() => void apply(async () => {
-                          await app.SetStandardContinuation(on);
-                        })}
-                      >
-                        {t(on ? "settings.standardContinuation.on" : "settings.standardContinuation.off")}
-                      </button>
-                    ))}
-                  </SettingsOptions>
-                </SettingsField>
+                {/* tl2448 段2（2026-12-23 用户拍板徽章层 a 案）：stalledIntentNudge/
+                    standardContinuation 两行自实验室卡摘除——tl1569 第4轮已拍板
+                    「[agent] 正式键恒开摘实验徽章」，拍板语义（不再当实验特性）
+                    与渲染现状（开关行还挂在卡里可切换）自相矛盾（摘徽章不摘行
+                    执行缺口）；本件按拍板语义摘行。SetStalledIntentNudge/
+                    SetStandardContinuation 的 Go API 与配置键保留不动（config
+                    手写可调），仅实验室 UI 行不再承载。卡灯 onKeys 灯键保留
+                    （tl1569 出表时既定口径）。 */}
               </LabSectionCard>
             </>
           )}
