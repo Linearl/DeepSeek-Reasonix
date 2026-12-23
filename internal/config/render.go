@@ -65,6 +65,10 @@ var labFeatureTiers = []labFeatureTier{
 	// renderKeys 全部出表，功能常开；ask-timeout/authorize_*/ask_round_limit
 	// 家族子键仍为活键（config 手写可调，无实验室 UI 入口）。fullAccess 保留。
 	{"fullAccess", LabTierStable, []string{"experimental_full_access", "experimental_parallel_full_access"}, "automation"}, // parallel_full_access 为 task 127 家族子键
+	// tl2448 段3（2026-12-23 拍板家族子键层）：sessionCollab 档位登记随「家族
+	// 子键无徽章」缺口回归——主开关退役不变（tl1741：无开关无批量面），
+	// renderKeys 仅收拍板两子键（其余家族键仍为手写活键无实验室入口）。
+	{"sessionCollab", LabTierStable, []string{"session_collab_background", "session_collab_reply_nudge"}, "automation"},
 	// 任务 801：决策模式自动提取（提取链+固化链，默认关）。归自动化组——产物
 	// 服务于 autopilot 的决策边界（决策模式文件+注入）；档位按 550 口径可选
 	// （不开启零行为）。三个键同卡渲染：文件位置/阈值/跳过人工批准为 801
@@ -465,6 +469,10 @@ var labSpecialKeys = map[string]string{
 	// tl 1105：interrupted_auto_resume 是中断自动续轮的实验室特性键
 	// （无 experimental_ 前缀，随 interruptedAutoResume 档位族登记）。
 	"interrupted_auto_resume": "interruptedAutoResume 卡（自动化域）",
+	// tl2448 段3：sessionCollab 两家族子键（非 experimental_ 前缀，随
+	// sessionCollab 档位族登记——task 264 后台化/task 530 回执提醒）。
+	"session_collab_background":  "sessionCollab 卡（automation 域家族子键，task 264）",
+	"session_collab_reply_nudge": "sessionCollab 卡（automation 域家族子键，task 530）",
 	// 任务 1056：network_retry_budget 是 [network.retry_budget] 实验室特性键
 	// （无 experimental_ 前缀，随 networkRetryBudget 档位族登记）。
 	"network_retry_budget": "networkRetryBudget 卡（网络域）",

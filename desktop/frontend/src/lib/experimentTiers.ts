@@ -164,6 +164,12 @@ export type TierFeatureId =
   | "collabHub"
   // 任务 705: 超长跨会话消息自动折叠（默认关=全量展示，可选档）。
   | "sessionCollabAutoFold"
+  // tl2448 段3（2026-12-23 拍板家族子键层）：跨会话协作两家族子键入注册表
+  // ——后台会话不进标签栏（task 264）/未回信时回合结束提醒（task 530），
+  // tier=stable 跟家族（sessionCollab 卡）；Go 渲染表无同名条目（键挂
+  // sessionCollab 档位族 renderKeys，562 ③ feOnly 豁免清单收录）。
+  | "sessionCollabBackground"
+  | "sessionCollabReplyNudge"
   // tl2002: compactModel 随开关退役（冷压缩模型=模型偏好恒显项，不再入实验室档位）。
   // 任务 704: 轨迹视图开关（DSH 同款可观测性视图，纯前端投影，默认关=仅转录，可选档）。
   | "trajectoryView"
@@ -363,6 +369,11 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   // 可选→推荐——长跨会话消息刷屏是协作高频痛点，关闭即体验缺口（recommended
   // 定义）；≥21 天零报障。默认关语义不变（档位只表达成熟度，不动铁律 2）。
   sessionCollabAutoFold: "recommended",
+  // tl2448 段3：两家族子键 tier=stable 跟家族（sessionCollab 卡）——默认关
+  // 语义不变（档位只表达成熟度裁决，行级开关不接 labStableLocked，collabHub
+  // 特例豁免同口径）。
+  sessionCollabBackground: "stable",
+  sessionCollabReplyNudge: "stable",
   // tl2002: compactModel 档位随开关退役（见 union 处注释）。
   // 任务 704：轨迹视图（DSH 同款可观测性视图，纯前端投影）。展示类开关按
   // 550 口径定档可选——不开启时标题栏与转录视图与引入前完全一致（铁律 2，

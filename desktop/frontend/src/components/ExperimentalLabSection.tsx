@@ -2682,7 +2682,10 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                   A regular live panel setting (unlike the task-224
                   consumption switch) — delivery is unchanged, only where the
                   woken runtime lands. */}
-              <SettingsField label={t("settings.sessionCollabBackground")} hint={t("settings.sessionCollabBackgroundHint")} icon={<Sparkles size={18} />}>
+              {/* tl2448 段3：家族子键挂稳定徽章（tier=stable 跟家族，前端
+                  experimentTiers 同名注册；此前行级 label 硬编码 t() 从未有
+                  徽章——分析报告附录「徽章层」缺口收口）。 */}
+              <SettingsField label={labLabel("sessionCollabBackground", t("settings.sessionCollabBackground"))} hint={t("settings.sessionCollabBackgroundHint")} icon={<Sparkles size={18} />}>
                 <SettingsOptions layout="field" className="set-seg">
                   {[false, true].map((on) => (
                     <button
@@ -2737,7 +2740,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
               {/* Task 530: turn-closure reply reminder. One visible host
                   reminder per require_reply mail still unanswered at a clean
                   turn close; off (default) keeps turns untouched. */}
-              <SettingsField label={t("settings.sessionCollabReplyNudge")} hint={t("settings.sessionCollabReplyNudgeHint")} icon={<Sparkles size={18} />}>
+              <SettingsField label={labLabel("sessionCollabReplyNudge", t("settings.sessionCollabReplyNudge"))} hint={t("settings.sessionCollabReplyNudgeHint")} icon={<Sparkles size={18} />}>
                 <SettingsOptions layout="field" className="set-seg">
                   {[false, true].map((on) => (
                     <button
