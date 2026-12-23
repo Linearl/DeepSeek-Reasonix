@@ -6,13 +6,13 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22614,
-    "file-size": 177193,
+    "file-size": 177286,
     "function-size": 19860,
     "layering": 3,
     "marker": 0,
     "narrative": 187,
     "struct-state": 228,
-    "test-file-size": 57293
+    "test-file-size": 57312
   },
   "files": {
     "benchmarks/experience/collect.go": {
@@ -474,7 +474,7 @@
       "test-file-size": 282
     },
     "desktop/frontend/src/__tests__/collab-inbox-panel.test.tsx": {
-      "test-file-size": 403
+      "test-file-size": 422
     },
     "desktop/frontend/src/__tests__/composer-goal-toggle.test.tsx": {
       "test-file-size": 1814
@@ -531,7 +531,7 @@
       "file-size": 623
     },
     "desktop/frontend/src/components/CollabInboxPanel.tsx": {
-      "file-size": 1118
+      "file-size": 1211
     },
     "desktop/frontend/src/components/Composer.tsx": {
       "file-size": 7327

@@ -7055,10 +7055,16 @@ export const zh: Record<DictKey, string> = {
   "collabInbox.cleanup.both": "双方都删除时",
   "collabInbox.cleanNow": "立即清理",
   "collabInbox.cleanNowHint": "按当前保留期与清理规则立即执行一次清理",
+  // tl2439（先读后管）：维护操作收进「管理信箱」折叠区后的开关入口与提示。
+  "collabInbox.manageToggle": "管理信箱",
+  "collabInbox.manageHint": "保留期、清理条件、立即清理与清空信箱都收在这里",
   "collabInbox.multiSelect": "多选",
   "collabInbox.multiSelectExit": "退出多选",
   "collabInbox.batchbar": "批量操作",
   "collabInbox.selectedCount": "已选 {n} 项",
+  // tl2439②：批量条范围计数——已选/筛选命中/全库三数同条可辨。
+  "collabInbox.scopeFiltered": "筛选命中 {n}",
+  "collabInbox.scopeAll": "全库 {n}",
   "collabInbox.selectAll": "全选",
   "collabInbox.deleteSelected": "永久删除",
   "collabInbox.cancel": "取消",

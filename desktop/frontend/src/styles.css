@@ -44917,9 +44917,26 @@ button.statusbar__mcp:focus-visible {
   white-space: nowrap;
   flex-shrink: 0;
 }
+/* tl2439（先读后管）：管理信箱折叠条——阅读路径让位给信件与筛选（评审清单
+   第 8 项），维护入口单行右对齐低权重收尾；展开中按钮转 warn 描边，与折叠区
+   的暖色警示底同调（配色走主题 token，浅色/深色/自定义主题自动跟随）。 */
+.collab-inbox-panel__managebar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  margin: 0 -12px;
+  padding: 3px 12px;
+  border-top: 1px solid var(--border);
+}
+.collab-inbox-panel__managetoggle--on {
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
+  color: color-mix(in srgb, var(--warn) 80%, var(--fg));
+}
 /* 任务716 ②：维护行（定稿第二位，暖色警示底）——危险操作分组（保留期/
    清理条件/立即清理）视觉降权但可达；warn token 调色跟随明暗主题。横向
-   出血到面板两缘，还原 v3 设计稿的整幅色带分段。 */
+   出血到面板两缘，还原 v3 设计稿的整幅色带分段。
+   tl2439：本行自头部之后迁入「管理信箱」折叠区（filters 之后按需渲染），
+   样式与语义原样保留。 */
 .collab-inbox-panel__maint {
   display: flex;
   align-items: center;
@@ -47023,6 +47040,12 @@ button.statusbar__mcp:focus-visible {
 .collab-inbox-panel__batchcount {
   font-size: var(--text-sm);
   font-weight: 600;
+}
+/* tl2439②：批量条上的范围计数（筛选命中/全库）——与「已选」同条可辨但
+   视觉降权（弱化前景，非粗体），数字语义靠文字标签承载、不单靠颜色。 */
+.collab-inbox-panel__batchscope {
+  font-size: var(--text-xs);
+  color: var(--fg-faint);
 }
 .collab-inbox-panel__clearall {
   margin-left: auto;

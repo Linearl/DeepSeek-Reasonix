@@ -15,7 +15,7 @@
 // 任务 980 ②：协作中心嵌入形态（embedded in Hub）的列表滚动由 Hub 壳层 CSS
 // 承担（.collab-hub-panel__body 后代规则 overflow:auto），本组件零改动。
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useConfirmDialog } from "./ConfirmDialog";
@@ -582,6 +582,17 @@ export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeou
     if (cleanAckTimer.current !== null) clearTimeout(cleanAckTimer.current);
   }, []);
 
+  // tl2439（先读后管）：维护操作（保留期/清理条件/立即清理/清空）收进「管理
+  // 信箱」折叠区，默认收起——阅读路径优先信件与筛选，清空按钮不在默认 DOM、
+  // Tab 序永不该命中它。开关仅 UI 态（会话内保留，不持久化、不进协议）。
+  // manageRegionId 供开关 aria-controls 指向；manageSectionRef/checkAllRef
+  // 供下方滚动锚定补偿测高。
+  const [manageOpen, setManageOpen] = useState(false);
+  const manageToggleRef = useRef<HTMLButtonElement | null>(null);
+  const manageSectionRef = useRef<HTMLDivElement | null>(null);
+  const checkAllRef = useRef<HTMLLabelElement | null>(null);
+  const manageRegionId = useId();
+
   useEffect(() => onCollabInboxOpenChange((next) => setOpen(next)), []);
 
   // 任务 980 ③（用户验收实测）：详情弹窗——点信件条目/预览行 → 弹窗展示全文。
@@ -807,6 +818,25 @@ export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeou
     if (el.scrollHeight > el.clientHeight) return;
     growPage();
   }, [snapshot, loading, busy, view, growPage]);
+
+  // ── tl2439：阅读位置锚定（先读后管的另一半）──────────────────────────
+  // 管理区开合 / 多选进出会在列表上方增删 UI 块（折叠区本体、多选「全选」行），
+  // 把信件内容整体推移。逐渲染记录这两块的高度基线，开合当拍同额补偿 scrollTop
+  // ——就近锚定、不跳顶；其余内容高度变化（虚拟列表重测、新信到达、筛选切换）
+  // 不介入，交浏览器原生 scroll anchoring 与既有分页语义。面板关→开不补偿
+  // （重开即新阅读会话，从头部开始）。jsdom 无布局恒 0、补偿恒惰性（与 tl1230
+  // 滚动效应同口径），算术由测试以显式高度桩验证。
+  const anchorBlocksRef = useRef<{ key: string; above: number }>({ key: "", above: 0 });
+  useLayoutEffect(() => {
+    const el = panelScrollRef.current;
+    const above = (manageSectionRef.current?.offsetHeight ?? 0) + (checkAllRef.current?.offsetHeight ?? 0);
+    const key = effectiveOpen ? "open" : "";
+    const prev = anchorBlocksRef.current;
+    anchorBlocksRef.current = { key, above };
+    if (!el || key === "" || prev.key === "") return;
+    const delta = above - prev.above;
+    if (delta !== 0) el.scrollTop = Math.max(0, el.scrollTop + delta);
+  });
 
   // 任务461-P4: dropdown options — one addressable session per contact id,
   // labeled by session name, hover showing 项目 › 分组 › 会话名 › contact_id.
@@ -1100,6 +1130,17 @@ export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeou
     setSelected(new Set());
   };
 
+  // tl2439：管理区开合——关闭（开关再点或区域内 Esc）后焦点返回触发点，键盘
+  // 路径闭环；展开不抢焦点（aria-expanded 播报状态，Tab 顺位自然进入区域）。
+  const closeManage = () => {
+    setManageOpen(false);
+    manageToggleRef.current?.focus();
+  };
+  const toggleManage = () => {
+    if (manageOpen) closeManage();
+    else setManageOpen(true);
+  };
+
   const rows: CollabMailEntry[] = snapshot?.entries ?? [];
 
   // tl1238 ①：多选态「全选」入口的第二落位——列表头部主控复选框。batchbar 的
@@ -1172,96 +1213,9 @@ export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeou
         </div>
       )}
 
-      {/* 任务716 ②（定稿第二位）：维护行——保留期 + 清理条件（定稿①②：原
-          「会话删除时」是场景描述不作下拉前缀，更名为「清理条件」）+ 立即清理，
-          暖色警示底让危险操作分组可达但不与浏览控件混杂。 */}
-      <div className="collab-inbox-panel__maint">
-        <span className="collab-inbox-panel__maintlabel">{t("collabInbox.maintLabel")}</span>
-        <label className="collab-inbox-panel__retention">
-          <span>{t("collabInbox.retention")}</span>
-          <select
-            value={snapshot?.settings?.retention ?? "7d"}
-            disabled={busy}
-            onChange={(event) => void act(() => b.SetCollabMailRetention(event.target.value))}
-          >
-            {RETENTIONS.map((r) => (
-              <option key={r} value={r}>{t(`collabInbox.retention.${r}` as "collabInbox.retention.7d")}</option>
-            ))}
-          </select>
-        </label>
-        {/* 任务 464：清理条件四选一，与保留期正交（716 更名后选项文案去掉
-            「…清理」后缀，与定稿「清理条件：收信方删除时」一致）。 */}
-        <label className="collab-inbox-panel__retention">
-          <span>{t("collabInbox.cleanupRule")}</span>
-          <select
-            value={snapshot?.settings?.cleanupRule ?? "never"}
-            disabled={busy}
-            onChange={(event) => void act(() => b.SetCollabMailCleanupRule(event.target.value))}
-          >
-            {CLEANUP_RULES.map((rule) => (
-              <option key={rule} value={rule}>{t(`collabInbox.cleanup.${rule}` as "collabInbox.cleanup.never")}</option>
-            ))}
-          </select>
-        </label>
-        {/* 任务 620：立即清理——选完规则后手动触发一次批量清理，反馈就地可见。
-            tl2435：结果未知期间禁用（上一次请求可能仍在服务端执行，防重复
-            删除——必须先经「刷新核对」读到服务端实况）。 */}
-        <button
-          type="button"
-          className="btn btn--secondary btn--small collab-inbox-panel__cleannow"
-          title={t("collabInbox.cleanNowHint")}
-          disabled={busy || cleanFeedback?.kind === "unknown"}
-          onClick={() => void cleanNow()}
-        >
-          {t("collabInbox.cleanNow")}
-        </button>
-        {/* 任务 856 ②：清空全部（危险操作，与清理同区；二次确认见 clearAll）。 */}
-        <button
-          type="button"
-          className="btn btn--danger btn--small collab-inbox-panel__clearall"
-          title={t("collabInbox.clearAllHint")}
-          disabled={busy || cleanFeedback?.kind === "unknown"}
-          onClick={() => void clearAll()}
-        >
-          {t("collabInbox.clearAll")}
-        </button>
-        {/* tl2435：清理/清空反馈槽——四态全部在原操作位置就地可读。读屏通道：
-            failed 用 role=alert（打断播报），其余 role=status + aria-live=polite；
-            failed/unknown 不自动消失（保留到用户处置），颜色之外有文字语义，
-            不单靠颜色表达。failed 附「知道了」处置键；unknown 只提供「刷新核对」
-            只读键（refresh 仅调列表读口，绝不重发删除请求）。 */}
-        {cleanFeedback && (cleanFeedback.kind === "failed" ? (
-          <span className="collab-inbox-panel__cleanstatus collab-inbox-panel__cleanstatus--failed" role="alert">
-            <span>{t(cleanFeedback.key as "collabInbox.cleanFailed")}</span>
-            <button
-              type="button"
-              className="btn btn--secondary btn--small"
-              onClick={() => setCleanFeedback(null)}
-            >
-              {t("collabInbox.cleanAck")}
-            </button>
-          </span>
-        ) : (
-          <span
-            className={`collab-inbox-panel__cleanstatus${cleanFeedback.kind === "unknown" ? " collab-inbox-panel__cleanstatus--unknown" : ""}`}
-            role="status"
-            aria-live="polite"
-          >
-            <span>
-              {t(cleanFeedback.key as "collabInbox.cleaned", { n: cleanFeedback.n ?? 0 })}
-            </span>
-            {cleanFeedback.kind === "unknown" && (
-              <button
-                type="button"
-                className="btn btn--secondary btn--small"
-                onClick={() => void refresh()}
-              >
-                {t("collabInbox.cleanVerifyRefresh")}
-              </button>
-            )}
-          </span>
-        ))}
-      </div>
+      {/* tl2439：原任务716 ②「维护行」已整体迁出阅读路径——保留期/清理条件/
+          立即清理/清空全部现收进下方「管理信箱」折叠区（filters 之后、列表
+          之前），默认收起；头部之后直接是视图工具条，读信不再经过清空操作。 */}
 
       {/* 任务716 ③（定稿第三位）：视图工具条——视图切换 + 排序切换（649 ①的
           胶囊分段样式保留，落位从头行 actions 移到本条灰底工具条），全部已读
@@ -1425,6 +1379,129 @@ export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeou
       </div>
       )}
 
+      {/* tl2439（先读后管，评审清单第 8 项）：管理信箱折叠条——维护入口单行
+          低权重收尾阅读控件区；真按钮 = 键盘可发现（Tab 可达），aria-expanded/
+          controls 播报开合与从属区域。展开区在下方按需渲染，收起时维护控件
+          完全不在 DOM（默认阅读顺序不可能聚焦清空按钮——反例红线）。 */}
+      <div className="collab-inbox-panel__managebar">
+        <button
+          type="button"
+          ref={manageToggleRef}
+          className={`btn btn--secondary btn--small collab-inbox-panel__managetoggle${manageOpen ? " collab-inbox-panel__managetoggle--on" : ""}`}
+          aria-expanded={manageOpen}
+          aria-controls={manageRegionId}
+          title={t("collabInbox.manageHint")}
+          onClick={toggleManage}
+        >
+          {t("collabInbox.manageToggle")}
+        </button>
+      </div>
+
+      {/* tl2439：管理信箱折叠区（原任务716 ②维护行整体迁入，控件与语义原样
+          保留）——保留期 + 清理条件（定稿①②）+ 立即清理 + 清空全部，暖色警示
+          底让危险操作分组可达但不与阅读控件混杂。区域内 Esc = 收起并回焦开关
+          （stopPropagation 不连带外层）。 */}
+      {manageOpen && (
+        <div
+          id={manageRegionId}
+          ref={manageSectionRef}
+          className="collab-inbox-panel__maint"
+          role="region"
+          aria-label={t("collabInbox.manageToggle")}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.stopPropagation();
+            closeManage();
+          }}
+        >
+          <span className="collab-inbox-panel__maintlabel">{t("collabInbox.maintLabel")}</span>
+          <label className="collab-inbox-panel__retention">
+            <span>{t("collabInbox.retention")}</span>
+            <select
+              value={snapshot?.settings?.retention ?? "7d"}
+              disabled={busy}
+              onChange={(event) => void act(() => b.SetCollabMailRetention(event.target.value))}
+            >
+              {RETENTIONS.map((r) => (
+                <option key={r} value={r}>{t(`collabInbox.retention.${r}` as "collabInbox.retention.7d")}</option>
+              ))}
+            </select>
+          </label>
+          {/* 任务 464：清理条件四选一，与保留期正交（716 更名后选项文案去掉
+              「…清理」后缀，与定稿「清理条件：收信方删除时」一致）。 */}
+          <label className="collab-inbox-panel__retention">
+            <span>{t("collabInbox.cleanupRule")}</span>
+            <select
+              value={snapshot?.settings?.cleanupRule ?? "never"}
+              disabled={busy}
+              onChange={(event) => void act(() => b.SetCollabMailCleanupRule(event.target.value))}
+            >
+              {CLEANUP_RULES.map((rule) => (
+                <option key={rule} value={rule}>{t(`collabInbox.cleanup.${rule}` as "collabInbox.cleanup.never")}</option>
+              ))}
+            </select>
+          </label>
+          {/* 任务 620：立即清理——选完规则后手动触发一次批量清理，反馈就地可见。
+              tl2435：结果未知期间禁用（上一次请求可能仍在服务端执行，防重复
+              删除——必须先经「刷新核对」读到服务端实况）。 */}
+          <button
+            type="button"
+            className="btn btn--secondary btn--small collab-inbox-panel__cleannow"
+            title={t("collabInbox.cleanNowHint")}
+            disabled={busy || cleanFeedback?.kind === "unknown"}
+            onClick={() => void cleanNow()}
+          >
+            {t("collabInbox.cleanNow")}
+          </button>
+          {/* 任务 856 ②：清空全部（危险操作，与清理同区；二次确认见 clearAll）。 */}
+          <button
+            type="button"
+            className="btn btn--danger btn--small collab-inbox-panel__clearall"
+            title={t("collabInbox.clearAllHint")}
+            disabled={busy || cleanFeedback?.kind === "unknown"}
+            onClick={() => void clearAll()}
+          >
+            {t("collabInbox.clearAll")}
+          </button>
+          {/* tl2435：清理/清空反馈槽——四态全部在原操作位置就地可读。读屏通道：
+              failed 用 role=alert（打断播报），其余 role=status + aria-live=polite；
+              failed/unknown 不自动消失（保留到用户处置），颜色之外有文字语义，
+              不单靠颜色表达。failed 附「知道了」处置键；unknown 只提供「刷新核对」
+              只读键（refresh 仅调列表读口，绝不重发删除请求）。 */}
+          {cleanFeedback && (cleanFeedback.kind === "failed" ? (
+            <span className="collab-inbox-panel__cleanstatus collab-inbox-panel__cleanstatus--failed" role="alert">
+              <span>{t(cleanFeedback.key as "collabInbox.cleanFailed")}</span>
+              <button
+                type="button"
+                className="btn btn--secondary btn--small"
+                onClick={() => setCleanFeedback(null)}
+              >
+                {t("collabInbox.cleanAck")}
+              </button>
+            </span>
+          ) : (
+            <span
+              className={`collab-inbox-panel__cleanstatus${cleanFeedback.kind === "unknown" ? " collab-inbox-panel__cleanstatus--unknown" : ""}`}
+              role="status"
+              aria-live="polite"
+            >
+              <span>
+                {t(cleanFeedback.key as "collabInbox.cleaned", { n: cleanFeedback.n ?? 0 })}
+              </span>
+              {cleanFeedback.kind === "unknown" && (
+                <button
+                  type="button"
+                  className="btn btn--secondary btn--small"
+                  onClick={() => void refresh()}
+                >
+                  {t("collabInbox.cleanVerifyRefresh")}
+                </button>
+              )}
+            </span>
+          ))}
+        </div>
+      )}
+
       <div className="collab-inbox-panel__rows">
         {/* tl1696：派发视图——发件侧四态审计面（只读；点击行直达目标会话）。
             面板自管读取三态（加载/失败/降级）与空态，不冒充「暂无信件」。 */}
@@ -1439,7 +1516,7 @@ export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeou
             再点=清空当前视图选择；与 batchbar 的全选按钮同一 selected 状态。
             list 视图选 entry.id、chains 视图选 threadId，与行首复选框口径一致。 */}
         {multi && selectionKeys.length > 0 && (
-          <label className="collab-inbox-panel__checkall">
+          <label ref={checkAllRef} className="collab-inbox-panel__checkall">
             <input
               type="checkbox"
               checked={allSelected}
@@ -1705,6 +1782,22 @@ export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeou
       {multi && (
         <div className="collab-inbox-panel__batchbar" role="toolbar" aria-label={t("collabInbox.batchbar")}>
           <span className="collab-inbox-panel__batchcount">{t("collabInbox.selectedCount", { n: selected.size })}</span>
+          {/* tl2439②：已选 / 筛选命中 / 全库三数同条可辨——已选是操作对象数，
+              筛选命中是当前视图范围，全库含各桶与已隐藏（allTotal 缺席的旧
+              bindings 不渲染全库段，绝不拿筛选数冒充全库数）。选择数与当前
+              范围一致：选择集只随用户显式勾选变化，进出多选/开合管理不动它。 */}
+          {view === "list" && snapshot && (
+            <>
+              <span className="collab-inbox-panel__batchscope" title={t("collabInbox.countHint")}>
+                {t("collabInbox.scopeFiltered", { n: snapshot.total })}
+              </span>
+              {snapshot.allTotal !== undefined && (
+                <span className="collab-inbox-panel__batchscope">
+                  {t("collabInbox.scopeAll", { n: snapshot.allTotal })}
+                </span>
+              )}
+            </>
+          )}
           <button
             type="button"
             className="btn btn--secondary btn--small"
