@@ -1,66 +1,50 @@
-# tl2427 交付：CodeQL allocation-size-overflow 6 处治理（P2，alerts #830-835）
+# tl2428 交付：tl2314-earlier-dom 测试在裸 tsx 入口跑崩（React is not defined）
 
-- 分支：`fix-tl2427-codeql-alloc`（基于 main-v2-stable tip `d4625c7fca`，含 PR134/PR135 滚合）
-- 工作树：`github-repo/worktrees/wt-tl2427`
-- 判例：tl2176（commit `87b41905a0`，historyChainMaxItems=500k 具名常量钳制）+ 记忆 `codeql-allocation-bounding`（上限必须提为具名常量，CodeQL 静态证明不认无常量上界的 clamp）
-- 注：tip 上 DELIVERY.md 原为 tl2361/tl2420 两份回执的冲突标记残留（`<<<<<<< HEAD … >>>>>>> feat-tl2420-target-pack`，疑似历次误提交遗留），本件按惯例覆盖为本件回执；合并点若两件同改此文件需人工裁决。
+- 分支：`fix-tl2428-earlier-dom-react`（基于 main-v2-stable tip `d4625c7fca`）
+- commit：见下方 git log；代码改动仅 1 个文件：`desktop/frontend/src/__tests__/tl2314-earlier-dom.test.tsx`
+- 注：本文件（DELIVERY.md）在 main-v2-stable 上为历史误提交遗留（含未解决冲突标记），沿 tl2361 先例按本件覆盖，滚合时不应带上。
+- 未 merge：留分支待滚合令。
 
-## 一、行号漂移核对
+## 根因（机制级）
 
-开工时逐处核对，6 处全部与 alert 行号精确匹配，**无漂移**。
+主 `tsconfig.json` 有 `"exclude": ["src/__tests__"]`。两条入口的 JSX 转换行为分裂：
 
-## 二、逐处修法表
+| 入口 | tsconfig | JSX runtime | 结果 |
+|------|----------|-------------|------|
+| `node scripts/tsx-test.mjs`（门禁/CI 统一面） | 显式传 `tsconfig.tsx-runner.json`（exclude: []，jsx=react-jsx） | automatic | 绿 |
+| `npx tsx <file>`（裸直跑） | 自动发现主 tsconfig.json，但测试文件被 exclude 过滤，jsx 设置不生效 | esbuild 回落 classic（`React.createElement`） | 无 React 绑定即崩 |
 
-| Alert | 位置（文件:行，改造前） | 分配形态 | 修法 | barrier 常量 | 值 |
-|-------|------------------------|---------|------|-------------|-----|
-| #835 | internal/agent/projection_graft_reanchor_tl2366.go:280 | slice cap hint（`len(lines)+1`） | 具名常量 + 显式钳制 hint | `summaryReanchorMaxLines` | 1_000_000 |
-| #834 | internal/agent/projection.go:1057 | slice cap hint（`len(body)+len(grafted)`） | 提取 helper `concatGraftedBody`，hint 钳制 | `graftMigratedMaxMessages` | 500_000 |
-| #833 | internal/plugin/transport_stdio.go:499 | slice cap hint（`len(env)+1`） | 具名常量 + 显式钳制 hint | `envMergeMaxEntries` | 100_000 |
-| #832 | internal/plugin/known_overrides.go:131 | map size hint（`len(existing)+1`） | 具名常量 + 显式钳制 hint | `defaultEnvMaxEntries` | 100_000 |
-| #830/#831 | internal/boot/boot.go:3933 | map size hint（`len(out)+len(extra)`，双 alert 同行） | 具名常量 + 显式钳制 hint | `uniquePathsMaxEntries` | 100_000 |
+即：**门禁并非漏跑此文件**（ci-test-plan.mjs `discoveredTests` 自动发现全部 `.test.tsx?`，注释明确记载 exclude 陷阱、刻意统一 runner 面）；破损出在裸 tsx 直跑入口与门禁入口行为不一致。任务书根因两方向均命中——配置差异是环境机制，缺 React 绑定是文件缺陷，本件修后者（最小档）。
 
-**形态论证**：6 处全部是**容量提示**（slice cap / map size hint），不是 length 分配——hint 钳制后 append/map 自动增长兜底，**所有输入（含超界敌意输入）输出逐字节不变，零行为变化**。常量值选择：可达输入上界（wrapper 数十行 / 投影 ≤ 40 万条渲染历史上界 / OS 环境变量上限 / root 列表数十条）远低于 cap；同时具名常量让 CodeQL 静态证明分配有界（同 tl2176 已 closed 先例）。
+## 修复内容（3 处）
 
-## 三、破坏即红读数
+1. 文件头补入口契约行（同族格式含 `--tsconfig`；任务书示例省略了该参数，按同族实际格式补全——不带它的裸跑正是踩 exclude 陷阱的入口）：
+   `// Run: tsx --tsconfig tsconfig.tsx-runner.json src/__tests__/tl2314-earlier-dom.test.tsx`
+2. `import { act } from "react"` → `import React from "react"`。
+3. 4 处 `act(` → `React.act(`（click/settle/render/unmount）。**偏离任务书字面说明**：任务书允许「补 import 不动 act」，但那样 React 在 tsc（react-jsx + noUnusedLocals: true）视角是未使用导入，会产生 1 条基线外 TS6133；改用 `React.act`（react@19.3.1 已验证存在）让 React 被真实引用，classic/automatic 双兼容且零 tsc 新增，与同目录已过门禁参照文件（question-jump-bar 的 `React.useState`）同款风格。
 
-三个新测试文件，均含超 barrier 输入必走钳制的对偶断言：
+## 验收读数
 
-| 测试 | 包 | 断言方式 | 结果 |
-|------|-----|---------|------|
-| TestTl2427SetEnvValueClampsOversizeAllocation | plugin | 100_005 条 env → len 完整 + `cap(got)>len(got)`（钳制使初始 cap=100_000 < 需求，append 必增长；拆钳制则 cap==len 零增长） | PASS |
-| TestTl2427MergeDefaultEnvOversizePreservesEntries | plugin | 100_003 条 map → 全量保留+新 key（map hint 不可观测，行为级；形态门禁归 CodeQL） | PASS |
-| TestTl2427ConcatGraftedBodyClampsOversizeAllocation | agent | body 500_005+grafted 6 → len 完整、顺序正确 + `cap>len` 真红断言 | PASS |
-| TestTl2427ReanchorOversizeWrapperPreservesContent | agent | 100 万行 wrapper → covered 平移正确、全部行保留（cap hint 不可观测，行为级） | PASS |
-| TestTl2427AppendUniquePathsOversizePreservesDedup | boot | 60000 同键 base + 40006 同键 extra → 去重语义完整（行为级；重复键命中 canonical 缓存，测试 0.07s） | PASS |
+1. **修前红**：`npx tsx src/__tests__/tl2314-earlier-dom.test.tsx` → `ReferenceError: React is not defined`（58:15，与任务书逐字一致），EXIT=1。
+2. **修后绿-标准入口**：`node scripts/tsx-test.mjs src/__tests__/tl2314-earlier-dom.test.tsx` → `tl2314 pending query, switch, cancel and user gesture passed`，EXIT=0。
+3. **修后绿-裸入口**：`npx tsx src/__tests__/tl2314-earlier-dom.test.tsx` → 同输出，EXIT=0。
+4. **测试族全绿**（标准入口一次 5 文件，FAMILY_EXIT=0）：transcript-find-bar **59/59**、tl2314-earlier-dom、tl2314-earlier-search、tl2314-reversible-page-retention（PASS, 80 retained）、tl2314-earlier-jump（顺带，含 ×3 复现）全过。
+5. **破坏即红对偶**：临时删 `import React from "react"` 行（grep 确认删净）→ 裸入口复现 `ReferenceError: React is not defined`，EXIT=1 → 还原，diff 与修复态一致（10+/5-）。测试真实跑在崩溃路径上，非假绿。
+6. **tsc 基线外报数**（纪律 10）：`node scripts/tsc-test-gate.mjs tsconfig.test.json` 修前（stash 干净 tip）= **32 条**，修后 = **32 条**，earlier-dom 相关 = **0 行**。**本次修复零基线外新增**；存量 32 条在 tl2370/tl2413/tl2420 等其他文件（TS6133/TS2352/TS2345 等），归 tl2417 tsc-legacy-debt 口，非本件范围。
 
-**拆钳制实证红**（破坏即红有效性验证，setEnvValue 实测）：
-```
---- FAIL: TestTl2427SetEnvValueClampsOversizeAllocation (0.01s)
-    alloc_barrier_tl2427_test.go:46: 拆钳制即红: 初始分配未被钳制（cap=100006 len=100006 — append 零增长说明 len(env)+1 直通了 make）
-```
-还原后复绿。concatGraftedBody 同机制断言（cap>len），同证。
+## 同类面清单与候拍板项（不自行扩大）
 
-## 四、门禁读数
+- **同类面 = 493 个文件**：`src/__tests__/*.tsx` 中用 JSX 但无 `import React`/`import * as React` 的文件共 493 个（含 `tl2314-earlier-jump.test.tsx`），全部标准入口绿、裸 tsx 直跑会崩同错。
+- **候拍板：裸 tsx 直跑入口是否进门禁**
+  - A（维持现状，推荐）：门禁只保 runner 面；本件已把出问题文件修成双入口健壮，其余文件不进裸跑入口即无暴露面。代价：裸跑单文件排障仍会踩崩。
+  - B：门禁补裸跑入口 → 493 文件全炸红，等于强制全测试面补 React 绑定（≈493 文件机械改动 + 未使用导入处置），方向级扩大，需单独立项。
+  - `tl2314-earlier-jump.test.tsx` 同破损（标准入口绿不影响门禁），是否随批补绑定随选项 B 一并拍板。
 
-| 门禁 | 结果 |
-|------|------|
-| go build 三受影响包 | 0 错误 |
-| go vet 三受影响包 | 0 诊断 |
-| gofmt（本件 8 文件） | 全干净 |
-| repolint 严格模式（不带 -update） | `repolint: clean (6378 baselined findings, 82 exempted by desktop baseline, 1 exempted by procenum baseline)`，exit 0 |
-| 三包定向测试（独立 GOCACHE `%TEMP%\gocache-iso-tl2427`，-count=1） | `ok reasonix/internal/agent 693.8s` / `ok reasonix/internal/plugin 53.3s` / `ok reasonix/internal/boot 431.6s`，EXIT=0；注释压缩后当前版本 5 项 tl2427 测试复跑全 PASS |
+## non-goals 遵守
 
-### repolint 基线重刷说明（纪律 10c）
+- 未动产品代码（tl2314 功能面测试全绿）；未动测试框架/未迁 vitest；find-bar 偶发红未立案（本轮 59/59 全绿复证）。
 
-- 我新增的 9/6 行注释块已先压缩至 ≤3 行（新代码自身合规）；剩余为**功能代码净增行数**推高的 budget 类：projection.go essay 125→137 / file-size 1022→1039、boot.go file-size 3818→3829、repo 总量 essay +12 / file-size +28 / complexity **-2**（helper 提取后反降）。
-- 走 `-update` 自动通道（纪律 10c③：essay/复杂度类自动通道；判例 tl2296w4「滚合随件 repolint 基线重刷」），baseline.json 随件提交，diff 仅上述条目无意外。
+## 环境备注
 
-## 五、随件改动（commit message 同步注明）
-
-1. **boot.go gofmt 补课**：3149 行结构体字面量对齐为 tip 既有偏差（stash 验证非本件引入）；本件改了该文件，按 tl2296「style 补课」先例顺带修正。
-2. **projection.go helper 提取**：#834 的 migrated 构造（system 前缀扫描 + 三段 append）提为 `concatGraftedBody`，行为等价、cap 可观测。
-3. **DELIVERY.md 覆盖**：见文首注。
-
-## 六、CodeQL 复扫
-
-云端复扫在推送后自动触发；本件静态论证=6 处分配尺寸均变为「具名常量钳制后的有界表达式」，与 tl2176 已 closed 的同规则形态一致，待 CI Release 扫描确认告警转 closed。
+- wt 前端 node_modules 为指向主仓的 junction（未 pnpm install）。
+- 复现/验证命令均在 `desktop/frontend` 下执行。

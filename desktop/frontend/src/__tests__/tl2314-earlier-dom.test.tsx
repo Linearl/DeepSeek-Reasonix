@@ -1,6 +1,11 @@
+// Run: tsx --tsconfig tsconfig.tsx-runner.json src/__tests__/tl2314-earlier-dom.test.tsx
+// tl2428: JSX 需要 React 绑定在作用域——本文件被主 tsconfig.json 的
+// "exclude": ["src/__tests__"] 过滤，裸 tsx 直跑吃不到 jsx=react-jsx，
+// esbuild 回落 classic transform（React.createElement），无 React 绑定即崩
+// 「React is not defined」。React 需被显式引用（React.act）以满足 noUnusedLocals。
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { act } from "react";
+import React from "react";
 import { createRoot } from "react-dom/client";
 import HistoryFindBar from "../components/HistoryFindBar";
 import { LocaleProvider, preloadLocale } from "../lib/i18n";
@@ -43,18 +48,18 @@ let path = "/dom";
 await store.loadLatest("dom", path);
 const root = createRoot(document.getElementById("app")!);
 const button = (text: string) => Array.from(document.querySelectorAll("button")).find(b => b.textContent?.includes(text));
-const click = (text: string) => act(async () => {
+const click = (text: string) => React.act(async () => {
   const b = button(text);
   assert.ok(b, text + " missing " + document.body.textContent);
   b.click();
 });
-const settle = () => act(async () => {
+const settle = () => React.act(async () => {
   assert.ok(release);
   release();
   release = undefined;
   await new Promise(resolve => setTimeout(resolve, 20));
 });
-const render = (query = "needle", tab = "dom") => act(async () => {
+const render = (query = "needle", tab = "dom") => React.act(async () => {
   root.render(<LocaleProvider><HistoryFindBar open query={query} onQueryChange={() => {}}
     onPrev={() => {}} onNext={() => {}} onClose={() => {}} noMatches activeIndex={0} matchCount={0} capped={false}
     tabId={tab} path={path} enabled surface={tab} kernel={kernel}
@@ -103,6 +108,6 @@ for (const cancel of [true, false]) {
   assert.equal(jumps, cancel ? 0 : 1);
   assert.equal(button("取消定位"), undefined);
 }
-await act(async () => { root.unmount(); });
+await React.act(async () => { root.unmount(); });
 dom.window.close();
 console.log("tl2314 pending query, switch, cancel and user gesture passed");
