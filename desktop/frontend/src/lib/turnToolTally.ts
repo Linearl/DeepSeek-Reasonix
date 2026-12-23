@@ -7,8 +7,12 @@
 // 进来（displayItems 的超集，工具计数同口径）。
 //
 // 文件数与检索次数是 run strip 独有的两列：
-//  - 文件 = args.path / args.file_path / move_file 两端路径去重（同一文件
-//    被读 5 次只计 1；路径不做大小写归一，与磁盘语义保持一致的保守计数）；
+//  - 路径（tl2434 改口径：原「文件」列）= args.path / args.file_path /
+//    move_file 两端路径去重（同一文件被读 5 次只计 1；路径不做大小写归一，
+//    与磁盘语义保持一致的保守计数）。它统计的是「工具参数里识别到的路径」，
+//    与本轮结果卡的真实差异记录（TurnChanges.files）是两个来源——工具调用
+//    可以在不携带路径参数的情况下改文件（exec/bash），所以识别数 0 不等于
+//    改动 0 文件；
 //  - 检索 = 只读检索工具白名单（与 ToolGroup 的「搜索」口径一致：grep /
 //    glob / code_index，加 web_search / web_fetch 两个联网检索）。
 
@@ -60,6 +64,12 @@ function toolFilePaths(item: ToolItem): string[] {
 
 export interface TurnTally {
   tools: number;
+  /**
+   * tl2434：识别到的工具路径数（工具参数里可提取的 path/file_path/move 两端，
+   * 去重；检索范围不计）。这是「工具记录」的读数，不是「改动文件」数——0
+   * 只说明参数里提取不到路径（如 exec/bash 改文件），不构成改动为零的证据，
+   * 文案层据此整段省略（见 turnTallyText）。
+   */
   files: number;
   searches: number;
 }
@@ -84,17 +94,20 @@ export function turnTally(items: readonly Item[]): TurnTally {
 }
 
 /**
- * 任务 1155：把聚合值格式化为「12 工具 · 3 文件 · 1 检索」；零工具轮返回
- * null（纯对话不制造噪音）。run strip（输入框状态行）与回合尾部工具栏共用
- * 这一个格式化函数——两处文案由同一份代码产出，口径永不漂移。
+ * 任务 1155：把聚合值格式化为「12 工具 · 识别 3 个工具路径 · 1 检索」；零工具
+ * 轮返回 null（纯对话不制造噪音）。tl2434：路径段只在识别到路径时出现——
+ * 「识别 0 个路径」只是工具参数里没有可提取的路径（如 exec/bash 改文件），
+ * 不构成「改动 0 文件」的证据，静默整段省略而不是写零。结果行的「已记录
+ * 改动 N 个文件」（本轮结果卡）是另一个来源：真实差异记录，两者文案语义
+ * 不重叠。run strip（输入框状态行）与回合尾部工具栏共用这一个格式化函数
+ * ——两处文案由同一份代码产出，口径永不漂移。
  */
 export function turnTallyText(tally: TurnTally, t: Translator): string | null {
   if (tally.tools === 0) return null;
-  return [
-    t("transcript.tally.tools", { n: tally.tools }),
-    t("transcript.tally.files", { n: tally.files }),
-    t("transcript.tally.searches", { n: tally.searches }),
-  ].join(" · ");
+  const parts = [t("transcript.tally.tools", { n: tally.tools })];
+  if (tally.files > 0) parts.push(t("transcript.tally.toolPaths", { n: tally.files }));
+  parts.push(t("transcript.tally.searches", { n: tally.searches }));
+  return parts.join(" · ");
 }
 
 /** run strip 的汇总行文案：「12 工具 · 3 文件 · 1 检索」；零工具轮返回 null。 */

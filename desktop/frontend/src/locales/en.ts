@@ -5885,8 +5885,15 @@ export const en = {
   "todo.archiveToggle": "Archived batches ({n})",
   "todo.continue": "Continue",
   // Task 1107: focus-mode group headers (collapsed rows with hover preview).
-  "todo.doneGroup": "Completed ({n})",
-  "todo.pendingGroup": "Pending ({n})",
+  // tl2434: headers describe position and count, never a status guess — the
+  // tail group collects open AND terminal units, so "Pending (N)" misread.
+  // Subtree-bearing groups use the *GroupUnits variants (group count shown).
+  "todo.doneGroup": "Ended ({n})",
+  "todo.doneGroupUnits": "Ended ({n}) · {g} groups",
+  "todo.tailGroup": "{n} more below",
+  "todo.tailGroupUnits": "{n} more below · {g} groups",
+  // tl2434: progress badge states the terminal-status basis explicitly.
+  "todo.endedProgress": "Ended {done}/{total}",
 
   // slash menu tags
   "slash.project": "project",
@@ -5998,9 +6005,12 @@ export const en = {
   // tl 1141: concise-tier live status line while a turn runs (action + thinking prefix).
   "transcript.liveAction": "Running {name}",
   "transcript.liveThinking": "Thinking",
-  // Task 1082: run-strip turn tally (tools/files/searches); fold header copy untouched.
+  // Task 1082: run-strip turn tally (tools/tool paths/searches); fold header copy untouched.
+  // tl2434: the path column reads "identified tool paths" — tool records are
+  // not change records; the segment is omitted entirely when no path was
+  // extracted (absence of evidence is not "zero changes"), see turnTallyText.
   "transcript.tally.tools": "{n} tools",
-  "transcript.tally.files": "{n} files",
+  "transcript.tally.toolPaths": "identified {n} tool paths",
   "transcript.tally.searches": "{n} searches",
   "transcript.steer": "Mid-turn steer",
   "transcript.steerDeferred": "Sent · queued for the next turn",
@@ -6084,8 +6094,11 @@ export const en = {
   "completion.changesUnknown": "Change statistics unavailable",
   "completion.changesIncomplete": "Change statistics incomplete",
   "completion.noNetChanges": "No net file changes",
-  "completion.filesCounted": "{count} files counted",
-  "completion.partialStats": "Partial statistics",
+  // tl2434: both coverage states read "Recorded changes to N files"; the
+  // partial state is marked "incomplete records" — wording keeps the real
+  // diff record distinct from the tool-call tally.
+  "completion.filesCounted": "Recorded changes to {count} files",
+  "completion.partialStats": "incomplete records",
   "completion.checkRunning": "Checking…",
   "completion.checkFailed": "Checks failed · {count}",
   "completion.checkInterrupted": "Checks interrupted",
@@ -6118,7 +6131,7 @@ export const en = {
   "completion.verdictPartial": "Partially complete",
   "completion.verdictBlocked": "Blocked",
   "completion.mutations": "{count} changes",
-  "completion.filesChanged": "{count} files changed",
+  "completion.filesChanged": "Recorded changes to {count} files",
   "completion.checksPassed": "{count} checks passed",
   "completion.checksFailed": "{count} checks failed",
   "completion.checksSkipped": "{count} checks skipped",

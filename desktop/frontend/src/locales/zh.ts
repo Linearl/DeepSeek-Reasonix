@@ -5826,8 +5826,14 @@ export const zh: Record<DictKey, string> = {
   "todo.archiveToggle": "已归档批次（{n}）",
   "todo.continue": "继续",
   // Task 1107: focus-mode group headers (collapsed rows with hover preview).
-  "todo.doneGroup": "已完成 {n} 项",
-  "todo.pendingGroup": "待处理 {n} 项",
+  // tl2434：折叠标题描述位置和数量，不按状态命名——尾组按位置收集，混有
+  // 完成/归档/放弃项，「待处理 N 项」是误读。有子树时用 *GroupUnits 附组数。
+  "todo.doneGroup": "已结束 {n} 项",
+  "todo.doneGroupUnits": "已结束 {n} 项 · {g} 组",
+  "todo.tailGroup": "后面还有 {n} 项",
+  "todo.tailGroupUnits": "后面还有 {n} 项 · {g} 组",
+  // tl2434：进度徽标写明口径（终止状态=completed+archived+abandoned）。
+  "todo.endedProgress": "已结束 {done}/{total}",
 
   // 斜杠菜单标签
   "slash.project": "项目",
@@ -5939,9 +5945,11 @@ export const zh: Record<DictKey, string> = {
   // tl 1141：concise 档运行中的动态过程状态行（当前动作 + 思考摘要前缀）。
   "transcript.liveAction": "正在 {name}",
   "transcript.liveThinking": "思考中",
-  // 任务 1082：run strip 的本轮工具/文件/检索汇总（折叠头文案不动）。
+  // 任务 1082：run strip 的本轮工具/路径/检索汇总（折叠头文案不动）。
+  // tl2434：路径列改「识别 N 个工具路径」——工具记录≠改动记录，识别 0 个
+  // 路径时该段整段省略（无证据不写零改动），见 turnTallyText。
   "transcript.tally.tools": "{n} 工具",
-  "transcript.tally.files": "{n} 文件",
+  "transcript.tally.toolPaths": "识别 {n} 个工具路径",
   "transcript.tally.searches": "{n} 检索",
   "transcript.steer": "中途引导",
   "transcript.steerDeferred": "已发出 · 待下一轮处理",
@@ -6025,8 +6033,10 @@ export const zh: Record<DictKey, string> = {
   "completion.changesUnknown": "改动统计不可用",
   "completion.changesIncomplete": "改动统计不完整",
   "completion.noNetChanges": "无文件净改动",
-  "completion.filesCounted": "已统计 {count} 个文件",
-  "completion.partialStats": "部分统计",
+  // tl2434：完整/部分两态统一读「已记录改动 N 个文件」，部分态以
+  // 「记录不完整」标注——措辞区分「真实差异记录」与「工具记录」。
+  "completion.filesCounted": "已记录改动 {count} 个文件",
+  "completion.partialStats": "记录不完整",
   "completion.checkRunning": "验证中…",
   "completion.checkFailed": "检查失败 · {count} 项",
   "completion.checkInterrupted": "检查中断",
@@ -6059,7 +6069,7 @@ export const zh: Record<DictKey, string> = {
   "completion.verdictPartial": "部分完成",
   "completion.verdictBlocked": "受阻",
   "completion.mutations": "{count} 项变更",
-  "completion.filesChanged": "修改 {count} 个文件",
+  "completion.filesChanged": "已记录改动 {count} 个文件",
   "completion.checksPassed": "{count} 项检查通过",
   "completion.checksFailed": "{count} 项检查失败",
   "completion.checksSkipped": "{count} 项检查跳过",
