@@ -130,6 +130,29 @@ export type CollabMailChains = {
 /** 任务 620：立即清理的结果——物理移除数 + 清理后的默认视图快照。 */
 export type CollabInboxCleanResult = { removed: number; snapshot: CollabMailSnapshot };
 
+/**
+ * tl2435：清理/清空两条路径共用的四态反馈。状态语义严格三分，绝不互相冒充：
+ *   processing = 请求在途（服务尚未回话）；
+ *   success    = 服务回执确认（短驻保留期后消失，任务 620 语义保留）；
+ *   failed     = 服务明确拒绝/失败（保留到用户处置，不自动消失；文案不含
+ *                内部异常原文，原文只进前端日志）；
+ *   unknown    = 回执等待超时——结果未知 ≠ 失败 ≠ 成功（服务可能已执行），
+ *                只提供只读刷新核对，禁止再次发起删除。
+ */
+export type CollabInboxCleanFeedback = {
+  kind: "processing" | "success" | "failed" | "unknown";
+  key: string;
+  /** 成功态的移除数（以服务回执为准；failed/unknown 不携带）。 */
+  n?: number;
+};
+
+/** tl2435：回执等待窗口——桌面 IPC 正常毫秒级回包，超时几乎必然意味着回执
+ * 丢失而非慢。超时不判定成败，只转「结果未知」。测试可经 props 注入短窗口
+ * （生产路径用本默认值）。 */
+export const collabCleanAckTimeoutMs = 15_000;
+/** tl2435：成功提示的保留期（任务 620 既有口径 6 秒，抽为常量便于测试注入）。 */
+export const collabCleanNoteTtlMs = 6_000;
+
 // tl2121：信件列表虚拟化参数（与 Tasklist/History 同款安全视口兜底）。
 // 滚动容器 = 面板根本体（.collab-inbox-panel 自身 overflow:auto，独立/嵌入
 // 两形态一致——tl1230 既有契约），所以 observe 的 rect 就是面板 rect；
@@ -462,7 +485,15 @@ async function revealRef(refPath?: string): Promise<void> {
   }
 }
 
-export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?: CollabInboxBindings; directory?: CollabSessionDirectory; embedded?: boolean } = {}) {
+export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeoutMs, cleanNoteTtlMs }: {
+  bindings?: CollabInboxBindings;
+  directory?: CollabSessionDirectory;
+  embedded?: boolean;
+  /** tl2435：回执等待窗口注入缝（测试用；生产默认 collabCleanAckTimeoutMs）。 */
+  cleanAckTimeoutMs?: number;
+  /** tl2435：成功提示保留期注入缝（测试用；生产默认 collabCleanNoteTtlMs）。 */
+  cleanNoteTtlMs?: number;
+} = {}) {
   const t = useT();
   const b: CollabInboxBindings = bindings ?? app;
   // 任务461-P4: the from/to dropdowns read the addressable roster. The
@@ -531,12 +562,24 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
   // loadError = 最近一次读取失败（显式报错 + 重试按钮，绝不渲染成空态）。
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  // 任务620（立即清理）：一次点击的反馈文案（已清理 N 封 / 没有可清理的信件），
-  // 定时消失；计时器随面板卸载回收，绝不存活到组件外。
-  const [cleanNote, setCleanNote] = useState<string | null>(null);
+  // 任务620（立即清理）→ tl2435 升级：一次点击的四态反馈（处理中/明确成功/
+  // 明确失败/结果待确认），显示在维护行原操作位置。成功短驻（保留期由
+  // cleanNoteTtlMs 决定，与 620 的 6 秒口径一致）；失败与结果未知不自动消失
+  //（保留到用户处置）。计时器随面板卸载回收，绝不存活到组件外。
+  const [cleanFeedback, setCleanFeedback] = useState<CollabInboxCleanFeedback | null>(null);
   const cleanNoteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // tl2435：回执等待计时器——超时即转「结果未知」（服务可能已执行，前端无从
+  // 判定，绝不冒充成功或失败）。
+  const cleanAckTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // tl2435：同步在途守卫——React 状态是异步的，同帧连点在重渲染前能各自进入
+  // 函数体，仅靠 disabled={busy} 挡不住（验收：重复点击最多发出 1 次请求）。
+  const cleanBusyRef = useRef(false);
+  // tl2435：结果未知期间禁止再次发起清理/清空（防重复删除——上一次请求可能
+  // 仍在服务端执行）；用户经「刷新核对」成功读到服务端实况后解除。
+  const cleanUnknownRef = useRef(false);
   useEffect(() => () => {
     if (cleanNoteTimer.current !== null) clearTimeout(cleanNoteTimer.current);
+    if (cleanAckTimer.current !== null) clearTimeout(cleanAckTimer.current);
   }, []);
 
   useEffect(() => onCollabInboxOpenChange((next) => setOpen(next)), []);
@@ -686,6 +729,14 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
       // the next failure.
       retryRef.current.attempt = 0;
       cancelRetry();
+      // tl2435：只读刷新核对成功（列表视图）——屏上列表已反映服务端实况，
+      // 解除「结果未知」：提示消失、清理/清空按钮恢复可用。用户已凭列表核对
+      // 过，此后再操作是知情决定；刷新失败（catch 分支）则保持未知态，绝不
+      // 把「没核对到」当成「核对过了」。
+      if (view === "list" && cleanUnknownRef.current) {
+        cleanUnknownRef.current = false;
+        setCleanFeedback((cur) => (cur?.kind === "unknown" ? null : cur));
+      }
     } catch (err) {
       // A closed gateway must not crash the panel — it keeps the last
       // snapshot. 任务587：but a failure must never RENDER as 「暂无信件」 —
@@ -829,12 +880,65 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
     await act(() => b.MarkCollabMailRead(ids));
   };
 
-  // 任务620（立即清理）：与面板打开路径同一套写侧维护（保留期 + 清理规则，
-  // 去任务511节流），后端一并带回清理后的新快照——失败保留旧快照并留痕。
-  const cleanNow = async () => {
+  // ── tl2435：清理/清空共用的四态反馈机器 ─────────────────────────────
+  // 两条路径（任务620 立即清理 / 任务856② 清空整个信箱）状态机一致：
+  //   processing →（服务回执）success / failed；（回执等待超时）unknown。
+  // 关键契约：
+  //   ① 同步守卫——在途或结果未知时直接拒绝再次发起（重复点击最多 1 次请求；
+  //     unknown 期间防重复删除，必须先刷新核对）。
+  //   ② 新操作开始即清除上次成功提示与旧计时器（无遗留成功提示）。
+  //   ③ unknown 后到达的任何回执（成功或失败）一律不应用——用户可能已刷新
+  //     核对出更新视图，旧响应不得覆盖；只留痕。
+  //   ④ 明确失败保留列表与筛选；文案不回显内部异常（原文只进日志）。
+  //   ⑤ 成功以服务回执为准更新列表与移除数；写侧维护（占位作废/水位对齐/
+  //     角标广播/视图收敛）与既有口径逐项保留。
+  const cleanAckTimeout = cleanAckTimeoutMs ?? collabCleanAckTimeoutMs;
+  const cleanNoteTtl = cleanNoteTtlMs ?? collabCleanNoteTtlMs;
+
+  const disarmCleanAck = () => {
+    if (cleanAckTimer.current !== null) {
+      clearTimeout(cleanAckTimer.current);
+      cleanAckTimer.current = null;
+    }
+  };
+
+  const runCleanAction = async (
+    opName: string,
+    op: () => Promise<CollabInboxCleanResult>,
+    failKey: string,
+    successFor: (removed: number) => { key: string; n?: number },
+  ): Promise<boolean> => {
+    if (cleanBusyRef.current || cleanUnknownRef.current) return false;
+    // 清除上次成功提示与旧计时器，再进入处理中。
+    if (cleanNoteTimer.current !== null) {
+      clearTimeout(cleanNoteTimer.current);
+      cleanNoteTimer.current = null;
+    }
+    disarmCleanAck();
+    setCleanFeedback({ kind: "processing", key: "collabInbox.cleanProcessing" });
+    cleanBusyRef.current = true;
     setBusy(true);
+    let expired = false;
+    cleanAckTimer.current = setTimeout(() => {
+      cleanAckTimer.current = null;
+      expired = true;
+      cleanBusyRef.current = false;
+      setBusy(false);
+      cleanUnknownRef.current = true;
+      setCleanFeedback({ kind: "unknown", key: "collabInbox.cleanUnknown" });
+    }, cleanAckTimeout);
     try {
-      const result = await b.CleanCollabMailNow();
+      const result = await op();
+      disarmCleanAck();
+      if (expired) {
+        // 迟到回执：结果未知期间用户可能已刷新核对，旧响应绝不覆盖更新后的
+        // 视图（也无从断定它仍代表当前状态），仅留痕。
+        reportFrontendLog("collab-inbox", `${opName} late ack ignored`, "ack window expired; stale response discarded", "warn");
+        return false;
+      }
+      cleanBusyRef.current = false;
+      setBusy(false);
+      // 明确成功：以服务回执为准更新列表与移除数。
       setSnapshot(result.snapshot);
       // tl2233 方案 B：写成功即作废占位——清理/清空会移除信件，重开不得闪现已删信。
       invalidateCollabInboxPlaceholder();
@@ -843,14 +947,37 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
       // tl1226：清理物理移除信件，未读数可能变小——同样广播给角标。
       notifyCollabMailChanged();
       setView("list");
-      setCleanNote(t(result.removed > 0 ? "collabInbox.cleaned" : "collabInbox.cleanNothing", { n: result.removed }));
+      const note = successFor(result.removed);
+      setCleanFeedback({ kind: "success", key: note.key, n: note.n });
       if (cleanNoteTimer.current !== null) clearTimeout(cleanNoteTimer.current);
-      cleanNoteTimer.current = setTimeout(() => setCleanNote(null), 6000);
+      cleanNoteTimer.current = setTimeout(() => setCleanFeedback(null), cleanNoteTtl);
+      return true;
     } catch (err) {
-      reportFrontendLog("collab-inbox", "clean now failed", String(err), "warn");
-    } finally {
+      disarmCleanAck();
+      if (expired) {
+        // 迟到失败回执：同上，不覆盖已核对视图，仅留痕。
+        reportFrontendLog("collab-inbox", `${opName} late failure ignored`, String(err), "warn");
+        return false;
+      }
+      cleanBusyRef.current = false;
       setBusy(false);
+      // 明确失败：保留列表与筛选（不动 snapshot），通用文案就地可见，
+      // 不自动消失（保留到用户处置），内部异常原文只进日志不回显。
+      reportFrontendLog("collab-inbox", `${opName} failed`, String(err), "warn");
+      setCleanFeedback({ kind: "failed", key: failKey });
+      return false;
     }
+  };
+
+  // 任务620（立即清理）：与面板打开路径同一套写侧维护（保留期 + 清理规则，
+  // 去任务511节流），后端一并带回清理后的新快照——tl2435 起失败/未知就地反馈。
+  const cleanNow = async () => {
+    await runCleanAction(
+      "clean now",
+      () => b.CleanCollabMailNow(),
+      "collabInbox.cleanFailed",
+      (removed) => (removed > 0 ? { key: "collabInbox.cleaned", n: removed } : { key: "collabInbox.cleanNothing" }),
+    );
   };
 
   // 任务 856 ②：批量删除——二次确认（带「对话留档不影响已注入内容」语义句，
@@ -924,15 +1051,19 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
   // 同样的「仅清留档」语义句）。
   // tl2302①：确认计数必须用全库数 allTotal 而非筛选数 total——ClearAll 后端
   // 全量清空（含各桶/已处理/已折叠），筛选态下报筛选数会让人误以为只清筛选
-  // 命中部分（评审 20261217 防误删）。allTotal 缺席（极端旧 bindings）才退
-  // total 兜底，正文措辞此时已写明「整个信件中心」全库范围。
+  // 命中部分（评审 20261217 防误删）。
+  // tl2435③：allTotal 缺席（极端旧 bindings）时不再退 total 兜底——筛选数冒充
+  // 全库数本身就是误导；改为省略确数的全量文案（正文仍写明「整个信箱」范围），
+  // 宁可少给数，不给错数。
   const clearAll = async () => {
-    const total = snapshot?.allTotal ?? snapshot?.total ?? 0;
+    const allTotal = snapshot?.allTotal;
     const ok = await confirm({
       title: t("collabInbox.clearAllConfirmTitle"),
       message: (
         <>
-          {t("collabInbox.clearAllConfirmBody", { n: total })}
+          {allTotal !== undefined
+            ? t("collabInbox.clearAllConfirmBody", { n: allTotal })
+            : t("collabInbox.clearAllConfirmBodyNoTotal")}
           <span className="collab-inbox-panel__confirmnote">{t("collabInbox.deleteConfirmNote")}</span>
         </>
       ),
@@ -941,20 +1072,17 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
       tone: "danger",
     });
     if (!ok) return;
-    setBusy(true);
-    try {
-      const result = await b.ClearAllCollabMail();
-      setSnapshot(result.snapshot);
-      // tl2233 方案 B：写成功即作废占位——清理/清空会移除信件，重开不得闪现已删信。
-      invalidateCollabInboxPlaceholder();
-      // tl1226：清空全部留档，未读必然归零——广播角标重查。
-      notifyCollabMailChanged();
+    const cleared = await runCleanAction(
+      "clear all",
+      () => b.ClearAllCollabMail(),
+      "collabInbox.clearAllFailed",
+      (removed) => ({ key: "collabInbox.clearAllDone", n: removed }),
+    );
+    // 既有口径保留：清空成功后退出多选并清空选择；失败/未知则保留选择
+    //（tl2435：明确失败保留列表与筛选，选择同样不动）。
+    if (cleared) {
       setMulti(false);
       setSelected(new Set());
-    } catch (err) {
-      reportFrontendLog("collab-inbox", "clear all failed", String(err), "warn");
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -1075,12 +1203,14 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
             ))}
           </select>
         </label>
-        {/* 任务 620：立即清理——选完规则后手动触发一次批量清理，反馈就地可见。 */}
+        {/* 任务 620：立即清理——选完规则后手动触发一次批量清理，反馈就地可见。
+            tl2435：结果未知期间禁用（上一次请求可能仍在服务端执行，防重复
+            删除——必须先经「刷新核对」读到服务端实况）。 */}
         <button
           type="button"
           className="btn btn--secondary btn--small collab-inbox-panel__cleannow"
           title={t("collabInbox.cleanNowHint")}
-          disabled={busy}
+          disabled={busy || cleanFeedback?.kind === "unknown"}
           onClick={() => void cleanNow()}
         >
           {t("collabInbox.cleanNow")}
@@ -1090,12 +1220,47 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
           type="button"
           className="btn btn--danger btn--small collab-inbox-panel__clearall"
           title={t("collabInbox.clearAllHint")}
-          disabled={busy}
+          disabled={busy || cleanFeedback?.kind === "unknown"}
           onClick={() => void clearAll()}
         >
           {t("collabInbox.clearAll")}
         </button>
-        {cleanNote && <span className="collab-inbox-panel__cleannote">{cleanNote}</span>}
+        {/* tl2435：清理/清空反馈槽——四态全部在原操作位置就地可读。读屏通道：
+            failed 用 role=alert（打断播报），其余 role=status + aria-live=polite；
+            failed/unknown 不自动消失（保留到用户处置），颜色之外有文字语义，
+            不单靠颜色表达。failed 附「知道了」处置键；unknown 只提供「刷新核对」
+            只读键（refresh 仅调列表读口，绝不重发删除请求）。 */}
+        {cleanFeedback && (cleanFeedback.kind === "failed" ? (
+          <span className="collab-inbox-panel__cleanstatus collab-inbox-panel__cleanstatus--failed" role="alert">
+            <span>{t(cleanFeedback.key as "collabInbox.cleanFailed")}</span>
+            <button
+              type="button"
+              className="btn btn--secondary btn--small"
+              onClick={() => setCleanFeedback(null)}
+            >
+              {t("collabInbox.cleanAck")}
+            </button>
+          </span>
+        ) : (
+          <span
+            className={`collab-inbox-panel__cleanstatus${cleanFeedback.kind === "unknown" ? " collab-inbox-panel__cleanstatus--unknown" : ""}`}
+            role="status"
+            aria-live="polite"
+          >
+            <span>
+              {t(cleanFeedback.key as "collabInbox.cleaned", { n: cleanFeedback.n ?? 0 })}
+            </span>
+            {cleanFeedback.kind === "unknown" && (
+              <button
+                type="button"
+                className="btn btn--secondary btn--small"
+                onClick={() => void refresh()}
+              >
+                {t("collabInbox.cleanVerifyRefresh")}
+              </button>
+            )}
+          </span>
+        ))}
       </div>
 
       {/* 任务716 ③（定稿第三位）：视图工具条——视图切换 + 排序切换（649 ①的

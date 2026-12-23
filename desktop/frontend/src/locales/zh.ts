@@ -7053,6 +7053,18 @@ export const zh: Record<DictKey, string> = {
   "collabInbox.clearAllHint": "物理清空信件中心全部留档（含各桶、含已处理与已折叠）",
   "collabInbox.clearAllConfirmTitle": "清空整个信箱？",
   "collabInbox.clearAllConfirmBody": "将清空整个信箱的全部 {n} 封留档——不止当前筛选命中的部分，含各桶、含已处理与已折叠，不可撤销。",
+  // tl2435③：老版本缺全库总数（allTotal）时省略确数——不拿筛选数冒充全库数，
+  // 范围句保留「整个信箱」全量语义。
+  "collabInbox.clearAllConfirmBodyNoTotal": "将清空整个信箱的全部留档——含各桶、含已处理与已折叠，不可撤销。",
+  // tl2435：清理/清空四态反馈。结果未知（回执丢失）≠失败≠成功，只提供只读
+  // 刷新核对；失败保留到用户处置（附「知道了」关闭键），文案不回显内部异常。
+  "collabInbox.cleanProcessing": "正在清理…",
+  "collabInbox.cleanFailed": "清理失败——信件未变动，可稍后重试。",
+  "collabInbox.clearAllFailed": "清空失败——信件未变动，可稍后重试。",
+  "collabInbox.clearAllDone": "已清空，移除 {n} 封",
+  "collabInbox.cleanUnknown": "未能确认清理结果——请刷新核对后再操作。",
+  "collabInbox.cleanVerifyRefresh": "刷新核对",
+  "collabInbox.cleanAck": "知道了",
   "collabInbox.cleaned": "已清理 {n} 封",
   "collabInbox.cleanNothing": "没有可清理的信件",
   "collabInbox.bucket.all": "全部",
