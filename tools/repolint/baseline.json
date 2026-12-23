@@ -2,12 +2,12 @@
   "limits": {
     "banner": 194,
     "commented-code": 5,
-    "complexity": 2807,
+    "complexity": 2809,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22591,
-    "file-size": 176684,
-    "function-size": 19836,
+    "essay": 22598,
+    "file-size": 176870,
+    "function-size": 19849,
     "layering": 3,
     "marker": 0,
     "narrative": 187,
@@ -268,7 +268,7 @@
     },
     "desktop/binds_workspace.go": {
       "essay": 38,
-      "file-size": 2316,
+      "file-size": 2327,
       "function-size": 31
     },
     "desktop/builtin_roots.go": {
@@ -579,7 +579,7 @@
       "file-size": 146
     },
     "desktop/frontend/src/components/TasklistPanel.tsx": {
-      "file-size": 967
+      "file-size": 1081
     },
     "desktop/frontend/src/components/ThemeGallery.tsx": {
       "file-size": 497
@@ -612,7 +612,7 @@
       "file-size": 8
     },
     "desktop/frontend/src/lib/bridge.ts": {
-      "file-size": 2892
+      "file-size": 2920
     },
     "desktop/frontend/src/lib/bridgeBrowserMock.ts": {
       "file-size": 5091
@@ -2176,7 +2176,13 @@
       "narrative": 1
     },
     "desktop/tasklist_write.go": {
-      "essay": 38
+      "complexity": 2,
+      "essay": 38,
+      "file-size": 33,
+      "function-size": 13
+    },
+    "desktop/tasklist_write_tl2420_test.go": {
+      "essay": 7
     },
     "desktop/tasks_app.go": {
       "essay": 1

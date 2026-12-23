@@ -95,7 +95,28 @@ func awaitWindowRestoreConfirmation(confirmed func() bool, ticks, deadline <-cha
 
 
 
+// windowRestoreDiagnosticSample captures point-in-time evidence at a restore
+// timeout (#132): the UI message-loop probe plus the main window's
+// visibility/iconic triple. Windows answers; other platforms return an empty
+// string so the report keeps the fields they already carry.
+var windowRestoreDiagnosticSample = func() string { return "" }
+
+// windowRestoreTimeoutDiagnostics renders the timeout-only evidence section.
+// Called after the confirmation wait returned false, so it reflects the process
+// at the timeout instead of what a later reader finds.
+func windowRestoreTimeoutDiagnostics(attemptID uint64) string {
+	sample := windowRestoreDiagnosticSample()
+	if sample == "" {
+		return ""
+	}
+	return fmt.Sprintf("\n--- timeout diagnostics ---\nattempt: %d\n%s", attemptID, sample)
+}
+
 func windowRestoreFailureReport(kind, source, startedAt string) crashReport {
+	return windowRestoreFailureReportWithDiagnostics(kind, source, startedAt, "")
+}
+
+func windowRestoreFailureReportWithDiagnostics(kind, source, startedAt, diagnostics string) crashReport {
 	kind = appstats.MetricBucket(kind)
 	source = appstats.MetricBucket(source)
 	report := baseCrashReport("performance")
@@ -114,6 +135,6 @@ Reasonix could not confirm that the hidden window was restored.
 
 source: %s
 attempt started at: %s
-timeout: %s`, platform, kind, source, sanitizeCrashField(startedAt, 64), windowRestoreTimeout), maxCrashDetailBytes)
+timeout: %s%s`, platform, kind, source, sanitizeCrashField(startedAt, 64), windowRestoreTimeout, diagnostics), maxCrashDetailBytes)
 	return report
 }

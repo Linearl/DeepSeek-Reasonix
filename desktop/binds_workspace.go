@@ -1509,6 +1509,13 @@ func (a *App) showMainWindowFrom(source string) {
 
 func (a *App) completeWindowRestoreAttempt(attemptID uint64, state windowRestoreState, restored bool) {
 	metric := "success"
+	// #132: sample the process state before taking windowRestoreMu — the
+	// message-loop probe can block up to mainThreadProbeTimeout and must not
+	// hold a mutex shared with the restore journal writers.
+	diagnostics := ""
+	if !restored {
+		diagnostics = windowRestoreTimeoutDiagnostics(attemptID)
+	}
 	windowRestoreMu.Lock()
 	if windowRestoreSequence.Load() != attemptID {
 		windowRestoreMu.Unlock()
@@ -1518,7 +1525,7 @@ func (a *App) completeWindowRestoreAttempt(attemptID uint64, state windowRestore
 		_ = os.Remove(windowRestoreStatePath())
 	} else {
 		metric = "timeout"
-		if writePendingReport(windowRestoreFailureReport("timeout", state.Source, state.StartedAt), true) {
+		if writePendingReport(windowRestoreFailureReportWithDiagnostics("timeout", state.Source, state.StartedAt, diagnostics), true) {
 			state.TimeoutReported = true
 			_ = writeWindowRestoreState(state)
 		}
@@ -1526,6 +1533,10 @@ func (a *App) completeWindowRestoreAttempt(attemptID uint64, state windowRestore
 	windowRestoreMu.Unlock()
 	a.recordDiagnosticMetric("desktop_restore", metric)
 	if !restored {
+		// #132: Windows previously had no signal at all here — the tray click
+		// looked completely dead. Always leave a log line behind.
+		slog.Warn("desktop: window restore timed out",
+			"source", state.Source, "attempt", attemptID, "timeout", windowRestoreTimeout.String())
 		showWindowRestoreFailure(a)
 	}
 }

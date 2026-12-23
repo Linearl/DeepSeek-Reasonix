@@ -654,6 +654,48 @@ func TestWindowRestoreFailureReportSeparatesTimeoutAndSource(t *testing.T) {
 	}
 }
 
+// #132: a restore timeout report must carry the site evidence that separates
+// the three hypotheses (blocked message loop / dropped PostMessage / re-hide
+// race). Without it the report arrives but no one can act on it.
+func TestWindowRestoreFailureReportCarriesTimeoutDiagnostics(t *testing.T) {
+	diagnostics := "\n--- timeout diagnostics ---\nmain thread probe: hung\nmain window hwnd: 0x1234\nis window visible: false"
+	report := windowRestoreFailureReportWithDiagnostics("timeout", "tray", "2026-07-24T08:00:00Z", diagnostics)
+	if !strings.Contains(report.Message, "--- timeout diagnostics ---") {
+		t.Fatalf("timeout report lost the diagnostics section: %q", report.Message)
+	}
+	if !strings.Contains(report.Message, "main thread probe: hung") {
+		t.Fatalf("timeout report lost the main thread probe line: %q", report.Message)
+	}
+	// The report identity must stay unchanged: the fingerprint drives dedup, so
+	// adding evidence must not fork a new issue fingerprint.
+	platform := appstats.MetricBucket(runtime.GOOS)
+	if report.Label != platform+".window_restore.timeout" || report.FingerprintHint != platform+".window_restore.timeout.tray" {
+		t.Fatalf("diagnostics changed the report identity: %+v", report)
+	}
+	// Without a sample the older call form stays byte-compatible (no trailing
+	// empty section).
+	plain := windowRestoreFailureReport("timeout", "tray", "2026-07-24T08:00:00Z")
+	if strings.Contains(plain.Message, "--- timeout diagnostics ---") {
+		t.Fatalf("empty sample should not add a diagnostics section: %q", plain.Message)
+	}
+}
+
+func TestWindowRestoreTimeoutDiagnosticsVariant(t *testing.T) {
+	old := windowRestoreDiagnosticSample
+	t.Cleanup(func() { windowRestoreDiagnosticSample = old })
+
+	windowRestoreDiagnosticSample = func() string { return "" }
+	if got := windowRestoreTimeoutDiagnostics(7); got != "" {
+		t.Fatalf("empty sample rendered a section: %q", got)
+	}
+
+	windowRestoreDiagnosticSample = func() string { return "main thread probe: responsive" }
+	got := windowRestoreTimeoutDiagnostics(7)
+	if !strings.Contains(got, "attempt: 7") || !strings.Contains(got, "main thread probe: responsive") {
+		t.Fatalf("diagnostics section missing attempt or sample: %q", got)
+	}
+}
+
 func TestWriteWindowRestoreStateCreatesReadableJournal(t *testing.T) {
 	path := windowRestoreStatePath()
 	_ = os.Remove(path)
