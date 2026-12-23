@@ -41,17 +41,26 @@ assert.match(
 // ③ 反例形态静态钉：wrap tab 的 flex-basis 等分只允许 25%（4 列）与 12.5%
 //    （8 列）两种——5 列 20%（5+3 源）、6 列 16.66%（6+2 源）、7 列 14.28%
 //    （7+1 源）等不对称中间态的 CSS 源一律禁止（原则①）。
+//    tl2437 语义精确化：只有显式声明 flex-basis 的块受等分约束——不带 flex
+//    声明的 wrap tab 块（如 tl2437 全域段的高度随开块）不触碰格子契约，不在
+//    本钉约束范围；显式声明处若漂移到 25%/12.5% 之外仍然即红。
 const wrapTabBlocks = sharedCss.match(/\.workbench-dock__tabs--wrap \.workbench-dock__tab \{[^}]*\}/g) ?? [];
 assert.ok(wrapTabBlocks.length >= 4, `tl2090b anchor: wrap tab rules discoverable (found ${wrapTabBlocks.length}, want >=4: base+theme × quarter+eighth)`);
+let checkedShares = 0;
 for (const block of wrapTabBlocks) {
   const basis = block.match(/flex: 0 0 calc\(([^)]+)\)/);
-  assert.ok(basis, `tl2090b dual: every wrap tab rule declares an equal-split flex-basis (got: ${block.slice(0, 80)})`);
+  if (!basis) continue;
+  checkedShares += 1;
   const share = basis![1];
   assert.ok(
     share.startsWith("25%") || share.startsWith("12.5%"),
     `tl2090b dual: wrap tab share must be 25% (4-col) or 12.5% (8-col), got calc(${share}) — 5/6/7-col asymmetry forbidden (原则①)`,
   );
 }
+assert.ok(
+  checkedShares >= 4,
+  `tl2090b anchor: equal-split flex-basis still declared in >=4 blocks (quarter+eighth × base+theme, found ${checkedShares}) — 全域块不得蚕食既有等分声明`,
+);
 
 // ④ 4+4 主干不破坏：25% 双层仍在（≤527px 带的合法形态源，tl2090 形态）。
 assert.match(

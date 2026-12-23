@@ -32699,6 +32699,25 @@ button.statusbar__mcp:focus-visible {
   text-overflow: ellipsis;
 }
 
+/* tl2437: 任务（subagents）tab 的已结束数量徽标——任务495 把数量并进 label
+   文字（`任务 · 12`），窄栏下整串放不下会连文字一起截。拆成独立 span 后：
+   宽档随 label 显示（小号淡色、非颜色编码），窄栏 ≤304 档整体隐藏（见
+   窄档块），数量由面板标题「已结束 · N」与 tab 的 aria-label/title 全名
+   承载——可访问名称与提示恒完整。 */
+.workbench-dock__tab-count {
+  flex: 0 0 auto;
+  color: var(--fg-faint);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  line-height: 1;
+  transform: translateY(-1px);
+}
+
+.workbench-dock__tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .workbench-dock__tab:hover {
   color: var(--fg-dim);
 }
@@ -32761,6 +32780,39 @@ button.statusbar__mcp:focus-visible {
   min-width: 0;
   max-width: calc(25% - 2.5px);
   box-sizing: border-box;
+}
+
+/* tl2437: 窄栏完整标签档（≤304px）——246 日常窄态 rail 下 25% 格 cell≈52.5px，
+   全图文（衬 22+svg 14+gap 6+两字 26=68）放不下，label ellipsis 恒截单字
+   （tl2090b 遗留形态）。按任务书交付范围①「先收内边距、间隙与装饰图标，必要
+   时只留文字」：svg 折叠 + tab 衬距 11→6 + 图文 gap 归零，文字位=(W-24)/4
+   -3-12，246→40.5px ≥ 两字 26（125% 亦足 32.5），中文两字恒完整单行。4+4
+   格子契约不动（flex-basis 仍 25%），608 单行档不动。断点 304=两层全图文
+   下限 min(base 305, theme 308)-1：305-307 全图文零截断带、≤304 全窄档，
+   中间无截断带（拖动跨断点无「截一刀」形态）。label 换行降级在 wrap 全域
+   段（见下方 tl2437 全域块）统一承载，本块只写窄档特有属性。数量后缀
+   （__tab-count）本档隐藏，数量改由面板标题「已结束 · N」与 tab
+   aria-label/title 全名承载。 */
+@container (max-width: 304px) {
+  .workbench-dock__tabs--wrap .workbench-dock__tab {
+    /* flex-basis 显式复述同值（4 列格不动）：tl2090b 守护钉要求每条 wrap
+       tab 规则自带等分声明（25%/12.5% 二选一），此处 25% 同值非漂移。 */
+    flex: 0 0 calc(25% - 2.5px);
+    min-width: 0;
+    max-width: calc(25% - 2.5px);
+    box-sizing: border-box;
+    padding-left: 6px;
+    padding-right: 6px;
+    gap: 0;
+  }
+
+  .workbench-dock__tabs--wrap .workbench-dock__tab svg {
+    display: none;
+  }
+
+  .workbench-dock__tabs--wrap .workbench-dock__tab-count {
+    display: none;
+  }
 }
 
 /* tl2090b: 特别宽一行 8 个等分全文字档（tl2090 body 规格三档表·特别宽，
@@ -37462,6 +37514,73 @@ button.statusbar__mcp:focus-visible {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* tl2437: 窄栏完整标签档的主题层复述（tl2085 教训同款双层契约——缺这层
+   themed 构建下 0-3-0 的 padding: 0 11px / gap: 6px 会压过 base 窄档
+   0-2-0，窄态 rail 恒 themed 时窄档完全不生效）。断点/降级语义与 base 层
+   窄档块逐字一致（见该块注释）：svg 折叠、衬距 11→6、图文 gap 归零、
+   数量后缀隐藏。label 换行与高度随开在 wrap 全域段统一承载。位置刻意放在
+   上方 label 恢复块之后——窄档 theme label/count 规则同特异性靠源序取胜。 */
+@container (max-width: 304px) {
+  :root[data-theme-style] .workbench-dock__tabs--wrap .workbench-dock__tab {
+    /* 同 base 窄档：flex-basis 显式复述 theme quarter 同值（tl2090b 守护钉）。 */
+    flex: 0 0 calc(25% - 3.5px);
+    min-width: 0;
+    max-width: calc(25% - 3.5px);
+    box-sizing: border-box;
+    padding-left: 6px;
+    padding-right: 6px;
+    gap: 0;
+  }
+
+  :root[data-theme-style] .workbench-dock__tabs--wrap .workbench-dock__tab svg {
+    display: none;
+  }
+
+  :root[data-theme-style] .workbench-dock__tabs--wrap .workbench-dock__tab-count {
+    display: none;
+  }
+}
+
+/* tl2437: wrap 三档（≤304 窄 / 305-607 全图文 / ≥608 单行）共用的长译文
+   换行降级域——三档文字位分别 ≈40.5/29/27.5px，zh 两字 26 全部单行放得下
+   （换行永不触发、零 zh 回归，608 校准锚语义不变）；EN 长词（References
+   ≈62px）在 305-607 与 ≥608 档的 ellipsis 截断（「Refe…」）升级为完整
+   换行（tl2437 任务书「优先保证标签可辨、长译文不足时采用稳定换行、不能
+   靠截断辨认」）。stretch 对齐 + tab 高度随开（min-height 各保原值 24/27，
+   无换行时高度与原固定值一致）配套，换行后同行不参差。
+   位置刻意在上方 label 恢复块之后：theme label 规则与恢复块是同一个选择器
+   （同特异性 0-4-0），源序在后才取胜——放恢复块之前会被 nowrap 压回（首版
+   实测 EN@320 换行未生效的根因）。 */
+.workbench-dock__tabs--wrap {
+  align-items: stretch;
+}
+
+.workbench-dock__tabs--wrap .workbench-dock__tab {
+  height: auto;
+  min-height: 24px;
+}
+
+.workbench-dock__tabs--wrap .workbench-dock__tab-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+:root[data-theme-style] .workbench-dock__tabs--wrap {
+  align-items: stretch;
+}
+
+:root[data-theme-style] .workbench-dock__tabs--wrap .workbench-dock__tab {
+  height: auto;
+  min-height: 27px;
+}
+
+:root[data-theme-style] .workbench-dock__tabs--wrap .workbench-dock__tab-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
 }
 
 /* Classic and Workbench use compact text tabs in the right dock. A restrained

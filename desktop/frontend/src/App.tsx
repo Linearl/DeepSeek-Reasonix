@@ -7634,13 +7634,24 @@ export default function App() {
                     role="tab"
                     aria-selected={effectiveRightDockMode === "subagents"}
                     className={`workbench-dock__tab${effectiveRightDockMode === "subagents" ? " workbench-dock__tab--active" : ""}`}
+                    /* tl2437: 可访问名称恒全名（含已结束数量），不再随
+                       todoSidebarEnabled 缺省——窄栏可视 label 收敛为纯功能名
+                       后，数量仍须经 aria-name 与 title 可查。 */
+                    aria-label={subagentsTabLabel(t("workspace.subagentsTab"), subagentDirectory.ended.length)}
                     title={todoSidebarEnabled ? subagentsTabLabel(t("workspace.subagentsTab"), subagentDirectory.ended.length) : undefined}
                     onClick={() => openRightDockMode("subagents")}
                   >
                     <Bot size={13} />
                     {/* 任务495 剩余项: the ended count rides the label so ended
-                       content is visible at the entry before opening the tab. */}
-                    <span className="workbench-dock__tab-label">{subagentsTabLabel(t("workspace.subagentsTab"), subagentDirectory.ended.length)}</span>
+                       content is visible at the entry before opening the tab.
+                       tl2437: 数量从 label 文字拆为独立徽标（__tab-count，宽档
+                       可见、窄栏 ≤304 档 CSS 隐藏）——原 `任务 · 12` 整串在
+                       246 rail 下连功能名一起截。数量可查性不丢：aria-label/
+                       title 恒全名，面板标题「已结束 · N」随面板常驻。 */}
+                    <span className="workbench-dock__tab-label">{t("workspace.subagentsTab")}</span>
+                    {subagentDirectory.ended.length > 0 && (
+                      <span className="workbench-dock__tab-count" aria-hidden="true">{subagentDirectory.ended.length}</span>
+                    )}
                   </button>
                 )}
               </div>
