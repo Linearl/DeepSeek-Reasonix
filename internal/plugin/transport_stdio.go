@@ -495,21 +495,11 @@ func mergeEnv(base []string, overrides map[string]string) []string {
 	return out
 }
 
-// envMergeMaxEntries caps the merged-environment allocation (tl2427, CodeQL
-// go/allocation-size-overflow): len(env)+1 is an unbounded int expression
-// feeding make, so the capacity hint is explicitly clamped to this named
-// constant. The clamp is behaviorally inert — it only caps the hint and
-// append grows as needed — and process environments are bounded by OS limits
-// (Unix ARG_MAX, per-variable and block-size limits on Windows), far below
-// the cap.
-const envMergeMaxEntries = 100_000
-
 func setEnvValue(env []string, key, value string) []string {
-	hint := len(env) + 1
-	if hint > envMergeMaxEntries {
-		hint = envMergeMaxEntries
-	}
-	out := make([]string, 0, hint)
+	// 容量提示只取单一 len（无加减算术，消除 go/allocation-size-overflow，
+	// tl2427r2 沿 tl2207/linerange_edit.go 认证形态）；实际长度由 append
+	// 摊销兜底，行为不变。
+	out := make([]string, 0, len(env))
 	replaced := false
 	for _, kv := range env {
 		k, _, ok := strings.Cut(kv, "=")

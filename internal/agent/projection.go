@@ -977,24 +977,17 @@ func migrateLoadRepairedPrefixHash(st *CompactionState, current, preRepair []pro
 // caller republishes the sidecar through the established needsNormalization
 // lane (same schema, re-anchored values — no format change).
 
-// graftMigratedMaxMessages caps the merged-transcript allocation (tl2427,
-// CodeQL go/allocation-size-overflow): the len(body)+len(grafted) make hint is
-// clamped — behaviorally inert (append grows on demand); reachable inputs stay
-// below the 400k replay-record bound (cf. historyChainMaxItems).
-const graftMigratedMaxMessages = 500_000
-
 // concatGraftedBody merges the grafted block into the projection body after
-// its leading system block; the clamped hint never truncates output.
+// its leading system block; the single-len hint never truncates output.
 func concatGraftedBody(body, grafted []provider.Message) []provider.Message {
 	bodySys := 0
 	for bodySys < len(body) && body[bodySys].Role == provider.RoleSystem {
 		bodySys++
 	}
-	hint := len(body) + len(grafted)
-	if hint > graftMigratedMaxMessages {
-		hint = graftMigratedMaxMessages
-	}
-	migrated := make([]provider.Message, 0, hint)
+	// 容量提示只取单一 len（无加减算术，消除 go/allocation-size-overflow，
+	// tl2427r2 沿 tl2207/linerange_edit.go 认证形态）；实际长度由 append
+	// 摊销兜底，行为不变。
+	migrated := make([]provider.Message, 0, len(body))
 	migrated = append(migrated, body[:bodySys]...)
 	migrated = append(migrated, grafted...)
 	migrated = append(migrated, body[bodySys:]...)
