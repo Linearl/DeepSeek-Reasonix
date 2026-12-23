@@ -503,6 +503,72 @@ func TestDesktopStartupSettingsUsesUserDesktopPreferencesWithoutFullSettingsPayl
 	}
 }
 
+// tl2432: the cache-tuning readback must ride the boot snapshot. The Task 161
+// view fields existed but no load path populated them, so the persisted
+// tuning (and the task-192 residency policy) never reached the frontend boot
+// chain — the settings page saved values that the store never saw.
+// Acceptance matrix rows: "关闭调优并保存 20/512/512，分别冷启动和切换开关"
+// (boot readback shape) and "读回失败、字段缺省" (zero-value shape stays
+// zero — the frontend maps absent values to the shipped defaults).
+func TestDesktopStartupSettingsCarriesCacheTuningReadback(t *testing.T) {
+	isolateDesktopUserDirs(t)
+
+	// Tuned shape: switch on + the acceptance-matrix values, plus the
+	// independent task-192 residency switch.
+	userCfg := config.LoadForEdit(config.UserConfigPath())
+	if err := userCfg.SetExperimentalCacheTuning(true); err != nil {
+		t.Fatalf("set experimental cache tuning: %v", err)
+	}
+	if err := userCfg.SetTranscriptCacheTuning(20, 512, 512); err != nil {
+		t.Fatalf("set transcript cache tuning: %v", err)
+	}
+	if err := userCfg.SetExperimentalActiveTabResident(true); err != nil {
+		t.Fatalf("set experimental active tab resident: %v", err)
+	}
+	if err := userCfg.SaveTo(config.UserConfigPath()); err != nil {
+		t.Fatalf("save user config: %v", err)
+	}
+
+	got := NewApp().DesktopStartupSettings()
+	if !got.ExperimentalCacheTuning {
+		t.Fatalf("ExperimentalCacheTuning = false, want the tuned switch on the boot snapshot")
+	}
+	if got.MaxCachedTabs != 20 || got.HistoryBodyBudgetMb != 512 || got.MarkdownBudgetMb != 512 {
+		t.Fatalf("cache tuning readback = %d/%d/%d, want 20/512/512 on the boot snapshot", got.MaxCachedTabs, got.HistoryBodyBudgetMb, got.MarkdownBudgetMb)
+	}
+	if !got.ExperimentalActiveTabResident {
+		t.Fatalf("ExperimentalActiveTabResident = false, want the residency readback on the boot snapshot")
+	}
+
+	// Switch off keeps the custom values (the acceptance row "关闭时…开启应用
+	// 成功后为 20/512/512" needs both shapes on the same snapshot).
+	offCfg := config.LoadForEdit(config.UserConfigPath())
+	if err := offCfg.SetExperimentalCacheTuning(false); err != nil {
+		t.Fatalf("unset experimental cache tuning: %v", err)
+	}
+	if err := offCfg.SaveTo(config.UserConfigPath()); err != nil {
+		t.Fatalf("save user config: %v", err)
+	}
+	off := NewApp().DesktopStartupSettings()
+	if off.ExperimentalCacheTuning {
+		t.Fatalf("ExperimentalCacheTuning = true after switching off, want false")
+	}
+	if off.MaxCachedTabs != 20 || off.HistoryBodyBudgetMb != 512 || off.MarkdownBudgetMb != 512 {
+		t.Fatalf("switched-off readback = %d/%d/%d, want the custom values kept (20/512/512)", off.MaxCachedTabs, off.HistoryBodyBudgetMb, off.MarkdownBudgetMb)
+	}
+
+	// Absent-key shape: a fresh config reports zero values — the frontend
+	// maps those to the shipped defaults instead of inventing an override.
+	isolateDesktopUserDirs(t)
+	fresh := NewApp().DesktopStartupSettings()
+	if fresh.ExperimentalCacheTuning || fresh.ExperimentalActiveTabResident {
+		t.Fatalf("fresh-config switches = tuning:%v resident:%v, want both off", fresh.ExperimentalCacheTuning, fresh.ExperimentalActiveTabResident)
+	}
+	if fresh.MaxCachedTabs != 0 || fresh.HistoryBodyBudgetMb != 0 || fresh.MarkdownBudgetMb != 0 {
+		t.Fatalf("fresh-config tuning = %d/%d/%d, want zero values (frontend maps to defaults)", fresh.MaxCachedTabs, fresh.HistoryBodyBudgetMb, fresh.MarkdownBudgetMb)
+	}
+}
+
 // Task 514 → tl2053 B2（用户图6「所有选项常开」）：task-369 选区快捷操作开关
 // 随「输入与选区」页整页移除退役——悬浮卡恒开，boot 快照字段随键退役删除。
 // 原「快照必须承载 gate」用例随开关退役（task 514 的「开不了」教训面已随键

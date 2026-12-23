@@ -502,6 +502,9 @@ import { useWarmTerminalPanel } from "./lib/useWarmTerminalPanel";
 import { topicShortcutIndexFromEvent, useTopicShortcuts, type TopicShortcutEntry } from "./lib/topicShortcuts";
 import { composerDraftKeyForTab } from "./lib/composerDraftKey";
 import { setMimoTtsEnabled } from "./lib/mimoTtsPreference";
+// tl2432: the real-entry push for the cache-tuning budgets + residency policy
+// (the old push lived in a hook with zero production callers).
+import { applyCacheTuningFromSettings } from "./lib/cacheTuningEntry";
 import { continueDelivery } from "./lib/deliveryContinue";
 import { activateGoalAndSubmitOnTab } from "./lib/goalSubmit";
 import { isChannelSession, taskSessionIDFromPath } from "./app-runtime/sidebarImProjection";
@@ -1826,7 +1829,7 @@ export default function App() {
   }, []);
 
   const applyDesktopPreferences = useCallback(
-    (settings: Pick<SettingsView, "desktopTheme" | "desktopThemeStyle" | "desktopTerminalTheme" | "desktopLayoutStyle" | "desktopLanguage" | "checkUpdates" | "statusBarStyle" | "statusBarItems" | "conversationWidth" | "quickCommands"> & { autopilot?: boolean; reasoningDisplayMode?: string; reasoningDisplayModeExplicit?: boolean; experimentalRestartUpdate?: boolean; experimentalSessionMonitor?: boolean; experimentalSplitView?: boolean; experimentalFeedback?: boolean; experimentalTodoSidebar?: boolean; experimentalPromptHistoryPicker?: boolean; experimentalQuestionSearch?: boolean; experimentalCompletionSummary?: boolean; experimentalQuickCommands?: boolean; experimentalMimoTts?: boolean; experimentalTabCompress?: boolean; tabPermissionIndicator?: string; experimentalCollabGroupView?: boolean; experimentalCollabHub?: boolean; experimentalSessionCollabAutoFold?: boolean; experimentalTrajectoryView?: boolean; experimentalSidebarHoverLeft?: boolean; experimentalSidebarHoverRight?: boolean; experimentalApprovalSelect?: boolean; experimentalTableWrap?: boolean; experimentalSendTargetSelect?: boolean; experimentalSmoothScrollFollow?: boolean; experimentalWorkflowPanel?: boolean; experimentalWorkflowTemplates?: boolean; experimentalPerfMonitor?: boolean; experimentalDraftRewrite?: boolean; experimentalEditResend?: boolean; experimentalComposerToolsFold?: boolean; goalBudgetConfirm?: boolean; goalTokenBudget?: number }) => {
+    (settings: Pick<SettingsView, "desktopTheme" | "desktopThemeStyle" | "desktopTerminalTheme" | "desktopLayoutStyle" | "desktopLanguage" | "checkUpdates" | "statusBarStyle" | "statusBarItems" | "conversationWidth" | "quickCommands"> & { autopilot?: boolean; reasoningDisplayMode?: string; reasoningDisplayModeExplicit?: boolean; experimentalRestartUpdate?: boolean; experimentalSessionMonitor?: boolean; experimentalSplitView?: boolean; experimentalFeedback?: boolean; experimentalTodoSidebar?: boolean; experimentalPromptHistoryPicker?: boolean; experimentalQuestionSearch?: boolean; experimentalCompletionSummary?: boolean; experimentalQuickCommands?: boolean; experimentalMimoTts?: boolean; experimentalTabCompress?: boolean; tabPermissionIndicator?: string; experimentalCollabGroupView?: boolean; experimentalCollabHub?: boolean; experimentalSessionCollabAutoFold?: boolean; experimentalTrajectoryView?: boolean; experimentalSidebarHoverLeft?: boolean; experimentalSidebarHoverRight?: boolean; experimentalApprovalSelect?: boolean; experimentalTableWrap?: boolean; experimentalSendTargetSelect?: boolean; experimentalSmoothScrollFollow?: boolean; experimentalWorkflowPanel?: boolean; experimentalWorkflowTemplates?: boolean; experimentalPerfMonitor?: boolean; experimentalDraftRewrite?: boolean; experimentalEditResend?: boolean; experimentalComposerToolsFold?: boolean; goalBudgetConfirm?: boolean; goalTokenBudget?: number; experimentalCacheTuning?: boolean; maxCachedTabs?: number; historyBodyBudgetMb?: number; markdownBudgetMb?: number; experimentalActiveTabResident?: boolean }) => {
       const nextTheme = normalizeThemePreference(settings.desktopTheme);
       const nextStyle = normalizeThemeStyleForTheme(settings.desktopThemeStyle, nextTheme);
       applyConfiguredBaseAppearance(nextTheme, nextStyle);
@@ -1926,7 +1929,11 @@ export default function App() {
       applyTabPermissionIndicator(settings.tabPermissionIndicator);
       // One line per startup so a missing rail entry can be traced from desktop.log
       // instead of guessed at (the switches read back correctly in config.toml).
+      // tl2432: the cache-tuning line reports the snapshot the entry just
+      // pushed, so "saved but never applied" regressions are traceable from
+      // the log alone.
       reportFrontendLog("desktop-prefs", "experiment flags", `restartUpdate=${Boolean(settings.experimentalRestartUpdate)} sessionMonitor=${Boolean(settings.experimentalSessionMonitor)} splitView=${Boolean(settings.experimentalSplitView)} feedback=${Boolean(settings.experimentalFeedback)} todoSidebar=${Boolean(settings.experimentalTodoSidebar)} historyPicker=${Boolean(settings.experimentalPromptHistoryPicker)}`);
+      reportFrontendLog("desktop-prefs", "cache tuning", `enabled=${Boolean(settings.experimentalCacheTuning)} tabs=${settings.maxCachedTabs ?? 0} bodyMb=${settings.historyBodyBudgetMb ?? 0} markdownMb=${settings.markdownBudgetMb ?? 0} activeTabResident=${Boolean(settings.experimentalActiveTabResident)}`);
       setStartupUpdateChecksEnabled(settings.checkUpdates !== false);
       setStatusBarStyle(settings.statusBarStyle === "text" ? "text" : "icon");
       // 任务 705: cross-session message auto-fold — written once per settings
@@ -1944,6 +1951,15 @@ export default function App() {
       // 免重启；激活门控与弹窗预填都读这两个）。
       setGoalBudgetConfirmEnabled(Boolean(settings.goalBudgetConfirm));
       setGoalTokenBudgetTokens(Number(settings.goalTokenBudget ?? 0));
+      // tl2432: cache tuning + residency ride this same snapshot. This callback
+      // IS the real desktop entry — the boot sync (DesktopStartupSettings) and
+      // every settings save (SettingsPanel onChanged) both land here — so the
+      // store ceilings follow the switch without a restart, replacing the dead
+      // useDesktopPreferences push (zero production callers,
+      // reachability-baseline.json). Switch off resets the overrides to the
+      // shipped defaults inside the entry; the residency policy is an
+      // independent switch and flips live either way.
+      applyCacheTuningFromSettings(settings);
     },
     [setLocalePref],
   );

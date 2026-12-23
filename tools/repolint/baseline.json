@@ -5,9 +5,9 @@
     "complexity": 2807,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22610,
-    "file-size": 176898,
-    "function-size": 19849,
+    "essay": 22614,
+    "file-size": 177011,
+    "function-size": 19860,
     "layering": 3,
     "marker": 0,
     "narrative": 187,
@@ -465,7 +465,7 @@
       "essay": 26
     },
     "desktop/frontend/src/App.tsx": {
-      "file-size": 7474
+      "file-size": 7490
     },
     "desktop/frontend/src/__tests__/capabilities-panel-actions.test.ts": {
       "test-file-size": 1
@@ -540,7 +540,7 @@
       "file-size": 611
     },
     "desktop/frontend/src/components/ExperimentalLabSection.tsx": {
-      "file-size": 3163
+      "file-size": 3240
     },
     "desktop/frontend/src/components/HistoryPanel.tsx": {
       "file-size": 218
@@ -633,7 +633,7 @@
       "file-size": 666
     },
     "desktop/frontend/src/lib/types.ts": {
-      "file-size": 2438
+      "file-size": 2447
     },
     "desktop/frontend/src/lib/useController.ts": {
       "file-size": 8267
@@ -2036,9 +2036,9 @@
       "essay": 1
     },
     "desktop/settings_app.go": {
-      "essay": 20,
-      "file-size": 1358,
-      "function-size": 334
+      "essay": 24,
+      "file-size": 1369,
+      "function-size": 345
     },
     "desktop/settings_app_test.go": {
       "essay": 1,
