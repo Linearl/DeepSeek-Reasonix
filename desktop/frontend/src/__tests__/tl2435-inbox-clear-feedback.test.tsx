@@ -152,6 +152,18 @@ await act(async () => { await sleep(0); });
 
 const panel = document.querySelector(".collab-inbox-panel");
 assert.ok(panel, "the panel renders");
+// tl2439：维护操作已收进「管理信箱」折叠区（默认收起）——本文件测的是四态
+// 反馈机器的语义，与折叠壳无关；初始展开一次，后续 maintButton 查询面不变。
+const manageToggle = panel.querySelector<HTMLButtonElement>(".collab-inbox-panel__managetoggle");
+assert.ok(manageToggle, "tl2439 the manage-mailbox toggle renders");
+assert.equal(manageToggle.getAttribute("aria-expanded"), "false", "tl2439 manage region starts collapsed");
+await act(async () => { manageToggle.click(); });
+await act(async () => { await sleep(0); });
+assert.equal(
+  panel.querySelector(".collab-inbox-panel__managetoggle")!.getAttribute("aria-expanded"),
+  "true",
+  "tl2439 the manage region expands on demand",
+);
 const buttonByText = (text: string, scope: ParentNode = panel!): HTMLButtonElement | undefined =>
   Array.from(scope.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim() === text);
 

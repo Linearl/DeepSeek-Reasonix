@@ -75,6 +75,13 @@ const ALLOWED_RAW_SCROLLTOP = new Set([
   // switch, follow-on-new-message only when already at bottom), never the
   // transcript viewport itself. The transcript keeps its single fenced writer.
   "components/ChannelStreamTools.tsx",
+  // components/CollabInboxPanel.tsx (tl 2439): the collab inbox panel's own
+  // scroller — an independent surface beside the transcript. The single write
+  // compensates scrollTop when the manage-mailbox region / multi-select
+  // checkall row insert or remove height ABOVE the letter list (read-first
+  // anchor: the reading position stays put instead of jumping). Reads via
+  // onPanelScroll predate this and stay untouched.
+  "components/CollabInboxPanel.tsx",
 ]);
 const IMPERATIVE_SCROLL_RE = /\.scroll(?:To|By)\s*\(|\.scrollTo(?:Offset|Index)\s*\(/;
 const RAW_SCROLLTOP_WRITE_RE = /\.scrollTop\s*=(?!=)/;

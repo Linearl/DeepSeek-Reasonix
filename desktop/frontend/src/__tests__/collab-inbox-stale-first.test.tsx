@@ -222,9 +222,14 @@ assert.equal(placeholder.loadCollabInboxPlaceholder()?.entries.length, 2, "preco
 outcome = snapOf([entry({ id: "old_mail", preview: "stale preview" })]);
 root = await mountOpen();
 await act(async () => {});
+// tl2439：维护区收进「管理信箱」折叠区（默认收起）——先展开再取「立即清理」。
+const manageToggleBtn = document.querySelector<HTMLButtonElement>(".collab-inbox-panel__managetoggle");
+assert.ok(manageToggleBtn, "the manage-mailbox toggle renders");
+await act(async () => { manageToggleBtn.click(); });
+await act(async () => {});
 const cleanNow = Array.from(document.querySelectorAll<HTMLButtonElement>(".collab-inbox-panel__maint button"))
   .find((btn) => btn.textContent === "Clean now");
-assert.ok(cleanNow, "the clean-now button is in the maintenance row");
+assert.ok(cleanNow, "the clean-now button is in the maintenance region");
 await act(async () => { cleanNow!.click(); });
 assert.equal(placeholder.loadCollabInboxPlaceholder(), null, "a successful write invalidates the placeholder");
 

@@ -7139,10 +7139,18 @@ export const en = {
   "collabInbox.cleanup.both": "Both deleted",
   "collabInbox.cleanNow": "Clean now",
   "collabInbox.cleanNowHint": "Run one cleanup pass now with the current retention and cleanup rule",
+  // tl2439 (read first, manage second): toggle entry and hint for the collapsed
+  // "manage mailbox" region that now hosts the maintenance controls.
+  "collabInbox.manageToggle": "Manage mailbox",
+  "collabInbox.manageHint": "Retention, cleanup condition, clean now and clear-all live here",
   "collabInbox.multiSelect": "Multi-select",
   "collabInbox.multiSelectExit": "Exit multi-select",
   "collabInbox.batchbar": "Batch actions",
   "collabInbox.selectedCount": "{n} selected",
+  // tl2439②: batch-bar scope counts — selected / filtered / whole-library stay
+  // distinguishable on one bar.
+  "collabInbox.scopeFiltered": "{n} match the filter",
+  "collabInbox.scopeAll": "{n} in the whole library",
   "collabInbox.selectAll": "Select all",
   "collabInbox.deleteSelected": "Delete permanently",
   "collabInbox.cancel": "Cancel",

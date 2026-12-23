@@ -130,6 +130,14 @@ await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
 const panel = document.querySelector(".collab-inbox-panel");
 assert.ok(panel, "the panel renders");
+// tl2439：维护操作收进「管理信箱」折叠区（默认收起）——本文件测多选/删除/
+// 清空语义，与折叠壳无关；初始展开一次，后续 `.collab-inbox-panel__maint`
+// 查询面不变。
+const manageToggle = panel.querySelector<HTMLButtonElement>(".collab-inbox-panel__managetoggle");
+assert.ok(manageToggle, "tl2439 the manage-mailbox toggle renders");
+await act(async () => { manageToggle.click(); });
+await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+assert.ok(panel.querySelector(".collab-inbox-panel__maint"), "tl2439 expanding the toggle reveals the maintenance region");
 const q = <T extends HTMLElement = HTMLElement>(sel: string) => Array.from(panel!.querySelectorAll<HTMLButtonElement>(sel)).find((b) => b.textContent?.trim() === sel) as T | undefined;
 
 // ① 进入多选：复选框出现，浮动条渲染「已选 0 项」。
