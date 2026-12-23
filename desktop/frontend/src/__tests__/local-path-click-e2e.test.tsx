@@ -222,6 +222,17 @@ console.log("\nheadless click-to-open e2e");
   const openWithTrigger = Array.from(contextMenu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])
     .find((item) => item.getAttribute("aria-haspopup") === "menu");
   ok(openWithTrigger !== undefined, "the 'Open with ▸' submenu trigger is present");
+  // tl2429 R2: the "Open with ▸" row must carry the same FolderOpen icon as
+  // the tab menu's item of the same name and render at the same 13px size as
+  // the sibling icons (open-default / reveal / copy-path / save-as), so the
+  // menu rows stay visually aligned.
+  const openWithIcon = openWithTrigger?.querySelector("svg.lucide-folder-open");
+  ok(openWithIcon !== null, "the 'Open with ▸' submenu trigger has a FolderOpen icon");
+  const iconWidths = Array.from(contextMenu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])
+    .map((item) => item.querySelector("svg")?.getAttribute("width") ?? "")
+    .filter((width) => width !== "");
+  ok(iconWidths.length > 0 && iconWidths.every((width) => width === "13"),
+    `every level-1 icon renders at 13px like its siblings (${JSON.stringify(iconWidths)})`);
   await act(async () => {
     openWithTrigger?.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
     await Promise.resolve();

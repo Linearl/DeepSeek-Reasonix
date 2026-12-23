@@ -330,6 +330,10 @@ function LocalPathMarkdownLink({
       {
         type: "submenu",
         key: "open-with",
+        // tl2429 R2：补图标——ContextMenu submenu 本就支持 icon 字段，缺省导致
+        // 本项与同级（打开默认/在文件管理器中显示/复制路径/另存为）不对齐；
+        // FolderOpen 与标签页右键菜单同名项（TopicbarMoreMenuContent）同款。
+        icon: <FolderOpen size={13} />,
         label: t("externalOpener.openWith"),
         items: openWithItems,
       },
