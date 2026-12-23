@@ -130,6 +130,16 @@ function sessionItems(count: number): PaletteItem[] {
 }
 
 async function mountHarness(dom: JSDOM, initialItems: PaletteItem[]): Promise<Harness> {
+  return mountHarnessWithHost(dom, initialItems, "persistent");
+}
+
+// immediate = App 旧形态（{paletteOpen && …} 关闭即卸载），作 R1 反例对照组：
+// 该形态下「退场中间帧仍在」必须失败，证明常挂载组的行为断言有区分力。
+async function mountHarnessWithHost(
+  dom: JSDOM,
+  initialItems: PaletteItem[],
+  hostKind: "persistent" | "immediate",
+): Promise<Harness> {
   closeCount = 0;
   runLog.length = 0;
   currentOpen = true;
@@ -140,12 +150,14 @@ async function mountHarness(dom: JSDOM, initialItems: PaletteItem[]): Promise<Ha
 
   // 与 App.tsx tl2438 交付形态一致的宿主：首次打开前不挂载（懒加载语义），
   // 打开过后常挂载，由 CommandPalette 内部经 useMountTransition 管理退场。
+  // immediate 宿主 = 旧形态（{open && …} 关闭即卸载），仅 R1 对照组使用。
   function Host() {
     const [everOpened, setEverOpened] = useState(false);
     if (currentOpen && !everOpened) setEverOpened(true);
+    const showPalette = hostKind === "persistent" ? everOpened : currentOpen;
     return (
       <>
-        {everOpened ? (
+        {showPalette ? (
           <CommandPalette
             open={currentOpen}
             onClose={() => {
@@ -438,6 +450,27 @@ for (let round = 1; round <= 3; round += 1) {
   });
   ok(h.hostNode() === null, `[reduced r${round}] palette unmounted without the exit wait`);
   ok(document.activeElement === trigger, `[reduced r${round}] focus returned before/at unmount (not trapped)`);
+
+  await teardown(h);
+}
+
+// ── R1 反例对照组（内建）：父层立即卸载形态（App 旧形态）下退场画面断掉——
+//    证明常挂载组的「中间帧仍在」「焦点交还」断言有区分力（×1）──
+{
+  const dom = installDom();
+  const trigger = installTrigger();
+  const h = await mountHarnessWithHost(dom, commandItems(6), "immediate");
+  ok(h.hostNode() !== null, "[legacy-host] palette mounts while open (precondition)");
+
+  await act(async () => {
+    pressKey("Escape");
+    await h.rerender();
+  });
+  await act(async () => {
+    await wait(40);
+  });
+  ok(h.hostNode() === null, "[legacy-host] immediate-unmount host kills the palette mid-exit (control assertion)");
+  ok(document.activeElement !== h.queryInput(), "[legacy-host] focus is not left on the unmounted input");
 
   await teardown(h);
 }
