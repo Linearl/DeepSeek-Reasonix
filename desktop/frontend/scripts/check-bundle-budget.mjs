@@ -664,7 +664,7 @@ const rawInitialBytes = [...initialJS, ...initialCSS, ...appShellCSS]
 // Task 318 (lab internals five): three switches + merge/regroup pages + 11 locale keys x 3 measured 2560.6 over the 2560.0 line — one-shot +10 KiB per the raw-step rule.
 // B3 remote fix (App tree remote-project navigation branch + RemoteNavigationContext Provider + Composer inbox props): measured 2560.5, tripping the 2560.0 line; one-shot +10 KiB per the ratchet rule (same gate as 318 — one shared 2570 value, no double).
 // B2 merge batch (LA+LB+338+304+333 tail+343 stacked): measured 2571.9 over the 2570.0 line — one-shot +10 KiB per the raw-step rule (independent commit).
-const rawInitialBudgetKiB = 2728.2; // tl2361（20261222 no-drip 抬线）：本地线 2726.7→2728.2——本件 diff 实测 2727.2（统一 SSH 连接发起与等待：store/remote.ts 新增 connectAndAwaitRemoteHost 共用函数 + 三入口接线，raw 字节随码量线性增长；懒边界守卫佐证非泄漏）。抬线幅度照包144 棘轮先例（实测+1.0）：2727.2+1.0=2728.2（取一位小数向上）。上代=包167 合并线 2726.7（合并树实测 2725.7）
+const rawInitialBudgetKiB = 2731.8; // tl2432（20261223 no-drip 抬线）：本地线 2728.2→2731.8——本件 diff 实测 2730.8（真实入口接线：App.tsx 新增 applyCacheTuningFromSettings 调用+cacheTuningEntry 小模块进 initial graph + 启动日志行 + types.ts 四字段；懒边界守卫佐证非泄漏——ExperimentalSection 徽章族与三语 status 键走 lazy chunk 不进 initial）。抬线幅度照包144 棘轮先例（实测+1.0）：2730.8+1.0=2731.8。上代=tl2361 线 2728.2（实测 2727.2）
 // [fork note] the smallest one-decimal ratchet. Bumped to 2_461.0 for the serve pool
 assertBudget("initial raw JavaScript and CSS", rawInitialBytes, rawInitialBudgetKiB * 1024);
 // [fork note] 2026-09-15: measured 1102.2 KiB raw - same pre-existing growth as the
