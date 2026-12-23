@@ -270,34 +270,53 @@ assert.ok(
   "the filters row no longer hosts the sort/view controls",
 );
 
-// 任务716（用户拖拽定稿）：面板四区块自上而下 = 头部 → 维护行 → 视图工具条
-// → 桶过滤；头部只剩标题+关闭（无副标题），维护行收纳保留期/清理条件/立即清理。
+// 任务716（用户拖拽定稿）+ tl2439（先读后管）：面板固定区块自上而下 =
+// 头部 → 视图工具条 → 桶过滤；头部只剩标题+关闭（无副标题）。维护行（保留期/
+// 清理条件/立即清理/清空）已收进「管理信箱」折叠区：默认收起时维护控件完全
+// 不在 DOM（默认阅读顺序不可能聚焦清空按钮），展开后原查询面恢复。
 {
-  const suffixes = ["head", "maint", "toolbar", "buckets"];
+  const suffixes = ["head", "toolbar", "buckets"];
   const indexes = suffixes.map((suffix) => {
     const el = panel!.querySelector(`.collab-inbox-panel__${suffix}`);
     return el ? Array.from(panel!.children).indexOf(el) : -1;
   });
   assert.ok(
     indexes.every((idx) => idx >= 0),
-    "all four fixed blocks render",
+    "all fixed blocks render",
   );
   assert.deepEqual(
     [...indexes].sort((a, b) => a - b),
     indexes,
-    "the four blocks stack in the dragged-final order head → maint → toolbar → buckets",
+    "the fixed blocks stack in the read-first order head → toolbar → buckets",
   );
   assert.equal(
     panel!.querySelectorAll(".collab-inbox-panel__head span").length,
     1,
     "the head renders only the title span — no subtitle (716 ③)",
   );
+  // tl2439 反例红线：收起态下维护区不在 DOM——清空按钮不存在即不可聚焦。
+  assert.equal(
+    panel!.querySelector(".collab-inbox-panel__maint"),
+    null,
+    "tl2439 the maintenance region is absent from the DOM while collapsed",
+  );
+  assert.equal(
+    panel!.querySelector(".collab-inbox-panel__clearall"),
+    null,
+    "tl2439 the clear-all button is not focusable-while-hidden — it is simply not rendered",
+  );
+  // 展开管理区：后续维护面断言（保留期/清理条件/立即清理）沿用原查询面。
+  const manageToggle = panel!.querySelector<HTMLButtonElement>(".collab-inbox-panel__managetoggle");
+  assert.ok(manageToggle, "tl2439 the manage-mailbox toggle renders");
+  assert.equal(manageToggle!.getAttribute("aria-expanded"), "false", "tl2439 manage region starts collapsed");
+  await act(async () => { manageToggle!.click(); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   const maintSelects = panel!.querySelectorAll(".collab-inbox-panel__maint select");
-  assert.equal(maintSelects.length, 2, "the maintenance row hosts both the retention and cleanup selects");
+  assert.equal(maintSelects.length, 2, "the maintenance region hosts both the retention and cleanup selects");
   assert.ok(
     Array.from(panel!.querySelectorAll<HTMLButtonElement>(".collab-inbox-panel__maint button"))
       .some((btn) => btn.textContent === "Clean now"),
-    "the clean-now button lives in the maintenance row",
+    "the clean-now button lives in the maintenance region",
   );
 }
 

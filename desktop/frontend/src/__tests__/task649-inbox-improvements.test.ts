@@ -35,7 +35,10 @@ console.log("\ntask 649 收件箱改进包（分段控件上移 / 收发双方�
   const toolbar = sliceBetween(inbox, 'className="collab-inbox-panel__toolbar"', 'className="collab-inbox-panel__buckets"');
   ok(toolbar.includes('className="collab-inbox-panel__ordertoggle"') && toolbar.includes('className="collab-inbox-panel__viewtoggle"'),
     "the sort/view segmented controls live in the view toolbar (716 定稿第三位)");
-  const head = sliceBetween(inbox, 'className="collab-inbox-panel__head"', 'className="collab-inbox-panel__maint"');
+  // tl2439：维护行已迁出头部之后（「管理信箱」折叠区在 filters 下方按需渲染），
+  // 头行的近邻是视图工具条——切片终止标记随之更新；断言本身不变（头行只带
+  // 标题+关闭）。
+  const head = sliceBetween(inbox, 'className="collab-inbox-panel__head"', 'className="collab-inbox-panel__toolbar"');
   ok(head.length > 0
     && !head.includes("collab-inbox-panel__ordertoggle") && !head.includes("collab-inbox-panel__viewtoggle"),
     "the head row carries only title + close (716 定稿第一位，无副标题)");
