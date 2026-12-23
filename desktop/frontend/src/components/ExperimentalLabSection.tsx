@@ -489,7 +489,7 @@ export function ExperimentalSection({ s, busy, apply, focusEntry, focusAnchor }:
   // clamps it, so the box can hold an intermediate value while typing.
   const [perfInterval, setPerfInterval] = useState<number>(s.perfMonitorIntervalSeconds ?? 5);
   // Task 528: the heap-high trigger threshold is a number the user can edit
-  // (MiB); the config layer clamps into 1024..131072. A 0 readback means the
+  // (MB); the config layer clamps into 1024..131072. A 0 readback means the
   // built-in 6GB default, so the box starts there.
   const [perfHeapHighThreshold, setPerfHeapHighThreshold] = useState<number>(s.perfMonitorHeapHighThresholdMB ?? 6144);
   // tl2164: the 60s heap-pool rolling size is a number the user can edit; the
@@ -1487,7 +1487,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                     ))}
                   </SettingsOptions>
                 </SettingsField>
-                {/* Task 528: the trigger threshold gets a real input (MiB). It only
+                {/* Task 528: the trigger threshold gets a real input (MB). It only
                     matters while the 501 switch is on, so the box stays disabled
                     otherwise (zero behaviour when off); the config layer clamps
                     into 1024..131072, and a change needs a restart to arm. */}
@@ -3490,9 +3490,9 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                             void applyTuning("body", () => app.SetTranscriptCacheTuning(s.maxCachedTabs || 0, v, s.markdownBudgetMb || 256));
                           }}
                         />
-                        {/* tl2432: 数值语义是 MiB（2 的幂），按共享内存上限的
+                        {/* tl2432: 数值语义是 MB（2 的幂），按共享内存上限的
                             真实单位显示——「MB」十进制标注会误导换算。 */}
-                        <span>MiB</span>
+                        <span>MB</span>
                       </div>
                     </SettingsField>
                     <SettingsField label={<>{t("settings.cacheTuning.markdown")}{tuningBadge("markdown", cacheTuningAppliedState(s).markdownInUse)}</>} hint={t("settings.cacheTuning.markdownHint")}>
@@ -3524,7 +3524,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                             void applyTuning("markdown", () => app.SetTranscriptCacheTuning(s.maxCachedTabs || 0, s.historyBodyBudgetMb || 192, v));
                           }}
                         />
-                        <span>MiB</span>
+                        <span>MB</span>
                       </div>
                     </SettingsField>
 
