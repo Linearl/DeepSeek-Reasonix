@@ -6,7 +6,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { StatusBarItemsEditor } from "../components/StatusBarItemsEditor";
 import { LocaleProvider } from "../lib/i18n";
-import { DEFAULT_STATUS_BAR_ITEMS, type StatusBarItemId } from "../lib/statusBarItems";
+import { DEFAULT_STATUS_BAR_ITEMS, STATUS_BAR_ITEM_IDS, type StatusBarItemId } from "../lib/statusBarItems";
 
 let passed = 0;
 let failed = 0;
@@ -91,35 +91,38 @@ await act(async () => {
   await flush();
 });
 
+// tl2436: the editor pool is the FULL catalog (STATUS_BAR_ITEM_IDS), so a
+// compact default starts with the other chips already parked in the hidden
+// zone — they must stay re-enableable from there.
 ok(document.body.textContent?.includes(`Shown · ${DEFAULT_STATUS_BAR_ITEMS.length}`) === true, "expanded editor labels the visible zone with its count");
-ok(document.body.textContent?.includes("Hidden · 0") === true, "expanded editor labels the hidden zone with its count");
+ok(document.body.textContent?.includes(`Hidden · ${STATUS_BAR_ITEM_IDS.length - DEFAULT_STATUS_BAR_ITEMS.length}`) === true, "expanded editor labels the hidden zone with its count");
 ok(document.querySelectorAll('[data-statusbar-drop-zone="hidden"]').length === 1, "hidden zone is an explicit drag target");
 
-const balanceRow = document.querySelector<HTMLElement>('[data-statusbar-setting-item="balance"]');
-const balanceToggle = balanceRow?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+const compactRow = document.querySelector<HTMLElement>('[data-statusbar-setting-item="compact"]');
+const compactToggle = compactRow?.querySelector<HTMLInputElement>('input[type="checkbox"]');
 await act(async () => {
-  balanceToggle?.click();
+  compactToggle?.click();
   await flush();
 });
 
-ok(latestItems.length === DEFAULT_STATUS_BAR_ITEMS.length - 1 && !latestItems.includes("balance"), "clearing a visible item removes it from the persisted order");
+ok(latestItems.length === DEFAULT_STATUS_BAR_ITEMS.length - 1 && !latestItems.includes("compact"), "clearing a visible item removes it from the persisted order");
 ok(document.body.textContent?.includes(`Shown · ${DEFAULT_STATUS_BAR_ITEMS.length - 1}`) === true, "visible count updates after hiding an item");
-ok(document.body.textContent?.includes("Hidden · 1") === true, "hidden count updates after hiding an item");
-ok(document.querySelector('[data-statusbar-drop-zone="hidden"] [data-statusbar-setting-item="balance"]') != null, "hidden item moves into the hidden zone");
+ok(document.body.textContent?.includes(`Hidden · ${STATUS_BAR_ITEM_IDS.length - DEFAULT_STATUS_BAR_ITEMS.length + 1}`) === true, "hidden count updates after hiding an item");
+ok(document.querySelector('[data-statusbar-drop-zone="hidden"] [data-statusbar-setting-item="compact"]') != null, "hidden item moves into the hidden zone");
 
 const showAll = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent === "Show all");
 await act(async () => {
   showAll?.click();
   await flush();
 });
-ok(latestItems.length === DEFAULT_STATUS_BAR_ITEMS.length && latestItems.at(-1) === "balance", "show all restores hidden items without discarding the current visible order");
+ok(latestItems.length === STATUS_BAR_ITEM_IDS.length && latestItems.at(-1) === "session_elapsed", "show all restores hidden items without discarding the current visible order");
 
 const moveWorkspaceDown = document.querySelector<HTMLButtonElement>('button[aria-label="Move workspace down"]');
 await act(async () => {
   moveWorkspaceDown?.click();
   await flush();
 });
-ok(latestItems[0] === "cache" && latestItems[1] === "workspace", "keyboard order controls update the visible order");
+ok(latestItems[0] === "session_tokens" && latestItems[1] === "workspace", "keyboard order controls update the visible order");
 
 const restoreDefault = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent === "Restore default");
 await act(async () => {
