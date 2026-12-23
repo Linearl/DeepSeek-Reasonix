@@ -1,82 +1,83 @@
-# DELIVERY · tl2429 · 包167 装机验证小修（节1 引用卡重叠 + 节2 打开方式图标）
+# tl2443 交付回执：写权限 stale 误报「消息未被受理」与 wa heal 实际受理矛盾（红绿双横幅同刻冲突）
 
-> 注：DELIVERY.md 在 main-v2-stable 上为各件覆盖复用的回执文件；本 tip 版本
-> 带有 tl2361/tl2420 滚合遗留的未解冲突标记（历史脏状态，非本件引入），本件
-> 按惯例整文件覆盖为本件回执。
+> 注：DELIVERY.md 在 main-v2-stable 上为各件覆盖复用的回执文件，本件按惯例整文件覆盖为本件回执。
 
-- 分支：`fix-tl2429-refcard-overlap`（基线 main-v2-stable tip `d4625c7fca`）
-- 工作树：`github-repo/worktrees/wt-tl2429`
-- 分段 commit（各自可回退）：
-  - 节1：`eb57f9ffff` — 引用卡与内联图片重叠（必修）
-  - 节2：`72f7ebfcc6` — 路径 chip「打开方式 ▸」补 FolderOpen 图标（建议项）
-- 禁止本分支自行 merge（合并由用户指定会话执行）。
+分支：`fix-tl2443-stale-banner`（自 main-v2-stable tip `bf68574e50` 建工作树 `wt-tl2443`）· 20261223 · 排包168 队尾
 
-## 节1（必修）：引用气泡卡片与内联图片重叠
+分段 commit（各自可回退）：
+- `66dd69cc25` — 互斥收敛实现（live/水合/投影/增量四通路 + repolint baseline）
+- `9c73e1f27f` — 破坏即红对偶测试 + 1296/heads 既有红修绿
+- （第三段）DELIVERY.md 本回执
 
-**根因（file:line 级）**：`desktop/frontend/src/styles.css` 中 `.msg-refcard`
-（原 5987 行，`display: flex`）与更靠后的 `.msg-attachment` 基础规则（6459 行，
-`display: grid; grid-template-columns: 38px minmax(0,1fr); height: 64px`）同特
-异性（0-1-0），后者胜出。引用卡 4 个子元素（slot/icon/main/copy）按 2 列 grid
-摆成 2x2：标题区（`.msg-attachment__main`）折到第 2 行第 1 列（仅 38px 宽 →
-标题截断为「人…」），且卡片 `height: 64px` 固定、第 2 行内容溢出卡外，与下方
-`msg-attachments` 图片附件行重叠。实测（修复前）：main bottom 118.4px > 图片区
-top 104.4px，重叠 14px；与用户截图（clipboard-20261223-094752）形态一致。
+## 1. 所选方案与代码实况依据
 
-**修复（布局层最小修）**：覆盖规则选择器提为 `.msg-attachment.msg-refcard`
-（0-2-0 稳赢 0-1-0，不依赖文件顺序）。卡片信息结构/图片渲染零改动（non-goals
-遵守）。修复后实测：display=flex，main 单行入卡（bottom 79.9 < 卡底 108.4），
-与图片区零重叠。
+**所选：方向①「挂后自动撤回」形态 + 方向②互斥显示的组合——前端互斥撤红，Go 零改动。**
 
-**验收逐条读数**（`src/__tests__/refcard-inline-overlap.test.ts`，playwright
-真实浏览器 + 真实 styles.css，渲染 Message.tsx 实际 DOM 结构，getBoundingClientRect
-重叠检测；19 passed 0 failed）：
-1. 复现路径（引用卡+2 图）：卡/标题区/文字行与图片区及每张图片均不重叠；标题
-   区不溢出卡底（main 91.9 ≤ 卡 108.4）；标题文字完整落在卡内 —— 全 PASS；
-2. 三组合回归：纯引用（B，4 断言 PASS）、纯图片（C，2 断言 PASS）、引用+多图+
-   文件卡（D，4 断言 PASS）；
-3. 破坏即红双向验证：临时撤修复 → 11 failed 8 passed；恢复 → 19 passed。测试
-   内置回退注入用例（`.msg-attachments .msg-refcard { display: grid }`）证明检
-   测器能抓到重叠形态。
-- 复现路径修复后截图：`tmp/reviews/tl2429/复现路径-修复后布局.png`（相对
-  global-workspace 根；卡片单行完整、图片行独立占位）。
+代码实况依据（按任务书「授权按代码实况择优」）：
 
-## 节2（建议）：路径 chip 右键「打开方式 ▸」补图标
+1. **红 notice 的 emit 在 control 层 admission gate，同步于 submit 调用栈内**：`internal/control/session_write_authority.go:72`（`submitCommandOrTurn`）与 `internal/control/admission_guard.go:430`（`admitGuardedTurn`）两点。方向①的「heal 先行」若走 desktop submit 前探测+heal，需改 7 个 submit 调用面（`binds_turn.go` 7 处 `retryTabTurnAfterStaleWriteAuthority` 调用点）+inbox dispatch 面，且 probe→submit 之间的竞态窗口仍会红绿并存，前端互斥兜底不可省——改面大且触碰 control 层拒绝语义（该 notice 是所有 frontend 的唯一拒绝提示）。
+2. **绿 notice 是 heal 成功+受理事实的权威信号，且 Go 侧已在受理事实验证后才 emit**：`binds_turn.go:2274-2281`（retry `retryStarted` 才发）、`binds_turn.go:828-837`（inbox 面先 `inboxItemState` 验证 delivery，仍 stranded 则不发绿——`TestHealedNoticeStaysSilentWhenItemStaysQueued` 锁定）。绿到达前端即撤红 =「挂后自动撤回」，无需前端再触发 heal（wa heal 机制本体不动 = non-goal 达成）。
+3. **heal 失败路径绿不发出**：`TestSubmitToTabResultDropsOnceWhenHealDeclined`、`TestHealedNoticeStaysSilentWhenItemStaysQueued` 两枚 Go 既有对偶锁定。红留存 =「未被受理」事实，文案不改（若软化成「正在恢复中」会在 heal declined 场景撒谎——declined 时没有恢复在进行）。
+4. 「等待 heal 短超时」不需要新增：heal+retry 的绿就是 heal 结果的权威信号；Go 侧 retry cooldown 300ms 既有。
 
-**根因**：`desktop/frontend/src/components/githubLink.tsx` 的 `open-with`
-submenu 项漏传 `icon`——ContextMenu 的 submenu 类型本就支持 icon 字段
-（ContextMenu.tsx `{item.icon}` 渲染），缺省导致该行无图标、与同级四项不对齐。
+## 2. 改动面（分段 commit）
 
-**修复**：补 `icon: <FolderOpen size={13} />`——与标签页右键菜单同名项
-（TopicbarMoreMenuContent.tsx 480 行 `icon={FolderOpen}`）同款图标、与同级项
-（ExternalLink/FolderOpen/Copy/Save 均 size=13）同尺寸。二级菜单功能内容零改动
-（tl2407 面 non-goal 遵守）。
+### commit 1：互斥收敛实现（live/水合/投影/增量四通路 + repolint baseline）
 
-**验收读数**（`src/__tests__/local-path-click-e2e.test.tsx` 用例 4 扩展 2 断言；
-全文件 44 passed 0 failed）：
-- 「Open with ▸」触发行含 `svg.lucide-folder-open`（PASS）；
-- level-1 全部 5 个菜单项图标 width 全等 "13"（`["13","13","13","13","13"]`）——
-  视觉对齐（PASS）；
-- 破坏即红双向验证：临时撤 icon → 1 failed；恢复 → 44 passed。
+| 文件 | 改动 |
+|---|---|
+| `desktop/frontend/src/lib/controllerNotices.ts` | 新增 `retractStaleWriteAuthorityForRecovery`（live 逐条版：绿到达撤其之前最近一条未撤红，遇上一条绿即停防越界错撤）与 `retractSupersededStaleWriteAuthorityNotices`（批量成对版：record store 整段投影用，与逐条版同序列等价，贪心最近匹配）。落盘事件流不动（append-only），纯视图层收敛 |
+| `desktop/frontend/src/lib/useController.ts` | live 通路接入：`case "notice"` 在 append 后对 `write_authority_auto_recovered` 撤红；水合通路接入：`historyMessagesToItems` 通用 notice 分支同款（重载后视图一致） |
+| `desktop/frontend/src/lib/transcriptStore.ts` | record store 投影面三处接入：`rebuildProjection`（整段重投影批量成对收敛）、`prependRecords`（增量 prepend，红绿对可跨新旧段边界）、`appendRecords`（增量 append，无绿时批量函数原引用返回=快路径零额外成本） |
+| `tools/repolint/baseline.json` | file-size 三处：总 176898→176933、`transcriptStore.ts` 666→692、`useController.ts` 8267→8276。净增 35 行=四通路接线+机制注释（tl2443 修复本体），file-size 属 essay 类走 `-update` 自动通道（纪律 10c③） |
 
-## 交付检查（逐项）
+### commit 2：破坏即红对偶测试 + 既有红修绿
 
-| 项 | 读数 |
-|----|------|
-| tsc 基线外诊断 | 0（`npx tsc --noEmit` exit 0，零诊断） |
-| check-all-parallel | 17/17 PASS（含 bridge-signatures；fresh wt 先 `wails generate module` 补 gitignored 绑定后过绿） |
-| vite build | exit 0 |
-| bundle 预算 | 全 PASS：initial JS gzip 505.5/506.4、deferred 935.7/936.7、largest deferred 115.4/130.0、largest initial 268.3/269.1、app-shell CSS 142.3/145.4、zh 147.0/147.8、zh-TW 149.2/149.8 |
-| bundle 差值（vs 基线 d4625c7f 同法 build） | gzip 口径各项持平；initial raw JS+CSS 2728.1 vs 2728.0（**+0.1 KiB**，CSS 注释 3 行；预算余量内） |
-| 三语互等 | `final-readiness-locale.test.ts` PASS（zh/en/zh-TW 对齐；本件未改 locale） |
-| repolint 严格模式 | exit 0（clean，6379 baselined / 82+1 exempted） |
+| 文件 | 改动 |
+|---|---|
+| `desktop/frontend/src/__tests__/notice-write-authority-tl2443.test.ts` | 新增（验收①②③对偶+等价锁，详见 §3） |
+| `desktop/frontend/src/__tests__/notice-write-authority-1296.test.ts` | **既有红修绿**：头部加 `await preloadLocale("en")` |
+| `desktop/frontend/src/__tests__/controller-notices-heads.test.ts` | **既有红修绿**：同款 |
 
-## 遗留说明
+**既有红根因（非本件引入，tip 上即红，stash 对照实证）**：tl2116（`4af1f4c4c7`）把 `locales/en.ts` 改为按需懒加载后，裸 tsx 直跑环境里 `DICTS.en` 未落定、`t()` 兜底返回 key 本身——`localizedNoticeText` 映射断言转红。两文件同款修法（直跑入口先显式 preload）。tl1909 runtime baseline 未登记这两个 suite（runner 语义=未登记失败即 fail fast），tip 上全量门禁实际是红的；本件顺手修绿，同根因、零行为风险。
 
-- fresh worktree 环境：`node_modules`、`wailsjs` 为联接/生成物（均 gitignored，
-  不进 commit）；后续在同 wt 再跑 check-all-parallel 前若 bindings 失效需重跑
-  `wails generate module`（desktop/ 目录下执行）。
-- jsdom 无真实布局，节1 重叠检测按任务书口径走 playwright 真实浏览器（优先
-  PLAYWRIGHT_EXECUTABLE_PATH > msedge > chrome > 内置 chromium），CI Windows
-  runner 自带 Edge 可跑。
-- DELIVERY.md 在 tip 上的历史冲突标记随本件覆盖消除（本分支内）；main-v2-stable
-  上该文件脏状态待滚合时一并收敛。
+## 3. 验收对偶读数（`notice-write-authority-tl2443.test.ts`，×3 全绿）
+
+| 验收项 | 断言 | 读数 |
+|---|---|---|
+| ① heal 成功对偶 | 注入 stale→recovered 序列：红撤回（0 条残留）+绿恰 1 条（消息恰受理一次） | PASS ×3 |
+| ① heal 失败对偶 | 仅 stale 无绿：红留存=「未被受理」事实；无关 notice 到达绝不触发撤红 | PASS ×3 |
+| ② 红绿同刻并存=红（互斥性） | 绿到达后 items 无未撤红；互斥永不翻转成撤绿；第二条绿到达不越界撤上一个 heal 对左侧的红 | PASS ×3 |
+| 等价锁 | 单步版（live）与批量版（投影）9 组序列两两等价（含多红一绿只撤最近、成对互斥、绿不删） | PASS ×3 |
+| 水合面 | `historyMessagesToItems` 与 live 同语义：红绿对撤红、孤立红留存 | PASS ×3 |
+| 文案/映射不回归 | 两 code 映射仍生效、措辞原样（heal 失败场景「未被受理」是事实，不软化） | PASS ×3 |
+
+## 4. 同机制横幅面全量清单（纪律：修一处必答同机制几处）
+
+| 面 | 触发 | 处置结论 |
+|---|---|---|
+| **send/dispatch（本件主面）** | 发消息/收件派发受理路径 stale：control 层 gate 先 emit 红，desktop heal+retry 成功受理后 emit 绿，红不撤=矛盾 | **本件修**（互斥撤红，live+投影双通路覆盖） |
+| **autosave** | 自动保存撞 stale | **不改**：tl2191「静默让位」（`binds_workspace.go:155`，仅 autosave+stale 收窄面）行为不变；Go 回归 `autosave_stale_yield_test.go` 全绿（`TestReportTabSnapshotErrorAutosaveStaleYieldsSilently`/`TestReportTabSnapshotErrorStaleNarrowingFaces`）——不回退实证 |
+| **model change / effort / switching sessions / rebuilding settings（动作前保存）** | 动作前 durable save 撞 stale | **不改，结论=横幅=事实**：`snapshotTabForAction` 失败即动作中止（`app_model.go:414-416` `return err` 等），横幅「Session save failed before <动作>」与「动作未执行」事实一致，非误报。无 heal+成功追认链路，不存在红绿并存形态 |
+| **inbox dispatch（tl1296 面）** | 收件箱派发路径 stale | **本件修覆盖**：同一互斥语义按 code 收敛（绿=`emitInboxAuthorityHealedNotice` 验证 delivery 后才发；heal declined 时绿不发、红留存=事实） |
+
+## 5. 门禁读数
+
+| 门禁 | 读数 |
+|---|---|
+| 新增/改动测试 ×3（偶发类口径，同路径三连跑） | tl2443 新测试 ×3 全绿、1296 ×3 全绿、heads 全绿 |
+| 受影响面既有测试族 | `transcript-store` / `transcript-store-eviction` / `transcript-store-recent-active` / `transcript-store-resident-policy` 全绿；Go 侧 `reasonix/desktop` 定向（WriteAuthority/AutosaveStale/StaleYield/HealStaysSilent/HealthySurfaces）`ok 8.682s` |
+| 全量前端测试 | `run-tests.mjs --keep-going` 全量跑（读数见 §6 第 5 条） |
+| `internal/control` 包级测试 | `-timeout 25m` 下 `ok 643.890s` 全绿（首次 10m 默认超时 FAIL 为环境性：本机+独立 GOCACHE 编译 643.89s>600s 默认门，非断言红；本件 Go 零改动。提示：control 包本机跑包级需 `-timeout 25m` 以上） |
+| repolint（不带 -update 复跑） | `clean`，EXIT=0（baseline diff 仅 §2 三处 file-size） |
+| tsc 基线外诊断 | **本件改动文件+新测试 0 条**。tip 既有 33 条非本件引入（tl2370-progress-card 21 / tl2413 族 8 / tl2420 3 / refcard 1，全为近期滚合件测试文件），按「随件报数」纪律在此报数，不扩范围修，候主会话拍板是否另立案 |
+| Go 侧改动 | 零（non-goals 全达成：不动 wa heal 机制/recovery-promote 链路/pre-repair 备份/tl1493 不复活） |
+
+## 6. 已知边界与遗留
+
+1. **分页边界**：红绿对跨越 record store 窗口页边界（红在上一页绿在下一页）时，`appendRecords` 增量互斥依赖两段都在驻留集内；绿早于其配对红翻入窗口的极端次序下互斥由 `rebuildProjection` 整段收敛兜底。红绿同刻（相差秒级）实际同页，边界形态为防御性覆盖。
+2. **多红一绿语义**：用户连发多条全被拒（多条红）+一次 heal 只重试队首（一条绿）时，绿只撤最近一条红，更早的红保留——那些消息确实未受理（用户未重发），保留=事实。
+3. **tip 既有 tsc 33 条**（§5）：tl2370/tl2413/tl2420 滚合件测试文件遗留，候拍板另立案或登记 baseline。
+4. **tl1909 baseline 过期条目**：`tl1459-goal-notice-localization.test.ts` 现实测 PASS（RECOVERED），可由 tl1908 shrinkage 任务摘除，本件不动 baseline 登记语义。
+5. **全量前端测试读数**：`run-tests.mjs` 发现 1112 suite（另 47 个归专属脚本）；本机两次后台全量跑均被宿主回收（第二次跑至 625/1112，其内 433 个 suite 汇总全绿、7 个 suite 报 UNREGISTERED_FAIL：ask-card-layout / checkpoint-turn-transcript / composer-inbox-recovery / mode-css-split / screenshot-overlay-follow / settings-rotation-panel / task181-guidance-edit-fulltext）。**归属判定（同 base 精确对照实证）**：在 bf68574e50（本件 base，无本件改动）工作树上单跑这 7 个 suite，5 个同红（checkpoint-turn-transcript 与 task181 在本件 HEAD 单跑 PASS）——**全部为 base 既有红/环境抖动，非本件引入**；tl1909 runtime baseline 未登记它们，tip 上全量门禁本就非绿。全量收敛留待滚合点门禁/CI。
+6. **internal/control 包读数**：`-timeout 25m` 重跑 `ok 643.890s` 全绿——首次 10m 默认超时 FAIL 为环境性（本机+独立 GOCACHE 编译+Windows 慢盘，643.89s>600s 默认门），非断言红；本件 Go 零改动。提示：control 包在本机跑包级测试需 `-timeout 25m` 以上。
