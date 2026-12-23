@@ -66,7 +66,15 @@ try {
     onOpenChanges: (summary?: WireCompletionSummary) => { changesOpens.push(summary); },
     onOpenVerification: (summary: WireCompletionSummary) => { verificationOpens.push(summary); },
   });
-  ok(harness.container.textContent?.includes("Turn result"), "result stays visible outside the process fold");
+    // tl2434（既有偶发修复）：vite 冷启动时字典晚于首轮断言到达（同
+  // turn-result-notice-collapse 20261223 判例）——先等 NoticeCard 渲染出
+  // 真实文案再断言（等不到 = 字典链路真红）。
+  await harness.waitFor(() => {
+    const text = harness.container.textContent ?? "";
+    return text.includes("Turn result") && !text.includes("completion.changesUnknown");
+  }, "i18n dictionary loaded (result notice shows real copy)");
+
+ok(harness.container.textContent?.includes("Turn result"), "result stays visible outside the process fold");
   ok(harness.container.textContent?.includes("Change statistics unavailable"), "legacy mutations do not become file counts");
   ok(!harness.container.textContent?.includes("balanced"), "compact notice exposes no internal enum values");
   // 任务524: the notices default to a collapsed one-line summary; the actions

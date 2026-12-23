@@ -60,12 +60,20 @@ try {
 
   const toggle = () => harness.container.querySelector<HTMLButtonElement>(".notice-line__summary-toggle");
 
+  // tl2434（既有偶发修复）：字典经 LocaleProvider effect 异步预载，vite 冷
+  // 启动时首轮断言可能读到处裸键形态（20261223 实测两连败、探针 T0 正常）。
+  // 先等摘要行渲染出真实文案（等不到 = 字典加载链路真红，不是竞态）。
+  await harness.waitFor(() => {
+    const text = toggle()?.textContent ?? "";
+    return text.length > 0 && !text.includes("completion.");
+  }, "i18n dictionary loaded (summary shows real copy)");
+
   // ① 默认折叠：一行摘要 + 关键结论可见。
   ok(Boolean(toggle()), "折叠态渲染一行摘要开关");
   ok(toggle()?.getAttribute("aria-expanded") === "false", "默认折叠（aria-expanded=false）");
-  ok(/2 files counted/.test(toggle()?.textContent ?? "") && /\+72/.test(toggle()?.textContent ?? "") && /−0/.test(toggle()?.textContent ?? ""),
-    "折叠态关键结论可见（文件数 + 增删行数）");
-  ok(/Partial statistics/.test(toggle()?.textContent ?? ""), "折叠态保留部分统计标记");
+  ok(/Recorded changes to 2 files/.test(toggle()?.textContent ?? "") && /\+72/.test(toggle()?.textContent ?? "") && /−0/.test(toggle()?.textContent ?? ""),
+    "折叠态关键结论可见（已记录改动文件数 + 增删行数，tl2434 措辞）");
+  ok(/incomplete records/.test(toggle()?.textContent ?? ""), "折叠态保留「记录不完整」标记（tl2434 措辞）");
   ok(/check/i.test(toggle()?.textContent ?? ""), "折叠态保留检查结论");
 
   // ② 折叠态零占位：完整回执与终态动作按钮全部不在 DOM。
@@ -92,7 +100,7 @@ try {
   ok(!harness.container.querySelector(".turn-edit-list"), "收起后文件列表消失");
   ok(!Array.from(harness.container.querySelectorAll("button")).some((node) => actionLabels.some((label) => node.textContent?.includes(label))),
     "收起后终态动作按钮不再渲染（避免误触）");
-  ok(/2 files counted/.test(toggle()?.textContent ?? ""), "收起后一行摘要仍可见");
+  ok(/Recorded changes to 2 files/.test(toggle()?.textContent ?? ""), "收起后一行摘要仍可见（tl2434 措辞）");
 
   // ⑤ 新一轮结果（key 变化）重置回折叠：用户下一次输入后面板回到一行。
   await harness.render(items(summaryFor("t2")), {

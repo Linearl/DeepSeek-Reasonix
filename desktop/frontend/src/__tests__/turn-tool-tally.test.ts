@@ -1,7 +1,8 @@
 // Run: tsx src/__tests__/turn-tool-tally.test.ts
 //
-// 任务 1082 验收：本轮工具/文件/检索汇总的计数与文案。
-//  1) 12 次工具调用、3 个不同文件、1 次检索 →「12 工具 · 3 文件 · 1 检索」
+// 任务 1082 验收：本轮工具/路径/检索汇总的计数与文案（tl2434：路径列写
+//  「识别 N 个工具路径」口径，非改动文件数）。
+//  1) 12 次工具调用、3 个识别路径、1 次检索 →「12 工具 · 识别 3 个工具路径 · 1 检索」
 //     （zh 三段拼接；en 由 locale 键表覆盖）；
 //  2) 同一文件被读 5 次 → 文件数计 1（去重断言）；
 //  3) 零工具轮（纯对话）→ 文案为 null（不制造噪音）；
@@ -46,7 +47,7 @@ function tool(name: string, args: Record<string, unknown> = {}): Item {
   };
 }
 
-// ── 1) 12 工具 · 3 文件 · 1 检索 ──────────────────────────────────────────────
+// ── 1) 12 工具 · 识别 3 个工具路径 · 1 检索 ───────────────────────────────
 {
   const items: Item[] = [
     { kind: "user", id: "u1", text: "改三个文件" },
@@ -66,16 +67,16 @@ function tool(name: string, args: Record<string, unknown> = {}): Item {
     tool("read_file", { path: "c.ts" }),
   ];
   eq(turnTally(items).tools, 12, "12 次工具调用计 12 工具");
-  eq(turnTally(items).files, 3, "12 次调用涉及 3 个不同文件计 3 文件");
+  eq(turnTally(items).files, 3, "12 次调用识别到 3 个不同路径计 3（tl2434：识别口径）");
   eq(turnTally(items).searches, 1, "1 次检索（grep）计 1 检索");
   eq(
     turnTallyLabel(items, t),
-    "12 工具 · 3 文件 · 1 检索",
-    "汇总文案为「12 工具 · 3 文件 · 1 检索」",
+    "12 工具 · 识别 3 个工具路径 · 1 检索",
+    "汇总文案为「12 工具 · 识别 3 个工具路径 · 1 检索」（tl2434：路径列写识别口径，非改动文件数）",
   );
 }
 
-// ── 2) 同一文件被读 5 次 → 文件数 1 ──────────────────────────────────────────
+// ── 2) 同一路径被读 5 次 → 识别路径数 1 ─────────────────────────────────────
 {
   const items: Item[] = [
     tool("read_file", { path: "same.ts" }),
@@ -84,7 +85,7 @@ function tool(name: string, args: Record<string, unknown> = {}): Item {
     tool("read_file", { path: "same.ts" }),
     tool("read_file", { path: "same.ts" }),
   ];
-  eq(turnTally(items).files, 1, "同一文件被读 5 次文件数计 1");
+  eq(turnTally(items).files, 1, "同一文件被读 5 次识别路径数计 1");
   eq(turnTally(items).tools, 5, "5 次读调用计 5 工具");
 }
 
