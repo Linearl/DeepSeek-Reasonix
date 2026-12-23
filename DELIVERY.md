@@ -1,65 +1,64 @@
-# tl2435 交付回执：信箱清理失败和结果未知时明确反馈，防止重复删除
+# DELIVERY · tl2434 · 分清改动文件与工具记录，说明待办已结束数与折叠范围
 
-- 分支：`fix-tl2435b-inbox-clear-feedback`（基线 bf68574e50，即任务书核对的最新稳定线 tip）
-- 分段 commit：
-  - `89d92c960a` feat——四态反馈实现 + 三语 8 键 + CSS 状态槽（5 文件，+251/−36）
-  - `51ae976754` test——验收矩阵三行×全路径 + 反例契约（486 行）
-  - `5bfaf24a8e` chore——bundle 抬线 no-drip + repolint file-size 基线登记
-- 任务书：`docs/reasonix/tasklist/任务书/tl2435-body.md`；评估报告清单第 4 项（#mail）
-- 环境：Windows 10.0.26300 / Node v24.3.0 / wt-tl2435b（frontend node_modules=主仓 junction）
-
-## ⚠️ 事故记录：原工作树 wt-tl2435 被并行会话踩踏（必须报协调线）
-
-实施中途发现 **wt-tl2435 上有另一会话在做 tl2434（fix-tl2434-turn-tally）**：它切走了分支、写入了自己的 11 文件改动，且两会话的 git stash 栈互踩——我 stash 后 pop 到了对方的 stash，我自己的 stash 被对方 pop/drop 后丢失（fsck 扫 unreachable commit 未寻回）。
-
-处置：放弃 wt-tl2435（留给 tl2434），改在新建的 **wt-tl2435b** 上从 bf68574e50 完整重放全部改动并重新走完全部验证。分支名从任务书约定的 `fix-tl2435-inbox-clear-feedback` 改为 `fix-tl2435b-inbox-clear-feedback`（原名被 tl2434 会话占用中，不强抢）。旧 wt 内我方文件已全部消失、无残留需要清理；tl2434 的改动未被我触碰（除一次 stash/pop 往返，内容已原样还原在该 wt 工作树）。
-
-**教训建议**（供协调线沉淀）：wt 独占纪律需在派单时显式带 wt 名；git stash 在共享 wt 上是危险操作（栈是全局的，两会话并发 stash/pop 必然互踩），多会话并行期应禁用 stash、改用 `git diff > patch` 存档。
+- 分支：`fix-tl2434-turn-tally`（基线 `main-v2-stable` tip = `bf68574e50`，无漂移）
+- 工作树：`github-repo/worktrees/wt-tl2434`（node_modules 联接指主仓 frontend，未 pnpm install）
+- 分段 commit（各自可回退）：
+  - `6394f269c4` — turnToolTally 路径段条件渲染 + 三语文案分源（退役 `transcript.tally.files`、`todo.pendingGroup` 两键）
+  - `18053edaf3` — todoVisibility（todoEndedProgress / todoFocusGroupInfo / 进行中单元不折叠）+ TodoPanel（徽标「已结束 done/total」、组标题位置+数量+组数）
+  - `601532b823` — 验收测试两件 + 既有 7 面断言更新 + 两处 i18n 字典冷启动竞态门 + task270 结构位定位
+  - `d7b8ee3897` — bundle 预算 no-drip 抬线 2728.2→2729.7（独立报备）
+- 禁止本分支自行 merge（合并由用户指定会话执行）。
 
 ## 交付范围逐条读数
 
-| 任务书条目 | 实现 | 证据 |
+1. **结果行 vs 工具统计分源**——
+   - 混合样本（15 次 exec_command 无路径调用 × 部分差异 2 文件 +62 −0）：工具统计读 **「15 工具 · 0 检索」**（路径段整段省略，不含「文件/路径/改动」字样）；结果行读 **「已记录改动 2 个文件 · +62 −0 · 记录不完整」**；文件明细折叠卡头同文案（turnEditListHeader 同键）。两来源词汇面不相交（「改动」只在结果行、「工具」只在统计行）。
+   - 仅读取样本：**「4 工具 · 识别 2 个工具路径 · 1 检索」**（en `identified 2 tool paths`）——路径列语义=「工具参数里识别到的路径」，非改动文件数。
+   - 检索列零读数保留：检索计数来自工具名白名单=完整证据，与路径列的证据缺口不同质（任务书只禁「改动零」误推）。
+2. **待办进度与折叠**——徽标 **「已结束 5/8」**（终止态口径=completed+archived+abandoned，验收第 3 行序列实测）；首组 **「已结束 1 项」**、尾组 **「后面还有 4 项」**（位置+数量，不按状态命名）；子树组标题 **「后面还有 2 项 · 1 组」/「已结束 3 项 · 2 组」**（items 计子树成员、units=折叠行数、subtreeUnits>0 才附组数）。
+3. **窗口与顺序**——当前项+向后两项不变（TODO_FOCUS_LOOKAHEAD=2 未动）；展开后八项原序可达（jsdom 断言全八项按原始顺序出现）；纯层新增保证：含 in_progress 成员的单元永不折叠进组（退化批次防御）。
+4. **四种呈现**——实时（TodoPanel）与历史/封存（TodoDockEmptyState→同一 TodoTree 单元）同一组标题同一焦点窗（jsdom 断言「后面还有 4 项」两处一致）；展开/折叠态各有断言。回合统计历史/实时两面共用 turnTallyText 单点（tl1155 行模型断言同绿）。
+
+## 验收矩阵结果
+
+| 输入 | 通过条件 | 结果 |
 |---|---|---|
-| ① 原操作位置及时显示处理中/成功/失败/结果待确认 | 维护行反馈槽 `.collab-inbox-panel__cleanstatus`，四态全在原地 | 测试②③段 statusSlot 断言 |
-| ① 清除上次成功提示和旧计时器 | runCleanAction 入口清 note/ack 两计时器+旧状态 | 测试②「失败后再操作」无遗留失败、成功提示保留期后消失 |
-| ① 读屏可感知 | failed=role=alert；其余 role=status+aria-live=polite | 测试断言 role 属性逐态 |
-| ① 错误保留到用户处置，不回显内部异常 | 失败/未知不自动消失；失败附「知道了」键；异常原文只进 reportFrontendLog | 测试②「persists until dealt」「NOT echoes secret-internal-detail」 |
-| ② 成功按回执更新列表和移除数 | setSnapshot(result.snapshot)+成功文案带 removed | 测试②「Cleaned 3」「Cleared — removed 5」+列表断言 |
-| ② 明确失败保留列表与筛选 | 失败不动 snapshot/选择/筛选 | 测试②「keeps the list / keeps the selection」 |
-| ② 回执丢失提示「未能确认清理结果」，只读刷新 | unknown 文案+「刷新核对」按钮仅调 refresh()（List 读口） | 测试③「exactly one read」「NEVER re-issues the delete call」 |
-| ② 刷新不推断成功、禁止自动重发 | 无任何自动重发路径；迟到回执一律不应用仅留痕 | 测试③ late receipt 三断言 |
-| ③ 全库确认保留+allTotal 优先+缺数省略确数 | allTotal!==undefined 用确数文案，否则 NoTotal 文案（范围句保留） | 测试①「all 6 archive entries」/「omits the count」 |
-| ③ 区分筛选/已选/已加载与实际删除 | 确认只报全库数；筛选/已选数不进对话框；成功移除数单独回执 | 测试①「does not mix in the selection count」 |
+| 15 无路径调用 + 部分差异 2 文件 +62−0；再测仅读取、完整零改动、完全无记录 | 两来源可区分；只有完整记录足以证实时才表示零；无证据不写零 | ✅ tl2434-turn-source-labels 13 断言全绿（zh+en） |
+| 部分差异与未记录同回合 5 秒辨识 | 评审人能说出已记录 2 文件/统计不全/没有检查记录/找到待处理项 | ✅ 面件齐备：结果行「已记录改动 2 个文件 · 记录不完整」+ 检查行「未记录检查」（既有键）+ 徽标/尾组定位待处理项；人评走查留装机验收，演示样本=测试内 noPathCalls+partialDiff 构造器 |
+| 完成/进行中/完成/待处理/完成/归档/放弃/待处理 | 已结束 5/8；首组 1 项、显示第 2–4 项、尾组 4 项仅末项待处理；展开八项原序可达 | ✅ tl2434-todo-progress-fold 纯层+jsdom 双覆盖 |
+| 根任务带子树、全部结束、空列表、切回历史回合 | 区分组与项、折叠不吞进行中、文件数不替代检查结果 | ✅ 子树组数 / 全结束平铺无组头 / 空列表面板 null / 封存记录同面 / 文件数与「未记录检查」并存互不替代 |
 
-## 验收矩阵结果（全过）
-
-| 矩阵行 | 结果 |
-|---|---|
-| 全库 6/筛选 2/选择 1/缺 allTotal | 展示 6 ✓；缺 allTotal 不写确数 ✓；取消 0 请求 ✓；重复点击恰 1 次 ✓ |
-| 成功/移除 0/明确拒绝/失败后再操作 | 状态准确 ✓；无遗留成功提示（保留期后消失+新操作清除）✓；保留期与清理条件下拉不受影响 ✓ |
-| 丢回执→刷新成功/失败→旧请求迟到 | 显示结果未知 ✓；刷新只读 ✓；旧响应不覆盖更新视图 ✓；无重复删除（全程 1 次删除调用）✓ |
-
-反例（任务书钦定，均已实测红后还原）：
-- **吞异常仅记日志**：注释掉 `setCleanFeedback({kind:"failed"})` → 测试死于 `② failure uses role=alert`（actual 'status'，失败提示未渲染）。
-- **刷新再次调用删除接口**：unknown 槽刷新按钮改调 `b.CleanCollabMailNow()` → 测试死于 `verify-refresh NEVER re-issues the delete call`（actual 1, expected 2）。
-- 两形态还原后全绿复验通过。
+**反例守卫（破坏即红）**：
+- 混合样本统计文案出现「文件」段或「改动」→ 断言禁止（恢复「改动 0 文件」即红）；
+- 折叠标题出现「待处理」→ 实时面与封存记录逐标题断言禁止（恢复「待处理 4 项」即红）；
+- 部分零文件样本写「无文件净改动」或「0 个文件」→ 显式断言禁止；
+- 结果行恢复「已统计」措辞 → 断言禁止。
 
 ## 门禁读数
 
-- **测试**：`node scripts/tsx-test.mjs src/__tests__/tl2435-inbox-clear-feedback.test.tsx` 绿，**×3 连跑全绿**（回执竞态=偶发口径）；回归 6 件（collab-inbox-delete/failure/panel/degraded/batch-dispose + task620-ui-fixes）全绿。
-- **tsc**（`node scripts/tsc-test-gate.mjs`）：本件基线外诊断 **0**；全仓 33 条均为预存（tl2420 等非本件文件，tip 同值）。
-- **构建**：`vite build` exit 0；`check-bundle-budget.mjs` 全 PASS——initial raw 2728.3/2729.2 KiB（超 0.1 触线，照 09-30 步长 **+1.0 no-drip 抬线**至 2729.2，独立 commit `5bfaf24a8e` 报备）；其余 gzip/懒边界各线全过。
-- **三语互等**：三语 key 集合运行时互等 PASS（7002 keys）；tl2435 新增 8 键三语齐备 PASS；配色全走主题 token（--danger/--warn/--fg-dim），浅/深/自定义主题自动跟随。
-- **repolint 严格模式**：`go run ./tools/repolint`（不带 -update）**exit 0**（6378 baselined findings 全量绿）。本件对 file-size 的增量经 `-update` 登记（essay 类自动通道）：CollabInboxPanel.tsx 1753→1918 行，justify 见下。
+| 门 | 结果 |
+|---|---|
+| 受影响测试面 ×15 | 单跑全绿；干净 ×3 终扫日志 `tmp/logs/tl2434-test-x3-clean.log` |
+| `tsc --noEmit -p tsconfig.json`（app 级） | exit 0，零诊断 |
+| tsc-test-gate（tsconfig.test.json） | 基线外 33 条，**全部位于非本件文件**（tl2370 21、tl2413×6、tl2420 3、refcard-inline-overlap 1——tip 上他人在飞件漂移，先在于基线；对照实验：撤本件 tracked 改动 35 条，多出 2 条=撤实现后本件新测试的 TS2305/TS2724 实验态伪影）。**本件触及文件 0 条** |
+| vite build | exit 0 |
+| check-bundle-budget | 抬线后全 PASS；initial raw 实测 2728.7 / 2729.7（+0.5 KiB=todoFocusGroupInfo/todoEndedProgress/条件渲染分支码量；zh/zh-TW/en 字典 chunk 与 deferred app chunks 全在各自预算内，无新 initial 依赖） |
+| repolint（不带 -update） | exit 0，clean |
+| 三语互等 | 类型级保证（Dict=Record<DictKey,string>，app tsc 全绿=键集一致）；新键占位符三语一致（{n}/{g}/{done}/{total}） |
+| 配色/键盘/状态表达 | 纯文案+结构改动，无新颜色；状态不只靠颜色（文字状态 chip + caret + aria-expanded）；组开关为真 button 可聚焦 |
 
-## 候拍板 / 遗留
+## 干净 ×3 终扫说明
 
-1. **CollabInboxPanel.tsx 巨石化**（候拍板）：tip 上已 1753 行（grandfathered 953/800），本件四态反馈净增 165 行至 1918。拆分不在本件范围（任务书 non-goals 限定反馈与防重复）；建议 tl2439 布局复用入口时一并议「反馈槽+清理状态机抽独立模块」，或另立重构任务。
-2. **unknown 锁定范围**（自主决策，报备）：结果未知期间只禁两条清理路径按钮，不禁批量删除/已读/保留期等（它们不是删除路径、批量删除另有独立确认；最小影响面原则）。装机验证如认为应扩大锁定面，一行改动可调。
-3. **unknown 进入时机=15s 回执窗口**（自主决策，报备）：桌面 IPC 正常毫秒级回包，15s 已极保守；测试经 props 注入短窗口。如装机认为需要更短/更长，改 `collabCleanAckTimeoutMs` 常量即可。
-4. 处理中态为文案（「正在清理…」）+按钮禁用，无进度条（清理是单次 IPC 调用无进度事件，无从做真进度）。
+首轮 ×3 扫描 R3 出现 2 条假红，根因=该轮与我做 tsc tip 对照的 `git stash push/pop` 时间窗重叠，测试跑在「新测试+旧实现」混合树上——恰是混合样本守卫设计要抓的形态，非代码偶发；单件复跑 5 连绿，另起无并发干扰的干净 ×3 终扫（见日志）。
 
-## 未覆盖项
+## 事故记录：stash 交叉（已完全恢复，两树无损）
 
-- 真机（Reasonix 桌面壳内）人工走查未做（本代理无桌面壳环境）：浅色/深色主题下状态槽视觉、读屏（NVDA）实际播报效果，建议装机验收时肉眼复核——CSS 全走 token、role/aria-live 已按 ARIA 规范落，风险低。
-- Chains/派发视图下触发清理的入口只有维护行（视图无关），已由组件级测试覆盖；派发视图自身无清理入口，不在矩阵内。
+期间为验证 notice-collapse 失败用了 `git stash`/`git stash pop`；stash ref 在同仓多 worktree 间共享，并行在办的 tl2435 会话（wt-tl2435）同时刻也做了 stash 操作，造成双树改动互换（本件 10 件改动落到对方树、对方 5 件落到本树）。已按「双侧 diff 存档（`tmp/wt-swap-tl2434-tl2435/` 两 patch）→ 双侧 checkout 还原 → 交叉回贴」完全还原，归属校验通过（本树含 tl2434 标记、对方树含 CollabInboxPanel +251/−36 原量）。**教训：同仓多 worktree 各会话禁用 `git stash`（共享 ref 栈），统一走临时分支或 patch 文件。建议进 memory/细则。**
+
+## 偏差与未覆盖项
+
+1. **检索零读数保留**（最小变更，见交付范围 1 第三点）。
+2. **「工具详情」落点**：按回合统计条（turn-actions + run strip，同 turnTallyText 单点）落位；ProcessFoldHeader 只显工具数本就不含文件列，未动。
+3. **5 秒辨识（验收第 2 行）**属人评走查，机器侧提供等价面件与演示样本；装机验收用测试内混合样本构造器回放。
+4. **tl2436 交接**：标签已语义化（已记录改动/记录不完整/后面还有 N 项/识别 N 个工具路径），演示数据在 `tl2434-turn-source-labels.test.ts` 顶部构造器；布局未动（Non-goal）。
+5. 回退仅影响展示层，无 sidecar/历史数据迁移。

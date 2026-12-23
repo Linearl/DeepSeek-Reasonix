@@ -106,7 +106,7 @@ console.log("\ntl1155 turn-tail tally");
   ok(row2.tally.tools !== row1.tally.tools + 1 || row1.tally.tools === 3, "② 回合二为自身统计而非会话累计");
   // 与输入框状态行文案同格式化（同库 turnTallyText / turnTallyLabel）。
   eq(turnTallyText(row1.tally, t), turnTallyLabel(turn1Items, t), "③ 行内 tally 与 turnTallyLabel 同格式化输出一致");
-  eq(turnTallyText(row2.tally, t), "2 工具 · 1 文件 · 0 检索", "③ 统计文案为「2 工具 · 1 文件 · 0 检索」");
+  eq(turnTallyText(row2.tally, t), "2 工具 · 识别 1 个工具路径 · 0 检索", "③ 统计文案为「2 工具 · 识别 1 个工具路径 · 0 检索」（tl2434：路径列写识别口径）");
 }
 
 // ── ④ 行模型：零工具纯对话轮行存在但 tally.tools=0（渲染层据此不显示）────────
@@ -221,7 +221,7 @@ console.log("\ntl1155 turn-tail tally");
     );
     const span = host.querySelector(".turn-actions__tally");
     ok(span !== null, "⑤a 有工具轮渲染 .turn-actions__tally");
-    eq(span?.textContent, "12 工具 · 3 文件 · 1 检索", "⑤a 统计文案为「12 工具 · 3 文件 · 1 检索」");
+    eq(span?.textContent, "12 工具 · 识别 3 个工具路径 · 1 检索", "⑤a 统计文案为「12 工具 · 识别 3 个工具路径 · 1 检索」（tl2434）");
     eq(span?.getAttribute("aria-hidden"), "true", "⑤a 统计为装饰性读数（aria-hidden，与输入框同契约）");
     await cleanup();
   }
@@ -244,8 +244,8 @@ console.log("\ntl1155 turn-tail tally");
     );
     const spans = host.querySelectorAll(".turn-actions__tally");
     eq(spans.length, 2, "⑤c 两个回合各渲染一条统计");
-    eq(spans[0]?.textContent, "3 工具 · 2 文件 · 1 检索", "⑤c 回合一显示自身统计");
-    eq(spans[1]?.textContent, "7 工具 · 1 文件 · 0 检索", "⑤c 回合二显示自身统计（非累计）");
+    eq(spans[0]?.textContent, "3 工具 · 识别 2 个工具路径 · 1 检索", "⑤c 回合一显示自身统计（tl2434 路径列措辞）");
+    eq(spans[1]?.textContent, "7 工具 · 识别 1 个工具路径 · 0 检索", "⑤c 回合二显示自身统计（非累计；tl2434 路径列措辞）");
     await cleanup();
   }
 }

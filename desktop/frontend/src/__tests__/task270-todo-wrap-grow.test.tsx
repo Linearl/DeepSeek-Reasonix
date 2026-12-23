@@ -137,8 +137,9 @@ console.log("\ntask 270 todo wrap + panel growth");
   // Expand the pending group: the plain tree rows reappear with the long
   // token intact (the wrap face 270 originally pinned) and the sub-level
   // indent classes back.
-  const pendingToggle = [...host.querySelectorAll(".todobar__group-toggle")]
-    .find((b) => (b.textContent || "").includes("待处理") || (b.textContent || "").includes("Pending"));
+  // tl2434：折叠标题不再按状态命名（尾组读「N more below」）——按结构位
+  // 定位（data-todo-group），文案改名不再破坏定位。
+  const pendingToggle = host.querySelector('[data-todo-group="pending"] .todobar__group-toggle');
   ok(!!pendingToggle, "④ the pending group header renders its toggle");
   await act(async () => { (pendingToggle as HTMLButtonElement).click(); });
   const expandedTexts = [...host.querySelectorAll(".todobar__text")];

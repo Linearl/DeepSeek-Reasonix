@@ -4180,8 +4180,14 @@ export const zhTW: Record<DictKey, string> = {
   "todo.archiveToggle": "已歸檔批次（{n}）",
   "todo.continue": "繼續",
   // Task 1107: focus-mode group headers (collapsed rows with hover preview).
-  "todo.doneGroup": "已完成 {n} 項",
-  "todo.pendingGroup": "待處理 {n} 項",
+  // tl2434：摺疊標題描述位置和數量，不按狀態命名——尾組按位置收集，混有
+  // 完成/歸檔/放棄項，「待處理 N 項」是誤讀。有子樹時用 *GroupUnits 附組數。
+  "todo.doneGroup": "已結束 {n} 項",
+  "todo.doneGroupUnits": "已結束 {n} 項 · {g} 組",
+  "todo.tailGroup": "後面還有 {n} 項",
+  "todo.tailGroupUnits": "後面還有 {n} 項 · {g} 組",
+  // tl2434：進度徽標寫明口徑（終止狀態=completed+archived+abandoned）。
+  "todo.endedProgress": "已結束 {done}/{total}",
 
   // 斜線選單標籤
   "slash.project": "專案",
@@ -4276,9 +4282,11 @@ export const zhTW: Record<DictKey, string> = {
   // tl 1141：concise 檔執行中的動態過程狀態行（當前動作 + 思考摘要前綴）。
   "transcript.liveAction": "正在 {name}",
   "transcript.liveThinking": "思考中",
-  // 任務 1082：run strip 的本輪工具/檔案/搜尋彙總（折疊頭文案不動）。
+  // 任務 1082：run strip 的本輪工具/路徑/搜尋彙總（折疊頭文案不動）。
+  // tl2434：路徑列改「識別 N 個工具路徑」——工具記錄≠改動記錄，識別 0 個
+  // 路徑時該段整段省略（無證據不寫零改動），見 turnTallyText。
   "transcript.tally.tools": "{n} 工具",
-  "transcript.tally.files": "{n} 檔案",
+  "transcript.tally.toolPaths": "識別 {n} 個工具路徑",
   "transcript.tally.searches": "{n} 搜尋",
   "transcript.steer": "中途引導",
   "transcript.steerDeferred": "已發出 · 待下一輪處理",
@@ -4362,8 +4370,10 @@ export const zhTW: Record<DictKey, string> = {
   "completion.changesUnknown": "變更統計無法取得",
   "completion.changesIncomplete": "變更統計不完整",
   "completion.noNetChanges": "無檔案淨變更",
-  "completion.filesCounted": "已統計 {count} 個檔案",
-  "completion.partialStats": "部分統計",
+  // tl2434：完整/部分兩態統一讀「已記錄改動 N 個檔案」，部分態以
+  // 「記錄不完整」標註——措辭區分「真實差異記錄」與「工具記錄」。
+  "completion.filesCounted": "已記錄改動 {count} 個檔案",
+  "completion.partialStats": "記錄不完整",
   "completion.checkRunning": "驗證中…",
   "completion.checkFailed": "檢查失敗 · {count} 項",
   "completion.checkInterrupted": "檢查中斷",
@@ -4396,7 +4406,7 @@ export const zhTW: Record<DictKey, string> = {
   "completion.verdictPartial": "部分完成",
   "completion.verdictBlocked": "受阻",
   "completion.mutations": "{count} 項變更",
-  "completion.filesChanged": "修改 {count} 個檔案",
+  "completion.filesChanged": "已記錄改動 {count} 個檔案",
   "completion.checksPassed": "{count} 項檢查通過",
   "completion.checksFailed": "{count} 項檢查失敗",
   "completion.checksSkipped": "{count} 項檢查跳過",

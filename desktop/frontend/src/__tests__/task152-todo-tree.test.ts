@@ -327,8 +327,8 @@ check("parseTodos passes parent_id/step_id through to the panel", () => {
     const groupTitles = [...host.querySelectorAll(".todobar__group-toggle")].map((b) => b.textContent ?? "");
     assert.equal(groupTitles.length, 2, "two group headers render");
     // The default test locale is English (no zh dict loaded under jsdom).
-    assert.ok(groupTitles.some((title) => title.includes("Completed (2)")), "done header reads Completed (2)");
-    assert.ok(groupTitles.some((title) => title.includes("Pending (2)")), "pending header reads Pending (2)");
+    assert.ok(groupTitles.some((title) => title.includes("Ended (2)")), "done header reads Ended (2) (tl2434: terminal-status wording)");
+    assert.ok(groupTitles.some((title) => title.includes("2 more below")), "tail header reads 2 more below (tl2434: position+count wording)");
     const marks = host.querySelectorAll(".todobar__mark");
     assert.equal(marks.length, 1, "the current row carries one static arrow marker");
     assert.equal(marks[0]!.textContent, "→", "the marker is the static arrow");
