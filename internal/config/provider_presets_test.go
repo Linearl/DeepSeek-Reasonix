@@ -734,8 +734,8 @@ func TestCuratedProviderPresetCapabilities(t *testing.T) {
 	if !ok {
 		t.Fatal("minimax-cn-api/MiniMax-M3 did not resolve")
 	}
-	if cap := EffortCapabilityForEntry(minimax); !cap.Supported || cap.Default != "adaptive" || !containsString(cap.Levels, "disabled") {
-		t.Fatalf("minimax effort capability = %+v, want adaptive/disabled", cap)
+	if cap := EffortCapabilityForEntry(minimax); !cap.Supported || cap.Default != "auto" || !containsString(cap.Levels, "xhigh") || containsString(cap.Levels, "adaptive") {
+		t.Fatalf("minimax effort capability = %+v, want the reasoning_effort depth scale", cap)
 	}
 	minimaxGlobalAPI, ok := cfg.Provider("minimax-global-api")
 	if !ok {
@@ -743,6 +743,13 @@ func TestCuratedProviderPresetCapabilities(t *testing.T) {
 	}
 	if minimaxGlobalAPI.BaseURL != "https://api.minimax.io/v1" || !minimaxGlobalAPI.HasModel("MiniMax-M2.7-highspeed") {
 		t.Fatalf("minimax-global-api capability mismatch: %+v", minimaxGlobalAPI)
+	}
+	// 20261223: api.minimax.io was missing from IsMiniMax, so the global preset
+	// resolved to an empty effort capability; it now carries the depth scale.
+	if resolved, ok := cfg.ResolveModel("minimax-global-api/MiniMax-M3"); !ok {
+		t.Fatal("minimax-global-api/MiniMax-M3 did not resolve")
+	} else if cap := EffortCapabilityForEntry(resolved); !cap.Supported || cap.Default != "auto" {
+		t.Fatalf("minimax-global-api effort capability = %+v, want the reasoning_effort depth scale", cap)
 	}
 	minimaxPlan, ok := cfg.Provider("minimax-cn-anthropic")
 	if !ok {

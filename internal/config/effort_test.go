@@ -504,7 +504,9 @@ func TestEffortCapabilityMiniMax(t *testing.T) {
 	if !cap.Supported {
 		t.Fatalf("M3 entry should expose /effort, got %+v", cap)
 	}
-	wantLevels := []string{"auto", "adaptive", "disabled"}
+	// 20261223: MiniMax 全系统一 reasoning_effort 深度档，旧的 M3 二元
+	// adaptive|disabled 菜单已移除。
+	wantLevels := []string{"auto", "low", "medium", "high", "xhigh", "max"}
 	if len(cap.Levels) != len(wantLevels) {
 		t.Fatalf("levels = %v, want %v", cap.Levels, wantLevels)
 	}
@@ -513,28 +515,26 @@ func TestEffortCapabilityMiniMax(t *testing.T) {
 			t.Errorf("levels[%d] = %q, want %q", i, cap.Levels[i], l)
 		}
 	}
-	if cap.Default != "adaptive" {
-		t.Errorf("default = %q, want adaptive (M3 ships with thinking on)", cap.Default)
+	if cap.Default != "auto" {
+		t.Errorf("default = %q, want auto", cap.Default)
 	}
 }
 
 func TestNormalizeEffortMiniMax(t *testing.T) {
+	// 20261223: MiniMax 全系统一 reasoning_effort 深度档；遗留 adaptive 折成 auto
+	// （服务端默认），关思考的 disabled/off/none 被端点 400 拒绝、这里 fail fast。
 	e := &ProviderEntry{Kind: "openai", BaseURL: "https://api.minimaxi.com/v1", Model: "MiniMax-M3"}
 	cases := []struct {
 		in, want string
 	}{
 		{"auto", ""}, // auto == "leave to provider default" == empty
-		{"adaptive", "adaptive"},
-		{"disabled", "disabled"},
-		{"ADAPTIVE", "adaptive"}, // case-insensitive
-		// Stale values from other vendors still resolve to a valid M3 level
-		// rather than failing the /effort command.
-		{"off", "disabled"}, // retired DeepSeek "no thinking" → M3 actually supports "disabled"
-		{"low", "adaptive"},
-		{"medium", "adaptive"},
-		{"high", "adaptive"},
-		{"xhigh", "disabled"},
-		{"max", "disabled"},
+		{"adaptive", ""},
+		{"ADAPTIVE", ""}, // case-insensitive
+		{"low", "low"},
+		{"medium", "medium"},
+		{"high", "high"},
+		{"xhigh", "xhigh"},
+		{"max", "max"},
 	}
 	for _, tc := range cases {
 		got, err := NormalizeEffort(e, tc.in)
@@ -544,6 +544,11 @@ func TestNormalizeEffortMiniMax(t *testing.T) {
 		}
 		if got != tc.want {
 			t.Errorf("NormalizeEffort(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	for _, in := range []string{"disabled", "off", "none"} {
+		if _, err := NormalizeEffort(e, in); err == nil {
+			t.Errorf("NormalizeEffort(%q) should be rejected (endpoint 400s disabled)", in)
 		}
 	}
 }
@@ -556,7 +561,7 @@ func TestNormalizeEffortMiniMaxRejectsGarbage(t *testing.T) {
 	// errors. "off" is *not* in this list — it's a retired level we now
 	// migrate to "adaptive" (tested in TestNormalizeEffortMiniMax above).
 	cases := map[string]string{
-		"turbo": "auto|adaptive|disabled",
+		"turbo": "auto|low|medium|high|xhigh|max",
 		"":      "auto|<level>",
 	}
 	for in, wantHint := range cases {

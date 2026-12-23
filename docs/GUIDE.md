@@ -450,7 +450,7 @@ Thinking override options:
 | Auto (provider default) | Does not write an explicit provider-level `thinking` override. Reasonix uses the provider/model default behavior. |
 | Enabled | Sends `thinking.type = "enabled"` for compatible providers. |
 | Disabled | Sends `thinking.type = "disabled"` for compatible providers. On DeepSeek-style providers this also avoids sending a reasoning depth hint. |
-| Adaptive (self-adjusting) | Sends or preserves `thinking.type = "adaptive"` only for providers that document adaptive thinking, such as MiniMax-M3-style endpoints. |
+| Adaptive (self-adjusting) | Sends or preserves `thinking.type = "adaptive"` only for endpoints whose docs explicitly support adaptive thinking. (MiniMax endpoints no longer use it — their whole model line-up takes `reasoning_effort`.) |
 
 Some OpenAI-compatible gateways require non-standard top-level request body
 fields. Add them with `extra_body` on the provider entry:

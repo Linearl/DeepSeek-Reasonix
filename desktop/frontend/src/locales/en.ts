@@ -4254,7 +4254,7 @@ export const en = {
   "settings.effortProtocolDefault.auto": "Protocol defaults stay stored as empty supported_efforts. Reasonix infers V4 Flash as low|high|max, other known DeepSeek models/endpoints as high|max, OpenAI reasoning as low|medium|high, and unsupported providers as no /effort.",
   "settings.effortProtocolDefault.deepseek": "DeepSeek defaults expose auto|high|max; V4 Flash also supports low. Reasonix keeps thinking enabled and uses reasoning_effort for depth.",
   "settings.effortProtocolDefault.openai": "OpenAI reasoning defaults expose auto|low|medium|high and send ordinary reasoning_effort.",
-  "settings.effortProtocolDefault.minimax": "MiniMax-style endpoints use provider-specific thinking levels such as adaptive|disabled. Add those as custom levels only when the endpoint supports them.",
+  "settings.effortProtocolDefault.minimax": "MiniMax endpoints use the reasoning_effort depth scale (low|medium|high|xhigh|max) across the model line-up; adaptive|disabled is retired. Add custom levels only when the endpoint supports them.",
   "settings.effortProtocolDefault.none": "Effort is disabled for this provider; Reasonix will not send reasoning_effort or thinking controls.",
   "settings.supportedEfforts": "Supported reasoning effort levels",
   "settings.supportedEffortsCustomPlaceholder": "Custom level (press Enter)",

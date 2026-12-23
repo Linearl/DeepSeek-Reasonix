@@ -1,14 +1,13 @@
 // Package openai implements the OpenAI-compatible /chat/completions provider.
-// It self-registers under the "openai" kind, so DeepSeek, MiMo, MiniMax-M3, and
+// It self-registers under the "openai" kind, so DeepSeek, MiMo, MiniMax, and
 // any other OpenAI-compatible endpoint are just config instances rather than
 // code. Each instance picks the wire shape from its base URL:
 //   - api.deepseek.com → emits thinking.type=enabled (DeepSeek-flavor CoT) plus
 //     reasoning_effort as a depth hint.
-//   - api.minimaxi.com / api.minimax.cn → M3 emits thinking.type=adaptive|
-//     disabled (its binary knob) instead of reasoning_effort, since M3 has no
-//     level scale; the effort-scale family — M3.1 (task 1031) and M4 (task
-//     tl2028) — is the inverse: it emits reasoning_effort
-//     low|medium|high|xhigh|max and never thinking.type, which it rejects.
+//   - api.minimaxi.com / api.minimax.io / api.minimax.cn → emits
+//     reasoning_effort low|medium|high|xhigh|max for the whole MiniMax model
+//     line-up and never thinking.type (the endpoint rejects
+//     reasoning_effort=disabled with 400 error 2013).
 //   - open.bigmodel.cn / api.z.ai (Zhipu GLM) → emits thinking.type=enabled|
 //     disabled instead of reasoning_effort, which Zhipu silently ignores.
 //   - api.longcat.chat → emits thinking.type=enabled|disabled and omits
@@ -195,27 +194,16 @@ func New(cfg provider.Config) (provider.Provider, error) {
 		}
 	case minimax:
 		effort = strings.ToLower(strings.TrimSpace(effort))
-		if IsMiniMaxEffortScale(cfg.Model) {
-			// Task 1031 (M3.1) / task tl2028 (M4): the effort-scale family
-			// speaks reasoning_effort, not the M3 binary thinking knob.
-			// "adaptive"/"disabled" would either be a no-op or a guaranteed
-			// 400 (thinking.type=disabled: M3.1 error 2013, M4 "requires
-			// adaptive thinking"), so they are rejected here at boot instead
-			// of failing per-request.
-			switch effort {
-			case "": // auto — omit reasoning_effort; the model defaults to max
-			case "low", "medium", "high", "xhigh", "max":
-			default:
-				return nil, fmt.Errorf("openai: provider %q uses MiniMax reasoning_effort; effort must be low, medium, high, xhigh, or max (thinking cannot be disabled on MiniMax M3.1/M4)", name)
-			}
-		} else {
-			// The adapter capability admits only the binary M3 vocabulary.
-			switch effort {
-			case "": // auto — leave empty so the wire emits thinking.type=adaptive
-			case "adaptive", "disabled":
-			default:
-				return nil, fmt.Errorf("openai: provider %q uses MiniMax thinking; effort must be adaptive or disabled", name)
-			}
+		// MiniMax 的 OpenAI 兼容端点对全系模型统一说
+		// reasoning_effort，并且拒绝 reasoning_effort=disabled（error 2013:
+		// allowed low, medium, high, xhigh, max）。旧「M3 二元
+		// adaptive|disabled」契约已按 20261223 端点实测移除，
+		// 所以这里直接报深度档 usage，不留二元回退。
+		switch effort {
+		case "": // auto — omit reasoning_effort; the model defaults to max
+		case "low", "medium", "high", "xhigh", "max":
+		default:
+			return nil, fmt.Errorf("openai: provider %q uses MiniMax reasoning_effort; effort must be low, medium, high, xhigh, or max (the endpoint rejects reasoning_effort=disabled with 400)", name)
 		}
 	case zhipu:
 		// Zhipu GLM gates chain-of-thought through `thinking.type`
@@ -328,7 +316,7 @@ func New(cfg provider.Config) (provider.Provider, error) {
 		visionDetail:    visionDetail,
 		maxOutputTokens: maxOutputTokens,
 		effort:          effort,
-		requestEfforts:  requestEffortVocabularyFor(cfg.BaseURL, cfg.Model, protocol, supportedEfforts), // task 354: MiMo probes its canonical four-level set; task 1031: M3.1 probes its reasoning_effort domain; task 1388: GLM's gate is protocol-scoped, so a protocol-declaring gateway probes the canonical set too.
+		requestEfforts:  requestEffortVocabularyFor(cfg.BaseURL, protocol, supportedEfforts), // task 354: MiMo probes its canonical four-level set; task 1388: GLM's gate is protocol-scoped, so a protocol-declaring gateway probes the canonical set too; MiniMax probes its reasoning_effort domain host-wide.
 		http:            httpClient,
 		idleTimeout:     defaultStreamIdleTimeout,
 		// The official OpenCode Go chat gateway 400s any message-level `name`
@@ -390,7 +378,7 @@ type client struct {
 	model           string
 	http            *http.Client
 	deepseek        bool
-	minimax         bool   // true for api.minimaxi.com / api.minimax.cn — M3 emits its thinking knob, the M3.1/M4 effort-scale family emits reasoning_effort (task 1031, task tl2028)
+	minimax         bool   // true for api.minimaxi.com / api.minimax.io / api.minimax.cn — emits reasoning_effort for the whole model line-up
 	zhipu           bool   // true for Zhipu GLM (bigmodel.cn / z.ai) — gates thinking via thinking.type, ignores reasoning_effort
 	longcat         bool   // true for LongCat — gates thinking via thinking.type, ignores reasoning_effort
 	kimiK3          bool   // true for the explicit K3 protocol or kimi-k3 on Moonshot's direct API hosts
@@ -403,7 +391,7 @@ type client struct {
 	modelInfo       provider.ModelInfo
 	visionDetail    string        // image_url detail hint (low|high); "" = auto/omit
 	maxOutputTokens int           // resolved total output budget; <=0 omits the optional field
-	effort          string        // reasoning_effort for OpenAI; thinking.type for MiniMax; "" = auto/provider default
+	effort          string        // reasoning_effort for OpenAI/DeepSeek/GLM/MiniMax; "" = auto/provider default
 	requestEfforts  []string      // depth levels a request-scoped EffortOverride may take; empty = overrides ignored (task 334, #9866)
 	idleTimeout     time.Duration // SSE stall watchdog window; defaultStreamIdleTimeout unless a test overrides
 	authed          atomic.Bool   // a request has succeeded — gate transient-401 retry

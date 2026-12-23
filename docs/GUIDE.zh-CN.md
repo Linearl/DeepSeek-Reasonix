@@ -388,7 +388,7 @@ Thinking 覆盖选项：
 | Auto（使用服务默认） | 不写 provider 级 `thinking` 覆盖，让 Reasonix 使用 provider/model 默认行为。 |
 | Enabled（开启） | 对兼容 provider 发送 `thinking.type = "enabled"`。 |
 | Disabled（关闭） | 对兼容 provider 发送 `thinking.type = "disabled"`。DeepSeek 风格 provider 下还会避免继续发送推理深度提示。 |
-| Adaptive（自适应） | 仅在服务文档明确支持 adaptive thinking 时使用，例如 MiniMax-M3 风格端点；语义是发送或保留 `thinking.type = "adaptive"`。 |
+| Adaptive（自适应） | 仅在端点文档明确支持 adaptive thinking 时使用；语义是发送或保留 `thinking.type = "adaptive"`。MiniMax 端点已改用 `reasoning_effort`，不再走这个值。 |
 
 ## 快捷键
 

@@ -89,28 +89,24 @@ func TestNewMiniMaxM4EffortValidation(t *testing.T) {
 	}
 }
 
-// TestNewMiniMaxM3BinaryVocabularyUnchanged: M3 (no suffix) must keep the
-// binary boot vocabulary — low/medium/high are still rejected, adaptive and
-// disabled still accepted (task tl2028 non-goal: M3 behaviour untouched).
-func TestNewMiniMaxM3BinaryVocabularyUnchanged(t *testing.T) {
+// TestNewMiniMaxM3EffortVocabularyUnified: 20261223 端点实测，MiniMax 全系
+// （M3 含）接受 reasoning_effort 的 low|medium|high|xhigh|max，旧的 M3 二元
+// adaptive|disabled 契约已移除；boot 门槛对 M3 与 M4 一致。
+func TestNewMiniMaxM3EffortVocabularyUnified(t *testing.T) {
 	base := provider.Config{Name: "m3", BaseURL: "https://api.minimaxi.com/v1", Model: "MiniMax-M3", APIKey: "k"}
-	for _, ok := range []string{"", "adaptive", "disabled"} {
+	for _, ok := range []string{"", "low", "medium", "high", "xhigh", "max"} {
 		if _, err := New(withEffort(base, ok)); err != nil {
 			t.Errorf("effort=%q should be accepted on M3: %v", ok, err)
 		}
 	}
-	for _, bad := range []string{"low", "medium", "high", "xhigh", "max"} {
+	for _, bad := range []string{"adaptive", "disabled", "none", "off", "turbo"} {
 		_, err := New(withEffort(base, bad))
 		if err == nil {
-			t.Errorf("effort=%q should still be rejected on M3 (binary knob)", bad)
+			t.Errorf("effort=%q should be rejected on M3", bad)
 			continue
 		}
-		// Rejection can surface from either gate — the capability Validate in
-		// configuredEffort ("UNSUPPORTED_REASONING_EFFORT ... supported:
-		// [adaptive disabled]") or the factory's binary branch ("effort must
-		// be adaptive or disabled") — both name the binary vocabulary.
-		if !strings.Contains(err.Error(), "adaptive") || !strings.Contains(err.Error(), "disabled") {
-			t.Errorf("effort=%q error = %q, want the M3 binary vocabulary named", bad, err.Error())
+		if !strings.Contains(err.Error(), "xhigh") {
+			t.Errorf("effort=%q error = %q, want it to name the depth levels", bad, err.Error())
 		}
 	}
 }

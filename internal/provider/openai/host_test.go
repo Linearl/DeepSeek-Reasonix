@@ -177,7 +177,13 @@ func TestIsMiniMax(t *testing.T) {
 		{"https://api.minimax.cn", true},
 		// Regional subdomains under the China apex
 		{"https://cn.minimax.cn/v1", true},
+		// International host — api.minimax.io (the curated minimax-global-api
+		// preset; 20261223: used to fall through to an empty capability)
+		{"https://api.minimax.io/v1", true},
+		{"https://api.minimax.io/anthropic", true},
+		{"https://eu.minimax.io/v1", true},
 		// Apex rejected (same canonical-only policy as minimaxi.com)
+		{"https://minimax.io/v1", false},
 		{"https://minimax.cn/v1", false},
 		{"https://minimaxi.com/v1", false},
 		{"https://minimaxi.com", false},
