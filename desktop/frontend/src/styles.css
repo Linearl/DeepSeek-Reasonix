@@ -32699,6 +32699,25 @@ button.statusbar__mcp:focus-visible {
   text-overflow: ellipsis;
 }
 
+/* tl2437: 任务（subagents）tab 的已结束数量徽标——任务495 把数量并进 label
+   文字（`任务 · 12`），窄栏下整串放不下会连文字一起截。拆成独立 span 后：
+   宽档随 label 显示（小号淡色、非颜色编码），窄栏 ≤304 档整体隐藏（见
+   窄档块），数量由面板标题「已结束 · N」与 tab 的 aria-label/title 全名
+   承载——可访问名称与提示恒完整。 */
+.workbench-dock__tab-count {
+  flex: 0 0 auto;
+  color: var(--fg-faint);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  line-height: 1;
+  transform: translateY(-1px);
+}
+
+.workbench-dock__tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .workbench-dock__tab:hover {
   color: var(--fg-dim);
 }
@@ -32761,6 +32780,47 @@ button.statusbar__mcp:focus-visible {
   min-width: 0;
   max-width: calc(25% - 2.5px);
   box-sizing: border-box;
+}
+
+/* tl2437: 窄栏完整标签档（≤304px）——246 日常窄态 rail 下 25% 格 cell≈52.5px，
+   全图文（衬 22+svg 14+gap 6+两字 26=68）放不下，label ellipsis 恒截单字
+   （tl2090b 遗留形态）。按任务书交付范围①「先收内边距、间隙与装饰图标，必要
+   时只留文字」：svg 折叠 + tab 衬距 11→6 + 图文 gap 归零，文字位=(W-24)/4
+   -3-12，246→40.5px ≥ 两字 26（125% 亦足 32.5），中文两字恒完整单行。4+4
+   格子契约不动（flex-basis 仍 25%），608 单行档不动。断点 304=两层全图文
+   下限 min(base 305, theme 308)-1：305-307 全图文零截断带、≤304 全窄档，
+   中间无截断带（拖动跨断点无「截一刀」形态）。EN 长译文（References≈62px）
+   本档允许稳定换行（normal+anywhere，行数不设限、tab 高度随开）——同一
+   宽度恒定断点，不靠单字/悬停/缩字号辨认。数量后缀（__tab-count）本档隐藏，
+   数量改由面板标题「已结束 · N」与 tab aria-label/title 全名承载。 */
+@container (max-width: 304px) {
+  .workbench-dock__tabs--wrap .workbench-dock__tab {
+    /* flex-basis 显式复述同值（4 列格不动）：tl2090b 守护钉要求每条 wrap
+       tab 规则自带等分声明（25%/12.5% 二选一），此处 25% 同值非漂移。 */
+    flex: 0 0 calc(25% - 2.5px);
+    min-width: 0;
+    max-width: calc(25% - 2.5px);
+    box-sizing: border-box;
+    padding-left: 6px;
+    padding-right: 6px;
+    gap: 0;
+    height: auto;
+    min-height: 24px;
+  }
+
+  .workbench-dock__tabs--wrap .workbench-dock__tab svg {
+    display: none;
+  }
+
+  .workbench-dock__tabs--wrap .workbench-dock__tab-label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
+
+  .workbench-dock__tabs--wrap .workbench-dock__tab-count {
+    display: none;
+  }
 }
 
 /* tl2090b: 特别宽一行 8 个等分全文字档（tl2090 body 规格三档表·特别宽，
@@ -37462,6 +37522,42 @@ button.statusbar__mcp:focus-visible {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* tl2437: 窄栏完整标签档的主题层复述（tl2085 教训同款双层契约——缺这层
+   themed 构建下 0-3-0 的 padding: 0 11px / gap: 6px / height: 27px 会压过
+   base 窄档 0-2-0，窄态 rail 恒 themed 时窄档完全不生效）。断点/降级语义
+   与 base 层窄档块逐字一致（见该块注释）：svg 折叠、衬距 11→6、图文 gap
+   归零、tab 高度随开（min-height 27=theme 原值）、EN 长译文稳定换行、
+   数量后缀隐藏。位置刻意放在上方 label 恢复块之后——同特异性
+   （0-3-0/0-4-0）靠源序取胜，white-space: normal 必须压过该块的 nowrap。 */
+@container (max-width: 304px) {
+  :root[data-theme-style] .workbench-dock__tabs--wrap .workbench-dock__tab {
+    /* 同 base 窄档：flex-basis 显式复述 theme quarter 同值（tl2090b 守护钉）。 */
+    flex: 0 0 calc(25% - 3.5px);
+    min-width: 0;
+    max-width: calc(25% - 3.5px);
+    box-sizing: border-box;
+    padding-left: 6px;
+    padding-right: 6px;
+    gap: 0;
+    height: auto;
+    min-height: 27px;
+  }
+
+  :root[data-theme-style] .workbench-dock__tabs--wrap .workbench-dock__tab svg {
+    display: none;
+  }
+
+  :root[data-theme-style] .workbench-dock__tabs--wrap .workbench-dock__tab-label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
+
+  :root[data-theme-style] .workbench-dock__tabs--wrap .workbench-dock__tab-count {
+    display: none;
+  }
 }
 
 /* Classic and Workbench use compact text tabs in the right dock. A restrained
