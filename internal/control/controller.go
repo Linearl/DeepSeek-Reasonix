@@ -530,6 +530,15 @@ type Controller struct {
 	// runs — so the run loop's session reference cannot change under it.
 	rotating   bool
 	autosaveWG sync.WaitGroup
+	// midTurnCompact / midTurnCompactFocus hold a `/compact [focus]` steer that
+	// was accepted while a turn is running. Instead of injecting the command
+	// text as mid-turn guidance for the model to interpret, the control layer
+	// runs the manual-class compaction directly at the next tool-round gap
+	// (dispatchQueuedAtToolGap) or when the turn closes (finishGuardedTurn).
+	// Both fields are guarded by mu.
+	midTurnCompact      bool
+	midTurnCompactFocus string
+
 	// sessionSettings groups the per-session posture knobs that share one
 	// lifetime: swapped together on session rotation.
 	sessionSettings sessionSettings
@@ -1876,6 +1885,15 @@ func (c *Controller) finishGuardedTurn(err error, completion *guardedTurnComplet
 			// closes). onCompactionSettled drains them when the pass settles.
 			compacting := len(c.parkedTurns) > 0
 			c.mu.Unlock()
+			// A mid-turn /compact that arrived too late for a tool-round gap (the
+			// turn ended without another one): run it now that the turn gate is
+			// clear. An in-flight compaction keeps the request parked for the
+			// next turn's gap instead of blocking here.
+			if c.executor == nil || !c.executor.CompactionInFlight() {
+				if focus, ok := c.takeMidTurnCompact(); ok {
+					c.runMidTurnCompact(focus)
+				}
+			}
 			// 任务807: the gate just closed — reconcile window-era unowned
 			// claims before the kick below, so a stray whose claiming pipeline
 			// died requeues and is re-consumed in the same breath.

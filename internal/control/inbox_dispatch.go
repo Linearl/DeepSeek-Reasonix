@@ -286,6 +286,14 @@ func (c *Controller) dispatchQueuedAtToolGap() {
 	if c.PendingPrompt() {
 		return
 	}
+	// A mid-turn /compact was parked by the steer admission (trySteerInboxItem)
+	// instead of being injected as guidance: run the manual-class compaction
+	// right here, at the gap after the previous tool round, before pulling the
+	// durable queue.
+	if focus, ok := c.takeMidTurnCompact(); ok {
+		c.runMidTurnCompact(focus)
+		return
+	}
 	meta, ok, err := c.nextInboxDispatchItem()
 	if err != nil || !ok {
 		return
