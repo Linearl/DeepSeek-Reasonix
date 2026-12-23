@@ -7366,7 +7366,12 @@ export function Composer({
                   setComposerRunStripExpanded(!runStripExpanded);
                 }}
               >
-                ⋯ {runStripDetailCount}
+                {/* tl2436：「⋯ 6」裸计数入口不明——可见文本明确为「⋯ 运行详情」
+                    （三语键 composer.runStripDetails 既有，aria-label/title 同源）。
+                    runStripDetailCount 仍作为「有无明细可展开」的门槛（零明细
+                    纯对话轮不渲染入口），计数本身不再上屏。展开/折叠记忆
+                    （tl1508b localStorage 单键）不变。 */}
+                ⋯ {t("composer.runStripDetails")}
               </button>
             )}
             <div className="composer-run-strip__detail" hidden={!runStripExpanded}>
