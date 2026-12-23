@@ -1,50 +1,82 @@
-# tl2428 交付：tl2314-earlier-dom 测试在裸 tsx 入口跑崩（React is not defined）
+# DELIVERY · tl2429 · 包167 装机验证小修（节1 引用卡重叠 + 节2 打开方式图标）
 
-- 分支：`fix-tl2428-earlier-dom-react`（基于 main-v2-stable tip `d4625c7fca`）
-- commit：见下方 git log；代码改动仅 1 个文件：`desktop/frontend/src/__tests__/tl2314-earlier-dom.test.tsx`
-- 注：本文件（DELIVERY.md）在 main-v2-stable 上为历史误提交遗留（含未解决冲突标记），沿 tl2361 先例按本件覆盖，滚合时不应带上。
-- 未 merge：留分支待滚合令。
+> 注：DELIVERY.md 在 main-v2-stable 上为各件覆盖复用的回执文件；本 tip 版本
+> 带有 tl2361/tl2420 滚合遗留的未解冲突标记（历史脏状态，非本件引入），本件
+> 按惯例整文件覆盖为本件回执。
 
-## 根因（机制级）
+- 分支：`fix-tl2429-refcard-overlap`（基线 main-v2-stable tip `d4625c7fca`）
+- 工作树：`github-repo/worktrees/wt-tl2429`
+- 分段 commit（各自可回退）：
+  - 节1：`eb57f9ffff` — 引用卡与内联图片重叠（必修）
+  - 节2：`72f7ebfcc6` — 路径 chip「打开方式 ▸」补 FolderOpen 图标（建议项）
+- 禁止本分支自行 merge（合并由用户指定会话执行）。
 
-主 `tsconfig.json` 有 `"exclude": ["src/__tests__"]`。两条入口的 JSX 转换行为分裂：
+## 节1（必修）：引用气泡卡片与内联图片重叠
 
-| 入口 | tsconfig | JSX runtime | 结果 |
-|------|----------|-------------|------|
-| `node scripts/tsx-test.mjs`（门禁/CI 统一面） | 显式传 `tsconfig.tsx-runner.json`（exclude: []，jsx=react-jsx） | automatic | 绿 |
-| `npx tsx <file>`（裸直跑） | 自动发现主 tsconfig.json，但测试文件被 exclude 过滤，jsx 设置不生效 | esbuild 回落 classic（`React.createElement`） | 无 React 绑定即崩 |
+**根因（file:line 级）**：`desktop/frontend/src/styles.css` 中 `.msg-refcard`
+（原 5987 行，`display: flex`）与更靠后的 `.msg-attachment` 基础规则（6459 行，
+`display: grid; grid-template-columns: 38px minmax(0,1fr); height: 64px`）同特
+异性（0-1-0），后者胜出。引用卡 4 个子元素（slot/icon/main/copy）按 2 列 grid
+摆成 2x2：标题区（`.msg-attachment__main`）折到第 2 行第 1 列（仅 38px 宽 →
+标题截断为「人…」），且卡片 `height: 64px` 固定、第 2 行内容溢出卡外，与下方
+`msg-attachments` 图片附件行重叠。实测（修复前）：main bottom 118.4px > 图片区
+top 104.4px，重叠 14px；与用户截图（clipboard-20261223-094752）形态一致。
 
-即：**门禁并非漏跑此文件**（ci-test-plan.mjs `discoveredTests` 自动发现全部 `.test.tsx?`，注释明确记载 exclude 陷阱、刻意统一 runner 面）；破损出在裸 tsx 直跑入口与门禁入口行为不一致。任务书根因两方向均命中——配置差异是环境机制，缺 React 绑定是文件缺陷，本件修后者（最小档）。
+**修复（布局层最小修）**：覆盖规则选择器提为 `.msg-attachment.msg-refcard`
+（0-2-0 稳赢 0-1-0，不依赖文件顺序）。卡片信息结构/图片渲染零改动（non-goals
+遵守）。修复后实测：display=flex，main 单行入卡（bottom 79.9 < 卡底 108.4），
+与图片区零重叠。
 
-## 修复内容（3 处）
+**验收逐条读数**（`src/__tests__/refcard-inline-overlap.test.ts`，playwright
+真实浏览器 + 真实 styles.css，渲染 Message.tsx 实际 DOM 结构，getBoundingClientRect
+重叠检测；19 passed 0 failed）：
+1. 复现路径（引用卡+2 图）：卡/标题区/文字行与图片区及每张图片均不重叠；标题
+   区不溢出卡底（main 91.9 ≤ 卡 108.4）；标题文字完整落在卡内 —— 全 PASS；
+2. 三组合回归：纯引用（B，4 断言 PASS）、纯图片（C，2 断言 PASS）、引用+多图+
+   文件卡（D，4 断言 PASS）；
+3. 破坏即红双向验证：临时撤修复 → 11 failed 8 passed；恢复 → 19 passed。测试
+   内置回退注入用例（`.msg-attachments .msg-refcard { display: grid }`）证明检
+   测器能抓到重叠形态。
+- 复现路径修复后截图：`tmp/reviews/tl2429/复现路径-修复后布局.png`（相对
+  global-workspace 根；卡片单行完整、图片行独立占位）。
 
-1. 文件头补入口契约行（同族格式含 `--tsconfig`；任务书示例省略了该参数，按同族实际格式补全——不带它的裸跑正是踩 exclude 陷阱的入口）：
-   `// Run: tsx --tsconfig tsconfig.tsx-runner.json src/__tests__/tl2314-earlier-dom.test.tsx`
-2. `import { act } from "react"` → `import React from "react"`。
-3. 4 处 `act(` → `React.act(`（click/settle/render/unmount）。**偏离任务书字面说明**：任务书允许「补 import 不动 act」，但那样 React 在 tsc（react-jsx + noUnusedLocals: true）视角是未使用导入，会产生 1 条基线外 TS6133；改用 `React.act`（react@19.3.1 已验证存在）让 React 被真实引用，classic/automatic 双兼容且零 tsc 新增，与同目录已过门禁参照文件（question-jump-bar 的 `React.useState`）同款风格。
+## 节2（建议）：路径 chip 右键「打开方式 ▸」补图标
 
-## 验收读数
+**根因**：`desktop/frontend/src/components/githubLink.tsx` 的 `open-with`
+submenu 项漏传 `icon`——ContextMenu 的 submenu 类型本就支持 icon 字段
+（ContextMenu.tsx `{item.icon}` 渲染），缺省导致该行无图标、与同级四项不对齐。
 
-1. **修前红**：`npx tsx src/__tests__/tl2314-earlier-dom.test.tsx` → `ReferenceError: React is not defined`（58:15，与任务书逐字一致），EXIT=1。
-2. **修后绿-标准入口**：`node scripts/tsx-test.mjs src/__tests__/tl2314-earlier-dom.test.tsx` → `tl2314 pending query, switch, cancel and user gesture passed`，EXIT=0。
-3. **修后绿-裸入口**：`npx tsx src/__tests__/tl2314-earlier-dom.test.tsx` → 同输出，EXIT=0。
-4. **测试族全绿**（标准入口一次 5 文件，FAMILY_EXIT=0）：transcript-find-bar **59/59**、tl2314-earlier-dom、tl2314-earlier-search、tl2314-reversible-page-retention（PASS, 80 retained）、tl2314-earlier-jump（顺带，含 ×3 复现）全过。
-5. **破坏即红对偶**：临时删 `import React from "react"` 行（grep 确认删净）→ 裸入口复现 `ReferenceError: React is not defined`，EXIT=1 → 还原，diff 与修复态一致（10+/5-）。测试真实跑在崩溃路径上，非假绿。
-6. **tsc 基线外报数**（纪律 10）：`node scripts/tsc-test-gate.mjs tsconfig.test.json` 修前（stash 干净 tip）= **32 条**，修后 = **32 条**，earlier-dom 相关 = **0 行**。**本次修复零基线外新增**；存量 32 条在 tl2370/tl2413/tl2420 等其他文件（TS6133/TS2352/TS2345 等），归 tl2417 tsc-legacy-debt 口，非本件范围。
+**修复**：补 `icon: <FolderOpen size={13} />`——与标签页右键菜单同名项
+（TopicbarMoreMenuContent.tsx 480 行 `icon={FolderOpen}`）同款图标、与同级项
+（ExternalLink/FolderOpen/Copy/Save 均 size=13）同尺寸。二级菜单功能内容零改动
+（tl2407 面 non-goal 遵守）。
 
-## 同类面清单与候拍板项（不自行扩大）
+**验收读数**（`src/__tests__/local-path-click-e2e.test.tsx` 用例 4 扩展 2 断言；
+全文件 44 passed 0 failed）：
+- 「Open with ▸」触发行含 `svg.lucide-folder-open`（PASS）；
+- level-1 全部 5 个菜单项图标 width 全等 "13"（`["13","13","13","13","13"]`）——
+  视觉对齐（PASS）；
+- 破坏即红双向验证：临时撤 icon → 1 failed；恢复 → 44 passed。
 
-- **同类面 = 493 个文件**：`src/__tests__/*.tsx` 中用 JSX 但无 `import React`/`import * as React` 的文件共 493 个（含 `tl2314-earlier-jump.test.tsx`），全部标准入口绿、裸 tsx 直跑会崩同错。
-- **候拍板：裸 tsx 直跑入口是否进门禁**
-  - A（维持现状，推荐）：门禁只保 runner 面；本件已把出问题文件修成双入口健壮，其余文件不进裸跑入口即无暴露面。代价：裸跑单文件排障仍会踩崩。
-  - B：门禁补裸跑入口 → 493 文件全炸红，等于强制全测试面补 React 绑定（≈493 文件机械改动 + 未使用导入处置），方向级扩大，需单独立项。
-  - `tl2314-earlier-jump.test.tsx` 同破损（标准入口绿不影响门禁），是否随批补绑定随选项 B 一并拍板。
+## 交付检查（逐项）
 
-## non-goals 遵守
+| 项 | 读数 |
+|----|------|
+| tsc 基线外诊断 | 0（`npx tsc --noEmit` exit 0，零诊断） |
+| check-all-parallel | 17/17 PASS（含 bridge-signatures；fresh wt 先 `wails generate module` 补 gitignored 绑定后过绿） |
+| vite build | exit 0 |
+| bundle 预算 | 全 PASS：initial JS gzip 505.5/506.4、deferred 935.7/936.7、largest deferred 115.4/130.0、largest initial 268.3/269.1、app-shell CSS 142.3/145.4、zh 147.0/147.8、zh-TW 149.2/149.8 |
+| bundle 差值（vs 基线 d4625c7f 同法 build） | gzip 口径各项持平；initial raw JS+CSS 2728.1 vs 2728.0（**+0.1 KiB**，CSS 注释 3 行；预算余量内） |
+| 三语互等 | `final-readiness-locale.test.ts` PASS（zh/en/zh-TW 对齐；本件未改 locale） |
+| repolint 严格模式 | exit 0（clean，6379 baselined / 82+1 exempted） |
 
-- 未动产品代码（tl2314 功能面测试全绿）；未动测试框架/未迁 vitest；find-bar 偶发红未立案（本轮 59/59 全绿复证）。
+## 遗留说明
 
-## 环境备注
-
-- wt 前端 node_modules 为指向主仓的 junction（未 pnpm install）。
-- 复现/验证命令均在 `desktop/frontend` 下执行。
+- fresh worktree 环境：`node_modules`、`wailsjs` 为联接/生成物（均 gitignored，
+  不进 commit）；后续在同 wt 再跑 check-all-parallel 前若 bindings 失效需重跑
+  `wails generate module`（desktop/ 目录下执行）。
+- jsdom 无真实布局，节1 重叠检测按任务书口径走 playwright 真实浏览器（优先
+  PLAYWRIGHT_EXECUTABLE_PATH > msedge > chrome > 内置 chromium），CI Windows
+  runner 自带 Edge 可跑。
+- DELIVERY.md 在 tip 上的历史冲突标记随本件覆盖消除（本分支内）；main-v2-stable
+  上该文件脏状态待滚合时一并收敛。
