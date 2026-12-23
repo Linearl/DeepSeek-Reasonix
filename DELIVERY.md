@@ -1,82 +1,65 @@
-# DELIVERY · tl2429 · 包167 装机验证小修（节1 引用卡重叠 + 节2 打开方式图标）
+# tl2435 交付回执：信箱清理失败和结果未知时明确反馈，防止重复删除
 
-> 注：DELIVERY.md 在 main-v2-stable 上为各件覆盖复用的回执文件；本 tip 版本
-> 带有 tl2361/tl2420 滚合遗留的未解冲突标记（历史脏状态，非本件引入），本件
-> 按惯例整文件覆盖为本件回执。
+- 分支：`fix-tl2435b-inbox-clear-feedback`（基线 bf68574e50，即任务书核对的最新稳定线 tip）
+- 分段 commit：
+  - `89d92c960a` feat——四态反馈实现 + 三语 8 键 + CSS 状态槽（5 文件，+251/−36）
+  - `51ae976754` test——验收矩阵三行×全路径 + 反例契约（486 行）
+  - `5bfaf24a8e` chore——bundle 抬线 no-drip + repolint file-size 基线登记
+- 任务书：`docs/reasonix/tasklist/任务书/tl2435-body.md`；评估报告清单第 4 项（#mail）
+- 环境：Windows 10.0.26300 / Node v24.3.0 / wt-tl2435b（frontend node_modules=主仓 junction）
 
-- 分支：`fix-tl2429-refcard-overlap`（基线 main-v2-stable tip `d4625c7fca`）
-- 工作树：`github-repo/worktrees/wt-tl2429`
-- 分段 commit（各自可回退）：
-  - 节1：`eb57f9ffff` — 引用卡与内联图片重叠（必修）
-  - 节2：`72f7ebfcc6` — 路径 chip「打开方式 ▸」补 FolderOpen 图标（建议项）
-- 禁止本分支自行 merge（合并由用户指定会话执行）。
+## ⚠️ 事故记录：原工作树 wt-tl2435 被并行会话踩踏（必须报协调线）
 
-## 节1（必修）：引用气泡卡片与内联图片重叠
+实施中途发现 **wt-tl2435 上有另一会话在做 tl2434（fix-tl2434-turn-tally）**：它切走了分支、写入了自己的 11 文件改动，且两会话的 git stash 栈互踩——我 stash 后 pop 到了对方的 stash，我自己的 stash 被对方 pop/drop 后丢失（fsck 扫 unreachable commit 未寻回）。
 
-**根因（file:line 级）**：`desktop/frontend/src/styles.css` 中 `.msg-refcard`
-（原 5987 行，`display: flex`）与更靠后的 `.msg-attachment` 基础规则（6459 行，
-`display: grid; grid-template-columns: 38px minmax(0,1fr); height: 64px`）同特
-异性（0-1-0），后者胜出。引用卡 4 个子元素（slot/icon/main/copy）按 2 列 grid
-摆成 2x2：标题区（`.msg-attachment__main`）折到第 2 行第 1 列（仅 38px 宽 →
-标题截断为「人…」），且卡片 `height: 64px` 固定、第 2 行内容溢出卡外，与下方
-`msg-attachments` 图片附件行重叠。实测（修复前）：main bottom 118.4px > 图片区
-top 104.4px，重叠 14px；与用户截图（clipboard-20261223-094752）形态一致。
+处置：放弃 wt-tl2435（留给 tl2434），改在新建的 **wt-tl2435b** 上从 bf68574e50 完整重放全部改动并重新走完全部验证。分支名从任务书约定的 `fix-tl2435-inbox-clear-feedback` 改为 `fix-tl2435b-inbox-clear-feedback`（原名被 tl2434 会话占用中，不强抢）。旧 wt 内我方文件已全部消失、无残留需要清理；tl2434 的改动未被我触碰（除一次 stash/pop 往返，内容已原样还原在该 wt 工作树）。
 
-**修复（布局层最小修）**：覆盖规则选择器提为 `.msg-attachment.msg-refcard`
-（0-2-0 稳赢 0-1-0，不依赖文件顺序）。卡片信息结构/图片渲染零改动（non-goals
-遵守）。修复后实测：display=flex，main 单行入卡（bottom 79.9 < 卡底 108.4），
-与图片区零重叠。
+**教训建议**（供协调线沉淀）：wt 独占纪律需在派单时显式带 wt 名；git stash 在共享 wt 上是危险操作（栈是全局的，两会话并发 stash/pop 必然互踩），多会话并行期应禁用 stash、改用 `git diff > patch` 存档。
 
-**验收逐条读数**（`src/__tests__/refcard-inline-overlap.test.ts`，playwright
-真实浏览器 + 真实 styles.css，渲染 Message.tsx 实际 DOM 结构，getBoundingClientRect
-重叠检测；19 passed 0 failed）：
-1. 复现路径（引用卡+2 图）：卡/标题区/文字行与图片区及每张图片均不重叠；标题
-   区不溢出卡底（main 91.9 ≤ 卡 108.4）；标题文字完整落在卡内 —— 全 PASS；
-2. 三组合回归：纯引用（B，4 断言 PASS）、纯图片（C，2 断言 PASS）、引用+多图+
-   文件卡（D，4 断言 PASS）；
-3. 破坏即红双向验证：临时撤修复 → 11 failed 8 passed；恢复 → 19 passed。测试
-   内置回退注入用例（`.msg-attachments .msg-refcard { display: grid }`）证明检
-   测器能抓到重叠形态。
-- 复现路径修复后截图：`tmp/reviews/tl2429/复现路径-修复后布局.png`（相对
-  global-workspace 根；卡片单行完整、图片行独立占位）。
+## 交付范围逐条读数
 
-## 节2（建议）：路径 chip 右键「打开方式 ▸」补图标
+| 任务书条目 | 实现 | 证据 |
+|---|---|---|
+| ① 原操作位置及时显示处理中/成功/失败/结果待确认 | 维护行反馈槽 `.collab-inbox-panel__cleanstatus`，四态全在原地 | 测试②③段 statusSlot 断言 |
+| ① 清除上次成功提示和旧计时器 | runCleanAction 入口清 note/ack 两计时器+旧状态 | 测试②「失败后再操作」无遗留失败、成功提示保留期后消失 |
+| ① 读屏可感知 | failed=role=alert；其余 role=status+aria-live=polite | 测试断言 role 属性逐态 |
+| ① 错误保留到用户处置，不回显内部异常 | 失败/未知不自动消失；失败附「知道了」键；异常原文只进 reportFrontendLog | 测试②「persists until dealt」「NOT echoes secret-internal-detail」 |
+| ② 成功按回执更新列表和移除数 | setSnapshot(result.snapshot)+成功文案带 removed | 测试②「Cleaned 3」「Cleared — removed 5」+列表断言 |
+| ② 明确失败保留列表与筛选 | 失败不动 snapshot/选择/筛选 | 测试②「keeps the list / keeps the selection」 |
+| ② 回执丢失提示「未能确认清理结果」，只读刷新 | unknown 文案+「刷新核对」按钮仅调 refresh()（List 读口） | 测试③「exactly one read」「NEVER re-issues the delete call」 |
+| ② 刷新不推断成功、禁止自动重发 | 无任何自动重发路径；迟到回执一律不应用仅留痕 | 测试③ late receipt 三断言 |
+| ③ 全库确认保留+allTotal 优先+缺数省略确数 | allTotal!==undefined 用确数文案，否则 NoTotal 文案（范围句保留） | 测试①「all 6 archive entries」/「omits the count」 |
+| ③ 区分筛选/已选/已加载与实际删除 | 确认只报全库数；筛选/已选数不进对话框；成功移除数单独回执 | 测试①「does not mix in the selection count」 |
 
-**根因**：`desktop/frontend/src/components/githubLink.tsx` 的 `open-with`
-submenu 项漏传 `icon`——ContextMenu 的 submenu 类型本就支持 icon 字段
-（ContextMenu.tsx `{item.icon}` 渲染），缺省导致该行无图标、与同级四项不对齐。
+## 验收矩阵结果（全过）
 
-**修复**：补 `icon: <FolderOpen size={13} />`——与标签页右键菜单同名项
-（TopicbarMoreMenuContent.tsx 480 行 `icon={FolderOpen}`）同款图标、与同级项
-（ExternalLink/FolderOpen/Copy/Save 均 size=13）同尺寸。二级菜单功能内容零改动
-（tl2407 面 non-goal 遵守）。
+| 矩阵行 | 结果 |
+|---|---|
+| 全库 6/筛选 2/选择 1/缺 allTotal | 展示 6 ✓；缺 allTotal 不写确数 ✓；取消 0 请求 ✓；重复点击恰 1 次 ✓ |
+| 成功/移除 0/明确拒绝/失败后再操作 | 状态准确 ✓；无遗留成功提示（保留期后消失+新操作清除）✓；保留期与清理条件下拉不受影响 ✓ |
+| 丢回执→刷新成功/失败→旧请求迟到 | 显示结果未知 ✓；刷新只读 ✓；旧响应不覆盖更新视图 ✓；无重复删除（全程 1 次删除调用）✓ |
 
-**验收读数**（`src/__tests__/local-path-click-e2e.test.tsx` 用例 4 扩展 2 断言；
-全文件 44 passed 0 failed）：
-- 「Open with ▸」触发行含 `svg.lucide-folder-open`（PASS）；
-- level-1 全部 5 个菜单项图标 width 全等 "13"（`["13","13","13","13","13"]`）——
-  视觉对齐（PASS）；
-- 破坏即红双向验证：临时撤 icon → 1 failed；恢复 → 44 passed。
+反例（任务书钦定，均已实测红后还原）：
+- **吞异常仅记日志**：注释掉 `setCleanFeedback({kind:"failed"})` → 测试死于 `② failure uses role=alert`（actual 'status'，失败提示未渲染）。
+- **刷新再次调用删除接口**：unknown 槽刷新按钮改调 `b.CleanCollabMailNow()` → 测试死于 `verify-refresh NEVER re-issues the delete call`（actual 1, expected 2）。
+- 两形态还原后全绿复验通过。
 
-## 交付检查（逐项）
+## 门禁读数
 
-| 项 | 读数 |
-|----|------|
-| tsc 基线外诊断 | 0（`npx tsc --noEmit` exit 0，零诊断） |
-| check-all-parallel | 17/17 PASS（含 bridge-signatures；fresh wt 先 `wails generate module` 补 gitignored 绑定后过绿） |
-| vite build | exit 0 |
-| bundle 预算 | 全 PASS：initial JS gzip 505.5/506.4、deferred 935.7/936.7、largest deferred 115.4/130.0、largest initial 268.3/269.1、app-shell CSS 142.3/145.4、zh 147.0/147.8、zh-TW 149.2/149.8 |
-| bundle 差值（vs 基线 d4625c7f 同法 build） | gzip 口径各项持平；initial raw JS+CSS 2728.1 vs 2728.0（**+0.1 KiB**，CSS 注释 3 行；预算余量内） |
-| 三语互等 | `final-readiness-locale.test.ts` PASS（zh/en/zh-TW 对齐；本件未改 locale） |
-| repolint 严格模式 | exit 0（clean，6379 baselined / 82+1 exempted） |
+- **测试**：`node scripts/tsx-test.mjs src/__tests__/tl2435-inbox-clear-feedback.test.tsx` 绿，**×3 连跑全绿**（回执竞态=偶发口径）；回归 6 件（collab-inbox-delete/failure/panel/degraded/batch-dispose + task620-ui-fixes）全绿。
+- **tsc**（`node scripts/tsc-test-gate.mjs`）：本件基线外诊断 **0**；全仓 33 条均为预存（tl2420 等非本件文件，tip 同值）。
+- **构建**：`vite build` exit 0；`check-bundle-budget.mjs` 全 PASS——initial raw 2728.3/2729.2 KiB（超 0.1 触线，照 09-30 步长 **+1.0 no-drip 抬线**至 2729.2，独立 commit `5bfaf24a8e` 报备）；其余 gzip/懒边界各线全过。
+- **三语互等**：三语 key 集合运行时互等 PASS（7002 keys）；tl2435 新增 8 键三语齐备 PASS；配色全走主题 token（--danger/--warn/--fg-dim），浅/深/自定义主题自动跟随。
+- **repolint 严格模式**：`go run ./tools/repolint`（不带 -update）**exit 0**（6378 baselined findings 全量绿）。本件对 file-size 的增量经 `-update` 登记（essay 类自动通道）：CollabInboxPanel.tsx 1753→1918 行，justify 见下。
 
-## 遗留说明
+## 候拍板 / 遗留
 
-- fresh worktree 环境：`node_modules`、`wailsjs` 为联接/生成物（均 gitignored，
-  不进 commit）；后续在同 wt 再跑 check-all-parallel 前若 bindings 失效需重跑
-  `wails generate module`（desktop/ 目录下执行）。
-- jsdom 无真实布局，节1 重叠检测按任务书口径走 playwright 真实浏览器（优先
-  PLAYWRIGHT_EXECUTABLE_PATH > msedge > chrome > 内置 chromium），CI Windows
-  runner 自带 Edge 可跑。
-- DELIVERY.md 在 tip 上的历史冲突标记随本件覆盖消除（本分支内）；main-v2-stable
-  上该文件脏状态待滚合时一并收敛。
+1. **CollabInboxPanel.tsx 巨石化**（候拍板）：tip 上已 1753 行（grandfathered 953/800），本件四态反馈净增 165 行至 1918。拆分不在本件范围（任务书 non-goals 限定反馈与防重复）；建议 tl2439 布局复用入口时一并议「反馈槽+清理状态机抽独立模块」，或另立重构任务。
+2. **unknown 锁定范围**（自主决策，报备）：结果未知期间只禁两条清理路径按钮，不禁批量删除/已读/保留期等（它们不是删除路径、批量删除另有独立确认；最小影响面原则）。装机验证如认为应扩大锁定面，一行改动可调。
+3. **unknown 进入时机=15s 回执窗口**（自主决策，报备）：桌面 IPC 正常毫秒级回包，15s 已极保守；测试经 props 注入短窗口。如装机认为需要更短/更长，改 `collabCleanAckTimeoutMs` 常量即可。
+4. 处理中态为文案（「正在清理…」）+按钮禁用，无进度条（清理是单次 IPC 调用无进度事件，无从做真进度）。
+
+## 未覆盖项
+
+- 真机（Reasonix 桌面壳内）人工走查未做（本代理无桌面壳环境）：浅色/深色主题下状态槽视觉、读屏（NVDA）实际播报效果，建议装机验收时肉眼复核——CSS 全走 token、role/aria-live 已按 ARIA 规范落，风险低。
+- Chains/派发视图下触发清理的入口只有维护行（视图无关），已由组件级测试覆盖；派发视图自身无清理入口，不在矩阵内。
