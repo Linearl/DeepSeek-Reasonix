@@ -361,7 +361,11 @@ console.log("\ntask 562 lab three-tier badges");
   // inputSelection 两页随页退役出豁免清单（两侧注册表同步退役，tl1855
   // startupSplash 先例）。tl2053 B3：sessionWall 入 feOnly——Go 渲染表条目
   // 随撤开关退役，前端注册表标注保留（图墙 pick 徽章面）。
-  ok(JSON.stringify(feOnly) === JSON.stringify(["autonomousIdleTerminate", "autopilot", "coldCacheCompact", "collabHub", "eventWaitRecheck", "fallbackModel", "gcPercent", "glmPlanUsage", "goalTokenBudgetM", "heartbeatRotation", "idleReleaseMinutes", "interactionPresentation", "logManagement", "loopStreakNote", "opencodeGoUsage", "reasoningOnlyContinuation", "resourceGovernance", "runtimeObservability", "searchHistory", "sessionCollab", "sessionStorage", "sessionTaskPanels", "sessionWall", "smartAutomation", "tabManagement", "usageMonitoring", "viewLayout", "workflowPanel", "workflowTemplates"]),
+  // tl2448 段3：sessionCollab 出 feOnly——Go 渲染表档位登记随家族子键徽章
+  // 面重建（tier=stable 条目回归，键挂 session_collab_background/
+  // session_collab_reply_nudge 两家族子键，主开关退役不变）；两子键同名 id
+  // 前端注册（行级稳定徽章）入 feOnly（Go 无同名条目）。
+  ok(JSON.stringify(feOnly) === JSON.stringify(["autonomousIdleTerminate", "autopilot", "coldCacheCompact", "collabHub", "eventWaitRecheck", "fallbackModel", "gcPercent", "glmPlanUsage", "goalTokenBudgetM", "heartbeatRotation", "idleReleaseMinutes", "interactionPresentation", "logManagement", "loopStreakNote", "opencodeGoUsage", "reasoningOnlyContinuation", "resourceGovernance", "runtimeObservability", "searchHistory", "sessionCollabBackground", "sessionCollabReplyNudge", "sessionStorage", "sessionTaskPanels", "sessionWall", "smartAutomation", "tabManagement", "usageMonitoring", "viewLayout", "workflowPanel", "workflowTemplates"]),
     `frontend-only ids are exactly the display/json-bridge/container exemptions (got ${JSON.stringify(feOnly)})`);
   let mismatch = 0;
   for (const id of feIds) {

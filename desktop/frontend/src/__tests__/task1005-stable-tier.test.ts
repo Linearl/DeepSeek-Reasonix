@@ -102,13 +102,18 @@ console.log("\ntask 1005 lab stable tier (batch-1 transfer + locked display + de
   // 判据 D13）：cdpDebugPort 开关恢复并回归 Go 表 stable 行（归「本地服务」
   // 页，不进实验室）；LabTierStable 枚举保留。
   const goRender = readRepo("internal/config/render.go");
+  // tl2448 段3（2026-12-23 拍板家族子键层）：sessionCollab 档位登记随家族子
+  // 键徽章面回归——条目正钉换代（renderKeys 恰收 session_collab_background/
+  // reply_nudge 两活键，owner=automation），主键 experimental_session_collab
+  // 退役不变（无开关、无批量面——labBulkExcluded 显式登记承接 tl1741 拍板）。
   ok(!goRender.includes('{"autopilot", LabTierStable,') &&
-     !goRender.includes('{"sessionCollab", LabTierStable,') &&
+     goRender.includes('{"sessionCollab", LabTierStable, []string{"session_collab_background", "session_collab_reply_nudge"}, "automation"}') &&
+     !goRender.includes('"experimental_session_collab"') &&
      goRender.includes('{"fullAccess", LabTierStable,') &&
      goRender.includes('{"cdpDebugPort", LabTierStable,') &&
      !goRender.includes('{"runtimeReuse", LabTierStable,') &&
      goRender.includes('LabTierStable      LabTier = "stable"'),
-    "Go labFeatureTiers retires three stable rows and keeps fullAccess + restored cdpDebugPort (tl1741 + tl1901)");
+    "Go labFeatureTiers retires autopilot/runtimeReuse, keeps fullAccess + restored cdpDebugPort + tl2448 sessionCollab family-keys-only registration (tl1741 + tl1901 + tl2448)");
   // tl1741 打回返修（20261122 用户裁定「stable 清主选项、子选项保留配置」）：
   // 布局数据（yaml+默认）重新承载四项卡体（无主开关形态），Go 表退役面不回
   // （三键出表维持）——卡片展示面与撤开关语义并存。

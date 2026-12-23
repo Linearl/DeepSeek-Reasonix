@@ -1,64 +1,77 @@
-# tl2427r2 交付回执：CodeQL allocation-size-overflow #836-841 形态升级——tl2427 钳制式被否决，升级 tl2207 单一 len 认证形态
+# tl2448 交付回执：实验室批量开关推荐档缺口三段合一件（批量层实证+徽章层摘行+家族子键层补徽章）
 
-> 注：DELIVERY.md 在 main-v2-stable 上为各件覆盖复用的回执文件，本件按惯例整文件覆盖为本件回执（tip 原文含 tl2430/tl2443 回执冲突残留标记 `<<<<<<< HEAD`/`>>>>>>> fix-tl2430-refcard-oscillation`，本覆盖一并清除）。
+> 注：DELIVERY.md 在 main-v2-stable 上为各件覆盖复用的回执文件，本件按惯例整文件覆盖为本件回执。
 
-分支：`fix-tl2427r2-single-len`（自 main-v2-stable tip `8898978e75` 建工作树 `wt-tl2427r2`）· 20261223
+- 分支：`fix-tl2448-lab-bulk-gap`（自 main-v2-stable tip `0e44265fec` 建工作树 `wt-tl2448`）· 20261223
+- 任务书：tl2448（P2，20261223 用户拍板方案 A+徽章层 a 案+家族子键层补注册，随包 168 出包前落地）
+- 分析报告：`docs/reasonix/issues/reports/调研报告【非诊断】/实验室推荐档批量开启缺口分析-20261223.md`
 
-## 1. 为什么返工：定谳证据链
+## 分段 commit（断点制，各自可回退）
 
-tl2427 的「len 求和 + 具名常量钳制」形态被**新版 CodeQL 否决**：alert #836-841（6 个 alert，5 处代码位，`boot.go appendUniquePaths` 双 alert 同行——与 tl2427 时 #830/#831 同款分布）**精确落在钳制代码的求和项上**。定谳 token：#836 = `internal/agent/projection.go:993:22-34` = `len(grafted)`（`hint := len(body) + len(grafted)` 的求和项）。
+| sha | 段 | 内容 |
+|---|---|---|
+| `eda6629246` | 附带收口 | check-bundle-budget 棘轮冲突残留修复（tl2432/tl2430 同日双抬线滚合冲突标记阻塞出包链，取 max=2731.8） |
+| `bc9377f54b` | 段2 | stalledIntentNudge/standardContinuation 两行摘除+概要同步+task1099 断言换代（+31/-54） |
+| `825c24519d` | 段3 | sessionCollab 家族子键登记面重建+徽章面+562/1005/2069 断言换代+repolint 基线随件（8 文件，+48/-10） |
 
-这与 tl2207（`cf4a5b7b54`）历史完全同构：tl2176 首版「钳制 n 后保留 make(n+1) 算术」被 #370 六轮复扫持续标记，改**单一 len 形态**（尺寸位无任何加减算术）后 closed 永不再红。仓库认证先例：`internal/tool/builtin/linerange_edit.go:81`——「容量提示只取单一 len（无加减算术，32 位下不可溢出）；实际长度由 append 摊销兜底，行为不变」，六轮复扫未再红。
+## 段1：批量层——主线现值已满足拍板意图，零代码变更（实证记录）
 
-**结论：钳制式在本仓 allocation 族已两代实证不可闭（#370、#836-841），唯一两次认证 closed 的形态 = 尺寸位无算术。本件将 tl2427 的 5 处钳制式全部升级为单一 len 形态。**
+**重大偏差说明：分析报告的缺口清单与 main-v2-stable 现值不符。** 逐项实测核对：
 
-## 2. 逐处形态对照（旧 → 新）
+- 报告声称「labBulkSetters 33 项登记 vs 表A 62 项、12 项推荐子项静默跳过」。**实测主线 tip：setter 52 项、excluded 5 项；表A 62 项；推荐档 38 项 → PlanLabBulk(recommended/on) 输出 Targets=37 + Skipped 仅 3 条（fullAccess/cdpDebugPort=danger_gate、messageMerge=not_bool_switch），零 no_bulk_setter。**
+- 报告缺口 12 项清单逐项核对：11 项布尔 setter **全部在位**（pinnedIndex tl1193b 20261029 入表、multiEdit 族 tl-1218 20261028、toolOptimizations/editEvidenceRelaxed 20261019-21 等，git blame 实锤）；messageMerge 在 labBulkExcluded:245 正确排除。**全部不是缺口。**
+- 任务书要求的破坏即红门 `TestLabBulkSettersCoverRecommended`：**等价门已存在且覆盖面更大**——`TestLabBulkSettersRegistryHygiene`（lab_bulk_test.go:233，tl1006 首版 20261019 即含覆盖率检查段:248-264）遍历表A **推荐档+可选档**强制 setter∪excluded 二选一，缺失即红。不新增子集重复测试（防双真相源）。
 
-| # | alert | 位置 | 旧（tl2427 钳制式） | 新（tl2207 单一 len） |
-|---|---|---|---|---|
-| 1 | #836 | `internal/agent/projection.go` `concatGraftedBody` | `hint := len(body)+len(grafted)`; `if hint > graftMigratedMaxMessages(500k)`; `make(..., 0, hint)` | `make([]provider.Message, 0, len(body))`；常量删除 |
-| 2 | — | `internal/agent/projection_graft_reanchor_tl2366.go:288` `reanchorSummaryWrapperContent` | `hint := len(lines)+1`; `if hint > summaryReanchorMaxLines(1M)`; `make(..., 0, hint)` | `make([]string, 0, len(lines))`；常量删除 |
-| 3 | — | `internal/plugin/transport_stdio.go:508` `setEnvValue` | `hint := len(env)+1`; `if hint > envMergeMaxEntries(100k)`; `make(..., 0, hint)` | `make([]string, 0, len(env))`；常量删除 |
-| 4 | — | `internal/plugin/known_overrides.go:138` `mergeDefaultEnv` | `hint := len(existing)+1`; `if hint > defaultEnvMaxEntries(100k)`; `make(map, hint)` | `make(map[string]string, len(existing))`；常量删除 |
-| 5 | 双 alert 同行 | `internal/boot/boot.go:3940` `appendUniquePaths` | `hint := len(out)+len(extra)`; `if hint > uniquePathsMaxEntries(100k)`; `make(map, hint)` | `make(map[string]struct{}, len(out))`；常量删除 |
+**验收读数**：临时枚举测试（跑后即删）输出：`表A 总数=62 推荐=38 stable=2；Targets=37；11 项 watched 全部 inTargets=true；Skipped=3 条全部带显式原因码；setter=52 excluded=5`。internal/config 全量 `ok 66.5s`。
 
-5 个常量（500k/1M/100k×3）连同钳制分支全部删除：单一 len 形态下 `len(x)` 上限即既有 slice/map 长度，不可溢出，钳制失去存在语义（减法优先；先例 linerange_edit.go 同样无常量）。5 处均沿先例注释形态注明「实际长度由 append/map 摊销兜底，行为不变」。
+结论：段1 拍板意图（推荐档批量全生效+防复发门）主线已满足，本件不重复落地。报告偏差疑源：装机版弹窗截图可能来自旧版本（用户实装包基线），或登记数统计口径有误——建议协调线知悉，若装机复验仍现 skip.no_bulk_setter 请回传弹窗明细逐项核对。
 
-## 3. 测试改写说明
+## 段2：徽章层 a 案——摘行（sha bc9377f54b）
 
-原 tl2427 破坏即红族的「cap>len 真红断言」在单一 len 形态下失效（`cap==len(body)` 起步，append 增长后 cap 断言失去判别力），按任务书要求改写为「hint 取值=单一 len 且无算术」的可执行断言，两层：
+按 tl1569 拍板语义收口「摘徽章不摘行」执行缺口：
 
-**层 1：go/parser 形态守卫（破坏即红，tl2207 `history_delta_allocshape_test.go` 同款配方，各包新增 `allocshape_tl2427_test.go`）**
-- 判据①：治理函数体内**任何 `len()` 不得作为加减二元运算的操作数**（抓钳制式回归 `hint := len(a)+len(b)` / `len(a)+1`——正是 #836-841 的落点形态，钳制救不了）。
-- 判据②：make 尺寸/容量位禁任何算术（含一元负号），抓直通式回归 `make(T, 0, len(a)+1)`。
-- 假绿护栏：治理函数定位失败即 Fatal（防改名后守卫空转）；函数内未见 make 即 Fatal（分配点丢失）。
-- 覆盖：agent `concatGraftedBody`+`reanchorSummaryWrapperContent`；plugin `setEnvValue`+`mergeDefaultEnv`；boot `appendUniquePaths`。
+- `ExperimentalLabSection.tsx`：「后台与续跑」族卡内 stalledIntentNudge/standardContinuation 两个开关行整块摘除（tl1569 已定「[agent] 正式键恒开摘实验徽章」，行还在卡里可切换=拍板语义与渲染现状自相矛盾）；smartAutomation 卡顶部概要列表（set-lab-brief）同步摘该两项（概要不提卡里不存在的开关）。
+- **不动面**：SetStalledIntentNudge/SetStandardContinuation 的 Go API（binds_settings.go）、配置键（config.go/edit.go/render 渲染行）、boot 消费链、卡灯 onKeys 灯键（tl1569 出表时既定口径）、settingsViewTypes 字段、locale 键（brief 孤儿键保留不删，无引用无碍）。
+- 测试随件换代：task1099 ② 行正钉改**负钉防回潮**（裸 label/labLabel 两形态+卡内 setter 接线负钉；正则锚定行尾引号，settings.*Hint 兄弟键不误伤）；④ setter 接线清单摘两条；头注更新。
 
-**破坏即红实证**：临时将 `concatGraftedBody` 回退 tl2427 钳制式（`hint := len(body)+len(grafted)`+钳制），守卫当场红——`allocshape_tl2427_test.go:88: projection.go:988: len() as operand of binary +——钳制式求和形态回归`，与 CodeQL alert #836 落点同形态。验后立即复原，复原后全绿。
+**验收读数**：task1099 `51 passed, 0 failed`。
 
-**层 2：行为等价回归（原三包 `alloc_barrier_tl2427_test.go` 改写）**
-- 可达输入逐字节回归保留；「超界输入钳制必走」段删除（钳制已不存在，无验证对象），收敛为「hint < 实际需求」的 **append/map 摊销兜底回归**（这是单一 len 形态的行为承诺）：concat 3000+5 条零截断保序、reanchor 5000 行 wrapper +1 声明行完整、setEnvValue 5000+1 条零截断、mergeDefaultEnv 3000+1 条全保留、appendUniquePaths 3000+2001 条去重保序。原 50 万条级循环随之收敛，测试显著提速。
+## 段3：家族子键层——sessionCollabBackground/ReplyNudge 补徽章（sha 825c24519d）
 
-## 4. 同机制影响面（已修 ≠ 已排查）
+- **Go 端登记面**（internal/config/render.go）：表A 重建 `{"sessionCollab", LabTierStable, []string{"session_collab_background", "session_collab_reply_nudge"}, "automation"}`——主键 experimental_session_collab 退役不变（tl1741 拍板：无开关无批量面），renderKeys 仅收拍板两活键；labSpecialKeys 补两键 owner 登记（非 experimental_ 前缀实验室键此前漏账）；labBulkExcluded 显式登记 `sessionCollab: no_bulk_setter`（stable 档进批量计划不走静默兜底；TestLabBulkSettersRegistryHygiene 反向门禁 excluded⊆表A 亦满足）。
+- **前端徽章面**：experimentTiers.ts 两子键同名注册 tier=stable 跟家族（类型联合+注册表）；ExperimentalLabSection.tsx 两行 label 包 labLabel 出稳定徽章（此前硬编码 t() 从未有徽章=报告附录「徽章层」根因）。默认关语义不变（档位只表达成熟度；行级开关不接 labStableLocked，collabHub 特例豁免同口径）。
+- 测试随件换代：562 ③ feOnly 精确清单（sessionCollab 出→两侧共享；两子键 id 入 feOnly）；1005 Go 表断言随拍板换代（sessionCollab 条目负钉→正钉 renderKeys 恰两键+主键退役负钉维持）；2069 ⑥ 行键闭包正则补 labLabel 形态（floor guard 12 键不因徽章包装跌出）。
+- 批量面零行为变化实证：excluded 登记后 PlanLabBulk 各 scope 的 Targets 集合不变（TestLabBulkRecommendedOffCoversFourStableAndNotSilent / TestLabBulkStableScopeTargetsBulkableStable 全绿；sessionCollab 经 excluded 落 Skipped 带显式原因码）。
 
-全仓仍有约 80 处 `make` 尺寸/容量位含 len 算术的形态（`internal/acp/dispatch.go:549`、`internal/agent/compact_ranges.go:737` 等），**均未被本轮 #836-841 及此前各轮 alert 标记**（CodeQL 按可达无界输入逐处判定，非一刀切；其中多处输入结构有界，如 `len(cfg.Providers)+4`）。本件治理范围以 alert 落位为准，形态守卫只挂本件 5 个治理函数——全仓铺开属新立项面（动面大、需逐处行为核对），不由本件擅自扩大，候主会话拍板是否立项。
+## 门禁读数
 
-## 5. 门禁读数
-
-| 门 | 读数 |
+| 门 | 结果 |
 |---|---|
-| go build 三包 | 零红 |
-| go vet 三包 | 零红（含 _test） |
-| gofmt | 本件 11 文件全净；三包偏差文件 36 个均为 tip 提交预存（8 个甄别件逐一 `git show 8898978e75:<f> \| gofmt -d` 实证预存，全为 import 排序类轻微偏差；主仓工作树 gofmt 读数 29 因含他线在飞 staged 改动不可作基线，已弃用） |
-| TestTl2427 六件 | 三包全绿（agent 3 件 1.6s / plugin 3 件 0.24s / boot 2 件 0.30s） |
-| 破坏即红实证 | 回退钳制式当场红：`projection.go:988: len() as operand of binary +`（与 alert #836 同形态）；复原后全绿 |
-| repolint 严格（不带 -update） | **exit 0 clean**（6379 baselined, 82 desktop-exempt；本件净 -20 行零新增） |
-| plugin 全量 | ok 55.9s |
-| agent 全量 | 首跑 FAIL 601.3s＝**默认 600s 包级超时杀进程，非断言红**（首跑三包并行+agent 冷缓存拖慢，`testing.go:2101` 栈=timeout panic 形态；tl2427 旧交付同包 693.8s ok 亦证需 >600s）。带 `-timeout 25m` 单包重跑：**ok 652.844s，零失败（FAIL 行计数 0），AGENT_EXIT=0**——归因坐实（执行时长 652.8s>600s，首跑必被默认 timeout 杀） |
-| boot 全量 | ok 469.4s |
+| Go internal/config 全量 | `ok 66.5s`（独立 GOCACHE=%TEMP%\gocache-iso-tl2448） |
+| Go lab 族定向（TestLabBulk*/TestLabStable*/TestRetiredLab*/TestExperimentalKeys*/TestLabOwner*/TestLabMirror*） | 全绿 11.5s |
+| gofmt（两改动文件） | 干净（render.go/lab_bulk.go gofmt -l 零输出；仓内 5 个他文件预存 gofmt 漂移基点同值非本件） |
+| repolint 严格模式（不带 -update 复验） | **exit 0**；基线 -update 随件 5 处 file-size（render.go +8=段3 登记净增走复杂度自动通道 AGENTS.md 10c③；ExperimentalLabSection -30=段2 摘行；projection.go/boot.go 两处预存余额 shrink 收口；limits 总额跟随） |
+| 前端关联测试族（lab/experiment/tier/settings/collab 等 61 套件） | 全绿（1005 21+2069 233+562 46+1099 51 等；621 15/16 见预存红清单） |
+| 前端基线运行集 run-tests.mjs | ask-card-layout 1 失败=**预存红**（基点复现实锤：selection 摘要断言 expected "" got "none"，与本件无交集） |
+| tsc 基线外诊断 | 33 条=基点同数（tl2413/tl2420 等他件测试文件预存，**本件零新增**） |
+| vite build | exit 0（分段 commit 后重跑） |
+| check-bundle-budget | 脚本可运行（冲突修复）；raw 线 2731.8 预算内；gzip 线 506.9 KiB 超 506.4 预算 0.5 KiB=**预存红**（基点临时补丁复跑同值 506.9 实锤，见预存红清单第 5 条） |
 
-独立 GOCACHE（`%TEMP%\gocache-iso-tl2427r2*`）隔离跑批防并发写幻象；首跑三包并行，agent 超时后改单包顺序重跑（失败模式⑧：给出归因假设后重试，非机械重跑）。
+## 预存红清单（基点 0e44265fec 复现实锤，均与本件无交集，不修）
 
-## 6. CodeQL 云端确认
+1. **task621 ②** `sibling/dial rows render bare labels`：activeTabResident 行被 tl2432（在飞 wt-tl2432，缓存调优卡行级状态徽章件）改成 JSX 复合 label（tuningBadge），621 裸 label 断言过时——归 tl2432 线收口。
+2. **ask-card-layout.test.ts** selection 摘要断言：基点同红。
+3. **tsc 基线外 33 条**：tl2413/tl2420 等他件测试文件，基点同数。
+4. **check-bundle-budget 冲突残留**：已由本件附带收口（eda6629246）——此项是主线 tip 阻塞缺陷（tl2432 2731.8/tl2430 2729.2 同日双抬线滚合时未解决），修复前任何出包构建的 budget 门必炸；**请协调线转告 tl2432/tl2430 线核认取值**（本件按棘轮 no-drip 取 max=2731.8）。
+5. **gzip 线预存超线**：initial JavaScript gzip 506.9 KiB > 预算 506.4 KiB（超 0.5 KiB）——基点（临时补丁修复冲突标记后）复跑同值 506.9 实锤，**非本件引入**（本件前端净减 ~17 行）。候拍板：①抬线 no-drip 独立报备（建议归出包前统一处理或 tl2432/tl2430 线——两件抬 raw 线时 gzip 线未同步，疑似滚合冲突中丢失）；②维持现状（出包脚本若硬卡 gzip 门则包 168 出包前必处理）。本件不代抬（超三段拍板范围）。
 
-候推送后 CI 复扫确认（本件未推送；#836-841 关闭以云端扫描为准）。形态依据：5 处全部收敛为「尺寸位无算术」= 本仓唯一两度认证 closed 形态（tl2207 #370 六轮复扫 + linerange_edit.go:81 先例）。
+## 同机制影响面与 non-goals
+
+- 同机制（家族子键徽章）扫描：sessionCollab 卡其余子项（hopLimit/gates 五键/mail defaults/daily limit/delete_unread_gate/registry_shell_cleanup）仍为无独立徽章的参数/子开关行——**不在拍板范围**（拍板仅列 Background/ReplyNudge 两子项），维持 tl1741「活键无实验室独立登记」口径；renderKeys 未收全家族键即为此（不越拍板扩大）。
+- messageMerge 三态键批量排除不动；tl1569/tl2039 档位史决策不动；徽章渲染契约（621 恰一枚）不变。
+- sessionCollabReplyNudge 行的 on/off 按钮文案键复用 `settings.sessionCollab.on/off`（父键文案，现值如此）——顺手发现未动（超范围，候后续卫生批）。
+- locale brief 孤儿键（stalledIntentNudge/standardContinuation × 三语）保留未删（无引用无碍，删除会产生三语 diff 噪音）。
+
+## 回滚
+
+逐段可回退：`git revert bc9377f54b`（段2）/ `git revert 825c24519d`（段3）/ `git revert eda6629246`（budget 修复；不建议回退——回退即恢复出包链阻塞）。段1 零代码变更无需回退。

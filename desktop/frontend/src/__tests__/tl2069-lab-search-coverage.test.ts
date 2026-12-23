@@ -153,6 +153,9 @@ ok(findLabEntryIdByQuery(layout, "局部压缩", zhT) !== null,
   const slice = labSection.slice(scStart, scEnd);
   const keys = new Set<string>();
   for (const m of slice.matchAll(/label=\{t\("(settings\.[A-Za-z0-9.]+)"\)\}/g)) keys.add(m[1]);
+  // tl2448 段3：家族子键行级徽章化（labLabel 包装）——闭包正则补该形态，
+  // sessionCollabBackground/ReplyNudge 两键不因徽章包装跌出 needle 闭包。
+  for (const m of slice.matchAll(/label=\{labLabel\("[A-Za-z0-9]+", t\("(settings\.[A-Za-z0-9.]+)"\)\)/g)) keys.add(m[1]);
   for (const m of slice.matchAll(/set-gates__label">\{t\("(settings\.[A-Za-z0-9.]+)"\)\}/g)) keys.add(m[1]);
   // 过滤非行键后缀：提示文案 / 开关态子标签 / 入口按钮子标签。
   // 形态注：门闸五子键经 t(labelKey) 变量渲染不被正则捕获——已作为别名

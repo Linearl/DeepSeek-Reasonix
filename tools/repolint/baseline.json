@@ -6,7 +6,7 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22614,
-    "file-size": 177230,
+    "file-size": 177193,
     "function-size": 19860,
     "layering": 3,
     "marker": 0,
@@ -540,7 +540,7 @@
       "file-size": 611
     },
     "desktop/frontend/src/components/ExperimentalLabSection.tsx": {
-      "file-size": 3240
+      "file-size": 3210
     },
     "desktop/frontend/src/components/HistoryPanel.tsx": {
       "file-size": 218
@@ -3210,7 +3210,7 @@
     },
     "internal/agent/projection.go": {
       "essay": 137,
-      "file-size": 1039
+      "file-size": 1032
     },
     "internal/agent/projection_bookmark_tl2128.go": {
       "essay": 22
@@ -4352,7 +4352,7 @@
     "internal/boot/boot.go": {
       "complexity": 350,
       "essay": 343,
-      "file-size": 3829,
+      "file-size": 3821,
       "function-size": 2897,
       "narrative": 4
     },
@@ -5044,7 +5044,7 @@
       "banner": 1,
       "complexity": 327,
       "essay": 231,
-      "file-size": 2409,
+      "file-size": 2417,
       "function-size": 1761
     },
     "internal/config/render_coverage_test.go": {

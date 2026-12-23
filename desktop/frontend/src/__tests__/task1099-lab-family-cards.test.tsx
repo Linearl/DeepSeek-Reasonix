@@ -7,10 +7,13 @@
 //     收纳 961 心跳后台化 + 1069 续轮提醒 + 1070 续跑总闸等条目），
 //     标题分别来自三语 locale 键；
 //  ② 成员归属逐项断言：每个成员行落在指定族卡体内（不只看卡片数量）；
+//     tl2448 段2（2026-12-23 拍板徽章层 a 案）：stalledIntentNudge/
+//     standardContinuation 两行自「后台与续跑」族卡摘除（tl1569 拍板语义
+//     「正式键恒开」与渲染现状自相矛盾的执行缺口收口）——行正钉改负钉
+//     防回潮（Go API 与配置键保留，仅实验室 UI 行不再承载）；
 //  ③ 徽章语义不变：成员徽章（labLabel）仍留在各自成员行（tl1453 后余
-//     decisionPatterns/heartbeatBackground/stalledIntentNudge/
-//     standardContinuation 各恰好一次）、卡头 smartAutomation 徽章恰好一次
-//     （621 + 774 非回归）；
+//     decisionPatterns/heartbeatBackground 各恰好一次）、卡头 smartAutomation
+//     徽章恰好一次（621 + 774 非回归）；
 //  ④ 键/setter 接线不变：各成员行仍读自己的配置键、写自己的 setter
 //     （561 结构性合同的 1099 面复核）；
 //  ⑤ 非试点零回归：fullAccess / contextGovernance / tabManagement 三张未改造
@@ -92,10 +95,17 @@ function familySlice(titleKey: string): string {
 
   const bg = familySlice("settings.lab.family.backgroundContinuation");
   ok(bg.includes('label={labLabel("heartbeatBackground",'), "background family card hosts the 心跳后台化 row");
-  // tl1569 第4轮：stalledIntentNudge/standardContinuation 出表——行保留但徽章撤
-  // （label 走裸 t()）——needle 随件换代（rot154 批4；守面意图=两行仍在卡内）。
-  ok(bg.includes('label={t("settings.stalledIntentNudge")}'), "background family card hosts the 续轮提醒 row (tl1569r4 badge off)");
-  ok(bg.includes('label={t("settings.standardContinuation")}'), "background family card hosts the 续跑总闸 row (tl1569r4 badge off)");
+  // tl2448 段2（2026-12-23 拍板徽章层 a 案）：两行自卡摘除——正钉换代为负钉
+  // 防回潮（tl1569 拍板语义=正式键恒开不再当实验特性，摘徽章不摘行缺口收口；
+  // labLabel/裸 label 两种形态都不得回潮。正则锚定行尾引号——settings.*Hint
+  // 兄弟键不误伤）。
+  for (const id of ["stalledIntentNudge", "standardContinuation"]) {
+    const bare = (bg.match(new RegExp(`label=\\{t\\("settings\\.${id}"\\)`, "g")) ?? []).length;
+    const badged = (bg.match(new RegExp(`label=\\{labLabel\\("${id}"`, "g")) ?? []).length;
+    ok(bare === 0 && badged === 0, `retired row stays off the family card (${id} bare x ${bare}, badged x ${badged})`);
+  }
+  const settersGone = ["app.SetStalledIntentNudge(", "app.SetStandardContinuation("].filter((s) => smartCard.includes(s));
+  ok(settersGone.length === 0, `retired rows keep no setter wiring in the card (${JSON.stringify(settersGone)})`);
 }
 
 // ③ 徽章语义不变（源码计数，621 口径：成员徽章各恰一次；卡头恰一次）。
@@ -114,8 +124,8 @@ function familySlice(titleKey: string): string {
   const wirings: Array<[string, string]> = [
     ["decisionPatterns", "app.SetExperimentalDecisionPatterns(on)"],
     ["heartbeatBackground", "app.SetExperimentalHeartbeatBackground(on)"],
-    ["stalledIntentNudge", "app.SetStalledIntentNudge(on)"],
-    ["standardContinuation", "app.SetStandardContinuation(on)"],
+    // tl2448 段2：stalledIntentNudge/standardContinuation 两行随摘行出接线
+    // 清单（Go API 与配置键保留，卡内不再有 setter 接线——负钉见 ②）。
   ];
   for (const [id, setter] of wirings) {
     ok(smartCard.includes(setter), `member keeps its own setter (${setter})`);

@@ -246,6 +246,10 @@ var labBulkExcluded = map[string]string{
 	// tl1569 第4轮：eventsRotation 随出表退役（三态键不进批量面口径不变，
 	// 排除登记随出表移除——反向门禁要求 excluded ⊆ 表A）。
 	"safetyCostControl": LabBulkSkipNoSetter,
+	// tl2448 段3：sessionCollab 档位登记随家族子键徽章面重建（表A tier=stable
+	// 承接两子键），主开关已退役无批量面（tl1741 拍板）——显式登记防
+	// stable 档批量计划落 no_bulk_setter 静默兜底。
+	"sessionCollab": LabBulkSkipNoSetter,
 }
 
 // ParseLabBulkScope 校验范围串（未知值报错，前端传参 typo 不静默落空集）。
