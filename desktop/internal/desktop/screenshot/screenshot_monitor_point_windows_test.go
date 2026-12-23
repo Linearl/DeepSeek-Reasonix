@@ -7,19 +7,9 @@ import (
 	"unsafe"
 )
 
-// Regression tests for the multi-monitor cursor selection (2026-12-22).
-//
-// The original cursorMonitorFromPoint packed POINT into one uintptr as
-// `uint32(uint16(x)) | uint32(uint16(y))<<16`: y landed in bit 16 instead of
-// bit 32, truncating both coordinates to 16 bits and overlapping them. On a
-// dual-monitor layout whose secondary display sits below the primary, a cursor
-// at y=1600 therefore resolved to the *primary* display and the screenshot
-// captured the wrong screen.
-//
-// packMonitorPoint is the pure half; the second test drives the real
-// MonitorFromPoint call with a coordinate that changed monitor under the old
-// packing, so a regression in either half fails here without moving the user's
-// mouse.
+// Multi-monitor cursor regression (issue #133 / PR #134): the old packing put
+// y in bit 16, truncating both axes so a cursor at y=1600 on a lower secondary
+// display resolved to the primary. Background: docs/reasonix/report/tl2424-多屏截图故障排查报告-20261222.md.
 
 func TestPackMonitorPointLayout(t *testing.T) {
 	cases := []struct {
