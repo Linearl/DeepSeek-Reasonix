@@ -4382,6 +4382,8 @@ export const zhTW: Record<DictKey, string> = {
   "completion.checkPassed": "檢查通過 · {count} 項",
   "completion.checkNone": "未記錄檢查",
   "completion.checkUnknown": "檢查資訊不完整",
+  // tl2436：本輪結果展開層的「尚待驗證事項」行標題（gaps/risks 集中展示）。
+  "completion.pendingVerification": "尚待驗證事項",
   "completion.someStale": "部分結果已過期",
   "completion.turnDiff": "本輪差異",
   "completion.allChanges": "目前工作區全部差異",

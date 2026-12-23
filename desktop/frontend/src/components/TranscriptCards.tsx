@@ -503,6 +503,22 @@ export function NoticeCard({ item, onAction, onAccept, onOpenVerification, onUnd
             {resultExpanded && (
               <div className="notice-line__expanded">
                 <TurnResultSummary summary={result} />
+                {/* tl2436: 尚待验证事项（gaps/risks）集中进结果卡展开层——
+                    原先只在「查看检查详情」弹层里，首层收拢后这里成为卡内
+                    一等行；空 gaps/risks 不渲染容器。 */}
+                {((result.receipt?.gaps?.length ?? 0) > 0 || (result.receipt?.risks?.length ?? 0) > 0) && (
+                  <div className="notice-line__pending">
+                    <div className="notice-line__pending-title">{t("completion.pendingVerification")}</div>
+                    <ul className="notice-line__pending-list">
+                      {(result.receipt?.gaps ?? []).map((gap, index) => (
+                        <li key={`g${index}:${gap.kind}`}>{gap.detail || t("completion.checkUnknown")}</li>
+                      ))}
+                      {(result.receipt?.risks ?? []).map((risk, index) => (
+                        <li key={`r${index}`}>{risk}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 {result.receipt?.diff && result.receipt.diff.files.length > 0 && (
                   <TurnEditList
                     diff={result.receipt.diff}

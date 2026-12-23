@@ -6113,6 +6113,8 @@ export const en = {
   "completion.checkPassed": "Checks passed · {count}",
   "completion.checkNone": "No checks recorded",
   "completion.checkUnknown": "Check information incomplete",
+  // tl2436: heading for the turn-result expanded row that surfaces gaps/risks inline.
+  "completion.pendingVerification": "Still to verify",
   "completion.someStale": "Some results are stale",
   "completion.turnDiff": "Turn changes",
   "completion.allChanges": "All current workspace changes",

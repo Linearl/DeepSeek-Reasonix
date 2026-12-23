@@ -285,7 +285,8 @@ console.log("\ntl1905 — trilingual consistency (zh / zh-TW / en)");
   for (const c of cases) {
     const { container, unmount } = await renderCard(fields, { tabId: "tab-i18n", locale: c.locale });
     eq(
-      container.querySelector(".completion-report__head span")?.textContent,
+      // tl2436: 卡片折叠化后标题行类名 __head → __summary（details/summary）。
+      container.querySelector(".completion-report__summary span")?.textContent,
       c.title,
       `${c.locale}: card title localized`,
     );
