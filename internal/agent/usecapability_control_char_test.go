@@ -237,8 +237,8 @@ func TestPromoteNestedCapabilityIDStripsControlCharacters(t *testing.T) {
 }
 
 // TestUseCapabilityDirtyNestedIDSelfHealsEndToEnd wires the nested cleanup
-// into the full 728 flow: dirty nested id → promote → dispatch inner args,
-// with exactly one self-heal counted.
+// into the full 728 flow: dirty nested id → promote → dispatch inner args;
+// since tl2469 both the value face and the promotion face count a heal.
 func TestUseCapabilityDirtyNestedIDSelfHealsEndToEnd(t *testing.T) {
 	reg := tool.NewRegistry()
 	reg.Add(spreadNotifyTool{})
@@ -255,8 +255,11 @@ func TestUseCapabilityDirtyNestedIDSelfHealsEndToEnd(t *testing.T) {
 	if resolved.CapabilityID != "tool:notify" {
 		t.Fatalf("CapabilityID = %q, want the sanitized promoted id tool:notify", resolved.CapabilityID)
 	}
-	if got := audit.Snapshot().Arguments.SelfHealed; got != 1 {
-		t.Fatalf("SelfHealed = %d, want 1", got)
+	// tl2469 layering: the value layer strips the CR from the nested id STRING
+	// first (value face), then the 728 promotion logs its structural heal —
+	// two observable layers over the same noise bytes, hence two self-heals.
+	if got := audit.Snapshot().Arguments.SelfHealed; got != 2 {
+		t.Fatalf("SelfHealed = %d, want 2 (tl2469 value strip + 728 promotion)", got)
 	}
 }
 
