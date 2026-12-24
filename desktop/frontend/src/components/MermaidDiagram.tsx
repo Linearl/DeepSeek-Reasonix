@@ -145,7 +145,9 @@ function mermaidConfigForTheme(theme: MermaidThemeName) {
     securityLevel: "antiscript" as const,
     maxTextSize: MAX_TEXT_SIZE,
     fontFamily: "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
-    flowchart: { htmlLabels: false },
+    // mermaid v13 removed `flowchart.htmlLabels` (D700): HTML labels moved to the
+    // opt-in @mermaid-js/plugin-html-labels plugin, so core always renders pure
+    // SVG labels — which is exactly the htmlLabels:false behavior we required.
     themeVariables: mermaidThemeVariables(theme),
   };
 }
