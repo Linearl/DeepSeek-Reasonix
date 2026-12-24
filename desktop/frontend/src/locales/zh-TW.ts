@@ -6283,6 +6283,8 @@ export const zhTW: Record<DictKey, string> = {
   "resourcePanel.close": "關閉",
   "resourcePanel.loading": "正在讀取快照…",
   "resourcePanel.loadFailed": "快照讀取失敗：{error}",
+  "resourcePanel.refreshing": "正在重新整理快照…",
+  "resourcePanel.retry": "重試",
   "resourcePanel.system.title": "系統記憶體",
   "resourcePanel.system.used": "系統記憶體已用 {percent}%",
   "resourcePanel.system.summary": "已用 {used} / 共 {total} · 可用 {available}（{percent}%）",

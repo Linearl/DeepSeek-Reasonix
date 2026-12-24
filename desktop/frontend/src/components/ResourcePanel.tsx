@@ -11,7 +11,7 @@
 // 绝不用 0 冒充测量值（与 task 184 采样器同纪律）。
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Cpu, Gauge, List, MemoryStick, RefreshCw, Users, X } from "lucide-react";
+import { Cpu, Gauge, List, MemoryStick, RefreshCw, RotateCcw, Users, X } from "lucide-react";
 import { app, type ResourceSnapshotView } from "../lib/bridge";
 import { formatBytes, formatRatioPercent } from "../lib/format";
 import { useT } from "../lib/i18n";
@@ -57,6 +57,10 @@ export function ResourcePanel({
   const [refreshMs, setRefreshMs] = useState<number>(DEFAULT_REFRESH_MS);
   const [snapshot, setSnapshot] = useState<ResourceSnapshotView | null>(null);
   const [error, setError] = useState("");
+  // tl2442: 忙碌反馈——请求在途即表态（按下/首载/后台 tick 同一信号），
+  // 回包（或失败）当帧清除。置位在 await 前同步发生，React 下一绘制帧即
+  // 可见；清理走与 snapshot 相同的 seq 守卫，过期回包不动忙碌态。
+  const [refreshing, setRefreshing] = useState(false);
   // generation fence（Transcript 同款纪律）：轮询/手动刷新发出后，面板可能
   // 已关闭或换档——只有当前代号的响应才允许落状态，过期回包零写入。
   const requestSeqRef = useRef(0);
@@ -71,14 +75,17 @@ export function ResourcePanel({
 
   const refresh = useCallback(async () => {
     const seq = ++requestSeqRef.current;
+    setRefreshing(true);
     try {
       const view = await (load ? load() : app.ResourceSnapshot());
       if (!mountedRef.current || seq !== requestSeqRef.current) return; // 过期回包
       setSnapshot(view);
       setError("");
+      setRefreshing(false);
     } catch (err) {
       if (!mountedRef.current || seq !== requestSeqRef.current) return;
       setError(err instanceof Error ? err.message : String(err));
+      setRefreshing(false);
     }
   }, [load]);
 
@@ -172,8 +179,16 @@ export function ResourcePanel({
               </button>
             ))}
           </span>
-          <button type="button" className="btn btn--secondary btn--sm" data-testid="res-refresh" onClick={() => void refresh()}>
-            <RefreshCw size={13} />
+          <button
+            type="button"
+            className="btn btn--secondary btn--sm"
+            data-testid="res-refresh"
+            data-busy={refreshing ? "true" : "false"}
+            aria-busy={refreshing}
+            title={refreshing ? t("resourcePanel.refreshing") : undefined}
+            onClick={() => void refresh()}
+          >
+            <RefreshCw size={13} className={refreshing ? "res-panel__spin" : undefined} />
             {t("resourcePanel.refresh")}
           </button>
           <button type="button" className="palette__esc" onClick={close} aria-label={t("resourcePanel.close")}>
@@ -183,9 +198,17 @@ export function ResourcePanel({
 
         <div className="res-panel__body">
           {error ? (
-            <p className="settings-field__hint-line res-panel__error" role="alert" data-testid="res-error">
-              {t("resourcePanel.loadFailed", { error })}
-            </p>
+            /* tl2442: 失败行内可见且带真实可用的下一步（重试）；旧快照仍在
+               内容面可读（后台刷新失败不清内容），role=alert 只播报不抢焦点。 */
+            <div className="res-panel__errorbox" role="alert" data-testid="res-error">
+              <p className="settings-field__hint-line res-panel__error">
+                {t("resourcePanel.loadFailed", { error })}
+              </p>
+              <button type="button" className="btn btn--secondary btn--sm" data-testid="res-retry" onClick={() => void refresh()}>
+                <RotateCcw size={13} />
+                {t("resourcePanel.retry")}
+              </button>
+            </div>
           ) : null}
           {!snapshot && !error ? (
             <p className="settings-field__hint-line" data-testid="res-loading">{t("resourcePanel.loading")}</p>

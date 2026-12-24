@@ -17575,6 +17575,17 @@ button.statusbar__mcp:focus-visible {
 .res-panel__error {
   color: var(--danger);
 }
+/* tl2442: 等待反馈——忙碌图标旋转（全局 prefers-reduced-motion 复位块会把
+   动画塌到 ~0，减动下静止无平移）；失败框纵排错误文案与重试钮。 */
+.res-panel__spin {
+  animation: spin 0.8s linear infinite;
+}
+.res-panel__errorbox {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
 .res-panel__section {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm, 6px);

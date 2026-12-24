@@ -4815,6 +4815,8 @@ export const en = {
   "resourcePanel.close": "Close",
   "resourcePanel.loading": "Reading snapshot…",
   "resourcePanel.loadFailed": "Failed to read snapshot: {error}",
+  "resourcePanel.refreshing": "Refreshing snapshot…",
+  "resourcePanel.retry": "Retry",
   "resourcePanel.system.title": "System memory",
   "resourcePanel.system.used": "System memory {percent}% used",
   "resourcePanel.system.summary": "Used {used} of {total} · available {available} ({percent}%)",

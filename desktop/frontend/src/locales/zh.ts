@@ -4781,6 +4781,8 @@ export const zh: Record<DictKey, string> = {
   "resourcePanel.close": "关闭",
   "resourcePanel.loading": "正在读取快照…",
   "resourcePanel.loadFailed": "快照读取失败：{error}",
+  "resourcePanel.refreshing": "正在刷新快照…",
+  "resourcePanel.retry": "重试",
   "resourcePanel.system.title": "系统内存",
   "resourcePanel.system.used": "系统内存已用 {percent}%",
   "resourcePanel.system.summary": "已用 {used} / 共 {total} · 可用 {available}（{percent}%）",

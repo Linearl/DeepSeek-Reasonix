@@ -264,16 +264,18 @@ section("④⑤ 失败恢复与不抢焦点");
   ok(document.querySelector('[data-testid="res-system"]') !== null, "④ 旧快照保留可读（后台失败不清内容面）");
   ok(document.activeElement === focusBefore, "④ 失败不抢焦点（焦点留在原处）");
 
-  // ⑤ 重试 = 真实可用的下一步：点重试发起真请求，成功后错误清除。
+  // ⑤ 重试 = 真实可用的下一步：点重试发起真请求；失败上下文保留到成功
+  // 或新一轮失败（不因重试就抹掉失败事实），忙碌态并行表态。
   const retryBtn = document.querySelector<HTMLButtonElement>('[data-testid="res-retry"]');
   ok(retryBtn !== null, "⑤ 错误旁提供重试按钮");
-  if (retryBtn && queue.length >= 3) {
+  if (retryBtn) {
     await act(async () => {
       retryBtn.click();
       await flush();
     });
     ok(queue.length === 3, "⑤ 重试发起真请求");
-    ok(document.querySelector('[data-testid="res-error"]') === null, "⑤ 重试在途即撤错误条（忙碌表态替代失败条）");
+    ok(document.querySelector('[data-testid="res-error"]') !== null, "⑤ 重试在途保留失败上下文（错误条不清）");
+    ok(refreshBtn().getAttribute("data-busy") === "true", "⑤ 重试在途忙碌态并行表态");
     if (queue[2]) {
       await act(async () => {
         queue[2].resolve(mkFrame("v3"));
@@ -285,7 +287,8 @@ section("④⑤ 失败恢复与不抢焦点");
       "⑤ 成功后内容更新为新快照");
   } else {
     ok(false, "⑤ 重试发起真请求（重试按钮缺席，无法继续）");
-    ok(false, "⑤ 重试在途即撤错误条（重试按钮缺席）");
+    ok(false, "⑤ 重试在途保留失败上下文（重试按钮缺席）");
+    ok(false, "⑤ 重试在途忙碌态并行表态（重试按钮缺席）");
     ok(false, "⑤ 成功后错误清除（重试按钮缺席）");
     ok(false, "⑤ 成功后内容更新为新快照（重试按钮缺席）");
   }
