@@ -67,12 +67,39 @@ function rememberResidentTopics(
 function activeRuntimeTopicKeys(
   topics: ProjectRuntimeTopic[],
   excludedTopicIds: ReadonlySet<string>,
+  archivedTopicIds: ReadonlySet<string> = noExcludedTopicIds,
 ): Set<string> {
   return new Set(topics.flatMap((topic) => {
     const topicId = topic.node.topicId;
-    if (!topicId || excludedTopicIds.has(topicId)) return [];
+    if (!topicId || excludedTopicIds.has(topicId) || archivedTopicIds.has(topicId)) return [];
     return [runtimeTopicKey(topic.scope, topic.scope === "project" ? topic.workspaceRoot ?? "" : "", topicId)];
   }));
+}
+
+// tl2471: a confirmed-archived topic must never ride a stale runtime snapshot
+// back into the tree as a runtime-only shell (the Global-group empty row that
+// vanished only on fold/unfold). The announced set lives for the session and
+// gains a topicId when its archive commits on the backend; the catalog is the
+// authoritative un-archive signal, so a topicId present as a catalog row
+// (restored from trash) drops out of the effective set here and its runtime
+// surface — live-badge merge and runtime-only rows alike — resumes.
+export function projectTreeEffectiveArchivedTopics(
+  tree: ProjectNode[],
+  archivedTopicIds: ReadonlySet<string>,
+): ReadonlySet<string> {
+  if (archivedTopicIds.size === 0) return archivedTopicIds;
+  const present = new Set<string>();
+  for (const project of tree) {
+    if (project.kind !== "project" && project.kind !== "global_folder") continue;
+    for (const node of asArray(project.children)) {
+      if (!node.runtimeOnly && node.topicId) present.add(node.topicId);
+    }
+  }
+  const effective = new Set<string>();
+  for (const topicId of archivedTopicIds) {
+    if (!present.has(topicId)) effective.add(topicId);
+  }
+  return effective;
 }
 
 function pruneResidentTopics(
@@ -94,7 +121,12 @@ export function projectTreeApplyRuntimeTopics(
   topics: ProjectRuntimeTopic[],
   excludedTopicIds: ReadonlySet<string> = noExcludedTopicIds,
   residentTopics?: ReadonlyMap<string, ProjectNode>,
+  archivedTopicIds: ReadonlySet<string> = noExcludedTopicIds,
 ): ProjectNode[] {
+  // tl2471: the archived reconciliation runs BEFORE the runtimeOnly insertion,
+  // so a stale snapshot that still lists an archived topic cannot construct the
+  // empty shell — the tombstones alone only covered the catalog-response race.
+  const archived = projectTreeEffectiveArchivedTopics(tree, archivedTopicIds);
   const nextTree = tree.map((project) => {
     if (project.kind !== "project" && project.kind !== "global_folder") return project;
     const scope = project.kind === "project" ? "project" : "global";
@@ -102,6 +134,7 @@ export function projectTreeApplyRuntimeTopics(
     const runtimeByTopic = new Map(topics
       .filter((topic) => topic.node.topicId
         && !excludedTopicIds.has(topic.node.topicId)
+        && !archived.has(topic.node.topicId)
         && topic.scope === scope
         && (scope !== "project" || topic.workspaceRoot === root))
       .map((topic) => [topic.node.topicId!, topic]));
@@ -154,10 +187,15 @@ export function createProjectTreeRuntimeProjection() {
       tree: ProjectNode[],
       topics: ProjectRuntimeTopic[],
       excludedTopicIds: ReadonlySet<string> = noExcludedTopicIds,
+      archivedTopicIds: ReadonlySet<string> = noExcludedTopicIds,
     ): ProjectNode[] {
+      const archived = projectTreeEffectiveArchivedTopics(tree, archivedTopicIds);
       const catalogKeys = rememberResidentTopics(tree, residentTopics, excludedTopicIds);
-      pruneResidentTopics(residentTopics, catalogKeys, activeRuntimeTopicKeys(topics, excludedTopicIds));
-      return projectTreeApplyRuntimeTopics(tree, topics, excludedTopicIds, residentTopics);
+      // tl2471: archived topicIds leave the runtime keys too, so the resident
+      // entry of an archived topic prunes as soon as the catalog lacks it
+      // instead of lingering on a stale snapshot's vote.
+      pruneResidentTopics(residentTopics, catalogKeys, activeRuntimeTopicKeys(topics, excludedTopicIds, archived));
+      return projectTreeApplyRuntimeTopics(tree, topics, excludedTopicIds, residentTopics, archived);
     },
   };
 }
@@ -178,11 +216,15 @@ export function bindProjectTreeRuntime(
   setTree: (update: (tree: ProjectNode[]) => ProjectNode[]) => void,
   getSnapshot: () => Promise<ProjectTreeRuntimeSnapshot> | undefined,
   excludedTopicIds: () => ReadonlySet<string>,
+  archivedTopicIds: () => ReadonlySet<string> = () => noExcludedTopicIds,
 ) {
   let active = true;
   let snapshot: ProjectTreeRuntimeSnapshot | null = null;
   const projection = createProjectTreeRuntimeProjection();
-  const apply = (tree: ProjectNode[]) => snapshot ? projection.apply(tree, snapshot.topics, excludedTopicIds()) : tree;
+  // tl2471: the confirmed-archived set rides every apply so a stale runtime
+  // snapshot (event cadence decides the lag) can never rebuild an archived
+  // shell after the tombstone's catalog-response fence has been released.
+  const apply = (tree: ProjectNode[]) => snapshot ? projection.apply(tree, snapshot.topics, excludedTopicIds(), archivedTopicIds()) : tree;
   // tl2118 面 3：project-tree:runtime-changed 与 runtimeStateStore 推送走 rAF 帧级合流
   // （snapshot 仍同步更新供 catalog apply 即时读到最新值，setTree 折叠到每帧至多 1 次）。
   const flushTree = createRafSignal(() => {
