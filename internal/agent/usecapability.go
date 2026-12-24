@@ -245,6 +245,7 @@ func (t *UseCapabilityTool) ResolveCall(ctx context.Context, args json.RawMessag
 	if p.healedArgumentKeys > 0 {
 		t.noteArgumentSelfHeal(id, fmt.Sprintf("stripped embedded control characters from %d argument key name(s) before schema validation", p.healedArgumentKeys))
 	}
+	t.noteArgumentValueHeal(id, p.healedArgumentValues)
 	base := tool.ResolvedCall{
 		DisplayName:  "use_capability",
 		ProxyAction:  action,
