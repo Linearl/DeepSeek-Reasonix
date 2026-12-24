@@ -2694,19 +2694,9 @@ type AgentConfig struct {
 	// input writes through the setter, which also maintains the [desktop]
 	// settings-view mirror (like perf_monitor_heap_high_threshold_mb).
 	PerfMonitorHeapKept int `toml:"perf_monitor_heap_kept"`
-	// StalledIntentNudge enables the "you announced the next step instead of
-	// taking it" repair for ordinary sessions (task 117). Off by default:
-	// upstream only fires this under ContinuationExplicitFlow (Goal/review).
-	// 任务 1069：实验室-自动化组新增开关入口（此前仅手写 TOML，无设置页
-	// 入口）——键语义/默认值零变化，setter 经 lab_bulk/edit.go 接入。
-	StalledIntentNudge bool `toml:"stalled_intent_nudge"`
-	// StandardContinuation (task 1070) opens the same-Run continuation total
-	// gate for ordinary Standard sessions: runs tagged ContinuationStandardFlow
-	// reach the bounded helpers (executor-handoff nudge, Standard todo
-	// continuation, stalled-intent repair, todo-progress nudge). Lab switch
-	// standard_continuation, default off — off keeps the pre-1070 behaviour
-	// verbatim. Off does not touch the ExplicitFlow dedicated flows.
-	StandardContinuation bool `toml:"standard_continuation"`
+	// tl2462 常开收口：stalled_intent_nudge / standard_continuation /
+	// stalled_intent_nudge_limit 三键已退役（功能恒开、无 UI；已存值按未知
+	// 键容错忽略；护栏见 experimental_render_test / continuation_policy 测试）。
 	// InterruptedAutoResume (tl 1105): when on, a turn that stops with a
 	// genuine outcome-unknown interruption gets exactly ONE host continuation
 	// turn carrying the already-persisted bounded recovery summary, instead of
@@ -2716,9 +2706,6 @@ type AgentConfig struct {
 	// dead until the user manually sent a message). Default off — off keeps the
 	// pre-1105 idle stop byte-for-byte.
 	InterruptedAutoResume bool `toml:"interrupted_auto_resume"`
-	// StalledIntentNudgeLimit caps the stalled-intent repair per run.
-	// 0 keeps the built-in default (1). Values above 3 are clamped.
-	StalledIntentNudgeLimit int `toml:"stalled_intent_nudge_limit"`
 	// ReadinessCatchUp lets an ordinary (non-autopilot) turn spend a bounded
 	// number of visible catch-up rounds on an unmet delivery readiness contract
 	// before the host pauses with the recovery card (task 117 P1). Off by

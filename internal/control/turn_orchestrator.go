@@ -45,10 +45,9 @@ func newTurnOrchestrator(c *Controller) *turnOrchestrator {
 
 func (o *turnOrchestrator) runTurnWithRawDisplay(ctx context.Context, input, raw, display string) error {
 	// tl1460: this entry bypasses continueGoal, so the default stop review
-	// hooks at its clean end; the ordinary-turn gate inside
-	// runStopReviewContinuations (enabled + no turn error) and the loop's own
-	// gate (no recorder binding, no live goal) keep goal/synthetic/errored
-	// ends on their existing paths.
+	// hooks at its clean end. tl2462 常开收口：runStopReviewContinuations 对
+	// 普通会话恒让位（StandardFlow 续跑引擎恒在位，两引擎绝不交错）——本
+	// 调用恒返回 nil；Goal/synthetic/errored 出口的既有路径不变。
 	err := o.runOrchestratedTurn(ctx, orchestratedTurn{input: input, raw: raw, display: display})
 	if err != nil {
 		return err

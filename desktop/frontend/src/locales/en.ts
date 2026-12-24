@@ -3288,10 +3288,6 @@ export const en = {
 "settings.autoLoadOlderHint": "Fork task 160 (experiment): keep scrolling up at the top of the conversation to load older history. Off by default — with the switch off, use the \"Load earlier messages\" button, which this setting does not affect.",
 "settings.autoLoadOlder.on": "On",
 "settings.autoLoadOlder.off": "Off",
-"settings.stalledIntentNudge": "Stalled-intent nudge",
-"settings.stalledIntentNudgeHint": "Enables the stalled-intent detector ([agent] stalled_intent_nudge): when the model announces the next step but stops without issuing any tool call, one follow-up nudge round is appended. Off by default; with it off behavior is byte-identical to before. Takes effect after restarting Reasonix (reads the boot snapshot).",
-"settings.stalledIntentNudge.on": "On",
-"settings.stalledIntentNudge.off": "Off",
 // 任务 1099：实验室 pane 功能族分组卡标题（首期试点 smartAutomation 三族）。
 "settings.lab.family.decisionPatterns": "Decision patterns",
 "settings.lab.family.decisionPatternsHint": "Automatic extraction, solidification and threshold settings for decision patterns.",
@@ -3596,10 +3592,6 @@ export const en = {
 "settings.heartbeatBackground.on": "On",
 "settings.heartbeatBackground.off": "Off",
 // 任务 1070: Standard-flow continuation total gate (off by default = pre-1070 behaviour).
-"settings.standardContinuation": "Standard conversation continuation",
-"settings.standardContinuationHint": "Controls whether an ordinary (Standard) conversation may take bounded same-run continuation rounds (experimental, off by default). On: when the model leaves a todo list unexecuted or announces a next step and then stops, the host appends one continuation round; every round is announced, bounded by a round cap and a no-progress stop, and plan mode / read-only / no-mutation / sub-agent boundaries never continue. Off (default): an ordinary conversation keeps today's behaviour — a clean stop ends the turn with no auto-continuation (dedicated Goal/review/guardian flows are unaffected either way). Applies to the next run after you save, no restart.",
-"settings.standardContinuation.on": "On",
-"settings.standardContinuation.off": "Off",
 "settings.sessionWall": "Session graph wall",
 "settings.workflowPanel": "Workflow panel",
 "settings.workflowPanelHint": "Adds a Workflow panel entry next to Reload Runtime in the command palette. It opens a flow view of the workflow: before a run you see the whole plan (node cards, dependencies, phases), and during a run nodes light up live from the event stream (queued grey, running pulse, done green, unconfirmed amber, failed red). Click a node for details: the full instruction, the typed result, the independent confirmation record, or the gate command with its exit code and stderr. Experimental, off by default - with it off the palette behaves exactly as before. Changes apply immediately, no restart.",
@@ -3973,8 +3965,6 @@ export const en = {
   // tl1772r2: brief.decisionPatternsLayered removed with the injection-layering row re-homed (the
   // safetyCostControl card carries no brief block).
   "settings.smartAutomation.brief.heartbeatBackground": "Background heartbeat mode: scheduled runs park detached after submit — the topic tab no longer stays in the tab strip.",
-  "settings.smartAutomation.brief.stalledIntentNudge": "Stalled-intent nudge: one follow-up reminder when the model announces a next step but stops.",
-  "settings.smartAutomation.brief.standardContinuation": "Standard continuation: the host adds one bounded follow-up turn when a turn ends with unfinished work.",
   "settings.backgroundJobWakeIdleSession": "Wake the idle session when a background job finishes",
   "settings.backgroundJobWakeIdleSessionHint": "Off by default (iron rule 2: automatic wake turns are bound by the self-drive budget). When on, a background job owned by this session (including backgrounded subagents) finishing starts one automatic continuation turn while the session is idle — cost note: at most 3 wake turns per 600s, at least 60s apart. Takes effect after restart.",
   "settings.backgroundJobWakeIdleSession.on": "On",

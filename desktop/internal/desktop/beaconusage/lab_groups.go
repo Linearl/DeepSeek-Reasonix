@@ -53,8 +53,8 @@ func CountLabNonDefaultByGroup(cfg *config.Config) map[string]int {
 			cfg.Desktop.ExperimentalSessionCollabAutoFold != def.Desktop.ExperimentalSessionCollabAutoFold,
 			cfg.Agent.ExperimentalDecisionPatterns != def.Agent.ExperimentalDecisionPatterns,
 			cfg.Desktop.ExperimentalHeartbeatBackground != def.Desktop.ExperimentalHeartbeatBackground,
-			cfg.Agent.StalledIntentNudge != def.Agent.StalledIntentNudge,
-			cfg.Agent.StandardContinuation != def.Agent.StandardContinuation,
+			// tl2462：stalled_intent_nudge / standard_continuation 常开收口，
+			// 非默认探测项摘除（键已退役，恒开不再参与 lab 分组计数）。
 			cfg.Agent.InterruptedAutoResume != def.Agent.InterruptedAutoResume,
 			cfg.Agent.ExperimentalPreapproveManagedPaths != def.Agent.ExperimentalPreapproveManagedPaths,
 			cfg.Desktop.ExperimentalAutopilotAskTimeout != def.Desktop.ExperimentalAutopilotAskTimeout,

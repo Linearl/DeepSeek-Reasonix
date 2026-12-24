@@ -2269,9 +2269,8 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   // 工具」二级菜单；re-applied on settings save, no restart）。
   SetExperimentalComposerToolsFold(enabled: boolean): Promise<void>;
   // tl1855：SetExperimentalStartupSplash 随撤开关退役（遮罩恒显，件①）。
-  // 任务 1070: Standard 流续跑总闸（普通对话续跑通道开闸；re-applied on
-  // settings save + live controller mirror, next run applies）。
-  SetStandardContinuation(enabled: boolean): Promise<void>;
+  // tl2462：SetStandardContinuation 随常开收口退役（普通对话续跑恒开，
+  // 桥接声明、mock、readback 三层同件摘除）。
   // tl1741：SetExperimentalWorkflowPanel 随撤开关退役（面板入口常显）。
   // 任务 934: workflow runs feed — panel 全量拉取（推送走 "workflow:runs"
   // 运行时通道）与运行中止。
@@ -2413,8 +2412,7 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   SetColdCacheCompactIdleMinutes(minutes: number): Promise<void>;
   // Task 60: Trace-as-State compaction (experimental).
   SetExperimentalTraceAsState(enabled: boolean): Promise<void>;
-  // 任务 1069：模型提前结束判定器续轮提醒（stalled_intent_nudge，默认关）。
-  SetStalledIntentNudge(enabled: boolean): Promise<void>;
+  // tl2462：SetStalledIntentNudge 随常开收口退役（stalled 修复经续跑闸恒开）。
   // tl1835：goalMode 激活确认弹窗开关（goal_budget_confirm，默认关）+
   // 默认 goal token 预算（goal_token_budget，裸 token——M 换算只在 UI 层）。
   // ForTab 变体在持久化之外把新预算 mirror 进该 tab 的运行中 controller，

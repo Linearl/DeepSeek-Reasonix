@@ -3257,10 +3257,6 @@ export const zh: Record<DictKey, string> = {
 "settings.autoLoadOlderHint": "fork 实验：在对话顶部继续向上滚动即加载更早消息。默认关闭——关闭时用「加载更早的消息」按钮，该按钮不受此开关影响。",
 "settings.autoLoadOlder.on": "开",
 "settings.autoLoadOlder.off": "关",
-"settings.stalledIntentNudge": "模型提前结束续轮提醒",
-"settings.stalledIntentNudgeHint": "启用模型提前结束判定器（[agent] stalled_intent_nudge）：当模型宣布下一步但没有实际发出工具调用就停下时，追加一次续轮提醒。默认关闭；关闭时行为与现状完全一致。打开后需重启 Reasonix 生效（读取启动快照）。",
-"settings.stalledIntentNudge.on": "开",
-"settings.stalledIntentNudge.off": "关",
 // 任务 1099：实验室 pane 功能族分组卡标题（首期试点 smartAutomation 三族）。
 "settings.lab.family.decisionPatterns": "决策模式",
 "settings.lab.family.decisionPatternsHint": "决策模式的自动提取、固化与阈值设置。",
@@ -3565,10 +3561,6 @@ export const zh: Record<DictKey, string> = {
 "settings.heartbeatBackground.on": "开",
 "settings.heartbeatBackground.off": "关",
 // 任务 1070：Standard 流续跑总闸（默认关 = 1070 前的行为）。
-"settings.standardContinuation": "普通对话续跑",
-"settings.standardContinuationHint": "控制普通对话（Standard 流）是否允许有界的同回合续跑（实验特性，默认关闭）。开启：当模型「列了待办但没执行」「宣布了下一步却直接收尾」时，宿主会自动补一轮继续，每次续跑都有提示，且受次数上限与「无进展即停」约束；计划模式、只读、禁止变更、子代理等边界一律不续跑。关闭（默认）：普通对话保持现状——干净收尾即结束回合，不会自动续跑（Goal/评审/守护等专用流程不受此开关影响）。保存后对下一次回合生效，无需重启。",
-"settings.standardContinuation.on": "开",
-"settings.standardContinuation.off": "关",
 "settings.sessionWall": "会话图墙",
 "settings.workflowPanel": "工作流面板",
 "settings.workflowPanelHint": "在命令面板（搜索）的「重载运行时」旁新增「工作流面板」入口：点开是工作流的流程图视图——运行前即可预览整张计划图（节点卡片、依赖连线、阶段分组），运行中节点按事件流实时点亮（排队灰、运行中脉冲、完成绿、确认存疑黄、失败红）。点击节点下钻详情：指令全文、类型化结果、独立确认记录，或门命令及其退出码与 stderr。实验特性，默认关闭——关闭时命令面板与现在完全一致。保存后立即生效，无需重启。",
@@ -3938,8 +3930,6 @@ export const zh: Record<DictKey, string> = {
   "settings.smartAutomation.brief.decisionPatterns": "决策模式提取：从用户否定/修正 AI 的轮次提取裁决，心跳任务定期固化进决策模式文件。",
   // tl1772r2：brief.decisionPatternsLayered 随注入分层行移组本卡摘除（安全/成本控制卡无 brief 面）。
   "settings.smartAutomation.brief.heartbeatBackground": "心跳任务后台化：计划任务提交后转入后台驻留，话题标签不常驻标签栏。",
-  "settings.smartAutomation.brief.stalledIntentNudge": "提前结束续轮提醒：模型宣布下一步却停手时，追加一次续轮提醒。",
-  "settings.smartAutomation.brief.standardContinuation": "普通对话续跑：「列了待办没收尾」时宿主补一轮有界续跑（无进展即停）。",
   "settings.backgroundJobWakeIdleSession": "后台任务完成时自动唤醒空闲会话续轮",
   "settings.backgroundJobWakeIdleSessionHint": "默认关（铁律 2：自动开轮受自驱预算约束）。开启后，本会话拥有的后台任务（含后台化子代理）完成时，会话空闲会自动续一轮处理结果——额度影响：自动开轮最多 3 轮/600s，两轮之间至少隔 60s。改动需重启生效。",
   "settings.backgroundJobWakeIdleSession.on": "开",

@@ -18,13 +18,12 @@ const (
 	// Standard todo continuation, stalled-intent repair, todo-progress nudge).
 	// It is deliberately a separate value: the dedicated flows keep their
 	// ExplicitFlow semantics (EBM and the goal/review/guardian boundary
-	// decisions still read ContinuationExplicitFlow only), and this flow is
-	// armed only by the lab switch standard_continuation (default off) — the
-	// tag alone is inert without the agent-side boot snapshot, so an
-	// already-running agent that was built with the switch off never opens the
-	// gate no matter what the controller tags. Safety exclusions are unchanged:
-	// every helper still runs its own eligibility gates (plan mode / read-only
-	// / ForbidMutation / subagent depth / bounded rounds / no-progress stop).
+	// decisions still read ContinuationExplicitFlow only). tl2462 常开收口：
+	// 原 lab 开关 standard_continuation 退役，controller 恒为普通会话打这个
+	// 标，标本身即开闸（不再要 agent 侧 boot 快照键）。Safety exclusions are
+	// unchanged: every helper still runs its own eligibility gates (plan mode
+	// / read-only / ForbidMutation / subagent depth / bounded rounds /
+	// no-progress stop).
 	ContinuationStandardFlow
 )
 
@@ -57,31 +56,22 @@ func (a *Agent) hostContinuationEnabled(ctx context.Context) bool {
 	if policy == ContinuationExplicitFlow {
 		return true
 	}
-	// Task 1070: the Standard flow reuses the same continuation helpers but
-	// only when the lab switch (boot snapshot) armed this agent AND the run
-	// is not an ExplicitFlow run — the dedicated flows must not change
-	// semantics by sharing the switch.
-	return policy == ContinuationStandardFlow && a.standardContinuation
+	// Task 1070 (tl2462 常开收口): the Standard flow reuses the same
+	// continuation helpers and is CONSTANT-ON — the tag alone opens the gate
+	// (原 lab 开关 standard_continuation 与 agent 侧 boot 快照键均已退役).
+	// ExplicitFlow runs keep their dedicated semantics either way.
+	return policy == ContinuationStandardFlow
 }
 
 // stalledIntentNudgeEnabled reports whether the stalled-intent repair may fire
-// this run. It is true when ContinuationExplicitFlow is active (upstream path)
-// or when the user opted in via config (task 117). The task-1070 Standard flow
-// reaches it through hostContinuationEnabled.
+// this run. Constant-on via hostContinuationEnabled (tl2462：原
+// stalled_intent_nudge 配置键退役；ExplicitFlow 与 StandardFlow 均可达).
 func (a *Agent) stalledIntentNudgeEnabled(ctx context.Context) bool {
-	if a == nil {
-		return false
-	}
-	if a.hostContinuationEnabled(ctx) {
-		return true
-	}
-	return a.stalledIntentNudge
+	return a.hostContinuationEnabled(ctx)
 }
 
 // stalledIntentNudgeCap returns the effective per-run nudge limit.
+// tl2462：原 stalled_intent_nudge_limit 旋钮退役，每轮恒 1（功能内部约束）。
 func (a *Agent) stalledIntentNudgeCap() int {
-	if a == nil || a.stalledIntentNudgeLimit <= 0 {
-		return maxStalledIntentNudges
-	}
-	return a.stalledIntentNudgeLimit
+	return maxStalledIntentNudges
 }

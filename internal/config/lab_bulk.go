@@ -177,8 +177,8 @@ var labBulkSetters = map[string]func(*Config, bool) error{
 	// tl 1105：中断自动续轮（默认关；outcome_unknown 中断→一次宿主续轮）。
 	"interruptedAutoResume": func(c *Config, on bool) error { return c.SetInterruptedAutoResume(on) },
 	// tl1569 第4轮（2026-12-11 拍板）：standardContinuation/stalledIntentNudge
-	// 批量条目随出表退役——[agent] 正式键恒开摘实验徽章，不再参与实验室
-	// 批量面（setter 保留；safetyCostControl 总开关注销口径不变）。
+	// 批量条目随出表退役。tl2462（2026-12-24 拍板）：两键常开收口——config
+	// 键/setter/批量面全链退役（deprecatedConfigKeys 承接存量手写键 WARN）。
 	// ── memory-context（记忆/上下文）──
 	// tl-1193b：pinned 常驻层索引化（未稳定档，默认关）。批量开=允许 plan E
 	// 的索引行形态+按需召回随重启生效——关态逐字节一致（铁律 2），写入面

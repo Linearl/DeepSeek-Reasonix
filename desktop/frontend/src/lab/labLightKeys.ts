@@ -26,8 +26,8 @@ export const LAB_LIGHT_KEYS = {
   // tl1772：决策模式注入分层伴生开关（默认关=原全量注入逐字节一致；注入面
   // 现读 config，保存即生效）。
   experimentalDecisionPatternsLayered: (s: SettingsView) => Boolean(s.experimentalDecisionPatternsLayered),
-  // 任务 1069：模型提前结束判定器续轮提醒（stalled_intent_nudge，默认关）。
-  stalledIntentNudge: (s: SettingsView) => Boolean(s.stalledIntentNudge),
+  // tl2462：stalledIntentNudge/standardContinuation 灯键随常开收口退役
+  // （两功能恒开、无 readback，卡灯不再参与）。
   // 任务 1024：composer 草稿优化（改写按钮，默认关）。
   experimentalDraftRewrite: (s: SettingsView) => Boolean(s.experimentalDraftRewrite),
   // tl1544：运行中编辑历史消息回溯重发（默认关）。
@@ -35,8 +35,6 @@ export const LAB_LIGHT_KEYS = {
   // tl1718：composer 工具组默认折叠（默认关——宽窗口折叠行为零变化）。
   experimentalComposerToolsFold: (s: SettingsView) => Boolean(s.experimentalComposerToolsFold),
   // tl1855：experimentalStartupSplash 谓词随撤开关摘除（遮罩恒显，件①）。
-  // 任务 1070：Standard 流续跑总闸（默认关）。
-  standardContinuation: (s: SettingsView) => Boolean(s.standardContinuation),
   // tl1816：experimentalSafetyCostControl 灯键随总开关退役——「安全 / 成本
   // 控制」卡灯=家族非默认键并集（三子键读数走成员行态，master 不再参与）。
   // 任务 815：cascade_approval 是 sessionCollab 卡内行级开关（Task 225 交付，

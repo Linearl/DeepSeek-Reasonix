@@ -31,17 +31,20 @@ func standardTodoContext() context.Context {
 }
 
 // standardTodoStandardContext is the task-1070 Standard-flow shape: the same
-// trusted host policy, but tagged ContinuationStandardFlow instead of the
-// dedicated ExplicitFlow, with the lab switch arming the agent.
+// trusted host policy, tagged ContinuationStandardFlow instead of the
+// dedicated ExplicitFlow. tl2462 常开收口：标本身即开闸（原 lab 开关退役，
+// 不再要 agent 侧键）。
 func standardTodoStandardContext() context.Context {
 	ctx := WithContinuationPolicy(context.Background(), ContinuationStandardFlow)
 	return WithStandardTodoContinuation(ctx, StandardTodoContinuationPolicy{ExecutionExpected: true})
 }
 
-// Task 1070 ①/④: 开闸后 Standard 流的 todo 续跑通道可用（与 ExplicitFlow
-// 路径同一脚本、同一调用数），且 stalled-intent 判定器（1069 面）在同一条
-// Standard 标签下可达——两通道互补，都在同一个总闸后面。
-func TestStandardFlowContinuationOpensWithLabSwitch(t *testing.T) {
+// Task 1070 ①/④ (tl2462 常开收口换代): Standard 标即开闸——todo 续跑通道
+// 恒可用（与 ExplicitFlow 路径同一脚本、同一调用数，零配置零键），且
+// stalled-intent 判定器（1069 面）在同一条 Standard 标签下可达——两通道
+// 互补，都在同一个总闸后面。破坏即红护栏②的对偶面：若有人把 flag 判定
+// 加回来（标不再单独开闸），本测试即红。
+func TestStandardFlowContinuationConstantOn(t *testing.T) {
 	t.Run("todo continuation fires on the open gate", func(t *testing.T) {
 		a, prov := standardTodoTestAgent(t, [][]provider.Chunk{
 			{toolCallChunk("todo-1", "todo_write", `{"todos":[{"content":"Edit code","status":"in_progress"}]}`), {Type: provider.ChunkDone}},
@@ -53,7 +56,6 @@ func TestStandardFlowContinuationOpensWithLabSwitch(t *testing.T) {
 			},
 			{{Type: provider.ChunkText, Text: "Implemented."}, {Type: provider.ChunkDone}},
 		})
-		a.standardContinuation = true
 
 		if err := a.Run(standardTodoStandardContext(), "实施这个修改"); err != nil {
 			t.Fatalf("Run: %v", err)
@@ -71,7 +73,6 @@ func TestStandardFlowContinuationOpensWithLabSwitch(t *testing.T) {
 			{{Type: provider.ChunkText, Text: "Done: the package passes."}, {Type: provider.ChunkDone}},
 			{{Type: provider.ChunkText, Text: "must not be consumed"}, {Type: provider.ChunkDone}},
 		})
-		a.standardContinuation = true
 
 		if err := a.Run(standardTodoStandardContext(), "检查这个包"); err != nil {
 			t.Fatalf("Run: %v", err)
@@ -82,7 +83,12 @@ func TestStandardFlowContinuationOpensWithLabSwitch(t *testing.T) {
 	})
 }
 
-func TestStandardTodoContinuationDisabledByDefault(t *testing.T) {
+// TestStandardTodoContinuationInactiveWithoutStandardFlowTag（tl2462 换代）:
+// 常开收口后「开」不再有开关，但未打 StandardFlow 标的裸 agent（子代理/
+// planner 等无 controller 标的运行面）依旧不续跑——这是恒开的边界，不是
+// 开关。旧 TestStandardTodoContinuationDisabledByDefault 钉的是默认关，
+// 语义随收口退役。
+func TestStandardTodoContinuationInactiveWithoutStandardFlowTag(t *testing.T) {
 	a, prov := standardTodoTestAgent(t, [][]provider.Chunk{
 		{toolCallChunk("todo-1", "todo_write", `{"todos":[{"content":"Edit code","status":"in_progress"}]}`), {Type: provider.ChunkDone}},
 		{{Type: provider.ChunkText, Text: "I will edit it next."}, {Type: provider.ChunkDone}},

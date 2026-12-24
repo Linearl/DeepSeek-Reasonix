@@ -56,12 +56,14 @@ func TestStandardStopsAfterOneVisibleTurn(t *testing.T) {
 	}
 }
 
-// tl1460 语义更新（原 TestStandardStartReplyContinuesCurrentTodoInsideVisibleTurn）：
-// 旧契约=可见轮结束后有未清 todo 也不续（静默停）；tl1460 验收第一条改为
-// 「非 Goal 会话有待办未完成时轮末不静默停」——审查层显式续一轮（带
-// 「因 X 继续」notice），续轮把 todo 清掉后放行停。本钉改为守护新契约：
-// 剩余 todo 恰好被审查续轮完成，然后干净停止。
-func TestStandardStartLeftoverTodoContinuesViaStopReview(t *testing.T) {
+// tl2462 常开收口换代（原 TestStandardStartLeftoverTodoContinuesViaStopReview，
+// tl1460 语义更新版本）：Standard 流续跑恒开后审查层对普通会话永久让位
+// （runStopReviewContinuations 恒 nil，两引擎绝不交错）——剩余 todo 的轮末
+// 有界续跑改由 StandardFlow 引擎独占承担（agent 包
+// standard_todo_continuation_test.go 钉引擎行为；tl1460 Loop 引擎机制由
+// stop_review_test 的直调钉保留）。本钉守护让位后的新契约：可见轮后审查层
+// 不再补续轮。
+func TestStandardStartLeftoverTodoReviewYieldsUnderConstantOn(t *testing.T) {
 	c, prov := manualReadinessController(t, [][]provider.Chunk{
 		{toolCallChunk("todo-1", "todo_write", `{"todos":[{"content":"重写第 4 节","status":"in_progress"}]}`), {Type: provider.ChunkDone}},
 		textTurn("让我先列出待办，接下来会重写。"),
@@ -80,26 +82,28 @@ func TestStandardStartLeftoverTodoContinuesViaStopReview(t *testing.T) {
 	if err := newTurnOrchestrator(c).runGoalLoopWithRawDisplay(context.Background(), "开始", "开始", "开始"); err != nil {
 		t.Fatalf("standard start reply returned %v", err)
 	}
-	// 可见轮 2 次调用（todo_write 轮 + 文本轮）+ 审查续轮 2 次（write/todo_write
-	// 轮 + 文本轮）= 4；续轮清掉 todo 后审查放行，不再续。
+	// tl2462 恒开世界：runOrchestratedTurn 内部恒打 StandardFlow 标，turn 内
+	// 的待办续跑由引擎承担（todo_write 轮+文本轮+引擎修复 2 轮=4 calls）；
+	// 审查层让位钉=零 stop_review notice。
 	if prov.call != 4 {
-		t.Fatalf("provider calls = %d, want 4 (visible turn + one review continuation that clears the todo)", prov.call)
+		t.Fatalf("provider calls = %d, want 4 (StandardFlow engine owns the in-turn continuation, same as the old switch-true world)", prov.call)
 	}
 	for _, td := range c.executor.CanonicalTodoState() {
 		if td.Status != "completed" {
-			t.Fatalf("todo %q = %s after the review continuation, want completed", td.Content, td.Status)
+			t.Fatalf("todo %q = %s after the engine continuation, want completed", td.Content, td.Status)
 		}
 	}
 	if got := c.stopReviewStreak; got != 0 {
-		t.Fatalf("stop review streak = %d after a clean release, want 0", got)
+		t.Fatalf("stop review streak = %d, want 0 (no review continuations)", got)
 	}
 }
 
-// tl1460 语义更新（原 TestStandardStartWithoutConversationDoesNotArmTodoContinuation）：
-// 旧契约=无前文就不续；tl1460 下 todo 是模型本轮自己写下的工作清单，未清
-// 即审查判据，与是否有前文无关。续轮每次都被 scripted 末元素重复消费、todo
-// 恒不清 → 连续续到上限 5 轮后到顶转停（预算兜底可见）。
-func TestStandardStartPendingTodosRunToReviewCap(t *testing.T) {
+// tl2462 常开收口换代（原 TestStandardStartPendingTodosRunToReviewCap）：
+// 审查层对普通会话永久让位后，「待办不清→续到 cap」的预算兜底场景由
+// StandardFlow 引擎的有界上限承担（agent 包钉）+ tl1460 Loop 引擎直调钉
+// （stop_review_test TestStopReviewLoopEngineCappedStopsWithReport）保留
+// 机制覆盖。本钉守护让位后的新契约：无审查续轮。
+func TestStandardStartPendingTodosReviewYieldsUnderConstantOn(t *testing.T) {
 	c, prov := manualReadinessController(t, [][]provider.Chunk{
 		{toolCallChunk("todo-1", "todo_write", `{"todos":[{"content":"重写第 4 节","status":"in_progress"}]}`), {Type: provider.ChunkDone}},
 		textTurn("等待下一步。"),
@@ -109,23 +113,23 @@ func TestStandardStartPendingTodosRunToReviewCap(t *testing.T) {
 	if err := newTurnOrchestrator(c).runGoalLoopWithRawDisplay(context.Background(), "开始", "开始", "开始"); err != nil {
 		t.Fatalf("standard start reply returned %v", err)
 	}
-	// 可见轮 2 次 + 5 轮审查续轮（每轮 1 次调用）= 7；到顶转停后不再调用。
-	if prov.call != 7 {
-		t.Fatalf("provider calls = %d, want 7 (visible turn + 5 capped review continuations)", prov.call)
+	// 可见轮 2 次；审查层让位后无续轮，脚本末段不被消费。
+	if prov.call != 2 {
+		t.Fatalf("provider calls = %d, want 2 (visible turn only; review layer must yield under constant-on StandardFlow)", prov.call)
 	}
 	if got := c.stopReviewStreak; got != 0 {
-		t.Fatalf("stop review streak = %d after the capped stop, want 0", got)
+		t.Fatalf("stop review streak = %d, want 0 (no review continuations)", got)
 	}
 	for _, td := range c.executor.CanonicalTodoState() {
 		if td.Status == "completed" {
-			t.Fatalf("todo %q = completed, want untouched pending work at the capped stop", td.Content)
+			t.Fatalf("todo %q = completed, want untouched pending work", td.Content)
 		}
 	}
 }
 
-// tl1460 保留原契约（让位于用户）：c.canceling=true 时审查层在续轮门前
-// 让位（runStopReviewContinuations 的 CancelRequested 门），待处理的用户
-// 工作优先于任何自动续跑。断言不变，只是守护方从旧机制换成 tl1460 审查层。
+// tl1460 保留原契约（让位于用户）：c.canceling=true 时续跑在续轮门前让位
+// （tl1460 Loop 引擎的 CancelRequested 门），待处理的用户工作优先于任何
+// 自动续跑。断言不变，只是守护方从旧机制换成 tl1460 审查层。
 func TestStandardTodoContinuationYieldsToPendingUserWork(t *testing.T) {
 	c, prov := manualReadinessController(t, [][]provider.Chunk{
 		{toolCallChunk("todo-1", "todo_write", `{"todos":[{"content":"重写第 4 节","status":"in_progress"}]}`), {Type: provider.ChunkDone}},

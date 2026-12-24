@@ -57,9 +57,8 @@ type labFeatureTier struct {
 var labFeatureTiers = []labFeatureTier{
 	// ── automation（自动化，6 项；任务 650：optimisticParallel 迁提效；
 	// tl1569 第4轮：stalledIntentNudge/standardContinuation 两键出表）──
-	// tl1569 第4轮（2026-12-11 拍板 dec-63c3c85b04a1e611）：stalledIntentNudge
-	// 条目出表——[agent] 正式键（stalled_intent_nudge）恒开零报障，摘实验
-	// 徽章；键仍由 labSpecialKeys 登记（门禁扫描范围不变）。
+	// tl1569 第4轮拍板：stalledIntentNudge 条目出表（[agent] 正式键恒开摘徽章）。
+	// tl2462：两键常开收口全链退役（见 config_key_warn.go）。
 	// tl1741：autopilot / sessionCollab 条目随撤开关退役（用户 20261121 三拍：
 	// 稳定档不再提供开关，1005 C4 kill switch 口径对二者废止）——条目与
 	// renderKeys 全部出表，功能常开；ask-timeout/authorize_*/ask_round_limit
@@ -80,12 +79,8 @@ var labFeatureTiers = []labFeatureTier{
 	// 全文硬指令；关=原全量注入逐字节一致（回退路径）。注入面现读 config，
 	// 拨动对下一条 autopilot 消息生效（无 boot 快照）。
 	{"decisionPatternsLayered", LabTierOptional, []string{"experimental_decision_patterns_layered"}, "automation"},
-	// 任务 1070：Standard 流续跑总闸（hostContinuationEnabled 解除专用流限制）。
-	// 与 1069（stalledIntent 判定器改造）同实验室-自动化族；默认关=关态逐字
-	// 等价现状（铁律 2）。开启后 Standard 会话续跑通道可达，但既有边界不变：
-	// 有界上限、无进展即停、planMode/只读/ForbidMutation/subagentDepth 排除。
-	// tl1569 第4轮（2026-12-11 拍板）：standardContinuation 条目出表——[agent]
-	// 正式键恒开零报障，摘实验徽章；键仍由 labSpecialKeys 登记。
+	// 任务 1070：Standard 流续跑总闸——tl1569 第4轮出表，tl2462 常开收口
+	// 全链退役（键/setter/render 行/deprecatedConfigKeys 承接，恒开无条目）。
 	// tl 1105：中断自动续轮（outcome_unknown 中断→一次宿主续轮，默认关，
 	// 与 standardContinuation 同族不同触发源——后者管续跑通道可达性，本项
 	// 管中断停轮后是否有兜底触发源消费恢复摘要）。
@@ -459,13 +454,8 @@ var labSpecialKeys = map[string]string{
 	"decision_pattern_file_path":    "decisionPatterns 卡（自动化域家族子键）",
 	"decision_pattern_threshold":    "decisionPatterns 卡（自动化域家族子键）",
 	"decision_pattern_auto_approve": "decisionPatterns 卡（自动化域家族子键）",
-	// 任务 1069：模型提前结束判定器续轮提醒主开关（无 experimental_ 前缀的
-	// 实验室特性键，117 首落地）——tl1569 第4轮出表（摘实验徽章），键仍
-	// 在渲染表，登记保留（门禁扫描范围不变）。
-	"stalled_intent_nudge": "已出表（tl1569 第4轮摘实验徽章；[agent] 正式键恒开，无实验室卡）",
-	// 任务 1070：standard_continuation 是 Standard 流续跑总闸的实验室特性键
-	// （无 experimental_ 前缀）——tl1569 第4轮出表，登记保留（同上）。
-	"standard_continuation": "已出表（tl1569 第4轮摘实验徽章；[agent] 正式键恒开，无实验室卡）",
+	// tl2462：stalled_intent_nudge / standard_continuation 两登记条目随键
+	// 退役摘除（恒开无 UI；deprecatedConfigKeys 承接存量手写键 WARN）。
 	// tl 1105：interrupted_auto_resume 是中断自动续轮的实验室特性键
 	// （无 experimental_ 前缀，随 interruptedAutoResume 档位族登记）。
 	"interrupted_auto_resume": "interruptedAutoResume 卡（自动化域）",
@@ -1355,12 +1345,7 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 		fmt.Fprintf(&b, "perf_monitor_paths = [%s]   # task 184: glob patterns for the file-size table\n", strings.Join(quoted, ", "))
 	}
 	fmt.Fprintf(&b, "trace_as_state = %v   # task 60: Trace-as-State compaction (reasoning in summaries, re-read routing, guarded folds)\n", c.Agent.TraceAsState)
-	fmt.Fprintf(&b, "stalled_intent_nudge = %v   # task 117: nudge when model announces next step instead of taking it\n", c.Agent.StalledIntentNudge)
-	fmt.Fprintf(&b, "standard_continuation = %v   # task 1070: open the Standard-flow same-Run continuation total gate (bounded todo / stalled-intent / handoff nudges); dedicated ExplicitFlow runs unaffected (default off)\n", c.Agent.StandardContinuation)
 	fmt.Fprintf(&b, "interrupted_auto_resume = %v   # tl 1105: an outcome-unknown interrupted turn gets one host continuation turn instead of idling (default off)\n", c.Agent.InterruptedAutoResume)
-	if c.Agent.StalledIntentNudgeLimit > 0 {
-		fmt.Fprintf(&b, "stalled_intent_nudge_limit = %d   # max stalled-intent nudges per run (1-3; default 1)\n", c.Agent.StalledIntentNudgeLimit)
-	}
 	fmt.Fprintf(&b, "readiness_catch_up = %v   # task 117: let ordinary turns cite missing delivery evidence before pausing\n", c.Agent.ReadinessCatchUp)
 	if c.Agent.ReadinessCatchUpLimit > 0 {
 		fmt.Fprintf(&b, "readiness_catch_up_limit = %d   # max delivery catch-up rounds per run (1-2; default 1)\n", c.Agent.ReadinessCatchUpLimit)

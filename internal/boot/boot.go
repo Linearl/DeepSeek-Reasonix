@@ -2546,11 +2546,11 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		MultiEditEvidenceNarrow:  cfg.MultiEditEvidenceNarrowEnabled(), // tl-1218 ②：证据门连坐收窄，默认关
 		TextRepeatN:              cfg.Agent.TextRepeatN,
 		TextRepeatThreshold:      cfg.Agent.TextRepeatThreshold,
-		StalledIntentNudge:       cfg.Agent.StalledIntentNudge,
-		StalledIntentNudgeLimit:  cfg.Agent.StalledIntentNudgeLimit,
-		ReadinessCatchUp:         cfg.Agent.ReadinessCatchUp,
-		ReadinessCatchUpLimit:    cfg.Agent.ReadinessCatchUpLimit,
-		ToolFloodLimit:           cfg.Agent.ExperimentalToolFloodLimit,
+		// tl2462：stalled_intent_nudge / standard_continuation 两键常开收口，
+		// boot 快照喂食摘除（功能恒开，无键可读）。
+		ReadinessCatchUp:      cfg.Agent.ReadinessCatchUp,
+		ReadinessCatchUpLimit: cfg.Agent.ReadinessCatchUpLimit,
+		ToolFloodLimit:        cfg.Agent.ExperimentalToolFloodLimit,
 		// tl1378 增量2: the review-hint prompt layer. Boot snapshot: restart to
 		// apply, same contract as the other lab behaviour switches here.
 		ReviewHint: cfg.Agent.ExperimentalReviewHint,
@@ -3046,8 +3046,8 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		AutopilotAskTimeoutEnabled: opts.AutopilotAskTimeoutEnabled,
 		AutopilotAskWait:           opts.AutopilotAskWait,
 		AutopilotAskAutoContinue:   opts.AutopilotAskAutoContinue,
-		// 任务 1070：Standard 流续跑总闸（boot snapshot，默认关）。
-		StandardContinuation: cfg.Agent.StandardContinuation,
+		// tl2462：Standard 流续跑总闸常开收口，controller 快照喂食摘除
+		// （planner 侧恒打 ContinuationStandardFlow 标，无键可读）。
 		// tl 1105：中断自动续轮（boot snapshot，默认关）。
 		InterruptedAutoResume: cfg.Agent.InterruptedAutoResume,
 		// Task 231: the managed-path pre-approval snapshot. All five flags ship

@@ -107,6 +107,11 @@ var deprecatedConfigKeys = map[string]string{
 	// 不阻断，fixed-key-set 渲染下次保存清行。
 	"experimental_events_aging_scan":    "retired key (tl2279): the events aging lane now auto-archives stale over-cap sessions under auto rotation with a cap — the two-stage switches were removed",
 	"experimental_events_aging_archive": "retired key (tl2279): the aging archive action is now automatic under the same gate (whitelist guard + per-pass budget kept) — the switch was removed",
+	// tl2462（2026-12-24 拍板「保持常开、清分支」）：两开关及 limit 旋钮退役，
+	// 存量手写键 WARN 可见不阻断。
+	"agent.stalled_intent_nudge":       "retired key (tl2462): the stalled-intent repair is now always on via the same-Run continuation gate — the switch was removed",
+	"agent.standard_continuation":      "retired key (tl2462): the Standard-flow same-Run continuation gate is now always on — the switch was removed (dedicated ExplicitFlow runs unaffected)",
+	"agent.stalled_intent_nudge_limit": "retired key (tl2462): the per-run nudge bound is fixed at the built-in default (1) — the configurable knob was removed",
 }
 
 // unknownKeyWarned and deprecatedKeyWarned track which unrecognized / retired

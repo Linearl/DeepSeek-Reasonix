@@ -2238,10 +2238,10 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                     standardContinuation 两行自实验室卡摘除——tl1569 第4轮已拍板
                     「[agent] 正式键恒开摘实验徽章」，拍板语义（不再当实验特性）
                     与渲染现状（开关行还挂在卡里可切换）自相矛盾（摘徽章不摘行
-                    执行缺口）；本件按拍板语义摘行。SetStalledIntentNudge/
-                    SetStandardContinuation 的 Go API 与配置键保留不动（config
-                    手写可调），仅实验室 UI 行不再承载。卡灯 onKeys 灯键保留
-                    （tl1569 出表时既定口径）。 */}
+                    执行缺口）；本件按拍板语义摘行。tl2462（2026-12-24 用户拍板
+                    「不用显示，保持常开，清分支」）：两键常开收口，SetStalledIntentNudge/
+                    SetStandardContinuation 桥接/Go API/config 键/readback 全链
+                    退役（负钉见 task1099 ⑨），无 UI 恒开。 */}
               </LabSectionCard>
             </>
           )}

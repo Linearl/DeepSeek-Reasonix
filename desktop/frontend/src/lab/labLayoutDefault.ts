@@ -165,9 +165,7 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
           // 任务 961：智能自动化（合并卡，742/782 条目级合并先例）——
           // 梦境整理 + 决策模式提取 + 心跳任务后台化三散条并卡。容器档 =
           // 成员最高档（全可选 → 可选）；卡内三行各读各的键、各写各的
-          // setter，配置键零变化，已存偏好零迁移。任务 1069：stalledIntentNudge
-          // （模型提前结束判定器续轮提醒）作为第四成员行入卡——tl1569 第4轮
-          // 随出表删除（见 members 尾注）。
+          // setter，配置键零变化，已存偏好零迁移。
           id: "smartAutomation",
           labelKey: "settings.smartAutomation",
           // tl2069b：后台唤醒空闲会话续轮行 + 决策模式组四子行（决策模式成员
@@ -180,11 +178,12 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
             "settings.decisionPatternsAutoApprove",
           ],
           tier: "optional",
-          // 任务 1070：补第四行「Standard 流续跑总闸」（默认关）。
           // tl1453：experimentalDream 随 dream/distill 实验退役，onKeys/成员摘除。
           // tl1772：卡灯曾加分层伴生开关；tl1772r2：分层行移出本卡，灯键随迁
           // （灯=家族任一非默认口径不变，注入面现读 config，保存即生效）。
-          onKeys: ["experimentalDecisionPatterns", "experimentalHeartbeatBackground", "stalledIntentNudge", "standardContinuation"],
+          // tl2462：stalledIntentNudge/standardContinuation 灯键随常开收口
+          // 退役（两功能恒开、无键无 readback，卡灯不再参与）。
+          onKeys: ["experimentalDecisionPatterns", "experimentalHeartbeatBackground"],
           members: [
             // 任务 801→961：决策模式自动提取+固化——压缩触发提取裁决轮次
             // 写记忆，心跳定期整合固化 decision-patterns.md。默认关=零行为。
@@ -196,8 +195,9 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
             // tl1265 第2轮（2026-11-13 拍板 dec-73872eee136e22de）：可选→推荐。
             { id: "heartbeatBackground", labelKey: "settings.heartbeatBackground", tier: "recommended" },
             // tl1569 第4轮（2026-12-11 拍板）：stalledIntentNudge/standardContinuation
-            // 两成员行随出表删除（[agent] 正式键恒开摘实验徽章；开关行仍在
-            // pane，不再入成员位与实验室搜索；onKeys 灯键保留口径不变）。
+            // 两成员行随出表删除（[agent] 正式键恒开摘实验徽章）。
+            // tl2462（2026-12-24 拍板）：两键常开收口——开关行/键/setter/
+            // bridge/readback/灯键全链退役，无 UI 恒开。
           ],
         },
       ],
