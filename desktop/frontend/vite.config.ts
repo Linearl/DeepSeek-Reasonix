@@ -130,6 +130,15 @@ const vendorMarkdown = new RegExp(
   `${nodeModulePath}(?:react-markdown|remark-gfm|remark-math|remark-parse|remark-rehype|rehype-katex|katex|unified|vfile|hast-util-to-jsx-runtime|html-url-attributes)(?:[\\/]|$)`,
 );
 const vendorHighlight = new RegExp(`${nodeModulePath}highlight\\.js(?:[\\/]|$)`);
+// tl2461: mermaid v13 拆成 @mermaid-js/core + diagram-* 独立包，rolldown 按
+// 模块名给它的内部 chunk 命名（swimlane/layered/render/registry/flow-parser/
+// url-policy/… 通用英语词），check-bundle-budget 的 MERMAID_DOMAIN_RE 按
+// 文件名排除 mermaid 域会大量漏排——把它们归进 vendor-mermaid 组后走既有
+// `^vendor-` 排除，恢复 tl2115 口径「mermaid 全家桶不在 deferred 线惩罚」
+// 的原语义，且对 mermaid 未来内部改名免疫。mermaid dist 自含（v12 时代的
+// d3/dagre/cytoscape 外部依赖 v13 已不存在），所以只匹配 mermaid 与
+// @mermaid-js 作用域。
+const vendorMermaid = new RegExp(`${nodeModulePath}(?:mermaid|@mermaid-js[\\/][^\\/]+)(?:[\\/]|$)`);
 
 // tl2115: KaTeX ships .woff2 + .woff + .ttf for every face; WebView2 (Chromium)
 // and modern WebKit both resolve the .woff2 entry of the src list, so the older
@@ -228,6 +237,13 @@ export default defineConfig({
             { name: "vendor-react", test: vendorReact },
             { name: "vendor-markdown", test: vendorMarkdown },
             { name: "vendor-highlight", test: vendorHighlight },
+            // tl2461: rolldown 会把 entry 与 group chunk 共享的微型模块
+            // (\0vite/preload-helper.js) 并进相邻 group chunk——实测它被并进
+            // vendor-mermaid 后 i18n（initial）静态依赖 vendor-mermaid，
+            // 整个 mermaid 全家桶经 modulepreload 变启动可达。显式建组钉住它，
+            // 保持独立 chunk 形态与升版前一致。
+            { name: "vite-preload-helper", test: (id: string) => id.includes("vite/preload-helper") },
+            { name: "vendor-mermaid", test: vendorMermaid },
           ],
         },
       },
