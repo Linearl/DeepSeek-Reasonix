@@ -18,7 +18,7 @@ import {
   pickInlineFileReference,
   useFileReferenceMenu,
 } from "./FileReferenceMenu";
-import { WriteAccessApprovalDetails, writeAccessDecisionActions, type DecisionAction } from "./WriteAccessApproval";
+import { WriteAccessApprovalDetails, WriteAccessConfirmFooter, writeAccessDecisionActions, type DecisionAction } from "./WriteAccessApproval";
 
 function requiresFreshHumanApproval(tool: string): boolean {
   return tool === "remember" || tool === "forget" || tool === "exit_plan_mode" || tool === "sandbox_escape" || tool === "config_write";
@@ -780,12 +780,13 @@ export function ApprovalModal({
   );
 
   const confirmIsDanger = selectedAction?.tone === "danger";
+  // tl2440: write-access confirm repeats the chosen validity on the button.
   const confirmLabel =
     selectedAction?.kind === "toggle-revision"
       ? revisionOpen
         ? t("common.cancel")
         : t("approval.revisePlan")
-      : t("decision.confirm");
+      : selectedAction?.confirmLabel ?? t("decision.confirm");
 
   return (
     <div ref={shelfRef}>
@@ -967,7 +968,18 @@ export function ApprovalModal({
           ) : undefined
         }
         footer={
-          isRecoveryApproval || isPlanApproval ? undefined : (
+          isRecoveryApproval || isPlanApproval ? undefined : isWriteAccessApproval ? (
+            // tl2440: warning (whole-home only) shares the confirm container.
+            <WriteAccessConfirmFooter
+              approval={approval}
+              t={t}
+              hint={t("decision.selectHint")}
+              confirmLabel={confirmLabel}
+              onConfirm={confirmSelected}
+              disabled={submitting}
+              danger={confirmIsDanger}
+            />
+          ) : (
             <DecisionConfirmBar
               hint={t("decision.selectHint")}
               confirmLabel={confirmLabel}

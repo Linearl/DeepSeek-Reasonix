@@ -14011,6 +14011,42 @@ button.statusbar__mcp:focus-visible {
   font-size: var(--text-sm);
   line-height: 1.45;
 }
+/* tl2440: write-access directories, one per line so long paths wrap and stay
+   fully readable (nothing clipped, nothing ellipsised). */
+.approval-dir-list {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.approval-dir-list code {
+  font-family: var(--mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  user-select: all;
+}
+/* tl2440: whole-home write risk must sit right next to the confirm button;
+   the footer wrapper keeps warning + confirm bar adjacent at any width. */
+.write-access-confirm-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.approval-home-warning {
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--danger, #c0392b) 45%, var(--border-soft));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--danger, #c0392b) 10%, var(--bg-soft));
+  color: var(--danger, #c0392b);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
 .approval-subject {
   margin: 0;
   padding: 8px 10px;
@@ -29784,18 +29820,20 @@ button.statusbar__mcp:focus-visible {
   letter-spacing: 0.2px;
   color: var(--fg);
 }
-.onboarding__tag {
-  font-size: var(--text-md);
-  line-height: 1.55;
-  color: var(--fg-dim);
-  margin-bottom: 6px;
-}
 .onboarding__label {
   font-size: var(--text-sm);
   font-weight: 500;
   color: var(--fg-dim);
   text-transform: uppercase;
   letter-spacing: 0.6px;
+}
+/* tl2440: one line above the input stating where the key gets validated —
+   replaces the retired slogan + privacy note. */
+.onboarding__note {
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--fg-dim);
+  margin-top: -8px;
 }
 .onboarding__input {
   font-family: var(--mono);
@@ -29900,12 +29938,6 @@ button.statusbar__mcp:focus-visible {
 }
 .onboarding__link:hover {
   color: #e08868;
-}
-.onboarding__sep {
-  opacity: 0.5;
-}
-.onboarding__privacy {
-  opacity: 0.8;
 }
 .onboarding__skip {
   background: none;

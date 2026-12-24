@@ -673,4 +673,4 @@ assertBudget("initial raw JavaScript and CSS", rawInitialBytes, rawInitialBudget
 // [fork note] 2026-09-15: measured 1102.2 KiB raw - same pre-existing growth as the
 // gzip budget above; re-set from the measured value with headroom.
   // 2520: raw ratchet step widened to ~+10 KiB (user 2026-09-20). Merge batch measured 2511.8 (tasks 185/181/collab frontend).
-assertBudget("largest initial JavaScript chunk raw", largestInitialJSRaw, 951.5 * 1024); // tl2115 下调锁定（实测 876.5，1589.6→950.0 no-drip 下调）：tl2117 懒拆（1588.6→903.8）+tl2115 弹层族懒拆（903.8→876.5）合后实测 876.5——留 73.5 KiB 并行件回板增量空间；上代=包144 棘轮 1589.6(实测 1588.6 超 1572.0 照实测+1.0，wailsjs 生成物落最大 chunk)。触红排查路径同 initial 线=懒边界泄漏优先 // 棘轮史台账: docs/bundle-budget-ratchet台账.md
+assertBudget("largest initial JavaScript chunk raw", largestInitialJSRaw, 952.9 * 1024); // tl2440（20261224 no-drip 抬线）：951.5→952.9——本件实测 951.9（ApprovalModal 经 App.tsx 静态进 initial graph：期限确认文案+WriteAccessConfirmFooter 接线 +WriteAccessApproval 扩展共 +0.4 KiB）。抬线照包144/tl2437 先例（实测+1.0）：951.9+1.0=952.9。上代=tl2115 下调锁定线 951.5。触红排查路径同 initial 线=懒边界泄漏优先 // 棘轮史台账: docs/bundle-budget-ratchet台账.md
