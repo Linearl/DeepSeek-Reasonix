@@ -1935,6 +1935,11 @@ export const en = {
 
   // session recovery (advanced History language — avoid exposing internal terms)
   "recovery.noticeSavedCopy": "The session changed on disk, so the unsaved local transcript was kept as another saved version.",
+  // tl2449: diverged-fork disclosure — subject is the version the user sits
+  // on; two-way copy: below-disk readings (pre-fork history missing) must say
+  // so outright, otherwise report counts only without a completeness claim.
+  "recovery.noticeForkedMissingHistory": "The conversation diverged into versions, and this session switched to a new version to continue: the current version holds {snapshotMessages} messages and does not include the {diskMessages} messages from before the fork; they are still kept in another version on disk. Use View versions to inspect or switch back.",
+  "recovery.noticeForkedDiverged": "The conversation diverged into versions, and this session switched to a new version to continue: the current version holds {snapshotMessages} messages while another version on disk holds {diskMessages}; the two differ and both are preserved. Use View versions to inspect or switch back.",
   "recovery.consolidated": "Merged the recovery copy back into the session.",
   "recovery.consolidatedWithLeftovers": "Consolidated, but some copies were not covered; their unique events stayed behind (copies / unique events)",
   "recovery.consolidateBlocked": "Not merged: the recovery copy does not cover the current transcript.",
@@ -1948,7 +1953,10 @@ export const en = {
   "recovery.lineageSummary": "{branches} versions · {unresolved} with unique content",
   "recovery.mainLooksLikeStub": "The canonical branch open now holds {main} turns while the longest branch holds {longest} — the real content may be in the branch. Pick the longest branch below.",
   "recovery.lineageEmpty": "No additional session versions.",
-  "recovery.divergedToast": "Another unmerged session version was detected. All content has been preserved.",
+  // tl2449: subject corrected — the old "All content has been preserved"
+  // wording implied the current version's context was intact; the diverged
+  // field shape was exactly a current version missing its pre-fork history.
+  "recovery.divergedToast": "This conversation has multiple diverged versions: the version you are on may be missing content from the others; every version is preserved on disk.",
   "recovery.failed": "Session recovery failed. Retry or reopen the session.",
   "recovery.failedPending": "Session recovery is pending. The current content did not overwrite the disk record; retry or export first.",
   "recovery.retry": "Retry recovery",

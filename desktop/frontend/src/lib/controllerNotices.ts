@@ -14,8 +14,28 @@ import { readPauseItem } from "./readPause";
 // retry).
 function inlineActionForCode(code?: string): "view_versions" | "retry_reasoning_only" | undefined {
   if (code === "session_concurrent_writer") return "view_versions";
+  // tl2449: the diverged-fork disclosure carries its own entry into the same
+  // version dialog (R2: the notice must point at a real switch-back entry).
+  if (code === "session_recovery_forked") return "view_versions";
   if (code === "reasoning_only_final") return "retry_reasoning_only";
   return undefined;
+}
+
+// tl2449: the diverged-fork notice interpolates key=value readings the Go side
+// attaches at the fork emission point (internal/control/controller.go): the
+// forked branch is where the runtime continues, so snapshot_messages is what
+// the user's current version holds while disk_messages is what the displaced
+// disk transcript keeps. Required shape `snapshot_messages=<n> disk_messages=<n>`
+// (parsed by detailParams, camelCase bridged); format drift returns undefined,
+// which keeps the notice quiet — the pre-tl2449 face — instead of rendering an
+// un-interpolated placeholder. Pinned by the tl2449 frontend test.
+export function divergedForkNoticeReadings(detail?: string): { snapshotMessages: number; diskMessages: number } | undefined {
+  if (!detail) return undefined;
+  const params = detailParams(detail);
+  const snapshot = Number(params.snapshotMessages);
+  const disk = Number(params.diskMessages);
+  if (!Number.isFinite(snapshot) || !Number.isFinite(disk) || snapshot < 0 || disk < 0) return undefined;
+  return { snapshotMessages: snapshot, diskMessages: disk };
 }
 
 // 任务1079：六条高频失败提示的「怎么办」行——按 notice code 从 locale 词典
@@ -55,10 +75,10 @@ export function noticeSuggestion(code?: string): string | undefined {
 }
 
 export function appendNoticeItem(items: Item[], seq: number, id: string, level: "info" | "warn", rawText: string, detail?: string, code?: string, decisionReceipt?: WireDecisionReceipt, createdAt?: number, backendSuggestion?: string, messageId?: string): { items: Item[]; seq: number } {
-  if (quietTranscriptNoticeKey(rawText, code)) return { items, seq };
   const trimmedDetail = detail?.trim();
+  if (quietTranscriptNoticeKey(rawText, code, trimmedDetail)) return { items, seq };
   const text = localizedNoticeText(rawText, code, trimmedDetail);
-  if (quietTranscriptNoticeKey(text, code)) return { items, seq };
+  if (quietTranscriptNoticeKey(text, code, trimmedDetail)) return { items, seq };
   const inlineAction = inlineActionForCode(code);
   // 1079：「怎么办」行——后端显式携带优先，否则按 code 从 locale 词典取；
   // 两者皆空 → 不渲染该行（与改动前逐字一致）。
@@ -270,6 +290,19 @@ export function localizedNoticeText(text: string, code?: string, detail?: string
     const params = detailParams(detail);
     if (Object.keys(params).length > 0) {
       return t("recovery.noticeSelfHealed", params);
+    }
+  }
+  // tl2449: the diverged-fork disclosure speaks from the user's seat with the
+  // history range (R0/R2): when the current version holds fewer messages than
+  // the displaced disk transcript the missing pre-fork history must be said
+  // outright; otherwise report the counts without a completeness claim (A3
+  // two-way copy). No readings → the legacy noticeSavedCopy face below.
+  if (code === "session_recovery_forked") {
+    const readings = divergedForkNoticeReadings(detail);
+    if (readings) {
+      return readings.snapshotMessages < readings.diskMessages
+        ? t("recovery.noticeForkedMissingHistory", readings)
+        : t("recovery.noticeForkedDiverged", readings);
     }
   }
   if (code === "session_compact_fail_streak") {
@@ -485,9 +518,15 @@ export function localizedBackendNoticeText(text: string): string {
   return msg;
 }
 
-function recoveryNoticeDedupeKey(text: string, code?: string): string {
+function recoveryNoticeDedupeKey(text: string, code?: string, detail?: string): string {
   switch (code) {
     case "session_recovery_forked":
+      // tl2449: a diverged fork with backend readings is the explicit fork
+      // disclosure (R1: the user-visible banner + archive) — never quiet.
+      // The 20261223 field shape proved "the version UI carries the state"
+      // false: the user kept chatting on a history-less version unnoticed.
+      if (divergedForkNoticeReadings(detail)) return "";
+      return "recovery:saved-copy";
     case "session_shutdown_recovery_forked": return "recovery:saved-copy";
     case "session_recovery_depth_cap": return "recovery:kept-current";
     case "session_recovery_adopted_covered": return "recovery:adopted-covered";
@@ -495,7 +534,9 @@ function recoveryNoticeDedupeKey(text: string, code?: string): string {
     // tl1964 有意不把 session_recovery_promotion_stalled 注册进本表：进表的
     // recovery 家族会整条从转录面板剔除（quietTranscriptNoticeKey 语义），
     // 其状态另有版本 UI 承载；滞留告警没有版本 UI 面，必须在对话流里可见
-    // （验收③）。去重由后端冷却节律保证（每冷却周期至多一条）。
+    // （验收③）。去重由后端冷却节律保证（每冷却周期至多一条）。tl2449 对
+    // session_recovery_forked 同理收紧：带读数的 diverged 分叉必须在对话流
+    // 可见（上方 case 返回 ""），仅无读数的旧形态保持剔除。
   }
   const msg = text.trim();
   if (/^session changed on disk; unsaved local transcript was saved as a conflict copy$/i.test(msg) || /^session changed on disk; unsaved local transcript was saved as recovery branch\b/i.test(msg) || msg === t("recovery.noticeSavedCopy")) return "recovery:saved-copy";
@@ -505,8 +546,8 @@ function recoveryNoticeDedupeKey(text: string, code?: string): string {
   return "";
 }
 
-export function quietTranscriptNoticeKey(text: string, code?: string): string {
-  const recovery = recoveryNoticeDedupeKey(text, code);
+export function quietTranscriptNoticeKey(text: string, code?: string, detail?: string): string {
+  const recovery = recoveryNoticeDedupeKey(text, code, detail);
   if (recovery) return recovery;
   const msg = text.trim();
   if (/^guardian enabled · model=.+$/i.test(msg)) return "startup:guardian-enabled";
@@ -522,9 +563,9 @@ export function quietTranscriptNoticeKey(text: string, code?: string): string {
 export function historyNoticeItems(m: HistoryMessage, id: string): Item[] {
   if (m.code === "incomplete_read") return [readPauseItem(m.readPause, id)];
   if (m.content.trim() === "" && !m.decisionReceipt) return [];
-  if (quietTranscriptNoticeKey(m.content, m.code)) return [];
+  if (quietTranscriptNoticeKey(m.content, m.code, m.detail?.trim())) return [];
   const text = localizedNoticeText(m.content, m.code, m.detail?.trim());
-  if (quietTranscriptNoticeKey(text, m.code)) return [];
+  if (quietTranscriptNoticeKey(text, m.code, m.detail?.trim())) return [];
   const detail = m.detail?.trim();
   const inlineAction = inlineActionForCode(m.code);
   // 任务998：notice 行补时间。tl2146 r2 返修（用户 20261211 报障：历史告警卡

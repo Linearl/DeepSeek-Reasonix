@@ -2378,6 +2378,14 @@ func TestSnapshotConflictAtRecoveryDepthCapIsolatesCurrentBranch(t *testing.T) {
 	if !ok || notice.Code != event.NoticeCodeSessionRecoveryForked || notice.Audience != event.NoticeAudienceOperator {
 		t.Fatalf("recovery notice = %+v, want typed operator fork notice", notice)
 	}
+	// tl2449: the fork disclosure must carry history-range readings (this
+	// shape forks a diverged snapshot; live copy holds one message more).
+	if notice.Detail == "" ||
+		!strings.Contains(notice.Detail, "snapshot_messages=4") ||
+		!strings.Contains(notice.Detail, "disk_messages=4") ||
+		!strings.Contains(notice.Detail, "conflict_kind=diverged") {
+		t.Fatalf("recovery notice detail = %q, want snapshot/disk readings with conflict kind", notice.Detail)
+	}
 	// The isolated branch was saved with its own verified baseline. Defensive
 	// snapshots on that branch must be no-ops rather than starting another
 	// recovery chain or repeating the operator notice.

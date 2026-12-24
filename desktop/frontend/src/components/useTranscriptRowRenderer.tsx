@@ -222,10 +222,15 @@ export function useTranscriptRowRenderer({
               // the retry (no regenerate API); the model sees its synthesized
               // body and answers again in the visible channel.
               : row.item.action === "retry_reasoning_only" ? () => onPrompt(t("notice.reasoningOnlyRetryPrompt"))
-              : row.item.code === "session_recovery_forked" && onConsolidateRecovery ? () => onConsolidateRecovery()
                 // Task 658: opens the same version dialog as the history
                 // panel's View versions button, via the topic fixed entry.
-                : row.item.action === "view_versions" && onViewVersions ? onViewVersions : undefined;
+                // tl2449: an explicit action wins — the diverged-fork notice
+                // carries view_versions (switch-back entry), so the forked-code
+                // consolidate fallback below only fires for action-less forked
+                // notices (which stay quiet anyway; order kept for safety).
+                : row.item.action === "view_versions" && onViewVersions ? onViewVersions
+              : row.item.code === "session_recovery_forked" && onConsolidateRecovery ? () => onConsolidateRecovery()
+                : undefined;
         return <NoticeCard
           item={row.item} actionDisabled={running && row.item.action !== "open_changes"} onAction={action}
           onOpenVerification={row.item.variant === "completion" ? onOpenVerification : undefined}

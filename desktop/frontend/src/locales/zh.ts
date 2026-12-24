@@ -1922,6 +1922,11 @@ export const zh: Record<DictKey, string> = {
 
   // 会话恢复
   "recovery.noticeSavedCopy": "检测到会话在磁盘上发生变化，未保存的本地记录已保留为其他保存版本。",
+  // tl2449：diverged 分叉告知面——主语=用户当前所在版本；两向文案：快照读数
+  // 低于磁盘（当前版本缺分叉前历史）必须明说缺失；否则只报读数，不承诺
+  // 「完整」（分歧形态无法断言包含关系）。
+  "recovery.noticeForkedMissingHistory": "检测到会话版本分歧，当前会话已切换到新版本继续对话：当前版本含 {snapshotMessages} 条消息，不含分叉点之前的 {diskMessages} 条历史消息；它们仍保留在磁盘上的另一版本中。可点“查看版本”查看或切回。",
+  "recovery.noticeForkedDiverged": "检测到会话版本分歧，当前会话已切换到新版本继续对话：当前版本含 {snapshotMessages} 条消息，磁盘上的另一版本含 {diskMessages} 条，两份内容有分歧；两个版本均已保留。可点“查看版本”查看或切回。",
   "recovery.consolidated": "已把恢复副本合并回会话。",
   "recovery.consolidatedWithLeftovers": "已合并，但部分副本未被覆盖，其独有事件未并入（副本数 / 独有事件数）",
   "recovery.consolidateBlocked": "未合并：恢复副本未覆盖当前对话记录。",
@@ -1935,7 +1940,9 @@ export const zh: Record<DictKey, string> = {
   "recovery.lineageSummary": "{branches} 个版本 · {unresolved} 个含独有内容",
   "recovery.mainLooksLikeStub": "当前打开的主线只有 {main} 轮，而最长分支有 {longest} 轮 —— 主要内容可能在分支里。建议在下面选择最长的分支。",
   "recovery.lineageEmpty": "没有其他会话版本。",
-  "recovery.divergedToast": "检测到另一个未合并的会话版本，所有内容均已保留。",
+  // tl2449：主语纠正——旧文案「所有内容均已保留」会让用户误以为当前版本
+  // 上下文完整；diverged 现场恰恰是当前版本缺分叉前历史。
+  "recovery.divergedToast": "检测到会话存在多个分歧版本：当前所在版本可能缺少其他版本中的内容；各版本均已保留在磁盘上。",
   "recovery.failed": "会话恢复失败，请重试或重新打开会话。",
   "recovery.failedPending": "会话恢复未完成，当前内容未覆盖磁盘；请重试或先导出。",
   "recovery.retry": "重试恢复",
