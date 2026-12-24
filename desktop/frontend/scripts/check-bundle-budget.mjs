@@ -667,10 +667,10 @@ const rawInitialBytes = [...initialJS, ...initialCSS, ...appShellCSS]
 // tl2448 顺手收口（20261223）：tl2432 与 tl2430 同日双抬线滚合冲突残留——
 // 两侧抬线 commit 均已在主线，棘轮 no-drip 取 max：2731.8（tl2432 线）胜出；
 // tl2430 线 2729.2（实测 2728.8，refSendFace+useController 接线）留痕于本注。
-const rawInitialBudgetKiB = 2737.1; // tl2437（20261223 no-drip 抬线）：2734.6→2736.2——本件实测 2735.2（dock tab 窄栏完整标签：styles.css 窄档双层+全域换行段 ≈170 行 CSS 进 initial CSS 线、App.tsx subagents tab count 徽标拆分 +11 行；纯样式与既有 JSX 面内改动，无新模块进 initial graph，懒边界非泄漏）。抬线幅度照包144/tl2432 棘轮先例（实测+1.0）：2735.2+1.0=2736.2。上代=tl2432 线 2734.6（合并点取 max 收口，2731.8 胜出留痕于上注）
+const rawInitialBudgetKiB = 2739.4; // tl2440（20261224 no-drip 抬线）：2737.1→2739.4——本件实测 2738.4（首次接入错误四分类+写入审批期限确认文案+主目录警告紧邻确认容器：styles.css 增量段（onboarding__note/approval-dir-list/write-access-confirm-footer/approval-home-warning ≈56 行）进 initial CSS 线、ApprovalModal/WriteAccessApproval 经 App.tsx 静态进 initial JS 图 +0.4；OnboardingOverlay 本身 lazy 不进 initial）。抬线幅度照包144/tl2437 棘轮先例（实测+1.0）：2738.4+1.0=2739.4。上代=tl2437 线 2737.1（合并点取 max 收口）
 // [fork note] the smallest one-decimal ratchet. Bumped to 2_461.0 for the serve pool
 assertBudget("initial raw JavaScript and CSS", rawInitialBytes, rawInitialBudgetKiB * 1024);
 // [fork note] 2026-09-15: measured 1102.2 KiB raw - same pre-existing growth as the
 // gzip budget above; re-set from the measured value with headroom.
   // 2520: raw ratchet step widened to ~+10 KiB (user 2026-09-20). Merge batch measured 2511.8 (tasks 185/181/collab frontend).
-assertBudget("largest initial JavaScript chunk raw", largestInitialJSRaw, 951.5 * 1024); // tl2115 下调锁定（实测 876.5，1589.6→950.0 no-drip 下调）：tl2117 懒拆（1588.6→903.8）+tl2115 弹层族懒拆（903.8→876.5）合后实测 876.5——留 73.5 KiB 并行件回板增量空间；上代=包144 棘轮 1589.6(实测 1588.6 超 1572.0 照实测+1.0，wailsjs 生成物落最大 chunk)。触红排查路径同 initial 线=懒边界泄漏优先 // 棘轮史台账: docs/bundle-budget-ratchet台账.md
+assertBudget("largest initial JavaScript chunk raw", largestInitialJSRaw, 952.9 * 1024); // tl2440（20261224 no-drip 抬线）：951.5→952.9——本件实测 951.9（ApprovalModal 经 App.tsx 静态进 initial graph：期限确认文案+WriteAccessConfirmFooter 接线 +WriteAccessApproval 扩展共 +0.4 KiB）。抬线照包144/tl2437 先例（实测+1.0）：951.9+1.0=952.9。上代=tl2115 下调锁定线 951.5。触红排查路径同 initial 线=懒边界泄漏优先 // 棘轮史台账: docs/bundle-budget-ratchet台账.md
