@@ -297,6 +297,17 @@ func verifyStepEvidence(ctx context.Context, items []stepEvidence, cited []evide
 				if ledger.HasFailedCommand(command) {
 					return tally, fmt.Errorf("evidence %d: verification command %q ran but exited non-zero, so it can't prove the step; if the non-zero exit is itself the expected proof (e.g. a file is gone), re-run it so it succeeds (append \"|| true\") and sign off again", i+1, command)
 				}
+				// tl2470 方案3: recognized-verifier fast path. The host classifies
+				// the cited command itself and binds it to a real successful run
+				// from this turn that the head-token text rule rejects over an
+				// environment prefix ("NODE_ENV=test node --test"). Command and
+				// outcome are already host-recorded, so demanding a receipt
+				// citation here only looped the sign-off. Only success reaches
+				// this branch, so first-red-then-green counting is untouched.
+				if evidence.IsVerificationCommand(command) && ledger.HasSuccessfulVerifierReceipt(command) {
+					tally.hostVerified++
+					continue
+				}
 				return tally, missingVerificationReceipt(ctx, ledger, i+1, command)
 			}
 			_, closedLoopHasMutation := ledger.LatestSuccessfulMutationIndex()

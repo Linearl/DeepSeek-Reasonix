@@ -274,3 +274,38 @@ func TestAllowedReceiptRecoveryStaysBoundedForTheModel(t *testing.T) {
 		t.Fatalf("bounding dropped the fixed actions: %v", got[len(got)-2:])
 	}
 }
+
+// tl2470 方案3 (A1/A2): a recognized verifier that succeeded this turn under
+// an environment prefix satisfies verification evidence without any receipt
+// citation — the command and its outcome are already host-recorded. A
+// command the host does not recognize gets no fast path.
+func TestCompleteStepAcceptsEnvPrefixedVerifierWithoutCitation(t *testing.T) {
+	ledger := evidence.NewLedger()
+	ledger.Record(evidence.Receipt{ToolName: "bash", Success: true, Command: "NODE_ENV=test node --test"})
+	ctx := evidence.WithLedger(context.Background(), ledger)
+	// A2: under the delivery floor the sign-off must reach host-verified —
+	// not degrade to manual — so the fast path is exercised with the strict
+	// proof requirement in force as well.
+	ctx = evidence.WithClosedLoopExecution(ctx)
+
+	out, err := completeStep{}.Execute(ctx, json.RawMessage(`{
+		"step":"x","result":"y",
+		"evidence":[{"kind":"verification","summary":"node --test 5/5 pass","command":"node --test"}]}`))
+	if err != nil {
+		t.Fatalf("an env-prefixed recognized verifier run must be accepted without a citation: %v", err)
+	}
+	if !strings.Contains(out, "host-verified 1") {
+		t.Fatalf("ack should count the fast path as host verification, got %q", out)
+	}
+
+	// The fast path is gated on recognition: a command the host does not
+	// classify as a verifier gets no pass from the same receipt, and under
+	// the delivery floor the sign-off is rejected outright.
+	_, err = completeStep{}.Execute(ctx, json.RawMessage(`{
+		"step":"x","result":"y",
+		"evidence":[{"kind":"verification","summary":"claimed","command":"node script.js"}]}`))
+	var operationErr *tool.OperationError
+	if !errors.As(err, &operationErr) || operationErr.Diagnostic.Code != tool.VerificationReceiptMissing {
+		t.Fatalf("an unrecognized command must get no fast path, got %v", err)
+	}
+}

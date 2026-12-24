@@ -37,3 +37,52 @@ func TestCommandMatches(t *testing.T) {
 		})
 	}
 }
+
+// tl2470 方案3: the recognized-verifier fast path matches a cited verifier
+// against a run that carried an environment prefix. Arguments must still line
+// up, and a non-env text drift stays rejected.
+func TestCommandMatchesEnvTolerant(t *testing.T) {
+	cases := []struct {
+		name  string
+		cited string
+		ran   string
+		want  bool
+	}{
+		{"env prefix on the run", "node --test", "NODE_ENV=test node --test", true},
+		{"env prefix on both sides", "FOO=1 node --test", "NODE_ENV=test FOO=1 node --test", true},
+		{"env prefix in a compound", "go test ./...",
+			"export GOMAXPROCS=4 && GOFLAGS=-count=1 go test ./...", true},
+		{"plain match still true", "go test ./...", "go test ./...", true},
+		{"different targets stay rejected", "go test ./internal/auth/...",
+			"NODE_ENV=test go test ./internal/tool/...", false},
+		{"same head extra args ok", "node --test", "NODE_ENV=test node --test test/*.test.js", true},
+		{"unrelated command rejected", "cargo clippy", "NODE_ENV=test node --test", false},
+		{"env-only run carries no command", "node --test", "FOO=1", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := CommandMatchesEnvTolerant(tc.cited, tc.ran); got != tc.want {
+				t.Fatalf("CommandMatchesEnvTolerant(%q, %q) = %v, want %v", tc.cited, tc.ran, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestHasSuccessfulVerifierReceipt(t *testing.T) {
+	l := NewLedger()
+	l.Record(Receipt{ToolName: "bash", Success: true, Command: "NODE_ENV=test node --test"})
+	l.Record(Receipt{ToolName: "bash", Success: false, Command: "NODE_ENV=test cargo test"})
+
+	if !l.HasSuccessfulVerifierReceipt("node --test") {
+		t.Fatal("an env-prefixed successful verifier run must satisfy the fast path")
+	}
+	if l.HasSuccessfulVerifierReceipt("cargo test") {
+		t.Fatal("a failed env-prefixed run must never satisfy the fast path")
+	}
+	if l.HasSuccessfulVerifierReceipt("go test ./...") {
+		t.Fatal("an unrelated verifier must not match another command's receipt")
+	}
+	if l := NewLedger(); l.HasSuccessfulVerifierReceipt("node --test") {
+		t.Fatal("an empty ledger must not satisfy the fast path")
+	}
+}
