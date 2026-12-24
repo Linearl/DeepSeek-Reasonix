@@ -16271,8 +16271,16 @@ button.statusbar__mcp:focus-visible {
   overflow: hidden;
   animation: palette-in 0.16s cubic-bezier(0.34, 1.4, 0.5, 1);
 }
+/* tl2438: 退场走 tl1798 fast 档（120ms），与组件侧 useMountTransition 的
+   DUR_FAST 卸载计时同源对齐；入场维持 0.16s（评审建议值，不新增私有档）。 */
 .palette[data-state="closing"] {
-  animation: palette-out var(--dur-normal) var(--ease-out) both;
+  animation: palette-out var(--dur-fast) var(--ease-out) both;
+}
+/* tl2438: 面板退场时遮罩与面板同一档收场（避免面板 120ms、遮罩 200ms 割裂），
+   且退场层不再吃指针事件（JS 侧另有 open 门与 inert 兜底）。 */
+.drawer-backdrop:has(> .palette)[data-state="closing"] {
+  animation-duration: var(--dur-fast);
+  pointer-events: none;
 }
 @keyframes palette-in {
   from {
@@ -38038,6 +38046,13 @@ button.statusbar__mcp:focus-visible {
   background: var(--bg-elev);
   box-shadow: var(--app-graphite-shadow-float);
   animation: graphite-palette-in var(--dur-normal) var(--ease-out) both;
+}
+
+/* tl2438: 主题覆盖段特异性高于 .palette[data-state="closing"]，关闭态此前被
+   本段入场动画覆盖（退场时反向播 graphite-palette-in）。显式补回退场动画，
+   与基础档同步走 fast 档。 */
+:root[data-theme-style] .palette[data-state="closing"] {
+  animation: palette-out var(--dur-fast) var(--ease-out) both;
 }
 
 :root[data-theme-style] .palette__inputrow,

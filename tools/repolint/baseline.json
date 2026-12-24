@@ -6,7 +6,7 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22614,
-    "file-size": 177369,
+    "file-size": 177378,
     "function-size": 19858,
     "layering": 3,
     "marker": 0,
@@ -465,7 +465,7 @@
       "essay": 26
     },
     "desktop/frontend/src/App.tsx": {
-      "file-size": 7510
+      "file-size": 7519
     },
     "desktop/frontend/src/__tests__/capabilities-panel-actions.test.ts": {
       "test-file-size": 1

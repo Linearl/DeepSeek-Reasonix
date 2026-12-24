@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ReactNode } from "react";
 import { Command, Search } from "lucide-react";
 import { useT } from "../lib/i18n";
+import { DUR_FAST } from "../lib/motion";
 import { useMountTransition } from "../lib/useMountTransition";
 
 // CommandPalette is a ⌘K / Ctrl+K modal that surfaces the desktop app's
@@ -29,6 +30,16 @@ import { useMountTransition } from "../lib/useMountTransition";
 //     滚动位置。
 //   - 空查询保留宫格并支持按行列移动（方向键按 DOM 实测行列映射）；
 //     输入后所有组切换单列列表，长标题带 hint 上下文。
+//
+// tl2438：打开/关闭瞬间的连贯性。逻辑关闭（open 翻 false）当下：
+//   - document 键盘捕获随 open=false 的 effect 清理立即释放；
+//   - 退场层（仍挂载播 120ms 退场动画的窗口）inert + aria-hidden，事件、
+//     读屏、焦点三路全部拒收——JS handler 另有一道 open 门兜底旧 WebView；
+//   - 焦点不困在不可见层：关闭边沿若焦点仍在面板内（或已落到 body），
+//     立即交还给呼出面板前的元素；命令跳转打开的新目标已持焦点时不抢
+//     （触达「触发点或新目标立即获得焦点」两条路径）。
+//   - 退场计时与 CSS 退场动画共用 tl1798 fast 档（120ms = --dur-fast /
+//     DUR_FAST），无组件私有时长常量。
 //
 // Interaction model:
 //   - Input is auto-focused on open; the first item is highlighted.
@@ -92,11 +103,10 @@ export function CommandPalette({
   const [activeId, setActiveId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  // tl2438: 面板容器 ref——关闭边沿判断焦点是否困在退场层内用。
+  const panelRef = useRef<HTMLDivElement>(null);
   const isOpenRef = useRef(false);
   isOpenRef.current = open;
-  // tl2306③：Esc 关闭时把焦点还给呼出面板前的元素（验收「Esc 关闭并回焦点」）。
-  // 与 ConfirmDialog 的 restoreFocusRef 同模式：open 时抓 activeElement。
-  const returnFocusRef = useRef<HTMLElement | null>(null);
   // activeId 的同步镜像：快速连按方向键的批处理尚未提交时，Enter 也能读到
   // 「用户此刻看到的高亮」——执行标识与所见一致（tl2433 验收矩阵第 2 行）。
   const activeIdRef = useRef<string | null>(null);
@@ -105,20 +115,22 @@ export function CommandPalette({
   const keyboardNavRef = useRef(false);
   // tl2433:「关闭 → 打开」边沿检测（挂载即打开也视为一次边沿）。
   const prevOpenRef = useRef(false);
+  // tl2306③ + tl2438: 呼出面板前持焦点的元素（触发点）。Esc handler 即时还
+  // 焦点（重放版语义保留），关闭边沿兜底其余路径（遮罩/命令跳转/Enter）。
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   // Keep the palette mounted through its exit animation after `open` flips
   // false; `status` drives the enter/exit keyframes via data-state.
-  const { mounted, status } = useMountTransition(open, 200);
+  // tl2438: 退场时长走共享 fast 档（120ms），与 CSS .palette[data-state=closing]
+  // 的 var(--dur-fast) 同源对齐；DUR_FAST 单位为秒，换算回毫秒。
+  const { mounted, status } = useMountTransition(open, DUR_FAST * 1000);
 
-  // Callback ref: when the input element mounts while the palette is open,
-  // focus it immediately. This handles the case where the DOM element
-  // becomes available after the useLayoutEffect already ran.
-  const inputCallbackRef = useCallback(
-    (el: HTMLInputElement | null) => {
-      inputRef.current = el;
-      if (el && isOpenRef.current) el.focus();
-    },
-    [],
-  );
+  // tl2433: 初始化只发生在「关闭 → 打开」边沿（挂载即打开也视为一次边沿）。
+  // 声明在 flat 之后（依赖数组需在渲染期读 flat）；items.length 变化引发的
+  // flat 更新会被 prevOpenRef 门拦下，不再重新初始化（不再清词/抢焦点/重置高亮）。
+  // tl2438: inputCallbackRef 已删除——其 focus 发生在 mutation 阶段（ref
+  // attach），先于下方 layout effect 的触发点抓取，会把「呼出前焦点」记成
+  // input 自己（顺序 bug）；常挂载后「DOM 晚于 effect」的场景不复存在，
+  // open 边沿 effect 内先抓后 focus 顺序天然正确。
 
   // score is the fuzzy match: every space-separated query token must
   // appear (case-insensitively) in the candidate's haystack, in the order
@@ -182,10 +194,17 @@ export function CommandPalette({
   // tl2433: 初始化只发生在「关闭 → 打开」边沿（挂载即打开也视为一次边沿）。
   // 依赖含 flat 以便打开瞬间就能高亮首项；items.length 变化引发的 flat 更新
   // 会被 prevOpenRef 门拦下，不再重新初始化（不再清词/抢焦点/重置高亮）。
-  // 声明在 flat 之后（依赖数组需在渲染期读 flat）。
+  // tl2438: 同一边沿的关闭侧——当下交还键盘焦点（不等退场动画）。焦点若仍
+  // 在面板内或已落 body（Esc/遮罩路径），交还给呼出前元素；命令跳转已让新
+  // 目标持焦点时（activeElement 在面板外）不抢——新目标接管优先。Esc 已由
+  // keydown handler 即时还焦点（重放版语义），此处的归属判断天然跳过（焦点
+  // 已在面板外），双路径幂等；遮罩点击/命令跳转/Enter 三路径由本边沿覆盖。
+  // 抓取必须发生在本 effect 内、input focus 之前：ref 的 attach 在 mutation
+  // 阶段先于 layout effect，若在 ref attach 时抢 focus，这里抓到的就是 input
+  // 自己而非触发点（tl2306③ 旧实现的隐性顺序 bug，tl2438 修复）。
   useLayoutEffect(() => {
     if (open && !prevOpenRef.current) {
-      // tl2306③：开边沿照旧抓呼出前焦点元素（Esc 关闭回焦点语义不变）。
+      // tl2306③：开边沿抓呼出前焦点元素（Esc 关闭回焦点语义不变，重放版保留）。
       returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setQuery("");
       const first = flat.length > 0 ? flat[0].id : null;
@@ -193,6 +212,19 @@ export function CommandPalette({
       setActiveId(first);
       keyboardNavRef.current = false;
       inputRef.current?.focus();
+    }
+    if (!open && prevOpenRef.current) {
+      const active = document.activeElement;
+      const panel = panelRef.current;
+      const trapped =
+        active === null ||
+        active === document.body ||
+        active === document.documentElement ||
+        (active instanceof Node && panel !== null && panel.contains(active));
+      const target = returnFocusRef.current;
+      if (trapped && target !== null && target.isConnected) {
+        target.focus();
+      }
     }
     prevOpenRef.current = open;
   }, [open, flat]);
@@ -381,21 +413,38 @@ export function CommandPalette({
   // tl2433: 空查询保留宫格；输入后所有组优先单列（长标题带 hint 上下文）。
   const gridActive = query.trim() === "";
 
+  // tl2438: 逻辑关闭当下退场层三路拒收——aria-hidden 拔读屏访问、inert 断
+  // 事件与焦点（React 19 布尔属性，真机浏览器原生生效）、JS handler 的 open
+  // 门兜底不支持 inert 行为的旧 WebView。JS 门用 open prop（逻辑关闭当轮即
+  // 生效，早于 status 翻 closing 的一帧间隙）。
   return (
     <div
       className="drawer-backdrop"
       data-state={status}
-      onClick={onClose}
+      aria-hidden={!open || undefined}
+      onClick={!open ? undefined : onClose}
       role="presentation"
     >
-      <div className="palette" data-state={status} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={placeholder}>
+      <div
+        className="palette"
+        data-state={status}
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={placeholder}
+        inert={!open}
+        ref={panelRef}
+      >
         <div className="palette__inputrow">
           <Search className="palette__search-icon" size={18} aria-hidden="true" />
           <input
-            ref={inputCallbackRef}
+            ref={inputRef}
             className="palette__input"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              if (!open) return; // tl2438: 退场层不响应输入
+              setQuery(e.target.value);
+            }}
             placeholder={placeholder}
             spellCheck={false}
             autoComplete="off"
@@ -403,7 +452,7 @@ export function CommandPalette({
           <button
             className="palette__esc"
             type="button"
-            onClick={onClose}
+            onClick={!open ? undefined : onClose}
             aria-label={t("common.close")}
             title={t("common.close")}
             data-palette-close
@@ -438,10 +487,12 @@ export function CommandPalette({
                         data-palette-active={on ? "true" : undefined}
                         className={`palette__chip ${on ? "palette__chip--on" : ""}`}
                         onMouseEnter={() => {
+                          if (!open) return; // tl2438: 退场层不响应 hover
                           keyboardNavRef.current = false;
                           applyActiveId(it.id);
                         }}
                         onClick={() => {
+                          if (!open) return; // tl2438: 退场层无二次提交
                           void it.run();
                           onClose();
                         }}
@@ -457,6 +508,7 @@ export function CommandPalette({
                             aria-label={t("palette.expand")}
                             title={t("palette.expand")}
                             onClick={(event) => {
+                              if (!open) return; // tl2438: 退场层不响应
                               event.stopPropagation();
                               it.expand?.();
                             }}
@@ -488,10 +540,12 @@ export function CommandPalette({
                         data-palette-active={on ? "true" : undefined}
                         className={`palette__item ${on ? "palette__item--on" : ""}`}
                         onMouseEnter={() => {
+                          if (!open) return; // tl2438: 退场层不响应 hover
                           keyboardNavRef.current = false;
                           applyActiveId(it.id);
                         }}
                         onClick={() => {
+                          if (!open) return; // tl2438: 退场层无二次提交
                           void it.run();
                           onClose();
                         }}

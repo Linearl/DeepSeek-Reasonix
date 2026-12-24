@@ -1340,6 +1340,13 @@ export default function App() {
   const setPaletteOpen = useOverlayStore((s) => s.setPaletteOpen);
   const paletteExtensionActions = useOverlayStore((s) => s.paletteExtensionActions);
   const setPaletteExtensionActions = useOverlayStore((s) => s.setPaletteExtensionActions);
+  // tl2438: 曾开常挂载——首次打开前不挂载（lazy chunk 懒加载语义不变），此后
+  // 持续挂载、由 CommandPalette 内部的 useMountTransition 管理退场动画窗口。
+  // 旧的 {paletteOpen && …} 条件挂载会在关闭当下卸载子树，200/120ms 的退场
+  // 保留形同虚设（评估：关闭后 40ms 已找不到输入框）。渲染期派生 state（React
+  // 官方模式，同 tl2433 的 activeResolved 用法）：只进不退，开启一次即常驻。
+  const [paletteEverOpened, setPaletteEverOpened] = useState(false);
+  if (paletteOpen && !paletteEverOpened) setPaletteEverOpened(true);
   const remoteExplorerOpen = useRemoteStore((s) => s.explorerOpen);
   const remoteExplorerHostId = useRemoteStore((s) => s.explorerHostId);
   const remoteHosts = useRemoteStore((s) => s.hosts);
@@ -8052,7 +8059,9 @@ export default function App() {
         </Suspense>
       )}
 
-      {paletteOpen && (
+      {/* tl2438: 曾开常挂载（paletteEverOpened 只进不退）——关闭走组件内退场动画，
+          焦点交还与退场层禁交互由 CommandPalette 内部处理。 */}
+      {paletteEverOpened && (
         <Suspense fallback={null}>
           <CommandPalette
             open={paletteOpen}
