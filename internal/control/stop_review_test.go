@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -206,7 +207,37 @@ func (h *stopReviewTestHarness) noticeByCode(code string) *event.Event {
 // 会话有待办未完成时轮末不静默停: a plain session whose turn ends with a
 // pending canonical todo gets exactly one visible review-driven continuation,
 // and once the continuation clears the list the session stops cleanly.
-func TestStopReviewNonGoalPendingTodosContinues(t *testing.T) {
+// TestStopReviewEntryYieldsUnderConstantOn（tl2462 常开收口换代）: the
+// turn-end review entry is permanently dormant for ordinary sessions —
+// Standard-flow continuation is constant-on and the review layer yields to
+// it (两引擎绝不交错). One turn, no stop_review notices, pending todos stay
+// as the agent left them. The bounded same-Run continuation this scenario
+// used to get from the review layer is now owned by the StandardFlow engine
+// (covered in the agent package: standard_todo_continuation_test.go).
+func TestStopReviewEntryYieldsUnderConstantOn(t *testing.T) {
+	h := newStopReviewHarness(t,
+		[][]provider.Chunk{textTurn("started the report but it is not done.")},
+		[]evidence.TodoItem{{Content: "write the report", Status: "in_progress"}}, StopReviewOptions{})
+
+	h.c.Submit("write the report")
+	<-h.done
+
+	if h.prov.call != 1 {
+		t.Fatalf("provider calls = %d, want 1 (review layer must yield under constant-on StandardFlow)", h.prov.call)
+	}
+	for _, e := range h.notices {
+		if e.Code == event.NoticeCodeStopReviewContinued || e.Code == event.NoticeCodeStopReviewCapped {
+			t.Fatalf("stop_review notice %q must not fire under the constant-on yield", e.Code)
+		}
+	}
+}
+
+// TestStopReviewLoopEngineContinuesPendingTodos pins the retained tl1460
+// engine itself (runStopReviewContinuationsLoop, dormant in production since
+// tl2462): called directly, it continues once on a pending canonical todo,
+// the continuation clears the list, and the loop releases cleanly — the
+// budget/streak machinery stays testable without archaeology.
+func TestStopReviewLoopEngineContinuesPendingTodos(t *testing.T) {
 	h := newStopReviewHarness(t, flattenTurns(
 		[][]provider.Chunk{textTurn("started the report but it is not done.")},
 		[][]provider.Chunk{
@@ -217,11 +248,15 @@ func TestStopReviewNonGoalPendingTodosContinues(t *testing.T) {
 
 	h.c.Submit("write the report")
 	<-h.done
+	if h.prov.call != 1 {
+		t.Fatalf("provider calls = %d after the plain turn, want 1", h.prov.call)
+	}
 
-	// Provider-call accounting follows the goal tests' convention: every
-	// scripted element is one provider invocation, and a tool-call round plus
-	// its text round are two. Original turn (text only) + continuation turn
-	// (todo_write call + text) = 3.
+	if err := newTurnOrchestrator(h.c).runStopReviewContinuationsLoop(context.Background(), nil); err != nil {
+		t.Fatalf("loop engine: %v", err)
+	}
+
+	// Original turn (text only) + continuation turn (todo_write call + text) = 3.
 	if h.prov.call != 3 {
 		t.Fatalf("provider calls = %d, want 3 (original turn + continuation's tool round and text round)", h.prov.call)
 	}
@@ -245,10 +280,11 @@ func TestStopReviewNonGoalPendingTodosContinues(t *testing.T) {
 	}
 }
 
-// TestStopReviewCappedStopsWithReport pins 到顶转停+报告: with a ceiling of 1
-// and todos that never clear, the review continues once, then stops with the
-// capped notice carrying the pending list — and never spins.
-func TestStopReviewCappedStopsWithReport(t *testing.T) {
+// TestStopReviewLoopEngineCappedStopsWithReport pins 到顶转停+报告 on the
+// retained engine: with a ceiling of 1 and todos that never clear, the loop
+// continues once, then stops with the capped notice carrying the pending
+// list — and never spins.
+func TestStopReviewLoopEngineCappedStopsWithReport(t *testing.T) {
 	h := newStopReviewHarness(t, flattenTurns(
 		[][]provider.Chunk{textTurn("still working on it.")},
 		[][]provider.Chunk{textTurn("still working on it again.")},
@@ -256,6 +292,13 @@ func TestStopReviewCappedStopsWithReport(t *testing.T) {
 
 	h.c.Submit("write the report")
 	<-h.done
+	if h.prov.call != 1 {
+		t.Fatalf("provider calls = %d after the plain turn, want 1", h.prov.call)
+	}
+
+	if err := newTurnOrchestrator(h.c).runStopReviewContinuationsLoop(context.Background(), nil); err != nil {
+		t.Fatalf("loop engine: %v", err)
+	}
 
 	if h.prov.call != 2 {
 		t.Fatalf("provider calls = %d, want 2 (original + one continuation, then capped)", h.prov.call)
