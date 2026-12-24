@@ -6633,6 +6633,11 @@ export const zh: Record<DictKey, string> = {
   "pendingCrash.titlePerformance": "检测到上次运行遗留的卡顿报告",
   "pendingCrash.introPerformance": "上次运行在退出前记录了一次卡顿或无响应。除了静默上报，现在可以对它一键分析。",
   "pendingCrash.previewNotePerformance": "以下为上次运行记录的事件摘要（技术原文保留，供根因分析）：",
+  // tl2431：最新一份 payload 的 eventId/dedupKey 已在后端已分析清单
+  // （diagnostics/crash-analyzed.json）里时，横幅面呈此状态；「再次分析」显式
+  // 允许重跑，按钮行为与原来完全一致，仅换话术防误点当成新事故。
+  "pendingCrash.analyzedBadge": "已分析——此前已跑过一次分析",
+  "pendingCrash.analyzeAgain": "再次分析",
   // 任务 642：实验室模拟崩溃演练 —— 每个界面都重复 test/mock 标注，模拟报告不会被误读（或误分类）为真实故障。
   "crash.mockBadge": "模拟",
   "crash.mockBanner": "这是一条模拟测试报告（实验室-开发调试 → 模拟崩溃测试生成），不是真实故障。发送、复制与一键分析均走真实管道。",

@@ -115,6 +115,32 @@ function queueIsAllPerformance(report: PendingCrashSnapshotReport): boolean {
   return reports.every(payloadKindIsPerformance);
 }
 
+// tl2431: the repeat-analysis identity — mirror of the Go side
+// crashAnalyzedKey (desktop/crash_analyzed.go): eventId first, dedupKey
+// fallback, parse failure = "". 同源标注：Go recordCrashAnalyzed 以这个键记
+// 「已分析」，横幅以同一个键比对 analyzedKeys——两端优先级必须一致，改一处
+// 必须改另一处（pending-crash-entry.test.ts 的键优先级断言把两端锁在一起）。
+export function pendingCrashAnalyzedKey(payloadJson: string): string {
+  try {
+    const payload = JSON.parse(payloadJson) as { eventId?: unknown; dedupKey?: unknown };
+    const eventId = typeof payload.eventId === "string" ? payload.eventId.trim() : "";
+    if (eventId) return eventId;
+    return typeof payload.dedupKey === "string" ? payload.dedupKey.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
+// tl2431: is the banner's newest payload already in the backend's analyzed
+// list (PendingCrashSnapshot.analyzedKeys)? Absent/empty list or unparseable
+// payload reads as NOT analyzed (fail-open, same direction as the Go side's
+// corrupt-list handling) — the plain face, never a false「已分析」.
+function newestReportAnalyzed(report: PendingCrashSnapshotReport): boolean {
+  const key = pendingCrashAnalyzedKey(report.reports?.[0] ?? "");
+  if (!key) return false;
+  return (report.analyzedKeys ?? []).includes(key);
+}
+
 // R6：横幅标题与通知留档标题必须逐字一致——共用同一个取值函数（档位 danger
 // 与留档级别 error 不变，见 non-goals N2）。
 function pendingCrashTitleKey(report: PendingCrashSnapshotReport): DictKey {
@@ -168,15 +194,33 @@ function renderPendingCrashBanner(host: HTMLElement, report: PendingCrashSnapsho
   actions.className = "pending-crash__actions rt-notice__actions";
   const analysisNote = document.createElement("div");
   analysisNote.className = "pending-crash__note rt-notice__analysis";
+  // tl2431: an already-analyzed report paints the「已分析 · 再次分析」face —
+  // a distinct status line plus the re-labeled button — so the user can tell
+  // this banner from a fresh incident before clicking. Re-analysis stays
+  // explicitly allowed: the button works exactly as before, only the wording
+  // changes. Uses the intro class: zero CSS delta, same family look.
+  const analyzed = newestReportAnalyzed(report);
+  if (analyzed) {
+    const badge = document.createElement("div");
+    badge.className = "pending-crash__intro rt-notice__intro";
+    badge.textContent = tt("pendingCrash.analyzedBadge");
+    slots.push(badge);
+  }
   const analyze =
     report.reports?.length && window.go?.main?.App?.StartCrashAnalysis
-      ? analyzeEntryButton("pending-crash__analyze rt-btn rt-btn--primary", analysisNote, () => {
-          const start = window.go?.main?.App?.StartCrashAnalysis;
-          if (!start) return Promise.reject(new Error("analysis binding vanished"));
-          // The newest payload is schema-2 JSON captured by the backend — it
-          // travels to StartCrashAnalysis verbatim.
-          return start("crash", report.reports![0]);
-        })
+      ? analyzeEntryButton(
+          "pending-crash__analyze rt-btn rt-btn--primary",
+          analysisNote,
+          () => {
+            const start = window.go?.main?.App?.StartCrashAnalysis;
+            if (!start) return Promise.reject(new Error("analysis binding vanished"));
+            // The newest payload is schema-2 JSON captured by the backend — it
+            // travels to StartCrashAnalysis verbatim.
+            return start("crash", report.reports![0]);
+          },
+          undefined,
+          analyzed ? tt("pendingCrash.analyzeAgain") : undefined,
+        )
       : null;
   const dismiss = document.createElement("button");
   dismiss.className = "pending-crash__dismiss rt-btn";

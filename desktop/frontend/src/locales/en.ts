@@ -6707,6 +6707,12 @@ export const en = {
   "pendingCrash.titlePerformance": "Responsiveness report left from the previous run",
   "pendingCrash.introPerformance": "The previous run recorded a responsiveness problem before it exited. Analyze it now instead of letting it ship silently.",
   "pendingCrash.previewNotePerformance": "Event summary captured by the previous run (kept verbatim):",
+  // tl2431: the banner paints this face when the newest payload's
+  // eventId/dedupKey is already in the backend's analyzed list
+  // (diagnostics/crash-analyzed.json). Re-analysis stays explicitly allowed —
+  // the「Analyze again」button works exactly as the plain one did.
+  "pendingCrash.analyzedBadge": "Analyzed — one analysis was already run",
+  "pendingCrash.analyzeAgain": "Analyze again",
   // Task 642: lab mock-crash drill — every surface repeats the test/mock marking
   // so a simulated report can never be read (or triaged) as a real failure.
   "crash.mockBadge": "MOCK",
