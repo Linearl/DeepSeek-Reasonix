@@ -6,7 +6,7 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22585,
-    "file-size": 177331,
+    "file-size": 177347,
     "function-size": 19888,
     "layering": 3,
     "marker": 0,
@@ -615,7 +615,7 @@
       "file-size": 5091
     },
     "desktop/frontend/src/lib/crash.ts": {
-      "file-size": 973
+      "file-size": 982
     },
     "desktop/frontend/src/lib/keyboardShortcuts.ts": {
       "file-size": 67
@@ -630,7 +630,7 @@
       "file-size": 692
     },
     "desktop/frontend/src/lib/types.ts": {
-      "file-size": 2447
+      "file-size": 2454
     },
     "desktop/frontend/src/lib/useController.ts": {
       "file-size": 8295

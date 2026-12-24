@@ -146,6 +146,10 @@ func (a *App) StartCrashAnalysis(kind, detail string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// tl2431: the same eventId reaches this flow again via the banner's
+	// analysisReplay payload (the queue is never consumed). Advisory log
+	// only — re-analysis stays explicitly allowed.
+	crashAnalysisRepeatNotice(r)
 
 	// Task 672: the analysis conversation is hosted under the built-in Global
 	// scope, never under the active tab's project. The route used to rotate the
@@ -197,6 +201,9 @@ func (a *App) StartCrashAnalysis(kind, detail string) (string, error) {
 		return "", fmt.Errorf("could not submit the analysis instruction (%v) — use the Copy button to report manually", err)
 	}
 	a.beginCrashAnalysisRun(sessionPath)
+	// tl2431: the analysis-success marker — earlier failures already
+	// returned, so failure never writes. Queue file untouched (不删现场).
+	recordCrashAnalyzed(r)
 	slog.Info("crash-analysis: started", "kind", r.Kind, "testMock", r.TestMock,
 		"session", scrubUserPaths(sessionPath), "title", title, "sourceDir", scrubUserPaths(dir))
 	cloneNote := ""

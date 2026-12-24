@@ -2157,6 +2157,13 @@ export interface CrashAnalysisProgressReport {
 export interface PendingCrashSnapshotReport {
   count: number;
   reports?: string[];
+  /** tl2431: keys (eventId, falling back to dedupKey — same precedence as the
+   * Go side crashAnalyzedKey) of already-analyzed reports. The banner checks
+   * the newest payload's identity against this list to paint the 已分析 ·
+   * 再次分析 face; re-analysis stays allowed, this only makes it distinct.
+   * Absent/empty = nothing analyzed (a corrupt backend list fails open the
+   * same way), so the field is optional. */
+  analyzedKeys?: string[];
 }
 
 /** Extension runtime doctor report from App.RuntimeDoctor. */

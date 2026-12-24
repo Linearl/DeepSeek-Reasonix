@@ -6674,6 +6674,11 @@ export const zhTW: Record<DictKey, string> = {
   "pendingCrash.titlePerformance": "偵測到上次執行遺留的卡頓報告",
   "pendingCrash.introPerformance": "上次執行在結束前記錄了一次卡頓或無回應。除了靜默上報，現在可以對它一鍵分析。",
   "pendingCrash.previewNotePerformance": "以下為上次執行記錄的事件摘要（技術原文保留，供根因分析）：",
+  // tl2431：最新一份 payload 的 eventId/dedupKey 已在後端已分析清單
+  // （diagnostics/crash-analyzed.json）裡時，橫幅面呈此狀態；「再次分析」顯式
+  // 允許重跑，按鈕行為與原來完全一致，僅換話術防誤點當成新事故。
+  "pendingCrash.analyzedBadge": "已分析——此前已跑過一次分析",
+  "pendingCrash.analyzeAgain": "再次分析",
   // 任務 642：實驗室模擬崩潰演練 —— 每個介面都重複 test/mock 標註，模擬報告不會被誤讀（或誤分類）為真實故障。
   "crash.mockBadge": "模擬",
   "crash.mockBanner": "這是一條模擬測試報告（實驗室-開發除錯 → 模擬崩潰測試產生），不是真實故障。傳送、複製與一鍵分析均走真實管道。",

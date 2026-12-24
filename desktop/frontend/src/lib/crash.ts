@@ -1083,12 +1083,21 @@ export function analyzeEntryButton(
   note: HTMLDivElement,
   onStart: () => Promise<string>,
   onStarted?: () => void,
+  // tl2431: idle-state label override. The pending-crash banner passes the
+  // 「再次分析」 face when the report's eventId/dedupKey is already in the
+  // backend's analyzed list — the button stays fully usable (re-analysis is
+  // explicitly allowed), only the wording changes. Callers without a marker
+  // omit it and get the plain crash.analyze face. Pre-translated by the
+  // caller (the banner translates against <html lang>, not the module
+  // mirror), so a concrete string rather than a DictKey.
+  label?: string,
 ): HTMLButtonElement | null {
   const probe = window.go?.main?.App?.CrashAnalysisAvailability;
   if (!probe) return null;
+  const idleLabel = label ?? t("crash.analyze");
   const analyze = document.createElement("button");
   analyze.className = className;
-  analyze.textContent = t("crash.analyze");
+  analyze.textContent = idleLabel;
   analyze.onclick = async () => {
     analyze.disabled = true;
     analyze.textContent = t("crash.analyzeChecking");
@@ -1099,7 +1108,7 @@ export function analyzeEntryButton(
       report = null;
     }
     analyze.disabled = false;
-    analyze.textContent = t("crash.analyze");
+    analyze.textContent = idleLabel;
     if (!report) {
       note.textContent = t("crash.analyzeNoWorkspace");
       return;
@@ -1139,7 +1148,7 @@ export function analyzeEntryButton(
       note.textContent = `${t("crash.analyzeFailed")}\n${err instanceof Error ? err.message : String(err)}`;
     } finally {
       analyze.disabled = false;
-      analyze.textContent = t("crash.analyze");
+      analyze.textContent = idleLabel;
     }
   };
   return analyze;
