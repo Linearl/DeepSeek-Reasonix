@@ -45959,11 +45959,16 @@ button.statusbar__mcp:focus-visible {
 }
 
 /* 任务 802：频道消息 tab 的微信式群聊（左群列表 + 右消息流 + 输入框）。
-   配色全部走既有 token（409 面板同源），气泡用 --accent 区分自己。 */
+   配色全部走既有 token（409 面板同源），气泡用 --accent 区分自己。
+   tl2464：高度由父级给界——原 min(540px, calc(100vh - 240px)) 的 540px 硬
+   上限在 Hub 壳（.collab-hub-panel，78vh 封顶）里把容器钉死，高视口下输入区
+   下方留大片空白。现 height:100% 撑满 .collab-chat-view__body（三层 flex
+   全有界：壳 min(78vh,860px) → __body flex:1 → view flex:1 → __body flex:1），
+   输入区贴面板底；min-height:320px 兜底保留，无界宿主/测试环境不塌陷。 */
 .channel-chat {
   display: flex;
   gap: 8px;
-  height: min(540px, calc(100vh - 240px));
+  height: 100%;
   min-height: 320px;
 }
 .channel-chat--loading,
