@@ -130,7 +130,7 @@ export function useProjectTreeArchiveState() {
   // reload starts (and the batch/force paths never install one at all) — the
   // runtime snapshot, whose event cadence lags behind the commit, needs a
   // longer-lived exclusion for the projection's runtimeOnly reconciliation.
-  const archivedRef = useRef<Set<string>>(new Set());
+  const archivedRef = useRef<ReadonlySet<string>>(new Set<string>());
   const [topics, setTopics] = useState<Set<string>>(new Set());
   const begin = useCallback((topicId: string) => {
     const id = topicId.trim();
