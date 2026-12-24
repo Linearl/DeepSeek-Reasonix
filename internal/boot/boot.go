@@ -1130,6 +1130,10 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		Path:    decisionPatternFilePath(cfg),
 	}
 	sysPrompt = applyPromptTailBlocks(sysPrompt, dpBlockOpts)
+	// tl2450: strip-only — boot assembly runs before the executor exists (no
+	// conversation path is resolvable); this removes a stale duty section from
+	// a pooled assembly (root-scoped last-writer-wins, never per conversation).
+	sysPrompt = agent.ApplySessionDutySection(sysPrompt, "")
 	promptSegs.mark("collab_block")
 	// tl1229: one greppable line for the prompt stage's internal segments —
 	// the before-data the 1193 family optimizes against. Emitted before the
@@ -1151,6 +1155,12 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	)
 	bootTime.mark("prompt")
 
+	// tl2450: live resolver for the current conversation's transcript path —
+	// nil until bound right after the executor is created below; the method
+	// value resolves the LIVE session path at call time, so every reload()
+	// reads the conversation actually being served.
+	var dutySessionPath func() string
+
 	// memoryReload regenerates only the memory (# Memory) region of the system
 	// prompt from the latest on-disk memory, keeping the assembled prefix
 	// (base + policies + workspace + environment) and the skills policy block
@@ -1168,12 +1178,23 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	var reloadMemoMu sync.Mutex // tl2181：resume 与维护收尾两链可能并发进闭包
 	var reloadMemoFingerprint string
 	var reloadMemoPrompt string
+	var reloadMemoDutyPath string
+	var reloadMemoDutySection string
 	var memoryReload = func() string {
 		reloadMemoMu.Lock()
 		defer reloadMemoMu.Unlock()
+		dutyPath := ""
+		if dutySessionPath != nil {
+			dutyPath = dutySessionPath()
+		}
+		dutySection := agent.SessionDutySection(dutyPath)
 		reloadOpts := memory.Options{CWD: root, UserDir: config.MemoryUserDir()}
 		fingerprint := memory.FingerprintFor(reloadOpts)
-		if fingerprint == reloadMemoFingerprint && reloadMemoPrompt != "" {
+		// tl2450: the memo key carries the live duty path and section too — a
+		// rebind or a set_session_purpose must recompose (fresh sidecar read,
+		// sub-ms), else session A's duty sticks into B / a change never lands.
+		if fingerprint == reloadMemoFingerprint && dutyPath == reloadMemoDutyPath &&
+			dutySection == reloadMemoDutySection && reloadMemoPrompt != "" {
 			return reloadMemoPrompt
 		}
 		rebuilt := memory.Compose(sysPromptBase, memory.Load(reloadOpts))
@@ -1195,7 +1216,11 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		// 重启）。走同一个 applyPromptTailBlocks，块从固化文件现读现拼：旧会话
 		// 一次全量压缩后注入即生效（方案 B 拍板第 3 点）。
 		rebuilt = applyPromptTailBlocks(rebuilt, dpBlockOpts)
+		// tl2450：职责段收尾（同 boot 主路径的应用点次序：tail 块之后、恰一份）。
+		rebuilt = agent.ApplySessionDutySection(rebuilt, dutySection)
 		reloadMemoFingerprint = fingerprint
+		reloadMemoDutyPath = dutyPath
+		reloadMemoDutySection = dutySection
 		reloadMemoPrompt = rebuilt
 		return rebuilt
 	}
@@ -2543,6 +2568,9 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		},
 		MissingReasoningWarnStateDir: config.MissingReasoningWarnStateDir(),
 	}, sink)
+	// tl2450: bind the duty resolver — the method value reads the LIVE session
+	// path at call time (SetSession/BindSessionPath rebinds flow through it).
+	dutySessionPath = executor.SessionPath
 	// tl2178（工具面合并三组）: the host-bound title writer registers as the
 	// deprecated set_session_title alias; the SAME instance is handed to the
 	// merged rename entry further down (action=self delegates to it — the
