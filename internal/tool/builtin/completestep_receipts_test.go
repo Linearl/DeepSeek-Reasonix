@@ -177,18 +177,64 @@ func TestCompleteStepRejectsUnrelatedReceiptEvenWhenAnotherCitationCoversOperati
 	}
 }
 
-func TestCompleteStepRequiresOperationIDForRuntimeReceipt(t *testing.T) {
+// tl2470 A1 (case 2): the loop rejected a receipt cited without an operation
+// id because the host never printed one for the model to pass. Cited receipts
+// resolve against this turn's ledger only, so the association is turn-scoped
+// and the sign-off converges on the first try.
+func TestCompleteStepAutoAssociatesRuntimeReceiptWithoutOperationID(t *testing.T) {
 	ledger := evidence.NewLedger()
-	id := recordReceiptID(t, ledger, evidence.Receipt{ToolName: "bash", Success: true, Command: "go test ./...", OperationID: "op_verify"})
+	id := recordReceiptID(t, ledger, evidence.Receipt{ToolName: "bash", Success: true, Command: "node --test", OperationID: "op_verify"})
 	ctx := evidence.WithLedger(context.Background(), ledger)
+
+	out, err := completeStep{}.Execute(ctx, json.RawMessage(`{
+		"step":"x","result":"y",
+		"receipt_ids":["`+id+`"],
+		"evidence":[{"kind":"verification","summary":"node --test 5/5 pass"}]}`))
+	if err != nil {
+		t.Fatalf("a receipt cited without operation_id must associate at turn scope: %v", err)
+	}
+	if !strings.Contains(out, "host-verified 1") {
+		t.Fatalf("ack should count the cited receipt as host verification, got %q", out)
+	}
+}
+
+// tl2470 A1 (case 1): with the operation id now printed beside the receipt id,
+// the strict per-operation binding is satisfiable — a sign-off that copies the
+// printed op id passes on the first try.
+func TestCompleteStepAcceptsRuntimeReceiptWithPrintedOperationID(t *testing.T) {
+	ledger := evidence.NewLedger()
+	id := recordReceiptID(t, ledger, evidence.Receipt{ToolName: "bash", Success: true, Command: "node --test", OperationID: "op_verify"})
+	ctx := evidence.WithLedger(context.Background(), ledger)
+
+	out, err := completeStep{}.Execute(ctx, json.RawMessage(`{
+		"step":"x","result":"y","operation_id":"op_verify",
+		"receipt_ids":["`+id+`"],
+		"evidence":[{"kind":"verification","summary":"node --test 5/5 pass"}]}`))
+	if err != nil {
+		t.Fatalf("a receipt cited with its own printed operation id must pass: %v", err)
+	}
+	if !strings.Contains(out, "host-verified 1") {
+		t.Fatalf("ack should count the cited receipt as host verification, got %q", out)
+	}
+}
+
+// tl2470 A3 break-on-red: auto-association is bounded by the turn. A receipt
+// from a previous turn (a different ledger — the per-turn reset) is not
+// citable, so claimed evidence can never reach across the turn boundary.
+func TestCompleteStepRejectsReceiptIssuedInAnotherTurn(t *testing.T) {
+	previousTurn := evidence.NewLedger()
+	staleID := recordReceiptID(t, previousTurn, evidence.Receipt{ToolName: "bash", Success: true, Command: "node --test", OperationID: "op_last_turn"})
+	currentTurn := evidence.NewLedger()
+	recordReceiptID(t, currentTurn, evidence.Receipt{ToolName: "bash", Success: true, Command: "go vet ./..."})
+	ctx := evidence.WithLedger(context.Background(), currentTurn)
 
 	_, err := completeStep{}.Execute(ctx, json.RawMessage(`{
 		"step":"x","result":"y",
-		"receipt_ids":["`+id+`"],
-		"evidence":[{"kind":"verification","summary":"claimed"}]}`))
+		"receipt_ids":["`+staleID+`"],
+		"evidence":[{"kind":"verification","summary":"claimed from last turn"}]}`))
 	var operationErr *tool.OperationError
-	if !errors.As(err, &operationErr) || operationErr.Diagnostic.Code != tool.VerificationReceiptMismatch {
-		t.Fatalf("runtime receipt without operation_id should be rejected structurally, got %v", err)
+	if !errors.As(err, &operationErr) || operationErr.Diagnostic.Code != tool.VerificationReceiptMissing {
+		t.Fatalf("a receipt from another turn must stay rejected as not issued this turn, got %v", err)
 	}
 }
 

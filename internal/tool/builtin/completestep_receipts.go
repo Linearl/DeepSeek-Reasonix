@@ -58,18 +58,25 @@ func citedReceiptError(ledger *evidence.Ledger, id, why string) error {
 // validateCitedReceiptsForOperation checks every runtime-issued citation, not
 // just the first receipt whose kind happens to satisfy one evidence item. A
 // valid receipt cannot hide an unrelated one in the same citation list.
+//
+// tl2470: an empty operationID is a turn-scoped association, not a hole —
+// resolveCitedReceipts already bounds every citation to this turn's successful
+// receipts, so the old "requires operation_id" rejection looped real sign-offs
+// on a contract the host never exposed (the operation id used to exist only
+// inside the ledger). Passing operation_id keeps the strict per-operation
+// coverage check below for a sign-off that wants the tighter binding.
 func validateCitedReceiptsForOperation(ctx context.Context, cited []evidence.ReceiptRef, operationID string) error {
 	ledger, ok := evidence.FromContext(ctx)
 	if !ok || len(cited) == 0 {
 		return nil
 	}
 	operationID = strings.TrimSpace(operationID)
+	if operationID == "" {
+		return nil
+	}
 	for _, ref := range cited {
-		if ref.OperationID == "" && operationID == "" {
+		if ref.OperationID == "" {
 			continue // compatibility for hand-built/legacy receipts
-		}
-		if operationID == "" {
-			return citedReceiptMismatchError(ledger, ref.ID, operationID, "requires operation_id")
 		}
 		if !ledger.ReceiptCoversOperation(ref.ID, operationID) {
 			return citedReceiptMismatchError(ledger, ref.ID, operationID, "does not cover the cited operation")
@@ -163,16 +170,20 @@ func missingVerificationReceipt(ctx context.Context, ledger *evidence.Ledger, in
 }
 
 // citedReceiptForOperation accepts legacy in-memory receipts without an
-// operation ID, but every runtime-issued receipt must be tied to the explicit
-// operation being signed off. This prevents a successful check for another
-// change from satisfying the current completion.
+// operation ID, and — tl2470 — any kind-matched citation when the sign-off
+// names no operation: the per-turn ledger already bounds citations to this
+// turn's successful work, so the association is turn-scoped rather than
+// per-operation. An explicit operationID still requires the receipt to cover
+// that operation, which prevents a successful check for another change from
+// satisfying a strictly bound completion.
 func citedReceiptForOperation(ledger *evidence.Ledger, cited []evidence.ReceiptRef, operationID string, kinds ...string) bool {
+	operationID = strings.TrimSpace(operationID)
 	for _, ref := range cited {
 		if !ref.Success || !slices.Contains(kinds, ref.Kind) {
 			continue
 		}
-		if ref.OperationID == "" && strings.TrimSpace(operationID) == "" {
-			return true // compatibility for hand-built/legacy receipts
+		if operationID == "" {
+			return true // turn-scoped association (tl2470) or legacy hand-built receipts
 		}
 		if ledger != nil && ledger.ReceiptCoversOperation(ref.ID, operationID) {
 			return true
