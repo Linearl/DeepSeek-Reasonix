@@ -1,15 +1,7 @@
 package agent
 
-// tl2453: read-only subagents and the planner must be able to run
-// use_capability discovery actions (list/search/inspect) against their
-// role-scoped catalog, while every write-shaped or malformed search stays
-// blocked. These tests pin the readOnlyExecutionBlock search branch
-// (agent.go) and the restricted-proxy leak guard for search results.
-//
-// 破坏即红: reverting the "search" case in readOnlyExecutionBlock turns
-// TestReadOnlyExecutionAllowsSearchDiscoveryPerRole red on the ro and plan
-// paths (the two reported repro paths); weakening the three-condition guard
-// turns TestReadOnlyExecutionBlocksPseudoSearchShapes red.
+// tl2453: read-only agents may run use_capability discovery (list/search/
+// inspect) against their role-scoped catalog; malformed shapes stay blocked.
 
 import (
 	"context"

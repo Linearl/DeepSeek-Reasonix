@@ -3958,12 +3958,6 @@ func (a *Agent) readOnlyExecutionBlock(visible tool.Tool, resolved *tool.Resolve
 	}
 
 	switch resolved.ProxyAction {
-	// tl2453: search is discovery exactly like list/inspect — resolveDiscovery
-	// returns it with SkipExecute set, no Target and ReadOnly set, so the same
-	// three-condition guard covers it. Visibility stays scoped by the current
-	// role's registry/catalog (searchCapabilities scans only currentCatalog),
-	// and any resolved shape missing one of the three conditions stays blocked
-	// below — only the action name moving here is not a pass.
 	case "list", "search", "inspect":
 		if !resolved.SkipExecute || resolved.Target != nil || !resolved.ReadOnly {
 			return block("execute a malformed dynamic inspection")
