@@ -64,6 +64,10 @@ function installDom() {
   globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
   globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window);
   globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+  // React's change-event polyfill probes IE-style attach/detachEvent (same
+  // stubs as approval-animation.test.tsx).
+  Object.defineProperty(dom.window.HTMLElement.prototype, "attachEvent", { configurable: true, value: () => {} });
+  Object.defineProperty(dom.window.HTMLElement.prototype, "detachEvent", { configurable: true, value: () => {} });
   return dom;
 }
 
@@ -230,7 +234,7 @@ console.log("\ntl2440 write-access approval");
   ok(h.details()!.querySelector(".approval-home-warning") === null, "warning is NOT folded into the collapsible details");
   // 紧邻确认按钮：与确认条同容器，且先于确认条出现。
   ok(warning.parentElement === confirmBar.parentElement, "warning shares the confirm container (adjacent at any width)");
-  ok(!!(confirmBar.compareDocumentPosition(warning) & h.dom.Node.DOCUMENT_POSITION_PRECEDING), "warning sits right before the confirm bar");
+  ok(!!(confirmBar.compareDocumentPosition(warning) & Node.DOCUMENT_POSITION_PRECEDING), "warning sits right before the confirm bar");
   // 拒绝入口一直可见：第四项仍在 DOM 且可用。
   const options = h.options();
   ok(options.length === 4, "all four options still rendered");

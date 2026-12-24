@@ -13997,6 +13997,42 @@ button.statusbar__mcp:focus-visible {
   font-size: var(--text-sm);
   line-height: 1.45;
 }
+/* tl2440: write-access directories, one per line so long paths wrap and stay
+   fully readable (nothing clipped, nothing ellipsised). */
+.approval-dir-list {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.approval-dir-list code {
+  font-family: var(--mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  user-select: all;
+}
+/* tl2440: whole-home write risk must sit right next to the confirm button;
+   the footer wrapper keeps warning + confirm bar adjacent at any width. */
+.write-access-confirm-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.approval-home-warning {
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--danger, #c0392b) 45%, var(--border-soft));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--danger, #c0392b) 10%, var(--bg-soft));
+  color: var(--danger, #c0392b);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
 .approval-subject {
   margin: 0;
   padding: 8px 10px;

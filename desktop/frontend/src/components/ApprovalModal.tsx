@@ -18,7 +18,7 @@ import {
   pickInlineFileReference,
   useFileReferenceMenu,
 } from "./FileReferenceMenu";
-import { WriteAccessApprovalDetails, writeAccessDecisionActions, type DecisionAction } from "./WriteAccessApproval";
+import { WriteAccessApprovalDetails, WriteAccessHomeWarning, writeAccessDecisionActions, type DecisionAction } from "./WriteAccessApproval";
 
 function requiresFreshHumanApproval(tool: string): boolean {
   return tool === "remember" || tool === "forget" || tool === "exit_plan_mode" || tool === "sandbox_escape" || tool === "config_write";
@@ -780,12 +780,15 @@ export function ApprovalModal({
   );
 
   const confirmIsDanger = selectedAction?.tone === "danger";
+  // tl2440: write-access confirmations repeat the selected choice's validity
+  // and consequence on the button itself; every other surface keeps the
+  // generic confirm label.
   const confirmLabel =
     selectedAction?.kind === "toggle-revision"
       ? revisionOpen
         ? t("common.cancel")
         : t("approval.revisePlan")
-      : t("decision.confirm");
+      : selectedAction?.confirmLabel ?? t("decision.confirm");
 
   return (
     <div ref={shelfRef}>
@@ -967,7 +970,21 @@ export function ApprovalModal({
           ) : undefined
         }
         footer={
-          isRecoveryApproval || isPlanApproval ? undefined : (
+          isRecoveryApproval || isPlanApproval ? undefined : isWriteAccessApproval && approval.write_access?.broad_home_access ? (
+            // tl2440: the whole-home risk warning shares the confirm bar's
+            // container so it stays adjacent to the confirm button at any
+            // window width — never folded into the scrollable details above.
+            <div className="write-access-confirm-footer">
+              <WriteAccessHomeWarning t={t} />
+              <DecisionConfirmBar
+                hint={t("decision.selectHint")}
+                confirmLabel={confirmLabel}
+                onConfirm={confirmSelected}
+                disabled={submitting}
+                danger={confirmIsDanger}
+              />
+            </div>
+          ) : (
             <DecisionConfirmBar
               hint={t("decision.selectHint")}
               confirmLabel={confirmLabel}
