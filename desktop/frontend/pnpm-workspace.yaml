@@ -23,3 +23,10 @@ overrides:
   # and @typescript-eslint/typescript-estree all resolve through this pin,
   # so bumping the parents alone cannot move it.
   minimatch: 11.0.10
+  # tl2451 security pin: dependabot #236 (GHSA-wp8c-jm64-5g84 /
+  # CVE-2026-133245, high — uncaught exception in Preprocessor#_processSurrogate:
+  # two consecutive low surrogates throw RangeError out of parse / parseFragment /
+  # streaming parsers and crash the Node process). Vulnerable >= 7.0.0 < 8.1.1
+  # with no 7.x fix release, so the hast-util-from-html@2 instance (parse5 ^7)
+  # is force-raised across the major to the patched latest 8.1.1.
+  parse5: 8.1.1

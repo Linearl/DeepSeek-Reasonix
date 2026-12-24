@@ -203,7 +203,7 @@ export default defineConfig({
     outDir: "dist",
     emptyOutDir: true,
     sourcemap: "hidden",
-    target: "es2021",
+    target: "es2022",
     // Use terser for smaller output (esbuild is faster to build but produces
     // larger bundles). Disabled for dev builds via the default.
     minify: "terser",
