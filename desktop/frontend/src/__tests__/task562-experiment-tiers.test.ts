@@ -365,7 +365,9 @@ console.log("\ntask 562 lab three-tier badges");
   // 面重建（tier=stable 条目回归，键挂 session_collab_background/
   // session_collab_reply_nudge 两家族子键，主开关退役不变）；两子键同名 id
   // 前端注册（行级稳定徽章）入 feOnly（Go 无同名条目）。
-  ok(JSON.stringify(feOnly) === JSON.stringify(["autonomousIdleTerminate", "autopilot", "coldCacheCompact", "collabHub", "eventWaitRecheck", "fallbackModel", "gcPercent", "glmPlanUsage", "goalTokenBudgetM", "heartbeatRotation", "idleReleaseMinutes", "interactionPresentation", "logManagement", "loopStreakNote", "opencodeGoUsage", "reasoningOnlyContinuation", "resourceGovernance", "runtimeObservability", "searchHistory", "sessionCollabBackground", "sessionCollabReplyNudge", "sessionStorage", "sessionTaskPanels", "sessionWall", "smartAutomation", "tabManagement", "usageMonitoring", "viewLayout", "workflowPanel", "workflowTemplates"]),
+  // tl2465：usageMonitoring/glmPlanUsage/opencodeGoUsage 三 id 随「用量监测」
+  // 卡壳移除出表出类型——feOnly 30→27（壳展示面退役，功能本体在右栏卡）。
+  ok(JSON.stringify(feOnly) === JSON.stringify(["autonomousIdleTerminate", "autopilot", "coldCacheCompact", "collabHub", "eventWaitRecheck", "fallbackModel", "gcPercent", "goalTokenBudgetM", "heartbeatRotation", "idleReleaseMinutes", "interactionPresentation", "logManagement", "loopStreakNote", "reasoningOnlyContinuation", "resourceGovernance", "runtimeObservability", "searchHistory", "sessionCollabBackground", "sessionCollabReplyNudge", "sessionStorage", "sessionTaskPanels", "sessionWall", "smartAutomation", "tabManagement", "viewLayout", "workflowPanel", "workflowTemplates"]),
     `frontend-only ids are exactly the display/json-bridge/container exemptions (got ${JSON.stringify(feOnly)})`);
   let mismatch = 0;
   for (const id of feIds) {
@@ -439,7 +441,9 @@ console.log("\ntask 562 lab three-tier badges");
   // tl2179：capabilityGroups 成员行随开关退役出卡；tl1569 第4轮：4 键出表
   // 连带 4 成员行删除（stalledIntentNudge/standardContinuation/traceAsState/
   // eventsRotation）——63→58（两批有意退役叠加，棘轮口径不变）。
-  ok(members.length >= 58, `merged cards carry >= 58 member features (tl1844 ratchet, 58 after tl2179 + tl1569 第4轮 member retirement; got ${members.length})`);  ok(members.every((id) => isTierFeatureId(id)), "every merged member is a registered 表A feature");
+  // tl2465：用量监测卡壳移除连带 glmPlanUsage/opencodeGoUsage 两成员行退役
+  // ——58→56（有意退役批次随件下调，棘轮口径不变）。
+  ok(members.length >= 56, `merged cards carry >= 56 member features (tl1844 ratchet, 56 after tl2465 usage-card member retirement; got ${members.length})`);  ok(members.every((id) => isTierFeatureId(id)), "every merged member is a registered 表A feature");
   const covered = new Set([...members, ...Object.keys(EXPERIMENT_FEATURE_TIERS).filter((id) => !members.includes(id as TierFeatureId))]);
   // 任务 782 三容器 → 56；任务 783 用量监测容器+子项 → 58；任务 815
   // 登记窗口收口（sidebarHover×2 + editEvidenceRelaxed + homePointer 计入）
@@ -568,10 +572,8 @@ console.log("\ntask 562 lab three-tier badges");
     `smartAutomation: heartbeatBackground 升推荐后聚合到推荐 (got ${JSON.stringify(railTiersForDefault("smartAutomation"))})`);
   ok(JSON.stringify(railTiersForDefault("interactionPresentation")) === JSON.stringify(["recommended", "optional"]) && agg("interactionPresentation") === "recommended",
     `interactionPresentation: input [推荐,可选] aggregates to the single 推荐 badge (got ${JSON.stringify(railTiersForDefault("interactionPresentation"))})`);
-  // 任务 783：用量监测卡——GLM Plan 用量（推荐）+ OpenCode Go 用量（20261030 用户裁升推荐）
-  // 聚合出单枚推荐徽章。
-  ok(JSON.stringify(railTiersForDefault("usageMonitoring")) === JSON.stringify(["recommended"]) && agg("usageMonitoring") === "recommended",
-    `usageMonitoring: input [推荐,未稳定] aggregates to the single 推荐 badge (got ${JSON.stringify(railTiersForDefault("usageMonitoring"))} → ${String(agg("usageMonitoring"))})`);
+  // tl2465：用量监测卡聚合徽章钉随卡壳移除退役（布局无该容器 id——重加即红
+  // 由 task783 套负钉守护）。
   // 已退役垫底：合成布局钉「已退役」永不顶掉更强档位（默认布局已无 retired
   // 成员卡——722 点2 移除；此规则由合成数据守护，防止未来回填时翻转）。
   const synthetic: LabLayoutData = {
@@ -606,19 +608,20 @@ console.log("\ntask 562 lab three-tier badges");
   const wrapped = new Set([...panel.matchAll(/labLabel\("([a-zA-Z]+)"/g)].map((m) => m[1]));
   const missing: string[] = [];
   for (const id of Object.keys(EXPERIMENT_FEATURE_TIERS) as TierFeatureId[]) {
-    // opencodeGoUsage：独立用量卡自带徽章；modelCapabilityFilter：任务 722
+    // tl2465：opencodeGoUsage 出注册表（随「用量监测」卡壳移除）——豁免条目
+    // 随件退役（id 不再入遍历集）；modelCapabilityFilter：任务 722
     // 点2 移除「已退役」徽章（只读展示行保留，无徽章）；
     // logManagement（tl 1097）：kind:param 参数卡的 pane 由专用
     // LogManagementLabPane 承接（当前占用行 + 打开目录按钮 + 永久+无限制
-    // 警示行，超出通用 labLabel 包裹模式），徽章在组件内直接渲染——同
+    // 警示行，超出通用 labLabel 包裹模式），徽章在组件内直接渲染——原同
     // opencodeGoUsage 自带徽章的豁免口径。
     // tl1741r2 卡体回归后 labLabel 包装断言恢复（含 sessionCollabAutoFold/
     // gcPercent/idleReleaseMinutes 成员行）；tasklistPanel=专用 pane 豁免
-    // （tl1746 合并态条目）；opencodeGoUsage/modelCapabilityFilter/logManagement
-    // 三真豁免保留。safetyCostControl=tl1816 豁免：总开关行（原 labLabel
+    // （tl1746 合并态条目）；modelCapabilityFilter/logManagement
+    // 豁免保留。safetyCostControl=tl1816 豁免：总开关行（原 labLabel
     // 宿主）随方案A 退役，卡徽章由 rail 聚合面承载（labEntryBadgeTier）。
     // acpListen=tl1855 豁免：行移组「本地服务」页（设置面板常规 tab，
-    // LocalServerPage 承接，下方专属断言把守徽章——opencodeGoUsage 卡先例）。
+    // LocalServerPage 承接，下方专属断言把守徽章）。
     // cdpDebugPort=tl1901 豁免：开关恢复随行移组「本地服务」页（ACP 行下方，
     // 同 acpListen 口径——下方 LocalServerPage 徽章断言把守）。
     // resourceGovernance=tl1855 豁免：卡头聚合说明行随件③①下架（组头已
@@ -630,12 +633,12 @@ console.log("\ntask 562 lab three-tier badges");
     // 成员与 labLightKeys 白名单不动，rail 聚合面不再渲染该行）。
     // tl2053 B3 豁免：sessionWall 撤开关恒开（图墙 pick 徽章面由 LabPicksWall
     // 承接，实验室页成员行随撤开关退役——tl1992/1855 同款豁免口径）。
-    if (["opencodeGoUsage", "modelCapabilityFilter", "logManagement",
+    if (["modelCapabilityFilter", "logManagement",
          "tasklistPanel", "tasklistTools", "safetyCostControl", "acpListen", "cdpDebugPort", "resourceGovernance", "modelRangesCompact", "sessionWall"].includes(id)) continue;
     if (!wrapped.has(id)) missing.push(id);
 
   }
-  ok(missing.length === 0, `pane labels wrap every non-card id in SettingsPanel + the usage card covers opencodeGoUsage (missing: ${JSON.stringify(missing)})`);
+  ok(missing.length === 0, `pane labels wrap every non-card id in SettingsPanel (tl2465: usage card retired, exemption removed; missing: ${JSON.stringify(missing)})`);
   // tl1855：acpListen 徽章随「本地服务」页自带（opencodeGoUsage 卡同款契约
   // ——TierBadge 直读注册表，两视图同源）。tl1901：cdpDebugPort 徽章随行
   // 移组同页同契约。
@@ -652,8 +655,7 @@ console.log("\ntask 562 lab three-tier badges");
   ok(panel.includes("{feature.badgeTier ? <TierBadge tier={feature.badgeTier}"),
     "rail rows render exactly one aggregated tier badge");
   ok(!panel.includes("labEntryBadgeTiers"), "the multi-badge rail mapping is gone from SettingsPanel");
-  const card = readFileSync(fileURLToPath(new URL("../components/SettingsOpenCodeGoUsageCard.tsx", import.meta.url)), "utf8");
-  ok(card.includes("EXPERIMENT_FEATURE_TIERS.opencodeGoUsage"), "opencodeGoUsage card badges its title");
+  // tl2465：用量卡自带徽章断言随卡壳移除退役（组件已删，回潮负钉在 task783 套）。
 }
 
 // ⑥ wall component + dialog mount.

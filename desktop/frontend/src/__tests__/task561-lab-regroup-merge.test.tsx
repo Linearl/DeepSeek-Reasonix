@@ -140,7 +140,8 @@ console.log("\ntask 561 lab regroup + merged cards");
   // tl2024：checkpointDrift 入存储组——26→27（基点预存红收口，tl2039）。
   // tl2053 B1/B2：subagentSuite 页移除（B1 commit）——27→26。
   // tl2053 B2：inputSelection 页移除——26→25。
-  ok(defEntries.length === 25, `default layout carries exactly 25 rail entries (tl2053 B1+B2 retirement; got ${defEntries.length})`);
+  // tl2465：用量监测卡（observability 组）移除——observability 4→3、总数 25→24。
+  ok(defEntries.length === 24, `default layout carries exactly 24 rail entries (tl2053 B1+B2 retirement; tl2465 usage card removal; got ${defEntries.length})`);
   // yaml 与内置默认同构同序（yaml 用 6 空格缩进标 entries、10 空格标 members）。
   const yamlText = readFileSync(fileURLToPath(new URL("../lab/lab-layout.yaml", import.meta.url)), "utf8");
   const yamlEntries = [...yamlText.matchAll(/^ {6}- id: (\w+)$/gm)].map((m) => m[1]);
@@ -187,10 +188,11 @@ console.log("\ntask 561 lab regroup + merged cards");
   // 3→4、总数 27（本 pin 漏跟=基点预存红，tl2039 顺手收口；tl2039 成员行
   // 登记不占 rail，census 不变）。
   // tl2053 B1/B2：subagentSuite/inputSelection 两页移除出 ui 组——ui 7→5。
+  // tl2465：用量监测卡移除——observability 4→3 → 4/5/5/3/1/4/2（总数 24）。
   ok(groups["automation"] === 4 && groups["efficiency"] === 5 && groups["ui"] === 5 &&
-     groups["observability"] === 4 && groups["dev-debug"] === 1 && groups["storage"] === 4 && groups["infra"] === 2 &&
+     groups["observability"] === 3 && groups["dev-debug"] === 1 && groups["storage"] === 4 && groups["infra"] === 2 &&
      groups["memory-context"] === undefined,
-    `group counts are 4/5/5/4/1/4/2 across 7 groups (tl2053 B1+B2 retirement; got ${JSON.stringify(groups)})`);
+    `group counts are 4/5/5/3/1/4/2 across 7 groups (tl2465 usage card removal; got ${JSON.stringify(groups)})`);
   ok(new Set(defEntries).size === defEntries.length, "no duplicate rail ids");
   // 任务 722 六点：safetyCostControl 在提效组；sessionCollabAutoFold /
   // messageMerge 以成员身份存在，不再占 rail 入口（tl2002: compactModel 成员
@@ -309,16 +311,12 @@ const families: Array<{ id: string; endMarker: string; members: Array<{ label: s
   // interactionPresentation？否——searchHistory 的原 endMarker 是 homePointer
   // （782 源码序），保持不动；inputSelection 条目随页消亡（重加 setter 接线
   // 而无 pane 即红）。
-  // 任务 783：用量监测卡——GLM Plan 行只读（无键）；tl1487 四组：Go 用量行
-  // 亦退役为只读展示行（「不提供开关、始终打开」，SettingsOpenCodeGoUsageCard
-  // 无 props 渲染）。
+  // tl2465：用量监测卡 pane 分支随卡壳整体移除退役（任务 783 壳：三块全
+  // 无开关恒开，纯展示死重）——本表条目随件退役（负钉在 folded 清单：
+  // union/pane/id 三处重加即红）；功能本体在右栏侧栏卡常开。
   // 任务 961：quickCommands 独立 pane 退役并入「交互与呈现」卡——本卡
   // endMarker 随迁到后继分支 interactionPresentation（旧 marker 不存在会
   // 让 cardSlice 返回空、测试假红/假绿）。
-  { id: "usageMonitoring", endMarker: '{selected === "interactionPresentation" && (', members: [
-    { label: "tl1487 opencodeGoUsage (read-only row)", field: "settings.opencodeGoUsageHint", setter: "" },
-    { label: "783 glmPlanUsage (read-only row)", field: "settings.glmPlanUsageHint", setter: "" },
-  ] },
   // 任务 961：automation/efficiency 两张条目级合并卡（742/782 先例）——
   // dream/decisionPatterns/heartbeatBackground 并「智能自动化」；
   // quickCommands/traceAsState/outputStyle 并「交互与呈现」。各成员行读
@@ -463,8 +461,12 @@ for (const id of [
   "draftPersistence",
   "selectionActions",
   // 任务 783：opencodeGoUsage 独立入口/pane/union id 摘除（用量监测卡成员行
-  // 承载，SettingsOpenCodeGoUsageCard 整体搬入卡内）。
+  // 承载，SettingsOpenCodeGoUsageCard 整体搬入卡内）。tl2465：卡壳整体移除，
+  // opencodeGoUsage 不再有任何实验室承载面（负钉保持——功能在右栏侧栏卡）。
   "opencodeGoUsage",
+  // tl2465：usageMonitoring 容器 id 随「用量监测」卡壳移除出 union/pane
+  // （任务 783 壳纯展示死重；用户 20261224 拍板）——三处重加即红。
+  "usageMonitoring",
   // 任务 961：三处条目级收编——七个独立入口/pane/union id 摘除（成员行+
   // 成员徽章承载，742/782 先例）。tl1453：dream 连成员行一并退役
   // （宪法 Q1），缺席断言由布局数据覆盖，此处不再单列。
@@ -505,8 +507,8 @@ for (const id of [
   // 任务 782：三张合并卡容器 id 进 union。
   // tl2053 B2：inputSelection id 随页移除出 union（重加 id 而无 pane 即红）。
   "viewLayout", "searchHistory",
-  // 任务 783：用量监测容器 id 进 union。
-  "usageMonitoring",
+  // tl2465：用量监测容器 id 随卡壳移除出 union（回 folded 负钉清单——
+  // 重加 id 而无 pane 即红）。
   // 任务 961：两张合并卡容器 id 进 union。
   "smartAutomation", "interactionPresentation",
   // tl1309 卡②：「运行可观测」合并卡容器 id 进 union。tl1309 卡③：「资源

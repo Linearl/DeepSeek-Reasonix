@@ -37,10 +37,12 @@ const LAB1741_RETIRED = new Set<string>([]);
 console.log("' + chr(92) + 'ntask 621 badge placement + suffix cleanup (tl1741r2 card bodies restored)");
 
 const panel = readFileSync(fileURLToPath(new URL("../components/SettingsPanel.tsx", import.meta.url)), "utf8") + "\n" + readFileSync(fileURLToPath(new URL("../components/ExperimentalLabSection.tsx", import.meta.url)), "utf8") + "\n" + readFileSync(fileURLToPath(new URL("../lab/labPaneRegistry.ts", import.meta.url)), "utf8");
-const card = readFileSync(fileURLToPath(new URL("../components/SettingsOpenCodeGoUsageCard.tsx", import.meta.url)), "utf8");
+// tl2465：SettingsOpenCodeGoUsageCard.tsx 随「用量监测」卡壳移除删除——
+// 旧「usage card covers opencodeGoUsage」豁免随件退役（id 出注册表，
+// 遍历集不再含它）。
 const badge = readFileSync(fileURLToPath(new URL("../components/TierBadge.tsx", import.meta.url)), "utf8");
 
-// ① exactly one pane badge per 表A feature (the usage card covers opencodeGoUsage).
+// ① exactly one pane badge per 表A feature (tl2465: the usage-card exemption is retired with the shell).
 {
   const counts = new Map<string, number>();
   for (const m of panel.matchAll(/labLabel\("([a-zA-Z]+)"/g)) {
@@ -50,10 +52,7 @@ const badge = readFileSync(fileURLToPath(new URL("../components/TierBadge.tsx", 
   const missing: string[] = [];
   for (const id of Object.keys(EXPERIMENT_FEATURE_TIERS) as TierFeatureId[]) {
     const n = counts.get(id) ?? 0;
-    if (id === "opencodeGoUsage") {
-      // 独立用量卡自带徽章，pane 内不重复挂。
-      if (n !== 0) dupes.push(`${id}×${n}`);
-    } else if (id === "logManagement") {
+    if (id === "logManagement") {
       // tl1309 预存红修正：日志管理参数卡（tl 1097）的 pane 由专用
       // LogManagementLabPane 承接，徽章在组件内直接渲染——562⑤ 同款豁免，
       // 本测试漏跟（基线上「missing logManagement」假红）。
@@ -137,7 +136,10 @@ const badge = readFileSync(fileURLToPath(new URL("../components/TierBadge.tsx", 
     'label={t("settings.collabGuidanceMerge")}',
     // 非表A/域内附属块
     'label={t("settings.perfMonitor.heapHigh")}',
-    'label={t("settings.activeTabResident")}',
+    // tl2432 件④预存红顺手收口（tl2465 随件申报）：驻流行改行级状态徽章
+    // 形态（label={<>…{tuningBadge("resident",…)}），裸样本串换现形态——
+    // 断言语义不变（该行仍不挂 labLabel 成员徽章）。
+    'label={<>{t("settings.activeTabResident")}{tuningBadge("resident"',
   ];
   const missingBadge = badged.filter((s) => !panel.includes(s));
   const badBare = bare.filter((s) => !panel.includes(s));

@@ -1,12 +1,12 @@
 // Run: npx tsx --tsconfig tsconfig.tsx-runner.json src/__tests__/tl1791-lab-anchors-deeplink.test.tsx
 //
 // tl1791 验收套（设置/实验室面板 CDP 可自动化性改善——稳定锚点 + 深链导航）：
-//  ① 静态对账：lab-layout.yaml 全量（tl1816 后 7 组 / 27 卡 / 全部成员+字段行）逐一
+//  ① 静态对账：lab-layout.yaml 全量（tl1816 后 7 组 / tl2465 后 26 卡 / 全部成员+字段行）逐一
 //     对到源码锚点——组头 lab-group-<组key>、rail 卡行 lab-entry-<卡id>、
 //     开关行 lab-toggle-<id>；漏一个即红（任务书验收①「漏一个即补」）。
 //  ② 渲染对账：jsdom 挂全量 SettingsPanel（tl1179 同款桩桥），展开全部分组
-//     → 断言 27 张卡的 rail 锚点全部在 DOM（tl1816 后实测值）；逐卡点击 → 断言该卡 yaml 成员
-//     行锚点全部真实渲染（含独立卡组件里的 opencodeGoUsage）；再以
+//     → 断言 26 张卡的 rail 锚点全部在 DOM（tl2465 后实测值）；逐卡点击 → 断言该卡 yaml 成员
+//     行锚点全部真实渲染；再以
 //     prepairAutosplice（20261124 包113 装机验证的 CDP 痛点目标）做
 //     「锚点点中开关 + 读状态 + 落盘回读」全链路（验收②的 harness 面）。
 //  ③ 深链：parseLabDeepLink/clearSettingsHash 单元用例；initialFocus lab
@@ -51,10 +51,11 @@ console.log("\ntl1791 lab stable anchors + deep link");
 
 // ── ① 静态对账：yaml 全量 id → 源码锚点 ────────────────────────────────────
 const sectionSrc = readFileSync(fileURLToPath(new URL("../components/ExperimentalLabSection.tsx", import.meta.url)), "utf8");
-const goUsageSrc = readFileSync(fileURLToPath(new URL("../components/SettingsOpenCodeGoUsageCard.tsx", import.meta.url)), "utf8");
+// tl2465：SettingsOpenCodeGoUsageCard.tsx 随「用量监测」卡壳移除删除——
+// 锚点对账面收窄为 ExperimentalLabSection 单源（独立卡组件行不再存在）。
 const panelSrc = readFileSync(fileURLToPath(new URL("../components/SettingsPanel.tsx", import.meta.url)), "utf8");
 const appSrc = readFileSync(fileURLToPath(new URL("../App.tsx", import.meta.url)), "utf8");
-const rowSrc = sectionSrc + "\n" + goUsageSrc;
+const rowSrc = sectionSrc;
 
 const { resolveLabLayout, labEntries } = await import("../lab/labLayout");
 const { LAB_PANE_IDS } = await import("../lab/labPaneRegistry");
@@ -93,8 +94,8 @@ for (const { entry, group } of entryRows) {
 }
 ok(missingRows.length === 0,
   `all ${memberTotal} yaml member/field rows have a lab-toggle anchor (missing: ${JSON.stringify(missingRows)})`);
-ok(rowSrc.includes("lab-toggle-opencodeGoUsage") && goUsageSrc.includes('testId="lab-toggle-opencodeGoUsage"'),
-  "opencodeGoUsage row is anchored inside its standalone card component (783 member row)");
+// tl2465：opencodeGoUsage 独立卡组件锚点断言随卡壳移除退役（组件已删，
+// yaml 亦无该成员行——回潮负钉在 task783 套）。
 // 深链形态钉：设置 hash 前缀是设置页私有，别的 hash（如 web 模式 #token=）不受 clear 影响。
 const { parseLabDeepLink, clearSettingsHash, LAB_DEEP_LINK_PREFIX } = await import("../lib/settingsDeepLink");
 ok(LAB_DEEP_LINK_PREFIX === "#settings/lab/", "deep link prefix is #settings/lab/ (task-book form)");
