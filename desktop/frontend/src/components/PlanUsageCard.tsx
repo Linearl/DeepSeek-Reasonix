@@ -107,7 +107,7 @@ export function PlanUsageCard({ tabId }: { tabId?: string }) {
   const windows = PLAN_USAGE_WINDOW_KEYS
     .map((key) => view.windows.find((w) => w.window === key))
     .filter((w): w is NonNullable<typeof w> => Boolean(w));
-  const noteText = planUsageNoteText(view.note, t);
+  const noteText = planUsageNoteText(view.note, t, view.provider);
   const exhausted = planFiveHourExhausted(view);
   const providerLabel = [view.provider, view.region?.toUpperCase()].filter(Boolean).join(" · ");
 

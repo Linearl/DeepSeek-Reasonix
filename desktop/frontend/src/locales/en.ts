@@ -3947,6 +3947,7 @@ export const en = {
 "planUsage.exhausted": "5-hour window exhausted — wait for the reset or switch to the fallback model.",
 "planUsage.note.noKey": "A plan provider is configured but no API key resolved — fill it in on the matching model connection to see usage.",
 "planUsage.note.authFailed": "Invalid API key (HTTP 401/403).",
+"planUsage.note.authFailedTpKey": "MiMo Token Plan needs the dedicated tp- key (HTTP 401/403) — switch the connection's key to a tp- Token Plan Key.",
 "planUsage.note.unsupported": "This provider does not support usage queries.",
 "planUsage.note.failed": "Usage query failed — retrying automatically.",
 "planUsage.note.empty": "No usage windows reported.",
