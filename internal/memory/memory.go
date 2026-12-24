@@ -294,6 +294,10 @@ func (s *Set) BackgroundDataBlock() string {
 // Load-time pool (all != nil) go through the slimming pipeline; legacy Sets
 // built directly (tests, callers that never went through Load) inject the
 // pre-rendered Index verbatim so their behavior stays byte-identical.
+// tl2452: this branch is test-only — production always constructs Set through
+// Load (all != nil). The verbatim content is still bounded per line because
+// renderQualifiedIndexLine truncates descriptions at InjectionDescriptionRunes,
+// so the legacy path cannot re-open the uncapped-description hole.
 func (s *Set) injectionIndexBlock() string {
 	if s.all == nil {
 		return s.Index
