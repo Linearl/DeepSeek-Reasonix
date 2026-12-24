@@ -4167,7 +4167,7 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     // tl1718: composer 工具组默认折叠 mock（浏览器 dev 无桌面桥）。
     async SetExperimentalComposerToolsFold() {},
     // tl1855：SetExperimentalStartupSplash mock 随撤开关退役（件①）。
-    async SetStandardContinuation() {},
+    // tl2462：SetStandardContinuation mock 随常开收口退役。
     // tl1741：SetExperimentalWorkflowPanel mock 随撤开关退役。
     // 任务 934：浏览器 dev mock 无工作流服务，给诚实的空表/不可中止。
     async WorkflowRunsSnapshot() {
@@ -4304,7 +4304,7 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     async SetColdCacheCompactMinBytes() {},
     async SetColdCacheCompactIdleMinutes() {},
     async SetExperimentalTraceAsState() {},
-    async SetStalledIntentNudge() {},
+    // tl2462：SetStalledIntentNudge mock 随常开收口退役。
     async SetGoalBudgetConfirm() {},
     async SetGoalTokenBudget() {},
     async SetGoalTokenBudgetForTab() {},

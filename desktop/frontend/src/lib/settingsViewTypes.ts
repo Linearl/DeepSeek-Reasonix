@@ -213,9 +213,7 @@ export interface SettingsView {
   // Task 60: Trace-as-State compaction experiment.
   experimentalTraceAsState?: boolean;
   // tl1453: experimentalDream removed with the retired dream/distill experiment.
-  // 任务 1069：模型提前结束判定器续轮提醒（stalled_intent_nudge，117 首落地，
-  // 本件补实验室设置页入口，默认关）。
-  stalledIntentNudge?: boolean;
+  // tl2462：stalledIntentNudge readback 随常开收口退役（功能恒开，无 readback）。
   // tl1835：goalMode 激活确认弹窗开关（goal_budget_confirm，默认关）+ 默认
   // goal token 预算（goal_token_budget，裸 token；UI 显示/编辑按 M 换算，
   // 0/缺省 = 未配置 = tl1312 默认 2M 语义）。
@@ -251,9 +249,7 @@ export interface SettingsView {
   // tl1718: composer 工具组默认折叠 lab switch (default off; off = 折叠仍只由
   // 宽度驱动——窄折宽不折，与引入前逐字节一致)。
   experimentalComposerToolsFold?: boolean;
-  // 任务 1070: Standard 流续跑总闸 lab switch (default off; off = 普通对话
-  // 续跑通道维持现状)。
-  standardContinuation?: boolean;
+  // tl2462：standardContinuation readback 随常开收口退役（功能恒开）。
   // Task 979: capability-group disclosure layer (tasks 953/954/955 shared
   // switch: use_capability group rows + group cards, session_hub L0
   // aggregation entry, standing-directory group attribution; default off).

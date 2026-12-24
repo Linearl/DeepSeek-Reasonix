@@ -8,9 +8,9 @@
 //     标题分别来自三语 locale 键；
 //  ② 成员归属逐项断言：每个成员行落在指定族卡体内（不只看卡片数量）；
 //     tl2448 段2（2026-12-23 拍板徽章层 a 案）：stalledIntentNudge/
-//     standardContinuation 两行自「后台与续跑」族卡摘除（tl1569 拍板语义
-//     「正式键恒开」与渲染现状自相矛盾的执行缺口收口）——行正钉改负钉
-//     防回潮（Go API 与配置键保留，仅实验室 UI 行不再承载）；
+//     standardContinuation 两行自「后台与续跑」族卡摘除——行正钉改负钉
+//     防回潮；tl2462（2026-12-24 拍板）：两键常开收口全链退役，负钉扩到
+//     bridge/mock/readback/灯键/onKeys/三语键（见 ⑨）；
 //  ③ 徽章语义不变：成员徽章（labLabel）仍留在各自成员行（tl1453 后余
 //     decisionPatterns/heartbeatBackground 各恰好一次）、卡头 smartAutomation
 //     徽章恰好一次（621 + 774 非回归）；
@@ -206,6 +206,39 @@ function familySlice(titleKey: string): string {
   for (const [dialect, text] of [["zh", zh], ["en", en], ["zh-TW", zhTW]] as const) {
     const missing = keys.filter((k) => !text.includes(`"${k}"`));
     ok(missing.length === 0, `${dialect} carries all family-card keys (missing: ${JSON.stringify(missing)})`);
+  }
+}
+
+// ⑨ tl2462 常开收口（2026-12-24 用户拍板「不用显示，保持常开，清分支」）：
+//    stalledIntentNudge/standardContinuation 两键全链退役——破坏即红护栏③
+//    的前端半：bridge 声明/mock/readback 类型/灯键/onKeys/三语键，任一回潮
+//    即红（Go 侧 setter 负钉见 internal 侧护栏测试）。
+{
+  const bridge = readFileSync(fileURLToPath(new URL("../lib/bridge.ts", import.meta.url)), "utf8");
+  const mock = readFileSync(fileURLToPath(new URL("../lib/bridgeBrowserMock.ts", import.meta.url)), "utf8");
+  const types = readFileSync(fileURLToPath(new URL("../lib/settingsViewTypes.ts", import.meta.url)), "utf8");
+  const lightKeys = readFileSync(fileURLToPath(new URL("../lab/labLightKeys.ts", import.meta.url)), "utf8");
+  const layout = readFileSync(fileURLToPath(new URL("../lab/labLayoutDefault.ts", import.meta.url)), "utf8");
+  for (const [file, text] of [["bridge.ts", bridge], ["bridgeBrowserMock.ts", mock]] as const) {
+    const setters = ["SetStalledIntentNudge(", "SetStandardContinuation("].filter((s) => text.includes(s));
+    ok(setters.length === 0, `tl2462: retired bridge methods stay gone (${file}: ${JSON.stringify(setters)})`);
+  }
+  const readbacks = ["stalledIntentNudge", "standardContinuation"].filter((k) => types.includes(`${k}?:`) || types.includes(`${k}: boolean`));
+  ok(readbacks.length === 0, `tl2462: retired readback fields stay gone (settingsViewTypes.ts: ${JSON.stringify(readbacks)})`);
+  const lights = ["stalledIntentNudge", "standardContinuation"].filter((k) => lightKeys.includes(`${k}: (s: SettingsView)`));
+  ok(lights.length === 0, `tl2462: retired light keys stay gone (labLightKeys.ts: ${JSON.stringify(lights)})`);
+  const layoutHits = ["\"stalledIntentNudge\"", "\"standardContinuation\""].filter((k) => layout.includes(k));
+  ok(layoutHits.length === 0, `tl2462: retired onKeys stay gone (labLayoutDefault.ts: ${JSON.stringify(layoutHits)})`);
+  // 三语退役键负钉（值面+hint+smartAutomation brief 一并退役）。
+  const retiredLocaleKeys = [
+    "settings.stalledIntentNudge",
+    "settings.standardContinuation",
+    "settings.smartAutomation.brief.stalledIntentNudge",
+    "settings.smartAutomation.brief.standardContinuation",
+  ];
+  for (const [dialect, text] of [["zh", zh], ["en", en], ["zh-TW", zhTW]] as const) {
+    const hits = retiredLocaleKeys.filter((k) => text.includes(`"${k}"`));
+    ok(hits.length === 0, `tl2462: retired locale keys stay gone (${dialect}: ${JSON.stringify(hits)})`);
   }
 }
 

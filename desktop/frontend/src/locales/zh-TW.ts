@@ -2528,10 +2528,6 @@ export const zhTW: Record<DictKey, string> = {
 "settings.autoLoadOlderHint": "fork 實驗：在對話頂部繼續向上滑動即載入更早訊息。預設關閉——關閉時改用「載入更早的訊息」按鈕，該按鈕不受此開關影響。",
 "settings.autoLoadOlder.on": "開",
 "settings.autoLoadOlder.off": "關",
-"settings.stalledIntentNudge": "模型提前結束續輪提醒",
-"settings.stalledIntentNudgeHint": "啟用模型提前結束判定器（[agent] stalled_intent_nudge）：當模型宣告下一步但沒有實際發出工具調用就停下時，追加一次續輪提醒。預設關閉；關閉時行為與現況完全一致。開啟後需重啟 Reasonix 生效（讀取啟動快照）。",
-"settings.stalledIntentNudge.on": "開",
-"settings.stalledIntentNudge.off": "關",
 // 任務 1099：實驗室 pane 功能族分組卡標題（首期試點 smartAutomation 三族）。
 "settings.lab.family.decisionPatterns": "決策模式",
 "settings.lab.family.decisionPatternsHint": "決策模式的自動擷取、固化與門檻設定。",
@@ -2833,10 +2829,6 @@ export const zhTW: Record<DictKey, string> = {
 "settings.heartbeatBackground.on": "開",
 "settings.heartbeatBackground.off": "關",
 // 任務 1070：Standard 流續跑總閘（預設關 = 1070 前的行為）。
-"settings.standardContinuation": "一般對話續跑",
-"settings.standardContinuationHint": "控制一般對話（Standard 流）是否允許有界的同回合續跑（實驗特性，預設關閉）。開啟：當模型「列了待辦卻沒執行」「宣布了下一步卻直接收尾」時，宿主會自動補一輪繼續，每次續跑都有提示，且受次數上限與「無進展即停」約束；計畫模式、唯讀、禁止變更、子代理等邊界一律不續跑。關閉（預設）：一般對話保持現狀——乾淨收尾即結束回合，不會自動續跑（Goal/評審/守護等專用流程不受此開關影響）。儲存後對下一次回合生效，無需重啟。",
-"settings.standardContinuation.on": "開",
-"settings.standardContinuation.off": "關",
 "settings.sessionWall": "會話圖牆",
 "settings.workflowPanel": "工作流面板",
 "settings.workflowPanelHint": "在命令面板（搜尋）的「重載執行階段」旁新增「工作流面板」入口：點開是工作流的流程圖視圖——執行前即可預覽整張計畫圖（節點卡片、依賴連線、階段分組），執行中節點依事件流即時點亮（排隊灰、執行中脈動、完成綠、確認存疑黃、失敗紅）。點擊節點下鑽詳情：指令全文、型別化結果、獨立確認記錄，或門命令及其結束碼與 stderr。實驗特性，預設關閉——關閉時命令面板與現在完全一致。儲存後立即生效，無需重啟。",
@@ -5704,8 +5696,6 @@ export const zhTW: Record<DictKey, string> = {
   "settings.smartAutomation.brief.decisionPatterns": "決策模式擷取：從使用者否定/修正 AI 的輪次擷取裁決，心跳任務定期固化進決策模式檔案。",
   // tl1772r2：brief.decisionPatternsLayered 隨注入分層行移組本卡摘除（安全/成本控制卡無 brief 面）。
   "settings.smartAutomation.brief.heartbeatBackground": "心跳任務背景化：計畫任務提交後轉入背景駐留，話題標籤不常駐標籤欄。",
-  "settings.smartAutomation.brief.stalledIntentNudge": "提前結束續輪提醒：模型宣布下一步卻停手時，追加一次續輪提醒。",
-  "settings.smartAutomation.brief.standardContinuation": "普通對話續跑：「列了待辦沒收尾」時宿主補一輪有界續跑（無進展即停）。",
   "settings.backgroundJobWakeIdleSession": "背景任務完成時自動喚醒空閒會話續輪",
   "settings.backgroundJobWakeIdleSessionHint": "預設關（鐵律 2：自動開輪受自驅預算約束）。開啟後，本會話擁有的背景任務（含背景化子代理）完成時，會話空閒會自動續一輪處理結果——額度影響：自動開輪最多 3 輪/600s，兩輪之間至少隔 60s。改動需重啟生效。",
   "settings.backgroundJobWakeIdleSession.on": "開",
