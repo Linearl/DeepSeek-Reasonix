@@ -30,6 +30,14 @@ import { MergedMessageBody, parseMergedMessage } from "./MergedMessageCard";
 // metadata 白名单的 leading-slash fallback：正文以已知技能命令开头才出徽章，
 // 路径/未知命令/中段 slash 保持纯文本（tl1947 同款守卫）。
 import { InvocationRichText } from "./InvocationRichText";
+// tl2467: steer 气泡接引用卡——notice 文本=提交稿形态（Composer steer 分支
+// 提交的 guidanceSubmitText 含编号头块，运行时与历史行同走本组件），接入与
+// 用户消息同一解析源（refSummary.refCardsFromHeadBlock；无显示稿可互证，
+// 头部结构全验即画、失败宁少画不删字）。卡片组件与用户消息同一 RefBubbleCards
+// 实现（悬停预览/显式复制同款；点击不跳转的 R1 边界不变）。
+import { RefBubbleCards } from "./RefBubbleCards";
+import { refCardsFromHeadBlock } from "../lib/refSummary";
+import { parseSubmitHeadRefBlock } from "../lib/submitHeadRefBlock";
 // 任务1066：MessageAttachments 复用 234 的 React.lazy 模式（Message.tsx 同款），
 // 避免 TranscriptCards 首屏 bundle 静载图片预览模块。
 const MessageAttachments = lazy(() => import("./MessageAttachments").then((module) => ({ default: module.MessageAttachments })));
@@ -282,7 +290,17 @@ export function SteerCard({ id, text, deferred = false, createdAt }: { id: strin
   // Deferred-expanded stays plain on purpose (任务811 precedent: the user
   // explicitly opened the placeholder — explicit intent is not re-folded).
   const merged = useMemo(() => (collab ? null : parseMergedMessage(body)), [body, collab]);
-  const bodyFoldCandidate = !deferred && !collab && !merged && shouldFoldLongMessage(body, USER_MSG_FOLD_LINE_THRESHOLD);
+  // tl2467: 编号引用头块 → 引用卡。仅非 deferred 主面接入（collab/merged 是
+  // 异种消息面不抢解析）；notice 文本就是提交稿形态，无第二显示面可互证——
+  // 头部结构全验即画，失败（null）零改动（正文原样，宁少画不删字）。「有卡
+  // 才剥头」：解析命中但产不出编号卡（旧式裸指针块）不剥——净删字换不来卡，
+  // 原文保持。剥头时显示体=remainder（与用户消息「正文不带头块+卡在正文后」
+  // 同款形态）；复制钮仍取完整原文（含头块，重发保真与用户消息 actionText
+  // 语义一致）。
+  const head = useMemo(() => (!deferred && !collab && !merged ? parseSubmitHeadRefBlock(body) : null), [body, collab, deferred, merged]);
+  const refCards = useMemo(() => (head ? refCardsFromHeadBlock(head, t) : []), [head, t]);
+  const displayBody = head && refCards.length > 0 ? head.remainder : body;
+  const bodyFoldCandidate = !deferred && !collab && !merged && shouldFoldLongMessage(displayBody, USER_MSG_FOLD_LINE_THRESHOLD);
   const bodyFoldActive = bodyFoldCandidate && !bodyFoldExpanded;
   if (!deferred) {
     if (collab) {
@@ -315,12 +333,13 @@ export function SteerCard({ id, text, deferred = false, createdAt }: { id: strin
               {/* 任务1066: 正文剥除 @引用 + 图片缩略图（1091 起与文字上下分离、
                   并排横排）。tl2125: 长引导文接 clamp 折叠容器（data-msg-fold
                   契约与用户行一致），折叠态内容留在 DOM 仅视觉截断。短文零
-                  包装（tl1235 的「text 是气泡直接子元素」DOM 钉不动）。 */}
+                  包装（tl1235 的「text 是气泡直接子元素」DOM 钉不动）。
+                  tl2467: 折叠/平铺两分支统一取剥头后的显示体（无头块=原文）。 */}
               <div
                 className={bodyFoldActive ? "msg-fold msg-fold--clamped" : "msg-fold"}
                 data-msg-fold={bodyFoldActive ? "clamped" : "open"}
               >
-                <SteerGuidanceBody body={body} renderCopy={false} />
+                <SteerGuidanceBody body={displayBody} renderCopy={false} />
               </div>
               <button
                 className="msg-fold__toggle"
@@ -335,8 +354,12 @@ export function SteerCard({ id, text, deferred = false, createdAt }: { id: strin
             </>
           ) : (
             /* 任务1066: 正文剥除 @引用 + 图片缩略图（1091 起与文字上下分离、并排横排）。 */
-            <SteerGuidanceBody body={body} renderCopy={false} />
+            <SteerGuidanceBody body={displayBody} renderCopy={false} />
           )}
+          {/* tl2467: 引用卡在正文之后（气泡 flex-wrap 布局里 .msg-refcards 随
+              .msg-attachments 基础规则独占下一层）——与用户消息「正文后、
+              附件前」同位；无卡零渲染（长度守卫，DOM 与改动前逐节点一致）。 */}
+          {refCards.length > 0 && <RefBubbleCards cards={refCards} />}
         </div>
         {/* 任务998：入队时刻走 1012 三档（同日只显时分，宽度冲击最小）。
             tl1639: 复制按钮并入同一行（原独立 .steer-meta 行与时间戳行
