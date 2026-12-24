@@ -14,14 +14,9 @@ import (
 	"time"
 )
 
-// ── tl2431: the analyzed-list markers ───────────────────────────────────────
-// The incident shape (fork issue #132): the same eventId was analyzed twice
-// (first report + analysisReplay) and read as two separate incidents. These
-// tests pin the consumption record: marker written ONLY on a successful
-// analysis submission, repeat runs log a greppable notice, the list ages out
-// on the 14-day retention, 「清空」 wipes it with the queue, and a corrupt
-// list fails open WITHOUT blocking the analysis entry. The queue files
-// themselves are never touched by any of this (non-goal: 不删现场).
+// ── tl2431: the analyzed-list markers (fork issue #132) ────────────────────
+// Pins the consumption record: marker only on success, repeat notice,
+// 14-day age out, clear-linkage, corrupt fail-open. Queue files untouched.
 
 const (
 	tl2431EventID  = "d63a5947feedface0000000000000000000000000000000000000097ff48"

@@ -250,10 +250,8 @@ func removeAllPendingCrashesLocked() {
 	// could never suppress a fresh report (new names sort higher), but a reset
 	// keeps "no queue = nothing seen" literally true.
 	_ = os.Remove(crashPromptWatermarkPath())
-	// tl2431: the analyzed list is a consumption record FOR the queue — with
-	// the evidence gone the markers are dangling state. Wipe it in the same
-	// batch so「清空」really starts from zero (age-out alone would leave the
-	// list holding keys whose reports no longer exist).
+	// tl2431: the analyzed list is a consumption record FOR the queue —
+	// with the evidence gone the markers are dangling state; wipe in batch.
 	_ = os.Remove(crashAnalyzedPath())
 }
 
@@ -443,10 +441,9 @@ const maxPendingCrashAnalysisReports = 3
 type PendingCrashSnapshotReport struct {
 	Count   int      `json:"count"`
 	Reports []string `json:"reports,omitempty"`
-	// tl2431: live (post-age-out) keys of already-analyzed reports — eventId,
-	// falling back to dedupKey (crashAnalyzedKey). The banner checks the newest
-	// payload's identity against this list to paint the「已分析 · 再次分析」
-	// face; re-analysis stays allowed, this only makes it visually distinct.
+	// tl2431: live keys of already-analyzed reports (eventId, dedupKey
+	// fallback — crashAnalyzedKey). The banner paints the「已分析 · 再次分析」
+	// face from it; re-analysis stays allowed.
 	AnalyzedKeys []string `json:"analyzedKeys,omitempty"`
 }
 
@@ -585,9 +582,7 @@ func crashPromptWatermarkPath() string {
 
 // loadCrashPromptWatermark returns the newest already-surfaced queue filename,
 // "" when none (first boot) or on any read failure — both fail open to the
-// old surface-everything behavior. tl2431: the corrupt-file Warn now carries
-// the file name (归因打点), and a non-absence read error warns too — absence
-// is the normal first-boot shape and stays silent.
+// old surface-everything behavior. tl2431: warns carry the file name.
 func loadCrashPromptWatermark() string {
 	body, err := os.ReadFile(crashPromptWatermarkPath())
 	if err != nil {
@@ -608,8 +603,7 @@ func loadCrashPromptWatermark() string {
 
 // saveCrashPromptWatermark records the newest surfaced queue filename.
 // Best-effort: a failure means the next launch re-surfaces the same reports —
-// noisy, never lossy — so it only warns. tl2431: the warns carry the file name
-// so a failing write is attributable from desktop.log alone.
+// noisy, never lossy — so it only warns. tl2431: warns carry the file name.
 func saveCrashPromptWatermark(newestSeen string) {
 	if newestSeen == "" {
 		return
