@@ -5,51 +5,14 @@ import { assistantAnswerOnly } from "../lib/transcriptLiveTurn";
 import { questionAnchorId } from "../lib/transcriptGrouping";
 import { reportFrontendLog } from "../lib/frontendLog";
 import { isSteerNoticeText } from "../lib/useController";
-import { useT, type Translator } from "../lib/i18n";
-import { parseRefSummary, type RefBubbleCard } from "../lib/refSummary";
-import { parseSubmitHeadRefBlock, describeSubmitHeadRefLine, type RefHeadLineInfo } from "../lib/submitHeadRefBlock";
-
-// tl2413（批 B）A25：重开识别卡。提交稿头部=连续合法编号行（R2 规则全量在
+import { useT } from "../lib/i18n";
+// tl2467: 重开识别卡与 steer 气泡共用同一头块→卡映射（refSummary 单一来源）。
+// tl2413（批 B）A25 语义原样：提交稿头部=连续合法编号行（R2 规则全量在
 // parseSubmitHeadRefBlock：三语模板、唯一正整数、空行停、8KiB 预算）+ 显示稿
 // 互证（伪头/同文异源不画）。附带对话卡重开态不可证（转录条数不在提交稿头部
 // 结构里可靠恢复）——不虚构附带结果，历史只还原编号卡。识别结果是只读对照：
 // 不修改显示稿、不参与编辑重发的改写依据（R2）。
-function reopenCardSubtitle(info: RefHeadLineInfo, t: Translator): string {
-  if (info.kind === "session") {
-    const id = info.contactId || info.topicId || "";
-    return t("msg.refCardSessionSubtitle", { id });
-  }
-  if (info.kind === "topicGroup") {
-    return info.projectName ? t("msg.refCardTopicGroupSubtitle", { project: info.projectName }) : t("msg.refCardTopicGroupNoProjectSubtitle");
-  }
-  if (info.kind === "project") {
-    return info.projectRoot ? t("msg.refCardProjectSubtitle", { path: info.projectRoot }) : t("msg.refCardProjectNoRootSubtitle");
-  }
-  return t("msg.refCardProjectGroupSubtitle");
-}
-
-function detectReopenRefCards(
-  submitText: string | undefined,
-  displayText: string,
-  t: Translator,
-): RefBubbleCard[] {
-  if (!submitText || !submitText.trim()) return [];
-  const head = parseSubmitHeadRefBlock(submitText, { displayText });
-  if (!head) return [];
-  const cards: RefBubbleCard[] = [];
-  for (const line of head.lines) {
-    const info = describeSubmitHeadRefLine(line);
-    if (!info || info.slot === undefined) continue;
-    cards.push({
-      slot: info.slot,
-      kind: info.kind,
-      title: info.title,
-      subtitle: reopenCardSubtitle(info, t),
-      copyValue: info.contactId || info.projectRoot || undefined,
-    });
-  }
-  return cards;
-}
+import { detectReopenRefCards, parseRefSummary } from "../lib/refSummary";
 import { TurnActions, UserMessage } from "./Message";
 import { ProcessFoldHeader } from "./ProcessFoldHeader";
 import { InlineAssistantReasoning } from "./InlineAssistantReasoning";

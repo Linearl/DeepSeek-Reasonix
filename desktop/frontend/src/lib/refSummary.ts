@@ -9,6 +9,9 @@
 //
 // 卡面与复制一律取原值（批 A 的 `@` 编码不进卡面，R9 我方拍板）。
 
+import { describeSubmitHeadRefLine, parseSubmitHeadRefBlock, type RefHeadLineInfo, type SubmitHeadRefBlock } from "./submitHeadRefBlock";
+import type { Translator } from "./i18n";
+
 export type RefBubbleKind = "session" | "topicGroup" | "project" | "projectGroup" | "transcript";
 
 export interface RefBubbleCard {
@@ -108,4 +111,56 @@ export function parseRefSummary(raw: string | undefined): RefBubbleCard[] {
 export function shortRefId(value: string): string {
   if (value.length <= 14) return value;
   return `${value.slice(0, 10)}…`;
+}
+
+// ── tl2467：提交稿头块 → 引用卡（单一映射源）─────────────────────────────
+//
+// 卡片数据只认提交稿头部结构（tl2413 B16 对偶：不做「全文找 {1}」，不从
+// 转录标题推断附带成功）。两条消费面共用同一映射，防第二真相源：
+//   - 重开识别（useTranscriptRowRenderer，tl2413 A25：有显示稿可互证）；
+//   - steer 气泡（TranscriptCards.SteerCard，tl2467：notice 文本=提交稿形态，
+//     无第二显示面可互证——头部结构全验（三语模板+唯一正整数号+空行终点+
+//     8KiB 预算，parseSubmitHeadRefBlock 全量判定）即画，失败宁少画不删字）。
+
+function refHeadCardSubtitle(info: RefHeadLineInfo, t: Translator): string {
+  if (info.kind === "session") {
+    const id = info.contactId || info.topicId || "";
+    return t("msg.refCardSessionSubtitle", { id });
+  }
+  if (info.kind === "topicGroup") {
+    return info.projectName ? t("msg.refCardTopicGroupSubtitle", { project: info.projectName }) : t("msg.refCardTopicGroupNoProjectSubtitle");
+  }
+  if (info.kind === "project") {
+    return info.projectRoot ? t("msg.refCardProjectSubtitle", { path: info.projectRoot }) : t("msg.refCardProjectNoRootSubtitle");
+  }
+  return t("msg.refCardProjectGroupSubtitle");
+}
+
+/** 提交稿头块 → 引用卡（只认编号行；识别失败宁少画）。 */
+export function refCardsFromHeadBlock(head: SubmitHeadRefBlock, t: Translator): RefBubbleCard[] {
+  const cards: RefBubbleCard[] = [];
+  for (const line of head.lines) {
+    const info = describeSubmitHeadRefLine(line);
+    if (!info || info.slot === undefined) continue;
+    cards.push({
+      slot: info.slot,
+      kind: info.kind,
+      title: info.title,
+      subtitle: refHeadCardSubtitle(info, t),
+      copyValue: info.contactId || info.projectRoot || undefined,
+    });
+  }
+  return cards;
+}
+
+/**
+ * 重开识别（tl2413 A25 语义原样上移）：从提交稿开头解析连续合法编号行，
+ * 与原显示稿互证（剥出的行出现在显示稿=伪头，整体拒绝）。证据不足一律
+ * 空数组——宁少画、不删字、不改写。
+ */
+export function detectReopenRefCards(submitText: string | undefined, displayText: string, t: Translator): RefBubbleCard[] {
+  if (!submitText || !submitText.trim()) return [];
+  const head = parseSubmitHeadRefBlock(submitText, { displayText });
+  if (!head) return [];
+  return refCardsFromHeadBlock(head, t);
 }
