@@ -55,7 +55,10 @@ import (
 )
 
 // Endpoint bases are vars only so the test suite can repoint them at an
-// httptest server; production code never writes them.
+// httptest server; production code never writes them. MiMo token plan
+// (tl2468): GET token-plan-{cn,sgp,ams}.xiaomimimo.com/v1/platform/token_plan
+// with the tp- key as Bearer; quota credits over a UTC period map used/total
+// onto the monthly window (the pay-as-you-go api host is billing-chain).
 var (
 	zhipuQuotaPath    = "/api/monitor/usage/quota/limit"
 	zhipuCnQuotaBase  = "https://open.bigmodel.cn"
@@ -65,6 +68,11 @@ var (
 	// inference hosts.
 	minimaxCnUsageEndpoint     = "https://api.minimaxi.com/v1/api/openplatform/coding_plan/remains"
 	minimaxGlobalUsageEndpoint = "https://api.minimax.io/v1/api/openplatform/coding_plan/remains"
+	// MiMo splits its token-plan endpoint across the same three regional hosts
+	// as the inference endpoints (tl2468).
+	mimoCnTokenPlanEndpoint  = "https://token-plan-cn.xiaomimimo.com/v1/platform/token_plan"
+	mimoSgpTokenPlanEndpoint = "https://token-plan-sgp.xiaomimimo.com/v1/platform/token_plan"
+	mimoAmsTokenPlanEndpoint = "https://token-plan-ams.xiaomimimo.com/v1/platform/token_plan"
 )
 
 // planUsageTimeout bounds one usage query (the reference implementation uses
@@ -129,6 +137,7 @@ const (
 	planFamilyZhipu      = "zhipu"
 	planFamilyKimi       = "kimi"
 	planFamilyMinimax    = "minimax"
+	planFamilyMimo       = "mimo"
 	planFamilyOpenCodeGo = "opencode-go"
 )
 
@@ -136,7 +145,7 @@ const (
 type planUsageTarget struct {
 	family   string // a planFamily* id
 	endpoint string
-	bearer   bool // zhipu takes the raw key; kimi/minimax take Bearer
+	bearer   bool // zhipu takes the raw key; kimi/minimax/mimo take Bearer
 	provider string
 	region   string
 	keyEnv   string
@@ -205,6 +214,28 @@ func planUsageTargetForEntry(e *config.ProviderEntry) (planUsageTarget, bool) {
 		target.family = planFamilyMinimax
 		target.bearer = true
 		target.provider = "MiniMax"
+	case "mimo":
+		// Only the three token-plan hosts carry the plan endpoint (tl2468);
+		// the pay-as-you-go api host (api.xiaomimimo.com) stays out — its
+		// balance is the billing chain, deliberately not this query.
+		switch {
+		case hostIs(base, "token-plan-cn.xiaomimimo.com"):
+			target.endpoint = mimoCnTokenPlanEndpoint
+		case hostIs(base, "token-plan-sgp.xiaomimimo.com"):
+			target.endpoint = mimoSgpTokenPlanEndpoint
+		case hostIs(base, "token-plan-ams.xiaomimimo.com"):
+			target.endpoint = mimoAmsTokenPlanEndpoint
+		default:
+			return planUsageTarget{}, false
+		}
+		if target.region == "" {
+			// Hand-edited config without a catalog region — the CN plan host
+			// is the default display region.
+			target.region = "cn"
+		}
+		target.family = planFamilyMimo
+		target.bearer = true
+		target.provider = "MiMo"
 	default:
 		return planUsageTarget{}, false
 	}
@@ -284,7 +315,7 @@ func planUsageTargetForCurrentModel(entries []config.ProviderEntry, curModel str
 
 // planFamilyForEntry resolves one provider entry to its plan family id — the
 // single registry every display gate consumes (task 799). The generic chain's
-// families come first (zhipu/kimi/minimax, host-checked); opencode-go matches
+// families come first (zhipu/kimi/minimax/mimo, host-checked); opencode-go matches
 // by catalog brand × product (every opencode-go wire format — recommended,
 // anthropic, responses, deepseek variants — is the same subscription), while
 // OpenCode Zen (product "zen", pay-as-you-go, no usage API) stays out. ""
@@ -408,6 +439,8 @@ func queryPlanUsage(target planUsageTarget, key string) ([]PlanUsageWindow, stri
 		return parseKimiPlanUsage(body)
 	case planFamilyMinimax:
 		return parseMinimaxPlanUsage(body)
+	case planFamilyMimo:
+		return parseMimoTokenPlanUsage(body)
 	default:
 		return nil, "unsupported", fmt.Errorf("unknown plan usage family %q", target.family)
 	}
@@ -684,4 +717,75 @@ func parseMinimaxPlanUsage(body []byte) ([]PlanUsageWindow, string, error) {
 		break
 	}
 	return windows, "", nil
+}
+
+// parseMimoTokenPlanUsage decodes MiMo's token-plan quota (official
+// 2026-11-03 endpoint, GET /v1/platform/token_plan, tl2468):
+//
+//	{"quota":{"total_credits":1000,"used_credits":420,"remaining_credits":580},
+//	 "period":{"start_at":"2026-12-01T00:00:00","end_at":"2027-01-01T00:00:00"},
+//	 "plan_code":"mimo-coding","auto_renew":false}
+//
+// Used percent = used/total — the same one USED semantic every family
+// normalizes into (a used-less wire derives the share from remaining). The
+// period instants are UTC without a timezone suffix, so the RFC3339 parse is
+// retried with an explicit UTC layout before falling to the shared epoch/ISO
+// adapter. The plan is one billing period, so it maps to the monthly window;
+// a missing/zero quota degrades to no windows (the frontend's honest
+// "no usage windows" line), not an error.
+func parseMimoTokenPlanUsage(body []byte) ([]PlanUsageWindow, string, error) {
+	var payload struct {
+		Quota *struct {
+			Total     json.RawMessage `json:"total_credits"`
+			Used      json.RawMessage `json:"used_credits"`
+			Remaining json.RawMessage `json:"remaining_credits"`
+		} `json:"quota"`
+		// Period is a value struct: a quota-less wire (and any body without
+		// a period) must not panic on a nil dereference — absent period
+		// simply has no reset instant.
+		Period struct {
+			EndAt string `json:"end_at"`
+		} `json:"period"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return nil, "parse", fmt.Errorf("decode mimo token plan usage: %w", err)
+	}
+	if payload.Quota == nil {
+		return nil, "parse", fmt.Errorf("mimo token plan usage: missing quota field")
+	}
+	total, okTotal := flexibleNumber(payload.Quota.Total)
+	used, okUsed := flexibleNumber(payload.Quota.Used)
+	if !okUsed && okTotal {
+		if remaining, ok := flexibleNumber(payload.Quota.Remaining); ok {
+			used, okUsed = total-remaining, true
+		}
+	}
+	windows := []PlanUsageWindow{}
+	if okTotal && okUsed && total > 0 {
+		percent := clampPercent(used / total * 100)
+		windows = append(windows, PlanUsageWindow{
+			Window:   planWindowMonthly,
+			Percent:  &percent,
+			ResetsAt: mimoPeriodInstant(payload.Period.EndAt),
+		})
+	}
+	return windows, "", nil
+}
+
+// mimoPeriodInstant normalizes a token-plan period instant to RFC3339. The
+// API documents UTC without a timezone suffix ("2027-01-01T00:00:00"), so a
+// failed RFC3339 parse is retried with the zone-less layout under an explicit
+// UTC assumption; full RFC3339 and epoch shapes ride the shared adapter.
+func mimoPeriodInstant(v string) string {
+	trimmed := strings.TrimSpace(v)
+	if trimmed == "" {
+		return ""
+	}
+	if at, err := time.Parse(time.RFC3339, trimmed); err == nil {
+		return at.UTC().Format(time.RFC3339)
+	}
+	if at, err := time.Parse("2006-01-02T15:04:05", trimmed); err == nil {
+		return at.UTC().Format(time.RFC3339)
+	}
+	return flexibleMillis(json.RawMessage(trimmed))
 }
