@@ -8,23 +8,15 @@ import (
 
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
+	"reasonix/internal/extension"
 )
 
-// tl2450 会话职责 system prompt 注入 boot 侧验收：
-//  1. boot 主路径保持会话无关（conversation-agnostic）：即使会话目录里已有
-//     已登记职责的 sidecar，boot 组装的 system prompt 也不含职责段——boot
-//     组装点没有会话路径可解析（executor 尚不存在），职责段只从两个既有刷新
-//     面进入（control 空会话绑定钩子 / memoryReload 重组）。golden 的逐字节
-//     基线另由 golden_baseline_test 钉住（本用例是其行为面互补）。
-//  2. reload 闭包（resume 归一化 / 维护收尾统一刷新面）：Resume 绑定已登记
-//     职责的会话后，重组出的 leading system prompt 恰含一份职责段（验收 A1
-//     的 resume 形态）。
-//  3. memo 键含路径：同一 controller 换绑另一会话后，职责段跟着换（A 会话的
-//     职责不得黏进 B 会话——tl2181 同型黏性陷阱的可执行断言）。
-//  4. memo 键含职责内容（验收 A3）：set_session_purpose 改元数据后，下一次
-//     刷新点（再次 Resume 重组）即生效，旧值不漂移。
-//  5. 破坏即红对偶：闭包删掉职责段应用（ApplySessionDutySection）→ 用例 2/3/4
-//     全红；memo 键去掉路径/职责分量 → 用例 3/4 红（memo 命中返回旧 prompt）。
+// reuseDutyMarker is not part of the duty section regex, so it survives every
+// assembly step: its presence in the final prompt proves the reuse branch was
+// really exercised (otherwise the strip assertion would pass vacuously).
+const reuseDutyMarker = "TL2450-REUSE-MARKER"
+
+// tl2450 boot 侧验收：主路径会话无关零注入 + reload 闭包面注入/换绑/变更生效。
 
 // tl2450Fixture 写最小确定性 config（同 tl2136Fixture 形态）并返回会话目录。
 func tl2450Fixture(t *testing.T) (dir, sessionDir string) {
@@ -134,4 +126,64 @@ func TestBootReloadClosureSurfacesSessionDuty(t *testing.T) {
 	if !strings.Contains(prompt, "乙线职责改版") || strings.Contains(prompt, "\n目的（purpose）：乙线职责\n") {
 		t.Fatalf("duty change must land at the next refresh point, stale value must not linger:\n%.600q", prompt)
 	}
+}
+
+// 验收 A6 复用不串（破坏即红）：真复用分支（RuntimePlan SubgraphNone 门）下
+// 池化 SystemPrompt 恒无职责段（存入即红）；把含 A 职责段的完整 SystemPrompt
+// 手工存入池条目再走复用构建，主路径 strip 兜底剥离（取出即红——若有人把
+// strip 撤掉或改为存入带职责的 prompt，本用例红）；B 会话（职责 Y）复用路径
+// 构建 + 绑定后含 Y 不含 X。marker 钉住「复用分支真的被走到」，防断言空转。
+func TestReuseBranchNeverCarriesSessionDuty(t *testing.T) {
+	_, sessionDir := tl2450Fixture(t)
+	pathA := filepath.Join(sessionDir, "alpha.jsonl")
+	pathB := filepath.Join(sessionDir, "beta.jsonl")
+	tl2450RegisterDuty(t, pathA, "甲线职责")
+	tl2450RegisterDuty(t, pathB, "乙线职责")
+
+	first, asm, err := BuildWithAssembly(context.Background(), Options{SessionDir: sessionDir})
+	if err != nil {
+		t.Fatalf("BuildWithAssembly: %v", err)
+	}
+	if asm == nil || asm.SystemPrompt == "" {
+		t.Fatalf("BuildWithAssembly must publish an assembly with a system prompt")
+	}
+	// 对偶①：职责段存入池 = 红。A 的职责此刻已通过 Resume 注入 executor
+	// session，池条目必须仍然干净。
+	first.Resume(agent.NewSession(""), pathA)
+	if strings.Contains(asm.SystemPrompt, "<session-duty>") {
+		t.Fatalf("a duty section must never be stored into ReusedAssembly (session A's duty is live):\n%.600q", asm.SystemPrompt)
+	}
+	first.Close()
+
+	// 对偶②：取出即红——污染池条目（模拟「职责随 base 进池」错误形态）后
+	// 走真复用分支，主路径 strip 必须剥离职责段。
+	polluted := asm.SystemPrompt + "\n\n" + agent.SessionDutySection(pathA) + "\n" + reuseDutyMarker
+	second, _, err := BuildWithAssembly(context.Background(), Options{
+		SessionDir: sessionDir,
+		RuntimeReload: RuntimeReload{
+			PreviousPlan:  &extension.RuntimePlan{Kind: extension.SubgraphNone},
+			ReuseAssembly: &ReusedAssembly{SystemPrompt: polluted, ImplicitSkillInvocation: true},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildWithAssembly (reuse): %v", err)
+	}
+	prompt := tl2450LeadingPrompt(t, second)
+	if !strings.Contains(prompt, reuseDutyMarker) {
+		t.Fatalf("the reuse branch must be exercised for this test to pin the strip defense (marker missing):\n%.600q", prompt)
+	}
+	if strings.Contains(prompt, "<session-duty>") {
+		t.Fatalf("a duty section read out of the pool must be stripped at the assembly boundary:\n%.600q", prompt)
+	}
+
+	// A6 主断言：B 会话（职责 Y）复用路径构建 + 绑定 → 含 Y 不含 X。
+	second.Resume(agent.NewSession(""), pathB)
+	prompt = tl2450LeadingPrompt(t, second)
+	if got := strings.Count(prompt, "<session-duty>"); got != 1 {
+		t.Fatalf("session B must end with exactly one duty section, got %d:\n%.600q", got, prompt)
+	}
+	if !strings.Contains(prompt, "乙线职责") || strings.Contains(prompt, "甲线职责") {
+		t.Fatalf("session B built via the reuse path must carry Y and never X:\n%.600q", prompt)
+	}
+	second.Close()
 }

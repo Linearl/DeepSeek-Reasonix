@@ -6589,12 +6589,9 @@ func (c *Controller) setSessionPath(p string, fresh bool) {
 	c.snapshotMu.Unlock()
 	c.rebindInbox()
 	c.rebindReminders()
-	// tl2450: a bind onto a conversation that has not started yet (fresh path
-	// via EnsureSessionPath, or a pre-created empty transcript as the desktop
-	// 「创建即注册」 flow binds it) injects the session's registered duty into
-	// the leading system prompt, so the FIRST request already carries it. The
-	// section reads the branch-meta sidecar bound just above; conversations
-	// with existing history never take this path (see the method below).
+	// tl2450: a bind onto a not-yet-started conversation injects the session's
+	// registered duty so the FIRST request already carries it; conversations
+	// with history never take this path (see the method below).
 	c.applyFreshSessionDutySection(p)
 	if !fresh {
 		c.recoverCheckpointTransactions()
