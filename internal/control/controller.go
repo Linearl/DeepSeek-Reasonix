@@ -6076,8 +6076,17 @@ func (c *Controller) recoverSnapshotConflictLadder(trace *forkTrace, path string
 	// 回绑主路径，恢复「主文件即活跃写入」；主文件仍在被写则保留登记继续
 	// 隔离，绝不与活跃写者抢盘。
 	c.armPendingRecoveryPromotion(path, info)
-	c.sink.Emit(sessionRecoveryNotice(event.NoticeCodeSessionRecoveryForked,
-		"session changed on disk; unsaved local transcript was saved as a conflict copy"))
+	// tl2449: the forked branch is where the runtime continues, and the live
+	// snapshot may hold fewer messages than the displaced disk transcript
+	// (20261223 field shape) — attach counts for the missing-history disclosure.
+	forkNotice := sessionRecoveryNotice(event.NoticeCodeSessionRecoveryForked,
+		"session changed on disk; unsaved local transcript was saved as a conflict copy")
+	var forkConflict *agent.SessionSnapshotConflictError
+	if errors.As(saveErr, &forkConflict) && forkConflict != nil {
+		forkNotice.Detail = fmt.Sprintf("snapshot_messages=%d disk_messages=%d conflict_kind=%s",
+			forkConflict.SnapshotMessages, forkConflict.ExistingMessages, forkConflict.Kind)
+	}
+	c.sink.Emit(forkNotice)
 	return info.Path, conflictForkedBranch, nil
 }
 
