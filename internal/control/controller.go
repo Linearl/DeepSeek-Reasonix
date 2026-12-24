@@ -6589,8 +6589,56 @@ func (c *Controller) setSessionPath(p string, fresh bool) {
 	c.snapshotMu.Unlock()
 	c.rebindInbox()
 	c.rebindReminders()
+	// tl2450: a bind onto a conversation that has not started yet (fresh path
+	// via EnsureSessionPath, or a pre-created empty transcript as the desktop
+	// 「创建即注册」 flow binds it) injects the session's registered duty into
+	// the leading system prompt, so the FIRST request already carries it. The
+	// section reads the branch-meta sidecar bound just above; conversations
+	// with existing history never take this path (see the method below).
+	c.applyFreshSessionDutySection(p)
 	if !fresh {
 		c.recoverCheckpointTransactions()
+	}
+}
+
+// applyFreshSessionDutySection (tl2450) injects the session's registered duty
+// (purpose/duties) into the leading system prompt when a transcript path binds
+// to an executor session that has NO conversation yet: the first request of a
+// new session must carry the duty section, and at bind time there is no
+// provider prefix to invalidate (no request has ever been served). Sessions
+// with existing history never take this path — their prompt refreshes only at
+// the standing rebuild faces (resume normalization, maintenance settle) via
+// the boot memoryReload closure, per the compression-refresh-face matrix: a
+// mere metadata write (set_session_purpose, the desktop pump) never rewrites
+// a running conversation's prompt.
+//
+// Guards mirror rebuildHostState: an extension-owned base (baseOverridden,
+// tl-1194 保护条款①) is skipped entirely, and the idempotent apply means an
+// unchanged recomposition writes nothing (SetLeadingSystemPromptWithReason
+// returns false on identical bytes).
+func (c *Controller) applyFreshSessionDutySection(path string) {
+	if c == nil || strings.TrimSpace(path) == "" || c.executor == nil {
+		return
+	}
+	c.mu.Lock()
+	sess := c.executor.Session()
+	overridden := c.prompt.baseOverridden
+	c.mu.Unlock()
+	// Len()<=1 = only the leading system message (a fresh boot session) or an
+	// empty pre-created transcript: no exchange has been served yet.
+	if overridden || sess == nil || sess.Len() > 1 {
+		return
+	}
+	current := ""
+	if msgs := sess.Snapshot(); len(msgs) > 0 && msgs[0].Role == provider.RoleSystem {
+		current = msgs[0].Content
+	}
+	prompt := agent.ApplySessionDutySection(current, agent.SessionDutySection(path))
+	if prompt == current {
+		return
+	}
+	if sess.SetLeadingSystemPromptWithReason(prompt, "session_duty_bind") {
+		slog.Info("session duty injected into the system prompt at fresh bind", "path", path)
 	}
 }
 
