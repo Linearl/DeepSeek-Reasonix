@@ -146,6 +146,13 @@ func (a *App) StartCrashAnalysis(kind, detail string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// tl2431: this report may already have been analyzed — the queue is never
+	// consumed by an analysis (fork default keeps the files), so the same
+	// eventId reaches this flow again via the banner's analysisReplay payload.
+	// Log the repeat BEFORE anything expensive happens; the flow itself stays
+	// unblocked (re-analysis is explicitly allowed, the marker only makes the
+	// repeat attributable in desktop.log).
+	crashAnalysisRepeatNotice(r)
 
 	// Task 672: the analysis conversation is hosted under the built-in Global
 	// scope, never under the active tab's project. The route used to rotate the
@@ -197,6 +204,12 @@ func (a *App) StartCrashAnalysis(kind, detail string) (string, error) {
 		return "", fmt.Errorf("could not submit the analysis instruction (%v) — use the Copy button to report manually", err)
 	}
 	a.beginCrashAnalysisRun(sessionPath)
+	// tl2431: the analysis-success marker. Every earlier failure path in this
+	// function already returned, so this line only runs for a submitted run —
+	// a failed analysis never writes the marker. The queue file itself is
+	// untouched: this is the consumption record, not the evidence (non-goal:
+	// 不删现场).
+	recordCrashAnalyzed(r)
 	slog.Info("crash-analysis: started", "kind", r.Kind, "testMock", r.TestMock,
 		"session", scrubUserPaths(sessionPath), "title", title, "sourceDir", scrubUserPaths(dir))
 	cloneNote := ""

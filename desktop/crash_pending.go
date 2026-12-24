@@ -250,6 +250,11 @@ func removeAllPendingCrashesLocked() {
 	// could never suppress a fresh report (new names sort higher), but a reset
 	// keeps "no queue = nothing seen" literally true.
 	_ = os.Remove(crashPromptWatermarkPath())
+	// tl2431: the analyzed list is a consumption record FOR the queue — with
+	// the evidence gone the markers are dangling state. Wipe it in the same
+	// batch so「清空」really starts from zero (age-out alone would leave the
+	// list holding keys whose reports no longer exist).
+	_ = os.Remove(crashAnalyzedPath())
 }
 
 // ClearPendingCrashReports is the pending-crash banner's 「清空」 action (task
@@ -438,6 +443,11 @@ const maxPendingCrashAnalysisReports = 3
 type PendingCrashSnapshotReport struct {
 	Count   int      `json:"count"`
 	Reports []string `json:"reports,omitempty"`
+	// tl2431: live (post-age-out) keys of already-analyzed reports — eventId,
+	// falling back to dedupKey (crashAnalyzedKey). The banner checks the newest
+	// payload's identity against this list to paint the「已分析 · 再次分析」
+	// face; re-analysis stays allowed, this only makes it visually distinct.
+	AnalyzedKeys []string `json:"analyzedKeys,omitempty"`
 }
 
 // pendingReportToAnalysisPayload maps a queued crashReport into the analysis
@@ -575,15 +585,22 @@ func crashPromptWatermarkPath() string {
 
 // loadCrashPromptWatermark returns the newest already-surfaced queue filename,
 // "" when none (first boot) or on any read failure — both fail open to the
-// old surface-everything behavior.
+// old surface-everything behavior. tl2431: the corrupt-file Warn now carries
+// the file name (归因打点), and a non-absence read error warns too — absence
+// is the normal first-boot shape and stays silent.
 func loadCrashPromptWatermark() string {
 	body, err := os.ReadFile(crashPromptWatermarkPath())
 	if err != nil {
+		if !os.IsNotExist(err) {
+			slog.Warn("desktop: crash prompt watermark read failed; surfacing the whole queue",
+				"path", crashPromptWatermarkFile, "err", err)
+		}
 		return ""
 	}
 	var mark crashPromptWatermark
 	if json.Unmarshal(body, &mark) != nil {
-		slog.Warn("desktop: crash prompt watermark unreadable; surfacing the whole queue")
+		slog.Warn("desktop: crash prompt watermark unreadable; surfacing the whole queue",
+			"path", crashPromptWatermarkFile)
 		return ""
 	}
 	return mark.NewestSeen
@@ -591,22 +608,23 @@ func loadCrashPromptWatermark() string {
 
 // saveCrashPromptWatermark records the newest surfaced queue filename.
 // Best-effort: a failure means the next launch re-surfaces the same reports —
-// noisy, never lossy — so it only warns.
+// noisy, never lossy — so it only warns. tl2431: the warns carry the file name
+// so a failing write is attributable from desktop.log alone.
 func saveCrashPromptWatermark(newestSeen string) {
 	if newestSeen == "" {
 		return
 	}
 	body, err := json.Marshal(crashPromptWatermark{NewestSeen: newestSeen})
 	if err != nil {
-		slog.Warn("desktop: crash prompt watermark marshal failed", "err", err)
+		slog.Warn("desktop: crash prompt watermark marshal failed", "path", crashPromptWatermarkFile, "err", err)
 		return
 	}
 	if err := os.MkdirAll(filepath.Dir(crashPromptWatermarkPath()), 0o700); err != nil {
-		slog.Warn("desktop: crash prompt watermark write failed", "err", err)
+		slog.Warn("desktop: crash prompt watermark write failed", "path", crashPromptWatermarkFile, "err", err)
 		return
 	}
 	if err := fileutil.AtomicWriteFile(crashPromptWatermarkPath(), body, 0o600); err != nil {
-		slog.Warn("desktop: crash prompt watermark write failed", "err", err)
+		slog.Warn("desktop: crash prompt watermark write failed", "path", crashPromptWatermarkFile, "err", err)
 	}
 }
 
@@ -692,8 +710,11 @@ func (a *App) PendingCrashSnapshot() PendingCrashSnapshotReport {
 	if !snapshotted {
 		stored = pendingCrashAnalysisPayloads(pendingCrashPaths(), true)
 	}
+	// tl2431: read at call time (not snapshot time) so an analysis that
+	// happened mid-run is reflected on the next banner paint too.
 	return PendingCrashSnapshotReport{
-		Count:   len(stored),
-		Reports: stored,
+		Count:        len(stored),
+		Reports:      stored,
+		AnalyzedKeys: crashAnalyzedKeys(),
 	}
 }
