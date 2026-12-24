@@ -110,9 +110,27 @@ export function projectTreeTrashingTopics(previous: Set<string>, topicId: string
   return next;
 }
 
+// tl2471: the confirmed-archived announcement is one-way from the archive
+// controller's perspective — the projection releases an entry the moment the
+// catalog shows the topic again (restore from trash), so this set never needs
+// a removal API here.
+export function projectTreeArchivedTopics(previous: ReadonlySet<string>, topicId: string): ReadonlySet<string> {
+  const id = topicId.trim();
+  if (!id || previous.has(id)) return previous;
+  const next = new Set(previous);
+  next.add(id);
+  return next;
+}
+
 export function useProjectTreeArchiveState() {
   const topicsRef = useRef<Set<string>>(new Set());
   const tombstonesRef = useRef<Set<string>>(new Set());
+  // tl2471: session-lifetime archive confirmations. A tombstone only fences
+  // the catalog-response race and is released the moment the post-commit
+  // reload starts (and the batch/force paths never install one at all) — the
+  // runtime snapshot, whose event cadence lags behind the commit, needs a
+  // longer-lived exclusion for the projection's runtimeOnly reconciliation.
+  const archivedRef = useRef<ReadonlySet<string>>(new Set<string>());
   const [topics, setTopics] = useState<Set<string>>(new Set());
   const begin = useCallback((topicId: string) => {
     const id = topicId.trim();
@@ -124,6 +142,9 @@ export function useProjectTreeArchiveState() {
   const commit = useCallback((topicId: string) => {
     tombstonesRef.current = projectTreeTrashingTopics(tombstonesRef.current, topicId, true);
   }, []);
+  const confirmArchived = useCallback((topicId: string) => {
+    archivedRef.current = projectTreeArchivedTopics(archivedRef.current, topicId);
+  }, []);
   const end = useCallback((topicId: string) => {
     topicsRef.current = projectTreeTrashingTopics(topicsRef.current, topicId, false);
     tombstonesRef.current = projectTreeTrashingTopics(tombstonesRef.current, topicId, false);
@@ -133,13 +154,16 @@ export function useProjectTreeArchiveState() {
     tombstonesRef.current = projectTreeTrashingTopics(tombstonesRef.current, topicId, false);
   }, []);
   const currentTombstones = useCallback((): ReadonlySet<string> => tombstonesRef.current, []);
+  const currentArchivedTopics = useCallback((): ReadonlySet<string> => archivedRef.current, []);
   return {
     trashingTopics: topics,
     beginTrashingTopic: begin,
     commitArchiveTombstone: commit,
+    confirmArchivedTopic: confirmArchived,
     endTrashingTopic: end,
     releaseArchiveTombstone: releaseTombstone,
     currentArchiveTombstones: currentTombstones,
+    currentArchivedTopics,
   };
 }
 
@@ -173,9 +197,11 @@ export function useProjectTreeArchiveController({
     trashingTopics,
     beginTrashingTopic,
     commitArchiveTombstone,
+    confirmArchivedTopic,
     endTrashingTopic,
     releaseArchiveTombstone,
     currentArchiveTombstones,
+    currentArchivedTopics,
   } = useProjectTreeArchiveState();
   const sessionTrashingRef = useRef<Set<string>>(new Set());
   const [trashingSessions, setTrashingSessions] = useState<Set<string>>(new Set());
@@ -204,6 +230,12 @@ export function useProjectTreeArchiveController({
         archive: () => app.TrashTopic(topicId),
         commit: () => {
           commitArchiveTombstone(topicId);
+          // tl2471: backend success is the archive authority — announce the
+          // topicId to the projection's persistent archived set. The tombstone
+          // below is released when the reload STARTS (and the batch/force
+          // paths never install one), so a stale runtime snapshot arriving
+          // after that must be stopped by this set, not by the tombstone.
+          confirmArchivedTopic(topicId);
           // Fence every load that captured the catalog before backend commit,
           // then remove the topic while the tombstone covers newer arrivals.
           invalidateProjectTreeTopicLoads(topicLoadSeqRef.current, invalidatedKeys);
@@ -234,7 +266,7 @@ export function useProjectTreeArchiveController({
     });
     archiveQueueRef.current = queued;
     await queued;
-  }, [beginTrashingTopic, closeMenu, commitArchiveTombstone, endTrashingTopic, onTopicsChanged, optimisticallyRemoveTopic, refreshRef, releaseArchiveTombstone, showToast, topicLoadSeqRef, topicPageStateRef, treeRef, updateTopicPageState]);
+  }, [beginTrashingTopic, closeMenu, commitArchiveTombstone, confirmArchivedTopic, endTrashingTopic, onTopicsChanged, optimisticallyRemoveTopic, refreshRef, releaseArchiveTombstone, showToast, topicLoadSeqRef, topicPageStateRef, treeRef, updateTopicPageState]);
 
   const trashSession = useCallback(async (rawSessionPath: string) => {
     const sessionPath = rawSessionPath.trim();
@@ -269,5 +301,5 @@ export function useProjectTreeArchiveController({
     await queued;
   }, [closeMenu, confirmSessionOccupied, onTopicsChanged, refreshRef, showToast, treeRef]);
 
-  return { trashingTopics, trashingSessions, currentArchiveTombstones, trashTopic, trashSession };
+  return { trashingTopics, trashingSessions, currentArchiveTombstones, currentArchivedTopics, confirmArchivedTopic, trashTopic, trashSession };
 }

@@ -429,12 +429,16 @@ export function ProjectTree({
     if (!(await confirmSessionOccupied(sessionPath))) return;
     await run();
   }, [confirmSessionOccupied]);
-  const { trashingTopics, trashingSessions, currentArchiveTombstones, trashTopic, trashSession } = useProjectTreeArchiveController({
+  const { trashingTopics, trashingSessions, currentArchiveTombstones, currentArchivedTopics, confirmArchivedTopic, trashTopic, trashSession } = useProjectTreeArchiveController({
     treeRef, topicLoadSeqRef, topicPageStateRef, updateTopicPageState, refreshRef,
     optimisticallyRemoveTopic: (topicId) => setTree((current) => projectTreeWithoutTopic(current, topicId)),
     closeMenu, onTopicsChanged, showToast, confirmSessionOccupied,
   });
-  const applyRuntimeProjection = useProjectTreeRuntimeProjection(setTree, currentArchiveTombstones);
+  // tl2471: the projection reconciles the confirmed-archived set before its
+  // runtimeOnly insertion, so a stale runtime snapshot cannot rebuild an
+  // archived topic as an empty Global-group shell after the tombstone fence
+  // releases (or when the batch/force paths never installed one).
+  const applyRuntimeProjection = useProjectTreeRuntimeProjection(setTree, currentArchiveTombstones, currentArchivedTopics);
   const clickTimerRef = useRef<ProjectTreePendingTopicOpen | null>(null);
   useEffect(() => {
     return () => {
@@ -1508,7 +1512,13 @@ export function ProjectTree({
   const trashTopicAny = (topicId: string) => remoteSessionActions.remove(topicId, () => trashTopic(topicId));
   // Deliberately skips the active-work red flag — that is TrashTopicForce's contract —
   // while the file move itself still goes through the removal guard (recycle semantics).
-  const trashTopicForceAny = (topicId: string) => remoteSessionActions.remove(topicId, () => app.TrashTopicForce(topicId));
+  // tl2471: force has no tombstone/reload fence either; the resolved promise
+  // means the backend committed, so the topicId joins the projection's
+  // persistent archived set (a rejection skips the announcement).
+  const trashTopicForceAny = (topicId: string) => remoteSessionActions.remove(topicId, async () => {
+    await app.TrashTopicForce(topicId);
+    confirmArchivedTopic(topicId);
+  });
   // tl 1103: the trash menu item's only entry. The ordinary TrashTopic runs
   // first; when it fails with a lease-busy-class error (the exact family
   // TrashTopicForce exists for — the backend marks them) a confirm dialog
@@ -1916,7 +1926,14 @@ export function ProjectTree({
       // one-click corrected retry.
       setBatchSelected((previous) => batchSelectionAfterArchive(previous, result));
       for (const item of result.items ?? []) {
-        if (item.ok) setTree((current) => projectTreeWithoutTopic(current, item.topicId));
+        if (item.ok) {
+          // tl2471: the batch path installs no tombstone at all — the per-item
+          // backend success is the archive authority, so each succeeded
+          // topicId joins the projection's persistent archived set before any
+          // stale runtime snapshot can resurrect it as an empty shell.
+          confirmArchivedTopic(item.topicId);
+          setTree((current) => projectTreeWithoutTopic(current, item.topicId));
+        }
       }
       await refresh({ reloadAllTopics: true });
       await onTopicsChanged?.();
