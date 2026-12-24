@@ -10,10 +10,15 @@ const panelCss = readFileSync(resolve(testDir, "../components/SessionEventsPanel
 const settings = readFileSync(resolve(testDir, "../components/SettingsPanel.tsx"), "utf8");
 const bridge = readFileSync(resolve(testDir, "../lib/bridge.ts"), "utf8");
 const viewTypes = readFileSync(resolve(testDir, "../lib/settingsViewTypes.ts"), "utf8");
-// tl2065 大收拢：session events App 方法迁 binds_session.go（rot154 批2）。
-// tl2065 大收拢：session events App 方法迁 binds_session.go，repair 轮次内核
-// 迁 internal/desktop/session/session_events_wire.go——并集读（rot154 批2）。
-const backend = readFileSync(resolve(testDir, "../../../binds_session.go"), "utf8") +
+// tl2065 大收拢：session events App 方法迁 binds_session.go（rot154 批2）；
+// repair 轮次内核迁 internal/desktop/session/session_events_wire.go——并集读。
+// tl2465 随件预存红收口：tl2011 D批拆分（772d8c18c0，20261219）把
+// binds_session.go 拆九卷同包纯移动（逐字节搬运），单文件读自该日起 ENOENT
+// 崩（基线 f414d5681f 探证无此文件；本件零 Go 改动，非本件引入）——读面换代
+// 九卷并集拼接，needle 逐字节命中语义不变。
+const backend = [
+  "binding", "catalog", "listing", "openpath", "recovery", "resume", "runtime", "takeover", "transition",
+].map((vol) => readFileSync(resolve(testDir, `../../../binds_session_${vol}.go`), "utf8")).join("\n") +
   readFileSync(resolve(testDir, "../../../internal/desktop/session/session_events_wire.go"), "utf8");
 const prefs = readFileSync(resolve(testDir, "../../../binds_settings.go"), "utf8");
 const appGo = readFileSync(resolve(testDir, "../../../app_lifecycle.go"), "utf8");

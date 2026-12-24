@@ -236,7 +236,12 @@ ok(bridgeSource.includes("ProbeSessionOccupancy(sessionPath: string): Promise<Se
 // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1，根因 0e58fa6818）。
 ok(readFileSync(resolve(frontendRoot, "src/lib/bridgeBrowserMock.ts"), "utf8").includes("async ProbeSessionOccupancy(_sessionPath: string)"), "the browser-dev mock answers the probe");
 // tl2065 大收拢：App 方法迁 binds_session.go（内核探针留 internal/desktop/session）。
-ok(readFileSync(resolve(desktopRoot, "binds_session.go"), "utf8").includes("func (a *App) ProbeSessionOccupancy"), "the backend probe endpoint exists");
+// tl2465 随件预存红收口：tl2011 D批拆分把 binds_session.go 拆九卷同包纯移动
+// （逐字节搬运），单文件读自该日起 ENOENT 崩（基线 f414d5681f 无此文件；本件
+// 零 Go 改动，非本件引入）——读面换代九卷并集，needle 命中语义不变。
+ok(["binding", "catalog", "listing", "openpath", "recovery", "resume", "runtime", "takeover", "transition"]
+  .map((vol) => readFileSync(resolve(desktopRoot, `binds_session_${vol}.go`), "utf8")).join("\n")
+  .includes("func (a *App) ProbeSessionOccupancy"), "the backend probe endpoint exists");
 
 // ── ④b tl1367-fix 缺陷C：全删除/归档链本地化接线源码钉 ────────────────────────
 // 2026-11-04 装机实测：TrashTopicForce 的错误经 remoteSessionActions 的统一
