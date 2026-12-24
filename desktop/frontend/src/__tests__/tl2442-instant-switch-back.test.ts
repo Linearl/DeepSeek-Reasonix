@@ -19,7 +19,6 @@
 // 破坏即红锚：回填 `targetCached = false` → ①②红；删 itemsForTabRef 赋值 → ②红。
 
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 
 let passed = 0;
 let failed = 0;
@@ -38,7 +37,6 @@ function section(label: string) {
   process.stdout.write(`\n== ${label}\n`);
 }
 
-const here = fileURLToPath(new URL(".", import.meta.url));
 const read = (rel: string) => readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
 
 const appTsx = read("src/App.tsx");

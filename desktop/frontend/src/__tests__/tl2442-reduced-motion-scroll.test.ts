@@ -19,7 +19,6 @@
 // 减动时无强制平滑、平移和多余延时，定位与可见反馈仍在」。
 
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 
 let passed = 0;
 let failed = 0;
@@ -94,7 +93,6 @@ if (motion?.scrollBehavior) {
 //     `behavior: "smooth"` 字面量。新增同形态调用点必须走 helper（count
 //     按文件钉总数，新增第 4 处 lab 滚动而不计数 = 红）。
 section("③ 9 处滚动调用点统一消费减动判断（源码契约）");
-const here = fileURLToPath(new URL(".", import.meta.url));
 const readFromRoot = (rel: string) => readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
 
 const SITES: Array<{ file: string; count: number; motionImport: string }> = [
