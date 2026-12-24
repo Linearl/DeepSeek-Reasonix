@@ -1132,7 +1132,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	sysPrompt = applyPromptTailBlocks(sysPrompt, dpBlockOpts)
 	// tl2450: strip-only — boot assembly runs before the executor exists (no
 	// conversation path is resolvable); this removes a stale duty section from
-	// a pooled assembly (the pool keys per model/effort, not per conversation).
+	// a pooled assembly (root-scoped last-writer-wins, never per conversation).
 	sysPrompt = agent.ApplySessionDutySection(sysPrompt, "")
 	promptSegs.mark("collab_block")
 	// tl1229: one greppable line for the prompt stage's internal segments —
