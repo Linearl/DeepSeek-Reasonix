@@ -45,7 +45,7 @@ const WebView2Diagnostic = z.object({
   failureSourceModule: z.string().max(255).refine((value) => !/[\\/]/.test(value)).optional(),
   runtimeVersion: technicalString(128),
   gpuDisabled: z.boolean(),
-  recovery: recoveryValues,
+  recovery: recoverySchema,
 });
 
 export const WebRuntimeDiagnostic = z.object({
@@ -57,7 +57,7 @@ export const WebRuntimeDiagnostic = z.object({
   failureSourceModule: technicalString(255).optional(),
   runtimeVersion: technicalString(128),
   gpuMode: z.enum(["enabled", "disabled", "always", "on_demand", "unknown"]),
-  recovery: recoveryValues,
+  recovery: recoverySchema,
 });
 
 export const Report = z.object({
