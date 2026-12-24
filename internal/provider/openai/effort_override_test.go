@@ -81,9 +81,11 @@ func assertRejectedEffort(t *testing.T, c *client, id string) {
 func TestEffortOverrideRejectedByBinaryThinkingKnobs(t *testing.T) {
 	// Zhipu GLM left this loop in task 601: its wire mapping carries
 	// low..max through reasoning_effort on top of thinking.type, so strengths
-	// are admitted (TestEffortOverrideGLMStrengthsReachWire) — only MiniMax
-	// and LongCat keep the hard strength rejection.
-	for _, url := range []string{"https://api.minimaxi.com/v1", "https://api.longcat.chat/v1"} {
+	// are admitted (TestEffortOverrideGLMStrengthsReachWire) — LongCat keeps
+	// the hard strength rejection. MiniMax left on 20261223: its hosts speak
+	// reasoning_effort for the whole model line-up, so strengths are admitted
+	// there too (TestEffortOverrideMiniMaxDepthScale).
+	for _, url := range []string{"https://api.longcat.chat/v1"} {
 		p, err := New(provider.Config{Name: "test", BaseURL: url, Model: "model"})
 		if err != nil {
 			t.Fatal(err)
@@ -93,6 +95,31 @@ func TestEffortOverrideRejectedByBinaryThinkingKnobs(t *testing.T) {
 		out := c.buildRequest(provider.Request{EffortOverride: "disabled"})
 		if out.Thinking == nil || out.Thinking.Type != "disabled" || out.ReasoningEffort != "" {
 			t.Fatalf("disabled wire: %+v", out)
+		}
+	}
+}
+
+// TestEffortOverrideMiniMaxDepthScale pins the unified MiniMax contract
+// (20261223): every model on the MiniMax hosts admits the reasoning_effort
+// depth scale per request, and thinking-off spellings are rejected before I/O.
+func TestEffortOverrideMiniMaxDepthScale(t *testing.T) {
+	for _, model := range []string{"MiniMax-M3", "MiniMax-M2.7", "MiniMax-M3.1-Flash", "MiniMax-M4", "DeepSeek-Flash"} {
+		p, err := New(provider.Config{Name: "test", BaseURL: "https://api.minimaxi.com/v1", Model: model, APIKey: "k"})
+		if err != nil {
+			t.Fatalf("%s: %v", model, err)
+		}
+		c := p.(*client)
+		for _, level := range []string{"low", "medium", "high", "xhigh", "max"} {
+			if err := c.reasoning.Validate(model, level); err != nil {
+				t.Errorf("%s: Validate(%q) = %v, want nil", model, level, err)
+			}
+			out := c.buildRequest(provider.Request{EffortOverride: level})
+			if out.ReasoningEffort != level || out.Thinking != nil {
+				t.Errorf("%s: override %q wire: effort=%q thinking=%+v", model, level, out.ReasoningEffort, out.Thinking)
+			}
+		}
+		for _, bad := range []string{"disabled", "adaptive", "none"} {
+			assertRejectedEffort(t, c, bad)
 		}
 	}
 }

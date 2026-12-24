@@ -34,13 +34,13 @@ func TestEffortCapabilityMiniMaxM31(t *testing.T) {
 			t.Errorf("%s: default = %q, want auto", model, cap.Default)
 		}
 	}
-	// M3 zero regression: the binary menu stays as before.
+	// 20261223: MiniMax 全系统一深度档，M3 也不再走二元菜单。
 	m3 := EffortCapabilityForEntry(&ProviderEntry{Kind: "openai", BaseURL: "https://api.minimaxi.com/v1", Model: "MiniMax-M3"})
-	if got, want := strings.Join(m3.Levels, ","), "auto,adaptive,disabled"; got != want {
-		t.Errorf("MiniMax-M3: levels = [%s], want [%s] (M3 unchanged)", got, want)
+	if got, want := strings.Join(m3.Levels, ","), "auto,low,medium,high,xhigh,max"; got != want {
+		t.Errorf("MiniMax-M3: levels = [%s], want [%s]", got, want)
 	}
-	if m3.Default != "adaptive" {
-		t.Errorf("MiniMax-M3: default = %q, want adaptive", m3.Default)
+	if m3.Default != "auto" {
+		t.Errorf("MiniMax-M3: default = %q, want auto", m3.Default)
 	}
 }
 
@@ -97,10 +97,10 @@ func TestMigrateStoredMiniMaxEffort(t *testing.T) {
 	if got := migrateStoredMiniMaxEffort(m31, "high"); got != "high" {
 		t.Errorf("M3.1 stored high = %q, want high unchanged", got)
 	}
-	// M3 zero regression: no folding on the M3 generation.
+	// 20261223: M3 也走深度档，旧二元值 adaptive 同样折成 auto。
 	m3 := &ProviderEntry{Kind: "openai", BaseURL: "https://api.minimaxi.com/v1", Model: "MiniMax-M3"}
-	if got := migrateStoredMiniMaxEffort(m3, "adaptive"); got != "adaptive" {
-		t.Errorf("M3 stored adaptive = %q, want adaptive unchanged", got)
+	if got := migrateStoredMiniMaxEffort(m3, "adaptive"); got != "" {
+		t.Errorf("M3 stored adaptive = %q, want \"\" (auto) after unification", got)
 	}
 }
 

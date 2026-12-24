@@ -24,7 +24,7 @@ func migrateStoredDeepSeekEffort(e *ProviderEntry, effort string) string {
 // asked for thinking-off, which M3.1/M4 reject (400), so it must surface as an
 // actionable boot error rather than silently becoming max-depth thinking.
 func migrateStoredMiniMaxEffort(e *ProviderEntry, effort string) string {
-	if effort == "adaptive" && isMiniMaxEffortScaleEntry(e) {
+	if effort == "adaptive" && isMiniMaxEntry(e) {
 		return ""
 	}
 	return effort

@@ -15,33 +15,6 @@ import (
 // thinking.type=disabled outright (error 2013). The 2026-09-01 M3 survey (no
 // depth scale) is stale for this generation; these tests pin the split.
 
-func TestIsMiniMaxEffortScale(t *testing.T) {
-	cases := []struct {
-		model string
-		want  bool
-	}{
-		{"MiniMax-M3.1", true},
-		{"MiniMax-M3.1-Flash", true},
-		{"minimax-m3.1-flash", true},               // case-insensitive
-		{"minimax/MiniMax-M3.1", true},             // provider-ref prefix stripped
-		{"MiniMax-M4", true},                       // task tl2028: M4 joins the effort-scale family
-		{"MiniMax-M4-Flash", true},                 // suffixed variant
-		{"minimax-m4", true},                       // case-insensitive
-		{"minimax/MiniMax-M4", true},               // provider-ref prefix stripped
-		{"MiniMax-M3", false},                      // M3 is NOT M3.1/M4
-		{"MiniMax-M2.7", false},                    // earlier generation
-		{"MiniMax-M3.10", false},                   // longer number must not prefix-match
-		{"MiniMax-M40", false},                     // longer M4 number must not prefix-match
-		{"some-miniMax-m3.1-gateway-model", false}, /* bare substring is not a SKU match */
-		{"some-miniMax-m4-gateway-model", false},   /* bare substring is not a SKU match */
-	}
-	for _, tc := range cases {
-		if got := IsMiniMaxEffortScale(tc.model); got != tc.want {
-			t.Errorf("IsMiniMaxEffortScale(%q) = %v, want %v", tc.model, got, tc.want)
-		}
-	}
-}
-
 // TestReasoningCapabilityMiniMaxM31 pins the declared capability split: M3.1
 // gets the five-level depth scale with max as the documented default, M3 keeps
 // the binary adaptive|disabled vocabulary untouched.
@@ -70,17 +43,17 @@ func TestReasoningCapabilityMiniMaxM31(t *testing.T) {
 			}
 		}
 	}
-	// M3 zero regression: the binary vocabulary stays as before.
+	// 20261223: 全系统一深度档 — M3 同用 low|medium|high|xhigh|max（端点实测）。
 	m3 := ReasoningForConfig(provider.Config{
 		BaseURL: "https://api.minimaxi.com/v1",
 		Model:   "MiniMax-M3",
 		Extra:   map[string]any{},
 	})
-	if got, want := joinIDs(m3.IDs()), "adaptive,disabled"; got != want {
-		t.Errorf("MiniMax-M3: options = [%s], want [%s] (M3 unchanged)", got, want)
+	if got, want := joinIDs(m3.IDs()), "low,medium,high,xhigh,max"; got != want {
+		t.Errorf("MiniMax-M3: options = [%s], want [%s]", got, want)
 	}
-	if m3.Default != "adaptive" {
-		t.Errorf("MiniMax-M3: default = %q, want adaptive", m3.Default)
+	if m3.Default != "max" {
+		t.Errorf("MiniMax-M3: default = %q, want max", m3.Default)
 	}
 }
 
@@ -189,13 +162,14 @@ func TestNewMiniMaxM31PerRequestVocabulary(t *testing.T) {
 	if got != "low,medium,high,xhigh,max" {
 		t.Errorf("PerRequestEfforts = [%s], want the five-level M3.1 scale", got)
 	}
-	// M3 zero regression: no per-request vocabulary without an explicit list.
+	// 20261223: MiniMax hosts probe the same five-level domain for every model,
+	// M3 included.
 	m3p, err := New(provider.Config{Name: "m3", BaseURL: "https://api.minimaxi.com/v1", Model: "MiniMax-M3", APIKey: "k"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := m3p.(*client).PerRequestEfforts(); len(got) != 0 {
-		t.Errorf("MiniMax-M3 PerRequestEfforts = %v, want empty (rebuild path, unchanged)", got)
+	if got := strings.Join(m3p.(*client).PerRequestEfforts(), ","); got != "low,medium,high,xhigh,max" {
+		t.Errorf("MiniMax-M3 PerRequestEfforts = [%s], want the five-level scale", got)
 	}
 	// An explicit supported_efforts declaration stays authoritative.
 	declared, err := New(provider.Config{

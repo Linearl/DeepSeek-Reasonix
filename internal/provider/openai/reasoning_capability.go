@@ -21,18 +21,13 @@ func ReasoningForConfig(cfg provider.Config) provider.ReasoningCapability {
 	case protocol == "glm" || (protocol == "" && (IsZhipu(cfg.BaseURL) || IsLongCat(cfg.BaseURL))):
 		cap = provider.ReasoningOptions("enabled", "enabled", "disabled")
 	case protocol == "" && IsMiniMax(cfg.BaseURL):
-		if IsMiniMaxEffortScale(cfg.Model) {
-			// Task 1031 (M3.1) / task tl2028 (M4): the effort-scale family
-			// (MiniMax-M3.1*, MiniMax-M4*) replaced M3's binary thinking knob
-			// with the reasoning_effort depth scale (low|medium|high|xhigh|
-			// max; omission defaults to max). thinking.type=disabled is
-			// rejected outright by the endpoint (M3.1: error 2013; M4: 400
-			// "requires adaptive thinking"), so "disabled" is deliberately
-			// absent — listing it would promise a guaranteed 400.
-			cap = provider.ReasoningOptions("max", "low", "medium", "high", "xhigh", "max")
-		} else {
-			cap = provider.ReasoningOptions("adaptive", "adaptive", "disabled")
-		}
+		// MiniMax 的 OpenAI 兼容端点对全系模型（M2.7 / M3 / M3.1 / M4 /
+		// deepseek-flash）统一接受 reasoning_effort 的 low|medium|high|xhigh|
+		// max 深度档（省略 = 服务端默认 max）；reasoning_effort=disabled 被端点
+		// 400 拒绝（error 2013: allowed low, medium, high, xhigh, max）。
+		// 旧的「M3 二元 adaptive|disabled」分支（模型名白名单区分 M3.1/M4）按
+		// 20261223 端点实测已过时，整个 MiniMax 线统一走深度档。
+		cap = provider.ReasoningOptions("max", "low", "medium", "high", "xhigh", "max")
 	case protocol == "deepseek" || (protocol == "" && IsDeepSeek(cfg.BaseURL)):
 		cap = provider.ReasoningOptions("high", "disabled", "high", "max")
 		// The full-depth SKU family: the v4 names, their bare compatibility
@@ -82,14 +77,11 @@ func ReasoningForConfig(cfg provider.Config) provider.ReasoningCapability {
 	if protocol == "glm" || (protocol == "" && (IsZhipu(cfg.BaseURL) || IsLongCat(cfg.BaseURL))) {
 		cap = provider.RestrictReasoning(cap, "enabled", "disabled")
 	}
-	if protocol == "" && IsMiniMax(cfg.BaseURL) && !IsMiniMaxEffortScale(cfg.Model) {
-		cap = provider.RestrictReasoning(cap, "adaptive", "disabled")
-	}
-	// Task 1031 (M3.1) / task tl2028 (M4): an explicit `thinking = "disabled"`
-	// config cannot be honoured on the effort-scale family (the endpoint 400s
-	// thinking.type=disabled), so the binary collapse is skipped there — the
-	// depth scale stays selectable and the wire simply omits the thinking field.
-	if configuredThinkingType(cfg) == "disabled" && !(protocol == "" && IsMiniMax(cfg.BaseURL) && IsMiniMaxEffortScale(cfg.Model)) {
+	// An explicit `thinking = "disabled"` config cannot be honoured on MiniMax
+	// (the endpoint speaks reasoning_effort, not thinking.type), so the binary
+	// collapse is skipped there — the depth scale stays selectable and the wire
+	// simply omits the thinking field.
+	if configuredThinkingType(cfg) == "disabled" && !(protocol == "" && IsMiniMax(cfg.BaseURL)) {
 		return provider.ReasoningOptions("disabled", "disabled")
 	}
 	return cap
@@ -158,25 +150,11 @@ func (c *client) applyReasoning(out *chatRequest, req provider.Request) {
 			out.ReasoningEffort = ""
 		}
 	case c.minimax:
-		if IsMiniMaxEffortScale(c.model) {
-			// Task 1031 (M3.1) / task tl2028 (M4): the effort-scale family
-			// drives depth through reasoning_effort (low|medium|high|xhigh|
-			// max; omission defaults to max) and rejects thinking.type=disabled
-			// outright. buildRequest has already placed the resolved depth in
-			// ReasoningEffort, so this branch must NOT emit thinking.type at
-			// all — an explicit `thinking = "disabled"` config is ignored
-			// rather than producing a guaranteed 400.
-			break
-		}
-		// M3 uses a single `thinking.type` field with two valid values:
-		// "adaptive" (default, thinking on) and "disabled" (off). Reasoning
-		// depth is not a knob on M3, so reasoning_effort is omitted entirely.
-		t := c.requestEffort(req)
-		if t == "" {
-			t = "adaptive" // /effort auto == the M3 model default
-		}
-		out.Thinking = &thinkingMode{Type: t}
-		out.ReasoningEffort = ""
+		// MiniMax 驱动深度用 reasoning_effort（low|medium|high|xhigh|max；省略=
+		// 服务端默认 max），全系模型一致，reasoning_effort=disabled 被端点 400
+		// 拒绝（error 2013）。buildRequest 已把解析后的深度放进
+		// ReasoningEffort，所以这一支不 emit thinking.type——显式
+		// `thinking = "disabled"` 配置被忽略，而不是换来一个必然的 400。
 	case c.zhipu:
 		// Zhipu GLM's binary thinking knob ("enabled"/"disabled") plus, for the
 		// fork, a thinking-strength knob carried by reasoning_effort. Upstream

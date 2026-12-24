@@ -1566,47 +1566,48 @@ func TestBuildRequestDeepSeekPreservesCallerTemperature(t *testing.T) {
 	}
 }
 
-// TestBuildRequestMiniMaxThinking covers the M3 wire shape: thinking.type is
-// the only knob (no reasoning_effort), and the empty-effort / auto case still
-// emits an explicit "adaptive" because that's what the M3 model default means
-// (M3 has no implicit "no thinking" mode at the wire level).
-func TestBuildRequestMiniMaxThinking(t *testing.T) {
+// TestBuildRequestMiniMaxEffort covers the unified MiniMax wire shape
+// (20261223): reasoning_effort carries the depth verbatim and thinking.type is
+// never emitted; auto (empty effort) omits the field so the server default
+// (max) applies. Every model on the hosts shares this shape.
+func TestBuildRequestMiniMaxEffort(t *testing.T) {
 	for _, tc := range []struct {
-		name         string
-		effort       string
-		wantThinking string
+		name   string
+		model  string
+		effort string
+		want   string
 	}{
-		{name: "auto-defaults-to-adaptive", effort: "", wantThinking: "adaptive"},
-		{name: "adaptive", effort: "adaptive", wantThinking: "adaptive"},
-		{name: "disabled", effort: "disabled", wantThinking: "disabled"},
+		{name: "auto-omits-field", model: "MiniMax-M3", effort: "", want: ""},
+		{name: "low", model: "MiniMax-M3", effort: "low", want: "low"},
+		{name: "medium", model: "MiniMax-M2.7", effort: "medium", want: "medium"},
+		{name: "high", model: "MiniMax-M3", effort: "high", want: "high"},
+		{name: "xhigh", model: "MiniMax-M3.1-Flash", effort: "xhigh", want: "xhigh"},
+		{name: "max", model: "MiniMax-M4", effort: "max", want: "max"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req := (&client{model: "MiniMax-M3", minimax: true, effort: tc.effort}).buildRequest(provider.Request{})
-			if req.Thinking == nil || req.Thinking.Type != tc.wantThinking {
-				t.Fatalf("Thinking = %+v, want %q", req.Thinking, tc.wantThinking)
+			req := (&client{model: tc.model, minimax: true, effort: tc.effort}).buildRequest(provider.Request{})
+			if req.Thinking != nil {
+				t.Fatalf("MiniMax must not send thinking.type, got %+v", req.Thinking)
 			}
-			if req.ReasoningEffort != "" {
-				t.Fatalf("MiniMax must not send reasoning_effort, got %q", req.ReasoningEffort)
+			if req.ReasoningEffort != tc.want {
+				t.Fatalf("ReasoningEffort = %q, want %q", req.ReasoningEffort, tc.want)
 			}
 		})
 	}
 }
 
 // TestNewMiniMaxEffortValidation locks in the boot-time validation for the
-// MiniMax path. The config effort layer remaps legacy level names, so by the
-// time effort reaches this factory it must be one of: "", "adaptive",
-// "disabled". Anything else is a config bug, surfaced now (not at request
-// time) for an actionable error.
+// MiniMax path (unified 20261223): the whole model line-up takes
+// low|medium|high|xhigh|max plus auto (empty); the retired binary
+// adaptive/disabled spellings are rejected up front.
 func TestNewMiniMaxEffortValidation(t *testing.T) {
 	base := provider.Config{Name: "m3", BaseURL: "https://api.minimaxi.com/v1", Model: "MiniMax-M3", APIKey: "k"}
-	// happy path: auto (empty effort) and both explicit values are accepted
-	for _, ok := range []string{"", "adaptive", "disabled"} {
+	for _, ok := range []string{"", "low", "medium", "high", "xhigh", "max"} {
 		if _, err := New(withEffort(base, ok)); err != nil {
 			t.Errorf("effort=%q should be accepted: %v", ok, err)
 		}
 	}
-	// unhappy: anything else is rejected up front
-	for _, bad := range []string{"high", "low", "max", "turbo"} {
+	for _, bad := range []string{"adaptive", "disabled", "turbo"} {
 		if _, err := New(withEffort(base, bad)); err == nil {
 			t.Errorf("effort=%q should be rejected", bad)
 		}

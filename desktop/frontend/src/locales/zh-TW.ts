@@ -3141,7 +3141,7 @@ export const zhTW: Record<DictKey, string> = {
 	  "settings.effortProtocolDefault.auto": "協定預設會把 supported_efforts 儲存為空。Reasonix 會把 V4 Flash 識別為 low|high|max，其他已知 DeepSeek 模型/端點識別為 high|max，把 OpenAI reasoning 識別為 low|medium|high，不支援的服務不暴露 /effort。",
 	  "settings.effortProtocolDefault.deepseek": "DeepSeek 預設暴露 auto|high|max；V4 Flash 另支援 low。Reasonix 會保持 thinking 啟用，並用 reasoning_effort 控制深度。",
 	  "settings.effortProtocolDefault.openai": "OpenAI reasoning 預設暴露 auto|low|medium|high，並傳送普通 reasoning_effort。",
-	  "settings.effortProtocolDefault.minimax": "MiniMax 風格端點使用 adaptive|disabled 這類服務商自訂 thinking 等級。只有端點文件明確支援時才新增自訂等級。",
+	  "settings.effortProtocolDefault.minimax": "MiniMax 端點全系統一走 reasoning_effort 深度檔（low|medium|high|xhigh|max），不再有 adaptive|disabled。只有端點文件明確支援時才新增自訂等級。",
 	  "settings.effortProtocolDefault.none": "該供應商已停用 effort；Reasonix 不會傳送 reasoning_effort 或 thinking 控制參數。",
 	  "settings.supportedEfforts": "支援的推理力度等級",
 	  "settings.supportedEffortsCustomPlaceholder": "自訂等級（按 Enter）",
