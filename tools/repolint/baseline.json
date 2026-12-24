@@ -2,12 +2,12 @@
   "limits": {
     "banner": 194,
     "commented-code": 5,
-    "complexity": 2807,
+    "complexity": 2797,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22614,
     "file-size": 177348,
-    "function-size": 19860,
+    "function-size": 19858,
     "layering": 3,
     "marker": 0,
     "narrative": 187,
@@ -4336,8 +4336,8 @@
       "essay": 2
     },
     "internal/billing/quote.go": {
-      "essay": 9,
-      "file-size": 108,
+      "essay": 13,
+      "file-size": 144,
       "layering": 1
     },
     "internal/billing/quote_test.go": {
@@ -4930,10 +4930,9 @@
       "test-file-size": 2462
     },
     "internal/config/effort.go": {
-      "complexity": 13,
-      "essay": 36,
-      "file-size": 51,
-      "function-size": 17
+      "complexity": 8,
+      "essay": 29,
+      "file-size": 16
     },
     "internal/config/effort_cross_map.go": {
       "essay": 22
@@ -5032,7 +5031,7 @@
       "file-size": 378
     },
     "internal/config/provider_presets_test.go": {
-      "test-file-size": 158
+      "test-file-size": 165
     },
     "internal/config/quick_commands_render_test.go": {
       "essay": 1
@@ -5216,11 +5215,11 @@
     },
     "internal/control/controller.go": {
       "complexity": 55,
-      "essay": 496,
-      "file-size": 7974,
-      "function-size": 883,
+      "essay": 500,
+      "file-size": 7992,
+      "function-size": 892,
       "narrative": 4,
-      "struct-state": 50
+      "struct-state": 52
     },
     "internal/control/controller_recovery_lifecycle_1352_test.go": {
       "essay": 6
@@ -5334,7 +5333,7 @@
       "essay": 6
     },
     "internal/control/inbox_dispatch.go": {
-      "essay": 27
+      "essay": 28
     },
     "internal/control/inbox_dispatch_test.go": {
       "banner": 2
@@ -5382,7 +5381,9 @@
       "essay": 13
     },
     "internal/control/inbox_steer.go": {
-      "essay": 8
+      "complexity": 2,
+      "essay": 10,
+      "function-size": 17
     },
     "internal/control/inbox_task999_softnotice_test.go": {
       "essay": 2
@@ -6248,36 +6249,35 @@
       "essay": 25
     },
     "internal/provider/openai/effort_override_test.go": {
-      "essay": 1
-    },
-    "internal/provider/openai/host.go": {
       "essay": 3
     },
+    "internal/provider/openai/host.go": {
+      "essay": 4
+    },
     "internal/provider/openai/mimo_request_effort.go": {
-      "essay": 9
+      "essay": 8
     },
     "internal/provider/openai/minimax_m31_effort_test.go": {
       "essay": 2
     },
     "internal/provider/openai/minimax_m4_effort_test.go": {
-      "essay": 5
+      "essay": 4
     },
     "internal/provider/openai/openai.go": {
-      "complexity": 77,
-      "essay": 69,
-      "file-size": 795,
-      "function-size": 309,
+      "complexity": 74,
+      "essay": 67,
+      "file-size": 783,
+      "function-size": 298,
       "struct-state": 13
     },
     "internal/provider/openai/openai_test.go": {
-      "test-file-size": 1971
+      "test-file-size": 1972
     },
     "internal/provider/openai/realcache_test.go": {
       "essay": 2
     },
     "internal/provider/openai/reasoning_capability.go": {
-      "complexity": 4,
-      "essay": 30
+      "essay": 27
     },
     "internal/provider/openai/reconnect_test.go": {
       "essay": 1
