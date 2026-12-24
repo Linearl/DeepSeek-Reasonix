@@ -18,7 +18,7 @@ import { createPortal } from "react-dom";
 import { ChevronDown, Folder, Search } from "lucide-react";
 import { useT } from "../lib/i18n";
 import { useMountTransition } from "../lib/useMountTransition";
-import { MENU_HOVER_OPEN_DELAY_MS } from "../lib/motion";
+import { DUR_FAST, MENU_HOVER_OPEN_DELAY_MS } from "../lib/motion";
 import { reportFrontendLog } from "../lib/frontendLog";
 import { paletteSessionDisplayTitle, paletteSessionHint, sessionActivityTime } from "../lib/session";
 import { topicActivityLabel } from "../lib/projectTreeTopic";
@@ -95,7 +95,7 @@ export function SessionWallPanel({
   const hoverLayerTimerRef = useRef<number | null>(null);
   // Keep the wall mounted through its exit animation after `open` flips
   // false; `status` drives the enter/exit keyframes via data-state.
-  const { mounted, status } = useMountTransition(open, 200);
+  const { mounted, status } = useMountTransition(open, DUR_FAST) /* tl2442: 退场 fast 档 120ms，与 CSS palette-out var(--dur-fast) 同源 */;
 
   // (Re)load the session snapshot on every open edge; a failed load degrades
   // to the empty state rather than a dead panel.

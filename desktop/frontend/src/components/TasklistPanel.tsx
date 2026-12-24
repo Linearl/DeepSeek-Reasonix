@@ -84,6 +84,7 @@ import {
 import { useAppNavigationStore } from "../store/appNavigation";
 import { useT } from "../lib/i18n";
 import { useMountTransition } from "../lib/useMountTransition";
+import { DUR_FAST } from "../lib/motion";
 import { SEARCH_HISTORY_TASKLIST_STORAGE_KEY } from "../lib/searchHistory";
 import { useSearchHistoryField } from "../lib/useSearchHistoryField";
 import { SearchHistoryMenu } from "./SearchHistoryMenu";
@@ -254,7 +255,7 @@ export function TasklistPanel({
 }) {
   const t = useT();
   const b = bindings ?? REAL_BINDINGS;
-  const { mounted, status } = useMountTransition(open, 200);
+  const { mounted, status } = useMountTransition(open, DUR_FAST) /* tl2442: 退场 fast 档 120ms，与 CSS palette-out var(--dur-fast) 同源 */;
   // tl1971：tab 停留位 + 列表排序共用一份视图态，按数据源作用域（全局/各项目）
   // 独立记忆（tasklistViewMemory，对齐 tl1907 体系）；写穿只在显式动作处理器里
   // 触发，切作用域经 applyScope 同批恢复，避免 effect 级联把旧项目视图串写进新项目。
@@ -911,9 +912,14 @@ export function TasklistPanel({
               {overview.cached ? t("tasklist.cached") : new Date(Date.parse(overview.generatedAt) || Date.now()).toLocaleTimeString()}
             </span>
           )}
+          {/* tl2442: 刷新等待反馈——总览在途即忙碌表态（首载+手动刷新共用
+              loadingOverview 信号；内容在场时也有等待反馈），seq fence 保证
+              过期回包不动忙碌态。 */}
           <button type="button" className="btn btn--secondary btn--sm" data-testid="tl-refresh"
-            title={t("tasklist.refresh")} onClick={() => { void loadOverview(true); if (tab === "list") void loadList(); }}>
-            <RefreshCw size={13} />
+            data-busy={loadingOverview ? "true" : "false"} aria-busy={loadingOverview}
+            title={loadingOverview ? t("tasklist.refreshing") : t("tasklist.refresh")}
+            onClick={() => { void loadOverview(true); if (tab === "list") void loadList(); }}>
+            <RefreshCw size={13} className={loadingOverview ? "res-panel__spin" : undefined} />
             {t("tasklist.refresh")}
           </button>
           {/* tl1775：一键在系统默认浏览器打开 tl.py export 静态看板。 */}
@@ -978,7 +984,7 @@ export function TasklistPanel({
                   <Settings2 size={13} />
                   {t("tasklist.error.goSettings")}
                 </button>
-                <button type="button" className="btn btn--secondary btn--small" onClick={() => void loadOverview(true)}>
+                <button type="button" className="btn btn--secondary btn--small" data-testid="tl-error-retry" onClick={() => void loadOverview(true)}>
                   {t("tasklist.retry")}
                 </button>
               </div>

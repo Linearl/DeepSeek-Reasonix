@@ -16568,8 +16568,15 @@ button.statusbar__mcp:focus-visible {
   overflow: hidden;
   animation: palette-in 0.16s cubic-bezier(0.34, 1.4, 0.5, 1);
 }
+/* tl2442: 退场统一 tl2438 palette 试点的 fast 档（120ms）——组件侧
+   useMountTransition 的 DUR_FAST 卸载计时同源对齐；入场维持 0.16s
+   （评审建议值，与 palette 一致，不新增私有档）。遮罩与面板同一档收场。 */
 .session-wall[data-state="closing"] {
-  animation: palette-out var(--dur-normal) var(--ease-out) both;
+  animation: palette-out var(--dur-fast) var(--ease-out) both;
+}
+.drawer-backdrop:has(> .session-wall)[data-state="closing"] {
+  animation-duration: var(--dur-fast);
+  pointer-events: none;
 }
 .session-wall__head {
   display: flex;
@@ -16898,8 +16905,15 @@ button.statusbar__mcp:focus-visible {
   overflow: hidden;
   animation: palette-in 0.16s cubic-bezier(0.34, 1.4, 0.5, 1);
 }
+/* tl2442: 退场统一 tl2438 palette 试点的 fast 档（120ms，组件侧 DUR_FAST
+   卸载计时同源）；入场维持 0.16s（评审建议值）。遮罩与面板同档收场，退场层
+   不再吃指针事件（JS 侧关闭门兜底）。 */
 .wf-panel-backdrop[data-state="closing"] .wf-panel {
-  animation: palette-out var(--dur-normal) var(--ease-out) both;
+  animation: palette-out var(--dur-fast) var(--ease-out) both;
+}
+.drawer-backdrop:has(> .wf-panel)[data-state="closing"] {
+  animation-duration: var(--dur-fast);
+  pointer-events: none;
 }
 .wf-panel__toolbar {
   display: flex;
@@ -17632,6 +17646,17 @@ button.statusbar__mcp:focus-visible {
 }
 .res-panel__error {
   color: var(--danger);
+}
+/* tl2442: 等待反馈——忙碌图标旋转（全局 prefers-reduced-motion 复位块会把
+   动画塌到 ~0，减动下静止无平移）；失败框纵排错误文案与重试钮。 */
+.res-panel__spin {
+  animation: spin 0.8s linear infinite;
+}
+.res-panel__errorbox {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
 }
 .res-panel__section {
   border: 1px solid var(--border);

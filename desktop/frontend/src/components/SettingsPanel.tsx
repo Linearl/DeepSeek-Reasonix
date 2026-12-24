@@ -1,4 +1,5 @@
 import { saveModelSettings, isModelSettingsResult } from "../lib/modelSettings";
+import { scrollBehavior } from "../lib/motion";
 import { ModelSettingHelp } from "./ModelSettingHelp";
 import { SettingsOptions } from "./SettingsOptions";
 import { SettingsSelect } from "./SettingsSelect";
@@ -2571,7 +2572,8 @@ function BotsSection({ s, busy, apply, initialFocus }: BotsSectionProps) {
         setExpandedConnectionId(first.connection.id);
       }
     }
-    window.setTimeout(() => stepConnectRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }), 60);
+    // tl2442: 定位档统一消费减动判断（展开动画仍在，仅滚动不再强制平滑）。
+    window.setTimeout(() => stepConnectRef.current?.scrollIntoView({ block: "start", behavior: scrollBehavior() }), 60);
   };
   useEffect(() => {
     if (initialFocus?.target !== "bot-allowlist") return;
@@ -2929,7 +2931,8 @@ function BotsSection({ s, busy, apply, initialFocus }: BotsSectionProps) {
   const focusQQAccessSettings = () => {
     setDiagnostics((prev) => ({ ...prev, [QQ_CONNECTION_ID]: t("settings.botQQAccessRequired") }));
     setExpandedConnectionId(QQ_CONNECTION_ID);
-    window.setTimeout(() => stepConnectRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }), 60);
+    // tl2442: 定位档统一消费减动判断（展开动画仍在，仅滚动不再强制平滑）。
+    window.setTimeout(() => stepConnectRef.current?.scrollIntoView({ block: "start", behavior: scrollBehavior() }), 60);
   };
   const saveQQAndEnable = async () => {
     if (!qqCanEnableAccess) {

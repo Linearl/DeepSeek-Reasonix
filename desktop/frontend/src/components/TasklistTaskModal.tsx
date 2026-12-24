@@ -31,6 +31,7 @@ import { Check, Copy, Pencil, Save, X } from "lucide-react";
 import { writeClipboardText } from "./CopyButton";
 import { useConfirmDialog } from "./ConfirmDialog";
 import { parseTasklistOutline } from "../lib/tasklistOutline";
+import { scrollBehavior } from "../lib/motion";
 import type { TasklistTaskDetail, TasklistTaskSaveRequest, TasklistTaskSaveResult, TasklistVersion, TasklistWriteProbe } from "../lib/bridge";
 import { useT } from "../lib/i18n";
 import { TASKLIST_STATUS_DICT, TASKLIST_STATUS_KEYS, tasklistStatusLabel } from "../lib/tasklistStatus";
@@ -98,7 +99,8 @@ export function TasklistTaskModal({ num, path, bindings, probe, onClose, onSaved
     const headings = mdRef.current?.querySelectorAll("h1, h2, h3");
     const target = headings?.[index];
     if (target) {
-      target.scrollIntoView({ block: "start", behavior: "smooth" });
+      // tl2442: 目录跳转消费减动判断——减动时直接落位（标题可见即反馈）。
+      target.scrollIntoView({ block: "start", behavior: scrollBehavior() });
     }
   }, []);
 

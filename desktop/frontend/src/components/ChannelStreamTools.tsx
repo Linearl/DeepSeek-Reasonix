@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ArrowDown, Search, X } from "lucide-react";
 import { getLocale, useT } from "../lib/i18n";
+import { scrollBehavior } from "../lib/motion";
 import { formatMessageTimestamp, formatTimestampMs } from "../lib/messageTimestamp";
 
 /** 距底部 ≤ 36px 视为已贴底（与常见聊天窗口回底容差一致）。 */
@@ -181,7 +182,9 @@ export function scrollStreamToMessage(
   }
   if (!target) return null;
   if (typeof target.scrollIntoView === "function") {
-    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    // tl2442: 消息定位消费减动判断——高亮由调用方同步置位，两种档位下
+    // 目标高亮均保留。
+    target.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
   }
   return target;
 }
