@@ -369,35 +369,22 @@ func (o *turnOrchestrator) runStopReviewContinuationTurn(ctx context.Context, ru
 // no goal. Called from continueGoal's ordinary-turn exit; Goal turns never
 // reach it (the FSM owns them).
 //
-// tl2462 常开收口（原 task 1070 实验开关 standard_continuation 退役，用户
-// 2026-12-24 拍板「保持常开、清分支」）：Standard-flow 同 Run 续跑引擎恒在位，
-// 审查层对其永久让位——两引擎绝不交错（原减法候选的转正观察就此收口）。
-// 本入口恒返回 nil，逐字等价旧开关 true 值行为；非 Goal 会话的轮末有界续跑
-// 由 planner_gate 恒打的 ContinuationStandardFlow 标 + agent 侧有界 helper
-// 独占承担。判定词汇表（stopReviewContinuationRules）仍被 Goal 会话的
-// advance 路径消费（goal.go），轮末循环保留为休眠引擎不静默删（见
-// runStopReviewContinuationsLoop）。
+// tl2462 常开收口（standard_continuation 退役，用户 2026-12-24 拍板「保持
+// 常开、清分支」）：Standard-flow 续跑引擎恒在位，审查层永久让位（两引擎
+// 绝不交错）——本入口恒 nil，逐字等价旧开关 true 行为；轮末有界续跑由
+// planner_gate 恒打的 ContinuationStandardFlow 标独占承担。判定词汇表仍被
+// Goal 会话 advance 路径消费（goal.go）；tl1460 循环保留为休眠引擎
+// （runStopReviewContinuationsLoop）不静默删。
 func (o *turnOrchestrator) runStopReviewContinuations(ctx context.Context, turnErr error) error {
 	return nil
 }
 
-// runStopReviewContinuationsLoop is the retained tl1460 turn-end review engine,
-// dormant since tl2462: Standard-flow continuation is constant-on and the
-// review layer yields to it for every ordinary session (两引擎绝不交错).
-// Production never calls it anymore — the loop below is kept verbatim (减法
-// 候选台账：不静默删) so the budget/streak machinery stays testable and can be
-// re-armed without archaeology. Conditions mirror the pre-tl2462 entry minus
-// the retired standard_continuation flag:
-//
-// Clean turns only: error-path ends keep their existing contracts (the
-// readiness boundary and recovery pauses are separate mechanisms with their
-// own resume semantics). A live goal keeps the FSM loop as its only
-// continuation engine: 审查层不得成为 Goal 会话的第二引擎（不得两套并存）——
-// goal_in_pursuit 规则活在 advance 的 default 分支里，那里消费的是同一套
-// 规则函数。The loop reviews, spends the budget, dispatches one continuation
-// per matched verdict, and stops only on release, cap, cancellation, or a
-// turn error — every stop it produces carries a cause and is user-visible
-// (单向铁律 + 可见性).
+// runStopReviewContinuationsLoop is the retained tl1460 turn-end review
+// engine, dormant since tl2462 (production never calls it — kept verbatim so
+// the budget/streak machinery stays testable and re-armable). Same contracts
+// as the pre-tl2462 entry: clean turns only, no live goal (审查层不做第二
+// 引擎), one continuation per matched verdict, stops only on release/cap/
+// cancellation/turn error — every stop carries a cause (单向铁律+可见性).
 func (o *turnOrchestrator) runStopReviewContinuationsLoop(ctx context.Context, turnErr error) error {
 	c := o.c
 	if c == nil || !c.stopReviewEnabled() || turnErr != nil || c.goals.active() {

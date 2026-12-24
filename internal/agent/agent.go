@@ -574,10 +574,8 @@ type Agent struct {
 
 	requireVisibleFinal bool // internal callers require final Content
 	continuationPolicy  ContinuationPolicy
-	// tl2462：standardContinuation / stalledIntentNudge / stalledIntentNudgeLimit
-	// 三个会话字段已随常开收口退役——Standard 流续跑恒开（认
-	// ContinuationStandardFlow 标，不再要 boot 快照键），stalled 修复恒经
-	// hostContinuationEnabled 可达，每轮 nudge 上限恒 maxStalledIntentNudges。
+	// tl2462：standardContinuation/stalledIntentNudge 会话字段随常开收口退役
+	// （恒开语义见 continuation_policy.go）。
 	// readinessCatchUp lets an ordinary (non-autopilot) turn cite missing
 	// delivery evidence in a visible round before the host pauses it with the
 	// recovery card (task 117 P1). Off by default; readinessCatchUpLimit bounds
@@ -1725,9 +1723,7 @@ type Options struct {
 	// ContinuationPolicy is the internal host policy for synthetic same-Run
 	// continuation. The zero value (ContinuationDisabled) is the product default.
 	ContinuationPolicy ContinuationPolicy
-	// tl2462：Options.StandardContinuation 已随常开收口退役——Standard 标
-	// （ContinuationStandardFlow）单独即开闸，不再要 boot 快照键。ExplicitFlow
-	// 语义不变。
+	// tl2462：Options.StandardContinuation 随常开收口退役（标单独即开闸）。
 	// Gate is the per-call permission gate. nil disables gating.
 	Gate Gate
 	// ReadOnlyExecution enables a permanent host-side read-only boundary for
@@ -1971,9 +1967,8 @@ type Options struct {
 	// the guard. Like the other internal switches it never enters prompts.
 	TextRepeatN         int
 	TextRepeatThreshold int
-	// tl2462：Options.StalledIntentNudge / StalledIntentNudgeLimit 已随常开收口
-	// 退役——stalled 修复经 hostContinuationEnabled 恒可达，每轮上限恒
-	// maxStalledIntentNudges。
+	// tl2462：Options.StalledIntentNudge / StalledIntentNudgeLimit 随常开收口
+	// 退役（stalled 修复经 hostContinuationEnabled 恒可达，上限恒 1）。
 	// ReadinessCatchUp lets an ordinary turn spend a bounded, transcript-visible
 	// catch-up round on an unmet delivery readiness contract before the host
 	// pauses it (task 117 P1). Off by default: upstream ends the run on the

@@ -107,10 +107,8 @@ var deprecatedConfigKeys = map[string]string{
 	// 不阻断，fixed-key-set 渲染下次保存清行。
 	"experimental_events_aging_scan":    "retired key (tl2279): the events aging lane now auto-archives stale over-cap sessions under auto rotation with a cap — the two-stage switches were removed",
 	"experimental_events_aging_archive": "retired key (tl2279): the aging archive action is now automatic under the same gate (whitelist guard + per-pass budget kept) — the switch was removed",
-	// tl2462（2026-12-24 用户拍板「不用显示，保持常开，清分支」；口径同
-	// tl1741「清分支优于写死 true」）：stalled-intent 修复与 Standard 流续跑
-	// 总闸恒开，两开关及 limit 旋钮随收口退役——无 UI（tl2448 段2 已摘行），
-	// ExplicitFlow 专用流语义不变。存量手写键由本清单承接：WARN 可见不阻断。
+	// tl2462（2026-12-24 拍板「保持常开、清分支」）：两开关及 limit 旋钮退役，
+	// 存量手写键 WARN 可见不阻断。
 	"agent.stalled_intent_nudge":       "retired key (tl2462): the stalled-intent repair is now always on via the same-Run continuation gate — the switch was removed",
 	"agent.standard_continuation":      "retired key (tl2462): the Standard-flow same-Run continuation gate is now always on — the switch was removed (dedicated ExplicitFlow runs unaffected)",
 	"agent.stalled_intent_nudge_limit": "retired key (tl2462): the per-run nudge bound is fixed at the built-in default (1) — the configurable knob was removed",

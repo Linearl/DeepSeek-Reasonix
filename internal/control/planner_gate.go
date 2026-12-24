@@ -70,10 +70,8 @@ func (c *Controller) withPlannerTurnMetadata(ctx context.Context, userText strin
 		ExecutionExpected: standardTodoExecutionExpected(text, synthetic, priorMessages, planMode, constraints),
 		ShouldYield:       c.hasPendingUserWork,
 	})
-	// 任务 1070（tl2462 常开收口）：Standard 流续跑总闸恒开——每个普通会话
-	// turn 恒打 ContinuationStandardFlow 标（与 ExplicitFlow 专用流不同值）。
-	// agent 侧 hostContinuationEnabled 只认标不认键（原实验室开关
-	// standard_continuation 已退役）。ExplicitFlow 专用流语义不变。
+	// 任务 1070（tl2462 常开收口）：总闸恒开——每个普通 turn 恒打
+	// ContinuationStandardFlow 标，标单独即开闸（ExplicitFlow 语义不变）。
 	if c != nil {
 		ctx = agent.WithContinuationPolicy(ctx, agent.ContinuationStandardFlow)
 	}

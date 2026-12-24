@@ -2694,13 +2694,9 @@ type AgentConfig struct {
 	// input writes through the setter, which also maintains the [desktop]
 	// settings-view mirror (like perf_monitor_heap_high_threshold_mb).
 	PerfMonitorHeapKept int `toml:"perf_monitor_heap_kept"`
-	// tl2462 常开收口：stalled_intent_nudge（task 117/1069）与
-	// standard_continuation（task 1070）两开关及其 limit 旋钮
-	// （stalled_intent_nudge_limit）已退役——功能恒开、无 UI（tl2448 段2 摘行
-	// 后用户 2026-12-24 拍板：不用显示，保持常开，清分支收口；口径同 tl1741
-	// 「清分支优于写死 true」+ 宪法 D13）。已存 toml 值读侧不再消费，按未知
-	// 键容错忽略，不报错；护栏断言见 experimental_render_test / agent 侧
-	// continuation_policy 测试。
+	// tl2462 常开收口：stalled_intent_nudge / standard_continuation /
+	// stalled_intent_nudge_limit 三键已退役（功能恒开、无 UI；已存值按未知
+	// 键容错忽略；护栏见 experimental_render_test / continuation_policy 测试）。
 	// InterruptedAutoResume (tl 1105): when on, a turn that stops with a
 	// genuine outcome-unknown interruption gets exactly ONE host continuation
 	// turn carrying the already-persisted bounded recovery summary, instead of

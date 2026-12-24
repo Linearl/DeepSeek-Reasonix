@@ -86,8 +86,7 @@ func (c *Controller) qualityFloorConstraint() taskcontract.PolicyFloor {
 type sessionSettings struct {
 	planMode     bool
 	qualityFloor string
-	// tl2462：standardContinuation 字段已随常开收口退役（planner 侧恒打
-	// ContinuationStandardFlow 标）。
+	// tl2462：standardContinuation 字段随常开收口退役（planner 恒打标）。
 	// interruptedAutoResume (tl 1105) mirrors the lab switch
 	// interrupted_auto_resume: when on, an outcome-unknown interrupted turn
 	// gets one host continuation turn instead of idling. Default off.
