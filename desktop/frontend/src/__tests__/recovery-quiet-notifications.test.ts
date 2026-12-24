@@ -42,8 +42,11 @@ ok(!appSource.includes("OpenTabRecoveryParent"), "App does not expose recovery c
 ok(!appSource.includes("recovery.openOriginalFailed"), "App does not carry recovery compare failure text");
 
 ok(noticesSource.includes("function quietTranscriptNoticeKey"), "controller centralizes quiet transcript notices");
-ok(noticesSource.includes("if (quietTranscriptNoticeKey(rawText, code))"), "raw quiet notices are skipped before localization");
-ok(noticesSource.includes("if (quietTranscriptNoticeKey(text, code))"), "localized quiet notices are skipped before rendering");
+// tl2449: the quiet checks now carry the event detail — a diverged fork with
+// backend readings is exempt (explicit disclosure), the rest stay quiet.
+ok(noticesSource.includes("if (quietTranscriptNoticeKey(rawText, code, trimmedDetail))"), "raw quiet notices are skipped before localization");
+ok(noticesSource.includes("if (quietTranscriptNoticeKey(text, code, trimmedDetail))"), "localized quiet notices are skipped before rendering");
+ok(noticesSource.includes("if (divergedForkNoticeReadings(detail)) return \"\""), "diverged-fork notices with readings are exempt from the quiet table");
 
 const removedPromptKeys = [
   "recovery.open",
