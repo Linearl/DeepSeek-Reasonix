@@ -3100,6 +3100,7 @@ export const zh: Record<DictKey, string> = {
   "tasklist.loading": "读取任务数据库中…",
   "tasklist.cached": "缓存",
   "tasklist.retry": "重试",
+  "tasklist.refreshing": "正在刷新任务库…",
   "tasklist.error.title": "任务数据库读取失败",
   "tasklist.error.goSettings": "去实验室设置",
   "tasklist.error.createDb": "创建任务库",

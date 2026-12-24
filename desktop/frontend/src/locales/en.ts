@@ -3130,6 +3130,7 @@ export const en = {
   "tasklist.loading": "Reading the tasklist database…",
   "tasklist.cached": "cached",
   "tasklist.retry": "Retry",
+  "tasklist.refreshing": "Refreshing the tasklist…",
   "tasklist.error.title": "Failed to read the tasklist database",
   "tasklist.error.goSettings": "Open lab settings",
   "tasklist.error.createDb": "Create database",

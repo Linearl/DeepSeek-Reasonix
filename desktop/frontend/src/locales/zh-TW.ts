@@ -2378,6 +2378,7 @@ export const zhTW: Record<DictKey, string> = {
   "tasklist.loading": "讀取任務資料庫中…",
   "tasklist.cached": "快取",
   "tasklist.retry": "重試",
+  "tasklist.refreshing": "正在重新整理任務庫…",
   "tasklist.error.title": "任務資料庫讀取失敗",
   "tasklist.error.goSettings": "前往實驗室設定",
   "tasklist.error.createDb": "建立任務庫",

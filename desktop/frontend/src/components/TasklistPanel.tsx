@@ -911,9 +911,14 @@ export function TasklistPanel({
               {overview.cached ? t("tasklist.cached") : new Date(Date.parse(overview.generatedAt) || Date.now()).toLocaleTimeString()}
             </span>
           )}
+          {/* tl2442: 刷新等待反馈——总览在途即忙碌表态（首载+手动刷新共用
+              loadingOverview 信号；内容在场时也有等待反馈），seq fence 保证
+              过期回包不动忙碌态。 */}
           <button type="button" className="btn btn--secondary btn--sm" data-testid="tl-refresh"
-            title={t("tasklist.refresh")} onClick={() => { void loadOverview(true); if (tab === "list") void loadList(); }}>
-            <RefreshCw size={13} />
+            data-busy={loadingOverview ? "true" : "false"} aria-busy={loadingOverview}
+            title={loadingOverview ? t("tasklist.refreshing") : t("tasklist.refresh")}
+            onClick={() => { void loadOverview(true); if (tab === "list") void loadList(); }}>
+            <RefreshCw size={13} className={loadingOverview ? "res-panel__spin" : undefined} />
             {t("tasklist.refresh")}
           </button>
           {/* tl1775：一键在系统默认浏览器打开 tl.py export 静态看板。 */}
@@ -978,7 +983,7 @@ export function TasklistPanel({
                   <Settings2 size={13} />
                   {t("tasklist.error.goSettings")}
                 </button>
-                <button type="button" className="btn btn--secondary btn--small" onClick={() => void loadOverview(true)}>
+                <button type="button" className="btn btn--secondary btn--small" data-testid="tl-error-retry" onClick={() => void loadOverview(true)}>
                   {t("tasklist.retry")}
                 </button>
               </div>
