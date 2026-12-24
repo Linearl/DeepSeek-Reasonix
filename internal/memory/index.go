@@ -56,7 +56,10 @@ func (s Store) IndexFrom(all []Memory) string {
 
 // renderQualifiedIndexLine is the provider-index variant of renderIndexLine:
 // the link is the scope-qualified reference every memory tool accepts, so a
-// name collision across scopes can never be misread.
+// name collision across scopes can never be misread. The description rides
+// the injected line's InjectionDescriptionRunes cap (tl2452): Set.Index feeds
+// the legacy verbatim injection path, so an uncapped description here would
+// bypass the injected line's 150-rune bound on any Set built without Load.
 func renderQualifiedIndexLine(m Memory) string {
 	marker := ""
 	if ResolveActivation(m) == ActivationPinned {
@@ -65,5 +68,6 @@ func renderQualifiedIndexLine(m Memory) string {
 	ref := providerMemoryReference(m)
 	return fmt.Sprintf("- [%s](%s) — [%s/%s%s] %s",
 		displayTitle(m.Title, m.Name), ref,
-		NormalizeFactScope(string(m.Scope)), NormalizeType(string(m.Type)), marker, oneLine(m.Description))
+		NormalizeFactScope(string(m.Scope)), NormalizeType(string(m.Type)), marker,
+		truncateRunes(oneLine(m.Description), InjectionDescriptionRunes))
 }
