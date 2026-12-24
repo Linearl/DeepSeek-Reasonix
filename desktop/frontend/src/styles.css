@@ -29770,18 +29770,20 @@ button.statusbar__mcp:focus-visible {
   letter-spacing: 0.2px;
   color: var(--fg);
 }
-.onboarding__tag {
-  font-size: var(--text-md);
-  line-height: 1.55;
-  color: var(--fg-dim);
-  margin-bottom: 6px;
-}
 .onboarding__label {
   font-size: var(--text-sm);
   font-weight: 500;
   color: var(--fg-dim);
   text-transform: uppercase;
   letter-spacing: 0.6px;
+}
+/* tl2440: one line above the input stating where the key gets validated —
+   replaces the retired slogan + privacy note. */
+.onboarding__note {
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--fg-dim);
+  margin-top: -8px;
 }
 .onboarding__input {
   font-family: var(--mono);
@@ -29886,12 +29888,6 @@ button.statusbar__mcp:focus-visible {
 }
 .onboarding__link:hover {
   color: #e08868;
-}
-.onboarding__sep {
-  opacity: 0.5;
-}
-.onboarding__privacy {
-  opacity: 0.8;
 }
 .onboarding__skip {
   background: none;

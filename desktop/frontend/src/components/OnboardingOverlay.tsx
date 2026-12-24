@@ -1,10 +1,29 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import logo from "../assets/logo.svg";
 import { useT } from "../lib/i18n";
 import { app, openExternal } from "../lib/bridge";
 
 // Full-window first-run guide: DeepSeek stays the fastest path, while users can
 // open the provider settings or defer setup without being trapped in the gate.
+// tl2440: every failure maps to one of four fixed, actionable buckets and the
+// raw upstream message is never rendered — the backend wraps the provider's
+// error body verbatim ("validate: balance: status 401: <body>"), which can
+// echo the submitted key or auth headers, so details stay sanitized.
+
+export type ConnectErrorKind = "auth" | "forbidden" | "network" | "unknown";
+
+// Buckets are matched in strictness order: 401 (bad key) before 403 (key ok,
+// account lacks access) before transport failures. Only reliably detectable
+// classes get a specific reason; everything else falls back to the generic
+// "couldn't connect" copy instead of exposing upstream text.
+export function classifyConnectError(message: string): ConnectErrorKind {
+  const msg = message.toLowerCase();
+  if (/status[ :_-]*401|unauthorized|invalid[ _-]?api[ _-]?key|authentication/.test(msg)) return "auth";
+  if (/status[ :_-]*403|forbidden|permission denied|insufficient/.test(msg)) return "forbidden";
+  if (/deadline|timeout|timed[ _-]?out|dial|connection refused|no such host|network|unreachable|reset by peer|\beof\b/.test(msg)) return "network";
+  return "unknown";
+}
+
 export function OnboardingOverlay({
   onComplete,
   onChooseProvider,
@@ -19,8 +38,15 @@ export function OnboardingOverlay({
   const [state, setState] = useState<"idle" | "validating" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // tl2440: a result that arrives after the user skipped or the gate was torn
+  // down must neither re-complete the flow nor yank focus back.
+  const aliveRef = useRef(true);
+  useEffect(() => () => {
+    aliveRef.current = false;
+  }, []);
 
   const submit = useCallback(async () => {
+    if (state === "validating") return;
     const key = value.trim();
     if (!key) {
       setError(t("onboarding.error.empty"));
@@ -32,32 +58,32 @@ export function OnboardingOverlay({
     setError(null);
     try {
       await app.ConnectKey(key);
+      if (!aliveRef.current) return;
       onComplete();
     } catch (e) {
+      if (!aliveRef.current) return;
       const msg = e instanceof Error ? e.message : String(e);
-      if (/status\s*401|status\s*403|invalid/i.test(msg)) {
-        setError(t("onboarding.error.invalid"));
-      } else if (/network|unreachable|timeout|dial/i.test(msg)) {
-        setError(t("onboarding.error.network"));
-      } else {
-        setError(msg || t("onboarding.error.unknown"));
-      }
+      // Never render msg itself — only the sanitized bucket copy.
+      const kind = classifyConnectError(msg);
+      setError(t(`onboarding.error.${kind === "auth" ? "authFailed" : kind}`));
       setState("error");
+      // The typed key is kept so a fix-up retry is one keystroke away.
       inputRef.current?.focus();
       inputRef.current?.select();
     }
-  }, [t, value, onComplete]);
+  }, [t, value, state, onComplete]);
 
   return (
     <div className="onboarding" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
       <div className="onboarding__card">
         <img src={logo} className="onboarding__logo" alt="Reasonix" draggable={false} />
         <div id="onboarding-title" className="onboarding__title">{t("onboarding.title")}</div>
-        <div className="onboarding__tag">{t("onboarding.tagline")}</div>
 
         <label className="onboarding__label" htmlFor="onboarding-key">
           {t("onboarding.inputLabel")}
         </label>
+        {/* tl2440: say where validation goes before the user types. */}
+        <div className="onboarding__note">{t("onboarding.validateWhere")}</div>
         <input
           id="onboarding-key"
           ref={inputRef}
@@ -119,8 +145,6 @@ export function OnboardingOverlay({
           >
             {t("onboarding.getKey")}
           </button>
-          <span className="onboarding__sep">·</span>
-          <span className="onboarding__privacy">{t("onboarding.privacy")}</span>
         </div>
 
         <button
