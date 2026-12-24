@@ -84,7 +84,7 @@ func tl2136CompactFixture(t *testing.T, ws, userDir, system string, calls *atomi
 		SessionDir: ws,
 		Label:      "test",
 		Memory:     memory.Load(memory.Options{CWD: ws, UserDir: userDir}),
-		MemorySystemReload: func() string {
+		MemorySystemReload: func(withDuty bool) string {
 			calls.Add(1)
 			// tl2136 镜像 boot memoryReload：Compose + 尾块动态追加，固化
 			// 文件每次重组现读（旧会话一次全量压缩后即生效）。

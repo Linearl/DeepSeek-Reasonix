@@ -37,7 +37,7 @@ func resetResumeTimingState(t *testing.T) {
 	})
 }
 
-func newResumeTimingTestController(t *testing.T, reload func() string) (*Controller, string) {
+func newResumeTimingTestController(t *testing.T, reload func(withDuty bool) string) (*Controller, string) {
 	t.Helper()
 	ws := t.TempDir()
 	userDir := t.TempDir()
@@ -64,7 +64,7 @@ func TestControllerResumeTimingSlowHostRebuildWarnsAndSummarizes(t *testing.T) {
 	now := time.Date(2026, 12, 3, 10, 57, 0, 0, time.UTC)
 	resumeNow = func() time.Time { return now }
 
-	c, path := newResumeTimingTestController(t, func() string {
+	c, path := newResumeTimingTestController(t, func(withDuty bool) string {
 		now = now.Add(750 * time.Millisecond)
 		return "base prompt"
 	})
@@ -114,7 +114,7 @@ func TestControllerResumeTimingSlowHostRebuildWarnsAndSummarizes(t *testing.T) {
 func TestControllerResumeTimingFastZeroNoiseAndDestructiveRed(t *testing.T) {
 	resetResumeTimingState(t)
 
-	c, path := newResumeTimingTestController(t, func() string { return "base prompt" })
+	c, path := newResumeTimingTestController(t, func(withDuty bool) string { return "base prompt" })
 	sess := agent.NewSession("base prompt")
 	sess.Add(provider.Message{Role: provider.RoleUser, Content: "fast"})
 
@@ -144,7 +144,7 @@ func TestControllerResumeTimingRepeatedSlowRateLimited(t *testing.T) {
 	now := time.Date(2026, 12, 3, 11, 20, 0, 0, time.UTC)
 	resumeNow = func() time.Time { return now }
 
-	c, path := newResumeTimingTestController(t, func() string {
+	c, path := newResumeTimingTestController(t, func(withDuty bool) string {
 		now = now.Add(620 * time.Millisecond)
 		return "base prompt"
 	})
