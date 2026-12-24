@@ -18,7 +18,7 @@ import {
   pickInlineFileReference,
   useFileReferenceMenu,
 } from "./FileReferenceMenu";
-import { WriteAccessApprovalDetails, WriteAccessHomeWarning, writeAccessDecisionActions, type DecisionAction } from "./WriteAccessApproval";
+import { WriteAccessApprovalDetails, WriteAccessConfirmFooter, writeAccessDecisionActions, type DecisionAction } from "./WriteAccessApproval";
 
 function requiresFreshHumanApproval(tool: string): boolean {
   return tool === "remember" || tool === "forget" || tool === "exit_plan_mode" || tool === "sandbox_escape" || tool === "config_write";
@@ -780,9 +780,7 @@ export function ApprovalModal({
   );
 
   const confirmIsDanger = selectedAction?.tone === "danger";
-  // tl2440: write-access confirmations repeat the selected choice's validity
-  // and consequence on the button itself; every other surface keeps the
-  // generic confirm label.
+  // tl2440: write-access confirm repeats the chosen validity on the button.
   const confirmLabel =
     selectedAction?.kind === "toggle-revision"
       ? revisionOpen
@@ -970,20 +968,17 @@ export function ApprovalModal({
           ) : undefined
         }
         footer={
-          isRecoveryApproval || isPlanApproval ? undefined : isWriteAccessApproval && approval.write_access?.broad_home_access ? (
-            // tl2440: the whole-home risk warning shares the confirm bar's
-            // container so it stays adjacent to the confirm button at any
-            // window width — never folded into the scrollable details above.
-            <div className="write-access-confirm-footer">
-              <WriteAccessHomeWarning t={t} />
-              <DecisionConfirmBar
-                hint={t("decision.selectHint")}
-                confirmLabel={confirmLabel}
-                onConfirm={confirmSelected}
-                disabled={submitting}
-                danger={confirmIsDanger}
-              />
-            </div>
+          isRecoveryApproval || isPlanApproval ? undefined : isWriteAccessApproval ? (
+            // tl2440: warning (whole-home only) shares the confirm container.
+            <WriteAccessConfirmFooter
+              approval={approval}
+              t={t}
+              hint={t("decision.selectHint")}
+              confirmLabel={confirmLabel}
+              onConfirm={confirmSelected}
+              disabled={submitting}
+              danger={confirmIsDanger}
+            />
           ) : (
             <DecisionConfirmBar
               hint={t("decision.selectHint")}

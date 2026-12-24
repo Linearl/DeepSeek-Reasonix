@@ -11,13 +11,12 @@
 //   反例钉：期限对调（逐项钉死三元组+确认按钮文案）、主目录风险藏入详情
 //   （警告必须出详情、进确认容器）都让对应断言失败。
 
-import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
 import { JSDOM } from "jsdom";
 
 import { ApprovalModal } from "../components/ApprovalModal";

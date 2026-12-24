@@ -1,5 +1,6 @@
 import type { Translator } from "../lib/i18n";
 import type { WireApproval } from "../lib/types";
+import { DecisionConfirmBar } from "./PromptShelf";
 
 export type DecisionAction = {
   key: string;
@@ -81,7 +82,7 @@ export function WriteAccessApprovalDetails({
     <div className="approval-details">
       {subject && <pre className="approval-subject">{subject}</pre>}
       {directories.length > 0 && (
-        <div className="approval-reason approval-dirs">
+        <div className="approval-reason">
           <strong>{t("approval.writeAccessDirsLabel")}: </strong>
           {/* One directory per line, wrapping anywhere, so long paths stay
               fully readable instead of being clipped or ellipsised (tl2440). */}
@@ -118,6 +119,38 @@ export function WriteAccessHomeWarning({ t }: { t: Translator }) {
   return (
     <div className="approval-home-warning" role="alert">
       {t("approval.writeAccessHomeWarning")}
+    </div>
+  );
+}
+
+// tl2440 footer for write-access approvals: without the whole-home flag this
+// renders the bare confirm bar byte-identically; with it, the warning shares
+// the confirm bar's container so the two stay adjacent at any window width.
+export function WriteAccessConfirmFooter({
+  approval,
+  t,
+  hint,
+  confirmLabel,
+  onConfirm,
+  disabled,
+  danger,
+}: {
+  approval: WireApproval;
+  t: Translator;
+  hint: string;
+  confirmLabel: string;
+  onConfirm: () => void;
+  disabled: boolean;
+  danger: boolean;
+}) {
+  const bar = (
+    <DecisionConfirmBar hint={hint} confirmLabel={confirmLabel} onConfirm={onConfirm} disabled={disabled} danger={danger} />
+  );
+  if (!approval.write_access?.broad_home_access) return bar;
+  return (
+    <div className="write-access-confirm-footer">
+      <WriteAccessHomeWarning t={t} />
+      {bar}
     </div>
   );
 }

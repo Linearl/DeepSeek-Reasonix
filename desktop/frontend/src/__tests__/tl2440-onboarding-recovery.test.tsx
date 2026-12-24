@@ -14,7 +14,6 @@
 // 环境配方与 ask-card-identity 相同：先装 JSDOM 全局，再动态 import
 // react/react-dom —— 静态 import 会让受控输入事件链失效。
 
-import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -226,7 +225,7 @@ console.log("\ntl2440 onboarding recovery");
 // ① 校验中可见且防重复；成功恰好完成一次。
 {
   await mountOverlay();
-  let resolveConnect: () => void = () => undefined;
+  let resolveConnect: (value: string | PromiseLike<string>) => void = () => undefined;
   connectState.impl = () =>
     new Promise<string>((resolve) => {
       resolveConnect = resolve;
@@ -248,7 +247,7 @@ console.log("\ntl2440 onboarding recovery");
   });
   ok(connectState.calls.length === 1, "repeat Enter during validation does not re-submit");
   await act(async () => {
-    resolveConnect();
+    resolveConnect("ok");
     await flush();
   });
   ok(counters.completed === 1, "success completes exactly once");
@@ -259,7 +258,7 @@ console.log("\ntl2440 onboarding recovery");
 // ① 快速关闭（校验挂起时卸载）：晚到结果不夺焦点、不再触发 onComplete/onSkip。
 {
   await mountOverlay();
-  let resolveConnect: () => void = () => undefined;
+  let resolveConnect: (value: string | PromiseLike<string>) => void = () => undefined;
   connectState.impl = () =>
     new Promise<string>((resolve) => {
       resolveConnect = resolve;
@@ -268,7 +267,7 @@ console.log("\ntl2440 onboarding recovery");
   await clickSubmit();
   await unmountOverlay(); // 模拟快速关闭
   await act(async () => {
-    resolveConnect(); // 晚到的成功结果
+    resolveConnect("ok"); // 晚到的成功结果
     await flush();
   });
   ok(counters.completed === 0, "late success after close does not complete");
