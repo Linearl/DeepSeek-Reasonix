@@ -216,7 +216,22 @@ func (c *Controller) trySteerInboxItem(id, expectedTurnID string) (sessioninbox.
 	// precise across every admission path, so a steer (or a tool-gap pull)
 	// lands whenever an agent run is actually consuming guidance.
 	executorRunActive := c.executor != nil && c.executor.SteerRunActive()
-	accepted := turnMatches && !c.closed && !c.rotating && (c.running || executorRunActive) && c.executor != nil && imagesSteerable && c.executor.SteerItem(id, loader)
+	runnable := turnMatches && !c.closed && !c.rotating && (c.running || executorRunActive) && c.executor != nil && imagesSteerable
+	accepted := false
+	directCompact := false
+	if runnable {
+		if focus, isCompact := parseCompactCommand(inboxSteerCommandText(env)); isCompact {
+			// A mid-turn /compact is the management command, not natural-language
+			// guidance: park it so the run loop's tool-round gap runs the pass
+			// directly instead of injecting the command text as a steer message
+			// the model would have to interpret (it would chase the same request
+			// with the compress tool, whose anchor rules reject steer text).
+			c.requestMidTurnCompactLocked(focus)
+			accepted, directCompact = true, true
+		} else {
+			accepted = c.executor.SteerItem(id, loader)
+		}
+	}
 	if accepted {
 		c.inbox.mu.Lock()
 		c.inbox.trackActive(id)
@@ -224,6 +239,14 @@ func (c *Controller) trySteerInboxItem(id, expectedTurnID string) (sessioninbox.
 	}
 	c.mu.Unlock()
 	if accepted {
+		if directCompact {
+			// The parked request consumes this item — no agent loader runs for
+			// it, so stamp the durable consume boundary here (best effort: the
+			// turn-end ack still dequeues the row).
+			if err := st.MarkSteerConsumed(id); err != nil {
+				slog.Warn("controller: mark mid-turn compact steer consumed", "id", id, "err", err)
+			}
+		}
 		sessioninbox.NoteSteerAccepted()
 		return sessioninbox.InboxReceipt{
 			ItemID:      id,
