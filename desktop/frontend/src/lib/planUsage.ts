@@ -27,6 +27,7 @@ export type PlanUsageResult = {
 export type PlanUsageNoteKey =
   | "planUsage.note.noKey"
   | "planUsage.note.authFailed"
+  | "planUsage.note.authFailedTpKey"
   | "planUsage.note.unsupported"
   | "planUsage.note.failed";
 
@@ -61,14 +62,18 @@ export function planUsageTone(percent: number | null | undefined): "critical" | 
  * planUsageNoteText maps the Go-side note to user copy. The no-key case reads
  * as setup guidance, never as an error (unsupported providers are hidden
  * upstream of this — the note surfaces only for a configured plan provider).
+ * Provider is the optional wire label ("MiMo" …): MiMo token-plan endpoints
+ * only accept the dedicated tp- key, so its 401/403 reads as a key-family
+ * mismatch (the sk- api key), not a generic invalid key (tl2468).
  */
-export function planUsageNoteText(note: string, t: (key: PlanUsageNoteKey) => string): string {
+export function planUsageNoteText(note: string, t: (key: PlanUsageNoteKey) => string, provider?: string): string {
   switch (note) {
     case "":
       return "";
     case "no-key":
       return t("planUsage.note.noKey");
     case "auth-failed":
+      if (provider === "MiMo") return t("planUsage.note.authFailedTpKey");
       return t("planUsage.note.authFailed");
     case "unsupported":
       return t("planUsage.note.unsupported");

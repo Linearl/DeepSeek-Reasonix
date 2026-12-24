@@ -3915,6 +3915,7 @@ export const zh: Record<DictKey, string> = {
 "planUsage.exhausted": "5 小时窗口已耗尽——等待重置，或切换备用模型。",
 "planUsage.note.noKey": "已配置 Plan 服务但未解析到 API Key——在对应模型连接中填写后即可显示。",
 "planUsage.note.authFailed": "API key 无效（HTTP 401/403）。",
+"planUsage.note.authFailedTpKey": "MiMo Token Plan 需 tp- 开头的专属 Key（HTTP 401/403）——在模型连接中把 Key 换成 tp- Token Plan Key。",
 "planUsage.note.unsupported": "当前服务商不支持用量查询。",
 "planUsage.note.failed": "用量查询失败——稍后自动重试。",
 "planUsage.note.empty": "未返回任何用量窗口。",

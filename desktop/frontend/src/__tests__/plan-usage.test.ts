@@ -65,6 +65,13 @@ for (const generic of ["network", "parse", "http-500", "api-error"]) {
   ok(planUsageNoteText(generic, translator) === "planUsage.note.failed", `${generic} degrades to the honest generic line`);
 }
 
+// ── provider-aware note mapping (tl2468) ──
+ok(planUsageNoteText("auth-failed", translator, "MiMo") === "planUsage.note.authFailedTpKey", "MiMo auth-failed maps to the tp- key guidance");
+ok(planUsageNoteText("auth-failed", translator, "GLM") === "planUsage.note.authFailed", "non-MiMo auth-failed keeps its own copy");
+ok(planUsageNoteText("auth-failed", translator, undefined) === "planUsage.note.authFailed", "missing provider keeps the generic auth copy");
+ok(planUsageNoteText("no-key", translator, "MiMo") === "planUsage.note.noKey", "provider does not disturb the no-key guidance");
+ok(planUsageNoteText("parse", translator, "MiMo") === "planUsage.note.failed", "provider does not disturb the generic failure line");
+
 // ── five-hour exhaustion (the 242 data source) ──
 ok(planFiveHourExhausted(null) === false, "no view → not exhausted");
 ok(planFiveHourExhausted(view({})) === false, "no windows → not exhausted");
