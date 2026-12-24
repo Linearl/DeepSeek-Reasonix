@@ -40,9 +40,13 @@ import {
   firstDisplayLine,
 } from "../lib/messageFold";
 import { HUMAN_LOCAL } from "./ChannelChatPanel";
+import { SenderAvatar } from "./SenderAvatar";
 import { getLocale, useT } from "../lib/i18n";
 // 任务1012：消息列表时间戳补日期——与消息气泡同一三档契约（lib/messageTimestamp.ts）。
 import { formatMessageTimestamp, formatTimestampMs } from "../lib/messageTimestamp";
+// tl2463：发送者头像偏好单源（开关在群详情抽屉翻转，本组件经 store 订阅
+// 即时跟随；持久化在 lib/channelAvatars，宿主面板零接线）。
+import { useChannelAvatarsStore } from "../store/channelAvatars";
 
 // 任务1066 同款 lazy 模式：MessageAttachments 挂 ImageViewer（lightbox），
 // 只在消息真带附件引用时才进包。
@@ -161,6 +165,11 @@ export function ChannelMessageStream({
   highlightedMessageId,
 }: ChannelMessageStreamProps) {
   const t = useT();
+  // tl2463：发送者头像（R1 双侧 + R3 默认关）。缺省 false=行结构与现状逐
+  // 字节同价（rowbody 单子包裹等价，A1）；开启时行首加头像列（他人=左、
+  // own=右，社交布局），头像数据（自定义 map）同源订阅。
+  const avatarsEnabled = useChannelAvatarsStore((s) => s.enabled);
+  const customAvatars = useChannelAvatarsStore((s) => s.avatars);
 
   // ── tl1564 派活判定（dispatchRecipientsOf）─────────────────────────────
   // 镜像 Go routeRecipients（internal/collabchannel/collabchannel.go tl1406
@@ -305,6 +314,9 @@ export function ChannelMessageStream({
           <ChannelLongTextFold body={m.body} renderBody={() => renderBody(m.body)} />
         );
         const isHighlighted = Boolean(highlightedMessageId && highlightedMessageId === m.id);
+        // tl2463：行内发送者标签——头像首字母回退与行 meta 同源同一文案
+        // （human 端点=「我/You」，session=名册显示名）。
+        const senderLabel = own ? t("collabGroup.chat.you") : directoryTitle(m.sender);
         return (
           // tl2150 #10: 群聊消息行接 role=listitem（宿主流容器挂 role=list，
           // ChannelChatPanel/ChannelWorkspacePanel 两处）——读屏以「列表」导航
@@ -320,62 +332,72 @@ export function ChannelMessageStream({
             data-transcript-row-key={m.id}
             data-search-highlighted={isHighlighted ? "true" : undefined}
             role="listitem"
-            className={`channel-chat__row${own ? " channel-chat__row--own" : ""}${isHighlighted ? " channel-chat__row--highlighted" : ""}`}
+            className={`channel-chat__row${own ? " channel-chat__row--own" : ""}${isHighlighted ? " channel-chat__row--highlighted" : ""}${avatarsEnabled ? " channel-chat__row--avatars" : ""}`}
           >
-            <div className="channel-chat__rowmeta">
-              <span className={`channel-chat__sender${own ? " channel-chat__sender--own" : ""}`}>
-                {own ? t("collabGroup.chat.you") : directoryTitle(m.sender)}
-              </span>
-              <span className={`channel-chat__typebadge channel-chat__typebadge--${own ? "human" : "session"}`}>
-                {own ? t("collabGroup.identity.human") : t("collabGroup.chat.typeSession")}
-              </span>
-              <span className="channel-chat__time" title={formatTimestampMs(m.at)}>{formatChatTimestamp(m.at)}</span>
-              {/* tl2144: 复制钮挂行 meta 尾（撤回墓碑行不渲染到此处）；payload=
-                  body 原文（含 @ 提及与附件引用——与用户行复制钮 actionText
-                  语义一致，便于直接重发）。普通气泡与派活卡同享。 */}
-              <CopyButton text={m.body} label={t("msg.copy")} showInlineLabel={false} className="channel-chat__copy" />
-            </div>
-            {dispatchRecipients ? (
-              <div
-                className="channel-chat__dispatch"
-                data-dispatch-to={dispatchRecipients.map((c) => directoryTitle(c)).join(", ")}
-                onContextMenu={bubbleContextMenu}
-              >
-                <div className="channel-chat__dispatchhead">
-                  <span className="channel-chat__dispatchbadge">{t("collabGroup.chat.dispatchBadge")}</span>
-                  <span className="channel-chat__dispatchto">
-                    {t("collabGroup.chat.dispatchTo", {
-                      sender: own ? t("collabGroup.chat.you") : directoryTitle(m.sender),
-                      executors: dispatchRecipients.map((c) => directoryTitle(c)).join(", "),
-                    })}
-                  </span>
+            {/* tl2463：行首发送者头像（R1 双侧：human 端点与 session 同构渲染，
+                撤回墓碑不入列表故不渲染）。关闭态零渲染=布局与现状一致（A1）；
+                自定义图缺省走占位链（首字母/图标，A4）。 */}
+            {avatarsEnabled && (
+              <SenderAvatar contactId={m.sender} name={senderLabel} src={customAvatars[m.sender]} size={28} />
+            )}
+            {/* tl2463：原行结构整体收进 rowbody（纵向 flex 逐条同价）——关闭态
+                单子包裹等价（A1 布局零变化），开启态供头像列同行排布。 */}
+            <div className="channel-chat__rowbody">
+              <div className="channel-chat__rowmeta">
+                <span className={`channel-chat__sender${own ? " channel-chat__sender--own" : ""}`}>
+                  {senderLabel}
+                </span>
+                <span className={`channel-chat__typebadge channel-chat__typebadge--${own ? "human" : "session"}`}>
+                  {own ? t("collabGroup.identity.human") : t("collabGroup.chat.typeSession")}
+                </span>
+                <span className="channel-chat__time" title={formatTimestampMs(m.at)}>{formatChatTimestamp(m.at)}</span>
+                {/* tl2144: 复制钮挂行 meta 尾（撤回墓碑行不渲染到此处）；payload=
+                    body 原文（含 @ 提及与附件引用——与用户行复制钮 actionText
+                    语义一致，便于直接重发）。普通气泡与派活卡同享。 */}
+                <CopyButton text={m.body} label={t("msg.copy")} showInlineLabel={false} className="channel-chat__copy" />
+              </div>
+              {dispatchRecipients ? (
+                <div
+                  className="channel-chat__dispatch"
+                  data-dispatch-to={dispatchRecipients.map((c) => directoryTitle(c)).join(", ")}
+                  onContextMenu={bubbleContextMenu}
+                >
+                  <div className="channel-chat__dispatchhead">
+                    <span className="channel-chat__dispatchbadge">{t("collabGroup.chat.dispatchBadge")}</span>
+                    <span className="channel-chat__dispatchto">
+                      {t("collabGroup.chat.dispatchTo", {
+                        sender: senderLabel,
+                        executors: dispatchRecipients.map((c) => directoryTitle(c)).join(", "),
+                      })}
+                    </span>
+                  </div>
+                  {/* tl2144 r2：派活卡正文挂划选 marker（卡头徽标/头行在 marker 外，
+                      与 ToolCard「按钮在 marker 外」同款边界）。 */}
+                  <div className="channel-chat__dispatchbody" data-transcript-selectable="message">{bodyContent}</div>
                 </div>
-                {/* tl2144 r2：派活卡正文挂划选 marker（卡头徽标/头行在 marker 外，
-                    与 ToolCard「按钮在 marker 外」同款边界）。 */}
-                <div className="channel-chat__dispatchbody" data-transcript-selectable="message">{bodyContent}</div>
-              </div>
-            ) : (
-              // tl2144 r2：普通气泡挂划选 marker（marker 契约与 transcript 内
-              // 各面同值 message；长文本折叠摘要条/展开钮在 marker 子树内，
-              // notice-line__text 含折叠 details 同款先例）。
-              <div className="channel-chat__bubble" data-transcript-selectable="message" onContextMenu={bubbleContextMenu}>
-                {bodyContent}
-              </div>
-            )}
-            {(readMembers.length > 0 || failedMembers.length > 0) && (
-              <div className="channel-chat__receipts">
-                {readMembers.map((cell) => (
-                  <span key={`r:${cell.member}`} className="channel-chat__receipt channel-chat__receipt--read">
-                    {t("collabGroup.chat.readBy", { member: directoryTitle(cell.member) })}
-                  </span>
-                ))}
-                {failedMembers.map((cell) => (
-                  <span key={`f:${cell.member}`} className="channel-chat__receipt channel-chat__receipt--failed">
-                    {t("collabGroup.chat.failedTo", { member: directoryTitle(cell.member) })}
-                  </span>
-                ))}
-              </div>
-            )}
+              ) : (
+                // tl2144 r2：普通气泡挂划选 marker（marker 契约与 transcript 内
+                // 各面同值 message；长文本折叠摘要条/展开钮在 marker 子树内，
+                // notice-line__text 含折叠 details 同款先例）。
+                <div className="channel-chat__bubble" data-transcript-selectable="message" onContextMenu={bubbleContextMenu}>
+                  {bodyContent}
+                </div>
+              )}
+              {(readMembers.length > 0 || failedMembers.length > 0) && (
+                <div className="channel-chat__receipts">
+                  {readMembers.map((cell) => (
+                    <span key={`r:${cell.member}`} className="channel-chat__receipt channel-chat__receipt--read">
+                      {t("collabGroup.chat.readBy", { member: directoryTitle(cell.member) })}
+                    </span>
+                  ))}
+                  {failedMembers.map((cell) => (
+                    <span key={`f:${cell.member}`} className="channel-chat__receipt channel-chat__receipt--failed">
+                      {t("collabGroup.chat.failedTo", { member: directoryTitle(cell.member) })}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         );
       })}

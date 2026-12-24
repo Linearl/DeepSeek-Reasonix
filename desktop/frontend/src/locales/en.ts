@@ -7348,6 +7348,14 @@ export const en = {
   "collabGroup.chat.humanMutedOn": "Mute: on",
   "collabGroup.chat.humanMutedOff": "Mute: off",
   "collabGroup.chat.humanMutedHint": "While muted this group raises no notifications; open the chat to read everything.",
+  // tl2463: sender avatars (default off; global toggle surfaced in the group
+  // detail drawer; the member-list avatar chips are the customization face).
+  "collabGroup.chat.avatarsOn": "Avatars: on",
+  "collabGroup.chat.avatarsOff": "Avatars: off",
+  "collabGroup.chat.avatarsHint": "When on, group message rows show sender avatars (applies to every group); click a member avatar in the list to customize.",
+  "collabGroup.chat.avatarUpload": "Change avatar for {name}",
+  "collabGroup.chat.avatarRemove": "Remove avatar",
+  "collabGroup.chat.avatarSetFailed": "Setting the avatar failed (image unreadable or storage full).",
   // tl1406: zero-delivery notice when an un-mentioned line lands in a human
   // group with no deputy (ruling Q3) — honest post-send feedback.
   "collabGroup.chat.deputylessHint": "No deputy in this group: this message was not pushed to any conversation (members can still see it in history). Set a deputy in the member list and resend, or @ a member directly.",

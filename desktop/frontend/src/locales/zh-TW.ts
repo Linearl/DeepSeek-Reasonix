@@ -7244,6 +7244,13 @@ export const zhTW: Record<DictKey, string> = {
   "collabGroup.chat.humanMutedOn": "免擾：開",
   "collabGroup.chat.humanMutedOff": "免擾：關",
   "collabGroup.chat.humanMutedHint": "開啟後該群訊息不產生通知；點開群聊仍可查看全部記錄。",
+  // tl2463: 發送者頭像（預設關；全域一個開關、群聊詳情為入口；成員列頭像即自訂面）。
+  "collabGroup.chat.avatarsOn": "頭像：開",
+  "collabGroup.chat.avatarsOff": "頭像：關",
+  "collabGroup.chat.avatarsHint": "開啟後群聊訊息列首顯示發送者頭像（對所有群聊生效）；點成員列表中的頭像可自訂。",
+  "collabGroup.chat.avatarUpload": "更換{name}的頭像",
+  "collabGroup.chat.avatarRemove": "移除頭像",
+  "collabGroup.chat.avatarSetFailed": "頭像設定失敗（圖片無法讀取或儲存空間不足）。",
   // tl1406：human 群未設副管理員時未 @ 發言零投遞——發送後的如實提示（Q3）。
   "collabGroup.chat.deputylessHint": "本群未設副管理員：這條訊息不會推送給任何會話（成員仍可在歷史中查看）。可在成員列表設為副管理員後重發，或直接 @ 具體成員。",
   // tl1564：任務分配卡（tl1406 確定性定向投遞的訊息，氣泡同位換裝）——

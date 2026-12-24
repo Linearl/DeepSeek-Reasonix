@@ -46318,6 +46318,77 @@ button.statusbar__mcp:focus-visible {
 .channel-chat__copy:focus-visible {
   color: var(--fg);
 }
+/* tl2463 群聊发送者头像（默认关）：开启时行改横向排布——他人=头像在左，
+   own=头像在右（社交布局，row-reverse），原纵向结构整体收进 rowbody
+   （flex 属性逐条同价，A1 关闭态布局零变化）。对齐轴随方向迁移：行
+   align-items 从 --own 的 flex-end（列向=右对齐）改为 avatars 态的
+   flex-start（行向=顶对齐），own 的右对齐下沉到 rowbody。 */
+.channel-chat__row--avatars {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 8px;
+}
+.channel-chat__row--avatars.channel-chat__row--own {
+  flex-direction: row-reverse;
+  align-items: flex-start;
+}
+.channel-chat__rowbody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.channel-chat__row--avatars.channel-chat__row--own .channel-chat__rowbody {
+  align-items: flex-end;
+}
+/* tl2463 头像本体：圆形单件，占位色/字号由组件按 size 内联注入（色值全部
+   var() token 引用）；自定义图 absolute cover 填充，加载完成（--on）才显示
+   ——回退层（首字母/图标）垫底，加载中不露白、失败即回落不裂图。 */
+.channel-chat__avatar {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  user-select: none;
+  font-weight: 600;
+  line-height: 1;
+}
+.channel-chat__avatarinitial {
+  pointer-events: none;
+}
+.channel-chat__avatarimg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+.channel-chat__avatarimg--on {
+  opacity: 1;
+}
+/* tl2463 详情成员行头像 chip：label 包裹（点按=换头像文件选择），覆盖
+   隐藏 input；边框弱化与成员行卡面同族。 */
+.channel-chat__memberavatar {
+  flex: 0 0 auto;
+  display: inline-flex;
+  cursor: pointer;
+}
+.channel-chat__memberavatar input[type="file"] {
+  display: none;
+}
+/* tl2463 详情抽屉头像开关行：与免扰行（__detailmute）同款排布，零新色面。 */
+.channel-chat__detailavatars {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 /* tl1564 派活卡：tl1406 确定性定向投递的消息在气泡同位换装任务分配卡
    （徽标 + 谁→谁 + 任务摘要）——复用消息流行结构，不新增独立入口。 */
 .channel-chat__dispatch {
