@@ -5,10 +5,8 @@ import (
 	"testing"
 )
 
-// tl2450 会话职责 system prompt 段单测。破坏即红对偶：段计数恰一份的断言在
-// 剥离逻辑被删时必红（ApplySessionDutySection 去掉 strip → 漂移/重复用例转
-// 红）；无职责零注入断言在「无职责也渲染」时必红（provider 可见面零变化
-// 守护，铁律 2）。
+// tl2450 会话职责 system prompt 段单测。破坏即红对偶：恰一份断言在剥离被删时
+// 必红；零注入断言在「无职责也渲染」时必红（provider 可见面零变化，铁律 2）。
 
 func countSessionDutyBlocks(prompt string) int {
 	return strings.Count(prompt, "<session-duty>")

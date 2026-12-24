@@ -15,20 +15,8 @@ import (
 	"reasonix/internal/tool"
 )
 
-// tl2450 会话职责 system prompt 注入控制面验收：
-//   - A1（新会话首轮请求前注入）：空会话绑定已登记职责的路径 → leading
-//     system prompt 恰含一份职责段——绑定发生在任何请求之前，无前缀缓存可
-//     失效，新会话启动注入的落地面；
-//   - A2 破坏即红（压缩前不注入）：带历史的旧会话绑定不注入；纯元数据写入
-//     （set_session_purpose / 桌面 pump 形态）不改运行中会话的 prompt——
-//     职责变更新增独立触发器即红；
-//   - A2 后半 + A4（压缩后刷新注入 & 不破坏 # Memory 重建）：旧会话一次
-//     全量压缩后职责段长出且恰一份，# Memory 区域仍在——走 endMaintenance
-//     → rebuildHostState → MemorySystemReload 真通路，闭包镜像 boot
-//     memoryReload 的职责段应用（真实 agent.ApplySessionDutySection）；
-//   - A3（职责变更下一次刷新点生效）：改元数据后再压一次，新值在、旧值不在；
-//   - tl-1194 保护条款①对偶：extension-owned base（baseOverridden）绑定钩子
-//     跳过，扩展段不被职责段改写。
+// tl2450 控制面验收：A1 首轮前注入、A2 压缩前不注入（红线）、A4 压缩后注入且
+// # Memory 仍在、A3 变更下一次刷新点生效、tl-1194 条款①扩展段跳过。
 
 func dutyFixture(t *testing.T) (ws, userDir string) {
 	t.Helper()

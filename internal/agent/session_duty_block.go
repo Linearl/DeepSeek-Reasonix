@@ -7,22 +7,9 @@ import (
 	"unicode/utf8"
 )
 
-// tl2450：会话职责（purpose/duties）system prompt 注入块。
-//
-// 职责此前只落通讯录元数据（BranchMeta.Purpose/Duties），靠宿主按相关性召回
-// 注入 session-context——召回不中即失效。本文件把职责渲染成 provider 可见的
-// system prompt 段，成为每次请求必带的稳定面。
-//
-// 注入点纪律（tl1741/tl2136 同构硬要求的延伸）：本块只允许在既有 system
-// prompt 重组点追加——boot 主路径、memoryReload 闭包（resume 归一化 + 维护
-// 收尾统一触发点）、control 的空会话绑定钩子（新会话首轮请求前）。禁止为
-// 职责变更新增独立刷新触发器（用户硬口径：旧对话只有既有刷新点才刷新）；
-// set_session_purpose 只改元数据，下一次刷新点才生效（快照语义）。
-//
-// 幂等性照抄 tl2136 先例（ApplyDecisionPatternsBlock）：职责内容可在两次重组
-// 之间漂移（用户改职责），剥离不能用精确内容后缀匹配（tl1859 形态），改用
-// 标签界定的区域正则，内容无关。无职责可注入 → 仅剥离旧段（自愈）+ 其余
-// 逐字节不变——无职责会话的 provider 可见面零变化。
+// tl2450：会话职责（purpose/duties）system prompt 注入块。职责此前只落通讯录
+// 元数据（BranchMeta.Purpose/Duties），召回不中即失效；本文件把它渲染成
+// provider 可见的稳定段。
 
 // sessionDutySectionRe matches one whole session-duty block including its
 // "\n\n" seam, so re-composition can strip stale copies whose content drifted
@@ -30,6 +17,12 @@ import (
 // drift). The block is only ever written by this file's appends at the
 // sanctioned assembly points; the model never writes into the system prompt,
 // so every match is our own residue.
+//
+// 注入点纪律（tl1741/tl2136 同构硬要求的延伸）：本块只允许在既有 system
+// prompt 重组点追加——boot 主路径、memoryReload 闭包（resume 归一化 + 维护
+// 收尾统一触发点）、control 的空会话绑定钩子（新会话首轮请求前）。禁止为
+// 职责变更新增独立刷新触发器（用户硬口径：旧对话只有既有刷新点才刷新）；
+// set_session_purpose 只改元数据，下一次刷新点才生效（快照语义）。
 var sessionDutySectionRe = regexp.MustCompile(`(?s)\n\n<session-duty>.*?</session-duty>`)
 
 // Injection budget caps (tl2450 护栏：强制常开面必须有上限)。职责文本由
