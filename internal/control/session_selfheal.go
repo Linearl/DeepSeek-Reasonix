@@ -49,7 +49,9 @@ func sessionSelfHealActive() bool {
 // false, nothing rewritten) and recovers internally, so it cannot break the
 // resume path.
 func (c *Controller) selfHealAfterResume(path string) {
-	c.rebuildHostState()
+	// tl2450（20261224 收紧）: a Resume is NOT a compaction — the session duty
+	// section must not surface here (A2 red line: 旧对话只在全局压缩后刷新注入).
+	c.rebuildHostState(false)
 	if !sessionSelfHealActive() || path == "" {
 		return
 	}

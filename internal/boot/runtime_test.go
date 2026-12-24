@@ -407,13 +407,13 @@ func TestBuildWiresMemorySystemReload(t *testing.T) {
 	if reload == nil {
 		t.Fatal("build should wire a post-compaction memory system-prompt reloader")
 	}
-	if got := reload(); strings.TrimSpace(got) == "" {
+	if got := reload(false); strings.TrimSpace(got) == "" {
 		t.Fatal("memory reloader produced an empty system prompt")
 	}
 	// With memory unchanged, the reloader must reproduce the same system
 	// message the controller is already carrying — proving the reloader
 	// regenerates the identical stable prefix from the same inputs.
-	if got, want := reload(), systemMessage(res.Controller.History()); strings.TrimSpace(got) != strings.TrimSpace(want) {
+	if got, want := reload(false), systemMessage(res.Controller.History()); strings.TrimSpace(got) != strings.TrimSpace(want) {
 		t.Fatalf("memory reloader diverged from the controller system message\n got: %.200q...\nwant: %.200q...", got, strings.TrimSpace(want))
 	}
 	// Simulate another session writing a memory document into the workspace:
@@ -422,7 +422,7 @@ func TestBuildWiresMemorySystemReload(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte("## Test memory note\n\nThis project prefers TAB indentation for tests.\n"), 0o644); err != nil {
 		t.Fatalf("write AGENTS.md: %v", err)
 	}
-	refreshed := reload()
+	refreshed := reload(false)
 	if !strings.Contains(refreshed, "prefers TAB indentation") {
 		t.Fatalf("memory reloader did not pick up the newly written memory document\n got: %.200q...", refreshed)
 	}

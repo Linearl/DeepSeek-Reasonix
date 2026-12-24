@@ -507,7 +507,7 @@ type Controller struct {
 	// terminal from "interrupted by cancel" to failed-with-cause, so an
 	// automatic abort is never recorded as a user stop or a silent finish.
 	preflightStallAbort *preflightStallAbort
-	memorySystemReload  func() string
+	memorySystemReload  func(withDuty bool) string
 	// closed marks the controller as terminally torn down (close() ran). It
 	// seals turn admission: without it, a submit arriving AFTER close cleared
 	// the parked queue — but while a still-running turn's TurnDone delivery
@@ -924,10 +924,10 @@ type Options struct {
 	VisionModelSelector    func(string, string) (string, bool)
 	// MemorySystemReload regenerates only the memory (# Memory) region of the
 	// system prompt from the latest on-disk memory. When set, the controller
-	// calls it after each compaction and replaces the executor session's
-	// leading system message, so a low-frequency cache-reset point also
-	// refreshes durable memory. nil disables the behavior.
-	MemorySystemReload func() string
+	// calls it after each compaction and replaces the session's leading
+	// system message, refreshing durable memory. nil disables it.
+	// tl2450: withDuty=true ONLY from the compaction face, else strip-only.
+	MemorySystemReload func(withDuty bool) string
 	// ModelCapabilityResolver returns the adapter/config-resolved metadata for
 	// the exact active model. Nil keeps the legacy config-only behavior.
 	ModelCapabilityResolver func(*config.ProviderEntry) config.ResolvedModelCapability
@@ -1323,8 +1323,8 @@ func New(opts Options) *Controller {
 		c.executor.SetCompactionSettledHook(c.onCompactionSettled)
 		// tl-1194 压缩后宿主状态刷新: rebuild host-owned state (memory region,
 		// live snapshot) from the same deferred release, strictly BEFORE the
-		// settle hook so released parked turns observe the refreshed state.
-		c.executor.SetHostStateRebuildHook(c.rebuildHostState)
+		// settle hook (tl2450: these releases ARE compaction exits, withDuty=true).
+		c.executor.SetHostStateRebuildHook(func() { c.rebuildHostState(true) })
 		// tl1357b 必做2: guidance recorded unapplied with no durable row behind
 		// it (in-memory Steer face / flush legacy entries) docks a manifest row
 		// so it survives a process exit as resendable work.
@@ -8725,7 +8725,7 @@ func (c *Controller) emitPlanModeReadOnlyCommandTrustResult(r PlanModeReadOnlyCo
 	}
 }
 
-func (c *Controller) MemorySystemReload() func() string {
+func (c *Controller) MemorySystemReload() func(withDuty bool) string {
 	if c == nil {
 		return nil
 	}
@@ -8762,7 +8762,7 @@ func (c *Controller) MemorySystemReload() func() string {
 // 拍板: no runtime re-surfacing scenario — explicit exception, FORK.md). Step
 // 4 (resume normalization) landed in tl1735: selfHealAfterResume calls this
 // function on every Resume, OUTSIDE the sessionSelfHealActive gate.
-func (c *Controller) rebuildHostState() {
+func (c *Controller) rebuildHostState(withDuty bool) {
 	// tl1735 (B2-3): elapsed probe — refresh duration must be observable
 	// (架构方案 验收⑥ p95 < 100ms 口径). The probe covers step 1 + step 2
 	// (reload + compose + prompt swap + live-snapshot re-read); the panic
@@ -8789,7 +8789,7 @@ func (c *Controller) rebuildHostState() {
 	c.mu.Unlock()
 	promptChanged := false
 	if !overridden && sess != nil {
-		if prompt := reload(); prompt != "" {
+		if prompt := reload(withDuty); prompt != "" {
 			promptChanged = sess.SetLeadingSystemPromptWithReason(prompt, compactMemoryRefreshReason)
 			if promptChanged {
 				slog.Info("memory region of the system prompt refreshed after maintenance", "reason", compactMemoryRefreshReason)
@@ -8823,13 +8823,17 @@ const compactMemoryRefreshReason = "compact_memory_refresh"
 // identical to a rebuild (tl-1194 保护条款②: same constraints as clause ①).
 // An extension-owned base passes through untouched, and a nil closure
 // (tests/bench builds without boot wiring) falls back to the boot copy.
+// tl2450: the duty section is composed withDuty=false here — at /new time the
+// bound path is still the OUTGOING conversation's, so reading it would stamp
+// the old session's duty onto the new one; the new conversation's duty enters
+// via the fresh-bind hook once SetFreshSessionPath lands.
 func (c *Controller) freshSessionBasePrompt() string {
 	base := c.basePrompt()
 	if c.promptBaseOverridden() {
 		return base
 	}
 	if reload := c.MemorySystemReload(); reload != nil {
-		if rebuilt := reload(); rebuilt != "" {
+		if rebuilt := reload(false); rebuilt != "" {
 			return rebuilt
 		}
 	}

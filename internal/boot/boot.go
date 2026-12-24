@@ -1175,53 +1175,60 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	// tl1683/assembly reuse 同一 memory.FingerprintFor 机制：facts+standing
 	// docs 的 stat，无文件内容读）没变即原样复用上次重组结果，存储真变更才
 	// 重读盘。闭包内变量即缓存，一个 controller 一个 lineage，无跨会话共享面。
+	// tl2450（收紧）：withDuty 门控职责段——压缩收尾面之外 strip-only。
 	var reloadMemoMu sync.Mutex // tl2181：resume 与维护收尾两链可能并发进闭包
 	var reloadMemoFingerprint string
-	var reloadMemoPrompt string
+	var reloadMemoBase string
 	var reloadMemoDutyPath string
 	var reloadMemoDutySection string
-	var memoryReload = func() string {
+	var reloadMemoDuty string
+	var memoryReload = func(withDuty bool) string {
 		reloadMemoMu.Lock()
 		defer reloadMemoMu.Unlock()
+		reloadOpts := memory.Options{CWD: root, UserDir: config.MemoryUserDir()}
+		fingerprint := memory.FingerprintFor(reloadOpts)
+		if fingerprint != reloadMemoFingerprint || reloadMemoBase == "" {
+			rebuilt := memory.Compose(sysPromptBase, memory.Load(reloadOpts))
+			// Mirror the boot-time assembly exactly: base + memory + skills
+			// policy block. This used to append the skills index instead, which
+			// boot never puts in the system prompt (the catalog travels in the
+			// session-context snapshot), so the first compaction of every session
+			// shifted the provider-visible prefix and dropped the policy block.
+			if implicitSkillInvocation {
+				rebuilt += "\n\n" + skill.InvocationPolicyBlock()
+			}
+			// 任务 1005 C4 → tl1741：sessionCollab 撤开关常开，boot 在 skills policy
+			// 之后追加通讯录索引段。压缩后的 memory 重建必须与 boot 同构，否则
+			// 会话在首次压缩后就丢掉该段教学（模型会对「通讯录」答 no such tool）。
+			// tl1859：与 boot 主路径共用幂等追加点（输入来自 sysPromptBase，无旧
+			// 段时行为与裸追加逐字节等价）。
+			// tl2136：同构硬要求扩到决策模式块——boot 闭包旧底稿（sysPromptBase）
+			// 不含动态追加段，若块只拼进 boot 主路径，旧会话压缩后块不长出（要等
+			// 重启）。走同一个 applyPromptTailBlocks，块从固化文件现读现拼：旧会话
+			// 一次全量压缩后注入即生效（方案 B 拍板第 3 点）。
+			rebuilt = applyPromptTailBlocks(rebuilt, dpBlockOpts)
+			reloadMemoBase = rebuilt
+			reloadMemoFingerprint = fingerprint
+		}
+		if !withDuty {
+			// tl2450: strip-only — non-compaction face (A2 red line); base
+			// itself carries none, the strip keeps that literal.
+			return agent.ApplySessionDutySection(reloadMemoBase, "")
+		}
 		dutyPath := ""
 		if dutySessionPath != nil {
 			dutyPath = dutySessionPath()
 		}
 		dutySection := agent.SessionDutySection(dutyPath)
-		reloadOpts := memory.Options{CWD: root, UserDir: config.MemoryUserDir()}
-		fingerprint := memory.FingerprintFor(reloadOpts)
-		// tl2450: the memo key carries the live duty path and section too — a
-		// rebind or a set_session_purpose must recompose (fresh sidecar read,
-		// sub-ms), else session A's duty sticks into B / a change never lands.
-		if fingerprint == reloadMemoFingerprint && dutyPath == reloadMemoDutyPath &&
-			dutySection == reloadMemoDutySection && reloadMemoPrompt != "" {
-			return reloadMemoPrompt
+		// tl2450: duty memo keys on the live path+section — a rebind or a
+		// set_session_purpose must recompose (sub-ms sidecar read).
+		if dutyPath == reloadMemoDutyPath && dutySection == reloadMemoDutySection && reloadMemoDuty != "" {
+			return reloadMemoDuty
 		}
-		rebuilt := memory.Compose(sysPromptBase, memory.Load(reloadOpts))
-		// Mirror the boot-time assembly exactly: base + memory + skills policy
-		// block. This used to append the skills index instead, which
-		// boot never puts in the system prompt (the catalog travels in the
-		// session-context snapshot), so the first compaction of every session
-		// shifted the provider-visible prefix and dropped the policy block.
-		if implicitSkillInvocation {
-			rebuilt += "\n\n" + skill.InvocationPolicyBlock()
-		}
-		// 任务 1005 C4 → tl1741：sessionCollab 撤开关常开，boot 在 skills policy
-		// 之后追加通讯录索引段。压缩后的 memory 重建必须与 boot 同构，否则
-		// 会话在首次压缩后就丢掉该段教学（模型会对「通讯录」答 no such tool）。
-		// tl1859：与 boot 主路径共用幂等追加点（输入来自 sysPromptBase，无旧
-		// 段时行为与裸追加逐字节等价）。
-		// tl2136：同构硬要求扩到决策模式块——boot 闭包旧底稿（sysPromptBase）
-		// 不含动态追加段，若块只拼进 boot 主路径，旧会话压缩后块不长出（要等
-		// 重启）。走同一个 applyPromptTailBlocks，块从固化文件现读现拼：旧会话
-		// 一次全量压缩后注入即生效（方案 B 拍板第 3 点）。
-		rebuilt = applyPromptTailBlocks(rebuilt, dpBlockOpts)
-		// tl2450：职责段收尾（同 boot 主路径的应用点次序：tail 块之后、恰一份）。
-		rebuilt = agent.ApplySessionDutySection(rebuilt, dutySection)
-		reloadMemoFingerprint = fingerprint
+		rebuilt := agent.ApplySessionDutySection(reloadMemoBase, dutySection)
 		reloadMemoDutyPath = dutyPath
 		reloadMemoDutySection = dutySection
-		reloadMemoPrompt = rebuilt
+		reloadMemoDuty = rebuilt
 		return rebuilt
 	}
 

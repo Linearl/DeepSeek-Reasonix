@@ -4350,10 +4350,10 @@
       "essay": 5
     },
     "internal/boot/boot.go": {
-      "complexity": 353,
+      "complexity": 355,
       "essay": 343,
-      "file-size": 3849,
-      "function-size": 2925,
+      "file-size": 3856,
+      "function-size": 2932,
       "narrative": 4
     },
     "internal/boot/boot_safe_mode_test.go": {

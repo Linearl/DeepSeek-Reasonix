@@ -156,11 +156,16 @@ func dutyCompactFixture(t *testing.T, ws, userDir string, calls *atomic.Int64) (
 		SessionDir: ws,
 		Label:      "test",
 		Memory:     memory.Load(memory.Options{CWD: ws, UserDir: userDir}),
-		MemorySystemReload: func() string {
+		MemorySystemReload: func(withDuty bool) string {
 			calls.Add(1)
 			rebuilt := memory.Compose("base prompt", memory.Load(memory.Options{CWD: ws, UserDir: userDir}))
-			// tl2450 镜像 boot memoryReload：职责段活路径现读现拼。
-			return agent.ApplySessionDutySection(rebuilt, agent.SessionDutySection(exec.SessionPath()))
+			// tl2450 镜像 boot memoryReload：职责段按重组来源门控——压缩收尾
+			// (withDuty) 才现读现拼，其余面 strip-only（A2 红线）。
+			section := ""
+			if withDuty {
+				section = agent.SessionDutySection(exec.SessionPath())
+			}
+			return agent.ApplySessionDutySection(rebuilt, section)
 		},
 	})
 	return c, exec, path
@@ -194,15 +199,46 @@ func TestFullCompactionSurfacesSessionDutyAndKeepsMemoryRegion(t *testing.T) {
 	}
 
 	// A3：职责变更 → 下一次刷新点生效，旧值不漂移。第二次刷新直接走
-	// rebuildHostState（endMaintenance 收尾与 Resume 归一化共用的同一个刷新
-	// 面实现；第二次全量压缩对已折叠会话是合法的 no-op 拒绝，不必再造史）。
+	// rebuildHostState(true)（白盒模拟压缩收尾钩子——withDuty=true 的唯一生产
+	// 入口；第二次全量压缩对已折叠会话是合法的 no-op 拒绝，不必再造史）。
 	registerDuty(t, path, "改版后的职责")
-	c.rebuildHostState()
+	c.rebuildHostState(true)
 	prompt = leadingSystem(t, exec)
 	if got := dutyBlocks(prompt); got != 1 {
 		t.Fatalf("re-composition must keep exactly one duty section, got %d:\n%.600q", got, prompt)
 	}
 	if !strings.Contains(prompt, "改版后的职责") || strings.Contains(prompt, "\n目的（purpose）：压缩面验收职责\n") {
 		t.Fatalf("the duty change must land at the next refresh point without stale drift:\n%.600q", prompt)
+	}
+}
+
+// A2 新反例（20261224 口径收紧，用户拍板）：非压缩性 Resume 重组不注入职责段
+// ——走真通路 Resume → selfHealAfterResume → rebuildHostState(false) →
+// reload(false)（tl1735 的 resume 归一化面），已登记职责的旧会话在首次 Resume
+// 后 prompt 不得含职责段；压缩收尾面（rebuildHostState(true)）之后才长出。
+// 破坏即红：把 Resume 面改回 withDuty=true（或删掉来源门控）本用例红。
+func TestNonCompactionResumeKeepsSessionDutyOut(t *testing.T) {
+	ws, userDir := dutyFixture(t)
+	var calls atomic.Int64
+	c, exec, path := dutyCompactFixture(t, ws, userDir, &calls)
+
+	// 职责在 Resume 之前已登记（旧会话带既有职责打开的形态）。
+	registerDuty(t, path, "首次 Resume 不得注入的职责")
+
+	// 真通路：Resume（内部 selfHealAfterResume → rebuildHostState(false)）。
+	c.Resume(exec.Session(), path)
+
+	if got := leadingSystem(t, exec); dutyBlocks(got) != 0 {
+		t.Fatalf("a non-compaction resume recomposition must NOT surface the duty section (A2 red line):\n%.600q", got)
+	}
+
+	// 对照：同一会话压缩收尾面（withDuty=true 的唯一生产入口）后职责段长出。
+	c.rebuildHostState(true)
+	prompt := leadingSystem(t, exec)
+	if got := dutyBlocks(prompt); got != 1 {
+		t.Fatalf("the compaction face must compose the duty section exactly once, got %d:\n%.600q", got, prompt)
+	}
+	if !strings.Contains(prompt, "首次 Resume 不得注入的职责") {
+		t.Fatalf("the duty section must carry the registered purpose:\n%.600q", prompt)
 	}
 }

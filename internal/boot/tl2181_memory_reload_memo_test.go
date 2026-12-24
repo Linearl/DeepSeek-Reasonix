@@ -58,11 +58,11 @@ func TestTL2181MemoryReloadMemoizesUnchangedStore(t *testing.T) {
 		t.Fatal("boot 未接线 memoryReload 闭包")
 	}
 
-	r1 := reload()
+	r1 := reload(false)
 	if !strings.Contains(r1, "tl2181 standing base") {
 		t.Fatalf("首轮 reload 未携带 standing doc 内容（观察探针不成立，先修用例）：\n%s", tailOf(r1, 400))
 	}
-	r2 := reload()
+	r2 := reload(false)
 	if r2 != r1 {
 		t.Fatal("未变更存储下两次 reload 结果不一致：重组不确定或记忆化误失效")
 	}
@@ -83,7 +83,7 @@ func TestTL2181MemoryReloadMemoizesUnchangedStore(t *testing.T) {
 	if err := os.Chtimes(filepath.Join(dir, "REASONIX.md"), origFi.ModTime(), origFi.ModTime()); err != nil {
 		t.Fatalf("restore mtime: %v", err)
 	}
-	r3 := reload()
+	r3 := reload(false)
 	if r3 != r1 {
 		t.Fatalf("stat 指纹未变但 reload 重读了盘（记忆化缺失/失效），返回了新内容：\n%s", tailOf(r3, 400))
 	}
@@ -91,7 +91,7 @@ func TestTL2181MemoryReloadMemoizesUnchangedStore(t *testing.T) {
 	// 真实变更：新增 AGENTS.md（指纹候选 + standing 载体双身份）→ 指纹失配
 	// → 必须重组且携带新文（不得拿旧文冒充）。
 	writeFile(t, dir, "AGENTS.md", "tl2181 agents standing\n")
-	r4 := reload()
+	r4 := reload(false)
 	if !strings.Contains(r4, "tl2181 agents standing") {
 		t.Fatalf("存储真实变更后 reload 未重组（记忆化黏性冒充最新）：\n%s", tailOf(r4, 400))
 	}

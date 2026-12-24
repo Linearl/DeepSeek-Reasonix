@@ -46,8 +46,8 @@ func memoryRefreshFixture(t *testing.T) (ws, userDir string) {
 // countingMemoryReload mirrors the boot memoryReload closure (memory.Compose
 // over a fresh disk load) and counts invocations, so tests can tell "the
 // rebuild never ran" apart from "the rebuild ran but wrote nothing".
-func countingMemoryReload(base, ws, userDir string, calls *atomic.Int64) func() string {
-	return func() string {
+func countingMemoryReload(base, ws, userDir string, calls *atomic.Int64) func(bool) string {
+	return func(bool) string {
 		calls.Add(1)
 		return memory.Compose(base, memory.Load(memory.Options{CWD: ws, UserDir: userDir}))
 	}
@@ -132,13 +132,13 @@ func TestRebuildHostStateReplacesLeadingSystem(t *testing.T) {
 		Executor:   exec,
 		SessionDir: dir,
 		Label:      "test",
-		MemorySystemReload: func() string {
+		MemorySystemReload: func(bool) string {
 			called++
 			return "base + policies + [new memory loaded from disk] + skills"
 		},
 	})
 
-	c.rebuildHostState()
+	c.rebuildHostState(false)
 
 	if called == 0 {
 		t.Fatal("memorySystemReload should be invoked")
@@ -164,15 +164,15 @@ func TestRebuildHostStateNoopWithoutReloaderOrSession(t *testing.T) {
 
 	// No reloader installed → no-op, session untouched.
 	c := New(Options{Executor: exec, SessionDir: dir, Label: "test"})
-	c.rebuildHostState()
+	c.rebuildHostState(false)
 	if got := exec.Session().Snapshot()[0].Content; got != "sys" {
 		t.Fatalf("system changed without reloader: %q", got)
 	}
 
 	// Reloader present but no executor → no panic.
-	c2 := New(Options{SessionDir: dir, Label: "test", MemorySystemReload: func() string { return "x" }})
+	c2 := New(Options{SessionDir: dir, Label: "test", MemorySystemReload: func(bool) string { return "x" }})
 	c2.executor = nil
-	c2.rebuildHostState()
+	c2.rebuildHostState(false)
 }
 
 // TestCompactRefreshesMemoryRegionFromDisk covers acceptance ①+⑦: a marker
@@ -414,7 +414,7 @@ func TestRebuildFromDiskReflectsExternalFrontmatterEdit(t *testing.T) {
 		t.Fatalf("fixture path moved: %q -> %q", factPath, newPath)
 	}
 
-	c.rebuildHostState()
+	c.rebuildHostState(false)
 
 	got := c.Memory().PinnedGuidance
 	if len(got) != 1 || !strings.Contains(got[0].Body, "NEW-PINNED-BODY-EVIDENCE") {
@@ -444,7 +444,7 @@ func TestFreshSessionBasePromptGating(t *testing.T) {
 		Executor:           exec,
 		SessionDir:         dir,
 		Label:              "test",
-		MemorySystemReload: func() string { calls++; return "reload output ZZ" },
+		MemorySystemReload: func(bool) string { calls++; return "reload output ZZ" },
 	})
 	if got := c.freshSessionBasePrompt(); got != "reload output ZZ" {
 		t.Fatalf("wired reloader bypassed: %q", got)
@@ -596,7 +596,7 @@ func TestResumeRebuildPanicInjectionKeepsPromptAndSession(t *testing.T) {
 		Label:                  "test",
 		DisableColdResumePrune: true,
 		Memory:                 memory.Load(memory.Options{CWD: ws, UserDir: userDir}),
-		MemorySystemReload: func() string {
+		MemorySystemReload: func(bool) string {
 			reloadCalls.Add(1)
 			panic("injected rebuild panic (tl1735 B2-2)")
 		},
@@ -639,7 +639,7 @@ func TestRebuildHostStateEmitsElapsedProbe(t *testing.T) {
 		MemorySystemReload: countingMemoryReload("base prompt", ws, userDir, &calls),
 	})
 
-	c.rebuildHostState()
+	c.rebuildHostState(false)
 
 	out := buf.String()
 	if !strings.Contains(out, "host state rebuild finished") {

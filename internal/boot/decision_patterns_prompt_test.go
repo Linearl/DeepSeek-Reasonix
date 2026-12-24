@@ -117,7 +117,7 @@ func TestMemoryReloadSurfacesDecisionPatternsBlockForOldSessions(t *testing.T) {
 	if reload == nil {
 		t.Fatal("boot must wire MemorySystemReload")
 	}
-	rebuilt := reload()
+	rebuilt := reload(false)
 	if rebuilt == "" {
 		t.Fatal("memoryReload returned an empty prompt")
 	}
@@ -144,8 +144,8 @@ func TestMemoryReloadObeysSwitchOff(t *testing.T) {
 	if reload == nil {
 		t.Fatal("boot must wire MemorySystemReload")
 	}
-	if got := tl2136CountBlocks(reload()); got != 0 {
-		t.Fatalf("switch-off reload must not inject, got %d blocks:\n%.600q", got, reload())
+	if got := tl2136CountBlocks(reload(false)); got != 0 {
+		t.Fatalf("switch-off reload must not inject, got %d blocks:\n%.600q", got, reload(false))
 	}
 }
 
