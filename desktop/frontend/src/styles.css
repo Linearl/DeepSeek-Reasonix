@@ -385,6 +385,18 @@
   --mono: var(--font-mono);
   --sans: var(--font-ui);
   --font-sans: var(--font-ui);
+
+  /* tl2441 统一视觉规则层（增量变量层）——记录卡配方：completion-report /
+     collab-card 等同族「记录型卡片」共用一套表面配方。规则：
+     ① 值只从既有语义变量派生（含 color-mix），禁止裸色值——主题风格六套、
+        主题包与自定义覆盖全部自动跟随，截图示意色不得经此层固化；
+     ② 定义只此一处，消费面一律 var 引用，禁 fallback 载荷（防 #hex 走私），
+        不在主题块复述（双真相源禁令）；
+     ③ 信息层级/间距/状态语义/焦点的完整规则表与正反例、检查清单见
+        desktop/frontend/DESIGN.md「统一视觉规则」章节（与样式入口同源）。 */
+  --record-card-bg: color-mix(in srgb, var(--bg-soft) 72%, var(--bg-elev));
+  --record-card-border: var(--border-soft);
+  --record-card-fg: var(--fg-dim);
 }
 
 :root[data-platform="windows"] {
@@ -4812,10 +4824,11 @@ a[href] {
 .completion-report {
   margin-top: 10px;
   padding: 0 12px;
-  border: 1px solid var(--border-soft);
+  /* tl2441: 表面配方走记录卡规则层 token（原内联值等值迁移，零视觉差）。 */
+  border: 1px solid var(--record-card-border);
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--bg-soft) 72%, var(--bg-elev));
-  color: var(--fg-dim);
+  background: var(--record-card-bg);
+  color: var(--record-card-fg);
   font-size: var(--text-md);
   line-height: 1.45;
 }
@@ -4825,7 +4838,7 @@ a[href] {
   gap: 6px;
   min-height: 34px;
   color: var(--fg);
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
   font-size: var(--text-md);
   cursor: pointer;
   list-style: none;
@@ -4865,7 +4878,7 @@ a[href] {
 }
 .completion-report__row dt {
   color: var(--fg-faint);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   white-space: nowrap;
 }
 .completion-report__row dd {
@@ -4911,15 +4924,16 @@ a[href] {
 .collab-card {
   margin-top: 10px;
   padding: 10px 12px;
-  border: 1px solid var(--border-soft);
+  /* tl2441: 同 completion-report 共用记录卡配方 token（原内联值等值迁移）。 */
+  border: 1px solid var(--record-card-border);
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--bg-soft) 72%, var(--bg-elev));
-  color: var(--fg-dim);
+  background: var(--record-card-bg);
+  color: var(--record-card-fg);
   font-size: var(--text-md);
   line-height: 1.45;
 }
 .collab-card--failed {
-  border-color: color-mix(in srgb, var(--danger, #d9534f) 45%, var(--border-soft));
+  border-color: color-mix(in srgb, var(--danger, #d9534f) 45%, var(--record-card-border));
 }
 .collab-card__head {
   display: flex;
@@ -4928,7 +4942,7 @@ a[href] {
   gap: 6px;
   margin-bottom: 8px;
   color: var(--fg);
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
 }
 /* tl1890 Batch 4: 协作卡标题——head 行内的任务名（status 徽章右、name 左） */
 .collab-card__title {
@@ -32729,7 +32743,10 @@ button.statusbar__mcp:focus-visible {
   color: var(--fg-faint);
   font: inherit;
   font-size: var(--text-sm);
-  font-weight: 560;
+  /* tl2441: 字重归档三档阶梯（原 560 散值；400/500/600 渲染档位里 560 本就
+     取 600，静态字库零差、可变字库微加粗同向 tl2437 标签可读）。树内其余
+     560 属既有遗留，不在此处扩散或回改（DESIGN.md 字重三档纪律）。 */
+  font-weight: var(--font-weight-strong);
 }
 
 .workbench-dock__tab svg {
@@ -45174,11 +45191,23 @@ button.statusbar__mcp:focus-visible {
 .collab-inbox-panel__state--on {
   border-color: var(--accent);
   color: var(--accent);
+  /* tl2441: 选中态的非颜色通道——字重 medium 与未选（400）区分。主题主色
+     接近错误色时选中与失败不得混淆（验收矩阵第 2 行），选中态不能只靠
+     accent 色相辨认；视图/排序切换选中态本就带 strong 字重（下方覆写）。 */
+  font-weight: var(--font-weight-medium);
 }
 /* tl1575（tl1558 B2-17）：信件视图切换钮补 hover（选中态不覆盖）。 */
 .collab-inbox-panel__state:not(.collab-inbox-panel__state--on):hover {
   background: var(--bg-soft);
   color: var(--fg);
+}
+/* tl2441: bucket/state（筛选桶/视图切换/状态过滤钮）补键盘焦点环——原无
+   :focus-visible 规则、仅剩浏览器默认 outline，形态与 .btn 家族（--focus-ring
+   契约）不一致；无默认视图变化（仅键盘聚焦时可见）。 */
+.collab-inbox-panel__bucket:focus-visible,
+.collab-inbox-panel__state:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 .collab-inbox-panel__filters {
   display: flex;

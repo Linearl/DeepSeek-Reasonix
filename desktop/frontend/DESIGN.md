@@ -209,16 +209,103 @@ discipline」（单写者 / generation fence / 几何事务），碰任何能移
 标记标题拖拽区，交互子元素必须 `no-drag` 退出；styles.css 末尾追加的实验开关样式段
 （如 `data-tab-tier`）须写明「开关关闭时不命中」。
 
-## ⑤ Do / Don't 收口
+## ⑤ 统一视觉规则（信息层级 / 间距分区 / 状态语义 / 焦点禁用）
+
+出处：tl2441（2026-12-23 立项，依据《Reasonix 桌面体验评估》补充专项）。规则层落
+`styles.css` `:root`「tl2441 统一视觉规则层」段（现有 `--record-card-*` 配方）+
+本节规则表；守护件 `src/__tests__/tl2441-visual-rules.test.ts`。**边界**：不重做
+主题系统、不换默认主题/用户配色/品牌色、不统一成某张截图、不加设置开关、不全局
+替换原生控件；配色永远跟随用户主题（graphite/aurora/slate/carbon/nocturne/amber
+× 亮暗自动/自定义主题包），本节只统一**表达方式**，不固化任何截图的色相明暗。
+
+### 信息层级（四层，真实样例）
+
+| 层级 | 表达通道 | 真实样例 | 禁止 |
+| --- | --- | --- | --- |
+| 标题/卡头 | 正文同字号 + `--font-weight-strong` + `--fg` | `.completion-report__summary`、`.collab-card__head`、`.collab-inbox-panel__batchcount` | 不靠放大字号撑层级（紧凑卡头同字号+字重是合法形态；面板级标题才升一档，见 ③ 项目树组标题） |
+| 正文/关键内容 | `--text-*` 阶梯 + `--fg` / `--text-2` | `.completion-report__row dd`（Markdown 正文） | 不写阶梯外字号散值（①） |
+| 次要信息/标签 | `--text-3`（`--fg-faint`）+ `--font-weight-medium` | `.completion-report__row dt`、`.collab-inbox-panel__batchscope` | 不用于关键信息（下行） |
+| 关键计数/期限/金额 | ≥`--text-sm` + `--font-weight-strong` + 正文字色，紧跟操作上下文 | `.collab-inbox-panel__batchcount`（已选 N） | **不得缩成脚注**（text-3 小字弱色即违反） |
+
+- 普通信息靠**留白与对齐**分层（间距阶梯见 ③：4/6/8/10/12/16/24）；独立操作或
+  需分区时才加边界；**阴影只给遮挡下层的浮层**（body portal 浮层契约见 ④），
+  平铺卡片不靠阴影分层（记录卡用边框+底色微差）。
+- 删装饰小字、口号和重复解释；风险与结果提示保留（如 `__confirmnote`、
+  `__cleanstatus`）。
+- 正文 14–16px / 控件 13–14px 是**对照起点**，不是硬编码目标：一律消费 `--text-*`
+  × `--font-scale` 跟随用户字号与密度设置（①），任何面不得绕过。
+
+### 状态语义（选中 / 主动作 / 待核实 / 失败 / 危险）
+
+| 状态 | 语义 token | **非颜色通道（必须至少一条）** | 真实样例 |
+| --- | --- | --- | --- |
+| 选中 | `--accent`（描边/文字）、`--accent-soft`（底） | 字重（选中 `--font-weight-medium/strong` vs 未选 400）+ 结构（背景块/描边形状） | `.collab-inbox-panel__bucket--on`、`.collab-inbox-panel__state--on`、`.workbench-dock__tab--active` |
+| 主动作 | `--control-primary-bg/fg` | 字重 600 + 位置（动作区首位） | `.btn--primary` |
+| 待核实 | `--warn` 系 | 文字语义 + 处置键（「刷新核对」），不自动消失 | `.collab-inbox-panel__cleanstatus--unknown` |
+| 失败 | `--err` / `--danger` | 文字语义 + `role=alert` + 处置键（「知道了」）；记录卡另加失败描边 | `.collab-inbox-panel__cleanstatus--failed`、`.collab-card--failed` |
+| 危险动作 | `--button-danger-*`（描边钮）/ `--warn` 描边（低权维护档） | 明确动词文案 + 二次确认 + 处置位置分组 | `.collab-inbox-panel__clearall`、`__cleannow`、`__confirmnote` |
+| 忙碌/禁用 | `opacity: 0.52`（按钮）/ `0.4`（菜单项） | **保布局**（不塌缩、不换文案）；忙碌另带 `role=status` 文字 | `.btn:disabled`、`.menu__item` |
+
+- **反例钉**（验收矩阵「主题主色接近错误色也不混淆选择与失败」）：选中态不得
+  只靠 accent 色相——必须有字重或结构通道；失败态必须有文字/ARIA 通道。守护件
+  第 ③ 组断言钉住；组件内写截图固定色由 `check:color-ratchet` + assert3 检出。
+- 状态色只用语义态，不借 `--err`/`--ok` 做纯装饰（② 既有纪律）。
+
+### 焦点与禁用
+
+- 键盘焦点**一律可见**，只允许两形态：
+  1. `outline: none` + `box-shadow: var(--focus-ring)` —— 按钮/输入/记录卡 family
+     （`.btn`、`.completion-report__summary`、`.collab-inbox-panel__bucket/state`）；
+  2. `outline: 2px solid var(--accent)`（可带负 offset 内缩）—— 芯片/标签页 family
+     （`.workbench-dock__tab`）。
+  `outline: none` 无替代 = 设计系统缺陷。
+- 命中区：交互控件 ≥24px 高（`--button-height` 34 / `--button-small-height` 30；
+  dock tab 24px 是 chrome 密度例外白名单，新控件不得再申请低于 30px）。
+- 禁用态保布局（见上表），不禁用改为降权用 ghost/secondary 语义钮。
+
+### 正反例
+
+正例（tl2441 已落地，可对照）：
+
+- 记录卡配方 token：`--record-card-bg/border/fg` 唯一定义、值全派生
+  （`color-mix(var(--bg-soft) 72%, var(--bg-elev))` 等），`.completion-report` 与
+  `.collab-card` 同族共用；六风格×亮暗、主题包覆盖、恢复默认全部自动跟随——
+  新增主题无需改组件。
+- 信箱筛选/状态钮：选中态字重通道 + `--focus-ring` 焦点环（原仅浏览器默认
+  outline）；右栏 tab 字重归档三档阶梯。
+
+反例（守护件/门禁会红）：
+
+- 组件内写截图固定色（`#hex`/`rgba` 直写）——ratchet + assert3 检出。
+- 规则 token 带 fallback 载荷（`var(--record-card-bg, #fff)` 走私固定色）——守护件 ⑥。
+- 选中态只改颜色不加字重/结构通道——守护件 ③。
+- `outline: none` 不给替代焦点形态；禁用态塌缩布局；关键期限缩成 `--text-3` 脚注。
+
+### 改 UI 检查清单（过一遍再交付）
+
+1. 层级四层是否只用既有通道？关键计数/期限/金额有无被缩成脚注？
+2. 去色测试：选中/待核实/失败/危险四态去掉颜色后仍可辨？（字重/文字/结构通道）
+3. 主题跟随：新样式是否零裸色、只消费语义 token 或其派生？（`check:css` 第三查
+   + `check:color-ratchet` + `theme-*-browser` bench 对照亮暗/自定义主题）
+4. 焦点：新交互控件键盘焦点可见，且是两合法形态之一？
+5. 分区：先留白对齐，再边界，最后才阴影（浮层限定）？
+6. 文案改动三语同步（zh/zh-TW/en）；风险与结果提示不删。
+7. 门禁：`pnpm check:css`、`node scripts/check-css-color-ratchet.mjs`、
+   `node scripts/tsx-test.mjs src/__tests__/tl2441-visual-rules.test.ts`（及涉及
+   tl2437 面时其守护件）全绿；bundle 预算（`check:bundle`）关注增量。
+
+## ⑥ Do / Don't 收口
 
 Do：
 
 - 字号走 `--text-*` / `--font-*` 语义别名；颜色走语义 token + `color-mix` 派生；
   z-index 走 `--z-*`（对位 `check:css` 三查）。
+- 新状态表达必须带至少一条非颜色通道（⑤ 状态语义表）；新交互控件焦点走
+  `--focus-ring` 或 outline accent 两形态之一；关键计数/期限/金额不缩成脚注。
 - 新弹窗/浮层先查宽度族谱（620 / 900 / 960 / 980）与 z 谱系就近落档；超视口一律
   `min(Xpx, 94vw)` 或 `calc(100vw - 32px)` 兜底。
 - 新列表/按钮复用密度配方 token；新卡片墙用 auto-fill 网格 + 既有卡片结构，
-  大墙加 `content-visibility: auto`。
+  大墙加 `content-visibility: auto`；记录型卡片共用 `--record-card-*` 配方（⑤）。
 - body portal 浮层带 `position: fixed` + 视口兜底 + 内部滚动（525 契约）。
 - 动效走 `--dur-*` / `--ease-*` 四档；新动画依赖全局 reduced-motion 兜底，无需重复写。
 - 改完 CSS 本地过 `pnpm check:css`；涉及 bundle 面的改动关注 `check:bundle` 预算
@@ -227,10 +314,11 @@ Do：
 
 Don't：
 
-- 不引入裸值色板 / 一次性色值；不借语义色做装饰。
+- 不引入裸值色板 / 一次性色值；不借语义色做装饰；不给规则层 token 写 fallback 载荷。
 - 不引用退役 token（`--fg-muted` / `--bg-elev-1` / `--hover` / `--border-strong` /
   `--shadow`）；不在 CSS 消费运行时 token（`--composer-height` / `--tp-*` 等）做主题。
-- 不写裸 z-index 数值；不发明新圆角档 / 新弹窗宽度档 / 新字号散值。
+- 不写裸 z-index 数值；不发明新圆角档 / 新弹窗宽度档 / 新字号散值 / 阶梯外字重
+  （400/500/600 三档；树内 560 类既有遗留不扩散、不回改）。
 - 不改 `html` 根字号或绕过 `--font-scale` 实现缩放；不擅自注册新排版区。
 - 不在 Native Workbench refresh 段覆盖具名主题调色板；不动 amber 锚点值。
 - 不用 backdrop-filter / blur；不引远程 web-font。
