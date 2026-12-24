@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { EditorProps } from "../CodeViewer";
 import { highlightToHtml, shouldHighlightSource } from "../../lib/highlight";
+import { scrollBehavior } from "../../lib/motion";
 import { useT } from "../../lib/i18n";
 import { CopyButton } from "../CopyButton";
 import {
@@ -375,12 +376,14 @@ export default function LineNumberCode({
         virtualizer.scrollToIndex(index, { align: "center" });
       } else {
         const row = scrollRef.current.querySelector<HTMLElement>(`[data-line-index="${index}"]`);
+        // tl2442: 行定位两路（真实行/估算回退）同走减动判断——减动时直接
+        // 定位，搜索命中高亮由命中渲染层负责，不受滚动档影响。
         if (row && typeof row.scrollIntoView === "function") {
-          row.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+          row.scrollIntoView({ block: "center", inline: "nearest", behavior: scrollBehavior() });
         } else {
           scrollRef.current.scrollTo({
             top: index * ROW_HEIGHT_ESTIMATE - scrollRef.current.clientHeight / 2,
-            behavior: "smooth",
+            behavior: scrollBehavior(),
           });
         }
       }

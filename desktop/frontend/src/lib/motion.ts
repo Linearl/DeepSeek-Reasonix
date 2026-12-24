@@ -60,3 +60,15 @@ export function prefersReducedMotion(): boolean {
   if (typeof window === "undefined" || !window.matchMedia) return false;
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
+
+/** tl2442: scroll behavior for programmatic positioning jumps (scrollIntoView /
+ * scrollTo). Honors the OS reduced-motion preference: "auto" (instant
+ * positioning, no forced glide) when reduced motion is requested, "smooth"
+ * otherwise. Evaluated at every call so a runtime preference flip applies to
+ * the next scroll without a reload — the same live-check contract
+ * smoothTailFollow uses for its own reduced-motion-instant branch.
+ * Highlight/landing feedback is the caller's job and stays independent of the
+ * chosen behavior. */
+export function scrollBehavior(): ScrollBehavior {
+  return prefersReducedMotion() ? "auto" : "smooth";
+}

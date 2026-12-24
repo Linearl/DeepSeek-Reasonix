@@ -6,6 +6,7 @@ import { EventLogMigrationSection } from "./EventLogMigrationSection";
 import { EventLogBackupCleanupSection } from "./EventLogBackupCleanupSection";
 import { PerfMemorySection } from "./PerfMemorySection";
 import { isDockTabHidden, isLastRenderableVisibleTab, setDockTabHidden } from "../lib/dockTabs";
+import { scrollBehavior } from "../lib/motion";
 import { useRemoteStore } from "../store/remote";
 import { reportFrontendLog } from "../lib/frontendLog";
 import { useConfirmDialog } from "./ConfirmDialog";
@@ -619,7 +620,9 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
   const jumpToGroup = (key: LabGroupKey) => {
     setExpandedGroups((prev) => (prev.has(key) ? prev : new Set(prev).add(key)));
     requestAnimationFrame(() => {
-      document.getElementById(`lab-group-${key}`)?.scrollIntoView({ block: "start", behavior: "smooth" });
+      // tl2442: 滚动档统一消费减动判断——系统减动时直接定位（高亮/选中反馈
+      // 不变，均为同步置位与滚动档解耦）。
+      document.getElementById(`lab-group-${key}`)?.scrollIntoView({ block: "start", behavior: scrollBehavior() });
     });
   };
   // 任务 764：搜索直达——设置导航搜索命中实验室条目后点进来，预选该条目、
@@ -636,7 +639,8 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
     setSelected(focusEntry);
     setExpandedGroups((prev) => (prev.has(group) ? prev : new Set(prev).add(group)));
     requestAnimationFrame(() => {
-      document.getElementById(`lab-entry-${focusEntry}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      // tl2442: 深链/搜索直达两跳同走减动判断（rail 行 + pane 命中行）。
+      document.getElementById(`lab-entry-${focusEntry}`)?.scrollIntoView({ block: "nearest", behavior: scrollBehavior() });
       // tl2088 — 最后一跳：命中 pane 行滚入视口（组展开/卡预选已在上两行同
       // 批 commit，rAF 时 DOM 已就位——764 rail 行同款时序）。锚统一走
       // tl1791 data-testid 面：别名键恒含「.」→ lab-row-<DictKey>（pane 行
@@ -646,7 +650,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
       if (focusAnchor) {
         (document.querySelector(`[data-testid="lab-row-${focusAnchor}"]`)
           ?? document.querySelector(`[data-testid="lab-toggle-${focusAnchor}"]`)
-        )?.scrollIntoView({ block: "center", behavior: "smooth" });
+        )?.scrollIntoView({ block: "center", behavior: scrollBehavior() });
       }
     });
   }, [focusEntry, focusAnchor, labLayoutResolved]);
