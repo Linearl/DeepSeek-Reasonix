@@ -17,7 +17,13 @@ import { ModalCloseButton } from "./ModalCloseButton";
 import type { CollabChannelMemberView, CollabChannelView } from "../lib/bridge";
 import type { CollabSessionDirectoryRow } from "./CollabInboxPanel";
 import { HUMAN_LOCAL } from "./ChannelChatPanel";
+import { SenderAvatar } from "./SenderAvatar";
 import { useT } from "../lib/i18n";
+// tl2463：发送者头像开关（R3 默认关、R5 全局一个开关/详情为入口）与成员
+// 自定义头像面（R2 评估落点=群成员列表行）：开关写 store + localStorage，
+// 消息流同源订阅即时跟随；上传文件规一化（96×96 PNG dataURL）后落盘。
+import { normalizeAvatarImageFile } from "../lib/channelAvatars";
+import { setChannelAvatar, setSenderAvatarsEnabled, useChannelAvatarsStore } from "../store/channelAvatars";
 
 function shortId(id: string): string {
   return id.length > 18 ? `${id.slice(0, 17)}…` : id;
@@ -126,6 +132,22 @@ export function ChannelDetailDrawer({
   const commitRenameField = () => {
     const next = renameDraft.trim();
     if (next && next !== currentDisplayName) onRename?.(next);
+  };
+
+  // tl2463：头像偏好（全局开关 + contactId→自定义图）与上传失败如实报错。
+  // 失败面（读不了图/存储满）落在开关行内一行提示（role=alert），下一次
+  // 尝试自动清除；成功路径静默（行内头像即时更新）。
+  const avatarPrefs = useChannelAvatarsStore();
+  const [avatarError, setAvatarError] = useState(false);
+  const commitAvatarFile = async (contactId: string, file: File | null): Promise<void> => {
+    setAvatarError(false);
+    if (!file) return;
+    try {
+      const dataUrl = await normalizeAvatarImageFile(file);
+      if (!setChannelAvatar(contactId, dataUrl)) setAvatarError(true);
+    } catch {
+      setAvatarError(true);
+    }
   };
 
   // 任务 856 ⑥：邀请框点外部区域自动关闭（tl1441 抽取后随抽屉内聚；原宿主
@@ -264,10 +286,30 @@ export function ChannelDetailDrawer({
           const removable = isOwner && hasOwner && m.contact !== HUMAN_LOCAL && !isOwnerMember;
           // 任务 856 ⑤：设为副管理员——两条件同现才渲染。
           const deputyAssignable = isOwner && hasOwner && !isHuman && !isOwnerMember && m.type === "session";
+          // tl2463：成员行标签（头像首字母回退与行名同源同一文案）。
+          const memberLabel = m.contact === HUMAN_LOCAL ? t("collabGroup.chat.you") : directoryTitle(m.contact);
           return (
             <div key={m.contact} className="channel-chat__member">
+              {/* tl2463：成员行头像 chip（开关开启才渲染=关闭态行结构零变化）。
+                  点 chip=换头像（label 包裹隐藏 file input）；自定义图缺省走
+                  SenderAvatar 占位链（首字母/图标，A4）。 */}
+              {avatarPrefs.enabled && (
+                <label className="channel-chat__memberavatar" title={t("collabGroup.chat.avatarUpload", { name: memberLabel })}>
+                  <SenderAvatar contactId={m.contact} name={memberLabel} src={avatarPrefs.avatars[m.contact]} size={24} />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    aria-label={t("collabGroup.chat.avatarUpload", { name: memberLabel })}
+                    onChange={(event) => {
+                      void commitAvatarFile(m.contact, event.target.files?.[0] ?? null);
+                      // 同一文件可重复选择（清空 value，避免 change 不触发）。
+                      event.target.value = "";
+                    }}
+                  />
+                </label>
+              )}
               <span className="channel-chat__membername" title={m.contact === HUMAN_LOCAL ? undefined : directoryTitle(m.contact)}>
-                {m.contact === HUMAN_LOCAL ? t("collabGroup.chat.you") : directoryTitle(m.contact)}
+                {memberLabel}
               </span>
               <span className={`channel-chat__typebadge channel-chat__typebadge--${isHuman ? "human" : "session"}`}>
                 {isHuman ? t("collabGroup.identity.human") : t("collabGroup.chat.typeSession")}
@@ -289,6 +331,17 @@ export function ChannelDetailDrawer({
                   {t("collabGroup.chat.remove")}
                 </button>
               )}
+              {/* tl2463：自定义头像移除（仅已设置时渲染，避免按钮簇膨胀）；
+                  移除失败（存储异常）走开关行报错，不静默。 */}
+              {avatarPrefs.enabled && avatarPrefs.avatars[m.contact] && (
+                <button
+                  type="button"
+                  className="btn btn--secondary btn--small"
+                  onClick={() => { if (!setChannelAvatar(m.contact, null)) setAvatarError(true); }}
+                >
+                  {t("collabGroup.chat.avatarRemove")}
+                </button>
+              )}
             </div>
           );
         })}
@@ -308,6 +361,22 @@ export function ChannelDetailDrawer({
           {channel.humanMuted ? t("collabGroup.chat.humanMutedOn") : t("collabGroup.chat.humanMutedOff")}
         </button>
         <span className="channel-chat__mutehint">{t("collabGroup.chat.humanMutedHint")}</span>
+      </div>
+
+      {/* tl2463: 发送者头像开关（R3 默认关；R5 全局一个开关、群聊详情为入口，
+          消息流同源订阅即时生效）。aria-pressed 与免扰行同款；hint 说明全局
+          作用域与自定义入口（成员行头像 chip）；上传/移除失败在此如实报错。 */}
+      <div className="channel-chat__detailavatars">
+        <button
+          type="button"
+          className="btn btn--secondary btn--small"
+          aria-pressed={avatarPrefs.enabled}
+          onClick={() => setSenderAvatarsEnabled(!avatarPrefs.enabled)}
+        >
+          {avatarPrefs.enabled ? t("collabGroup.chat.avatarsOn") : t("collabGroup.chat.avatarsOff")}
+        </button>
+        <span className="channel-chat__mutehint">{t("collabGroup.chat.avatarsHint")}</span>
+        {avatarError && <span className="channel-chat__mutehint" role="alert">{t("collabGroup.chat.avatarSetFailed")}</span>}
       </div>
 
       {iAmOwner && (
