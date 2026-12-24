@@ -6,13 +6,13 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22614,
-    "file-size": 177488,
-    "function-size": 19893,
+    "file-size": 177497,
+    "function-size": 19902,
     "layering": 3,
     "marker": 0,
     "narrative": 187,
     "struct-state": 230,
-    "test-file-size": 57357
+    "test-file-size": 57365
   },
   "files": {
     "benchmarks/experience/collect.go": {
@@ -5216,8 +5216,8 @@
     "internal/control/controller.go": {
       "complexity": 55,
       "essay": 500,
-      "file-size": 8041,
-      "function-size": 892,
+      "file-size": 8050,
+      "function-size": 901,
       "narrative": 4,
       "struct-state": 52
     },
@@ -5242,7 +5242,7 @@
     },
     "internal/control/controller_test.go": {
       "essay": 2,
-      "test-file-size": 4673
+      "test-file-size": 4681
     },
     "internal/control/decision_patterns_compact_tl2136_test.go": {
       "essay": 7
