@@ -281,6 +281,14 @@ func appendReceiptCitation(result string, rec evidence.Receipt) string {
 	default:
 		return result
 	}
+	// tl2470: the operation id rides the citation. The verification contract
+	// asks a sign-off to name the operation its receipts belong to, so a
+	// contract the host enforces must also be one the model can satisfy — the
+	// id used to exist only inside the ledger, which made every citation that
+	// followed the tool description fail with VERIFICATION_RECEIPT_MISMATCH.
+	if rec.OperationID != "" {
+		return strings.TrimRight(result, "\n") + "\n[receipt " + rec.ID + " operation " + rec.OperationID + "]"
+	}
 	return strings.TrimRight(result, "\n") + "\n[receipt " + rec.ID + "]"
 }
 
