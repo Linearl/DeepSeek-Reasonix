@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   enqueueProjectTreeArchive,
+  projectTreeArchivedTopics,
   projectTreeSessionArchiveTargetKey,
   projectTreeTopicArchiveTargetKey,
   projectTreeTrashingTopics,
@@ -181,6 +182,15 @@ function testSessionArchiveReloadsItsOwningFolder() {
   assert.equal(projectTreeFolderKeyForSession(tree, "/sessions/missing.jsonl"), "");
 }
 
+function testArchivedAnnouncementsAccumulateAndStayStable() {
+  const first = projectTreeArchivedTopics(new Set<string>(), " topic-a ");
+  assert.deepEqual([...first], ["topic-a"], "an announcement trims the id and joins the set");
+  const repeat = projectTreeArchivedTopics(first, "topic-a");
+  assert.equal(repeat, first, "re-announcing the same topic preserves set identity");
+  const blank = projectTreeArchivedTopics(first, "   ");
+  assert.equal(blank, first, "a blank id never mutates the set");
+}
+
 function testProjectTreeWiresEveryRaceGuard() {
   const source = readFileSync(
     join(dirname(fileURLToPath(import.meta.url)), "../components/ProjectTree.tsx"),
@@ -208,6 +218,13 @@ function testProjectTreeWiresEveryRaceGuard() {
   assert.match(source, /sessionPath=\{sessionPath\} blocked=\{archiveBlocked \|\| topicTrashing\}/);
   assert.match(source, /void trashSession\(sessionPath\)/);
   assert.match(archiveSource, /projectTreeFolderKeyForSession\(treeRef\.current, sessionPath\)[\s\S]*refreshRef\.current\(reloadOptions\)/);
+  // tl2471: the confirmed-archived set is announced at every archive authority
+  // (single commit / batch per-item success / force resolution) and rides the
+  // runtime projection as its runtimeOnly reconciliation input.
+  assert.match(archiveSource, /commitArchiveTombstone\(topicId\)[\s\S]*confirmArchivedTopic\(topicId\)/);
+  assert.match(source, /confirmArchivedTopic\(item\.topicId\)/);
+  assert.match(source, /await app\.TrashTopicForce\(topicId\)[\s\S]*confirmArchivedTopic\(topicId\)/);
+  assert.match(source, /useProjectTreeRuntimeProjection\(setTree, currentArchiveTombstones, currentArchivedTopics\)/);
 }
 
 await testLatePreArchivePageCannotReinsertTopic();
@@ -218,5 +235,6 @@ await testPendingEndsOnlyAfterCanonicalReload();
 await testFailedArchiveRestoresVisibilityBeforeRecoveryReload();
 testArchiveTargetsDoNotCollideAcrossRows();
 testSessionArchiveReloadsItsOwningFolder();
+testArchivedAnnouncementsAccumulateAndStayStable();
 testProjectTreeWiresEveryRaceGuard();
-console.log("project tree archive race: 9 passed");
+console.log("project tree archive race: 10 passed");
