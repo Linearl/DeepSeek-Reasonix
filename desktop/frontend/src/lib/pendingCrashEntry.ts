@@ -119,7 +119,7 @@ function queueIsAllPerformance(report: PendingCrashSnapshotReport): boolean {
 // crashAnalyzedKey (desktop/crash_analyzed.go): eventId first, dedupKey
 // fallback, parse failure = "". 同源标注：Go recordCrashAnalyzed 以这个键记
 // 「已分析」，横幅以同一个键比对 analyzedKeys——两端优先级必须一致，改一处
-// 必须改另一处（pending-crash-entry.test.ts 的键优先级断言把两端锁在一起）。
+// 必须改另一处（tl2431-analyzed-entry.test.ts 的键优先级断言把两端锁在一起）。
 export function pendingCrashAnalyzedKey(payloadJson: string): string {
   try {
     const payload = JSON.parse(payloadJson) as { eventId?: unknown; dedupKey?: unknown };
