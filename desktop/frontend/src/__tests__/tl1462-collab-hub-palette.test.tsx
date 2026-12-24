@@ -151,7 +151,9 @@ console.log("\ntl1462 collab hub palette: search hits + enter-to-open + lab gate
 
   for (const query of ["协作中心", "协作", "信件", "聊天", "群聊", "collab", "mail", "chat", "group"]) {
     await typeQuery(query);
-    const chips = document.querySelectorAll<HTMLElement>(".palette__chip .palette__chip-label");
+    // tl2433：输入后 compact 组渲染为单列（.palette__item .palette__title）——
+    // 选择器兼容宫格与单列两形态。
+    const chips = document.querySelectorAll<HTMLElement>(".palette__chip .palette__chip-label, .palette__item .palette__title");
     const hit = chips.length === 1 && chips[0]?.textContent === zh["palette.cmd.collabHub"];
     ok(hit, `search "${query}" narrows to exactly the collab hub chip`);
   }
@@ -180,7 +182,7 @@ console.log("\ntl1462 collab hub palette: search hits + enter-to-open + lab gate
   const alwaysOn = [trash, collabHubItem({ n: 0 })];
   await renderPalette(root, () => { closeCalls.n += 1; }, alwaysOn);
   await typeQuery("协作中心");
-  const onChips = document.querySelectorAll<HTMLElement>(".palette__chip .palette__chip-label");
+  const onChips = document.querySelectorAll<HTMLElement>(".palette__chip .palette__chip-label, .palette__item .palette__title");
   ok(onChips.length === 1 && onChips[0]?.textContent === zh["palette.cmd.collabHub"], "always-on: searching 协作中心 surfaces the entry (tl1741)");
 
   await act(async () => { root.unmount(); });

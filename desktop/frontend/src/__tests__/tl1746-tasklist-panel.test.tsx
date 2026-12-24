@@ -304,7 +304,8 @@ console.log("\ntl1746 tasklist panel: overview/list behavior + lab gate + wiring
   const gatedOn = [trash, ...(true ? [tasklistItem(runCalls)] : [])];
   await renderPalette(root, () => { closeCalls.n += 1; }, gatedOn);
   await typeQuery("任务");
-  const chips = document.querySelectorAll<HTMLElement>(".palette__chip .palette__chip-label");
+  // tl2433：输入后 compact 组渲染为单列（.palette__item）——选择器兼容宫格与单列两形态。
+  const chips = document.querySelectorAll<HTMLElement>(".palette__chip .palette__chip-label, .palette__item .palette__title");
   ok(chips.length === 1 && chips[0]?.textContent === zh["palette.cmd.tasklistPanel"], "gate on: searching 任务 surfaces exactly the tasklist entry");
   runCalls.n = 0;
   const closeBefore = closeCalls.n;
