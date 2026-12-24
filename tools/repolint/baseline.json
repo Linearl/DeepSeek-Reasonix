@@ -6,7 +6,7 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22614,
-    "file-size": 177341,
+    "file-size": 177353,
     "function-size": 19860,
     "layering": 3,
     "marker": 0,
@@ -519,7 +519,7 @@
       "test-file-size": 7
     },
     "desktop/frontend/src/components/ApprovalModal.tsx": {
-      "file-size": 329
+      "file-size": 341
     },
     "desktop/frontend/src/components/CapabilitiesPanel.tsx": {
       "file-size": 2650
