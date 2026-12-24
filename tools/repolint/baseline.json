@@ -5216,7 +5216,7 @@
     "internal/control/controller.go": {
       "complexity": 55,
       "essay": 500,
-      "file-size": 7992,
+      "file-size": 8037,
       "function-size": 892,
       "narrative": 4,
       "struct-state": 52
