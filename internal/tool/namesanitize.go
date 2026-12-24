@@ -1,6 +1,7 @@
 package tool
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 )
@@ -21,7 +22,11 @@ import (
 // around them for its task-975 call sites, builtin and config call these
 // directly. VALUE domains (long prompts, file paths, message bodies) never
 // go through SanitizeNameToken — literal escape text can be legitimate
-// content there, so values keep the strip-real-bytes-only semantics.
+// content there, so values keep the strip-real-bytes-only semantics. The
+// one value-face exception is SanitizeArgumentValueCR (tl2469): the same
+// tokenizer noise family, surfacing inside string VALUES where strict-parse
+// fields break on the first CR — stripped there by real byte only, never
+// the literal escape text.
 
 // StripControlCharacters removes ASCII control characters (C0 range 0x00-0x1f
 // and DEL 0x7f) from s. Bytes >= 0x80 pass untouched so multi-byte UTF-8 is
@@ -252,4 +257,113 @@ func cleanKeyToken(key string) (string, bool) {
 		stripped = true
 	}
 	return cleaned, stripped
+}
+
+// SanitizeArgumentValueCR strips the real carriage-return control byte (0x0D)
+// from every JSON string VALUE at every depth of an arguments payload
+// (tl2469: the 12-24 AI FDE field report had interval "40 9 * * 1,3,5" arrive
+// through use_capability as "40\r 9\r \r*\r \r*\r 1\r,3\r,5" and skill name
+// "heartbeat-tasks" truncate at the first \r — the same tokenizer noise the
+// 975/1310/1554 family strips from capability ids and argument key NAMES, but
+// surfacing inside values, where every strict-parse field breaks on its first
+// non-alphanumeric byte). CR before each space/comma/colon is the observed
+// shape; the injection is transport noise, never legitimate value content.
+//
+// Scope is deliberately narrow:
+//   - only the CR byte is removed; \n and \t are legitimate value content
+//     (multiline prompts) and pass through. A \r\n pair normalizes to \n —
+//     the harmless normalization the tl2469 task body already grants for
+//     free-text fields (自由文本含 \r 无害).
+//   - the literal two-character `\r` escape TEXT is NOT stripped — VALUE
+//     domains may legitimately discuss or contain it (tl1554 doctrine).
+//   - KEY names are never rewritten here (SanitizeArgumentKeys owns keys).
+//
+// Returns the cleaned raw message and the number of STRING VALUES rewritten;
+// a count of zero returns the input byte-identical — including CR used as
+// pretty-print whitespace BETWEEN tokens, which is JSON whitespace, not value
+// content. Cleaned payloads re-marshal (sorted keys, compacted), the same
+// byte-identity-off-the-table trade rebuildArgumentKeys already accepts for
+// polluted payloads. Cleaned strings re-encode with HTML escaping disabled so
+// `<`, `>`, `&` survive byte-for-byte (json.Marshal would \u-escape them).
+func SanitizeArgumentValueCR(raw json.RawMessage) (json.RawMessage, int) {
+	return stripCRFromArgumentValues(raw)
+}
+
+// stripCRFromArgumentValues walks the JSON graph rewriting every string value
+// that carries a CR byte. A subtree without CR keeps its original bytes, so a
+// fully clean payload returns byte-identical with count 0. Malformed JSON
+// also returns the input untouched — the schema gate owns malformed-payload
+// diagnostics.
+func stripCRFromArgumentValues(raw json.RawMessage) (json.RawMessage, int) {
+	trimmed := strings.TrimSpace(string(raw))
+	switch {
+	case strings.HasPrefix(trimmed, "{"):
+		var object map[string]json.RawMessage
+		if json.Unmarshal([]byte(trimmed), &object) != nil || object == nil {
+			return raw, 0
+		}
+		rebuilt := make(map[string]json.RawMessage, len(object))
+		cleaned := 0
+		for key, value := range object {
+			inner, innerCleaned := stripCRFromArgumentValues(value)
+			if innerCleaned > 0 {
+				value = inner
+				cleaned += innerCleaned
+			}
+			rebuilt[key] = value
+		}
+		if cleaned == 0 {
+			return raw, 0
+		}
+		if encoded, ok := encodeWithoutHTMLEscaping(rebuilt); ok {
+			return encoded, cleaned
+		}
+		return raw, 0
+	case strings.HasPrefix(trimmed, "["):
+		var array []json.RawMessage
+		if json.Unmarshal([]byte(trimmed), &array) != nil {
+			return raw, 0
+		}
+		rebuilt := make([]json.RawMessage, len(array))
+		cleaned := 0
+		for i, item := range array {
+			rebuilt[i] = item
+			if inner, innerCleaned := stripCRFromArgumentValues(item); innerCleaned > 0 {
+				rebuilt[i] = inner
+				cleaned += innerCleaned
+			}
+		}
+		if cleaned == 0 {
+			return raw, 0
+		}
+		if encoded, ok := encodeWithoutHTMLEscaping(rebuilt); ok {
+			return encoded, cleaned
+		}
+		return raw, 0
+	case strings.HasPrefix(trimmed, `"`):
+		var s string
+		if json.Unmarshal([]byte(trimmed), &s) != nil || !strings.ContainsRune(s, '\r') {
+			return raw, 0
+		}
+		if encoded, ok := encodeWithoutHTMLEscaping(strings.ReplaceAll(s, "\r", "")); ok {
+			return encoded, 1
+		}
+		return raw, 0
+	}
+	return raw, 0
+}
+
+// encodeWithoutHTMLEscaping serializes the rebuilt value with HTML escaping
+// disabled so literal `<`, `>`, `&` inside values keep their bytes
+// (json.Marshal would \u-escape them through RawMessage compaction). On
+// failure ok reports false and callers return their original input so the
+// call proceeds exactly as before the tolerance existed.
+func encodeWithoutHTMLEscaping(v any) (json.RawMessage, bool) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, false
+	}
+	return json.RawMessage(bytes.TrimRight(buf.Bytes(), "\n")), true
 }
