@@ -667,7 +667,7 @@ const rawInitialBytes = [...initialJS, ...initialCSS, ...appShellCSS]
 // tl2448 顺手收口（20261223）：tl2432 与 tl2430 同日双抬线滚合冲突残留——
 // 两侧抬线 commit 均已在主线，棘轮 no-drip 取 max：2731.8（tl2432 线）胜出；
 // tl2430 线 2729.2（实测 2728.8，refSendFace+useController 接线）留痕于本注。
-const rawInitialBudgetKiB = 2737.1; // tl2437（20261223 no-drip 抬线）：2734.6→2736.2——本件实测 2735.2（dock tab 窄栏完整标签：styles.css 窄档双层+全域换行段 ≈170 行 CSS 进 initial CSS 线、App.tsx subagents tab count 徽标拆分 +11 行；纯样式与既有 JSX 面内改动，无新模块进 initial graph，懒边界非泄漏）。抬线幅度照包144/tl2432 棘轮先例（实测+1.0）：2735.2+1.0=2736.2。上代=tl2432 线 2734.6（合并点取 max 收口，2731.8 胜出留痕于上注）
+const rawInitialBudgetKiB = 2738.6; // tl2442（20261224 no-drip 抬线）：2737.1→2738.6——本件实测 2737.6（等待反馈/减动统一：motion.ts scrollBehavior+ResourcePanel busy/重试钮 JSX+TasklistPanel busy 属性+App.tsx itemsForTabRef 全部进 initial 线、styles.css res-panel__spin/errorbox 与退场 fast 档段 ≈30 行；纯行为与既有面板内改动，无新模块进 initial graph，懒边界非泄漏）。抬线幅度照包144/tl2432 棘轮先例（实测+1.0）：2737.6+1.0=2738.6。上代=tl2437 线 2737.1
 // [fork note] the smallest one-decimal ratchet. Bumped to 2_461.0 for the serve pool
 assertBudget("initial raw JavaScript and CSS", rawInitialBytes, rawInitialBudgetKiB * 1024);
 // [fork note] 2026-09-15: measured 1102.2 KiB raw - same pre-existing growth as the
