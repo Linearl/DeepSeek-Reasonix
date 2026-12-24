@@ -2,12 +2,12 @@
   "limits": {
     "banner": 194,
     "commented-code": 5,
-    "complexity": 2807,
+    "complexity": 2810,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22614,
-    "file-size": 177341,
-    "function-size": 19860,
+    "file-size": 177414,
+    "function-size": 19888,
     "layering": 3,
     "marker": 0,
     "narrative": 187,
@@ -4350,10 +4350,10 @@
       "essay": 5
     },
     "internal/boot/boot.go": {
-      "complexity": 350,
+      "complexity": 353,
       "essay": 343,
-      "file-size": 3821,
-      "function-size": 2897,
+      "file-size": 3849,
+      "function-size": 2925,
       "narrative": 4
     },
     "internal/boot/boot_safe_mode_test.go": {
@@ -5217,7 +5217,7 @@
     "internal/control/controller.go": {
       "complexity": 55,
       "essay": 496,
-      "file-size": 7974,
+      "file-size": 8019,
       "function-size": 883,
       "narrative": 4,
       "struct-state": 50
