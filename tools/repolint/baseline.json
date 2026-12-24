@@ -6,7 +6,7 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22614,
-    "file-size": 177488,
+    "file-size": 177505,
     "function-size": 19893,
     "layering": 3,
     "marker": 0,
@@ -552,7 +552,7 @@
       "file-size": 468
     },
     "desktop/frontend/src/components/ProjectTree.tsx": {
-      "file-size": 3295
+      "file-size": 3312
     },
     "desktop/frontend/src/components/ProjectTreeOrganization.tsx": {
       "file-size": 612
