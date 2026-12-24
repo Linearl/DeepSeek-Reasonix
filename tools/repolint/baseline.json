@@ -6,8 +6,8 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22614,
-    "file-size": 177488,
-    "function-size": 19893,
+    "file-size": 177489,
+    "function-size": 19894,
     "layering": 3,
     "marker": 0,
     "narrative": 187,
@@ -4248,8 +4248,8 @@
     "internal/agent/usecapability.go": {
       "complexity": 9,
       "essay": 33,
-      "file-size": 360,
-      "function-size": 47
+      "file-size": 361,
+      "function-size": 48
     },
     "internal/agent/usecapability_alias_test.go": {
       "essay": 7

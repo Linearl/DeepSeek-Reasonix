@@ -22,11 +22,7 @@ import (
 // around them for its task-975 call sites, builtin and config call these
 // directly. VALUE domains (long prompts, file paths, message bodies) never
 // go through SanitizeNameToken — literal escape text can be legitimate
-// content there, so values keep the strip-real-bytes-only semantics. The
-// one value-face exception is SanitizeArgumentValueCR (tl2469): the same
-// tokenizer noise family, surfacing inside string VALUES where strict-parse
-// fields break on the first CR — stripped there by real byte only, never
-// the literal escape text.
+// content there, so values keep the strip-real-bytes-only semantics.
 
 // StripControlCharacters removes ASCII control characters (C0 range 0x00-0x1f
 // and DEL 0x7f) from s. Bytes >= 0x80 pass untouched so multi-byte UTF-8 is
@@ -261,39 +257,25 @@ func cleanKeyToken(key string) (string, bool) {
 
 // SanitizeArgumentValueCR strips the real carriage-return control byte (0x0D)
 // from every JSON string VALUE at every depth of an arguments payload
-// (tl2469: the 12-24 AI FDE field report had interval "40 9 * * 1,3,5" arrive
-// through use_capability as "40\r 9\r \r*\r \r*\r 1\r,3\r,5" and skill name
-// "heartbeat-tasks" truncate at the first \r — the same tokenizer noise the
-// 975/1310/1554 family strips from capability ids and argument key NAMES, but
-// surfacing inside values, where every strict-parse field breaks on its first
-// non-alphanumeric byte). CR before each space/comma/colon is the observed
-// shape; the injection is transport noise, never legitimate value content.
-//
-// Scope is deliberately narrow:
-//   - only the CR byte is removed; \n and \t are legitimate value content
-//     (multiline prompts) and pass through. A \r\n pair normalizes to \n —
-//     the harmless normalization the tl2469 task body already grants for
-//     free-text fields (自由文本含 \r 无害).
-//   - the literal two-character `\r` escape TEXT is NOT stripped — VALUE
-//     domains may legitimately discuss or contain it (tl1554 doctrine).
-//   - KEY names are never rewritten here (SanitizeArgumentKeys owns keys).
-//
-// Returns the cleaned raw message and the number of STRING VALUES rewritten;
-// a count of zero returns the input byte-identical — including CR used as
-// pretty-print whitespace BETWEEN tokens, which is JSON whitespace, not value
-// content. Cleaned payloads re-marshal (sorted keys, compacted), the same
-// byte-identity-off-the-table trade rebuildArgumentKeys already accepts for
-// polluted payloads. Cleaned strings re-encode with HTML escaping disabled so
-// `<`, `>`, `&` survive byte-for-byte (json.Marshal would \u-escape them).
+// (tl2469: interval "40 9 * * 1,3,5" arrived through use_capability as
+// "40\r 9\r \r*\r ..." and run_skill name "heartbeat-tasks" truncated at the
+// first \r — the tokenizer noise the 975/1310/1554 family strips from ids and
+// key NAMES, surfacing inside values). Only the CR byte is removed: \n and \t
+// are legitimate value content (a \r\n pair normalizes to \n, which the
+// tl2469 task body grants free text), the literal `\r` escape TEXT is NOT
+// stripped (VALUE domains may legitimately contain it, tl1554 doctrine), and
+// key names are never rewritten (SanitizeArgumentKeys owns keys). A count of
+// zero returns the input byte-identical, including CR used as pretty-print
+// whitespace BETWEEN tokens (JSON whitespace, not value content). Cleaned
+// payloads re-marshal sorted/compacted — the byte-identity-off-the-table trade
+// rebuildArgumentKeys already accepts — with HTML escaping disabled so `<`, `>`,
+// `&` keep their bytes (json.Marshal would \u-escape them).
 func SanitizeArgumentValueCR(raw json.RawMessage) (json.RawMessage, int) {
 	return stripCRFromArgumentValues(raw)
 }
 
 // stripCRFromArgumentValues walks the JSON graph rewriting every string value
-// that carries a CR byte. A subtree without CR keeps its original bytes, so a
-// fully clean payload returns byte-identical with count 0. Malformed JSON
-// also returns the input untouched — the schema gate owns malformed-payload
-// diagnostics.
+// that carries a CR byte; subtrees (and malformed JSON) return untouched.
 func stripCRFromArgumentValues(raw json.RawMessage) (json.RawMessage, int) {
 	trimmed := strings.TrimSpace(string(raw))
 	switch {
@@ -353,11 +335,8 @@ func stripCRFromArgumentValues(raw json.RawMessage) (json.RawMessage, int) {
 	return raw, 0
 }
 
-// encodeWithoutHTMLEscaping serializes the rebuilt value with HTML escaping
-// disabled so literal `<`, `>`, `&` inside values keep their bytes
-// (json.Marshal would \u-escape them through RawMessage compaction). On
-// failure ok reports false and callers return their original input so the
-// call proceeds exactly as before the tolerance existed.
+// encodeWithoutHTMLEscaping serializes with HTML escaping disabled so literal
+// `<`, `>`, `&` keep their bytes; on failure callers return their input.
 func encodeWithoutHTMLEscaping(v any) (json.RawMessage, bool) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
