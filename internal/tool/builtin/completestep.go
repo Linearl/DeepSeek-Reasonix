@@ -195,11 +195,9 @@ func (completeStep) Execute(ctx context.Context, args json.RawMessage) (string, 
 			// Renewal sign-off of an already-completed item: nothing advances.
 			advanceStatus = " The matched todo was already completed; the task list is unchanged."
 		case remainingTodoStepsAfterSignoff(ctx) <= 1:
-			// The item being signed off is the only unfinished todo (serial
-			// lists keep at most one in_progress plus pending successors), so
-			// this sign-off completes the task list. Tell the model to wrap up
-			// instead of waiting for a next step, which otherwise loops the
-			// orchestration forever (#8816).
+			// The signed-off item is the only unfinished todo (serial lists
+			// keep one in_progress), so this completes the list; tell the model
+			// to wrap up instead of waiting for a next step (#8816).
 			advanceStatus = " All steps completed — the task list has no remaining steps; deliver a final summary and end the turn."
 		}
 	}
@@ -297,13 +295,9 @@ func verifyStepEvidence(ctx context.Context, items []stepEvidence, cited []evide
 				if ledger.HasFailedCommand(command) {
 					return tally, fmt.Errorf("evidence %d: verification command %q ran but exited non-zero, so it can't prove the step; if the non-zero exit is itself the expected proof (e.g. a file is gone), re-run it so it succeeds (append \"|| true\") and sign off again", i+1, command)
 				}
-				// tl2470 方案3: recognized-verifier fast path. The host classifies
-				// the cited command itself and binds it to a real successful run
-				// from this turn that the head-token text rule rejects over an
-				// environment prefix ("NODE_ENV=test node --test"). Command and
-				// outcome are already host-recorded, so demanding a receipt
-				// citation here only looped the sign-off. Only success reaches
-				// this branch, so first-red-then-green counting is untouched.
+				// tl2470 方案3 fast path: the host classifies the cited verifier itself and
+				// binds it to this turn's real successful run, which the head-token rule
+				// rejects only over an env prefix. Success-only, so red-then-green holds.
 				if evidence.IsVerificationCommand(command) && ledger.HasSuccessfulVerifierReceipt(command) {
 					tally.hostVerified++
 					continue
@@ -421,11 +415,9 @@ func verifyTodoStep(ctx context.Context, step string) (evidence.TodoStepMatch, b
 			return evidence.TodoStepMatch{}, true, fmt.Errorf("step %q has no matching todo_write item and every current todo is already completed; this is a renewal sign-off, so retry complete_step with step_index %d (the final existing todo %q) and the fresh evidence — do not invent a new step or rewrite the completed list", step, last+1, todos[last].Content)
 		}
 		if ids := evidence.TodoStepIDs(todos); len(ids) > 0 {
-			// tl1553: ids render via VisibleStepIDJoin — a polluted stored id
-			// shows its control characters as visible escapes instead of raw
-			// invisible bytes, so the model can see the difference between
-			// what it sent and what is stored (display==storage; the raw-bytes
-			// join previously read as the clean form and fed the retry loop).
+			// tl1553: ids render via VisibleStepIDJoin — a polluted stored id shows
+			// its control characters as visible escapes, so the model sees
+			// display==storage (the raw join read clean and fed the retry loop).
 			return evidence.TodoStepMatch{}, true, fmt.Errorf("step %q has no matching todo_write item in the current task list; cite the item's stable step_id — available ids: %s (list: %s)", step, evidence.VisibleStepIDJoin(ids), todoListInventory(todos))
 		}
 		return evidence.TodoStepMatch{}, true, fmt.Errorf("step %q has no matching todo_write item in the current task list; cite a todo verbatim or by number: %s", step, todoListInventory(todos))
