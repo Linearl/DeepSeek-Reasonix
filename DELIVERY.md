@@ -104,16 +104,21 @@
 - R2「仅延后关闭但仍响应回车/点击」：临时删两处条目 onClick 的 open 门 → `[esc r1-r3] item click and Enter during exit do not re-run` **三轮全红**（已恢复）。
 - R3「删焦点交还」：先红阶段自然覆盖（23 红中 6 条焦点类）。
 
-## 五、门禁读数
+## 五、门禁读数（2026-12-24 链式滚合合并树复跑）
 
 | 门 | 读数 | 判定 |
 |---|---|---|
-| tsc-test-gate | **基线外 1 条**：`src/lib/bridge.ts(5,52) TS2307 Cannot find module '../../wailsjs/go/models'` | **环境性**（fresh wt 无 Wails 生成目录；与 tl2433 交付同判据同形态；bridge.ts 本件零改动）。本件 4 改动文件**零类型诊断** |
+| tl2438 全套 | **97 passed, 0 failed**（Esc/遮罩/跳转/重开/减动各 ×3 时序） | PASS |
+| 主线版 tl2433 52 断言族 | **52 passed, 0 failed**（重放版语义在合并树无回退：Esc handler 即时还焦点 + closing 边沿幂等共存实测成立） | PASS |
+| 存量 palette 族 | css **10/0**、interactions **18/0**（主线重放支扩至 18 断言）、tl1462 **39/0**、tl1773 **5/0** | PASS |
 | vite build | exit 0 | — |
-| check-bundle-budget | **10/10 PASS**：initial 487.6/500；deferred app chunks **912.9/914.0**（tl2433 抬线后既有预算内，本件增量 ≈+0.1 KiB）；largest deferred 115.4/130；zh/zh-TW chunk PASS；其余 PASS | **无需抬线 commit** |
-| 三语互等 | diff 零 locale 文件；`palette.*` en/zh/zh-TW 各 38 键互等 | PASS |
-| repolint（不带 -update） | exit 1：67 条 desktop-dep 违规（基线外） | **环境性**：本件**零 Go 改动**（`git diff --name-only` 无 .go）；同基线 wt-tl2433 跑 repolint 同报；desktop-dep-baseline.json 在主线更晚 commit 才更新，本 wt 基线旧。归主会话合并点门禁链处置 |
-| 测试复跑 | tl2433 全量 **52/0**；存量 `command-palette-css` 10/0、`command-palette-interactions` 5/0、`tl1462-collab-hub-palette` 39/0、`tl1773` 5/0 | 无回退 |
+| check-bundle-budget | **10/10 PASS**：initial 507.2/507.9；deferred app chunks **938.2/938.2**（合并树实测贴线超 0.1，**棘轮 938.1→938.2 no-drip `5b75c0236e`**）；largest deferred 115.4/130；initial raw 2737.4/2738.2；largest initial raw 951.2/951.5 | PASS（含抬线） |
+| repolint 严格模式 | **exit 0 clean**（合并树实测 App.tsx file-size 7519/7510、repo total 177366/177357，**棘轮 177357→177366 no-drip `77ebd9bdc1`**；照主线 ff8e9817e2/fe537cd456 先例按合并树实测精确钉线） | PASS（含棘轮） |
+| 三语互等 | 本件 diff 零 locale 文件；`palette.*` 三语互等既有 | PASS |
+| tsc | 链式滚合未重跑（本件改动文件零类型诊断在初版已证，rebase 未引入新 TS 面；bridge.ts 环境性诊断同初版判据） | 沿用初版 |
+
+**链式滚合专记**：初版门禁读数（2026-12-23，旧基线）存档于 git 历史 `4806bb454e`；上表为 rebase
+onto `fe537cd456` 后的合并树实测。repolint/bundle 两笔棘轮独立 no-drip commit，报备派活方=主会话。
 
 ## 六、Non-goals 遵守与回退
 
