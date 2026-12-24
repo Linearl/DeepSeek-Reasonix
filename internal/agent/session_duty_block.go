@@ -93,8 +93,9 @@ func SessionDutySection(sessionPath string) string {
 
 // ApplySessionDutySection keeps exactly one session-duty block in the prompt:
 // stale copies (a pooled assembly's stored prompt may carry another
-// conversation's duty — the runtime assembly pool is keyed per model/effort,
-// not per conversation) are stripped before the fresh one is appended. An
+// conversation's duty — the runtime assembly pool is root-scoped
+// last-writer-wins, never per conversation) are stripped before the fresh
+// one is appended. An
 // empty section strips only: sessions without duties keep their prompt
 // byte-identical (off = zero behaviour, 铁律 2).
 func ApplySessionDutySection(prompt, section string) string {
