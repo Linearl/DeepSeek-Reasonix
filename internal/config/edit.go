@@ -1561,15 +1561,6 @@ func (c *Config) SetMemoryIndexSlim(enabled bool) error {
 	return nil
 }
 
-// SetStalledIntentNudge toggles the task-1069 stalled-intent nudge lab switch
-// (模型提前结束判定器续轮提醒). Key semantics unchanged from task 117's
-// hand-written `stalled_intent_nudge = true`: the agent reads the boot
-// snapshot, so a flip applies on the next restart.
-func (c *Config) SetStalledIntentNudge(enabled bool) error {
-	c.Agent.StalledIntentNudge = enabled
-	return nil
-}
-
 // SetGoalBudgetConfirm toggles the tl1835 goalMode activation confirm dialog
 // (goal_budget_confirm, default off). Config-only write: the frontend gates
 // the dialog off the live readback, so a flip applies to the very next
@@ -1608,15 +1599,6 @@ func (c *Config) SetExperimentalDraftRewrite(enabled bool) error {
 // existing post-turn rewind chain byte-for-byte.
 func (c *Config) SetExperimentalEditResend(enabled bool) error {
 	c.Agent.ExperimentalEditResend = enabled
-	return nil
-}
-
-// SetStandardContinuation toggles the task-1070 Standard-flow continuation
-// total gate (lab switch standard_continuation, default off). Boot snapshot:
-// the agent reads it once at construction, so a flip applies to the next
-// session (new tab / restart). Off keeps the pre-1070 behaviour verbatim.
-func (c *Config) SetStandardContinuation(enabled bool) error {
-	c.Agent.StandardContinuation = enabled
 	return nil
 }
 

@@ -171,8 +171,6 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		view.ExperimentalMultiEditEvidenceNarrow = cfg.Agent.ExperimentalMultiEditEvidenceNarrow
 		view.ExperimentalMultiEditSkipFailed = cfg.Agent.ExperimentalMultiEditSkipFailed
 		view.ExperimentalTraceAsState = cfg.Agent.TraceAsState
-		// 任务 1069：模型提前结束判定器续轮提醒 readback（stalled_intent_nudge）。
-		view.StalledIntentNudge = cfg.Agent.StalledIntentNudge
 		// tl1835：goalMode 激活确认弹窗开关 + 默认预算 readback。
 		view.GoalBudgetConfirm = cfg.Agent.GoalBudgetConfirm
 		view.GoalTokenBudget = cfg.Agent.GoalTokenBudget
@@ -485,8 +483,6 @@ func (a *App) Settings() SettingsView {
 		ExperimentalMultiEditEvidenceNarrow: cfg.Agent.ExperimentalMultiEditEvidenceNarrow,
 		ExperimentalMultiEditSkipFailed:     cfg.Agent.ExperimentalMultiEditSkipFailed,
 		ExperimentalTraceAsState:            cfg.Agent.TraceAsState,
-		// 任务 1069：模型提前结束判定器续轮提醒 readback。
-		StalledIntentNudge: cfg.Agent.StalledIntentNudge,
 		// tl1835：goalMode 激活确认弹窗开关 + 默认预算 readback。
 		GoalBudgetConfirm: cfg.Agent.GoalBudgetConfirm,
 		GoalTokenBudget:   cfg.Agent.GoalTokenBudget,
@@ -508,8 +504,6 @@ func (a *App) Settings() SettingsView {
 		ExperimentalEditResend: cfg.Agent.ExperimentalEditResend,
 		// tl1718: composer tools fold lab switch readback.
 		ExperimentalComposerToolsFold: cfg.Desktop.ExperimentalComposerToolsFold,
-		// 任务 1070: Standard 流续跑总闸 readback.
-		StandardContinuation: cfg.Agent.StandardContinuation,
 		// tl 1105: 中断自动续轮 readback.
 		InterruptedAutoResume: cfg.Agent.InterruptedAutoResume,
 		// tl1816: master-switch readback retired — the three sub-switch readbacks

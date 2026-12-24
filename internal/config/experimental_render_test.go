@@ -99,7 +99,8 @@ func TestExperimentalSwitchesRenderWhenOff(t *testing.T) {
 		"experimental_session_cwd_follow = false",
 		"experimental_general_purpose_subagent = false",
 		"trace_as_state = false",
-		"stalled_intent_nudge = false",
+		// (stalled_intent_nudge / standard_continuation absent when off: tl2462
+		// retired the keys from the render face entirely — 常开收口.)
 		"readiness_catch_up = false",
 		"plan_research_gate = false",
 		"read_only_task_background = false",
@@ -338,16 +339,19 @@ func TestTask265NilMeansOnSwitchesRoundTrip(t *testing.T) {
 	}
 }
 
-func TestStalledIntentNudgeRoundTripThroughRender(t *testing.T) {
-	c := &Config{}
-	c.Agent.StalledIntentNudge = true
-	c.Agent.StalledIntentNudgeLimit = 2
-	out := RenderTOMLForScope(c, RenderScopeUser)
-	if !strings.Contains(out, "stalled_intent_nudge = true") {
-		t.Fatalf("rendered user config is missing stalled_intent_nudge = true\n---\n%s", out)
-	}
-	if !strings.Contains(out, "stalled_intent_nudge_limit = 2") {
-		t.Fatalf("rendered user config is missing stalled_intent_nudge_limit = 2\n---\n%s", out)
+// TestStalledIntentContinuationKeysRetiredFromRender 是 tl2462 常开收口的
+// 破坏即红护栏①：stalled_intent_nudge / standard_continuation /
+// stalled_intent_nudge_limit 三键已退役（功能恒开、无 UI），任何 scope 的
+// 渲染面都不得再出现——重新引入 toml 字段/render 行即红（A1/A3①）。
+func TestStalledIntentContinuationKeysRetiredFromRender(t *testing.T) {
+	out := RenderTOMLForScope(&Config{}, RenderScopeUser)
+	for _, retired := range []string{
+		"stalled_intent_nudge",
+		"standard_continuation",
+	} {
+		if strings.Contains(out, retired) {
+			t.Fatalf("retired key %q must not render again (tl2462 常开收口)\n---\n%s", retired, out)
+		}
 	}
 }
 

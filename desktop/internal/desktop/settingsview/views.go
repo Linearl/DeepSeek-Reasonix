@@ -512,10 +512,7 @@ type SettingsView struct {
 	HistoryBodyBudgetMb       int  `json:"historyBodyBudgetMb"`
 	MarkdownBudgetMb          int  `json:"markdownBudgetMb"`
 	ExperimentalCacheTuning   bool `json:"experimentalCacheTuning"`
-	// 任务 1069：模型提前结束判定器续轮提醒（stalled_intent_nudge，117 首落地，
-	// 本件补实验室设置页入口）。
-	StalledIntentNudge      bool `json:"stalledIntentNudge"`
-	ExperimentalPerfMonitor bool `json:"experimentalPerfMonitor"`
+	ExperimentalPerfMonitor   bool `json:"experimentalPerfMonitor"`
 	// tl1835：goalMode 激活确认弹窗开关 + 默认 goal token 预算（裸 token；
 	// UI 层按 M 换算显示）。弹窗与安全/成本控制卡两行都读这两个 readback。
 	GoalBudgetConfirm bool `json:"goalBudgetConfirm"`
@@ -553,10 +550,6 @@ type SettingsView struct {
 	// applies immediately. Must be rendered in this view too (81/123 two-view
 	// lesson).
 	ExperimentalComposerToolsFold bool `json:"experimentalComposerToolsFold"`
-	// 任务 1070: Standard 流续跑总闸 readback. Boot snapshot; the settings save
-	// re-applies it (config + live controller mirror), so a flip shows without
-	// a restart.
-	StandardContinuation bool `json:"standardContinuation"`
 	// tl 1105: 中断自动续轮 readback. Same snapshot shape: the settings save
 	// re-applies it (config + live controller mirror), so a flip shows without
 	// a restart.
@@ -918,10 +911,7 @@ type DesktopStartupSettingsView struct {
 	ExperimentalMultiEditSkipFailed     bool `json:"experimentalMultiEditSkipFailed"`
 	// ExperimentalTraceAsState exposes Trace-as-State compaction (task 60).
 	ExperimentalTraceAsState bool `json:"experimentalTraceAsState"`
-	// 任务 1069：模型提前结束判定器续轮提醒（stalled_intent_nudge）readback。
-	// 该键原为纯 TOML（117），本件补实验室设置页入口后纳入 SettingsView。
-	StalledIntentNudge      bool `json:"stalledIntentNudge"`
-	ExperimentalPerfMonitor bool `json:"experimentalPerfMonitor"`
+	ExperimentalPerfMonitor  bool `json:"experimentalPerfMonitor"`
 	// tl1835：goalMode 激活确认弹窗开关 + 默认 goal token 预算 readback
 	// （裸 token；UI 层按 M 换算显示，0=未配置=tl1312 默认 2M 语义）。
 	GoalBudgetConfirm bool `json:"goalBudgetConfirm"`

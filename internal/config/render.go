@@ -1355,12 +1355,7 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 		fmt.Fprintf(&b, "perf_monitor_paths = [%s]   # task 184: glob patterns for the file-size table\n", strings.Join(quoted, ", "))
 	}
 	fmt.Fprintf(&b, "trace_as_state = %v   # task 60: Trace-as-State compaction (reasoning in summaries, re-read routing, guarded folds)\n", c.Agent.TraceAsState)
-	fmt.Fprintf(&b, "stalled_intent_nudge = %v   # task 117: nudge when model announces next step instead of taking it\n", c.Agent.StalledIntentNudge)
-	fmt.Fprintf(&b, "standard_continuation = %v   # task 1070: open the Standard-flow same-Run continuation total gate (bounded todo / stalled-intent / handoff nudges); dedicated ExplicitFlow runs unaffected (default off)\n", c.Agent.StandardContinuation)
 	fmt.Fprintf(&b, "interrupted_auto_resume = %v   # tl 1105: an outcome-unknown interrupted turn gets one host continuation turn instead of idling (default off)\n", c.Agent.InterruptedAutoResume)
-	if c.Agent.StalledIntentNudgeLimit > 0 {
-		fmt.Fprintf(&b, "stalled_intent_nudge_limit = %d   # max stalled-intent nudges per run (1-3; default 1)\n", c.Agent.StalledIntentNudgeLimit)
-	}
 	fmt.Fprintf(&b, "readiness_catch_up = %v   # task 117: let ordinary turns cite missing delivery evidence before pausing\n", c.Agent.ReadinessCatchUp)
 	if c.Agent.ReadinessCatchUpLimit > 0 {
 		fmt.Fprintf(&b, "readiness_catch_up_limit = %d   # max delivery catch-up rounds per run (1-2; default 1)\n", c.Agent.ReadinessCatchUpLimit)
