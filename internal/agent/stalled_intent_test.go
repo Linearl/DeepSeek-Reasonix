@@ -109,19 +109,21 @@ func TestNoticeCodeStalledIntentIndependent(t *testing.T) {
 	}
 }
 
-// 任务 1069 验收③：run_loop 端到端——一次中文「宣布下一步」的回答触发恰好
-// 一次 nudge，notice code = stalled_intent；cap 达到后精确不再发。
+// 任务 1069 验收③（tl2462 常开收口换代）：run_loop 端到端——一次中文
+// 「宣布下一步」的回答触发恰好一次 nudge，notice code = stalled_intent；cap
+// 达到后精确不再发。零配置零键：Standard 标即开闸（原 Options.StalledIntentNudge
+// 已退役，打 ContinuationStandardFlow 标即恒开路径）。
 func TestStalledIntentNudgeE2EChinese(t *testing.T) {
+	ctxStandard := WithContinuationPolicy(context.Background(), ContinuationStandardFlow)
 	mp := testutil.NewMock("m",
 		testutil.Turn{Text: "配置已更新完毕。接下来我来检查一下服务是否正常启动。"},
 		testutil.Turn{Text: "服务已确认正常。"},
 		testutil.Turn{Text: "服务已确认正常，无进一步操作。"},
 	)
 	sink := &stalledNudgeSink{}
-	a := New(mp, tool.NewRegistry(), NewSession(""),
-		Options{StalledIntentNudge: true}, sink)
+	a := New(mp, tool.NewRegistry(), NewSession(""), Options{}, sink)
 
-	if err := a.Run(context.Background(), "更新配置并检查服务状态"); err != nil {
+	if err := a.Run(ctxStandard, "更新配置并检查服务状态"); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if got := mp.CallCount(); got != 2 {
@@ -134,7 +136,7 @@ func TestStalledIntentNudgeE2EChinese(t *testing.T) {
 		t.Fatalf("stalled-intent repair messages = %d, want exactly 1", n)
 	}
 	// 第二次 Run：回答为完成态，不再触发（cap=1）。
-	if err := a.Run(context.Background(), "继续"); err != nil {
+	if err := a.Run(ctxStandard, "继续"); err != nil {
 		t.Fatalf("Run 2: %v", err)
 	}
 	if got := mp.CallCount(); got != 3 {
@@ -145,11 +147,11 @@ func TestStalledIntentNudgeE2EChinese(t *testing.T) {
 	}
 }
 
-// 任务 1069 验收④：开关默认关——未配置 Options.StalledIntentNudge 的会话必须
-// 逐字零行为（无 nudge 消息、无额外模型轮次、无 notice）；总闸
-// hostContinuationEnabled（Goal/review/guardian/只读子代理）路径不动（不动
-// Err==nil 出口的既有语义）。
-func TestStalledIntentNudgeE2EOffByDefault(t *testing.T) {
+// 任务 1069 验收④（tl2462 常开收口换代）：恒开的边界不是开关——未打任何
+// 续跑标的裸 agent（子代理/planner 等无 controller 标的运行面）依旧逐字零
+// 行为（无 nudge 消息、无额外模型轮次、无 notice）。旧
+// TestStalledIntentNudgeE2EOffByDefault 钉的「配置默认关」语义随收口退役。
+func TestStalledIntentNudgeQuietWithoutContinuationTag(t *testing.T) {
 	mp := testutil.NewMock("m",
 		testutil.Turn{Text: "配置已更新完毕。接下来我来检查一下服务是否正常启动。"},
 	)
@@ -160,114 +162,66 @@ func TestStalledIntentNudgeE2EOffByDefault(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 	if got := mp.CallCount(); got != 1 {
-		t.Fatalf("provider calls = %d, want exactly 1 with the nudge off", got)
+		t.Fatalf("provider calls = %d, want exactly 1 without a continuation tag", got)
 	}
 	if n := countStalledIntentNotices(sink); n != 0 {
-		t.Fatalf("stalled_intent notices = %d, want 0 with the nudge off", n)
+		t.Fatalf("stalled_intent notices = %d, want 0 without a continuation tag", n)
 	}
 	if n := countStalledIntentMessages(a); n != 0 {
-		t.Fatalf("stalled-intent repair messages = %d, want 0 with the nudge off", n)
+		t.Fatalf("stalled-intent repair messages = %d, want 0 without a continuation tag", n)
 	}
 }
 
-// 任务 1069 验收②补充：cap 断言——intentNudges 达 cap 后精确断言不再发
-// notice；cap=2 时第二次承诺句仍触发、第三次不再触发。
+// 任务 1069 验收②补充（tl2462 常开收口换代）：cap 断言——intentNudges 达
+// cap 后精确断言不再发 notice。原 stalled_intent_nudge_limit 旋钮随收口
+// 退役（每轮恒 1，功能内部约束），「cap=2」构造场景随之不可建，删除。
 func TestStalledIntentNudgeCapEnforced(t *testing.T) {
-	// cap=1（默认）：两次 Run 都是中文承诺句，只有第一轮触发。
+	// cap=1：两次 Run 都是中文承诺句，只有第一轮触发。
+	ctxStandard := WithContinuationPolicy(context.Background(), ContinuationStandardFlow)
 	mp := testutil.NewMock("m",
 		testutil.Turn{Text: "接下来我来检查一下。"},
 		testutil.Turn{Text: "接下来我来验证一下。"},
 		testutil.Turn{Text: "已验证完毕。"},
 	)
 	sink := &stalledNudgeSink{}
-	a := New(mp, tool.NewRegistry(), NewSession(""),
-		Options{StalledIntentNudge: true}, sink)
+	a := New(mp, tool.NewRegistry(), NewSession(""), Options{}, sink)
 	for i := 0; i < 2; i++ {
-		if err := a.Run(context.Background(), fmt.Sprintf("turn %d", i)); err != nil {
+		if err := a.Run(ctxStandard, fmt.Sprintf("turn %d", i)); err != nil {
 			t.Fatalf("Run %d: %v", i, err)
 		}
 	}
 	if n := countStalledIntentNotices(sink); n != 1 {
 		t.Fatalf("stalled_intent notices = %d, want exactly 1 (cap=1 across 2 runs)", n)
 	}
-
-	// cap=2：第二次承诺句仍触发、第三次不再触发。
-	mp2 := testutil.NewMock("m",
-		testutil.Turn{Text: "接下来我来检查一下。"},
-		testutil.Turn{Text: "接下来我来验证一下。"},
-		testutil.Turn{Text: "接下来我来修复一下。"},
-		testutil.Turn{Text: "已修复完毕。"},
-		testutil.Turn{Text: "已修复完毕，全部检查验证通过。"},
-	)
-	sink2 := &stalledNudgeSink{}
-	a2 := New(mp2, tool.NewRegistry(), NewSession(""),
-		Options{StalledIntentNudge: true, StalledIntentNudgeLimit: 2}, sink2)
-	for i := 0; i < 3; i++ {
-		if err := a2.Run(context.Background(), fmt.Sprintf("turn %d", i)); err != nil {
-			t.Fatalf("Run %d: %v", i, err)
-		}
-	}
-	if n := countStalledIntentNotices(sink2); n != 2 {
-		t.Fatalf("stalled_intent notices = %d, want exactly 2 (cap=2 across 3 runs)", n)
-	}
 }
 
-// Task 117: normalizeStalledIntentNudgeLimit clamps to [1, hardCap].
-func TestNormalizeStalledIntentNudgeLimit(t *testing.T) {
-	cases := []struct {
-		in, want int
-	}{
-		{0, maxStalledIntentNudges},
-		{-1, maxStalledIntentNudges},
-		{1, 1},
-		{2, 2},
-		{3, 3},
-		{4, maxStalledIntentNudgeHardCap},
-		{100, maxStalledIntentNudgeHardCap},
-	}
-	for _, c := range cases {
-		if got := normalizeStalledIntentNudgeLimit(c.in); got != c.want {
-			t.Errorf("normalizeStalledIntentNudgeLimit(%d) = %d, want %d", c.in, got, c.want)
-		}
-	}
-}
-
-// Task 117: stalledIntentNudgeEnabled fires for ContinuationExplicitFlow OR
-// the config opt-in; neither alone is enough for a plain disabled agent.
+// Task 117（tl2462 换代）: stalledIntentNudgeEnabled 恒经
+// hostContinuationEnabled——ExplicitFlow 与 StandardFlow 标均可达，无标的
+// 裸 agent 保持关闭（常开的边界，不是开关）。破坏即红护栏②对偶面：若
+// StandardFlow 判定回潮「还要 boot 快照键」，StandardFlow 分支即红。
 func TestStalledIntentNudgeEnabled(t *testing.T) {
-	// Default: disabled.
+	// No tag: a bare agent stays quiet.
 	a := &Agent{}
 	if a.stalledIntentNudgeEnabled(context.Background()) {
-		t.Error("default agent must not enable stalled-intent nudge")
-	}
-	// Config opt-in.
-	a2 := &Agent{stalledIntentNudge: true}
-	if !a2.stalledIntentNudgeEnabled(context.Background()) {
-		t.Error("config opt-in must enable stalled-intent nudge")
+		t.Error("bare agent without a continuation tag must not enable stalled-intent nudge")
 	}
 	// ContinuationExplicitFlow via context.
-	a3 := &Agent{}
-	ctx := WithContinuationPolicy(context.Background(), ContinuationExplicitFlow)
-	if !a3.stalledIntentNudgeEnabled(ctx) {
+	ctxExplicit := WithContinuationPolicy(context.Background(), ContinuationExplicitFlow)
+	if !(&Agent{}).stalledIntentNudgeEnabled(ctxExplicit) {
 		t.Error("ContinuationExplicitFlow context must enable stalled-intent nudge")
+	}
+	// ContinuationStandardFlow via context (constant-on).
+	ctxStandard := WithContinuationPolicy(context.Background(), ContinuationStandardFlow)
+	if !(&Agent{}).stalledIntentNudgeEnabled(ctxStandard) {
+		t.Error("ContinuationStandardFlow tag alone must enable stalled-intent nudge (tl2462 常开)")
 	}
 }
 
-// Task 117: stalledIntentNudgeCap returns the configured limit or the default.
+// Task 117（tl2462 换代）: stalledIntentNudgeCap 恒等于每轮 1 的功能内部
+// 约束（原 limit 旋钮随收口退役）。
 func TestStalledIntentNudgeCap(t *testing.T) {
-	a := &Agent{}
-	if got := a.stalledIntentNudgeCap(); got != maxStalledIntentNudges {
-		t.Errorf("default cap = %d, want %d", got, maxStalledIntentNudges)
-	}
-	a2 := &Agent{stalledIntentNudgeLimit: 2}
-	if got := a2.stalledIntentNudgeCap(); got != 2 {
-		t.Errorf("configured cap = %d, want 2", got)
-	}
-	// Hard cap is enforced at construction time via normalize, but the getter
-	// also guards against a zero/limit set after construction.
-	a3 := &Agent{stalledIntentNudgeLimit: 0}
-	if got := a3.stalledIntentNudgeCap(); got != maxStalledIntentNudges {
-		t.Errorf("zero limit cap = %d, want %d", got, maxStalledIntentNudges)
+	if got := (&Agent{}).stalledIntentNudgeCap(); got != maxStalledIntentNudges {
+		t.Errorf("cap = %d, want %d", got, maxStalledIntentNudges)
 	}
 }
 
@@ -307,53 +261,41 @@ func countStalledIntentMessages(a *Agent) int {
 	return n
 }
 
-// Task 1070: the Standard-flow continuation total gate opens the bounded
-// helpers for runs tagged ContinuationStandardFlow, but only when the agent's
-// boot snapshot armed it; a tag without the snapshot is inert, an armed
-// snapshot without a tag (ordinary run) stays closed, and the ExplicitFlow
-// dedicated flows never depend on the switch.
+// Task 1070（tl2462 常开收口换代/破坏即红护栏②）: the Standard-flow
+// continuation total gate is CONSTANT-ON — a ContinuationStandardFlow tag
+// alone opens the bounded helpers (no lab switch, no boot snapshot key). If
+// anyone reintroduces a flag judgment on this gate, the first assertion goes
+// red. ExplicitFlow keeps its dedicated semantics; a bare agent without any
+// tag/policy stays closed (the tag is the authority, 无标不续跑).
 func TestHostContinuationStandardFlowGate(t *testing.T) {
 	ctxStandard := WithContinuationPolicy(context.Background(), ContinuationStandardFlow)
 	ctxExplicit := WithContinuationPolicy(context.Background(), ContinuationExplicitFlow)
 
-	// Default off: the tag alone must not open the gate (关态 = 现状逐字等价).
-	if (&Agent{}).hostContinuationEnabled(ctxStandard) {
-		t.Error("StandardFlow tag without the lab switch must keep the gate closed")
+	// Constant-on: the tag alone opens the gate (tl2462).
+	if !(&Agent{}).hostContinuationEnabled(ctxStandard) {
+		t.Error("StandardFlow tag alone must open the gate (tl2462 常开收口)")
 	}
-	// Default off, no tag: pre-1070 behaviour (nothing reaches the gate).
+	// No tag and no policy: nothing reaches the gate (恒开的边界).
 	if (&Agent{}).hostContinuationEnabled(context.Background()) {
 		t.Error("an agent with no policy and no tag must keep the gate closed")
 	}
-	// Lab switch on: the tag opens the gate.
-	armed := &Agent{standardContinuation: true}
-	if !armed.hostContinuationEnabled(ctxStandard) {
-		t.Error("lab switch on + StandardFlow tag must open the gate")
+	// Agent-level policy (non-context) counts as the tag authority.
+	if !(&Agent{continuationPolicy: ContinuationStandardFlow}).hostContinuationEnabled(context.Background()) {
+		t.Error("agent-level StandardFlow policy must open the gate")
 	}
-	// Lab switch on, no tag: still closed (the controller owns the tag).
-	if armed.hostContinuationEnabled(context.Background()) {
-		t.Error("lab switch on without a StandardFlow tag must keep the gate closed")
-	}
-	// ExplicitFlow dedicated flows are unaffected by the switch in either state.
+	// ExplicitFlow dedicated flows are unaffected.
 	if !(&Agent{}).hostContinuationEnabled(ctxExplicit) {
-		t.Error("ExplicitFlow must open the gate regardless of the lab switch (off)")
-	}
-	if !armed.hostContinuationEnabled(ctxExplicit) {
-		t.Error("ExplicitFlow must open the gate regardless of the lab switch (on)")
-	}
-	// Agent-level policy (non-context) follows the same rules.
-	if (&Agent{continuationPolicy: ContinuationStandardFlow}).hostContinuationEnabled(context.Background()) {
-		t.Error("agent-level StandardFlow policy without the lab switch must stay closed")
-	}
-	if !(&Agent{continuationPolicy: ContinuationStandardFlow, standardContinuation: true}).hostContinuationEnabled(context.Background()) {
-		t.Error("agent-level StandardFlow policy with the lab switch must open the gate")
+		t.Error("ExplicitFlow must open the gate")
 	}
 
-	// stalledIntentNudgeEnabled rides the same gate（1069 判定器联调路径：
-	// Standard 开闸后无需单独打开 stalled_intent_nudge 也能修复）。
-	if (&Agent{}).stalledIntentNudgeEnabled(ctxStandard) {
-		t.Error("stalled-intent repair must stay closed on a bare StandardFlow tag")
+	// stalledIntentNudgeEnabled rides the same gate（1069 判定器联调路径）.
+	if !(&Agent{}).stalledIntentNudgeEnabled(ctxStandard) {
+		t.Error("stalled-intent repair must be reachable on a bare StandardFlow tag (tl2462 常开)")
 	}
-	if !(&Agent{standardContinuation: true}).stalledIntentNudgeEnabled(ctxStandard) {
-		t.Error("stalled-intent repair must open with the lab switch + StandardFlow tag")
+	if !(&Agent{}).stalledIntentNudgeEnabled(ctxExplicit) {
+		t.Error("stalled-intent repair must be reachable on an ExplicitFlow tag")
+	}
+	if (&Agent{}).stalledIntentNudgeEnabled(context.Background()) {
+		t.Error("stalled-intent repair must stay closed without any continuation tag")
 	}
 }

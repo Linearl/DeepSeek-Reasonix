@@ -107,13 +107,9 @@ const maxSamplingAttempts = maxStreamRecoveries + 1
 const maxExecutorHandoffNudges = 1
 
 // maxStalledIntentNudges bounds the "you announced the next step instead of
-// taking it" repair to one nudge per run.
+// taking it" repair to one nudge per run. tl2462：该上限是功能内部约束
+// （原 stalled_intent_nudge_limit 旋钮随常开收口退役，每轮恒 1）。
 const maxStalledIntentNudges = 1
-
-// maxStalledIntentNudgeHardCap is the absolute ceiling for the configurable
-// stalled-intent nudge limit (task 117). Prevents a runaway loop when the
-// user sets an unreasonably high value.
-const maxStalledIntentNudgeHardCap = 3
 
 // maxReadinessCatchUps is the default number of visible catch-up rounds an
 // ordinary turn may spend on an unmet delivery contract before the host pauses
@@ -578,17 +574,10 @@ type Agent struct {
 
 	requireVisibleFinal bool // internal callers require final Content
 	continuationPolicy  ContinuationPolicy
-	// standardContinuation (task 1070) arms the Standard-flow continuation
-	// total gate: runs tagged ContinuationStandardFlow then reach the bounded
-	// host-continuation helpers (executor-handoff nudge, Standard todo
-	// continuation, stalled-intent repair, todo-progress nudge). Lab switch
-	// standard_continuation, default off; boot snapshot. ExplicitFlow runs are
-	// unaffected either way.
-	standardContinuation bool
-	// stalledIntentNudge enables the stalled-intent repair outside
-	// ContinuationExplicitFlow (task 117). stalledIntentNudgeLimit bounds it.
-	stalledIntentNudge      bool
-	stalledIntentNudgeLimit int
+	// tl2462：standardContinuation / stalledIntentNudge / stalledIntentNudgeLimit
+	// 三个会话字段已随常开收口退役——Standard 流续跑恒开（认
+	// ContinuationStandardFlow 标，不再要 boot 快照键），stalled 修复恒经
+	// hostContinuationEnabled 可达，每轮 nudge 上限恒 maxStalledIntentNudges。
 	// readinessCatchUp lets an ordinary (non-autopilot) turn cite missing
 	// delivery evidence in a visible round before the host pauses it with the
 	// recovery card (task 117 P1). Off by default; readinessCatchUpLimit bounds
@@ -1736,14 +1725,9 @@ type Options struct {
 	// ContinuationPolicy is the internal host policy for synthetic same-Run
 	// continuation. The zero value (ContinuationDisabled) is the product default.
 	ContinuationPolicy ContinuationPolicy
-	// StandardContinuation (task 1070) arms the lab switch standard_continuation
-	// (default off, boot snapshot): the Standard run tagged
-	// ContinuationStandardFlow reaches the bounded host-continuation helpers.
-	// ExplicitFlow runs ignore it. Off keeps the pre-1070 behaviour verbatim.
-	// The desktop never sets it: the controller owns the live toggle and tags
-	// each turn; boot snapshots it here so a live flip on an already-running
-	// agent still resolves (the tag is the authority, this is the kill switch).
-	StandardContinuation bool
+	// tl2462：Options.StandardContinuation 已随常开收口退役——Standard 标
+	// （ContinuationStandardFlow）单独即开闸，不再要 boot 快照键。ExplicitFlow
+	// 语义不变。
 	// Gate is the per-call permission gate. nil disables gating.
 	Gate Gate
 	// ReadOnlyExecution enables a permanent host-side read-only boundary for
@@ -1987,13 +1971,9 @@ type Options struct {
 	// the guard. Like the other internal switches it never enters prompts.
 	TextRepeatN         int
 	TextRepeatThreshold int
-	// StalledIntentNudge enables the "you announced the next step instead of
-	// taking it" repair for ordinary sessions (task 117). When true the nudge
-	// fires even without ContinuationExplicitFlow.
-	StalledIntentNudge bool
-	// StalledIntentNudgeLimit overrides maxStalledIntentNudges (default 1).
-	// Values above maxStalledIntentNudgeHardCap are clamped.
-	StalledIntentNudgeLimit int
+	// tl2462：Options.StalledIntentNudge / StalledIntentNudgeLimit 已随常开收口
+	// 退役——stalled 修复经 hostContinuationEnabled 恒可达，每轮上限恒
+	// maxStalledIntentNudges。
 	// ReadinessCatchUp lets an ordinary turn spend a bounded, transcript-visible
 	// catch-up round on an unmet delivery readiness contract before the host
 	// pauses it (task 117 P1). Off by default: upstream ends the run on the
@@ -2167,22 +2147,19 @@ func New(prov provider.Provider, tools *tool.Registry, session *Session, opts Op
 			ledger: evidence.NewLedger(),
 			budget: runBudget{limit: normalizeTaskBudget(opts.TaskBudget)},
 		},
-		requireVisibleFinal:     opts.RequireVisibleFinal,
-		continuationPolicy:      opts.ContinuationPolicy,
-		standardContinuation:    opts.StandardContinuation,
-		stalledIntentNudge:      opts.StalledIntentNudge,
-		stalledIntentNudgeLimit: normalizeStalledIntentNudgeLimit(opts.StalledIntentNudgeLimit),
-		readinessCatchUp:        opts.ReadinessCatchUp,
-		readinessCatchUpLimit:   normalizeReadinessCatchUpLimit(opts.ReadinessCatchUpLimit),
-		toolFloodLimit:          opts.ToolFloodLimit,
-		streamRetryBudget:       NewRetryBudget(),
-		retryWaitBudget:         opts.RetryWaitBudget,
-		retryQueueMax:           opts.RetryQueueMax,
-		quotaWaitBudget:         opts.QuotaWaitBudget,
-		quotaWaitInterval:       opts.QuotaWaitInterval,
-		collabStatusPath:        strings.TrimSpace(opts.CollabStatusPath),
-		planResearchGate:        opts.PlanResearchGate,
-		planResearchGateLimit:   normalizePlanResearchNudgeLimit(opts.PlanResearchGateLimit),
+		requireVisibleFinal:   opts.RequireVisibleFinal,
+		continuationPolicy:    opts.ContinuationPolicy,
+		readinessCatchUp:      opts.ReadinessCatchUp,
+		readinessCatchUpLimit: normalizeReadinessCatchUpLimit(opts.ReadinessCatchUpLimit),
+		toolFloodLimit:        opts.ToolFloodLimit,
+		streamRetryBudget:     NewRetryBudget(),
+		retryWaitBudget:       opts.RetryWaitBudget,
+		retryQueueMax:         opts.RetryQueueMax,
+		quotaWaitBudget:       opts.QuotaWaitBudget,
+		quotaWaitInterval:     opts.QuotaWaitInterval,
+		collabStatusPath:      strings.TrimSpace(opts.CollabStatusPath),
+		planResearchGate:      opts.PlanResearchGate,
+		planResearchGateLimit: normalizePlanResearchNudgeLimit(opts.PlanResearchGateLimit),
 		recovery: recoveryIdentity{
 			agentID: strings.TrimSpace(opts.RecoveryAgentID),
 			taskID:  strings.TrimSpace(opts.RecoveryTaskID),
@@ -2233,19 +2210,6 @@ func New(prov provider.Provider, tools *tool.Registry, session *Session, opts Op
 	// they stay pending as audit facts.
 	a.resolveSideEffectFreeInterruptedCalls()
 	return a
-}
-
-// normalizeStalledIntentNudgeLimit returns the effective per-run stalled-intent
-// nudge cap. Zero or negative keeps the built-in default; values above the
-// hard cap are clamped to prevent runaway loops.
-func normalizeStalledIntentNudgeLimit(limit int) int {
-	if limit <= 0 {
-		return maxStalledIntentNudges
-	}
-	if limit > maxStalledIntentNudgeHardCap {
-		return maxStalledIntentNudgeHardCap
-	}
-	return limit
 }
 
 // normalizeReadinessCatchUpLimit returns the effective per-run delivery
