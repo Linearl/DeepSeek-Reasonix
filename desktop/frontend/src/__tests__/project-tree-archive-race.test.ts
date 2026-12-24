@@ -225,6 +225,11 @@ function testProjectTreeWiresEveryRaceGuard() {
   assert.match(source, /confirmArchivedTopic\(item\.topicId\)/);
   assert.match(source, /await app\.TrashTopicForce\(topicId\)[\s\S]*confirmArchivedTopic\(topicId\)/);
   assert.match(source, /useProjectTreeRuntimeProjection\(setTree, currentArchiveTombstones, currentArchivedTopics\)/);
+  const projectionHookSource = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), "../lib/useProjectTreeRuntimeProjection.ts"),
+    "utf8",
+  );
+  assert.match(projectionHookSource, /bindProjectTreeRuntime\(\s*setTree,\s*\(\) => app\.GetProjectTreeRuntimeSnapshot\?\.\(\),\s*excludedTopicIds,\s*archivedTopicIds,/);
 }
 
 await testLatePreArchivePageCannotReinsertTopic();
