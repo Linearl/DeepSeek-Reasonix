@@ -22,6 +22,7 @@ import { useToast } from "../lib/toast";
 import { formatDurationLabel } from "../lib/durationFormat";
 import type { DictKey } from "../locales/en";
 import { useMountTransition } from "../lib/useMountTransition";
+import { DUR_FAST } from "../lib/motion";
 import { reportFrontendLog } from "../lib/frontendLog";
 import { layoutWorkflowDag, WORKFLOW_FIXTURE_DAG, WORKFLOW_NODE_HEIGHT, WORKFLOW_NODE_WIDTH, type WorkflowDag, type WorkflowDagNode } from "../lib/workflowDag";
 import {
@@ -340,7 +341,7 @@ export function WorkflowPanel({
 }) {
   const t = useT();
   const { showToast } = useToast();
-  const { mounted, status } = useMountTransition(open, 200);
+  const { mounted, status } = useMountTransition(open, DUR_FAST) /* tl2442: 退场 fast 档 120ms，与 CSS palette-out var(--dur-fast) 同源 */;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // tl1454 → tl1741：模板视图开关随撤开关退役——模板面常显（flag 不再读）。
   const [templatesEnabled] = useState(() => true);

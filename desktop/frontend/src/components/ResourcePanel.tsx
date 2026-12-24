@@ -17,6 +17,7 @@ import { formatBytes, formatRatioPercent } from "../lib/format";
 import { useT } from "../lib/i18n";
 import { formatDurationLabel } from "../lib/durationFormat";
 import { useMountTransition } from "../lib/useMountTransition";
+import { DUR_FAST } from "../lib/motion";
 
 const REFRESH_OPTIONS = [2000, 3000, 5000] as const;
 const DEFAULT_REFRESH_MS = 3000;
@@ -53,7 +54,7 @@ export function ResourcePanel({
   load?: () => Promise<ResourceSnapshotView>;
 }) {
   const t = useT();
-  const { mounted, status } = useMountTransition(open, 200);
+  const { mounted, status } = useMountTransition(open, DUR_FAST) /* tl2442: 退场 fast 档 120ms，与 CSS palette-out var(--dur-fast) 同源 */;
   const [refreshMs, setRefreshMs] = useState<number>(DEFAULT_REFRESH_MS);
   const [snapshot, setSnapshot] = useState<ResourceSnapshotView | null>(null);
   const [error, setError] = useState("");

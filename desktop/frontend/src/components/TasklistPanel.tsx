@@ -84,6 +84,7 @@ import {
 import { useAppNavigationStore } from "../store/appNavigation";
 import { useT } from "../lib/i18n";
 import { useMountTransition } from "../lib/useMountTransition";
+import { DUR_FAST } from "../lib/motion";
 import { SEARCH_HISTORY_TASKLIST_STORAGE_KEY } from "../lib/searchHistory";
 import { useSearchHistoryField } from "../lib/useSearchHistoryField";
 import { SearchHistoryMenu } from "./SearchHistoryMenu";
@@ -254,7 +255,7 @@ export function TasklistPanel({
 }) {
   const t = useT();
   const b = bindings ?? REAL_BINDINGS;
-  const { mounted, status } = useMountTransition(open, 200);
+  const { mounted, status } = useMountTransition(open, DUR_FAST) /* tl2442: 退场 fast 档 120ms，与 CSS palette-out var(--dur-fast) 同源 */;
   // tl1971：tab 停留位 + 列表排序共用一份视图态，按数据源作用域（全局/各项目）
   // 独立记忆（tasklistViewMemory，对齐 tl1907 体系）；写穿只在显式动作处理器里
   // 触发，切作用域经 applyScope 同批恢复，避免 effect 级联把旧项目视图串写进新项目。

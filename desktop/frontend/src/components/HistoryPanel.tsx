@@ -14,6 +14,7 @@ import { useHistoryCatalog } from "../lib/useHistoryCatalog";
 import { Transcript } from "./Transcript";
 import { ContextMenu, contextMenuPointFromEvent, type ContextMenuItem, type ContextMenuPoint } from "./ContextMenu";
 import { useDeferredClose } from "../lib/useMountTransition";
+import { DUR_NORMAL } from "../lib/motion";
 import { ModalCloseButton } from "./ModalCloseButton";
 import { HistoryFilterSelect } from "./HistoryFilterSelect";
 import { normalizeRecoveryLineageView, userVisibleRecoveryVersions } from "../lib/sessionRecoveryVersions";
@@ -81,7 +82,7 @@ export function HistoryPanel({
   const previousPaths = useRef<string[]>([]);
   const isTrash = kind === "trash";
   // Play the modal exit animation, then let the parent unmount us.
-  const { status, requestClose } = useDeferredClose(onClose, 240);
+  const { status, requestClose } = useDeferredClose(onClose, DUR_NORMAL) /* tl2442: 私有 240ms 漂移收编 normal 档——JS 卸载计时与 backdrop-out var(--dur-normal) 同源 */;
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
