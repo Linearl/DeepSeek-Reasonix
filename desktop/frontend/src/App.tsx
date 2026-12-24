@@ -973,6 +973,12 @@ export default function App() {
     turnRuntimeState,
     acknowledgePendingPrompts,
   } = useController();
+  // tl2442: 秒切回归——驻留判定走 itemsForTab（= bf2370e47d 的
+  // hasLocalTranscriptForTab 语义：目标 tab 内存里有转录行即可秒切）。
+  // itemsForTab 每次 render 新建箭头（内部只读 statesRef），不进 useCallback
+  // deps，经 render 期赋值的 ref 供导航回调读取（decisionSurfaceRef 同款）。
+  const itemsForTabRef = useRef(itemsForTab);
+  itemsForTabRef.current = itemsForTab;
   // 任务1301：当前 tab 的 effort 切换是否正走 fallback 重建（recovery-fork 会话
   // 实测 ~2.4s 无反馈像卡死）——传给 Composer 在力度控件旁渲染过渡态；
   // 快速通道不 emit 事件，恒为 false，行为不变。
@@ -4154,7 +4160,12 @@ export default function App() {
       // mask so the cached conversation is visible immediately; backend
       // activation + tab-metadata refresh still run in the background. This is
       // the "instant switch-back" path taken when the session is resident.
-      const targetCached = false; // fork helper absent upstream
+      // tl2442: 1.38.3 合并适配期该判定被硬编码 false（fork helper absent
+      // upstream），resident 会话切回也被导航遮罩罩住、秒切名存实亡；经
+      // itemsForTab（控制器已暴露的同语义驻留判据）恢复 bf2370e47d 行为。
+      // switchTab 侧 preserveTargetSurface/preserveCachedHistory（tl1518 有界
+      // 信任+指纹对账）独立保证内容新鲜度，遮罩决策只管「显不显等待面」。
+      const targetCached = Boolean(itemsForTabRef.current(tabId)?.length);
       const masked = !targetCached;
       if (masked) beginNavigationSurface(navigationIntentSeq);
       return enqueueNavigationRequest(
