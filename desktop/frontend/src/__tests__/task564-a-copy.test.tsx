@@ -15,9 +15,9 @@
 //       hint may not claim "enables the tool";
 //     - autonomousIdleTerminate: evaluateIdleStreak has no production call
 //       site (desktop/heartbeat.go), so the hint says reserved / not wired;
-//     - opencodeGoUsage: the gated-query promise is RETIRED by tl1487 四组
-//       (「不提供开关、始终打开」) — the hint now states the always-on
-//       behavior and the off-gate wording is banned;
+//     - opencodeGoUsage: the gated-query promise was RETIRED by tl1487 四组
+//       (「不提供开关、始终打开」); tl2465 removes the lab shell card entirely,
+//       so the hint key itself is gone from every locale (negative pin);
 //  ④ the superseded hint keys are gone from every locale
 //     (settings.pathRulesHint, settings.modelCapabilityFilterHint), and the
 //     retired on/off switch labels (tl1487 四组) are gone too.
@@ -106,16 +106,15 @@ console.log("\ntask 564 A-level copy fixes + retired-key read-only retention");
     ok(!src.includes('"settings.modelCapabilityFilterHint"'), `${name} no longer carries settings.modelCapabilityFilterHint`);
   }
   // tl1487 四组: the retired on/off switch labels are gone (switch removed).
+  // tl2465: the display-row hint key is retired too (shell card removed) —
+  // negative pins guard against the whole family coming back.
   for (const [name, src] of pairs) {
     ok(!src.includes('"settings.opencodeGoUsage.on"') && !src.includes('"settings.opencodeGoUsage.off"'),
       `${name} drops the retired opencodeGoUsage on/off labels`);
-  }
-
-  // opencodeGoUsage: tl1487 四组 flips the promise — always on, switch gone.
-  for (const [name, src] of pairs) {
-    const hint = src.match(/"settings\.opencodeGoUsageHint": "([^"]+)"/)?.[1] ?? "";
-    ok(/Always on|始终开启|始終開啟/.test(hint), `${name} opencodeGoUsageHint states the always-on behavior (tl1487 四组)`);
-    ok(!/only while this switch is on|仅开关开启时|僅開關開啟時/.test(hint), `${name} opencodeGoUsageHint drops the retired gated-query promise`);
+    ok(!src.includes('"settings.opencodeGoUsageHint"'),
+      `${name} no longer carries settings.opencodeGoUsageHint (tl2465 壳键随卡退役)`);
+    ok(!src.includes('"settings.usageMonitoring"') && !src.includes('"settings.glmPlanUsage"'),
+      `${name} carries no usage-monitoring shell label keys (tl2465)`);
   }
 }
 

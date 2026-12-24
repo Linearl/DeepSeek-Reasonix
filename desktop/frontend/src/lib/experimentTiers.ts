@@ -116,7 +116,9 @@ export type TierFeatureId =
   // 移除出表出类型（用户图6「所有选项常开」）——两能力恒开，存储异常降级
   // 纯内存的保底保留；Go 渲染表条目同步退役。随 B2 commit 摘除。
   | "questionSearch"
-  | "opencodeGoUsage"
+  // tl2465：opencodeGoUsage 随「用量监测」卡壳移除出表出类型（任务 783 壳
+  // 纯展示死重，tl1487 已无开关键；用户 20261224 拍板）——展示本体在右栏
+  // 侧栏卡（OpenCodeGoUsageSidebarCard）与 statusBar，不属实验室档位面。
   | "feedback"
   | "tabModeTint"
   | "monitoring"
@@ -196,13 +198,10 @@ export type TierFeatureId =
   // 的前端独有豁免，同 tabManagement）。
   | "searchHistory"
   | "viewLayout"
-  // 任务 783: 可观测性组「用量监测」合并卡容器 id（纯前端，无配置键）+
-  // GLM Plan 用量子项（PlanUsageCard 已上线、provider 解析显示，无开关——
-  // 展示行）。coding plan preset 家族（GLM CN / Z.AI Global / Qwen CN·Global /
-  // Kimi 等 7+ 家）未来按需以成员身份扩展（布局 members 加行即可，Go 渲染
-  // 表无条目，同 tabManagement 豁免）。
-  | "usageMonitoring"
-  | "glmPlanUsage"
+  // tl2465：usageMonitoring（容器）+ glmPlanUsage（子项）两 id 随「用量监测」
+  // 卡壳移除出表出类型（任务 783 壳：三块全无开关恒开，纯展示死重；用户
+  // 20261224 拍板）——GLM Plan 用量展示本体在右栏 PlanUsageCard 常开，
+  // 不属实验室档位面。
   // tl 1097: 可观测性组「日志管理」参数卡容器 id（纯前端，无配置键）——
   // 两个 segment 档位 + 当前占用 + 打开目录按钮，Go 渲染表无条目（同
   // tabManagement 豁免）。
@@ -419,7 +418,8 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   // 清单；Go 渲染表同步翻）。tl2053 B2：两 id 出表（随页整页移除——两能力
   // 恒开），条目随 B2 commit 摘除。
   questionSearch: "recommended",
-  opencodeGoUsage: "recommended",
+  // tl2465：opencodeGoUsage 档位条目随「用量监测」卡壳移除退役（出表出类型，
+  // 见 union 处注）——562 feOnly 豁免清单随件收缩。
   // tl1265 第2轮（2026-11-13 拍板 dec-73872eee136e22de）：可选→推荐——
   // 关闭即失去 submit_feedback 工具 + 意见箱面板，反馈闭环入口缺失；
   // ≥21 天零报障（邻近 1494 属独立键 feedback_nudge，已 verified）。
@@ -441,15 +441,11 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   // 徽章仍按 Go 渲染表同名条目（unstable 档位语义不再影响开关——无开关）。
   tasklistPanel: "unstable",
   // tl 1097: 日志管理（logManagement）——告警日志时间/大小档位参数卡（纯前端
-  // rail 容器 id，无配置键，同 tabManagement/usageMonitoring 豁免口径）。档位
+  // rail 容器 id，无配置键，同 tabManagement 豁免口径）。档位
   // 按任务书建议 optional（不开启只影响日志留存，不影响主流程）。
   logManagement: "optional",
-  // 任务 783：「用量监测」合并卡容器档 = 成员最高档（GLM Plan 用量=推荐、
-  // OpenCode Go 用量=未稳定 → 推荐）。coding plan 架构子项按需扩展。
-  usageMonitoring: "recommended",
-  // 任务 783：GLM Plan 用量子项（PlanUsageCard 已上线，287 provider 解析
-  // 显示、666 显示条件）——已上线能力按推荐档登记（无开关，展示行）。
-  glmPlanUsage: "recommended",
+  // tl2465：usageMonitoring/glmPlanUsage 档位条目随「用量监测」卡壳移除退役
+  // （出表出类型，见 union 处注）。
   // ── dev-debug（开发调试，1 项）───────────────────────────────
   // tl1487 五组：CDP 调试端口未稳定→稳定（默认关语义不变）。
   // tl2054：task-377 噪音门开关（unstable）随功能整体退役出档位表。

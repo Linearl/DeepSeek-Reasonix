@@ -27,9 +27,7 @@ import { fireMockCrashDrill } from "../lib/crashMock";
 import { setSplitViewEnabled } from "../lib/splitView";
 import { useRevealLocationWithParentFallback } from "../lib/revealLocation";
 import { type DictKey } from "../lib/i18n";
-import { ErrorBoundary } from "./ErrorBoundary";
 import { LabSectionCard, SettingsField } from "./SettingsForm";
-import { SettingsOpenCodeGoUsageCard } from "./SettingsOpenCodeGoUsageCard";
 import { EXPERIMENT_FEATURE_TIERS, LAB_WALL_PICKS, type TierFeatureId } from "../lib/experimentTiers";
 import { findLabEntry, labEntries, labEntryBadgeTier, labEntryLightOn, resolveLabLayout } from "../lab/labLayout";
 import labLayoutYaml from "../lab/lab-layout.yaml?raw";
@@ -3648,29 +3646,13 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
               </SettingsField>
             </>
           )}
-          {/* 任务 783：用量监测（可观测性组合并卡，742 先例）——GLM Plan
-              用量（已上线只读展示行）+ OpenCode Go 用量（开关行）。任务 800
-              两处布局清理：大项介绍从左列窄位（Tooltip 单行截断）扩展到右侧
-              大项介绍位（多行完整展示）；GLM 行同步去重——同一句 hint 原先
-              左列 + 右段渲染两遍，现只保留右侧介绍位一份。OpenCode Go 行改
-              标准「说明左/开关右」成员行，卡内明细退役（783 起侧栏卡是权威
-              展示位，799 起按 plan family 门控；查询与 163 零请求门全在侧栏）。
-              coding plan preset 家族未来按需加成员行（布局 members 即扩展点）。 */}
-          {selected === "usageMonitoring" && (
-            <>
-              <SettingsField testId="lab-toggle-usageMonitoring" label={labLabel("usageMonitoring", t("settings.usageMonitoring"))} icon={<Activity size={18} />} stacked>
-                <p className="settings-field__hint">{t("settings.usageMonitoringHint")}</p>
-              </SettingsField>
-              <SettingsField testId="lab-toggle-glmPlanUsage" label={labLabel("glmPlanUsage", t("settings.glmPlanUsage"))} icon={<Activity size={18} />} stacked>
-                <p className="settings-field__hint">{t("settings.glmPlanUsageHint")}</p>
-              </SettingsField>
-              {/* tl1487 四组：OpenCode Go 用量「不提供开关、始终打开」——开关行
-                  退役为展示行（glmPlanUsage 同款），查询常开（门在侧栏卡 family）。 */}
-              <ErrorBoundary>
-                <SettingsOpenCodeGoUsageCard />
-              </ErrorBoundary>
-            </>
-          )}
+          {/* tl2465（20261224 用户拍板）：「用量监测」合并卡 pane 分支随卡壳
+              移除退役——卡内三块（说明/GLM Plan 用量/OpenCode Go 用量展示行）
+              全部无开关恒开，纯展示死重（任务 783 壳，tl1487 后连开关行也无）。
+              功能本体不动：右栏 PlanUsageCard/OpenCodeGoUsageSidebarCard（783
+              起侧栏卡是权威展示位，799 起按 plan family 门控）、statusBar 显示
+              项、Go 侧 plan_usage 查询链全保留。卡壳回潮破坏即红=task783 套
+              负钉；pane/union/白名单 id 同步摘除（tl2053 B2 整页退役先例）。 */}
           {/* 任务 782：输入与选区（合并卡，742 先例）——草稿持久化 + 选区
               快捷操作条目级合并。两行各读各的键、各写各的 setter；行级徽章
               经 labLabel 保留，rail 卡头聚合徽章取成员最高档（可选）。已存

@@ -60,7 +60,12 @@ ok(panel.includes("setPendingLabEntry((labHit?.id ?? null) as ExperimentFeatureI
 ok(panel.includes("focusEntry={pendingLabEntry} focusAnchor={pendingLabAnchor}"), "ExperimentalSection receives the focus entry (and the tl2088 pane-row anchor)");
 ok(panel.includes("focusEntry?: ExperimentFeatureId | null; focusAnchor?: string | null }"), "ExperimentalSection accepts focusEntry/focusAnchor (optional, zero behavior when absent)");
 ok(panel.includes("id={`lab-entry-${feature.id}`}"), "rail rows carry per-entry anchor ids (scroll target for the focus jump)");
-ok(panel.includes("document.getElementById(`lab-entry-${focusEntry}`)?.scrollIntoView({ block: \"nearest\", behavior: \"smooth\" })"),
+// tl2465 随件预存红收口（tl2432/tl2206 同款）：基线 f414d5681f 实证同红
+// （探针树复跑 26/1/27 逐字节同读数）——tl2442 滚动统一把 behavior:"smooth"
+// 换 scrollBehavior()（任务1134 后该滚动行宿主在 ExperimentalLabSection），
+// 本断言漏跟=基点预存红，非本件引入。换代到现形态，断言语义不变
+// （focus jump 仍把 rail 行滚入视野）。
+ok(panel.includes("document.getElementById(`lab-entry-${focusEntry}`)?.scrollIntoView({ block: \"nearest\", behavior: scrollBehavior() })"),
   "focus jump scrolls the rail row into view");
 
 // ① search terms share the rail's layout source (single source, yaml-fallback

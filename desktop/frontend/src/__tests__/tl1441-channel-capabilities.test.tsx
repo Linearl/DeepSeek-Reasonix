@@ -397,8 +397,12 @@ for (const needle of ["SaveChannelAttachment(dataUrl: string): Promise<string>",
   ok(bridgeSrc.includes(needle), `bridge declaration pin: ${needle.slice(0, 44)}…`);
 }
 // tl2065 大收拢：ChannelAttachment App 方法迁 binds_session.go——并集读（rot154 批4）。
+// tl2465 随件预存红收口：tl2011 D批拆分把 binds_session.go 拆九卷同包纯移动
+// （逐字节搬运），单文件读自该日起 ENOENT 崩（基线 f414d5681f 无此文件；本件
+// 零 Go 改动，非本件引入）——读面换代九卷并集，needle 命中语义不变。
 const goBridge = fs.readFileSync(path.join(process.cwd(), "..", "channel_attachment_app.go"), "utf-8") +
-  fs.readFileSync(path.join(process.cwd(), "..", "binds_session.go"), "utf-8");
+  ["binding", "catalog", "listing", "openpath", "recovery", "resume", "runtime", "takeover", "transition"]
+    .map((vol) => fs.readFileSync(path.join(process.cwd(), "..", `binds_session_${vol}.go`), "utf-8")).join("\n");
 ok(goBridge.includes("func (a *App) SaveChannelAttachment"), "Go bridge pin: SaveChannelAttachment");
 ok(goBridge.includes("func (a *App) ChannelAttachmentDataURL"), "Go bridge pin: ChannelAttachmentDataURL");
 

@@ -562,6 +562,8 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
         },
         // 任务 782④：opencodeGoUsage 迁出界面组（→任务 783 可观测性组
         // 「用量监测」卡成员；迁出瞬间 pane 分支保留，入口随 783 落卡恢复）。
+        // tl2465：「用量监测」卡壳整体移除（observability 组内墓碑注）——
+        // 本组不再承载 opencodeGoUsage 入口，功能本体在右栏侧栏卡常开。
       ],
     },
     {
@@ -603,23 +605,13 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
             { id: "prepairAutosplice", labelKey: "settings.prepairAutosplice", tier: "unstable" },
           ],
         },
-        // 任务 783：「用量监测」合并卡（coding plan 用量架构）——GLM Plan
-        // 用量（PlanUsageCard 已上线，provider 解析显示，无开关展示行）+
-        // OpenCode Go 用量（自界面组迁入，782④ 同一动作的落卡半程）。
-        // 扩展点：coding plan preset 家族（GLM CN / Z.AI Global / Qwen
-        // CN·Global / Kimi 等 7+ 家）未来按需在 members 加行即成一子项，
-        // 不改容器结构。tl1487 四组：OpenCode Go 用量「不提供开关、始终
-        // 打开」——卡灯键清空（行同 glmPlanUsage 为无开关展示行）。
-        {
-          id: "usageMonitoring",
-          labelKey: "settings.usageMonitoring",
-          tier: "recommended",
-          onKeys: [],
-          members: [
-            { id: "glmPlanUsage", labelKey: "settings.glmPlanUsage", tier: "recommended" },
-            { id: "opencodeGoUsage", labelKey: "settings.opencodeGoUsage", tier: "recommended" },
-          ],
-        },
+        // tl2465（20261224 用户拍板「用量监测直接干掉吧，我们本身也不提供
+        // 开关的」）：「用量监测」合并卡（任务 783 壳）整体移除——卡内三块
+        // （用量监测说明/GLM Plan 用量/OpenCode Go 用量）全部无开关恒开
+        // （tl1487 不再提供开关），恒开功能配不能拨的卡=纯展示死重。功能
+        // 本体不动：右栏 PlanUsageCard/OpenCodeGoUsageSidebarCard、statusBar
+        // 显示项、Go 侧 plan_usage 查询链全保留。卡壳回潮破坏即红=task783
+        // 套负钉。
         // tl 1097：日志管理——kind:param 参数卡（无开关）。两个 segment 档位
         // （告警日志保留时间 + 空间上限）+ 当前占用行 + 打开日志目录按钮；
         // 全量日志不受此卡影响（固定 25 份 ≈ 2 天）。775 参数卡基建同款。

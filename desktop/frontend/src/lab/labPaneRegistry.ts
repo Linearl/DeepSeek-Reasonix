@@ -145,10 +145,11 @@ export type ExperimentFeatureId =
   // 连接/打开所在位置，pane 由专用 TasklistPanelLabPane 承接（LogManagement
   // 同款「专用 pane 超出通用参数渲染器」先例）；路径字段仍走 labParamFields
   // 注册表读写。
-  | "tasklistPanel"
-  // 任务 783：「用量监测」合并卡（可观测性组）——GLM Plan 用量 + OpenCode
-  // Go 用量（opencodeGoUsage 独立 pane 并入此卡，742 先例）。
-  | "usageMonitoring";
+  | "tasklistPanel";
+  // tl2465：usageMonitoring pane/union id 随「用量监测」卡壳整体移除退役
+  // （任务 783 壳：卡内三块全无开关恒开，纯展示死重；用户 20261224 拍板
+  // 「用量监测直接干掉吧」）——功能本体在右栏 PlanUsageCard/
+  // OpenCodeGoUsageSidebarCard 常开（tl2053 B2 整页退役先例）。
   // tl1855：startupLoading pane/union id 随撤开关整体退役（用户 20261127
   // 实验室清理令件①）——「启动与加载」卡页内仅启动遮罩一项，整卡移除，
   // 遮罩恒显。
@@ -158,11 +159,11 @@ export type ExperimentFeatureId =
 
 // 任务 724：pane 白名单——布局文档（yaml/默认）里的 entry.id 必须在此登记
 // （一个 id 一个可点开的卡片分支）；yaml 引用白名单外的 id ⇒ 整份回退默认
-// （防半份数据渲染/白屏）。任务 783 后仍 33 个 id（-opencodeGoUsage
+// （防半份数据渲染/白屏）。任务 783 后 33 个 id（-opencodeGoUsage
 // +usageMonitoring）与布局一一对应（722 后 37 → 782 三张合并卡 -7 独立
 // pane +3 容器 id → 33；此后 686 workflowPanel / 846 homePointer 等陆续
 // 入表，实数以 Set 为准）。任务 943：multiEditInjection（工具优化族拆分
-// 独立卡）入表。
+// 独立卡）入表。tl2465：usageMonitoring 随卡壳移除出表——33→32。
 export const LAB_PANE_IDS: ReadonlySet<string> = new Set([
   // tl1741 返修：autopilot / sessionCollab / collabHub / resourceGovernance
   // 四 id 随卡体回归白名单（无主开关卡；resourceGovernance 六成员回成员行，
@@ -189,8 +190,9 @@ export const LAB_PANE_IDS: ReadonlySet<string> = new Set([
   "sessionTaskPanels",
   "searchHistory",
   // tl2053 B1/B2：subagentSuite / inputSelection 白名单 id 随页整页移除
-  // （恒开能力，无配置面；旧配置值忽略）。
-  "usageMonitoring",
+  // （恒开能力，无配置面；旧配置值忽略）。tl2465：usageMonitoring 白名单
+  // id 随「用量监测」卡壳移除出表（任务 783 壳纯展示死重，功能本体在
+  // 右栏侧栏卡常开——重加 id 而无 pane 即红，tl2053 同款负钉）。
   "updateFeedback",
   // tl1309 卡②：monitoring 独立 pane 退役——「运行可观测」合并卡成员行
   // （961 先例）；容器 id 入表。

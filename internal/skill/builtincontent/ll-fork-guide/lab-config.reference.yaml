@@ -32,9 +32,9 @@ lab_flags:
   toolOptimizations:
     switch: experimentalToolOptimizations
     tier: recommended
-  usageMonitoring:
-    switch: experimentalOpenCodeGoUsage
-    tier: recommended
+  # tl2465: usageMonitoring card retired (shell with no switch, always-on
+  # display moved to the right-dock usage cards). The experimentalOpenCodeGoUsage
+  # switch was already retired by tl1487.
   acpListen:
     switch: experimentalACPListen
     tier: optional
