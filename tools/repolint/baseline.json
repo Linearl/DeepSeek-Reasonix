@@ -2,16 +2,16 @@
   "limits": {
     "banner": 194,
     "commented-code": 5,
-    "complexity": 2802,
+    "complexity": 2801,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22614,
-    "file-size": 177497,
-    "function-size": 19902,
+    "essay": 22585,
+    "file-size": 177314,
+    "function-size": 19888,
     "layering": 3,
     "marker": 0,
     "narrative": 187,
-    "struct-state": 230,
+    "struct-state": 226,
     "test-file-size": 57365
   },
   "files": {
@@ -251,7 +251,7 @@
     },
     "desktop/binds_settings.go": {
       "essay": 9,
-      "file-size": 850,
+      "file-size": 813,
       "narrative": 1
     },
     "desktop/binds_topic.go": {
@@ -540,7 +540,7 @@
       "file-size": 611
     },
     "desktop/frontend/src/components/ExperimentalLabSection.tsx": {
-      "file-size": 3214
+      "file-size": 3196
     },
     "desktop/frontend/src/components/HistoryPanel.tsx": {
       "file-size": 219
@@ -588,7 +588,7 @@
       "file-size": 238
     },
     "desktop/frontend/src/components/TranscriptCards.tsx": {
-      "file-size": 142
+      "file-size": 165
     },
     "desktop/frontend/src/components/TranscriptSelectionMenu.tsx": {
       "file-size": 487
@@ -608,11 +608,8 @@
     "desktop/frontend/src/custom/features/heartbeat/HeartbeatTaskEditor.tsx": {
       "file-size": 167
     },
-    "desktop/frontend/src/lab/labLayoutDefault.ts": {
-      "file-size": 8
-    },
     "desktop/frontend/src/lib/bridge.ts": {
-      "file-size": 2920
+      "file-size": 2918
     },
     "desktop/frontend/src/lib/bridgeBrowserMock.ts": {
       "file-size": 5091
@@ -1281,7 +1278,7 @@
     },
     "desktop/internal/desktop/settingsview/views.go": {
       "essay": 66,
-      "file-size": 330
+      "file-size": 320
     },
     "desktop/internal/desktop/silenttrace/silent_loader_trace.go": {
       "essay": 12
@@ -2037,8 +2034,8 @@
     },
     "desktop/settings_app.go": {
       "essay": 24,
-      "file-size": 1369,
-      "function-size": 345
+      "file-size": 1363,
+      "function-size": 339
     },
     "desktop/settings_app_test.go": {
       "essay": 1,
@@ -2501,11 +2498,11 @@
     },
     "internal/agent/agent.go": {
       "complexity": 54,
-      "essay": 231,
-      "file-size": 3680,
-      "function-size": 474,
+      "essay": 228,
+      "file-size": 3639,
+      "function-size": 471,
       "narrative": 9,
-      "struct-state": 39
+      "struct-state": 36
     },
     "internal/agent/agent_config.go": {
       "essay": 3
@@ -3135,9 +3132,6 @@
     },
     "internal/agent/operation_evidence.go": {
       "essay": 6
-    },
-    "internal/agent/operation_lifecycle.go": {
-      "essay": 1
     },
     "internal/agent/operation_lifecycle_test.go": {
       "essay": 2
@@ -4895,8 +4889,8 @@
       "essay": 1
     },
     "internal/config/config.go": {
-      "essay": 549,
-      "file-size": 3235,
+      "essay": 547,
+      "file-size": 3222,
       "narrative": 4
     },
     "internal/config/config_key_warn.go": {
@@ -4923,7 +4917,7 @@
     },
     "internal/config/edit.go": {
       "essay": 16,
-      "file-size": 3775,
+      "file-size": 3757,
       "narrative": 1
     },
     "internal/config/edit_test.go": {
@@ -5041,10 +5035,10 @@
     },
     "internal/config/render.go": {
       "banner": 1,
-      "complexity": 327,
-      "essay": 231,
-      "file-size": 2417,
-      "function-size": 1761
+      "complexity": 326,
+      "essay": 227,
+      "file-size": 2402,
+      "function-size": 1756
     },
     "internal/config/render_coverage_test.go": {
       "essay": 12
@@ -5215,11 +5209,11 @@
     },
     "internal/control/controller.go": {
       "complexity": 55,
-      "essay": 500,
-      "file-size": 8050,
-      "function-size": 901,
+      "essay": 498,
+      "file-size": 8012,
+      "function-size": 900,
       "narrative": 4,
-      "struct-state": 52
+      "struct-state": 51
     },
     "internal/control/controller_recovery_lifecycle_1352_test.go": {
       "essay": 6
@@ -5436,9 +5430,6 @@
     "internal/control/plan_todos.go": {
       "essay": 1
     },
-    "internal/control/planner_gate.go": {
-      "essay": 2
-    },
     "internal/control/port.go": {
       "essay": 47,
       "narrative": 2
@@ -5561,11 +5552,11 @@
     },
     "internal/control/stop_review.go": {
       "banner": 1,
-      "essay": 36
+      "essay": 27
     },
     "internal/control/stop_review_test.go": {
       "banner": 3,
-      "essay": 2
+      "essay": 1
     },
     "internal/control/synchronous_turn.go": {
       "essay": 10
@@ -5614,8 +5605,8 @@
     },
     "internal/control/turn_orchestrator.go": {
       "complexity": 2,
-      "essay": 24,
-      "file-size": 45,
+      "essay": 23,
+      "file-size": 44,
       "function-size": 79
     },
     "internal/control/turn_orchestrator_boundary_test.go": {
@@ -7148,9 +7139,6 @@
       "essay": 3
     },
     "internal/tool/builtin/clientio.go": {
-      "essay": 4
-    },
-    "internal/tool/builtin/completestep.go": {
       "essay": 4
     },
     "internal/tool/builtin/confine_test.go": {
