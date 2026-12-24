@@ -1130,6 +1130,20 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		Path:    decisionPatternFilePath(cfg),
 	}
 	sysPrompt = applyPromptTailBlocks(sysPrompt, dpBlockOpts)
+	// tl2450: session duty (purpose/duties from the transcript sidecar) rides
+	// the same shared assembly discipline as the tail blocks — applied at BOTH
+	// the boot main path and the memoryReload closure so the two recomposition
+	// paths stay isomorphic (tl1741/tl2136 硬要求). At boot main-path assembly
+	// time the executor does not exist yet (dutySessionPath below is still
+	// nil), so this resolves to "" and is strip-only here: it removes a stale
+	// duty section from a pooled assembly (the runtime pool is keyed per
+	// model/effort, not per conversation, so a pooled prompt can carry another
+	// conversation's duty) and keeps the boot face conversation-agnostic. The
+	// section itself enters at the sanctioned refresh faces only: the control
+	// bind hook (fresh bind, first request not yet served) and every reload()
+	// (resume normalization, maintenance settle). Never a new mid-flight
+	// trigger — set_session_purpose alone never rewrites a running prompt.
+	sysPrompt = agent.ApplySessionDutySection(sysPrompt, "")
 	promptSegs.mark("collab_block")
 	// tl1229: one greppable line for the prompt stage's internal segments —
 	// the before-data the 1193 family optimizes against. Emitted before the
@@ -1165,15 +1179,40 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	// tl1683/assembly reuse 同一 memory.FingerprintFor 机制：facts+standing
 	// docs 的 stat，无文件内容读）没变即原样复用上次重组结果，存储真变更才
 	// 重读盘。闭包内变量即缓存，一个 controller 一个 lineage，无跨会话共享面。
+	//
+	// tl2450：会话职责段进同一重组链（boot 主路径与闭包同构硬要求的闭包半
+	// 边）。闭包在 Build 返回之后才执行（resume 归一化 / 维护收尾），此时
+	// executor 绑定的会话路径才是权威的——dutySessionPath 由 executor 创建后
+	// 赋值（见下），闭包内现调。职责段与路径一起进 memo 键：路径换了（Resume
+	// 换绑另一会话）或职责元数据变了（set_session_purpose）都必须重组，否则
+	// A 会话的职责会黏进 B 会话 / 变更在下一次刷新点不生效（tl2181 同型的
+	// 「指纹没变就复用」黏性陷阱）。现读代价 = 一次 .jsonl.meta sidecar 读
+	// （亚毫秒级），远小于 tl2181 修复前的全额 memory.Load。
+	//
+	// tl2450: live resolver for the current conversation's transcript path.
+	// Declared here (before the executor exists) and bound right after the
+	// executor is created below; the method value resolves the LIVE session
+	// path at call time, so every reload() execution reads the conversation
+	// actually being served. Nil until bound — the boot main path runs before
+	// that and therefore applies the duty section strip-only.
+	var dutySessionPath func() string
 	var reloadMemoMu sync.Mutex // tl2181：resume 与维护收尾两链可能并发进闭包
 	var reloadMemoFingerprint string
 	var reloadMemoPrompt string
+	var reloadMemoDutyPath string
+	var reloadMemoDutySection string
 	var memoryReload = func() string {
 		reloadMemoMu.Lock()
 		defer reloadMemoMu.Unlock()
+		dutyPath := ""
+		if dutySessionPath != nil {
+			dutyPath = dutySessionPath()
+		}
+		dutySection := agent.SessionDutySection(dutyPath)
 		reloadOpts := memory.Options{CWD: root, UserDir: config.MemoryUserDir()}
 		fingerprint := memory.FingerprintFor(reloadOpts)
-		if fingerprint == reloadMemoFingerprint && reloadMemoPrompt != "" {
+		if fingerprint == reloadMemoFingerprint && dutyPath == reloadMemoDutyPath &&
+			dutySection == reloadMemoDutySection && reloadMemoPrompt != "" {
 			return reloadMemoPrompt
 		}
 		rebuilt := memory.Compose(sysPromptBase, memory.Load(reloadOpts))
@@ -1195,7 +1234,11 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		// 重启）。走同一个 applyPromptTailBlocks，块从固化文件现读现拼：旧会话
 		// 一次全量压缩后注入即生效（方案 B 拍板第 3 点）。
 		rebuilt = applyPromptTailBlocks(rebuilt, dpBlockOpts)
+		// tl2450：职责段收尾（同 boot 主路径的应用点次序：tail 块之后、恰一份）。
+		rebuilt = agent.ApplySessionDutySection(rebuilt, dutySection)
 		reloadMemoFingerprint = fingerprint
+		reloadMemoDutyPath = dutyPath
+		reloadMemoDutySection = dutySection
 		reloadMemoPrompt = rebuilt
 		return rebuilt
 	}
@@ -2543,6 +2586,12 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		},
 		MissingReasoningWarnStateDir: config.MissingReasoningWarnStateDir(),
 	}, sink)
+	// tl2450: bind the duty resolver now that the executor exists — the
+	// method value reads the LIVE session path at call time (SetSession /
+	// BindSessionPath rebinds flow through it), so the memoryReload closure
+	// always resolves the conversation actually being served. Read-only
+	// capture; the boot main path above already ran and stays strip-only.
+	dutySessionPath = executor.SessionPath
 	// tl2178（工具面合并三组）: the host-bound title writer registers as the
 	// deprecated set_session_title alias; the SAME instance is handed to the
 	// merged rename entry further down (action=self delegates to it — the
