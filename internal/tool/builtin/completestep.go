@@ -48,7 +48,7 @@ var validEvidenceKinds = map[string]bool{
 func (completeStep) Name() string { return "complete_step" }
 
 func (completeStep) Description() string {
-	return "Record the completion of ONE step of an approved plan. Call it as you finish each step so the task list advances and the user sees what changed. Cite proof by RECEIPT ID: every tool result ends with the host's own id (`[receipt r_1a2b3c4d]`), and listing those ids in `receipt_ids` is exact — retyping a command instead makes the host match your text, which fails over a `cd` prefix, quoting, or argument order. For ordinary work the host has already recorded what your tools did, so anything it cannot confirm is reported alongside the sign-off rather than rejected; under a delivery floor the proof is still required. Fields: `step_id` or `step` (which task-list item), `result` (what is now true/changed), `receipt_ids` (preferred proof), `evidence` (optional items, each with `kind` = verification|review|diff|files|manual and a `summary`, plus optional `command`/`paths`, and `criterion_id` naming the acceptance criterion the proof satisfies), and optional `notes`."
+	return "Record the completion of ONE step of an approved plan. Call it as you finish each step so the task list advances and the user sees what changed. Cite proof by RECEIPT ID: every tool result ends with the host's own id (`[receipt r_1a2b3c4d operation op_…]`), and listing those ids in `receipt_ids` is exact — retyping a command instead makes the host match your text, which fails over a `cd` prefix, quoting, or argument order. For ordinary work the host has already recorded what your tools did, so anything it cannot confirm is reported alongside the sign-off rather than rejected; under a delivery floor the proof is still required. Fields: `step_id` or `step` (which task-list item), `result` (what is now true/changed), `receipt_ids` (preferred proof), `operation_id` (optional: the op_… printed beside the receipt ids you cite; omitting it associates your citations at this turn's scope, passing it binds the sign-off strictly to one operation), `evidence` (optional items, each with `kind` = verification|review|diff|files|manual and a `summary`, plus optional `command`/`paths`, and `criterion_id` naming the acceptance criterion the proof satisfies), and optional `notes`."
 }
 
 func (completeStep) Schema() json.RawMessage {
@@ -75,7 +75,7 @@ func (completeStep) Schema() json.RawMessage {
     }
   },
   "receipt_ids":{"type":"array","items":{"type":"string"},"description":"PREFERRED proof: the host receipt ids printed after the tool calls that did the work (e.g. \"r_1a2b3c4d\"). Citing an id is exact — the host issued it — so shell prefixes, quoting, argument order, and working directory never matter. Use these instead of retyping a command."},
-  "operation_id":{"type":"string","description":"The host operation whose receipts are being cited. Required when citing runtime-issued receipts so evidence from another change cannot satisfy this step."},
+  "operation_id":{"type":"string","description":"Optional. The host operation id printed beside the receipt ids you cite (the \"op_…\" in \"[receipt r_1a2b3c4d operation op_…]\"). When omitted, cited receipts associate at this turn's scope; pass it to bind the sign-off strictly to one operation so evidence from another change cannot satisfy this step."},
   "notes":{"type":"string","description":"Optional caveats, follow-ups, or anything deferred."}
 },
 "required":["result"]
@@ -195,11 +195,9 @@ func (completeStep) Execute(ctx context.Context, args json.RawMessage) (string, 
 			// Renewal sign-off of an already-completed item: nothing advances.
 			advanceStatus = " The matched todo was already completed; the task list is unchanged."
 		case remainingTodoStepsAfterSignoff(ctx) <= 1:
-			// The item being signed off is the only unfinished todo (serial
-			// lists keep at most one in_progress plus pending successors), so
-			// this sign-off completes the task list. Tell the model to wrap up
-			// instead of waiting for a next step, which otherwise loops the
-			// orchestration forever (#8816).
+			// The signed-off item is the only unfinished todo (serial lists
+			// keep one in_progress), so this completes the list; tell the model
+			// to wrap up instead of waiting for a next step (#8816).
 			advanceStatus = " All steps completed — the task list has no remaining steps; deliver a final summary and end the turn."
 		}
 	}
@@ -296,6 +294,13 @@ func verifyStepEvidence(ctx context.Context, items []stepEvidence, cited []evide
 			if !ledger.HasSuccessfulCommand(command) && !verifyCommandFromSession(ctx, command) {
 				if ledger.HasFailedCommand(command) {
 					return tally, fmt.Errorf("evidence %d: verification command %q ran but exited non-zero, so it can't prove the step; if the non-zero exit is itself the expected proof (e.g. a file is gone), re-run it so it succeeds (append \"|| true\") and sign off again", i+1, command)
+				}
+				// tl2470 方案3 fast path: the host classifies the cited verifier itself and
+				// binds it to this turn's real successful run, which the head-token rule
+				// rejects only over an env prefix. Success-only, so red-then-green holds.
+				if evidence.IsVerificationCommand(command) && ledger.HasSuccessfulVerifierReceipt(command) {
+					tally.hostVerified++
+					continue
 				}
 				return tally, missingVerificationReceipt(ctx, ledger, i+1, command)
 			}
@@ -410,11 +415,9 @@ func verifyTodoStep(ctx context.Context, step string) (evidence.TodoStepMatch, b
 			return evidence.TodoStepMatch{}, true, fmt.Errorf("step %q has no matching todo_write item and every current todo is already completed; this is a renewal sign-off, so retry complete_step with step_index %d (the final existing todo %q) and the fresh evidence — do not invent a new step or rewrite the completed list", step, last+1, todos[last].Content)
 		}
 		if ids := evidence.TodoStepIDs(todos); len(ids) > 0 {
-			// tl1553: ids render via VisibleStepIDJoin — a polluted stored id
-			// shows its control characters as visible escapes instead of raw
-			// invisible bytes, so the model can see the difference between
-			// what it sent and what is stored (display==storage; the raw-bytes
-			// join previously read as the clean form and fed the retry loop).
+			// tl1553: ids render via VisibleStepIDJoin — a polluted stored id shows
+			// its control characters as visible escapes, so the model sees
+			// display==storage (the raw join read clean and fed the retry loop).
 			return evidence.TodoStepMatch{}, true, fmt.Errorf("step %q has no matching todo_write item in the current task list; cite the item's stable step_id — available ids: %s (list: %s)", step, evidence.VisibleStepIDJoin(ids), todoListInventory(todos))
 		}
 		return evidence.TodoStepMatch{}, true, fmt.Errorf("step %q has no matching todo_write item in the current task list; cite a todo verbatim or by number: %s", step, todoListInventory(todos))

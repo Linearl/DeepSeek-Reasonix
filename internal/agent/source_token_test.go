@@ -118,6 +118,20 @@ func TestFileReadsPublishASourceTokenAndOtherReadsDoNot(t *testing.T) {
 	}
 }
 
+// tl2470: the verification contract requires a sign-off to name the operation
+// its receipts belong to, so the citation the model reads must carry that id —
+// a contract the host enforces but never exposes made every receipt citation
+// fail with VERIFICATION_RECEIPT_MISMATCH and looped real sign-offs.
+func TestReceiptCitationCarriesTheOperationID(t *testing.T) {
+	got := appendReceiptCitation("ok", evidence.Receipt{ID: "r_ab12cd34", Success: true, ToolName: "bash", Command: "node --test", OperationID: "op_5f6e7d8c"})
+	if got != "ok\n[receipt r_ab12cd34 operation op_5f6e7d8c]" {
+		t.Fatalf("citation = %q, want the operation id beside the receipt id", got)
+	}
+	if got := appendReceiptCitation("ok", evidence.Receipt{ID: "r_ab12cd34", Success: true, ToolName: "bash", Command: "node --test"}); got != "ok\n[receipt r_ab12cd34]" {
+		t.Fatalf("citation without an operation = %q, want the bare receipt form", got)
+	}
+}
+
 // tl2418 R2/R3 (A4): a valid-but-partial token rejection must offer the second
 // exit — omit source_token — both in the prose recovery and in the
 // machine-readable allowed_recovery set, so a multi-range write can recover by

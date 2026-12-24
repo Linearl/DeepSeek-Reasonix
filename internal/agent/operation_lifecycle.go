@@ -281,6 +281,12 @@ func appendReceiptCitation(result string, rec evidence.Receipt) string {
 	default:
 		return result
 	}
+	// tl2470: the operation id rides the citation — a contract the host
+	// enforces must be one the model can satisfy; hidden in the ledger it
+	// looped every sign-off that followed the tool description.
+	if rec.OperationID != "" {
+		return strings.TrimRight(result, "\n") + "\n[receipt " + rec.ID + " operation " + rec.OperationID + "]"
+	}
 	return strings.TrimRight(result, "\n") + "\n[receipt " + rec.ID + "]"
 }
 
@@ -297,8 +303,7 @@ func (a *Agent) applyPendingReceiptCitation(o *toolOutcome) {
 	}
 	// A source token names a delivered window. Windowless read results (empty
 	// files, past-EOF markers) file no observation, so citing their receipt
-	// would be rejected with source_token_unknown — keep the promise honest by
-	// printing nothing instead.
+	// would be rejected with source_token_unknown — print nothing instead.
 	if strings.HasPrefix(o.pendingReceiptCitation, "\n[source_token ") {
 		if _, ok := tool.ParseReadWindow(o.output); !ok {
 			return
