@@ -68,6 +68,10 @@ type useCapabilityArgs struct {
 	// model-visible note: like the 975 id cleanup, the model cannot act on
 	// tokenizer-emitted \r, so a result note would only add noise.
 	healedArgumentKeys int `json:"-"`
+	// healedArgumentValues counts argument string VALUES that
+	// sanitizeArgumentValueCR cleaned of injected CR bytes at parse time
+	// (tl2469). Never serializes; ResolveCall keeps the heal observable.
+	healedArgumentValues int `json:"-"`
 	// controlOnlyID is set when capability_id was present but consisted solely
 	// of control characters, so nothing usable remained after cleaning (task
 	// 975). ResolveCall names this cause instead of the generic missing-id
@@ -262,6 +266,14 @@ func (t *UseCapabilityTool) noteArgumentSelfHeal(id, detail string) {
 	log.Printf("[use_capability] WARN: self-healed arguments for %q (%s)", id, detail)
 }
 
+// noteArgumentValueHeal reports the tl2469 CR value heal when it fired (798
+// discipline; same audit counter, no model-visible note).
+func (t *UseCapabilityTool) noteArgumentValueHeal(id string, count int) {
+	if count > 0 {
+		t.noteArgumentSelfHeal(id, fmt.Sprintf("stripped injected carriage-return bytes from %d argument string value(s) before dispatch", count))
+	}
+}
+
 // mergedSpreadArguments builds one object from the envelope-foreign top-level
 // parameters captured at parse time (task 457). spreadParameters is only
 // populated when the arguments member was absent, so a call that carried an
@@ -369,6 +381,7 @@ func captureSpreadParameters(raw json.RawMessage, args *useCapabilityArgs) {
 	}
 	extras := make(map[string]json.RawMessage)
 	cleanedKeys := 0
+	cleanedValues := 0
 	for key, value := range envelope {
 		if !capabilityEnvelopeKeys[key] {
 			// tl1310: an envelope-foreign KEY may carry the same embedded
@@ -379,12 +392,20 @@ func captureSpreadParameters(raw json.RawMessage, args *useCapabilityArgs) {
 			if stripped {
 				cleanedKeys++
 			}
+			// tl2469: spread values carry the same injected CR as
+			// arguments-object values; clean at capture so the merged
+			// form dispatches clean values.
+			if cleanValue, valueCleaned := sanitizeArgumentValueCR(value); valueCleaned > 0 {
+				value = cleanValue
+				cleanedValues++
+			}
 			extras[cleanKey] = value
 		}
 	}
 	if len(extras) > 0 {
 		args.spreadParameters = extras
 		args.healedArgumentKeys += cleanedKeys
+		args.healedArgumentValues += cleanedValues
 	}
 }
 
@@ -510,6 +531,19 @@ func sanitizeArgumentKeys(raw json.RawMessage) (json.RawMessage, int) {
 	return tool.SanitizeArgumentKeys(raw)
 }
 
+// sanitizeArgumentValueCR is the tl2469 VALUE-face sibling of
+// sanitizeArgumentKeys: strips the injected carriage-return bytes from every
+// JSON string value at every depth (the 12-24 AI FDE field report had
+// interval "40 9 * * 1,3,5" arrive as "40\r 9\r \r*\r ..." and run_skill
+// name "heartbeat-tasks" truncate at the first \r). Only the real CR byte is
+// removed — \n and literal `\r` escape text are legitimate value content and
+// preserved; key names are never rewritten here. SSOT: delegates to
+// internal/tool, the same shared implementation sink as the rest of the
+// namesanitize family.
+func sanitizeArgumentValueCR(raw json.RawMessage) (json.RawMessage, int) {
+	return tool.SanitizeArgumentValueCR(raw)
+}
+
 // capabilityControlOnlyIDError names the failure the generic missing-id error
 // would misdiagnose: the model DID send a capability_id, but every byte of it
 // was a control character so nothing usable remained after cleaning (task 975).
@@ -593,6 +627,13 @@ func parseUseCapabilityArgs(raw json.RawMessage) (useCapabilityArgs, string, str
 		if cleaned, cleanedKeys := sanitizeArgumentKeys(args.Arguments); cleanedKeys > 0 {
 			args.Arguments = cleaned
 			args.healedArgumentKeys += cleanedKeys
+		}
+		// tl2469: the VALUE-face sibling of the 1310 key cleanup — strip
+		// injected CR bytes after the same tolerance settlement so
+		// strict-parse fields reach the target with the intended bytes.
+		if cleaned, cleanedValues := sanitizeArgumentValueCR(args.Arguments); cleanedValues > 0 {
+			args.Arguments = cleaned
+			args.healedArgumentValues += cleanedValues
 		}
 	}
 	return args, action, id, nil

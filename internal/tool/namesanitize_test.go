@@ -201,3 +201,143 @@ func TestSanitizeErrorLines(t *testing.T) {
 		})
 	}
 }
+
+// tl2469: the value-face sibling of SanitizeArgumentKeys. The 12-24 AI FDE
+// field report had strict-parse VALUES arrive through use_capability with
+// injected CR before each non-alphanumeric byte (interval "40 9 * * 1,3,5"
+// as "40\r 9\r \r*\r ...", run_skill name "heartbeat-tasks" truncated at the
+// first \r). Only the real CR byte is stripped; \n, \t, and the literal `\r`
+// escape TEXT stay (value-domain doctrine), keys are never rewritten, and a
+// payload without CR inside its values passes through byte-identical.
+func TestSanitizeArgumentValueCR(t *testing.T) {
+	tests := []struct {
+		name      string
+		raw       string
+		want      string // "" means byte-identical passthrough expected
+		wantCount int
+	}{
+		{name: "clean object unchanged", raw: `{"name":"hb","interval":"40 9 * * 1,3,5"}`},
+		{
+			name:      "interval field form (tl2469 reproduction)",
+			raw:       `{"interval":"40\r 9\r \r*\r \r*\r 1\r,3\r,5"}`,
+			want:      `{"interval":"40 9 * * 1,3,5"}`,
+			wantCount: 1,
+		},
+		{
+			name:      "named schedule form",
+			raw:       `{"interval":"weekly\r:mon\r,wed\r,fri\r@09\r:40"}`,
+			want:      `{"interval":"weekly:mon,wed,fri@09:40"}`,
+			wantCount: 1,
+		},
+		{
+			name:      "path form",
+			raw:       `{"path":"tmp\r/tests\r/x\r.md"}`,
+			want:      `{"path":"tmp/tests/x.md"}`,
+			wantCount: 1,
+		},
+		{
+			name:      "unicode escape CR form",
+			raw:       `{"name":"a\u000db"}`,
+			want:      `{"name":"ab"}`,
+			wantCount: 1,
+		},
+		{
+			name:      "nested object depth",
+			raw:       `{"opts":{"cron":"40\r 9\r *\r *\r *"}}`,
+			want:      `{"opts":{"cron":"40 9 * * *"}}`,
+			wantCount: 1,
+		},
+		{
+			name:      "array element depth",
+			raw:       `{"tags":["a\rb","c"]}`,
+			want:      `{"tags":["ab","c"]}`,
+			wantCount: 1,
+		},
+		{
+			name:      "two dirty values counted separately",
+			raw:       `{"interval":"4\r0","path":"x\r.md"}`,
+			want:      `{"interval":"40","path":"x.md"}`,
+			wantCount: 2,
+		},
+		{
+			name:      "CR-only value cleans to empty string",
+			raw:       `{"name":"\r\r"}`,
+			want:      `{"name":""}`,
+			wantCount: 1,
+		},
+		{name: "utf-8 value with CR", raw: `{"prompt":"任\r务"}`, want: `{"prompt":"任务"}`, wantCount: 1},
+		{
+			name:      "CRLF normalizes to LF (deliberate free-text normalization)",
+			raw:       `{"prompt":"line1\r\nline2"}`,
+			want:      `{"prompt":"line1\nline2"}`,
+			wantCount: 1,
+		},
+		{name: "legit newline-only value passthrough", raw: `{"prompt":"a\nb"}`},
+		{name: "literal escape text preserved", raw: `{"note":"see \\r docs"}`},
+		{name: "legit tab value passthrough", raw: `{"cols":"a\tb"}`},
+		{name: "top-level clean string passthrough", raw: `"plain value"`},
+		{name: "array of scalars unchanged", raw: `[1,2,3]`},
+		{name: "null unchanged", raw: `null`},
+		{name: "empty unchanged", raw: ``},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got, count := SanitizeArgumentValueCR(json.RawMessage(test.raw))
+			if count != test.wantCount {
+				t.Fatalf("count = %d, want %d", count, test.wantCount)
+			}
+			if test.want == "" {
+				if string(got) != test.raw {
+					t.Fatalf("clean payload must pass through byte-identical, got %s want %s", got, test.raw)
+				}
+				return
+			}
+			if string(got) != test.want {
+				t.Fatalf("SanitizeArgumentValueCR(%s) = %s, want %s", test.raw, got, test.want)
+			}
+		})
+	}
+}
+
+// TestSanitizeArgumentValueCRKeepsLiteralHTMLBytes pins the re-encode path:
+// a cleaned string value keeps `<`, `>`, `&` literal — json.Marshal would
+// \u-escape them through RawMessage compaction and silently rewrite content.
+func TestSanitizeArgumentValueCRKeepsLiteralHTMLBytes(t *testing.T) {
+	got, count := SanitizeArgumentValueCR(json.RawMessage(`{"cmd":"a\rb<c&d>"}`))
+	if count != 1 {
+		t.Fatalf("count = %d, want 1", count)
+	}
+	if string(got) != `{"cmd":"ab<c&d>"}` {
+		t.Fatalf("got %s, want {\"cmd\":\"ab<c&d>\"} (no unicode escaping)", got)
+	}
+}
+
+// TestSanitizeArgumentValueCRNeverTouchesKeys pins the key boundary: keys are
+// SanitizeArgumentKeys' domain; the value heal rewrites values only.
+func TestSanitizeArgumentValueCRNeverTouchesKeys(t *testing.T) {
+	got, count := SanitizeArgumentValueCR(json.RawMessage(`{"b\rk":"v\rl"}`))
+	if count != 1 {
+		t.Fatalf("count = %d, want 1 (one dirty value)", count)
+	}
+	var decoded map[string]string
+	if err := json.Unmarshal(got, &decoded); err != nil {
+		t.Fatalf("decoded: %v", err)
+	}
+	if value, ok := decoded["b\rk"]; !ok || value != "vl" {
+		t.Fatalf("key rewritten or value wrong: %q (%v)", got, decoded)
+	}
+}
+
+// TestSanitizeArgumentValueCRWhitespaceCRPassesThrough pins the byte-identity
+// boundary the other way: CR used as pretty-print whitespace BETWEEN tokens
+// is JSON whitespace, not value content — the payload must not re-marshal.
+func TestSanitizeArgumentValueCRWhitespaceCRPassesThrough(t *testing.T) {
+	raw := json.RawMessage("{\r\n\t\"name\": \"hb\",\r\n\t\"limit\": 3\r\n}")
+	got, count := SanitizeArgumentValueCR(raw)
+	if count != 0 {
+		t.Fatalf("count = %d, want 0 (whitespace CR is not value content)", count)
+	}
+	if string(got) != string(raw) {
+		t.Fatalf("pretty-printed payload must pass through byte-identical, got %s", got)
+	}
+}

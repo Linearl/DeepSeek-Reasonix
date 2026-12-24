@@ -4248,8 +4248,8 @@
     "internal/agent/usecapability.go": {
       "complexity": 9,
       "essay": 33,
-      "file-size": 360,
-      "function-size": 47
+      "file-size": 361,
+      "function-size": 48
     },
     "internal/agent/usecapability_alias_test.go": {
       "essay": 7

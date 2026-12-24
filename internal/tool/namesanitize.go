@@ -1,6 +1,7 @@
 package tool
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 )
@@ -252,4 +253,96 @@ func cleanKeyToken(key string) (string, bool) {
 		stripped = true
 	}
 	return cleaned, stripped
+}
+
+// SanitizeArgumentValueCR strips the real carriage-return control byte (0x0D)
+// from every JSON string VALUE at every depth of an arguments payload
+// (tl2469: interval "40 9 * * 1,3,5" arrived through use_capability as
+// "40\r 9\r \r*\r ..." and run_skill name "heartbeat-tasks" truncated at the
+// first \r — the tokenizer noise the 975/1310/1554 family strips from ids and
+// key NAMES, surfacing inside values). Only the CR byte is removed: \n and \t
+// are legitimate value content (a \r\n pair normalizes to \n, which the
+// tl2469 task body grants free text), the literal `\r` escape TEXT is NOT
+// stripped (VALUE domains may legitimately contain it, tl1554 doctrine), and
+// key names are never rewritten (SanitizeArgumentKeys owns keys). A count of
+// zero returns the input byte-identical, including CR used as pretty-print
+// whitespace BETWEEN tokens (JSON whitespace, not value content). Cleaned
+// payloads re-marshal sorted/compacted — the byte-identity-off-the-table trade
+// rebuildArgumentKeys already accepts — with HTML escaping disabled so `<`, `>`,
+// `&` keep their bytes (json.Marshal would \u-escape them).
+func SanitizeArgumentValueCR(raw json.RawMessage) (json.RawMessage, int) {
+	return stripCRFromArgumentValues(raw)
+}
+
+// stripCRFromArgumentValues walks the JSON graph rewriting every string value
+// that carries a CR byte; subtrees (and malformed JSON) return untouched.
+func stripCRFromArgumentValues(raw json.RawMessage) (json.RawMessage, int) {
+	trimmed := strings.TrimSpace(string(raw))
+	switch {
+	case strings.HasPrefix(trimmed, "{"):
+		var object map[string]json.RawMessage
+		if json.Unmarshal([]byte(trimmed), &object) != nil || object == nil {
+			return raw, 0
+		}
+		rebuilt := make(map[string]json.RawMessage, len(object))
+		cleaned := 0
+		for key, value := range object {
+			inner, innerCleaned := stripCRFromArgumentValues(value)
+			if innerCleaned > 0 {
+				value = inner
+				cleaned += innerCleaned
+			}
+			rebuilt[key] = value
+		}
+		if cleaned == 0 {
+			return raw, 0
+		}
+		if encoded, ok := encodeWithoutHTMLEscaping(rebuilt); ok {
+			return encoded, cleaned
+		}
+		return raw, 0
+	case strings.HasPrefix(trimmed, "["):
+		var array []json.RawMessage
+		if json.Unmarshal([]byte(trimmed), &array) != nil {
+			return raw, 0
+		}
+		rebuilt := make([]json.RawMessage, len(array))
+		cleaned := 0
+		for i, item := range array {
+			rebuilt[i] = item
+			if inner, innerCleaned := stripCRFromArgumentValues(item); innerCleaned > 0 {
+				rebuilt[i] = inner
+				cleaned += innerCleaned
+			}
+		}
+		if cleaned == 0 {
+			return raw, 0
+		}
+		if encoded, ok := encodeWithoutHTMLEscaping(rebuilt); ok {
+			return encoded, cleaned
+		}
+		return raw, 0
+	case strings.HasPrefix(trimmed, `"`):
+		var s string
+		if json.Unmarshal([]byte(trimmed), &s) != nil || !strings.ContainsRune(s, '\r') {
+			return raw, 0
+		}
+		if encoded, ok := encodeWithoutHTMLEscaping(strings.ReplaceAll(s, "\r", "")); ok {
+			return encoded, 1
+		}
+		return raw, 0
+	}
+	return raw, 0
+}
+
+// encodeWithoutHTMLEscaping serializes with HTML escaping disabled so literal
+// `<`, `>`, `&` keep their bytes; on failure callers return their input.
+func encodeWithoutHTMLEscaping(v any) (json.RawMessage, bool) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, false
+	}
+	return json.RawMessage(bytes.TrimRight(buf.Bytes(), "\n")), true
 }
