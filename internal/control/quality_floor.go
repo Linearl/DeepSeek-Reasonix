@@ -86,11 +86,8 @@ func (c *Controller) qualityFloorConstraint() taskcontract.PolicyFloor {
 type sessionSettings struct {
 	planMode     bool
 	qualityFloor string
-	// standardContinuation (task 1070) mirrors the lab switch
-	// standard_continuation: when on, every Standard turn of this session is
-	// tagged ContinuationStandardFlow (the agent side still requires its own
-	// boot snapshot to act on the tag). Default off = pre-1070 verbatim.
-	standardContinuation bool
+	// tl2462：standardContinuation 字段已随常开收口退役（planner 侧恒打
+	// ContinuationStandardFlow 标）。
 	// interruptedAutoResume (tl 1105) mirrors the lab switch
 	// interrupted_auto_resume: when on, an outcome-unknown interrupted turn
 	// gets one host continuation turn instead of idling. Default off.

@@ -164,7 +164,7 @@ func stopReviewPlanStepsOf(todos []evidence.TodoStepMatch) []evidence.TodoStepMa
 }
 
 // stopReviewEnabled reads the master switch. Fixed at construction (同
-// standardContinuation 的 boot 快照口径——restart to apply), so no lock.
+// StopReview options 的 boot 快照口径——restart to apply), so no lock.
 func (c *Controller) stopReviewEnabled() bool {
 	return c != nil && !c.stopReview.Disabled
 }
@@ -365,28 +365,42 @@ func (o *turnOrchestrator) runStopReviewContinuationTurn(ctx context.Context, ru
 	return o.runSyntheticTurnWithRawDisplay(ctx, text, text, "")
 }
 
-// runStopReviewContinuations is the turn-end review loop for turns that bind
-// no goal (非 Goal 会话也生效的默认存在性). Called from continueGoal's
-// ordinary-turn exit; Goal turns never reach it (the FSM owns them). The loop
-// reviews, spends the budget, dispatches one continuation per matched verdict,
-// and stops only on release, cap, cancellation, or a turn error — every stop
-// it produces carries a cause and is user-visible (单向铁律 + 可见性).
+// runStopReviewContinuations is the turn-end review entry for turns that bind
+// no goal. Called from continueGoal's ordinary-turn exit; Goal turns never
+// reach it (the FSM owns them).
+//
+// tl2462 常开收口（原 task 1070 实验开关 standard_continuation 退役，用户
+// 2026-12-24 拍板「保持常开、清分支」）：Standard-flow 同 Run 续跑引擎恒在位，
+// 审查层对其永久让位——两引擎绝不交错（原减法候选的转正观察就此收口）。
+// 本入口恒返回 nil，逐字等价旧开关 true 值行为；非 Goal 会话的轮末有界续跑
+// 由 planner_gate 恒打的 ContinuationStandardFlow 标 + agent 侧有界 helper
+// 独占承担。判定词汇表（stopReviewContinuationRules）仍被 Goal 会话的
+// advance 路径消费（goal.go），轮末循环保留为休眠引擎不静默删（见
+// runStopReviewContinuationsLoop）。
 func (o *turnOrchestrator) runStopReviewContinuations(ctx context.Context, turnErr error) error {
+	return nil
+}
+
+// runStopReviewContinuationsLoop is the retained tl1460 turn-end review engine,
+// dormant since tl2462: Standard-flow continuation is constant-on and the
+// review layer yields to it for every ordinary session (两引擎绝不交错).
+// Production never calls it anymore — the loop below is kept verbatim (减法
+// 候选台账：不静默删) so the budget/streak machinery stays testable and can be
+// re-armed without archaeology. Conditions mirror the pre-tl2462 entry minus
+// the retired standard_continuation flag:
+//
+// Clean turns only: error-path ends keep their existing contracts (the
+// readiness boundary and recovery pauses are separate mechanisms with their
+// own resume semantics). A live goal keeps the FSM loop as its only
+// continuation engine: 审查层不得成为 Goal 会话的第二引擎（不得两套并存）——
+// goal_in_pursuit 规则活在 advance 的 default 分支里，那里消费的是同一套
+// 规则函数。The loop reviews, spends the budget, dispatches one continuation
+// per matched verdict, and stops only on release, cap, cancellation, or a
+// turn error — every stop it produces carries a cause and is user-visible
+// (单向铁律 + 可见性).
+func (o *turnOrchestrator) runStopReviewContinuationsLoop(ctx context.Context, turnErr error) error {
 	c := o.c
-	// Clean turns only: error-path ends keep their existing contracts (the
-	// readiness boundary and recovery pauses are separate mechanisms with
-	// their own resume semantics).
-	//
-	// A live goal keeps the FSM loop as its only continuation engine even when
-	// one of its turns reaches this entry (runTurnWithRawDisplay): 审查层不得
-	// 成为 Goal 会话的第二引擎（不得两套并存）——goal_in_pursuit 规则活在
-	// advance 的 default 分支里，那里消费的是同一套规则函数。
-	//
-	// tl1070 的 standard_continuation 实验开关在实验期内独占 Standard todos
-	// 续跑：审查层让位，两引擎绝不交错（减法候选已登记：tl1460 跑顺后
-	// 1070 的 todo-continuation 切片按开关三终局走转正观察，不静默删）。
-	if c == nil || !c.stopReviewEnabled() || turnErr != nil ||
-		c.goals.active() || c.standardContinuation {
+	if c == nil || !c.stopReviewEnabled() || turnErr != nil || c.goals.active() {
 		return nil
 	}
 	for {
