@@ -239,7 +239,8 @@ console.log("\ntl1456 resource manager: palette reachability + render honesty + 
     typeIntoInput(input, "资源管理器");
     await flush();
   });
-  const chips = [...document.querySelectorAll<HTMLButtonElement>(".palette__chip")];
+  // tl2433：输入后 compact 组渲染为单列（.palette__item）——选择器兼容两形态。
+  const chips = [...document.querySelectorAll<HTMLButtonElement>(".palette__chip, .palette__item")];
   ok(chips.some((c) => c.textContent?.includes("资源管理器")), "querying 资源管理器 surfaces the resource manager chip");
   ok(chips.every((c) => !c.textContent?.includes("回收站")), "non-matching entries are filtered out");
   ok(chips.length === 1, "exactly one chip survives the query");

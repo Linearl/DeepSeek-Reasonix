@@ -5668,11 +5668,20 @@ export default function App() {
   // Command palette: ⌘K / Ctrl+K opens a fuzzy navigator over commands and
   // recent sessions. Sessions are snapshotted on open so the list is stable
   // while the palette is up; extension actions follow the same snapshot rule.
+  // tl2433：每轮打开持有递增序号，await 返回后仅在序号仍是当前轮时写 store——
+  // Esc 关闭后立即重开时，上一轮迟到的响应不得覆盖新一轮的数据快照
+  //（组件侧另有 open 边沿初始化门，items 增补不清词不抢焦点）。
+  const paletteOpenSeqRef = useRef(0);
   const openPalette = useCallback(async () => {
     closeTransientOverlays("palette open");
+    const seq = ++paletteOpenSeqRef.current;
     setPaletteOpen(true);
-    setPaletteSessions(await listSessions().catch(() => []));
-    setPaletteExtensionActions(await app.ExtensionActions(activeTabIdRef.current ?? "").catch(() => []));
+    const sessions = await listSessions().catch(() => []);
+    if (seq !== paletteOpenSeqRef.current) return;
+    setPaletteSessions(sessions);
+    const extensionActions = await app.ExtensionActions(activeTabIdRef.current ?? "").catch(() => []);
+    if (seq !== paletteOpenSeqRef.current) return;
+    setPaletteExtensionActions(extensionActions);
   }, [closeTransientOverlays, listSessions, setPaletteExtensionActions]);
   // tl 1101：命令面板内部视图（宫格 / 跳转标签页）。tl 1175：「跳转标签页」
   // 并入会话图墙（同一图墙 + 预置「仅已打开」过滤），面板内第二套渲染退役，

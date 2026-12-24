@@ -376,8 +376,12 @@ ok(
   "jump-to-bottom affordance uses localized transcript text",
 );
 
+// tl2433：初始化收拢到「关闭 → 打开」边沿，首项高亮改为按稳定 id 追踪
+// （open 边沿 effect 内 const first = flat[0]?.id → setActiveId(first)）；
+// 旧形态 setActive(items.length > 0 ? 0 : -1) 随 items.length 依赖一并退役。
 ok(
-  /setActive\(items\.length > 0 \? 0 : -1\)/.test(commandPaletteSource),
+  /const first = flat\.length > 0 \? flat\[0\]\.id : null;/.test(commandPaletteSource) &&
+    /setActiveId\(first\);/.test(commandPaletteSource),
   "command palette highlights the first item when opened with an empty query",
 );
 
