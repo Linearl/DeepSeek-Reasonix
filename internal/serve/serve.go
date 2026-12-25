@@ -639,9 +639,8 @@ func applyEffortEdit(edit *config.Config, entry *config.ProviderEntry, effort st
 }
 
 // Handler returns the HTTP routes: GET / (a minimal browser client), GET /events
-// (SSE), GET /history, GET /context, and POST command endpoints.
-// CORS is NOT applied — same-origin policy protects the unauthenticated
-// agent endpoints.
+// (SSE), GET /history, GET /context, and POST command endpoints. CORS is NOT
+// applied — same-origin policy protects the unauthenticated agent endpoints.
 func (s *Server) Handler() http.Handler {
 	return s.handler()
 }
@@ -654,6 +653,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /provider-setup", s.providerSetupStatus)
 	mux.HandleFunc("POST /provider-setup", s.providerSetupSave)
 	mux.HandleFunc("GET /capabilities", s.capabilities)
+	mux.HandleFunc("GET /injection-visibility", s.injectionVisibility)
 	mux.HandleFunc("GET /events", s.events)
 	mux.HandleFunc("GET /runtime-states", s.runtimeStates)
 	mux.HandleFunc("GET /history", s.history)

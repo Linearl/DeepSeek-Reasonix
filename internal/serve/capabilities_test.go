@@ -12,14 +12,15 @@ import (
 // it. Without this the declaration could advertise anything and nothing would
 // notice.
 var capabilityProbePath = map[string]string{
-	"events":         "/events",
-	"runtime-states": "/runtime-states",
-	"history":        "/history",
-	"context":        "/context",
-	"submit":         "/submit",
-	"provider-setup": "/provider-setup",
-	"inbox":          "/inbox",
-	"checkpoints":    "/checkpoints",
+	"events":               "/events",
+	"runtime-states":       "/runtime-states",
+	"history":              "/history",
+	"context":              "/context",
+	"submit":               "/submit",
+	"provider-setup":       "/provider-setup",
+	"inbox":                "/inbox",
+	"checkpoints":          "/checkpoints",
+	"injection-visibility": "/injection-visibility",
 }
 
 // TestCapabilitiesHaveProbePaths keeps the declaration checkable: adding a
