@@ -160,6 +160,112 @@ ok(document.querySelector(".settings-page--localserver") !== null, "clicking the
 ok(servePoolStatusCalls <= 1, `② entering the page costs at most one ServePoolStatus call (got ${servePoolStatusCalls})`);
 
 await act(async () => root.unmount());
+
+// ── §3 card pins (direct LocalServerPage mounts; window.go stays shared) ──
+const { LocalServerPage } = await import("../components/LocalServerPage");
+let pageRoot: ReturnType<typeof createRoot> | null = null;
+let pageEl: HTMLDivElement | null = null;
+async function mountPage(props: { s?: unknown } = {}) {
+  if (pageRoot) {
+    const prevRoot = pageRoot; const prevEl = pageEl;
+    pageRoot = null; pageEl = null;
+    await act(async () => { prevRoot.unmount(); });
+    prevEl!.remove();
+  }
+  pageEl = document.createElement("div");
+  document.body.appendChild(pageEl);
+  pageRoot = createRoot(pageEl);
+  await act(async () => {
+    pageRoot!.render(<LocaleProvider><LocalServerPage {...(props as { s?: never })} /></LocaleProvider>);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  await act(async () => {
+    for (let i = 0; i < 4; i++) { await Promise.resolve(); await new Promise((resolve) => setTimeout(resolve, 10)); }
+  });
+}
+const acpPill = () => document.querySelector<HTMLInputElement>('input[data-testid="acp-listen-toggle"]');
+const cdpPill = () => document.querySelector<HTMLInputElement>('input[data-testid="cdp-debug-port-toggle"]');
+const gatePill = () => document.querySelector<HTMLInputElement>('label[data-testid="gateway-toggle"] input');
+const calls = { gate: 0, acp: 0, cdp: 0 };
+// tl2493 口径：网关药丸回显 ServePoolStatus.enabled（真实启停开关），
+// experimentalLocalServer 已退役、不再驱动任何 UI 态。
+let gwNow = false;
+
+/** installCardBackend wires per-card recorders; writes is a shared counter set. */
+function installCardBackend(opts: { acpDelayMs?: number; acpReject?: boolean; gwOn?: boolean } = {}) {
+  calls.gate = 0; calls.acp = 0; calls.cdp = 0;
+  gwNow = opts.gwOn ?? false;
+  (window as unknown as { go: unknown }).go = { main: { App: {
+    Settings: async () => allOff,
+    ServePoolStatus: async () => ({ enabled: gwNow, running: gwNow, bind: "", addr: "", port: 18789, token: gwNow ? "t" : "", listen: "0.0.0.0:18789", lan_hosts: [], base_override: "" }),
+    ACPListenStatus: async () => ({ enabled: false, port: 0, running: false, addr: "", err: "" }),
+    SetServePoolEnabled: async () => { calls.gate += 1; },
+    SetExperimentalACPListen: async () => {
+      if (opts.acpDelayMs) await new Promise((resolve) => setTimeout(resolve, opts.acpDelayMs));
+      if (opts.acpReject) throw new Error("boom");
+      calls.acp += 1;
+    },
+    SetExperimentalCDPDebugPort: async () => { calls.cdp += 1; },
+    FetchAllProviderModels: async () => ({}),
+    SetExperimentalToolOptimizations: async () => {},
+  } } };
+}
+
+// §3 ① 未读到配置不可操作不能假报关：s 未注入（undefined）→ ACP/CDP 药丸
+//    disabled + 「读取已保存配置」提示，绝不渲染默认关的假象。
+installCardBackend();
+await mountPage({});
+ok(acpPill()?.disabled === true && cdpPill()?.disabled === true, "BREAK-IF-RED §3: s pending → ACP/CDP pills DISABLED (no fake-off look)");
+ok(
+  (document.querySelector('[data-testid="acp-listen-status"]')?.textContent ?? "").length > 0 &&
+    document.querySelector('[data-testid="acp-listen-status"]')?.textContent !== "not listening:",
+  "§3 s pending → ACP card shows the reading-config line (not a default-off hint)",
+);
+
+// §3 ① 8 态矩阵：快照三开关的全组合都如实回显（对偶「ACP 单开假关」：单开
+//    形态下药丸必须 checked）。
+const shapes: Array<[string, boolean, boolean, boolean]> = [
+  ["all-off", false, false, false],
+  ["gateway-on", true, false, false],
+  ["acp-on", false, true, false],
+  ["cdp-on", false, false, true],
+  ["gw+acp", true, true, false],
+  ["gw+cdp", true, false, true],
+  ["acp+cdp", false, true, true],
+  ["all-on", true, true, true],
+];
+for (const [name, gw, acp, cdp] of shapes) {
+  installCardBackend({ gwOn: gw });
+  // tl2493：s 快照不再携带/消费 experimentalLocalServer（键退役）——网关态
+  // 只随 ServePoolStatus.enabled。
+  await mountPage({ s: { ...allOff, experimentalACPListen: acp, experimentalCDPDebugPort: cdp } });
+  ok(gatePill()?.checked === gw, `§3 echo ${name}: gateway pill=${gw} (ServePoolStatus.enabled)`);
+  ok(acpPill()?.checked === acp, `BREAK-IF-RED §3 echo ${name}: ACP pill=${acp} (单开假关即红)`);
+  ok(cdpPill()?.checked === cdp, `§3 echo ${name}: CDP pill=${cdp}`);
+}
+
+// §3 逐卡只写目标配置：翻 ACP 一张卡，gateway/CDP setter 零调用。
+installCardBackend();
+await mountPage({ s: { ...allOff } });
+await act(async () => { acpPill()?.click(); });
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+ok(calls.acp === 1 && calls.gate === 0 && calls.cdp === 0, "§3 flipping ACP writes ONLY SetExperimentalACPListen (逐卡只写目标配置)");
+// §3 慢响应连点仅写一次：第一次点击后 busy 禁用，第二次点击不产生新写入。
+installCardBackend({ acpDelayMs: 80 });
+await mountPage({ s: { ...allOff } });
+await act(async () => { acpPill()?.click(); });
+await act(async () => { acpPill()?.click(); }); // busy → disabled, no second write
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, 120)); });
+ok(calls.acp === 1, `BREAK-IF-RED §3: slow response + double click writes ONCE (got ${calls.acp})`);
+// §3 失败恢复原值并在对应卡提示：写失败 → 药丸回落快照（关）+ 卡内错误行。
+installCardBackend({ acpReject: true });
+await mountPage({ s: { ...allOff } });
+await act(async () => { acpPill()?.click(); });
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+ok(acpPill()?.checked === false, "§3 failed flip restores the previous value (pill falls back to the snapshot)");
+ok(document.querySelector('[data-testid="acp-listen-section"] .settings-error') !== null, "§3 the SAME card surfaces the failure (per-card error line)");
+
+if (pageRoot) { const r = pageRoot; const e = pageEl; pageRoot = null; pageEl = null; await act(async () => { r.unmount(); }); e!.remove(); }
 dom.window.close();
 process.stdout.write(`\n${passed} passed, ${failed} failed, ${passed + failed} total\n`);
 process.exit(failed > 0 ? 1 : 0);

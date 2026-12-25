@@ -6826,6 +6826,7 @@ export const zh: Record<DictKey, string> = {
   "localserver.card.gatewayTitle": "远程网关",
   "localserver.card.acpTitle": "ACP 常驻监听",
   "localserver.card.cdpTitle": "CDP 调试端口",
+  "localserver.card.readingConfig": "正在读取已保存配置…",
   "localserver.token": "网关 Token",
   "localserver.qrTitle": "扫码连接（GrandCouncil）",
   "localserver.qrHint": "手机与电脑需在同一局域网或同一 Tailscale 网络；在 GC App 连接表单点「📷 扫码」扫此码，自动填入连接地址与认证，无需手输 Token。",

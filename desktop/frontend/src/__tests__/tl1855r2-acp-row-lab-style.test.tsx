@@ -1,17 +1,15 @@
 // Run: npx tsx --tsconfig tsconfig.tsx-runner.json --import ./scripts/css-stub-register.mjs src/__tests__/tl1855r2-acp-row-lab-style.test.tsx
 //
-// tl1855r2 acceptance pins — ACP 常驻监听行布局样式返修（包121 装机验收发现）：
-// tl1855 件②把该行挪进「本地服务」页时用了裸 checkbox（settings-toggle，
-// 全仓无 CSS、开关在左/说明在右），与全应用设置行形态脱节。返修 = 换回
-// 实验室统一样式：
-// ① 行解剖同实验室行（tl1855 前资源治理卡成员行 5 原形态基准）：
-//    SettingsField（label+hint 左 / 控件右）+ SettingsOptions set-seg
-//    分段开/关（与 orphanHandling 等行同样式类/同结构）；
+// tl1855r2 acceptance pins — ACP 常驻监听行布局样式返修（包121 装机验收发现）；
+// tl2493 换代：本行随「本地服务」页三卡化改药丸开关（styles.css:24139 的
+// provider-capability-row__switch 固定药丸面 + tl2441 主题变量，原生 input
+// role=switch、≥44×44 label 热区），与 tl2494/2495/2496 共用同一开关面。
+// 本测试随件换代（旧入口断言更新），保留的语义面：
+// ① 行解剖：标题+三态 hint 在左、药丸开关在右（lsp-card__head 布局，
+//    label 热区承载 44×44 点击区）；
 // ② tl1855 功能交付零回退：TierBadge 随节标题、hint 三态（err/运行地址/
 //    待重启）、重启横幅（RestartDesktop）、键 experimental_acp_listen 经
-//    SetExperimentalACPListen、乐观显示态——只动布局，语义零变化。
-// non-goals（承 tl1855 原范围）：不触碰 ACP 功能/键/重启语义；本页
-// localserver.enable 行的 legacy checkbox 形态不在本件范围。
+//    SetExperimentalACPListen、乐观显示态——只动控件形态，语义零变化。
 
 import { JSDOM } from "jsdom";
 import { readFileSync } from "node:fs";
@@ -32,31 +30,32 @@ function ok(value: boolean, label: string) {
   }
 }
 
-console.log("\ntl1855r2 ACP row lab-style");
+console.log("\ntl1855r2 ACP row lab-style (tl2493 pill generation)");
 
-// ── source-level pins（①同结构 + ②功能元素在源） ──
+// ── source-level pins（①药丸形态 + ②功能元素在源） ──
 const localServerSource = readFileSync(new URL("../components/LocalServerPage.tsx", import.meta.url), "utf8");
 const labSource = readFileSync(new URL("../components/ExperimentalLabSection.tsx", import.meta.url), "utf8");
 
-// ① 控件同样式类：与实验室行逐字同款（layout="field" + set-seg 分段）。
-const LAB_SEG_CONTROL = '<SettingsOptions layout="field" className="set-seg">';
+// ① 控件=共用固定药丸：styles.css provider-capability-row__switch（tl2441
+//    主题变量；tl2494/2495/2496 同款），原生 input + role=switch。
+const PILL_SWITCH = 'className="provider-capability-row__switch"';
 ok(
-  labSource.includes(LAB_SEG_CONTROL),
+  labSource.includes('className="set-seg__btn'),
   "baseline sanity: lab rows still carry the set-seg segmented control (orphanHandling et al.)",
 );
 ok(
-  localServerSource.includes(LAB_SEG_CONTROL),
-  "① ACP row control uses the lab's exact segmented classes (settings-options--field + set-seg)",
+  localServerSource.includes(PILL_SWITCH) && localServerSource.includes('role="switch"'),
+  "① the ACP control is the shared fixed pill switch (provider-capability-row__switch, native input, role=switch)",
 );
-// ① 同结构：SettingsField 承载行（label/hint 左、控件右），hint 走三态 acpHint。
+// ① 行解剖：lsp-switch label 热区 ≥44×44，药丸 input 挂 acp-listen-toggle。
 ok(
-  localServerSource.includes('<SettingsField testId="acp-listen-toggle" label={t("settings.acpListen")} hint={acpHint}>'),
-  "① ACP row is a SettingsField row (copy left / control right anatomy) with the three-state hint",
+  localServerSource.includes('data-testid="acp-listen-toggle"') && localServerSource.includes('className="lsp-switch"'),
+  "① the pill input keeps the acp-listen-toggle testid inside the ≥44×44 lsp-switch hit-area label",
 );
-// ① 旧形态退场：裸 checkbox 翻转行不复存在（toggleAcpListen 已换显式目标值）。
+// ① 受控绑定：checked={acpOn}（tl2493 形态；tl1855r2 旧负钉随药丸化翻正）。
 ok(
-  localServerSource.includes("toggleAcpListen") === false && localServerSource.includes("checked={acpOn}") === false,
-  "① the legacy raw-checkbox toggle row is gone (no toggleAcpListen / checked={acpOn} binding)",
+  localServerSource.includes("checked={acpOn}") && localServerSource.includes("aria-label={t(\"settings.acpListen\")}"),
+  "① the pill is a controlled switch (checked={acpOn}) with the stable accessible name settings.acpListen",
 );
 // ② TierBadge 随节标题（task562 专属断言同源，双保险钉）。
 ok(
@@ -82,7 +81,7 @@ ok(
   "② the three-state hint keys (err / running+addr / awaitRestart / default) all survive",
 );
 
-// ── render-level pins（①同结构 DOM 断言 + ②横幅/徽章/hint 实渲染） ──
+// ── render-level pins（①药丸 DOM 断言 + ②横幅/徽章/hint 实渲染） ──
 const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
   pretendToBeVisual: true,
   url: "http://localhost/",
@@ -121,8 +120,7 @@ const [{ createRoot }, { LocalServerPage }, { LocaleProvider }, { act }] = await
 const el = document.createElement("div");
 document.body.appendChild(el);
 const root = createRoot(el);
-// s 快照注入 experimentalACPListen=true（SettingsPanel 注入路径；可空但导航
-// 过滤保证实际可达时已加载——tl1855 原注释语义）。
+// s 快照注入 experimentalACPListen=true（SettingsPanel 注入路径）。
 await act(async () => {
   root.render(
     <LocaleProvider>
@@ -139,42 +137,30 @@ await act(async () => {
 });
 
 const section = () => document.querySelector('[data-testid="acp-listen-section"]');
-const row = () => document.querySelector('[data-testid="acp-listen-toggle"]');
+const pill = () => section()?.querySelector<HTMLInputElement>('input[data-testid="acp-listen-toggle"]');
 
-// ① 行解剖：copy（label+hint 左）在前、control（分段控件右）在后（DOM 序=网格列序）。
-const copy = row()?.querySelector(".settings-field__copy");
-const control = row()?.querySelector(".settings-field__control");
-ok(row() !== null && copy !== null && control !== null, "① ACP row renders the SettingsField anatomy (copy + control slots)");
-ok(
-  copy !== null && control !== null
-    && (copy.compareDocumentPosition(control) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
-  "① copy (label/hint) precedes control in DOM order = toggle sits on the RIGHT of the row",
-);
-// ① 控件形态：settings-options--field set-seg 分段、两枚 set-seg__btn、选中态随快照。
-const seg = section()?.querySelector(".settings-field__control .settings-options.settings-options--field.set-seg");
-const segButtons = seg ? Array.from(seg.querySelectorAll(":scope > button.set-seg__btn")) : [];
-ok(seg !== null, "① the control renders the same set-seg segmented classes as lab rows (component-level same-class pin)");
-ok(segButtons.length === 2, "① the segmented control carries exactly two buttons (关/开)");
-ok(
-  segButtons[1]?.classList.contains("set-seg__btn--on") && !segButtons[0]?.classList.contains("set-seg__btn--on"),
-  "① selected state mirrors the snapshot (experimentalACPListen=true → 开 lit, 关 dark)",
-);
-// ① 旧形态退场：ACP 节内零裸 checkbox。
-ok(section()?.querySelector("input[type=checkbox]") === null, "① no raw checkbox inside the ACP section anymore");
+// ① 药丸解剖：role=switch、受控开态随快照、稳定可访问名称、44×44 热区。
+ok(pill() !== null && pill()?.getAttribute("role") === "switch", "① the ACP control renders a native input with role=switch");
+ok(pill()?.checked === true, "① the pill echoes the SAVED snapshot (experimentalACPListen=true → checked)");
+ok(pill()?.getAttribute("aria-label") !== null, "① the pill carries a stable accessible name (aria-label)");
+ok(pill()?.closest(".lsp-switch") !== null, "① the pill sits inside the ≥44×44 lsp-switch hit-area label");
+ok(pill()?.classList.contains("provider-capability-row__switch") === true, "① the pill input reuses the shared fixed switch face");
 // ② TierBadge 随节标题实渲染。
 ok(section()?.querySelector(".settings-section__header [data-lab-tier]") !== null, "② the tier badge renders in the section header");
 // ② hint 三态之「监听中：addr」实渲染（值随 ACPListenStatus mock）。
 ok(
-  (row()?.querySelector(".settings-field__hint")?.textContent ?? "").includes("127.0.0.1:18790"),
+  (section()?.querySelector('[data-testid="acp-listen-status"]')?.textContent ?? "").includes("127.0.0.1:18790"),
   "② the running-state hint renders with the live listen addr",
 );
 
-// ② 点「关」→ setter 落显式 false、横幅出现、横幅按钮走 RestartDesktop。
+// ② 点击药丸 → setter 落显式 false（click 目标=label 内 input；jsdom 原生
+//    checkbox click 翻转 checked 并派发 change）、横幅出现、横幅按钮走
+//    RestartDesktop。
 await act(async () => {
-  (segButtons[0] as HTMLButtonElement).click();
+  pill()?.click();
   await new Promise((resolve) => setTimeout(resolve, 20));
 });
-ok(setCalls.length === 1 && setCalls[0] === false, "② clicking 关 calls SetExperimentalACPListen(false) — same key/setter as the lab row");
+ok(setCalls.length === 1 && setCalls[0] === false, "② clicking the pill (on→off) calls SetExperimentalACPListen(false) — same key/setter");
 const banner = section()?.querySelector(".settings-restart-banner[role=status]");
 ok(banner !== null, "② the restart-required banner appears after a flip (tl1855 delivery intact)");
 const bannerAction = banner?.querySelector<HTMLButtonElement>(".settings-restart-banner__action");
@@ -184,9 +170,8 @@ await act(async () => {
 });
 ok(restartCalls.length === 1, "② the banner action calls RestartDesktop");
 
-// ② 乐观显示态：翻转后关钮点亮（快照 s=true ⊕ 本地 false），语义与 tl1855 一致。
-const segAfter = section()?.querySelectorAll(".set-seg__btn--on");
-ok(segAfter?.length === 1 && segAfter[0] === segButtons[0], "② optimistic state moves the lit segment to 关 after the flip (no stale visual)");
+// ② 乐观显示态：翻转后药丸回落关（快照 s=true ⊕ 本地 false），语义与 tl1855 一致。
+ok(pill()?.checked === false, "② optimistic state moves the pill to off after the flip (no stale visual)");
 
 root.unmount();
 el.remove();

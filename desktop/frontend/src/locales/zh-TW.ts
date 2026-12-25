@@ -6812,6 +6812,7 @@ export const zhTW: Record<DictKey, string> = {
   "localserver.card.gatewayTitle": "遠端閘道",
   "localserver.card.acpTitle": "ACP 常駐監聽",
   "localserver.card.cdpTitle": "CDP 除錯連接埠",
+  "localserver.card.readingConfig": "正在讀取已儲存設定…",
   "localserver.token": "閘道 Token",
   "localserver.qrTitle": "掃碼連線（GrandCouncil）",
   "localserver.qrHint": "手機與電腦需在同一區域網路或同一 Tailscale 網路；在 GC App 連線表單點「📷 掃碼」掃此碼，自動填入連線位址與認證，免手動輸入 Token。",

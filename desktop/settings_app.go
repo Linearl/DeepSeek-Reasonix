@@ -142,8 +142,12 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		// armed).
 		view.ExperimentalCDPDebugPort = cfg.Desktop.ExperimentalCDPDebugPort
 		// tl2061: CDP port-preference readback rides the same two-view block
-		// （包143 manage 簇二刷 M1 随件：settings 拆包滚合丢失补回）.
+		// （包143 拆包丢失补回）.
 		view.CDPDebugPort = cfg.Desktop.CDPDebugPort
+		// tl2493: ACP listener config readback (two-view lesson; running state
+		// stays on ACPListenStatus).
+		view.ExperimentalACPListen = cfg.Desktop.ExperimentalACPListen
+		view.ACPListenPort = cfg.Desktop.ACPListenPort
 		view.ExperimentalOutputStyleUI = cfg.Desktop.ExperimentalOutputStyleUI
 		view.OutputStyle = cfg.Agent.OutputStyle
 		// Task 231: managed-path pre-approval readback (five default-false flags).
@@ -208,13 +212,9 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		view.ExperimentalAutoLoadOlder = cfg.Agent.ExperimentalAutoLoadOlder
 		view.CollabInboxMerge = config.NormalizeCollabInboxMerge(cfg.Agent.CollabInboxMerge)
 		view.CollabGuidanceMerge = cfg.Agent.CollabGuidanceMerge
-		// tl2432: cache-tuning readback rides the boot snapshot. The Task 161
-		// view fields existed below but were never populated on any load path
-		// (and the only frontend consumer was the useDesktopPreferences hook,
-		// which has zero production callers — see reachability-baseline.json),
-		// so persisted values never reached the live budgets. Filling them
-		// here means the boot snapshot and the settings save path (both land
-		// in applyDesktopPreferences) read one truth.
+		// tl2432: cache-tuning readback rides the boot snapshot — the Task 161
+		// fields existed but were never populated on any load path; filling
+		// them here makes the boot snapshot and the save path read one truth.
 		view.ExperimentalCacheTuning = cfg.Desktop.ExperimentalCacheTuning
 		view.MaxCachedTabs = cfg.Desktop.MaxCachedTabs
 		view.HistoryBodyBudgetMb = cfg.Desktop.HistoryBodyBudgetMb
@@ -455,9 +455,11 @@ func (a *App) Settings() SettingsView {
 		// tl1901: CDP debug-port switch readback rides the same block (ships
 		// off; the Local-server section renders the stored value verbatim).
 		ExperimentalCDPDebugPort: cfg.Desktop.ExperimentalCDPDebugPort,
-		// tl2061: the port preference rides with it
-		// （包143 manage 簇二刷 M1 随件：settings 拆包滚合丢失补回）.
-		CDPDebugPort:              cfg.Desktop.CDPDebugPort,
+		// tl2061: the port preference rides with it （包143 拆包丢失补回）.
+		CDPDebugPort: cfg.Desktop.CDPDebugPort,
+		// tl2493: ACP listener config readback (two-view lesson).
+		ExperimentalACPListen:     cfg.Desktop.ExperimentalACPListen,
+		ACPListenPort:             cfg.Desktop.ACPListenPort,
 		ExperimentalOutputStyleUI: cfg.Desktop.ExperimentalOutputStyleUI,
 		OutputStyle:               cfg.Agent.OutputStyle,
 		// Task 231: managed-path pre-approval readback (five default-false flags).

@@ -6906,6 +6906,7 @@ export const en = {
   "localserver.card.gatewayTitle": "Remote gateway",
   "localserver.card.acpTitle": "Resident ACP listener",
   "localserver.card.cdpTitle": "CDP debug endpoint",
+  "localserver.card.readingConfig": "Reading the saved settings…",
   "localserver.token": "Gateway token",
   "localserver.qrTitle": "Scan to connect (GrandCouncil)",
   "localserver.qrHint": "Phone and desktop must share a LAN or the same Tailscale network; tap \"📷 Scan\" in the GC app connection form to fill in the address and auth automatically - no need to type the token.",
