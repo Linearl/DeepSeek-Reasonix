@@ -166,7 +166,11 @@ groups:
         # tl1453：experimentalDream 随 dream/distill 实验退役，onKeys/成员摘除。
         # tl1772：卡灯曾加分层伴生开关；tl1772r2：分层行移出本卡，灯键随迁
         # （灯=家族任一非默认口径不变，注入面现读 config，保存即生效）。
-        onKeys: [experimentalDecisionPatterns, experimentalHeartbeatBackground, stalledIntentNudge, standardContinuation]
+        # tl2462 收口漏跟随 tl2493 顺手收口：stalledIntentNudge/standardContinuation
+        # 两灯键随常开退役（键消亡无 readback）——本 yaml 行此前仍携旧键被
+        # 解析器拒收（回退内置默认），与 labLayoutDefault 已收口的 onKeys 重新
+        # 同构（724 双源同构）。
+        onKeys: [experimentalDecisionPatterns, experimentalHeartbeatBackground]
         members:
           # 任务 801：决策模式自动提取+固化（提取链+固化链，默认关）。
           - id: decisionPatterns
@@ -736,15 +740,16 @@ groups:
     labelKey: settings.labGroup.infra
     entries:
       # tl1309 卡③：资源治理（合并卡，742/782/961 条目级合并先例）——孤儿
-      # 回收 + 本地服务两散条，加 GC 策略与闲置释放两参数卡（自存储组迁入，
+      # 回收散条，加 GC 策略与闲置释放两参数卡（自存储组迁入，
       # 字段绑定仍在 labParamFields，值语义单源）。tl1855：复用池展示行与
-      # ACP 常驻监听行出卡（件③②/件②）。容器档 = 成员最高档（孤儿回收/GC/
-      # 闲置三推荐压过本地服务可选 → 推荐，原稳定源=复用池展示行已撤）；
-      # 卡灯=三个活键家族减 ACP（移组后不再驱动本卡灯）。
+      # ACP 常驻监听行出卡（件③②/件②）。tl2493：本地服务成员行随入口常显
+      # 退役出卡（设置 → 集成与连接 → 本地服务 恒显，键消亡）。容器档 =
+      # 成员最高档（孤儿回收/GC/闲置三推荐 → 推荐，原稳定源=复用池展示行已
+      # 撤）；卡灯=孤儿回收活键家族（localServer 随键退役出灯）。
       - id: resourceGovernance
         labelKey: settings.resourceGovernance
         tier: recommended
-        onKeys: [experimentalOrphanHandling, experimentalLocalServer]
+        onKeys: [experimentalOrphanHandling]
         alwaysOn: true
         members:
           # 孤儿资源回收清理（原 infra 独立卡，推荐档——992 随复用池升推荐）。
@@ -763,12 +768,9 @@ groups:
             tier: recommended
           # tl1855：ACP 常驻监听行随件②移组「本地服务」页（设置→本地服务，
           # 设置面板常规 tab；键/语义/重启要求不动，徽章随页自带——562 ⑤
-          # opencodeGoUsage 自带徽章先例）。
-          # 本地服务（原 infra 独立卡；tl1265 第2轮 2026-11-13 拍板：未稳定→可选；
-          # tl1569 第4轮：可选→推荐——观察期满 28 天、≥49 天零报障）。
-          - id: localServer
-            labelKey: settings.localServer
-            tier: recommended
+          # opencodeGoUsage 自带徽章先例）。tl2493：localServer 成员行随入口
+          # 常显退役出布局（原 infra 独立卡；tl1265 第2轮 未稳定→可选；
+          # tl1569 第4轮 可选→推荐——面位职责已由服务页三卡承载）。
       # tl134/tl1487 七组③：路径规则整卡移除——结构化路径作用域判定为过时
       # 技术（zh 文案自证「未接线：开关开/关均无效果」，生产走 confine+
       # allow_write+写入审批），用户 20261107 20:17 裁决移除；机制存档见

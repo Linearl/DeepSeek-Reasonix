@@ -148,7 +148,7 @@ func CountLabNonDefaultByGroup(cfg *config.Config) map[string]int {
 			cfg.Agent.ExperimentalOrphanHandling != def.Agent.ExperimentalOrphanHandling,
 			cfg.Agent.DetachedIdleReleaseMinutes != def.Agent.DetachedIdleReleaseMinutes,
 			cfg.Agent.GCPercent != def.Agent.GCPercent,
-			cfg.Desktop.ExperimentalLocalServer != def.Desktop.ExperimentalLocalServer,
+			// tl2493：localServer 计数行随入口常显退役（键消亡）。
 			cfg.Desktop.ExperimentalACPListen != def.Desktop.ExperimentalACPListen,
 			cfg.Desktop.ACPListenPort != def.Desktop.ACPListenPort,
 			cfg.Agent.ExperimentalSessionCwdFollow != def.Agent.ExperimentalSessionCwdFollow,

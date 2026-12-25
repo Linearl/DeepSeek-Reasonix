@@ -72,9 +72,8 @@ lab_flags:
   collabGroupView:
     switch: experimentalCollabGroupView
     tier: unstable
-  localServer:
-    switch: experimentalLocalServer
-    tier: unstable
+  # tl2493：localServer（experimental_local_server）随「本地服务」入口常显退役，
+  # 不再是实验室开关（设置 → 集成与连接 → 本地服务 恒显）。
   orphanHandling:
     switch: experimentalOrphanHandling
     tier: unstable

@@ -443,18 +443,19 @@ type SettingsView struct {
 	RangesVetoCooldownTurns   int `json:"rangesVetoCooldownTurns"`
 	// tl1901：Task 342 CDP endpoint 开关读数随开关恢复回归（ships off；boot
 	// 条件武装——desktop/cdp_debug_port.go 承载安全姿态，「设置 → 本地服务」
-	// 页承载设置行，experimentalCDPDebugPort）。双视图同载（81/123 教训：
-	// 缺任一视图的 readback 都会把该行钉死在关）。
-	// Task 385a: lab 「回答风格」 gate (default false; 铁律 2) plus the persisted
-	// [agent] output_style value the selector reads back.
+	// 页承载设置行，experimentalCDPDebugPort）。双视图同载（81/123 教训）。
+	// Task 385a: lab 「回答风格」 gate + persisted [agent] output_style readback.
 	ExperimentalCDPDebugPort  bool   `json:"experimentalCDPDebugPort"`
 	ExperimentalOutputStyleUI bool   `json:"experimentalOutputStyleUI"`
 	OutputStyle               string `json:"outputStyle"`
 	// tl2061：CDP 端口偏好读数（0=随机回环端口（默认=现行为），1-65535=固定
-	// 回环端口；重启生效）。与开关同卡同语义，双视图同载（81/123 教训）。
-	// （包143 manage 簇二刷 M1 随件：settings 拆包滚合时本字段自根视图丢失，
-	// cdp_debug_port_binds_test.go 编译红挡死根包全部测试——按 tl2061 原文补回。）
+	// 回环端口；重启生效）。双视图同载（81/123；包143 拆包丢失补回判例）。
 	CDPDebugPort int `json:"cdpDebugPort"`
+	// tl2493：resident ACP listener 配置读数（ships off；重启生效）。enabled=
+	// 配置意图（药丸回显），running=本进程是否真在监听（ACPListenStatus 承载，
+	// 两者分开表达）；双视图同载（81/123）。
+	ExperimentalACPListen bool `json:"experimentalACPListen"`
+	ACPListenPort         int  `json:"acpListenPort"`
 	// Task 231: managed-path pre-approval — master switch + four independent
 	// checkboxes (all default false; autopilot-only effect, 铁律 2).
 	ExperimentalPreapproveManagedPaths bool `json:"experimentalPreapproveManagedPaths"`
@@ -496,7 +497,6 @@ type SettingsView struct {
 	ExperimentalMultiEditErrorDetail    bool `json:"experimentalMultiEditErrorDetail"`
 	ExperimentalMultiEditEvidenceNarrow bool `json:"experimentalMultiEditEvidenceNarrow"`
 	ExperimentalMultiEditSkipFailed     bool `json:"experimentalMultiEditSkipFailed"`
-	ExperimentalLocalServer             bool `json:"experimentalLocalServer"`
 	ExperimentalTraceAsState            bool `json:"experimentalTraceAsState"`
 	// Task 846: change-data-home lab switch; gates the wizard's write path.
 	ExperimentalHomePointer bool `json:"experimentalHomePointer"`
@@ -831,18 +831,17 @@ type DesktopStartupSettingsView struct {
 	TabPermissionIndicator string `json:"tabPermissionIndicator"`
 	// tl1901：Task 342 CDP endpoint 开关读数随开关恢复回归（ships off；boot
 	// 条件武装——desktop/cdp_debug_port.go 承载安全姿态，「设置 → 本地服务」
-	// 页承载设置行，experimentalCDPDebugPort）。双视图同载（81/123 教训：
-	// 缺任一视图的 readback 都会把该行钉死在关）。
-	// Task 385a: lab 「回答风格」 gate (default false; 铁律 2) plus the persisted
-	// [agent] output_style value the selector reads back.
+	// 页承载设置行，experimentalCDPDebugPort）。双视图同载（81/123 教训）。
+	// Task 385a: lab 「回答风格」 gate + persisted [agent] output_style readback.
 	ExperimentalCDPDebugPort  bool   `json:"experimentalCDPDebugPort"`
 	ExperimentalOutputStyleUI bool   `json:"experimentalOutputStyleUI"`
 	OutputStyle               string `json:"outputStyle"`
 	// tl2061：CDP 端口偏好读数（0=随机回环端口（默认=现行为），1-65535=固定
-	// 回环端口；重启生效）。与开关同卡同语义，双视图同载（81/123 教训）。
-	// （包143 manage 簇二刷 M1 随件：settings 拆包滚合时本字段自根视图丢失，
-	// cdp_debug_port_binds_test.go 编译红挡死根包全部测试——按 tl2061 原文补回。）
+	// 回环端口；重启生效）。双视图同载（81/123；包143 拆包丢失补回判例）。
 	CDPDebugPort int `json:"cdpDebugPort"`
+	// tl2493：resident ACP listener 配置读数（双视图同载，注释见根视图）。
+	ExperimentalACPListen bool `json:"experimentalACPListen"`
+	ACPListenPort         int  `json:"acpListenPort"`
 	// Task 265 lab intake: nil-means-on switches, resolved server-side.
 	ExperimentalCompactionParallel bool `json:"experimentalCompactionParallel"`
 	ExperimentalContextBudget      bool `json:"experimentalContextBudget"`
@@ -1001,8 +1000,8 @@ type DesktopStartupSettingsView struct {
 	ExperimentalCurateContext bool `json:"experimentalCurateContext"`
 	// tl1378: review-hint prompt layer (boot snapshot).
 	ExperimentalReviewHint bool `json:"experimentalReviewHint"`
-	// ExperimentalLocalServer exposes the Settings → 本地服务 page (task 130).
-	ExperimentalLocalServer bool `json:"experimentalLocalServer"`
+	// tl2493：ExperimentalLocalServer 视图字段随入口常显退役（页面恒显）。
+
 	// Task 161: transcript cache tuning (max resident tab states + the two
 	// transcript budgets). Applied by the frontend on startup; changes take
 	// effect after a restart.

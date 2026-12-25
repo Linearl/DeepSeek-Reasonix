@@ -1,5 +1,6 @@
 import { saveModelSettings, isModelSettingsResult } from "../lib/modelSettings";
 import { scrollBehavior } from "../lib/motion";
+import { LocalServerSkeleton } from "./LocalServerSkeleton";
 import { ModelSettingHelp } from "./ModelSettingHelp";
 import { SettingsOptions } from "./SettingsOptions";
 import { SettingsSelect } from "./SettingsSelect";
@@ -727,6 +728,8 @@ export function SettingsPanel({
   // (the "设置加载失败" banner is gated on needsSettings).
   const needsSettings = tab === "general" || tab === "models" || tab === "providers" || tab === "model-stats" || tab === "bots" || tab === "subagents" || tab === "network" || tab === "permissions" || tab === "sandbox" || tab === "appearance" || tab === "updates" || tab === "experimental";
   const lazySettingsPageFallback = <div className="empty">{t("settings.loading")}</div>;
+  // tl2493：本地服务页懒加载骨架（LocalServerSkeleton）——首帧先出三卡标题。
+  const localServerPageFallback = <LocalServerSkeleton />;
   // 任务 764：实验室搜索词表 = 全部组名 + 卡片名 + 成员名（翻译后）+ id，
   // 与 rail 同源布局派生（LAB_LAYOUT_FOR_SEARCH）；新增 lab 条目/成员改
   // lab-layout.yaml 即自动可搜，无需维护第二份清单。
@@ -751,12 +754,9 @@ export function SettingsPanel({
     };
   }, [t]);
   const settingsNavigationItems = useMemo(() => SETTINGS_NAV_TABS
-    // Task 130: the local-server page stays hidden until the experiment is on.
-    // tl1855 件②：本页新增承载 ACP 常驻监听行——监听已开的用户在
-    // experimental_local_server 关闭时仍可达本页（旧行为能力不因移组丢失）。
-    // tl1901：本页再承载 CDP 调试端口行——开关已开的用户同样必须保持可达
-    // （否则关掉 local server 后永远无法从 UI 把 CDP 关回去）。
-    .filter((id) => id !== "localserver" || Boolean(s?.experimentalLocalServer) || Boolean(s?.experimentalACPListen) || Boolean(s?.experimentalCDPDebugPort))
+    // tl2493：本地服务入口首帧常显——旧 Task 130 可见性过滤退役（s 未决/
+    // 三标志全关时入口消失）。导航渲染=纯静态映射零 IPC（不得触碰
+    // ServePoolStatus：读取可能初始化网关令牌；meta 用静态文案）。
     .map((id) => ({
     id,
     label: settingsTabLabel(id, t),
@@ -806,9 +806,9 @@ export function SettingsPanel({
                 {tab === "bots" && s && <SettingsPageShell key={tab} s={s} tab={tab} busy={pageBusy} apply={pageApply}><BotsSection s={s} busy={pageBusy} apply={pageApply} initialFocus={initialFocus} /></SettingsPageShell>}
                 {tab === "mcp" && <SettingsPageShell key={tab} s={s} tab={tab} busy={false} apply={pageApply}><Suspense fallback={lazySettingsPageFallback}><MCPServersSettingsPage /></Suspense></SettingsPageShell>}
                 {tab === "remote" && <SettingsPageShell key={tab} s={s} tab={tab} busy={false} apply={pageApply}><Suspense fallback={lazySettingsPageFallback}><RemoteHostsPage /></Suspense></SettingsPageShell>}
-                {/* tl1855 件②：LocalServerPage 注入 s（ACP 行读开关态）与本页
-                    自有横幅回调；s 可空（导航过滤保证实际可达时已加载）。 */}
-                {tab === "localserver" && <SettingsPageShell key={tab} s={s} tab={tab} busy={false} apply={pageApply}><Suspense fallback={lazySettingsPageFallback}><LocalServerPage s={s} /></Suspense></SettingsPageShell>}
+                {/* tl1855/tl2493：LocalServerPage 注入 s（s 可空——入口首帧
+                    常显后设置刚打开即点入）；骨架 fallback 先出三卡标题。 */}
+                {tab === "localserver" && <SettingsPageShell key={tab} s={s} tab={tab} busy={false} apply={pageApply}><Suspense fallback={localServerPageFallback}><LocalServerPage s={s} /></Suspense></SettingsPageShell>}
                 {tab === "skills" && <SettingsPageShell key={tab} s={s} tab={tab} busy={false} apply={pageApply}><Suspense fallback={lazySettingsPageFallback}><SkillsSettingsPage activeWorkspaceKey={activeWorkspaceKey} /></Suspense></SettingsPageShell>}
                 {tab === "subagents" && s && <SettingsPageShell key={tab} s={s} tab={tab} busy={pageBusy} apply={pageApply}><Suspense fallback={lazySettingsPageFallback}><SubagentsSettingsPage s={s} onUseInChat={(command) => {
                   pendingSubagentCommandRef.current = command;

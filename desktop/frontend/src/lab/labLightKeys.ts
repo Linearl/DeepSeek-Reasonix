@@ -116,8 +116,9 @@ export const LAB_LIGHT_KEYS = {
   // tl1855：experimentalACPListen 谓词随行移组「本地服务」页摘除（本页不再
   // 有卡灯面；本地服务页开关行直读 SettingsView，不实验室灯）。
   // tl2054：task-377 噪音门谓词随功能退役摘除（devDebug 卡转 kind:action）。
+  // tl2493：experimentalLocalServer 谓词随入口常显退役摘除（键消亡，
+  // resourceGovernance 卡灯同步减键）。
   experimentalOrphanHandling: (s: SettingsView) => Boolean(s.experimentalOrphanHandling),
-  experimentalLocalServer: (s: SettingsView) => Boolean(s.experimentalLocalServer),
   // 任务 915：键未写入（null/undefined）按面板层默认开判亮——与卡片开态
   // 渲染（?? true）同源；首载写入 true 后即按显式值判。
   experimentalToolOptimizations: (s: SettingsView) => s.experimentalToolOptimizations ?? true,

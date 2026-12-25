@@ -269,12 +269,13 @@ const families: Array<{ id: string; endMarker: string; members: Array<{ label: s
   // 绑定引用。tl1741 返修：卡体回归 rail（无主开关卡）——runtimeReuse 主键
   // 退役。tl1855 三件减法（用户 20261127 实验室清理令）：卡头聚合说明行下架
   // （件③①）、runtimeReuse 无开关展示行下架（件③②，仅撤展示）、acpListen
-  // 行移组「本地服务」页（件②）——成员清单随之四行。
+  // 行移组「本地服务」页（件②）——成员清单随之四行。tl2493：localServer
+  // 成员行随入口常显退役出卡（键消亡；回潮负钉见 folded 清单）——成员
+  // 清单随之三行。
   { id: "resourceGovernance", endMarker: '{selected === "logManagement" && (', members: [
     { label: "tl1309 orphanHandling", field: "s.experimentalOrphanHandling", setter: "app.SetExperimentalOrphanHandling(on)" },
     { label: "tl1309 idleReleaseMinutes", field: "LAB_PARAM_FIELDS.detachedIdleReleaseMinutes.write", setter: "" },
     { label: "tl1309 gcPercent", field: "LAB_PARAM_FIELDS.gcPercent.write", setter: "" },
-    { label: "tl1309 localServer", field: "s.experimentalLocalServer", setter: "app.SetExperimentalLocalServer(on)" },
   ] },
   // tl1309 卡②：「运行可观测」合并卡（monitoring+events 瘦身+轨迹观测）——
   // M7 eventsRotation 行自 sessionStore、M8 监控段自 monitoring、782
@@ -480,10 +481,13 @@ for (const id of [
   // tl1309 卡②：monitoring 并入「运行可观测」卡（同款先例）。
   "monitoring",
   // tl1309 卡③ → tl1741 拆卡回散条：runtimeReuse 随撤开关退役（键/pane/
-  // union 全摘）；orphanHandling/acpListen/localServer 三散条重入 union+
-  // pane（搬出本 folded 清单，改列「union gains」）；idleReleaseMinutes/
-  // gcPercent 两参数卡 id 从不在 union——775 参数卡走通用渲染器，无 union 登记。
+  // union 全摘）；orphanHandling/acpListen 两散条重入 union+pane（搬出本
+  // folded 清单，改列「union gains」）；idleReleaseMinutes/gcPercent 两参数
+  // 卡 id 从不在 union——775 参数卡走通用渲染器，无 union 登记。
   "runtimeReuse",
+  // tl2493：localServer 随入口常显退役（键消亡）——散条/成员行/union/pane
+  // 任何形态回潮即红（入口恒显，实验室不再承载本面）。
+  "localServer",
   // tl1309 卡④：todoSidebar 并 tabManagement；三面板并 sessionTaskPanels。
   "todoSidebar",
   "sessionWall",
@@ -515,7 +519,8 @@ for (const id of [
   // 治理」合并卡容器 id 进 union。tl1309 卡④：「会话与任务面板」合并卡容器
   // id 进 union。
   // tl1741 返修：resourceGovernance 容器 id 重入 union（卡体回归 rail）；
-  // orphanHandling/acpListen/localServer 三散条 id 出 union（回卡内成员）。
+  // orphanHandling/acpListen 两散条 id 出 union（回卡内成员；tl2493：
+  // localServer 随入口常显退役，改列 folded 负钉清单）。
   "runtimeObservability", "sessionTaskPanels",
   "resourceGovernance",
 ]) {

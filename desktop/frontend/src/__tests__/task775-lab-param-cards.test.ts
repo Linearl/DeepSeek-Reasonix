@@ -66,15 +66,16 @@ const paneIds = new Set<string>();
   // ——runtimeReuse 主键退役），五成员随卡（775 两参数回成员行承载，tier/
   // label 零变化）。tl1855 三件减法（用户 20261127 实验室清理令）：复用池
   // 展示行下架（件③②）+ acpListen 行移组「本地服务」页（件②）——容器档
-  // 随成员最高档聚合规则 稳定→推荐，成员清单四枚，卡灯两键。
+  // 随成员最高档聚合规则 稳定→推荐。tl2493：localServer 成员行随入口常显
+  // 退役出卡（键消亡）——成员清单三枚，卡灯一键（孤儿回收）。
   const gov = infra?.entries.find((e) => e.id === "resourceGovernance");
-  ok(gov !== undefined && gov.tier === "recommended" && !gov.onKeys?.includes("experimentalRuntimeReuse") && !gov.onKeys?.includes("experimentalACPListen"),
-    "resourceGovernance merged card carries no reuse-pool/ACP lights after tl1855 (container tier re-derived to recommended)");
+  ok(gov !== undefined && gov.tier === "recommended" && !gov.onKeys?.includes("experimentalRuntimeReuse") && !gov.onKeys?.includes("experimentalACPListen") && !gov.onKeys?.includes("experimentalLocalServer"),
+    "resourceGovernance merged card carries no reuse-pool/ACP/localServer lights (tl1855 + tl2493 entry-always-shown retirement)");
   const govMemberIds = (gov?.members ?? []).map((m: { id: string }) => m.id);
   ok(!govMemberIds.includes("runtimeReuse") && govMemberIds.includes("orphanHandling") &&
      govMemberIds.includes("idleReleaseMinutes") && govMemberIds.includes("gcPercent") &&
-     !govMemberIds.includes("acpListen") && govMemberIds.includes("localServer"),
-    "the governance card hosts the four remaining members (reuse-pool row + acpListen row out, tl1855)");
+     !govMemberIds.includes("acpListen") && !govMemberIds.includes("localServer"),
+    "the governance card hosts the three remaining members (reuse-pool/ACP rows out tl1855; localServer row out tl2493)");
   const idleMember = gov?.members?.find((m: { id: string }) => m.id === "idleReleaseMinutes");
   const gcMember = gov?.members?.find((m: { id: string }) => m.id === "gcPercent");
   ok(idleMember?.tier === "recommended" && (idleMember as { labelKey?: string }).labelKey === "settings.detachedIdleRelease",

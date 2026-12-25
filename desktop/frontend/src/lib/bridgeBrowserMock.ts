@@ -4290,7 +4290,6 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     async RestartDesktop() {},
     async SetExperimentalFeedback() {},
     async SetExperimentalFeedbackNudge() {},
-    async SetExperimentalLocalServer() {},
     async SetExperimentalHomePointer() {},
     async SetExperimentalJsonlZstd() {},
     async SetExperimentalCacheTuning() {},

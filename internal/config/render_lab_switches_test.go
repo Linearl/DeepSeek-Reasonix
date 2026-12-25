@@ -105,7 +105,7 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 	orig.Desktop.ACPListenPort = 8791         // acpListen family key
 	// tl1487 七组③：pathRules fixture 行随键退役移除。
 	orig.Agent.ExperimentalOrphanHandling = true // orphanHandling
-	orig.Desktop.ExperimentalLocalServer = true  // localServer
+	// (localServer absent: tl2493 retired the entry-visibility switch.)
 	// (modelCapabilityFilter absent: tl2041 retired both struct fields — task 551
 	// removed the gate, the key never rendered, deprecated warn carries leftovers.)
 
@@ -166,8 +166,8 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 		"experimental_acp_listen = true",
 		"acp_listen_port = 8791",
 		// tl1487 七组③：experimental_path_rules 键随整卡移除退役，渲染表
-		// 不再输出（fixed-key-set 集合随键收缩）。
-		"experimental_local_server = true",
+		// 不再输出（fixed-key-set 集合随键收缩）。tl2493：experimental_local_server
+		// 渲染行随入口常显退役，期望行同步移除（保存掉行）。
 		"experimental_cache_tuning = true",
 		"trace_as_state = true", // task 473: [agent] spelling (renamed from experimental_trace_as_state)
 		// (session_collab absent: tl1741 retired the key from the render face.)
@@ -283,8 +283,9 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 		"desktop.experimental_cdp_debug_port": got.Desktop.ExperimentalCDPDebugPort,
 		// (the task-377 noise-gate key retired from render — tl2054 removed the
 		// gate; 847 fixes ①/③ stand on their own.)
-		"desktop.experimental_acp_listen":   got.Desktop.ExperimentalACPListen,
-		"desktop.experimental_local_server": got.Desktop.ExperimentalLocalServer,
+		"desktop.experimental_acp_listen": got.Desktop.ExperimentalACPListen,
+		// (desktop.experimental_local_server retired from render — tl2493: the
+		// Local services page is always shown, the visibility switch is gone.)
 		// (desktop.experimental_model_capability_filter retired from render — task 551.)
 	} {
 		if !ok {

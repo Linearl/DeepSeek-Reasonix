@@ -272,6 +272,12 @@ async function mountPage() {
       await Promise.resolve();
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
+
+  // tl2493 配对隐私：QR 块默认折叠，展开配对区后才渲染（扫码断言在展开态）。
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>('[data-testid="serve-pairing-toggle"]')?.click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
   });
 }
 async function settle(ms = 220) {
@@ -354,7 +360,7 @@ await addAndPick("100.66.1.3", 1);
 ok(
   // tl2316R2×tl2325 并集：switch OFF → scheme 段给 http://（R2 口径），端口段
   // 给裸本地 authority 补当前监听端口（tl2325，status.port=18789 动态读）。
-  qrCodeText() === "http://100.66.1.3:18789?token=tl2316-token",
+  qrCodeText() === "http://100.66.1.3:18789?token=••••••••",
   `BREAK-IF-RED render: scan-path QR for a bare IP + switch OFF is the http URL with the listen port (got "${qrCodeText()}")`,
 );
 ok(
@@ -376,7 +382,7 @@ ok(window.localStorage.getItem("serve.preferHttps.v1") === "1", "the ON state pe
 ok(
   // 滚合并集：scheme 段随开关翻 https（R2），端口段对裸本地 authority 补
   // 当前监听端口（tl2325）——两半正交，同程产出。
-  qrCodeText() === "https://100.66.1.3:18789?token=tl2316-token",
+  qrCodeText() === "https://100.66.1.3:18789?token=••••••••",
   `BREAK-IF-RED render R2-2: the SAME bare entry + switch ON now generates https:// with the listen port (got "${qrCodeText()}")`,
 );
 ok(
@@ -387,7 +393,7 @@ ok(
 await addAndPick("100.66.1.4", 2);
 ok(
   // tl2316R2×tl2325 并集：https（开关随动）+ 端口补全同程。
-  qrCodeText() === "https://100.66.1.4:18789?token=tl2316-token",
+  qrCodeText() === "https://100.66.1.4:18789?token=••••••••",
   `switch ON: the newly added bare IP generates https:// end-to-end, port completed (got "${qrCodeText()}")`,
 );
 ok(
@@ -404,7 +410,7 @@ ok(
 // ③ 手写写死: a user-typed http:// entry stays http:// even with the switch ON.
 await addAndPick("http://10.0.0.5:8080", 3);
 ok(
-  qrCodeText() === "http://10.0.0.5:8080?token=tl2316-token",
+  qrCodeText() === "http://10.0.0.5:8080?token=••••••••",
   `BREAK-IF-RED render R2-3: 手写 http:// + switch ON still generates http:// (写死不跟随, got "${qrCodeText()}")`,
 );
 ok(

@@ -193,9 +193,8 @@ var labBulkSetters = map[string]func(*Config, bool) error{
 	// tl1741："runtimeReuse" 随撤开关出表（键退役，复用池常开，无批量面）。
 	"orphanHandling":      func(c *Config, on bool) error { return c.SetExperimentalOrphanHandling(on) },
 	"heartbeatBackground": func(c *Config, on bool) error { return c.SetExperimentalHeartbeatBackground(on) },
-	// tl1265 第2轮（2026-11-13 拍板 dec-73872eee136e22de）：localServer 自
-	// unstable 升 optional 后进入批量范围——布尔主开关，有现成 setter，随批量面。
-	"localServer": func(c *Config, on bool) error { return c.SetExperimentalLocalServer(on) },
+	// tl2493：localServer 批量条目随入口常显退役（键消亡，无批量面）。
+
 	// tl-1174：冷会话转录 zstd 归档（可选档，默认关）。批量开=允许空闲 sweep
 	// 开始压冷会话——无损可逆（解压即逐字节还原）且 sweep 每 pass 限流，随
 	// 批量面无护栏冲突。

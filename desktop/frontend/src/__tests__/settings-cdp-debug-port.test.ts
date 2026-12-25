@@ -28,8 +28,12 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import type { AppBindings } from "../lib/bridge";
+import type { SettingsView } from "../lib/settingsViewTypes";
+import type { ReactElement } from "react";
 
 let passed = 0;
+// tl2493: the fixed pill-switch face shared across the Local-services cards.
+const PILL_SWITCH_CLASS = 'className="provider-capability-row__switch"';
 function ok(cond: boolean, label: string) {
   if (!cond) {
     process.stderr.write(`FAIL ${label}\n`);
@@ -166,7 +170,7 @@ ok(
   "both TS settings views carry the port field (81/123 two-view lesson)",
 );
 ok(
-  localServerPage.includes('testId="cdp-debug-port-input"') &&
+  localServerPage.includes('data-testid="cdp-debug-port-input"') &&
     localServerPage.includes('data-testid="cdp-debug-port-number"') &&
     localServerPage.includes('data-testid="cdp-debug-port-save"') &&
     localServerPage.includes("app.SetCDPDebugPort("),
@@ -246,10 +250,14 @@ ok(
   localServerPage.includes("EXPERIMENT_FEATURE_TIERS.cdpDebugPort"),
   "the section header badges the stable tier (TierBadge)",
 );
+// tl2493 换代：分段控件随「本地服务」页三卡化改共用固定药丸
+// （provider-capability-row__switch，原生 input role=switch + ≥44×44 热区，
+// 与 tl2494/2495/2496 同一面）；键/优化态 setter 绑定不变。
 ok(
-  localServerPage.includes("set-seg") &&
-    localServerPage.includes('t(on ? "settings.cdpDebugPort.on" : "settings.cdpDebugPort.off")'),
-  "the row carries the set-seg on/off segmented control bound to both states",
+  localServerPage.includes('role="switch"') &&
+    localServerPage.includes(PILL_SWITCH_CLASS) &&
+    localServerPage.includes("checked={cdpOn}"),
+  "the CDP control is the shared fixed pill switch (native input, role=switch, checked={cdpOn})",
 );
 ok(
   localServerPage.includes("app.SetExperimentalCDPDebugPort(") &&
@@ -365,11 +373,14 @@ ok(
   const el = document.createElement("div");
   document.body.appendChild(el);
   const root = createRoot(el);
+  // tl2493：ACP/CDP 控件在 s 未读到时不可操作（不能假报关）——本 DOM 钉走
+  // 生产注入路径，注入与旧分段钉同语义的快照（ships off + 端口 0）。
+  const snapshot = { experimentalCDPDebugPort: false, cdpDebugPort: 0 } as unknown as SettingsView;
   await act(async () => {
     root.render(
       createElement(
         LocaleProvider,
-        { children: createElement(LocalServerPage) },
+        { children: createElement(LocalServerPage as unknown as (props: { s?: SettingsView | null }) => ReactElement, { s: snapshot }) },
       ),
     );
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -388,12 +399,11 @@ ok(
     tierEl != null && tierEl.getAttribute("data-lab-tier") === "stable",
     "DOM: cdp-debug-port-section header carries TierBadge with data-lab-tier=stable",
   );
-  const segButtons = Array.from(cdpSection?.querySelectorAll("button.set-seg__btn") ?? []);
+  const cdpPill = cdpSection?.querySelector<HTMLInputElement>('input[data-testid="cdp-debug-port-toggle"]');
   ok(
-    segButtons.length === 2 &&
-      segButtons[0]?.classList.contains("set-seg__btn--on") &&
-      !segButtons[1]?.classList.contains("set-seg__btn--on"),
-    "DOM: default state renders Off lit and On dark (ships off)",
+    cdpPill != null && cdpPill.getAttribute("role") === "switch" && cdpPill.checked === false &&
+      cdpPill.getAttribute("aria-label") !== null,
+    "DOM: default state renders the pill switch OFF with a stable accessible name (ships off)",
   );
 
   // React 19.3 installs a value tracker on the node itself, so the classic
@@ -443,7 +453,7 @@ ok(
     root2.render(
       createElement(
         LocaleProvider,
-        { children: createElement(LocalServerPage) },
+        { children: createElement(LocalServerPage as unknown as (props: { s?: SettingsView | null }) => ReactElement, { s: snapshot }) },
       ),
     );
     await new Promise((resolve) => setTimeout(resolve, 20));

@@ -213,6 +213,12 @@ async function renderWithStatus(status: Record<string, unknown>) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
   });
+  // tl2493 配对隐私：QR 块默认折叠，展开配对区后才渲染（各用例的扫码断言
+  // 都在展开态进行；gateway off 时展开后 qrURL 仍为空、断言不回归）。
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>('[data-testid="serve-pairing-toggle"]')?.click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
 }
 
 const qrBlock = () => document.querySelector('[data-testid="serve-qr"]');
@@ -226,8 +232,8 @@ ok(qrSvg() !== null, "the QR renders as an svg (qrcode.react resolved through Su
 
 // ① the value: same string the constructor builds, token inside the URL.
 ok(
-  qrCodeText() === "http://192.168.1.5:18789?token=tl1536-test-token",
-  `QR URL carries host+port+token (got "${qrCodeText()}")`,
+  qrCodeText() === "http://192.168.1.5:18789?token=••••••••",
+  `displayed link shows the MASKED form (host+port, credential hidden) (got "${qrCodeText()}")`,
 );
 ok(qrCodeText().includes("token="), "auth parameter rides inside the URL (?token=)");
 
@@ -253,15 +259,15 @@ ok(qrBlock() === null, "no reachable hosts: no QR block renders (nothing scannab
 // tl1536 lan URL.
 await renderWithStatus({ enabled: true, running: true, bind: "0.0.0.0:18789", addr: "0.0.0.0:18789", port: 18789, token: "tl1536-test-token", listen: "0.0.0.0:18789", lan_hosts: ["192.168.1.5"], base_override: "" });
 ok(qrBlock()?.querySelector('[data-testid="serve-addr-picker"]') !== null && qrBlock()?.querySelector('[data-testid="serve-addr-manage"]') !== null, "unified picker + gear manage both present inside the existing QR block (default lan URL untouched)");
-ok(qrCodeText() === "http://192.168.1.5:18789?token=tl1536-test-token", `empty base_override keeps the verbatim lan URL (got "${qrCodeText()}")`);
+ok(qrCodeText() === "http://192.168.1.5:18789?token=••••••••", `empty base_override keeps the verbatim lan URL (masked display) (got "${qrCodeText()}")`);
 
 // ⑤ custom mode: a non-empty base_override wins for the QR's Base source, and
 // since tl2205 the builtin hosts STAY listed (append-not-replace) - the old
 // UI swapped the picker out entirely, which is the defect tl2205 fixes.
 await renderWithStatus({ enabled: true, running: true, bind: "0.0.0.0:18789", addr: "0.0.0.0:18789", port: 18789, token: "tl1536-test-token", listen: "0.0.0.0:18789", lan_hosts: ["192.168.1.5", "100.100.2.3"], base_override: "https://tl1539-tunnel.example.com" });
 ok(
-  qrCodeText() === "https://tl1539-tunnel.example.com?token=tl1536-test-token",
-  `base_override set: QR encodes <base>?token=<token> (got "${qrCodeText()}")`,
+  qrCodeText() === "https://tl1539-tunnel.example.com?token=••••••••",
+  `base_override set: displayed link encodes <base>?token=<masked> (got "${qrCodeText()}")`,
 );
 ok(qrBlock()?.querySelector('[data-testid="serve-addr-picker"]') !== null, "custom mode keeps the unified picker visible (builtin hosts stay reachable - tl2205 append-not-replace)");
 
@@ -277,15 +283,15 @@ ok(qrBlock() !== null && qrSvg() !== null, "custom mode renders the QR even with
 // QR verbatim after a refresh.
 await renderWithStatus({ enabled: true, running: true, bind: "0.0.0.0:18789", addr: "0.0.0.0:18789", port: 18789, token: "tl1536-test-token", listen: "0.0.0.0:18789", lan_hosts: ["192.168.1.5"], base_override: "https://typed.example.com" });
 ok(
-  qrCodeText() === "https://typed.example.com?token=tl1536-test-token",
-  `override channel value reaches the QR verbatim (got "${qrCodeText()}")`,
+  qrCodeText() === "https://typed.example.com?token=••••••••",
+  `override channel value reaches the displayed link verbatim (masked token) (got "${qrCodeText()}")`,
 );
 
 // ⑤ fallback: clearing the override returns to the verbatim lan URL.
 await renderWithStatus({ enabled: true, running: true, bind: "0.0.0.0:18789", addr: "0.0.0.0:18789", port: 18789, token: "tl1536-test-token", listen: "0.0.0.0:18789", lan_hosts: ["192.168.1.5"], base_override: "" });
 ok(
-  qrCodeText() === "http://192.168.1.5:18789?token=tl1536-test-token",
-  `cleared override falls back to the verbatim tl1536 lan URL (got "${qrCodeText()}")`,
+  qrCodeText() === "http://192.168.1.5:18789?token=••••••••",
+  `cleared override falls back to the verbatim tl1536 lan URL (masked display) (got "${qrCodeText()}")`,
 );
 
 if (mounted) {

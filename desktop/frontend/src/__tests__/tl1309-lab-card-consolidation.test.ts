@@ -67,9 +67,10 @@ const membersOf = (id: string) => findLabEntry(LAB_LAYOUT_DEFAULT_DATA, id)?.mem
   // tl1741 打回返修（20261122 用户裁定）：资源治理合并卡卡体回归（无主开关
   // 卡——runtimeReuse 主键退役不回）。tl1855 三件减法（用户 20261127 实验
   // 室清理令）：复用池展示行下架（件③②）+ acpListen 行移组「本地服务」页
-  // （件②）——成员清单四枚。
-  ok(membersOf("resourceGovernance").join(",") === "orphanHandling,idleReleaseMinutes,gcPercent,localServer",
-    "① infra/storage: resourceGovernance card carries the four remaining members (tl1855; reuse-pool row + acpListen row out)");
+  // （件②）——成员清单四枚。tl2493：localServer 行随入口常显退役出卡
+  // （键消亡）——成员清单三枚。
+  ok(membersOf("resourceGovernance").join(",") === "orphanHandling,idleReleaseMinutes,gcPercent",
+    "① infra/storage: resourceGovernance card carries the three remaining members (tl1855 reuse-pool/ACP rows out; tl2493 localServer row out with the entry-always-shown retirement)");
   // tl2053 B3：sessionWall 成员行随撤开关退役（图墙恒开）——成员清单换代
   // 为两枚（rot154 批4；守面意图=todoSidebar 并卡+workflowPanel 展示行回归）。
   ok(membersOf("tabManagement").includes("todoSidebar") &&

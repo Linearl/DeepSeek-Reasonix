@@ -319,8 +319,9 @@ console.log("\ntask 562 lab three-tier badges");
   // tl2179：capabilityGroups Go 条目随开关退役出表；tl1569 第4轮：
   // stalledIntentNudge/standardContinuation/traceAsState/eventsRotation 四键
   // 出表（[agent]/参数正式键摘实验徽章）——67→62（两批有意退役叠加，
-  // 棘轮口径不变）。
-  ok(Object.keys(goTiers).length >= 62, `Go registry parses to >= 62 entries (tl1844 ratchet, 62 after tl2179 capabilityGroups + tl1569 第4轮 four-key retirement; got ${Object.keys(goTiers).length})`);
+  // 棘轮口径不变）。tl2493：localServer 条目随「本地服务」入口常显退役出
+  // Go 表——62→61（有意退役批次随件下调，棘轮口径不变）。
+  ok(Object.keys(goTiers).length >= 61, `Go registry parses to >= 61 entries (tl1844 ratchet, 61 after tl2493 localServer entry-always-shown retirement; got ${Object.keys(goTiers).length})`);
 
   const feIds = Object.keys(EXPERIMENT_FEATURE_TIERS).sort();
   const goIds = Object.keys(goTiers).sort();
@@ -443,7 +444,9 @@ console.log("\ntask 562 lab three-tier badges");
   // eventsRotation）——63→58（两批有意退役叠加，棘轮口径不变）。
   // tl2465：用量监测卡壳移除连带 glmPlanUsage/opencodeGoUsage 两成员行退役
   // ——58→56（有意退役批次随件下调，棘轮口径不变）。
-  ok(members.length >= 56, `merged cards carry >= 56 member features (tl1844 ratchet, 56 after tl2465 usage-card member retirement; got ${members.length})`);  ok(members.every((id) => isTierFeatureId(id)), "every merged member is a registered 表A feature");
+  // tl2493：localServer 成员行随入口常显退役出资源治理卡——56→55（有意
+  // 退役批次随件下调，棘轮口径不变；服务面落位「本地服务」页三卡）。
+  ok(members.length >= 55, `merged cards carry >= 55 member features (tl1844 ratchet, 55 after tl2493 localServer member-row retirement; got ${members.length})`);  ok(members.every((id) => isTierFeatureId(id)), "every merged member is a registered 表A feature");
   const covered = new Set([...members, ...Object.keys(EXPERIMENT_FEATURE_TIERS).filter((id) => !members.includes(id as TierFeatureId))]);
   // 任务 782 三容器 → 56；任务 783 用量监测容器+子项 → 58；任务 815
   // 登记窗口收口（sidebarHover×2 + editEvidenceRelaxed + homePointer 计入）

@@ -196,8 +196,8 @@ export interface SettingsView {
   experimentalMultiEditErrorDetail?: boolean;
   experimentalMultiEditEvidenceNarrow?: boolean;
   experimentalMultiEditSkipFailed?: boolean;
-  // Task 130: exposes the Settings → 本地服务 page and serve-pool controls.
-  experimentalLocalServer?: boolean;
+  // tl2493：experimentalLocalServer 视图字段随入口常显退役（页面恒显，
+  // 键消亡，Go 双视图字段同步退役）。
   /** Task 846: change-data-home lab switch; gates the migration wizard write path. */
   experimentalHomePointer?: boolean;
   /** tl-1174: cold-session transcript zstd archive (storage group, optional tier, default off). */
