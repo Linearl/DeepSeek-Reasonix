@@ -23,13 +23,10 @@ package main
 //    正整数——不合法直接拒绝并报错，绝不带病起子进程。
 // ⑤ body 走临时文件（tl.py edit --body-file 官方推荐通道）：规避 Windows
 //    argv 长度上限与转义歧义，临时文件用完即删。
-// ⑥ python 可执行文件解析限定在 LookPath 候选名单（python/python3/py），
-//    脚本路径限定 env REASONIX_TL_PY 覆盖或 %APPDATA% 安装位——两处都不是
-//    前端可控输入。
+// ⑥ LookPath 只找 python/python3/py；脚本只取 REASONIX_TL_PY 或用户技能安装位，前端不可控。
 //
 // ── 三护栏（任务书验收 7）───────────────────────────────────────────
-// 护栏1 可用性探测：ProbeTasklistWrite 在面板加载时验证 python+tl.py 可用，
-//   不可用前端把编辑按钮置灰只读（优雅降级）。
+// 护栏1 ProbeTasklistWrite 在面板加载时探测 python+tl.py，不可用时置灰编辑按钮。
 // 护栏2 防双写者覆盖：弹窗打开时前端拿到字段内容哈希（detail.Hash），保存
 //   请求带回 BaseHash；保存前重读比对，不一致拒绝写并提示「已被外部修改」
 //   （tl2153 body 覆盖事故同形态前车之鉴）。
@@ -51,7 +48,9 @@ import (
 	"sync"
 	"time"
 
+	"reasonix/internal/config"
 	"reasonix/internal/proc"
+	"reasonix/internal/skill"
 )
 
 // tlpySaveTimeout bounds one tl.py invocation (edit/set/commit；commit 附带
@@ -59,7 +58,7 @@ import (
 const tlpySaveTimeout = 90 * time.Second
 
 // tlpyBoardExportTimeout bounds one board export（tl2363）: --no-xlsx 亚秒级
-//（真实库 2334 件实测 0.07s）、旧版全量退路秒级~十秒级，120s 含慢盘余量.
+// （真实库 2334 件实测 0.07s）、旧版全量退路秒级~十秒级，120s 含慢盘余量.
 const tlpyBoardExportTimeout = 120 * time.Second
 
 // tlpyProbeTimeout bounds the --help availability probe.
@@ -135,9 +134,9 @@ type TasklistTaskDetail struct {
 	GroupTag    string `json:"groupTag"`
 	// TargetPack（tl2420）：排期目标包号；0 = 未排期。旧库无列 → 恒 0
 	// （读侧探测降级，nil 形态不崩）。
-	TargetPack int `json:"targetPack"`
-	Hash        string `json:"hash"`
-	Timeline    []TasklistTimelineEntry `json:"timeline"`
+	TargetPack int                     `json:"targetPack"`
+	Hash       string                  `json:"hash"`
+	Timeline   []TasklistTimelineEntry `json:"timeline"`
 }
 
 // TasklistTaskSaveRequest is one 面板编辑保存（六字段全量送编辑器态；Go 侧
@@ -173,23 +172,24 @@ func tasklistContentHash(title, status, prio, domain, body string, targetPack in
 	return hex.EncodeToString(h[:])
 }
 
-// tlPyScriptPath resolves the authoritative tl.py: env override wins, the
-// %APPDATA% skill install location is the fallback（ll-tasklist-management
-// 安装位；两处均不受前端输入影响——安全面⑥）.
+// 与桌面安装根一致。LegacyUserConfigPath 在隔离的 REASONIX_HOME 下返回空。
 func tlPyScriptPath() string {
 	if p := strings.TrimSpace(os.Getenv("REASONIX_TL_PY")); p != "" {
 		return p
 	}
-	appdata := os.Getenv("APPDATA")
-	if appdata == "" {
-		if dir, err := os.UserConfigDir(); err == nil {
-			appdata = dir
-		}
-	}
-	if appdata == "" {
+	home := config.ReasonixHomeDir()
+	if !filepath.IsAbs(home) {
 		return ""
 	}
-	return filepath.Join(appdata, "reasonix", "skills", "ll-tasklist-management", "tl.py")
+	rel := filepath.Join(skill.SkillsDirname, "ll-tasklist-management", "tl.py")
+	script, legacy := filepath.Join(home, rel), config.LegacyUserConfigPath()
+	if _, err := os.Stat(script); filepath.IsAbs(legacy) && os.IsNotExist(err) {
+		old := filepath.Join(filepath.Dir(legacy), rel)
+		if info, err := os.Stat(old); err == nil && info.Mode().IsRegular() {
+			return old
+		}
+	}
+	return script
 }
 
 // tlpyPythonCandidates are the only python launchers ever attempted（安全面⑥）.
@@ -449,7 +449,7 @@ func tlpyAddArgv(script, title, domain, prio, status string) []string {
 }
 
 // validateTlPyAddRequest enforces the add-side whitelist before spawn
-//（安全面④：add 形态的必填校验+枚举校验，与 edit/set 分开钉面）.
+// （安全面④：add 形态的必填校验+枚举校验，与 edit/set 分开钉面）.
 // status（tl2292）：小写归一后白名单=面板三态 pending/in_progress/blocked，
 // 空串=默认 pending（不传旗标）；其余枚举（终态/部分态）拒绝——新建不开放
 // done/verified 等态（tl2292 non-goals），改态走任务列表内联下拉（tl2160 14）。

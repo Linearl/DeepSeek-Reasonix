@@ -17,7 +17,7 @@ import (
 // parallel worktree dev require the cross-session collaboration switch.
 // ll-fork-guide replaces the builtin-only reasonix-fork-guide (task 430);
 // ll-update ships with scripts/switch-version.sh (task 430).
-var ShippedPlaybookNames = []string{"deep-research", "data-analytics", "memory-search", "collect_issues", "ll-iteration-intake", "ll-iteration-plan", "ll-iteration-dev", "ll-iteration-audit-fix", "ll-iteration-review", "ll-zcode-collaboration", "ll-fork-guide", "ll-update", "react-best-practices", "feature-boundary-planner", "dogfood"}
+var ShippedPlaybookNames = []string{"deep-research", "data-analytics", "memory-search", "collect_issues", "ll-iteration-intake", "ll-iteration-plan", "ll-iteration-dev", "ll-iteration-audit-fix", "ll-iteration-review", "ll-zcode-collaboration", "ll-fork-guide", "ll-update", "ll-tasklist-management", "react-best-practices", "feature-boundary-planner", "dogfood"}
 
 // renamedSkills maps retired user-dir skill names to their shipped replacement
 // (task 430; parallel-worktree-dev re-pointed to ll-iteration-dev by task 708).
@@ -66,6 +66,7 @@ func InstallToUserDir(destDir string) (InstallResult, error) {
 	}
 	names := append([]string(nil), ShippedPlaybookNames...)
 	sort.Strings(names)
+	var tasklistErr error
 	for _, name := range names {
 		sk, ok := byName[name]
 		if !ok {
@@ -74,6 +75,16 @@ func InstallToUserDir(destDir string) (InstallResult, error) {
 		target := filepath.Join(destDir, name, "SKILL.md")
 		if _, err := os.Stat(target); err == nil {
 			result.Skipped = append(result.Skipped, name)
+			if name == "ll-tasklist-management" {
+				tasklistErr = checkTasklistScripts(filepath.Dir(target))
+			}
+			continue
+		}
+		if name == "ll-tasklist-management" {
+			// Report an incomplete copy without blocking unrelated playbooks.
+			if tasklistErr = installTasklistBundle(destDir, name); tasklistErr == nil {
+				result.Installed = append(result.Installed, name)
+			}
 			continue
 		}
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
@@ -110,7 +121,59 @@ func InstallToUserDir(destDir string) (InstallResult, error) {
 		}
 		result.Installed = append(result.Installed, name)
 	}
-	return result, nil
+	return result, tasklistErr
+}
+
+func checkTasklistScripts(dir string) error {
+	var missing []string
+	for _, script := range []string{"tl.py", "_tl_lock.py"} {
+		info, err := os.Stat(filepath.Join(dir, script))
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		if err != nil || !info.Mode().IsRegular() {
+			missing = append(missing, script)
+		}
+	}
+	if len(missing) != 0 {
+		return fmt.Errorf("incomplete skill %s: missing scripts %s; existing files left untouched", dir, strings.Join(missing, ", "))
+	}
+	return nil
+}
+
+// The scripts and their instructions must come from the same release. Never
+// mix them with an old copy, and write the discovery marker SKILL.md last.
+func installTasklistBundle(destDir, name string) error {
+	dir := filepath.Join(destDir, name)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	if len(entries) != 0 {
+		return fmt.Errorf("incomplete skill %s: directory is not empty but SKILL.md is missing; existing files left untouched", dir)
+	}
+	for _, file := range []string{"tl.py", "_tl_lock.py", "SKILL.md"} {
+		raw, err := files.ReadFile(path.Join(name, file))
+		if err != nil {
+			return err
+		}
+		f, err := os.OpenFile(filepath.Join(dir, file), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if err != nil {
+			return err
+		}
+		_, writeErr := f.Write(raw)
+		closeErr := f.Close()
+		if writeErr != nil {
+			return writeErr
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+	}
+	return nil
 }
 
 // migrateRenamedSkills removes a retired old-name skill directory when its
