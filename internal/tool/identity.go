@@ -97,6 +97,9 @@ var forkCollabToolNames = []string{
 	// tl2179：session_hub L0 聚合件随开关退役常开注册（九件协作工具的模型
 	// 唯一入口）——随注册进本名单，诊断身份门禁全量可查。
 	"session_hub",
+	// tl2473：生图工具（experimental_image_gen 门控注册）——开关开时进
+	// registry，身份必须可查（同 tasklist 先例）。
+	"generate_image",
 }
 
 // KnownToolNames combines compile-time built-ins with host-managed identities.

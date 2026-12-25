@@ -40,6 +40,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+
 	"strconv"
 	"strings"
 	"time"
@@ -203,10 +204,7 @@ func imageGenProtocolFor(baseURL string, models []string) (imageGenProtocol, err
 			openai = true
 		}
 	}
-	host := ""
-	if u, err := url.Parse(strings.TrimSpace(baseURL)); err == nil {
-		host = strings.ToLower(u.Hostname())
-	}
+	host := configBaseURLHost(baseURL)
 	minimaxHost := strings.Contains(host, "minimax")
 	switch {
 	case minimax && openai:

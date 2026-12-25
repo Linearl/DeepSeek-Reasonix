@@ -95,9 +95,9 @@ var builtinSafety = map[string]SafetySpec{
 	"compress_ranges": {ReadOnly: true, ConcurrentSafe: false, RiskLevel: RiskLow},
 	// tl1691：recall 只读 canonical（不装投影），预算账在 compactionMu 内
 	// 记账，可并行；boot 门控注册。
-	"recall": {ReadOnly: true, ConcurrentSafe: true, RiskLevel: RiskLow},
-	"todo_write":      {ReadOnly: true, ConcurrentSafe: false, RiskLevel: RiskLow},
-	"wait":            {ReadOnly: true, ConcurrentSafe: false, RiskLevel: RiskLow},
+	"recall":     {ReadOnly: true, ConcurrentSafe: true, RiskLevel: RiskLow},
+	"todo_write": {ReadOnly: true, ConcurrentSafe: false, RiskLevel: RiskLow},
+	"wait":       {ReadOnly: true, ConcurrentSafe: false, RiskLevel: RiskLow},
 	// 工作区文件变更（原 permission.IsFileMutationTool 七个名字的元数据化）。
 	"delete_range":  {ReadOnly: false, ConcurrentSafe: false, FileMutation: true, RiskLevel: RiskMedium},
 	"delete_symbol": {ReadOnly: false, ConcurrentSafe: false, FileMutation: true, RiskLevel: RiskMedium},
@@ -107,7 +107,10 @@ var builtinSafety = map[string]SafetySpec{
 	"notebook_edit": {ReadOnly: false, ConcurrentSafe: false, FileMutation: true, RiskLevel: RiskMedium},
 	"write_file":    {ReadOnly: false, ConcurrentSafe: false, FileMutation: true, RiskLevel: RiskMedium},
 	// 普通写入者/宿主操作（串行，非文件变更面）。
-	"create_worktree":                {ReadOnly: false, ConcurrentSafe: false, RiskLevel: RiskMedium},
+	"create_worktree": {ReadOnly: false, ConcurrentSafe: false, RiskLevel: RiskMedium},
+	// tl2473：生图工具（boot 门控注册）——产物落 .reasonix/attachments 生成
+	// 附件，与 screenshot 同类（生成文件写入、非用户文件变更面），串行中风险。
+	"generate_image":                 {ReadOnly: false, ConcurrentSafe: false, RiskLevel: RiskMedium},
 	"heartbeat_task_enable":          {ReadOnly: false, ConcurrentSafe: false, RiskLevel: RiskMedium},
 	"heartbeat_task_upsert":          {ReadOnly: false, ConcurrentSafe: false, RiskLevel: RiskMedium},
 	"merge_worktree_back":            {ReadOnly: false, ConcurrentSafe: false, RiskLevel: RiskMedium},

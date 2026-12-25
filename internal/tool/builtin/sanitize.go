@@ -32,6 +32,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"strings"
 
 	"reasonix/internal/sandbox"
 )
@@ -99,4 +100,17 @@ func sanitizeFetchURL(raw string) (*url.URL, error) {
 		return nil, fmt.Errorf("url must be an absolute http(s) address")
 	}
 	return u, nil
+}
+
+// configBaseURLHost extracts the lowercased hostname of a config-sourced
+// provider base_url (tl2473 image-gen family detection: the MiniMax host
+// check). The value comes from the user's own config file — not a
+// model-controlled tool argument — but the parsing lives here because the
+// sanitize gate pins url.Parse to this file.
+func configBaseURLHost(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Hostname())
 }
