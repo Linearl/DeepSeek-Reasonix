@@ -7,7 +7,7 @@ import { SettingsSelect } from "./SettingsSelect";
 import { providerProtocolLabel, providerProtocolChoices } from "../lib/providerProtocol";
 import { providerSupportsServerWebSearch } from "../lib/providerSearch";
 import { providerDefaultLabel, providerDisplayLabel } from "../lib/providerLabel";
-import { formatBytes, formatTokens } from "../lib/format";
+import { formatBytes } from "../lib/format";
 import { formatModelCompactTrigger, formatModelNameOnly, formatModelRefFull, parseModelRef } from "../lib/modelRefLabel";
 import { CopyButton } from "./CopyButton";
 import { reportFrontendLog } from "../lib/frontendLog";
@@ -29,14 +29,14 @@ import { ProviderConnections } from "./ProviderConnections";
 import { catalogForPreset } from "../lib/providerCatalog";
 import { ProviderCatalogPicker, type CatalogChoice } from "./ProviderCatalogPicker";
 import { Eye, EyeOff, Files } from "lucide-react";
-import { lazy, memo, Suspense, startTransition, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { lazy, Suspense, startTransition, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 // tl 1134：实验室二级 chunk 拆分——外壳/注册表/布局归一自本文件下沉；实验室面板改为二级 chunk 按需加载。
 import { SettingsPageShell, settingsTabLabel, type SectionProps } from "./SettingsPageShell";
 import { LAB_LAYOUT_FOR_SEARCH, type ExperimentFeatureId } from "../lab/labPaneRegistry";
 import { normalizeDesktopLayoutStyle, type DesktopLayoutStyle } from "../lib/desktopLayoutStyle";
 const ExperimentalSection = lazy(() => import("./ExperimentalLabSection").then((module) => ({ default: module.ExperimentalSection })));
-import { ArrowRight, Bell, Check, CheckCircle2, ChevronDown, ChevronUp, CircleDollarSign, Clipboard, ExternalLink, Activity, KeyRound, Languages, ListChecks, Loader2, Monitor, MoreHorizontal, PanelBottom, PanelTop, Play, Power, QrCode, RefreshCw, Send, ShieldCheck, SlidersHorizontal, Trash2, Volume2 } from "lucide-react";
+import { ArrowRight, Bell, CheckCircle2, ChevronDown, ChevronUp, CircleDollarSign, Clipboard, ExternalLink, Activity, KeyRound, Languages, ListChecks, Loader2, Monitor, MoreHorizontal, PanelBottom, PanelTop, Play, Power, QrCode, RefreshCw, Send, ShieldCheck, Trash2, Volume2 } from "lucide-react";
 import { asArray } from "../lib/array";
 import { ShellInterpreterFields } from "./SettingsShellSupport";
 import { CHANNEL_ICONS } from "./channelIcons";
@@ -51,13 +51,9 @@ import { settingsLoadRetry } from "../lib/settingsLoadRetry";
 import { normalizeLangPref, useI18n, type DictKey, type LangPref } from "../lib/i18n";
 import { createLatestRequestGate, installedProviderCatalogDraft, mergedFetchedProviderModels, mergeProviderModelContextWindows, newlyAddedProviders, providerApiKeyEnvForSave, providerDefaultModel, providerIsConfigured, providerModelCandidates, providerModelContextWindowDrafts, providerRequiresKey, reconcileManualModels } from "../lib/providerModels";
 import { cachedFetchProviderModelCatalog, cachedFetchProviderModels, invalidateProviderCacheByAPIKeyEnv, providerDiscoveryIdentity, shouldSkipAutoRefresh } from "../lib/providerModelCache";
+import { invertModelSelection, subtractModelSelection, unionModelSelection } from "../lib/providerModelSelection";
 import { providerBaseURLForSave, providerEndpointMismatchDetail, providerPathShapeDetail, providerRequestURLForCatalogFormatChange, providerRequestURLFromConfig, trimmedBaseURL } from "../lib/providerEndpoint";
-import { providerModelVisionCapability, providerVisionModelsForView } from "../lib/providerVisionCapability";
-// tl1794：行 badge 与附件链门控同源——复用任务 1008（音频）/tl1767（视频）的
-// 三态判定助手，不另起能力字段。
-import { audioInputModeForModel, audioInputModes, audioInputState } from "../lib/providerAudioInput";
-import { modelCapabilityForModel } from "../lib/providerImageInput";
-import { videoInputModeForModel, videoInputModes, videoInputState } from "../lib/providerVideoInput";
+import { providerVisionModelsForView } from "../lib/providerVisionCapability";
 import { useUpdater } from "../lib/useUpdater";
 import {
   applyTheme,
@@ -134,7 +130,7 @@ import {
   shortcutDefinitions,
   type ShortcutAction,
 } from "../lib/keyboardShortcuts";
-import type { BotAccessView, BotAllowlistView, BotConnectionDiagnostic, BotConnectionView, BotInstallStartResult, BotRouteView, BotSettingsView, HookConfigView, HooksSettingsView, NetworkView, ProviderModelCapabilityView, ProviderModelCatalogUpdate, ProviderModelOverrideView, ProviderPresetView, ProviderView, SettingsTab, SettingsView } from "../lib/types";
+import type { BotAccessView, BotAllowlistView, BotConnectionDiagnostic, BotConnectionView, BotInstallStartResult, BotRouteView, BotSettingsView, HookConfigView, HooksSettingsView, NetworkView, ProviderModelCapabilityView, ProviderModelCatalogUpdate, ProviderPresetView, ProviderView, SettingsTab, SettingsView } from "../lib/types";
 import { AppearanceOverview } from "./AppearanceOverview";
 import { applyConfiguredBaseAppearance, setBaseAppearance } from "../lib/themePack";
 import { InlineConfirmButton } from "./InlineConfirmButton";
@@ -5779,11 +5775,17 @@ export function ProvidersSection({ s, busy, apply, onboarding, onOnboardingCompl
             {/* Task 279: enable/disable switch per connection. Disabling maps
                 to the stored Hidden flag, so the connection's models leave
                 every model picker while saved refs keep resolving (current
-                sessions are never hard-cut). */}
+                sessions are never hard-cut). tl2494: same pill switch face as
+                the capability rows (tl2493) — native checkbox input with
+                role=switch, stable accessible name, ≥44px label hit zone; the
+                partial-member state keeps the any-enabled reading. */}
             <div className={`provider-enabled-row${group.providers.every((p) => p.hidden) ? " provider-enabled-row--off" : ""}`}>
               <label className="provider-enabled-row__label">
                 <input
+                  className="provider-capability-row__switch"
                   type="checkbox"
+                  role="switch"
+                  aria-label={t("settings.providerEnabled.toggle")}
                   checked={!group.providers.every((p) => Boolean(p.hidden))}
                   disabled={busy}
                   onChange={(event) => {
@@ -5837,8 +5839,9 @@ export function ProvidersSection({ s, busy, apply, onboarding, onOnboardingCompl
                 ? draft.selected.filter((candidate) => candidate !== model)
                 : [...draft.selected, model]
             ))}
-            onSelectAllDraftModels={() => updateModelDraftSelection(group.id, (draft) => draft.candidates)}
-            onClearDraftModels={() => updateModelDraftSelection(group.id, () => [])}
+            onSelectAllDraftModels={(scope) => updateModelDraftSelection(group.id, (draft) => unionModelSelection(draft.selected, scope))}
+            onClearDraftModels={(scope) => updateModelDraftSelection(group.id, (draft) => subtractModelSelection(draft.selected, scope))}
+            onInvertDraftModels={(scope) => updateModelDraftSelection(group.id, (draft) => invertModelSelection(draft.selected, scope))}
             onCancelDraftModels={() => {
               setGroupModelDraft(group.id, null);
               setGroupFetchResult(group.id, null);
@@ -5912,17 +5915,6 @@ type ProviderFetchResult = {
   text: string;
 };
 
-type ProviderModelDraft = {
-  baseURL?: string;
-  providerIdentity?: string;
-  providerName: string;
-  candidates: string[];
-  selected: string[];
-  visionModels: string[];
-  visionModelsConfigured: boolean; visionCapability?: ProviderVisionCapability;
-  modelCapabilities: ProviderModelCapabilityView[];
-  highSpeedModels: string[];
-};
 
 type AddProviderMode = null | "official" | "custom";
 type OfficialProviderKind = "deepseek";
@@ -6040,6 +6032,7 @@ export function ProviderAccessCard({
   onToggleDraftModel,
   onSelectAllDraftModels,
   onClearDraftModels,
+  onInvertDraftModels,
   onCancelDraftModels,
   onSaveDraftModels,
   onToggleWebSearch,
@@ -6068,8 +6061,10 @@ export function ProviderAccessCard({
   onSave: (p: ProviderView, key?: string) => void | Promise<void>;
   onRefresh: (p: ProviderView) => void;
   onToggleDraftModel: (model: string) => void;
-  onSelectAllDraftModels: () => void;
-  onClearDraftModels: () => void;
+  onSelectAllDraftModels: (scope: string[]) => void;
+  onClearDraftModels: (scope: string[]) => void;
+  /** tl2494: invert within the picker's matched-and-editable scope. */
+  onInvertDraftModels: (scope: string[]) => void;
   onCancelDraftModels: () => void;
   onSaveDraftModels: () => void;
   onToggleWebSearch: (enabled: boolean) => void;
@@ -6216,6 +6211,7 @@ export function ProviderAccessCard({
           onToggle={onToggleDraftModel}
           onSelectAll={onSelectAllDraftModels}
           onClear={onClearDraftModels}
+          onInvert={onInvertDraftModels}
           onCancel={onCancelDraftModels}
           onSave={onSaveDraftModels}
         />
@@ -6407,109 +6403,6 @@ function ProviderAccessMoreMenu({
           />
         </div>
       </AnchoredPopover>
-    </div>
-  );
-}
-
-function ProviderModelDraftPicker({
-  draft,
-  busy,
-  fetching,
-  onToggle,
-  onSelectAll,
-  onClear,
-  onCancel,
-  onSave,
-}: {
-  draft: ProviderModelDraft;
-  busy: boolean;
-  fetching: boolean;
-  onToggle: (model: string) => void;
-  onSelectAll: () => void;
-  onClear: () => void;
-  onCancel: () => void;
-  onSave: () => void;
-}) {
-  const t = useT();
-  const [query, setQuery] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
-  // Debounce search to avoid expensive filtering on every keystroke
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedQuery(query), 150);
-    return () => clearTimeout(timer);
-  }, [query]);
-  const selected = new Set(draft.selected);
-  const q = debouncedQuery.trim().toLowerCase();
-  const visibleCandidates = useMemo(
-    () => (q ? draft.candidates.filter((model) => model.toLowerCase().includes(q)) : draft.candidates),
-    [draft.candidates, q],
-  );
-  const deferredCandidates = useDeferredValue(visibleCandidates);
-  const disabled = busy || fetching;
-
-  return (
-    <div className="provider-model-draft">
-      <div className="provider-model-draft__head">
-        <div>
-          <span>{t("settings.modelCandidatesSelected", { n: draft.selected.length })}</span>
-        </div>
-        <div className="provider-model-draft__tools">
-          <button type="button" className="btn btn--small" disabled={disabled || draft.selected.length === draft.candidates.length} onClick={onSelectAll} title={t("settings.selectAllModels")} aria-label={t("settings.selectAllModels")}>
-            <ListChecks size={17} />
-          </button>
-          <button type="button" className="btn btn--small" disabled={disabled || draft.selected.length === 0} onClick={onClear} title={t("settings.clearModelSelection")} aria-label={t("settings.clearModelSelection")}>
-            <Check size={17} style={{ opacity: .4 }} />
-          </button>
-        </div>
-      </div>
-      <input
-        className="mem-input provider-model-draft__search"
-        placeholder={t("settings.modelCandidateSearch")}
-        value={query}
-        disabled={disabled}
-        onChange={(e) => setQuery(e.target.value)}
-      />
-      <div className="provider-model-draft__list" role="list" aria-label={t("settings.modelList")}>
-        {deferredCandidates.length > 0 ? deferredCandidates.map((model) => {
-          const enabled = selected.has(model);
-          const capability = providerModelVisionCapability(
-            { visionModelsConfigured: draft.visionModelsConfigured, modelCapabilities: draft.modelCapabilities },
-            model,
-            draft.visionModels,
-          );
-          return (
-            <div className="provider-model-draft__option" key={model} role="listitem">
-              <label className="provider-model-draft__model">
-                <input
-                  type="checkbox"
-                  checked={enabled}
-                  disabled={disabled}
-                  onChange={() => onToggle(model)}
-                />
-                <span>{model}</span>
-              </label>
-              <div className="provider-model-draft__capabilities" aria-label={t("settings.modelCapabilitiesAria", { model })}>
-                <span>{t("settings.textInput")}</span>
-                <span>{capability === "supported"
-                  ? t("settings.visionModel")
-                  : capability === "unsupported"
-                    ? t("settings.imageInputUnsupported")
-                    : t("settings.imageInputUnknown")}</span>
-              </div>
-            </div>
-          );
-        }) : (
-          <div className="provider-model-draft__empty">{t("settings.noMatchingCandidateModels")}</div>
-        )}
-      </div>
-      <div className="provider-model-draft__actions">
-        <button type="button" className="btn btn--small" disabled={disabled} onClick={onCancel}>
-          {t("common.cancel")}
-        </button>
-        <button type="button" className="btn btn--primary btn--small" disabled={disabled || draft.selected.length === 0} onClick={onSave}>
-          {t("settings.saveEnabledModels")}
-        </button>
-      </div>
     </div>
   );
 }
@@ -6768,140 +6661,10 @@ function parseBotListInput(value: string): string[] {
 
 const ProviderModelDialog = lazy(() => import("./ProviderModelDialog"));
 
-export const ProviderEditorModelPicker = memo(function ProviderEditorModelPicker({
-  providerName,
-  actions,
-  candidates,
-  selectedModels,
-  visionModels,
-  visionModelsConfigured,
-  highSpeedModels = [],
-  modelCapabilities,
-  modelOverrides = [],
-  contextWindows,
-  inheritedContextWindow,
-  disabled,
-  onToggleModel,
-  onEditModel,
-  onSelectAll,
-  onClear,
-}: {
-  providerName?: string;
-  actions?: ReactNode;
-  candidates: string[];
-  selectedModels: string[];
-  visionModels: string[];
-  visionModelsConfigured: boolean;
-  /** Task 468: draft high-speed marks — the row badge reflects the dialog
-   * checkbox in real time, before the connection save lands. */
-  highSpeedModels?: string[];
-  modelCapabilities: ProviderModelCapabilityView[];
-  /** tl1794: video/audio row badges resolve through the same helpers the
-   * model dialog (and, mirrored, the backend resolver) uses — override mode
-   * plus detected capability, never a parallel capability field. */
-  modelOverrides?: ProviderModelOverrideView[];
-  contextWindows: Record<string, string>;
-  inheritedContextWindow?: number;
-  disabled: boolean;
-  onToggleModel: (model: string) => void;
-  onEditModel?: (model: string) => void;
-  onSelectAll: () => void;
-  onClear: () => void;
-}) {
-  const t = useT();
-  const [query, setQuery] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedQuery(query), 150);
-    return () => clearTimeout(timer);
-  }, [query]);
-  const q = debouncedQuery.trim().toLowerCase();
-  const visibleCandidates = q
-    ? candidates.filter((model) => model.toLowerCase().includes(q))
-    : candidates;
-  const deferredCandidates = useDeferredValue(visibleCandidates);
-  const selected = new Set(selectedModels);
-  const highSpeedSet = new Set(highSpeedModels);
-  // tl1794: same source of truth as the dialog checkboxes — the resolved
-  // video/audio states come from the tl1767 / task-1008 helpers fed by the
-  // user's overrides plus the detected capability view.
-  const videoModes = videoInputModes(modelOverrides);
-  const audioModes = audioInputModes(modelOverrides);
-  return (
-    <div className="provider-model-draft provider-model-draft--inline">
-      <div className="provider-model-draft__head provider-model-toolbar">
-        <strong>{t("settings.modelList")}</strong>
-        <span>{t("settings.modelCandidatesSelected", { n: selectedModels.length })}</span>
-        <div className="provider-model-draft__tools">
-          {actions}
-          <details className="provider-key-compact__more">
-            <summary className="btn provider-icon-action" title={t("settings.themeGallery.moreActions")} aria-label={t("settings.themeGallery.moreActions")}><MoreHorizontal size={17} /></summary>
-            <div className="provider-key-compact__menu">
-              <button type="button" className="btn btn--secondary" disabled={disabled || selectedModels.length === candidates.length} onClick={onSelectAll}>{t("settings.selectAllModels")}</button>
-              <button type="button" className="btn btn--secondary" disabled={disabled || selectedModels.length === 0} onClick={onClear}>{t("settings.clearModelSelection")}</button>
-            </div>
-          </details>
-        </div>
-      </div>
+import { ProviderEditorModelPicker } from "./ProviderEditorModelPicker";
+import { ProviderModelDraftPicker, type ProviderModelDraft } from "./ProviderModelDraftPicker";
+export { ProviderEditorModelPicker };
 
-      {candidates.length > 8 && (
-        <input
-          className="mem-input provider-model-draft__search"
-          placeholder={t("settings.modelCandidateSearch")}
-          value={query}
-          disabled={disabled}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-      )}
-      <div className="provider-model-draft__list" role="list" aria-label={t("settings.modelList")}>
-        {deferredCandidates.length > 0 ? deferredCandidates.map((model) => {
-          const enabled = selected.has(model);
-          const capability = providerModelVisionCapability(
-            { visionModelsConfigured, modelCapabilities },
-            model,
-            visionModels,
-          );
-          // tl1794: resolved video/audio states — override mode first, then
-          // the detected capability view (protocol blacklist respected), the
-          // same precedence the attachment chain gates on.
-          const meta = modelCapabilityForModel(modelCapabilities, model);
-          const videoState = videoInputState(videoInputModeForModel(videoModes, model), meta);
-          const audioState = audioInputState(audioInputModeForModel(audioModes, model), meta);
-          const modelDisplay = formatModelNameOnly(providerName ? `${providerName}/${model}` : model);
-          const resolvedContextWindow = Number(contextWindows[model]) || inheritedContextWindow;
-          return (
-            <div className="provider-model-draft__option" key={model} role="listitem">
-              <label className="provider-model-draft__model" title={modelDisplay !== model ? model : undefined}>
-                <input
-                  type="checkbox"
-                  checked={enabled}
-                  disabled={disabled}
-                  onChange={() => onToggleModel(model)}
-                />
-                <span>{modelDisplay}</span>
-              </label>
-              <div className="provider-model-draft__capabilities" aria-label={t("settings.modelCapabilitiesAria", { model })}>
-                {capability === "supported" && <span>{t("settings.visionModel")}</span>}
-                {capability === "unknown" && <span>{t("settings.imageInputUnknown")}</span>}
-                {videoState === "supported" && <span>{t("settings.videoModel")}</span>}
-                {audioState === "supported" && <span>{t("settings.audioModel")}</span>}
-                {highSpeedSet.has(model) && (
-                  <span className="provider-model-draft__highspeed-badge" data-testid="high-speed-row-badge" aria-label={t("settings.highSpeedModel")}>
-                    ⚡ {t("settings.highSpeedModel")}
-                  </span>
-                )}
-              </div>
-              <span className="provider-context-badge">{resolvedContextWindow ? formatTokens(resolvedContextWindow) : t("settings.models.inherit")}</span>
-              <button type="button" className="btn provider-icon-action" title={t("settings.models.options")} aria-label={`${t("settings.models.options")}: ${model}`} aria-haspopup="dialog" disabled={disabled || !onEditModel} onClick={()=>onEditModel?.(model)}><SlidersHorizontal size={17}/></button>
-            </div>
-          );
-        }) : (
-          <div className="provider-model-draft__empty">{t("settings.noMatchingCandidateModels")}</div>
-        )}
-      </div>
-    </div>
-  );
-});
 
 export function ProviderEditor({
   hideConnectionName = false,
@@ -7257,12 +7020,24 @@ export function ProviderEditor({
     setModelDialog(null);
   };
 
-  const selectAllEditorModels = () => {
-    setModelsFromList(modelCandidateNames);
+  // tl2494: batch actions re-express the next selection through the candidate
+  // order, so invert twice restores the exact list and the default model
+  // (first entry, written by save()) never drifts.
+  const applyEditorSelection = (next: string[]) => {
+    const nextSet = new Set(next);
+    setModelsFromList(modelCandidateNames.filter((candidate) => nextSet.has(candidate)));
   };
 
-  const clearEditorModels = () => {
-    setModels("");
+  const selectAllEditorModels = (scope: string[]) => {
+    applyEditorSelection(unionModelSelection(modelNames, scope));
+  };
+
+  const clearEditorModels = (scope: string[]) => {
+    applyEditorSelection(subtractModelSelection(modelNames, scope));
+  };
+
+  const invertEditorModels = (scope: string[]) => {
+    applyEditorSelection(invertModelSelection(modelNames, scope));
   };
 
   // Fork #33: the draft provider the model list probes against (name/url/key as typed).
@@ -7517,6 +7292,7 @@ export function ProviderEditor({
         onEditModel={setModelDialog}
         onSelectAll={selectAllEditorModels}
         onClear={clearEditorModels}
+        onInvert={invertEditorModels}
       />
       <ProviderModelsEditor provider={modelProvider} disabled={busy} canFetch={canFetch} probeKey={keyDraft}
         onChange={(nextModels, nextOverrides, nextCapabilities) => {

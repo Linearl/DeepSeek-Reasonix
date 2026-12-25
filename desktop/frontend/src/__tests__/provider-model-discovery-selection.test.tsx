@@ -14,7 +14,8 @@ assert.equal(document.querySelectorAll('.provider-model-draft__context-field[ope
 assert.ok(document.querySelector('input[type="password"]'), 'key entry is always visible and masked');
 assert.equal(document.querySelectorAll('.provider-model-toolbar .provider-model-draft__tools > button').length,2);
 
-await act(async()=>{(document.querySelector('.provider-model-toolbar button') as HTMLButtonElement).click();await new Promise(r=>setTimeout(r,20));});
+// tl2494: the batch cluster (select-all/clear/invert) now sits beside the count inside the toolbar — click the fetch action itself.
+await act(async()=>{(document.querySelector('.provider-model-toolbar .provider-model-draft__tools .provider-icon-action') as HTMLButtonElement).click();await new Promise(r=>setTimeout(r,20));});
 const rows=[...document.querySelectorAll('.provider-model-draft__option')];
 const manual=rows.find(row=>row.textContent?.includes('manual-model'))!;
 const found=rows.find(row=>row.textContent?.includes('new-model'))!;

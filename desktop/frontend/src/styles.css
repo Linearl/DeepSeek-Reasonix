@@ -23953,6 +23953,19 @@ button.statusbar__mcp:focus-visible {
   flex-wrap: wrap;
   gap: 8px;
 }
+/* tl2494: select-all / clear / invert cluster beside the selection count;
+   matches-narrowed scope shows the matched count inline. */
+.provider-model-batch {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.provider-model-batch__matched {
+  color: var(--fg-faint);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
 .provider-model-draft__search {
   min-height: 34px;
 }
@@ -24007,7 +24020,8 @@ button.statusbar__mcp:focus-visible {
   gap: 7px;
 }
 .provider-model-draft__model {
-  min-height: 32px;
+  /* tl2494: the row pill keeps the 36x20 track inside a >=44px label hit zone. */
+  min-height: 44px;
   padding: 1px 0;
   color: var(--fg);
   font-size: var(--font-control-small);
@@ -46946,10 +46960,16 @@ button.statusbar__mcp:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-height: 44px;
   color: var(--fg-dim);
   font-size: var(--text-md);
   font-weight: 600;
   cursor: pointer;
+}
+/* tl2494: the group pill rides the tl2493 capability-switch face; the label
+   keeps the >=44px hit zone while the track stays 36x20. */
+.provider-enabled-row__label .provider-capability-row__switch {
+  flex: 0 0 auto;
 }
 .provider-enabled-row__badge {
   padding: 1px 8px;
