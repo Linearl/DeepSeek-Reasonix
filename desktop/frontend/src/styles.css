@@ -23953,6 +23953,19 @@ button.statusbar__mcp:focus-visible {
   flex-wrap: wrap;
   gap: 8px;
 }
+/* tl2494: select-all / clear / invert cluster beside the selection count;
+   matches-narrowed scope shows the matched count inline. */
+.provider-model-batch {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.provider-model-batch__matched {
+  color: var(--fg-faint);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
 .provider-model-draft__search {
   min-height: 34px;
 }
@@ -24007,7 +24020,8 @@ button.statusbar__mcp:focus-visible {
   gap: 7px;
 }
 .provider-model-draft__model {
-  min-height: 32px;
+  /* tl2494: the row pill keeps the 36x20 track inside a >=44px label hit zone. */
+  min-height: 44px;
   padding: 1px 0;
   color: var(--fg);
   font-size: var(--font-control-small);

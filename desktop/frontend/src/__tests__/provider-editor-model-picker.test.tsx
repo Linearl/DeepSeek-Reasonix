@@ -359,7 +359,7 @@ await act(async () => {
   root.render(renderProviderEditor(deepSeekResponsesProvider));
   await flushPromises();
 });
-const webSearchSwitch = rootEl.querySelector<HTMLInputElement>('input[role="switch"]');
+const webSearchSwitch = rootEl.querySelector<HTMLInputElement>('.provider-capabilities input[role="switch"]');
 ok(rootEl.textContent?.includes("Server-side web search") === true, "DeepSeek Responses editor separates service capabilities from model selection");
 ok(webSearchSwitch?.checked === true, "curated DeepSeek Responses capability is enabled in the editor");
 ok(rootEl.querySelectorAll('.provider-model-draft__option input[type="checkbox"]').length === 1, "DeepSeek Responses exposes one model-selection checkbox");
@@ -377,7 +377,7 @@ await act(async () => {
   await flushPromises();
 });
 ok(rootEl.textContent?.includes("Server-side web search") === false, "unverified LongCat Anthropic endpoint hides server-side web search");
-ok(rootEl.querySelector<HTMLInputElement>('input[role="switch"]') === null, "unverified LongCat endpoint exposes no recommended web-search switch");
+ok(rootEl.querySelector<HTMLInputElement>('.provider-capabilities input[role="switch"]') === null, "unverified LongCat endpoint exposes no recommended web-search switch");
 
 await act(async () => {
   root.render(renderProviderEditor(backendUnsupportedCustomProvider));
