@@ -1383,6 +1383,7 @@ export const zh: Record<DictKey, string> = {
   "imageViewer.copySucceeded": "图片已复制",
   "imageViewer.copyFailed": "复制图片失败：{error}",
   "tool.viewedImages": "已查看 {n} 张图像",
+  "tool.generatedImages": "已生成 {n} 张图像",
   "tool.viewImageUnavailable": "无法预览图像：{name}",
   "tool.viewImageLoading": "正在加载图像…",
   "tool.viewImageRetry": "重试",

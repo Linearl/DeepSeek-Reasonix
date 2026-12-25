@@ -1001,6 +1001,7 @@ export const zhTW: Record<DictKey, string> = {
   "imageViewer.copySucceeded": "圖片已複製",
   "imageViewer.copyFailed": "複製圖片失敗：{error}",
   "tool.viewedImages": "已查看 {n} 張圖像",
+  "tool.generatedImages": "已生成 {n} 張圖像",
   "tool.viewImageUnavailable": "無法預覽圖像：{name}",
   "tool.viewImageLoading": "正在載入圖像…",
   "tool.viewImageRetry": "重試",

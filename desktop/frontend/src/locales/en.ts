@@ -1396,6 +1396,7 @@ export const en = {
   "imageViewer.copySucceeded": "Image copied",
   "imageViewer.copyFailed": "Could not copy image: {error}",
   "tool.viewedImages": "Viewed {n} image(s)",
+  "tool.generatedImages": "Generated {n} image(s)",
   "tool.viewImageUnavailable": "Image unavailable: {name}",
   "tool.viewImageLoading": "Loading image…",
   "tool.viewImageRetry": "Retry",
