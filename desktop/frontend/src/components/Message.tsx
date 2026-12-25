@@ -27,7 +27,8 @@ import { messageActionLabelKey, type MessageActionScope } from "../lib/messageAc
 import { turnTallyText, type TurnTailInfo, type TurnTally } from "../lib/turnToolTally";
 import type { Item } from "../lib/useController";
 import type { CheckpointMeta } from "../lib/types";
-import { InvocationBadge } from "./InvocationBadge";
+// tl2485: InvocationBadge 直连 JSX 收编进 InvocationRichText 的
+// invocationSegmentsToNode（单一组装点）——本文件不再直接渲染徽章。
 import { CodeViewer } from "./CodeViewer";
 import { formatSelectionLabels, languageFor, parseSelectedTextContext, stripSelectionLabels } from "../lib/selectedTextContext";
 // 任务1122: 助手消息时间戳复用 TranscriptCards 的 CardTime（998 同款三档
@@ -122,7 +123,12 @@ import { MergedMessageBody, parseMergedMessage, parseMergedSegmentsV1 } from "./
 export { parseMergedMessage, type MergedMessage } from "./MergedMessageCard";
 // tl2124 面 C: 跨会话卡正文接技能徽章——与用户消息行同一渲染半边（组件由
 // steer/合并面共享，见 InvocationRichText.tsx 头注）。
-import { InvocationRichText } from "./InvocationRichText";
+// tl2485: 用户行 rich-text 分支的徽章 map 收敛到同一组装函数（全库
+// segments→徽章的 JSX 组装只存在 InvocationRichText.tsx 一份；本文件的
+// rich-text 容器/折叠分支 DOM 形态保留，内部 map 改调
+// invocationSegmentsToNode——组装点分裂是 tl2124→tl2467 steer 回归族的
+// 根因，禁再各自 map）。
+import { InvocationRichText, invocationSegmentsToNode } from "./InvocationRichText";
 
 function mergeDisplayAttachments(existing: DisplayAttachment[], incoming: DisplayAttachment[]): DisplayAttachment[] {
   if (incoming.length === 0) return existing;
@@ -781,16 +787,10 @@ export const UserMessage = memo(function UserMessage({
             >
               {hasInvocationSegments && pasteBlocks.length === 0 && selectedTextBlocks.length === 0 ? (
                 <div className="msg__text msg__rich-text">
-                  {invocationSegments.map((segment, index) => segment.type === "text"
-                    ? <span key={`text:${segment.start}:${index}`}>{segment.content}</span>
-                    : (
-                      <InvocationBadge
-                        key={`invocation:${segment.invocation.name}:${segment.offset}:${index}`}
-                        invocation={segment.invocation}
-                        kind={segment.invocation.kind}
-                        variant="message"
-                      />
-                    ))}
+                  {/* tl2485: 徽章 map 收敛到 InvocationRichText 的
+                      invocationSegmentsToNode（单一组装点；key/span/badge
+                      props 逐字节同前，DOM 零变化）。 */}
+                  {invocationSegmentsToNode(invocationSegments)}
                 </div>
               ) : displaySegments.map((seg, i) => {
                 if (seg.type === "text") {
