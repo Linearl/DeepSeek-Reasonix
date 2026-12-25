@@ -47234,6 +47234,18 @@ button.statusbar__mcp:focus-visible {
   flex: 1;
   min-width: 0;
 }
+/* tl2464 返修：撑满父级后高视口下四边贴壳边（左群列表/聊天头/输入框/发送
+   钮均 0 内距）。补内边距对齐既有节奏——10px 12px 与独立面板同组件宿主
+   .collab-group-panel 的 padding 同值，水平 12px 对齐壳头
+   .collab-hub-panel__head (9px 12px) 与工具行 .collab-chat-view__tools
+   (6px 12px)。仅高视口生效：781px = 原 540px 上限显形断点（100vh - 240px
+   > 540px ⇔ 100vh > 780px），≤780px 视口保持原样零回归；独立面板自带
+   padding，不受本规则影响。 */
+@media (min-height: 781px) {
+  .collab-chat-view__body > .channel-chat {
+    padding: 10px 12px;
+  }
+}
 .collab-chat-view__activity {
   position: absolute;
   top: 40px;
