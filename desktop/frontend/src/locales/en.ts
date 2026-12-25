@@ -6901,7 +6901,12 @@ export const en = {
   "localserver.status": "Status",
   "localserver.tabHint": "Remote gateway",
   "localserver.tabLabel": "Local server",
-  "localserver.title": "Local server services",
+  "localserver.title": "Local services",
+  // tl2493: three service-card titles (shared by the lazy-load skeleton and
+  // the real cards, so the heading text stays put across the chunk swap).
+  "localserver.card.gatewayTitle": "Remote gateway",
+  "localserver.card.acpTitle": "Resident ACP listener",
+  "localserver.card.cdpTitle": "CDP debug endpoint",
   "localserver.token": "Gateway token",
   "localserver.qrTitle": "Scan to connect (GrandCouncil)",
   "localserver.qrHint": "Phone and desktop must share a LAN or the same Tailscale network; tap \"📷 Scan\" in the GC app connection form to fill in the address and auth automatically - no need to type the token.",

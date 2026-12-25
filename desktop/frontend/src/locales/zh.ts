@@ -6822,7 +6822,11 @@ export const zh: Record<DictKey, string> = {
   "localserver.status": "状态",
   "localserver.tabHint": "远程网关",
   "localserver.tabLabel": "本地服务",
-  "localserver.title": "本地服务器服务",
+  "localserver.title": "本地服务",
+  // tl2493：三张服务卡标题（懒加载骨架与真卡共用，切 chunk 不跳位）。
+  "localserver.card.gatewayTitle": "远程网关",
+  "localserver.card.acpTitle": "ACP 常驻监听",
+  "localserver.card.cdpTitle": "CDP 调试端口",
   "localserver.token": "网关 Token",
   "localserver.qrTitle": "扫码连接（GrandCouncil）",
   "localserver.qrHint": "手机与电脑需在同一局域网或同一 Tailscale 网络；在 GC App 连接表单点「📷 扫码」扫此码，自动填入连接地址与认证，无需手输 Token。",
