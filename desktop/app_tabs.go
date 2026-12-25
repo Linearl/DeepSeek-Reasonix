@@ -118,6 +118,9 @@ func (a *App) restoreOrBuildTabs() {
 	a.tabOrder = append(a.tabOrder, tab.ID)
 	a.activeTabID = tab.ID
 	a.mu.Unlock()
+	// tl2502: same warmup as the restore path — the first-launch tab pays
+	// the snapshot first load too.
+	a.warmupEffortForTabs([]*WorkspaceTab{tab})
 	a.startTabControllerBuild(tab)
 }
 
@@ -281,6 +284,9 @@ func (a *App) settleRestoredTabSkeleton(f desktopTabsFile, toBuild []*WorkspaceT
 	// the storm): only the visible tab plus unattended-resume tabs build at
 	// startup; the rest stay skeletons built on demand from SetActiveTab.
 	restored := orderTabsActiveFirst(toBuild, a.activeTabID)
+	// tl2502: warm the effort machine in the background (memo + snapshot +
+	// fetch cache) so the first ancillary effort read skips the cold walk.
+	a.warmupEffortForTabs(restored)
 	sem := make(chan struct{}, startupBootConcurrency)
 	for _, tab := range startupBuildSet(restored) {
 		a.startTabControllerBuildThrottled(tab, sem)

@@ -103,6 +103,11 @@ type App struct {
 	// identical notice per ancillary batch. Shares contextUsageCacheMu.
 	contextUsageNotices map[string]appstate.ContextUsageNoticeState
 
+	// tl2502: single flight for concurrent Settings() builds (see
+	// settingsBuildFlight in settings_app.go). Mutex+pointer, not scalars.
+	settingsFlightMu sync.Mutex
+	settingsFlight   *settingsBuildFlight
+
 	// Task 609: per-workspace-root config snapshots for the effort read path
 	// (see config_snapshot.go). Keys are cleaned roots; each snapshot reloads
 	// itself only when the tracked config files' mtime/size fingerprints

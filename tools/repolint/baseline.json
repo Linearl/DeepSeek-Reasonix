@@ -5,9 +5,9 @@
     "complexity": 2803,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22585,
-    "file-size": 177543,
-    "function-size": 19888,
+    "essay": 22592,
+    "file-size": 177151,
+    "function-size": 19880,
     "layering": 3,
     "marker": 0,
     "narrative": 187,
@@ -2033,13 +2033,17 @@
       "essay": 1
     },
     "desktop/settings_app.go": {
-      "essay": 24,
-      "file-size": 1363,
-      "function-size": 339
+      "essay": 22,
+      "file-size": 971,
+      "function-size": 70
     },
     "desktop/settings_app_test.go": {
       "essay": 1,
       "test-file-size": 1873
+    },
+    "desktop/settings_flight.go": {
+      "essay": 9,
+      "function-size": 261
     },
     "desktop/settings_preferences_test.go": {
       "essay": 1

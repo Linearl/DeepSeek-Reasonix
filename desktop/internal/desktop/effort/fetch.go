@@ -183,6 +183,8 @@ type Fetcher struct {
 	// (0 = production const).
 	StaleServeAgeOverride time.Duration
 
+	warmupOnce sync.Once
+
 	cacheMu    sync.Mutex
 	cache      map[string]cacheEntry
 	refreshMu  sync.Mutex
@@ -282,6 +284,49 @@ func (f *Fetcher) ForTab(h FetchHost, tabID string) EffortInfo {
 		h.Notice(tabID, fmt.Sprintf("effort read timed out (>%s); showing default", limit))
 		return EffortInfo{Current: "auto", Levels: []string{}}
 	}
+}
+
+// Warmup precomputes the effort read for restored tabs at boot (tl2502, the
+// read-timeout family's fourth recurrence tl421→tl609→tl1161). Neither prior
+// fix covers the cold first read: the task-1161 fast path needs an existing
+// cache entry (empty at boot) and the task-609 snapshot still pays its first
+// per-root load, so the first awaited read is the residual full-cost path
+// (20261225 evidence: the abandoned read landed at 9.3s — reconcile 1.9s +
+// snapshot load 7.2s — while both awaited reads hit the 2s cap with no cached
+// fallback). Warmup runs the same compute in the background right after tab
+// restore, warming the reconcile memo, the per-root snapshot and the cache
+// entry before the first awaited read. A fingerprint change between warmup
+// and read (a controller build bumping BuildGeneration) just falls back to
+// the bounded read on an already-warm memo/snapshot — never worse than
+// without the warmup. Sequential by design: one boot-disk walk at a time;
+// Store stays fingerprint-guarded and SpawnRefresh single-flight.
+func (f *Fetcher) Warmup(h FetchHost, tabIDs []string) {
+	started := time.Now()
+	warmed, skipped := 0, 0
+	for _, tabID := range tabIDs {
+		if tabID == "" {
+			continue
+		}
+		if _, ok := f.FreshCachedEffortForTab(h, tabID); ok {
+			skipped++
+			continue
+		}
+		fp := h.FingerprintOf(tabID)
+		f.Store(h, tabID, f.Compute(h, tabID), fp)
+		warmed++
+	}
+	// One line per warmup round: the boot chain's proof that the cold-read
+	// fix ran (grep pair for the effort-timeout family's field reports).
+	slog.Info("desktop: effort warmup",
+		"tabs", len(tabIDs), "warmed", warmed, "skipped", skipped,
+		"elapsed_ms", time.Since(started).Milliseconds())
+}
+
+// WarmupOnce runs Warmup exactly once per process (the boot-time gate; later
+// calls are no-ops). The round state lives on the machine so the root keeps
+// no extra App field (repolint struct-state budget).
+func (f *Fetcher) WarmupOnce(h FetchHost, tabIDs []string) {
+	f.warmupOnce.Do(func() { f.Warmup(h, tabIDs) })
 }
 
 // ReadLimit resolves the timeout for one read: the production constant,
