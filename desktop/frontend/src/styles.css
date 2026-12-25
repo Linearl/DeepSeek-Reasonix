@@ -46371,14 +46371,23 @@ button.statusbar__mcp:focus-visible {
   opacity: 1;
 }
 /* tl2463 详情成员行头像 chip：label 包裹（点按=换头像文件选择），覆盖
-   隐藏 input；边框弱化与成员行卡面同族。 */
+   隐藏 input；边框弱化与成员行卡面同族。
+   tl2480：chip 改为按钮（点开预设选择弹窗），清掉 button UA 默认外观。 */
 .channel-chat__memberavatar {
   flex: 0 0 auto;
   display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: inherit;
+  font: inherit;
   cursor: pointer;
 }
-.channel-chat__memberavatar input[type="file"] {
-  display: none;
+.channel-chat__memberavatar:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 /* tl2463 详情抽屉头像开关行：与免扰行（__detailmute）同款排布，零新色面。 */
 .channel-chat__detailavatars {
@@ -46388,6 +46397,83 @@ button.statusbar__mcp:focus-visible {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+/* tl2480 头像预设选择弹窗：网格陈列内置预设 + 自定义库，底部二级入口
+   添加自定义；遮罩复用 modal-backdrop 基类，层级同确认弹窗（可从协作
+   中心主面板内点出）；全部色面走既有 token，无裸色。 */
+.avatar-picker-backdrop {
+  --wails-draggable: no-drag;
+  z-index: var(--z-popover-elevated);
+}
+.avatar-picker-dialog {
+  max-width: 420px;
+  color: var(--fg);
+}
+.avatar-picker__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.avatar-picker__title {
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.avatar-picker__grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.avatar-picker__tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  background: var(--bg-soft);
+  cursor: pointer;
+  transition: border-color var(--dur-fast), background var(--dur-fast);
+}
+.avatar-picker__tile:hover {
+  border-color: var(--border);
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-soft));
+}
+.avatar-picker__tile--selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.avatar-picker__tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.avatar-picker__empty {
+  padding: 18px 8px;
+  margin-bottom: 14px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md);
+  color: var(--fg-dim);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+.avatar-picker__foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.avatar-picker__file {
+  display: none;
+}
+.avatar-picker__error {
+  flex-basis: 100%;
+  color: var(--err);
+  font-size: var(--text-sm);
 }
 /* tl1564 派活卡：tl1406 确定性定向投递的消息在气泡同位换装任务分配卡
    （徽标 + 谁→谁 + 任务摘要）——复用消息流行结构，不新增独立入口。 */
