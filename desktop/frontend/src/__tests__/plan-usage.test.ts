@@ -34,10 +34,11 @@ function view(partial: Partial<PlanUsageResult>): PlanUsageResult {
 }
 
 // ── window keys ──
-ok(PLAN_USAGE_WINDOW_KEYS.join(",") === "five_hour,weekly,monthly", "window keys match the Go wire names");
+ok(PLAN_USAGE_WINDOW_KEYS.join(",") === "five_hour,weekly,monthly,yearly", "window keys match the Go wire names (tl2481 adds yearly)");
 ok(planWindowLabelKey("five_hour") === "planUsage.window.fiveHour", "five_hour maps to its display key");
 ok(planWindowLabelKey("weekly") === "planUsage.window.weekly", "weekly maps to its display key");
 ok(planWindowLabelKey("monthly") === "planUsage.window.monthly", "monthly maps to its display key");
+ok(planWindowLabelKey("yearly") === "planUsage.window.yearly", "yearly maps to its display key (tl2481 annual token plan)");
 ok(planWindowLabelKey("mystery") === "mystery", "unknown window falls through to its raw name (visible, not hidden)");
 
 // ── tone thresholds ──

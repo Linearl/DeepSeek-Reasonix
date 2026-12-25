@@ -5680,6 +5680,7 @@ export const zhTW: Record<DictKey, string> = {
 "planUsage.window.fiveHour": "5 小時",
 "planUsage.window.weekly": "每週",
 "planUsage.window.monthly": "本月",
+"planUsage.window.yearly": "年度",
 "planUsage.resetsIn": "重置於",
 "planUsage.refresh": "重新整理用量",
 "planUsage.exhausted": "5 小時視窗已耗盡——等待重置，或切換備用模型。",
