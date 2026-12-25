@@ -24,12 +24,9 @@ type ServePoolStatus = {
 };
 
 /** serveConnectTokenQuery is the single token-encoding point (tl1536/tl1539):
- *  every serve connect URL - lan host:port or custom tunnel base - rides auth
- *  in the same `?token=` query form, encoded exactly once here. The field is
- *  the one internal/servepool gateway.go checkToken accepts (alongside the
- *  Bearer header) and the one GrandCouncil's HttpClientFactory already
- *  injects, so a scan-then-fill into the GC connection form's Base URL is a
- *  complete pairing: no second secret field to type. */
+ *  every serve connect URL rides auth in the same ?token= query form, encoded
+ *  exactly once here — the field gateway.go checkToken accepts and the one
+ *  GrandCouncil's HttpClientFactory injects (scan-then-fill = complete pairing). */
 function serveConnectTokenQuery(token: string): string {
   return `?token=${encodeURIComponent(token)}`;
 }
@@ -40,43 +37,38 @@ export function buildServeConnectURL(host: string, port: number, token: string):
   return `http://${host}:${port}${serveConnectTokenQuery(token)}`;
 }
 
-/** sanitizeBase tidies a user-supplied custom address for STORAGE - the
- *  save-side half of the tl2316 R2 split (用户 20261218 口径推翻 R1 存时拼头):
- *  trim and strip trailing slashes ONLY. The value is stored byte-exactly as
- *  typed, scheme included - NO scheme is ever added here, so the address book
- *  / base_override stay the bare-input truth (「192.168.30.100:8080」 存裸；
- *  「http://…」/「https://…」 手写原样存). Scheme resolution is exclusively
- *  the use-side resolveBaseScheme's job - one function, one semantics. */
+/** sanitizeBase tidies a custom address for STORAGE (tl2316 R2 save side):
+ *  trim + strip trailing slashes ONLY — stored byte-exactly as typed, no
+ *  scheme ever added (「192.168.30.100:8080」 存裸，手写 http(s):// 原样存).
+ *  Scheme resolution is exclusively resolveBaseScheme's job (use side). */
 export function sanitizeBase(base: string): string {
   return base.trim().replace(/\/+$/, "");
 }
 
-/** isBareLocalServeHost is the bare-host shape test for the PORT half of the
- *  QR exit (tl2325 appendServeListenPort): an IPv4 literal or "localhost",
- *  optionally with a :port - the shapes a portless authority gets completed
- *  with the current listen port, because a phone scans them to reach the
- *  local serve directly. Tunnel domains are NOT in this set (a portless
- *  https domain is the public tunnel shape - never port-completed).
- *  滚合并集注（tl2316R2×tl2325）：scheme 默认职责已归 resolveBaseScheme
- *  （R2 口径：裸值按开关拼头，不做形状区分），本判别只服务端口补全。 */
+/** isBareLocalServeHost is the tl2325 bare-host shape test (IPv4 literal or
+ *  localhost, optional :port — shapes a portless authority gets completed with
+ *  the listen port on). Tunnel domains are never in this set (portless https
+ *  = public tunnel shape); scheme duty lives in resolveBaseScheme (R2 口径). */
 export function isBareLocalServeHost(b: string): boolean {
   return /^(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?$/.test(b) || /^localhost(?::\d+)?$/i.test(b);
 }
 
-/** resolveBaseScheme is the USE-side single scheme resolution point (the
- *  other half of the tl2316 R2 split): a scheme-less value gets its scheme
- *  from the 「启用 https」 switch AT URL-GENERATION time (switch OFF =
- *  http://, the local-serve default; ON = https:// for the reverse-proxy /
- *  tunnel case), while a value that already carries a scheme is returned
- *  as-is - user-typed http(s):// means HARDCODED, the switch never rewrites
- *  it (写死不跟随). The old R1 latent bug - the switch never reaching the QR
- *  constructor - is structurally impossible now: every consumer exit (QR +
- *  copy link) rides buildServeConnectURLFromBase below, which threads the
- *  switch here. Exported as the single exit tl2325's port completion rides. */
+/** resolveBaseScheme is the USE-side scheme resolution point (tl2316 R2):
+ *  a scheme-less value gets its scheme from the 「启用 https」 switch AT
+ *  URL generation (OFF=http default, ON=https for reverse-proxy/tunnel);
+ *  a scheme-carrying value is returned as-is (手写写死不跟随). Single exit:
+ *  every consumer (QR + copy link) rides buildServeConnectURLFromBase. */
 export function resolveBaseScheme(base: string, preferHttps = false): string {
   const b = sanitizeBase(base);
   if (b === "" || /^[a-z][a-z0-9+.-]*:\/\//i.test(b) || b.startsWith("//")) return b;
   return preferHttps ? `https://${b}` : `http://${b}`;
+}
+
+/** maskedConnectURL hides the gateway credential for DISPLAY only (tl2493):
+ *  the token query becomes a bullet run; the QR value and the copy action
+ *  still consume the FULL qrURL — one truth, two faces. */
+export function maskedConnectURL(url: string): string {
+  return url.replace(/([?&])token=[^&]*/, "$1token=••••••••");
 }
 
 /** appendServeListenPort is the tl2325 port-completion half of the QR exit:
@@ -93,25 +85,19 @@ function appendServeListenPort(b: string, listenPort: number): string {
   return `${b}:${listenPort}`;
 }
 
-/** buildServeConnectURLFromBase is the custom-base constructor (tl1539): the
- *  QR encodes a tunnel/public base instead of the lan host:port pair. Token
- *  encoding is shared with buildServeConnectURL. tl2316 R2 threads the
- *  「启用 https」 switch into resolveBaseScheme (save/use split — scheme
- *  decided at URL generation); tl2325 adds listenPort (default 0 = skip).
- *  滚合并集（tl2316R2×tl2325）：出口一函数两正交半边——先 resolveBaseScheme
- *  拼 scheme 头（外层），后 appendServeListenPort 补端口（内层）；preferHttps
- *  居第 3 参，listenPort 居第 4 参（缺省 0，旧 2/3 参调用字节不变）。 */
+/** buildServeConnectURLFromBase is the custom-base constructor (tl1539):
+ *  the QR encodes a tunnel/public base; token encoding shared with
+ *  buildServeConnectURL. 滚合并集（tl2316R2×tl2325）：出口一函数两正交半边
+ *  ——先 resolveBaseScheme 拼 scheme 头（外层），后 appendServeListenPort 补
+ *  端口（内层）；preferHttps 居第 3 参，listenPort 居第 4 参（缺省 0）。 */
 export function buildServeConnectURLFromBase(base: string, token: string, preferHttps = false, listenPort = 0): string {
   const b = resolveBaseScheme(base, preferHttps);
   if (b === "") return "";
   return `${appendServeListenPort(b, listenPort)}${serveConnectTokenQuery(token)}`;
 }
 
-/** ServeFailureKind splits a failed gateway operation into the four causes a user
- *  can act on, instead of echoing the raw error. The panel used to render whatever
- *  the backend said, which in practice was one timeout string for every cause -
- *  a wrong token, an unreachable host, an older remote, and a protocol mismatch
- *  all read the same. 清单 任务 7 第 3 项. */
+/** ServeFailureKind splits a failed gateway op into causes a user can act on
+ *  (wrong token / unreachable / too old / protocol mismatch — 清单 任务 7). */
 type ServeFailureKind = "unreachable" | "auth" | "version" | "protocol" | "unknown";
 
 function classifyServeFailure(raw: string): ServeFailureKind {
@@ -133,17 +119,12 @@ function classifyServeFailure(raw: string): ServeFailureKind {
 
 /** LocalServerPage is the Settings → 集成与连接 → 本地服务 page (tl2493 three
  *  light cards: remote gateway / resident ACP listener / CDP debug endpoint).
- *  tl2493 contract: one-line title + purpose/status + a pill switch on the
- *  right (the fixed styles.css `.provider-capability-row__switch` face shared
- *  with tl2494/2495/2496; native input role=switch, ≥44×44 label hit area);
- *  wide screens = gateway full row + ACP/CDP side by side, narrow = stack.
- *  真实回显: pills read the SAVED config (ServePoolStatus.enabled /
- *  tl2493 snapshot experimentalACPListen / experimentalCDPDebugPort);
- *  config-on ≠ running (ACP running stays on ACPListenStatus). 未读到配置
- *  不可操作不能假报关: pending/failed reads render the pill disabled with a
- *  读取中/失败+重试 line. Per-card busy + seq: one card's flip writes only
- *  its own config, slow responses can't double-fire, stale late responses
- *  never clobber newer state; failure restores the previous value in-card. */
+ *  tl2493: one-line title + purpose/status + a pill switch on the right (the
+ *  fixed styles.css pill face shared with tl2494/2495/2496; native input
+ *  role=switch, ≥44×44 label hit area); wide = gateway full row + ACP/CDP
+ *  side by side, narrow = stack. Pills read the SAVED config (config ≠
+ *  running); pending/failed reads disable the pill (不能假报关); per-card
+ *  busy + seq keeps writes isolated, single-fire and self-restoring. */
 export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
   const t = useT();
   const [status, setStatus] = useState<ServePoolStatus | null>(null);
@@ -184,9 +165,13 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
   // 开关补 http/https 头，带 scheme 的值写死原样；地址簿存量与 base_override
   // 一律不改写（存侧 sanitizeBase 与开关完全解耦）。
   const [preferHttps, setPreferHttps] = useState<boolean>(loadPreferHttps);
+  // tl2493 配对隐私：配对区（Token 显示 + 扫码二维码）默认折叠——旧形态把
+  // 完整链接和二维码常显在页面上，遮住 Token 输入区也遮不住它们。主动展开
+  // 后才生成可见二维码；文字链接只显示掩码形态（maskedConnectURL），复制
+  // 按钮保留完整凭据的原能力。收起、关网关、离页（卸载）恢复隐藏。
+  const [pairingOpen, setPairingOpen] = useState(false);
 
-  /** cardFail renders a classified cause beside its raw text inside ONE card
-   *  (tl2493: errors never leak across cards — each mutator owns its line). */
+  /** cardFail renders a classified cause beside its raw text in ONE card. */
   const cardFail = useCallback(
     (setKo: (v: string) => void, setKoRaw: ((v: string) => void) | null, e: unknown) => {
       setKo(t(`localserver.failure.${classifyServeFailure(String(e))}`));
@@ -216,9 +201,8 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
     void refresh();
   }, [refresh]);
 
-  // tl1855：ACP 运行态按需加载（三态 hint 的 running/addr/err 半边；配置
-  // 意图半边在快照）。try/catch 与 refresh() 同款——部分桥 mock 可无此方法，
-  // 缺位时按「未知态」落默认 hint。
+  // tl1855：ACP 运行态按需加载（running/addr/err 半边；配置意图在快照）。
+  // try/catch 同 refresh()——桥 mock 缺此方法时按「未知态」落默认 hint。
   useEffect(() => {
     let alive = true;
     const seq = ++acpSeq.current;
@@ -238,9 +222,8 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
     };
   }, []);
 
-  // tl1855/tl2493：ACP 开关落值（键/SetExperimentalACPListen/重启语义不变；
-  // 药丸形态）。逐卡 busy 禁连点；乐观态先行，失败回滚到快照值并在本卡提示；
-  // 状态回读带 seq 防「旧请求晚到覆盖新请求」。
+  // tl1855/tl2493：ACP 开关落值（键/setter/重启语义不变；药丸形态）。
+  // 逐卡 busy 禁连点；乐观态先行、失败回滚快照并在本卡提示；seq 防旧晚到。
   const setAcpListen = async (next: boolean) => {
     if (acpBusy || s == null) return;
     const seq = ++acpSeq.current;
@@ -266,8 +249,7 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
     }
   };
 
-  // tl1901/tl2493：CDP 开关落值（键/SetExperimentalCDPDebugPort/重启语义
-  // 不变；药丸形态 + 逐卡 busy/seq/失败恢复）。
+  // tl1901/tl2493：CDP 开关落值（键/setter/重启语义不变；逐卡 busy/seq）。
   const setCdpDebugPort = async (next: boolean) => {
     if (cdpBusy || s == null) return;
     const seq = ++cdpSeq.current;
@@ -287,8 +269,7 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
     }
   };
 
-  // tl2061：CDP 端口偏好落值（SetCDPDebugPort；0 = 随机端口=现行为默认，
-  // 1-65535 = 固定端口）。与开关同卡同重启语义——落值后亮重启横幅。
+  // tl2061：CDP 端口偏好落值（0=随机；与开关同卡同重启语义）。
   const saveCdpPort = async () => {
     if (cdpBusy || s == null) return;
     const next = Number.parseInt(String(cdpPortDraft ?? "").trim(), 10);
@@ -312,9 +293,9 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
     }
   };
 
-  // Task 130/tl2493: gateway pill. Only ONE in-flight gateway write at a
-  // time (busy disables the whole card's controls); the follow-up refresh
-  // carries the seq so a slow stale status can't clobber a newer one.
+  // Task 130/tl2493: gateway pill — one in-flight write (busy guards the
+  // card); the refresh carries the seq so a stale status can't clobber newer
+  // state.
   const toggleGateway = async (next: boolean) => {
     if (gateBusy || status == null) return;
     const seq = ++gateSeq.current;
@@ -430,6 +411,10 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
 
   const on = !!status?.enabled;
   const running = !!status?.running;
+  // tl2493：关网关恢复隐藏（离页=卸载自然复位，收起=手动 toggle）。
+  useEffect(() => {
+    if (!on) setPairingOpen(false);
+  }, [on]);
   // tl1855/tl2493：ACP 卡派生态。回显=快照 ⊕ 乐观翻转；s 未读到时不可操作
   // 不假报关（显示 读取中）。运行态=acpStatus（enabled≠running 分开表达）。
   const acpSnapshotOn = Boolean(s?.experimentalACPListen);
@@ -526,8 +511,7 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
         .settings-field__link:hover { text-decoration: underline; }
       `}</style>
       <div className="lsp-cards">
-        {/* 卡 1：远程网关（serve-pool）。药丸=enable 即时启停；关态配置入口
-            （端口/监听地址/Token/扫码/下载）保留在卡内。 */}
+        {/* 卡 1：远程网关（药丸=enable 即时启停；关态配置入口保留卡内）。 */}
         <section className="settings-section lsp-card lsp-card--gateway" data-testid="gateway-section">
           <div className="lsp-card__head">
             <div className="settings-section__header lsp-card__copy">
@@ -598,72 +582,93 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
               <small>{t("localserver.listenHint")}</small>
             </div>
 
-            <div className="settings-field">
-              <div className="settings-field__label">{t("localserver.token")}</div>
-              <button className="token-display" onClick={() => setShowToken((v) => !v)} disabled={!status?.token} type="button">
-                <span className="token-display__text">
-                  {showToken && status?.token ? status.token : "••••••••••••••••"}
-                </span>
-                <span className="token-display__eye">{showToken ? "🙈" : "👁"}</span>
-              </button>
-              <div className="settings-actions">
-                <button className="btn btn--secondary btn--small" onClick={copyToken} disabled={!status?.token}>
-                  {copied ? t("localserver.copied") : t("localserver.copyToken")}
+            {/* tl2493 配对区：默认折叠，展开后才渲染 Token 与可见二维码。 */}
+            <div className="settings-field" data-testid="serve-pairing">
+              <div className="settings-field__label">{t("localserver.pairing.title")}</div>
+              <div className="settings-field__value" style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-start" }}>
+                <button
+                  className="btn btn--secondary btn--small"
+                  type="button"
+                  data-testid="serve-pairing-toggle"
+                  aria-expanded={pairingOpen}
+                  onClick={() => setPairingOpen((v) => !v)}
+                >
+                  {pairingOpen ? t("localserver.pairing.hide") : t("localserver.pairing.show")}
                 </button>
-                <button className="btn btn--secondary btn--small" onClick={() => void refresh()} disabled={gateBusy}>
-                  {t("localserver.refresh")}
-                </button>
+                {!pairingOpen && <small>{t("localserver.pairing.hint")}</small>}
               </div>
             </div>
 
-            {qrURL ? (
-              <div className="settings-field" data-testid="serve-qr">
-                <div className="settings-field__label">{t("localserver.qrTitle")}</div>
-                <div style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
-                  <div
-                    style={{
-                      padding: 8, borderRadius: 8, background: "#fff",
-                      border: "1px solid color-mix(in srgb, var(--border, #888) 40%, transparent)",
-                    }}
-                  >
-                    <Suspense fallback={<div style={{ width: 180, height: 180 }} />}>
-                      <QRCodeSVG value={qrURL} size={180} marginSize={1} />
-                    </Suspense>
-                  </div>
-                  <div style={{ flex: 1, minWidth: 220, display: "flex", flexDirection: "column", gap: 8 }}>
-                    {/* tl2205: unified address picker (builtin + custom candidates,
-                        ▼ affordance) with the gear-managed custom address book. */}
-                    <ServeAddressPicker
-                      builtinHosts={lanHosts}
-                      activeBuiltinIdx={Math.min(hostIdx, Math.max(lanHosts.length - 1, 0))}
-                      activeCustomBase={baseOverride}
-                      busy={gateBusy}
-                      onPickBuiltin={(idx) => void pickBuiltinHost(idx)}
-                      onPickCustom={(base) => void pickCustomBase(base)}
-                    />
-                    <code style={{ wordBreak: "break-all", fontSize: "var(--text-sm)" }}>{qrURL}</code>
-                    <div className="settings-actions">
-                      <button className="btn btn--secondary btn--small" onClick={copyConnectLink} type="button">
-                        {qrCopied ? t("localserver.copied") : t("localserver.qrCopyLink")}
-                      </button>
-                      {/* tl2316：「启用 https」开关（复制链接右侧，默认关）。 */}
-                      <button
-                        className="btn btn--secondary btn--small serve-https-toggle"
-                        data-testid="serve-https-toggle"
-                        type="button"
-                        aria-pressed={preferHttps}
-                        title={t("localserver.qrHttpsHint")}
-                        disabled={gateBusy}
-                        onClick={togglePreferHttps}
-                      >
-                        {t("localserver.qrHttpsToggle")}
-                      </button>
-                    </div>
-                    <small>{t("localserver.qrHint")}</small>
+            {pairingOpen && (
+              <>
+                <div className="settings-field">
+                  <div className="settings-field__label">{t("localserver.token")}</div>
+                  <button className="token-display" onClick={() => setShowToken((v) => !v)} disabled={!status?.token} type="button">
+                    <span className="token-display__text">
+                      {showToken && status?.token ? status.token : "••••••••••••••••"}
+                    </span>
+                    <span className="token-display__eye">{showToken ? "🙈" : "👁"}</span>
+                  </button>
+                  <div className="settings-actions">
+                    <button className="btn btn--secondary btn--small" onClick={copyToken} disabled={!status?.token}>
+                      {copied ? t("localserver.copied") : t("localserver.copyToken")}
+                    </button>
+                    <button className="btn btn--secondary btn--small" onClick={() => void refresh()} disabled={gateBusy}>
+                      {t("localserver.refresh")}
+                    </button>
                   </div>
                 </div>
-              </div>
-            ) : null}
+
+                {qrURL ? (
+                  <div className="settings-field" data-testid="serve-qr">
+                    <div className="settings-field__label">{t("localserver.qrTitle")}</div>
+                    <div style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
+                      <div
+                        style={{
+                          padding: 8, borderRadius: 8, background: "#fff",
+                          border: "1px solid color-mix(in srgb, var(--border, #888) 40%, transparent)",
+                        }}
+                      >
+                        <Suspense fallback={<div style={{ width: 180, height: 180 }} />}>
+                          <QRCodeSVG value={qrURL} size={180} marginSize={1} />
+                        </Suspense>
+                      </div>
+                      <div style={{ flex: 1, minWidth: 220, display: "flex", flexDirection: "column", gap: 8 }}>
+                        {/* tl2205: unified address picker (builtin + custom candidates). */}
+                        <ServeAddressPicker
+                          builtinHosts={lanHosts}
+                          activeBuiltinIdx={Math.min(hostIdx, Math.max(lanHosts.length - 1, 0))}
+                          activeCustomBase={baseOverride}
+                          busy={gateBusy}
+                          onPickBuiltin={(idx) => void pickBuiltinHost(idx)}
+                          onPickCustom={(base) => void pickCustomBase(base)}
+                        />
+                        {/* tl2493：显示掩码形态；复制仍写完整 qrURL。 */}
+                        <code style={{ wordBreak: "break-all", fontSize: "var(--text-sm)" }}>{maskedConnectURL(qrURL)}</code>
+                        <div className="settings-actions">
+                          <button className="btn btn--secondary btn--small" onClick={copyConnectLink} type="button">
+                            {qrCopied ? t("localserver.copied") : t("localserver.qrCopyLink")}
+                          </button>
+                          {/* tl2316：「启用 https」开关（复制链接右侧，默认关）。 */}
+                          <button
+                            className="btn btn--secondary btn--small serve-https-toggle"
+                            data-testid="serve-https-toggle"
+                            type="button"
+                            aria-pressed={preferHttps}
+                            title={t("localserver.qrHttpsHint")}
+                            disabled={gateBusy}
+                            onClick={togglePreferHttps}
+                          >
+                            {t("localserver.qrHttpsToggle")}
+                          </button>
+                        </div>
+                        <small>{t("localserver.qrHint")}</small>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+              </>
+            )}
 
             <div className="settings-field">
               <div className="settings-field__label">{t("localserver.grandCouncilTitle")}</div>
@@ -675,9 +680,8 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
           </div>
         </section>
 
-        {/* 卡 2：ACP 常驻监听（tl1855 件②归位本页；tl2493 药丸化 + 快照回显）。
-            配置意图=快照 experimentalACPListen，运行态=ACPListenStatus——配置开
-            ≠正在监听（重启生效由横幅与三态 hint 表达）。 */}
+        {/* 卡 2：ACP 常驻监听（配置意图=快照，运行态=ACPListenStatus——配置开
+            ≠正在监听；重启生效由横幅与三态 hint 表达）。 */}
         <section className="settings-section lsp-card" data-testid="acp-listen-section">
           <div className="lsp-card__head">
             <div className="settings-section__header lsp-card__copy">
@@ -719,8 +723,7 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
           ) : null}
         </section>
 
-        {/* 卡 3：CDP 调试端口（tl1901 恢复形归位本页；tl2493 药丸化）。ships
-            off、重启生效；端口偏好行随卡（0=随机）。 */}
+        {/* 卡 3：CDP 调试端口（tl1901 恢复形；ships off 重启生效，端口随卡）。 */}
         <section className="settings-section lsp-card" data-testid="cdp-debug-port-section">
           <div className="lsp-card__head">
             <div className="settings-section__header lsp-card__copy">

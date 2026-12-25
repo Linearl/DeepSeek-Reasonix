@@ -6813,6 +6813,11 @@ export const zhTW: Record<DictKey, string> = {
   "localserver.card.acpTitle": "ACP 常駐監聽",
   "localserver.card.cdpTitle": "CDP 除錯連接埠",
   "localserver.card.readingConfig": "正在讀取已儲存設定…",
+  // tl2493：配對區摺疊隱私（完整連結含閘道憑證，預設摺疊不上螢）。
+  "localserver.pairing.title": "配對與連線（二維碼 / Token）",
+  "localserver.pairing.show": "展開配對資訊",
+  "localserver.pairing.hide": "收起配對資訊",
+  "localserver.pairing.hint": "完整連線連結含閘道憑證，預設摺疊不上螢；展開後產生二維碼，複製連結仍保留完整憑證。",
   "localserver.token": "閘道 Token",
   "localserver.qrTitle": "掃碼連線（GrandCouncil）",
   "localserver.qrHint": "手機與電腦需在同一區域網路或同一 Tailscale 網路；在 GC App 連線表單點「📷 掃碼」掃此碼，自動填入連線位址與認證，免手動輸入 Token。",

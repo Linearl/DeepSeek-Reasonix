@@ -186,6 +186,12 @@ async function mountPage() {
       await Promise.resolve();
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
+
+  // tl2493 配对隐私：QR 块默认折叠，展开配对区后才渲染（扫码断言在展开态）。
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>('[data-testid="serve-pairing-toggle"]')?.click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
   });
 }
 async function settle(ms = 220) {
@@ -243,7 +249,7 @@ ok(builtinOptions().length === 2, `menu lists both builtin candidates (got ${bui
 click(builtinOptions()[1]!);
 await settle();
 ok(
-  qrCodeText() === "http://100.100.2.3:18789?token=tl2205-token",
+  qrCodeText() === "http://100.100.2.3:18789?token=••••••••",
   `picking the second builtin re-encodes the QR (got "${qrCodeText()}")`,
 );
 
@@ -273,7 +279,7 @@ ok(customOptions().length === 1, "the custom entry appears in the same dropdown 
 click(builtinOptions()[0]!);
 await settle();
 ok(
-  qrCodeText() === "http://192.168.1.5:18789?token=tl2205-token",
+  qrCodeText() === "http://192.168.1.5:18789?token=••••••••",
   `BREAK-IF-RED: builtin selection yields the verbatim lan URL in custom-mode aftermath (got "${qrCodeText()}")`,
 );
 
@@ -307,7 +313,7 @@ await settle(30);
 overrideNow = "https://edited.example.com";
 await mountPage(); // remount so the override + book line up
 ok(
-  qrCodeText() === "https://edited.example.com?token=tl2205-token",
+  qrCodeText() === "https://edited.example.com?token=••••••••",
   `custom active mode encodes <base>?token= (got "${qrCodeText()}")`,
 );
 click(gearBtn()!);
@@ -317,7 +323,7 @@ click(removeBtns[1]!);
 await settle();
 ok(savedBases[savedBases.length - 1] === "", "removing the active entry clears the override channel");
 ok(
-  qrCodeText() === "http://192.168.1.5:18789?token=tl2205-token",
+  qrCodeText() === "http://192.168.1.5:18789?token=••••••••",
   `removing the active entry falls back to the builtin lan URL (got "${qrCodeText()}")`,
 );
 ok(
@@ -330,7 +336,7 @@ freshBook();
 overrideNow = "https://legacy.example.com";
 await mountPage();
 ok(
-  qrCodeText() === "https://legacy.example.com?token=tl2205-token",
+  qrCodeText() === "https://legacy.example.com?token=••••••••",
   `legacy override keeps the QR behavior byte-identical (got "${qrCodeText()}")`,
 );
 click(gearBtn()!);

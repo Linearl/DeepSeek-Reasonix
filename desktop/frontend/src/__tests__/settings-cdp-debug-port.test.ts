@@ -29,6 +29,7 @@ import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import type { AppBindings } from "../lib/bridge";
 import type { SettingsView } from "../lib/settingsViewTypes";
+import type { ReactElement } from "react";
 
 let passed = 0;
 // tl2493: the fixed pill-switch face shared across the Local-services cards.
@@ -379,7 +380,7 @@ ok(
     root.render(
       createElement(
         LocaleProvider,
-        { children: createElement(LocalServerPage, { s: snapshot }) },
+        { children: createElement(LocalServerPage as unknown as (props: { s?: SettingsView | null }) => ReactElement, { s: snapshot }) },
       ),
     );
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -400,7 +401,7 @@ ok(
   );
   const cdpPill = cdpSection?.querySelector<HTMLInputElement>('input[data-testid="cdp-debug-port-toggle"]');
   ok(
-    cdpPill !== null && cdpPill.getAttribute("role") === "switch" && cdpPill.checked === false &&
+    cdpPill != null && cdpPill.getAttribute("role") === "switch" && cdpPill.checked === false &&
       cdpPill.getAttribute("aria-label") !== null,
     "DOM: default state renders the pill switch OFF with a stable accessible name (ships off)",
   );
@@ -452,7 +453,7 @@ ok(
     root2.render(
       createElement(
         LocaleProvider,
-        { children: createElement(LocalServerPage, { s: snapshot }) },
+        { children: createElement(LocalServerPage as unknown as (props: { s?: SettingsView | null }) => ReactElement, { s: snapshot }) },
       ),
     );
     await new Promise((resolve) => setTimeout(resolve, 20));

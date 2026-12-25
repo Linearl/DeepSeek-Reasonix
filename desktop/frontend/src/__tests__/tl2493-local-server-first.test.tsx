@@ -183,6 +183,13 @@ async function mountPage(props: { s?: unknown } = {}) {
     for (let i = 0; i < 4; i++) { await Promise.resolve(); await new Promise((resolve) => setTimeout(resolve, 10)); }
   });
 }
+async function finalPageUnmount() {
+  const cur = pageRoot; const curEl = pageEl;
+  if (!cur || !curEl) return;
+  pageRoot = null; pageEl = null;
+  await act(async () => { cur.unmount(); });
+  curEl.remove();
+}
 const acpPill = () => document.querySelector<HTMLInputElement>('input[data-testid="acp-listen-toggle"]');
 const cdpPill = () => document.querySelector<HTMLInputElement>('input[data-testid="cdp-debug-port-toggle"]');
 const gatePill = () => document.querySelector<HTMLInputElement>('label[data-testid="gateway-toggle"] input');
@@ -265,7 +272,73 @@ await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30));
 ok(acpPill()?.checked === false, "§3 failed flip restores the previous value (pill falls back to the snapshot)");
 ok(document.querySelector('[data-testid="acp-listen-section"] .settings-error') !== null, "§3 the SAME card surfaces the failure (per-card error line)");
 
-if (pageRoot) { const r = pageRoot; const e = pageEl; pageRoot = null; pageEl = null; await act(async () => { r.unmount(); }); e!.remove(); }
+// ── §4 pairing-privacy pins ──
+const { maskedConnectURL } = await import("../components/LocalServerPage");
+let serveStatusNow: Record<string, unknown> = {};
+/** installServeBackend serves a RICH status (enabled+running+token) so the
+ *  pairing content is fully armed once expanded. */
+function installServeBackend(status: Record<string, unknown>, opts: { acpDelayMs?: number; acpReject?: boolean; gwOn?: boolean } = {}) {
+  calls.gate = 0; calls.acp = 0; calls.cdp = 0;
+  gwNow = opts.gwOn ?? false;
+  serveStatusNow = status;
+  (window as unknown as { go: unknown }).go = { main: { App: {
+    Settings: async () => allOff,
+    ServePoolStatus: async () => serveStatusNow,
+    ACPListenStatus: async () => ({ enabled: false, port: 0, running: false, addr: "", err: "" }),
+    SetServePoolEnabled: async () => { calls.gate += 1; },
+    SetExperimentalACPListen: async () => {
+      if (opts.acpDelayMs) await new Promise((resolve) => setTimeout(resolve, opts.acpDelayMs));
+      if (opts.acpReject) throw new Error("boom");
+      calls.acp += 1;
+    },
+    SetExperimentalCDPDebugPort: async () => { calls.cdp += 1; },
+    FetchAllProviderModels: async () => ({}),
+    SetExperimentalToolOptimizations: async () => {},
+  } } };
+}
+const richStatus = { enabled: true, running: true, bind: "0.0.0.0:18789", addr: "0.0.0.0:18789", port: 18789, token: "tl2493-secret-token", listen: "0.0.0.0:18789", lan_hosts: ["192.168.1.5"], base_override: "" };
+const pairingToggle = () => document.querySelector<HTMLButtonElement>('[data-testid="serve-pairing-toggle"]');
+
+// §4 默认折叠：armed 状态下挂载，Token 显示与二维码 svg 都不在 DOM（遮不住
+// 的常显链接是旧缺陷——svg 未生成=凭据不上屏）。
+installServeBackend(richStatus);
+await mountPage({ s: { ...allOff } });
+ok(document.querySelector('[data-testid="serve-pairing"]') !== null, "§4 the pairing section header always renders");
+ok(document.querySelector('[data-testid="serve-qr"]') === null && document.querySelector("svg") === null, "BREAK-IF-RED §4: default COLLAPSED — no QR svg / token area in the DOM until expanded");
+ok(pairingToggle()?.getAttribute("aria-expanded") === "false", "§4 the toggle exposes aria-expanded=false while collapsed");
+
+// §4 主动展开：二维码生成（svg 值=完整凭据 URL），文字链接=掩码形态，复制
+// 保留完整凭据。
+const clipWrites: string[] = [];
+Object.defineProperty(dom.window.navigator, "clipboard", { configurable: true, value: { writeText: async (v: string) => { clipWrites.push(v); } } });
+await act(async () => { pairingToggle()?.click(); });
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+ok(pairingToggle()?.getAttribute("aria-expanded") === "true", "§4 expanding flips aria-expanded=true");
+const fullURL = "http://192.168.1.5:18789?token=tl2493-secret-token";
+ok(document.querySelector('[data-testid="serve-qr"] svg') !== null, "§4 expanded → the QR svg renders (generated on demand)");
+const shown = document.querySelector('[data-testid="serve-qr"] code')?.textContent ?? "";
+ok(shown === maskedConnectURL(fullURL) && !shown.includes("tl2493-secret-token"), `BREAK-IF-RED §4: the visible link is MASKED, credential never on screen (got "${shown}")`);
+await act(async () => {
+  (document.querySelector('[data-testid="serve-qr"] .settings-actions button') as HTMLButtonElement)?.click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+});
+ok(clipWrites[0] === fullURL, "§4 copy keeps the FULL credential (原能力保留)");
+
+// §4 收起恢复隐藏：再点 toggle → svg 立即消失。
+await act(async () => { pairingToggle()?.click(); });
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+ok(document.querySelector('[data-testid="serve-qr"]') === null && document.querySelector('[data-testid="serve-qr"] svg') === null, "§4 collapsing hides the QR/token again");
+
+// §4 关网关自动收起：展开态下把 enabled 翻 false → 配对区回落折叠。
+await act(async () => { pairingToggle()?.click(); });
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+ok(document.querySelector('[data-testid="serve-qr"] svg') !== null, "§4 pre-condition: expanded again before the gateway-off probe");
+serveStatusNow = { ...richStatus, enabled: false, running: false, token: "tl2493-secret-token" };
+await act(async () => { (document.querySelector('label[data-testid="gateway-toggle"] input') as HTMLInputElement)?.click(); });
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, 40)); });
+ok(pairingToggle()?.getAttribute("aria-expanded") === "false" && document.querySelector('[data-testid="serve-qr"]') === null, "BREAK-IF-RED §4: turning the gateway OFF auto-collapses the pairing section");
+
+await finalPageUnmount();
 dom.window.close();
 process.stdout.write(`\n${passed} passed, ${failed} failed, ${passed + failed} total\n`);
 process.exit(failed > 0 ? 1 : 0);

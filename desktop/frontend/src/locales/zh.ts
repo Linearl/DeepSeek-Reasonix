@@ -6827,6 +6827,11 @@ export const zh: Record<DictKey, string> = {
   "localserver.card.acpTitle": "ACP 常驻监听",
   "localserver.card.cdpTitle": "CDP 调试端口",
   "localserver.card.readingConfig": "正在读取已保存配置…",
+  // tl2493：配对区折叠隐私（完整链接含网关凭据，默认折叠不上屏）。
+  "localserver.pairing.title": "配对与连接（二维码 / Token）",
+  "localserver.pairing.show": "展开配对信息",
+  "localserver.pairing.hide": "收起配对信息",
+  "localserver.pairing.hint": "完整连接链接含网关凭据，默认折叠不上屏；展开后生成二维码，复制链接仍保留完整凭据。",
   "localserver.token": "网关 Token",
   "localserver.qrTitle": "扫码连接（GrandCouncil）",
   "localserver.qrHint": "手机与电脑需在同一局域网或同一 Tailscale 网络；在 GC App 连接表单点「📷 扫码」扫此码，自动填入连接地址与认证，无需手输 Token。",

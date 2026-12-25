@@ -105,8 +105,8 @@ ok(
 );
 ok(
   localServerSource.includes("<QRCodeSVG value={qrURL}") && localServerSource.includes("await navigator.clipboard.writeText(qrURL)")
-    && localServerSource.includes("{qrURL}</code>"),
-  "three exits consume the SAME qrURL string: QR svg value / clipboard copy / displayed code text",
+    && localServerSource.includes("{maskedConnectURL(qrURL)}</code>"),
+  "tl2493: QR svg value + clipboard copy consume the FULL qrURL; the displayed code consumes the MASKED face (one truth, two faces)",
 );
 
 // ── F3: render-level pins — the reported path end-to-end + three exits ──
@@ -194,6 +194,12 @@ async function mountPage() {
       await Promise.resolve();
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
+
+  // tl2493 配对隐私：QR 块默认折叠，展开配对区后才渲染（扫码断言在展开态）。
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>('[data-testid="serve-pairing-toggle"]')?.click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
   });
 }
 const qrBlock = () => document.querySelector('[data-testid="serve-qr"]');
@@ -213,8 +219,8 @@ clipWrites.length = 0;
 await mountPage();
 ok(qrBlock() !== null && qrSvg() !== null, "reported path renders the QR block with an svg");
 ok(
-  qrCodeText() === "http://10.222.222.1:18789?token=tl2325-token",
-  `BREAK-IF-RED (render): displayed link carries the listen port (got "${qrCodeText()}")`,
+  qrCodeText() === "http://10.222.222.1:18789?token=••••••••",
+  `BREAK-IF-RED (render): displayed link carries the listen port with the MASKED credential (got "${qrCodeText()}")`,
 );
 if (copyBtn()) {
   click(copyBtn()!);
@@ -225,7 +231,7 @@ if (copyBtn()) {
 }
 ok(
   clipWrites[0] === "http://10.222.222.1:18789?token=tl2325-token",
-  `copy exit writes the SAME completed URL (got "${clipWrites[0] ?? "(nothing)"}")`,
+  `tl2493: copy exit still writes the FULL completed URL while the display is masked (got "${clipWrites[0] ?? "(nothing)"}")`,
 );
 
 // Dynamic truth source: the user changes the listen port 18789→9000 in the
@@ -234,7 +240,7 @@ ok(
 listenPortNow = 9000;
 await mountPage();
 ok(
-  qrCodeText() === "http://10.222.222.1:9000?token=tl2325-token",
+  qrCodeText() === "http://10.222.222.1:9000?token=••••••••",
   `BREAK-IF-RED (dynamic): changed listen port 9000 flows into the QR live (got "${qrCodeText()}")`,
 );
 
@@ -244,7 +250,7 @@ baseOverrideNow = "http://10.222.222.1:9000";
 listenPortNow = 18789;
 await mountPage();
 ok(
-  qrCodeText() === "http://10.222.222.1:9000?token=tl2325-token",
+  qrCodeText() === "http://10.222.222.1:9000?token=••••••••",
   `explicit port survives end-to-end (got "${qrCodeText()}")`,
 );
 
@@ -252,7 +258,7 @@ ok(
 baseOverrideNow = "https://xxx.trycloudflare.com";
 await mountPage();
 ok(
-  qrCodeText() === "https://xxx.trycloudflare.com?token=tl2325-token",
+  qrCodeText() === "https://xxx.trycloudflare.com?token=••••••••",
   `tunnel domain stays portless end-to-end (got "${qrCodeText()}")`,
 );
 
@@ -261,7 +267,7 @@ ok(
 baseOverrideNow = "";
 await mountPage();
 ok(
-  qrCodeText() === "http://192.168.1.5:18789?token=tl2325-token",
+  qrCodeText() === "http://192.168.1.5:18789?token=••••••••",
   `builtin lan URL unchanged after the fix (got "${qrCodeText()}")`,
 );
 

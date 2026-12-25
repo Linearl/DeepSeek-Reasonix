@@ -6907,6 +6907,12 @@ export const en = {
   "localserver.card.acpTitle": "Resident ACP listener",
   "localserver.card.cdpTitle": "CDP debug endpoint",
   "localserver.card.readingConfig": "Reading the saved settings…",
+  // tl2493: pairing-section collapse privacy (the full link carries the
+  // gateway credential and stays off-screen until expanded).
+  "localserver.pairing.title": "Pairing & connect (QR / token)",
+  "localserver.pairing.show": "Show pairing details",
+  "localserver.pairing.hide": "Hide pairing details",
+  "localserver.pairing.hint": "The full connect link carries the gateway credential and stays hidden until you expand it; expanding renders the QR and copy still provides the full link.",
   "localserver.token": "Gateway token",
   "localserver.qrTitle": "Scan to connect (GrandCouncil)",
   "localserver.qrHint": "Phone and desktop must share a LAN or the same Tailscale network; tap \"📷 Scan\" in the GC app connection form to fill in the address and auth automatically - no need to type the token.",
