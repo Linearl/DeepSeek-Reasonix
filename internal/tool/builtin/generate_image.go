@@ -385,11 +385,17 @@ func parseImageSize(size string) (int, int, error) {
 }
 
 // imagesEndpoint joins the entry base_url with the images path, accepting
-// base URLs with or without the /v1 suffix (both appear in real configs).
-func imagesEndpoint(baseURL string) string {
+// base URLs with or without the /v1 suffix (both appear in real configs). An
+// empty base falls back to the vendor's official host so a hand-written
+// entry missing base_url still reaches the right API instead of silently
+// crossing vendors.
+func imagesEndpoint(baseURL string, protocol imageGenProtocol) string {
 	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if base == "" {
-		base = "https://api.openai.com"
+		if protocol == imageGenMinimax {
+			return "https://api.minimaxi.com/v1/images/generations"
+		}
+		return "https://api.openai.com/v1/images/generations"
 	}
 	if strings.HasSuffix(base, "/v1") {
 		return base + "/images/generations"
@@ -559,7 +565,7 @@ func downloadBytes(ctx context.Context, client *http.Client, rawURL string) ([]b
 // task per image (the API is single-image per task; the reference adapter
 // loops), polling until done/failed, then downloading each URL.
 func (t generateImageTool) generateMinimax(ctx context.Context, client *http.Client, key string, entry imageGenEntry, prompt string, width, height, n int) ([][]byte, []string, error) {
-	endpoint := imagesEndpoint(entry.baseURL)
+	endpoint := imagesEndpoint(entry.baseURL, entry.protocol)
 	deadline := time.Now().Add(generateImagePollDeadline)
 	raws := make([][]byte, 0, n)
 	mimes := make([]string, 0, n)
@@ -662,7 +668,7 @@ func pollMinimaxTask(ctx context.Context, client *http.Client, key, providerName
 
 // generateOpenAI renders n images through the sync images/generations API.
 func (t generateImageTool) generateOpenAI(ctx context.Context, client *http.Client, key string, entry imageGenEntry, prompt, size string, n int) ([][]byte, []string, error) {
-	endpoint := imagesEndpoint(entry.baseURL)
+	endpoint := imagesEndpoint(entry.baseURL, entry.protocol)
 	status, body, err := postJSON(ctx, client, endpoint, key, map[string]any{
 		"model":  entry.model,
 		"prompt": prompt,
