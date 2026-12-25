@@ -1,8 +1,9 @@
 // Run: tsx --tsconfig tsconfig.tsx-runner.json src/__tests__/tl2133-notice-decision-patterns-classify.test.ts
-// tl2133 分类器镜像同步钉：HOST_BLOCK_TAGS 补 decision-patterns（tl2136 前
-// 消息尾注入器的历史落盘块，tl2133 泄漏形态）。含该块的 notice 文本必须命中
-// 折叠分类；镜像与 Go 注册表（internal/agent/preview.go）集合一致性由 Go 侧
-// TestFrontendHostBlockTagsMirrorRegistry 钉死，本文件只钉前端行为。
+// tl2133 分类器同步钉：decision-patterns（tl2136 前消息尾注入器的历史落盘块，
+// tl2133 泄漏形态）折叠分类在位。tl2508 起锚点表收口 SSOT 生成件
+// （injectionVisibility.generated.json），与 Go 注册表（internal/agent/
+// preview.go）集合一致性由 Go 侧 TestFrontendHostBlockTagsMirrorRegistry
+// （改钉生成件）钉死，本文件只钉前端行为。
 
 import { isHostProtocolNoticeText } from "../lib/hostProtocolNotice";
 

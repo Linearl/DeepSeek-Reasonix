@@ -25,6 +25,10 @@ var serveCapabilities = []string{
 	"provider-setup",
 	"inbox",
 	"checkpoints",
+	// tl2508: the injection-visibility SSOT endpoint (GET /injection-visibility).
+	// Advertised so a client that never sees it keeps its embedded rules copy
+	// instead of probing for a route that does not exist.
+	"injection-visibility",
 }
 
 // Capabilities returns a copy so callers cannot mutate the declaration.
