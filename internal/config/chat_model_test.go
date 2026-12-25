@@ -56,6 +56,28 @@ func TestIsLikelyChatModel_FiltersNonChatKeywords(t *testing.T) {
 	}
 }
 
+// B2 (tl2473): image-generation model families must never reach the chat
+// model picker — an image connection added for generate_image would otherwise
+// pollute every chat selector. Vision INPUT chat models (gpt-4o) stay.
+func TestIsLikelyChatModel_FiltersImageGenerationModels(t *testing.T) {
+	for _, model := range []string{
+		"gpt-image-2", "gpt-image-2.5", "gpt-image-2.6",
+		"MiniMax-H3-Image", "MiniMax-H3-Image-Highspeed",
+		"image-01",
+	} {
+		if IsLikelyChatModel(model) {
+			t.Errorf("IsLikelyChatModel(%q) = true, want false", model)
+		}
+	}
+	for _, model := range []string{
+		"gpt-4o", "claude-sonnet-4", "deepseek-v4-flash",
+	} {
+		if !IsLikelyChatModel(model) {
+			t.Errorf("IsLikelyChatModel(%q) = false, want true (vision-input chat models stay)", model)
+		}
+	}
+}
+
 func TestIsLikelyChatModel_DoesNotFilterVoiceAlone(t *testing.T) {
 	for _, model := range []string{
 		"voice-chat-model", "gpt-4o-voice",

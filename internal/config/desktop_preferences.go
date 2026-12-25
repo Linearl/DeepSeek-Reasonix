@@ -553,6 +553,17 @@ type DesktopConfig struct {
 	// standing fallback either way. Live read: the speak path resolves the
 	// gate and the credential at click time, so a flip applies without restart.
 	ExperimentalMimoTts bool `toml:"experimental_mimo_tts"`
+	// ExperimentalImageGen gates the generate_image tool (tl2473). Ships OFF
+	// (铁律 2): with the zero value the tool is never registered — the
+	// model-visible tool surface is byte-identical to a build without the
+	// feature. When ON, boot registers generate_image for conversations; the
+	// tool resolves an image-generation connection from config providers
+	// (entries whose models are all image models, first in config order) and
+	// errors with a readable "not configured" guidance when none exists.
+	// Registration is a boot snapshot: a flip applies on the next restart;
+	// the key VALUE re-resolves per call, so rotated credentials are seen
+	// without one (tl1817 precedent).
+	ExperimentalImageGen bool `toml:"experimental_image_gen"`
 	// ExperimentalACPListen is the task-790 lab switch for the resident ACP
 	// listener. It ships OFF (铁律 2): with the zero value the desktop starts
 	// no listener at all — no port bound, no goroutine, byte-for-byte the
