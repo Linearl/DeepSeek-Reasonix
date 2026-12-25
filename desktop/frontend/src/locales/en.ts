@@ -3942,6 +3942,7 @@ export const en = {
 "planUsage.window.fiveHour": "5 hours",
 "planUsage.window.weekly": "Weekly",
 "planUsage.window.monthly": "This month",
+"planUsage.window.yearly": "Yearly",
 "planUsage.resetsIn": "resets in",
 "planUsage.refresh": "Refresh usage",
 "planUsage.exhausted": "5-hour window exhausted — wait for the reset or switch to the fallback model.",

@@ -5,8 +5,9 @@
 // windows, picks display tones, and formats the status bar / overview readout,
 // so the surfaces stay pure views.
 
-/** Window display keys; unknown wire keys fall through to their raw name. */
-export const PLAN_USAGE_WINDOW_KEYS = ["five_hour", "weekly", "monthly"] as const;
+/** Window display keys; unknown wire keys fall through to their raw name.
+ * "yearly" is a token-plan billing period longer than a month (tl2481). */
+export const PLAN_USAGE_WINDOW_KEYS = ["five_hour", "weekly", "monthly", "yearly"] as const;
 
 export type PlanUsageWindowView = {
   window: string;
@@ -41,6 +42,8 @@ export function planWindowLabelKey(window: string): string {
       return "planUsage.window.weekly";
     case "monthly":
       return "planUsage.window.monthly";
+    case "yearly":
+      return "planUsage.window.yearly";
     default:
       return window;
   }

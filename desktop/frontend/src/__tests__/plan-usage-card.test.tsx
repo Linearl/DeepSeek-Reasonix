@@ -162,6 +162,30 @@ const clean: PlanUsageResult = {
   await r.dispose();
 }
 
+// tl2481: an annual token plan (Go emits window "yearly") renders the yearly
+// label, never the monthly one; a monthly plan keeps its 本月 label.
+{
+  const r = await renderCard({
+    ...clean,
+    provider: "MiMo",
+    windows: [{ window: "yearly", percent: 35, resetsAt: "2027-02-28T00:00:00Z" }],
+  });
+  ok(r.rows.length === 1, "an annual token plan renders its yearly row (PLAN_USAGE_WINDOW_KEYS carries yearly)");
+  ok(r.card?.textContent?.includes("年度"), "yearly window label renders as 年度 (zh)");
+  ok(r.card?.textContent?.includes("35%"), "yearly percent shows rounded");
+  ok(!r.card?.textContent?.includes("本月"), "yearly plan never reads as 本月");
+  await r.dispose();
+}
+{
+  const r = await renderCard({
+    ...clean,
+    provider: "MiMo",
+    windows: [{ window: "monthly", percent: 35, resetsAt: "2027-01-01T00:00:00Z" }],
+  });
+  ok(r.card?.textContent?.includes("本月"), "monthly plan keeps the 本月 label");
+  await r.dispose();
+}
+
 // Task 666: the query targets the visible tab, and a tab switch re-queries
 // with the new tab — the surfaces must never show the previous tab's quota.
 {
