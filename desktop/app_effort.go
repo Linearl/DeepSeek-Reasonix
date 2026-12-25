@@ -53,6 +53,27 @@ func (a *App) effortFetcher() *effort.Fetcher {
 	return a.effortFetch
 }
 
+// warmupEffortForTabs spawns the boot-time effort warmup for the restored
+// tabs (tl2502; semantics on effort.Fetcher.Warmup). One background round per
+// process, active-first order preserved by the caller; the cold first read
+// then hits the task-1161 stale-serve fast path instead of standing in the
+// reconcile walk + snapshot first load behind the 2s cap.
+func (a *App) warmupEffortForTabs(tabs []*WorkspaceTab) {
+	if len(tabs) == 0 {
+		return
+	}
+	ids := make([]string, 0, len(tabs))
+	for _, tab := range tabs {
+		if tab != nil && tab.ID != "" {
+			ids = append(ids, tab.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	go a.effortFetcher().WarmupOnce(effortFetchHost{a}, ids)
+}
+
 // effortSwitcher lazily returns the switch machine (NewApp wires it; the
 // guard only serves &App{} test literals doing single-threaded setup).
 func (a *App) effortSwitcher() *effort.Switcher {
