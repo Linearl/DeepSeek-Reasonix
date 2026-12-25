@@ -14,6 +14,7 @@ import (
 	"reasonix/internal/control"
 	"reasonix/internal/event"
 	"reasonix/internal/i18n"
+	"reasonix/internal/injectionvisibility"
 	"reasonix/internal/provider"
 )
 
@@ -30,9 +31,13 @@ import (
 // (IsUserAuthoredTurnMessage stays false for every host message).
 //
 // Internal protocol messages stay out of the transcript entirely — a compaction briefing
-// is a machine contract, not conversation (see agent.IsHostProtocolMessage).
+// is a machine contract, not conversation. tl2508: which classes hide is an SSOT decision
+// (internal/injectionvisibility/rules.json); a broken rules layer fails open to visible.
 func HostGuidanceRows(m provider.Message) ([]tabcore.HistoryMessage, bool) {
-	if !agent.IsHostGeneratedUserMessage(m) || agent.IsHostProtocolMessage(m) {
+	if !agent.IsHostGeneratedUserMessage(m) {
+		return nil, false
+	}
+	if injectionvisibility.Default().ActionForInjection(agent.InjectionTypeOf(m)) == injectionvisibility.ActionHidden {
 		return nil, false
 	}
 	// 任务553: the background-job wake turn is labeled, not quoted. Its
@@ -56,9 +61,16 @@ func HostGuidanceRows(m provider.Message) ([]tabcore.HistoryMessage, bool) {
 // SteerRows converts a mid-turn steer message into its replay notice row
 // (ex root historySteerRows).
 func SteerRows(m provider.Message, unapplied bool) ([]tabcore.HistoryMessage, bool) {
-	text, handled := agent.ReplaySteerText(m.Content)
-	if !handled {
+	text, isSteer := agent.SteerText(m.Content)
+	if !isSteer {
 		return nil, false
+	}
+	// tl2508: whether the Auto Guard body hides is an SSOT decision
+	// (host_auto_guard, v1=hidden = old ReplaySteerText empty-body drop);
+	// folded/visible classes flow into the notice face below.
+	if agent.IsHostRecoveryGuidance(text) &&
+		injectionvisibility.Default().ActionForInjection(injectionvisibility.IDHostAutoGuard) == injectionvisibility.ActionHidden {
+		return nil, true
 	}
 	// tl1347: mid-turn steer bodies embed the controller's frozen reference
 	// preamble ("Referenced context:" + <image>/<file>/<dir>/<resource> XML
@@ -210,7 +222,7 @@ func InterruptedTurnNotice(recovery *provider.InterruptedTurnRecovery, createdAt
 	}
 	return tabcore.HistoryMessage{
 		Role: "notice", Level: "info", Code: event.NoticeCodeCancelledTurn,
-		Content: "This turn was interrupted. Partial output is kept for reference; only completed tool pairs and a bounded recovery summary enter the next model turn. Inspect the workspace before continuing or reverting changes.",
+		Content:   "This turn was interrupted. Partial output is kept for reference; only completed tool pairs and a bounded recovery summary enter the next model turn. Inspect the workspace before continuing or reverting changes.",
 		CreatedAt: createdAt,
 	}
 }
