@@ -36,6 +36,8 @@ func desktopStartupSettingsFromConfig(cfg *config.Config) DesktopStartupSettings
 		// tl1817: the MiMo TTS speak gate rides the same boot snapshot (task
 		// 514 rule — off-by-default, settings switch stays authoritative).
 		ExperimentalMimoTts: cfg.Desktop.ExperimentalMimoTts,
+		// tl2473: the generate_image registration gate rides the same snapshot.
+		ExperimentalImageGen: cfg.Desktop.ExperimentalImageGen,
 		// Task 588: the quick-command snippets ride the boot snapshot with the
 		// gate; DesktopQuickCommands returns nil (omitted in JSON) when unset.
 		QuickCommands:  cfg.DesktopQuickCommands(),

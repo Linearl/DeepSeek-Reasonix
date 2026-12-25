@@ -630,6 +630,8 @@ type SettingsView struct {
 	// tl1817: read-aloud MiMo TTS transport gate (interactionPresentation lab
 	// member; default off = system speechSynthesis unchanged).
 	ExperimentalMimoTts bool `json:"experimentalMimoTts"`
+	// tl2473: generate_image tool registration gate (boot snapshot).
+	ExperimentalImageGen bool `json:"experimentalImageGen"`
 	// Task 297: cold-cache compact pass knobs (lab storage cost card).
 	ExperimentalColdCacheCompact bool  `json:"experimentalColdCacheCompact"`
 	ColdCacheCompactMinBytes     int64 `json:"coldCacheCompactMinBytes"`
@@ -992,6 +994,8 @@ type DesktopStartupSettingsView struct {
 	// it the frontend speak gate resets to off on every restart while the
 	// settings switch keeps reading on.
 	ExperimentalMimoTts bool `json:"experimentalMimoTts"`
+	// tl2473: generate_image tool registration gate (boot snapshot).
+	ExperimentalImageGen bool `json:"experimentalImageGen"`
 	// Task 297: cold-cache compact pass knobs (lab storage cost card).
 	ExperimentalColdCacheCompact bool  `json:"experimentalColdCacheCompact"`
 	ColdCacheCompactMinBytes     int64 `json:"coldCacheCompactMinBytes"`

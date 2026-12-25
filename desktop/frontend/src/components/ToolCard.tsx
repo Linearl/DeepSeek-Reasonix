@@ -44,7 +44,7 @@ import { SubagentLiveContext } from "./LiveStreamContext";
 import type { Translator } from "../lib/i18n";
 import { ReadOnlyBatch } from "./ReadOnlyBatch";
 import { ViewedImageLazy } from "./ViewedImageLazy";
-import { resolveViewedImagePath } from "../lib/viewedImage";
+import { resolveGeneratedImagePaths, resolveViewedImagePath } from "../lib/viewedImage";
 import { useWorkProcessPresentation } from "../lib/sessionExperience";
 import { useTranscriptUserResizeIntent } from "./TranscriptLayoutIntentContext";
 import { resolveToolCardDefaultOpen } from "../lib/transcriptRowGeometry";
@@ -377,6 +377,7 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
   const effectiveArgs = archivedWithoutFullData ? "" : (fullData?.args ?? (item.args || streamingPreview));
   const viewedImagePath = resolveViewedImagePath(item.name, effectiveArgs);
   const effectiveOutput = fullData?.output ?? item.output;
+  const generatedImagePaths = item.name === "generate_image" ? resolveGeneratedImagePaths(effectiveOutput) : [];
   const execution = fullData?.execution ?? item.execution;
   const isWebSearch = item.name === "web_search";
   const [searchPresentation, setSearchPresentation] = useState<SearchSourcePresentation | null>(null);
@@ -691,6 +692,10 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
             {!hideViewedImage && viewedImagePath && item.status === "done" && <div className="tool__viewed-images">
               <div className="tool__viewed-images-title">{t("tool.viewedImages", { n: 1 })}</div>
               <ViewedImageLazy paths={[viewedImagePath]} tabId={tabId} />
+            </div>}
+            {!hideViewedImage && generatedImagePaths.length > 0 && item.status === "done" && <div className="tool__viewed-images">
+              <div className="tool__viewed-images-title">{t("tool.generatedImages", { n: generatedImagePaths.length })}</div>
+              <ViewedImageLazy paths={generatedImagePaths} tabId={tabId} />
             </div>}
             {effectiveArgs && !shellCommand && <CodeViewer value={pretty(effectiveArgs)} language="json" maxHeight={180} />}
             {inspectSchema && (

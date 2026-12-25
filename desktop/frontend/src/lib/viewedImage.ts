@@ -7,3 +7,25 @@ export function resolveViewedImagePath(name: string, args: string): string {
     return typeof path === "string" && path.trim() ? path : "";
   } catch { return ""; }
 }
+
+// tl2473: generate_image renders its saved attachments inline on the tool
+// card via the same ViewedImageLazy channel as view_image. The tool lists one
+// "generated-image: <workspace-relative path>" line per saved file in its
+// text result — the same marker line the model reads. Bounded at 8: the tool
+// itself caps n at 4, so a longer list means a tampered/history payload.
+const MAX_GENERATED_IMAGE_PATHS = 8;
+
+export function resolveGeneratedImagePaths(output: string | undefined): string[] {
+  if (!output) return [];
+  const paths: string[] = [];
+  for (const line of output.split("\n")) {
+    const match = /^generated-image: (.+)$/.exec(line.trim());
+    if (!match) continue;
+    const path = match[1].trim();
+    if (!path || path.startsWith("<")) continue; // "<save failed: …>" markers stay text-only
+    if (paths.includes(path)) continue;
+    paths.push(path);
+    if (paths.length >= MAX_GENERATED_IMAGE_PATHS) break;
+  }
+  return paths;
+}

@@ -93,6 +93,7 @@ func CountLabNonDefaultByGroup(cfg *config.Config) map[string]int {
 			cfg.Desktop.ExperimentalQuickCommands != def.Desktop.ExperimentalQuickCommands,
 			cfg.Agent.TraceAsState != def.Agent.TraceAsState,
 			cfg.Desktop.ExperimentalMimoTts != def.Desktop.ExperimentalMimoTts,
+			cfg.Desktop.ExperimentalImageGen != def.Desktop.ExperimentalImageGen,
 			cfg.Desktop.ExperimentalOutputStyleUI != def.Desktop.ExperimentalOutputStyleUI,
 			strings.TrimSpace(cfg.Agent.OutputStyle) != strings.TrimSpace(def.Agent.OutputStyle),
 		),

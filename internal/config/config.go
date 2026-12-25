@@ -2986,6 +2986,11 @@ func IsLikelyChatModel(model string) bool {
 		"whisper": true, "embedding": true,
 		"moderation": true, "rerank": true, "dall": true,
 		"transcription": true,
+		// tl2473: image-generation model families (gpt-image-*, MiniMax-*-Image,
+		// image-01, dall-e-*) must never surface in the chat model picker. No
+		// mainstream chat model carries an "image" token — vision INPUT models
+		// (gpt-4o, gemini-flash) don't; image GENERATION is the family that does.
+		"image": true,
 	}
 	for _, tok := range tokens {
 		if nonChatTokens[tok] {

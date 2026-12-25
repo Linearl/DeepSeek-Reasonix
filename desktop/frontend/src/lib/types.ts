@@ -3105,6 +3105,8 @@ export interface DesktopStartupSettingsView {
   // tl2053 B2：experimentalSelectionActions 视图字段随页移除退役（悬浮卡恒开）。
   /** tl1817: read-aloud MiMo TTS speak gate on the boot snapshot (task 514 rule). */
   experimentalMimoTts?: boolean;
+  /** tl2473: generate_image tool registration gate (boot snapshot). */
+  experimentalImageGen?: boolean;
   bot: BotSettingsView;
   desktopLanguage: string; // "" | "en" | "zh"; empty = auto
   desktopLayoutStyle: string; // "classic" | "workbench" (tl1450: retired creation reads as workbench)

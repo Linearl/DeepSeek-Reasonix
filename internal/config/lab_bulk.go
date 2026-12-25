@@ -123,6 +123,9 @@ var labBulkSetters = map[string]func(*Config, bool) error{
 	"sessionCollabAutoFold": func(c *Config, on bool) error { return c.SetExperimentalSessionCollabAutoFold(on) },
 	// tl1817: 朗读 MiMo TTS 传输层（interactionPresentation 卡成员行）。
 	"mimoTts": func(c *Config, on bool) error { return c.SetExperimentalMimoTts(on) },
+	// tl2473: 生图工具注册门（interactionPresentation 卡成员行；boot 快照，
+	// 拨动重启生效）。
+	"imageGen": func(c *Config, on bool) error { return c.SetExperimentalImageGen(on) },
 	// ── ui ──
 	"trajectoryView":      func(c *Config, on bool) error { return c.SetExperimentalTrajectoryView(on) },
 	"tabCompress":         func(c *Config, on bool) error { return c.SetExperimentalTabCompress(on) },

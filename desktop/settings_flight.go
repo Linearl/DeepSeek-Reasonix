@@ -338,6 +338,8 @@ func (a *App) settingsViewBuild() SettingsView {
 		// tl2053 B2：视图装配随字段退役删除（两能力恒开）。
 		// tl1817: MiMo TTS transport gate readback (click-time live read).
 		ExperimentalMimoTts:       cfg.Desktop.ExperimentalMimoTts,
+		// tl2473: generate_image registration gate readback (boot snapshot).
+		ExperimentalImageGen:      cfg.Desktop.ExperimentalImageGen,
 		ExperimentalHomePointer:   cfg.Desktop.ExperimentalHomePointer,
 		ExperimentalJsonlZstd:     cfg.Desktop.ExperimentalJsonlZstd,
 		MaxCachedTabs:             cfg.Desktop.MaxCachedTabs,

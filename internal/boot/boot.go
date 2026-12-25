@@ -1333,6 +1333,22 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	if cfg.Agent.ExperimentalRecallTool {
 		reg.Add(builtin.RecallTool{})
 	}
+	// tl2473: generate_image, same gating shape — off (the default) keeps the
+	// tool surface byte-identical (iron rule 2); registration is a boot
+	// snapshot (restart applies), the key re-resolves per call, and the
+	// generated- attachment saver is injected here (builtin may not import
+	// control — repolint layering).
+	if cfg.Desktop.ExperimentalImageGen {
+		reg.Add(builtin.NewGenerateImageTool(builtin.GenerateImageConfig{
+			WorkDir:    root,
+			Providers:  cfg.Providers,
+			ResolveKey: config.RefreshProviderCredential,
+			Proxy:      proxySpec,
+			SaveImage: func(declaredMime string, raw []byte) (string, error) {
+				return control.SaveGeneratedImageBytesInRoot(root, declaredMime, raw)
+			},
+		}))
+	}
 	addWebSearch(reg, cfg, entry, proxySpec, sink)
 	builtinsMs := time.Since(builtinsStart).Milliseconds()
 	// Task 413: the mcp pre-enumeration segment (host pick, enabled-plugin

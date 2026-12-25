@@ -68,6 +68,8 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		view.ExperimentalSplitView = cfg.Desktop.ExperimentalSplitView
 		// tl1817: the speak-path gate rides the boot snapshot (task 514 rule).
 		view.ExperimentalMimoTts = cfg.Desktop.ExperimentalMimoTts
+		// tl2473: the generate_image registration gate rides the same snapshot.
+		view.ExperimentalImageGen = cfg.Desktop.ExperimentalImageGen
 		view.TasklistDBPath = cfg.Desktop.TasklistDBPath
 		// Task 705: cross-session message auto-fold readback.
 		view.ExperimentalSessionCollabAutoFold = cfg.Desktop.ExperimentalSessionCollabAutoFold

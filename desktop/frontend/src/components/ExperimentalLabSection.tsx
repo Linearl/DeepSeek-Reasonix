@@ -3705,6 +3705,23 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                   ))}
                 </SettingsOptions>
               </SettingsField>
+              {/* tl2473：对话内生图工具 generate_image 注册门——默认关=模型可见
+                  工具面逐字节一致（工具不注册）；开 + 设置→模型配生图连接才可
+                  用。注册走 boot 快照，拨动重启生效（卡片提示写明）。 */}
+              <SettingsField testId="lab-toggle-imageGen" label={labLabel("imageGen", t("settings.imageGen"))} hint={t("settings.imageGenHint")} icon={<Sparkles size={18} />}>
+                <SettingsOptions layout="field" className="set-seg">
+                  {[false, true].map((on) => (
+                    <button
+                      key={String(on)}
+                      className={`set-seg__btn${Boolean(s.experimentalImageGen) === on ? " set-seg__btn--on" : ""}`}
+                      disabled={busy}
+                      onClick={() => void apply(() => app.SetExperimentalImageGen(on))}
+                    >
+                      {t(on ? "settings.imageGen.on" : "settings.imageGen.off")}
+                    </button>
+                  ))}
+                </SettingsOptions>
+              </SettingsField>
               <SettingsField testId="lab-toggle-outputStyle" label={labLabel("outputStyle", t("settings.outputStyle"))} hint={t("settings.outputStyleLabHint")} icon={<Sparkles size={18} />}>
                 <SettingsOptions layout="field" className="set-seg">
                   {[false, true].map((on) => (
