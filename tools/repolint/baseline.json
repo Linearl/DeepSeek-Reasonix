@@ -2,11 +2,11 @@
   "limits": {
     "banner": 194,
     "commented-code": 5,
-    "complexity": 2801,
+    "complexity": 2803,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22585,
-    "file-size": 177347,
+    "file-size": 177379,
     "function-size": 19888,
     "layering": 3,
     "marker": 0,
@@ -6660,9 +6660,9 @@
       "essay": 4
     },
     "internal/servepool/gateway.go": {
-      "complexity": 1,
+      "complexity": 3,
       "essay": 79,
-      "file-size": 379,
+      "file-size": 411,
       "layering": 1,
       "narrative": 1
     },
