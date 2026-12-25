@@ -7,6 +7,8 @@ import type { ProviderModelCapabilityView, ProviderModelOverrideView, ProviderVi
 import { formatTokens } from "../lib/format";
 import { formatModelNameOnly } from "../lib/modelRefLabel";
 import { applyModelDraft } from "../lib/providerModelDraft";
+import { invertModelSelection, subtractModelSelection, unionModelSelection } from "../lib/providerModelSelection";
+import { ProviderModelBatchTools } from "./ProviderModelBatchTools";
 import { providerVisionModelsForView } from "../lib/providerVisionCapability";
 import { ModelImageInputControl } from "./ModelImageInputControl";
 import { imageInputModeForModel, imageInputModes, mergeImageInputModes, modelCapabilityForModel, matchingModelKey } from "../lib/providerImageInput";
@@ -44,6 +46,11 @@ export function ProviderModelsEditor({ provider, disabled, canFetch, onChange, o
   useEffect(() => { epoch.current += 1; setFetching(false); setTests({}); setDiscovery(null); setError(null); }, [identity]);
   useEffect(() => () => { epoch.current += 1; }, []);
   const filteredDiscovery = discovery?.filter((item) => item.model.toLowerCase().includes(query.trim().toLowerCase())) ?? [];
+  // tl2494: the discovery dialog only ever appends. Batch actions act on the
+  // matched candidates that are not added yet; already-added rows stay locked
+  // (their checkbox is disabled) and never join the pending addition set.
+  const addedModels = new Set(provider.models);
+  const editableDiscovery = filteredDiscovery.filter((item) => !addedModels.has(item.model)).map((item) => item.model);
   const overrides = provider.modelOverrides ?? [];
   const capabilities = provider.modelCapabilities ?? [];
   const vision = providerVisionModelsForView(provider);
@@ -161,10 +168,25 @@ export function ProviderModelsEditor({ provider, disabled, canFetch, onChange, o
     </Suspense>}
     {discovery && <ProviderDialog title={t("settings.fetchModels")} onClose={() => setDiscovery(null)}>
       <label className="provider-catalog-search"><Search size={15} /><input className="mem-input" placeholder={t("settings.modelCandidateSearch")} value={query} onChange={(e) => setQuery(e.target.value)} /></label>
+      {/* tl2494: batch actions here stage additions only — the scope excludes
+          every already-added model, so select-all/clear/invert can never
+          un-add or re-touch locked rows. Checkboxes and full-row clicks stay
+          (this dialog picks what to add, it does not enable models). */}
+      <ProviderModelBatchTools
+        selected={selection}
+        scope={editableDiscovery}
+        filtered={query.trim() !== ""}
+        disabled={disabled}
+        pending={false}
+        onSelect={(scope) => setSelection((prev) => unionModelSelection(prev, scope))}
+        onClear={(scope) => setSelection((prev) => subtractModelSelection(prev, scope))}
+        onInvert={(scope) => setSelection((prev) => invertModelSelection(prev, scope))}
+      />
       <div className="provider-discovery-list">{filteredDiscovery.map((item) => <label key={item.model} className="provider-discovery-row"><input type="checkbox" disabled={provider.models.includes(item.model)} checked={provider.models.includes(item.model) || selection.includes(item.model)} onChange={(e) => setSelection((prev) => e.target.checked ? [...prev, item.model] : prev.filter((name) => name !== item.model))} /><span>{item.model}</span>{provider.models.includes(item.model) && <small>{t("providerUI.alreadyAdded")}</small>}</label>)}{!filteredDiscovery.length && <p>{t(discovery.length ? "settings.noMatchingCandidateModels" : "providerUI.noDiscoveredModels")}</p>}</div>
       <p className="mem-hint">{t("providerUI.discoveryHint")}</p>
       <footer><span>{t("providerUI.selected", { n: selection.length })}</span><button className="btn btn--small" onClick={() => setDiscovery(null)}>{t("common.cancel")}</button><button className="btn btn--primary btn--small" disabled={disabled || !selection.length} onClick={() => {
-        const added = selection.filter((name) => !provider.models.includes(name));
+        // tl2494: belt-and-braces dedupe — a repeated model ID adds exactly once.
+        const added = [...new Set(selection)].filter((name) => !provider.models.includes(name));
         onChange([...provider.models, ...added], overrides, [...capabilities.filter((item) => !added.includes(item.model)), ...discovery.filter((item) => added.includes(item.model))]);
         setDiscovery(null);
       }}>{t("providerUI.addSelected")}</button></footer>
