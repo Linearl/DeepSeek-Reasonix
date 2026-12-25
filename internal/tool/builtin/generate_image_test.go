@@ -1,0 +1,315 @@
+package builtin
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"reasonix/internal/config"
+	"reasonix/internal/netclient"
+	"reasonix/internal/tool"
+)
+
+// tinyPNG is a 1x1 PNG used as the generated-image fixture.
+const generateImageTinyPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
+func generateImageTestConfig(saver func(declaredMime string, raw []byte) (string, error)) GenerateImageConfig {
+	return GenerateImageConfig{
+		ResolveKey: func(name string) (string, bool) {
+			if strings.Contains(strings.ToUpper(name), "MINIMAX") {
+				return "test-minimax-key", true
+			}
+			return "test-openai-key", true
+		},
+		Proxy:     netclient.ProxySpec{Mode: "off"},
+		SaveImage: saver,
+	}
+}
+
+func TestIsImageGenModelFamilies(t *testing.T) {
+	positive := []string{
+		"MiniMax-H3-Image", "MiniMax-H3-Image-Highspeed", "minimax-h3-image",
+		"gpt-image-2", "gpt-image-2.5", "gpt-image-2.6", "GPT-Image-2",
+		"dall-e-3", "DALL-E-2",
+		"image-01", "image-02",
+	}
+	for _, m := range positive {
+		if !isImageGenModel(m) {
+			t.Errorf("isImageGenModel(%q) = false, want true", m)
+		}
+	}
+	negative := []string{
+		"", "gpt-5", "deepseek-chat", "claude-sonnet-4", "mimo-v2.5",
+		"minimax-text-01", "text-embedding-3", "whisper-1", "imagen-understand",
+	}
+	for _, m := range negative {
+		if isImageGenModel(m) {
+			t.Errorf("isImageGenModel(%q) = true, want false", m)
+		}
+	}
+}
+
+func TestImageGenProtocolFor(t *testing.T) {
+	if p, err := imageGenProtocolFor("https://api.minimaxi.com", []string{"MiniMax-H3-Image"}); err != nil || p != imageGenMinimax {
+		t.Errorf("minimax model: protocol=%v err=%v, want minimax/nil", p, err)
+	}
+	// MiniMax host decides even for an unprefixed custom model name.
+	if p, err := imageGenProtocolFor("https://api.minimaxi.com/v1", []string{"custom-image-render"}); err != nil || p != imageGenMinimax {
+		t.Errorf("minimax host: protocol=%v err=%v, want minimax/nil", p, err)
+	}
+	if p, err := imageGenProtocolFor("https://relay.example.com/v1", []string{"gpt-image-2"}); err != nil || p != imageGenOpenAI {
+		t.Errorf("gpt-image relay: protocol=%v err=%v, want openai/nil", p, err)
+	}
+	if _, err := imageGenProtocolFor("https://api.minimaxi.com", []string{"MiniMax-H3-Image", "gpt-image-2"}); err == nil {
+		t.Error("mixed families: want error, got nil")
+	}
+	if _, err := imageGenProtocolFor("https://relay.example.com/v1", []string{"totally-unknown"}); err == nil {
+		t.Error("unknown model at unknown host: want error, got nil")
+	}
+}
+
+func TestImageGenEntryFromProvidersPicksFirstImageEntry(t *testing.T) {
+	providers := []config.ProviderEntry{
+		{Name: "chat", BaseURL: "https://api.example.com/v1", Model: "gpt-5"},
+		{Name: "second-image", BaseURL: "https://b.example.com/v1", Model: "MiniMax-H3-Image-Highspeed", APIKeyEnv: "MINIMAX_IMAGE_KEY"},
+		{Name: "first-image", BaseURL: "https://a.example.com/v1", Model: "gpt-image-2", APIKeyEnv: "OPENAI_IMAGE_KEY"},
+	}
+	entry, ok := imageGenEntryFromProviders(providers)
+	if !ok {
+		t.Fatal("no image entry found")
+	}
+	// Config order wins (non-goal N5: no smart routing).
+	if entry.name != "second-image" {
+		t.Errorf("entry.name = %q, want second-image (config order)", entry.name)
+	}
+	if entry.protocol != imageGenMinimax || entry.model != "MiniMax-H3-Image-Highspeed" {
+		t.Errorf("entry = %+v, want minimax protocol and the highspeed model", entry)
+	}
+	if _, ok := imageGenEntryFromProviders(providers[:1]); ok {
+		t.Error("chat-only provider list should not qualify")
+	}
+	// A mixed chat+image entry never qualifies: phase 1 wants a dedicated
+	// connection per vendor, so its model list is all-image.
+	mixed := []config.ProviderEntry{{Name: "mixed", BaseURL: "https://api.openai.com/v1", Models: []string{"gpt-5", "gpt-image-2"}}}
+	if _, ok := imageGenEntryFromProviders(mixed); ok {
+		t.Error("mixed chat+image entry should not qualify")
+	}
+}
+
+// B1: an unconfigured call is a readable next-step error.
+func TestGenerateImageUnconfiguredReadableError(t *testing.T) {
+	tool := NewGenerateImageTool(GenerateImageConfig{
+		ResolveKey: func(string) (string, bool) { return "", false },
+		Proxy:      netclient.ProxySpec{Mode: "off"},
+		SaveImage:  func(string, []byte) (string, error) { return "", nil },
+	})
+	_, err := tool.Execute(context.Background(), argsJSON(t, map[string]any{"prompt": "a cat"}))
+	if err == nil {
+		t.Fatal("unconfigured call must error")
+	}
+	msg := err.Error()
+	for _, want := range []string{"not configured", "Settings", "gpt-image-2"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("error %q missing guidance %q", msg, want)
+		}
+	}
+}
+
+// B1: a found entry without a resolvable key points at the exact fix.
+func TestGenerateImageMissingKeyReadableError(t *testing.T) {
+	cfg := generateImageTestConfig(func(string, []byte) (string, error) { return "", nil })
+	cfg.Providers = []config.ProviderEntry{{Name: "minimax-image", BaseURL: "https://api.minimaxi.com", Model: "MiniMax-H3-Image", APIKeyEnv: "MINIMAX_IMAGE_KEY"}}
+	cfg.ResolveKey = func(string) (string, bool) { return "", false }
+	tool := NewGenerateImageTool(cfg)
+	_, err := tool.Execute(context.Background(), argsJSON(t, map[string]any{"prompt": "a cat"}))
+	if err == nil {
+		t.Fatal("missing key must error")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "minimax-image") || !strings.Contains(msg, "Settings") {
+		t.Errorf("error %q must name the connection and the fix surface", msg)
+	}
+}
+
+func TestGenerateImageArgValidation(t *testing.T) {
+	tool := NewGenerateImageTool(generateImageTestConfig(nil))
+	if _, err := tool.Execute(context.Background(), argsJSON(t, map[string]any{"prompt": "  "})); err == nil || !strings.Contains(err.Error(), "prompt is required") {
+		t.Errorf("empty prompt: err=%v, want prompt-required error", err)
+	}
+	if _, err := tool.Execute(context.Background(), argsJSON(t, map[string]any{"prompt": "x", "size": "big"})); err == nil || !strings.Contains(err.Error(), "WxH") {
+		t.Errorf("bad size: err=%v, want WxH error", err)
+	}
+	if _, err := tool.Execute(context.Background(), argsJSON(t, map[string]any{"prompt": "x", "n": 9})); err == nil || !strings.Contains(err.Error(), "4-image") {
+		t.Errorf("n=9: err=%v, want n-cap error", err)
+	}
+}
+
+// A1-shape happy path: MiniMax async task API — create → poll → download →
+// save. The poll loop must stop on the first done status.
+func TestGenerateImageMinimaxEndToEnd(t *testing.T) {
+	var savedMime string
+	var savedRaw []byte
+	cfg := generateImageTestConfig(func(mime string, raw []byte) (string, error) {
+		savedMime, savedRaw = mime, raw
+		return ".reasonix/attachments/generated-test.png", nil
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/images/generations" && r.Method == http.MethodPost:
+			if got := r.Header.Get("Authorization"); got != "Bearer test-minimax-key" {
+				t.Errorf("Authorization = %q", got)
+			}
+			var body struct {
+				Model  string `json:"model"`
+				Prompt string `json:"prompt"`
+				Width  int    `json:"width"`
+				Height int    `json:"height"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body.Model != "MiniMax-H3-Image" || body.Width != 1024 || body.Height != 1024 {
+				t.Errorf("create body = %+v", body)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"task_id": "task-1"})
+		case r.URL.Path == "/v1/images/generations" && r.Method == http.MethodGet:
+			if r.URL.Query().Get("task_id") != "task-1" {
+				t.Errorf("poll task_id = %q", r.URL.Query().Get("task_id"))
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "done", "output": map[string]any{
+				"images": []map[string]any{{"url": srvURL(r) + "/file.png"}},
+			}})
+		case r.URL.Path == "/file.png":
+			raw, _ := base64.StdEncoding.DecodeString(generateImageTinyPNG)
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(raw)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL)
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	cfg.Providers = []config.ProviderEntry{{Name: "minimax-image", BaseURL: srv.URL, Model: "MiniMax-H3-Image", APIKeyEnv: "MINIMAX_IMAGE_KEY"}}
+	gi := NewGenerateImageTool(cfg).(tool.ImageTool)
+	text, images, err := gi.ExecuteWithImages(context.Background(), argsJSON(t, map[string]any{"prompt": "a cat"}))
+	if err != nil {
+		t.Fatalf("ExecuteWithImages: %v", err)
+	}
+	if !strings.Contains(text, "generated-image: .reasonix/attachments/generated-test.png") {
+		t.Errorf("text %q missing the generated-image line", text)
+	}
+	if !strings.Contains(text, "minimax-image (MiniMax-H3-Image") {
+		t.Errorf("text %q missing the connection header", text)
+	}
+	if len(images) != 1 || !strings.HasPrefix(images[0], "data:image/png;base64,") {
+		t.Errorf("images = %v, want one png data URL", images)
+	}
+	if len(savedRaw) == 0 || savedMime != "image/png" {
+		t.Errorf("saved mime=%q raw=%d bytes", savedMime, len(savedRaw))
+	}
+}
+
+// A2-shape happy path: OpenAI sync API with b64_json, through a relay-style
+// base_url that already carries /v1.
+func TestGenerateImageOpenAIEndToEnd(t *testing.T) {
+	cfg := generateImageTestConfig(func(string, []byte) (string, error) {
+		return ".reasonix/attachments/generated-test.png", nil
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/images/generations" || r.Method != http.MethodPost {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL)
+			http.NotFound(w, r)
+			return
+		}
+		var body struct {
+			Model string `json:"model"`
+			N     int    `json:"n"`
+			Size  string `json:"size"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body.Model != "gpt-image-2" || body.N != 2 || body.Size != "1024x1024" {
+			t.Errorf("request body = %+v", body)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{
+			{"b64_json": generateImageTinyPNG},
+			{"b64_json": generateImageTinyPNG},
+		}})
+	}))
+	defer srv.Close()
+	cfg.Providers = []config.ProviderEntry{{Name: "openai-image", BaseURL: srv.URL + "/v1", Model: "gpt-image-2", APIKeyEnv: "OPENAI_IMAGE_KEY"}}
+	gi := NewGenerateImageTool(cfg).(tool.ImageTool)
+	text, _, err := gi.ExecuteWithImages(context.Background(), argsJSON(t, map[string]any{"prompt": "a cat", "n": 2}))
+	if err != nil {
+		t.Fatalf("ExecuteWithImages: %v", err)
+	}
+	if got := strings.Count(text, "generated-image: "); got != 2 {
+		t.Errorf("text lists %d generated-image lines, want 2: %q", got, text)
+	}
+}
+
+// A3: key rejection is a readable, key-free next-step error.
+func TestGenerateImageKeyRejectedError(t *testing.T) {
+	cfg := generateImageTestConfig(func(string, []byte) (string, error) { return ".reasonix/attachments/generated-test.png", nil })
+	cfg.Providers = []config.ProviderEntry{{Name: "openai-image", BaseURL: "https://api.example.com", Model: "gpt-image-2", APIKeyEnv: "OPENAI_IMAGE_KEY"}}
+	tool := NewGenerateImageTool(cfg)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":"bad key sk-live-SECRET"}`))
+	}))
+	defer srv.Close()
+	srvURLHost := srv.URL
+	cfg.Providers[0].BaseURL = srvURLHost
+	_, err := tool.Execute(context.Background(), argsJSON(t, map[string]any{"prompt": "a cat"}))
+	if err == nil {
+		t.Fatal("401 must error")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "Settings") || !strings.Contains(msg, "update the key") {
+		t.Errorf("error %q missing the update-key next step", msg)
+	}
+	if strings.Contains(msg, "sk-live-SECRET") {
+		t.Errorf("error %q leaks the key value", msg)
+	}
+}
+
+// A3: a failed MiniMax task surfaces fail_msg, not a raw JSON dump.
+func TestGenerateImageMinimaxTaskFailed(t *testing.T) {
+	cfg := generateImageTestConfig(func(string, []byte) (string, error) { return ".reasonix/attachments/generated-test.png", nil })
+	cfg.Providers = []config.ProviderEntry{{Name: "minimax-image", BaseURL: "https://api.minimaxi.com", Model: "MiniMax-H3-Image", APIKeyEnv: "MINIMAX_IMAGE_KEY"}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			_ = json.NewEncoder(w).Encode(map[string]any{"task_id": "task-9"})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "failed", "fail_msg": "prompt blocked by content filter"})
+	}))
+	defer srv.Close()
+	cfg.Providers[0].BaseURL = srv.URL
+	tool := NewGenerateImageTool(cfg)
+	_, err := tool.Execute(context.Background(), argsJSON(t, map[string]any{"prompt": "a cat"}))
+	if err == nil {
+		t.Fatal("failed task must error")
+	}
+	if !strings.Contains(err.Error(), "prompt blocked by content filter") {
+		t.Errorf("error %q must carry the provider fail message", err)
+	}
+}
+
+// A3: network failure names the proxy/base_url surface.
+func TestGenerateImageNetworkError(t *testing.T) {
+	cfg := generateImageTestConfig(func(string, []byte) (string, error) { return ".reasonix/attachments/generated-test.png", nil })
+	cfg.Providers = []config.ProviderEntry{{Name: "openai-image", BaseURL: "http://127.0.0.1:1/v1", Model: "gpt-image-2", APIKeyEnv: "OPENAI_IMAGE_KEY"}}
+	tool := NewGenerateImageTool(cfg)
+	_, err := tool.Execute(context.Background(), argsJSON(t, map[string]any{"prompt": "a cat"}))
+	if err == nil {
+		t.Fatal("unroutable endpoint must error")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "proxy") && !strings.Contains(msg, "base_url") {
+		t.Errorf("error %q must point at the proxy/base_url surface", msg)
+	}
+}
+
+func srvURL(r *http.Request) string { return "http://" + r.Host }
