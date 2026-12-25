@@ -1,6 +1,10 @@
 package evidence
 
-import "testing"
+import (
+	"testing"
+
+	"reasonix/internal/shellrun"
+)
 
 // tl2392: an exit-0 test command whose own toolchain summary shows it ran no
 // test case must not read as a verified pass. The markers below are the Go
@@ -38,6 +42,13 @@ func TestIsNoTestsRunRecognizesGoZeroCaseForms(t *testing.T) {
 			name:    "legacy standalone warning line",
 			command: "go test -run=NoSuch ./pkg/",
 			output:  "testing: warning: no tests to run\nok  \texample.com/pkg\t0.609s\n",
+		},
+		{
+			// tl2487: verbose output where every selected test skipped itself —
+			// no assertion executed, so the run provides no positive evidence.
+			name:    "verbose skip-only run",
+			command: "go test -v -run TestSkipOnly ./pkg/",
+			output:  "=== RUN   TestSkipOnly\n--- SKIP: TestSkipOnly (0.00s)\nok  \texample.com/pkg\t0.100s\n",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -88,6 +99,32 @@ func TestIsNoTestsRunKeepsRealRunsAndFailOpenShapes(t *testing.T) {
 			name:    "combined commands stay fail-open",
 			command: "go test ./empty/ && npm test",
 			output:  "?  \texample.com/empty\t[no test files]\n",
+		},
+		{
+			// tl2487: one package's filter matched nothing while another package
+			// ran real tests — the run is not all-zero, in either output order.
+			name:    "one package ran while another matched nothing",
+			command: "go test -run TestOnlyInB ./a/ ./b/",
+			output:  "ok  \texample.com/a\t0.501s [no tests to run]\nok  \texample.com/b\t0.639s\n",
+		},
+		{
+			name:    "one package ran while another matched nothing (reversed order)",
+			command: "go test -run TestOnlyInB ./a/ ./b/",
+			output:  "ok  \texample.com/b\t0.639s\nok  \texample.com/a\t0.501s [no tests to run]\n",
+		},
+		{
+			// tl2487: the mixed case must also cover "has test files but none
+			// selected" next to no-test-files and a real run.
+			name:    "mixed no-files, none-selected, and a real run",
+			command: "go test -run TestOnlyInB ./empty/ ./a/ ./b/",
+			output:  "?  \texample.com/empty\t[no test files]\nok  \texample.com/a\t0.501s [no tests to run]\nok  \texample.com/b\t0.639s\n",
+		},
+		{
+			// tl2487: output past the truncation marker is a partial window —
+			// unseen packages may have run, so no whole-run zero claim.
+			name:    "truncated output never claims all-zero",
+			command: "go test ./...",
+			output:  "?  \texample.com/a\t[no test files]\n" + shellrun.CombinedOutputTruncatedMarker() + "?  \texample.com/z\t[no test files]\n",
 		},
 		{
 			name:    "unparsable command",

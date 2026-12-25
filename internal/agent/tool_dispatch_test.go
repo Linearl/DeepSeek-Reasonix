@@ -130,6 +130,9 @@ func TestVerificationClassificationDistinguishesZeroCaseRuns(t *testing.T) {
 	}{
 		{name: "empty package keeps command record without a pass", args: `{"command":"go test ./empty/"}`, exitCode: &zero, output: "?  \texample.com/empty\t[no test files]\n", want: tool.ShellVerificationNoTests},
 		{name: "filter matched nothing is not a pass", args: `{"command":"go test -run=NoSuch ./pkg/"}`, exitCode: &zero, output: "ok  \texample.com/pkg\t0.609s [no tests to run]\n", want: tool.ShellVerificationNoTests},
+		// tl2487: one package's filter matched nothing while another package ran
+		// real tests — the command is not all-zero, so the receipt keeps the pass.
+		{name: "one package ran while another matched nothing stays a pass", args: `{"command":"go test -run TestOnlyInB ./a/ ./b/"}`, exitCode: &zero, output: "ok  \texample.com/a\t0.501s [no tests to run]\nok  \texample.com/b\t0.639s\n", want: tool.ShellVerificationPassed},
 		{name: "real pass stays a pass", args: `{"command":"go test ./..."}`, exitCode: &zero, output: "ok  \texample.com/pkg\t0.639s\n", want: tool.ShellVerificationPassed},
 		{name: "static checks are never downgraded", args: `{"command":"go vet ./..."}`, exitCode: &zero, output: "ok  \texample.com/pkg\t0.010s\n", want: tool.ShellVerificationPassed},
 		{name: "nonzero exit stays failed", args: `{"command":"go test ./..."}`, exitCode: &three, output: "FAIL\texample.com/pkg\t0.639s\n", want: tool.ShellVerificationFailed},
