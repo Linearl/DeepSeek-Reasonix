@@ -496,7 +496,6 @@ type SettingsView struct {
 	ExperimentalMultiEditErrorDetail    bool `json:"experimentalMultiEditErrorDetail"`
 	ExperimentalMultiEditEvidenceNarrow bool `json:"experimentalMultiEditEvidenceNarrow"`
 	ExperimentalMultiEditSkipFailed     bool `json:"experimentalMultiEditSkipFailed"`
-	ExperimentalLocalServer             bool `json:"experimentalLocalServer"`
 	ExperimentalTraceAsState            bool `json:"experimentalTraceAsState"`
 	// Task 846: change-data-home lab switch; gates the wizard's write path.
 	ExperimentalHomePointer bool `json:"experimentalHomePointer"`
@@ -1001,8 +1000,8 @@ type DesktopStartupSettingsView struct {
 	ExperimentalCurateContext bool `json:"experimentalCurateContext"`
 	// tl1378: review-hint prompt layer (boot snapshot).
 	ExperimentalReviewHint bool `json:"experimentalReviewHint"`
-	// ExperimentalLocalServer exposes the Settings → 本地服务 page (task 130).
-	ExperimentalLocalServer bool `json:"experimentalLocalServer"`
+	// tl2493：ExperimentalLocalServer 视图字段随入口常显退役（页面恒显）。
+
 	// Task 161: transcript cache tuning (max resident tab states + the two
 	// transcript budgets). Applied by the frontend on startup; changes take
 	// effect after a restart.

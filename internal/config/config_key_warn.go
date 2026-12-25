@@ -51,6 +51,9 @@ var deprecatedConfigKeys = map[string]string{
 	"desktop.autopilot":                   "retired key (tl1741): new desktop sessions always default to autopilot (requires autopilot_max_runtime); per-session autopilot state is unaffected",
 	"agent.experimental_session_collab":   "retired key (tl1741): multi-session collaboration is now always on — the switch was removed",
 	"desktop.experimental_session_collab": "retired key (tl1741): [desktop] mirror of the collaboration switch; the [agent] key retired with it",
+	// tl2493：「本地服务」入口常显，入口可见性开关退役（键消亡）。旧值不写
+	// 任何真实开关——网关/ACP/CDP 各有独立键，与本键从无读写关系。
+	"desktop.experimental_local_server": "retired key (tl2493): the Settings → Local services page is now always shown — the visibility switch was removed (gateway/ACP/CDP keep their own real switches)",
 	// tl2179（实验室开关转正批）：能力组披露+session_hub 聚合三件常开，键消亡。
 	"agent.experimental_capability_groups":    "retired key (tl2179): capability-group disclosure + session_hub aggregation are always on and the nine collab tools are hub-fronted — the switch was removed",
 	"desktop.experimental_collab_hub":         "retired key (tl1741): the collaboration-hub entry is now always shown — the switch was removed",

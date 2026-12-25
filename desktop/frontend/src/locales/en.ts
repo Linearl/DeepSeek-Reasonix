@@ -3064,8 +3064,9 @@ export const en = {
 "settings.feedbackNudgeHint": "When on, the AI appends one feedback-inbox invitation after finishing a task (each trigger costs one extra model round — added overhead) and adds a non-interrupting closing hint after a mid-turn correction. Requires the feedback inbox master switch; changes apply after a restart. Off by default.",
 "settings.feedbackNudge.on": "On",
 "settings.feedbackNudge.off": "Off",
-"settings.localServer": "Local server",
-"settings.localServerHint": "Shows Settings → Local server: LAN / Tailscale remote gateway and port controls. The gateway binds 0.0.0.0. Experimental, off by default.",
+// tl2493: settings.localServer / localServerHint / localServer.on / localServer.off
+// retired with the lab 「资源治理 → 本地服务」 row (the page itself speaks
+// through the localserver.* key family; the entry is always shown now).
 "settings.homePointer": "Data home",
 "settings.homePointer.hint": "Move the Reasonix data home (config/skills/session index/credentials) to a location you choose. Experimental, off by default; on, the wizard runs a transactional migration (copy -> verify -> atomic pointer swap -> rollback on failure). Read the six risks first.",
 "settings.homePointer.on": "On",
@@ -3214,8 +3215,6 @@ export const en = {
   "tasklist.list.sort.desc": "Descending",
   "tasklist.list.note.leftover": "Leftover: {note}",
   "tasklist.list.note.blocked": "Blocked: {note}",
-"settings.localServer.on": "On",
-"settings.localServer.off": "Off",
 "settings.cacheTuning": "Cache size tuning",
 "settings.cacheTuningHint": "Tune session cache budgets: resident tab states, transcript body and render caches. The panel stays visible and editable at all times; the switch decides whether the tuned values take effect - while it is off the defaults apply (24 tabs / 192 MB / 256 MB) and edits are saved but inert. Turning the switch on applies them immediately, no restart. Experimental, off by default.",
 "settings.cacheTuning.inactiveHint": "The switch is currently off: the values below can be saved, but the defaults apply (24 tabs / 192 MB / 256 MB). Turning the switch on applies them immediately, no restart.",

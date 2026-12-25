@@ -156,10 +156,10 @@ type DesktopConfig struct {
 	// it only means anything with the feedback feature itself on, so the
 	// runtime gate ANDs it with ExperimentalFeedback (FeedbackNudgeEnabled).
 	ExperimentalFeedbackNudge bool `toml:"experimental_feedback_nudge"`
-	// ExperimentalLocalServer exposes the Settings → 本地服务 page and its
-	// serve-pool gateway controls (task 130). It ships off: the gateway binds
-	// 0.0.0.0, so it stays behind an explicit opt-in.
-	ExperimentalLocalServer bool `toml:"experimental_local_server"`
+	// tl2493：ExperimentalLocalServer 字段随「本地服务」入口常显退役（键
+	// 消亡，deprecated 清单承接）。它只管入口可见性：网关/ACP/CDP 各有真实
+	// 开关，退役不受影响。
+
 	// ExperimentalParallelFullAccess trusts product-managed worktree roots as
 	// write surfaces for the parent session and sub-agent write_paths (task 127).
 	// It ships off so production confinement is unchanged. Env

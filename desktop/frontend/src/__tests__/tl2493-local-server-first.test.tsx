@@ -42,10 +42,37 @@ function ok(value: boolean, label: string) {
 // ── ② source-level: nav stays IPC-free ──
 const panelSource = readFileSync(new URL("../components/SettingsPanel.tsx", import.meta.url), "utf8");
 ok(!panelSource.includes("ServePoolStatus("), "BREAK-IF-RED ②: SettingsPanel (nav owner) never CALLS ServePoolStatus (comment mentions allowed, invocations are not)");
-for (const key of ["localserver.card.gatewayTitle", "localserver.card.acpTitle", "localserver.card.cdpTitle"]) {
-  ok(panelSource.includes(key), `③ skeleton fallback carries the card title key ${key}`);
+
+// ── tl2493 §2 retirement pins: the entry-visibility switch is extinct ──
+// Front-end half of the Go mirror pin (settings_retired_local_server_tl2493_test.go):
+// the bridge declaration / browser mock / view types / lab layouts / light
+// keys must not carry the retired key — any face coming back turns these red.
+const bridgeSource = readFileSync(new URL("../lib/bridge.ts", import.meta.url), "utf8");
+const mockSource = readFileSync(new URL("../lib/bridgeBrowserMock.ts", import.meta.url), "utf8");
+const viewTypesSource = readFileSync(new URL("../lib/settingsViewTypes.ts", import.meta.url), "utf8");
+const wireTypesSource = readFileSync(new URL("../lib/types.ts", import.meta.url), "utf8");
+// Comment mentions of the retirement are allowed; the pins match CODE shapes
+// (declarations / predicates / table entries) so a doc line never false-greens.
+ok(!bridgeSource.includes("SetExperimentalLocalServer("), "BREAK-IF-RED §2: bridge.ts no longer declares SetExperimentalLocalServer");
+ok(!mockSource.includes("SetExperimentalLocalServer"), "BREAK-IF-RED §2: bridgeBrowserMock no longer mocks SetExperimentalLocalServer");
+ok(!viewTypesSource.includes("experimentalLocalServer?:"), "BREAK-IF-RED §2: settingsViewTypes drops the retired view field");
+ok(!wireTypesSource.includes("experimentalLocalServer?:"), "BREAK-IF-RED §2: wire types drop the retired field");
+for (const [name, file] of [["lab-layout.yaml", "../lab/lab-layout.yaml"], ["labLayoutDefault.ts", "../lab/labLayoutDefault.ts"], ["labLightKeys.ts", "../lab/labLightKeys.ts"], ["experimentTiers.ts", "../lib/experimentTiers.ts"]] as const) {
+  const src = readFileSync(new URL(file, import.meta.url), "utf8");
+  ok(
+    !src.includes('"localServer"') && !src.includes("experimentalLocalServer:") && !src.includes("experimentalLocalServer?") && !src.includes("experimental_local_server") && !/\| "localServer"/.test(src),
+    `BREAK-IF-RED §2: ${name} drops the retired id/key code face (键消亡清账)`,
+  );
 }
-ok(panelSource.includes('data-testid="lsp-skeleton"'), "③ the skeleton fallback is pinned behind a stable testid");
+const labSectionSource = readFileSync(new URL("../components/ExperimentalLabSection.tsx", import.meta.url), "utf8");
+ok(!labSectionSource.includes("lab-toggle-localServer"), "BREAK-IF-RED §2: the lab 资源治理 card drops the localServer row");
+ok(!labSectionSource.includes("SetExperimentalLocalServer("), "BREAK-IF-RED §2: the lab section no longer wires the retired setter");
+const skeletonSource = readFileSync(new URL("../components/LocalServerSkeleton.tsx", import.meta.url), "utf8");
+for (const key of ["localserver.card.gatewayTitle", "localserver.card.acpTitle", "localserver.card.cdpTitle"]) {
+  ok(skeletonSource.includes(key), `③ skeleton fallback carries the card title key ${key}`);
+}
+ok(skeletonSource.includes('data-testid="lsp-skeleton"'), "③ the skeleton fallback is pinned behind a stable testid");
+ok(panelSource.includes("<LocalServerSkeleton />"), "③ the localserver tab wires LocalServerSkeleton as the Suspense fallback");
 
 // ── ④ three-locale parity for the card-title keys ──
 for (const [locale, file] of [["zh", "zh.ts"], ["en", "en.ts"], ["zh-TW", "zh-TW.ts"]] as const) {
@@ -57,7 +84,6 @@ for (const [locale, file] of [["zh", "zh.ts"], ["en", "en.ts"], ["zh-TW", "zh-TW
 }
 
 // ── ①/② DOM: full panel mount with a controlled app.Settings ──
-let settingsResolve: ((v: unknown) => void) | null = null;
 let servePoolStatusCalls = 0;
 function installBackend(settings: Promise<unknown>) {
   servePoolStatusCalls = 0;
@@ -113,7 +139,7 @@ ok(servePoolStatusCalls === 0, "② opening settings with s pending made zero Se
 //    page is enterable. 旧过滤在全关形态下让入口恒消失。
 const allOff = { ...baseSettings("standard"), experimentalLocalServer: false, experimentalACPListen: false, experimentalCDPDebugPort: false } as unknown as Record<string, unknown>;
 let resolveSettings: (v: unknown) => void = () => {};
-installBackend(new Promise<void>((resolve) => { resolveSettings = resolve; }));
+installBackend(new Promise<void>((resolve) => { resolveSettings = resolve as unknown as (v: unknown) => void; }));
 screen = await mountPanel();
 ok(navButton(screen) !== null, "① all-off pending snapshot → Local server nav item still visible");
 await act(async () => { resolveSettings(allOff); });

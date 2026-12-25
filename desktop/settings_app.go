@@ -208,7 +208,6 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		view.ExperimentalAutoLoadOlder = cfg.Agent.ExperimentalAutoLoadOlder
 		view.CollabInboxMerge = config.NormalizeCollabInboxMerge(cfg.Agent.CollabInboxMerge)
 		view.CollabGuidanceMerge = cfg.Agent.CollabGuidanceMerge
-		view.ExperimentalLocalServer = cfg.Desktop.ExperimentalLocalServer
 		// tl2432: cache-tuning readback rides the boot snapshot. The Task 161
 		// view fields existed below but were never populated on any load path
 		// (and the only frontend consumer was the useDesktopPreferences hook,
@@ -570,7 +569,6 @@ func (a *App) Settings() SettingsView {
 		// tl2053 B2：视图装配随字段退役删除（两能力恒开）。
 		// tl1817: MiMo TTS transport gate readback (click-time live read).
 		ExperimentalMimoTts:       cfg.Desktop.ExperimentalMimoTts,
-		ExperimentalLocalServer:   cfg.Desktop.ExperimentalLocalServer,
 		ExperimentalHomePointer:   cfg.Desktop.ExperimentalHomePointer,
 		ExperimentalJsonlZstd:     cfg.Desktop.ExperimentalJsonlZstd,
 		MaxCachedTabs:             cfg.Desktop.MaxCachedTabs,

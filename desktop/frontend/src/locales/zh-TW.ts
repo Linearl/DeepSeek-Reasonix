@@ -2312,8 +2312,9 @@ export const zhTW: Record<DictKey, string> = {
 "settings.feedbackNudgeHint": "開啟後：AI 完成工作時附加一次意見箱提問（每次觸發多一輪模型呼叫，會增加開銷）；使用者插話糾正時附上一條不打斷任務的收尾提示。需先開啟「AI意見箱」主開關；變更後重啟生效。預設關閉。",
 "settings.feedbackNudge.on": "開",
 "settings.feedbackNudge.off": "關",
-"settings.localServer": "本地服務",
-"settings.localServerHint": "顯示「設定 → 本地服務」頁：區網 / Tailscale 遠端閘道與連接埠設定。閘道監聽 0.0.0.0，實驗特性，預設關閉。",
+// tl2493：settings.localServer / localServerHint / localServer.on / localServer.off
+// 四鍵隨實驗室「資源治理 → 本地服務」行退役摘除（頁面本體文案走
+// localserver.* 鍵族，入口常顯後無 lab 行）。
 "settings.homePointer": "資料目錄",
 "settings.homePointer.hint": "把 Reasonix 資料目錄（設定/技能/工作階段索引/憑證）遷到自選位置。實驗特性：預設關閉；開啟後走交易式遷移（複製→校驗→原子切換指標→失敗回滾）。請先讀完精靈裡的六條風險。",
 "settings.homePointer.on": "開啟",
@@ -2461,8 +2462,6 @@ export const zhTW: Record<DictKey, string> = {
   "tasklist.list.sort.desc": "降序",
   "tasklist.list.note.leftover": "餘量：{note}",
   "tasklist.list.note.blocked": "阻塞：{note}",
-"settings.localServer.on": "開",
-"settings.localServer.off": "關",
 "settings.cacheTuning": "快取大小調整",
 "settings.cacheTuningHint": "調整會話快取預算：駐留會話的 tab 狀態數、正文與渲染快取上限。面板入口始終可見、隨時可調；但開關決定調好的值是否生效——開關關閉時一律使用預設值（24 tab / 192 MB / 256 MB），改動僅儲存不生效，開啟開關後立即生效，無需重啟。實驗特性，預設關閉。",
 "settings.cacheTuning.inactiveHint": "開關目前為關：下方數值可以儲存，但目前使用預設值（24 tab / 192 MB / 256 MB）；開啟開關後立即生效，無需重啟。",

@@ -2391,8 +2391,8 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   SetExperimentalFeedback(enabled: boolean): Promise<void>;
   // Task 172: feedback touchpoint dial (T1 completion + T2 steer); boot snapshot.
   SetExperimentalFeedbackNudge(enabled: boolean): Promise<void>;
-  // Task 130: Settings → 本地服务 page (experimental).
-  SetExperimentalLocalServer(enabled: boolean): Promise<void>;
+  // tl2493：SetExperimentalLocalServer 桥接声明随入口常显退役（Go 绑定方法
+  // 已删，声明回潮=对偶钉红）。
   // Task 846: change-data-home lab card gate (experimental; wizard write path re-checks).
   SetExperimentalHomePointer(enabled: boolean): Promise<void>;
   // tl-1174: cold-session transcript zstd archive gate (experimental; sweep reads per tick).

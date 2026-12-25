@@ -3034,8 +3034,9 @@ export const zh: Record<DictKey, string> = {
 "settings.feedbackNudgeHint": "开启后：AI 完成工作时追加一次意见箱提问（每触发一次多一轮模型调用，会增加开销）；用户插话纠正时附一条不打断任务的收尾提示。需先开启「意见箱」主开关；改动重启后生效。默认关闭。",
 "settings.feedbackNudge.on": "开",
 "settings.feedbackNudge.off": "关",
-"settings.localServer": "本地服务",
-"settings.localServerHint": "显示「设置 → 本地服务」页：局域网 / Tailscale 远程网关与端口配置。网关监听 0.0.0.0，实验特性，默认关闭。",
+// tl2493：settings.localServer / localServerHint / localServer.on / localServer.off
+// 四键随实验室「资源治理 → 本地服务」行退役摘除（页面本体文案走
+// localserver.* 键族，入口常显后无 lab 行）。
 "settings.homePointer": "数据目录",
 "settings.homePointer.hint": "把 Reasonix 数据目录（配置/技能/会话索引/凭据）迁到自选位置。实验特性：默认关闭；开启后走事务化迁移（复制→校验→原子切换指针→失败回滚）。请先读完向导里的六条风险。",
 "settings.homePointer.on": "开启",
@@ -3183,8 +3184,6 @@ export const zh: Record<DictKey, string> = {
   "tasklist.list.sort.desc": "降序",
   "tasklist.list.note.leftover": "余量：{note}",
   "tasklist.list.note.blocked": "阻塞：{note}",
-"settings.localServer.on": "开",
-"settings.localServer.off": "关",
 "settings.cacheTuning": "缓存调优",
 "settings.cacheTuningHint": "调整会话缓存预算：驻留会话的 tab 状态数、正文与渲染缓存上限。面板入口始终可见、随时可调；但开关决定调好的值是否生效——开关关闭时一律使用默认值（24 个标签 / 192 MB / 256 MB），改动仅保存不生效，打开开关后立即生效，无需重启。实验特性，默认关闭。",
 "settings.cacheTuning.inactiveHint": "开关当前为关：下方数值可以保存，但当前使用默认值（24 个标签 / 192 MB / 256 MB）；打开开关后立即生效，无需重启。",

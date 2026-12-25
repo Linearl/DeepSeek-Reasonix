@@ -741,19 +741,20 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
       // 实验室清理令）：卡头聚合说明行下架（件③①，组头已表达）；复用池
       // 无开关展示行下架（件③②，仅撤展示——实现与键保留、常开语义不变）；
       // ACP 常驻监听成员行移组「本地服务」页（件②，仅归组——键/语义/重启
-      // 要求不动）。卡内余四成员（键/setter/档位零变化）。
+      // 要求不动）。tl2493：localServer 成员行随入口常显退役出卡（键消亡），
+      // 卡内余三成员（键/setter/档位零变化）。
       entries: [
         // tl1309 卡③：资源治理（合并卡，742/782/961 条目级合并先例）——孤儿
-        // 回收 + 本地服务两散条，加 GC 策略与闲置释放两参数卡（自存储组迁入，
+        // 回收散条，加 GC 策略与闲置释放两参数卡（自存储组迁入，
         // 字段绑定仍在 labParamFields，值语义单源）。tl1855：复用池展示行与
-        // ACP 常驻监听行出卡（件③②/件②）。容器档 = 成员最高档（孤儿回收/
-        // GC/闲置三推荐压过本地服务可选 → 推荐，原稳定源=复用池展示行已撤）；
-        // 卡灯=三个活键家族减 ACP（移组后不再驱动本卡灯）。
+        // ACP 常驻监听行出卡（件③②/件②）。tl2493：本地服务成员行随入口
+        // 常显退役出卡（键消亡，服务页三卡承载）。容器档 = 成员最高档；
+        // 卡灯=孤儿回收活键家族（localServer 出灯）。
         {
           id: "resourceGovernance",
           labelKey: "settings.resourceGovernance",
           tier: "recommended",
-          onKeys: ["experimentalOrphanHandling", "experimentalLocalServer"],
+          onKeys: ["experimentalOrphanHandling"],
           members: [
             // 孤儿资源回收清理（原 infra 独立卡，推荐档——992 随复用池升推荐）。
             { id: "orphanHandling", labelKey: "settings.orphanHandling", tier: "recommended" },
@@ -762,9 +763,7 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
             // GC 策略旋钮（原存储组 kind:param 参数卡，tl1286）。
             // tl1487 七组①：可选→推荐，建议值 100。
             { id: "gcPercent", labelKey: "settings.gcPercent", tier: "recommended" },
-            // 本地服务（原 infra 独立卡；tl1265 第2轮：未稳定→可选；
-            // tl1569 第4轮：可选→推荐——观察期满 28 天、≥49 天零报障）。
-            { id: "localServer", labelKey: "settings.localServer", tier: "recommended" },
+            // tl2493：本地服务成员行随入口常显退役出布局（键消亡，服务页三卡承载）。
           ],
           alwaysOn: true,
         },

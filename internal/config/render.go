@@ -329,11 +329,9 @@ var labFeatureTiers = []labFeatureTier{
 	// verified；新键落地前旧键仍生效，行为零变化）。
 	{"tabModeTint", LabTierRetired, []string{"tab_permission_indicator", "experimental_tab_mode_tint"}, "infra"},                                                         // 任务 651：标签权限指示三档（badge|off|background），后者为 504 legacy 别名键
 	{"orphanHandling", LabTierRecommended, []string{"experimental_orphan_handling", "experimental_orphan_lease_reclaim", "experimental_recovery_orphan_sweep"}, "infra"}, // 后两个为 task 449 迁移遗留键；任务 992：随复用池升推荐（用户 1018）
-	// tl1265 第2轮（2026-11-13 拍板 dec-73872eee136e22de）：未稳定→可选——
-	// 四采样点 ≥21 天持续开启零报障，正面使用实例 tl1536（二维码分享；前端同步）。
-	// tl1569 第4轮（2026-12-11 拍板 dec-63c3c85b04a1e611）：可选→推荐——
-	// 上轮升观察期满 28 天、≥49 天零报障（前端同步）。
-	{"localServer", LabTierRecommended, []string{"experimental_local_server"}, "infra"},
+	// tl2493：localServer 条目随「本地服务」入口常显退役出表A（键消亡，
+	// deprecated 承接；前端档位注册表同步退役，562 双侧门禁）。
+
 	// ── tool-opt（工具优化，4 项；815 登记窗口：789 证据门宽松转正入表；
 	//    943 族拆两卡：multiEditInjection 独立入表；979 capabilityGroups
 	//    自 labNonFeatureKeys 豁免表转正入表）──
@@ -786,7 +784,7 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 		// every save and the lab switch would flip itself back off.
 		fmt.Fprintf(&b, "experimental_acp_listen = %v   # desktop: resident ACP listener (task 790; loopback-only TCP, one client surface per connection; restart to apply)\n", c.Desktop.ExperimentalACPListen)
 		fmt.Fprintf(&b, "acp_listen_port = %d   # desktop: resident ACP listener port on 127.0.0.1 (task 790; 0 = default 8790)\n", c.Desktop.ACPListenPort)
-		fmt.Fprintf(&b, "experimental_local_server = %v   # desktop: expose Settings → Local server (task 130)\n", c.Desktop.ExperimentalLocalServer)
+		// tl2493：experimental_local_server 渲染行随入口常显退役（键消亡，保存掉行）。
 		// Task 846: fixed-key-set rule — an unlisted key would be dropped on
 		// every save and the lab switch would flip itself back off.
 		fmt.Fprintf(&b, "experimental_home_pointer = %v   # desktop: expose the change-data-home lab card + transactional migration wizard (task 846; off = no entry, no pointer file, zero behaviour)\n", c.Desktop.ExperimentalHomePointer)

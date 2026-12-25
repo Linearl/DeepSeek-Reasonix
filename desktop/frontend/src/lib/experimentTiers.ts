@@ -142,7 +142,9 @@ export type TierFeatureId =
   // tl1487 七组③：pathRules 随 tl134 整卡移除出表出类型（未稳定档；配置键
   // 整链退役，存量键走 deprecated 清单）。
   | "orphanHandling"
-  | "localServer"
+  // tl2493：localServer 随入口常显退役出表出类型（配置键消亡，deprecated
+  // 清单承接存量手写键；设置 → 集成与连接 → 本地服务 恒显，
+  // 网关/ACP/CDP 各有真实开关；Go 渲染表条目同步退役，562 双侧一致门禁）。
   // 任务 603:「工具优化」族首件 (edit readBack + evidence gate linkage).
   // 任务 943：族拆两卡——本 id 收窄为 readBack 面；multi_edit 直注独立 id。
   | "toolOptimizations"
@@ -477,12 +479,8 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   // 任务 992：orphanHandling 随复用池升推荐（用户 1018）——本注册表
   // 2026-10-19 随 1005 一并补同步（992 漏同步 drift 收口）。
   orphanHandling: "recommended",
-  // tl1265 第2轮（2026-11-13 拍板 dec-73872eee136e22de）：未稳定→可选——
-  // 四采样点 ≥21 天持续开启零报障，正面使用实例 tl1536（二维码分享）。
-  // tl1569 第4轮（2026-12-11 拍板 dec-63c3c85b04a1e611）：可选→推荐——
-  // 上轮升观察期满 28 天、≥49 天持续开启三面零报障（tl2061 邻近增强已验证）；
-  // 本地服务是远程/CDP/调试场景入口，关闭即失去该面。
-  localServer: "recommended",
+  // tl2493：localServer 档位条目随入口常显退役出表（原 tl1265 第2轮
+  // 未稳定→可选、tl1569 第4轮 可选→推荐——面位职责已由服务页三卡承载）。
   // ── tool-opt（工具优化，2 项；任务 943 拆分；tl2179：979 capabilityGroups
   // 随开关退役出表，能力组披露/session_hub 聚合常开）──
   // 任务 783④：编辑读回（readBack）随 22.5 交付转正——未稳定→推荐

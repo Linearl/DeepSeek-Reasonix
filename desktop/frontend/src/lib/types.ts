@@ -3012,8 +3012,7 @@ export interface DesktopStartupSettingsView {
   experimentalMultiEditErrorDetail?: boolean;
   experimentalMultiEditEvidenceNarrow?: boolean;
   experimentalMultiEditSkipFailed?: boolean;
-  /** Local-server page experiment switch (task 130); off unless the user opts in. */
-  experimentalLocalServer?: boolean;
+  // tl2493：experimentalLocalServer 随入口常显退役（页面恒显，键消亡）。
   /** Task 846: change-data-home lab switch; gates the migration wizard write path. */
   experimentalHomePointer?: boolean;
   /** Trace-as-State compaction experiment (task 60); off unless the user opts in. */

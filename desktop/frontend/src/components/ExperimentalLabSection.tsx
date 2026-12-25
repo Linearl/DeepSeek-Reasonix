@@ -15,7 +15,7 @@ import LabBulkToggleDialog from "./LabBulkToggleDialog";
 import { useProviderT as useT } from "../lib/providerSettingsLocale";
 import { QuickCommandsManagerDialog } from "./QuickCommandsManagerDialog";
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Activity, FlaskConical, Folder, FolderLock, RefreshCw, Server, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Volume2, Zap } from "lucide-react";
+import { Activity, FlaskConical, Folder, FolderLock, RefreshCw, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Volume2, Zap } from "lucide-react";
 import { setCollabInboxOpen } from "./CollabInboxPanel";
 import { app } from "../lib/bridge";
 import { formatBytes } from "../lib/format";
@@ -1017,8 +1017,9 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
               （用户 20261127 实验室清理令）：资源治理合并卡 pane——卡头聚合
               说明行下架（件③①，组头已表达）；runtimeReuse 无开关展示行
               下架（件③②，仅撤展示——复用池常开实现与键保留）；acpListen
-              行移组「本地服务」页（件②，键/语义/重启要求不动）。卡内余
-              orphanHandling/localServer 两 feature 行 + idleReleaseMinutes/
+              行移组「本地服务」页（件②，键/语义/重启要求不动）。tl2493：
+              localServer 行随入口常显退役出卡。卡内余 orphanHandling 一条
+              feature 行 + idleReleaseMinutes/
               gcPercent 两参数行（LAB_PARAM_FIELDS 注册表绑定，值语义单源）。 */}
           {selected === "resourceGovernance" && (
             <>
@@ -1072,21 +1073,10 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                   }}
                 />
               </SettingsField>
-              {/* 成员行 4：本地服务（原 infra 独立卡）。 */}
-              <SettingsField testId="lab-toggle-localServer" label={labLabel("localServer", t("settings.localServer"))} hint={t("settings.localServerHint")} icon={<Server size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalLocalServer) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(() => app.SetExperimentalLocalServer(on))}
-                    >
-                      {t(on ? "settings.localServer.on" : "settings.localServer.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
+              {/* tl2493：成员行「本地服务」随入口常显退役出卡——入口可见性
+                  不再是可配置面（设置 → 集成与连接 → 本地服务 恒显），键
+                  experimental_local_server 消亡（deprecated 承接存量手写键）；
+                  网关/ACP/CDP 启停归服务页各自真实开关。 */}
             </>
           )}
           {/* tl 1097：日志管理（可观测性组参数卡）——专用 pane，比通用
