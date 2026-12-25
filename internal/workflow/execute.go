@@ -419,9 +419,27 @@ func (s *runState) runGate(ctx context.Context, n *Node) error {
 		}
 		last = res
 		if res.ExitCode == 0 {
+			// tl2487: a require_tests gate must see tests actually run before
+			// exit 0 counts — an unmet or undecidable requirement never takes
+			// the pass branch below, and never enters the fixer loop.
+			if n.RequireTests != "" {
+				if gap := requireTestsGap(n, res); gap != "" {
+					return s.gateRequireUnmet(n, res, round, gap)
+				}
+			}
 			s.gatePassed[n.ID] = true
 			s.output[n.ID] = res.Output
-			s.verifs = append(s.verifs, fmt.Sprintf("%s (exit 0)", n.Command))
+			if n.RequireTests != "" {
+				// The hit evidence is part of what "passed" means here; name it
+				// so the report can be checked against the run's target.
+				if v := requireTestsVerdict(n, res); v.Judgable {
+					s.verifs = append(s.verifs, fmt.Sprintf("%s (exit 0, tests ran in %d package(s))", n.Command, v.Ran))
+				} else {
+					s.verifs = append(s.verifs, fmt.Sprintf("%s (exit 0)", n.Command))
+				}
+			} else {
+				s.verifs = append(s.verifs, fmt.Sprintf("%s (exit 0)", n.Command))
+			}
 			s.status[n.ID] = stDone
 			s.term[n.ID] = termPassed
 			s.emit(n, event.WorkflowNodeGatePassed, round, "exit 0")
