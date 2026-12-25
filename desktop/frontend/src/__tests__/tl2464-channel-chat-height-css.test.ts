@@ -131,6 +131,25 @@ function stripMedia(source: string): string {
   return out;
 }
 
+// 扫出命中 .channel-chat 本体（不含 __ 子件/-- 修饰符）且声明了 padding
+// 或 padding-* 的规则选择器清单。
+const CHAT_BASE_SELECTOR = /\.channel-chat(?![A-Za-z0-9_-])/;
+function chatPaddingRules(source: string): string[] {
+  const hits: string[] = [];
+  const rule = /([^{}]+)\{([^{}]*)\}/g;
+  let match: RegExpExecArray | null;
+  while ((match = rule.exec(source)) !== null) {
+    const selectors = match[1].split(",").map((part) => part.trim());
+    if (
+      selectors.some((selector) => CHAT_BASE_SELECTOR.test(selector))
+      && /(?:^|;)\s*padding(?:-[a-z-]+)?\s*:/.test(match[2])
+    ) {
+      hits.push(selectors.join(","));
+    }
+  }
+  return hits;
+}
+
 console.log("\ntl2464 channel-chat height contract css");
 
 // ── 1. .channel-chat 高度由父级给界（B1 对偶） ────────────────────────────
@@ -203,14 +222,15 @@ ok(
     && padY >= 8 && padY <= 12 && padX >= 8 && padX <= 16,
   `留白取值合理（垂直 ${padY}px∈[8,12] 水平 ${padX}px∈[8,16]，与既有 6-16px 节奏同量级）`,
 );
+const unconditionalChatPadding = chatPaddingRules(unconditionalStyles);
 ok(
-  finalDeclaration(unconditionalStyles, ".channel-chat", "padding") === undefined
-    && finalDeclaration(unconditionalStyles, hubChatSelector, "padding") === undefined,
-  "A2' 正常视口零回归：无条件规则面未给 .channel-chat / Hub 聊天容器加 padding（≤780px 与修前一致）",
+  unconditionalChatPadding.length === 0,
+  `A2' 正常视口零回归：无条件规则面未给 .channel-chat 本体加 padding（≤780px 与修前一致；实测=${unconditionalChatPadding.join(" | ") || "无"}）`,
 );
+const highChatPadding = highViewportBodies.flatMap((body) => chatPaddingRules(body));
 ok(
-  highViewportBodies.every((body) => finalDeclaration(body, ".channel-chat", "padding") === undefined),
-  "留白规则只命中 Hub 壳内 .collab-chat-view__body > .channel-chat（独立面板 .collab-group-panel 零影响）",
+  highChatPadding.length === 1 && highChatPadding[0] === hubChatSelector,
+  `留白规则仅一条且只命中 Hub 壳内 ${hubChatSelector}（独立面板 .collab-group-panel 零影响；实测=${highChatPadding.join(" | ") || "无"}）`,
 );
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
