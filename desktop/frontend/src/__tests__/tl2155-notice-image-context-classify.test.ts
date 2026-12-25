@@ -1,10 +1,10 @@
 // Run: tsx --tsconfig tsconfig.tsx-runner.json src/__tests__/tl2155-notice-image-context-classify.test.ts
-// tl2155 分类器行为钉：HOST_BLOCK_TAGS 补 reasonix-image-context（图片理解
-// 摘要块，internal/imageinput/summary_content.go 发射，模型无原生视觉时
-// AppendSummary 进用户轮 provider 文本；tl2133 同族防御性补齐）。含该块的
-// notice 文本必须命中折叠分类；镜像与 Go 注册表（internal/agent/preview.go）
-// 集合一致性由 Go 侧 TestFrontendHostBlockTagsMirrorRegistry 钉死，本文件
-// 只钉前端行为。
+// tl2155 分类器行为钉：reasonix-image-context（图片理解摘要块，
+// internal/imageinput/summary_content.go 发射，模型无原生视觉时
+// AppendSummary 进用户轮 provider 文本；tl2133 同族防御性补齐）折叠分类在位。
+// tl2508 起锚点表收口 SSOT 生成件（injectionVisibility.generated.json），
+// 与 Go 注册表（internal/agent/preview.go）集合一致性由 Go 侧
+// TestFrontendHostBlockTagsMirrorRegistry（改钉生成件）钉死，本文件只钉前端行为。
 
 import { isHostProtocolNoticeText } from "../lib/hostProtocolNotice";
 

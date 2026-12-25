@@ -84,18 +84,21 @@ func TestStripTransientUserBlocksSparesInlineDecisionPatternsMention(t *testing.
 	}
 }
 
-// 全量扫描断言①：前端镜像（hostProtocolNotice.ts HOST_BLOCK_TAGS 注释自认
-// 「TransientUserBlockTags 的前端镜像」）必须与 Go 注册表集合相等——两边
-// 漂移任一方向即红（tl2133 判例：两边同漏 decision-patterns，镜像同步补）。
+// 全量扫描断言①（tl2508 改版）：前端手工镜像（hostProtocolNotice.ts
+// HOST_BLOCK_TAGS）已退役为 SSOT 生成件（injectionVisibility.generated.json
+// ← rules.json 字节级复制）；本钉改钉「生成件 host_transient_block tags ==
+// Go 注册表」——生成件↔权威文件字节相等由 injectionvisibility 包
+// TestFrontendGeneratedCopyMatchesCanonical 钉死，本测试补注册表↔生成件直连，
+// 两边漂移任一方向即红（tl2133 判例：两边同漏 decision-patterns）。
 func TestFrontendHostBlockTagsMirrorRegistry(t *testing.T) {
-	path := filepath.Join("..", "..", "desktop", "frontend", "src", "lib", "hostProtocolNotice.ts")
+	path := filepath.Join("..", "..", "desktop", "frontend", "src", "lib", "injectionVisibility.generated.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("read frontend mirror: %v", err)
+		t.Fatalf("read frontend generated rules (先跑 go run scripts/generate-injection-visibility.go): %v", err)
 	}
-	m := regexp.MustCompile(`(?s)const HOST_BLOCK_TAGS: readonly string\[\] = \[(.*?)\];`).FindStringSubmatch(string(raw))
+	m := regexp.MustCompile(`(?s)"id":\s*"host_transient_block",\s*"action":\s*"[a-z]+",\s*"tags":\s*\[(.*?)\]`).FindStringSubmatch(string(raw))
 	if m == nil {
-		t.Fatalf("HOST_BLOCK_TAGS array not found in %s", path)
+		t.Fatalf("host_transient_block tags not found in %s", path)
 	}
 	front := map[string]bool{}
 	for _, tag := range regexp.MustCompile(`"([a-z][a-z0-9-]*)"`).FindAllStringSubmatch(m[1], -1) {
@@ -117,7 +120,7 @@ func TestFrontendHostBlockTagsMirrorRegistry(t *testing.T) {
 		}
 	}
 	if len(missingInFront) > 0 || len(extraInFront) > 0 {
-		t.Fatalf("frontend HOST_BLOCK_TAGS drifted from TransientUserBlockTags: missing=%v extra=%v", missingInFront, extraInFront)
+		t.Fatalf("frontend generated rules drifted from TransientUserBlockTags: missing=%v extra=%v", missingInFront, extraInFront)
 	}
 }
 
