@@ -1560,7 +1560,7 @@ export const CHECKS = [
   { feature: "468 provider 级 setter（config + desktop 桥接）", file: "internal/config/edit.go", patterns: ["func (c *Config) SetProviderModelHighSpeed"] },
   { feature: "468 desktop 桥接 setter（tl2065 收拢随迁 binds_settings.go）", file: "desktop/binds_settings.go", patterns: ["func (a *App) SetProviderModelHighSpeed", "applyModelConfigChange"] },
   { feature: "468 弹框勾选（总闸联动隐藏）", file: "desktop/frontend/src/components/ProviderModelDialog.tsx", patterns: ["highSpeedSwitchOn", "high-speed-model-toggle"] },
-  { feature: "468 编辑器草稿透传（保存不抹掉）+ 行内实时徽标", file: "desktop/frontend/src/components/SettingsPanel.tsx", patterns: ["highSpeedModelNames", "highSpeedModels: hsms", "high-speed-row-badge"] },
+  { feature: "468 编辑器草稿透传（保存不抹掉）+ 行内实时徽标（tl2494 拆 ProviderEditorModelPicker/ProviderModelDraftPicker 独立组件随件换代拆锚：状态行留 SettingsPanel、行内徽标迁 Picker）", file: "desktop/frontend/src/components/ProviderEditorModelPicker.tsx", patterns: ["highSpeedModelNames", "high-speed-row-badge"] },
   { feature: "468 前后端测试存续", file: "desktop/frontend/src/__tests__/task468-high-speed-model.test.tsx", patterns: ["high-speed-model-toggle", "connection save"] },
 
 
