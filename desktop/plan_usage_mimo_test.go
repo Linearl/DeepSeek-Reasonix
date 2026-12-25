@@ -275,6 +275,92 @@ model = "mimo-v2.5-pro"
 	})
 }
 
+// TestParseMimoTokenPlanUsageYearlyWindow pins tl2481 end to end: an annual
+// token plan (period spans a year) renders the yearly window instead of the
+// misleading monthly one, while a monthly period stays monthly. The missing-
+// period subtest is the 破坏即红 dual: a regression that demands period
+// start_at (or defaults a missing period to yearly) turns it red.
+func TestParseMimoTokenPlanUsageYearlyWindow(t *testing.T) {
+	cases := []struct {
+		name       string
+		body       string
+		wantWindow string
+		wantReset  string
+	}{
+		{
+			name:       "annual period maps to yearly",
+			body:       `{"quota":{"total_credits":1000,"used_credits":350,"remaining_credits":650},"period":{"start_at":"2026-03-01T00:00:00","end_at":"2027-02-28T00:00:00"},"plan_code":"mimo-coding","auto_renew":false}`,
+			wantWindow: "yearly",
+			wantReset:  "2027-02-28T00:00:00Z",
+		},
+		{
+			name:       "monthly period stays monthly",
+			body:       `{"quota":{"total_credits":1000,"used_credits":350,"remaining_credits":650},"period":{"start_at":"2026-12-01T00:00:00","end_at":"2027-01-01T00:00:00"}}`,
+			wantWindow: "monthly",
+			wantReset:  "2027-01-01T00:00:00Z",
+		},
+		{
+			name:       "missing period keeps monthly without crashing",
+			body:       `{"quota":{"total_credits":1000,"used_credits":350,"remaining_credits":650}}`,
+			wantWindow: "monthly",
+			wantReset:  "",
+		},
+		{
+			name:       "start-only period keeps monthly",
+			body:       `{"quota":{"total_credits":1000,"used_credits":350,"remaining_credits":650},"period":{"start_at":"2026-03-01T00:00:00"}}`,
+			wantWindow: "monthly",
+			wantReset:  "",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			windows, note, err := parseMimoTokenPlanUsage([]byte(tc.body))
+			if err != nil || note != "" {
+				t.Fatalf("parse = (%v, %q, %v), want a clean answer", windows, note, err)
+			}
+			if len(windows) != 1 {
+				t.Fatalf("windows = %d, want 1", len(windows))
+			}
+			got := windows[0]
+			if got.Window != tc.wantWindow {
+				t.Errorf("window = %q, want %q", got.Window, tc.wantWindow)
+			}
+			if got.Percent == nil || *got.Percent != 35 {
+				t.Errorf("percent = %v, want 35", got.Percent)
+			}
+			if got.ResetsAt != tc.wantReset {
+				t.Errorf("resetsAt = %q, want %q", got.ResetsAt, tc.wantReset)
+			}
+		})
+	}
+}
+
+// TestMimoPlanWindow pins the duration threshold directly: 40 days or less is
+// monthly, longer is yearly, and any unparseable or reversed pair falls back to
+// monthly.
+func TestMimoPlanWindow(t *testing.T) {
+	cases := []struct {
+		name           string
+		startAt, endAt string
+		want           string
+	}{
+		{"31-day monthly period", "2026-12-01T00:00:00", "2027-01-01T00:00:00", planWindowMonthly},
+		{"exactly 40 days stays monthly", "2026-01-01T00:00:00", "2026-02-10T00:00:00", planWindowMonthly},
+		{"41 days becomes yearly", "2026-01-01T00:00:00", "2026-02-11T00:00:00", planWindowYearly},
+		{"annual period", "2026-03-01T00:00:00", "2027-02-28T00:00:00", planWindowYearly},
+		{"missing both", "", "", planWindowMonthly},
+		{"missing start", "", "2027-02-28T00:00:00", planWindowMonthly},
+		{"missing end", "2026-03-01T00:00:00", "", planWindowMonthly},
+		{"garbage period", "not-a-date", "2027-02-28T00:00:00", planWindowMonthly},
+		{"reversed period", "2027-02-28T00:00:00", "2026-03-01T00:00:00", planWindowMonthly},
+	}
+	for _, tc := range cases {
+		if got := mimoPlanWindow(tc.startAt, tc.endAt); got != tc.want {
+			t.Errorf("%s: mimoPlanWindow(%q, %q) = %q, want %q", tc.name, tc.startAt, tc.endAt, got, tc.want)
+		}
+	}
+}
+
 // TestMimoPeriodInstant covers the zone-less UTC adapter directly: documented
 // shapes pass through as RFC3339, garbage has no reset instant.
 func TestMimoPeriodInstant(t *testing.T) {
