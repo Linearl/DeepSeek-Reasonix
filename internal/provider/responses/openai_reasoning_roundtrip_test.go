@@ -203,6 +203,99 @@ func TestOpenAIResponsesReasoningSummaryValueRoundTrip(t *testing.T) {
 	}
 }
 
+// Acceptance: the official OpenAI host must be classified as a vendor whose
+// Responses endpoint requires the summary field, and the synthesized fallback
+// for histories without raw reasoning items must then produce a summary.
+func TestOpenAIVendorSummaryRequiredFallbackForSynthesizedReasoning(t *testing.T) {
+	if got := DetectVendor("https://api.openai.com/v1"); got != "openai" {
+		t.Fatalf("DetectVendor = %q, want openai", got)
+	}
+	caps := capabilitiesFor(DetectVendor("https://api.openai.com/v1"))
+	if !caps.summaryRequired {
+		t.Fatalf("capabilitiesFor(openai).summaryRequired = false, want true")
+	}
+	input := messagesToInput([]provider.Message{
+		{Role: provider.RoleUser, Content: "hi"},
+		{Role: provider.RoleAssistant, Content: "answer", ReasoningContent: "hidden think", ReasoningID: "rs_1", ReasoningStatus: "completed"},
+	}, false, false, caps.summaryRequired)
+	count := 0
+	for _, rawItem := range input {
+		// Normalize through JSON: synthesized items hold native Go values
+		// ([]map[string]string), replayed items hold decoded []any.
+		encoded, _ := json.Marshal(rawItem)
+		var item map[string]any
+		_ = json.Unmarshal(encoded, &item)
+		if item["type"] != "reasoning" {
+			continue
+		}
+		count++
+		summaryField, _ := item["summary"].([]any)
+		if len(summaryField) != 1 {
+			t.Fatalf("synthesized reasoning item missing summary for openai vendor: %v", item)
+		}
+		first, _ := summaryField[0].(map[string]any)
+		if first["type"] != "summary_text" || first["text"] != "hidden think" {
+			t.Fatalf("synthesized summary altered: %v", first)
+		}
+		if item["id"] != "rs_1" || item["status"] != "completed" {
+			t.Fatalf("synthesized item lost id/status: %v", item)
+		}
+	}
+	if count != 1 {
+		t.Fatalf("expected one synthesized reasoning item, got %d", count)
+	}
+	// A legacy no-raw history on a vendor that does not demand summary keeps
+	// the old shape (no summary field) — the capability stays vendor-scoped.
+	plain := messagesToInput([]provider.Message{
+		{Role: provider.RoleAssistant, Content: "answer", ReasoningContent: "hidden think"},
+	}, false, false, false)
+	for _, rawItem := range plain {
+		encoded, _ := json.Marshal(rawItem)
+		var item map[string]any
+		_ = json.Unmarshal(encoded, &item)
+		if item["type"] != "reasoning" {
+			continue
+		}
+		if _, ok := item["summary"]; ok {
+			t.Fatalf("summary leaked to a vendor that does not require it: %v", item)
+		}
+	}
+}
+
+// On a summary-required endpoint a stored empty-shell reasoning item (no
+// summary key) is NOT replayed — the shell lacks the required field — and the
+// synthesized item carries the summary instead.
+func TestSummaryRequiredEndpointFallsBackToSynthesizedItemForEmptyShell(t *testing.T) {
+	shell := json.RawMessage(`{"id":"rs_1","type":"reasoning","status":"completed","content":null}`)
+	input := messagesToInput([]provider.Message{
+		{Role: provider.RoleAssistant, Content: "answer", ReasoningContent: "hidden think", ReasoningID: "rs_1", ReasoningStatus: "completed", ResponsesItems: []json.RawMessage{shell}},
+	}, false, false, true)
+	count := 0
+	for _, rawItem := range input {
+		encoded, _ := json.Marshal(rawItem)
+		var item map[string]any
+		_ = json.Unmarshal(encoded, &item)
+		if item["type"] != "reasoning" {
+			continue
+		}
+		count++
+		if item["id"] != "rs_1" || item["status"] != "completed" {
+			t.Fatalf("synthesized item lost id/status: %v", item)
+		}
+		summaryField, _ := item["summary"].([]any)
+		if len(summaryField) != 1 {
+			t.Fatalf("empty-shell replay must fall back to a summary-carrying item on summary-required endpoints: %v", item)
+		}
+		content, _ := item["content"].([]any)
+		if len(content) != 1 {
+			t.Fatalf("synthesized item lost reasoning content: %v", item)
+		}
+	}
+	if count != 1 {
+		t.Fatalf("expected one reasoning item, got %d", count)
+	}
+}
+
 // Defensive shape: a server that emits the reasoning item with no `summary`
 // key at all must still have that exact item replayed — a fallback to the
 // synthesized reasoning item (built from the delta text, content form) would

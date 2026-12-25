@@ -54,6 +54,7 @@ func (s *responseReasoningSnapshots) metadata() (string, string) {
 	_ = json.Unmarshal(s.items[len(s.items)-1], &item)
 	return item.ID, item.Status
 }
+
 // appendReasoningItems replays the stored server-issued reasoning items into
 // the next request's input verbatim and reports whether any item was replayed
 // (the caller then skips its synthesized fallback). A stored empty-shell item
