@@ -7258,12 +7258,18 @@ export const zh: Record<DictKey, string> = {
   "collabGroup.chat.humanMutedOff": "免扰：关",
   "collabGroup.chat.humanMutedHint": "开启后该群消息不产生通知；点开群聊仍可查看全部记录。",
   // tl2463: 发送者头像（默认关；全局一个开关、群聊详情为入口；成员行头像即自定义面）。
+  // tl2480: 头像预设库——详情点头像先弹预设网格；自定义降为弹窗底部二级入口。
   "collabGroup.chat.avatarsOn": "头像：开",
   "collabGroup.chat.avatarsOff": "头像：关",
-  "collabGroup.chat.avatarsHint": "开启后群聊消息行首显示发送者头像（对所有群聊生效）；点成员列表中的头像可自定义。",
+  "collabGroup.chat.avatarsHint": "开启后群聊消息行首显示发送者头像（对所有群聊生效）；点成员列表中的头像可从预设头像中选择或添加自定义头像。",
   "collabGroup.chat.avatarUpload": "更换{name}的头像",
   "collabGroup.chat.avatarRemove": "移除头像",
   "collabGroup.chat.avatarSetFailed": "头像设置失败（图片无法读取或存储空间不足）。",
+  "collabGroup.chat.avatarPickTitle": "选择{name}的头像",
+  "collabGroup.chat.avatarPresetLabel": "预设头像 {name}",
+  "collabGroup.chat.avatarCustomLabel": "自定义头像 {n}",
+  "collabGroup.chat.avatarAddCustom": "添加自定义头像",
+  "collabGroup.chat.avatarPickEmpty": "暂无可用预设头像，可添加自定义头像。",
   // tl1406：human 群未设副管理员时未 @ 发言零投递——发送后的如实提示（Q3）。
   "collabGroup.chat.deputylessHint": "本群未设副管理员：这条消息不会推送给任何会话（成员仍可在历史中查看）。可在成员列表设为副管理员后重发，或直接 @ 具体成员。",
   // tl1564：任务分配卡（tl1406 确定性定向投递的消息，气泡同位换装）——

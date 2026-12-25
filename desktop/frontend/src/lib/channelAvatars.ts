@@ -6,10 +6,13 @@
 // 不进桌面 config 数据面——存储失败只损失自定义头像/开关记忆，绝不阻塞
 // 面板（A1 默认关、A5 持久两个验收的存储侧契约）。
 //
-// 键位（全局一个开关 + 一张 contactId→dataURL 自定义映射，R5 倾向的
-// 「全局开关、详情为入口」口径；会话与人类同表，键=contactId）：
+// 键位（全局一个开关 + 一张 contactId→dataURL 选择映射 + 自定义头像库，
+// R5 倾向的「全局开关、详情为入口」口径；会话与人类同表，键=contactId）：
 //   - collabChat.senderAvatarsEnabled  开关（缺省/损坏值=false，A5 默认关）
-//   - collabChat.senderAvatars.custom  JSON map（损坏 JSON → 视为无自定义）
+//   - collabChat.senderAvatars.custom  JSON map（损坏 JSON → 视为无自定义；
+//     tl2480 起值可为内置预设 SVG dataURL 或用户上传的 PNG dataURL）
+//   - collabChat.senderAvatars.library JSON 数组（tl2480：自定义头像入库，
+//     供预设选择弹窗复用；损坏 JSON → 视为空库）
 //
 // 图片规一化（normalizeAvatarImageFile）：上传文件 → 96×96 cover 裁切 →
 // PNG dataURL。不规一化的原图 dataURL 会迅速吃满 localStorage 配额，拖垮
@@ -18,6 +21,10 @@
 
 export const CHANNEL_AVATAR_ENABLED_KEY = "collabChat.senderAvatarsEnabled";
 export const CHANNEL_AVATAR_CUSTOM_KEY = "collabChat.senderAvatars.custom";
+/** tl2480：自定义头像库（预设弹窗网格中与内置预设同列复用）。 */
+export const CHANNEL_AVATAR_LIBRARY_KEY = "collabChat.senderAvatars.library";
+/** 自定义头像库上限：96px PNG 单条最大 80K 字符，24 条为配额留余量。 */
+export const AVATAR_CUSTOM_LIBRARY_MAX = 24;
 
 /** 规一化后的边长（px）。显示面最大 28px（消息行），3x DPI = 84px，96 留余。 */
 export const AVATAR_MAX_EDGE = 96;
@@ -47,12 +54,16 @@ export function writeSenderAvatarsEnabled(enabled: boolean): void {
 
 export type ChannelAvatarMap = Record<string, string>;
 
+function isValidAvatarDataUrl(value: unknown): value is string {
+  return typeof value === "string" && value.startsWith("data:image/") && value.length <= AVATAR_DATAURL_MAX_CHARS;
+}
+
 function sanitizeAvatarMap(raw: unknown): ChannelAvatarMap {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const out: ChannelAvatarMap = {};
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     if (!key) continue;
-    if (typeof value === "string" && value.startsWith("data:image/")) out[key] = value;
+    if (isValidAvatarDataUrl(value)) out[key] = value;
   }
   return out;
 }
@@ -81,12 +92,49 @@ export function writeChannelAvatar(contactId: string, dataUrl: string | null): b
       if (!(contactId in next)) return true; // 幂等移除=成功
       delete next[contactId];
     } else {
-      if (!dataUrl.startsWith("data:image/") || dataUrl.length > AVATAR_DATAURL_MAX_CHARS) {
-        return false;
-      }
+      if (!isValidAvatarDataUrl(dataUrl)) return false;
       next[contactId] = dataUrl;
     }
     window.localStorage.setItem(CHANNEL_AVATAR_CUSTOM_KEY, JSON.stringify(next));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeAvatarLibrary(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const value of raw) {
+    if (isValidAvatarDataUrl(value) && !out.includes(value)) out.push(value);
+  }
+  return out.slice(0, AVATAR_CUSTOM_LIBRARY_MAX);
+}
+
+/** 读取自定义头像库；损坏 JSON/非法条目/重复项一律剔除（不裂面）。 */
+export function readCustomAvatarLibrary(): string[] {
+  try {
+    const raw = window.localStorage.getItem(CHANNEL_AVATAR_LIBRARY_KEY);
+    if (!raw) return [];
+    return sanitizeAvatarLibrary(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * 追加一张自定义头像进库并落盘（幂等：已存在直接成功）。返回 false =
+ * 非法 URL / 库满 / 存储写失败——调用方据此如实报错，不静默；返回 true =
+ * localStorage 已更新（下次打开弹窗仍可见可复用）。
+ */
+export function addCustomAvatarToLibrary(dataUrl: string): boolean {
+  if (!isValidAvatarDataUrl(dataUrl)) return false;
+  try {
+    const current = readCustomAvatarLibrary();
+    if (current.includes(dataUrl)) return true;
+    if (current.length >= AVATAR_CUSTOM_LIBRARY_MAX) return false;
+    const next = [dataUrl, ...current];
+    window.localStorage.setItem(CHANNEL_AVATAR_LIBRARY_KEY, JSON.stringify(next));
     return true;
   } catch {
     return false;

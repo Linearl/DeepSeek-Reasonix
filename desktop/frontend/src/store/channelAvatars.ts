@@ -10,7 +10,9 @@
 
 import { create } from "zustand";
 import {
+  addCustomAvatarToLibrary as persistCustomAvatarToLibrary,
   readChannelAvatars,
+  readCustomAvatarLibrary,
   readSenderAvatarsEnabled,
   writeChannelAvatar,
   writeSenderAvatarsEnabled,
@@ -20,13 +22,16 @@ import {
 type ChannelAvatarState = {
   /** tl2463 R3：发送者头像开关（全局一个，R5；缺省 false）。 */
   enabled: boolean;
-  /** contactId → 规一化 dataURL（human 端点键=HUMAN_LOCAL 值）。 */
+  /** contactId → 规一化 dataURL（预设 SVG 或自定义 PNG；human 键=HUMAN_LOCAL 值）。 */
   avatars: ChannelAvatarMap;
+  /** tl2480：自定义头像库（选择弹窗网格随内置预设同列展示，跨重开可复用）。 */
+  library: string[];
 };
 
 export const useChannelAvatarsStore = create<ChannelAvatarState>(() => ({
   enabled: readSenderAvatarsEnabled(),
   avatars: readChannelAvatars(),
+  library: readCustomAvatarLibrary(),
 }));
 
 /** 翻转开关：localStorage 先落盘（失败不阻塞内存态，同 collabChatMemory 口径），再同步 store。 */
@@ -53,5 +58,16 @@ export const setChannelAvatar = (contactId: string, dataUrl: string | null): boo
     if (current.avatars[contactId] === dataUrl) return current;
     return { avatars: { ...current.avatars, [contactId]: dataUrl } };
   });
+  return true;
+};
+
+/**
+ * tl2480：自定义头像入库（localStorage 先落盘，再同步 store 的单源真相）。
+ * 返回 false=非法/库满/存储失败——调用方走头像设置失败提示，不静默。
+ */
+export const addCustomAvatarToLibrary = (dataUrl: string): boolean => {
+  const stored = persistCustomAvatarToLibrary(dataUrl);
+  if (!stored) return false;
+  useChannelAvatarsStore.setState({ library: readCustomAvatarLibrary() });
   return true;
 };

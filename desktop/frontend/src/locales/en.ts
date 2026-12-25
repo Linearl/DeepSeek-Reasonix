@@ -7351,12 +7351,19 @@ export const en = {
   "collabGroup.chat.humanMutedHint": "While muted this group raises no notifications; open the chat to read everything.",
   // tl2463: sender avatars (default off; global toggle surfaced in the group
   // detail drawer; the member-list avatar chips are the customization face).
+  // tl2480: preset avatar library — clicking a member avatar opens the preset
+  // grid first; custom upload is the secondary entry at the dialog footer.
   "collabGroup.chat.avatarsOn": "Avatars: on",
   "collabGroup.chat.avatarsOff": "Avatars: off",
-  "collabGroup.chat.avatarsHint": "When on, group message rows show sender avatars (applies to every group); click a member avatar in the list to customize.",
+  "collabGroup.chat.avatarsHint": "When on, group message rows show sender avatars (applies to every group); click a member avatar in the list to pick a preset or add a custom one.",
   "collabGroup.chat.avatarUpload": "Change avatar for {name}",
   "collabGroup.chat.avatarRemove": "Remove avatar",
   "collabGroup.chat.avatarSetFailed": "Setting the avatar failed (image unreadable or storage full).",
+  "collabGroup.chat.avatarPickTitle": "Choose avatar for {name}",
+  "collabGroup.chat.avatarPresetLabel": "Preset avatar {name}",
+  "collabGroup.chat.avatarCustomLabel": "Custom avatar {n}",
+  "collabGroup.chat.avatarAddCustom": "Add custom avatar",
+  "collabGroup.chat.avatarPickEmpty": "No preset avatars available — add a custom one.",
   // tl1406: zero-delivery notice when an un-mentioned line lands in a human
   // group with no deputy (ruling Q3) — honest post-send feedback.
   "collabGroup.chat.deputylessHint": "No deputy in this group: this message was not pushed to any conversation (members can still see it in history). Set a deputy in the member list and resend, or @ a member directly.",
