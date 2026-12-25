@@ -17,19 +17,9 @@ func ioReadAll(r *http.Request) ([]byte, error) {
 	return io.ReadAll(r.Body)
 }
 
-// tl2500: OpenAI's official Responses endpoint rejects a synthesized input
-// reasoning item without a `summary` field ("Missing required parameter:
-// 'input[2].summary'"). The item the server itself emitted during the stream
-// is the shape it accepts, so the round trip must replay it verbatim.
-// Mode is forced stateless because that is the full replay path
-// (previous_response_id lost after restart, compaction, retry).
-//
-// Three server shapes are covered:
-//   - "shell":   "summary":[] — the documented shape for models without summaries
-//   - "text":    summary carries summary_text entries
-//   - "nosummary": no `summary` key at all — a defensive shape; the provider
-//     must still preserve the server item verbatim instead of falling back to
-//     a synthesized reasoning item built from the delta text.
+// tl2500: the official Responses endpoint rejects a synthesized input
+// reasoning item without a `summary` field; the server's own stream item is
+// the shape it accepts, so the round trip must replay it verbatim.
 
 type reasoningSummaryShape int
 
@@ -98,10 +88,8 @@ func collectOpenAIReasoningTurn(t *testing.T, url string) ([]json.RawMessage, st
 	return items, reasoning.String(), toolCalls
 }
 
-// TestOpenAIResponsesReasoningSummaryShellRoundTrip is the reproduction case
-// for the documented server shape: the reasoning item carries an empty
-// `summary` array, and the next request must carry that same item — the
-// `summary` key present — or api.openai.com rejects the request with a 400.
+// Reproduction for the documented shape: `summary`:[] must survive into the
+// next request verbatim — the key present — or api.openai.com answers 400.
 func TestOpenAIResponsesReasoningSummaryShellRoundTrip(t *testing.T) {
 	var mu sync.Mutex
 	secondBody := ""
@@ -167,9 +155,8 @@ func TestOpenAIResponsesReasoningSummaryShellRoundTrip(t *testing.T) {
 	}
 }
 
-// Acceptance round-trip assertion: a reasoning item whose summary list carries
-// text must reach the next request's input verbatim — not dropped, not
-// altered, and without a second synthesized reasoning copy.
+// A summary list carrying text must reach the next input verbatim — not
+// dropped, not altered, and without a second synthesized reasoning copy.
 func TestOpenAIResponsesReasoningSummaryValueRoundTrip(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeEvents(w, openAIReasoningStreamEvents(summaryShapeText, "step one: parse input")...)
@@ -208,12 +195,19 @@ func TestOpenAIResponsesReasoningSummaryValueRoundTrip(t *testing.T) {
 	}
 }
 
-// Acceptance: the official OpenAI host must be classified as a vendor whose
-// Responses endpoint requires the summary field, and the synthesized fallback
-// for histories without raw reasoning items must then produce a summary.
+// The official host must classify as summaryRequired, and the synthesized
+// fallback for no-raw histories must then produce a summary.
 func TestOpenAIVendorSummaryRequiredFallbackForSynthesizedReasoning(t *testing.T) {
 	if got := DetectVendor("https://api.openai.com/v1"); got != "openai" {
 		t.Fatalf("DetectVendor = %q, want openai", got)
+	}
+	for _, url := range []string{"https://api.openai.com/v1", "https://api.openai.com/v1/responses"} {
+		if got := DetectVendor(url); got != "openai" {
+			t.Fatalf("DetectVendor(%q) = %q, want openai", url, got)
+		}
+	}
+	if got := DetectVendor("https://api.openai.com.attacker.example/v1"); got != "" {
+		t.Fatalf("DetectVendor(attacker host) = %q, want empty", got)
 	}
 	caps := capabilitiesFor(DetectVendor("https://api.openai.com/v1"))
 	if !caps.summaryRequired {
@@ -267,9 +261,8 @@ func TestOpenAIVendorSummaryRequiredFallbackForSynthesizedReasoning(t *testing.T
 	}
 }
 
-// On a summary-required endpoint a stored empty-shell reasoning item (no
-// summary key) is NOT replayed — the shell lacks the required field — and the
-// synthesized item carries the summary instead.
+// On summary-required endpoints an empty-shell item is not replayed (the
+// shell lacks the required field); the synthesized item carries summary.
 func TestSummaryRequiredEndpointFallsBackToSynthesizedItemForEmptyShell(t *testing.T) {
 	shell := json.RawMessage(`{"id":"rs_1","type":"reasoning","status":"completed","content":null}`)
 	input := messagesToInput([]provider.Message{
@@ -301,10 +294,8 @@ func TestSummaryRequiredEndpointFallsBackToSynthesizedItemForEmptyShell(t *testi
 	}
 }
 
-// Defensive shape: a server that emits the reasoning item with no `summary`
-// key at all must still have that exact item replayed — a fallback to the
-// synthesized reasoning item (built from the delta text, content form) would
-// diverge from the server's own item and is what produced the tl2500 400.
+// Defensive shape: a reasoning item with no `summary` key must still be
+// replayed verbatim — the synthesized fallback diverged from the server item.
 func TestOpenAIResponsesReasoningItemRoundTripsVerbatimWithoutSummaryKey(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeEvents(w, openAIReasoningStreamEvents(summaryShapeNone, "")...)
@@ -336,12 +327,9 @@ func TestOpenAIResponsesReasoningItemRoundTripsVerbatimWithoutSummaryKey(t *test
 	}
 }
 
-// Acceptance-1 equivalent (no live key): a three-turn tool loop against a
-// mock of the official stream shape — every turn's request must carry the
-// previous turns' reasoning items legally (server shape preserved, no
-// synthesized summary-less item), which is what api.openai.com rejects with
-// input[N].summary. Turn N reuses the accumulated history through a fresh
-// client instance, the restart/compaction replay path.
+// Acceptance-1 equivalent (no live key): a three-turn tool loop on the mock
+// official stream shape; every turn's request replays the previous items
+// legally through a fresh client — the restart/compaction replay path.
 func TestOpenAIResponsesThreeTurnLoopNeverDropsReasoningItems(t *testing.T) {
 	var mu sync.Mutex
 	turn := 0
@@ -388,9 +376,7 @@ func TestOpenAIResponsesThreeTurnLoopNeverDropsReasoningItems(t *testing.T) {
 		}, provider.Message{Role: provider.RoleTool, ToolCallID: fmt.Sprintf("call_%d", i), Content: "result"})
 	}
 
-	// Turn n's request replays the n accumulated server reasoning items: all
-	// verbatim (rs_0..rs_{n-1}, completed, summary intact) and never a
-	// synthesized summary-less copy.
+	// Turn n's request replays rs_0..rs_{n-1} verbatim, summary intact.
 	for n := 1; n < 3; n++ {
 		body := requests[n]
 		var payload struct {

@@ -136,13 +136,8 @@ var vendorTable = map[string]vendorCapabilities{
 		summaryRequired:        true,
 		compactionOutputTokens: provider.DefaultOrdinaryOutputTokens,
 	},
-	// The official OpenAI Responses endpoint rejects a synthesized input
-	// reasoning item without a `summary` list ("Missing required parameter:
-	// 'input[2].summary'", verified live 2026-12-25 with gpt-6-luna) — same
-	// wire shape as DashScope/StepFun/OpenCode. This is the tl871-family
-	// fallback for histories that predate raw reasoning storage (or whose
-	// raw item was an empty shell the summary-required replay path skips):
-	// the synthesized item carries the required summary field.
+	// The official endpoint rejects synthesized input reasoning items without
+	// a `summary` list (verified live 2026-12-25, tl2500): same as DashScope.
 	"openai": {
 		summaryRequired: true,
 	},
