@@ -18,11 +18,12 @@ import type { CollabChannelMemberView, CollabChannelView } from "../lib/bridge";
 import type { CollabSessionDirectoryRow } from "./CollabInboxPanel";
 import { HUMAN_LOCAL } from "./ChannelChatPanel";
 import { SenderAvatar } from "./SenderAvatar";
+import { AvatarPickerDialog } from "./AvatarPickerDialog";
 import { useT } from "../lib/i18n";
 // tl2463：发送者头像开关（R3 默认关、R5 全局一个开关/详情为入口）与成员
-// 自定义头像面（R2 评估落点=群成员列表行）：开关写 store + localStorage，
-// 消息流同源订阅即时跟随；上传文件规一化（96×96 PNG dataURL）后落盘。
-import { normalizeAvatarImageFile } from "../lib/channelAvatars";
+// 头像面（R2 评估落点=群成员列表行）：开关写 store + localStorage，消息流
+// 同源订阅即时跟随。tl2480：点成员行头像先弹预设选择弹窗（点选即生效并
+// 持久化），自定义上传降为弹窗底部二级入口（规一化入库后可复用）。
 import { setChannelAvatar, setSenderAvatarsEnabled, useChannelAvatarsStore } from "../store/channelAvatars";
 
 function shortId(id: string): string {
@@ -134,21 +135,13 @@ export function ChannelDetailDrawer({
     if (next && next !== currentDisplayName) onRename?.(next);
   };
 
-  // tl2463：头像偏好（全局开关 + contactId→自定义图）与上传失败如实报错。
-  // 失败面（读不了图/存储满）落在开关行内一行提示（role=alert），下一次
-  // 尝试自动清除；成功路径静默（行内头像即时更新）。
+  // tl2463：头像偏好（全局开关 + contactId→头像图）；tl2480：成员行头像
+  // chip 改为打开预设选择弹窗（自定义上传降为弹窗底部二级入口，上传/选图
+  // 失败由弹窗内 role=alert 承担）。移除头像失败仍落在开关行内提示（role=alert），
+  // 下一次尝试自动清除；成功路径静默（行内头像即时更新）。
   const avatarPrefs = useChannelAvatarsStore();
   const [avatarError, setAvatarError] = useState(false);
-  const commitAvatarFile = async (contactId: string, file: File | null): Promise<void> => {
-    setAvatarError(false);
-    if (!file) return;
-    try {
-      const dataUrl = await normalizeAvatarImageFile(file);
-      if (!setChannelAvatar(contactId, dataUrl)) setAvatarError(true);
-    } catch {
-      setAvatarError(true);
-    }
-  };
+  const [avatarPicker, setAvatarPicker] = useState<{ contactId: string; label: string } | null>(null);
 
   // 任务 856 ⑥：邀请框点外部区域自动关闭（tl1441 抽取后随抽屉内聚；原宿主
   // 实现逐行同价）。tl1242 house 形态：mousedown+click 双通道、捕获阶段、
@@ -291,22 +284,20 @@ export function ChannelDetailDrawer({
           return (
             <div key={m.contact} className="channel-chat__member">
               {/* tl2463：成员行头像 chip（开关开启才渲染=关闭态行结构零变化）。
-                  点 chip=换头像（label 包裹隐藏 file input）；自定义图缺省走
-                  SenderAvatar 占位链（首字母/图标，A4）。 */}
+                  tl2480：chip 是按钮，点开预设选择弹窗（human 与 session 行
+                  同构=双侧走同一新交互）；未选头像时走 SenderAvatar 占位链
+                  （首字母/图标，A4）。 */}
               {avatarPrefs.enabled && (
-                <label className="channel-chat__memberavatar" title={t("collabGroup.chat.avatarUpload", { name: memberLabel })}>
+                <button
+                  type="button"
+                  className="channel-chat__memberavatar"
+                  title={t("collabGroup.chat.avatarUpload", { name: memberLabel })}
+                  aria-label={t("collabGroup.chat.avatarUpload", { name: memberLabel })}
+                  aria-haspopup="dialog"
+                  onClick={() => setAvatarPicker({ contactId: m.contact, label: memberLabel })}
+                >
                   <SenderAvatar contactId={m.contact} name={memberLabel} src={avatarPrefs.avatars[m.contact]} size={24} />
-                  <input
-                    type="file"
-                    accept="image/*"
-                    aria-label={t("collabGroup.chat.avatarUpload", { name: memberLabel })}
-                    onChange={(event) => {
-                      void commitAvatarFile(m.contact, event.target.files?.[0] ?? null);
-                      // 同一文件可重复选择（清空 value，避免 change 不触发）。
-                      event.target.value = "";
-                    }}
-                  />
-                </label>
+                </button>
               )}
               <span className="channel-chat__membername" title={m.contact === HUMAN_LOCAL ? undefined : directoryTitle(m.contact)}>
                 {memberLabel}
@@ -480,6 +471,16 @@ export function ChannelDetailDrawer({
           </button>
         )}
       </div>
+
+      {/* tl2480：头像预设选择弹窗（portal 到 body——不被抽屉裁剪；点 backdrop
+          关闭由弹窗自身承担，抽屉点外守卫已豁免 .modal-backdrop）。 */}
+      {avatarPicker && (
+        <AvatarPickerDialog
+          contactId={avatarPicker.contactId}
+          contactName={avatarPicker.label}
+          onClose={() => setAvatarPicker(null)}
+        />
+      )}
     </div>
   );
 }
