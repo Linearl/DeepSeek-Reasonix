@@ -5779,11 +5779,17 @@ export function ProvidersSection({ s, busy, apply, onboarding, onOnboardingCompl
             {/* Task 279: enable/disable switch per connection. Disabling maps
                 to the stored Hidden flag, so the connection's models leave
                 every model picker while saved refs keep resolving (current
-                sessions are never hard-cut). */}
+                sessions are never hard-cut). tl2494: same pill switch face as
+                the capability rows (tl2493) — native checkbox input with
+                role=switch, stable accessible name, ≥44px label hit zone; the
+                partial-member state keeps the any-enabled reading. */}
             <div className={`provider-enabled-row${group.providers.every((p) => p.hidden) ? " provider-enabled-row--off" : ""}`}>
               <label className="provider-enabled-row__label">
                 <input
+                  className="provider-capability-row__switch"
                   type="checkbox"
+                  role="switch"
+                  aria-label={t("settings.providerEnabled.toggle")}
                   checked={!group.providers.every((p) => Boolean(p.hidden))}
                   disabled={busy}
                   onChange={(event) => {
