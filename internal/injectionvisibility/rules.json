@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "updated": "2026-12-26",
+  "owner": "reasonix 主仓 internal/injectionvisibility（本文件=系统注入消息可见性唯一真相源 tl2508；rx Go/桌面前端生成件/serve 端点/GC 内嵌副本均只读自它，改动必须回本仓改此文件，禁在任何消费端手写规则）",
+  "contract": "action 三值：visible=正常整卡渲染；folded=折叠条（默认一行摘要，点击展开）；hidden=不渲染（历史泄漏行按折叠条兜底）。匹配语义：codes=精确等值（history 行 Code / 事件 kind）；leads=前缀匹配（先剥 '↪ ' 前缀）；tags=XML 开标签匹配（'<' + tag + 空白或 '>'）。任一锚点命中即取该条 action；无规则命中的未知类型一律按 visible（fail-open，宁可见不可丢）。GC/前端折叠判定：命中且 action != visible → 折叠条。",
+  "injections": [
+    {
+      "id": "compaction_briefing",
+      "action": "hidden",
+      "leads": ["Compact the preceding conversation prefix into a durable resume briefing."],
+      "note": "压缩 briefing（机器契约，internal/agent compact.go compactionInstruction 首行）：不进 transcript（agent.IsHostProtocolMessage）；历史泄漏行折叠兜底。"
+    },
+    {
+      "id": "pinned_context_revision",
+      "action": "hidden",
+      "tags": ["pinned_context_revision"],
+      "note": "<pinned_context_revision …> 常驻上下文修订（机器契约）：不进 transcript（agent.IsHostProtocolMessage）。"
+    },
+    {
+      "id": "host_auto_guard",
+      "action": "hidden",
+      "leads": ["A tool failed. Use read-only diagnosis as needed", "The tool timed out or hit a transient execution limit."],
+      "note": "Auto Guard 恢复策略文本（agent.HostRecoveryGuidance 前缀）：模型面向策略，非用户可见面；steer 载体行按此隐藏。"
+    },
+    {
+      "id": "host_transient_block",
+      "action": "folded",
+      "tags": ["response-language", "reasoning-language", "memory-update", "background-jobs", "active-goal", "autoresearch-runtime", "hook-context", "capability-route", "interrupted-turn-recovery", "execution-policy", "subagent-policy", "exec-speed-mode", "context-state", "current-time", "decision-patterns", "session-context", "reasonix-image-context"],
+      "note": "用户轮前置/尾随机器块（agent.TransientUserBlockTags 注册表全量镜像）：正常已被 StripTransientUserBlocks 剥净，notice/历史泄漏面折叠兜底。"
+    },
+    {
+      "id": "host_guidance",
+      "action": "folded",
+      "leads": ["[Feedback inbox nudge", "[跨会话回信提醒", "Host note before the plan:", "Continue this task. The host could not settle ", "The previous assistant response finished without any visible answer text.", "Your previous reply was interrupted because it repeated the same text.", "Host progress reset: ", "Host progress redirect: ", "Your tool-call round limit (", "This task has reached its "],
+      "note": "host 引导（任务172：host 插话不可静默）——notice 行可见但折叠成条（剥 ↪ 前缀后按 lead 前缀匹配）。"
+    },
+    {
+      "id": "compaction_summary_tag",
+      "action": "folded",
+      "tags": ["compaction-summary"],
+      "leads": ["Summary of the later conversation (compacted from here on):", "Summary of earlier conversation (compacted up to here):"],
+      "note": "tool 输出/历史载体中的压缩摘要标记：折叠后只显示摘要内容、不原样显示标签（tl2501 GC 渲染消费本条规则）。"
+    },
+    {
+      "id": "steer",
+      "action": "visible",
+      "codes": ["steer"],
+      "leads": ["[Mid-turn steer queued by the user. Do not treat this as a new task; use it only as additional guidance for the current task after completing the current step.]"],
+      "note": "用户 mid-turn steer（↪ notice 行 / live steer 事件，Code=steer）：完整可见。"
+    },
+    {
+      "id": "unapplied_steer",
+      "action": "visible",
+      "codes": ["unapplied_steer"],
+      "note": "未消费 steer（回合结束仍未派发，warn 面）：完整可见。"
+    },
+    {
+      "id": "background_wake_turn",
+      "action": "visible",
+      "leads": ["〔自动续轮〕后台任务已完成"],
+      "note": "后台任务唤醒轮标记行（control.BackgroundWakeTurnMarker）：完整可见（自动轮的视觉区分，任务553）。"
+    },
+    {
+      "id": "interrupted_turn",
+      "action": "visible",
+      "codes": ["cancelled_turn_display"],
+      "note": "中断轮 notice（event.NoticeCodeCancelledTurn）：完整可见。"
+    },
+    {
+      "id": "provider_request_failed",
+      "action": "visible",
+      "codes": ["provider_request_failed"],
+      "note": "provider 请求失败 notice（event.NoticeCodeProviderRequestFailed，warn 面）：完整可见。"
+    },
+    {
+      "id": "final_readiness",
+      "action": "visible",
+      "codes": ["final_readiness"],
+      "note": "终局就绪补查 notice（event.NoticeCodeFinalReadiness）：完整可见。"
+    },
+    {
+      "id": "incomplete_read",
+      "action": "visible",
+      "codes": ["incomplete_read"],
+      "note": "读暂停 notice（event.TurnOutcomeIncompleteRead，前端 upsertReadPause 面）：完整可见。"
+    },
+    {
+      "id": "read_completion",
+      "action": "visible",
+      "codes": ["read_completion"],
+      "note": "部分读覆盖收尾 notice（Code=read_completion）：完整可见。"
+    },
+    {
+      "id": "protocol_recovery",
+      "action": "visible",
+      "codes": ["protocol_recovery"],
+      "note": "协议恢复待决 notice（Code=protocol_recovery，pending 面）：完整可见。"
+    }
+  ]
+}
