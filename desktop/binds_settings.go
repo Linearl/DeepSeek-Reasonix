@@ -683,6 +683,13 @@ func (a *App) SetExperimentalMimoTts(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalMimoTts(enabled) })
 }
 
+// SetExperimentalImageGen toggles the tl2473 generate_image tool gate. Tool
+// registration rides the boot snapshot, so the flip applies on the next
+// restart (the lab card says so); the credential re-resolves per call.
+func (a *App) SetExperimentalImageGen(enabled bool) error {
+	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalImageGen(enabled) })
+}
+
 // SetExperimentalContextBudget toggles the per-turn context-state line (265).
 func (a *App) SetExperimentalContextBudget(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalContextBudget(enabled) })

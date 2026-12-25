@@ -371,7 +371,7 @@ groups:
       - id: interactionPresentation
         labelKey: settings.interactionPresentation
         tier: recommended
-        onKeys: [experimentalQuickCommands, experimentalTraceAsState, experimentalMimoTts, experimentalOutputStyleUI, outputStyleActive]
+        onKeys: [experimentalQuickCommands, experimentalTraceAsState, experimentalMimoTts, experimentalImageGen, experimentalOutputStyleUI, outputStyleActive]
         members:
           # 快捷指令（原 efficiency 独立卡，推荐档，961 并卡）。
           - id: quickCommands
@@ -383,6 +383,11 @@ groups:
           # 配 key + 开开关才走 MiMo，失败自动降级回系统链）。
           - id: mimoTts
             labelKey: settings.mimoTts
+            tier: optional
+          # tl2473：对话内生图工具注册门（可选档，默认关=工具面逐字节一致；
+          # 配生图连接+开开关才注册工具，重启生效）。
+          - id: imageGen
+            labelKey: settings.imageGen
             tier: optional
           # 回答风格（原 efficiency 独立卡；灯=门控开或已选非默认风格，961 并卡）。
           # tl1487 一组②：回答风格行可选→推荐（用户 20261107 八组清单「交互

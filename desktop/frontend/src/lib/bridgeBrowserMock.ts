@@ -4030,6 +4030,7 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
         // tl2053 B2：task-369 gate 快照项随撤开关退役（悬浮卡恒开）。
         // tl1817: the MiMo TTS speak gate rides the same boot snapshot.
         experimentalMimoTts: settings.experimentalMimoTts === true,
+        experimentalImageGen: settings.experimentalImageGen === true,
         // tl2085: bench-only hook — ?bench-tabs=1 renders the 8-tab wrap strip
         // in browser mock benches (real builds take the kernel config value,
         // which this fixture does not carry).
@@ -4408,6 +4409,7 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     // reports unavailable and synthesis rejects, so the speak path degrades
     // to the system chain (the safe default everywhere).
     async SetExperimentalMimoTts() {},
+    async SetExperimentalImageGen() {},
     async MimoTtsStatus() { return { available: false, endpoint: "", keyEnv: "" }; },
     async MimoTtsSynthesize() { throw new Error("mimo tts: not available in browser shell"); },
     async SetExperimentalAutoLoadOlder() {},

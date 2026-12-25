@@ -321,6 +321,8 @@ export interface SettingsView {
   // tl2053 B2：experimentalSelectionActions 视图字段随页移除退役（悬浮卡恒开）。
   /** tl1817: read-aloud MiMo TTS transport (interactionPresentation lab member; off = system speechSynthesis). */
   experimentalMimoTts?: boolean;
+  /** tl2473: generate_image tool registration gate (boot snapshot). */
+  experimentalImageGen?: boolean;
   // Task 297: cold-cache compact pass (lab storage cost card).
   experimentalColdCacheCompact?: boolean;
   coldCacheCompactMinBytes?: number;

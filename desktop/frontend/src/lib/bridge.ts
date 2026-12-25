@@ -2572,6 +2572,9 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   SetExperimentalCheckpointDrift(enabled: boolean): Promise<void>;
   /** tl1817: read-aloud MiMo TTS transport switch (live flip, no restart). */
   SetExperimentalMimoTts(enabled: boolean): Promise<void>;
+  /** tl2473: generate_image tool registration gate (boot snapshot; restart
+   * to apply). */
+  SetExperimentalImageGen(enabled: boolean): Promise<void>;
   /** tl1817: MiMo TTS availability probe (settings lab card hint; key never
    * crosses the bridge — endpoint/slot names only). */
   MimoTtsStatus(): Promise<{ available: boolean; endpoint: string; keyEnv: string }>;
