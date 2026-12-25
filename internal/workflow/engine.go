@@ -129,6 +129,10 @@ type runState struct {
 	output     map[string]string    // interpolatable node output
 	result     map[string]any       // parsed typed result / join map
 	findings   map[string][]Finding // per producer node, for promotion
+	// gateFailDetail is the tl2487 unmet-requirement gap text per gate node;
+	// it overrides the default gate_failed snapshot detail so the gap (and its
+	// next step) survives a checkpoint.
+	gateFailDetail map[string]string
 
 	phase      string // 工作流分区标签：只由 phase 节点在串行扫描段写（tl1326 G4：并发波次共享「最近进入的分区」，原义不变）
 	failedNode string
@@ -348,7 +352,11 @@ func (s *runState) nodeSnapshot(n *Node) (nodeSnapshot, bool) {
 		ns.Round = s.gateRound
 	}
 	if ns.Terminal == "gate_failed" {
-		ns.Detail = fmt.Sprintf("exit ≠ 0 with a receiving branch (round %d)", s.gateRound)
+		if d := s.gateFailDetail[n.ID]; d != "" {
+			ns.Detail = d // tl2487: keep the unmet-requirement gap in the snapshot
+		} else {
+			ns.Detail = fmt.Sprintf("exit ≠ 0 with a receiving branch (round %d)", s.gateRound)
+		}
 	}
 	out, truncated := truncateTail(s.output[n.ID], maxNodeOutputBytes)
 	ns.Output = out

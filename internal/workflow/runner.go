@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"reasonix/internal/agent"
+	"reasonix/internal/evidence"
 	"reasonix/internal/jobs"
 	"reasonix/internal/sandbox"
 	"reasonix/internal/shellrun"
@@ -52,6 +53,10 @@ type SubagentRunner interface {
 type GateResult struct {
 	ExitCode int
 	Output   string // failure output tail (stdout+stderr merged by shellrun)
+	// Tests carries per-package go test facts extracted from the combined
+	// output before shellrun drops it on success (tl2487); never the full
+	// output. Empty for scripted runners — the judge falls back to Output.
+	Tests evidence.GoTestRunFacts
 }
 
 // GateRunner runs one literal gate command. timeout <= 0 means
@@ -114,7 +119,14 @@ func runShellGate(ctx context.Context, dir, command string, timeout time.Duratio
 	if res.ExitCode == nil {
 		return GateResult{}, fmt.Errorf("gate %q produced no exit code: %w", command, res.Err)
 	}
-	return GateResult{ExitCode: *res.ExitCode, Output: res.OutputTail}, nil
+	gr := GateResult{ExitCode: *res.ExitCode, Output: res.OutputTail}
+	// tl2487: shellrun clears the output tail on success — extract the bounded
+	// per-package test facts from the combined buffer before it is dropped, so
+	// a require_tests gate can judge hits without persisting full output.
+	if res.State == tool.ShellStateCompleted && gr.ExitCode == 0 {
+		gr.Tests = evidence.InduceGoTestFacts(res.Combined)
+	}
+	return gr, nil
 }
 
 // TaskSubagentRunner adapts the production agent.TaskTool (and its read-only

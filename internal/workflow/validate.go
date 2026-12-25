@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"reasonix/internal/evidence"
 )
 
 // Validate checks structural integrity before anything runs: ids, types,
@@ -129,7 +131,18 @@ func validateNodeType(n *Node, i int) error {
 				return verr(DiagField, nodePath(i, "loop.fixer"), n.ID, "workflow: gate node %q: loop.fixer %q must be a node id", n.ID, n.Loop.Fixer)
 			}
 			if n.Loop.MaxRounds < 1 {
-				return verr(DiagField, nodePath(i, "loop.max_rounds"), n.ID, "workflow: gate node %q: loop.max_rounds must be >= 1", n.ID)
+				return verr(DiagField, nodePath(i, "loop.max_rounds"), n.ID, "workflow: gate node %q: loop.max_rounds %d must be >= 1", n.ID, n.Loop.MaxRounds)
+			}
+		}
+		// tl2487: a gate that requires test hits must run a command that can
+		// execute test cases — rejected at definition time so the author learns
+		// before any token is spent.
+		if v := strings.TrimSpace(n.RequireTests); v != "" {
+			if v != RequireTestsAny && v != RequireTestsAll {
+				return verr(DiagField, nodePath(i, "require_tests"), n.ID, "workflow: gate node %q: require_tests %q must be %q or %q", n.ID, n.RequireTests, RequireTestsAny, RequireTestsAll)
+			}
+			if !evidence.IsTestRunnerCommand(n.Command) {
+				return verr(DiagField, nodePath(i, "require_tests"), n.ID, "workflow: gate node %q: require_tests needs a recognized test-runner command (go test, pytest, ...); %q is not one — drop require_tests to keep plain exit-code semantics", n.ID, n.Command)
 			}
 		}
 	case NodePhase:

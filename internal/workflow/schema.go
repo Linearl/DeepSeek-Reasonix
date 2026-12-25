@@ -34,6 +34,14 @@ const (
 	TierStrong = "strong"
 )
 
+// Gate require_tests values (tl2487). A gate that declares the field must see
+// test cases actually execute before exit 0 counts as a pass; gates without
+// the field keep the plain exit-code semantics.
+const (
+	RequireTestsAny = "any" // at least one package ran at least one test case
+	RequireTestsAll = "all" // every package with test files ran tests (gaps listed)
+)
+
 // Edge activation conditions. pass/fail are only legal on edges leaving a
 // gate node and branch on its exit code.
 const (
@@ -127,6 +135,10 @@ type Node struct {
 	Timeout string    `json:"timeout,omitempty" yaml:"timeout,omitempty"`
 	Tier    string    `json:"tier,omitempty" yaml:"tier,omitempty"`
 	Loop    *GateLoop `json:"loop,omitempty" yaml:"loop,omitempty"`
+	// RequireTests (tl2487): "any" | "all" — exit 0 counts only when the run's
+	// own summary shows test cases actually executed. Absent keeps plain
+	// exit-code semantics; documents without the field parse byte-identically.
+	RequireTests string `json:"require_tests,omitempty" yaml:"require_tests,omitempty"`
 
 	// phase
 	Label string `json:"label,omitempty" yaml:"label,omitempty"`
@@ -187,7 +199,7 @@ func Parse(data []byte) (*Workflow, error) {
 // node (common keys plus the type's own).
 var nodeFieldKeys = map[string]map[string]bool{
 	NodeSubagent: keys("id", "type", "prompt", "description", "result", "findings_field", "tools", "model", "effort", "max_steps", "timeout"),
-	NodeGate:     keys("id", "type", "command", "timeout", "tier", "loop"),
+	NodeGate:     keys("id", "type", "command", "timeout", "tier", "loop", "require_tests"),
 	NodePhase:    keys("id", "type", "label"),
 	NodeJoin:     keys("id", "type"),
 	// tl1435(附): description joins the legal set — confirmRequest already
