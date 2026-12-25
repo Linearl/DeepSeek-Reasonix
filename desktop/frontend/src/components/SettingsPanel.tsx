@@ -29,14 +29,14 @@ import { ProviderConnections } from "./ProviderConnections";
 import { catalogForPreset } from "../lib/providerCatalog";
 import { ProviderCatalogPicker, type CatalogChoice } from "./ProviderCatalogPicker";
 import { Eye, EyeOff, Files } from "lucide-react";
-import { lazy, Suspense, startTransition, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { lazy, Suspense, startTransition, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 // tl 1134：实验室二级 chunk 拆分——外壳/注册表/布局归一自本文件下沉；实验室面板改为二级 chunk 按需加载。
 import { SettingsPageShell, settingsTabLabel, type SectionProps } from "./SettingsPageShell";
 import { LAB_LAYOUT_FOR_SEARCH, type ExperimentFeatureId } from "../lab/labPaneRegistry";
 import { normalizeDesktopLayoutStyle, type DesktopLayoutStyle } from "../lib/desktopLayoutStyle";
 const ExperimentalSection = lazy(() => import("./ExperimentalLabSection").then((module) => ({ default: module.ExperimentalSection })));
-import { ArrowRight, Bell, Check, CheckCircle2, ChevronDown, ChevronUp, CircleDollarSign, Clipboard, ExternalLink, Activity, KeyRound, Languages, ListChecks, Loader2, Monitor, MoreHorizontal, PanelBottom, PanelTop, Play, Power, QrCode, RefreshCw, Send, ShieldCheck, Trash2, Volume2 } from "lucide-react";
+import { ArrowRight, Bell, CheckCircle2, ChevronDown, ChevronUp, CircleDollarSign, Clipboard, ExternalLink, Activity, KeyRound, Languages, ListChecks, Loader2, Monitor, MoreHorizontal, PanelBottom, PanelTop, Play, Power, QrCode, RefreshCw, Send, ShieldCheck, Trash2, Volume2 } from "lucide-react";
 import { asArray } from "../lib/array";
 import { ShellInterpreterFields } from "./SettingsShellSupport";
 import { CHANNEL_ICONS } from "./channelIcons";
@@ -53,7 +53,7 @@ import { createLatestRequestGate, installedProviderCatalogDraft, mergedFetchedPr
 import { cachedFetchProviderModelCatalog, cachedFetchProviderModels, invalidateProviderCacheByAPIKeyEnv, providerDiscoveryIdentity, shouldSkipAutoRefresh } from "../lib/providerModelCache";
 import { invertModelSelection, subtractModelSelection, unionModelSelection } from "../lib/providerModelSelection";
 import { providerBaseURLForSave, providerEndpointMismatchDetail, providerPathShapeDetail, providerRequestURLForCatalogFormatChange, providerRequestURLFromConfig, trimmedBaseURL } from "../lib/providerEndpoint";
-import { providerModelVisionCapability, providerVisionModelsForView } from "../lib/providerVisionCapability";
+import { providerVisionModelsForView } from "../lib/providerVisionCapability";
 import { useUpdater } from "../lib/useUpdater";
 import {
   applyTheme,
@@ -5839,8 +5839,9 @@ export function ProvidersSection({ s, busy, apply, onboarding, onOnboardingCompl
                 ? draft.selected.filter((candidate) => candidate !== model)
                 : [...draft.selected, model]
             ))}
-            onSelectAllDraftModels={() => updateModelDraftSelection(group.id, (draft) => draft.candidates)}
-            onClearDraftModels={() => updateModelDraftSelection(group.id, () => [])}
+            onSelectAllDraftModels={(scope) => updateModelDraftSelection(group.id, (draft) => unionModelSelection(draft.selected, scope))}
+            onClearDraftModels={(scope) => updateModelDraftSelection(group.id, (draft) => subtractModelSelection(draft.selected, scope))}
+            onInvertDraftModels={(scope) => updateModelDraftSelection(group.id, (draft) => invertModelSelection(draft.selected, scope))}
             onCancelDraftModels={() => {
               setGroupModelDraft(group.id, null);
               setGroupFetchResult(group.id, null);
@@ -5914,17 +5915,6 @@ type ProviderFetchResult = {
   text: string;
 };
 
-type ProviderModelDraft = {
-  baseURL?: string;
-  providerIdentity?: string;
-  providerName: string;
-  candidates: string[];
-  selected: string[];
-  visionModels: string[];
-  visionModelsConfigured: boolean; visionCapability?: ProviderVisionCapability;
-  modelCapabilities: ProviderModelCapabilityView[];
-  highSpeedModels: string[];
-};
 
 type AddProviderMode = null | "official" | "custom";
 type OfficialProviderKind = "deepseek";
@@ -6042,6 +6032,7 @@ export function ProviderAccessCard({
   onToggleDraftModel,
   onSelectAllDraftModels,
   onClearDraftModels,
+  onInvertDraftModels,
   onCancelDraftModels,
   onSaveDraftModels,
   onToggleWebSearch,
@@ -6070,8 +6061,10 @@ export function ProviderAccessCard({
   onSave: (p: ProviderView, key?: string) => void | Promise<void>;
   onRefresh: (p: ProviderView) => void;
   onToggleDraftModel: (model: string) => void;
-  onSelectAllDraftModels: () => void;
-  onClearDraftModels: () => void;
+  onSelectAllDraftModels: (scope: string[]) => void;
+  onClearDraftModels: (scope: string[]) => void;
+  /** tl2494: invert within the picker's matched-and-editable scope. */
+  onInvertDraftModels: (scope: string[]) => void;
   onCancelDraftModels: () => void;
   onSaveDraftModels: () => void;
   onToggleWebSearch: (enabled: boolean) => void;
@@ -6218,6 +6211,7 @@ export function ProviderAccessCard({
           onToggle={onToggleDraftModel}
           onSelectAll={onSelectAllDraftModels}
           onClear={onClearDraftModels}
+          onInvert={onInvertDraftModels}
           onCancel={onCancelDraftModels}
           onSave={onSaveDraftModels}
         />
@@ -6409,109 +6403,6 @@ function ProviderAccessMoreMenu({
           />
         </div>
       </AnchoredPopover>
-    </div>
-  );
-}
-
-function ProviderModelDraftPicker({
-  draft,
-  busy,
-  fetching,
-  onToggle,
-  onSelectAll,
-  onClear,
-  onCancel,
-  onSave,
-}: {
-  draft: ProviderModelDraft;
-  busy: boolean;
-  fetching: boolean;
-  onToggle: (model: string) => void;
-  onSelectAll: () => void;
-  onClear: () => void;
-  onCancel: () => void;
-  onSave: () => void;
-}) {
-  const t = useT();
-  const [query, setQuery] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
-  // Debounce search to avoid expensive filtering on every keystroke
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedQuery(query), 150);
-    return () => clearTimeout(timer);
-  }, [query]);
-  const selected = new Set(draft.selected);
-  const q = debouncedQuery.trim().toLowerCase();
-  const visibleCandidates = useMemo(
-    () => (q ? draft.candidates.filter((model) => model.toLowerCase().includes(q)) : draft.candidates),
-    [draft.candidates, q],
-  );
-  const deferredCandidates = useDeferredValue(visibleCandidates);
-  const disabled = busy || fetching;
-
-  return (
-    <div className="provider-model-draft">
-      <div className="provider-model-draft__head">
-        <div>
-          <span>{t("settings.modelCandidatesSelected", { n: draft.selected.length })}</span>
-        </div>
-        <div className="provider-model-draft__tools">
-          <button type="button" className="btn btn--small" disabled={disabled || draft.selected.length === draft.candidates.length} onClick={onSelectAll} title={t("settings.selectAllModels")} aria-label={t("settings.selectAllModels")}>
-            <ListChecks size={17} />
-          </button>
-          <button type="button" className="btn btn--small" disabled={disabled || draft.selected.length === 0} onClick={onClear} title={t("settings.clearModelSelection")} aria-label={t("settings.clearModelSelection")}>
-            <Check size={17} style={{ opacity: .4 }} />
-          </button>
-        </div>
-      </div>
-      <input
-        className="mem-input provider-model-draft__search"
-        placeholder={t("settings.modelCandidateSearch")}
-        value={query}
-        disabled={disabled}
-        onChange={(e) => setQuery(e.target.value)}
-      />
-      <div className="provider-model-draft__list" role="list" aria-label={t("settings.modelList")}>
-        {deferredCandidates.length > 0 ? deferredCandidates.map((model) => {
-          const enabled = selected.has(model);
-          const capability = providerModelVisionCapability(
-            { visionModelsConfigured: draft.visionModelsConfigured, modelCapabilities: draft.modelCapabilities },
-            model,
-            draft.visionModels,
-          );
-          return (
-            <div className="provider-model-draft__option" key={model} role="listitem">
-              <label className="provider-model-draft__model">
-                <input
-                  type="checkbox"
-                  checked={enabled}
-                  disabled={disabled}
-                  onChange={() => onToggle(model)}
-                />
-                <span>{model}</span>
-              </label>
-              <div className="provider-model-draft__capabilities" aria-label={t("settings.modelCapabilitiesAria", { model })}>
-                <span>{t("settings.textInput")}</span>
-                <span>{capability === "supported"
-                  ? t("settings.visionModel")
-                  : capability === "unsupported"
-                    ? t("settings.imageInputUnsupported")
-                    : t("settings.imageInputUnknown")}</span>
-              </div>
-            </div>
-          );
-        }) : (
-          <div className="provider-model-draft__empty">{t("settings.noMatchingCandidateModels")}</div>
-        )}
-      </div>
-      <div className="provider-model-draft__actions">
-        <button type="button" className="btn btn--small" disabled={disabled} onClick={onCancel}>
-          {t("common.cancel")}
-        </button>
-        <button type="button" className="btn btn--primary btn--small" disabled={disabled || draft.selected.length === 0} onClick={onSave}>
-          {t("settings.saveEnabledModels")}
-        </button>
-      </div>
     </div>
   );
 }
@@ -6771,6 +6662,7 @@ function parseBotListInput(value: string): string[] {
 const ProviderModelDialog = lazy(() => import("./ProviderModelDialog"));
 
 import { ProviderEditorModelPicker } from "./ProviderEditorModelPicker";
+import { ProviderModelDraftPicker, type ProviderModelDraft } from "./ProviderModelDraftPicker";
 export { ProviderEditorModelPicker };
 
 
