@@ -275,18 +275,18 @@ assert.ok(
 // 清理条件/立即清理/清空）已收进「管理信箱」折叠区：默认收起时维护控件完全
 // 不在 DOM（默认阅读顺序不可能聚焦清空按钮），展开后原查询面恢复。
 {
+  // tl2482 ①：toolbar/buckets 收进顶部 sticky 区（.collab-inbox-panel__sticky），
+  // 不再都是面板直接子块——按文档顺序比较固定区块（head → toolbar → buckets）。
   const suffixes = ["head", "toolbar", "buckets"];
-  const indexes = suffixes.map((suffix) => {
-    const el = panel!.querySelector(`.collab-inbox-panel__${suffix}`);
-    return el ? Array.from(panel!.children).indexOf(el) : -1;
-  });
+  const blocks = suffixes.map((suffix) => panel!.querySelector(`.collab-inbox-panel__${suffix}`));
   assert.ok(
-    indexes.every((idx) => idx >= 0),
+    blocks.every((el) => el !== null),
     "all fixed blocks render",
   );
-  assert.deepEqual(
-    [...indexes].sort((a, b) => a - b),
-    indexes,
+  const ordered = blocks.every((el, i) => i === 0
+    || Boolean(blocks[i - 1]!.compareDocumentPosition(el!) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING));
+  assert.ok(
+    ordered,
     "the fixed blocks stack in the read-first order head → toolbar → buckets",
   );
   assert.equal(

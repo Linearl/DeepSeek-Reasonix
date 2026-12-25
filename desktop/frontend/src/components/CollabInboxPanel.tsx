@@ -1217,6 +1217,11 @@ export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeou
           立即清理/清空全部现收进下方「管理信箱」折叠区（filters 之后、列表
           之前），默认收起；头部之后直接是视图工具条，读信不再经过清空操作。 */}
 
+      {/* tl2482 ①：顶部筛选区整体 sticky——视图工具条/桶筛选/状态行/发收发
+          筛选（含多选态头部全选框）随列表下滚常驻面板顶部，z-index 盖过列表；
+          tl2439 管理与折叠区留在流内（DOM 在 sticky 区之后），两者同屏不
+          叠压。 */}
+      <div className="collab-inbox-panel__sticky">
       {/* 任务716 ③（定稿第三位）：视图工具条——视图切换 + 排序切换（649 ①的
           胶囊分段样式保留，落位从头行 actions 移到本条灰底工具条），全部已读
           属批量浏览动作随行。 */}
@@ -1379,6 +1384,24 @@ export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeou
       </div>
       )}
 
+        {/* tl1238 ①：多选态列表头部主控「全选」复选框——勾=全选当前视图，
+            再点=清空当前视图选择；与 batchbar 的全选按钮同一 selected 状态。
+            list 视图选 entry.id、chains 视图选 threadId，与行首复选框口径一致。
+            tl2482：随顶部筛选区一起 sticky 常驻（tl2439 锚定补偿仍经
+            checkAllRef 测高，插入/移除高度照旧从 scrollTop 补偿）。 */}
+        {multi && selectionKeys.length > 0 && (
+          <label ref={checkAllRef} className="collab-inbox-panel__checkall">
+            <input
+              type="checkbox"
+              checked={allSelected}
+              disabled={busy}
+              onChange={toggleAllSelected}
+            />
+            <span>{t("collabInbox.selectAll")}</span>
+          </label>
+        )}
+      </div>
+
       {/* tl2439（先读后管，评审清单第 8 项）：管理信箱折叠条——维护入口单行
           低权重收尾阅读控件区；真按钮 = 键盘可发现（Tab 可达），aria-expanded/
           controls 播报开合与从属区域。展开区在下方按需渲染，收起时维护控件
@@ -1511,20 +1534,6 @@ export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeou
             directory={dir}
             embedded={embedded}
           />
-        )}
-        {/* tl1238 ①：多选态列表头部主控「全选」复选框——勾=全选当前视图，
-            再点=清空当前视图选择；与 batchbar 的全选按钮同一 selected 状态。
-            list 视图选 entry.id、chains 视图选 threadId，与行首复选框口径一致。 */}
-        {multi && selectionKeys.length > 0 && (
-          <label ref={checkAllRef} className="collab-inbox-panel__checkall">
-            <input
-              type="checkbox"
-              checked={allSelected}
-              disabled={busy}
-              onChange={toggleAllSelected}
-            />
-            <span>{t("collabInbox.selectAll")}</span>
-          </label>
         )}
         {/* 任务587：读取失败但有旧数据 → 旧数据优先（可用性>新鲜度），顶部细条
             如实声明「显示的不是最新结果」，附重试。 */}

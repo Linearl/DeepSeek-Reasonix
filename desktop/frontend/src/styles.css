@@ -45155,6 +45155,24 @@ button.statusbar__mcp:focus-visible {
   box-shadow: 0 8px 28px color-mix(in srgb, var(--shadow-color) 28%, transparent);
   overflow: auto;
 }
+/* tl2482 ①：顶部筛选区整体 sticky——视图工具条/桶筛选/状态行/发收发筛选
+   （含多选态头部主控全选框）在列表滚动时始终贴在面板顶部，z-index 盖过列表。
+   横向出血到面板两缘、不透明面板底色（滚动内容从下方经过不穿透）；底部留
+   8px 呼吸位，负 margin 抵消多出的面板 gap，静止时纵向节奏与改前一致。
+   管理折叠条与折叠区（tl2439）仍是流内内容，按 DOM 顺序排在本区之后，不
+   与 sticky 条叠压。 */
+.collab-inbox-panel__sticky {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-app-content);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 -12px -8px;
+  padding: 0 12px 8px;
+  background: var(--bg-elevated, var(--bg));
+  border-bottom: 1px solid var(--border);
+}
 .collab-inbox-panel__head {
   display: flex;
   align-items: center;
@@ -47376,6 +47394,11 @@ button.statusbar__mcp:focus-visible {
   font-size: var(--text-sm);
   color: var(--text-muted, inherit);
   background: var(--bg-elevated, var(--bg));
+}
+/* tl2482：全选行已迁入顶部 sticky 区（祖先 sticky 常驻）；保留基础规则其余
+   声明，仅取消自身独立 sticky，避免在 sticky 区内二次贴顶压住工具条。 */
+.collab-inbox-panel__sticky .collab-inbox-panel__checkall {
+  position: static;
 }
 .collab-inbox-panel__batchbar {
   position: sticky;
