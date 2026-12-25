@@ -132,6 +132,10 @@ type VirtualSource struct {
 	// pump is desktop-side wiring (tl2221 同域) and lands by registering this
 	// hook — no gateway change.
 	Events func(ctx context.Context) (<-chan []byte, func(), error)
+	// Todos (tl2474/tl2475 Q6) serves GET /todos with serve's wire shape
+	// ([]{content,status,activeForm,level}); nil → 501 "no todos source"
+	// degrade so GC renders virtual and real identically.
+	Todos func() ([]map[string]any, error)
 }
 
 // NewGateway builds the gateway handler. token must be a non-empty secret
@@ -634,6 +638,11 @@ func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail
 		g.serveVirtualStatus(w, r, id, src)
 	case r.Method == http.MethodGet && tail == "context":
 		g.serveVirtualContext(w, src)
+	case r.Method == http.MethodGet && tail == "todos":
+		// tl2474/tl2475 Q6: todos for a virtual project; nil hook → 501
+		// "no todos source" (the tl2220 degrade, now an intentional
+		// reachable endpoint instead of the unhandled-route fallthrough).
+		g.serveVirtualTodos(w, src)
 	case r.Method == http.MethodPost && tail == "heartbeat":
 		// tl2244: a virtual project has no lease concept — nothing to record,
 		// nothing an (even malformed) body can corrupt. Drain the body so the
@@ -941,6 +950,29 @@ func (g *Gateway) serveVirtualContext(w http.ResponseWriter, src *VirtualSource)
 		return
 	}
 	writeJSON(w, map[string]int{"used": 0, "window": 0})
+}
+
+// serveVirtualTodos answers GET /p/<id>/todos for a virtual project
+// (tl2474/tl2475 Q6): the same wire shape as serve's todos handler
+// ([]{content,status,activeForm,level}). nil hook → 501 (the tl2220
+// degrade-gracefully contract) so remote clients render a "version
+// unsupported" fallback rather than an unhandled-route 501.
+func (g *Gateway) serveVirtualTodos(w http.ResponseWriter, src *VirtualSource) {
+	if src.Todos == nil {
+		writeJSONStatus(w, http.StatusNotImplemented, map[string]string{
+			"error": "virtual project has no todos source",
+		})
+		return
+	}
+	todos, err := src.Todos()
+	if err != nil {
+		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+		return
+	}
+	if todos == nil {
+		todos = []map[string]any{}
+	}
+	writeJSON(w, todos)
 }
 
 // gateTakeover runs the takeover gate for POST /p/<id>/takeover-session. The
