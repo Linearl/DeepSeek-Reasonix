@@ -133,9 +133,8 @@ const selfChip = container.querySelector(".channel-chat__member .channel-chat__m
 ok(Boolean(selfChip), "self (human) member row has an avatar chip (R2 human side)");
 
 console.log("\ntl2463 A3: session 自定义头像 chip 上图、移除回落");
-let presetStored: boolean = false;
-act(() => { presetStored = setChannelAvatar("sc_dev6", "data:image/png;base64,AAAA"); });
-ok(presetStored === true, "preset session custom avatar");
+act(() => { setChannelAvatar("sc_dev6", "data:image/png;base64,AAAA"); });
+ok(readChannelAvatars().sc_dev6 === "data:image/png;base64,AAAA", "preset session custom avatar");
 await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
 const devChip = container.querySelector("[data-sender-avatar='sc_dev6']");
 ok(Boolean(devChip?.querySelector("img")), "session chip shows the custom image layer (A3 session side)");
