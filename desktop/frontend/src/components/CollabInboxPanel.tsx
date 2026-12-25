@@ -247,6 +247,50 @@ type Bucket = (typeof BUCKETS)[number];
 type StateFilter = (typeof STATES)[number];
 type OrderFilter = (typeof ORDERS)[number];
 
+/**
+ * tl2482 ②：协作中心容器持有的信件视图状态缓存（会话级、仅内存）。
+ * 协作中心内切到聊天/通知视图会卸载 CollabInboxPanel，组件本地状态（已懒
+ * 加载的多页快照/筛选条件/滚动位置）随之清空，切回就重头懒加载。容器在
+ * 挂载期持有本缓存，面板卸载即写、重挂即读，切回原位恢复且不重发列表请求；
+ * 协作中心关闭时容器一并卸载 → 缓存销毁，重开仍走 tl2233 占位 + 刷新语义。
+ * 「快照是否可信」不入缓存字段：只有成功读取/写入得到的快照才写缓存，占位
+ * 快照（tl2233）与失配查询不入缓存，避免切回时把旧数据当新结果。
+ */
+export type CollabInboxViewState = {
+  bucket: Bucket;
+  state: StateFilter;
+  order: OrderFilter;
+  from: string;
+  to: string;
+  showDismissed: boolean;
+  snapshot: CollabMailSnapshot;
+  pageSize: number;
+  scrollTop: number;
+};
+
+export type CollabInboxViewStateStore = { current: CollabInboxViewState | null };
+
+function inboxQueryKeyOf(
+  q: Pick<CollabInboxViewState, "bucket" | "state" | "order" | "from" | "to" | "showDismissed">,
+): string {
+  return `${q.bucket}|${q.state}|${q.order}|${q.from}|${q.to}|${q.showDismissed ? 1 : 0}`;
+}
+
+/** 缓存形状校验：损坏/缺字段一律按「无缓存」走首进懒加载路径（绝不崩）。 */
+function isCachedInboxViewState(value: unknown): value is CollabInboxViewState {
+  if (!value || typeof value !== "object") return false;
+  const v = value as Partial<CollabInboxViewState>;
+  if (!BUCKETS.includes(v.bucket as Bucket)
+    || !STATES.includes(v.state as StateFilter)
+    || !ORDERS.includes(v.order as OrderFilter)) return false;
+  if (typeof v.from !== "string" || typeof v.to !== "string" || typeof v.showDismissed !== "boolean") return false;
+  if (typeof v.pageSize !== "number" || !Number.isFinite(v.pageSize) || v.pageSize < collabInboxFirstPageSize) return false;
+  if (typeof v.scrollTop !== "number" || !Number.isFinite(v.scrollTop) || v.scrollTop < 0) return false;
+  const snap = v.snapshot as CollabMailSnapshot | null | undefined;
+  if (!snap || typeof snap !== "object" || !Array.isArray(snap.entries)) return false;
+  return snap.entries.every((e) => !!e && typeof e === "object" && typeof (e as { id?: unknown }).id === "string");
+}
+
 // tl1758：本地 formatTime 并入 lib/messageTimestamp.formatTimestampMs（同构守卫版，
 // 行为逐字节不变）。
 const formatTime = formatTimestampMs;
@@ -485,7 +529,7 @@ async function revealRef(refPath?: string): Promise<void> {
   }
 }
 
-export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeoutMs, cleanNoteTtlMs }: {
+export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeoutMs, cleanNoteTtlMs, viewStateStore }: {
   bindings?: CollabInboxBindings;
   directory?: CollabSessionDirectory;
   embedded?: boolean;
@@ -493,6 +537,9 @@ export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeou
   cleanAckTimeoutMs?: number;
   /** tl2435：成功提示保留期注入缝（测试用；生产默认 collabCleanNoteTtlMs）。 */
   cleanNoteTtlMs?: number;
+  /** tl2482 ②：容器级视图状态缓存（协作中心跨视图切换保活在 Hub 挂载期内；
+   *  缺省 = 不缓存，独立形态与既有调用方行为零变化）。 */
+  viewStateStore?: CollabInboxViewStateStore;
 } = {}) {
   const t = useT();
   const b: CollabInboxBindings = bindings ?? app;
@@ -510,11 +557,17 @@ export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeou
   const [open, setOpen] = useState(isCollabInboxOpen);
   // 任务 856 ①：embedded（协作中心信件视图）= 渲染由 Hub 决定，忽略模块 open。
   const effectiveOpen = Boolean(embedded) || open;
-  const [bucket, setBucket] = useState<Bucket>("all");
-  const [state, setState] = useState<StateFilter>("all");
-  const [order, setOrder] = useState<OrderFilter>("desc");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  // tl2482 ②：容器缓存有效才走「切回原位」路径（还原筛选/已加载页/滚动位，
+  // 跳过挂载刷新=不重新请求）；缓存为空或损坏按首次进入走原懒加载路径。
+  const [initialViewState] = useState<CollabInboxViewState | null>(() => {
+    const cached = viewStateStore?.current;
+    return isCachedInboxViewState(cached) ? cached : null;
+  });
+  const [bucket, setBucket] = useState<Bucket>(initialViewState?.bucket ?? "all");
+  const [state, setState] = useState<StateFilter>(initialViewState?.state ?? "all");
+  const [order, setOrder] = useState<OrderFilter>(initialViewState?.order ?? "desc");
+  const [from, setFrom] = useState(initialViewState?.from ?? "");
+  const [to, setTo] = useState(initialViewState?.to ?? "");
   const [sessions, setSessions] = useState<CollabSessionDirectoryRow[]>([]);
   // tl1696：视图第三态「派发」——发件侧四态审计面（CollabDispatchPanel），
   // 与列表/对话链同壳，不新增独立入口。
@@ -523,19 +576,35 @@ export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeou
   // threadId（删除时展开为链内全部信件 id，=「按链选择=删除链内全部信件」）。
   const [multi, setMulti] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [showDismissed, setShowDismissed] = useState(false);
+  const [showDismissed, setShowDismissed] = useState(initialViewState?.showDismissed ?? false);
   // tl2233 方案 B（旧快照先行）：挂载即以上次成功的默认查询快照占位——面板在
   // 协作中心里按视图卸载重挂、状态本会清空；占位让重开/冷启动「先出上次结果 +
   // 更新中微标」，紧随的刷新把它替换（口径见 lib/collabInboxPlaceholder）。
-  const [snapshot, setSnapshot] = useState<CollabMailSnapshot | null>(
-    () => loadCollabInboxPlaceholder() as CollabMailSnapshot | null,
+  // tl2482 ②：容器缓存命中则直接还原已加载的完整快照（含多页懒加载段）。
+  const [snapshot, setSnapshot] = useState<CollabMailSnapshot | null>(() =>
+    initialViewState
+      ? initialViewState.snapshot
+      : (loadCollabInboxPlaceholder() as CollabMailSnapshot | null),
   );
   // staleFirst：屏上这份是占位且本轮首次刷新尚未结束——微标只在这段窗口显示；
   // 刷新无论成败都结束该窗口（失败走任务 587 的「上次刷新失败」细条，微标不滞留）。
-  const [staleFirst, setStaleFirst] = useState(snapshot !== null);
+  // tl2482 ②：缓存还原不是占位（是上次会话里的真实读取结果），不挂微标。
+  const [staleFirst, setStaleFirst] = useState(initialViewState === null && snapshot !== null);
   // tl1230：列表懒加载水位——首屏 20 条，滚动近底增量 +20，写操作回读快照
   // 可能带更大的默认页（后端默认 limit 50），此时水位上对齐防「越滚越少」。
-  const [pageSize, setPageSize] = useState(collabInboxFirstPageSize);
+  // tl2482 ②：缓存命中时连水位一并还原（已加载到第几段就恢复到第几段）。
+  const [pageSize, setPageSize] = useState(initialViewState?.pageSize ?? collabInboxFirstPageSize);
+  // tl2482 ②：容器视图状态缓存的读写状态——query 键对齐才写快照，失配即清
+  // 缓存（切回时按首进路径重新读取），避免旧查询快照配给新筛选；滚动位置由
+  // onPanelScroll 实时回写。
+  const activeQueryKey = inboxQueryKeyOf({ bucket, state, order, from, to, showDismissed });
+  const restoredInitialRefreshRef = useRef<(() => void) | null>(null);
+  const snapshotTrustedRef = useRef(initialViewState !== null);
+  const snapshotQueryKeyRef = useRef(initialViewState ? inboxQueryKeyOf(initialViewState) : "");
+  const scrollTopRef = useRef(initialViewState?.scrollTop ?? 0);
+  const restoreScrollTargetRef = useRef(initialViewState?.scrollTop ?? 0);
+  const restoreScrollDoneRef = useRef(false);
+  const restoreScrollGuardRef = useRef<number | null>(null);
   // tl1230：滚动面板根（.collab-inbox-panel 自身是 overflow:auto 的滚动容器，
   // 嵌入形态亦同）。
   const panelScrollRef = useRef<HTMLDivElement | null>(null);
@@ -730,6 +799,10 @@ export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeou
         // 体替换保持单一真相源，过滤/排序/revision 语义不因拼页漂移。
         const next = await b.ListCollabMail(bucket, from.trim(), to.trim(), state, pageSize, showDismissed, order);
         setSnapshot(next);
+        // tl2482 ②：成功列表读取＝可信快照，登记它所属的查询（仅同查询快照
+        // 才入容器缓存；占位快照与失配旧快照绝不充当切回时的「原位数据」）。
+        snapshotTrustedRef.current = true;
+        snapshotQueryKeyRef.current = inboxQueryKeyOf({ bucket, state, order, from, to, showDismissed });
         // tl2233 方案 B：默认查询的成功读取刷新占位（面板重开时筛选恒为默认；
         // 非默认查询的结果不写——占位只服务默认查询。降级快照由 lib 拒收）。
         if (isDefaultCollabInboxQuery({ bucket, state, from: from.trim(), to: to.trim(), order, showDismissed })) {
@@ -774,8 +847,16 @@ export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeou
       cancelRetry();
       return;
     }
+    // tl2482 ②：容器缓存还原的挂载首拍不重发列表请求（已加载页/滚动位原样
+    // 恢复）——按 refresh 闭包身份判定「仍是还原首拍」（StrictMode 双 setup
+    // 同样跳过）；筛选/页水位变更后 refresh 闭包换新即照常读取。缓存为空
+    // （首次进入）无 initialViewState，走原首屏懒加载路径。
+    if (initialViewState) {
+      if (restoredInitialRefreshRef.current === null) restoredInitialRefreshRef.current = refresh;
+      if (refresh === restoredInitialRefreshRef.current) return;
+    }
     void refresh();
-  }, [effectiveOpen, refresh, cancelRetry]);
+  }, [effectiveOpen, refresh, cancelRetry, initialViewState]);
 
   // unmount cleanup: no retry timer may outlive the panel.
   useEffect(() => cancelRetry, [cancelRetry]);
@@ -796,16 +877,30 @@ export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeou
   }, [busy]);
 
   const onPanelScroll = useCallback(() => {
+    const el = panelScrollRef.current;
+    if (!el) return;
+    // tl2482 ②：列表视图滚动位置实时回写容器缓存（切回原位恢复的数据之一；
+    // 对话链/派发视图的滚动不覆盖已缓存的列表位置）。
+    if (view === "list") {
+      scrollTopRef.current = el.scrollTop;
+      const store = viewStateStore;
+      if (store?.current) store.current = { ...store.current, scrollTop: el.scrollTop };
+    }
+    // tl2482 ②：还原 scrollTop 自身触发的首个 scroll 事件不放页（否则停在
+    // 近底位置的还原会立刻多拉一页 = 重新请求）；后续用户滚动照常放页。
+    const guard = restoreScrollGuardRef.current;
+    if (guard !== null) {
+      restoreScrollGuardRef.current = null;
+      if (Math.abs(el.scrollTop - guard) <= 2) return;
+    }
     // 已到底（Truncated 翻假）就不再放页——滚动事件在满载后仍会连发，不能让
     // 它们反复空拉。
     if (!snapshot?.truncated) return;
-    const el = panelScrollRef.current;
-    if (!el) return;
     // 距底 64px 内视为「想看更多」。滚动容器是面板根本体（overflow:auto，
     // 独立/嵌入两形态一致，见 styles.css .collab-inbox-panel）。
     if (el.scrollTop + el.clientHeight < el.scrollHeight - 64) return;
     growPage();
-  }, [growPage, snapshot]);
+  }, [growPage, snapshot, viewStateStore, view]);
 
   // tl1230：截断态但内容不足以滚动（大屏 + 矮列表）时自动续载一页——否则
   // 「永远到不了底」，剩余信件成死胡同。无布局度量（clientHeight=0，含测试
@@ -818,6 +913,38 @@ export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeou
     if (el.scrollHeight > el.clientHeight) return;
     growPage();
   }, [snapshot, loading, busy, view, growPage]);
+
+  // tl2482 ②：容器视图状态缓存写入——仅「列表视图 + 可信快照 + 查询键对齐 +
+  // 无在途读写」时落缓存；查询一变（新结果未回）立即清缓存，切回按首进路径
+  // 重新读取，绝不把旧查询快照配给新筛选。非列表视图不覆盖既有列表缓存。
+  useEffect(() => {
+    const store = viewStateStore;
+    if (!store) return;
+    if (view !== "list") return;
+    if (!snapshot) {
+      store.current = null;
+      return;
+    }
+    if (!snapshotTrustedRef.current || snapshotQueryKeyRef.current !== activeQueryKey) {
+      store.current = null;
+      return;
+    }
+    if (loading || busy) return;
+    store.current = {
+      bucket,
+      state,
+      order,
+      from,
+      to,
+      showDismissed,
+      snapshot,
+      pageSize,
+      scrollTop: scrollTopRef.current,
+    };
+  }, [
+    viewStateStore, view, bucket, state, order, from, to, showDismissed,
+    snapshot, pageSize, loading, busy, activeQueryKey,
+  ]);
 
   // ── tl2439：阅读位置锚定（先读后管的另一半）──────────────────────────
   // 管理区开合 / 多选进出会在列表上方增删 UI 块（折叠区本体、多选「全选」行），
@@ -836,6 +963,25 @@ export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeou
     if (!el || key === "" || prev.key === "") return;
     const delta = above - prev.above;
     if (delta !== 0) el.scrollTop = Math.max(0, el.scrollTop + delta);
+  });
+
+  // tl2482 ②：切回（组件重挂）时原位恢复滚动位置——首拍一次；缓存无滚动
+  // 位置（首次进入）惰性。设置 scrollTop 可能触发一次 scroll 事件，由
+  // restoreScrollGuardRef 吞掉该次放页判定（见 onPanelScroll），不因还原
+  // 停在近底位置而多拉一页。
+  useLayoutEffect(() => {
+    if (restoreScrollDoneRef.current) return;
+    const target = restoreScrollTargetRef.current;
+    if (target <= 0) {
+      restoreScrollDoneRef.current = true;
+      return;
+    }
+    const el = panelScrollRef.current;
+    if (!el) return;
+    restoreScrollDoneRef.current = true;
+    restoreScrollGuardRef.current = target;
+    el.scrollTop = target;
+    scrollTopRef.current = target;
   });
 
   // 任务461-P4: dropdown options — one addressable session per contact id,
@@ -873,6 +1019,9 @@ export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeou
     try {
       const next = await fn();
       setSnapshot(next);
+      // tl2482 ②：写成功回读快照同样是服务端可信结果，供容器缓存保存。
+      snapshotTrustedRef.current = true;
+      snapshotQueryKeyRef.current = activeQueryKey;
       // tl2233 方案 B：写成功即作废占位（下一次默认查询读取成功会重新写入）。
       invalidateCollabInboxPlaceholder();
       // tl1230：写操作回读快照是后端默认页（默认 limit 50）——可能比当前已
@@ -970,6 +1119,9 @@ export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeou
       setBusy(false);
       // 明确成功：以服务回执为准更新列表与移除数。
       setSnapshot(result.snapshot);
+      // tl2482 ②：写成功回读快照同样是服务端可信结果，供容器缓存保存。
+      snapshotTrustedRef.current = true;
+      snapshotQueryKeyRef.current = activeQueryKey;
       // tl2233 方案 B：写成功即作废占位——清理/清空会移除信件，重开不得闪现已删信。
       invalidateCollabInboxPlaceholder();
       // tl1230：与 act 同款水位对齐（清理回读也是后端默认页）。
@@ -1044,6 +1196,9 @@ export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeou
     setBusy(true);
     try {
       setSnapshot(await b.DeleteCollabMail(ids));
+      // tl2482 ②：写成功回读快照同样是服务端可信结果，供容器缓存保存。
+      snapshotTrustedRef.current = true;
+      snapshotQueryKeyRef.current = activeQueryKey;
       // tl2233 方案 B：写成功即作废占位——重开不得闪现已删除的信。
       invalidateCollabInboxPlaceholder();
       // tl1226：删除移除留档（含未读），广播角标重查。

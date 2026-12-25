@@ -27,7 +27,7 @@ import {
   forwardCollabInboxOpen,
   syncCollabInboxOpen,
 } from "./CollabInboxPanel";
-import type { CollabInboxBindings } from "./CollabInboxPanel";
+import type { CollabInboxBindings, CollabInboxViewStateStore } from "./CollabInboxPanel";
 import {
   forwardCollabGroupOpen,
   syncCollabGroupOpen,
@@ -96,6 +96,15 @@ export function CollabHubPanel({ inboxBindings }: { inboxBindings?: CollabInboxB
   const [open, setOpen] = useState(isCollabHubOpen);
   const [view, setViewState] = useState<CollabHubView>(readStoredView());
   const panelRef = useRef<HTMLDivElement | null>(null);
+  // tl2482 ②：协作中心挂载期的信件视图状态缓存——切到聊天/通知再切回信件
+  // 时组件会卸载重挂，已懒加载的分页快照、筛选与滚动位置经此原位恢复（不
+  // 重发列表请求）；协作中心关闭即随本容器销毁（重开走 tl2233 占位+刷新）。
+  const [inboxViewStateStore] = useState<CollabInboxViewStateStore>(() => ({ current: null }));
+  // 协作中心关闭即丢弃视图缓存（生产里 CollabHubHost 会卸载整个 Hub；这里
+  // 同时清空内存，避免直接挂载形态下关闭后残留旧会话列表）。
+  useEffect(() => {
+    if (!open) inboxViewStateStore.current = null;
+  }, [open, inboxViewStateStore]);
 
   useEffect(() => {
     const off = onCollabHubOpenChange((next, current) => {
@@ -193,7 +202,7 @@ export function CollabHubPanel({ inboxBindings }: { inboxBindings?: CollabInboxB
 
         <div className="collab-hub-panel__body">
           {view === "mail"
-            ? <CollabInboxPanel embedded bindings={inboxBindings} />
+            ? <CollabInboxPanel embedded bindings={inboxBindings} viewStateStore={inboxViewStateStore} />
             : view === "notifications"
               ? <CollabNotificationsPanel />
               : <CollabChatView />}
