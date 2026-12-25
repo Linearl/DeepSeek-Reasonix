@@ -5,8 +5,9 @@
 //   - A3：预置 session 成员自定义头像 → chip 内 img + 「移除头像」钮渲染；
 //     点击移除 → chip 回落占位、移除钮消失、localStorage 同步；
 //   - 失败面：移除失败（存储拒绝）在开关行出 role=alert 错误提示（不静默）。
-import * as React from "react"; // tsconfig exclude 了 __tests__，tsx classic JSX 需显式绑定
-import assert from "node:assert/strict";
+// tl2480 随件换代：chip 由 label+file input 升级为按钮→预设选择弹窗（自定义
+// 入口移入弹窗底部），故原「chip 携带隐藏 file input」断言替换为「chip 是按钮 +
+// 点开弹窗」；新增双侧/双人频道预设选择与缺失资源 initials 回退断言。
 import { JSDOM } from "jsdom";
 
 const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/", pretendToBeVisual: true });
@@ -27,7 +28,8 @@ const { LocaleProvider } = await import("../lib/i18n");
 const { ChannelDetailDrawer } = await import("../components/ChannelDetailDrawer");
 const { HUMAN_LOCAL } = await import("../components/ChannelChatPanel");
 const { setChannelAvatar, setSenderAvatarsEnabled, useChannelAvatarsStore } = await import("../store/channelAvatars");
-const { readSenderAvatarsEnabled } = await import("../lib/channelAvatars");
+const { readSenderAvatarsEnabled, readChannelAvatars, readCustomAvatarLibrary } = await import("../lib/channelAvatars");
+const { AVATAR_PRESETS } = await import("../lib/avatarPresets");
 
 let passed = 0;
 function ok(cond: boolean, label: string) {
@@ -60,15 +62,15 @@ const memberDetails = [
 const noop = () => undefined;
 const container = document.getElementById("root") as HTMLElement;
 let root: ReturnType<typeof createRoot> | null = null;
-async function mountDrawer(): Promise<void> {
+async function mountDrawer(drawerChannel: unknown = channel, drawerMembers: unknown = memberDetails): Promise<void> {
   container.innerHTML = "";
   root = createRoot(container);
   await act(async () => {
     root!.render(
       <LocaleProvider>
         <ChannelDetailDrawer
-          channel={channel as never}
-          memberDetails={memberDetails as never}
+          channel={drawerChannel as never}
+          memberDetails={drawerMembers as never}
           directoryTitle={(id: string) => NAMES[id] ?? id}
           iAmOwner
           hasOwner
@@ -107,8 +109,7 @@ function unmount(): void {
 }
 function resetEnv(): void {
   window.localStorage.clear();
-  setSenderAvatarsEnabled(false);
-  for (const id of [HUMAN_LOCAL, "sc_dev6", "sc_merge"]) setChannelAvatar(id, null);
+  useChannelAvatarsStore.setState({ enabled: false, avatars: {}, library: [] });
 }
 const avatarsToggle = (): HTMLButtonElement => container.querySelector(".channel-chat__detailavatars button") as HTMLButtonElement;
 
@@ -126,12 +127,14 @@ ok(readSenderAvatarsEnabled() === true, "toggle persisted to localStorage (A5 �
 await mountDrawer();
 ok(avatarsToggle().getAttribute("aria-pressed") === "true", "remount keeps the toggle on (A5)");
 ok(container.querySelectorAll(".channel-chat__memberavatar").length === 3, "enabled: every member row renders an avatar chip");
-ok(container.querySelectorAll(".channel-chat__memberavatar input[type='file']").length === 3, "each chip carries a hidden file input (customization face, R2)");
+ok(container.querySelectorAll(".channel-chat__memberavatar input[type='file']").length === 0, "chips no longer carry file inputs (custom upload moved into the tl2480 picker)");
+ok([...container.querySelectorAll<HTMLElement>(".channel-chat__memberavatar")].every((el) => el.tagName === "BUTTON"), "each avatar chip is a button opening the preset picker");
 const selfChip = container.querySelector(".channel-chat__member .channel-chat__memberavatar [data-sender-avatar='human:local']");
 ok(Boolean(selfChip), "self (human) member row has an avatar chip (R2 human side)");
 
 console.log("\ntl2463 A3: session 自定义头像 chip 上图、移除回落");
-ok(setChannelAvatar("sc_dev6", "data:image/png;base64,AAAA") === true, "preset session custom avatar");
+act(() => { setChannelAvatar("sc_dev6", "data:image/png;base64,AAAA"); });
+ok(readChannelAvatars().sc_dev6 === "data:image/png;base64,AAAA", "preset session custom avatar");
 await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
 const devChip = container.querySelector("[data-sender-avatar='sc_dev6']");
 ok(Boolean(devChip?.querySelector("img")), "session chip shows the custom image layer (A3 session side)");
@@ -143,6 +146,67 @@ act(() => { (removeBtns[0] as HTMLButtonElement).click(); });
 ok(!devChip?.querySelector("img") && Boolean(devChip?.querySelector(".channel-chat__avatarinitial")), "after removal chip falls back to placeholder (A4 chain)");
 ok([...container.querySelectorAll(".channel-chat__member button")].every((b) => !isRemoveAvatarLabel(b.textContent)), "remove button disappears once no custom avatar");
 ok(!("sc_dev6" in JSON.parse(window.localStorage.getItem("collabChat.senderAvatars.custom") ?? "{}")), "removal persisted to localStorage");
+unmount();
+
+console.log("\ntl2480 抽屉交互: 点头像弹预设网格→点选即生效持久化→双侧/双人频道");
+const chipFor = (contact: string): HTMLButtonElement | null =>
+  container.querySelector(`[data-sender-avatar='${contact}']`)?.closest("button") as HTMLButtonElement | null;
+const presetB = AVATAR_PRESETS.find((p) => p.id === "b")!;
+const presetC = AVATAR_PRESETS.find((p) => p.id === "c")!;
+resetEnv();
+setSenderAvatarsEnabled(true);
+await mountDrawer();
+act(() => { chipFor("sc_dev6")?.click(); });
+const pickerDialog = document.querySelector(".avatar-picker-dialog") as HTMLElement | null;
+ok(Boolean(pickerDialog) && pickerDialog?.getAttribute("role") === "dialog", "clicking a member avatar opens the preset picker dialog");
+ok((pickerDialog?.querySelector(".avatar-picker__title")?.textContent ?? "").includes("Dev Session"), "picker title names the clicked member");
+ok(pickerDialog?.querySelectorAll("[data-avatar-preset]").length === AVATAR_PRESETS.length, "picker grid lists every built-in preset (>= 8)");
+act(() => { (pickerDialog?.querySelector(`[data-avatar-preset='${presetB.id}']`) as HTMLButtonElement).click(); });
+ok(document.querySelector(".avatar-picker-dialog") === null, "picking a preset closes the picker");
+ok(useChannelAvatarsStore.getState().avatars.sc_dev6 === presetB.dataUrl, "picked preset applied immediately (store)");
+ok(readChannelAvatars().sc_dev6 === presetB.dataUrl, "picked preset persisted to localStorage");
+ok((chipFor("sc_dev6")?.querySelector("img") as HTMLImageElement | null)?.getAttribute("src") === presetB.dataUrl, "session chip shows the picked preset image");
+
+act(() => { chipFor(HUMAN_LOCAL)?.click(); });
+const humanDialog = document.querySelector(".avatar-picker-dialog") as HTMLElement | null;
+ok(Boolean(humanDialog) && (humanDialog?.querySelector(".avatar-picker__title")?.textContent ?? "").includes("You"), "human member avatar opens the same picker (both sides walk the new interaction)");
+act(() => { (humanDialog?.querySelector(`[data-avatar-preset='${presetC.id}']`) as HTMLButtonElement).click(); });
+ok(
+  useChannelAvatarsStore.getState().avatars[HUMAN_LOCAL] === presetC.dataUrl && readChannelAvatars()[HUMAN_LOCAL] === presetC.dataUrl,
+  "human side preset selection persists too",
+);
+ok((chipFor(HUMAN_LOCAL)?.querySelector("img") as HTMLImageElement | null)?.getAttribute("src") === presetC.dataUrl, "human chip shows the picked preset image");
+unmount();
+
+// 重挂（重开应用路径）：预设选择从 localStorage 读回仍上图。
+useChannelAvatarsStore.setState({ avatars: readChannelAvatars(), library: readCustomAvatarLibrary() });
+await mountDrawer();
+ok((chipFor("sc_dev6")?.querySelector("img") as HTMLImageElement | null)?.getAttribute("src") === presetB.dataUrl, "preset selection survives drawer remount (reopen app path)");
+unmount();
+
+// 双人频道（单聊口径）：两人成员行同构走新交互。
+const directChannel = { ...channel, id: "ch_direct", name: "直接协作", members: [HUMAN_LOCAL, "sc_dev6"] };
+const directMembers = memberDetails.filter((m) => m.contact !== "sc_merge");
+await mountDrawer(directChannel, directMembers);
+ok(container.querySelectorAll(".channel-chat__memberavatar").length === 2, "two-member (direct) channel shows avatar chips on both sides");
+act(() => { chipFor("sc_dev6")?.click(); });
+const directDialog = document.querySelector(".avatar-picker-dialog") as HTMLElement | null;
+ok(Boolean(directDialog) && directDialog?.querySelectorAll("[data-avatar-preset]").length === AVATAR_PRESETS.length, "direct chat member avatar opens the preset picker too");
+act(() => { (directDialog?.querySelector("[data-avatar-preset='a']") as HTMLButtonElement).click(); });
+ok(useChannelAvatarsStore.getState().avatars.sc_dev6 === AVATAR_PRESETS[0].dataUrl, "direct chat preset selection applies immediately");
+unmount();
+
+// 破坏即红对偶：预设资源缺失/损坏 → initials 回退不崩。
+resetEnv();
+setSenderAvatarsEnabled(true);
+window.localStorage.setItem("collabChat.senderAvatars.custom", JSON.stringify({ sc_dev6: "data:image/svg+xml;charset=utf-8,<svg" }));
+useChannelAvatarsStore.setState({ avatars: readChannelAvatars() });
+await mountDrawer();
+const staleChip = container.querySelector("[data-sender-avatar='sc_dev6']") as HTMLElement;
+ok(staleChip.querySelector(".channel-chat__avatarinitial")?.textContent === "D", "missing preset resource still shows the initials fallback");
+const staleImg = staleChip.querySelector("img") as HTMLImageElement | null;
+if (staleImg) act(() => { staleImg.dispatchEvent(new dom.window.Event("error")); });
+ok(!staleChip.querySelector("img") && staleChip.querySelector(".channel-chat__avatarinitial")?.textContent === "D", "missing preset resource degrades to initials without crashing");
 unmount();
 
 console.log("\ntl2463 失败面: 移除失败如实报错（不静默）");

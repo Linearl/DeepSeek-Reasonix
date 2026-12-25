@@ -6,8 +6,6 @@
 //     必红）；撤回墓碑行不渲染头像（墓碑非消息行）；
 //   - A2+：session 成员自定义头像直接上图；
 //   - A6：zh ↔ en 重挂后头像/占位不丢、--avatars 布局类不丢（行不错位）。
-import * as React from "react"; // tsconfig exclude 了 __tests__，tsx classic JSX 需显式绑定
-import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 
 const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/", pretendToBeVisual: true });
@@ -28,7 +26,7 @@ const { LocaleProvider } = await import("../lib/i18n");
 const { ChannelMessageStream } = await import("../components/ChannelMessageStream");
 const { HUMAN_LOCAL } = await import("../components/ChannelChatPanel");
 const { setSenderAvatarsEnabled, setChannelAvatar } = await import("../store/channelAvatars");
-const { writeChannelAvatar } = await import("../lib/channelAvatars");
+const { AVATAR_PRESETS } = await import("../lib/avatarPresets");
 
 let passed = 0;
 function ok(cond: boolean, label: string) {
@@ -139,6 +137,20 @@ const sessionImg = sessionAvatar.querySelector("img") as HTMLImageElement;
 ok(Boolean(sessionImg) && sessionImg.getAttribute("src") === "data:image/png;base64,AAAA", "session row shows the custom image layer");
 const humanAvatar = container.querySelector('[data-sender-avatar="human:local"]') as HTMLElement;
 ok(!humanAvatar.querySelector("img"), "human row without custom avatar stays on placeholder (A4 chain)");
+unmount();
+
+console.log("\ntl2480 预设头像: 双侧行首直接上图（预设复用既有映射）");
+resetEnv();
+setSenderAvatarsEnabled(true);
+const presetA = AVATAR_PRESETS.find((p) => p.id === "a")!;
+const presetB = AVATAR_PRESETS.find((p) => p.id === "b")!;
+ok(setChannelAvatar(HUMAN_LOCAL, presetA.dataUrl) === true, "human preset selection stored");
+ok(setChannelAvatar("sc_dev6", presetB.dataUrl) === true, "session preset selection stored");
+await mountStream();
+const humanPresetAvatar = container.querySelector('[data-sender-avatar="human:local"]') as HTMLElement;
+const sessionPresetAvatar = container.querySelector('[data-sender-avatar="sc_dev6"]') as HTMLElement;
+ok((humanPresetAvatar.querySelector("img") as HTMLImageElement | null)?.getAttribute("src") === presetA.dataUrl, "human row shows the selected preset image");
+ok((sessionPresetAvatar.querySelector("img") as HTMLImageElement | null)?.getAttribute("src") === presetB.dataUrl, "session row shows the selected preset image");
 unmount();
 
 console.log("\ntl2463 A6: zh ↔ en 重挂——头像/占位不丢、布局类不丢");
