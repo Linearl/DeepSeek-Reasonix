@@ -136,6 +136,11 @@ var vendorTable = map[string]vendorCapabilities{
 		summaryRequired:        true,
 		compactionOutputTokens: provider.DefaultOrdinaryOutputTokens,
 	},
+	// The official endpoint rejects synthesized input reasoning items without
+	// a `summary` list (verified live 2026-12-25, tl2500): same as DashScope.
+	"openai": {
+		summaryRequired: true,
+	},
 	// "" (unknown OpenAI-compatible endpoint) → zero value = default behavior.
 	// Unknown gateways deliberately do NOT inherit a large max-output default.
 }
@@ -165,6 +170,8 @@ func DetectVendor(baseURL string) string {
 		return "stepfun"
 	case host == "opencode.ai", strings.HasSuffix(host, ".opencode.ai"):
 		return "opencode"
+	case host == "api.openai.com", strings.HasSuffix(host, ".openai.com"):
+		return "openai"
 	default:
 		return ""
 	}

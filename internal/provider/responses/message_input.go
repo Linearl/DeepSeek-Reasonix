@@ -45,7 +45,7 @@ func messagesToInput(messages []provider.Message, vision, replayWebSearchItems, 
 			}
 		case provider.RoleAssistant:
 			var rawReasoning bool
-			input, rawReasoning = appendReasoningItems(input, message.ResponsesItems)
+			input, rawReasoning = appendReasoningItems(input, message.ResponsesItems, summary)
 			if !rawReasoning && message.ReasoningContent != "" {
 				// Only vendors requiring summary receive the extra reasoning copy;
 				// otherwise an echoed summary could duplicate reasoning each turn.
