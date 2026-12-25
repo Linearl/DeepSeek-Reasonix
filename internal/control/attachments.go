@@ -250,7 +250,32 @@ func SaveImageBytesInRoot(root, declaredMime string, raw []byte) (string, error)
 	return saveAttachmentBytesInRoot(root, ext, raw)
 }
 
+// SaveGeneratedImageBytesInRoot stores a tool-generated image under
+// root/.reasonix/attachments (tl2473). Identical storage path, size ceiling,
+// and refs classification as every other image attachment — the only
+// difference is the file-name prefix: "generated-" instead of "clipboard-",
+// so a generated image is distinguishable from a pasted one in transcripts
+// and attachment listings. base semantics match SaveImageBytesInRoot.
+func SaveGeneratedImageBytesInRoot(root, declaredMime string, raw []byte) (string, error) {
+	if len(raw) == 0 || int64(len(raw)) > imageAttachmentLimit {
+		return "", fmt.Errorf("generated image must be between 1 byte and 50 MB: %w", ErrImageAttachmentTooLarge)
+	}
+	mime := detectedImageMime(raw)
+	if mime == "" {
+		return "", fmt.Errorf("generated data is not a supported image")
+	}
+	if declaredMime != "" && imageExt(declaredMime) == "" {
+		return "", fmt.Errorf("unsupported image type: %s", declaredMime)
+	}
+	ext := imageExt(mime)
+	return saveAttachmentBytesInRootWithPrefix(root, "generated", ext, raw)
+}
+
 func saveAttachmentBytesInRoot(root, ext string, raw []byte) (string, error) {
+	return saveAttachmentBytesInRootWithPrefix(root, "clipboard", ext, raw)
+}
+
+func saveAttachmentBytesInRootWithPrefix(root, prefix, ext string, raw []byte) (string, error) {
 	if strings.TrimSpace(root) == "" {
 		root = "."
 	}
@@ -261,7 +286,7 @@ func saveAttachmentBytesInRoot(root, ext string, raw []byte) (string, error) {
 	if err := ensureAttachmentRootIn(absRoot); err != nil {
 		return "", err
 	}
-	rel, f, err := createAttachmentFileIn(absRoot, ext)
+	rel, f, err := createAttachmentFileInWithPrefix(absRoot, prefix, ext)
 	if err != nil {
 		return "", err
 	}
@@ -892,12 +917,16 @@ func classifyDarwinClipboardResult(out []byte, runErr error, noImageMarker strin
 }
 
 func createAttachmentFile(ext string) (string, *os.File, error) {
-	return createAttachmentFileIn(".", ext)
+	return createAttachmentFileInWithPrefix(".", "clipboard", ext)
 }
 
 func createAttachmentFileIn(base, ext string) (string, *os.File, error) {
+	return createAttachmentFileInWithPrefix(base, "clipboard", ext)
+}
+
+func createAttachmentFileInWithPrefix(base, prefix, ext string) (string, *os.File, error) {
 	for range maxAttachmentCreateAttempts {
-		rel := attachmentPath(ext)
+		rel := attachmentPathWithPrefix(prefix, ext)
 		f, err := os.OpenFile(filepath.Join(base, rel), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		if os.IsExist(err) {
 			continue
@@ -911,8 +940,12 @@ func createAttachmentFileIn(base, ext string) (string, *os.File, error) {
 }
 
 func attachmentPath(ext string) string {
+	return attachmentPathWithPrefix("clipboard", ext)
+}
+
+func attachmentPathWithPrefix(prefix, ext string) string {
 	seq := attachmentPathSeq.Add(1)
-	name := fmt.Sprintf("clipboard-%s-%06d%s", attachmentNow().Format("20060102-150405.000000"), seq, ext)
+	name := fmt.Sprintf("%s-%s-%06d%s", prefix, attachmentNow().Format("20060102-150405.000000"), seq, ext)
 	return filepath.Join(".reasonix", "attachments", name)
 }
 
