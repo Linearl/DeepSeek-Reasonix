@@ -73,7 +73,7 @@ func (p *attachmentProbeTL2474) last() (method, path, cookie, token string) {
 
 // newAttachmentBackendTL2474 stands in for the pooled project serve: same
 // routes and wire shapes as internal/serve (POST /attachments returns an @ref,
-// GET /attachment streams bytes back).
+// GET /attachment streams bytes back, GET /todos answers the todo wire shape).
 func newAttachmentBackendTL2474(t *testing.T) (*httptest.Server, *attachmentProbeTL2474) {
 	t.Helper()
 	probe := &attachmentProbeTL2474{}
@@ -85,6 +85,9 @@ func newAttachmentBackendTL2474(t *testing.T) (*httptest.Server, *attachmentProb
 			_, _ = w.Write([]byte(`{"ref":".reasonix/attachments/tl2474.png"}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/attachment":
 			_, _ = w.Write([]byte("pngbytes-tl2474"))
+		case r.Method == http.MethodGet && r.URL.Path == "/todos":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`[{"content":"tl2474-serve-todo","status":"in_progress"}]`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -144,6 +147,32 @@ func attachmentsDoTL2474(t *testing.T, method, url, body string) (*http.Response
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(resp.Body)
 	return resp, string(data)
+}
+
+// projectSessionDirTL2474 resolves and creates the registered project's
+// session dir — the directory the gateway's forward resolution maps back to
+// the owning project.
+func projectSessionDirTL2474(t *testing.T, root string) string {
+	t.Helper()
+	dir := config.ProjectSessionDir(root)
+	if dir == "" {
+		t.Fatal("project session dir unresolvable")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// writeSessionFileTL2474 writes one user-turn transcript — the shape the
+// resume path binds as the virtual foreground.
+func writeSessionFileTL2474(t *testing.T, dir, name string) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(`{"role":"user","content":"tl2474 fixture"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 func TestGatewayVirtualAttachmentsForwardToOwningProjectServe(t *testing.T) {

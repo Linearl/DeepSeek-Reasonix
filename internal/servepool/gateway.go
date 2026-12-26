@@ -610,10 +610,10 @@ func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail
 	case r.Method == http.MethodGet && tail == "context":
 		g.serveVirtualContext(w, src)
 	case r.Method == http.MethodGet && tail == "todos":
-		// tl2474/tl2475 Q6: todos for a virtual project; nil hook → 501
-		// "no todos source" (the tl2220 degrade, now an intentional
-		// reachable endpoint instead of the unhandled-route fallthrough).
-		g.serveVirtualTodos(w, src)
+		// tl2474/tl2475 Q6 + A5: a registered Todos hook answers inline (the
+		// tl2220 intentional endpoint); the nil-hook case forwards to the
+		// owning pooled serve so GC 代理模式 reads real todos under Global.
+		g.serveVirtualTodosRouted(w, r, id, src)
 	case r.Method == http.MethodPost && tail == "heartbeat":
 		// tl2244: a virtual project has no lease concept — nothing to record,
 		// nothing an (even malformed) body can corrupt. Drain the body so the
@@ -673,7 +673,7 @@ func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail
 		g.forwardVirtualAttachment(w, r, id, tail, src)
 	default:
 		writeJSONStatus(w, http.StatusNotImplemented, map[string]string{
-			"error": "virtual project supports GET /sessions, POST /resume, GET /history, GET /events, GET /status, GET /context, POST /heartbeat, POST /inbox/items, GET /models, POST /attachments, GET /attachment only",
+			"error": "virtual project supports GET /sessions, POST /resume, GET /history, GET /events, GET /status, GET /context, GET /todos, POST /heartbeat, POST /inbox/items, GET /models, POST /attachments, GET /attachment only",
 		})
 	}
 }
