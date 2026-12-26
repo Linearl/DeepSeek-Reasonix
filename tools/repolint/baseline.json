@@ -5,8 +5,8 @@
     "complexity": 2811,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22664,
-    "file-size": 177044,
+    "essay": 22703,
+    "file-size": 177070,
     "function-size": 19904,
     "layering": 3,
     "marker": 0,
@@ -75,7 +75,7 @@
       "essay": 1
     },
     "desktop/app.go": {
-      "essay": 75,
+      "essay": 76,
       "struct-state": 3
     },
     "desktop/app_binding_snapshot.go": {
@@ -109,6 +109,15 @@
       "essay": 3,
       "function-size": 1
     },
+    "desktop/app_lease.go": {
+      "essay": 7
+    },
+    "desktop/app_lease_ownserve.go": {
+      "essay": 25
+    },
+    "desktop/app_lease_ownserve_tl2530_test.go": {
+      "essay": 4
+    },
     "desktop/app_lifecycle.go": {
       "essay": 6
     },
@@ -126,7 +135,7 @@
       "essay": 3
     },
     "desktop/app_session_rebind.go": {
-      "essay": 5
+      "essay": 6
     },
     "desktop/app_settings_model_3_test.go": {
       "test-file-size": 1
@@ -246,7 +255,7 @@
       "essay": 2
     },
     "desktop/binds_session_transition.go": {
-      "essay": 17,
+      "essay": 18,
       "narrative": 1
     },
     "desktop/binds_settings.go": {
@@ -6742,7 +6751,7 @@
     },
     "internal/servepool/servepool.go": {
       "essay": 66,
-      "file-size": 282,
+      "file-size": 308,
       "function-size": 74
     },
     "internal/servepool/slug_test.go": {
