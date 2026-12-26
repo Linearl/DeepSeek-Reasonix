@@ -2,11 +2,11 @@
   "limits": {
     "banner": 194,
     "commented-code": 5,
-    "complexity": 2805,
+    "complexity": 2802,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22666,
-    "file-size": 177046,
+    "file-size": 177023,
     "function-size": 19902,
     "layering": 3,
     "marker": 0,
@@ -552,7 +552,7 @@
       "file-size": 468
     },
     "desktop/frontend/src/components/ProjectTree.tsx": {
-      "file-size": 3312
+      "file-size": 3335
     },
     "desktop/frontend/src/components/ProjectTreeOrganization.tsx": {
       "file-size": 612
@@ -6673,9 +6673,9 @@
       "essay": 4
     },
     "internal/servepool/gateway.go": {
-      "complexity": 4,
+      "complexity": 1,
       "essay": 81,
-      "file-size": 420,
+      "file-size": 347,
       "layering": 1,
       "narrative": 1
     },
