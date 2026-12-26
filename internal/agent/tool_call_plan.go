@@ -31,6 +31,10 @@ type toolCallPlan struct {
 	recoveryGen                     uint64
 	runTool                         tool.Tool
 	runArgs                         json.RawMessage
+	// pipeExitAdvisory (tl2446): the bash call matched the pipe advisory shape
+	// and was allowed through; its successful result carries the one-line
+	// exit-status note.
+	pipeExitAdvisory bool
 	// readTaskID is the logical read a continuation call joined, empty for a
 	// fresh read.
 	readTaskID          string

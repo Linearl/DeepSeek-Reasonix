@@ -350,6 +350,31 @@ func CanMaskEarlierFailure(command string) (canMask bool, ok bool) {
 	return false, true
 }
 
+// HasTopLevelPipe reports whether the command pipes stages together with `|`
+// or `|&`, so the shell's exit status comes from the last piped stage instead
+// of the first (tl2446: pipe-form detection for the advisory / gate-viewer
+// classifiers). ok is false when the command cannot be parsed statically
+// (parse failure, here-documents); callers must treat ok=false as unknown.
+func HasTopLevelPipe(command string) (hasPipe bool, ok bool) {
+	if strings.TrimSpace(command) == "" {
+		return false, true
+	}
+	file, err := ParseBash(command)
+	if err != nil || HasHereDoc(file) {
+		return false, false
+	}
+	syntax.Walk(file, func(node syntax.Node) bool {
+		if b, isBin := node.(*syntax.BinaryCmd); isBin {
+			if b.Op == syntax.Pipe || b.Op == syntax.PipeAll {
+				hasPipe = true
+				return false
+			}
+		}
+		return true
+	})
+	return hasPipe, true
+}
+
 func stmtCanMaskEarlierFailure(stmt *syntax.Stmt) (bool, bool) {
 	if stmt == nil || stmt.Negated || stmt.Coprocess || stmt.Disown {
 		return false, false
