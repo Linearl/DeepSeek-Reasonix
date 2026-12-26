@@ -167,13 +167,15 @@ func TestVirtualResumeProjectScopeTL2323(t *testing.T) {
 		t.Fatalf("history traversal name = %d, want 400", resp.StatusCode)
 	}
 
-	// k. resume 绑定后无参 history（virtualCur 链，PC 端现行形态）→ 200。
+	// k. tl2514 契约更新：resume 绑定保留（tl2515/2516 的绑定写），但读取不再
+	//    消费共享最近绑定——无参 history → 400 session_required（显式目标必填，
+	//    两客户端交错读不互改目标）。
 	if resp := resume(t, p1); resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("resume for bound-history = %d, want 204", resp.StatusCode)
 	}
 	resp, raw = do(http.MethodGet, "/p/global/history", "", nil)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), "project turn") {
-		t.Fatalf("bound history = %d (%s)", resp.StatusCode, raw)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("selector-less history = %d, want 400 session_required (%s)", resp.StatusCode, raw)
 	}
 }
 
@@ -228,7 +230,7 @@ func TestVirtualResumeLegacySourceUntouchedTL2323(t *testing.T) {
 		t.Fatalf("legacy out-of-scope resume = %d, want 403", resp.StatusCode)
 	}
 
-	// 无参 history 读 resume 绑定（既有 204 链路）。
+	// tl2514 契约更新：无参 history 不再读 resume 绑定 → 400 session_required。
 	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/p/global/history", nil)
 	req.Header.Set("Authorization", "Bearer secret")
 	resp, err := http.DefaultClient.Do(req)
@@ -237,7 +239,7 @@ func TestVirtualResumeLegacySourceUntouchedTL2323(t *testing.T) {
 	}
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"in"`) {
-		t.Fatalf("legacy bound history = %d (%s)", resp.StatusCode, raw)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("legacy selector-less history = %d, want 400 session_required (%s)", resp.StatusCode, raw)
 	}
 }
