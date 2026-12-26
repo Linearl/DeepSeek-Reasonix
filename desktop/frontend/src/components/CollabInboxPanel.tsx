@@ -1528,13 +1528,22 @@ export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeou
             disabled={busy}
           />
         </div>
+        {/* tl2495: 「显示已隐藏」改药丸开关（tl2493/tl2494 同面
+            provider-capability-row__switch）+role=switch+固定可访问名称；
+            行标签（轨道+文字）≥44px 热区，flex:0 0 auto+nowrap 窄屏不挤掉
+            收信方下拉。语义零改动：仍只改 setShowDismissed+resetPaging，
+            不触碰信件隐藏状态。 */}
         <label className="collab-inbox-panel__showdismissed">
           <input
+            className="provider-capability-row__switch"
             type="checkbox"
+            role="switch"
+            aria-label={t("collabInbox.showDismissed")}
+            data-testid="inbox-show-dismissed"
             checked={showDismissed}
             onChange={(event) => { setShowDismissed(event.target.checked); resetPaging(); }}
           />
-          {t("collabInbox.showDismissed")}
+          <span>{t("collabInbox.showDismissed")}</span>
         </label>
       </div>
       )}

@@ -45467,12 +45467,23 @@ button.statusbar__mcp:focus-visible {
   color: var(--accent);
   font-weight: var(--font-weight-strong);
 }
+/* tl2495: 「显示已隐藏」药丸开关行——轨道+文字组成 ≥44px 热区；
+   flex:0 0 auto+nowrap 窄屏只换行不收缩，不挤掉发信方/收信方下拉。 */
 .collab-inbox-panel__showdismissed {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  min-height: 44px;
+  flex: 0 0 auto;
   font-size: var(--text-xs);
   color: var(--fg-faint);
+  cursor: pointer;
+}
+.collab-inbox-panel__showdismissed span {
+  white-space: nowrap;
+}
+.collab-inbox-panel__showdismissed input[type="checkbox"] {
+  flex: 0 0 auto;
 }
 .collab-inbox-panel__rows {
   display: flex;
