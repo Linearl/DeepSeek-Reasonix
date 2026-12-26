@@ -24190,6 +24190,21 @@ button.statusbar__mcp:focus-visible {
 .provider-capability-row:has(.provider-capability-row__switch:disabled) {
   cursor: not-allowed;
 }
+/* tl2496: draft settings that ride the pill switch face (model dialog high
+   speed mark, provider auth/no-proxy, remote ssh-config, heartbeat modes).
+   The label keeps the >=44px hit zone around the 36x20 track — the same
+   contract as tl2493/tl2494 rows; global prefers-reduced-motion reset covers
+   the track transitions. */
+.pill-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.pill-check-row .provider-capability-row__switch {
+  flex: 0 0 auto;
+}
 .cap-skill-policy__hint {
   color: var(--fg-faint);
   font-size: var(--text-xs);
