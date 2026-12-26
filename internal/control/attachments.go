@@ -271,6 +271,63 @@ func SaveGeneratedImageBytesInRoot(root, declaredMime string, raw []byte) (strin
 	return saveAttachmentBytesInRootWithPrefix(root, "generated", ext, raw)
 }
 
+// audioAttachmentLimit mirrors the image one: the task-1008 audio ceiling
+// (50 MiB) also bounds tool-generated audio; a package-level var so tests can
+// narrow it without materialising large fixtures.
+var audioAttachmentLimit = int64(provider.MaxImageAttachmentBytes)
+
+// SaveGeneratedAudioBytesInRoot stores tool-generated audio under
+// root/.reasonix/attachments (tl2528) — the generate_speech twin of
+// SaveGeneratedImageBytesInRoot: same store, same "generated-" prefix, same
+// @ref classification. The declared mime comes from the requested speech
+// format (raw PCM and ADTS have no sniffer-visible magic), with a byte-sniff
+// fallback so a relabelled WAV/MP3/FLAC/OGG still lands with a sane type.
+func SaveGeneratedAudioBytesInRoot(root, declaredMime string, raw []byte) (string, error) {
+	if len(raw) == 0 || int64(len(raw)) > audioAttachmentLimit {
+		return "", fmt.Errorf("generated audio must be between 1 byte and 50 MB: %w", ErrImageAttachmentTooLarge)
+	}
+	mime := declaredAudioMime(declaredMime, raw)
+	if mime == "" {
+		return "", fmt.Errorf("generated data is not a supported audio format")
+	}
+	return saveAttachmentBytesInRootWithPrefix(root, "generated", audioExt(mime), raw)
+}
+
+// declaredAudioMime resolves the attachment mime: the declared speech-format
+// mime wins (it is the ground truth the caller requested); otherwise the
+// bytes are sniffed with net/http content detection.
+func declaredAudioMime(declaredMime string, raw []byte) string {
+	if ext := audioExt(declaredMime); ext != "" {
+		return strings.ToLower(strings.TrimSpace(declaredMime))
+	}
+	if len(raw) == 0 {
+		return ""
+	}
+	mime := strings.ToLower(http.DetectContentType(raw[:min(len(raw), 512)]))
+	if audioExt(mime) != "" {
+		return mime
+	}
+	return ""
+}
+
+func audioExt(mime string) string {
+	switch strings.ToLower(strings.TrimSpace(mime)) {
+	case "audio/wav", "audio/wave", "audio/x-wav":
+		return ".wav"
+	case "audio/mpeg", "audio/mp3":
+		return ".mp3"
+	case "audio/flac":
+		return ".flac"
+	case "audio/ogg", "application/ogg":
+		return ".ogg"
+	case "audio/aac":
+		return ".aac"
+	case "audio/pcm", "audio/L16":
+		return ".pcm"
+	}
+	return ""
+}
+
 func saveAttachmentBytesInRoot(root, ext string, raw []byte) (string, error) {
 	return saveAttachmentBytesInRootWithPrefix(root, "clipboard", ext, raw)
 }
