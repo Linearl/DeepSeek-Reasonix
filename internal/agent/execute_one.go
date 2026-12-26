@@ -366,14 +366,9 @@ func (a *Agent) applyDeliveryPolicyGates(turn *turnRuntime, plan *toolCallPlan) 
 				execution: shellPreflightExecution(plan, true),
 			}, true
 		}
-		if evidence.BashToolCallUsesNonTerminalInlineInterpreter(plan.evidenceArgs) {
-			msg := evidence.ShellContractPreflightMessage("inline_nonterminal")
-			return toolOutcome{
-				output:    msg,
-				blocked:   true,
-				errMsg:    "blocked: non-terminal inline interpreter command",
-				execution: shellPreflightExecution(plan, false),
-			}, true
+		// tl2446: gate-form deny / pipe advisory pass / legacy non-pipe block.
+		if out, stop := applyPipeExitGates(plan); stop {
+			return out, true
 		}
 	}
 	// Closed-loop only: any opaque inline interpreter is unauditable as evidence.
@@ -771,7 +766,7 @@ func (a *Agent) finishToolExecution(ctx context.Context, plan *toolCallPlan) too
 	// Task 798: a resolver-repaired call (auto-promoted capability_id) must not
 	// self-heal silently — the correct-usage note rides the successful result
 	// the model reads, after hooks/receipts observed the raw target output.
-	body = appendSelfHealNote(body, plan.resolved)
+	body = appendPipeExitAdvisory(appendSelfHealNote(body, plan.resolved), plan.pipeExitAdvisory) // tl2446 警告不拦截
 	out := toolOutcome{
 		runState: runState, output: body, images: images, visionSummary: visionSummary, truncated: truncMsg != "" || original != "", truncMsg: truncMsg,
 		execution: execution, mcpApp: toProviderMCPApp(plan.mcpApp), recoveryGeneration: recoveryGen,
