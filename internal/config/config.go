@@ -2925,6 +2925,19 @@ type ProviderModelOverride struct {
 	// protocol supports it, false forces it off. Like audio, it only ever
 	// affects the user-turn content shape — never tools or system prompt bytes.
 	Video *bool `toml:"video"`
+	// OutputText / OutputImage / OutputAudio are user-declared OUTPUT
+	// capabilities (tl2526, capability-driven): the checkbox in the model
+	// capability dialog is the single source of truth for what a model can
+	// produce — no model-name guessing. OutputImage=true enables the
+	// generate_image tool on this model; OutputAudio=true is the same shape
+	// reserved for the TTS tool (tl2527). OutputText defaults to engaged for
+	// chat; unchecking marks an output-only model (declarative metadata the
+	// dialog round-trips). Nil = not declared; UI defaults apply. Declared
+	// specialized-output (image/audio) models never surface in chat pickers
+	// (ChatModelList) — internal tools call them instead.
+	OutputText  *bool `toml:"output_text"`
+	OutputImage *bool `toml:"output_image"`
+	OutputAudio *bool `toml:"output_audio"`
 	// ContextWindow overrides the provider-wide context budget for this model.
 	// Zero inherits ProviderEntry.ContextWindow so existing configurations keep
 	// their current compaction behavior.
@@ -3002,9 +3015,13 @@ func IsLikelyChatModel(model string) bool {
 
 // ChatModelList returns ModelList filtered to likely chat/completion models.
 // Non-chat models (TTS, STT, ASR, embedding, etc.) are excluded so they do
-// not appear in the chat model picker. Use ModelList() only when the full
-// raw provider model list is needed, such as config serialization, provider
-// diagnostics, or model-fetch editing.
+// not appear in the chat model picker. tl2526 adds the declaration-aware half:
+// a model the user declared as image/audio OUTPUT (ModelOverrides, capability
+// dialog) is a specialized model — internal tools (generate_image, the future
+// TTS tool) call it, chat pickers never list it. Vision-style image-INPUT
+// overrides are unaffected: a vision chat model stays listed. Use ModelList()
+// only when the full raw provider model list is needed, such as config
+// serialization, provider diagnostics, or model-fetch editing.
 func (e *ProviderEntry) ChatModelList() []string {
 	raw := e.ModelList()
 	if len(raw) == 0 {
@@ -3012,12 +3029,34 @@ func (e *ProviderEntry) ChatModelList() []string {
 	}
 	out := make([]string, 0, len(raw))
 	for _, m := range raw {
-		if IsLikelyChatModel(m) {
-			out = append(out, m)
+		if !IsLikelyChatModel(m) {
+			continue
 		}
+		if e.DeclaresSpecializedOutput(m) {
+			continue
+		}
+		out = append(out, m)
 	}
 	return out
 }
+
+// DeclaresSpecializedOutput reports whether the model carries a user-declared
+// image/audio OUTPUT capability override (tl2526). Declared specialized models
+// are callable by internal tools but never offered as chat models.
+func (e *ProviderEntry) DeclaresSpecializedOutput(model string) bool {
+	ov, ok := e.ModelOverrides[model]
+	if !ok {
+		return false
+	}
+	return ov.OutputsImage() || ov.OutputsAudio()
+}
+
+// OutputsImage reports a user-declared image-output capability (tl2526): the
+// capability-dialog checkbox, not a name heuristic.
+func (o ProviderModelOverride) OutputsImage() bool { return o.OutputImage != nil && *o.OutputImage }
+
+// OutputsAudio reports a user-declared audio-output capability (tl2526).
+func (o ProviderModelOverride) OutputsAudio() bool { return o.OutputAudio != nil && *o.OutputAudio }
 
 // DefaultModel returns the provider's default model: the explicit `default`, else
 // the first of ModelList.

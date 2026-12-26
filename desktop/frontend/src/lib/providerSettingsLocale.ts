@@ -61,6 +61,11 @@ const en = {
   "providerUI.exactURL": "Override request URL",
   "providerUI.exactURLHint": "Optional. Takes precedence over Base URL and keeps custom gateway paths intact.",
   "providerUI.draftHint": "Changes stay in this form until you save.",
+  "providerUI.smartFill": "Smart fill",
+  "providerUI.smartFillTitle": "Prefill capability checks for enabled models by name (image → image output / tts → audio output / asr → audio input). Applies only on click; results stay editable.",
+  "providerUI.smartFillDone": "Prefilled {n} model(s)",
+  "providerUI.imageOutput": "Output: image",
+  "providerUI.audioOutput": "Output: audio",
 };
 const zh: Record<keyof typeof en, string> = {
   "providerUI.modelHelpLabel": "{name}说明",
@@ -121,6 +126,11 @@ const zh: Record<keyof typeof en, string> = {
   "providerUI.exactURL": "覆盖完整请求 URL",
   "providerUI.exactURLHint": "可选，优先于 Base URL，保留自定义网关的完整路径。",
   "providerUI.draftHint": "更改暂存于表单，点击保存后生效。",
+  "providerUI.smartFill": "智能识别",
+  "providerUI.smartFillTitle": "按模型名给已启用的模型预填能力勾选（image→图片输出 / tts→音频输出 / asr→音频输入转文本）。手动点击才生效，结果可修改。",
+  "providerUI.smartFillDone": "已识别 {n} 个模型",
+  "providerUI.imageOutput": "输出：图片",
+  "providerUI.audioOutput": "输出：音频",
 };
 const zhTW: Record<keyof typeof en, string> = {
   "providerUI.modelHelpLabel": "{name}說明",
@@ -181,6 +191,11 @@ const zhTW: Record<keyof typeof en, string> = {
   "providerUI.exactURL": "覆寫完整請求 URL",
   "providerUI.exactURLHint": "可選，優先於 Base URL，保留自訂閘道的完整路徑。",
   "providerUI.draftHint": "變更暫存於表單，按下儲存後生效。",
+  "providerUI.smartFill": "智慧識別",
+  "providerUI.smartFillTitle": "按模型名為已啟用的模型預填能力勾選（image→圖片輸出 / tts→音訊輸出 / asr→音訊輸入轉文字）。手動點擊才生效，結果可修改。",
+  "providerUI.smartFillDone": "已識別 {n} 個模型",
+  "providerUI.imageOutput": "輸出：圖片",
+  "providerUI.audioOutput": "輸出：音訊",
 };
 
 export function useProviderT() {

@@ -120,6 +120,9 @@ export const ProviderEditorModelPicker = memo(function ProviderEditorModelPicker
             model,
             visionModels,
           );
+          // tl2526：声明 输出=图片 的生图模型——行内亮「生图」徽章，并压掉
+          // 「图片能力未识别」（该标签描述的是图片输入能力，对生图模型误导）。
+          const declaredImageOut = modelOverrides?.find(item => item.model === model)?.outputImage === true;
           // tl1794: resolved video/audio states — override mode first, then
           // the detected capability view (protocol blacklist respected), the
           // same precedence the attachment chain gates on.
@@ -146,8 +149,9 @@ export const ProviderEditorModelPicker = memo(function ProviderEditorModelPicker
                 <span>{modelDisplay}</span>
               </label>
               <div className="provider-model-draft__capabilities" aria-label={t("settings.modelCapabilitiesAria", { model })}>
+                {declaredImageOut && <span data-testid="imagegen-row-badge">{t("settings.imageGenModel")}</span>}
                 {capability === "supported" && <span>{t("settings.visionModel")}</span>}
-                {capability === "unknown" && <span>{t("settings.imageInputUnknown")}</span>}
+                {capability === "unknown" && !declaredImageOut && <span>{t("settings.imageInputUnknown")}</span>}
                 {videoState === "supported" && <span>{t("settings.videoModel")}</span>}
                 {audioState === "supported" && <span>{t("settings.audioModel")}</span>}
                 {highSpeedSet.has(model) && (

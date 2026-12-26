@@ -749,7 +749,9 @@ func normalizedModelOverrides(overrides map[string]ProviderModelOverride) map[st
 // level on it (task 1053) — so it must not be silently dropped on load.
 func overrideIsEmpty(ov ProviderModelOverride) bool {
 	return ov.ReasoningProtocol == "" && len(ov.SupportedEfforts) == 0 && ov.DefaultEffort == "" &&
-		ov.Vision == nil && ov.Audio == nil && ov.ContextWindow == 0 && ov.MaxOutputTokens == 0
+		ov.Vision == nil && ov.Audio == nil && ov.Video == nil &&
+		ov.OutputText == nil && ov.OutputImage == nil && ov.OutputAudio == nil &&
+		ov.ContextWindow == 0 && ov.MaxOutputTokens == 0
 }
 
 // ReasoningCapabilityForEntry returns the provider-level reasoning capability

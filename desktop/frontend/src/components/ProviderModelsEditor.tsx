@@ -1,7 +1,7 @@
 import { useProviderT as useT } from "../lib/providerSettingsLocale";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import type { ModelDetailsDraft } from "./ProviderModelDialog";
-import { Plus, Plug, RefreshCw, Search, SlidersHorizontal, Trash2 } from "lucide-react";
+import { Plus, Plug, RefreshCw, Search, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
 
 import type { ProviderModelCapabilityView, ProviderModelOverrideView, ProviderView } from "../lib/types";
 import { formatTokens } from "../lib/format";
@@ -10,6 +10,7 @@ import { applyModelDraft } from "../lib/providerModelDraft";
 import { invertModelSelection, subtractModelSelection, unionModelSelection } from "../lib/providerModelSelection";
 import { ProviderModelBatchTools } from "./ProviderModelBatchTools";
 import { providerVisionModelsForView } from "../lib/providerVisionCapability";
+import { capabilitySuggestionForModel } from "../lib/modelCapabilitySuggestion";
 import { ModelImageInputControl } from "./ModelImageInputControl";
 import { imageInputModeForModel, imageInputModes, mergeImageInputModes, modelCapabilityForModel, matchingModelKey } from "../lib/providerImageInput";
 import { ProviderDialog } from "./ProviderDialog";
@@ -82,6 +83,38 @@ export function ProviderModelsEditor({ provider, disabled, canFetch, onChange, o
   const audioOf = (model: string): boolean | null => overrides.find((item) => item.model === matchingModelKey(overrides.map((item) => item.model), model))?.audio ?? null;
   const videoOf = (model: string): boolean | null => overrides.find((item) => item.model === matchingModelKey(overrides.map((item) => item.model), model))?.video ?? null;
   const supportedEffortsOf = (model: string): string[] => overrides.find((item) => item.model === matchingModelKey(overrides.map((item) => item.model), model))?.supportedEfforts ?? [];
+  const outputOf = (model: string, key: "outputText" | "outputImage" | "outputAudio"): boolean | null => overrides.find((item) => item.model === matchingModelKey(overrides.map((item) => item.model), model))?.[key] ?? null;
+  // tl2526 智能识别：纯手动按钮（无任何隐式触发——刷新/启用/添加/开弹窗都不
+  // 识别），只对「已启用、在本列表里」的行按名称特征**补勾**能力（只加不清，
+  // 用户已有勾选不动）。改动走 onChange 草稿链，与手勾同语义——点「保存更改」
+  // 才落库（tl2496 同款）。判定权威仍是能力勾选，名称只是预填默认值。
+  const [smartFilled, setSmartFilled] = useState<number | null>(null);
+  const smartFillTimer = useRef<number | null>(null);
+  useEffect(() => () => { if (smartFillTimer.current !== null) window.clearTimeout(smartFillTimer.current); }, []);
+  const smartFill = () => {
+    const next = [...overrides];
+    let count = 0;
+    for (const model of provider.models) {
+      const suggestion = capabilitySuggestionForModel(model ?? "");
+      if (!suggestion) continue;
+      const index = next.findIndex((item) => item.model === model);
+      const previous = index >= 0 ? next[index] : undefined;
+      const merged: ProviderModelOverrideView = {
+        reasoningProtocol: previous?.reasoningProtocol ?? "", supportedEfforts: previous?.supportedEfforts ?? [], defaultEffort: previous?.defaultEffort ?? "",
+        ...previous, model,
+        outputImage: suggestion.outputImage ? true : previous?.outputImage ?? null,
+        outputAudio: suggestion.outputAudio ? true : previous?.outputAudio ?? null,
+        audio: suggestion.inputAudio ? true : previous?.audio ?? null,
+      };
+      if (index >= 0) next[index] = merged; else next.push(merged);
+      count += 1;
+    }
+    if (count === 0) return;
+    onChange(provider.models, next, capabilities);
+    setSmartFilled(count);
+    if (smartFillTimer.current !== null) window.clearTimeout(smartFillTimer.current);
+    smartFillTimer.current = window.setTimeout(() => setSmartFilled(null), 2500);
+  };
   const fetchModels = async () => {
     const generation = epoch.current, fingerprint = identity;
     setFetching(true); setError(null);
@@ -116,6 +149,9 @@ export function ProviderModelsEditor({ provider, disabled, canFetch, onChange, o
   };
   return <section className="provider-models-editor">
     <div className="provider-models-editor__head"><strong>{t("settings.modelList")}</strong><div>
+      {/* tl2526 智能识别：本列表头左侧首位的纯手动预填按钮（作用域=已启用行）。 */}
+      <button type="button" className="btn btn--secondary btn--small" data-testid="smart-fill-button" title={t("providerUI.smartFillTitle")} aria-label={t("providerUI.smartFill")} disabled={disabled || !provider.models.length} onClick={smartFill}><Sparkles size={14} />{t("providerUI.smartFill")}</button>
+      {smartFilled !== null && <span role="status" data-testid="smart-fill-feedback" className="provider-fetch-status provider-fetch-status--ok">{t("providerUI.smartFillDone", { n: smartFilled })}</span>}
       <button type="button" className="btn btn--secondary btn--small" disabled={disabled || fetching || !canFetch} onClick={() => void fetchModels()}><RefreshCw size={14} className={fetching ? "provider-spinning" : undefined} />{t(fetching ? "settings.fetchingModels" : "settings.fetchModels")}</button>
       <button type="button" className="btn btn--secondary btn--small" disabled={disabled} onClick={() => openEditor()}><Plus size={14} />{t("providerUI.manualAdd")}</button>
     </div></div>
@@ -132,6 +168,10 @@ export function ProviderModelsEditor({ provider, disabled, canFetch, onChange, o
             <span className="badge badge--neutral" title={t("providerUI.context")}>{override?.contextWindow ? formatTokens(override.contextWindow) : t("providerUI.auto")}</span>
             <span className="badge badge--neutral" title={t(override?.supportedEfforts?.length ? "settings.modelEffortLevelsCustom" : modelEfforts.length ? "settings.modelEffortLevelsInheritTitle" : "settings.modelEffortLevelsNone")}>{modelEfforts.length ? modelEfforts.join(" | ") : t("settings.modelEffortLevelsUnset")}</span>
             <span className="badge badge--neutral">{t(vision.includes(model) ? "providerUI.image" : "providerUI.text")}</span>
+            {/* tl2526：输出声明徽章——智能识别/弹窗勾选后行内一眼可见（只显示
+                已声明的输出能力；未声明行零变化）。 */}
+            {override?.outputImage === true && <span className="badge badge--neutral" data-testid="row-output-image">{t("providerUI.imageOutput")}</span>}
+            {override?.outputAudio === true && <span className="badge badge--neutral" data-testid="row-output-audio">{t("providerUI.audioOutput")}</span>}
             <button type="button" className="btn btn--small" aria-label={`${t("providerUI.test")} ${model}`} title={t("providerUI.test")} disabled={disabled || !canFetch || result?.busy} onClick={() => void test(model)}><Plug size={14} /></button>
             {/* tl 1104: 图标/tooltip 与上区 ProviderEditorModelPicker 对齐——
                 SlidersHorizontal 17 + 「模型设置」，弹窗为 ProviderModelDialog。 */}
@@ -154,7 +194,7 @@ export function ProviderModelsEditor({ provider, disabled, canFetch, onChange, o
     </div>
     {editor && <Suspense fallback={null}><ProviderModelDialog
       baseURL={provider.baseUrl} candidates={provider.models} contextDefault={provider.contextWindow || undefined}
-      initial={editor.original ? { model: editor.original, contextWindow: contextWindowOf(editor.original), maxOutputTokens: outputTokensOf(editor.original), vision: visionOf(editor.original), audio: audioOf(editor.original), video: videoOf(editor.original), highSpeed: (provider.highSpeedModels ?? []).includes(editor.original), efforts: supportedEffortsOf(editor.original) } : undefined}
+      initial={editor.original ? { model: editor.original, contextWindow: contextWindowOf(editor.original), maxOutputTokens: outputTokensOf(editor.original), vision: visionOf(editor.original), audio: audioOf(editor.original), video: videoOf(editor.original), highSpeed: (provider.highSpeedModels ?? []).includes(editor.original), efforts: supportedEffortsOf(editor.original), textOut: outputOf(editor.original, "outputText"), imageOut: outputOf(editor.original, "outputImage"), audioOut: outputOf(editor.original, "outputAudio") } : undefined}
       // Task 1053: 弹窗内 effort 编辑区的继承基准——连接级词表（模型级未声明时
       // 沿用它，与后端 model > connection > auto 的优先级一致）。
       connectionEfforts={connectionLevels}

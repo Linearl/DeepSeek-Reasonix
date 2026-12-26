@@ -38,13 +38,15 @@ await change(numbers[0],'128000');await change(numbers[1],'4096');
 const image=dialog().querySelector<HTMLInputElement>('aside input:not(:disabled)')!;
 await act(async()=>image.click());
 // tl1767: the video chip joins the editable trio (MODEL gate driven; the
-// capability probe is absent here, so unknown stays editable) — only the
-// text in/out lock and the PDF chip stay disabled.
+// capability probe is absent here, so unknown stays editable). tl2526: the
+// OUTPUT trio (Text/Image/Audio) is editable too — Text unforced so an
+// output-only model may uncheck it. The only remaining locks are the input
+// Text chip and the PDF chip.
 const videoLabel = Array.from(dialog().querySelectorAll('aside label')).find((label) => label.textContent?.trim() === 'Video')!;
 const videoToggle = videoLabel.querySelector<HTMLInputElement>('input')!;
 assert.ok(videoToggle, 'tl1767: video input chip present');
 assert.ok(!videoToggle.disabled, 'tl1767: video input checkbox editable');
-assert.equal(dialog().querySelectorAll('aside input:disabled').length,3,'text in/out locked; PDF unavailable (tl1767 unlocked video)');
+assert.equal(dialog().querySelectorAll('aside input:disabled').length,2,'tl2526: only input-Text and PDF stay locked; output trio editable (tl1767 unlocked video)');
 await submit();
 assert.equal(save.disabled,false);
 assert.equal(document.querySelector('.provider-context-badge')!.textContent,'128K');

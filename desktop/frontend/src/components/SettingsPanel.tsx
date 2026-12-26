@@ -7002,7 +7002,7 @@ export function ProviderEditor({
       const efforts = draft.efforts !== undefined
         ? normalizedEffortSelection(draft.efforts, previous?.defaultEffort ?? "")
         : null;
-      return [...current.filter(item => item.model !== draft.model), {...previous, model:draft.model, reasoningProtocol:previous?.reasoningProtocol ?? "", supportedEfforts: efforts ? efforts.supportedEfforts : (previous?.supportedEfforts ?? []), defaultEffort: efforts ? efforts.defaultEffort : (previous?.defaultEffort ?? ""), vision:draft.vision, audio:draft.audio, video:draft.video, maxOutputTokens:draft.maxOutputTokens}];
+      return [...current.filter(item => item.model !== draft.model), {...previous, model:draft.model, reasoningProtocol:previous?.reasoningProtocol ?? "", supportedEfforts: efforts ? efforts.supportedEfforts : (previous?.supportedEfforts ?? []), defaultEffort: efforts ? efforts.defaultEffort : (previous?.defaultEffort ?? ""), vision:draft.vision, audio:draft.audio, video:draft.video, outputText:draft.textOut, outputImage:draft.imageOut, outputAudio:draft.audioOut, maxOutputTokens:draft.maxOutputTokens}];
     });
     setModelDialog(null);
   };
@@ -7275,7 +7275,7 @@ export function ProviderEditor({
       {fetchFallback && <div role="alert" className="provider-fetch-status provider-fetch-status--warn">{fetchFallback}</div>}
       {modelDialog !== null && <Suspense fallback={null}><ProviderModelDialog
         baseURL={effectiveRequestUrl} candidates={modelCandidateNames} contextDefault={Number(ctx) || undefined}
-        initial={modelDialog ? {model:modelDialog, contextWindow:modelContextWindows[modelDialog] ?? "", maxOutputTokens:modelOverrides.find(item=>item.model === modelDialog)?.maxOutputTokens ?? 0, vision:modelOverrides.find(item=>item.model === modelDialog)?.vision ?? null, audio:modelOverrides.find(item=>item.model === modelDialog)?.audio ?? null, video:modelOverrides.find(item=>item.model === modelDialog)?.video ?? null, highSpeed:highSpeedModelNames.includes(modelDialog), efforts:modelOverrides.find(item=>item.model === modelDialog)?.supportedEfforts ?? []} : undefined}
+        initial={modelDialog ? {model:modelDialog, contextWindow:modelContextWindows[modelDialog] ?? "", maxOutputTokens:modelOverrides.find(item=>item.model === modelDialog)?.maxOutputTokens ?? 0, vision:modelOverrides.find(item=>item.model === modelDialog)?.vision ?? null, audio:modelOverrides.find(item=>item.model === modelDialog)?.audio ?? null, video:modelOverrides.find(item=>item.model === modelDialog)?.video ?? null, highSpeed:highSpeedModelNames.includes(modelDialog), efforts:modelOverrides.find(item=>item.model === modelDialog)?.supportedEfforts ?? [], textOut:modelOverrides.find(item=>item.model === modelDialog)?.outputText ?? null, imageOut:modelOverrides.find(item=>item.model === modelDialog)?.outputImage ?? null, audioOut:modelOverrides.find(item=>item.model === modelDialog)?.outputAudio ?? null} : undefined}
         connectionEfforts={cleanedSupportedEfforts}
         highSpeedSwitchOn={highSpeedSwitchOn}
         capability={modelCapabilities.find(item=>item.model === modelDialog)} busy={busy || fetchingModels}

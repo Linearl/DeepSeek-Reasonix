@@ -3,6 +3,8 @@ package settingsview
 import (
 	"strings"
 	"testing"
+
+	"reasonix/internal/config"
 )
 
 // tl2058 S2 域钉（破坏即红）：preset 状态常量值逐字锚定（250ms 判例——
@@ -64,5 +66,34 @@ func TestReadFileSeamIsPackageLocal(t *testing.T) {
 	}
 	if !strings.Contains("x", "x") {
 		t.Fatal("unreachable")
+	}
+}
+
+// tl2526（目录刷新链路·破坏即红）：声明收集与保存过滤——已声明 输出=图片/音频
+// 的模型在 ChatProviderModelsForSave 下保留（否则背景目录刷新会剥掉用户刚存
+// 的生图声明），未声明的非 chat 名仍按名过滤。
+func TestChatProviderModelsForSaveKeepsDeclaredOutputModels(t *testing.T) {
+	imageOut, audioOut := true, true
+	viewDeclared := []ProviderModelOverrideView{
+		{Model: "gpt-image-2", OutputImage: &imageOut},
+		{Model: "relay-tts", OutputAudio: &audioOut},
+		{Model: "gpt-6"},
+	}
+	declared := DeclaredOutputModelsFromView(viewDeclared)
+	if !declared["gpt-image-2"] || !declared["relay-tts"] || declared["gpt-6"] {
+		t.Fatalf("DeclaredOutputModelsFromView = %v, want only the declared two", declared)
+	}
+	configDeclared := DeclaredOutputModelsFromConfig(map[string]config.ProviderModelOverride{
+		"gpt-image-2": {OutputImage: &imageOut},
+		"gpt-6":       {},
+	})
+	if !configDeclared["gpt-image-2"] || configDeclared["gpt-6"] {
+		t.Fatalf("DeclaredOutputModelsFromConfig = %v, want only the declared one", configDeclared)
+	}
+	models := []string{"gpt-6", "gpt-image-2", "relay-tts", "text-embedding-3", " gpt-6 "}
+	got := ChatProviderModelsForSave(models, declared)
+	want := []string{"gpt-6", "gpt-image-2", "relay-tts"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+		t.Fatalf("ChatProviderModelsForSave = %v, want %v (declared kept, undeclared non-chat still filtered, deduped)", got, want)
 	}
 }

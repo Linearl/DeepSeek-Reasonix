@@ -2366,6 +2366,10 @@ export interface ProviderModelOverrideView {
   audio?: boolean | null;
   /** tl1767：视频输入三态（null=auto，跟随能力探测）。 */
   video?: boolean | null;
+  /** tl2526：输出能力声明三态（null=未声明，弹窗展示默认）。勾「图片」供 generate_image 使用；勾「音频」为 TTS 预留；文本默认参与对话。 */
+  outputText?: boolean | null;
+  outputImage?: boolean | null;
+  outputAudio?: boolean | null;
   contextWindow?: number;
   maxOutputTokens?: number;
 }

@@ -14,7 +14,7 @@ import { modelDraftError } from "../lib/providerModelDraft";
 // this dialog. `connectionEfforts` is the connection-level vocabulary the
 // model inherits when it declares none — the model > connection > auto
 // precedence the backend resolves the same way.
-export interface ModelDetailsDraft { model: string; contextWindow: string; maxOutputTokens: number; vision: boolean | null; audio: boolean | null; video: boolean | null; highSpeed: boolean; efforts?: string[]; }
+export interface ModelDetailsDraft { model: string; contextWindow: string; maxOutputTokens: number; vision: boolean | null; audio: boolean | null; video: boolean | null; highSpeed: boolean; efforts?: string[]; textOut: boolean | null; imageOut: boolean | null; audioOut: boolean | null; }
 export default function ProviderModelDialog({ initial, candidates, contextDefault, capability, baseURL, connectionEfforts, highSpeedSwitchOn, busy, onClose, onApply, onDelete }: {
   initial?: ModelDetailsDraft; candidates: string[]; contextDefault?: number;
   capability?: ProviderModelCapabilityView; baseURL?: string; connectionEfforts?: string[]; highSpeedSwitchOn: boolean; busy: boolean; onClose: () => void; onApply: (draft: ModelDetailsDraft) => void;
@@ -28,6 +28,10 @@ export default function ProviderModelDialog({ initial, candidates, contextDefaul
   const [vision, setVision] = useState(initial?.vision == null ? "auto" : String(initial.vision));
   const [audio, setAudio] = useState(initial?.audio == null ? "auto" : String(initial.audio));
   const [video, setVideo] = useState(initial?.video == null ? "auto" : String(initial.video));
+  // tl2526：输出能力声明（null=未声明；展示默认=文本参与、图片/音频不勾）。
+  const [textOut, setTextOut] = useState<boolean | null>(initial?.textOut ?? null);
+  const [imageOut, setImageOut] = useState<boolean | null>(initial?.imageOut ?? null);
+  const [audioOut, setAudioOut] = useState<boolean | null>(initial?.audioOut ?? null);
   const [highSpeed, setHighSpeed] = useState(initial?.highSpeed ?? false);
   // Task 1053: per-model effort vocabulary draft. An empty selection means
   // "inherit the connection vocabulary"; a saved list overrides it for this
@@ -54,7 +58,7 @@ export default function ProviderModelDialog({ initial, candidates, contextDefaul
   const videoState = videoBlocked ? "unsupported" : videoInputState(video === "auto" ? "auto" : video === "true" ? "on" : "off", capability);
   return createPortal(<dialog ref={dialog} className="provider-model-dialog" aria-labelledby={titleId}
     onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
-    <form onSubmit={event => { event.preventDefault(); if (validation) { setError(true); return; } onApply({ model:model.trim(), contextWindow:context.trim(), maxOutputTokens:Number(output) || 0, vision:vision === "auto" ? null : !imageBlocked && vision === "true", audio:audio === "auto" ? null : !audioBlocked && audio === "true", video:video === "auto" ? null : !videoBlocked && video === "true", highSpeed, efforts }); }}>
+    <form onSubmit={event => { event.preventDefault(); if (validation) { setError(true); return; } onApply({ model:model.trim(), contextWindow:context.trim(), maxOutputTokens:Number(output) || 0, vision:vision === "auto" ? null : !imageBlocked && vision === "true", audio:audio === "auto" ? null : !audioBlocked && audio === "true", video:video === "auto" ? null : !videoBlocked && video === "true", highSpeed, efforts, textOut, imageOut, audioOut }); }}>
       <header><h2 id={titleId}>{t(initial ? "settings.modelDialog.edit" : "settings.models.add")}</h2><ModalCloseButton label={t("common.close")} disabled={busy} onClick={onClose}/></header>
       <label className="provider-model-dialog__id">{t("settings.modelDialog.id")}
         {initial ? <span><LockKeyhole size={16}/>{model}</span> : <input autoFocus className="mem-input" value={model} disabled={busy} onChange={e=>setModel(e.target.value)} placeholder="deepseek-v4-flash"/>}
@@ -105,9 +109,17 @@ export default function ProviderModelDialog({ initial, candidates, contextDefaul
             <label title={t("settings.modelDialog.unavailable")}><input type="checkbox" checked={false} disabled/>PDF</label>
           </div>
           <p>{t("settings.modelDialog.unavailable")}</p>
+          {/* tl2526：输出枚举补齐（文本/图片/音频）——图片/音频是生图与 TTS 的
+              能力声明入口（勾选即判定权威），文本默认参与对话、可取消（纯输出
+              模型）。声明是草稿，随连接保存落库。 */}
           <div className="provider-model-dialog__capability-title">{t("settings.modelDialog.output")}</div>
-          <div className="provider-model-dialog__chips"><label><input type="checkbox" checked disabled/>{t("settings.textInput")}<LockKeyhole size={14}/></label></div>
-          <dl><div><dt>{t("settings.modelDialog.source")}</dt><dd>{vision !== "auto" ? t("settings.modelDialog.manual") : capability ? t("settings.modelDialog.metadata") : t("settings.imageInputUnknown")}</dd></div></dl>
+          <div className="provider-model-dialog__chips">
+            <label><input type="checkbox" checked={textOut !== false} disabled={busy} onChange={event=>setTextOut(event.target.checked)}/>{t("settings.modelDialog.outputTextLabel")}</label>
+            <label><input type="checkbox" checked={imageOut === true} disabled={busy} onChange={event=>setImageOut(event.target.checked)}/>{t("settings.modelDialog.outputImageLabel")}</label>
+            <label><input type="checkbox" checked={audioOut === true} disabled={busy} onChange={event=>setAudioOut(event.target.checked)}/>{t("settings.modelDialog.outputAudioLabel")}</label>
+          </div>
+          <p>{t("settings.modelDialog.outputHintCapability")}</p>
+          <dl><div><dt>{t("settings.modelDialog.source")}</dt><dd>{imageOut === true ? t("settings.modelDialog.imageGenNote") : vision !== "auto" ? t("settings.modelDialog.manual") : capability ? t("settings.modelDialog.metadata") : t("settings.imageInputUnknown")}</dd></div></dl>
           <button type="button" className="btn" disabled={busy || vision === "auto"} onClick={()=>setVision("auto")}>{t("settings.modelDialog.restore")}</button>
           <p>{t("settings.modelDialog.overrideHint")}</p>
           {/* Task 468: the high-speed mark is user-maintained (a "flash" id is

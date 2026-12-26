@@ -191,6 +191,9 @@ func ProviderModelOverridesForView(overrides map[string]config.ProviderModelOver
 			Vision:            ov.Vision,
 			Audio:             ov.Audio,
 			Video:             ov.Video,
+			OutputText:        ov.OutputText,
+			OutputImage:       ov.OutputImage,
+			OutputAudio:       ov.OutputAudio,
 			ContextWindow:     ov.ContextWindow,
 			MaxOutputTokens:   ov.MaxOutputTokens,
 		})
@@ -226,10 +229,13 @@ func ProviderModelOverridesForSave(overrides []ProviderModelOverrideView, models
 			Vision:            item.Vision,
 			Audio:             item.Audio,
 			Video:             item.Video,
+			OutputText:        item.OutputText,
+			OutputImage:       item.OutputImage,
+			OutputAudio:       item.OutputAudio,
 			ContextWindow:     contextWindow,
 			MaxOutputTokens:   maxOutputTokens,
 		}
-		if strings.TrimSpace(ov.ReasoningProtocol) == "" && len(ov.SupportedEfforts) == 0 && strings.TrimSpace(ov.DefaultEffort) == "" && ov.Vision == nil && ov.Audio == nil && ov.Video == nil && ov.ContextWindow == 0 && ov.MaxOutputTokens == 0 {
+		if strings.TrimSpace(ov.ReasoningProtocol) == "" && len(ov.SupportedEfforts) == 0 && strings.TrimSpace(ov.DefaultEffort) == "" && ov.Vision == nil && ov.Audio == nil && ov.Video == nil && ov.OutputText == nil && ov.OutputImage == nil && ov.OutputAudio == nil && ov.ContextWindow == 0 && ov.MaxOutputTokens == 0 {
 			continue
 		}
 		out[model] = ov
@@ -313,7 +319,11 @@ func ProviderViewFromEntry(p config.ProviderEntry, builtIn, added bool) Provider
 	return ProviderViewFromEntryForRootWithResolverAndCredentials(p, builtIn, added, ".", nil, ProviderCredentialsRevision())
 }
 func ProviderViewFromEntryForRootWithResolverAndCredentials(p config.ProviderEntry, builtIn, added bool, root string, resolver *config.CredentialResolver, credentialsRevision string) ProviderView {
-	models := p.ChatModelList()
+	// tl2526: the settings editor's enabled set = chat-by-name plus the
+	// declared specialized-output models — ChatModelList() here would hide
+	// exactly the rows the capability dialog just enabled (the declared image
+	// model must stay visible/editable in Settings).
+	models := ChatProviderModelsForSave(p.ModelList(), DeclaredOutputModelsFromConfig(p.ModelOverrides))
 	visionModels := p.VisionModels
 	visionModelsSet := p.Vision || p.VisionModels != nil
 	if p.Vision {
@@ -1161,6 +1171,52 @@ func ChatProviderModels(models []string) []string {
 	}
 	return out
 }
+
+// DeclaredOutputModelsFromView collects the models whose overrides declare an
+// image/audio OUTPUT capability (tl2526 capability declarations).
+func DeclaredOutputModelsFromView(overrides []ProviderModelOverrideView) map[string]bool {
+	declared := map[string]bool{}
+	for _, item := range overrides {
+		if (item.OutputImage != nil && *item.OutputImage) || (item.OutputAudio != nil && *item.OutputAudio) {
+			declared[item.Model] = true
+		}
+	}
+	return declared
+}
+
+// DeclaredOutputModelsFromConfig is the config-map twin of
+// DeclaredOutputModelsFromView for paths that read stored overrides directly.
+func DeclaredOutputModelsFromConfig(overrides map[string]config.ProviderModelOverride) map[string]bool {
+	declared := map[string]bool{}
+	for model, ov := range overrides {
+		if ov.OutputsImage() || ov.OutputsAudio() {
+			declared[model] = true
+		}
+	}
+	return declared
+}
+
+// ChatProviderModelsForSave = ChatProviderModels plus the declared
+// specialized-output models (tl2526). The name-only filter would silently drop
+// exactly the models the capability dialog just declared — the tl2526 保存丢勾选
+// defect — so the persistence paths (connection save, catalog apply) keep both
+// kinds: likely-chat by name, specialized by explicit declaration.
+func ChatProviderModelsForSave(models []string, declared map[string]bool) []string {
+	out := make([]string, 0, len(models))
+	seen := map[string]bool{}
+	for _, model := range models {
+		model = strings.TrimSpace(model)
+		if model == "" || seen[model] {
+			continue
+		}
+		if !config.IsLikelyChatModel(model) && !declared[model] {
+			continue
+		}
+		seen[model] = true
+		out = append(out, model)
+	}
+	return out
+}
 func providerVisionModels(models, visionModels []string) []string {
 	enabled := map[string]bool{}
 	for _, model := range models {
@@ -1240,7 +1296,7 @@ func SaveProviderConfig(c *config.Config, p ProviderView) error {
 	e.Models = nil
 	e.Default = ""
 	e.VisionModels = nil
-	models := ChatProviderModels(p.Models)
+	models := ChatProviderModelsForSave(p.Models, DeclaredOutputModelsFromView(p.ModelOverrides))
 	if len(models) > 0 {
 		e.Model = models[0] // also satisfies validateProvider's model requirement
 		e.Models = models
@@ -1335,7 +1391,10 @@ func ApplyProviderModelCatalogUpdate(c *config.Config, update ProviderModelCatal
 		providerModelCatalogFingerprintForCredentials(*current, credentialsRevision) != strings.TrimSpace(update.ExpectedFingerprint) {
 		return false, nil
 	}
-	models := ChatProviderModels(update.Models)
+	// tl2526: keep the declared specialized-output models through a catalog
+	// refresh — otherwise the background apply would strip exactly the
+	// 输出=图片 declarations the user saved.
+	models := ChatProviderModelsForSave(update.Models, DeclaredOutputModelsFromConfig(current.ModelOverrides))
 	if len(models) == 0 {
 		return false, fmt.Errorf("provider %q model catalog is empty", update.Name)
 	}
