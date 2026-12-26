@@ -112,7 +112,7 @@ function accountAnswer(seq: number, view: PlanUsageResult): void {
 function accountTransportFailure(seq: number): void {
   if (seq !== refreshSeq) return;
   const streak = usePlanUsageStore.getState().failStreak + 1;
-  const next: Partial<PlanUsageState> = { failStreak: streak };
+  const next: Partial<PlanUsageState> = { failStreak: streak, view: null };
   if (streak >= PLAN_USAGE_FAILURE_LIMIT) next.paused = true;
   usePlanUsageStore.setState(next);
 }
@@ -120,7 +120,12 @@ function accountTransportFailure(seq: number): void {
 // 刀①/刀②: an event (tab switch / model switch / catalog change) opens a new
 // query context — the pause and the unsupported gate must not leak into it.
 function resetQueryContextGates(): void {
-  usePlanUsageStore.setState({ failStreak: 0, paused: false, lastAnswerSupported: undefined });
+  // Discard both the outgoing snapshot and outstanding answers, even when a
+  // catalog change has no visible tab to trigger another request.
+  refreshSeq++;
+  usePlanUsageStore.setState({
+    view: null, loading: false, switching: false, failStreak: 0, paused: false, lastAnswerSupported: undefined,
+  });
 }
 
 export const usePlanUsageStore = create<PlanUsageState>((set, get) => ({
@@ -143,9 +148,8 @@ export const usePlanUsageStore = create<PlanUsageState>((set, get) => ({
     // Drop any in-flight answer for the outgoing model first, then blank the
     // snapshot — both synchronously, so nothing can slip in between. The
     // refresh below re-queries the tab's now-active (incoming) model.
-    refreshSeq++;
     resetQueryContextGates();
-    set({ view: null, switching: true });
+    set({ switching: true });
     void get().refresh();
   },
   refresh: async () => {
@@ -159,10 +163,6 @@ export const usePlanUsageStore = create<PlanUsageState>((set, get) => ({
       accountAnswer(seq, view);
     } catch {
       accountTransportFailure(seq);
-      if (seq !== refreshSeq) return;
-      // Network/transport failures keep the last snapshot; the polling cadence
-      // will retry and the note surfaces through the view when the backend
-      // degraded gracefully. Never throws out of a status read.
     } finally {
       if (seq === refreshSeq) set({ loading: false, switching: false });
     }

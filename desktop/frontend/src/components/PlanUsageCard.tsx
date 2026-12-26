@@ -82,9 +82,9 @@ export function PlanUsageCard({ tabId }: { tabId?: string }) {
   // 受支持快照（首轮即连续失败，view 为空）也不静默消失，改渲染只含标题 +
   // 暂停行 + 手动刷新入口的暂停壳（独立 testid，不冒充配额卡）。
   if (!view || !view.supported) {
-    if (!paused) return null;
+    if (!paused && !failStreak) return null;
     return (
-      <section className="context-panel__section plan-usage" data-testid="plan-usage-card-paused">
+      <section className="context-panel__section plan-usage" data-testid={paused ? "plan-usage-card-paused" : "plan-usage-card-unavailable"}>
         <header className="context-panel__section-head">
           <h3>{t("planUsage.title")}</h3>
           <button
@@ -98,9 +98,11 @@ export function PlanUsageCard({ tabId }: { tabId?: string }) {
             <RefreshCw size={13} />
           </button>
         </header>
-        <p className="plan-usage__note plan-usage__note--paused" data-testid="plan-usage-paused">
-          {t("planUsage.paused", { count: failStreak })}
-        </p>
+        {paused ? (
+          <p className="plan-usage__note plan-usage__note--paused" data-testid="plan-usage-paused">
+            {t("planUsage.paused", { count: failStreak })}
+          </p>
+        ) : <p className="plan-usage__note">{t("planUsage.note.failed")}</p>}
       </section>
     );
   }

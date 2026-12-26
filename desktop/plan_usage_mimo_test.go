@@ -15,6 +15,29 @@ import (
 	"reasonix/internal/config"
 )
 
+func TestMimoMissingUsageIsNotZero(t *testing.T) {
+	for _, tc := range []struct {
+		quota string
+		want  float64
+	}{
+		{`{"total_credits":100,"used_credits":0,"remaining_credits":10}`, 0},
+		{`{"total_credits":100,"used_credits":null,"remaining_credits":10}`, 90},
+		{`{"total_credits":100,"used_credits":null,"remaining_credits":null}`, -1},
+	} {
+		windows, note, err := parseMimoTokenPlanUsage([]byte(`{"quota":` + tc.quota + `}`))
+		if err != nil || note != "" {
+			t.Fatalf("%s: %v %s", tc.quota, err, note)
+		}
+		if tc.want < 0 {
+			if len(windows) != 0 {
+				t.Fatalf("unknown usage yielded %d windows", len(windows))
+			}
+		} else if len(windows) != 1 || windows[0].Percent == nil || *windows[0].Percent != tc.want {
+			t.Fatalf("%s: want usage %v, got %+v", tc.quota, tc.want, windows)
+		}
+	}
+}
+
 // TestPlanUsageTargetForEntryMimo is the mimo slice of the shared
 // TestPlanUsageTargetForEntry table: the BrandID decides the family, the
 // token-plan HOST decides the wire — all three regions and the anthropic

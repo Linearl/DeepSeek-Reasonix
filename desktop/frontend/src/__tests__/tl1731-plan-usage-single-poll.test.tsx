@@ -46,6 +46,7 @@ let seenTabs: (string | undefined)[] = [];
 // 应答落 store），手工 setState 注入会被挂载轮询的桥应答覆盖（那是测试伪影，
 // 生产上桥应答本身就是唯一写入口）。
 let bridgeAnswer: PlanUsageResult = { supported: false, windows: [], note: "unsupported", queriedAt: 0 };
+let bridgeOverride: (() => Promise<PlanUsageResult>) | undefined;
 Object.assign(window, {
   go: {
     main: {
@@ -53,7 +54,7 @@ Object.assign(window, {
         GetProviderPlanUsage: async (tabID?: string) => {
           queries += 1;
           seenTabs.push(tabID);
-          return bridgeAnswer;
+          return bridgeOverride ? bridgeOverride() : bridgeAnswer;
         },
       },
     },
@@ -106,6 +107,7 @@ async function mountBoth(tabId = "tab-a") {
   return {
     chip: () => container.querySelector<HTMLElement>("[data-statusbar-item='plan'] b")?.textContent ?? "",
     alerts: () => container.querySelectorAll(".plan-usage__alert").length,
+    unavailable: () => container.querySelector('[data-testid="plan-usage-card-unavailable"]') !== null,
     card: () => container.querySelector<HTMLElement>('[data-testid="plan-usage-card"]')?.textContent ?? "",
     dispose: async () => {
       await act(async () => root.unmount());
@@ -153,6 +155,23 @@ const view = (percent: number): PlanUsageResult => ({
     usePlanUsageStore.setState({ failStreak: 0, view: view(0) });
   });
   ok(r.chip() === "0%" && r.alerts() === 0, "real zero remains visible after recovery");
+  await r.dispose();
+}
+
+{
+  bridgeOverride = async () => { throw new Error("offline"); };
+  const r = await mountBoth("first-failure");
+  ok(r.unavailable() && r.chip() === "—", "first transport failure is visible before the retry limit");
+  bridgeOverride = async () => view(90);
+  await act(async () => { await usePlanUsageStore.getState().refresh(); });
+  ok(r.alerts() === 2, "manual refresh restores warnings");
+  let resolveNext!: (answer: PlanUsageResult) => void;
+  bridgeOverride = () => new Promise<PlanUsageResult>((resolve) => { resolveNext = resolve; });
+  await act(async () => { usePlanUsageStore.getState().reportTab("slow-next"); });
+  ok(r.alerts() === 0 && !r.card().includes("90%"), "no quota leaks into another tab while it is loading");
+  await act(async () => { resolveNext(view(15)); });
+  ok(r.chip() === "15%", "new quota replaces the outgoing snapshot");
+  bridgeOverride = undefined;
   await r.dispose();
 }
 

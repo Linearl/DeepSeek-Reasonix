@@ -535,7 +535,7 @@ export function StatusBar({
         </span>
       </Tooltip>
     ),
-    plan: !planView?.supported && !planPaused ? null : (
+    plan: !planView?.supported && !planPaused && !planFailed ? null : (
       <Tooltip
         label={
           <span className="statusbar__tooltip-stack">

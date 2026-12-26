@@ -158,7 +158,7 @@ export interface TodoFocusRow {
 // shows its items, not two empty group headers.
 export function todoFocusRows(todos: Todo[], runtime?: TodoRuntimePresentation): TodoFocusRow[] {
   if (todos.length === 0) return [];
-  const { anchors, anchorOf } = todoFocusUnits(todos);
+  const { anchors, anchorOf, parentOf } = todoFocusUnits(todos);
   const anchorMembers = new Map<number, number[]>();
   todos.forEach((_, index) => {
     const anchor = anchorOf[index];
@@ -235,19 +235,29 @@ export function todoFocusRows(todos: Todo[], runtime?: TodoRuntimePresentation):
   // Pass 3: everything outside the window (open or done) folds into one
   // pending-group header at the tail — list order preserved, one header.
   if (tailIndices.length > 0) rows.push({ kind: "pending", indices: tailIndices });
-  // tl2447: the prompt belongs to this session, not to every running step.
-  // Use the same first active step as the shelf summary. Move whole units,
-  // never the source list: numbering, fold keys and continuation stay stable.
-  if (runtime?.pendingPrompt || runtime?.running) {
-    const rank = (row: TodoFocusRow) => {
-      if (row.kind === "current" && runtime.pendingPrompt) return 0;
-      if (row.kind === "done" && !runtime.pendingPrompt) return 0; // keep the history header
-      if (row.kind === "pending" || row.kind === "done") return 2;
-      return row.indices.some((i) => todoStatus(todos[i]!.status) === "in_progress") ? 1 : 2;
-    };
-    rows.sort((a, b) => rank(a) - rank(b));
+  if (!runtime?.pendingPrompt && !runtime?.running) return rows;
+
+  // tl2447: move the first active step (the shelf summary) and its ancestors
+  // ahead of ordinary siblings. Subsequent active paths keep source order.
+  // A header holds anchors; plain rows hold item indices. Never copy a child
+  // back out of a header after its path has already been shown.
+  const active = new Set<number>();
+  todos.forEach((todo, index) => {
+    if (todoStatus(todo.status) !== "in_progress") return;
+    const path: number[] = [];
+    for (let i = index; i >= 0 && !active.has(i); i = parentOf[i]!) path.push(i);
+    for (const item of path.reverse()) active.add(item);
+  });
+  const priority: TodoFocusRow = { kind: "current", indices: [...active] };
+  const rest: TodoFocusRow[] = [];
+  for (const row of rows) {
+    const indices = row.indices.filter((index) => !active.has(index));
+    if (!indices.length) continue;
+    rest.push({ kind: row.kind === "current" ? "focus" : row.kind, indices });
   }
-  return rows;
+  // Keep the established history position unless an actual prompt is waiting.
+  rest.splice(!runtime.pendingPrompt && rest[0]?.kind === "done" ? 1 : 0, 0, priority);
+  return rest;
 }
 
 // todoFocusGroupTodos collects every item a group header stands for, in list
@@ -300,7 +310,7 @@ export function todoFocusGroupInfo(todos: Todo[], row: TodoFocusRow): TodoFocusG
 // same precedence as the depth pass, so a child reported by step_id never
 // escapes its unit. Deeper descendants join their nearest preceding unit;
 // malformed shapes still produce a unit per item.
-function todoFocusUnits(todos: Todo[]): { anchors: number[]; anchorOf: number[] } {
+function todoFocusUnits(todos: Todo[]): { anchors: number[]; anchorOf: number[]; parentOf: number[] } {
   const depths = todoTreeDepths(todos);
   const anchors: number[] = [];
   const anchorOf = new Array<number>(todos.length).fill(-1);
@@ -388,7 +398,7 @@ function todoFocusUnits(todos: Todo[]): { anchors: number[]; anchorOf: number[] 
     anchors.push(index); // malformed shape still renders
     anchorOf[index] = index;
   });
-  return { anchors, anchorOf };
+  return { anchors, anchorOf, parentOf };
 }
 
 function parentIndexOf(depths: readonly number[], index: number): number {

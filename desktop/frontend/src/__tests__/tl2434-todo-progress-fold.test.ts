@@ -262,17 +262,21 @@ check("空列表：无行、面板不显示", () => {
     assert.equal(host.querySelectorAll(".todobar__item--waiting").length, 0);
     assert.equal(host.querySelectorAll(".todobar__item--in_progress").length, 2);
   });
-  await renderBatch(subtreeTail.map((item, index) => ({
-    ...item, status: index === 5 ? "in_progress" : "pending",
-  })), true);
-  check("tl2447 深层待批步骤可见，展开折叠组不重复绘制", () => {
+  const deepPrompt: Todo[] = [
+    ...subtreeTail.slice(0, 5).map((item) => ({ ...item, status: "pending" })),
+    { content: "普通兄弟", status: "pending", parent_id: "m1" },
+    { ...subtreeTail[5]!, status: "in_progress" },
+  ];
+  await renderBatch(deepPrompt, true);
+  check("tl2447 深层待批保留祖先，排在普通兄弟前", () => {
     assert.ok(host.querySelector(".todobar__item--waiting")?.textContent?.includes("尾叶"));
+    assert.deepEqual(itemTexts().slice(0, 4).map((text) => text.split(" ").pop()), ["尾根", "尾中", "尾叶", "普通兄弟"]);
   });
   const expandTail = host.querySelector<HTMLButtonElement>(".todobar__group-toggle");
   await act(async () => { expandTail?.click(); });
   check("tl2447 每条步骤只出现一次", () => {
     assert.equal(itemTexts().filter((text) => text.includes("尾叶")).length, 1);
-    assert.equal(itemTexts().length, subtreeTail.length);
+    assert.equal(itemTexts().length, deepPrompt.length);
   });
 
   // ── 历史呈现：右 dock 的已封存记录（TodoTree 复用同一树单元） ─────────────
