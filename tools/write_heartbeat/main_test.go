@@ -15,6 +15,11 @@ func TestLoadEnvelopeRejectsBrokenConfig(t *testing.T) {
 		"wrong type":      `{"tasks": [{"id": "a", "createdAt": "yesterday"}]}`,
 		"tasks not array": `{"tasks": "all"}`,
 		"envelope string": `"just a string"`,
+		"future version":  `{"schemaVersion":7,"tasks":[]}`,
+		"v5 precheck":     `{"schemaVersion":5,"tasks":[{"precheck":"test -f tmp/ready"}]}`,
+		"v5 grace":        `{"schemaVersion":5,"tasks":[{"interval":"0 9 * * *","missedRunGraceMinutes":1}]}`,
+		"null precheck":   `{"schemaVersion":6,"tasks":[{"precheck":null}]}`,
+		"null grace":      `{"schemaVersion":6,"tasks":[{"missedRunGraceMinutes":null}]}`,
 	} {
 		_, err := loadEnvelope([]byte(raw))
 		if err == nil {

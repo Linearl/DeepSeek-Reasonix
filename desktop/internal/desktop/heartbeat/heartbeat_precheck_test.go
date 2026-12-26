@@ -5,9 +5,52 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"reasonix/internal/tool/builtin"
 )
+
+func TestHeartbeatGateSchemaReadAndSave(t *testing.T) {
+	_, e := newTestAdapter(t)
+	if err := os.MkdirAll(filepath.Dir(e.ConfigPath()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, data := range []string{
+		`{"schemaVersion":5,"tasks":[{"precheck":"test -f tmp/ready"}]}`,
+		`{"schemaVersion":5,"tasks":[{"interval":"0 9 * * *","missedRunGraceMinutes":1}]}`,
+		`{"tasks":[{"precheck":"test -f tmp/ready"}]}`,
+		`{"schemaVersion":6,"tasks":[{"precheck":null}]}`,
+		`{"schemaVersion":6,"tasks":[{"missedRunGraceMinutes":null}]}`,
+	} {
+		if err := os.WriteFile(e.ConfigPath(), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.ReadConfigSnapshot(); err == nil {
+			t.Fatalf("invalid gate accepted: %s", data)
+		}
+		if err := e.SaveTasks(nil); err == nil {
+			t.Fatalf("invalid config overwritten: %s", data)
+		}
+	}
+	legacy := `{"schemaVersion":5,"tasks":[{"id":"old","interval":"0 9 * * *","precheck":"","missedRunGraceMinutes":0,"notifyChannels":null}]}`
+	if err := os.WriteFile(e.ConfigPath(), []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := e.ReadConfigSnapshot()
+	if err != nil || snapshot.Cfg.SchemaVersion != 5 || len(snapshot.Cfg.Tasks) != 1 {
+		t.Fatalf("legacy config rejected: %+v err=%v", snapshot.Cfg, err)
+	}
+	task := snapshot.Cfg.Tasks[0]
+	for _, grace := range []int{1, 0} {
+		task.MissedRunGraceMinutes = grace
+		if err := e.SaveTasks([]HeartbeatTask{task}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := e.ReadConfigSnapshot(); err != nil || got.Cfg.SchemaVersion != 6 {
+			t.Fatalf("v6 must survive clearing the last condition: %+v err=%v", got.Cfg, err)
+		}
+	}
+}
 
 func TestHeartbeatCronGraceBounds(t *testing.T) {
 	task := HeartbeatTask{Interval: "0 9 * * *", Enabled: true}
@@ -33,6 +76,39 @@ func TestHeartbeatCronGraceBounds(t *testing.T) {
 	task.LastRunAt = replayMs(replayAt(9, 4, 30))
 	if TaskDueAt(task, now) {
 		t.Fatal("a completed slot or an older backlog must not replay")
+	}
+}
+
+func TestHeartbeatScheduledRechecksTimeAndBudget(t *testing.T) {
+	clock := &replayClock{}
+	host := newReplayHost(clock)
+	host.setWait("slow", true, 2*time.Second)
+	for _, name := range []string{"expired", "next", "spent"} {
+		host.setWait(name, true, 0)
+	}
+	expired := HeartbeatTask{ID: "expired", Title: "expired", Prompt: "p", Enabled: true, Interval: "0 9 * * *", MissedRunGraceMinutes: 1}
+	spent := HeartbeatTask{ID: "spent", Title: "spent", Prompt: "p", Enabled: true, Interval: "5m", MaxRuns: 1}
+	r := newReplayEngine(t, clock, host, []HeartbeatTask{
+		{ID: "slow", Title: "slow", Prompt: "p", Enabled: true, Interval: "5m"},
+		expired,
+		{ID: "next", Title: "next", Prompt: "p", Enabled: true, Interval: "2 9 * * *"},
+		spent,
+	})
+	// Simulate another writer exhausting a still-enabled task after selection.
+	tasks := r.engine.ListTasks()
+	TaskByID(tasks, spent.ID).RunsUsed = 1
+	if err := r.engine.SaveTasks(tasks); err != nil {
+		t.Fatal(err)
+	}
+	start := replayAt(9, 1, 59)
+	r.tickOnce(t, start)
+	if len(r.submitTimes("slow")) != 1 || len(r.submitTimes("next")) != 1 || len(r.submitTimes("expired")) != 0 {
+		t.Fatalf("serial tick used stale time: %v", host.events)
+	}
+	r.engine.ExecuteScheduledTask(expired, start)
+	got := r.engine.ExecuteScheduledTask(spent, start)
+	if len(r.submitTimes("expired")) != 0 || len(r.submitTimes("spent")) != 0 || !BudgetExhausted(got) || got.LastRunAt != 0 {
+		t.Fatalf("stale selection bypassed the lease checks: %+v events=%v", got, host.events)
 	}
 }
 
@@ -62,17 +138,50 @@ func TestHeartbeatPrecheckSkipsOnceAndRecovers(t *testing.T) {
 		t.Fatalf("expected one v6 task: %+v err=%v", snapshot.Cfg, err)
 	}
 	got := snapshot.Cfg.Tasks[0]
+	view := heartbeatTaskToView(got, clock.Now())
 	if len(host.events) != 0 || got.TopicID != "" || got.RunsUsed != 0 || !got.Enabled ||
 		got.LastRunAt != replayMs(replayAt(9, 3, 0)) || len(got.RunHistory) != 1 ||
 		got.RunHistory[0].Status != "skipped_precheck" || got.RunHistory[0].Reason != "nonzero" ||
-		heartbeatTaskToView(got, clock.Now()).RunCount != 0 {
+		view.RunCount != 0 || view.LastRunStatus != "skipped_precheck" || view.LastRunReason != "nonzero" {
 		t.Fatalf("skip must survive reload without creating a topic, charging or retrying: %+v events=%v", got, host.events)
 	}
 	r.tickOnce(t, replayAt(9, 12, 0))
 	got = r.finalTask("probe")
+	view = heartbeatTaskToView(got, clock.Now())
 	if len(r.submitTimes("probe")) != 1 || got.RunsUsed != 1 || got.Enabled ||
+		view.LastRunStatus != "" || view.LastRunReason != "" || view.RunCount != 1 ||
 		len(got.RunHistory) != 2 || got.RunHistory[1].Status != "" || got.RunHistory[1].TopicID == "" {
 		t.Fatalf("the next slot must submit once and spend the budget: %+v", got)
+	}
+}
+
+func TestHeartbeatPrecheckBlockedAcrossMinute(t *testing.T) {
+	clock := &replayClock{}
+	host := newReplayHost(clock)
+	task := HeartbeatTask{ID: "blocked", Title: "blocked", Prompt: "p", Interval: "* * * * *", Enabled: true, Precheck: "test -f tmp/ready", MaxRuns: 1}
+	r := newReplayEngine(t, clock, host, []HeartbeatTask{task})
+	oldOpen, oldTimeout, oldSlots := precheckOpenRoot, precheckTimeout, precheckSlots
+	t.Cleanup(func() { precheckOpenRoot, precheckTimeout, precheckSlots = oldOpen, oldTimeout, oldSlots })
+	precheckTimeout = 100 * time.Millisecond
+	precheckSlots = make(chan struct{}, 1)
+	start, next := replayAt(9, 0, 59), replayAt(9, 1, 0)
+	entered, release := make(chan struct{}, 2), make(chan struct{})
+	defer close(release)
+	precheckOpenRoot = func(string) (*os.Root, error) {
+		clock.advanceTo(next)
+		entered <- struct{}{}
+		<-release
+		return nil, os.ErrNotExist
+	}
+	r.tickOnce(t, start)
+	got := r.finalTask(task.Title)
+	if len(entered) != 1 || len(host.events) != 0 || got.RunsUsed != 0 ||
+		got.LastRunAt != start.UnixMilli() || !TaskDueAt(got, next) || len(got.RunHistory) != 1 ||
+		got.RunHistory[0].At != start.UnixMilli() || got.RunHistory[0].Reason != "timeout" {
+		t.Fatalf("blocked probe must only skip its starting minute: %+v events=%v", got, host.events)
+	}
+	if reason := r.engine.checkPrecondition(task.Precheck); reason != "timeout" || len(entered) != 1 || len(precheckSlots) != 1 {
+		t.Fatalf("timed-out probe released its slot before the filesystem returned: %q probes=%d", reason, len(entered))
 	}
 }
 

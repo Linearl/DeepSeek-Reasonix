@@ -19,6 +19,7 @@ import (
 	"reasonix/internal/filelock"
 	"reasonix/internal/fileutil"
 	fileencoding "reasonix/internal/fileutil/encoding"
+	"reasonix/internal/heartbeatcfg"
 )
 
 type Task struct {
@@ -54,11 +55,17 @@ func loadEnvelope(b []byte) (envelope, error) {
 			return envelope{}, fmt.Errorf("existing heartbeat-tasks.json is not valid config: %w", err)
 		}
 	}
+	if data.SchemaVersion > heartbeatcfg.SchemaVersion {
+		return envelope{}, fmt.Errorf("existing heartbeat-tasks.json is not valid config: unsupported schemaVersion %d", data.SchemaVersion)
+	}
 	// Validate known fields as before, but never re-encode existing tasks
 	// through the seed subset. That would discard scheduling safeguards.
 	for _, raw := range data.Tasks {
 		var task Task
-		if err := json.Unmarshal(raw, &task); err != nil {
+		if err := heartbeatcfg.UnmarshalTask(raw, &task); err != nil {
+			return envelope{}, fmt.Errorf("existing heartbeat-tasks.json is not valid config: %w", err)
+		}
+		if err := heartbeatcfg.ValidateGateSchema(data.SchemaVersion, task.Precheck, task.MissedRunGraceMinutes); err != nil {
 			return envelope{}, fmt.Errorf("existing heartbeat-tasks.json is not valid config: %w", err)
 		}
 	}

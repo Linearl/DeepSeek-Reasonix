@@ -62,8 +62,11 @@ type HeartbeatTaskView struct {
 	// runs and break the resume-mode context promise).
 	TopicID   string `json:"topicId,omitempty"`
 	LastRunAt int64  `json:"lastRunAt,omitempty"`
-	CreatedAt int64  `json:"createdAt,omitempty"`
-	RunCount  int    `json:"runCount,omitempty"`
+	// Only a skip at LastRunAt carries a status and reason.
+	LastRunStatus string `json:"lastRunStatus,omitempty"`
+	LastRunReason string `json:"lastRunReason,omitempty"`
+	CreatedAt     int64  `json:"createdAt,omitempty"`
+	RunCount      int    `json:"runCount,omitempty"`
 	// RunsUsed is how much of MaxRuns has been charged (task 327), read-only:
 	// k of the panel's k/N badge. Reset only by an explicit re-enable.
 	RunsUsed  int   `json:"runsUsed,omitempty"`
@@ -226,7 +229,7 @@ const heartbeatContractDoc = `Field contract (authoritative):
 - topicId (tl 1059, create-only): optional id of an EXISTING conversation to bind a NEW task to; the first run injects the prompt there instead of creating a session ("explicit binding beats first-run binding"). Must reference a conversation that exists (checked against the session directory) and must not be combined with newConversationEachRun (per-run-fresh conversations have no fixed binding). After creation the field is engine-owned: updates that write topicId are rejected — the scheduler maintains the binding, and a mid-life re-bind would race in-flight runs and break the resume-mode context promise.
 - provider/model: optional per-run model override; accepts "provider/model", a provider name, or a bare model name. Both empty keeps the topic's current model.
 - goalMode/goalText: goal-mode runs continue until the goal is met instead of stopping after one turn; empty goalText falls back to prompt.
-- Engine-owned, read-only for tools (writing them is rejected): lastRunAt, createdAt, runHistory, runsUsed — the scheduler maintains them. topicId is engine-owned after creation (see above).
+- Engine-owned, read-only for tools (writing them is rejected): lastRunAt, lastRunStatus, lastRunReason, createdAt, runHistory, runsUsed. For a skipped precheck the list reports lastRunStatus=skipped_precheck and lastRunReason=nonzero, timeout or error. topicId is engine-owned after creation (see above).
 Revision contract (authoritative): the engine increments revision on every persisted write (a new file starts at 1); schemaVersion is code-owned and never written by tools. Every mutating call must pass expected_revision taken from the latest heartbeat_task_list result; on mismatch the call fails with the current revision instead of overwriting the concurrent writer (read again, re-apply, retry). This replaces the legacy hand-edit rule "bump revision yourself after changing path-like fields" — engine writes make it automatic.`
 
 // heartbeat_task_list ----------------------------------------------------------------
@@ -344,6 +347,7 @@ var heartbeatUpsertArgOrder = []string{
 // decision, not a decode-layer one.
 var heartbeatEngineOwnedFields = map[string]bool{
 	"lastRunAt": true, "createdAt": true, "runHistory": true,
+	"lastRunStatus": true, "lastRunReason": true,
 	// Task 327: the spent budget is charged by the scheduler; only the budget
 	// itself (maxRuns) is writable, and even that is reset on re-enable.
 	"runsUsed": true,
@@ -438,6 +442,9 @@ func decodeHeartbeatUpsertArgs(args json.RawMessage) (HeartbeatTaskPatch, uint64
 	}
 	if patch.Precheck, _, err = str("precheck"); err != nil {
 		return HeartbeatTaskPatch{}, 0, err
+	}
+	if string(raw["missedRunGraceMinutes"]) == "null" {
+		return HeartbeatTaskPatch{}, 0, fmt.Errorf("field \"missedRunGraceMinutes\" must be an integer")
 	}
 	if patch.MissedRunGraceMinutes, err = heartbeatNonnegativeInt(raw, "missedRunGraceMinutes"); err != nil {
 		return HeartbeatTaskPatch{}, 0, err

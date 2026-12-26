@@ -21,6 +21,12 @@ import (
 	"reasonix/internal/heartbeatcfg"
 )
 
+// Keep the disk reader and panel's task decoder on the same null policy.
+func (t *HeartbeatTask) UnmarshalJSON(data []byte) error {
+	type plain HeartbeatTask
+	return heartbeatcfg.UnmarshalTask(data, (*plain)(t))
+}
+
 // LoadTasks reads tasks from disk.
 func (e *HeartbeatEngine) LoadTasks() []HeartbeatTask {
 	snapshot, err := e.ReadConfigSnapshot()
@@ -48,6 +54,11 @@ func (e *HeartbeatEngine) ReadConfigSnapshot() (ConfigSnapshot, error) {
 	// understand.
 	if cfg.SchemaVersion > heartbeatcfg.SchemaVersion {
 		return ConfigSnapshot{}, fmt.Errorf("heartbeat config schemaVersion %d is newer than this binary supports (%d); upgrade Reasonix", cfg.SchemaVersion, heartbeatcfg.SchemaVersion)
+	}
+	for i, task := range cfg.Tasks {
+		if err := heartbeatcfg.ValidateGateSchema(cfg.SchemaVersion, task.Precheck, task.MissedRunGraceMinutes); err != nil {
+			return ConfigSnapshot{}, fmt.Errorf("invalid config: tasks[%d]: %w", i, err)
+		}
 	}
 	// Merge the run-history sidecar (execution journal kept outside the main
 	// config so an older binary cannot drop it on a full-table save). Union by
@@ -381,8 +392,8 @@ func (e *HeartbeatEngine) writeTasks(tasks []HeartbeatTask, expected ConfigSnaps
 	mainTasks := make([]HeartbeatTask, len(tasks))
 	version := max(SchemaVersion, current.Cfg.SchemaVersion)
 	for i, t := range tasks {
-		if t.Precheck != "" || t.MissedRunGraceMinutes != 0 {
-			version = heartbeatcfg.SchemaVersion
+		if heartbeatcfg.RequiresGateSchema(t.Precheck, t.MissedRunGraceMinutes) {
+			version = max(version, heartbeatcfg.GateSchemaVersion)
 		}
 		mainTasks[i] = t
 		mainTasks[i].RunHistory = nil

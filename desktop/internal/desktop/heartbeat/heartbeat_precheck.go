@@ -12,8 +12,13 @@ import (
 
 const skippedPrecheck = "skipped_precheck"
 
-// Tests can expire the deadline without waiting for a stalled filesystem.
+// A filesystem call cannot be cancelled. Hold a slot until the actual probe
+// exits, even if its caller has already recorded a timeout.
+var precheckSlots = make(chan struct{}, 4)
+
+// Tests can stall the filesystem and compress the deadline.
 var precheckTimeout = 2 * time.Second
+var precheckOpenRoot = os.OpenRoot
 
 // checkPrecondition returns an empty reason for a pass, including an unset
 // predicate. Both scheduled and manual runs arrive before any tab or approval
@@ -34,11 +39,22 @@ func (e *HeartbeatEngine) checkPrecondition(command string) string {
 	if ctx.Err() != nil {
 		return "timeout"
 	}
+	slots := precheckSlots
+	select {
+	case slots <- struct{}{}:
+	case <-ctx.Done():
+		return "timeout"
+	}
+	openRoot := precheckOpenRoot
 	result := make(chan string, 1)
 	go func() {
+		defer func() { <-slots }()
+		if ctx.Err() != nil {
+			return
+		}
 		// Never consult a project root supplied in the task. A marker is a
 		// regular file in the global workspace's tmp directory, not a link.
-		root, err := os.OpenRoot(filepath.Join(base, "global-workspace"))
+		root, err := openRoot(filepath.Join(base, "global-workspace"))
 		if err != nil {
 			result <- "error"
 			return

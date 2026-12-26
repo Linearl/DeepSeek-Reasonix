@@ -74,6 +74,38 @@ func TestHeartbeatUpsertRejectsUnknownFields(t *testing.T) {
 	}
 }
 
+func TestHeartbeatListPrecheckSkip(t *testing.T) {
+	fake := withFakeManager(t)
+	fake.list.Tasks = []HeartbeatTaskView{{
+		ID: "t", Precheck: "test -f tmp/ready", MissedRunGraceMinutes: 5,
+		LastRunAt: 1000, LastRunStatus: "skipped_precheck", LastRunReason: "timeout",
+	}}
+	out, err := heartbeatTaskList{}.Execute(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{`"precheck": "test -f tmp/ready"`, `"missedRunGraceMinutes": 5`, `"lastRunStatus": "skipped_precheck"`, `"lastRunReason": "timeout"`} {
+		if !strings.Contains(out, field) {
+			t.Fatalf("missing %s in %s", field, out)
+		}
+	}
+	for _, field := range []string{"lastRunStatus", "lastRunReason"} {
+		_, _, err := decodeHeartbeatUpsertArgs(json.RawMessage(`{"expected_revision":1,"` + field + `":"fake"}`))
+		if err == nil || !strings.Contains(err.Error(), "engine-owned") {
+			t.Fatalf("skip state must be read-only: %s: %v", field, err)
+		}
+	}
+}
+
+func TestHeartbeatUpsertRejectsNullConditions(t *testing.T) {
+	for _, field := range []string{"precheck", "missedRunGraceMinutes"} {
+		_, _, err := decodeHeartbeatUpsertArgs(json.RawMessage(`{"expected_revision":1,"` + field + `":null}`))
+		if err == nil || !strings.Contains(err.Error(), field) {
+			t.Fatalf("null %s must not clear a gate: %v", field, err)
+		}
+	}
+}
+
 func TestHeartbeatUpsertRejectsEngineOwnedFields(t *testing.T) {
 	withFakeManager(t)
 	// tl 1059: topicId is create-only and decoded at this layer (the desktop

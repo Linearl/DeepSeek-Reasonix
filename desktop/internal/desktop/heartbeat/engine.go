@@ -300,11 +300,12 @@ func (e *HeartbeatEngine) Tick() {
 	tasks = append([]HeartbeatTask(nil), e.Tasks...)
 	e.Mu.Unlock()
 
-	now := timeNow()
 	for _, t := range tasks {
-		if !t.Enabled {
+		if !t.Enabled || BudgetExhausted(t) {
 			continue
 		}
+		// A previous task can spend a full minute waiting for its controller.
+		now := timeNow()
 		if !TaskDueAt(t, now) {
 			continue
 		}
@@ -403,24 +404,15 @@ func (e *HeartbeatEngine) AwaitTabController(tabID string) RuntimeStatus {
 // On controller failure the task is returned WITHOUT updating LastRunAt,
 // so it will be retried on the next Tick.
 func (e *HeartbeatEngine) ExecuteTask(t HeartbeatTask) HeartbeatTask {
-	return e.executeTaskWithLease(t, nil)
+	return e.executeTaskWithLease(t, false, nil)
 }
 func (e *HeartbeatEngine) ExecuteScheduledTask(t HeartbeatTask, dueAt time.Time) HeartbeatTask {
-	return e.executeTaskWithLease(t, func(task HeartbeatTask) (HeartbeatTask, bool) {
-		snapshot, err := e.ReadConfigSnapshot()
-		if err != nil {
-			log.Printf("[heartbeat] cannot revalidate task %q before execution: %v", task.Title, err)
-			return task, false
-		}
-		for _, current := range snapshot.Cfg.Tasks {
-			if current.ID == task.ID {
-				return current, current.Enabled && TaskDueAt(current, dueAt)
-			}
-		}
-		return task, false
-	})
+	return e.executeTaskWithLease(t, true, &dueAt)
 }
-func (e *HeartbeatEngine) executeTaskWithLease(t HeartbeatTask, prepare func(HeartbeatTask) (HeartbeatTask, bool)) HeartbeatTask {
+
+// Scheduled and manual triggers re-read the task under both leases. Only a
+// scheduled trigger requires an enabled task and a still-open schedule window.
+func (e *HeartbeatEngine) executeTaskWithLease(t HeartbeatTask, revalidate bool, dueAt *time.Time) HeartbeatTask {
 	if !e.ClaimTask(t.ID) {
 		log.Printf("[heartbeat] task %q is already running, skipping overlapping trigger", t.Title)
 		return t
@@ -435,18 +427,37 @@ func (e *HeartbeatEngine) executeTaskWithLease(t HeartbeatTask, prepare func(Hea
 		releaseLease()
 		e.ReleaseTask(t.ID)
 	}()
-	if prepare != nil {
-		var ready bool
-		t, ready = prepare(t)
-		if !ready {
+	if revalidate {
+		snapshot, err := e.ReadConfigSnapshot()
+		if err != nil {
+			log.Printf("[heartbeat] cannot revalidate task %q before execution: %v", t.Title, err)
 			return t
 		}
+		current := TaskByID(snapshot.Cfg.Tasks, t.ID)
+		if current == nil {
+			return t
+		}
+		t = *current
+		if BudgetExhausted(t) {
+			log.Printf("[heartbeat] task %q already ran its full budget (%d/%d), not triggering",
+				t.Title, t.RunsUsed, t.MaxRuns)
+			return t
+		}
+	}
+	// Recheck the originally claimed occurrence (another runtime may have
+	// consumed it) and the current window (the grace period may have expired).
+	if dueAt != nil && (!t.Enabled || !TaskDueAt(t, *dueAt)) {
+		return t
+	}
+	attemptAt := timeNow()
+	if dueAt != nil && !TaskDueAt(t, attemptAt) {
+		return t
 	}
 	// Check once under both leases. ExecuteTaskOwned can recurse for fresh topics.
 	updated := t
 	if reason := e.checkPrecondition(t.Precheck); reason != "" {
-		// Consume this slot (including any cron grace), not a maxRuns unit.
-		updated.LastRunAt = timeNow().UnixMilli()
+		// A slow probe crossing a minute must not consume the following slot.
+		updated.LastRunAt = attemptAt.UnixMilli()
 		updated.RunHistory = mergeRunHistory(t.RunHistory, []HeartbeatRun{{
 			At: updated.LastRunAt, Status: skippedPrecheck, Reason: reason,
 		}})
@@ -722,9 +733,7 @@ func (e *HeartbeatEngine) SpendRunBudget(t HeartbeatTask) HeartbeatTask {
 	return t
 }
 
-// BudgetExhausted reports whether a task has no run budget left. Used
-// to refuse a manual trigger instead of silently spending an extra unit (task
-// 327).
+// BudgetExhausted guards both scheduled and manual triggers (task 327).
 func BudgetExhausted(t HeartbeatTask) bool {
 	return t.MaxRuns > 0 && t.RunsUsed >= t.MaxRuns
 }
@@ -971,28 +980,7 @@ func (e *HeartbeatEngine) TriggerNow(id string) {
 	e.Mu.Unlock()
 	for _, t := range tasks {
 		if t.ID == id {
-			e.executeTaskWithLease(t, func(task HeartbeatTask) (HeartbeatTask, bool) {
-				snapshot, err := e.ReadConfigSnapshot()
-				if err != nil {
-					log.Printf("[heartbeat] cannot revalidate task %q before manual execution: %v", task.Title, err)
-					return task, false
-				}
-				for _, current := range snapshot.Cfg.Tasks {
-					if current.ID != task.ID {
-						continue
-					}
-					// Task 327: an exhausted task is finished. A manual trigger
-					// refuses instead of spending a unit the budget never
-					// granted, so maxRuns is a real ceiling for every entry.
-					if BudgetExhausted(current) {
-						log.Printf("[heartbeat] task %q already ran its full budget (%d/%d), not triggering",
-							current.Title, current.RunsUsed, current.MaxRuns)
-						return current, false
-					}
-					return current, true
-				}
-				return task, false
-			})
+			e.executeTaskWithLease(t, true, nil)
 			return
 		}
 	}

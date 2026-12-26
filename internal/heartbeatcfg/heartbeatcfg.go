@@ -23,8 +23,41 @@ import (
 )
 
 // SchemaVersion is shared by the CLI validator and the desktop reader.
-// v6 protects prechecks and cron grace against older, unaware schedulers.
-const SchemaVersion = 6
+// A v5 reader rejects the entire v6 file, including its ungated tasks.
+const SchemaVersion = GateSchemaVersion
+const GateSchemaVersion = 6
+
+func RequiresGateSchema(precheck string, grace int) bool {
+	return precheck != "" || grace != 0
+}
+
+func ValidateGateSchema(version int, precheck string, grace int) error {
+	if version < GateSchemaVersion && RequiresGateSchema(precheck, grace) {
+		return fmt.Errorf("precheck or missedRunGraceMinutes requires schemaVersion %d; older schedulers would ignore these fields", GateSchemaVersion)
+	}
+	return nil
+}
+
+// UnmarshalTask rejects explicit nulls that encoding/json would silently
+// treat as an absent gate. Other nullable fields (e.g. notifyChannels) remain valid.
+func UnmarshalTask(data []byte, dst any) error {
+	if bytes.Contains(data, []byte("null")) {
+		var fields struct {
+			Precheck              json.RawMessage `json:"precheck"`
+			MissedRunGraceMinutes json.RawMessage `json:"missedRunGraceMinutes"`
+		}
+		if err := json.Unmarshal(data, &fields); err != nil {
+			return err
+		}
+		if string(fields.Precheck) == "null" {
+			return fmt.Errorf("field %q must be a string", "precheck")
+		}
+		if string(fields.MissedRunGraceMinutes) == "null" {
+			return fmt.Errorf("field %q must be an integer", "missedRunGraceMinutes")
+		}
+	}
+	return json.Unmarshal(data, dst)
+}
 
 // Bound the backwards minute scan to one day even for a hand-edited config.
 const MaxGraceMinutes = 24 * 60
@@ -59,7 +92,7 @@ const (
 	KindDuplicateID ProblemKind = "duplicate-id" // two tasks share one id
 	KindInterval    ProblemKind = "interval"     // schedule string the engine can never fire
 	KindPrecheck    ProblemKind = "precheck"
-	KindSchema      ProblemKind = "schema" // schemaVersion newer than this binary
+	KindSchema      ProblemKind = "schema" // incompatible schemaVersion
 )
 
 // Problem is one validation finding. TaskIndex is the 0-based tasks[] position
@@ -124,8 +157,8 @@ func Validate(data []byte) []Problem {
 			problems = append(problems, Problem{Kind: KindUnmarshal, TaskIndex: -1, Field: k, Message: k + ": " + kindErr})
 		}
 	}
+	var sv int
 	if raw, ok := env["schemaVersion"]; ok {
-		var sv int
 		if err := json.Unmarshal(bytes.TrimSpace(raw), &sv); err == nil && sv > SchemaVersion {
 			problems = append(problems, Problem{
 				Kind: KindSchema, TaskIndex: -1, Field: "schemaVersion",
@@ -142,12 +175,12 @@ func Validate(data []byte) []Problem {
 		problems = append(problems, Problem{Kind: KindUnmarshal, TaskIndex: -1, Field: "tasks", Message: fmt.Sprintf("tasks: expected an array of task objects: %v", err)})
 		return problems
 	}
-	return append(problems, validateTasks(data, rawTasks)...)
+	return append(problems, validateTasks(data, rawTasks, sv)...)
 }
 
 // validateTasks scans each task object for per-field type errors, duplicate
 // ids and unfireable intervals (the three explicit classes of 任务 823 ④).
-func validateTasks(data []byte, rawTasks []json.RawMessage) []Problem {
+func validateTasks(data []byte, rawTasks []json.RawMessage, version int) []Problem {
 	var problems []Problem
 	ids := make(map[string]int, len(rawTasks))
 	for i, raw := range rawTasks {
@@ -195,7 +228,8 @@ func validateTasks(data []byte, rawTasks []json.RawMessage) []Problem {
 				}
 			}
 		}
-		if err := ValidatePrecheck(decodedString(fields["precheck"])); err != nil {
+		precheck := decodedString(fields["precheck"])
+		if err := ValidatePrecheck(precheck); err != nil {
 			problems = append(problems, Problem{
 				Kind: KindPrecheck, TaskIndex: i, TaskID: taskID,
 				Field: fmt.Sprintf("tasks[%d].precheck", i), Line: lineAt(data, taskOffset),
@@ -211,6 +245,13 @@ func validateTasks(data []byte, rawTasks []json.RawMessage) []Problem {
 					Message: err.Error(),
 				})
 			}
+		}
+		if err := ValidateGateSchema(version, precheck, grace); err != nil {
+			problems = append(problems, Problem{
+				Kind: KindSchema, TaskIndex: i, TaskID: taskID,
+				Field: "schemaVersion", Line: lineAt(data, taskOffset),
+				Message: fmt.Sprintf("tasks[%d]: %v", i, err),
+			})
 		}
 		if rawInterval, ok := fields["interval"]; ok {
 			interval := decodedString(rawInterval)

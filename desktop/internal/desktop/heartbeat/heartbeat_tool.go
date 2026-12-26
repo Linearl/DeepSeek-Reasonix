@@ -56,9 +56,12 @@ func (a managerAdapter) ListTasks() (builtin.HeartbeatListView, error) {
 func heartbeatTaskToView(t HeartbeatTask, now time.Time) builtin.HeartbeatTaskView {
 	next, hint := NextRunAt(t, now)
 	runCount := 0
+	var lastStatus, lastReason string
 	for _, run := range t.RunHistory {
 		if run.Status != skippedPrecheck {
 			runCount++
+		} else if run.At == t.LastRunAt {
+			lastStatus, lastReason = run.Status, run.Reason
 		}
 	}
 	return builtin.HeartbeatTaskView{
@@ -83,6 +86,8 @@ func heartbeatTaskToView(t HeartbeatTask, now time.Time) builtin.HeartbeatTaskVi
 		GoalText:               t.GoalText,
 		TopicID:                t.TopicID,
 		LastRunAt:              t.LastRunAt,
+		LastRunStatus:          lastStatus,
+		LastRunReason:          lastReason,
 		CreatedAt:              t.CreatedAt,
 		RunCount:               runCount,
 		// Task 327: maxRuns is writable budget, runsUsed is engine-owned read
