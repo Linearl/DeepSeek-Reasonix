@@ -8,7 +8,7 @@ import {
   shouldOpenTodoPanelByDefault,
   todoEndedProgress,
   todoFocusGroupInfo,
-  todoFocusGroupTodos,
+  todoFocusGroupIndices,
   todoFocusRows,
   todoHierarchyCodes,
   todoPresentationStatus,
@@ -149,7 +149,7 @@ export const TodoPanel = memo(function TodoPanel({
   useEffect(() => {
     if (!open) return;
     currentRef.current?.scrollIntoView({ block: "nearest" });
-  }, [open, current?.content, current?.activeForm]);
+  }, [open, current?.content, current?.activeForm, pendingPrompt]);
 
   if (todos.length === 0 || !visible) return null;
 
@@ -238,7 +238,8 @@ export function TodoTree({
 }) {
   const depths = todoTreeDepths(todos);
   const codes = todoHierarchyCodes(todos);
-  const rows = todoFocusRows(todos);
+  const rows = todoFocusRows(todos, { running, pendingPrompt });
+  const currentIndex = todos.findIndex((todo) => todo.status === "in_progress");
   const allDone = todos.every((todo) => todoTerminalStatus(todo.status));
   const [collapsed, setCollapsed] = useState<Set<number>>(() => new Set());
   const [openGroups, setOpenGroups] = useState(() => ({
@@ -264,7 +265,7 @@ export function TodoTree({
       {rows.flatMap((row) => {
         if (row.kind !== "done" && row.kind !== "pending") {
           return row.indices
-            .filter((index) => !hidden.has(index))
+            .filter((index) => !hidden.has(index) || (pendingPrompt && index === currentIndex))
             .map((index) => (
               <TodoItemRow
                 key={index}
@@ -275,8 +276,8 @@ export function TodoTree({
                 collapsed={collapsed}
                 setCollapsed={setCollapsed}
                 running={running}
-                pendingPrompt={pendingPrompt}
-                currentRef={currentRef}
+                pendingPrompt={pendingPrompt && index === currentIndex}
+                currentRef={index === currentIndex ? currentRef : undefined}
               />
             ));
         }
@@ -328,7 +329,8 @@ function TodoGroupRow({
   onToggle: (open: boolean) => void;
 }) {
   const t = useT();
-  const groupTodos = useMemo(() => todoFocusGroupTodos(todos, row), [todos, row]);
+  const indices = useMemo(() => todoFocusGroupIndices(todos, row), [todos, row]);
+  const groupTodos = indices.map((index) => todos[index]!);
   const headRef = useRef<HTMLDivElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [preview, setPreview] = useState(false);
@@ -444,71 +446,20 @@ function TodoGroupRow({
       ) : null)}
       {expanded && (
         <ul className="todobar__group-list">
-          {row.indices.map((anchor) => (
-            <SubtreeRows
-              key={anchor}
-              anchor={anchor}
-              todos={todos}
+          {indices.map((index) => (
+            <TodoItemRow
+              key={index}
+              index={index}
+              todo={todos[index]!}
               depths={depths}
               codes={codes}
-              collapsed={new Set<number>()}
-              setCollapsed={() => {}}
               running={running}
               pendingPrompt={pendingPrompt}
-              currentRef={{ current: null }}
             />
           ))}
         </ul>
       )}
     </li>
-  );
-}
-
-// SubtreeRows renders one group member's root and every still-visible
-// descendant; per-parent collapse inside an expanded group is inert (the
-// group is the disclosure unit here).
-function SubtreeRows({
-  anchor,
-  todos,
-  depths,
-  codes,
-  collapsed,
-  setCollapsed,
-  running,
-  pendingPrompt,
-  currentRef,
-}: {
-  anchor: number;
-  todos: Todo[];
-  depths: number[];
-  codes: string[];
-  collapsed: Set<number>;
-  setCollapsed: (updater: (current: Set<number>) => Set<number>) => void;
-  running: boolean;
-  pendingPrompt: boolean;
-  currentRef: RefObject<HTMLLIElement | null>;
-}) {
-  const indices: number[] = [anchor];
-  for (let index = anchor + 1; index < depths.length && depths[index]! > depths[anchor]!; index++) {
-    indices.push(index);
-  }
-  return (
-    <>
-      {indices.map((index) => (
-        <TodoItemRow
-          key={index}
-          todo={todos[index]!}
-          index={index}
-          depths={depths}
-          codes={codes}
-          collapsed={collapsed}
-          setCollapsed={setCollapsed}
-          running={running}
-          pendingPrompt={pendingPrompt}
-          currentRef={currentRef}
-        />
-      ))}
-    </>
   );
 }
 
@@ -529,18 +480,18 @@ function TodoItemRow({
   index: number;
   depths: number[];
   codes: string[];
-  collapsed: Set<number>;
-  setCollapsed: (updater: (current: Set<number>) => Set<number>) => void;
+  collapsed?: Set<number>;
+  setCollapsed?: (updater: (current: Set<number>) => Set<number>) => void;
   running: boolean;
   pendingPrompt: boolean;
-  currentRef: RefObject<HTMLLIElement | null>;
+  currentRef?: RefObject<HTMLLIElement | null>;
 }) {
   const t = useT();
   const sourceStatus = normalizeTodoStatus(todo.status);
   const status = todoPresentationStatus(sourceStatus, { running, pendingPrompt });
   const depth = depths[index] ?? 0;
   const childrenCount = childCountFor(depths, index);
-  const isCollapsed = collapsed.has(index);
+  const isCollapsed = collapsed?.has(index) ?? false;
   return (
     <li
       ref={sourceStatus === "in_progress" ? currentRef : undefined}
@@ -551,7 +502,7 @@ function TodoItemRow({
         depth > 1 ? "todobar__item--deep" : "",
       ].filter(Boolean).join(" ")}
     >
-      {sourceStatus === "in_progress" ? (
+      {sourceStatus === "in_progress" && status !== "waiting" ? (
         // Task 1107 (ZCode 3.16.2 presentation note): the current item is
         // long-lived page chrome — a static arrow, never a spinner, so it
         // cannot be misread as a loading state.
@@ -562,7 +513,7 @@ function TodoItemRow({
         </span>
       )}
       <span className="todobar__text">
-        {childrenCount > 0 && (
+        {childrenCount > 0 && setCollapsed && (
           <button
             type="button"
             className="todobar__caret"

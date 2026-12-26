@@ -156,7 +156,7 @@ export interface TodoFocusRow {
 // first when it has any items, pending group last when it has any). A batch
 // that is all-terminal keeps the plain list — task 893-C's signed-off panel
 // shows its items, not two empty group headers.
-export function todoFocusRows(todos: Todo[]): TodoFocusRow[] {
+export function todoFocusRows(todos: Todo[], runtime?: TodoRuntimePresentation): TodoFocusRow[] {
   if (todos.length === 0) return [];
   const { anchors, anchorOf } = todoFocusUnits(todos);
   const anchorMembers = new Map<number, number[]>();
@@ -178,7 +178,7 @@ export function todoFocusRows(todos: Todo[]): TodoFocusRow[] {
   let currentPosition = -1;
   anchors.forEach((anchor) => {
     const member = anchorMembers.get(anchor)!.find((i) => todoStatus(todos[i]!.status) === "in_progress");
-    if (member !== undefined) {
+    if (member !== undefined && currentAnchor < 0) {
       currentAnchor = anchor;
       currentPosition = member;
     }
@@ -188,7 +188,7 @@ export function todoFocusRows(todos: Todo[]): TodoFocusRow[] {
   if (currentAnchor < 0) {
     // No in-progress item (a stale restored batch): the whole list keeps the
     // plain face — with no current anchor a "current row" cannot exist.
-    anchors.forEach((anchor) => rows.push({ kind: "focus", indices: [anchor] }));
+    anchors.forEach((anchor) => rows.push({ kind: "focus", indices: anchorMembers.get(anchor)! }));
     return rows;
   }
   // Pass 1: the terminal group. Done anchors before the focus window collect
@@ -212,11 +212,11 @@ export function todoFocusRows(todos: Todo[]): TodoFocusRow[] {
   const tailIndices: number[] = [];
   anchors.forEach((anchor) => {
     if (anchor === currentAnchor) {
-      rows.push({ kind: "current", indices: [anchor] });
+      rows.push({ kind: "current", indices: anchorMembers.get(anchor)! });
       return;
     }
     if (windowUnits.has(anchor)) {
-      rows.push({ kind: "focus", indices: [anchor] });
+      rows.push({ kind: "focus", indices: anchorMembers.get(anchor)! });
       return;
     }
     // tl2434: a unit with an in-progress member never folds — collapsing the
@@ -224,7 +224,7 @@ export function todoFocusRows(todos: Todo[]): TodoFocusRow[] {
     // carry more than one in_progress item; the pinned lookahead window only
     // follows the FIRST current item).
     if (anchorMembers.get(anchor)!.some((i) => todoStatus(todos[i]!.status) === "in_progress")) {
-      rows.push({ kind: "focus", indices: [anchor] });
+      rows.push({ kind: "focus", indices: anchorMembers.get(anchor)! });
       return;
     }
     // Everything outside the window folds into the tail group; a terminal
@@ -235,6 +235,18 @@ export function todoFocusRows(todos: Todo[]): TodoFocusRow[] {
   // Pass 3: everything outside the window (open or done) folds into one
   // pending-group header at the tail — list order preserved, one header.
   if (tailIndices.length > 0) rows.push({ kind: "pending", indices: tailIndices });
+  // tl2447: the prompt belongs to this session, not to every running step.
+  // Use the same first active step as the shelf summary. Move whole units,
+  // never the source list: numbering, fold keys and continuation stay stable.
+  if (runtime?.pendingPrompt || runtime?.running) {
+    const rank = (row: TodoFocusRow) => {
+      if (row.kind === "current" && runtime.pendingPrompt) return 0;
+      if (row.kind === "done" && !runtime.pendingPrompt) return 0; // keep the history header
+      if (row.kind === "pending" || row.kind === "done") return 2;
+      return row.indices.some((i) => todoStatus(todos[i]!.status) === "in_progress") ? 1 : 2;
+    };
+    rows.sort((a, b) => rank(a) - rank(b));
+  }
   return rows;
 }
 
@@ -243,9 +255,13 @@ export function todoFocusRows(todos: Todo[]): TodoFocusRow[] {
 // recomputed the same way todoFocusRows derives it, so a child reported by
 // its explicit parent_id chain never escapes its unit.
 export function todoFocusGroupTodos(todos: Todo[], row: TodoFocusRow): Todo[] {
+  return todoFocusGroupIndices(todos, row).map((index) => todos[index]!);
+}
+
+export function todoFocusGroupIndices(todos: Todo[], row: TodoFocusRow): number[] {
   const { anchorOf } = todoFocusUnits(todos);
   const units = new Set(row.indices);
-  return todos.filter((_, index) => units.has(anchorOf[index]!));
+  return anchorOf.flatMap((anchor, index) => units.has(anchor) ? [index] : []);
 }
 
 // tl2434: what a collapsed group header must say about itself. The header

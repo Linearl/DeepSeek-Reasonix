@@ -10,7 +10,7 @@ import { normalizeStatusBarItems, type StatusBarItemId } from "../lib/statusBarI
 import { useSessionMetricsSnapshot, type SessionMetricsSnapshot } from "../lib/sessionMetricsSnapshot";
 import { formatDurationLabel } from "../lib/durationFormat";
 import { isRemoteDegradedWarning, isRemoteHostKeyMismatch, isRemoteTerminalFailure, remoteConnectionErrorSummaryKey } from "../lib/remoteErrors";
-import { planFiveHourExhausted, planUsageTone, planWindowLabelKey } from "../lib/planUsage";
+import { planFiveHourExhausted, planPercentLabel, planUsageNoteText, planUsageReadout, planUsageTone, planWindowLabelKey } from "../lib/planUsage";
 import { ensurePlanUsagePolling, usePlanUsageStore } from "../store/planUsage";
 import { resetCountdown } from "../lib/opencodeGoUsage";
 import type { ExtensionStatusEntry } from "../lib/useController";
@@ -363,6 +363,7 @@ export function StatusBar({
   // fix-provider-poll-bound 刀①：轮询连续失败暂停态——芯片在无窗口数据时
   // 也要能显示暂停（provider 状态行可见标记，三语）。
   const planPaused = usePlanUsageStore((s) => s.paused);
+  const planFailed = usePlanUsageStore((s) => s.failStreak > 0);
   const reportPlanUsageTab = usePlanUsageStore((s) => s.reportTab);
   useEffect(() => {
     ensurePlanUsagePolling();
@@ -370,13 +371,10 @@ export function StatusBar({
   useEffect(() => {
     reportPlanUsageTab(tabId);
   }, [reportPlanUsageTab, tabId]);
-  const planWindows = planView?.supported
-    ? planView.windows.filter((w) => typeof w.percent === "number")
-    : [];
-  const planFive = planWindows.find((w) => w.window === "five_hour");
-  const planPercent = planFive?.percent ?? null;
-  const planTone = planUsageTone(planPercent);
-  const planExhausted = planFiveHourExhausted(planView);
+  const { windows: planWindows, primary: planPrimary } = planUsageReadout(planView, planFailed || planPaused);
+  const planTone = planUsageTone(planPrimary?.percent);
+  const planExhausted = planWindows.length > 0 && planFiveHourExhausted(planView);
+  const planNote = planUsageNoteText(planView?.note || (planFailed ? "network" : ""), t, planView?.provider);
   const tpsLabel = lastRequestTps === undefined
     ? formatTps(lastTurnOutputTokens && lastTurnModelMs ? lastTurnOutputTokens / (lastTurnModelMs / 1_000) : null, lastTurnOutputEstimated)
     : formatTps(lastRequestTps, Boolean(usage?.estimated));
@@ -537,18 +535,19 @@ export function StatusBar({
         </span>
       </Tooltip>
     ),
-    plan: planWindows.length === 0 && !planPaused ? null : (
+    plan: !planView?.supported && !planPaused ? null : (
       <Tooltip
         label={
           <span className="statusbar__tooltip-stack">
             <span>{t("status.planTitle")}{planView?.provider ? `: ${planView.provider}${planView.region ? ` (${planView.region.toUpperCase()})` : ""}` : ""}</span>
             {planWindows.map((w) => (
               <span key={w.window}>
-                {t(planWindowLabelKey(w.window) as DictKey)}: {Math.round(w.percent ?? 0)}%
+                {t(planWindowLabelKey(w.window) as DictKey)}: {planPercentLabel(w.percent)}
                 {w.resetsAt ? ` · ${t("planUsage.resetsIn")} ${resetCountdown(w.resetsAt, Date.now(), t) || "—"}` : ""}
               </span>
             ))}
             {planExhausted && <span>{t("planUsage.exhausted")}</span>}
+            {!planPrimary && !planPaused && <span>{planNote || t("planUsage.note.empty")}</span>}
             {planPaused && <span>{t("planUsage.pausedShort")}</span>}
           </span>
         }
@@ -556,8 +555,10 @@ export function StatusBar({
       >
         <span className="stat stat--plan statusbar__plan">
           <MetricLabel style={metricLabelStyle} icon={<PieChart size={12} />} label={t("status.planLabel")} />
-          <b className={[planTone ? `statusbar__plan-value--${planTone}` : undefined].filter(Boolean).join(" ") || undefined}>
-            {planPercent !== null ? `${Math.round(planPercent)}%` : planPaused ? t("planUsage.pausedShort") : "-"}
+          <b className={planTone ? `plan-usage__alert statusbar__plan-value--${planTone}` : undefined}>
+            {planTone && <CircleAlert size={12} aria-hidden="true" />}
+            {planPrimary && planPrimary.window !== "five_hour" && `${t(planWindowLabelKey(planPrimary.window) as DictKey)} `}
+            {planPrimary ? planPercentLabel(planPrimary.percent) : planPaused ? t("planUsage.pausedShort") : "—"}
           </b>
         </span>
       </Tooltip>

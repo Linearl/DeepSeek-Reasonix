@@ -234,6 +234,47 @@ check("空列表：无行、面板不显示", () => {
     assert.equal(toggle.getAttribute("aria-expanded"), "true");
   });
 
+  const promptBatch: Todo[] = [
+    { content: "完成", status: "completed" },
+    { content: "等外部", status: "pending" },
+    { content: "确认范围", status: "in_progress" },
+    { content: "之后", status: "pending" },
+    { content: "仍在做", status: "in_progress" },
+  ];
+  const renderBatch = async (batch: Todo[], pendingPrompt: boolean) => {
+    await act(async () => {
+      root.render(React.createElement(LocaleProvider, null, React.createElement(TodoPanel, {
+        key: "tl2447", stateKey: "session:tl2447", todos: batch, running: true,
+        pendingPrompt, onDismiss: () => {}, defaultOpen: true,
+      })));
+    });
+  };
+  await renderBatch(promptBatch, true);
+  check("tl2447 等用户输入只标当前项，其他进行中项排在普通待办前，编号不变", () => {
+    assert.ok(host.querySelector(".todobar__list > :first-child.todobar__item--waiting"));
+    assert.equal(host.querySelectorAll(".todobar__item--waiting").length, 1);
+    assert.deepEqual(itemTexts().slice(0, 3), ["确认范围", "仍在做", "之后"]);
+    assert.equal(host.querySelector(".todobar__code")?.textContent, "T3");
+    assert.equal(promptBatch[0]!.content, "完成");
+  });
+  await renderBatch(promptBatch, false);
+  check("tl2447 应答后不保留等待提示", () => {
+    assert.equal(host.querySelectorAll(".todobar__item--waiting").length, 0);
+    assert.equal(host.querySelectorAll(".todobar__item--in_progress").length, 2);
+  });
+  await renderBatch(subtreeTail.map((item, index) => ({
+    ...item, status: index === 5 ? "in_progress" : "pending",
+  })), true);
+  check("tl2447 深层待批步骤可见，展开折叠组不重复绘制", () => {
+    assert.ok(host.querySelector(".todobar__item--waiting")?.textContent?.includes("尾叶"));
+  });
+  const expandTail = host.querySelector<HTMLButtonElement>(".todobar__group-toggle");
+  await act(async () => { expandTail?.click(); });
+  check("tl2447 每条步骤只出现一次", () => {
+    assert.equal(itemTexts().filter((text) => text.includes("尾叶")).length, 1);
+    assert.equal(itemTexts().length, subtreeTail.length);
+  });
+
   // ── 历史呈现：右 dock 的已封存记录（TodoTree 复用同一树单元） ─────────────
   const sealHost = document.createElement("div");
   document.body.appendChild(sealHost);

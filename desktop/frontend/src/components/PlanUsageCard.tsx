@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { CircleAlert, RefreshCw } from "lucide-react";
 import { useI18n, type DictKey } from "../lib/i18n";
 import {
-  PLAN_USAGE_WINDOW_KEYS,
+  planPercentLabel,
   planFiveHourExhausted,
   planUsageNoteText,
+  planUsageReadout,
   planUsageTone,
   planWindowLabelKey,
 } from "../lib/planUsage";
@@ -104,11 +105,9 @@ export function PlanUsageCard({ tabId }: { tabId?: string }) {
     );
   }
 
-  const windows = PLAN_USAGE_WINDOW_KEYS
-    .map((key) => view.windows.find((w) => w.window === key))
-    .filter((w): w is NonNullable<typeof w> => Boolean(w));
-  const noteText = planUsageNoteText(view.note, t, view.provider);
-  const exhausted = planFiveHourExhausted(view);
+  const { windows } = planUsageReadout(view, paused || failStreak > 0);
+  const noteText = planUsageNoteText(view.note || (failStreak ? "network" : ""), t, view.provider);
+  const exhausted = windows.length > 0 && planFiveHourExhausted(view);
   const providerLabel = [view.provider, view.region?.toUpperCase()].filter(Boolean).join(" · ");
 
   return (
@@ -139,14 +138,15 @@ export function PlanUsageCard({ tabId }: { tabId?: string }) {
           {windows.map((w) => {
             const tone = planUsageTone(w.percent);
             const labelKey = planWindowLabelKey(w.window) as DictKey;
-            const hasPercent = typeof w.percent === "number" && Number.isFinite(w.percent);
-            const usedPct = hasPercent ? Math.max(0, Math.round(w.percent as number)) : null;
-            const barPct = hasPercent ? Math.max(0, Math.min(100, w.percent as number)) : 0;
+            const barPct = Math.min(100, w.percent);
             return (
               <div key={w.window} className="plan-usage__row" data-window={w.window}>
                 <div className="plan-usage__row-head">
                   <span className="plan-usage__window">{t(labelKey)}</span>
-                  <strong className={tone ? `plan-usage__percent--${tone}` : undefined}>{usedPct === null ? "—" : `${usedPct}%`}</strong>
+                  <strong className={tone ? `plan-usage__alert plan-usage__percent--${tone}` : undefined}>
+                    {tone && <CircleAlert size={12} aria-hidden="true" />}
+                    {planPercentLabel(w.percent)}
+                  </strong>
                 </div>
                 <div className="plan-usage__track" aria-hidden="true">
                   <span className={`plan-usage__fill${tone ? ` plan-usage__fill--${tone}` : ""}`} style={{ width: `${barPct}%` }} />

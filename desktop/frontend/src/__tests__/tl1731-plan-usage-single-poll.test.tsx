@@ -105,6 +105,7 @@ async function mountBoth(tabId = "tab-a") {
   });
   return {
     chip: () => container.querySelector<HTMLElement>("[data-statusbar-item='plan'] b")?.textContent ?? "",
+    alerts: () => container.querySelectorAll(".plan-usage__alert").length,
     card: () => container.querySelector<HTMLElement>('[data-testid="plan-usage-card"]')?.textContent ?? "",
     dispose: async () => {
       await act(async () => root.unmount());
@@ -135,6 +136,23 @@ const view = (percent: number): PlanUsageResult => ({
   });
   ok(r.chip() === "73%", `chip follows the store update (${r.chip()})`);
   ok(r.card().includes("73%"), "card follows the same update in the same commit");
+  await act(async () => {
+    usePlanUsageStore.setState({ view: view(79.9) });
+  });
+  ok(r.alerts() === 0 && r.chip() === "79%", "below the threshold the number cannot round up into a warning");
+  const annual = { window: "yearly", percent: 80, resetsAt: "" };
+  await act(async () => {
+    usePlanUsageStore.setState({ view: { ...view(12), provider: "MiMo", windows: [...view(12).windows, annual] } });
+  });
+  ok(r.alerts() === 2 && r.chip().endsWith("80%") && r.chip() !== "80%", "annual warning labels the window in the bar and appears on the matching card row");
+  await act(async () => {
+    usePlanUsageStore.setState({ failStreak: 1 });
+  });
+  ok(r.alerts() === 0 && r.chip() === "—" && !r.card().includes("%"), "failed poll hides stale quota without inventing 0%");
+  await act(async () => {
+    usePlanUsageStore.setState({ failStreak: 0, view: view(0) });
+  });
+  ok(r.chip() === "0%" && r.alerts() === 0, "real zero remains visible after recovery");
   await r.dispose();
 }
 
