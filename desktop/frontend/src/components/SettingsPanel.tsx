@@ -7092,18 +7092,26 @@ export function ProviderEditor({
         <div className={`mem-hint${extraBodyInvalid ? " mem-hint--error" : ""}`}>
           {extraBodyInvalid ? extraBodyParse.error : t("settings.providerExtraBodyHint")}
         </div>
-        <label className="set-check">
+        {/* tl2496: auth/no-proxy draft switches ride the shared pill face;
+            both stay draft state — persistence happens only through Save. */}
+        <label className="set-check pill-check-row">
           <input
+            className="provider-capability-row__switch"
             type="checkbox"
+            role="switch"
+            aria-label={t("settings.providerAuthHeader")}
             checked={authHeader}
             onChange={(e) => setAuthHeader(e.target.checked)}
           />
           {t("settings.providerAuthHeader")}
         </label>
         <div className="mem-hint">{t("settings.providerAuthHeaderHint")}</div>
-        <label className="set-check">
+        <label className="set-check pill-check-row">
           <input
+            className="provider-capability-row__switch"
             type="checkbox"
+            role="switch"
+            aria-label={t("settings.providerNoProxy")}
             checked={noProxy}
             onChange={(e) => setNoProxy(e.target.checked)}
           />
