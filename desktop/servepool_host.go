@@ -95,6 +95,10 @@ func (a *App) startServePool(ctx context.Context) {
 	// Task 539: guided messages for desktop-held sessions (yielding window)
 	// inject into the holding tab's controller.
 	a.installServePoolInboxGate(gw)
+	// tl2531: session ops for Global-native sessions answer inline from this
+	// process (the desktop holds them; no serve to forward to); the
+	// owning-project forward stays the gate's fallback.
+	a.installServePoolVirtualSessionGate(gw)
 	// tl2222: desktop-proxy mode stage 2 — root-level tab endpoints
 	// (GET /tabs, POST /tabs/open, GET /tabs/events, POST /tabs/<id>/<action>)
 	// answered inline from this process's tab state, plus the SSE fan-out

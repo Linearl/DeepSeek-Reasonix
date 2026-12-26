@@ -1,0 +1,327 @@
+// tl2531: desktop-inline answers for the virtual scope's session-ops routes
+// (attachments, todos, model, tool-approval-mode, composer-profile, submit
+// slash commands) — consulted BEFORE the owning-project forward. Why inline:
+// the desktop already holds Global-native sessions (the /inbox/items gate
+// pattern); a dedicated backend would be a second truth source, and every op
+// here is an existing desktop capability. All rejections answer coded JSON
+// {"error","code"} — GC surfaces the error text (跨仓契约 20261227); session-log
+// shapes ride the desktop's own switch paths (no new event types, tl2532 lane).
+package main
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"path/filepath"
+	"strings"
+
+	"reasonix/internal/control"
+	"reasonix/internal/provider"
+	"reasonix/internal/servepool"
+)
+
+// installServePoolVirtualSessionGate wires the app-owned session-ops gate
+// into the gateway (the inbox-gate placement, servepool_host.go).
+func (a *App) installServePoolVirtualSessionGate(gw *servepool.Gateway) {
+	if gw == nil {
+		return
+	}
+	gw.SetVirtualSessionGate(a.servePoolVirtualSessionGate)
+}
+
+// virtualGateJSONError is the coded-body writer for every gate-written
+// error (the servePoolInboxGate family: {"error","code"}, Marshal-escaped
+// so request-derived text never leaves the encoder unescaped — tl2297).
+func virtualGateJSONError(status int, code, message string) (bool, int, string, []byte, http.Header) {
+	payload, merr := json.Marshal(map[string]string{"error": message, "code": code})
+	if merr != nil {
+		payload = []byte(`{"error":"virtual session op failed","code":"virtual_session_op_failed"}`)
+	}
+	return true, status, "application/json", payload, nil
+}
+
+// isGlobalScopeSessionPath reports whether the session transcript lives in
+// the desktop Global scope's session dir (desktopSessionDir("")) — the
+// family no pooled project serve owns.
+func isGlobalScopeSessionPath(path string) bool {
+	dir := desktopSessionDir("")
+	if dir == "" || path == "" {
+		return false
+	}
+	got := filepath.ToSlash(filepath.Clean(filepath.Dir(filepath.Clean(path))))
+	want := filepath.ToSlash(filepath.Clean(dir))
+	return strings.EqualFold(got, want)
+}
+
+// tabHoldingGatewaySession snapshots the first workspace tab whose current
+// session matches path (the servePoolInboxGate lookup, shared).
+func (a *App) tabHoldingGatewaySession(path string) *WorkspaceTab {
+	key := sessionRuntimeKey(path)
+	if key == "" {
+		return nil
+	}
+	a.mu.Lock()
+	var held *WorkspaceTab
+	for _, tab := range a.tabs {
+		if tab != nil && sessionRuntimeKey(tabCurrentSessionPath(tab)) == key {
+			held = tab
+			break
+		}
+	}
+	a.mu.Unlock()
+	return held
+}
+
+// virtualGateRoot: the holding tab's root, else the Global workspace root
+// for global-scope sessions (a real workspace on disk — upload/read-back
+// keep working across tab closes, matching the real-project behavior).
+func virtualGateRoot(tab *WorkspaceTab, globalScope bool) string {
+	if tab != nil {
+		return tab.WorkspaceRoot
+	}
+	if globalScope {
+		return globalWorkspaceRoot()
+	}
+	return ""
+}
+
+func (a *App) servePoolVirtualSessionGate(req servepool.VirtualSessionGateRequest) (bool, int, string, []byte, http.Header) {
+	tab := a.tabHoldingGatewaySession(req.SessionPath)
+	globalScope := isGlobalScopeSessionPath(req.SessionPath)
+	switch req.Op {
+	case "attachments":
+		return a.virtualGateUploadAttachment(tab, globalScope, req.Body)
+	case "attachment":
+		return virtualGateReadAttachment(tab, globalScope, req.Query.Get("path"))
+	case "todos":
+		return a.virtualGateTodos(tab, globalScope)
+	default:
+		return a.virtualGateSessionWrite(tab, globalScope, req.Op, req.Body)
+	}
+}
+
+// virtualGateUploadAttachment: serve's uploadAttachment wire (base64 in,
+// {"ref"} out, 50 MiB ceiling) for Global-native / desktop-held sessions; an
+// unheld real-project session declines so the owning-serve forward answers.
+func (a *App) virtualGateUploadAttachment(tab *WorkspaceTab, globalScope bool, body []byte) (bool, int, string, []byte, http.Header) {
+	if tab == nil && !globalScope {
+		return false, 0, "", nil, nil
+	}
+	root := virtualGateRoot(tab, globalScope)
+	if root == "" {
+		return virtualGateJSONError(http.StatusBadRequest, "workspace_root_unknown", "workspace root unknown")
+	}
+	var reqBody struct {
+		Data string `json:"data"`
+		Mime string `json:"mime"`
+	}
+	if err := json.Unmarshal(body, &reqBody); err != nil || reqBody.Data == "" {
+		return virtualGateJSONError(http.StatusBadRequest, "missing_data", "data field required (base64-encoded image)")
+	}
+	raw, err := base64.StdEncoding.DecodeString(reqBody.Data)
+	if err != nil {
+		// URL-safe fallback, the serve decode ladder.
+		raw, err = base64.URLEncoding.DecodeString(reqBody.Data)
+		if err != nil {
+			return virtualGateJSONError(http.StatusBadRequest, "bad_base64", "invalid base64 data")
+		}
+	}
+	if int64(len(raw)) > provider.MaxImageAttachmentBytes {
+		return virtualGateJSONError(http.StatusRequestEntityTooLarge, "attachment_too_large",
+			"file too large (max 50 MiB): "+control.ErrImageAttachmentTooLarge.Error())
+	}
+	ref, err := control.SaveImageBytesInRoot(root, strings.TrimSpace(reqBody.Mime), raw)
+	if err != nil {
+		return virtualGateJSONError(http.StatusBadRequest, "attachment_save_failed", err.Error())
+	}
+	payload, _ := json.Marshal(map[string]string{"ref": ref})
+	return true, http.StatusOK, "application/json", payload, nil
+}
+
+// virtualGateReadAttachment: OpenAttachmentImageInRoot classification (flat
+// containment, image whitelist, no symlinks) with buffered bytes — ≤50 MiB
+// by writer construction; GC's loader does not range-request.
+func virtualGateReadAttachment(tab *WorkspaceTab, globalScope bool, relPath string) (bool, int, string, []byte, http.Header) {
+	if tab == nil && !globalScope {
+		return false, 0, "", nil, nil
+	}
+	root := virtualGateRoot(tab, globalScope)
+	if root == "" {
+		return virtualGateJSONError(http.StatusBadRequest, "workspace_root_unknown", "workspace root unknown")
+	}
+	img, err := control.OpenAttachmentImageInRoot(root, relPath)
+	if err != nil {
+		return virtualGateJSONError(http.StatusNotFound, "attachment_not_found", err.Error())
+	}
+	defer img.Close()
+	data, err := io.ReadAll(img.File)
+	if err != nil {
+		return virtualGateJSONError(http.StatusInternalServerError, "attachment_read_failed", err.Error())
+	}
+	header := http.Header{}
+	header.Set("Cache-Control", "private, max-age=3600")
+	return true, http.StatusOK, img.Mime, data, header
+}
+
+// virtualGateTodos: held → the holding controller's todos in serve's wire
+// shape; unheld global → [] (todos are runtime state — 有则显示，无则空不报错);
+// unheld real-project declines so the owning-serve forward answers.
+func (a *App) virtualGateTodos(tab *WorkspaceTab, globalScope bool) (bool, int, string, []byte, http.Header) {
+	if tab == nil {
+		if !globalScope {
+			return false, 0, "", nil, nil
+		}
+		return true, http.StatusOK, "application/json", []byte("[]"), nil
+	}
+	ctrl, err := a.inboxCtrl(tab.ID)
+	if err != nil {
+		return virtualGateJSONError(http.StatusConflict, "session_not_ready", err.Error())
+	}
+	raw := ctrl.Todos()
+	out := make([]map[string]any, 0, len(raw))
+	for _, t := range raw {
+		item := map[string]any{"content": t.Content, "status": t.Status}
+		if t.ActiveForm != "" {
+			item["activeForm"] = t.ActiveForm
+		}
+		if t.Level != 0 {
+			item["level"] = t.Level
+		}
+		out = append(out, item)
+	}
+	payload, _ := json.Marshal(out)
+	return true, http.StatusOK, "application/json", payload, nil
+}
+
+// virtualSessionWriteOps carries the desktop's tab-scoped switch paths so
+// the wire/parse layer tests without a live app (the effortSwitcher host
+// pattern); production fills it from the App methods.
+type virtualSessionWriteOps struct {
+	switchModel  func(tabID, ref string) error
+	switchEffort func(tabID, level string) error
+	setApproval  func(tabID, mode string) []string
+	composer     func(tabID, collaborationMode, toolApprovalMode, goal string) ([]string, error)
+}
+
+func (a *App) realVirtualSessionWriteOps() virtualSessionWriteOps {
+	return virtualSessionWriteOps{
+		switchModel:  a.SetModelForTab,
+		switchEffort: a.SetEffortForTab,
+		setApproval:  a.SetToolApprovalModeForTab,
+		composer:     a.SetComposerProfileForTab,
+	}
+}
+
+// virtualGateSessionWrite: unheld real-project sessions decline (the
+// owning-serve forward answers); unheld global sessions answer the coded
+// 409 session_not_held family (next step POST /tabs/open exists, tl2222).
+func (a *App) virtualGateSessionWrite(tab *WorkspaceTab, globalScope bool, op string, body []byte) (bool, int, string, []byte, http.Header) {
+	if tab == nil {
+		if !globalScope {
+			return false, 0, "", nil, nil
+		}
+		return virtualGateJSONError(http.StatusConflict, "session_not_held",
+			"session not held by the desktop; open it as a desktop tab (POST /tabs/open), then resend")
+	}
+	return runVirtualSessionWrite(a.realVirtualSessionWriteOps(), tab.ID, op, body)
+}
+
+// runVirtualSessionWrite: serve wire parity — model→204; approval-mode→204;
+// composer-profile→200 {"drainedApprovalIDs"}; submit intercepts /effort and
+// /model (serve text-command family); turn-shaped input → coded inbox pointer.
+func runVirtualSessionWrite(ops virtualSessionWriteOps, tabID, op string, body []byte) (bool, int, string, []byte, http.Header) {
+	var reqBody struct {
+		Input             string `json:"input"`
+		Ref               string `json:"ref"`
+		Mode              string `json:"mode"`
+		CollaborationMode string `json:"collaborationMode"`
+		ToolApprovalMode  string `json:"toolApprovalMode"`
+		Goal              string `json:"goal"`
+	}
+	_ = json.Unmarshal(body, &reqBody)
+
+	switchModelByRef := func(ref string) (bool, int, string, []byte, http.Header) {
+		ref = strings.TrimSpace(ref)
+		if ref == "" {
+			return virtualGateJSONError(http.StatusBadRequest, "missing_model_ref", "missing model ref")
+		}
+		if err := ops.switchModel(tabID, ref); err != nil {
+			return virtualSwitchErrorResponse(err)
+		}
+		return true, http.StatusNoContent, "", nil, nil
+	}
+
+	switch op {
+	case "model":
+		return switchModelByRef(reqBody.Ref)
+
+	case "tool-approval-mode":
+		mode := strings.ToLower(strings.TrimSpace(reqBody.Mode))
+		switch mode {
+		case control.ToolApprovalAsk, control.ToolApprovalAuto, control.ToolApprovalYolo:
+		default:
+			return virtualGateJSONError(http.StatusBadRequest, "bad_mode", "mode must be ask, auto, or yolo")
+		}
+		// The drained list is serve's 204 shape (ignored there too — the
+		// approval-drain receipt is the composer-profile response's job).
+		_ = ops.setApproval(tabID, mode)
+		return true, http.StatusNoContent, "", nil, nil
+
+	case "composer-profile":
+		collaborationMode := strings.ToLower(strings.TrimSpace(reqBody.CollaborationMode))
+		switch collaborationMode {
+		case "normal", "plan", "goal", "autopilot":
+		default:
+			return virtualGateJSONError(http.StatusBadRequest, "bad_collaboration_mode",
+				"collaboration mode must be normal, plan, goal, or autopilot")
+		}
+		drained, err := ops.composer(tabID, collaborationMode, reqBody.ToolApprovalMode, reqBody.Goal)
+		if err != nil {
+			// Serve parity: ApplyComposerProfile failures answer 503.
+			return virtualGateJSONError(http.StatusServiceUnavailable, "composer_profile_failed", err.Error())
+		}
+		if drained == nil {
+			drained = []string{}
+		}
+		payload, _ := json.Marshal(map[string]any{"drainedApprovalIDs": drained})
+		return true, http.StatusOK, "application/json", payload, nil
+
+	case "submit":
+		input := strings.TrimSpace(reqBody.Input)
+		if strings.HasPrefix(input, "/effort") {
+			level := strings.TrimSpace(strings.TrimPrefix(input, "/effort"))
+			if level == "" {
+				return virtualGateJSONError(http.StatusBadRequest, "missing_effort_level", "missing effort level")
+			}
+			if err := ops.switchEffort(tabID, level); err != nil {
+				return virtualSwitchErrorResponse(err)
+			}
+			return true, http.StatusNoContent, "", nil, nil
+		}
+		if strings.HasPrefix(input, "/model ") {
+			return switchModelByRef(strings.TrimSpace(strings.TrimPrefix(input, "/model")))
+		}
+		return virtualGateJSONError(http.StatusNotImplemented, "submit_not_supported",
+			"turn submission on the virtual scope rides POST /inbox/items; POST /submit carries only the /effort and /model commands here")
+
+	default:
+		return virtualGateJSONError(http.StatusNotImplemented, "op_not_implemented", "unknown session op "+op)
+	}
+}
+
+// virtualSwitchErrorResponse maps switch failures onto the serve families:
+// unknown-target refusals are 400; everything else is the 409 conflict
+// family (active work / session in use / session changed).
+func virtualSwitchErrorResponse(err error) (bool, int, string, []byte, http.Header) {
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "unknown model"),
+		strings.Contains(msg, "not configurable"),
+		strings.Contains(msg, "unknown provider"),
+		strings.Contains(msg, "must be"):
+		return virtualGateJSONError(http.StatusBadRequest, "switch_refused", msg)
+	default:
+		return virtualGateJSONError(http.StatusConflict, "switch_failed", msg)
+	}
+}
