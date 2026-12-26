@@ -15018,6 +15018,19 @@ button.statusbar__mcp:focus-visible {
   height: auto;
   background: var(--bg);
 }
+/* tl2528 随件补口（主会话合并点拦下）：WorkspaceMediaPreview.tsx 引用了
+   --audio 变体但分支漏定义——与 tl2119 M2 的 --video 同款判例。audio 与
+   video 共用媒体路由走一个原生播放器，容器对齐 --image/--video，控件吃满宽度。 */
+.workspace-media--audio {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 100%;
+}
+.workspace-media--audio audio {
+  display: block;
+  width: 100%;
+}
 .workspace-media--pdf {
   display: block;
   height: 100%;
