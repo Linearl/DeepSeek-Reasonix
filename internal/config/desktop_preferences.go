@@ -564,6 +564,16 @@ type DesktopConfig struct {
 	// the key VALUE re-resolves per call, so rotated credentials are seen
 	// without one (tl1817 precedent).
 	ExperimentalImageGen bool `toml:"experimental_image_gen"`
+	// ExperimentalTTS gates the generate_speech tool (tl2528), the TTS twin of
+	// ExperimentalImageGen. Ships OFF (铁律 2): with the zero value the tool is
+	// never registered — the model-visible tool surface is byte-identical to a
+	// build without the feature. When ON, boot registers generate_speech; the
+	// tool resolves a speech connection from config providers (entries with a
+	// model the user declared 输出=音频 on, first in config order —
+	// capability-driven, never name-based) and errors with a readable "not
+	// configured" guidance when none exists. Registration is a boot snapshot:
+	// a flip applies on the next restart; the key VALUE re-resolves per call.
+	ExperimentalTTS bool `toml:"experimental_tts"`
 	// ExperimentalACPListen is the task-790 lab switch for the resident ACP
 	// listener. It ships OFF (铁律 2): with the zero value the desktop starts
 	// no listener at all — no port bound, no goroutine, byte-for-byte the

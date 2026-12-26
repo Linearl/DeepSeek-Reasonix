@@ -167,6 +167,9 @@ var labFeatureTiers = []labFeatureTier{
 	// tl2473：对话内生图工具 generate_image 注册门（交互与呈现卡成员行，
 	// 可选档，默认关=模型可见工具面逐字节一致；boot 快照，拨动重启生效）。
 	{"imageGen", LabTierOptional, []string{"experimental_image_gen"}, "efficiency"},
+	// tl2528：对话内语音合成工具 generate_speech 注册门（同卡成员行，可选档，
+	// 默认关=模型可见工具面逐字节一致；boot 快照，拨动重启生效）。
+	{"tts", LabTierOptional, []string{"experimental_tts"}, "efficiency"},
 	{"cacheTuning", LabTierOptional, []string{"experimental_cache_tuning", "experimental_active_tab_resident"}, "efficiency"}, // resident 为 task 192/347 家族子键
 	// tl1741：collabHub 条目随撤开关退役（用户 20261121 三拍）——协作中心
 	// 入口常显，decode 侧 legacy 继承（task-856③）一并删除，deprecated 清单
@@ -786,6 +789,9 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 		// tl2473: fixed-key-set rule — an unlisted key would be dropped on
 		// every save and the lab switch would flip itself back off.
 		fmt.Fprintf(&b, "experimental_image_gen = %v   # desktop: generate_image tool registration gate (tl2473; off = tool not registered, tool surface byte-identical; restart to apply)\n", c.Desktop.ExperimentalImageGen)
+		// tl2528: fixed-key-set rule — an unlisted key would be dropped on
+		// every save and the lab switch would flip itself back off.
+		fmt.Fprintf(&b, "experimental_tts = %v   # desktop: generate_speech tool registration gate (tl2528; off = tool not registered, tool surface byte-identical; restart to apply)\n", c.Desktop.ExperimentalTTS)
 		// Task 790: fixed-key-set rule — an unlisted key would be dropped on
 		// every save and the lab switch would flip itself back off.
 		fmt.Fprintf(&b, "experimental_acp_listen = %v   # desktop: resident ACP listener (task 790; loopback-only TCP, one client surface per connection; restart to apply)\n", c.Desktop.ExperimentalACPListen)

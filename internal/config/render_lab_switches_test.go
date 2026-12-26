@@ -52,6 +52,7 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 	orig.Desktop.ExperimentalOutputStyleUI = true             // outputStyle
 	orig.Desktop.ExperimentalMimoTts = true                   // mimoTts (tl1817: read-aloud MiMo TTS transport)
 	orig.Desktop.ExperimentalImageGen = true                  // imageGen (tl2473: generate_image registration gate)
+	orig.Desktop.ExperimentalTTS = true                       // tts (tl2528: generate_speech registration gate)
 
 	// ui（界面）
 	orig.Desktop.ExperimentalTabCompress = true         // tabCompress
@@ -166,6 +167,8 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 		"experimental_mimo_tts = true",
 		// tl2473：生图工具注册门键无条件渲染（fixed-key-set rule）。
 		"experimental_image_gen = true",
+		// tl2528：语音合成工具注册门键无条件渲染（fixed-key-set rule）。
+		"experimental_tts = true",
 		"experimental_acp_listen = true",
 		"acp_listen_port = 8791",
 		// tl1487 七组③：experimental_path_rules 键随整卡移除退役，渲染表
@@ -266,6 +269,8 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 		"desktop.experimental_output_style_ui":       got.Desktop.ExperimentalOutputStyleUI,
 		// tl2473：生图工具注册门往返。
 		"desktop.experimental_image_gen":             got.Desktop.ExperimentalImageGen,
+		// tl2528：语音合成工具注册门往返。
+		"desktop.experimental_tts":                   got.Desktop.ExperimentalTTS,
 		"desktop.experimental_tab_compress":          got.Desktop.ExperimentalTabCompress,
 		"desktop.experimental_todo_sidebar":          got.Desktop.ExperimentalTodoSidebar,
 		"desktop.experimental_prompt_history_picker": got.Desktop.ExperimentalPromptHistoryPicker,
