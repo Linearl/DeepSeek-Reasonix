@@ -159,6 +159,16 @@ func (a *App) EnqueueInboxSteer(tabID, display, submit, idempotency string) (Inb
 	return a.enqueueInbox(tabID, sessioninbox.IntentSteer, display, submit, nil, idempotency, true)
 }
 
+// EnqueueInboxSteerWithInvocations is EnqueueInboxSteer for guidance carrying
+// rich-composer Skill/Subagent entities (tl2485 r2). It funnels through the
+// SAME EnqueueInbox injection point as the follow-up path (req.Invocations →
+// env.Invocations) — the steer path must not fork a second invocation
+// grammar. The serialized slash display text stays the submitted body, so the
+// mid-turn injected text and the steer notice face read exactly as before.
+func (a *App) EnqueueInboxSteerWithInvocations(tabID, display, submit string, invocations []InvocationRequest, idempotency string) (InboxReceiptView, error) {
+	return a.enqueueInbox(tabID, sessioninbox.IntentSteer, display, submit, invocations, idempotency, true)
+}
+
 // EnqueueInboxSteerForTurn durably records guidance while ensuring its
 // mid-turn injection is fenced to the exact turn observed by the frontend.
 // A raced completion keeps the item as a follow-up instead of steering the
@@ -177,6 +187,26 @@ func (a *App) EnqueueInboxSteerForTurn(tabID, turnID, display, submit, idempoten
 		return InboxReceiptView{}, fmt.Errorf("turn %q is not the active turn for tab %q", turnID, tabID)
 	}
 	return a.enqueueInboxWithController(tabID, ctrl, sessioninbox.IntentSteer, display, submit, nil, idempotency, true, turnID, "")
+}
+
+// EnqueueInboxSteerForTurnWithInvocations is EnqueueInboxSteerForTurn for
+// guidance carrying rich-composer Skill/Subagent entities (tl2485 r2). Same
+// turn fence, same durable enqueue — the invocation entities ride the existing
+// InboxRequest.Invocations field into the one envelope injection point.
+func (a *App) EnqueueInboxSteerForTurnWithInvocations(tabID, turnID, display, submit string, invocations []InvocationRequest, idempotency string) (InboxReceiptView, error) {
+	turnID = strings.TrimSpace(turnID)
+	if turnID == "" {
+		return InboxReceiptView{}, fmt.Errorf("turnId is required")
+	}
+	ctrl, err := a.inboxCtrl(tabID)
+	if err != nil {
+		return InboxReceiptView{}, err
+	}
+	status := ctrl.RuntimeStatus()
+	if status.TurnID != turnID || !status.Running {
+		return InboxReceiptView{}, fmt.Errorf("turn %q is not the active turn for tab %q", turnID, tabID)
+	}
+	return a.enqueueInboxWithController(tabID, ctrl, sessioninbox.IntentSteer, display, submit, invocations, idempotency, true, turnID, "")
 }
 
 // SteerInboxItem attempts to apply an existing durable queue item to the
