@@ -298,8 +298,18 @@ function RemoteHostForm(props: {
         {t("remote.host.port")}
         <input type="number" min={form.useSSHConfig ? 0 : 1} max={65535} value={form.port} onChange={(e) => set("port", Number(e.target.value) || 0)} />
       </label>
-      <label>
-        <input type="checkbox" checked={form.useSSHConfig} onChange={(e) => set("useSSHConfig", e.target.checked)} />
+      {/* tl2496: the ssh-config switch rides the shared pill face. Still a
+          form draft — nothing is written (or connected) until Save. The port
+          validation below keeps reading the same draft field. */}
+      <label className="pill-check-row">
+        <input
+          className="provider-capability-row__switch"
+          type="checkbox"
+          role="switch"
+          aria-label={t("remote.host.useSSHConfig")}
+          checked={form.useSSHConfig}
+          onChange={(e) => set("useSSHConfig", e.target.checked)}
+        />
         {t("remote.host.useSSHConfig")}
       </label>
       <label>

@@ -24205,6 +24205,22 @@ button.statusbar__mcp:focus-visible {
 .pill-check-row .provider-capability-row__switch {
   flex: 0 0 auto;
 }
+/* tl2496: the remote host form stacks every label column-wise and paints every
+   input with text-field chrome — restore the row layout and the bare pill
+   track inside it (specificity above `.remote-host-form label/input`). */
+.remote-host-form .pill-check-row {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.remote-host-form input.provider-capability-row__switch {
+  padding: 0;
+  border-radius: var(--radius-pill);
+  background: var(--bg-elev-2);
+}
+.remote-host-form input.provider-capability-row__switch:checked {
+  background: var(--ok);
+}
 .cap-skill-policy__hint {
   color: var(--fg-faint);
   font-size: var(--text-xs);
