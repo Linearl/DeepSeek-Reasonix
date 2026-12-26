@@ -342,6 +342,12 @@ type TabPromptEntry struct {
 	Questions       []TabPromptQuestion `json:"questions,omitempty"`
 }
 
+// Snapshot status values (TabPromptsSnapshot.Status).
+const (
+	TabPromptStatusComplete = "complete"
+	TabPromptStatusPartial  = "partial"
+)
+
 // TabPromptsSnapshot is the GET /tabs/<id>/prompts body. Status "complete" =
 // every pending request listed with full detail where an accessor exists;
 // "partial" = some entries status-only (Note says which) — the pending SET is
@@ -377,6 +383,7 @@ type TabPromptDetailResponse struct {
 	DetailAvailable bool                `json:"detailAvailable"`
 	Tool            string              `json:"tool,omitempty"`
 	Subject         string              `json:"subject,omitempty"`
+	ApprovalKind    string              `json:"approvalKind,omitempty"`
 	Questions       []TabPromptQuestion `json:"questions,omitempty"`
 	// Resolved arm (see State doc); DecidedAtUnix stamps the decision.
 	Outcome       string           `json:"outcome,omitempty"`

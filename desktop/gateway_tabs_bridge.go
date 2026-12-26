@@ -244,6 +244,15 @@ func (b gatewayTabBridge) TabAction(tabID, action, deviceID string, body []byte)
 	return b.a.gatewayTabAction(tabID, action, deviceID, body)
 }
 
+// TabPrompts/TabPromptDetail are the tl2516 snapshot and reconcile arms.
+func (b gatewayTabBridge) TabPrompts(tabID string) servepool.TabBridgeResponse {
+	return b.a.gatewayTabPrompts(tabID)
+}
+
+func (b gatewayTabBridge) TabPromptDetail(tabID, requestID string) servepool.TabBridgeResponse {
+	return b.a.gatewayTabPromptDetail(tabID, requestID)
+}
+
 func (b gatewayTabBridge) SubscribeTabEvents(ctx context.Context) (<-chan []byte, func(), error) {
 	return b.a.gatewaySubscribeTabEvents(ctx)
 }
