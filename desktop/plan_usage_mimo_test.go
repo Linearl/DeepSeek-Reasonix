@@ -135,10 +135,11 @@ model = "mimo-v2.5-pro"
 			// the production endpoint vars and the target-for-entry table —
 			// withPlanEndpoint replaces the whole URL, so no path check here.
 			w.Header().Set("Content-Type", "application/json")
-			// 420 of 1000 credits used → 42%; the period instants carry NO
-			// timezone suffix (documented UTC) and must still normalize.
+			// 420 of 1000 credits used → 42%; the period instants use the REAL
+			// wire shape (tl2481 r2 curl evidence): space-separated, no
+			// timezone suffix — never the task-book's T-separated sample.
 			fmt.Fprint(w, `{"quota":{"total_credits":1000,"used_credits":420,"remaining_credits":580},
-				"period":{"start_at":"2026-12-01T00:00:00","end_at":"2027-01-01T00:00:00"},
+				"period":{"start_at":"2026-12-01 00:00:00","end_at":"2027-01-01 00:00:00"},
 				"plan_code":"mimo-coding","auto_renew":false}`)
 		})
 		defer restore()
@@ -277,9 +278,12 @@ model = "mimo-v2.5-pro"
 
 // TestParseMimoTokenPlanUsageYearlyWindow pins tl2481 end to end: an annual
 // token plan (period spans a year) renders the yearly window instead of the
-// misleading monthly one, while a monthly period stays monthly. The missing-
-// period subtest is the 破坏即红 dual: a regression that demands period
-// start_at (or defaults a missing period to yearly) turns it red.
+// misleading monthly one, while a monthly period stays monthly. Every period
+// instant uses the REAL wire shape — space-separated (tl2481 r2 curl
+// evidence), never the task-book's T-separated sample. The annual case is the
+// exact max:year wire captured on the user's machine. The missing-period
+// subtest is the 破坏即红 dual: a regression that demands period start_at
+// (or defaults a missing period to yearly) turns it red.
 func TestParseMimoTokenPlanUsageYearlyWindow(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -288,14 +292,14 @@ func TestParseMimoTokenPlanUsageYearlyWindow(t *testing.T) {
 		wantReset  string
 	}{
 		{
-			name:       "annual period maps to yearly",
-			body:       `{"quota":{"total_credits":1000,"used_credits":350,"remaining_credits":650},"period":{"start_at":"2026-03-01T00:00:00","end_at":"2027-02-28T00:00:00"},"plan_code":"mimo-coding","auto_renew":false}`,
+			name:       "annual period maps to yearly (real max:year wire)",
+			body:       `{"quota":{"total_credits":1000,"used_credits":350,"remaining_credits":650},"period":{"start_at":"2026-10-14 06:12:05","end_at":"2027-10-14 23:59:59"},"plan_code":"max:year","auto_renew":false}`,
 			wantWindow: "yearly",
-			wantReset:  "2027-02-28T00:00:00Z",
+			wantReset:  "2027-10-14T23:59:59Z",
 		},
 		{
 			name:       "monthly period stays monthly",
-			body:       `{"quota":{"total_credits":1000,"used_credits":350,"remaining_credits":650},"period":{"start_at":"2026-12-01T00:00:00","end_at":"2027-01-01T00:00:00"}}`,
+			body:       `{"quota":{"total_credits":1000,"used_credits":350,"remaining_credits":650},"period":{"start_at":"2026-12-01 00:00:00","end_at":"2027-01-01 00:00:00"}}`,
 			wantWindow: "monthly",
 			wantReset:  "2027-01-01T00:00:00Z",
 		},
@@ -307,7 +311,7 @@ func TestParseMimoTokenPlanUsageYearlyWindow(t *testing.T) {
 		},
 		{
 			name:       "start-only period keeps monthly",
-			body:       `{"quota":{"total_credits":1000,"used_credits":350,"remaining_credits":650},"period":{"start_at":"2026-03-01T00:00:00"}}`,
+			body:       `{"quota":{"total_credits":1000,"used_credits":350,"remaining_credits":650},"period":{"start_at":"2026-10-14 06:12:05"}}`,
 			wantWindow: "monthly",
 			wantReset:  "",
 		},
@@ -335,24 +339,24 @@ func TestParseMimoTokenPlanUsageYearlyWindow(t *testing.T) {
 	}
 }
 
-// TestMimoPlanWindow pins the duration threshold directly: 40 days or less is
-// monthly, longer is yearly, and any unparseable or reversed pair falls back to
-// monthly.
+// TestMimoPlanWindow pins the duration threshold directly against the real
+// space-separated wire shapes (tl2481 r2): 40 days or less is monthly, longer
+// is yearly, and any unparseable or reversed pair falls back to monthly.
 func TestMimoPlanWindow(t *testing.T) {
 	cases := []struct {
 		name           string
 		startAt, endAt string
 		want           string
 	}{
-		{"31-day monthly period", "2026-12-01T00:00:00", "2027-01-01T00:00:00", planWindowMonthly},
-		{"exactly 40 days stays monthly", "2026-01-01T00:00:00", "2026-02-10T00:00:00", planWindowMonthly},
-		{"41 days becomes yearly", "2026-01-01T00:00:00", "2026-02-11T00:00:00", planWindowYearly},
-		{"annual period", "2026-03-01T00:00:00", "2027-02-28T00:00:00", planWindowYearly},
+		{"31-day monthly period", "2026-12-01 00:00:00", "2027-01-01 00:00:00", planWindowMonthly},
+		{"exactly 40 days stays monthly", "2026-01-01 00:00:00", "2026-02-10 00:00:00", planWindowMonthly},
+		{"41 days becomes yearly", "2026-01-01 00:00:00", "2026-02-11 00:00:00", planWindowYearly},
+		{"annual period", "2026-10-14 06:12:05", "2027-10-14 23:59:59", planWindowYearly},
 		{"missing both", "", "", planWindowMonthly},
-		{"missing start", "", "2027-02-28T00:00:00", planWindowMonthly},
-		{"missing end", "2026-03-01T00:00:00", "", planWindowMonthly},
-		{"garbage period", "not-a-date", "2027-02-28T00:00:00", planWindowMonthly},
-		{"reversed period", "2027-02-28T00:00:00", "2026-03-01T00:00:00", planWindowMonthly},
+		{"missing start", "", "2027-10-14 23:59:59", planWindowMonthly},
+		{"missing end", "2026-10-14 06:12:05", "", planWindowMonthly},
+		{"garbage period", "not-a-date", "2027-10-14 23:59:59", planWindowMonthly},
+		{"reversed period", "2027-10-14 23:59:59", "2026-10-14 06:12:05", planWindowMonthly},
 	}
 	for _, tc := range cases {
 		if got := mimoPlanWindow(tc.startAt, tc.endAt); got != tc.want {
@@ -361,16 +365,20 @@ func TestMimoPlanWindow(t *testing.T) {
 	}
 }
 
-// TestMimoPeriodInstant covers the zone-less UTC adapter directly: documented
-// shapes pass through as RFC3339, garbage has no reset instant.
+// TestMimoPeriodInstant covers the zone-less UTC adapter directly: the REAL
+// wire shape (space-separated, tl2481 r2) and the legacy T shapes pass through
+// as RFC3339, garbage has no reset instant.
 func TestMimoPeriodInstant(t *testing.T) {
+	if got := mimoPeriodInstant("2027-01-01 00:00:00"); got != "2027-01-01T00:00:00Z" {
+		t.Errorf("real wire (space-separated) = %q, want the RFC3339 normalization", got)
+	}
 	if got := mimoPeriodInstant("2027-01-01T00:00:00"); got != "2027-01-01T00:00:00Z" {
-		t.Errorf("zone-less UTC = %q, want the RFC3339 normalization", got)
+		t.Errorf("zone-less UTC (legacy T shape) = %q, want the RFC3339 normalization", got)
 	}
 	if got := mimoPeriodInstant("2027-01-01T00:00:00Z"); got != "2027-01-01T00:00:00Z" {
 		t.Errorf("RFC3339 = %q, want passthrough", got)
 	}
-	if got := mimoPeriodInstant(" 2027-01-01T00:00:00 "); got != "2027-01-01T00:00:00Z" {
+	if got := mimoPeriodInstant(" 2026-10-14 06:12:05 "); got != "2026-10-14T06:12:05Z" {
 		t.Errorf("padded = %q, want trimmed normalization", got)
 	}
 	if got := mimoPeriodInstant(""); got != "" {
