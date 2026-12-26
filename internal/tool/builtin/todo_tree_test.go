@@ -52,7 +52,7 @@ func TestTodoWriteTreeSubtreeConvergenceRepairableRejection(t *testing.T) {
 	}
 	// The walk names the FIRST unfinished descendant in list order (T1.1) and
 	// carries the current plan so the model can repair (#9998).
-	for _, want := range []string{"T1.1", "实现解析器", "Current plan"} {
+	for _, want := range []string{"T1.1", "实现解析器", "Authoritative current plan"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("rejection must carry %q so the model can repair (#9998), got: %v", want, err)
 		}
@@ -61,7 +61,7 @@ func TestTodoWriteTreeSubtreeConvergenceRepairableRejection(t *testing.T) {
 	// Attempt 2: the model repeats the same shape — still rejected, still with
 	// the plan attached (no degradation into a bare rule).
 	_, err = mustWriteTree(t, ctx, attempt1)
-	if err == nil || !strings.Contains(err.Error(), "Current plan") {
+	if err == nil || !strings.Contains(err.Error(), "Authoritative current plan") {
 		t.Fatalf("a repeated bad write must stay repairable, got: %v", err)
 	}
 

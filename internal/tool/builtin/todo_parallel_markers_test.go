@@ -7,8 +7,9 @@ import (
 	"reasonix/internal/evidence"
 )
 
-// Task 68 option B: owner/running are coordination metadata that travel with an
-// item, and they never relax the serial state machine.
+// Task 68 option B: owner/running are coordination markers that travel with an
+// item. Task 68 + tl2444 split: owner stays metadata only; running=true is the
+// claim marker (claimed parallel work exempts the single-slot rule).
 func TestTodoOpsCarryOwnerAndRunningMarkers(t *testing.T) {
 	baseline := []evidence.TodoItem{
 		{Content: "phase", Status: "in_progress", StepID: "p1", Owner: "main", Level: 0},
@@ -32,15 +33,23 @@ func TestTodoOpsCarryOwnerAndRunningMarkers(t *testing.T) {
 	}
 }
 
-// The markers are metadata only: the serial rules still reject exactly the lists
-// they rejected before, owners or not.
+// tl2444 upgraded the markers' semantics: owner stays metadata only — it must
+// never relax the serial state machine — while running=true is now the claim
+// marker that legitimately exempts one parallel item from the single slot.
 func TestParallelMarkersDoNotRelaxSerialValidation(t *testing.T) {
-	list := []evidence.TodoItem{
+	ownerOnly := []evidence.TodoItem{
+		{Content: "a", Status: "in_progress", StepID: "a", Owner: "main"},
+		{Content: "b", Status: "in_progress", StepID: "b", Owner: "subagent:api"},
+	}
+	if err := evidence.ValidateSerialTodos(ownerOnly); err == nil {
+		t.Fatal("two in_progress items must still be rejected when only owners differ")
+	}
+	claimed := []evidence.TodoItem{
 		{Content: "a", Status: "in_progress", StepID: "a", Owner: "main"},
 		{Content: "b", Status: "in_progress", StepID: "b", Owner: "subagent:api", Running: true},
 	}
-	if err := evidence.ValidateSerialTodos(list); err == nil {
-		t.Fatal("two in_progress items must still be rejected even with distinct owners")
+	if err := evidence.ValidateSerialTodos(claimed); err != nil {
+		t.Fatalf("a claimed parallel item (running=true) must sit alongside the unclaimed current (tl2444 C): %v", err)
 	}
 }
 

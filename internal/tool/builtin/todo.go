@@ -25,8 +25,9 @@ type todoItem struct {
 	ActiveForm string `json:"activeForm,omitempty"`
 	Level      int    `json:"level,omitempty"`
 	StepID     string `json:"step_id,omitempty"`
-	// Owner and Running are the task-68 option-B parallel markers. They never
-	// change a status and no validator reads them.
+	// Owner is metadata only. Running is the claim marker (tl2444): an
+	// in_progress item with running=true is owned by a parallel executor —
+	// no serial slot, may sit anywhere, still counts as unfinished work.
 	Owner   string `json:"owner,omitempty"`
 	Running bool   `json:"running,omitempty"`
 	// ParentID (task 152) references the parent task's step_id. Empty = root
@@ -47,16 +48,16 @@ func (todoWrite) Description() string {
 		"\n" +
 		"QUICK RULES (the host rejects a violating call):\n" +
 		"1. OPS SHAPE — an ops element keeps `op`, `step_id` and `item` as SIBLINGS at the element's top level; step_id never goes inside `item`.\n" +
-		"2. ONE in_progress — exactly one item is in_progress and it must be the FIRST unfinished item, so the list reads [completed, in_progress, pending]. Complete items as they finish; don't batch.\n" +
+		"2. ONE in_progress — exactly one UNCLAIMED item is in_progress and it must be the FIRST unfinished item, so the list reads [completed, in_progress, pending]. Complete as they finish; don't batch. Exception: a parallel-claimed item (running=true) may be in_progress alongside it.\n" +
 		"3. IDENTITY IS IMMOVABLE — a replace keeps the target's step_id exactly; to change an id, INSERT a new item with a fresh id and DELETE the old one.\n" +
 		"4. COPY step_id VERBATIM — kept items re-send their original step_id; a new item gets a fresh unique id (e.g. \"plan_step_07\"); never reuse or renumber.\n" +
 		"\n" +
-		"LIST LOST? After a session restart or context compaction the list may be gone from your view. Call todo_read FIRST and rebuild from its output — copy step_id/status verbatim, re-send the SAME plan_id it echoes; a completed entry rebuilt from memory is rejected as invented. If it answers \"no todo list is active\", no baseline exists: a fresh list with fresh step_ids is legal.\n" +
+		"LIST LOST? After a restart or context compaction the list may be gone from your view. Call todo_read FIRST and rebuild from its output — copy step_id/status verbatim, re-send the SAME plan_id it echoes; a completed entry rebuilt from memory is rejected as invented. If it answers \"no todo list is active\", no baseline exists: a fresh list with fresh step_ids is legal.\n" +
 		"\n" +
-		"EDITS — prefer `ops` (replace/insert/delete/move by step_id) after calling todo_read; if an ops call keeps being rejected, fall back to one wholesale rewrite: send the COMPLETE `todos` list with every kept item's original step_id.\n" +
+		"EDITS — prefer `ops` (replace/insert/delete/move by step_id) after todo_read; if an ops call keeps being rejected, fall back to one wholesale rewrite: send the COMPLETE `todos` list with every kept item's original step_id.\n" +
 		"Minimal ops example: {\"ops\":[{\"op\":\"replace\",\"step_id\":\"plan_step_01\",\"item\":{\"content\":\"Read config\",\"status\":\"completed\"}},{\"op\":\"insert\",\"after_step_id\":\"plan_step_06\",\"item\":{\"content\":\"Add the parser\",\"status\":\"in_progress\",\"step_id\":\"plan_step_07\"}}]}\n" +
 		"\n" +
-		"DETAILS — statuses: pending | in_progress | completed, plus abandoned (giving the item up — say so, don't leave it dangling) and archived (completed work kept for the record; only completed items may be archived). Levels: `level` 0 is a PHASE, 1 its concrete sub-step; omit for a flat list. Trees (rare): a sub-step carries `parent_id` = the parent's step_id (parent earlier in the list); a parent signs off only once every subtask under it is finished, abandoned, or archived. Item fields are documented in the schema. If the in_progress item lands behind pending work the host auto-reorders instead of rejecting, but send the correct order."
+		"DETAILS — statuses: pending | in_progress | completed, plus abandoned (giving the item up — say so, don't leave it dangling) and archived (completed work kept for the record; only completed items may be archived). Levels: `level` 0 is a PHASE, 1 its concrete sub-step; omit for a flat list. Trees (rare): a sub-step carries `parent_id` = the parent's step_id (parent earlier in the list); a parent signs off only once every subtask under it is finished, abandoned, or archived. If the in_progress item lands behind pending work the host auto-reorders instead of rejecting, but send the correct order."
 }
 
 func (todoWrite) Schema() json.RawMessage {
@@ -76,7 +77,7 @@ func (todoWrite) Schema() json.RawMessage {
         "parent_id":{"type":"string","description":"Tree mode (rare): step_id of the parent task; the parent must appear earlier in the list. A parent completes or archives only after every subtask under it is finished, abandoned, or archived."},
         "step_id":{"type":"string","description":"Stable identity, e.g. \"plan_step_02\". Copy it verbatim from the item's previous entry so completions stay attached across retitles, insertions, and reordering; a genuinely new item gets a fresh unique id. Also the handle other items' parent_id references."},
         "owner":{"type":"string","description":"Optional executor label (\"main\", \"subagent:api\", ...). Metadata only: never changes status; no validator reads it."},
-        "running":{"type":"boolean","description":"Optional marker that a parallel executor is currently on this item. Metadata only."}
+        "running":{"type":"boolean","description":"Claim marker: a parallel executor is currently on this item. An in_progress item with running=true occupies no serial slot — it may sit alongside the single unclaimed current item (or after pending work), and a new parallel item may be inserted straight as in_progress+running=true. Still counts as unfinished work."}
       },
       "required":["content","status"]
     }
@@ -94,7 +95,7 @@ func (todoWrite) Schema() json.RawMessage {
           "content":{"type":"string"},"status":{"type":"string","enum":["pending","in_progress","completed","abandoned","archived"]},
           "activeForm":{"type":"string"},"level":{"type":"integer","enum":[0,1]},"step_id":{"type":"string","description":"This item's own identity — not the op's target. replace must keep it exactly (identity is immovable); to change an id, insert a new item with a fresh id and delete the old one."},
           "parent_id":{"type":"string","description":"Task 152 tree: parent task's step_id; the parent must appear earlier in the list."},
-          "owner":{"type":"string"},"running":{"type":"boolean"}
+          "owner":{"type":"string"},"running":{"type":"boolean","description":"Claim marker: a parallel executor owns this item; in_progress+running may sit alongside the single unclaimed current item."}
         }}
       },
       "required":["op"]
@@ -229,7 +230,7 @@ func (todoWrite) Execute(ctx context.Context, args json.RawMessage) (string, err
 				return "", err
 			}
 		}
-		if err := verifyCompletedTodoPositions(ctx, p.Todos); err != nil {
+		if err := verifyCompletedTodoPositions(ctx, p.Todos, p.Ops); err != nil {
 			return "", err
 		}
 	}
@@ -379,30 +380,23 @@ func verifyTodoCurrentContinuity(ctx context.Context, todos []todoItem) error {
 	return nil
 }
 
-// todoPlanSnapshot renders the host's current plan so a rejected todo_write can
-// be repaired without guessing. Upstream #10023: the three state-machine errors
-// used to name the rule but not the list, which deadlocked the model.
+// todoPlanSnapshot renders the host's current plan so a rejected todo_write
+// can be repaired without guessing (#10023). tl2444 (D): prose listing →
+// evidence.TodoAuthoritativeTable (step_id+status per item + guidance).
 func todoPlanSnapshot(previous []evidence.TodoItem) string {
-	if len(previous) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString(" Current plan: ")
-	for i, item := range previous {
-		if i > 0 {
-			b.WriteString("; ")
-		}
-		fmt.Fprintf(&b, "%d. [%s] %s", i+1, item.Status, item.Content)
-	}
-	b.WriteString(".")
-	return b.String()
+	return evidence.TodoAuthoritativeTable(previous)
 }
 
-func verifyCompletedTodoPositions(ctx context.Context, todos []todoItem) error {
+// verifyCompletedTodoPositions rejects completed (and archived) entries that
+// are neither in the plan nor inserted by this same ops batch (tl2444 A1:
+// "create as already done" is an atomic legal combo for status "completed"
+// only — a fresh "archived" entry still needs to be a real signed-off step).
+func verifyCompletedTodoPositions(ctx context.Context, todos []todoItem, ops []todoOp) error {
 	previous := todoBaseline(ctx)
 	if len(previous) == 0 {
 		return nil
 	}
+	batchInserted := batchInsertedIdentities(ops)
 	snapshot := todoPlanSnapshot(previous)
 	// Reordering is allowed, duplication is not: a completed step must stay a
 	// single, unambiguous entry so later identity matching cannot pick the
@@ -425,6 +419,12 @@ func verifyCompletedTodoPositions(ctx context.Context, todos []todoItem) error {
 	}
 	for _, todo := range todos {
 		if todo.Status != "completed" && todo.Status != "archived" {
+			continue
+		}
+		// tl2444 (A1): an item this same batch inserted may land directly
+		// completed. Identities outside the batch and the baseline stay
+		// rejected below — inventing a completed step remains impossible.
+		if todo.Status == "completed" && batchInsertedCovers(todo, batchInserted) {
 			continue
 		}
 		// Fork: completed items may be reordered or moved by later edits (the
@@ -462,6 +462,46 @@ func verifyCompletedTodoPositions(ctx context.Context, todos []todoItem) error {
 		return fmt.Errorf("a completed step disappeared or regressed to unfinished while the plan is active; keep every completed item in the list with status completed (reordering and inserting new steps are allowed).%s", snapshot)
 	}
 	return nil
+}
+
+// batchInsertedIdentities collects the identities an ops batch inserts
+// (tl2444 A1): sanitized step_id plus normalized content per insert payload
+// (content prefixed "content:" so it can never collide with an id key).
+func batchInsertedIdentities(ops []todoOp) map[string]struct{} {
+	inserted := make(map[string]struct{})
+	for _, op := range ops {
+		if !strings.EqualFold(strings.TrimSpace(op.Op), "insert") || op.Item == nil {
+			continue
+		}
+		if id, _ := evidence.SanitizeStepID(op.Item.StepID); id != "" {
+			inserted[id] = struct{}{}
+		}
+		if key := strings.ToLower(strings.TrimSpace(op.Item.Content)); key != "" {
+			inserted["content:"+key] = struct{}{}
+		}
+	}
+	return inserted
+}
+
+// batchInsertedCovers reports whether a completed item's identity belongs to
+// this ops batch's inserts: an explicit step_id must match a batch id
+// verbatim (post-sanitize); a host-minted auto_ id is judged by content.
+// An explicit id outside the batch falls to the caller's baseline match.
+func batchInsertedCovers(todo todoItem, inserted map[string]struct{}) bool {
+	if len(inserted) == 0 {
+		return false
+	}
+	if id, _ := evidence.SanitizeStepID(todo.StepID); id != "" &&
+		!strings.HasPrefix(strings.TrimSpace(todo.StepID), evidence.AutoStepIDPrefix) {
+		_, ok := inserted[id]
+		return ok
+	}
+	key := strings.ToLower(strings.TrimSpace(todo.Content))
+	if key == "" {
+		return false
+	}
+	_, ok := inserted["content:"+key]
+	return ok
 }
 
 func todoBaseline(ctx context.Context) []evidence.TodoItem {
