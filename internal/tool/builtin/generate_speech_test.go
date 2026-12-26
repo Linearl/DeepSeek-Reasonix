@@ -13,12 +13,9 @@ import (
 	"reasonix/internal/netclient"
 )
 
-// tl2528 test surface, mirroring the tl2526/tl2473 shape:
-//   - capability gating pair (break-on-red): declared 输出=音频 qualifies; a
-//     *tts* name without the declaration must NOT (name guessing is retired);
-//   - httptest end-to-end: request shape (model/voice/input/response_format),
-//     binary audio body → saver, "generated-audio:" refs contract;
-//   - readable error branches: unconfigured, missing key, HTTP rejections.
+// tl2528 test surface, mirroring the tl2526/tl2473 shape: capability gating
+// pair (break-on-red), httptest end-to-end (request shape + saver refs
+// contract), and readable error branches.
 
 func speechAudioOutOverride(model string) map[string]config.ProviderModelOverride {
 	return map[string]config.ProviderModelOverride{model: {OutputAudio: boolPtr(true)}}

@@ -1,35 +1,8 @@
 package builtin
 
 // tl2528 — in-conversation speech generation (text → audio), the TTS twin of
-// generate_image (tl2473/tl2526): the model calls generate_speech mid-turn and
-// the audio lands as a workspace attachment the user can play from the tool
-// card. Phase 1 covers exactly one wire protocol: the OpenAI audio/speech API
-// (gpt-4o-mini-tts / tts-1 / tts-1-hd) — every OpenAI-compatible relay speaks
-// it, so base_url comes from the connection like generate_image.
-//
-// Configuration rides existing provider entries (no new config surface):
-// an entry qualifies when one of its enabled models carries the user-declared
-// 输出=音频 capability (ModelOverrides[model].OutputAudio — the capability
-// dialog checkbox tl2526 shipped). Detection is capability-driven, never
-// name-based: a model named *tts* without the declaration does NOT qualify.
-// base_url, key (api_key_env slot) and model all come from the entry the user
-// already edits in Settings → Models; mixed chat+audio connections work —
-// the declared audio model is what gets called. The first qualifying entry
-// in config order wins; a failing first entry surfaces its error instead of
-// silently falling over to the second (non-goal N5: no smart routing).
-//
-// Gating: registered only when experimental_tts is on (boot.go, iron rule 2)
-// — with the switch off the tool does not exist in the registry. Entry edits
-// need a restart (boot snapshot); the key VALUE re-resolves on every call
-// through config.RefreshProviderCredential, so a rotated key is seen on the
-// next generation without a restart (tl1817 precedent).
-//
-// Result protocol: audio bytes land in the workspace attachment store
-// (.reasonix/attachments/generated-*.<fmt> — same store and @ref
-// classification as pasted audio) via the injected saver, and the text result
-// carries one "generated-audio: <workspace-relative path>" line. The desktop
-// tool card parses that line to render the inline player; the model reads the
-// same path for later @-mention.
+// generate_image (tl2473/tl2526) over the OpenAI audio/speech wire. Design
+// details live on the declarations below.
 
 import (
 	"context"
