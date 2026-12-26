@@ -21,6 +21,10 @@ import (
 //	POST /tabs/open               remotely open a tab (background, never
 //	                              steals the desktop's active tab)
 //	GET  /tabs/events             SSE stream of tab events (fan-out hub)
+//	GET  /tabs/<id>/prompts       pending-prompt snapshot (tl2516) — the tab's
+//	                              ACTUAL waiting-for-human requests with the
+//	                              detail a remote decision needs
+//	GET  /tabs/<id>/prompts/<rid> one request's reconcile view (tl2516)
 //	POST /tabs/<id>/<action>      one extensible action skeleton; close and
 //	                              cancel are the stage-2 entries (cancel ==
 //	                              the desktop stop button, three-level
@@ -144,6 +148,13 @@ type TabBridge interface {
 	// never the client-controlled body. body is the raw request body
 	// (nil-safe: actions may ignore it).
 	TabAction(tabID, action, deviceID string, body []byte) TabBridgeResponse
+	// TabPrompts builds the GET /tabs/<id>/prompts snapshot (tl2516): the
+	// tab's ACTUAL pending requests with per-request decision detail. Failure
+	// is a coded error, never an empty-set 200.
+	TabPrompts(tabID string) TabBridgeResponse
+	// TabPromptDetail reconciles one request (tl2516): pending detail, the
+	// authoritative final (decision ledger), resolved-unknown, or unknown.
+	TabPromptDetail(tabID, requestID string) TabBridgeResponse
 	// SubscribeTabEvents opens one SSE subscriber's event channel (the
 	// per-connection fan-out), mirroring VirtualSource.Events' contract:
 	// an error is answered as 503 before any SSE header, the channel
@@ -292,4 +303,125 @@ func (g *Gateway) handleTabsEvents(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	g.serveVirtualEvents(w, r, src)
+}
+
+// TabPromptOption is one selectable option in a snapshot question (tl2516).
+type TabPromptOption struct {
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+}
+
+// TabPromptQuestion is one structured question of a pending ask. Options empty
+// = free-text question; Multi false = exactly one selection; AllowText is a
+// constant true key (the desktop card's custom-answer arm).
+type TabPromptQuestion struct {
+	ID        string            `json:"id"`
+	Header    string            `json:"header,omitempty"`
+	Prompt    string            `json:"prompt,omitempty"`
+	Options   []TabPromptOption `json:"options,omitempty"`
+	Multi     bool              `json:"multi"`
+	AllowText bool              `json:"allowText"`
+}
+
+// TabPromptEntry is one pending request in the snapshot. DetailAvailable false
+// = status-only entry (no detail accessor for the kind, or the read failed) —
+// 无详情的类型只显示状态.
+type TabPromptEntry struct {
+	RequestID string `json:"requestId"`
+	Kind      string `json:"kind"` // ask | approval | plan | recovery | mcp
+	// ApprovalKind is the approval-side sub-kind when known
+	// (tool | plan | recovery | write_access).
+	ApprovalKind string `json:"approvalKind,omitempty"`
+	TurnID       string `json:"turnId,omitempty"`
+	Status       string `json:"status"` // "pending"
+	// DetailAvailable false = Tool/Subject/Questions absent. Otherwise they
+	// are the approval summary lines / the ask's live question list.
+	DetailAvailable bool                `json:"detailAvailable"`
+	Tool            string              `json:"tool,omitempty"`
+	Subject         string              `json:"subject,omitempty"`
+	Questions       []TabPromptQuestion `json:"questions,omitempty"`
+}
+
+// TabPromptsSnapshot is the GET /tabs/<id>/prompts body. Status "complete" =
+// every pending request listed with full detail where an accessor exists;
+// "partial" = some entries status-only (Note says which) — the pending SET is
+// still the complete atomic identity scan, so partial must NOT read as "the
+// rest is empty". TurnEventSeq is the capture-point event sequence, the
+// new/old basis against /tabs/events. Interleaving contract (normative):
+// subscribe to /tabs/events FIRST, then read this snapshot, then apply stream
+// frames in arrival order — a frame resolving/closing a request supersedes its
+// snapshot row, a frame introducing an absent request is new; the snapshot is
+// never authoritative over a later frame.
+type TabPromptsSnapshot struct {
+	TabID        string           `json:"tabId"`
+	Status       string           `json:"status"` // "complete" | "partial"
+	Requests     []TabPromptEntry `json:"requests"`
+	TurnEventSeq uint64           `json:"turnEventSeq"`
+	Note         string           `json:"note,omitempty"`
+}
+
+// TabPromptDetailResponse is the GET /tabs/<id>/prompts/<requestId> body.
+// State "pending" mirrors the snapshot entry; "resolved" is the authoritative
+// final from the decision ledger (Outcome is the receipt vocabulary, Decision
+// the client-facing face, Answers the adopted selections); "resolved_unknown"
+// = tombstoned but content gone; "unknown" = not pending and no record
+// (cancelled / timed out / ended / restart / never existed) — cannot confirm,
+// never a guess.
+type TabPromptDetailResponse struct {
+	TabID     string `json:"tabId"`
+	RequestID string `json:"requestId"`
+	State     string `json:"state"`
+	Kind      string `json:"kind,omitempty"`
+	TurnID    string `json:"turnId,omitempty"`
+	// Pending arm detail (same shape as snapshot entries).
+	DetailAvailable bool                `json:"detailAvailable"`
+	Tool            string              `json:"tool,omitempty"`
+	Subject         string              `json:"subject,omitempty"`
+	Questions       []TabPromptQuestion `json:"questions,omitempty"`
+	// Resolved arm (see State doc); DecidedAtUnix stamps the decision.
+	Outcome       string           `json:"outcome,omitempty"`
+	Decision      string           `json:"decision,omitempty"`
+	Answers       []map[string]any `json:"answers,omitempty"`
+	DecidedAtUnix int64            `json:"decidedAtUnix,omitempty"`
+	// Note carries context on partial/unknown states; never set on a
+	// state-bearing success that needs no explanation.
+	Note string `json:"note,omitempty"`
+}
+
+// handleTabPrompts answers GET /tabs/<id>/prompts.
+func (g *Gateway) handleTabPrompts(w http.ResponseWriter, _ *http.Request, tabID string) {
+	if g.tabBridge == nil {
+		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{
+			"error": "desktop tab bridge is not wired",
+		})
+		return
+	}
+	resp := g.tabBridge.TabPrompts(strings.TrimSpace(tabID))
+	writeTabBridgeResponse(w, resp, http.StatusServiceUnavailable, map[string]any{
+		"error": "prompt snapshot failed",
+		"code":  "prompts_failed",
+	})
+}
+
+// handleTabPromptDetail answers GET /tabs/<id>/prompts/<requestId>.
+func (g *Gateway) handleTabPromptDetail(w http.ResponseWriter, _ *http.Request, tabID, requestID string) {
+	if g.tabBridge == nil {
+		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{
+			"error": "desktop tab bridge is not wired",
+		})
+		return
+	}
+	requestID = strings.TrimSpace(requestID)
+	if requestID == "" {
+		writeJSONStatus(w, http.StatusNotFound, map[string]string{
+			"error": "request route must be /tabs/<id>/prompts/<requestId>",
+			"code":  "tab_not_found",
+		})
+		return
+	}
+	resp := g.tabBridge.TabPromptDetail(strings.TrimSpace(tabID), requestID)
+	writeTabBridgeResponse(w, resp, http.StatusServiceUnavailable, map[string]any{
+		"error": "prompt reconcile failed",
+		"code":  "prompts_failed",
+	})
 }

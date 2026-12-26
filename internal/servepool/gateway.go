@@ -380,6 +380,22 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.handleTabsOpen(rec, r)
 	case r.Method == http.MethodGet && r.URL.Path == "/tabs/events":
 		g.handleTabsEvents(rec, r)
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/tabs/") && strings.HasSuffix(r.URL.Path, "/prompts"):
+		// tl2516: GET /tabs/<id>/prompts snapshot; after the exact /tabs and
+		// /tabs/events matches so neither is shadowed.
+		g.handleTabPrompts(rec, r, strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/tabs/"), "/prompts"))
+	case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/tabs/") && strings.Contains(r.URL.Path, "/prompts/"):
+		// tl2516: GET /tabs/<id>/prompts/<requestId> — one request's reconcile view.
+		rest := r.URL.Path[strings.Index(r.URL.Path, "/tabs/")+len("/tabs/"):]
+		head, tail, ok := strings.Cut(rest, "/prompts/")
+		if !ok || strings.TrimSpace(tail) == "" || strings.Contains(tail, "/") {
+			writeJSONStatus(rec, http.StatusNotFound, map[string]string{
+				"error": "request route must be /tabs/<id>/prompts/<requestId>",
+				"code":  "tab_not_found",
+			})
+			return
+		}
+		g.handleTabPromptDetail(rec, r, head, tail)
 	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/tabs/"):
 		// POST /tabs/<id>/<action> — the extensible action skeleton
 		// (close/cancel today; later approve/answer/plan-confirm register
