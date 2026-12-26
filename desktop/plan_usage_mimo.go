@@ -17,20 +17,20 @@ import (
 const mimoYearlyPeriodThreshold = 40 * 24 * time.Hour
 
 // parseMimoTokenPlanUsage decodes MiMo's token-plan quota (official
-// 2026-11-03 endpoint, GET /v1/platform/token_plan, tl2468):
+// 2026-11-03 endpoint, GET /v1/platform/token_plan, tl2468). The REAL wire
+// uses SPACE-separated period instants (tl2481 r2 curl evidence):
 //
 //	{"quota":{"total_credits":1000,"used_credits":420,"remaining_credits":580},
-//	 "period":{"start_at":"2026-12-01T00:00:00","end_at":"2027-01-01T00:00:00"},
-//	 "plan_code":"mimo-coding","auto_renew":false}
+//	 "period":{"start_at":"2026-10-14 06:12:05","end_at":"2027-10-14 23:59:59"},
+//	 "plan_code":"max:year","auto_renew":false}
 //
-// Used percent = used/total — the same one USED semantic every family
-// normalizes into (a used-less wire derives the share from remaining). The
-// period instants are UTC without a timezone suffix, so the RFC3339 parse is
-// retried with an explicit UTC layout before falling to the shared epoch/ISO
-// adapter. The window name follows the period duration (tl2481: yearly when
-// longer than 40 days, otherwise monthly; an absent period keeps monthly); a
-// missing/zero quota degrades to no windows (the frontend's honest "no usage
-// windows" line), not an error.
+// Used percent = used/total (a used-less wire derives the share from
+// remaining). Period instants are UTC without a timezone suffix, so the
+// RFC3339 parse retries the zone-less layouts before the epoch/ISO adapter
+// (tl2481 r2: space-separated is the production wire; the erroneous
+// T-separated task-book sample stays a legacy fallback). The window follows
+// the period duration (yearly past 40 days, else monthly; absent period
+// keeps monthly); missing/zero quota degrades to no windows, not an error.
 func parseMimoTokenPlanUsage(body []byte) ([]PlanUsageWindow, string, error) {
 	var payload struct {
 		Quota *struct {
@@ -87,10 +87,11 @@ func mimoPlanWindow(startAt, endAt string) string {
 	return planWindowMonthly
 }
 
-// mimoPeriodTime parses one token-plan period instant. The API documents UTC
-// without a timezone suffix ("2027-01-01T00:00:00"), so a failed RFC3339 parse
-// is retried with the zone-less layout under an explicit UTC assumption; full
-// RFC3339 and epoch shapes ride the shared adapter.
+// mimoPeriodTime parses one token-plan period instant. The production wire
+// (tl2481 r2 curl evidence) is UTC space-separated ("2027-01-01 00:00:00");
+// a failed RFC3339 parse retries the zone-less T layout (the erroneous
+// task-book sample, kept as a legacy fallback) then the zone-less space
+// layout under an explicit UTC assumption; epoch shapes ride the adapter.
 func mimoPeriodTime(v string) (time.Time, bool) {
 	trimmed := strings.TrimSpace(v)
 	if trimmed == "" {
@@ -100,6 +101,9 @@ func mimoPeriodTime(v string) (time.Time, bool) {
 		return at.UTC(), true
 	}
 	if at, err := time.Parse("2006-01-02T15:04:05", trimmed); err == nil {
+		return at.UTC(), true
+	}
+	if at, err := time.Parse("2006-01-02 15:04:05", trimmed); err == nil {
 		return at.UTC(), true
 	}
 	if iso := flexibleMillis(json.RawMessage(trimmed)); iso != "" {
