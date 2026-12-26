@@ -1120,6 +1120,30 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 // a delta envelope instead of the full array; clients that ignore the cursor
 // keep the unchanged full-array contract.
 func (s *Server) history(w http.ResponseWriter, r *http.Request) {
+	// tl2514: an explicit ?session= selector is a target, not a hint. It
+	// resolves to its own transcript or a definite failure — NEVER to the
+	// foreground controller (phone taps A, reads A; even while the desktop
+	// edits B). The selector-less request keeps the foreground contract.
+	if raw := r.URL.Query().Get("session"); strings.TrimSpace(raw) != "" {
+		msgs, err := s.explicitSessionHistory(raw)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		if r.URL.Query().Has("since") {
+			writeHistoryDelta(w, r, msgs)
+			return
+		}
+		items, arrayBody, marshalErr := marshalHistoryItems(msgs)
+		if marshalErr != nil {
+			writeJSONCached(w, r, msgs)
+			return
+		}
+		chainHex := historyChain(items)
+		w.Header().Set(historyCursorHeader, historyCursorValue(len(msgs), chainHex))
+		writeBytesCached(w, r, arrayBody)
+		return
+	}
 	msgs := s.historyView(r)
 	if r.URL.Query().Has("since") {
 		writeHistoryDelta(w, r, msgs)
@@ -1135,18 +1159,35 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 	writeBytesCached(w, r, arrayBody)
 }
 
-// historyView renders the transcript the history endpoint answers with,
-// whatever backing store owns it: a spectator-selected mirrored file, the
-// foreground controller's mirrored session file, or the controller's
-// in-memory log.
-func (s *Server) historyView(r *http.Request) []historyMessage {
-	// A read-only surface can select a specific session a local runtime owns
-	// (spectator attach): serve the local writer's transcript from the file.
-	if raw := r.URL.Query().Get("session"); raw != "" {
-		if _, msgs, ok := s.externalReadView(raw); ok {
-			return historyMessages(msgs)
-		}
+// explicitSessionHistory resolves an explicit ?session= selector to that
+// session's transcript (tl2514). Resolution order: a session a local runtime
+// owns (mirrored via /adopt, /handoff, or foreign-held — the spectator read
+// view), then a plain transcript file inside this project's session dir (an
+// unopened session is still readable read-only; same dir confinement as
+// POST /resume, so this grants no arbitrary-path read). An error is a
+// definite miss — the caller answers a failure and must never fall back to
+// the foreground controller.
+func (s *Server) explicitSessionHistory(raw string) ([]historyMessage, error) {
+	if _, msgs, ok := s.externalReadView(raw); ok {
+		return historyMessages(msgs), nil
 	}
+	realPath, err := s.resolveSessionPath(raw)
+	if err != nil {
+		return nil, err
+	}
+	loaded, err := agent.LoadSession(realPath)
+	if err != nil || loaded == nil {
+		return nil, errors.New("session transcript unreadable")
+	}
+	return historyMessages(loaded.Messages), nil
+}
+
+// historyView renders the FOREGROUND transcript the history endpoint answers
+// with when no explicit session selector is present: the foreground
+// controller's mirrored session file, or the controller's in-memory log.
+// Explicit ?session= reads no longer pass through here (tl2514) — they
+// resolve through explicitSessionHistory with a definite-failure contract.
+func (s *Server) historyView(r *http.Request) []historyMessage {
 	s.bindMu.Lock()
 	defer s.bindMu.Unlock()
 	ctrl := s.ctl()
