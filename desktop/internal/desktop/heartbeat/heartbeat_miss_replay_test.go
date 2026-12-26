@@ -133,11 +133,10 @@ func TestReplayTimeoutDefer(t *testing.T) {
 			if c := r.submitTimes("RplCron0900"); len(c) != 0 {
 				t.Fatalf("defer 对照 cron 应当日漏跑, 实际 %v", c)
 			}
-			// daily 槽位语义：迟到补跑最近一槽（检测到但推迟 ≠ 丢失）。启动落在
-			// 09:03:45 而非 09:01:45：tick2 里 A1/A2 仍判定到期、排在 S 之前各又
-			// defer 60s，串行游标把 S 往后累加（真实引擎回放读数）。
-			if s := r.submitTimes("RplDaily0900"); len(s) != 1 || replayFmt(s[0]) != "09:03:45" {
-				t.Fatalf("daily 补跑 %v, want [09:03:45]", s)
+			// tl2447 逐任务取时。首轮 08:59:45 两次各等待 60s 后，
+			// daily 立即补跑最近一槽，之后的 tick 不能重复提交。
+			if s := r.submitTimes("RplDaily0900"); len(s) != 1 || replayFmt(s[0]) != "09:01:45" {
+				t.Fatalf("daily 补跑 %v, want [09:01:45]", s)
 			}
 		})
 	}

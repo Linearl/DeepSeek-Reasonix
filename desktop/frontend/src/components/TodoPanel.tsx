@@ -240,6 +240,9 @@ export function TodoTree({
   const codes = todoHierarchyCodes(todos);
   const rows = todoFocusRows(todos, { running, pendingPrompt });
   const currentIndex = todos.findIndex((todo) => todo.status === "in_progress");
+  const focusedPath = rows.find((row) => row.kind === "current")?.indices ?? [];
+  const promptEnd = pendingPrompt ? focusedPath.indexOf(currentIndex) : -1;
+  const promptPath = new Set(focusedPath.slice(0, promptEnd + 1));
   const allDone = todos.every((todo) => todoTerminalStatus(todo.status));
   const [collapsed, setCollapsed] = useState<Set<number>>(() => new Set());
   const [openGroups, setOpenGroups] = useState(() => ({
@@ -265,7 +268,7 @@ export function TodoTree({
       {rows.flatMap((row) => {
         if (row.kind !== "done" && row.kind !== "pending") {
           return row.indices
-            .filter((index) => !hidden.has(index) || (pendingPrompt && index === currentIndex))
+            .filter((index) => !hidden.has(index) || promptPath.has(index))
             .map((index) => (
               <TodoItemRow
                 key={index}

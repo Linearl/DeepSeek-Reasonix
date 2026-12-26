@@ -98,7 +98,7 @@ func TestHeartbeatListPrecheckSkip(t *testing.T) {
 }
 
 func TestHeartbeatUpsertRejectsNullConditions(t *testing.T) {
-	for _, field := range []string{"precheck", "missedRunGraceMinutes"} {
+	for _, field := range []string{"precheck", "missedRunGraceMinutes", "maxRuns"} {
 		_, _, err := decodeHeartbeatUpsertArgs(json.RawMessage(`{"expected_revision":1,"` + field + `":null}`))
 		if err == nil || !strings.Contains(err.Error(), field) {
 			t.Fatalf("null %s must not clear a gate: %v", field, err)

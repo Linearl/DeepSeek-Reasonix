@@ -522,14 +522,14 @@ func heartbeatNonnegativeInt(raw map[string]json.RawMessage, key string) (*int, 
 	if !ok {
 		return nil, nil
 	}
-	var n int
-	if err := json.Unmarshal(v, &n); err != nil {
+	var n *int
+	if err := json.Unmarshal(v, &n); err != nil || n == nil {
 		return nil, fmt.Errorf("field %q must be an integer", key)
 	}
-	if n < 0 {
+	if *n < 0 {
 		return nil, fmt.Errorf("field %q must not be negative", key)
 	}
-	return &n, nil
+	return n, nil
 }
 
 // heartbeat_task_enable ----------------------------------------------------------------

@@ -18,7 +18,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
-import { act } from "react";
+import { act, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { LocaleProvider } from "../lib/i18n";
 import { stopPlanUsagePollingForTest, usePlanUsageStore } from "../store/planUsage";
@@ -95,19 +95,31 @@ async function mountBoth(tabId = "tab-a") {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root: Root = createRoot(container);
+  const commits: string[] = [];
+  function CommitProbe() {
+    useLayoutEffect(() => { commits.push(container.textContent ?? ""); });
+    return null;
+  }
+  const surfaces = (id: string) => (
+    <LocaleProvider>
+      <StatusBar context={{ used: 100, window: 1000, sessionTokens: 0 }} running={false} tabId={id} items={["plan"]} />
+      <PlanUsageCard tabId={id} />
+      <CommitProbe />
+    </LocaleProvider>
+  );
   await act(async () => {
-    root.render(
-      <LocaleProvider>
-        <StatusBar context={{ used: 100, window: 1000, sessionTokens: 0 }} running={false} tabId={tabId} items={["plan"]} />
-        <PlanUsageCard tabId={tabId} />
-      </LocaleProvider>,
-    );
+    root.render(surfaces(tabId));
     await sleep(30);
   });
   return {
     chip: () => container.querySelector<HTMLElement>("[data-statusbar-item='plan'] b")?.textContent ?? "",
     alerts: () => container.querySelectorAll(".plan-usage__alert").length,
     unavailable: () => container.querySelector('[data-testid="plan-usage-card-unavailable"]') !== null,
+    switchTo: async (id: string) => {
+      commits.length = 0;
+      await act(async () => { root.render(surfaces(id)); });
+      return commits[0];
+    },
     card: () => container.querySelector<HTMLElement>('[data-testid="plan-usage-card"]')?.textContent ?? "",
     dispose: async () => {
       await act(async () => root.unmount());
@@ -167,7 +179,8 @@ const view = (percent: number): PlanUsageResult => ({
   ok(r.alerts() === 2, "manual refresh restores warnings");
   let resolveNext!: (answer: PlanUsageResult) => void;
   bridgeOverride = () => new Promise<PlanUsageResult>((resolve) => { resolveNext = resolve; });
-  await act(async () => { usePlanUsageStore.getState().reportTab("slow-next"); });
+  const firstCommit = await r.switchTo("slow-next");
+  ok(firstCommit !== undefined && !firstCommit.includes("90%"), "the first commit hides the outgoing quota before reportTab runs");
   ok(r.alerts() === 0 && !r.card().includes("90%"), "no quota leaks into another tab while it is loading");
   await act(async () => { resolveNext(view(15)); });
   ok(r.chip() === "15%", "new quota replaces the outgoing snapshot");

@@ -31,6 +31,7 @@ import { ensurePlanUsagePolling, usePlanUsageStore } from "../store/planUsage";
 export function PlanUsageCard({ tabId }: { tabId?: string }) {
   const { t } = useI18n();
   const view = usePlanUsageStore((s) => s.view);
+  const matchesTab = usePlanUsageStore((s) => s.tabId === tabId);
   const loading = usePlanUsageStore((s) => s.loading);
   const switching = usePlanUsageStore((s) => s.switching);
   // fix-provider-poll-bound 刀①：暂停态与失败计数——轮询连续失败达上限后
@@ -64,7 +65,7 @@ export function PlanUsageCard({ tabId }: { tabId?: string }) {
   // is already gone and the incoming answer is in flight — a skeleton holds
   // the slot so the card never shows stale quota next to the other provider's
   // card (the "double quota" misreading in the user report).
-  if (switching) {
+  if (!matchesTab || switching) {
     return (
       <section className="context-panel__section plan-usage" data-testid="plan-usage-card-skeleton" aria-busy="true">
         <header className="context-panel__section-head">

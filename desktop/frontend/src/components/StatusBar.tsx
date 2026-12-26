@@ -360,6 +360,7 @@ export function StatusBar({
   // status bar is always mounted). A non-plan current model renders nothing:
   // hidden, never an error.
   const planView = usePlanUsageStore((s) => s.view);
+  const planMatchesTab = usePlanUsageStore((s) => s.tabId === tabId);
   // fix-provider-poll-bound 刀①：轮询连续失败暂停态——芯片在无窗口数据时
   // 也要能显示暂停（provider 状态行可见标记，三语）。
   const planPaused = usePlanUsageStore((s) => s.paused);
@@ -535,7 +536,7 @@ export function StatusBar({
         </span>
       </Tooltip>
     ),
-    plan: !planView?.supported && !planPaused && !planFailed ? null : (
+    plan: !planMatchesTab || (!planView?.supported && !planPaused && !planFailed) ? null : (
       <Tooltip
         label={
           <span className="statusbar__tooltip-stack">

@@ -272,6 +272,13 @@ check("空列表：无行、面板不显示", () => {
     assert.ok(host.querySelector(".todobar__item--waiting")?.textContent?.includes("尾叶"));
     assert.deepEqual(itemTexts().slice(0, 4).map((text) => text.split(" ").pop()), ["尾根", "尾中", "尾叶", "普通兄弟"]);
   });
+  const parentCaret = host.querySelector<HTMLButtonElement>(".todobar__caret")!;
+  await act(async () => { parentCaret.click(); });
+  check("tl2447 收起父节点时保留待批项整条上级路径", () => {
+    assert.deepEqual(itemTexts().slice(0, 3).map((text) => text.split(" ").pop()), ["尾根", "尾中", "尾叶"]);
+    assert.ok(!itemTexts().some((text) => text.includes("普通兄弟")));
+  });
+  await act(async () => { parentCaret.click(); });
   const expandTail = host.querySelector<HTMLButtonElement>(".todobar__group-toggle");
   await act(async () => { expandTail?.click(); });
   check("tl2447 每条步骤只出现一次", () => {
