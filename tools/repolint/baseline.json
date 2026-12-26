@@ -5,8 +5,8 @@
     "complexity": 2811,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22666,
-    "file-size": 177061,
+    "essay": 22664,
+    "file-size": 177062,
     "function-size": 19904,
     "layering": 3,
     "marker": 0,
@@ -465,7 +465,7 @@
       "essay": 26
     },
     "desktop/frontend/src/App.tsx": {
-      "file-size": 7530
+      "file-size": 7531
     },
     "desktop/frontend/src/__tests__/capabilities-panel-actions.test.ts": {
       "test-file-size": 1
@@ -534,7 +534,7 @@
       "file-size": 1384
     },
     "desktop/frontend/src/components/Composer.tsx": {
-      "file-size": 7332
+      "file-size": 7336
     },
     "desktop/frontend/src/components/ContextPanel.tsx": {
       "file-size": 611
@@ -612,7 +612,7 @@
       "file-size": 2
     },
     "desktop/frontend/src/lib/bridge.ts": {
-      "file-size": 2921
+      "file-size": 2924
     },
     "desktop/frontend/src/lib/bridgeBrowserMock.ts": {
       "file-size": 5092
@@ -636,7 +636,7 @@
       "file-size": 2455
     },
     "desktop/frontend/src/lib/useController.ts": {
-      "file-size": 8295
+      "file-size": 8307
     },
     "desktop/frontend/src/lib/useRemoteSession.ts": {
       "file-size": 76
@@ -6674,8 +6674,8 @@
     },
     "internal/servepool/gateway.go": {
       "complexity": 10,
-      "essay": 81,
-      "file-size": 363,
+      "essay": 79,
+      "file-size": 344,
       "function-size": 2,
       "layering": 1,
       "narrative": 1

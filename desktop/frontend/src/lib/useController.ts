@@ -7535,23 +7535,33 @@ export function useController() {
     await runShellForTab(activeTabId, command);
   }, [activeTabId, runShellForTab]);
 
-  const steerForTab = useCallback(async (tabId: string, text: string) => {
+  const steerForTab = useCallback(async (tabId: string, text: string, structured?: import("./invocationDisplay").StructuredInvocationSubmit) => {
     if (!tabId) throw new Error(t("composer.workspaceStarting"));
+    // tl2485 r2: structured steer 实体经同一 EnqueueInbox 注入点冻结；submit
+    // 保持 text（斜杠形态=mid-turn 注入与 steer 面所见，与纯文本面逐字节同形）。
+    const steerInvocations = structured?.invocations?.length ? structured.invocations : undefined;
+    const steerDisplay = steerInvocations ? (structured!.display || text) : text;
     const turnId = typeof app.EnqueueInboxSteerForTurn === "function" ? await resolveActiveTurnId(app, tabId, statesRef.current.get(tabId)?.activeTurnId) : undefined;
     // Durable steer first: body is on disk before admission. Rejected steers
     // become follow-ups automatically (disposition queued_followup).
     let receipt;
     try {
-      receipt = typeof app.EnqueueInboxSteerForTurn === "function"
+      receipt = steerInvocations && typeof app.EnqueueInboxSteerForTurnWithInvocations === "function"
         ? turnId
-          ? await app.EnqueueInboxSteerForTurn(tabId, turnId, text, text, "")
-          // Fork: the turn id can be unavailable when the running turn is owned
-          // by another process (second writer / recovery fork / controller
-          // rebuild). Degrade to the session-level durable steer queue instead
-          // of rejecting the user's message; the host records it durably and a
-          // rejected steer becomes a follow-up (disposition queued_followup).
-          : await app.EnqueueInboxSteer(tabId, text, text, "")
-        : await app.EnqueueInboxSteer(tabId, text, text, "");
+          ? await app.EnqueueInboxSteerForTurnWithInvocations(tabId, turnId, steerDisplay, text, steerInvocations, "")
+          : typeof app.EnqueueInboxSteerWithInvocations === "function"
+            ? await app.EnqueueInboxSteerWithInvocations(tabId, steerDisplay, text, steerInvocations, "")
+            : await app.EnqueueInboxSteer(tabId, text, text, "")
+        : typeof app.EnqueueInboxSteerForTurn === "function"
+          ? turnId
+            ? await app.EnqueueInboxSteerForTurn(tabId, turnId, text, text, "")
+            // Fork: the turn id can be unavailable when the running turn is owned
+            // by another process (second writer / recovery fork / controller
+            // rebuild). Degrade to the session-level durable steer queue instead
+            // of rejecting the user's message; the host records it durably and a
+            // rejected steer becomes a follow-up (disposition queued_followup).
+            : await app.EnqueueInboxSteer(tabId, text, text, "")
+          : await app.EnqueueInboxSteer(tabId, text, text, "");
     } catch (error) {
       // tl1393: a stale turn id (the turn ended or rolled over between the
       // ListTabs snapshot and this fence) bounces the exact-turn steer with
@@ -7564,7 +7574,9 @@ export function useController() {
       if (!isNotActiveTurnRejection(error)) throw error;
       reportFrontendLog("send", "exact-turn steer refused; text kept in the follow-up queue",
         `tab=${tabId} turn=${turnId ?? ""}: ${errorMessage(error)}`, "warn");
-      receipt = await app.EnqueueInboxFollowup(tabId, text, text, "");
+      receipt = steerInvocations && typeof app.EnqueueInboxFollowupWithInvocations === "function"
+        ? await app.EnqueueInboxFollowupWithInvocations(tabId, steerDisplay, text, steerInvocations, "")
+        : await app.EnqueueInboxFollowup(tabId, text, text, "");
     }
     if (receipt?.error) throw new Error(receipt.error);
     // Task 258: show the bubble at receipt time. The message is durable now;
