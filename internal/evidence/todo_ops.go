@@ -229,22 +229,21 @@ func ApplyTodoOps(baseline []TodoItem, ops []TodoOp) ([]TodoItem, error) {
 	return list, nil
 }
 
-// todoOpKnownIDs renders the current list's ids for an error message.
-// tl1553: ids render through VisibleStepIDJoin so a polluted stored id shows
-// its control characters as visible escapes instead of raw invisible bytes —
-// the model must be able to see the difference between what it sent and what
-// is stored, or it cannot repair (display==storage).
+// todoOpKnownIDs renders the host's current list for an ops error message.
+// tl1553: polluted stored ids render through VisibleStepID so embedded control
+// characters show as visible escapes instead of raw invisible bytes — the
+// model must be able to see the difference between what it sent and what is
+// stored, or it cannot repair (display==storage).
+// tl2444 (D): this upgraded from a bare ids list to the authoritative full
+// table (step_id+status+metadata per item, plus rebuild guidance) so a
+// rejected ops batch carries everything needed to self-heal without a
+// separate todo_read round trip.
 func todoOpKnownIDs(list []TodoItem) string {
-	ids := make([]string, 0, len(list))
-	for _, it := range list {
-		if id := strings.TrimSpace(it.StepID); id != "" {
-			ids = append(ids, id)
-		}
-	}
-	if len(ids) == 0 {
+	table := TodoAuthoritativeTable(list)
+	if table == "" {
 		return ""
 	}
-	return "; current step_ids: " + VisibleStepIDJoin(ids)
+	return ";" + table
 }
 
 // ExpandTodoOpsReceipt fills a todo_write receipt's Todos from its ops payload

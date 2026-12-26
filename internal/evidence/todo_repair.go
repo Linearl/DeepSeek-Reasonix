@@ -47,13 +47,16 @@ func NormalizeSerialTodoInput(todos []TodoItem) []TodoItem {
 	return NormalizeSerialTodos(repaired)
 }
 
-// soleInProgressIndex reports the index of the one in_progress item, or -1
-// when there is none or more than one. Two currents is a different failure
-// (its rejection already names the exact fix), not an ordering slip.
+// soleInProgressIndex reports the index of the one UNCLAIMED in_progress item
+// (tl2444: items claimed by a parallel executor via running=true occupy no
+// serial slot, so the ordering repair only ever moves the unclaimed current),
+// or -1 when there is none or more than one. Two unclaimed currents is a
+// different failure (its rejection already names the exact fix), not an
+// ordering slip.
 func soleInProgressIndex(todos []TodoItem) int {
 	ip := -1
 	for i, todo := range todos {
-		if todoStatus(todo.Status) == "in_progress" {
+		if todoStatus(todo.Status) == "in_progress" && !todo.Running {
 			if ip >= 0 {
 				return -1
 			}

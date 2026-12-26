@@ -74,6 +74,7 @@ func ValidateSerialTodos(todos []TodoItem) error {
 		return validateTreeSerialTodos(todos)
 	}
 	ipSeen := false
+	seenClaimed := false
 	for i, todo := range todos {
 		switch todoStatus(todo.Status) {
 		case "completed", "pending":
@@ -81,10 +82,16 @@ func ValidateSerialTodos(todos []TodoItem) error {
 			// Task 152: terminal states. They occupy no in_progress slot and
 			// no longer count as unfinished work; see TodoTerminalStatus.
 		case "in_progress":
+			if todoClaimed(todo) {
+				// tl2444: claimed by a parallel executor — occupies no serial
+				// slot, may sit anywhere; single focus governs unclaimed only.
+				seenClaimed = true
+				continue
+			}
 			if ipSeen {
 				// Task 23 P0-a: a rejection has to say how to fix it — a bare rule statement
 				// is what left the model retrying the same list.
-				return fmt.Errorf("todo %d %q is a second in_progress item; a serial task list allows exactly one current item — demote this one back to pending, or mark the current item completed first (a well-formed list reads [completed, in_progress, pending])", i+1, todo.Content)
+				return fmt.Errorf("todo %d %q is a second in_progress item; a serial task list allows exactly one unclaimed current item — demote this one back to pending, mark the current item completed first, or set its running=true if a parallel executor genuinely owns it (a well-formed list reads [completed, in_progress, pending])", i+1, todo.Content)
 			}
 			ipSeen = true
 		default:
@@ -106,11 +113,14 @@ func ValidateSerialTodos(todos []TodoItem) error {
 			// Parallel sub-agents finish out of order, so a completed item may
 			// follow unfinished ones (#9949 / task 23 P1-a). Only the single
 			// in_progress slot stays serial.
+		case "claimed":
+			// tl2444: claimed work occupies no serial slot and may follow
+			// pending; the final check decides about an unclaimed current.
 		case "in_progress":
 			if seenPending {
 				ip := seg.head
 				for i := seg.head; i < seg.end; i++ {
-					if todoStatus(todos[i].Status) == "in_progress" {
+					if todoStatus(todos[i].Status) == "in_progress" && !todos[i].Running {
 						ip = i
 						break
 					}
@@ -126,7 +136,7 @@ func ValidateSerialTodos(todos []TodoItem) error {
 			seenPending = true
 		}
 	}
-	if len(todos) > 0 && seenPending && !seenCurrent {
+	if len(todos) > 0 && seenPending && !seenCurrent && !seenClaimed {
 		return fmt.Errorf("serial task list has pending work but no in_progress item — mark the first unfinished item in_progress so the list has a current step (a well-formed list reads [completed, in_progress, pending])")
 	}
 	return nil
@@ -159,7 +169,8 @@ func serialTodoSegments(todos []TodoItem) []todoSegment {
 }
 
 // validateSerialSegment checks one segment's internal shape and returns its
-// serial state: "completed" (every item completed), "in_progress" (the
+// serial state: "completed" (every item completed), "claimed" (the segment is
+// an item claimed by a parallel executor — tl2444), "in_progress" (the
 // segment holds the current item), "pending" (untouched), or "stale"
 // (partially completed with no current item). Item statuses and the global
 // single-in_progress rule are already validated by the caller.
@@ -171,6 +182,11 @@ func validateSerialSegment(todos []TodoItem, seg todoSegment) (string, error) {
 			// Task 152: abandoned/archived work is converged — it does not
 			// hold the serial spine open the way untouched pending work does.
 			return "completed", nil
+		}
+		if todoClaimed(head) {
+			// tl2444: in flight with a parallel executor — no serial slot, no
+			// first-unfinished ordering (seenClaimed decides the final check).
+			return "claimed", nil
 		}
 		return headStatus, nil
 	}
@@ -188,6 +204,14 @@ func validateSerialSegment(todos []TodoItem, seg todoSegment) (string, error) {
 			// Task 152: terminal sub-steps count as finished for the phase.
 			completedSubs++
 		case "in_progress":
+			if todoClaimed(sub) {
+				// tl2444: claimed sub-step — blocks sign-off via the
+				// unfinished slot; no slot claim, no ordering trip.
+				if unfinished < 0 {
+					unfinished = i
+				}
+				continue
+			}
 			if seenSubPending {
 				return "", fmt.Errorf("todo %d %q is in_progress after pending work; the current item must be the first unfinished item", i+1, sub.Content)
 			}
@@ -368,11 +392,18 @@ func validateTreeSerialTodos(todos []TodoItem) error {
 		hierarchicalTodoID(todos, parents, i, codes)
 	}
 	ipSeen := false
+	seenClaimed := false
 	for i, todo := range todos {
 		switch todoStatus(todo.Status) {
 		case "in_progress":
+			if todoClaimed(todo) {
+				// tl2444: claimed by a parallel executor — occupies no serial
+				// slot, may sit anywhere (the owner tracks it out of band).
+				seenClaimed = true
+				continue
+			}
 			if ipSeen {
-				return fmt.Errorf("todo %s %q is a second in_progress item; a serial task list allows exactly one current item — demote this one back to pending, or mark the current item completed first (a well-formed list reads [completed, in_progress, pending])", codes[i], todo.Content)
+				return fmt.Errorf("todo %s %q is a second in_progress item; a serial task list allows exactly one unclaimed current item — demote this one back to pending, mark the current item completed first, or set its running=true if a parallel executor genuinely owns it (a well-formed list reads [completed, in_progress, pending])", codes[i], todo.Content)
 			}
 			ipSeen = true
 		case "completed", "abandoned", "archived", "pending":
@@ -404,6 +435,9 @@ func validateTreeSerialTodos(todos []TodoItem) error {
 	for i := range todos {
 		switch todoStatus(todos[i].Status) {
 		case "in_progress":
+			if todoClaimed(todos[i]) {
+				continue // tl2444: claimed work is exempt from the serial spine
+			}
 			ipIndex = i
 		case "pending":
 			if !hasAbandonedAncestor(parents, i, todos) {
@@ -422,7 +456,7 @@ func validateTreeSerialTodos(todos []TodoItem) error {
 			return fmt.Errorf("task %s %q is in_progress after pending work; the current item must be the first unfinished item — start %s %q first, or mark the earlier pending work abandoned if it was given up (a well-formed list reads [completed, in_progress, pending], not [completed, pending, in_progress])", codes[ipIndex], todos[ipIndex].Content, codes[j], todos[j].Content)
 		}
 	}
-	if len(todos) > 0 && seenPending && ipIndex < 0 {
+	if len(todos) > 0 && seenPending && ipIndex < 0 && !seenClaimed {
 		return fmt.Errorf("serial task list has pending work but no in_progress item — mark the first unfinished item in_progress so the list has a current step (a well-formed list reads [completed, in_progress, pending])")
 	}
 	return nil
@@ -492,8 +526,7 @@ func firstUnfinishedDescendant(todos []TodoItem, parents []int, i int, codes []s
 // agent explicitly gave up.
 // todoRewritableStatus reports whether the legacy repair may rewrite a status.
 // Task 152: abandoned/archived are deliberate terminal decisions — the repair
-// must never resurrect or un-record them. Everything else (including
-// completed, which the trailing rewrite historically demotes) is rewritable.
+// must never resurrect or un-record them; everything else is rewritable.
 func todoRewritableStatus(status string) bool {
 	switch todoStatus(status) {
 	case "abandoned", "archived":
@@ -511,7 +544,7 @@ func NormalizeSerialTodos(todos []TodoItem) []TodoItem {
 		}
 		if unfinished {
 			for i := seg.head; i < seg.end; i++ {
-				if todoRewritableStatus(out[i].Status) {
+				if todoRewritable(out[i]) {
 					out[i].Status = "pending"
 				}
 			}
@@ -532,12 +565,12 @@ func NormalizeSerialTodos(todos []TodoItem) []TodoItem {
 				subUnfinished = true
 				continue
 			}
-			if todoRewritableStatus(out[i].Status) {
+			if todoRewritable(out[i]) {
 				out[i].Status = "pending"
 			}
 		}
 		if subUnfinished {
-			if todoRewritableStatus(out[seg.head].Status) {
+			if todoRewritable(out[seg.head]) {
 				out[seg.head].Status = "pending"
 			}
 		} else {
