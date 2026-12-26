@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -611,15 +612,34 @@ func (a *App) acquireCandidateSessionLease(tab *WorkspaceTab, path string) (*age
 		}
 		return nil, err
 	})
-	if err == nil {
+	if err != nil {
+		// tl2530: same own-serve adoption as ensureTabSessionLeaseForRebuild —
+		// the rebind path reaches the same self-spawned serve holder. The
+		// adopted lease lands in `lease` via the retry closure; a busy refusal
+		// surfaces its own wait-for-turn copy instead of leftover/taskkill.
+		root := ""
+		if tab != nil {
+			root = tab.WorkspaceRoot
+		}
+		if adoptErr := a.withOwnServeLeaseAdoption(root, path, func() error {
+			var retryErr error
+			lease, retryErr = agent.TryAcquireSessionLease(path)
+			return retryErr
+		}); adoptErr != nil {
+			var busy *ownServeLeaseBusyError
+			if errors.As(adoptErr, &busy) {
+				return nil, busy
+			}
+			return nil, userFacingSessionLeaseError("", err)
+		}
+	}
+	if err == nil || lease != nil {
 		// Watch for remote takeover requests on every leased tab (the main
 		// lease path — remote clients yield the desktop via this watcher).
 		tabStartTakeoverRequestWatcher(tab, sessionRuntimeKey(path))
+		return lease, nil
 	}
-	if err != nil {
-		return nil, userFacingSessionLeaseError("", err)
-	}
-	return lease, nil
+	return nil, err
 }
 
 func loadResumableSession(sessionPath string) (*agent.Session, error) {

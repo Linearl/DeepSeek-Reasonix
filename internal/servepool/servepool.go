@@ -551,6 +551,32 @@ func (m *Manager) Touch(id string) {
 	}
 }
 
+// ServePIDForRoot returns the OS pid of the serve this manager spawned for
+// the workspace root (0 when the project is not running or unknown).
+//
+// tl2530: the desktop lease path needs to recognise lease holders that are
+// THIS desktop's own spawned project serve — a holder class the three-state
+// lease decision (self / dead orphan / live foreign) previously had no name
+// for. The manager's in-memory project record is the authoritative registry
+// for that class: it is written by spawn, cleared by every stop path, and
+// empty right after a desktop restart (where the Job Object has already
+// reaped every serve this desktop spawned), so "not running here" and "no
+// such serve exists" agree. Never a pid-only guess: the pid comes from the
+// exec.Cmd this process started, not from a file a third party could rewrite.
+func (m *Manager) ServePIDForRoot(root string) int {
+	id := m.IDForRoot(root)
+	if id == "" {
+		return 0
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p, ok := m.projects[id]
+	if !ok || p.state != "running" || p.cmd == nil || p.cmd.Process == nil {
+		return 0
+	}
+	return p.cmd.Process.Pid
+}
+
 // Port returns the bound port of a running project serve (0 when not running).
 func (m *Manager) Port(id string) int {
 	m.mu.Lock()

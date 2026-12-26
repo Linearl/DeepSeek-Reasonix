@@ -5,6 +5,7 @@ package main
 // 方法体逐字节搬运零变更。
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -39,7 +40,24 @@ func (a *App) handleTabSessionTransition(tab *WorkspaceTab) func(control.Session
 		oldLease, err := tabHandoffSessionLease(tab, info.TargetPath)
 		if err != nil {
 			a.rollbackSessionRuntimePath(transition)
-			return fmt.Errorf("acquire target session lease: %w", userFacingSessionLeaseError("", err))
+			// tl2530: a transition target held by THIS desktop's spawned
+			// project serve adopts the same way tab builds do — ask the serve
+			// to release, then hand off once more. A busy refusal keeps its
+			// own wait-for-turn copy instead of the foreign-window wording.
+			root := ""
+			if tab != nil {
+				root = tab.WorkspaceRoot
+			}
+			if adoptErr := a.withOwnServeLeaseAdoption(root, info.TargetPath, func() error {
+				oldLease, err = tabHandoffSessionLease(tab, info.TargetPath)
+				return err
+			}); adoptErr != nil {
+				var busy *ownServeLeaseBusyError
+				if errors.As(adoptErr, &busy) {
+					return busy
+				}
+				return fmt.Errorf("acquire target session lease: %w", userFacingSessionLeaseError("", err))
+			}
 		}
 		tab.SessionLeaseMu.Lock()
 		lease := tab.SessionLease
