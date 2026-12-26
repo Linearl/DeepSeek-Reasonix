@@ -122,6 +122,17 @@ func (f *fakeTabBridgeTL2222) SubscribeTabEvents(ctx context.Context) (<-chan []
 	return ch, func() {}, nil
 }
 
+// tl2515 inbox faces: stubs so the tl2222 fake keeps satisfying the extended
+// TabBridge interface; the real route contract lives in
+// gateway_tabs_inbox_tl2515_test.go.
+func (f *fakeTabBridgeTL2222) TabInboxSubmit(_, _ string, _ []byte) TabBridgeResponse {
+	return TabBridgeResponse{}
+}
+
+func (f *fakeTabBridgeTL2222) TabInboxReceipt(_, _, _ string) TabBridgeResponse {
+	return TabBridgeResponse{}
+}
+
 // TestTabsEndpointsAuthTL2222 (验收1·红证A1): every tl2222 route sits behind
 // the gateway bearer check. A request without a token is 401 on all of them —
 // if a route ever moves above the auth switch this matrix goes red.

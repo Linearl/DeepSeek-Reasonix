@@ -430,6 +430,11 @@ type App struct {
 	// idempotency cache behind POST /tabs/<id>/approve|deny|answer. Lazily
 	// built because tests construct App{} bare.
 	gatewayDecisionIdemPtr atomic.Pointer[gatewayDecisionIdem]
+	// inboxKeyRegPtr (tl2515) lazily holds the gateway-inbox idempotency-key
+	// registry behind POST /tabs/<id>/inbox (cross-target key reuse
+	// rejection; dedup metadata, not a queue — see gateway_inbox_target.go).
+	// Lazily built because tests construct App{} bare.
+	inboxKeyRegPtr atomic.Pointer[inboxKeyRegistry]
 	// gatewayPassThroughTrace (tl2222p3) is the audit-trace sink for gateway
 	// pass-through decisions (approve/deny/answer), wired to the tl2081-style
 	// collab mail recorder at bridge install. Nil keeps the action chain

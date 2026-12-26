@@ -1,0 +1,271 @@
+package main
+
+// tl2515 桌面半：/tabs/<id>/inbox 定向提交与回执查询的应用层实现。
+//
+// 三条硬约束（任务书/交接原文）：
+//   1. 目标核实放在最终入队处——提交路径 = CaptureInboxTarget（围栏①）+
+//      enqueueInboxFollowupForTargetSource 的重捕对比（围栏②，最终入队点）+
+//      控制器 ExpectedSessionPath（围栏③）。任何一层不匹配都是 coded 拒收。
+//   2. 桌面拒收绝不转投普通项目——本路由无 /p/ 分量，代理路径结构性不可达；
+//      拒收即终局，不得新开标签重投。
+//   3. 单次操作回执与队列当前列表分开——回执查询只命中原持有者或其有效记录
+//      （manifest 持久化回执，7 天有效），绝不查询任意项目队列；未命中答
+//      receipt_unconfirmed（无法证实），禁止读作「未入队」。
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+
+	"reasonix/internal/servepool"
+)
+
+// inboxKeyBinding is one process-local idempotency-key reservation: which
+// session a gateway operation key is bound to, sealed with the durable item
+// id once the enqueue is confirmed.
+type inboxKeyBinding struct {
+	sessionKey string
+	itemID     string
+	// pending=true until the enqueue settles; a binding in this state may be
+	// released on a DEFINITE non-submit (the store refused before recording).
+	// Uncertain outcomes keep the reservation — the item may exist and no
+	// other target may reuse the key.
+	pending bool
+}
+
+// inboxKeyRegistry rejects same-key-different-target submissions (同键换目标
+// 须拒绝). It is DEDUP METADATA, not a second queue (任务书 non-goal): no
+// bodies, no dispatch, no ordering — the durable dedup and receipts live in
+// the per-session sessioninbox stores. Process-local by design; the restart
+// boundary is reported in the tl2515 receipt: after a desktop restart the
+// per-session stores still dedup within their session (manifest-persisted,
+// 7-day receipt TTL), while cross-target reuse detection is only relearned
+// from the first same-session replay.
+type inboxKeyRegistry struct {
+	mu    sync.Mutex
+	byKey map[string]inboxKeyBinding
+	order []string // FIFO eviction order, bounded by maxInboxKeyBindings
+}
+
+// maxInboxKeyBindings bounds the registry. Keys are GC-generated operation
+// ids; the bound keeps a runaway client from growing the map without limit.
+const maxInboxKeyBindings = 4096
+
+// reserve binds key to sessionKey, rejecting a different-session reuse. Same
+// session re-reserves are idempotent (concurrent same-key same-content
+// submits pass here together; the store's own lock dedups the enqueue).
+func (r *inboxKeyRegistry) reserve(key, sessionKey string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.byKey == nil {
+		r.byKey = map[string]inboxKeyBinding{}
+	}
+	if b, ok := r.byKey[key]; ok && b.sessionKey != sessionKey {
+		return fmt.Errorf("idempotency key already bound to a different session")
+	}
+	if _, ok := r.byKey[key]; !ok {
+		r.byKey[key] = inboxKeyBinding{sessionKey: sessionKey, pending: true}
+		r.order = append(r.order, key)
+		for len(r.order) > maxInboxKeyBindings {
+			oldest := r.order[0]
+			r.order = r.order[1:]
+			if b, ok := r.byKey[oldest]; ok && b.pending {
+				delete(r.byKey, oldest)
+			}
+		}
+	}
+	return nil
+}
+
+// commit seals a reservation with the durable item id so a later release
+// cannot erase a live binding.
+func (r *inboxKeyRegistry) commit(key, itemID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if b, ok := r.byKey[key]; ok {
+		b.itemID, b.pending = itemID, false
+		r.byKey[key] = b
+	}
+}
+
+// releaseIfPending drops a reservation whose enqueue definitely did not
+// happen (the store refused before recording). Committed bindings survive.
+func (r *inboxKeyRegistry) releaseIfPending(key string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if b, ok := r.byKey[key]; ok && b.pending {
+		delete(r.byKey, key)
+	}
+}
+
+// inboxKeyReg lazily builds the app's registry (tests construct App{} bare,
+// so no constructor owns the field — same pattern as tabFanoutHubPtr).
+func (a *App) inboxKeyReg() *inboxKeyRegistry {
+	if r := a.inboxKeyRegPtr.Load(); r != nil {
+		return r
+	}
+	r := &inboxKeyRegistry{}
+	if a.inboxKeyRegPtr.CompareAndSwap(nil, r) {
+		return r
+	}
+	return a.inboxKeyRegPtr.Load()
+}
+
+// gatewayInboxCoded renders one coded TabBridgeResponse in the inbox family.
+func gatewayInboxCoded(status int, code, message string) servepool.TabBridgeResponse {
+	return servepool.TabBridgeResponse{Status: status, Code: code, Message: message}
+}
+
+// inboxReceiptPayload is the unified wire receipt: 操作号、目标、itemId、
+// disposition（任务书「统一返回」四元组）。idempotent=true = 原记录重放，
+// absent = 初次受理。position 是队列当前排位、position 0 = 条目已离开队列；
+// 它绝不是完成证据——完成状态从标签的回合事件流取，不从回执排位推导。
+func inboxReceiptPayload(operationKey, tabID, sessionPath string, rec InboxReceiptView) map[string]any {
+	payload := map[string]any{
+		"operationKey": operationKey,
+		"tabId":        tabID,
+		"sessionPath":  sessionPath,
+		"itemId":       rec.ItemID,
+		"disposition":  rec.Disposition,
+		"position":     rec.Position,
+		"paused":       rec.Paused,
+	}
+	if rec.Idempotent {
+		payload["idempotent"] = true
+	}
+	return payload
+}
+
+// gatewayTabInboxSubmit answers POST /tabs/<id>/inbox (tl2515): a follow-up
+// submission fenced to one desktop tab.
+func (a *App) gatewayTabInboxSubmit(tabID, deviceID string, body []byte) servepool.TabBridgeResponse {
+	var req struct {
+		Session        string `json:"session"`
+		Display        string `json:"display"`
+		Input          string `json:"input"`
+		Intent         string `json:"intent"`
+		IdempotencyKey string `json:"idempotencyKey"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
+		return gatewayInboxCoded(http.StatusBadRequest, "invalid_body", "invalid JSON body")
+	}
+	// session 是目标围栏（预期的会话路径）：没有它，「提交前切换」和同名异
+	// 路径都拦不住——必须由客户端从 GET /tabs 行原样带回。
+	session := strings.TrimSpace(req.Session)
+	if session == "" {
+		return gatewayInboxCoded(http.StatusBadRequest, "missing_session",
+			"session (the expected session path of the target tab, from GET /tabs) is required")
+	}
+	key := strings.TrimSpace(req.IdempotencyKey)
+	if key == "" {
+		return gatewayInboxCoded(http.StatusBadRequest, "missing_idempotency_key",
+			"idempotencyKey is required for every targeted submission")
+	}
+	input := strings.TrimSpace(req.Input)
+	if input == "" {
+		return gatewayInboxCoded(http.StatusBadRequest, "missing_input", "input is required")
+	}
+	// 定向路由只收 followup（任务书范围）；steer/审批走各自的面。
+	switch strings.TrimSpace(req.Intent) {
+	case "", "followup":
+	default:
+		return gatewayInboxCoded(http.StatusBadRequest, "unsupported_intent",
+			"only the followup intent is accepted on the tab route")
+	}
+
+	// 同键换目标拒绝：先订键（进程内去重元数据，见 inboxKeyRegistry 注释）。
+	reg := a.inboxKeyReg()
+	sessionKey := sessionRuntimeKey(session)
+	if err := reg.reserve(key, sessionKey); err != nil {
+		return gatewayInboxCoded(http.StatusConflict, "inbox_idempotency_target_conflict",
+			"this operation key was already submitted to a different session; replay it against the original target or issue a new key")
+	}
+
+	// 围栏①：捕获即核实（已关闭/已切换/错位在此明确拒绝——拒绝即终局，
+	// 不存在「换个标签再试」的路径）。
+	target, err := a.CaptureInboxTarget(tabID, session)
+	if err != nil {
+		reg.releaseIfPending(key)
+		return gatewayInboxCoded(http.StatusConflict, "inbox_not_submitted", err.Error())
+	}
+	// 来源戳与 /p/<id>/inbox 门同款约定（tl2222）：设备身份骑传输头。
+	source := "gateway-inbox:unknown"
+	if device := strings.TrimSpace(deviceID); device != "" {
+		source = "gateway-inbox:" + device
+	}
+	// 围栏②：最终入队处重捕对比 + 控制器 ExpectedSessionPath 围栏③。
+	receipt, err := a.enqueueInboxFollowupForTargetSource(target, strings.TrimSpace(req.Display), input, nil, key, source)
+	if err != nil {
+		if code, coded := inboxErrorCodeFor(err); coded {
+			// coded 家族 = 确定性未提交（目标变化/只读/容量/暂停/幂等冲突…）：
+			// store 未记录任何条目，释放预定让键可被合法重用。
+			reg.releaseIfPending(key)
+			return gatewayInboxCoded(http.StatusConflict, code, err.Error())
+		}
+		// 不确定结局（远端运输层失败等）：条目可能已受理——保留预定，
+		// 其它目标不得复用该键；同会话重放由 store 幂等兜底。
+		return gatewayInboxCoded(http.StatusConflict, "inbox_not_submitted", err.Error())
+	}
+	reg.commit(key, receipt.ItemID)
+	return servepool.TabBridgeResponse{Payload: inboxReceiptPayload(key, tabID, target.SessionPath, receipt)}
+}
+
+// gatewayTabInboxReceipt answers GET /tabs/<id>/inbox/receipt (tl2515):
+// look up ONE operation's receipt against its original holder or the holder's
+// durable record. Never answers from an arbitrary project queue; a miss is
+// receipt_unconfirmed (无法证实), never "not enqueued".
+func (a *App) gatewayTabInboxReceipt(tabID, key, session string) servepool.TabBridgeResponse {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return gatewayInboxCoded(http.StatusBadRequest, "missing_key", "the key query parameter is required")
+	}
+	session = strings.TrimSpace(session)
+	if session == "" {
+		// 未钉会话时从路由标签解析（回执属于会话而非 UI 标签）。
+		session = a.tabRouteSessionPath(tabID)
+		if session == "" {
+			return gatewayInboxCoded(http.StatusConflict, "receipt_unconfirmed",
+				"the target tab is gone and no session was pinned; the receipt cannot be confirmed — this is not evidence that the item was not enqueued")
+		}
+	}
+	// 本地持有者优先：跨标签/分离控制器按会话重绑（localReceiptTarget）。
+	receipt, err := a.LookupInboxFollowupForTarget(InboxTargetView{SessionPath: session}, key)
+	if err == nil {
+		return servepool.TabBridgeResponse{Payload: inboxReceiptPayload(key, tabID, session, receipt)}
+	}
+	// 路由标签是远端注册表标签时走远端查询（Host+Workspace 重绑由
+	// remoteReceiptTarget 承担）。
+	if a.registry.IsTab(tabID) {
+		if target, cerr := a.CaptureInboxTarget(tabID, session); cerr == nil {
+			if rreceipt, rerr := a.LookupInboxFollowupForTarget(target, key); rerr == nil {
+				return servepool.TabBridgeResponse{Payload: inboxReceiptPayload(key, tabID, session, rreceipt)}
+			}
+		}
+	}
+	return gatewayInboxCoded(http.StatusConflict, "receipt_unconfirmed",
+		"the receipt cannot be confirmed (expired past the dedup deadline, restart loss, or the target session is no longer held) — this is not evidence that the item was not enqueued")
+}
+
+// tabRouteSessionPath resolves the session the route tab currently holds
+// (local tab first, then the remote registry).
+func (a *App) tabRouteSessionPath(tabID string) string {
+	a.mu.RLock()
+	tab := a.tabs[tabID]
+	local := tab != nil && a.tabs[tab.ID] == tab
+	path := ""
+	if local {
+		path = strings.TrimSpace(tab.SessionPath)
+	}
+	a.mu.RUnlock()
+	if local && path != "" {
+		return path
+	}
+	a.registry.Mu.Lock()
+	defer a.registry.Mu.Unlock()
+	if remote := a.registry.Tabs[tabID]; remote != nil {
+		return strings.TrimSpace(remote.Routing.CurrentPath)
+	}
+	return ""
+}

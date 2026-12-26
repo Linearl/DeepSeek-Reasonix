@@ -250,6 +250,14 @@ func (b gatewayTabBridge) SubscribeTabEvents(ctx context.Context) (<-chan []byte
 	return b.a.gatewaySubscribeTabEvents(ctx)
 }
 
+func (b gatewayTabBridge) TabInboxSubmit(tabID, deviceID string, body []byte) servepool.TabBridgeResponse {
+	return b.a.gatewayTabInboxSubmit(tabID, deviceID, body)
+}
+
+func (b gatewayTabBridge) TabInboxReceipt(tabID, key, session string) servepool.TabBridgeResponse {
+	return b.a.gatewayTabInboxReceipt(tabID, key, session)
+}
+
 // installServePoolTabBridge wires the app-owned tab bridge into the gateway
 // (tl2222). Called from startServePool next to the other gates.
 func (a *App) installServePoolTabBridge(gw *servepool.Gateway) {

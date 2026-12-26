@@ -29,6 +29,15 @@ import (
 //	                              pass-through for approval and ask cards,
 //	                              each equivalent to the desktop card's own
 //	                              button)
+//	POST /tabs/<id>/inbox         tl2515: submit a follow-up FENCED to this
+//	                              desktop tab (session-pinned target fence,
+//	                              idempotency-key dedup, receipt payload;
+//	                              desktop rejection never falls through to
+//	                              a project serve)
+//	GET  /tabs/<id>/inbox/receipt tl2515: look up the operation receipt by
+//	                              ?key= (&session= pin); 200 confirms,
+//	                              409 receipt_unconfirmed means "cannot
+//	                              confirm", never "not enqueued"
 //
 // A missing bridge (gateway started without the desktop wiring) answers 503
 // so remote clients can tell "endpoint exists, desktop side not wired" from
@@ -154,6 +163,29 @@ type TabBridge interface {
 	// carries one encoded JSON value per frame, and the unsubscribe func
 	// must be called when the stream ends.
 	SubscribeTabEvents(ctx context.Context) (<-chan []byte, func(), error)
+	// TabInboxSubmit answers POST /tabs/<id>/inbox (tl2515): a follow-up
+	// submission FENCED to this desktop tab. The desktop verifies the target
+	// at the final enqueue point; a desktop rejection NEVER forwards to a
+	// project serve — the route has no /p/ component, so the proxy path is
+	// structurally unreachable. body is {"session","input","display",
+	// "intent","idempotencyKey"}; session pins the expected session path and
+	// is required (it is the fence that stops a send from landing in a tab
+	// the desktop user switched away). Success renders the unified receipt
+	// payload {operationKey,tabId,sessionPath,itemId,disposition,position,
+	// paused,idempotent?} where idempotent=true marks 原记录重放 (replay of
+	// the original record) against 初次受理 (fresh acceptance); errors stay
+	// in the coded family (missing_session, missing_idempotency_key,
+	// missing_input, unsupported_intent, inbox_not_submitted,
+	// inbox_idempotency_conflict, inbox_idempotency_target_conflict).
+	TabInboxSubmit(tabID, deviceID string, body []byte) TabBridgeResponse
+	// TabInboxReceipt answers GET /tabs/<id>/inbox/receipt?key=…&session=…
+	// (tl2515): a lookup against the ORIGINAL holder or its durable record —
+	// never against an arbitrary project queue. 200 + the receipt payload
+	// confirms the operation; code receipt_unconfirmed (409) means the
+	// receipt cannot be confirmed (expired past the 7-day dedup deadline,
+	// restart loss, or target gone) and MUST NOT be read by clients as "the
+	// item was not enqueued".
+	TabInboxReceipt(tabID, key, session string) TabBridgeResponse
 }
 
 // SetTabBridge installs the desktop tab bridge. Call before serving traffic.
@@ -296,4 +328,68 @@ func (g *Gateway) handleTabsEvents(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	g.serveVirtualEvents(w, r, src)
+}
+
+// isTabRouteSuffix reports whether path is exactly /tabs/<id>/<suffix> for a
+// non-empty, slash-free tab id. The tl2515 inbox routes sit on this shape;
+// the generic action skeleton keeps its own parsing.
+func isTabRouteSuffix(path, suffix string) bool {
+	rest, found := strings.CutPrefix(path, "/tabs/")
+	if !found {
+		return false
+	}
+	tabID, ok := strings.CutSuffix(rest, "/"+suffix)
+	return ok && tabID != "" && !strings.Contains(tabID, "/")
+}
+
+// handleTabInboxSubmit answers POST /tabs/<id>/inbox (tl2515). The body rides
+// the same 8 MiB budget as the /p/<id>/inbox gate (one input family), not the
+// 64 KiB action cap — submissions are payloads, not control-plane messages.
+func (g *Gateway) handleTabInboxSubmit(w http.ResponseWriter, r *http.Request, tabID string) {
+	if g.tabBridge == nil {
+		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{
+			"error": "desktop tab bridge is not wired",
+		})
+		return
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, gatewayInboxBodyLimit))
+	_ = r.Body.Close()
+	if err != nil {
+		writeJSONStatus(w, http.StatusBadRequest, map[string]string{
+			"error": "read inbox body: " + err.Error(),
+			"code":  "invalid_body",
+		})
+		return
+	}
+	// The audit identity rides the transport header (tl2219), never the
+	// client-controlled body — same rule as POST /tabs/open.
+	deviceID := strings.TrimSpace(r.Header.Get(deviceIDHeader))
+	resp := g.tabBridge.TabInboxSubmit(tabID, deviceID, raw)
+	writeTabBridgeResponse(w, resp, http.StatusConflict, map[string]any{
+		"error": "inbox submit failed",
+		"code":  "inbox_not_submitted",
+	})
+}
+
+// handleTabInboxReceipt answers GET /tabs/<id>/inbox/receipt (tl2515).
+func (g *Gateway) handleTabInboxReceipt(w http.ResponseWriter, r *http.Request, tabID string) {
+	if g.tabBridge == nil {
+		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{
+			"error": "desktop tab bridge is not wired",
+		})
+		return
+	}
+	key := strings.TrimSpace(r.URL.Query().Get("key"))
+	if key == "" {
+		writeJSONStatus(w, http.StatusBadRequest, map[string]string{
+			"error": "the key query parameter is required",
+			"code":  "missing_key",
+		})
+		return
+	}
+	resp := g.tabBridge.TabInboxReceipt(tabID, key, strings.TrimSpace(r.URL.Query().Get("session")))
+	writeTabBridgeResponse(w, resp, http.StatusConflict, map[string]any{
+		"error": "receipt lookup failed",
+		"code":  "receipt_unconfirmed",
+	})
 }

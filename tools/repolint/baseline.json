@@ -2,16 +2,21 @@
   "limits": {
     "banner": 194,
     "commented-code": 5,
-    "complexity": 2804,
+    "complexity": 2805,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
+<<<<<<< HEAD
     "essay": 22619,
     "file-size": 177046,
+=======
+    "essay": 22666,
+    "file-size": 177034,
+>>>>>>> feat-tl2515-targeted-delivery
     "function-size": 19902,
     "layering": 3,
     "marker": 0,
     "narrative": 189,
-    "struct-state": 226,
+    "struct-state": 227,
     "test-file-size": 57365
   },
   "files": {
@@ -75,8 +80,8 @@
       "essay": 1
     },
     "desktop/app.go": {
-      "essay": 74,
-      "struct-state": 2
+      "essay": 75,
+      "struct-state": 3
     },
     "desktop/app_binding_snapshot.go": {
       "essay": 24
@@ -263,7 +268,7 @@
     "desktop/binds_turn.go": {
       "complexity": 1,
       "essay": 43,
-      "file-size": 2198,
+      "file-size": 2216,
       "function-size": 20
     },
     "desktop/binds_workspace.go": {
@@ -643,6 +648,12 @@
     },
     "desktop/frontend/src/lib/useTranscriptKernel.ts": {
       "file-size": 447
+    },
+    "desktop/gateway_inbox_target.go": {
+      "essay": 9
+    },
+    "desktop/gateway_inbox_target_tl2515_test.go": {
+      "essay": 7
     },
     "desktop/gateway_tabs_bridge.go": {
       "banner": 3,
@@ -6667,9 +6678,9 @@
       "essay": 4
     },
     "internal/servepool/gateway.go": {
-      "complexity": 3,
-      "essay": 79,
-      "file-size": 411,
+      "complexity": 4,
+      "essay": 81,
+      "file-size": 420,
       "layering": 1,
       "narrative": 1
     },
@@ -6696,8 +6707,11 @@
       "essay": 11
     },
     "internal/servepool/gateway_tabs.go": {
-      "essay": 35,
+      "essay": 59,
       "narrative": 2
+    },
+    "internal/servepool/gateway_tabs_inbox_tl2515_test.go": {
+      "essay": 3
     },
     "internal/servepool/gateway_tabs_tl2222_test.go": {
       "essay": 5
@@ -6893,6 +6907,9 @@
     },
     "internal/sessioninbox/held_queued_test.go": {
       "essay": 2
+    },
+    "internal/sessioninbox/idempotency_retention_tl2515_test.go": {
+      "essay": 1
     },
     "internal/sessioninbox/idempotency_store.go": {
       "essay": 3
