@@ -1018,7 +1018,10 @@ export const CHECKS = [
   // agent（dispatch 分类）、completion（报告/宣称）；上游 merge 若把
   // IsNoTestsRun 调用或 no_tests 分类静默还原为纯退出码判定，零用例盲区
   // 即回归——TestBuildZeroCaseRunDoesNotProveTheChange 是破坏即红面。
-  { feature: "tl2392 零用例输出判定（go test 固定摘要特征，fail-open）", file: "internal/evidence/verification_output.go", patterns: ["func IsNoTestsRun", "goTestOutputShowsNoTests", "bashSegmentIsTestRunner"] },
+  // tl2487（c0062fcab8 扩容批）：goTestOutputShowsNoTests 被 InduceGoTestFacts
+  // 逐包归纳六类架构替代（旧启发式函数退役），锚换代为新判定入口。
+  { feature: "tl2392 零用例输出判定（go test 固定摘要特征，fail-open；tl2487 逐包归纳六类换代）", file: "internal/evidence/verification_output.go", patterns: ["func IsNoTestsRun", "bashSegmentIsTestRunner"] },
+  { feature: "tl2487 逐包归纳（InduceGoTestFacts 文本+-json 双流 + JudgeTestHits）", file: "internal/evidence/go_test_facts.go", patterns: ["func InduceGoTestFacts", "func JudgeTestHits"] },
   { feature: "tl2392 dispatch 分类（exit 0 零用例→no_tests，退出码缺失→not_run）", file: "internal/agent/tool_dispatch.go", patterns: ["evidence.IsNoTestsRun(bashCommandFromArgs(plan.evidenceArgs), detailed.Output)", "tool.ShellVerificationNoTests"] },
   { feature: "tl2392 完成报告（no_tests_run 缺口 + no_tests 不计通过）", file: "internal/completion/report.go", patterns: ["GapNoTestsRun", "evidence.VerificationNoTests"] },
   { feature: "tl2392 宣称核验（零用例运行的 verified 宣称不背书）", file: "internal/completion/claim.go", patterns: ["executed no tests"] },
