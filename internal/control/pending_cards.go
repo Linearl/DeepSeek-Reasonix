@@ -253,6 +253,23 @@ func (c *Controller) PendingAskQuestions(promptID string) []event.AskQuestion {
 	return c.pendingAskQuestions(promptID)
 }
 
+// PendingApprovalDetail snapshots a live approval's summary for the tl2516
+// pending-prompt snapshot: the tool and subject lines the desktop card shows,
+// plus the approval-side kind label (tool | plan | recovery | write_access;
+// empty = tool). ok=false when promptID is not a live user-decidable approval
+// (the caller renders the entry status-only — 无详情的类型只显示状态).
+func (c *Controller) PendingApprovalDetail(promptID string) (tool, subject, approvalKind string, ok bool) {
+	p := c.approval.peek(promptID)
+	if p.reply == nil {
+		return "", "", "", false
+	}
+	kind := p.kind
+	if kind == "" {
+		kind = "tool"
+	}
+	return p.tool, p.subject, kind, true
+}
+
 func emptyAskAnswers(questions []event.AskQuestion) []event.AskAnswer {
 	out := make([]event.AskAnswer, 0, len(questions))
 	for _, q := range questions {

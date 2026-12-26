@@ -110,6 +110,16 @@ func (f *fakeTabBridgeTL2222) TabAction(tabID, action, deviceID string, body []b
 	return f.actionResp
 }
 
+// TabPrompts/TabPromptDetail satisfy the tl2516 interface extension with a
+// definite coded failure — tl2222-era tests never expect these to succeed.
+func (f *fakeTabBridgeTL2222) TabPrompts(string) TabBridgeResponse {
+	return TabBridgeResponse{Status: http.StatusServiceUnavailable, Code: "prompts_failed", Message: "not wired in this fixture"}
+}
+
+func (f *fakeTabBridgeTL2222) TabPromptDetail(string, string) TabBridgeResponse {
+	return TabBridgeResponse{Status: http.StatusServiceUnavailable, Code: "prompts_failed", Message: "not wired in this fixture"}
+}
+
 func (f *fakeTabBridgeTL2222) SubscribeTabEvents(ctx context.Context) (<-chan []byte, func(), error) {
 	f.mu.Lock()
 	f.subs++
@@ -148,6 +158,9 @@ func TestTabsEndpointsAuthTL2222(t *testing.T) {
 		{http.MethodPost, "/tabs/tab-1/approve"},
 		{http.MethodPost, "/tabs/tab-1/deny"},
 		{http.MethodPost, "/tabs/tab-1/answer"},
+		// tl2516 snapshot/reconcile reads sit behind the same bearer check.
+		{http.MethodGet, "/tabs/tab-1/prompts"},
+		{http.MethodGet, "/tabs/tab-1/prompts/7"},
 	}
 	for _, rt := range routes {
 		req, err := http.NewRequest(rt.method, ts.URL+rt.path, strings.NewReader("{}"))

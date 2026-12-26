@@ -107,6 +107,9 @@ type Controller struct {
 	promptResolveMu    sync.Mutex
 	promptRuntimeEpoch string
 	promptOwner        PendingPromptOwner
+	// promptLedger (tl2516): per-request final-decision read model, fed at the
+	// decision choke points; cancel/timeout never write here. See prompt_ledger.go.
+	promptLedger promptLedgerState
 	runner             agent.Runner
 	executor           *agent.Agent
 	// ctxSnapshotMemo (tl2255) memoizes whole ContextMaintenanceSnapshot
@@ -3181,6 +3184,10 @@ func (c *Controller) Turn() int {
 }
 
 func (c *Controller) recordDecisionReceipt(pending pendingApproval, outcome string) {
+	// tl2516 ledger ride-along, before the executor guard: every decision path
+	// (legacy/exact/gateway) leaves a reconcilable row; non-interactive prompts
+	// (reply nil) leave none — they were never user-decidable.
+	c.recordApprovalFinalDecision(pending, outcome)
 	if c == nil || c.executor == nil || pending.reply == nil {
 		return
 	}
@@ -4327,6 +4334,10 @@ func (c *Controller) answerQuestionCheckedLocked(id string, answers []event.AskA
 	}
 	if ok {
 		c.promptOwner.Remove(id)
+		// tl2516 ledger ride-along, before the answered/dismissed branch: the
+		// dismiss+cancel arm skips the ask receipt below, so this is the only
+		// choke point every adopted ask resolution crosses.
+		c.recordAskFinalDecision(id, answers)
 		// An answer batch with no selections is the explicit "skip and continue
 		// chat" path. End the current turn instead of feeding a prose dismissal
 		// back to the model and trusting it not to ask again (#6869).

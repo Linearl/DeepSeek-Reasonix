@@ -46,14 +46,18 @@ type tabActionDecisionRequest struct {
 	Reason string `json:"reason"`
 }
 
-// tabActionAnswerRequest is the answer body. text is the free-text reply —
-// the same mapping the desktop ask card's custom answer uses (the text
-// becomes the Selected value of every question in the batch). requestId is
-// optional: with one pending ask it is redundant; with several it picks the
-// target (its absence with several pending asks is a 409, not a guess).
+// tabActionAnswerRequest is the answer body. tl2516: answers submits
+// STRUCTURED per-question answers (questionId + selected option labels, or a
+// free text per question) — the batch is validated against the pending ask's
+// REAL question set (missing/duplicate/unknown ids, out-of-option labels,
+// single/multi arity) before anything touches the controller, so an invalid
+// request can never partially apply. text stays the single-question
+// custom-answer arm; a multi-question ask with bare text is a 400
+// (ambiguous_answer), never a same-text-to-every-question copy.
 type tabActionAnswerRequest struct {
-	Text      string `json:"text"`
-	RequestID string `json:"requestId"`
+	Text      string                `json:"text"`
+	RequestID string                `json:"requestId"`
+	Answers   []tabActionAnswerItem `json:"answers"`
 }
 
 // tabActionApprove answers a pending approval with allow (allow-once scope —
@@ -97,17 +101,19 @@ func tabActionDeny(a *App, tabID, deviceID string, body []byte) servepool.TabBri
 	return a.resolveTabPassThrough(decision)
 }
 
-// tabActionAnswer answers a pending ask with free text (the ask card's
-// custom-answer arm). Empty text is rejected — the no-selection batch is the
-// desktop dismiss path, and a remote client must never dismiss by accident.
+// tabActionAnswer answers a pending ask. tl2516: the structured arm submits
+// per-question answers validated against the live question set (zero effect on
+// any validation failure); the text arm survives for exactly-one-question asks
+// (the ask card's custom-answer mapping) and is a coded 400 on multi-question
+// asks — a remote client must never broadcast one text over several questions.
 func tabActionAnswer(a *App, tabID, deviceID string, body []byte) servepool.TabBridgeResponse {
 	req, resp := decodeTabActionBody[tabActionAnswerRequest](body)
 	if resp != nil {
 		return *resp
 	}
 	text := strings.TrimSpace(req.Text)
-	if text == "" {
-		return codedTabActionError(http.StatusBadRequest, "missing_input", "text is required")
+	if text == "" && len(req.Answers) == 0 {
+		return codedTabActionError(http.StatusBadRequest, "missing_input", "text or answers is required")
 	}
 	tab, ctrl := a.tabAndCtrlByID(tabID)
 	if tab == nil {
@@ -117,7 +123,7 @@ func tabActionAnswer(a *App, tabID, deviceID string, body []byte) servepool.TabB
 		return codedTabActionError(http.StatusConflict, "workspace_starting", "the tab's controller is not ready")
 	}
 	requestID := strings.TrimSpace(req.RequestID)
-	if requestID == "" {
+	if requestID == "" && len(req.Answers) == 0 {
 		// Resolve THE pending ask; several pending asks make the target
 		// ambiguous and the answer must not guess.
 		askID, ambiguous := solePendingAskID(ctrl)
@@ -130,15 +136,36 @@ func tabActionAnswer(a *App, tabID, deviceID string, body []byte) servepool.TabB
 		}
 		requestID = askID
 	}
+	if requestID == "" {
+		return codedTabActionError(http.StatusBadRequest, "missing_input", "requestId is required with structured answers")
+	}
 	questions := pendingAskQuestionsFor(ctrl, requestID)
 	if questions == nil {
+		// tl2516 reconcile: a decided ask has no live questions — compare the
+		// retry against the adopted ledger answers before any conflict.
+		if resp, handled := a.reconcileDecidedAnswer(ctrl, requestID, req.Answers); handled {
+			return resp
+		}
 		return codedTabActionError(http.StatusConflict, "kind_mismatch",
 			fmt.Sprintf("request %q is not a pending ask", requestID))
 	}
-	answers := make([]event.AskAnswer, 0, len(questions))
+	var answers []event.AskAnswer
+	if len(req.Answers) > 0 {
+		answers, resp = validateStructuredAnswers(questions, req.Answers)
+		if resp != nil {
+			return *resp
+		}
+	} else {
+		// Single-question text arm (multi-question text is rejected above via
+		// the explicit answers requirement — no same-text broadcast).
+		if len(questions) != 1 {
+			return codedTabActionError(http.StatusBadRequest, "ambiguous_answer",
+				fmt.Sprintf("request %q carries %d questions; submit per-question answers", requestID, len(questions)))
+		}
+		answers = []event.AskAnswer{{QuestionID: questions[0].ID, Selected: []string{text}}}
+	}
 	var headers []string
 	for _, q := range questions {
-		answers = append(answers, event.AskAnswer{QuestionID: q.ID, Selected: []string{text}})
 		if h := strings.TrimSpace(q.Header); h != "" {
 			headers = append(headers, h)
 		} else if p := strings.TrimSpace(q.Prompt); p != "" {
@@ -213,6 +240,12 @@ func (a *App) resolveTabPassThrough(d tabPassThroughDecision) servepool.TabBridg
 		}
 	}
 	if identity == nil {
+		// tl2516 reconcile: ledger row = authoritative final (same retry replays,
+		// opposite/different retry = coded conflict with the final); bare tombstone
+		// = resolved_unknown; full miss falls through to no_pending_request.
+		if resp, handled := a.reconcileDecidedRequest(ctrl, d); handled {
+			return resp
+		}
 		return codedTabActionError(http.StatusConflict, "no_pending_request",
 			fmt.Sprintf("no pending request %q on this tab", d.requestID))
 	}

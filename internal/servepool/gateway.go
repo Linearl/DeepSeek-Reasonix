@@ -358,6 +358,22 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.handleTabInboxSubmit(rec, r, strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/tabs/"), "/inbox"))
 	case r.Method == http.MethodGet && isTabRouteSuffix(r.URL.Path, "inbox/receipt"):
 		g.handleTabInboxReceipt(rec, r, strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/tabs/"), "/inbox/receipt"))
+	// tl2516: GET /tabs/<id>/prompts snapshot; after the exact /tabs and
+	// /tabs/events matches so neither is shadowed.
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/tabs/") && strings.HasSuffix(r.URL.Path, "/prompts"):
+		g.handleTabPrompts(rec, r, strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/tabs/"), "/prompts"))
+	// tl2516: GET /tabs/<id>/prompts/<requestId> — one request's reconcile view.
+	case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/tabs/") && strings.Contains(r.URL.Path, "/prompts/"):
+		rest := r.URL.Path[strings.Index(r.URL.Path, "/tabs/")+len("/tabs/"):]
+		head, tail, ok := strings.Cut(rest, "/prompts/")
+		if !ok || strings.TrimSpace(tail) == "" || strings.Contains(tail, "/") {
+			writeJSONStatus(rec, http.StatusNotFound, map[string]string{
+				"error": "request route must be /tabs/<id>/prompts/<requestId>",
+				"code":  "tab_not_found",
+			})
+			return
+		}
+		g.handleTabPromptDetail(rec, r, head, tail)
 	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/tabs/"):
 		// POST /tabs/<id>/<action> — the extensible action skeleton
 		// (close/cancel today; later approve/answer/plan-confirm register

@@ -2,12 +2,12 @@
   "limits": {
     "banner": 194,
     "commented-code": 5,
-    "complexity": 2802,
+    "complexity": 2811,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22666,
-    "file-size": 177023,
-    "function-size": 19902,
+    "file-size": 177050,
+    "function-size": 19904,
     "layering": 3,
     "marker": 0,
     "narrative": 189,
@@ -5223,7 +5223,7 @@
     "internal/control/controller.go": {
       "complexity": 55,
       "essay": 498,
-      "file-size": 8012,
+      "file-size": 8023,
       "function-size": 900,
       "narrative": 4,
       "struct-state": 51
@@ -6673,9 +6673,10 @@
       "essay": 4
     },
     "internal/servepool/gateway.go": {
-      "complexity": 1,
+      "complexity": 10,
       "essay": 81,
-      "file-size": 347,
+      "file-size": 363,
+      "function-size": 2,
       "layering": 1,
       "narrative": 1
     },
