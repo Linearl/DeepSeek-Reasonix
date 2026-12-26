@@ -710,16 +710,16 @@ func (a *App) remoteInboxTarget(target InboxTargetView) (*http.Client, string, e
 
 // EnqueueInboxFollowupForTarget is additive; older bindings retain their APIs.
 func (a *App) EnqueueInboxFollowupForTarget(target InboxTargetView, display, submit string, invocations []InvocationRequest, key string) (InboxReceiptView, error) {
-	return a.EnqueueInboxFollowupForTargetSource(target, display, submit, invocations, key, "desktop")
+	return a.enqueueInboxFollowupForTargetSource(target, display, submit, invocations, key, "desktop")
 }
 
-// EnqueueInboxFollowupForTargetSource is EnqueueInboxFollowupForTarget with
+// enqueueInboxFollowupForTargetSource is EnqueueInboxFollowupForTarget with
 // an explicit envelope Source (tl2515): the gateway tab route stamps
 // "gateway-inbox:<device>" so the drain merge groups remote sends
 // structurally (the same convention as the /p/<id>/inbox gate). The target
 // verification contract is identical — the FINAL enqueue point re-captures
 // the target and rejects any drift; a remote tab keeps its route fencing.
-func (a *App) EnqueueInboxFollowupForTargetSource(target InboxTargetView, display, submit string, invocations []InvocationRequest, key, source string) (InboxReceiptView, error) {
+func (a *App) enqueueInboxFollowupForTargetSource(target InboxTargetView, display, submit string, invocations []InvocationRequest, key, source string) (InboxReceiptView, error) {
 	if strings.TrimSpace(key) == "" {
 		return InboxReceiptView{}, inboxNotSubmitted(fmt.Errorf("idempotency key required"))
 	}

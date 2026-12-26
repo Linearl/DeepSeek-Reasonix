@@ -4,7 +4,7 @@ package main
 //
 // 三条硬约束（任务书/交接原文）：
 //   1. 目标核实放在最终入队处——提交路径 = CaptureInboxTarget（围栏①）+
-//      EnqueueInboxFollowupForTargetSource 的重捕对比（围栏②，最终入队点）+
+//      enqueueInboxFollowupForTargetSource 的重捕对比（围栏②，最终入队点）+
 //      控制器 ExpectedSessionPath（围栏③）。任何一层不匹配都是 coded 拒收。
 //   2. 桌面拒收绝不转投普通项目——本路由无 /p/ 分量，代理路径结构性不可达；
 //      拒收即终局，不得新开标签重投。
@@ -196,7 +196,7 @@ func (a *App) gatewayTabInboxSubmit(tabID, deviceID string, body []byte) servepo
 		source = "gateway-inbox:" + device
 	}
 	// 围栏②：最终入队处重捕对比 + 控制器 ExpectedSessionPath 围栏③。
-	receipt, err := a.EnqueueInboxFollowupForTargetSource(target, strings.TrimSpace(req.Display), input, nil, key, source)
+	receipt, err := a.enqueueInboxFollowupForTargetSource(target, strings.TrimSpace(req.Display), input, nil, key, source)
 	if err != nil {
 		if code, coded := inboxErrorCodeFor(err); coded {
 			// coded 家族 = 确定性未提交（目标变化/只读/容量/暂停/幂等冲突…）：
