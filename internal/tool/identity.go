@@ -100,6 +100,9 @@ var forkCollabToolNames = []string{
 	// tl2473：生图工具（experimental_image_gen 门控注册）——开关开时进
 	// registry，身份必须可查（同 tasklist 先例）。
 	"generate_image",
+	// tl2528：语音合成工具（experimental_tts 门控注册）——开关开时进
+	// registry，身份必须可查（同 generate_image 先例）。
+	"generate_speech",
 }
 
 // KnownToolNames combines compile-time built-ins with host-managed identities.

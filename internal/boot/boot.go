@@ -1349,6 +1349,21 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 			},
 		}))
 	}
+	// tl2528: generate_speech, the TTS twin of the block above — same gating
+	// shape (off = not registered, iron rule 2), same boot-snapshot semantics,
+	// and the generated- audio saver injected here (builtin may not import
+	// control — repolint layering).
+	if cfg.Desktop.ExperimentalTTS {
+		reg.Add(builtin.NewGenerateSpeechTool(builtin.GenerateSpeechConfig{
+			WorkDir:    root,
+			Providers:  cfg.Providers,
+			ResolveKey: config.RefreshProviderCredential,
+			Proxy:      proxySpec,
+			SaveAudio: func(declaredMime string, raw []byte) (string, error) {
+				return control.SaveGeneratedAudioBytesInRoot(root, declaredMime, raw)
+			},
+		}))
+	}
 	addWebSearch(reg, cfg, entry, proxySpec, sink)
 	builtinsMs := time.Since(builtinsStart).Milliseconds()
 	// Task 413: the mcp pre-enumeration segment (host pick, enabled-plugin
