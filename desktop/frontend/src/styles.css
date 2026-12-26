@@ -45637,10 +45637,18 @@ button.statusbar__mcp:focus-visible {
   color: var(--warn, var(--accent));
   font-weight: 600;
 }
+/* tl2525：预览行截断策略显式化——单行 ellipsis（列表行 flex 上下文已有
+   min-width:0 可收缩，此处补 min-width:0 兜对话链条目等其它 flex 父级），
+   任何容器宽度/主题环境下截断必有「…」提示，杜绝无提示的中间漏字；
+   全文经行 title 与详情弹窗可读（后端 preview 本就是 160 rune+… 的首行）。 */
 .collab-inbox-panel__preview {
   font-size: var(--text-sm);
   color: var(--fg);
   word-break: break-word;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 /* 任务 980 ③：预览行可点 → 详情弹窗展示全文。按钮形态清零（原生 button 的
    边框/底色/字体全部抹掉），保留文字外观 + 可点光标 + hover 微亮提示。 */

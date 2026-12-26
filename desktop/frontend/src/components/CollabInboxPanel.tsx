@@ -1854,11 +1854,12 @@ export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeou
                     </button>
                   )}
                 </div>
-                {/* 任务 980 ③：预览行可点 → 详情弹窗展示全文（hint 明示可点）。 */}
+                {/* 任务 980 ③：预览行可点 → 详情弹窗展示全文（hint 明示可点）。
+                    tl2525：单行 ellipsis 后 title 载预览全文，hover 可读被截断部分。 */}
                 <button
                   type="button"
                   className="collab-inbox-panel__preview collab-inbox-panel__preview--btn"
-                  title={t("collabInbox.detailHint")}
+                  title={entry.preview}
                   onClick={() => void openDetail(entry)}
                 >
                   {entry.preview}
@@ -1926,7 +1927,8 @@ export function CollabInboxPanel({ bindings, directory, embedded, cleanAckTimeou
                       >
                         {contactDisplayName(entry.from)}
                       </span>
-                      <span className="collab-inbox-panel__preview">{entry.preview}</span>
+                      {/* tl2525：链内预览同走单行 ellipsis，title 载全文可读。 */}
+                      <span className="collab-inbox-panel__preview" title={entry.preview}>{entry.preview}</span>
                       <span className="collab-inbox-panel__time">{formatTime(entry.at)}</span>
                       {/* 任务 980 ③：链内条目同享详情弹窗（预览行无法再放按钮，
                           动作位补一个显式入口）。 */}
