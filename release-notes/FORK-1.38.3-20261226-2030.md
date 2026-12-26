@@ -1,6 +1,6 @@
 # Reasonix Fork 桌面版 1.38.3-20261226-2030 — Release Notes（包170）
 
-<!-- claims: fix-tl2514-precise-history,fix-tl2515-targeted-delivery,feat-tl2516-pending-snapshot,fix-tl2508-injection-ssot,fix-tl2474-gateway-todos,fix-tl2474-p1p2,feat-tl2473-image-gen,fix-tl2500-responses-roundtrip,fix-tl2487-test-hit,fix-tl2502-startup-slow,fix-tl2493-local-server-first,fix-tl2494-model-pill,fix-tl2495-inbox-pill,fix-tl2496-draft-pill,fix-tl2510-truncated-tooltip,fix-tl2511-sidebar-max400,fix-tl2485-steer-badge,fix-tl2482-inbox-sticky,fix-tl2481-mimo-yearly,fix-tl2480-avatar-presets,fix-tl2464r-chat-padding,fix-tl1234-computer-use-hook -->
+<!-- claims: feat-tl2514-precise-history,feat-tl2515-targeted-delivery,feat-tl2516-pending-snapshot,fix-tl2508-injection-ssot,fix-tl2474-gateway-todos,fix-tl2474-p1p2,feat-tl2473-image-gen,fix-tl2500-responses-roundtrip,fix-tl2487-test-hit,fix-tl2502-startup-slow,fix-tl2493-local-server-first,fix-tl2494-model-pill,fix-tl2495-inbox-pill,fix-tl2496-draft-pill,fix-tl2510-truncated-tooltip,fix-tl2511-sidebar-max400,fix-tl2485-steer-badge,fix-tl2482-inbox-sticky,fix-tl2481-mimo-yearly,fix-tl2480-avatar-presets,fix-tl2464r-chat-padding,fix-tl1234-computer-use-hook -->
 
 > 基线：包169 = `1.38.3-20261225-0030`（ancestry auto 推导）。
 > 出包点：`main-v2-stable` tip=b50cc1b8ec；范围 = 0030 之后 **22 支滚合**（多端协作 4 + GC 网关批次 1 + 执行引擎 3 + 性能稳定 1 + UI 交互 11 + 基建 2；另有 GC 端 APK 侧五件随 GrandCouncil 仓独立出包，不入本包 claims）。
