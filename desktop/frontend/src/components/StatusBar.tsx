@@ -355,14 +355,10 @@ export function StatusBar({
       ? `${t("status.balanceTitle")}: ${balance.detail}`
       : t("status.balanceTitle"))
     : t("status.balanceTitle");
-  // Task 287: plan usage readout — global store polling the VISIBLE tab's
-  // current provider (task 666), started from the first mounted surface (the
-  // status bar is always mounted). A non-plan current model renders nothing:
-  // hidden, never an error.
+  // Never paint the outgoing tab's quota before reportTab runs.
   const planView = usePlanUsageStore((s) => s.view);
   const planMatchesTab = usePlanUsageStore((s) => s.tabId === tabId);
-  // fix-provider-poll-bound 刀①：轮询连续失败暂停态——芯片在无窗口数据时
-  // 也要能显示暂停（provider 状态行可见标记，三语）。
+  // Show failed or paused reads even without a usable snapshot.
   const planPaused = usePlanUsageStore((s) => s.paused);
   const planFailed = usePlanUsageStore((s) => s.failStreak > 0);
   const reportPlanUsageTab = usePlanUsageStore((s) => s.reportTab);
