@@ -1897,7 +1897,10 @@ a[href] {
 }
 
 .layout {
-  --sidebar-width: var(--sidebar-expanded-width, clamp(264px, 18vw, 300px));
+  /* tl2511: fallback 镜像 store 的 clamp(264, 18vw, SIDEBAR_MAX_WIDTH=400)——
+     JS 侧 layoutStyle 恒内联 --sidebar-expanded-width，此处仅预水合兜底，上限
+     与 layout.ts 保持同值（单一真相源）。 */
+  --sidebar-width: var(--sidebar-expanded-width, clamp(264px, 18vw, 400px));
   --chat-min-width: 400px;
   --workspace-width: 420px;
   --workspace-resizer-width: 8px;
