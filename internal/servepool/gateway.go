@@ -57,6 +57,10 @@ type Gateway struct {
 	// selector (task 539): a desktop-held session's guided messages route
 	// into the holding tab's controller. nil keeps the plain forward.
 	inboxGate InboxGateFunc
+	// virtualSessionGate (tl2531) answers the virtual scope's session-ops
+	// routes inline for the Global-native family (gateway_virtual_session_ops.go),
+	// consulted before the owning-project forward. nil keeps the forward only.
+	virtualSessionGate VirtualSessionGateFunc
 	// tabBridge carries the tl2222 desktop-tab endpoints (GET /tabs,
 	// POST /tabs/open, GET /tabs/events, POST /tabs/<id>/<action>). The
 	// gateway runs inside the desktop process, so these answer inline from
@@ -610,10 +614,9 @@ func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail
 	case r.Method == http.MethodGet && tail == "context":
 		g.serveVirtualContext(w, src)
 	case r.Method == http.MethodGet && tail == "todos":
-		// tl2474/tl2475 Q6 + A5: a registered Todos hook answers inline (the
-		// tl2220 intentional endpoint); the nil-hook case forwards to the
-		// owning pooled serve so GC 代理模式 reads real todos under Global.
-		g.serveVirtualTodosRouted(w, r, id, src)
+		// tl2474/tl2475 Q6+A5 hook→forward chain; tl2531 adds the desktop
+		// gate first for the Global-native family.
+		g.serveVirtualTodosGated(w, r, id, src)
 	case r.Method == http.MethodPost && tail == "heartbeat":
 		// tl2244: a virtual project has no lease concept — nothing to record,
 		// nothing an (even malformed) body can corrupt. Drain the body so the
@@ -667,13 +670,15 @@ func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail
 		// ProviderCatalog merge segment is skipped (nil catalog — plugin
 		// descriptors are controller state a virtual scope does not have).
 		g.serveVirtualModels(w)
-	case (r.Method == http.MethodPost && tail == "attachments") || (r.Method == http.MethodGet && tail == "attachment"):
-		// tl2474 P1: GC 代理模式 image upload/read-back; the pre-fix
-		// unhandled-route 501 was the "图片上传失败: HTTP 501" report.
-		g.forwardVirtualAttachment(w, r, id, tail, src)
+	case virtualSessionOpRoute(r.Method, tail):
+		// tl2474 upload/read-back + tl2531 session ops: the desktop gate
+		// answers Global-native sessions first; the forward stays the
+		// fallback (gateway_virtual_session_ops.go).
+		g.virtualSessionOp(w, r, id, tail, tail, src)
 	default:
 		writeJSONStatus(w, http.StatusNotImplemented, map[string]string{
-			"error": "virtual project supports GET /sessions, POST /resume, GET /history, GET /events, GET /status, GET /context, GET /todos, POST /heartbeat, POST /inbox/items, GET /models, POST /attachments, GET /attachment only",
+			"error": "virtual project supports GET /sessions, POST /resume, GET /history, GET /events, GET /status, GET /context, GET /todos, POST /heartbeat, POST /inbox/items, GET /models, POST /attachments, GET /attachment, POST /model, POST /tool-approval-mode, POST /composer-profile, POST /submit only",
+			"code":  "route_not_implemented",
 		})
 	}
 }

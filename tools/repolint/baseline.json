@@ -6,7 +6,7 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22664,
-    "file-size": 177044,
+    "file-size": 177049,
     "function-size": 19904,
     "layering": 3,
     "marker": 0,
@@ -6675,7 +6675,7 @@
     "internal/servepool/gateway.go": {
       "complexity": 10,
       "essay": 79,
-      "file-size": 344,
+      "file-size": 349,
       "function-size": 2,
       "layering": 1,
       "narrative": 1

@@ -1,8 +1,10 @@
-// tl2474 virtual-scope forwarding: the attachment routes (P1) and the
-// todos route (A5), plus the shared lazy-open forward block, session
-// selector and owning-project resolution — one implementation per
-// concern, so spawn/port/auth semantics cannot drift between the
-// real-project proxy path (handleProxy) and the virtual forwards.
+// tl2474 virtual-scope forwarding: the todos route (A5), plus the shared
+// lazy-open forward block, session selector and owning-project resolution —
+// one implementation per concern, so spawn/port/auth semantics cannot drift
+// between the real-project proxy path (handleProxy) and the virtual forwards.
+// tl2531: the attachment routes moved to virtualSessionOp (desktop session
+// gate first, this forward ladder as the fallback); forwardVirtualTodos is
+// reached through serveVirtualTodosRouted behind the same gate.
 package servepool
 
 import (
@@ -76,44 +78,10 @@ func (g *Gateway) virtualOwningProject(sessionPath string) string {
 	return ""
 }
 
-// forwardVirtualAttachment routes the virtual scope's attachment upload
-// (POST /p/<id>/attachments) and read-back (GET /p/<id>/attachment) to the
-// pooled project serve that owns the bound session (tl2474 P1). A session
-// whose directory no registered project's session dir owns has no serve to
-// forward to and answers the definite JSON 501 (tl2212 semantics), and an
-// unbound foreground answers the same 400 "POST /resume first" contract as
-// /history and /inbox/items.
-func (g *Gateway) forwardVirtualAttachment(w http.ResponseWriter, r *http.Request, id, tail string, src *VirtualSource) {
-	path, ok, ambiguous := g.virtualSelectedSessionPath(r, id, src)
-	if ambiguous {
-		writeJSONStatus(w, http.StatusConflict, ambiguousSessionBody())
-		return
-	}
-	if !ok {
-		writeJSONStatus(w, http.StatusBadRequest, map[string]string{
-			"error": "no session bound (POST /resume first)",
-		})
-		return
-	}
-	projectID := g.virtualOwningProject(path)
-	if projectID == "" {
-		writeJSONStatus(w, http.StatusNotImplemented, map[string]string{
-			"error": "bound session is not backed by a pooled project serve; attachments have no forward target",
-		})
-		return
-	}
-	g.forwardToServe(w, r, projectID, tail)
-}
-
 // forwardVirtualTodos routes the virtual scope's GET /todos to the pooled
-// project serve that owns the bound session (tl2474 A5, the GC 待办 API
-// premise). The VirtualSource.Todos hook stays first when registered (the
-// landed inline design); this forward is the nil-hook wiring, because the
-// hook's return-a-slice form has neither request context nor sight of the
-// gateway-held resume binding — polling serve JSON inside it would duplicate
-// the proxy auth dance. Same selector ladder as the attachment forward; both
-// miss cases keep explicit JSON 501s (the tl2220 degrade family — a
-// capability gap, never a silent 404), with the resume-first next step named.
+// serve owning the bound session (tl2474 A5). The tl2531 desktop gate sits
+// above it; the attachment routes moved to virtualSessionOp
+// (gateway_virtual_session_ops.go) with the same resolve ladder.
 func (g *Gateway) forwardVirtualTodos(w http.ResponseWriter, r *http.Request, id string, src *VirtualSource) {
 	path, ok, ambiguous := g.virtualSelectedSessionPath(r, id, src)
 	if ambiguous {
@@ -123,6 +91,7 @@ func (g *Gateway) forwardVirtualTodos(w http.ResponseWriter, r *http.Request, id
 	if !ok {
 		writeJSONStatus(w, http.StatusNotImplemented, map[string]string{
 			"error": "no pooled session bound; POST /resume first, then GET /todos",
+			"code":  "no_session_bound",
 		})
 		return
 	}
@@ -130,6 +99,7 @@ func (g *Gateway) forwardVirtualTodos(w http.ResponseWriter, r *http.Request, id
 	if projectID == "" {
 		writeJSONStatus(w, http.StatusNotImplemented, map[string]string{
 			"error": "bound session is not backed by a pooled project serve; todos have no forward target",
+			"code":  "no_forward_target",
 		})
 		return
 	}
