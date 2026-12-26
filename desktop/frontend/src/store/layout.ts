@@ -25,7 +25,10 @@ const SIDEBAR_COLLAPSED_KEY = "reasonix.sidebar.collapsed";
 const RIGHT_DOCK_USER_WIDTH_ACTIVE_KEY = "reasonix.rightDock.userWidthActive";
 const SIDEBAR_DEFAULT_WIDTH = 264;
 export const SIDEBAR_MIN_WIDTH = 264;
-export const SIDEBAR_MAX_WIDTH = 300;
+// tl2511（tl2483 方案 B，用户拍板 400 档）：拖宽上限 300→400——用户「想看到
+// 更多字」时可以拖宽（orca 上限 500，我方取保守 400）；264 下限不动。响应式
+// 默认宽（视口 18% clamp 到本上限）随之在宽视口（>~1667px）自然抬升。
+export const SIDEBAR_MAX_WIDTH = 400;
 const SIDEBAR_VIEWPORT_RATIO = 0.18;
 
 const RIGHT_DOCK_TREE_DEFAULT_WIDTH = 300;
