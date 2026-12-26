@@ -1,24 +1,12 @@
+// tl2474 P1: the virtual "global" scope had no attachment routes, so GC 代理模式
+// image upload (POST /p/global/attachments) hit the unhandled-route 501 — the
+// "图片上传失败: HTTP 501" report — while a real project's same routes proxied
+// through fine. The registered routes forward to the pooled project serve that
+// owns the bound session. Red-first evidence: the forward test failed with
+// "POST /p/global/attachments -> 501, want 200" before the cases existed. The
+// 501 degrade contract for deliberately-unregistered routes (capabilities, the
+// GC 台账判例) is pinned by TestGatewayVirtualUnregisteredRoutesAnswer501.
 package servepool
-
-// tl2474 P1: the virtual "global" scope had no attachment routes, so GC's
-// image upload in 代理模式 (POST /p/global/attachments) hit the unhandled-route
-// fallthrough and answered HTTP 501 — while a real project's /attachments
-// proxied through fine (serve has had the endpoint since tl2277). The fix
-// registers both read-side and write-side routes on the virtual scope and
-// forwards them to the pooled project serve that owns the currently bound
-// session: POST /attachments saves the upload into that project's workspace
-// (the @ref a later inbox/submit message resolves), GET /attachment streams
-// the saved image back.
-//
-// A6 red-first evidence (this file, before the gateway cases existed):
-// TestGatewayVirtualAttachmentsForwardToOwningProjectServe failed with
-// "POST /p/global/attachments -> 501, want 200" — the exact GC report shape
-// ("图片上传失败: HTTP 501 Not Implemented").
-//
-// The 501 degrade contract itself stays pinned by
-// TestGatewayVirtualUnregisteredRoutesAnswer501: routes the virtual scope
-// deliberately does not implement (capabilities — the GC 台账判例) must keep
-// answering the explicit JSON 501, never a silent 404/200.
 
 import (
 	"encoding/base64"
@@ -199,9 +187,8 @@ func TestGatewayVirtualAttachmentsForwardToOwningProjectServe(t *testing.T) {
 		t.Fatalf("upload body = %q, want the serve's @ref", body)
 	}
 	// The forward lands on the serve's route; the gateway's own ?token= must
-	// not leak upstream. (The per-project reasonix_token cookie only rides
-	// along when the pooled record carries a token — production spawns always
-	// do; this harness forces a record without one.)
+	// not leak upstream. (The per-project cookie rides along only when the
+	// pooled record carries a token — production spawns do; this harness does not.)
 	if method, path, _, token := probe.last(); method != http.MethodPost || path != "/attachments" || token != "" {
 		t.Fatalf("forwarded request = %s %s token=%q, want POST /attachments with no gateway token", method, path, token)
 	}
@@ -236,7 +223,7 @@ func TestGatewayVirtualUnregisteredRoutesAnswer501(t *testing.T) {
 	for _, tc := range []struct {
 		method string
 		path   string
-	} {
+	}{
 		{http.MethodGet, "/p/global/capabilities"},
 		{http.MethodPost, "/p/global/capabilities"},
 	} {

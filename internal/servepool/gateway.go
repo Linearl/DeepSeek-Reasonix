@@ -579,42 +579,6 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 	g.forwardToServe(w, r, id, tail)
 }
 
-// forwardToServe lazily-opened forwarding, shared by handleProxy and the
-// virtual-scope attachment forward (tl2474 P1): Touch, validate the port,
-// pick the reverse proxy, rewrite the incoming request onto the serve's
-// "/<tail>" route, and forward with per-project auth. One block, two callers,
-// so the lazy-spawn, port-validation and auth semantics cannot drift between
-// the real-project proxy path and the virtual forwards. The auth dance: serves
-// in token mode authenticate via the reasonix_token cookie or the ?token=
-// query (checkToken) — they do not read Authorization headers, and the
-// incoming request still carries the gateway's own ?token= which must not
-// leak upstream (it would fail the serve's query check before the cookie path
-// and yield 401). The response is always written here.
-func (g *Gateway) forwardToServe(w http.ResponseWriter, r *http.Request, id, tail string) {
-	g.mgr.Touch(id)
-	port := g.mgr.Port(id)
-	if port == 0 {
-		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": "project serve not ready"})
-		return
-	}
-	proxy := g.proxyFor(id, port)
-	// Rewrite the incoming request onto the target path (prefix stripped).
-	out := r.Clone(r.Context())
-	out.URL.Path = "/" + tail
-	if out.URL.RawPath != "" {
-		out.URL.RawPath = "/" + strings.TrimPrefix(out.URL.RawPath, "/p/"+id+"/")
-	}
-	if tok := g.mgr.Token(id); tok != "" {
-		out.Header.Set("Cookie", "reasonix_token="+tok)
-		out.Header.Set("Authorization", "Bearer "+tok)
-	}
-	if q := out.URL.Query(); q.Get("token") != "" {
-		q.Del("token")
-		out.URL.RawQuery = q.Encode()
-	}
-	proxy.ServeHTTP(w, out)
-}
-
 // handleVirtual serves a virtual project's requests inline from the gateway
 // process (which for the desktop is the app itself, with direct access to
 // session data): GET /sessions lists the scope, POST /resume binds the
@@ -704,72 +668,14 @@ func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail
 		// descriptors are controller state a virtual scope does not have).
 		g.serveVirtualModels(w)
 	case (r.Method == http.MethodPost && tail == "attachments") || (r.Method == http.MethodGet && tail == "attachment"):
-		// tl2474 P1: GC 代理模式 uploads images against the virtual scope
-		// (POST /p/<id>/attachments, ReasonixApi.kt baseUrl carries the
-		// /p/<projectId>/ prefix) and reads them back (GET /attachment) — both
-		// used to fall through to the unhandled-route 501 ("图片上传失败:
-		// HTTP 501 Not Implemented") while a real project's same routes
-		// proxied through fine. A virtual project has no serve of its own: the
-		// forward targets the pooled project serve that owns the currently
-		// bound session, so the saved @ref lands in the workspace the
-		// session's later submit/inbox message resolves it against.
+		// tl2474 P1: GC 代理模式 image upload/read-back; the pre-fix
+		// unhandled-route 501 was the "图片上传失败: HTTP 501" report.
 		g.forwardVirtualAttachment(w, r, id, tail, src)
 	default:
 		writeJSONStatus(w, http.StatusNotImplemented, map[string]string{
 			"error": "virtual project supports GET /sessions, POST /resume, GET /history, GET /events, GET /status, GET /context, POST /heartbeat, POST /inbox/items, GET /models, POST /attachments, GET /attachment only",
 		})
 	}
-}
-
-// forwardVirtualAttachment routes the virtual scope's attachment upload
-// (POST /p/<id>/attachments) and read-back (GET /p/<id>/attachment) to the
-// pooled project serve that owns the bound session (tl2474 P1). The target
-// resolution mirrors the /history path selector: ?session= when present
-// (virtualResumeTarget, then the bare-name form virtualResolveSessionNameExact),
-// otherwise the virtual foreground bound by POST /resume. A session whose
-// directory no registered project's session dir owns — e.g. a global-scope
-// session with no pooled backing — has no serve to forward to and answers the
-// definite JSON 501 (tl2212 semantics), and an unbound foreground answers the
-// same 400 "POST /resume first" contract as /history and /inbox/items.
-func (g *Gateway) forwardVirtualAttachment(w http.ResponseWriter, r *http.Request, id, tail string, src *VirtualSource) {
-	session := strings.TrimSpace(r.URL.Query().Get("session"))
-	path, ok := g.virtualResumeTarget(id, session, src)
-	if !ok && session != "" {
-		// Same selector ladder as /history: the bare-name wire form GC sends
-		// resolves against the allowed dir set, with the shared 409 on an
-		// ambiguous name (tl2514).
-		var ambiguous bool
-		path, ambiguous, ok = g.virtualResolveSessionNameExact(session, src)
-		if ambiguous {
-			writeJSONStatus(w, http.StatusConflict, ambiguousSessionBody())
-			return
-		}
-	}
-	if !ok {
-		writeJSONStatus(w, http.StatusBadRequest, map[string]string{
-			"error": "no session bound (POST /resume first)",
-		})
-		return
-	}
-	dir := filepath.ToSlash(filepath.Dir(filepath.Clean(path)))
-	projectID := ""
-	for _, p := range g.mgr.Projects() {
-		pd := config.ProjectSessionDir(p.Root)
-		if pd == "" {
-			continue
-		}
-		if strings.EqualFold(filepath.ToSlash(filepath.Clean(pd)), dir) {
-			projectID = p.ID
-			break
-		}
-	}
-	if projectID == "" {
-		writeJSONStatus(w, http.StatusNotImplemented, map[string]string{
-			"error": "bound session is not backed by a pooled project serve; attachments have no forward target",
-		})
-		return
-	}
-	g.forwardToServe(w, r, projectID, tail)
 }
 
 // serveVirtualModels answers GET /p/<id>/models for a virtual project
