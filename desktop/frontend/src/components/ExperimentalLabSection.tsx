@@ -2781,11 +2781,19 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                 </SettingsOptions>
               </SettingsField>
               {/* Task 309: mailbox defaults for talk_to_session. */}
+              {/* tl2495: 幂等去重/已读回执两勾选改药丸开关（tl2493/tl2494 同面
+                  provider-capability-row__switch；行标签=轨道+文字 ≥44px 热区）。
+                  语义零改动：仍共用 SetSessionCollabMailDefaults，切换时显式携带
+                  另一项当前值（防旧值覆盖），即改即存。 */}
               <SettingsField label={t("settings.sessionCollabMailDefaults")} hint={t("settings.sessionCollabMailDefaultsHint")} icon={<Sparkles size={18} />}>
                 <div className="set-gates">
-                  <label className="set-gates__item">
+                  <label className="set-gates__item set-gates__item--pill">
                     <input
+                      className="provider-capability-row__switch"
                       type="checkbox"
+                      role="switch"
+                      aria-label={t("settings.sessionCollabMailIdempotent")}
+                      data-testid="lab-mail-idempotent"
                       checked={Boolean(s.sessionCollabMailIdempotentDefault)}
                       disabled={busy}
                       onChange={() => void apply(async () => {
@@ -2798,9 +2806,13 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                     />
                     <span className="set-gates__label">{t("settings.sessionCollabMailIdempotent")}</span>
                   </label>
-                  <label className="set-gates__item">
+                  <label className="set-gates__item set-gates__item--pill">
                     <input
+                      className="provider-capability-row__switch"
                       type="checkbox"
+                      role="switch"
+                      aria-label={t("settings.sessionCollabMailReceipt")}
+                      data-testid="lab-mail-receipt"
                       checked={Boolean(s.sessionCollabMailReceiptDefault)}
                       disabled={busy}
                       onChange={() => void apply(async () => {
