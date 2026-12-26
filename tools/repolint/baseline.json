@@ -6,7 +6,7 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22664,
-    "file-size": 177044,
+    "file-size": 177077,
     "function-size": 19904,
     "layering": 3,
     "marker": 0,
@@ -5732,7 +5732,7 @@
     "internal/evidence/evidence.go": {
       "complexity": 6,
       "essay": 24,
-      "file-size": 2351
+      "file-size": 2384
     },
     "internal/evidence/evidence_test.go": {
       "essay": 1,
