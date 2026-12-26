@@ -31,13 +31,15 @@ ok(!/provider \|\| node\.modelRef/.test(tree), "D: no provider||modelRef express
 ok(!/data-model=\{node\.modelRef\}/.test(tree), "D: no data-model stamp on an inline span");
 
 // D②: the two segments still render — heading label + side time.
-ok(tree.includes('className="project-tree__topic-label"'), "D: title segment (topic-label) present");
+// tl2510: the label span now renders through TruncatedTreeLabel — the class
+// rides the labelClassName prop instead of a bare className.
+ok(tree.includes('labelClassName="project-tree__topic-label"'), "D: title segment (topic-label) present");
 ok(tree.includes("project-tree__topic-side") && tree.includes("timeLabel"), "D: time segment (topic-side + timeLabel) present");
 // The heading block sits between the label span and the recovery badge — the
 // first thing after the label span must NOT be a model span (comments are
 // stripped first: the tl1387 comment mentions the retired tag by name).
 {
-  const start = tree.indexOf('className="project-tree__topic-label"');
+  const start = tree.indexOf('labelClassName="project-tree__topic-label"');
   const afterLabel = tree.slice(start, start + 600).replace(/\/\*[\s\S]*?\*\//g, "");
   ok(!afterLabel.includes("modelRef") && !afterLabel.includes("node.provider"), "D: nothing model-bearing renders directly after the title segment");
 }

@@ -74,6 +74,7 @@ export function Tooltip({
   block = false,
   disabled = false,
   className,
+  triggerStyle,
   delay = 180,
   wrap = false,
   maxLines = 30,
@@ -86,6 +87,10 @@ export function Tooltip({
   block?: boolean;
   disabled?: boolean;
   className?: string;
+  /** tl2510: 触发器包裹层内联样式（可选）。触发器 span 顶替了原 flex 子件的
+   *  布局职责（如 TruncatedTreeLabel 的 label 需要保持 flex:1 1 auto 推挤行尾
+   *  子件）；缺省不注入 style 键，既有挂点 DOM 逐字节不变。 */
+  triggerStyle?: CSSProperties;
   delay?: number;
   /** 任务1033: wrap-mode hover card for long text (command lines etc.) —
    *  JS word-wrap at maxWidthCh characters, capped at maxLines lines with a
@@ -240,6 +245,7 @@ export function Tooltip({
   };
   const triggerProps = {
     className: triggerClass,
+    ...(triggerStyle ? { style: triggerStyle } : null),
     "aria-describedby": open ? id : undefined,
     onMouseEnter: () => show(delay),
     onMouseLeave: scheduleHide,
