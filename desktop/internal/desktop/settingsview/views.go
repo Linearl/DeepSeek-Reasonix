@@ -114,8 +114,13 @@ type ProviderModelOverrideView struct {
 	Vision            *bool    `json:"vision"`
 	Audio             *bool    `json:"audio"`
 	Video             *bool    `json:"video"`
-	ContextWindow     int      `json:"contextWindow,omitempty"`
-	MaxOutputTokens   int      `json:"maxOutputTokens,omitempty"`
+	// OutputText/OutputImage/OutputAudio are the declared OUTPUT capabilities
+	// (tl2526 capability-driven): nil = not declared, the dialog shows defaults.
+	OutputText      *bool `json:"outputText"`
+	OutputImage     *bool `json:"outputImage"`
+	OutputAudio     *bool `json:"outputAudio"`
+	ContextWindow   int   `json:"contextWindow,omitempty"`
+	MaxOutputTokens int   `json:"maxOutputTokens,omitempty"`
 }
 type PermissionsView struct {
 	Mode  string   `json:"mode"`
