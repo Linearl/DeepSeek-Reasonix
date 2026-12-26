@@ -125,6 +125,22 @@ const (
 	imageGenOpenAI  imageGenProtocol = "openai"
 )
 
+// Response-body ceilings, one per read shape. The b64 image response is the
+// one that bites: gpt-image-2 returns a ~2-3MB base64 payload (tl2526 r2 —
+// the old 1<<20 cap truncated it and json.Unmarshal failed with "unreadable
+// image response" while config was already correct). +1 on the image shapes
+// lets the caller detect an over-cap body instead of silently parsing a
+// prefix. Task-poll and error-body reads stay small — those payloads are
+// bounded by the protocol.
+const (
+	// imageGenB64ResponseCap bounds a JSON body carrying b64 image data.
+	imageGenB64ResponseCap = (8 << 20) + 1
+	// imageGenDownloadCap bounds a raw image download (presigned URL).
+	imageGenDownloadCap = (8 << 20) + 1
+	// imageGenSmallBodyCap bounds task-poll JSON and non-200 error bodies.
+	imageGenSmallBodyCap = 1 << 20
+)
+
 // isImageGenModel was the tl2473 name-based gate (retired tl2526): the user
 // order moved detection to capability-driven — the model's declared output
 // capability (config.ProviderModelOverride.OutputImage) is the single source
@@ -471,9 +487,12 @@ func postJSON(ctx context.Context, client *http.Client, endpoint, key string, pa
 		return 0, nil, err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, imageGenB64ResponseCap))
 	if err != nil {
 		return resp.StatusCode, nil, err
+	}
+	if int64(len(body)) >= imageGenB64ResponseCap {
+		return resp.StatusCode, body, fmt.Errorf("image response exceeded %d bytes (the b64 payload was cut off mid-stream; lower n or size, or use a url-response model)", imageGenB64ResponseCap-1)
 	}
 	return resp.StatusCode, body, nil
 }
@@ -490,7 +509,7 @@ func getJSON(ctx context.Context, client *http.Client, endpoint, key string) (in
 		return 0, nil, err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, imageGenSmallBodyCap))
 	if err != nil {
 		return resp.StatusCode, nil, err
 	}
@@ -511,12 +530,15 @@ func downloadBytes(ctx context.Context, client *http.Client, rawURL string) ([]b
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, imageGenSmallBodyCap))
 		return nil, "", fmt.Errorf("download returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, (4<<20)+1))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, imageGenDownloadCap))
 	if err != nil {
 		return nil, "", err
+	}
+	if int64(len(raw)) >= imageGenDownloadCap {
+		return nil, "", fmt.Errorf("downloaded image exceeded %d bytes and was cut off", imageGenDownloadCap-1)
 	}
 	if len(raw) == 0 {
 		return nil, "", fmt.Errorf("download returned an empty image")
