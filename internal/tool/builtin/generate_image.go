@@ -13,11 +13,15 @@ package builtin
 //	           base_url configurable so a relay works; b64_json or URL result.
 //
 // Configuration rides existing provider entries (no new config surface): an
-// entry whose models are all image-generation models (isImageGenModel) is an
-// image connection — base_url, key (api_key_env slot) and model all come from
-// the entry the user already edits in Settings → Models. The first such entry
-// in config order wins; a failing first entry surfaces its error instead of
-// silently falling over to the second (non-goal N5: no smart routing).
+// entry qualifies when one of its enabled models carries the user-declared
+// 输出=图片 capability (ModelOverrides[model].OutputImage — the capability
+// dialog checkbox, tl2526; the tl2473 name-based isImageGenModel gate is
+// retired). base_url, key (api_key_env slot) and model all come from the
+// entry the user already edits in Settings → Models; mixed chat+image
+// connections work — the declared image model is what gets called. The first
+// qualifying entry in config order wins; a failing first entry surfaces its
+// error instead of silently falling over to the second (non-goal N5: no
+// smart routing).
 //
 // Gating: registered only when experimental_image_gen is on (boot.go, iron
 // rule 2) — with the switch off the tool does not exist in the registry.
@@ -104,7 +108,7 @@ type generateImageTool struct{ cfg GenerateImageConfig }
 func (generateImageTool) Name() string { return "generate_image" }
 
 func (generateImageTool) Description() string {
-	return "Generate an image from a text prompt (experimental_image_gen must be on). Uses the first image-generation connection configured in Settings → Models (models like gpt-image-* or MiniMax-*-Image); MiniMax renders asynchronously (tens of seconds), OpenAI synchronously. Parameters: prompt (required), size as WxH (default 1024x1024), n 1-4 images (default 1). Generated files are saved into the workspace attachments (.reasonix/attachments/); the result lists each saved path, and the user sees the image on the tool card. Use this instead of writing image code when the user asks for a picture."
+	return "Generate an image from a text prompt (experimental_image_gen must be on). Uses the first connection configured in Settings → Models whose model declares image output in the model capability editor (e.g. gpt-image-2 or MiniMax-*-Image); MiniMax renders asynchronously (tens of seconds), OpenAI synchronously. Parameters: prompt (required), size as WxH (default 1024x1024), n 1-4 images (default 1). Generated files are saved into the workspace attachments (.reasonix/attachments/); the result lists each saved path, and the user sees the image on the tool card. Use this instead of writing image code when the user asks for a picture."
 }
 
 func (generateImageTool) Schema() json.RawMessage {
@@ -121,48 +125,12 @@ const (
 	imageGenOpenAI  imageGenProtocol = "openai"
 )
 
-// isImageGenModel reports whether a model ID names a text-to-image model of
-// the two phase-1 families. Deliberately narrower than the chat filter's
-// generic "image" token (config.IsLikelyChatModel): generation must not
-// claim a model just because its name contains "image".
-func isImageGenModel(model string) bool {
-	tokens := strings.FieldsFunc(strings.ToLower(strings.TrimSpace(model)), func(r rune) bool {
-		return r == '-' || r == '_' || r == '.' || r == '/' || r == ':'
-	})
-	has := func(want string) bool {
-		for _, t := range tokens {
-			if t == want {
-				return true
-			}
-		}
-		return false
-	}
-	switch {
-	case has("dall"):
-		return true // dall-e-2/3
-	case has("minimax") && has("image"):
-		return true // MiniMax-H3-Image(-Highspeed)
-	case has("gpt") && has("image"):
-		return true // gpt-image-2/2.5/2.6
-	case len(tokens) >= 2 && tokens[0] == "image" && isDigits(tokens[1]):
-		return true // bare image-01 family (digits guard: "image-understand" etc. stay out)
-	}
-	return false
-}
-
-// isDigits reports whether s is a non-empty digit run (the image-NN family
-// shape).
-func isDigits(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, r := range s {
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	return true
-}
+// isImageGenModel was the tl2473 name-based gate (retired tl2526): the user
+// order moved detection to capability-driven — the model's declared output
+// capability (config.ProviderModelOverride.OutputImage) is the single source
+// of truth, so a model is image-generation-eligible exactly when the user
+// declared 输出=图片 in the capability dialog, regardless of its name. The
+// declaration tests live in generate_image_test.go (capability gating pair).
 
 // imageGenModelFamily splits the two vendors for protocol selection.
 type imageGenModelFamily string
@@ -189,11 +157,12 @@ func imageGenModelFamilyFor(model string) imageGenModelFamily {
 	return "" // unknown → caller decides by host
 }
 
-// imageGenProtocolFor decides the wire protocol for an entry: MiniMax async
-// task API when its models (or its host) are MiniMax; OpenAI images API for
-// the gpt-image / dall-e families through any base_url (relays included).
-// Mixing both families in one entry is a config error — one connection, one
-// vendor.
+// imageGenProtocolFor decides the wire protocol for the declared image models
+// of one entry: MiniMax async task API when a model (or the host) is MiniMax;
+// the OpenAI sync images API otherwise — the gpt-image / dall-e families, and
+// (tl2526, capability-driven) any custom-named declared model through a relay,
+// whose compatible gateways speak the sync images shape. Mixing both families
+// in one entry is a config error — one connection, one vendor.
 func imageGenProtocolFor(baseURL string, models []string) (imageGenProtocol, error) {
 	minimax, openai := false, false
 	for _, m := range models {
@@ -211,10 +180,8 @@ func imageGenProtocolFor(baseURL string, models []string) (imageGenProtocol, err
 		return "", fmt.Errorf("connection mixes MiniMax and OpenAI image models; use one connection per vendor")
 	case minimax || minimaxHost:
 		return imageGenMinimax, nil
-	case openai:
-		return imageGenOpenAI, nil
 	default:
-		return "", fmt.Errorf("model is not a recognised image-generation family (gpt-image-*, dall-e-*, MiniMax-*-Image, image-01)")
+		return imageGenOpenAI, nil
 	}
 }
 
@@ -227,32 +194,29 @@ type imageGenEntry struct {
 	protocol imageGenProtocol
 }
 
-// imageGenEntryFromProviders picks the first config-order entry whose model
-// list consists of image-generation models. Key resolution is NOT part of
-// selection: an entry without a key must still be found so the error can
-// point at the exact fix (B1).
+// imageGenEntryFromProviders picks the first config-order entry with a model
+// the user declared as image-output (capability-driven, tl2526). The declared
+// model — not Models[0] — is what generate_image calls, so a mixed
+// chat+image connection works. Key resolution is NOT part of selection: an
+// entry without a key must still be found so the error can point at the exact
+// fix (B1).
 func imageGenEntryFromProviders(providers []config.ProviderEntry) (imageGenEntry, bool) {
 	for i := range providers {
-		p := providers[i]
-		models := p.ModelList()
-		if len(models) == 0 {
-			continue
-		}
-		all := true
-		for _, m := range models {
-			if !isImageGenModel(m) {
-				all = false
-				break
+		p := &providers[i]
+		var declared []string
+		for _, m := range p.ModelList() {
+			if ov, ok := p.ModelOverrides[m]; ok && ov.OutputsImage() {
+				declared = append(declared, m)
 			}
 		}
-		if !all {
+		if len(declared) == 0 {
 			continue
 		}
-		protocol, err := imageGenProtocolFor(p.BaseURL, models)
+		protocol, err := imageGenProtocolFor(p.BaseURL, declared)
 		if err != nil {
 			continue
 		}
-		return imageGenEntry{name: p.Name, baseURL: p.BaseURL, model: models[0], keyEnv: p.APIKeyEnv, protocol: protocol}, true
+		return imageGenEntry{name: p.Name, baseURL: p.BaseURL, model: declared[0], keyEnv: p.APIKeyEnv, protocol: protocol}, true
 	}
 	return imageGenEntry{}, false
 }
@@ -300,9 +264,9 @@ func (t generateImageTool) ExecuteWithImages(ctx context.Context, args json.RawM
 	entry, ok := imageGenEntryFromProviders(t.cfg.Providers)
 	if !ok {
 		// B1: an unconfigured call is a readable next-step error, never a
-		// naked failure. Both halves of the fix exist: the lab switch and
-		// the custom connection form in Settings → Models.
-		return "", nil, fmt.Errorf("image generation is not configured yet: turn on the image-gen lab switch and add a connection whose model is an image model (e.g. gpt-image-2 or MiniMax-H3-Image) in Settings → Models; set its base_url and API key there")
+		// naked failure. Both halves of the fix exist: the lab switch and the
+		// capability declaration (输出=图片) in Settings → Models.
+		return "", nil, fmt.Errorf("image generation is not configured yet: turn on the image-gen lab switch, then in Settings → Models enable a model (e.g. gpt-image-2) and declare its output capability as Image; set the connection's base_url and API key there")
 	}
 	if t.cfg.ResolveKey == nil {
 		return "", nil, fmt.Errorf("image generation is not wired to a credential resolver; this is a build wiring bug")

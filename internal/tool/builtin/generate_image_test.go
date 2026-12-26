@@ -30,26 +30,65 @@ func generateImageTestConfig(saver func(declaredMime string, raw []byte) (string
 	}
 }
 
-func TestIsImageGenModelFamilies(t *testing.T) {
-	positive := []string{
-		"MiniMax-H3-Image", "MiniMax-H3-Image-Highspeed", "minimax-h3-image",
-		"gpt-image-2", "gpt-image-2.5", "gpt-image-2.6", "GPT-Image-2",
-		"dall-e-3", "DALL-E-2",
-		"image-01", "image-02",
+// tl2526 capability gating pair (break-on-red): a model is image-generation
+// eligible exactly when the user declared 输出=图片 (ModelOverrides.OutputImage)
+// on an enabled model of the entry. The tl2473 name-based isImageGenModel gate
+// is retired — a model named gpt-image-2 WITHOUT the declaration must NOT
+// qualify (the tool would otherwise guess from names again), and a declared
+// model with any name must.
+
+// imageOutOverride is the tl2526 capability declaration every test entry needs:
+// detection is capability-driven, so an entry without 输出=图片 never qualifies.
+func imageOutOverride(model string) map[string]config.ProviderModelOverride {
+	return map[string]config.ProviderModelOverride{model: {OutputImage: boolPtr(true)}}
+}
+
+func TestImageGenEntryCapabilityGating(t *testing.T) {
+	declared := []config.ProviderEntry{{
+		Name: "openai", BaseURL: "https://relay.example.com/v1", Model: "gpt-image-2", APIKeyEnv: "OPENAI_IMAGE_KEY",
+		ModelOverrides: map[string]config.ProviderModelOverride{"gpt-image-2": {OutputImage: boolPtr(true)}},
+	}}
+	entry, ok := imageGenEntryFromProviders(declared)
+	if !ok {
+		t.Fatal("declared 输出=图片 must qualify (capability-driven gating)")
 	}
-	for _, m := range positive {
-		if !isImageGenModel(m) {
-			t.Errorf("isImageGenModel(%q) = false, want true", m)
-		}
+	if entry.model != "gpt-image-2" || entry.protocol != imageGenOpenAI {
+		t.Errorf("entry = %+v, want the declared model over the openai protocol", entry)
 	}
-	negative := []string{
-		"", "gpt-5", "deepseek-chat", "claude-sonnet-4", "mimo-v2.5",
-		"minimax-text-01", "text-embedding-3", "whisper-1", "imagen-understand",
+	// The red half of the pair: the same model name without the declaration.
+	nameOnly := []config.ProviderEntry{{Name: "openai", BaseURL: "https://relay.example.com/v1", Model: "gpt-image-2", APIKeyEnv: "OPENAI_IMAGE_KEY"}}
+	if _, ok := imageGenEntryFromProviders(nameOnly); ok {
+		t.Error("name-only gpt-image-2 without 输出=图片 must NOT qualify (name guessing retired)")
 	}
-	for _, m := range negative {
-		if isImageGenModel(m) {
-			t.Errorf("isImageGenModel(%q) = true, want false", m)
-		}
+	// An explicitly false declaration is not a declaration.
+	explicitFalse := []config.ProviderEntry{{
+		Name: "openai", BaseURL: "https://relay.example.com/v1", Model: "gpt-image-2",
+		ModelOverrides: map[string]config.ProviderModelOverride{"gpt-image-2": {OutputImage: boolPtr(false)}},
+	}}
+	if _, ok := imageGenEntryFromProviders(explicitFalse); ok {
+		t.Error("output_image=false must not qualify")
+	}
+	// tl2526 core criterion: mixed chat+image connection — only the declared
+	// model qualifies, and it (not Models[0]) is the model that gets called.
+	mixed := []config.ProviderEntry{{
+		Name: "mixed", BaseURL: "https://api.openai.com/v1", Models: []string{"gpt-6", "gpt-image-2"}, APIKeyEnv: "OPENAI_IMAGE_KEY",
+		ModelOverrides: map[string]config.ProviderModelOverride{"gpt-image-2": {OutputImage: boolPtr(true)}},
+	}}
+	entry, ok = imageGenEntryFromProviders(mixed)
+	if !ok {
+		t.Fatal("mixed chat+image entry with a declared image model must qualify")
+	}
+	if entry.model != "gpt-image-2" {
+		t.Errorf("entry.model = %q, want the declared gpt-image-2 (not Models[0] gpt-6)", entry.model)
+	}
+	// The name is irrelevant under capability-driven gating: a custom-named
+	// relay model declares its way in.
+	custom := []config.ProviderEntry{{
+		Name: "relay", BaseURL: "https://relay.example.com/v1", Model: "my-image-gen-v2", APIKeyEnv: "RELAY_IMAGE_KEY",
+		ModelOverrides: map[string]config.ProviderModelOverride{"my-image-gen-v2": {OutputImage: boolPtr(true)}},
+	}}
+	if entry, ok := imageGenEntryFromProviders(custom); !ok || entry.model != "my-image-gen-v2" {
+		t.Errorf("custom-named declared model: entry=%+v ok=%v, want qualified", entry, ok)
 	}
 }
 
@@ -67,16 +106,23 @@ func TestImageGenProtocolFor(t *testing.T) {
 	if _, err := imageGenProtocolFor("https://api.minimaxi.com", []string{"MiniMax-H3-Image", "gpt-image-2"}); err == nil {
 		t.Error("mixed families: want error, got nil")
 	}
-	if _, err := imageGenProtocolFor("https://relay.example.com/v1", []string{"totally-unknown"}); err == nil {
-		t.Error("unknown model at unknown host: want error, got nil")
+	// tl2526: a declared model with no recognizable family goes out over the
+	// sync OpenAI images shape (the generic relay protocol) instead of erroring
+	// — the capability declaration is the user's say-so, the protocol is just
+	// wire shape.
+	if p, err := imageGenProtocolFor("https://relay.example.com/v1", []string{"totally-unknown"}); err != nil || p != imageGenOpenAI {
+		t.Errorf("unknown model at unknown host: protocol=%v err=%v, want openai/nil", p, err)
 	}
 }
 
 func TestImageGenEntryFromProvidersPicksFirstImageEntry(t *testing.T) {
+	imgOut := func(model string) map[string]config.ProviderModelOverride {
+		return map[string]config.ProviderModelOverride{model: {OutputImage: boolPtr(true)}}
+	}
 	providers := []config.ProviderEntry{
 		{Name: "chat", BaseURL: "https://api.example.com/v1", Model: "gpt-5"},
-		{Name: "second-image", BaseURL: "https://b.example.com/v1", Model: "MiniMax-H3-Image-Highspeed", APIKeyEnv: "MINIMAX_IMAGE_KEY"},
-		{Name: "first-image", BaseURL: "https://a.example.com/v1", Model: "gpt-image-2", APIKeyEnv: "OPENAI_IMAGE_KEY"},
+		{Name: "second-image", BaseURL: "https://b.example.com/v1", Model: "MiniMax-H3-Image-Highspeed", APIKeyEnv: "MINIMAX_IMAGE_KEY", ModelOverrides: imgOut("MiniMax-H3-Image-Highspeed")},
+		{Name: "first-image", BaseURL: "https://a.example.com/v1", Model: "gpt-image-2", APIKeyEnv: "OPENAI_IMAGE_KEY", ModelOverrides: imgOut("gpt-image-2")},
 	}
 	entry, ok := imageGenEntryFromProviders(providers)
 	if !ok {
@@ -92,11 +138,9 @@ func TestImageGenEntryFromProvidersPicksFirstImageEntry(t *testing.T) {
 	if _, ok := imageGenEntryFromProviders(providers[:1]); ok {
 		t.Error("chat-only provider list should not qualify")
 	}
-	// A mixed chat+image entry never qualifies: phase 1 wants a dedicated
-	// connection per vendor, so its model list is all-image.
-	mixed := []config.ProviderEntry{{Name: "mixed", BaseURL: "https://api.openai.com/v1", Models: []string{"gpt-5", "gpt-image-2"}}}
-	if _, ok := imageGenEntryFromProviders(mixed); ok {
-		t.Error("mixed chat+image entry should not qualify")
+	// The gpt-image entry behind it qualifies on its own (name + declaration).
+	if _, ok := imageGenEntryFromProviders(providers[2:]); !ok {
+		t.Error("declared gpt-image-2 entry should qualify")
 	}
 }
 
@@ -122,7 +166,7 @@ func TestGenerateImageUnconfiguredReadableError(t *testing.T) {
 // B1: a found entry without a resolvable key points at the exact fix.
 func TestGenerateImageMissingKeyReadableError(t *testing.T) {
 	cfg := generateImageTestConfig(func(string, []byte) (string, error) { return "", nil })
-	cfg.Providers = []config.ProviderEntry{{Name: "minimax-image", BaseURL: "https://api.minimaxi.com", Model: "MiniMax-H3-Image", APIKeyEnv: "MINIMAX_IMAGE_KEY"}}
+	cfg.Providers = []config.ProviderEntry{{Name: "minimax-image", BaseURL: "https://api.minimaxi.com", Model: "MiniMax-H3-Image", APIKeyEnv: "MINIMAX_IMAGE_KEY", ModelOverrides: imageOutOverride("MiniMax-H3-Image")}}
 	cfg.ResolveKey = func(string) (string, bool) { return "", false }
 	tool := NewGenerateImageTool(cfg)
 	_, err := tool.Execute(context.Background(), argsJSON(t, map[string]any{"prompt": "a cat"}))
@@ -191,7 +235,7 @@ func TestGenerateImageMinimaxEndToEnd(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	cfg.Providers = []config.ProviderEntry{{Name: "minimax-image", BaseURL: srv.URL, Model: "MiniMax-H3-Image", APIKeyEnv: "MINIMAX_IMAGE_KEY"}}
+	cfg.Providers = []config.ProviderEntry{{Name: "minimax-image", BaseURL: srv.URL, Model: "MiniMax-H3-Image", APIKeyEnv: "MINIMAX_IMAGE_KEY", ModelOverrides: imageOutOverride("MiniMax-H3-Image")}}
 	gi := NewGenerateImageTool(cfg).(tool.ImageTool)
 	text, images, err := gi.ExecuteWithImages(context.Background(), argsJSON(t, map[string]any{"prompt": "a cat"}))
 	if err != nil {
@@ -238,7 +282,7 @@ func TestGenerateImageOpenAIEndToEnd(t *testing.T) {
 		}})
 	}))
 	defer srv.Close()
-	cfg.Providers = []config.ProviderEntry{{Name: "openai-image", BaseURL: srv.URL + "/v1", Model: "gpt-image-2", APIKeyEnv: "OPENAI_IMAGE_KEY"}}
+	cfg.Providers = []config.ProviderEntry{{Name: "openai-image", BaseURL: srv.URL + "/v1", Model: "gpt-image-2", APIKeyEnv: "OPENAI_IMAGE_KEY", ModelOverrides: imageOutOverride("gpt-image-2")}}
 	gi := NewGenerateImageTool(cfg).(tool.ImageTool)
 	text, _, err := gi.ExecuteWithImages(context.Background(), argsJSON(t, map[string]any{"prompt": "a cat", "n": 2}))
 	if err != nil {
@@ -252,7 +296,7 @@ func TestGenerateImageOpenAIEndToEnd(t *testing.T) {
 // A3: key rejection is a readable, key-free next-step error.
 func TestGenerateImageKeyRejectedError(t *testing.T) {
 	cfg := generateImageTestConfig(func(string, []byte) (string, error) { return ".reasonix/attachments/generated-test.png", nil })
-	cfg.Providers = []config.ProviderEntry{{Name: "openai-image", BaseURL: "https://api.example.com", Model: "gpt-image-2", APIKeyEnv: "OPENAI_IMAGE_KEY"}}
+	cfg.Providers = []config.ProviderEntry{{Name: "openai-image", BaseURL: "https://api.example.com", Model: "gpt-image-2", APIKeyEnv: "OPENAI_IMAGE_KEY", ModelOverrides: imageOutOverride("gpt-image-2")}}
 	tool := NewGenerateImageTool(cfg)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
@@ -277,7 +321,7 @@ func TestGenerateImageKeyRejectedError(t *testing.T) {
 // A3: a failed MiniMax task surfaces fail_msg, not a raw JSON dump.
 func TestGenerateImageMinimaxTaskFailed(t *testing.T) {
 	cfg := generateImageTestConfig(func(string, []byte) (string, error) { return ".reasonix/attachments/generated-test.png", nil })
-	cfg.Providers = []config.ProviderEntry{{Name: "minimax-image", BaseURL: "https://api.minimaxi.com", Model: "MiniMax-H3-Image", APIKeyEnv: "MINIMAX_IMAGE_KEY"}}
+	cfg.Providers = []config.ProviderEntry{{Name: "minimax-image", BaseURL: "https://api.minimaxi.com", Model: "MiniMax-H3-Image", APIKeyEnv: "MINIMAX_IMAGE_KEY", ModelOverrides: imageOutOverride("MiniMax-H3-Image")}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			_ = json.NewEncoder(w).Encode(map[string]any{"task_id": "task-9"})
@@ -300,7 +344,7 @@ func TestGenerateImageMinimaxTaskFailed(t *testing.T) {
 // A3: network failure names the proxy/base_url surface.
 func TestGenerateImageNetworkError(t *testing.T) {
 	cfg := generateImageTestConfig(func(string, []byte) (string, error) { return ".reasonix/attachments/generated-test.png", nil })
-	cfg.Providers = []config.ProviderEntry{{Name: "openai-image", BaseURL: "http://127.0.0.1:1/v1", Model: "gpt-image-2", APIKeyEnv: "OPENAI_IMAGE_KEY"}}
+	cfg.Providers = []config.ProviderEntry{{Name: "openai-image", BaseURL: "http://127.0.0.1:1/v1", Model: "gpt-image-2", APIKeyEnv: "OPENAI_IMAGE_KEY", ModelOverrides: imageOutOverride("gpt-image-2")}}
 	tool := NewGenerateImageTool(cfg)
 	_, err := tool.Execute(context.Background(), argsJSON(t, map[string]any{"prompt": "a cat"}))
 	if err == nil {
