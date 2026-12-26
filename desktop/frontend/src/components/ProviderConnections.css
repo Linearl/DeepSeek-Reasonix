@@ -70,7 +70,12 @@
 .provider-model-draft--inline .provider-model-draft__option { flex-wrap: nowrap; min-height: 56px; box-sizing: border-box; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; font-family: var(--font-sans); font-size: var(--font-control); }
 .provider-model-draft--inline .provider-model-draft__option:last-child { border-bottom: 0; }
 .provider-model-draft--inline .provider-model-draft__model { min-width: 0; gap: 12px; }
-.provider-model-draft--inline input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px; }
+/* tl2524: 药丸开关进模型列表行后，本文件的旧 16px 裸 checkbox 面已无合法目标
+   （--inline 面内 checkbox 只剩 provider-capability-row__switch 一种）且其
+   (0,2,1) 特异性会压掉 tl2493/2494 的 36×20 药丸面——已启用行 track 塌成
+   16×16 圆点（::before thumb translateX(16px) 溢出压住模型名首字母），未启用
+   行 track 与行底同色不可见。删除即可：accent-color 由全局
+   input[type="checkbox"] 规则（styles.css tl2140 兜底层）继续提供。 */
 .provider-context-badge { flex-shrink: 0; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; color: var(--fg-faint); font-size: var(--font-control-small); }
 .provider-editor--compact .provider-capabilities { padding: 0; }
 .provider-editor--compact .provider-capabilities > .provider-card-block__label { display: none; }
