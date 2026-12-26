@@ -674,4 +674,4 @@ assertBudget("initial raw JavaScript and CSS", rawInitialBytes, rawInitialBudget
 // [fork note] 2026-09-15: measured 1102.2 KiB raw - same pre-existing growth as the
 // gzip budget above; re-set from the measured value with headroom.
   // 2520: raw ratchet step widened to ~+10 KiB (user 2026-09-20). Merge batch measured 2511.8 (tasks 185/181/collab frontend).
-assertBudget("largest initial JavaScript chunk raw", largestInitialJSRaw, 984.7 * 1024); // tl2508（20261226 no-drip 抬线）：980.7→984.7——本件实测 983.7（+3.0：lib/injectionVisibility.generated.json 生成件并入 index chunk，raw 口径同 gzip 线机理=SSOT 锚点表静态消费非懒边界泄漏）。抬线照包144/tl2465 棘轮先例（实测+1.0）：983.7+1.0=984.7。上代=tl2465 上调 980.7（实测 979.7）。触红排查路径同 initial 线=懒边界泄漏优先 // 棘轮史台账: docs/bundle-budget-ratchet台账.md
+assertBudget("largest initial JavaScript chunk raw", largestInitialJSRaw, 987.0 * 1024); // tl2528（20261227 no-drip 抬线）：984.7→987.0——本件实测 986.0（+1.3：generate_speech 工具卡 ViewedAudio 组件+locale tts 族 6 键三语+ToolCard 解析行入 index chunk，同 zlib 静态消费机理非懒边界泄漏）。抬线照本线 tl2508/tl2465 棘轮先例（实测+1.0）：986.0+1.0=987.0。上代=tl2508 上调 984.7（实测 983.7）。触红排查路径同 initial 线=懒边界泄漏优先 // 棘轮史台账: docs/bundle-budget-ratchet台账.md

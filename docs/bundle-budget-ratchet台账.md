@@ -95,3 +95,8 @@ const rawInitialBudgetKiB = 3_336.0; // tl1588 棘轮(超幅4.8 raw 步长 +10 �
 | initial raw JS+CSS | 3524.8 | 3541.5 | **3543.4** | +1.9（避恰等抖动区） |
 | largest initial chunk raw | 1553.6 | 1565.0 | **1566.0** | +1.0 |
 
+最新抬升：**2026-12-27 / tl2528（generate_speech 前端面）**｜来源=工具卡 ViewedAudio 播放组件+ToolCard 解析行+locale tts 族 6 键三语入 index chunk。
+
+| 线 | 旧预算 | tl2528 实测 | 新预算 | 抬升 |
+|---|---|---|---|---|
+| largest initial chunk raw | 984.7 | 986.0 | **987.0** | +1.0（同线 tl2508/tl2465 先例；gzip 线 280.9/zh 族/initial raw 均未触红） |
