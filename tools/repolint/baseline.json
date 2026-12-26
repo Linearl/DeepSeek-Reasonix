@@ -6,7 +6,7 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22619,
-    "file-size": 177007,
+    "file-size": 177025,
     "function-size": 19902,
     "layering": 3,
     "marker": 0,
@@ -567,7 +567,7 @@
       "file-size": 144
     },
     "desktop/frontend/src/components/SettingsPanel.tsx": {
-      "file-size": 7521
+      "file-size": 7529
     },
     "desktop/frontend/src/components/StatusBar.tsx": {
       "file-size": 330
@@ -606,7 +606,7 @@
       "file-size": 480
     },
     "desktop/frontend/src/custom/features/heartbeat/HeartbeatTaskEditor.tsx": {
-      "file-size": 167
+      "file-size": 177
     },
     "desktop/frontend/src/lab/labLayoutDefault.ts": {
       "file-size": 2
