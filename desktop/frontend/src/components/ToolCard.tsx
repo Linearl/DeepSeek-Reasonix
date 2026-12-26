@@ -44,7 +44,8 @@ import { SubagentLiveContext } from "./LiveStreamContext";
 import type { Translator } from "../lib/i18n";
 import { ReadOnlyBatch } from "./ReadOnlyBatch";
 import { ViewedImageLazy } from "./ViewedImageLazy";
-import { resolveGeneratedImagePaths, resolveViewedImagePath } from "../lib/viewedImage";
+import { ViewedAudio } from "./ViewedAudio";
+import { resolveGeneratedAudioPaths, resolveGeneratedImagePaths, resolveViewedImagePath } from "../lib/viewedImage";
 import { useWorkProcessPresentation } from "../lib/sessionExperience";
 import { useTranscriptUserResizeIntent } from "./TranscriptLayoutIntentContext";
 import { resolveToolCardDefaultOpen } from "../lib/transcriptRowGeometry";
@@ -378,6 +379,7 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
   const viewedImagePath = resolveViewedImagePath(item.name, effectiveArgs);
   const effectiveOutput = fullData?.output ?? item.output;
   const generatedImagePaths = item.name === "generate_image" ? resolveGeneratedImagePaths(effectiveOutput) : [];
+  const generatedAudioPaths = item.name === "generate_speech" ? resolveGeneratedAudioPaths(effectiveOutput) : [];
   const execution = fullData?.execution ?? item.execution;
   const isWebSearch = item.name === "web_search";
   const [searchPresentation, setSearchPresentation] = useState<SearchSourcePresentation | null>(null);
@@ -696,6 +698,10 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
             {!hideViewedImage && generatedImagePaths.length > 0 && item.status === "done" && <div className="tool__viewed-images">
               <div className="tool__viewed-images-title">{t("tool.generatedImages", { n: generatedImagePaths.length })}</div>
               <ViewedImageLazy paths={generatedImagePaths} tabId={tabId} />
+            </div>}
+            {!hideViewedImage && generatedAudioPaths.length > 0 && item.status === "done" && <div className="tool__viewed-images">
+              <div className="tool__viewed-images-title">{t("tool.generatedAudio")}</div>
+              {generatedAudioPaths.map((path) => <ViewedAudio key={path} path={path} tabId={tabId} />)}
             </div>}
             {effectiveArgs && !shellCommand && <CodeViewer value={pretty(effectiveArgs)} language="json" maxHeight={180} />}
             {inspectSchema && (

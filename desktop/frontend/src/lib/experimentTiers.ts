@@ -97,6 +97,8 @@ export type TierFeatureId =
   | "mimoTts"
   // tl2473: 对话内生图工具注册门（同卡成员行，可选档，默认关=工具面逐字节一致）。
   | "imageGen"
+  // tl2528: 对话内语音合成工具注册门（同卡成员行，可选档，默认关=工具面逐字节一致）。
+  | "tts"
   | "cacheTuning"
   // tl1487 一组④：冷缓存压缩（compressOpt 主开关的附属开关行，pane 内
   // 冷缓存压缩+触发上下文下限+闲置触发时长三行并一卡；本件起主行挂独立
@@ -342,6 +344,8 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   mimoTts: "optional",
   // tl2473: 对话内生图工具注册门（可选档，默认关）。
   imageGen: "optional",
+  // tl2528: 对话内语音合成工具注册门（可选档，默认关）。
+  tts: "optional",
   cacheTuning: "optional",
   // tl1733：记忆注入瘦身（默认关=默认瘦身注入管线；开=应急旁路仅 pinned）。
   memoryIndexSlim: "optional",

@@ -4031,6 +4031,7 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
         // tl1817: the MiMo TTS speak gate rides the same boot snapshot.
         experimentalMimoTts: settings.experimentalMimoTts === true,
         experimentalImageGen: settings.experimentalImageGen === true,
+        experimentalTts: settings.experimentalTts === true,
         // tl2085: bench-only hook — ?bench-tabs=1 renders the 8-tab wrap strip
         // in browser mock benches (real builds take the kernel config value,
         // which this fixture does not carry).
@@ -4410,6 +4411,7 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     // to the system chain (the safe default everywhere).
     async SetExperimentalMimoTts() {},
     async SetExperimentalImageGen() {},
+    async SetExperimentalTTS() {},
     async MimoTtsStatus() { return { available: false, endpoint: "", keyEnv: "" }; },
     async MimoTtsSynthesize() { throw new Error("mimo tts: not available in browser shell"); },
     async SetExperimentalAutoLoadOlder() {},

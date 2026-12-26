@@ -126,6 +126,9 @@ var labBulkSetters = map[string]func(*Config, bool) error{
 	// tl2473: 生图工具注册门（interactionPresentation 卡成员行；boot 快照，
 	// 拨动重启生效）。
 	"imageGen": func(c *Config, on bool) error { return c.SetExperimentalImageGen(on) },
+	// tl2528: 语音合成工具注册门（interactionPresentation 卡成员行；boot 快照，
+	// 拨动重启生效）。
+	"tts": func(c *Config, on bool) error { return c.SetExperimentalTTS(on) },
 	// ── ui ──
 	"trajectoryView":      func(c *Config, on bool) error { return c.SetExperimentalTrajectoryView(on) },
 	"tabCompress":         func(c *Config, on bool) error { return c.SetExperimentalTabCompress(on) },

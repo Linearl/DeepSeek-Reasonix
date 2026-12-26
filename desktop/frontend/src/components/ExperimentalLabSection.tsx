@@ -3734,6 +3734,23 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                   ))}
                 </SettingsOptions>
               </SettingsField>
+              {/* tl2528：对话内语音合成工具 generate_speech 注册门——默认关=模型可见
+                  工具面逐字节一致（工具不注册）；开 + 设置→模型配音频输出连接才可
+                  用。注册走 boot 快照，拨动重启生效（卡片提示写明）。 */}
+              <SettingsField testId="lab-toggle-tts" label={labLabel("tts", t("settings.tts"))} hint={t("settings.ttsHint")} icon={<Sparkles size={18} />}>
+                <SettingsOptions layout="field" className="set-seg">
+                  {[false, true].map((on) => (
+                    <button
+                      key={String(on)}
+                      className={`set-seg__btn${Boolean(s.experimentalTts) === on ? " set-seg__btn--on" : ""}`}
+                      disabled={busy}
+                      onClick={() => void apply(() => app.SetExperimentalTTS(on))}
+                    >
+                      {t(on ? "settings.tts.on" : "settings.tts.off")}
+                    </button>
+                  ))}
+                </SettingsOptions>
+              </SettingsField>
               <SettingsField testId="lab-toggle-outputStyle" label={labLabel("outputStyle", t("settings.outputStyle"))} hint={t("settings.outputStyleLabHint")} icon={<Sparkles size={18} />}>
                 <SettingsOptions layout="field" className="set-seg">
                   {[false, true].map((on) => (

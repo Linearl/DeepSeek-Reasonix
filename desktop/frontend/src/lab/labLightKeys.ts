@@ -75,6 +75,8 @@ export const LAB_LIGHT_KEYS = {
   // tl1817：朗读 MiMo TTS 传输层（默认关=系统 TTS 不变；灯=开关开即亮）。
   experimentalMimoTts: (s: SettingsView) => Boolean(s.experimentalMimoTts),
   experimentalImageGen: (s: SettingsView) => Boolean(s.experimentalImageGen),
+  // tl2528：语音合成工具注册门（默认关=工具面逐字节一致；灯=开关开即亮）。
+  experimentalTts: (s: SettingsView) => Boolean(s.experimentalTts),
   experimentalOutputStyleUI: (s: SettingsView) => Boolean(s.experimentalOutputStyleUI),
   // tl1746：任务面板灯——实验开关开即亮（命令面板入口与实验室卡同源）。
   experimentalTabCompress: (s: SettingsView) => Boolean(s.experimentalTabCompress),

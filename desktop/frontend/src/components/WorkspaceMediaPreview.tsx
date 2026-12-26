@@ -66,6 +66,14 @@ export function WorkspaceMediaPreview({ preview }: { preview: FilePreview }) {
       </div>
     );
   }
+  // tl2528: audio rides the same media route as video — one native player.
+  if (preview.kind === "audio") {
+    return (
+      <div className="workspace-media workspace-media--audio">
+        <audio src={preview.url} controls preload="metadata" />
+      </div>
+    );
+  }
   if (preview.kind === "pdf") {
     return (
       <object

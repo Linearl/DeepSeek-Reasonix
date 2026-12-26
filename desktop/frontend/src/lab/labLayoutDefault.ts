@@ -382,7 +382,7 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
           id: "interactionPresentation",
           labelKey: "settings.interactionPresentation",
           tier: "recommended",
-          onKeys: ["experimentalQuickCommands", "experimentalTraceAsState", "experimentalMimoTts", "experimentalImageGen", "experimentalOutputStyleUI", "outputStyleActive"],
+          onKeys: ["experimentalQuickCommands", "experimentalTraceAsState", "experimentalMimoTts", "experimentalImageGen", "experimentalTts", "experimentalOutputStyleUI", "outputStyleActive"],
           members: [
             // 快捷指令（原 efficiency 独立卡，推荐档，961 并卡）。
             { id: "quickCommands", labelKey: "settings.quickCommands", tier: "recommended" },
@@ -394,6 +394,9 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
             // tl2473：对话内生图工具注册门（可选档，默认关=工具面逐字节一致；
             // 配生图连接+开开关才注册工具，重启生效）。
             { id: "imageGen", labelKey: "settings.imageGen", tier: "optional" },
+            // tl2528：对话内语音合成工具注册门（可选档，默认关=工具面逐字节一致；
+            // 配音频输出连接+开开关才注册工具，重启生效）。
+            { id: "tts", labelKey: "settings.tts", tier: "optional" },
             // 回答风格（原 efficiency 独立卡；灯=门控开或已选非默认风格，
             // 961 并卡）。tl1487 一组②：可选→推荐（用户 20261107 八组清单；
             // 容器档仍=成员最高档推荐）。

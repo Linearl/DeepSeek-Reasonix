@@ -690,6 +690,13 @@ func (a *App) SetExperimentalImageGen(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalImageGen(enabled) })
 }
 
+// SetExperimentalTTS toggles the tl2528 generate_speech tool gate. Tool
+// registration rides the boot snapshot, so the flip applies on the next
+// restart (the lab card says so); the credential re-resolves per call.
+func (a *App) SetExperimentalTTS(enabled bool) error {
+	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalTTS(enabled) })
+}
+
 // SetExperimentalContextBudget toggles the per-turn context-state line (265).
 func (a *App) SetExperimentalContextBudget(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalContextBudget(enabled) })

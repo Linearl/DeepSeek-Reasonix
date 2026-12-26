@@ -340,6 +340,8 @@ func (a *App) settingsViewBuild() SettingsView {
 		ExperimentalMimoTts:       cfg.Desktop.ExperimentalMimoTts,
 		// tl2473: generate_image registration gate readback (boot snapshot).
 		ExperimentalImageGen:      cfg.Desktop.ExperimentalImageGen,
+		// tl2528: generate_speech registration gate readback (boot snapshot).
+		ExperimentalTTS:           cfg.Desktop.ExperimentalTTS,
 		ExperimentalHomePointer:   cfg.Desktop.ExperimentalHomePointer,
 		ExperimentalJsonlZstd:     cfg.Desktop.ExperimentalJsonlZstd,
 		MaxCachedTabs:             cfg.Desktop.MaxCachedTabs,
