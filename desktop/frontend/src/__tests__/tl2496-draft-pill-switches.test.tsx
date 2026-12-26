@@ -228,7 +228,7 @@ const stylesCss = readFileSync(fileURLToPath(new URL("../styles.css", import.met
   const auth = () => pillByLabel("Use Authorization: Bearer for this key");
   const noProxyPill = () => pillByLabel("Bypass automatic or system proxy for this provider");
   const saveButton = () => document.querySelector<HTMLButtonElement>(".provider-editor-footer .btn--primary")!;
-  const headersDraft = () => (document.querySelector<HTMLInputElement>(".provider-headers-textarea") as HTMLTextAreaElement).value;
+  const headersDraft = () => (document.querySelector(".provider-headers-textarea") as HTMLTextAreaElement | null)?.value ?? "";
 
   await act(async () => { renderEditor(false, false, "echo"); });
   await flush();
@@ -349,14 +349,14 @@ const stylesCss = readFileSync(fileURLToPath(new URL("../styles.css", import.met
 // ── E. 定时任务目标模式/复用会话：显隐联动 + 零后端 + 互不牵连 ──────────────
 {
   const baseTask = { id: "t1", title: "Watch", prompt: "Check", interval: "30m", enabled: true, createdAt: 1 };
-  let submitted: Record<string, unknown> | null = null;
+  const submitted: { current: Record<string, unknown> | null } = { current: null };
   const renderEditor = (task: Record<string, unknown>, key: string) => {
     root.render(
       <LocaleProvider key={key}>
         <TaskEditor
           key={key}
           task={task as never}
-          onSave={async (value: unknown) => { submitted = value as Record<string, unknown>; return true; }}
+          onSave={async (value: unknown) => { submitted.current = value as Record<string, unknown>; return true; }}
           onDelete={async () => true}
           onCloseDetail={() => {}}
         />
@@ -387,7 +387,6 @@ const stylesCss = readFileSync(fileURLToPath(new URL("../styles.css", import.met
   assert.equal(goalField().querySelector("textarea"), null, "toggling back hides the textarea");
 
   // 复用会话：bound 行显隐联动，开关不创建/解绑/唤醒会话。
-  const reuseField = () => fieldByLabel("Resume a conversation")!;
   assert.equal(document.querySelector("[data-testid='heartbeat-bound-topic']"), null, "bound row hidden while off");
   delta = await backendDelta(async () => { await act(async () => { reusePill()!.click(); }); });
   assert.equal(delta, 0, "dual: reuse toggle creates/wakes/binds zero sessions");
@@ -403,8 +402,8 @@ const stylesCss = readFileSync(fileURLToPath(new URL("../styles.css", import.met
   assert.ok(saveButton, "container unsaved marker lights up after the toggles");
   await act(async () => { saveButton!.click(); });
   await flush();
-  assert.equal(submitted?.goalMode, true, "save persists goalMode=true");
-  assert.equal(submitted?.reuseSession, true, "save persists reuseSession=true");
+  assert.equal(submitted.current?.goalMode, true, "save persists goalMode=true");
+  assert.equal(submitted.current?.reuseSession, true, "save persists reuseSession=true");
 
   // 保存成功后重开：回显两开 + 联动区域展开。
   await act(async () => { root.render(<div />); await flush(); });
