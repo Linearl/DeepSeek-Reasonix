@@ -59,6 +59,16 @@ const filePreviewLimit = 2 * 1024 * 1024 // 2 MiB — full file preview for the 
 const fileRefSearchLimit = 20
 
 var previewMediaMIMEs = map[string]string{
+	// tl2528: audio extensions — generate_speech attachments (.reasonix/
+	// attachments/generated-*.<fmt>) preview through the same media route as
+	// image/video; the tool card player and the workspace panel share it.
+	".aac":  "audio/aac",
+	".flac": "audio/flac",
+	".m4a":  "audio/mp4",
+	".mp3":  "audio/mpeg",
+	".ogg":  "audio/ogg",
+	".opus": "audio/ogg",
+	".wav":  "audio/wav",
 	".bmp":  "image/bmp",
 	".gif":  "image/gif",
 	".htm":  "text/html",

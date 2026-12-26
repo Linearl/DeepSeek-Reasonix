@@ -38,6 +38,8 @@ func desktopStartupSettingsFromConfig(cfg *config.Config) DesktopStartupSettings
 		ExperimentalMimoTts: cfg.Desktop.ExperimentalMimoTts,
 		// tl2473: the generate_image registration gate rides the same snapshot.
 		ExperimentalImageGen: cfg.Desktop.ExperimentalImageGen,
+		// tl2528: the generate_speech registration gate rides the same snapshot.
+		ExperimentalTTS: cfg.Desktop.ExperimentalTTS,
 		// Task 588: the quick-command snippets ride the boot snapshot with the
 		// gate; DesktopQuickCommands returns nil (omitted in JSON) when unset.
 		QuickCommands:  cfg.DesktopQuickCommands(),

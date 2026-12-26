@@ -637,6 +637,8 @@ type SettingsView struct {
 	ExperimentalMimoTts bool `json:"experimentalMimoTts"`
 	// tl2473: generate_image tool registration gate (boot snapshot).
 	ExperimentalImageGen bool `json:"experimentalImageGen"`
+	// tl2528: generate_speech tool registration gate (boot snapshot).
+	ExperimentalTTS bool `json:"experimentalTts"`
 	// Task 297: cold-cache compact pass knobs (lab storage cost card).
 	ExperimentalColdCacheCompact bool  `json:"experimentalColdCacheCompact"`
 	ColdCacheCompactMinBytes     int64 `json:"coldCacheCompactMinBytes"`
@@ -1001,6 +1003,8 @@ type DesktopStartupSettingsView struct {
 	ExperimentalMimoTts bool `json:"experimentalMimoTts"`
 	// tl2473: generate_image tool registration gate (boot snapshot).
 	ExperimentalImageGen bool `json:"experimentalImageGen"`
+	// tl2528: generate_speech tool registration gate (boot snapshot).
+	ExperimentalTTS bool `json:"experimentalTts"`
 	// Task 297: cold-cache compact pass knobs (lab storage cost card).
 	ExperimentalColdCacheCompact bool  `json:"experimentalColdCacheCompact"`
 	ColdCacheCompactMinBytes     int64 `json:"coldCacheCompactMinBytes"`

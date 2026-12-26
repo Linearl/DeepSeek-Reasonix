@@ -1595,7 +1595,7 @@ export interface FilePreview {
   size: number;
   truncated: boolean;
   binary: boolean;
-  kind?: "image" | "video" | "pdf" | "html";
+  kind?: "image" | "video" | "audio" | "pdf" | "html"; // tl2528: audio rides the same media route
   mime?: string;
   url?: string;
   err?: string;
@@ -3111,6 +3111,8 @@ export interface DesktopStartupSettingsView {
   experimentalMimoTts?: boolean;
   /** tl2473: generate_image tool registration gate (boot snapshot). */
   experimentalImageGen?: boolean;
+  /** tl2528: generate_speech tool registration gate (boot snapshot). */
+  experimentalTts?: boolean;
   bot: BotSettingsView;
   desktopLanguage: string; // "" | "en" | "zh"; empty = auto
   desktopLayoutStyle: string; // "classic" | "workbench" (tl1450: retired creation reads as workbench)

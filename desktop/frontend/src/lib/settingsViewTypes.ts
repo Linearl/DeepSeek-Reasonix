@@ -323,6 +323,8 @@ export interface SettingsView {
   experimentalMimoTts?: boolean;
   /** tl2473: generate_image tool registration gate (boot snapshot). */
   experimentalImageGen?: boolean;
+  /** tl2528: generate_speech tool registration gate (boot snapshot). */
+  experimentalTts?: boolean;
   // Task 297: cold-cache compact pass (lab storage cost card).
   experimentalColdCacheCompact?: boolean;
   coldCacheCompactMinBytes?: number;
