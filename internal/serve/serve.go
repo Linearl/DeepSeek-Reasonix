@@ -1120,6 +1120,12 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 // a delta envelope instead of the full array; clients that ignore the cursor
 // keep the unchanged full-array contract.
 func (s *Server) history(w http.ResponseWriter, r *http.Request) {
+	// tl2514: an explicit ?session= selector is a target, not a hint — it
+	// never degrades to the foreground controller.
+	if raw := r.URL.Query().Get("session"); strings.TrimSpace(raw) != "" {
+		s.handleExplicitHistory(w, r)
+		return
+	}
 	msgs := s.historyView(r)
 	if r.URL.Query().Has("since") {
 		writeHistoryDelta(w, r, msgs)
@@ -1135,18 +1141,12 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 	writeBytesCached(w, r, arrayBody)
 }
 
-// historyView renders the transcript the history endpoint answers with,
-// whatever backing store owns it: a spectator-selected mirrored file, the
-// foreground controller's mirrored session file, or the controller's
-// in-memory log.
+// historyView renders the FOREGROUND transcript the history endpoint answers
+// with when no explicit session selector is present: the foreground
+// controller's mirrored session file, or the controller's in-memory log.
+// Explicit ?session= reads resolve in history_target.go (tl2514) with a
+// definite-failure contract — they never pass through here.
 func (s *Server) historyView(r *http.Request) []historyMessage {
-	// A read-only surface can select a specific session a local runtime owns
-	// (spectator attach): serve the local writer's transcript from the file.
-	if raw := r.URL.Query().Get("session"); raw != "" {
-		if _, msgs, ok := s.externalReadView(raw); ok {
-			return historyMessages(msgs)
-		}
-	}
 	s.bindMu.Lock()
 	defer s.bindMu.Unlock()
 	ctrl := s.ctl()

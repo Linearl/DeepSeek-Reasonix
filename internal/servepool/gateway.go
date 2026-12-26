@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -23,7 +22,6 @@ import (
 	"reasonix/internal/config"
 	"reasonix/internal/organization"
 	"reasonix/internal/serve"
-	"reasonix/internal/store"
 )
 
 // Gateway is the single-entry HTTP surface in front of the serve pool.
@@ -263,35 +261,6 @@ func (g *Gateway) virtualResumeTarget(id, queryPath string, src *VirtualSource) 
 	for _, allowed := range g.virtualAllowedDirs(src) {
 		if strings.EqualFold(dir, allowed) {
 			return filepath.FromSlash(path), true
-		}
-	}
-	return "", false
-}
-
-// virtualResolveSessionName resolves a bare session name — GC's ?session=
-// wire form (loadProjectHistory sends s.id, the name a /sessions row carries:
-// no directory, no .jsonl suffix) — against the allowed dir set (tl2323). The
-// name must be separator-free (no traversal) and, joined into an allowed dir
-// (with the .jsonl transcript suffix added when missing), must be an existing
-// file: the probe can never land outside the set or on a non-transcript
-// sibling (store.IsSessionTranscriptName filters the .events/.conflicts/
-// .turns family). Missing everywhere → false, and the caller keeps its
-// definite-failure 400.
-func (g *Gateway) virtualResolveSessionName(name string, src *VirtualSource) (string, bool) {
-	name = strings.TrimSpace(name)
-	if name == "" || strings.ContainsAny(name, `/\`) || filepath.VolumeName(name) != "" {
-		return "", false
-	}
-	if !strings.HasSuffix(name, ".jsonl") {
-		name += ".jsonl"
-	}
-	if !filepath.IsLocal(name) || !store.IsSessionTranscriptName(name) {
-		return "", false
-	}
-	for _, dir := range g.virtualAllowedDirs(src) {
-		full := filepath.FromSlash(dir + "/" + name)
-		if st, err := os.Stat(full); err == nil && st.Mode().IsRegular() {
-			return full, true
 		}
 	}
 	return "", false
@@ -683,51 +652,9 @@ func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail
 		}
 		writeJSON(w, sessions)
 	case r.Method == http.MethodPost && tail == "resume":
-		var body struct {
-			Path string `json:"path"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Path) == "" {
-			writeJSONStatus(w, http.StatusBadRequest, map[string]string{"error": `missing "path"`})
-			return
-		}
-		path, ok := g.virtualResumeTarget(id, body.Path, src)
-		if !ok {
-			writeJSONStatus(w, http.StatusForbidden, map[string]string{
-				"error": "path outside virtual scope",
-			})
-			return
-		}
-		g.virtualMu.Lock()
-		g.virtualCur[id] = path
-		g.virtualMu.Unlock()
-		w.WriteHeader(http.StatusNoContent)
+		g.handleVirtualResume(w, r, id, src)
 	case r.Method == http.MethodGet && tail == "history":
-		if src.History == nil {
-			writeJSONStatus(w, http.StatusNotImplemented, map[string]string{
-				"error": "virtual project has no history renderer",
-			})
-			return
-		}
-		query := r.URL.Query().Get("session")
-		path, ok := g.virtualResumeTarget(id, query, src)
-		if !ok && strings.TrimSpace(query) != "" {
-			// tl2323: GC 代理模式 sends the bare session name (s.id, no dir,
-			// no suffix) — resolve it against the allowed dir set before
-			// giving up with the definite-failure 400.
-			path, ok = g.virtualResolveSessionName(query, src)
-		}
-		if !ok {
-			writeJSONStatus(w, http.StatusBadRequest, map[string]string{
-				"error": "no session bound (POST /resume first)",
-			})
-			return
-		}
-		payload, err := src.History(path)
-		if err != nil {
-			writeJSONStatus(w, http.StatusNotFound, map[string]string{"error": err.Error()})
-			return
-		}
-		writeJSON(w, payload)
+		g.serveVirtualHistory(w, r, id, src)
 	case r.Method == http.MethodGet && tail == "models":
 		// tl2377: GC 代理模式 pulls the model picker from the virtual scope.
 		// The response is the SAME wire shape as a project-level serve's

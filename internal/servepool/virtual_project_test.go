@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -159,7 +160,7 @@ func TestVirtualProjectResumeHistory(t *testing.T) {
 		return resp, buf[:n]
 	}
 
-	// History before resume → 400.
+	// History before resume → 400 (tl2514: explicit session reference required).
 	if resp, _ := do(http.MethodGet, "/p/global/history", ""); resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("history before resume = %d, want 400", resp.StatusCode)
 	}
@@ -170,14 +171,19 @@ func TestVirtualProjectResumeHistory(t *testing.T) {
 		t.Fatalf("resume outside scope = %d, want 403", resp.StatusCode)
 	}
 
-	// Resume inside scope → 204, then history → 200 with the user turn.
+	// Resume inside scope → 204. tl2514 契约更新：读取不再消费 resume 绑定——
+	// 无参 history 保持 400；显式 ?session=（完整路径）→ 200 with the user turn.
 	body = `{"path":"` + strings.ReplaceAll(sessionPath, `\`, `\\`) + `"}`
 	if resp, _ := do(http.MethodPost, "/p/global/resume", body); resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("resume = %d, want 204", resp.StatusCode)
 	}
 	resp, raw := do(http.MethodGet, "/p/global/history", "")
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("selector-less history = %d, want 400 session_required (%s)", resp.StatusCode, raw)
+	}
+	resp, raw = do(http.MethodGet, "/p/global/history?session="+url.QueryEscape(strings.ReplaceAll(filepath.ToSlash(sessionPath), `\`, `/`)), "")
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("history = %d (%s)", resp.StatusCode, raw)
+		t.Fatalf("explicit-path history = %d (%s)", resp.StatusCode, raw)
 	}
 	if !strings.Contains(string(raw), `"role":"user"`) || !strings.Contains(string(raw), `"hi"`) {
 		t.Fatalf("history payload missing user turn: %s", raw)

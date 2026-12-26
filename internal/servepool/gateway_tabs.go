@@ -52,6 +52,10 @@ type TabListEntry struct {
 	// with full-session browsing rows.
 	SessionName string `json:"sessionName,omitempty"`
 	SessionPath string `json:"sessionPath,omitempty"`
+	// BindVersion (tl2514) is the verifiable binding target —
+	// "<writerInstance>#<generation>", opaque: echo it back as
+	// expectedBindVersion on close/cancel; a mismatch is 409 bind_conflict.
+	BindVersion string `json:"bindVersion,omitempty"`
 	Title       string `json:"title,omitempty"`
 	// DesktopLabel/Source mirror the desktop sidebar's topic label
 	// (manual wins over auto; serve /sessions carries the same pair).
