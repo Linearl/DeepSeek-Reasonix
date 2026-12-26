@@ -39310,17 +39310,19 @@ button.statusbar__mcp:focus-visible {
 }
 /* tl1239①: 明细开关移居头部行右端空白处（用户验收反馈：原「色条上方独立
  * 行」不顺手）——margin-left:auto 右对齐，flex:0 0 auto 不被标题挤压。 */
+/* tl2495: 开关面改药丸（provider-capability-row__switch，11px 小勾选退役）。
+ * 紧凑浮层头部经透明伪元素四周外扩热区（上12/右12/下12/左8px）——
+ * 左外扩 < 头部 gap 10px 不遮邻项（pct/来源标记），上下外扩落在头部自身
+ * 留白，不进下方色条交互区；伪元素点击命中父 label，margin 布局零改动。 */
 .context-composition__detail-toggle--header {
+  position: relative;
   flex: 0 0 auto;
   margin: 0 0 0 auto;
 }
-.context-composition__detail-checkbox {
-  flex: 0 0 auto;
-  width: 11px;
-  height: 11px;
-  margin: 0;
-  accent-color: var(--accent);
-  cursor: pointer;
+.context-composition__detail-toggle--header::before {
+  content: "";
+  position: absolute;
+  inset: -12px -12px -12px -8px;
 }
 .context-composition__sections {
   display: flex;

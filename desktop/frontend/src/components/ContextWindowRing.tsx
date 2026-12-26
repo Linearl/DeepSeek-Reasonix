@@ -421,6 +421,10 @@ export function ContextWindowRing({ enabled = true, context, tabId, turnCost, tu
             {/* tl1239①: 明细开关移到头部行右端空白处（用户验收反馈：色条下方
                 独立行不顺手）。仅在有构成数据时出现（与明细视图同进退）；
                 勾选行为与会话内状态保持逻辑不变。 */}
+            {/* tl2495: 11px 小勾选改药丸开关（tl2493/tl2494 同面
+                provider-capability-row__switch）+role=switch+固定可访问名称；
+                标签类名/mousedown·keydown 护栏（tl1239③/tl1736）/testid 原样
+                保留，紧凑浮层经 CSS 伪元素留白扩 ≥44px 热区。 */}
             {(segments.length > 0 || sections.length > 0) && (
               <label
                 className="context-composition__detail-toggle context-composition__detail-toggle--header"
@@ -430,7 +434,9 @@ export function ContextWindowRing({ enabled = true, context, tabId, turnCost, tu
               >
                 <input
                   type="checkbox"
-                  className="context-composition__detail-checkbox"
+                  className="provider-capability-row__switch"
+                  role="switch"
+                  aria-label={t("context.detailToggle")}
                   data-testid="composition-detail-toggle"
                   checked={detailView}
                   onChange={(event) => toggleDetailView(event.currentTarget.checked)}
