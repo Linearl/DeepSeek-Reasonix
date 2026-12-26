@@ -18,6 +18,7 @@ import (
 
 	"reasonix/internal/filelock"
 	"reasonix/internal/fileutil"
+	"reasonix/internal/heartbeatcfg"
 )
 
 // LoadTasks reads tasks from disk.
@@ -45,8 +46,8 @@ func (e *HeartbeatEngine) ReadConfigSnapshot() (ConfigSnapshot, error) {
 	// Reject future schemas on read as well as write: the scheduler must not
 	// execute tasks with scheduling or approval semantics this binary does not
 	// understand.
-	if cfg.SchemaVersion > SchemaVersion {
-		return ConfigSnapshot{}, fmt.Errorf("heartbeat config schemaVersion %d is newer than this binary supports (%d); upgrade Reasonix", cfg.SchemaVersion, SchemaVersion)
+	if cfg.SchemaVersion > heartbeatcfg.SchemaVersion {
+		return ConfigSnapshot{}, fmt.Errorf("heartbeat config schemaVersion %d is newer than this binary supports (%d); upgrade Reasonix", cfg.SchemaVersion, heartbeatcfg.SchemaVersion)
 	}
 	// Merge the run-history sidecar (execution journal kept outside the main
 	// config so an older binary cannot drop it on a full-table save). Union by
@@ -174,6 +175,12 @@ func sanitizeHeartbeatTaskFields(t *HeartbeatTask) []string {
 		disable("empty prompt")
 	}
 	if _, _, err := ClassifyInterval(t.Interval); err != nil {
+		disable(err.Error())
+	}
+	if err := heartbeatcfg.ValidatePrecheck(t.Precheck); err != nil {
+		disable(err.Error())
+	}
+	if err := heartbeatcfg.ValidateGrace(t.Interval, t.MissedRunGraceMinutes); err != nil {
 		disable(err.Error())
 	}
 	if t.Scope == "project" && strings.TrimSpace(t.WorkspaceRoot) == "" {
@@ -338,15 +345,11 @@ func (e *HeartbeatEngine) writeTasks(tasks []HeartbeatTask, expected ConfigSnaps
 	}
 	defer release()
 
+	// ReadConfigSnapshot rejects future schemas under the config lock,
+	// before this writer can replace any task or its history.
 	current, err := e.ReadConfigSnapshot()
 	if err != nil {
 		return err
-	}
-	// Forward protection: a config written by a future binary carries a
-	// schemaVersion this binary does not understand. Refuse to overwrite it
-	// with a full-table save instead of silently downgrading the schema.
-	if current.exists && current.Cfg.SchemaVersion > SchemaVersion {
-		return fmt.Errorf("heartbeat config schemaVersion %d is newer than this binary supports (%d); upgrade Reasonix before editing", current.Cfg.SchemaVersion, SchemaVersion)
 	}
 	if compare && (current.exists != expected.exists || current.digest != expected.digest || current.Cfg.Revision != expected.Cfg.Revision) {
 		return ErrHeartbeatConfigConflict
@@ -376,14 +379,18 @@ func (e *HeartbeatEngine) writeTasks(tasks []HeartbeatTask, expected ConfigSnaps
 	// through writeRunHistorySidecar.
 	sidecar := make(map[string][]HeartbeatRun, len(tasks))
 	mainTasks := make([]HeartbeatTask, len(tasks))
+	version := max(SchemaVersion, current.Cfg.SchemaVersion)
 	for i, t := range tasks {
+		if t.Precheck != "" || t.MissedRunGraceMinutes != 0 {
+			version = heartbeatcfg.SchemaVersion
+		}
 		mainTasks[i] = t
 		mainTasks[i].RunHistory = nil
 		if len(t.RunHistory) > 0 {
 			sidecar[t.ID] = t.RunHistory
 		}
 	}
-	cfg := Config{SchemaVersion: SchemaVersion, Revision: revision, Tasks: mainTasks}
+	cfg := Config{SchemaVersion: version, Revision: revision, Tasks: mainTasks}
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err
@@ -455,9 +462,6 @@ func (e *HeartbeatEngine) mutateTasks(writer string, mutate func(tasks []Heartbe
 		expected, err := e.ReadConfigSnapshot()
 		if err != nil {
 			return err
-		}
-		if expected.exists && expected.Cfg.SchemaVersion > SchemaVersion {
-			return fmt.Errorf("heartbeat config schemaVersion %d is newer than this binary supports (%d); upgrade Reasonix before editing", expected.Cfg.SchemaVersion, SchemaVersion)
 		}
 		// The closure may reslice (a deletion shrinks the list), so the header
 		// it returns is the one that gets persisted — a reslice inside the

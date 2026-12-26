@@ -14,15 +14,42 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// SchemaVersion is the newest on-disk config schema this binary understands.
-// Keep in sync with desktop/heartbeat.go heartbeatSchemaVersion (4).
-const SchemaVersion = 4
+// SchemaVersion is shared by the CLI validator and the desktop reader.
+// v6 protects prechecks and cron grace against older, unaware schedulers.
+const SchemaVersion = 6
+
+// Bound the backwards minute scan to one day even for a hand-edited config.
+const MaxGraceMinutes = 24 * 60
+
+var markerName = regexp.MustCompile(`^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$`)
+
+// ValidatePrecheck accepts a single built-in predicate. Never pass a task
+// field to a shell, an executable lookup or a user-supplied workspace root.
+func ValidatePrecheck(command string) error {
+	if command == "" {
+		return nil
+	}
+	name, ok := strings.CutPrefix(command, "test -f tmp/")
+	if !ok || !markerName.MatchString(name) || !filepath.IsLocal(name) || strings.HasSuffix(name, ".") {
+		return fmt.Errorf(`field "precheck": expected "test -f tmp/NAME" with one local marker filename (letters, digits, _, - or .)`)
+	}
+	return nil
+}
+
+func ValidateGrace(interval string, minutes int) error {
+	if minutes != 0 && (minutes < 0 || minutes > MaxGraceMinutes || !IsCronExpr(interval)) {
+		return fmt.Errorf(`field "missedRunGraceMinutes": use 0 to disable or 1..%d for a five-field cron schedule`, MaxGraceMinutes)
+	}
+	return nil
+}
 
 // ProblemKind classifies one validation finding.
 type ProblemKind string
@@ -31,7 +58,8 @@ const (
 	KindUnmarshal   ProblemKind = "unmarshal"    // syntax or per-field type error
 	KindDuplicateID ProblemKind = "duplicate-id" // two tasks share one id
 	KindInterval    ProblemKind = "interval"     // schedule string the engine can never fire
-	KindSchema      ProblemKind = "schema"       // schemaVersion newer than this binary
+	KindPrecheck    ProblemKind = "precheck"
+	KindSchema      ProblemKind = "schema" // schemaVersion newer than this binary
 )
 
 // Problem is one validation finding. TaskIndex is the 0-based tasks[] position
@@ -167,6 +195,23 @@ func validateTasks(data []byte, rawTasks []json.RawMessage) []Problem {
 				}
 			}
 		}
+		if err := ValidatePrecheck(decodedString(fields["precheck"])); err != nil {
+			problems = append(problems, Problem{
+				Kind: KindPrecheck, TaskIndex: i, TaskID: taskID,
+				Field: fmt.Sprintf("tasks[%d].precheck", i), Line: lineAt(data, taskOffset),
+				Message: err.Error(),
+			})
+		}
+		var grace int
+		if rawGrace, ok := fields["missedRunGraceMinutes"]; ok && json.Unmarshal(rawGrace, &grace) == nil {
+			if err := ValidateGrace(decodedString(fields["interval"]), grace); err != nil {
+				problems = append(problems, Problem{
+					Kind: KindInterval, TaskIndex: i, TaskID: taskID,
+					Field: fmt.Sprintf("tasks[%d].missedRunGraceMinutes", i), Line: lineAt(data, taskOffset),
+					Message: err.Error(),
+				})
+			}
+		}
 		if rawInterval, ok := fields["interval"]; ok {
 			interval := decodedString(rawInterval)
 			if !ValidInterval(interval) {
@@ -215,6 +260,8 @@ var taskFieldKinds = map[string]string{
 	"title":                  "string",
 	"prompt":                 "string",
 	"interval":               "string",
+	"precheck":               "string",
+	"missedRunGraceMinutes":  "int",
 	"enabled":                "bool",
 	"scope":                  "string",
 	"workspaceRoot":          "string",

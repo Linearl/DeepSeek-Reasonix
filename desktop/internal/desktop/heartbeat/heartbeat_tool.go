@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"reasonix/internal/heartbeatcfg"
 	"reasonix/internal/tool/builtin"
 )
 
@@ -54,11 +55,19 @@ func (a managerAdapter) ListTasks() (builtin.HeartbeatListView, error) {
 
 func heartbeatTaskToView(t HeartbeatTask, now time.Time) builtin.HeartbeatTaskView {
 	next, hint := NextRunAt(t, now)
+	runCount := 0
+	for _, run := range t.RunHistory {
+		if run.Status != skippedPrecheck {
+			runCount++
+		}
+	}
 	return builtin.HeartbeatTaskView{
 		ID:                     t.ID,
 		Title:                  t.Title,
 		Prompt:                 t.Prompt,
 		Interval:               t.Interval,
+		Precheck:               t.Precheck,
+		MissedRunGraceMinutes:  t.MissedRunGraceMinutes,
 		Enabled:                t.Enabled,
 		Scope:                  t.Scope,
 		WorkspaceRoot:          t.WorkspaceRoot,
@@ -75,7 +84,7 @@ func heartbeatTaskToView(t HeartbeatTask, now time.Time) builtin.HeartbeatTaskVi
 		TopicID:                t.TopicID,
 		LastRunAt:              t.LastRunAt,
 		CreatedAt:              t.CreatedAt,
-		RunCount:               len(t.RunHistory),
+		RunCount:               runCount,
 		// Task 327: maxRuns is writable budget, runsUsed is engine-owned read
 		// only (k of the panel's k/N badge).
 		MaxRuns:  t.MaxRuns,
@@ -114,7 +123,7 @@ func (a managerAdapter) UpsertTask(req builtin.HeartbeatUpsertRequest) (builtin.
 			Title:     patch.Title,
 			Prompt:    patch.Prompt,
 			Interval:  patch.Interval,
-			Enabled:   true,
+			Enabled:   false, // tl2447: create paused unless the caller explicitly opts in.
 			CreatedAt: now.UnixMilli(),
 		}
 		if err := ApplyPatch(&edited, patch); err != nil {
@@ -240,6 +249,11 @@ func (e *HeartbeatEngine) setEnabledLocked(req builtin.HeartbeatSetEnabledReques
 		return builtin.HeartbeatSetEnabledResult{}, "", fmt.Errorf("task id %q does not exist — call heartbeat_task_list for current ids", req.ID)
 	}
 	tasks[idx].Enabled = req.Enabled
+	if req.Enabled {
+		if err := ValidateTaskEdit(tasks[idx]); err != nil {
+			return builtin.HeartbeatSetEnabledResult{}, "", err
+		}
+	}
 	if err := e.writeTasks(tasks, expected, true, "agent-set-enabled"); err != nil {
 		if errors.Is(err, ErrHeartbeatConfigConflict) {
 			return builtin.HeartbeatSetEnabledResult{}, "", RevisionConflict(expected.Cfg.Revision)
@@ -354,6 +368,12 @@ func ApplyPatch(t *HeartbeatTask, patch builtin.HeartbeatTaskPatch) error {
 	if set("interval") {
 		t.Interval = patch.Interval
 	}
+	if set("precheck") {
+		t.Precheck = patch.Precheck
+	}
+	if patch.MissedRunGraceMinutes != nil {
+		t.MissedRunGraceMinutes = *patch.MissedRunGraceMinutes
+	}
 	if patch.Enabled != nil {
 		t.Enabled = *patch.Enabled
 	}
@@ -417,6 +437,12 @@ func ValidateTaskEdit(t HeartbeatTask) error {
 		return fmt.Errorf("field \"prompt\": must not be empty")
 	}
 	if _, _, err := ClassifyInterval(t.Interval); err != nil {
+		return err
+	}
+	if err := heartbeatcfg.ValidatePrecheck(t.Precheck); err != nil {
+		return err
+	}
+	if err := heartbeatcfg.ValidateGrace(t.Interval, t.MissedRunGraceMinutes); err != nil {
 		return err
 	}
 	switch t.Scope {
@@ -541,6 +567,9 @@ func NextRunAt(t HeartbeatTask, now time.Time) (time.Time, string) {
 	var next time.Time
 	switch kind {
 	case "cron":
+		if t.MissedRunGraceMinutes > 0 && TaskDueAt(t, now) {
+			return now, "due-now"
+		}
 		next = nextHeartbeatCronAt(t.Interval, now)
 	case "duration":
 		next = nextHeartbeatDurationAt(t, now)

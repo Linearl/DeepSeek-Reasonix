@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"reasonix/internal/heartbeatcfg"
 )
 
 // ParseInterval converts a string like "5m", "1h", "30s" to time.Duration.
@@ -143,10 +145,10 @@ func CronDue(expr string, t time.Time) bool {
 	if !IsCronExpr(expr) {
 		return false
 	}
-	fields := strings.Fields(expr)
-	if len(fields) != 5 {
-		return false
-	}
+	return cronFieldsDue(strings.Fields(expr), t)
+}
+
+func cronFieldsDue(fields []string, t time.Time) bool {
 	// Minute/hour/month must all match. When both day fields are restricted,
 	// standard cron ORs them: "0 9 1 * 1" fires on the 1st or on Mondays,
 	// rather than only when the 1st happens to be a Monday.
@@ -172,12 +174,21 @@ func CronDue(expr string, t time.Time) bool {
 }
 
 func TaskDueAt(t HeartbeatTask, now time.Time) bool {
-	// Try cron expression first
+	// Look back only for opted-in cron tasks. The latest matching minute
+	// consumes all earlier matches, so waking up never dispatches a backlog.
+	// Keep the legacy current-minute behavior even for tasks just created.
 	if IsCronExpr(t.Interval) {
-		if CronDue(t.Interval, now) {
-			if t.LastRunAt == 0 || time.UnixMilli(t.LastRunAt).Before(now.Truncate(time.Minute)) {
+		fields := strings.Fields(t.Interval)
+		slot := now.Truncate(time.Minute)
+		for i := 0; i <= min(t.MissedRunGraceMinutes, heartbeatcfg.MaxGraceMinutes); i++ {
+			if (t.LastRunAt != 0 && slot.UnixMilli() <= t.LastRunAt) ||
+				(i > 0 && t.CreatedAt != 0 && slot.UnixMilli() < t.CreatedAt) {
+				return false
+			}
+			if cronFieldsDue(fields, slot) {
 				return true
 			}
+			slot = slot.Add(-time.Minute)
 		}
 		return false
 	}

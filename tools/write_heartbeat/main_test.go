@@ -47,6 +47,18 @@ func TestLoadEnvelopeAcceptsEmptyAndValid(t *testing.T) {
 	}
 }
 
+func TestSeedPreservesSchedulingConditions(t *testing.T) {
+	const row = `{"id":"a","interval":"0 9 * * *","enabled":true,"precheck":"test -f tmp/ready","missedRunGraceMinutes":5,"maxRuns":1,"priority":"P1"}`
+	data, err := loadEnvelope([]byte(`{"schemaVersion":6,"revision":7,"tasks":[` + row + `]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := json.Marshal(data)
+	if err != nil || !strings.Contains(string(out), row) {
+		t.Fatalf("existing scheduling conditions lost: %s err=%v", out, err)
+	}
+}
+
 // 播种后的 envelope 可发布：marshal 往返不丢字段。
 func TestSeededEnvelopeRoundTrips(t *testing.T) {
 	data, err := loadEnvelope([]byte(`{"schemaVersion":4,"revision":7,"tasks":[]}`))

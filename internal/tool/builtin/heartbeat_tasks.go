@@ -34,6 +34,8 @@ type HeartbeatTaskView struct {
 	Title                  string `json:"title"`
 	Prompt                 string `json:"prompt"`
 	Interval               string `json:"interval"`
+	Precheck               string `json:"precheck,omitempty"`
+	MissedRunGraceMinutes  int    `json:"missedRunGraceMinutes,omitempty"`
 	Enabled                bool   `json:"enabled"`
 	Scope                  string `json:"scope,omitempty"`
 	WorkspaceRoot          string `json:"workspaceRoot,omitempty"`
@@ -90,6 +92,8 @@ type HeartbeatTaskPatch struct {
 	Title                  string
 	Prompt                 string
 	Interval               string
+	Precheck               string
+	MissedRunGraceMinutes  *int
 	Enabled                *bool
 	Scope                  string
 	WorkspaceRoot          string
@@ -207,7 +211,9 @@ const heartbeatContractDoc = `Field contract (authoritative):
 - title (required for new tasks): user-visible label.
 - prompt (required for new tasks): the prompt submitted to the topic each run.
 - interval (required for new tasks): one of "Ns"/"Nm"/"Nh" duration ("30m", "24h"), a 5-field cron expression ("0 9 * * 1-5"), or a named schedule "kind:rule@HH:MM" optionally prefixed "fallback|" (daily, weekly:mon,wed, biweekly:fri, monthly:1, yearly:3-21; e.g. "168h|weekly:fri@18:00").
-- enabled: boolean, default true for new tasks.
+- enabled: boolean, default false for new tasks. Review the saved task before enabling it with heartbeat_task_enable. Updates preserve the current setting unless supplied.
+- precheck: optional built-in "test -f tmp/NAME" for a regular marker file in the global workspace (one ASCII filename, no paths or shell commands). A missing marker, read error or 2-second timeout records skipped_precheck without spending maxRuns. Empty string clears it.
+- missedRunGraceMinutes: 1..1440 additional minutes in which to catch up the latest missed cron slot once. Omit or set to 0 for exact-minute cron. Durations and named schedules already defer missed runs and do not accept a nonzero value.
 - scope: "" or "global" (default) for the global workspace, "project" — then workspaceRoot is required and must be a real project root.
 - workspaceRoot: project root path; required iff scope="project".
 - approvalMode: "ask", "auto", or "yolo"; empty defaults to "yolo" (tasks run without permission prompts). Invalid values are rejected, not silently normalized.
@@ -272,7 +278,9 @@ func (heartbeatTaskUpsert) Schema() json.RawMessage {
   "title":{"type":"string"},
   "prompt":{"type":"string"},
   "interval":{"type":"string","description":"\"30m\"/\"24h\" duration, 5-field cron, or named schedule like \"168h|weekly:fri@18:00\"."},
-  "enabled":{"type":"boolean"},
+  "enabled":{"type":"boolean","description":"New tasks default to false."},
+  "precheck":{"type":"string","description":"Only test -f tmp/NAME in the global workspace. Empty string clears. No shell."},
+  "missedRunGraceMinutes":{"type":"integer","minimum":0,"maximum":1440,"description":"Extra cron minutes to catch up once. Default 0."},
   "scope":{"type":"string","enum":["","global","project"]},
   "workspaceRoot":{"type":"string","description":"Required when scope=project."},
   "approvalMode":{"type":"string","enum":["ask","auto","yolo"]},
@@ -323,6 +331,7 @@ func (heartbeatTaskUpsert) Execute(ctx context.Context, args json.RawMessage) (s
 // so error messages can point at every rejected key at once.
 var heartbeatUpsertArgOrder = []string{
 	"id", "title", "prompt", "interval", "enabled", "scope", "workspaceRoot",
+	"precheck", "missedRunGraceMinutes",
 	"approvalMode", "timeWindowStart", "timeWindowEnd", "notifyChannels",
 	"newConversationEachRun", "reuseSession", "maxRuns", "priority", "topicId", "provider", "model", "goalMode", "goalText",
 }
@@ -406,22 +415,6 @@ func decodeHeartbeatUpsertArgs(args json.RawMessage) (HeartbeatTaskPatch, uint64
 		}
 		return s, true, nil
 	}
-	// Task 327: maxRuns is an integer budget. Absent (or null) keeps the
-	// current value; 0 is a real value meaning "unlimited".
-	intPtr := func(key string) (*int, error) {
-		v, ok := raw[key]
-		if !ok {
-			return nil, nil
-		}
-		var n int
-		if err := json.Unmarshal(v, &n); err != nil {
-			return nil, fmt.Errorf("field %q must be an integer number of runs (0 = unlimited, 1 = single run)", key)
-		}
-		if n < 0 {
-			return nil, fmt.Errorf("field %q must not be negative; use 0 for unlimited, 1 for a single run, or a positive N", key)
-		}
-		return &n, nil
-	}
 
 	patch := HeartbeatTaskPatch{Provided: map[string]bool{}}
 	var err error
@@ -438,6 +431,15 @@ func decodeHeartbeatUpsertArgs(args json.RawMessage) (HeartbeatTaskPatch, uint64
 		return HeartbeatTaskPatch{}, 0, err
 	}
 	if patch.Interval, _, err = str("interval"); err != nil {
+		return HeartbeatTaskPatch{}, 0, err
+	}
+	if string(raw["precheck"]) == "null" {
+		return HeartbeatTaskPatch{}, 0, fmt.Errorf("field \"precheck\" must be a string")
+	}
+	if patch.Precheck, _, err = str("precheck"); err != nil {
+		return HeartbeatTaskPatch{}, 0, err
+	}
+	if patch.MissedRunGraceMinutes, err = heartbeatNonnegativeInt(raw, "missedRunGraceMinutes"); err != nil {
 		return HeartbeatTaskPatch{}, 0, err
 	}
 	if patch.ID, _, err = str("id"); err != nil {
@@ -484,7 +486,7 @@ func decodeHeartbeatUpsertArgs(args json.RawMessage) (HeartbeatTaskPatch, uint64
 	if patch.ReuseSession, err = boolPtr("reuseSession"); err != nil {
 		return HeartbeatTaskPatch{}, 0, err
 	}
-	if patch.MaxRuns, err = intPtr("maxRuns"); err != nil {
+	if patch.MaxRuns, err = heartbeatNonnegativeInt(raw, "maxRuns"); err != nil {
 		return HeartbeatTaskPatch{}, 0, err
 	}
 	// tl2172: display label; the engine's ValidateTaskEdit rejects values
@@ -505,6 +507,22 @@ func decodeHeartbeatUpsertArgs(args json.RawMessage) (HeartbeatTaskPatch, uint64
 		return HeartbeatTaskPatch{}, 0, fmt.Errorf("expected_revision is required: call heartbeat_task_list first and pass its revision back so a concurrent edit fails instead of being overwritten")
 	}
 	return patch, expected, nil
+}
+
+// Omitted integer fields keep the current value. Zero explicitly clears.
+func heartbeatNonnegativeInt(raw map[string]json.RawMessage, key string) (*int, error) {
+	v, ok := raw[key]
+	if !ok {
+		return nil, nil
+	}
+	var n int
+	if err := json.Unmarshal(v, &n); err != nil {
+		return nil, fmt.Errorf("field %q must be an integer", key)
+	}
+	if n < 0 {
+		return nil, fmt.Errorf("field %q must not be negative", key)
+	}
+	return &n, nil
 }
 
 // heartbeat_task_enable ----------------------------------------------------------------

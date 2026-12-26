@@ -114,6 +114,8 @@ func TestHeartbeatUpsertDecodesPatchAndProvided(t *testing.T) {
 		"expected_revision": 3,
 		"id": "abc",
 		"title": "nightly",
+		"precheck": "test -f tmp/ready",
+		"missedRunGraceMinutes": 5,
 		"enabled": false,
 		"notifyChannels": true,
 		"workspaceRoot": ""
@@ -131,6 +133,9 @@ func TestHeartbeatUpsertDecodesPatchAndProvided(t *testing.T) {
 	}
 	if patch.Enabled == nil || *patch.Enabled {
 		t.Fatalf("enabled=false not decoded: %+v", patch.Enabled)
+	}
+	if !patch.Provided["precheck"] || patch.Precheck != "test -f tmp/ready" || patch.MissedRunGraceMinutes == nil || *patch.MissedRunGraceMinutes != 5 {
+		t.Fatalf("scheduling conditions lost in tool decode: %+v", patch)
 	}
 	if patch.NotifyChannels == nil || !*patch.NotifyChannels {
 		t.Fatalf("notifyChannels=true not decoded: %+v", patch.NotifyChannels)
