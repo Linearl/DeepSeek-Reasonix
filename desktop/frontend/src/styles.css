@@ -25099,12 +25099,21 @@ button.statusbar__mcp:focus-visible {
 .set-gates__item:not(.set-gates__item--locked):hover .set-gates__label {
   color: var(--fg);
 }
-.set-gates__item input[type="checkbox"] {
+.set-gates__item:not(.set-gates__item--pill) input[type="checkbox"] {
   width: 15px;
   height: 15px;
   margin: 0;
   flex: none;
   accent-color: var(--accent);
+}
+/* tl2495: 信件默认两项（幂等去重/已读回执）改药丸开关——轨道复用
+   provider-capability-row__switch（tl2493/tl2494 同面），行标签（轨道+文字）
+   保持 ≥44px 热区；其余 set-gates 勾选项维持小复选框不变。 */
+.set-gates__item--pill {
+  min-height: 44px;
+}
+.set-gates__item--pill input[type="checkbox"] {
+  flex: 0 0 auto;
 }
 .set-gates__label {
   font-size: var(--font-control-small);
@@ -39332,17 +39341,19 @@ button.statusbar__mcp:focus-visible {
 }
 /* tl1239①: 明细开关移居头部行右端空白处（用户验收反馈：原「色条上方独立
  * 行」不顺手）——margin-left:auto 右对齐，flex:0 0 auto 不被标题挤压。 */
+/* tl2495: 开关面改药丸（provider-capability-row__switch，11px 小勾选退役）。
+ * 紧凑浮层头部经透明伪元素四周外扩热区（上12/右12/下12/左8px）——
+ * 左外扩 < 头部 gap 10px 不遮邻项（pct/来源标记），上下外扩落在头部自身
+ * 留白，不进下方色条交互区；伪元素点击命中父 label，margin 布局零改动。 */
 .context-composition__detail-toggle--header {
+  position: relative;
   flex: 0 0 auto;
   margin: 0 0 0 auto;
 }
-.context-composition__detail-checkbox {
-  flex: 0 0 auto;
-  width: 11px;
-  height: 11px;
-  margin: 0;
-  accent-color: var(--accent);
-  cursor: pointer;
+.context-composition__detail-toggle--header::before {
+  content: "";
+  position: absolute;
+  inset: -12px -12px -12px -8px;
 }
 .context-composition__sections {
   display: flex;
@@ -45487,12 +45498,23 @@ button.statusbar__mcp:focus-visible {
   color: var(--accent);
   font-weight: var(--font-weight-strong);
 }
+/* tl2495: 「显示已隐藏」药丸开关行——轨道+文字组成 ≥44px 热区；
+   flex:0 0 auto+nowrap 窄屏只换行不收缩，不挤掉发信方/收信方下拉。 */
 .collab-inbox-panel__showdismissed {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  min-height: 44px;
+  flex: 0 0 auto;
   font-size: var(--text-xs);
   color: var(--fg-faint);
+  cursor: pointer;
+}
+.collab-inbox-panel__showdismissed span {
+  white-space: nowrap;
+}
+.collab-inbox-panel__showdismissed input[type="checkbox"] {
+  flex: 0 0 auto;
 }
 .collab-inbox-panel__rows {
   display: flex;
