@@ -1160,18 +1160,34 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 }
 
 // explicitSessionHistory resolves an explicit ?session= selector to that
-// session's transcript (tl2514). Resolution order: a session a local runtime
-// owns (mirrored via /adopt, /handoff, or foreign-held — the spectator read
+// session's transcript (tl2514). The selector accepts BOTH wire forms the
+// /sessions directory rows carry: the full path and the bare session name
+// (name = the project-unique reference, same convention the virtual-scope
+// gateway accepts). Resolution order: a session a local runtime owns
+// (mirrored via /adopt, /handoff, or foreign-held — the spectator read
 // view), then a plain transcript file inside this project's session dir (an
 // unopened session is still readable read-only; same dir confinement as
 // POST /resume, so this grants no arbitrary-path read). An error is a
 // definite miss — the caller answers a failure and must never fall back to
 // the foreground controller.
 func (s *Server) explicitSessionHistory(raw string) ([]historyMessage, error) {
+	raw = strings.TrimSpace(raw)
 	if _, msgs, ok := s.externalReadView(raw); ok {
 		return historyMessages(msgs), nil
 	}
 	realPath, err := s.resolveSessionPath(raw)
+	if err != nil && isBareSessionName(raw) {
+		// Bare-name form: resolve inside THIS project's session dir only.
+		// The transcript suffix is added when missing, matching the gateway's
+		// virtualResolveSessionNameExact convention.
+		if dir := s.ctl().SessionDir(); dir != "" {
+			name := raw
+			if !strings.HasSuffix(name, ".jsonl") {
+				name += ".jsonl"
+			}
+			realPath, err = s.resolveSessionPath(filepath.Join(dir, name))
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1180,6 +1196,20 @@ func (s *Server) explicitSessionHistory(raw string) ([]historyMessage, error) {
 		return nil, errors.New("session transcript unreadable")
 	}
 	return historyMessages(loaded.Messages), nil
+}
+
+// isBareSessionName reports whether raw is a bare transcript reference —
+// no directory separators, no volume, no traversal — the project-unique
+// session name a /sessions row's "name" field carries (tl2514).
+func isBareSessionName(raw string) bool {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || strings.ContainsAny(raw, `/\`) || filepath.VolumeName(raw) != "" {
+		return false
+	}
+	if !strings.HasSuffix(raw, ".jsonl") {
+		raw += ".jsonl"
+	}
+	return filepath.IsLocal(raw) && store.IsSessionTranscriptName(raw)
 }
 
 // historyView renders the FOREGROUND transcript the history endpoint answers

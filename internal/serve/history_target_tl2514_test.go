@@ -114,6 +114,26 @@ func TestHistoryExplicitMissNeverFallsBackToForegroundTL2514(t *testing.T) {
 	}
 }
 
+// TestHistoryExplicitBareNameReadsOwnProjectOnlyTL2514 (wire 约定对称): the
+// bare session name — the project-unique reference a /sessions row carries —
+// resolves inside THIS project's session dir only.
+func TestHistoryExplicitBareNameReadsOwnProjectOnlyTL2514(t *testing.T) {
+	srv, _, unopened, _ := newHistoryTargetFixtureTL2514(t)
+
+	name := "a-unopened"
+	status, body, _ := getHistoryTL2514(t, srv, "?session="+name)
+	if status != http.StatusOK || !strings.Contains(body, "A-unopened-turn") {
+		t.Fatalf("bare-name history = %d (%.200s), want 200 with its own turn", status, body)
+	}
+	_ = unopened
+
+	// 裸名未命中 → 404（不退前台、不做全局搜索）。
+	status, body, _ = getHistoryTL2514(t, srv, "?session=no-such-bare-name")
+	if status != http.StatusNotFound || strings.Contains(body, "foreground-B-turn") {
+		t.Fatalf("bare-name miss = %d (%.200s), want 404 without foreground leak", status, body)
+	}
+}
+
 // TestHistoryExplicitCrossProjectPathRejectedTL2514 (验收1 跨项目): a path in
 // another project's session dir — even with the same file name — is a 404,
 // never anyone else's content.
