@@ -422,6 +422,12 @@ type App struct {
 	remoteWindows *remoteWindowRegistry
 	servePool     *servepool.Manager
 	gatewaySrv    *http.Server
+	// tl2530 own-serve lease adoption seams: production wiring reads the live
+	// servePool (see app_lease_ownserve.go); tests inject fakes so the
+	// adoption path is exercised without a real spawned serve. nil = use the
+	// servePool-backed defaults.
+	ownServePIDForRootFn   func(root string) int
+	ownServeReleaseLeaseFn func(root, sessionPath string) error
 	appstate.GatewayState
 	// tabFanoutHubPtr (tl2222) lazily holds the SSE fan-out hub behind
 	// GET /tabs/events. Lazily built because tests construct App{} bare.

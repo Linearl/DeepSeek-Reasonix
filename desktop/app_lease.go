@@ -143,6 +143,14 @@ func userFacingSessionLeaseError(setting string, err error) error {
 	if err == nil {
 		return nil
 	}
+	var ownBusy *ownServeLeaseBusyError
+	if errors.As(err, &ownBusy) {
+		// tl2530: own-serve busy already carries its user-facing copy
+		// (wait-for-turn / retry), and it deliberately keeps the lease-held
+		// identity for retryable-startup classification — the leftover/
+		// taskkill wrapper below must never flatten it.
+		return err
+	}
 	if errors.Is(err, agent.ErrSessionLeaseHeld) {
 		// Task 272 G4: this wrap used to be the ONLY thing that happened —
 		// the lease-held failure reached the UI and never the log, so the
@@ -202,8 +210,29 @@ func (a *App) ensureTabSessionLeaseForRebuild(tab *WorkspaceTab, path, setting s
 		}
 		return struct{}{}, nil
 	}); err != nil {
-		a.rollbackSessionRuntimePath(transition)
-		return userFacingSessionLeaseError(setting, err)
+		// tl2530: a holder this desktop cannot reclaim may still be a serve
+		// this very desktop spawned for the project. Adoption (release via
+		// the serve's own endpoint, then one acquire retry) sits OUTSIDE the
+		// contention retry: the contention window absorbs sub-second
+		// in-process holders, while asking a live serve to let go is a
+		// one-shot negotiation with its own latency. An ownServeLeaseBusyError
+		// keeps the lease-held identity (retryable-startup stays armed) but
+		// carries its own next step, so it must not be re-wrapped into the
+		// leftover/taskkill copy.
+		root := ""
+		if tab != nil {
+			root = tab.WorkspaceRoot
+		}
+		if adoptErr := a.withOwnServeLeaseAdoption(root, path, func() error {
+			return tabEnsureSessionLease(tab, path)
+		}); adoptErr != nil {
+			a.rollbackSessionRuntimePath(transition)
+			var busy *ownServeLeaseBusyError
+			if errors.As(adoptErr, &busy) {
+				return busy
+			}
+			return userFacingSessionLeaseError(setting, adoptErr)
+		}
 	}
 	a.commitSessionRuntimePath(transition)
 	return nil
