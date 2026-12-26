@@ -6,13 +6,13 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22619,
-    "file-size": 177007,
+    "file-size": 177018,
     "function-size": 19902,
     "layering": 3,
     "marker": 0,
     "narrative": 189,
     "struct-state": 226,
-    "test-file-size": 57365
+    "test-file-size": 57424
   },
   "files": {
     "benchmarks/experience/collect.go": {
@@ -5887,10 +5887,10 @@
     "internal/hook/hook.go": {
       "complexity": 15,
       "essay": 30,
-      "file-size": 914
+      "file-size": 925
     },
     "internal/hook/hook_test.go": {
-      "test-file-size": 1176
+      "test-file-size": 1235
     },
     "internal/hook/settings_args_test.go": {
       "essay": 4

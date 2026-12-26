@@ -1943,9 +1943,12 @@ func TestWellFormedNodeEvalKeepsShellSemantics(t *testing.T) {
 // Task 314: a timed-out blocking hook still fails closed (the decideOutcome
 // matrix pins that) — this pins the other half of the fix: the message the
 // user/agent sees must say why it happened and what to do next, instead of
-// the old bare "hook timed out after 5s".
+// the old bare "hook timed out after 5s". Blocking copy is pinned on
+// PreToolUse explicitly (tl1234: zero-value hooks are observation events and
+// carry their own copy — see TestStderrForTimeoutObservationEventsSayTurnProceeds).
 func TestStderrForTimeoutGivesActionableGuidance(t *testing.T) {
-	msg := stderrFor(SpawnResult{TimedOut: true}, 5*time.Second, ResolvedHook{})
+	h := ResolvedHook{HookConfig: HookConfig{Command: "gate.bat"}, Event: PreToolUse}
+	msg := stderrFor(SpawnResult{TimedOut: true}, 5*time.Second, h)
 	if !strings.HasPrefix(msg, "hook timed out after 5s") {
 		t.Fatalf("timeout message must keep its searchable prefix, got %q", msg)
 	}
@@ -1957,6 +1960,62 @@ func TestStderrForTimeoutGivesActionableGuidance(t *testing.T) {
 		if !strings.Contains(msg, want) {
 			t.Fatalf("timeout message missing %q:\n%s", want, msg)
 		}
+	}
+}
+
+// tl1234 reopen (20261225): UserPromptSubmit is observation-only since tl-1245
+// (warn, turn proceeds), but the shared copy claimed "fail-closed" — exactly
+// what the global/UserPromptSubmit alarm showed. Copy must match per event class.
+func TestStderrForTimeoutObservationEventsSayTurnProceeds(t *testing.T) {
+	h := ResolvedHook{HookConfig: HookConfig{Command: "reasonix-computer-use.bat"},
+		Event: UserPromptSubmit, Scope: ScopeGlobal}
+	msg := stderrFor(SpawnResult{TimedOut: true}, 5*time.Second, h)
+	if !strings.HasPrefix(msg, "hook timed out after 5s") {
+		t.Fatalf("timeout message must keep its searchable prefix, got %q", msg)
+	}
+	for _, want := range []string{
+		"observation-only",
+		"the turn proceeds",
+		`raise this hook's "timeout" in settings.json`,
+	} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("observation-event timeout message missing %q:\n%s", want, msg)
+		}
+	}
+	for _, banned := range []string{"fail-closed", "blocked"} {
+		if strings.Contains(msg, banned) {
+			t.Fatalf("observation-event timeout message must not claim %q (the turn proceeds):\n%s", banned, msg)
+		}
+	}
+}
+
+// tl1234 验收「文案/字段对偶」：告警文案让用户去 settings.json 调 "timeout"，
+// 该字段必须真实被解析并生效——全局条目声明 15000 就要用 15000，缺省才落
+// defaultTimeout。字段失配时本用例红。
+func TestSettingsJSONTimeoutFieldIsHonored(t *testing.T) {
+	home := t.TempDir()
+	writeSettings(t, home, `{"hooks":{"UserPromptSubmit":[{"command":"C:\\skills\\Reasonix-computer-use\\reasonix-computer-use.bat","args":["--hook"],"timeout":15000}]}}`)
+
+	got := Load(LoadOptions{HomeDir: home})
+	if len(got) != 1 {
+		t.Fatalf("Load hooks = %d, want one global hook", len(got))
+	}
+	if got[0].Event != UserPromptSubmit || got[0].Scope != ScopeGlobal {
+		t.Fatalf("resolved hook = %+v", got[0])
+	}
+	if d := got[0].timeout(); d != 15*time.Second {
+		t.Fatalf("settings.json timeout field not honored: got %v, want 15s", d)
+	}
+
+	home = t.TempDir()
+	writeSettings(t, home, `{"hooks":{"UserPromptSubmit":[{"command":"x.bat","args":["--hook"]}]}}`)
+	got = Load(LoadOptions{HomeDir: home})
+	if len(got) != 1 {
+		t.Fatalf("Load hooks = %d, want one global hook", len(got))
+	}
+	if d := got[0].timeout(); d != defaultTimeout(UserPromptSubmit) {
+		t.Fatalf("missing timeout must fall back to the event default: got %v, want %v",
+			d, defaultTimeout(UserPromptSubmit))
 	}
 }
 

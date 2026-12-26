@@ -1319,8 +1319,8 @@ func stderrFor(r SpawnResult, timeout time.Duration, h ResolvedHook) string {
 	}
 	if r.TimedOut {
 		// Task 314: the old bare "hook timed out after 5s" told the reader
-		// nothing actionable. Keep the fail-closed block, but say why it
-		// happens and what to do about it (315-style cause + workaround).
+		// nothing actionable. Keep the searchable prefix, say why it happens
+		// and what to do about it (315-style cause + workaround).
 		where := `"timeout" in settings.json (e.g. 15000)`
 		if h.Scope == ScopePlugin {
 			// tl1845: the entry lives in the plugin manifest; that manifest file
@@ -1332,12 +1332,23 @@ func stderrFor(r SpawnResult, timeout time.Duration, h ResolvedHook) string {
 			}
 			where = `"timeout" (milliseconds) on this hook's entry in its plugin manifest (` + source + `)`
 		}
+		if IsBlocking(h.Event) || claudePermissionBlocking(h) {
+			return fmt.Sprintf(
+				"hook timed out after %s: the hook script did not finish within its budget "+
+					"(usual causes: script cold start, antivirus scanning, or a disk stall). "+
+					"The call stays blocked fail-closed so the gate keeps its meaning. "+
+					"What to do: retry the tool once; if it keeps happening, raise this hook's "+
+					where+" or temporarily disable the hook (task 314).",
+				timeout)
+		}
+		// tl1234 reopen (20261225): observation events are non-blocking since
+		// tl-1245 (warn, turn proceeds) — the shared copy wrongly claimed
+		// "fail-closed"; say what actually happens, same adjustable field.
 		return fmt.Sprintf(
 			"hook timed out after %s: the hook script did not finish within its budget "+
 				"(usual causes: script cold start, antivirus scanning, or a disk stall). "+
-				"The call stays blocked fail-closed so the gate keeps its meaning. "+
-				"What to do: retry the tool once; if it keeps happening, raise this hook's "+
-				where+" or temporarily disable the hook (task 314).",
+				"This event is observation-only: the outcome is a warning and the turn proceeds. "+
+				"If it keeps happening, raise this hook's "+where+" or disable the hook.",
 			timeout)
 	}
 	return ""
