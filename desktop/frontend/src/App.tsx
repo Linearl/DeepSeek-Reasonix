@@ -3238,10 +3238,11 @@ export default function App() {
       goalBudgetConfirmEnabled, stashPendingGoalBudget],
   );
 
-  const handleSteer = useCallback(async (text: string, requestedTabId = activeTabId) => {
+  // tl2485 r2: structured 随参透传，实体经 steerForTab 走同一注入入口。
+  const handleSteer = useCallback(async (text: string, requestedTabId = activeTabId, structured?: import("./lib/invocationDisplay").StructuredInvocationSubmit) => {
     const sourceTabId = requestedTabId || activeTabId;
     if (!sourceTabId) throw new Error(t("composer.workspaceStarting"));
-    await steerForTab(sourceTabId, text.trim());
+    await steerForTab(sourceTabId, text.trim(), structured);
   }, [activeTabId, steerForTab, t]);
 
   const setCollaborationModeFromUi = useCallback((mode: CollaborationMode) => {

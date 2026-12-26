@@ -951,7 +951,9 @@ export function Composer({
   /** The target selector only exists while a split is open. */
   splitActive?: boolean;
   onInvocationMetadataChange?: (metadata: Record<string, { kind: "skill" | "subagent"; color?: string }>) => void;
-  onSteer?: (submitText: string, tabId?: string) => void | Promise<void>;
+  // tl2485 r2: 第三参带 composer 一次构造的 structured，steer 与 follow-up
+  // 同走一个注入入口。
+  onSteer?: (submitText: string, tabId?: string, structured?: StructuredInvocationSubmit) => void | Promise<void>;
   /** Task 258: receipt-time transcript bubble for a queued steer/follow-up. */
   onQueueGuidanceBubble?: (text: string, inboxItemId?: string, createdAt?: number) => void;
   /** False when the owning surface provides its own durable remote inbox. */
@@ -3596,7 +3598,9 @@ export function Composer({
         if (guidanceText) {
           if (!finishing && !localDurableGuidance && onSteer) {
             try {
-              await onSteer(guidanceSubmitText, submitTabId);
+              // tl2485 r2: structured（上方一次构造）同参递交；纯文本 steer 传
+              // undefined 保持原文。
+              await onSteer(guidanceSubmitText, submitTabId, structured);
               // tl1162：steer 受理也可能慢（runtime 重建窗口）。返回时草稿已被
               // 用户改写就不再清——与下方主分支同一指纹守卫。
               if (followupDraftFingerprint(submitDraftKey) === submittedDraft) clearSubmittedDraft(submitDraftKey);
