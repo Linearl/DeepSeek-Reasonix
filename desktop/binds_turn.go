@@ -710,10 +710,22 @@ func (a *App) remoteInboxTarget(target InboxTargetView) (*http.Client, string, e
 
 // EnqueueInboxFollowupForTarget is additive; older bindings retain their APIs.
 func (a *App) EnqueueInboxFollowupForTarget(target InboxTargetView, display, submit string, invocations []InvocationRequest, key string) (InboxReceiptView, error) {
+	return a.EnqueueInboxFollowupForTargetSource(target, display, submit, invocations, key, "desktop")
+}
+
+// EnqueueInboxFollowupForTargetSource is EnqueueInboxFollowupForTarget with
+// an explicit envelope Source (tl2515): the gateway tab route stamps
+// "gateway-inbox:<device>" so the drain merge groups remote sends
+// structurally (the same convention as the /p/<id>/inbox gate). The target
+// verification contract is identical — the FINAL enqueue point re-captures
+// the target and rejects any drift; a remote tab keeps its route fencing.
+func (a *App) EnqueueInboxFollowupForTargetSource(target InboxTargetView, display, submit string, invocations []InvocationRequest, key, source string) (InboxReceiptView, error) {
 	if strings.TrimSpace(key) == "" {
 		return InboxReceiptView{}, inboxNotSubmitted(fmt.Errorf("idempotency key required"))
 	}
 	if target.Remote {
+		// The remote serve's envelope keeps its own source stamping; the
+		// behavior is identical to the unstamped variant.
 		client, base, err := a.remoteInboxTarget(target)
 		if err != nil {
 			return InboxReceiptView{}, inboxNotSubmitted(err)
@@ -728,9 +740,15 @@ func (a *App) EnqueueInboxFollowupForTarget(target InboxTargetView, display, sub
 	}
 	ctrl, err := a.inboxCtrl(target.TabID)
 	if err != nil {
+		// A coded refusal (read-only tab, workspace starting/failed) keeps
+		// its precise face; only uncoded controller unavailability is
+		// generalized to the not-submitted family.
+		if _, coded := inboxErrorCodeFor(err); coded {
+			return InboxReceiptView{}, err
+		}
 		return InboxReceiptView{}, inboxNotSubmitted(err)
 	}
-	return a.enqueueInboxWithController(target.TabID, ctrl, sessioninbox.IntentFollowup, display, submit, invocations, key, false, "", target.SessionPath)
+	return a.enqueueInboxWithControllerSource(target.TabID, ctrl, sessioninbox.IntentFollowup, display, submit, invocations, key, false, "", target.SessionPath, source, false, "", "")
 }
 
 // LookupInboxFollowupForTarget never creates an item, including on a missing

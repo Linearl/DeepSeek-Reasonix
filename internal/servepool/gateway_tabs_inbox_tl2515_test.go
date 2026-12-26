@@ -205,7 +205,7 @@ func TestTabsInboxRouteBoundariesTL2515(t *testing.T) {
 		t.Fatalf("close skeleton after the inbox routes = %d (%s), want 200", resp.StatusCode, body)
 	}
 	resp, body = tabsAuthedTL2222(t, http.MethodPost, ts.URL+"/tabs/tab-1", "", nil)
-	if resp.StatusCode != http.StatusNotFound || !strings.Contains(body, "tab_route must be") {
+	if resp.StatusCode != http.StatusNotFound || !strings.Contains(body, "tab route must be") {
 		t.Fatalf("bare /tabs/<id> POST = %d (%s), want the coded 404", resp.StatusCode, body)
 	}
 }

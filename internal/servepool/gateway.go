@@ -380,6 +380,15 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.handleTabsOpen(rec, r)
 	case r.Method == http.MethodGet && r.URL.Path == "/tabs/events":
 		g.handleTabsEvents(rec, r)
+	// tl2515 targeted-delivery routes: the exact /inbox suffixes match BEFORE
+	// the generic action skeleton below, and both stay behind the bearer
+	// check. The submit route never reaches the proxy path — there is no /p/
+	// component to forward, so a desktop rejection is final (no project-serve
+	// fallthrough).
+	case r.Method == http.MethodPost && isTabRouteSuffix(r.URL.Path, "inbox"):
+		g.handleTabInboxSubmit(rec, r, strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/tabs/"), "/inbox"))
+	case r.Method == http.MethodGet && isTabRouteSuffix(r.URL.Path, "inbox/receipt"):
+		g.handleTabInboxReceipt(rec, r, strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/tabs/"), "/inbox/receipt"))
 	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/tabs/"):
 		// POST /tabs/<id>/<action> — the extensible action skeleton
 		// (close/cancel today; later approve/answer/plan-confirm register

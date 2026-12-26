@@ -204,6 +204,7 @@ func TestGatewayTabInboxWrongTargetZeroReceiptTL2515(t *testing.T) {
 	}
 
 	// 关闭：p-1 关闭后旧目标重投 → 拒绝，不得新开标签重投。
+	ctrlP1 := sessionCtrlOf(t, a, "p-1")
 	a.mu.Lock()
 	delete(a.tabs, "p-1")
 	a.mu.Unlock()
@@ -221,10 +222,14 @@ func TestGatewayTabInboxWrongTargetZeroReceiptTL2515(t *testing.T) {
 	}
 
 	// 收件数全对账：只有 g-1 的原始会话有一条；错误目标实际收件数为零。
+	// （p-1 标签已删但控制器还在——已关闭目标的存储必须保持零收件。）
 	if got := len(sessionCtrlOf(t, a, "g-1").InboxSnapshot().Items); got != 1 {
 		t.Fatalf("true target items = %d, want 1", got)
 	}
-	for _, id := range []string{"g-2", "p-1", "p-2"} {
+	if got := len(ctrlP1.InboxSnapshot().Items); got != 0 {
+		t.Fatalf("closed target p-1 received %d items, want zero", got)
+	}
+	for _, id := range []string{"g-2", "p-2"} {
 		if got := len(sessionCtrlOf(t, a, id).InboxSnapshot().Items); got != 0 {
 			t.Fatalf("wrong target %s received %d items, want zero", id, got)
 		}
