@@ -3238,11 +3238,18 @@ export function ProjectTree({
                   uniform icon column — the same grid every row follows. */}
               <span className="project-tree__folder-color" aria-hidden="true" />
             </span>
-            <span className={`project-tree__folder-label${!hasChildren ? " project-tree__folder-label--empty" : ""}`}>
+            {/* tl2510: 项目标题挂点（第二处）——同款按需 tooltip：ResizeObserver
+                实测真截断才挂 Tooltip（内容=项目全名）；未截断零输出。徽标
+                （worktree/remote）原样留在 label 内，项目 hover 卡通道不动。 */}
+            <TruncatedTreeLabel
+              labelClassName={`project-tree__folder-label${!hasChildren ? " project-tree__folder-label--empty" : ""}`}
+              text={projectLabel}
+              tooltipLabel={projectLabel}
+            >
               {projectLabel}
               {node.isolatedWorktree && <WorktreeBadge size={11} />}
               {node.remote ? <span className={`project-tree__remote-badge project-tree__remote-badge--${remoteServeBadgeState(remoteServers[node.remote.hostId]?.[node.remote.workspace], remoteGroupBusy[remoteProjectKey(node.remote)])}`} aria-hidden="true" /> : null}
-            </span>
+            </TruncatedTreeLabel>
             <ProjectTreeFolderActivity folder={node} />
           </button>
           {compactTopics && (
