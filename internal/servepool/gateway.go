@@ -576,6 +576,21 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
 		return
 	}
+	g.forwardToServe(w, r, id, tail)
+}
+
+// forwardToServe lazily-opened forwarding, shared by handleProxy and the
+// virtual-scope attachment forward (tl2474 P1): Touch, validate the port,
+// pick the reverse proxy, rewrite the incoming request onto the serve's
+// "/<tail>" route, and forward with per-project auth. One block, two callers,
+// so the lazy-spawn, port-validation and auth semantics cannot drift between
+// the real-project proxy path and the virtual forwards. The auth dance: serves
+// in token mode authenticate via the reasonix_token cookie or the ?token=
+// query (checkToken) — they do not read Authorization headers, and the
+// incoming request still carries the gateway's own ?token= which must not
+// leak upstream (it would fail the serve's query check before the cookie path
+// and yield 401). The response is always written here.
+func (g *Gateway) forwardToServe(w http.ResponseWriter, r *http.Request, id, tail string) {
 	g.mgr.Touch(id)
 	port := g.mgr.Port(id)
 	if port == 0 {
@@ -589,11 +604,6 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 	if out.URL.RawPath != "" {
 		out.URL.RawPath = "/" + strings.TrimPrefix(out.URL.RawPath, "/p/"+id+"/")
 	}
-	// Forward per-project auth. Serves in token mode authenticate via the
-	// reasonix_token cookie or the ?token= query (checkToken) — they do not
-	// read Authorization headers, and the incoming request still carries the
-	// gateway's own ?token= which must not leak upstream (it would fail the
-	// serve's query check before the cookie path and yield 401).
 	if tok := g.mgr.Token(id); tok != "" {
 		out.Header.Set("Cookie", "reasonix_token="+tok)
 		out.Header.Set("Authorization", "Bearer "+tok)
@@ -614,7 +624,10 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 // token gauge, POST /heartbeat answers the no-body 204. tl2264: POST
 // /inbox/items routes through the same desktop inbox gate a real project's
 // desktop-held session uses. tl2377: GET /models serves the model picker
-// from the app config (the GC 代理模式 menu). All file paths are confined to
+// from the app config (the GC 代理模式 menu). tl2474: POST /attachments and
+// GET /attachment forward to the pooled project serve that owns the bound
+// session, so GC 代理模式 image upload/read-back work like a real project's.
+// All file paths are confined to
 // the source's AllowedDir; unknown routes answer 501 so clients degrade
 // gracefully.
 func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail string) {
@@ -690,11 +703,73 @@ func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail
 		// ProviderCatalog merge segment is skipped (nil catalog — plugin
 		// descriptors are controller state a virtual scope does not have).
 		g.serveVirtualModels(w)
+	case (r.Method == http.MethodPost && tail == "attachments") || (r.Method == http.MethodGet && tail == "attachment"):
+		// tl2474 P1: GC 代理模式 uploads images against the virtual scope
+		// (POST /p/<id>/attachments, ReasonixApi.kt baseUrl carries the
+		// /p/<projectId>/ prefix) and reads them back (GET /attachment) — both
+		// used to fall through to the unhandled-route 501 ("图片上传失败:
+		// HTTP 501 Not Implemented") while a real project's same routes
+		// proxied through fine. A virtual project has no serve of its own: the
+		// forward targets the pooled project serve that owns the currently
+		// bound session, so the saved @ref lands in the workspace the
+		// session's later submit/inbox message resolves it against.
+		g.forwardVirtualAttachment(w, r, id, tail, src)
 	default:
 		writeJSONStatus(w, http.StatusNotImplemented, map[string]string{
-			"error": "virtual project supports GET /sessions, POST /resume, GET /history, GET /events, GET /status, GET /context, POST /heartbeat, POST /inbox/items, GET /models only",
+			"error": "virtual project supports GET /sessions, POST /resume, GET /history, GET /events, GET /status, GET /context, POST /heartbeat, POST /inbox/items, GET /models, POST /attachments, GET /attachment only",
 		})
 	}
+}
+
+// forwardVirtualAttachment routes the virtual scope's attachment upload
+// (POST /p/<id>/attachments) and read-back (GET /p/<id>/attachment) to the
+// pooled project serve that owns the bound session (tl2474 P1). The target
+// resolution mirrors the /history path selector: ?session= when present
+// (virtualResumeTarget, then the bare-name form virtualResolveSessionNameExact),
+// otherwise the virtual foreground bound by POST /resume. A session whose
+// directory no registered project's session dir owns — e.g. a global-scope
+// session with no pooled backing — has no serve to forward to and answers the
+// definite JSON 501 (tl2212 semantics), and an unbound foreground answers the
+// same 400 "POST /resume first" contract as /history and /inbox/items.
+func (g *Gateway) forwardVirtualAttachment(w http.ResponseWriter, r *http.Request, id, tail string, src *VirtualSource) {
+	session := strings.TrimSpace(r.URL.Query().Get("session"))
+	path, ok := g.virtualResumeTarget(id, session, src)
+	if !ok && session != "" {
+		// Same selector ladder as /history: the bare-name wire form GC sends
+		// resolves against the allowed dir set, with the shared 409 on an
+		// ambiguous name (tl2514).
+		var ambiguous bool
+		path, ambiguous, ok = g.virtualResolveSessionNameExact(session, src)
+		if ambiguous {
+			writeJSONStatus(w, http.StatusConflict, ambiguousSessionBody())
+			return
+		}
+	}
+	if !ok {
+		writeJSONStatus(w, http.StatusBadRequest, map[string]string{
+			"error": "no session bound (POST /resume first)",
+		})
+		return
+	}
+	dir := filepath.ToSlash(filepath.Dir(filepath.Clean(path)))
+	projectID := ""
+	for _, p := range g.mgr.Projects() {
+		pd := config.ProjectSessionDir(p.Root)
+		if pd == "" {
+			continue
+		}
+		if strings.EqualFold(filepath.ToSlash(filepath.Clean(pd)), dir) {
+			projectID = p.ID
+			break
+		}
+	}
+	if projectID == "" {
+		writeJSONStatus(w, http.StatusNotImplemented, map[string]string{
+			"error": "bound session is not backed by a pooled project serve; attachments have no forward target",
+		})
+		return
+	}
+	g.forwardToServe(w, r, projectID, tail)
 }
 
 // serveVirtualModels answers GET /p/<id>/models for a virtual project
