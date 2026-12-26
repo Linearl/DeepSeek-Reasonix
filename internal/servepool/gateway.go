@@ -576,33 +576,7 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
 		return
 	}
-	g.mgr.Touch(id)
-	port := g.mgr.Port(id)
-	if port == 0 {
-		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": "project serve not ready"})
-		return
-	}
-	proxy := g.proxyFor(id, port)
-	// Rewrite the incoming request onto the target path (prefix stripped).
-	out := r.Clone(r.Context())
-	out.URL.Path = "/" + tail
-	if out.URL.RawPath != "" {
-		out.URL.RawPath = "/" + strings.TrimPrefix(out.URL.RawPath, "/p/"+id+"/")
-	}
-	// Forward per-project auth. Serves in token mode authenticate via the
-	// reasonix_token cookie or the ?token= query (checkToken) — they do not
-	// read Authorization headers, and the incoming request still carries the
-	// gateway's own ?token= which must not leak upstream (it would fail the
-	// serve's query check before the cookie path and yield 401).
-	if tok := g.mgr.Token(id); tok != "" {
-		out.Header.Set("Cookie", "reasonix_token="+tok)
-		out.Header.Set("Authorization", "Bearer "+tok)
-	}
-	if q := out.URL.Query(); q.Get("token") != "" {
-		q.Del("token")
-		out.URL.RawQuery = q.Encode()
-	}
-	proxy.ServeHTTP(w, out)
+	g.forwardToServe(w, r, id, tail)
 }
 
 // handleVirtual serves a virtual project's requests inline from the gateway
@@ -614,7 +588,10 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 // token gauge, POST /heartbeat answers the no-body 204. tl2264: POST
 // /inbox/items routes through the same desktop inbox gate a real project's
 // desktop-held session uses. tl2377: GET /models serves the model picker
-// from the app config (the GC 代理模式 menu). All file paths are confined to
+// from the app config (the GC 代理模式 menu). tl2474: POST /attachments and
+// GET /attachment forward to the pooled project serve that owns the bound
+// session, so GC 代理模式 image upload/read-back work like a real project's.
+// All file paths are confined to
 // the source's AllowedDir; unknown routes answer 501 so clients degrade
 // gracefully.
 func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail string) {
@@ -633,10 +610,10 @@ func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail
 	case r.Method == http.MethodGet && tail == "context":
 		g.serveVirtualContext(w, src)
 	case r.Method == http.MethodGet && tail == "todos":
-		// tl2474/tl2475 Q6: todos for a virtual project; nil hook → 501
-		// "no todos source" (the tl2220 degrade, now an intentional
-		// reachable endpoint instead of the unhandled-route fallthrough).
-		g.serveVirtualTodos(w, src)
+		// tl2474/tl2475 Q6 + A5: a registered Todos hook answers inline (the
+		// tl2220 intentional endpoint); the nil-hook case forwards to the
+		// owning pooled serve so GC 代理模式 reads real todos under Global.
+		g.serveVirtualTodosRouted(w, r, id, src)
 	case r.Method == http.MethodPost && tail == "heartbeat":
 		// tl2244: a virtual project has no lease concept — nothing to record,
 		// nothing an (even malformed) body can corrupt. Drain the body so the
@@ -690,9 +667,13 @@ func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail
 		// ProviderCatalog merge segment is skipped (nil catalog — plugin
 		// descriptors are controller state a virtual scope does not have).
 		g.serveVirtualModels(w)
+	case (r.Method == http.MethodPost && tail == "attachments") || (r.Method == http.MethodGet && tail == "attachment"):
+		// tl2474 P1: GC 代理模式 image upload/read-back; the pre-fix
+		// unhandled-route 501 was the "图片上传失败: HTTP 501" report.
+		g.forwardVirtualAttachment(w, r, id, tail, src)
 	default:
 		writeJSONStatus(w, http.StatusNotImplemented, map[string]string{
-			"error": "virtual project supports GET /sessions, POST /resume, GET /history, GET /events, GET /status, GET /context, POST /heartbeat, POST /inbox/items, GET /models only",
+			"error": "virtual project supports GET /sessions, POST /resume, GET /history, GET /events, GET /status, GET /context, GET /todos, POST /heartbeat, POST /inbox/items, GET /models, POST /attachments, GET /attachment only",
 		})
 	}
 }

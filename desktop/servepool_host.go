@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"reasonix/desktop/internal/desktop/procutil"
+	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/organization"
 	"reasonix/internal/serve"
@@ -216,7 +217,7 @@ func (a *App) globalServePoolSessions() ([]servepool.SessionEntry, error) {
 				label, labelSource = l[0], l[1]
 			}
 		}
-		out = append(out, servepool.SessionEntry{
+		entry := servepool.SessionEntry{
 			Name:               name,
 			Path:               m.Path,
 			Title:              title,
@@ -227,7 +228,20 @@ func (a *App) globalServePoolSessions() ([]servepool.SessionEntry, error) {
 			Group:              group,
 			DesktopLabel:       label,
 			DesktopLabelSource: labelSource,
-		})
+		}
+		// tl2474 P2: catalog rows can sit at Turns=0/TurnsState=unknown; the serve
+		// list endpoints recompute SessionPreview instead of shipping a bare zero
+		// (`turns,omitempty` = GC's "0 轮"). Same ladder as serve/sessions_http.go.
+		if entry.Turns <= 0 {
+			if _, turns, cached := agent.SessionPreviewCached(m.Path); cached {
+				if turns > 0 {
+					entry.Turns = turns
+				}
+			} else if _, turns := agent.SessionPreview(m.Path); turns > 0 {
+				entry.Turns = turns
+			}
+		}
+		out = append(out, entry)
 	}
 	return out, nil
 }
