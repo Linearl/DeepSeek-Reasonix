@@ -1,8 +1,10 @@
-// Heartbeat task types — mirrors desktop/heartbeat.go.
+// Heartbeat task types — mirrors desktop/internal/desktop/heartbeat/engine.go.
 
 export interface HeartbeatRun {
   at: number;      // unix millis execution time
   topicId: string; // topic used/created by this run
+  status?: "skipped_precheck"; // absent for submissions, including older history
+  reason?: "nonzero" | "timeout" | "error";
 }
 
 export interface HeartbeatTask {
@@ -10,6 +12,8 @@ export interface HeartbeatTask {
   title: string;
   prompt: string;
   interval: string;   // e.g. "5m", "1h", "30s"
+  precheck?: string; // read-only built-in marker predicate
+  missedRunGraceMinutes?: number; // extra eligible minutes for cron only
   enabled: boolean;
   scope?: string;      // "global" or "project"
   workspaceRoot?: string;
