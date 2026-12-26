@@ -84,8 +84,10 @@ const wait = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 // ══════════════════ 公共 JSDOM 安装 ══════════════════
 const { JSDOM } = await import("jsdom");
 class TestResizeObserver { observe() {} unobserve() {} disconnect() {} }
-let activeRoot: ReturnType<typeof createRoot> | null = null;
-function installDom(): DOMWindow {
+// 只需要 unmount 面（ReturnType<typeof createRoot> 会因动态 import 时机产生
+// 循环引用诊断——用结构面代替）。
+let activeRoot: { unmount(): void } | null = null;
+function installDom(): Window {
   try { activeRoot?.unmount(); } catch { /* 旧 root 已随旧 DOM 失效 */ }
   activeRoot = null;
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
@@ -93,7 +95,9 @@ function installDom(): DOMWindow {
     url: "http://localhost/",
   });
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  globalThis.window = dom.window as unknown as Window;
+  // lib.dom 把 globalThis.window 声明为 Window & typeof globalThis——经 unknown
+  // 槽位写入（jsdom Window 与该交叉类型不兼容是声明面差异，非行为差异）。
+  (globalThis as unknown as { window: unknown }).window = dom.window;
   globalThis.document = dom.window.document;
   globalThis.Node = dom.window.Node;
   globalThis.HTMLElement = dom.window.HTMLElement;
@@ -102,7 +106,6 @@ function installDom(): DOMWindow {
   globalThis.MouseEvent = dom.window.MouseEvent;
   globalThis.localStorage = dom.window.localStorage;
   globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
-  // @ts-expect-error test harness global
   globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window);
   globalThis.ResizeObserver = TestResizeObserver;
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: dom.window.navigator });
@@ -113,9 +116,8 @@ function installDom(): DOMWindow {
       addEventListener() {}, removeEventListener() {}, addListener() {}, dispatchEvent: () => false,
     }),
   });
-  return dom.window;
+  return dom.window as unknown as Window;
 }
-type DOMWindow = ReturnType<typeof installDom>;
 
 // ══════════════════ 块 A：实验室信件默认项两药丸 ══════════════════
 {
@@ -133,8 +135,7 @@ type DOMWindow = ReturnType<typeof installDom>;
   const mailCalls: Array<[boolean, boolean, string]> = [];
   let deferMode = false;
   let failMode = false;
-  let resolvePending: (() => void) | null = null;
-  let rejectPending: (() => void) | null = null;
+  let resolvePending: (() => void) | undefined = undefined;
   Object.assign(dom.window, {
     go: {
       main: {
@@ -143,7 +144,7 @@ type DOMWindow = ReturnType<typeof installDom>;
           SetSessionCollabMailDefaults: async (idem: boolean, receipt: boolean, delivery: string) => {
             mailCalls.push([idem, receipt, delivery]);
             if (deferMode) {
-              await new Promise<void>((resolve, reject) => { resolvePending = resolve; rejectPending = reject; });
+              await new Promise<void>((resolve) => { resolvePending = resolve; });
             }
             if (failMode) throw new Error("boom mail defaults");
             fixture.sessionCollabMailIdempotentDefault = idem;
@@ -253,8 +254,11 @@ type DOMWindow = ReturnType<typeof installDom>;
     eq(receiptInput().disabled, true, `A3#${round} 挂起期：回执开关禁用（busy 互斥，二次切换不可能发旧值）`);
     eq(idemInput().disabled, true, `A3#${round} 挂起期：去重开关同禁用（两项同源互斥）`);
     eq(mailCalls.length, baseline + 1, `A3#${round} 挂起期：恰好一次写盘在飞，无重入`);
-    resolvePending?.();
-    resolvePending = null;
+    // 模块级 let 的跨闭包赋值不参与收窄（初值 undefined 会被推成 never）——
+    // 断言到声明类型再调用。
+    const release = resolvePending as (() => void) | undefined;
+    resolvePending = undefined;
+    if (release) release();
     deferMode = false;
     await settle(8);
     eq(receiptInput().disabled, false, `A3#${round} 落盘后解禁`);
@@ -307,7 +311,7 @@ type DOMWindow = ReturnType<typeof installDom>;
     await act(async () => {
       root.render(
         <LocaleProvider>
-          <ContextWindowRing enabled tabId={tabId} context={{ used: 10, window: 1_000_000, compactRatio: 0.8 }} />
+          <ContextWindowRing enabled tabId={tabId} context={{ used: 10, window: 1_000_000, sessionTokens: 0, compactRatio: 0.8 }} />
         </LocaleProvider>,
       );
       await wait();
@@ -414,7 +418,7 @@ type DOMWindow = ReturnType<typeof installDom>;
 
 // ══════════════════ 块 C：信箱「显示已隐藏」药丸 ══════════════════
 {
-  const dom = installDom();
+  installDom();
   type Entry = { id: string; from: string; to: string; at: number; threadId: string; bucket: string; preview: string; delivered: boolean; read: boolean; dismissed?: boolean };
   const entryOf = (id: string, bucket = "mention", dismissed = false): Entry => ({
     id, from: "sc_alice", to: "sc_main", at: 1_700_000_000_000, threadId: id,
