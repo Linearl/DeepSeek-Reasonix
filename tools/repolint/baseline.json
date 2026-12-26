@@ -5,13 +5,8 @@
     "complexity": 2805,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-<<<<<<< HEAD
-    "essay": 22619,
-    "file-size": 177046,
-=======
     "essay": 22666,
-    "file-size": 177034,
->>>>>>> feat-tl2515-targeted-delivery
+    "file-size": 177046,
     "function-size": 19902,
     "layering": 3,
     "marker": 0,
