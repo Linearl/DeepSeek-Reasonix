@@ -2966,7 +2966,7 @@
     "internal/agent/execute_one.go": {
       "complexity": 6,
       "essay": 17,
-      "file-size": 59,
+      "file-size": 54,
       "function-size": 26
     },
     "internal/agent/execute_watchdog_test.go": {
@@ -6675,7 +6675,7 @@
     "internal/servepool/gateway.go": {
       "complexity": 10,
       "essay": 79,
-      "file-size": 344,
+      "file-size": 349,
       "function-size": 2,
       "layering": 1,
       "narrative": 1
