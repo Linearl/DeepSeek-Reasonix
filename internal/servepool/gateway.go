@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -23,7 +22,6 @@ import (
 	"reasonix/internal/config"
 	"reasonix/internal/organization"
 	"reasonix/internal/serve"
-	"reasonix/internal/store"
 )
 
 // Gateway is the single-entry HTTP surface in front of the serve pool.
@@ -266,44 +264,6 @@ func (g *Gateway) virtualResumeTarget(id, queryPath string, src *VirtualSource) 
 		}
 	}
 	return "", false
-}
-
-// virtualResolveSessionNameExact resolves a bare session name — GC's
-// ?session= wire form (loadProjectHistory sends s.id, the name a /sessions
-// row carries: no directory, no .jsonl suffix) — against the allowed dir set
-// with an explicit ambiguity verdict (tl2514). The name must be
-// separator-free (no traversal) and, joined into an allowed dir (with the
-// .jsonl transcript suffix added when missing), must be an existing file: the
-// probe can never land outside the set or on a non-transcript sibling
-// (store.IsSessionTranscriptName filters the .events/.conflicts/.turns
-// family). Exactly one hit → (file, false, true). No hit → ("", false,
-// false) and the caller keeps its definite-failure answer. Hits in more than
-// one allowed dir → ("", true, false): the Global scope aggregates several
-// projects' session dirs, so a shared name is ambiguous BY CONSTRUCTION and
-// the caller answers 409 instead of silently reading whichever directory the
-// set happened to list first.
-func (g *Gateway) virtualResolveSessionNameExact(name string, src *VirtualSource) (path string, ambiguous, ok bool) {
-	name = strings.TrimSpace(name)
-	if name == "" || strings.ContainsAny(name, `/\`) || filepath.VolumeName(name) != "" {
-		return "", false, false
-	}
-	if !strings.HasSuffix(name, ".jsonl") {
-		name += ".jsonl"
-	}
-	if !filepath.IsLocal(name) || !store.IsSessionTranscriptName(name) {
-		return "", false, false
-	}
-	var hit string
-	for _, dir := range g.virtualAllowedDirs(src) {
-		full := filepath.FromSlash(dir + "/" + name)
-		if st, err := os.Stat(full); err == nil && st.Mode().IsRegular() {
-			if hit != "" && !strings.EqualFold(hit, full) {
-				return "", true, false
-			}
-			hit = full
-		}
-	}
-	return hit, false, hit != ""
 }
 
 // Token returns the gateway bearer token (for UI display / first setup).
@@ -692,81 +652,9 @@ func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail
 		}
 		writeJSON(w, sessions)
 	case r.Method == http.MethodPost && tail == "resume":
-		var body struct {
-			Path string `json:"path"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Path) == "" {
-			writeJSONStatus(w, http.StatusBadRequest, map[string]string{"error": `missing "path"`})
-			return
-		}
-		path, ok := g.virtualResumeTarget(id, body.Path, src)
-		if !ok {
-			// tl2514: a bare name that hits several allowed dirs is ambiguous —
-			// a definite 409 instead of binding whichever dir came first.
-			if _, ambiguous, _ := g.virtualResolveSessionNameExact(body.Path, src); ambiguous {
-				writeJSONStatus(w, http.StatusConflict, map[string]string{
-					"error": "session name resolves to multiple allowed session directories; use the full path from the matching project's /sessions row",
-					"code":  "ambiguous_session",
-				})
-				return
-			}
-			writeJSONStatus(w, http.StatusForbidden, map[string]string{
-				"error": "path outside virtual scope",
-			})
-			return
-		}
-		g.virtualMu.Lock()
-		g.virtualCur[id] = path
-		g.virtualMu.Unlock()
-		w.WriteHeader(http.StatusNoContent)
+		g.handleVirtualResume(w, r, id, src)
 	case r.Method == http.MethodGet && tail == "history":
-		if src.History == nil {
-			writeJSONStatus(w, http.StatusNotImplemented, map[string]string{
-				"error": "virtual project has no history renderer",
-			})
-			return
-		}
-		// tl2514: a history read is targeted by an explicit session reference
-		// — bare name or full path. The shared resume binding (virtualCur) is
-		// no longer a read target: two clients reading the same virtual scope
-		// can never retarget each other, and an explicit miss is a definite
-		// failure instead of a silent fallback.
-		query := r.URL.Query().Get("session")
-		if strings.TrimSpace(query) == "" {
-			writeJSONStatus(w, http.StatusBadRequest, map[string]string{
-				"error": "explicit session reference required (?session=<name|path>)",
-				"code":  "session_required",
-			})
-			return
-		}
-		path, ok := g.virtualResumeTarget(id, query, src)
-		if !ok {
-			// tl2323: GC 代理模式 sends the bare session name (s.id, no dir,
-			// no suffix) — resolve it against the allowed dir set, refusing
-			// ambiguity instead of reading the first hit (tl2514).
-			var ambiguous bool
-			path, ambiguous, ok = g.virtualResolveSessionNameExact(query, src)
-			if ambiguous {
-				writeJSONStatus(w, http.StatusConflict, map[string]string{
-					"error": "session name resolves to multiple allowed session directories; use the full path from the matching project's /sessions row",
-					"code":  "ambiguous_session",
-				})
-				return
-			}
-		}
-		if !ok {
-			writeJSONStatus(w, http.StatusBadRequest, map[string]string{
-				"error": "session not found in this scope's session directories",
-				"code":  "session_not_found",
-			})
-			return
-		}
-		payload, err := src.History(path)
-		if err != nil {
-			writeJSONStatus(w, http.StatusNotFound, map[string]string{"error": err.Error()})
-			return
-		}
-		writeJSON(w, payload)
+		g.serveVirtualHistory(w, r, id, src)
 	case r.Method == http.MethodGet && tail == "models":
 		// tl2377: GC 代理模式 pulls the model picker from the virtual scope.
 		// The response is the SAME wire shape as a project-level serve's

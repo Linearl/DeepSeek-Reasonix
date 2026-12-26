@@ -13,18 +13,10 @@ import (
 	"reasonix/internal/serve"
 )
 
-// tl2514 虚拟 scope（Global）历史读取的目标校验：
-//
-//   a) 裸名歧义（两个项目会话目录同名 a-dup.jsonl）→ definite failure 409
-//      ambiguous_session，绝不返回任何一方内容（Global 按名称找首项歧义化）。
-//   b) 裸名唯一命中（b-unique 只在 projB）→ 200 读到该会话。
-//   c) 读历史只认显式 ?session=：resume 绑定后的无参 GET /history → 400
-//      session_required（读历史不依赖共享最近绑定；两客户端交错读不互改目标）。
-//   d) 显式未命中 → definite failure，已绑定的目标绝不泄漏（回归保护）。
-//   e) 完整路径命中/越界拒绝（既有契约回归保护）。
-//
-// 修前 a/c 红（歧义取目录集首项；无参读吃 virtualCur 最近绑定），修后全绿。
-
+// tl2514 虚拟 scope（Global）历史读取目标校验：a) 裸名双目录歧义 → 409
+// ambiguous_session 不返回任何一方；b) 唯一命中 200；c) 无参 history 400
+// session_required（不依赖 resume 绑定）；d) 显式未命中不泄漏绑定目标；
+// e) 完整路径契约回归保护。修前 a/c 红（歧义取首项、无参读 virtualCur）。
 func newHistoryTargetGatewayTL2514(t *testing.T) (*httptest.Server, string, string, string) {
 	t.Helper()
 	globalDir := t.TempDir()

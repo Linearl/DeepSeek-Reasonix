@@ -14,23 +14,9 @@ import (
 	"reasonix/internal/provider"
 )
 
-// tl2514 显式历史读取的目标校验（普通项目 serve 侧，GC 直连与网关代理同一入口）：
-//
-//   a) 显式 ?session= 命中未开 会话（无 lease、无 mirror、纯转录文件）→ 200 读到
-//      该会话内容，前台控制器状态零扰动（读历史不 resume、不切前台）。
-//   b) 显式 ?session= 未命中（不存在）→ definite failure 404，绝不退前台。
-//   c) 显式 ?session= 跨项目路径（另一项目会话目录，同名文件）→ 404 越界拒绝，
-//      不返回别人的内容。
-//   d) 无 ?session= 保持前台契约（回归保护，修前修后都绿）。
-//   e) A/B 游标交错：B 用 A 的游标 → reset:true 明确重置；交错后 A 的游标仍有效
-//      （两客户端交错读不互改目标）。
-//
-// 修前 a–c 全红（显式未命中静默落前台 b），修后全绿；d 修前修后绿。
-
-// newHistoryTargetFixtureTL2514 builds a serve whose foreground session is
-// b-foreground (in-memory "foreground-B-turn"), plus two transcript files:
-// an unopened a.jsonl in the SAME session dir, and a same-named a.jsonl in a
-// DIFFERENT directory (the cross-project lookalike).
+// tl2514 显式历史读取目标校验（普通项目 serve 侧）：未开会话可读且前台零扰动、
+// 未命中 404 绝不退前台、跨项目路径 404 拒绝、无选择子前台契约不变、A/B 游标
+// 交错互不干扰。修前未命中静默退前台（泄漏前台内容），修后全绿。
 func newHistoryTargetFixtureTL2514(t *testing.T) (*httptest.Server, string, string, string) {
 	t.Helper()
 	dir := t.TempDir()   // 本项目 session dir（前台控制器绑定此处）

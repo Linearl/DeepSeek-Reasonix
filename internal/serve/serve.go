@@ -1120,28 +1120,10 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 // a delta envelope instead of the full array; clients that ignore the cursor
 // keep the unchanged full-array contract.
 func (s *Server) history(w http.ResponseWriter, r *http.Request) {
-	// tl2514: an explicit ?session= selector is a target, not a hint. It
-	// resolves to its own transcript or a definite failure — NEVER to the
-	// foreground controller (phone taps A, reads A; even while the desktop
-	// edits B). The selector-less request keeps the foreground contract.
+	// tl2514: an explicit ?session= selector is a target, not a hint — it
+	// never degrades to the foreground controller.
 	if raw := r.URL.Query().Get("session"); strings.TrimSpace(raw) != "" {
-		msgs, err := s.explicitSessionHistory(raw)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusNotFound)
-			return
-		}
-		if r.URL.Query().Has("since") {
-			writeHistoryDelta(w, r, msgs)
-			return
-		}
-		items, arrayBody, marshalErr := marshalHistoryItems(msgs)
-		if marshalErr != nil {
-			writeJSONCached(w, r, msgs)
-			return
-		}
-		chainHex := historyChain(items)
-		w.Header().Set(historyCursorHeader, historyCursorValue(len(msgs), chainHex))
-		writeBytesCached(w, r, arrayBody)
+		s.handleExplicitHistory(w, r)
 		return
 	}
 	msgs := s.historyView(r)
@@ -1159,64 +1141,11 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 	writeBytesCached(w, r, arrayBody)
 }
 
-// explicitSessionHistory resolves an explicit ?session= selector to that
-// session's transcript (tl2514). The selector accepts BOTH wire forms the
-// /sessions directory rows carry: the full path and the bare session name
-// (name = the project-unique reference, same convention the virtual-scope
-// gateway accepts). Resolution order: a session a local runtime owns
-// (mirrored via /adopt, /handoff, or foreign-held — the spectator read
-// view), then a plain transcript file inside this project's session dir (an
-// unopened session is still readable read-only; same dir confinement as
-// POST /resume, so this grants no arbitrary-path read). An error is a
-// definite miss — the caller answers a failure and must never fall back to
-// the foreground controller.
-func (s *Server) explicitSessionHistory(raw string) ([]historyMessage, error) {
-	raw = strings.TrimSpace(raw)
-	if _, msgs, ok := s.externalReadView(raw); ok {
-		return historyMessages(msgs), nil
-	}
-	realPath, err := s.resolveSessionPath(raw)
-	if err != nil && isBareSessionName(raw) {
-		// Bare-name form: resolve inside THIS project's session dir only.
-		// The transcript suffix is added when missing, matching the gateway's
-		// virtualResolveSessionNameExact convention.
-		if dir := s.ctl().SessionDir(); dir != "" {
-			name := raw
-			if !strings.HasSuffix(name, ".jsonl") {
-				name += ".jsonl"
-			}
-			realPath, err = s.resolveSessionPath(filepath.Join(dir, name))
-		}
-	}
-	if err != nil {
-		return nil, err
-	}
-	loaded, err := agent.LoadSession(realPath)
-	if err != nil || loaded == nil {
-		return nil, errors.New("session transcript unreadable")
-	}
-	return historyMessages(loaded.Messages), nil
-}
-
-// isBareSessionName reports whether raw is a bare transcript reference —
-// no directory separators, no volume, no traversal — the project-unique
-// session name a /sessions row's "name" field carries (tl2514).
-func isBareSessionName(raw string) bool {
-	raw = strings.TrimSpace(raw)
-	if raw == "" || strings.ContainsAny(raw, `/\`) || filepath.VolumeName(raw) != "" {
-		return false
-	}
-	if !strings.HasSuffix(raw, ".jsonl") {
-		raw += ".jsonl"
-	}
-	return filepath.IsLocal(raw) && store.IsSessionTranscriptName(raw)
-}
-
 // historyView renders the FOREGROUND transcript the history endpoint answers
 // with when no explicit session selector is present: the foreground
 // controller's mirrored session file, or the controller's in-memory log.
-// Explicit ?session= reads no longer pass through here (tl2514) — they
-// resolve through explicitSessionHistory with a definite-failure contract.
+// Explicit ?session= reads resolve in history_target.go (tl2514) with a
+// definite-failure contract — they never pass through here.
 func (s *Server) historyView(r *http.Request) []historyMessage {
 	s.bindMu.Lock()
 	defer s.bindMu.Unlock()

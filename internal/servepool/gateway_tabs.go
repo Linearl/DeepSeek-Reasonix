@@ -52,14 +52,9 @@ type TabListEntry struct {
 	// with full-session browsing rows.
 	SessionName string `json:"sessionName,omitempty"`
 	SessionPath string `json:"sessionPath,omitempty"`
-	// BindVersion (tl2514) is the verifiable binding target for operations on
-	// this tab: "<writer instance>#<generation>". The instance component is
-	// the desktop process's unique writer id (a desktop restart reversions
-	// every tab), the generation component is the tab's SessionGeneration
-	// (bumped on every same-tab session rotation: clear/new/rebind/reopen of
-	// the same path). A client echoes it back as expectedBindVersion on
-	// close/cancel; a mismatch answers 409 bind_conflict with zero side
-	// effects. Opaque to clients — store and echo, never parse.
+	// BindVersion (tl2514) is the verifiable binding target —
+	// "<writerInstance>#<generation>", opaque: echo it back as
+	// expectedBindVersion on close/cancel; a mismatch is 409 bind_conflict.
 	BindVersion string `json:"bindVersion,omitempty"`
 	Title       string `json:"title,omitempty"`
 	// DesktopLabel/Source mirror the desktop sidebar's topic label

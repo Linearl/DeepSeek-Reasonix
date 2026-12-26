@@ -12,18 +12,9 @@ import (
 	"reasonix/internal/servepool"
 )
 
-// tl2514 运行目标 bindVersion 与 close/cancel 的执行处校验：
-//
-//   - /tabs 行与 /tabs/open 响应携带 bindVersion（"<writerInstance>#<generation>"，
-//     writerInstance=进程唯一 SessionWriterID 覆盖实例重启；generation=tab
-//     SessionGeneration 覆盖同标签换会话/同路径重开）。
-//   - close 带 expectedBindVersion：过期 → 409 bind_conflict 且标签仍在（零副作用）；
-//     匹配 → 正常关闭（既有三条硬约束不变）。
-//   - cancel 带 expectedBindVersion / expectedTurnId：任一过期 → 409 且零按压
-//     （零副作用）；全匹配 → stop_requested。
-//   - 不带预期字段 = 既有语义（PC 端桌面按钮与旧客户端零回归）。
-//
-// 修前 bindVersion 字段不存在、close/cancel 无目标校验（红），修后全绿。
+// tl2514 运行目标校验：bindVersion（实例#代次）进 /tabs 与 /tabs/open；
+// close/cancel 的预期绑定/回合在实际执行处校验，过期 409 零副作用；
+// 不带预期字段=既有契约。修前过期操作实际生效（红），修后全绿。
 
 // tabsRowWireTL2514 renders one /tabs row as its wire JSON (the shape a
 // remote client actually consumes) and returns the bindVersion value.
