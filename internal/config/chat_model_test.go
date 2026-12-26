@@ -180,6 +180,55 @@ func TestChatModelList_AllChat(t *testing.T) {
 	}
 }
 
+// tl2526（选择器过滤·破坏即红）：用户声明 输出=图片/音频 的模型是专用能力模型
+// ——内部工具（generate_image / 后续 TTS）调用它，聊天选择器永不列出。
+// 名字不含特征 token 的自定义名（flux-pro）靠声明拦截；vision 类「输入」覆写
+// （gpt-4o 勾输入图片）不受影响，照常出现在选择器。
+func TestChatModelList_ExcludesDeclaredSpecializedOutput(t *testing.T) {
+	p := ProviderEntry{
+		Models: []string{"gpt-6", "flux-pro", "gpt-4o-vision"},
+		ModelOverrides: map[string]ProviderModelOverride{
+			"flux-pro":      {OutputImage: boolPtr(true)},
+			"gpt-4o-vision": {OutputAudio: boolPtr(true)},
+		},
+	}
+	got := p.ChatModelList()
+	want := []string{"gpt-6"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ChatModelList() = %v, want %v (declared specialized-output models leave the chat picker)", got, want)
+	}
+	// 声明反转即恢复：同一模型显式 output_image=false 回到选择器。
+	p.ModelOverrides["flux-pro"] = ProviderModelOverride{OutputImage: boolPtr(false)}
+	got = p.ChatModelList()
+	want = []string{"gpt-6", "flux-pro"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ChatModelList() = %v, want %v after the declaration flips false", got, want)
+	}
+	// 输入侧 vision 覆写不触发过滤。
+	vision := ProviderEntry{
+		Models: []string{"gpt-4o"},
+		ModelOverrides: map[string]ProviderModelOverride{
+			"gpt-4o": {Vision: boolPtr(true)},
+		},
+	}
+	if got := vision.ChatModelList(); !reflect.DeepEqual(got, []string{"gpt-4o"}) {
+		t.Errorf("ChatModelList() = %v, want [gpt-4o] (input-side vision override is not a specialized output)", got)
+	}
+	// 输出能力判定本身（对偶钉）。
+	if !(ProviderModelOverride{OutputImage: boolPtr(true)}).OutputsImage() {
+		t.Fatal("OutputsImage(true) must report true")
+	}
+	if p.ModelOverrides["flux-pro"].OutputsImage() {
+		t.Error("OutputsImage after the false flip must report false")
+	}
+	if (ProviderModelOverride{OutputImage: boolPtr(false)}).OutputsImage() {
+		t.Error("OutputsImage(false) must report false")
+	}
+	if (ProviderModelOverride{}).OutputsImage() || (ProviderModelOverride{}).OutputsAudio() {
+		t.Error("unset overrides must not report specialized output")
+	}
+}
+
 func TestChatModelList_EmptyModels(t *testing.T) {
 	p := ProviderEntry{}
 	if got := p.ChatModelList(); got != nil {

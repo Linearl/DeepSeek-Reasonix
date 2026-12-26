@@ -3002,6 +3002,18 @@ func renderModelOverride(ov ProviderModelOverride) string {
 	if ov.Vision != nil {
 		parts = append(parts, fmt.Sprintf("vision = %t", *ov.Vision))
 	}
+	// tl2526: declared output capabilities must survive the config.toml write —
+	// an override carrying only 输出=图片 is exactly the generate_image
+	// enablement, so dropping it here would break persistence silently.
+	if ov.OutputText != nil {
+		parts = append(parts, fmt.Sprintf("output_text = %t", *ov.OutputText))
+	}
+	if ov.OutputImage != nil {
+		parts = append(parts, fmt.Sprintf("output_image = %t", *ov.OutputImage))
+	}
+	if ov.OutputAudio != nil {
+		parts = append(parts, fmt.Sprintf("output_audio = %t", *ov.OutputAudio))
+	}
 	if ov.ContextWindow > 0 {
 		parts = append(parts, fmt.Sprintf("context_window = %d", ov.ContextWindow))
 	}
@@ -3012,7 +3024,7 @@ func renderModelOverride(ov ProviderModelOverride) string {
 }
 
 func modelOverrideEmpty(ov ProviderModelOverride) bool {
-	return ov.ReasoningProtocol == "" && len(ov.SupportedEfforts) == 0 && ov.DefaultEffort == "" && ov.Vision == nil && ov.ContextWindow <= 0 && ov.MaxOutputTokens == 0
+	return ov.ReasoningProtocol == "" && len(ov.SupportedEfforts) == 0 && ov.DefaultEffort == "" && ov.Vision == nil && ov.Audio == nil && ov.Video == nil && ov.OutputText == nil && ov.OutputImage == nil && ov.OutputAudio == nil && ov.ContextWindow <= 0 && ov.MaxOutputTokens == 0
 }
 
 func hasPositiveIntMap(m map[string]int) bool {
