@@ -495,9 +495,14 @@ export function TaskEditor({
         <label>
           {t("heartbeat.fieldGoalMode")} <span className="heartbeat-editor__optional">{t("heartbeat.optional")}</span>
         </label>
+        {/* tl2496: goal mode rides the shared pill switch face. Still a draft —
+            the textarea below keeps its show/hide coupling to the same field. */}
         <label className="heartbeat-editor__toggle-field">
           <input
+            className="provider-capability-row__switch"
             type="checkbox"
+            role="switch"
+            aria-label={t("heartbeat.fieldGoalMode")}
             checked={Boolean(draft.goalMode)}
             onChange={(e) => set("goalMode", e.target.checked)}
           />
@@ -650,8 +655,13 @@ export function TaskEditor({
           {t("heartbeat.fieldReuseSession")} <span className="heartbeat-editor__optional">{t("heartbeat.optional")}</span>
         </label>
         <label className="heartbeat-editor__toggle-field">
+          {/* tl2496: same pill face as goal mode; draft-only until Save, and
+              the bound-conversation row below keeps its visibility coupling. */}
           <input
+            className="provider-capability-row__switch"
             type="checkbox"
+            role="switch"
+            aria-label={t("heartbeat.fieldReuseSession")}
             checked={Boolean(draft.reuseSession)}
             onChange={(e) => set("reuseSession", e.target.checked)}
           />
