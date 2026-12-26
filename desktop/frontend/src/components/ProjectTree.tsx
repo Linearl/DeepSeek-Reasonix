@@ -37,6 +37,9 @@ import { useSearchHistoryField } from "../lib/useSearchHistoryField";
 import { SearchHistoryMenu } from "./SearchHistoryMenu";
 import { ContextMenu, contextMenuPointFromEvent, type ContextMenuItem, type ContextMenuPoint } from "./ContextMenu";
 import { Tooltip } from "./Tooltip";
+// tl2510: 行内标题按需 tooltip（orca 同款 ResizeObserver 实测截断判定）——
+// 真截断才挂 Tooltip，未截断零输出；替代 compact 行恒出原生 title 的噪音通道。
+import { TruncatedTreeLabel } from "./TruncatedTreeLabel";
 // tl2032: project-row hover card (path/session count/last activity). Shares the
 // .project-tree__hover-card family with the topic card; stats ride the existing
 // catalog pagination — zero backend change.
@@ -2443,8 +2446,11 @@ export function ProjectTree({
             type="button"
             className="project-tree__topic-main"
             aria-pressed={batchEntry ? batchSelected.has(batchEntry.topicId) : undefined}
-            title={classicTopics ? undefined : titleWithPurpose}
-            aria-label={classicTopics ? titleWithPurpose : undefined}
+            // tl2510: compact 恒出原生 title 的噪音通道退役——hover 提示改走
+            // 行内 TruncatedTreeLabel 按需通道（真截断才出，见下方标题挂点）。
+            // 可访问名两模式恒为组装串：classic 原行为不变，compact 补齐与原
+            // title 同源的读屏信息（aria 不受截断判定门控）。
+            aria-label={titleWithPurpose}
             style={{ paddingLeft: 14 + depth * 16 }}
             onClick={() => {
               // tl1240: in batch mode the row click IS the selection toggle —
@@ -2495,7 +2501,17 @@ export function ProjectTree({
             <span className="project-tree__topic-lead" aria-hidden="true" />
             <span className="project-tree__topic-copy">
               <span className="project-tree__topic-heading">
-                <span className="project-tree__topic-label">{label}</span>
+                {/* tl2510: 会话标题挂点（compact 恒出 title 的替代通道）——
+                    ResizeObserver 实测真截断才挂 Tooltip，内容=组装串全量
+                    （tl1769 名字居首纪律不变）；classic 行本体由此重获轻量
+                    tooltip，hover card 通道原样保留（见 onMouseEnter）。 */}
+                <TruncatedTreeLabel
+                  labelClassName="project-tree__topic-label"
+                  text={label}
+                  tooltipLabel={titleWithPurpose}
+                >
+                  {label}
+                </TruncatedTreeLabel>
                 {/* tl1387（用户裁决 20261104 13:0x/13:5x）: the sidebar row is
                     title+time two segments — provider/model names never render
                     inline (the tl1330/Task 274① inline tag is retired; the

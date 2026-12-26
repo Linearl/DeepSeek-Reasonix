@@ -104,8 +104,10 @@ console.log("\ntl1769 hover full name — native tooltip wiring");
   ok(treeSource.includes('const titleDetails = [node.preview || "", recoveryLabel, imSourceTitle, statusLabel, metaFull,'), "wiring: the details line no longer embeds the name (label left the joined array)");
   ok(treeSource.includes("const titleWithName = [label, titleDetails].filter(Boolean).join(\"\\n\")"), "wiring: the full name leads the native tooltip as its own first line");
   ok(treeSource.includes("titleWithSessionModel(titleWithName, modelHover"), "wiring: the model hover line composes on top of the name-first title");
-  ok(treeSource.includes("title={classicTopics ? undefined : titleWithPurpose}"), "wiring: non-classic rows still fold the composed tooltip into the native title");
-  ok(treeSource.includes('aria-label={classicTopics ? titleWithPurpose : undefined}'), "wiring: the accessible label keeps the same name-first composition");
+  // tl2510: 恒出原生 title 退役，组装串改走行内按需通道（真截断才出）。
+  ok(treeSource.includes("tooltipLabel={titleWithPurpose}"), "wiring: the composed tooltip rides the on-demand measured channel (tl2510 TruncatedTreeLabel)");
+  ok(!treeSource.includes("title={classicTopics ? undefined : titleWithPurpose}"), "wiring: the always-on compact native title is retired (tl2510 noise gate)");
+  ok(treeSource.includes("aria-label={titleWithPurpose}"), "wiring: the accessible label keeps the same name-first composition in both modes");
 }
 
 // ── 验收①（续）：classic 卡渲染顺序 title → status → purpose → preview → meta ──

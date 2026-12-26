@@ -9,7 +9,8 @@
 //   ① classic 悬浮卡：hover 后 .project-tree__hover-card-title 文本 === 完整名
 //     （空闲行 + 状态态行各一次；状态标签是独立行永不并入名字行；运行态在
 //     tl1769r2-hover-card-render-running.test.tsx 分册，mock 场景单例所致）；
-//   ② workbench 原生 tooltip：行 button 的 title 属性首行 === 完整名；
+//   ② workbench 按需 tooltip（tl2510 收口）：未截断行零 title/零触发器/零
+//     portal（噪音钉）；实测截断 stub 后 hover 的 portal tooltip 首行 === 完整名；
 //   ③ 卡行序：名字行恒为卡内第一行、全卡仅一行名字（DOM 顺序钉）。
 
 import { JSDOM } from "jsdom";
@@ -160,7 +161,8 @@ async function expandFirstProject(ui: Mounted): Promise<void> {
   await ui.unmount();
 }
 
-// ── 验收②：workbench 原生 tooltip 首行 = 完整对话名（DOM 属性级）──
+// ── 验收②：workbench 按需 tooltip（tl2510）：未截断零输出（噪音钉），
+//    实测真截断后 hover 的 portal tooltip 首行 = 完整对话名 ──
 {
   const ui = mount("workbench");
   await flushCycles();
@@ -168,9 +170,35 @@ async function expandFirstProject(ui: Mounted): Promise<void> {
   const row = ui.rows()[0];
   ok(Boolean(row), "setup: the workbench row rendered");
   const main = row?.querySelector<HTMLElement>(".project-tree__topic-main");
-  const title = main?.getAttribute("title") ?? "";
+  const labelSpan = row?.querySelector<HTMLElement>(".project-tree__topic-label");
   const name = row ? ui.rowLabel(row) : "";
-  ok(title.split("\n")[0] === name, `workbench: the native tooltip's FIRST LINE is the FULL name (expected ${JSON.stringify(name)}, got ${JSON.stringify(title.split("\n")[0])})`);
+  // 噪音钉：恒出原生 title 已退役——未截断行 button 无 title 属性、行内无
+  // tooltip 触发器，hover 也不出任何提示。
+  ok(main?.hasAttribute("title") === false, "workbench tl2510: the always-on native title is retired (no title attribute)");
+  // 作用域=行按钮本体（行内 action slot 本就各挂一个 Tooltip 触发器，不可混计）。
+  ok(main?.querySelector(".tooltip-trigger") === null, "workbench tl2510: an untruncated row body mounts no tooltip trigger");
+  await act(async () => {
+    labelSpan?.dispatchEvent(new dom.window.MouseEvent("mouseover", { bubbles: true }));
+    await sleep(300); // tooltip delay 180ms 余量
+  });
+  ok(document.body.querySelector(".tooltip") === null, "workbench tl2510: hovering an untruncated row emits no tooltip portal (noise gate)");
+  // 实测真截断：stub 该行 label 的几何（jsdom 无布局引擎）→ window resize
+  // 触发重测（无 RO 环境的退化通道）→ 触发器挂上 → hover 出 portal。
+  Object.defineProperty(labelSpan, "scrollWidth", { configurable: true, get: () => 500 });
+  Object.defineProperty(labelSpan, "clientWidth", { configurable: true, get: () => 100 });
+  await act(async () => {
+    dom.window.dispatchEvent(new dom.window.Event("resize"));
+    await sleep(30);
+  });
+  const trigger = main?.querySelector<HTMLElement>(".tooltip-trigger");
+  ok(trigger !== null, "workbench tl2510: a measured-truncated row mounts the tooltip trigger");
+  await act(async () => {
+    trigger?.dispatchEvent(new dom.window.MouseEvent("mouseover", { bubbles: true }));
+    await sleep(300);
+  });
+  const tip = document.body.querySelector<HTMLElement>(".tooltip");
+  ok(tip !== null, "workbench tl2510: hovering the truncated label opens the tooltip portal");
+  ok((tip?.textContent ?? "").split("\n")[0] === name, `workbench tl2510: the tooltip's FIRST LINE is the FULL name (expected ${JSON.stringify(name)}, got ${JSON.stringify((tip?.textContent ?? "").split("\n")[0])})`);
   await ui.unmount();
 }
 
