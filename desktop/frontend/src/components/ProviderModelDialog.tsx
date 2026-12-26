@@ -117,12 +117,13 @@ export default function ProviderModelDialog({ initial, candidates, contextDefaul
               are never injected, so the entry would be a dead switch). */}
           {highSpeedSwitchOn && <>
             <div className="provider-model-dialog__capability-title">{t("settings.highSpeedModel")}</div>
-            <div className="provider-model-dialog__chips">
-              <label title={t("settings.highSpeedModelLabHint")}>
-                <input type="checkbox" data-testid="high-speed-model-toggle" checked={highSpeed} disabled={busy} onChange={event=>setHighSpeed(event.target.checked)}/>
-                ⚡ {t("settings.highSpeedModel")}
-              </label>
-            </div>
+            {/* tl2496: the high-speed mark rides the shared pill switch face
+                (tl2493/tl2494). Still a draft — the toggle only moves local
+                state; the connection save chain persists it. */}
+            <label className="pill-check-row" title={t("settings.highSpeedModelLabHint")}>
+              <input className="provider-capability-row__switch" type="checkbox" role="switch" aria-label={t("settings.highSpeedModel")} data-testid="high-speed-model-toggle" checked={highSpeed} disabled={busy} onChange={event=>setHighSpeed(event.target.checked)}/>
+              <span>⚡ {t("settings.highSpeedModel")}</span>
+            </label>
           </>}
         </aside>
       </div>
