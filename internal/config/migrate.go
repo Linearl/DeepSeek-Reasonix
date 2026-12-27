@@ -704,7 +704,7 @@ func mergeEnv(base, overlay map[string]string) map[string]string {
 func writeCredentialsEnv(home string, lines []string) error {
 	if _, err := StoreCredentialLines(lines); err != nil {
 		if UserCredentialsPath() == "" && home != "" {
-			return os.WriteFile(filepath.Join(home, ".env"), []byte(strings.Join(lines, "\n")+"\n"), 0o600)
+			return writeCredentialEnvFallback(home, lines)
 		}
 		return err
 	}

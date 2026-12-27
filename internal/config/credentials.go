@@ -12,7 +12,6 @@ import (
 
 	"github.com/joho/godotenv"
 
-	"reasonix/internal/fileutil"
 	fileencoding "reasonix/internal/fileutil/encoding"
 )
 
@@ -826,7 +825,7 @@ func writeCredentialFileLines(path string, lines []string) error {
 		os.Remove(tmpPath)
 		return err
 	}
-	if err := fileutil.ReplaceFile(tmpPath, path); err != nil {
+	if err := saveCredentialFileReplace(tmpPath, path); err != nil {
 		os.Remove(tmpPath)
 		return err
 	}

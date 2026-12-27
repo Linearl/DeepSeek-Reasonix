@@ -712,7 +712,7 @@ func (m *Manager) spawn(p *project) error {
 		return err
 	}
 	token := newToken()
-	if err := os.WriteFile(tokenFile, []byte(token), 0o600); err != nil {
+	if err := writeServeTokenFile(tokenFile, token); err != nil {
 		m.markFailed(p, fmt.Errorf("write token file: %w", err))
 		return err
 	}

@@ -18,6 +18,7 @@ import (
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/organization"
+	"reasonix/internal/secperm"
 	"reasonix/internal/serve"
 	"reasonix/internal/servepool"
 )
@@ -371,9 +372,20 @@ func loadOrCreateGatewayToken() string {
 		}
 	}
 	tok := servepool.RandomToken()
+	writeGatewayTokenFile(path, tok)
+	return tok
+}
+
+// writeGatewayTokenFile writes the token and hardens the file's ACL
+// (tl2543: os.WriteFile's 0600 does not tighten a Windows DACL; the protected
+// three-grantee redo is what keeps the LAN gateway token off other local
+// accounts). Hardening failures never fail the token write — the hardening
+// layer must not become a failure source — they only WARN and count inside
+// secperm.
+func writeGatewayTokenFile(path, tok string) {
 	_ = os.MkdirAll(filepath.Dir(path), 0o755)
 	_ = os.WriteFile(path, []byte(tok), 0o600)
-	return tok
+	secperm.HardenFileBestEffort(secperm.KindGatewayToken, path)
 }
 
 // gatewayPort picks the gateway port: a persisted settings port (task 130),
