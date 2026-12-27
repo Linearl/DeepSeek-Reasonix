@@ -62,6 +62,7 @@ func (c *sessionTransitionCommit) publish() {
 	c.controller.mu.Unlock()
 	c.controller.setActiveJobSession(c.targetPath)
 	if c.controller.executor != nil {
+		c.controller.executor.SetSessionPath(c.targetPath)
 		c.controller.executor.SetSession(c.session)
 	}
 	for _, fn := range c.hooks {

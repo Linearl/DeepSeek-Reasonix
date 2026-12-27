@@ -2568,7 +2568,8 @@ func (a *Agent) setTodoState(todos []evidence.TodoItem) {
 	// approved. Normalization stays a flat-list repair only.
 	todos = evidence.NormalizeSerialTodoInput(todos)
 	a.sess.todoMu.Lock()
-	a.sess.todoState = todos
+	a.sess.todoState = append([]evidence.TodoItem(nil), todos...)
+	a.persistTodoState(todos)
 	a.sess.todoMu.Unlock()
 }
 
@@ -2631,6 +2632,7 @@ func (a *Agent) advanceCanonicalTodo(step string) {
 		return
 	}
 	snapshot := append([]evidence.TodoItem(nil), a.sess.todoState...)
+	a.persistTodoState(snapshot)
 	a.sess.todoMu.Unlock()
 	a.recordTodoState(snapshot)
 	a.emitTodoState(snapshot, m.Index)

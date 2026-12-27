@@ -25,7 +25,10 @@ func (a *Agent) SetSession(s *Session) {
 	a.pending.preserveEvidence = false
 	a.pending.finalReadinessRecovery = false
 	a.pending.finalReadinessRecoveryPrepared = false
+	a.resetTodoCancelBaseline()
 	if s != nil {
-		a.rebuildTodoState(s.Snapshot())
+		if !a.restoreTodoState() {
+			a.rebuildTodoState(s.Snapshot())
+		}
 	}
 }
