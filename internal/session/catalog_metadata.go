@@ -13,7 +13,7 @@ import (
 	"reasonix/internal/provider"
 )
 
-const catalogMetadataVersion = 1
+const catalogMetadataVersion = 2
 
 const (
 	MetadataReady   = "ready"
@@ -30,6 +30,8 @@ type catalogMetadata struct {
 	Title         string `json:"title,omitempty"`
 	ModelRef      string `json:"modelRef,omitempty"`
 	ModelIdentity string `json:"modelIdentity,omitempty"`
+	Effort        string `json:"effort,omitempty"`
+	ApprovalMode  string `json:"approvalMode,omitempty"`
 	Turns         int    `json:"turns"`
 	Preview       string `json:"preview,omitempty"`
 	// LogRevision pins the cache to the exact durable bytes it was built from.
@@ -49,6 +51,7 @@ func metadataFromProjection(manifest Manifest, sequence uint64, projection Proje
 		Version: catalogMetadataVersion, Codec: Codec, SessionID: manifest.SessionID,
 		CreatedAt: manifest.CreatedAt.UTC().Format(time.RFC3339Nano), Sequence: sequence,
 		Title: projection.Title, ModelRef: projection.ModelRef, ModelIdentity: projection.ModelIdentity,
+		Effort: projection.Effort, ApprovalMode: projection.ApprovalMode,
 	}
 	for _, turn := range projection.Turns {
 		if turn.EndSequence != 0 {

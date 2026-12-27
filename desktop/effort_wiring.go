@@ -231,6 +231,9 @@ func (h effortSwitchHost) InstallSwappedController(tab *tabcore.WorkspaceTab, ne
 	a.supersedeTabBuildLocked(tab)
 	a.saveTabsLocked()
 	a.mu.Unlock()
+	if err := newCtrl.PersistSessionMetadata("", effortLevel, ""); err != nil {
+		return err
+	}
 	return nil
 }
 

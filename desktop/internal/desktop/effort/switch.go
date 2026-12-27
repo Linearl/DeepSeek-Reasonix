@@ -404,6 +404,13 @@ func (s *Switcher) tryFastPaths(h SwitchHost, tab *tabcore.WorkspaceTab, tabID, 
 					SetSessionEffortOverride(string) bool
 				}); ok && setter.SetSessionEffortOverride(effort) {
 					h.SetTabEffort(tab, effort)
+					if recorder, ok := ctrl.(interface {
+						PersistSessionMetadata(string, string, string) error
+					}); ok {
+						if err := recorder.PersistSessionMetadata("", effort, ""); err != nil {
+							return false, err
+						}
+					}
 					slog.Info("desktop: effort switch", "tab", tabID, "path", "fast-per-request", "level", effort, "elapsed_ms", time.Since(switchStarted).Milliseconds()) // task 334: fast path observability; declines log on the agent side with reason; elapsed_ms: task 148.
 					return true, nil
 				}

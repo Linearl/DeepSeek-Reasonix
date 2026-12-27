@@ -56,6 +56,33 @@ func TestSessionV4BridgeImportAndSync(t *testing.T) {
 	}
 }
 
+func TestSessionV4BridgeAppendMetadataProjectsLatestSettings(t *testing.T) {
+	bridge, err := NewSessionV4Bridge(filepath.Join(t.TempDir(), "sessions-v4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bridge.CloseAll(context.Background()) })
+	path := filepath.Join(t.TempDir(), "session.jsonl")
+	ref, err := bridge.BindFresh(context.Background(), "metadata-session", nil, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bridge.AppendMetadata(context.Background(), path, "provider/model", "high", "auto"); err != nil {
+		t.Fatalf("AppendMetadata: %v", err)
+	}
+	if _, err := bridge.OpenExisting(context.Background(), ref.SessionID, path); err != nil {
+		t.Fatalf("OpenExisting: %v", err)
+	}
+	runtime, ok := bridge.Service().Runtime(ref)
+	if !ok {
+		t.Fatal("metadata session runtime is not open")
+	}
+	projection := runtime.Snapshot().Session.Projection
+	if projection.ModelRef != "provider/model" || projection.Effort != "high" || projection.ApprovalMode != "auto" {
+		t.Fatalf("session metadata = model %q effort %q approval %q", projection.ModelRef, projection.Effort, projection.ApprovalMode)
+	}
+}
+
 func TestSessionV4BridgeSyncSurvivesTranscriptChangeAndRebuild(t *testing.T) {
 	root := t.TempDir()
 	v4Root := filepath.Join(root, "sessions-v4")
