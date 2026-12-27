@@ -8545,6 +8545,13 @@ body > .mermaid-diagram--fullscreen {
   opacity: 0;
   transition: opacity 0.2s ease;
 }
+/* tl2548: the viewer is portaled under .chat-pane. Hide layout splitters for
+   its lifetime so their resize hit areas and divider paint cannot cross it. */
+.layout:has(.image-viewer-backdrop) .sidebar-resizer,
+.layout:has(.image-viewer-backdrop) .workspace-panel-resizer {
+  visibility: hidden;
+  pointer-events: none;
+}
 .image-viewer--enter {
   opacity: 1;
 }
