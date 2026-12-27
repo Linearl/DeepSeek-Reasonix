@@ -19,6 +19,7 @@ type historyToolCall struct {
 }
 
 type historyMessage struct {
+	CreatedAt        int64                            `json:"createdAt,omitempty"`
 	ServerSearch     []provider.ServerSearchCall      `json:"serverSearch,omitempty"`
 	ProtocolRecovery *provider.ProtocolRecoveryAction `json:"protocolRecovery,omitempty"`
 	Role             string                           `json:"role"`
@@ -41,12 +42,12 @@ func historyMessages(msgs []provider.Message) []historyMessage {
 		if m.Role == provider.RoleUser {
 			if text, handled := agent.ReplaySteerText(m.Content); handled {
 				if text != "" {
-					out = append(out, historyMessage{Role: "notice", Content: "↪ " + text})
+					out = append(out, historyMessage{Role: "notice", Content: "↪ " + text, CreatedAt: m.CreatedAt})
 				}
 				continue
 			}
 		}
-		hm := historyMessage{Role: string(m.Role), Content: historyMessageContent(m)}
+		hm := historyMessage{Role: string(m.Role), Content: historyMessageContent(m), CreatedAt: m.CreatedAt}
 		if m.Role == provider.RoleAssistant {
 			hm.Reasoning = m.ReasoningContent
 			for _, search := range m.ServerSearch {
