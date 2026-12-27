@@ -352,11 +352,18 @@ func (a *App) gatewayTabEntryWithGroups(tabID string, groupByTopic map[string]st
 	if topicID := strings.TrimSpace(snap.TopicID); topicID != "" {
 		group = groupByTopic[topicID]
 	}
+	effort := ""
+	if snap.Effort != nil {
+		effort = strings.TrimSpace(*snap.Effort)
+	}
+	approvalMode := strings.TrimSpace(snap.CurrentToolApprovalMode())
 	return servepool.TabListEntry{
 		TabID:              tabID,
 		ProjectID:          a.gatewayProjectIDFor(scope, root),
 		WorkspaceRoot:      root,
 		Scope:              scope,
+		Effort:             effort,
+		ApprovalMode:       approvalMode,
 		TopicID:            snap.TopicID,
 		SessionName:        sessionName,
 		SessionPath:        snap.SessionPath,

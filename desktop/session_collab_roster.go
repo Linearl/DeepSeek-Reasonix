@@ -279,6 +279,28 @@ func (a *App) collabSessionInfo(contactID string) (modelRef string, provider str
 	return "", "", false
 }
 
+func (a *App) collabSessionMetadata(contactID string) (effort string, approvalMode string, known bool) {
+	contactID = strings.TrimSpace(contactID)
+	if contactID == "" {
+		return "", "", false
+	}
+	for _, target := range a.sessionCollabLiveTargets(nil) {
+		if target.contactID != contactID || target.tabID == "" {
+			continue
+		}
+		tab := a.tabByID(target.tabID)
+		if tab == nil {
+			return "", "", false
+		}
+		snap := a.tabRuntimeSnapshot(tab)
+		if snap.Effort != nil {
+			effort = strings.TrimSpace(*snap.Effort)
+		}
+		return effort, strings.TrimSpace(snap.CurrentToolApprovalMode()), true
+	}
+	return "", "", false
+}
+
 // collabSessionStop (task 274 ②) cancels a peer's active turn through the
 // same cancel chain the session's own stop button uses. The remote-stop trace
 // is written to the target's transcript BEFORE the cancel lands, so history

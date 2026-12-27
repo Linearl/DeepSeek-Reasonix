@@ -5206,7 +5206,8 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 
 		OnSessionWorkDetail: a.collabSessionWorkDetail,
 
-		OnSessionInfo: a.collabSessionInfo,
+		OnSessionInfo:     a.collabSessionInfo,
+		OnSessionMetadata: a.collabSessionMetadata,
 
 		// 任务 454: 补接任务 285 三个宿主探针 + 分组成员归属探针。此处是
 

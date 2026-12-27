@@ -55,6 +55,8 @@ type TabListEntry struct {
 	ProjectID     string `json:"projectId,omitempty"`
 	WorkspaceRoot string `json:"workspaceRoot,omitempty"`
 	Scope         string `json:"scope,omitempty"` // "project" | "global"
+	Effort        string `json:"effort,omitempty"`
+	ApprovalMode  string `json:"approvalMode,omitempty"`
 	TopicID       string `json:"topicId,omitempty"`
 	// SessionName is the transcript base name (path minus dir and .jsonl) —
 	// the same name serve's /sessions rows carry, so GC can join tab rows
@@ -401,6 +403,7 @@ func (g *Gateway) handleTabInboxReceipt(w http.ResponseWriter, r *http.Request, 
 		"code":  "receipt_unconfirmed",
 	})
 }
+
 type TabPromptOption struct {
 	Label       string `json:"label"`
 	Description string `json:"description,omitempty"`

@@ -297,6 +297,7 @@ func (h effortSwitchHost) NewEffortBootOptions(tab *tabcore.WorkspaceTab, snap t
 		OnSessionStatus:            a.collabSessionStatus,
 		OnSessionWorkDetail:        a.collabSessionWorkDetail,
 		OnSessionInfo:              a.collabSessionInfo,
+		OnSessionMetadata:          a.collabSessionMetadata,
 		OnSessionGroup:             a.collabSessionGroup,
 		OnSessionGroupMatch:        a.collabSessionGroupMatch,
 		OnSessionVersions:          a.collabSessionVersions,

@@ -300,7 +300,6 @@ func (a *App) mergedSandboxWriteRoots(userCfg *config.Config, root string) (allo
 // （hit/stale 标记，不得吞掉本函数与 stage 打点）；③staleness 设 TTL 上限，
 // 超限宁可慢读。
 
-
 // applyConfigChange mutates the user-global config and rebuilds the controller so
 // the change takes effect this session. Desktop settings such as providers and
 // keys are account-level, not per-project: writing them to the global config
@@ -797,6 +796,7 @@ func (a *App) buildSettingReplacementController(tab *WorkspaceTab, snap tabRunti
 		OnSessionStatus:           a.collabSessionStatus,
 		OnSessionWorkDetail:       a.collabSessionWorkDetail,
 		OnSessionInfo:             a.collabSessionInfo,
+		OnSessionMetadata:         a.collabSessionMetadata,
 		OnSessionGroup:            a.collabSessionGroup,
 		OnSessionGroupMatch:       a.collabSessionGroupMatch,
 		OnSessionVersions:         a.collabSessionVersions,
