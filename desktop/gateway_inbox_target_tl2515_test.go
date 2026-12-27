@@ -13,7 +13,10 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -482,4 +485,105 @@ func sessionCtrlOf(t *testing.T, a *App, tabID string) *control.Controller {
 		t.Fatalf("tab %s has no real controller", tabID)
 	}
 	return ctrl
+}
+
+func TestGatewayTabInboxLostReplyTL2515(t *testing.T) {
+	isolateDesktopUserDirs(t)
+	const key = "lost-reply"
+	posts, reads := 0, 0
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodPost && req.URL.Path == "/inbox/items" {
+			posts++
+			var body map[string]any
+			if err := json.NewDecoder(req.Body).Decode(&body); err != nil || body["idempotencyKey"] != key {
+				t.Errorf("unexpected post: %v, %v", body, err)
+			}
+			return nil, errors.New("POST response lost")
+		}
+		if req.Method != http.MethodGet || req.URL.Path != "/inbox/receipt" ||
+			req.URL.Query().Get("session") != runtimeRemoteTestPath || req.URL.Query().Get("key") != key {
+			t.Errorf("unexpected receipt request: %s %s", req.Method, req.URL)
+			return nil, errors.New("wrong identity")
+		}
+		reads++
+		if reads == 1 {
+			return nil, errors.New("first receipt response lost")
+		}
+		if reads == 2 {
+			return remoteRuntimeTestResponse(req, 200, "{}"), nil
+		}
+		return remoteRuntimeTestResponse(req, 200, `{"itemId":"accepted","disposition":"queued"}`), nil
+	})}
+	a, tab := remoteRuntimeTestApp(client)
+	path := tab.Routing.CurrentPath
+	resp := tl2515Submit(t, a, tab.Id, path, key, "hello")
+	if resp.Status != 409 || resp.Code != "receipt_unconfirmed" {
+		t.Fatalf("uncertain submission = %+v", resp)
+	}
+	if got := a.gatewayTabInboxReceipt(tab.Id, key, path); got.Code != "receipt_unconfirmed" {
+		t.Fatalf("empty receipt = %+v", got)
+	}
+	if got := tl2515Submit(t, a, "missing", path, key, "hello"); got.Code != "inbox_not_submitted" {
+		t.Fatalf("definite refusal = %+v", got)
+	}
+	if got := tl2515Submit(t, a, tab.Id, path+".other", key, "hello"); got.Code != "inbox_idempotency_target_conflict" {
+		t.Fatalf("uncertain key was released: %+v", got)
+	}
+	got := tl2515ReceiptPayload(t, a.gatewayTabInboxReceipt(tab.Id, key, path), "recovered")
+	if got["operationKey"] != key || got["itemId"] != "accepted" || got["sessionPath"] != path || posts != 1 || reads != 3 {
+		t.Fatalf("receipt=%+v posts=%d reads=%d", got, posts, reads)
+	}
+	if b := a.inboxKeyReg().byKey[key]; b.inFlight != 0 || b.uncertain || b.itemID != "accepted" {
+		t.Fatalf("unresolved binding: %+v", b)
+	}
+}
+
+func TestGatewayTabInboxOverlappingReservationsTL2515(t *testing.T) {
+	var r inboxKeyRegistry
+	for range 2 {
+		if code := r.reserve("key", "A"); code != "" {
+			t.Fatal(code)
+		}
+	}
+	r.settle("key", "", false)
+	if code := r.reserve("key", "B"); code != "inbox_idempotency_target_conflict" {
+		t.Fatalf("sibling lost reservation: %q", code)
+	}
+	r.settle("key", "", false)
+	if code := r.reserve("key", "B"); code != "" {
+		t.Fatalf("all refused, key still pinned: %q", code)
+	}
+	if code := r.reserve("key", "B"); code != "" {
+		t.Fatal(code)
+	}
+	r.settle("key", "accepted", false)
+	r.settle("key", "", false)
+	if code := r.reserve("key", "A"); code != "inbox_idempotency_target_conflict" {
+		t.Fatalf("refusal erased successful sibling: %q", code)
+	}
+}
+
+func TestGatewayTabInboxRegistryBoundTL2515(t *testing.T) {
+	var r inboxKeyRegistry
+	for i := range maxInboxKeyBindings {
+		if code := r.reserve(strconv.Itoa(i), "A"); code != "" {
+			t.Fatal(code)
+		}
+	}
+	r.settle("0", "", true)
+	r.confirm("0", "B", "wrong-session")
+	r.settle("1", "accepted", false)
+	if code := r.reserve("1", "A"); code != "" {
+		t.Fatal(code)
+	}
+	if code := r.reserve("overflow", "A"); code != "inbox_not_submitted" {
+		t.Fatalf("evicted active or uncertain key: %q", code)
+	}
+	r.settle("1", "", false)
+	if code := r.reserve("overflow", "A"); code != "" {
+		t.Fatal(code)
+	}
+	if _, ok := r.byKey["1"]; ok || len(r.byKey) != maxInboxKeyBindings || !r.byKey["0"].uncertain {
+		t.Fatalf("wrong eviction: size=%d uncertain=%+v", len(r.byKey), r.byKey["0"])
+	}
 }

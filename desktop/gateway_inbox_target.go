@@ -30,11 +30,9 @@ import (
 type inboxKeyBinding struct {
 	sessionKey string
 	itemID     string
-	// pending=true until the enqueue settles; a binding in this state may be
-	// released on a DEFINITE non-submit (the store refused before recording).
-	// Uncertain outcomes keep the reservation — the item may exist and no
-	// other target may reuse the key.
-	pending bool
+	inFlight   int
+	uncertain  bool
+	sequence   uint64
 }
 
 // inboxKeyRegistry rejects same-key-different-target submissions (同键换目标
@@ -44,61 +42,77 @@ type inboxKeyBinding struct {
 // boundary is reported in the tl2515 receipt: after a desktop restart the
 // per-session stores still dedup within their session (manifest-persisted,
 // 7-day receipt TTL), while cross-target reuse detection is only relearned
-// from the first same-session replay.
+// from the first same-session replay. Evicting a confirmed binding at
+// capacity has the same cross-target boundary for that key.
 type inboxKeyRegistry struct {
-	mu    sync.Mutex
-	byKey map[string]inboxKeyBinding
-	order []string // FIFO eviction order, bounded by maxInboxKeyBindings
+	mu       sync.Mutex
+	byKey    map[string]inboxKeyBinding
+	sequence uint64
 }
 
 // maxInboxKeyBindings bounds the registry. Keys are GC-generated operation
 // ids; the bound keeps a runaway client from growing the map without limit.
 const maxInboxKeyBindings = 4096
 
-// reserve binds key to sessionKey, rejecting a different-session reuse. Same
-// session re-reserves are idempotent (concurrent same-key same-content
-// submits pass here together; the store's own lock dedups the enqueue).
-func (r *inboxKeyRegistry) reserve(key, sessionKey string) error {
+// Every successful reservation owns one reference, including replays.
+// Only idle, confirmed records may yield space to a new key.
+func (r *inboxKeyRegistry) reserve(key, sessionKey string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.byKey == nil {
 		r.byKey = map[string]inboxKeyBinding{}
 	}
-	if b, ok := r.byKey[key]; ok && b.sessionKey != sessionKey {
-		return fmt.Errorf("idempotency key already bound to a different session")
+	b, ok := r.byKey[key]
+	if ok && b.sessionKey != sessionKey {
+		return "inbox_idempotency_target_conflict"
 	}
-	if _, ok := r.byKey[key]; !ok {
-		r.byKey[key] = inboxKeyBinding{sessionKey: sessionKey, pending: true}
-		r.order = append(r.order, key)
-		for len(r.order) > maxInboxKeyBindings {
-			oldest := r.order[0]
-			r.order = r.order[1:]
-			if b, ok := r.byKey[oldest]; ok && b.pending {
-				delete(r.byKey, oldest)
+	if !ok {
+		if len(r.byKey) >= maxInboxKeyBindings {
+			var oldest string
+			for k, candidate := range r.byKey {
+				if candidate.inFlight == 0 && candidate.itemID != "" &&
+					(oldest == "" || candidate.sequence < r.byKey[oldest].sequence) {
+					oldest = k
+				}
 			}
+			if oldest == "" {
+				return "inbox_not_submitted"
+			}
+			delete(r.byKey, oldest)
 		}
+		r.sequence++
+		b = inboxKeyBinding{sessionKey: sessionKey, sequence: r.sequence}
 	}
-	return nil
+	b.inFlight++
+	r.byKey[key] = b
+	return ""
 }
 
-// commit seals a reservation with the durable item id so a later release
-// cannot erase a live binding.
-func (r *inboxKeyRegistry) commit(key, itemID string) {
+// A refusal settles only its own attempt. A receipt resolves uncertainty
+// even if another attempt failed.
+func (r *inboxKeyRegistry) settle(key, itemID string, uncertain bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if b, ok := r.byKey[key]; ok {
-		b.itemID, b.pending = itemID, false
-		r.byKey[key] = b
+	b := r.byKey[key]
+	b.inFlight--
+	if itemID != "" {
+		b.itemID = itemID
 	}
-}
-
-// releaseIfPending drops a reservation whose enqueue definitely did not
-// happen (the store refused before recording). Committed bindings survive.
-func (r *inboxKeyRegistry) releaseIfPending(key string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if b, ok := r.byKey[key]; ok && b.pending {
+	b.uncertain = b.itemID == "" && (b.uncertain || uncertain)
+	if b.inFlight == 0 && b.itemID == "" && !b.uncertain {
 		delete(r.byKey, key)
+		return
+	}
+	r.byKey[key] = b
+}
+
+// A GET can resolve a lost POST reply but owns no submission reference.
+func (r *inboxKeyRegistry) confirm(key, sessionKey, itemID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if b, ok := r.byKey[key]; ok && b.sessionKey == sessionKey && itemID != "" {
+		b.itemID, b.uncertain = itemID, false
+		r.byKey[key] = b
 	}
 }
 
@@ -234,8 +248,11 @@ func (a *App) gatewayTabInboxSubmit(tabID, deviceID string, body []byte) servepo
 	// 同键换目标拒绝：先订键（进程内去重元数据，见 inboxKeyRegistry 注释）。
 	reg := a.inboxKeyReg()
 	sessionKey := sessionRuntimeKey(session)
-	if err := reg.reserve(key, sessionKey); err != nil {
-		return gatewayInboxCoded(http.StatusConflict, "inbox_idempotency_target_conflict",
+	if code := reg.reserve(key, sessionKey); code != "" {
+		if code == "inbox_not_submitted" {
+			return gatewayInboxCoded(http.StatusConflict, code, "operation registry full; no submission attempted")
+		}
+		return gatewayInboxCoded(http.StatusConflict, code,
 			"this operation key was already submitted to a different session; replay it against the original target or issue a new key")
 	}
 
@@ -243,14 +260,14 @@ func (a *App) gatewayTabInboxSubmit(tabID, deviceID string, body []byte) servepo
 	// 不存在「换个标签再试」的路径）。
 	target, err := a.CaptureInboxTarget(tabID, session)
 	if err != nil {
-		reg.releaseIfPending(key)
+		reg.settle(key, "", false)
 		if intent == "steer" {
 			return gatewayInboxCoded(http.StatusConflict, "steer_target_changed", err.Error())
 		}
 		return gatewayInboxCoded(http.StatusConflict, "inbox_not_submitted", err.Error())
 	}
 	if bindVersion != "" && tabBindVersion(target.Generation) != bindVersion {
-		reg.releaseIfPending(key)
+		reg.settle(key, "", false)
 		return gatewayInboxCoded(http.StatusConflict, "inbox_target_changed", "the target tab binding changed")
 	}
 	// 来源戳与 /p/<id>/inbox 门同款约定（tl2222）：设备身份骑传输头。
@@ -269,14 +286,16 @@ func (a *App) gatewayTabInboxSubmit(tabID, deviceID string, body []byte) servepo
 		if code, coded := inboxErrorCodeFor(err); coded {
 			// coded 家族 = 确定性未提交（目标变化/只读/容量/暂停/幂等冲突…）：
 			// store 未记录任何条目，释放预定让键可被合法重用。
-			reg.releaseIfPending(key)
+			reg.settle(key, "", false)
 			return gatewayInboxCoded(http.StatusConflict, code, err.Error())
 		}
 		// 不确定结局（远端运输层失败等）：条目可能已受理——保留预定，
 		// 其它目标不得复用该键；同会话重放由 store 幂等兜底。
-		return gatewayInboxCoded(http.StatusConflict, "inbox_not_submitted", err.Error())
+		reg.settle(key, "", true)
+		return gatewayInboxCoded(http.StatusConflict, "receipt_unconfirmed",
+			"check the original session and operation key via GET /tabs/{tabId}/inbox/receipt")
 	}
-	reg.commit(key, receipt.ItemID)
+	reg.settle(key, receipt.ItemID, false)
 	return servepool.TabBridgeResponse{Payload: inboxReceiptPayload(key, tabID, target.SessionPath, receipt)}
 }
 
@@ -348,14 +367,16 @@ func (a *App) gatewayTabInboxReceipt(tabID, key, session string) servepool.TabBr
 	}
 	// 本地持有者优先：跨标签/分离控制器按会话重绑（localReceiptTarget）。
 	receipt, err := a.LookupInboxFollowupForTarget(InboxTargetView{SessionPath: session}, key)
-	if err == nil {
+	if err == nil && strings.TrimSpace(receipt.ItemID) != "" {
+		a.inboxKeyReg().confirm(key, sessionRuntimeKey(session), receipt.ItemID)
 		return servepool.TabBridgeResponse{Payload: inboxReceiptPayload(key, tabID, session, receipt)}
 	}
 	// 路由标签是远端注册表标签时走远端查询（Host+Workspace 重绑由
 	// remoteReceiptTarget 承担）。
 	if a.registry.IsTab(tabID) {
 		if target, cerr := a.CaptureInboxTarget(tabID, session); cerr == nil {
-			if rreceipt, rerr := a.LookupInboxFollowupForTarget(target, key); rerr == nil {
+			if rreceipt, rerr := a.LookupInboxFollowupForTarget(target, key); rerr == nil && strings.TrimSpace(rreceipt.ItemID) != "" {
+				a.inboxKeyReg().confirm(key, sessionRuntimeKey(session), rreceipt.ItemID)
 				return servepool.TabBridgeResponse{Payload: inboxReceiptPayload(key, tabID, session, rreceipt)}
 			}
 		}
