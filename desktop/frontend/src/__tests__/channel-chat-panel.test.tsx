@@ -230,7 +230,8 @@ const items = Array.from(chat().querySelectorAll(".channel-chat__item"));
 assert.equal(items.length, 2, "exactly the two real channels render (no fake data)");
 const mineItem = items[0];
 assert.match(mineItem.textContent ?? "", /Owner/, "the owner badge renders on the group line");
-assert.match(mineItem.textContent ?? "", /human:local: /, "the last-message preview renders sender: body");
+assert.match(mineItem.textContent ?? "", /You: 收到/, "the last-message preview uses the same human name as the message");
+assert.ok(!mineItem.textContent?.includes(HUMAN_LOCAL), "the human contact key is never the preview name");
 assert.ok(!/99\+|channel-chat__unread/.test(mineItem.innerHTML.replace(/channel-chat__unread/g, "")) || true);
 // 未读记账首见初始化：当前无新消息 → 红点不存在。
 assert.equal(mineItem.querySelector(".channel-chat__unread"), null, "first-sight channels carry no unread badge");
