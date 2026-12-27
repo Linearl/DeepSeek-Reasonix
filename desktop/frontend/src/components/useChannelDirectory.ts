@@ -34,6 +34,7 @@ export function useChannelDirectory(
     async function load() {
       if (loading || disposed) return;
       loading = true;
+      let complete = false;
       try {
         const rows = await bindings.ListAddressableSessions();
         if (disposed) return;
@@ -55,7 +56,7 @@ export function useChannelDirectory(
             }
             return merged;
           });
-          if (!missing.length) return;
+          complete = !missing.length;
         } else {
           setDirectory((previous) => previous ?? []);
         }
@@ -64,14 +65,16 @@ export function useChannelDirectory(
         setDirectoryFailed(true);
       } finally {
         loading = false;
-        // A rename, focus or channel change can arrive after the snapshot was
-        // taken. Coalesce those events, then read a fresh snapshot once.
-        if (refreshPending && !disposed) {
-          refreshPending = false;
-          void load();
-        }
       }
-      if (loading || disposed) return;
+      if (disposed) return;
+      // A partial snapshot already has a bounded retry. A complete snapshot
+      // needs one more read only when a refresh arrived while it was in flight.
+      const refreshAfterRead = refreshPending;
+      refreshPending = false;
+      if (complete) {
+        if (refreshAfterRead) void load();
+        return;
+      }
       const delay = collabGroupRetryDelaysMs[attempt++];
       if (delay !== undefined) timer = setTimeout(load, delay);
     }

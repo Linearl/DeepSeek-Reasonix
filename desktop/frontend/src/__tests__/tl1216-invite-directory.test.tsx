@@ -221,6 +221,16 @@ directoryFails = 0;
 directoryRows = [{ ...member, title: "改名后" }];
 await act(async () => { focus(); });
 assert.equal(memberName().textContent, "改名后");
+calls.length = 0;
+await act(async () => {
+  focus(); // The bridge has captured a complete snapshot with the old title.
+  directoryRows = [{ ...member, title: "查询期间改名" }];
+  focus();
+  focus();
+});
+await settle();
+assert.equal(memberName().textContent, "查询期间改名", "a late focus survives an in-flight complete snapshot");
+assert.equal(calls.length, 2, "coalesced focus refreshes a complete snapshot once");
 
 if (currentRoot) {
   await act(async () => { currentRoot!.unmount(); });
