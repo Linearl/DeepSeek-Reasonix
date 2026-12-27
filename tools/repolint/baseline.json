@@ -6,8 +6,8 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22729,
-    "file-size": 177373,
-    "function-size": 19924,
+    "file-size": 177376,
+    "function-size": 19927,
     "layering": 3,
     "marker": 0,
     "narrative": 188,
@@ -6755,8 +6755,8 @@
     },
     "internal/servepool/servepool.go": {
       "essay": 66,
-      "file-size": 308,
-      "function-size": 74
+      "file-size": 311,
+      "function-size": 77
     },
     "internal/servepool/slug_test.go": {
       "essay": 1

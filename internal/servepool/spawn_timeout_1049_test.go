@@ -23,6 +23,12 @@ func TestMain(m *testing.M) {
 	// test binary; the pool invokes it with "serve" as the first argument,
 	// which normal `go test` runs never see as os.Args[1].
 	if len(os.Args) > 1 && os.Args[1] == "serve" {
+		// tl2536: argv-dump dispatch — snapshots the argv the pool handed it
+		// (plus the token file's hash), then serves like the ready helpers.
+		if dump := os.Getenv("REASONIX_SERVEPOOL_HELPER_TL2536_ARGV_DUMP"); dump != "" {
+			runArgvDumpServeHelperTL2536(dump)
+			os.Exit(0)
+		}
 		runFakeServeHelper()
 		os.Exit(0)
 	}

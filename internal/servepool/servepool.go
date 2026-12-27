@@ -716,12 +716,15 @@ func (m *Manager) spawn(p *project) error {
 		m.markFailed(p, fmt.Errorf("write token file: %w", err))
 		return err
 	}
+	// tl2536: token goes to the child by file (as the remote bootstrap path
+	// already does) — on argv any process-lister reads it. The in-memory
+	// token stays for proxy injection and ownership release.
 	cmd := proc.Command(m.bin,
 		"serve",
 		"--addr", "127.0.0.1:0",
 		"--port-file", portFile,
 		"--auth", "token",
-		"--token", token,
+		"--token-file", tokenFile,
 	)
 	cmd.Dir = p.root
 	// Capture serve output into a bounded tail buffer so a spawn that never
