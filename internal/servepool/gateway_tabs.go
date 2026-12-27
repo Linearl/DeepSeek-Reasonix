@@ -176,9 +176,8 @@ type TabBridge interface {
 	// authoritative final from the decision ledger, resolved-unknown
 	// (tombstoned, content gone), or unknown (never a guess).
 	TabPromptDetail(tabID, requestID string) TabBridgeResponse
-	// TabInboxSubmit answers POST /tabs/<id>/inbox (tl2515/tl2507): a follow-up
-	// or exact-turn steer FENCED to this desktop tab. The desktop verifies the target
-	// at the final enqueue point; a desktop rejection NEVER forwards to a
+	// TabInboxSubmit answers POST /tabs/<id>/inbox (tl2515/tl2507), fenced to
+	// this desktop tab and verified at enqueue. Rejection NEVER forwards to a
 	// project serve — the route has no /p/ component, so the proxy path is
 	// structurally unreachable. body is {"session","input","display",
 	// "intent","idempotencyKey"} (steer also requires "turnId" and

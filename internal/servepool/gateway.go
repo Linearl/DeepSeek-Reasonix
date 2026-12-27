@@ -362,42 +362,46 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// fallthrough).
 	case r.Method == http.MethodPost && isTabRouteSuffix(r.URL.Path, "inbox"):
 		g.handleTabInboxSubmit(rec, r, strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/tabs/"), "/inbox"))
-	case r.Method == http.MethodGet && isTabRouteSuffix(r.URL.Path, "inbox"):
-		g.handleTabInboxSnapshot(rec, r, strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/tabs/"), "/inbox"))
-	case r.Method == http.MethodGet && isTabRouteSuffix(r.URL.Path, "inbox/receipt"):
-		g.handleTabInboxReceipt(rec, r, strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/tabs/"), "/inbox/receipt"))
-	// tl2516: GET /tabs/<id>/prompts snapshot; after the exact /tabs and
-	// /tabs/events matches so neither is shadowed.
-	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/tabs/") && strings.HasSuffix(r.URL.Path, "/prompts"):
-		g.handleTabPrompts(rec, r, strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/tabs/"), "/prompts"))
-	// tl2516: GET /tabs/<id>/prompts/<requestId> — one request's reconcile view.
-	case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/tabs/") && strings.Contains(r.URL.Path, "/prompts/"):
-		rest := r.URL.Path[strings.Index(r.URL.Path, "/tabs/")+len("/tabs/"):]
+	case strings.HasPrefix(r.URL.Path, "/tabs/"):
+		g.handleTabRoute(rec, r)
+	default:
+		http.NotFound(rec, r)
+	}
+}
+
+func (g *Gateway) handleTabRoute(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Path
+	switch {
+	case r.Method == http.MethodGet && isTabRouteSuffix(path, "inbox"):
+		g.handleTabInboxSnapshot(w, r, strings.TrimSuffix(strings.TrimPrefix(path, "/tabs/"), "/inbox"))
+	case r.Method == http.MethodGet && isTabRouteSuffix(path, "inbox/receipt"):
+		g.handleTabInboxReceipt(w, r, strings.TrimSuffix(strings.TrimPrefix(path, "/tabs/"), "/inbox/receipt"))
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/tabs/") && strings.HasSuffix(path, "/prompts"):
+		g.handleTabPrompts(w, r, strings.TrimSuffix(strings.TrimPrefix(path, "/tabs/"), "/prompts"))
+	case r.Method == http.MethodGet && strings.Contains(path, "/prompts/"):
+		rest := strings.TrimPrefix(path, "/tabs/")
 		head, tail, ok := strings.Cut(rest, "/prompts/")
 		if !ok || strings.TrimSpace(tail) == "" || strings.Contains(tail, "/") {
-			writeJSONStatus(rec, http.StatusNotFound, map[string]string{
+			writeJSONStatus(w, http.StatusNotFound, map[string]string{
 				"error": "request route must be /tabs/<id>/prompts/<requestId>",
 				"code":  "tab_not_found",
 			})
 			return
 		}
-		g.handleTabPromptDetail(rec, r, head, tail)
-	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/tabs/"):
-		// POST /tabs/<id>/<action> — the extensible action skeleton
-		// (close/cancel today; later approve/answer/plan-confirm register
-		// one entry each on the desktop side with no gateway change).
-		rest := strings.TrimPrefix(r.URL.Path, "/tabs/")
+		g.handleTabPromptDetail(w, r, head, tail)
+	case r.Method == http.MethodPost:
+		rest := strings.TrimPrefix(path, "/tabs/")
 		tabID, action, ok := strings.Cut(rest, "/")
 		if !ok {
-			writeJSONStatus(rec, http.StatusNotFound, map[string]string{
+			writeJSONStatus(w, http.StatusNotFound, map[string]string{
 				"error": "tab route must be /tabs/<id>/<action>",
 				"code":  "tab_not_found",
 			})
 			return
 		}
-		g.handleTabAction(rec, r, tabID, action)
+		g.handleTabAction(w, r, tabID, action)
 	default:
-		http.NotFound(rec, r)
+		http.NotFound(w, r)
 	}
 }
 
