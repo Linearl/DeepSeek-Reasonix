@@ -143,6 +143,10 @@ func (f *fakeTabBridgeTL2222) TabInboxReceipt(_, _, _ string) TabBridgeResponse 
 	return TabBridgeResponse{}
 }
 
+func (f *fakeTabBridgeTL2222) TabInboxSnapshot(_, _, _ string) TabBridgeResponse {
+	return TabBridgeResponse{}
+}
+
 // TestTabsEndpointsAuthTL2222 (验收1·红证A1): every tl2222 route sits behind
 // the gateway bearer check. A request without a token is 401 on all of them —
 // if a route ever moves above the auth switch this matrix goes red.

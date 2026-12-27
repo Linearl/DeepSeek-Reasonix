@@ -267,6 +267,10 @@ func (b gatewayTabBridge) TabInboxReceipt(tabID, key, session string) servepool.
 	return b.a.gatewayTabInboxReceipt(tabID, key, session)
 }
 
+func (b gatewayTabBridge) TabInboxSnapshot(tabID, session, bindVersion string) servepool.TabBridgeResponse {
+	return b.a.gatewayTabInboxSnapshot(tabID, session, bindVersion)
+}
+
 // installServePoolTabBridge wires the app-owned tab bridge into the gateway
 // (tl2222). Called from startServePool next to the other gates.
 func (a *App) installServePoolTabBridge(gw *servepool.Gateway) {
