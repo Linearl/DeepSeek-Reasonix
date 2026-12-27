@@ -45,7 +45,7 @@ const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></
   pretendToBeVisual: true,
   url: "http://localhost/",
 });
-(globalThis as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 Object.assign(globalThis, {
   window: dom.window,
   document: dom.window.document,
@@ -136,9 +136,8 @@ async function mountShelf(items: Array<{ id: string; text?: string; submitText?:
   return harness;
 }
 
-async function click(harness: ShelfHarness, button: HTMLButtonElement | null): Promise<void> {
+async function click(button: HTMLButtonElement | null): Promise<void> {
   const states = Array.from(document.querySelectorAll("button")).map((b) => `${b.getAttribute("aria-label")}:${b.disabled ? "disabled" : "enabled"}`).join(" | ");
-  process.stdout.write("DBG states=" + states.slice(0, 600) + "\n");
   await act(async () => {
     button!.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
     await flush();
@@ -153,7 +152,7 @@ process.stdout.write("\nA28-UI1 含 {N} 两项与普通两项：合并入口同�
     { id: "ib-b", text: "看 {1} 乙", submitText: "看 {1} 乙" },
   ]);
   ok(refHarness.mergeButton() !== null, "含 {N} 两项：合并按钮可见可点（入口不隐藏）");
-  await click(refHarness, refHarness.mergeButton());
+  await click(refHarness.mergeButton());
   eq(JSON.stringify(refHarness.mergeClicks), JSON.stringify(["ib-a"]), "点击到达 onMergeNext（Composer 将执行守卫）");
   await refHarness.close();
 
@@ -162,7 +161,7 @@ process.stdout.write("\nA28-UI1 含 {N} 两项与普通两项：合并入口同�
     { id: "ib-b", text: "普通乙", submitText: "普通乙" },
   ]);
   ok(plainHarness.mergeButton() !== null, "普通两项：合并按钮同样可见");
-  await click(plainHarness, plainHarness.mergeButton());
+  await click(plainHarness.mergeButton());
   eq(JSON.stringify(plainHarness.mergeClicks), JSON.stringify(["ib-a"]), "普通项点击同样到达");
   await plainHarness.close();
 }
@@ -174,7 +173,7 @@ process.stdout.write("\nA28-UI2 编辑入口可达（读全双态的入口面）
     { id: "ib-b", text: "预览乙", submitText: "预览乙" },
   ]);
   ok(harness.editButton() !== null, "编辑按钮（铅笔）可见");
-  await click(harness, harness.editButton());
+  await click(harness.editButton());
   eq(JSON.stringify(harness.editClicks), JSON.stringify(["ib-a"]), "点击到达 onEdit（Composer 的 beginGuidanceCompose 读全后决定开关）");
   await harness.close();
 }

@@ -11,7 +11,6 @@
 import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import type { AppBindings } from "../lib/bridge";
 import { useController } from "../lib/useController";
 import type { StructuredInvocationSubmit } from "../lib/invocationDisplay";
 import type { BalanceInfo, CheckpointMeta, ContextInfo, EffortInfo, JobView, Meta, TabMeta } from "../lib/types";

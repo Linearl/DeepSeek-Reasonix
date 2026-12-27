@@ -6,7 +6,6 @@
 //   - 色板 token 化：占位背景是 var(--ctx-*/--im-*) 引用（非裸色），同
 //     contactId 恒同色（A4 稳定）。
 import * as React from "react"; // tsconfig exclude 了 __tests__，tsx classic JSX 需显式绑定
-import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 
 const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/", pretendToBeVisual: true });

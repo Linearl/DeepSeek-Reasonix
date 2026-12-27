@@ -35,7 +35,7 @@ const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></
   pretendToBeVisual: true,
   url: "http://localhost/",
 });
-(globalThis as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 Object.assign(globalThis, {
   window: dom.window,
   document: dom.window.document,
@@ -166,7 +166,7 @@ process.stdout.write("\nA25 重开识别：头部行 → 卡片一致；伪头/�
   // 旧稿（无编号头）。
   eq(parseSubmitHeadRefBlock("问 老问题", { displayText: "问 老问题" }), null, "旧稿不画卡、不补号");
   // 回显行（无 submitText）。
-  eq(parseSubmitHeadRefBlock(undefined, { displayText: display }), null, "空提交稿=不画卡");
+  eq(parseSubmitHeadRefBlock("", { displayText: display }), null, "空提交稿=不画卡");
   // 不删字：识别失败时原显示稿保持原样（DOM 断言）。
   await renderUser({ text: display, submitText: submit, refCards: undefined });
   eq(document.querySelectorAll(".msg-refcard").length, 0, "无卡时正文逐字保留（DOM 面不删字）");
