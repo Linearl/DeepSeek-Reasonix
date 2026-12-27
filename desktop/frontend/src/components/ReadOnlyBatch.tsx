@@ -66,6 +66,9 @@ export const ReadOnlyBatch = memo(function ReadOnlyBatch({ items, subcalls, tabI
           {viewedImageItems.map((imageTool) => <ToolCard key={imageTool.id} item={imageTool} subcalls={subcalls.get(imageTool.id)} tabId={tabId} hideViewedImage />)}
         </details>
       </section>}
+      {!open && items.filter((item) => item.status === "error").map((item) => (
+        <ToolCard key={item.id} item={item} subcalls={subcalls.get(item.id)} tabId={tabId} />
+      ))}
       <div ref={bodyRef} className="readonly-batch__body">
         {open && items.map((item) => <ToolCard key={item.id} item={item} subcalls={subcalls.get(item.id)} tabId={tabId} />)}
       </div>
