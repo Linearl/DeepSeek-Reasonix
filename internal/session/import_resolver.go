@@ -185,7 +185,7 @@ func inspectFrozenPreview(ctx context.Context, frozen frozenPreview) ([]provider
 				kind = "history/replace"
 			}
 			switch kind {
-			case "session/config", "session/title", "diagnostic":
+			case "session/config", "session/metadata", "session/title", "diagnostic":
 			default:
 				meaningful = true
 			}

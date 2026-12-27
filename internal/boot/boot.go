@@ -252,7 +252,8 @@ type Options struct {
 	// OnSessionInfo (task 274 ①) exposes a contact's current model to the
 	// collaboration directory: modelRef as the switcher shows it, provider as
 	// its catalog prefix. Nil omits the fields from every row (CLI/tests).
-	OnSessionInfo func(contactID string) (modelRef string, provider string, known bool)
+	OnSessionInfo     func(contactID string) (modelRef string, provider string, known bool)
+	OnSessionMetadata func(contactID string) (effort string, approvalMode string, known bool)
 	// OnSessionStop / OnSessionSetModel (task 274 ②③) carry the host's
 	// controller hooks for the two mutating verbs. Nil keeps every call a
 	// refusal (CLI/tests build configs without a host runtime).
@@ -2710,7 +2711,8 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		RecordDispatch:   executor.RecordDispatch,
 		RecentDispatches: executor.RecentDispatches,
 		// Task 274 ①: model/provider visibility for the directory rows.
-		SessionInfo: opts.OnSessionInfo,
+		SessionInfo:     opts.OnSessionInfo,
+		SessionMetadata: opts.OnSessionMetadata,
 		// 任务 285: 会话信息面三探针（分组/版本谱系/版本切换）。
 		SessionGroup:        opts.OnSessionGroup,
 		SessionGroupMatch:   opts.OnSessionGroupMatch,

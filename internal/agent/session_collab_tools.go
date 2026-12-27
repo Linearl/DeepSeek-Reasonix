@@ -96,6 +96,9 @@ type SessionCollabConfig struct {
 	// means this host cannot see the session's runtime — the row omits the
 	// fields instead of guessing. Nil keeps every row model-less (CLI/tests).
 	SessionInfo func(contactID string) (modelRef string, provider string, known bool)
+	// SessionMetadata reports live effort and approval posture when the host
+	// can resolve the contact to an attached runtime.
+	SessionMetadata func(contactID string) (effort string, approvalMode string, known bool)
 	// SessionControl (task 274 ②③) carries the host's controller hooks for
 	// the two mutating verbs: cancel a peer's active turn (with a remote-stop
 	// transcript notice) and switch its model through the switcher-same setter.

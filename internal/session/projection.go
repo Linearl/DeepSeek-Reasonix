@@ -42,6 +42,8 @@ type Projection struct {
 	Title         string
 	ModelRef      string
 	ModelIdentity string
+	Effort        string
+	ApprovalMode  string
 }
 
 type TurnBoundary struct {
@@ -69,6 +71,7 @@ var ProjectionKinds = map[string]bool{
 	"turn/start": true, "turn/end": true, "step/start": true, "step/end": true,
 	"todo/write": true, "interaction/created": true, "interaction/resolved": true,
 	"plan/state": true, "goal/state": true, "session/title": true, "session/config": true,
+	"session/metadata":      true,
 	"model/context-replace": true, "history/replace": true,
 	"compaction": true, "runtime/recovery": true, "legacy/import": true,
 	"diagnostic": true,
@@ -127,6 +130,8 @@ func applyProjectionCommit(projection *Projection, commit Commit) error {
 			err = projectSessionTitle(projection, commit, ev)
 		case "session/config":
 			err = projectSessionConfig(projection, commit, ev)
+		case "session/metadata":
+			err = projectSessionMetadata(projection, commit, ev)
 		case "compaction":
 			err = projectCompaction(projection, commit, ev)
 		case "turn/start":
@@ -311,6 +316,30 @@ func projectSessionConfig(projection *Projection, commit Commit, ev Event) error
 	}
 	projection.ModelRef = strings.TrimSpace(body.ModelRef)
 	projection.ModelIdentity = strings.TrimSpace(body.ModelIdentity)
+	return nil
+}
+
+func projectSessionMetadata(projection *Projection, commit Commit, ev Event) error {
+	var body struct {
+		ModelRef     string `json:"modelRef,omitempty"`
+		Effort       string `json:"effort,omitempty"`
+		ApprovalMode string `json:"approvalMode,omitempty"`
+	}
+	if err := strictPayload(ev.Payload, &body); err != nil {
+		return damagedPayload(ev, err)
+	}
+	if body.ModelRef == "" && body.Effort == "" && body.ApprovalMode == "" {
+		return damagedPayload(ev, fmt.Errorf("session metadata must contain a value"))
+	}
+	if body.ModelRef != "" {
+		projection.ModelRef = strings.TrimSpace(body.ModelRef)
+	}
+	if body.Effort != "" {
+		projection.Effort = strings.TrimSpace(body.Effort)
+	}
+	if body.ApprovalMode != "" {
+		projection.ApprovalMode = strings.TrimSpace(body.ApprovalMode)
+	}
 	return nil
 }
 

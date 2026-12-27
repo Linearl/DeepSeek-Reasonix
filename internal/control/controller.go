@@ -6687,6 +6687,15 @@ func (c *Controller) OpenSessionV4(ctx context.Context, sessionID string) (sessi
 	return c.sessionV4.OpenExisting(ctx, sessionID, c.SessionPath())
 }
 
+// PersistSessionMetadata appends session settings when the v4 session store is
+// active. Legacy-only sessions keep their existing persistence behavior.
+func (c *Controller) PersistSessionMetadata(modelRef, effort, approvalMode string) error {
+	if c == nil || c.sessionV4 == nil {
+		return nil
+	}
+	return c.sessionV4.AppendMetadata(context.Background(), c.SessionPath(), modelRef, effort, approvalMode)
+}
+
 // SessionDir reports the directory new session files land in ("" disables
 // persistence), so the caller can decide whether to mint a path.
 func (c *Controller) SessionDir() string { return c.sessionDir }
@@ -7782,6 +7791,9 @@ func (c *Controller) SetToolApprovalMode(mode string) {
 func (c *Controller) ApplyToolApprovalMode(mode string) []string {
 	defer c.refreshRuntimeState(event.Event{})
 	mode = normalizeToolApprovalMode(mode)
+	if err := c.PersistSessionMetadata("", "", mode); err != nil {
+		logSessionV4Bridge(err, "approval-mode-metadata", c.SessionPath())
+	}
 	// Capture mode-change recovery dismissals before approval drain so a
 	// same-value hydrate/reconcile never rotates Episode state, while a real
 	// Auto↔Yolo/Ask switch clears temporary failure/reviewer locks and waiters

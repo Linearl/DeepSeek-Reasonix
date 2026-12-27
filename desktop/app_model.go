@@ -574,6 +574,15 @@ func (a *App) tryModelSessionOverride(tab *WorkspaceTab, tabID, switchRef string
 				return false, fmt.Errorf("persist selected model: %w", err)
 			}
 		}
+		if ctrl := a.controllerForTab(tab); ctrl != nil {
+			if recorder, ok := ctrl.(interface {
+				PersistSessionMetadata(string, string, string) error
+			}); ok {
+				if err := recorder.PersistSessionMetadata(switchRef, "", ""); err != nil {
+					return false, fmt.Errorf("persist session model metadata: %w", err)
+				}
+			}
+		}
 		// A model switch changes the pricing context; discard the
 		// session-local automatic wallet hint, same as the rebuild path.
 		tab.ClearRuntimeDisplayCurrency()
@@ -641,6 +650,7 @@ func (a *App) buildModelSwitchController(tab *WorkspaceTab, tabID, name string, 
 		OnSessionStatus:            a.collabSessionStatus,
 		OnSessionWorkDetail:        a.collabSessionWorkDetail,
 		OnSessionInfo:              a.collabSessionInfo,
+		OnSessionMetadata:          a.collabSessionMetadata,
 		OnSessionGroup:             a.collabSessionGroup,
 		OnSessionGroupMatch:        a.collabSessionGroupMatch,
 		OnSessionVersions:          a.collabSessionVersions,
@@ -740,6 +750,9 @@ func (a *App) swapModelController(tab *WorkspaceTab, tabID, name string, newCtrl
 		if err := agent.SetBranchModelPreserveUpdated(path, name); err != nil {
 			return fmt.Errorf("persist selected model: %w", err)
 		}
+	}
+	if err := newCtrl.PersistSessionMetadata(name, "", ""); err != nil {
+		return fmt.Errorf("persist session model metadata: %w", err)
 	}
 	// A model switch changes the pricing context; discard the session-local
 	// automatic wallet hint and let the next balance response rebind it.
