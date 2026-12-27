@@ -910,6 +910,68 @@ def cmd_del(a) -> int:
         close(c, write=True)
 
 
+# ---------------- tl2486：返修次数聚合（单一来源=changelog.tsv，只读）----------------
+
+REWORK_FROM = ("done", "watching")   # 返修入口两类：只有这两态回 in_progress 才计返修
+REWORK_TO = "in_progress"
+REWORK_HILITE_MIN = 2                # list/看板高亮阈值（<2 不标，噪音控制）
+
+
+def _rework_stats():
+    """tl2486：从 changelog.tsv 聚合每件返修次数（只读，不写库、不在 tasks 表加计数列）。
+
+    口径（任务书 §方案）：field == 'status' 且 old ∈ {done, watching} 且 new 的
+    状态位 == 'in_progress'（changelog new 位形如 '<status> | <note>'，取首个
+    ' | ' 之前）。其他 status 流转一律不计——pending→in_progress、in_progress→
+    in_progress（重复派单）、cancelled/verified/blocked/partial→in_progress，
+    以及任何离开 in_progress 的流转；note/edit/target_pack/add/del 行也不计。
+    聚合唯一来源就是 changelog status 流转（不在 tasks 表另起计数字段，防双真相源）。
+    changelog 缺失/破损行静默跳过，不抛异常——展示增强不得成为读路径失败源。
+    返回 (counts, breakdown)：counts={num: 总次数}；breakdown={num: (done→in_progress 数, watching→in_progress 数)}。
+    """
+    counts, breakdown = {}, {}
+    try:
+        if not os.path.exists(CHANGELOG):
+            return counts, breakdown
+        with open(CHANGELOG, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                # 快筛（2.5MB 实测 ~10ms）：只有含 status 字段且含 in_progress 的行才可能命中
+                if "\tstatus\t" not in line or REWORK_TO not in line:
+                    continue
+                p = line.rstrip("\n").split("\t")
+                if len(p) < 5:
+                    continue
+                old = p[3].strip()
+                if old not in REWORK_FROM:
+                    continue
+                if p[4].split(" | ", 1)[0].strip() != REWORK_TO:
+                    continue
+                try:
+                    num = int(p[1])
+                except ValueError:
+                    continue
+                d, w = breakdown.get(num, (0, 0))
+                if old == "done":
+                    d += 1
+                else:
+                    w += 1
+                breakdown[num] = (d, w)
+                counts[num] = counts.get(num, 0) + 1
+    except OSError:
+        return {}, {}
+    return counts, breakdown
+
+
+def _rework_counts():
+    """tl2486：{num: 返修次数}（仅 >=1 的件）。"""
+    return _rework_stats()[0]
+
+
+def _rework_badge(count):
+    """tl2486：list/看板高亮标记——返修 >=2 次的件才标 🔁N（<2 不标，噪音控制）。"""
+    return ("🔁%d" % count) if count >= REWORK_HILITE_MIN else ""
+
+
 # ---------------- 查询 ----------------
 
 def _fmt(r, cols=("num", "status", "prio_mark", "domain", "title")):
@@ -938,6 +1000,14 @@ def cmd_show(a) -> int:
             if k == "body":
                 v = "\n" + str(v).strip()
             print("%-14s %s" % (k, v))
+            if k == "status":
+                # tl2486：返修计数行（紧贴状态显示；唯一来源=changelog.tsv，只读聚合）
+                counts, bd = _rework_stats()
+                rwn = counts.get(int(r["num"]), 0)
+                d, w = bd.get(int(r["num"]), (0, 0))
+                badge = ("  " + _rework_badge(rwn)) if rwn >= REWORK_HILITE_MIN else ""
+                print("%-14s %d 次（done→in_progress %d + watching→in_progress %d）%s"
+                      % ("rework", rwn, d, w, badge))
         # tl2420：目标版本对应的版本登记信息（有值且 versions 表存在时附一行）
         if _has_target_pack(c) and r["target_pack"] and _has_versions(c):
             v = c.execute("SELECT pack, version, release_date, status FROM versions WHERE pack=?",
@@ -982,8 +1052,12 @@ def cmd_list(a) -> int:
             print("%d/%d 条（已截断——加 --limit %d 看全量）" % (len(rows), total, total))
         else:
             print("%d/%d 条" % (len(rows), total))
+        rw = _rework_counts()  # tl2486：返修聚合（单一来源=changelog.tsv，只读）
         for r in rows:
             n, st, pr, dm, ti = _fmt(r)
+            badge = _rework_badge(rw.get(int(r["num"]), 0))
+            if badge:
+                ti = badge + " " + ti  # tl2486：返修≥2 件高亮（<2 不标）
             if has_tp:
                 tp = "—" if not r["target_pack"] else "包%d" % r["target_pack"]
                 print("  %4s  %-10s %-4s %-16s %-7s %s" % (n, st, pr, dm, tp, ti[:70]))
@@ -1182,14 +1256,18 @@ def _write_html(rows, todo, out_html=None):
         '<div class="drow"><span class="dl">%s</span><div class="dtrack"><div style="width:%d%%"></div></div><span class="dn">%d</span></div>'
         % (_h.escape(d), round(v * 100 / total), v) for d, v in domc.most_common())
     dist = '<div class="dist"><h2>领域分布</h2>%s</div>' % dist_rows
+    rw = _rework_counts()  # tl2486：返修次数聚合（单一来源=changelog.tsv，只读）
     trs = []
     for r in sorted(rows, key=lambda x: -int(x["num"])):
         st = r["status"]
+        rwn = rw.get(int(r["num"]), 0)
+        rw_badge = (' <span class="rw" title="返修 %d 次">%s</span>'
+                    % (rwn, _h.escape(_rework_badge(rwn)))) if rwn >= REWORK_HILITE_MIN else ""
         trs.append(
-            '<tr data-s="%s" data-d="%s">'
-            '<td class="c">%d</td><td><span class="tag t-%s">%s</span></td>'
+            '<tr data-s="%s" data-d="%s" data-rw="%d">'
+            '<td class="c">%d%s</td><td><span class="tag t-%s">%s</span></td>'
             '<td class="c">%s</td><td>%s</td><td>%s</td><td class="c">%s</td><td class="c">%s</td></tr>'
-            % (_h.escape(st), _h.escape(r.get("domain") or ""), int(r["num"]), st,
+            % (_h.escape(st), _h.escape(r.get("domain") or ""), rwn, int(r["num"]), rw_badge, st,
                _h.escape(CN.get(st, st)), _h.escape(r.get("prio_mark") or ""),
                _h.escape(r.get("domain") or ""), _h.escape(clean_title(r.get("title"))),
                _h.escape(r.get("created_at") or ""), _h.escape(r.get("done_at") or "")))
@@ -1236,6 +1314,7 @@ td:nth-child(5){min-width:420px}
 .t-partial{background:#ede9fe;color:#5b21b6}.t-watching{background:#d1fae5;color:#065f46}
 .t-blocked{background:#fee2e2;color:#991b1b}.t-done{background:#e5e7eb;color:#374151}
 .t-verified{background:#cffafe;color:#155e75}.t-cancelled{background:#f3f4f6;color:#9ca3af}
+.rw{display:inline-block;margin-left:4px;padding:1px 6px;border-radius:99px;font-size:10px;font-weight:700;background:#fef3c7;color:#b45309;vertical-align:middle}
 tr[data-s="done"] td,tr[data-s="verified"] td,tr[data-s="cancelled"] td{opacity:.55}
 .tabs{display:flex;gap:6px;margin:12px 0 14px;border-bottom:2px solid var(--line)}
 .tab{background:none;border:none;border-bottom:3px solid transparent;padding:8px 18px;
@@ -1401,11 +1480,13 @@ td.num{font-variant-numeric:tabular-nums;font-weight:600;color:var(--accent)}
 .t-partial{background:#ede9fe;color:#5b21b6}.t-watching{background:#d1fae5;color:#065f46}
 .t-blocked{background:#fee2e2;color:#991b1b}.t-done{background:#e5e7eb;color:#374151}
 .t-verified{background:#cffafe;color:#155e75}.t-cancelled{background:#f3f4f6;color:#9ca3af}
+.rw{display:inline-block;margin-left:4px;padding:1px 6px;border-radius:99px;font-size:10px;font-weight:700;background:#fef3c7;color:#b45309;vertical-align:middle}
 @media(prefers-color-scheme:dark){
 .t-pending{background:#4a3406;color:#fbbf24}.t-in_progress{background:#1e3a5f;color:#93c5fd}
 .t-partial{background:#312e81;color:#c4b5fd}.t-watching{background:#064e3b;color:#6ee7b7}
 .t-blocked{background:#7f1d1d;color:#fca5a5}.t-done{background:#2a2e33;color:#9ca3af}
-.t-verified{background:#164e63;color:#67e8f9}.t-cancelled{background:#23262b;color:#6b7280}}
+.t-verified{background:#164e63;color:#67e8f9}.t-cancelled{background:#23262b;color:#6b7280}
+.rw{background:#4a3406;color:#fbbf24}}
 tr[data-s="done"] td,tr[data-s="verified"] td,tr[data-s="cancelled"] td{opacity:.55}
 tr[data-s="done"]:hover td,tr[data-s="verified"]:hover td,tr[data-s="cancelled"]:hover td{opacity:.85}
 #err{color:#c00;font-size:12px;margin-bottom:8px}
@@ -1476,7 +1557,7 @@ async function load(){
  dm.innerHTML='<option value="">全部领域</option>'+[...new Set(ROWS.map(x=>x.domain||"(未标)"))].sort()
    .map(d=>`<option value="${esc(d)}">${esc(d)}</option>`).join("");
  document.getElementById("tb").innerHTML=ROWS.slice().sort((a,b)=>b.num-a.num).map(x=>
-   `<tr data-s="${esc(x.status)}" data-d="${esc(x.domain||"")}"><td class="c">${x.num}</td>`+
+   `<tr data-s="${esc(x.status)}" data-d="${esc(x.domain||"")}" data-rw="${x.rework||0}"><td class="c">${x.num}${x.rework>=2?' <span class="rw" title="返修 '+x.rework+' 次">🔁'+x.rework+'</span>':''}</td>`+
    `<td><span class="tag t-${esc(x.status)}">${esc(CN[x.status]||x.status)}</span></td>`+
    `<td class="c">${esc(x.prio_mark||"")}</td><td>${esc(x.domain||"")}</td>`+
    `<td>${esc(clean(x.title))}</td><td class="c">${esc(x.created_at||"")}</td><td class="c">${esc(x.done_at||"")}</td></tr>`).join("");
@@ -2058,7 +2139,13 @@ def cmd_serve(a) -> int:
     def tasks_payload():
         c = conn()
         try:
-            return [{k: r[k] for k in r.keys()} for r in c.execute("SELECT * FROM tasks ORDER BY num")]
+            rw = _rework_counts()  # tl2486：返修次数随任务下发（changelog 只读聚合，非 DB 字段）
+            out = []
+            for r in c.execute("SELECT * FROM tasks ORDER BY num"):
+                d = {k: r[k] for k in r.keys()}
+                d["rework"] = rw.get(int(r["num"]), 0)
+                out.append(d)
+            return out
         finally:
             close(c)
 
@@ -2095,7 +2182,9 @@ def cmd_serve(a) -> int:
                     close(c)
                 if not r:
                     return self._send(404, _json.dumps({"error": "not found"}, ensure_ascii=False))
-                return self._send(200, _json.dumps({k: r[k] for k in r.keys()}, ensure_ascii=False, default=str))
+                d = {k: r[k] for k in r.keys()}
+                d["rework"] = _rework_counts().get(int(r["num"]), 0)  # tl2486
+                return self._send(200, _json.dumps(d, ensure_ascii=False, default=str))
             return self._send(404, _json.dumps({"error": "no route"}, ensure_ascii=False))
 
         def log_message(self, fmt, *args):

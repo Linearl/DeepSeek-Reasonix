@@ -69,6 +69,8 @@ python $tl list --status pending in_progress --limit 20
 
 派工或报告前核对提交、工作树和稳定主线上的实际功能。任务状态、分支存在或回执均不能单独证明交付。装机发现问题打回 in_progress。多轮返修验收须复走原报障路径，偶发问题同路径连续三次通过。
 
+`show <号>` 的 `rework` 行给出返修次数（口径=changelog 中 `done→in_progress` 与 `watching→in_progress` 的 status 流转数；唯一数据源是 changelog.tsv，任务表不另存计数）；`list` 与看板对返修 ≥2 次的件标 `🔁N`，低于 2 次不标。
+
 ## 核对与留痕
 
 - 变更后用 `show`、`list --target` 或 `version list` 回读，运行 `doctor`。按需用 `log --num <号>` 查变更，用 `backup` 做滚动备份。
