@@ -194,6 +194,9 @@ func (a *App) startup(ctx context.Context) {
 		return
 	}
 	a.startupStartLocalServices(ctx)
+	// tl2543: tighten the sensitive-object ACLs off the startup path; failures
+	// only WARN and count in secperm, never blocking startup.
+	go hardenSensitiveObjectsAtStartup()
 	a.startupPushAgentSettings()
 	a.startupStartMonitors()
 	a.startupStartBackgroundLoops()
