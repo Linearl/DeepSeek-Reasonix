@@ -188,7 +188,7 @@ func spyWriteOpsTL2531() (virtualSessionWriteOps, *[]string) {
 			*calls = append(*calls, "effort:"+tabID+":"+level)
 			return nil
 		},
-		setApproval: func(tabID, mode string) []string {
+		setApproval: func(tabID, mode string) error {
 			*calls = append(*calls, "approval:"+tabID+":"+mode)
 			return nil
 		},
