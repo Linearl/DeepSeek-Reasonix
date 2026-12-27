@@ -19,6 +19,7 @@ import (
 
 	"reasonix/internal/config"
 	"reasonix/internal/control"
+	"reasonix/internal/provider"
 	"reasonix/internal/stats"
 )
 
@@ -162,6 +163,9 @@ func TestGetAttachmentRoundTrip(t *testing.T) {
 	if ct := get.Header.Get("Content-Type"); ct != "image/png" {
 		t.Fatalf("content type = %q, want image/png", ct)
 	}
+	if !strings.HasPrefix(get.Header.Get("Content-Disposition"), "attachment") || get.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("unsafe attachment response headers: disposition=%q nosniff=%q", get.Header.Get("Content-Disposition"), get.Header.Get("X-Content-Type-Options"))
+	}
 	served, err := io.ReadAll(get.Body)
 	if err != nil {
 		t.Fatal(err)
@@ -202,7 +206,7 @@ func TestGetAttachmentRejectsEscapes(t *testing.T) {
 		{"absolute", filepath.Join(projRoot, "secret.txt")},
 		{"outside root", "secret.txt"},
 		{"nested", ".reasonix/attachments/sub/x.png"},
-		{"non-image ext", ".reasonix/attachments/x.txt"},
+		{"active content", ".reasonix/attachments/x.html"},
 		{"missing file", ".reasonix/attachments/clipboard-absent.png"},
 	}
 	for _, tc := range cases {
@@ -212,9 +216,64 @@ func TestGetAttachmentRejectsEscapes(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer resp.Body.Close()
-			if resp.StatusCode == 200 {
-				t.Fatalf("path %q served with 200, want rejection", tc.path)
+			if resp.StatusCode != http.StatusNotFound {
+				t.Fatalf("path %q returned %d, want 404", tc.path, resp.StatusCode)
+			}
+			var payload map[string]string
+			if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+				t.Fatalf("error response is not JSON: %v", err)
+			}
+			if payload["code"] != "attachment_not_found" {
+				t.Fatalf("error code = %q, want attachment_not_found", payload["code"])
 			}
 		})
+	}
+}
+
+func TestGetAttachmentServesDocumentsAndCodesOversize(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("REASONIX_HOME", home)
+	t.Cleanup(func() { _ = stats.CloseUsageCatalogs(context.Background()) })
+	projRoot := filepath.Join(home, "project")
+	attDir := filepath.Join(projRoot, ".reasonix", "attachments")
+	if err := os.MkdirAll(attDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(attDir, "notes.txt"), []byte("plain text"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	largePath := filepath.Join(attDir, "large.bin")
+	if err := os.WriteFile(largePath, []byte{0}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(largePath, provider.MaxImageAttachmentBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	bc := NewBroadcaster()
+	ctrl := control.New(control.Options{Sink: bc, WorkspaceRoot: projRoot})
+	srv := httptest.NewServer(New(ctrl, bc, config.ServeConfig{}).Handler())
+	defer srv.Close()
+
+	get, err := http.Get(srv.URL + "/attachment?path=" + url.QueryEscape(".reasonix/attachments/notes.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(get.Body)
+	get.Body.Close()
+	if get.StatusCode != http.StatusOK || string(body) != "plain text" || get.Header.Get("Content-Type") != "text/plain; charset=utf-8" {
+		t.Fatalf("text attachment = %d %q type=%q", get.StatusCode, body, get.Header.Get("Content-Type"))
+	}
+
+	large, err := http.Get(srv.URL + "/attachment?path=" + url.QueryEscape(".reasonix/attachments/large.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer large.Body.Close()
+	var payload map[string]string
+	if err := json.NewDecoder(large.Body).Decode(&payload); err != nil {
+		t.Fatalf("oversize response is not JSON: %v", err)
+	}
+	if large.StatusCode != http.StatusRequestEntityTooLarge || payload["code"] != "attachment_too_large" {
+		t.Fatalf("oversize response = %d %+v, want coded 413", large.StatusCode, payload)
 	}
 }

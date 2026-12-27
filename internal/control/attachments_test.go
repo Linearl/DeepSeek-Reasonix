@@ -243,6 +243,60 @@ func TestImageDataURLRejectsSymlinkSubdirectory(t *testing.T) {
 	}
 }
 
+func TestOpenAttachmentInRootServesDocumentAndRejectsActiveTypes(t *testing.T) {
+	root := t.TempDir()
+	attDir := filepath.Join(root, ".reasonix", "attachments")
+	if err := os.MkdirAll(attDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(attDir, "notes.pdf"), []byte("pdf"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := OpenAttachmentInRoot(root, ".reasonix/attachments/notes.pdf")
+	if err != nil {
+		t.Fatalf("open PDF attachment: %v", err)
+	}
+	if file.Mime != "application/pdf" || file.Name != "notes.pdf" {
+		t.Fatalf("attachment metadata = mime %q name %q", file.Mime, file.Name)
+	}
+	_ = file.Close()
+	if got := AttachmentContentDisposition(`bad\"name.pdf`); !strings.HasPrefix(got, "attachment") {
+		t.Fatalf("unsafe file name disposition = %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(attDir, "active.HTML"), []byte("<script/>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenAttachmentInRoot(root, ".reasonix/attachments/active.HTML"); err == nil {
+		t.Fatal("HTML attachment must be rejected")
+	}
+}
+
+func TestOpenAttachmentInRootRejectsSymlinkAndClassifiesOversize(t *testing.T) {
+	root := t.TempDir()
+	attDir := filepath.Join(root, ".reasonix", "attachments")
+	if err := os.MkdirAll(attDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "outside.txt"), []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "outside.txt"), filepath.Join(attDir, "link.txt")); err != nil {
+		t.Skipf("symlink unsupported: %v", err)
+	}
+	if _, err := OpenAttachmentInRoot(root, ".reasonix/attachments/link.txt"); err == nil {
+		t.Fatal("symlink attachment must be rejected")
+	}
+	if err := os.WriteFile(filepath.Join(attDir, "large.bin"), []byte("1234"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldLimit := imageAttachmentLimit
+	imageAttachmentLimit = 3
+	defer func() { imageAttachmentLimit = oldLimit }()
+	if _, err := OpenAttachmentInRoot(root, ".reasonix/attachments/large.bin"); !errors.Is(err, ErrImageAttachmentTooLarge) {
+		t.Fatalf("oversize attachment error = %v, want ErrImageAttachmentTooLarge", err)
+	}
+}
+
 func mustBase64(t *testing.T, s string) []byte {
 	t.Helper()
 	raw, err := base64.StdEncoding.DecodeString(s)
