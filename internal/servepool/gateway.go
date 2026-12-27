@@ -74,8 +74,9 @@ type Gateway struct {
 	// apply to them; nil keeps both paths unmounted (they then fall
 	// through the normal gateway auth and answer 404 like any unknown
 	// route — fail-closed, see ServeHTTP).
-	busMCP    http.Handler
-	busEvents http.Handler
+	busMCP          http.Handler
+	busEvents       http.Handler
+	projectSessions ProjectSessionsFunc // tl2535, see gateway_project_sessions_tl2535.go
 }
 
 // proxyEntry is one cached reverse proxy tagged with the serve port it
@@ -576,8 +577,7 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := g.mgr.Open(id); err != nil {
-		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+	if g.serveProjectEntry(w, r, id, tail) {
 		return
 	}
 	g.forwardToServe(w, r, id, tail)
