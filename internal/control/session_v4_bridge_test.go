@@ -88,6 +88,16 @@ func TestSessionV4BridgeAppendMetadataProjectsLatestSettings(t *testing.T) {
 	if projection.ModelRef != "provider/next" || projection.Effort != "auto" || projection.ApprovalMode != "auto" {
 		t.Fatalf("reset metadata = model %q effort %q approval %q", projection.ModelRef, projection.Effort, projection.ApprovalMode)
 	}
+	if err := bridge.AppendMetadata(context.Background(), path, "", "high", ""); err != nil {
+		t.Fatalf("AppendMetadata high effort: %v", err)
+	}
+	if err := bridge.AppendMetadata(context.Background(), path, "provider/unknown-effort", "", ""); err != nil {
+		t.Fatalf("AppendMetadata model without effort: %v", err)
+	}
+	projection = runtime.Snapshot().Session.Projection
+	if projection.ModelRef != "provider/unknown-effort" || projection.Effort != "high" {
+		t.Fatalf("model-only metadata = model %q effort %q, want preserved high", projection.ModelRef, projection.Effort)
+	}
 }
 
 func TestSessionV4BridgeSyncSurvivesTranscriptChangeAndRebuild(t *testing.T) {

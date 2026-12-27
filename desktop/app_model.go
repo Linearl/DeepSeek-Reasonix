@@ -591,7 +591,10 @@ func (a *App) tryModelSessionOverride(tab *WorkspaceTab, tabID, switchRef string
 			if recorder, ok := ctrl.(interface {
 				PersistSessionMetadata(string, string, string) error
 			}); ok {
-				persistEffort := config.EffortDisplay(&config.ProviderEntry{Effort: foldedEffort})
+				persistEffort := ""
+				if foldKnown {
+					persistEffort = config.EffortDisplay(&config.ProviderEntry{Effort: foldedEffort})
+				}
 				metadataErr = recorder.PersistSessionMetadata(switchRef, persistEffort, "")
 			}
 		}
