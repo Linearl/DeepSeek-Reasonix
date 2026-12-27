@@ -112,56 +112,7 @@ func applyProjectionCommit(projection *Projection, commit Commit) error {
 		if len(ev.Payload) > 0 && !json.Valid(ev.Payload) {
 			return damagedPayload(ev, nil)
 		}
-		var err error
-		switch ev.Kind {
-		case "legacy/import":
-			err = projectLegacyImport(projection, commit, ev)
-		case "message/complete":
-			err = projectMessageComplete(projection, commit, ev)
-		case "message/upsert":
-			err = projectMessageUpsert(projection, commit, ev)
-		case "assistant/attempt":
-			err = projectAssistantAttempt(projection, commit, ev)
-		case "history/replace":
-			err = projectHistoryReplace(projection, commit, ev)
-		case "model/context-replace":
-			err = projectModelContextReplace(projection, commit, ev)
-		case "session/title":
-			err = projectSessionTitle(projection, commit, ev)
-		case "session/config":
-			err = projectSessionConfig(projection, commit, ev)
-		case "session/metadata":
-			err = projectSessionMetadata(projection, commit, ev)
-		case "compaction":
-			err = projectCompaction(projection, commit, ev)
-		case "turn/start":
-			err = projectTurnStart(projection, commit, ev)
-		case "step/start", "step/end":
-			err = projectStepStart(projection, commit, ev)
-		case "tool/call":
-			err = projectToolCall(projection, commit, ev)
-		case "tool/start":
-			err = projectToolStart(projection, commit, ev)
-		case "tool/result":
-			err = projectToolResult(projection, commit, ev)
-		case "todo/write":
-			err = projectTodoWrite(projection, commit, ev)
-		case "interaction/created":
-			err = projectInteractionCreated(projection, commit, ev)
-		case "interaction/resolved":
-			err = projectInteractionResolved(projection, commit, ev)
-		case "runtime/recovery":
-			err = projectRuntimeRecovery(projection, commit, ev)
-		case "plan/state":
-			err = projectPlanState(projection, commit, ev)
-		case "goal/state":
-			err = projectGoalState(projection, commit, ev)
-		case "diagnostic":
-			err = projectDiagnostic(projection, commit, ev)
-		case "turn/end":
-			err = projectTurnEnd(projection, commit, ev)
-		}
-		if err != nil {
+		if err := projectCommitEvent(projection, commit, ev); err != nil {
 			return err
 		}
 	}
@@ -170,6 +121,60 @@ func applyProjectionCommit(projection *Projection, commit Commit) error {
 	// turn, interaction, or tool authority open.
 	for index := closedBefore; index < len(projection.Turns); index++ {
 		projection.Turns[index].Availability = forkProjectionAvailability(*projection, projection.Turns[index].BoundarySequence)
+	}
+	return nil
+}
+
+// projectCommitEvent applies one validated event. Optional event kinds unknown
+// to this reader still advance the sequence without changing projected state.
+func projectCommitEvent(projection *Projection, commit Commit, ev Event) error {
+	switch ev.Kind {
+	case "legacy/import":
+		return projectLegacyImport(projection, commit, ev)
+	case "message/complete":
+		return projectMessageComplete(projection, commit, ev)
+	case "message/upsert":
+		return projectMessageUpsert(projection, commit, ev)
+	case "assistant/attempt":
+		return projectAssistantAttempt(projection, commit, ev)
+	case "history/replace":
+		return projectHistoryReplace(projection, commit, ev)
+	case "model/context-replace":
+		return projectModelContextReplace(projection, commit, ev)
+	case "session/title":
+		return projectSessionTitle(projection, commit, ev)
+	case "session/config":
+		return projectSessionConfig(projection, commit, ev)
+	case "session/metadata":
+		return projectSessionMetadata(projection, commit, ev)
+	case "compaction":
+		return projectCompaction(projection, commit, ev)
+	case "turn/start":
+		return projectTurnStart(projection, commit, ev)
+	case "step/start", "step/end":
+		return projectStepStart(projection, commit, ev)
+	case "tool/call":
+		return projectToolCall(projection, commit, ev)
+	case "tool/start":
+		return projectToolStart(projection, commit, ev)
+	case "tool/result":
+		return projectToolResult(projection, commit, ev)
+	case "todo/write":
+		return projectTodoWrite(projection, commit, ev)
+	case "interaction/created":
+		return projectInteractionCreated(projection, commit, ev)
+	case "interaction/resolved":
+		return projectInteractionResolved(projection, commit, ev)
+	case "runtime/recovery":
+		return projectRuntimeRecovery(projection, commit, ev)
+	case "plan/state":
+		return projectPlanState(projection, commit, ev)
+	case "goal/state":
+		return projectGoalState(projection, commit, ev)
+	case "diagnostic":
+		return projectDiagnostic(projection, commit, ev)
+	case "turn/end":
+		return projectTurnEnd(projection, commit, ev)
 	}
 	return nil
 }

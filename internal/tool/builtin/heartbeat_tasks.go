@@ -423,10 +423,7 @@ func decodeHeartbeatUpsertArgs(args json.RawMessage) (HeartbeatTaskPatch, uint64
 	patch := HeartbeatTaskPatch{Provided: map[string]bool{}}
 	var err error
 	for _, k := range heartbeatUpsertArgOrder {
-		patch.Provided[k] = false
-		if _, ok := raw[k]; ok {
-			patch.Provided[k] = true
-		}
+		_, patch.Provided[k] = raw[k]
 	}
 	if patch.Title, _, err = str("title"); err != nil {
 		return HeartbeatTaskPatch{}, 0, err
