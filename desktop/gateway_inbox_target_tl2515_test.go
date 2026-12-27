@@ -319,8 +319,8 @@ func TestGatewayTabInboxWrongTargetZeroReceiptTL2515(t *testing.T) {
 	a.mu.Lock()
 	a.tabs["g-1"].SessionPath = other
 	a.mu.Unlock()
-	if resp := tl2515Submit(t, a, "g-1", pg1, "op-switched", "hello"); resp.Code == "" || resp.Code != "inbox_not_submitted" {
-		t.Fatalf("stale target after switch = %+v, want inbox_not_submitted", resp)
+	if resp := tl2515Submit(t, a, "g-1", pg1, "op-switched", "hello"); resp.Status != 409 || resp.Code != "inbox_target_changed" {
+		t.Fatalf("stale target after switch = %+v, want inbox_target_changed", resp)
 	}
 
 	// 关闭：p-1 关闭后旧目标重投 → 拒绝，不得新开标签重投。
@@ -405,6 +405,14 @@ func TestGatewayTabInboxReceiptKnownVsUnconfirmableTL2515(t *testing.T) {
 	a.mu.Lock()
 	a.tabs["g-1b"] = tab
 	a.mu.Unlock()
+	replay := tl2515ReceiptPayload(t, tl2515Submit(t, a, "g-1b", pg, "op-drop", "hello"), "same-session replay")
+	if replay["itemId"] != wantItem || replay["idempotent"] != true {
+		t.Fatalf("new tab lost original session identity: %+v", replay)
+	}
+	original := tl2515ReceiptPayload(t, a.gatewayTabInboxReceipt("g-1", "op-drop", pg), "closed local tab")
+	if original["itemId"] != wantItem {
+		t.Fatalf("original tab lost the session receipt: %v", original)
+	}
 	rebound := tl2515ReceiptPayload(t, a.gatewayTabInboxReceipt("g-1b", "op-drop", pg), "rebound receipt")
 	if rebound["itemId"] != wantItem {
 		t.Fatalf("rebound receipt = %v, want the original item id %s", rebound, wantItem)
@@ -512,7 +520,7 @@ func TestGatewayTabInboxLostReplyTL2515(t *testing.T) {
 		if reads == 2 {
 			return remoteRuntimeTestResponse(req, 200, "{}"), nil
 		}
-		return remoteRuntimeTestResponse(req, 200, `{"itemId":"accepted","disposition":"queued"}`), nil
+		return remoteRuntimeTestResponse(req, 200, `{"itemId":"accepted","disposition":"idempotent_hit","idempotent":true}`), nil
 	})}
 	a, tab := remoteRuntimeTestApp(client)
 	path := tab.Routing.CurrentPath
@@ -523,14 +531,16 @@ func TestGatewayTabInboxLostReplyTL2515(t *testing.T) {
 	if got := a.gatewayTabInboxReceipt(tab.Id, key, path); got.Code != "receipt_unconfirmed" {
 		t.Fatalf("empty receipt = %+v", got)
 	}
-	if got := tl2515Submit(t, a, "missing", path, key, "hello"); got.Code != "inbox_not_submitted" {
+	if got := tl2515Submit(t, a, "missing", path, key, "hello"); got.Status != 409 || got.Code != "inbox_target_changed" {
 		t.Fatalf("definite refusal = %+v", got)
 	}
+	tab.Routing.CurrentPath = path + ".other"
 	if got := tl2515Submit(t, a, tab.Id, path+".other", key, "hello"); got.Code != "inbox_idempotency_target_conflict" {
 		t.Fatalf("uncertain key was released: %+v", got)
 	}
+	tab.Routing.CurrentPath = path
 	got := tl2515ReceiptPayload(t, a.gatewayTabInboxReceipt(tab.Id, key, path), "recovered")
-	if got["operationKey"] != key || got["itemId"] != "accepted" || got["sessionPath"] != path || posts != 1 || reads != 3 {
+	if got["disposition"] != "idempotent_hit" || got["idempotent"] != true || got["operationKey"] != key || got["itemId"] != "accepted" || got["sessionPath"] != path || posts != 1 || reads != 3 {
 		t.Fatalf("receipt=%+v posts=%d reads=%d", got, posts, reads)
 	}
 	if b := a.inboxKeyReg().byKey[key]; b.inFlight != 0 || b.uncertain || b.itemID != "accepted" {
@@ -538,49 +548,234 @@ func TestGatewayTabInboxLostReplyTL2515(t *testing.T) {
 	}
 }
 
+// tl2515 验收矩阵：同路径同键，本地有真回执，远端丢回包后只能从原主机、
+// 原工作区确认。换主机、工作区或本地均不得再投，身份缺失不得借用本地。
+// 原本地标签关闭后按会话重绑见 ReceiptKnownVsUnconfirmable，容量与并发见下。
+func TestGatewayTabInboxReceiptScopeTL2515(t *testing.T) {
+	isolateDesktopUserDirs(t)
+	const key = "same-key"
+	a := NewApp()
+	path, ctrl := newTL2515Tab(t, a, "local", t.TempDir(), "global", "")
+	local, err := a.CaptureInboxTarget("local", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := a.enqueueInboxFollowupForTargetSource(local, "hello", "hello", nil, key, "gateway-inbox:dev-tl2515")
+	if err != nil || rec.ItemID == "" {
+		t.Fatalf("seed local receipt: %+v %v", rec, err)
+	}
+	posts, reads := 0, 0
+	_, tab := remoteRuntimeTestApp(&http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodPost {
+			posts++
+			return nil, errors.New("lost reply")
+		}
+		reads++
+		if req.URL.Query().Get("session") != path || req.URL.Query().Get("key") != key {
+			t.Errorf("unexpected lookup: %s", req.URL)
+		}
+		if reads <= 2 {
+			return nil, errors.New("receipt unavailable")
+		}
+		return remoteRuntimeTestResponse(req, 200, `{"itemId":"remote-item","disposition":"idempotent_hit","idempotent":true}`), nil
+	})})
+	tab.Routing.CurrentPath = path
+	a.registry.Tabs[tab.Id] = tab
+	if got := tl2515Submit(t, a, tab.Id, path, key, "hello"); got.Code != "receipt_unconfirmed" {
+		t.Fatalf("lost reply: %+v", got)
+	}
+	if got := a.gatewayTabInboxReceipt(tab.Id, key, path); got.Code != "receipt_unconfirmed" || got.Payload != nil || reads != 2 {
+		t.Fatalf("remote miss borrowed local receipt: %+v reads=%d", got, reads)
+	}
+	ref := tab.Ref
+	for _, id := range []string{"other-host", "other-workspace", "local"} {
+		tab.Ref = ref
+		switch id {
+		case "other-host":
+			tab.Ref.HostID += "-other"
+			id = tab.Id
+		case "other-workspace":
+			tab.Ref.Workspace += "/other"
+			id = tab.Id
+		}
+		if got := tl2515Submit(t, a, id, path, key, "hello"); got.Code != "inbox_idempotency_target_conflict" {
+			t.Fatalf("reused key on %s %+v: %+v", id, tab.Ref, got)
+		}
+		if got := a.gatewayTabInboxReceipt(id, key, path); got.Code != "receipt_unconfirmed" || got.Payload != nil {
+			t.Fatalf("wrong scope acknowledged: %+v", got)
+		}
+	}
+	tab.Ref.HostID = ""
+	if got := tl2515Submit(t, a, tab.Id, path, "new-key", "hello"); got.Code != "inbox_target_changed" {
+		t.Fatalf("missing remote identity: %+v", got)
+	}
+	if got := a.gatewayTabInboxReceipt(tab.Id, key, path); got.Code != "receipt_unconfirmed" {
+		t.Fatalf("unknown host acknowledged: %+v", got)
+	}
+	delete(a.registry.Tabs, tab.Id)
+	if got := a.gatewayTabInboxReceipt(tab.Id, key, path); got.Code != "receipt_unconfirmed" {
+		t.Fatalf("closed remote tab borrowed local receipt: %+v", got)
+	}
+	if b := a.inboxKeyReg().byKey[key]; !b.uncertain || b.itemID != "" || b.inFlight != 0 || posts != 1 || reads != 2 {
+		t.Fatalf("premature confirmation: %+v posts=%d reads=%d", b, posts, reads)
+	}
+	tab.Ref = ref
+	a.registry.Tabs[tab.Id] = tab
+	got := tl2515ReceiptPayload(t, a.gatewayTabInboxReceipt(tab.Id, key, ""), "remote recovery")
+	if got["itemId"] != "remote-item" || a.inboxKeyReg().byKey[key].itemID != "remote-item" || reads != 3 || len(ctrl.InboxSnapshot().Items) != 1 {
+		t.Fatalf("remote receipt: %+v reads=%d", got, reads)
+	}
+	// Simulate losing process-local reservations. A live remote route is
+	// authoritative, but a missing route can no longer prove local ownership.
+	a.inboxKeyRegPtr.Store(nil)
+	got = tl2515ReceiptPayload(t, a.gatewayTabInboxReceipt(tab.Id, key, path), "remote after restart")
+	if got["itemId"] != "remote-item" || reads != 4 {
+		t.Fatalf("remote route borrowed local receipt after restart: %+v", got)
+	}
+	tab.Ref.Workspace = ""
+	if got := a.gatewayTabInboxReceipt(tab.Id, key, path); got.Code != "receipt_unconfirmed" || reads != 4 {
+		t.Fatalf("unknown workspace borrowed receipt: %+v", got)
+	}
+	delete(a.registry.Tabs, tab.Id)
+	if got := a.gatewayTabInboxReceipt(tab.Id, key, path); got.Code != "receipt_unconfirmed" {
+		t.Fatalf("unknown route borrowed local receipt: %+v", got)
+	}
+	// The same key has now been reserved locally. The vanished remote route
+	// still has no proof that it owns the local receipt.
+	if got := tl2515Submit(t, a, "local", path, key, "hello"); got.Code != "" || got.Payload == nil {
+		t.Fatalf("local replay after registry reset: %+v", got)
+	}
+	if got := a.gatewayTabInboxReceipt(tab.Id, key, path); got.Code != "receipt_unconfirmed" || got.Payload != nil {
+		t.Fatalf("vanished remote borrowed re-registered local key: %+v", got)
+	}
+}
+
+// The original URL may outlive the tab. Only its known durable identity may
+// rebind, and neither a replacement host nor another workspace may answer.
+func TestGatewayTabInboxRemoteTakeoverTL2515(t *testing.T) {
+	isolateDesktopUserDirs(t)
+	const key = "takeover"
+	reads := 0
+	a, original := remoteRuntimeTestApp(&http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodPost || req.URL.Host != "takeover.invalid" {
+			return nil, errors.New("original route unavailable")
+		}
+		reads++
+		return remoteRuntimeTestResponse(req, 200, `{"itemId":"original-item","disposition":"idempotent_hit","idempotent":true}`), nil
+	})})
+	path := original.Routing.CurrentPath
+	if got := tl2515Submit(t, a, original.Id, path, key, "hello"); got.Code != "receipt_unconfirmed" {
+		t.Fatalf("lost original response: %+v", got)
+	}
+	_, replacement := remoteRuntimeTestApp(original.Client)
+	replacement.Id, replacement.Base = "replacement", "http://takeover.invalid"
+	a.registry.Tabs[replacement.Id] = replacement
+	original.Ref.HostID = "other-host"
+	if got := a.gatewayTabInboxReceipt(original.Id, key, path+".other"); got.Code != "receipt_unconfirmed" || reads != 0 {
+		t.Fatalf("wrong session confirmed: %+v reads=%d", got, reads)
+	}
+	for _, state := range []string{"switched", "closed"} {
+		if state == "closed" {
+			delete(a.registry.Tabs, original.Id)
+		}
+		got := tl2515ReceiptPayload(t, a.gatewayTabInboxReceipt(original.Id, key, path), state)
+		if got["itemId"] != "original-item" || got["tabId"] != original.Id || got["sessionPath"] != path || got["idempotent"] != true || got["disposition"] != "idempotent_hit" {
+			t.Fatalf("%s: %+v", state, got)
+		}
+	}
+	replacement.Ref.Workspace += "/other"
+	if got := a.gatewayTabInboxReceipt(original.Id, key, path); got.Code != "receipt_unconfirmed" || reads != 2 {
+		t.Fatalf("other workspace confirmed: %+v reads=%d", got, reads)
+	}
+}
+
+func TestGatewayTabInboxFinalFenceTL2515(t *testing.T) {
+	isolateDesktopUserDirs(t)
+	a := NewApp()
+	path, ctrl := newTL2515Tab(t, a, "local", t.TempDir(), "global", "")
+	target, err := a.CaptureInboxTarget("local", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.Generation++
+	_, err = a.enqueueInboxFollowupForTargetSource(target, "hello", "hello", nil, "stale", "gateway-inbox:device")
+	if code, ok := gatewayInboxRejectionCode(err); !ok || code != "inbox_target_changed" || len(ctrl.InboxSnapshot().Items) != 0 {
+		t.Fatalf("stale local target: %v %s", err, code)
+	}
+	if _, err = a.EnqueueInboxFollowupForTarget(target, "hello", "hello", nil, "desktop"); err == nil || !strings.Contains(err.Error(), "inbox_not_submitted") {
+		t.Fatalf("desktop error contract changed: %v", err)
+	}
+	if code, ok := gatewayInboxRejectionCode(inboxNotSubmitted(errors.New("unknown outcome"))); ok {
+		t.Fatalf("ambiguous refusal promoted to %s", code)
+	}
+	posts := 0
+	remote, tab := remoteRuntimeTestApp(&http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		posts++
+		return remoteRuntimeTestResponse(req, 409, `{"code":"inbox_not_submitted"}`), nil
+	})})
+	target, err = remote.CaptureInboxTarget(tab.Id, tab.Routing.CurrentPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.Selection++
+	_, err = remote.enqueueInboxFollowupForTargetSource(target, "hello", "hello", nil, "stale", "gateway-inbox:device")
+	if code, ok := gatewayInboxRejectionCode(err); !ok || code != "inbox_target_changed" || posts != 0 {
+		t.Fatalf("stale remote route: %v %s posts=%d", err, code, posts)
+	}
+	got := tl2515Submit(t, remote, tab.Id, target.SessionPath, "opaque", "hello")
+	if got.Code != "receipt_unconfirmed" || posts != 1 || !remote.inboxKeyReg().byKey["opaque"].uncertain {
+		t.Fatalf("legacy reply released reservation: %+v posts=%d", got, posts)
+	}
+}
+
 func TestGatewayTabInboxOverlappingReservationsTL2515(t *testing.T) {
 	var r inboxKeyRegistry
+	a, b := inboxSessionKey{path: "A"}, inboxSessionKey{path: "B"}
 	for range 2 {
-		if code := r.reserve("key", "A"); code != "" {
+		if code := r.reserve("key", a, "original"); code != "" {
 			t.Fatal(code)
 		}
 	}
 	r.settle("key", "", false)
-	if code := r.reserve("key", "B"); code != "inbox_idempotency_target_conflict" {
+	if code := r.reserve("key", b, "original"); code != "inbox_idempotency_target_conflict" {
 		t.Fatalf("sibling lost reservation: %q", code)
 	}
 	r.settle("key", "", false)
-	if code := r.reserve("key", "B"); code != "" {
+	if code := r.reserve("key", b, "original"); code != "" {
 		t.Fatalf("all refused, key still pinned: %q", code)
 	}
-	if code := r.reserve("key", "B"); code != "" {
+	if code := r.reserve("key", b, "original"); code != "" {
 		t.Fatal(code)
 	}
 	r.settle("key", "accepted", false)
 	r.settle("key", "", false)
-	if code := r.reserve("key", "A"); code != "inbox_idempotency_target_conflict" {
+	if code := r.reserve("key", a, "original"); code != "inbox_idempotency_target_conflict" {
 		t.Fatalf("refusal erased successful sibling: %q", code)
 	}
 }
 
 func TestGatewayTabInboxRegistryBoundTL2515(t *testing.T) {
-	var r inboxKeyRegistry
+	isolateDesktopUserDirs(t)
+	app := NewApp()
+	path, ctrl := newTL2515Tab(t, app, "local", t.TempDir(), "global", "")
+	r := app.inboxKeyReg()
+	a, b := inboxSessionKey{path: "A"}, inboxSessionKey{path: "B"}
 	for i := range maxInboxKeyBindings {
-		if code := r.reserve(strconv.Itoa(i), "A"); code != "" {
+		if code := r.reserve(strconv.Itoa(i), a, "original"); code != "" {
 			t.Fatal(code)
 		}
 	}
 	r.settle("0", "", true)
-	r.confirm("0", "B", "wrong-session")
+	r.confirm("0", b, "wrong-session")
 	r.settle("1", "accepted", false)
-	if code := r.reserve("1", "A"); code != "" {
+	if code := r.reserve("1", a, "original"); code != "" {
 		t.Fatal(code)
 	}
-	if code := r.reserve("overflow", "A"); code != "inbox_not_submitted" {
-		t.Fatalf("evicted active or uncertain key: %q", code)
+	if got := tl2515Submit(t, app, "local", path, "overflow", "hello"); got.Status != 409 || got.Code != "inbox_capacity_items" || len(ctrl.InboxSnapshot().Items) != 0 {
+		t.Fatalf("registry overflow must reject before enqueue: %+v", got)
 	}
 	r.settle("1", "", false)
-	if code := r.reserve("overflow", "A"); code != "" {
+	if code := r.reserve("overflow", a, "original"); code != "" {
 		t.Fatal(code)
 	}
 	if _, ok := r.byKey["1"]; ok || len(r.byKey) != maxInboxKeyBindings || !r.byKey["0"].uncertain {

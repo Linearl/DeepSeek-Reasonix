@@ -14,6 +14,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -24,15 +25,34 @@ import (
 	"reasonix/internal/sessioninbox"
 )
 
+// Reopened tabs may share a durable session. Remote paths are exact server
+// paths and must never be canonicalized by the desktop's local filesystem.
+type inboxSessionKey struct {
+	remote                  bool
+	hostID, workspace, path string
+}
+
+func inboxSessionFor(target InboxTargetView) inboxSessionKey {
+	if target.Remote {
+		return inboxSessionKey{true, target.HostID, target.Workspace, target.SessionPath}
+	}
+	return inboxSessionKey{path: sessionRuntimeKey(target.SessionPath)}
+}
+
+func incompleteInboxRemote(target InboxTargetView) bool {
+	return target.Remote && (strings.TrimSpace(target.HostID) == "" || strings.TrimSpace(target.Workspace) == "")
+}
+
 // inboxKeyBinding is one process-local idempotency-key reservation: which
 // session a gateway operation key is bound to, sealed with the durable item
 // id once the enqueue is confirmed.
 type inboxKeyBinding struct {
-	sessionKey string
-	itemID     string
-	inFlight   int
-	uncertain  bool
-	sequence   uint64
+	sessionKey    inboxSessionKey
+	originalTabID string // route proof for a vanished tab, not part of session identity
+	itemID        string
+	inFlight      int
+	uncertain     bool
+	sequence      uint64
 }
 
 // inboxKeyRegistry rejects same-key-different-target submissions (同键换目标
@@ -56,7 +76,7 @@ const maxInboxKeyBindings = 4096
 
 // Every successful reservation owns one reference, including replays.
 // Only idle, confirmed records may yield space to a new key.
-func (r *inboxKeyRegistry) reserve(key, sessionKey string) string {
+func (r *inboxKeyRegistry) reserve(key string, sessionKey inboxSessionKey, tabID string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.byKey == nil {
@@ -76,12 +96,12 @@ func (r *inboxKeyRegistry) reserve(key, sessionKey string) string {
 				}
 			}
 			if oldest == "" {
-				return "inbox_not_submitted"
+				return "inbox_capacity_items"
 			}
 			delete(r.byKey, oldest)
 		}
 		r.sequence++
-		b = inboxKeyBinding{sessionKey: sessionKey, sequence: r.sequence}
+		b = inboxKeyBinding{sessionKey: sessionKey, originalTabID: tabID, sequence: r.sequence}
 	}
 	b.inFlight++
 	r.byKey[key] = b
@@ -106,14 +126,21 @@ func (r *inboxKeyRegistry) settle(key, itemID string, uncertain bool) {
 	r.byKey[key] = b
 }
 
-// A GET can resolve a lost POST reply but owns no submission reference.
-func (r *inboxKeyRegistry) confirm(key, sessionKey, itemID string) {
+// A GET owns no submission reference. Check scope again after I/O in case
+// a reservation changed while the receipt was being read.
+func (r *inboxKeyRegistry) confirm(key string, sessionKey inboxSessionKey, itemID string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if b, ok := r.byKey[key]; ok && b.sessionKey == sessionKey && itemID != "" {
-		b.itemID, b.uncertain = itemID, false
-		r.byKey[key] = b
+	b, ok := r.byKey[key]
+	if !ok {
+		return true
 	}
+	if b.sessionKey != sessionKey || itemID == "" {
+		return false
+	}
+	b.itemID, b.uncertain = itemID, false
+	r.byKey[key] = b
+	return true
 }
 
 // inboxKeyReg lazily builds the app's registry (tests construct App{} bare,
@@ -199,6 +226,19 @@ func (a *App) enqueueInboxSteerForTarget(target InboxTargetView, turnID, display
 	}, nil
 }
 
+// Only a pre-dispatch fence can disambiguate the legacy desktop refusal.
+// In particular, an opaque remote error must keep the reservation alive.
+func gatewayInboxRejectionCode(err error) (string, bool) {
+	code, coded := inboxErrorCodeFor(err)
+	if code != "inbox_not_submitted" {
+		return code, coded
+	}
+	if errors.Is(err, control.ErrInboxSessionChanged) {
+		return "inbox_target_changed", true
+	}
+	return "", false
+}
+
 // gatewayTabInboxSubmit accepts a follow-up or an exact-turn steer on one tab.
 func (a *App) gatewayTabInboxSubmit(tabID, deviceID string, body []byte) servepool.TabBridgeResponse {
 	var req struct {
@@ -245,31 +285,29 @@ func (a *App) gatewayTabInboxSubmit(tabID, deviceID string, body []byte) servepo
 		return gatewayInboxCoded(http.StatusBadRequest, "missing_steer_identity", "steer requires turnId and bindVersion")
 	}
 
+	// Capture first: a path alone cannot distinguish two remote hosts.
+	target, err := a.CaptureInboxTarget(tabID, session)
+	if err != nil {
+		if intent == "steer" {
+			return gatewayInboxCoded(http.StatusConflict, "steer_target_changed", err.Error())
+		}
+		return gatewayInboxCoded(http.StatusConflict, "inbox_target_changed", err.Error())
+	}
+	if incompleteInboxRemote(target) || (bindVersion != "" && tabBindVersion(target.Generation) != bindVersion) {
+		return gatewayInboxCoded(http.StatusConflict, "inbox_target_changed", "the target tab binding changed")
+	}
+
 	// 同键换目标拒绝：先订键（进程内去重元数据，见 inboxKeyRegistry 注释）。
 	reg := a.inboxKeyReg()
-	sessionKey := sessionRuntimeKey(session)
-	if code := reg.reserve(key, sessionKey); code != "" {
-		if code == "inbox_not_submitted" {
+	sessionKey := inboxSessionFor(target)
+	if code := reg.reserve(key, sessionKey, tabID); code != "" {
+		if code == "inbox_capacity_items" {
 			return gatewayInboxCoded(http.StatusConflict, code, "operation registry full; no submission attempted")
 		}
 		return gatewayInboxCoded(http.StatusConflict, code,
 			"this operation key was already submitted to a different session; replay it against the original target or issue a new key")
 	}
 
-	// 围栏①：捕获即核实（已关闭/已切换/错位在此明确拒绝——拒绝即终局，
-	// 不存在「换个标签再试」的路径）。
-	target, err := a.CaptureInboxTarget(tabID, session)
-	if err != nil {
-		reg.settle(key, "", false)
-		if intent == "steer" {
-			return gatewayInboxCoded(http.StatusConflict, "steer_target_changed", err.Error())
-		}
-		return gatewayInboxCoded(http.StatusConflict, "inbox_not_submitted", err.Error())
-	}
-	if bindVersion != "" && tabBindVersion(target.Generation) != bindVersion {
-		reg.settle(key, "", false)
-		return gatewayInboxCoded(http.StatusConflict, "inbox_target_changed", "the target tab binding changed")
-	}
 	// 来源戳与 /p/<id>/inbox 门同款约定（tl2222）：设备身份骑传输头。
 	source := "gateway-inbox:unknown"
 	if device := strings.TrimSpace(deviceID); device != "" {
@@ -283,7 +321,7 @@ func (a *App) gatewayTabInboxSubmit(tabID, deviceID string, body []byte) servepo
 		receipt, err = a.enqueueInboxFollowupForTargetSource(target, strings.TrimSpace(req.Display), input, nil, key, source)
 	}
 	if err != nil {
-		if code, coded := inboxErrorCodeFor(err); coded {
+		if code, coded := gatewayInboxRejectionCode(err); coded {
 			// coded 家族 = 确定性未提交（目标变化/只读/容量/暂停/幂等冲突…）：
 			// store 未记录任何条目，释放预定让键可被合法重用。
 			reg.settle(key, "", false)
@@ -365,19 +403,27 @@ func (a *App) gatewayTabInboxReceipt(tabID, key, session string) servepool.TabBr
 				"the target tab is gone and no session was pinned; the receipt cannot be confirmed — this is not evidence that the item was not enqueued")
 		}
 	}
-	// 本地持有者优先：跨标签/分离控制器按会话重绑（localReceiptTarget）。
-	receipt, err := a.LookupInboxFollowupForTarget(InboxTargetView{SessionPath: session}, key)
-	if err == nil && strings.TrimSpace(receipt.ItemID) != "" {
-		a.inboxKeyReg().confirm(key, sessionRuntimeKey(session), receipt.ItemID)
-		return servepool.TabBridgeResponse{Payload: inboxReceiptPayload(key, tabID, session, receipt)}
+	reg := a.inboxKeyReg()
+	reg.mu.Lock()
+	binding, bound := reg.byKey[key]
+	reg.mu.Unlock()
+
+	// Only the original route can recover from its reservation alone. Any
+	// other tab must independently prove it currently holds the same session.
+	var target InboxTargetView
+	var err error
+	if bound && binding.originalTabID == tabID {
+		s := binding.sessionKey
+		target = InboxTargetView{TabID: tabID, SessionPath: session, Remote: s.remote, HostID: s.hostID, Workspace: s.workspace}
+	} else {
+		target, err = a.CaptureInboxTarget(tabID, session)
 	}
-	// 路由标签是远端注册表标签时走远端查询（Host+Workspace 重绑由
-	// remoteReceiptTarget 承担）。
-	if a.registry.IsTab(tabID) {
-		if target, cerr := a.CaptureInboxTarget(tabID, session); cerr == nil {
-			if rreceipt, rerr := a.LookupInboxFollowupForTarget(target, key); rerr == nil && strings.TrimSpace(rreceipt.ItemID) != "" {
-				a.inboxKeyReg().confirm(key, sessionRuntimeKey(session), rreceipt.ItemID)
-				return servepool.TabBridgeResponse{Payload: inboxReceiptPayload(key, tabID, session, rreceipt)}
+	if err == nil && !incompleteInboxRemote(target) {
+		scope := inboxSessionFor(target)
+		if !bound || binding.sessionKey == scope {
+			receipt, err := a.LookupInboxFollowupForTarget(target, key)
+			if err == nil && strings.TrimSpace(receipt.ItemID) != "" && reg.confirm(key, scope, receipt.ItemID) {
+				return servepool.TabBridgeResponse{Payload: inboxReceiptPayload(key, tabID, session, receipt)}
 			}
 		}
 	}
