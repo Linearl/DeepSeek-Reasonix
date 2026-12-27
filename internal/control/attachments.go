@@ -825,10 +825,10 @@ func rejectSymlinkComponents(path, root string) error {
 			continue
 		}
 		cur = filepath.Join(cur, part)
-	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
-	if strings.Contains(cur, "..") {
-		return fmt.Errorf("invalid path %q: traversal not allowed", cur)
-	}
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(cur, "..") {
+			return fmt.Errorf("invalid path %q: traversal not allowed", cur)
+		}
 		info, err := os.Lstat(cur)
 		if err != nil {
 			return err
@@ -1222,8 +1222,8 @@ func attachmentMime(ext string) string {
 // AttachmentContentDisposition returns a safely quoted download disposition
 // for an attachment's flat file name.
 func AttachmentContentDisposition(name string) string {
-	value, err := mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(name)})
-	if err != nil {
+	value := mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(name)})
+	if value == "" {
 		return "attachment"
 	}
 	return value
