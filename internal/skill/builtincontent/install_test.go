@@ -16,10 +16,10 @@ func TestInstallToUserDirWritesShippedPlaybooks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InstallToUserDir: %v", err)
 	}
-	if len(res.Installed) != 15 {
-		t.Fatalf("installed = %v, want fifteen playbooks", res.Installed)
+	if len(res.Installed) != 16 {
+		t.Fatalf("installed = %v, want sixteen playbooks", res.Installed)
 	}
-	for _, name := range []string{"deep-research", "data-analytics", "memory-search", "collect_issues", "ll-iteration-intake", "ll-iteration-plan", "ll-iteration-dev", "ll-iteration-audit-fix", "ll-iteration-review", "ll-zcode-collaboration", "ll-fork-guide", "ll-update", "react-best-practices", "feature-boundary-planner", "dogfood"} {
+	for _, name := range []string{"deep-research", "data-analytics", "memory-search", "collect_issues", "ll-iteration-intake", "ll-iteration-plan", "ll-iteration-dev", "ll-iteration-audit-fix", "ll-iteration-review", "ll-zcode-collaboration", "ll-fork-guide", "ll-update", "ll-tasklist-management", "react-best-practices", "feature-boundary-planner", "dogfood"} {
 		path := filepath.Join(dir, name, "SKILL.md")
 		raw, err := os.ReadFile(path)
 		if err != nil {
@@ -49,8 +49,8 @@ func TestInstallToUserDirWritesShippedPlaybooks(t *testing.T) {
 	if len(res2.Installed) != 0 {
 		t.Fatalf("second pass should install nothing, got %v", res2.Installed)
 	}
-	if len(res2.Skipped) != 15 {
-		t.Fatalf("second pass skipped = %v, want all fifteen", res2.Skipped)
+	if len(res2.Skipped) != 16 {
+		t.Fatalf("second pass skipped = %v, want all sixteen", res2.Skipped)
 	}
 	// Task 708: sidecar files (templates/scripts/references) must materialize
 	// with the skill — a SKILL.md-only copy ships broken references.
@@ -76,6 +76,101 @@ func TestInstallToUserDirWritesShippedPlaybooks(t *testing.T) {
 	raw, _ := os.ReadFile(filepath.Join(dir, "deep-research", "SKILL.md"))
 	if !strings.Contains(string(raw), "Customized.") {
 		t.Fatal("user edit was overwritten")
+	}
+}
+
+func TestInstallTasklistBundle(t *testing.T) {
+	const name = "ll-tasklist-management"
+	dir := t.TempDir()
+	dest := filepath.Join(dir, name)
+	if err := os.Mkdir(dest, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res, err := builtincontent.InstallToUserDir(dir)
+	if err != nil || !slices.Contains(res.Installed, name) {
+		t.Fatalf("install tasklist into empty directory: %+v, %v", res, err)
+	}
+	want := []string{"SKILL.md", "tl.py", "_tl_lock.py"}
+	entries, err := os.ReadDir(dest)
+	if err != nil || len(entries) != len(want) {
+		t.Fatalf("installed files = %v, %v", entries, err)
+	}
+	for _, file := range want {
+		source, err := os.ReadFile(filepath.Join(name, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		target := filepath.Join(dest, file)
+		got, err := os.ReadFile(target)
+		if err != nil || string(got) != string(source) {
+			t.Fatalf("%s differs from source: %v", file, err)
+		}
+		if err := os.WriteFile(target, []byte("custom "+file), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err = builtincontent.InstallToUserDir(dir)
+	if err != nil || !slices.Contains(res.Skipped, name) {
+		t.Fatalf("reinstall tasklist: %+v, %v", res, err)
+	}
+	for _, file := range want {
+		got, err := os.ReadFile(filepath.Join(dest, file))
+		if err != nil || string(got) != "custom "+file {
+			t.Fatalf("custom %s changed: %v", file, err)
+		}
+	}
+}
+
+func TestInstallTasklistPreservesPartialCopies(t *testing.T) {
+	const name = "ll-tasklist-management"
+	for _, tc := range []struct {
+		label   string
+		files   []string
+		missing []string
+	}{
+		{"missing lock", []string{"SKILL.md", "tl.py"}, []string{"_tl_lock.py"}},
+		{"missing CLI", []string{"SKILL.md", "_tl_lock.py"}, []string{"tl.py"}},
+		{"missing both scripts", []string{"SKILL.md"}, []string{"tl.py", "_tl_lock.py"}},
+		{"CLI only", []string{"tl.py"}, []string{"SKILL.md"}},
+		{"lock only", []string{"_tl_lock.py"}, []string{"SKILL.md"}},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			dir := t.TempDir()
+			dest := filepath.Join(dir, name)
+			if err := os.Mkdir(dest, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for _, file := range tc.files {
+				if err := os.WriteFile(filepath.Join(dest, file), []byte("old "+file), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			res, err := builtincontent.InstallToUserDir(dir)
+			if err == nil || !strings.Contains(err.Error(), name) {
+				t.Fatalf("missing diagnostic for partial tasklist: %v", err)
+			}
+			for _, file := range tc.missing {
+				if !strings.Contains(err.Error(), file) {
+					t.Fatalf("missing %s in diagnostic: %v", file, err)
+				}
+			}
+			if slices.Contains(tc.files, "SKILL.md") && !slices.Contains(res.Skipped, name) {
+				t.Fatalf("existing skill should be skipped: %+v", res)
+			}
+			if slices.Contains(res.Installed, name) || !slices.Contains(res.Installed, "ll-update") {
+				t.Fatalf("unexpected installs: %v", res.Installed)
+			}
+			entries, err := os.ReadDir(dest)
+			if err != nil || len(entries) != len(tc.files) {
+				t.Fatalf("partial copy mixed with shipped files: %v, %v", entries, err)
+			}
+			for _, file := range tc.files {
+				got, err := os.ReadFile(filepath.Join(dest, file))
+				if err != nil || string(got) != "old "+file {
+					t.Fatalf("old %s changed: %v", file, err)
+				}
+			}
+		})
 	}
 }
 

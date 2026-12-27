@@ -1,109 +1,84 @@
 ---
 name: ll-tasklist-management
-description: tasklist（tl）操作速查——agent 无内置 tasklist 工具时用本技能操作任务库：子命令（add/set/show/list/search/doctor/commit）、状态语义 v2（pending→in_progress→done→verified，done=zcode 交付待验收、watching=被动观察项两周观察期、关闭=verified 取消=cancelled）、回写纪律与禁裸 sqlite、禁预写件号、判 done 真伪的查重三查、常见踩坑。当用户说"更新 tl / 回写任务状态 / 立项 / tl add / 查任务 / 关闭任务"或需要管理任务清单时使用。
+description: 用 tl.py 管理 Reasonix 任务与版本排期。用于立项查重、任务书回写、查进度、转状态、排包、同包返修与出包锁定。适用于没有内置 tasklist 工具的外部 agent。
 ---
 
-# ll-tasklist-management（tasklist/tl 操作速查）
+# Reasonix 任务与版本排期
 
-> 权威全文=`docs/reasonix/tasklist/README.md`（接口与状态语义）+ workspace `AGENTS.md`「tasklist（tl）」节（回写纪律）；本技能=agent 速查层，冲突时以 README 为准。
-> 适用：宿主工具列表**没有**内置 tasklist 工具的会话；有内置工具时优先用工具。
->
-> **技能自带脚本**（1746 双通道定稿：外部 agent 用技能中的脚本）：本技能目录随包内置 `tl.py` + `_tl_lock.py`——外部 agent（zcode/Codex 等）拿到技能即可直接运行，无需另装：`python <技能目录>/tl.py <子命令>`。数据路径自动定位 `<workspace>/.reasonix/tasklist`（1746 Q2 迁移后），跨机用 `TL_DIR`/`TL_DB` 或 `--dir/--db` 指定；写操作（add/del/set/edit/commit）全部走此脚本，与本机 tl.py 同源同语义。
+**tl 任务库是任务状态和版本排期的唯一权威来源（SSOT）。** `versions` 登记版本，`tasks.target_pack` 记录任务计划进入的包，留空表示未排期。原版本计划矩阵 Excel 已弃用，只读留档。旧交接中的填表、双写、从旧表回灌步骤均已失效。
 
-## 1. 定位与路径
+本技能是速查。工作区的 `docs/reasonix/tasklist/README.md` 规定命令和验收口径，根 `AGENTS.md` 的 tasklist 节规定协作分工。有内置 tasklist 工具时优先使用其已支持的操作。外部 agent 和未覆盖的操作用下方入口。禁止裸 SQLite 或自编脚本直接写库。
 
-- **db=唯一权威源**（`<workspace>/.reasonix/tasklist/tasklist.db`，1746 Q2 迁移后；xlsx/changelog/备份同目录）；xlsx=给人编辑的视图（`tl sync` 会用 xlsx 覆写 status，跑前想清楚）；changelog=`changelog.tsv`（`tl log` 查，随数据目录脱离 git）。
-- **回写一律走 `tl.py`**（自带 changelog+backup）；**禁裸 sqlite3 / 自写脚本直改 db**（20261028 漂移事件：1068 条状态被打回）。改完跑 `tl.py doctor` 自检。
-- 仓内执行：`cd docs/reasonix/tasklist && python scripts/tl.py <cmd>`；或直接跑本技能目录自带的 `tl.py`（同一实现）。
+## 先确认数据根
 
-## 2. 子命令速查（注意：没有 `get` 和 `sql`）
+在 `global-workspace` 根目录打开 PowerShell。下文命令表均省略 `python $tl` 前缀。尖括号内的参数要替换为实际值。
 
-> **`--dir` / `--db` 是全局参数，放在子命令之前**：`python tl.py --db <path> add …`（写在 `add` 后面会报 unrecognized arguments，20261129 实锤）。`--db` 指向新路径时**首任务自动开库**（写路径 makedirs+最小 schema；读路径不建，未建库读=报错属预期）。**号段台账（`.claimed-ids.json`）与 `changelog.tsv` 随 db 所在目录（tl2190②③）**——`--db` 换库即独立号段，新库首件 num=1，不再接全局号段；doctor 占号 warn 只核对本库台账。
->
-> **脚本三处同步纪律**（本技能带脚本后新增）：改 `tl.py` 必须同步三份——①workspace `docs/reasonix/tasklist/scripts/`（主用）②仓 `internal/skill/builtincontent/ll-tasklist-management/`（随包 embed）③本机 `%APPDATA%/reasonix/skills/ll-tasklist-management/`（物化副本）。只改①=技能副本滞后（20261130 实锤：exe 内嵌旧版缺懒创建）。
+```powershell
+$tl = 'docs/reasonix/tasklist/scripts/tl.py'
+python $tl doctor
+python $tl version list
+python $tl list --status pending in_progress --limit 20
+```
 
-| 命令 | 用途 |
+- 默认目录应为工作区的 `.reasonix/tasklist/`，数据库是 `tasklist.db`。若与预期不符，先检查 `TL_DIR`、`TL_DB` 和命令行覆盖。勿从旧的 docs 数据目录推断实时状态。
+- 其他项目或直接运行技能目录的 `tl.py` 时，先核实路径，再用 `python $tl --dir "<项目根>/.reasonix/tasklist" doctor`。自定义库名时同时传 `--dir` 和 `--db`，放在子命令前。单用 `--db` 或 `TL_DB` 不会切换 Excel 和 HTML 路径。目录存在时，SQLite 查询也可能创建空文件。
+- 版本命令缺失时检查实际执行的脚本版本和数据根，报告无法核对。在现有工作区不要重跑 `version seed` 或 `migrate-target`。迁移命令不用于日常排期，即使预演也不要指向真实库。
+
+## 查重、取号、写任务书
+
+1. `search "<关键词>"` 查标题和正文，再用 `show <号>` 核对相关项。列表默认只显示 40 条，取全量用 `--limit 0`。没有 `get` 或 `sql` 子命令。
+2. `add "<标题>" --prio P1 --domain "<领域>"` 先立项。领域和优先级 P0–P3 必填。只取 `created` 行的真实返回号，忽略后续相似任务提示中的编号。禁止预判号。
+3. 用返回号写 UTF-8 原稿 `docs/reasonix/tasklist/任务书/tl<号>-body.md`。同号修订用 `-v2`、`-v3`，不覆盖原稿，不放临时目录。
+4. `edit <号> --body-file "docs/reasonix/tasklist/任务书/tl<号>-body.md"` 回写正文。路径相对当前目录，长文和含反引号的正文优先使用文件。
+5. `show <号>` 核对正文和状态，再运行 `doctor`。新立项或储备保持 pending，领取并实际开工才转 in_progress。
+
+任务书应能脱离原对话执行。写清五点，短任务可合并段落。
+
+- **目标**　要解决什么，何时算完成。
+- **输入与交付物**　依据、作用范围、产物位置及依赖。
+- **Non-goals**　禁止改动的边界和需要人决定的事项。
+- **验收**　步骤、判据和能抓住旧问题的反例。要求指定测试运行时，核对实际命中，不能只看退出码。
+- **回报与交接**　提交、证据、未验证项和接手人。零命中交派单人核对范围，断言失败交开发者，权限不足交协调者。
+
+## 版本排期
+
+| 目的 | 命令 |
 |---|---|
-| `add "标题" --prio P1 --domain 领域 --body-file file.md` | 立项。**`--prio` 与 `--domain` 均必填**（缺省 argparse 直接拒绝——20261205 起强制，tl2045 空字段判例）；**prio 取值 P0-P3**（写数字 2 会被拒）；正文用 `--body-file`（tl2190① add 原生支持，>8KB 长文必用；短文本可用 `--body "…"`） |
-| `set <num> <status> --note "…"` | 改状态+追加备注（status 必须英文枚举）；只给 `--note` 不给 status=只补备注 |
-| `show <num>` | 看单条（**没有 `get` 子命令**） |
-| `list --status pending` / `search 关键词` | 列表/搜索 |
-| `stats` | 按状态/优先级/领域统计 |
-| `edit <num> --title/--prio/--body-file` | 改正文字段 |
-| `edit <num> --renum <new>` | 改号（tl2190⑧：撞已有号/预占号拒绝+changelog 留痕——误分配号用它收敛，不必删库重建） |
-| `del <num>`（别名 `rm`） | 删任务（tl2190⑥）：默认软删（status→cancelled 行保留留痕）；`--hard` 物理删+changelog 留唯一痕（回收语义） |
-| `log` | changelog 最近 40 条 |
-| `export --no-xlsx` | 只出看板 html（tl2363：跳过 xlsx 逐格样式，大库秒级→亚秒级；任务面板「浏览器打开」自动刷新即走此通道） |
-| `commit -m "…"` | 提交（1746 Q2 数据迁 .reasonix 后**降级为滚动备份**，追溯用 `tl log`；旧行为=提交 workspace 仓） |
-| `doctor` | 自检 |
+| 查看版本及状态 | `version list` |
+| 查看某包全量任务 | `list --target <包号> --limit 0`，包号填数字 |
+| 查看未排期待办 | `list --target none --status pending --limit 0`，去掉状态筛选可查全部未排期任务 |
+| 登记新包 | `version add <包号>`，初始为 planned |
+| 排入、改排或撤出 | `set <号> --target <包号>` 或 `set <号> --target clear`。只改排期时省略状态和备注 |
+| 已成功出包 | 核对实际范围后执行 `version lock <包号> --version <版本串> --date YYYY-MM-DD`，复查 released |
+| 同包返修重出 | 重出成功后执行 `version set <原包号> --version <新版本串> --date YYYY-MM-DD`，保留原包号、已发布状态与任务归属 |
 
-## 3. 状态语义 v2（全会话遵守）
+已发布包禁止新排入、改走或清空目标。不要为消除差异擅自解锁。目标包表达计划。实际交付核对构建提交、release notes 和台账，装机验收查交验板与 tl。GC 跨端依赖在正文互引任务号。未指定目标包就留空，勿据优先级猜包号。
 
-`pending → in_progress → done → **verified**（最终态）`；旁路态 `watching`（观察中）/`partial`/`blocked`/`cancelled`
+## 状态与备注
 
-- **分层变更者（20261206 用户拍板）**：`done`=**开发交付态/待验收**（zcode 滚合回板时标，只动到 done）；`watching`=**被动观察项专用**（rx 从 done 分类转入，tl.py 原生 8 态）；`verified`=**仅 rx** 升级——普通件 done→verified（装机+初步验证），**观察项 done→watching→满两周观察期无复发→verified**；没做完不标 done（tl2014 G 批未开工被误标判例）。
-- **done=做完非终态**；verified=验收通过（由用户验收升级）。
-- **「关闭/关闭吧」= verified**（不是 cancelled！用户 20261006 纠偏）；**只有「取消/不做了」才 = cancelled**。
-- **r2/r3 返修件（同域 ≥2 轮打回）升 verified 前必须复现用户原始报障路径一次**（复盘 S3：测试绿≠用户场景覆盖，1255「41/0 全绿用户实锤仍跳」判例）。
-- blocked=冻结/候前置；cancelled=不需要/被取代（附决策依据）。
+先用 `show <号>` 读取原记录。用 `set <号> <状态> --note "<证据>"` 写回，状态名用英文。**备注会覆盖对应字段，不会追加。** `partial` 写 leftover，`blocked` 写 block_reason，其余状态或只给 `--note` 时写 commit_ref。先保留仍需引用的 SHA、起算日、验证记录与分工。只给 `--note` 不改状态。
 
-## 4. 立项顺序：先拿号，再写任务书（硬纪律，禁预判号）
+| 状态 | 何时使用 |
+|---|---|
+| pending / in_progress | 待做或储备 / 已经开工或打回返修 |
+| done | 合入稳定分支后由 zcode 逐笔回写合入 SHA，待装机验收。接手开发不自动取得回写权，协调线不代标 |
+| verified | 协调线装机验证通过后关闭。用户说「关闭」指 verified |
+| watching | 装机后需真实场景观察。协调线记录起算日和复验点，可用 `set <号> watching --watch-days 14 --note "<保留原证据并写明起算日和复验点>"`。满两周无复发后由协调线核实并转 verified |
+| partial / blocked | 部分完成并列出剩余工作 / 冻结或等待前置条件并注明解锁条件 |
+| cancelled | 明确取消、不再做或被替代，写明依据 |
 
-**顺序原则**：`tl add` 拿号 → **用返回号写任务书文件（文件命名含在内）** → `edit --body-file` 回写。`tl add` **返回件号之前**，任何文档/note/commit/**任务书文件名**里不得写死该件号——用占位后回填（20261129 实锤：曾笔误 1856）。add 成功后拿到真实号再引用。
+派工或报告前核对提交、工作树和稳定主线上的实际功能。任务状态、分支存在或回执均不能单独证明交付。装机发现问题打回 in_progress。多轮返修验收须复走原报障路径，偶发问题同路径连续三次通过。
 
-> 判例（20261216 gc线撞号事故）：先用预判号（tl2255/2256/2257）命名任务书文件、再 `tl add` 拿号，返回真号（tl2265/2266/2267）后没回头改文件名，预判号文件覆盖了同名旧任务书。**拿号在前、写书在后；文件名同禁预判号。**
+## 核对与留痕
 
-## 5. 判 done 真伪：查重三查（派单/汇报前）
+- 变更后用 `show`、`list --target` 或 `version list` 回读，运行 `doctor`。按需用 `log --num <号>` 查变更，用 `backup` 做滚动备份。
+- 当前工作区的 tl 数据目录有独立 Git 仓。先核对待提交范围，只有本次变更时运行 `commit -m "<任务号与摘要>"`，再用 `doctor` 检查。该命令会提交数据仓中的待提交内容。若日志未受 Git 跟踪则退化为备份。不要强行跟踪数据库、SQL 或备份。任务书与产品代码分别提交。
+- `export --no-xlsx` 只刷新 HTML，`export` 还生成任务视图 `tasklist.xlsx`。这份视图与已弃用的版本计划矩阵用途不同。确需导入人工修改的任务视图时，先用 `sync --dry-run` 审核会被覆盖的状态、优先级、领域和标题。禁止用 `sync` 维护排期。
+- 误编号先核对引用再考虑 `edit <号> --renum <新号>`。一般取消用 cancelled，不要物理删任务。慎用 `restore`，恢复前须核对目标、备份和授权。
 
-tl 状态可能失真（回板 DONE≠主线已含）。三查：
-1. `git log --all --oneline --grep="tl<num>"` —— 有无 commit/merge；
-2. `ls worktrees/*<num>*` —— wt 是否存在；
-3. in_progress/pending 件：wt 内 dirty/ahead 判进度。
+## 维护技能
 
-三查通过才认 done（20261129 实锤：11 件 pending 中 6 件实为已交付）。
+产品仓 `internal/skill/builtincontent/ll-tasklist-management/` 是技能源码维护点。`SKILL.md`、`tl.py`、`_tl_lock.py` 一起交付。工作区 `docs/reasonix/tasklist/scripts/tl.py` 只负责转发，优先使用 `%APPDATA%/reasonix/skills/ll-tasklist-management/` 下的脚本，缺失时再查工作区产品仓副本。不要把业务实现复制到转发入口。
 
-## 6. 常见踩坑
-
-- `--prio` 别名才是 `--priority` 不认（反向：参数名就是 `--prio`）。
-- **`tl list` 恒显 `显示/总数 条`**（20261206 工具改进：截断时带「已截断——加 --limit N 看全量」提示）——默认 limit=40 仍会截断，但总数可见不再误判；普查要全量行仍加 `--limit 200`。
-- status 参数必须英文（`done/verified/…`），中文显示名只在输出层。
-- 长正文/含反引号：**必须 `--body-file`**（shell 会吞反引号）。
-- 改完提示 `tl export 刷新视图` 属正常（xlsx 视图需手动刷新）。**看板 html 已自动刷新**（tl2363：add/set/edit/del/sync/clean-titles/restore 写操作成功后自动重绘看板，仅 html 不碰 xlsx；批量脚本用 `TL_NO_AUTO_BOARD=1` 关闭；`--db` 换库且看板不在本库目录时自动跳过不误刷）。
-- 立项正文必含 **Non-goals 段**（DP-0019）。
-- 两通道查重（DP-0020）：先 `search` 查 tl 是否已有同款，再决定补证据还是新立。
-
-## 7. 典型流程
-
-```bash
-cd docs/reasonix/tasklist
-# 立项（正文先写文件）
-python scripts/tl.py add "标题" --prio P1 --domain UI与交互 --body "$(cat /tmp/body.md)"
-# 回写
-python scripts/tl.py set <num> done --note "已装机125,验证点=…"
-python scripts/tl.py commit -m "回写 <num> done"
-```
-
-## 8. 外部 agent（zcode / Codex CLI 等）使用
-
-- **同一套接口**：外部 agent 在同机工作区直接跑 `python docs/reasonix/tasklist/scripts/tl.py …`（路径以 `global-workspace` 根为基准），子命令/状态语义/禁裸 sqlite/禁预写件号全部同样适用——本技能即为「宿主未内置 tasklist 工具」的 agent（含 zcode）提供的参考。
-- **分工惯例**：交付方（如 zcode）交付时可直接 `set done --note` 回写自己的件并 `commit`；**verified（验收）通常由验收方升级**——r2/r3 件升 verified 前仍须复现用户报障路径。
-- **跨方一致**：回写后 `git status` 确认 db+changelog 已提交，避免单方未提交造成对方 pull 冲突；note 里注明证据（commit 号/装机版本），供对方三查验真。
-
-## 9. 新项目开库（项目级任务库，tl2190④）
-
-非 global-workspace 的新项目要独立任务库时（号段/日志随库独立，tl2190②③）：
-
-```bash
-# 1) 首个写操作自动开库（makedirs + 最小 schema；读路径不建库）
-python <技能目录>/tl.py --db <项目根>/.reasonix/tasklist/tasklist.db \
-  add "首件标题" --prio P1 --domain <领域> --body-file <任务书.md>
-# 2) 确认：新库首件 num=1（不接全局号段）、doctor 日志行指向项目内
-python <技能目录>/tl.py --db <项目根>/.reasonix/tasklist/tasklist.db doctor
-python <技能目录>/tl.py --db <项目根>/.reasonix/tasklist/tasklist.db list
-```
-
-- `--db` 必须放在子命令**之前**（全局参数，见 §2 注意）。
-- 号段台账（`.claimed-ids.json`）与 `changelog.tsv` 落在 db 同目录——多项目互不串台；doctor 占号 warn 只核对本库台账。
-- 误分配号用 `edit <num> --renum <new>` 收敛（撞号拒绝）；不要的件用 `del <num>`（默认软删留痕）——无需删库重建（Harry_Potter 20261212 现场即此场景）。
-- 项目库的 doctor git 行只报宿主仓状态并注明「与 tl 数据无关」（tl2190⑨），不会出现「未提交 => `tl commit`」误导关联；tl 数据安全用 `tl backup`。
+在产品仓运行 `python scripts/check-tasklist-skill.py` 验证内置功能。加 `--installed-dir "<本机技能目录>"` 可比对三份文件。用户已有副本可能保留旧内容，先比对差异再同步，保留本地定制。回归测试应显式指定待测脚本，防止只测到本机副本。
 

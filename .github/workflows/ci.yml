@@ -938,6 +938,9 @@ jobs:
       - name: repo standards
         run: go run ./tools/repolint
 
+      - name: check bundled tasklist skill
+        run: python3 scripts/check-tasklist-skill.py
+
       # tl1819 出包硬门：fork-only 锚清单在主线上强制执行（与 make lint、两个
       # 出包脚本 desktop-build.sh / build-local-installer.sh 同源同门）。锚红=
       # 上游合并静默丢块，先修再滚合。
