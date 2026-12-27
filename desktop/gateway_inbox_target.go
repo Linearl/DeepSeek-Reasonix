@@ -258,7 +258,7 @@ func (a *App) gatewayTabInboxSnapshot(tabID, session, bindVersion string) servep
 	if target.Remote || tabBindVersion(target.Generation) != bindVersion {
 		return gatewayInboxCoded(http.StatusConflict, "inbox_target_changed", "the target tab binding changed")
 	}
-	ctrl, err := a.inboxCtrl(tabID)
+	ctrl, err = a.inboxCtrl(tabID)
 	if err != nil {
 		code, coded := inboxErrorCodeFor(err)
 		if !coded {
