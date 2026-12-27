@@ -16,6 +16,7 @@ import { useEffect, useState } from "react";
 import { ModalCloseButton } from "./ModalCloseButton";
 import type { CollabChannelMemberView, CollabChannelView } from "../lib/bridge";
 import type { CollabSessionDirectoryRow } from "./CollabInboxPanel";
+import { collabDirectoryLabel } from "../lib/collabContactNames";
 import { HUMAN_LOCAL } from "./ChannelChatPanel";
 import { SenderAvatar } from "./SenderAvatar";
 import { AvatarPickerDialog } from "./AvatarPickerDialog";
@@ -218,8 +219,8 @@ export function ChannelDetailDrawer({
             : invitePicked.filter((id) => id !== row.contactId));
         }}
       />
-      <span className="channel-chat__invitecandidatename">{row.title || row.purpose || row.contactId}</span>
-      <span className="channel-chat__invitecandidateid">{shortId(row.contactId)}</span>
+      <span className="channel-chat__invitecandidatename" title={row.contactId}>{collabDirectoryLabel(row.contactId, row.title, row.purpose)}</span>
+      <span className="channel-chat__invitecandidateid" title={row.contactId}>{shortId(row.contactId)}</span>
     </label>
   );
 
@@ -299,7 +300,7 @@ export function ChannelDetailDrawer({
                   <SenderAvatar contactId={m.contact} name={memberLabel} src={avatarPrefs.avatars[m.contact]} size={24} />
                 </button>
               )}
-              <span className="channel-chat__membername" title={m.contact === HUMAN_LOCAL ? undefined : directoryTitle(m.contact)}>
+              <span className="channel-chat__membername" title={m.contact === HUMAN_LOCAL ? undefined : m.contact}>
                 {memberLabel}
               </span>
               <span className={`channel-chat__typebadge channel-chat__typebadge--${isHuman ? "human" : "session"}`}>

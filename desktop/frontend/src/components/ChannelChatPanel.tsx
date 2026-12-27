@@ -55,6 +55,7 @@ import {
 import { openChannelTab, renameChannelTab } from "../lib/channelTabStore";
 // tl2097 ①：右键菜单「复制会话 ID」与 topicbar 复制 ▸ 同一剪贴板出口。
 import { writeClipboardText } from "../lib/clipboard";
+import { collabDirectoryLabel } from "../lib/collabContactNames";
 import {
   COLLAB_GROUP_POLL_MS,
   collabGroupRetryDelaysMs,
@@ -355,6 +356,20 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
   useEffect(() => { void ensureDirectory(); }, [ensureDirectory]);
   // unmount cleanup: no directory retry timer may outlive the panel.
   useEffect(() => cancelDirectoryRetry, [cancelDirectoryRetry]);
+  // Refresh the same directory on return to the app so late rows and renamed
+  // sessions replace their display labels without changing contactId bindings.
+  useEffect(() => {
+    const refreshDirectory = () => {
+      if (document.visibilityState === "hidden") return;
+      setDirectory(null);
+    };
+    window.addEventListener("focus", refreshDirectory);
+    document.addEventListener("visibilitychange", refreshDirectory);
+    return () => {
+      window.removeEventListener("focus", refreshDirectory);
+      document.removeEventListener("visibilitychange", refreshDirectory);
+    };
+  }, []);
 
   // 任务 856 ⑥：邀请框点外部区域自动关闭——tl1441 抽取后由 ChannelDetailDrawer
   // 内部承担（同一 house 形态守卫，类名不变，行为同价）。
@@ -825,7 +840,7 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
 
   const directoryTitle = useCallback((contactId: string): string => {
     const row = directory?.find((r) => r.contactId === contactId);
-    return row?.title || row?.purpose || contactId;
+    return collabDirectoryLabel(contactId, row?.title, row?.purpose);
   }, [directory]);
 
   // tl2109：群聊消息流跳到底部 + 面板内关键字搜索（共用 ChannelStreamTools）。
@@ -1003,11 +1018,11 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
                 )}
                 {unread > 0 && <span className="channel-chat__unread">{unread > 99 ? "99+" : unread}</span>}
               </span>
-              <span className="channel-chat__itempreview" title={preview ? (preview.cancelledAt ? t("collabGroup.chat.recalled", { sender: preview.sender }) : `${preview.sender}: ${preview.body}`) : undefined}>
+              <span className="channel-chat__itempreview" title={preview ? (preview.cancelledAt ? t("collabGroup.chat.recalled", { sender: preview.sender === HUMAN_LOCAL ? t("collabGroup.chat.you") : directoryTitle(preview.sender) }) : `${preview.sender === HUMAN_LOCAL ? t("collabGroup.chat.you") : directoryTitle(preview.sender)}: ${preview.body}`) : undefined}>
                 {preview
                   ? (preview.cancelledAt
-                    ? t("collabGroup.chat.recalled", { sender: preview.sender })
-                    : `${preview.sender}: ${preview.body}`)
+                    ? t("collabGroup.chat.recalled", { sender: preview.sender === HUMAN_LOCAL ? t("collabGroup.chat.you") : directoryTitle(preview.sender) })
+                    : `${preview.sender === HUMAN_LOCAL ? t("collabGroup.chat.you") : directoryTitle(preview.sender)}: ${preview.body}`)
                   : t("collabGroup.membersCount", { n: c.members?.length ?? 0 })}
               </span>
             </button>
@@ -1181,7 +1196,7 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
                       className={`channel-chat__atrow${i === atIndex ? " channel-chat__atrow--on" : ""}`}
                       onClick={() => pickAt(m)}
                     >
-                      <span className="channel-chat__atname">{m.contact === HUMAN_LOCAL ? t("collabGroup.chat.you") : directoryTitle(m.contact)}</span>
+                      <span className="channel-chat__atname" title={m.contact === HUMAN_LOCAL ? undefined : m.contact}>{m.contact === HUMAN_LOCAL ? t("collabGroup.chat.you") : directoryTitle(m.contact)}</span>
                       <span className={`channel-chat__typebadge channel-chat__typebadge--${m.type === "human" ? "human" : "session"}`}>
                         {m.type === "human" ? t("collabGroup.identity.human") : t("collabGroup.chat.typeSession")}
                       </span>
