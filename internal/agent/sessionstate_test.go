@@ -75,13 +75,14 @@ var sessionReset = map[string]bool{
 // an owner that rebinds it. Being on this list is a claim that someone else
 // sets the field for the new conversation — not that it does not matter.
 var sessionCarryOver = map[string]bool{
-	"compactionRunMu":       true, // a singleflight latch, not conversation state
-	"path":                  true, // preflight rebinds on the next transcript bind
-	"checkpointState":       true, // preflight rebinds with the transcript
-	"todoMu":                true,
-	"todoState":             true, // SetSession hydrates it or rebuilds from the new snapshot
-	"todoCancelBaseline":    true,
-	"todoCancelBaselineSet": true,
+	"compactionRunMu":              true, // a singleflight latch, not conversation state
+	"path":                         true, // preflight rebinds on the next transcript bind
+	"checkpointState":              true, // preflight rebinds with the transcript
+	"todoMu":                       true,
+	"todoState":                    true, // SetSession hydrates it or rebuilds from the new snapshot
+	"todoStateRestoredFromSidecar": true,
+	"todoCancelBaseline":           true,
+	"todoCancelBaselineSet":        true,
 	// lastPrefixShape survives the swap today; the next request compares its
 	// prefix against the replaced conversation's shape. Left as found here.
 	"lastPrefixShape":     true,

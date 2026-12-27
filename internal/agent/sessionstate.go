@@ -153,6 +153,9 @@ type sessionRuntime struct {
 	// snapshot rather than letting reset blank it.
 	todoMu    sync.Mutex
 	todoState []evidence.TodoItem
+	// todoStateRestoredFromSidecar distinguishes a loaded empty list from a
+	// missing/corrupt sidecar whose transcript fallback rebuilt an empty list.
+	todoStateRestoredFromSidecar bool
 	// todoCancelBaseline preserves the list that existed before the current
 	// turn's first successful todo_write, so cancelling that turn can restore it.
 	todoCancelBaseline    []evidence.TodoItem

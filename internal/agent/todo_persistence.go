@@ -71,25 +71,43 @@ func (a *Agent) restoreTodoState() bool {
 	if path == "" {
 		return false
 	}
+	todos, ok := readTodoState(path)
+	if !ok {
+		return false
+	}
+	a.sess.todoMu.Lock()
+	a.sess.todoState = todos
+	a.sess.todoStateRestoredFromSidecar = true
+	a.sess.todoMu.Unlock()
+	slog.Info("agent: todo state restored", "source", "sidecar", "items", len(todos))
+	return true
+}
+
+// TodoStateRestoredFromSidecar reports whether the current session was hydrated
+// from a readable canonical todo sidecar. An empty list is valid and still
+// takes precedence over older todo snapshots embedded in goal state.
+func (a *Agent) TodoStateRestoredFromSidecar() bool {
+	a.sess.todoMu.Lock()
+	defer a.sess.todoMu.Unlock()
+	return a.sess.todoStateRestoredFromSidecar
+}
+
+func readTodoState(path string) ([]evidence.TodoItem, bool) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return false
+		return nil, false
 	}
 	if err != nil {
 		slog.Warn("agent: read todo state", "err", err)
-		return false
+		return nil, false
 	}
 	var todos []evidence.TodoItem
 	if err := json.Unmarshal(data, &todos); err != nil {
 		slog.Warn("agent: parse todo state", "err", err)
-		return false
+		return nil, false
 	}
 	todos = evidence.NormalizeSerialTodoInput(todos)
-	a.sess.todoMu.Lock()
-	a.sess.todoState = todos
-	a.sess.todoMu.Unlock()
-	slog.Info("agent: todo state restored", "source", "sidecar", "items", len(todos))
-	return true
+	return todos, true
 }
 
 func (a *Agent) captureTodoCancelBaseline() {
