@@ -295,7 +295,7 @@ const sessionStats = { plannedSegments: 12, splitCount: 3, segmentRequests: 14, 
   s = dispatch(s, ev("compaction_progress", { trigger: "slash", pass: 1, done: 4, total: 4, tokens: 901, tokensPerSec: 41, stage: "merging", segments }));
   const html = render(<CompactionCard item={lastCompaction(s)} />);
   ok(!html.includes("compaction--pending"), "no pending shape");
-  ok(!html.includes("41") && !html.includes("tokens/s"), "no stale tps after resolution (停表)");
+  ok(html.includes("~40 tokens/s") && !html.includes("~41 tokens/s"), "terminal metrics keep final tps and drop late progress (停表)");
 }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
