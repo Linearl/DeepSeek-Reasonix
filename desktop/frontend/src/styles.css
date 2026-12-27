@@ -46843,14 +46843,25 @@ button.statusbar__mcp:focus-visible {
 }
 .channel-chat__member {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding: 4px 6px;
   border: 1px solid var(--border-soft, var(--border));
   border-radius: var(--radius-md);
 }
+.channel-chat__memberactions {
+  display: flex;
+  flex: 0 0 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.channel-chat__memberactions:empty {
+  display: none;
+}
 .channel-chat__membername {
-  flex: 1;
+  flex: 1 1 8em;
   min-width: 0;
   font-size: var(--text-sm);
   overflow: hidden;

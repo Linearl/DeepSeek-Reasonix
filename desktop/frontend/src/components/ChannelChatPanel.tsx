@@ -41,6 +41,7 @@ import type { CollabSessionDirectoryRow } from "./CollabInboxPanel";
 // tl1441 ①：抽屉本体抽取为 ChannelDetailDrawer（群聊 tab 工作区同用一只，
 // tl1369 缺陷C 显式关闭钮在抽取件内部）；打开标签页经 channelTabStore
 // （App 层接线伪 tab 实体）；消息流渲染抽取为 ChannelMessageStream 共用件。
+import { useChannelDirectory } from "./useChannelDirectory";
 import { ChannelDetailDrawer } from "./ChannelDetailDrawer";
 import { ChannelMessageStream } from "./ChannelMessageStream";
 import {
@@ -55,7 +56,6 @@ import {
 import { openChannelTab, renameChannelTab } from "../lib/channelTabStore";
 // tl2097 ①：右键菜单「复制会话 ID」与 topicbar 复制 ▸ 同一剪贴板出口。
 import { writeClipboardText } from "../lib/clipboard";
-import { collabDirectoryLabel } from "../lib/collabContactNames";
 import {
   COLLAB_GROUP_POLL_MS,
   collabGroupRetryDelaysMs,
@@ -159,7 +159,6 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
   const [openId, setOpenId] = useState<string | null>(null);
   const [chat, setChat] = useState<{ channel: CollabChannelView; messages: CollabChannelMessageView[] } | null>(null);
   const [previews, setPreviews] = useState<Record<string, CollabChannelMessageView | undefined>>({});
-  const [directory, setDirectory] = useState<CollabSessionDirectoryRow[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   // tl1406：零投递提示——human 群未设副管理员且未 @ 时发送成功但没人被投递，
@@ -316,60 +315,10 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
     };
   }, [refresh, cancelRetry]);
 
-  // 通讯录加载（tl1216）：挂载即拉；失败不再按「空目录」缓存——旧实现把空
-  // 数组当成已加载且永不重试，一次桥接抖动就把邀请面板钉死成「没有可邀请的
-  // 会话」。现按任务587 同款 2/4/8/15s 退避重试，打开邀请框时也补拉一次；
-  // 名牌在目录缺失期间回落 contact_id（既有口径不变）。
-  const [directoryFailed, setDirectoryFailed] = useState(false);
-  const directoryRetryRef = useRef<{ timer: ReturnType<typeof setTimeout> | null; attempt: number }>({ timer: null, attempt: 0 });
-  const cancelDirectoryRetry = useCallback(() => {
-    if (directoryRetryRef.current.timer !== null) {
-      clearTimeout(directoryRetryRef.current.timer);
-      directoryRetryRef.current.timer = null;
-    }
-  }, []);
-  const ensureDirectory = useCallback(async () => {
-    if (directory) return;
-    try {
-      const rows = await b.ListAddressableSessions();
-      cancelDirectoryRetry();
-      directoryRetryRef.current.attempt = 0;
-      setDirectoryFailed(false);
-      setDirectory(Array.isArray(rows) ? rows : []);
-    } catch {
-      setDirectoryFailed(true);
-      if (directoryRetryRef.current.timer !== null) return; // 已有待执行重试
-      const delays = collabGroupRetryDelaysMs;
-      const delay = delays[Math.min(directoryRetryRef.current.attempt, delays.length - 1)];
-      directoryRetryRef.current.attempt += 1;
-      directoryRetryRef.current.timer = setTimeout(() => {
-        directoryRetryRef.current.timer = null;
-        ensureDirectoryRef.current();
-      }, delay);
-    }
-  }, [b, directory, cancelDirectoryRetry]);
-
-  // 任务587 同款：retry 回调经 ref 取最新闭包，重建 ensureDirectory 不叠定时器。
-  const ensureDirectoryRef = useRef<() => void>(() => {});
-  useEffect(() => { ensureDirectoryRef.current = () => void ensureDirectory(); }, [ensureDirectory]);
-
-  useEffect(() => { void ensureDirectory(); }, [ensureDirectory]);
-  // unmount cleanup: no directory retry timer may outlive the panel.
-  useEffect(() => cancelDirectoryRetry, [cancelDirectoryRetry]);
-  // Refresh the same directory on return to the app so late rows and renamed
-  // sessions replace their display labels without changing contactId bindings.
-  useEffect(() => {
-    const refreshDirectory = () => {
-      if (document.visibilityState === "hidden") return;
-      setDirectory(null);
-    };
-    window.addEventListener("focus", refreshDirectory);
-    document.addEventListener("visibilitychange", refreshDirectory);
-    return () => {
-      window.removeEventListener("focus", refreshDirectory);
-      document.removeEventListener("visibilitychange", refreshDirectory);
-    };
-  }, []);
+  const openCh = chat?.channel ?? channels?.find((c) => c.id === openId || c.name === openId) ?? null;
+  const { directory, directoryTitle, directoryFailed, ensureDirectory } = useChannelDirectory(
+    b, openId, openCh, chat?.messages, detailOpen,
+  );
 
   // 任务 856 ⑥：邀请框点外部区域自动关闭——tl1441 抽取后由 ChannelDetailDrawer
   // 内部承担（同一 house 形态守卫，类名不变，行为同价）。
@@ -838,11 +787,6 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
     }
   }, [createLimit, createName, createTopic, openChannel]);
 
-  const directoryTitle = useCallback((contactId: string): string => {
-    const row = directory?.find((r) => r.contactId === contactId);
-    return collabDirectoryLabel(contactId, row?.title, row?.purpose);
-  }, [directory]);
-
   // tl2109：群聊消息流跳到底部 + 面板内关键字搜索（共用 ChannelStreamTools）。
   const streamRef = useRef<HTMLDivElement | null>(null);
   const [msgSearchOpen, setMsgSearchOpen] = useState(false);
@@ -903,7 +847,6 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
     return <div className="channel-chat channel-chat--loading">{t("collabGroup.loading")}</div>;
   }
 
-  const openCh = chat?.channel ?? channels?.find((c) => c.id === openId || c.name === openId) ?? null;
   // tl2097 ④⑤：左栏可见群 = 按名过滤（展示名，大小写不敏感；空=全量）+
   // 置顶优先稳定排序（置顶按时间新→旧在前，未置顶保持后端列表原相对顺序）。
   const searchQuery = query.trim().toLowerCase();
@@ -968,6 +911,10 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
         {visibleChannels.map((c) => {
           const unread = unreadOf(c);
           const preview = previews[c.id];
+          const sender = preview && preview.sender !== HUMAN_LOCAL ? directoryTitle(preview.sender) : t("collabGroup.chat.you");
+          const previewText = preview && (preview.cancelledAt
+            ? t("collabGroup.chat.recalled", { sender })
+            : `${sender}: ${preview.body}`);
           const displayName = channelDisplayName(c);
           const pinned = channelPinAt(c.id) > 0;
           // tl2097 ①：右键菜单重命名 = 列表行内联编辑（button→div 让位输入框，
@@ -1018,12 +965,8 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
                 )}
                 {unread > 0 && <span className="channel-chat__unread">{unread > 99 ? "99+" : unread}</span>}
               </span>
-              <span className="channel-chat__itempreview" title={preview ? (preview.cancelledAt ? t("collabGroup.chat.recalled", { sender: preview.sender === HUMAN_LOCAL ? t("collabGroup.chat.you") : directoryTitle(preview.sender) }) : `${preview.sender === HUMAN_LOCAL ? t("collabGroup.chat.you") : directoryTitle(preview.sender)}: ${preview.body}`) : undefined}>
-                {preview
-                  ? (preview.cancelledAt
-                    ? t("collabGroup.chat.recalled", { sender: preview.sender === HUMAN_LOCAL ? t("collabGroup.chat.you") : directoryTitle(preview.sender) })
-                    : `${preview.sender === HUMAN_LOCAL ? t("collabGroup.chat.you") : directoryTitle(preview.sender)}: ${preview.body}`)
-                  : t("collabGroup.membersCount", { n: c.members?.length ?? 0 })}
+              <span className="channel-chat__itempreview" title={previewText}>
+                {previewText ?? t("collabGroup.membersCount", { n: c.members?.length ?? 0 })}
               </span>
             </button>
           );
@@ -1196,7 +1139,7 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
                       className={`channel-chat__atrow${i === atIndex ? " channel-chat__atrow--on" : ""}`}
                       onClick={() => pickAt(m)}
                     >
-                      <span className="channel-chat__atname" title={m.contact === HUMAN_LOCAL ? undefined : m.contact}>{m.contact === HUMAN_LOCAL ? t("collabGroup.chat.you") : directoryTitle(m.contact)}</span>
+                      <span className="channel-chat__atname" title={m.contact === HUMAN_LOCAL ? undefined : `${directoryTitle(m.contact)}\n${m.contact}`}>{m.contact === HUMAN_LOCAL ? t("collabGroup.chat.you") : directoryTitle(m.contact)}</span>
                       <span className={`channel-chat__typebadge channel-chat__typebadge--${m.type === "human" ? "human" : "session"}`}>
                         {m.type === "human" ? t("collabGroup.identity.human") : t("collabGroup.chat.typeSession")}
                       </span>
@@ -1288,7 +1231,7 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
           onDissolve={() => void dissolve()}
           onClearHistory={() => void clearHistory()}
           onRestoreHistory={() => void restoreHistory()}
-          onEnsureDirectory={() => ensureDirectoryRef.current()}
+          onEnsureDirectory={ensureDirectory}
           inviteOpen={inviteOpen}
           onInviteOpenChange={setInviteOpen}
           invitePicked={invitePicked}
