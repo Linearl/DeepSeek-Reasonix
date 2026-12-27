@@ -6514,10 +6514,6 @@ func (c *Controller) replaceSessionAfterCancel(msgs []provider.Message) {
 	// 前缀即在此当场失效并退役盘上失配侧车——否则重启撞 covered_count_overflow
 	// → 投影 drop → 全量回退重建（20261116/20261117 事故家族的非计划入口）。
 	c.executor.InvalidateProjectionIfStale()
-	// Restore the durable list captured before this turn's first todo_write.
-	// The cancelled transcript is only a snapshot and cannot roll back the
-	// host-owned canonical state.
-	c.executor.RollbackCancelledTodoWrite()
 	// The mid-turn autosave may have already written a partial transcript to
 	// disk. snapshotActivityIfChanged skips the write when messageCount()
 	// returns to startMessages, so flush the cleaned transcript here. SaveRewrite
