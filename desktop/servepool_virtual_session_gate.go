@@ -11,6 +11,7 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -139,9 +140,8 @@ func (a *App) virtualGateUploadAttachment(tab *WorkspaceTab, globalScope bool, b
 	return true, http.StatusOK, "application/json", payload, nil
 }
 
-// virtualGateReadAttachment: OpenAttachmentImageInRoot classification (flat
-// containment, image whitelist, no symlinks) with buffered bytes — ≤50 MiB
-// by writer construction; GC's loader does not range-request.
+// virtualGateReadAttachment: shared flat attachment containment and file-type
+// checks with buffered bytes — ≤50 MiB; GC's loader does not range-request.
 func virtualGateReadAttachment(tab *WorkspaceTab, globalScope bool, relPath string) (bool, int, string, []byte, http.Header) {
 	if tab == nil && !globalScope {
 		return false, 0, "", nil, nil
@@ -150,17 +150,25 @@ func virtualGateReadAttachment(tab *WorkspaceTab, globalScope bool, relPath stri
 	if root == "" {
 		return virtualGateJSONError(http.StatusBadRequest, "workspace_root_unknown", "workspace root unknown")
 	}
-	img, err := control.OpenAttachmentImageInRoot(root, relPath)
+	img, err := control.OpenAttachmentInRoot(root, relPath)
 	if err != nil {
+		if errors.Is(err, control.ErrImageAttachmentTooLarge) {
+			return virtualGateJSONError(http.StatusRequestEntityTooLarge, "attachment_too_large", err.Error())
+		}
 		return virtualGateJSONError(http.StatusNotFound, "attachment_not_found", err.Error())
 	}
 	defer img.Close()
-	data, err := io.ReadAll(img.File)
+	data, err := io.ReadAll(io.LimitReader(img.File, provider.MaxImageAttachmentBytes+1))
 	if err != nil {
 		return virtualGateJSONError(http.StatusInternalServerError, "attachment_read_failed", err.Error())
 	}
+	if len(data) > provider.MaxImageAttachmentBytes {
+		return virtualGateJSONError(http.StatusRequestEntityTooLarge, "attachment_too_large", control.ErrImageAttachmentTooLarge.Error())
+	}
 	header := http.Header{}
 	header.Set("Cache-Control", "private, max-age=3600")
+	header.Set("Content-Disposition", control.AttachmentContentDisposition(img.Name))
+	header.Set("X-Content-Type-Options", "nosniff")
 	return true, http.StatusOK, img.Mime, data, header
 }
 
