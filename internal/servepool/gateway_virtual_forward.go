@@ -15,6 +15,55 @@ import (
 	"reasonix/internal/config"
 )
 
+// Virtual status hooks are unscoped. An explicit read gets only its target identity.
+func (g *Gateway) serveVirtualStatus(w http.ResponseWriter, r *http.Request, id string, src *VirtualSource) {
+	if path := r.URL.Query().Get("session"); path != "" {
+		writeJSON(w, map[string]any{
+			"virtual": true, "gateway": true, "sessionPath": path,
+			"sessionName": strings.TrimSuffix(filepath.Base(path), ".jsonl"),
+		})
+		return
+	}
+	if src.Status != nil {
+		view, err := src.Status()
+		if err != nil {
+			writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, view)
+		return
+	}
+	view := map[string]any{
+		"label":   "virtual project (" + id + ")",
+		"gateway": true,
+		"virtual": true,
+		"running": false,
+		"plan":    false,
+	}
+	g.virtualMu.Lock()
+	bound := g.virtualCur[id]
+	g.virtualMu.Unlock()
+	if bound != "" {
+		view["sessionName"] = strings.TrimSuffix(filepath.Base(bound), ".jsonl")
+		view["sessionPath"] = bound
+	}
+	writeJSON(w, view)
+}
+
+// A zero window hides the gauge when no per-session reading is available.
+func (g *Gateway) serveVirtualContext(w http.ResponseWriter, r *http.Request, src *VirtualSource) {
+	if src.Context != nil && !r.URL.Query().Has("session") {
+		gauge, err := src.Context()
+		if err != nil {
+			writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, gauge)
+		return
+	}
+	writeJSON(w, map[string]int{"used": 0, "window": 0})
+}
+
 // forwardToServe forwards a request to project id's pooled serve on its
 // "/<tail>" route. Serves in token mode authenticate via the reasonix_token
 // cookie or the ?token= query (checkToken) — they do not read Authorization
@@ -111,7 +160,7 @@ func (g *Gateway) forwardVirtualTodos(w http.ResponseWriter, r *http.Request, id
 // the request forwards to the owning pooled serve so GC 代理模式 reads real
 // todos under the Global scope.
 func (g *Gateway) serveVirtualTodosRouted(w http.ResponseWriter, r *http.Request, id string, src *VirtualSource) {
-	if src.Todos != nil {
+	if src.Todos != nil && !r.URL.Query().Has("session") {
 		g.serveVirtualTodos(w, src)
 		return
 	}

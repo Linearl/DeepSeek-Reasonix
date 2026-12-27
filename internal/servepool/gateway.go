@@ -559,6 +559,9 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id = strings.TrimSpace(id)
+	if g.handleSessionTarget(w, r, id, tail) {
+		return
+	}
 	if g.mgr.IsVirtual(id) {
 		g.handleVirtual(w, r, id, tail)
 		return
@@ -586,21 +589,53 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 	g.forwardToServe(w, r, id, tail)
 }
 
-// handleVirtual serves a virtual project's requests inline from the gateway
-// process (which for the desktop is the app itself, with direct access to
-// session data): GET /sessions lists the scope, POST /resume binds the
-// current session (body {"path"}), GET /history renders the bound (or
-// ?session=) transcript, and — tl2244 session-detail expansion — GET /events
-// streams SSE, GET /status serves the session view, GET /context serves the
-// token gauge, POST /heartbeat answers the no-body 204. tl2264: POST
-// /inbox/items routes through the same desktop inbox gate a real project's
-// desktop-held session uses. tl2377: GET /models serves the model picker
-// from the app config (the GC 代理模式 menu). tl2474: POST /attachments and
-// GET /attachment forward to the pooled project serve that owns the bound
-// session, so GC 代理模式 image upload/read-back work like a real project's.
-// All file paths are confined to
-// the source's AllowedDir; unknown routes answer 501 so clients degrade
-// gracefully.
+// handleSessionTarget pins only explicit session operations. Validate before
+// the stopped-project attachment fast path, desktop gate or project spawn.
+// A true result means the gateway has already answered the request.
+func (g *Gateway) handleSessionTarget(w http.ResponseWriter, r *http.Request, id, tail string) bool {
+	read := r.Method == http.MethodGet && (tail == "todos" || tail == "status" || tail == "context")
+	if !read && !virtualSessionOpRoute(r.Method, tail) && !(r.Method == http.MethodPost && tail == "effort") {
+		return false
+	}
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		http.Error(w, "malformed session query", http.StatusBadRequest)
+		return true
+	}
+	if !q.Has("session") {
+		return false
+	}
+	path := strings.TrimSpace(q.Get("session"))
+	var dir string
+	if g.mgr.IsVirtual(id) {
+		src := g.virtualSource(id)
+		if src == nil {
+			return false // handleVirtual reports the unavailable source
+		}
+		if path != "" {
+			resolved, ok, ambiguous := g.virtualSelectedSessionPath(r, id, src)
+			if ambiguous {
+				writeJSONStatus(w, http.StatusConflict, ambiguousSessionBody())
+				return true
+			}
+			if ok {
+				path, dir = resolved, filepath.Dir(resolved)
+			}
+		}
+	} else {
+		dir = config.ProjectSessionDir(g.mgr.Root(id))
+	}
+	if !serve.PinSessionTarget(r, dir, path) {
+		writeJSONStatus(w, http.StatusConflict, map[string]string{
+			"error": "session target does not match this project or binding", "code": "session_mismatch",
+		})
+		return true
+	}
+	return false
+}
+
+// handleVirtual serves the registered virtual routes inline, forwarding
+// session operations to the owning project when the desktop declines.
 func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail string) {
 	src := g.virtualSource(id)
 	if src == nil {
@@ -615,7 +650,7 @@ func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail
 	case r.Method == http.MethodGet && tail == "status":
 		g.serveVirtualStatus(w, r, id, src)
 	case r.Method == http.MethodGet && tail == "context":
-		g.serveVirtualContext(w, src)
+		g.serveVirtualContext(w, r, src)
 	case r.Method == http.MethodGet && tail == "todos":
 		// tl2474/tl2475 Q6+A5 hook→forward chain; tl2531 adds the desktop
 		// gate first for the Global-native family.
@@ -839,58 +874,6 @@ func (g *Gateway) serveVirtualEvents(w http.ResponseWriter, r *http.Request, src
 			return
 		}
 	}
-}
-
-// serveVirtualStatus answers GET /p/<id>/status with the virtual view. The
-// Status hook replaces the view wholesale when registered; the default view
-// carries the fields the real serve's status carries for a virtual scope:
-// no foreground controller exists, so running=false and the identity comes
-// from the virtual id; a resumed session surfaces as sessionName/sessionPath
-// (same field names as serve's status view) so remote clients can show what
-// is bound.
-func (g *Gateway) serveVirtualStatus(w http.ResponseWriter, r *http.Request, id string, src *VirtualSource) {
-	if src.Status != nil {
-		view, err := src.Status()
-		if err != nil {
-			writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
-			return
-		}
-		writeJSON(w, view)
-		return
-	}
-	view := map[string]any{
-		"label":   "virtual project (" + id + ")",
-		"gateway": true,
-		"virtual": true,
-		"running": false,
-		"plan":    false,
-	}
-	g.virtualMu.Lock()
-	bound := g.virtualCur[id]
-	g.virtualMu.Unlock()
-	if bound != "" {
-		view["sessionName"] = strings.TrimSuffix(filepath.Base(bound), ".jsonl")
-		view["sessionPath"] = bound
-	}
-	writeJSON(w, view)
-}
-
-// serveVirtualContext answers GET /p/<id>/context with {"used","window"} in
-// the real serve's shape. The Context hook supplies real numbers when wired;
-// the default is the zero pair — the wire shape serve uses for "no data yet",
-// which remote clients render by hiding the gauge (a zero window divides no
-// progress bar), never as a misleading "0% of a 0 window".
-func (g *Gateway) serveVirtualContext(w http.ResponseWriter, src *VirtualSource) {
-	if src.Context != nil {
-		gauge, err := src.Context()
-		if err != nil {
-			writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
-			return
-		}
-		writeJSON(w, gauge)
-		return
-	}
-	writeJSON(w, map[string]int{"used": 0, "window": 0})
 }
 
 // serveVirtualTodos answers GET /p/<id>/todos for a virtual project

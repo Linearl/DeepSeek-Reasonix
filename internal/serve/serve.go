@@ -657,25 +657,25 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /events", s.events)
 	mux.HandleFunc("GET /runtime-states", s.runtimeStates)
 	mux.HandleFunc("GET /history", s.history)
-	mux.HandleFunc("GET /context", s.context)
-	mux.HandleFunc("POST /submit", s.submit)
+	mux.HandleFunc("GET /context", s.sessionTarget(s.context))
+	mux.HandleFunc("POST /submit", s.sessionTarget(s.submit))
 	s.registerInboxRoutes(mux)
 	s.registerBusRoutes(mux)
 	mux.HandleFunc("GET /projects", s.listProjects)
-	mux.HandleFunc("POST /attachments", s.uploadAttachment)
-	mux.HandleFunc("GET /attachment", s.attachmentImage)
+	mux.HandleFunc("POST /attachments", s.sessionTarget(s.uploadAttachment))
+	mux.HandleFunc("GET /attachment", s.sessionTarget(s.attachmentImage))
 	mux.HandleFunc("POST /cancel", s.foregroundMutation(s.cancel))
 	mux.HandleFunc("POST /approve", s.foregroundMutation(s.approve))
 	mux.HandleFunc("POST /plan-decision", s.foregroundMutation(s.planDecision))
 	mux.HandleFunc("POST /plan", s.foregroundMutation(s.plan))
-	mux.HandleFunc("POST /composer-profile", s.composerProfile)
+	mux.HandleFunc("POST /composer-profile", s.sessionTarget(s.composerProfile))
 	mux.HandleFunc("POST /compact", s.foregroundMutation(s.compact))
 	mux.HandleFunc("POST /new", s.newSession)
 	mux.HandleFunc("POST /clear", s.clearSession)
 	mux.HandleFunc("POST /rewind", s.rewind)
 	mux.HandleFunc("POST /fork", s.fork)
 	mux.HandleFunc("POST /summarize", s.foregroundMutation(s.summarize))
-	mux.HandleFunc("POST /tool-approval-mode", s.foregroundMutation(s.toolApprovalMode))
+	mux.HandleFunc("POST /tool-approval-mode", s.sessionTarget(s.foregroundMutation(s.toolApprovalMode)))
 	mux.HandleFunc("POST /providers/reload", s.providersReload)
 	mux.HandleFunc("POST /auto-approve-tools", s.foregroundMutation(s.autoApproveTools))
 	mux.HandleFunc("POST /bypass", s.foregroundMutation(s.bypass))
@@ -690,10 +690,10 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /checkpoints", s.checkpoints)
 	mux.HandleFunc("GET /branches", s.branches)
 	mux.HandleFunc("GET /models", s.models)
-	mux.HandleFunc("POST /model", s.modelSwitch)
+	mux.HandleFunc("POST /model", s.sessionTarget(s.modelSwitch))
 	mux.HandleFunc("GET /model-settings", s.modelSettingsStatus)
 	mux.HandleFunc("POST /model-settings", s.applyModelSettings)
-	mux.HandleFunc("POST /effort", s.effortSwitch)
+	mux.HandleFunc("POST /effort", s.sessionTarget(s.effortSwitch))
 	mux.HandleFunc("POST /quality-floor", s.qualityFloorSwitch)
 	mux.HandleFunc("POST /extensions/reload", s.reloadExtensionsHTTP)
 	mux.HandleFunc("POST /extension-form", s.foregroundMutation(s.submitExtensionForm))
@@ -708,7 +708,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /commands", s.commands)
 	mux.HandleFunc("GET /pending-prompts", s.pendingPrompts)
 	mux.HandleFunc("GET /skills", s.skills)
-	mux.HandleFunc("GET /todos", s.todos)
+	mux.HandleFunc("GET /todos", s.sessionTarget(s.todos))
 	mux.HandleFunc("POST /delete-session", s.deleteSession)
 	mux.HandleFunc("POST /release-session", s.releaseSession)
 	mux.HandleFunc("POST /takeover-session", s.takeoverSession)
@@ -1161,7 +1161,14 @@ func (s *Server) historyView(r *http.Request) []historyMessage {
 // context returns the prompt-vs-window gauge numbers. Supports ETag caching
 // so reconnecting clients avoid re-fetching unchanged context data.
 func (s *Server) context(w http.ResponseWriter, r *http.Request) {
+	s.bindMu.Lock()
+	if err := s.expectedSessionErrorLocked(r); err != nil {
+		s.bindMu.Unlock()
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
 	used, window := s.ctl().ContextSnapshot()
+	s.bindMu.Unlock()
 	writeJSONCached(w, r, map[string]int{"used": used, "window": window})
 }
 
@@ -1600,33 +1607,9 @@ func (s *Server) models(w http.ResponseWriter, _ *http.Request) {
 // status returns a combined status snapshot. The desktop's runtime-only path
 // skips provider balance IO while retaining all reconciliation fields.
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
-	// A spectator watching a session a local runtime owns selects it
-	// explicitly; report the file-backed read-only view instead of the
-	// foreground controller's.
 	if raw := r.URL.Query().Get("session"); raw != "" {
-		if path, err := s.resolveSessionPath(raw); err == nil {
-			held := s.sessionMirrored(path) || leaseHeldByForeignRuntime(path)
-			if !held {
-				if view, ok := s.ownedRuntimeStatusView(path); ok {
-					// tl1854 R1: the takeover-poll fields must ride EVERY
-					// ?session= view. This early return is the main remote
-					// takeover path — the phone /resumes the target before
-					// taking it over, so the target IS this serve's own bound
-					// session and ownedRuntimeStatusView hits — and skipping
-					// s.decorateTakeoverStatus here left a 202 poller reading a
-					// field-less view until its window expired (handoff
-					// GC-远程接管设计缺口 §3.2). The other two branches decorate
-					// inside statusViewForPath; behavior there is unchanged.
-					writeJSON(w, s.decorateTakeoverStatus(path, view))
-					return
-				}
-			}
-			writeJSON(w, s.statusViewForPath(path, held))
-			if s.sessionMirrored(path) {
-				s.maybeAutoReclaimMirrored(path)
-			}
-			return
-		}
+		s.selectedSessionStatus(w, raw)
+		return
 	}
 	// Session rotations publish the controller path and executor Session while
 	// holding bindMu. Read the combined snapshot in that same binding epoch so
@@ -2413,14 +2396,21 @@ func (s *Server) skills(w http.ResponseWriter, _ *http.Request) {
 
 // todos returns the canonical task list (latest todo_write state merged with
 // complete_step advances) so the frontend can render a live task panel.
-func (s *Server) todos(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) todos(w http.ResponseWriter, r *http.Request) {
 	type todoItem struct {
 		Content    string `json:"content"`
 		Status     string `json:"status"`
 		ActiveForm string `json:"activeForm,omitempty"`
 		Level      int    `json:"level,omitempty"`
 	}
+	s.bindMu.Lock()
+	if err := s.expectedSessionErrorLocked(r); err != nil {
+		s.bindMu.Unlock()
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
 	raw := s.ctl().Todos()
+	s.bindMu.Unlock()
 	out := make([]todoItem, len(raw))
 	for i, t := range raw {
 		out[i] = todoItem{Content: t.Content, Status: t.Status, ActiveForm: t.ActiveForm, Level: t.Level}
