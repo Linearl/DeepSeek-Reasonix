@@ -146,13 +146,13 @@ func inboxReceiptPayload(operationKey, tabID, sessionPath string, rec InboxRecei
 func (a *App) enqueueInboxSteerForTarget(target InboxTargetView, turnID, display, submit, key, source string) (InboxReceiptView, error) {
 	turnID = strings.TrimSpace(turnID)
 	if turnID == "" || target.Remote {
-		return InboxReceiptView{}, inboxNotSubmitted(fmt.Errorf("a local turnId is required"))
+		return InboxReceiptView{}, &inboxCodedError{code: "inbox_steer_rejected", cause: fmt.Errorf("a local turnId is required")}
 	}
 	a.runtimeAdmissionMu.RLock()
 	defer a.runtimeAdmissionMu.RUnlock()
 	current, err := a.captureInboxTarget(target.TabID, target.SessionPath)
 	if err != nil || current != target {
-		return InboxReceiptView{}, inboxNotSubmitted(fmt.Errorf("inbox target changed"))
+		return InboxReceiptView{}, &inboxCodedError{code: "steer_target_changed", cause: fmt.Errorf("inbox target changed")}
 	}
 	ctrl, err := a.inboxCtrl(target.TabID)
 	if err != nil {
@@ -160,13 +160,13 @@ func (a *App) enqueueInboxSteerForTarget(target InboxTargetView, turnID, display
 	}
 	status := ctrl.RuntimeStatus()
 	if !status.Running || status.TurnID != turnID {
-		return InboxReceiptView{}, inboxNotSubmitted(fmt.Errorf("turn is no longer active for the target tab"))
+		return InboxReceiptView{}, &inboxCodedError{code: "steer_not_running", cause: fmt.Errorf("turn is no longer active for the target tab")}
 	}
 	strict, ok := ctrl.(interface {
 		TryEnqueueStrictSteerForTurn(string, control.InboxRequest) (sessioninbox.InboxReceipt, error)
 	})
 	if !ok {
-		return InboxReceiptView{}, inboxNotSubmitted(fmt.Errorf("strict steer is unavailable"))
+		return InboxReceiptView{}, &inboxCodedError{code: "inbox_steer_rejected", cause: fmt.Errorf("strict steer is unavailable")}
 	}
 	rec, err := strict.TryEnqueueStrictSteerForTurn(turnID, control.InboxRequest{
 		ExpectedSessionPath: target.SessionPath, Intent: sessioninbox.IntentSteer,
@@ -244,6 +244,9 @@ func (a *App) gatewayTabInboxSubmit(tabID, deviceID string, body []byte) servepo
 	target, err := a.CaptureInboxTarget(tabID, session)
 	if err != nil {
 		reg.releaseIfPending(key)
+		if intent == "steer" {
+			return gatewayInboxCoded(http.StatusConflict, "steer_target_changed", err.Error())
+		}
 		return gatewayInboxCoded(http.StatusConflict, "inbox_not_submitted", err.Error())
 	}
 	if bindVersion != "" && tabBindVersion(target.Generation) != bindVersion {
