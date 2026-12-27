@@ -14,6 +14,7 @@ import (
 
 	"reasonix/internal/config"
 	"reasonix/internal/i18n"
+	"reasonix/internal/secperm"
 	"reasonix/internal/servepool"
 )
 
@@ -123,7 +124,16 @@ func loadOrCreateGatewayTokenCLI() string {
 		}
 	}
 	tok := servepool.RandomToken()
+	writeGatewayTokenFileCLI(path, tok)
+	return tok
+}
+
+// writeGatewayTokenFileCLI writes the token and hardens the file's ACL
+// (tl2543, same contract as the desktop-side writeGatewayTokenFile: os.WriteFile's
+// 0600 does not tighten a Windows DACL; hardening failures only WARN and
+// count, never failing the token write).
+func writeGatewayTokenFileCLI(path, tok string) {
 	_ = os.MkdirAll(filepath.Dir(path), 0o755)
 	_ = os.WriteFile(path, []byte(tok), 0o600)
-	return tok
+	secperm.HardenFileBestEffort(secperm.KindGatewayToken, path)
 }

@@ -255,8 +255,11 @@ func assertEnvACLRedone(t *testing.T, path string) {
 		if !strings.HasPrefix(sddl, "D:P") {
 			t.Fatalf("copied .env SDDL should start with a protected DACL: %s", sddl)
 		}
-		if strings.Count(sddl, "(A;") != 2 {
-			t.Fatalf("copied .env should carry exactly two ACEs (user+SYSTEM): %s", sddl)
+		// tl2543: the protected contract is three grants now — user+SYSTEM+
+		// Administrators (the Administrators ACE is inert for the un-elevated
+		// desktop token and keeps legitimately elevated tools working).
+		if strings.Count(sddl, "(A;") != 3 {
+			t.Fatalf("copied .env should carry exactly three ACEs (user+SYSTEM+Administrators): %s", sddl)
 		}
 		if !strings.Contains(sddl, ";SY)") && !strings.Contains(sddl, "SY") {
 			t.Fatalf("SYSTEM grant missing: %s", sddl)
