@@ -30,7 +30,7 @@ const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></
   pretendToBeVisual: true,
   url: "http://localhost/",
 });
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 Object.assign(globalThis, {
   window: dom.window,
   document: dom.window.document,

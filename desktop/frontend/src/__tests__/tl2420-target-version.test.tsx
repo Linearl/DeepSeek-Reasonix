@@ -12,7 +12,7 @@ const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></
 });
 globalThis.document = dom.window.document as unknown as Document;
 globalThis.window = dom.window as unknown as Window & typeof globalThis;
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 // navigator 是 Node/undici 只读 getter——jsdom 实例经 window 透传即可，不覆盖。
 try { Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true }); } catch { /* 只读环境降级：组件不触达 navigator */ }
 globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);

@@ -137,7 +137,7 @@ const renderDialog = (initial?: ModelDetailsDraft) => root.render(<LocaleProvide
 </LocaleProvider>);
 const dialog = () => document.querySelector("dialog");
 const submit = async () => act(async () => { dialog()!.querySelector("form")!.dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true })); });
-const openDialog = async (initial?: Record<string, unknown>) => {
+const openDialog = async (initial?: ModelDetailsDraft) => {
   await act(async () => renderDialog(initial));
   for (let i = 0; i < 50 && !dialog(); i++) await new Promise((r) => setTimeout(r, 10));
 };

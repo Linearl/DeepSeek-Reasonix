@@ -45,7 +45,7 @@ const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></
   pretendToBeVisual: true,
   url: "http://localhost/",
 });
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 Object.assign(globalThis, {
   window: dom.window,
   document: dom.window.document,
@@ -139,8 +139,9 @@ async function mountShelf(items: Array<{ id: string; text?: string; submitText?:
 
 async function click(button: HTMLButtonElement | null): Promise<void> {
   const states = Array.from(document.querySelectorAll("button")).map((b) => `${b.getAttribute("aria-label")}:${b.disabled ? "disabled" : "enabled"}`).join(" | ");
+  if (!button) throw new Error("Missing queue button. Available controls: " + states);
   await act(async () => {
-    button!.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    button.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
     await flush();
     await flush();
   });
