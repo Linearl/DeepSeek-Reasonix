@@ -88,6 +88,10 @@ func (a *App) startServePool(ctx context.Context) {
 		// gateway 侧 Dir(path) 仍须精确等于集合内目录（子目录/穿越仍拒）。
 		AllowedDirsFn: a.virtualGlobalAllowedDirs,
 	})
+	// tl2535: real projects answer a NOT-running GET /p/<id>/sessions inline
+	// (root-parameterized Global listing below); the desktop always has
+	// in-process session access, so the hook is unconditional here.
+	gw.SetProjectSessions(a.servePoolSessionsForRoot)
 	// Task 249: every explicit remote takeover (GC 获取所有权) prompts the
 	// desktop user before the request reaches the pooled serve — the marker
 	// watcher alone only covers the lease-conflict path.
@@ -172,15 +176,29 @@ func servePoolTimeoutsFromConfig() (spawnTimeout, idleTimeout time.Duration) {
 // globalServePoolSessions lists the desktop global-scope sessions — the same
 // directory the desktop Global tab lists (desktopSessionDir(""), i.e. the
 // global-workspace project session dir, not the legacy config.SessionDir())
-// — in the wire shape the gateway serves for virtual projects. It reuses the
-// history panel's catalog-backed listing so titles, turn counts, and ordering
-// match what the desktop UI shows. An unresolvable session directory is an
-// error (tl2212): the gateway must not mistake "cannot see the data" for
-// "no sessions yet".
+// — in the wire shape the gateway serves for virtual projects.
 func (a *App) globalServePoolSessions() ([]servepool.SessionEntry, error) {
-	dir := desktopSessionDir("")
+	return a.servePoolSessionsForRoot("")
+}
+
+// servePoolSessionsForRoot is globalServePoolSessions with the workspace
+// root as a parameter (tl2535): the empty root keeps the exact Global
+// virtual-scope behavior above, and a project root lists that project's
+// session directory — the read the gateway now serves inline for a
+// NOT-running real project's GET /p/<id>/sessions (the desktop registers
+// this method as the gateway's ProjectSessions hook in startServePool).
+// One implementation for both scopes (no second truth): the same
+// catalog-backed listing the history panel uses, so titles, turn counts,
+// and ordering match what the desktop sidebar shows, and Running/Current
+// carry the desktop's own tab holdings — a dead serve's leftover lease
+// markers are never consulted, so a stale on-disk open marker can never
+// render as "running" (the Global path's existing 口径, now shared).
+// An unresolvable session directory is an error (tl2212): the gateway must
+// not mistake "cannot see the data" for "no sessions yet".
+func (a *App) servePoolSessionsForRoot(workspaceRoot string) ([]servepool.SessionEntry, error) {
+	dir := desktopSessionDir(workspaceRoot)
 	if strings.TrimSpace(dir) == "" {
-		return nil, fmt.Errorf("global session directory unavailable")
+		return nil, fmt.Errorf("session directory unavailable for workspace root %q", workspaceRoot)
 	}
 	metas := a.listSessionsFromDir(dir, "")
 	// 20261214: resolve topic-group titles once per list call (same helper as
@@ -188,11 +206,11 @@ func (a *App) globalServePoolSessions() ([]servepool.SessionEntry, error) {
 	// desktop sidebar shows. Unfiled topics stay empty.
 	sessionGroupTitleByTopic := loadSessionGroupTitles()
 	// 20261216 tl2217: resolve desktop sidebar labels once per list call —
-	// the same serve.LoadTopicLabels the real project list uses. Empty root
-	// selects the global topic registry (config.DesktopTopicStatePath("") →
-	// <state>/desktop/topic-state-v1.sqlite), matching the GC-side path fix
-	// 2727d4869a. Sessions without a registry entry stay empty.
-	topicLabelByTopic := serve.LoadTopicLabels("")
+	// the same serve.LoadTopicLabels the real project list uses. The empty
+	// root selects the global topic registry (GC-side path fix 2727d4869a);
+	// a project root selects that project's registry, the same per-root call
+	// the project serve's own list makes. Sessions without a registry stay empty.
+	topicLabelByTopic := serve.LoadTopicLabels(workspaceRoot)
 	out := make([]servepool.SessionEntry, 0, len(metas))
 	for _, m := range metas {
 		name := strings.TrimSuffix(filepath.Base(m.Path), ".jsonl")
@@ -203,8 +221,26 @@ func (a *App) globalServePoolSessions() ([]servepool.SessionEntry, error) {
 		if strings.TrimSpace(title) == "" {
 			title = m.TopicTitle
 		}
-		if strings.TrimSpace(title) == "" {
+		// tl2535: a stem-derived title is the "no real title" mark — prefer
+		// the preview the serve's own list would show, so stopped vs started
+		// reads agree.
+		if title != "" && title == agent.SessionPathStem(m.Path) {
+			title = ""
+		}
+		if strings.TrimSpace(title) == "" && m.TurnsState != "unknown" {
 			title = m.Preview
+		}
+		if strings.TrimSpace(title) == "" {
+			// Indexing window (tl2474 P2's unknown row): the Preview slot is
+			// only a file-name stamp, so recompute the serve's own fallback
+			// title (first user message) — the two lists must agree (tl2535).
+			if first, _, cached := agent.SessionPreviewCached(m.Path); cached && strings.TrimSpace(first) != "" {
+				title = first
+			} else if first, _ := agent.SessionPreview(m.Path); strings.TrimSpace(first) != "" {
+				title = first
+			} else {
+				title = m.Preview
+			}
 		}
 		if r := []rune(title); len(r) > 50 {
 			title = string(r[:47]) + "..."
