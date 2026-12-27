@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
+import type { ModelDetailsDraft } from "../components/ProviderModelDialog";
+import type { ProviderModelCapabilityView, ProviderModelOverrideView, ProviderView } from "../lib/types";
 
 // tl2526 生图能力调通返修批：输出能力声明（capability-driven）+ 智能识别按钮。
 // 判定权威=勾选（弹窗输出枚举），名称特征只做智能识别的**预填默认值**，
@@ -49,19 +51,19 @@ ok(applied.outputImage === true && applied.outputText === null && applied.output
 ok(applied.vision === null && applied.audio === null, "output declarations do not touch input capabilities");
 
 // ── 3. 智能识别按钮（ProviderModelsEditor）+ 无隐式触发钉 ──
-let provider: Record<string, unknown> = {
+let provider: ProviderView = {
   name: "relay", kind: "openai", baseUrl: "https://relay.example.com/v1",
-  models: ["gpt-6", "gpt-image-2", "deepseek-v4-flash"],
-  modelOverrides: [], modelCapabilities: [], visionModels: [], visionCapability: "configurable", contextWindow: 200000,
+  builtIn: false, added: true, models: ["gpt-6", "gpt-image-2", "deepseek-v4-flash"],
+  modelOverrides: [], modelCapabilities: [], visionModels: [], visionModelsConfigured: false, visionCapability: "configurable", modelsUrl: "", default: "gpt-6", apiKeyEnv: "", keySet: false, balanceUrl: "", contextWindow: 200000, reasoningProtocol: "", thinking: "", supportedEfforts: [], defaultEffort: "",
 };
 let changes = 0;
-let resolveFetch: ((value: unknown) => void) | undefined;
+let resolveFetch: ((value: ProviderModelCapabilityView[]) => void) | undefined;
 let lastModels: string[] | undefined;
-let lastOverrides: Array<Record<string, unknown>> | undefined;
-const render = () => root.render(<LocaleProvider><ProviderModelsEditor provider={provider as never} disabled={false} canFetch
+let lastOverrides: ProviderModelOverrideView[] | undefined;
+const render = () => root.render(<LocaleProvider><ProviderModelsEditor provider={provider} disabled={false} canFetch
   onFetch={() => new Promise((resolve) => { resolveFetch = resolve; })}
   onTest={() => new Promise(() => undefined)}
-  onChange={(models, modelOverrides) => { changes++; lastModels = models as string[]; lastOverrides = modelOverrides as Array<Record<string, unknown>>; provider = { ...provider, models, modelOverrides }; render(); }}
+  onChange={(models, modelOverrides, modelCapabilities) => { changes++; lastModels = models; lastOverrides = modelOverrides; provider = { ...provider, models, modelOverrides, modelCapabilities }; render(); }}
 /></LocaleProvider>);
 const clickButton = async (testId: string) => {
   const button = document.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`);
@@ -83,7 +85,7 @@ const chatOverride = lastOverrides?.find((item) => item.model === "gpt-6");
 const plainOverride = lastOverrides?.find((item) => item.model === "deepseek-v4-flash");
 ok(chatOverride === undefined && plainOverride === undefined, "non-matching enabled rows stay untouched (add-only, no reset)");
 ok((lastModels ?? []).length === 3, "smart fill never changes the enabled set");
-ok(document.querySelector('[data-testid="smart-fill-feedback"]')?.textContent?.includes("1"), "feedback reports the prefilled count");
+ok(document.querySelector('[data-testid="smart-fill-feedback"]')?.textContent?.includes("1") ?? false, "feedback reports the prefilled count");
 
 // 识别后行内一眼可见：输出徽章出现。
 await act(async () => render());
@@ -96,17 +98,17 @@ await act(async () => {
 });
 await act(async () => { resolveFetch?.([]); });
 ok(changes === smartChanges, "refresh triggers zero capability writes (no-implicit-trigger pin)");
-ok(!(provider.modelOverrides as Array<Record<string, unknown>>).some((item) => item.model === "deepseek-v4-flash"), "refresh adds no capability declarations (no-implicit-trigger pin)");
+ok(!(provider.modelOverrides ?? []).some((item) => item.model === "deepseek-v4-flash"), "refresh adds no capability declarations (no-implicit-trigger pin)");
 
 // ── 4. 上区列表行徽章：声明 → 生图徽章压掉「未识别」；未声明 → 原样 ──
-const renderPicker = (overrides: Array<Record<string, unknown>>) => root.render(
+const renderPicker = (overrides: ProviderModelOverrideView[]) => root.render(
   <LocaleProvider><Picker
     candidates={["gpt-image-2", "deepseek-v4-flash"]}
     selectedModels={[]}
     visionModels={[]}
     visionModelsConfigured={false}
     modelCapabilities={[]}
-    modelOverrides={overrides as never}
+    modelOverrides={overrides}
     contextWindows={{}}
     disabled={false}
     onToggleModel={() => undefined}
@@ -115,7 +117,7 @@ const renderPicker = (overrides: Array<Record<string, unknown>>) => root.render(
     onInvert={() => undefined}
   /></LocaleProvider>);
 const badgeTexts = () => Array.from(document.querySelectorAll(".provider-model-draft__capabilities span")).map((span) => span.textContent?.trim());
-await act(async () => renderPicker([{ model: "gpt-image-2", outputImage: true }]));
+await act(async () => renderPicker([{ model: "gpt-image-2", reasoningProtocol: "", supportedEfforts: [], defaultEffort: "", outputImage: true }]));
 const badges = badgeTexts();
 ok(badges.filter((b) => b === "Image gen").length === 1, "declared row shows the 生图 badge");
 ok(badges.filter((b) => b === "Image capability unknown").length === 1, "the declared row suppresses 未识别 while the undeclared row keeps its own");
@@ -124,13 +126,13 @@ const plainBadges = badgeTexts();
 ok(!plainBadges.includes("Image gen"), "undeclared rows never show the 生图 badge");
 
 // ── 5. 弹窗输出枚举：默认态 + 勾图片 apply 携带声明 + 声明态中性文案 ──
-let draft: Record<string, unknown> | undefined;
-const renderDialog = (initial?: Record<string, unknown>) => root.render(<LocaleProvider>
+let draft: ModelDetailsDraft | undefined;
+const renderDialog = (initial?: ModelDetailsDraft) => root.render(<LocaleProvider>
   <ProviderModelDialog
     candidates={["gpt-image-2"]} contextDefault={undefined} highSpeedSwitchOn={false} busy={false}
-    initial={initial as never}
+    initial={initial}
     onClose={() => undefined}
-    onApply={(value: never) => { draft = value as Record<string, unknown>; }}
+    onApply={(value) => { draft = value; }}
   />
 </LocaleProvider>);
 const dialog = () => document.querySelector("dialog");
