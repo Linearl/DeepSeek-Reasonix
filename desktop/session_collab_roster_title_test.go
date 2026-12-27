@@ -32,6 +32,11 @@ func TestListAddressableSessionsUsesScopedSidebarTopicTitles(t *testing.T) {
 		meta.Scope = "project"
 		meta.WorkspaceRoot = projectRoot
 	})
+	legacyArchivedPath := seedSessionFileWithMeta(t, config.ArchiveDir(), "legacy-archived-project.jsonl", func(meta *agent.BranchMeta) {
+		meta.TopicID = topicID
+		meta.TopicTitle = "Historical legacy archive title"
+		meta.Scope = "project"
+	})
 	if err := desktopTopicState.SetTitle("", topicID, "Current global title", topicTitleSourceManual); err != nil {
 		t.Fatal(err)
 	}
@@ -41,9 +46,10 @@ func TestListAddressableSessionsUsesScopedSidebarTopicTitles(t *testing.T) {
 
 	rows := NewApp().ListAddressableSessions()
 	want := map[string]string{
-		globalPath:   "Current global title",
-		projectPath:  "Current project title",
-		archivedPath: "Current project title",
+		globalPath:         "Current global title",
+		projectPath:        "Current project title",
+		archivedPath:       "Current project title",
+		legacyArchivedPath: "Historical legacy archive title",
 	}
 	for _, row := range rows {
 		if title, ok := want[row.SessionPath]; ok {
