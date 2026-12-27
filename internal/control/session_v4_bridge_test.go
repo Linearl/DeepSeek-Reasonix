@@ -81,6 +81,13 @@ func TestSessionV4BridgeAppendMetadataProjectsLatestSettings(t *testing.T) {
 	if projection.ModelRef != "provider/model" || projection.Effort != "high" || projection.ApprovalMode != "auto" {
 		t.Fatalf("session metadata = model %q effort %q approval %q", projection.ModelRef, projection.Effort, projection.ApprovalMode)
 	}
+	if err := bridge.AppendMetadata(context.Background(), path, "provider/next", "", ""); err != nil {
+		t.Fatalf("AppendMetadata auto reset: %v", err)
+	}
+	projection = runtime.Snapshot().Session.Projection
+	if projection.ModelRef != "provider/next" || projection.Effort != "auto" || projection.ApprovalMode != "auto" {
+		t.Fatalf("reset metadata = model %q effort %q approval %q", projection.ModelRef, projection.Effort, projection.ApprovalMode)
+	}
 }
 
 func TestSessionV4BridgeSyncSurvivesTranscriptChangeAndRebuild(t *testing.T) {

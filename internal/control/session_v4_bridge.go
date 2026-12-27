@@ -358,8 +358,12 @@ func (b *SessionV4Bridge) AppendMetadata(ctx context.Context, agentPath, modelRe
 	if strings.TrimSpace(modelRef) != "" {
 		body["modelRef"] = strings.TrimSpace(modelRef)
 	}
-	if strings.TrimSpace(effort) != "" {
-		body["effort"] = strings.TrimSpace(effort)
+	if strings.TrimSpace(effort) != "" || strings.TrimSpace(modelRef) != "" {
+		effort = strings.TrimSpace(effort)
+		if effort == "" {
+			effort = "auto"
+		}
+		body["effort"] = effort
 	}
 	if strings.TrimSpace(approvalMode) != "" {
 		body["approvalMode"] = strings.TrimSpace(approvalMode)

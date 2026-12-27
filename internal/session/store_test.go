@@ -367,6 +367,30 @@ func TestSessionMetadataProjectionKeepsLatestValuesAndRejectsEmptyPayload(t *tes
 	}
 }
 
+func TestSessionMetadataProjectionDistinguishesOmittedEffortFromExplicitReset(t *testing.T) {
+	projection, err := Project([]Commit{{Events: []Event{
+		{Kind: "session/metadata", Optional: true, Payload: json.RawMessage(`{"effort":"high"}`)},
+		{Kind: "session/metadata", Optional: true, Payload: json.RawMessage(`{"modelRef":"provider/next"}`)},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if projection.Effort != "high" {
+		t.Fatalf("omitted effort overwrote prior value: got %q, want high", projection.Effort)
+	}
+
+	projection, err = Project([]Commit{{Events: []Event{
+		{Kind: "session/metadata", Optional: true, Payload: json.RawMessage(`{"effort":"high"}`)},
+		{Kind: "session/metadata", Optional: true, Payload: json.RawMessage(`{"effort":""}`)},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if projection.Effort != "" {
+		t.Fatalf("explicit effort reset = %q, want empty", projection.Effort)
+	}
+}
+
 func TestCatalogMetadataCarriesLatestSessionSettings(t *testing.T) {
 	metadata := metadataFromProjection(Manifest{SessionID: "session-1"}, 9, Projection{
 		ModelRef: "provider/model", Effort: "high", ApprovalMode: "auto",
