@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -492,6 +493,8 @@ const (
 // never authoritative over a later frame.
 type TabPromptsSnapshot struct {
 	TabID        string           `json:"tabId"`
+	BindVersion  string           `json:"bindVersion"`
+	SessionPath  string           `json:"sessionPath"`
 	Status       string           `json:"status"` // "complete" | "partial"
 	Requests     []TabPromptEntry `json:"requests"`
 	TurnEventSeq uint64           `json:"turnEventSeq"`
@@ -506,11 +509,13 @@ type TabPromptsSnapshot struct {
 // (cancelled / timed out / ended / restart / never existed) — cannot confirm,
 // never a guess.
 type TabPromptDetailResponse struct {
-	TabID     string `json:"tabId"`
-	RequestID string `json:"requestId"`
-	State     string `json:"state"`
-	Kind      string `json:"kind,omitempty"`
-	TurnID    string `json:"turnId,omitempty"`
+	TabID       string `json:"tabId"`
+	BindVersion string `json:"bindVersion"`
+	SessionPath string `json:"sessionPath"`
+	RequestID   string `json:"requestId"`
+	State       string `json:"state"`
+	Kind        string `json:"kind,omitempty"`
+	TurnID      string `json:"turnId,omitempty"`
 	// Pending arm detail (same shape as snapshot entries).
 	DetailAvailable bool                `json:"detailAvailable"`
 	Tool            string              `json:"tool,omitempty"`
@@ -543,7 +548,7 @@ func (g *Gateway) handleTabPrompts(w http.ResponseWriter, _ *http.Request, tabID
 }
 
 // handleTabPromptDetail answers GET /tabs/<id>/prompts/<requestId>.
-func (g *Gateway) handleTabPromptDetail(w http.ResponseWriter, _ *http.Request, tabID, requestID string) {
+func (g *Gateway) handleTabPromptDetail(w http.ResponseWriter, r *http.Request, tabID, requestID string) {
 	if g.tabBridge == nil {
 		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{
 			"error": "desktop tab bridge is not wired",
@@ -558,9 +563,32 @@ func (g *Gateway) handleTabPromptDetail(w http.ResponseWriter, _ *http.Request, 
 		})
 		return
 	}
-	resp := g.tabBridge.TabPromptDetail(strings.TrimSpace(tabID), requestID)
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "invalid prompt query", "code": "invalid_query"})
+		return
+	}
+	tabID = strings.TrimSpace(tabID)
+	resp := g.tabBridge.TabPromptDetail(tabID, requestID)
+	// Check the actual returned row, including a final recorded on an earlier
+	// turn. Never borrow the foreground turn or a second /tabs read.
+	if resp.Code == "" && (query.Has("expectedBindVersion") || query.Has("expectedSessionPath") || query.Has("expectedTurnId")) {
+		row, ok := resp.Payload.(TabPromptDetailResponse)
+		if !ok || row.TabID != tabID || row.RequestID != requestID ||
+			!matchesPromptQuery(query, "expectedBindVersion", row.BindVersion) ||
+			!matchesPromptQuery(query, "expectedSessionPath", row.SessionPath) {
+			resp = TabBridgeResponse{Status: http.StatusConflict, Code: "bind_conflict", Message: "prompt binding changed"}
+		} else if query.Has("expectedTurnId") && (row.TurnID == "" || !matchesPromptQuery(query, "expectedTurnId", row.TurnID)) {
+			resp = TabBridgeResponse{Status: http.StatusConflict, Code: "turn_changed", Message: "cannot confirm the original prompt turn"}
+		}
+	}
 	writeTabBridgeResponse(w, resp, http.StatusServiceUnavailable, map[string]any{
 		"error": "prompt reconcile failed",
 		"code":  "prompts_failed",
 	})
+}
+
+func matchesPromptQuery(query url.Values, key, actual string) bool {
+	values, present := query[key]
+	return !present || len(values) == 1 && values[0] == actual
 }

@@ -63,7 +63,7 @@ func (c *Controller) resolvePlanDecisionWithFeedbackLocked(id string, action Pla
 		rollback()
 		return nil
 	}
-	c.promptOwner.Remove(id)
+	pending.turnID = c.promptOwner.Remove(id).TurnID
 	pending.kind = "plan"
 	c.recordDecisionReceipt(pending, string(action))
 	pending.reply <- approvalReply{allow: action == PlanDecisionStartExecution}

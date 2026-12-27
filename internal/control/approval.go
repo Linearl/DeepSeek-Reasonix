@@ -61,7 +61,7 @@ func (c *Controller) approveCheckedWithFeedback(id string, allow, session, persi
 	if !ok || pending.reply == nil {
 		return nil
 	}
-	c.promptOwner.Remove(id)
+	pending.turnID = c.promptOwner.Remove(id).TurnID
 	outcome := "deny"
 	if pending.tool == planApprovalTool {
 		outcome = string(PlanDecisionRevisePlan)

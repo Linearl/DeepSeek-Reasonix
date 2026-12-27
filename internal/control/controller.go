@@ -622,6 +622,7 @@ type approvalReply struct {
 
 type pendingApproval struct {
 	id           string
+	turnID       string // captured at removal for the final decision
 	tool         string
 	subject      string
 	reason       string
@@ -4333,11 +4334,11 @@ func (c *Controller) answerQuestionCheckedLocked(id string, answers []event.AskA
 		return err
 	}
 	if ok {
-		c.promptOwner.Remove(id)
+		identity := c.promptOwner.Remove(id)
 		// tl2516 ledger ride-along, before the answered/dismissed branch: the
 		// dismiss+cancel arm skips the ask receipt below, so this is the only
 		// choke point every adopted ask resolution crosses.
-		c.recordAskFinalDecision(id, answers)
+		c.recordAskFinalDecision(id, identity.TurnID, answers)
 		// An answer batch with no selections is the explicit "skip and continue
 		// chat" path. End the current turn instead of feeding a prose dismissal
 		// back to the model and trusting it not to ask again (#6869).

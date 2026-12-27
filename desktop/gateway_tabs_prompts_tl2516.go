@@ -42,13 +42,11 @@ type promptTombstoneReader interface {
 // detail is best-effort — a failed detail read demotes that entry to
 // status-only and flips the snapshot to partial (never an empty-set success).
 func (a *App) gatewayTabPrompts(tabID string) servepool.TabBridgeResponse {
-	tab, ctrl := a.tabAndCtrlByID(tabID)
-	if tab == nil {
-		return codedTabActionError(http.StatusNotFound, "tab_not_found", "no such tab")
+	target, failure := capturePromptTarget(a, tabID, promptExpectations{})
+	if failure != nil {
+		return *failure
 	}
-	if ctrl == nil {
-		return codedTabActionError(http.StatusConflict, "workspace_starting", "the tab's controller is not ready")
-	}
+	ctrl := target.ctrl
 	reader, ok := ctrl.(promptSnapshotReader)
 	if !ok {
 		return codedTabActionError(http.StatusServiceUnavailable, "prompt_snapshot_unsupported",
@@ -108,9 +106,11 @@ func (a *App) gatewayTabPrompts(tabID string) servepool.TabBridgeResponse {
 		entries = []servepool.TabPromptEntry{}
 	}
 	snap := servepool.TabPromptsSnapshot{
-		TabID:    tabID,
-		Status:   status,
-		Requests: entries,
+		BindVersion: target.bindVersion,
+		SessionPath: target.sessionPath,
+		TabID:       tabID,
+		Status:      status,
+		Requests:    entries,
 	}
 	// New/old basis is best-effort: runtimes without a RuntimeStatus simply
 	// omit the sequence (the interleaving contract leans on frame order).
@@ -120,7 +120,7 @@ func (a *App) gatewayTabPrompts(tabID string) servepool.TabBridgeResponse {
 	if len(notes) > 0 {
 		snap.Note = strings.Join(notes, "; ")
 	}
-	return servepool.TabBridgeResponse{Payload: snap}
+	return target.checkedRead(a, tabID, servepool.TabBridgeResponse{Payload: snap})
 }
 
 // snapshotQuestions maps live ask questions onto the wire shape.
@@ -148,17 +148,17 @@ func snapshotQuestions(qs []event.AskQuestion) []servepool.TabPromptQuestion {
 // pending detail, the authoritative final (ledger), resolved_unknown, or an
 // honest unknown — never a guess.
 func (a *App) gatewayTabPromptDetail(tabID, requestID string) servepool.TabBridgeResponse {
-	tab, ctrl := a.tabAndCtrlByID(tabID)
-	if tab == nil {
-		return codedTabActionError(http.StatusNotFound, "tab_not_found", "no such tab")
+	target, failure := capturePromptTarget(a, tabID, promptExpectations{})
+	if failure != nil {
+		return *failure
 	}
-	if ctrl == nil {
-		return codedTabActionError(http.StatusConflict, "workspace_starting", "the tab's controller is not ready")
-	}
+	ctrl := target.ctrl
 	requestID = strings.TrimSpace(requestID)
 	resp := servepool.TabPromptDetailResponse{
-		TabID:     tabID,
-		RequestID: requestID,
+		BindVersion: target.bindVersion,
+		SessionPath: target.sessionPath,
+		TabID:       tabID,
+		RequestID:   requestID,
 	}
 	if reader, ok := ctrl.(promptSnapshotReader); ok {
 		for _, identity := range reader.PendingPromptIdentities() {
@@ -169,28 +169,29 @@ func (a *App) gatewayTabPromptDetail(tabID, requestID string) servepool.TabBridg
 			resp.Kind = string(identity.Kind)
 			resp.TurnID = identity.TurnID
 			fillPendingDetail(ctrl, identity.Kind, requestID, &resp)
-			return servepool.TabBridgeResponse{Payload: resp}
+			return target.checkedRead(a, tabID, servepool.TabBridgeResponse{Payload: resp})
 		}
 	}
 	if ledger, ok := ctrl.(promptLedgerReader); ok {
 		if dec, found := ledger.FinalPromptDecision(requestID); found {
 			resp.State = "resolved"
+			resp.TurnID = dec.TurnID
 			resp.Kind = string(dec.Kind)
 			resp.Outcome = dec.Outcome
 			resp.Decision = decisionFaceFor(dec)
 			resp.Answers = wireAnswers(dec.Answers)
 			resp.DecidedAtUnix = dec.DecidedAtUnix
-			return servepool.TabBridgeResponse{Payload: resp}
+			return target.checkedRead(a, tabID, servepool.TabBridgeResponse{Payload: resp})
 		}
 	}
 	if tomb, ok := ctrl.(promptTombstoneReader); ok && tomb.PromptWasResolved(requestID) {
 		resp.State = "resolved_unknown"
 		resp.Note = "the request was resolved earlier; its outcome is not retrievable from this runtime"
-		return servepool.TabBridgeResponse{Payload: resp}
+		return target.checkedRead(a, tabID, servepool.TabBridgeResponse{Payload: resp})
 	}
 	resp.State = "unknown"
 	resp.Note = "the request is not pending and no authoritative final exists (cancelled, timed out, turn ended, restart, or never existed)"
-	return servepool.TabBridgeResponse{Payload: resp}
+	return target.checkedRead(a, tabID, servepool.TabBridgeResponse{Payload: resp})
 }
 
 // fillPendingDetail copies the snapshot detail arms onto a pending reconcile view.
@@ -392,15 +393,22 @@ func sortedCopy(in []string) []string {
 // to validate against, so the retry is compared against the adopted ledger
 // answers directly. Same content replays the final; different content is a
 // conflict carrying the final; a bare tombstone is resolved_unknown.
-func (a *App) reconcileDecidedAnswer(ctrl control.SessionAPI, requestID string, items []tabActionAnswerItem) (servepool.TabBridgeResponse, bool) {
+func (a *App) reconcileDecidedAnswer(ctrl control.SessionAPI, requestID string, req tabActionAnswerRequest) (servepool.TabBridgeResponse, bool) {
 	if ledger, ok := ctrl.(promptLedgerReader); ok {
 		if dec, found := ledger.FinalPromptDecision(requestID); found {
+			if req.turnChanged(dec.TurnID) {
+				return promptTurnConflict(), true
+			}
 			if dec.Kind != control.PromptAsk {
 				resp := codedTabActionError(http.StatusConflict, "kind_mismatch",
 					fmt.Sprintf("request %q was decided as a %s (%s)", requestID, dec.Kind, dec.Outcome))
 				return resp, true
 			}
-			if rawItemsMatchAnswers(dec.Answers, items) {
+			items := req.Answers
+			if len(items) == 0 && len(dec.Answers) == 1 {
+				items = []tabActionAnswerItem{{QuestionID: dec.Answers[0].QuestionID, Text: req.Text}}
+			}
+			if len(items) > 0 && rawItemsMatchAnswers(dec.Answers, items) {
 				body := map[string]any{
 					"status": "answered", "action": "answer", "requestId": requestID,
 					"answers": wireAnswers(dec.Answers), "idempotent": true, "source": "controller",
@@ -466,6 +474,9 @@ func rawItemsMatchAnswers(adopted []event.AskAnswer, items []tabActionAnswerItem
 func (a *App) reconcileDecidedRequest(ctrl control.SessionAPI, d tabPassThroughDecision) (servepool.TabBridgeResponse, bool) {
 	if ledger, ok := ctrl.(promptLedgerReader); ok {
 		if dec, found := ledger.FinalPromptDecision(d.requestID); found {
+			if d.expect.turnChanged(dec.TurnID) {
+				return promptTurnConflict(), true
+			}
 			wanted := control.PromptApproval
 			if d.action == "answer" {
 				wanted = control.PromptAsk
