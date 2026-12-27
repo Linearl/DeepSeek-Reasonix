@@ -18,10 +18,10 @@ import { act } from "react";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { en } from "../locales/en";
+import { en, type DictKey } from "../locales/en";
 import { zh } from "../locales/zh";
 import { zhTW } from "../locales/zh-TW";
-import type { SettingsView } from "../lib/types";
+import type { ProviderModelCapabilityView, ProviderView, SettingsView } from "../lib/types";
 
 const dom = new JSDOM('<!doctype html><div id="workspace"><button id="opener">Settings</button></div><div id="root"></div>', { url: "http://localhost", pretendToBeVisual: true });
 Object.assign(globalThis, {
@@ -66,7 +66,8 @@ const batchButton = (label: string) => {
   const enKeys = Object.keys(en).sort();
   assert.deepEqual(Object.keys(zh).sort(), enKeys, "zh key set mirrors en exactly");
   assert.deepEqual(Object.keys(zhTW).sort(), enKeys, "zh-TW key set mirrors en exactly");
-  for (const key of ["settings.invertModelSelection", "settings.invertMatchedModels", "settings.modelSelectionMatched", "settings.modelEnabledToggle"]) {
+  const keys: DictKey[] = ["settings.invertModelSelection", "settings.invertMatchedModels", "settings.modelSelectionMatched", "settings.modelEnabledToggle"];
+  for (const key of keys) {
     assert.ok(en[key] && zh[key] && zhTW[key], `${key} present in all three locales`);
   }
   assert.equal(en["settings.invertMatchedModels"], "Invert matched");
@@ -214,22 +215,21 @@ const batchButton = (label: string) => {
 
 // ── D. 发现模型弹窗：只追加、已添加锁定、重复 ID 只加一次 ───────────────────
 {
-  type Capability = { model: string; inputModalities: string[] };
-  let resolveFetch: ((value: Capability[]) => void) | undefined;
-  let provider = { name: "test", kind: "openai", baseUrl: "https://example.test/v1", models: ["added-a", "added-b"], modelOverrides: [], modelCapabilities: [], visionModels: [], visionCapability: "configurable", contextWindow: 1000 } as never;
+  let resolveFetch: ((value: ProviderModelCapabilityView[]) => void) | undefined;
+  let provider: ProviderView = { name: "test", kind: "openai", baseUrl: "https://example.test/v1", builtIn: false, added: true, models: ["added-a", "added-b"], modelOverrides: [], modelCapabilities: [], visionModels: [], visionModelsConfigured: false, visionCapability: "configurable", modelsUrl: "", default: "added-a", apiKeyEnv: "", keySet: false, balanceUrl: "", contextWindow: 1000, reasoningProtocol: "", thinking: "", supportedEfforts: [], defaultEffort: "" };
   let savedModels: string[] | null = null;
   const renderEditor = () => root.render(
     <LocaleProvider><ProviderModelsEditor provider={provider} disabled={false} canFetch
       onFetch={() => new Promise((resolve) => { resolveFetch = resolve; })}
       onTest={async () => ({ ok: true })}
-      onChange={(models: string[]) => { savedModels = models; provider = { ...provider, models }; renderEditor(); }}
+      onChange={(models, overrides, capabilities) => { savedModels = models; provider = { ...provider, models, modelOverrides: overrides, modelCapabilities: capabilities }; renderEditor(); }}
     /></LocaleProvider>,
   );
   await act(async () => { renderEditor(); });
   const refresh = async () => {
     const button = Array.from(document.querySelectorAll("button")).find((item) => item.textContent?.trim() === "Refresh models")!;
     await act(async () => { button.click(); });
-    await act(async () => { resolveFetch!(["added-a", "added-b", ...Array.from({ length: 6 }, (_, i) => `new-${i + 1}`), "new-1"].map((model) => ({ model, inputModalities: ["text"] }))); });
+    await act(async () => { resolveFetch!(["added-a", "added-b", ...Array.from({ length: 6 }, (_, i) => `new-${i + 1}`), "new-1"].map((model) => ({ model, inputModalities: ["text"], state: "supported", source: "test" }))); });
     await flush();
   };
   await refresh();
@@ -324,7 +324,7 @@ const batchButton = (label: string) => {
   useAppNavigationStore.getState().openPage({ kind: "settings", tab: "providers" });
   function WorkspaceBoundary({ children }: { children: React.ReactNode }) { useManagementWorkspace(workspaceRef, true); return children; }
   function RoutedSettings() {
-    const route = useAppNavigationStore((state: { page: { kind: string; tab?: string } }) => state.page);
+    const route = useAppNavigationStore((state) => state.page);
     return <SettingsPanel initialTab={route.kind === "settings" ? route.tab : undefined} desktopPlatform="linux" onClose={() => {}} onChanged={() => {}} onUseSubagent={() => {}} onNavigate={() => {}} />;
   }
   await act(async () => {
