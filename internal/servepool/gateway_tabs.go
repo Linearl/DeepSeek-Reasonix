@@ -38,6 +38,8 @@ import (
 //	                              ?key= (&session= pin); 200 confirms,
 //	                              409 receipt_unconfirmed means "cannot
 //	                              confirm", never "not enqueued"
+//	GET  /tabs/<id>/inbox         tl2507: read the exact desktop controller's
+//	                              queue, fenced by session and bindVersion
 //
 // A missing bridge (gateway started without the desktop wiring) answers 503
 // so remote clients can tell "endpoint exists, desktop side not wired" from
@@ -171,12 +173,13 @@ type TabBridge interface {
 	// authoritative final from the decision ledger, resolved-unknown
 	// (tombstoned, content gone), or unknown (never a guess).
 	TabPromptDetail(tabID, requestID string) TabBridgeResponse
-	// TabInboxSubmit answers POST /tabs/<id>/inbox (tl2515): a follow-up
-	// submission FENCED to this desktop tab. The desktop verifies the target
+	// TabInboxSubmit answers POST /tabs/<id>/inbox (tl2515/tl2507): a follow-up
+	// or exact-turn steer FENCED to this desktop tab. The desktop verifies the target
 	// at the final enqueue point; a desktop rejection NEVER forwards to a
 	// project serve — the route has no /p/ component, so the proxy path is
 	// structurally unreachable. body is {"session","input","display",
-	// "intent","idempotencyKey"}; session pins the expected session path and
+	// "intent","idempotencyKey"} (steer also requires "turnId" and
+	// "bindVersion"); session pins the expected session path and
 	// is required (it is the fence that stops a send from landing in a tab
 	// the desktop user switched away). Success renders the unified receipt
 	// payload {operationKey,tabId,sessionPath,itemId,disposition,position,
@@ -194,6 +197,10 @@ type TabBridge interface {
 	// restart loss, or target gone) and MUST NOT be read by clients as "the
 	// item was not enqueued".
 	TabInboxReceipt(tabID, key, session string) TabBridgeResponse
+	// TabInboxSnapshot reads the exact desktop controller's queue. The client
+	// echoes session and bindVersion from GET /tabs so stale or rebound tabs
+	// cannot turn a different queue into a valid empty snapshot.
+	TabInboxSnapshot(tabID, session, bindVersion string) TabBridgeResponse
 }
 
 // SetTabBridge installs the desktop tab bridge. Call before serving traffic.
@@ -379,6 +386,33 @@ func (g *Gateway) handleTabInboxSubmit(w http.ResponseWriter, r *http.Request, t
 	})
 }
 
+// handleTabInboxSnapshot answers GET /tabs/<id>/inbox (tl2507 C). The target
+// identity is required; a missing or stale identity is never an empty queue.
+func (g *Gateway) handleTabInboxSnapshot(w http.ResponseWriter, r *http.Request, tabID string) {
+	if g.tabBridge == nil {
+		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{
+			"error": "desktop tab bridge is not wired",
+			"code":  "inbox_unavailable",
+		})
+		return
+	}
+	session := strings.TrimSpace(r.URL.Query().Get("session"))
+	if session == "" {
+		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "session is required", "code": "missing_session"})
+		return
+	}
+	bindVersion := strings.TrimSpace(r.URL.Query().Get("bindVersion"))
+	if bindVersion == "" {
+		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "bindVersion is required", "code": "missing_bind_version"})
+		return
+	}
+	resp := g.tabBridge.TabInboxSnapshot(strings.TrimSpace(tabID), session, bindVersion)
+	writeTabBridgeResponse(w, resp, http.StatusConflict, map[string]any{
+		"error": "inbox snapshot failed",
+		"code":  "inbox_snapshot_failed",
+	})
+}
+
 // handleTabInboxReceipt answers GET /tabs/<id>/inbox/receipt (tl2515).
 func (g *Gateway) handleTabInboxReceipt(w http.ResponseWriter, r *http.Request, tabID string) {
 	if g.tabBridge == nil {
@@ -401,6 +435,7 @@ func (g *Gateway) handleTabInboxReceipt(w http.ResponseWriter, r *http.Request, 
 		"code":  "receipt_unconfirmed",
 	})
 }
+
 type TabPromptOption struct {
 	Label       string `json:"label"`
 	Description string `json:"description,omitempty"`

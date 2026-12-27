@@ -15,9 +15,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-		desktopremote "reasonix/desktop/internal/desktop/remote"
-"reasonix/desktop/internal/desktop/appstate"
+	"reasonix/desktop/internal/desktop/appstate"
 	"reasonix/desktop/internal/desktop/procutil"
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
@@ -749,6 +749,31 @@ func (a *App) enqueueInboxFollowupForTargetSource(target InboxTargetView, displa
 		return InboxReceiptView{}, inboxNotSubmitted(err)
 	}
 	return a.enqueueInboxWithControllerSource(target.TabID, ctrl, sessioninbox.IntentFollowup, display, submit, invocations, key, false, "", target.SessionPath, source, false, "", "")
+}
+
+// enqueueInboxSteerForTarget only injects into the current exact turn of the
+// captured desktop tab. A stale turn or binding is rejected without follow-up
+// degradation, because that would silently change the user's requested intent.
+func (a *App) enqueueInboxSteerForTarget(target InboxTargetView, turnID, display, submit, key, source string) (InboxReceiptView, error) {
+	turnID = strings.TrimSpace(turnID)
+	if turnID == "" {
+		return InboxReceiptView{}, inboxNotSubmitted(fmt.Errorf("turnId is required"))
+	}
+	a.runtimeAdmissionMu.RLock()
+	defer a.runtimeAdmissionMu.RUnlock()
+	current, err := a.captureInboxTarget(target.TabID, target.SessionPath)
+	if err != nil || current != target {
+		return InboxReceiptView{}, inboxNotSubmitted(fmt.Errorf("inbox target changed"))
+	}
+	ctrl, err := a.inboxCtrl(target.TabID)
+	if err != nil {
+		return InboxReceiptView{}, err
+	}
+	status := ctrl.RuntimeStatus()
+	if !status.Running || status.TurnID != turnID {
+		return InboxReceiptView{}, inboxNotSubmitted(fmt.Errorf("turn is no longer active for the target tab"))
+	}
+	return a.enqueueInboxWithControllerSource(target.TabID, ctrl, sessioninbox.IntentSteer, display, submit, nil, key, true, turnID, target.SessionPath, source, false, "", "")
 }
 
 // LookupInboxFollowupForTarget never creates an item, including on a missing

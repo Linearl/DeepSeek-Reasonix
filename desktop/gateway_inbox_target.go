@@ -143,9 +143,11 @@ func inboxReceiptPayload(operationKey, tabID, sessionPath string, rec InboxRecei
 func (a *App) gatewayTabInboxSubmit(tabID, deviceID string, body []byte) servepool.TabBridgeResponse {
 	var req struct {
 		Session        string `json:"session"`
+		BindVersion    string `json:"bindVersion,omitempty"`
 		Display        string `json:"display"`
 		Input          string `json:"input"`
 		Intent         string `json:"intent"`
+		TurnID         string `json:"turnId,omitempty"`
 		IdempotencyKey string `json:"idempotencyKey"`
 	}
 	if err := json.Unmarshal(body, &req); err != nil {
@@ -167,12 +169,20 @@ func (a *App) gatewayTabInboxSubmit(tabID, deviceID string, body []byte) servepo
 	if input == "" {
 		return gatewayInboxCoded(http.StatusBadRequest, "missing_input", "input is required")
 	}
-	// 定向路由只收 followup（任务书范围）；steer/审批走各自的面。
-	switch strings.TrimSpace(req.Intent) {
-	case "", "followup":
+	intent := strings.TrimSpace(req.Intent)
+	if intent == "" {
+		intent = "followup"
+	}
+	switch intent {
+	case "followup", "steer":
 	default:
 		return gatewayInboxCoded(http.StatusBadRequest, "unsupported_intent",
-			"only the followup intent is accepted on the tab route")
+			"only followup and steer intents are accepted on the tab route")
+	}
+	turnID := strings.TrimSpace(req.TurnID)
+	bindVersion := strings.TrimSpace(req.BindVersion)
+	if intent == "steer" && (turnID == "" || bindVersion == "") {
+		return gatewayInboxCoded(http.StatusBadRequest, "missing_steer_identity", "steer requires turnId and bindVersion")
 	}
 
 	// 同键换目标拒绝：先订键（进程内去重元数据，见 inboxKeyRegistry 注释）。
@@ -190,13 +200,22 @@ func (a *App) gatewayTabInboxSubmit(tabID, deviceID string, body []byte) servepo
 		reg.releaseIfPending(key)
 		return gatewayInboxCoded(http.StatusConflict, "inbox_not_submitted", err.Error())
 	}
+	if bindVersion != "" && tabBindVersion(target.Generation) != bindVersion {
+		reg.releaseIfPending(key)
+		return gatewayInboxCoded(http.StatusConflict, "inbox_target_changed", "the target tab binding changed")
+	}
 	// 来源戳与 /p/<id>/inbox 门同款约定（tl2222）：设备身份骑传输头。
 	source := "gateway-inbox:unknown"
 	if device := strings.TrimSpace(deviceID); device != "" {
 		source = "gateway-inbox:" + device
 	}
 	// 围栏②：最终入队处重捕对比 + 控制器 ExpectedSessionPath 围栏③。
-	receipt, err := a.enqueueInboxFollowupForTargetSource(target, strings.TrimSpace(req.Display), input, nil, key, source)
+	var receipt InboxReceiptView
+	if intent == "steer" {
+		receipt, err = a.enqueueInboxSteerForTarget(target, turnID, strings.TrimSpace(req.Display), input, key, source)
+	} else {
+		receipt, err = a.enqueueInboxFollowupForTargetSource(target, strings.TrimSpace(req.Display), input, nil, key, source)
+	}
 	if err != nil {
 		if code, coded := inboxErrorCodeFor(err); coded {
 			// coded 家族 = 确定性未提交（目标变化/只读/容量/暂停/幂等冲突…）：
@@ -210,6 +229,54 @@ func (a *App) gatewayTabInboxSubmit(tabID, deviceID string, body []byte) servepo
 	}
 	reg.commit(key, receipt.ItemID)
 	return servepool.TabBridgeResponse{Payload: inboxReceiptPayload(key, tabID, target.SessionPath, receipt)}
+}
+
+// gatewayTabInboxSnapshot reads only the named local desktop controller. It
+// uses the same session path and opaque bindVersion the caller saw in /tabs.
+func (a *App) gatewayTabInboxSnapshot(tabID, session, bindVersion string) servepool.TabBridgeResponse {
+	session = strings.TrimSpace(session)
+	bindVersion = strings.TrimSpace(bindVersion)
+	if session == "" || bindVersion == "" {
+		return gatewayInboxCoded(http.StatusBadRequest, "missing_target_identity", "session and bindVersion are required")
+	}
+	a.runtimeAdmissionMu.RLock()
+	defer a.runtimeAdmissionMu.RUnlock()
+	tab, ctrl := a.tabAndCtrlByID(strings.TrimSpace(tabID))
+	if tab == nil {
+		return gatewayInboxCoded(http.StatusNotFound, "tab_not_found", "target tab was not found")
+	}
+	if a.tabIsReadOnly(tab) {
+		return gatewayInboxCoded(http.StatusForbidden, "channel_read_only", "target tab is read-only")
+	}
+	if ctrl == nil {
+		return gatewayInboxCoded(http.StatusServiceUnavailable, "inbox_unavailable", "target desktop controller is unavailable")
+	}
+	target, err := a.captureInboxTarget(strings.TrimSpace(tabID), session)
+	if err != nil {
+		return gatewayInboxCoded(http.StatusConflict, "inbox_target_changed", err.Error())
+	}
+	if target.Remote || tabBindVersion(target.Generation) != bindVersion {
+		return gatewayInboxCoded(http.StatusConflict, "inbox_target_changed", "the target tab binding changed")
+	}
+	ctrl, err := a.inboxCtrl(tabID)
+	if err != nil {
+		code, coded := inboxErrorCodeFor(err)
+		if !coded {
+			code = "inbox_unavailable"
+		}
+		return gatewayInboxCoded(http.StatusConflict, code, err.Error())
+	}
+	snapshot := inboxSnapshotView(ctrl.InboxSnapshot())
+	if snapshot.SessionPath == "" || snapshot.SessionPath != session {
+		return gatewayInboxCoded(http.StatusConflict, "inbox_target_changed", "the controller inbox belongs to a different session")
+	}
+	current, err := a.captureInboxTarget(strings.TrimSpace(tabID), session)
+	if err != nil || current != target {
+		return gatewayInboxCoded(http.StatusConflict, "inbox_target_changed", "the target tab binding changed during the read")
+	}
+	snapshot.TabID = tabID
+	snapshot.BindVersion = bindVersion
+	return servepool.TabBridgeResponse{Payload: snapshot}
 }
 
 // gatewayTabInboxReceipt answers GET /tabs/<id>/inbox/receipt (tl2515):

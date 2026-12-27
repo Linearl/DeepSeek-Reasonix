@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"reasonix/internal/control"
 	"reasonix/internal/event"
@@ -67,6 +68,110 @@ func tl2515ReceiptPayload(t *testing.T, resp servepool.TabBridgeResponse, what s
 		t.Fatalf("%s payload = %T, want map", what, resp.Payload)
 	}
 	return payload
+}
+
+func TestGatewayTabInboxSnapshotReadsExactDesktopControllerTL2507(t *testing.T) {
+	isolateDesktopUserDirs(t)
+	a := NewApp()
+	dir := t.TempDir()
+	path, ctrl := newTL2515Tab(t, a, "tab-inbox", dir, "global", "")
+	if resp := tl2515Submit(t, a, "tab-inbox", path, "op-queue-1", "queued on desktop"); resp.Code != "" {
+		t.Fatalf("seed desktop queue = %+v", resp)
+	}
+
+	resp := a.gatewayTabInboxSnapshot("tab-inbox", path, tabBindVersion(1))
+	if resp.Code != "" || resp.Payload == nil {
+		t.Fatalf("snapshot = %+v", resp)
+	}
+	snapshot, ok := resp.Payload.(InboxSnapshotView)
+	if !ok {
+		t.Fatalf("snapshot payload = %T", resp.Payload)
+	}
+	if snapshot.TabID != "tab-inbox" || snapshot.SessionPath != path || snapshot.BindVersion != tabBindVersion(1) || len(snapshot.Items) != 1 {
+		t.Fatalf("snapshot target/items = %+v", snapshot)
+	}
+	if snapshot.Items[0].OperationKey != "op-queue-1" || snapshot.Items[0].State != "queued" || snapshot.Items[0].Position != 1 {
+		t.Fatalf("snapshot queue item = %+v", snapshot.Items[0])
+	}
+
+	wrongBinding := a.gatewayTabInboxSnapshot("tab-inbox", path, tabBindVersion(2))
+	if wrongBinding.Code != "inbox_target_changed" {
+		t.Fatalf("wrong binding snapshot = %+v, want target changed", wrongBinding)
+	}
+	wrongTab := a.gatewayTabInboxSnapshot("other-tab", path, tabBindVersion(1))
+	if wrongTab.Code != "tab_not_found" {
+		t.Fatalf("wrong tab snapshot = %+v, want tab not found", wrongTab)
+	}
+	if got := len(ctrl.InboxSnapshot().Items); got != 1 {
+		t.Fatalf("snapshot changed the queue: %d items", got)
+	}
+	projectPath, _ := newTL2515Tab(t, a, "tab-project-inbox", t.TempDir(), "project", t.TempDir())
+	if resp := tl2515Submit(t, a, "tab-project-inbox", projectPath, "op-project-1", "project desktop queue"); resp.Code != "" {
+		t.Fatalf("seed project desktop queue = %+v", resp)
+	}
+	projectSnap := a.gatewayTabInboxSnapshot("tab-project-inbox", projectPath, tabBindVersion(1))
+	projectView, ok := projectSnap.Payload.(InboxSnapshotView)
+	if projectSnap.Code != "" || !ok || len(projectView.Items) != 1 || projectView.Items[0].OperationKey != "op-project-1" {
+		t.Fatalf("project desktop snapshot = %+v", projectSnap)
+	}
+}
+
+func TestGatewayTabInboxSteerRejectsStaleTurnTL2507(t *testing.T) {
+	isolateDesktopUserDirs(t)
+	a := NewApp()
+	path, ctrl := newTL2515Tab(t, a, "tab-steer", t.TempDir(), "global", "")
+	body, err := json.Marshal(map[string]string{
+		"session": path, "bindVersion": tabBindVersion(1), "intent": "steer", "turnId": "old-turn",
+		"input": "must not enter a later turn", "idempotencyKey": "op-steer-stale",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp := a.gatewayTabInboxSubmit("tab-steer", "dev-tl2507", body)
+	if resp.Code != "inbox_not_submitted" {
+		t.Fatalf("stale steer = %+v, want a definite non-submit", resp)
+	}
+	if got := len(ctrl.InboxSnapshot().Items); got != 0 {
+		t.Fatalf("stale steer changed the next-turn queue: %d items", got)
+	}
+}
+
+func TestGatewayTabInboxSteerTargetsExactCurrentTurnTL2507(t *testing.T) {
+	app, tab, _, prov, releaseOnce, terminal := steerNoticeTestAppWithTurn(t)
+	pathProvider, ok := tab.Ctrl.(interface{ SessionPath() string })
+	if !ok {
+		t.Fatal("test controller does not expose its session path")
+	}
+	tab.SessionPath = pathProvider.SessionPath()
+	tab.SessionGeneration = 1
+	start, err := app.StartTurnForTab(tab.ID, "hold this turn", "submission-tl2507")
+	if err != nil {
+		t.Fatalf("StartTurnForTab: %v", err)
+	}
+	select {
+	case <-prov.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("turn runner did not start")
+	}
+	body, err := json.Marshal(map[string]string{
+		"session": tab.SessionPath, "bindVersion": tabBindVersion(tab.SessionGeneration),
+		"intent": "steer", "turnId": start.TurnID,
+		"input": "target exact current turn", "display": "target exact current turn", "idempotencyKey": "op-steer-current",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp := app.gatewayTabInboxSubmit(tab.ID, "dev-tl2507", body)
+	payload := tl2515ReceiptPayload(t, resp, "exact-turn steer")
+	if payload["disposition"] != "steer_accepted" || payload["operationKey"] != "op-steer-current" {
+		t.Fatalf("exact-turn steer receipt = %#v", payload)
+	}
+	releaseOnce.Do(func() { close(prov.release) })
+	select {
+	case <-terminal:
+	case <-time.After(10 * time.Second):
+		t.Fatal("turn did not reach terminal state")
+	}
 }
 
 // 样本①：同键重放与去重。

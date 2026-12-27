@@ -361,6 +361,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// fallthrough).
 	case r.Method == http.MethodPost && isTabRouteSuffix(r.URL.Path, "inbox"):
 		g.handleTabInboxSubmit(rec, r, strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/tabs/"), "/inbox"))
+	case r.Method == http.MethodGet && isTabRouteSuffix(r.URL.Path, "inbox"):
+		g.handleTabInboxSnapshot(rec, r, strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/tabs/"), "/inbox"))
 	case r.Method == http.MethodGet && isTabRouteSuffix(r.URL.Path, "inbox/receipt"):
 		g.handleTabInboxReceipt(rec, r, strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/tabs/"), "/inbox/receipt"))
 	// tl2516: GET /tabs/<id>/prompts snapshot; after the exact /tabs and

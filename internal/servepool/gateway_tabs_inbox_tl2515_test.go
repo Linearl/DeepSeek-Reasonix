@@ -19,15 +19,19 @@ import (
 // fakeInboxBridgeTL2515 extends the tl2222 fake with the tl2515 inbox faces.
 type fakeInboxBridgeTL2515 struct {
 	fakeTabBridgeTL2222
-	mu          sync.Mutex
-	submitResp  TabBridgeResponse
-	submitTab   string
-	submitDev   string
-	submitBody  []byte
-	receiptResp TabBridgeResponse
-	receiptTab  string
-	receiptKey  string
-	receiptSess string
+	mu           sync.Mutex
+	submitResp   TabBridgeResponse
+	submitTab    string
+	submitDev    string
+	submitBody   []byte
+	receiptResp  TabBridgeResponse
+	receiptTab   string
+	receiptKey   string
+	receiptSess  string
+	snapshotResp TabBridgeResponse
+	snapshotTab  string
+	snapshotSess string
+	snapshotBind string
 }
 
 func (f *fakeInboxBridgeTL2515) TabInboxSubmit(tabID, deviceID string, body []byte) TabBridgeResponse {
@@ -42,6 +46,13 @@ func (f *fakeInboxBridgeTL2515) TabInboxReceipt(tabID, key, session string) TabB
 	f.receiptTab, f.receiptKey, f.receiptSess = tabID, key, session
 	f.mu.Unlock()
 	return f.receiptResp
+}
+
+func (f *fakeInboxBridgeTL2515) TabInboxSnapshot(tabID, session, bindVersion string) TabBridgeResponse {
+	f.mu.Lock()
+	f.snapshotTab, f.snapshotSess, f.snapshotBind = tabID, session, bindVersion
+	f.mu.Unlock()
+	return f.snapshotResp
 }
 
 // TestTabsInboxSubmitRouteTL2515: the submit route reaches the bridge with
@@ -90,6 +101,28 @@ func TestTabsInboxSubmitRouteTL2515(t *testing.T) {
 		`{"session":"C:/w/s.jsonl","input":"hello","idempotencyKey":"op-1"}`, nil)
 	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "inbox_idempotency_target_conflict") {
 		t.Fatalf("coded submit rejection = %d (%s), want 409 with the code", resp.StatusCode, body)
+	}
+}
+
+func TestTabsInboxSnapshotRouteTL2507(t *testing.T) {
+	bridge := &fakeInboxBridgeTL2515{}
+	_, ts := newTabsTestGatewayTL2222(t, bridge)
+	bridge.snapshotResp = TabBridgeResponse{Payload: map[string]any{"items": []any{}}}
+	resp, body := tabsAuthedTL2222(t, http.MethodGet, ts.URL+"/tabs/tab-a/inbox?session=C%3A%5Csession.jsonl&bindVersion=writer%231", "", nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"items":[]`) {
+		t.Fatalf("snapshot = %d %s", resp.StatusCode, body)
+	}
+	if bridge.snapshotTab != "tab-a" || bridge.snapshotSess != `C:\session.jsonl` || bridge.snapshotBind != "writer#1" {
+		t.Fatalf("snapshot target = %q / %q / %q", bridge.snapshotTab, bridge.snapshotSess, bridge.snapshotBind)
+	}
+	resp, body = tabsAuthedTL2222(t, http.MethodGet, ts.URL+"/tabs/tab-a/inbox?session=C%3A%5Csession.jsonl", "", nil)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), `"code":"missing_bind_version"`) {
+		t.Fatalf("missing bind version = %d %s", resp.StatusCode, body)
+	}
+	_, noBridge := newTabsTestGatewayTL2222(t, nil)
+	resp, body = tabsAuthedTL2222(t, http.MethodGet, noBridge.URL+"/tabs/tab-a/inbox?session=C%3A%5Csession.jsonl&bindVersion=writer%231", "", nil)
+	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(body), `"code":"inbox_unavailable"`) {
+		t.Fatalf("unwired snapshot = %d %s, want explicit unavailable", resp.StatusCode, body)
 	}
 }
 
