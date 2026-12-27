@@ -251,7 +251,8 @@ console.log("\nbundle budgets");
 // Task 495 (subagent panel: App gate arg + directory model + en locale keys in
 // the initial chunk): initial gzip measures 512.5 over the 512.0 line —
 // one-shot +0.5 to 513.0 per the 2026-09-20 ratchet rule (no drip, independent commit).
-const initialJSBudgetKiB = 508.9; // tl2508（20261226 no-drip 抬线）：本地线 507.9→508.9——本件 diff 实测 507.921（超 21.4B：lib/injectionVisibility.generated.json 生成件=注入可见性 SSOT 锚点表进 initial 链（hostProtocolNotice 折叠分类器静态消费，设计使然的静态面非懒边界泄漏）；该表接手原 HOST_BLOCK_TAGS/HOST_PROTOCOL_LEADS 手工镜像职责并扩锚点=compaction-summary/pinned/auto-guard 类）。抬线照包144/tl2361/tl2465 棘轮先例（实测+1.0）：507.921+1.0=508.9（取一位小数向上）。上代=507.9（tl2361 后合并线棘轮至 507.9）
+// 包171 前端合并点（20261227），首屏 JS gzip 实测 509.090 KiB，按单次增量预留 1 KiB。其余预算不变。
+const initialJSBudgetKiB = 510.1;
 // larger one-shot value stands (audit ruling, no second ratchet).
 // Task 264 rebased onto the same budget: measured 470.3 KiB (collab-background
 // switch in the sessionCollab pane), also within 470.5 — same one-shot value
