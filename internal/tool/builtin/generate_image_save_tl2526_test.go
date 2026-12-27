@@ -1,4 +1,4 @@
-package builtin
+package builtin_test
 
 import (
 	"bytes"
@@ -19,6 +19,7 @@ import (
 	"reasonix/internal/config"
 	"reasonix/internal/control"
 	"reasonix/internal/tool"
+	"reasonix/internal/tool/builtin"
 )
 
 // tl2526 acceptance: pass a valid PNG whose raw bytes exceed 1 MiB through
@@ -46,7 +47,7 @@ func TestGenerateImageLargePNGIsSavedThroughProductionAttachmentPath(t *testing.
 	}
 	largeB64 := base64.StdEncoding.EncodeToString(raw)
 	root := t.TempDir()
-	cfg := generateImageTestConfig(func(mime string, data []byte) (string, error) {
+	cfg := builtin.GenerateImageConfigForSaveTest(func(mime string, data []byte) (string, error) {
 		return control.SaveGeneratedImageBytesInRoot(root, mime, data)
 	})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -58,14 +59,16 @@ func TestGenerateImageLargePNGIsSavedThroughProductionAttachmentPath(t *testing.
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"b64_json": largeB64}}})
 	}))
 	defer srv.Close()
-	cfg.Providers = []config.ProviderEntry{{Name: "offline-image", BaseURL: srv.URL + "/v1", Model: "gpt-image-2", APIKeyEnv: "OFFLINE_IMAGE_KEY", ModelOverrides: imageOutOverride("gpt-image-2")}}
-	gi := NewGenerateImageTool(cfg).(tool.ImageTool)
-	text, images, err := gi.ExecuteWithImages(context.Background(), argsJSON(t, map[string]any{"prompt": "offline fixture"}))
+	cfg.Providers = []config.ProviderEntry{{Name: "offline-image", BaseURL: srv.URL + "/v1", Model: "gpt-image-2", APIKeyEnv: "OFFLINE_IMAGE_KEY", ModelOverrides: builtin.ImageOutputForSaveTest("gpt-image-2")}}
+	gi := builtin.NewGenerateImageTool(cfg).(tool.ImageTool)
+	text, images, err := gi.ExecuteWithImages(context.Background(), json.RawMessage(`{"prompt":"offline fixture"}`))
 	if err != nil {
 		t.Fatalf("ExecuteWithImages: %v", err)
 	}
-	ref := strings.TrimSpace(strings.TrimPrefix(strings.Split(strings.TrimSpace(text), "\n")[1], "generated-image: "))
-	if !strings.Contains(text, "generated-image: "+ref) || !strings.HasPrefix(ref, ".reasonix/attachments/generated-") {
+	_, refLine, found := strings.Cut(text, "generated-image: ")
+	ref, _, _ := strings.Cut(refLine, "\n")
+	ref = strings.TrimSpace(ref)
+	if !found || !strings.HasPrefix(ref, ".reasonix/attachments/generated-") {
 		t.Fatalf("missing generated attachment ref in result: %q", text)
 	}
 	if len(images) != 1 || !strings.HasPrefix(images[0], "data:image/png;base64,") {
@@ -89,16 +92,16 @@ func TestGenerateImageLargePNGIsSavedThroughProductionAttachmentPath(t *testing.
 
 func TestGenerateImageOverCapBodyCreatesNoAttachment(t *testing.T) {
 	root := t.TempDir()
-	cfg := generateImageTestConfig(func(mime string, data []byte) (string, error) {
+	cfg := builtin.GenerateImageConfigForSaveTest(func(mime string, data []byte) (string, error) {
 		return control.SaveGeneratedImageBytesInRoot(root, mime, data)
 	})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprint(w, strings.Repeat("x", int(imageGenB64ResponseCap)))
+		_, _ = fmt.Fprint(w, strings.Repeat("x", int(builtin.ImageResponseCapForSaveTest)))
 	}))
 	defer srv.Close()
-	cfg.Providers = []config.ProviderEntry{{Name: "offline-image", BaseURL: srv.URL + "/v1", Model: "gpt-image-2", APIKeyEnv: "OFFLINE_IMAGE_KEY", ModelOverrides: imageOutOverride("gpt-image-2")}}
-	gi := NewGenerateImageTool(cfg).(tool.ImageTool)
-	_, _, err := gi.ExecuteWithImages(context.Background(), argsJSON(t, map[string]any{"prompt": "offline fixture"}))
+	cfg.Providers = []config.ProviderEntry{{Name: "offline-image", BaseURL: srv.URL + "/v1", Model: "gpt-image-2", APIKeyEnv: "OFFLINE_IMAGE_KEY", ModelOverrides: builtin.ImageOutputForSaveTest("gpt-image-2")}}
+	gi := builtin.NewGenerateImageTool(cfg).(tool.ImageTool)
+	_, _, err := gi.ExecuteWithImages(context.Background(), json.RawMessage(`{"prompt":"offline fixture"}`))
 	if err == nil || !strings.Contains(err.Error(), "exceeded") {
 		t.Fatalf("over-cap response error = %v, want named exceeded error", err)
 	}
