@@ -16,8 +16,18 @@ const WEEKDAYS = [
 // 日历调度计算（interval 窗口 / daily / weekly / biweekly / monthly / yearly /
 // 月末 clamp / 闰日 / 双周锚点 / DST）统一委托给 heartbeat.schedule.ts，面板只
 // 负责 cron 分支与展示格式化，避免两套日历逻辑漂移。
-export function heartbeatNextRunAt(task: Pick<HeartbeatTask, "interval" | "lastRunAt" | "createdAt" | "timeWindowStart" | "timeWindowEnd">, now = Date.now()): number | null {
+export function heartbeatNextRunAt(task: Pick<HeartbeatTask, "interval" | "lastRunAt" | "createdAt" | "timeWindowStart" | "timeWindowEnd" | "missedRunGraceMinutes">, now = Date.now()): number | null {
   if (isCronExpr(task.interval || "")) {
+    const grace = task.missedRunGraceMinutes ?? 0;
+    if (grace > 0) {
+      // nextCronRunAt starts in the following minute. Include the first
+      // eligible minute, but never replay a slot already attempted.
+      const minute = Math.floor(now / 60000) * 60000;
+      const from = Math.max(minute - (grace + 1) * 60000, task.lastRunAt ?? 0,
+        Math.min((task.createdAt ?? 0) - 1, minute - 1));
+      const next = nextCronRunAt(task.interval, from);
+      return next === null ? null : Math.max(next, now);
+    }
     return nextCronRunAt(task.interval || "", now);
   }
   return calendarHeartbeatNextRunAt(task, now);
@@ -278,6 +288,7 @@ export type HeartbeatFrequencyType = "interval" | "daily" | "weekly" | "biweekly
 
 export function changeHeartbeatFrequency(task: HeartbeatTask, frequency: HeartbeatFrequencyType): HeartbeatTask | null {
   const current = task.interval || "";
+  if (frequency !== "cron" && (task.missedRunGraceMinutes ?? 0) > 0) return null;
   if (frequency === "daily") return { ...task, interval: "24h|daily:mon,tue,wed,thu,fri,sat,sun@09:00" };
   if (frequency === "weekly") return { ...task, interval: "168h|weekly:mon@09:00" };
   if (frequency === "biweekly") return { ...task, interval: "336h|biweekly:mon@09:00" };
@@ -385,7 +396,7 @@ export function taskNextRunAt(task: HeartbeatTask, now = Date.now()): number | n
         next = task.lastRunAt + ms;
       }
     } else if (isCronExpr(cleaned)) {
-      next = nextCronRunAt(cleaned, now);
+      next = heartbeatNextRunAt({ ...task, interval: cleaned }, now);
     } else {
       return null;
     }

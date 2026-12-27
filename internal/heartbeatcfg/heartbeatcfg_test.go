@@ -164,6 +164,42 @@ func TestValidateScheduleSuffixMatchesEngineAcceptance(t *testing.T) {
 	}
 }
 
+func TestValidateHeartbeatPrecheckAndGrace(t *testing.T) {
+	valid := `{"schemaVersion":6,"tasks":[{"id":"t","interval":"0 9 * * *","precheck":"test -f tmp/order.ready","missedRunGraceMinutes":1440}]}`
+	if problems := mustProblems(t, valid); len(problems) != 0 {
+		t.Fatalf("v6 marker predicate is valid without reading the marker: %+v", problems)
+	}
+	for _, data := range []string{
+		`{"schemaVersion":5,"tasks":[{"precheck":"test -f tmp/ready"}]}`,
+		`{"schemaVersion":5,"tasks":[{"interval":"0 9 * * *","missedRunGraceMinutes":1}]}`,
+		`{"tasks":[{"precheck":"test -f tmp/ready"}]}`,
+	} {
+		if kinds(mustProblems(t, data))[KindSchema] != 1 {
+			t.Fatalf("gate accepted without schemaVersion 6: %s", data)
+		}
+	}
+	if problems := mustProblems(t, `{"schemaVersion":5,"tasks":[{"precheck":"","missedRunGraceMinutes":0,"notifyChannels":null}]}`); len(problems) != 0 {
+		t.Fatalf("empty conditions must remain compatible: %+v", problems)
+	}
+	if problems := mustProblems(t, `{"schemaVersion":6,"tasks":[{"precheck":null,"missedRunGraceMinutes":null}]}`); kinds(problems)[KindUnmarshal] != 2 {
+		t.Fatalf("both null fields must be rejected: %+v", problems)
+	}
+	for _, bad := range []string{"git status", "test -f tmp/../private", "test -f /etc/passwd", "test -f tmp/a && exit 0", "test -f tmp/x:stream"} {
+		if ValidatePrecheck(bad) == nil {
+			t.Fatalf("unsafe marker check accepted: %q", bad)
+		}
+	}
+	for _, invalid := range []string{
+		strings.Replace(valid, "1440", "1441", 1),
+		strings.Replace(valid, "1440", "-1", 1),
+		strings.Replace(valid, "0 9 * * *", "5m", 1),
+	} {
+		if findByField(mustProblems(t, invalid), "tasks[0].missedRunGraceMinutes") == nil {
+			t.Fatalf("invalid grace accepted: %s", invalid)
+		}
+	}
+}
+
 // schema 过新：引擎 readConfigSnapshot 拒载，validate 同步报 schema 类。
 func TestValidateReportsNewerSchemaVersion(t *testing.T) {
 	data := `{"schemaVersion":99,"tasks":[]}`

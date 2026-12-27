@@ -2,6 +2,7 @@
 
 import { JSDOM } from "jsdom";
 import type { HeartbeatTask } from "../custom/features/heartbeat/heartbeat.types";
+import { reconcileAutomationDraft, useAutomationDraftStore } from "../store/automationDrafts";
 
 let passed = 0;
 let failed = 0;
@@ -27,8 +28,12 @@ globalThis.document = dom.window.document;
 type ConfigUpdate = { revision: number; etag: string; tasks: HeartbeatTask[] };
 type SaveCall = ConfigUpdate & { resolve: (view: ConfigUpdate) => void };
 
+const current = {
+  id: "a", title: "A", prompt: "a", interval: "0 9 * * *", enabled: true,
+  precheck: "test -f tmp/new", missedRunGraceMinutes: 5, futureField: "current",
+};
 const initial: HeartbeatTask[] = [
-  { id: "a", title: "A", prompt: "a", interval: "1h", enabled: true },
+  current,
   { id: "b", title: "B", prompt: "b", interval: "1h", enabled: true },
 ];
 const saveCalls: SaveCall[] = [];
@@ -53,8 +58,17 @@ const { heartbeatListTasks, heartbeatMutateTasks } = await import("../custom/fea
 console.log("\nheartbeat mutation queue");
 
 await heartbeatListTasks();
+const stale = { ...current, precheck: "test -f tmp/old", missedRunGraceMinutes: 1, futureField: "stale", removedField: "gone" };
+const drafts = useAutomationDraftStore.getState;
+drafts().ensure(stale);
+drafts().edit("a", (task) => ({ ...task, enabled: false }));
+const entry = drafts().entries.a;
+const conflicting = reconcileAutomationDraft({
+  ...entry, draft: { ...entry.draft, precheck: "test -f tmp/local", missedRunGraceMinutes: 3 },
+}, current);
+ok(conflicting.conflicts.includes("precheck") && conflicting.conflicts.includes("missedRunGraceMinutes"), "concurrent gate changes must conflict");
 const toggle = heartbeatMutateTasks((tasks) => tasks.map((task) => (
-  task.id === "a" ? { ...task, enabled: !task.enabled } : task
+  task.id === "a" ? reconcileAutomationDraft(entry, task).draft : task
 )));
 const remove = heartbeatMutateTasks((tasks) => tasks.filter((task) => task.id !== "b"));
 await flush();
@@ -62,6 +76,9 @@ await flush();
 ok(saveCalls.length === 1, "only one full-table mutation is in flight");
 ok(saveCalls[0]?.revision === 1 && saveCalls[0]?.etag === "etag-1", "first mutation uses the loaded config token");
 const firstTasks = saveCalls[0]?.tasks ?? [];
+const savedTask = firstTasks[0] as HeartbeatTask & { futureField?: string; removedField?: string };
+ok(savedTask?.precheck === current.precheck && savedTask?.missedRunGraceMinutes === 5, "unrelated edits inherit the latest precheck and grace");
+ok(savedTask?.futureField === "current" && !("removedField" in savedTask), "unknown fields follow the latest row, including deletions");
 saveCalls[0]?.resolve({ revision: 2, etag: "etag-2", tasks: firstTasks });
 await flush();
 

@@ -382,6 +382,15 @@ eq(
   "leap-day cron searches beyond one year",
 );
 
+const cronGrace = { id: "g", title: "catch up", prompt: "p", enabled: true, interval: "0 9 * * *", missedRunGraceMinutes: 5 };
+const graceNow = localMs(2026, 8, 10, 9, 5) + 59000;
+const nextDay = localMs(2026, 8, 11, 9, 0);
+eq(prepareTasksByNextRun([cronGrace], graceNow)[0].nextRunAt, graceNow, "eligible missed cron projects as due now");
+eq(heartbeatNextRunAt(cronGrace, graceNow + 1000), nextDay, "grace ends on the next minute");
+eq(heartbeatNextRunAt({ ...cronGrace, lastRunAt: graceNow - 60000 }, graceNow), nextDay, "a skipped or completed slot is not projected twice");
+eq(heartbeatNextRunAt({ ...cronGrace, createdAt: graceNow - 60000 }, graceNow), nextDay, "a slot before creation is not due");
+eq(changeHeartbeatFrequency(cronGrace, "daily"), null, "converting a guarded cron cannot silently drop its grace");
+
 console.log("task list computes each next run once");
 
 const listNow = localMs(2026, 8, 10, 10, 0);

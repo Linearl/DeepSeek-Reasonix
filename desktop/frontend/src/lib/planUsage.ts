@@ -61,6 +61,28 @@ export function planUsageTone(percent: number | null | undefined): "critical" | 
   return undefined;
 }
 
+/** Never show a stale cached percentage after a failed poll. The status bar
+ * normally shows 5h; a more urgent window always carries its own label. */
+export function planUsageReadout(view: PlanUsageResult | null | undefined, failed: boolean) {
+  const available = view?.supported && !failed && !view.note;
+  const windows = available ? PLAN_USAGE_WINDOW_KEYS.flatMap((key) => {
+    const entry = view.windows.find((w) => w.window === key);
+    return entry && entry.percent !== null && Number.isFinite(entry.percent) && entry.percent >= 0
+      ? [{ ...entry, percent: entry.percent }] : [];
+  }) : [];
+  const peak = windows.reduce<(typeof windows)[number] | undefined>(
+    (best, w) => !best || w.percent > best.percent ? w : best, undefined,
+  );
+  const primary = planUsageTone(peak?.percent) ? peak : windows.find((w) => w.window === "five_hour") ?? windows[0];
+  return { windows, primary };
+}
+
+// Do not round across a warning threshold (e.g. 79.9% is not yet 80%).
+export function planPercentLabel(percent: number): string {
+  const rounded = Math.round(percent);
+  return `${planUsageTone(rounded) === planUsageTone(percent) ? rounded : Math.floor(percent)}%`;
+}
+
 /**
  * planUsageNoteText maps the Go-side note to user copy. The no-key case reads
  * as setup guidance, never as an error (unsupported providers are hidden

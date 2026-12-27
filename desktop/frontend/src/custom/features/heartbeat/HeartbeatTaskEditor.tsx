@@ -12,8 +12,8 @@ import { HeartbeatSessionPicker } from "./HeartbeatSessionPicker";
 import { emptySessionDirectory, heartbeatBoundTopicLabel, type HeartbeatSessionDirectory } from "./heartbeat.directory";
 import { CirclePlaySolid, mergeEngineRunState } from "./HeartbeatShared";
 import { useHeartbeatT } from "./heartbeat.i18n";
-import { changeHeartbeatFrequency, describeCron, formatCronNext, formatRelativeTime, isCronExpr, nextCronRunAt, type HeartbeatApprovalMode, type HeartbeatFrequencyType } from "./heartbeat.presentation";
-import type { HeartbeatTask } from "./heartbeat.types";
+import { changeHeartbeatFrequency, describeCron, formatCronNext, formatRelativeTime, heartbeatNextRunAt, isCronExpr, type HeartbeatApprovalMode, type HeartbeatFrequencyType } from "./heartbeat.presentation";
+import type { HeartbeatRun, HeartbeatTask } from "./heartbeat.types";
 
 function normalizeMode(mode: "ask" | "auto" | "yolo" | undefined): "ask" | "auto" | "yolo" {
   if (mode === "ask" || mode === "auto" || mode === "yolo") return mode;
@@ -247,6 +247,7 @@ export function TaskEditor({
   );
 
   const freqType = managed ? entry?.frequency ?? localFrequency : localFrequency;
+  const cronNext = freqType === "cron" && isCronExpr(draft.interval) ? heartbeatNextRunAt(draft) : null;
   const setFreqType = useCallback((frequency: HeartbeatFrequencyType) => {
     if (managed) useAutomationDraftStore.getState().ui(task.id, { frequency }); else setLocalFrequency(frequency);
   }, [managed, task.id]);
@@ -272,7 +273,9 @@ export function TaskEditor({
       {/* Header: 状态文字（点击切换，CodeX 式）+ 操作菜单 + 关闭 */}
       <header className="heartbeat-editor__header">
         {isNew ? (
-          <span className="heartbeat-editor__status heartbeat-editor__status--new">{t("heartbeat.newTask")}</span>
+          <span className="heartbeat-editor__status heartbeat-editor__status--new">
+            {t("heartbeat.newTask")}{!draft.enabled && ` · ${t("heartbeat.statusDisabled")}`}
+          </span>
         ) : (
           <button
             className={`heartbeat-editor__status${draft.enabled ? " heartbeat-editor__status--on" : ""}`}
@@ -806,7 +809,7 @@ export function TaskEditor({
             />
             <span className="heartbeat-editor__cron-hint">
               {describeCron(draft.interval, t)}
-              {nextCronRunAt(draft.interval) ? ` ${t("heartbeat.cronNextRun")} ${formatCronNext(nextCronRunAt(draft.interval))}` : ""}
+              {cronNext ? ` ${t("heartbeat.cronNextRun")} ${formatCronNext(cronNext)}` : ""}
             </span>
           </div>
         ) : freqType === "interval" ? (
@@ -894,36 +897,29 @@ export function TaskEditor({
         )}
       </div>
 
-      {/* 运行历史记录：每次成功执行的记录，点击可打开对应对话
-          历史为空但有最近会话（task.topicId）时，用最近会话合成一条——旧任务
-          在 runHistory 字段引入前执行过，topicId 仍指向最近对话 */}
       </fieldset>
       <div className="heartbeat-run-history" hidden={tab !== "history"}>
-        <div className="heartbeat-run-history__header">
-          <span>{t("heartbeat.runHistory")}</span>
-        </div>
+        <div className="heartbeat-run-history__header"><span>{t("heartbeat.runHistory")}</span></div>
         {(() => {
-          const history = (task.runHistory || []).length > 0
-            ? [...task.runHistory!].reverse()
-            : task.topicId
-              ? [{ at: task.lastRunAt || task.createdAt || Date.now(), topicId: task.topicId }]
-              : [];
-          if (history.length === 0) {
-            return <div className="heartbeat-run-history__empty">{t("heartbeat.runHistoryEmpty")}</div>;
-          }
+          // 旧任务没有 runHistory 时保留最近一次会话入口。
+          const history: HeartbeatRun[] = task.runHistory?.length ? [...task.runHistory].reverse()
+            : task.topicId ? [{ at: task.lastRunAt || task.createdAt || Date.now(), topicId: task.topicId }] : [];
+          if (!history.length) return <div className="heartbeat-run-history__empty">{t("heartbeat.runHistoryEmpty")}</div>;
           return (
             <div className="heartbeat-run-history__list">
-              {history.map((run, i) => (
+              {history.map((run, i) => run.status === "skipped_precheck" ? (
+                <button key={`${run.at}-${i}`} className="heartbeat-run-history__item" type="button" disabled>
+                  <span>{run.reason === "nonzero" ? t("heartbeat.precheckMissing")
+                    : run.reason === "timeout" ? t("heartbeat.precheckTimeout") : t("heartbeat.precheckError")}</span>
+                  <span className="heartbeat-run-history__rel">{formatRelativeTime(run.at, Date.now(), t)}</span>
+                </button>
+              ) : (
                 <button
                   key={`${run.at}-${i}`}
                   className="heartbeat-run-history__item"
                   type="button"
                   disabled={!run.topicId}
-                  onClick={() => {
-                    if (run.topicId && onOpenTopic) {
-                      onOpenTopic(task.scope || "global", task.workspaceRoot || "", run.topicId);
-                    }
-                  }}
+                  onClick={() => { if (run.topicId) onOpenTopic?.(task.scope || "global", task.workspaceRoot || "", run.topicId); }}
                   title={run.topicId ? t("heartbeat.openTopic") : ""}
                 >
                   <span className="heartbeat-run-history__title">{task.title || t("heartbeat.untitled")}</span>

@@ -156,9 +156,9 @@ export interface TodoFocusRow {
 // first when it has any items, pending group last when it has any). A batch
 // that is all-terminal keeps the plain list — task 893-C's signed-off panel
 // shows its items, not two empty group headers.
-export function todoFocusRows(todos: Todo[]): TodoFocusRow[] {
+export function todoFocusRows(todos: Todo[], runtime?: TodoRuntimePresentation): TodoFocusRow[] {
   if (todos.length === 0) return [];
-  const { anchors, anchorOf } = todoFocusUnits(todos);
+  const { anchors, anchorOf, parentOf } = todoFocusUnits(todos);
   const anchorMembers = new Map<number, number[]>();
   todos.forEach((_, index) => {
     const anchor = anchorOf[index];
@@ -178,7 +178,7 @@ export function todoFocusRows(todos: Todo[]): TodoFocusRow[] {
   let currentPosition = -1;
   anchors.forEach((anchor) => {
     const member = anchorMembers.get(anchor)!.find((i) => todoStatus(todos[i]!.status) === "in_progress");
-    if (member !== undefined) {
+    if (member !== undefined && currentAnchor < 0) {
       currentAnchor = anchor;
       currentPosition = member;
     }
@@ -188,7 +188,7 @@ export function todoFocusRows(todos: Todo[]): TodoFocusRow[] {
   if (currentAnchor < 0) {
     // No in-progress item (a stale restored batch): the whole list keeps the
     // plain face — with no current anchor a "current row" cannot exist.
-    anchors.forEach((anchor) => rows.push({ kind: "focus", indices: [anchor] }));
+    anchors.forEach((anchor) => rows.push({ kind: "focus", indices: anchorMembers.get(anchor)! }));
     return rows;
   }
   // Pass 1: the terminal group. Done anchors before the focus window collect
@@ -212,11 +212,11 @@ export function todoFocusRows(todos: Todo[]): TodoFocusRow[] {
   const tailIndices: number[] = [];
   anchors.forEach((anchor) => {
     if (anchor === currentAnchor) {
-      rows.push({ kind: "current", indices: [anchor] });
+      rows.push({ kind: "current", indices: anchorMembers.get(anchor)! });
       return;
     }
     if (windowUnits.has(anchor)) {
-      rows.push({ kind: "focus", indices: [anchor] });
+      rows.push({ kind: "focus", indices: anchorMembers.get(anchor)! });
       return;
     }
     // tl2434: a unit with an in-progress member never folds — collapsing the
@@ -224,7 +224,7 @@ export function todoFocusRows(todos: Todo[]): TodoFocusRow[] {
     // carry more than one in_progress item; the pinned lookahead window only
     // follows the FIRST current item).
     if (anchorMembers.get(anchor)!.some((i) => todoStatus(todos[i]!.status) === "in_progress")) {
-      rows.push({ kind: "focus", indices: [anchor] });
+      rows.push({ kind: "focus", indices: anchorMembers.get(anchor)! });
       return;
     }
     // Everything outside the window folds into the tail group; a terminal
@@ -235,7 +235,29 @@ export function todoFocusRows(todos: Todo[]): TodoFocusRow[] {
   // Pass 3: everything outside the window (open or done) folds into one
   // pending-group header at the tail — list order preserved, one header.
   if (tailIndices.length > 0) rows.push({ kind: "pending", indices: tailIndices });
-  return rows;
+  if (!runtime?.pendingPrompt && !runtime?.running) return rows;
+
+  // tl2447: move the first active step (the shelf summary) and its ancestors
+  // ahead of ordinary siblings. Subsequent active paths keep source order.
+  // A header holds anchors; plain rows hold item indices. Never copy a child
+  // back out of a header after its path has already been shown.
+  const active = new Set<number>();
+  todos.forEach((todo, index) => {
+    if (todoStatus(todo.status) !== "in_progress") return;
+    const path: number[] = [];
+    for (let i = index; i >= 0 && !active.has(i); i = parentOf[i]!) path.push(i);
+    for (const item of path.reverse()) active.add(item);
+  });
+  const priority: TodoFocusRow = { kind: "current", indices: [...active] };
+  const rest: TodoFocusRow[] = [];
+  for (const row of rows) {
+    const indices = row.indices.filter((index) => !active.has(index));
+    if (!indices.length) continue;
+    rest.push({ kind: row.kind === "current" ? "focus" : row.kind, indices });
+  }
+  // Keep the established history position unless an actual prompt is waiting.
+  rest.splice(!runtime.pendingPrompt && rest[0]?.kind === "done" ? 1 : 0, 0, priority);
+  return rest;
 }
 
 // todoFocusGroupTodos collects every item a group header stands for, in list
@@ -243,9 +265,13 @@ export function todoFocusRows(todos: Todo[]): TodoFocusRow[] {
 // recomputed the same way todoFocusRows derives it, so a child reported by
 // its explicit parent_id chain never escapes its unit.
 export function todoFocusGroupTodos(todos: Todo[], row: TodoFocusRow): Todo[] {
+  return todoFocusGroupIndices(todos, row).map((index) => todos[index]!);
+}
+
+export function todoFocusGroupIndices(todos: Todo[], row: TodoFocusRow): number[] {
   const { anchorOf } = todoFocusUnits(todos);
   const units = new Set(row.indices);
-  return todos.filter((_, index) => units.has(anchorOf[index]!));
+  return anchorOf.flatMap((anchor, index) => units.has(anchor) ? [index] : []);
 }
 
 // tl2434: what a collapsed group header must say about itself. The header
@@ -284,7 +310,7 @@ export function todoFocusGroupInfo(todos: Todo[], row: TodoFocusRow): TodoFocusG
 // same precedence as the depth pass, so a child reported by step_id never
 // escapes its unit. Deeper descendants join their nearest preceding unit;
 // malformed shapes still produce a unit per item.
-function todoFocusUnits(todos: Todo[]): { anchors: number[]; anchorOf: number[] } {
+function todoFocusUnits(todos: Todo[]): { anchors: number[]; anchorOf: number[]; parentOf: number[] } {
   const depths = todoTreeDepths(todos);
   const anchors: number[] = [];
   const anchorOf = new Array<number>(todos.length).fill(-1);
@@ -372,7 +398,7 @@ function todoFocusUnits(todos: Todo[]): { anchors: number[]; anchorOf: number[] 
     anchors.push(index); // malformed shape still renders
     anchorOf[index] = index;
   });
-  return { anchors, anchorOf };
+  return { anchors, anchorOf, parentOf };
 }
 
 function parentIndexOf(depths: readonly number[], index: number): number {

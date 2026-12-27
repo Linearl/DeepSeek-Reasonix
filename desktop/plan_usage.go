@@ -495,7 +495,9 @@ func flexibleMillis(v json.RawMessage) string {
 // flexibleNumber accepts a JSON number or numeric string ("100" and 100 both
 // appear in the wild).
 func flexibleNumber(v json.RawMessage) (float64, bool) {
-	if len(v) == 0 {
+	// json.Unmarshal(null, &float64Value) succeeds without touching the value.
+	// A missing reading must not masquerade as a measured zero.
+	if len(v) == 0 || strings.TrimSpace(string(v)) == "null" {
 		return 0, false
 	}
 	var asFloat float64

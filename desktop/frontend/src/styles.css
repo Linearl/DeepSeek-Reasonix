@@ -12648,6 +12648,15 @@ button.statusbar__mcp:focus-visible {
 .statusbar__elapsed {
   min-width: 0;
 }
+.plan-usage__alert {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  white-space: nowrap;
+}
 .statusbar__plan b.statusbar__plan-value--notice {
   color: var(--warn);
   font-weight: 700;

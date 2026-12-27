@@ -146,6 +146,14 @@ ok(button("YOLO")?.classList.contains("set-seg__btn--on") === true, "global auto
 ok(document.body.textContent?.includes("demoted to YOLO") === true, "editor explains the auto demotion");
 await fillRequiredFieldsAndSave();
 ok(savedUpdate?.tasks?.[0]?.approvalMode === "yolo", "persisted draft keeps the demoted yolo approval");
+ok(backendTasks[0]?.enabled === false, "a manually created task starts paused even with YOLO approval");
+await act(async () => {
+  document.querySelector<HTMLElement>(".worktree-node__scope-add")?.click();
+  await flush();
+  await flush();
+});
+await fillRequiredFieldsAndSave();
+ok(backendTasks.length === 2 && backendTasks[1]?.enabled === false, "adding a task from a scope also starts paused");
 
 console.log("\ntl 1142 manual create keeps ask when the global default is ask");
 
