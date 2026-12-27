@@ -28,6 +28,7 @@ export function useChannelDirectory(
   useEffect(() => {
     let disposed = false;
     let loading = false;
+    let refreshPending = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let attempt = 0;
     async function load() {
@@ -63,14 +64,22 @@ export function useChannelDirectory(
         setDirectoryFailed(true);
       } finally {
         loading = false;
+        // A rename, focus or channel change can arrive after the snapshot was
+        // taken. Coalesce those events, then read a fresh snapshot once.
+        if (refreshPending && !disposed) {
+          refreshPending = false;
+          void load();
+        }
       }
+      if (loading || disposed) return;
       const delay = collabGroupRetryDelaysMs[attempt++];
       if (delay !== undefined) timer = setTimeout(load, delay);
     }
     refresh.current = () => {
       clearTimeout(timer);
       attempt = 0;
-      void load();
+      if (loading) refreshPending = true;
+      else void load();
     };
     const onFocus = () => {
       if (document.visibilityState !== "hidden") refresh.current();
