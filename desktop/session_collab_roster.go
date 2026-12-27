@@ -60,6 +60,8 @@ func (a *App) collabRoster() []sessioncollab.Identity {
 	}
 	var out []sessioncollab.Identity
 	seen := map[string]bool{}
+	topicTitlesByRoot := map[string]map[string]string{}
+	topicSourcesByRoot := map[string]map[string]string{}
 	add := func(ids []sessioncollab.Identity, workspace, scope string, archived bool) {
 		for _, id := range ids {
 			key := strings.ToLower(id.SessionPath)
@@ -70,6 +72,25 @@ func (a *App) collabRoster() []sessioncollab.Identity {
 			id.Workspace = workspace
 			id.Scope = scope
 			id.Archived = archived
+			// The sidebar's topic title index is the current display source. A
+			// branch sidecar can predate a rename, so prefer the scoped index
+			// when it has a title and retain the session title as a safe fallback.
+			if topicID := strings.TrimSpace(id.TopicID); topicID != "" {
+				root := ""
+				if scope == "project" {
+					root = workspace
+				}
+				cacheKey := strings.ToLower(cleanDesktopPath(root))
+				titles, ok := topicTitlesByRoot[cacheKey]
+				if !ok {
+					titles = loadTopicTitles(root)
+					topicTitlesByRoot[cacheKey] = titles
+					topicSourcesByRoot[cacheKey] = loadTopicTitleSources(root)
+				}
+				if title := strings.TrimSpace(titles[topicID]); title != "" {
+					id.Title = a.localizedTopicTitle(title, topicSourcesByRoot[cacheKey][topicID])
+				}
+			}
 			out = append(out, id)
 		}
 	}
@@ -98,7 +119,10 @@ func (a *App) collabRoster() []sessioncollab.Identity {
 			add([]sessioncollab.Identity{id}, resolvedRoot, resolvedScope, false)
 		}
 	}
-	add(sessioncollab.ScanDirMeta(config.ArchiveDir(), "", load), "", "global", true)
+	for _, id := range sessioncollab.ScanDirMeta(config.ArchiveDir(), "", load) {
+		resolvedScope, resolvedRoot := resolveRosterProjectSessionTarget("", "", id.Scope, id.Workspace, id.TopicID, projectsFile)
+		add([]sessioncollab.Identity{id}, resolvedRoot, resolvedScope, true)
+	}
 	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt > out[j].UpdatedAt })
 	return out
 }
