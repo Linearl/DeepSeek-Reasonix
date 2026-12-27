@@ -5,8 +5,6 @@
 import { createRoot } from "react-dom/client";
 import { act } from "react";
 import { JSDOM } from "jsdom";
-import assert from "node:assert/strict";
-import React from "react";
 
 const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
   url: "http://localhost/",

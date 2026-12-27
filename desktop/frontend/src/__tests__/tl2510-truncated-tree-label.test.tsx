@@ -142,7 +142,7 @@ console.log("\ntl2510 未截断零输出（噪音钉）+ 文本变化重测（�
 console.log("\ntl2510 RO 路径：真截断→tooltip 出现、翻转收起、卸载 disconnect");
 {
   // RO stub：捕获 observe/回调，手动投递 entries（模拟浏览器首报+尺寸变化）。
-  class ROStub {
+  class ROStub implements ResizeObserver {
     static instances: ROStub[] = [];
     observed: Element[] = [];
     disconnected = false;
@@ -155,10 +155,17 @@ console.log("\ntl2510 RO 路径：真截断→tooltip 出现、翻转收起、�
     unobserve(el: Element) { this.observed = this.observed.filter((x) => x !== el); }
     disconnect() { this.disconnected = true; this.observed = []; }
     fire() {
-      this.callback(this.observed.map((target) => ({ target })), this as unknown as ResizeObserver);
+      const entries: ResizeObserverEntry[] = this.observed.map((target) => ({
+        target,
+        contentRect: target.getBoundingClientRect(),
+        borderBoxSize: [],
+        contentBoxSize: [],
+        devicePixelContentBoxSize: [],
+      }));
+      this.callback(entries, this);
     }
   }
-  (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver = ROStub;
+  Object.assign(globalThis, { ResizeObserver: ROStub });
 
   const ui = mountLabel({ text: "超长标题", tooltipLabel: "完整名" });
   // 翻转/remount 会引发共享观察器「空表 disconnect→重建」——任何时点都用
