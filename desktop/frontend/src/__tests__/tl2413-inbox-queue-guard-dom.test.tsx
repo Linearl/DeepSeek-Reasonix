@@ -79,6 +79,7 @@ const { ComposerGuidanceShelf } = await import("../components/ComposerGuidanceSh
 const { mergeGuidanceWithNext } = await import("../lib/composerInboxQueue");
 const { guidanceTextHasNumberedReference } = await import("../lib/referenceEntries");
 const zhDict = ((await import("../locales/zh")) as unknown as { zh: Record<string, string> }).zh;
+const enDict = ((await import("../locales/en")) as unknown as { en: Record<string, string> }).en;
 
 interface ShelfHarness {
   mergeClicks: string[];
@@ -99,7 +100,7 @@ async function mountShelf(items: Array<{ id: string; text?: string; submitText?:
     mergeButton: () => Array.from(document.querySelectorAll("button"))
       .find((b) => {
         const label = b.getAttribute("aria-label");
-        return (label === zhDict["composer.guidanceMergeNext"] || label === "composer.guidanceMergeNext") && !b.disabled;
+        return (label === zhDict["composer.guidanceMergeNext"] || label === enDict["composer.guidanceMergeNext"] || label === "composer.guidanceMergeNext") && !b.disabled;
       }) as HTMLButtonElement | undefined ?? null,
     editButton: () => Array.from(document.querySelectorAll("button"))
       .find((b) => {
