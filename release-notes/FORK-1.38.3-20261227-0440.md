@@ -1,4 +1,4 @@
-# Reasonix Fork 桌面版 1.38.3-20261227-0440 — Release Notes（包171）
+# Reasonix Fork 桌面版 1.38.3-20261227-0440 — Release Notes（包170 二次出包；20261227 口径勘误：本版本原误记「包171」）
 
 <!-- claims: fix-tl2524-2525,fix-tl2481-r2,fix-tl2485-r2,fix-tl2444,fix-tl2446,fix-tl2531,fix-tl2530,fix-tl2526,feat-tl2528 -->
 
