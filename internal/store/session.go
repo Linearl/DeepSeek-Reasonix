@@ -25,6 +25,7 @@ import "strings"
 const (
 	SessionTranscriptSuffix      = ".jsonl"
 	SessionEventLogSuffix        = ".events.jsonl"
+	SessionTodoStateSuffix       = ".todo-state.json"
 	SessionEventLogDamagedSuffix = SessionEventLogSuffix + ".damaged"
 	// SessionEventLogZstSuffix 是事件日志的整文件 zstd 归档形态（tl 1172 L2，
 	// 照 codex rollout 的 .jsonl.zst 同款机制）：<id>.events.jsonl.zst。它不改变
@@ -280,6 +281,14 @@ func SessionGoalState(sessionPath string) string {
 		return ""
 	}
 	return sessionStem(sessionPath) + ".goal-state.json"
+}
+
+// SessionTodoState is the persisted canonical todo sidecar for a session.
+func SessionTodoState(sessionPath string) string {
+	if sessionPath == "" {
+		return ""
+	}
+	return sessionStem(sessionPath) + SessionTodoStateSuffix
 }
 
 // SessionEventLog is the append-only transcript event log (<id>.events.jsonl).
@@ -592,6 +601,7 @@ func SessionSidecarFiles(sessionPath string) []string {
 	return []string{
 		SessionMeta(sessionPath),
 		SessionGoalState(sessionPath),
+		SessionTodoState(sessionPath),
 		SessionEventLog(sessionPath),
 		SessionEventLogZst(sessionPath),
 		SessionEventLogDamaged(sessionPath),

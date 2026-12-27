@@ -110,8 +110,8 @@ type Controller struct {
 	// promptLedger (tl2516): per-request final-decision read model, fed at the
 	// decision choke points; cancel/timeout never write here. See prompt_ledger.go.
 	promptLedger promptLedgerState
-	runner             agent.Runner
-	executor           *agent.Agent
+	runner       agent.Runner
+	executor     *agent.Agent
 	// ctxSnapshotMemo (tl2255) memoizes whole ContextMaintenanceSnapshot
 	// results per invalidation key (executor identity + session path + the
 	// tl1670 version triple) and singleflights concurrent same-key computes,
@@ -5263,6 +5263,7 @@ func (c *Controller) Resume(s *agent.Session, path string) {
 	tr.record("lock_wait", resumeNow().Sub(lockStart))
 	setSessStart := resumeNow()
 	if c.executor != nil {
+		c.executor.SetSessionPath(path)
 		c.executor.SetSession(s)
 		c.repairHeadlessResumedSession(s)
 	}
@@ -6128,6 +6129,7 @@ func (c *Controller) commitRecoveredSession(originalPath, reason string, info ag
 	c.persistenceDetached = false
 	c.guardianPath = guardian.PathFor(info.Path)
 	c.mu.Unlock()
+	c.executor.PersistTodoStateAt(info.Path, c.executor.CanonicalTodoState())
 	// Recovery branch is a new lineage path. Load an inherited projection
 	// sidecar when present so the model view stays compressed across the fork.
 	c.bindExecutorProjection(info.Path, true)
@@ -6143,6 +6145,7 @@ func (c *Controller) adoptDiskSession(path string) bool {
 	if err != nil || loaded == nil {
 		return false
 	}
+	c.executor.SetSessionPath(path)
 	c.executor.SetSession(loaded)
 	c.bindExecutorProjection(path, true)
 	c.ResetPlannerSession()
@@ -6511,10 +6514,10 @@ func (c *Controller) replaceSessionAfterCancel(msgs []provider.Message) {
 	// 前缀即在此当场失效并退役盘上失配侧车——否则重启撞 covered_count_overflow
 	// → 投影 drop → 全量回退重建（20261116/20261117 事故家族的非计划入口）。
 	c.executor.InvalidateProjectionIfStale()
-	// Rebuild canonical todo state from the truncated transcript so
-	// Controller.Todos(), goal readiness, and the task panel no longer see
-	// the in_progress items written by the cancelled turn.
-	c.executor.RebuildTodoState()
+	// Restore the durable list captured before this turn's first todo_write.
+	// The cancelled transcript is only a snapshot and cannot roll back the
+	// host-owned canonical state.
+	c.executor.RollbackCancelledTodoWrite()
 	// The mid-turn autosave may have already written a partial transcript to
 	// disk. snapshotActivityIfChanged skips the write when messageCount()
 	// returns to startMessages, so flush the cleaned transcript here. SaveRewrite

@@ -5,8 +5,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"reasonix/internal/evidence"
 	"reasonix/internal/event"
+	"reasonix/internal/evidence"
 )
 
 // sessionRuntime is the host state one conversation owns. Its lifetime sits
@@ -153,6 +153,10 @@ type sessionRuntime struct {
 	// snapshot rather than letting reset blank it.
 	todoMu    sync.Mutex
 	todoState []evidence.TodoItem
+	// todoCancelBaseline preserves the list that existed before the current
+	// turn's first successful todo_write, so cancelling that turn can restore it.
+	todoCancelBaseline    []evidence.TodoItem
+	todoCancelBaselineSet bool
 
 	// lastPrefixShape records the previous provider request's cacheable prefix
 	// so usage events can explain prefix churn on the next request. Carried
