@@ -27,7 +27,7 @@ func (a *Agent) SetSession(s *Session) {
 	a.pending.finalReadinessRecoveryPrepared = false
 	a.resetTodoCancelBaseline()
 	a.sess.todoMu.Lock()
-	a.sess.todoStateRestoredFromSidecar = false
+	a.sess.todoLifecycle.restoredFromSidecar = false
 	a.sess.todoMu.Unlock()
 	if s != nil {
 		if !a.restoreTodoState() {

@@ -77,7 +77,7 @@ func (a *Agent) restoreTodoState() bool {
 	}
 	a.sess.todoMu.Lock()
 	a.sess.todoState = todos
-	a.sess.todoStateRestoredFromSidecar = true
+	a.sess.todoLifecycle.restoredFromSidecar = true
 	a.sess.todoMu.Unlock()
 	slog.Info("agent: todo state restored", "source", "sidecar", "items", len(todos))
 	return true
@@ -89,7 +89,7 @@ func (a *Agent) restoreTodoState() bool {
 func (a *Agent) TodoStateRestoredFromSidecar() bool {
 	a.sess.todoMu.Lock()
 	defer a.sess.todoMu.Unlock()
-	return a.sess.todoStateRestoredFromSidecar
+	return a.sess.todoLifecycle.restoredFromSidecar
 }
 
 func readTodoState(path string) ([]evidence.TodoItem, bool) {
@@ -113,17 +113,17 @@ func readTodoState(path string) ([]evidence.TodoItem, bool) {
 func (a *Agent) captureTodoCancelBaseline() {
 	a.sess.todoMu.Lock()
 	defer a.sess.todoMu.Unlock()
-	if a.sess.todoCancelBaselineSet {
+	if a.sess.todoLifecycle.cancelBaselineSet {
 		return
 	}
-	a.sess.todoCancelBaseline = append([]evidence.TodoItem(nil), a.sess.todoState...)
-	a.sess.todoCancelBaselineSet = true
+	a.sess.todoLifecycle.cancelBaseline = append([]evidence.TodoItem(nil), a.sess.todoState...)
+	a.sess.todoLifecycle.cancelBaselineSet = true
 }
 
 func (a *Agent) resetTodoCancelBaseline() {
 	a.sess.todoMu.Lock()
-	a.sess.todoCancelBaseline = nil
-	a.sess.todoCancelBaselineSet = false
+	a.sess.todoLifecycle.cancelBaseline = nil
+	a.sess.todoLifecycle.cancelBaselineSet = false
 	a.sess.todoMu.Unlock()
 }
 
@@ -131,13 +131,13 @@ func (a *Agent) resetTodoCancelBaseline() {
 // the current turn's first successful todo_write.
 func (a *Agent) RollbackCancelledTodoWrite() bool {
 	a.sess.todoMu.Lock()
-	if !a.sess.todoCancelBaselineSet {
+	if !a.sess.todoLifecycle.cancelBaselineSet {
 		a.sess.todoMu.Unlock()
 		return false
 	}
-	todos := append([]evidence.TodoItem(nil), a.sess.todoCancelBaseline...)
-	a.sess.todoCancelBaseline = nil
-	a.sess.todoCancelBaselineSet = false
+	todos := append([]evidence.TodoItem(nil), a.sess.todoLifecycle.cancelBaseline...)
+	a.sess.todoLifecycle.cancelBaseline = nil
+	a.sess.todoLifecycle.cancelBaselineSet = false
 	a.sess.todoState = todos
 	a.persistTodoState(todos)
 	a.sess.todoMu.Unlock()
