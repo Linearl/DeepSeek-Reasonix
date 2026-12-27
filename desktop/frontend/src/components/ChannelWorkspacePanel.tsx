@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { app as appBridge } from "../lib/bridge";
+import { collabDirectoryLabel } from "../lib/collabContactNames";
 // tl2097：群名展示覆盖（顶栏/抽屉同投影点）+ tab 条目名同步。
 import { channelDisplayName, setChannelDisplayName } from "../lib/channelChatOverrides";
 import { renameChannelTab } from "../lib/channelTabStore";
@@ -109,7 +110,7 @@ export function ChannelWorkspacePanel({
   const directoryTitle = useCallback((contactId: string): string => {
     if (contactId === HUMAN_LOCAL) return t("collabGroup.chat.you");
     const row = directory?.find((r) => r.contactId === contactId);
-    return row?.title || row?.purpose || contactId;
+    return collabDirectoryLabel(contactId, row?.title, row?.purpose);
   }, [directory, t]);
 
   const refresh = useCallback(async () => {
@@ -149,6 +150,18 @@ export function ChannelWorkspacePanel({
   }, [b, directory]);
 
   useEffect(() => { void ensureDirectory(); }, [ensureDirectory]);
+  useEffect(() => {
+    const refreshDirectory = () => {
+      if (document.visibilityState === "hidden") return;
+      setDirectory(null);
+    };
+    window.addEventListener("focus", refreshDirectory);
+    document.addEventListener("visibilitychange", refreshDirectory);
+    return () => {
+      window.removeEventListener("focus", refreshDirectory);
+      document.removeEventListener("visibilitychange", refreshDirectory);
+    };
+  }, []);
 
   // 详情抽屉点外关闭（ChannelChatPanel 同款 house 形态：mousedown+click 双
   // 通道、捕获阶段、closest 守卫；豁免四处与内嵌视图一致——抽屉自身/触发
