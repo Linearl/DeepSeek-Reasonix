@@ -409,6 +409,7 @@ func (o *turnOrchestrator) runOrchestratedTurn(ctx context.Context, turn orchest
 	}()
 	if err != nil {
 		if errors.Is(err, context.Canceled) && c.CancelRequested() {
+			c.executor.RollbackCancelledTodoWrite()
 			c.stripInterruptedSyntheticTurnMessagesAfter(execStart)
 		}
 		return err

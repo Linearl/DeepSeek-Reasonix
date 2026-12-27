@@ -4,13 +4,92 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"reasonix/internal/agent"
 	"reasonix/internal/event"
 	"reasonix/internal/evidence"
+	"reasonix/internal/store"
 )
+
+func TestRestoreTerminalGoalTodosPrefersValidTodoSidecar(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		sidecar string
+		want    []evidence.TodoItem
+	}{
+		{name: "empty list", sidecar: "[]"},
+		{name: "non-empty list", sidecar: `[{"content":"current","status":"in_progress","step_id":"current-1"}]`, want: []evidence.TodoItem{{Content: "current", Status: "in_progress", StepID: "current-1"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			sessionPath := filepath.Join(root, "sessions", "session.jsonl")
+			if err := os.MkdirAll(filepath.Dir(sessionPath), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			stale := []evidence.TodoItem{{Content: "terminal goal snapshot", Status: "completed", StepID: "stale-1"}}
+			state, err := json.Marshal(goalState{Status: GoalStatusComplete, Todos: stale})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(goalStatePath(sessionPath), state, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(store.SessionTodoState(sessionPath), []byte(tc.sidecar), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			executor := agent.New(nil, nil, agent.NewSession("sys"), agent.Options{}, event.Discard)
+			c := New(Options{Executor: executor})
+			c.Resume(agent.NewSession("sys"), sessionPath)
+			defer c.Close()
+			if got := executor.CanonicalTodoState(); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("restored todos = %#v, want sidecar %#v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRestoreTerminalGoalTodosFallsBackForMissingOrCorruptTodoSidecar(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		sidecar string
+	}{
+		{name: "missing"},
+		{name: "corrupt", sidecar: "{"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			sessionPath := filepath.Join(root, "sessions", "session.jsonl")
+			if err := os.MkdirAll(filepath.Dir(sessionPath), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			want := []evidence.TodoItem{{Content: "terminal goal snapshot", Status: "completed", StepID: "stale-1"}}
+			state, err := json.Marshal(goalState{Status: GoalStatusComplete, Todos: want})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(goalStatePath(sessionPath), state, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.sidecar != "" {
+				if err := os.WriteFile(store.SessionTodoState(sessionPath), []byte(tc.sidecar), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			executor := agent.New(nil, nil, agent.NewSession("sys"), agent.Options{}, event.Discard)
+			c := New(Options{Executor: executor})
+			c.Resume(agent.NewSession("sys"), sessionPath)
+			defer c.Close()
+			if got := executor.CanonicalTodoState(); !reflect.DeepEqual(got, want) {
+				t.Fatalf("restored todos = %#v, want legacy terminal snapshot %#v", got, want)
+			}
+		})
+	}
+}
 
 func writeLegacyGoalArchive(t *testing.T, root, taskID, goal string) string {
 	t.Helper()

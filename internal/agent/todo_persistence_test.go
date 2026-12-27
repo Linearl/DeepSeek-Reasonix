@@ -2,6 +2,7 @@ package agent
 
 import (
 	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -49,6 +50,62 @@ func TestCancelledTodoWriteRestoresFirstWriteBaseline(t *testing.T) {
 	reader.SetSession(NewSession("system"))
 	if got := reader.CanonicalTodoState(); !reflect.DeepEqual(got, baseline) {
 		t.Fatalf("persisted rollback = %#v, want %#v", got, baseline)
+	}
+}
+
+func TestCancelledRealTodoWriteRestoresBaselineAfterReload(t *testing.T) {
+	path := t.TempDir() + "/session.jsonl"
+	baseline := []evidence.TodoItem{{Content: "existing", Status: "in_progress", StepID: "keep"}}
+	a := &Agent{svc: agentServices{sink: event.Discard}, task: taskRuntime{ledger: evidence.NewLedger()}, sess: sessionRuntime{}}
+	a.SetSessionPath(path)
+	a.setTodoState(baseline)
+	a.resetTodoCancelBaseline()
+
+	write := `{"todos":[{"content":"cancelled work","status":"in_progress","step_id":"discard"}]}`
+	a.recordToolReceipts(todoWritePlan("cancelled-write", write), "Todos updated", nil, nil)
+	if got := a.CanonicalTodoState(); len(got) != 1 || got[0].Content != "cancelled work" {
+		t.Fatalf("successful todo_write state = %#v, want the newly written item", got)
+	}
+	if !a.RollbackCancelledTodoWrite() {
+		t.Fatal("cancel rollback did not find the actual todo_write baseline")
+	}
+	if got := a.CanonicalTodoState(); !reflect.DeepEqual(got, baseline) {
+		t.Fatalf("rolled back todos = %#v, want %#v", got, baseline)
+	}
+
+	reloaded := &Agent{sess: sessionRuntime{}}
+	reloaded.SetSessionPath(path)
+	reloaded.SetSession(NewSession("system"))
+	if got := reloaded.CanonicalTodoState(); !reflect.DeepEqual(got, baseline) {
+		t.Fatalf("reloaded rollback = %#v, want %#v", got, baseline)
+	}
+}
+
+func TestTodoStateRestoredFromSidecarIncludesExplicitEmptyList(t *testing.T) {
+	path := t.TempDir() + "/session.jsonl"
+	a := &Agent{sess: sessionRuntime{}}
+	a.SetSessionPath(path)
+	a.SetSession(NewSession("system"))
+	if a.TodoStateRestoredFromSidecar() {
+		t.Fatal("missing todo sidecar reported as valid")
+	}
+	sidecar := store.SessionTodoState(path)
+	if err := os.MkdirAll(filepath.Dir(sidecar), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sidecar, []byte("[]"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.SetSession(NewSession("system"))
+	if !a.TodoStateRestoredFromSidecar() {
+		t.Fatal("explicit empty todo sidecar reported as invalid")
+	}
+	if err := os.WriteFile(sidecar, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.SetSession(NewSession("system"))
+	if a.TodoStateRestoredFromSidecar() {
+		t.Fatal("corrupt todo sidecar reported as valid")
 	}
 }
 
