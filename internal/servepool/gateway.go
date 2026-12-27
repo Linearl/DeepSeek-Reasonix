@@ -74,9 +74,10 @@ type Gateway struct {
 	// apply to them; nil keeps both paths unmounted (they then fall
 	// through the normal gateway auth and answer 404 like any unknown
 	// route — fail-closed, see ServeHTTP).
-	busMCP          http.Handler
-	busEvents       http.Handler
-	projectSessions ProjectSessionsFunc // tl2535, see gateway_project_sessions_tl2535.go
+	busMCP            http.Handler
+	busEvents         http.Handler
+	projectSessions   ProjectSessionsFunc   // tl2535, see gateway_project_sessions_tl2535.go
+	projectAttachment ProjectAttachmentFunc // tl2547, stopped-project attachment reads
 }
 
 // proxyEntry is one cached reverse proxy tagged with the serve port it

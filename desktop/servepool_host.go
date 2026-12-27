@@ -92,6 +92,7 @@ func (a *App) startServePool(ctx context.Context) {
 	// (root-parameterized Global listing below); the desktop always has
 	// in-process session access, so the hook is unconditional here.
 	gw.SetProjectSessions(a.servePoolSessionsForRoot)
+	gw.SetProjectAttachment(servePoolAttachmentForRoot)
 	// Task 249: every explicit remote takeover (GC 获取所有权) prompts the
 	// desktop user before the request reaches the pooled serve — the marker
 	// watcher alone only covers the lease-conflict path.
