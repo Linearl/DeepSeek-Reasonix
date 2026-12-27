@@ -43,8 +43,9 @@ export const ReadOnlyBatch = memo(function ReadOnlyBatch({ items, subcalls, tabI
   if (otherCount > 0) parts.push(t("tool.otherReadCount", { n: otherCount }));
   const label = parts.join(" · ");
 
-  const viewedImageItems = items.filter((item) => item.status === "done" && resolveViewedImagePath(item.name, item.args));
-  const viewedImagePaths = viewedImageItems.map((item) => resolveViewedImagePath(item.name, item.args));
+  const imagePaths = items.map((item) => item.status === "done" ? resolveViewedImagePath(item.name, item.args) : "");
+  const viewedImageItems = items.filter((_, index) => imagePaths[index]);
+  const viewedImagePaths = imagePaths.filter(Boolean);
 
   if (!label || items.length === 0) return null;
 
@@ -70,7 +71,11 @@ export const ReadOnlyBatch = memo(function ReadOnlyBatch({ items, subcalls, tabI
         <ToolCard key={item.id} item={item} subcalls={subcalls.get(item.id)} tabId={tabId} />
       ))}
       <div ref={bodyRef} className="readonly-batch__body">
-        {open && items.map((item) => <ToolCard key={item.id} item={item} subcalls={subcalls.get(item.id)} tabId={tabId} />)}
+        {items.map((item, index) => {
+          // Keep ordinary cards mounted across folds. Only the gallery and errors move outside.
+          if (!open && (item.status === "error" || imagePaths[index])) return null;
+          return <ToolCard key={item.id} item={item} subcalls={subcalls.get(item.id)} tabId={tabId} />;
+        })}
       </div>
     </div>
   );

@@ -113,7 +113,8 @@ try {
   assert.ok(document.querySelector(".tool__viewed-image-details"), "grouped image calls retain expandable original tool details");
   assert.ok(document.body.textContent?.includes("read rejected"), "failed invocation remains visible as its tool card");
   assert.ok(document.body.textContent?.includes("running.png"), "running invocation remains on the ordinary tool card path");
-  assert.ok(document.body.textContent?.includes("ordinary tool output"), "non-image tools remain unchanged");
+  const readHead = () => document.querySelector<HTMLButtonElement>('.readonly-batch__body .tool[data-entrance="read-0"] > .tool__head')!;
+  assert.ok(readHead().parentElement?.querySelector(".tool__body")?.textContent?.includes("ordinary tool output"), "ordinary output stays in its folded tool card");
   assert.equal(document.querySelector('.tool__viewed-image img[alt="error.png"]'), null, "error invocations never render image thumbnails");
   assert.equal(document.querySelector('.tool__viewed-image img[alt="running.png"]'), null, "running invocations never render image thumbnails");
   assert.equal(reads.length, 6, "running/error invocations are not preview-loaded");
@@ -153,6 +154,14 @@ try {
   failures = new Set();
   await act(async () => { document.querySelector<HTMLButtonElement>(".tool__viewed-image-failed button")!.click(); await wait(); });
   assert.ok(document.querySelector('img[src="/__reasonix_workspace_media/token/missing.png"]'), "retry recovers a failed preview");
+  const batchHead = document.querySelector<HTMLButtonElement>(".readonly-batch > .reasoning__head")!;
+  await act(async () => { readHead().click(); await wait(); });
+  assert.equal(readHead().getAttribute("aria-expanded"), "true", "ordinary tool details open on demand");
+  await act(async () => { batchHead.click(); await wait(); });
+  assert.equal(batchHead.getAttribute("aria-expanded"), "false");
+  await act(async () => { batchHead.click(); await wait(); });
+  assert.equal(batchHead.getAttribute("aria-expanded"), "true");
+  assert.equal(readHead().getAttribute("aria-expanded"), "true", "folding and reopening a mixed batch preserves ordinary tool expansion");
   await act(async () => { await wait(); await wait(); await wait(); });
   console.log("tl2320 DOM image gallery: PASS");
 } finally {
