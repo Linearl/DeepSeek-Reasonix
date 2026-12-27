@@ -18,6 +18,7 @@ func TestInboxWailsErrorsUseStableCodes(t *testing.T) {
 		code string
 	}{
 		{name: "paused", err: sessioninbox.ErrPaused, code: "inbox_paused"},
+		{name: "target changed", err: control.ErrInboxSessionChanged, code: "inbox_target_changed"},
 		{name: "item capacity", err: sessioninbox.ErrCapacityItems, code: "inbox_capacity_items"},
 		{name: "byte capacity", err: sessioninbox.ErrCapacityBytes, code: "inbox_capacity_bytes"},
 		{name: "item too large", err: sessioninbox.ErrItemTooLarge, code: "inbox_item_too_large"},

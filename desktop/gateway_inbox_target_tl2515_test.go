@@ -133,8 +133,8 @@ func TestGatewayTabInboxSteerRejectsStaleTurnTL2507(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp := a.gatewayTabInboxSubmit("tab-steer", "dev-tl2507", body)
-	if resp.Code != "inbox_not_submitted" {
-		t.Fatalf("stale steer = %+v, want a definite non-submit", resp)
+	if resp.Code != "steer_not_running" {
+		t.Fatalf("stale steer = %+v, want steer_not_running", resp)
 	}
 	if got := len(ctrl.InboxSnapshot().Items); got != 0 {
 		t.Fatalf("stale steer changed the next-turn queue: %d items", got)
