@@ -20,10 +20,12 @@ func (c tl2532MetadataController) ToolApprovalMode() string { return c.approvalM
 func TestTL2532GatewayTabsReturnsLiveSessionMetadata(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	effort := "high"
+	ctrl := control.New(control.Options{SessionDir: t.TempDir()})
+	t.Cleanup(ctrl.Close)
 	app := &App{tabs: map[string]*WorkspaceTab{
 		"tab-meta": {
 			ID: "tab-meta", Scope: "global", Effort: &effort,
-			Ctrl: tl2532MetadataController{approvalMode: "auto"},
+			Ctrl: tl2532MetadataController{SessionAPI: ctrl, approvalMode: "auto"},
 		},
 	}}
 	entry, ok := app.gatewayTabEntry("tab-meta")
