@@ -19,7 +19,9 @@ import (
 	"strings"
 	"sync"
 
+	"reasonix/internal/control"
 	"reasonix/internal/servepool"
+	"reasonix/internal/sessioninbox"
 )
 
 // inboxKeyBinding is one process-local idempotency-key reservation: which
@@ -138,8 +140,52 @@ func inboxReceiptPayload(operationKey, tabID, sessionPath string, rec InboxRecei
 	return payload
 }
 
-// gatewayTabInboxSubmit answers POST /tabs/<id>/inbox (tl2515): a follow-up
-// submission fenced to one desktop tab.
+// enqueueInboxSteerForTarget only injects into the current exact turn of the
+// captured desktop tab. A stale turn or binding is rejected without follow-up
+// degradation, because that would silently change the user's requested intent.
+func (a *App) enqueueInboxSteerForTarget(target InboxTargetView, turnID, display, submit, key, source string) (InboxReceiptView, error) {
+	turnID = strings.TrimSpace(turnID)
+	if turnID == "" || target.Remote {
+		return InboxReceiptView{}, inboxNotSubmitted(fmt.Errorf("a local turnId is required"))
+	}
+	a.runtimeAdmissionMu.RLock()
+	defer a.runtimeAdmissionMu.RUnlock()
+	current, err := a.captureInboxTarget(target.TabID, target.SessionPath)
+	if err != nil || current != target {
+		return InboxReceiptView{}, inboxNotSubmitted(fmt.Errorf("inbox target changed"))
+	}
+	ctrl, err := a.inboxCtrl(target.TabID)
+	if err != nil {
+		return InboxReceiptView{}, err
+	}
+	status := ctrl.RuntimeStatus()
+	if !status.Running || status.TurnID != turnID {
+		return InboxReceiptView{}, inboxNotSubmitted(fmt.Errorf("turn is no longer active for the target tab"))
+	}
+	strict, ok := ctrl.(interface {
+		TryEnqueueStrictSteerForTurn(string, control.InboxRequest) (sessioninbox.InboxReceipt, error)
+	})
+	if !ok {
+		return InboxReceiptView{}, inboxNotSubmitted(fmt.Errorf("strict steer is unavailable"))
+	}
+	rec, err := strict.TryEnqueueStrictSteerForTurn(turnID, control.InboxRequest{
+		ExpectedSessionPath: target.SessionPath, Intent: sessioninbox.IntentSteer,
+		Display: display, Raw: submit, Submit: submit, Idempotency: key, Source: source,
+		Extra: map[string]string{"tabId": target.TabID, "bindVersion": tabBindVersion(target.Generation)},
+	})
+	if err != nil {
+		return InboxReceiptView{}, inboxWailsError(err)
+	}
+	if !rec.Idempotent {
+		a.emitInboxChanged(target.TabID)
+	}
+	return InboxReceiptView{
+		ItemID: rec.ItemID, Disposition: string(rec.Disposition), Position: rec.Position,
+		Paused: rec.Paused, Idempotent: rec.Idempotent,
+	}, nil
+}
+
+// gatewayTabInboxSubmit accepts a follow-up or an exact-turn steer on one tab.
 func (a *App) gatewayTabInboxSubmit(tabID, deviceID string, body []byte) servepool.TabBridgeResponse {
 	var req struct {
 		Session        string `json:"session"`

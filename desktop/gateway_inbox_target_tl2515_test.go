@@ -75,6 +75,11 @@ func TestGatewayTabInboxSnapshotReadsExactDesktopControllerTL2507(t *testing.T) 
 	a := NewApp()
 	dir := t.TempDir()
 	path, ctrl := newTL2515Tab(t, a, "tab-inbox", dir, "global", "")
+	empty := a.gatewayTabInboxSnapshot("tab-inbox", path, tabBindVersion(1))
+	wire, err := json.Marshal(empty.Payload)
+	if err != nil || empty.Code != "" || !strings.Contains(string(wire), `"items":[]`) {
+		t.Fatalf("empty inbox must include an array: %s (%v, %s)", wire, err, empty.Code)
+	}
 	if resp := tl2515Submit(t, a, "tab-inbox", path, "op-queue-1", "queued on desktop"); resp.Code != "" {
 		t.Fatalf("seed desktop queue = %+v", resp)
 	}
@@ -165,6 +170,13 @@ func TestGatewayTabInboxSteerTargetsExactCurrentTurnTL2507(t *testing.T) {
 	payload := tl2515ReceiptPayload(t, resp, "exact-turn steer")
 	if payload["disposition"] != "steer_accepted" || payload["operationKey"] != "op-steer-current" {
 		t.Fatalf("exact-turn steer receipt = %#v", payload)
+	}
+	replay := tl2515ReceiptPayload(t, app.gatewayTabInboxSubmit(tab.ID, "dev-tl2507", body), "steer replay")
+	if replay["idempotent"] != true || replay["itemId"] != payload["itemId"] {
+		t.Fatalf("steer replay = %#v, original = %#v", replay, payload)
+	}
+	if items := tab.Ctrl.InboxSnapshot().Items; len(items) != 1 || items[0].ID != payload["itemId"] || items[0].State != "steer_accepted" {
+		t.Fatalf("strict steer must commit once, directly as accepted: %+v", items)
 	}
 	releaseOnce.Do(func() { close(prov.release) })
 	select {
