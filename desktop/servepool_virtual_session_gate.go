@@ -57,21 +57,46 @@ func isGlobalScopeSessionPath(path string) bool {
 
 // tabHoldingGatewaySession snapshots the first workspace tab whose current
 // session matches path (the servePoolInboxGate lookup, shared).
-func (a *App) tabHoldingGatewaySession(path string) *WorkspaceTab {
+func (a *App) tabHoldingGatewaySession(path string) localReceiptOwner {
 	key := sessionRuntimeKey(path)
 	if key == "" {
-		return nil
+		return localReceiptOwner{}
 	}
 	a.mu.Lock()
-	var held *WorkspaceTab
+	defer a.mu.Unlock()
 	for _, tab := range a.tabs {
 		if tab != nil && sessionRuntimeKey(tabCurrentSessionPath(tab)) == key {
-			held = tab
-			break
+			return localReceiptOwner{tab: tab, ctrl: tab.Ctrl, path: path, generation: tab.SessionGeneration}
 		}
 	}
-	a.mu.Unlock()
-	return held
+	return localReceiptOwner{}
+}
+
+var errVirtualBindingChanged = errors.New("session binding changed")
+
+// Called under the selected tab's TurnStartMu, before any switch or no-op.
+// Read the controller path outside a.mu. Rebinding also takes TurnStartMu.
+func (owner localReceiptOwner) checkVirtualWrite(a *App) error {
+	if !owner.controllerPathMatches() {
+		return errVirtualBindingChanged
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if !owner.matchesTabLocked(a) {
+		return errVirtualBindingChanged
+	}
+	return nil
+}
+
+func (owner localReceiptOwner) controllerPathMatches() bool {
+	return owner.ctrl != nil && sessionRuntimeKey(owner.ctrl.SessionPath()) == sessionRuntimeKey(owner.path)
+}
+
+func (owner localReceiptOwner) matchesTabLocked(a *App) bool {
+	key := sessionRuntimeKey(owner.path)
+	tab := owner.tab
+	return !tab.Removed && a.tabs[tab.ID] == tab && tab.Ctrl == owner.ctrl && tab.SessionGeneration == owner.generation &&
+		(tab.SessionPath == "" || sessionRuntimeKey(tab.SessionPath) == key)
 }
 
 // virtualGateRoot: the holding tab's root, else the Global workspace root
@@ -88,7 +113,8 @@ func virtualGateRoot(tab *WorkspaceTab, globalScope bool) string {
 }
 
 func (a *App) servePoolVirtualSessionGate(req servepool.VirtualSessionGateRequest) (bool, int, string, []byte, http.Header) {
-	tab := a.tabHoldingGatewaySession(req.SessionPath)
+	owner := a.tabHoldingGatewaySession(req.SessionPath)
+	tab := owner.tab
 	globalScope := isGlobalScopeSessionPath(req.SessionPath)
 	switch req.Op {
 	case "attachments":
@@ -98,7 +124,7 @@ func (a *App) servePoolVirtualSessionGate(req servepool.VirtualSessionGateReques
 	case "todos":
 		return a.virtualGateTodos(tab, globalScope)
 	default:
-		return a.virtualGateSessionWrite(tab, globalScope, req.Op, req.Body)
+		return a.virtualGateSessionWrite(owner, globalScope, req.Op, req.Body)
 	}
 }
 
@@ -208,31 +234,42 @@ func (a *App) virtualGateTodos(tab *WorkspaceTab, globalScope bool) (bool, int, 
 type virtualSessionWriteOps struct {
 	switchModel  func(tabID, ref string) error
 	switchEffort func(tabID, level string) error
-	setApproval  func(tabID, mode string) []string
+	setApproval  func(tabID, mode string) error
 	composer     func(tabID, collaborationMode, toolApprovalMode, goal string) ([]string, error)
 }
 
-func (a *App) realVirtualSessionWriteOps() virtualSessionWriteOps {
+func (a *App) realVirtualSessionWriteOps(owner localReceiptOwner) virtualSessionWriteOps {
+	check := func() error { return owner.checkVirtualWrite(a) }
 	return virtualSessionWriteOps{
-		switchModel:  a.SetModelForTab,
-		switchEffort: a.SetEffortForTab,
-		setApproval:  a.SetToolApprovalModeForTab,
-		composer:     a.SetComposerProfileForTab,
+		switchModel: func(_ string, ref string) error {
+			id := owner.tab.ID
+			return switchLocalTabModel(a, owner.tab, id, ref, a.deferredRebuildSequence(id), check)
+		},
+		switchEffort: func(_ string, level string) error {
+			return a.effortSwitcher().SetForSession(effortSwitchHost{effortFetchHost{a}}, owner.tab, level, check)
+		},
+		setApproval: func(_ string, mode string) error {
+			_, err := a.setToolApprovalModeForTabInner(owner.tab, mode, false, &owner)
+			return err
+		},
+		composer: func(_ string, collaboration, approval, goal string) ([]string, error) {
+			return setLocalComposerProfile(a, owner.tab, collaboration, approval, goal, &owner)
+		},
 	}
 }
 
 // virtualGateSessionWrite: unheld real-project sessions decline (the
 // owning-serve forward answers); unheld global sessions answer the coded
 // 409 session_not_held family (next step POST /tabs/open exists, tl2222).
-func (a *App) virtualGateSessionWrite(tab *WorkspaceTab, globalScope bool, op string, body []byte) (bool, int, string, []byte, http.Header) {
-	if tab == nil {
+func (a *App) virtualGateSessionWrite(owner localReceiptOwner, globalScope bool, op string, body []byte) (bool, int, string, []byte, http.Header) {
+	if owner.tab == nil {
 		if !globalScope {
 			return false, 0, "", nil, nil
 		}
 		return virtualGateJSONError(http.StatusConflict, "session_not_held",
 			"session not held by the desktop; open it as a desktop tab (POST /tabs/open), then resend")
 	}
-	return runVirtualSessionWrite(a.realVirtualSessionWriteOps(), tab.ID, op, body)
+	return runVirtualSessionWrite(a.realVirtualSessionWriteOps(owner), owner.tab.ID, op, body)
 }
 
 // runVirtualSessionWrite: serve wire parity — model→204; approval-mode→204;
@@ -273,7 +310,9 @@ func runVirtualSessionWrite(ops virtualSessionWriteOps, tabID, op string, body [
 		}
 		// The drained list is serve's 204 shape (ignored there too — the
 		// approval-drain receipt is the composer-profile response's job).
-		_ = ops.setApproval(tabID, mode)
+		if err := ops.setApproval(tabID, mode); err != nil {
+			return virtualSwitchErrorResponse(err)
+		}
 		return true, http.StatusNoContent, "", nil, nil
 
 	case "composer-profile":
@@ -285,6 +324,9 @@ func runVirtualSessionWrite(ops virtualSessionWriteOps, tabID, op string, body [
 				"collaboration mode must be normal, plan, goal, or autopilot")
 		}
 		drained, err := ops.composer(tabID, collaborationMode, reqBody.ToolApprovalMode, reqBody.Goal)
+		if errors.Is(err, errVirtualBindingChanged) {
+			return virtualSwitchErrorResponse(err)
+		}
 		if err != nil {
 			// Serve parity: ApplyComposerProfile failures answer 503.
 			return virtualGateJSONError(http.StatusServiceUnavailable, "composer_profile_failed", err.Error())
@@ -324,6 +366,8 @@ func runVirtualSessionWrite(ops virtualSessionWriteOps, tabID, op string, body [
 func virtualSwitchErrorResponse(err error) (bool, int, string, []byte, http.Header) {
 	msg := err.Error()
 	switch {
+	case errors.Is(err, errVirtualBindingChanged):
+		return virtualGateJSONError(http.StatusConflict, "bind_conflict", msg)
 	case strings.Contains(msg, "unknown model"),
 		strings.Contains(msg, "not configurable"),
 		strings.Contains(msg, "unknown provider"),

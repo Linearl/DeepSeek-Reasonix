@@ -278,7 +278,7 @@ func modelSwitchExtras(cfg *config.Config, ref string, entry *config.ProviderEnt
 	return extras, identity, nil
 }
 
-func (a *App) SetModelForTab(tabID, name string) (retErr error) {
+func (a *App) SetModelForTab(tabID, name string) error {
 	if name == "" {
 		return nil
 	}
@@ -299,6 +299,10 @@ func (a *App) SetModelForTab(tabID, name string) (retErr error) {
 	if name == currentModel {
 		return nil
 	}
+	return switchLocalTabModel(a, tab, tabID, name, pendingSequence, nil)
+}
+
+func switchLocalTabModel(a *App, tab *WorkspaceTab, tabID, name string, pendingSequence uint64, check func() error) (retErr error) {
 	timing := modelSwitchTiming{}
 	totalStarted := time.Now()
 	defer a.recordModelSwitchTiming(tab.ID, &timing, totalStarted, &retErr)
@@ -311,7 +315,15 @@ func (a *App) SetModelForTab(tabID, name string) (retErr error) {
 	stageStarted = time.Now()
 	tab.TurnStartMu.Lock()
 	defer tab.TurnStartMu.Unlock()
+	if check != nil {
+		if err := check(); err != nil {
+			return err
+		}
+	}
 	switchSnap := a.tabRuntimeSnapshot(tab)
+	if check != nil && name == switchSnap.Model {
+		return nil
+	}
 	// tl1389 P0: one config load feeds the whole switch — fast-path
 	// resolution, override extras and the effort fold all read
 	// this snapshot. Was three+ full loads per switch (one per helper); the
