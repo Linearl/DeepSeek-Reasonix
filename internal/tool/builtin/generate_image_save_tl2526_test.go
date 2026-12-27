@@ -52,7 +52,7 @@ func TestGenerateImageLargePNGIsSavedThroughProductionAttachmentPath(t *testing.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/images/generations" || r.Method != http.MethodPost {
 			t.Errorf("unexpected request %s %s", r.Method, r.URL)
-			http.NotFound(w)
+			http.NotFound(w, r)
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"b64_json": largeB64}}})
