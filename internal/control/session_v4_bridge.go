@@ -358,12 +358,9 @@ func (b *SessionV4Bridge) AppendMetadata(ctx context.Context, agentPath, modelRe
 	if strings.TrimSpace(modelRef) != "" {
 		body["modelRef"] = strings.TrimSpace(modelRef)
 	}
-	if strings.TrimSpace(effort) != "" || strings.TrimSpace(modelRef) != "" {
-		effort = strings.TrimSpace(effort)
-		if effort == "" {
-			effort = "auto"
-		}
-		body["effort"] = effort
+	// An absent field means no change. Callers send "auto" for a known reset.
+	if value := strings.TrimSpace(effort); value != "" {
+		body["effort"] = value
 	}
 	if strings.TrimSpace(approvalMode) != "" {
 		body["approvalMode"] = strings.TrimSpace(approvalMode)

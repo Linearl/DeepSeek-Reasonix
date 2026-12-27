@@ -419,7 +419,7 @@ func (s *Switcher) tryFastPaths(h SwitchHost, tab *tabcore.WorkspaceTab, tabID, 
 					if recorder, ok := ctrl.(interface {
 						PersistSessionMetadata(string, string, string) error
 					}); ok {
-						if err := recorder.PersistSessionMetadata("", effort, ""); err != nil {
+						if err := recorder.PersistSessionMetadata("", config.EffortDisplay(&config.ProviderEntry{Effort: effort}), ""); err != nil {
 							return false, err
 						}
 					}

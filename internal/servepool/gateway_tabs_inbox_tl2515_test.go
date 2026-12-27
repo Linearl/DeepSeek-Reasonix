@@ -211,7 +211,7 @@ func TestTabsInboxUnwiredAndAuthTL2515(t *testing.T) {
 // TestTabsInboxRouteBoundariesTL2515: the new exact-suffix routes must not
 // swallow neighbours — POST /tabs/<id>/inbox/receipt dispatches to the ACTION
 // skeleton (the submit route matches the /inbox suffix exactly), GET
-// /tabs/<id>/inbox is a plain route miss, and the close/cancel skeleton is
+// /tabs/<id>/inbox validates the snapshot target (tl2507), and the close/cancel skeleton is
 // untouched. Dispatch is asserted on which bridge method the route called.
 func TestTabsInboxRouteBoundariesTL2515(t *testing.T) {
 	bridge := &fakeInboxBridgeTL2515{}
@@ -225,9 +225,19 @@ func TestTabsInboxRouteBoundariesTL2515(t *testing.T) {
 		t.Fatalf("POST receipt dispatched action=%q submitCalled=%v, want the action skeleton with inbox/receipt", action, submitCalled)
 	}
 
-	resp, _ := tabsAuthedTL2222(t, http.MethodGet, ts.URL+"/tabs/tab-1/inbox", "", nil)
-	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("GET submit route = %d, want plain 404", resp.StatusCode)
+	resp, snapshotBody := tabsAuthedTL2222(t, http.MethodGet, ts.URL+"/tabs/tab-1/inbox", "", nil)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(snapshotBody, "missing_session") {
+		t.Fatalf("GET snapshot without target = %d (%s), want 400 missing_session", resp.StatusCode, snapshotBody)
+	}
+	resp, snapshotBody = tabsAuthedTL2222(t, http.MethodGet, ts.URL+"/tabs/tab-1/inbox?session=a", "", nil)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(snapshotBody, "missing_bind_version") {
+		t.Fatalf("GET snapshot without binding = %d (%s), want 400 missing_bind_version", resp.StatusCode, snapshotBody)
+	}
+	bridge.mu.Lock()
+	dispatched := bridge.snapshotTab != "" || bridge.submitTab != ""
+	bridge.mu.Unlock()
+	if dispatched {
+		t.Fatal("invalid snapshot request reached the bridge")
 	}
 
 	bridge.mu.Lock()

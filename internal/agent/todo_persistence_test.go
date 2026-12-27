@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	"reasonix/internal/event"
 	"reasonix/internal/evidence"
 	"reasonix/internal/provider"
 	"reasonix/internal/store"

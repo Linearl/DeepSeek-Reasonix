@@ -81,7 +81,7 @@ func TestSessionV4BridgeAppendMetadataProjectsLatestSettings(t *testing.T) {
 	if projection.ModelRef != "provider/model" || projection.Effort != "high" || projection.ApprovalMode != "auto" {
 		t.Fatalf("session metadata = model %q effort %q approval %q", projection.ModelRef, projection.Effort, projection.ApprovalMode)
 	}
-	if err := bridge.AppendMetadata(context.Background(), path, "provider/next", "", ""); err != nil {
+	if err := bridge.AppendMetadata(context.Background(), path, "provider/next", "auto", ""); err != nil {
 		t.Fatalf("AppendMetadata auto reset: %v", err)
 	}
 	projection = runtime.Snapshot().Session.Projection
