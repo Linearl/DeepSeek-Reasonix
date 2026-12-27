@@ -321,21 +321,21 @@ func projectSessionConfig(projection *Projection, commit Commit, ev Event) error
 
 func projectSessionMetadata(projection *Projection, commit Commit, ev Event) error {
 	var body struct {
-		ModelRef     string `json:"modelRef,omitempty"`
-		Effort       string `json:"effort,omitempty"`
-		ApprovalMode string `json:"approvalMode,omitempty"`
+		ModelRef     string  `json:"modelRef,omitempty"`
+		Effort       *string `json:"effort"`
+		ApprovalMode string  `json:"approvalMode,omitempty"`
 	}
 	if err := strictPayload(ev.Payload, &body); err != nil {
 		return damagedPayload(ev, err)
 	}
-	if body.ModelRef == "" && body.Effort == "" && body.ApprovalMode == "" {
+	if body.ModelRef == "" && body.Effort == nil && body.ApprovalMode == "" {
 		return damagedPayload(ev, fmt.Errorf("session metadata must contain a value"))
 	}
 	if body.ModelRef != "" {
 		projection.ModelRef = strings.TrimSpace(body.ModelRef)
 	}
-	if body.Effort != "" {
-		projection.Effort = strings.TrimSpace(body.Effort)
+	if body.Effort != nil {
+		projection.Effort = strings.TrimSpace(*body.Effort)
 	}
 	if body.ApprovalMode != "" {
 		projection.ApprovalMode = strings.TrimSpace(body.ApprovalMode)

@@ -586,13 +586,13 @@ func (a *App) tryModelSessionOverride(tab *WorkspaceTab, tabID, switchRef string
 				return false, fmt.Errorf("persist selected model: %w", err)
 			}
 		}
+		var metadataErr error
 		if ctrl := a.controllerForTab(tab); ctrl != nil {
 			if recorder, ok := ctrl.(interface {
 				PersistSessionMetadata(string, string, string) error
 			}); ok {
-				if err := recorder.PersistSessionMetadata(switchRef, "", ""); err != nil {
-					return false, fmt.Errorf("persist session model metadata: %w", err)
-				}
+				persistEffort := config.EffortDisplay(&config.ProviderEntry{Effort: foldedEffort})
+				metadataErr = recorder.PersistSessionMetadata(switchRef, persistEffort, "")
 			}
 		}
 		// A model switch changes the pricing context; discard the
@@ -608,6 +608,9 @@ func (a *App) tryModelSessionOverride(tab *WorkspaceTab, tabID, switchRef string
 		// model name updates on the event instead of the frontend's own
 		// pull chain (MetaForTab → ContextUsage → Effort round trips).
 		a.notifyTabMetaRefresh(tab)
+		if metadataErr != nil {
+			return true, fmt.Errorf("persist session model metadata: %w", metadataErr)
+		}
 		return true, nil
 	}
 	return false, nil
@@ -763,9 +766,11 @@ func (a *App) swapModelController(tab *WorkspaceTab, tabID, name string, newCtrl
 			return fmt.Errorf("persist selected model: %w", err)
 		}
 	}
-	if err := newCtrl.PersistSessionMetadata(name, "", ""); err != nil {
-		return fmt.Errorf("persist session model metadata: %w", err)
+	persistEffort := "auto"
+	if effortOverride != nil {
+		persistEffort = config.EffortDisplay(&config.ProviderEntry{Effort: *effortOverride})
 	}
+	metadataErr := newCtrl.PersistSessionMetadata(name, persistEffort, "")
 	// A model switch changes the pricing context; discard the session-local
 	// automatic wallet hint and let the next balance response rebind it.
 	tab.ClearRuntimeDisplayCurrency()
@@ -776,5 +781,8 @@ func (a *App) swapModelController(tab *WorkspaceTab, tabID, name string, newCtrl
 	// from merging pre-swap state after the new identity.
 	a.notifyTabMetaRefresh(tab)
 	timing.SwapAndPersist = time.Since(stageStarted)
+	if metadataErr != nil {
+		return fmt.Errorf("persist session model metadata: %w", metadataErr)
+	}
 	return nil
 }

@@ -234,7 +234,8 @@ func (h effortSwitchHost) InstallSwappedController(tab *tabcore.WorkspaceTab, ne
 	a.mu.Unlock()
 	// The replacement is already visible. Returning an error here would
 	// skip the mandatory handoff and leave the old controller running.
-	if err := newCtrl.PersistSessionMetadata("", effortLevel, ""); err != nil {
+	persistEffort := config.EffortDisplay(&config.ProviderEntry{Effort: effortLevel})
+	if err := newCtrl.PersistSessionMetadata(modelRef, persistEffort, ""); err != nil {
 		slog.Warn("effort changed but session metadata was not persisted", "err", err)
 	}
 	return nil
