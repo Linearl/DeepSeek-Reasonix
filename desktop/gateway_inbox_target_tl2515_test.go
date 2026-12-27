@@ -434,8 +434,12 @@ func TestGatewayTabInboxRejectNeverForwardsTL2515(t *testing.T) {
 		t.Fatalf("submit without input = %+v, want missing_input", resp)
 	}
 	bodySteer, _ := json.Marshal(map[string]string{"session": pa, "input": "hello", "idempotencyKey": "op-s", "intent": "steer"})
-	if resp := tl2515SubmitBody(t, a, "g-1", bodySteer); resp.Code != "unsupported_intent" {
-		t.Fatalf("submit with steer intent = %+v, want unsupported_intent（定向路由只收 followup）", resp)
+	if resp := tl2515SubmitBody(t, a, "g-1", bodySteer); resp.Code != "missing_steer_identity" {
+		t.Fatalf("submit steer without turn identity = %+v, want missing_steer_identity", resp)
+	}
+	bodyInvalidIntent, _ := json.Marshal(map[string]string{"session": pa, "input": "hello", "idempotencyKey": "op-invalid", "intent": "later"})
+	if resp := tl2515SubmitBody(t, a, "g-1", bodyInvalidIntent); resp.Code != "unsupported_intent" {
+		t.Fatalf("submit invalid intent = %+v, want unsupported_intent", resp)
 	}
 	if got := len(ctrlA.InboxSnapshot().Items); got != 0 {
 		t.Fatalf("rejected submissions landed in the queue: %d items", got)
