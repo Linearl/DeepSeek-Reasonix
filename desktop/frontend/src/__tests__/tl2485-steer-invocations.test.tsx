@@ -180,64 +180,69 @@ const structured: StructuredInvocationSubmit = {
   invocations: [{ name: "shuorenhua", kind: "skill", offset: 0 }],
 };
 
-await act(async () => {
-  root.render(<Probe />);
-  await flushPromises();
-});
-await waitFor("initial active tab", () => controller?.activeTabId === "tab-a");
+try {
+  await act(async () => {
+    root.render(<Probe />);
+    await flushPromises();
+  });
+  await waitFor("initial active tab", () => controller?.activeTabId === "tab-a");
 
-// ── 面1：structured steer 走 WithInvocations（同一注入点） ─────────────────
-calls = [];
-await act(async () => {
-  await controller!.steerForTab("tab-a", slashBody, structured);
-  await flushPromises();
-});
-eq(calls.length, 1, "structured steer issues exactly one durable enqueue");
-eq(calls[0]?.name, "EnqueueInboxSteerForTurnWithInvocations", "structured steer rides the WithInvocations entry");
-eq(calls[0]?.args[0], "tab-a", "structured steer targets the tab");
-eq(calls[0]?.args[1], "turn-2485", "structured steer is fenced to the active turn id");
-eq(calls[0]?.args[2], slashBody, "structured steer display keeps the serialized slash form");
-eq(calls[0]?.args[3], slashBody, "structured steer submit keeps the slash-form body (mid-turn inject text unchanged)");
-eq(JSON.stringify((calls[0]?.args[4] as unknown[]) ?? []), JSON.stringify([{ name: "shuorenhua", kind: "skill", offset: 0 }]),
-  "structured steer freezes the invocation entities for the envelope");
+  // ── 面1：structured steer 走 WithInvocations（同一注入点） ─────────────────
+  calls = [];
+  await act(async () => {
+    await controller!.steerForTab("tab-a", slashBody, structured);
+    await flushPromises();
+  });
+  eq(calls.length, 1, "structured steer issues exactly one durable enqueue");
+  eq(calls[0]?.name, "EnqueueInboxSteerForTurnWithInvocations", "structured steer rides the WithInvocations entry");
+  eq(calls[0]?.args[0], "tab-a", "structured steer targets the tab");
+  eq(calls[0]?.args[1], "turn-2485", "structured steer is fenced to the active turn id");
+  eq(calls[0]?.args[2], slashBody, "structured steer display keeps the serialized slash form");
+  eq(calls[0]?.args[3], slashBody, "structured steer submit keeps the slash-form body (mid-turn inject text unchanged)");
+  eq(JSON.stringify((calls[0]?.args[4] as unknown[]) ?? []), JSON.stringify([{ name: "shuorenhua", kind: "skill", offset: 0 }]),
+    "structured steer freezes the invocation entities for the envelope");
 
-// ── 面2（对偶负例）：纯文本 steer 旧面逐字节不变 ──────────────────────────
-calls = [];
-await act(async () => {
-  await controller!.steerForTab("tab-a", "plain guidance text");
-  await flushPromises();
-});
-eq(calls.length, 1, "plain steer issues exactly one durable enqueue");
-eq(calls[0]?.name, "EnqueueInboxSteerForTurn", "plain steer keeps the legacy exact-turn entry");
-eq(calls[0]?.args[2], "plain guidance text", "plain steer display verbatim");
-eq(calls[0]?.args[3], "plain guidance text", "plain steer submit verbatim");
+  // ── 面2（对偶负例）：纯文本 steer 旧面逐字节不变 ──────────────────────────
+  calls = [];
+  await act(async () => {
+    await controller!.steerForTab("tab-a", "plain guidance text");
+    await flushPromises();
+  });
+  eq(calls.length, 1, "plain steer issues exactly one durable enqueue");
+  eq(calls[0]?.name, "EnqueueInboxSteerForTurn", "plain steer keeps the legacy exact-turn entry");
+  eq(calls[0]?.args[2], "plain guidance text", "plain steer display verbatim");
+  eq(calls[0]?.args[3], "plain guidance text", "plain steer submit verbatim");
 
-// ── 面3：旧宿主（无 WithInvocations 绑定）优雅降级，文本不丢 ─────────────
-delete appStub.EnqueueInboxSteerForTurnWithInvocations;
-delete appStub.EnqueueInboxSteerWithInvocations;
-calls = [];
-await act(async () => {
-  await controller!.steerForTab("tab-a", slashBody, structured);
-  await flushPromises();
-});
-eq(calls.length, 1, "legacy host still enqueues exactly once");
-eq(calls[0]?.name, "EnqueueInboxSteerForTurn", "legacy host degrades to the plain exact-turn steer");
-eq(calls[0]?.args[3], slashBody, "legacy degrade keeps the full slash-form body");
+  // ── 面3：旧宿主（无 WithInvocations 绑定）优雅降级，文本不丢 ─────────────
+  delete appStub.EnqueueInboxSteerForTurnWithInvocations;
+  delete appStub.EnqueueInboxSteerWithInvocations;
+  calls = [];
+  await act(async () => {
+    await controller!.steerForTab("tab-a", slashBody, structured);
+    await flushPromises();
+  });
+  eq(calls.length, 1, "legacy host still enqueues exactly once");
+  eq(calls[0]?.name, "EnqueueInboxSteerForTurn", "legacy host degrades to the plain exact-turn steer");
+  eq(calls[0]?.args[3], slashBody, "legacy degrade keeps the full slash-form body");
 
-// ── 面4：exact-turn fence 拒收 → follow-up 降级仍带实体 ───────────────────
-appStub.EnqueueInboxSteerForTurnWithInvocations = record("EnqueueInboxSteerForTurnWithInvocations");
-appStub.EnqueueInboxSteerWithInvocations = record("EnqueueInboxSteerWithInvocations");
-appStub.EnqueueInboxFollowupWithInvocations = record("EnqueueInboxFollowupWithInvocations");
-exactTurnRejects = true;
-calls = [];
-await act(async () => {
-  await controller!.steerForTab("tab-a", slashBody, structured);
-  await flushPromises();
-});
-eq(calls.some((c) => c.name === "EnqueueInboxFollowupWithInvocations"), true,
-  "fence-refused structured steer degrades to a follow-up WITH entities");
-eq((calls.find((c) => c.name === "EnqueueInboxFollowupWithInvocations")?.args[3] as unknown[])?.length, 1,
-  "degraded follow-up freezes the invocation entities");
+  // ── 面4：exact-turn fence 拒收 → follow-up 降级仍带实体 ───────────────────
+  appStub.EnqueueInboxSteerForTurnWithInvocations = record("EnqueueInboxSteerForTurnWithInvocations");
+  appStub.EnqueueInboxSteerWithInvocations = record("EnqueueInboxSteerWithInvocations");
+  appStub.EnqueueInboxFollowupWithInvocations = record("EnqueueInboxFollowupWithInvocations");
+  exactTurnRejects = true;
+  calls = [];
+  await act(async () => {
+    await controller!.steerForTab("tab-a", slashBody, structured);
+    await flushPromises();
+  });
+  eq(calls.some((c) => c.name === "EnqueueInboxFollowupWithInvocations"), true,
+    "fence-refused structured steer degrades to a follow-up WITH entities");
+  eq((calls.find((c) => c.name === "EnqueueInboxFollowupWithInvocations")?.args[3] as unknown[])?.length, 1,
+    "degraded follow-up freezes the invocation entities");
+} finally {
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+}
 
 process.stdout.write(`\ntl2485-steer-invocations: ${passed} passed, ${failed} failed\n`);
 if (failed > 0) process.exit(1);
