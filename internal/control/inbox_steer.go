@@ -117,6 +117,82 @@ func inboxSteerLoader(st *sessioninbox.Store, itemID string) func() (agent.Steer
 	}
 }
 
+const strictSteerTurnKey = "strictSteerTurnId"
+
+// TryEnqueueStrictSteerForTurn is the gateway's no-fallback path. Resolve
+// references before taking the turn and executor gates. Only a live intake
+// can commit, and the store checks pause in that same disk transaction.
+func (c *Controller) TryEnqueueStrictSteerForTurn(turnID string, req InboxRequest) (sessioninbox.InboxReceipt, error) {
+	turnID = strings.TrimSpace(turnID)
+	if turnID == "" || req.ExpectedSessionPath == "" || strings.TrimSpace(req.Idempotency) == "" {
+		return sessioninbox.InboxReceipt{}, sessioninbox.ErrInvalidState
+	}
+	st, err := c.ensureInbox()
+	if err != nil {
+		return sessioninbox.InboxReceipt{}, err
+	}
+	if st.SessionPath() != req.ExpectedSessionPath {
+		return sessioninbox.InboxReceipt{}, ErrInboxSessionChanged
+	}
+	env, err := c.prepareInboxEnvelope(req)
+	if err != nil {
+		return sessioninbox.InboxReceipt{}, err
+	}
+	if len(env.ReferenceErrors) != 0 || (len(env.FrozenImages) != 0 && !c.imageInputEnabled()) {
+		return sessioninbox.InboxReceipt{}, sessioninbox.ErrInvalidState
+	}
+	// A deferred management command cannot guarantee delivery in this turn.
+	if _, compact := parseCompactCommand(inboxSteerCommandText(env)); compact {
+		return sessioninbox.InboxReceipt{}, sessioninbox.ErrInvalidState
+	}
+	if env.Extra == nil {
+		env.Extra = make(map[string]string)
+	}
+	// Extra participates in the durable request fingerprint. A follow-up or
+	// a different turn cannot replay this key as a new steer.
+	env.Extra[strictSteerTurnKey] = turnID
+	c.inbox.mu.Lock()
+	beforeAdmission := c.inbox.beforePreparedAdmission
+	c.inbox.mu.Unlock()
+	if beforeAdmission != nil {
+		beforeAdmission()
+	}
+
+	c.inbox.admissionMu.Lock()
+	defer c.inbox.admissionMu.Unlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ledger := c.turnEventLedger()
+	if c.sessionPath != req.ExpectedSessionPath || !c.running || c.closed || c.rotating || c.finishing ||
+		c.canceling || c.interrupting || c.executor == nil || ledger == nil || ledger.ActiveTurnID() != turnID {
+		return sessioninbox.InboxReceipt{}, ErrInboxSessionChanged
+	}
+	var rec sessioninbox.InboxReceipt
+	open := c.executor.AdmitSteerItem(func() (string, func() (agent.SteerPayload, error)) {
+		rec, err = st.EnqueueAcceptedSteer(sessioninbox.EnqueueRequest{
+			Intent: sessioninbox.IntentSteer, Envelope: env, Source: req.Source,
+			Idempotency: req.Idempotency, SessionID: agent.BranchID(req.ExpectedSessionPath),
+		}, c.inbox.trackAdmission)
+		if err != nil || rec.Idempotent {
+			return "", nil
+		}
+		return rec.ItemID, inboxSteerLoader(st, rec.ItemID)
+	})
+	if !open {
+		return sessioninbox.InboxReceipt{}, ErrInboxSessionChanged
+	}
+	if err != nil || rec.Idempotent {
+		return rec, err
+	}
+	c.inbox.mu.Lock()
+	c.inbox.trackActive(rec.ItemID)
+	c.inbox.mu.Unlock()
+	c.inbox.untrackAdmission(rec.ItemID)
+	sessioninbox.NoteEnqueue(int64(len(env.SubmitText)))
+	sessioninbox.NoteSteerAccepted()
+	return rec, nil
+}
+
 // TrySteerInboxItem persists intent=steer (if needed) and attempts mid-turn
 // admission. Rejected steers stay queued as follow-up.
 //

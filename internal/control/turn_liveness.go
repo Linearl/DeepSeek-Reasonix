@@ -282,7 +282,9 @@ func (c *Controller) armSteerRequeue(generation uint64) {
 	c.inbox.mu.Unlock()
 	var requeue []string
 	for _, id := range ids {
-		if meta, _, err := st.ReadItem(id); err == nil && meta.State == sessioninbox.StateSteerAccepted {
+		// A gateway steer is valid for this turn only, even on Stop or a
+		// preflight stall. Keep the desktop requeue policy for ordinary rows.
+		if meta, env, err := st.ReadItem(id); err == nil && meta.State == sessioninbox.StateSteerAccepted && env.Extra[strictSteerTurnKey] == "" {
 			requeue = append(requeue, id)
 		}
 	}

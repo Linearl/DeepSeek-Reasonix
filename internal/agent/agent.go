@@ -1252,8 +1252,7 @@ func (a *Agent) SteerItem(itemID string, load func() (SteerPayload, error)) bool
 	if !a.steerRunActive {
 		return false
 	}
-	a.steerQueue = append(a.steerQueue, steerEntry{itemID: itemID, load: load})
-	a.steerConsumed = false
+	a.queueSteerLocked(itemID, load)
 	return true
 }
 
