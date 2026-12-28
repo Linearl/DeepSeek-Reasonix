@@ -12,7 +12,7 @@
     "marker": 0,
     "narrative": 188,
     "struct-state": 227,
-    "test-file-size": 57424
+    "test-file-size": 25514
   },
   "files": {
     "benchmarks/experience/collect.go": {
@@ -121,9 +121,6 @@
     "desktop/app_lifecycle.go": {
       "essay": 6
     },
-    "desktop/app_meta_test.go": {
-      "test-file-size": 7
-    },
     "desktop/app_model.go": {
       "essay": 39,
       "function-size": 62
@@ -136,9 +133,6 @@
     },
     "desktop/app_session_rebind.go": {
       "essay": 6
-    },
-    "desktop/app_settings_model_3_test.go": {
-      "test-file-size": 1
     },
     "desktop/app_tab_status.go": {
       "essay": 16
@@ -379,8 +373,7 @@
       "essay": 1
     },
     "desktop/crash_analysis_test.go": {
-      "essay": 7,
-      "test-file-size": 172
+      "essay": 7
     },
     "desktop/crash_app.go": {
       "essay": 34
@@ -476,56 +469,8 @@
     "desktop/frontend/src/App.tsx": {
       "file-size": 7531
     },
-    "desktop/frontend/src/__tests__/capabilities-panel-actions.test.ts": {
-      "test-file-size": 1
-    },
-    "desktop/frontend/src/__tests__/capsule-panel.test.tsx": {
-      "test-file-size": 282
-    },
-    "desktop/frontend/src/__tests__/collab-inbox-panel.test.tsx": {
-      "test-file-size": 422
-    },
     "desktop/frontend/src/__tests__/composer-goal-toggle.test.tsx": {
-      "test-file-size": 1814
-    },
-    "desktop/frontend/src/__tests__/composer-session-draft.test.tsx": {
-      "test-file-size": 549
-    },
-    "desktop/frontend/src/__tests__/decision-surface.test.tsx": {
-      "test-file-size": 250
-    },
-    "desktop/frontend/src/__tests__/math-golden.test.ts": {
-      "test-file-size": 106
-    },
-    "desktop/frontend/src/__tests__/project-tree-runtime.test.ts": {
-      "test-file-size": 57
-    },
-    "desktop/frontend/src/__tests__/rich-composer-selection.test.tsx": {
-      "test-file-size": 352
-    },
-    "desktop/frontend/src/__tests__/session-wall.test.tsx": {
-      "test-file-size": 1
-    },
-    "desktop/frontend/src/__tests__/settings-refresh-snapshot.test.tsx": {
-      "test-file-size": 270
-    },
-    "desktop/frontend/src/__tests__/tab-switch-hydration.test.tsx": {
-      "test-file-size": 162
-    },
-    "desktop/frontend/src/__tests__/theme-pack.test.ts": {
-      "test-file-size": 40
-    },
-    "desktop/frontend/src/__tests__/tl1928-subagent-live-three-surfaces.test.tsx": {
-      "test-file-size": 82
-    },
-    "desktop/frontend/src/__tests__/tl2098-transcript-row-spacing.test.ts": {
-      "test-file-size": 236
-    },
-    "desktop/frontend/src/__tests__/transcript-selection-menu.test.tsx": {
-      "test-file-size": 23
-    },
-    "desktop/frontend/src/__tests__/use-controller-meta.test.ts": {
-      "test-file-size": 7
+      "test-file-size": 1114
     },
     "desktop/frontend/src/components/ApprovalModal.tsx": {
       "file-size": 341
@@ -714,8 +659,7 @@
       "essay": 7
     },
     "desktop/heartbeat_test.go": {
-      "essay": 2,
-      "test-file-size": 1
+      "essay": 2
     },
     "desktop/history_catalog.go": {
       "essay": 3
@@ -746,12 +690,11 @@
     },
     "desktop/history_slice_test.go": {
       "banner": 11,
-      "essay": 1,
-      "test-file-size": 417
+      "essay": 1
     },
     "desktop/history_test.go": {
       "essay": 1,
-      "test-file-size": 1174
+      "test-file-size": 474
     },
     "desktop/history_tl2312_shared_read_test.go": {
       "essay": 2
@@ -1371,9 +1314,6 @@
       "essay": 1,
       "function-size": 180
     },
-    "desktop/internal/desktop/updater/updater_mac_test.go": {
-      "test-file-size": 553
-    },
     "desktop/internal/desktop/updater/updater_windows.go": {
       "essay": 1
     },
@@ -1520,8 +1460,7 @@
       "essay": 36
     },
     "desktop/plan_usage_test.go": {
-      "essay": 4,
-      "test-file-size": 183
+      "essay": 4
     },
     "desktop/pre_repair_autosplice.go": {
       "essay": 14
@@ -2061,7 +2000,7 @@
     },
     "desktop/settings_app_test.go": {
       "essay": 1,
-      "test-file-size": 1873
+      "test-file-size": 1173
     },
     "desktop/settings_flight.go": {
       "essay": 9,
@@ -2107,9 +2046,6 @@
     "desktop/subagents_app.go": {
       "essay": 10
     },
-    "desktop/subagents_app_test.go": {
-      "test-file-size": 151
-    },
     "desktop/subagents_artifacts_test.go": {
       "essay": 1
     },
@@ -2152,8 +2088,7 @@
       "essay": 4
     },
     "desktop/tabs_order_test.go": {
-      "essay": 7,
-      "test-file-size": 434
+      "essay": 7
     },
     "desktop/tabs_replenish_test.go": {
       "essay": 2
@@ -2164,12 +2099,9 @@
     "desktop/tabs_save_queue_test.go": {
       "essay": 2
     },
-    "desktop/tabs_telemetry_test.go": {
-      "test-file-size": 149
-    },
     "desktop/tabs_topic_test.go": {
       "essay": 3,
-      "test-file-size": 3473
+      "test-file-size": 2773
     },
     "desktop/takeover_decision_test.go": {
       "narrative": 1
@@ -2325,9 +2257,6 @@
     "desktop/topic_archive_terminal_test.go": {
       "essay": 2
     },
-    "desktop/topic_archive_test.go": {
-      "test-file-size": 2
-    },
     "desktop/topic_archive_tl1383_1392_repro_test.go": {
       "essay": 16
     },
@@ -2446,7 +2375,7 @@
     },
     "desktop/updater_test.go": {
       "essay": 1,
-      "test-file-size": 776
+      "test-file-size": 76
     },
     "desktop/version_switch.go": {
       "essay": 24
@@ -2473,7 +2402,7 @@
       "essay": 3
     },
     "desktop/workspace_test.go": {
-      "test-file-size": 1053
+      "test-file-size": 353
     },
     "desktop/worktree_merge_admission_test.go": {
       "essay": 1
@@ -2505,16 +2434,13 @@
     },
     "internal/acp/server_test.go": {
       "essay": 1,
-      "test-file-size": 1420
+      "test-file-size": 720
     },
     "internal/acp/service.go": {
       "essay": 40,
       "file-size": 2373,
       "function-size": 104,
       "struct-state": 2
-    },
-    "internal/acp/service_lock_test.go": {
-      "test-file-size": 245
     },
     "internal/acp/session_trash.go": {
       "essay": 7
@@ -2870,9 +2796,6 @@
     "internal/agent/coordinator.go": {
       "essay": 5
     },
-    "internal/agent/coordinator_test.go": {
-      "test-file-size": 694
-    },
     "internal/agent/create_collab_session_tool.go": {
       "essay": 1
     },
@@ -2956,8 +2879,7 @@
       "essay": 8
     },
     "internal/agent/evidence_flow_test.go": {
-      "essay": 1,
-      "test-file-size": 490
+      "essay": 1
     },
     "internal/agent/execute_batch.go": {
       "complexity": 27,
@@ -2991,7 +2913,7 @@
     "internal/agent/extensions_test.go": {
       "essay": 4,
       "narrative": 1,
-      "test-file-size": 973
+      "test-file-size": 273
     },
     "internal/agent/feedback_inbox_selfheal_tl2081_test.go": {
       "essay": 4
@@ -3072,9 +2994,6 @@
     "internal/agent/incomplete_read.go": {
       "essay": 1
     },
-    "internal/agent/incomplete_read_test.go": {
-      "test-file-size": 8
-    },
     "internal/agent/interrupted_auto_resume_test.go": {
       "essay": 2
     },
@@ -3095,9 +3014,6 @@
     },
     "internal/agent/loop_breaker_test.go": {
       "essay": 2
-    },
-    "internal/agent/loop_e2e_test.go": {
-      "test-file-size": 265
     },
     "internal/agent/loop_streak_note_test.go": {
       "essay": 2
@@ -3134,9 +3050,6 @@
     },
     "internal/agent/migrate_native.go": {
       "essay": 1
-    },
-    "internal/agent/migrate_test.go": {
-      "test-file-size": 341
     },
     "internal/agent/model_override.go": {
       "essay": 44
@@ -3285,9 +3198,6 @@
     },
     "internal/agent/projection_takeover_sync_tl1831c_test.go": {
       "essay": 7
-    },
-    "internal/agent/projection_test.go": {
-      "test-file-size": 92
     },
     "internal/agent/projection_utf8_roundtrip_tl1938_test.go": {
       "essay": 26
@@ -3605,7 +3515,7 @@
     },
     "internal/agent/save_test.go": {
       "essay": 12,
-      "test-file-size": 1367
+      "test-file-size": 667
     },
     "internal/agent/save_tool_checkpoint.go": {
       "essay": 6
@@ -3742,8 +3652,7 @@
       "essay": 9
     },
     "internal/agent/session_events_test.go": {
-      "essay": 14,
-      "test-file-size": 205
+      "essay": 14
     },
     "internal/agent/session_events_tl1642_test.go": {
       "commented-code": 1,
@@ -4040,9 +3949,6 @@
     "internal/agent/subagent_evidence_pointer_test.go": {
       "essay": 1
     },
-    "internal/agent/subagent_failure_handback_tl1951_test.go": {
-      "test-file-size": 193
-    },
     "internal/agent/subagent_open_trace.go": {
       "essay": 17
     },
@@ -4062,9 +3968,6 @@
       "essay": 13,
       "file-size": 196
     },
-    "internal/agent/subagent_progress_test.go": {
-      "test-file-size": 345
-    },
     "internal/agent/subagent_raw_answer.go": {
       "essay": 15
     },
@@ -4079,9 +3982,6 @@
       "essay": 35,
       "file-size": 570,
       "function-size": 43
-    },
-    "internal/agent/subagent_store_test.go": {
-      "test-file-size": 364
     },
     "internal/agent/subagent_transcript_autosave.go": {
       "essay": 15
@@ -4144,8 +4044,7 @@
       "essay": 9
     },
     "internal/agent/task_test.go": {
-      "essay": 11,
-      "test-file-size": 435
+      "essay": 11
     },
     "internal/agent/testutil/mock_provider.go": {
       "essay": 9
@@ -4328,7 +4227,7 @@
       "essay": 8
     },
     "internal/agent/usecapability_test.go": {
-      "test-file-size": 1002
+      "test-file-size": 302
     },
     "internal/agent/write_access.go": {
       "essay": 3
@@ -4381,7 +4280,7 @@
     },
     "internal/boot/boot_test.go": {
       "essay": 1,
-      "test-file-size": 3722
+      "test-file-size": 3022
     },
     "internal/boot/decision_patterns_prompt_test.go": {
       "essay": 7
@@ -4511,7 +4410,7 @@
       "essay": 1
     },
     "internal/bot/gateway_test.go": {
-      "test-file-size": 1919
+      "test-file-size": 1219
     },
     "internal/bot/project_index.go": {
       "file-size": 31
@@ -4645,7 +4544,7 @@
     },
     "internal/cli/chat_tui_test.go": {
       "essay": 7,
-      "test-file-size": 3611
+      "test-file-size": 2911
     },
     "internal/cli/chat_tui_update.go": {
       "complexity": 225,
@@ -4778,9 +4677,6 @@
     "internal/cli/skill_hooks.go": {
       "essay": 1
     },
-    "internal/cli/skill_picker_test.go": {
-      "test-file-size": 163
-    },
     "internal/cli/status_footer.go": {
       "essay": 1
     },
@@ -4894,7 +4790,7 @@
       "essay": 1
     },
     "internal/config/backfill_test.go": {
-      "test-file-size": 1178
+      "test-file-size": 478
     },
     "internal/config/beacon_telemetry_tl1998_test.go": {
       "essay": 1
@@ -4938,16 +4834,13 @@
       "essay": 251,
       "narrative": 1
     },
-    "internal/config/dotenv_test.go": {
-      "test-file-size": 171
-    },
     "internal/config/edit.go": {
       "essay": 16,
       "file-size": 3766,
       "narrative": 1
     },
     "internal/config/edit_test.go": {
-      "test-file-size": 2462
+      "test-file-size": 1762
     },
     "internal/config/effort.go": {
       "complexity": 8,
@@ -5005,14 +4898,10 @@
       "essay": 2
     },
     "internal/config/mcpjson_test.go": {
-      "essay": 1,
-      "test-file-size": 507
+      "essay": 1
     },
     "internal/config/migrate.go": {
       "file-size": 27
-    },
-    "internal/config/migrate_test.go": {
-      "test-file-size": 358
     },
     "internal/config/model_capabilities.go": {
       "essay": 6
@@ -5050,9 +4939,6 @@
     "internal/config/provider_presets.go": {
       "file-size": 378
     },
-    "internal/config/provider_presets_test.go": {
-      "test-file-size": 165
-    },
     "internal/config/quick_commands_render_test.go": {
       "essay": 1
     },
@@ -5074,7 +4960,7 @@
     },
     "internal/config/render_test.go": {
       "essay": 1,
-      "test-file-size": 788
+      "test-file-size": 88
     },
     "internal/config/retry_budget_1056_test.go": {
       "essay": 1
@@ -5262,7 +5148,7 @@
     },
     "internal/control/controller_test.go": {
       "essay": 2,
-      "test-file-size": 4681
+      "test-file-size": 3981
     },
     "internal/control/decision_patterns_compact_tl2136_test.go": {
       "essay": 7
@@ -5326,9 +5212,6 @@
     },
     "internal/control/goal_state_compat.go": {
       "essay": 1
-    },
-    "internal/control/goal_test.go": {
-      "test-file-size": 232
     },
     "internal/control/heartbeat_turn.go": {
       "essay": 12
@@ -5421,7 +5304,7 @@
       "essay": 5
     },
     "internal/control/input_test.go": {
-      "test-file-size": 760
+      "test-file-size": 60
     },
     "internal/control/interrupted_auto_resume.go": {
       "essay": 35
@@ -5492,9 +5375,6 @@
       "essay": 9,
       "file-size": 886,
       "function-size": 3
-    },
-    "internal/control/refs_test.go": {
-      "test-file-size": 415
     },
     "internal/control/rewind_e2e_test.go": {
       "essay": 1
@@ -5638,9 +5518,6 @@
     "internal/control/turn_orchestrator_boundary_test.go": {
       "essay": 1
     },
-    "internal/control/turn_orchestrator_test.go": {
-      "test-file-size": 534
-    },
     "internal/control/unapplied_steer_dock_test.go": {
       "essay": 8
     },
@@ -5662,9 +5539,6 @@
     },
     "internal/control/write_access_hot_test.go": {
       "essay": 2
-    },
-    "internal/control/yolo_test.go": {
-      "test-file-size": 341
     },
     "internal/crashreport/cli.go": {
       "essay": 2
@@ -5748,8 +5622,7 @@
       "file-size": 2384
     },
     "internal/evidence/evidence_test.go": {
-      "essay": 1,
-      "test-file-size": 586
+      "essay": 1
     },
     "internal/evidence/receipt.go": {
       "essay": 2
@@ -5789,9 +5662,6 @@
     "internal/extension/dispatch/dispatch.go": {
       "essay": 9,
       "narrative": 1
-    },
-    "internal/extension/dispatch/dispatch_test.go": {
-      "test-file-size": 310
     },
     "internal/extension/dispatch/payloads.go": {
       "essay": 2
@@ -5909,7 +5779,7 @@
       "file-size": 925
     },
     "internal/hook/hook_test.go": {
-      "test-file-size": 1235
+      "test-file-size": 535
     },
     "internal/hook/settings_args_test.go": {
       "essay": 4
@@ -5956,7 +5826,7 @@
     },
     "internal/installsource/install_source_test.go": {
       "essay": 2,
-      "test-file-size": 1720
+      "test-file-size": 1020
     },
     "internal/installsource/mcp.go": {
       "essay": 1
@@ -5979,8 +5849,7 @@
       "essay": 1
     },
     "internal/jobs/artifacts_test.go": {
-      "essay": 5,
-      "test-file-size": 327
+      "essay": 5
     },
     "internal/jobs/jobs.go": {
       "essay": 38,
@@ -5999,9 +5868,6 @@
     },
     "internal/jobs/jobs_security_test.go": {
       "essay": 1
-    },
-    "internal/jobs/jobs_test.go": {
-      "test-file-size": 12
     },
     "internal/jobs/output_snapshot.go": {
       "essay": 4
@@ -6081,9 +5947,6 @@
     "internal/memory/store.go": {
       "file-size": 32
     },
-    "internal/memory/store_test.go": {
-      "test-file-size": 138
-    },
     "internal/memory/store_v2.go": {
       "complexity": 16,
       "essay": 12,
@@ -6151,8 +6014,7 @@
       "essay": 27
     },
     "internal/plugin/lazy_test.go": {
-      "essay": 5,
-      "test-file-size": 277
+      "essay": 5
     },
     "internal/plugin/mcp_handshake_compat_test.go": {
       "essay": 3
@@ -6164,7 +6026,7 @@
     },
     "internal/plugin/plugin_test.go": {
       "essay": 4,
-      "test-file-size": 985
+      "test-file-size": 285
     },
     "internal/plugin/registration_scope.go": {
       "essay": 2
@@ -6205,9 +6067,6 @@
       "complexity": 1,
       "file-size": 407
     },
-    "internal/pluginpkg/pluginpkg_test.go": {
-      "test-file-size": 67
-    },
     "internal/proc/kill_windows_test.go": {
       "essay": 1
     },
@@ -6229,9 +6088,6 @@
       "file-size": 86,
       "function-size": 118,
       "struct-state": 5
-    },
-    "internal/provider/anthropic/anthropic_test.go": {
-      "test-file-size": 300
     },
     "internal/provider/anthropic/stream_eof.go": {
       "essay": 2
@@ -6288,7 +6144,7 @@
       "struct-state": 13
     },
     "internal/provider/openai/openai_test.go": {
-      "test-file-size": 1972
+      "test-file-size": 1272
     },
     "internal/provider/openai/realcache_test.go": {
       "essay": 2
@@ -6323,8 +6179,7 @@
       "struct-state": 5
     },
     "internal/provider/responses/responses_test.go": {
-      "essay": 7,
-      "test-file-size": 452
+      "essay": 7
     },
     "internal/provider/responses/vendor.go": {
       "essay": 26
@@ -6365,7 +6220,7 @@
       "file-size": 685
     },
     "internal/recovery/gate_test.go": {
-      "test-file-size": 746
+      "test-file-size": 46
     },
     "internal/recovery/rules.go": {
       "complexity": 19,
@@ -6464,9 +6319,6 @@
       "essay": 1,
       "file-size": 34
     },
-    "internal/repair/plan_test.go": {
-      "test-file-size": 65
-    },
     "internal/repair/snapshot.go": {
       "complexity": 9,
       "essay": 1,
@@ -6484,15 +6336,12 @@
       "function-size": 308,
       "narrative": 2
     },
-    "internal/repair/update_handoff_test.go": {
-      "test-file-size": 12
-    },
     "internal/repair/update_legacy.go": {
       "complexity": 1,
       "essay": 1
     },
     "internal/repair/update_test.go": {
-      "test-file-size": 1610
+      "test-file-size": 910
     },
     "internal/rules/rules.go": {
       "essay": 4
@@ -6639,18 +6488,12 @@
       "function-size": 18,
       "narrative": 6
     },
-    "internal/serve/serve_test.go": {
-      "test-file-size": 393
-    },
     "internal/serve/session_name_path_test.go": {
       "essay": 6
     },
     "internal/serve/session_ownership.go": {
       "essay": 17,
       "file-size": 300
-    },
-    "internal/serve/session_ownership_test.go": {
-      "test-file-size": 164
     },
     "internal/serve/session_takeover_bindmu_test.go": {
       "essay": 8
@@ -6954,9 +6797,6 @@
       "essay": 23,
       "function-size": 11
     },
-    "internal/sessioninbox/store_test.go": {
-      "test-file-size": 134
-    },
     "internal/sessioninbox/task999_limits_test.go": {
       "essay": 7
     },
@@ -7034,9 +6874,6 @@
     "internal/skill/skill.go": {
       "essay": 17,
       "file-size": 844
-    },
-    "internal/skill/skill_test.go": {
-      "test-file-size": 291
     },
     "internal/skill/tool_diagnostics.go": {
       "essay": 5
@@ -7171,9 +7008,6 @@
     },
     "internal/tool/builtin/clientio.go": {
       "essay": 4
-    },
-    "internal/tool/builtin/confine_test.go": {
-      "test-file-size": 24
     },
     "internal/tool/builtin/decision_solidify.go": {
       "essay": 9,
@@ -7437,8 +7271,7 @@
     },
     "internal/workflow/wf_gap_b_regression_test.go": {
       "banner": 4,
-      "essay": 36,
-      "test-file-size": 85
+      "essay": 36
     },
     "internal/workflow/wf_gap_regression_test.go": {
       "banner": 1,
