@@ -1132,7 +1132,7 @@ func (a *App) tabMeta(tab *WorkspaceTab, active bool) TabMeta {
 
 			m.Cancellable = status.Cancellable
 
-			m.TurnID = status.TurnID
+			m.TurnID, m.TurnSubmissionID = desktopTurnIDs(tab, status.TurnID)
 
 			m.TurnStatus = string(status.Status)
 

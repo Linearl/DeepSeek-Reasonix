@@ -130,6 +130,10 @@ func (a *Agent) resetTodoCancelBaseline() {
 // RollbackCancelledTodoWrite restores the list captured immediately before
 // the current turn's first successful todo_write.
 func (a *Agent) RollbackCancelledTodoWrite() bool {
+	// A runner-only controller can be cancelled without a todo executor.
+	if a == nil {
+		return false
+	}
 	a.sess.todoMu.Lock()
 	if !a.sess.todoLifecycle.cancelBaselineSet {
 		a.sess.todoMu.Unlock()

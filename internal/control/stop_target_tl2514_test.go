@@ -86,7 +86,7 @@ func TestCancelStopIfTurnTL2514(t *testing.T) {
 	reject := func(id string, lock func() func()) {
 		t.Helper()
 		before, count := c.RuntimeStatus(), notices.Load()
-		if level, matched := c.CancelStopIfTurn(id, lock); matched {
+		if level, matched := c.CancelStopIfTurn(id, c.SessionPath(), lock); matched {
 			t.Fatalf("unexpected match for %q at level %d", id, level)
 		}
 		after := c.RuntimeStatus()
@@ -99,7 +99,7 @@ func TestCancelStopIfTurnTL2514(t *testing.T) {
 	press := func(id string, ctx context.Context, want int) {
 		t.Helper()
 		count, locks := notices.Load(), acquired.Load()
-		level, matched := c.CancelStopIfTurn(id, lockBinding)
+		level, matched := c.CancelStopIfTurn(id, c.SessionPath(), lockBinding)
 		if acquired.Load() == locks || !binding.TryLock() {
 			t.Fatalf("L%d did not acquire and release the binding", want)
 		}
@@ -192,7 +192,7 @@ func startGraceTurnTL2514(t *testing.T, c *Controller, done <-chan event.Event) 
 		t.Fatal("missing turn ID or force signal")
 	}
 	for _, want := range []int{StopLevelNormal, StopLevelGrace} {
-		if level, ok := c.CancelStopIfTurn(id, func() func() { return func() {} }); !ok || level != want {
+		if level, ok := c.CancelStopIfTurn(id, c.SessionPath(), func() func() { return func() {} }); !ok || level != want {
 			t.Fatalf("expected L%d, got level=%d matched=%v", want, level, ok)
 		}
 	}
@@ -233,7 +233,7 @@ func TestCancelStopIfTurnAfterAbandonedSyncFinishTL2514(t *testing.T) {
 	if st := c.RuntimeStatus(); !st.Running || st.TurnID != id || st.StopLevel != StopLevelGrace {
 		t.Errorf("A's late cleanup changed B at L2: %+v", st)
 	}
-	if level, ok := c.CancelStopIfTurn(id, func() func() { return func() {} }); !ok || level != StopLevelForce {
+	if level, ok := c.CancelStopIfTurn(id, c.SessionPath(), func() func() { return func() {} }); !ok || level != StopLevelForce {
 		t.Fatalf("B lost its third press after A returned: level=%d matched=%v", level, ok)
 	}
 	waitForSignal(t, "B did not receive force", force)
@@ -245,7 +245,7 @@ func TestCancelStopIfTurnForceBeforePromptUnlockTL2514(t *testing.T) {
 	c.promptResolveMu.Lock()
 	result := make(chan bool, 1)
 	go func() {
-		level, ok := c.CancelStopIfTurn(id, func() func() { return func() {} })
+		level, ok := c.CancelStopIfTurn(id, c.SessionPath(), func() func() { return func() {} })
 		result <- ok && level == StopLevelForce
 	}()
 	// Stay inside the automatic grace deadline so its timer cannot supply

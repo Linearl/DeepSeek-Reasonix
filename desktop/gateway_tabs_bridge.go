@@ -637,6 +637,21 @@ func tabStopTurnConflict() servepool.TabBridgeResponse {
 	return codedTabActionError(http.StatusConflict, "turn_changed", "cannot confirm the original running turn; re-read /tabs before retrying")
 }
 
+type boundStopController interface {
+	CancelStopIfTurn(turnID, path string, lockBinding func() func()) (level int, matched bool)
+}
+
+// lockStopBinding pins only the final controller check and capture. Release
+// before delivering cancellation or touching the message queue.
+func (target *gatewayTabActionTarget) lockStopBinding(a *App, tabID string) func() {
+	a.mu.RLock()
+	if !target.sameBindingLocked(a.tabs[tabID]) {
+		a.mu.RUnlock()
+		return nil
+	}
+	return a.mu.RUnlock
+}
+
 func tabStopRequested(level int) servepool.TabBridgeResponse {
 	return servepool.TabBridgeResponse{Payload: map[string]any{"status": "stop_requested", "stopLevel": level}}
 }
@@ -651,23 +666,17 @@ func (target *gatewayTabActionTarget) stop(a *App, tabID, expectedTurn string) s
 	if status.TurnID == "" || (expectedTurn != "" && status.TurnID != expectedTurn) {
 		return tabStopTurnConflict()
 	}
-	stopper, ok := target.ctrl.(interface {
-		CancelStopIfTurn(string, func() func()) (int, bool)
-	})
+	stopper, ok := target.ctrl.(boundStopController)
 	if !ok {
 		return codedTabActionError(http.StatusConflict, "cancel_failed", "controller cannot safely stop the requested turn")
 	}
 	// Pin the binding just for the controller's stop decision. No status
 	// queries, synchronous event sinks or terminal work under App.mu.
 	bindingChanged := false
-	level, matched := stopper.CancelStopIfTurn(status.TurnID, func() func() {
-		a.mu.RLock()
-		if !target.sameBindingLocked(a.tabs[tabID]) {
-			a.mu.RUnlock()
-			bindingChanged = true
-			return nil
-		}
-		return a.mu.RUnlock
+	level, matched := stopper.CancelStopIfTurn(status.TurnID, target.path, func() func() {
+		release := target.lockStopBinding(a, tabID)
+		bindingChanged = release == nil
+		return release
 	})
 	if bindingChanged {
 		return tabBindingConflict()

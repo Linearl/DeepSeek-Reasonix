@@ -748,45 +748,6 @@ func (s *TabEventSink) ClearBotSink(generation uint64) {
 	}
 }
 
-// tryBeginTurn reserves the tab until its TurnDone has finished fan-out. The
-// controller clears RuntimeStatus().Running before it emits TurnDone, so the
-// controller status alone leaves a window where a new turn can inherit the old
-// turn's forwarder or have its replacement cleared by the old completion.
-func (s *TabEventSink) TryBeginTurn(submissionID ...string) bool {
-	s.Mu.Lock()
-	defer s.Mu.Unlock()
-	if s.Turn.inFlight {
-		return false
-	}
-	s.Turn = turnSubmissionState{inFlight: true, submissionID: FirstSubmissionID(submissionID)}
-	return true
-}
-
-func (s *TabEventSink) CancelTurnStart() {
-	s.Mu.Lock()
-	s.Turn = turnSubmissionState{}
-	s.Mu.Unlock()
-}
-
-// clearInFlightIfHeld releases a held turn reservation and reports whether it
-// did, returning the reserved submissionID for observability (任务922, 886
-// 机制①). Distinct from cancelTurnStart, which clears unconditionally: the
-// residue self-heal must log only when it actually found and removed a
-// stranded reservation.
-func (s *TabEventSink) clearInFlightIfHeld() (bool, string) {
-	if s == nil {
-		return false, ""
-	}
-	s.Mu.Lock()
-	defer s.Mu.Unlock()
-	if !s.Turn.inFlight {
-		return false, ""
-	}
-	submissionID := s.Turn.submissionID
-	s.Turn = turnSubmissionState{}
-	return true, submissionID
-}
-
 // ClearStaleTurnReservation (任务922, 886 机制① 接续协议) releases a
 // re-attached sink's turn reservation when the owning controller is provably
 // idle. The reservation contract is TurnStarted sets inFlight and that turn's
@@ -2448,6 +2409,7 @@ type TabMeta struct {
 	StopDeadlineUnix  int64  `json:"stopDeadlineUnix,omitempty"`
 	Cancellable       bool   `json:"cancellable"`
 	TurnID            string `json:"turnId,omitempty"`
+	TurnSubmissionID  string `json:"turnSubmissionId,omitempty"`
 	TurnStatus        string `json:"turnStatus,omitempty"`
 	TurnEventSeq      uint64 `json:"turnEventSeq,omitempty"`
 	TurnReplayAfter   uint64 `json:"turnReplayAfterSeq,omitempty"`
@@ -3305,15 +3267,6 @@ func (s *TabEventSink) SessionGenerationSnapshot() uint64 {
 	s.Mu.RLock()
 	defer s.Mu.RUnlock()
 	return s.SessionGeneration
-}
-
-func (s *TabEventSink) SubmissionIDSnapshot() string {
-	if s == nil {
-		return ""
-	}
-	s.Mu.RLock()
-	defer s.Mu.RUnlock()
-	return s.Turn.submissionID
 }
 
 // 任务581: 事发（2026-10-07 11:42-11:43，580 诊断）用户提交在 desktop 受理链

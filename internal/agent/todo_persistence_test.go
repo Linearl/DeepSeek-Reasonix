@@ -30,6 +30,13 @@ func TestTodoSidecarRoundTripWinsOverTranscriptSnapshot(t *testing.T) {
 	}
 }
 
+// A runner-only controller has no Agent or todo baseline to roll back.
+func TestCancelledTodoWriteWithoutExecutor(t *testing.T) {
+	if (*Agent)(nil).RollbackCancelledTodoWrite() {
+		t.Fatal("runner-only stop reported a todo change")
+	}
+}
+
 func TestCancelledTodoWriteRestoresFirstWriteBaseline(t *testing.T) {
 	path := t.TempDir() + "/session.jsonl"
 	baseline := []evidence.TodoItem{{Content: "existing", Status: "in_progress", StepID: "keep"}}

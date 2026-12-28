@@ -28,7 +28,7 @@ func (c *cancelCommitControllerTL2514) RuntimeStatus() control.RuntimeStatus {
 func (c *cancelCommitControllerTL2514) CancelStop() { c.stops++ }
 func (c *cancelCommitControllerTL2514) Cancel()     { c.plain++ }
 
-func (c *cancelCommitControllerTL2514) CancelStopIfTurn(turn string, lockBinding func() func()) (int, bool) {
+func (c *cancelCommitControllerTL2514) CancelStopIfTurn(turn, _ string, lockBinding func() func()) (int, bool) {
 	unlock := lockBinding()
 	if unlock == nil {
 		return 0, false

@@ -197,7 +197,7 @@ func (c *tl2514StopController) CancelStop() {
 	c.mu.Unlock()
 }
 
-func (c *tl2514StopController) CancelStopIfTurn(turn string, lockBinding func() func()) (int, bool) {
+func (c *tl2514StopController) CancelStopIfTurn(turn, _ string, lockBinding func() func()) (int, bool) {
 	unlock := lockBinding()
 	if unlock == nil {
 		return 0, false

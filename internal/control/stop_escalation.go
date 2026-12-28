@@ -58,11 +58,11 @@ func (c *Controller) CancelStop() {
 // CancelStopIfTurn advances only the named active turn. lockBinding pins the
 // host binding for the decision and returns its unlock function, or nil on
 // mismatch. The host lock never spans event delivery, cancellation or IO.
-func (c *Controller) CancelStopIfTurn(expectedTurnID string, lockBinding func() func()) (level int, matched bool) {
+func (c *Controller) CancelStopIfTurn(expectedTurnID, expectedPath string, lockBinding func() func()) (level int, matched bool) {
 	if c == nil || expectedTurnID == "" || lockBinding == nil {
 		return StopLevelNone, false
 	}
-	return c.advanceStop(stopRequest{turnID: expectedTurnID, lockBinding: lockBinding})
+	return c.advanceStop(stopRequest{turnID: expectedTurnID, path: expectedPath, lockBinding: lockBinding})
 }
 
 type stopTurnIdentity struct {
@@ -72,6 +72,7 @@ type stopTurnIdentity struct {
 
 type stopRequest struct {
 	turnID      string
+	path        string
 	lockBinding func() func()
 	level       int // zero advances one step; timers request one exact transition
 	epoch       uint64
@@ -136,7 +137,7 @@ func (c *Controller) prepareStop(req stopRequest) (stopAction, bool) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if req.turnID != "" && !c.matchesStopTurnLocked(req.turnID) {
+	if req.turnID != "" && !c.matchesStopTurnLocked(req.turnID, req.path) {
 		return stopAction{}, false
 	}
 	if req.automatic && !c.stopTimerCurrentLocked(req) {
@@ -157,7 +158,12 @@ func (c *Controller) prepareStop(req stopRequest) (stopAction, bool) {
 	return c.applyStopLocked(level), true
 }
 
-func (c *Controller) matchesStopTurnLocked(turnID string) bool {
+func (c *Controller) matchesStopTurnLocked(turnID, path string) bool {
+	// A new tab may not have a path yet. Once published, it must still
+	// agree with the controller, including during session promotion.
+	if path != "" && c.sessionPath != path {
+		return false
+	}
 	if !c.running || c.closed || c.rotating || c.finishing || c.cancel == nil || c.stopTurn.id != turnID {
 		return false
 	}
