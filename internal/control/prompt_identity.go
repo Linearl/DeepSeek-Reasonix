@@ -179,6 +179,12 @@ func (o *PendingPromptOwner) Clear() {
 	o.mu.Unlock()
 }
 func (o *PendingPromptOwner) CancelAll() {
+	for _, cancel := range o.takeCancels() {
+		_ = cancel()
+	}
+}
+
+func (o *PendingPromptOwner) takeCancels() []func() error {
 	o.mu.Lock()
 	cancels := make([]func() error, 0, len(o.pending))
 	for _, prompt := range o.pending {
@@ -188,9 +194,7 @@ func (o *PendingPromptOwner) CancelAll() {
 	}
 	o.pending = make(map[string]PendingPrompt)
 	o.mu.Unlock()
-	for _, cancel := range cancels {
-		_ = cancel()
-	}
+	return cancels
 }
 func (o *PendingPromptOwner) Identities() []PromptIdentity {
 	o.mu.Lock()

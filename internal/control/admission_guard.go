@@ -3,12 +3,54 @@ package control
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"time"
 
 	"reasonix/internal/agent"
 	"reasonix/internal/event"
 	"reasonix/internal/extension"
 )
+
+// beginRotation claims the session-rotation gate. It fails if a turn is running
+// or another rotation is already in progress, so the caller holds exclusive
+// rights to swap the executor session from the check here through endRotation.
+// This closes the TOCTOU window that a bare `if c.running` check left open:
+// between that check and the actual SetSession, a turn could start and then be
+// yanked out from under the run loop.
+func (c *Controller) beginRotation() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.beginRotationLocked()
+}
+
+func (c *Controller) beginRotationLocked() error {
+	if c.running || c.finishing {
+		return errTurnRunningRotation
+	}
+	if c.rotating {
+		return errRotationInProgress
+	}
+	c.rotating = true
+	return nil
+}
+
+// TryHoldIdleForClose reserves the ordinary session rotation gate. The
+// desktop admission barrier alone does not cover autonomous controller turns.
+// Keep the reservation through Close, or release it if the tab changed.
+func (c *Controller) TryHoldIdleForClose() (release func(), ok bool) {
+	c.mu.Lock()
+	if c.closed || len(c.parkedTurns) != 0 ||
+		(c.executor != nil && c.executor.CompactionInFlight()) || c.beginRotationLocked() != nil {
+		c.mu.Unlock()
+		return nil, false
+	}
+	c.mu.Unlock()
+	if c.PendingPrompt() || len(c.Jobs()) > 0 {
+		c.endRotation()
+		return nil, false
+	}
+	return sync.OnceFunc(c.endRotation), true
+}
 
 // turnInterruptStaleTimeout bounds how long an interrupted turn may ignore
 // cancellation before admission treats it as deadlocked (Task 303). Normal
@@ -108,6 +150,8 @@ func (c *Controller) selfHealStalledLocked(now time.Time) time.Duration {
 	c.canceling = false
 	c.cancelingSince = time.Time{}
 	c.cancel = nil
+	c.forceCancel = nil
+	c.resetStopEscalationLocked()
 	c.interruptRequestedAt = time.Time{}
 	// 任务920: a deferred park-interrupt dies with the abandoned turn — its
 	// late finishGuardedTurn is recognized stale and would never clear it.
@@ -334,9 +378,12 @@ func (c *Controller) HealStalledRunning(maxQuiet time.Duration) (healed bool, st
 		_ = ledger.AbandonActiveTurn("runtime stall self-heal abandoned the wedged turn (tl1288)")
 	}
 	c.turnGeneration++
+	generation := c.turnGeneration
 	c.running = false
 	c.finishing = false
 	c.finishingSince = time.Time{}
+	c.cancel = nil
+	c.forceCancel = nil
 	c.canceling = false
 	c.cancelingSince = time.Time{}
 	c.interrupting = false
@@ -346,7 +393,7 @@ func (c *Controller) HealStalledRunning(maxQuiet time.Duration) (healed bool, st
 	c.mu.Unlock()
 	slog.Warn("control: running turn wedged past quiet threshold — self-heal abandoned it and reopened the admission gate (tl1288)",
 		"quiet_for", stalledFor.Round(time.Second), "threshold", maxQuiet,
-		"generation", c.turnGeneration,
+		"generation", generation,
 		"action", "cancel_wedged_turn_and_rearm_consumers")
 	c.sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelWarn,
 		Text: "the running turn stopped responding and was reset automatically; you can resend your message"})

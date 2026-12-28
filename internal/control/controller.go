@@ -454,9 +454,9 @@ type Controller struct {
 	// non-blocking.
 	mu     sync.Mutex
 	cancel context.CancelFunc
-	// 任务461-P7 三级终止: the force half of the running turn (independent of
-	// cancel — firing it arms the executor's abandon watchdog) plus the stop
-	// escalation state (L1 normal → L2 force grace → L3 force).
+	// 任务461-P7: the force context independently arms the executor's
+	// abandon watchdog. The escalation state belongs to one admission.
+	stopTurn          stopTurnIdentity
 	forceCancel       context.CancelFunc
 	stopLevel         int
 	stopDeadline      time.Time
@@ -3088,25 +3088,6 @@ func (c *Controller) RunSubagentProfile(ctx context.Context, name, task string, 
 		return "", err
 	}
 	return tool.GuardSubagentHostDecisionText(answer), nil
-}
-
-// beginRotation claims the session-rotation gate. It fails if a turn is running
-// or another rotation is already in progress, so the caller holds exclusive
-// rights to swap the executor session from the check here through endRotation.
-// This closes the TOCTOU window that a bare `if c.running` check left open:
-// between that check and the actual SetSession, a turn could start and then be
-// yanked out from under the run loop.
-func (c *Controller) beginRotation() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.running || c.finishing {
-		return errTurnRunningRotation
-	}
-	if c.rotating {
-		return errRotationInProgress
-	}
-	c.rotating = true
-	return nil
 }
 
 // CancelRequested reports whether Cancel has been requested for the active turn.

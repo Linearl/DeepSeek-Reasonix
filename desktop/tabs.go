@@ -3604,274 +3604,83 @@ func (a *App) CloseTab(tabID string) error {
 
 }
 
-func (a *App) closeTabRuntime(tabID string, allowDetach bool) error {
-
+func (a *App) closeTabRuntime(tabID string, allowDetach bool, target *gatewayTabActionTarget) error {
 	defer a.lockRuntimeMutation("close-tab")()
-
 	a.sessionRemovalMu.Lock()
-
 	defer a.sessionRemovalMu.Unlock()
 
-	// The runtime mutation barrier is acquired before sessionRemovalMu. This waits
-
-	// for a turn whose admission is already in progress, blocks later turns/builds,
-
-	// and leaves the tab visible until an earlier MCP Host-wide gate completes.
-
-	a.mu.Lock()
-
-	tab, ok := a.tabs[tabID]
-
-	if !ok {
-
-		a.mu.Unlock()
-
-		return fmt.Errorf("tab %q not found", tabID)
-
+	tab, err := a.prepareTabClose(tabID, target)
+	if err != nil {
+		return err
 	}
-
-	// tl1290: the last visible tab is closable — the closeTab wrapper checks
-
-	// after a successful close whether the desktop was left with no surface at
-
-	// all and replenishes a fresh blank session tab in that case, so this core
-
-	// no longer refuses the last close up front.
-
-	a.mu.Unlock()
-
-	// Snapshot while the tab binding is still present, but outside a.Mu because
-
-	// snapshot recovery can re-enter App and acquire a.Mu. sessionRemovalMu keeps
-
-	// DeleteSession/topic/workspace removal from trashing the same files while
-
-	// this save is in flight.
-
-	if err := a.snapshotTabDurable(tab); err != nil {
-
-		// tl 1201: a stale write authority used to make EVERY close attempt
-
-		// fail its mandatory pre-close save ("标签页未能关闭，请重试" loops).
-
-		// Re-bind once and retry before giving up; any other failure (or a
-
-		// still-held lease) keeps the original refusal.
-
-		if isSessionWriteAuthorityError(err) && a.restoreTabWriteAuthorityAfterStale(tab) {
-
-			err = a.snapshotTabDurable(tab)
-
-		}
-
-		if err != nil {
-
-			slog.Warn("desktop: snapshot before closing tab failed", "tab", tabID, "err", err)
-
-			return fmt.Errorf("save current session before closing tab: %w", err)
-
-		}
-
-	}
-
-	if err := a.saveTabSessionMetaForCurrentSession(tab); err != nil {
-
-		slog.Warn("desktop: session metadata before closing tab failed", "tab", tabID, "err", err)
-
-		return fmt.Errorf("save current session metadata before closing tab: %w", err)
-
-	}
-
 	// Task 499 ②: captured while the binding is still present — the controller
-
 	// path is blanked below before the runtime teardown this feeds.
-
 	closingSessionPath := tabCurrentSessionPath(tab)
-
-	// A terminal belongs to the visible chat tab, even when another tab points
-
-	// at the same project. Reap its PTY before removing the tab binding.
-
-	if a.terminals != nil {
-
+	// A remote close must commit terminal detachment with the verified
+	// binding. Local close keeps its original pre-removal teardown.
+	if target != nil {
+		release, err := target.holdIdleForClose()
+		if err != nil {
+			return err
+		}
+		if release != nil {
+			defer release()
+		}
+	} else if a.terminals != nil {
 		a.terminals.closeForTab(tabID)
-
 	}
 
 	a.mu.Lock()
-
-	if current := a.tabs[tabID]; current != tab {
-
+	detachedTerminals, err := a.unlinkClosingTabLocked(tabID, tab, allowDetach, target)
+	if err != nil {
 		a.mu.Unlock()
-
-		if current == nil {
-
-			return fmt.Errorf("tab %q not found", tabID)
-
-		}
-
-		return fmt.Errorf("tab %q changed while closing", tabID)
-
+		return err
 	}
-
-	// tl1290: no last-tab refusal here either — see the comment at the top of
-
-	// this function; the replenish decision belongs to closeTab, after the
-
-	// removal is durable.
-
-	if !allowDetach && tab.HasActiveRuntimeWork() {
-
-		a.mu.Unlock()
-
-		return fmt.Errorf("task still has active work")
-
-	}
-
-	if tab.Ctrl == nil || !tab.HasActiveRuntimeWork() {
-
-		a.markTabRemovedLocked(tab)
-
-	}
-
-	ordered := a.orderedTabIDsLocked()
-
-	closedIndex := -1
-
-	for i, id := range ordered {
-
-		if id == tabID {
-
-			closedIndex = i
-
-			break
-
-		}
-
-	}
-
-	delete(a.tabs, tabID)
-
-	a.removeTabOrderLocked(tabID)
-
-	wasActive := a.activeTabID == tabID
-
-	if wasActive {
-
-		a.activeTabID = ""
-
-		if len(a.tabOrder) > 0 {
-
-			nextIndex := max(closedIndex, 0)
-
-			if nextIndex >= len(a.tabOrder) {
-
-				nextIndex = len(a.tabOrder) - 1
-
-			}
-
-			a.activeTabID = a.tabOrder[nextIndex]
-
-		}
-
-	}
-
-	a.saveTabsLocked()
-
-	// Snapshot the teardown targets while still holding the lock: the tab is
-
-	// no longer reachable from a.tabs after this section, but locked writers
-
-	// holding stale pointers (rememberTabSessionPath, applySessionBindingToTab)
-
-	// can still write its fields under a.Mu.
-
+	// Capture teardown targets under App.mu. A stale tab pointer can
+	// still be rebound under the lock even after removal from a.tabs.
 	closeCtrl := tab.Ctrl
-
 	closeSink := tab.Sink
-
 	a.mu.Unlock()
-
+	if len(detachedTerminals) > 0 {
+		a.terminals.closeSessions(detachedTerminals)
+	}
 	if a.workspaceHub != nil {
-
 		a.workspaceHub.reconcileRoots()
-
 	}
-
 	// Tear down outside App.Mu while retaining the lifecycle barrier acquired
-
 	// before the tab binding was removed.
-
 	discardPath, discardTransientBlank := a.transientBlankSessionArtifactPath(tab)
-
 	if closeCtrl != nil {
-
 		if allowDetach && controllerHasActiveRuntimeWork(closeCtrl) && a.detachSessionRuntime(tab) {
-
 			// Detached runtimes keep running and must keep saving: do not
-
 			// clear the path or drain for them.
-
 			return nil
-
 		}
-
 		closeCtrl.SetSessionPath("") // future snapshots become no-ops
-
-		a.quiesceTabAutosave(tab) // wait for any in-flight snapshot to finish
-
+		a.quiesceTabAutosave(tab)    // wait for any in-flight snapshot to finish
 		closeCtrl.Cancel()
-
 		closeCtrl.Close()
-
 		// Release the shared plugin host reference. The host stays alive as
-
 		// long as any other tab for the same workspace root holds a reference;
-
 		// on the last release the host is closed and its subprocesses exit.
-
 		a.releaseTabSharedHost(tab)
-
 		tab.ReleaseSessionLease()
-
-		// Task 499 ②: the runtime is gone — drop the process-wide replayed
-
-		// graph so a closed session stops pinning its (possibly hundreds-of-MB)
-
-		// replay state. A live Session keeps its own reference; a reopen replays
-
-		// fresh. The detach branch above returned early: detached runtimes
-
-		// keep saving and must keep their cache entry.
-
+		// Task 499: drop the cached replay graph only after shutdown.
+		// Detached runtimes still need the graph and return above.
 		if freed, ok := agent.InvalidateSessionGraph(closingSessionPath); ok {
-
 			slog.Info("desktop: invalidated session graph cache on tab close",
-
 				"tab", tabID, "freed_bytes", freed)
-
 		}
-
 	}
-
 	if closeSink != nil {
-
 		closeSink.ClearContext() // stop further emissions (nil ctx -> Emit becomes no-op)
-
 	}
-
 	if discardTransientBlank {
-
 		if discardTransientBlankSessionArtifacts(discardPath) {
-
 			a.removeSessionCatalogPath(discardPath, "transient_blank_discarded")
-
 		}
-
 	}
-
 	return nil
-
 }
 
 func (a *App) keepOnlyVisibleTab(tabID string) (TabMeta, error) {

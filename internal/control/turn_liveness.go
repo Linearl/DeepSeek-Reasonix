@@ -204,19 +204,14 @@ func (c *Controller) maybeAbortPreflightStalledTurn(now time.Time) {
 	if threshold <= 0 {
 		return
 	}
-	silence := c.liveness.silenceFor(now)
-	if silence < threshold {
-		return
-	}
-	cause := c.liveness.preflightFailure.Load()
-	if cause == nil {
-		return
-	}
+	// Read the cause and turn together. An ordinary completion does not
+	// change turnGeneration, but it always invalidates the stop epoch.
 	c.mu.Lock()
-	running, canceling, closed := c.running, c.canceling, c.closed
-	generation := c.turnGeneration
+	silence, cause := c.liveness.silenceFor(now), c.liveness.preflightFailure.Load()
+	epoch := c.stopTurn.epoch
+	eligible := c.running && !c.canceling && !c.closed
 	c.mu.Unlock()
-	if !running || canceling || closed {
+	if !eligible || silence < threshold || cause == nil {
 		return
 	}
 	if c.executor != nil && c.executor.CompactionRunning() {
@@ -224,7 +219,7 @@ func (c *Controller) maybeAbortPreflightStalledTurn(now time.Time) {
 		// summarizer; never race it with a forced unwind.
 		return
 	}
-	// The cancel path is the user Stop path (cancelTurnLocked + finishCancel),
+	// The cancel path is the user Stop path (signalCancel + finishCancel),
 	// so A4 semantics are shared by construction: during the watchdog's wait
 	// window a user Stop fires exactly the same machinery.
 	slog.Warn("control: preflight-stall watchdog aborting the turn (tl-1213)",
@@ -238,18 +233,22 @@ func (c *Controller) maybeAbortPreflightStalledTurn(now time.Time) {
 		Text: fmt.Sprintf("The turn was aborted automatically: the last tool call %q failed preflight without executing and nothing has happened for %s. No command was run; resend your message to continue.",
 			cause.toolName, silence.Round(time.Second)),
 	})
-	// ③: snapshot the steers accepted for this turn but never consumed BEFORE
-	// the cancel unwinds the agent queue, so finishInFlightTurn requeues them
-	// as follow-up turns instead of acknowledging them done (the messages must
-	// not die with the collapsed turn).
-	c.armSteerRequeue(generation)
-	c.mu.Lock()
-	c.preflightStallAbort = &preflightStallAbort{generation: generation, cause: *cause, silence: silence}
-	c.mu.Unlock()
+	// A synchronous subscriber may have completed this turn or started
+	// other work. Commit the marker and capture its cancel handle together.
 	c.promptResolveMu.Lock()
-	turnID, cancelled, outcome := c.cancelTurnLocked()
+	c.mu.Lock()
+	if epoch != c.stopTurn.epoch || !c.running || c.canceling || c.closed ||
+		c.cancel == nil || c.liveness.preflightFailure.Load() != cause {
+		c.mu.Unlock()
+		c.promptResolveMu.Unlock()
+		return
+	}
+	c.preflightStallAbort = &preflightStallAbort{generation: c.turnGeneration, cause: *cause, silence: silence}
+	target := c.captureCancelLocked()
+	c.mu.Unlock()
+	c.signalCancel(target)
 	c.promptResolveMu.Unlock()
-	c.finishCancel(turnID, cancelled, outcome)
+	c.finishCancel(target.turnID, true, cancelTurnLive)
 }
 
 // takePreflightStallAbort consumes the watchdog marker when the finishing
@@ -273,6 +272,13 @@ func (c *Controller) takePreflightStallAbort(completion *guardedTurnCompletion) 
 // steer_accepted (handed to the agent queue, loader not yet fired) so the
 // collapsed turn's close requeues them instead of acknowledging them done.
 func (c *Controller) armSteerRequeue(generation uint64) {
+	c.mu.Lock()
+	epoch := c.stopTurn.epoch
+	c.mu.Unlock()
+	c.armTurnSteerRequeue(generation, epoch)
+}
+
+func (c *Controller) armTurnSteerRequeue(generation, epoch uint64) {
 	st := c.inbox.store
 	if st == nil {
 		return
@@ -289,6 +295,13 @@ func (c *Controller) armSteerRequeue(generation uint64) {
 		}
 	}
 	if len(requeue) == 0 {
+		return
+	}
+	// An ordinary turn change does not bump turnGeneration. Do not publish
+	// a stale snapshot if the body completed during the disk reads.
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.stopTurn.epoch != epoch {
 		return
 	}
 	c.inbox.mu.Lock()

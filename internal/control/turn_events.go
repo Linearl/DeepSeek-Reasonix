@@ -397,7 +397,13 @@ func (c *Controller) prepareTurnAdmission(body func(context.Context) error, user
 		}
 	}
 	if ledger := c.turnEventLedger(); admissionErr == nil && ledger != nil {
-		if _, err := ledger.Begin(); err != nil {
+		// Publish the identity with the cancel handle under c.mu. Before
+		// Begin, an old active ledger entry cannot identify this admission.
+		c.mu.Lock()
+		turnID, err := ledger.Begin()
+		c.stopTurn.id = turnID
+		c.mu.Unlock()
+		if err != nil {
 			admissionErr = err
 		} else if err := c.emitTurnEventChecked(event.Event{Kind: event.TurnStatusChanged, Status: event.TurnQueued}); err != nil {
 			admissionErr = err
@@ -500,7 +506,8 @@ func (c *Controller) failTurnEventLedger(err error) {
 // staleTurnStatus reports a status stamped for a turn that has since reached
 // its terminal event; cancelling is sticky, so it must not reach the next turn.
 func staleTurnStatus(e event.Event, ledger *turnevent.Ledger) bool {
-	return e.Kind == event.TurnStatusChanged && e.TurnID != "" && e.TurnID != ledger.ActiveTurnID()
+	stopNotice := e.Kind == event.Notice && e.Code == event.NoticeCodeStopEscalated
+	return (e.Kind == event.TurnStatusChanged || stopNotice) && e.TurnID != "" && e.TurnID != ledger.ActiveTurnID()
 }
 
 // emitTurnStatus stamps the transition with the turn that requested it so the
