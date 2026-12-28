@@ -80,10 +80,14 @@ func TestAutopilotReversibleAskActivityResetsWindow(t *testing.T) {
 	}()
 	askID := waitPanel(t, sink)
 
-	// Hover once per window, starting inside the first one. The plain expiry
-	// points are at ~80ms and ~160ms; the resets must push the actual decide
-	// past 160ms (the absolute budget is askAutoDecideHoverFactor×80ms).
-	hovers := []time.Duration{40 * time.Millisecond, 120 * time.Millisecond, 200 * time.Millisecond}
+	// Hover substantially before each window expires. The plain expiry points
+	// are at ~80ms and ~160ms; the resets must push the actual decide past
+	// 160ms (the absolute budget is askAutoDecideHoverFactor×80ms).
+	hovers := []time.Duration{
+		20 * time.Millisecond, 45 * time.Millisecond, 70 * time.Millisecond,
+		95 * time.Millisecond, 120 * time.Millisecond, 145 * time.Millisecond,
+		170 * time.Millisecond, 195 * time.Millisecond, 220 * time.Millisecond,
+	}
 	start := time.Now()
 	for _, at := range hovers {
 		delay := at - time.Since(start)
@@ -105,11 +109,13 @@ func TestAutopilotReversibleAskActivityResetsWindow(t *testing.T) {
 	case <-time.After(60 * time.Millisecond):
 	}
 
-	// The absolute budget (240ms) then forces the original expiry semantics
-	// even though no further hover arrives — covered in detail by the budget
-	// test; here just wait the ask out and check the decide-for-yourself
-	// answer shape.
-	<-done
+	// Once activity stops the last window expires naturally. Continuous
+	// activity is bounded separately by the absolute budget test.
+	select {
+	case <-done:
+	case <-time.After(askAutoDecideHoverFactor * askWait):
+		t.Fatal("ask did not expire after activity stopped")
+	}
 	if err != nil {
 		t.Fatalf("ask err = %v, want the auto-decide answers with no error", err)
 	}

@@ -19,22 +19,24 @@ import (
 )
 
 type recoveryWriteTool struct {
-	name     string
-	readOnly bool
-	mu       sync.Mutex
-	runs     int
-	failOnce bool
-	failed   bool
+	name      string
+	readOnly  bool
+	mu        sync.Mutex
+	runs      int
+	arguments []string
+	failOnce  bool
+	failed    bool
 }
 
 func (t *recoveryWriteTool) Name() string            { return t.name }
 func (t *recoveryWriteTool) Description() string     { return "test tool" }
 func (t *recoveryWriteTool) Schema() json.RawMessage { return json.RawMessage(`{"type":"object"}`) }
 func (t *recoveryWriteTool) ReadOnly() bool          { return t.readOnly }
-func (t *recoveryWriteTool) Execute(context.Context, json.RawMessage) (string, error) {
+func (t *recoveryWriteTool) Execute(_ context.Context, arguments json.RawMessage) (string, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.runs++
+	t.arguments = append(t.arguments, string(arguments))
 	if t.failOnce && !t.failed {
 		t.failed = true
 		return "FAIL", errRecoveryTestFail
@@ -77,7 +79,7 @@ func TestRecoveryExecutionRiskDoesNotPrompt(t *testing.T) {
 
 	prov := &recordingProvider{streams: [][]provider.Chunk{
 		recoveryTodoTurn(),
-		{{Type: provider.ChunkToolCall, ToolCall: &provider.ToolCall{ID: "1", Name: "bash", Arguments: `{"command":"npx vitest run src/lib/foo.test.ts 2>&1 | tail -40"}`}}},
+		{{Type: provider.ChunkToolCall, ToolCall: &provider.ToolCall{ID: "1", Name: "bash", Arguments: `{"command":"npx vitest run src/lib/foo.test.ts 2>&1"}`}}},
 		{{Type: provider.ChunkToolCall, ToolCall: &provider.ToolCall{ID: "2", Name: "bash", Arguments: `{"command":"svn diff"}`}}},
 		{{Type: provider.ChunkText, Text: "done"}},
 	}}
@@ -98,6 +100,16 @@ func TestRecoveryExecutionRiskDoesNotPrompt(t *testing.T) {
 
 	if bash.runs != 2 {
 		t.Fatalf("bash runs = %d, want failed npx verification plus automatic svn diff", bash.runs)
+	}
+	wantCommands := []string{"npx vitest run src/lib/foo.test.ts 2>&1", "svn diff"}
+	if len(bash.arguments) != len(wantCommands) {
+		t.Fatalf("bash arguments = %q, want %q", bash.arguments, wantCommands)
+	}
+	for i, want := range wantCommands {
+		var call struct{ Command string }
+		if err := json.Unmarshal([]byte(bash.arguments[i]), &call); err != nil || call.Command != want {
+			t.Fatalf("bash command %d = %q, want %q (decode: %v)", i+1, call.Command, want, err)
+		}
 	}
 	if got := c.RecoveryMetrics().HumanPrompts; got != 0 {
 		t.Fatalf("execution risk prompts = %d, want 0", got)
