@@ -138,7 +138,7 @@ func TestTabCancelStaleTargetZeroSideEffectTL2514(t *testing.T) {
 	app.mu.Unlock()
 
 	staleBind := "another-instance#0" // 实例不同（旧进程实例标识）
-	resp := app.gatewayTabAction(tab.ID, "cancel", "", []byte(`{"expectedBindVersion":"` + staleBind + `"}`))
+	resp := app.gatewayTabAction(tab.ID, "cancel", "", []byte(`{"expectedBindVersion":"`+staleBind+`"}`))
 	if resp.Status != http.StatusConflict || resp.Code != "bind_conflict" {
 		t.Fatalf("stale-bind cancel = %+v, want 409 bind_conflict", resp)
 	}
@@ -195,6 +195,19 @@ func (c *tl2514StopController) CancelStop() {
 	c.mu.Lock()
 	c.pressC++
 	c.mu.Unlock()
+}
+
+func (c *tl2514StopController) CancelStopIfTurn(turn string, lockBinding func() func()) (int, bool) {
+	unlock := lockBinding()
+	if unlock == nil {
+		return 0, false
+	}
+	defer unlock()
+	if turn == "" || turn != c.turnID {
+		return 0, false
+	}
+	c.CancelStop()
+	return c.presses(), true
 }
 
 func (c *tl2514StopController) presses() int {

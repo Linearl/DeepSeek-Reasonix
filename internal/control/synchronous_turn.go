@@ -94,6 +94,7 @@ func (c *Controller) runSynchronousTurn(
 		c.emitDrainingNotice()
 		return ErrRuntimeDraining
 	}
+	generation := c.turnGeneration
 	c.cancel = func() {
 		diag.fire()
 		cancel()
@@ -113,14 +114,23 @@ func (c *Controller) runSynchronousTurn(
 	c.liveness.reset(time.Now())
 	c.mu.Unlock()
 	c.refreshRuntimeState(event.Event{})
-	finish := func() {
+	finish := func() bool {
 		c.mu.Lock()
+		// A stall heal may already have handed the gate to another turn.
+		if generation != c.turnGeneration {
+			c.mu.Unlock()
+			cancel()
+			return false
+		}
 		c.running = false
 		c.cancel = nil
+		c.resetStopEscalationLocked()
 		c.canceling = false
+		c.cancelingSince = time.Time{}
 		c.mu.Unlock()
 		c.refreshRuntimeState(event.Event{})
 		cancel()
+		return true
 	}
 	if onAdmitted != nil {
 		if err := onAdmitted(); err != nil {
@@ -128,15 +138,11 @@ func (c *Controller) runSynchronousTurn(
 			return err
 		}
 	}
-	defer event.RecordTurnCompletion(c.sink)
 	defer func() {
-		finish()
-		// tl-1213: the synchronous path has no completion object, so the
-		// watchdog requeue set is matched against the live generation — equal
-		// to the fire-time generation unless a deadlock self-heal bumped it.
-		c.mu.Lock()
-		generation := c.turnGeneration
-		c.mu.Unlock()
+		if !finish() {
+			return
+		}
+		defer event.RecordTurnCompletion(c.sink)
 		c.onInboxTurnDone(generation)
 	}()
 	err := run(ctx)
