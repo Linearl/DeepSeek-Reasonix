@@ -6862,6 +6862,9 @@ export const zh: Record<DictKey, string> = {
   "localserver.card.acpTitle": "ACP 常驻监听",
   "localserver.card.cdpTitle": "CDP 调试端口",
   "localserver.card.readingConfig": "正在读取已保存配置…",
+  // tl2563：标题旁信息按钮的可访问名称（长说明改为按需查看；读屏念名称不念整段）。
+  "localserver.card.acpInfo": "查看 ACP 常驻监听说明",
+  "localserver.card.cdpInfo": "查看 CDP 调试端口说明",
   // tl2493：配对区折叠隐私（完整链接含网关凭据，默认折叠不上屏）。
   "localserver.pairing.title": "配对与连接（二维码 / Token）",
   "localserver.pairing.show": "展开配对信息",

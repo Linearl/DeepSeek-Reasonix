@@ -6944,6 +6944,10 @@ export const en = {
   "localserver.card.acpTitle": "Resident ACP listener",
   "localserver.card.cdpTitle": "CDP debug endpoint",
   "localserver.card.readingConfig": "Reading the saved settings…",
+  // tl2563: accessible names of the heading-side info buttons (long help is now
+  // on demand; screen readers announce the name, not the whole paragraph).
+  "localserver.card.acpInfo": "About the resident ACP listener",
+  "localserver.card.cdpInfo": "About the CDP debug endpoint",
   // tl2493: pairing-section collapse privacy (the full link carries the
   // gateway credential and stays off-screen until expanded).
   "localserver.pairing.title": "Pairing & connect (QR / token)",

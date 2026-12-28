@@ -5,6 +5,7 @@ import { useT } from "../lib/i18n";
 import { EXPERIMENT_FEATURE_TIERS } from "../lib/experimentTiers";
 import type { SettingsView } from "../lib/settingsViewTypes";
 import { ServeAddressPicker, loadPreferHttps, savePreferHttps } from "./ServeAddressPicker";
+import { SettingsInfoButton } from "./SettingsForm";
 import { TierBadge } from "./TierBadge";
 
 const QRCodeSVG = lazy(() => import("qrcode.react").then((module) => ({ default: module.QRCodeSVG })));
@@ -417,6 +418,8 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
   }, [on]);
   // tl1855/tl2493：ACP 卡派生态。回显=快照 ⊕ 乐观翻转；s 未读到时不可操作
   // 不假报关（显示 读取中）。运行态=acpStatus（enabled≠running 分开表达）。
+  // tl2563：卡头只放短状态；「是什么、怎么工作」的长说明（acpListenHint）
+  // 移到标题旁的信息按钮按需查看。
   const acpSnapshotOn = Boolean(s?.experimentalACPListen);
   const acpOn = acpOnLocal ?? acpSnapshotOn;
   const acpHint = s == null
@@ -429,11 +432,14 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
           ? `${t("settings.acpListen.running")} ${acpStatus.addr}`
           : acpOn && acpStatus && !acpStatus.running
             ? t("settings.acpListen.awaitRestart")
-            : t("settings.acpListenHint");
+            : t("settings.acpListen.off");
   // tl1901/tl2493：CDP 卡派生态（快照 ⊕ 乐观翻转；无运行时状态查询面）。
   const cdpSnapshotOn = Boolean(s?.experimentalCDPDebugPort);
   const cdpOn = cdpOnLocal ?? cdpSnapshotOn;
-  const cdpHint = s == null ? t("localserver.card.readingConfig") : cdpKo || t("settings.cdpDebugPortHint");
+  // tl2563：同 ACP——卡头短状态（读取中/失败/开/关），长说明进信息按钮。
+  const cdpHint = s == null
+    ? t("localserver.card.readingConfig")
+    : cdpKo || t(cdpOn ? "settings.cdpDebugPort.on" : "settings.cdpDebugPort.off");
   // tl2061：CDP 端口派生态（快照 ⊕ 乐观落值；草稿未编辑时输入框显示落值）。
   const cdpPortSnapshot = typeof s?.cdpDebugPort === "number" ? s.cdpDebugPort : 0;
   const cdpPortShown = cdpPortLocal ?? cdpPortSnapshot;
@@ -473,8 +479,10 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
   return (
     <div className="settings-page">
       <style>{`
-        /* tl2493：三卡布局（宽屏网关整行 ACP/CDP 并排、窄屏纵排）；开关复用
-           styles.css 固定药丸面；label 热区 ≥44×44 CSS px。 */
+        /* tl2493/tl2563：三卡布局。网关、ACP、CDP 按此顺序纵向排列，所有宽度下
+           单列同宽（tl2563 去掉 ≥900px 时 ACP/CDP 并排的两列规则：宽屏并排后
+           每张卡变窄，长说明被挤成高柱）；开关复用 styles.css 固定药丸面；
+           label 热区 ≥44×44 CSS px。 */
         .lsp-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
         .lsp-card { margin-bottom: 0; }
         .lsp-card__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
@@ -487,10 +495,6 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
         /* 开关热区：label 承载 44×44 点击区，input 保持 36×20 药丸外观。 */
         .lsp-switch { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 44px; min-height: 44px; border-radius: 12px; cursor: pointer; }
         .lsp-card__body > .settings-field:first-child { border-top: none; padding-top: 0; }
-        @media (min-width: 900px) {
-          .lsp-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-          .lsp-card--gateway { grid-column: 1 / -1; }
-        }
         .token-display {
           display: flex; align-items: center; justify-content: space-between;
           width: 100%; padding: 8px 12px; border-radius: 8px;
@@ -551,7 +555,8 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
           <div className="lsp-card__body">
             <div className="settings-field">
               <div className="settings-field__label">{t("localserver.status")}</div>
-              <div className="settings-field__value">{running ? t("localserver.running") : t("localserver.off")}</div>
+              {/* tl2563：与卡头同一来源——读取中/失败如实显示，不在读数未到时假报「已停止」。 */}
+              <div className="settings-field__value">{gateStatusLine}</div>
             </div>
 
             <div className="settings-field">
@@ -688,6 +693,7 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
               <h3>
                 {t("localserver.card.acpTitle")}
                 <TierBadge tier={EXPERIMENT_FEATURE_TIERS.acpListen} translator={t} />
+                <SettingsInfoButton name={t("localserver.card.acpInfo")}>{t("settings.acpListenHint")}</SettingsInfoButton>
               </h3>
               <p className="lsp-card__status" data-testid="acp-listen-status" data-on={acpOn && s != null ? "true" : "false"}>
                 {acpHint}
@@ -706,7 +712,6 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
               />
             </label>
           </div>
-          <p className="lsp-card__status">{t("settings.acpListenHint")}</p>
           {acpKo && <div className="settings-error lsp-card__error" role="alert">{acpKo}</div>}
           {acpRestartNeeded ? (
             <div className="banner settings-restart-banner" role="status">
@@ -730,6 +735,7 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
               <h3>
                 {t("localserver.card.cdpTitle")}
                 <TierBadge tier={EXPERIMENT_FEATURE_TIERS.cdpDebugPort} translator={t} />
+                <SettingsInfoButton name={t("localserver.card.cdpInfo")}>{t("settings.cdpDebugPortHint")}</SettingsInfoButton>
               </h3>
               <p className="lsp-card__status" data-testid="cdp-debug-port-status" data-on={cdpOn && s != null ? "true" : "false"}>
                 {cdpHint}

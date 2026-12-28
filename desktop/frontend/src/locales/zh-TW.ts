@@ -6846,6 +6846,9 @@ export const zhTW: Record<DictKey, string> = {
   "localserver.card.acpTitle": "ACP 常駐監聽",
   "localserver.card.cdpTitle": "CDP 除錯連接埠",
   "localserver.card.readingConfig": "正在讀取已儲存設定…",
+  // tl2563：標題旁資訊按鈕的可存取名稱（長說明改為按需查看；螢幕閱讀器唸名稱不唸整段）。
+  "localserver.card.acpInfo": "查看 ACP 常駐監聽說明",
+  "localserver.card.cdpInfo": "查看 CDP 除錯連接埠說明",
   // tl2493：配對區摺疊隱私（完整連結含閘道憑證，預設摺疊不上螢）。
   "localserver.pairing.title": "配對與連線（二維碼 / Token）",
   "localserver.pairing.show": "展開配對資訊",

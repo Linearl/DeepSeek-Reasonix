@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Info } from "lucide-react";
 import { Tooltip } from "./Tooltip";
 
 export function SettingsSection({
@@ -109,4 +110,17 @@ function SettingsHint({ hint }: { hint: ReactNode }) {
     );
   }
   return hint;
+}
+
+/** tl2563：标题旁的「查看说明」信息按钮。把长说明从常显文字收进按需详情：悬停
+ *  与键盘聚焦显示、鼠标移到说明上不消失、点击/触摸/Enter/空格固定（再按一次
+ *  收起）、Esc 收起并把焦点交还按钮。`name` 是按钮的可访问名称（读屏念的是
+ *  「查看 X 说明」而不是整段长文）；`children` 是说明正文。
+ *  风险、凭据、费用、删除后果、重启与错误类信息不走这里，保持常显。 */
+export function SettingsInfoButton({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <Tooltip label={children} dismissible ariaLabel={name} className="settings-info-button">
+      <Info size={14} aria-hidden="true" />
+    </Tooltip>
+  );
 }
