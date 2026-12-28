@@ -39,6 +39,7 @@ import os
 import re
 import sqlite3
 import sys
+from pathlib import Path
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -117,7 +118,9 @@ CN = {"pending": "待做", "in_progress": "进行中", "partial": "部分完成"
       "blocked": "阻塞", "done": "已完成", "verified": "已验证(关闭)", "cancelled": "已取消"}
 FILL = {"pending": "FFFFFF", "in_progress": "DDEBF7", "partial": "FFF2CC", "watching": "E2EFDA",
         "blocked": "FCE4E4", "done": "F2F2F2", "verified": "D9E1F2", "cancelled": "E7E6E6"}
-# sync 回写白名单：只有这些列允许从 xlsx 改回 DB（防 Excel 格式噪声污染）
+# sync 回写白名单：只有这些列允许从 xlsx 改回 DB（防 Excel 格式噪声污染）。
+# tl2420：target_pack（目标版本）刻意不进白名单——排期单写源=面板/tl.py；xlsx 里
+# 的「目标版本」列是只读展示位（cmd_sync 按列名索引白名单列，多出的展示列零触碰）。
 SYNC_COLS = ["status", "prio_mark", "domain", "title"]
 
 sys.path.insert(0, HERE)
@@ -170,6 +173,11 @@ def conn(write: bool = False):
         # 数据。列集与 tasklist_db.py SCHEMA 对齐，tl.py 只读写 tasks 表）。
         c.executescript(_MIN_SCHEMA)
         c.commit()
+    if write:
+        # tl2420：已有库的 target_pack 列 / versions 表幂等升级（加法式；
+        # 旧库首次走任一写命令自动补齐，读路径不升级、用 _has_target_pack 降级）。
+        _ensure_target_schema(c)
+        c.commit()
     return c
 
 
@@ -204,13 +212,121 @@ CREATE TABLE IF NOT EXISTS tasks (
   source_file     TEXT,
   line            INTEGER,
   dup_files       TEXT,
+  target_pack     INTEGER,
   body            TEXT,
   scanned_at      TEXT
+);
+CREATE TABLE IF NOT EXISTS versions (
+  pack         INTEGER PRIMARY KEY,             -- 包号，如 167（tl2420：147 起）
+  version      TEXT,                            -- 出包后填（如 1.38.3-20261222-2020）；未出包为空
+  release_date TEXT,                            -- YYYY-MM-DD；未出包为空
+  status       TEXT NOT NULL DEFAULT 'planned', -- planned / released / void
+  note         TEXT                             -- 极简状态备注（装机验证中/热修等；细节在出包台账）
 );
 CREATE INDEX IF NOT EXISTS idx_status ON tasks(status);
 CREATE INDEX IF NOT EXISTS idx_domain ON tasks(domain);
 CREATE INDEX IF NOT EXISTS idx_prio   ON tasks(priority);
 """
+
+# tl2420：versions 状态枚举（planned=未出包可排 / released=已出包锁定 / void=作废）
+VERSION_STATUSES = ["planned", "released", "void"]
+
+_TARGET_UNSET = object()   # --target 未传（哨兵，区分「未传」与「clear 清空」）
+_TARGET_CLEAR = object()   # --target clear/none/0 → target_pack = NULL（未排期）
+
+
+def _ensure_target_schema(c):
+    """tl2420 schema 升级（幂等加法式，重复跑不炸不动既有数据）：
+    已有库缺 target_pack 列 → ALTER ADD；缺 versions 表 → CREATE IF NOT EXISTS。
+    写路径（conn(write=True)）统一调用——旧库首次走任一写命令即自动升级，
+    Go 写通道（tl set --target）因此不依赖「先跑 migrate-target」；读路径不
+    自动升级（读不写），读侧用 _has_target_pack 探测降级。"""
+    cols = {r[1] for r in c.execute("PRAGMA table_info(tasks)").fetchall()}
+    if cols and "target_pack" not in cols:
+        c.execute("ALTER TABLE tasks ADD COLUMN target_pack INTEGER")
+    c.execute("""CREATE TABLE IF NOT EXISTS versions (
+      pack         INTEGER PRIMARY KEY,
+      version      TEXT,
+      release_date TEXT,
+      status       TEXT NOT NULL DEFAULT 'planned',
+      note         TEXT
+    )""")
+
+
+def _has_target_pack(c) -> bool:
+    """读路径列探测：旧库（未迁移）False——调用方按「全部未排期」降级。"""
+    try:
+        cols = {r[1] for r in c.execute("PRAGMA table_info(tasks)").fetchall()}
+        return "target_pack" in cols
+    except sqlite3.Error:
+        return False
+
+
+def _has_versions(c) -> bool:
+    row = c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='versions'").fetchone()
+    return row is not None
+
+
+def _parse_target_arg(raw):
+    """--target 实参解析：None=未传（_TARGET_UNSET）；'clear'/'none'/'0'（大小写
+    不敏感）=清空未排期（_TARGET_CLEAR）；其余必须为正整数包号，非法即报错退出。"""
+    if raw is None:
+        return _TARGET_UNSET
+    s = str(raw).strip().lower()
+    if s in ("clear", "none", "0", ""):
+        return _TARGET_CLEAR
+    if not s.isdigit():
+        print("错误：--target 须为包号正整数、或 clear/none/0（清空未排期）；收到 %r" % raw, file=sys.stderr)
+        raise SystemExit(1)
+    return int(s)
+
+
+def _norm_target_value(c, spec, old_tp):
+    """把 _parse_target_arg 的结果校验并归一为可写入的 target_pack 值（int 或 None）。
+    校验链（tl2420 验收 2/6）：①包须在 versions 表；②出包锁定**双向**——目标包
+    released=拒新排/改入，来源包 released=拒改走/清空（防回写历史；验收2 字面
+    「lock 167 后 set <167件> --target 168 被拒」即②方向）；同值写回放行（幂等
+    无变化）。勘误区路径=先 `tl version set <包> --status planned` 解锁再改
+    （changelog 全程留痕）。"""
+    if spec is _TARGET_CLEAR:
+        if old_tp:
+            vold = c.execute("SELECT status FROM versions WHERE pack=?", (old_tp,)).fetchone()
+            if vold and (vold["status"] or "") == "released":
+                print("错误：任务当前目标包 %d 已出包（released），清空/改走被拒——出包后 target 锁定"
+                      "防回写历史；确需勘误先 `tl version set %d --status planned`（须有正当理由并留痕）"
+                      % (old_tp, old_tp), file=sys.stderr)
+                raise SystemExit(1)
+        return None
+    if not isinstance(spec, int):
+        return None
+    if not _has_versions(c):
+        print("错误：本库尚无版本登记表（versions），请先用 `tl doctor` 核对数据根与库结构",
+              file=sys.stderr)
+        raise SystemExit(1)
+    vrow = c.execute("SELECT status, version FROM versions WHERE pack=?", (spec,)).fetchone()
+    if not vrow:
+        packs = [int(r["pack"]) for r in c.execute("SELECT pack FROM versions ORDER BY pack DESC").fetchall()]
+        print("错误：包 %d 不在版本登记表（versions）——现有包号：%s；新增包用 `tl version add %d`"
+              % (spec, (", ".join(str(p) for p in packs[:16]) + ("…" if len(packs) > 16 else "")) or "（空）", spec),
+              file=sys.stderr)
+        raise SystemExit(1)
+    if old_tp is not None and old_tp == spec:
+        return spec  # 原值不动（含 released 包上把 target 写回同值——视为无变化，放行）
+    # ②来源包锁定：从 released 包改走/换包也拒（双向锁）
+    if old_tp:
+        vold = c.execute("SELECT status FROM versions WHERE pack=?", (old_tp,)).fetchone()
+        if vold and (vold["status"] or "") == "released":
+            print("错误：任务当前目标包 %d 已出包（released），改走 %d 被拒——出包后 target 锁定"
+                  "防回写历史；确需勘误/返修改排先 `tl version set %d --status planned` 解锁"
+                  "（须有正当理由并留痕）" % (old_tp, spec, old_tp), file=sys.stderr)
+            raise SystemExit(1)
+    if (vrow["status"] or "") == "released":
+        hint = vrow["version"] or "（版本号未填）"
+        print("错误：包 %d 已出包（released，%s），禁止改排/新排任务——出包后 target 锁定防回写历史；"
+              "确需勘误先 `tl version set %d --status planned`（须有正当理由并留痕）" % (spec, hint, spec),
+              file=sys.stderr)
+        raise SystemExit(1)
+    return spec
 
 
 def close(c, write: bool = False):
@@ -659,9 +775,14 @@ def cmd_add(a) -> int:
 
 def cmd_set(a) -> int:
     st = a.status
+    # tl2420：--target（排期）。三者至少一项：status / --note / --target。
+    # target-only 时不动 status/commit_ref，只改 target_pack + changelog 留痕；
+    # released 包拒改（_norm_target_value 校验链，防回写历史）。
+    target_spec = _parse_target_arg(getattr(a, "target", None))
+    has_target = target_spec is not _TARGET_UNSET
     note_only = (st is None)
-    if note_only and not a.note:
-        print("错误：至少要给 status，或给 --note 单独补备注", file=sys.stderr)
+    if note_only and not a.note and not has_target:
+        print("错误：至少要给 status，或给 --note / --target 单独补备注或排期", file=sys.stderr)
         return 1
     if not note_only and st not in STATUSES:
         print("错误：未知状态 %r，可选：%s" % (st, " / ".join(STATUSES)), file=sys.stderr)
@@ -672,13 +793,38 @@ def cmd_set(a) -> int:
         if not r:
             print("错误：任务 %d 不存在" % a.num, file=sys.stderr)
             return 1
-        if note_only:
+        # tl2420：target 校验先行（拒绝即零副作用；写路径已由 conn 自动升级，
+        # 列必存在，直接读原值做「同值放行」判定）
+        new_tp = None
+        if has_target:
+            old_tp = r["target_pack"]
+            new_tp = _norm_target_value(c, target_spec, old_tp)
+            if old_tp == new_tp and not a.note and note_only:
+                print("任务 %d 的目标版本未变化（%s），无事可做"
+                      % (a.num, ("未排期" if new_tp is None else "包%d" % new_tp)))
+                return 0
+        if note_only and not has_target:
             # 只补备注：不动 status / done_at，note 落 commit_ref（通用备注位）
             c.execute("UPDATE tasks SET commit_ref=? WHERE num=?", (a.note, a.num))
             c.commit()
             _log_change(a.num, "note", r["commit_ref"] or "", a.note)
             print("updated: 任务 %d  备注已更新（状态保持 %s）" % (a.num, r["status"]))
             print("  note: %s" % a.note[:120])
+            return 0
+        if note_only and has_target:
+            # tl2420：target-only（可带 --note 同笔留痕）
+            c.execute("UPDATE tasks SET target_pack=? WHERE num=?", (new_tp, a.num))
+            c.commit()
+            old_show = "未排期" if r["target_pack"] is None else "包%d" % r["target_pack"]
+            new_show = "未排期" if new_tp is None else "包%d" % new_tp
+            _log_change(a.num, "target_pack", old_show, new_show)
+            print("updated: 任务 %d  目标版本 %s -> %s（状态保持 %s）" % (a.num, old_show, new_show, r["status"]))
+            if a.note:
+                _log_change(a.num, "note", r["commit_ref"] or "", a.note)
+                c.execute("UPDATE tasks SET commit_ref=? WHERE num=?", (a.note, a.num))
+                c.commit()
+                print("  note: %s" % a.note[:120])
+            print("  => 提示：用 `tl export` 刷新视图")
             return 0
         sets, vals = ["status=?"], [st]
         import datetime as _dt
@@ -697,6 +843,8 @@ def cmd_set(a) -> int:
         if st in ("watching",) and a.watch_days:
             sets.append("watching_since=?"); vals.append(today)
             sets.append("watch_days=?"); vals.append(a.watch_days)
+        if has_target:
+            sets.append("target_pack=?"); vals.append(new_tp)
         if a.note and st in ("partial", "blocked"):
             pass
         elif a.note:
@@ -705,6 +853,12 @@ def cmd_set(a) -> int:
         c.execute("UPDATE tasks SET %s WHERE num=?" % ",".join(sets), vals)
         c.commit()
         _log_change(a.num, "status", r["status"], st + ((" | " + a.note) if a.note else ""))
+        if has_target:
+            old_show = "未排期" if r["target_pack"] is None else "包%d" % r["target_pack"]
+            new_show = "未排期" if new_tp is None else "包%d" % new_tp
+            if old_show != new_show:
+                _log_change(a.num, "target_pack", old_show, new_show)
+                print("  目标版本：%s -> %s" % (old_show, new_show))
         print("updated: 任务 %d  %s -> %s" % (a.num, r["status"], st))
         if a.note:
             print("  note: %s" % a.note[:120])
@@ -756,6 +910,68 @@ def cmd_del(a) -> int:
         close(c, write=True)
 
 
+# ---------------- tl2486：返修次数聚合（单一来源=changelog.tsv，只读）----------------
+
+REWORK_FROM = ("done", "watching")   # 返修入口两类：只有这两态回 in_progress 才计返修
+REWORK_TO = "in_progress"
+REWORK_HILITE_MIN = 2                # list/看板高亮阈值（<2 不标，噪音控制）
+
+
+def _rework_stats():
+    """tl2486：从 changelog.tsv 聚合每件返修次数（只读，不写库、不在 tasks 表加计数列）。
+
+    口径（任务书 §方案）：field == 'status' 且 old ∈ {done, watching} 且 new 的
+    状态位 == 'in_progress'（changelog new 位形如 '<status> | <note>'，取首个
+    ' | ' 之前）。其他 status 流转一律不计——pending→in_progress、in_progress→
+    in_progress（重复派单）、cancelled/verified/blocked/partial→in_progress，
+    以及任何离开 in_progress 的流转；note/edit/target_pack/add/del 行也不计。
+    聚合唯一来源就是 changelog status 流转（不在 tasks 表另起计数字段，防双真相源）。
+    changelog 缺失/破损行静默跳过，不抛异常——展示增强不得成为读路径失败源。
+    返回 (counts, breakdown)：counts={num: 总次数}；breakdown={num: (done→in_progress 数, watching→in_progress 数)}。
+    """
+    counts, breakdown = {}, {}
+    try:
+        if not os.path.exists(CHANGELOG):
+            return counts, breakdown
+        with open(CHANGELOG, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                # 快筛（2.5MB 实测 ~10ms）：只有含 status 字段且含 in_progress 的行才可能命中
+                if "\tstatus\t" not in line or REWORK_TO not in line:
+                    continue
+                p = line.rstrip("\n").split("\t")
+                if len(p) < 5:
+                    continue
+                old = p[3].strip()
+                if old not in REWORK_FROM:
+                    continue
+                if p[4].split(" | ", 1)[0].strip() != REWORK_TO:
+                    continue
+                try:
+                    num = int(p[1])
+                except ValueError:
+                    continue
+                d, w = breakdown.get(num, (0, 0))
+                if old == "done":
+                    d += 1
+                else:
+                    w += 1
+                breakdown[num] = (d, w)
+                counts[num] = counts.get(num, 0) + 1
+    except OSError:
+        return {}, {}
+    return counts, breakdown
+
+
+def _rework_counts():
+    """tl2486：{num: 返修次数}（仅 >=1 的件）。"""
+    return _rework_stats()[0]
+
+
+def _rework_badge(count):
+    """tl2486：list/看板高亮标记——返修 >=2 次的件才标 🔁N（<2 不标，噪音控制）。"""
+    return ("🔁%d" % count) if count >= REWORK_HILITE_MIN else ""
+
+
 # ---------------- 查询 ----------------
 
 def _fmt(r, cols=("num", "status", "prio_mark", "domain", "title")):
@@ -784,6 +1000,21 @@ def cmd_show(a) -> int:
             if k == "body":
                 v = "\n" + str(v).strip()
             print("%-14s %s" % (k, v))
+            if k == "status":
+                # tl2486：返修计数行（紧贴状态显示；唯一来源=changelog.tsv，只读聚合）
+                counts, bd = _rework_stats()
+                rwn = counts.get(int(r["num"]), 0)
+                d, w = bd.get(int(r["num"]), (0, 0))
+                badge = ("  " + _rework_badge(rwn)) if rwn >= REWORK_HILITE_MIN else ""
+                print("%-14s %d 次（done→in_progress %d + watching→in_progress %d）%s"
+                      % ("rework", rwn, d, w, badge))
+        # tl2420：目标版本对应的版本登记信息（有值且 versions 表存在时附一行）
+        if _has_target_pack(c) and r["target_pack"] and _has_versions(c):
+            v = c.execute("SELECT pack, version, release_date, status FROM versions WHERE pack=?",
+                          (r["target_pack"],)).fetchone()
+            if v:
+                print("%-14s 包%d · %s · %s (%s)" % ("target_ver", v["pack"],
+                      v["version"] or "版本待定", v["release_date"] or "日期待定", v["status"]))
         return 0
     finally:
         close(c)
@@ -792,6 +1023,12 @@ def cmd_show(a) -> int:
 def cmd_list(a) -> int:
     c = conn()
     try:
+        has_tp = _has_target_pack(c)
+        tgt = getattr(a, "target", None)
+        if tgt and not has_tp:
+            print("错误：本库缺 target_pack 列，请先用 `tl doctor` 核对数据根与库结构。"
+                  "不带 --target 的普通列表不受影响", file=sys.stderr)
+            return 1
         q, vals = "SELECT * FROM tasks WHERE 1=1", []
         if a.status:
             q += " AND status IN (%s)" % ",".join("?" * len(a.status)); vals += a.status
@@ -799,6 +1036,15 @@ def cmd_list(a) -> int:
             q += " AND domain LIKE ?"; vals.append("%" + a.domain + "%")
         if a.prio:
             q += " AND prio_mark LIKE ?"; vals.append("%" + a.prio + "%")
+        if tgt:  # tl2420：排期筛选（"none"/"unassigned"=未排期；数字=精确包号）
+            ts = str(tgt).strip().lower()
+            if ts in ("none", "unassigned"):
+                q += " AND COALESCE(target_pack,0) = 0"
+            elif ts.isdigit():
+                q += " AND COALESCE(target_pack,0) = ?"; vals.append(int(ts))
+            else:
+                print("错误：--target 须为包号数字或 none/unassigned（未排期）；收到 %r" % tgt, file=sys.stderr)
+                return 1
         total = c.execute("SELECT COUNT(*) FROM (" + q + ")", vals).fetchone()[0]
         q += " ORDER BY num DESC" + (" LIMIT %d" % a.limit if a.limit else "")
         rows = c.execute(q, vals).fetchall()
@@ -806,9 +1052,17 @@ def cmd_list(a) -> int:
             print("%d/%d 条（已截断——加 --limit %d 看全量）" % (len(rows), total, total))
         else:
             print("%d/%d 条" % (len(rows), total))
+        rw = _rework_counts()  # tl2486：返修聚合（单一来源=changelog.tsv，只读）
         for r in rows:
             n, st, pr, dm, ti = _fmt(r)
-            print("  %4s  %-10s %-4s %-16s %s" % (n, st, pr, dm, ti[:70]))
+            badge = _rework_badge(rw.get(int(r["num"]), 0))
+            if badge:
+                ti = badge + " " + ti  # tl2486：返修≥2 件高亮（<2 不标）
+            if has_tp:
+                tp = "—" if not r["target_pack"] else "包%d" % r["target_pack"]
+                print("  %4s  %-10s %-4s %-16s %-7s %s" % (n, st, pr, dm, tp, ti[:70]))
+            else:
+                print("  %4s  %-10s %-4s %-16s %s" % (n, st, pr, dm, ti[:70]))
         return 0
     finally:
         close(c)
@@ -929,25 +1183,31 @@ def _export_xlsx(a, rows, todo, done, canc):
 
     wb = Workbook()
     ws = wb.active; ws.title = "总表"
-    ws.append(["编号", "状态", "优先级", "领域", "标题", "创建", "完成", "提交", "报告", "来源"])
+    # tl2420：加「目标版本」只读展示列（tail；不在 SYNC_COLS——cmd_sync 按列名
+    # 索引白名单列，本列改动永不回库）。旧库无 target_pack 列时 dict.get 缺键
+    # 返回 None → 显示空，不炸。
+    ws.append(["编号", "状态", "优先级", "领域", "标题", "创建", "完成", "提交", "报告", "来源", "目标版本"])
     for r in rows:
         # 596：标题列不再 [:120] 截断——xlsx 的标题会被 `tl sync` 读回比较，
         # 截断版与 DB 全文不等 ⇒ 回写时把截断版写进 DB（历史实测把 539/541/542/113/172 剪短）。
         # Excel 单元格上限 32767 字符，任务标题远够。
+        tp = r.get("target_pack")
         ws.append([int(r["num"]), CN.get(r["status"], r["status"]), r.get("prio_mark") or "",
                    r.get("domain") or "", clean_title(r.get("title")), r.get("created_at") or "",
                    r.get("done_at") or "", (r.get("commit_ref") or "")[:40],
-                   (r.get("report_path") or "")[:80], (r.get("source_file") or "")[:40]])
-    style(ws, 10, [7, 10, 8, 15, 62, 11, 11, 18, 38, 22]); body(ws, 10)
+                   (r.get("report_path") or "")[:80], (r.get("source_file") or "")[:40],
+                   tp or ""])
+    style(ws, 11, [7, 10, 8, 15, 62, 11, 11, 18, 38, 22, 10]); body(ws, 11)
 
     ws2 = wb.create_sheet("待办")
-    ws2.append(["编号", "状态", "优先级", "领域", "标题", "创建", "剩余", "阻塞原因", "观察至", "依赖"])
+    ws2.append(["编号", "状态", "优先级", "领域", "标题", "创建", "剩余", "阻塞原因", "观察至", "依赖", "目标版本"])
     for r in todo:
+        tp = r.get("target_pack")
         ws2.append([int(r["num"]), CN.get(r["status"]), r.get("prio_mark") or "", r.get("domain") or "",
                     clean_title(r.get("title")), r.get("created_at") or "",
                     (r.get("leftover") or "")[:200], (r.get("block_reason") or "")[:160],
-                    r.get("watch_until") or "", (r.get("deps") or "")[:60]])
-    style(ws2, 10, [7, 10, 8, 15, 66, 11, 36, 32, 12, 20]); body(ws2, 10)
+                    r.get("watch_until") or "", (r.get("deps") or "")[:60], tp or ""])
+    style(ws2, 11, [7, 10, 8, 15, 66, 11, 36, 32, 12, 20, 10]); body(ws2, 11)
 
     ws3 = wb.create_sheet("已完成(含已验证)")
     ws3.append(["编号", "状态", "领域", "标题", "完成日期", "提交", "报告路径"])
@@ -996,14 +1256,18 @@ def _write_html(rows, todo, out_html=None):
         '<div class="drow"><span class="dl">%s</span><div class="dtrack"><div style="width:%d%%"></div></div><span class="dn">%d</span></div>'
         % (_h.escape(d), round(v * 100 / total), v) for d, v in domc.most_common())
     dist = '<div class="dist"><h2>领域分布</h2>%s</div>' % dist_rows
+    rw = _rework_counts()  # tl2486：返修次数聚合（单一来源=changelog.tsv，只读）
     trs = []
     for r in sorted(rows, key=lambda x: -int(x["num"])):
         st = r["status"]
+        rwn = rw.get(int(r["num"]), 0)
+        rw_badge = (' <span class="rw" title="返修 %d 次">%s</span>'
+                    % (rwn, _h.escape(_rework_badge(rwn)))) if rwn >= REWORK_HILITE_MIN else ""
         trs.append(
-            '<tr data-s="%s" data-d="%s">'
-            '<td class="c">%d</td><td><span class="tag t-%s">%s</span></td>'
+            '<tr data-s="%s" data-d="%s" data-rw="%d">'
+            '<td class="c">%d%s</td><td><span class="tag t-%s">%s</span></td>'
             '<td class="c">%s</td><td>%s</td><td>%s</td><td class="c">%s</td><td class="c">%s</td></tr>'
-            % (_h.escape(st), _h.escape(r.get("domain") or ""), int(r["num"]), st,
+            % (_h.escape(st), _h.escape(r.get("domain") or ""), rwn, int(r["num"]), rw_badge, st,
                _h.escape(CN.get(st, st)), _h.escape(r.get("prio_mark") or ""),
                _h.escape(r.get("domain") or ""), _h.escape(clean_title(r.get("title"))),
                _h.escape(r.get("created_at") or ""), _h.escape(r.get("done_at") or "")))
@@ -1050,6 +1314,7 @@ td:nth-child(5){min-width:420px}
 .t-partial{background:#ede9fe;color:#5b21b6}.t-watching{background:#d1fae5;color:#065f46}
 .t-blocked{background:#fee2e2;color:#991b1b}.t-done{background:#e5e7eb;color:#374151}
 .t-verified{background:#cffafe;color:#155e75}.t-cancelled{background:#f3f4f6;color:#9ca3af}
+.rw{display:inline-block;margin-left:4px;padding:1px 6px;border-radius:99px;font-size:10px;font-weight:700;background:#fef3c7;color:#b45309;vertical-align:middle}
 tr[data-s="done"] td,tr[data-s="verified"] td,tr[data-s="cancelled"] td{opacity:.55}
 .tabs{display:flex;gap:6px;margin:12px 0 14px;border-bottom:2px solid var(--line)}
 .tab{background:none;border:none;border-bottom:3px solid transparent;padding:8px 18px;
@@ -1215,11 +1480,13 @@ td.num{font-variant-numeric:tabular-nums;font-weight:600;color:var(--accent)}
 .t-partial{background:#ede9fe;color:#5b21b6}.t-watching{background:#d1fae5;color:#065f46}
 .t-blocked{background:#fee2e2;color:#991b1b}.t-done{background:#e5e7eb;color:#374151}
 .t-verified{background:#cffafe;color:#155e75}.t-cancelled{background:#f3f4f6;color:#9ca3af}
+.rw{display:inline-block;margin-left:4px;padding:1px 6px;border-radius:99px;font-size:10px;font-weight:700;background:#fef3c7;color:#b45309;vertical-align:middle}
 @media(prefers-color-scheme:dark){
 .t-pending{background:#4a3406;color:#fbbf24}.t-in_progress{background:#1e3a5f;color:#93c5fd}
 .t-partial{background:#312e81;color:#c4b5fd}.t-watching{background:#064e3b;color:#6ee7b7}
 .t-blocked{background:#7f1d1d;color:#fca5a5}.t-done{background:#2a2e33;color:#9ca3af}
-.t-verified{background:#164e63;color:#67e8f9}.t-cancelled{background:#23262b;color:#6b7280}}
+.t-verified{background:#164e63;color:#67e8f9}.t-cancelled{background:#23262b;color:#6b7280}
+.rw{background:#4a3406;color:#fbbf24}}
 tr[data-s="done"] td,tr[data-s="verified"] td,tr[data-s="cancelled"] td{opacity:.55}
 tr[data-s="done"]:hover td,tr[data-s="verified"]:hover td,tr[data-s="cancelled"]:hover td{opacity:.85}
 #err{color:#c00;font-size:12px;margin-bottom:8px}
@@ -1290,7 +1557,7 @@ async function load(){
  dm.innerHTML='<option value="">全部领域</option>'+[...new Set(ROWS.map(x=>x.domain||"(未标)"))].sort()
    .map(d=>`<option value="${esc(d)}">${esc(d)}</option>`).join("");
  document.getElementById("tb").innerHTML=ROWS.slice().sort((a,b)=>b.num-a.num).map(x=>
-   `<tr data-s="${esc(x.status)}" data-d="${esc(x.domain||"")}"><td class="c">${x.num}</td>`+
+   `<tr data-s="${esc(x.status)}" data-d="${esc(x.domain||"")}" data-rw="${x.rework||0}"><td class="c">${x.num}${x.rework>=2?' <span class="rw" title="返修 '+x.rework+' 次">🔁'+x.rework+'</span>':''}</td>`+
    `<td><span class="tag t-${esc(x.status)}">${esc(CN[x.status]||x.status)}</span></td>`+
    `<td class="c">${esc(x.prio_mark||"")}</td><td>${esc(x.domain||"")}</td>`+
    `<td>${esc(clean(x.title))}</td><td class="c">${esc(x.created_at||"")}</td><td class="c">${esc(x.done_at||"")}</td></tr>`).join("");
@@ -1436,6 +1703,28 @@ def cmd_check(a) -> int:
         over = [n for n in nums if n > max(nums)]
         if over:
             print("[warn] 异常高编号：%s" % over)
+        # tl2420：排期字段一致性——target_pack 非空须存在于 versions；
+        # released 包缺版本号/日期给 warn（出包收尾 lock 时应已填）。
+        if _has_target_pack(c) and _has_versions(c):
+            vpacks = {int(r["pack"]) for r in c.execute("SELECT pack FROM versions").fetchall()}
+            dangling = sorted({int(r["target_pack"]) for r in rows
+                               if r["target_pack"] and int(r["target_pack"]) not in vpacks})
+            if dangling:
+                print("[FAIL] target_pack 指向不存在的包：%s（versions 现有包号 %d 个）" % (dangling, len(vpacks)))
+                bad += 1
+            else:
+                n_tp = sum(1 for r in rows if r["target_pack"])
+                print("[ok] target_pack 引用完整（%d 件已排期，包号均在 versions）" % n_tp)
+            miss_meta = sorted(int(r["pack"]) for r in c.execute(
+                "SELECT pack FROM versions WHERE status='released' AND (version IS NULL OR version='' "
+                "OR release_date IS NULL OR release_date='')").fetchall())
+            if miss_meta:
+                print("[warn] %d 个已出包缺 version/release_date（出包收尾应 tl version lock 补齐）：%s"
+                      % (len(miss_meta), miss_meta[:12]))
+        elif _has_target_pack(c) and not _has_versions(c):
+            print("[warn] tasks.target_pack 存在但 versions 表缺失，请核对数据根和备份，勿从旧矩阵重建排期")
+        elif not _has_target_pack(c):
+            print("[info] 旧库无 target_pack/versions（tl2420 未迁移；排期字段不可用）")
         if os.path.exists(XLSX_PATH):
             import time as _t
             dt = _t.time() - os.path.getmtime(XLSX_PATH)
@@ -1446,6 +1735,305 @@ def cmd_check(a) -> int:
         return 1 if bad else 0
     finally:
         close(c)
+
+
+# ---------------- tl2420：版本登记表（versions）与排期迁移 ----------------
+
+def _read_matrix_overview(xlsx_path):
+    """读版本计划矩阵 xlsx「总览」页 → versions 行列表（tl2420 seed 数据源）。
+    结构约定（20261222 实况）：第 3 行表头（包/版本/版本日期/范围/主要内容/交付进度），
+    第 4 行起数据；包列形如「包167」；「待定」→ planned 且 version/date 留空；
+    交付进度含「作废」→ void。范围/主要内容不搬（non-goal：细节在出包台账/notes），
+    note 只收交付进度极简快照（≤200 字）。"""
+    from openpyxl import load_workbook
+    wb = load_workbook(xlsx_path, data_only=True, read_only=True)
+    if "总览" not in wb.sheetnames:
+        raise SystemExit("错误：%s 无「总览」页" % xlsx_path)
+    ws = wb["总览"]
+    out = []
+    for r in range(4, ws.max_row + 1):
+        m = re.match(r"^包\s*(\d+)$", str(ws.cell(row=r, column=1).value or "").strip())
+        if not m:
+            continue
+        ver = str(ws.cell(row=r, column=2).value or "").strip()
+        date = str(ws.cell(row=r, column=3).value or "").strip()
+        # 单元格内换行压平（包165 note 实测含换行——TSV/changelog 同行语义防破损）
+        progress = re.sub(r"\s+", " ", str(ws.cell(row=r, column=6).value or "")).strip()
+        if "作废" in progress:
+            status = "void"
+        elif ver and ver != "待定":
+            status = "released"
+        else:
+            status = "planned"
+        out.append({"pack": int(m.group(1)),
+                    "version": "" if ver == "待定" else ver,
+                    "release_date": "" if date == "待定" else date,
+                    "status": status, "note": progress[:200]})
+    return out
+
+
+def _read_matrix_pack_tasks(xlsx_path, pack):
+    """读矩阵「包N」页任务号列（第 4 行起）→ 主号列表（保序去重）。
+    解析规则：`tl<数字>` 取主号（「tl2256 R4」→2256；无 tl 号的行如（待派）跳过）。"""
+    from openpyxl import load_workbook
+    wb = load_workbook(xlsx_path, data_only=True, read_only=True)
+    name = "包%d" % pack
+    if name not in wb.sheetnames:
+        return None
+    ws = wb[name]
+    nums, seen = [], set()
+    for r in range(4, ws.max_row + 1):
+        m = re.search(r"tl(\d+)", str(ws.cell(row=r, column=1).value or ""))
+        if not m:
+            continue
+        n = int(m.group(1))
+        if n not in seen:
+            seen.add(n)
+            nums.append(n)
+    return nums
+
+
+def _precutover_db_snapshot():
+    """迁移前置备份（tl2420 约束）：①确认滚动备份存在（无则先做一份）；②
+    sqlite backup API 显式拷一份 tasklist.db.pre-tl2420-<时间戳> 到同目录
+    （backup API 而非文件拷贝——WAL 模式下裸拷主文件可能拿到不一致页）。"""
+    import datetime as _dt
+    import shutil
+    home = _tl_home()
+    if not _backup_dirs():
+        print("  前置：无滚动备份，先做一份")
+        cmd_backup(type("X", (), {"keep": BACKUP_KEEP, "stamp": False})())
+    else:
+        print("  前置：滚动备份已有 %d 份（最新 %s）" % (len(_backup_dirs()), _backup_dirs()[-1]))
+    snap = os.path.join(home, "tasklist.db.pre-tl2420-%s" % _dt.datetime.now().strftime("%Y%m%d-%H%M%S"))
+    src = sqlite3.connect(DB_PATH)
+    try:
+        out = sqlite3.connect(snap)
+        try:
+            src.backup(out)
+        finally:
+            out.close()
+    finally:
+        src.close()
+    print("  前置：显式快照 %s (%.1f KB)" % (snap, os.path.getsize(snap) / 1024))
+    return snap
+
+
+def _migration_preview():
+    """在内存副本预演旧库升级，避免 conn(write=True) 提前提交 DDL。"""
+    preview = sqlite3.connect(":memory:")
+    preview.row_factory = sqlite3.Row
+    if os.path.exists(DB_PATH):
+        src = sqlite3.connect(Path(DB_PATH).resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            src.backup(preview)
+        finally:
+            src.close()
+    if not _table_exists(preview):
+        preview.executescript(_MIN_SCHEMA)
+    _ensure_target_schema(preview)
+    return preview
+
+
+def _seed_versions(c, rows, apply):
+    """旧表只用于初始化。返回本次新增的包，已有版本及发布锁保持不变。"""
+    fresh = set()
+    for r in rows:
+        pack = r["pack"]
+        if pack in fresh or c.execute("SELECT 1 FROM versions WHERE pack=?", (pack,)).fetchone():
+            print("    包%d 已登记，跳过" % pack)
+            continue
+        fresh.add(pack)
+        if apply:
+            c.execute("INSERT INTO versions (pack, version, release_date, status, note) "
+                      "VALUES (?,?,?,?,?)",
+                      (r["pack"], r["version"], r["release_date"], r["status"], r["note"]))
+        print("    包%-4d %-9s %-20s %-10s %s" % (r["pack"], r["status"],
+              r["version"] or "待定", r["release_date"] or "待定",
+              (r["note"] or "")[:44]))
+    return fresh
+
+
+def cmd_version(a) -> int:
+    """versions 表读写（tl2420）：list / seed / lock / set / add。
+    lock=出包收尾动作：置 released + 写 version/date（幂等：同值重跑 no-op；
+    已锁定且给了不同 version/date = 同包返修重出口径，原地更新不新增行）。
+    版本级变更统一 num=0 记 changelog（任务级走 tl set --target）。"""
+    which = a.version_cmd
+    write = which != "list"
+    if which == "seed":
+        write = bool(getattr(a, "apply", False))
+    c = _migration_preview() if which == "seed" and not write else conn(write=write)
+    try:
+        if which == "list":
+            rows = c.execute("SELECT * FROM versions ORDER BY pack DESC").fetchall()
+            print("versions：%d 行（pack 倒序）" % len(rows))
+            for r in rows:
+                print("  包%-4d %-9s %-22s %-11s %s" % (r["pack"], r["status"],
+                      r["version"] or "（待定）", r["release_date"] or "（待定）", (r["note"] or "")[:60]))
+            return 0
+        if which == "seed":
+            rows = _read_matrix_overview(a.from_xlsx)
+            if not rows:
+                print("错误：总览页未解析出任何包行", file=sys.stderr)
+                return 1
+            print("version seed：读取 %d 行，已有版本跳过" % len(rows))
+            n = len(_seed_versions(c, rows, a.apply))
+            if a.apply:
+                c.commit()
+                _log_change(0, "versions_seed", "", "seed %d 行 from %s" % (n, os.path.basename(a.from_xlsx)))
+                print("  => 新增 %d 行。未发布包用 `tl set <号> --target <包>` 排期。" % n)
+            else:
+                print("\n--dry-run：未写入。加 --apply 真正执行。")
+            return 0
+        row = c.execute("SELECT * FROM versions WHERE pack=?", (a.pack,)).fetchone()
+        if which == "add":
+            if row:
+                print("错误：包 %d 已在 versions（%s）——同包返修重出用 `tl version set %d` 改 version"
+                      % (a.pack, row["status"], a.pack), file=sys.stderr)
+                return 1
+            c.execute("INSERT INTO versions (pack, status, note) VALUES (?, 'planned', ?)",
+                      (a.pack, getattr(a, "note", "") or ""))
+            c.commit()
+            _log_change(0, "versions_add", "", "包%d planned" % a.pack)
+            print("created: 包%d 已登记（planned）——排任务用 `tl set <号> --target %d`" % (a.pack, a.pack))
+            return 0
+        if not row:
+            print("错误：包 %d 不在 versions——先用 `tl version add %d` 登记"
+                  % (a.pack, a.pack), file=sys.stderr)
+            return 1
+        if which == "lock":
+            new_ver = getattr(a, "version", None) or row["version"] or ""
+            new_date = getattr(a, "date", None) or row["release_date"] or ""
+            if (row["status"] or "") == "released" and row["version"] == new_ver and row["release_date"] == new_date:
+                print("包%d 已是锁定态（released %s %s），幂等 no-op"
+                      % (a.pack, new_ver or "（版本待定）", new_date or "（日期待定）"))
+                return 0
+            if not new_ver:
+                print("[warn] 未提供 --version 且表中无版本号——按「已出包但版本待补」锁定；出包收尾请补 `tl version set %d --version <串>`" % a.pack)
+            c.execute("UPDATE versions SET status='released', version=?, release_date=? WHERE pack=?",
+                      (new_ver, new_date, a.pack))
+            c.commit()
+            _log_change(0, "version_lock", "%s/%s" % (row["status"], row["version"] or ""),
+                        "released/%s %s" % (new_ver, new_date))
+            print("locked: 包%d → released（%s %s）；该包 target 已锁定，拒改/拒新排"
+                  % (a.pack, new_ver or "（版本待定）", new_date or "（日期待定）"))
+            return 0
+        if which == "set":
+            sets, vals, shown = [], [], []
+            for arg, col, label in (("version", "version", "version"), ("date", "release_date", "date"),
+                                    ("note", "note", "note")):
+                v = getattr(a, arg, None)
+                if v is not None:
+                    sets.append("%s=?" % col); vals.append(v); shown.append(label)
+            st = getattr(a, "status", None)
+            if st is not None:
+                if st not in VERSION_STATUSES:
+                    print("错误：--status 须为 %s" % " / ".join(VERSION_STATUSES), file=sys.stderr)
+                    return 1
+                sets.append("status=?"); vals.append(st); shown.append("status")
+            if not sets:
+                print("错误：version set 至少给 --version / --date / --status / --note 之一", file=sys.stderr)
+                return 1
+            vals.append(a.pack)
+            c.execute("UPDATE versions SET %s WHERE pack=?" % ",".join(sets), vals)
+            c.commit()
+            _log_change(0, "version_set", "包%d %s" % (a.pack, row["status"]),
+                        "包%d %s" % (a.pack, ", ".join(shown)))
+            print("updated: 包%d 已改 %s" % (a.pack, ", ".join(shown)))
+            return 0
+        return 0
+    finally:
+        close(c, write=write)
+
+
+def cmd_migrate_target(a) -> int:
+    """tl2420 迁移（幂等，可重复跑）：①schema 升级（target_pack 列 + versions 表）
+    ②seed versions（数据源=矩阵 xlsx 总览页）③按 --packs 回填 target_pack。
+    默认 dry-run；--apply 才落库。前置=滚动备份确认 + 显式 pre-tl2420 快照。
+    禁裸 sqlite3 直改生产库（AGENTS 红线）——本命令是唯一迁移通道。"""
+    print("=== tl migrate-target（tl2420）===")
+    if not os.path.exists(a.from_xlsx):
+        print("错误：矩阵 xlsx 不存在：%s" % a.from_xlsx, file=sys.stderr)
+        return 1
+    packs = []
+    if a.packs:
+        for tok in a.packs.split(","):
+            tok = tok.strip()
+            if not tok.isdigit():
+                print("错误：--packs 须为逗号分隔包号（如 167,168）；收到 %r" % a.packs, file=sys.stderr)
+                return 1
+            packs.append(int(tok))
+    # 先验证全套输入，再动库。部分导入会使修正后的重试无法回填已登记包。
+    rows = _read_matrix_overview(a.from_xlsx)
+    if not rows:
+        print("错误：总览页未解析出任何包行", file=sys.stderr)
+        return 1
+    seed_packs = {r["pack"] for r in rows}
+    pages = {}
+    for pack in packs:
+        nums = _read_matrix_pack_tasks(a.from_xlsx, pack)
+        if nums is None or pack not in seed_packs:
+            print("错误：包%d 缺少包页或总览登记，取消迁移" % pack, file=sys.stderr)
+            return 1
+        pages[pack] = nums
+    if not a.apply:
+        print("[dry-run] 只看不写（加 --apply 真正执行；apply 前自动做前置备份）")
+    else:
+        _precutover_db_snapshot()
+    c = conn(write=True) if a.apply else _migration_preview()
+    try:
+        print("[1/3] schema 升级完成（target_pack 列 + versions 表幂等就绪）")
+        # ②seed versions
+        print("[2/3] seed versions：读取 %d 行，已有版本跳过" % len(rows))
+        fresh = _seed_versions(c, rows, a.apply)
+        # ③回填 target_pack
+        total_w = 0
+        if packs:
+            # 跨包重复指针消解：同一任务号出现在多个待回填包页时归先到的包
+            # （--packs 顺序=优先级；tl2413 实况=包167 实件+包168 指针行，
+            # 20261221 用户拍板归 167），后到包页按指针行跳过并明说。
+            claimed = {}
+            print("[3/3] 回填 target_pack：%s" % a.packs)
+            for pack, nums in pages.items():
+                # 只初始化同一笔新建的包，旧表不得移动已有排期或重新填入已撤出的任务。
+                todo, skip_same, missing, ptr_rows = [], 0, [], []
+                for n in nums:
+                    if claimed.get(n, pack) != pack:
+                        ptr_rows.append(n)
+                        continue
+                    t = c.execute("SELECT target_pack FROM tasks WHERE num=?", (n,)).fetchone()
+                    if t is None:
+                        missing.append(n)
+                        continue
+                    claimed[n] = pack
+                    if t["target_pack"] == pack:
+                        skip_same += 1
+                    elif pack not in fresh or t["target_pack"] is not None:
+                        print("    任务 %d 保留库内排期，跳过旧表回填" % n)
+                    else:
+                        todo.append((n, t["target_pack"]))
+                ptr_note = ("、重复指针跳过 %d%s" % (len(ptr_rows), ptr_rows)) if ptr_rows else ""
+                print("  包%d：矩阵 %d 件 → 将写 %d、已是同包跳过 %d、库内无此号跳过 %s%s"
+                      % (pack, len(nums), len(todo), skip_same, missing or "0", ptr_note))
+                for n, old in todo:
+                    if a.apply:
+                        c.execute("UPDATE tasks SET target_pack=? WHERE num=?", (pack, n))
+                        _log_change(n, "target_pack", "未排期" if not old else "包%d" % old, "包%d" % pack)
+                    print("    任务 %-5d %s -> 包%d" % (n, "未排期" if not old else "包%d" % old, pack))
+                total_w += len(todo)
+        else:
+            print("[3/3] 未给 --packs——只 seed 不回填（回填逐件用 `tl set <号> --target <包>`）")
+        if a.apply:
+            c.commit()
+            _log_change(0, "migrate_target", "", "schema+seed %d 包%s" % (
+                len(fresh), ("，回填 %d 件（%s）" % (total_w, a.packs)) if packs else ""))
+            print("\n=> 迁移完成：versions 新增 %d 行、target_pack 回填 %d 件；建议 `tl export` 刷新视图" % (len(fresh), total_w))
+        else:
+            print("\n[dry-run] 未写入。确认无误后加 --apply 重新执行（apply 会先做前置备份）。")
+        return 0
+    finally:
+        close(c, write=a.apply)
 
 
 # ---------------- 一次性迁移 ----------------
@@ -1551,7 +2139,13 @@ def cmd_serve(a) -> int:
     def tasks_payload():
         c = conn()
         try:
-            return [{k: r[k] for k in r.keys()} for r in c.execute("SELECT * FROM tasks ORDER BY num")]
+            rw = _rework_counts()  # tl2486：返修次数随任务下发（changelog 只读聚合，非 DB 字段）
+            out = []
+            for r in c.execute("SELECT * FROM tasks ORDER BY num"):
+                d = {k: r[k] for k in r.keys()}
+                d["rework"] = rw.get(int(r["num"]), 0)
+                out.append(d)
+            return out
         finally:
             close(c)
 
@@ -1588,7 +2182,9 @@ def cmd_serve(a) -> int:
                     close(c)
                 if not r:
                     return self._send(404, _json.dumps({"error": "not found"}, ensure_ascii=False))
-                return self._send(200, _json.dumps({k: r[k] for k in r.keys()}, ensure_ascii=False, default=str))
+                d = {k: r[k] for k in r.keys()}
+                d["rework"] = _rework_counts().get(int(r["num"]), 0)  # tl2486
+                return self._send(200, _json.dumps(d, ensure_ascii=False, default=str))
             return self._send(404, _json.dumps({"error": "no route"}, ensure_ascii=False))
 
         def log_message(self, fmt, *args):
@@ -1873,12 +2469,15 @@ def build():
     s.add_argument("--experimental", action="store_true")
     s.set_defaults(fn=cmd_add)
 
-    s = sub.add_parser("set", help="改状态（写 DB）；只给 --note 时可单独补备注")
+    s = sub.add_parser("set", help="改状态（写 DB）；只给 --note / --target 时单独补备注或排期")
     s.add_argument("num", type=int)
     s.add_argument("status", nargs="?", default=None, choices=STATUSES,
-                   help="目标状态；省略则只更新 --note（不改状态）")
+                   help="目标状态；省略则只更新 --note / --target（不改状态）")
     s.add_argument("--note", default="", help="partial 填 leftover / blocked 填原因 / 其他填 commit")
     s.add_argument("--watch-days", type=int, default=0)
+    s.add_argument("--target", default=None, metavar="PACK|clear",
+                   help="tl2420 目标版本：包号（须在 versions 表内）/ clear|none|0=清空未排期；"
+                        "已出包（released）拒改；target-only 时不动状态与备注")
     s.set_defaults(fn=cmd_set)
 
     s = sub.add_parser("edit", help="改正文/标题/领域/优先级/编号（正文建议用 --body-file）")
@@ -1906,6 +2505,8 @@ def build():
     s.add_argument("--status", nargs="*", choices=STATUSES)
     s.add_argument("--domain", default="")
     s.add_argument("--prio", default="")
+    s.add_argument("--target", default="", metavar="PACK|none",
+                   help="tl2420 排期筛选：包号数字 / none|unassigned（未排期）")
     s.add_argument("--limit", type=int, default=40)
     s.set_defaults(fn=cmd_list)
 
@@ -1973,6 +2574,37 @@ def build():
     s = sub.add_parser("import-md", help="过渡期：md -> DB 一次性迁移（复用旧 scan）")
     s.add_argument("--apply", action="store_true", help="真正执行（默认 dry-run）")
     s.set_defaults(fn=cmd_import_md)
+
+    s = sub.add_parser("version", help="tl2420 版本登记表（versions）：list/seed/lock/set/add")
+    vsub = s.add_subparsers(dest="version_cmd", required=True)
+    v = vsub.add_parser("list", help="列全表（pack 倒序）")
+    v.set_defaults(fn=cmd_version)
+    v = vsub.add_parser("seed", help="仅旧库初始化，跳过已有版本。需同时回填时直接运行 migrate-target")
+    v.add_argument("--from-xlsx", required=True, help="矩阵 xlsx 路径（读「总览」页）")
+    v.add_argument("--apply", action="store_true", help="真正执行（默认 dry-run）")
+    v.set_defaults(fn=cmd_version)
+    v = vsub.add_parser("lock", help="出包收尾：包置 released + 写 version/date（幂等；锁定后该包 target 拒改/拒新排）")
+    v.add_argument("pack", type=int, help="包号")
+    v.add_argument("--version", default=None, help="版本串（如 1.38.3-20261222-2020；缺省保留表中现值）")
+    v.add_argument("--date", default=None, help="出包日期 YYYY-MM-DD（缺省保留表中现值）")
+    v.set_defaults(fn=cmd_version)
+    v = vsub.add_parser("set", help="改版本元数据（同包返修重出/勘误：version/date/status/note）")
+    v.add_argument("pack", type=int, help="包号")
+    v.add_argument("--version", default=None)
+    v.add_argument("--date", default=None)
+    v.add_argument("--status", default=None, choices=VERSION_STATUSES)
+    v.add_argument("--note", default=None)
+    v.set_defaults(fn=cmd_version)
+    v = vsub.add_parser("add", help="新登记一个包（planned；包169 起用）")
+    v.add_argument("pack", type=int, help="包号")
+    v.add_argument("--note", default="", help="备注")
+    v.set_defaults(fn=cmd_version)
+
+    s = sub.add_parser("migrate-target", help="仅旧库初始化，只回填本次新增包中的未排期任务，默认预演")
+    s.add_argument("--from-xlsx", required=True, help="矩阵 xlsx 路径（总览 seed + 包页回填数据源）")
+    s.add_argument("--packs", default="", help="回填的包号列表（逗号分隔如 167,168；缺省=只 seed 不回填）")
+    s.add_argument("--apply", action="store_true", help="真正执行（默认 dry-run；apply 前自动备份）")
+    s.set_defaults(fn=cmd_migrate_target)
     return p
 
 
