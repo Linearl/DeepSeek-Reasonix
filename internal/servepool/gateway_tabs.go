@@ -472,6 +472,15 @@ type TabPromptEntry struct {
 	Tool            string              `json:"tool,omitempty"`
 	Subject         string              `json:"subject,omitempty"`
 	Questions       []TabPromptQuestion `json:"questions,omitempty"`
+	AskTimer        *TabPromptAskTimer  `json:"askTimer,omitempty"`
+}
+
+// TabPromptAskTimer is the controller's optional, read-only current timer
+// state for one pending ask. Paused timers omit RemainingMs.
+type TabPromptAskTimer struct {
+	State       string `json:"state"`
+	RemainingMs int64  `json:"remainingMs,omitempty"`
+	Revision    uint64 `json:"revision"`
 }
 
 // Snapshot status values (TabPromptsSnapshot.Status).
@@ -521,6 +530,7 @@ type TabPromptDetailResponse struct {
 	Subject         string              `json:"subject,omitempty"`
 	ApprovalKind    string              `json:"approvalKind,omitempty"`
 	Questions       []TabPromptQuestion `json:"questions,omitempty"`
+	AskTimer        *TabPromptAskTimer  `json:"askTimer,omitempty"`
 	// Resolved arm (see State doc); DecidedAtUnix stamps the decision.
 	Outcome       string           `json:"outcome,omitempty"`
 	Decision      string           `json:"decision,omitempty"`
