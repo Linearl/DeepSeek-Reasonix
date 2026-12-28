@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"image/png"
 	"io"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -191,6 +192,22 @@ func TestGetAttachmentRejectsEscapes(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(projRoot, ".reasonix", "attachments"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	attDir := filepath.Join(projRoot, ".reasonix", "attachments")
+	if err := os.MkdirAll(filepath.Join(attDir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{
+		"x.html":                      "active content must not be returned",
+		"x.unlisted":                  "unlisted content must not be returned",
+		filepath.Join("sub", "x.png"): "nested content must not be returned",
+	} {
+		if err := os.WriteFile(filepath.Join(attDir, name), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(attDir, "clipboard-absent.png")); !os.IsNotExist(err) {
+		t.Fatalf("missing-file fixture unexpectedly exists or cannot be checked: %v", err)
+	}
 
 	bc := NewBroadcaster()
 	ctrl := control.New(control.Options{Sink: bc, WorkspaceRoot: projRoot})
@@ -207,6 +224,7 @@ func TestGetAttachmentRejectsEscapes(t *testing.T) {
 		{"outside root", "secret.txt"},
 		{"nested", ".reasonix/attachments/sub/x.png"},
 		{"active content", ".reasonix/attachments/x.html"},
+		{"unlisted extension", ".reasonix/attachments/x.unlisted"},
 		{"missing file", ".reasonix/attachments/clipboard-absent.png"},
 	}
 	for _, tc := range cases {
@@ -225,6 +243,9 @@ func TestGetAttachmentRejectsEscapes(t *testing.T) {
 			}
 			if payload["code"] != "attachment_not_found" {
 				t.Fatalf("error code = %q, want attachment_not_found", payload["code"])
+			}
+			if payload["error"] == "" {
+				t.Fatal("error response has no error field")
 			}
 		})
 	}
@@ -273,7 +294,67 @@ func TestGetAttachmentServesDocumentsAndCodesOversize(t *testing.T) {
 	if err := json.NewDecoder(large.Body).Decode(&payload); err != nil {
 		t.Fatalf("oversize response is not JSON: %v", err)
 	}
-	if large.StatusCode != http.StatusRequestEntityTooLarge || payload["code"] != "attachment_too_large" {
+	if large.StatusCode != http.StatusRequestEntityTooLarge || payload["code"] != "attachment_too_large" || payload["error"] == "" {
 		t.Fatalf("oversize response = %d %+v, want coded 413", large.StatusCode, payload)
+	}
+}
+
+func TestGetAttachmentRepresentativeTypesKeepDownloadContract(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("REASONIX_HOME", home)
+	t.Cleanup(func() { _ = stats.CloseUsageCatalogs(context.Background()) })
+	root := t.TempDir()
+	attDir := filepath.Join(root, ".reasonix", "attachments")
+	if err := os.MkdirAll(attDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name string
+		mime string
+		data string
+	}{
+		{"报告 终稿;A.pdf", "application/pdf", "pdf payload"},
+		{"pixel.png", "image/png", "image payload"},
+		{"voice.mp3", "audio/mpeg", "audio payload"},
+		{"clip.mp4", "video/mp4", "video payload"},
+		{"archive.zip", "application/zip", "archive payload"},
+		{"opaque.bin", "application/octet-stream", "binary payload"},
+	}
+	for _, tc := range cases {
+		if err := os.WriteFile(filepath.Join(attDir, tc.name), []byte(tc.data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bc := NewBroadcaster()
+	ctrl := control.New(control.Options{Sink: bc, WorkspaceRoot: root})
+	t.Cleanup(ctrl.Close)
+	srv := httptest.NewServer(New(ctrl, bc, config.ServeConfig{}).Handler())
+	t.Cleanup(srv.Close)
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, err := http.Get(srv.URL + "/attachment?path=" + url.QueryEscape(".reasonix/attachments/"+tc.name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != http.StatusOK || string(body) != tc.data {
+				t.Fatalf("response = %d %q, want 200 with original bytes", resp.StatusCode, body)
+			}
+			if got := resp.Header.Get("Content-Type"); got != tc.mime {
+				t.Fatalf("Content-Type = %q, want %q", got, tc.mime)
+			}
+			if got := resp.Header.Get("X-Content-Type-Options"); got != "nosniff" {
+				t.Fatalf("X-Content-Type-Options = %q, want nosniff", got)
+			}
+			disposition, params, err := mime.ParseMediaType(resp.Header.Get("Content-Disposition"))
+			if err != nil || disposition != "attachment" || params["filename"] != tc.name {
+				t.Fatalf("Content-Disposition = %q (parse error %v), want safe attachment filename %q", resp.Header.Get("Content-Disposition"), err, tc.name)
+			}
+		})
 	}
 }

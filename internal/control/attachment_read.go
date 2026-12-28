@@ -9,17 +9,47 @@ import (
 	"time"
 )
 
+// attachmentMIMETypes is the sole allowlist and MIME mapping for readable
+// attachment extensions. Keep .bin for the existing generic-save fallback.
+var attachmentMIMETypes = map[string]string{
+	".png":  "image/png",
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".gif":  "image/gif",
+	".webp": "image/webp",
+	".pdf":  "application/pdf",
+	".txt":  "text/plain; charset=utf-8",
+	".md":   "text/markdown; charset=utf-8",
+	".csv":  "text/csv; charset=utf-8",
+	".json": "application/json",
+	".doc":  "application/msword",
+	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	".rtf":  "application/rtf",
+	".xls":  "application/vnd.ms-excel",
+	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	".ppt":  "application/vnd.ms-powerpoint",
+	".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	".zip":  "application/zip",
+	".mp3":  "audio/mpeg",
+	".wav":  "audio/wav",
+	".flac": "audio/flac",
+	".m4a":  "audio/mp4",
+	".ogg":  "audio/ogg",
+	".aac":  "audio/aac",
+	".pcm":  "application/octet-stream",
+	".mp4":  "video/mp4",
+	".webm": "video/webm",
+	".mov":  "video/quicktime",
+	".mkv":  "video/x-matroska",
+	".avi":  "video/x-msvideo",
+	".bin":  "application/octet-stream",
+}
+
 // imageAttachmentMime returns the content type for supported image extensions.
 func imageAttachmentMime(ext string) string {
-	switch strings.ToLower(strings.TrimSpace(ext)) {
-	case ".png":
-		return "image/png"
-	case ".jpg", ".jpeg":
-		return "image/jpeg"
-	case ".gif":
-		return "image/gif"
-	case ".webp":
-		return "image/webp"
+	mime := attachmentMime(ext)
+	if strings.HasPrefix(mime, "image/") {
+		return mime
 	}
 	return ""
 }
@@ -80,10 +110,10 @@ func OpenAttachmentInRoot(root, rel string) (*AttachmentImage, error) {
 	if !strings.HasPrefix(clean, dirPrefix) || name == "" || strings.Contains(name, "/") || name == "." || strings.HasPrefix(name, ".") {
 		return nil, fmt.Errorf("attachment path must name a file directly inside %s", dirPrefix)
 	}
-	if deniedAttachmentExtension(filepath.Ext(name)) {
+	contentType := attachmentMime(filepath.Ext(name))
+	if contentType == "" {
 		return nil, fmt.Errorf("attachment type is not servable")
 	}
-	contentType := attachmentMime(filepath.Ext(name))
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
@@ -134,63 +164,8 @@ func OpenAttachmentInRoot(root, rel string) (*AttachmentImage, error) {
 	return &AttachmentImage{File: f, Mime: contentType, Name: name, ModTime: opened.ModTime(), Size: opened.Size()}, nil
 }
 
-func deniedAttachmentExtension(ext string) bool {
-	switch strings.ToLower(ext) {
-	case ".html", ".htm", ".svg", ".js", ".mjs", ".vbs", ".exe", ".dll", ".bat", ".cmd", ".ps1", ".msi", ".scr", ".lnk", ".url":
-		return true
-	default:
-		return false
-	}
-}
-
 func attachmentMime(ext string) string {
-	switch strings.ToLower(ext) {
-	case ".png", ".jpg", ".jpeg", ".gif", ".webp":
-		return imageAttachmentMime(ext)
-	case ".pdf":
-		return "application/pdf"
-	case ".txt", ".md", ".csv", ".json":
-		switch strings.ToLower(ext) {
-		case ".txt":
-			return "text/plain; charset=utf-8"
-		case ".md":
-			return "text/markdown; charset=utf-8"
-		case ".csv":
-			return "text/csv; charset=utf-8"
-		default:
-			return "application/json"
-		}
-	case ".doc":
-		return "application/msword"
-	case ".docx":
-		return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-	case ".xls":
-		return "application/vnd.ms-excel"
-	case ".xlsx":
-		return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-	case ".ppt":
-		return "application/vnd.ms-powerpoint"
-	case ".pptx":
-		return "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-	case ".zip":
-		return "application/zip"
-	case ".mp3":
-		return "audio/mpeg"
-	case ".wav":
-		return "audio/wav"
-	case ".flac":
-		return "audio/flac"
-	case ".ogg":
-		return "audio/ogg"
-	case ".mp4":
-		return "video/mp4"
-	case ".webm":
-		return "video/webm"
-	case ".mov":
-		return "video/quicktime"
-	default:
-		return "application/octet-stream"
-	}
+	return attachmentMIMETypes[strings.ToLower(strings.TrimSpace(ext))]
 }
 
 // AttachmentContentDisposition returns a safely quoted download disposition
