@@ -62,10 +62,21 @@ export function useTranscriptQuestions(
     frameRef.current = requestAnimationFrame(() => { frameRef.current = null; sync(); });
   }, [sync]);
   useEffect(() => () => { if (frameRef.current != null) cancelAnimationFrame(frameRef.current); }, []);
+  // tl2568：定位初始化只跟「末问是谁」走。流式输出每来一片都会重建 items 与问题列表
+  // （tl2251 的回复预览要跟着内容更新），但问题集合并没有变；此前列表一换引用就先把定位
+  // 重置为末问、下一动画帧再按视口算回，读者停在中段时高亮、抽样刻度与无障碍读数就会
+  // 「末问 → 当前问」来回跳。切会话、新提问、回退都会换掉末问，仍走这里的重置；
+  // 其余更新只同步位置，定位不变就不产生重渲染。
+  const lastQuestion = questions[questions.length - 1];
+  const lastQuestionKey = lastQuestion ? `${lastQuestion.turn}:${lastQuestion.id}` : "";
+  const lastQuestionKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    setActiveQuestion(questions[questions.length - 1]?.turn ?? null);
+    if (lastQuestionKey !== lastQuestionKeyRef.current) {
+      lastQuestionKeyRef.current = lastQuestionKey;
+      setActiveQuestion(lastQuestion?.turn ?? null);
+    }
     scheduleSync();
-  }, [questions, scheduleSync]);
+  }, [lastQuestion, lastQuestionKey, scheduleSync]);
 
   const tailRef = useRef({ total: 0, lastId: "" });
   useEffect(() => {
