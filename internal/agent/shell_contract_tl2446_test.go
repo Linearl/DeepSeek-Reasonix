@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"reasonix/internal/event"
@@ -33,6 +34,27 @@ func TestGatePipeViewerDeniedWithRewriteTl2446(t *testing.T) {
 	}
 	if !strings.Contains(got, "pipefail") {
 		t.Fatalf("gate deny lacks a copyable pipefail rewrite suggestion: %q", got)
+	}
+}
+
+func TestVitestPipeViewerDeniedWithRewriteTl2446(t *testing.T) {
+	var calls int32
+	reg := tool.NewRegistry()
+	reg.Add(fakeTool{name: "bash", readOnly: false, calls: &calls})
+	prov := &scriptedProvider{name: "p", turns: [][]provider.Chunk{
+		{toolCallChunk("m1", "bash", `{"command":"npx vitest run src/lib/foo.test.ts 2>&1 | tail -40"}`), {Type: provider.ChunkDone}},
+		{{Type: provider.ChunkText, Text: "ok"}, {Type: provider.ChunkDone}},
+	}}
+	a := New(prov, reg, NewSession(""), Options{}, event.Discard)
+	if err := a.Run(withNoClosedLoop(context.Background()), "test"); err != nil {
+		t.Fatal(err)
+	}
+	got := toolResultByID(a.sess.conversation, "m1")
+	if atomic.LoadInt32(&calls) != 0 || strings.Contains(got, "bash done") {
+		t.Fatalf("Vitest pipe-viewer command was executed (%d calls): %q", atomic.LoadInt32(&calls), got)
+	}
+	if !strings.Contains(got, "pipefail") {
+		t.Fatalf("Vitest pipe-viewer deny lacks a correction suggestion: %q", got)
 	}
 }
 
