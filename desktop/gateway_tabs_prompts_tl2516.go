@@ -29,6 +29,10 @@ type promptAskReader interface {
 	PendingAskQuestions(promptID string) []event.AskQuestion
 }
 
+type promptAskTimerReader interface {
+	PendingAskTimer(identity control.PromptIdentity) (control.AskTimerSnapshot, bool)
+}
+
 type promptLedgerReader interface {
 	FinalPromptDecision(promptID string) (control.PromptFinalDecision, bool)
 }
@@ -120,7 +124,37 @@ func (a *App) gatewayTabPrompts(tabID string) servepool.TabBridgeResponse {
 	if len(notes) > 0 {
 		snap.Note = strings.Join(notes, "; ")
 	}
+	if timerReader, ok := ctrl.(promptAskTimerReader); ok {
+		for i, identity := range identities {
+			if i >= len(entries) || identity.Kind != control.PromptAsk || !entries[i].DetailAvailable {
+				continue
+			}
+			entries[i].AskTimer = readPendingAskTimer(timerReader, identity)
+		}
+	}
 	return target.checkedRead(a, tabID, servepool.TabBridgeResponse{Payload: snap})
+}
+
+func readPendingAskTimer(reader promptAskTimerReader, identity control.PromptIdentity) *servepool.TabPromptAskTimer {
+	snapshot, ok := reader.PendingAskTimer(identity)
+	if !ok || snapshot.Revision == 0 {
+		return nil
+	}
+	timer := &servepool.TabPromptAskTimer{State: snapshot.State, Revision: snapshot.Revision}
+	switch snapshot.State {
+	case "running":
+		if snapshot.RemainingMs <= 0 {
+			return nil
+		}
+		timer.RemainingMs = snapshot.RemainingMs
+	case "paused":
+		if snapshot.RemainingMs != 0 {
+			return nil
+		}
+	default:
+		return nil
+	}
+	return timer
 }
 
 // snapshotQuestions maps live ask questions onto the wire shape.
@@ -169,6 +203,11 @@ func (a *App) gatewayTabPromptDetail(tabID, requestID string) servepool.TabBridg
 			resp.Kind = string(identity.Kind)
 			resp.TurnID = identity.TurnID
 			fillPendingDetail(ctrl, identity.Kind, requestID, &resp)
+			if identity.Kind == control.PromptAsk && resp.DetailAvailable {
+				if timerReader, ok := ctrl.(promptAskTimerReader); ok {
+					resp.AskTimer = readPendingAskTimer(timerReader, identity)
+				}
+			}
 			return target.checkedRead(a, tabID, servepool.TabBridgeResponse{Payload: resp})
 		}
 	}

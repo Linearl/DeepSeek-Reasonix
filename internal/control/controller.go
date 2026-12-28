@@ -640,6 +640,7 @@ type pendingApproval struct {
 // AskRequest can be re-emitted to a frontend that reconnected after the original
 // event (see ReplayPendingPrompts).
 type pendingAsk struct {
+	timer     *askTimerWatch
 	questions []event.AskQuestion
 	reply     chan []event.AskAnswer
 	queued    bool // registered but not yet shown; replay must skip it
@@ -3783,7 +3784,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	// 任务178: the reopen signal rides alongside registration — a tab that
 	// detaches mid-ask and re-attaches later delivers it via
 	// NotifyAskReattached so the timed waits can re-arm a fresh window.
-	reattachCh := c.approval.askReattachChannel(id)
+	reattachCh, timerView := c.approval.askWaitSignals(id)
 	c.registerOwnedPrompt(id, PromptAsk)
 
 	if !c.lockPromptFor(ctx, "question") {
@@ -3873,7 +3874,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	var askTimer *time.Timer
 	if autopilotHighRiskAsk {
 		askWait = c.autopilotAskWaitFor()
-		askTimer = time.NewTimer(askWait)
+		askTimer = timerView.arm(nil, askWait, time.Time{})
 		defer askTimer.Stop()
 		askTimeout = askTimer.C
 	}
@@ -3903,7 +3904,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 		askWait := c.autopilotAskWaitFor()
 		hoverBudget := askAutoDecideHoverFactor * askWait
 		hoverDeadline := time.Now().Add(hoverBudget)
-		timer := time.NewTimer(askWait)
+		timer := timerView.arm(nil, askWait, hoverDeadline)
 		defer timer.Stop()
 		budgetTimer := time.NewTimer(hoverBudget)
 		defer budgetTimer.Stop()
@@ -3970,7 +3971,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				default:
 				}
 			}
-			timer.Reset(askWait)
+			timerView.arm(timer, askWait, hoverDeadline)
 			return true
 		}
 		// takeover holds the task-849 panel-button state: true = the user
@@ -4006,6 +4007,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				c.recordAskApprovalDecided(askMailID, AskDeciderHuman)
 				return ans, nil
 			case <-interactCh:
+				timerView.pause()
 				log.Printf("[ask-panel] ask interaction received; auto-decide timer stopped, waiting for the user (task 806) turn=%s item=%s", turnID, id)
 				// fall through: no timer on the wait below — an attended wait
 				// for an attended user.
@@ -4028,6 +4030,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				}
 				takeover = taking
 				if takeover {
+					timerView.pause()
 					parkTimers()
 					log.Printf("[ask-panel] ask takeover held; auto-decide timer and hover budget parked, waiting for the user (task 849) turn=%s item=%s", turnID, id)
 					continue
@@ -4039,7 +4042,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				// on a stopped, drained timer.
 				hoverDeadline = time.Now().Add(hoverBudget)
 				budgetTimer.Reset(hoverBudget)
-				timer.Reset(askWait)
+				timerView.arm(timer, askWait, hoverDeadline)
 				log.Printf("[ask-panel] ask takeover released; auto-decide window re-armed for %s (task 849) turn=%s item=%s", askWait, turnID, id)
 			case <-reattachCh:
 				// tl1408: a held takeover parked the window and the budget; a
@@ -4061,7 +4064,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				parkTimers()
 				hoverDeadline = time.Now().Add(hoverBudget)
 				budgetTimer.Reset(hoverBudget)
-				timer.Reset(askWait)
+				timerView.arm(timer, askWait, hoverDeadline)
 				log.Printf("[ask-panel] ask re-presented after session reopen; auto-decide window re-armed for %s (task 178) turn=%s item=%s", askWait, turnID, id)
 			case <-timer.C:
 				// A hover reset may have landed together with the expiry;
@@ -4116,6 +4119,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				continue // defensive: a takeover-capable ask always carries the timer
 			}
 			if takeoverHeld {
+				timerView.pause()
 				// Park: stop and drain so a concurrently-fired expiry cannot
 				// resurface as a stale askTimeout after the hold lands.
 				if !askTimer.Stop() {
@@ -4129,7 +4133,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 			}
 			// Released: the timer was stopped and drained at the hold, so
 			// Reset is on a clean timer — a fresh window from this moment.
-			askTimer.Reset(askWait)
+			timerView.arm(askTimer, askWait, time.Time{})
 			log.Printf("[ask-panel] high-risk ask takeover released; the autopilot window re-armed for %s (tl1408) turn=%s item=%s", askWait, turnID, id)
 		case <-askTimeout:
 			c.cancelOwnedPrompt(id)
@@ -4198,7 +4202,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				default:
 				}
 			}
-			askTimer.Reset(askWait)
+			timerView.arm(askTimer, askWait, time.Time{})
 			log.Printf("[ask-panel] ask re-presented after session reopen; high-risk wait re-armed for %s (task 178) turn=%s item=%s", askWait, turnID, id)
 		}
 	}
