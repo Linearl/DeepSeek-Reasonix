@@ -102,11 +102,11 @@ func (a *App) collectActiveSessionResponsiveness() (doctor.ResponsivenessReport,
 		return doctor.ResponsivenessReport{}, "", fmt.Errorf("no live session on the active tab to probe")
 	}
 	path := strings.TrimSpace(target.ctrl.SessionPath())
-	if path == "" || a.analysisTarget("") != target {
+	if path == "" || !target.acceptsControllerPath(path) || a.analysisTarget("") != target {
 		return doctor.ResponsivenessReport{}, "", fmt.Errorf("no live session on the active tab to probe")
 	}
 	report, err := hangResponsivenessCollect(path, hangNow())
-	if a.analysisTarget("") != target {
+	if !a.analysisTargetCurrent("", target, path) {
 		return doctor.ResponsivenessReport{}, "", fmt.Errorf("active session changed during responsiveness probe")
 	}
 	if err != nil {

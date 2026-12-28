@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,11 +16,12 @@ import (
 type analysisProbe2566 struct {
 	control.SessionAPI
 	read func(string)
+	path string
 }
 
 func (c *analysisProbe2566) SessionPath() string {
 	c.read("path")
-	return "  synthetic.jsonl  "
+	return c.path
 }
 
 func (c *analysisProbe2566) SessionDir() string {
@@ -29,7 +32,7 @@ func (c *analysisProbe2566) SessionDir() string {
 func analysisApp2566(t *testing.T) (*App, *WorkspaceTab, *analysisProbe2566) {
 	t.Helper()
 	a := &App{}
-	ctrl := &analysisProbe2566{read: func(string) {}}
+	ctrl := &analysisProbe2566{read: func(string) {}, path: "  synthetic.jsonl  "}
 	tab := &WorkspaceTab{ID: "one", Ctrl: ctrl, SessionGeneration: 1}
 	a.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	a.activeTabID = tab.ID
@@ -101,7 +104,7 @@ func TestAnalysisProbe2566Unavailable(t *testing.T) {
 }
 
 func TestAnalysisProbe2566RejectsChangedBinding(t *testing.T) {
-	for _, change := range []string{"active", "replace", "controller", "generation", "readonly", "path", "during-doctor", "during-dir"} {
+	for _, change := range []string{"active", "replace", "controller", "generation", "readonly", "path", "lease", "during-doctor", "during-dir"} {
 		t.Run(change, func(t *testing.T) {
 			a, tab, ctrl := analysisApp2566(t)
 			mutate := func() {
@@ -120,12 +123,18 @@ func TestAnalysisProbe2566RejectsChangedBinding(t *testing.T) {
 					tab.ReadOnly = true
 				case "path":
 					tab.SessionPath = "other.jsonl"
+				case "lease":
+					tab.StoreSessionLeaseRuntimeKey("new-lease")
 				default:
 					tab.SessionGeneration++
 				}
 			}
 			ctrl.read = func(step string) {
-				if change != "during-doctor" && (change == "during-dir") == (step == "dir") {
+				when := "path"
+				if change == "during-dir" {
+					when = "dir"
+				}
+				if change != "during-doctor" && step == when {
 					mutate()
 				}
 			}
@@ -161,5 +170,67 @@ func TestAnalysisProbe2566EmptyAndError(t *testing.T) {
 	}
 	if _, path, err := a.collectActiveSessionResponsiveness(); !errors.Is(err, want) || path != scrubUserPaths("synthetic.jsonl") {
 		t.Fatalf("probe failure lost %q, %v", path, err)
+	}
+}
+
+func TestAnalysisProbe2566LeaseHandoff(t *testing.T) {
+	a, tab, _ := analysisApp2566(t)
+	tab.SessionPath = "new.jsonl"
+	// A stale tab field without a matching lease must not hide a live controller.
+	if path, _ := a.sessionLocationForTab(tab.ID); path != "synthetic.jsonl" {
+		t.Fatalf("unleased field shadowed controller: %q", path)
+	}
+	tab.StoreSessionLeaseRuntimeKey(sessionRuntimeKey(tab.SessionPath))
+	if path, dir := a.sessionLocationForTab(tab.ID); path != "" || dir != "" {
+		t.Fatalf("controller still at old path during lease handoff: %q, %q", path, dir)
+	}
+	if _, path, err := a.collectActiveSessionResponsiveness(); err == nil || path != "" {
+		t.Fatalf("probed old path during lease handoff: %q, %v", path, err)
+	}
+	tab.SessionPath = "synthetic.jsonl"
+	tab.StoreSessionLeaseRuntimeKey(sessionRuntimeKey(tab.SessionPath))
+	if path, dir := a.sessionLocationForTab(tab.ID); path != "synthetic.jsonl" || dir != "synthetic" {
+		t.Fatalf("matching lease rejected: %q, %q", path, dir)
+	}
+}
+
+func TestAnalysisProbe2566ControllerPromotesBeforeTab(t *testing.T) {
+	for _, step := range []string{"dir", "doctor"} {
+		t.Run(step, func(t *testing.T) {
+			a, tab, ctrl := analysisApp2566(t)
+			tab.SessionPath = "synthetic.jsonl"
+			tab.StoreSessionLeaseRuntimeKey(sessionRuntimeKey(tab.SessionPath))
+			if step == "dir" {
+				ctrl.read = func(op string) {
+					if op == "dir" {
+						ctrl.path = "promoted.jsonl"
+					}
+				}
+				if path, dir := a.sessionLocationForTab(tab.ID); path != "" || dir != "" {
+					t.Fatalf("stale pre-promotion location %q, %q", path, dir)
+				}
+				return
+			}
+			hangResponsivenessCollect = func(string, time.Time) (doctor.ResponsivenessReport, error) {
+				ctrl.path = "promoted.jsonl"
+				return doctor.ResponsivenessReport{Verdict: "silent"}, nil
+			}
+			if report, path, err := a.collectActiveSessionResponsiveness(); err == nil || path != "" || report.Verdict != "" {
+				t.Fatalf("stale pre-promotion verdict %+v, %q, %v", report, path, err)
+			}
+		})
+	}
+}
+
+// The crash readiness check never calls a controller, so external read probes
+// alone cannot catch a rollback of just this entry to the recursive reader.
+func TestAnalysisProbe2566CrashAvailabilityLock(t *testing.T) {
+	src, err := os.ReadFile("crash_analysis.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, ok := extractGoFuncBody(string(src), "CrashAnalysisAvailability")
+	if !ok || strings.Contains(body, ".tabIsReadOnly(") || !strings.Contains(body, ".analysisTarget(") {
+		t.Fatal("crash availability must use the single-lock target snapshot")
 	}
 }

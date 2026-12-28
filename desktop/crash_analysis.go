@@ -217,6 +217,7 @@ type analysisTarget struct {
 	ctrl       control.SessionAPI
 	generation uint64
 	path       string
+	leaseKey   string
 }
 
 func (a *App) analysisTarget(tabID string) analysisTarget {
@@ -232,7 +233,27 @@ func (a *App) analysisTargetLocked(tabID string) analysisTarget {
 	if tab == nil || tab.ReadOnly || tab.Ctrl == nil {
 		return analysisTarget{}
 	}
-	return analysisTarget{tab: tab, ctrl: tab.Ctrl, generation: tab.SessionGeneration, path: tab.SessionPath}
+	return analysisTarget{
+		tab: tab, ctrl: tab.Ctrl, generation: tab.SessionGeneration,
+		path: tab.SessionPath, leaseKey: tab.SessionLeaseRuntimeKey(),
+	}
+}
+
+// As in tabCurrentSessionPath, only a lease-backed tab path outranks the
+// controller. During a two-phase recovery, never mix the old controller's
+// location with the new lease. Path normalization runs outside App.mu.
+func (t analysisTarget) acceptsControllerPath(path string) bool {
+	bound := strings.TrimSpace(t.path)
+	if t.leaseKey == "" || bound == "" || bound == path {
+		return true
+	}
+	return sessionRuntimeKey(bound) != t.leaseKey || sessionRuntimeKey(path) == t.leaseKey
+}
+
+// Recovery promotion can advance the controller before notifying the tab.
+// Read the controller again outside App.mu, then recheck the tab binding.
+func (a *App) analysisTargetCurrent(tabID string, target analysisTarget, path string) bool {
+	return strings.TrimSpace(target.ctrl.SessionPath()) == path && a.analysisTarget(tabID) == target
 }
 
 // sessionLocationForTab returns the session path and dir bound to the given
@@ -245,11 +266,11 @@ func (a *App) sessionLocationForTab(tabID string) (string, string) {
 	if target.ctrl == nil {
 		return "", ""
 	}
-	path, dir := target.ctrl.SessionPath(), target.ctrl.SessionDir()
-	if a.analysisTarget(tabID) != target {
+	path, dir := strings.TrimSpace(target.ctrl.SessionPath()), strings.TrimSpace(target.ctrl.SessionDir())
+	if !target.acceptsControllerPath(path) || !a.analysisTargetCurrent(tabID, target, path) {
 		return "", ""
 	}
-	return strings.TrimSpace(path), strings.TrimSpace(dir)
+	return path, dir
 }
 
 // crashAnalysisTitleBase maps a report kind to the session title base
