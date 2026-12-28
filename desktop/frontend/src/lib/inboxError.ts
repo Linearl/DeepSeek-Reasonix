@@ -20,6 +20,7 @@ const CODE_INDEX = {
   workspace_start_failed: 12,
   inbox_not_submitted: 16,
   owner_elsewhere: 17,
+  turn_changed: 18,
 } as const;
 
 type InboxErrorCode = keyof typeof CODE_INDEX;
@@ -46,6 +47,7 @@ const ERROR_COPY: Record<Locale, readonly string[]> = {
     "Cancel failed: {error}",
     "The message was not sent. Refresh the session and try again",
     "That session is running in another process. Stop it there, or wait for it to finish",
+    "The active turn changed. The new turn was not stopped",
   ],
   zh: [
     "收件箱已暂停",
@@ -66,6 +68,7 @@ const ERROR_COPY: Record<Locale, readonly string[]> = {
     "取消失败：{error}",
     "消息未发送，请刷新会话后重试",
     "该会话正被其它进程运行，请在那边停止或等待其结束",
+    "回合已切换，未停止新回合",
   ],
   "zh-TW": [
     "收件匣已暫停",
@@ -86,6 +89,7 @@ const ERROR_COPY: Record<Locale, readonly string[]> = {
     "取消失敗：{error}",
     "訊息未傳送，請重新整理會話後重試",
     "該工作階段正被其它程序執行，請在該處停止或等待其結束",
+    "回合已切換，未停止新回合",
   ],
 };
 

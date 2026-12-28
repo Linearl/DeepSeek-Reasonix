@@ -1,4 +1,17 @@
 import { CODE_PREFIX, isTurnNotRunning } from "./inboxError";
+import type { AppBindings } from "./bridge";
+
+// Let the composer show errors on a second or third press. Do not turn a
+// targeted escalation into a session-level stop when its endpoint is absent.
+export async function escalateStop(
+  app: Pick<AppBindings, "CancelStopForTab" | "InterruptTurnForTab">,
+  tabId?: string, turnId?: string,
+): Promise<void> {
+  if (!tabId) return;
+  if (!turnId) return app.CancelStopForTab?.(tabId);
+  if (!app.InterruptTurnForTab) throw new Error(`${CODE_PREFIX}turn_changed`);
+  return app.InterruptTurnForTab(tabId, turnId);
+}
 
 export type InboxCancelReceipt = {
   discardedItemIds: string[];
@@ -24,9 +37,8 @@ type InboxCancelBridge = {
   InterruptTurnWithInboxItemsForTab?(tabId: string, turnId: string, itemIds: string[]): Promise<InboxCancelReceipt>;
 };
 
-// Stop is a session-level request: a turn-id fence rejection (stale or
-// replaced turn) still stops whatever is running now, and an idle backend is
-// not a failure. Only the unconditional path's own error reaches the caller.
+// An idle turn has already settled. A stale target or a lost reply must not
+// be retried as an unnumbered stop: that could cancel the following turn.
 export async function requestSessionCancel(
   app: InboxCancelBridge,
   tabId: string,
@@ -37,8 +49,7 @@ export async function requestSessionCancel(
     return await requestInboxCancel(app, tabId, itemIds, turnId);
   } catch (error) {
     if (isTurnNotRunning(error)) return { discardedItemIds: [] };
-    if (!turnId) throw error;
-    return requestInboxCancel(app, tabId, itemIds, undefined);
+    throw error;
   }
 }
 
@@ -59,6 +70,7 @@ export async function requestInboxCancel(
     await app.InterruptTurnForTab(tabId, turnId);
     return { discardedItemIds: [] };
   }
+  if (turnId) throw new Error(`${CODE_PREFIX}turn_changed`);
   if (itemIds.length > 0 && typeof app.CancelTabWithInboxItemsResult === "function") {
     const receipt = await app.CancelTabWithInboxItemsResult(tabId, itemIds);
     return {

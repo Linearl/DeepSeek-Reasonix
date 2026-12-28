@@ -54,4 +54,29 @@ for (const stopLevel of [1, 2, 3]) {
       [late.activeTurnId, late.discardTurn, ...tier(late)], ["B", state.discardTurn, ...tier(state)]);
   }
 }
+const withdrawn = reducer({ ...initialState, running: true, pendingUser: "pending", pendingSubmissionId: "own" }, { type: "unsend" });
+const snapshot = (turnId: string, turnSubmissionId?: string) => ({
+  type: "backend_status", turnId, turnSubmissionId, running: true, cancellable: true, snapshotAt: promptEventClock(),
+} as const);
+const start = (turnId: string, submissionId: string) =>
+  reducer(withdrawn, { type: "event", e: { kind: "turn_started", turnId, submissionId } });
+const own = reducer(withdrawn, snapshot("B", "own"));
+check("keep suppression on own snapshot", own.discardTurn, true);
+check("keep suppression on own start", start("B", "own").discardTurn, true);
+for (const [name, active] of [
+  ["new snapshot + missing terminal", reducer(withdrawn, snapshot("C", "other"))],
+  ["new snapshot + old runtime", reducer(own, snapshot("C"))],
+  ["new event + missing terminal", start("C", "other")],
+] as const) {
+  const late = event(active, "B", "turn_done");
+  const tool = reducer(late, { type: "event", e: { kind: "tool_dispatch", turnId: "C",
+    tool: { id: "C-tool", name: "read_file", readOnly: true, args: "{}" } } });
+  check(name, [!!tool.discardTurn, tool.activeTurnId, tool.running, ...tier(tool),
+    tool.items.some(item => item.kind === "tool" && item.id === "C-tool" && item.status === "running")],
+    [false, "C", true, false, 0, 0, true]);
+}
+const quiet = { type: "backend_status", running: false, snapshotAt: promptEventClock() } as const;
+check("an early idle is not admission", reducer(withdrawn, quiet).discardTurn, true);
+const idle = reducer(own, quiet);
+check("idle after lost terminal", !!idle.discardTurn, false);
 assert.deepEqual(failures, []);

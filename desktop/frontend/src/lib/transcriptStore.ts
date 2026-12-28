@@ -340,7 +340,7 @@ function convertRecord(
       items.push({
         kind: "tool",
         id: itemIdForToolCall(tc.id, `he:${rec.entryId}:tc${callIndex}`),
-        name: tc.name,
+        name: tc.name, ...(m.turnId && !result ? { turnId: m.turnId } : {}),
         args: tc.arguments ?? "",
         readOnly: typeof tc.resolvedReadOnly === "boolean" ? tc.resolvedReadOnly : isReadOnlyTool(tc.name),
         resolvedName: tc.resolvedName,

@@ -39,6 +39,11 @@ function eq(actual: unknown, expected: unknown, label: string) {
   else ok(false, `${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
 }
 
+async function dispose(root: ReturnType<typeof createRoot>, dom: JSDOM) {
+  await act(async () => root.unmount());
+  dom.window.close();
+}
+
 function flushTimers(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
@@ -163,8 +168,46 @@ console.log("\ncomposer stop entry under unknown runtime state (task 510)");
     await flushTimers();
   });
   eq(calls.cancel, 1, "synced stop click fires onCancel");
-  await act(async () => { root.unmount(); });
-  dom.window.close();
+  await dispose(root, dom);
+}
+
+// tl2566: keep the actual pressed DOM node across a running → running render.
+// A saved callback alone would miss React dispatching a click to B's new handler.
+for (const [label, before, after] of [
+  ["next turn", { tabId: "same", turnId: "A" }, { tabId: "same", turnId: "B" }],
+  ["next tab", { tabId: "left", turnId: "B" }, { tabId: "right", turnId: "B" }],
+  ["resumed ID", { tabId: "same", turnId: "B", lastTurnDoneAt: 1 }, { tabId: "same", turnId: "B", lastTurnDoneAt: 2 }],
+  ["recovery", { tabId: "left", turnId: undefined }, { tabId: "right", turnId: undefined }],
+] as const) {
+  const dom = installDom();
+  const requests: string[] = [];
+  const recovery = label === "recovery";
+  const target = recovery ? "session" : "B";
+  const button = recovery ? () => document.querySelector<HTMLButtonElement>(".recovery-wait-banner__stop") : stopButton;
+  const { root, rerender } = await renderComposer({
+    ...before, running: true,
+    retry: recovery ? { attempt: 4, max: 3, recovery: { waiting: true } } : undefined,
+    onCancel: async (_, id) => { requests.push(`stop:${id ?? "session"}`); return { discardedItemIds: [] }; },
+    onEscalateStop: (id) => { requests.push(`escalate:${id ?? "session"}`); },
+  });
+  if (recovery) await act(async () => { await import("../components/RecoveryWaitBanner"); });
+  const pressed = button();
+  if (!pressed || pressed.disabled) throw new Error("missing enabled stop button");
+  await act(async () => { pressed.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, buttons: 1 })); });
+  await rerender(after);
+  await act(async () => {
+    pressed.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    pressed.click(); // jsdom does not synthesize click from down/up.
+  });
+  eq(requests.length, 0, `tl2566 ${label}: releasing A cannot stop B`);
+  const current = button();
+  await act(async () => { current?.click(); });
+  eq(requests.join(), `stop:${target}`, `tl2566 ${label}: B's own press stops B once`);
+  const escalate = stopButton();
+  await rerender({ stopLevel: 2 });
+  await act(async () => { escalate?.click(); });
+  eq(requests.join(), `stop:${target},escalate:${target}`, `tl2566 ${label}: B keeps its button and escalates B`);
+  await dispose(root, dom);
 }
 
 // ② unknown 降级态：按钮仍在、aria 明示状态未知、点击发出取消（修复本体）。
@@ -182,8 +225,7 @@ console.log("\ncomposer stop entry under unknown runtime state (task 510)");
     await flushTimers();
   });
   eq(calls.cancel, 1, "unknown stop click still fires onCancel (no hard early-return)");
-  await act(async () => { root.unmount(); });
-  dom.window.close();
+  await dispose(root, dom);
 }
 
 // ③ unknown + 过期快照 cancellable=false：过期数据不锁死出口。
@@ -198,8 +240,7 @@ console.log("\ncomposer stop entry under unknown runtime state (task 510)");
     await flushTimers();
   });
   eq(calls.cancel, 1, "stale cancellable=false still lets the stop request through");
-  await act(async () => { root.unmount(); });
-  dom.window.close();
+  await dispose(root, dom);
 }
 
 // ④ tl1765 语义换代：synced 投影 cancellable=false + 本地 running=true 正是
@@ -221,8 +262,7 @@ console.log("\ncomposer stop entry under unknown runtime state (task 510)");
     await flushTimers();
   });
   eq(calls.cancel, 1, "diverged stop click fires onCancel (three-tier ladder stays reachable)");
-  await act(async () => { root.unmount(); });
-  dom.window.close();
+  await dispose(root, dom);
 }
 
 // ⑤ finishing：不出按钮（P7 阶梯语义未动）。
@@ -232,8 +272,7 @@ console.log("\ncomposer stop entry under unknown runtime state (task 510)");
   runtimeStateStore.flush();
   const { root } = await renderComposer({ running: true, tabId: "t510-stop" });
   eq(stopButton(), null, "finishing composer renders no stop button");
-  await act(async () => { root.unmount(); });
-  dom.window.close();
+  await dispose(root, dom);
 }
 
 // ⑤b tl1304 ①（根治取消链）：cancelRequested=true（停止已受理但未生效）不再
@@ -252,8 +291,7 @@ console.log("\ncomposer stop entry under unknown runtime state (task 510)");
     await flushTimers();
   });
   eq(calls.cancel, 1, "cancelRequested=true click still fires onCancel (escalation stays reachable)");
-  await act(async () => { root.unmount(); });
-  dom.window.close();
+  await dispose(root, dom);
 }
 
 // ⑥ 全局 failed 不波及本 tab（b 面隔离，UI 级）：任一其他 tab 的同步异常曾经让
@@ -271,8 +309,7 @@ console.log("\ncomposer stop entry under unknown runtime state (task 510)");
     await flushTimers();
   });
   eq(calls.cancel, 1, "global sync failure still lets the stop request through");
-  await act(async () => { root.unmount(); });
-  dom.window.close();
+  await dispose(root, dom);
 }
 
 // ── 任务1015：五态 queued_followup（输入区排队态）与长工具链可见性 ──
@@ -301,8 +338,7 @@ console.log("\ncomposer stop entry under unknown runtime state (task 510)");
     await flushTimers();
   });
   eq(calls.cancel, 1, "queued_followup stop click fires onCancel");
-  await act(async () => { root.unmount(); });
-  dom.window.close();
+  await dispose(root, dom);
 }
 
 // ── 任务1015：长工具链「正在执行 <工具>」+ 心跳（无输出期不呈现为静止）──
@@ -322,8 +358,7 @@ console.log("\ncomposer stop entry under unknown runtime state (task 510)");
     "running strip names the executing tool");
   ok(stripText.includes("last event") && /[0-9]/.test(stripText),
     "running strip shows the last-event heartbeat");
-  await act(async () => { root.unmount(); });
-  dom.window.close();
+  await dispose(root, dom);
 }
 
 // ── 任务1020：心跳单位回归兜底——秒/毫秒混用或超 24h 不得呈现荒谬大数 ──
@@ -341,8 +376,7 @@ console.log("\ncomposer stop entry under unknown runtime state (task 510)");
   const stripText = document.querySelector(".composer-run-strip")?.textContent ?? "";
   ok(!/[0-9]{6,}/.test(stripText), "epoch-seconds heartbeat renders no 10^9-scale number");
   ok(stripText.includes("—"), "epoch-seconds heartbeat falls back to the em-dash guard");
-  await act(async () => { root.unmount(); });
-  dom.window.close();
+  await dispose(root, dom);
 }
 {
   const dom = installDom();
@@ -358,8 +392,7 @@ console.log("\ncomposer stop entry under unknown runtime state (task 510)");
   const stripText = document.querySelector(".composer-run-strip")?.textContent ?? "";
   ok(!/[0-9]{6,}/.test(stripText), "stale (>24h) heartbeat renders no huge number");
   ok(stripText.includes("—"), "stale (>24h) heartbeat falls back to the em-dash guard");
-  await act(async () => { root.unmount(); });
-  dom.window.close();
+  await dispose(root, dom);
 }
 
 // ── tl1420 三级终止档位显形 → tl1847 去文字：主反馈在按钮本体的色阶
@@ -388,8 +421,7 @@ console.log("\ncomposer stop entry under unknown runtime state (task 510)");
   ok(Boolean(stopButton()?.classList.contains("composer__btn--stop-armed")), "tl1420 armed adds the pulse class 1s after the click without visible effect");
   eq(stopButton()?.classList.contains("composer__btn--stop-stopping"), true, "tl1420 armed stays on the stopping (amber) tier");
   ok(stopButtonIsTextFree(), "tl1847 armed button stays text-free");
-  await act(async () => { root.unmount(); });
-  dom.window.close();
+  await dispose(root, dom);
 }
 
 // ⑧ L2 强制宽限：倒计时数字不上按钮（tl1847 零文字），改走 aria-label 每秒
@@ -418,8 +450,7 @@ console.log("\ncomposer stop entry under unknown runtime state (task 510)");
   const n1 = readNs();
   ok(n1 >= 0 && n1 < n0, `tl1847 grace countdown still updates every second via aria (${n0}s → ${n1}s); the tier class (渐深) follows the same state`);
   eq(stopButton()?.classList.contains("composer__btn--stop-grace"), true, "tl1847 grace tier class holds while the countdown ticks");
-  await act(async () => { root.unmount(); });
-  dom.window.close();
+  await dispose(root, dom);
 }
 
 // ⑨ L3 已终止：force 档 class（最深红阶）+ 零文字（tl1847），aria/title 接管
@@ -434,8 +465,7 @@ console.log("\ncomposer stop entry under unknown runtime state (task 510)");
   eq(btn?.textContent, "", "tl1847 L3 button is text-free (已终止 lives in aria + the hover card)");
   eq(btn?.getAttribute("aria-label"), en["composer.stopTerminated"], "tl1582 L3 aria-label keeps the full 已终止 text");
   eq(btn?.getAttribute("title"), en["composer.stopImmediate"], "tl1847 L3 hover title reads the immediate-stop hint (点击三次…)");
-  await act(async () => { root.unmount(); });
-  dom.window.close();
+  await dispose(root, dom);
 }
 
 // ⑩ L3 定格回 idle：turn 终局后按钮短暂定格「已终止」（settle linger），到时
@@ -459,8 +489,7 @@ console.log("\ncomposer stop entry under unknown runtime state (task 510)");
   eq(btn?.disabled, true, "tl1420 settled button is inert (nothing left to stop)");
   await act(async () => { await new Promise((r) => setTimeout(r, 1900)); });
   eq(stopButton(), null, "tl1420 after the linger the button is back to idle and unmounts");
-  await act(async () => { root.unmount(); });
-  dom.window.close();
+  await dispose(root, dom);
 }
 
 // ── tl1582 hover 卡片（tl1847 起为文案唯一完整载体之一）：完整三段档位文案
@@ -498,8 +527,7 @@ console.log("\ncomposer stop entry under unknown runtime state (task 510)");
   eq(rows?.length, 3, "tl1582 card renders exactly three tier rows");
   ok(rows?.[0]?.classList.contains("tooltip__stopcard-row--current") === true, "tl1582 L1 hover marks row 1 as current");
   ok(rows?.[1]?.classList.contains("tooltip__stopcard-row--current") === false, "tl1582 L1 hover does not mark the force row");
-  await act(async () => { root.unmount(); });
-  dom.window.close();
+  await dispose(root, dom);
 }
 
 // tl1582 grace 态：当前档 = 强制行，卡片主文案带实时倒计时数字（tl1847：
@@ -523,8 +551,7 @@ console.log("\ncomposer stop entry under unknown runtime state (task 510)");
   const n = Number(stopButton()?.getAttribute("aria-label")?.match(/(\d+)\s*s/)?.[1] ?? -1);
   ok(n >= 7 && n <= 9, `tl1847 grace pre: live countdown readable from aria-label (${n}s)`);
   ok((card?.textContent ?? "").includes(en["composer.stopForceCountdown"].replace("{n}", String(n))), "tl1582 grace card shows the live countdown in the force row");
-  await act(async () => { root.unmount(); });
-  dom.window.close();
+  await dispose(root, dom);
 }
 
 // tl1582 unknown 态不回归（任务510 契约）：tooltip 仍是「状态未知」提示，
@@ -543,8 +570,7 @@ console.log("\ncomposer stop entry under unknown runtime state (task 510)");
   });
   const card = document.querySelector<HTMLElement>(".tooltip");
   eq(card?.textContent, en["composer.stopUnknownState"], "tl1582 unknown tooltip stays the state-unknown hint (no tier card)");
-  await act(async () => { root.unmount(); });
-  dom.window.close();
+  await dispose(root, dom);
 }
 
 // tl1847 CSS 防线（上限+新增即红）：按钮零文字后，三档可区分性完全压在
@@ -610,8 +636,7 @@ console.log("\ncomposer stop entry under unknown runtime state (task 510)");
     await flushTimers();
   });
   eq(cancelCalls, 2, "tl1931 t1 the stop exit accepts a retry press after the failure");
-  await act(async () => { root.unmount(); });
-  dom.window.close();
+  await dispose(root, dom);
 }
 {
   const dom = installDom();
@@ -637,8 +662,7 @@ console.log("\ncomposer stop entry under unknown runtime state (task 510)");
     .find((text) => text === en["composer.stopDeliveryFailed"]);
   ok(hangToastAfter !== undefined, "tl1931 t1 an unsettled delivery reports the failure at the bound (无界等待禁止)");
   eq(stopButton()?.disabled, false, "tl1931 t1 the stop exit releases even though the promise never settles");
-  await act(async () => { root.unmount(); });
-  dom.window.close();
+  await dispose(root, dom);
 }
 
 // tl1931 档①b：useController.cancelTab 内部 catch 并返回 { failed: true, error }
@@ -665,8 +689,7 @@ console.log("\ncomposer stop entry under unknown runtime state (task 510)");
     .find((text) => text.includes("another process owns the turn"));
   ok(outcomeToast !== undefined, "tl1931 t1 outcome.failed surfaces the localized controller error via warn toast");
   eq(stopButton()?.disabled, false, "tl1931 t1 outcome.failed releases the settling gate");
-  await act(async () => { root.unmount(); });
-  dom.window.close();
+  await dispose(root, dom);
 }
 
 // tl1931 档①c：L2/L3 升级停止（onEscalateStop）送达失败 → 弹出 warn toast，不再静默吞错。
@@ -695,8 +718,7 @@ console.log("\ncomposer stop entry under unknown runtime state (task 510)");
     .find((text) => text === en["composer.stopEscalateFailed"]);
   ok(escToast !== undefined, "tl1931 t1c rejected escalation press surfaces composer.stopEscalateFailed warn toast");
   eq(stopButton()?.disabled, false, "tl1931 t1c button stays clickable for retry after escalation failure");
-  await act(async () => { root.unmount(); });
-  dom.window.close();
+  await dispose(root, dom);
 }
 
 // ── tl1931 档②：本地武装上限（镜像推送被楔死时按钮不得永远「停止中」）──
@@ -716,29 +738,46 @@ console.log("\ncomposer stop entry under unknown runtime state (task 510)");
     stopArmedEnvelopeMs: 1400,
     onEscalateStop: () => { escalateCalls += 1; },
   });
-  await act(async () => {
-    stopButton()?.click();
-    await new Promise((r) => setTimeout(r, 1150));
-    await flushTimers();
-  });
-  ok(Boolean(stopButton()?.classList.contains("composer__btn--stop-armed")), "tl1931 t2 pre: armed tier 1.15s after the press (still within 1.4s envelope)");
-  const envelopeToastEarly = [...document.querySelectorAll(".toast--warn .toast__text")]
-    .map((node) => node.textContent ?? "")
-    .filter((text) => text === en["composer.stopEscalatedLocally"]);
-  eq(envelopeToastEarly.length, 0, "tl1931 t2 no escalation toast within the envelope");
-  await act(async () => { await new Promise((r) => setTimeout(r, 950)); });
-  ok(Boolean(stopButton()?.classList.contains("composer__btn--stop-force")), "tl1931 t2 past the envelope with a silent mirror the view reads force locally (无界「停止中」禁止)");
-  const envelopeToast = [...document.querySelectorAll(".toast--warn .toast__text")]
-    .map((node) => node.textContent ?? "")
-    .filter((text) => text === en["composer.stopEscalatedLocally"]);
-  eq(envelopeToast.length, 1, "tl1931 t2 the escalation bound announces itself exactly once per engagement");
-  await act(async () => {
-    stopButton()?.click();
-    await flushTimers();
-  });
-  eq(escalateCalls, 1, "tl1931 t2 the bounded-force press routes through onEscalateStop (backend re-assert)");
-  await act(async () => { root.unmount(); });
-  dom.window.close();
+  // Drive the interval installed by the press. A real 1150ms sleep can resume
+  // past 1400ms on a busy machine and skip the armed state entirely.
+  const realNow = Date.now;
+  const realInterval = window.setInterval;
+  const start = realNow();
+  let elapsed = 0;
+  let tick: (() => void) | undefined;
+  Date.now = () => start + elapsed;
+  window.setInterval = ((handler: TimerHandler, ms?: number) => {
+    if (ms === 500 && typeof handler === "function") tick = handler as () => void;
+    return realInterval(handler, ms);
+  }) as typeof window.setInterval;
+  const at = async (ms: number) => {
+    if (!tick) throw new Error("missing stop interval");
+    elapsed = ms;
+    await act(async () => { tick?.(); });
+  };
+  const toastCount = () => [...document.querySelectorAll(".toast--warn .toast__text")]
+    .filter((node) => node.textContent === en["composer.stopEscalatedLocally"]).length;
+  try {
+    await act(async () => { stopButton()?.click(); });
+    await at(1150);
+    ok(Boolean(stopButton()?.classList.contains("composer__btn--stop-armed")), "tl1931 t2 pre: armed tier 1.15s after the press (still within 1.4s envelope)");
+    eq(toastCount(), 0, "tl1931 t2 no escalation toast within the envelope");
+    await at(1399);
+    eq(stopButton()?.classList.contains("composer__btn--stop-armed"), true, "tl1931 t2 still armed 1ms before the bound");
+    eq(toastCount(), 0, "tl1931 t2 no premature escalation at 1399ms");
+    await at(1400);
+    eq(stopButton()?.classList.contains("composer__btn--stop-force"), true, "tl1931 t2 force at the exact bound");
+    eq(toastCount(), 1, "tl1931 t2 warns at the exact bound");
+    await at(2100);
+    ok(Boolean(stopButton()?.classList.contains("composer__btn--stop-force")), "tl1931 t2 past the envelope with a silent mirror the view reads force locally (无界「停止中」禁止)");
+    eq(toastCount(), 1, "tl1931 t2 the escalation bound announces itself exactly once per engagement");
+    await act(async () => { stopButton()?.click(); });
+    eq(escalateCalls, 1, "tl1931 t2 the bounded-force press routes through onEscalateStop (backend re-assert)");
+  } finally {
+    Date.now = realNow;
+    window.setInterval = realInterval;
+    await dispose(root, dom);
+  }
 }
 
 process.stdout.write(`\ncomposer stop unknown: ${passed} passed, ${failed} failed\n`);

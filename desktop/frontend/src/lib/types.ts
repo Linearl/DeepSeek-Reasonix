@@ -1,3 +1,4 @@
+import type { RuntimeMetaSnapshot } from "./runtimeMeta";
 import type { QuickCommandEntry } from "./settingsViewTypes";
 import type { SessionGroup } from "./sessionCatalogTypes";
 import type { ProviderCatalog } from "./providerCatalogTypes";
@@ -688,7 +689,7 @@ export interface WireFinalReadiness {
 }
 
 // Tab management types (desktop/tabs.go).
-export interface TabMeta extends RemoteTabMetaFields {
+export interface TabMeta extends RemoteTabMetaFields, RuntimeMetaSnapshot {
   id: string;
   tabType?: "session" | "file";
   scope: string;
@@ -711,21 +712,7 @@ export interface TabMeta extends RemoteTabMetaFields {
   label: string;
   ready: boolean;
   runtime?: SessionRuntimeView;
-  running: boolean;
-  /** Unix milliseconds for the currently active foreground turn. */
-  turnStartedAt?: number;
-  pendingPrompt?: boolean;
-  backgroundJobs?: number;
-  cancelRequested?: boolean;
-  cancellable?: boolean;
-  /** 任务461-P7 三级终止: escalation level (1 normal / 2 force grace / 3 force)
-   * and the grace countdown's authoritative end (unix seconds, 0 = none). */
-  stopLevel?: number;
-  stopDeadlineUnix?: number;
-  turnId?: string;
   turnStatus?: TurnStatus;
-  turnEventSeq?: number;
-  turnReplayAfterSeq?: number;
   mode: Mode;
   collaborationMode?: CollaborationMode;
   toolApprovalMode?: ToolApprovalMode;

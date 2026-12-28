@@ -13,13 +13,12 @@ import { app, onEffortApplying, onEffortSettled, onEvent, onModelApplying, onRea
 import { clearEffortApplying, handleEffortApplyingEvent, handleEffortSettledEvent } from "../store/effortApplying";
 import { clearModelApplying, handleModelApplyingEvent } from "../store/modelApplying";
 import { invalidateCache } from "./composerHistory";
-import { formatInboxCancelError } from "./inboxError";
 import { hydrateQueuedGuidanceBubbles, missingQueuedGuidanceBubbles } from "./inboxSurfaceReconcile";
 import { settleForkConversationForTab } from "./forkWorktree";
 import type { MessageActionScope, MessageActionState } from "./messageActions";
 import { mergeRateBand, type AggregatedRateBand } from "./costRateBand";
 import { accumulateTurnCost, normalizeTurnCurrencyCode, sumTurnCostBuckets } from "./costReadout";
-import { requestSessionCancel, type CancelOutcome } from "./inboxCancel";
+import { useTurnCancel } from "./useTurnCancel";
 import { answerPromptForActiveTurn, normalizeTurnSubmit, resolveActiveTurnId, resolvePromptForTab } from "./inboxSubmit";
 import { findTabAfterSubmitFailure, reduceManagementConfirmation, reduceSubmitDegraded, reduceSubmitFailure } from "./turnSubmissionFailure";
 import { formatContextMaintenanceNotice, isNewMaintenanceOperation, rememberMaintenanceOperation } from "./contextMaintenanceTypes";
@@ -32,6 +31,7 @@ import { replayPendingPromptsForActiveTab } from "./promptReplay";
 import { decideActivationPrompt, describeAskReceipt, judgeAskArrival, judgePromptFenceArrival, judgePromptGoneError, shouldReplayPendingPromptsAfterHydrate, type AskArrivalVerdict } from "./askPanelGate";
 import { reportBootHydrateArrival } from "./bootTimeline";
 import { createRafBatch } from "./rafBatch";
+import { returningTools, reconcileLiveTools, toolPageOwner, settledPageTools } from "./liveToolHistory";
 import { foregroundRunningFromRuntimeMeta, type RuntimeMetaSnapshot } from "./runtimeMeta";
 import { aliasActivationRequest, noteActivationRequested, noteActivationSettled, noteActivationStarted } from "./sessionDiagnostics";
 import { currentSwitchSeq, isSessionMonitorEnabled, noteBeginSwitch, noteEviction, noteHydrateDecision, noteStageTiming, reportStageSummary } from "./sessionMonitor";
@@ -47,7 +47,7 @@ import { getTranscriptStore } from "./transcriptStore";
 import { recordFrontendDiagnostic } from "./frontendDiagnosticBridge";
 import { setDraftRewriteTraceSink } from "./draftRewriteTraceBridge";
 import { uiPerfTracker } from "./uiPerf";
-import { getLocale, t } from "./i18n";
+import { t } from "./i18n";
 // tl1911/tl1913 唯一真相源：显示读数族的双密度估算只经此入口（禁裸 `/ 4`）。
 import {
   estimateRawTokensFromChars,
@@ -916,6 +916,7 @@ export type Item =
   | {
       kind: "tool";
       id: string;
+      turnId?: string;
       name: string;
       args: string;
       readOnly: boolean;
@@ -1141,8 +1142,11 @@ export interface State extends ReadStatusHost {
   live?: LiveStream;
   pendingUser?: string;
   pendingSubmissionId?: string;
+  /** The host acknowledged a submission without a turn ID. Only that submission may be stopped. */
+  awaitingTurnSubmissionId?: string;
   deliveryRecoveryActive: boolean;
   discardTurn?: boolean;
+  discardSubmissionId?: string;
   turnStartAt: number;
   turnDoneAt: number;
   turnLifecycleObservedAt?: number;
@@ -1317,7 +1321,7 @@ type NavigationSourceSnapshot = {
 };
 // Stop escalation belongs to one turn. The final cancel probe can finish
 // before turn_done, leaving no subsequent ListTabs read to reset its tier.
-const clearedTurnStop = { cancelRequested: false, stopLevel: 0, stopDeadlineUnix: 0 } as const;
+const clearedTurnStop = { awaitingTurnSubmissionId: undefined, cancelRequested: false, stopLevel: 0, stopDeadlineUnix: 0 } as const;
 
 export const initialState: State = {
   items: [],
@@ -1655,7 +1659,7 @@ type Action =
   // stop_receipt=停止按钮命中「后端已无活回合」（tl1304 ③ no-op receipt 的
   // 前端消费面）时的即时收敛。两条路径共用同一 reducer 面。
   | { type: "turn_finalize_stall"; reason?: "sweep" | "stop_receipt" }
-  | { type: "backend_status"; running: boolean; turnStartedAt?: number; pendingPrompt?: boolean; backgroundJobs?: number; cancelRequested?: boolean; cancellable?: boolean; turnId?: string; turnStatus?: string; snapshotAt?: number; runtimeEpoch?: string; turnEventSeq?: number; stopLevel?: number; stopDeadlineUnix?: number }
+  | { type: "backend_status"; running: boolean; turnStartedAt?: number; pendingPrompt?: boolean; backgroundJobs?: number; cancelRequested?: boolean; cancellable?: boolean; turnId?: string; turnSubmissionId?: string; turnStatus?: string; snapshotAt?: number; runtimeEpoch?: string; turnEventSeq?: number; stopLevel?: number; stopDeadlineUnix?: number }
   | { type: "cancel_requested" }
   | { type: "meta"; meta: Meta }
   | { type: "optimistic_meta"; meta: Meta }
@@ -1701,7 +1705,7 @@ type Action =
   | { type: "ask_submit_succeeded"; id: string; epoch: number }
   | { type: "submit_prompt_failed"; id: string; epoch: number }
   | { type: "controller_rebuilt" }
-  | { type: "reset" }
+  | { type: "reset"; tools?: ToolItem[] }
   | { type: "context_panel_refresh" };
 
 function backendStatusFromRuntimeMeta(meta: RuntimeMetaSnapshot): Extract<Action, { type: "backend_status" }> {
@@ -1715,6 +1719,7 @@ function backendStatusFromRuntimeMeta(meta: RuntimeMetaSnapshot): Extract<Action
     cancelRequested: Boolean(meta.cancelRequested),
     cancellable: foregroundRunning,
     turnId: meta.turnId,
+    turnSubmissionId: meta.turnSubmissionId,
     turnStatus: meta.turnStatus,
     runtimeEpoch: meta.runtime?.epoch, turnEventSeq: meta.turnEventSeq,
     stopLevel: meta.stopLevel ?? 0,
@@ -2174,7 +2179,8 @@ function resetTurnTiming(now = Date.now()): Pick<State, "turnStartAt" | "turnDon
 
 function confirmPendingUser(s: State, submissionId: string | undefined): State {
   if (!submissionId || s.pendingSubmissionId !== submissionId) return s;
-  return { ...s, pendingUser: undefined, pendingSubmissionId: undefined };
+  return { ...s, pendingUser: undefined, pendingSubmissionId: undefined,
+    awaitingTurnSubmissionId: s.running && !s.activeTurnId ? submissionId : undefined };
 }
 
 // tl2256 R4 (B1 桌面直发身份链回送)：受理回执（turn_admitted）或受理帧
@@ -2498,6 +2504,15 @@ function reportAskPanelReceipt(e: WireEvent): void {
   reportFrontendLog("ask-panel", "ask received", detail);
 }
 
+// A withdrawal can miss its terminal frame. Suppress only the withdrawn
+// submission, so a successor arriving through a poll or stream can still render.
+function releaseWithdrawal(s: State, turnId?: string, submissionId?: string): State {
+  if (!s.discardTurn || (turnId && (s.activeTurnId ? s.activeTurnId === turnId :
+      !s.discardSubmissionId || s.discardSubmissionId === submissionId))) return s;
+  return { ...s, ...clearedTurnStop, discardTurn: false, discardSubmissionId: undefined,
+    lastTurnDoneAt: Math.max(Date.now(), s.lastTurnDoneAt + 1) };
+}
+
 function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State {
   // 任务1015：turn 活动心跳（后端事件到达时间，供「正在执行 <工具>」+ 心跳展示）。
   // 任务1020：改用 Date.now()（epoch 毫秒）——该字段只供展示层与 useTick 的
@@ -2505,12 +2520,18 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
   // 起点毫秒，只可与自身比较）与 now 混用得出 10^9 量级秒数。
   if (TURN_ACTIVITY_KINDS.has(e.kind)) s = { ...s, lastTurnEventAt: Date.now() };
   if (e.kind === "turn_done" && e.turnId && s.activeTurnId && e.turnId !== s.activeTurnId) return s;
+  if (s.discardTurn && e.kind === "turn_started" && e.turnId && e.turnId !== s.lastTurnIdAtDone) {
+    s = releaseWithdrawal(s, e.turnId, e.submissionId);
+  }
   if (s.discardTurn) {
     if (e.kind === "turn_done") {
       return {
         ...s,
         items: applyTurnCheckpoint(s.items, e.submissionId, e.checkpointTurn),
+        // A withdrawn submission may have never acquired a visible turn ID.
+        lastTurnDoneAt: Math.max(Date.now(), s.lastTurnDoneAt + 1),
         discardTurn: false,
+        discardSubmissionId: undefined,
         running: false,
         turnActive: false,
         pendingPrompt: false,
@@ -2617,6 +2638,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
         readStatuses: undefined,
         readStatusClosed: false,
         activeTurnId: e.turnId ?? s.activeTurnId,
+        awaitingTurnSubmissionId: e.turnId ? undefined : s.awaitingTurnSubmissionId,
         assistantSegmentOrdinal: startsNewTurn ? 0 : s.assistantSegmentOrdinal,
         pendingSearchSources: undefined,
       // tl2256 R4 (B1)：受理帧携带 userMessage.id（submissionId 经 sink 关联
@@ -2860,7 +2882,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
           ...activeState,
           turnArgChars,
           seq: activeState.seq + 1,
-          items: [...activeState.items, { kind: "tool", id, name: t.name, args: "", readOnly: t.readOnly, resolvedName: t.resolvedName, capabilityId: t.capabilityId, status: "running", startedAt: Date.now(), argChars: t.argChars || undefined, argsPreview: t.argsPreview || undefined, parentId: t.parentId, subagentProgress: SUBAGENT_PROGRESS_TOOLS.has(t.name) ? freshSubagentProgress() : undefined }],
+          items: [...activeState.items, { kind: "tool", id, turnId: t.id ? e.turnId ?? s.activeTurnId : undefined, name: t.name, args: "", readOnly: t.readOnly, resolvedName: t.resolvedName, capabilityId: t.capabilityId, status: "running", startedAt: Date.now(), argChars: t.argChars || undefined, argsPreview: t.argsPreview || undefined, parentId: t.parentId, subagentProgress: SUBAGENT_PROGRESS_TOOLS.has(t.name) ? freshSubagentProgress() : undefined }],
         }, id, false, undefined, { attemptId: t.attemptId, parentId: t.parentId, partial: true });
       }
       const settled = t.parentId ? s : settleCurrentAssistant(s);
@@ -2882,7 +2904,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       }
       const args = t.args ?? "";
       const fileDiff = fileDiffFromWire(t);
-      const created: ToolItem = { kind: "tool", id, name: t.name, args, readOnly: t.readOnly, resolvedName: t.resolvedName, capabilityId: t.capabilityId, status: "running", startedAt: Date.now(), summary: summarizeFileDiff(fileDiff) || summarize(t.name, args), fileDiff, isShell: t.name === "bash" || id.startsWith("shell-"), execution: t.execution, parentId: t.parentId, profile: t.profile, subagentProgress: SUBAGENT_PROGRESS_TOOLS.has(t.name) ? freshSubagentProgress() : undefined };
+      const created: ToolItem = { kind: "tool", id, turnId: t.id ? e.turnId ?? s.activeTurnId : undefined, name: t.name, args, readOnly: t.readOnly, resolvedName: t.resolvedName, capabilityId: t.capabilityId, status: "running", startedAt: Date.now(), summary: summarizeFileDiff(fileDiff) || summarize(t.name, args), fileDiff, isShell: t.name === "bash" || id.startsWith("shell-"), execution: t.execution, parentId: t.parentId, profile: t.profile, subagentProgress: SUBAGENT_PROGRESS_TOOLS.has(t.name) ? freshSubagentProgress() : undefined };
       const items = [...settled.items, created];
       // A sub-agent call nested under a task card refreshes that card's
       // recent activity and switches its phase to "tool".
@@ -3771,6 +3793,7 @@ function reduceState(s: State, a: Action): State {
         promptArrivedId: undefined,
         pendingUser: a.text,
         pendingSubmissionId: a.submissionId,
+        awaitingTurnSubmissionId: undefined,
         activeTurnId: s.turnActive ? s.activeTurnId : undefined,
         currentAssistant: undefined,
         assistantSegmentOrdinal: 0,
@@ -3779,6 +3802,7 @@ function reduceState(s: State, a: Action): State {
         streamInterruptNoticeShown: undefined,
         deliveryRecoveryActive: Boolean(a.deliveryRecovery),
         discardTurn: false,
+        discardSubmissionId: undefined,
       };
     }
     case "unsend": {
@@ -3787,6 +3811,7 @@ function reduceState(s: State, a: Action): State {
         pendingUser: undefined,
         pendingSubmissionId: undefined,
         discardTurn: true,
+        discardSubmissionId: s.pendingSubmissionId,
         running: false,
         pendingPrompt: false,
         cancelRequested: true,
@@ -3844,7 +3869,7 @@ function reduceState(s: State, a: Action): State {
       // activeTurnId，两个消费面共享一次 arrival。
       const admitted = tagOptimisticUserMessageId(s, a.submissionId, a.messageId);
       return admitted.pendingSubmissionId === a.submissionId && a.turnId
-        ? { ...admitted, activeTurnId: a.turnId }
+        ? { ...admitted, activeTurnId: a.turnId, turnLifecycleObservedAt: promptEventClock() }
         : admitted;
     }
     case "turn_submit_rejected":
@@ -3901,12 +3926,16 @@ function reduceState(s: State, a: Action): State {
       };
       const pendingPrompt = Boolean(a.pendingPrompt);
       const backgroundJobs = Math.max(0, a.backgroundJobs ?? s.backgroundJobs ?? 0);
+      const foregroundRunning = foregroundRunningFromRuntimeMeta({ running: a.running, pendingPrompt, backgroundJobs, cancellable: a.cancellable });
+      // An empty poll before admission does not settle a pending withdrawal.
+      if (s.discardTurn && (foregroundRunning ? a.turnId : s.activeTurnId)) {
+        s = releaseWithdrawal(s, foregroundRunning ? a.turnId : undefined, a.turnSubmissionId);
+      }
       const cancelRequested = Boolean(a.cancelRequested);
       // 任务461-P7 三级终止: the authoritative escalation mirror (undefined on
       // older hosts falls back to the current mirror, never to level 0).
       const stopLevel = a.stopLevel ?? s.stopLevel;
       const stopDeadlineUnix = a.stopDeadlineUnix ?? s.stopDeadlineUnix;
-      const foregroundRunning = foregroundRunningFromRuntimeMeta({ running: a.running, pendingPrompt, backgroundJobs, cancellable: a.cancellable });
       const turnStartedAt = foregroundRunning ? resolveSnapshotTurnStartedAt(s.running || s.turnActive ? s.turnStartAt : 0, a.turnStartedAt) : s.turnStartAt;
       const activeTurnId = foregroundRunning ? a.turnId ?? s.activeTurnId : undefined;
       // A retry event is newer evidence of foreground activity than an idle
@@ -3943,6 +3972,7 @@ function reduceState(s: State, a: Action): State {
           stopLevel,
           stopDeadlineUnix,
           activeTurnId,
+          awaitingTurnSubmissionId: activeTurnId ? undefined : s.awaitingTurnSubmissionId,
           turnStartAt: turnStartedAt,
         };
       }
@@ -3965,6 +3995,7 @@ function reduceState(s: State, a: Action): State {
         cancellable,
         stopLevel,
         stopDeadlineUnix,
+        awaitingTurnSubmissionId: undefined,
         activeTurnId: undefined,
         live: undefined,
         currentAssistant: undefined,
@@ -4188,7 +4219,7 @@ function reduceState(s: State, a: Action): State {
       // tl2102: live-turn rebase（切回 reb/后台 replay reconcile）把持久化页
       // 连同 mid-turn partial 卡一并倒回表面——页条目先过 turn_started 同款
       // 边界判定再参与合并（详见 stripLiveCompletionNotices）。
-      const rebasePageItems = stripLiveCompletionNotices(a.items, s.running || s.turnActive || s.live !== undefined);
+      const rebasePageItems = reconcileLiveTools(stripLiveCompletionNotices(a.items, s.running || s.turnActive || s.live !== undefined), s);
       // tl1902 零份面收口（20261211 复发升级）：同文折叠改持「孪生在场证据」
       // （pageUserTwinExtension）——页面相对被替换前缀区的持久化 user 序列增长
       // 行才是折叠候选。页面与前缀持平（取页先于落盘，ANC 零份现场）时不折叠，
@@ -4269,7 +4300,7 @@ function reduceState(s: State, a: Action): State {
       // 再折孪生。分段与原整串 filter(keep) 等价（keep 对两段同效）。
       // tl2102: 页条目先过 turn_started 同款边界判定（prepend 首页落在回合
       // 进行中时，页尾可能携带当前轮的 partial 卡；详见 stripLiveCompletionNotices）。
-      const prependPageItems = stripLiveCompletionNotices(a.items, s.running || s.turnActive || s.live !== undefined);
+      const prependPageItems = reconcileLiveTools(stripLiveCompletionNotices(a.items, s.running || s.turnActive || s.live !== undefined), s);
       const drop = new Set(a.removeIds);
       for (const item of prependPageItems) if (item.id) drop.add(item.id);
       const keep = (item: { id?: string }) => !item.id || !drop.has(item.id);
@@ -4461,7 +4492,7 @@ function reduceState(s: State, a: Action): State {
         extensionNotifications: [],
         extensionGenerations: {},
       };
-    case "reset": return { ...initialState, meta: metaWithoutCanonicalTodos(s.meta), context: { used: 0, window: s.context.window, sessionTokens: 0, compactRatio: s.context.compactRatio }, balance: s.balance, effort: s.effort, jobs: s.jobs, hydrating: s.hydrating, hydrateReason: s.hydrateReason, hydrateError: s.hydrateError, hydrateHistoryLoaded: s.hydrateHistoryLoaded, hydratePlaceholderItems: s.hydratePlaceholderItems, backendActivationPending: s.backendActivationPending, sessionGen: s.sessionGen + 1, promptEpoch: s.promptEpoch + 1 };
+    case "reset": return { ...initialState, items: a.tools ?? initialState.items, meta: metaWithoutCanonicalTodos(s.meta), context: { used: 0, window: s.context.window, sessionTokens: 0, compactRatio: s.context.compactRatio }, balance: s.balance, effort: s.effort, jobs: s.jobs, hydrating: s.hydrating, hydrateReason: s.hydrateReason, hydrateError: s.hydrateError, hydrateHistoryLoaded: s.hydrateHistoryLoaded, hydratePlaceholderItems: s.hydratePlaceholderItems, backendActivationPending: s.backendActivationPending, sessionGen: s.sessionGen + 1, promptEpoch: s.promptEpoch + 1 };
     case "context_panel_refresh": return { ...s, contextPanelSeq: s.contextPanelSeq + 1 };
     case "event": {
       // 任务657: reducer-level seq idempotency. The projector gates live
@@ -5409,6 +5440,7 @@ export function useController() {
       };
 
       const historyStartedAt = Date.now();
+      const toolOwner = reason === "open-topic" ? toolPageOwner(statesRef.current.get(tabId)) : undefined;
       let historyLoadCause: unknown;
       let projection = skipHistory && surfaceEmptyAtHydrate
         ? // Task 232: local snapshot onto the emptied surface; fall back to
@@ -5511,6 +5543,7 @@ export function useController() {
       }
       if (projection !== undefined && applyMode !== "skip") {
         const historyApplyStartedAt = Date.now();
+        const items = settledPageTools(projection.items, toolOwner, statesRef.current.get(tabId));
         if (deferResetUntilHistory && stillCurrent() && !foregroundTurnActive()) {
           // 任务675: same cursor/surface co-invalidation as the immediate reset
           // branch above — see the release note there.
@@ -5518,7 +5551,7 @@ export function useController() {
           dispatchTo(tabId, { type: "reset" });
         }
         const page = {
-          items: projection.items,
+          items,
           startTurn: projection.startTurn,
           totalTurns: projection.totalTurns,
           hasOlder: projection.hasOlder,
@@ -6226,19 +6259,7 @@ export function useController() {
     // refetch when a stale idle snapshot is ignored.
     const rejectedStaleIdle = !tab.pendingPrompt && runtimeSnapshotPredatesPrompt(statesRef.current.get(tabId), snapshotAt);
     dispatchTo(tabId, {
-      type: "backend_status",
-      running: foregroundRunning,
-      turnStartedAt: tab.turnStartedAt,
-      pendingPrompt: Boolean(tab.pendingPrompt),
-      backgroundJobs: tab.backgroundJobs ?? 0,
-      cancelRequested: Boolean(tab.cancelRequested),
-      cancellable: foregroundRunning,
-      turnId: tab.turnId,
-      turnStatus: tab.turnStatus,
-      runtimeEpoch,
-      turnEventSeq: tab.turnEventSeq,
-      stopLevel: tab.stopLevel ?? 0,
-      stopDeadlineUnix: tab.stopDeadlineUnix ?? 0,
+      ...backendStatusFromRuntimeMeta(tab),
       snapshotAt,
     });
     // backend_status reconciliation can clear a live prompt from frontend state.
@@ -6814,6 +6835,9 @@ export function useController() {
         }
       } else {
         textBatch.drain();
+        // A new turn can arrive without its predecessor's terminal event.
+        // Do not let a post-start reconcile inherit that old in-flight list.
+        if (e.kind === "turn_started") invalidateSharedQuery("ListTabs", []);
         dispatchTo(targetTabId, { type: "event", e });
       }
       if (e.kind === "turn_done" || e.kind === "context_maintenance") {
@@ -7356,6 +7380,10 @@ export function useController() {
     replayPendingPromptsForActiveTab(activeTabId);
   }, [activeTabId]);
 
+  const { cancel, cancelForTab, trackAdmission } = useTurnCancel({
+    activeTabId, activeState, statesRef, dispatchTo, bumpCancelHydrateSeq, cancelHydrateCurrent, scheduleCancelReconcile,
+  });
+
   const sendToTab = useCallback(async (
     tabId: string,
     displayText: string,
@@ -7420,6 +7448,7 @@ export function useController() {
         : typeof app.StartTurnForTab === "function"
         ? app.StartTurnForTab(tabId, submit, submissionId)
         : app.SubmitToTabWithID(tabId, submit, submissionId);
+      trackAdmission(submissionId, submitPromise);
       if (initialGoal) {
         const drained = await submitPromise;
         dispatchTo(tabId, { type: "send_confirmed", submissionId });
@@ -7438,6 +7467,7 @@ export function useController() {
           if (receipt && typeof receipt === "object" && "turnId" in receipt && typeof receipt.turnId === "string") {
             // tl2256 R4 B1：受理回执回送 admission-time minted transcript id——
             // 乐观行补身份（更新不追加），切回合并按身份折叠。
+            if (receipt.turnId) invalidateSharedQuery("ListTabs", []);
             dispatchTo(tabId, { type: "turn_admitted", turnId: receipt.turnId, submissionId, messageId: (receipt as { messageId?: string }).messageId });
           }
           dispatchTo(tabId, { type: "send_confirmed", submissionId });
@@ -7467,7 +7497,7 @@ export function useController() {
     // the submission was issued — the receipt/refusal chain keeps running on
     // its own (the outcome promise is settled for nobody, which is fine).
     return awaitReceipt ? outcome : undefined;
-  }, [bumpCancelHydrateSeq, degradeRunningTurnSubmit, dispatchTo, rejectTurnSubmission]);
+  }, [bumpCancelHydrateSeq, degradeRunningTurnSubmit, dispatchTo, rejectTurnSubmission, trackAdmission]);
 
   // tl1342②: resend one failed submission and, when its admission receipt
   // confirms, drop the stale failed bubble from the transcript (the fresh
@@ -7492,7 +7522,9 @@ export function useController() {
     dispatchTo(tabId, { type: "user", text: displayText, submitText: display !== submit ? submit : undefined, seq, submissionId, deliveryRecovery: true });
     invalidateCache();
     try {
-      void app.SubmitDeliveryRecoveryToTabWithID(tabId, display, submit, submissionId).then(
+      const submitPromise = app.SubmitDeliveryRecoveryToTabWithID(tabId, display, submit, submissionId);
+      trackAdmission(submissionId, submitPromise);
+      void submitPromise.then(
         () => dispatchTo(tabId, { type: "send_confirmed", submissionId }),
         (error) => rejectTurnSubmission(tabId, submissionId, error),
       );
@@ -7500,7 +7532,7 @@ export function useController() {
       rejectTurnSubmission(tabId, submissionId, error);
       throw error;
     }
-  }, [dispatchTo, rejectTurnSubmission]);
+  }, [dispatchTo, rejectTurnSubmission, trackAdmission]);
 
   const send = useCallback((displayText: string, submitText = displayText) => {
     const tabId = activeTabIdRef.current ?? activeTabId;
@@ -7632,52 +7664,6 @@ export function useController() {
     if (!activeTabId) return;
     dispatchTo(activeTabId, { type: "extension_notifications_drained" });
   }, [activeTabId, dispatchTo]);
-
-  const cancelTab = useCallback(async (tabId: string, inboxItemIDs: string[] = []): Promise<Omit<CancelOutcome, "restoredText">> => {
-    bumpCancelHydrateSeq(tabId);
-    try {
-      let turnId = statesRef.current.get(tabId)?.activeTurnId;
-      const exactAPIAvailable = inboxItemIDs.length > 0
-        ? typeof app.InterruptTurnWithInboxItemsForTab === "function"
-        : typeof app.InterruptTurnForTab === "function";
-      if (!turnId && exactAPIAvailable) {
-        turnId = await resolveActiveTurnId(app, tabId);
-      }
-      const result = await requestSessionCancel(app, tabId, inboxItemIDs, turnId);
-      if (result.warning) dispatchTo(tabId, { type: "local_notice", level: "warn", text: result.warning, preserveRuntime: true });
-      return result;
-    } catch (error) {
-      // tl1931 档①: a failed stop MUST NOT flip running=false locally
-      // (preserveRuntime: true) — otherwise the stop button vanishes while the
-      // turn is still running on the backend. Also return failed/error so
-      // Composer surfaces an immediate top-center toast in addition to the
-      // transcript notice.
-      const text = formatInboxCancelError(error, getLocale());
-      dispatchTo(tabId, { type: "local_notice", level: "warn", text, preserveRuntime: true });
-      return { discardedItemIds: [], failed: true, error: text };
-    } finally {
-      scheduleCancelReconcile(tabId, 0);
-    }
-  }, [bumpCancelHydrateSeq, dispatchTo, scheduleCancelReconcile]);
-
-  const cancelForTab = useCallback(async (tabId: string, inboxItemIDs: string[] = []): Promise<CancelOutcome> => {
-    const cur = statesRef.current.get(tabId);
-    let restoredText: string | undefined;
-    if (cur?.running && cur.pendingUser !== undefined) {
-      restoredText = cur.pendingUser;
-      dispatchTo(tabId, { type: "unsend" });
-    } else {
-      dispatchTo(tabId, { type: "cancel_requested" });
-    }
-    const result = await cancelTab(tabId, inboxItemIDs);
-    return { restoredText, ...result };
-  }, [cancelTab, dispatchTo]);
-
-  const cancel = useCallback(async (inboxItemIDs: string[] = []): Promise<CancelOutcome> => {
-    const tabId = activeTabId;
-    if (!tabId) return { discardedItemIds: [] };
-    return cancelForTab(tabId, inboxItemIDs);
-  }, [activeTabId, cancelForTab]);
 
   const isPromptCurrentForTab = useCallback((tabId: string, kind: "approval" | "ask" | "mcpInteraction", id: string) => (
     statesRef.current.get(tabId)?.[kind]?.id === id
@@ -8866,6 +8852,7 @@ export function useController() {
     const previousSurface = activeTabIdRef.current ? statesRef.current.get(activeTabIdRef.current) : undefined;
     const sameSession = sameSessionHydrateIdentity(meta, previousSurface?.meta);
     const prevItems = sameSessionPlaceholderItems(meta, previousSurface);
+    const carry = sameSession ? undefined : returningTools(meta, statesRef.current.get(meta.id));
     pending.placeholderItems = prevItems;
     setActiveTabId(meta.id);
     activeTabIdRef.current = meta.id;
@@ -8873,7 +8860,7 @@ export function useController() {
     tabLastActiveAt.current.set(meta.id, Date.now());
     noteActivationStarted(pending.requestId, meta.id);
     dispatchTo(meta.id, { type: "optimistic_meta", meta: metaFromTab(meta, statesRef.current.get(meta.id)?.meta) });
-    if (!sameSession) dispatchTo(meta.id, { type: "reset" });
+    if (!sameSession) dispatchTo(meta.id, { type: "reset", tools: carry });
     // A new-surface reset clears volatile runtime flags. Publish the ticket's
     // authoritative running state afterwards so a reattached live session
     // cannot briefly become idle depending on React's reducer scheduling.

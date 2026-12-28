@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { installBridgeApp, installDom, renderComposer } from "./composerInboxHarness";
+import { installTranscriptRaceClock } from "./helpers/transcriptRaceClock";
 import { historySliceFromMessages } from "./mockHistorySlice";
 import { en } from "../locales/en";
 import { app } from "../lib/bridge";
@@ -23,6 +24,9 @@ let running = false;
 let blockNextRead = false;
 let releaseRead!: () => void;
 let stopTarget = turnId;
+let stopReceipt: Promise<void> | undefined;
+let tabOverride: Partial<TabMeta> | undefined;
+const capturedTabs: TabMeta[] = [];
 let delayJobs = false;
 let finishJobs: (() => void) | undefined;
 const handlers = new Set<(e: WireEvent) => void>();
@@ -55,14 +59,15 @@ window.runtime = {
   },
   BrowserOpenURL: () => {},
 };
-installBridgeApp({
+const bridge = {
   ListTabs: async (): Promise<TabMeta[]> => {
     const cancelling = running && calls > 0;
     if (cancelling) reads++;
     const snapshot: TabMeta = { ...shared, id: tabId, scope: "project", topicId: "topic", topicTitle: "test",
       running, cancellable: running, active: true, mode: "normal", cancelRequested: cancelling,
       turnId: running ? turnId : undefined, turnStartedAt: running ? started : undefined,
-      stopLevel: cancelling ? 1 : 0 };
+      stopLevel: cancelling ? 1 : 0, ...tabOverride };
+    if (tabOverride) capturedTabs.push(snapshot);
     if (blockNextRead) {
       blockNextRead = false;
       await new Promise<void>(resolve => { releaseRead = resolve; });
@@ -95,8 +100,10 @@ installBridgeApp({
   InterruptTurnForTab: async (id: string, turn: string) => {
     assert.deepEqual([id, turn], [tabId, stopTarget]);
     calls++;
+    if (stopReceipt) await stopReceipt;
   },
-});
+};
+installBridgeApp(bridge);
 
 let controller!: ReturnType<typeof useController>;
 function Probe() {
@@ -307,6 +314,586 @@ try {
   assert.equal(button()?.disabled, false);
   assert.deepEqual(sends, ["continue"]);
   console.log("PASS a reused ID with an observed terminal has its own stop and in-flight guard");
+
+  // No turn_done for A. An unrelated list read is already in flight when B
+  // starts, but the stop receipt initiates its reconcile AFTER B's approval.
+  // Keep the two reads inside 200 ms with strictly ordered lifecycle clocks.
+  await emit({ kind: "turn_done", turnId: reused, status: "interrupted" });
+  await act(async () => project(false, false));
+  const originalNow = Object.getOwnPropertyDescriptor(performance, "now");
+  const origin = performance.now();
+  const start = Date.now();
+  const clock = installTranscriptRaceClock(window);
+  const observed = [];
+  try {
+    await clock.advanceClock(start - Date.now());
+    Object.defineProperty(performance, "now", { configurable: true, value: () => origin + (Date.now() - start) });
+    for (const level of [0, 2] as const) {
+      stopTarget = `missed-A-${level}`;
+      const next = `external-B-${level}`;
+      const tool = `tool-${next}`;
+      const prompt = `approval-${next}`;
+      const priorCalls: number = calls;
+      let releaseStop!: () => void;
+      stopReceipt = new Promise<void>(resolve => { releaseStop = resolve; });
+      try {
+        await emit({ kind: "turn_started", turnId: stopTarget });
+        await act(async () => project(true, false, stopTarget));
+        let stopping!: ReturnType<typeof controller.cancel>;
+        await act(async () => { stopping = controller.cancel(); });
+        assert.equal(calls, priorCalls + 1);
+        assert(controller.state.cancelRequested);
+
+        capturedTabs.length = 0;
+        tabOverride = { running: level === 2, cancellable: level === 2, cancelRequested: level === 2,
+          turnId: level === 2 ? stopTarget : undefined, stopLevel: level };
+        blockNextRead = true;
+        const old = app.ListTabs();
+        const same = app.ListTabs();
+        assert.equal(capturedTabs.length, 1, "two same-turn callers must share A's in-flight read");
+        await clock.advanceClock(10);
+        tabOverride = { running: true, cancellable: true, turnId: next, pendingPrompt: true,
+          cancelRequested: false, stopLevel: 0 };
+        await emit({ kind: "turn_started", turnId: next });
+        await act(async () => project(true, false, next));
+        await emit({ kind: "tool_dispatch", turnId: next,
+          tool: { id: tool, name: "read_file", readOnly: true, args: "{}" } });
+        await emit({ kind: "approval_request", turnId: next,
+          approval: { id: prompt, tool: "bash", subject: "B only" } });
+        assert.equal(controller.state.approval?.id, prompt);
+        assert(controller.state.items.some(i => i.kind === "tool" && i.id === tool && i.status === "running"));
+        assert.equal(capturedTabs.length, 1, "no intervening read before A's stop receipt");
+        await clock.advanceClock(10);
+        await act(async () => { releaseStop(); assert(!(await stopping).failed); });
+        await clock.advanceClock(0);
+        const sampled = capturedTabs.map(tab => tab.turnId ?? "idle");
+        await act(async () => {
+          releaseRead();
+          const stale = await Promise.all([old, same]);
+          assert.deepEqual(stale.map(tabs => tabs[0]?.stopLevel), [level, level]);
+          await tick();
+        });
+        const s = controller.state;
+        observed.push({ level, sampled, turn: s.activeTurnId, running: s.running && s.turnActive,
+          toolRunning: s.items.some(i => i.kind === "tool" && i.id === tool && i.status === "running"),
+          pending: s.pendingPrompt && s.approval?.id === prompt && s.approval.turnId === next,
+          cancelRequested: s.cancelRequested, stopLevel: s.stopLevel, calls: calls - priorCalls });
+        await emit({ kind: "turn_done", turnId: next, status: "completed" });
+      } finally {
+        releaseStop();
+        releaseRead?.();
+        stopReceipt = undefined;
+        tabOverride = undefined;
+      }
+    }
+  } finally {
+    clock.restore();
+    if (originalNow) Object.defineProperty(performance, "now", originalNow);
+    else Reflect.deleteProperty(performance, "now");
+  }
+  assert.deepEqual(observed, [0, 2].map(level => ({
+    level, sampled: [level === 2 ? "missed-A-2" : "idle", `external-B-${level}`],
+    turn: `external-B-${level}`, running: true, toolRunning: true, pending: true,
+    cancelRequested: false, stopLevel: 0, calls: 1,
+  })), "after a missed terminal, neither idle nor L2 from A may settle or retarget B");
+
+  // Here even the invocation is late: the button rendered for A has not
+  // reached the bridge when B takes over the same tab and session.
+  const requests: Array<[string, string, string[]]> = [];
+  let completeVoid!: () => void;
+  let waitingId = "";
+  const deferAck = (...args: string[]) => new Promise<void>(resolve => {
+    waitingId = args[args.length - 1];
+    completeVoid = resolve;
+  });
+  const admissions: Array<{ id: string; input: string; submissionId: string; admit: (turnId: string) => void }> = [];
+  installBridgeApp({
+    ...bridge,
+    SubmitDisplayToTabWithID: deferAck,
+    SubmitEditedDisplayToTabWithID: deferAck,
+    SubmitDeliveryRecoveryToTabWithID: deferAck,
+    SubmitInitialGoalToTabWithID: async (...args: string[]) => { await deferAck(...args); return []; },
+    SubmitInvocationsToTabWithID: deferAck,
+    StartTurnForTab: (id: string, input: string, submissionId: string) =>
+      new Promise<{ turnId: string }>(resolve => {
+        admissions.push({ id, input, submissionId, admit: turnId => resolve({ turnId }) });
+      }),
+    InterruptTurnForTab: async (id: string, turn: string) => {
+      requests.push([id, turn, []]);
+      if (stopReceipt) await stopReceipt;
+    },
+    InterruptTurnWithInboxItemsForTab: async (id: string, turn: string, items: string[]) => {
+      requests.push([id, turn, [...items]]);
+      return { discardedItemIds: [...items] };
+    },
+    CancelTab: async (id: string) => { requests.push([id, "legacy", []]); },
+    CancelTabWithInboxItems: async (id: string, items: string[]) => { requests.push([id, "legacy", [...items]]); },
+    CancelTabWithResult: async (id: string) => {
+      requests.push([id, "unbound", []]);
+      return { tabId: id, cancelled: true, ownerElsewhere: false, noRunningTurn: false };
+    },
+    CancelTabWithInboxItemsResult: async (id: string, items: string[]) => {
+      requests.push([id, "unbound", [...items]]);
+      return { discardedItemIds: [...items] };
+    },
+  });
+  await emit({ kind: "turn_started", turnId: "intent-A" });
+  await act(async () => project(true, false, "intent-A"));
+  await view.rerender(props());
+  assert.equal(controller.state.activeTurnId, "intent-A");
+  assert(button() && !button()?.disabled);
+  const cancelFromA = controller.cancel;
+  await emit({ kind: "turn_done", turnId: "intent-A", status: "completed" });
+  await emit({ kind: "turn_started", turnId: "intent-B" });
+  await act(async () => project(true, false, "intent-B"));
+  await emit({ kind: "tool_dispatch", turnId: "intent-B",
+    tool: { id: "intent-tool-B", name: "read_file", readOnly: true, args: "{}" } });
+  await emit({ kind: "approval_request", turnId: "intent-B",
+    approval: { id: "intent-approval-B", tool: "bash", subject: "B only" } });
+  await view.rerender(props());
+  assert.equal(controller.state.approval?.id, "intent-approval-B");
+  tabOverride = { running: true, cancellable: true, turnId: "intent-B", pendingPrompt: true };
+  const staleReceipts: Array<Awaited<ReturnType<typeof cancelFromA>>> = [];
+  await act(async () => {
+    staleReceipts.push(await cancelFromA(), await cancelFromA(["queued-A"]));
+    await tick();
+  });
+  assert.deepEqual(requests, [], "neither old click may stop B or withdraw queued items");
+  for (const receipt of staleReceipts) {
+    assert.deepEqual(receipt.discardedItemIds, []);
+    assert.equal(receipt.restoredText, undefined);
+    assert(!receipt.failed);
+  }
+  assert.equal(controller.state.activeTurnId, "intent-B");
+  assert(controller.state.running && controller.state.turnActive && !controller.state.cancelRequested);
+  assert.equal(controller.state.stopLevel, 0);
+  assert(controller.state.items.some(i => i.kind === "tool" && i.id === "intent-tool-B" && i.status === "running"));
+  assert(controller.state.pendingPrompt && controller.state.approval?.id === "intent-approval-B");
+  assert.equal(controller.state.approval?.turnId, "intent-B");
+
+  tabOverride = { ...tabOverride, pendingPrompt: false, cancelRequested: true, stopLevel: 1 };
+  await act(async () => { assert(!(await controller.cancel()).failed); await tick(); });
+  assert.deepEqual(requests, [[tabId, "intent-B", []]], "B's own stop still targets B exactly once");
+  assert(controller.state.cancelRequested);
+
+  // An optimistic send already owns a submission before it has a turn ID.
+  // Neither a numbered stop nor a previous unnumbered stop owns that gap.
+  tabOverride = undefined;
+  await emit({ kind: "turn_done", turnId: "intent-B", status: "interrupted" });
+  await act(async () => project(false, false));
+  requests.length = 0;
+  let oldCancel = cancelFromA;
+  const draft = "same text, different submission";
+  for (const next of ["pending-B", "pending-C"]) {
+    await act(async () => { await controller.send(draft); });
+    const pending = admissions[admissions.length - 1];
+    assert(pending && pending.id === tabId && pending.input === draft && pending.submissionId);
+    assert.equal(controller.state.activeTurnId, undefined);
+    assert.equal(controller.state.pendingSubmissionId, pending.submissionId);
+    assert.equal(controller.state.pendingUser, draft);
+    assert(controller.state.running && !controller.state.discardTurn);
+    const ownCancel = controller.cancel;
+    await act(async () => {
+      for (const receipt of [await oldCancel(), await oldCancel(["old-queued"])]) {
+        assert.deepEqual(receipt.discardedItemIds, []);
+        assert.equal(receipt.restoredText, undefined);
+        assert(!receipt.failed);
+      }
+    });
+    assert.deepEqual(requests, [], "stale clicks cannot cancel or withdraw before admission");
+    assert.equal(controller.state.pendingSubmissionId, pending.submissionId);
+    assert.equal(controller.state.pendingUser, draft);
+    assert(controller.state.running && !controller.state.cancelRequested && !controller.state.discardTurn);
+    tabOverride = { running: true, turnId: next, pendingPrompt: false, cancellable: true, cancelRequested: false };
+    await act(async () => { pending.admit(next); await tick(); });
+    assert.equal(controller.state.activeTurnId, next);
+    assert.equal(controller.state.pendingSubmissionId, undefined);
+    await emit({ kind: "turn_started", turnId: next });
+    await act(async () => project(true, false, next));
+    await emit({ kind: "tool_dispatch", turnId: next,
+      tool: { id: next, name: "read_file", readOnly: true, args: "{}" } });
+    await act(async () => { await oldCancel(); });
+    assert.deepEqual(requests, [], "the previous click cannot retarget the admitted turn either");
+    assert(controller.state.running && controller.state.turnActive && !controller.state.cancelRequested, "the admitted turn must remain live");
+    assert(controller.state.items.some(i => i.kind === "tool" && i.id === next && i.status === "running"), "the admitted tool must stay live");
+    tabOverride = undefined;
+    await emit({ kind: "turn_done", turnId: next, status: "completed" });
+    await act(async () => project(false, false));
+    oldCancel = ownCancel;
+  }
+  assert.equal(admissions.length, 2);
+  assert.notEqual(admissions[0].submissionId, admissions[1].submissionId);
+
+  // A current click must still be able to withdraw its own unnumbered send.
+  await act(async () => { await controller.send(draft); });
+  assert.equal(controller.state.activeTurnId, undefined);
+  assert.equal(controller.state.pendingSubmissionId, admissions[2].submissionId);
+  let waiting!: ReturnType<typeof controller.cancel>;
+  await act(async () => { waiting = controller.cancel(); await tick(); });
+  assert.deepEqual(requests, [], "an empty lookup must not cancel an unknown successor without a turn ID");
+  assert.equal(controller.state.pendingUser, undefined);
+  assert.equal(controller.state.pendingSubmissionId, undefined);
+  assert.equal(controller.state.activeTurnId, undefined);
+  assert(controller.state.discardTurn);
+  await act(async () => {
+    admissions[2].admit("withdrawn");
+    const receipt = await waiting;
+    assert.equal(receipt.restoredText, draft);
+    assert(!receipt.failed);
+  });
+  assert.deepEqual(requests, [[tabId, "withdrawn", []]]);
+  await emit({ kind: "turn_done", turnId: "withdrawn", status: "interrupted" });
+  requests.length = 0;
+
+  // Withdrawal is valid at click time. Its lookup can return a successor
+  // that started automatically, without another local send to invalidate it.
+  const withdrawals: Array<{ items: string[]; requests: typeof requests; discarded: string[] }> = [];
+  for (const items of [[], ["queued-for-B"]]) {
+    const previous = `withdraw-B-${items.length}`;
+    const next = `automatic-C-${items.length}`;
+    await act(async () => { await controller.send(previous); });
+    const pending: (typeof admissions)[number] = admissions[admissions.length - 1];
+    assert.equal(controller.state.pendingSubmissionId, pending.submissionId);
+    assert.equal(controller.state.pendingUser, previous);
+    assert.equal(controller.state.activeTurnId, undefined);
+    capturedTabs.length = 0;
+    tabOverride = { running: true, cancellable: true, turnId: next };
+    blockNextRead = true;
+    let withdrawing!: ReturnType<typeof controller.cancel>;
+    let sharedRead!: Promise<TabMeta[]>;
+    try {
+      await act(async () => {
+        const lookupAt = performance.now();
+        withdrawing = controller.cancel(items);
+        assert.equal(capturedTabs.length, 1, "withdrawal started the blocked lookup");
+        sharedRead = app.ListTabs();
+        assert(performance.now() - lookupAt < 200, "the witness read must be inside the coalescing window");
+        assert.equal(capturedTabs.length, 1, "the witness shared the pending withdrawal lookup");
+      });
+      assert(controller.state.discardTurn && !controller.state.pendingSubmissionId);
+      assert.deepEqual(requests, []);
+      await emit({ kind: "turn_done", turnId: previous, submissionId: pending.submissionId, status: "interrupted" });
+      assert(!controller.state.discardTurn);
+      await emit({ kind: "turn_started", turnId: next });
+      await act(async () => project(true, false, next));
+      await emit({ kind: "tool_dispatch", turnId: next,
+        tool: { id: next, name: "read_file", readOnly: true, args: "{}" } });
+      assert.equal(controller.state.activeTurnId, next);
+      assert(controller.state.items.some(i => i.kind === "tool" && i.id === next && i.status === "running"));
+      assert.deepEqual(requests, [], "the lookup has not returned yet");
+      await act(async () => {
+        releaseRead();
+        assert.equal((await sharedRead)[0]?.turnId, next);
+        const receipt = await withdrawing;
+        withdrawals.push({ items, requests: requests.splice(0), discarded: receipt.discardedItemIds });
+        pending.admit(previous);
+        await tick();
+      });
+      assert.equal(controller.state.activeTurnId, next);
+      assert(controller.state.running && controller.state.turnActive && !controller.state.cancelRequested);
+      assert(controller.state.items.some(i => i.kind === "tool" && i.id === next && i.status === "running"));
+      tabOverride = undefined; // The background probe after the terminal must also see idle.
+      await emit({ kind: "turn_done", turnId: next, status: "completed" });
+      await act(async () => project(false, false));
+    } finally {
+      releaseRead();
+      tabOverride = undefined;
+    }
+  }
+
+  // Composer sees A running and then B pending, with no idle props in between.
+  tabOverride = { running: true, turnId: "painted-A", pendingPrompt: false, cancellable: true, cancelRequested: false };
+  await emit({ kind: "turn_started", turnId: "painted-A" });
+  await act(async () => project(true, false, "painted-A"));
+  await view.rerender(props());
+  assert.equal(controller.state.activeTurnId, "painted-A");
+  assert(button() && !button()?.disabled);
+  const paintedDone = controller.state.lastTurnDoneAt;
+  tabOverride = undefined;
+  await emit({ kind: "turn_done", turnId: "painted-A", status: "completed" });
+  await act(async () => project(false, false));
+  const newDraft = "withdraw this new draft";
+  await act(async () => { await controller.send(newDraft); });
+  const current = admissions[admissions.length - 1];
+  assert(controller.state.running && controller.state.lastTurnDoneAt > paintedDone);
+  assert.equal(controller.state.activeTurnId, undefined);
+  assert.equal(controller.state.pendingSubmissionId, current.submissionId);
+  const targets: Array<string | undefined> = [];
+  const cancelCurrent = controller.cancel;
+  await view.rerender({ ...props(), onCancel: (items, target) => {
+    targets.push(target);
+    return cancelCurrent(items, target);
+  } });
+  const firstPress = button();
+  assert(firstPress && !firstPress.disabled);
+  await act(async () => { firstPress.click(); await tick(); });
+  assert(controller.state.discardTurn && !controller.state.pendingSubmissionId);
+  assert.equal(controller.state.activeTurnId, undefined);
+  await act(async () => { current.admit("painted-B"); await tick(); });
+  assert.deepEqual({ withdrawals, targets, requests }, {
+    withdrawals: [[], ["queued-for-B"]].map(items => ({ items, requests: [], discarded: [] })),
+    targets: [undefined], requests: [[tabId, "painted-B", []]],
+  }, "a late lookup must spare C, and B's first click must not inherit A's turn ID");
+  assert(input.isConnected);
+  assert.equal(input.value, newDraft);
+  await emit({ kind: "turn_done", turnId: "painted-B", status: "interrupted" });
+  requests.length = 0;
+
+  // The host already runs C, but neither B's terminal nor C's start has
+  // reached the frontend. The lookup alone cannot identify B's submission.
+  const beforeEvents: typeof withdrawals = [];
+  for (const items of [[], ["queued-for-B"]]) {
+    const previous = `unseen-B-${items.length}`;
+    const next = `unseen-C-${items.length}`;
+    await act(async () => { await controller.send(previous); });
+    const pending: (typeof admissions)[number] = admissions[admissions.length - 1];
+    assert.equal(controller.state.pendingSubmissionId, pending.submissionId);
+    assert.equal(controller.state.activeTurnId, undefined);
+    capturedTabs.length = 0;
+    tabOverride = { running: true, cancellable: true, turnId: next, turnSubmissionId: items.length ? "other" : undefined };
+    blockNextRead = true;
+    let withdrawing!: ReturnType<typeof controller.cancel>;
+    try {
+      await act(async () => { withdrawing = controller.cancel(items); });
+      assert(controller.state.discardTurn && !controller.state.pendingSubmissionId);
+      assert.deepEqual(capturedTabs.map(tab => tab.turnId), [next]);
+      assert.deepEqual(requests, []);
+      await act(async () => {
+        releaseRead();
+        const receipt = await withdrawing;
+        beforeEvents.push({ items, requests: requests.splice(0), discarded: receipt.discardedItemIds });
+        pending.admit(previous);
+      });
+      await emit({ kind: "turn_done", turnId: previous, submissionId: pending.submissionId, status: "interrupted" });
+      await emit({ kind: "turn_started", turnId: next });
+      await act(async () => project(true, false, next));
+      assert.equal(controller.state.activeTurnId, next);
+      assert(controller.state.running && !controller.state.cancelRequested && !controller.state.discardTurn);
+      tabOverride = undefined;
+      await emit({ kind: "turn_done", turnId: next, status: "completed" });
+      await act(async () => project(false, false));
+    } finally {
+      releaseRead();
+      tabOverride = undefined;
+    }
+  }
+
+  for (const items of [[], ["own-guidance"]]) {
+    await act(async () => { await controller.send("matched submission"); });
+    const own: (typeof admissions)[number] = admissions[admissions.length - 1];
+    const owner = "matched-" + items.length;
+    tabOverride = { running: true, cancellable: true, turnId: owner, turnSubmissionId: own.submissionId };
+    await act(async () => {
+      const receipt = await controller.cancel(items);
+      assert.deepEqual(requests.splice(0), [[tabId, owner, items]]);
+      assert.deepEqual(receipt.discardedItemIds, items);
+      own.admit(owner);
+    });
+    tabOverride = undefined;
+    await emit({ kind: "turn_done", turnId: owner, submissionId: own.submissionId, status: "interrupted" });
+    await act(async () => project(false, false));
+  }
+
+  // B is admitted, but has not emitted turn_started. A's delayed stop
+  // receipt must reconcile against a post-admission read even within 200 ms.
+  // Display, structured and goal submissions acknowledge admission without a turn ID.
+  // An early idle poll must not hide an operation which later starts successfully.
+  for (const method of ["display", "edited", "structured", "recovery", "goal"]) {
+    for (const same of [true, false]) {
+      const id = method + (same ? "-owner" : "-other");
+      const display = "summary";
+      const submit = display + "\nselection";
+      let sent!: Promise<unknown>;
+      waitingId = "";
+      await act(async () => {
+        sent = method === "recovery" ? controller.recoverDeliveryToTab(tabId, display, submit)
+          : method === "display" ? controller.send(display, submit)
+          : controller.sendToTab(tabId, display, submit, method === "edited" ? "original" : undefined,
+            method === "structured" ? { display, input: submit, invocations: [] } : undefined,
+            method === "goal" ? { goal: "verify", collaborationMode: "goal", toolApprovalMode: "ask" } : undefined);
+      });
+      const expected = waitingId;
+      assert(expected && controller.state.pendingSubmissionId === expected, method);
+      tabOverride = { running: false, turnId: undefined, cancellable: false };
+      let withdrawing!: ReturnType<typeof controller.cancel>;
+      const items = method === "display" ? [] : ["queue-entry"];
+      await act(async () => { withdrawing = controller.cancel(items); await tick(); });
+      assert.deepEqual(requests, []);
+      tabOverride = { running: true, turnId: id, cancellable: true, turnSubmissionId: same ? expected : "next" };
+      await act(async () => {
+        completeVoid();
+        await sent;
+        const reply = await withdrawing;
+        assert.deepEqual(requests.splice(0), same ? [[tabId, id, items]] : [], id);
+        assert.deepEqual(reply.discardedItemIds, same ? items : []);
+      });
+      tabOverride = undefined;
+      await emit({ kind: "turn_done", turnId: id, submissionId: expected, status: "interrupted" });
+      await act(async () => project(false, false));
+    }
+  }
+
+  // A void receipt may settle before the user presses Stop. A stale in-flight
+  // idle read must not be mistaken for proof that the acknowledged submission
+  // is absent. Check the actual calls, whether the implementation waits for the
+  // old read before refreshing or bypasses it immediately.
+  const afterAck: { method: string; same: boolean; calls: typeof requests }[] = [];
+  for (const method of ["display", "recovery"]) {
+    for (const same of [true, false]) {
+      const display = `${method} acknowledged before withdrawal`;
+      const submit = `${display} with distinct submit text`;
+      let sent!: Promise<unknown>;
+      waitingId = "";
+      await act(async () => {
+        sent = method === "recovery"
+          ? controller.recoverDeliveryToTab(tabId, display, submit)
+          : controller.send(display, submit);
+      });
+      const expected = waitingId;
+      assert(expected && controller.state.pendingSubmissionId === expected, method);
+
+      // This idle snapshot starts after submission but before its void receipt;
+      // release it before judging the completed stop request.
+      tabOverride = { running: false, turnId: undefined, cancellable: false };
+      blockNextRead = true;
+      capturedTabs.length = 0;
+      const staleIdle = app.ListTabs();
+      assert.equal(capturedTabs.length, 1);
+      await act(async () => { completeVoid(); await sent; await tick(); });
+      assert.equal(controller.state.pendingSubmissionId, undefined, "the void receipt has cleared the admission promise");
+      assert.equal(controller.state.activeTurnId, undefined, "the receipt did not provide a frontend turn ID");
+      const target = `${method}-${same ? "still-owner" : "replaced"}`;
+      tabOverride = { running: true, turnId: target, cancellable: true,
+        turnSubmissionId: same ? expected : "someone-else" };
+      let staleWithdrawal!: ReturnType<typeof controller.cancel>;
+      await act(async () => { staleWithdrawal = controller.cancel(); });
+      await act(async () => {
+        releaseRead();
+        await staleIdle;
+        const receipt = await staleWithdrawal;
+        assert.deepEqual(receipt.discardedItemIds, []);
+        afterAck.push({ method, same, calls: requests.splice(0) });
+      });
+      tabOverride = undefined;
+      await emit({ kind: "turn_done", turnId: target, submissionId: expected, status: "interrupted" });
+      await act(async () => project(false, false));
+    }
+  }
+
+  assert.deepEqual(afterAck, ["display", "recovery"].flatMap(method => [
+    { method, same: true, calls: [[tabId, `${method}-still-owner`, []]] },
+    { method, same: false, calls: [] },
+  ]), "the old read has settled; stop only the exact submitted turn, never another or an unbound turn");
+
+  const admissionStart = Date.now();
+  const admissionOrigin = performance.now();
+  const admissionClock = installTranscriptRaceClock(window);
+  let admissionResult!: { sampled: string[]; turn?: string; running: boolean; cancelled: boolean };
+  let releaseOldStop!: () => void;
+  stopReceipt = new Promise<void>(resolve => { releaseOldStop = resolve; });
+  try {
+    await admissionClock.advanceClock(admissionStart - Date.now());
+    Object.defineProperty(performance, "now", { configurable: true,
+      value: () => admissionOrigin + (Date.now() - admissionStart) });
+    await emit({ kind: "turn_started", turnId: "stopping-A" });
+    await act(async () => project(true, false, "stopping-A"));
+    let stopping!: ReturnType<typeof controller.cancel>;
+    await act(async () => { stopping = controller.cancel(); });
+    assert.deepEqual(requests, [[tabId, "stopping-A", []]]);
+    await emit({ kind: "turn_done", turnId: "stopping-A", status: "interrupted" });
+    await act(async () => project(false, false));
+    await act(async () => { await controller.send("waiting for B start"); });
+    const pending: (typeof admissions)[number] = admissions[admissions.length - 1];
+    assert.equal(controller.state.pendingSubmissionId, pending.submissionId);
+    assert.equal(controller.state.activeTurnId, undefined);
+    capturedTabs.length = 0;
+    tabOverride = { running: false, cancellable: false, turnId: undefined };
+    blockNextRead = true;
+    const readAt = performance.now();
+    const idle = app.ListTabs();
+    const sameIdle = app.ListTabs();
+    assert.equal(capturedTabs.length, 1);
+    await admissionClock.advanceClock(10);
+    tabOverride = { running: true, cancellable: true, turnId: "admitted-B" };
+    await act(async () => { pending.admit("admitted-B"); await tick(); });
+    assert.equal(controller.state.activeTurnId, "admitted-B");
+    assert.equal(controller.state.pendingSubmissionId, undefined);
+    assert.equal(capturedTabs.length, 1, "no new read before A's receipt");
+    await admissionClock.advanceClock(10);
+    await act(async () => { releaseOldStop(); assert(!(await stopping).failed); });
+    await admissionClock.advanceClock(0);
+    assert.equal(Math.round(performance.now() - readAt), 20);
+    const sampled = capturedTabs.map(tab => tab.turnId ?? "idle");
+    await act(async () => {
+      releaseRead();
+      const old = await Promise.all([idle, sameIdle]);
+      assert.deepEqual(old.map(tabs => tabs[0]?.running), [false, false]);
+      await tick();
+    });
+    admissionResult = { sampled, turn: controller.state.activeTurnId,
+      running: controller.state.running, cancelled: Boolean(controller.state.cancelRequested) };
+  } finally {
+    releaseOldStop();
+    releaseRead();
+    stopReceipt = undefined;
+    tabOverride = undefined;
+    admissionClock.restore();
+    if (originalNow) Object.defineProperty(performance, "now", originalNow);
+    else Reflect.deleteProperty(performance, "now");
+  }
+  await emit({ kind: "turn_done", turnId: "admitted-B", status: "completed" });
+  await act(async () => project(false, false));
+  await view.rerender(props());
+  requests.length = 0;
+
+  // B's real button still has an outstanding lookup. C must not inherit
+  // that in-flight press, even though B never had a turn ID on screen.
+  await act(async () => { await controller.send("button-B"); });
+  const buttonPending: (typeof admissions)[number] = admissions[admissions.length - 1];
+  assert.equal(controller.state.pendingSubmissionId, buttonPending.submissionId);
+  assert.equal(controller.state.activeTurnId, undefined);
+  const withdrawButton = controller.cancel;
+  let buttonLookup!: ReturnType<typeof controller.cancel>;
+  await view.rerender({ ...props(), onCancel: (items, target) => {
+    buttonLookup = withdrawButton(items, target);
+    return buttonLookup;
+  } });
+  const pendingButton = button();
+  assert(pendingButton && !pendingButton.disabled);
+  capturedTabs.length = 0;
+  tabOverride = { running: true, cancellable: true, turnId: "button-C" };
+  blockNextRead = true;
+  try {
+    await act(async () => { pendingButton.click(); await tick(); });
+    assert.deepEqual(capturedTabs.map(tab => tab.turnId), ["button-C"]);
+    assert(controller.state.discardTurn && button()?.disabled);
+    await emit({ kind: "turn_done", turnId: "button-B", submissionId: buttonPending.submissionId, status: "interrupted" });
+    await emit({ kind: "turn_started", turnId: "button-C" });
+    await act(async () => project(true, false, "button-C"));
+    await view.rerender(props());
+    assert.equal(controller.state.activeTurnId, "button-C");
+    assert.deepEqual(requests, []);
+    const nextButton = button();
+    assert(nextButton);
+    const enabled = !nextButton.disabled && !text().includes(en["status.jobStopping"]);
+    tabOverride = { ...tabOverride, cancelRequested: true, stopLevel: 1 };
+    await act(async () => { nextButton.click(); await tick(); });
+    const beforeRelease = [...requests];
+    await act(async () => {
+      releaseRead();
+      await buttonLookup;
+      buttonPending.admit("button-B");
+      await tick();
+    });
+    assert.deepEqual({ beforeEvents, admissionResult, enabled, beforeRelease, requests }, {
+      beforeEvents: [[], ["queued-for-B"]].map(items => ({ items, requests: [], discarded: [] })),
+      admissionResult: { sampled: ["idle", "admitted-B"], turn: "admitted-B", running: true, cancelled: false },
+      enabled: true, beforeRelease: [[tabId, "button-C", []]], requests: [[tabId, "button-C", []]],
+    }, "only C's own button may stop C, and a stale idle read must not settle an admitted B");
+  } finally {
+    releaseRead();
+    tabOverride = undefined;
+  }
 } finally {
   await act(async () => { view?.root.unmount(); root.unmount(); });
   dom.window.close();
