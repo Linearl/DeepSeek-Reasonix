@@ -172,22 +172,32 @@ console.log("\ntl2056r1 turn-finalize stall（返修 R1）");
 {
   console.log("\n[5] DOM：翻态后离开「工作中」+ data-finalize-stall + 待核验徽标");
   const { createTranscriptHarness } = await import("./transcript-dom-harness");
-  // harness 自建 jsdom（navigator 默认 en-US）——LocaleProvider 按 navigator
-  // 选 locale，强制 zh-CN 才能对「工作中/工作了」中文标签断言。
-  const forceZh = (h: { dom: JSDOM }) => {
-    try {
-      Object.defineProperty(h.dom.window.navigator, "language", { value: "zh-CN", configurable: true });
-    } catch { /* jsdom navigator 不开放时回退按 chevron 形态断言 */ }
+  type Harness = Awaited<ReturnType<typeof createTranscriptHarness>>;
+  const readyZh = async (h: Harness) => {
+    // Each harness owns an SSR module graph separate from the Node dictionary above.
+    Object.defineProperty(h.dom.window.navigator, "language", { value: "zh-CN", configurable: true });
+    const locale = await h.loadModule<typeof import("../lib/i18n")>("/src/lib/i18n.tsx");
+    eq(locale.detectLocale(""), "zh", "会话画面使用简体中文");
+    await locale.preloadLocale("zh");
+    const markdown = await h.loadModule<typeof import("../components/Markdown")>("/src/components/Markdown.tsx");
+    await markdown.preloadMarkdownHistory();
+    await h.loadModule("/src/components/ImageViewer.tsx");
+    await h.loadModule("/src/components/TranscriptQuestionNavigator.tsx");
+  };
+  const header = async (h: Harness) => {
+    const label = () => h.container.querySelector(".turn-collapse__label")?.textContent?.trim() ?? "";
+    await h.waitFor(() => Boolean(label()) && !label().includes("transcript."), "折叠头显示已翻译的文字");
+    return label();
   };
 
   // 对照组（stall 前）：running 工具 + running=true → 折叠头「工作中」
   {
     const harness = await createTranscriptHarness();
-    forceZh(harness);
     try {
+      await readyZh(harness);
       await harness.render([userItem, runningTool] as Item[], { running: true });
-      const label = harness.container.querySelector(".turn-collapse__label")?.textContent ?? "";
-      ok(label.includes("工作中") && !label.includes("工作了"), "对照组：残留工作面折叠头渲染「工作中」");
+      const label = await header(harness);
+      ok(label.includes("工作中") && !label.includes("已工作") && !label.includes("工作了"), `对照组应显示「工作中」，实际为「${label}」`);
       eq(harness.container.querySelector("[data-finalize-stall]"), null, "对照组：无 data-finalize-stall 根锚");
       eq(harness.container.querySelector('[data-testid="tool-card-unverified"]'), null, "对照组：无待核验徽标");
     } finally {
@@ -196,16 +206,16 @@ console.log("\ntl2056r1 turn-finalize stall（返修 R1）");
     }
   }
 
-  // 实验组（stall 翻态后）：unverified 工具 + finalizeStall → 「工作了」+根锚+徽标
+  // 实验组（stall 翻态后）：unverified 工具 + finalizeStall → 「已工作」+根锚+徽标
   {
     const harness = await createTranscriptHarness();
-    forceZh(harness);
     try {
+      await readyZh(harness);
       const flippedItems: Item[] = [userItem, { ...runningTool, status: "unverified" } as Item, doneTool];
       await harness.render(flippedItems, { running: false, finalizeStall: true });
-      const label = harness.container.querySelector(".turn-collapse__label")?.textContent ?? "";
+      const label = await header(harness);
       ok(!label.includes("工作中"), "实验组：折叠头不再渲染「工作中」（误导解除）");
-      ok(label.includes("已工作"), "实验组：折叠头渲染过去态（zh 词典 transcript.worked=「已工作」·真实态）");
+      ok(label.includes("已工作"), `实验组应显示「已工作」，实际为「${label}」`);
       ok(harness.container.querySelector(".transcript-shell[data-finalize-stall='true']") !== null, "实验组：transcript 根 data-finalize-stall=true（DOM 级证据锚）");
       ok(harness.container.querySelector('[data-testid="tool-card-unverified"]') !== null, "实验组：工具卡渲染「结果待核验」徽标（包142 面复用）");
     } finally {
@@ -217,8 +227,8 @@ console.log("\ntl2056r1 turn-finalize stall（返修 R1）");
   // 正常回归组：done 工具 + 无 stall → 无锚无徽标（追加②零新 UI）
   {
     const harness = await createTranscriptHarness();
-    forceZh(harness);
     try {
+      await readyZh(harness);
       await harness.render([userItem, doneTool] as Item[], { running: false });
       eq(harness.container.querySelector("[data-finalize-stall]"), null, "正常回归：无 stall 无根锚");
       eq(harness.container.querySelector('[data-testid="tool-card-unverified"]'), null, "正常回归：无待核验徽标");
