@@ -256,10 +256,9 @@ section("① 布局 + ② 长说明不常显：配置全关");
   ok(tooltip() === null, "no popover is open on mount");
   const acpStatusEls = q('[data-testid="acp-listen-section"]')?.querySelectorAll(".lsp-card__status").length ?? -1;
   ok(acpStatusEls === 1, `the ACP card shows exactly one status line (headline only; got ${acpStatusEls} — 2 means the duplicated help paragraph is back)`);
-  // 页面不变量（tl1536/tl2493 两个既有测试依赖）：无二维码时页面里没有任何 svg。
-  // 信息按钮因此用字符图标；换成 svg 图标这条即红。
-  ok(q("svg") === null, "no svg anywhere on the page while collapsed (two existing tests use this as the no-QR proxy; the info glyph must stay a character)");
-  ok(acpInfo()?.querySelector("svg") === null && acpInfo()?.textContent === "i", "the info button glyph is the character i, not an icon");
+  // 只约束信息按钮自身，不是全页约束：既有折叠态断言用「页面无 svg」代理「二维码未渲染」，
+  // 所以按钮字形有意用字符（统筹 20261228 21:41：勿新增禁用普通图标的全页约束）。
+  ok(acpInfo()?.querySelector("svg") === null && acpInfo()?.textContent === "i", "the info button glyph is the character i (no svg inside the button)");
 }
 
 function eqIds(kids: Element[], ids: string[]) {
@@ -398,6 +397,40 @@ section("③ 反例：重启警告常显 —— 不展开详情也看得见");
   await act(async () => { button?.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
   ok(tooltip() === null, "Escape closes the popover");
   ok(acpCard?.querySelector(".settings-restart-banner[role=status]") !== null, "the restart banner is still in the card after dismissing");
+}
+
+section("安全对偶：凭据不上屏 —— 新增的详情卡与单列布局不带来凭据泄漏");
+{
+  // 统筹 20261228 21:41 指定的真实安全断言：默认无二维码区域、无 Token、无完整凭据链接；
+  // 展开后二维码存在、可见链接为掩码。这里只钉与本件新增面相关的部分，完整形态见 tl2493 §4。
+  const SECRET = "tl2563-secret-token-value";
+  serveMode = "ok";
+  serveStatus = { ...OFF_STATUS, enabled: true, running: true, token: SECRET, lan_hosts: ["192.168.1.7"] };
+  acpRunning = false;
+  installBackend();
+  await mountPage({ experimentalACPListen: false, experimentalCDPDebugPort: false, cdpDebugPort: 0 } as unknown as SettingsView);
+  ok(q('[data-testid="serve-pairing"]') !== null && q('[data-testid="serve-qr"]') === null, "gateway on: the pairing section is collapsed by default (no QR area)");
+  ok(!pageText().includes(SECRET) && !pageText().includes("token="), "collapsed: neither the credential nor a token= link is on screen");
+  // 网关风险说明（含 0.0.0.0 监听）保持常显，没有被本件收进详情。
+  ok(pageText().includes(t("localserver.enableHint")), "the gateway exposure hint stays always-visible");
+
+  // 展开 ACP、CDP 两张详情卡：说明文案里不得带凭据。
+  const cdpInfo = q<HTMLElement>('[data-testid="cdp-debug-port-section"] .settings-info-button');
+  await act(async () => { acpInfo()?.dispatchEvent(pointerEvent()); });
+  const acpCardText = tooltip()?.textContent ?? "";
+  await act(async () => { cdpInfo?.dispatchEvent(pointerEvent()); });
+  const cdpCardText = tooltip()?.textContent ?? "";
+  ok(acpCardText === acpLong() && cdpCardText === t("settings.cdpDebugPortHint"), "both help cards open on demand and carry the full help text");
+  ok(!acpCardText.includes(SECRET) && !cdpCardText.includes(SECRET), "neither help card carries the credential");
+  ok(!pageText().includes(SECRET), "no credential on screen with the help cards open");
+  await act(async () => { cdpInfo?.dispatchEvent(pointerEvent()); });
+  ok(tooltip() === null, "help cards dismissed");
+
+  // 展开配对区：二维码出现在配对区内，可见链接为掩码，凭据不以文本出现。
+  await act(async () => { q<HTMLButtonElement>('[data-testid="serve-pairing-toggle"]')?.click(); });
+  await settle(4);
+  ok(q('[data-testid="serve-qr"] svg') !== null, "expanding the pairing section renders the QR inside the pairing area");
+  ok(!pageText().includes(SECRET), "expanded: the visible link is masked, the credential never appears as text");
 }
 
 section("对偶：网关正文状态不假报「已停止」");
