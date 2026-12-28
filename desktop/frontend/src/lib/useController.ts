@@ -362,7 +362,7 @@ export function applyFinalizeStallFlip(s: State): State {
     turnActive: false,
     turnPhase: undefined,
     pendingPrompt: false,
-    cancelRequested: false,
+    ...clearedTurnStop,
     cancellable: false,
     finalizeStall: true,
     turnLifecycleObservedAt: promptEventClock(),
@@ -1315,16 +1315,18 @@ type NavigationSourceSnapshot = {
   tab?: TabMeta;
   tabPromise?: Promise<TabMeta | undefined>;
 };
+// Stop escalation belongs to one turn. The final cancel probe can finish
+// before turn_done, leaving no subsequent ListTabs read to reset its tier.
+const clearedTurnStop = { cancelRequested: false, stopLevel: 0, stopDeadlineUnix: 0 } as const;
+
 export const initialState: State = {
   items: [],
   running: false,
   turnActive: false,
   pendingPrompt: false,
   backgroundJobs: 0,
-  cancelRequested: false,
+  ...clearedTurnStop,
   cancellable: false,
-  stopLevel: 0,
-  stopDeadlineUnix: 0,
   queuedFollowup: false,
   activeTurnId: undefined,
   assistantSegmentOrdinal: 0,
@@ -2502,6 +2504,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
   // now（Date.now()）相减；此前 promptEventClock()（performance.now()，页面
   // 起点毫秒，只可与自身比较）与 now 混用得出 10^9 量级秒数。
   if (TURN_ACTIVITY_KINDS.has(e.kind)) s = { ...s, lastTurnEventAt: Date.now() };
+  if (e.kind === "turn_done" && e.turnId && s.activeTurnId && e.turnId !== s.activeTurnId) return s;
   if (s.discardTurn) {
     if (e.kind === "turn_done") {
       return {
@@ -2511,7 +2514,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
         running: false,
         turnActive: false,
         pendingPrompt: false,
-        cancelRequested: false,
+        ...clearedTurnStop,
         cancellable: false,
         queuedFollowup: false,
         turnLifecycleObservedAt: promptEventClock(),
@@ -2602,9 +2605,11 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       // immediately so the user sees their message + a blinking cursor the
       // instant the backend acknowledges the turn — no dead gap waiting for
       // the first text/reasoning token.
-      const startsNewTurn = s.assistantSegmentOrdinal === 0
-        || !s.turnActive
-        || (Boolean(e.turnId) && e.turnId !== s.activeTurnId);
+      const differentID = Boolean(e.turnId && e.turnId !== s.activeTurnId);
+      // A resumed turn may reuse its own ID when idle. A delayed start for a
+      // finished turn cannot replace another live turn or disarm its stop.
+      if (differentID && s.activeTurnId && e.turnId === s.lastTurnIdAtDone) return s;
+      const startsNewTurn = s.assistantSegmentOrdinal === 0 || !s.turnActive || differentID;
       const fresh = tagOptimisticUserMessageId({
         ...s,
         // A new turn starts from no live read status: the previous turn's
@@ -2647,7 +2652,9 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
         turnPhase: "working",
         completionSummary: undefined,
         pendingPrompt: false,
-        cancelRequested: false,
+        ...(differentID && s.activeTurnId ? clearedTurnStop : {
+          cancelRequested: Boolean(e.turnId && e.turnId === s.activeTurnId && s.cancelRequested),
+        }),
         cancellable: true,
         // tl2056r1：新回合 = 上一轮的收尾 stall 已成历史，episode 标记解除。
         finalizeStall: undefined,
@@ -3531,7 +3538,6 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       return { ...s, seq: s.seq + 1, items: [...s.items, { kind: "notice", id: `g${s.seq}`, level, text: formatGuardianAssessmentNotice(e.guardian) }] };
     }
     case "turn_done": {
-      if (e.turnId && s.activeTurnId && e.turnId !== s.activeTurnId) return s;
       s = { ...s, readStatuses: undefined, readStatusClosed: true };
       const now = Date.now();
       s = snapshotCompletedTurnTelemetry(s, now);
@@ -3696,7 +3702,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
         turnActive: keepPlanApproval,
         turnPhase: keepPlanApproval ? s.turnPhase : undefined,
         pendingPrompt: keepPlanApproval,
-        cancelRequested: false,
+        ...clearedTurnStop,
         cancellable: keepPlanApproval,
         currentAssistant: undefined,
         assistantSegmentOrdinal: 0,
@@ -6479,6 +6485,7 @@ export function useController() {
     const delay = CANCEL_RECONCILE_DELAYS_MS[Math.min(attempt, CANCEL_RECONCILE_DELAYS_MS.length - 1)];
     const timer = window.setTimeout(() => {
       cancelReconcileTimers.current.delete(tabId);
+      const probeAt = promptEventClock();
       void reconcileTabRuntime(tabId, RUNTIME_STATUS_ONLY).then((tabs) => {
         const tab = tabs?.find((candidate) => candidate.id === tabId);
         if (!tab) return;
@@ -6500,7 +6507,11 @@ export function useController() {
           // 同一条翻态 reducer（running 工具→「结果待核验」）并给「回合已结束」
           // 反馈，不再装没发生。用户门在 reducer 侧再守一道。
           const local = statesRef.current.get(tabId);
-          if (local && turnWorkingFacesPresent(local)) {
+          // Jobs/effort/balance may have completed after the next turn began.
+          // Only an accepted idle read may settle leftover transcript rows.
+          if (local && !local.running && !local.activeTurnId && !local.cancelRequested &&
+              !local.pendingPrompt && !local.approval && !local.ask && !local.mcpInteraction &&
+              !snapshotPredatesTurnLifecycle(local.turnLifecycleObservedAt, probeAt) && turnWorkingFacesPresent(local)) {
             dispatchTo(tabId, { type: "turn_finalize_stall", reason: "stop_receipt" });
             reportFrontendLog("turn-finalize-watchdog", "stop no-op receipt reconciled stale working faces",
               `tab=${tabId} running=${local.running} turnActive=${local.turnActive}`, "info");
@@ -6820,6 +6831,8 @@ export function useController() {
         // tl1303 ③: the supervision window closes with the turn; a steer that
         // never injected is covered by the flush-side unapplied notice (②).
         steerAcceptedAtByTab.current.delete(targetTabId);
+        // A post-completion reconcile must not inherit an in-flight pre-stop snapshot.
+        invalidateSharedQuery("ListTabs", []);
         invalidateSharedQuery("BalanceForTab", [targetTabId]);
         void refreshBalanceForTab(targetTabId);
         app.EffortForTab(targetTabId).then((effort) => dispatchTo(targetTabId, { type: "effort", effort })).catch(() => {});

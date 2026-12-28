@@ -310,6 +310,15 @@ function createGuidanceReceiptTracker(): GuidanceReceiptTracker {
   };
 }
 
+type StopTurn = { turnId?: string; lastTurnDoneAt?: number };
+
+function stopTurnChanged(previous: StopTurn, current: StopTurn): boolean {
+  // A resumed turn may reuse its ID. Missing or newly hydrated IDs alone
+  // do not prove a switch, but an observed terminal between runs does.
+  return Boolean(previous.turnId && current.turnId && previous.turnId !== current.turnId)
+    || (previous.lastTurnDoneAt != null && (current.lastTurnDoneAt ?? 0) > previous.lastTurnDoneAt);
+}
+
 function lineCount(s: string): number {
   if (s === "") return 0;
   return s.split(/\r\n|\r|\n/).length;
@@ -843,6 +852,7 @@ export function Composer({
   ready,
   turnStartAt,
   turnDoneAt,
+  lastTurnDoneAt,
   lastTurnOutputTokens,
   // tl1911 契约 C1：结算面精度标志——true 表示最终读数含估算成分（usage 缺失
   // 的收尾尾巴），读数面补 `~`；false（usage 全量校准）保持裸值。
@@ -1019,6 +1029,7 @@ export function Composer({
   ready?: boolean;
   turnStartAt?: number;
   turnDoneAt?: number;
+  lastTurnDoneAt?: number;
   lastTurnOutputTokens?: number;
   lastTurnWaitAccumMs?: number;
   // Tab-scoped user-wait from the controller (approval/ask). Counts while the
@@ -1181,6 +1192,24 @@ export function Composer({
   // finishes on its own keeps today's behavior — button just unmounts).
   const [stopEverEngaged, setStopEverEngaged] = useState(false);
   const [stopSettledAt, setStopSettledAt] = useState<number | null>(null);
+  // A queued turn may start in the same render as the previous turn ends.
+  // Keep a missing ID during an active turn, but never arm another turn's button.
+  const stopTarget = tabId || draftKey;
+  const [stopOwner, setStopOwner] = useState({ target: stopTarget, turnId, running, lastTurnDoneAt });
+  const sameTarget = stopOwner.target === stopTarget;
+  const stopTurn = turnId || (running && sameTarget ? stopOwner.turnId : undefined);
+  // turn_done can precede the matching idle projection. While this turn
+  // still has a completion timestamp its lastTurnDoneAt is its own receipt.
+  const previousDone = sameTarget && running && turnDoneAt ? stopOwner.lastTurnDoneAt : lastTurnDoneAt;
+  const stopContext = { target: stopTarget, turnId: stopTurn, running, lastTurnDoneAt: previousDone };
+  if (!sameTarget || stopTurn !== stopOwner.turnId || running !== stopOwner.running || previousDone !== stopOwner.lastTurnDoneAt) {
+    setStopOwner(stopContext);
+    if (!sameTarget || (running && (!stopOwner.running || stopTurnChanged(stopOwner, stopContext)))) {
+      setStopInitiatedAt(null);
+      setStopEverEngaged(false);
+      setStopSettledAt(null);
+    }
+  }
   const stopRunning = running && (stopInitiatedAt != null || (stopLevel ?? 0) >= 1);
   useEffect(() => {
     if (!stopRunning) {
@@ -1190,7 +1219,7 @@ export function Composer({
     setStopEverEngaged(true);
     const timer = window.setInterval(() => setStopTickNow(Date.now()), 500);
     return () => window.clearInterval(timer);
-  }, [stopRunning]);
+  }, [stopRunning, stopTarget, stopTurn, previousDone]);
   // tl1931 档②: one visible receipt per engagement when the local arming
   // outlives the backend's whole auto-escalation envelope (mirror pushes
   // wedged with the very turn being stopped). The tier itself flips to force
@@ -1486,7 +1515,11 @@ export function Composer({
   }, []);
   const [loadingPastChats, setLoadingPastChats] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const cancelSettlingDraftsRef = useRef(new Set<string>());
+  const settlingStops = useRef(new Map<string, StopTurn>());
+  const isStopSettling = () => {
+    const pending = settlingStops.current.get(stopTarget);
+    return pending != null && !stopTurnChanged(pending, stopContext);
+  };
   const [, setCancelSettlingRevision] = useState(0);
   const [inputMenuPoint, setInputMenuPoint] = useState<ContextMenuPoint | null>(null);
   const [composerPrompt, setComposerPrompt] = useState<string | null>(null);
@@ -4970,8 +5003,10 @@ export function Composer({
     // （cancelTurnLocked 快进快出），后续 reconcile 收敛后按钮自然回 idle。
     if (finishing || (!runtimeState.unknown && runtimeState.cancellable === false && !running)) return;
     const targetDraftKey = activeDraftKeyRef.current;
-    if (cancelSettlingDraftsRef.current.has(targetDraftKey)) return;
-    cancelSettlingDraftsRef.current.add(targetDraftKey);
+    if (isStopSettling()) return;
+    // The draft can span turns. Only the original request may release its gate.
+    const request = { turnId: stopTurn, lastTurnDoneAt: previousDone };
+    settlingStops.current.set(stopTarget, request);
     // 任务461-P7: record this surface's L1 fire time — the button arms into
     // 强制停止 once the turn outlives the graceful-exit window.
     setStopInitiatedAt(Date.now());
@@ -5052,7 +5087,7 @@ export function Composer({
       if (targetDraftKey === activeDraftKeyRef.current && restorable.length > 0) setGuidanceExpanded(false);
     } finally {
       clearTimeout(deliveryTimer);
-      cancelSettlingDraftsRef.current.delete(targetDraftKey);
+      if (settlingStops.current.get(stopTarget) === request) settlingStops.current.delete(stopTarget);
       setCancelSettlingRevision((value) => value + 1);
     }
   };
@@ -7314,7 +7349,7 @@ export function Composer({
           })}
         </div>
       )}
-      {retry?.recovery?.waiting && <Suspense fallback={null}><RecoveryWaitBanner retry={retry} now={now} onStop={() => void handleCancel()} stopDisabled={cancelSettlingDraftsRef.current.has(draftKey)} /></Suspense>}
+      {retry?.recovery?.waiting && <Suspense fallback={null}><RecoveryWaitBanner retry={retry} now={now} onStop={() => void handleCancel()} stopDisabled={isStopSettling()} /></Suspense>}
       {pendingFollowup && <div className="composer-guidance-item" role="status">
         <span className="composer-guidance-item__text" title={pendingFollowup.display}>{pendingFollowup.display}</span>
         <span>{t("runtime.unconfirmed")}</span>
@@ -8095,7 +8130,7 @@ export function Composer({
                         showToast(t("composer.stopEscalateFailed"), "warn", { durationMs: 8000 });
                       });
                     }}
-                    disabled={stopView.phase === "settled" || (!runtimeState.unknown && runtimeState.cancellable === false && !running) || cancelSettlingDraftsRef.current.has(draftKey)}
+                    disabled={stopView.phase === "settled" || (!runtimeState.unknown && runtimeState.cancellable === false && !running) || isStopSettling()}
                     aria-label={runtimeState.unknown && stopView.phase !== "settled" ? t("composer.stopUnknownState") : stopButtonLabel}
                     title={stopTitle}
                   >

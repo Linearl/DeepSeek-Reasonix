@@ -7480,6 +7480,7 @@ export default function App() {
               ready={controllerReady}
               turnStartAt={state.turnStartAt}
               turnDoneAt={state.turnDoneAt}
+              lastTurnDoneAt={state.lastTurnDoneAt}
               lastTurnOutputTokens={state.lastTurnOutputTokens}
               lastTurnOutputEstimated={state.lastTurnOutputEstimated}
               lastTurnWaitAccumMs={state.lastTurnWaitAccumMs}
