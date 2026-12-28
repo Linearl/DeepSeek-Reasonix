@@ -151,7 +151,7 @@ const OFF_STATUS: ServeStatus = {
 };
 
 // react/react-dom MUST be imported after the JSDOM globals are installed.
-const [{ createRoot }, { LocalServerPage }, { Tooltip }, { t, tFor, LocaleProvider }, { act }] = await Promise.all([
+const [{ createRoot }, { LocalServerPage }, { Tooltip }, { t, tFor, LocaleProvider, preloadLocale }, { act }] = await Promise.all([
   import("react-dom/client"),
   import("../components/LocalServerPage"),
   import("../components/Tooltip"),
@@ -205,20 +205,32 @@ async function mountPage(s?: SettingsView) {
 const q = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector);
 const acpInfo = () => q<HTMLElement>('[data-testid="acp-listen-section"] .settings-info-button');
 const tooltip = () => q<HTMLElement>('[role="tooltip"]');
-const ACP_LONG = t("settings.acpListenHint");
-const ACP_LONG_HEAD = ACP_LONG.slice(0, 12);
+/** 词典是异步加载的（i18n 的 preloadLocale 走动态 import）：LocaleProvider 挂载之前 t() 返回的是
+ *  键名而不是正文。所以长说明正文必须在挂载之后取，否则「页面不含长说明」一类断言会退化成
+ *  恒真（首跑实录：取到的是 "settings.acpListenHint" 这 22 个字符）。 */
+const acpLong = () => t("settings.acpListenHint");
+const acpLongHead = () => acpLong().slice(0, 12);
+const pageText = () => pageHost?.textContent ?? "";
+
+// 词典显式预加载：下面几段断言要比较「正文」，而 t()/tFor() 在词典未加载时返回的是键名
+// （首跑实录：本段三条断言在未加载时全部假绿——比较的其实是 "localserver.card.acpInfo"）。
+for (const locale of ["zh", "zh-TW", "en"] as const) await preloadLocale(locale);
+const ACP_INFO_KEY = "localserver.card.acpInfo";
+const CDP_INFO_KEY = "localserver.card.cdpInfo";
 
 section("三语：信息按钮名称齐全");
 {
   for (const locale of ["zh", "zh-TW", "en"] as const) {
-    const acp = tFor(locale)("localserver.card.acpInfo");
-    const cdp = tFor(locale)("localserver.card.cdpInfo");
-    ok(acp.length > 0 && cdp.length > 0, `${locale}: both info-button names exist`);
+    const acp = tFor(locale)(ACP_INFO_KEY);
+    const cdp = tFor(locale)(CDP_INFO_KEY);
+    ok(acp !== ACP_INFO_KEY && cdp !== CDP_INFO_KEY && acp.length > 0 && cdp.length > 0, `${locale}: both info-button names resolve to real copy (not the key name)`);
     ok(
-      !acp.includes(ACP_LONG_HEAD) && acp.length < 40 && cdp.length < 40,
+      !acp.includes(acpLongHead()) && acp.length < 40 && cdp.length < 40,
       `${locale}: the button name is a short label, not the long help text`,
     );
   }
+  // 自检：长说明确实解析成了正文。它若还是键名，下面所有「页面不含长说明」断言都会恒真。
+  ok(!acpLong().startsWith("settings.") && acpLong().length > 100, `sanity: the long help resolved to prose (${acpLong().length} chars), not its key name`);
 }
 
 section("① 布局 + ② 长说明不常显：配置全关");
@@ -238,12 +250,16 @@ section("① 布局 + ② 长说明不常显：配置全关");
   ok(acpStatus === t("settings.acpListen.off"), `ACP headline is the short config state "${t("settings.acpListen.off")}" (got "${acpStatus}")`);
   ok(cdpStatus === t("settings.cdpDebugPort.off"), `CDP headline is the short config state "${t("settings.cdpDebugPort.off")}" (got "${cdpStatus}")`);
   ok(
-    (pageHost?.textContent ?? "").indexOf(ACP_LONG_HEAD) === -1,
+    pageText().indexOf(acpLongHead()) === -1,
     "② the long help is NOT in the always-visible page text before anything is expanded",
   );
   ok(tooltip() === null, "no popover is open on mount");
   const acpStatusEls = q('[data-testid="acp-listen-section"]')?.querySelectorAll(".lsp-card__status").length ?? -1;
   ok(acpStatusEls === 1, `the ACP card shows exactly one status line (headline only; got ${acpStatusEls} — 2 means the duplicated help paragraph is back)`);
+  // 页面不变量（tl1536/tl2493 两个既有测试依赖）：无二维码时页面里没有任何 svg。
+  // 信息按钮因此用字符图标；换成 svg 图标这条即红。
+  ok(q("svg") === null, "no svg anywhere on the page while collapsed (two existing tests use this as the no-QR proxy; the info glyph must stay a character)");
+  ok(acpInfo()?.querySelector("svg") === null && acpInfo()?.textContent === "i", "the info button glyph is the character i, not an icon");
 }
 
 function eqIds(kids: Element[], ids: string[]) {
@@ -280,12 +296,12 @@ section("② 反例：无鼠标看不到详情 —— 仅键盘");
   const button = acpInfo();
   ok(button !== null, "keyboard: the ACP info button exists");
   if (button) {
-    ok((pageHost?.textContent ?? "").indexOf(ACP_LONG_HEAD) === -1, "keyboard: help hidden before focus");
+    ok(pageText().indexOf(acpLongHead()) === -1, "keyboard: help hidden before focus");
     await act(async () => { button.focus(); });
     await settle(2);
     const tip = tooltip();
     ok(tip !== null, "keyboard: Tab-focus reveals the help");
-    ok((tip?.textContent ?? "") === ACP_LONG, "keyboard: the popover carries the FULL long help, untruncated");
+    ok((tip?.textContent ?? "") === acpLong(), "keyboard: the popover carries the FULL long help, untruncated");
     ok(button.getAttribute("aria-describedby") === tip?.id, "keyboard: aria-describedby points at the popover");
     ok(tip?.classList.contains("tooltip--dismissible") === true, "the popover is a dismissible card (pointer-events: auto class)");
 
@@ -372,7 +388,7 @@ section("③ 反例：重启警告常显 —— 不展开详情也看得见");
   ok((banner?.textContent ?? "").includes(t("settings.restartRequired")), "the banner carries the restart-required copy");
   ok(banner?.closest('[role="tooltip"]') === null, "the banner is not inside the popover");
   ok(banner?.closest(".settings-info-button") === null, "the banner is not inside the info button");
-  ok((pageHost?.textContent ?? "").indexOf(ACP_LONG_HEAD) === -1, "…while the long help is still collapsed");
+  ok(pageText().indexOf(acpLongHead()) === -1, "…while the long help is still collapsed");
 
   // 展开 → 收起信息按钮，横幅不受影响。
   const button = acpInfo();

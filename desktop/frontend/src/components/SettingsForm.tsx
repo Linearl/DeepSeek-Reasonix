@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { Info } from "lucide-react";
 import { Tooltip } from "./Tooltip";
 
 export function SettingsSection({
@@ -116,11 +115,13 @@ function SettingsHint({ hint }: { hint: ReactNode }) {
  *  与键盘聚焦显示、鼠标移到说明上不消失、点击/触摸/Enter/空格固定（再按一次
  *  收起）、Esc 收起并把焦点交还按钮。`name` 是按钮的可访问名称（读屏念的是
  *  「查看 X 说明」而不是整段长文）；`children` 是说明正文。
- *  风险、凭据、费用、删除后果、重启与错误类信息不走这里，保持常显。 */
+ *  风险、凭据、费用、删除后果、重启与错误类信息不走这里，保持常显。
+ *  图标用字符而不用 svg：本地服务页有两个既有测试用「页面里没有任何 svg」
+ *  代理「二维码未渲染」，换成 svg 图标会把它们打红，也会破坏这条页面不变量。 */
 export function SettingsInfoButton({ name, children }: { name: string; children: ReactNode }) {
   return (
     <Tooltip label={children} dismissible ariaLabel={name} className="settings-info-button">
-      <Info size={14} aria-hidden="true" />
+      <span className="settings-info-button__glyph" aria-hidden="true">i</span>
     </Tooltip>
   );
 }
