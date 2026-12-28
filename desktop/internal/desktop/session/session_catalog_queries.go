@@ -7,6 +7,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -96,7 +97,7 @@ func WaitChannelBefore(done <-chan struct{}, deadline time.Time) bool {
 
 // ListCatalogSessionsForDirectory pages through every session record of one
 // directory. A stale cursor (the page moved under us) restarts the listing
-// once; a second stale cursor yields an empty result rather than a partial one.
+// once; a second stale cursor fails the read without returning partial rows.
 func ListCatalogSessionsForDirectory(ctx context.Context, catalog *sessioncatalog.Catalog,
 	target sessioncatalog.DirectoryTarget, directory string) ([]sessioncatalog.SessionRecord, error) {
 	for range 2 {
@@ -118,7 +119,7 @@ func ListCatalogSessionsForDirectory(ctx context.Context, catalog *sessioncatalo
 			cursor = page.NextCursor
 		}
 	}
-	return []sessioncatalog.SessionRecord{}, nil
+	return nil, errors.New("session catalog changed during pagination")
 }
 
 // SessionDirectoryForPath is the directory a session path lives in ("" for a

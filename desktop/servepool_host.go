@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -21,6 +22,7 @@ import (
 	"reasonix/internal/secperm"
 	"reasonix/internal/serve"
 	"reasonix/internal/servepool"
+	"reasonix/internal/sessioncatalog"
 )
 
 // ServePoolAddress returns the gateway listen address ("" when disabled).
@@ -183,6 +185,10 @@ func (a *App) globalServePoolSessions() ([]servepool.SessionEntry, error) {
 	return a.servePoolSessionsForRoot("")
 }
 
+// Gateway error messages reach clients verbatim. Keep paths and database
+// details out of the response.
+var errServePoolSessionsUnavailable = errors.New("session directory unavailable, retry later")
+
 // servePoolSessionsForRoot is globalServePoolSessions with the workspace
 // root as a parameter (tl2535): the empty root keeps the exact Global
 // virtual-scope behavior above, and a project root lists that project's
@@ -199,10 +205,19 @@ func (a *App) globalServePoolSessions() ([]servepool.SessionEntry, error) {
 // not mistake "cannot see the data" for "no sessions yet".
 func (a *App) servePoolSessionsForRoot(workspaceRoot string) ([]servepool.SessionEntry, error) {
 	dir := desktopSessionDir(workspaceRoot)
-	if strings.TrimSpace(dir) == "" {
-		return nil, fmt.Errorf("session directory unavailable for workspace root %q", workspaceRoot)
+	target := sessioncatalog.DirectoryTarget{Path: dir, Scope: "global"}
+	if workspaceRoot != "" {
+		target.Scope, target.WorkspaceRoot = "project", workspaceRoot
 	}
-	metas := a.listSessionsFromDir(dir, "")
+	// Publication precedes the first per-directory scan at startup.
+	catalog := a.sessionCatalog.Load()
+	if strings.TrimSpace(dir) == "" || !catalog.CurrentDirectoryScanReady(a.bootContext(), target) {
+		return nil, errServePoolSessionsUnavailable
+	}
+	metas, err := a.listSessionsFromCatalog(catalog, target, "")
+	if err != nil {
+		return nil, errServePoolSessionsUnavailable
+	}
 	// 20261214: resolve topic-group titles once per list call (same helper as
 	// serve/sessions_http.go) so virtual projects carry the same grouping the
 	// desktop sidebar shows. Unfiled topics stay empty.
@@ -284,6 +299,11 @@ func (a *App) servePoolSessionsForRoot(workspaceRoot string) ([]servepool.Sessio
 			}
 		}
 		out = append(out, entry)
+	}
+	// A rescan can move the same directory to another scope during the read.
+	// A topic can keep its original project and still produce a nonempty row.
+	if !catalog.CurrentDirectoryScanReady(a.bootContext(), target) || a.sessionCatalog.Load() != catalog {
+		return nil, errServePoolSessionsUnavailable
 	}
 	return out, nil
 }
