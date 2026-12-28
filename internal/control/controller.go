@@ -3965,12 +3965,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				return false
 			}
 			hoverResets++
-			if !timer.Stop() {
-				select {
-				case <-timer.C:
-				default:
-				}
-			}
+			stopAndDrainAskTimer(timer)
 			timerView.arm(timer, askWait, hoverDeadline)
 			return true
 		}
@@ -3984,18 +3979,8 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 		// says "the user is reading", takeover says "the user is deciding".
 		takeover := false
 		parkTimers := func() {
-			if !timer.Stop() {
-				select {
-				case <-timer.C:
-				default:
-				}
-			}
-			if !budgetTimer.Stop() {
-				select {
-				case <-budgetTimer.C:
-				default:
-				}
-			}
+			stopAndDrainAskTimer(timer)
+			stopAndDrainAskTimer(budgetTimer)
 		}
 		attended := false
 		for !attended {
@@ -4122,12 +4107,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				timerView.pause()
 				// Park: stop and drain so a concurrently-fired expiry cannot
 				// resurface as a stale askTimeout after the hold lands.
-				if !askTimer.Stop() {
-					select {
-					case <-askTimer.C:
-					default:
-					}
-				}
+				stopAndDrainAskTimer(askTimer)
 				log.Printf("[ask-panel] high-risk ask takeover held; the %s autopilot window parked, waiting for the user (tl1408) turn=%s item=%s", askWait, turnID, id)
 				continue
 			}
@@ -4196,12 +4176,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				log.Printf("[ask-panel] high-risk ask re-presented while takeover held; the parked window stays suspended (tl1408) turn=%s item=%s", turnID, id)
 				continue
 			}
-			if !askTimer.Stop() {
-				select {
-				case <-askTimer.C:
-				default:
-				}
-			}
+			stopAndDrainAskTimer(askTimer)
 			timerView.arm(askTimer, askWait, time.Time{})
 			log.Printf("[ask-panel] ask re-presented after session reopen; high-risk wait re-armed for %s (task 178) turn=%s item=%s", askWait, turnID, id)
 		}

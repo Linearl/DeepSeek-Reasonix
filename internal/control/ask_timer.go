@@ -22,6 +22,17 @@ type askTimerWatch struct {
 	window atomic.Pointer[askTimerWindow]
 }
 
+// Takeover, hover, and reconnect can race with expiry. Drain only a tick
+// that is already available before the same Ask loop reuses this timer.
+func stopAndDrainAskTimer(timer *time.Timer) {
+	if !timer.Stop() {
+		select {
+		case <-timer.C:
+		default:
+		}
+	}
+}
+
 // Arm the existing timer, never a second wake-up. Hover can reset the
 // per-question window but cannot move the absolute budget deadline.
 func (w *askTimerWatch) arm(timer *time.Timer, wait time.Duration, limit time.Time) *time.Timer {
