@@ -78,7 +78,7 @@ import { createRafResizeUpdater } from "../lib/resizeDrag";
 import { observeComposerMenuViewport } from "../lib/composerMenuViewport";
 import { composerReservedHeight, resolveComposerContentSizing } from "../lib/composerSizing";
 import { useToast } from "../lib/toast";
-import { readStatusLabel, turnPhaseStatusLabel } from "../lib/readStatus";
+import { isPausedRead, readStatusLabel, turnPhaseStatusLabel } from "../lib/readStatus";
 import { turnTallyLabel } from "../lib/turnToolTally";
 import { type CollaborationMode, type CommandInfo, type ComposerInsertRequest, type ContextInfo, type DirEntry, type EffortInfo, type GoalRuntime, type HistoryMessage, type Mode, type PromptHistoryEntry, type QualityFloor, type SessionMeta, type SessionPointer, type SessionReference, type SlashArgItem, type SlashArgsResult, type ToolApprovalMode, type BalanceInfo, type WireReadStatus } from "../lib/types";
 // tl2173: @ sessions: reuses the contact-name cache (15s TTL) so picking a
@@ -6374,6 +6374,11 @@ export function Composer({
             : running && !suspendedByDecision
               ? [currentToolLabel ? t("composer.executingTool", { tool: currentToolLabel }) : turnPhaseLabel, lastTurnEventAt ? (heartbeatSeconds != null ? t("composer.lastEventAgo", { n: formatRelativeAgeLabel(heartbeatSeconds, t) }) : "—") : ""].filter(Boolean).join(" · ")
               : null;
+  // tl2585: match the visible label. A read takes precedence over the runtime
+  // projection, and a fresh connection must not inherit a stale retry warning.
+  const runStripWarning = readStatusText
+    ? Object.values(readStatuses ?? {}).some((status) => status.active && isPausedRead(status))
+    : !connecting && Boolean(retry || runtimeState.unknown || (!finishing && (runtimeState.kind === "cancelling" || stopRunning)));
   const runMetrics = turnStartAt && (running || turnDoneAt)
     ? (() => {
         const metricsNow = turnDoneAt || now;
@@ -7239,7 +7244,7 @@ export function Composer({
       {retry?.recovery?.waiting && <Suspense fallback={null}><RecoveryWaitBanner key={stopKey} retry={retry} now={now} onStop={() => void handleCancel()} stopDisabled={isStopSettling()} /></Suspense>}
       {pendingFollowup && <div className="composer-guidance-item" role="status">
         <span className="composer-guidance-item__text" title={pendingFollowup.display}>{pendingFollowup.display}</span>
-        <span>{t("runtime.unconfirmed")}</span>
+        <span className="composer-guidance-item__unconfirmed">{t("runtime.unconfirmed")}</span>
       </div>}
       <div
         className={`composer-card${composerHeight !== null || composerResizing ? " composer-card--resized" : ""}${composerAutoExpanded ? " composer-card--autosized" : ""}${composerAutoOverflow ? " composer-card--auto-overflow" : ""}${composerResizing ? " composer-card--resizing" : ""}${running && !finishing && !runtimeState.unknown ? (waitingPrompt ? " composer-card--waiting" : " composer-card--running") : ""}`}
@@ -7267,7 +7272,8 @@ export function Composer({
           onDoubleClick={resetComposerHeight}
         />
         {(readStatusText || (showRunStrip && runStateText)) && (
-          <div ref={composerRunStripRef} className={`composer-run-strip${waitingPrompt ? " composer-run-strip--waiting" : ""}`}>
+          <div ref={composerRunStripRef} className={`composer-run-strip${waitingPrompt ? " composer-run-strip--waiting" : ""}`}
+            data-warning={runStripWarning || undefined}>
             {!finishing && !runtimeState.unknown && <span className="composer-run-strip__dot" aria-hidden="true" />}
             <span className="composer-run-strip__text">{readStatusText || runStateText}</span>
             {/* tl1508b 修①：状态行折叠版迭代——「⋯ N」开合是持久化用户偏好

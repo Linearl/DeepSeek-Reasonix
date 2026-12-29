@@ -218,6 +218,9 @@ for (const [label, before, after] of [
   const { root, calls } = await renderComposer({ running: true, tabId: "t510-stop" });
   ok(stopButton() !== null, "unknown state keeps the stop button visible");
   eq(stopButton()?.disabled, false, "unknown stop button is not disabled by a stale projection");
+  eq(document.querySelector(".composer-run-strip[data-warning] .composer-run-strip__text")?.textContent,
+    en["runtime.unknown"], "unknown runtime is a warning and names the sync problem");
+  eq(document.querySelector(".composer-run-strip__dot"), null, "unknown runtime must not impersonate active work");
   eq(stopButton()?.getAttribute("aria-label"), en["composer.stopUnknownState"], "unknown stop aria-label discloses the degraded state");
   eq(stopButton()?.getAttribute("title"), en["composer.stopUnknownState"], "tl1847 unknown stop hover title matches the degraded-state hint (no tier hints while unknown)");
   await act(async () => {
