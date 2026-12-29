@@ -14,6 +14,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { settingsReadback, settingsViews } from "./settings-readback";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { JSDOM } from "jsdom";
@@ -207,9 +208,6 @@ console.log("\ntask 940 composer approval-select dropdown");
   const goConfig = readFileSync(`${repoRoot}/internal/config/desktop_preferences.go`, "utf8");
   const goEdit = readFileSync(`${repoRoot}/internal/config/edit.go`, "utf8");
   const goRender = readFileSync(`${repoRoot}/internal/config/render.go`, "utf8");
-  // tl2058/tl2065：双 settings 视图结构迁 internal/desktop/settingsview/views.go——并集读（rot154 批2）。
-const goSettingsApp = readFileSync(`${repoRoot}/desktop/settings_app.go`, "utf8") +
-  readFileSync(`${repoRoot}/desktop/internal/desktop/settingsview/views.go`, "utf8");
   const goSettingsPrefs = readFileSync(`${repoRoot}/desktop/binds_settings.go`, "utf8");
   const bridge = readFileSync(`${frontendRoot}/src/lib/bridge.ts`, "utf8");
   const labFlags = readFileSync(`${frontendRoot}/src/lib/labFlags.ts`, "utf8");
@@ -237,12 +235,11 @@ const goSettingsApp = readFileSync(`${repoRoot}/desktop/settings_app.go`, "utf8"
   ok(goRender.includes('{"approvalSelect", LabTierRecommended, []string{"experimental_approval_select"}, "ui"}'),
     "④ tier register: approvalSelect tagged recommended in labFeatureTiers (tl1487 二组②；tl2041 组列随件)");
   // settings view 双侧字段 + 双侧注入（81/123 两视图教训）。
-  ok(goSettingsApp.split('ExperimentalApprovalSelect bool `json:"experimentalApprovalSelect"`').length === 3,
+  ok(settingsViews.split('ExperimentalApprovalSelect bool `json:"experimentalApprovalSelect"`').length === 3,
     "④ settings views: the field is declared in BOTH SettingsView and DesktopStartupSettingsView");
-  ok(goSettingsApp.includes("view.ExperimentalApprovalSelect = cfg.Desktop.ExperimentalApprovalSelect") &&
-     goSettingsApp.includes("ExperimentalApprovalSelect") &&
-     goSettingsApp.includes("cfg.Desktop.ExperimentalApprovalSelect,"),
-    "④ settings views: both injection sites map the switch");
+  const approval = settingsReadback("ExperimentalApprovalSelect", "cfg.Desktop.ExperimentalApprovalSelect");
+  ok(approval.startup, "④ DesktopStartupSettings maps the approval selector");
+  ok(approval.full, "④ Settings maps the approval selector");
   // bridge：声明 + 测试桩。
   ok(bridge.includes("SetExperimentalApprovalSelect(enabled: boolean): Promise<void>;") &&
      // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1）。

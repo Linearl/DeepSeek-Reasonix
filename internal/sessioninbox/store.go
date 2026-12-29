@@ -402,6 +402,20 @@ func (s *Store) snapshotFromManifestLocked(m *manifest, readonly bool) InboxSnap
 // Enqueue durably appends an item. Only returns a receipt after blob+manifest
 // commit succeed. Idempotent keys return the original item.
 func (s *Store) Enqueue(req EnqueueRequest) (InboxReceipt, error) {
+	return s.enqueue(req, nil)
+}
+
+// EnqueueAcceptedSteer commits directly as accepted under the caller's live
+// steer intake gate. publish must only record lock-free ownership so recovery
+// cannot observe an orphan between the commit and the caller's registration.
+func (s *Store) EnqueueAcceptedSteer(req EnqueueRequest, publish func(string)) (InboxReceipt, error) {
+	if publish == nil || req.Intent != IntentSteer || req.InitialState != "" {
+		return InboxReceipt{}, ErrInvalidState
+	}
+	return s.enqueue(req, publish)
+}
+
+func (s *Store) enqueue(req EnqueueRequest, publishSteer func(string)) (InboxReceipt, error) {
 	if s == nil {
 		return InboxReceipt{}, ErrClosed
 	}
@@ -422,11 +436,7 @@ func (s *Store) Enqueue(req EnqueueRequest) (InboxReceipt, error) {
 	if err != nil {
 		return InboxReceipt{}, err
 	}
-	// Task 309: mailbox idempotency defaults ON. With no explicit key the
-	// content fingerprint IS the key, so a retried send (fresh mail id, same
-	// from/thread/body) dedups onto the original delivery instead of
-	// enqueueing a duplicate; differing content under an explicit key still
-	// conflicts below. The pump composes the thread-aware key upstream.
+	// Without an explicit key, deduplicate mailbox retries by content.
 	if idem == "" {
 		idem = "auto:" + requestHash
 	}
@@ -444,14 +454,14 @@ func (s *Store) Enqueue(req EnqueueRequest) (InboxReceipt, error) {
 		return InboxReceipt{}, err
 	}
 	defer release()
-	if s.closed {
-		return InboxReceipt{}, ErrClosed
-	}
-	if s.readonly {
-		return InboxReceipt{}, ErrSchemaReadonly
+	if err := s.mutableLocked(); err != nil {
+		return InboxReceipt{}, err
 	}
 	if receipt, found, err := s.idempotentReceiptLocked(idem, requestHash); err != nil || found {
 		return receipt, err
+	}
+	if publishSteer != nil && s.man.Paused {
+		return InboxReceipt{}, ErrPaused
 	}
 	if byteSize > s.limits.MaxItemBytes {
 		return InboxReceipt{}, ErrItemTooLarge
@@ -466,14 +476,13 @@ func (s *Store) Enqueue(req EnqueueRequest) (InboxReceipt, error) {
 	id := newRandomID()
 	blobName := id
 	now := time.Now().UTC()
-	// tl1357b: a parked-face row is born parked in the same commit — never
-	// queued-first. Uncertain is invisible to NextQueued (dispatch) and to the
-	// tool-gap steer pump while being fully retrievable/resendable.
-	state := StateQueued
+	// Neither a strict steer nor a parked row may ever appear in NextQueued.
+	state, disposition := StateQueued, DispositionQueuedFollowup
 	blockReason := ""
-	if req.InitialState == StateUncertain {
-		state = StateUncertain
-		blockReason = req.InitialBlockReason
+	if publishSteer != nil {
+		state, disposition = StateSteerAccepted, DispositionSteerAccepted
+	} else if req.InitialState == StateUncertain {
+		state, blockReason = StateUncertain, req.InitialBlockReason
 	}
 	meta := InboxItemMeta{
 		ID:          id,
@@ -513,11 +522,14 @@ func (s *Store) Enqueue(req EnqueueRequest) (InboxReceipt, error) {
 		s.removeBlobLocked(blobName)
 		return InboxReceipt{}, err
 	}
+	if publishSteer != nil {
+		publishSteer(id)
+	}
 	snap := s.snapshotLocked()
 	s.notifyLocked(snap)
 	return InboxReceipt{
 		ItemID:      id,
-		Disposition: DispositionQueuedFollowup,
+		Disposition: disposition,
 		Position:    len(next.Items),
 		Paused:      next.Paused,
 		Capacity:    snap.Capacity,

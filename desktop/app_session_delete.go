@@ -192,6 +192,7 @@ func (a *App) clearSessionBuildOptions(tab *WorkspaceTab, snap tabRuntimeSnapsho
 		OnSessionStatus:            a.collabSessionStatus,
 		OnSessionWorkDetail:        a.collabSessionWorkDetail,
 		OnSessionInfo:              a.collabSessionInfo,
+		OnSessionMetadata:          a.collabSessionMetadata,
 		OnSessionGroup:             a.collabSessionGroup,
 		OnSessionGroupMatch:        a.collabSessionGroupMatch,
 		OnSessionVersions:          a.collabSessionVersions,

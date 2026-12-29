@@ -1,3 +1,4 @@
+import type { RuntimeMetaSnapshot } from "./runtimeMeta";
 import type { QuickCommandEntry } from "./settingsViewTypes";
 import type { SessionGroup } from "./sessionCatalogTypes";
 import type { ProviderCatalog } from "./providerCatalogTypes";
@@ -688,7 +689,7 @@ export interface WireFinalReadiness {
 }
 
 // Tab management types (desktop/tabs.go).
-export interface TabMeta extends RemoteTabMetaFields {
+export interface TabMeta extends RemoteTabMetaFields, RuntimeMetaSnapshot {
   id: string;
   tabType?: "session" | "file";
   scope: string;
@@ -711,21 +712,7 @@ export interface TabMeta extends RemoteTabMetaFields {
   label: string;
   ready: boolean;
   runtime?: SessionRuntimeView;
-  running: boolean;
-  /** Unix milliseconds for the currently active foreground turn. */
-  turnStartedAt?: number;
-  pendingPrompt?: boolean;
-  backgroundJobs?: number;
-  cancelRequested?: boolean;
-  cancellable?: boolean;
-  /** 任务461-P7 三级终止: escalation level (1 normal / 2 force grace / 3 force)
-   * and the grace countdown's authoritative end (unix seconds, 0 = none). */
-  stopLevel?: number;
-  stopDeadlineUnix?: number;
-  turnId?: string;
   turnStatus?: TurnStatus;
-  turnEventSeq?: number;
-  turnReplayAfterSeq?: number;
   mode: Mode;
   collaborationMode?: CollaborationMode;
   toolApprovalMode?: ToolApprovalMode;
@@ -3056,7 +3043,6 @@ export interface DesktopStartupSettingsView {
   experimentalOrphanHandling?: boolean;
   // tl1741x：experimentalRuntimeReuse 镜像字段随撤开关退役——运行时复用池
   // 无条件启用，池冷热是唯一变量。
-  sessionCollabHopLimit?: number; // task 204: cross-session chain ceiling (3..1000, default 5)
   /** Task 308-O4: detached idle runtime release threshold in minutes (0 = never release). */
   detachedIdleReleaseMinutes?: number;
   /** tl1286: GC-strategy dial (0 config renders as the effective 100; replaces the retired go_mem_limit_mb). */

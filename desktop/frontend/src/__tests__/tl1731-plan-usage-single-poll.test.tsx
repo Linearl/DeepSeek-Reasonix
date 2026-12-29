@@ -18,7 +18,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
-import { act } from "react";
+import { act, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { LocaleProvider } from "../lib/i18n";
 import { stopPlanUsagePollingForTest, usePlanUsageStore } from "../store/planUsage";
@@ -46,6 +46,7 @@ let seenTabs: (string | undefined)[] = [];
 // 应答落 store），手工 setState 注入会被挂载轮询的桥应答覆盖（那是测试伪影，
 // 生产上桥应答本身就是唯一写入口）。
 let bridgeAnswer: PlanUsageResult = { supported: false, windows: [], note: "unsupported", queriedAt: 0 };
+let bridgeOverride: (() => Promise<PlanUsageResult>) | undefined;
 Object.assign(window, {
   go: {
     main: {
@@ -53,7 +54,7 @@ Object.assign(window, {
         GetProviderPlanUsage: async (tabID?: string) => {
           queries += 1;
           seenTabs.push(tabID);
-          return bridgeAnswer;
+          return bridgeOverride ? bridgeOverride() : bridgeAnswer;
         },
       },
     },
@@ -94,17 +95,31 @@ async function mountBoth(tabId = "tab-a") {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root: Root = createRoot(container);
+  const commits: string[] = [];
+  function CommitProbe() {
+    useLayoutEffect(() => { commits.push(container.textContent ?? ""); });
+    return null;
+  }
+  const surfaces = (id: string) => (
+    <LocaleProvider>
+      <StatusBar context={{ used: 100, window: 1000, sessionTokens: 0 }} running={false} tabId={id} items={["plan"]} />
+      <PlanUsageCard tabId={id} />
+      <CommitProbe />
+    </LocaleProvider>
+  );
   await act(async () => {
-    root.render(
-      <LocaleProvider>
-        <StatusBar context={{ used: 100, window: 1000, sessionTokens: 0 }} running={false} tabId={tabId} items={["plan"]} />
-        <PlanUsageCard tabId={tabId} />
-      </LocaleProvider>,
-    );
+    root.render(surfaces(tabId));
     await sleep(30);
   });
   return {
     chip: () => container.querySelector<HTMLElement>("[data-statusbar-item='plan'] b")?.textContent ?? "",
+    alerts: () => container.querySelectorAll(".plan-usage__alert").length,
+    unavailable: () => container.querySelector('[data-testid="plan-usage-card-unavailable"]') !== null,
+    switchTo: async (id: string) => {
+      commits.length = 0;
+      await act(async () => { root.render(surfaces(id)); });
+      return commits[0];
+    },
     card: () => container.querySelector<HTMLElement>('[data-testid="plan-usage-card"]')?.textContent ?? "",
     dispose: async () => {
       await act(async () => root.unmount());
@@ -135,6 +150,41 @@ const view = (percent: number): PlanUsageResult => ({
   });
   ok(r.chip() === "73%", `chip follows the store update (${r.chip()})`);
   ok(r.card().includes("73%"), "card follows the same update in the same commit");
+  await act(async () => {
+    usePlanUsageStore.setState({ view: view(79.9) });
+  });
+  ok(r.alerts() === 0 && r.chip() === "79%", "below the threshold the number cannot round up into a warning");
+  const annual = { window: "yearly", percent: 80, resetsAt: "" };
+  await act(async () => {
+    usePlanUsageStore.setState({ view: { ...view(12), provider: "MiMo", windows: [...view(12).windows, annual] } });
+  });
+  ok(r.alerts() === 2 && r.chip().endsWith("80%") && r.chip() !== "80%", "annual warning labels the window in the bar and appears on the matching card row");
+  await act(async () => {
+    usePlanUsageStore.setState({ failStreak: 1 });
+  });
+  ok(r.alerts() === 0 && r.chip() === "—" && !r.card().includes("%"), "failed poll hides stale quota without inventing 0%");
+  await act(async () => {
+    usePlanUsageStore.setState({ failStreak: 0, view: view(0) });
+  });
+  ok(r.chip() === "0%" && r.alerts() === 0, "real zero remains visible after recovery");
+  await r.dispose();
+}
+
+{
+  bridgeOverride = async () => { throw new Error("offline"); };
+  const r = await mountBoth("first-failure");
+  ok(r.unavailable() && r.chip() === "—", "first transport failure is visible before the retry limit");
+  bridgeOverride = async () => view(90);
+  await act(async () => { await usePlanUsageStore.getState().refresh(); });
+  ok(r.alerts() === 2, "manual refresh restores warnings");
+  let resolveNext!: (answer: PlanUsageResult) => void;
+  bridgeOverride = () => new Promise<PlanUsageResult>((resolve) => { resolveNext = resolve; });
+  const firstCommit = await r.switchTo("slow-next");
+  ok(firstCommit !== undefined && !firstCommit.includes("90%"), "the first commit hides the outgoing quota before reportTab runs");
+  ok(r.alerts() === 0 && !r.card().includes("90%"), "no quota leaks into another tab while it is loading");
+  await act(async () => { resolveNext(view(15)); });
+  ok(r.chip() === "15%", "new quota replaces the outgoing snapshot");
+  bridgeOverride = undefined;
   await r.dispose();
 }
 

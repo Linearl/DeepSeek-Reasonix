@@ -2479,7 +2479,6 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   SetExperimentalOrphanHandling(enabled: boolean): Promise<void>;
   SetExperimentalOrphanLeaseReclaim(enabled: boolean): Promise<void>;
   SetExperimentalRecoveryOrphanSweep(enabled: boolean): Promise<void>;
-  SetSessionCollabHopLimit(limit: number): Promise<void>;
   // Task 308-O4: detached idle runtime release threshold (minutes; 0 = never).
   SetDetachedIdleReleaseMinutes(minutes: number): Promise<void>;
   // tl1286: GC-strategy dial (0 = follow the Go default, equivalent to 100;

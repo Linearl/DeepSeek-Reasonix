@@ -350,6 +350,56 @@ func TestReplayRejectsUnknownRequiredEventAndAllowsOptionalDiagnostic(t *testing
 	}
 }
 
+func TestSessionMetadataProjectionKeepsLatestValuesAndRejectsEmptyPayload(t *testing.T) {
+	projection, err := Project([]Commit{{Events: []Event{
+		{Kind: "session/metadata", Optional: true, Payload: json.RawMessage(`{"modelRef":"provider/model","effort":"high","approvalMode":"auto"}`)},
+		{Kind: "session/metadata", Optional: true, Payload: json.RawMessage(`{"effort":"low"}`)},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if projection.ModelRef != "provider/model" || projection.Effort != "low" || projection.ApprovalMode != "auto" {
+		t.Fatalf("metadata projection = model %q effort %q approval %q", projection.ModelRef, projection.Effort, projection.ApprovalMode)
+	}
+	_, err = Project([]Commit{{Events: []Event{{Kind: "session/metadata", Optional: true, Payload: json.RawMessage(`{}`)}}}})
+	if !errors.Is(err, ErrDamagedStore) {
+		t.Fatalf("empty metadata projection error = %v, want damaged store", err)
+	}
+}
+
+func TestSessionMetadataProjectionDistinguishesOmittedEffortFromExplicitReset(t *testing.T) {
+	projection, err := Project([]Commit{{Events: []Event{
+		{Kind: "session/metadata", Optional: true, Payload: json.RawMessage(`{"effort":"high"}`)},
+		{Kind: "session/metadata", Optional: true, Payload: json.RawMessage(`{"modelRef":"provider/next"}`)},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if projection.Effort != "high" {
+		t.Fatalf("omitted effort overwrote prior value: got %q, want high", projection.Effort)
+	}
+
+	projection, err = Project([]Commit{{Events: []Event{
+		{Kind: "session/metadata", Optional: true, Payload: json.RawMessage(`{"effort":"high"}`)},
+		{Kind: "session/metadata", Optional: true, Payload: json.RawMessage(`{"effort":""}`)},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if projection.Effort != "" {
+		t.Fatalf("explicit effort reset = %q, want empty", projection.Effort)
+	}
+}
+
+func TestCatalogMetadataCarriesLatestSessionSettings(t *testing.T) {
+	metadata := metadataFromProjection(Manifest{SessionID: "session-1"}, 9, Projection{
+		ModelRef: "provider/model", Effort: "high", ApprovalMode: "auto",
+	})
+	if metadata.Version != 2 || metadata.Effort != "high" || metadata.ApprovalMode != "auto" {
+		t.Fatalf("catalog metadata = version %d effort %q approval %q", metadata.Version, metadata.Effort, metadata.ApprovalMode)
+	}
+}
+
 func TestOpenUsesSingleWriterLeaseAndAdvancesGeneration(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "s")
 	first, err := Open(dir, "s")

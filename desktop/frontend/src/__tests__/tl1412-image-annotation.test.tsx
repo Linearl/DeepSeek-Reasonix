@@ -153,7 +153,7 @@ function installDom() {
   globalThis.CustomEvent = dom.window.CustomEvent;
   globalThis.KeyboardEvent = dom.window.KeyboardEvent;
   globalThis.MouseEvent = dom.window.MouseEvent;
-  globalThis.PointerEvent = dom.window.MouseEvent as unknown as typeof PointerEvent;
+  globalThis.PointerEvent = dom.window.PointerEvent;
   globalThis.InputEvent = dom.window.InputEvent;
   globalThis.MutationObserver = dom.window.MutationObserver;
   globalThis.localStorage = dom.window.localStorage;
@@ -249,13 +249,20 @@ async function unmountViewer(): Promise<void> {
   }
 }
 
-// 指针手势：React 的 onPointerDown 系列按原生事件类型名分发，MouseEvent 载荷
-// 带 clientX/clientY 即可（composer-screenshot 同款 PointerEvent=MouseEvent 折中）。
-async function pointer(canvas: Element, type: "pointerdown" | "pointermove" | "pointerup", x: number, y: number): Promise<void> {
+// jsdom 不把脚本派发的事件注册为系统活动指针。只在当前画布记录捕获请求，
+// 手势本身仍由 React 的指针事件处理器处理。
+async function pointer(canvas: HTMLCanvasElement, type: "pointerdown" | "pointermove" | "pointerup", x: number, y: number): Promise<void> {
+  const pointerId = 41;
+  const captures: number[] = [];
+  if (type === "pointerdown") canvas.setPointerCapture = (id) => { captures.push(id); };
   await act(async () => {
-    canvas.dispatchEvent(new window.MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 }));
+    canvas.dispatchEvent(new window.PointerEvent(type, {
+      bubbles: true, pointerId, pointerType: "mouse", isPrimary: true,
+      clientX: x, clientY: y, button: type === "pointermove" ? -1 : 0, buttons: type === "pointerup" ? 0 : 1,
+    }));
     await flushTimers();
   });
+  if (type === "pointerdown") eq(captures.join(","), String(pointerId), "画布恰好捕获一次当前指针");
 }
 
 async function clickButton(label: string): Promise<HTMLButtonElement | null> {
@@ -271,8 +278,8 @@ function editor(): Element | null {
   return document.querySelector(".image-annotation");
 }
 
-function editorCanvas(): Element | null {
-  return document.querySelector(".image-annotation__canvas");
+function editorCanvas(): HTMLCanvasElement | null {
+  return document.querySelector<HTMLCanvasElement>(".image-annotation__canvas");
 }
 
 function viewerImage(): Element | null {

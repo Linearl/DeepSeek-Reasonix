@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 
 	"reasonix/internal/control"
@@ -24,6 +23,22 @@ type TurnStartView struct {
 	MessageID string `json:"messageId,omitempty"`
 }
 
+type admittedTurnLookup interface {
+	TurnIDForSubmission(string) string
+}
+
+// The reservation can move before or after the status snapshot. Expose a
+// submission only if the turn ledger binds both observations to the same run.
+func desktopTurnIDs(tab *WorkspaceTab, turnID string) (string, string) {
+	if turnID != "" && tab != nil && tab.Sink != nil {
+		submission := tab.Sink.SubmissionIDSnapshot()
+		if lookup, ok := tab.Ctrl.(admittedTurnLookup); ok && submission != "" && lookup.TurnIDForSubmission(submission) == turnID {
+			return turnID, submission
+		}
+	}
+	return turnID, ""
+}
+
 // validatePromptIdentity fences a decision to the runtime and turn that
 // rendered its card. It is intentionally shared by every decision surface;
 // callers must still resolve the prompt on the same controller instance.
@@ -42,21 +57,24 @@ func (a *App) validatePromptIdentity(tabID, turnID, runtimeEpoch string) (contro
 	return ctrl, nil
 }
 
-// stoppableCtrl resolves the controller a Stop request targets. Only an idle
-// tab is rejected; a stale turn id is logged and the active work still stops.
-func (a *App) stoppableCtrl(tabID, turnID string) (control.SessionAPI, error) {
-	tab, ctrl := a.tabAndCtrlByID(tabID)
-	if ctrl == nil {
-		return nil, a.workspaceNotReadyErr(tab)
+// Capture the target without activating/rebinding an idle tab. The controller
+// must check it again when it selects the cancellation handle.
+func (a *App) desktopStopTarget(tabID, turnID string) (*gatewayTabActionTarget, error) {
+	target := a.gatewayActionTarget(tabID)
+	if target == nil {
+		return nil, a.workspaceNotReadyErr(nil)
 	}
-	status := ctrl.RuntimeStatus()
+	if target.ctrl == nil {
+		return nil, a.workspaceNotReadyErr(target.tab)
+	}
+	status := target.ctrl.RuntimeStatus()
 	if !status.Running && !status.Cancellable {
 		return nil, errTurnNotRunning
 	}
-	if turnID = strings.TrimSpace(turnID); turnID != status.TurnID {
-		slog.Info("desktop: stop targeted a stale turn id; interrupting the active turn", "tab", tabID, "requested", turnID, "active", status.TurnID)
+	if turnID == "" || turnID != status.TurnID {
+		return nil, errStopTurnChanged
 	}
-	return ctrl, nil
+	return target, nil
 }
 
 // StartTurnForTab is the turn-id-aware replacement for SubmitToTab. Existing
@@ -81,7 +99,7 @@ func (a *App) StartTurnForTab(tabID, input, submissionID string) (TurnStartView,
 	// submitToTabResult 已带回 admit 的那个控制器的 turn id，此处为权威；向
 	// 重解析出的控制器查询只在回执缺失时回退（老调用方/非 Controller 实现）。
 	turnID := result.TurnID
-	if admitted, ok := ctrl.(interface{ TurnIDForSubmission(string) string }); ok && turnID == "" {
+	if admitted, ok := ctrl.(admittedTurnLookup); ok && turnID == "" {
 		turnID = admitted.TurnIDForSubmission(submissionID)
 	}
 	if strings.TrimSpace(turnID) == "" {
@@ -121,40 +139,25 @@ func (a *App) StartTurnForTab(tabID, input, submissionID string) (TurnStartView,
 // reconcile its runtime view instead of reporting a failed Stop.
 var errTurnNotRunning = &inboxCodedError{code: "turn_not_running", cause: errors.New("no turn is running")}
 
-// InterruptTurnForTab stops the tab's active work. Stop is a session-level
-// request: a turn id from a stale button still interrupts whatever is running
-// now, because an unstoppable turn is worse than stopping its replacement.
-//
-// tl1304 ②: this is the desktop stop button's real first-press path. It used
-// to call the bare Cancel(), which never armed the 任务461-P7 ④ 保底 timer — a
-// turn that ignored the graceful cancel then sat at L1 forever and the
-// automatic grace→force escalation never came (and the UI-side L2/L3 presses
-// were locked out on top of it by the cancellable veto, tl1304 ①). CancelStop
-// is the single escalation entry — level None → L1 graceful cancel + the 30s
-// no-response fallback timer; Normal with a live turn → L2 force grace;
-// Grace → L3 force — so every press, from any surface, advances the same
-// state machine. Controllers without the escalation half (older builds,
-// fakes) keep the ordinary cancel, the same fallback CancelStopForTab uses.
-// tl1514 验收③: that fallback is logged, never silent — the degradation is
-// the one trace that explains a stop that stayed L1 forever.
+var errStopTurnChanged = &inboxCodedError{code: "turn_changed", cause: errors.New("the requested turn is no longer active")}
+
+// InterruptTurnForTab advances the same three levels as CancelStopForTab,
+// but never converts a stale turn button into an untargeted session stop.
 func (a *App) InterruptTurnForTab(tabID, turnID string) error {
-	ctrl, err := a.stoppableCtrl(tabID, turnID)
+	turnID = strings.TrimSpace(turnID)
+	target, err := a.desktopStopTarget(tabID, turnID)
 	if err != nil {
 		return err
 	}
-	if esc, ok := ctrl.(interface{ CancelStop() }); ok {
-		esc.CancelStop()
-		return nil
+	stopper, ok := target.ctrl.(boundStopController)
+	if !ok {
+		return errStopTurnChanged
 	}
-	// tl1999 (CodeQL go/clear-text-logging #347): same degradation log shape
-	// as CancelStopForTab — see controllerFamilyForLog there. Any value
-	// derived from the (sensitive-tainted) controller object graph keeps the
-	// flow to the logger sink alive; the family constant cuts it.
-	slog.Warn("desktop: escalation interface missing; stop fell back to the plain cancel (tl1514 验收③)",
-		"tab_id", tabID, "turn_id", turnID,
-		"controller_family", controllerFamilyForLog(ctrl),
-		"action", "plain_cancel_no_ladder")
-	ctrl.Cancel()
+	if _, matched := stopper.CancelStopIfTurn(turnID, target.path, func() func() {
+		return target.lockStopBinding(a, tabID)
+	}); !matched {
+		return errStopTurnChanged
+	}
 	return nil
 }
 
@@ -162,11 +165,23 @@ func (a *App) InterruptTurnForTab(tabID, turnID string) error {
 // Composer when it also discards queued follow-ups.
 func (a *App) InterruptTurnWithInboxItemsForTab(tabID, turnID string, itemIDs []string) (InboxCancelResultView, error) {
 	view := InboxCancelResultView{DiscardedItemIDs: []string{}}
-	ctrl, err := a.stoppableCtrl(tabID, turnID)
+	turnID = strings.TrimSpace(turnID)
+	target, err := a.desktopStopTarget(tabID, turnID)
 	if err != nil {
 		return view, err
 	}
-	result, err := ctrl.CancelWithInboxItemsResult(itemIDs, "desktop")
+	stopper, ok := target.ctrl.(interface {
+		CancelWithInboxItemsIfTurn(string, string, []string, string, func() func()) (control.InboxCancelResult, error)
+	})
+	if !ok {
+		return view, errStopTurnChanged
+	}
+	result, err := stopper.CancelWithInboxItemsIfTurn(turnID, target.path, itemIDs, "desktop", func() func() {
+		return target.lockStopBinding(a, tabID)
+	})
+	if errors.Is(err, control.ErrInboxSessionChanged) {
+		return view, errStopTurnChanged
+	}
 	if err != nil {
 		return view, inboxWailsError(err)
 	}

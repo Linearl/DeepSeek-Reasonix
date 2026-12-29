@@ -4358,7 +4358,6 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     async SetExperimentalOrphanHandling() {},
     async SetExperimentalOrphanLeaseReclaim() {},
     async SetExperimentalRecoveryOrphanSweep() {},
-    async SetSessionCollabHopLimit() {},
     async SetDetachedIdleReleaseMinutes() {},
     async SetGCPercent() {},
     async SetDesktopAlertLogRetentionDays() {},

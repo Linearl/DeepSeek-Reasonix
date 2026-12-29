@@ -103,9 +103,8 @@ func TestTurnRuntimeAPIRoutesStopAnswerAndReplayByExactTurn(t *testing.T) {
 	}
 }
 
-// A Stop button rendered for an earlier turn must still stop the turn that is
-// running now; only an idle tab is reported back, with a stable code.
-func TestInterruptTurnForTabStopsActiveWorkDespiteStaleTurnID(t *testing.T) {
+// A stale stop is rejected. An explicit session stop still works.
+func TestInterruptTurnForTabRejectsStaleTurnID(t *testing.T) {
 	dir := t.TempDir()
 	runner := &exactTurnRunner{started: make(chan struct{})}
 	sink := newTabSink("tab", nil, context.Background())
@@ -139,8 +138,14 @@ func TestInterruptTurnForTabStopsActiveWorkDespiteStaleTurnID(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("turn runner did not start")
 	}
-	if err := app.InterruptTurnForTab(tab.ID, "turn_stale"); err != nil {
-		t.Fatalf("stale-id stop = %v, want the active turn interrupted", err)
+	if err := app.InterruptTurnForTab(tab.ID, "turn_stale"); !errors.Is(err, errStopTurnChanged) {
+		t.Fatalf("stale-id stop = %v, want %v", err, errStopTurnChanged)
+	}
+	if st := ctrl.RuntimeStatus(); !st.Running || st.CancelRequested || st.StopLevel != control.StopLevelNone {
+		t.Fatalf("stale request reached the active turn: %+v", st)
+	}
+	if err := app.CancelStopForTab(tab.ID); err != nil {
+		t.Fatalf("explicit session stop: %v", err)
 	}
 	select {
 	case done := <-terminal:
@@ -148,7 +153,7 @@ func TestInterruptTurnForTabStopsActiveWorkDespiteStaleTurnID(t *testing.T) {
 			t.Fatalf("terminal status = %q, want interrupted", done.Status)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("turn did not reach terminal state after stale-id stop")
+		t.Fatal("turn did not reach terminal state after session stop")
 	}
 }
 
@@ -306,6 +311,12 @@ func (r *wedgedTurnRunner) Run(ctx context.Context, _ string) error {
 }
 
 func TestInterruptTurnForTabDrivesStopEscalationLevels(t *testing.T) {
+	t.Run("same_button", func(t *testing.T) { testStopEscalationLevels(t, false) })
+	t.Run("session_third_press", func(t *testing.T) { testStopEscalationLevels(t, true) })
+}
+
+func testStopEscalationLevels(t *testing.T, sessionThird bool) {
+	t.Helper()
 	// tl1789: t.TempDir's RemoveAll raced the turn-settle session write on
 	// Windows ("directory is not empty" fails the whole test). Manage the dir
 	// manually with a retrying removal registered FIRST (runs LAST — after
@@ -325,13 +336,19 @@ func TestInterruptTurnForTabDrivesStopEscalationLevels(t *testing.T) {
 	})
 	runner := &wedgedTurnRunner{started: make(chan struct{}, 1), release: make(chan struct{})}
 	sink := newTabSink("tab", nil, context.Background())
-	sink.SetBotSink(event.FuncSink(func(event.Event) {}))
+	done := make(chan struct{})
+	sink.SetBotSink(event.FuncSink(func(e event.Event) {
+		if e.Kind == event.TurnDone {
+			close(done)
+		}
+	}))
 	ctrl := control.New(control.Options{
 		Runner: runner, Sink: sink, SessionDir: dir,
 		SessionPath: filepath.Join(dir, "session.jsonl"),
 	})
 	t.Cleanup(ctrl.Close)
-	t.Cleanup(func() { close(runner.release) })
+	release := sync.OnceFunc(func() { close(runner.release) })
+	t.Cleanup(release)
 	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, Sink: sink}
 	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
 	setSinkApp(sink, app)
@@ -359,7 +376,8 @@ func TestInterruptTurnForTabDrivesStopEscalationLevels(t *testing.T) {
 
 	// 1st press: L1 graceful cancel + the 30s 保底 armed. The bare cancel this
 	// entry used before left StopLevel at None forever.
-	if err := app.InterruptTurnForTab(tab.ID, "turn_stale"); err != nil {
+	turnID := ctrl.RuntimeStatus().TurnID
+	if err := app.InterruptTurnForTab(tab.ID, turnID); err != nil {
 		t.Fatalf("first press: %v", err)
 	}
 	waitStopLevelAtLeast(control.StopLevelNormal, "first press must arm L1 (CancelStop entry)")
@@ -370,7 +388,7 @@ func TestInterruptTurnForTabDrivesStopEscalationLevels(t *testing.T) {
 	}
 
 	// 2nd press through the same entry: L2 force grace with a countdown.
-	if err := app.InterruptTurnForTab(tab.ID, "turn_stale"); err != nil {
+	if err := app.InterruptTurnForTab(tab.ID, turnID); err != nil {
 		t.Fatalf("second press: %v", err)
 	}
 	waitStopLevelAtLeast(control.StopLevelGrace, "second press must open the L2 force grace")
@@ -378,8 +396,15 @@ func TestInterruptTurnForTabDrivesStopEscalationLevels(t *testing.T) {
 		t.Fatalf("L2 must carry a future countdown deadline, got %d", st.StopDeadlineUnix)
 	}
 
-	// 3rd press through the other surface (CancelStopForTab): same machine → L3.
-	app.CancelStopForTab(tab.ID)
+	// The exact button and the explicit session stop share the same ladder.
+	if sessionThird {
+		err = app.CancelStopForTab(tab.ID)
+	} else {
+		err = app.InterruptTurnForTab(tab.ID, turnID)
+	}
+	if err != nil {
+		t.Fatalf("third press: %v", err)
+	}
 	waitStopLevelAtLeast(control.StopLevelForce, "third press must fire L3 force")
 	select {
 	case <-agent.StopForceDone(runner.bodyCtx):
@@ -387,17 +412,38 @@ func TestInterruptTurnForTabDrivesStopEscalationLevels(t *testing.T) {
 		t.Fatal("L3 must fire the executor force signal")
 	}
 
-	// tl1789: closing release (cleanup, LIFO-first) lets the wedged runner
-	// return and the turn settle asynchronously — the settle path writes
-	// session state into the TempDir while t.TempDir's RemoveAll (registered
-	// first, runs last) is deleting it. Windows unlink semantics turn that
-	// race into "directory is not empty" and fail the whole test. Join the
-	// settle before returning so cleanup always sees a quiescent dir.
-	settleDeadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(settleDeadline) {
-		if !ctrl.RuntimeStateSnapshot().Running {
+	// Release only after observing L3. A wait before cleanup cannot prove
+	// settlement when cleanup itself is what unblocks the simulated tool.
+	release()
+	deadline := time.After(5 * time.Second)
+	select {
+	case <-done:
+	case <-deadline:
+		t.Fatal("turn did not finish after the wedged tool returned")
+	}
+	if boundary, pending := ctrl.TurnFinishingDone(); pending {
+		select {
+		case <-boundary:
+		case <-deadline:
+			t.Fatal("turn settlement stalled after TurnDone")
+		}
+	}
+	// TurnFinishingDone closes before the final projection is committed.
+	// Wait for the published state too, sharing the same five-second budget.
+	tick := time.NewTicker(5 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		st := ctrl.RuntimeStateSnapshot()
+		if !st.Running && st.Phase == "idle" {
+			if st.CancelRequested || st.StopLevel != control.StopLevelNone || st.StopDeadlineUnix != 0 {
+				t.Fatalf("idle projection retained cancel=%v level=%d deadline=%d", st.CancelRequested, st.StopLevel, st.StopDeadlineUnix)
+			}
 			break
 		}
-		time.Sleep(5 * time.Millisecond)
+		select {
+		case <-deadline:
+			t.Fatalf("released turn did not settle: phase=%s running=%v", st.Phase, st.Running)
+		case <-tick.C:
+		}
 	}
 }

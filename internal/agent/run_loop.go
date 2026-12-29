@@ -63,6 +63,7 @@ func (a *Agent) beginRunTurn(ctx context.Context, input string, pinned pinnedRev
 	// budgets) lives in taskRuntime and is reconciled there.
 	a.stragglers.drain(ctx, parallelStragglerGrace)
 	a.turn = turnRuntime{}
+	a.resetTodoCancelBaseline()
 	// Task 406: the previous Run ended on a deadline and this one is starting
 	// anyway - log the continuation so "fence blocked" and "timeout-then-
 	// continued" are distinguishable in the log, not guessed from a static tail.

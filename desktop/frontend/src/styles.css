@@ -8545,6 +8545,13 @@ body > .mermaid-diagram--fullscreen {
   opacity: 0;
   transition: opacity 0.2s ease;
 }
+/* tl2548: the viewer is portaled under .chat-pane. Hide layout splitters for
+   its lifetime so their resize hit areas and divider paint cannot cross it. */
+.layout:has(.image-viewer-backdrop) .sidebar-resizer,
+.layout:has(.image-viewer-backdrop) .workspace-panel-resizer {
+  visibility: hidden;
+  pointer-events: none;
+}
 .image-viewer--enter {
   opacity: 1;
 }
@@ -12647,6 +12654,15 @@ button.statusbar__mcp:focus-visible {
 .statusbar__requests,
 .statusbar__elapsed {
   min-width: 0;
+}
+.plan-usage__alert {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  white-space: nowrap;
 }
 .statusbar__plan b.statusbar__plan-value--notice {
   color: var(--warn);
@@ -46827,14 +46843,25 @@ button.statusbar__mcp:focus-visible {
 }
 .channel-chat__member {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding: 4px 6px;
   border: 1px solid var(--border-soft, var(--border));
   border-radius: var(--radius-md);
 }
+.channel-chat__memberactions {
+  display: flex;
+  flex: 0 0 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.channel-chat__memberactions:empty {
+  display: none;
+}
 .channel-chat__membername {
-  flex: 1;
+  flex: 1 1 8em;
   min-width: 0;
   font-size: var(--text-sm);
   overflow: hidden;

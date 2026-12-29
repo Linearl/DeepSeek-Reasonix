@@ -356,7 +356,7 @@ func (s *SubscribeService) EnsureStarted() {
 		if mailDir == "" {
 			mailDir = config.SessionCollabMailDir()
 		}
-		mail := sessioncollab.NewMailStoreWithHopLimit(mailDir, s.cfg.hopLimit())
+		mail := sessioncollab.NewSessionMailStore(mailDir)
 		// task 461 P1: the push loop's lifecycle ctx rides into the lock wait —
 		// Stop() ends a contended acquire instead of leaving it to the budget.
 		deliver = func(msg sessioncollab.MailMessage) error {

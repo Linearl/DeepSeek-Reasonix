@@ -19,6 +19,7 @@ import { UserMessage } from "../components/Message";
 import { LocaleProvider } from "../lib/i18n";
 import {
   collabDisplayLabel,
+  collabDirectoryLabel,
   refreshCollabContactNames,
   rememberCollabContactNames,
   resetCollabContactNamesForTest,
@@ -116,6 +117,10 @@ async function main() {
     ok(long.startsWith("sc_") && long.endsWith("3333"), "truncated id keeps head and tail for recognition");
     eq(shortContactId("sc_short"), "sc_short", "short contact_id renders as-is");
     eq(shortContactId("   "), "(未知会话)", "empty contact_id degrades to a placeholder, never blank");
+    eq(collabDirectoryLabel(FROM_ID, "  ", "用途说明"), "用途说明", "blank title falls back to readable purpose");
+    eq(collabDirectoryLabel(FROM_ID, FROM_ID, ""), shortContactId(FROM_ID), "machine id title and blank purpose degrade to short id");
+    eq(collabDirectoryLabel(FROM_ID, ` ${FROM_ID} `, "sc_aaaa1111bbbb2222cccc3333"), shortContactId(FROM_ID), "machine ids are never used as names");
+    eq(collabDirectoryLabel(FROM_ID, "开发主对话", "purpose"), "开发主对话", "readable directory title has priority");
   }
 
   // ── 名单解析：有名用名 / 无名降级 / 改名同步 ─────────────────────

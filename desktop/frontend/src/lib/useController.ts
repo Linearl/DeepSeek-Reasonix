@@ -13,13 +13,12 @@ import { app, onEffortApplying, onEffortSettled, onEvent, onModelApplying, onRea
 import { clearEffortApplying, handleEffortApplyingEvent, handleEffortSettledEvent } from "../store/effortApplying";
 import { clearModelApplying, handleModelApplyingEvent } from "../store/modelApplying";
 import { invalidateCache } from "./composerHistory";
-import { formatInboxCancelError } from "./inboxError";
 import { hydrateQueuedGuidanceBubbles, missingQueuedGuidanceBubbles } from "./inboxSurfaceReconcile";
 import { settleForkConversationForTab } from "./forkWorktree";
 import type { MessageActionScope, MessageActionState } from "./messageActions";
 import { mergeRateBand, type AggregatedRateBand } from "./costRateBand";
 import { accumulateTurnCost, normalizeTurnCurrencyCode, sumTurnCostBuckets } from "./costReadout";
-import { requestSessionCancel, type CancelOutcome } from "./inboxCancel";
+import { useTurnCancel } from "./useTurnCancel";
 import { answerPromptForActiveTurn, normalizeTurnSubmit, resolveActiveTurnId, resolvePromptForTab } from "./inboxSubmit";
 import { findTabAfterSubmitFailure, reduceManagementConfirmation, reduceSubmitDegraded, reduceSubmitFailure } from "./turnSubmissionFailure";
 import { formatContextMaintenanceNotice, isNewMaintenanceOperation, rememberMaintenanceOperation } from "./contextMaintenanceTypes";
@@ -32,6 +31,7 @@ import { replayPendingPromptsForActiveTab } from "./promptReplay";
 import { decideActivationPrompt, describeAskReceipt, judgeAskArrival, judgePromptFenceArrival, judgePromptGoneError, shouldReplayPendingPromptsAfterHydrate, type AskArrivalVerdict } from "./askPanelGate";
 import { reportBootHydrateArrival } from "./bootTimeline";
 import { createRafBatch } from "./rafBatch";
+import { returningTools, reconcileLiveTools, toolPageOwner, settledPageTools } from "./liveToolHistory";
 import { foregroundRunningFromRuntimeMeta, type RuntimeMetaSnapshot } from "./runtimeMeta";
 import { aliasActivationRequest, noteActivationRequested, noteActivationSettled, noteActivationStarted } from "./sessionDiagnostics";
 import { currentSwitchSeq, isSessionMonitorEnabled, noteBeginSwitch, noteEviction, noteHydrateDecision, noteStageTiming, reportStageSummary } from "./sessionMonitor";
@@ -47,7 +47,7 @@ import { getTranscriptStore } from "./transcriptStore";
 import { recordFrontendDiagnostic } from "./frontendDiagnosticBridge";
 import { setDraftRewriteTraceSink } from "./draftRewriteTraceBridge";
 import { uiPerfTracker } from "./uiPerf";
-import { getLocale, t } from "./i18n";
+import { t } from "./i18n";
 // tl1911/tl1913 唯一真相源：显示读数族的双密度估算只经此入口（禁裸 `/ 4`）。
 import {
   estimateRawTokensFromChars,
@@ -80,10 +80,10 @@ import { upsertReadPause } from "./readPause";
 import { applyHydrateErrorState, HYDRATE_WATCHDOG_MS, hydrateFailureDetail, hydratePlaceholderItems as resolveHydratePlaceholders, hydrateWatchdogShouldFire } from "./hydrateErrorState";
 import { HISTORY_AUTO_RETRY_LIMIT, runBoundedAutoRetry } from "./historyAutoRetry";
 import { isHostRecoveryGuidance } from "./hostRecoverySteer";
-import { activeTabHydrationPlan, callerSkipOwesFreshnessGate, canAdoptUnboundLiveSurface, countSameIdDuplicates, duplicateLiveItemIds, explainReusableCache, fillChunkStartTurn, fingerprintMatchesMeta, hasResidentSnapshotForEmptySurface, hasReusableCachedTranscript, HISTORY_FILL_CHUNK_ITEMS, HISTORY_TAIL_FIRST_TURNS, hydratedHistoryApplyMode, isStaleResidentProjection, planHistoryFillChunks, projectionNewerThanResident, residentPageHeavy, residentSurfaceFresh, retainedLiveTail, sameSessionHydrateIdentity, sameSessionPlaceholderItems, sessionChangedReloadNeeded, shouldPreferResidentHistory, type HydrateSurfacePolicy } from "./hydrateHistoryApply";
+import { activeTabHydrationPlan, callerSkipOwesFreshnessGate, canAdoptUnboundLiveSurface, countSameIdDuplicates, duplicateLiveItemIds, explainReusableCache, fillChunkStartTurn, fingerprintMatchesMeta, hasResidentSnapshotForEmptySurface, hasReusableCachedTranscript, HISTORY_FILL_CHUNK_ITEMS, HISTORY_TAIL_FIRST_TURNS, hydratedHistoryApplyMode, isStaleResidentProjection, openTopicCache, planHistoryFillChunks, projectionNewerThanResident, residentPageHeavy, residentSurfaceFresh, retainedLiveTail, sameSessionHydrateIdentity, sameSessionPlaceholderItems, sessionChangedReloadNeeded, shouldPreferResidentHistory, type HydrateSurfacePolicy } from "./hydrateHistoryApply";
 import { effectiveMaxResidentSessions } from "./resourceBudgets";
 import { prefetchMruTabs, type PrefetchCandidate } from "./transcriptPrefetch";
-import { hydrateIdentityCurrent } from "./sessionIdentity";
+import { hydrateIdentityCurrent, olderSessionGeneration, sameGeneration, sessionRefresh } from "./sessionIdentity";
 import { historyPageRequestBudget } from "./historyPaging";
 import { createUniqueItemIDAllocator } from "./historyItemIds";
 import { withRemoteProviderUnreachable, withRemoteTurnInterrupted } from "./remoteTurnState";
@@ -362,7 +362,7 @@ export function applyFinalizeStallFlip(s: State): State {
     turnActive: false,
     turnPhase: undefined,
     pendingPrompt: false,
-    cancelRequested: false,
+    ...clearedTurnStop,
     cancellable: false,
     finalizeStall: true,
     turnLifecycleObservedAt: promptEventClock(),
@@ -916,6 +916,7 @@ export type Item =
   | {
       kind: "tool";
       id: string;
+      turnId?: string;
       name: string;
       args: string;
       readOnly: boolean;
@@ -1141,8 +1142,11 @@ export interface State extends ReadStatusHost {
   live?: LiveStream;
   pendingUser?: string;
   pendingSubmissionId?: string;
+  /** The host acknowledged a submission without a turn ID. Only that submission may be stopped. */
+  awaitingTurnSubmissionId?: string;
   deliveryRecoveryActive: boolean;
   discardTurn?: boolean;
+  discardSubmissionId?: string;
   turnStartAt: number;
   turnDoneAt: number;
   turnLifecycleObservedAt?: number;
@@ -1315,16 +1319,18 @@ type NavigationSourceSnapshot = {
   tab?: TabMeta;
   tabPromise?: Promise<TabMeta | undefined>;
 };
+// Stop escalation belongs to one turn. The final cancel probe can finish
+// before turn_done, leaving no subsequent ListTabs read to reset its tier.
+const clearedTurnStop = { awaitingTurnSubmissionId: undefined, cancelRequested: false, stopLevel: 0, stopDeadlineUnix: 0 } as const;
+
 export const initialState: State = {
   items: [],
   running: false,
   turnActive: false,
   pendingPrompt: false,
   backgroundJobs: 0,
-  cancelRequested: false,
+  ...clearedTurnStop,
   cancellable: false,
-  stopLevel: 0,
-  stopDeadlineUnix: 0,
   queuedFollowup: false,
   activeTurnId: undefined,
   assistantSegmentOrdinal: 0,
@@ -1445,7 +1451,7 @@ export function metaFromTab(tab: TabMeta, existing?: Meta): Meta {
     sessionPath: tab.sessionPath !== undefined ? tab.sessionPath : existing?.sessionPath,
     sessionRevision: tab.sessionRevision !== undefined ? tab.sessionRevision : existing?.sessionRevision,
     sessionDigest: tab.sessionDigest !== undefined ? tab.sessionDigest : existing?.sessionDigest,
-    sessionGeneration: tab.sessionGeneration !== undefined ? tab.sessionGeneration : existing?.sessionGeneration,
+    sessionGeneration: tab.sessionGeneration ?? (tab.sessionPath === undefined ? existing?.sessionGeneration : undefined),
     // tl2024: checkpoint drift verdict rides the tab meta push; pass-through
     // keeps the reference stable between pushes that don't change it.
     sessionCheckpointDrift: tab.sessionCheckpointDrift !== undefined ? tab.sessionCheckpointDrift : existing?.sessionCheckpointDrift,
@@ -1653,7 +1659,7 @@ type Action =
   // stop_receipt=停止按钮命中「后端已无活回合」（tl1304 ③ no-op receipt 的
   // 前端消费面）时的即时收敛。两条路径共用同一 reducer 面。
   | { type: "turn_finalize_stall"; reason?: "sweep" | "stop_receipt" }
-  | { type: "backend_status"; running: boolean; turnStartedAt?: number; pendingPrompt?: boolean; backgroundJobs?: number; cancelRequested?: boolean; cancellable?: boolean; turnId?: string; turnStatus?: string; snapshotAt?: number; runtimeEpoch?: string; turnEventSeq?: number; stopLevel?: number; stopDeadlineUnix?: number }
+  | { type: "backend_status"; running: boolean; turnStartedAt?: number; pendingPrompt?: boolean; backgroundJobs?: number; cancelRequested?: boolean; cancellable?: boolean; turnId?: string; turnSubmissionId?: string; turnStatus?: string; snapshotAt?: number; runtimeEpoch?: string; turnEventSeq?: number; stopLevel?: number; stopDeadlineUnix?: number }
   | { type: "cancel_requested" }
   | { type: "meta"; meta: Meta }
   | { type: "optimistic_meta"; meta: Meta }
@@ -1699,7 +1705,7 @@ type Action =
   | { type: "ask_submit_succeeded"; id: string; epoch: number }
   | { type: "submit_prompt_failed"; id: string; epoch: number }
   | { type: "controller_rebuilt" }
-  | { type: "reset" }
+  | { type: "reset"; tools?: ToolItem[] }
   | { type: "context_panel_refresh" };
 
 function backendStatusFromRuntimeMeta(meta: RuntimeMetaSnapshot): Extract<Action, { type: "backend_status" }> {
@@ -1713,6 +1719,7 @@ function backendStatusFromRuntimeMeta(meta: RuntimeMetaSnapshot): Extract<Action
     cancelRequested: Boolean(meta.cancelRequested),
     cancellable: foregroundRunning,
     turnId: meta.turnId,
+    turnSubmissionId: meta.turnSubmissionId,
     turnStatus: meta.turnStatus,
     runtimeEpoch: meta.runtime?.epoch, turnEventSeq: meta.turnEventSeq,
     stopLevel: meta.stopLevel ?? 0,
@@ -2172,7 +2179,8 @@ function resetTurnTiming(now = Date.now()): Pick<State, "turnStartAt" | "turnDon
 
 function confirmPendingUser(s: State, submissionId: string | undefined): State {
   if (!submissionId || s.pendingSubmissionId !== submissionId) return s;
-  return { ...s, pendingUser: undefined, pendingSubmissionId: undefined };
+  return { ...s, pendingUser: undefined, pendingSubmissionId: undefined,
+    awaitingTurnSubmissionId: s.running && !s.activeTurnId ? submissionId : undefined };
 }
 
 // tl2256 R4 (B1 桌面直发身份链回送)：受理回执（turn_admitted）或受理帧
@@ -2496,22 +2504,38 @@ function reportAskPanelReceipt(e: WireEvent): void {
   reportFrontendLog("ask-panel", "ask received", detail);
 }
 
+// A withdrawal can miss its terminal frame. Suppress only the withdrawn
+// submission, so a successor arriving through a poll or stream can still render.
+function releaseWithdrawal(s: State, turnId?: string, submissionId?: string): State {
+  if (!s.discardTurn || (turnId && (s.activeTurnId ? s.activeTurnId === turnId :
+      !s.discardSubmissionId || s.discardSubmissionId === submissionId))) return s;
+  return { ...s, ...clearedTurnStop, discardTurn: false, discardSubmissionId: undefined,
+    lastTurnDoneAt: Math.max(Date.now(), s.lastTurnDoneAt + 1) };
+}
+
 function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State {
   // 任务1015：turn 活动心跳（后端事件到达时间，供「正在执行 <工具>」+ 心跳展示）。
   // 任务1020：改用 Date.now()（epoch 毫秒）——该字段只供展示层与 useTick 的
   // now（Date.now()）相减；此前 promptEventClock()（performance.now()，页面
   // 起点毫秒，只可与自身比较）与 now 混用得出 10^9 量级秒数。
   if (TURN_ACTIVITY_KINDS.has(e.kind)) s = { ...s, lastTurnEventAt: Date.now() };
+  if (e.kind === "turn_done" && e.turnId && s.activeTurnId && e.turnId !== s.activeTurnId) return s;
+  if (s.discardTurn && e.kind === "turn_started" && e.turnId && e.turnId !== s.lastTurnIdAtDone) {
+    s = releaseWithdrawal(s, e.turnId, e.submissionId);
+  }
   if (s.discardTurn) {
     if (e.kind === "turn_done") {
       return {
         ...s,
         items: applyTurnCheckpoint(s.items, e.submissionId, e.checkpointTurn),
+        // A withdrawn submission may have never acquired a visible turn ID.
+        lastTurnDoneAt: Math.max(Date.now(), s.lastTurnDoneAt + 1),
         discardTurn: false,
+        discardSubmissionId: undefined,
         running: false,
         turnActive: false,
         pendingPrompt: false,
-        cancelRequested: false,
+        ...clearedTurnStop,
         cancellable: false,
         queuedFollowup: false,
         turnLifecycleObservedAt: promptEventClock(),
@@ -2602,9 +2626,11 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       // immediately so the user sees their message + a blinking cursor the
       // instant the backend acknowledges the turn — no dead gap waiting for
       // the first text/reasoning token.
-      const startsNewTurn = s.assistantSegmentOrdinal === 0
-        || !s.turnActive
-        || (Boolean(e.turnId) && e.turnId !== s.activeTurnId);
+      const differentID = Boolean(e.turnId && e.turnId !== s.activeTurnId);
+      // A resumed turn may reuse its own ID when idle. A delayed start for a
+      // finished turn cannot replace another live turn or disarm its stop.
+      if (differentID && s.activeTurnId && e.turnId === s.lastTurnIdAtDone) return s;
+      const startsNewTurn = s.assistantSegmentOrdinal === 0 || !s.turnActive || differentID;
       const fresh = tagOptimisticUserMessageId({
         ...s,
         // A new turn starts from no live read status: the previous turn's
@@ -2612,6 +2638,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
         readStatuses: undefined,
         readStatusClosed: false,
         activeTurnId: e.turnId ?? s.activeTurnId,
+        awaitingTurnSubmissionId: e.turnId ? undefined : s.awaitingTurnSubmissionId,
         assistantSegmentOrdinal: startsNewTurn ? 0 : s.assistantSegmentOrdinal,
         pendingSearchSources: undefined,
       // tl2256 R4 (B1)：受理帧携带 userMessage.id（submissionId 经 sink 关联
@@ -2647,7 +2674,9 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
         turnPhase: "working",
         completionSummary: undefined,
         pendingPrompt: false,
-        cancelRequested: false,
+        ...(differentID && s.activeTurnId ? clearedTurnStop : {
+          cancelRequested: Boolean(e.turnId && e.turnId === s.activeTurnId && s.cancelRequested),
+        }),
         cancellable: true,
         // tl2056r1：新回合 = 上一轮的收尾 stall 已成历史，episode 标记解除。
         finalizeStall: undefined,
@@ -2853,7 +2882,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
           ...activeState,
           turnArgChars,
           seq: activeState.seq + 1,
-          items: [...activeState.items, { kind: "tool", id, name: t.name, args: "", readOnly: t.readOnly, resolvedName: t.resolvedName, capabilityId: t.capabilityId, status: "running", startedAt: Date.now(), argChars: t.argChars || undefined, argsPreview: t.argsPreview || undefined, parentId: t.parentId, subagentProgress: SUBAGENT_PROGRESS_TOOLS.has(t.name) ? freshSubagentProgress() : undefined }],
+          items: [...activeState.items, { kind: "tool", id, turnId: t.id ? e.turnId ?? s.activeTurnId : undefined, name: t.name, args: "", readOnly: t.readOnly, resolvedName: t.resolvedName, capabilityId: t.capabilityId, status: "running", startedAt: Date.now(), argChars: t.argChars || undefined, argsPreview: t.argsPreview || undefined, parentId: t.parentId, subagentProgress: SUBAGENT_PROGRESS_TOOLS.has(t.name) ? freshSubagentProgress() : undefined }],
         }, id, false, undefined, { attemptId: t.attemptId, parentId: t.parentId, partial: true });
       }
       const settled = t.parentId ? s : settleCurrentAssistant(s);
@@ -2875,7 +2904,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       }
       const args = t.args ?? "";
       const fileDiff = fileDiffFromWire(t);
-      const created: ToolItem = { kind: "tool", id, name: t.name, args, readOnly: t.readOnly, resolvedName: t.resolvedName, capabilityId: t.capabilityId, status: "running", startedAt: Date.now(), summary: summarizeFileDiff(fileDiff) || summarize(t.name, args), fileDiff, isShell: t.name === "bash" || id.startsWith("shell-"), execution: t.execution, parentId: t.parentId, profile: t.profile, subagentProgress: SUBAGENT_PROGRESS_TOOLS.has(t.name) ? freshSubagentProgress() : undefined };
+      const created: ToolItem = { kind: "tool", id, turnId: t.id ? e.turnId ?? s.activeTurnId : undefined, name: t.name, args, readOnly: t.readOnly, resolvedName: t.resolvedName, capabilityId: t.capabilityId, status: "running", startedAt: Date.now(), summary: summarizeFileDiff(fileDiff) || summarize(t.name, args), fileDiff, isShell: t.name === "bash" || id.startsWith("shell-"), execution: t.execution, parentId: t.parentId, profile: t.profile, subagentProgress: SUBAGENT_PROGRESS_TOOLS.has(t.name) ? freshSubagentProgress() : undefined };
       const items = [...settled.items, created];
       // A sub-agent call nested under a task card refreshes that card's
       // recent activity and switches its phase to "tool".
@@ -3531,7 +3560,6 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       return { ...s, seq: s.seq + 1, items: [...s.items, { kind: "notice", id: `g${s.seq}`, level, text: formatGuardianAssessmentNotice(e.guardian) }] };
     }
     case "turn_done": {
-      if (e.turnId && s.activeTurnId && e.turnId !== s.activeTurnId) return s;
       s = { ...s, readStatuses: undefined, readStatusClosed: true };
       const now = Date.now();
       s = snapshotCompletedTurnTelemetry(s, now);
@@ -3696,7 +3724,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
         turnActive: keepPlanApproval,
         turnPhase: keepPlanApproval ? s.turnPhase : undefined,
         pendingPrompt: keepPlanApproval,
-        cancelRequested: false,
+        ...clearedTurnStop,
         cancellable: keepPlanApproval,
         currentAssistant: undefined,
         assistantSegmentOrdinal: 0,
@@ -3765,6 +3793,7 @@ function reduceState(s: State, a: Action): State {
         promptArrivedId: undefined,
         pendingUser: a.text,
         pendingSubmissionId: a.submissionId,
+        awaitingTurnSubmissionId: undefined,
         activeTurnId: s.turnActive ? s.activeTurnId : undefined,
         currentAssistant: undefined,
         assistantSegmentOrdinal: 0,
@@ -3773,6 +3802,7 @@ function reduceState(s: State, a: Action): State {
         streamInterruptNoticeShown: undefined,
         deliveryRecoveryActive: Boolean(a.deliveryRecovery),
         discardTurn: false,
+        discardSubmissionId: undefined,
       };
     }
     case "unsend": {
@@ -3781,6 +3811,7 @@ function reduceState(s: State, a: Action): State {
         pendingUser: undefined,
         pendingSubmissionId: undefined,
         discardTurn: true,
+        discardSubmissionId: s.pendingSubmissionId,
         running: false,
         pendingPrompt: false,
         cancelRequested: true,
@@ -3838,7 +3869,7 @@ function reduceState(s: State, a: Action): State {
       // activeTurnId，两个消费面共享一次 arrival。
       const admitted = tagOptimisticUserMessageId(s, a.submissionId, a.messageId);
       return admitted.pendingSubmissionId === a.submissionId && a.turnId
-        ? { ...admitted, activeTurnId: a.turnId }
+        ? { ...admitted, activeTurnId: a.turnId, turnLifecycleObservedAt: promptEventClock() }
         : admitted;
     }
     case "turn_submit_rejected":
@@ -3895,12 +3926,16 @@ function reduceState(s: State, a: Action): State {
       };
       const pendingPrompt = Boolean(a.pendingPrompt);
       const backgroundJobs = Math.max(0, a.backgroundJobs ?? s.backgroundJobs ?? 0);
+      const foregroundRunning = foregroundRunningFromRuntimeMeta({ running: a.running, pendingPrompt, backgroundJobs, cancellable: a.cancellable });
+      // An empty poll before admission does not settle a pending withdrawal.
+      if (s.discardTurn && (foregroundRunning ? a.turnId : s.activeTurnId)) {
+        s = releaseWithdrawal(s, foregroundRunning ? a.turnId : undefined, a.turnSubmissionId);
+      }
       const cancelRequested = Boolean(a.cancelRequested);
       // 任务461-P7 三级终止: the authoritative escalation mirror (undefined on
       // older hosts falls back to the current mirror, never to level 0).
       const stopLevel = a.stopLevel ?? s.stopLevel;
       const stopDeadlineUnix = a.stopDeadlineUnix ?? s.stopDeadlineUnix;
-      const foregroundRunning = foregroundRunningFromRuntimeMeta({ running: a.running, pendingPrompt, backgroundJobs, cancellable: a.cancellable });
       const turnStartedAt = foregroundRunning ? resolveSnapshotTurnStartedAt(s.running || s.turnActive ? s.turnStartAt : 0, a.turnStartedAt) : s.turnStartAt;
       const activeTurnId = foregroundRunning ? a.turnId ?? s.activeTurnId : undefined;
       // A retry event is newer evidence of foreground activity than an idle
@@ -3937,6 +3972,7 @@ function reduceState(s: State, a: Action): State {
           stopLevel,
           stopDeadlineUnix,
           activeTurnId,
+          awaitingTurnSubmissionId: activeTurnId ? undefined : s.awaitingTurnSubmissionId,
           turnStartAt: turnStartedAt,
         };
       }
@@ -3959,6 +3995,7 @@ function reduceState(s: State, a: Action): State {
         cancellable,
         stopLevel,
         stopDeadlineUnix,
+        awaitingTurnSubmissionId: undefined,
         activeTurnId: undefined,
         live: undefined,
         currentAssistant: undefined,
@@ -4182,7 +4219,7 @@ function reduceState(s: State, a: Action): State {
       // tl2102: live-turn rebase（切回 reb/后台 replay reconcile）把持久化页
       // 连同 mid-turn partial 卡一并倒回表面——页条目先过 turn_started 同款
       // 边界判定再参与合并（详见 stripLiveCompletionNotices）。
-      const rebasePageItems = stripLiveCompletionNotices(a.items, s.running || s.turnActive || s.live !== undefined);
+      const rebasePageItems = reconcileLiveTools(stripLiveCompletionNotices(a.items, s.running || s.turnActive || s.live !== undefined), s);
       // tl1902 零份面收口（20261211 复发升级）：同文折叠改持「孪生在场证据」
       // （pageUserTwinExtension）——页面相对被替换前缀区的持久化 user 序列增长
       // 行才是折叠候选。页面与前缀持平（取页先于落盘，ANC 零份现场）时不折叠，
@@ -4263,7 +4300,7 @@ function reduceState(s: State, a: Action): State {
       // 再折孪生。分段与原整串 filter(keep) 等价（keep 对两段同效）。
       // tl2102: 页条目先过 turn_started 同款边界判定（prepend 首页落在回合
       // 进行中时，页尾可能携带当前轮的 partial 卡；详见 stripLiveCompletionNotices）。
-      const prependPageItems = stripLiveCompletionNotices(a.items, s.running || s.turnActive || s.live !== undefined);
+      const prependPageItems = reconcileLiveTools(stripLiveCompletionNotices(a.items, s.running || s.turnActive || s.live !== undefined), s);
       const drop = new Set(a.removeIds);
       for (const item of prependPageItems) if (item.id) drop.add(item.id);
       const keep = (item: { id?: string }) => !item.id || !drop.has(item.id);
@@ -4455,7 +4492,7 @@ function reduceState(s: State, a: Action): State {
         extensionNotifications: [],
         extensionGenerations: {},
       };
-    case "reset": return { ...initialState, meta: metaWithoutCanonicalTodos(s.meta), context: { used: 0, window: s.context.window, sessionTokens: 0, compactRatio: s.context.compactRatio }, balance: s.balance, effort: s.effort, jobs: s.jobs, hydrating: s.hydrating, hydrateReason: s.hydrateReason, hydrateError: s.hydrateError, hydrateHistoryLoaded: s.hydrateHistoryLoaded, hydratePlaceholderItems: s.hydratePlaceholderItems, backendActivationPending: s.backendActivationPending, sessionGen: s.sessionGen + 1, promptEpoch: s.promptEpoch + 1 };
+    case "reset": return { ...initialState, items: a.tools ?? initialState.items, meta: metaWithoutCanonicalTodos(s.meta), context: { used: 0, window: s.context.window, sessionTokens: 0, compactRatio: s.context.compactRatio }, balance: s.balance, effort: s.effort, jobs: s.jobs, hydrating: s.hydrating, hydrateReason: s.hydrateReason, hydrateError: s.hydrateError, hydrateHistoryLoaded: s.hydrateHistoryLoaded, hydratePlaceholderItems: s.hydratePlaceholderItems, backendActivationPending: s.backendActivationPending, sessionGen: s.sessionGen + 1, promptEpoch: s.promptEpoch + 1 };
     case "context_panel_refresh": return { ...s, contextPanelSeq: s.contextPanelSeq + 1 };
     case "event": {
       // 任务657: reducer-level seq idempotency. The projector gates live
@@ -4836,6 +4873,12 @@ export function useController() {
     }
     const next = reducer(prev, action);
     if (prev !== next) {
+      // The store key is tab + path. A new generation must not join an old
+      // read or pick up its page on retry if the replacement read fails.
+      if ((action.type === "optimistic_meta" || action.type === "meta") && action.meta.sessionPath &&
+          !sameGeneration(prev.meta?.sessionGeneration, action.meta.sessionGeneration)) {
+        getTranscriptStore().evictTab(tabId, action.meta.sessionPath.trim());
+      }
       states.set(tabId, next);
       // A tab with a live or in-flight turn is pinned out of transcript-store
       // eviction; its cached rows must survive until the turn settles.
@@ -4975,7 +5018,7 @@ export function useController() {
   // the authoritative backend replay (seq-less events bypass the projector)
   // instead of dying silently in the gap queue.
   turnEventProjector.onPromptsStranded((tabId) => replayPendingPromptsForActiveTab(tabId));
-  const sessionLoadInFlight = useRef(new Map<string, { sessionPath: string; revision?: number; digest?: string; promise: Promise<void> }>());
+  const sessionLoadInFlight = useRef(new Map<string, { sessionPath: string; generation?: number; revision?: number; digest?: string; promise: Promise<void> }>());
   const transcriptSubscriptions = useRef(new Map<string, () => void>());
   const bumpMetaRefreshSeq = useCallback((tabId: string): number => {
     const seq = (metaRefreshSeq.current.get(tabId) ?? 0) + 1;
@@ -5051,10 +5094,19 @@ export function useController() {
   const cancelHydrateCurrent = useCallback((tabId: string, seq: number): boolean => {
     return cancelHydrateSeq.current.get(tabId) === seq;
   }, []);
-  const loadMetaForTab = useCallback(async (tabId: string): Promise<Meta | undefined> => {
+  // Meta reads also run inside hydration. Only a newer binding may start a replacement read.
+  const followMoveRef = useRef<((id: string, meta: Meta) => Promise<boolean>) | undefined>(undefined);
+  const loadMetaForTab = useCallback(async (tabId: string, pageApplied = false): Promise<Meta | undefined> => {
     const seq = bumpMetaRefreshSeq(tabId);
     const meta = await app.MetaForTab(tabId).catch(() => undefined);
     if (!metaRefreshCurrent(tabId, seq)) return undefined;
+    const current = statesRef.current.get(tabId);
+    const change = meta && sessionRefresh(current?.meta, meta, pageApplied);
+    if (change === "ignore") return undefined;
+    if (meta && change === "move" && !pageApplied) {
+      if (current?.hydrateReason !== "resume-session") await followMoveRef.current?.(tabId, meta);
+      return undefined;
+    }
     if (meta?.runtime?.epoch) {
       runtimeEpochByTabRef.current.set(tabId, meta.runtime.epoch);
       // tl1653x: re-arm the projector's epoch in the same breath as the fence
@@ -5066,8 +5118,8 @@ export function useController() {
     }
     return meta;
   }, [bumpMetaRefreshSeq, metaRefreshCurrent]);
-  const refreshMetaOnlyForTab = useCallback(async (tabId: string): Promise<Meta | undefined> => {
-    const meta = await loadMetaForTab(tabId);
+  const refreshMetaOnlyForTab = useCallback(async (tabId: string, pageApplied = false): Promise<Meta | undefined> => {
+    const meta = await loadMetaForTab(tabId, pageApplied);
     if (meta !== undefined) dispatchTo(tabId, { type: "meta", meta });
     return meta;
   }, [dispatchTo, loadMetaForTab]);
@@ -5197,7 +5249,8 @@ export function useController() {
     const shouldTrackInFlight = !options.skipHistory;
     if (canJoinInFlight) {
       const existing = sessionLoadInFlight.current.get(tabId);
-      if (existing?.sessionPath === sessionPath && existing.revision === sessionRevision && existing.digest === sessionDigest) return existing.promise;
+      if (existing?.sessionPath === sessionPath && sameGeneration(existing.generation, sessionGeneration) &&
+          existing.revision === sessionRevision && existing.digest === sessionDigest) return existing.promise;
     } else {
       sessionLoadInFlight.current.delete(tabId);
     }
@@ -5403,6 +5456,7 @@ export function useController() {
       };
 
       const historyStartedAt = Date.now();
+      const toolOwner = reason === "open-topic" ? toolPageOwner(statesRef.current.get(tabId)) : undefined;
       let historyLoadCause: unknown;
       let projection = skipHistory && surfaceEmptyAtHydrate
         ? // Task 232: local snapshot onto the emptied surface; fall back to
@@ -5505,6 +5559,7 @@ export function useController() {
       }
       if (projection !== undefined && applyMode !== "skip") {
         const historyApplyStartedAt = Date.now();
+        const items = settledPageTools(projection.items, toolOwner, statesRef.current.get(tabId));
         if (deferResetUntilHistory && stillCurrent() && !foregroundTurnActive()) {
           // 任务675: same cursor/surface co-invalidation as the immediate reset
           // branch above — see the release note there.
@@ -5512,7 +5567,7 @@ export function useController() {
           dispatchTo(tabId, { type: "reset" });
         }
         const page = {
-          items: projection.items,
+          items,
           startTurn: projection.startTurn,
           totalTurns: projection.totalTurns,
           hasOlder: projection.hasOlder,
@@ -5846,7 +5901,7 @@ export function useController() {
       await Promise.all([backgroundReconcile, backgroundHistoryFill]);
     })();
     if (shouldTrackInFlight) {
-      sessionLoadInFlight.current.set(tabId, { sessionPath, revision: sessionRevision, digest: sessionDigest, promise });
+      sessionLoadInFlight.current.set(tabId, { sessionPath, generation: sessionGeneration, revision: sessionRevision, digest: sessionDigest, promise });
     }
     try {
       await promise;
@@ -6084,11 +6139,10 @@ export function useController() {
       // historyOlderLoading; a metadata or canonical-identity change also
       // makes the page belong to a different transcript generation.
       const sameTranscript = (current.meta?.sessionPath ?? "") === sessionPath;
-      const sameGeneration = sessionGeneration === undefined ||
-        current.meta?.sessionGeneration === undefined || current.meta.sessionGeneration === sessionGeneration;
+      const generationMatches = sameGeneration(sessionGeneration, current.meta?.sessionGeneration);
       const pageMatchesGeneration = result === undefined ||
         revisionCompat(sessionRevision, result.revisionKnown ? result.revision : undefined);
-      if (!current.historyOlderLoading || !sameTranscript || !sameGeneration ||
+      if (!current.historyOlderLoading || !sameTranscript || !generationMatches ||
         !revisionCompat(sessionRevision, currentRevision) || !pageMatchesGeneration) {
         // A turn-event replay that rebased the transcript while this page was in flight
         // discards it by design; the same transcript then simply asks again, once, rather
@@ -6096,7 +6150,7 @@ export function useController() {
         // scheduling collision. A different transcript is never retried. (Task 445:
         // the retry bypasses the loading gate above — the outer call owns the
         // spinner, so the gate used to bounce the re-ask into a silent drop.)
-        if (sameTranscript && !isRetry) return await loadOlder(targetTabId, targetTurn, trigger, true);
+        if (sameTranscript && generationMatches && !isRetry) return await loadOlder(targetTabId, targetTurn, trigger, true);
         dispatchTo(targetTabId, { type: "history_older_error", error: "会话内容已变化，请重试" });
         reportFrontendLog("history-paging", "older page rejected", `tab=${targetTabId} reason=identity-changed`, "warn");
         return false;
@@ -6182,7 +6236,9 @@ export function useController() {
 
   const activeTabFromBackend = useCallback(async (): Promise<{ tab: TabMeta | undefined; authoritative: boolean }> => {
     const tabs = asArray(await app.ListTabs().catch(() => [] as TabMeta[]));
-    for (const tab of tabs) listedSessionIdentityByTabRef.current.set(tab.id, tab);
+    for (const tab of tabs) {
+      if (!olderSessionGeneration(statesRef.current.get(tab.id)?.meta, tab)) listedSessionIdentityByTabRef.current.set(tab.id, tab);
+    }
     const backendActive = tabs.find((tab) => tab.active);
     if (backendActive) {
       return { tab: backendActive, authoritative: true };
@@ -6220,19 +6276,7 @@ export function useController() {
     // refetch when a stale idle snapshot is ignored.
     const rejectedStaleIdle = !tab.pendingPrompt && runtimeSnapshotPredatesPrompt(statesRef.current.get(tabId), snapshotAt);
     dispatchTo(tabId, {
-      type: "backend_status",
-      running: foregroundRunning,
-      turnStartedAt: tab.turnStartedAt,
-      pendingPrompt: Boolean(tab.pendingPrompt),
-      backgroundJobs: tab.backgroundJobs ?? 0,
-      cancelRequested: Boolean(tab.cancelRequested),
-      cancellable: foregroundRunning,
-      turnId: tab.turnId,
-      turnStatus: tab.turnStatus,
-      runtimeEpoch,
-      turnEventSeq: tab.turnEventSeq,
-      stopLevel: tab.stopLevel ?? 0,
-      stopDeadlineUnix: tab.stopDeadlineUnix ?? 0,
+      ...backendStatusFromRuntimeMeta(tab),
       snapshotAt,
     });
     // backend_status reconciliation can clear a live prompt from frontend state.
@@ -6269,7 +6313,7 @@ export function useController() {
     const { tab: active, authoritative } = await activeTabFromBackend();
     lastSyncAuthoritativeRef.current = authoritative;
     if (!active) return undefined;
-    if (!isNavigationIntentCurrent(expectedNavigationSeq)) return active.id;
+    if (!isNavigationIntentCurrent(expectedNavigationSeq) || olderSessionGeneration(statesRef.current.get(active.id)?.meta, active)) return active.id;
     // When guard is true, skip if the frontend already settled on a
     // different tab while we were fetching — this prevents fire-and-forget
     // calls from mount/onReady from overwriting a user-initiated tab switch
@@ -6305,16 +6349,19 @@ export function useController() {
   // so the stale-turn watchdog exempts the tab while the re-bind is in flight.
   const followSessionMoveForTab = useCallback(async (
     tabId: string,
-    target: { sessionPath?: string; sessionRevision?: number; sessionDigest?: string; sessionGeneration?: number },
+    target: TabMeta | Meta,
   ): Promise<boolean> => {
     const path = (target.sessionPath ?? "").trim();
     if (!path) return false;
     const local = statesRef.current.get(tabId);
     const localPath = (local?.meta?.sessionPath ?? "").trim();
-    if (!localPath || sameSessionHydrateIdentity({ sessionPath: path, sessionGeneration: target.sessionGeneration }, local?.meta)) return false;
+    if (!localPath || !local?.meta || sameSessionHydrateIdentity(target, local.meta)) return false;
+    if (local.hydrateReason === "resume-session" || olderSessionGeneration(local.meta, target)) return false;
     reportFrontendLog("session-monitor", "session move follow", `tab=${tabId} from=${localPath} to=${path}`, "info");
     sessionMoveAtByTab.current.set(tabId, Date.now());
     try {
+      // Install the authoritative identity before stillCurrent checks the replacement.
+      dispatchTo(tabId, { type: "optimistic_meta", meta: "eventChannel" in target ? target : metaFromTab(target, local.meta) });
       await loadSessionDataForTab(tabId, true, "session-follow", {
         surfacePolicy: "replace-surface",
         sessionPath: path,
@@ -6326,12 +6373,14 @@ export function useController() {
       // Clear the exemption only when the surface actually landed on the
       // target; a failed/stale hydrate leaves the marker so the watchdog keeps
       // exempting while the split persists (the next reconcile retries).
-      if ((statesRef.current.get(tabId)?.meta?.sessionPath ?? "").trim() === path) {
+      const settled = statesRef.current.get(tabId);
+      if (!settled?.hydrateError && sameSessionHydrateIdentity(target, settled?.meta)) {
         sessionMoveAtByTab.current.delete(tabId);
       }
     }
     return true;
-  }, [loadSessionDataForTab]);
+  }, [dispatchTo, loadSessionDataForTab]);
+  followMoveRef.current = followSessionMoveForTab;
 
   const reconcileTabRuntime = useCallback(async (
     tabId: string,
@@ -6342,20 +6391,21 @@ export function useController() {
     const snapshotAt = promptEventClock();
     const tabs = asArray(await app.ListTabs().catch(() => [] as TabMeta[]));
     const tab = tabs.find((candidate) => candidate.id === tabId);
-    if (!tab) return undefined;
-    if (tab.runtime?.epoch) runtimeEpochByTabRef.current.set(tabId, tab.runtime.epoch);
     const local = statesRef.current.get(tabId);
+    if (!tab || olderSessionGeneration(local?.meta, tab)) return undefined;
+    if (tab.runtime?.epoch) runtimeEpochByTabRef.current.set(tabId, tab.runtime.epoch);
     const needsInitialLoad = !local?.meta;
     // tl1403: the authoritative path differing from the surface identity is
     // the split itself — follow it BEFORE the missed-turn judgement, which
     // would otherwise read the split's silence as a dead turn and reset.
     const followed = await followSessionMoveForTab(tabId, tab);
+    if (olderSessionGeneration(statesRef.current.get(tabId)?.meta, tab)) return undefined;
     // A landed follow already reset the per-tab state; the pre-follow `local`
     // snapshot must not feed the missed-turn judgement (it would double-reset).
     const localAfterFollow = followed ? statesRef.current.get(tabId) : local;
     const foregroundRunning = dispatchRuntimeStatusForTab(tabId, tab, snapshotAt);
     const missedTurnDone = Boolean(localAfterFollow?.running && !foregroundRunning);
-    if (hydrateSessionData && (needsInitialLoad || missedTurnDone)) {
+    if (!followed && hydrateSessionData && (needsInitialLoad || missedTurnDone)) {
       if (missedTurnDone) {
         // 任务874: 这条分支是「无用户操作、transcript 自行 reset 重建」的主要
         // 入口（2026-10-13 19:10 实录：desktop.log 只留下 hydrate reason=reset
@@ -6366,6 +6416,7 @@ export function useController() {
       }
       await loadSessionDataForTab(tabId, missedTurnDone, "startup", {
         sessionPath: tab.sessionPath,
+        sessionGeneration: tab.sessionGeneration,
         sessionRevision: tab.sessionRevision,
         sessionDigest: tab.sessionDigest,
       });
@@ -6479,6 +6530,7 @@ export function useController() {
     const delay = CANCEL_RECONCILE_DELAYS_MS[Math.min(attempt, CANCEL_RECONCILE_DELAYS_MS.length - 1)];
     const timer = window.setTimeout(() => {
       cancelReconcileTimers.current.delete(tabId);
+      const probeAt = promptEventClock();
       void reconcileTabRuntime(tabId, RUNTIME_STATUS_ONLY).then((tabs) => {
         const tab = tabs?.find((candidate) => candidate.id === tabId);
         if (!tab) return;
@@ -6500,7 +6552,11 @@ export function useController() {
           // 同一条翻态 reducer（running 工具→「结果待核验」）并给「回合已结束」
           // 反馈，不再装没发生。用户门在 reducer 侧再守一道。
           const local = statesRef.current.get(tabId);
-          if (local && turnWorkingFacesPresent(local)) {
+          // Jobs/effort/balance may have completed after the next turn began.
+          // Only an accepted idle read may settle leftover transcript rows.
+          if (local && !local.running && !local.activeTurnId && !local.cancelRequested &&
+              !local.pendingPrompt && !local.approval && !local.ask && !local.mcpInteraction &&
+              !snapshotPredatesTurnLifecycle(local.turnLifecycleObservedAt, probeAt) && turnWorkingFacesPresent(local)) {
             dispatchTo(tabId, { type: "turn_finalize_stall", reason: "stop_receipt" });
             reportFrontendLog("turn-finalize-watchdog", "stop no-op receipt reconciled stale working faces",
               `tab=${tabId} running=${local.running} turnActive=${local.turnActive}`, "info");
@@ -6540,7 +6596,8 @@ export function useController() {
       await reassertVisibleTabAfterStaleNavigation("navigation.restore-source", restoredTabId);
       return false;
     }
-    if (restoredMeta) {
+    const reuseSource = restoredMeta && sameSessionHydrateIdentity(restoredMeta, sourceState.meta);
+    if (restoredMeta && reuseSource) {
       ensureTranscriptSubscription(restoredTabId);
       statesRef.current.set(restoredTabId, {
         ...sourceState,
@@ -6558,15 +6615,16 @@ export function useController() {
     activeTabIdRef.current = restoredTabId;
     confirmBackendActiveTab(restoredTabId);
     if (error) dispatchTo(restoredTabId, { type: "local_notice", level: "warn", text: error, preserveRuntime: true });
-    if (restoredMeta && restoredTabId !== sourceTabId) {
-      void loadSessionDataForTab(restoredTabId, false, "open-topic", {
-        placeholderItems: sourceState.items,
+    if (restoredMeta && (!reuseSource || restoredTabId !== sourceTabId)) {
+      if (!reuseSource) dispatchTo(restoredTabId, { type: "optimistic_meta", meta: metaFromTab(restoredMeta) });
+      void loadSessionDataForTab(restoredTabId, !reuseSource, "open-topic", {
+        placeholderItems: reuseSource ? sourceState.items : undefined,
         preserveCachedHistory: false,
         sessionPath: restoredMeta.sessionPath,
         sessionRevision: restoredMeta.sessionRevision,
         sessionDigest: restoredMeta.sessionDigest,
         sessionGeneration: restoredMeta.sessionGeneration,
-        surfacePolicy: "preserve-current",
+        surfacePolicy: reuseSource ? "preserve-current" : "replace-surface",
       }).then(() => reconcileTabRuntime(restoredTabId, RUNTIME_STATUS_ONLY)).catch(() => {});
     }
     navigationSourcesRef.current.delete(navigationSeq);
@@ -6803,6 +6861,9 @@ export function useController() {
         }
       } else {
         textBatch.drain();
+        // A new turn or prompt can arrive during an idle read. A later sync
+        // must not give that older in-flight list a post-event timestamp.
+        if (e.kind === "turn_started" || isPromptEvent) invalidateSharedQuery("ListTabs", []);
         dispatchTo(targetTabId, { type: "event", e });
       }
       if (e.kind === "turn_done" || e.kind === "context_maintenance") {
@@ -6820,6 +6881,8 @@ export function useController() {
         // tl1303 ③: the supervision window closes with the turn; a steer that
         // never injected is covered by the flush-side unapplied notice (②).
         steerAcceptedAtByTab.current.delete(targetTabId);
+        // A post-completion reconcile must not inherit an in-flight pre-stop snapshot.
+        invalidateSharedQuery("ListTabs", []);
         invalidateSharedQuery("BalanceForTab", [targetTabId]);
         void refreshBalanceForTab(targetTabId);
         app.EffortForTab(targetTabId).then((effort) => dispatchTo(targetTabId, { type: "effort", effort })).catch(() => {});
@@ -6836,8 +6899,9 @@ export function useController() {
         // this session file (same revision+digest) must not re-pour the batch
         // the resume hydrate already rendered (同内容渲染两次形态①)。
         void (async () => {
+          const beforeRefresh = sessionLoadSeq.current.get(targetTabId);
           const fresh = await refreshMetaOnlyForTab(targetTabId);
-          if (!statesRef.current.has(targetTabId)) return;
+          if (!statesRef.current.has(targetTabId) || beforeRefresh !== sessionLoadSeq.current.get(targetTabId)) return;
           if (!sessionChangedReloadNeeded(statesRef.current.get(targetTabId), fresh)) return;
           await loadSessionDataForTab(targetTabId, true, "session-changed");
         })().catch(() => {});
@@ -6921,26 +6985,9 @@ export function useController() {
       if (!tabId || !meta) return;
       const current = statesRef.current.get(tabId);
       if (!current?.meta) return;
-      if (
-        meta.sessionPath !== undefined &&
-        current.meta.sessionPath !== undefined &&
-        meta.sessionPath !== current.meta.sessionPath
-      ) {
-        // tl1403: a path-changing push is only a deliberate surface move when
-        // it carries a strictly-advancing session generation — the marker the
-        // desktop stamps at fork/promotion time. Without the marker the push
-        // is a stale emission from the outgoing session (mid-switch races)
-        // and stays dropped, as before.
-        const moveGeneration = meta.sessionGeneration;
-        if (moveGeneration === undefined || moveGeneration <= (current.meta.sessionGeneration ?? 0)) {
-          return;
-        }
-        void followSessionMoveForTab(tabId, meta).then((followed) => {
-          if (!followed) dispatchTo(tabId, { type: "meta", meta });
-        });
-        return;
-      }
-      dispatchTo(tabId, { type: "meta", meta });
+      const change = sessionRefresh(current.meta, meta);
+      if (change === "move") void followSessionMoveForTab(tabId, meta);
+      if (change === "merge") dispatchTo(tabId, { type: "meta", meta });
     });
 
     // 任务 619 ①: the mount probe races restoreOrBuildTabs — the backend may
@@ -7343,6 +7390,10 @@ export function useController() {
     replayPendingPromptsForActiveTab(activeTabId);
   }, [activeTabId]);
 
+  const { cancel, cancelForTab, trackAdmission } = useTurnCancel({
+    activeTabId, activeState, statesRef, dispatchTo, bumpCancelHydrateSeq, cancelHydrateCurrent, scheduleCancelReconcile,
+  });
+
   const sendToTab = useCallback(async (
     tabId: string,
     displayText: string,
@@ -7407,6 +7458,7 @@ export function useController() {
         : typeof app.StartTurnForTab === "function"
         ? app.StartTurnForTab(tabId, submit, submissionId)
         : app.SubmitToTabWithID(tabId, submit, submissionId);
+      trackAdmission(submissionId, submitPromise);
       if (initialGoal) {
         const drained = await submitPromise;
         dispatchTo(tabId, { type: "send_confirmed", submissionId });
@@ -7425,6 +7477,7 @@ export function useController() {
           if (receipt && typeof receipt === "object" && "turnId" in receipt && typeof receipt.turnId === "string") {
             // tl2256 R4 B1：受理回执回送 admission-time minted transcript id——
             // 乐观行补身份（更新不追加），切回合并按身份折叠。
+            if (receipt.turnId) invalidateSharedQuery("ListTabs", []);
             dispatchTo(tabId, { type: "turn_admitted", turnId: receipt.turnId, submissionId, messageId: (receipt as { messageId?: string }).messageId });
           }
           dispatchTo(tabId, { type: "send_confirmed", submissionId });
@@ -7454,7 +7507,7 @@ export function useController() {
     // the submission was issued — the receipt/refusal chain keeps running on
     // its own (the outcome promise is settled for nobody, which is fine).
     return awaitReceipt ? outcome : undefined;
-  }, [bumpCancelHydrateSeq, degradeRunningTurnSubmit, dispatchTo, rejectTurnSubmission]);
+  }, [bumpCancelHydrateSeq, degradeRunningTurnSubmit, dispatchTo, rejectTurnSubmission, trackAdmission]);
 
   // tl1342②: resend one failed submission and, when its admission receipt
   // confirms, drop the stale failed bubble from the transcript (the fresh
@@ -7479,7 +7532,9 @@ export function useController() {
     dispatchTo(tabId, { type: "user", text: displayText, submitText: display !== submit ? submit : undefined, seq, submissionId, deliveryRecovery: true });
     invalidateCache();
     try {
-      void app.SubmitDeliveryRecoveryToTabWithID(tabId, display, submit, submissionId).then(
+      const submitPromise = app.SubmitDeliveryRecoveryToTabWithID(tabId, display, submit, submissionId);
+      trackAdmission(submissionId, submitPromise);
+      void submitPromise.then(
         () => dispatchTo(tabId, { type: "send_confirmed", submissionId }),
         (error) => rejectTurnSubmission(tabId, submissionId, error),
       );
@@ -7487,7 +7542,7 @@ export function useController() {
       rejectTurnSubmission(tabId, submissionId, error);
       throw error;
     }
-  }, [dispatchTo, rejectTurnSubmission]);
+  }, [dispatchTo, rejectTurnSubmission, trackAdmission]);
 
   const send = useCallback((displayText: string, submitText = displayText) => {
     const tabId = activeTabIdRef.current ?? activeTabId;
@@ -7619,52 +7674,6 @@ export function useController() {
     if (!activeTabId) return;
     dispatchTo(activeTabId, { type: "extension_notifications_drained" });
   }, [activeTabId, dispatchTo]);
-
-  const cancelTab = useCallback(async (tabId: string, inboxItemIDs: string[] = []): Promise<Omit<CancelOutcome, "restoredText">> => {
-    bumpCancelHydrateSeq(tabId);
-    try {
-      let turnId = statesRef.current.get(tabId)?.activeTurnId;
-      const exactAPIAvailable = inboxItemIDs.length > 0
-        ? typeof app.InterruptTurnWithInboxItemsForTab === "function"
-        : typeof app.InterruptTurnForTab === "function";
-      if (!turnId && exactAPIAvailable) {
-        turnId = await resolveActiveTurnId(app, tabId);
-      }
-      const result = await requestSessionCancel(app, tabId, inboxItemIDs, turnId);
-      if (result.warning) dispatchTo(tabId, { type: "local_notice", level: "warn", text: result.warning, preserveRuntime: true });
-      return result;
-    } catch (error) {
-      // tl1931 档①: a failed stop MUST NOT flip running=false locally
-      // (preserveRuntime: true) — otherwise the stop button vanishes while the
-      // turn is still running on the backend. Also return failed/error so
-      // Composer surfaces an immediate top-center toast in addition to the
-      // transcript notice.
-      const text = formatInboxCancelError(error, getLocale());
-      dispatchTo(tabId, { type: "local_notice", level: "warn", text, preserveRuntime: true });
-      return { discardedItemIds: [], failed: true, error: text };
-    } finally {
-      scheduleCancelReconcile(tabId, 0);
-    }
-  }, [bumpCancelHydrateSeq, dispatchTo, scheduleCancelReconcile]);
-
-  const cancelForTab = useCallback(async (tabId: string, inboxItemIDs: string[] = []): Promise<CancelOutcome> => {
-    const cur = statesRef.current.get(tabId);
-    let restoredText: string | undefined;
-    if (cur?.running && cur.pendingUser !== undefined) {
-      restoredText = cur.pendingUser;
-      dispatchTo(tabId, { type: "unsend" });
-    } else {
-      dispatchTo(tabId, { type: "cancel_requested" });
-    }
-    const result = await cancelTab(tabId, inboxItemIDs);
-    return { restoredText, ...result };
-  }, [cancelTab, dispatchTo]);
-
-  const cancel = useCallback(async (inboxItemIDs: string[] = []): Promise<CancelOutcome> => {
-    const tabId = activeTabId;
-    if (!tabId) return { discardedItemIds: [] };
-    return cancelForTab(tabId, inboxItemIDs);
-  }, [activeTabId, cancelForTab]);
 
   const isPromptCurrentForTab = useCallback((tabId: string, kind: "approval" | "ask" | "mcpInteraction", id: string) => (
     statesRef.current.get(tabId)?.[kind]?.id === id
@@ -8132,7 +8141,9 @@ export function useController() {
     sessionSeq: number,
   ): Promise<boolean> => {
     // Resample and replay prompts cleared by post-Resume/Open hydration.
-    await refreshMetaOnlyForTab(tabId);
+    // Resume/Open already applied the authoritative page. Bind its generation
+    // without resetting it or superseding the navigation that delivered it.
+    await refreshMetaOnlyForTab(tabId, true);
     if (!isNavigationIntentCurrent(navigationSeq) || !sessionLoadCurrent(tabId, sessionSeq)) return false;
     await reconcileTabRuntime(tabId, { hydrateSessionData: false, refreshAncillary: false });
     if (!isNavigationIntentCurrent(navigationSeq) || !sessionLoadCurrent(tabId, sessionSeq)) return false;
@@ -8498,33 +8509,30 @@ export function useController() {
     const switchRequestId = `fe-switch-${Date.now()}-${topicActivationSeqRef.current}`;
     noteActivationRequested(switchRequestId);
     const previousTabId = activeTabIdRef.current;
-    const targetState = statesRef.current.get(tabId);
-    const currentTargetIdentity = targetState?.meta ?? listedSessionIdentityByTabRef.current.get(tabId);
-    const targetIdentity = optimisticTab ? { sessionPath: optimisticTab.sessionPath, sessionGeneration: optimisticTab.sessionGeneration } : undefined;
-    const targetSessionPath = optimisticTab?.sessionPath;
-    const targetSessionRevision = optimisticTab?.sessionRevision;
-    const targetSessionDigest = optimisticTab?.sessionDigest;
-    const targetSessionGeneration = optimisticTab?.sessionGeneration;
-    const sameSession = sameSessionHydrateIdentity(targetIdentity, currentTargetIdentity);
+    const previousTarget = statesRef.current.get(tabId);
+    // A listed tab alone does not bind a live tail. Only the surface metadata
+    // can authorize persisted rows, placeholders or a resident snapshot.
+    const currentTargetIdentity = previousTarget?.meta;
+    if (optimisticTab && currentTargetIdentity && olderSessionGeneration(currentTargetIdentity, optimisticTab)) {
+      optimisticTab = { ...optimisticTab, sessionPath: currentTargetIdentity.sessionPath, sessionGeneration: currentTargetIdentity.sessionGeneration,
+        sessionRevision: currentTargetIdentity.sessionRevision, sessionDigest: currentTargetIdentity.sessionDigest };
+    }
+    const targetIdentity = optimisticTab ?? currentTargetIdentity;
+    const targetSessionPath = targetIdentity?.sessionPath;
+    const targetSessionRevision = targetIdentity?.sessionRevision;
+    const targetSessionDigest = targetIdentity?.sessionDigest;
+    const targetSessionGeneration = targetIdentity?.sessionGeneration;
+    // Only a cold tab has no rows to misattribute. Matching the listed binding
+    // there avoids a second reset wiping the running status just reconciled.
+    const sameSession = sameSessionHydrateIdentity(targetIdentity, previousTarget ? currentTargetIdentity : listedSessionIdentityByTabRef.current.get(tabId));
+    const targetState = sameSession ? previousTarget : undefined;
     const optimisticStatus = optimisticTab ? backendStatusFromRuntimeMeta(optimisticTab) : undefined;
-    // 任务726 (2026-10-10 调研-1 事故)：目标会话的轮正在后台跑时，resident 表面
-    // 必然过时，而下面的调用方 skipHistory 是显式契约——loadSessionDataForTab 会
-    // 因此整体跳过任务580 的 meta 指纹对账与 676 有界重试（本例三次打开全部
-    // `history fetch skipped reason=local-snapshot scope=switch-tab`，零拉取零
-    // 对账，transcript 停在 turn 前的内容直到投影器自愈）。活动轮目标一律交还
-    // 共享 hydrate 链裁决：580 门判快、失守时有界拉取，落页由 rebase 模式承接。
+    // 任务726：活动轮不走本地快照，交给共享 hydrate 做指纹对账、有界重试和 rebase。
     const targetTurnLive = Boolean(optimisticStatus?.running);
-    const adoptUnboundLiveSurface = canAdoptUnboundLiveSurface(targetIdentity, currentTargetIdentity, targetState, Boolean(optimisticStatus?.running), optimisticTab?.runtime?.epoch, runtimeEpochByTabRef.current.get(tabId));
-    // A tab that already has transcript items is a local snapshot. Keep it
-    // visible on switch-back even when metadata identity/fingerprint differs,
-    // so returning to a previously opened conversation is instant. The 1.38.3
-    // merge reverted this once (33b6c32ec); re-applied after the user reported
-    // long conversations reloading on every back-and-forth tab switch
-    // (2026-09-13). tl1518: this trust is bounded, not blind — the shared
-    // hydrate chain reconciles the resident fingerprint against fresh branch
-    // meta on every switch-back that holds rows, so a turn whose live delivery
-    // MISSED the surface (rows only in the jsonl) still lands on the next
-    // switch-back; only the still-running case needs the 任务726 re-route.
+    const adoptUnboundLiveSurface = canAdoptUnboundLiveSurface(targetIdentity, currentTargetIdentity, previousTarget,
+      targetTurnLive || Boolean(previousTarget?.pendingSubmissionId), optimisticTab?.runtime?.epoch, runtimeEpochByTabRef.current.get(tabId));
+    // tl1518: within a session, keep instant switch-back (33b6c32ec).
+    // The shared hydrate checks fresh metadata for missed turns.
     const hasLocalItems = Boolean(targetState?.items?.length);
     const preserveTargetSurface = hasLocalItems || sameSession || adoptUnboundLiveSurface;
     const placeholderItems = hasLocalItems ? targetState?.items : undefined;
@@ -8642,7 +8650,12 @@ export function useController() {
         }
         const tabs = await reconcileTabRuntime(tabId, { hydrateSessionData: false, refreshAncillary: false });
         if (!isNavigationIntentCurrent(navigationSeq)) return tabs;
-        const hydration = loadSessionDataForTab(tabId, false, "switch-tab", {
+        const bound = statesRef.current.get(tabId)?.meta;
+        // A follow may have finished (even with hydrateError) or still be in flight.
+        // Settle the click against that read, without restarting the superseded one.
+        const hydration = !hydrateIdentityCurrent(targetSessionPath ?? "", targetSessionGeneration, bound?.sessionPath, bound?.sessionGeneration)
+          ? sessionLoadInFlight.current.get(tabId)?.promise ?? Promise.resolve()
+          : loadSessionDataForTab(tabId, false, "switch-tab", {
           // Local rows are not the same thing as a history page. A tab that is mid-stream has
           // items - the streaming turn's own rows - but nothing behind them, so treating any
           // local item as "history is already here" skips the fetch outright and leaves the live
@@ -8731,12 +8744,7 @@ export function useController() {
     }
     const prevState = statesRef.current.get(meta.id);
     const isNewTab = !prevState;
-    const sameSession = sameSessionHydrateIdentity(meta, prevState?.meta);
-    const preserveCachedHistory = sameSession && hasReusableCachedTranscript(prevState, meta.sessionPath, meta.sessionRevision, meta.sessionDigest);
-    // Task 232: reset-emptied surfaces reuse the LRU snapshot (local-snapshot).
-    // 任务726: 活动轮目标不走 peek——过时快照在轮内不会被后台 reconcile 修正，
-    // 交给共享 hydrate（580 门 + 有界拉取 + rebase 落页）。
-    const residentSnapshot = !foregroundRunningFromRuntimeMeta(meta) && !preserveCachedHistory && hasResidentSnapshotForEmptySurface(prevState, meta.sessionPath);
+    const { sameSession, preserveCachedHistory, residentSnapshot } = openTopicCache(meta, prevState, foregroundRunningFromRuntimeMeta(meta));
     setActiveTabId(meta.id);
     activeTabIdRef.current = meta.id;
     confirmBackendActiveTab(meta.id);
@@ -8762,12 +8770,7 @@ export function useController() {
     }
     const prevState = statesRef.current.get(meta.id);
     const isNewTab = !prevState;
-    const sameSession = sameSessionHydrateIdentity(meta, prevState?.meta);
-    const preserveCachedHistory = sameSession && hasReusableCachedTranscript(prevState, meta.sessionPath, meta.sessionRevision, meta.sessionDigest);
-    // Task 232: reset-emptied surfaces reuse the LRU snapshot (local-snapshot).
-    // 任务726: 活动轮目标不走 peek——过时快照在轮内不会被后台 reconcile 修正，
-    // 交给共享 hydrate（580 门 + 有界拉取 + rebase 落页）。
-    const residentSnapshot = !foregroundRunningFromRuntimeMeta(meta) && !preserveCachedHistory && hasResidentSnapshotForEmptySurface(prevState, meta.sessionPath);
+    const { sameSession, preserveCachedHistory, residentSnapshot } = openTopicCache(meta, prevState, foregroundRunningFromRuntimeMeta(meta));
     setActiveTabId(meta.id);
     activeTabIdRef.current = meta.id;
     confirmBackendActiveTab(meta.id);
@@ -8793,12 +8796,7 @@ export function useController() {
     }
     const prevState = statesRef.current.get(meta.id);
     const isNewTab = !prevState;
-    const sameSession = sameSessionHydrateIdentity(meta, prevState?.meta);
-    const preserveCachedHistory = sameSession && hasReusableCachedTranscript(prevState, meta.sessionPath, meta.sessionRevision, meta.sessionDigest);
-    // Task 232: reset-emptied surfaces reuse the LRU snapshot (local-snapshot).
-    // 任务726: 活动轮目标不走 peek——过时快照在轮内不会被后台 reconcile 修正，
-    // 交给共享 hydrate（580 门 + 有界拉取 + rebase 落页）。
-    const residentSnapshot = !foregroundRunningFromRuntimeMeta(meta) && !preserveCachedHistory && hasResidentSnapshotForEmptySurface(prevState, meta.sessionPath);
+    const { sameSession, preserveCachedHistory, residentSnapshot } = openTopicCache(meta, prevState, foregroundRunningFromRuntimeMeta(meta));
     setActiveTabId(meta.id);
     activeTabIdRef.current = meta.id;
     confirmBackendActiveTab(meta.id);
@@ -8853,6 +8851,7 @@ export function useController() {
     const previousSurface = activeTabIdRef.current ? statesRef.current.get(activeTabIdRef.current) : undefined;
     const sameSession = sameSessionHydrateIdentity(meta, previousSurface?.meta);
     const prevItems = sameSessionPlaceholderItems(meta, previousSurface);
+    const carry = sameSession ? undefined : returningTools(meta, statesRef.current.get(meta.id));
     pending.placeholderItems = prevItems;
     setActiveTabId(meta.id);
     activeTabIdRef.current = meta.id;
@@ -8860,7 +8859,7 @@ export function useController() {
     tabLastActiveAt.current.set(meta.id, Date.now());
     noteActivationStarted(pending.requestId, meta.id);
     dispatchTo(meta.id, { type: "optimistic_meta", meta: metaFromTab(meta, statesRef.current.get(meta.id)?.meta) });
-    if (!sameSession) dispatchTo(meta.id, { type: "reset" });
+    if (!sameSession) dispatchTo(meta.id, { type: "reset", tools: carry });
     // A new-surface reset clears volatile runtime flags. Publish the ticket's
     // authoritative running state afterwards so a reattached live session
     // cannot briefly become idle depending on React's reducer scheduling.

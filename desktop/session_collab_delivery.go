@@ -73,7 +73,7 @@ func (p *sessionCollabPump) applyPendingPurposes() {
 	}
 }
 
-func (p *sessionCollabPump) drain(respectBackoff bool) SessionCollabDrainResult {
+func (p *sessionCollabPump) drain(respectBackoff bool, pass *collabConfigPass) SessionCollabDrainResult {
 	p.applyPendingPurposes()
 	// Task 224 redo (user ruling): when experimental_collab_background_delivery
 	// is on, the host pump does NOT stand up sessions or deliver — no new tab
@@ -88,7 +88,7 @@ func (p *sessionCollabPump) drain(respectBackoff bool) SessionCollabDrainResult 
 	if mailDir == "" {
 		return SessionCollabDrainResult{}
 	}
-	mail := sessioncollab.NewMailStoreWithHopLimit(mailDir, sessionCollabHopLimit())
+	mail := sessioncollab.NewSessionMailStore(mailDir)
 	pendingContacts := mail.PendingContacts()
 
 	// Deliverability is not "is there a visible tab": a session whose runtime is
@@ -104,43 +104,7 @@ func (p *sessionCollabPump) drain(respectBackoff bool) SessionCollabDrainResult 
 		if respectBackoff && !p.contactRetryDue(target.contactID, now) {
 			continue
 		}
-		delivered, refused, err := p.deliverToTarget(target)
-		if err != nil {
-			// Task 485 P2: a failed pass used to retry every pump tick (4-5s),
-			// each attempt logging a WARN — the 2026-10-05 lease leak turned
-			// that into 568 refused lines in half an hour. Back the contact
-			// off (doubling, capped); a settled delivery resets it.
-			p.deferContactRetry(target.contactID, now)
-			// tl1747: the contact-level retry moment gets its structured record.
-			logContactRetryFailed(p, target.contactID, target.topicID, "contact_pass_failed")
-		} else {
-			// tl1747: a success that closes an active failure chain is the
-			// numerator of the retry success rate — one record per recovered
-			// chain, carrying the failed-pass count it recovered from.
-			if prev := p.contactRetryFailures(target.contactID); prev > 0 {
-				logContactRetryRecovered(target.contactID, target.topicID, prev)
-			}
-			p.resetContactRetry(target.contactID)
-		}
-		result.Delivered += delivered
-		result.Refused += refused
-		if delivered == 0 && refused == 0 && err == nil {
-			continue
-		}
-		entry := SessionCollabDrainTarget{
-			TabID:     target.tabID,
-			ContactID: target.contactID,
-			Delivered: delivered,
-			Refused:   refused,
-		}
-		if target.detached {
-			entry.TabID = target.tabID + " (detached)"
-		}
-		if err != nil {
-			entry.Error = err.Error()
-			log.Printf("[session-collab] target %s contact %s: %v", entry.TabID, target.contactID, err)
-		}
-		result.Targets = append(result.Targets, entry)
+		p.drainLiveTarget(target, pass, now, &result)
 	}
 
 	// Nothing running for this contact: stand the session up so the next pass
@@ -182,7 +146,14 @@ func (p *sessionCollabPump) drain(respectBackoff bool) SessionCollabDrainResult 
 		// delivery semantics are unchanged, the next pass lands through the
 		// detached branch. Off keeps the baseline: open + auto-activate.
 		open := p.app.OpenTopicSession
-		if collabOpenDetached() {
+		settings := pass.current(".")
+		if settings == nil {
+			release()
+			log.Printf("[session-collab] deferring session open for contact %s: %v", contact, errCollabConfigChanging)
+			continue
+		}
+		detached := settings.detached
+		if detached {
 			open = p.app.OpenTopicSessionDetached
 		}
 		if _, err := open(id.Scope, id.Workspace, id.TopicID, id.SessionPath); err != nil {
@@ -214,9 +185,49 @@ func (p *sessionCollabPump) drain(respectBackoff bool) SessionCollabDrainResult 
 			At:          now,
 		})
 		release()
-		log.Printf("[session-collab] opened session %q to accept a message for contact %s (background=%v)", id.Title, contact, collabOpenDetached())
+		log.Printf("[session-collab] opened session %q to accept a message for contact %s (background=%v)", id.Title, contact, detached)
 	}
 	return result
+}
+
+func (p *sessionCollabPump) drainLiveTarget(target sessionCollabTarget, pass *collabConfigPass, now time.Time, result *SessionCollabDrainResult) {
+	delivered, refused, err := p.deliverToTarget(target, pass)
+	if err != nil {
+		// Task 485 P2: a failed pass used to retry every pump tick (4-5s),
+		// each attempt logging a WARN — the 2026-10-05 lease leak turned
+		// that into 568 refused lines in half an hour. Back the contact
+		// off (doubling, capped); a settled delivery resets it.
+		p.deferContactRetry(target.contactID, now)
+		// tl1747: the contact-level retry moment gets its structured record.
+		logContactRetryFailed(p, target.contactID, target.topicID, "contact_pass_failed")
+	} else {
+		// tl1747: a success that closes an active failure chain is the
+		// numerator of the retry success rate — one record per recovered
+		// chain, carrying the failed-pass count it recovered from.
+		if prev := p.contactRetryFailures(target.contactID); prev > 0 {
+			logContactRetryRecovered(target.contactID, target.topicID, prev)
+		}
+		p.resetContactRetry(target.contactID)
+	}
+	result.Delivered += delivered
+	result.Refused += refused
+	if delivered == 0 && refused == 0 && err == nil {
+		return
+	}
+	entry := SessionCollabDrainTarget{
+		TabID:     target.tabID,
+		ContactID: target.contactID,
+		Delivered: delivered,
+		Refused:   refused,
+	}
+	if target.detached {
+		entry.TabID = target.tabID + " (detached)"
+	}
+	if err != nil {
+		entry.Error = err.Error()
+		log.Printf("[session-collab] target %s contact %s: %v", entry.TabID, target.contactID, err)
+	}
+	result.Targets = append(result.Targets, entry)
 }
 
 // sessionCollabTarget is one place mail can land: a visible tab, or a detached
@@ -246,29 +257,18 @@ type sessionCollabTarget struct {
 // the sender is told once. Acking a message before it is in the target's inbox
 // would make delivery at-most-once — the failure mode where a user's task
 // disappears with nothing but a local log line.
-func (p *sessionCollabPump) deliverToTarget(target sessionCollabTarget) (delivered, refused int, err error) {
+func (p *sessionCollabPump) deliverToTarget(target sessionCollabTarget, pass *collabConfigPass) (delivered, refused int, err error) {
 	mailDir := config.SessionCollabMailDir()
 	if mailDir == "" {
 		return 0, 0, nil
 	}
-	mail := sessioncollab.NewMailStoreWithHopLimit(mailDir, sessionCollabHopLimit())
-	// tl1340: resolve the gate ONCE per target pass — roster and rosters are
-	// snapshots; every message in this pass is judged against the same
-	// policy inputs (determinism within a pass).
-	gateOn := collabAdmissionGateEnabled()
-	var admit func(sessioncollab.MailMessage) sessioncollab.AdmissionDecision
-	var allow, deny []string
-	var roster map[string]sessioncollab.Identity
-	if gateOn {
-		allow, deny = collabAdmissionLists()
-		roster = p.app.collabRosterIndex()
-		admit = func(msg sessioncollab.MailMessage) sessioncollab.AdmissionDecision {
-			return resolveCollabAdmissionDecision(msg, roster, allow, deny)
-		}
-	}
+	mail := sessioncollab.NewSessionMailStore(mailDir)
+	// Keep the identity roster local to this target. A settings edit can
+	// change the gate and its lists even within this target's batch.
+	policy := collabTargetPolicy{pass: pass, rosterIndex: p.app.collabRosterIndex}
 	return runCollabDelivery(mail, target.contactID, collabDelivery{
 		Enqueue: func(msg sessioncollab.MailMessage, body string, forceFollowup bool) (bool, error) {
-			return p.deliverOne(target, msg, body, forceFollowup)
+			return p.deliverOne(target, msg, body, forceFollowup, policy.settings)
 		},
 		Notify: p.notifySenderOnce,
 		// 任务894：无需行动回执（steer 降级等）走 UI 通知层，不注入模型。
@@ -290,13 +290,9 @@ func (p *sessionCollabPump) deliverToTarget(target sessionCollabTarget) (deliver
 		// Task 225: a settled delivery binds the target's approval prompts to
 		// this sender for the grant window — the task-source registration the
 		// cascade delegate resolves later.
-		OnDelivered: func(msg sessioncollab.MailMessage) { registerCascadeGrant(msg.To, msg.From) },
-		// tl1340: the admission code gate + structured decision log ride the
-		// experimental_collab_admission_gate switch; admit=nil/observ=false
-		// keeps the legacy path byte-identical.
-		Admit:      admit,
-		Observ:     gateOn,
-		TopicLabel: target.topicID,
+		OnDelivered:      func(msg sessioncollab.MailMessage) { registerCascadeGrant(msg.To, msg.From) },
+		RefreshAdmission: policy.refresh,
+		TopicLabel:       target.topicID,
 	})
 }
 
@@ -309,7 +305,7 @@ func (p *sessionCollabPump) recordDeliveryReceipt(msg sessioncollab.MailMessage,
 	if mailDir == "" {
 		return
 	}
-	store := sessioncollab.NewMailStoreWithHopLimit(mailDir, sessionCollabHopLimit())
+	store := sessioncollab.NewSessionMailStore(mailDir)
 	if err := store.RecordDeliveryReceipt(context.Background(), sessioncollab.DeliveryReceipt{
 		MessageID: msg.ID,
 		From:      msg.From,
@@ -336,7 +332,7 @@ func (a *App) inboxDispatchExhausted(info control.InboxDispatchExhausted) {
 	if mailDir == "" {
 		return
 	}
-	store := sessioncollab.NewMailStoreWithHopLimit(mailDir, sessionCollabHopLimit())
+	store := sessioncollab.NewSessionMailStore(mailDir)
 	detail := fmt.Sprintf("目标空闲开轮尝试 %d 次未成功（%v）；消息仍保留在目标会话收件箱队列，未丢失，可人工重试", info.Attempts, info.Err)
 	if err := store.RecordDeliveryReceipt(context.Background(), sessioncollab.DeliveryReceipt{
 		MessageID: info.CollabMsgID,
@@ -366,41 +362,23 @@ func (a *App) inboxDispatchExhausted(info control.InboxDispatchExhausted) {
 		"err", lastErr)
 }
 
-// verifyHop derives the chain depth from the thread the message answers instead
-// of trusting the number the sender typed. A reply that names a parent thread
-// gets parent.Hop+1 — mechanically, so a relay cannot declare itself a first
-// hop. A message that claims to be a reply but carries no resolvable parent is
-// refused, because its depth is unverifiable.
-//
-// Residual, stated plainly: a sender that fabricates a brand-new thread (no
-// parent) legitimately starts a new chain at hop 0. That is a new conversation,
-// not a hidden relay, but it does mean the ceiling bounds *threaded* chains
-// rather than every possible message.
+// verifyHop validates provenance even if the sender omitted hop. The stored
+// parent value only describes one link, not necessarily the full chain.
 func (p *sessionCollabPump) verifyHop(msg sessioncollab.MailMessage) (int, error) {
-	isReply := msg.ThreadID != "" && msg.ThreadID != msg.ID
-	if !isReply {
+	if !sessioncollab.ValidHop(msg.Hop) {
+		return 0, sessioncollab.ErrInvalidHop
+	}
+	if strings.TrimSpace(msg.ThreadID) == "" || strings.TrimSpace(msg.ThreadID) == msg.ID {
 		if msg.Hop > 0 {
-			// Claiming depth without a parent to derive it from.
 			return 0, fmt.Errorf("hop=%d claimed but threadId does not name a parent", msg.Hop)
 		}
 		return 0, nil
 	}
-	if strings.TrimSpace(msg.From) == "" {
-		return 0, fmt.Errorf("reply has no sender to resolve thread %s", msg.ThreadID)
+	parent, _, err := sessioncollab.NewSessionMailStore(config.SessionCollabMailDir()).ResolveReplyParent(msg)
+	if err != nil {
+		return 0, err
 	}
-	mailDir := config.SessionCollabMailDir()
-	// Task 194 + 156.B: the predicates (thread must live in the sender's own mailbox,
-	// and must have been opened by the peer being answered) live in sessioncollab so the
-	// tool layer and this pump cannot drift apart.
-	parent, _, perr := sessioncollab.NewMailStoreWithHopLimit(mailDir, sessionCollabHopLimit()).ResolveReplyParent(msg)
-	if perr != nil {
-		return 0, perr
-	}
-	derived := parent.Hop + 1
-	if derived > sessionCollabHopLimit() {
-		return derived, errSessionCollabHopExhausted
-	}
-	return derived, nil
+	return parent.Hop + 1, nil
 }
 
 // notifySenderOnce writes a status note back to the sender's mailbox at most
@@ -414,7 +392,7 @@ func (p *sessionCollabPump) notifySenderOnce(msg sessioncollab.MailMessage, kind
 	if mailDir == "" {
 		return
 	}
-	store := sessioncollab.NewMailStoreWithHopLimit(mailDir, sessionCollabHopLimit())
+	store := sessioncollab.NewSessionMailStore(mailDir)
 	if !store.MarkNotified(msg.From, msg.ID+":"+kind) {
 		log.Printf("[session-collab] %s notice for %s already sent", kind, msg.ID)
 		return
@@ -480,7 +458,7 @@ func (p *sessionCollabPump) silenceSenderNotice(msg sessioncollab.MailMessage, k
 // to address by id. forceFollowup (tl1340) is the admission gate's inferred
 // verdict: the message lands as a queued follow-up regardless of its delivery
 // mode — no mid-turn steer is attempted.
-func (p *sessionCollabPump) deliverOne(target sessionCollabTarget, msg sessioncollab.MailMessage, body string, forceFollowup bool) (bool, error) {
+func (p *sessionCollabPump) deliverOne(target sessionCollabTarget, msg sessioncollab.MailMessage, body string, forceFollowup bool, settings *collabPassSettings) (bool, error) {
 	// Task 309: the idempotency key defaults to content-based (from, thread,
 	// body) — a retried send mints a fresh msg.ID but must dedup onto the
 	// original delivery, and the pump's own redelivery of the same mail lands
@@ -488,7 +466,7 @@ func (p *sessionCollabPump) deliverOne(target sessionCollabTarget, msg sessionco
 	// one key. [agent] session_collab_mail_idempotent_default=false restores
 	// the per-message key (no content dedup).
 	idem := "collab:" + msg.ID
-	if config.SessionCollabMailIdempotentEnabled() {
+	if settings.idempotent {
 		sum := sha256.Sum256([]byte(msg.From + "\x00" + msg.ThreadID + "\x00" + strings.TrimSpace(msg.Body)))
 		idem = "collab:" + msg.From + ":" + msg.ThreadID + ":" + hex.EncodeToString(sum[:8])
 	}
@@ -511,7 +489,9 @@ func (p *sessionCollabPump) deliverOne(target sessionCollabTarget, msg sessionco
 		steered := sessionCollabReceiptSteered(receipt.Disposition)
 		if !steered {
 			log.Printf("[session-collab] steer degraded to follow-up for %s (disposition=%s)", msg.To, receipt.Disposition)
-			p.logSteerDegraded(target, msg, receipt.Disposition)
+			if settings.gate {
+				p.logSteerDegraded(target, msg, receipt.Disposition)
+			}
 		}
 		return steered, nil
 	}
@@ -544,7 +524,9 @@ func (p *sessionCollabPump) deliverOne(target sessionCollabTarget, msg sessionco
 	steered := sessionCollabReceiptSteered(receipt.Disposition)
 	if !steered {
 		log.Printf("[session-collab] steer degraded to follow-up for %s (disposition=%s)", msg.To, receipt.Disposition)
-		p.logSteerDegraded(target, msg, receipt.Disposition)
+		if settings.gate {
+			p.logSteerDegraded(target, msg, receipt.Disposition)
+		}
 	}
 	return steered, nil
 }
@@ -554,9 +536,6 @@ func (p *sessionCollabPump) deliverOne(target sessionCollabTarget, msg sessionco
 // detail lives here; the caller's degraded record names the outcome class).
 // Gate-off pump passes emit nothing new.
 func (p *sessionCollabPump) logSteerDegraded(target sessionCollabTarget, msg sessioncollab.MailMessage, disposition string) {
-	if !collabAdmissionGateEnabled() {
-		return
-	}
 	logDeliveryDecision(slog.LevelWarn, "degraded", "steer_admission_degraded", target.contactID, target.topicID,
 		"msg_id", msg.ID, "from", msg.From, "disposition", disposition)
 }

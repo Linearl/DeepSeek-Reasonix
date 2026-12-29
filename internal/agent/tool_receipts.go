@@ -123,6 +123,7 @@ func (a *Agent) recordToolReceipts(plan *toolCallPlan, result string, execution 
 			// clear keeps its existing face: it does not take the ops branch.
 			opsForm := todoWriteArgsUseOps(args)
 			if !opsForm || len(rec.Todos) > 0 {
+				a.captureTodoCancelBaseline()
 				a.setTodoState(rec.Todos)
 			}
 			if len(rec.Todos) > 0 {

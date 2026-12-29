@@ -188,6 +188,16 @@ func TestRebuildSessionCatalogFailureKeepsProjectionAndRestartsWatcher(t *testin
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// Finish the seed writes before the watcher can schedule background repair.
+	seedCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	repair, err := agent.RepairSessionListingProjection(seedCtx, path)
+	cancel()
+	if err != nil {
+		t.Fatalf("repair seed listing: %v", err)
+	}
+	if repair.Status != agent.SessionListingRepairApplied || repair.Turns != 1 || repair.Preview != "keep me" {
+		t.Fatalf("unexpected seed repair: status=%s turns=%d preview=%q", repair.Status, repair.Turns, repair.Preview)
+	}
 
 	app := NewApp()
 	app.startSessionCatalog()
@@ -200,18 +210,19 @@ func TestRebuildSessionCatalogFailureKeepsProjectionAndRestartsWatcher(t *testin
 		t.Fatalf("seed topic missing before failed rebuild: ok=%v err=%v", ok, err)
 	}
 	metaPath := agent.BranchMetaPath(path)
-	var metaBody []byte
-	var err error
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		metaBody, err = os.ReadFile(metaPath)
-		if err == nil && strings.Contains(string(metaBody), `"schema_version": 2`) {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
+	metaBody, err := os.ReadFile(metaPath)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(string(metaBody), `"schema_version": 2`) {
-		t.Fatalf("listing sidecar did not settle before rebuild: %v: %s", err, metaBody)
+	var meta agent.BranchMeta
+	if err := json.Unmarshal(metaBody, &meta); err != nil {
+		t.Fatal(err)
+	}
+	if meta.SchemaVersion != agent.BranchMetaCountsVersion || meta.Turns != repair.Turns || meta.Preview != repair.Preview {
+		t.Fatalf("unexpected seed listing: schema=%d turns=%d preview=%q", meta.SchemaVersion, meta.Turns, meta.Preview)
+	}
+	if meta.Revision <= 0 || meta.ListingRevision != meta.Revision || meta.ContentDigest == "" || meta.ListingContentDigest != meta.ContentDigest {
+		t.Fatal("seed listing revision or digest does not match the transcript ledger")
 	}
 
 	projectRoot := filepath.Join(t.TempDir(), "broken-project")

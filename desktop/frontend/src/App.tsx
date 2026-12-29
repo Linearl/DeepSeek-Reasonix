@@ -106,6 +106,7 @@ import { asArray } from "./lib/array";
 import { activeLeaseBlockedTab, createBoundedRefreshCoordinator, sameTabMetaLists, shouldRefreshTabMetaForEvent, TAB_META_MAX_IN_FLIGHT } from "./lib/tabMetaRefresh";
 import { useRuntimeStateSync } from "./lib/useRuntimeState";
 import { useTabRuntimeReconcile } from "./lib/tabRuntimeReconcile";
+import { escalateStop } from "./lib/inboxCancel";
 import { clearLegacyLangPref, normalizeLangPref, readLegacyLangPref, useI18n, useT } from "./lib/i18n";
 import { useActiveRemoteSession } from "./lib/useRemoteSession";
 import { publishNavigationIntent } from "./lib/useNavigationIntentFence";
@@ -7389,13 +7390,7 @@ export default function App() {
               turnRuntimeState={turnRuntimeState}
               currentToolLabel={currentToolLabel}
               lastTurnEventAt={state.lastTurnEventAt}
-              onEscalateStop={() => {
-                // tl1931 档①: propagate the rejection — the Composer's press
-                // handler catches and surfaces it (a swallowed rejection here
-                // used to make escalation presses vanish silently).
-                if (typeof app.CancelStopForTab !== "function" || !activeTabId) return;
-                return app.CancelStopForTab(activeTabId);
-              }}
+              onEscalateStop={turnId => escalateStop(app, activeTabId, turnId)}
               // B3 finishing-followup fix: the durable-followup path keys
               // submitPendingKey on these (Composer.tsx inbox_not_submitted
               // guard). The unmounted AppRuntimeView tree supplied them via
@@ -7480,6 +7475,7 @@ export default function App() {
               ready={controllerReady}
               turnStartAt={state.turnStartAt}
               turnDoneAt={state.turnDoneAt}
+              lastTurnDoneAt={state.lastTurnDoneAt}
               lastTurnOutputTokens={state.lastTurnOutputTokens}
               lastTurnOutputEstimated={state.lastTurnOutputEstimated}
               lastTurnWaitAccumMs={state.lastTurnWaitAccumMs}

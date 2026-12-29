@@ -351,6 +351,9 @@ func (o *turnOrchestrator) runOrchestratedTurn(ctx context.Context, turn orchest
 		// but is marked local-only, and a bounded recovery summary is folded into
 		// the next real user turn (#5499, #6680).
 		if errors.Is(err, context.Canceled) && c.CancelRequested() {
+			// Stream interruption and startup recovery share the transcript cleanup
+			// below. Only an explicit cancellation revokes completed todo writes.
+			c.executor.RollbackCancelledTodoWrite()
 			if turn.synthetic {
 				c.stripInterruptedSyntheticTurnMessagesAfter(startMessages)
 			} else {
@@ -406,6 +409,7 @@ func (o *turnOrchestrator) runOrchestratedTurn(ctx context.Context, turn orchest
 	}()
 	if err != nil {
 		if errors.Is(err, context.Canceled) && c.CancelRequested() {
+			c.executor.RollbackCancelledTodoWrite()
 			c.stripInterruptedSyntheticTurnMessagesAfter(execStart)
 		}
 		return err

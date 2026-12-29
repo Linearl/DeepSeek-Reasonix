@@ -321,9 +321,7 @@ type DesktopConfig struct {
 	// tl1741：ExperimentalSessionCollab 的 [desktop] 镜像随撤开关退役——
 	// [agent] 主键一并退役（跨会话协作常开），load.go 的 fold 迁移逻辑随之
 	// 删除。存量 [desktop]/[agent] 两段手写键均由 deprecated 清单承接。
-	// SessionCollabHopLimit caps how many hops a cross-session chain may take
-	// (task 204). 0 keeps the package default (5); values are clamped into
-	// [MinHop, MaxHopCeiling] on write, so a stored value is always legal.
+	// SessionCollabHopLimit only round-trips legacy settings (tl2556).
 	SessionCollabHopLimit int `toml:"session_collab_hop_limit"`
 	// DetachedIdleReleaseMinutes is the settings-view mirror for the [agent]
 	// runtime value of task 308-O4 (idle threshold in minutes, 0 = never
@@ -496,17 +494,17 @@ type DesktopConfig struct {
 	// to be assigned by rx). When off, zero usage signals are recorded or
 	// shipped and the beacon channel is byte-identical to tl2064. Also gated by
 	// BeaconTelemetry and all tl1998 fail-closed opt-out channels.
-	ExperimentalBeaconUsageSignals bool     `toml:"experimental_beacon_usage_signals"`
+	ExperimentalBeaconUsageSignals bool `toml:"experimental_beacon_usage_signals"`
 	// ExperimentalDevNotifications gates the tl2116 NAS developer notifications
 	// and polls randomized polling channel. Ships OFF (铁律 2 新特性默认关;
 	// experimental tier to be assigned by rx). When off, zero polling requests
 	// are scheduled or issued.
-	ExperimentalDevNotifications bool `toml:"experimental_dev_notifications"`
-	ProviderAccess                 []string `toml:"provider_access"`    // desktop-only list of provider entries shown in Settings > Model > Access
-	SessionExperience              string   `toml:"session_experience"` // standard|deep; canonical desktop transcript experience
-	ExpandThinking                 bool     `toml:"expand_thinking"`    // deprecated compatibility alias: true maps to auto
-	ReasoningDisplayMode           string   `toml:"reasoning_display_mode"`
-	ConversationWidth              string   `toml:"conversation_width"` // standard|full; max transcript width; empty = standard
+	ExperimentalDevNotifications bool     `toml:"experimental_dev_notifications"`
+	ProviderAccess               []string `toml:"provider_access"`    // desktop-only list of provider entries shown in Settings > Model > Access
+	SessionExperience            string   `toml:"session_experience"` // standard|deep; canonical desktop transcript experience
+	ExpandThinking               bool     `toml:"expand_thinking"`    // deprecated compatibility alias: true maps to auto
+	ReasoningDisplayMode         string   `toml:"reasoning_display_mode"`
+	ConversationWidth            string   `toml:"conversation_width"` // standard|full; max transcript width; empty = standard
 	// QuickCommands are user-defined snippets offered by the desktop composer's
 	// + menu (task 18). Array order is the display order; entries with an empty
 	// Title or Text are dropped on save.

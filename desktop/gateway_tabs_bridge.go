@@ -267,6 +267,10 @@ func (b gatewayTabBridge) TabInboxReceipt(tabID, key, session string) servepool.
 	return b.a.gatewayTabInboxReceipt(tabID, key, session)
 }
 
+func (b gatewayTabBridge) TabInboxSnapshot(tabID, session, bindVersion string) servepool.TabBridgeResponse {
+	return b.a.gatewayTabInboxSnapshot(tabID, session, bindVersion)
+}
+
 // installServePoolTabBridge wires the app-owned tab bridge into the gateway
 // (tl2222). Called from startServePool next to the other gates.
 func (a *App) installServePoolTabBridge(gw *servepool.Gateway) {
@@ -352,11 +356,18 @@ func (a *App) gatewayTabEntryWithGroups(tabID string, groupByTopic map[string]st
 	if topicID := strings.TrimSpace(snap.TopicID); topicID != "" {
 		group = groupByTopic[topicID]
 	}
+	effort := ""
+	if snap.Effort != nil {
+		effort = strings.TrimSpace(*snap.Effort)
+	}
+	approvalMode := strings.TrimSpace(snap.CurrentToolApprovalMode())
 	return servepool.TabListEntry{
 		TabID:              tabID,
 		ProjectID:          a.gatewayProjectIDFor(scope, root),
 		WorkspaceRoot:      root,
 		Scope:              scope,
+		Effort:             effort,
+		ApprovalMode:       approvalMode,
 		TopicID:            snap.TopicID,
 		SessionName:        sessionName,
 		SessionPath:        snap.SessionPath,
@@ -583,137 +594,120 @@ func (a *App) gatewaySubscribeTabEvents(_ context.Context) (<-chan []byte, func(
 	return ch, unsub, nil
 }
 
-// tabActionClose is the remote close action. Three hard constraints
-// (tl2222): refuse tabs the desktop user opened; refuse tabs with live
-// runtime work; close only remotely-opened idle tabs. The live-work check
-// runs outside App.Mu (controller lock); a turn admitted in the check-close
-// window is still safe — CloseTab's runtime mutation barrier serializes the
-// teardown behind in-flight turn admission. tl2514 adds the execution-point
-// target check: an echoed expectedBindVersion that no longer matches the
-// tab's current binding answers 409 bind_conflict BEFORE any side effect —
-// the tab the client decided on has since rotated its session (or the
-// desktop restarted), and a stale close must never land on the replacement.
-func tabActionClose(a *App, tabID, _ string, body []byte) servepool.TabBridgeResponse {
-	tab := a.tabByID(tabID)
-	if tab == nil {
-		return servepool.TabBridgeResponse{
-			Status:  http.StatusNotFound,
-			Code:    "tab_not_found",
-			Message: "no such tab",
-		}
-	}
-	expect := parseTabActionExpectations(body)
+// Both remote actions need the original tab object, even if a replacement
+// has the same ID, generation and path. Do not recover or activate a tab here.
+func (a *App) gatewayActionTarget(tabID string) *gatewayTabActionTarget {
 	a.mu.RLock()
-	remote := tab.RemoteOpenedBy != ""
-	alive := a.tabs[tab.ID] == tab
-	generation := tab.SessionGeneration
-	a.mu.RUnlock()
-	if !alive {
-		return servepool.TabBridgeResponse{
-			Status:  http.StatusNotFound,
-			Code:    "tab_not_found",
-			Message: "no such tab",
-		}
+	defer a.mu.RUnlock()
+	tab := a.tabs[tabID]
+	if tab == nil || tab.Removed || tab.ID != tabID {
+		return nil
 	}
-	if !remote {
-		// The desktop user opened (or typed into) this tab: it is theirs.
-		// A remote client must never close it.
-		return servepool.TabBridgeResponse{
-			Status:  http.StatusForbidden,
-			Code:    "not_remote_opened",
-			Message: "tab was not opened remotely; the desktop user owns it",
-		}
+	return &gatewayTabActionTarget{
+		tab: tab, generation: tab.SessionGeneration, ctrl: tab.Ctrl,
+		path: tab.SessionPath, remoteOwner: tab.RemoteOpenedBy,
 	}
-	// tl2514: verify the expected binding BEFORE any side effect. The
-	// generation is read under App.Mu above, in the same snapshot as the
-	// liveness check, so the verdict describes the tab as it is now.
-	if expected := strings.TrimSpace(expect.ExpectedBindVersion); expected != "" && tabBindVersion(generation) != expected {
-		return servepool.TabBridgeResponse{
-			Status:  http.StatusConflict,
-			Code:    "bind_conflict",
-			Message: "tab binding changed since the target was read (session rotated or desktop restarted); re-read /tabs and retry on the current bindVersion",
-		}
-	}
-	if tab.HasActiveRuntimeWork() {
-		return servepool.TabBridgeResponse{
-			Status:  http.StatusConflict,
-			Code:    "turn_running",
-			Message: "a turn is running in this tab; cancel it first",
-		}
-	}
-	if err := a.CloseTab(tabID); err != nil {
-		return servepool.TabBridgeResponse{
-			Status:  http.StatusConflict,
-			Code:    "close_failed",
-			Message: err.Error(),
-		}
-	}
-	return servepool.TabBridgeResponse{}
 }
 
-// tabActionCancel is the remote cancel action. It routes through
-// CancelStopForTab — the exact entry the desktop stop button drives — so the
-// three-level stop escalation (graceful cancel → force grace → force) and
-// its fallback semantics are inherited verbatim (tl2222 user ruling: the
-// remote cancel IS the desktop stop button). Errors map onto the coded
-// family without losing the cause text. tl2514 adds the execution-point
-// target checks BEFORE the press: a stale expectedBindVersion answers 409
-// bind_conflict, a stale expectedTurnId answers 409 turn_changed — both with
-// ZERO presses, so a stop the client aimed at a replaced session or a
-// finished turn can never land on whatever runs now.
-func tabActionCancel(a *App, tabID, _ string, body []byte) servepool.TabBridgeResponse {
-	tab := a.tabByID(tabID)
-	if tab == nil {
-		return servepool.TabBridgeResponse{
-			Status:  http.StatusNotFound,
-			Code:    "tab_not_found",
-			Message: "no such tab",
-		}
+func tabActionClose(a *App, tabID, _ string, body []byte) servepool.TabBridgeResponse {
+	target := a.gatewayActionTarget(tabID)
+	if target == nil {
+		return codedTabActionError(http.StatusNotFound, "tab_not_found", "no such tab")
+	}
+	if target.remoteOwner == "" {
+		return codedTabActionError(http.StatusForbidden, "not_remote_opened", "tab was not opened remotely; the desktop user owns it")
 	}
 	expect := parseTabActionExpectations(body)
+	if expected := strings.TrimSpace(expect.ExpectedBindVersion); expected != "" && tabBindVersion(target.generation) != expected {
+		return tabBindingConflict()
+	}
+	if controllerHasActiveRuntimeWork(target.ctrl) {
+		return codedTabActionError(http.StatusConflict, "turn_running", errGatewayCloseBusy.Error())
+	}
+	// The preflight above gives a fast reply. Recheck inside the runtime
+	// mutation barrier before saving and again when removing the tab.
+	return target.close(a, tabID)
+}
+
+func tabBindingConflict() servepool.TabBridgeResponse {
+	return codedTabActionError(http.StatusConflict, "bind_conflict", "tab binding changed; re-read /tabs before retrying")
+}
+
+func tabStopTurnConflict() servepool.TabBridgeResponse {
+	return codedTabActionError(http.StatusConflict, "turn_changed", "cannot confirm the original running turn; re-read /tabs before retrying")
+}
+
+type boundStopController interface {
+	CancelStopIfTurn(turnID, path string, lockBinding func() func()) (level int, matched bool)
+}
+
+// lockStopBinding pins only the final controller check and capture. Release
+// before delivering cancellation or touching the message queue.
+func (target *gatewayTabActionTarget) lockStopBinding(a *App, tabID string) func() {
 	a.mu.RLock()
-	generation := tab.SessionGeneration
-	ctrl := tab.Ctrl
-	a.mu.RUnlock()
-	// tl2514: target verification precedes the stop press. The binding and
-	// the live turn are the two components the client's decision was made
-	// on; either drifting invalidates the request.
-	if expected := strings.TrimSpace(expect.ExpectedBindVersion); expected != "" && tabBindVersion(generation) != expected {
-		return servepool.TabBridgeResponse{
-			Status:  http.StatusConflict,
-			Code:    "bind_conflict",
-			Message: "tab binding changed since the target was read (session rotated or desktop restarted); re-read /tabs and retry on the current bindVersion",
-		}
+	if !target.sameBindingLocked(a.tabs[tabID]) {
+		a.mu.RUnlock()
+		return nil
 	}
-	if expectedTurn := strings.TrimSpace(expect.ExpectedTurnID); expectedTurn != "" {
-		current := ""
-		if ctrl != nil {
-			current = ctrl.RuntimeStatus().TurnID
-		}
-		if current != expectedTurn {
-			return servepool.TabBridgeResponse{
-				Status:  http.StatusConflict,
-				Code:    "turn_changed",
-				Message: "the expected turn is no longer running in this tab; re-read /tabs and retry on the current turnId",
-			}
-		}
+	return a.mu.RUnlock
+}
+
+func tabStopRequested(level int) servepool.TabBridgeResponse {
+	return servepool.TabBridgeResponse{Payload: map[string]any{"status": "stop_requested", "stopLevel": level}}
+}
+
+// A targeted press cannot fall back to the unconditional desktop action:
+// switching controllers or turns in between would stop the wrong work.
+func (target *gatewayTabActionTarget) stop(a *App, tabID, expectedTurn string) servepool.TabBridgeResponse {
+	if target.ctrl == nil {
+		return tabStopTurnConflict()
 	}
+	status := target.ctrl.RuntimeStatus()
+	if status.TurnID == "" || (expectedTurn != "" && status.TurnID != expectedTurn) {
+		return tabStopTurnConflict()
+	}
+	stopper, ok := target.ctrl.(boundStopController)
+	if !ok {
+		return codedTabActionError(http.StatusConflict, "cancel_failed", "controller cannot safely stop the requested turn")
+	}
+	// Pin the binding just for the controller's stop decision. No status
+	// queries, synchronous event sinks or terminal work under App.mu.
+	bindingChanged := false
+	level, matched := stopper.CancelStopIfTurn(status.TurnID, target.path, func() func() {
+		release := target.lockStopBinding(a, tabID)
+		bindingChanged = release == nil
+		return release
+	})
+	if bindingChanged {
+		return tabBindingConflict()
+	}
+	if !matched {
+		return tabStopTurnConflict()
+	}
+	return tabStopRequested(level)
+}
+
+func tabActionCancel(a *App, tabID, _ string, body []byte) servepool.TabBridgeResponse {
+	target := a.gatewayActionTarget(tabID)
+	if target == nil {
+		return codedTabActionError(http.StatusNotFound, "tab_not_found", "no such tab")
+	}
+	expect := parseTabActionExpectations(body)
+	bind, turn := strings.TrimSpace(expect.ExpectedBindVersion), strings.TrimSpace(expect.ExpectedTurnID)
+	if bind != "" && tabBindVersion(target.generation) != bind {
+		return tabBindingConflict()
+	}
+	if bind != "" || turn != "" {
+		return target.stop(a, tabID, turn)
+	}
+	// No target supplied: preserve the desktop button and its fallback.
 	err := a.CancelStopForTab(tabID)
 	if err == nil {
-		// Report the escalation level the press landed on so the remote
-		// client can mirror the desktop stop button's face.
 		level := 0
-		if tab := a.tabByID(tabID); tab != nil && tab.Ctrl != nil {
-			if st := tab.Ctrl.RuntimeStatus(); st.StopLevel > 0 {
-				level = st.StopLevel
-			} else {
-				level = control.StopLevelNormal
-			}
+		if current := a.gatewayActionTarget(tabID); current != nil && current.ctrl != nil {
+			level = max(control.StopLevelNormal, current.ctrl.RuntimeStatus().StopLevel)
 		}
-		return servepool.TabBridgeResponse{Payload: map[string]any{
-			"status":    "stop_requested",
-			"stopLevel": level,
-		}}
+		return tabStopRequested(level)
 	}
 	// Map through the desktop's coded-error family (inboxWailsError knows
 	// the workspace starting/failed string-prefix verdicts and passes

@@ -11,6 +11,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { settingsReadback, settingsViews } from "./settings-readback";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { JSDOM } from "jsdom";
@@ -143,10 +144,7 @@ console.log("\ntask 826 sidebar hover-to-expand + delayed re-collapse");
   const goConfig = readFileSync(`${repoRoot}/internal/config/desktop_preferences.go`, "utf8");
   const goEdit = readFileSync(`${repoRoot}/internal/config/edit.go`, "utf8");
   const goRender = readFileSync(`${repoRoot}/internal/config/render.go`, "utf8");
-  // tl2058/tl2065：双 settings 视图结构迁 internal/desktop/settingsview/views.go——并集读（rot154 批2）。
-const bridgeMock = readFileSync(`${repoRoot}/desktop/frontend/src/lib/bridgeBrowserMock.ts`, "utf8");
-const goSettingsApp = readFileSync(`${repoRoot}/desktop/settings_app.go`, "utf8") +
-  readFileSync(`${repoRoot}/desktop/internal/desktop/settingsview/views.go`, "utf8");
+  const bridgeMock = readFileSync(`${repoRoot}/desktop/frontend/src/lib/bridgeBrowserMock.ts`, "utf8");
   const goSettingsPrefs = readFileSync(`${repoRoot}/desktop/binds_settings.go`, "utf8");
   const bridge = readFileSync(`${frontendRoot}/src/lib/bridge.ts`, "utf8");
   const labFlags = readFileSync(`${frontendRoot}/src/lib/labFlags.ts`, "utf8");
@@ -180,14 +178,15 @@ const panel = readFileSync(`${frontendRoot}/src/components/SettingsPanel.tsx`, "
      goRender.includes('{"sidebarHoverRight", LabTierRecommended, []string{"experimental_sidebar_hover_right"}, "ui"}'),
     "② tier register: sidebarHoverLeft/Right tagged recommended in labFeatureTiers (tl1487 二组②)");
   // settings view 双侧字段 + 双侧注入（81/123 两视图教训）。
-  // 任务 940 注：struct 字面量注入点断言改为对齐无关的正则（gofmt 的对齐组
-  // 宽度随邻近字段名长度变化——940 插入 ExperimentalApprovalSelect 后该组
-  // 从 6 空格缩到 2 空格，锁死空格数的 includes 会误报）。
-  ok(goSettingsApp.split('ExperimentalSidebarHoverLeft  bool `json:"experimentalSidebarHoverLeft"`').length === 3,
+  ok(settingsViews.split('ExperimentalSidebarHoverLeft  bool `json:"experimentalSidebarHoverLeft"`').length === 3 &&
+     settingsViews.split('ExperimentalSidebarHoverRight bool `json:"experimentalSidebarHoverRight"`').length === 3,
     "② settings views: the field pair is declared in BOTH SettingsView and DesktopStartupSettingsView");
-  ok(goSettingsApp.includes("view.ExperimentalSidebarHoverLeft = cfg.Desktop.ExperimentalSidebarHoverLeft") &&
-     /ExperimentalSidebarHoverLeft:\s+cfg\.Desktop\.ExperimentalSidebarHoverLeft,/.test(goSettingsApp),
-    "② settings views: both injection sites map the left switch");
+  for (const side of ["Left", "Right"]) {
+    const field = "ExperimentalSidebarHover" + side;
+    const hover = settingsReadback(field, "cfg.Desktop." + field);
+    ok(hover.startup, `② DesktopStartupSettings maps ${field}`);
+    ok(hover.full, `② Settings maps ${field}`);
+  }
   // bridge：声明 + 测试桩。
   ok(bridge.includes("SetExperimentalSidebarHoverLeft(enabled: boolean): Promise<void>;") &&
      // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1）。

@@ -30,6 +30,7 @@ import {
 } from "../lib/sound";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { settingsReadback, settingsViews } from "./settings-readback";
 
 let passed = 0;
 let failed = 0;
@@ -314,18 +315,13 @@ function teardown(): void {
   const edit = read("../../../../internal/config/edit.go");
   ok(edit.includes("func (c *Config) SetUpdateChimeTune"), "config: tune setter exists");
   const prefs = read("../../../binds_settings.go");
-  // tl2058/tl2065：双 settings 视图结构迁 internal/desktop/settingsview/views.go
-  // ——双视图计数并集读（rot154 批4；81/123 守面不变）。
   ok(prefs.includes("func (a *App) SetUpdateChimeTune"), "App: tune setter exists");
 
-  const settingsApp = read("../../../settings_app.go");
-  // tl2058/tl2065：双视图结构迁 internal/desktop/settingsview/views.go——
-  // 计数并集读（rot154 批4；81/123 双视图守面不变）。
-  const settingsAppUnion = settingsApp + read("../../../internal/desktop/settingsview/views.go");
-  const viewFields = (settingsAppUnion.match(/UpdateChimeTune\s+string\s+`json:"updateChimeTune"`/g) ?? []).length;
-  const viewAssigns = (settingsAppUnion.match(/UpdateChimeTune:?\s*=?\s*cfg\.UpdateChimeTuneMode\(\)/g) ?? []).length;
+  const viewFields = (settingsViews.match(/UpdateChimeTune\s+string\s+`json:"updateChimeTune"`/g) ?? []).length;
   ok(viewFields === 2, `render table: 2 view structs carry UpdateChimeTune (got ${viewFields}) — 81/123 lesson`);
-  ok(viewAssigns === 2, `render table: 2 assignments wired (got ${viewAssigns})`);
+  const tune = settingsReadback("UpdateChimeTune", "cfg.UpdateChimeTuneMode()");
+  ok(tune.startup, "DesktopStartupSettings normalizes UpdateChimeTune once");
+  ok(tune.full, "Settings normalizes UpdateChimeTune once");
 
   const viteConfig = read("../../vite.config.ts");
   ok(viteConfig.includes('process.env.REASONIX_CHIME_LOCAL_ASSETS === "1"'), "vite: local-assets define is env-gated (public builds default false)");

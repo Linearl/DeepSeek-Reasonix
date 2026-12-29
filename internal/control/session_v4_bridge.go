@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
@@ -325,6 +326,61 @@ func (b *SessionV4Bridge) OpenExisting(ctx context.Context, sessionID, agentPath
 		logSessionV4Bridge(releaseErr, "open-existing-release", sessionID)
 	}
 	return ref, nil
+}
+
+// AppendMetadata records the latest session settings without changing the
+// transcript. Empty paths or paths not yet mirrored into v4 are harmless no-ops.
+func (b *SessionV4Bridge) AppendMetadata(ctx context.Context, agentPath, modelRef, effort, approvalMode string) error {
+	if b == nil || b.service == nil || strings.TrimSpace(agentPath) == "" {
+		return nil
+	}
+	agentPath = filepath.Clean(agentPath)
+	b.mu.Lock()
+	ref := session.SessionRef{HostID: "desktop-v4-bridge", SessionID: b.byAgent[agentPath]}
+	binding := b.bindings[agentPath]
+	b.mu.Unlock()
+	if ref.SessionID == "" {
+		return nil
+	}
+	release := false
+	if binding == nil || !runtimeUsable(binding.Runtime()) {
+		var err error
+		binding, err = b.openOrCreate(ctx, agentPath, ref.SessionID)
+		if err != nil {
+			return err
+		}
+		release = true
+	}
+	if release {
+		defer func() { logSessionV4Bridge(binding.Release(context.Background()), "metadata-release", agentPath) }()
+	}
+	body := map[string]string{}
+	if strings.TrimSpace(modelRef) != "" {
+		body["modelRef"] = strings.TrimSpace(modelRef)
+	}
+	// An absent field means no change. Callers send "auto" for a known reset.
+	if value := strings.TrimSpace(effort); value != "" {
+		body["effort"] = value
+	}
+	if strings.TrimSpace(approvalMode) != "" {
+		body["approvalMode"] = strings.TrimSpace(approvalMode)
+	}
+	if len(body) == 0 {
+		return nil
+	}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	op := fmt.Sprintf("session-metadata:%s:%d", ref.SessionID, time.Now().UnixNano())
+	if _, err := binding.Runtime().Session().Append(ctx, session.Batch{
+		OperationID: op,
+		Events:      []session.Event{{Kind: "session/metadata", Optional: true, Payload: payload}},
+	}); err != nil {
+		return err
+	}
+	_, err = binding.Runtime().Session().Flush(ctx)
+	return err
 }
 
 // Service exposes the underlying service for advanced callers/tests.

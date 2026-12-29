@@ -28,19 +28,24 @@ func TestTL1393TurnRefusalFormsStayPinned(t *testing.T) {
 		t.Fatalf("internal/control/controller.go no longer defines ErrTurnRunning as %q; update the FE predicate isTurnAlreadyRunningRejection and the tl1393/tl1303 FE mocks together", "turn already running")
 	}
 
-	// The exact-turn fence form — exactly two sites per file today:
+	// Five exact-turn rejection sites, separate from ErrTurnRunning above:
 	//   turn_runtime_api.go: validatePromptIdentity, AnswerPromptForTab
-	//   inbox_app.go:        EnqueueInboxSteerForTurn, SteerInboxItemForTurn
-	// A new emitter of the same form must be checked against the FE predicate
-	// (this count going up is the signal); a count going down means a
-	// rewording — the FE takeover is broken until both move together.
-	for _, name := range []string{"turn_runtime_api.go", "inbox_app.go"} {
-		src, err := os.ReadFile(name)
+	//   inbox_app.go: EnqueueInboxSteerForTurn, SteerInboxItemForTurn,
+	//   EnqueueInboxSteerForTurnWithInvocations (added in tl2485).
+	// Check each file separately so changes across files cannot cancel out.
+	for _, tc := range []struct {
+		name string
+		want int
+	}{
+		{"turn_runtime_api.go", 2},
+		{"inbox_app.go", 3},
+	} {
+		src, err := os.ReadFile(tc.name)
 		if err != nil {
-			t.Fatalf("read %s: %v", name, err)
+			t.Fatalf("read %s: %v", tc.name, err)
 		}
-		if got := strings.Count(string(src), tl1393NotActiveTurnFormat); got != 2 {
-			t.Fatalf("%s emits %q %d times, want exactly 2; any change here must move the FE predicate isNotActiveTurnRejection and the tl1393 FE mocks in the same commit", name, tl1393NotActiveTurnFormat, got)
+		if got := strings.Count(string(src), tl1393NotActiveTurnFormat); got != tc.want {
+			t.Fatalf("%s emits %q %d times, want exactly %d. Review isNotActiveTurnRejection and the tl1393/tl2485 FE mocks", tc.name, tl1393NotActiveTurnFormat, got, tc.want)
 		}
 	}
 }

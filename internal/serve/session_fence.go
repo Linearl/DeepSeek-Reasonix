@@ -5,9 +5,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
+	"path/filepath"
 	"strings"
 
 	"reasonix/internal/agent"
+	"reasonix/internal/store"
 )
 
 const (
@@ -19,6 +22,70 @@ const (
 )
 
 var errExpectedSessionChanged = errors.New("active session changed; retry on the current session")
+
+// PinSessionTarget translates an explicit session selector into the existing
+// foreground fence. The gateway resolves virtual names across projects first.
+// Keep the full path in the query too: spectator reads use it directly.
+func PinSessionTarget(r *http.Request, dir, target string) bool {
+	q := r.URL.Query()
+	target = strings.TrimSpace(target)
+	if len(q["session"]) != 1 || dir == "" || target == "" || strings.ContainsAny(target, "\r\n\x00") {
+		return false
+	}
+	if isBareSessionName(target) {
+		target = filepath.Join(dir, strings.TrimSuffix(target, ".jsonl")+".jsonl")
+	}
+	if !filepath.IsAbs(target) || !store.IsSessionTranscriptName(filepath.Base(target)) {
+		return false
+	}
+	key := agent.CanonicalSessionPath(target)
+	if filepath.Dir(key) != agent.CanonicalSessionPath(dir) {
+		return false
+	}
+	if expected := r.Header.Get(expectedSessionPathHeader); expected != "" && agent.CanonicalSessionPath(expected) != key {
+		return false
+	}
+	r.Header.Set(expectedSessionPathHeader, target)
+	if q.Get("session") != target {
+		q.Set("session", target)
+		r.URL.RawQuery = q.Encode()
+	}
+	return true
+}
+
+// Direct serve clients and pooled requests share the same validation. Writes
+// check the resulting header under bindMu at admission, after body decoding.
+func (s *Server) sessionTarget(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q, err := url.ParseQuery(r.URL.RawQuery)
+		if err != nil || (q.Has("session") && !PinSessionTarget(r, s.ctl().SessionDir(), q.Get("session"))) {
+			http.Error(w, errExpectedSessionChanged.Error(), http.StatusConflict)
+			return
+		}
+		next(w, r)
+	}
+}
+
+// A missing explicit status target must never reveal the foreground view.
+func (s *Server) selectedSessionStatus(w http.ResponseWriter, raw string) {
+	path, err := s.resolveSessionPath(raw)
+	if err != nil {
+		http.Error(w, errExpectedSessionChanged.Error(), http.StatusConflict)
+		return
+	}
+	held := s.sessionMirrored(path) || leaseHeldByForeignRuntime(path)
+	if !held {
+		if view, ok := s.ownedRuntimeStatusView(path); ok {
+			// Keep the takeover poll fields on the owned runtime view as well.
+			writeJSON(w, s.decorateTakeoverStatus(path, view))
+			return
+		}
+	}
+	writeJSON(w, s.statusViewForPath(path, held))
+	if s.sessionMirrored(path) {
+		s.maybeAutoReclaimMirrored(path)
+	}
+}
 
 // expectedSessionErrorLocked fences a foreground mutation to the session the
 // caller displayed when it issued the request. The header is optional for

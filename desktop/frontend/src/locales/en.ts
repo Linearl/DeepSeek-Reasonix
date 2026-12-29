@@ -3333,9 +3333,7 @@ export const en = {
 "settings.decisionPatternsLayered.on": "On",
 "settings.decisionPatternsLayered.off": "Off",
 "settings.sessionCollab": "Session collaboration",
-  "settings.sessionCollab.hopLimit": "Collaboration hop limit",
-  "settings.sessionCollab.hopLimitHint": "Maximum hops a cross-session chain may take: 3-1000, default 5. Lowering it only affects newly arriving messages; chains already in flight are untouched, and out-of-range entries are clamped.",
-"settings.sessionCollabHint": "Enables the multi-session collaboration tools (contact-directory addressing, talk_to_session delivery, collaboration task cards). Off by default; after turning it on, restart (or open a new session) so the tools register on existing sessions.",
+"settings.sessionCollabHint": "Cross-session collaboration is always on. Find sessions in the directory and use talk_to_session to send messages or assign tasks. Ordinary session threads have no reply limit.",
 "settings.detachedIdleRelease": "Detached idle release",
   "settings.detachedIdleReleaseHint": "A backgrounded session (tab closed) that has finished its turn and been idle for this many minutes gets its runtime released; session files stay on disk and reopening reloads normally. 0 = never release. Off by default; applies to the next release check.",
   "settings.gcPercent": "Memory reclaim pace",
@@ -4015,8 +4013,7 @@ export const en = {
 // Task 677: group-chat entry switch (lab, efficiency group; the task-409 view
 // shipped without its lab switch).
 "settings.collabHub": "Collaboration Hub",
-"settings.collabHubHint": "The collaboration-hub entry in the sidebar's bottom utility row (a dual-view panel merging the mail inbox and group chat). Experimental, off by default - with it off the sidebar looks exactly as it did before the merge; with it on the entry icon appears and opens the hub.",
-"settings.collabHubHintDep": "The collaboration-hub entry in the sidebar's bottom utility row (a dual-view panel merging the mail inbox and group chat). Requires the cross-session collaboration switch first.",
+"settings.collabHubHint": "Open the collaboration hub at the bottom left of the sidebar to view mail and group chats.",
 "settings.collabHub.on": "On",
 "settings.collabHub.off": "Off",
 "settings.collabHubDepBlocked": "Turn on cross-session collaboration first (prerequisite)",

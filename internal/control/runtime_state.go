@@ -110,6 +110,8 @@ func (c *Controller) refreshRuntimeState(e event.Event) {
 	next.Cancellable = !finishing && (running || next.PendingPrompt || cancelling)
 	// 任务461-P7: the stop escalation mirror (level + countdown deadline).
 	next.StopLevel = stopLevel
+	// next starts as the previous projection. Only grace carries a deadline.
+	next.StopDeadlineUnix = 0
 	if !stopDeadline.IsZero() {
 		next.StopDeadlineUnix = stopDeadline.Unix()
 	}

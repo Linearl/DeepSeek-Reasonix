@@ -20,6 +20,7 @@
 import { JSDOM } from "jsdom";
 
 import React, { act } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { Composer } from "../components/Composer";
 import { LocaleProvider } from "../lib/i18n";
@@ -226,15 +227,47 @@ function budgetCancelButton(): HTMLButtonElement | null {
   return document.querySelector<HTMLButtonElement>("div.lab-pick-dialog[role=\"dialog\"] .lab-bulk-dialog__actions .btn");
 }
 
-// tl2115 把 DraftRewriteBudgetDialog 转 React.lazy——弹窗内容随 chunk 解析
-// 异步落位，固定两轮 flushTimers 的 await 窗不再覆盖（rot154 批3）。
-// 有界重试：chunk 落定即返回，20 轮 flushTimers 仍无则超时（断言语义不变）。
-async function waitForBudgetDialog(label: string): Promise<void> {
-  for (let i = 0; i < 20; i++) {
-    if (budgetDialog() !== null && budgetTierButtons().length > 0) return;
-    await act(async () => { await flushTimers(); });
+function budgetPickerReady(): boolean {
+  const dialog = budgetDialog();
+  const cancel = budgetCancelButton();
+  if (!dialog?.isConnected || !cancel || !dialog.contains(cancel) || cancel.disabled) return false;
+  const tiers = budgetTierButtons();
+  return tiers.length === 4 && tiers.every((button) => dialog.contains(button) && !button.disabled);
+}
+
+async function openBudgetDialog(label: string): Promise<void> {
+  const trigger = rewriteButton();
+  if (!trigger?.isConnected || trigger.disabled) throw new Error(`${label}: rewrite button unavailable`);
+  if (budgetDialog()) throw new Error(`${label}: previous dialog still mounted`);
+
+  // 先让真实点击进入 Composer 的 lazy 分支，再在同一 act 内等待真实模块。
+  // 这里的 import 与生产加载器共享模块，但不等同于 React 已经提交了 portal。
+  await act(async () => {
+    flushSync(() => clickControl(trigger));
+    await import("../components/DraftRewriteBudgetDialog");
+  });
+  if (budgetPickerReady()) return;
+
+  // act 回调退出后 React 才能排空更新。观察当前 JSDOM 的 body，避免在
+  // 触发点击的 act 里等待它自己的提交。保留原有的 20 轮上限，不重复点击。
+  let notify!: () => void;
+  const mounted = new Promise<void>((resolve) => { notify = resolve; });
+  const observer = new MutationObserver(() => {
+    if (budgetPickerReady()) notify();
+  });
+  try {
+    observer.observe(document.body, {
+      childList: true, subtree: true, attributes: true,
+      attributeFilter: ["role", "class", "disabled", "aria-pressed"],
+    });
+    for (let i = 0; i < 20; i++) {
+      await act(async () => { await Promise.race([mounted, flushTimers()]); });
+      if (budgetPickerReady()) return;
+    }
+    throw new Error(`timed out waiting for ${label}: module resolved, dialog=${!!budgetDialog()}, tiers=${budgetTierButtons().length}, cancel=${!!budgetCancelButton()}`);
+  } finally {
+    observer.disconnect();
   }
-  throw new Error(`timed out waiting for ${label}`);
 }
 
 function sendButton(): HTMLButtonElement | null {
@@ -304,8 +337,7 @@ function clickControl(node: HTMLElement | null) {
     eq(composerValue(), "帮我看看那个 CI 报错", "the draft lands in the composer via its paste handler");
 
     // ⑤ 点击改写 → 弹窗出现（四档+取消），此刻零请求（不立即改写）。
-    await act(async () => { clickControl(rewriteButton()); await flushTimers(); });
-    await waitForBudgetDialog("budget dialog after rewrite click");
+    await openBudgetDialog("budget dialog after rewrite click");
     ok(budgetDialog() !== null, "clicking rewrite opens the budget dialog (no rewrite yet)");
     eq(calls.filter((c) => c.method === "RewriteDraftForTab").length, 0,
       "the dialog opening sends nothing");
@@ -320,19 +352,22 @@ function clickControl(node: HTMLElement | null) {
       "the default highlighted tier is 10KB (first use, matching the 1024 behavior)");
 
     // ⑦ 取消 → 关弹窗、零请求。
-    clickControl(budgetCancelButton());
-    await act(async () => { await flushTimers(); });
+    await act(async () => {
+      clickControl(budgetCancelButton());
+      await flushTimers();
+    });
     eq(budgetDialog(), null, "cancel closes the budget dialog");
     eq(calls.filter((c) => c.method === "RewriteDraftForTab").length, 0,
       "cancel sends nothing");
 
     // ⑥ 重新打开，点 2KB 档 → 按档发起改写。
-    await act(async () => { clickControl(rewriteButton()); await flushTimers(); });
-    await waitForBudgetDialog("budget dialog after rewrite click");
+    await openBudgetDialog("budget dialog after cancel");
     ok(budgetDialog() !== null, "the dialog reopens on the next click");
     const twoKB = budgetTierButtons().find((b) => b.textContent?.trim() === "2 KB") ?? null;
-    clickControl(twoKB);
-    await act(async () => { await flushTimers(); });
+    await act(async () => {
+      clickControl(twoKB);
+      await flushTimers();
+    });
     await act(async () => { await flushTimers(); });
 
     eq(budgetDialog(), null, "choosing a tier closes the dialog");
@@ -352,13 +387,14 @@ function clickControl(node: HTMLElement | null) {
     // ⑧ 记住上次选择：上一步选了 2KB，重开弹窗默认高亮 2KB（刷新后同 key）。
     ok(localStorage.getItem("composer:draftRewriteBudgetKB") === "2",
       "the chosen tier is persisted to localStorage");
-    await act(async () => { clickControl(rewriteButton()); await flushTimers(); });
-    await waitForBudgetDialog("budget dialog after rewrite click");
+    await openBudgetDialog("budget dialog after choosing 2 KB");
     eq(budgetTierButtons().find((b) => b.getAttribute("aria-pressed") === "true")?.textContent?.trim(), "2 KB",
       "the next open defaults to the remembered tier");
     // 收尾：Esc 关弹窗，不留下挂起的 dialog 影响卸载。
-    document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    await act(async () => { await flushTimers(); });
+    await act(async () => {
+      document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await flushTimers();
+    });
   }
   await act(async () => root.unmount());
   dom.window.close();
@@ -382,13 +418,14 @@ function clickControl(node: HTMLElement | null) {
   });
   eq(composerValue(), "原始草稿", "the draft lands in the composer via its paste handler");
   calls.length = 0;
-  await act(async () => { clickControl(rewriteButton()); await flushTimers(); });
-  await act(async () => { await flushTimers(); });
+  await openBudgetDialog("budget dialog before empty rewrite result");
   // 1052：先弹档位弹窗，选档（默认 10KB）后才改写。
   ok(budgetDialog() !== null, "the budget dialog opens before rewriting");
   const defaultTier = budgetTierButtons().find((b) => b.getAttribute("aria-pressed") === "true") ?? null;
-  clickControl(defaultTier);
-  await act(async () => { await flushTimers(); });
+  await act(async () => {
+    clickControl(defaultTier);
+    await flushTimers();
+  });
   await act(async () => { await flushTimers(); });
   const rewriteCalls = calls.filter((c) => c.method === "RewriteDraftForTab");
   eq(rewriteCalls.length, 1, "the chosen tier sends exactly one rewrite request");

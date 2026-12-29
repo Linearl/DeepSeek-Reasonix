@@ -60,7 +60,9 @@ func (a *App) collabRoster() []sessioncollab.Identity {
 	}
 	var out []sessioncollab.Identity
 	seen := map[string]bool{}
-	add := func(ids []sessioncollab.Identity, workspace, scope string, archived bool) {
+	topicTitlesByRoot := map[string]map[string]string{}
+	topicSourcesByRoot := map[string]map[string]string{}
+	add := func(ids []sessioncollab.Identity, workspace, scope string, archived, allowSidebarTopicTitle bool) {
 		for _, id := range ids {
 			key := strings.ToLower(id.SessionPath)
 			if seen[key] {
@@ -70,10 +72,29 @@ func (a *App) collabRoster() []sessioncollab.Identity {
 			id.Workspace = workspace
 			id.Scope = scope
 			id.Archived = archived
+			// The sidebar's topic title index is the current display source. A
+			// branch sidecar can predate a rename, so prefer the scoped index
+			// when it has a title and retain the session title as a safe fallback.
+			if topicID := strings.TrimSpace(id.TopicID); topicID != "" && allowSidebarTopicTitle {
+				root := ""
+				if scope == "project" {
+					root = workspace
+				}
+				cacheKey := strings.ToLower(cleanDesktopPath(root))
+				titles, ok := topicTitlesByRoot[cacheKey]
+				if !ok {
+					titles = loadTopicTitles(root)
+					topicTitlesByRoot[cacheKey] = titles
+					topicSourcesByRoot[cacheKey] = loadTopicTitleSources(root)
+				}
+				if title := strings.TrimSpace(titles[topicID]); title != "" {
+					id.Title = a.localizedTopicTitle(title, topicSourcesByRoot[cacheKey][topicID])
+				}
+			}
 			out = append(out, id)
 		}
 	}
-	add(sessioncollab.ScanDirMeta(config.SessionDir(), "", load), "", "global", false)
+	add(sessioncollab.ScanDirMeta(config.SessionDir(), "", load), "", "global", false, true)
 	// tl1948: recover real project roots from desktop-projects.json and sidecar
 	// metadata instead of filepath.Dir(filepath.Dir(dir)), which stripped both
 	// sessions and <slug> and produced <state>/projects.
@@ -95,10 +116,17 @@ func (a *App) collabRoster() []sessioncollab.Identity {
 		}
 		for _, id := range sessioncollab.ScanDirMeta(dir, "", load) {
 			resolvedScope, resolvedRoot := resolveRosterProjectSessionTarget(dirScope, dirRoot, id.Scope, id.Workspace, id.TopicID, projectsFile)
-			add([]sessioncollab.Identity{id}, resolvedRoot, resolvedScope, false)
+			metaRoot := normalizeProjectRoot(id.Workspace)
+			trustedTitleScope := dirScope != "" || (metaRoot != "" && !sessionBindingWorkspaceRootBlocked(metaRoot) && !sameProjectRoot(metaRoot, globalWorkspaceRoot())) || strings.EqualFold(strings.TrimSpace(id.Scope), "global")
+			add([]sessioncollab.Identity{id}, resolvedRoot, resolvedScope, false, trustedTitleScope)
 		}
 	}
-	add(sessioncollab.ScanDirMeta(config.ArchiveDir(), "", load), "", "global", true)
+	for _, id := range sessioncollab.ScanDirMeta(config.ArchiveDir(), "", load) {
+		resolvedScope, resolvedRoot := resolveRosterProjectSessionTarget("", "", id.Scope, id.Workspace, id.TopicID, projectsFile)
+		metaRoot := normalizeProjectRoot(id.Workspace)
+		trustedTitleScope := (metaRoot != "" && !sessionBindingWorkspaceRootBlocked(metaRoot) && !sameProjectRoot(metaRoot, globalWorkspaceRoot())) || strings.EqualFold(strings.TrimSpace(id.Scope), "global")
+		add([]sessioncollab.Identity{id}, resolvedRoot, resolvedScope, true, trustedTitleScope)
+	}
 	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt > out[j].UpdatedAt })
 	return out
 }
@@ -275,6 +303,28 @@ func (a *App) collabSessionInfo(contactID string) (modelRef string, provider str
 		}
 		prov, _, _ := strings.Cut(model, "/")
 		return model, prov, true
+	}
+	return "", "", false
+}
+
+func (a *App) collabSessionMetadata(contactID string) (effort string, approvalMode string, known bool) {
+	contactID = strings.TrimSpace(contactID)
+	if contactID == "" {
+		return "", "", false
+	}
+	for _, target := range a.sessionCollabLiveTargets(nil) {
+		if target.contactID != contactID || target.tabID == "" {
+			continue
+		}
+		tab := a.tabByID(target.tabID)
+		if tab == nil {
+			return "", "", false
+		}
+		snap := a.tabRuntimeSnapshot(tab)
+		if snap.Effort != nil {
+			effort = strings.TrimSpace(*snap.Effort)
+		}
+		return effort, strings.TrimSpace(snap.CurrentToolApprovalMode()), true
 	}
 	return "", "", false
 }

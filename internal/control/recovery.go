@@ -70,11 +70,12 @@ func (c *Controller) resolveRecoveryLocked(id string, action agent.RecoveryActio
 	}); err != nil {
 		return err
 	}
-	c.promptOwner.Remove(id)
+	identity := c.promptOwner.Remove(id)
 
 	// Also resolve any matching approvalManager entry so legacy Approve paths
 	// and ReplayPending do not keep a stale prompt.
 	pending := c.approval.resolve(id)
+	pending.turnID = identity.TurnID
 	if pending.reply != nil {
 		outcome := "recovery_revise"
 		switch action {

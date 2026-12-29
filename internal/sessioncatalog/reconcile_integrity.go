@@ -20,7 +20,7 @@ func (c *Catalog) directoryScanCanSkip(ctx context.Context, target DirectoryTarg
 	path := target.Path
 	directoryKey := c.pathKey(path)
 	target.Scope, target.WorkspaceRoot = normalizeScope(target.Scope, target.WorkspaceRoot)
-	if c.directoryVerified(target, signature) {
+	if v, ok := c.directoryVerificationFor(target); ok && v.canSkip && v.signature == signature {
 		return true, nil
 	}
 	var expectedTotal, present, unprojected, missing int
@@ -129,38 +129,60 @@ func (c *Catalog) directoryScanCanSkip(ctx context.Context, target DirectoryTarg
 		c.markRepair(repairReasonTopicMismatch, c.opts.Now().UnixMilli())
 		return false, nil
 	}
-	c.markDirectoryVerified(target, signature)
+	c.markDirectoryVerified(target, signature, true)
 	return true, nil
 }
 
-func (c *Catalog) directoryVerified(target DirectoryTarget, signature string) bool {
-	key := c.verifiedDirectoryKey(target)
-	c.verifiedDirsMu.RLock()
-	verified := c.verifiedDirs[key] == signature
-	c.verifiedDirsMu.RUnlock()
-	return verified
+// A completed projection is readable even when missing rows still need
+// grace-period cleanup. Only a stable projection may skip the next scan.
+type directoryVerification struct {
+	scope, rootKey, signature string
+	canSkip                   bool
 }
 
-func (c *Catalog) markDirectoryVerified(target DirectoryTarget, signature string) {
+func (c *Catalog) directoryVerificationFor(target DirectoryTarget) (directoryVerification, bool) {
+	key := c.pathKey(target.Path)
+	scope, root := normalizeScope(target.Scope, target.WorkspaceRoot)
+	c.verifiedDirsMu.RLock()
+	v, ok := c.verifiedDirs[key]
+	c.verifiedDirsMu.RUnlock()
+	return v, ok && v.scope == scope && v.rootKey == c.workspaceRootKey(scope, root)
+}
+
+func (c *Catalog) markDirectoryVerified(target DirectoryTarget, signature string, canSkip bool) {
+	key := c.pathKey(target.Path)
+	scope, root := normalizeScope(target.Scope, target.WorkspaceRoot)
+	v := directoryVerification{scope: scope, rootKey: c.workspaceRootKey(scope, root), signature: signature, canSkip: canSkip}
 	c.verifiedDirsMu.Lock()
 	if c.verifiedDirs == nil {
-		c.verifiedDirs = map[string]string{}
+		c.verifiedDirs = map[string]directoryVerification{}
 	}
-	c.verifiedDirs[c.verifiedDirectoryKey(target)] = signature
+	c.verifiedDirs[key] = v
 	c.verifiedDirsMu.Unlock()
 }
 
-func (c *Catalog) markDirectoryVerifiedIfStable(ctx context.Context, target DirectoryTarget, signature string) {
+func (c *Catalog) markDirectoryScanned(ctx context.Context, target DirectoryTarget, signature string) {
 	var missing int
-	if err := c.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM catalog_sessions WHERE directory_key=? AND missing_since>0`,
-		c.pathKey(target.Path)).Scan(&missing); err == nil && missing == 0 {
-		c.markDirectoryVerified(target, signature)
-	}
+	err := c.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM catalog_sessions WHERE directory_key=? AND missing_since>0`,
+		c.pathKey(target.Path)).Scan(&missing)
+	c.markDirectoryVerified(target, signature, err == nil && missing == 0)
 }
 
-func (c *Catalog) verifiedDirectoryKey(target DirectoryTarget) string {
-	scope, root := normalizeScope(target.Scope, target.WorkspaceRoot)
-	return c.pathKey(target.Path) + "\x00" + scope + "\x00" + c.workspaceRootKey(scope, root)
+func (c *Catalog) invalidateDirectoryVerification(path string) {
+	key := c.pathKey(path)
+	c.verifiedDirsMu.Lock()
+	delete(c.verifiedDirs, key)
+	c.verifiedDirsMu.Unlock()
+}
+
+// CurrentDirectoryScanReady also requires validation since this catalog
+// opened. A persisted ready row alone may predate offline changes.
+func (c *Catalog) CurrentDirectoryScanReady(ctx context.Context, target DirectoryTarget) bool {
+	if c == nil {
+		return false
+	}
+	_, ok := c.directoryVerificationFor(target)
+	return ok && c.DirectoryScanReady(ctx, target.Path)
 }
 
 func sameSessionProjection(got, want SessionRecord) bool {

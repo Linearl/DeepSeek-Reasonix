@@ -97,18 +97,18 @@ func responsivenessVerdictIsHang(report doctor.ResponsivenessReport, now time.Ti
 // doctor responsiveness reader. The session path travels back because the
 // payload and the availability report both name what was measured.
 func (a *App) collectActiveSessionResponsiveness() (doctor.ResponsivenessReport, string, error) {
-	a.mu.RLock()
-	tab := a.activeTabLocked()
-	live := tab != nil && !a.tabIsReadOnly(tab) && tab.Ctrl != nil
-	var path string
-	if live {
-		path = strings.TrimSpace(tab.Ctrl.SessionPath())
+	target := a.analysisTarget("")
+	if target.ctrl == nil {
+		return doctor.ResponsivenessReport{}, "", fmt.Errorf("no live session on the active tab to probe")
 	}
-	a.mu.RUnlock()
-	if !live || path == "" {
+	path := strings.TrimSpace(target.ctrl.SessionPath())
+	if path == "" || !target.acceptsControllerPath(path) || a.analysisTarget("") != target {
 		return doctor.ResponsivenessReport{}, "", fmt.Errorf("no live session on the active tab to probe")
 	}
 	report, err := hangResponsivenessCollect(path, hangNow())
+	if !a.analysisTargetCurrent("", target, path) {
+		return doctor.ResponsivenessReport{}, "", fmt.Errorf("active session changed during responsiveness probe")
+	}
 	if err != nil {
 		return doctor.ResponsivenessReport{}, scrubUserPaths(path), err
 	}

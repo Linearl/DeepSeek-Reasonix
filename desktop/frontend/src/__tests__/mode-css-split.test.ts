@@ -362,10 +362,9 @@ if (envPin) {
     if (text !== null) baseSources.push({ path, rev: "HEAD", text });
   }
 }
-const baseStyles = baseSources
+const baseSheets = baseSources
   // Mode 文件带声明 banner：与工作树副本同口径剥掉再比（否则 banner 块假 lost）。
-  .map((s) => (s.path.endsWith("styles.css") ? s.text : stripBanner(s.text)))
-  .join("\n");
+  .map((s) => (s.path.endsWith("styles.css") ? s.text : stripBanner(s.text)));
 const mainStyles = readFileSync(resolve(frontendRoot, "src/styles.css"), "utf8");
 // Strip each mode file's declaration banner so the inventory compares CSS
 // blocks only (the banner would otherwise fuse with the first rule into a
@@ -425,16 +424,18 @@ console.log(`\nmode css split (baseline: ${baselineHow})`);
 const norm = (b: string) => b.replace(/^\s+/, "");
 // Skeleton 在单次 parse 后按块剥掉（绝不文本拼回源码：块边界保持字节级忠实）。
 // tl1450：creation 命名块同口径剥离（退役提交删除，见 harness 头注释）。
-const baseBlocks = parseBlocks(baseStyles)
+// A trailing comment has no following rule in its own file. Joining raw
+// sheets first would attach it to the next file's first selector on HEAD only.
+const sheetBlocks = (sheets: string[]) => sheets.flatMap(parseBlocks);
+const boundary = sheetBlocks([".a {} /* tail */", "/* lead */ .b { width: 1px; }"]);
+ok(boundary.length === 2 && boundary[0] === ".a {}" && boundary[1] === "/* lead */ .b { width: 1px; }",
+  "block inventory keeps leading comments and declarations within their own sheet");
+const baseBlocks = sheetBlocks(baseSheets)
   .filter((b) => !b.includes(SKELETON_BLOCK))
   .map((b) => tl1450NormalizeBlock(b))
   .filter((b): b is string => b !== null)
   .map(norm);
-const nowBlocks = [
-  ...parseBlocks(mainStyles),
-  ...parseBlocks(classicStyles),
-  ...parseBlocks(workbenchStyles),
-]
+const nowBlocks = sheetBlocks([mainStyles, classicStyles, workbenchStyles])
   .map((b) => tl1450NormalizeBlock(b))
   .filter((b): b is string => b !== null)
   .map(norm);

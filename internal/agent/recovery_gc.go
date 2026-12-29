@@ -177,7 +177,7 @@ func contentSnapshotCacheKey(path string) string {
 func cachedContentSnapshot(key string) (SessionContentSnapshot, bool) {
 	contentSnapshotCache.Lock()
 	defer contentSnapshotCache.Unlock()
-	snap, ok := contentSnapshotCache.entries[key]
+	snap, ok := contentSnapshotCacheGet(key)
 	if ok {
 		for i, k := range contentSnapshotCache.order {
 			if k == key {
@@ -317,9 +317,7 @@ func LoadSessionContentSnapshot(path string) (SessionContentSnapshot, bool) {
 	if contentSnapshotRefused(refusalKey) {
 		return SessionContentSnapshot{}, false
 	}
-	if contentSnapshotLoadHook != nil {
-		contentSnapshotLoadHook(path)
-	}
+	contentSnapshotLoadObserved(path)
 	session, err := LoadSession(path)
 	if err != nil || session == nil {
 		return SessionContentSnapshot{}, false
@@ -430,7 +428,7 @@ func SessionContentOverlap(canonicalPath, copyPath string) (CopyOverlap, bool) {
 	contentOverlapCache.Lock()
 	if _, seen := contentOverlapCache.entries[key]; !seen {
 		contentOverlapCache.order = append(contentOverlapCache.order, key)
-		for len(contentOverlapCache.order) > 32 {
+		for len(contentOverlapCache.order) > contentOverlapCacheLimit {
 			oldest := contentOverlapCache.order[0]
 			contentOverlapCache.order = contentOverlapCache.order[1:]
 			delete(contentOverlapCache.entries, oldest)

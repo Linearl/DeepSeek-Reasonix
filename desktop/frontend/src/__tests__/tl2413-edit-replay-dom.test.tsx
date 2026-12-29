@@ -8,6 +8,7 @@ import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import React from "react";
+import type { AppBindings } from "../lib/bridge";
 
 let passed = 0;
 let failed = 0;
@@ -29,7 +30,7 @@ const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></
   pretendToBeVisual: true,
   url: "http://localhost/",
 });
-(globalThis as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 Object.assign(globalThis, {
   window: dom.window,
   document: dom.window.document,
@@ -54,11 +55,19 @@ Object.defineProperty(dom.window.HTMLElement.prototype, "detachEvent", { configu
   matches: true, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false,
 });
 // Message 组件经 app 桥读附件图；编辑场景不触发，但挂载面要存在。
-(dom.window as unknown as { go: unknown }).go = {
-  main: { App: new Proxy({ AttachmentDataURL: async () => "data:,", ChannelAttachmentDataURL: async () => "data:," }, {
-    get: (target, prop: string) => (prop in target ? target[prop] : async () => null),
-  }) },
+const attachmentBridge: Pick<AppBindings, "AttachmentDataURL" | "ChannelAttachmentDataURL"> = {
+  AttachmentDataURL: async () => "data:,",
+  ChannelAttachmentDataURL: async () => "data:,",
 };
+Object.assign(dom.window, {
+  go: {
+    main: {
+      App: new Proxy(attachmentBridge, {
+        get: (target, prop: PropertyKey) => (prop in target ? Reflect.get(target, prop) : async () => null),
+      }),
+    },
+  },
+});
 
 async function flush() {
   await new Promise((resolve) => setTimeout(resolve, 0));

@@ -35,12 +35,85 @@ import (
 //     an existing session's pending face and must not grab or clear tab
 //     ownership (task book: 来源标记不适用审批/回答).
 
+// Unlike an omitted field from an older client, an explicit null or empty
+// string must never switch off a target check.
+type promptExpectation struct {
+	value   string
+	present bool
+}
+
+func (e *promptExpectation) UnmarshalJSON(data []byte) error {
+	if e.present || string(data) == "null" {
+		return errors.New("prompt expectation must be a single string")
+	}
+	e.present = true
+	return json.Unmarshal(data, &e.value)
+}
+
+type promptExpectations struct {
+	ExpectedBindVersion promptExpectation `json:"expectedBindVersion"`
+	ExpectedSessionPath promptExpectation `json:"expectedSessionPath"`
+	ExpectedTurnID      promptExpectation `json:"expectedTurnId"`
+}
+
+type tabPromptTarget struct {
+	tab                      *WorkspaceTab
+	ctrl                     control.SessionAPI
+	bindVersion, sessionPath string
+}
+
+// Read the named tab only. A stale remote decision must never recover a
+// controller, switch to the active tab, or read its path in a second lookup.
+func capturePromptTarget(a *App, tabID string, expect promptExpectations) (tabPromptTarget, *servepool.TabBridgeResponse) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	tab := a.tabs[tabID]
+	if tab == nil || tab.Removed || tab.ID != tabID {
+		resp := codedTabActionError(http.StatusNotFound, "tab_not_found", "no such tab")
+		return tabPromptTarget{}, &resp
+	}
+	target := tabPromptTarget{tab, tab.Ctrl, tabBindVersion(tab.SessionGeneration), tab.SessionPath}
+	if expect.ExpectedBindVersion.present && expect.ExpectedBindVersion.value != target.bindVersion ||
+		expect.ExpectedSessionPath.present && expect.ExpectedSessionPath.value != target.sessionPath {
+		resp := codedTabActionError(http.StatusConflict, "bind_conflict", "prompt binding changed")
+		return tabPromptTarget{}, &resp
+	}
+	if target.ctrl == nil {
+		resp := codedTabActionError(http.StatusConflict, "workspace_starting", "the tab's controller is not ready")
+		return tabPromptTarget{}, &resp
+	}
+	return target, nil
+}
+
+func (e promptExpectations) turnChanged(turnID string) bool {
+	return e.ExpectedTurnID.present && (turnID == "" || turnID != e.ExpectedTurnID.value)
+}
+
+// Reads call controller accessors outside App.mu. Drop a stale snapshot or
+// receipt if the binding changed during that read.
+func (target tabPromptTarget) checkedRead(a *App, tabID string, resp servepool.TabBridgeResponse) servepool.TabBridgeResponse {
+	current, failure := capturePromptTarget(a, tabID, promptExpectations{})
+	if failure != nil || target != current {
+		return codedTabActionError(http.StatusConflict, "bind_conflict", "prompt binding changed during the read")
+	}
+	return resp
+}
+
+func promptTurnConflict() servepool.TabBridgeResponse {
+	return codedTabActionError(http.StatusConflict, "turn_changed", "cannot confirm the original prompt turn")
+}
+
 // tabActionDecisionRequest is the approve/deny body. requestId is the
 // prompt id the GC read off the tab's event stream (approval_request /
 // ask_request ItemID — plain per-controller integers, hence the per-tab
 // scoping of every key below).
 type tabActionDecisionRequest struct {
+	promptExpectations
 	RequestID string `json:"requestId"`
+	// Reject broader grants instead of silently translating one to allow-once.
+	Session bool   `json:"session"`
+	Persist bool   `json:"persist"`
+	Scope   string `json:"scope"`
 	// Reason is the deny arm's optional user-typed feedback (tl1480: it rides
 	// the approval reply into the tool_result refusal). approve ignores it.
 	Reason string `json:"reason"`
@@ -55,6 +128,7 @@ type tabActionDecisionRequest struct {
 // custom-answer arm; a multi-question ask with bare text is a 400
 // (ambiguous_answer), never a same-text-to-every-question copy.
 type tabActionAnswerRequest struct {
+	promptExpectations
 	Text      string                `json:"text"`
 	RequestID string                `json:"requestId"`
 	Answers   []tabActionAnswerItem `json:"answers"`
@@ -71,8 +145,12 @@ func tabActionApprove(a *App, tabID, deviceID string, body []byte) servepool.Tab
 	if strings.TrimSpace(req.RequestID) == "" {
 		return codedTabActionError(http.StatusBadRequest, "missing_input", "requestId is required")
 	}
+	if req.Session || req.Persist || req.Scope != "" && req.Scope != "once" && req.Scope != "allow_once" {
+		return codedTabActionError(http.StatusBadRequest, "unsupported_scope", "only allow-once is available through the gateway")
+	}
 	decision := tabPassThroughDecision{
 		action: "approve", tabID: tabID, requestID: strings.TrimSpace(req.RequestID),
+		expect:   req.promptExpectations,
 		deviceID: deviceID,
 		answer:   control.PromptAnswer{Allow: true},
 		summary:  "approval approved via gateway",
@@ -92,6 +170,7 @@ func tabActionDeny(a *App, tabID, deviceID string, body []byte) servepool.TabBri
 	}
 	decision := tabPassThroughDecision{
 		action: "deny", tabID: tabID, requestID: strings.TrimSpace(req.RequestID),
+		expect:   req.promptExpectations,
 		deviceID: deviceID,
 		// The controller clamps the feedback length itself (tl1480 arm); the
 		// gateway only trims. A blank reason is the pure deny.
@@ -115,15 +194,13 @@ func tabActionAnswer(a *App, tabID, deviceID string, body []byte) servepool.TabB
 	if text == "" && len(req.Answers) == 0 {
 		return codedTabActionError(http.StatusBadRequest, "missing_input", "text or answers is required")
 	}
-	tab, ctrl := a.tabAndCtrlByID(tabID)
-	if tab == nil {
-		return codedTabActionError(http.StatusNotFound, "tab_not_found", "no such tab")
+	target, resp := capturePromptTarget(a, tabID, req.promptExpectations)
+	if resp != nil {
+		return *resp
 	}
-	if ctrl == nil {
-		return codedTabActionError(http.StatusConflict, "workspace_starting", "the tab's controller is not ready")
-	}
+	ctrl := target.ctrl
 	requestID := strings.TrimSpace(req.RequestID)
-	if requestID == "" && len(req.Answers) == 0 {
+	if requestID == "" && len(req.Answers) == 0 && req.promptExpectations == (promptExpectations{}) {
 		// Resolve THE pending ask; several pending asks make the target
 		// ambiguous and the answer must not guess.
 		askID, ambiguous := solePendingAskID(ctrl)
@@ -137,14 +214,21 @@ func tabActionAnswer(a *App, tabID, deviceID string, body []byte) servepool.TabB
 		requestID = askID
 	}
 	if requestID == "" {
-		return codedTabActionError(http.StatusBadRequest, "missing_input", "requestId is required with structured answers")
+		return codedTabActionError(http.StatusBadRequest, "missing_input", "requestId is required for this answer")
+	}
+	// A replacement turn can carry entirely different questions. Report the
+	// stale target before validating an old answer against that new form.
+	if reader, ok := ctrl.(promptSnapshotReader); ok && req.ExpectedTurnID.present {
+		if id := pendingPromptIdentity(reader, requestID); id != nil && req.turnChanged(id.TurnID) {
+			return promptTurnConflict()
+		}
 	}
 	questions := pendingAskQuestionsFor(ctrl, requestID)
 	if questions == nil {
 		// tl2516 reconcile: a decided ask has no live questions — compare the
 		// retry against the adopted ledger answers before any conflict.
-		if resp, handled := a.reconcileDecidedAnswer(ctrl, requestID, req.Answers); handled {
-			return resp
+		if resp, handled := a.reconcileDecidedAnswer(ctrl, requestID, req); handled {
+			return target.checkedRead(a, tabID, resp)
 		}
 		return codedTabActionError(http.StatusConflict, "kind_mismatch",
 			fmt.Sprintf("request %q is not a pending ask", requestID))
@@ -178,6 +262,7 @@ func tabActionAnswer(a *App, tabID, deviceID string, body []byte) servepool.TabB
 	}
 	decision := tabPassThroughDecision{
 		action: "answer", tabID: tabID, requestID: requestID,
+		expect: req.promptExpectations, questionTarget: &target,
 		deviceID: deviceID,
 		answer:   control.PromptAnswer{Questions: answers},
 		summary:  summary,
@@ -190,32 +275,37 @@ func tabActionAnswer(a *App, tabID, deviceID string, body []byte) servepool.TabB
 // tabPassThroughDecision is one resolved pass-through intent ready for the
 // exact decision boundary.
 type tabPassThroughDecision struct {
-	action    string // approve | deny | answer
-	tabID     string
-	requestID string
-	deviceID  string
-	answer    control.PromptAnswer
-	summary   string // one-line human summary for the audit trace
+	expect         promptExpectations
+	questionTarget *tabPromptTarget
+	action         string // approve | deny | answer
+	tabID          string
+	requestID      string
+	deviceID       string
+	answer         control.PromptAnswer
+	summary        string // one-line human summary for the audit trace
 }
 
 // resolveTabPassThrough runs one decision through the idempotency cache and
 // the controller's exact boundary, then records the audit trace on success.
 func (a *App) resolveTabPassThrough(d tabPassThroughDecision) servepool.TabBridgeResponse {
-	tab, ctrl := a.tabAndCtrlByID(d.tabID)
-	if tab == nil {
-		return codedTabActionError(http.StatusNotFound, "tab_not_found", "no such tab")
-	}
-	if ctrl == nil {
-		return codedTabActionError(http.StatusConflict, "workspace_starting", "the tab's controller is not ready")
-	}
-
-	// Idempotency first (and before any controller read): a retry replays the
-	// recorded verdict, a cross-action reuse of the requestId is a conflict.
-	if replay, verdict := a.gatewayDecisionIdem().replay(d.tabID, d.requestID, d.action); replay {
-		if verdict != nil {
-			return *verdict
+	// Keep rebuild, publication and teardown out of the check-to-resolve
+	// window. Controller callbacks must run without App.mu held.
+	var trace func()
+	unlock := a.lockRuntimeMutation("gateway-prompt")
+	defer func() {
+		unlock()
+		if trace != nil {
+			trace()
 		}
+	}()
+	target, failure := capturePromptTarget(a, d.tabID, d.expect)
+	if failure != nil {
+		return *failure
 	}
+	if d.questionTarget != nil && *d.questionTarget != target {
+		return codedTabActionError(http.StatusConflict, "bind_conflict", "prompt controller changed during question validation")
+	}
+	ctrl := target.ctrl
 
 	wanted := control.PromptApproval
 	wantSummary := "approval"
@@ -231,14 +321,7 @@ func (a *App) resolveTabPassThrough(d tabPassThroughDecision) servepool.TabBridg
 		return codedTabActionError(http.StatusServiceUnavailable, "prompt_resolve_unsupported",
 			"this runtime cannot resolve exact prompts")
 	}
-	var identity *control.PromptIdentity
-	for _, id := range exactor.PendingPromptIdentities() {
-		if id.PromptID == d.requestID {
-			found := id
-			identity = &found
-			break
-		}
-	}
+	identity := pendingPromptIdentity(exactor, d.requestID)
 	if identity == nil {
 		// tl2516 reconcile: ledger row = authoritative final (same retry replays,
 		// opposite/different retry = coded conflict with the final); bare tombstone
@@ -249,18 +332,29 @@ func (a *App) resolveTabPassThrough(d tabPassThroughDecision) servepool.TabBridg
 		return codedTabActionError(http.StatusConflict, "no_pending_request",
 			fmt.Sprintf("no pending request %q on this tab", d.requestID))
 	}
+	if d.expect.turnChanged(identity.TurnID) {
+		return promptTurnConflict()
+	}
 	if identity.Kind != wanted {
 		return codedTabActionError(http.StatusConflict, "kind_mismatch",
 			fmt.Sprintf("request %q is a pending %s, not a %s", d.requestID, identity.Kind, wantSummary))
+	}
+	key := gatewayDecisionKey{d.tabID, target.bindVersion, target.sessionPath, *identity}
+	if verdict := a.gatewayDecisionIdem().replay(key, d); verdict != nil {
+		return *verdict
 	}
 	if err := exactor.ResolvePromptExact(*identity, d.answer); err != nil {
 		return codedTabActionError(http.StatusConflict, tabPassThroughErrorCode(err), err.Error())
 	}
 
 	body := map[string]any{
-		"status":    "answered",
-		"action":    d.action,
-		"requestId": d.requestID,
+		"status":      "answered",
+		"action":      d.action,
+		"requestId":   d.requestID,
+		"tabId":       d.tabID,
+		"bindVersion": target.bindVersion,
+		"sessionPath": target.sessionPath,
+		"turnId":      identity.TurnID,
 	}
 	if d.action != "answer" {
 		decision := "approved"
@@ -270,17 +364,11 @@ func (a *App) resolveTabPassThrough(d tabPassThroughDecision) servepool.TabBridg
 		body["status"] = "decided"
 		body["decision"] = decision
 	}
-	a.gatewayDecisionIdem().record(d.tabID, d.requestID, d.action, body)
+	a.gatewayDecisionIdem().record(key, d, body)
 
 	// Audit trace (tl2081-style channel): best-effort, never fails the action.
-	sessionPath := ""
-	a.mu.RLock()
-	if t := a.tabs[d.tabID]; t != nil && a.tabs[t.ID] == t {
-		sessionPath = t.SessionPath
-	}
-	a.mu.RUnlock()
-	if trace := a.gatewayPassThroughTrace; trace != nil {
-		trace(sessionPath, d.action, d.requestID, d.deviceID, d.summary)
+	if audit := a.gatewayPassThroughTrace; audit != nil {
+		trace = func() { audit(target.sessionPath, d.action, d.requestID, d.deviceID, d.summary) }
 	}
 	slog.Info("desktop: gateway pass-through decision", "tab", d.tabID, "action", d.action,
 		"request", d.requestID, "device", d.deviceID)
@@ -303,6 +391,15 @@ func tabPassThroughErrorCode(err error) string {
 	default:
 		return "resolve_failed"
 	}
+}
+
+func pendingPromptIdentity(reader promptSnapshotReader, requestID string) *control.PromptIdentity {
+	for _, id := range reader.PendingPromptIdentities() {
+		if id.PromptID == requestID {
+			return &id
+		}
+	}
+	return nil
 }
 
 // solePendingAskID reports the pending ask's id when EXACTLY ONE is live.
@@ -378,8 +475,7 @@ func clipRunesForGateway(s string, max int) string {
 // ---- idempotency cache ----
 
 // gatewayDecisionIdem remembers the pass-through decisions THIS process
-// made, keyed per tab + requestId (prompt ids are per-controller integer
-// counters, so the tab scope is part of the key). A retry replays the
+// made, keyed by the full binding and immutable prompt identity. A retry replays the
 // recorded success body with idempotent:true; the same requestId under a
 // different action is a coded conflict. Bounded FIFO: past the cap the
 // oldest entries fall off — retries are a transport-retry window, not a
@@ -387,13 +483,19 @@ func clipRunesForGateway(s string, max int) string {
 // durable backstop).
 type gatewayDecisionIdem struct {
 	mu      sync.Mutex
-	entries map[string]gatewayDecisionEntry
-	order   []string
+	entries map[gatewayDecisionKey]gatewayDecisionEntry
+	order   []gatewayDecisionKey
+}
+
+type gatewayDecisionKey struct {
+	tabID, bindVersion, sessionPath string
+	identity                        control.PromptIdentity
 }
 
 type gatewayDecisionEntry struct {
-	action string
-	body   map[string]any
+	action  string
+	answers []event.AskAnswer
+	body    map[string]any
 }
 
 // gatewayDecisionIdemCap bounds the cache; ~a session's worth of prompts.
@@ -405,46 +507,38 @@ func (a *App) gatewayDecisionIdem() *gatewayDecisionIdem {
 	if c := a.gatewayDecisionIdemPtr.Load(); c != nil {
 		return c
 	}
-	c := &gatewayDecisionIdem{entries: map[string]gatewayDecisionEntry{}}
+	c := &gatewayDecisionIdem{entries: map[gatewayDecisionKey]gatewayDecisionEntry{}}
 	if a.gatewayDecisionIdemPtr.CompareAndSwap(nil, c) {
 		return c
 	}
 	return a.gatewayDecisionIdemPtr.Load()
 }
 
-func idempotencyKeyFor(tabID, requestID string) string {
-	return tabID + "\x00" + requestID
-}
-
-// replay looks up a prior decision for (tab, requestId). Same action →
-// (true, 200 replay) — the recorded body re-served with the idempotent
-// marker; different action → (true, 409 conflict) — this requestId is spent
-// on another action; miss → (false, nil). Non-nil verdict means the caller
-// MUST return it without executing the decision again.
-func (c *gatewayDecisionIdem) replay(tabID, requestID, action string) (bool, *servepool.TabBridgeResponse) {
+// Only a still-visible, matching identity may use this cache. Once the
+// prompt leaves the pending set, its controller ledger owns reconciliation.
+func (c *gatewayDecisionIdem) replay(key gatewayDecisionKey, d tabPassThroughDecision) *servepool.TabBridgeResponse {
 	c.mu.Lock()
-	entry, ok := c.entries[idempotencyKeyFor(tabID, requestID)]
+	entry, ok := c.entries[key]
 	c.mu.Unlock()
 	if !ok {
-		return false, nil
+		return nil
 	}
-	if entry.action != action {
+	if entry.action != d.action || d.action == "answer" && !answersEqual(entry.answers, d.answer.Questions) {
 		resp := codedTabActionError(http.StatusConflict, "already_decided",
-			fmt.Sprintf("request %q was already decided by %s", requestID, entry.action))
-		return true, &resp
+			fmt.Sprintf("request %q was already decided by %s", d.requestID, entry.action))
+		return &resp
 	}
 	body := make(map[string]any, len(entry.body)+1)
 	for k, v := range entry.body {
 		body[k] = v
 	}
 	body["idempotent"] = true
-	return true, &servepool.TabBridgeResponse{Payload: body}
+	return &servepool.TabBridgeResponse{Payload: body}
 }
 
 // record stores one decided action's success body (200 semantics) for later
 // replays. Failures never reach record (only success paths call it).
-func (c *gatewayDecisionIdem) record(tabID, requestID, action string, body map[string]any) {
-	key := idempotencyKeyFor(tabID, requestID)
+func (c *gatewayDecisionIdem) record(key gatewayDecisionKey, d tabPassThroughDecision, body map[string]any) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if _, exists := c.entries[key]; !exists {
@@ -455,5 +549,5 @@ func (c *gatewayDecisionIdem) record(tabID, requestID, action string, body map[s
 			delete(c.entries, oldest)
 		}
 	}
-	c.entries[key] = gatewayDecisionEntry{action: action, body: body}
+	c.entries[key] = gatewayDecisionEntry{action: d.action, answers: d.answer.Questions, body: body}
 }

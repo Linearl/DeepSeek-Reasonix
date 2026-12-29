@@ -13,6 +13,7 @@
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { settingsReadback, settingsViews } from "./settings-readback";
 import process from "node:process";
 
 let passed = 0;
@@ -46,9 +47,6 @@ const goHeartbeat = readFileSync(`${repoRoot}/desktop/heartbeat.go`, "utf8") +
 // （6279a7bae 只迁了 Go 侧 integrity 锚，漏了本测试的读取路径，778 补齐）。
 const goLifecycle = readFileSync(`${repoRoot}/desktop/app_lifecycle.go`, "utf8");
 const goTabs = readFileSync(`${repoRoot}/desktop/tabs.go`, "utf8");
-// tl2058/tl2065：双 settings 视图结构迁 internal/desktop/settingsview/views.go——并集读（rot154 批2）。
-const goSettingsApp = readFileSync(`${repoRoot}/desktop/settings_app.go`, "utf8") +
-  readFileSync(`${repoRoot}/desktop/internal/desktop/settingsview/views.go`, "utf8");
 const goSettingsPrefs = readFileSync(`${repoRoot}/desktop/binds_settings.go`, "utf8");
 const goConfig = readFileSync(`${repoRoot}/internal/config/desktop_preferences.go`, "utf8");
 const goEdit = readFileSync(`${repoRoot}/internal/config/edit.go`, "utf8");
@@ -138,11 +136,11 @@ console.log("\ntask 742 tab-management merge + heartbeat background mode");
   ok(goSettingsPrefs.includes("func (a *App) SetExperimentalHeartbeatBackground(enabled bool) error {"),
     "desktop bridge setter exists");
   // 双视图读数（81/123 both-views lesson）。
-  ok((goSettingsApp.match(/ExperimentalHeartbeatBackground bool `json:"experimentalHeartbeatBackground"`/g) ?? []).length === 2,
+  ok((settingsViews.match(/ExperimentalHeartbeatBackground bool `json:"experimentalHeartbeatBackground"`/g) ?? []).length === 2,
     "both Go settings views carry the field");
-  ok(goSettingsApp.includes("view.ExperimentalHeartbeatBackground = cfg.Desktop.ExperimentalHeartbeatBackground") &&
-     goSettingsApp.includes("ExperimentalHeartbeatBackground: cfg.Desktop.ExperimentalHeartbeatBackground,"),
-    "both readback paths fill the field");
+  const heartbeat = settingsReadback("ExperimentalHeartbeatBackground", "cfg.Desktop.ExperimentalHeartbeatBackground");
+  ok(heartbeat.startup, "DesktopStartupSettings fills the heartbeat background switch");
+  ok(heartbeat.full, "Settings fills the heartbeat background switch");
   // 引擎闸：字段 + nil=off 契约 + call-time 接线（244 B1 S4：保存后下一次运行生效）。
   ok(goHeartbeat.includes("HeartbeatBackground func() bool") &&
      goHeartbeat.includes("e != nil && e.HeartbeatBackground != nil && e.HeartbeatBackground()"),

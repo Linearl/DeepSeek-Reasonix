@@ -2196,9 +2196,7 @@ type AgentConfig struct {
 	// tl1487 四组：ExperimentalOpenCodeGoUsage（task-163 用量卡开关）随
 	// 「不提供开关、始终打开」裁决整键移除——用量查询不再有门，存量键由
 	// config_key_warn 的 deprecated 清单承接（加载不阻断）。
-	// SessionCollabHopLimit caps how many hops a cross-session chain may take
-	// (task 204). 0 keeps the package default (5); values are clamped into
-	// [MinHop, MaxHopCeiling] on write, so a stored value is always legal.
+	// SessionCollabHopLimit only round-trips legacy settings (tl2556).
 	SessionCollabHopLimit int `toml:"session_collab_hop_limit"`
 	// DetachedIdleReleaseMinutes is the task-308-O4 idle threshold: a detached
 	// session (tab closed, no live turn) idle this many minutes gets its

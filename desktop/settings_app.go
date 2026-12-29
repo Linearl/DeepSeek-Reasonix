@@ -202,7 +202,6 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		// tl2164: heap-pool rolling size readback (mirror wins, [agent] fallback;
 		// 0 = built-in default 15 on the frontend).
 		view.PerfMonitorHeapKept = settingsview.PerfMonitorHeapKeptForView(cfg)
-		view.SessionCollabHopLimit = cfg.Desktop.SessionCollabHopLimit
 		view.DetachedIdleReleaseMinutes = cfg.Desktop.DetachedIdleReleaseMinutes
 		view.GCPercent = gctune.GCPercentForView(cfg)
 		// tl 1097: 告警日志时间/大小档位 readback（读到的是原始配置值；
@@ -299,7 +298,6 @@ func (a *App) mergedSandboxWriteRoots(userCfg *config.Config, root string) (allo
 // 变更路径的失效审计（逐项配测试，验收矩阵式）；②缓存命中路径必须可观测
 // （hit/stale 标记，不得吞掉本函数与 stage 打点）；③staleness 设 TTL 上限，
 // 超限宁可慢读。
-
 
 // applyConfigChange mutates the user-global config and rebuilds the controller so
 // the change takes effect this session. Desktop settings such as providers and
@@ -797,6 +795,7 @@ func (a *App) buildSettingReplacementController(tab *WorkspaceTab, snap tabRunti
 		OnSessionStatus:           a.collabSessionStatus,
 		OnSessionWorkDetail:       a.collabSessionWorkDetail,
 		OnSessionInfo:             a.collabSessionInfo,
+		OnSessionMetadata:         a.collabSessionMetadata,
 		OnSessionGroup:            a.collabSessionGroup,
 		OnSessionGroupMatch:       a.collabSessionGroupMatch,
 		OnSessionVersions:         a.collabSessionVersions,

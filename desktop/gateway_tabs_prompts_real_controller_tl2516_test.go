@@ -262,6 +262,15 @@ func TestGatewayTabPromptsAskFullChainTL2516(t *testing.T) {
 	// 3) 对账=权威终态：控制器采纳的逐题答案与提交逐题一致（台账是 Ask 等待
 	// 者实际收到的批次）。
 	detail := tl2516Payload(t, app.gatewayTabPromptDetail(fixture.tab.ID, card.Ask.ID), "answered detail")
+	if entries[0].TurnID == "" || detail["turnId"] != entries[0].TurnID {
+		t.Fatalf("ask receipt lost the original turn: %+v", detail)
+	}
+	var stale map[string]any
+	if err := json.Unmarshal(body, &stale); err != nil {
+		t.Fatal(err)
+	}
+	stale["expectedTurnId"] = "another-turn"
+	wantCoded(t, app.gatewayTabAction(fixture.tab.ID, "answer", "dev-pixel", tl2520Body(t, stale)), 409, "turn_changed", "old ask receipt")
 	if detail["state"] != "resolved" || detail["outcome"] != "answered" || detail["decision"] != "answered" {
 		t.Fatalf("answered detail = %+v", detail)
 	}
@@ -349,6 +358,9 @@ func TestGatewayTabPromptsDesktopFirstReconcileTL2516(t *testing.T) {
 	}
 	// 对账 GET 面同一结论。
 	detail := tl2516Payload(t, app.gatewayTabPromptDetail(tab.ID, card.Approval.ID), "denied detail")
+	if identities[0].TurnID == "" || detail["turnId"] != identities[0].TurnID {
+		t.Fatalf("approval receipt lost the original turn: %+v", detail)
+	}
 	if detail["state"] != "resolved" || detail["outcome"] != "deny" || detail["decision"] != "denied" {
 		t.Fatalf("denied detail = %+v", detail)
 	}

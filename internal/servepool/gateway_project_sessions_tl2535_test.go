@@ -161,6 +161,18 @@ func TestStoppedProjectSessionsHookErrorIs503(t *testing.T) {
 	if !strings.Contains(body, "no data") {
 		t.Fatalf("body = %q, want the explicit no-data message", body)
 	}
+
+	g3 := NewGateway(m, "s")
+	g3.SetProjectSessions((&hookProbe{rows: []SessionEntry{}}).sessions)
+	ts3 := httptest.NewServer(g3)
+	defer ts3.Close()
+	status, _, body = gatewayGetSessions(t, ts3, id)
+	if status != http.StatusOK || body != "[]" {
+		t.Fatalf("ready empty directory: status=%d body=%q, want 200 []", status, body)
+	}
+	if snap, ok := projectSnapshot(m, id); !ok || snap.State != "stopped" || snap.Err != "" || m.Port(id) != 0 {
+		t.Fatalf("listing must not start a serve: snapshot=%+v port=%d", snap, m.Port(id))
+	}
 }
 
 // TestStartingProjectSessionsAlsoListsFromDirectory pins judgment point 1:

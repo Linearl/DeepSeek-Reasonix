@@ -61,7 +61,7 @@ func (c *Controller) approveCheckedWithFeedback(id string, allow, session, persi
 	if !ok || pending.reply == nil {
 		return nil
 	}
-	c.promptOwner.Remove(id)
+	pending.turnID = c.promptOwner.Remove(id).TurnID
 	outcome := "deny"
 	if pending.tool == planApprovalTool {
 		outcome = string(PlanDecisionRevisePlan)
@@ -572,7 +572,7 @@ func (a *approvalManager) registerAskInteractive(questions []event.AskQuestion) 
 	interact := make(chan struct{})
 	activity := make(chan struct{}, 1)
 	takeover := make(chan bool, 1)
-	a.asks[id] = pendingAsk{questions: questions, reply: reply, queued: true, interact: interact, activity: activity, takeover: takeover, reattach: make(chan struct{}, 1)}
+	a.asks[id] = pendingAsk{questions: questions, reply: reply, queued: true, interact: interact, activity: activity, takeover: takeover, reattach: make(chan struct{}, 1), timer: new(askTimerWatch)}
 	return id, reply, interact, activity, takeover
 }
 
@@ -594,20 +594,17 @@ func (a *approvalManager) registerAskTakeover(questions []event.AskQuestion) (st
 	id := strconv.Itoa(a.nextID)
 	reply := make(chan []event.AskAnswer, 1)
 	takeover := make(chan bool, 1)
-	a.asks[id] = pendingAsk{questions: questions, reply: reply, queued: true, takeover: takeover, reattach: make(chan struct{}, 1)}
+	a.asks[id] = pendingAsk{questions: questions, reply: reply, queued: true, takeover: takeover, reattach: make(chan struct{}, 1), timer: new(askTimerWatch)}
 	return id, reply, takeover
 }
 
-// askReattachChannel exposes the 任务178 re-presented signal for a pending ask
-// so Ask's wait loops can read it without widening the register return
-// signatures. Nil (never blocks, never fires) for an unknown id.
-func (a *approvalManager) askReattachChannel(id string) <-chan struct{} {
+// The wait loop and readers share one request-local timer view. Attended
+// asks only have a reattach signal and unregistered requests have neither.
+func (a *approvalManager) askWaitSignals(id string) (<-chan struct{}, *askTimerWatch) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if p, ok := a.asks[id]; ok {
-		return p.reattach
-	}
-	return nil
+	p := a.asks[id]
+	return p.reattach, p.timer
 }
 
 // notifyAskReattached delivers the 任务178 session-reopen signal to a pending

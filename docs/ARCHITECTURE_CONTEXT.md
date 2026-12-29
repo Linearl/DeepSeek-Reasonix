@@ -59,9 +59,9 @@ node scripts/check-architecture.mjs --changed --base main-v2-stable   # 分支�
 | `go-cli-no-adapters` | `go/cli`（TUI 前端，含未来拆出子包）不得直连基建 adapters（store/proc/netclient/provider/fileutil/shellrun/mcplaunch） | 32 条存量登记基线（tl2288），tl2289 批1 销账后余 22 条，批2/3 收编一批销一批 |
 | `deep-import:<模块>` | 模块声明 `publicEntrypoints` 后外部只许经入口包进入（渐进启用，机制由单测把守） | 试点首模块：`go/cli` 入口=`internal/cli`（tl2285），存量外部深导入实测 0 |
 
-行数量级说明：zcode 参考值（单文件 400 行等）未照搬——fork 实测存量远超
-（`controller.go` 6653 行等），且**行数红线已由 `tools/repolint` 持有**（800 行
-天花板 + 棘轮基线），本门禁不重复。
+文件行数由 `tools/repolint` 统一检查，生产文件上限为 800 行，测试文件上限为
+1,500 行。历史超额按文件和同类文件总量分别限制，均不得超过已登记的基线。
+架构检查不重复限制行数。
 
 ## 与既有防线的分工（互不重叠）
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -38,6 +39,8 @@ import (
 //	                              ?key= (&session= pin); 200 confirms,
 //	                              409 receipt_unconfirmed means "cannot
 //	                              confirm", never "not enqueued"
+//	GET  /tabs/<id>/inbox         tl2507: read the exact desktop controller's
+//	                              queue, fenced by session and bindVersion
 //
 // A missing bridge (gateway started without the desktop wiring) answers 503
 // so remote clients can tell "endpoint exists, desktop side not wired" from
@@ -55,6 +58,8 @@ type TabListEntry struct {
 	ProjectID     string `json:"projectId,omitempty"`
 	WorkspaceRoot string `json:"workspaceRoot,omitempty"`
 	Scope         string `json:"scope,omitempty"` // "project" | "global"
+	Effort        string `json:"effort,omitempty"`
+	ApprovalMode  string `json:"approvalMode,omitempty"`
 	TopicID       string `json:"topicId,omitempty"`
 	// SessionName is the transcript base name (path minus dir and .jsonl) —
 	// the same name serve's /sessions rows carry, so GC can join tab rows
@@ -171,12 +176,12 @@ type TabBridge interface {
 	// authoritative final from the decision ledger, resolved-unknown
 	// (tombstoned, content gone), or unknown (never a guess).
 	TabPromptDetail(tabID, requestID string) TabBridgeResponse
-	// TabInboxSubmit answers POST /tabs/<id>/inbox (tl2515): a follow-up
-	// submission FENCED to this desktop tab. The desktop verifies the target
-	// at the final enqueue point; a desktop rejection NEVER forwards to a
+	// TabInboxSubmit answers POST /tabs/<id>/inbox (tl2515/tl2507), fenced to
+	// this desktop tab and verified at enqueue. Rejection NEVER forwards to a
 	// project serve — the route has no /p/ component, so the proxy path is
 	// structurally unreachable. body is {"session","input","display",
-	// "intent","idempotencyKey"}; session pins the expected session path and
+	// "intent","idempotencyKey"} (steer also requires "turnId" and
+	// "bindVersion"); session pins the expected session path and
 	// is required (it is the fence that stops a send from landing in a tab
 	// the desktop user switched away). Success renders the unified receipt
 	// payload {operationKey,tabId,sessionPath,itemId,disposition,position,
@@ -194,6 +199,10 @@ type TabBridge interface {
 	// restart loss, or target gone) and MUST NOT be read by clients as "the
 	// item was not enqueued".
 	TabInboxReceipt(tabID, key, session string) TabBridgeResponse
+	// TabInboxSnapshot reads the exact desktop controller's queue. The client
+	// echoes session and bindVersion from GET /tabs so stale or rebound tabs
+	// cannot turn a different queue into a valid empty snapshot.
+	TabInboxSnapshot(tabID, session, bindVersion string) TabBridgeResponse
 }
 
 // SetTabBridge installs the desktop tab bridge. Call before serving traffic.
@@ -379,6 +388,33 @@ func (g *Gateway) handleTabInboxSubmit(w http.ResponseWriter, r *http.Request, t
 	})
 }
 
+// handleTabInboxSnapshot answers GET /tabs/<id>/inbox (tl2507 C). The target
+// identity is required; a missing or stale identity is never an empty queue.
+func (g *Gateway) handleTabInboxSnapshot(w http.ResponseWriter, r *http.Request, tabID string) {
+	if g.tabBridge == nil {
+		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{
+			"error": "desktop tab bridge is not wired",
+			"code":  "inbox_unavailable",
+		})
+		return
+	}
+	session := strings.TrimSpace(r.URL.Query().Get("session"))
+	if session == "" {
+		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "session is required", "code": "missing_session"})
+		return
+	}
+	bindVersion := strings.TrimSpace(r.URL.Query().Get("bindVersion"))
+	if bindVersion == "" {
+		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "bindVersion is required", "code": "missing_bind_version"})
+		return
+	}
+	resp := g.tabBridge.TabInboxSnapshot(strings.TrimSpace(tabID), session, bindVersion)
+	writeTabBridgeResponse(w, resp, http.StatusConflict, map[string]any{
+		"error": "inbox snapshot failed",
+		"code":  "inbox_snapshot_failed",
+	})
+}
+
 // handleTabInboxReceipt answers GET /tabs/<id>/inbox/receipt (tl2515).
 func (g *Gateway) handleTabInboxReceipt(w http.ResponseWriter, r *http.Request, tabID string) {
 	if g.tabBridge == nil {
@@ -401,6 +437,7 @@ func (g *Gateway) handleTabInboxReceipt(w http.ResponseWriter, r *http.Request, 
 		"code":  "receipt_unconfirmed",
 	})
 }
+
 type TabPromptOption struct {
 	Label       string `json:"label"`
 	Description string `json:"description,omitempty"`
@@ -435,6 +472,15 @@ type TabPromptEntry struct {
 	Tool            string              `json:"tool,omitempty"`
 	Subject         string              `json:"subject,omitempty"`
 	Questions       []TabPromptQuestion `json:"questions,omitempty"`
+	AskTimer        *TabPromptAskTimer  `json:"askTimer,omitempty"`
+}
+
+// TabPromptAskTimer is the controller's optional, read-only current timer
+// state for one pending ask. Paused timers omit RemainingMs.
+type TabPromptAskTimer struct {
+	State       string `json:"state"`
+	RemainingMs int64  `json:"remainingMs,omitempty"`
+	Revision    uint64 `json:"revision"`
 }
 
 // Snapshot status values (TabPromptsSnapshot.Status).
@@ -455,6 +501,8 @@ const (
 // never authoritative over a later frame.
 type TabPromptsSnapshot struct {
 	TabID        string           `json:"tabId"`
+	BindVersion  string           `json:"bindVersion"`
+	SessionPath  string           `json:"sessionPath"`
 	Status       string           `json:"status"` // "complete" | "partial"
 	Requests     []TabPromptEntry `json:"requests"`
 	TurnEventSeq uint64           `json:"turnEventSeq"`
@@ -469,17 +517,20 @@ type TabPromptsSnapshot struct {
 // (cancelled / timed out / ended / restart / never existed) — cannot confirm,
 // never a guess.
 type TabPromptDetailResponse struct {
-	TabID     string `json:"tabId"`
-	RequestID string `json:"requestId"`
-	State     string `json:"state"`
-	Kind      string `json:"kind,omitempty"`
-	TurnID    string `json:"turnId,omitempty"`
+	TabID       string `json:"tabId"`
+	BindVersion string `json:"bindVersion"`
+	SessionPath string `json:"sessionPath"`
+	RequestID   string `json:"requestId"`
+	State       string `json:"state"`
+	Kind        string `json:"kind,omitempty"`
+	TurnID      string `json:"turnId,omitempty"`
 	// Pending arm detail (same shape as snapshot entries).
 	DetailAvailable bool                `json:"detailAvailable"`
 	Tool            string              `json:"tool,omitempty"`
 	Subject         string              `json:"subject,omitempty"`
 	ApprovalKind    string              `json:"approvalKind,omitempty"`
 	Questions       []TabPromptQuestion `json:"questions,omitempty"`
+	AskTimer        *TabPromptAskTimer  `json:"askTimer,omitempty"`
 	// Resolved arm (see State doc); DecidedAtUnix stamps the decision.
 	Outcome       string           `json:"outcome,omitempty"`
 	Decision      string           `json:"decision,omitempty"`
@@ -506,7 +557,7 @@ func (g *Gateway) handleTabPrompts(w http.ResponseWriter, _ *http.Request, tabID
 }
 
 // handleTabPromptDetail answers GET /tabs/<id>/prompts/<requestId>.
-func (g *Gateway) handleTabPromptDetail(w http.ResponseWriter, _ *http.Request, tabID, requestID string) {
+func (g *Gateway) handleTabPromptDetail(w http.ResponseWriter, r *http.Request, tabID, requestID string) {
 	if g.tabBridge == nil {
 		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{
 			"error": "desktop tab bridge is not wired",
@@ -521,9 +572,32 @@ func (g *Gateway) handleTabPromptDetail(w http.ResponseWriter, _ *http.Request, 
 		})
 		return
 	}
-	resp := g.tabBridge.TabPromptDetail(strings.TrimSpace(tabID), requestID)
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "invalid prompt query", "code": "invalid_query"})
+		return
+	}
+	tabID = strings.TrimSpace(tabID)
+	resp := g.tabBridge.TabPromptDetail(tabID, requestID)
+	// Check the actual returned row, including a final recorded on an earlier
+	// turn. Never borrow the foreground turn or a second /tabs read.
+	if resp.Code == "" && (query.Has("expectedBindVersion") || query.Has("expectedSessionPath") || query.Has("expectedTurnId")) {
+		row, ok := resp.Payload.(TabPromptDetailResponse)
+		if !ok || row.TabID != tabID || row.RequestID != requestID ||
+			!matchesPromptQuery(query, "expectedBindVersion", row.BindVersion) ||
+			!matchesPromptQuery(query, "expectedSessionPath", row.SessionPath) {
+			resp = TabBridgeResponse{Status: http.StatusConflict, Code: "bind_conflict", Message: "prompt binding changed"}
+		} else if query.Has("expectedTurnId") && (row.TurnID == "" || !matchesPromptQuery(query, "expectedTurnId", row.TurnID)) {
+			resp = TabBridgeResponse{Status: http.StatusConflict, Code: "turn_changed", Message: "cannot confirm the original prompt turn"}
+		}
+	}
 	writeTabBridgeResponse(w, resp, http.StatusServiceUnavailable, map[string]any{
 		"error": "prompt reconcile failed",
 		"code":  "prompts_failed",
 	})
+}
+
+func matchesPromptQuery(query url.Values, key, actual string) bool {
+	values, present := query[key]
+	return !present || len(values) == 1 && values[0] == actual
 }

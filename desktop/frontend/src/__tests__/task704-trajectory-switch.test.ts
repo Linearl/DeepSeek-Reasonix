@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { settingsReadback, settingsViews } from "./settings-readback";
 
 let passed = 0;
 function ok(cond: boolean, label: string) {
@@ -41,7 +42,6 @@ const appTsx = fs.readFileSync(path.join(frontendRoot, "src/App.tsx"), "utf8");
 const zh = fs.readFileSync(path.join(frontendRoot, "src/locales/zh.ts"), "utf8");
 const en = fs.readFileSync(path.join(frontendRoot, "src/locales/en.ts"), "utf8");
 const zhTw = fs.readFileSync(path.join(frontendRoot, "src/locales/zh-TW.ts"), "utf8");
-const settingsApp = fs.readFileSync(path.join(repoRoot, "desktop/settings_app.go"), "utf8");
 // tl2065：settings_preferences.go 144 方法物理收拢为 binds_settings.go（源
 // 文件搬空删除）——本文件指针随搬（预存红 ENOENT 收口，tl2179 顺手）。
 const settingsPrefs = fs.readFileSync(path.join(repoRoot, "desktop/binds_settings.go"), "utf8");
@@ -87,14 +87,14 @@ ok(/\{"trajectoryView", LabTierRecommended, \[\]string\{"experimental_trajectory
 //    read permanently off) and the boot snapshot fills it.
 // tl2065 前后两个 settings view struct 已收拢进 settingsview/views.go——
 // structFields 针改读 views.go（tl2179 顺手收口，同上 ENOENT 潜伏红）。
-const settingsViews = fs.readFileSync(path.join(repoRoot, "desktop/internal/desktop/settingsview/views.go"), "utf8");
 const structFields = (settingsViews.match(/ExperimentalTrajectoryView\s+bool\s+`json:"experimentalTrajectoryView"`/g) ?? []).length;
 ok(structFields === 2, `both SettingsView and DesktopStartupSettingsView carry the field (got ${structFields})`);
-ok(settingsApp.includes("view.ExperimentalTrajectoryView = cfg.Desktop.ExperimentalTrajectoryView"),
+const trajectory = settingsReadback("ExperimentalTrajectoryView", "cfg.Desktop.ExperimentalTrajectoryView");
+ok(trajectory.startup,
   "boot snapshot readback fills ExperimentalTrajectoryView");
 // 对齐由 gofmt 决定（插入新字段会重排空格数），此处只钉「字面量从 cfg 填充」
 // 语义——1005 合并窗口复核发现该断言因历史对齐漂移早已红。
-ok(/ExperimentalTrajectoryView:\s+cfg\.Desktop\.ExperimentalTrajectoryView/.test(settingsApp),
+ok(trajectory.full,
   "Settings() literal fills ExperimentalTrajectoryView");
 ok(settingsPrefs.includes("func (a *App) SetExperimentalTrajectoryView(enabled bool) error {"),
   "desktop app exposes SetExperimentalTrajectoryView");

@@ -110,8 +110,8 @@ type Controller struct {
 	// promptLedger (tl2516): per-request final-decision read model, fed at the
 	// decision choke points; cancel/timeout never write here. See prompt_ledger.go.
 	promptLedger promptLedgerState
-	runner             agent.Runner
-	executor           *agent.Agent
+	runner       agent.Runner
+	executor     *agent.Agent
 	// ctxSnapshotMemo (tl2255) memoizes whole ContextMaintenanceSnapshot
 	// results per invalidation key (executor identity + session path + the
 	// tl1670 version triple) and singleflights concurrent same-key computes,
@@ -454,9 +454,9 @@ type Controller struct {
 	// non-blocking.
 	mu     sync.Mutex
 	cancel context.CancelFunc
-	// 任务461-P7 三级终止: the force half of the running turn (independent of
-	// cancel — firing it arms the executor's abandon watchdog) plus the stop
-	// escalation state (L1 normal → L2 force grace → L3 force).
+	// 任务461-P7: the force context independently arms the executor's
+	// abandon watchdog. The escalation state belongs to one admission.
+	stopTurn          stopTurnIdentity
 	forceCancel       context.CancelFunc
 	stopLevel         int
 	stopDeadline      time.Time
@@ -622,6 +622,7 @@ type approvalReply struct {
 
 type pendingApproval struct {
 	id           string
+	turnID       string // captured at removal for the final decision
 	tool         string
 	subject      string
 	reason       string
@@ -639,6 +640,7 @@ type pendingApproval struct {
 // AskRequest can be re-emitted to a frontend that reconnected after the original
 // event (see ReplayPendingPrompts).
 type pendingAsk struct {
+	timer     *askTimerWatch
 	questions []event.AskQuestion
 	reply     chan []event.AskAnswer
 	queued    bool // registered but not yet shown; replay must skip it
@@ -3089,25 +3091,6 @@ func (c *Controller) RunSubagentProfile(ctx context.Context, name, task string, 
 	return tool.GuardSubagentHostDecisionText(answer), nil
 }
 
-// beginRotation claims the session-rotation gate. It fails if a turn is running
-// or another rotation is already in progress, so the caller holds exclusive
-// rights to swap the executor session from the check here through endRotation.
-// This closes the TOCTOU window that a bare `if c.running` check left open:
-// between that check and the actual SetSession, a turn could start and then be
-// yanked out from under the run loop.
-func (c *Controller) beginRotation() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.running || c.finishing {
-		return errTurnRunningRotation
-	}
-	if c.rotating {
-		return errRotationInProgress
-	}
-	c.rotating = true
-	return nil
-}
-
 // CancelRequested reports whether Cancel has been requested for the active turn.
 func (c *Controller) CancelRequested() bool {
 	c.mu.Lock()
@@ -3801,7 +3784,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	// 任务178: the reopen signal rides alongside registration — a tab that
 	// detaches mid-ask and re-attaches later delivers it via
 	// NotifyAskReattached so the timed waits can re-arm a fresh window.
-	reattachCh := c.approval.askReattachChannel(id)
+	reattachCh, timerView := c.approval.askWaitSignals(id)
 	c.registerOwnedPrompt(id, PromptAsk)
 
 	if !c.lockPromptFor(ctx, "question") {
@@ -3891,7 +3874,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	var askTimer *time.Timer
 	if autopilotHighRiskAsk {
 		askWait = c.autopilotAskWaitFor()
-		askTimer = time.NewTimer(askWait)
+		askTimer = timerView.arm(nil, askWait, time.Time{})
 		defer askTimer.Stop()
 		askTimeout = askTimer.C
 	}
@@ -3921,7 +3904,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 		askWait := c.autopilotAskWaitFor()
 		hoverBudget := askAutoDecideHoverFactor * askWait
 		hoverDeadline := time.Now().Add(hoverBudget)
-		timer := time.NewTimer(askWait)
+		timer := timerView.arm(nil, askWait, hoverDeadline)
 		defer timer.Stop()
 		budgetTimer := time.NewTimer(hoverBudget)
 		defer budgetTimer.Stop()
@@ -3982,13 +3965,8 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				return false
 			}
 			hoverResets++
-			if !timer.Stop() {
-				select {
-				case <-timer.C:
-				default:
-				}
-			}
-			timer.Reset(askWait)
+			stopAndDrainAskTimer(timer)
+			timerView.arm(timer, askWait, hoverDeadline)
 			return true
 		}
 		// takeover holds the task-849 panel-button state: true = the user
@@ -4001,18 +3979,8 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 		// says "the user is reading", takeover says "the user is deciding".
 		takeover := false
 		parkTimers := func() {
-			if !timer.Stop() {
-				select {
-				case <-timer.C:
-				default:
-				}
-			}
-			if !budgetTimer.Stop() {
-				select {
-				case <-budgetTimer.C:
-				default:
-				}
-			}
+			stopAndDrainAskTimer(timer)
+			stopAndDrainAskTimer(budgetTimer)
 		}
 		attended := false
 		for !attended {
@@ -4024,6 +3992,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				c.recordAskApprovalDecided(askMailID, AskDeciderHuman)
 				return ans, nil
 			case <-interactCh:
+				timerView.pause()
 				log.Printf("[ask-panel] ask interaction received; auto-decide timer stopped, waiting for the user (task 806) turn=%s item=%s", turnID, id)
 				// fall through: no timer on the wait below — an attended wait
 				// for an attended user.
@@ -4046,6 +4015,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				}
 				takeover = taking
 				if takeover {
+					timerView.pause()
 					parkTimers()
 					log.Printf("[ask-panel] ask takeover held; auto-decide timer and hover budget parked, waiting for the user (task 849) turn=%s item=%s", turnID, id)
 					continue
@@ -4057,7 +4027,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				// on a stopped, drained timer.
 				hoverDeadline = time.Now().Add(hoverBudget)
 				budgetTimer.Reset(hoverBudget)
-				timer.Reset(askWait)
+				timerView.arm(timer, askWait, hoverDeadline)
 				log.Printf("[ask-panel] ask takeover released; auto-decide window re-armed for %s (task 849) turn=%s item=%s", askWait, turnID, id)
 			case <-reattachCh:
 				// tl1408: a held takeover parked the window and the budget; a
@@ -4079,7 +4049,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				parkTimers()
 				hoverDeadline = time.Now().Add(hoverBudget)
 				budgetTimer.Reset(hoverBudget)
-				timer.Reset(askWait)
+				timerView.arm(timer, askWait, hoverDeadline)
 				log.Printf("[ask-panel] ask re-presented after session reopen; auto-decide window re-armed for %s (task 178) turn=%s item=%s", askWait, turnID, id)
 			case <-timer.C:
 				// A hover reset may have landed together with the expiry;
@@ -4134,20 +4104,16 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				continue // defensive: a takeover-capable ask always carries the timer
 			}
 			if takeoverHeld {
+				timerView.pause()
 				// Park: stop and drain so a concurrently-fired expiry cannot
 				// resurface as a stale askTimeout after the hold lands.
-				if !askTimer.Stop() {
-					select {
-					case <-askTimer.C:
-					default:
-					}
-				}
+				stopAndDrainAskTimer(askTimer)
 				log.Printf("[ask-panel] high-risk ask takeover held; the %s autopilot window parked, waiting for the user (tl1408) turn=%s item=%s", askWait, turnID, id)
 				continue
 			}
 			// Released: the timer was stopped and drained at the hold, so
 			// Reset is on a clean timer — a fresh window from this moment.
-			askTimer.Reset(askWait)
+			timerView.arm(askTimer, askWait, time.Time{})
 			log.Printf("[ask-panel] high-risk ask takeover released; the autopilot window re-armed for %s (tl1408) turn=%s item=%s", askWait, turnID, id)
 		case <-askTimeout:
 			c.cancelOwnedPrompt(id)
@@ -4210,13 +4176,8 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				log.Printf("[ask-panel] high-risk ask re-presented while takeover held; the parked window stays suspended (tl1408) turn=%s item=%s", turnID, id)
 				continue
 			}
-			if !askTimer.Stop() {
-				select {
-				case <-askTimer.C:
-				default:
-				}
-			}
-			askTimer.Reset(askWait)
+			stopAndDrainAskTimer(askTimer)
+			timerView.arm(askTimer, askWait, time.Time{})
 			log.Printf("[ask-panel] ask re-presented after session reopen; high-risk wait re-armed for %s (task 178) turn=%s item=%s", askWait, turnID, id)
 		}
 	}
@@ -4333,11 +4294,11 @@ func (c *Controller) answerQuestionCheckedLocked(id string, answers []event.AskA
 		return err
 	}
 	if ok {
-		c.promptOwner.Remove(id)
+		identity := c.promptOwner.Remove(id)
 		// tl2516 ledger ride-along, before the answered/dismissed branch: the
 		// dismiss+cancel arm skips the ask receipt below, so this is the only
 		// choke point every adopted ask resolution crosses.
-		c.recordAskFinalDecision(id, answers)
+		c.recordAskFinalDecision(id, identity.TurnID, answers)
 		// An answer batch with no selections is the explicit "skip and continue
 		// chat" path. End the current turn instead of feeding a prose dismissal
 		// back to the model and trusting it not to ask again (#6869).
@@ -5263,6 +5224,7 @@ func (c *Controller) Resume(s *agent.Session, path string) {
 	tr.record("lock_wait", resumeNow().Sub(lockStart))
 	setSessStart := resumeNow()
 	if c.executor != nil {
+		c.executor.SetSessionPath(path)
 		c.executor.SetSession(s)
 		c.repairHeadlessResumedSession(s)
 	}
@@ -6128,6 +6090,7 @@ func (c *Controller) commitRecoveredSession(originalPath, reason string, info ag
 	c.persistenceDetached = false
 	c.guardianPath = guardian.PathFor(info.Path)
 	c.mu.Unlock()
+	c.executor.PersistTodoStateAt(info.Path, c.executor.CanonicalTodoState())
 	// Recovery branch is a new lineage path. Load an inherited projection
 	// sidecar when present so the model view stays compressed across the fork.
 	c.bindExecutorProjection(info.Path, true)
@@ -6143,6 +6106,7 @@ func (c *Controller) adoptDiskSession(path string) bool {
 	if err != nil || loaded == nil {
 		return false
 	}
+	c.executor.SetSessionPath(path)
 	c.executor.SetSession(loaded)
 	c.bindExecutorProjection(path, true)
 	c.ResetPlannerSession()
@@ -6511,10 +6475,6 @@ func (c *Controller) replaceSessionAfterCancel(msgs []provider.Message) {
 	// 前缀即在此当场失效并退役盘上失配侧车——否则重启撞 covered_count_overflow
 	// → 投影 drop → 全量回退重建（20261116/20261117 事故家族的非计划入口）。
 	c.executor.InvalidateProjectionIfStale()
-	// Rebuild canonical todo state from the truncated transcript so
-	// Controller.Todos(), goal readiness, and the task panel no longer see
-	// the in_progress items written by the cancelled turn.
-	c.executor.RebuildTodoState()
 	// The mid-turn autosave may have already written a partial transcript to
 	// disk. snapshotActivityIfChanged skips the write when messageCount()
 	// returns to startMessages, so flush the cleaned transcript here. SaveRewrite
@@ -6682,6 +6642,15 @@ func (c *Controller) OpenSessionV4(ctx context.Context, sessionID string) (sessi
 		return session.SessionRef{}, errors.New("session v4 experiment is disabled")
 	}
 	return c.sessionV4.OpenExisting(ctx, sessionID, c.SessionPath())
+}
+
+// PersistSessionMetadata appends session settings when the v4 session store is
+// active. Legacy-only sessions keep their existing persistence behavior.
+func (c *Controller) PersistSessionMetadata(modelRef, effort, approvalMode string) error {
+	if c == nil || c.sessionV4 == nil {
+		return nil
+	}
+	return c.sessionV4.AppendMetadata(context.Background(), c.SessionPath(), modelRef, effort, approvalMode)
 }
 
 // SessionDir reports the directory new session files land in ("" disables
@@ -7779,6 +7748,9 @@ func (c *Controller) SetToolApprovalMode(mode string) {
 func (c *Controller) ApplyToolApprovalMode(mode string) []string {
 	defer c.refreshRuntimeState(event.Event{})
 	mode = normalizeToolApprovalMode(mode)
+	if err := c.PersistSessionMetadata("", "", mode); err != nil {
+		logSessionV4Bridge(err, "approval-mode-metadata", c.SessionPath())
+	}
 	// Capture mode-change recovery dismissals before approval drain so a
 	// same-value hydrate/reconcile never rotates Episode state, while a real
 	// Auto↔Yolo/Ask switch clears temporary failure/reviewer locks and waiters

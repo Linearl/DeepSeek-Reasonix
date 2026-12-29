@@ -40,14 +40,18 @@ func (c *Catalog) reconcileDirectory(ctx context.Context, target DirectoryTarget
 	target.Scope, target.WorkspaceRoot = normalizeScope(target.Scope, target.WorkspaceRoot)
 	signature, err := directorySignature(target.Path)
 	if err != nil {
+		c.invalidateDirectoryVerification(target.Path)
 		c.failDirectoryScan(ctx, target.Path, err)
 		return err
 	}
 	if unchanged, err := c.directoryScanCanSkip(ctx, target, signature); err != nil {
+		c.invalidateDirectoryVerification(target.Path)
 		return err
 	} else if unchanged {
 		return nil
 	}
+	// A failed scan must not reuse the old signature when the path recovers.
+	c.invalidateDirectoryVerification(target.Path)
 	now := c.opts.Now().UnixMilli()
 	generation, _, err := c.beginDirectoryScan(ctx, target, signature, now)
 	if err != nil {
@@ -85,7 +89,7 @@ func (c *Catalog) reconcileDirectory(ctx context.Context, target DirectoryTarget
 		c.failDirectoryScan(context.Background(), target.Path, err)
 		return err
 	}
-	c.markDirectoryVerifiedIfStable(ctx, target, signature)
+	c.markDirectoryScanned(ctx, target, signature)
 	for _, record := range records {
 		if record.TurnsState == TurnsUnknown {
 			c.enqueueRepair(record.Path)

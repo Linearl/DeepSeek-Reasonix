@@ -16,6 +16,8 @@
 3. **出包快照纪律**：要带的代码必须**先合入主线再启动构建**（build 启动后的 commit 不进本包，见 ll-fork-guide §8）。
 4. **技能双写同步**：本期新增纪律（AGENTS/复盘拍板）同步进技能两版——仓 `internal/skill/builtincontent/ll-fork-guide/` 与本机 `skills/ll-fork-guide/` 双写（**内容应 diff=0**）。
 5. **内置技能差集检查**：仓 `embed.go` 的 `go:embed` 清单 vs 本机 `skills/` 的 `ll-*` 目录——列差集、判「所需」、需内置的补 embed+测试（先例：tl2082 ll-cdp 整目录内置）。
+   - 任务技能在产品仓跑 `python scripts/check-tasklist-skill.py`，用临时库核对排期与锁定。涉及旧库迁移时加 `--migration`（需 openpyxl）。全新安装和用户文件保护用 `go test -count=1 ./internal/skill/builtincontent` 验证。
+   - Windows 发布机加 `--installed-dir "$env:APPDATA/reasonix/skills/ll-tasklist-management"` 比对说明、脚本与锁模块。自定义安装目录按实际路径填写。发现差异先区分定制与漏同步，禁止自动覆盖。安装器仅向空目录写入完整技能。
 
 ### 阶段 1 · 材料四件套（构建前完成）
 6. **发版级 notes**：`release-notes/FORK-v<版本>.md`（文件名=包版本，精确到分钟）。七段结构：头部引用块（必含 `FORK-vs-upstream.md` 链接）/概览/主线特性（用户视角：效果→入口→原理 1~2 句）/其他改进/升级提醒（5 必含项）/安装。写法细则见 WRITING-GUIDE §4-5。**写完必查：有无夸大虚构和遗漏**（数字口径=用户操作起点终点；未完成项如实标注不虚构）。

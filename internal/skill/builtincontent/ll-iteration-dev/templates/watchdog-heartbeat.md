@@ -2,6 +2,10 @@
 
 ## 心跳任务注册（批次开工时创建，收尾时删除）
 
+自动化面板和 `heartbeat_task_upsert` 新建任务默认暂停。确认任务、作用域和审批档位后，可在面板启动，或用 `heartbeat_task_list` 读取最新修订号，再调用 `heartbeat_task_enable`。下方守护模板显式设置了 `enabled: true`，用于批次开工时立即启动。
+
+如需等待标记文件，`precheck` 仅支持内置的 `test -f tmp/NAME`，检查全局工作区 `tmp` 下的普通文件，不启动 shell。文件缺失、预检出错或超过 2 秒都会跳过当轮，原因可在运行历史中查看，不扣执行次数。五段 cron 可选 `missedRunGraceMinutes`，设置 1 至 1440 分钟只补最近一次，0 保持原来的整分钟触发。间隔任务无需设置此字段。
+
 写入 `%APPDATA%\reasonix\heartbeat-tasks.json` 的 `tasks[]`（用 read→改→write 原子更新，勿并发改写）：
 
 ```json

@@ -216,20 +216,21 @@ func (a *App) DrainSessionCollabMail() SessionCollabDrainResult {
 	if a.sessionCollab == nil {
 		return SessionCollabDrainResult{}
 	}
-	return a.sessionCollab.drain(false)
+	return a.sessionCollab.drain(false, &collabConfigPass{})
 }
 
 func (p *sessionCollabPump) drainOnce() {
 	// Task 221: re-arm the drain merge before any delivery, so a settings
 	// change lands with the next pass and the queued merge sees it.
-	syncCollabInboxMergeMode()
+	pass := &collabConfigPass{syncMerge: true}
+	settings := pass.current(".")
 	// tl1340: with the admission gate on, the retention sweep rides every
 	// pass — stranded pending mail becomes a searchable WARN without waiting
 	// for someone to diff mailbox files. Gate off ⇒ no sweep, byte-identical.
-	if collabAdmissionGateEnabled() {
+	if settings != nil && settings.gate {
 		p.sweepStaleMailPending(time.Now())
 	}
-	result := p.drain(true)
+	result := p.drain(true, pass)
 	if result.Delivered == 0 && result.Refused == 0 {
 		// 任务 569: the idle-turn bridge still gets its pass on quiet ticks —
 		// exactly the ticks where a degraded follow-up would otherwise sit

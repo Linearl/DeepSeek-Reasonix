@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import React from "react";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
 import { AskCard } from "../components/AskCard";
 import { LocaleProvider } from "../lib/i18n";
 import type { QuestionAnswer, WireAsk } from "../lib/types";
@@ -98,8 +97,11 @@ function installDom() {
   return dom;
 }
 console.log("\nask card layout");
+// React DOM 在首次导入时探测 input 事件支持，必须先提供浏览器环境。
+const firstDom = installDom();
+const { createRoot } = await import("react-dom/client");
 {
-  const dom = installDom();
+  const dom = firstDom;
   const rootEl = document.getElementById("root");
   if (!rootEl) throw new Error("missing root");
   const root = createRoot(rootEl);
@@ -186,7 +188,8 @@ console.log("\nask card layout");
   eq(descriptionStyle.whiteSpace, "nowrap", "long option descriptions stay on one stable summary line");
   eq(descriptionStyle.display, "block", "Ask summaries use ordinary single-line flow");
   eq(descriptionStyle.overflow, "hidden", "collapsed Ask summaries stay inside their row");
-  eq(descriptionStyle.getPropertyValue("-webkit-line-clamp"), "", "selection never changes the summary to two lines");
+  const lineClamp = descriptionStyle.getPropertyValue("-webkit-line-clamp");
+  eq(lineClamp === "" ? "none" : lineClamp, "none", "selection never changes the summary to two lines");
   eq(descriptionStyle.textOverflow, "ellipsis", "long summaries end with a clear ellipsis");
   eq(descriptionStyle.overflowWrap, "normal", "unspaced summaries stay clipped inside the stable row");
   eq(

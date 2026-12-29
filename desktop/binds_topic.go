@@ -374,17 +374,7 @@ func (a *App) attachExistingSessionRuntime(tab *WorkspaceTab, path string, wails
 }
 
 func (a *App) closeTab(tabID string, allowDetach bool) error {
-	replenishScope, replenishRoot := a.replenishScopeForTab(tabID)
-	err := a.closeTabRuntime(tabID, allowDetach)
-	if err != nil {
-		return err
-	}
-	a.emitProjectTreeRuntimeChangedWithLegacy()
-	// tl1290: closing the last tab no longer refuses (see closeTabRuntime);
-	// instead the removal is followed by a fresh blank session tab so the
-	// desktop never ends up with an empty tab strip (browser convention).
-	a.replenishLastTabSurface(replenishScope, replenishRoot)
-	return nil
+	return a.closeTabAtTarget(tabID, allowDetach, nil)
 }
 
 // replenishScopeForTab captures the scope/workspace root a replacement blank

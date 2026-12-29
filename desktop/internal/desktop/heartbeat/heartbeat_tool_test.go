@@ -53,16 +53,16 @@ func TestHeartbeatManagerUpsertCreatesWithReceipt(t *testing.T) {
 	if res.IntervalKind != "weekly" || res.ParsedInterval != "168h|weekly:fri@18:00" {
 		t.Fatalf("interval receipt wrong: kind=%q parsed=%q", res.IntervalKind, res.ParsedInterval)
 	}
-	// Persisted state must carry defaults: enabled=true, createdAt stamped.
+	// Creating without an explicit enabled flag persists a paused task.
 	fresh := mustList(t, a)
 	if fresh.Revision != 1 || len(fresh.Tasks) != 1 {
 		t.Fatalf("list after create wrong: revision=%d tasks=%d", fresh.Revision, len(fresh.Tasks))
 	}
 	task := fresh.Tasks[0]
-	if !task.Enabled || task.CreatedAt == 0 {
+	if task.Enabled || task.CreatedAt == 0 {
 		t.Fatalf("created task defaults wrong: enabled=%v createdAt=%d", task.Enabled, task.CreatedAt)
 	}
-	if task.NextRunAt == 0 || task.NextRunHint != "" {
+	if task.NextRunAt != 0 || task.NextRunHint != "disabled" || res.NextRunAt != 0 || res.NextRunHint != "disabled" {
 		t.Fatalf("created task next-run projection wrong: at=%d hint=%q", task.NextRunAt, task.NextRunHint)
 	}
 }
@@ -73,7 +73,7 @@ func TestHeartbeatManagerUpsertMergeSemantics(t *testing.T) {
 	created, err := a.UpsertTask(builtin.HeartbeatUpsertRequest{
 		Patch: builtin.HeartbeatTaskPatch{
 			Provided: map[string]bool{"title": true, "prompt": true, "interval": true, "approvalMode": true},
-			Title:    "t", Prompt: "p", Interval: "30m", ApprovalMode: "ask",
+			Title:    "t", Prompt: "p", Interval: "30m", ApprovalMode: "ask", Enabled: boolPtr(true),
 		},
 		ExpectedRevision: view.Revision,
 	})
@@ -93,7 +93,7 @@ func TestHeartbeatManagerUpsertMergeSemantics(t *testing.T) {
 	}
 	fresh := mustList(t, a)
 	task := fresh.Tasks[0]
-	if task.Title != "renamed" || task.Prompt != "p" || task.Interval != "30m" || task.ApprovalMode != "ask" {
+	if task.Title != "renamed" || task.Prompt != "p" || task.Interval != "30m" || task.ApprovalMode != "ask" || !task.Enabled || task.NextRunAt == 0 {
 		t.Fatalf("merge semantics broken: %+v", task)
 	}
 	if updated.Created {

@@ -96,8 +96,14 @@ func TestCancelStopThreePressEscalation(t *testing.T) {
 		t.Fatalf("L2 must carry a future countdown deadline, got %d", st.StopDeadlineUnix)
 	}
 
+	if grace := c.RuntimeStateSnapshot(); grace.StopLevel != StopLevelGrace || grace.StopDeadlineUnix != st.StopDeadlineUnix {
+		t.Fatalf("grace snapshot must show current deadline: level=%d deadline=%d", grace.StopLevel, grace.StopDeadlineUnix)
+	}
 	c.CancelStop()
 	st = waitStopLevel(t, c, StopLevelForce, time.Second)
+	if force := c.RuntimeStateSnapshot(); force.StopLevel != StopLevelForce || force.StopDeadlineUnix != 0 {
+		t.Fatalf("force snapshot retained grace countdown: level=%d deadline=%d", force.StopLevel, force.StopDeadlineUnix)
+	}
 	select {
 	case <-agent.StopForceDone(bodyCtx):
 	default:

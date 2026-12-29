@@ -22,6 +22,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 
 import type { DisplayAttachment } from "../lib/attachmentDisplay";
+import { openViewer as clickImageCard } from "./attachment-viewer";
 
 let passed = 0;
 let failed = 0;
@@ -120,10 +121,6 @@ function imageAttachment(path: string, name: string): DisplayAttachment {
   return { path, name, kind: "image", source: "attachment", ext: "PNG" };
 }
 
-function viewerOpen(): boolean {
-  return Boolean(document.querySelector(".image-viewer-backdrop"));
-}
-
 function saveButton(): HTMLButtonElement | null {
   return document.querySelector<HTMLButtonElement>(".image-viewer__save");
 }
@@ -182,11 +179,8 @@ async function setupHarness(saveOverrides: {
 
   const openViewer = async (index = 0) => {
     const thumbs = host.querySelectorAll<HTMLElement>(".msg-attachment--image");
-    await act(async () => {
-      thumbs[index]!.click();
-      await flushTimers();
-    });
-    await waitFor(() => viewerOpen());
+    await clickImageCard(thumbs[index]!);
+    eq(saveButton()?.disabled, false, "查看器保存按钮已就绪");
   };
 
   return {
@@ -225,6 +219,7 @@ console.log("\ntl1411 点2：图片查看器保存到本地");
   await waitFor(() => h.saveCalls.write.length > 0);
 
   eq(h.saveCalls.pick.length, 1, "保存对话框桥恰好调用一次");
+  eq(h.saveCalls.write.length, 1, "PNG 恰好写入一次");
   eq(h.saveCalls.pick[0]?.filename, "photo.png", "默认文件名保留原扩展名（png）");
   eq(h.saveCalls.pick[0]?.mime, "image/png", "mime 传给对话框桥");
   eq(h.saveCalls.write[0]?.path, "C:\\Users\\test\\Downloads\\photo.png", "写入桥收到对话框选定路径");
@@ -249,6 +244,10 @@ console.log("\ntl1411 点2：图片查看器保存到本地");
     await flushTimers();
   });
   await waitFor(() => h.saveCalls.write.length > 0);
+  eq(h.saveCalls.pick.length, 1, "JPEG 对话框恰好打开一次");
+  eq(h.saveCalls.write.length, 1, "JPEG 恰好写入一次");
+  eq(h.saveCalls.write[0]?.path, "C:\\Users\\test\\Downloads\\shot.jpg", "JPEG 写入选定路径");
+  eq(h.saveCalls.write[0]?.base64, true, "JPEG 使用原字节通道");
   eq(h.saveCalls.pick[0]?.filename, "shot.jpg", "jpg 原格式默认文件名");
   eq(h.saveCalls.pick[0]?.mime, "image/jpeg", "jpeg mime 透传");
   eq(h.saveCalls.write[0]?.payload, "BBBB", "jpg 载荷原字节");
@@ -266,7 +265,9 @@ console.log("\ntl1411 点2：图片查看器保存到本地");
     saveButton()?.click();
     await flushTimers();
   });
-  await act(async () => { await flushTimers(); });
+  await waitFor(() => h.saveCalls.pick.length === 1 && saveButton()?.disabled === false);
+  eq(h.saveCalls.pick.length, 1, "取消前确实进入保存对话框");
+  eq(saveButton()?.disabled, false, "取消后保存按钮恢复可用");
   eq(h.saveCalls.write.length, 0, "取消对话框后不落写入桥");
   eq(toastTexts("info").length, 0, "取消后无成功 toast");
   h.cleanup();

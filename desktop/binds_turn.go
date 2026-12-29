@@ -15,9 +15,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-		desktopremote "reasonix/desktop/internal/desktop/remote"
-"reasonix/desktop/internal/desktop/appstate"
+	"reasonix/desktop/internal/desktop/appstate"
 	"reasonix/desktop/internal/desktop/procutil"
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
@@ -728,7 +728,7 @@ func (a *App) enqueueInboxFollowupForTargetSource(target InboxTargetView, displa
 		// behavior is identical to the unstamped variant.
 		client, base, err := a.remoteInboxTarget(target)
 		if err != nil {
-			return InboxReceiptView{}, inboxNotSubmitted(err)
+			return InboxReceiptView{}, inboxNotSubmitted(control.ErrInboxSessionChanged)
 		}
 		return a.enqueueRemoteFollowupAt(client, base, target.SessionPath, display, submit, invocations, key)
 	}
@@ -736,7 +736,7 @@ func (a *App) enqueueInboxFollowupForTargetSource(target InboxTargetView, displa
 	defer a.runtimeAdmissionMu.RUnlock()
 	current, err := a.captureInboxTarget(target.TabID, target.SessionPath)
 	if err != nil || current != target {
-		return InboxReceiptView{}, inboxNotSubmitted(fmt.Errorf("inbox target changed"))
+		return InboxReceiptView{}, inboxNotSubmitted(control.ErrInboxSessionChanged)
 	}
 	ctrl, err := a.inboxCtrl(target.TabID)
 	if err != nil {

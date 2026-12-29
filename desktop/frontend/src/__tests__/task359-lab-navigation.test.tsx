@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { zh } from "../locales/zh";
 import { en } from "../locales/en";
 import { zhTW } from "../locales/zh-TW";
+import { scrollBehavior } from "../lib/motion";
 
 let passed = 0;
 let failed = 0;
@@ -23,7 +24,8 @@ function ok(value: boolean, label: string) {
   else { process.stdout.write(`  FAIL  ${label}\n`); failed += 1; }
 }
 
-const panel = readFileSync(fileURLToPath(new URL("../components/SettingsPanel.tsx", import.meta.url)), "utf8") + "\n" + readFileSync(fileURLToPath(new URL("../components/ExperimentalLabSection.tsx", import.meta.url)), "utf8");
+const lab = readFileSync(fileURLToPath(new URL("../components/ExperimentalLabSection.tsx", import.meta.url)), "utf8");
+const panel = readFileSync(fileURLToPath(new URL("../components/SettingsPanel.tsx", import.meta.url)), "utf8") + "\n" + lab;
 const intro = readFileSync(fileURLToPath(new URL("../components/ForkFeaturesIntro.tsx", import.meta.url)), "utf8");
 
 console.log("\ntask 359 lab navigation");
@@ -55,9 +57,40 @@ ok(panel.includes('t("settings.labGroup.onCount"') && panel.includes("const onCo
 
 // Q2③: sticky directory — click jumps AND auto-expands.
 ok(panel.includes("experimental-rail__toc"), "group directory rendered inside the rail (sticky via task 132/353 rail)");
-ok(panel.includes("onClick={() => jumpToGroup(g.key)}"), "directory item click routes to jumpToGroup");
-ok(panel.includes("setExpandedGroups((prev) => (prev.has(key) ? prev : new Set(prev).add(key)));"), "jump auto-expands the target group (user-annotated requirement)");
-ok(panel.includes('scrollIntoView({ block: "start", behavior: "smooth" })') && panel.includes("`lab-group-${key}`"), "jump scrolls to the group element by id");
+ok(lab.includes("onClick={() => jumpToGroup(g.key)}"), "directory item click routes to jumpToGroup");
+const jump = (lab.match(/  const jumpToGroup = \(key: LabGroupKey\) => \{([\s\S]*?)\r?\n  \};/)?.[1] ?? "")
+  .replace(/\/\/[^\n]*/g, "");
+const expandAt = jump.indexOf("setExpandedGroups((prev) => (prev.has(key) ? prev : new Set(prev).add(key)));");
+const frameAt = jump.indexOf("requestAnimationFrame(() => {");
+const scrollAt = jump.indexOf('document.getElementById(`lab-group-${key}`)?.scrollIntoView({ block: "start", behavior: scrollBehavior() });');
+const groupClass = lab.indexOf('className="experimental-lab__group-title experimental-lab__group-toggle"');
+const groupButton = lab.slice(lab.lastIndexOf("<button", groupClass), lab.indexOf("</button>", groupClass));
+const groupId = 'id={`lab-group-${g.key}`}';
+const hasAnchor = (button: string) => button.split(/\r?\n/).some((line) => line.trim() === groupId);
+ok(groupClass >= 0 && hasAnchor(groupButton), "the real group toggle owns the DOM id");
+ok(!hasAnchor(groupButton.replace(groupId, "")) && !hasAnchor('data-testid={`lab-group-${g.key}`}'),
+  "a test-only data-testid cannot stand in for the jump target");
+ok(expandAt >= 0 && frameAt > expandAt, "jump expands the target group before scheduling the scroll");
+ok(lab.includes('import { scrollBehavior } from "../lib/motion"') && frameAt >= 0 &&
+  scrollAt > frameAt && scrollAt < jump.indexOf("});", frameAt) && jump.match(/scrollIntoView\(/g)?.length === 1,
+  "jump scrolls once to the selected group id at block start using the motion preference");
+
+// tl2442: a user can change the OS preference without reopening the lab.
+const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+let reduce = false;
+try {
+  Object.defineProperty(globalThis, "window", { configurable: true, value: {
+    matchMedia: (query: string) => ({ matches: reduce && query === "(prefers-reduced-motion: reduce)" }),
+  } });
+  ok(scrollBehavior() === "smooth", "normal motion keeps smooth group navigation");
+  reduce = true;
+  ok(scrollBehavior() === "auto", "reduced motion jumps directly to the group");
+  reduce = false;
+  ok(scrollBehavior() === "smooth", "the next jump honors a live switch back to normal motion");
+} finally {
+  if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+  else Reflect.deleteProperty(globalThis, "window");
+}
 
 // ③: enabled-first switch — display order only, persisted, bidirectional.
 ok(panel.includes('role="switch"') && panel.includes("aria-checked={enabledFirst}"), "order switch rendered with switch semantics");

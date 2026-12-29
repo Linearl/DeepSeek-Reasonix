@@ -20,6 +20,7 @@ const promptLedgerCap = 512
 // allow_project / plan actions; ask answered / dismissed.
 type PromptFinalDecision struct {
 	PromptID      string
+	TurnID        string
 	Kind          PromptKind
 	Outcome       string
 	Allow         bool              // approval arm: the adopted allow/deny face
@@ -62,12 +63,13 @@ func (l *promptLedgerState) lookup(promptID string) (PromptFinalDecision, bool) 
 
 // recordPromptFinalDecision is the ledger write behind the choke points; it
 // never fails (or alters) the decision it records.
-func (c *Controller) recordPromptFinalDecision(promptID string, kind PromptKind, outcome string, allow bool, answers []event.AskAnswer) {
+func (c *Controller) recordPromptFinalDecision(promptID, turnID string, kind PromptKind, outcome string, allow bool, answers []event.AskAnswer) {
 	if c == nil || promptID == "" || outcome == "" {
 		return
 	}
 	c.promptLedger.record(PromptFinalDecision{
 		PromptID:      promptID,
+		TurnID:        turnID,
 		Kind:          kind,
 		Outcome:       outcome,
 		Allow:         allow,
@@ -116,13 +118,13 @@ func (c *Controller) recordApprovalFinalDecision(pending pendingApproval, outcom
 	if c == nil || pending.id == "" || outcome == "" {
 		return
 	}
-	c.recordPromptFinalDecision(pending.id, promptFinalKind(pending.kind), outcome, strings.HasPrefix(outcome, "allow"), nil)
+	c.recordPromptFinalDecision(pending.id, pending.turnID, promptFinalKind(pending.kind), outcome, strings.HasPrefix(outcome, "allow"), nil)
 }
 
 // recordAskFinalDecision is the ask-family write, called from
 // answerQuestionCheckedLocked BEFORE the answered/dismissed branch so the
 // dismiss+cancel arm (which skips the ask receipt) still leaves a row.
-func (c *Controller) recordAskFinalDecision(promptID string, answers []event.AskAnswer) {
+func (c *Controller) recordAskFinalDecision(promptID, turnID string, answers []event.AskAnswer) {
 	if c == nil || promptID == "" {
 		return
 	}
@@ -135,5 +137,5 @@ func (c *Controller) recordAskFinalDecision(promptID string, answers []event.Ask
 		// reply never renders phantom selections.
 		adopted = nil
 	}
-	c.recordPromptFinalDecision(promptID, PromptAsk, outcome, false, adopted)
+	c.recordPromptFinalDecision(promptID, turnID, PromptAsk, outcome, false, adopted)
 }

@@ -43,7 +43,7 @@ type SessionVersionInfo struct {
 
 // sessionInfoKnownFields is the field contract get_session_info answers with —
 // also the error text when a filter matches nothing (the next step must exist).
-const sessionInfoKnownFields = "sessionPath filePaths contactId topicId title purpose scope workspaceRoot model archived updatedAt createdAt sizeBytes modelRef provider group versionCount recoveryRole recoveryVersionKind recoverySelected"
+const sessionInfoKnownFields = "sessionPath filePaths contactId topicId title purpose scope workspaceRoot model archived updatedAt createdAt sizeBytes modelRef provider effort approvalMode group versionCount recoveryRole recoveryVersionKind recoverySelected"
 
 // ── shared target resolution ─────────────────────────────────────────────────
 
@@ -175,6 +175,16 @@ func (t getSessionInfoTool) sessionInfo(id sessioncollab.Identity) map[string]an
 		if ref, prov, known := t.cfg.SessionInfo(contact); known {
 			info["modelRef"] = ref
 			info["provider"] = prov
+		}
+		if t.cfg.SessionMetadata != nil {
+			if effort, approvalMode, known := t.cfg.SessionMetadata(contact); known {
+				if effort != "" {
+					info["effort"] = effort
+				}
+				if approvalMode != "" {
+					info["approvalMode"] = approvalMode
+				}
+			}
 		}
 	}
 	if t.cfg.SessionGroup != nil && id.TopicID != "" {

@@ -160,6 +160,7 @@ const wsTails: Array<{ channel: typeof workspaceChannel; messages: Msg[] }> = [
   { channel: { ...workspaceChannel, messages: 2 }, messages: [...wsMessages, { id: "m3", sender: "sc_dev", body: "补一条", at: 1_700_000_005_000 }] },
 ];
 let tailReads = 0;
+let sessionTitle = "开发会话";
 let sentBodies: string[] = [];
 const recalledIds = new Set<string>();
 const wsBindings: ChannelWorkspaceBindings = {
@@ -183,7 +184,7 @@ const wsBindings: ChannelWorkspaceBindings = {
   ChannelSetHumanMuted: async () => workspaceChannel,
   ChannelLeaveHuman: async () => undefined,
   ChannelDissolveForHuman: async () => undefined,
-  ListAddressableSessions: async () => [{ contactId: "sc_dev", title: "开发会话", scope: "global", archived: false, sessionPath: "/s/sc_dev.jsonl" }],
+  ListAddressableSessions: async () => [{ contactId: "sc_dev", title: sessionTitle, scope: "global", open: false, archived: false, sessionPath: "/s/sc_dev.jsonl" }],
   // tl1441 ③：群聊附件预览读回（工作区绑定面成员；缺省时流内缩略图不渲染）。
   ChannelAttachmentDataURL: async () => "data:image/png;base64,iVBORw0KGgo=",
 };
@@ -250,10 +251,13 @@ ok(sentBodies.includes("你好群"), "sending bridges to ChannelSendFromHuman (�
 ok(ws()?.querySelectorAll(".channel-chat__row").length === 3, "the sent message lands optimistically then reconciles");
 
 // 详情抽屉（共用件 ChannelDetailDrawer）。
+ok(ws()?.querySelector(".channel-chat__sender")?.getAttribute("title") === "开发会话\nsc_dev", "sender hover includes label and contact ID");
+sessionTitle = "开发会话改名";
 await act(async () => { (detailToggle as HTMLButtonElement).click(); await new Promise((resolve) => setTimeout(resolve, 10)); });
 const drawer = dom.window.document.querySelector(".channel-chat__detail");
 ok(drawer, "the detail drawer opens from the workspace topbar");
-ok(drawer?.textContent?.includes("开发会话"), "the drawer resolves member display names from the directory");
+ok(drawer?.textContent?.includes("开发会话改名"), "opening details refreshes cached member names");
+ok(drawer?.querySelector('[data-contact-id="sc_dev"].channel-chat__membername')?.getAttribute("title") === "开发会话改名\nsc_dev", "member hover keeps the binding ID");
 ok(drawer?.textContent?.includes("Leave group"), "the drawer offers leave");
 await act(async () => { dom.window.document.body.click(); await new Promise((resolve) => setTimeout(resolve, 10)); });
 ok(!dom.window.document.querySelector(".channel-chat__detail"), "clicking outside dismisses the drawer (house 形态同款)");

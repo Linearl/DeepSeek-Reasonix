@@ -36,8 +36,8 @@ type drainInboxTool struct {
 }
 
 // NewDrainInboxTool builds the agent-side mailbox pull (task 235). It shares
-// SessionCollabConfig with the other collaboration tools so identity, mail
-// root, and hop ceiling resolve the same way at call time.
+// SessionCollabConfig with the other collaboration tools so identity and mail
+// root resolve the same way at call time.
 func NewDrainInboxTool(cfg SessionCollabConfig) tool.Tool {
 	return drainInboxTool{cfg: cfg}
 }
@@ -166,7 +166,7 @@ func drainInboxRenderText(msg sessioncollab.MailMessage, effectiveHop int) strin
 		}
 	} else if msg.ReplyTo != "" {
 		b.WriteString("回复方式：完成后用 talk_to_session 回信到 contact_id=" + msg.ReplyTo +
-			"，hop 传 " + strconv.Itoa(effectiveHop+1))
+			sessioncollab.ReplyHopHint(effectiveHop))
 		if msg.ID != "" {
 			b.WriteString("，并把 thread_id 设为 " + msg.ID)
 		}
@@ -174,6 +174,8 @@ func drainInboxRenderText(msg sessioncollab.MailMessage, effectiveHop int) strin
 		if msg.RequireReply {
 			b.WriteString("\n⚠ 发件人要求回信（require_reply）：完成本信的工作后，必须按上面的回复方式回信；无法完成也请回信说明，不要只在本会话里写下结论。")
 		}
+	} else if sessioncollab.ReadReceiptNotice(msg) && msg.From != "" {
+		b.WriteString("系统回执来自 contact_id=" + msg.From + "，无需回复。")
 	} else if msg.From != "" {
 		// 任务 1058: mirror of desktop/session_collab.go sessionCollabDeliveryText.
 		// A system-identity sender that stamps its mail as explicitly one-way
@@ -186,11 +188,11 @@ func drainInboxRenderText(msg sessioncollab.MailMessage, effectiveHop int) strin
 			b.WriteString("这是一条单向通知：发送方已声明无需回信（系统通知类发件方，非可对话会话）。如需跟进，请改走该发件方对应的业务流程（例如意见箱走 submit_feedback 对应的处理线程），不要试图回信——本消息的回信通道不可用。")
 		} else {
 			// Task 487: an empty ReplyTo with a registered From is a system
-			// message (the task-309 read receipt looks exactly like this), not an
+			// message with a reply path, not an
 			// unregistered sender. Fall back to From as the reply address; the
 			// one-way notice below stays reserved for a truly empty From.
 			b.WriteString("回复方式：完成后用 talk_to_session 回信到 contact_id=" + msg.From +
-				"，hop 传 " + strconv.Itoa(effectiveHop+1) +
+				sessioncollab.ReplyHopHint(effectiveHop) +
 				"。（发送方未指定专用回信地址，回信到其登记的 contact_id 即可。）")
 		}
 	} else {
@@ -323,7 +325,7 @@ func (t drainInboxTool) Execute(ctx context.Context, args json.RawMessage) (stri
 	if mailDir == "" {
 		mailDir = config.SessionCollabMailDir()
 	}
-	mail := sessioncollab.NewMailStoreWithHopLimit(mailDir, t.cfg.hopLimit())
+	mail := sessioncollab.NewSessionMailStore(mailDir)
 
 	payload := drainInboxPayload{
 		Settled: settle,

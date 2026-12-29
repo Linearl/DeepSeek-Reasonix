@@ -19,7 +19,7 @@ import * as React from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
-import type { DisplayAttachment } from "../lib/attachmentDisplay";
+import { openViewer } from "./attachment-viewer";
 
 let passed = 0;
 let failed = 0;
@@ -97,29 +97,12 @@ async function flushTimers(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-async function waitFor(check: () => boolean, attempts = 20): Promise<void> {
-  for (let i = 0; i < attempts; i++) {
-    if (check()) return;
-    await act(async () => {
-      await flushTimers();
-    });
-  }
-}
-
 function viewerOpen(): boolean {
   return Boolean(document.querySelector(".image-viewer-backdrop"));
 }
 
 function backdropEl(): HTMLElement {
   return document.querySelector<HTMLElement>(".image-viewer-backdrop")!;
-}
-
-async function openViewer(thumb: HTMLElement): Promise<void> {
-  await act(async () => {
-    thumb.click();
-    await flushTimers();
-  });
-  await waitFor(() => viewerOpen());
 }
 
 /** 在指定元素上派发冒泡 click，模拟真实浏览器里命中该元素的点击。 */

@@ -581,31 +581,10 @@ func (c *Controller) EnqueueInbox(req InboxRequest) (sessioninbox.InboxReceipt, 
 	if req.ExpectedSessionPath != "" && st.SessionPath() != req.ExpectedSessionPath {
 		return sessioninbox.InboxReceipt{}, ErrInboxSessionChanged
 	}
-	submit := strings.TrimSpace(textutil.FirstTrimmed(req.Submit, req.Raw))
-	if submit == "" && len(req.Invocations) == 0 {
-		submit = strings.TrimSpace(req.Display)
+	env, err := c.prepareInboxEnvelope(req)
+	if err != nil {
+		return sessioninbox.InboxReceipt{}, err
 	}
-	if submit == "" && len(req.Invocations) == 0 {
-		return sessioninbox.InboxReceipt{}, sessioninbox.ErrEmpty
-	}
-	display := textutil.FirstTrimmed(req.Display, submit)
-	raw := textutil.FirstTrimmed(req.Raw, submit)
-	env := sessioninbox.PromptEnvelope{
-		DisplayText:  display,
-		RawText:      raw,
-		SubmitText:   submit,
-		Format:       req.Format,
-		Source:       req.Source,
-		Idempotency:  req.Idempotency,
-		ExplicitRefs: append([]string(nil), req.FreezeRefs...),
-		Invocations:  sessionInboxInvocations(req.Invocations),
-		Extra:        maps.Clone(req.Extra),
-		// Task 309 read-receipt bookkeeping, down to the durable item.
-		ReceiptRequested: req.ReceiptRequested,
-		CollabMsgID:      req.CollabMsgID,
-		CollabMailTo:     req.CollabMailTo,
-	}
-	env.FrozenRefBlock, env.FrozenImages, env.ReferenceErrors = c.freezeInboxReferences(context.Background(), submit, req.FreezeRefs)
 	intent := req.Intent
 	if intent != sessioninbox.IntentSteer {
 		intent = sessioninbox.IntentFollowup

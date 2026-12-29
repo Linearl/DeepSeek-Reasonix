@@ -131,6 +131,13 @@ func (s *Switcher) RebuildInFlight(tabID string) bool {
 	return ok
 }
 
+// SetForSession keeps the guarded request out of the tab-only async queue.
+// The fallback already tries the fast paths under the same rebuild locks.
+func (s *Switcher) SetForSession(h SwitchHost, tab *tabcore.WorkspaceTab, level string, check func() error) error {
+	_, err := s.rebuildFallback(h, tab, tab.ID, level, time.Now(), check)
+	return err
+}
+
 // SetForTab applies an effort switch for one tab (the SetEffortForTab binding
 // algorithm). tl1388: the "" alias means "the active tab" and is resolved
 // once — it must not leak into the async bookkeeping (in-flight map key,
@@ -247,7 +254,7 @@ func (s *Switcher) runAsyncRebuild(h SwitchHost, tab *tabcore.WorkspaceTab, tabI
 			s.mu.Unlock()
 			return
 		}
-		handled, err := s.rebuildFallback(h, tab, tabID, level, switchStarted)
+		handled, err := s.rebuildFallback(h, tab, tabID, level, switchStarted, nil)
 		switch {
 		case handled && err == nil:
 			// A fast path served the switch after all (the caller's decline
@@ -280,13 +287,18 @@ func (s *Switcher) runAsyncRebuild(h SwitchHost, tab *tabcore.WorkspaceTab, tabI
 // rebuildFallback is the fallback rebuild for an effort switch: both fast
 // paths declined, so the tab's controller is rebuilt around the new depth.
 // It acquires the rebuild locks itself (via the host) so it can run on the
-// background goroutine (tl1388); callers must NOT hold the rebuild locks or
+// background goroutine or a session-scoped caller. Do not hold rebuild locks or
 // the tab's turn-start mutex. It reports whether a fast path ended up serving
 // the switch (see the re-check below) and, otherwise, the rebuild/swap error.
-func (s *Switcher) rebuildFallback(h SwitchHost, tab *tabcore.WorkspaceTab, tabID, level string, switchStarted time.Time) (bool, error) {
+func (s *Switcher) rebuildFallback(h SwitchHost, tab *tabcore.WorkspaceTab, tabID, level string, switchStarted time.Time, check func() error) (bool, error) {
 	pendingSequence := h.DeferredRebuildSequence(tab.ID)
 	release := h.AcquireRebuildLocks(tab)
 	defer release()
+	if check != nil {
+		if err := check(); err != nil {
+			return false, err
+		}
+	}
 	// Re-check under the locks: the caller's decline can be stale by the time
 	// this goroutine acquires them — an overlapping path may have applied the
 	// level meanwhile. A same-level or per-request hit settles without a
@@ -404,6 +416,13 @@ func (s *Switcher) tryFastPaths(h SwitchHost, tab *tabcore.WorkspaceTab, tabID, 
 					SetSessionEffortOverride(string) bool
 				}); ok && setter.SetSessionEffortOverride(effort) {
 					h.SetTabEffort(tab, effort)
+					if recorder, ok := ctrl.(interface {
+						PersistSessionMetadata(string, string, string) error
+					}); ok {
+						if err := recorder.PersistSessionMetadata("", config.EffortDisplay(&config.ProviderEntry{Effort: effort}), ""); err != nil {
+							return false, err
+						}
+					}
 					slog.Info("desktop: effort switch", "tab", tabID, "path", "fast-per-request", "level", effort, "elapsed_ms", time.Since(switchStarted).Milliseconds()) // task 334: fast path observability; declines log on the agent side with reason; elapsed_ms: task 148.
 					return true, nil
 				}

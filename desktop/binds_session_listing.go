@@ -141,13 +141,24 @@ func (a *App) listSessionsFromDir(dir, active string) []SessionMeta {
 	target := sessioncatalog.DirectoryTarget{Path: dir, Scope: "global"}
 	for _, candidate := range a.sessionCatalogTargets() {
 		if sameProjectRoot(candidate.Path, dir) {
-			target = candidate
+			target.Scope, target.WorkspaceRoot = candidate.Scope, candidate.WorkspaceRoot
 			break
 		}
 	}
-	records, err := listCatalogSessionsForDirectory(a.bootContext(), catalog, target, dir)
+	metas, err := a.listSessionsFromCatalog(catalog, target, active)
 	if err != nil {
 		return []SessionMeta{}
+	}
+	return metas
+}
+
+// The gateway supplies the exact catalog and scope it checked. Desktop
+// callers keep their best-effort list and directory lookup above.
+func (a *App) listSessionsFromCatalog(catalog *sessioncatalog.Catalog, target sessioncatalog.DirectoryTarget, active string) ([]SessionMeta, error) {
+	dir := target.Path
+	records, err := listCatalogSessionsForDirectory(a.bootContext(), catalog, target, dir)
+	if err != nil {
+		return nil, err
 	}
 	open := a.openSessionPaths(dir)
 	channelRoutes := channelSessionRoutesForDir(dir)
@@ -168,7 +179,7 @@ func (a *App) listSessionsFromDir(dir, active string) []SessionMeta {
 		}
 		out = append(out, meta)
 	}
-	return out
+	return out, nil
 }
 
 // ListTrashedSessions returns sessions that were moved to the local trash,

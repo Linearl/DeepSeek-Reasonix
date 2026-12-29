@@ -102,11 +102,7 @@ func (a *App) CrashAnalysisAvailability() CrashAnalysisAvailabilityReport {
 		GhAuthenticated: ghOK,
 		GhCheckDetail:   ghDetail,
 	}
-	a.mu.RLock()
-	tab := a.activeTabLocked()
-	live := tab != nil && !a.tabIsReadOnly(tab) && tab.Ctrl != nil
-	a.mu.RUnlock()
-	report.WorkspaceReady = live
+	report.WorkspaceReady = a.analysisTarget("").ctrl != nil
 	report.Ready = report.SourceReady && report.GhAuthenticated
 	return report
 }
@@ -214,22 +210,67 @@ func (a *App) StartCrashAnalysis(kind, detail string) (string, error) {
 		title, scrubUserPaths(sessionPath), cloneNote, scrubUserPaths(dir), crashAnalysisRepo), nil
 }
 
-// crashAnalysisSummary is the detail line the frontend appends under the
-// localized "analysis started" notice (task 673). Kept for the 673 e2e test;
-// the 663 productized return inlines its content with session naming.
+// Capture the binding, not the controller's session data. A tab can rotate
+// sessions without replacing its controller while a diagnostic read runs.
+type analysisTarget struct {
+	tab        *WorkspaceTab
+	ctrl       control.SessionAPI
+	generation uint64
+	path       string
+	leaseKey   string
+}
+
+func (a *App) analysisTarget(tabID string) analysisTarget {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.analysisTargetLocked(tabID)
+}
+
+// Caller holds App.mu. A queued writer blocks even a recursive RLock, so do
+// not call tabIsReadOnly or any controller method in this critical section.
+func (a *App) analysisTargetLocked(tabID string) analysisTarget {
+	tab := a.tabByIDLocked(tabID)
+	if tab == nil || tab.ReadOnly || tab.Ctrl == nil {
+		return analysisTarget{}
+	}
+	return analysisTarget{
+		tab: tab, ctrl: tab.Ctrl, generation: tab.SessionGeneration,
+		path: tab.SessionPath, leaseKey: tab.SessionLeaseRuntimeKey(),
+	}
+}
+
+// As in tabCurrentSessionPath, only a lease-backed tab path outranks the
+// controller. During a two-phase recovery, never mix the old controller's
+// location with the new lease. Path normalization runs outside App.mu.
+func (t analysisTarget) acceptsControllerPath(path string) bool {
+	bound := strings.TrimSpace(t.path)
+	if t.leaseKey == "" || bound == "" || bound == path {
+		return true
+	}
+	return sessionRuntimeKey(bound) != t.leaseKey || sessionRuntimeKey(path) == t.leaseKey
+}
+
+// Recovery promotion can advance the controller before notifying the tab.
+// Read the controller again outside App.mu, then recheck the tab binding.
+func (a *App) analysisTargetCurrent(tabID string, target analysisTarget, path string) bool {
+	return strings.TrimSpace(target.ctrl.SessionPath()) == path && a.analysisTarget(tabID) == target
+}
+
 // sessionLocationForTab returns the session path and dir bound to the given
 // tab's controller, "" when that tab has no live runtime. Task 780: the
 // one-click analysis family names sessions through this helper — the target
 // must be the tab the flow opened, not whatever tab is active by the time the
 // controller wait settles.
 func (a *App) sessionLocationForTab(tabID string) (string, string) {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	tab := a.tabByIDLocked(tabID)
-	if tab == nil || a.tabIsReadOnly(tab) || tab.Ctrl == nil {
+	target := a.analysisTarget(tabID)
+	if target.ctrl == nil {
 		return "", ""
 	}
-	return strings.TrimSpace(tab.Ctrl.SessionPath()), strings.TrimSpace(tab.Ctrl.SessionDir())
+	path, dir := strings.TrimSpace(target.ctrl.SessionPath()), strings.TrimSpace(target.ctrl.SessionDir())
+	if !target.acceptsControllerPath(path) || !a.analysisTargetCurrent(tabID, target, path) {
+		return "", ""
+	}
+	return path, dir
 }
 
 // crashAnalysisTitleBase maps a report kind to the session title base

@@ -14,15 +14,75 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// SchemaVersion is the newest on-disk config schema this binary understands.
-// Keep in sync with desktop/heartbeat.go heartbeatSchemaVersion (4).
-const SchemaVersion = 4
+// SchemaVersion is shared by the CLI validator and the desktop reader.
+// A v5 reader rejects the entire v6 file, including its ungated tasks.
+const SchemaVersion = GateSchemaVersion
+const GateSchemaVersion = 6
+
+func RequiresGateSchema(precheck string, grace int) bool {
+	return precheck != "" || grace != 0
+}
+
+func ValidateGateSchema(version int, precheck string, grace int) error {
+	if version < GateSchemaVersion && RequiresGateSchema(precheck, grace) {
+		return fmt.Errorf("precheck or missedRunGraceMinutes requires schemaVersion %d; older schedulers would ignore these fields", GateSchemaVersion)
+	}
+	return nil
+}
+
+// UnmarshalTask rejects explicit nulls that encoding/json would silently
+// treat as an absent gate. Other nullable fields (e.g. notifyChannels) remain valid.
+func UnmarshalTask(data []byte, dst any) error {
+	if bytes.Contains(data, []byte("null")) {
+		var fields struct {
+			Precheck              json.RawMessage `json:"precheck"`
+			MissedRunGraceMinutes json.RawMessage `json:"missedRunGraceMinutes"`
+		}
+		if err := json.Unmarshal(data, &fields); err != nil {
+			return err
+		}
+		if string(fields.Precheck) == "null" {
+			return fmt.Errorf("field %q must be a string", "precheck")
+		}
+		if string(fields.MissedRunGraceMinutes) == "null" {
+			return fmt.Errorf("field %q must be an integer", "missedRunGraceMinutes")
+		}
+	}
+	return json.Unmarshal(data, dst)
+}
+
+// Bound the backwards minute scan to one day even for a hand-edited config.
+const MaxGraceMinutes = 24 * 60
+
+var markerName = regexp.MustCompile(`^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$`)
+
+// ValidatePrecheck accepts a single built-in predicate. Never pass a task
+// field to a shell, an executable lookup or a user-supplied workspace root.
+func ValidatePrecheck(command string) error {
+	if command == "" {
+		return nil
+	}
+	name, ok := strings.CutPrefix(command, "test -f tmp/")
+	if !ok || !markerName.MatchString(name) || !filepath.IsLocal(name) || strings.HasSuffix(name, ".") {
+		return fmt.Errorf(`field "precheck": expected "test -f tmp/NAME" with one local marker filename (letters, digits, _, - or .)`)
+	}
+	return nil
+}
+
+func ValidateGrace(interval string, minutes int) error {
+	if minutes != 0 && (minutes < 0 || minutes > MaxGraceMinutes || !IsCronExpr(interval)) {
+		return fmt.Errorf(`field "missedRunGraceMinutes": use 0 to disable or 1..%d for a five-field cron schedule`, MaxGraceMinutes)
+	}
+	return nil
+}
 
 // ProblemKind classifies one validation finding.
 type ProblemKind string
@@ -31,7 +91,8 @@ const (
 	KindUnmarshal   ProblemKind = "unmarshal"    // syntax or per-field type error
 	KindDuplicateID ProblemKind = "duplicate-id" // two tasks share one id
 	KindInterval    ProblemKind = "interval"     // schedule string the engine can never fire
-	KindSchema      ProblemKind = "schema"       // schemaVersion newer than this binary
+	KindPrecheck    ProblemKind = "precheck"
+	KindSchema      ProblemKind = "schema" // incompatible schemaVersion
 )
 
 // Problem is one validation finding. TaskIndex is the 0-based tasks[] position
@@ -96,8 +157,8 @@ func Validate(data []byte) []Problem {
 			problems = append(problems, Problem{Kind: KindUnmarshal, TaskIndex: -1, Field: k, Message: k + ": " + kindErr})
 		}
 	}
+	var sv int
 	if raw, ok := env["schemaVersion"]; ok {
-		var sv int
 		if err := json.Unmarshal(bytes.TrimSpace(raw), &sv); err == nil && sv > SchemaVersion {
 			problems = append(problems, Problem{
 				Kind: KindSchema, TaskIndex: -1, Field: "schemaVersion",
@@ -114,12 +175,12 @@ func Validate(data []byte) []Problem {
 		problems = append(problems, Problem{Kind: KindUnmarshal, TaskIndex: -1, Field: "tasks", Message: fmt.Sprintf("tasks: expected an array of task objects: %v", err)})
 		return problems
 	}
-	return append(problems, validateTasks(data, rawTasks)...)
+	return append(problems, validateTasks(data, rawTasks, sv)...)
 }
 
 // validateTasks scans each task object for per-field type errors, duplicate
 // ids and unfireable intervals (the three explicit classes of 任务 823 ④).
-func validateTasks(data []byte, rawTasks []json.RawMessage) []Problem {
+func validateTasks(data []byte, rawTasks []json.RawMessage, version int) []Problem {
 	var problems []Problem
 	ids := make(map[string]int, len(rawTasks))
 	for i, raw := range rawTasks {
@@ -166,6 +227,31 @@ func validateTasks(data []byte, rawTasks []json.RawMessage) []Problem {
 					ids[id] = i
 				}
 			}
+		}
+		precheck := decodedString(fields["precheck"])
+		if err := ValidatePrecheck(precheck); err != nil {
+			problems = append(problems, Problem{
+				Kind: KindPrecheck, TaskIndex: i, TaskID: taskID,
+				Field: fmt.Sprintf("tasks[%d].precheck", i), Line: lineAt(data, taskOffset),
+				Message: err.Error(),
+			})
+		}
+		var grace int
+		if rawGrace, ok := fields["missedRunGraceMinutes"]; ok && json.Unmarshal(rawGrace, &grace) == nil {
+			if err := ValidateGrace(decodedString(fields["interval"]), grace); err != nil {
+				problems = append(problems, Problem{
+					Kind: KindInterval, TaskIndex: i, TaskID: taskID,
+					Field: fmt.Sprintf("tasks[%d].missedRunGraceMinutes", i), Line: lineAt(data, taskOffset),
+					Message: err.Error(),
+				})
+			}
+		}
+		if err := ValidateGateSchema(version, precheck, grace); err != nil {
+			problems = append(problems, Problem{
+				Kind: KindSchema, TaskIndex: i, TaskID: taskID,
+				Field: "schemaVersion", Line: lineAt(data, taskOffset),
+				Message: fmt.Sprintf("tasks[%d]: %v", i, err),
+			})
 		}
 		if rawInterval, ok := fields["interval"]; ok {
 			interval := decodedString(rawInterval)
@@ -215,6 +301,8 @@ var taskFieldKinds = map[string]string{
 	"title":                  "string",
 	"prompt":                 "string",
 	"interval":               "string",
+	"precheck":               "string",
+	"missedRunGraceMinutes":  "int",
 	"enabled":                "bool",
 	"scope":                  "string",
 	"workspaceRoot":          "string",

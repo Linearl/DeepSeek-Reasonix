@@ -187,6 +187,51 @@ assert.match(failBoxText, /Session directory unavailable/, "a persistently faili
 const retryCalls = calls.filter((c) => c.name === "ListAddressableSessions").length;
 assert.ok(retryCalls >= 3, `the retry ladder keeps polling (got ${retryCalls} attempts)`);
 
+// tl2549：空目录与漏行均可恢复，刷新失败不丢旧名。
+directoryFails = 0;
+const full = directoryRows;
+const member = full[0];
+chMine.members!.push(member.contactId);
+chMine.memberDetails!.push({ contact: member.contactId, type: "session", joinedAt: 1 });
+directoryRows = [];
+await mountPanel();
+await openInviteBox();
+const memberName = () => chat().querySelector<HTMLElement>(`.channel-chat__membername[data-contact-id="${member.contactId}"]`)!;
+assert.equal(memberName().textContent, member.contactId);
+const focus = () => window.dispatchEvent(new dom.window.Event("focus"));
+const settle = async () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 40)); });
+calls.length = 0;
+await act(async () => { focus(); focus(); });
+await settle();
+assert.equal(calls.length, 2, "overlapping focus events share one request plus one bounded retry");
+directoryRows = full.slice(1);
+await act(async () => { focus(); directoryRows = full; });
+await settle();
+assert.equal(memberName().textContent, member.title, "incomplete nonempty response gets retried");
+assert.equal(memberName().title, `${member.title}\n${member.contactId}`);
+assert.ok(chat().querySelector(".channel-chat__memberactions button"));
+assert.ok(Array.from(chat().querySelectorAll<HTMLElement>(".channel-chat__invitecandidatename"))
+  .some((el) => el.title === "合并线会话\nsc_merge"));
+directoryFails = 99;
+await act(async () => { focus(); });
+await settle();
+assert.equal(memberName().textContent, member.title, "refresh failure keeps the last readable name");
+assert.ok(candidateNames().includes("合并线会话"));
+directoryFails = 0;
+directoryRows = [{ ...member, title: "改名后" }];
+await act(async () => { focus(); });
+assert.equal(memberName().textContent, "改名后");
+calls.length = 0;
+await act(async () => {
+  focus(); // The bridge has captured a complete snapshot with the old title.
+  directoryRows = [{ ...member, title: "查询期间改名" }];
+  focus();
+  focus();
+});
+await settle();
+assert.equal(memberName().textContent, "查询期间改名", "a late focus survives an in-flight complete snapshot");
+assert.equal(calls.length, 2, "coalesced focus refreshes a complete snapshot once");
+
 if (currentRoot) {
   await act(async () => { currentRoot!.unmount(); });
 }

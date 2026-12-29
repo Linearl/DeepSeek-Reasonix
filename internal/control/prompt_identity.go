@@ -68,7 +68,17 @@ func (o *PendingPromptOwner) Prompt(id string) (PendingPrompt, bool) {
 	p, ok := o.pending[id]
 	return p, ok
 }
-func (o *PendingPromptOwner) Remove(id string) { o.mu.Lock(); delete(o.pending, id); o.mu.Unlock() }
+
+// Remove returns the original routing identity for the decision ledger.
+// The foreground turn may already have changed when a client reconciles.
+func (o *PendingPromptOwner) Remove(id string) PromptIdentity {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	identity := o.pending[id].Identity
+	delete(o.pending, id)
+	return identity
+}
+
 func (o *PendingPromptOwner) RemoveKind(kind PromptKind) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -169,6 +179,12 @@ func (o *PendingPromptOwner) Clear() {
 	o.mu.Unlock()
 }
 func (o *PendingPromptOwner) CancelAll() {
+	for _, cancel := range o.takeCancels() {
+		_ = cancel()
+	}
+}
+
+func (o *PendingPromptOwner) takeCancels() []func() error {
 	o.mu.Lock()
 	cancels := make([]func() error, 0, len(o.pending))
 	for _, prompt := range o.pending {
@@ -178,9 +194,7 @@ func (o *PendingPromptOwner) CancelAll() {
 	}
 	o.pending = make(map[string]PendingPrompt)
 	o.mu.Unlock()
-	for _, cancel := range cancels {
-		_ = cancel()
-	}
+	return cancels
 }
 func (o *PendingPromptOwner) Identities() []PromptIdentity {
 	o.mu.Lock()

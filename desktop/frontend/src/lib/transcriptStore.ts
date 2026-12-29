@@ -340,7 +340,7 @@ function convertRecord(
       items.push({
         kind: "tool",
         id: itemIdForToolCall(tc.id, `he:${rec.entryId}:tc${callIndex}`),
-        name: tc.name,
+        name: tc.name, ...(m.turnId && !result ? { turnId: m.turnId } : {}),
         args: tc.arguments ?? "",
         readOnly: typeof tc.resolvedReadOnly === "boolean" ? tc.resolvedReadOnly : isReadOnlyTool(tc.name),
         resolvedName: tc.resolvedName,
@@ -580,17 +580,16 @@ export class TranscriptStore {
     }
   }
 
-  /** Drop all sessions of a tab (pruned surface, closed tab). */
-  evictTab(tabId: string): void {
+  /** Drop the tab on close, or only the rebound path while retaining tab pins. */
+  evictTab(tabId: string, sessionPath?: string): void {
     for (const [key, session] of Array.from(this.sessions.entries())) {
-      if (session.tabId === tabId) {
-        this.sessions.delete(key);
-        // tl2312（面①）：撤出记账之外同步松开旧代重引用——在途全文请求的闭包
-        // 会继续持有会话容器直到下一个 chunk 边界，容器字段不松开时整代
-        // records/索引/投影都被拖着（引用链对证：WeakRef 探针不回收）。
-        this.releaseSessionRecords(session);
-      }
+      if (session.tabId !== tabId || (sessionPath !== undefined && session.sessionPath !== sessionPath)) continue;
+      this.sessions.delete(key);
+      // tl2312: an in-flight content request can retain the old session
+      // until the next chunk boundary. Release its records immediately.
+      this.releaseSessionRecords(session);
     }
+    if (sessionPath !== undefined) return;
     this.tabPins.delete(tabId);
     this.lastActiveAt.delete(tabId);
   }
