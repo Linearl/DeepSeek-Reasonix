@@ -228,20 +228,7 @@ func RunCollabDelivery(mail *sessioncollab.MailStore, contactID string, d Collab
 		}
 	}
 	for _, msg := range rejected {
-		// Invalid hop or bounded mailbox: the sender must learn why, and the message is settled.
-		// 需行动结局（refused）：保留注入通道（任务894 分级后不变）。
-		d.notice(msg, "refused_hop", sessioncollab.ReceiptRefusedHop, SessionCollabRefusedHopText(msg))
-		if d.RecordReceipt != nil {
-			detail := "collaboration chain hop limit reached"
-			if !sessioncollab.ValidHop(msg.Hop) {
-				detail = sessioncollab.ErrInvalidHop.Error()
-			}
-			d.RecordReceipt(msg, sessioncollab.ReceiptRefusedHop, detail)
-		}
-		if d.Observ {
-			// tl1340: every skip leaves a searchable trail (no log blind spots).
-			LogDeliveryDecision(slog.LevelWarn, "skipped", "refused_hop", contactID, d.TopicLabel, "msg_id", msg.ID, "from", msg.From)
-		}
+		d.recordRejectedHop(msg, contactID)
 		acked = append(acked, msg.ID)
 		refused++
 	}
@@ -281,21 +268,7 @@ func RunCollabDelivery(mail *sessioncollab.MailStore, contactID string, d Collab
 		}
 		effectiveHop, verr := d.DeriveHop(msg)
 		if verr != nil {
-			// Task 213: the refusal must name its real cause. An exhausted
-			// chain is not a provenance failure, and a cross-wired thread is
-			// not the same mistake as an unknown one — one catch-all text sent
-			// senders hunting for a threadId bug that does not exist.
-			// 需行动结局（refused_*，kind 即 570 outcome 词值）：保留注入通道。
-			kind, text := SessionCollabRefusalText(msg, verr)
-			d.notice(msg, kind, kind, text)
-			if d.RecordReceipt != nil {
-				// 任务 570 c1: a refusal is terminal — the sender must be able
-				// to see it by id, not only as a note that landed unread.
-				d.RecordReceipt(msg, kind, verr.Error())
-			}
-			if d.Observ {
-				LogDeliveryDecision(slog.LevelWarn, "skipped", kind, contactID, d.TopicLabel, "msg_id", msg.ID, "from", msg.From, "err", verr.Error())
-			}
+			d.recordHopVerificationFailure(msg, contactID, verr)
 			acked = append(acked, msg.ID)
 			refused++
 			continue
@@ -316,91 +289,16 @@ func RunCollabDelivery(mail *sessioncollab.MailStore, contactID string, d Collab
 				continue
 			}
 		}
-		forceFollowup := dec.Verdict == sessioncollab.AdmissionInferred
-		if d.Admit != nil {
-			// tl1340: the model layer only receives the policy REFERENCE —
-			// version + rule count + this message's verdict. The rules
-			// themselves live solely in the table (anti-dual-source-of-truth).
-			body = AdmissionPolicyReference(dec) + "\n" + body
-		}
-		steered, derr := d.Enqueue(msg, body, forceFollowup)
+		duplicate, derr := d.enqueueAdmitted(msg, contactID, body, dec)
 		if derr != nil {
-			// 判定放决策点：既识别 deliverOne 包装后的 sentinel，也兜住任何
-			// 直接漏出的原始冲突（生产两条路径同语义，测试夹具亦可直注）。
-			if errors.Is(derr, ErrCollabDuplicateDelivery) || errors.Is(derr, sessioninbox.ErrIdempotencyConflict) {
-				// 任务461 P10①：重发的同内容已在目标收件箱——静默结算（ack），
-				// 不给发送方任何「失败」通知：通知会喂养重试循环（实测每
-				// 5-6s 一次 conflict 重投风暴）。
-				if d.RecordReceipt != nil {
-					d.RecordReceipt(msg, sessioncollab.ReceiptQueuedFollowup, "duplicate: target inbox already holds identical content (idempotent resend)")
-				}
-				if d.Observ {
-					LogDeliveryDecision(slog.LevelInfo, "skipped", "duplicate_idempotent", contactID, d.TopicLabel, "msg_id", msg.ID, "from", msg.From)
-				}
-				acked = append(acked, msg.ID)
-				delivered++
-				continue
-			}
-			// Not acked: retried next pass. The sender hears about it once.
-			// 需行动结局（failed_retrying 未送达）：保留注入通道。
-			d.notice(msg, "delivery_failed", sessioncollab.ReceiptFailedRetrying, SessionCollabDeliveryFailedText(msg, derr))
-			if d.RecordReceipt != nil {
-				// 任务 570 c1: a failed pass is NOT terminal — the receipt says
-				// so (failed_retrying) and a later success overwrites it.
-				d.RecordReceipt(msg, sessioncollab.ReceiptFailedRetrying, derr.Error())
-			}
-			// tl1747: this record is one of the three counted reliability
-			// outcomes, so it no longer rides the admission gate switch —
-			// gate-off passes emit it too (observation only; the retry
-			// semantics around it are untouched).
-			LogDeliveryDecision(slog.LevelWarn, "failed_retrying", "enqueue_error", contactID, d.TopicLabel, "msg_id", msg.ID, "from", msg.From, "err", derr.Error())
 			note(derr)
 			continue
-		}
-		if d.RecordReceipt != nil {
-			// 任务 570 c1: the settle outcome. steered=true means the steer
-			// actually injected mid-turn; false means it landed as a queued
-			// follow-up (normal for delivery=followup, a degradation for steer).
-			// tl1340: a gate-forced follow-up names the policy cell in the
-			// receipt detail, so get_message_status answers WHY the steer mode
-			// did not inject.
-			if steered {
-				d.RecordReceipt(msg, sessioncollab.ReceiptInjected, "")
-			} else if forceFollowup {
-				d.RecordReceipt(msg, sessioncollab.ReceiptQueuedFollowup, "admission policy: "+dec.Rule)
-			} else {
-				d.RecordReceipt(msg, sessioncollab.ReceiptQueuedFollowup, "")
-			}
-		}
-		if d.Observ {
-			// tl1340 ①: the injection success record names its trigger. A
-			// degraded steer is NOT re-recorded here — deliverOne's
-			// logSteerDegraded already emitted the structured record with the
-			// admission disposition (one event, one decision record).
-			if steered {
-				LogAdmissionDecision(slog.LevelInfo, "injected", "delivery_steer", contactID, d.TopicLabel, msg.ID, dec, "from", msg.From)
-			} else if forceFollowup {
-				// The gate forced the queue: report the policy as the trigger.
-				LogAdmissionDecision(slog.LevelInfo, "queued", "admission_inferred_forced_followup", contactID, d.TopicLabel, msg.ID, dec, "from", msg.From)
-			} else if msg.Delivery != string(sessioncollab.DeliverySteer) {
-				LogDeliveryDecision(slog.LevelInfo, "queued", "delivery_followup", contactID, d.TopicLabel, "msg_id", msg.ID, "from", msg.From)
-			}
-		}
-		if !steered && msg.Delivery == string(sessioncollab.DeliverySteer) && !forceFollowup {
-			// 任务894：steer 降级 = queued_followup，属无需行动侧——消息已在
-			// 目标持久队列、空闲开轮桥接管，发送方无需做任何事。通知降级到
-			// UI 通知层 + 570 回执（get_message_status 可查），不再作为独立
-			// 消息注入发送方模型（省一个纯空转轮次）。
-			// tl1340：门控强制 followup（inferred）不发本通知——降级原因是
-			// 策略判定而非「目标不可注入」，回执 detail 已带策略出处，通知
-			// 文案的旧理由会误导发送方去重试（重试不改变判定）。
-			d.notice(msg, "steer_degraded", sessioncollab.ReceiptQueuedFollowup, SessionCollabSteerDegradedText(msg))
 		}
 		acked = append(acked, msg.ID)
 		delivered++
 		// Task 225: a settled delivery binds the target's approvals to this
 		// sender for the grant window.
-		if d.OnDelivered != nil {
+		if !duplicate && d.OnDelivered != nil {
 			d.OnDelivered(msg)
 		}
 	}
@@ -410,6 +308,128 @@ func RunCollabDelivery(mail *sessioncollab.MailStore, contactID string, d Collab
 		note(aerr)
 	}
 	return delivered, refused, firstErr
+}
+
+func (d *CollabDelivery) recordRejectedHop(msg sessioncollab.MailMessage, contactID string) {
+	// Invalid hop or bounded mailbox: the sender must learn why, and the message is settled.
+	// 需行动结局（refused）：保留注入通道（任务894 分级后不变）。
+	d.notice(msg, "refused_hop", sessioncollab.ReceiptRefusedHop, SessionCollabRefusedHopText(msg))
+	if d.RecordReceipt != nil {
+		detail := "collaboration chain hop limit reached"
+		if !sessioncollab.ValidHop(msg.Hop) {
+			detail = sessioncollab.ErrInvalidHop.Error()
+		}
+		d.RecordReceipt(msg, sessioncollab.ReceiptRefusedHop, detail)
+	}
+	if d.Observ {
+		// tl1340: every skip leaves a searchable trail (no log blind spots).
+		LogDeliveryDecision(slog.LevelWarn, "skipped", "refused_hop", contactID, d.TopicLabel, "msg_id", msg.ID, "from", msg.From)
+	}
+}
+
+func (d *CollabDelivery) recordHopVerificationFailure(msg sessioncollab.MailMessage, contactID string, verr error) {
+	// Task 213: the refusal must name its real cause. An exhausted
+	// chain is not a provenance failure, and a cross-wired thread is
+	// not the same mistake as an unknown one — one catch-all text sent
+	// senders hunting for a threadId bug that does not exist.
+	// 需行动结局（refused_*，kind 即 570 outcome 词值）：保留注入通道。
+	kind, text := SessionCollabRefusalText(msg, verr)
+	d.notice(msg, kind, kind, text)
+	if d.RecordReceipt != nil {
+		// 任务 570 c1: a refusal is terminal — the sender must be able
+		// to see it by id, not only as a note that landed unread.
+		d.RecordReceipt(msg, kind, verr.Error())
+	}
+	if d.Observ {
+		LogDeliveryDecision(slog.LevelWarn, "skipped", kind, contactID, d.TopicLabel, "msg_id", msg.ID, "from", msg.From, "err", verr.Error())
+	}
+}
+
+// enqueueAdmitted reports a duplicate separately. It counts as delivered,
+// but only a fresh handoff can grant the sender approval rights.
+func (d *CollabDelivery) enqueueAdmitted(msg sessioncollab.MailMessage, contactID, body string, dec sessioncollab.AdmissionDecision) (duplicate bool, err error) {
+	forceFollowup := dec.Verdict == sessioncollab.AdmissionInferred
+	if d.Admit != nil {
+		// tl1340: the model layer only receives the policy REFERENCE —
+		// version + rule count + this message's verdict. The rules
+		// themselves live solely in the table (anti-dual-source-of-truth).
+		body = AdmissionPolicyReference(dec) + "\n" + body
+	}
+	steered, derr := d.Enqueue(msg, body, forceFollowup)
+	if derr != nil {
+		// 判定放决策点：既识别 deliverOne 包装后的 sentinel，也兜住任何
+		// 直接漏出的原始冲突（生产两条路径同语义，测试夹具亦可直注）。
+		if errors.Is(derr, ErrCollabDuplicateDelivery) || errors.Is(derr, sessioninbox.ErrIdempotencyConflict) {
+			// 任务461 P10①：重发的同内容已在目标收件箱——静默结算（ack），
+			// 不给发送方任何「失败」通知：通知会喂养重试循环（实测每
+			// 5-6s 一次 conflict 重投风暴）。
+			if d.RecordReceipt != nil {
+				d.RecordReceipt(msg, sessioncollab.ReceiptQueuedFollowup, "duplicate: target inbox already holds identical content (idempotent resend)")
+			}
+			if d.Observ {
+				LogDeliveryDecision(slog.LevelInfo, "skipped", "duplicate_idempotent", contactID, d.TopicLabel, "msg_id", msg.ID, "from", msg.From)
+			}
+			return true, nil
+		}
+		// Not acked: retried next pass. The sender hears about it once.
+		// 需行动结局（failed_retrying 未送达）：保留注入通道。
+		d.notice(msg, "delivery_failed", sessioncollab.ReceiptFailedRetrying, SessionCollabDeliveryFailedText(msg, derr))
+		if d.RecordReceipt != nil {
+			// 任务 570 c1: a failed pass is NOT terminal — the receipt says
+			// so (failed_retrying) and a later success overwrites it.
+			d.RecordReceipt(msg, sessioncollab.ReceiptFailedRetrying, derr.Error())
+		}
+		// tl1747: this record is one of the three counted reliability
+		// outcomes, so it no longer rides the admission gate switch —
+		// gate-off passes emit it too (observation only; the retry
+		// semantics around it are untouched).
+		LogDeliveryDecision(slog.LevelWarn, "failed_retrying", "enqueue_error", contactID, d.TopicLabel, "msg_id", msg.ID, "from", msg.From, "err", derr.Error())
+		return false, derr
+	}
+	d.recordEnqueued(msg, contactID, dec, steered, forceFollowup)
+	return false, nil
+}
+
+func (d *CollabDelivery) recordEnqueued(msg sessioncollab.MailMessage, contactID string, dec sessioncollab.AdmissionDecision, steered, forceFollowup bool) {
+	if d.RecordReceipt != nil {
+		// 任务 570 c1: the settle outcome. steered=true means the steer
+		// actually injected mid-turn; false means it landed as a queued
+		// follow-up (normal for delivery=followup, a degradation for steer).
+		// tl1340: a gate-forced follow-up names the policy cell in the
+		// receipt detail, so get_message_status answers WHY the steer mode
+		// did not inject.
+		if steered {
+			d.RecordReceipt(msg, sessioncollab.ReceiptInjected, "")
+		} else if forceFollowup {
+			d.RecordReceipt(msg, sessioncollab.ReceiptQueuedFollowup, "admission policy: "+dec.Rule)
+		} else {
+			d.RecordReceipt(msg, sessioncollab.ReceiptQueuedFollowup, "")
+		}
+	}
+	if d.Observ {
+		// tl1340 ①: the injection success record names its trigger. A
+		// degraded steer is NOT re-recorded here — deliverOne's
+		// logSteerDegraded already emitted the structured record with the
+		// admission disposition (one event, one decision record).
+		if steered {
+			LogAdmissionDecision(slog.LevelInfo, "injected", "delivery_steer", contactID, d.TopicLabel, msg.ID, dec, "from", msg.From)
+		} else if forceFollowup {
+			// The gate forced the queue: report the policy as the trigger.
+			LogAdmissionDecision(slog.LevelInfo, "queued", "admission_inferred_forced_followup", contactID, d.TopicLabel, msg.ID, dec, "from", msg.From)
+		} else if msg.Delivery != string(sessioncollab.DeliverySteer) {
+			LogDeliveryDecision(slog.LevelInfo, "queued", "delivery_followup", contactID, d.TopicLabel, "msg_id", msg.ID, "from", msg.From)
+		}
+	}
+	if !steered && msg.Delivery == string(sessioncollab.DeliverySteer) && !forceFollowup {
+		// 任务894：steer 降级 = queued_followup，属无需行动侧——消息已在
+		// 目标持久队列、空闲开轮桥接管，发送方无需做任何事。通知降级到
+		// UI 通知层 + 570 回执（get_message_status 可查），不再作为独立
+		// 消息注入发送方模型（省一个纯空转轮次）。
+		// tl1340：门控强制 followup（inferred）不发本通知——降级原因是
+		// 策略判定而非「目标不可注入」，回执 detail 已带策略出处，通知
+		// 文案的旧理由会误导发送方去重试（重试不改变判定）。
+		d.notice(msg, "steer_degraded", sessioncollab.ReceiptQueuedFollowup, SessionCollabSteerDegradedText(msg))
+	}
 }
 
 func SessionCollabRefusedHopText(msg sessioncollab.MailMessage) string {
@@ -578,6 +598,11 @@ func SessionCollabDeliveryText(msg sessioncollab.MailMessage, effectiveHop int) 
 			}
 		}
 	}
+	writeCollabReplyGuidance(&b, msg, effectiveHop)
+	return b.String()
+}
+
+func writeCollabReplyGuidance(b *strings.Builder, msg sessioncollab.MailMessage, effectiveHop int) {
 	// tl1566: the group-source stamp changes the reply contract — the reply
 	// goes back to the channel via channel_send, not into a private
 	// talk_to_session exchange. This branch must stay FIRST so a channel copy
@@ -638,7 +663,6 @@ func SessionCollabDeliveryText(msg sessioncollab.MailMessage, effectiveHop int) 
 		// only when From is empty too, so 「未登记」 is finally true here.
 		b.WriteString("这是一条单向通知：发送方未登记 contact_id，本消息无法回信。如需联系发送方，请在发送方所在会话中让它先调用一次 talk_to_session（首次发信会自动登记身份）。")
 	}
-	return b.String()
 }
 
 // ReclaimStaleCollabLockSidecarsAtBoot reclaims both collab lock sidecars

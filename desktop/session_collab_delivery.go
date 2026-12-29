@@ -104,43 +104,7 @@ func (p *sessionCollabPump) drain(respectBackoff bool, pass *collabConfigPass) S
 		if respectBackoff && !p.contactRetryDue(target.contactID, now) {
 			continue
 		}
-		delivered, refused, err := p.deliverToTarget(target, pass)
-		if err != nil {
-			// Task 485 P2: a failed pass used to retry every pump tick (4-5s),
-			// each attempt logging a WARN — the 2026-10-05 lease leak turned
-			// that into 568 refused lines in half an hour. Back the contact
-			// off (doubling, capped); a settled delivery resets it.
-			p.deferContactRetry(target.contactID, now)
-			// tl1747: the contact-level retry moment gets its structured record.
-			logContactRetryFailed(p, target.contactID, target.topicID, "contact_pass_failed")
-		} else {
-			// tl1747: a success that closes an active failure chain is the
-			// numerator of the retry success rate — one record per recovered
-			// chain, carrying the failed-pass count it recovered from.
-			if prev := p.contactRetryFailures(target.contactID); prev > 0 {
-				logContactRetryRecovered(target.contactID, target.topicID, prev)
-			}
-			p.resetContactRetry(target.contactID)
-		}
-		result.Delivered += delivered
-		result.Refused += refused
-		if delivered == 0 && refused == 0 && err == nil {
-			continue
-		}
-		entry := SessionCollabDrainTarget{
-			TabID:     target.tabID,
-			ContactID: target.contactID,
-			Delivered: delivered,
-			Refused:   refused,
-		}
-		if target.detached {
-			entry.TabID = target.tabID + " (detached)"
-		}
-		if err != nil {
-			entry.Error = err.Error()
-			log.Printf("[session-collab] target %s contact %s: %v", entry.TabID, target.contactID, err)
-		}
-		result.Targets = append(result.Targets, entry)
+		p.drainLiveTarget(target, pass, now, &result)
 	}
 
 	// Nothing running for this contact: stand the session up so the next pass
@@ -224,6 +188,46 @@ func (p *sessionCollabPump) drain(respectBackoff bool, pass *collabConfigPass) S
 		log.Printf("[session-collab] opened session %q to accept a message for contact %s (background=%v)", id.Title, contact, detached)
 	}
 	return result
+}
+
+func (p *sessionCollabPump) drainLiveTarget(target sessionCollabTarget, pass *collabConfigPass, now time.Time, result *SessionCollabDrainResult) {
+	delivered, refused, err := p.deliverToTarget(target, pass)
+	if err != nil {
+		// Task 485 P2: a failed pass used to retry every pump tick (4-5s),
+		// each attempt logging a WARN — the 2026-10-05 lease leak turned
+		// that into 568 refused lines in half an hour. Back the contact
+		// off (doubling, capped); a settled delivery resets it.
+		p.deferContactRetry(target.contactID, now)
+		// tl1747: the contact-level retry moment gets its structured record.
+		logContactRetryFailed(p, target.contactID, target.topicID, "contact_pass_failed")
+	} else {
+		// tl1747: a success that closes an active failure chain is the
+		// numerator of the retry success rate — one record per recovered
+		// chain, carrying the failed-pass count it recovered from.
+		if prev := p.contactRetryFailures(target.contactID); prev > 0 {
+			logContactRetryRecovered(target.contactID, target.topicID, prev)
+		}
+		p.resetContactRetry(target.contactID)
+	}
+	result.Delivered += delivered
+	result.Refused += refused
+	if delivered == 0 && refused == 0 && err == nil {
+		return
+	}
+	entry := SessionCollabDrainTarget{
+		TabID:     target.tabID,
+		ContactID: target.contactID,
+		Delivered: delivered,
+		Refused:   refused,
+	}
+	if target.detached {
+		entry.TabID = target.tabID + " (detached)"
+	}
+	if err != nil {
+		entry.Error = err.Error()
+		log.Printf("[session-collab] target %s contact %s: %v", entry.TabID, target.contactID, err)
+	}
+	result.Targets = append(result.Targets, entry)
 }
 
 // sessionCollabTarget is one place mail can land: a visible tab, or a detached
