@@ -4873,6 +4873,13 @@ export function useController() {
     }
     const next = reducer(prev, action);
     if (prev !== next) {
+      // The store key is tab + path. A new generation must not join an old
+      // read or pick up its page on retry if the replacement read fails.
+      if (action.type === "optimistic_meta" && action.meta.sessionPath &&
+          prev.meta?.sessionGeneration !== undefined && action.meta.sessionGeneration !== undefined &&
+          prev.meta.sessionGeneration !== action.meta.sessionGeneration) {
+        getTranscriptStore().evictTab(tabId, action.meta.sessionPath.trim());
+      }
       states.set(tabId, next);
       // A tab with a live or in-flight turn is pinned out of transcript-store
       // eviction; its cached rows must survive until the turn settles.
@@ -8497,33 +8504,24 @@ export function useController() {
     const switchRequestId = `fe-switch-${Date.now()}-${topicActivationSeqRef.current}`;
     noteActivationRequested(switchRequestId);
     const previousTabId = activeTabIdRef.current;
-    const targetState = statesRef.current.get(tabId);
-    const currentTargetIdentity = targetState?.meta ?? listedSessionIdentityByTabRef.current.get(tabId);
+    const previousTarget = statesRef.current.get(tabId);
+    const currentTargetIdentity = previousTarget?.meta ?? listedSessionIdentityByTabRef.current.get(tabId);
     const targetIdentity = optimisticTab ? { sessionPath: optimisticTab.sessionPath, sessionGeneration: optimisticTab.sessionGeneration } : undefined;
     const targetSessionPath = optimisticTab?.sessionPath;
     const targetSessionRevision = optimisticTab?.sessionRevision;
     const targetSessionDigest = optimisticTab?.sessionDigest;
     const targetSessionGeneration = optimisticTab?.sessionGeneration;
+    // Compare before optimistic_meta overwrites the resident identity. A known
+    // conflict rules out rows, placeholders and both store shortcuts together.
+    const targetState = hydrateIdentityCurrent(targetSessionPath ?? "", targetSessionGeneration,
+      currentTargetIdentity?.sessionPath?.trim(), currentTargetIdentity?.sessionGeneration) ? previousTarget : undefined;
     const sameSession = sameSessionHydrateIdentity(targetIdentity, currentTargetIdentity);
     const optimisticStatus = optimisticTab ? backendStatusFromRuntimeMeta(optimisticTab) : undefined;
-    // 任务726 (2026-10-10 调研-1 事故)：目标会话的轮正在后台跑时，resident 表面
-    // 必然过时，而下面的调用方 skipHistory 是显式契约——loadSessionDataForTab 会
-    // 因此整体跳过任务580 的 meta 指纹对账与 676 有界重试（本例三次打开全部
-    // `history fetch skipped reason=local-snapshot scope=switch-tab`，零拉取零
-    // 对账，transcript 停在 turn 前的内容直到投影器自愈）。活动轮目标一律交还
-    // 共享 hydrate 链裁决：580 门判快、失守时有界拉取，落页由 rebase 模式承接。
+    // 任务726：活动轮不走本地快照，交给共享 hydrate 做指纹对账、有界重试和 rebase。
     const targetTurnLive = Boolean(optimisticStatus?.running);
     const adoptUnboundLiveSurface = canAdoptUnboundLiveSurface(targetIdentity, currentTargetIdentity, targetState, Boolean(optimisticStatus?.running), optimisticTab?.runtime?.epoch, runtimeEpochByTabRef.current.get(tabId));
-    // A tab that already has transcript items is a local snapshot. Keep it
-    // visible on switch-back even when metadata identity/fingerprint differs,
-    // so returning to a previously opened conversation is instant. The 1.38.3
-    // merge reverted this once (33b6c32ec); re-applied after the user reported
-    // long conversations reloading on every back-and-forth tab switch
-    // (2026-09-13). tl1518: this trust is bounded, not blind — the shared
-    // hydrate chain reconciles the resident fingerprint against fresh branch
-    // meta on every switch-back that holds rows, so a turn whose live delivery
-    // MISSED the surface (rows only in the jsonl) still lands on the next
-    // switch-back; only the still-running case needs the 任务726 re-route.
+    // tl1518: within a session, keep instant switch-back (33b6c32ec).
+    // The shared hydrate checks fresh metadata for missed turns.
     const hasLocalItems = Boolean(targetState?.items?.length);
     const preserveTargetSurface = hasLocalItems || sameSession || adoptUnboundLiveSurface;
     const placeholderItems = hasLocalItems ? targetState?.items : undefined;
@@ -8735,7 +8733,7 @@ export function useController() {
     // Task 232: reset-emptied surfaces reuse the LRU snapshot (local-snapshot).
     // 任务726: 活动轮目标不走 peek——过时快照在轮内不会被后台 reconcile 修正，
     // 交给共享 hydrate（580 门 + 有界拉取 + rebase 落页）。
-    const residentSnapshot = !foregroundRunningFromRuntimeMeta(meta) && !preserveCachedHistory && hasResidentSnapshotForEmptySurface(prevState, meta.sessionPath);
+    const residentSnapshot = sameSession && !foregroundRunningFromRuntimeMeta(meta) && !preserveCachedHistory && hasResidentSnapshotForEmptySurface(prevState, meta.sessionPath);
     setActiveTabId(meta.id);
     activeTabIdRef.current = meta.id;
     confirmBackendActiveTab(meta.id);
@@ -8766,7 +8764,7 @@ export function useController() {
     // Task 232: reset-emptied surfaces reuse the LRU snapshot (local-snapshot).
     // 任务726: 活动轮目标不走 peek——过时快照在轮内不会被后台 reconcile 修正，
     // 交给共享 hydrate（580 门 + 有界拉取 + rebase 落页）。
-    const residentSnapshot = !foregroundRunningFromRuntimeMeta(meta) && !preserveCachedHistory && hasResidentSnapshotForEmptySurface(prevState, meta.sessionPath);
+    const residentSnapshot = sameSession && !foregroundRunningFromRuntimeMeta(meta) && !preserveCachedHistory && hasResidentSnapshotForEmptySurface(prevState, meta.sessionPath);
     setActiveTabId(meta.id);
     activeTabIdRef.current = meta.id;
     confirmBackendActiveTab(meta.id);
@@ -8797,7 +8795,7 @@ export function useController() {
     // Task 232: reset-emptied surfaces reuse the LRU snapshot (local-snapshot).
     // 任务726: 活动轮目标不走 peek——过时快照在轮内不会被后台 reconcile 修正，
     // 交给共享 hydrate（580 门 + 有界拉取 + rebase 落页）。
-    const residentSnapshot = !foregroundRunningFromRuntimeMeta(meta) && !preserveCachedHistory && hasResidentSnapshotForEmptySurface(prevState, meta.sessionPath);
+    const residentSnapshot = sameSession && !foregroundRunningFromRuntimeMeta(meta) && !preserveCachedHistory && hasResidentSnapshotForEmptySurface(prevState, meta.sessionPath);
     setActiveTabId(meta.id);
     activeTabIdRef.current = meta.id;
     confirmBackendActiveTab(meta.id);

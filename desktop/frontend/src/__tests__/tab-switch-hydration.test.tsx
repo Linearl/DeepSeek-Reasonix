@@ -4,6 +4,7 @@ import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { AppBindings } from "../lib/bridge";
+import { HISTORY_AUTO_RETRY_LIMIT } from "../lib/historyAutoRetry";
 import { useController } from "../lib/useController";
 import { verifyDeferredHistoryCloseRace, verifyStaleHistoryFingerprint } from "./deferred-history-close-race";
 import { historySliceFromMessages } from "./mockHistorySlice";
@@ -30,8 +31,8 @@ function eq(actual: unknown, expected: unknown, label: string) {
   }
 }
 
-function flushPromises(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 0));
+function flushPromises(delayMs = 0): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, delayMs));
 }
 
 function deferred<T>() {
@@ -44,10 +45,10 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-async function waitFor(label: string, predicate: () => boolean) {
+async function waitFor(label: string, predicate: () => boolean, pollMs = 0) {
   for (let attempt = 0; attempt < 30; attempt += 1) {
     await act(async () => {
-      await flushPromises();
+      await flushPromises(pollMs);
     });
     if (predicate()) return;
   }
@@ -91,6 +92,7 @@ function metaFor(tab: TabMeta): Meta {
     sessionPath: tab.sessionPath,
     sessionRevision: tab.sessionRevision,
     sessionDigest: tab.sessionDigest,
+    sessionGeneration: tab.sessionGeneration,
     gitBranch: tab.gitBranch,
     autoApproveTools: false,
     bypass: false,
@@ -137,7 +139,7 @@ const tabD = tabMeta("tab-d");
 const tabE = tabMeta("tab-e", { turnStartedAt: Date.now() - 45_000 });
 const tabF = tabMeta("tab-f");
 const tabG = tabMeta("tab-g");
-const tabH = tabMeta("tab-h");
+const tabH = tabMeta("tab-h", { sessionGeneration: 1 });
 const tabI = tabMeta("tab-i", { running: true, pendingPrompt: true, cancellable: true });
 const tabJ = tabMeta("tab-j");
 const tabK = tabMeta("tab-k", { sessionRevision: 1, sessionDigest: "digest-k-v1" });
@@ -178,6 +180,7 @@ let newSessionCalls = 0;
 const newSessionTargets: string[] = [];
 let replayPendingPromptCalls = 0;
 let failSetActiveFor = "";
+let failedReopenPath: string | undefined;
 let holdNextForkResult = false;
 let forkStarted = false;
 let holdStaleSwitchF = false;
@@ -294,13 +297,24 @@ window.go = {
         }
         const messages = await window.go.main.App.HistoryForTab(tabID);
         const tab = tabsById.get(tabID);
-        return historySliceFromMessages(tabID, messages, req, { revision: tab?.sessionRevision, digest: tab?.sessionDigest });
+        const page = historySliceFromMessages(tabID, messages, req, { revision: tab?.sessionRevision, digest: tab?.sessionDigest });
+        // K replaces its only row. history_slice.go assigns a new rewrite epoch
+        // and entry ID on replacement, even if the text length stays the same.
+        if (tabID === "tab-k" && tab?.sessionRevision === 2) {
+          page.epoch = 1;
+          page.entries = page.entries.map((entry) => ({ ...entry, entryId: entry.entryId.replace(":r0:", ":r1:") }));
+        }
+        return page;
       },
       HistoryCheckpointTurnsForTab: async () => [],
       OpenProjectTab: async (workspaceRoot: string, topicId: string) => {
         const target = Array.from(tabsById.values()).find((tab) => tab.workspaceRoot === workspaceRoot && tab.topicId === topicId) ?? tabD;
         backendActiveId = target.id;
         return { ...target, active: true };
+      },
+      OpenTopicSession: async (_scope: string, _root: string, _topic: string, path: string) => {
+        failedReopenPath = path;
+        throw new Error("source session unavailable");
       },
       ActivateTopic: async (_scope: string, workspaceRoot: string, topicId: string) => {
         const target = Array.from(tabsById.values()).find((tab) => tab.workspaceRoot === workspaceRoot && tab.topicId === topicId) ?? tabG;
@@ -600,8 +614,14 @@ ok(controller?.state.items.some((item) => item.kind === "user" && item.text === 
 eq(historyCalls.length, historyCallsBeforeFailedSwitch, "failed backend tab switch does not hydrate the rejected target");
 failSetActiveFor = "";
 
+const activeCallsBeforeHistoryFailure = setActiveCalls;
 await act(async () => { await controller?.switchTab("tab-o", tabO); await flushPromises(); });
-await waitFor("failed history and failed source restore settle on target", () => controller?.activeTabId === "tab-o" && Boolean(controller.state.hydrateError));
+// Wait through the bounded history retries and the failed backend restore.
+await waitFor("failed history and failed source restore settle on target", () =>
+  controller?.activeTabId === "tab-o" && Boolean(controller.state.hydrateError) && !controller.state.backendActivationPending, 100);
+eq(historyCalls.filter((id) => id === "tab-o").length, 1 + HISTORY_AUTO_RETRY_LIMIT, "target history exhausts its automatic retries");
+eq(setActiveCalls, activeCallsBeforeHistoryFailure + 2, "target activation and failed source activation both reached the backend");
+eq(failedReopenPath, tabA.sessionPath, "failed focus restore also tried reopening the source session");
 eq(controller?.activeTabId, "tab-o", "failed source rebind does not falsely restore the frontend source");
 eq(backendActiveId, "tab-o", "failed source rebind keeps frontend and backend on the same target");
 failSetActiveFor = "";
@@ -787,6 +807,7 @@ await act(async () => {
   await flushPromises();
 });
 await waitFor("slow meta pending before single-surface navigation", () => metaHCalls === metaHCallsBeforeStale + 1);
+ok(controller?.state.items.some((item) => item.kind === "user" && item.text === "history H") ?? false, "same-generation reopen retains H while metadata is pending");
 await act(async () => {
   await controller?.activateTopic("project", tabG.workspaceRoot, tabG.topicId || "");
   await flushPromises();
@@ -803,6 +824,9 @@ await act(async () => {
 });
 eq(controller?.activeTabId, "tab-g", "late meta from a replaced tab does not switch the visible tab");
 ok(controller?.state.meta?.label !== "stale-model-tab-h", "late meta from a replaced tab does not overwrite visible metadata");
+// Single-surface navigation keeps recent tabs in the LRU. Rebind H explicitly
+// so isolation is exercised even when the previous generation is still warm.
+tabsById.set(tabH.id, { ...tabH, sessionGeneration: 2 });
 historyH = deferred<HistoryMessage[]>();
 holdNextHistoryForH = true;
 await act(async () => {
@@ -813,6 +837,8 @@ await waitFor("reopened tab-h isolates the prior surface while loading", () =>
   controller?.activeTabId === "tab-h" && controller.state.hydrating === true && controller.state.items.length === 0 &&
   (controller.state.hydratePlaceholderItems?.length ?? 0) === 0
 );
+eq(controller?.state.meta?.sessionGeneration, 2, "reopened H is bound to the replacement generation");
+eq(holdNextHistoryForH, false, "reopened H requested replacement history");
 await act(async () => {
   historyH.resolve([userMessage("history H after stale meta")]);
   await historyH.promise;
@@ -889,6 +915,7 @@ await waitFor("fingerprint change reloads tab history", () =>
   (controller.state.items.some((item) => item.kind === "user" && item.text === "history K v2") ?? false)
 );
 eq(historyCalls.length, historyCallsBeforeFingerprintRefresh + 2, "changed session fingerprint reloads history instead of reusing same-path cache");
+ok(!controller?.state.items.some((item) => item.kind === "user" && item.text === "history K v1"), "rewritten K does not retain the replaced row");
 const historyCallsAfterFingerprintRefresh = historyCalls.length;
 await act(async () => {
   await controller?.openProjectTab(tabA.workspaceRoot, tabA.topicId || "");

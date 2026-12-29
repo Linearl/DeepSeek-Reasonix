@@ -4,6 +4,8 @@ import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { AppBindings } from "../lib/bridge";
+import { HISTORY_AUTO_RETRY_LIMIT } from "../lib/historyAutoRetry";
+import { getTranscriptStore } from "../lib/transcriptStore";
 import { useController } from "../lib/useController";
 import { historySliceFromMessages } from "./mockHistorySlice";
 import type {
@@ -31,8 +33,8 @@ function eq(actual: unknown, expected: unknown, label: string) {
   ok(actual === expected, actual === expected ? label : `${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
 }
 
-function flushPromises(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 0));
+function flushPromises(delayMs = 0): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, delayMs));
 }
 
 function deferred<T>() {
@@ -42,9 +44,9 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-async function waitFor(label: string, predicate: () => boolean) {
+async function waitFor(label: string, predicate: () => boolean, pollMs = 0) {
   for (let attempt = 0; attempt < 30; attempt += 1) {
-    await act(async () => { await flushPromises(); });
+    await act(async () => { await flushPromises(pollMs); });
     if (predicate()) return;
   }
   throw new Error(`timed out waiting for ${label}`);
@@ -129,7 +131,7 @@ const tabA = tabMeta("tab-a", 1, true);
 const tabO = tabMeta("tab-o", 1);
 const tabsById = new Map([tabA, tabO].map((tab) => [tab.id, tab]));
 let backendActiveId = "tab-a";
-let generationTwoHistory = deferred<HistoryMessage[]>();
+let heldHistoryReads = 0;
 let heldTabOHistory: Promise<HistoryMessage[]> | null = null;
 let heldListTabs: Promise<TabMeta[]> | null = null;
 let heldListTabsStarted = false;
@@ -163,9 +165,9 @@ window.go = {
       CheckpointsForTab: async () => checkpoints,
       HistoryForTab: async (tabID: string) => {
         if (tabID === "tab-o" && heldTabOHistory) {
-          const promise = heldTabOHistory;
-          heldTabOHistory = null;
-          return promise;
+          // Every automatic retry must see the same failure until manual reopen.
+          heldHistoryReads += 1;
+          return heldTabOHistory;
         }
         const generation = tabsById.get(tabID)?.sessionGeneration ?? 0;
         return [userMessage(tabID === "tab-o" ? `history O generation ${generation}` : "history A")];
@@ -203,7 +205,8 @@ await waitFor("source restored", () => controller?.activeTabId === "tab-a");
 
 const reboundTabO = { ...tabO, sessionGeneration: 2 };
 tabsById.set("tab-o", reboundTabO);
-generationTwoHistory = deferred<HistoryMessage[]>();
+const generationTwoHistory = deferred<HistoryMessage[]>();
+ok(getTranscriptStore().isResident(tabO.id, tabO.sessionPath!), "generation one is resident before the rebind");
 heldTabOHistory = generationTwoHistory.promise;
 let generationTwoSwitch: Promise<TabMeta[] | undefined> | undefined;
 await act(async () => {
@@ -212,6 +215,9 @@ await act(async () => {
 });
 
 eq(controller?.activeTabId, "tab-o", "generation-rebound tab becomes the selected target");
+eq(controller?.state.meta?.sessionGeneration, 2, "the pending target has generation two identity");
+eq(heldHistoryReads, 1, "rebind actually requests new history despite the resident page");
+eq(getTranscriptStore().peek(tabO.id, tabO.sessionPath!), undefined, "generation one is no longer available for a snapshot retry");
 eq(controller?.state.items.length, 0, "generation-rebound tab clears its prior session before history settles");
 eq(controller?.state.hydratePlaceholderItems?.length ?? 0, 0, "generation-rebound tab never exposes prior-session placeholders");
 eq(controller?.state.hydrating, true, "generation-rebound tab remains in target hydration after the App mask hands off");
@@ -221,7 +227,10 @@ await act(async () => {
   await Promise.all([generationTwoHistory.promise.catch(() => undefined), generationTwoSwitch]);
   await flushPromises();
 });
-await waitFor("source restored after target history failure", () => controller?.activeTabId === "tab-a");
+// This failure path includes three 500 ms backoffs before restoring the source.
+await waitFor("source restored after target history failure", () => controller?.activeTabId === "tab-a", 100);
+eq(heldHistoryReads, 1 + HISTORY_AUTO_RETRY_LIMIT, "only an exhausted history retry budget restores the source");
+heldTabOHistory = null;
 eq(backendActiveId, "tab-a", "target history failure rebinds backend focus to the retained source session");
 ok(controller?.state.items.some((item) => item.kind === "user" && item.text === "history A") ?? false, "target history failure restores the retained source transcript");
 ok(!(controller?.state.items.some((item) => item.kind === "user" && item.text === "history O generation 1") ?? false), "target history failure never restores the prior target generation");
@@ -231,6 +240,7 @@ await act(async () => {
   await flushPromises();
 });
 await waitFor("generation two retry", () => controller?.state.items.some((item) => item.kind === "user" && item.text === "history O generation 2") ?? false);
+ok(!controller?.state.items.some((item) => item.kind === "user" && item.text === "history O generation 1"), "manual retry does not revive generation one");
 
 // A mount/ready sync can start before a same-tab session rebind and resolve
 // afterwards. Its tab id still matches, so the navigation generation — not the
@@ -246,24 +256,35 @@ await act(async () => {
 });
 ok(heldListTabsStarted, "backend sync is held before the newer same-tab navigation");
 
+// A read for the old generation has the same tab, path and page shape as the new one.
+const latePage = deferred<HistoryMessage[]>();
+heldTabOHistory = latePage.promise;
+const staleRead = getTranscriptStore().loadLatest(tabO.id, tabO.sessionPath!, { turns: 60 });
+const readsBeforeRebind = heldHistoryReads;
 const reboundTabOGenerationThree = { ...tabO, sessionGeneration: 3, active: true };
 tabsById.set("tab-o", reboundTabOGenerationThree);
 backendActiveId = "tab-o";
 const generationThreeHistory = deferred<HistoryMessage[]>();
 heldTabOHistory = generationThreeHistory.promise;
-let generationThreeNavigation: Promise<TabMeta[] | undefined> | undefined;
+let generationThreeNavigation: Promise<TabMeta> | undefined;
 await act(async () => {
   generationThreeNavigation = controller?.openProjectTab(reboundTabOGenerationThree.workspaceRoot, reboundTabOGenerationThree.topicId || "");
   await flushPromises();
 });
 eq(controller?.state.meta?.sessionGeneration, 3, "newer same-tab navigation installs generation three identity");
+eq(controller?.state.items.length, 0, "same-tab rebind clears generation two rows");
+eq(controller?.state.hydratePlaceholderItems?.length ?? 0, 0, "same-tab rebind never uses generation two placeholders");
 eq(controller?.state.hydrating, true, "generation three history remains pending");
+eq(heldHistoryReads, readsBeforeRebind + 1, "new generation does not join an in-flight history read from the old generation");
 
 await act(async () => {
+  latePage.resolve([userMessage("late generation 2")]);
+  eq(await staleRead, undefined, "late generation two page is discarded by the store");
   staleListTabs.resolve(staleGenerationTwoTabs);
   await flushPromises();
 });
 eq(controller?.state.meta?.sessionGeneration, 3, "stale same-tab sync cannot restore generation two metadata");
+eq(controller?.state.items.length, 0, "stale same-tab sync cannot restore generation two rows");
 eq(controller?.state.hydrating, true, "stale same-tab sync cannot cancel generation three hydration");
 
 await act(async () => {
@@ -273,6 +294,7 @@ await act(async () => {
 });
 await waitFor("generation three history", () => controller?.state.items.some((item) => item.kind === "user" && item.text === "history O generation 3") ?? false);
 eq(controller?.state.meta?.sessionGeneration, 3, "generation three remains the settled session identity");
+ok(!controller?.state.items.some((item) => item.kind === "user" && item.text === "history O generation 2"), "settled generation three contains no generation two rows");
 
 await act(async () => { root.unmount(); });
 dom.window.close();
