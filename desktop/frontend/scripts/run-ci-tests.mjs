@@ -3,38 +3,43 @@ import { createRequire } from "node:module";
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { selectTestPlan } from "./affected-tests.mjs";
 import { discoveredTests, testPlan } from "./ci-test-plan.mjs";
+import { createSchedule, runSchedule } from "./ci-test-scheduler.mjs";
 import {
   DEFAULT_BASELINE_PATH,
   FRONTEND_ROOT,
   buildReportPayload,
-  classifyResults,
-  isRegisteredSuite,
   loadBaseline,
   printClassificationReport,
   validateBaseline,
 } from "./runtime-test-baseline.mjs";
 
 // Resolve caller-supplied paths BEFORE chdir into desktop/frontend.
-const noBaseline = process.argv.includes("--no-baseline") || process.env.REASONIX_TEST_BASELINE === "0";
-const baselineArg = process.argv.find(arg => arg.startsWith("--baseline="));
+const argv = process.argv.slice(2);
+const noBaseline = argv.includes("--no-baseline") || process.env.REASONIX_TEST_BASELINE === "0";
+const baselineArg = argv.find(arg => arg.startsWith("--baseline="));
 const baselinePath = baselineArg ? path.resolve(baselineArg.slice("--baseline=".length)) : DEFAULT_BASELINE_PATH;
-const filterArg = process.argv.find(arg => arg.startsWith("--filter="));
+const filterArg = argv.find(arg => arg.startsWith("--filter="));
 const filter = filterArg ? filterArg.slice("--filter=".length) : null;
-const reportJsonArg = process.argv.find(arg => arg.startsWith("--report-json="));
+const reportJsonArg = argv.find(arg => arg.startsWith("--report-json="));
 const reportJsonPath = reportJsonArg ? path.resolve(reportJsonArg.slice("--report-json=".length)) : null;
 
 process.chdir(FRONTEND_ROOT);
 const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
 const plan = testPlan(scripts, discoveredTests());
-if (process.argv.includes("--list")) {
-  console.log(JSON.stringify(plan, null, 2));
+const { selectedPlan, scope } = selectTestPlan(plan, argv, FRONTEND_ROOT);
+const preview = argv.includes("--list") || argv.includes("--explain");
+const schedule = createSchedule(selectedPlan, scope, preview ? undefined : process.env.REASONIX_TEST_CONCURRENCY);
+if (preview) {
+  const output = argv.includes("--explain") ? { scope, keys: schedule.plannedKeys } : selectedPlan;
+  console.log(JSON.stringify(output, null, 2));
 } else {
-  const concurrency = Number(process.env.REASONIX_TEST_CONCURRENCY ?? 2);
-  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 4) throw new Error("test concurrency must be 1 to 4");
-  // tl1788 pattern 1 triage switch: a failure under concurrency gets exactly
-  // one serial re-run; green there means environment noise (ENV-FLAKY), a
-  // second red is a real failure. Set REASONIX_TEST_REVERIFY=0 for the old
+  const { concurrency } = schedule;
+  const keepGoing = argv.includes("--keep-going");
+  // tl1788 pattern 1 triage switch: an ordinary nonzero exit gets exactly
+  // one serial re-run. A green retry (ENV-FLAKY) does not establish why
+  // the first attempt failed. Set REASONIX_TEST_REVERIFY=0 for the old
   // first-failure-is-final semantics.
   const reverify = process.env.REASONIX_TEST_REVERIFY !== "0";
   // tl1788 preflight: catch a broken pnpm resolution chain BEFORE scheduling,
@@ -66,102 +71,126 @@ if (process.argv.includes("--list")) {
       process.exit(1);
     }
   }
-  const selectedPlan = filter ? plan.filter(entry => entry.key.includes(filter)) : plan;
   const commands = { tsx: require.resolve("tsx/cli"), tsc: require.resolve("typescript/bin/tsc") };
   const logs = mkdtempSync(path.join(tmpdir(), "reasonix-ci-tests-"));
-  let failed = false;
-  let completed = 0;
-  const envFlaky = [];
-  const ranKeys = [];
-  const failedKeys = [];
+  const logIds = new Map(selectedPlan.map((entry, index) => [entry.key, index]));
+  let interruptedBy = null;
   const children = new Set();
   for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => {
-    failed = true;
+    interruptedBy = signal;
     for (const child of children) child.kill(signal);
     process.exitCode = 1;
   });
-  async function runOnce(entry) {
+  async function runOnce(entry, attempt) {
     const started = performance.now();
-    const log = path.join(logs, `${plan.indexOf(entry)}.log`);
-    const fd = openSync(log, "w");
+    const log = path.join(logs, `${logIds.get(entry.key)}.${attempt}.log`);
     const [command, ...args] = entry.args;
-    const result = await new Promise(resolve => {
-      const child = spawn(process.execPath, command === "node" ? args : [commands[command], ...args], {
-        stdio: ["ignore", fd, fd], timeout: 10 * 60 * 1000,
-        env: { ...process.env, LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" },
+    const fd = openSync(log, "wx");
+    try {
+      const result = await new Promise(resolve => {
+        let child;
+        try {
+          child = spawn(process.execPath, command === "node" ? args : [commands[command], ...args], {
+            stdio: ["ignore", fd, fd],
+            env: { ...process.env, LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" },
+          });
+        } catch (error) {
+          resolve({ started: false, code: null, error });
+          return;
+        }
+        children.add(child);
+        let spawned = false;
+        let timedOut = false;
+        let error;
+        // Record the reason ourselves: a timeout kill can look like a numeric
+        // exit on Windows, and an external SIGTERM is not a timeout.
+        const timer = setTimeout(() => {
+          timedOut = true;
+          child.kill("SIGTERM");
+        }, 10 * 60 * 1000);
+        function stopTracking() {
+          clearTimeout(timer);
+          children.delete(child);
+        }
+        child.once("spawn", () => { spawned = true; });
+        child.on("error", err => { error = err; });
+        child.once("exit", stopTracking);
+        // A failed spawn may have no exit event. Always drain stdio on close
+        // before freeing the scheduler slot, including after an error.
+        child.once("close", (code, signal) => {
+          stopTracking();
+          resolve({
+            started: spawned, code, signal: signal ?? (child.killed ? interruptedBy : null),
+            error, timedOut,
+          });
+        });
       });
-      children.add(child);
-      child.once("error", error => resolve({ error }));
-      child.once("close", (code, signal) => { children.delete(child); resolve({ code, signal }); });
-    });
-    closeSync(fd);
-    return { result, log, durationMs: Math.round(performance.now() - started) };
-  }
-  function reportFailure(entry, attempt, confirmed) {
-    failedKeys.push(entry.key);
-    if (isRegisteredSuite(entry.key, baseline)) {
-      console.log(`REGISTERED_FAIL ${entry.key} (${attempt.durationMs}ms)${confirmed ? " — re-run confirmed red" : ""} — known debt in runtime-test-baseline.json (does not block)`);
-      return;
+      return { result, log, durationMs: Math.round(performance.now() - started) };
+    } finally {
+      closeSync(fd);
     }
-    failed = true;
-    console.error(`UNREGISTERED_FAIL ${entry.key} FAILED (${attempt.durationMs}ms)${confirmed ? " — re-run confirmed red" : ""}`);
-    console.error(attempt.result.error ?? attempt.result.signal ?? `exit ${attempt.result.code}`);
-    console.error(readFileSync(attempt.log, "utf8"));
   }
-  async function run(entry) {
-    ranKeys.push(entry.key);
-    const first = await runOnce(entry);
-    if (first.result.code === 0 && !first.result.error) {
-      completed++;
-      console.log(`PASS ${entry.key} (${first.durationMs}ms)`);
-      return;
-    }
-    if (reverify) {
-      console.log(`REVERIFY ${entry.key} (${first.durationMs}ms first attempt failed; re-running alone with identical argv)`);
-      const second = await runOnce(entry);
-      completed++;
-      if (second.result.code === 0 && !second.result.error) {
-        envFlaky.push(entry.key);
-        // ENV-FLAKY is environment noise, not red: it does not block the run,
-        // but every instance stays on the record below so dispatch can judge.
-        console.log(`ENV-FLAKY ${entry.key} (green on serial re-run, ${second.durationMs}ms)`);
-        return;
+  function onEvent(status, entry, attempt, first) {
+    const confirmation = first ? " — re-run confirmed red" : "";
+    if (status === "PASS") {
+      console.log(`PASS ${entry.key} (${attempt.durationMs}ms)`);
+    } else if (status === "REVERIFY") {
+      console.log(`REVERIFY ${entry.key} (${attempt.durationMs}ms first attempt failed; re-running alone with identical argv)`);
+    } else if (status === "ENV-FLAKY") {
+      console.log(`ENV-FLAKY ${entry.key} (green on serial re-run, ${attempt.durationMs}ms)`);
+    } else if (status === "REGISTERED_FAIL") {
+      console.log(`REGISTERED_FAIL ${entry.key} (${attempt.durationMs}ms)${confirmation} — known debt in runtime-test-baseline.json (does not block)`);
+    } else if (status === "UNREGISTERED_FAIL" || status === "INFRA_FAIL") {
+      if (status === "INFRA_FAIL") {
+        const { outcome, attempt: number } = attempt.record;
+        console.error(`INFRA_FAIL ${entry.key} (${attempt.durationMs}ms) attempt ${number}: ${outcome} — BLOCKING`);
+      } else {
+        console.error(`UNREGISTERED_FAIL ${entry.key} FAILED (${attempt.durationMs}ms)${confirmation}`);
       }
-      reportFailure(entry, second, true);
-      return;
+      if (first) {
+        console.error(`First attempt (${first.durationMs}ms):`);
+        console.error(readFileSync(first.log, "utf8"));
+        console.error("Serial re-run:");
+      }
+      console.error(attempt.result.error ?? attempt.result.signal ?? `exit ${attempt.result.code}`);
+      console.error(readFileSync(attempt.log, "utf8"));
+    } else {
+      throw new Error(`Unexpected CI test status: ${status}`);
     }
-    completed++;
-    reportFailure(entry, first, false);
   }
+  let result;
   try {
-    const queue = selectedPlan.filter(entry => !entry.serial);
     console.log(
       `CI: ${selectedPlan.length}/${plan.length} commands${filter ? ` (filter="${filter}")` : ""}; ` +
         `concurrency=${concurrency}; performance benchmark runs alone; re-verify=${reverify ? "on" : "off"}; ` +
         `baseline=${noBaseline ? "off" : `${baseline.keys.size} registered`}`,
     );
-    await Promise.all(Array.from({ length: concurrency }, async () => {
-      while (queue.length && !failed) await run(queue.shift());
-    }));
-    for (const entry of selectedPlan.filter(entry => entry.serial)) if (!failed) await run(entry);
+    if (scope.mode !== "all") console.log([`CI: scope=${scope.mode}`, ...scope.reasons].join(" — "));
+    result = await runSchedule(schedule, {
+      runOnce, onEvent, baseline, reverify, keepGoing, isInterrupted: () => interruptedBy !== null,
+    });
   } finally {
-    if (envFlaky.length > 0) {
-      console.log(`CI: ${envFlaky.length}/${selectedPlan.length} ENV-FLAKY (failed under concurrency, green on serial re-run — environment noise, NOT red):`);
-      for (const key of envFlaky) console.log(`  ENV-FLAKY ${key}`);
-    }
     rmSync(logs, { recursive: true, force: true });
   }
-  const classification = classifyResults(ranKeys, failedKeys, baseline);
+  const { classification, report } = result;
+  const { envFlaky, completedKeys, notRunKeys, infrastructureFailures } = report;
+  if (envFlaky.length > 0) {
+    console.log(`CI: ${envFlaky.length}/${selectedPlan.length} ENV-FLAKY (first attempt failed, passed on isolated retry):`);
+    for (const key of envFlaky) console.log(`  ENV-FLAKY ${key}`);
+  }
   if (reportJsonPath) {
     const payload = buildReportPayload("run-ci-tests", classification, {
       filter,
+      totalPlanCount: plan.length,
       baselineEnabled: !noBaseline,
       baselinePath: noBaseline ? null : baselinePath,
-      envFlaky,
+      ...report,
     });
     writeFileSync(reportJsonPath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
   }
   printClassificationReport("CI", classification, baseline);
-  console.log(`CI: ${completed}/${selectedPlan.length} commands completed`);
-  if (failed || classification.unregistered.length > 0 || completed !== selectedPlan.length) process.exitCode = 1;
+  console.log(`CI: ${completedKeys.length}/${selectedPlan.length} commands completed`);
+  if (infrastructureFailures.length) console.error(`CI: ${infrastructureFailures.length} INFRA_FAIL (BLOCKING)`);
+  if (notRunKeys.length) console.error(`CI: ${notRunKeys.length} selected commands not run`);
+  if (report.exitCode !== 0) process.exitCode = report.exitCode;
 }
