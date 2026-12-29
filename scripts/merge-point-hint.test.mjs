@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 const anchor = { feature: "示例", file: "internal\\demo\\main.go", patterns: ["func main"] };
@@ -17,15 +17,17 @@ const output = [
 ].join("\n");
 
 // 只在临时仓库注入 CHECKS。用暂存区提供固定 diff，无需提交或依赖当前分支。
-function fixture(t, checks) {
+function fixture(t, checks, paths = ["internal/demo/main.go"]) {
   const cwd = mkdtempSync(join(tmpdir(), "merge-point-hint-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
   const opts = { cwd, env, encoding: "utf8" };
   execFileSync("git", ["init", "-q"], opts);
-  mkdirSync(join(cwd, "internal/demo"), { recursive: true });
-  writeFileSync(join(cwd, "internal/demo/main.go"), "package main\n");
-  execFileSync("git", ["add", "--", "internal/demo/main.go"], opts);
+  for (const path of paths) {
+    mkdirSync(dirname(join(cwd, path)), { recursive: true });
+    writeFileSync(join(cwd, path), "package main\n");
+  }
+  execFileSync("git", ["add", "--", ...paths], opts);
   const scripts = join(cwd, "scripts");
   mkdirSync(scripts);
   copyFileSync(new URL("./merge-point-hint.mjs", import.meta.url), join(scripts, "merge-point-hint.mjs"));
@@ -44,6 +46,49 @@ test("无 file 的防回流锚只计入跳过数，文件锚和受影响测试�
 
 test("全部为文件锚时保留原输出", (t) => {
   assert.equal(hint(fixture(t, [anchor])), output);
+});
+
+const goldenHint = "internal/boot 黄金基线可能需要更新";
+const goldenCheck = "go test ./internal/boot/ -run TestGoldenBaseline -count=1";
+const tool = "internal/tool/builtin/todo.go";
+const skill = "internal/skill/builtincontent/任务规划/SKILL.md";
+
+for (const [name, paths] of [
+  ["内置工具生产文件", [tool]],
+  ["中文内置技能路径", [skill]],
+  ["多项工具与技能同时改动", [tool, "internal/tool/builtin/bash.go", skill]],
+]) {
+  test(name + "只提示一次启动黄金基线核对", (t) => {
+    const opts = fixture(t, [], paths);
+    execFileSync("git", ["config", "--local", "core.quotePath", "true"], opts);
+    const result = hint(opts);
+    assert.equal(result.split(goldenHint).length - 1, 1, result);
+    assert.equal(result.split(goldenCheck).length - 1, 1, result);
+    assert.match(result, /先.*核对实际漂移.*缓存影响/);
+    assert.doesNotMatch(result, /REASONIX_UPDATE_GOLDEN/);
+  });
+}
+
+test("内置工具移出目录时仍提示核对启动黄金基线", (t) => {
+  const opts = fixture(t, [], [tool]);
+  execFileSync("git", ["config", "--local", "diff.renames", "true"], opts);
+  const base = execFileSync("git", ["write-tree"], opts).trim();
+  execFileSync("git", ["mv", tool, "outside.go"], opts);
+  const result = execFileSync(process.execPath,
+    ["scripts/merge-point-hint.mjs", "--repo", ".", "--range", base], opts);
+  assert.ok(result.includes(goldenHint), result);
+});
+
+test("Go 测试、工具目录非源码和相似路径不提示启动黄金基线", (t) => {
+  const result = hint(fixture(t, [], [
+    "internal/tool/builtin/todo_test.go",
+    "internal/skill/builtincontent/embed_test.go",
+    "internal/tool/builtin/README.md",
+    "internal/tool/builtin/sub/helper.go",
+    "internal/tool/builtinextra/todo.go",
+    "internal/skill/builtincontent-old/任务规划/SKILL.md",
+  ]));
+  assert.ok(!result.includes(goldenHint) && !result.includes(goldenCheck), result);
 });
 
 test("提示和空差异不拦截，差异读取失败或脚本崩溃必须在汇总报错且禁止 ALL PASS", (t) => {
@@ -68,6 +113,7 @@ test("提示和空差异不拦截，差异读取失败或脚本崩溃必须在�
   const empty = gate("--");
   assert.equal(empty.status, 0, empty.stderr || empty.stdout);
   assert.match(empty.stdout, /empty diff range/);
+  assert.ok(!empty.stdout.includes(goldenHint) && !empty.stdout.includes(goldenCheck));
   assert.match(empty.stdout, /提示门：正常\r?\n==> merge-point gate: ALL PASS/);
 
   const unreadable = gate("HEAD~1..HEAD");
