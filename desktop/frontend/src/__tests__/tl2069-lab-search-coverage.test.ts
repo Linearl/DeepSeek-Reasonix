@@ -73,15 +73,55 @@ for (const { entry } of labEntries(layout)) {
 }
 
 // ── ③ 全量别名可搜（tl2069 searchKeys 机制面）──
-let aliasCount = 0;
 for (const { entry } of labEntries(layout)) {
   for (const key of entry.searchKeys ?? []) {
-    aliasCount += 1;
     ok(findLabEntryIdByQuery(layout, zh[key], zhT) === entry.id,
       `searchKey "${key}" resolves to its card "${entry.id}"`);
   }
 }
-ok(aliasCount >= 81, `searchKeys mechanism is populated (${aliasCount} aliases registered: tl2069 39 + tl2069b 42)`);
+
+// tl2069 原始 39 项逐键核对。tl2556 取消普通协作链长限制，该键单独守护为零。
+const retiredHopLimit = "settings.sessionCollab.hopLimit";
+const TL2069_KEYS: Array<[DictKey, string]> = [
+  ["settings.autopilotAskTimeout", "autopilot"],
+  ["settings.autopilotAskWaitSeconds", "autopilot"],
+  ["settings.autopilotAskAutoContinue", "autopilot"],
+  ["settings.highRiskAuthorize", "autopilot"],
+  ["settings.authorizeOutboundSend", "autopilot"],
+  ["settings.authorizeDataMigrationDelete", "autopilot"],
+  ["settings.authorizeDestructiveChange", "autopilot"],
+  ["settings.authorizeNewTechRoute", "autopilot"],
+  ["settings.authorizePaidQuotaAlloc", "autopilot"],
+  ["settings.experimentalAskRoundLimit", "autopilot"],
+  ["settings.askRoundLimit", "autopilot"],
+  ["settings.preapproveManagedPaths", "autopilot"],
+  ["settings.preapproveManagedPaths.skills", "autopilot"],
+  ["settings.preapproveManagedPaths.hooks", "autopilot"],
+  ["settings.preapproveManagedPaths.sessionStores", "autopilot"],
+  ["settings.preapproveManagedPaths.bashEscape", "autopilot"],
+  ["settings.sessionCollabBackground", "sessionCollab"],
+  ["settings.sessionCollabGates", "sessionCollab"],
+  ["settings.sessionCollabGates.allowDelete", "sessionCollab"],
+  ["settings.sessionCollabGates.allowRequireReply", "sessionCollab"],
+  ["settings.sessionCollabGates.allowReadTail", "sessionCollab"],
+  ["settings.sessionCollabGates.allowCreate", "sessionCollab"],
+  ["settings.sessionCollabGates.allowSteer", "sessionCollab"],
+  ["settings.sessionCollabReplyNudge", "sessionCollab"],
+  ["settings.sessionCollabDailySendLimit", "sessionCollab"],
+  ["settings.sessionCollabMailDefaults", "sessionCollab"],
+  ["settings.sessionCollabMailIdempotent", "sessionCollab"],
+  ["settings.sessionCollabMailReceipt", "sessionCollab"],
+  ["settings.sessionCollabDefaultDelivery", "sessionCollab"],
+  ["settings.collabInbox", "sessionCollab"],
+  ["settings.cascadeApproval", "sessionCollab"],
+  ["settings.sessionCollabRoster", "sessionCollab"],
+  ["settings.sessionCollabRosterRows", "sessionCollab"],
+  ["settings.researchBudget", "contextGovernance"],
+  ["settings.curateContext", "contextGovernance"],
+  ["settings.reviewHint", "contextGovernance"],
+  ["settings.activeTabResident", "contextGovernance"],
+  ["settings.bashHeavyGuard", "contextGovernance"],
+];
 
 // ── ③b tl2069b 扩登记 42 键逐键断言（键 → 期望卡；清单=调研报告
 //    tl2069别名扩登记清单-20261208 §2，0 碰撞审计已过）──
@@ -135,6 +175,34 @@ for (const [key, expectedCard] of TL2069B_KEYS) {
     `tl2069b "${key}" resolves to its card "${expectedCard}"`);
 }
 
+// 总数会掩盖重复、串卡和漏登记。允许后续新增别名，但两份布局都必须保留原键的归属。
+type Alias = readonly [string, string];
+const required = [...TL2069_KEYS, ...TL2069B_KEYS];
+ok(TL2069_KEYS.length + 1 === 39 && new Set([...required.map(([key]) => key), retiredHopLimit]).size === 81,
+  "all 81 original keys are accounted for, including the retired hop limit");
+const shipped = resolveLabLayout(yamlText, { allowedEntryIds: paneIds });
+ok(shipped.source === "yaml" && shipped.warnings.length === 0, `shipped search layout loads without fallback: ${shipped.warnings.join(", ")}`);
+function aliasErrors(aliases: readonly Alias[]) {
+  const errors: string[] = [];
+  for (const [key, card] of required) {
+    const matches = aliases.filter(([name]) => name === key);
+    if (matches.length !== 1 || matches[0][1] !== card) errors.push(key);
+  }
+  if (aliases.some(([key]) => key === retiredHopLimit)) errors.push(retiredHopLimit);
+  return errors;
+}
+for (const [source, data] of [["built-in", layout], ["yaml", shipped.layout]] as const) {
+  const aliases = labEntries(data).flatMap(({ entry }) =>
+    (entry.searchKeys ?? []).map((key) => [key, entry.id] as const));
+  const errors = aliasErrors(aliases);
+  ok(errors.length === 0, `${source}: active aliases registered once on their own cards, retired key absent. Errors: ${errors.join(", ")}`);
+}
+const [first, second, ...rest] = required;
+const duplicate = aliasErrors([second, second, ...rest]);
+ok(duplicate.includes(first[0]) && duplicate.includes(second[0]), "same total cannot hide a missing and a duplicate alias");
+ok(aliasErrors([[first[0], "sessionCollab"], second, ...rest]).includes(first[0]), "wrong alias owner is rejected");
+ok(aliasErrors([...required, [retiredHopLimit, "sessionCollab"]]).includes(retiredHopLimit), "retired hop limit cannot reappear");
+
 // ── ④ 事故锚点：「级联审批」命中 sessionCollab（20261207 用户报障实证）──
 ok(findLabEntryIdByQuery(layout, "级联审批", zhT) === "sessionCollab",
   "级联审批 (the incident query) resolves to the sessionCollab card");
@@ -159,7 +227,7 @@ ok(findLabEntryIdByQuery(layout, "局部压缩", zhT) !== null,
   for (const m of slice.matchAll(/set-gates__label">\{t\("(settings\.[A-Za-z0-9.]+)"\)\}/g)) keys.add(m[1]);
   // 过滤非行键后缀：提示文案 / 开关态子标签 / 入口按钮子标签。
   // 形态注：门闸五子键经 t(labelKey) 变量渲染不被正则捕获——已作为别名
-  // 冗余登记（18 键 > 本清单 13 键），捕获面与登记面的差集是安全的。
+  // 显式登记，由上面的逐键清单另验，不能只看正则捕获到的行数。
   const rowKeys = [...keys].filter((k) => !k.endsWith("Hint") && !/\.(on|off|open)$/.test(k));
   ok(rowKeys.length >= 12, `sessionCollab pane exposes ${rowKeys.length} row-label keys (floor guard against needle rot)`);
   for (const key of rowKeys) {
