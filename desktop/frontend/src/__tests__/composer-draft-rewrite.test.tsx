@@ -22,6 +22,9 @@ import { JSDOM } from "jsdom";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Composer } from "../components/Composer";
+// Preload the real module so first-time TSX loading does not race the dialog checks.
+// Composer still opens it via React.lazy and Suspense on the first non-empty click.
+import "../components/DraftRewriteBudgetDialog";
 import { LocaleProvider } from "../lib/i18n";
 import { ToastProvider } from "../lib/toast";
 import { applyLabFlags } from "../lib/labFlags";
@@ -320,8 +323,10 @@ function clickControl(node: HTMLElement | null) {
       "the default highlighted tier is 10KB (first use, matching the 1024 behavior)");
 
     // ⑦ 取消 → 关弹窗、零请求。
-    clickControl(budgetCancelButton());
-    await act(async () => { await flushTimers(); });
+    await act(async () => {
+      clickControl(budgetCancelButton());
+      await flushTimers();
+    });
     eq(budgetDialog(), null, "cancel closes the budget dialog");
     eq(calls.filter((c) => c.method === "RewriteDraftForTab").length, 0,
       "cancel sends nothing");
@@ -331,8 +336,10 @@ function clickControl(node: HTMLElement | null) {
     await waitForBudgetDialog("budget dialog after rewrite click");
     ok(budgetDialog() !== null, "the dialog reopens on the next click");
     const twoKB = budgetTierButtons().find((b) => b.textContent?.trim() === "2 KB") ?? null;
-    clickControl(twoKB);
-    await act(async () => { await flushTimers(); });
+    await act(async () => {
+      clickControl(twoKB);
+      await flushTimers();
+    });
     await act(async () => { await flushTimers(); });
 
     eq(budgetDialog(), null, "choosing a tier closes the dialog");
@@ -357,8 +364,10 @@ function clickControl(node: HTMLElement | null) {
     eq(budgetTierButtons().find((b) => b.getAttribute("aria-pressed") === "true")?.textContent?.trim(), "2 KB",
       "the next open defaults to the remembered tier");
     // 收尾：Esc 关弹窗，不留下挂起的 dialog 影响卸载。
-    document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    await act(async () => { await flushTimers(); });
+    await act(async () => {
+      document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await flushTimers();
+    });
   }
   await act(async () => root.unmount());
   dom.window.close();
@@ -387,8 +396,10 @@ function clickControl(node: HTMLElement | null) {
   // 1052：先弹档位弹窗，选档（默认 10KB）后才改写。
   ok(budgetDialog() !== null, "the budget dialog opens before rewriting");
   const defaultTier = budgetTierButtons().find((b) => b.getAttribute("aria-pressed") === "true") ?? null;
-  clickControl(defaultTier);
-  await act(async () => { await flushTimers(); });
+  await act(async () => {
+    clickControl(defaultTier);
+    await flushTimers();
+  });
   await act(async () => { await flushTimers(); });
   const rewriteCalls = calls.filter((c) => c.method === "RewriteDraftForTab");
   eq(rewriteCalls.length, 1, "the chosen tier sends exactly one rewrite request");

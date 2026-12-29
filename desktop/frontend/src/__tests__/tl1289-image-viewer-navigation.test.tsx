@@ -179,6 +179,8 @@ const IMAGES = [
   eq(thumbs.length, 3, "三条图片缩略卡渲染");
   await act(async () => {
     thumbs[0]!.click();
+    // Wait for the lazy viewer module within the same React interaction.
+    await import("../components/ImageViewer");
     await flushTimers();
   });
   await waitFor(() => Boolean(document.querySelector(".chat-pane > .image-viewer-backdrop")));

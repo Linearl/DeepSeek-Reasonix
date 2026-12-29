@@ -183,6 +183,8 @@ console.log("\ntl1066 steer image + copy");
     if (thumb) {
       await act(async () => {
         thumb.click();
+        // Wait for the lazy viewer module within the same React interaction.
+        await import("../components/ImageViewer");
         await flushTimers();
       });
       await waitFor(() => Boolean(document.querySelector(".chat-pane > .image-viewer-backdrop")));
