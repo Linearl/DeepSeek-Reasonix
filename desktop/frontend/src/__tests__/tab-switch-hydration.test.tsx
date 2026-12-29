@@ -153,7 +153,7 @@ const historyB = deferred<HistoryMessage[]>();
 const historyD = deferred<HistoryMessage[]>();
 let metaH = deferred<Meta>();
 let historyH = deferred<HistoryMessage[]>();
-let historyLOlder = deferred<HistorySlice>();
+let historyLOlder = deferred<Pick<HistorySlice, "revision" | "digest">>();
 const contextDGate = deferred<ContextInfo>();
 const setActiveBGate = deferred<void>();
 const setActiveEGate = deferred<void>();
@@ -167,7 +167,7 @@ const staleForkResultGate = deferred<void>();
 const staleForkReassertGGate = deferred<void>();
 const historyCalls: string[] = [];
 let metaFCalls = 0;
-let historyLCalls = 0;
+const historyLReads = { latest: 0, older: 0 };
 let historyMCalls = 0;
 let historyNCalls = 0;
 let startTabNDuringMeta = false;
@@ -288,18 +288,15 @@ window.go = {
           return historySliceFromMessages(tabID, [userMessage(historyMCalls === 1 ? "stale M v1" : "history M v2")], req, { revision, digest });
         }
         if (tabID === "tab-l") {
-          historyLCalls += 1;
-          if (req.cursor) return historyLOlder.promise;
-          const latest = historySliceFromMessages(tabID, [userMessage("newest L")], req, { revision: 1, digest: "digest-l-v1" });
-          return {
-            ...latest,
-            entries: latest.entries.map((entry) => ({ ...entry, entryId: "smock-tab-l:r1:m3:o0", order: 3, turn: 4 })),
-            hasOlder: true,
-            totalTurns: 4,
-            startTurn: 4,
-            endTurn: 4,
-            nextCursor: btoa(JSON.stringify({ v: 1, before: 3 })),
-          };
+          if (req.cursor) historyLReads.older += 1;
+          else historyLReads.latest += 1;
+          // Gate the revision, not a prebuilt page. Each cursor cuts its own
+          // one-turn slice, including the controller's bounded re-ask.
+          const identity = req.cursor ? await historyLOlder.promise : { revision: 1, digest: "digest-l-v1" };
+          return historySliceFromMessages(tabID, [
+            userMessage("late page after close"), userMessage("stale older L (re-ask)"),
+            userMessage("stale older L"), userMessage("newest L"),
+          ], { ...req, turns: 1 }, identity);
         }
         const messages = await window.go.main.App.HistoryForTab(tabID);
         const tab = tabsById.get(tabID);
@@ -973,18 +970,18 @@ await act(async () => {
   await flushPromises();
 });
 await waitFor("tab-l metadata advances", () => controller?.state.meta?.sessionRevision === 2);
-historyLOlder = deferred<HistorySlice>();
 await verifyStaleHistoryFingerprint({
   olderPage: historyLOlder, loadOlderHistory: () => controller?.loadOlderHistory("tab-l"),
-  historyCalls: () => historyLCalls, waitFor, flushPromises, equal: eq,
+  reads: historyLReads, waitFor, flushPromises, equal: eq,
   getState: () => controller?.state,
 });
 
-historyLOlder = deferred<HistorySlice>();
+historyLOlder = deferred<Pick<HistorySlice, "revision" | "digest">>();
 await verifyDeferredHistoryCloseRace({
-  olderPage: historyLOlder, loadOlderHistory: () => controller?.loadOlderHistory("tab-l"),
+  olderPage: historyLOlder, loadOlderHistory: () => controller?.loadOlderHistory("tab-l", undefined, "retry"),
   closeTab: async () => Boolean(await controller?.closeTab("tab-l", "stop_and_close")),
-  historyCalls: () => historyLCalls, waitFor, flushPromises, equal: eq, sessionPath: tabL.sessionPath,
+  reads: historyLReads, waitFor, flushPromises, equal: eq, sessionPath: tabL.sessionPath,
+  getState: () => controller?.state,
 });
 
 // Transcript and sidecar reads must reconcile when a save advances between them.

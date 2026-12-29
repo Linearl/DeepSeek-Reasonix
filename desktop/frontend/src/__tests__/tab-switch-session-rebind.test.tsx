@@ -467,13 +467,25 @@ eq(controller?.state.meta?.sessionPath, parent.sessionPath, "late runtime snapsh
 eq(controller?.state.meta?.sessionGeneration, 5, "late runtime snapshot cannot roll back the generation");
 eq(heldHistoryReads, beforeStale, "late runtime snapshot triggers no stale-path read");
 ok(shows("parent O") && !controller?.state.hydrating, "pushed history survives stale reconciliation");
+await waitFor("replacement activation settled", () => sessionPipelineDiagnostics().activation?.outcome !== undefined);
 eq(sessionPipelineDiagnostics().activation?.outcome, "ready", "a successful replacement settles the original click");
 heldListTabs = Promise.resolve(oldTabs);
 await act(async () => { await controller?.syncActiveTab(false); await flushPromises(); });
 eq(controller?.state.meta?.sessionPath, parent.sessionPath, "a delayed active-tab sync also rejects the lower generation");
 eq(heldHistoryReads, beforeStale, "active-tab sync does not read the retired path");
 await select(tabA);
-await select(o4);
+// Inspect the optimistic paint before a fresh list can hide a rollback.
+const sidebarList = deferred<TabMeta[]>();
+heldListTabs = sidebarList.promise;
+heldListTabsStarted = false;
+await act(async () => {
+  delayedSwitch = controller?.switchTab(tabO.id, o4);
+  await flushPromises();
+});
+await waitFor("sidebar reconciliation held", () => heldListTabsStarted && backendActiveId === tabO.id);
+eq(controller?.state.meta?.sessionPath, parent.sessionPath, "stale click never publishes the retired path");
+ok(shows("parent O"), "stale click does not clear the newer surface");
+await act(async () => { sidebarList.resolve(currentTabs()); await delayedSwitch; });
 await waitFor("stale sidebar click settled", () => !controller?.state.hydrating);
 eq(controller?.state.meta?.sessionPath, parent.sessionPath, "a stale sidebar click keeps the newer file");
 eq(getTranscriptStore().peek(tabO.id, o4.sessionPath!), undefined, "the old path never caches the new file's rows");
