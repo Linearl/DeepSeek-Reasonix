@@ -10,6 +10,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"reasonix/internal/boottrace"
 )
 
 // readTimeout caps one synchronous effort re-fetch: the read behind the
@@ -317,9 +319,10 @@ func (f *Fetcher) Warmup(h FetchHost, tabIDs []string) {
 	}
 	// One line per warmup round: the boot chain's proof that the cold-read
 	// fix ran (grep pair for the effort-timeout family's field reports).
+	end := time.Now()
 	slog.Info("desktop: effort warmup",
 		"tabs", len(tabIDs), "warmed", warmed, "skipped", skipped,
-		"elapsed_ms", time.Since(started).Milliseconds())
+		"elapsed_ms", end.Sub(started).Milliseconds(), "boot_ms", boottrace.At(end))
 }
 
 // WarmupOnce runs Warmup exactly once per process (the boot-time gate; later

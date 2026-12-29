@@ -2080,6 +2080,7 @@ export default function App() {
     },
     awaitReceipt?: boolean,
     refSummary?: string,
+    composerStarted?: number,
   ) => Promise<SendTurnOutcome | undefined>>(async () => undefined);
   const rightDockDetailActive = rightDockMode !== "context" && workspacePreviewActive;
   // tl1108 方案 E: width is three-state. No open file ⇒ the narrow 246px rail;
@@ -3055,7 +3056,7 @@ export default function App() {
   }, []);
   // handleSend reserves only commands that need a desktop-native UI action.
   const handleSend = useCallback(
-    async (displayText: string, submitText = displayText, requestedTabId = activeTabId, structured?: StructuredInvocationSubmit, refSummary?: string) => {
+    async (displayText: string, submitText = displayText, requestedTabId = activeTabId, structured?: StructuredInvocationSubmit, refSummary?: string, composerStarted?: number) => {
       const sourceTabId = requestedTabId || activeTabId;
       if (!sourceTabId) throw new Error(t("composer.workspaceStarting"));
       const trimmed = displayText.trim();
@@ -3232,7 +3233,7 @@ export default function App() {
         goal,
       );
       if (!profileApplied) return;
-      await commitThenSendRef.current(sourceTabId, trimmed, submitText.trim(), structured, undefined, undefined, refSummary);
+      await commitThenSendRef.current(sourceTabId, trimmed, submitText.trim(), structured, undefined, undefined, refSummary, composerStarted);
     },
     [activeTabId, applyGoal, closeTransientOverlays, collaborationMode, composerProfile, controllerReady, goal, notice, runShellForTab,
       patchActivatedGoalForTab, setControllerComposerProfileForTab, switchModel, t, toolApprovalMode, showToast,
@@ -4610,7 +4611,7 @@ export default function App() {
   // One composer, three targets (task 70, B). "both" starts the two sends in the
   // same tick on purpose: an A/B comparison whose runs are staggered by an await is
   // not comparing the same thing.
-  const handleComposerSend = useCallback(async (displayText: string, submitText = displayText, _tabId?: string, _structured?: StructuredInvocationSubmit, refSummary?: string) => {
+  const handleComposerSend = useCallback(async (displayText: string, submitText = displayText, _tabId?: string, _structured?: StructuredInvocationSubmit, refSummary?: string, composerStarted?: number) => {
     const secondary = splitState.secondaryTabId;
     if (secondary && splitTarget === "secondary") {
       await handleSend(displayText, submitText, secondary, undefined, refSummary);
@@ -4618,12 +4619,12 @@ export default function App() {
     }
     if (secondary && splitTarget === "both") {
       await Promise.all([
-        handleSend(displayText, submitText, activeTabIdRef.current ?? activeTabId, undefined, refSummary),
+        handleSend(displayText, submitText, activeTabIdRef.current ?? activeTabId, undefined, refSummary, composerStarted),
         handleSend(displayText, submitText, secondary, undefined, refSummary),
       ]);
       return;
     }
-    await handleSend(displayText, submitText, undefined, undefined, refSummary);
+    await handleSend(displayText, submitText, undefined, undefined, refSummary, composerStarted);
   }, [splitState.secondaryTabId, splitTarget, handleSend, activeTabId]);
 
   // Restart-and-update (task 81 / 129). Empty source dir uses InstallRoot/staging.
@@ -4904,6 +4905,7 @@ export default function App() {
     // tl2413（批 B）R2/A24：发送现场的气泡内即时摘要（Composer 一次产出），
     // 随乐观行挂载（refSummary 字段），不进模型输入。
     refSummary?: string,
+    composerStarted?: number,
   ) => {
     const sourceTab = tabMetas.find((tab) => tab.id === sourceTabId);
     if (!sourceTab) throw new Error(t("composer.workspaceStarting"));
@@ -4919,7 +4921,7 @@ export default function App() {
     if (rewindStatesByTabRef.current[sourceTabId]) {
       setRewindStateForTab(sourceTabId, null);
     }
-    return await sendToTab(sourceTabId, displayText, submitText, undefined, structured, initialGoal, awaitReceipt, refSummary);
+    return await sendToTab(sourceTabId, displayText, submitText, undefined, structured, initialGoal, awaitReceipt, refSummary, composerStarted);
   }, [sendToTab, setRewindStateForTab, t, tabMetas]);
 
   const handleTranscriptPrompt = useCallback((text: string) => {
@@ -7384,6 +7386,14 @@ export default function App() {
               aria-hidden={composerSurfaceHidden ? true : undefined}
             >
             <Composer
+              bootSurface={!activeTabId || !activeTab || activeTab.id !== activeTabId || !activeTab.active ||
+                startupSplashVisible || (workspacePanelOpen && workspacePanelMaximized) || remoteSurfaceActive ||
+                channelSurfaceActive || collabHubOpen || managementActive || automationView ||
+                subagentReplaySurfaceActive || composerSurfaceHidden || (splitTabId && splitTarget === "secondary")
+                ? undefined
+                : !controllerReady || !activeTab.ready || activeTab.startupErr ||
+                  (activeTab.runtime && activeTab.runtime.phase !== "ready") ? "editing"
+                : state.bootHydrated && !state.hydrating && !state.hydrateError ? "hydrated" : "loading"}
               running={state.running || rewindCommitting}
               stopLevel={state.stopLevel}
               stopDeadlineUnix={state.stopDeadlineUnix}

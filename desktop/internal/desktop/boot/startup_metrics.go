@@ -20,10 +20,8 @@ import (
 // p50/p90」的原始数据源。
 //
 // 纪律（与 824 一致）：
-//   - 纯观测零行为：只在 BootTimelineEmitSummary 的既有触发点多一次文件
-//     append；写失败静默（debug 行），绝不反噬启动路径；
-//   - 不引入新实验开关（tl 1163 正文硬约束①）：每次启动恰一次 write 调用
-//     （~几百字节），开销可忽略；
+//   - 既有触发点只写一行 [startup]，可发送时刻晚到时最多追加一行
+//     [startup-interactive]。写失败只留 debug 行，不影响启动。
 //   - cwd 落盘，不写用户数据目录（正文硬约束；dev/wails dev 的 cwd 分别是
 //     仓库根与 desktop/，均已 gitignore；装机场景 cwd 不可写时读数缺失是
 //     已知取舍——诊断不能反过来要求启动路径具备写权限重试逻辑）。
@@ -48,6 +46,18 @@ func SetIdentity(v, c string) {
 
 func startupMetricsPath() string {
 	return filepath.Join(".", startupMetricsFileName)
+}
+
+// Caller holds obs.mu. The legacy harness selects the last line matching
+// "pid=N ", so keep that token exclusive to the original [startup] record.
+func (obs *BootTimeline) takeInteractiveSupplementLocked() string {
+	ms, ready := obs.first.marks["interactive_ms"]
+	if !obs.first.pending || !ready {
+		return ""
+	}
+	obs.first.pending = false
+	return fmt.Sprintf("[startup-interactive] process_id=%d origin_epoch_ms=%d wall_ms=%d interactive_ms=%d",
+		os.Getpid(), obs.first.origin, obs.wallMs, ms)
 }
 
 // renderStartupMetricsLineLocked renders the one-line breakdown for this

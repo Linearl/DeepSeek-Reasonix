@@ -152,8 +152,10 @@ func (r sessionReplayCacheLoadReason) hitSide() bool {
 // real paths; disabled means the cache never participated — 改动前零副作用语义).
 type sessionReplayCacheLoadObs struct {
 	reason       sessionReplayCacheLoadReason
+	canonicalKey string
 	path         string // 原始 logPath（与既有 `session: load phases` 行同拼写，便于 grep 关联）
 	logBytes     int64
+	logModNS     int64
 	detail       string // 补充形态：version_change 的 shrunk/rewrote、未播种标记 not_seeded 等
 	resumedBytes int64
 	resumedMs    int64
@@ -361,6 +363,7 @@ func copyTranscript(msgs []provider.Message, times []time.Time) ([]provider.Mess
 func replaySessionEventLogForRead(ctx context.Context, logPath string, limits sessionReplayLimits, hasher *sessionTranscriptHasher) (sessionEventReplay, error) {
 	obs := sessionReplayCacheLoadObs{start: time.Now()}
 	res, err := replaySessionEventLogReadGuarded(ctx, logPath, limits, hasher, &obs) // tl2383 fail-open
+	startupReads(ctx).noteReplay(obs)
 	logSessionReplayCacheLoad(obs, len(res.msgs), err)
 	return res, err
 }
@@ -385,6 +388,7 @@ func replaySessionEventLogForReadObserved(ctx context.Context, logPath string, l
 		return replaySessionEventLogWithContext(ctx, logPath, limits, hasher)
 	}
 	key := sessionGraphCacheKey(logPath)
+	obs.canonicalKey = key
 	if !sessionReplayCacheEnabled() || key == "" {
 		// 禁用/空键：直连全量重放，不播种不计数不打点——回退语义=改动前行为
 		// （零缓存副作用）。
@@ -408,6 +412,7 @@ func replaySessionEventLogForReadObserved(ctx context.Context, logPath string, l
 	}
 	obs.path = logPath
 	obs.logBytes = info.Size()
+	obs.logModNS = info.ModTime().UnixNano()
 	entry := sessionReplayCacheLookup(key)
 	// tl2171 读侧三期：磁盘断点游标预层——内存缓存 miss（entry==nil：进程
 	// 重启/驱逐/失效）时先问 cursor；锚全等 → checkpoint 基态 + 从
@@ -530,6 +535,7 @@ func replaySessionEventLogForReadObserved(ctx context.Context, logPath string, l
 				msgs, times := copyTranscript(res.msgs, res.times)
 				obs.reason = replayLoadResumed
 				obs.logBytes = fresh.Size()
+				obs.logModNS = fresh.ModTime().UnixNano()
 				obs.resumedBytes = fresh.Size() - entry.lastGoodEnd
 				obs.resumedMs = time.Since(resumeStart).Milliseconds()
 				res.msgs, res.times = msgs, times

@@ -450,6 +450,8 @@ func (c *Catalog) reconcileRoot(ctx context.Context, root Root) error {
 	if previousState == "ready" && previousSig == signature && signature != "" {
 		return nil
 	}
+	reads := agent.BeginStartupReads("history_index_reconcile")
+	defer reads.Finish()
 	now := c.opts.Now().UnixMilli()
 	tx, err := c.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -483,7 +485,7 @@ func (c *Catalog) reconcileRoot(ctx context.Context, root Root) error {
 		if err := c.db.QueryRowContext(ctx, `SELECT indexed_message_count FROM history_sources WHERE path=?`, path).Scan(&indexedCount); err == nil {
 			appendFrom = indexedCount
 		}
-		if err := c.indexPath(ctx, root, path, generation, appendFrom); err == nil {
+		if err := c.indexPathWithReads(ctx, root, path, generation, appendFrom, reads); err == nil {
 			indexed++
 		}
 		if (i+1)%32 == 0 {
@@ -553,6 +555,10 @@ func fileFingerprint(path string) string {
 }
 
 func (c *Catalog) indexPath(ctx context.Context, root Root, path string, generation int64, appendFrom int) error {
+	return c.indexPathWithReads(ctx, root, path, generation, appendFrom, nil)
+}
+
+func (c *Catalog) indexPathWithReads(ctx context.Context, root Root, path string, generation int64, appendFrom int, reads *agent.StartupReads) error {
 	if !root.Archive && !agent.IsVisibleSession(path) {
 		return c.Purge(ctx, path)
 	}
@@ -613,7 +619,11 @@ func (c *Catalog) indexPath(ctx context.Context, root Root, path string, generat
 		}
 		c.stats.appendDeclines.Add(1)
 	}
-	session, err := agent.LoadSession(path)
+	if reads == nil {
+		reads = agent.BeginStartupReads("history_index_single")
+		defer reads.Finish()
+	}
+	session, err := reads.LoadSession(path)
 	c.stats.fullReloads.Add(1)
 	if err != nil {
 		_, _ = c.db.ExecContext(ctx, `INSERT INTO history_sources(path,root,source,scope,workspace_root,content_fingerprint,meta_fingerprint,health,last_error,seen_generation)

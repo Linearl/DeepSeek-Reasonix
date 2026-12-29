@@ -161,6 +161,8 @@ func (a *App) startupStartSessionHealthScan() {
 // flags the five-criteria failures. Replay cost is capped; a session that
 // fails to replay simply doesn't appear (the open path will report it).
 func (a *App) scanRecentSessionHealth() map[string]SessionHealthFindingView {
+	reads := agent.BeginStartupReads("session_health")
+	defer reads.Finish()
 	type recent struct {
 		path      string
 		updatedAt time.Time
@@ -200,7 +202,7 @@ func (a *App) scanRecentSessionHealth() map[string]SessionHealthFindingView {
 	}
 	findings := map[string]SessionHealthFindingView{}
 	for _, c := range candidates {
-		report := agent.InspectSessionHealth(c.path, agent.HealthInspectOptions{})
+		report := reads.InspectSessionHealth(c.path, agent.HealthInspectOptions{})
 		if report.Healthy {
 			continue
 		}

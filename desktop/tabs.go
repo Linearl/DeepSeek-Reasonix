@@ -11588,7 +11588,9 @@ func loadPinnedTabSessionWithPreloadAndMigrationFallback(dir, sessionPath string
 
 	}
 
-	loaded, err := agent.LoadSession(path)
+	reads := agent.BeginStartupReads("resume_pinned")
+	loaded, err := reads.LoadSession(path)
+	reads.Finish()
 
 	if err != nil {
 

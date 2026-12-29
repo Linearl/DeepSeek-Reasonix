@@ -525,6 +525,13 @@ func (a *App) collectHistorySearchItems(
 // HistorySliceForTab returns one page of the tab's history toward older
 // messages, converting only the returned window.
 func (a *App) HistorySliceForTab(tabID string, req HistorySliceRequest) HistorySlice {
+	reads := agent.BeginStartupReads("history_slice")
+	defer reads.Finish()
+	return historySliceForTab(a, tabID, req, reads)
+}
+
+// Keep caller metadata out of HistorySliceRequest: it is a shared-read key.
+func historySliceForTab(a *App, tabID string, req HistorySliceRequest, reads *agent.StartupReads) HistorySlice {
 	req = normalizeHistorySliceRequest(req)
 	a.mu.RLock()
 	tab := a.tabByIDLocked(tabID)
@@ -542,6 +549,7 @@ func (a *App) HistorySliceForTab(tabID string, req HistorySliceRequest) HistoryS
 	// 任务 560：trace 顺带向 historyLoadPhases 发布正在执行的既有阶段名
 	// （纯内存，供前端加载分阶段文案轮询）；调用结束即清键。
 	tr := newHistorySliceTrace(tabID)
+	tr.reads = reads
 	defer tr.emit(tabID)
 	defer tr.clearPhase()
 
@@ -771,7 +779,7 @@ func (a *App) coldHistorySliceRead(sessionDir, sessionPath string, req HistorySl
 			}
 		})
 	}
-	if idx != nil && err == nil && idx.TranscriptSize == info.Size() && indexIdentityValid && historyIndexTimestampValid(indexPath, sessionPath, info, idx, true) {
+	if idx != nil && err == nil && idx.TranscriptSize == info.Size() && indexIdentityValid && historyIndexTimestampValidWithReads(indexPath, sessionPath, info, idx, true, tr.startupReads()) {
 		src := coldHistorySliceSource(sessionPath, idx)
 		src.trace = tr
 		var plannerTurns []plannerDisplayTurn
@@ -825,7 +833,7 @@ func (a *App) coldHistorySliceRead(sessionDir, sessionPath string, req HistorySl
 	// still rejecting same-size anchor rewrites.
 	var scanned *agent.SessionDisplayIndex
 	var scanErr error
-	tr.run("cold-scan", func() { scanned, scanErr = agent.ScanSessionDisplayIndex(sessionPath) })
+	tr.run("cold-scan", func() { scanned, scanErr = tr.startupReads().ScanSessionDisplayIndex(sessionPath) })
 	if scanErr == nil {
 		if !identityKnown || scanned.ContentDigest == identity.DigestHex {
 			if identityKnown {
@@ -883,7 +891,7 @@ func (a *App) coldHistorySliceRead(sessionDir, sessionPath string, req HistorySl
 		var state agent.PersistedState
 		var repairable bool
 		var loadErr error
-		tr.run("cold-eventlog", func() { messages, state, repairable, loadErr = agent.LoadSessionDisplayMessages(sessionPath) })
+		tr.run("cold-eventlog", func() { messages, state, repairable, loadErr = tr.startupReads().LoadSessionDisplayMessages(sessionPath) })
 		if loadErr != nil {
 			return emptyHistorySlice(), loadErr
 		}
@@ -923,7 +931,7 @@ func (a *App) coldHistorySliceRead(sessionDir, sessionPath string, req HistorySl
 		var state agent.PersistedState
 		var repairable bool
 		var loadErr error
-		tr.run("cold-eventlog", func() { messages, state, repairable, loadErr = agent.LoadSessionDisplayMessages(sessionPath) })
+		tr.run("cold-eventlog", func() { messages, state, repairable, loadErr = tr.startupReads().LoadSessionDisplayMessages(sessionPath) })
 		if loadErr != nil {
 			return emptyHistorySlice(), errors.Join(scanErr, loadErr)
 		}

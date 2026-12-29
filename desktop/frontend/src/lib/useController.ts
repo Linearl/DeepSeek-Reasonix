@@ -29,7 +29,7 @@ import { mergeTurnResult } from "./turnResult";
 import { invalidateSharedQuery } from "./queryCoalesce";
 import { replayPendingPromptsForActiveTab } from "./promptReplay";
 import { decideActivationPrompt, describeAskReceipt, judgeAskArrival, judgePromptFenceArrival, judgePromptGoneError, shouldReplayPendingPromptsAfterHydrate, type AskArrivalVerdict } from "./askPanelGate";
-import { reportBootHydrateArrival } from "./bootTimeline";
+import { reportBootHydrateArrival, reportBootSubmission } from "./bootTimeline";
 import { createRafBatch } from "./rafBatch";
 import { returningTools, reconcileLiveTools, toolPageOwner, settledPageTools } from "./liveToolHistory";
 import { foregroundRunningFromRuntimeMeta, type RuntimeMetaSnapshot } from "./runtimeMeta";
@@ -1114,6 +1114,7 @@ export interface State extends ReadStatusHost {
   jobs: JobView[];
   checkpoints: CheckpointMeta[];
   hydrating: boolean;
+  bootHydrated?: boolean; // positive completion, never inferred from initial !hydrating
   hydrateReason?: HydrateReason;
   hydrateError?: string;
   hydrateHistoryLoaded?: boolean;
@@ -1669,7 +1670,7 @@ type Action =
   | { type: "jobs"; jobs: JobView[] }
   | { type: "checkpoints"; checkpoints: CheckpointMeta[] }
   | { type: "hydrate_start"; reason: HydrateReason; placeholderItems?: Item[] }
-  | { type: "hydrate_done" }
+  | { type: "hydrate_done"; completed?: boolean }
   | { type: "hydrate_error"; reason: HydrateReason; error: string }
   | { type: "backend_activation_start"; backendPendingPrompt?: boolean }
   | { type: "backend_activation_done" }
@@ -4055,13 +4056,14 @@ function reduceState(s: State, a: Action): State {
     case "hydrate_start": return {
       ...s,
       hydrating: true,
+      bootHydrated: false,
       hydrateReason: a.reason,
       hydrateError: undefined,
       hydrateHistoryLoaded: false,
       hydratePlaceholderItems: a.placeholderItems?.length ? a.placeholderItems : undefined,
     };
-    case "hydrate_done": return s.hydrating || s.hydrateReason || s.hydrateError || s.hydrateHistoryLoaded || s.hydratePlaceholderItems
-      ? { ...s, hydrating: false, hydrateReason: undefined, hydrateError: undefined, hydrateHistoryLoaded: undefined, hydratePlaceholderItems: undefined }
+    case "hydrate_done": return s.hydrating || s.hydrateReason || s.hydrateError || s.hydrateHistoryLoaded || s.hydratePlaceholderItems || (a.completed && !s.bootHydrated)
+      ? { ...s, bootHydrated: a.completed || s.bootHydrated, hydrating: false, hydrateReason: undefined, hydrateError: undefined, hydrateHistoryLoaded: undefined, hydratePlaceholderItems: undefined }
       : s;
     case "hydrate_error": return applyHydrateErrorState(s, a.reason, a.error);
     case "backend_activation_start": {
@@ -5617,7 +5619,7 @@ export function useController() {
       }
 
       if (!stillCurrent()) return;
-      dispatchTo(tabId, { type: "hydrate_done" });
+      dispatchTo(tabId, { type: "hydrate_done", completed: true });
       disarmHydrateWatchdog();
       reconcileQueuedGuidanceForTab(tabId);
       // 任务178（重开重弹）: hydrate 是时序上最靠后的权威时刻——历史已落地、
@@ -7406,6 +7408,7 @@ export function useController() {
     // 随乐观行挂载（tl2256 R4 身份链承载迁移）；内存字段，不进模型输入、
     // 不进历史持久化。
     refSummary?: string,
+    composerStarted?: number,
   ) => {
     if (!tabId) throw new Error(t("composer.workspaceStarting"));
     const currentState = getOrCreateState(statesRef.current, tabId);
@@ -7449,6 +7452,7 @@ export function useController() {
         ? app.StartTurnForTab(tabId, submit, submissionId)
         : app.SubmitToTabWithID(tabId, submit, submissionId);
       trackAdmission(submissionId, submitPromise);
+      reportBootSubmission(submissionId, composerStarted);
       if (initialGoal) {
         const drained = await submitPromise;
         dispatchTo(tabId, { type: "send_confirmed", submissionId });
@@ -8051,7 +8055,7 @@ export function useController() {
     invalidateCache();
     if (tabId) {
       dispatchTo(tabId, { type: "history", messages: [] });
-      dispatchTo(tabId, { type: "hydrate_done" });
+      dispatchTo(tabId, { type: "hydrate_done", completed: true });
       void refreshMetaForTab(tabId);
       app.ContextUsageForTab(tabId).then((context) => dispatchTo(tabId, { type: "context", context })).catch(() => {});
       void refreshCheckpoints(tabId);
@@ -8191,7 +8195,7 @@ export function useController() {
       const hydrateApplyStart = performance.now();
       dispatchTo(targetTabId, { type: "reset" });
       dispatchTo(targetTabId, { type: "history_page", page, mode: "replace" });
-      dispatchTo(targetTabId, { type: "hydrate_done" });
+      dispatchTo(targetTabId, { type: "hydrate_done", completed: true });
       noteStageTiming(targetTabId, "hydrate:apply", performance.now() - hydrateApplyStart);
       if (!(await reconcileSessionNavigationForTab(targetTabId, navigationSeq, seq))) return terminal("superseded");
       app.ContextUsageForTab(targetTabId).then((context) => dispatchTo(targetTabId, { type: "context", context })).catch(() => {});
@@ -8225,7 +8229,7 @@ export function useController() {
       if (!navigationCompletionCurrent(navigationSeq, "session.channel", tabId) || !sessionLoadCurrent(tabId, seq)) return terminal("superseded");
       dispatchTo(tabId, { type: "reset" });
       dispatchTo(tabId, { type: "history_page", page, mode: "replace" });
-      dispatchTo(tabId, { type: "hydrate_done" });
+      dispatchTo(tabId, { type: "hydrate_done", completed: true });
       if (!(await reconcileSessionNavigationForTab(tabId, navigationSeq, seq))) return terminal("superseded");
       app.ContextUsageForTab(tabId).then((context) => dispatchTo(tabId, { type: "context", context })).catch(() => {});
       void refreshCheckpoints(tabId);

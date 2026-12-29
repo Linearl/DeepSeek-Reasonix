@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"reasonix/desktop/internal/desktop/procutil"
+	"reasonix/internal/agent"
 	"sort"
 	"strings"
 	"time"
@@ -195,6 +196,11 @@ func (a *App) historyIdlePrefetchRound(ctx context.Context) {
 	if len(ranked) > historyIdlePrefetchMaxSessions {
 		ranked = ranked[:historyIdlePrefetchMaxSessions]
 	}
+	if len(ranked) == 0 {
+		return
+	}
+	reads := agent.BeginStartupReads("history_idle_prefetch")
+	defer reads.Finish()
 	for _, rankedC := range ranked {
 		c := rankedC.candidate
 		if ctx.Err() != nil {
@@ -203,10 +209,10 @@ func (a *App) historyIdlePrefetchRound(ctx context.Context) {
 		if a.anyTabRuntimeWork() {
 			return
 		}
-		// 经公开入口走：tab 在两次快照之间可能已拿到控制器（转活路径）
+		// 与公开入口共用读路径：tab 在两次快照之间可能已拿到控制器（转活路径）
 		// 或被关闭（安全报错），入口内部都会按最新状态重新解析。
 		// 请求形状见 historyIdlePrefetchTurns 的注释。
-		_ = a.HistorySliceForTab(c.tabID, HistorySliceRequest{Turns: historyIdlePrefetchTurns})
+		_ = historySliceForTab(a, c.tabID, HistorySliceRequest{Turns: historyIdlePrefetchTurns}, reads)
 		select {
 		case <-ctx.Done():
 			return
