@@ -46,8 +46,7 @@ const hub = () => document.querySelector(".collab-hub-panel");
 const segButtons = () => Array.from(document.querySelectorAll<HTMLButtonElement>(".collab-hub-panel__view"));
 
 // ① 默认视图 = 信件（首访无持久化值）；信件视图渲染 embedded 收件箱（无自身头部）。
-setCollabHubOpen(true);
-await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+await act(async () => { setCollabHubOpen(true); });
 assert.ok(hub(), "the hub panel renders once opened");
 assert.ok(document.querySelector(".collab-inbox-panel"), "the mail view embeds the inbox panel");
 assert.equal(document.querySelector(".collab-inbox-panel__head"), null, "the embedded inbox hides its own shell head (the hub owns the chrome)");
@@ -71,8 +70,7 @@ assert.equal(hub(), null, "closing unmounts the hub");
 assert.equal(isCollabHubOpen(), false, "the module-level open flag is off");
 assert.equal(isCollabInboxOpen(), false, "closing the hub resets the inbox module open (badge refresh timing)");
 assert.equal(isCollabGroupOpen(), false, "closing the hub resets the group module open");
-setCollabHubOpen(true);
-await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+await act(async () => { setCollabHubOpen(true); });
 assert.ok(document.querySelector(".channel-chat"), "reopening restores the last view (chat)");
 
 // ③ 外部信号重定向：既有调用方零改动——setCollabInboxOpen(true) 打开 Hub 并
@@ -95,10 +93,17 @@ const activityButton = Array.from(document.querySelectorAll<HTMLButtonElement>("
   .find((b) => b.textContent === "Collab activity");
 assert.ok(activityButton, "the chat view offers the degraded activity entry");
 await act(async () => { activityButton!.click(); });
-await act(async () => { await new Promise((r) => setTimeout(r, 150)); });
-const embedded = document.querySelector(".collab-chat-view__activity .collab-group-panel--embedded");
+// bridge 首次调用会懒加载浏览器 mock。只等加载态结束，不能等到失败后的自动重试成功。
+const activityPanel = () => document.querySelector(".collab-chat-view__activity .collab-group-panel--embedded");
+const deadline = performance.now() + 5_000;
+while (activityPanel()?.querySelector(".collab-group-panel__empty")?.textContent === "Loading…") {
+  if (performance.now() >= deadline) assert.fail("the embedded observation window is stuck on Loading…");
+  await act(async () => { await new Promise<void>((resolve) => setImmediate(resolve)); });
+}
+const embedded = activityPanel();
 assert.ok(embedded, "the activity toggle renders the embedded observation window");
-assert.match(embedded!.textContent ?? "", /No active collaboration sessions/, "the mock's honest empty directory renders the empty state, not an error");
+assert.equal(embedded.querySelectorAll('[role="alert"], .collab-group-panel__session').length, 0, "the empty directory shows neither errors nor sessions");
+assert.match(embedded.querySelector(".collab-group-panel__empty")?.textContent ?? "", /No active collaboration sessions/, "the mock's honest empty directory renders the empty state, not an error");
 assert.equal(document.querySelectorAll(".collab-group-panel__tab").length, 0, "the embedded window carries no channel tab (sessions-only downgrade)");
 await act(async () => {
   (document.querySelector(".collab-chat-view__activityhead .btn") as HTMLButtonElement).click();
@@ -108,8 +113,7 @@ assert.equal(document.querySelector(".collab-chat-view__activity"), null, "colla
 // ① 切回信件视图再关闭：视图持久化跟随最后一次选择。
 await act(async () => { segButtons().find((b) => b.textContent === "Mail")!.click(); });
 assert.equal(window.localStorage.getItem("collabHub.view"), "mail", "switching back persists immediately");
-setCollabHubOpen(false);
-await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+await act(async () => { setCollabHubOpen(false); });
 assert.equal(hub(), null, "final close unmounts the hub");
 
 // ④（行级迁移）embedded + sessionsOnly 形态在注入数据下照常渲染观察窗行
