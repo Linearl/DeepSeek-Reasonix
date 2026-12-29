@@ -35,7 +35,10 @@ const banners = ["headers", "connect"].map(phase => {
 
 process.env.PLAYWRIGHT_BROWSERS_PATH ||= fileURLToPath(new URL("../.pw-browsers", import.meta.url));
 const { chromium } = await import("playwright");
-const browser = await chromium.launch();
+const browser = await chromium.launch({
+  headless: true,
+  ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : {}),
+});
 try {
   const page = await browser.newPage({ reducedMotion: "no-preference" });
   await page.setContent(`<!doctype html><div class="chat-pane"><main class="main">
