@@ -58,10 +58,11 @@ func (obs *BootTimeline) noteFirstMessageLocked(a BootTimelineArrival, fields ma
 		return false
 	}
 	f := &obs.first
-	if f.origin == 0 || !a.AtGoValid || a.EpochMs < obs.startedAt.UnixMilli() || a.AtMs < 0 || a.EpochMs > time.Now().UnixMilli() {
+	epoch, valid := rendererEventMillis(a, obs.startedAt.UnixMilli(), time.Now().UnixMilli())
+	if f.origin == 0 || !valid {
 		return true
 	}
-	ms := a.EpochMs - f.origin
+	ms := epoch - f.origin
 	if f.marks == nil {
 		f.marks = make(map[string]int64)
 	}
@@ -82,7 +83,7 @@ func (obs *BootTimeline) noteFirstMessageLocked(a BootTimelineArrival, fields ma
 	}
 	f.marks[key] = ms
 	if key == "interactive_ms" {
-		boottrace.MarkInteractive(a.EpochMs)
+		boottrace.MarkInteractive(epoch)
 		attrs := f.attrs()
 		if obs.emitted {
 			attrs = append(attrs, "wall_ms", obs.wallMs, "summary_supplement", true)
@@ -132,4 +133,13 @@ func (f *firstMessageTiming) join(key uint32, ms int64, queued bool) {
 		attrs = append(attrs, "ready_to_submit_ms", start-ready)
 	}
 	slog.Info("boot: first message queued", attrs...)
+}
+
+// WebView and Go can round the same instant to adjacent milliseconds.
+// Cap a one-tick lead at receipt and reject larger clock discrepancies.
+func rendererEventMillis(a BootTimelineArrival, startedMS, receivedMS int64) (int64, bool) {
+	if !a.AtGoValid || a.AtMs < 0 || receivedMS < startedMS || a.EpochMs < startedMS || a.EpochMs > receivedMS+1 {
+		return 0, false
+	}
+	return min(a.EpochMs, receivedMS), true
 }

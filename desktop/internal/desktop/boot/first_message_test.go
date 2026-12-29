@@ -223,3 +223,20 @@ func TestTL2598QueueBeforeFrontendLog(t *testing.T) {
 		t.Fatalf("IPC arrival order corrupted timestamps: %v", obs.first.marks)
 	}
 }
+
+func TestTL2598RendererClock(t *testing.T) {
+	for _, tc := range []struct {
+		epoch, want int64
+	}{
+		{1099, 0}, {1100, 1100}, {1199, 1199}, {1200, 1200}, {1201, 1200}, {1202, 0},
+	} {
+		a := BootTimelineArrival{Kind: "input_editable", AtGoValid: true, AtMs: 2, EpochMs: tc.epoch}
+		if got, ok := rendererEventMillis(a, 1100, 1200); got != tc.want || ok != (tc.want != 0) {
+			t.Errorf("epoch %d: got %d, %t, want %d", tc.epoch, got, ok, tc.want)
+		}
+	}
+	a := BootTimelineArrival{AtGoValid: true, EpochMs: 1100}
+	if _, ok := rendererEventMillis(a, 1100, 1099); ok {
+		t.Error("accepted receipt before process start")
+	}
+}
