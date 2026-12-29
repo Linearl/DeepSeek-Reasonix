@@ -15,9 +15,10 @@ import { fileURLToPath } from "node:url";
 import process from "node:process";
 import { parseSimpleYaml, YamlParseError } from "../lab/parseSimpleYaml";
 import { LAB_LAYOUT_DEFAULT_DATA } from "../lab/labLayoutDefault";
-import { labEntryBadgeTier, resolveLabLayout } from "../lab/labLayout";
-import { LAB_LIGHT_KEY_IDS } from "../lab/labLightKeys";
+import { findLabEntry, labEntryBadgeTier, labEntryLightOn, resolveLabLayout } from "../lab/labLayout";
+import { LAB_LIGHT_KEY_IDS, LAB_LIGHT_KEYS } from "../lab/labLightKeys";
 import { LAB_GROUP_KEYS } from "../lab/labLayoutTypes";
+import { baseSettings } from "../test-support/settingsTestFixtures";
 
 let passed = 0;
 let failed = 0;
@@ -56,6 +57,21 @@ const paneIds = new Set<string>();
   // 与内置默认同构同值（安全网回退后界面一致）。
   ok(JSON.stringify(resolved.layout) === JSON.stringify(LAB_LAYOUT_DEFAULT_DATA),
     "yaml structure equals the built-in default (fallback is seamless)");
+  // Equality alone cannot catch the same omission in both sources.
+  const card = findLabEntry(resolved.layout, "interactionPresentation");
+  const tts = card?.members?.filter((member) => member.id === "tts");
+  ok(tts?.length === 1 && tts[0].labelKey === "settings.tts" && tts[0].tier === "optional",
+    "interactionPresentation carries one optional speech generation member");
+  ok(card?.onKeys.filter((key) => key === "experimentalTts").length === 1,
+    "speech generation contributes exactly one light key");
+  const off = { ...baseSettings(), experimentalTts: false, experimentalMimoTts: false };
+  const speech = { ...off, experimentalTts: true };
+  const readAloud = { ...off, experimentalMimoTts: true };
+  ok(!!card && !labEntryLightOn(card, off) && labEntryLightOn(card, speech) && labEntryLightOn(card, readAloud),
+    "either speech generation or MiMo read-aloud alone lights the card");
+  ok(LAB_LIGHT_KEYS.experimentalTts(speech) && !LAB_LIGHT_KEYS.experimentalMimoTts(speech)
+    && !LAB_LIGHT_KEYS.experimentalTts(readAloud) && LAB_LIGHT_KEYS.experimentalMimoTts(readAloud),
+    "the two speech switches have independent light keys");
 }
 
 // ── ② 安全网：各类损坏都回退默认 ──

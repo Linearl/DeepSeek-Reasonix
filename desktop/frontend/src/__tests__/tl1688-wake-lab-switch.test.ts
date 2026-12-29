@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { settingsReadback, settingsViews } from "./settings-readback";
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -29,12 +30,10 @@ test("tl1688: config setter 写盘且默认关不变", () => {
 test("tl1688: desktop 桥方法与快照字段就位", () => {
   const desktop = readFileSync(resolve(REPO, "desktop/binds_settings.go"), "utf8");
   assert.match(desktop, /func \(a \*App\) SetBackgroundJobWakeIdleSession\(enabled bool\) error/, "缺 desktop 桥方法");
-  // tl2058/tl2065：视图结构迁 internal/desktop/settingsview/views.go，装配留
-  // settings_app.go——并集读（rot154 批4）。
-  const snap = readFileSync(resolve(REPO, "desktop/settings_app.go"), "utf8") +
-    readFileSync(resolve(REPO, "desktop/internal/desktop/settingsview/views.go"), "utf8");
-  assert.match(snap, /BackgroundJobWakeIdleSession bool `json:"backgroundJobWakeIdleSession"`/, "缺快照字段");
-  assert.match(snap, /BackgroundJobWakeIdleSession: cfg\.BackgroundJobWakeIdleSession\(\)/, "快照未读配置");
+  // This field belongs only to the full settings view.
+  assert.match(settingsViews, /BackgroundJobWakeIdleSession bool `json:"backgroundJobWakeIdleSession"`/, "缺快照字段");
+  assert.ok(settingsReadback("BackgroundJobWakeIdleSession", "cfg.BackgroundJobWakeIdleSession()").full,
+    "完整设置快照未读后台唤醒配置");
 });
 
 test("tl1688: 前端开关在「智能自动化」组内且走 config 桥", () => {

@@ -21,6 +21,7 @@
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { settingsReadback, settingsViews } from "./settings-readback";
 import { EXPERIMENT_FEATURE_TIERS, isTierFeatureId } from "../lib/experimentTiers";
 import { railTiersForDefault } from "../lab/labLayout";
 
@@ -92,15 +93,11 @@ console.log("\ntask 943 split: readBack × multi_edit injection as independent s
 
 // ③ desktop views + bridge.
 {
-  // tl2058/tl2065：双 settings 视图结构迁 internal/desktop/settingsview/views.go，
-  // App setter 迁 binds_settings.go——并集读（rot154 批2）。
-  const app = readRepo("desktop/settings_app.go") + readRepo("desktop/internal/desktop/settingsview/views.go");
-  const occurrences = app.split("ExperimentalMultiEditInjection *bool `json:\"experimentalMultiEditInjection\"`").length - 1;
+  const occurrences = settingsViews.split("ExperimentalMultiEditInjection *bool `json:\"experimentalMultiEditInjection\"`").length - 1;
   ok(occurrences === 2, `both settings views carry the new *bool field (found ${occurrences})`);
-  ok(app.includes("view.ExperimentalMultiEditInjection = cfg.Agent.ExperimentalMultiEditInjection"),
-    "Settings() readback passes the pointer through");
-  ok(app.includes("ExperimentalMultiEditInjection: cfg.Agent.ExperimentalMultiEditInjection"),
-    "startup view readback passes the pointer through");
+  const injection = settingsReadback("ExperimentalMultiEditInjection", "cfg.Agent.ExperimentalMultiEditInjection");
+  ok(injection.startup, "DesktopStartupSettings readback passes the pointer through");
+  ok(injection.full, "Settings() readback passes the pointer through");
   const prefs = readRepo("desktop/binds_settings.go");
   ok(prefs.includes("func (a *App) SetExperimentalMultiEditInjection(enabled bool) error"),
     "App setter exists");
