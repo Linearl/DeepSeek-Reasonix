@@ -68,8 +68,12 @@ func collabPassFixture(t *testing.T, n int) (*sessionCollabPump, *sessioncollab.
 		})
 	}
 	calls := 0
-	oldLoad := configLoadForRoot
-	t.Cleanup(func() { configLoadForRoot = oldLoad })
+	oldLoad, oldDirect := collabLoadForRoot, configLoadForRoot
+	t.Cleanup(func() { collabLoadForRoot, configLoadForRoot = oldLoad, oldDirect })
+	collabLoadForRoot = func(root string) (*config.Config, *config.CollabSources, error) {
+		calls++
+		return config.LoadForSessionCollabReadOnly(root)
+	}
 	configLoadForRoot = func(root string) (*config.Config, error) {
 		calls++
 		return config.LoadForRootWithoutCredentialsReadOnly(root)
@@ -180,7 +184,9 @@ func TestCollabPassGateOffAndLoadFailure(t *testing.T) {
 			writeCollabPassFile(t, config.UserConfigPath(), strings.Replace(passAllow, "sc_else", "sc_peer", 1))
 			if failed {
 				control.SetCollabInboxMergeMode("all")
-				configLoadForRoot = func(string) (*config.Config, error) { return config.Default(), errors.New("unreadable") }
+				collabLoadForRoot = func(string) (*config.Config, *config.CollabSources, error) {
+					return config.Default(), nil, errors.New("unreadable")
+				}
 			} else {
 				writeCollabPassFile(t, "reasonix.toml", "[agent]\nexperimental_collab_admission_gate = false\n")
 			}
@@ -223,17 +229,110 @@ func TestCollabPassRootAndVersionIsolation(t *testing.T) {
 
 func TestCollabPassReloadDuringParse(t *testing.T) {
 	_, _, _, calls := collabPassFixture(t, 0)
-	load := configLoadForRoot
-	configLoadForRoot = func(root string) (*config.Config, error) {
-		cfg, err := load(root)
+	load := collabLoadForRoot
+	collabLoadForRoot = func(root string) (*config.Config, *config.CollabSources, error) {
+		cfg, consumed, err := load(root)
 		if *calls == 1 {
 			writeCollabPassFile(t, config.UserConfigPath(), passAllow)
 		}
-		return cfg, err
+		return cfg, consumed, err
 	}
 	pass := &collabConfigPass{}
 	if !pass.current(".").gate || !pass.current(".").gate || *calls != 2 {
 		t.Fatalf("stale value published, calls=%d", *calls)
+	}
+}
+
+func TestCollabPassABAUsesParsedBytes(t *testing.T) {
+	deny := strings.Replace(passAllow, "sc_else", "sc_peer", 1)
+	for _, tc := range []struct {
+		name, stable, transient string
+		delivered               int
+	}{
+		{"user", deny, passAllow, 0},
+		{"project", passAllow, deny, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, mail, ctrls, calls := collabPassFixture(t, 1)
+			path := config.UserConfigPath()
+			if tc.name == "project" {
+				path = "reasonix.toml"
+			}
+			writeCollabPassFile(t, path, tc.stable)
+			load := collabLoadForRoot
+			collabLoadForRoot = func(root string) (*config.Config, *config.CollabSources, error) {
+				if *calls != 0 {
+					return load(root)
+				}
+				// Both probes see A. The real TOML merge consumes B.
+				writeCollabPassFile(t, path, tc.transient)
+				cfg, consumed, err := load(root)
+				writeCollabPassFile(t, path, tc.stable)
+				if err != nil || consumed == nil || len(cfg.Agent.CollabAdmissionDeny) != 1 ||
+					(cfg.Agent.CollabAdmissionDeny[0] == "sc_peer") != (tc.transient == deny) {
+					t.Fatalf("transient policy was not parsed: %v", err)
+				}
+				return cfg, consumed, err
+			}
+			id := sendCollabPassMail(t, mail, 0, 1)
+			got := p.app.DrainSessionCollabMail()
+			if *calls != 2 || got.Delivered != tc.delivered || got.Refused != 1-tc.delivered || len(ctrls[0].got) != tc.delivered {
+				t.Fatalf("loads=%d result=%+v enqueued=%d", *calls, got, len(ctrls[0].got))
+			}
+			want := sessioncollab.ReceiptIgnoredAdmission
+			if tc.delivered == 1 {
+				want = sessioncollab.ReceiptQueuedFollowup
+			}
+			if r, ok := mail.DeliveryReceipt(id); !ok || r.Outcome != want {
+				t.Fatalf("wrong settlement for stable policy: %+v", r)
+			}
+		})
+	}
+}
+
+func TestCollabPassTransientReadFailureIsNotCached(t *testing.T) {
+	for _, scope := range []string{"user", "project"} {
+		t.Run(scope, func(t *testing.T) {
+			_, _, _, calls := collabPassFixture(t, 0)
+			path := config.UserConfigPath()
+			if scope == "project" {
+				path = "reasonix.toml"
+			}
+			writeCollabPassFile(t, path, passAllow)
+			load := collabLoadForRoot
+			collabLoadForRoot = func(root string) (*config.Config, *config.CollabSources, error) {
+				if *calls != 0 {
+					return load(root)
+				}
+				// Stat succeeds but ReadFile fails, even as an elevated user.
+				// Restore the original before the second probe.
+				if err := os.Rename(path, path+".saved"); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir(path, 0700); err != nil {
+					t.Fatal(err)
+				}
+				cfg, consumed, err := load(root)
+				if err := os.Rename(path, path+".dir"); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Rename(path+".saved", path); err != nil {
+					t.Fatal(err)
+				}
+				if err != nil || !cfg.HasLoadWarnings() || consumed != nil {
+					t.Fatalf("expected successful fallback without a revision: err=%v warnings=%v", err, cfg.LoadWarnings())
+				}
+				return cfg, consumed, err
+			}
+			pass := &collabConfigPass{}
+			if fallback := pass.current("."); fallback == nil || fallback.gate || pass.settings != nil || pass.probeFailed {
+				t.Fatalf("fallback=%+v cached=%v probeFailed=%v", fallback, pass.settings != nil, pass.probeFailed)
+			}
+			recovered := pass.current(".")
+			if recovered == nil || !recovered.gate || pass.current(".") != recovered || *calls != 2 {
+				t.Fatalf("same-version recovery=%+v loads=%d", recovered, *calls)
+			}
+		})
 	}
 }
 
@@ -329,16 +428,16 @@ func TestCollabPassRepeatedEditsLeaveOnlyUnsettledMailPending(t *testing.T) {
 	second := sendCollabPassMail(t, mail, 0, 2)
 	path := config.UserConfigPath()
 	ctrls[0].after = func() { writeCollabPassFile(t, path, passAllow) }
-	load := configLoadForRoot
-	configLoadForRoot = func(root string) (*config.Config, error) {
-		cfg, err := load(root)
+	load := collabLoadForRoot
+	collabLoadForRoot = func(root string) (*config.Config, *config.CollabSources, error) {
+		cfg, consumed, err := load(root)
 		switch *calls {
 		case 2:
 			writeCollabPassFile(t, path, passAllow+"\n")
 		case 3:
 			writeCollabPassFile(t, path, strings.Replace(passAllow, "sc_else", "sc_peer", 1))
 		}
-		return cfg, err
+		return cfg, consumed, err
 	}
 	got := p.app.DrainSessionCollabMail()
 	if *calls != 3 || got.Delivered != 1 || got.Refused != 0 || len(got.Targets) != 1 || got.Targets[0].Error != errCollabConfigChanging.Error() {
@@ -393,20 +492,22 @@ func TestCollabPassRecoversAfterLoadError(t *testing.T) {
 		t.Fatal("expected admission on")
 	}
 	writeCollabPassFile(t, config.UserConfigPath(), strings.Replace(passAllow, "sc_else", "sc_peer", 1))
-	load := configLoadForRoot
-	configLoadForRoot = func(string) (*config.Config, error) { return nil, errors.New("temporary failure") }
+	load := collabLoadForRoot
+	collabLoadForRoot = func(string) (*config.Config, *config.CollabSources, error) {
+		return nil, nil, errors.New("temporary failure")
+	}
 	fallback := pass.current(".")
 	if fallback.gate || fallback.detached || !fallback.idempotent || len(fallback.allow)+len(fallback.deny) != 0 {
 		t.Fatalf("stale after error: %+v", fallback)
 	}
-	configLoadForRoot = load
+	collabLoadForRoot = load
 	recovered := pass.current(".")
 	if !recovered.gate || len(recovered.deny) != 1 || recovered.deny[0] != "sc_peer" || *calls != 2 {
 		t.Fatalf("recovery: %+v, loads=%d", recovered, *calls)
 	}
 }
 
-// The runtime counter wraps configLoadForRoot. A direct config.Load call
+// The runtime counter wraps both pass loaders. A direct config.Load call
 // would bypass the counter, so pin the synchronous pump's entry points too.
 func TestCollabPassNoUncountedLoads(t *testing.T) {
 	for _, path := range []string{"session_collab_pump.go", "session_collab_delivery.go", "session_collab_config_pass.go", "session_collab_admission.go", "session_collab_idle_turn.go", "collab_shims.go", "internal/desktop/session/collab_delivery_core.go"} {
@@ -450,8 +551,8 @@ func TestCollabPassTracksLastKnownGood(t *testing.T) {
 	}
 	writeCollabPassFile(t, path, passAllow)
 	pass := &collabConfigPass{}
-	if !pass.current(".").gate {
-		t.Fatal("lost last-known-good settings")
+	if !pass.current(".").gate || pass.settings != nil {
+		t.Fatal("last-known-good settings must be used only for this read")
 	}
 	writeCollabPassFile(t, path, "[agent]\nexperimental_collab_admission_gate = false\n")
 	if pass.current(".").gate || *calls != 2 {

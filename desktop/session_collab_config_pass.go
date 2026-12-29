@@ -26,6 +26,7 @@ type collabPassSettings struct {
 }
 
 var (
+	collabLoadForRoot       = config.LoadForSessionCollab
 	collabRevisionFailures  atomic.Uint64
 	errCollabConfigChanging = errors.New("session-collab: config changed during both reads; leaving mail pending")
 )
@@ -46,12 +47,13 @@ func (p *collabConfigPass) probe(root string) (version config.CollabRevision, ok
 	return config.SessionCollabRevision(root)
 }
 
-func loadCollabConfig(root string) *config.Config {
+// A failed probe disables all revision work, including the consumed digest.
+func (p *collabConfigPass) direct(root string) *collabPassSettings {
 	cfg, err := configLoadForRoot(root)
 	if err != nil {
-		return nil
+		cfg = nil
 	}
-	return cfg
+	return p.settingsFrom(cfg)
 }
 
 // A nil result is reserved for consecutive edits during both load attempts.
@@ -62,23 +64,30 @@ func (p *collabConfigPass) current(root string) *collabPassSettings {
 		return p.settings
 	}
 	p.settings = nil
+	if !ok {
+		return p.direct(root)
+	}
 	for attempt := 0; attempt < 2; attempt++ {
-		cfg := loadCollabConfig(root)
-		if !ok || cfg == nil {
-			return p.settingsFrom(cfg)
+		cfg, consumed, err := collabLoadForRoot(root)
+		if err != nil || cfg == nil {
+			return p.settingsFrom(nil)
 		}
 		after, valid := p.probe(root)
 		if !valid {
 			// The probe failed after parsing. Use a fresh, uncached read.
-			return p.settingsFrom(loadCollabConfig(root))
+			return p.direct(root)
 		}
-		if before == after {
-			p.revision, p.settings = before, p.settingsFrom(cfg)
-			return p.settings
+		// Matching probes alone miss A -> B -> A during the actual merge.
+		if before != after || (consumed != nil && *consumed != after.Sources) {
+			// Retry once without applying the superseded policy or merge mode.
+			before = after
+			continue
 		}
-		// A write (including a migration) overlapped parsing. Retry once
-		// without publishing the superseded settings or merge mode.
-		before = after
+		settings := p.settingsFrom(cfg)
+		if consumed != nil && !cfg.HasLoadWarnings() {
+			p.revision, p.settings = after, settings
+		}
+		return settings
 	}
 	return nil
 }
