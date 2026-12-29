@@ -18,6 +18,7 @@
 
 import { act } from "react";
 import { installDom, installBridgeApp, renderComposer } from "./composerInboxHarness";
+import { composerDraftKeyForTab } from "../lib/composerDraftKey";
 import { preloadLocale, tFor } from "../lib/i18n";
 
 let passed = 0;
@@ -132,13 +133,22 @@ interface Calls { update: unknown[][]; enqueue: unknown[][] }
       document.querySelectorAll(".composer-guidance-item").length === 1 &&
       document.querySelector(".composer-guidance-item__text")?.textContent === PREVIEW.trim());
   };
+  // All cases share one jsdom and its persisted drafts. Give each mount its own
+  // topic key, keeping the real tab-a / session-a inbox and d1 target unchanged.
+  const mountCase = async (name: string) => {
+    const sessionKey = composerDraftKeyForTab({ id: "tab-a", scope: "global", topicId: `task181-${name}` });
+    const view = await renderComposer({ running: false, sessionKey });
+    await waitForRow(name);
+    ok(area().value === "", `(${name}): isolated draft starts empty (len=${area().value.length})`);
+    return view;
+  };
 
   // ── A. 占位 branch: queued entry saves in place ────────────────────────────
   {
     resetQueue();
-    const { root } = await renderComposer({ running: false });
-    await waitForRow("A");
+    const { root } = await mountCase("A");
     await pasteInto(DRAFT, false);
+    ok(area().value === DRAFT, "A: draft injected before editing");
     await openPencil();
     await waitFor("body loaded (A)", () => area().value === FULL);
     ok(reads.length === 1 && reads[0]?.[0] === "tab-a" && reads[0]?.[1] === "d1",
@@ -157,8 +167,7 @@ interface Calls { update: unknown[][]; enqueue: unknown[][] }
   // ── B. 重排 branch: in-flight while editing → tail re-queue on confirm ────
   {
     resetQueue();
-    const { root, rerender } = await renderComposer({ running: false });
-    await waitForRow("B");
+    const { root, rerender } = await mountCase("B");
     await openPencil();
     await waitFor("body loaded (B)", () => area().value === FULL);
     // The entry enters delivery while the edit is open; flip the snapshot and
@@ -182,8 +191,7 @@ interface Calls { update: unknown[][]; enqueue: unknown[][] }
   // ── C. stash: draft restored verbatim, zero inbox writes ──────────────────
   for (const mode of ["cancel-button", "escape"] as const) {
     resetQueue();
-    const { root } = await renderComposer({ running: false });
-    await waitForRow(mode);
+    const { root } = await mountCase(mode);
     await pasteInto(DRAFT, false);
     ok(area().value === DRAFT, `(${mode}): draft injected before editing`);
     await openPencil();
@@ -207,9 +215,9 @@ interface Calls { update: unknown[][]; enqueue: unknown[][] }
   {
     resetQueue();
     readFailed = true;
-    const { root } = await renderComposer({ running: false });
-    await waitForRow("unreadable");
+    const { root } = await mountCase("unreadable");
     await pasteInto(DRAFT, false);
+    ok(area().value === DRAFT, "unreadable: draft injected before failed read");
     await openPencil();
     await waitFor("failed read warning", () => document.querySelector(".toast--warn")?.textContent?.includes(en("composer.guidanceReadFailed")) === true);
     ok(reads.length === 1 && reads[0]?.[0] === "tab-a" && reads[0]?.[1] === "d1", "failed read targets the original item");
