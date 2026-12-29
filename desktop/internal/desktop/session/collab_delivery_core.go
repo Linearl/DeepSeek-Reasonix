@@ -54,12 +54,10 @@ type CollabRetryState struct {
 	NotBefore time.Time
 }
 
-// SyncCollabInboxMergeMode re-arms the controller-level drain merge from the
-// live config (task 221). Reading it per pump pass keeps a settings change
-// effective from the next drain without a restart; the dispatcher itself only
-// pays an atomic load per admission.
-func SyncCollabInboxMergeMode() {
-	if cfg, err := config.Load(); err == nil && cfg != nil {
+// SyncCollabInboxMergeMode arms the drain merge for a successful pass read.
+// A failed reload must leave the previously armed mode untouched.
+func SyncCollabInboxMergeMode(cfg *config.Config) {
+	if cfg != nil {
 		control.SetCollabInboxMergeMode(cfg.Agent.CollabInboxMerge)
 	}
 }
@@ -146,6 +144,10 @@ type CollabDelivery struct {
 	// but the structural @-mention check (trust boundary: content does not
 	// change permissions).
 	Admit func(msg sessioncollab.MailMessage) sessioncollab.AdmissionDecision
+	// RefreshAdmission updates Admit and Observ together, returning whether
+	// the policy changed. An unstable read leaves this batch pending.
+	// Nil retains a caller's fixed policy.
+	RefreshAdmission func(*CollabDelivery) (bool, error)
 	// observ (tl1340) turns on the structured decision log. It rides the same
 	// switch as admit; false emits nothing beyond today's log lines.
 	Observ bool
@@ -176,6 +178,24 @@ func (d CollabDelivery) notice(msg sessioncollab.MailMessage, kind, outcome, tex
 	}
 }
 
+// A policy refusal settles without a sender notice. Retrying cannot
+// change the decision and a notice could trigger a retry loop.
+func (d CollabDelivery) admission(msg sessioncollab.MailMessage, contactID string) sessioncollab.AdmissionDecision {
+	if d.Admit == nil {
+		return sessioncollab.AdmissionDecision{}
+	}
+	dec := d.Admit(msg)
+	if dec.Verdict == sessioncollab.AdmissionIgnore {
+		if d.RecordReceipt != nil {
+			d.RecordReceipt(msg, sessioncollab.ReceiptIgnoredAdmission, "admission policy: "+dec.Rule)
+		}
+		if d.Observ {
+			LogAdmissionDecision(slog.LevelWarn, "skipped", "policy_ignore", contactID, d.TopicLabel, msg.ID, dec)
+		}
+	}
+	return dec
+}
+
 // RunCollabDelivery is the whole delivery contract in one place: claim without
 // consuming, derive the hop, hand over, ack exactly what settled, and report
 // anything that did not. Every exit path either acks a message or leaves it for
@@ -193,7 +213,20 @@ func RunCollabDelivery(mail *sessioncollab.MailStore, contactID string, d Collab
 			firstErr = e
 		}
 	}
+	refresh := func() (bool, error) {
+		if d.RefreshAdmission == nil {
+			return false, nil
+		}
+		return d.RefreshAdmission(&d)
+	}
 
+	// Rejected and already-settled rows need only the log switch. A racing
+	// settings edit must not prevent their acknowledgements.
+	if len(rejected) > 0 {
+		if _, err := refresh(); err != nil {
+			d.Observ = false
+		}
+	}
 	for _, msg := range rejected {
 		// Invalid hop or bounded mailbox: the sender must learn why, and the message is settled.
 		// 需行动结局（refused）：保留注入通道（任务894 分级后不变）。
@@ -224,7 +257,7 @@ func RunCollabDelivery(mail *sessioncollab.MailStore, contactID string, d Collab
 				// Silent on purpose (任务461 P10① precedent): a failure notice
 				// would feed retry loops, and nothing failed here.
 				log.Printf("[session-collab] skipping re-delivery of %s: already settled by a prior pass (%s)", msg.ID, outcome)
-				if d.Observ {
+				if _, err := refresh(); err == nil && d.Observ {
 					LogDeliveryDecision(slog.LevelInfo, "skipped", "already_settled:"+outcome, contactID, d.TopicLabel, "msg_id", msg.ID, "from", msg.From)
 				}
 				acked = append(acked, msg.ID)
@@ -236,31 +269,15 @@ func RunCollabDelivery(mail *sessioncollab.MailStore, contactID string, d Collab
 		// a policy-ignored message never reaches provenance verification, and
 		// the model layer only ever receives an already-decided message.
 		// d.Admit == nil keeps the legacy order byte-identical.
-		forceFollowup := false
-		var dec sessioncollab.AdmissionDecision
-		if d.Admit != nil {
-			dec = d.Admit(msg)
-			switch dec.Verdict {
-			case sessioncollab.AdmissionIgnore:
-				// Terminal policy refusal: settle with the ignored_admission
-				// receipt, NO sender notice — retrying cannot change the
-				// verdict (trust boundary: neither content nor retries change
-				// permissions), and a notice would only feed a retry loop.
-				// The WARN + receipt are the searchable trail.
-				if d.RecordReceipt != nil {
-					d.RecordReceipt(msg, sessioncollab.ReceiptIgnoredAdmission, "admission policy: "+dec.Rule)
-				}
-				if d.Observ {
-					LogAdmissionDecision(slog.LevelWarn, "skipped", "policy_ignore", contactID, d.TopicLabel, msg.ID, dec)
-				}
-				acked = append(acked, msg.ID)
-				refused++
-				continue
-			case sessioncollab.AdmissionInferred:
-				// Deliverable, but never mid-turn: whatever the delivery mode
-				// asked for, this message lands as a queued follow-up.
-				forceFollowup = true
-			}
+		if _, err := refresh(); err != nil {
+			note(err)
+			break
+		}
+		dec := d.admission(msg, contactID)
+		if dec.Verdict == sessioncollab.AdmissionIgnore {
+			acked = append(acked, msg.ID)
+			refused++
+			continue
 		}
 		effectiveHop, verr := d.DeriveHop(msg)
 		if verr != nil {
@@ -283,7 +300,23 @@ func RunCollabDelivery(mail *sessioncollab.MailStore, contactID string, d Collab
 			refused++
 			continue
 		}
+		// Parent lookup and rendering can outlive the policy used above.
+		// Check all mail here, including a new thread with no parent.
 		body := d.Render(msg, effectiveHop)
+		changed, refreshErr := refresh()
+		if refreshErr != nil {
+			note(refreshErr)
+			break
+		}
+		if changed {
+			dec = d.admission(msg, contactID)
+			if dec.Verdict == sessioncollab.AdmissionIgnore {
+				acked = append(acked, msg.ID)
+				refused++
+				continue
+			}
+		}
+		forceFollowup := dec.Verdict == sessioncollab.AdmissionInferred
 		if d.Admit != nil {
 			// tl1340: the model layer only receives the policy REFERENCE —
 			// version + rule count + this message's verdict. The rules
@@ -630,34 +663,10 @@ const (
 // sender's perspective it is SUCCESS: nothing new is added and nothing failed.
 var ErrCollabDuplicateDelivery = errors.New("collab mail resend: target inbox already holds identical content (idempotent duplicate)")
 
-// CollabAdmissionGateEnabled resolves the tl1340 gate live per pump pass (the
-// task-264 precedent): the gate only re-routes or declines injection and never
-// changes consumption rights, so a settings flip applies from the next pass
-// without a restart. An unreadable config stays off — fail toward today's
-// behavior.
-func CollabAdmissionGateEnabled() bool {
-	cfg, err := config.Load()
-	if err != nil {
-		return false
-	}
-	return CollabAdmissionGateFromConfig(cfg)
-}
-
 // CollabAdmissionGateFromConfig is the pure branch (M3 test pattern): nil
 // config or the switch off both keep the gate closed.
 func CollabAdmissionGateFromConfig(cfg *config.Config) bool {
 	return cfg != nil && cfg.Agent.ExperimentalCollabAdmissionGate
-}
-
-// CollabAdmissionLists resolves the recipient-maintained sender rosters. An
-// unreadable config yields empty lists — every sender classifies as "none"
-// and the gate still applies its source/mention rules.
-func CollabAdmissionLists() (allow, deny []string) {
-	cfg, err := config.Load()
-	if err != nil {
-		return nil, nil
-	}
-	return CollabAdmissionListsFromConfig(cfg)
 }
 
 // CollabAdmissionListsFromConfig is the pure branch of the roster lookup.

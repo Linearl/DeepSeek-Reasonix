@@ -73,7 +73,7 @@ func (p *sessionCollabPump) applyPendingPurposes() {
 	}
 }
 
-func (p *sessionCollabPump) drain(respectBackoff bool) SessionCollabDrainResult {
+func (p *sessionCollabPump) drain(respectBackoff bool, pass *collabConfigPass) SessionCollabDrainResult {
 	p.applyPendingPurposes()
 	// Task 224 redo (user ruling): when experimental_collab_background_delivery
 	// is on, the host pump does NOT stand up sessions or deliver — no new tab
@@ -104,7 +104,7 @@ func (p *sessionCollabPump) drain(respectBackoff bool) SessionCollabDrainResult 
 		if respectBackoff && !p.contactRetryDue(target.contactID, now) {
 			continue
 		}
-		delivered, refused, err := p.deliverToTarget(target)
+		delivered, refused, err := p.deliverToTarget(target, pass)
 		if err != nil {
 			// Task 485 P2: a failed pass used to retry every pump tick (4-5s),
 			// each attempt logging a WARN — the 2026-10-05 lease leak turned
@@ -182,7 +182,14 @@ func (p *sessionCollabPump) drain(respectBackoff bool) SessionCollabDrainResult 
 		// delivery semantics are unchanged, the next pass lands through the
 		// detached branch. Off keeps the baseline: open + auto-activate.
 		open := p.app.OpenTopicSession
-		if collabOpenDetached() {
+		settings := pass.current(".")
+		if settings == nil {
+			release()
+			log.Printf("[session-collab] deferring session open for contact %s: %v", contact, errCollabConfigChanging)
+			continue
+		}
+		detached := settings.detached
+		if detached {
 			open = p.app.OpenTopicSessionDetached
 		}
 		if _, err := open(id.Scope, id.Workspace, id.TopicID, id.SessionPath); err != nil {
@@ -214,7 +221,7 @@ func (p *sessionCollabPump) drain(respectBackoff bool) SessionCollabDrainResult 
 			At:          now,
 		})
 		release()
-		log.Printf("[session-collab] opened session %q to accept a message for contact %s (background=%v)", id.Title, contact, collabOpenDetached())
+		log.Printf("[session-collab] opened session %q to accept a message for contact %s (background=%v)", id.Title, contact, detached)
 	}
 	return result
 }
@@ -246,29 +253,18 @@ type sessionCollabTarget struct {
 // the sender is told once. Acking a message before it is in the target's inbox
 // would make delivery at-most-once — the failure mode where a user's task
 // disappears with nothing but a local log line.
-func (p *sessionCollabPump) deliverToTarget(target sessionCollabTarget) (delivered, refused int, err error) {
+func (p *sessionCollabPump) deliverToTarget(target sessionCollabTarget, pass *collabConfigPass) (delivered, refused int, err error) {
 	mailDir := config.SessionCollabMailDir()
 	if mailDir == "" {
 		return 0, 0, nil
 	}
 	mail := sessioncollab.NewSessionMailStore(mailDir)
-	// tl1340: resolve the gate ONCE per target pass — roster and rosters are
-	// snapshots; every message in this pass is judged against the same
-	// policy inputs (determinism within a pass).
-	gateOn := collabAdmissionGateEnabled()
-	var admit func(sessioncollab.MailMessage) sessioncollab.AdmissionDecision
-	var allow, deny []string
-	var roster map[string]sessioncollab.Identity
-	if gateOn {
-		allow, deny = collabAdmissionLists()
-		roster = p.app.collabRosterIndex()
-		admit = func(msg sessioncollab.MailMessage) sessioncollab.AdmissionDecision {
-			return resolveCollabAdmissionDecision(msg, roster, allow, deny)
-		}
-	}
+	// Keep the identity roster local to this target. A settings edit can
+	// change the gate and its lists even within this target's batch.
+	policy := collabTargetPolicy{pass: pass, rosterIndex: p.app.collabRosterIndex}
 	return runCollabDelivery(mail, target.contactID, collabDelivery{
 		Enqueue: func(msg sessioncollab.MailMessage, body string, forceFollowup bool) (bool, error) {
-			return p.deliverOne(target, msg, body, forceFollowup)
+			return p.deliverOne(target, msg, body, forceFollowup, policy.settings)
 		},
 		Notify: p.notifySenderOnce,
 		// 任务894：无需行动回执（steer 降级等）走 UI 通知层，不注入模型。
@@ -290,13 +286,9 @@ func (p *sessionCollabPump) deliverToTarget(target sessionCollabTarget) (deliver
 		// Task 225: a settled delivery binds the target's approval prompts to
 		// this sender for the grant window — the task-source registration the
 		// cascade delegate resolves later.
-		OnDelivered: func(msg sessioncollab.MailMessage) { registerCascadeGrant(msg.To, msg.From) },
-		// tl1340: the admission code gate + structured decision log ride the
-		// experimental_collab_admission_gate switch; admit=nil/observ=false
-		// keeps the legacy path byte-identical.
-		Admit:      admit,
-		Observ:     gateOn,
-		TopicLabel: target.topicID,
+		OnDelivered:      func(msg sessioncollab.MailMessage) { registerCascadeGrant(msg.To, msg.From) },
+		RefreshAdmission: policy.refresh,
+		TopicLabel:       target.topicID,
 	})
 }
 
@@ -462,7 +454,7 @@ func (p *sessionCollabPump) silenceSenderNotice(msg sessioncollab.MailMessage, k
 // to address by id. forceFollowup (tl1340) is the admission gate's inferred
 // verdict: the message lands as a queued follow-up regardless of its delivery
 // mode — no mid-turn steer is attempted.
-func (p *sessionCollabPump) deliverOne(target sessionCollabTarget, msg sessioncollab.MailMessage, body string, forceFollowup bool) (bool, error) {
+func (p *sessionCollabPump) deliverOne(target sessionCollabTarget, msg sessioncollab.MailMessage, body string, forceFollowup bool, settings *collabPassSettings) (bool, error) {
 	// Task 309: the idempotency key defaults to content-based (from, thread,
 	// body) — a retried send mints a fresh msg.ID but must dedup onto the
 	// original delivery, and the pump's own redelivery of the same mail lands
@@ -470,7 +462,7 @@ func (p *sessionCollabPump) deliverOne(target sessionCollabTarget, msg sessionco
 	// one key. [agent] session_collab_mail_idempotent_default=false restores
 	// the per-message key (no content dedup).
 	idem := "collab:" + msg.ID
-	if config.SessionCollabMailIdempotentEnabled() {
+	if settings.idempotent {
 		sum := sha256.Sum256([]byte(msg.From + "\x00" + msg.ThreadID + "\x00" + strings.TrimSpace(msg.Body)))
 		idem = "collab:" + msg.From + ":" + msg.ThreadID + ":" + hex.EncodeToString(sum[:8])
 	}
@@ -493,7 +485,9 @@ func (p *sessionCollabPump) deliverOne(target sessionCollabTarget, msg sessionco
 		steered := sessionCollabReceiptSteered(receipt.Disposition)
 		if !steered {
 			log.Printf("[session-collab] steer degraded to follow-up for %s (disposition=%s)", msg.To, receipt.Disposition)
-			p.logSteerDegraded(target, msg, receipt.Disposition)
+			if settings.gate {
+				p.logSteerDegraded(target, msg, receipt.Disposition)
+			}
 		}
 		return steered, nil
 	}
@@ -526,7 +520,9 @@ func (p *sessionCollabPump) deliverOne(target sessionCollabTarget, msg sessionco
 	steered := sessionCollabReceiptSteered(receipt.Disposition)
 	if !steered {
 		log.Printf("[session-collab] steer degraded to follow-up for %s (disposition=%s)", msg.To, receipt.Disposition)
-		p.logSteerDegraded(target, msg, receipt.Disposition)
+		if settings.gate {
+			p.logSteerDegraded(target, msg, receipt.Disposition)
+		}
 	}
 	return steered, nil
 }
@@ -536,9 +532,6 @@ func (p *sessionCollabPump) deliverOne(target sessionCollabTarget, msg sessionco
 // detail lives here; the caller's degraded record names the outcome class).
 // Gate-off pump passes emit nothing new.
 func (p *sessionCollabPump) logSteerDegraded(target sessionCollabTarget, msg sessioncollab.MailMessage, disposition string) {
-	if !collabAdmissionGateEnabled() {
-		return
-	}
 	logDeliveryDecision(slog.LevelWarn, "degraded", "steer_admission_degraded", target.contactID, target.topicID,
 		"msg_id", msg.ID, "from", msg.From, "disposition", disposition)
 }

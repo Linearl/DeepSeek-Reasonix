@@ -675,9 +675,8 @@ func (c *Config) SetSessionCollabBackground(enabled bool) error {
 // SessionCollabMailIdempotentEnabled reports the task-309 mailbox idempotency
 // default from [agent] config: same-content redeliveries dedup onto the
 // original mail. Load errors degrade to the ON default.
-func SessionCollabMailIdempotentEnabled() bool {
-	cfg, err := Load()
-	if err != nil || cfg == nil {
+func SessionCollabMailIdempotentEnabled(cfg *Config) bool {
+	if cfg == nil {
 		return true
 	}
 	return cfg.Agent.SessionCollabMailIdempotentDefault

@@ -16,7 +16,7 @@ import (
 
 func collabRetryDelay(failures int) time.Duration { return session.CollabRetryDelay(failures) }
 
-func syncCollabInboxMergeMode() { session.SyncCollabInboxMergeMode() }
+func syncCollabInboxMergeMode(cfg *config.Config) { session.SyncCollabInboxMergeMode(cfg) }
 
 func collabBackgroundDelivery() bool { return session.CollabBackgroundDelivery() }
 
@@ -45,10 +45,6 @@ func runCollabDelivery(mail *sessioncollab.MailStore, contactID string, d collab
 func CollabOpenDetachedFromConfig(cfg *config.Config) bool {
 	return session.CollabOpenDetachedFromConfig(cfg)
 }
-
-func collabAdmissionGateEnabled() bool { return session.CollabAdmissionGateEnabled() }
-
-func collabAdmissionLists() (allow, deny []string) { return session.CollabAdmissionLists() }
 
 func resolveCollabAdmissionDecision(msg sessioncollab.MailMessage, roster map[string]sessioncollab.Identity, allow, deny []string) sessioncollab.AdmissionDecision {
 	return session.ResolveCollabAdmissionDecision(msg, roster, allow, deny)
