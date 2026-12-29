@@ -5,6 +5,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { AppBindings } from "../lib/bridge";
 import { HISTORY_AUTO_RETRY_LIMIT } from "../lib/historyAutoRetry";
+import { getTranscriptStore } from "../lib/transcriptStore";
 import { useController } from "../lib/useController";
 import { verifyDeferredHistoryCloseRace, verifyStaleHistoryFingerprint } from "./deferred-history-close-race";
 import { historySliceFromMessages } from "./mockHistorySlice";
@@ -165,6 +166,7 @@ const forkResultGate = deferred<void>();
 const staleForkResultGate = deferred<void>();
 const staleForkReassertGGate = deferred<void>();
 const historyCalls: string[] = [];
+let metaFCalls = 0;
 let historyLCalls = 0;
 let historyMCalls = 0;
 let historyNCalls = 0;
@@ -180,6 +182,7 @@ let newSessionCalls = 0;
 const newSessionTargets: string[] = [];
 let replayPendingPromptCalls = 0;
 let failSetActiveFor = "";
+const rejectedActivations: string[] = [];
 let failedReopenPath: string | undefined;
 let holdNextForkResult = false;
 let forkStarted = false;
@@ -218,6 +221,7 @@ window.go = {
       RegisterNavigationIntent: async () => {},
       ListTabs: async () => currentTabs(),
       MetaForTab: async (tabID: string) => {
+        if (tabID === tabF.id) metaFCalls += 1;
         if (tabID === "tab-h" && holdNextMetaForH) {
           metaHCalls += 1;
           holdNextMetaForH = false;
@@ -245,10 +249,12 @@ window.go = {
       CheckpointsForTab: async () => checkpoints,
       HistoryForTab: async (tabID: string) => {
         historyCalls.push(tabID);
-        if (tabID === "tab-o") { failSetActiveFor = "tab-a"; throw new Error("history failed at /private/session.jsonl"); }
+        // A speculative read of O must not re-arm the focus failure on A.
+        if (tabID === "tab-o") throw new Error("history failed at /private/session.jsonl");
         if (tabID === "tab-b") return historyB.promise;
         if (tabID === "tab-d") return historyD.promise;
         if (tabID === "tab-e") return [userMessage("fork E")];
+        if (tabID === "tab-f") return [userMessage("history F")];
         if (tabID === "tab-g") return [userMessage("history G")];
         if (tabID === "tab-h" && holdNextHistoryForH) {
           holdNextHistoryForH = false;
@@ -392,7 +398,10 @@ window.go = {
           staleForkReassertGStarted = true;
           await staleForkReassertGGate.promise;
         }
-        if (tabID === failSetActiveFor) throw new Error("persist failed");
+        if (tabID === failSetActiveFor) {
+          rejectedActivations.push(tabID);
+          throw new Error("persist failed");
+        }
         backendActiveId = tabID;
       },
       CancelTab: async (tabID: string) => {
@@ -580,6 +589,7 @@ await act(async () => {
   await flushPromises();
 });
 eq(controller?.activeTabId, "tab-f", "first rapid switch activates the slow target optimistically");
+ok(!historyCalls.includes("tab-f"), "F does not read history before activation or a later switch");
 let switchToG: Promise<TabMeta[] | undefined> | undefined;
 await act(async () => {
   switchToG = controller?.switchTab("tab-g", tabG);
@@ -588,6 +598,12 @@ await act(async () => {
 });
 eq(controller?.activeTabId, "tab-g", "second rapid switch wins immediately");
 eq(backendActiveId, "tab-g", "second rapid switch activates the backend");
+// G may warm F in the transcript store, but F's activation is still blocked.
+// A resident page must not be applied to either surface by the stale completion.
+const fResident = getTranscriptStore().isResident(tabF.id, tabF.sessionPath!);
+eq(historyCalls.filter(id => id === tabF.id).length, fResident ? 1 : 0, "only a store warm-up can read F while G activates");
+eq(controller?.itemsForTab(tabF.id)?.length ?? 0, 0, "warming F does not populate its transcript");
+const historyCallsBeforeLateF = historyCalls.length;
 await act(async () => {
   setActiveFGate.resolve();
   await switchToF;
@@ -595,7 +611,11 @@ await act(async () => {
 });
 eq(controller?.activeTabId, "tab-g", "late completion from the first rapid switch does not replace the visible tab");
 eq(backendActiveId, "tab-g", "late completion from the first rapid switch reasserts the last-clicked backend tab");
-ok(!historyCalls.includes("tab-f"), "late completion from the first rapid switch does not hydrate the stale target");
+ok(!historyCalls.slice(historyCallsBeforeLateF).includes("tab-f"), "late completion from the first rapid switch starts no history read for F");
+eq(metaFCalls, 0, "the stale F switch never starts metadata hydration");
+eq(controller?.itemsForTab(tabF.id)?.length ?? 0, 0, "late completion from the first rapid switch does not hydrate the stale target");
+ok(controller?.state.items.some(item => item.kind === "user" && item.text === "history G") ?? false, "G keeps its own transcript");
+ok(!controller?.state.items.some(item => item.kind === "user" && item.text === "history F"), "F never overwrites or joins G's transcript");
 
 await act(async () => {
   await controller?.switchTab("tab-a", tabA);
@@ -615,18 +635,27 @@ eq(historyCalls.length, historyCallsBeforeFailedSwitch, "failed backend tab swit
 failSetActiveFor = "";
 
 const activeCallsBeforeHistoryFailure = setActiveCalls;
+const rejectedBeforeHistoryFailure = rejectedActivations.length;
+// Fail A only during O's automatic rollback. O's history remains unreadable
+// even after the user can explicitly activate A again.
+failSetActiveFor = tabA.id;
 await act(async () => { await controller?.switchTab("tab-o", tabO); await flushPromises(); });
 // Wait through the bounded history retries and the failed backend restore.
 await waitFor("failed history and failed source restore settle on target", () =>
   controller?.activeTabId === "tab-o" && Boolean(controller.state.hydrateError) && !controller.state.backendActivationPending, 100);
 eq(historyCalls.filter((id) => id === "tab-o").length, 1 + HISTORY_AUTO_RETRY_LIMIT, "target history exhausts its automatic retries");
 eq(setActiveCalls, activeCallsBeforeHistoryFailure + 2, "target activation and failed source activation both reached the backend");
+eq(rejectedActivations.slice(rejectedBeforeHistoryFailure).join(","), tabA.id, "only the automatic focus restore to A failed");
 eq(failedReopenPath, tabA.sessionPath, "failed focus restore also tried reopening the source session");
 eq(controller?.activeTabId, "tab-o", "failed source rebind does not falsely restore the frontend source");
 eq(backendActiveId, "tab-o", "failed source rebind keeps frontend and backend on the same target");
 failSetActiveFor = "";
 await act(async () => { await controller?.switchTab("tab-a", tabA); await flushPromises(); });
+eq(backendActiveId, tabA.id, "a fresh switch after failed rollback also restores backend focus to A");
+eq(setActiveCalls, activeCallsBeforeHistoryFailure + 3, "explicit return to A needs one fresh activation");
+eq(rejectedActivations.length, rejectedBeforeHistoryFailure + 1, "a background read of O cannot reject the new activation");
 await waitFor("tab-a restored after failed source rebind", () => controller?.activeTabId === "tab-a");
+ok(controller?.state.items.some(item => item.kind === "user" && item.text === "cached A") ?? false, "A restores its own transcript after the failed rebind");
 
 await act(async () => {
   for (const handler of eventHandlers) handler({ kind: "phase", text: "Planner is thinking", tabId: "tab-a" });

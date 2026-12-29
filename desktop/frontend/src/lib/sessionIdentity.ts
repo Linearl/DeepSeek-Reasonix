@@ -6,6 +6,11 @@ export function sameGeneration(a?: number, b?: number): boolean {
   return (a ?? 0) === (b ?? 0);
 }
 
+// A delayed tab snapshot can predate a move to a different file.
+export function olderSessionGeneration(current: Binding | undefined, incoming: Binding): boolean {
+  return (incoming.sessionGeneration ?? 0) < (current?.sessionGeneration ?? 0);
+}
+
 /** True when a hydrate started for loadPath/loadGen still matches live meta. */
 export function hydrateIdentityCurrent(
   loadPath: string,
@@ -24,11 +29,14 @@ export function hydrateIdentityCurrent(
 // tl1403: a push for another path may be a delayed emission from the
 // outgoing controller. Only a strictly newer generation establishes a move.
 // A same-path move needs the same protection, even with identical fingerprints.
-export function sessionRefresh(current: Binding | undefined, incoming: Binding): "merge" | "move" | "ignore" {
+export function sessionRefresh(current: Binding | undefined, incoming: Binding, pageApplied = false): "merge" | "move" | "ignore" {
   const path = current?.sessionPath?.trim();
   if (!path || incoming.sessionPath === undefined) return "merge";
   const next = incoming.sessionPath.trim();
   const delta = (incoming.sessionGeneration ?? 0) - (current?.sessionGeneration ?? 0);
+  // continuePathForOpen can resolve a parent to its continuation without
+  // bumping the generation. Only the explicit open already delivered its page.
+  if (pageApplied && next && delta === 0) return "merge";
   if (next && delta > 0) return "move";
   return next === path && delta === 0 ? "merge" : "ignore";
 }

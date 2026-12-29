@@ -5,6 +5,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { AppBindings } from "../lib/bridge";
 import { HISTORY_AUTO_RETRY_LIMIT } from "../lib/historyAutoRetry";
+import { sessionPipelineDiagnostics } from "../lib/sessionDiagnostics";
 import { getTranscriptStore } from "../lib/transcriptStore";
 import { useController } from "../lib/useController";
 import { historySliceFromMessages } from "./mockHistorySlice";
@@ -132,6 +133,7 @@ const jobs: JobView[] = [];
 const checkpoints: CheckpointMeta[] = [];
 const tabA = tabMeta("tab-a", 1, true);
 const tabO = tabMeta("tab-o", 1);
+const continuation = { ...tabO, sessionPath: "/repo/tab-o/sessions/continued.jsonl", sessionGeneration: 5 };
 const tabP: TabMeta = { ...tabMeta("tab-p", 0), sessionGeneration: undefined, sessionRevision: 7, sessionDigest: "stable" };
 const tabsById = new Map([tabA, tabO, tabP].map((tab) => [tab.id, tab]));
 const metaHandlers: Array<(event: TabMetaRefreshEvent) => void> = [];
@@ -203,7 +205,12 @@ window.go = {
         pHistory = restoredPage.promise;
         return { ...tabsById.get(tabP.id)!, active: true };
       },
-      ResumeSessionPageForTab: async () => {
+      ResumeSessionPageForTab: async (id: string, path: string) => {
+        if (id === tabO.id) {
+          eq(path, "/repo/tab-o/sessions/parent.jsonl", "resume requests the parent file");
+          tabsById.set(id, continuation);
+          return { messages: [userMessage("continued O")], startTurn: 1, endTurn: 1, totalTurns: 1, hasOlder: false };
+        }
         const resumed = { ...tabP, sessionGeneration: 4 };
         tabsById.set(tabP.id, resumed);
         pushMeta(resumed);
@@ -409,6 +416,81 @@ await act(async () => {
 ok(shows("P4") && controller?.state.meta?.sessionGeneration === 4, "post-resume metadata binds the already delivered page");
 eq(pReads, beforeResume, "resume does not read the same page twice");
 eq(mixedRenders.length, 0, `no render pairs new identity with old rows or placeholders: ${mixedRenders.join(",")}`);
+// The click still knows O/3. ListTabs discovers O/4 at the SAME path and
+// the follow (rather than switch-tab) owns the failing read.
+await select(tabA);
+await waitFor("A ready before follow", () => shows("history A") && !controller?.state.hydrating);
+const o4 = { ...tabO, sessionGeneration: 4 };
+tabsById.set(tabO.id, o4);
+const failedFollow = deferred<HistoryMessage[]>();
+heldTabOHistory = failedFollow.promise;
+const beforeFollow = heldHistoryReads;
+let followSwitch: Promise<TabMeta[] | undefined> | undefined;
+await act(async () => {
+  followSwitch = controller?.switchTab(tabO.id, reboundTabOGenerationThree);
+  await flushPromises();
+});
+await waitFor("same-path follow started", () => controller?.state.hydrateReason === "session-follow" && heldHistoryReads > beforeFollow);
+eq(controller?.state.meta?.sessionGeneration, 4, "runtime reconciliation follows generation four");
+eq(controller?.state.items.length, 0, "the superseded click leaves no old rows during follow");
+await act(async () => {
+  failedFollow.reject(new Error("O4 follow failed"));
+  await failedFollow.promise.catch(() => {});
+});
+await waitFor("A restored after follow failure", () => controller?.activeTabId === tabA.id, 100);
+await followSwitch;
+eq(heldHistoryReads, beforeFollow + 1 + HISTORY_AUTO_RETRY_LIMIT, "failed follow uses one retry budget");
+eq(backendActiveId, tabA.id, "failed follow restores backend focus to A");
+ok(shows("history A") && !controller?.state.backendActivationPending && !controller?.state.hydrating, "A is visible and usable again");
+eq(sessionPipelineDiagnostics().activation?.outcome, "failed", "the failed click has a terminal activation record");
+
+// Hold the O/4 runtime snapshot across a push to another file. The bridge
+// reads by tab id, so following that stale path would cache O/5 under O/4.
+const delayedList = deferred<TabMeta[]>();
+heldListTabs = delayedList.promise;
+heldListTabsStarted = false;
+let delayedSwitch: Promise<TabMeta[] | undefined> | undefined;
+await act(async () => {
+  delayedSwitch = controller?.switchTab(tabO.id, o4);
+  await flushPromises();
+});
+await waitFor("delayed runtime snapshot", () => heldListTabsStarted && backendActiveId === tabO.id);
+const oldTabs = currentTabs();
+const parent = { ...tabO, sessionGeneration: 5, sessionPath: "/repo/tab-o/sessions/parent.jsonl" };
+tabsById.set(tabO.id, parent);
+heldTabOHistory = Promise.resolve([userMessage("parent O")]);
+await act(async () => { pushMeta(parent); });
+await waitFor("parent page before stale ListTabs", () => shows("parent O") && !controller?.state.hydrating);
+const beforeStale = heldHistoryReads;
+await act(async () => { delayedList.resolve(oldTabs); await delayedSwitch; await flushPromises(); });
+eq(controller?.state.meta?.sessionPath, parent.sessionPath, "late runtime snapshot cannot reinstall the previous path");
+eq(controller?.state.meta?.sessionGeneration, 5, "late runtime snapshot cannot roll back the generation");
+eq(heldHistoryReads, beforeStale, "late runtime snapshot triggers no stale-path read");
+ok(shows("parent O") && !controller?.state.hydrating, "pushed history survives stale reconciliation");
+eq(sessionPipelineDiagnostics().activation?.outcome, "ready", "a successful replacement settles the original click");
+heldListTabs = Promise.resolve(oldTabs);
+await act(async () => { await controller?.syncActiveTab(false); await flushPromises(); });
+eq(controller?.state.meta?.sessionPath, parent.sessionPath, "a delayed active-tab sync also rejects the lower generation");
+eq(heldHistoryReads, beforeStale, "active-tab sync does not read the retired path");
+await select(tabA);
+await select(o4);
+await waitFor("stale sidebar click settled", () => !controller?.state.hydrating);
+eq(controller?.state.meta?.sessionPath, parent.sessionPath, "a stale sidebar click keeps the newer file");
+eq(getTranscriptStore().peek(tabO.id, o4.sessionPath!), undefined, "the old path never caches the new file's rows");
+
+// An unsolicited same-generation path change stays fenced. The explicit
+// resume, however, has already delivered the continuation's authoritative page.
+await act(async () => { pushMeta(continuation); await flushPromises(); });
+eq(controller?.state.meta?.sessionPath, parent.sessionPath, "a same-generation push cannot redirect history");
+const beforeContinuation = heldHistoryReads;
+await act(async () => {
+  const commit = await controller?.resumeSession(parent.sessionPath, tabO.id)?.surfaceReady;
+  eq(commit?.outcome, "ready", "resuming a parent settles on its continuation");
+});
+eq(controller?.state.meta?.sessionPath, continuation.sessionPath, "resume binds the actual continuation path");
+eq(controller?.state.meta?.sessionGeneration, 5, "continuation keeps the same generation");
+ok(shows("continued O") && !shows("parent O"), "only the directly returned continuation page is visible");
+eq(heldHistoryReads, beforeContinuation, "no duplicate history request after explicit resume");
 await act(async () => { root.unmount(); });
 dom.window.close();
 

@@ -24,9 +24,13 @@ function ok(value: boolean, label: string) {
 }
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
+import { sameGeneration } from "../lib/sessionIdentity";
 const controller = read("../lib/useController.ts");
 
 console.log("\ntask 384 running-state history unlock");
+
+ok(sameGeneration(undefined, 0) && sameGeneration(2, 2), "zero or matching generation accepted");
+ok(!sameGeneration(undefined, 1) && !sameGeneration(3, 2), "older generations rejected");
 
 // Slice out the loadOlderHistory function body for gate-level assertions.
 {
@@ -63,7 +67,7 @@ console.log("\ntask 384 running-state history unlock");
     // monotonic-revision tolerance (tail growth) + session-generation equality
     // (rebase/swap still reject) — same position, safer dimension.
     ["revisionCompat(sessionRevision, currentRevision)", "revision monotonic-compat fingerprint"],
-    ["current.meta.sessionGeneration === sessionGeneration", "session-generation identity"],
+    ["sameGeneration(sessionGeneration, current.meta?.sessionGeneration)", "session-generation identity"],
     ["loadOlder(targetTabId, targetTurn, trigger, true)", "identity-retry (task 101)"],
     ['"history_older_exhausted"', "exhausted single source (task 255)"],
   ];

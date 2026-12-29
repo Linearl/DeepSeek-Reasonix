@@ -83,7 +83,7 @@ import { isHostRecoveryGuidance } from "./hostRecoverySteer";
 import { activeTabHydrationPlan, callerSkipOwesFreshnessGate, canAdoptUnboundLiveSurface, countSameIdDuplicates, duplicateLiveItemIds, explainReusableCache, fillChunkStartTurn, fingerprintMatchesMeta, hasResidentSnapshotForEmptySurface, hasReusableCachedTranscript, HISTORY_FILL_CHUNK_ITEMS, HISTORY_TAIL_FIRST_TURNS, hydratedHistoryApplyMode, isStaleResidentProjection, openTopicCache, planHistoryFillChunks, projectionNewerThanResident, residentPageHeavy, residentSurfaceFresh, retainedLiveTail, sameSessionHydrateIdentity, sameSessionPlaceholderItems, sessionChangedReloadNeeded, shouldPreferResidentHistory, type HydrateSurfacePolicy } from "./hydrateHistoryApply";
 import { effectiveMaxResidentSessions } from "./resourceBudgets";
 import { prefetchMruTabs, type PrefetchCandidate } from "./transcriptPrefetch";
-import { hydrateIdentityCurrent, sameGeneration, sessionRefresh } from "./sessionIdentity";
+import { hydrateIdentityCurrent, olderSessionGeneration, sameGeneration, sessionRefresh } from "./sessionIdentity";
 import { historyPageRequestBudget } from "./historyPaging";
 import { createUniqueItemIDAllocator } from "./historyItemIds";
 import { withRemoteProviderUnreachable, withRemoteTurnInterrupted } from "./remoteTurnState";
@@ -5101,7 +5101,7 @@ export function useController() {
     const meta = await app.MetaForTab(tabId).catch(() => undefined);
     if (!metaRefreshCurrent(tabId, seq)) return undefined;
     const current = statesRef.current.get(tabId);
-    const change = meta && sessionRefresh(current?.meta, meta);
+    const change = meta && sessionRefresh(current?.meta, meta, pageApplied);
     if (change === "ignore") return undefined;
     if (meta && change === "move" && !pageApplied) {
       if (current?.hydrateReason !== "resume-session") await followMoveRef.current?.(tabId, meta);
@@ -6236,7 +6236,9 @@ export function useController() {
 
   const activeTabFromBackend = useCallback(async (): Promise<{ tab: TabMeta | undefined; authoritative: boolean }> => {
     const tabs = asArray(await app.ListTabs().catch(() => [] as TabMeta[]));
-    for (const tab of tabs) listedSessionIdentityByTabRef.current.set(tab.id, tab);
+    for (const tab of tabs) {
+      if (!olderSessionGeneration(statesRef.current.get(tab.id)?.meta, tab)) listedSessionIdentityByTabRef.current.set(tab.id, tab);
+    }
     const backendActive = tabs.find((tab) => tab.active);
     if (backendActive) {
       return { tab: backendActive, authoritative: true };
@@ -6311,7 +6313,7 @@ export function useController() {
     const { tab: active, authoritative } = await activeTabFromBackend();
     lastSyncAuthoritativeRef.current = authoritative;
     if (!active) return undefined;
-    if (!isNavigationIntentCurrent(expectedNavigationSeq)) return active.id;
+    if (!isNavigationIntentCurrent(expectedNavigationSeq) || olderSessionGeneration(statesRef.current.get(active.id)?.meta, active)) return active.id;
     // When guard is true, skip if the frontend already settled on a
     // different tab while we were fetching — this prevents fire-and-forget
     // calls from mount/onReady from overwriting a user-initiated tab switch
@@ -6354,7 +6356,7 @@ export function useController() {
     const local = statesRef.current.get(tabId);
     const localPath = (local?.meta?.sessionPath ?? "").trim();
     if (!localPath || !local?.meta || sameSessionHydrateIdentity(target, local.meta)) return false;
-    if (local.hydrateReason === "resume-session" || (path === localPath && (target.sessionGeneration ?? 0) < (local.meta.sessionGeneration ?? 0))) return false;
+    if (local.hydrateReason === "resume-session" || olderSessionGeneration(local.meta, target)) return false;
     reportFrontendLog("session-monitor", "session move follow", `tab=${tabId} from=${localPath} to=${path}`, "info");
     sessionMoveAtByTab.current.set(tabId, Date.now());
     try {
@@ -6389,14 +6391,15 @@ export function useController() {
     const snapshotAt = promptEventClock();
     const tabs = asArray(await app.ListTabs().catch(() => [] as TabMeta[]));
     const tab = tabs.find((candidate) => candidate.id === tabId);
-    if (!tab) return undefined;
-    if (tab.runtime?.epoch) runtimeEpochByTabRef.current.set(tabId, tab.runtime.epoch);
     const local = statesRef.current.get(tabId);
+    if (!tab || olderSessionGeneration(local?.meta, tab)) return undefined;
+    if (tab.runtime?.epoch) runtimeEpochByTabRef.current.set(tabId, tab.runtime.epoch);
     const needsInitialLoad = !local?.meta;
     // tl1403: the authoritative path differing from the surface identity is
     // the split itself — follow it BEFORE the missed-turn judgement, which
     // would otherwise read the split's silence as a dead turn and reset.
     const followed = await followSessionMoveForTab(tabId, tab);
+    if (olderSessionGeneration(statesRef.current.get(tabId)?.meta, tab)) return undefined;
     // A landed follow already reset the per-tab state; the pre-follow `local`
     // snapshot must not feed the missed-turn judgement (it would double-reset).
     const localAfterFollow = followed ? statesRef.current.get(tabId) : local;
@@ -8510,17 +8513,18 @@ export function useController() {
     // A listed tab alone does not bind a live tail. Only the surface metadata
     // can authorize persisted rows, placeholders or a resident snapshot.
     const currentTargetIdentity = previousTarget?.meta;
-    if (optimisticTab && currentTargetIdentity?.sessionPath === optimisticTab.sessionPath &&
-        (currentTargetIdentity?.sessionGeneration ?? 0) > (optimisticTab.sessionGeneration ?? 0)) {
-      optimisticTab = { ...optimisticTab, sessionGeneration: currentTargetIdentity?.sessionGeneration,
-        sessionRevision: currentTargetIdentity?.sessionRevision, sessionDigest: currentTargetIdentity?.sessionDigest };
+    if (optimisticTab && currentTargetIdentity && olderSessionGeneration(currentTargetIdentity, optimisticTab)) {
+      optimisticTab = { ...optimisticTab, sessionPath: currentTargetIdentity.sessionPath, sessionGeneration: currentTargetIdentity.sessionGeneration,
+        sessionRevision: currentTargetIdentity.sessionRevision, sessionDigest: currentTargetIdentity.sessionDigest };
     }
     const targetIdentity = optimisticTab ?? currentTargetIdentity;
     const targetSessionPath = targetIdentity?.sessionPath;
     const targetSessionRevision = targetIdentity?.sessionRevision;
     const targetSessionDigest = targetIdentity?.sessionDigest;
     const targetSessionGeneration = targetIdentity?.sessionGeneration;
-    const sameSession = sameSessionHydrateIdentity(targetIdentity, currentTargetIdentity);
+    // Only a cold tab has no rows to misattribute. Matching the listed binding
+    // there avoids a second reset wiping the running status just reconciled.
+    const sameSession = sameSessionHydrateIdentity(targetIdentity, previousTarget ? currentTargetIdentity : listedSessionIdentityByTabRef.current.get(tabId));
     const targetState = sameSession ? previousTarget : undefined;
     const optimisticStatus = optimisticTab ? backendStatusFromRuntimeMeta(optimisticTab) : undefined;
     // 任务726：活动轮不走本地快照，交给共享 hydrate 做指纹对账、有界重试和 rebase。
@@ -8647,8 +8651,11 @@ export function useController() {
         const tabs = await reconcileTabRuntime(tabId, { hydrateSessionData: false, refreshAncillary: false });
         if (!isNavigationIntentCurrent(navigationSeq)) return tabs;
         const bound = statesRef.current.get(tabId)?.meta;
-        if (!hydrateIdentityCurrent(targetSessionPath ?? "", targetSessionGeneration, bound?.sessionPath, bound?.sessionGeneration)) return tabs;
-        const hydration = loadSessionDataForTab(tabId, false, "switch-tab", {
+        // A follow may have finished (even with hydrateError) or still be in flight.
+        // Settle the click against that read, without restarting the superseded one.
+        const hydration = !hydrateIdentityCurrent(targetSessionPath ?? "", targetSessionGeneration, bound?.sessionPath, bound?.sessionGeneration)
+          ? sessionLoadInFlight.current.get(tabId)?.promise ?? Promise.resolve()
+          : loadSessionDataForTab(tabId, false, "switch-tab", {
           // Local rows are not the same thing as a history page. A tab that is mid-stream has
           // items - the streaming turn's own rows - but nothing behind them, so treating any
           // local item as "history is already here" skips the fetch outright and leaves the live
