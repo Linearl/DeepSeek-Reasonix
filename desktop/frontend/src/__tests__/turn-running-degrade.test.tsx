@@ -12,7 +12,7 @@ import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { AppBindings, TabMeta, WireEvent } from "../lib/bridge";
-import { LocaleProvider } from "../lib/i18n";
+import { getLocale, LocaleProvider, preloadDetectedLocale } from "../lib/i18n";
 import { useController } from "../lib/useController";
 import { enqueueInboxGuidanceForActiveTurn } from "../lib/inboxGuidanceSubmit";
 
@@ -162,10 +162,22 @@ async function reset() {
   document.body.innerHTML = "<div id=\"root\"></div>";
 }
 
-const DEGRADE_NOTICE = (kind: "steer" | "queued") =>
-  kind === "steer"
-    ? "↪ Turn in progress: your message joined the current task as mid-turn guidance"
-    : "↪ Turn in progress: your message is queued and will be sent when the turn finishes";
+// Pin the full destination text independently of the translator's fallback.
+const expectedNotices = {
+  en: {
+    steer: "↪ Turn in progress: your message joined the current task as mid-turn guidance",
+    queued: "↪ Turn in progress: your message is queued and will be sent when the turn finishes",
+  },
+  zh: {
+    steer: "↪ turn 正在运行：消息已作为补充指示加入当前任务",
+    queued: "↪ turn 正在运行：消息已排队，将在本轮结束后自动发出",
+  },
+  "zh-TW": {
+    steer: "↪ turn 執行中：訊息已作為補充指示加入目前任務",
+    queued: "↪ turn 執行中：訊息已排隊，將在本輪結束後自動發出",
+  },
+} as const;
+const DEGRADE_NOTICE = (kind: "steer" | "queued") => expectedNotices[getLocale()][kind];
 
 async function main() {
   const dom = new JSDOM("<!doctype html><html><body><div id=\"root\"></div></body></html>", { url: "http://localhost/", pretendToBeVisual: true });
@@ -182,6 +194,8 @@ async function main() {
     IS_REACT_ACT_ENVIRONMENT: true,
   });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: dom.window.navigator });
+  // Match main.tsx: even English loads asynchronously since tl2116.
+  await preloadDetectedLocale();
   globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
   globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window);
   (globalThis as { ResizeObserver?: unknown }).ResizeObserver = class {
