@@ -887,13 +887,7 @@ func (a *App) coldHistorySliceRead(sessionDir, sessionPath string, req HistorySl
 			}
 			return emptyHistorySlice(), fmt.Errorf("history cold read deferred: oversize transcript (%d bytes) is not decoded while inactive", historyColdArtifactBytes(sessionPath))
 		}
-		var messages []provider.Message
-		var state agent.PersistedState
-		var repairable bool
-		var loadErr error
-		tr.run("cold-eventlog", func() {
-			messages, state, repairable, loadErr = tr.startupReads().LoadSessionDisplayMessages(sessionPath)
-		})
+		messages, state, repairable, loadErr := tr.loadColdEventLog(sessionPath)
 		if loadErr != nil {
 			return emptyHistorySlice(), loadErr
 		}
@@ -925,17 +919,10 @@ func (a *App) coldHistorySliceRead(sessionDir, sessionPath string, req HistorySl
 		if historyColdDecodeOversize(sessionPath) {
 			return emptyHistorySlice(), errors.Join(scanErr, fmt.Errorf("history cold read deferred: oversize transcript (%d bytes) is not decoded while inactive", historyColdArtifactBytes(sessionPath)))
 		}
-		// The bounded scanner rejects malformed or exceptionally large single
-		// records before allocating without limit. A legacy transcript still
-		// remains readable through the ordinary authoritative loader, then gets
-		// a file-exact index in the background for subsequent opens.
-		var messages []provider.Message
-		var state agent.PersistedState
-		var repairable bool
-		var loadErr error
-		tr.run("cold-eventlog", func() {
-			messages, state, repairable, loadErr = tr.startupReads().LoadSessionDisplayMessages(sessionPath)
-		})
+		// The bounded scanner may reject malformed or oversized records.
+		// Read legacy transcripts via the authoritative loader and rebuild
+		// the file-exact index in the background for subsequent opens.
+		messages, state, repairable, loadErr := tr.loadColdEventLog(sessionPath)
 		if loadErr != nil {
 			return emptyHistorySlice(), errors.Join(scanErr, loadErr)
 		}

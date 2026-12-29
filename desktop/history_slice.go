@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"reasonix/desktop/internal/desktop/silenttrace"
@@ -644,14 +643,7 @@ func historyIndexTimestampValidWithReads(indexPath, sessionPath string, transcri
 	if !verifyEqual {
 		return true
 	}
-	scanned, err := reads.ScanSessionDisplayIndex(sessionPath)
-	matches := err == nil && scanned.TranscriptSize == idx.TranscriptSize && scanned.MessageCount == idx.MessageCount && scanned.ContentDigest == idx.ContentDigest
-	if matches {
-		if err := agent.WriteSessionDisplayIndex(indexPath, idx); err != nil {
-			slog.Debug("desktop: history display index tie republish failed", "path", sessionPath, "err", err)
-		}
-	}
-	return matches
+	return verifyHistoryIndexTimestampTie(indexPath, sessionPath, idx, reads)
 }
 
 func coldHistorySliceSource(sessionPath string, idx *agent.SessionDisplayIndex) *historySliceSource {

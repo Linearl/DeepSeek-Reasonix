@@ -390,11 +390,9 @@ func BootTimelineEmitSummary(trigger string) bool {
 	return true
 }
 
-// bootSummaryAttrsLocked renders the summary payload (caller holds mu) as
-// slog attrs. Missing segments are omitted rather than zero-filled so the
-// line stays readable; p50/p95 cover successful legs only (failures are
-// counted, not averaged in).
-func bootSummaryAttrsLocked(obs *BootTimeline) []any {
+// The legacy wall freezes at summary emission. First-message milestones
+// retain their own launch origin even when reported after that point.
+func bootTimingAttrsLocked(obs *BootTimeline) []any {
 	attrs := make([]any, 0, 24)
 	wall := obs.wallMs
 	if !obs.emitted {
@@ -405,6 +403,15 @@ func bootSummaryAttrsLocked(obs *BootTimeline) []any {
 	if obs.first.origin > 0 {
 		attrs = append(attrs, "origin_to_boot_init_ms", obs.startedAt.UnixMilli()-obs.first.origin)
 	}
+	return attrs
+}
+
+// bootSummaryAttrsLocked renders the summary payload (caller holds mu) as
+// slog attrs. Missing segments are omitted rather than zero-filled so the
+// line stays readable; p50/p95 cover successful legs only (failures are
+// counted, not averaged in).
+func bootSummaryAttrsLocked(obs *BootTimeline) []any {
+	attrs := bootTimingAttrsLocked(obs)
 	attrs = append(attrs, "tabs", obs.tabs)
 	if summary := renderMarksLocked(obs); summary != "" {
 		attrs = append(attrs, "marks", summary)

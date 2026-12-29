@@ -78,6 +78,27 @@ func startupReads(ctx context.Context) *StartupReads {
 	return b
 }
 
+func readReplayRescue(ctx context.Context, r io.ReaderAt, buf []byte, offset int64) error {
+	n, err := r.ReadAt(buf, offset)
+	if b := startupReads(ctx); b != nil && n > 0 {
+		b.files++
+		b.rescue += int64(n)
+	}
+	return err
+}
+
+func limitedReplayReader(ctx context.Context, r io.Reader, maxBytes, from int64) *io.LimitedReader {
+	limited := &io.LimitedReader{R: &contextReader{ctx: ctx, reader: r}, N: maxBytes + 1 - from}
+	if b := startupReads(ctx); b != nil {
+		bytes := &b.full
+		if from > 0 {
+			bytes = &b.tail
+		}
+		limited.R = &startupDecoderReader{Reader: limited.R, batch: b, bytes: bytes}
+	}
+	return limited
+}
+
 // Only count bytes returned by instrumented body readers, including retries
 // and partial reads. Excludes probes, index/sidecar I/O, refreshes, archives
 // and physical disk traffic. files counts nonempty streams, including repeats.

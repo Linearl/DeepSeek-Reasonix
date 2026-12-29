@@ -244,12 +244,7 @@ func replayFromTrailingReplace(ctx context.Context, path string, limits sessionR
 		read = info.Size()
 	}
 	buf := make([]byte, read)
-	n, err := f.ReadAt(buf, info.Size()-read)
-	if b := startupReads(ctx); b != nil && n > 0 {
-		b.files++
-		b.rescue += int64(n)
-	}
-	if err != nil {
+	if err := readReplayRescue(ctx, f, buf, info.Size()-read); err != nil {
 		return sessionEventReplay{}, false
 	}
 	// Drop the partial trailing line (the file is append-only jsonl).
@@ -710,14 +705,7 @@ func replaySessionEventLogResumed(ctx context.Context, path string, from int64, 
 	// that grows after Stat inside the same byte budget. The resumed form
 	// counts its budget from the resume offset, so the delta decode can never
 	// exceed what a full replay of the same file would have been allowed.
-	limited := &io.LimitedReader{R: &contextReader{ctx: ctx, reader: f}, N: limits.maxBytes + 1 - from}
-	if b := startupReads(ctx); b != nil {
-		bytes := &b.full
-		if from > 0 {
-			bytes = &b.tail
-		}
-		limited.R = &startupDecoderReader{Reader: limited.R, batch: b, bytes: bytes}
-	}
+	limited := limitedReplayReader(ctx, f, limits.maxBytes, from)
 	dec := json.NewDecoder(limited)
 	for {
 		if err := ctx.Err(); err != nil {
@@ -907,10 +895,7 @@ func replaySessionEventLogTailWithContext(ctx context.Context, path string, from
 	// see records the stat never did, which is fine — the next load extends
 	// past them — and a torn mid-write line lands in the damaged branch the
 	// full replay uses for exactly that shape.
-	limited := &io.LimitedReader{R: &contextReader{ctx: ctx, reader: f}, N: limits.maxBytes + 1 - from}
-	if b := startupReads(ctx); b != nil {
-		limited.R = &startupDecoderReader{Reader: limited.R, batch: b, bytes: &b.tail}
-	}
+	limited := limitedReplayReader(ctx, f, limits.maxBytes, from)
 	dec := json.NewDecoder(limited)
 	for {
 		if err := ctx.Err(); err != nil {

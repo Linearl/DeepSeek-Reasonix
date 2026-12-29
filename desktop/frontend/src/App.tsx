@@ -507,7 +507,7 @@ import { setMimoTtsEnabled } from "./lib/mimoTtsPreference";
 // (the old push lived in a hook with zero production callers).
 import { applyCacheTuningFromSettings } from "./lib/cacheTuningEntry";
 import { continueDelivery } from "./lib/deliveryContinue";
-import { activateGoalAndSubmitOnTab } from "./lib/goalSubmit";
+import { activateGoalAndSubmitOnTab, type InitialGoal } from "./lib/goalSubmit";
 import { isChannelSession, taskSessionIDFromPath } from "./app-runtime/sidebarImProjection";
 import { useComposerInsertOwner } from "./app-runtime/useComposerInsert";
 import { isMacOSWorkbenchSidebarTitlebar, normalizeDesktopPlatform } from "./lib/desktopPlatform";
@@ -2073,11 +2073,7 @@ export default function App() {
     displayText: string,
     submitText?: string,
     structured?: StructuredInvocationSubmit,
-    initialGoal?: {
-      goal: string;
-      collaborationMode: CollaborationMode;
-      toolApprovalMode: ToolApprovalMode;
-    },
+    initialGoal?: InitialGoal,
     awaitReceipt?: boolean,
     refSummary?: string,
     composerStarted?: number,
@@ -4893,11 +4889,7 @@ export default function App() {
     displayText: string,
     submitText?: string,
     structured?: StructuredInvocationSubmit,
-    initialGoal?: {
-      goal: string;
-      collaborationMode: CollaborationMode;
-      toolApprovalMode: ToolApprovalMode;
-    },
+    initialGoal?: InitialGoal,
     // tl1342②/③: opt-in receipt wait — only the banner resend channel pays
     // the settlement latency; every other caller keeps the historic
     // dispatch-issued resolution.

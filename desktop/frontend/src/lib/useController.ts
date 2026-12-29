@@ -7392,11 +7392,7 @@ export function useController() {
     submitText = displayText,
     originalText?: string,
     structured?: import("./invocationDisplay").StructuredInvocationSubmit,
-    initialGoal?: {
-      goal: string;
-      collaborationMode: CollaborationMode;
-      toolApprovalMode: ToolApprovalMode;
-    },
+    initialGoal?: import("./goalSubmit").InitialGoal,
     // tl1342②: opting in moves the resolution from "dispatch issued" (the
     // historic fire-and-forget contract every existing awaiter relies on —
     // composer send, undo-resend, goal submit) to "admission receipt or

@@ -623,8 +623,7 @@ func (c *Catalog) indexPathWithReads(ctx context.Context, root Root, path string
 		reads = agent.BeginStartupReads("history_index_single")
 		defer reads.Finish()
 	}
-	session, err := reads.LoadSession(path)
-	c.stats.fullReloads.Add(1)
+	messages, digest, err := c.loadIndexMessages(reads, path, digest)
 	if err != nil {
 		_, _ = c.db.ExecContext(ctx, `INSERT INTO history_sources(path,root,source,scope,workspace_root,content_fingerprint,meta_fingerprint,health,last_error,seen_generation)
             VALUES(?,?,?,?,?,?,?,'corrupt',?,?) ON CONFLICT(path) DO UPDATE SET health='corrupt',last_error=excluded.last_error,
@@ -632,15 +631,6 @@ func (c *Catalog) indexPathWithReads(ctx context.Context, root Root, path string
 			path, root.Path, root.Source, root.Scope, root.WorkspaceRoot, contentFingerprint, metaFingerprint, err.Error(), generation)
 		c.setError(err)
 		return err
-	}
-	messages := session.Snapshot()
-	if digest == "" {
-		h := sha256.New()
-		for _, doc := range documents(messages) {
-			_, _ = h.Write([]byte(doc.terms))
-			_, _ = h.Write([]byte{0})
-		}
-		digest = hex.EncodeToString(h.Sum(nil))
 	}
 	meta, _, _ := agent.LoadBranchMeta(path)
 	lastActivity := max(int64(0), agent.SessionContentModTime(path).UnixMilli())

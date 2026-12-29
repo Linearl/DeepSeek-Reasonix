@@ -162,6 +162,14 @@ type sessionReplayCacheLoadObs struct {
 	start        time.Time
 }
 
+func (obs *sessionReplayCacheLoadObs) noteResumed(fresh os.FileInfo, lastGoodEnd int64, resumeStart time.Time) {
+	obs.reason = replayLoadResumed
+	obs.logBytes = fresh.Size()
+	obs.logModNS = fresh.ModTime().UnixNano()
+	obs.resumedBytes = fresh.Size() - lastGoodEnd
+	obs.resumedMs = time.Since(resumeStart).Milliseconds()
+}
+
 // logSessionReplayCacheLoad emits THE one observation line per read-path load.
 // Single emission point for the whole cache file (the tl2200 source-pin test
 // enforces it). Info level on purpose: desktop.log defaults to Info and the
@@ -533,11 +541,7 @@ func replaySessionEventLogForReadObserved(ctx context.Context, logPath string, l
 				publishSessionEventCursor(ctx, logPath, res, resumedState, sessionTranscriptDigestHex(hasher))
 				sessionReplayCacheHitsResumed.Add(1)
 				msgs, times := copyTranscript(res.msgs, res.times)
-				obs.reason = replayLoadResumed
-				obs.logBytes = fresh.Size()
-				obs.logModNS = fresh.ModTime().UnixNano()
-				obs.resumedBytes = fresh.Size() - entry.lastGoodEnd
-				obs.resumedMs = time.Since(resumeStart).Milliseconds()
+				obs.noteResumed(fresh, entry.lastGoodEnd, resumeStart)
 				res.msgs, res.times = msgs, times
 				res.size = fresh.Size()
 				return res, nil
