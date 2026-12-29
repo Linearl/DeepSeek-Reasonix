@@ -891,7 +891,9 @@ func (a *App) coldHistorySliceRead(sessionDir, sessionPath string, req HistorySl
 		var state agent.PersistedState
 		var repairable bool
 		var loadErr error
-		tr.run("cold-eventlog", func() { messages, state, repairable, loadErr = tr.startupReads().LoadSessionDisplayMessages(sessionPath) })
+		tr.run("cold-eventlog", func() {
+			messages, state, repairable, loadErr = tr.startupReads().LoadSessionDisplayMessages(sessionPath)
+		})
 		if loadErr != nil {
 			return emptyHistorySlice(), loadErr
 		}
@@ -931,7 +933,9 @@ func (a *App) coldHistorySliceRead(sessionDir, sessionPath string, req HistorySl
 		var state agent.PersistedState
 		var repairable bool
 		var loadErr error
-		tr.run("cold-eventlog", func() { messages, state, repairable, loadErr = tr.startupReads().LoadSessionDisplayMessages(sessionPath) })
+		tr.run("cold-eventlog", func() {
+			messages, state, repairable, loadErr = tr.startupReads().LoadSessionDisplayMessages(sessionPath)
+		})
 		if loadErr != nil {
 			return emptyHistorySlice(), errors.Join(scanErr, loadErr)
 		}
