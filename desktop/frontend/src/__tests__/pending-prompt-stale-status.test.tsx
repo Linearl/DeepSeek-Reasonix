@@ -21,7 +21,7 @@ import {
   runtimeSnapshotPredatesPrompt,
   useController,
 } from "../lib/useController";
-import type { AppBindings } from "../lib/bridge";
+import { app, type AppBindings } from "../lib/bridge";
 import type { ContextInfo, EffortInfo, Meta, TabMeta, WireEvent } from "../lib/types";
 
 let passed = 0;
@@ -345,10 +345,10 @@ function deferred<T>() {
   return { promise, resolve: resolvePromise };
 }
 
-async function waitFor(label: string, predicate: () => boolean) {
+async function waitFor(label: string, predicate: () => boolean, intervalMs = 0) {
   for (let attempt = 0; attempt < 50; attempt += 1) {
     await act(async () => {
-      await flushPromises();
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, intervalMs));
     });
     if (predicate()) return;
   }
@@ -370,8 +370,9 @@ function tabMeta(): TabMeta {
     label: "model",
     ready: true,
     runtime: { phase: "ready", epoch: projectedRuntimeEpoch },
-    running: false,
-    cancellable: false,
+    running: backendPending,
+    cancellable: backendPending,
+    pendingPrompt: backendPending,
     mode: "normal",
     toolApprovalMode: "ask",
     tokenMode: "full",
@@ -406,6 +407,8 @@ const effortInfo: EffortInfo = { supported: true, current: "auto", default: "aut
 const eventHandlers: Array<(e: WireEvent) => void> = [];
 const rebuiltHandlers: Array<(tabId?: string, runtimeEpoch?: string) => void> = [];
 let holdNextListTabs: Promise<void> | undefined;
+let listTabsReads = 0;
+let backendPending = false;
 let modeDrain: ReturnType<typeof deferred<string[]>> | undefined;
 let toolApprovalModeDrain: ReturnType<typeof deferred<string[]>> | undefined;
 let composerProfileDrain: ReturnType<typeof deferred<string[]>> | undefined;
@@ -425,12 +428,14 @@ window.go = {
     App: {
       RegisterNavigationIntent: async () => {},
       ListTabs: async () => {
+        listTabsReads++;
+        const snapshot = tabMeta();
         if (holdNextListTabs) {
           const gatePromise = holdNextListTabs;
           holdNextListTabs = undefined;
           await gatePromise;
         }
-        return [tabMeta()];
+        return [snapshot];
       },
       MetaForTab: async () => metaForTab(),
       ContextUsageForTab: async () => context,
@@ -484,6 +489,7 @@ await act(async () => {
 // Remote runtime onto the same surface. The Remote transition must publish its
 // authority before tagged Host events arrive, or the frontend rejects them all
 // as stale Local traffic.
+const beforeFence = listTabsReads;
 const remoteEpochApproval = {
   kind: "approval_request",
   tabId: "tab-a",
@@ -507,9 +513,13 @@ await act(async () => {
   await flushPromises();
 });
 eq(controller?.state.approval, undefined, "the Remote epoch regression fixture resets cleanly");
+// A dropped Remote event schedules its own idle read (300 ms). Finish it
+// before arming another approval, or that valid later read can clear it.
+await waitFor("Remote epoch fence reconciliation", () => listTabsReads > beforeFence, 10);
 
 // A reconciliation fetch starts (its snapshot time is captured now), then the
 // backend attach replays the pending plan approval before the fetch resolves.
+const beforeLive = listTabsReads;
 const gate = deferred<void>();
 holdNextListTabs = gate.promise;
 let syncPromise: Promise<string | undefined> | undefined;
@@ -543,12 +553,10 @@ await act(async () => {
 eq(controller?.state.approval?.id, undefined, "a snapshot fetched after the prompt event still reconciles a dead prompt");
 eq(controller?.state.running, false, "fresh idle snapshot releases the blocked state");
 
-// Let the 150ms stale-prompt reconcile timer scheduled by the previous case settle
-// before starting the independent #6432 backstop case.
-await act(async () => {
-  await new Promise((resolvePromise) => setTimeout(resolvePromise, 200));
-  await flushPromises();
-});
+// Finish the previous stale read's scheduled reconciliation independently.
+// Count the held read, explicit fresh sync, and timer even if the timer has
+// already fired when syncActiveTab resolves on a busy host.
+await waitFor("plan-live reconciliation", () => listTabsReads >= beforeLive + 3, 10);
 
 // #6432 backstop (reviewer round 2): after navigation drops the prompt anchor
 // (backend_activation_start on a rapid A→B→A, or single-surface state wipe), a
@@ -560,6 +568,7 @@ await act(async () => {
   // A snapshot fetch starts (its time is captured), then a prompt event arrives,
   // so the snapshot is stale relative to the prompt when it finally dispatches.
   const staleGate = deferred<void>();
+  const beforeZombie = listTabsReads;
   holdNextListTabs = staleGate.promise;
   let staleSync: Promise<string | undefined> | undefined;
   await act(async () => {
@@ -579,14 +588,44 @@ await act(async () => {
     await flushPromises();
   });
   eq(controller?.state.approval?.id, "plan-zombie", "the stale idle snapshot is rejected, the prompt survives for now");
+  eq(listTabsReads, beforeZombie + 1, "only the original stale fetch has completed");
+  eq(controller?.state.pendingPrompt, true, "the stale read cannot release the prompt gate");
   // The backend reports idle (the prompt was resolved); the scheduled fresh
   // reconcile refetches that truth and clears the zombie, unlocking input.
   await act(async () => {
     await new Promise((resolvePromise) => setTimeout(resolvePromise, 300));
     await flushPromises();
   });
+  eq(listTabsReads, beforeZombie + 2, "the backstop actually fetched a second snapshot");
   eq(controller?.state.approval?.id, undefined, "the scheduled fresh reconcile clears the zombie the stale rejection preserved");
+  eq(controller?.state.pendingPrompt, false, "the fresh read releases the prompt gate");
   eq(controller?.state.running, false, "the fresh reconcile unlocks the input after clearing the zombie");
+}
+
+// A second reader started after the event must not relabel an older in-flight
+// idle result with its newer fetch time. Exercise the actual bridge coalescer.
+{
+  const before = listTabsReads;
+  const oldIdle = deferred<void>();
+  holdNextListTabs = oldIdle.promise;
+  const earlier = app.ListTabs();
+  eq(listTabsReads, before + 1, "the idle read is in flight before the new approval");
+  backendPending = true;
+  await act(async () => {
+    for (const handler of eventHandlers) {
+      handler({ kind: "approval_request", tabId: "tab-a", approval: { id: "plan-concurrent", tool: "exit_plan_mode", subject: "Approve plan" } } as WireEvent);
+    }
+    const sync = controller!.syncActiveTab(false);
+    oldIdle.resolve();
+    eq((await earlier)[0]?.running, false, "the original reader receives its idle snapshot");
+    await sync;
+  });
+  eq(listTabsReads, before + 2, "post-approval sync reads a distinct snapshot");
+  eq(controller?.state.approval?.id, "plan-concurrent", "the old shared read cannot dismiss a live approval");
+  eq(controller?.state.pendingPrompt, true, "the fresh snapshot confirms the backend is waiting");
+  backendPending = false;
+  await act(async () => { await controller!.syncActiveTab(false); });
+  eq(controller?.state.approval, undefined, "a subsequent real idle snapshot still clears the approval");
 }
 
 // Both mode-switch entry points capture the prompt epoch before starting their

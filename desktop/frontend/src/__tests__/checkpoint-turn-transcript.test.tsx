@@ -50,6 +50,11 @@ state = reducer(state, {
 const editTargets: number[] = [];
 const harness = await createTranscriptHarness();
 try {
+  // The runner's English preload and the transcript's Vite SSR graph have
+  // separate dictionaries. Match main.tsx before checking the accessible name.
+  Object.defineProperty(harness.dom.window.navigator, "language", { value: "en-US", configurable: true });
+  const locale = await harness.loadModule<typeof import("../lib/i18n")>("/src/lib/i18n.tsx");
+  await locale.preloadDetectedLocale();
   await harness.render(state.items, {
     checkpoints: state.checkpoints,
     onEditPrompt: (turn: number) => {
@@ -68,10 +73,12 @@ try {
   await act(async () => editButton?.click());
   await harness.flush();
   const editForm = cancelledMessage?.querySelector<HTMLFormElement>("form.msg-edit");
+  ok(!!editForm, "Edit opens the cancelled prompt's inline form");
   await act(async () => {
     editForm?.dispatchEvent(new harness.dom.window.Event("submit", { bubbles: true, cancelable: true }));
   });
   await harness.flush();
+  eq(editTargets.length, 1, "inline resend submits exactly once");
   eq(editTargets[0], 1, "inline resend targets the authoritative checkpoint turn 1");
 } finally {
   await harness.unmount();

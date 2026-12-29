@@ -6835,9 +6835,9 @@ export function useController() {
         }
       } else {
         textBatch.drain();
-        // A new turn can arrive without its predecessor's terminal event.
-        // Do not let a post-start reconcile inherit that old in-flight list.
-        if (e.kind === "turn_started") invalidateSharedQuery("ListTabs", []);
+        // A new turn or prompt can arrive during an idle read. A later sync
+        // must not give that older in-flight list a post-event timestamp.
+        if (e.kind === "turn_started" || isPromptEvent) invalidateSharedQuery("ListTabs", []);
         dispatchTo(targetTabId, { type: "event", e });
       }
       if (e.kind === "turn_done" || e.kind === "context_maintenance") {

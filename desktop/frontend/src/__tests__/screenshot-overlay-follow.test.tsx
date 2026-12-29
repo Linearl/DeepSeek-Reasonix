@@ -67,7 +67,7 @@ function installDom() {
   globalThis.CustomEvent = d.window.CustomEvent;
   globalThis.KeyboardEvent = d.window.KeyboardEvent;
   globalThis.MouseEvent = d.window.MouseEvent;
-  globalThis.PointerEvent = d.window.MouseEvent as unknown as typeof PointerEvent;
+  globalThis.PointerEvent = d.window.PointerEvent;
   globalThis.MutationObserver = d.window.MutationObserver;
   globalThis.localStorage = d.window.localStorage;
   globalThis.requestAnimationFrame = d.window.requestAnimationFrame.bind(d.window);
@@ -326,21 +326,36 @@ async function main() {
   });
   const tabStage = document.querySelector<HTMLElement>(".screenshot-overlay__stage");
   ok(tabStage !== null, "the tab-owned overlay renders its selection stage");
-  // A single pointerdown+up is enough to arm a selection (the drag origin is
-  // the press point); the second gesture below is a real drag for a nonzero
-  // area so the confirm button enables.
-  await act(async () => {
-    tabStage?.dispatchEvent(new window.MouseEvent("pointerdown", { bubbles: true, clientX: 20, clientY: 20 }));
-    tabStage?.dispatchEvent(new window.MouseEvent("pointermove", { bubbles: true, clientX: 100, clientY: 80 }));
-    tabStage?.dispatchEvent(new window.MouseEvent("pointerup", { bubbles: true }));
-    await sleep(20);
+  if (!tabStage) throw new Error("missing screenshot selection stage");
+  // Synthetic jsdom events do not register a hardware pointer. Model capture
+  // on this stage alone and check that the gesture uses its actual pointer id.
+  const pointerId = 7;
+  let captured: number | undefined;
+  tabStage.setPointerCapture = (id) => { captured = id; };
+  const drag = (type: string, x: number, y: number) => act(async () => {
+    tabStage.dispatchEvent(new window.PointerEvent(type, {
+      bubbles: true, pointerId, pointerType: "mouse", isPrimary: true,
+      button: type === "pointermove" ? -1 : 0, buttons: type === "pointerup" ? 0 : 1,
+      clientX: x, clientY: y,
+    }));
   });
+  // Each pointer event sees the state committed by the preceding event.
+  await drag("pointerdown", 20, 20);
+  eq(captured, pointerId, "the stage captures the pressed pointer");
+  await drag("pointermove", 100, 80);
+  await drag("pointerup", 100, 80);
+  const crop = tabStage.querySelector<HTMLCanvasElement>(".screenshot-overlay__canvas");
+  eq(crop?.width, 80, "the drag selects the expected width");
+  eq(crop?.height, 60, "the drag selects the expected height");
+  const confirm = document.querySelector<HTMLButtonElement>(".screenshot-overlay__confirm");
+  eq(confirm?.disabled, false, "the selection enables confirm");
   await act(async () => {
-    document.querySelector<HTMLButtonElement>(".screenshot-overlay__confirm")?.click();
+    confirm?.click();
     await sleep(50);
   });
   eq(calls.savedForTab.length, 1, "confirm saves through SaveScreenshotAttachmentForTab");
   eq(calls.savedForTab[0]?.tabID, "overlay-tab", "the save carries the owning tab id (not the backend active tab)");
+  eq(calls.savedForTab[0]?.dataUrl, "data:image/png;base64,SCREENSHOT_FINAL", "the save carries the rendered crop");
   eq(calls.savedLegacy, 0, "the legacy active-tab save stays untouched on a tab-owned surface");
   ok(overlay() === null, "the tab-scoped confirm closes the overlay after the attachment lands");
 
