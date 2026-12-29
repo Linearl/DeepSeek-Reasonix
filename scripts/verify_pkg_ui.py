@@ -24,7 +24,8 @@ tl1382 补上 CDP 执行腿）：
     python scripts/verify_pkg_ui.py plan --spec <spec.json> --handoff <handoff.md>
     python scripts/verify_pkg_ui.py probe
 
-依赖：python playwright（desktop-automation 技能线已具备）；被验证的桌面端
+桌面界面验收步骤见 rx-ui-acceptance 技能的 references/desktop.md。
+本脚本依赖 Python Playwright（python -m pip install playwright）。被验证的桌面端
 需打开 CDP 调试端口（设置→实验→experimental_cdp_debug_port，重启生效），
 端点写入 <REASONIX_HOME|APPDATA>/reasonix/logs/desktop/cdp-endpoint.txt。
 

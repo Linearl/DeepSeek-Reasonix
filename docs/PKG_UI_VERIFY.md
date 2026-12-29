@@ -30,8 +30,9 @@ tl1382 补的是 CDP 执行腿。ui-verify.mjs 的 init/log/summarize 仍可用�
    `experimental_cdp_debug_port`（重启生效）。端点随机端口仅绑 loopback，
    解析结果写入 `%APPDATA%\reasonix\logs\desktop\cdp-endpoint.txt`
    （task 342；路径可用 `REASONIX_CDP_ENDPOINT_FILE` 覆盖）。
-2. **Python playwright**：`pip install playwright`（本机 desktop-automation
-   技能线已具备，无需浏览器下载——连的是已有 WebView2）。
+2. **Python Playwright**。用 `python -m pip install playwright` 安装。脚本连接
+   已有的 WebView2，无需另行下载浏览器。桌面界面验收步骤见 `rx-ui-acceptance`
+   技能的 `references/desktop.md`。
 
 ## 用法
 

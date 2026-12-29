@@ -1,4 +1,4 @@
-package builtincontent_test
+package builtincontent
 
 import (
 	"os"
@@ -6,20 +6,19 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"reasonix/internal/skill/builtincontent"
+	"testing/fstest"
 )
 
 func TestInstallToUserDirWritesShippedPlaybooks(t *testing.T) {
 	dir := t.TempDir()
-	res, err := builtincontent.InstallToUserDir(dir)
+	res, err := InstallToUserDir(dir)
 	if err != nil {
 		t.Fatalf("InstallToUserDir: %v", err)
 	}
-	if len(res.Installed) != 15 {
-		t.Fatalf("installed = %v, want fifteen playbooks", res.Installed)
+	if len(res.Installed) != 16 {
+		t.Fatalf("installed = %v, want sixteen playbooks", res.Installed)
 	}
-	for _, name := range []string{"deep-research", "data-analytics", "memory-search", "collect_issues", "ll-iteration-intake", "ll-iteration-plan", "ll-iteration-dev", "ll-iteration-audit-fix", "ll-iteration-review", "ll-zcode-collaboration", "ll-fork-guide", "ll-update", "react-best-practices", "feature-boundary-planner", "dogfood"} {
+	for _, name := range []string{"deep-research", "data-analytics", "memory-search", "collect_issues", "ll-iteration-intake", "ll-iteration-plan", "ll-iteration-dev", "ll-iteration-audit-fix", "ll-iteration-review", "ll-zcode-collaboration", "ll-fork-guide", "ll-update", "react-best-practices", "feature-boundary-planner", "dogfood", "rx-ui-acceptance"} {
 		path := filepath.Join(dir, name, "SKILL.md")
 		raw, err := os.ReadFile(path)
 		if err != nil {
@@ -42,15 +41,15 @@ func TestInstallToUserDirWritesShippedPlaybooks(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "deep-research", "SKILL.md"), []byte("---\nname: deep-research\ndescription: edited\n---\n\nCustomized.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	res2, err := builtincontent.InstallToUserDir(dir)
+	res2, err := InstallToUserDir(dir)
 	if err != nil {
 		t.Fatalf("second InstallToUserDir: %v", err)
 	}
 	if len(res2.Installed) != 0 {
 		t.Fatalf("second pass should install nothing, got %v", res2.Installed)
 	}
-	if len(res2.Skipped) != 15 {
-		t.Fatalf("second pass skipped = %v, want all fifteen", res2.Skipped)
+	if len(res2.Skipped) != 16 {
+		t.Fatalf("second pass skipped = %v, want all sixteen", res2.Skipped)
 	}
 	// Task 708: sidecar files (templates/scripts/references) must materialize
 	// with the skill — a SKILL.md-only copy ships broken references.
@@ -79,8 +78,115 @@ func TestInstallToUserDirWritesShippedPlaybooks(t *testing.T) {
 	}
 }
 
+func TestInstallRXUIAcceptancePreservesUserFiles(t *testing.T) {
+	dir := t.TempDir()
+	const name = "rx-ui-acceptance"
+	const edited = "local edit\n"
+	legacy := []string{"ll-cdp-reasonix-debug", "desktop-automation"}
+	for _, old := range legacy {
+		if err := os.Mkdir(filepath.Join(dir, old), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, old, "SKILL.md"), []byte(edited), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := InstallToUserDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(res.Installed, name) || len(res.Retired) != 0 {
+		t.Fatalf("unexpected first install: %+v", res)
+	}
+	for _, rel := range []string{
+		"references/desktop.md",
+		"scripts/object-action.cjs",
+		"scripts/lib/cdp.mjs",
+		"scripts/ui-snapshot.mjs",
+		"scripts/triage.py",
+		"scripts/map_check.py",
+	} {
+		if raw, err := os.ReadFile(filepath.Join(dir, name, rel)); err != nil || len(raw) == 0 {
+			t.Fatalf("missing or empty %s: %v", rel, err)
+		}
+	}
+
+	local := []string{filepath.Join(dir, name, "SKILL.md"), filepath.Join(dir, name, "scripts", "object-action.cjs")}
+	for _, file := range local {
+		if err := os.WriteFile(file, []byte(edited), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err = InstallToUserDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(res.Skipped, name) || len(res.Retired) != 0 {
+		t.Fatalf("unexpected reinstall: %+v", res)
+	}
+	for _, old := range legacy {
+		local = append(local, filepath.Join(dir, old, "SKILL.md"))
+	}
+	for _, file := range local {
+		if raw, err := os.ReadFile(file); err != nil || string(raw) != edited {
+			t.Fatalf("local file changed or missing: %s: %v", file, err)
+		}
+	}
+}
+
+func TestInstallRXUIAcceptanceRetriesAfterExtrasFailure(t *testing.T) {
+	dir := t.TempDir()
+	const name = "rx-ui-acceptance"
+	sk, err := loadSkill(name + "/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The manual is available, but walking the attachments fails after it is written.
+	installed, err := installPlaybook(dir, sk, fstest.MapFS{})
+	if installed || err == nil || !strings.Contains(err.Error(), "extras") {
+		t.Fatalf("expected attachment failure, got installed=%v, err=%v", installed, err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("failed install left files behind: %v, err=%v", entries, err)
+	}
+	res, err := InstallToUserDir(dir)
+	if err != nil || !slices.Contains(res.Installed, name) {
+		t.Fatalf("retry did not install %s: %+v, err=%v", name, res, err)
+	}
+	for _, rel := range []string{"SKILL.md", "scripts/lib/cdp.mjs"} {
+		if raw, err := os.ReadFile(filepath.Join(dir, name, rel)); err != nil || len(raw) == 0 {
+			t.Fatalf("missing or empty %s after retry: %v", rel, err)
+		}
+	}
+}
+
+func TestInstallRXUIAcceptanceSkipsExistingScriptsOnlyDir(t *testing.T) {
+	dir := t.TempDir()
+	const name = "rx-ui-acceptance"
+	script := filepath.Join(dir, name, "scripts", "triage.py")
+	if err := os.MkdirAll(filepath.Dir(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(script, []byte("local"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := InstallToUserDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(res.Skipped, name) {
+		t.Fatalf("existing directory not skipped: %+v", res)
+	}
+	if _, err := os.Stat(filepath.Join(dir, name, "SKILL.md")); !os.IsNotExist(err) {
+		t.Fatalf("expected SKILL.md to remain absent, got %v", err)
+	}
+	if raw, err := os.ReadFile(script); err != nil || string(raw) != "local" {
+		t.Fatalf("local script changed or missing: %v", err)
+	}
+}
+
 func TestInstallToUserDirRequiresDest(t *testing.T) {
-	if _, err := builtincontent.InstallToUserDir("  "); err == nil {
+	if _, err := InstallToUserDir("  "); err == nil {
 		t.Fatal("empty dest must error")
 	}
 }
@@ -88,7 +194,7 @@ func TestInstallToUserDirRequiresDest(t *testing.T) {
 // Task 430: ll-update ships its scripts/ subdirectory alongside SKILL.md.
 func TestInstallReleasesSkillScripts(t *testing.T) {
 	dir := t.TempDir()
-	res, err := builtincontent.InstallToUserDir(dir)
+	res, err := InstallToUserDir(dir)
 	if err != nil {
 		t.Fatalf("InstallToUserDir: %v", err)
 	}
@@ -104,7 +210,7 @@ func TestInstallReleasesSkillScripts(t *testing.T) {
 		t.Fatal("released script has unexpected content")
 	}
 	// A second pass must not touch the released copy either.
-	if _, err := builtincontent.InstallToUserDir(dir); err != nil {
+	if _, err := InstallToUserDir(dir); err != nil {
 		t.Fatalf("second InstallToUserDir: %v", err)
 	}
 	raw2, err := os.ReadFile(script)
@@ -137,7 +243,7 @@ func TestInstallMigratesRenamedSkills(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := builtincontent.InstallToUserDir(dir)
+	res, err := InstallToUserDir(dir)
 	if err != nil {
 		t.Fatalf("InstallToUserDir: %v", err)
 	}
@@ -181,7 +287,7 @@ func TestInstallKeepsOldDirWhenReplacementExists(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := builtincontent.InstallToUserDir(dir)
+	res, err := InstallToUserDir(dir)
 	if err != nil {
 		t.Fatalf("InstallToUserDir: %v", err)
 	}
