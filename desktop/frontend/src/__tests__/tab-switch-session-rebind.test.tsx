@@ -18,6 +18,7 @@ import type {
   JobView,
   Meta,
   TabMeta,
+  TabMetaRefreshEvent,
 } from "../lib/types";
 
 let passed = 0;
@@ -87,6 +88,8 @@ function metaFor(tab: TabMeta): Meta {
     workspacePath: tab.workspacePath,
     sessionPath: tab.sessionPath,
     sessionGeneration: tab.sessionGeneration,
+    sessionRevision: tab.sessionRevision,
+    sessionDigest: tab.sessionDigest,
     gitBranch: tab.gitBranch,
     autoApproveTools: false,
     bypass: false,
@@ -129,7 +132,16 @@ const jobs: JobView[] = [];
 const checkpoints: CheckpointMeta[] = [];
 const tabA = tabMeta("tab-a", 1, true);
 const tabO = tabMeta("tab-o", 1);
-const tabsById = new Map([tabA, tabO].map((tab) => [tab.id, tab]));
+const tabP: TabMeta = { ...tabMeta("tab-p", 0), sessionGeneration: undefined, sessionRevision: 7, sessionDigest: "stable" };
+const tabsById = new Map([tabA, tabO, tabP].map((tab) => [tab.id, tab]));
+const metaHandlers: Array<(event: TabMetaRefreshEvent) => void> = [];
+function pushMeta(tab: TabMeta) {
+  for (const handler of metaHandlers) handler({ tabId: tab.id, meta: metaFor(tab) });
+}
+let pReads = 0;
+let pHistory: Promise<HistoryMessage[]> | undefined;
+let restoredReads = 0;
+const restoredPage = deferred<HistoryMessage[]>();
 let backendActiveId = "tab-a";
 let heldHistoryReads = 0;
 let heldTabOHistory: Promise<HistoryMessage[]> | null = null;
@@ -141,7 +153,10 @@ function currentTabs(): TabMeta[] {
 }
 
 window.runtime = {
-  EventsOn: () => () => {},
+  EventsOn: (name: string, cb: (...args: unknown[]) => void) => {
+    if (name === "tab:meta") metaHandlers.push(cb as (event: TabMetaRefreshEvent) => void);
+    return () => {};
+  },
   BrowserOpenURL: () => {},
 };
 window.go = {
@@ -164,6 +179,10 @@ window.go = {
       JobsForTab: async () => jobs,
       CheckpointsForTab: async () => checkpoints,
       HistoryForTab: async (tabID: string) => {
+        if (tabID === tabP.id) {
+          pReads++;
+          return pHistory ?? [userMessage("P0")];
+        }
         if (tabID === "tab-o" && heldTabOHistory) {
           // Every automatic retry must see the same failure until manual reopen.
           heldHistoryReads += 1;
@@ -174,11 +193,22 @@ window.go = {
       },
       HistorySliceForTab: async (tabID: string, request: HistorySliceRequest) => {
         const messages = await window.go.main.App.HistoryForTab(tabID);
-        return historySliceFromMessages(tabID, messages, request);
+        return historySliceFromMessages(tabID, messages, request, tabID === tabP.id ? { revision: 7, digest: "stable" } : {});
       },
       HistoryCheckpointTurnsForTab: async () => [],
       ReplayPendingPrompts: async () => {},
       SetActiveTab: async (tabID: string) => { backendActiveId = tabID; },
+      OpenTopicSession: async () => {
+        restoredReads++;
+        pHistory = restoredPage.promise;
+        return { ...tabsById.get(tabP.id)!, active: true };
+      },
+      ResumeSessionPageForTab: async () => {
+        const resumed = { ...tabP, sessionGeneration: 4 };
+        tabsById.set(tabP.id, resumed);
+        pushMeta(resumed);
+        return { messages: [userMessage("P4")], startTurn: 1, endTurn: 1, totalTurns: 1, hasOlder: false };
+      },
       OpenProjectTab: async (workspaceRoot: string) => {
         const target = Array.from(tabsById.values()).find((tab) => tab.workspaceRoot === workspaceRoot) ?? tabA;
         backendActiveId = target.id;
@@ -190,7 +220,17 @@ window.go = {
 
 type Controller = ReturnType<typeof useController>;
 let controller: Controller | undefined;
-function Probe() { controller = useController(); return null; }
+const mixedRenders: string[] = [];
+function Probe() {
+  controller = useController();
+  if (controller.activeTabId === tabP.id) {
+    const generation = controller.state.meta?.sessionGeneration ?? 0;
+    for (const row of [...controller.state.items, ...(controller.state.hydratePlaceholderItems ?? [])]) {
+      if (row.kind === "user" && row.text !== `P${generation}`) mixedRenders.push(`${generation}/${row.text}`);
+    }
+  }
+  return null;
+}
 
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("missing root");
@@ -296,6 +336,79 @@ await waitFor("generation three history", () => controller?.state.items.some((it
 eq(controller?.state.meta?.sessionGeneration, 3, "generation three remains the settled session identity");
 ok(!controller?.state.items.some((item) => item.kind === "user" && item.text === "history O generation 2"), "settled generation three contains no generation two rows");
 
+async function select(tab: TabMeta) {
+  await act(async () => { await controller?.switchTab(tab.id, tab); await flushPromises(); });
+}
+function shows(text: string) {
+  return controller?.state.items.some((row) => row.kind === "user" && row.text === text) ?? false;
+}
+
+// The page fingerprint is deliberately identical across every binding.
+await select(tabP);
+await waitFor("bound generation zero", () => shows("P0"));
+await select(tabA);
+const oldZero = deferred<HistoryMessage[]>();
+pHistory = oldZero.promise;
+const zeroRead = getTranscriptStore().loadLatest(tabP.id, tabP.sessionPath!, { turns: 60 });
+const beforeOne = pReads;
+const p1 = { ...tabP, sessionGeneration: 1 };
+tabsById.set(tabP.id, p1);
+const firstPage = deferred<HistoryMessage[]>();
+pHistory = firstPage.promise;
+await select(p1);
+eq(pReads, beforeOne + 1, "omitted generation to one starts a separate read");
+eq(controller?.state.items.length, 0, "generation zero body is gone before first positive generation settles");
+eq(getTranscriptStore().peek(tabP.id, tabP.sessionPath!), undefined, "generation zero snapshot is retired");
+await act(async () => {
+  oldZero.resolve([userMessage("P0")]);
+  eq(await zeroRead, undefined, "late generation zero response cannot seed generation one");
+  firstPage.resolve([userMessage("P1")]);
+});
+await waitFor("generation one page", () => shows("P1"));
+await select(tabA);
+const warmReads = pReads;
+await select(p1);
+ok(shows("P1"), "same binding returns immediately");
+eq(pReads, warmReads, "same binding and fingerprint issue no new history read");
+
+await select(tabA);
+const p2 = { ...tabP, sessionGeneration: 2 };
+tabsById.set(tabP.id, p2);
+const secondPage = deferred<HistoryMessage[]>();
+pHistory = secondPage.promise;
+await act(async () => { pushMeta(p2); await flushPromises(); });
+eq(controller?.activeTabId, tabA.id, "background rebind keeps focus");
+eq(controller?.itemsForTab(tabP.id)?.length, 0, "a push clears the old background pane before selection");
+await select(p1); // sidebar snapshot still predates the push
+eq(controller?.state.meta?.sessionGeneration, 2, "late sidebar identity does not undo the push");
+eq(controller?.state.hydrating, true, "push-first selection waits for the replacement page");
+eq(pReads, warmReads + 1, "switch and push share only the new generation read");
+await act(async () => { pushMeta(p1); secondPage.resolve([userMessage("P2")]); });
+await waitFor("pushed generation two", () => shows("P2"));
+eq(controller?.state.meta?.sessionGeneration, 2, "a stale metadata push cannot roll back generation two");
+
+const p3 = { ...tabP, sessionGeneration: 3 };
+tabsById.set(tabP.id, p3);
+const failedPage = deferred<HistoryMessage[]>();
+pHistory = failedPage.promise;
+const beforeFailure = pReads;
+await act(async () => { await controller?.openProjectTab(p3.workspaceRoot, p3.topicId!); await flushPromises(); });
+await act(async () => { failedPage.reject(new Error("P3 unavailable")); await failedPage.promise.catch(() => {}); });
+await waitFor("same-tab source restoration", () => restoredReads === 1 && controller?.state.hydrating === true, 100);
+eq(pReads, beforeFailure + 1 + HISTORY_AUTO_RETRY_LIMIT + 1, "recovery reads generation three after exhausting the failed load");
+eq(controller?.state.meta?.sessionGeneration, 3, "restore respects the identity returned by the backend");
+ok(!shows("P2") && !controller?.state.hydrateHistoryLoaded, "restore never marks source rows as replacement history");
+await act(async () => { restoredPage.resolve([userMessage("P3")]); });
+await waitFor("recovered P3", () => shows("P3") && !controller?.state.hydrating);
+
+const beforeResume = pReads;
+await act(async () => {
+  const commit = await controller?.resumeSession(tabP.sessionPath!, tabP.id)?.surfaceReady;
+  eq(commit?.outcome, "ready", "metadata accompanying an explicit resume does not supersede the resume");
+});
+ok(shows("P4") && controller?.state.meta?.sessionGeneration === 4, "post-resume metadata binds the already delivered page");
+eq(pReads, beforeResume, "resume does not read the same page twice");
+eq(mixedRenders.length, 0, `no render pairs new identity with old rows or placeholders: ${mixedRenders.join(",")}`);
 await act(async () => { root.unmount(); });
 dom.window.close();
 

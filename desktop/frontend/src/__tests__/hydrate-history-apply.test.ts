@@ -137,6 +137,15 @@ const reboundPlan = activeTabHydrationPlan(
 );
 ok(reboundPlan.surfacePolicy === "replace-surface", "backend sync replaces a generation-rebound surface");
 ok(reboundPlan.loadOptions.sessionGeneration === 4, "replace-surface hydration carries the target generation fence");
+const zero = { sessionPath: "a.jsonl" };
+ok(sameSessionHydrateIdentity(zero, { ...zero, sessionGeneration: 0 }), "omitted and explicit zero describe the same binding");
+ok(!sameSessionHydrateIdentity({ ...zero, sessionGeneration: 1 }, zero), "first positive generation replaces a bound zero generation");
+const tail = { running: true, live: { text: "partial" }, items: [{ kind: "assistant", streaming: true }] };
+ok(canAdoptUnboundLiveSurface({ ...zero, sessionGeneration: 1 }, undefined, tail, true, "live", "live"),
+  "first binding adopts the same runtime's unpersisted live tail");
+for (const state of [{ ...tail, historyPrefixCount: 1 }, { ...tail, items: [{ kind: "user", historyTurn: 1 }] }]) {
+  ok(!canAdoptUnboundLiveSurface(zero, undefined, state, true, "live", "live"), "a persisted prefix cannot pass as an unbound live tail");
+}
 ok(
   canAdoptUnboundLiveSurface(
     { sessionPath: "a.jsonl", sessionGeneration: 3 },

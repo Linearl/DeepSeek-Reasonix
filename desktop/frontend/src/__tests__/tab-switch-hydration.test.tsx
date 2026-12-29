@@ -139,7 +139,7 @@ const tabD = tabMeta("tab-d");
 const tabE = tabMeta("tab-e", { turnStartedAt: Date.now() - 45_000 });
 const tabF = tabMeta("tab-f");
 const tabG = tabMeta("tab-g");
-const tabH = tabMeta("tab-h", { sessionGeneration: 1 });
+const tabH = tabMeta("tab-h");
 const tabI = tabMeta("tab-i", { running: true, pendingPrompt: true, cancellable: true });
 const tabJ = tabMeta("tab-j");
 const tabK = tabMeta("tab-k", { sessionRevision: 1, sessionDigest: "digest-k-v1" });
@@ -801,6 +801,7 @@ await waitFor("slow meta refresh applies", () => controller?.state.meta?.label =
 
 metaH = deferred<Meta>();
 const metaHCallsBeforeStale = metaHCalls;
+const historyBeforeUnversionedReopen = historyCalls.length;
 holdNextMetaForH = true;
 await act(async () => {
   await controller?.openProjectTab(tabH.workspaceRoot, tabH.topicId || "");
@@ -808,6 +809,8 @@ await act(async () => {
 });
 await waitFor("slow meta pending before single-surface navigation", () => metaHCalls === metaHCallsBeforeStale + 1);
 ok(controller?.state.items.some((item) => item.kind === "user" && item.text === "history H") ?? false, "same-generation reopen retains H while metadata is pending");
+eq(controller?.state.meta?.sessionGeneration, undefined, "both H bindings omit the generation");
+eq(historyCalls.length, historyBeforeUnversionedReopen, "unversioned same-path reopen starts no history read");
 await act(async () => {
   await controller?.activateTopic("project", tabG.workspaceRoot, tabG.topicId || "");
   await flushPromises();

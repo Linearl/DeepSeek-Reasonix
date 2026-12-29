@@ -1,5 +1,6 @@
 // tl1802: 行 id 集合派生消费 surfaceAdmission SSOT 访问器（装配层消费者形态）。
 import { stableItemIdSet } from "./surfaceAdmission";
+import { sameGeneration } from "./sessionIdentity";
 
 /** Live-turn markers that a lagging history snapshot must not replace. */
 export type HydrateLiveState = {
@@ -11,7 +12,7 @@ export type HydrateLiveState = {
   historyTotalTurns?: number;
   /** Rows on the surface that came from a history page (0 = none yet). */
   historyPrefixCount?: number;
-  items: ReadonlyArray<{ kind: string; streaming?: boolean; status?: string }>;
+  items: ReadonlyArray<{ kind: string; streaming?: boolean; status?: string; historyTurn?: number }>;
   historyRevision?: number;
   historyDigest?: string;
 };
@@ -92,12 +93,7 @@ export function sameSessionHydrateIdentity(
   const targetPath = (target?.sessionPath ?? "").trim();
   const currentPath = (current?.sessionPath ?? "").trim();
   if (!targetPath || !currentPath || targetPath !== currentPath) return false;
-  if (
-    target?.sessionGeneration !== undefined &&
-    current?.sessionGeneration !== undefined &&
-    target.sessionGeneration !== current.sessionGeneration
-  ) return false;
-  return true;
+  return sameGeneration(target?.sessionGeneration, current?.sessionGeneration);
 }
 
 /**
@@ -114,13 +110,18 @@ export function canAdoptUnboundLiveSurface(
   targetRuntimeEpoch?: string,
   currentRuntimeEpoch?: string,
 ): boolean {
-  if (!backendRunning || !state) return false;
+  if (!state) return false;
   if (!(target?.sessionPath ?? "").trim()) return false;
   if ((current?.sessionPath ?? "").trim()) return false;
-  if (state.hydrateHistoryLoaded || (state.historyTotalTurns ?? 0) > 0) return false;
+  if (state.hydrateHistoryLoaded || (state.historyTotalTurns ?? 0) > 0 || (state.historyPrefixCount ?? 0) > 0) return false;
+  if (state.items.some((item) => (item.historyTurn ?? 0) > 0)) return false;
   if (state.historyRevision !== undefined || (state.historyDigest ?? "").trim()) return false;
-  if (!state.running && !state.turnActive) return false;
   if (targetRuntimeEpoch && currentRuntimeEpoch && targetRuntimeEpoch !== currentRuntimeEpoch) return false;
+  // tl2016: an idle resume announcement may precede both the first page
+  // and runtime metadata. Keep only the unversioned, never-persisted tail.
+  if (!backendRunning) return !state.running && !state.turnActive && !targetRuntimeEpoch && !currentRuntimeEpoch &&
+    !target?.sessionGeneration && !current?.sessionGeneration && state.items.some((item) => item.kind === "assistant");
+  if (!state.running && !state.turnActive) return false;
   return Boolean(
     state.live ||
     state.currentAssistant ||
@@ -130,6 +131,17 @@ export function canAdoptUnboundLiveSurface(
       (item.kind === "tool" && item.status === "running"),
     ),
   );
+}
+
+/** Project, global and explicit topic opens share the same pre-bind cache decision. */
+export function openTopicCache(target: ActiveTabHydrationTarget, state: (HydrateLiveState & { meta?: SessionHydrateIdentity }) | undefined, running: boolean) {
+  const sameSession = sameSessionHydrateIdentity(target, state?.meta);
+  const preserveCachedHistory = sameSession && hasReusableCachedTranscript(state, target.sessionPath, target.sessionRevision, target.sessionDigest);
+  // Task 232: reset-emptied surfaces reuse the LRU snapshot (local-snapshot).
+  // 任务726: 活动轮目标不走 peek——过时快照在轮内不会被后台 reconcile 修正，
+  // 交给共享 hydrate（580 门 + 有界拉取 + rebase 落页）。
+  const residentSnapshot = sameSession && !running && !preserveCachedHistory && hasResidentSnapshotForEmptySurface(state, target.sessionPath);
+  return { sameSession, preserveCachedHistory, residentSnapshot };
 }
 
 export function shouldPreferResidentHistory(reset: boolean, preserveCachedHistory?: boolean): boolean {
