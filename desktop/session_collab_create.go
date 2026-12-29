@@ -220,7 +220,7 @@ func (a *App) queueCollabFirstMessage(result *agent.CreateCollabSessionResult, b
 		result.Failed = append(result.Failed, agent.CreateCollabSessionFailure{Title: "(first message)", Reason: "the collaboration mailbox directory is unavailable"})
 		return
 	}
-	store := sessioncollab.NewMailStoreWithHopLimit(mailDir, sessionCollabHopLimit())
+	store := sessioncollab.NewSessionMailStore(mailDir)
 	from := a.collabCallerContactID()
 	result.Delivery = mode
 	for i := range result.Created {

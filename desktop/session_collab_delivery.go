@@ -88,7 +88,7 @@ func (p *sessionCollabPump) drain(respectBackoff bool) SessionCollabDrainResult 
 	if mailDir == "" {
 		return SessionCollabDrainResult{}
 	}
-	mail := sessioncollab.NewMailStoreWithHopLimit(mailDir, sessionCollabHopLimit())
+	mail := sessioncollab.NewSessionMailStore(mailDir)
 	pendingContacts := mail.PendingContacts()
 
 	// Deliverability is not "is there a visible tab": a session whose runtime is
@@ -251,7 +251,7 @@ func (p *sessionCollabPump) deliverToTarget(target sessionCollabTarget) (deliver
 	if mailDir == "" {
 		return 0, 0, nil
 	}
-	mail := sessioncollab.NewMailStoreWithHopLimit(mailDir, sessionCollabHopLimit())
+	mail := sessioncollab.NewSessionMailStore(mailDir)
 	// tl1340: resolve the gate ONCE per target pass — roster and rosters are
 	// snapshots; every message in this pass is judged against the same
 	// policy inputs (determinism within a pass).
@@ -309,7 +309,7 @@ func (p *sessionCollabPump) recordDeliveryReceipt(msg sessioncollab.MailMessage,
 	if mailDir == "" {
 		return
 	}
-	store := sessioncollab.NewMailStoreWithHopLimit(mailDir, sessionCollabHopLimit())
+	store := sessioncollab.NewSessionMailStore(mailDir)
 	if err := store.RecordDeliveryReceipt(context.Background(), sessioncollab.DeliveryReceipt{
 		MessageID: msg.ID,
 		From:      msg.From,
@@ -336,7 +336,7 @@ func (a *App) inboxDispatchExhausted(info control.InboxDispatchExhausted) {
 	if mailDir == "" {
 		return
 	}
-	store := sessioncollab.NewMailStoreWithHopLimit(mailDir, sessionCollabHopLimit())
+	store := sessioncollab.NewSessionMailStore(mailDir)
 	detail := fmt.Sprintf("目标空闲开轮尝试 %d 次未成功（%v）；消息仍保留在目标会话收件箱队列，未丢失，可人工重试", info.Attempts, info.Err)
 	if err := store.RecordDeliveryReceipt(context.Background(), sessioncollab.DeliveryReceipt{
 		MessageID: info.CollabMsgID,
@@ -366,41 +366,23 @@ func (a *App) inboxDispatchExhausted(info control.InboxDispatchExhausted) {
 		"err", lastErr)
 }
 
-// verifyHop derives the chain depth from the thread the message answers instead
-// of trusting the number the sender typed. A reply that names a parent thread
-// gets parent.Hop+1 — mechanically, so a relay cannot declare itself a first
-// hop. A message that claims to be a reply but carries no resolvable parent is
-// refused, because its depth is unverifiable.
-//
-// Residual, stated plainly: a sender that fabricates a brand-new thread (no
-// parent) legitimately starts a new chain at hop 0. That is a new conversation,
-// not a hidden relay, but it does mean the ceiling bounds *threaded* chains
-// rather than every possible message.
+// verifyHop validates provenance even if the sender omitted hop. The stored
+// parent value only describes one link, not necessarily the full chain.
 func (p *sessionCollabPump) verifyHop(msg sessioncollab.MailMessage) (int, error) {
-	isReply := msg.ThreadID != "" && msg.ThreadID != msg.ID
-	if !isReply {
+	if !sessioncollab.ValidHop(msg.Hop) {
+		return 0, sessioncollab.ErrInvalidHop
+	}
+	if strings.TrimSpace(msg.ThreadID) == "" || strings.TrimSpace(msg.ThreadID) == msg.ID {
 		if msg.Hop > 0 {
-			// Claiming depth without a parent to derive it from.
 			return 0, fmt.Errorf("hop=%d claimed but threadId does not name a parent", msg.Hop)
 		}
 		return 0, nil
 	}
-	if strings.TrimSpace(msg.From) == "" {
-		return 0, fmt.Errorf("reply has no sender to resolve thread %s", msg.ThreadID)
+	parent, _, err := sessioncollab.NewSessionMailStore(config.SessionCollabMailDir()).ResolveReplyParent(msg)
+	if err != nil {
+		return 0, err
 	}
-	mailDir := config.SessionCollabMailDir()
-	// Task 194 + 156.B: the predicates (thread must live in the sender's own mailbox,
-	// and must have been opened by the peer being answered) live in sessioncollab so the
-	// tool layer and this pump cannot drift apart.
-	parent, _, perr := sessioncollab.NewMailStoreWithHopLimit(mailDir, sessionCollabHopLimit()).ResolveReplyParent(msg)
-	if perr != nil {
-		return 0, perr
-	}
-	derived := parent.Hop + 1
-	if derived > sessionCollabHopLimit() {
-		return derived, errSessionCollabHopExhausted
-	}
-	return derived, nil
+	return parent.Hop + 1, nil
 }
 
 // notifySenderOnce writes a status note back to the sender's mailbox at most
@@ -414,7 +396,7 @@ func (p *sessionCollabPump) notifySenderOnce(msg sessioncollab.MailMessage, kind
 	if mailDir == "" {
 		return
 	}
-	store := sessioncollab.NewMailStoreWithHopLimit(mailDir, sessionCollabHopLimit())
+	store := sessioncollab.NewSessionMailStore(mailDir)
 	if !store.MarkNotified(msg.From, msg.ID+":"+kind) {
 		log.Printf("[session-collab] %s notice for %s already sent", kind, msg.ID)
 		return

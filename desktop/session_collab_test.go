@@ -295,10 +295,10 @@ func TestDeriveHopRefusalsAreClassifiedByCause(t *testing.T) {
 		notIn    string
 	}{
 		{
-			name:     "hop exhausted names the limit, not provenance",
-			cause:    errSessionCollabHopExhausted,
+			name:     "invalid hop is distinct from a policy limit",
+			cause:    sessioncollab.ErrInvalidHop,
 			wantKind: "refused_hop",
-			wantIn:   "已达 hop 上限",
+			wantIn:   "hop 数值无效",
 			notIn:    "无法核实",
 		},
 		{
@@ -456,8 +456,8 @@ func TestSessionCollabDeliveryTextReadReceiptSenderConsistent(t *testing.T) {
 	if strings.Count(text, "contact_id=sc_main") < 2 {
 		t.Fatalf("header and trailer must agree on the sender id: %s", text)
 	}
-	if !strings.Contains(text, "回复方式") {
-		t.Fatalf("a registered sender must get a usable reply path: %s", text)
+	if !strings.Contains(text, "无需回复") || strings.Contains(text, "回信到 contact_id=") {
+		t.Fatalf("receipt asks for a reply: %s", text)
 	}
 
 	// The truly unregistered case keeps the one-way notice — the remediation

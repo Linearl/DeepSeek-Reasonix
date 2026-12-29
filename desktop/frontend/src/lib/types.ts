@@ -3043,7 +3043,6 @@ export interface DesktopStartupSettingsView {
   experimentalOrphanHandling?: boolean;
   // tl1741x：experimentalRuntimeReuse 镜像字段随撤开关退役——运行时复用池
   // 无条件启用，池冷热是唯一变量。
-  sessionCollabHopLimit?: number; // task 204: cross-session chain ceiling (3..1000, default 5)
   /** Task 308-O4: detached idle runtime release threshold in minutes (0 = never release). */
   detachedIdleReleaseMinutes?: number;
   /** tl1286: GC-strategy dial (0 config renders as the effective 100; replaces the retired go_mem_limit_mb). */

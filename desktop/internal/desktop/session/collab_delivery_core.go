@@ -64,13 +64,6 @@ func SyncCollabInboxMergeMode() {
 	}
 }
 
-// SessionCollabHopLimit resolves the chain ceiling in force (task 204). The config
-// layer clamps the experimental value; an unreadable config keeps the package default,
-// so a broken file can never widen the ceiling.
-func SessionCollabHopLimit() int {
-	return config.SessionCollabHopLimitLive()
-}
-
 // CollabBackgroundDelivery resolves the task-224 gate: when the experimental
 // background-delivery switch is on, collab delivery opens the target tab
 // inactive so the woken conversation runs without stealing focus, and the
@@ -202,11 +195,15 @@ func RunCollabDelivery(mail *sessioncollab.MailStore, contactID string, d Collab
 	}
 
 	for _, msg := range rejected {
-		// Hop exhausted: the sender must learn why, and the message is settled.
+		// Invalid hop or bounded mailbox: the sender must learn why, and the message is settled.
 		// 需行动结局（refused）：保留注入通道（任务894 分级后不变）。
 		d.notice(msg, "refused_hop", sessioncollab.ReceiptRefusedHop, SessionCollabRefusedHopText(msg))
 		if d.RecordReceipt != nil {
-			d.RecordReceipt(msg, sessioncollab.ReceiptRefusedHop, "collaboration chain hop limit reached")
+			detail := "collaboration chain hop limit reached"
+			if !sessioncollab.ValidHop(msg.Hop) {
+				detail = sessioncollab.ErrInvalidHop.Error()
+			}
+			d.RecordReceipt(msg, sessioncollab.ReceiptRefusedHop, detail)
 		}
 		if d.Observ {
 			// tl1340: every skip leaves a searchable trail (no log blind spots).
@@ -383,19 +380,23 @@ func RunCollabDelivery(mail *sessioncollab.MailStore, contactID string, d Collab
 }
 
 func SessionCollabRefusedHopText(msg sessioncollab.MailMessage) string {
-	return "跨会话消息被拒绝并丢弃：协作链已达 hop 上限（" + strconv.Itoa(SessionCollabHopLimit()) +
-		"）。如需继续，请新起一条链，不要在上一条链上继续接力。（messageId=" + msg.ID + "）"
+	if !sessioncollab.ValidHop(msg.Hop) {
+		return invalidHopText(msg)
+	}
+	return "跨会话消息被拒绝并丢弃：该信箱已达 hop 上限。（messageId=" + msg.ID + "）"
 }
 
-// SessionCollabRefusalText classifies a deriveHop failure (task 213) so each
-// refusal names its real cause and points at a next step that exists. The
-// exhausted-chain sentinel — whether the pump's own or the store's — is a hop
-// refusal, a cross-wired thread is its own kind, and everything else (unknown
-// thread id, missing sender, a claimed depth with no parent) stays a
-// provenance failure.
+func invalidHopText(msg sessioncollab.MailMessage) string {
+	return "跨会话消息被拒绝并丢弃：hop 数值无效，请检查消息及父消息的 hop。（messageId=" + msg.ID + "）"
+}
+
+// SessionCollabRefusalText preserves distinct outcomes for malformed hops,
+// bounded mailboxes and invalid thread references.
 func SessionCollabRefusalText(msg sessioncollab.MailMessage, cause error) (string, string) {
 	switch {
-	case errors.Is(cause, ErrSessionCollabHopExhausted), errors.Is(cause, sessioncollab.ErrHopLimit):
+	case errors.Is(cause, sessioncollab.ErrInvalidHop):
+		return "refused_hop", invalidHopText(msg)
+	case errors.Is(cause, sessioncollab.ErrHopLimit):
 		return "refused_hop", SessionCollabRefusedHopText(msg)
 	case errors.Is(cause, sessioncollab.ErrReplyThreadCrossWired):
 		return "refused_cross_wire", SessionCollabCrossWiredText(msg, cause)
@@ -561,7 +562,7 @@ func SessionCollabDeliveryText(msg sessioncollab.MailMessage, effectiveHop int) 
 		}
 	} else if msg.ReplyTo != "" {
 		b.WriteString("回复方式：完成后用 talk_to_session 回信到 contact_id=" + msg.ReplyTo +
-			"，hop 传 " + strconv.Itoa(effectiveHop+1))
+			sessioncollab.ReplyHopHint(effectiveHop))
 		if msg.ID != "" {
 			b.WriteString("，并把 thread_id 设为 " + msg.ID + "（发起方可能正在同步等待；hop 由系统按 thread 派生核对，自报值无效）")
 		}
@@ -571,6 +572,8 @@ func SessionCollabDeliveryText(msg sessioncollab.MailMessage, effectiveHop int) 
 		if msg.RequireReply {
 			b.WriteString("\n⚠ 发件人要求回信（require_reply）：完成本信的工作后，必须按上面的回复方式回信；无法完成也请回信说明，不要只在本会话里写下结论。")
 		}
+	} else if sessioncollab.ReadReceiptNotice(msg) && msg.From != "" {
+		b.WriteString("系统回执来自 contact_id=" + msg.From + "，无需回复。")
 	} else if msg.From != "" {
 		// 任务 1058：a system-identity sender that stamps its mail as explicitly
 		// one-way (e.g. the feedback-inbox notification, which is a collect-only
@@ -586,13 +589,13 @@ func SessionCollabDeliveryText(msg sessioncollab.MailMessage, effectiveHop int) 
 			b.WriteString("这是一条单向通知：发送方已声明无需回信（系统通知类发件方，非可对话会话）。如需跟进，请改走该发件方对应的业务流程（例如意见箱走 submit_feedback 对应的处理线程），不要试图回信——本消息的回信通道不可用。")
 		} else {
 			// Task 487: an empty ReplyTo with a registered From is a system
-			// message (the task-309 read receipt looks exactly like this), not an
+			// message with a reply path, not an
 			// unregistered sender. The old catch-all called the sender "未登记"
 			// right under a header that printed its contact_id, and sent the
 			// recipient chasing a remediation that had already happened. The
 			// sender IS addressable: fall back to From as the reply address.
 			b.WriteString("回复方式：完成后用 talk_to_session 回信到 contact_id=" + msg.From +
-				"，hop 传 " + strconv.Itoa(effectiveHop+1) +
+				sessioncollab.ReplyHopHint(effectiveHop) +
 				"。（发送方未指定专用回信地址，回信到其登记的 contact_id 即可。）")
 		}
 	} else {
@@ -754,6 +757,3 @@ func AdmissionPolicyReference(dec sessioncollab.AdmissionDecision) string {
 // diagnostic surface, and a second config key would be a mechanism to
 // maintain for a number nobody has asked to tune.
 const collabAdmissionStalePendingThreshold = 30 * time.Minute
-
-// ErrSessionCollabHopExhausted 是 verifyHop 的链深超限哨兵（迁移自根 session_collab.go）。
-var ErrSessionCollabHopExhausted = errors.New("collaboration chain hop limit reached")

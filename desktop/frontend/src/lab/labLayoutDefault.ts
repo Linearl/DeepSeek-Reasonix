@@ -132,7 +132,6 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
           // 用户报障：设置搜索无结果）在此，卡内行键零豁免（tl2069 测试⑥
           // 全量闭包守护）。
           searchKeys: [
-            "settings.sessionCollab.hopLimit",
             "settings.sessionCollabBackground",
             "settings.sessionCollabGates",
             "settings.sessionCollabGates.allowDelete",

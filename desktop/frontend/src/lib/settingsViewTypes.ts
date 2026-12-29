@@ -265,8 +265,6 @@ export interface SettingsView {
   // tl2164: 60s heap-pool rolling size (0 = built-in default 15; explicit
   // values clamped into 1..180 by the config layer).
   perfMonitorHeapKept?: number;
-  // Task 204: cross-session chain ceiling (3..1000, default 5).
-  sessionCollabHopLimit?: number;
   // Task 308-O4: detached idle runtime release threshold (minutes; 0 = never).
   detachedIdleReleaseMinutes?: number;
   // tl1286: GC-strategy dial (0 config renders as the effective 100).

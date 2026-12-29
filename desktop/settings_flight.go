@@ -292,7 +292,6 @@ func (a *App) settingsViewBuild() SettingsView {
 		PerfMonitorIntervalSeconds:     cfg.Desktop.PerfMonitorIntervalSeconds,
 		PerfMonitorHeapHighThresholdMB: settingsview.PerfMonitorHeapHighThresholdForView(cfg),
 		PerfMonitorHeapKept:            settingsview.PerfMonitorHeapKeptForView(cfg),
-		SessionCollabHopLimit:          cfg.Desktop.SessionCollabHopLimit,
 		DetachedIdleReleaseMinutes:     cfg.Desktop.DetachedIdleReleaseMinutes,
 		GCPercent:                      gctune.GCPercentForView(cfg),
 		// tl 1097: 告警日志时间/大小档位 readback（启动快照）。
@@ -337,9 +336,9 @@ func (a *App) settingsViewBuild() SettingsView {
 		ProactiveCompactCooldownMinutes: cfg.Agent.ProactiveCompactCooldownMinutes,
 		// tl2053 B2：视图装配随字段退役删除（两能力恒开）。
 		// tl1817: MiMo TTS transport gate readback (click-time live read).
-		ExperimentalMimoTts:       cfg.Desktop.ExperimentalMimoTts,
+		ExperimentalMimoTts: cfg.Desktop.ExperimentalMimoTts,
 		// tl2473: generate_image registration gate readback (boot snapshot).
-		ExperimentalImageGen:      cfg.Desktop.ExperimentalImageGen,
+		ExperimentalImageGen: cfg.Desktop.ExperimentalImageGen,
 		// tl2528: generate_speech registration gate readback (boot snapshot).
 		ExperimentalTTS:           cfg.Desktop.ExperimentalTTS,
 		ExperimentalHomePointer:   cfg.Desktop.ExperimentalHomePointer,

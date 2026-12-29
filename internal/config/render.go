@@ -831,7 +831,7 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 		fmt.Fprintf(&b, "perf_monitor_interval_seconds = %d   # desktop: settings-view mirror of [agent] perf_monitor_interval_seconds (task 184; 0 = 5s)\n", c.Desktop.PerfMonitorIntervalSeconds)
 		fmt.Fprintf(&b, "perf_monitor_heap_high_threshold_mb = %d   # desktop: settings-view mirror of [agent] perf_monitor_heap_high_threshold_mb (task 528; 0 = built-in default 6144)\n", c.Desktop.PerfMonitorHeapHighThresholdMB)
 		fmt.Fprintf(&b, "perf_monitor_heap_kept = %d   # desktop: settings-view mirror of [agent] perf_monitor_heap_kept (tl2164; 0 = built-in default 15)\n", c.Desktop.PerfMonitorHeapKept)
-		fmt.Fprintf(&b, "session_collab_hop_limit = %d   # desktop: settings-view mirror of [agent] session_collab_hop_limit (task 204)\n", c.Desktop.SessionCollabHopLimit)
+		fmt.Fprintf(&b, "session_collab_hop_limit = %d   # legacy value, ignored for session mail\n", c.Desktop.SessionCollabHopLimit)
 		fmt.Fprintf(&b, "detached_idle_release_minutes = %d   # desktop: settings-view mirror of [agent] detached_idle_release_minutes (task 308-O4; 0 = never release)\n", c.Desktop.DetachedIdleReleaseMinutes)
 		// tl1286: the go_mem_limit_mb settings-view mirror line is gone — the
 		// soft-limit key itself is retired. Old configs keep decoding (the
@@ -1229,7 +1229,7 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	// tl2164: 60s heap-pool rolling size. Unconditional render — omit-on-default
 	// would let a hand-added line vanish on the next save (fixed-key-set rule).
 	fmt.Fprintf(&b, "perf_monitor_heap_kept = %d   # tl2164: rolling-pool size of the 60s heap profiles (0 = built-in default 15; explicit values clamped 1..180)\n", c.Agent.PerfMonitorHeapKept)
-	fmt.Fprintf(&b, "session_collab_hop_limit = %d   # task 204: cross-session chain ceiling (default 5, clamped 3..1000; 0 = default)\n", c.Agent.SessionCollabHopLimit)
+	fmt.Fprintf(&b, "session_collab_hop_limit = %d   # legacy value, ignored for session mail\n", c.Agent.SessionCollabHopLimit)
 	// Task 308-O4: detached idle runtime release threshold. Unconditional
 	// render — omit-on-default would let a hand-added line vanish on the next save.
 	fmt.Fprintf(&b, "detached_idle_release_minutes = %d   # task 308-O4: release a detached session's runtime after this many idle minutes (0 = never, clamped 0..10080; env REASONIX_DETACHED_IDLE_RELEASE_MINUTES overrides)\n", c.Agent.DetachedIdleReleaseMinutes)

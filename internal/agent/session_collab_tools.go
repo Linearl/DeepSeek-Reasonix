@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -64,10 +63,6 @@ type SessionCollabConfig struct {
 	// still validates to steer if this is empty).
 	MailReceiptDefault bool
 	DefaultDelivery    string
-	// HopLimit resolves the live collaboration chain ceiling AT CALL TIME (task 204),
-	// mirroring ResolveSessionPath: a boot snapshot would freeze the value for the
-	// life of a session. Nil keeps the package default.
-	HopLimit func() int
 	// SessionStatus, when set, answers the in-process running/idle truth for a
 	// contact (task 218): the host knows which controllers own an active turn,
 	// a file-only view never can. pending counts session-inbox items queued in
@@ -179,14 +174,6 @@ type SessionCollabConfig struct {
 // collabStatusEvent appends one event to the configured stream, if any.
 func (c SessionCollabConfig) collabStatusEvent(event, summary string, needsDecision bool) {
 	AppendCollabStatusEvent(c.CollabStatusPath, collabStatusSessionID(c.currentSessionPath(), c.currentContactID()), "", event, summary, needsDecision)
-}
-
-// hopLimit resolves the ceiling in force for this call (task 204).
-func (c SessionCollabConfig) hopLimit() int {
-	if c.HopLimit == nil {
-		return sessioncollab.MaxHop
-	}
-	return sessioncollab.ClampHopLimit(c.HopLimit())
 }
 
 // currentSessionPath resolves the calling session's transcript path, preferring
@@ -405,7 +392,7 @@ func sentLogPage(cfg SessionCollabConfig, limit int) (string, error) {
 	if mailDir == "" {
 		mailDir = config.SessionCollabMailDir()
 	}
-	sent := sessioncollab.NewMailStoreWithHopLimit(mailDir, cfg.hopLimit()).ListSent(me, limit)
+	sent := sessioncollab.NewSessionMailStore(mailDir).ListSent(me, limit)
 	type row struct {
 		MessageID string `json:"messageId"`
 		To        string `json:"to"`
@@ -510,7 +497,7 @@ func collabStatusRecords(cfg SessionCollabConfig, targets []string) (records []m
 	if mailDir == "" {
 		mailDir = config.SessionCollabMailDir()
 	}
-	mail := sessioncollab.NewMailStoreWithHopLimit(mailDir, cfg.hopLimit())
+	mail := sessioncollab.NewSessionMailStore(mailDir)
 
 	status := func(id sessioncollab.Identity) map[string]any {
 		unread, lastDelivery := 0, int64(0)
@@ -1048,7 +1035,7 @@ func (talkToSessionTool) Description() string {
 }
 
 func (talkToSessionTool) Schema() json.RawMessage {
-	return json.RawMessage(`{"type":"object","properties":{"to":{"type":"string","description":"Target: contact_id, topic_id, the exact title from list_addressable_sessions, or an enrolled task-bus contact (zcode-<role>, e.g. zcode-worker)."},"message":{"type":"string"},"hop":{"type":"integer","description":"0 for a new chain (omit it unless replying). hop>0 REQUIRES thread_id naming the inbound message you are answering — hop>0 without thread_id is refused at send time (task 548). The system derives the real depth from the thread."},"delivery":{"type":"string","enum":["followup","steer"],"description":"steer (default, task 309) injects mid-turn, degrading to followup when it cannot; followup explicitly queues for the next turn."},"receipt":{"type":"boolean","description":"Task 309: request a read receipt — the target sends back a system receipt message when this mail enters its context (turn injection / drain consumption). Default off; delivery-level confirmation already rides the return value."},"card_id":{"type":"string","description":"Optional task card id to stamp on the message."},"thread_id":{"type":"string","description":"When answering a message, pass the message id you RECEIVED — the inbound id from your own mailbox (drain_inbox / delivery text), never the id of a message you sent yourself; a self-sent id fails the thread check (task 194). The requester matches your reply against it."},"require_reply":{"type":"boolean","description":"Set true when the sender needs an answer on this thread (task 173). Requires the panel switch session_collab_allow_require_reply."},"approver":{"type":"string","description":"contact_id (or resolvable title) of the session that answers THIS task's approval prompts (task 225). Default: the sender. Must be a registered session."},"wait":{"type":"boolean","description":"Set true to wait — bounded — for a reply on this thread instead of returning queued at once (synchronous send: the call blocks until the reply lands or the timeout fires)."},"timeout_ms":{"type":"integer","description":"wait: how long to wait for the reply (default 30000, max 120000)."}},"required":["to","message"]}`)
+	return json.RawMessage(`{"type":"object","properties":{"to":{"type":"string","description":"Target: contact_id, topic_id, the exact title from list_addressable_sessions, or an enrolled task-bus contact (zcode-<role>, e.g. zcode-worker)."},"message":{"type":"string"},"hop":{"type":"integer","description":"0 for a new chain (omit it unless replying). hop>0 REQUIRES thread_id naming the inbound message you are answering — hop>0 without thread_id is refused at send time (task 548). The recipient checks the parent and displays its stored hop plus one. Omitting hop stores zero."},"delivery":{"type":"string","enum":["followup","steer"],"description":"steer (default, task 309) injects mid-turn, degrading to followup when it cannot; followup explicitly queues for the next turn."},"receipt":{"type":"boolean","description":"Task 309: request a read receipt — the target sends back a system receipt message when this mail enters its context (turn injection / drain consumption). Default off; delivery-level confirmation already rides the return value."},"card_id":{"type":"string","description":"Optional task card id to stamp on the message."},"thread_id":{"type":"string","description":"When answering a message, pass the message id you RECEIVED — the inbound id from your own mailbox (drain_inbox / delivery text), never the id of a message you sent yourself; a self-sent id fails the thread check (task 194). The requester matches your reply against it."},"require_reply":{"type":"boolean","description":"Set true when the sender needs an answer on this thread (task 173). Requires the panel switch session_collab_allow_require_reply."},"approver":{"type":"string","description":"contact_id (or resolvable title) of the session that answers THIS task's approval prompts (task 225). Default: the sender. Must be a registered session."},"wait":{"type":"boolean","description":"Set true to wait — bounded — for a reply on this thread instead of returning queued at once (synchronous send: the call blocks until the reply lands or the timeout fires)."},"timeout_ms":{"type":"integer","description":"wait: how long to wait for the reply (default 30000, max 120000)."}},"required":["to","message"]}`)
 }
 
 func (talkToSessionTool) ReadOnly() bool { return false }
@@ -1080,10 +1067,8 @@ func (t talkToSessionTool) Execute(ctx context.Context, args json.RawMessage) (s
 	if strings.TrimSpace(p.To) == "" || strings.TrimSpace(p.Message) == "" {
 		return "", fmt.Errorf("to and message are required")
 	}
-	if limit := t.cfg.hopLimit(); p.Hop < 0 || p.Hop > limit+1 {
-		// tl1697：拒发文案必须给出真实上限与已存在的出路（下一步必须已存在
-		// 纪律），与下面 hop>0 无父链的源头拒发文案同一风格。
-		return "", fmt.Errorf("hop=%d 无效：当前协作链深度上限为 %d（出厂默认 5，可在 设置 → 实验特性 → 跨会话协作 调整）。回信请把你收到的入向消息的 thread_id 原样传回、hop 交由系统推导；新起一条链请省略 hop（hop=0）", p.Hop, limit)
+	if !sessioncollab.ValidHop(p.Hop) {
+		return "", fmt.Errorf("%w: hop=%d", sessioncollab.ErrInvalidHop, p.Hop)
 	}
 	// Task 309: an omitted delivery uses the configured mailbox default
 	// (steer unless [agent] session_collab_default_delivery says otherwise).
@@ -1159,8 +1144,7 @@ func (t talkToSessionTool) Execute(ctx context.Context, args json.RawMessage) (s
 	verdict := t.cfg.currentContactIDVerdict()
 	fromContact := verdict.ContactID
 	fromSession := t.cfg.currentSessionPath()
-	mailDir := t.mailDirFor(target, viaBus)
-	mail := sessioncollab.NewMailStoreWithHopLimit(mailDir, t.cfg.hopLimit())
+	mail := t.mailStoreFor(viaBus)
 	msg := sessioncollab.MailMessage{
 		From:             fromContact,
 		FromSession:      fromSession,
@@ -1230,13 +1214,7 @@ func (t talkToSessionTool) Execute(ctx context.Context, args json.RawMessage) (s
 		if runes := []rune(excerpt); len(runes) > 80 {
 			excerpt = string(runes[:80]) + "…"
 		}
-		reason := derr.Error()
-		if errors.Is(derr, sessioncollab.ErrHopLimit) {
-			// tl1697：store 层错误只报「超限+数值」，不给出路；退信面在此补
-			// 可执行指引——出路（新链/调设置）都已真实存在。
-			reason += fmt.Sprintf("——已到协作链深度上限 %d：请新起一条链（省略 hop，即 hop=0，且不带旧 thread_id），不要在原链继续接力；确需更长的链，可在 设置 → 实验特性 → 跨会话协作 调高「协作链 hop 上限」", t.cfg.hopLimit())
-		}
-		return "", fmt.Errorf("退信（NDR）：致 %s；原因：%s；原文「%s」", target.Title, reason, excerpt)
+		return "", fmt.Errorf("退信（NDR）：致 %s；原因：%s；原文「%s」", target.Title, derr.Error(), excerpt)
 	}
 	msg = delivered
 	// Task 175: the sender keeps its own sent log — the inbox only shows what
@@ -1392,25 +1370,21 @@ func isZcodeRef(ref string) bool {
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(ref)), "zcode-")
 }
 
-// mailDirFor picks the mailbox root for one delivery. Session targets use the
-// shared collab directory (or the host override). A bus synthetic contact
-// must land in the bus's OWN resolution of that directory
-// (config.BusMailDirLive mirrors busmcp.New), otherwise a deployment with a
-// custom [serve.bus_mcp].mail_dir would silently strand agent mail in a box
-// no zcode role reads. An explicit cfg.MailDir override (tests, custom hosts)
-// wins over both. viaBus marks a bus-fallback target so a real directory
-// session that happens to carry a zcode-prefixed contact id keeps routing to
-// the session stream.
-func (t talkToSessionTool) mailDirFor(target sessioncollab.Identity, viaBus bool) string {
-	if strings.TrimSpace(t.cfg.MailDir) != "" {
-		return t.cfg.MailDir
-	}
+// Only an enrolled synthetic target uses the Bus MCP policy. A real session
+// with a zcode-prefixed contact ID stays on the ordinary session stream.
+func (t talkToSessionTool) mailStoreFor(viaBus bool) *sessioncollab.MailStore {
+	dir := t.cfg.MailDir
 	if viaBus {
-		if dir := config.BusMailDirLive(); dir != "" {
-			return dir
+		busDir, limit := config.BusMailSettingsLive()
+		if strings.TrimSpace(dir) == "" {
+			dir = busDir
 		}
+		return sessioncollab.NewMailStoreWithHopLimit(dir, limit)
 	}
-	return config.SessionCollabMailDir()
+	if strings.TrimSpace(dir) == "" {
+		dir = config.SessionCollabMailDir()
+	}
+	return sessioncollab.NewSessionMailStore(dir)
 }
 
 // waitReply polls the caller's own inbox for an answer on the delivered
@@ -1445,7 +1419,7 @@ func (t talkToSessionTool) waitReply(ctx context.Context, messageID string, time
 	// the requester's own inbox for a message whose threadId is the id we just
 	// delivered, bounded by `timeout` (max 120s) and by the caller's context.
 	started := time.Now()
-	reply, ok := sessioncollab.NewMailStore(mailDir).AwaitReplyContext(ctx, me, sent.MessageID, timeout)
+	reply, ok := sessioncollab.NewSessionMailStore(mailDir).AwaitReplyContext(ctx, me, sent.MessageID, timeout)
 	waited := int(time.Since(started) / time.Millisecond)
 	if !ok {
 		note := "request was delivered; the reply will arrive in your inbox later"

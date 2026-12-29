@@ -22,7 +22,6 @@ import (
 	"reasonix/internal/mcpdiag"
 	"reasonix/internal/netclient"
 	"reasonix/internal/permission"
-	"reasonix/internal/sessioncollab"
 	"reasonix/internal/tool"
 )
 
@@ -602,16 +601,6 @@ func (c *Config) SetPerfMonitorHeapKept(kept int) error {
 	return nil
 }
 
-// SetSessionCollabHopLimit sets the cross-session chain ceiling (task 204). The value is
-// clamped rather than trusted: a hand-edited config must not leave an out-of-range
-// ceiling on disk, and the settings view writes through here.
-func (c *Config) SetSessionCollabHopLimit(limit int) error {
-	clamped := sessioncollab.ClampHopLimit(limit)
-	c.Desktop.SessionCollabHopLimit = clamped
-	c.Agent.SessionCollabHopLimit = clamped
-	return nil
-}
-
 // SetDetachedIdleReleaseMinutes sets the task-308-O4 idle threshold (minutes).
 // Clamped into [0, 10080] (a week) — 0 disables the release loop entirely.
 func (c *Config) SetDetachedIdleReleaseMinutes(minutes int) error {
@@ -681,18 +670,6 @@ func (c *Config) SetDesktopAlertLogMaxTotalMB(mb int) error {
 func (c *Config) SetSessionCollabBackground(enabled bool) error {
 	c.Agent.SessionCollabBackground = enabled
 	return nil
-}
-
-// SessionCollabHopLimitLive resolves the ceiling currently in force (task 204): the
-// configured value when set, the package default otherwise. Read per call so a settings
-// change applies to newly arriving messages without a restart; chains already in flight
-// are never migrated.
-func SessionCollabHopLimitLive() int {
-	cfg, err := Load()
-	if err != nil || cfg == nil {
-		return sessioncollab.MaxHop
-	}
-	return sessioncollab.ClampHopLimit(cfg.Agent.SessionCollabHopLimit)
 }
 
 // SessionCollabMailIdempotentEnabled reports the task-309 mailbox idempotency
@@ -1864,7 +1841,7 @@ func (c *Config) SetExperimentalCascadeApproval(enabled bool) error {
 }
 
 // CascadeApprovalLive resolves whether task 225's cascade is currently
-// enabled. Read per call (mirroring SessionCollabHopLimitLive) so a settings
+// enabled. Read per call so a settings
 // change applies to newly arriving prompts without a restart.
 func CascadeApprovalLive() bool {
 	cfg, err := Load()

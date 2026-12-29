@@ -704,11 +704,6 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
     if (s.sessionStorageRestartPending) setRestartNeeded(true);
   }, [s.sessionStorageRestartPending]);
 
-  // tl1741 返修：跨会话协作卡的链上限草稿态与通讯录名册随卡体回归（原
-  // Task 204/Task 19 语义——配置层钳制、名册按需读）。
-  // Task 204: the cross-session chain ceiling is a number the user can edit; the
-  // config layer clamps it, so the box may hold an intermediate value while typing.
-  const [hopLimit, setHopLimit] = useState<number>(s.sessionCollabHopLimit ?? 5);
   // tl1309 卡③：两参数（GC/闲置释放）值读写随「资源治理」卡体回归组件内
   // 草稿态（onBlur 落盘，配置层自行钳制；绑定仍在 labParamFields 注册表）。
   const [gcPercentDraft, setGcPercentDraft] = useState<string>(String(s.gcPercent ?? 100));
@@ -2649,27 +2644,14 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
           )}
           {/* tl1741 返修：sessionCollab 卡回归（无主开关卡——跨会话协作常开，
               主键 experimental_session_collab 已退役，deprecated 清单承接手写
-              残留）。卡内子项原样保留（722 点3 autoFold 成员行 + Task 204 hop
-              限 + Task 264 后台化 + Task 253 门闸五项 + Task 530 回执提醒 +
+              残留）。卡内子项原样保留（722 点3 autoFold 成员行 +
+              Task 264 后台化 + Task 253 门闸五项 + Task 530 回执提醒 +
               Task 173 日发送上限 + Task 309 信件默认 + Task 320 收件箱入口 +
               Task 225 审批回投 + Task 19 名册）；原「主开关关=门闸禁用」的
               false 分支随主键退役一并清除（门闸恒可编辑）。 */}
           {selected === "sessionCollab" && (
             <>
               <SettingsField testId="lab-toggle-sessionCollab" label={labLabel("sessionCollab", t("settings.sessionCollab"))} hint={t("settings.sessionCollabHint")} icon={<Sparkles size={18} />} stacked>{null}</SettingsField>
-              <SettingsField label={t("settings.sessionCollab.hopLimit")} hint={t("settings.sessionCollab.hopLimitHint")} icon={<Sparkles size={18} />}>
-                <input
-                  type="number"
-                  min={3}
-                  max={1000}
-                  value={hopLimit}
-                  disabled={busy}
-                  onChange={(event) => setHopLimit(Number(event.target.value))}
-                  onBlur={() => void apply(async () => {
-                    await app.SetSessionCollabHopLimit(hopLimit);
-                  })}
-                />
-              </SettingsField>
               {/* Task 264: background-woken sessions stay out of the tab bar.
                   A regular live panel setting (unlike the task-224
                   consumption switch) — delivery is unchanged, only where the

@@ -157,11 +157,7 @@ func TestDrainInboxLimitLeavesTailQueued(t *testing.T) {
 	}
 }
 
-// Hop-ceiling messages are refused by Claim and always acked so they do not
-// reappear. Deliver enforces the ceiling at write time too, so the refused
-// path is exercised by delivering under a high limit and claiming under a low
-// one (the live ceiling drops after the message landed).
-func TestDrainInboxRefusedAreAcked(t *testing.T) {
+func TestDrainInboxDeepReplyIsTakenOnce(t *testing.T) {
 	dir := t.TempDir()
 	mailDir := filepath.Join(t.TempDir(), "mail")
 	mePath := drainFixture(t, dir, "me", "Me", "sc_me")
@@ -173,15 +169,10 @@ func TestDrainInboxRefusedAreAcked(t *testing.T) {
 		MailDir:            mailDir,
 		CurrentSessionPath: mePath,
 		CurrentContactID:   "sc_me",
-		HopLimit:           func() int { return 1 },
 	}
-	// Write under the package default ceiling (MaxHop=5) so hop=4 is accepted
-	// at Deliver. Claim under ClampHopLimit floor (MinHop=3) then refuses it
-	// because 4 > 3. 任务548 P0-1: the write side now also requires a parent
-	// threadId for hop>0, so the probe names one to stay write-acceptable.
-	writer := sessioncollab.NewMailStoreWithHopLimit(mailDir, sessioncollab.MaxHop)
+	writer := sessioncollab.NewSessionMailStore(mailDir)
 	if _, err := writer.Deliver(context.Background(), sessioncollab.MailMessage{
-		From: "sc_peer", To: "sc_me", Body: "too deep", Hop: 4, ReplyTo: "sc_peer", ThreadID: "msg_chain",
+		From: "sc_peer", To: "sc_me", Body: "long chain", Hop: 1001, ReplyTo: "sc_peer", ThreadID: "msg_chain",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -191,14 +182,8 @@ func TestDrainInboxRefusedAreAcked(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := execDrain(t, cfg, `{}`)
-	if got.Refused != 1 {
-		t.Fatalf("refused %d, want 1", got.Refused)
-	}
-	if got.Took != 1 {
-		t.Fatalf("took %d, want 1", got.Took)
-	}
-	if got.Unread != 0 {
-		t.Fatalf("unreadAfter %d, want 0 (refused must be acked too)", got.Unread)
+	if got.Refused != 0 || got.Took != 2 || got.Unread != 0 {
+		t.Fatalf("long chain: %+v", got)
 	}
 	// Second drain sees nothing.
 	again := execDrain(t, cfg, `{}`)
@@ -220,7 +205,7 @@ func TestDrainInboxNamedForAcceptance(t *testing.T) {
 
 // Task 487: mirror of desktop sessionCollabDeliveryText — a From-bearing
 // message without ReplyTo (a task-309 read receipt) must not be labelled
-// 「发送方未登记」; the trailer falls back to From as the reply address.
+// 「发送方未登记」; the trailer identifies From without requesting a reply.
 func TestDrainInboxRenderTextReadReceiptSenderConsistent(t *testing.T) {
 	receipt := sessioncollab.MailMessage{
 		ID:   "msg_r",
@@ -238,6 +223,9 @@ func TestDrainInboxRenderTextReadReceiptSenderConsistent(t *testing.T) {
 	}
 	if strings.Count(text, "contact_id=sc_main") < 2 {
 		t.Fatalf("header and trailer must agree on the sender id: %s", text)
+	}
+	if !strings.Contains(text, "无需回复") || strings.Contains(text, "回信到 contact_id=") {
+		t.Fatalf("receipt asks for a reply: %s", text)
 	}
 
 	oneway := drainInboxRenderText(sessioncollab.MailMessage{

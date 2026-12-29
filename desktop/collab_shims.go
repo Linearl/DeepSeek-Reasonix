@@ -18,8 +18,6 @@ func collabRetryDelay(failures int) time.Duration { return session.CollabRetryDe
 
 func syncCollabInboxMergeMode() { session.SyncCollabInboxMergeMode() }
 
-func sessionCollabHopLimit() int { return session.SessionCollabHopLimit() }
-
 func collabBackgroundDelivery() bool { return session.CollabBackgroundDelivery() }
 
 func collabOpenDetached() bool { return session.CollabOpenDetached() }
@@ -63,8 +61,6 @@ func logDeliveryDecision(level slog.Level, decision, reason, sess, topic string,
 type collabDelivery = session.CollabDelivery
 
 type collabRetryState = session.CollabRetryState
-
-var errSessionCollabHopExhausted = session.ErrSessionCollabHopExhausted
 
 // retry 退避常量别名（backoff 测试消费；包内权威名）。
 const (
