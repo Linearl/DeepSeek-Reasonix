@@ -46,7 +46,7 @@ test("全部为文件锚时保留原输出", (t) => {
   assert.equal(hint(fixture(t, [anchor])), output);
 });
 
-test("提示内容不拦截，提示脚本崩溃必须在汇总报错且禁止 ALL PASS", (t) => {
+test("提示和空差异不拦截，差异读取失败或脚本崩溃必须在汇总报错且禁止 ALL PASS", (t) => {
   const opts = fixture(t, [anchor]);
   const scripts = join(opts.cwd, "scripts");
   copyFileSync(new URL("./merge-point-gate.sh", import.meta.url), join(scripts, "merge-point-gate.sh"));
@@ -64,7 +64,19 @@ test("提示内容不拦截，提示脚本崩溃必须在汇总报错且禁止 A
   assert.ok(green.stdout.includes(output));
   assert.match(green.stdout, /提示门：正常\r?\n==> merge-point gate: ALL PASS/);
 
-  // 未暂存差异为空，提示正常也不能掩盖已有的实质门失败。
+  // 只有暂存的文件，没有未暂存差异，也没有可供比较的提交。
+  const empty = gate("--");
+  assert.equal(empty.status, 0, empty.stderr || empty.stdout);
+  assert.match(empty.stdout, /empty diff range/);
+  assert.match(empty.stdout, /提示门：正常\r?\n==> merge-point gate: ALL PASS/);
+
+  const unreadable = gate("HEAD~1..HEAD");
+  assert.equal(unreadable.status, 1);
+  assert.match(unreadable.stderr, /cannot diff range 'HEAD~1\.\.HEAD'/);
+  assert.match(unreadable.stdout, /merge-point gate: FAILED — 提示门：无法读取差异（退出码 2，范围 HEAD~1\.\.HEAD）/);
+  assert.doesNotMatch(unreadable.stdout, /提示门：正常|nothing to hint|ALL PASS/);
+
+  // 提示正常也不能掩盖已有的实质门失败。
   writeFileSync(bridge, "process.exit(1);");
   const failed = gate("--");
   assert.equal(failed.status, 1);

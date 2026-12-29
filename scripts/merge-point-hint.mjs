@@ -11,7 +11,7 @@
 //      前端门/harness、绑定面 regen 提示），供滚合会话逐项点名。
 //
 // 用法：node scripts/merge-point-hint.mjs --repo <path> --range <A..B>
-//   range 缺省 HEAD~1..HEAD。正常提示退出 0，脚本异常交由合并点门禁报告。
+//   range 缺省 HEAD~1..HEAD。正常提示和空差异退出 0，无法读取差异退出 2。
 
 import { execFileSync } from "node:child_process";
 import { CHECKS } from "./check-fork-integrity.mjs";
@@ -37,13 +37,15 @@ function main() {
 	const argv = parseArgs(process.argv.slice(2));
 	const repo = argv.repo ?? ".";
 	const range = argv.range ?? "HEAD~1..HEAD";
-	let files = [];
+	let diff;
 	try {
-		files = git(repo, ["diff", "--name-only", range]).split(/\r?\n/).map((s) => s.trim().replaceAll("\\", "/")).filter(Boolean);
+		diff = git(repo, ["diff", "--name-only", range]);
 	} catch (e) {
-		console.log(`merge-point-hint: cannot diff range '${range}' (${e.status ?? e.message}) — nothing to hint.`);
+		console.error(`merge-point-hint: cannot diff range '${range}' (${e.status ?? e.message})`);
+		process.exitCode = 2;
 		return;
 	}
+	const files = diff.split(/\r?\n/).map((s) => s.trim().replaceAll("\\", "/")).filter(Boolean);
 	if (!files.length) {
 		console.log("merge-point-hint: empty diff range — nothing to hint.");
 		return;

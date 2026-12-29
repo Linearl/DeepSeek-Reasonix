@@ -79,7 +79,12 @@ echo "==> [merge-point] 受影响面提示 (hint)"
 if node "$ROOT/scripts/merge-point-hint.mjs" --repo "$ROOT" --range "$RANGE"; then
 	echo "==> 提示门：正常"
 else
-	echo "==> merge-point gate: FAILED — 提示门：崩溃（退出码 $?）"
+	hint_rc=$?
+	if [ "$hint_rc" -eq 2 ]; then
+		echo "==> merge-point gate: FAILED — 提示门：无法读取差异（退出码 2，范围 $RANGE）"
+	else
+		echo "==> merge-point gate: FAILED — 提示门：崩溃（退出码 $hint_rc）"
+	fi
 	exit 1
 fi
 
