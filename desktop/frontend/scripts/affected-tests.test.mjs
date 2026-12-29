@@ -23,6 +23,12 @@ function choose(...names) {
   return selectChanges(plan, paths, () => sources);
 }
 const keys = result => result.selectedPlan.map(x => x.key);
+function assertReview(result, reason) {
+  assert.equal(result.scope.mode, "review-required");
+  assert.match(result.scope.reasons.join(" "), reason);
+  assert.ok(result.scope.changes.length);
+  assert.deepEqual(result.selectedPlan, []);
+}
 
 test("no options leaves the complete CI plan intact; exact selectors include owner scripts without duplicates", () => {
   assert.deepEqual(keys(selectTestPlan(plan, [])), plan.map(x => x.key));
@@ -39,7 +45,7 @@ test("no options leaves the complete CI plan intact; exact selectors include own
 
 test("direct tests are included, missing or out-of-plan tests cannot silently vanish", () => {
   assert.deepEqual(keys(choose(c)), [c]);
-  assert.equal(choose("src/__tests__/absent.test.ts").scope.mode, "full-fallback");
+  assertReview(choose("src/__tests__/absent.test.ts"), /outside the plan/);
   assert.throws(() => selectChanges(plan, [], () => sources));
 });
 
@@ -59,17 +65,24 @@ test("exported checks include their caller and the dedicated benchmark participa
 
 test("reverse closure covers re-export, JS specifier, cycle, dynamic import, raw source read and test union", () => {
   assert.deepEqual(keys(choose("src/helper/index.ts")), [a]);
-  assert.deepEqual(keys(choose("src/style.css", c)), [a, b, c]);
+  assert.deepEqual(keys(choose("src/style.css")), [a, b]);
+  // The extra tsc command must not disguise selection of every suite.
+  assertReview(choose("src/style.css", c), /all .*suites/i);
+  assertReview(choose(a, b, c), /all .*suites/i);
+  assert.deepEqual(keys(selectTestPlan(plan, ["--filter=.test."])), [a, b, c]);
+  assert.deepEqual(keys(selectTestPlan(plan, [a, b, c].map(key => "--suite=" + key))), [a, b, c]);
 });
 
 test("unmapped change, non-frontend source, shared entry or config never silently drops a path", () => {
   for (const file of ["src/orphan.ts", "src/App.tsx", "tsconfig.json", "src/lib/useController.ts",
                       "src/locales/zh.ts", "pnpm-lock.yaml", "scripts/tsx-test.mjs"]) {
     const r = choose(a, file);
-    assert.equal(r.scope.mode, "full-fallback");
-    assert.deepEqual(r.selectedPlan, plan);
+    assertReview(r, /Missing source|Shared or unknown/);
+    assert.ok(r.scope.changes.includes("desktop/frontend/" + file));
   }
-  assert.equal(selectChanges(plan, ["desktop/binds_runtime.go"], () => sources).scope.mode, "full-fallback");
+  assertReview(selectChanges(plan, ["desktop/binds_runtime.go"], () => sources), /binds_runtime/);
+  assertReview(selectChanges(plan, ["desktop/frontend/src/orphan.ts"],
+    () => new Map([...sources, ["src/orphan.ts", "export const orphan = 1;"]])), /No mapped test/);
 });
 
 test("real diff covers staged, unstaged and new files, fails closed for bad refs and renames", () => {
@@ -92,13 +105,23 @@ test("real diff covers staged, unstaged and new files, fails closed for bad refs
   git("add", ".");
   assert.deepEqual(keys(select()), [a]);
   write(b, "const css = 2;");
+  assert.deepEqual(keys(select()), [a, b]);
   write(c, "export {};");
-  assert.deepEqual(keys(select()), [a, b, c]);
+  assertReview(select(), /all .*suites/i);
   write(b, "export function check() {}");
   write(a, 'import { check } from "./css.test"; check();');
   for (const flag of ["--filter=css.test.ts", "--suite=css.test.ts"]) {
     assert.deepEqual(keys(selectTestPlan(plan, [flag], frontend)), [a, b]);
+    assertReview(selectTestPlan(plan.slice(0, 2), [flag], frontend), /all test suites/i);
+    assertReview(selectTestPlan([plan[0], plan[1], plan[3]], [flag], frontend), /all test suites/i);
+    assert.deepEqual(keys(selectTestPlan(plan.slice(0, 2), ["--suite=" + a, "--suite=" + b], frontend)), [a, b]);
   }
   renameSync(join(frontend, b), join(frontend, "src/renamed.test.ts"));
-  assert.equal(select().scope.mode, "full-fallback");
+  for (const flags of [[], ["--explain"], ["--list"]]) {
+    const r = selectTestPlan(plan, ["--changed-from=HEAD", ...flags], frontend);
+    assertReview(r, /D .*css\.test\.ts/);
+    assert.ok(r.scope.base);
+    assert.ok(r.scope.changes.includes("desktop/frontend/" + b));
+    assert.ok(r.scope.changes.includes("desktop/frontend/src/renamed.test.ts"));
+  }
 });

@@ -56,6 +56,12 @@ extraction, and that diff must be justified in the PR.
   before the next real user turn. Standing-doc edits still receive a temporary
   tail note and enter the system prompt after reload/new session.
 
+## Local frontend regression
+
+Select affected tests for development, fixes, integration and packaging. Run
+the full frontend suite locally only for a specific release with an explicit
+need. Follow `desktop/AGENTS.md` for scope and evidence. Existing CI stays intact.
+
 ## Pre-push CI simulation
 
 Run before every commit（脚本封装：`scripts/pre-push-ci.sh`）：

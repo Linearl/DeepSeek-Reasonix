@@ -1,5 +1,22 @@
 # Desktop agent notes
 
+## Local frontend regression scope
+
+- For each change, compare against the relevant baseline. Exercise the affected
+  components, production callers, existing regression cases and negative cases.
+  Reproduce original failures first when testing a fix. At integration, rerun
+  the affected paths including callers outside the new tests, and run frontend
+  type checks across the whole project. Preserve package-level Go tests,
+  build checks, bundle limits, real-data smoke tests and device acceptance.
+- Run the full frontend suite locally only when the user requests it or the
+  release plan identifies a specific risk that requires full coverage. Record
+  the release, stable candidate commit, reason and scope. A merge, a large
+  release, a shared file, an inconclusive selection or a previous handoff
+  alone does not justify a full run. Reassess the delta after changes.
+- Inspect uncertain dependencies and name the relevant tests explicitly.
+  Verify actual hits. Record failures, skips and gaps separately. Label scoped
+  results as scoped. Existing remote CI requirements remain in force.
+
 ## Go test budget (package-level 60m, tl1807)
 
 This module's Go package (`.`) has a measured wall clock of 928s-2696s for a

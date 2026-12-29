@@ -16,6 +16,10 @@ function result(plan, mode, reasons, details = {}) {
   return { selectedPlan: plan, scope: { mode, reasons, ...details } };
 }
 
+function reviewRequired(changes, reasons) {
+  return { selectedPlan: [], scope: { mode: "review-required", reasons, changes } };
+}
+
 function gitChanges(root, ref) {
   const git = (...args) => execFileSync("git", args, {
     cwd: root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024,
@@ -26,17 +30,18 @@ function gitChanges(root, ref) {
     throw new Error("Expected the RX repository's desktop/frontend directory");
   }
   // Compare the actual working copy including staged and untracked paths.
-  // A rename is a deletion plus an addition: old imports need full coverage.
+  // Treat a rename as deletion plus addition and retain both paths for review.
   const fields = git("-C", repo, "diff", "--no-ext-diff", "--no-renames", "--name-status", "-z", base, "--").split("\0");
   const changes = new Set();
+  const reasons = [];
   for (let i = 0; i < fields.length - 1; i += 2) {
-    if (!["A", "M"].includes(fields[i])) return { base, fallback: fields[i] + " " + fields[i + 1] };
+    if (!["A", "M"].includes(fields[i])) reasons.push("Cannot infer prior imports: " + fields[i] + " " + fields[i + 1]);
     changes.add(fields[i + 1]);
   }
   for (const file of git("-C", repo, "ls-files", "-o", "--exclude-standard", "-z").split("\0")) {
     if (file) changes.add(file);
   }
-  return { base, changes: [...changes].sort() };
+  return { base, reasons, changes: [...changes].sort() };
 }
 
 function sourcesUnder(root) {
@@ -92,19 +97,29 @@ function affectedBy(key, sources, edges, tests) {
 }
 
 export function selectChanges(plan, changes, loadSources) {
+  const picked = mapChanges(plan, changes, loadSources);
+  // Non-suite commands (e.g. tsc) do not make an all-suite run targeted.
+  const suiteCount = plan.filter(entry => testFile.test(entry.key)).length;
+  if (picked.scope.mode === "affected" && picked.selectedPlan.length === suiteCount) {
+    return reviewRequired(changes, [`Changes affect all ${picked.selectedPlan.length} test suites.`]);
+  }
+  return picked;
+}
+
+function mapChanges(plan, changes, loadSources) {
   const tests = new Set(plan.map(entry => entry.key).filter(key => testFile.test(key)));
   const selected = new Set();
   const impact = {};
-  const fallback = reason => result(plan, "full-fallback", [reason], { changes });
+  const review = reason => reviewRequired(changes, [reason]);
   const scan = [];
   for (const change of changes) {
     if (/^docs\/.*\.md$/.test(change)) continue;
     const key = change.slice(prefix.length);
     if (!change.startsWith(prefix) || !code.test(key) || shared.test(key)) {
-      return fallback("Shared or unknown input: " + change);
+      return review("Shared or unknown input: " + change);
     }
     if (testFile.test(key) && !tests.has(key)) {
-      return fallback("Changed test outside the plan: " + key);
+      return review("Changed test outside the plan: " + key);
     }
     // A .test.ts may only export checks executed by another suite
     // (project-tree-sort-runtime.test.ts). Include its callers as well.
@@ -114,9 +129,9 @@ export function selectChanges(plan, changes, loadSources) {
     const sources = loadSources();
     const edges = reverseImports(sources);
     for (const key of scan) {
-      if (!sources.has(key)) return fallback("Missing source: " + key);
+      if (!sources.has(key)) return review("Missing source: " + key);
       const hits = affectedBy(key, sources, edges, tests);
-      if (!hits.length) return fallback("No mapped test for " + key);
+      if (!hits.length) return review("No mapped test for " + key);
       impact[key] = hits;
       for (const test of hits) selected.add(test);
     }
@@ -132,9 +147,12 @@ function namedPlan(plan, entries, mode, reasons, root) {
   const helpers = root && entries.filter(({ key }) => testFile.test(key) &&
     /\bexport\b/.test(readFileSync(path.join(root, key), "utf8")));
   if (!helpers?.length) return result(entries, mode, reasons);
-  const expanded = selectChanges(plan, helpers.map(({ key }) => prefix + key), () => sourcesUnder(root));
-  if (expanded.scope.mode === "full-fallback") throw new Error(expanded.scope.reasons.join("; "));
+  const expanded = mapChanges(plan, helpers.map(({ key }) => prefix + key), () => sourcesUnder(root));
+  if (expanded.scope.mode === "review-required") throw new Error(expanded.scope.reasons.join("; "));
   const include = new Set([...entries, ...expanded.selectedPlan]);
+  if (include.size > entries.length && plan.every(entry => include.has(entry) || !testFile.test(entry.key))) {
+    return reviewRequired(entries.map(entry => entry.key), ["Including callers would select all test suites."]);
+  }
   return result(plan.filter(entry => include.has(entry)), mode,
     [...reasons, "Included callers of exported checks."], { impact: expanded.scope.impact });
 }
@@ -167,9 +185,8 @@ export function selectTestPlan(plan, argv, root) {
   if (opts.length !== 1) throw new Error("Selection modes cannot be combined");
   const arg = opts[0], value = arg.slice(arg.indexOf("=") + 1);
   if (arg.startsWith("--filter=")) return namedPlan(plan, plan.filter(x => x.key.includes(value)), "filter", [value], root);
-  const { base, fallback, changes } = gitChanges(root, value);
-  if (fallback) return result(plan, "full-fallback", [fallback], { base });
-  const picked = selectChanges(plan, changes, () => sourcesUnder(root));
+  const { base, reasons, changes } = gitChanges(root, value);
+  const picked = reasons.length ? reviewRequired(changes, reasons) : selectChanges(plan, changes, () => sourcesUnder(root));
   picked.scope.base = base;
   return picked;
 }

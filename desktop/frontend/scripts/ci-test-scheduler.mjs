@@ -8,8 +8,11 @@ const parallelSuites = new Set([
 ]);
 
 export function createSchedule(selectedPlan, scope, configured) {
+  const targeted = ["affected", "exact"].includes(scope.mode);
+  if (!targeted && scope.mode !== "all" && scope.mode !== "filter") {
+    throw new Error(`Cannot schedule ${scope.mode}: select related suites explicitly with --suite=PATH`);
+  }
   if (!selectedPlan.length) throw new Error("run-ci-tests: no commands matched the selection");
-  const targeted = ["affected", "exact", "full-fallback"].includes(scope.mode);
   const requested = Number(configured ?? (targeted ? 1 : 2));
   if (!Number.isInteger(requested) || requested < 1 || requested > 4) throw new Error("test concurrency must be 1 to 4");
   const concurrency = targeted ? Math.min(requested, 2) : requested;

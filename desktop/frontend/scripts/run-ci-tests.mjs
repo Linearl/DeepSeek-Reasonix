@@ -29,12 +29,17 @@ process.chdir(FRONTEND_ROOT);
 const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
 const plan = testPlan(scripts, discoveredTests());
 const { selectedPlan, scope } = selectTestPlan(plan, argv, FRONTEND_ROOT);
-const preview = argv.includes("--list") || argv.includes("--explain");
-const schedule = createSchedule(selectedPlan, scope, preview ? undefined : process.env.REASONIX_TEST_CONCURRENCY);
-if (preview) {
-  const output = argv.includes("--explain") ? { scope, keys: schedule.plannedKeys } : selectedPlan;
+const list = argv.includes("--list");
+const explain = argv.includes("--explain");
+if (scope.mode === "review-required" && (!explain || list)) {
+  console.error(`run-ci-tests: review-required — ${scope.reasons.join("; ")}`);
+  console.error("No commands scheduled. Review changes with --explain, then replace --changed-from with --suite=PATH for each related suite.");
+  process.exitCode = 1;
+} else if (list || explain) {
+  const output = explain ? { scope, keys: selectedPlan.map(entry => entry.key) } : selectedPlan;
   console.log(JSON.stringify(output, null, 2));
 } else {
+  const schedule = createSchedule(selectedPlan, scope, process.env.REASONIX_TEST_CONCURRENCY);
   const { concurrency } = schedule;
   const keepGoing = argv.includes("--keep-going");
   // tl1788 pattern 1 triage switch: an ordinary nonzero exit gets exactly

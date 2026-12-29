@@ -18,7 +18,7 @@ const parse = "src/__tests__/completion-report-parse.test.ts";
 const benchmark = "src/__tests__/history-performance-benchmark.tsx";
 const timing = "src/__tests__/timer-deadline.test.ts";
 const other = "src/__tests__/other.test.ts";
-const targeted = ["affected", "exact", "full-fallback"];
+const targeted = ["affected", "exact"];
 
 function schedule(keys, mode = "all", configured) {
   const plan = keys.map(key => ({ key, args: ["tsx", key], serial: key === benchmark }));
@@ -50,6 +50,10 @@ function fakeExecutor(execute = () => outcome(0)) {
 
 test("reject zero matches and invalid CI concurrency before dispatch", () => {
   assert.throws(() => schedule([], "filter"), /no .*match/i);
+  for (const keys of [[], [bytes, parse]]) {
+    assert.throws(() => schedule(keys, "review-required"), /review-required.*--suite/);
+  }
+  assert.throws(() => schedule([bytes, parse], "unknown"), /unknown/);
   for (const value of ["", "0", "-1", "1.5", "bad", "5"]) {
     assert.throws(() => schedule([bytes], "all", value), /concurrency/);
   }
@@ -71,7 +75,7 @@ test("all and filter keep CI defaults, fill available slots and run serial entri
   }
 });
 
-test("affected, exact and full-fallback default to one, and cap explicit concurrency at two", async () => {
+test("affected and exact default to one, and cap explicit concurrency at two", async () => {
   const keys = [other, bytes, timing, parse, benchmark, "src/components/format-bytes.test.ts"];
   for (const mode of targeted) {
     for (const value of [undefined, "1", "2", "4"]) {
