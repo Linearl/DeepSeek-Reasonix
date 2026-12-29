@@ -10,11 +10,12 @@ Object.assign(globalThis, {
 });
 Object.defineProperty(globalThis, "navigator", { configurable: true, value: dom.window.navigator });
 window.HTMLElement.prototype.scrollIntoView = () => {};
-const { act } = await import("react");
+const { act, StrictMode, useLayoutEffect } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { TabBar } = await import("../components/TabBar");
 const { LocaleProvider, preloadLocale } = await import("../lib/i18n");
-const { setSplitViewEnabled } = await import("../lib/splitView");
+const { loadSplitState, persistSplitState, setSplitViewEnabled } = await import("../lib/splitView");
+const { useSplitView } = await import("../lib/useSplitView");
 setSplitViewEnabled(true);
 await preloadLocale("zh");
 Object.defineProperty(navigator, "language", { configurable: true, value: "zh" });
@@ -24,14 +25,16 @@ const calls: [string[], string | undefined][] = [];
 const unexpectedActions: string[] = [];
 const unexpected = (id: string) => { unexpectedActions.push(id); };
 const abc = ["A", "B", "C"];
-function render(ids: string[], active: string, split: string | null = null) {
-  const tabs = ids.map((id): TabMeta => ({
+function tabMetas(ids: string[], active: string) {
+  return ids.map((id): TabMeta => ({
     id, label: id, topicTitle: id, topicId: id, scope: "global", mode: "normal",
     workspaceName: "", workspaceRoot: "", cwd: "", ready: true, running: id === "B", active: id === active,
   }));
+}
+function render(ids: string[], active: string, split: string | null = null) {
   root.render(
     <LocaleProvider>
-      <TabBar tabs={tabs} activeTabId={active} splitTabId={split}
+      <TabBar tabs={tabMetas(ids, active)} activeTabId={active} splitTabId={split}
         onTabChange={unexpected} onTabClose={unexpected} onTabStopAndClose={unexpected} onNewTab={() => {}}
         onToggleSplit={(id) => render(ids, active, split === id ? null : id)}
         onTabsReorder={(order) => render(order, active, split)}
@@ -177,7 +180,72 @@ for (const [language, label] of [["zh-TW", "關閉右側標籤頁（1）"], ["en
   assert.deepEqual(labels(), ["A", "C"]);
   assert.equal(document.querySelector(".tabbar__tab--active"), tab("A"));
 }
+// Exercise the same state owner App uses, including a close callback captured
+// before switching the secondary pane. Only the isolated DOM owns this storage.
+Object.defineProperty(globalThis, "localStorage", { configurable: true, value: window.localStorage });
+Object.defineProperty(navigator, "language", { configurable: true, value: "zh" });
+localStorage.setItem("desktop:splitPreviewTier", "0.6");
+let view!: ReturnType<typeof useSplitView>;
+function SplitProbe({ ids }: { ids: string[] }) {
+  const current = useSplitView();
+  useLayoutEffect(() => { view = current; });
+  return (
+    <LocaleProvider>
+      <TabBar tabs={tabMetas(ids, "A")} activeTabId="A" splitTabId={current.splitState.secondaryTabId}
+        onTabChange={unexpected} onTabClose={unexpected} onTabStopAndClose={unexpected} onNewTab={() => {}}
+        onToggleSplit={current.toggleSplit} onTabsReorder={() => assert.fail("unexpected reorder")}
+        onTabsClose={(closed, next) => { calls.push([closed, next]); }}
+      />
+    </LocaleProvider>
+  );
+}
+for (const target of ["secondary", "both"] as const) {
+  const focusedPane = target === "both" ? "secondary" : "primary";
+  persistSplitState({ secondaryTabId: "B", focusedPane });
+  const mount = (ids: string[]) => root.render(<StrictMode><SplitProbe key={target} ids={ids} /></StrictMode>);
+  await act(async () => mount([]));
+  assert.equal(view.splitState.secondaryTabId, "B", "no tab metadata yet does not mean B closed");
+  await act(async () => mount(abc));
+  await act(async () => view.setSplitTarget(target));
+  const complete = view.onTabClosed;
+  assert.deepEqual(labels(), ["A", "C", "B"]);
+  await open("C");
+  await act(async () => item("关闭右侧标签页（1）").click());
+  assert.deepEqual(calls, [[["B"], undefined]]);
+  const [[requested]] = calls.splice(0);
+  assert.ok(document.querySelector(".tabbar__split-divider"), "requesting a close is not a successful close");
+  await act(async () => complete("A"));
+  assert.equal(view.splitTarget, target);
+  assert.equal(view.splitState.secondaryTabId, "B");
+  assert.equal(loadSplitState().secondaryTabId, "B");
+  await act(async () => {
+    complete(requested[0]);
+    mount(["A", "C"]);
+  });
+  assert.deepEqual(labels(), ["A", "C"]);
+  assert.equal(document.querySelector(".tabbar__split-divider"), null);
+  assert.equal(view.splitState.secondaryTabId, null);
+  assert.equal(view.splitTarget, "primary");
+  assert.deepEqual(loadSplitState(), { secondaryTabId: null, focusedPane });
+  if (focusedPane === "primary") assert.equal(localStorage.getItem("desktop:splitView"), null);
+  assert.equal(localStorage.getItem("desktop:splitPreviewTier"), "0.6");
+
+  await act(async () => mount([...abc, "D"]));
+  await open("B");
+  await act(async () => item("分栏显示").click());
+  assert.equal(view.splitState.secondaryTabId, "B");
+  assert.equal(view.splitTarget, "primary", "reopening never revives the previous send target");
+  const lateClose = view.onTabClosed;
+  await act(async () => {
+    view.toggleSplit("D");
+    view.setSplitTarget(target);
+    lateClose("B");
+  });
+  assert.equal(view.splitState.secondaryTabId, "D");
+  assert.equal(view.splitTarget, target);
+  assert.deepEqual(loadSplitState(), { secondaryTabId: "D", focusedPane });
+}
 assert.deepEqual(unexpectedActions, [], "batch actions must not stop work, single-close or separately switch tabs");
 await act(async () => root.unmount());
 dom.window.close();
-console.log("PASS tl2584 visible close-right targets, menu updates, focus and locales");
+console.log("PASS tl2584 visible close-right targets, menu updates, focus, locales and split cleanup");

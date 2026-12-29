@@ -8,7 +8,7 @@ const ForkNoticeDialog = lazy(() => import("./components/ForkNoticeDialog").then
 import type { ForkNoticeState } from "./lib/bridge";
 import { batchClosePolicy } from "./lib/tabClosePolicy";
 import { useManagementWorkspace } from "./lib/useManagementWorkspace";
-import { loadSplitState, persistSplitState, type SplitState } from "./lib/splitView";
+import { useSplitView } from "./lib/useSplitView";
 import { setSettingsOpenHook, useAppNavigationStore } from "./store/appNavigation";
 // tl1791：设置页深链（#settings/lab/<卡id>）——开面板半边（解析+落位+关页
 // 清 hash）收在本装配层；面板已挂载时的重定位半边在 SettingsPanel。
@@ -1003,7 +1003,7 @@ export default function App() {
   const [recentClosedTabs, setRecentClosedTabs] = useState<RecentClosedTab[]>([]);
   // Split view (task 70). Closed by default: while secondaryTabId is null the layout
   // renders exactly one transcript, byte-for-byte as before.
-  const [splitState, setSplitState] = useState<SplitState>(loadSplitState);
+  const { splitState, splitTarget, setSplitTarget, toggleSplit, onTabClosed } = useSplitView();
   // Task 70-5: the topicbar shows one title per pane. The secondary pane's title
   // travels through the split store (the topicbar sits under the shell and does not
   // receive the split state).
@@ -1051,9 +1051,6 @@ export default function App() {
     setSplitPaneTitle(text ? { text, hover: (meta?.topicTitle ?? "").trim() || text } : null);
   }, [splitState.secondaryTabId, tabMetas]);
   const splitTabId = splitState.secondaryTabId;
-  // Which pane the composer targets while a split is open (task 70, B). It defaults
-  // to the primary pane, matching focusedPane's default.
-  const [splitTarget, setSplitTarget] = useState<"primary" | "secondary" | "both">("primary");
   // Task 247: the split width is remembered as one of three fixed preview
   // tiers (40/50/60%), not a free two-pane ratio. The fraction is the file
   // preview's INTRUSION into the session area — preview width = container
@@ -4285,6 +4282,7 @@ export default function App() {
       showToast(t("runtime.closeFailed"), "error");
       return false;
     }
+    onTabClosed(id);
     if (closedTabSnapshot) {
       setRecentClosedTabs((current) => pushRecentClosedTab(current, closedTabSnapshot, Date.now()));
     }
@@ -4309,7 +4307,7 @@ export default function App() {
     await refreshBackgroundRuntimes();
     setTabRevealSignal((signal) => signal + 1);
     return true;
-  }, [activeTabId, closeTab, closeTransientOverlays, refreshBackgroundRuntimes, refreshTabMetas, showToast, t, tabMetas]);
+  }, [activeTabId, closeTab, closeTransientOverlays, onTabClosed, refreshBackgroundRuntimes, refreshTabMetas, showToast, t, tabMetas]);
 
   // 任务 552:tab 集合变化后剪除「最近关闭」里已被重开的条目(按重开四元组
   // scope+workspaceRoot+topicId+sessionPath 判定,与 OpenTopicSession 的重开
@@ -4582,14 +4580,8 @@ export default function App() {
     // tl1441 ①：群聊 tab 无转录面（数据源是 channel 消息流），不参与分屏。
     // tl1953 r2：子代理回放 tab 同口径（纯读面伪实体，不进分屏机器）。
     if (isChannelTabId(tabId) || isSubagentReplayTabId(tabId)) return;
-    setSplitState((current) => {
-      const next: SplitState = current.secondaryTabId === tabId
-        ? { ...current, secondaryTabId: null }
-        : { ...current, secondaryTabId: tabId };
-      persistSplitState(next);
-      return next;
-    });
-  }, []);
+    toggleSplit(tabId);
+  }, [toggleSplit]);
   // One composer, three targets (task 70, B). "both" starts the two sends in the
   // same tick on purpose: an A/B comparison whose runs are staggered by an await is
   // not comparing the same thing.

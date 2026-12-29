@@ -91,6 +91,13 @@ function hierarchyIsDisplayOnlyInactive(all: { id: string }[], target: { ids: st
 // not short-circuit the remaining batch or skip a fallback to a session.
 {
   const app = readFileSync(resolve(dirnameOf(), "../App.tsx"), "utf8");
+  const finish = app.slice(app.indexOf("const finishTabClose ="), app.indexOf("const handleTabClose ="));
+  ok(app.match(/\bonTabClosed\(/g)?.length === 1 &&
+    /const closed = await closeTab\(id, policy\);\s*if \(!closed\) \{[^}]*return false;\s*\}\s*onTabClosed\(id\);/.test(finish),
+    "a pending or failed close must never clear the split");
+  ok(app.includes("splitActive={splitTabId !== null}") && app.includes("splitTarget={splitTarget}") &&
+    app.includes("const secondary = splitState.secondaryTabId;"),
+    "composer targets and actual send routing still consume the current split");
   const batch = app.slice(app.indexOf("const handleTabsClose ="), app.indexOf("const handleTabsReorder ="));
   const close = batch.indexOf("finishTabClose(id, batchClosePolicy())");
   ok(close >= 0, "the batch handler keeps running work attached to the background runtime");
