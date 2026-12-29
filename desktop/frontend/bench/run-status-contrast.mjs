@@ -62,6 +62,7 @@ try {
         </button></div>
         <div class="tool"><button class="tool__head" data-running>
           <span class="tool__label-group"><span class="tool__name">read_file</span></span>
+          <span class="tool__summary">接收参数中</span>
           <span class="tool__duration">12s</span>
         </button></div>
       </div>
@@ -203,7 +204,16 @@ try {
             if (!match) throw Error("Unresolved stop: " + stop);
             measure(glyph, selector + " " + match[2], head, match[1]);
           }
-          if (head.matches(".tool__head")) measure(head.querySelector(".tool__duration"), "running tool duration", head);
+          if (head.matches(".tool__head")) {
+            measure(head.querySelector(".tool__duration"), "running tool duration", head);
+            // ToolCard renders this sibling for streamed arguments and pending input.
+            // It must inherit the same gradient whose stops were measured above.
+            const summary = head.querySelector(".tool__summary");
+            if (!summary.getClientRects().length || getComputedStyle(summary).visibility !== "visible" ||
+                getComputedStyle(summary).color !== getComputedStyle(glyph).color) {
+              throw Error("Running tool summary lost its visible gradient");
+            }
+          }
           // AssistantReasoningPanel renders meta only after completion (measured
           // above). Retain it here solely to guard the data-running CSS selector.
           if (head.matches(".reasoning__head")) measure(head.querySelector(".reasoning__meta"), "running meta (CSS probe)", head);
