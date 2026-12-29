@@ -184,7 +184,7 @@ export const zh: Record<DictKey, string> = {
   "tabBar.closeTab": "关闭标签页",
   "tabBar.closeOtherTabs": "关闭其他标签页",
   "tabBar.closeInactiveTabs": "关闭非活跃标签页",
-  "tabBar.closeTabsToRight": "关闭右侧标签页",
+  "tabBar.closeTabsToRight": "关闭右侧标签页（{count}）",
   "tabBar.stopAndCloseTab": "停止任务并关闭",
   // 任务 619：后台 tab 惰性恢复的「未加载」占位徽标
   "tabBar.notLoaded": "未加载",

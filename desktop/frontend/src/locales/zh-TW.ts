@@ -4887,7 +4887,7 @@ export const zhTW: Record<DictKey, string> = {
   "tabBar.closeTab": "關閉標籤頁",
   "tabBar.closeOtherTabs": "關閉其他標籤頁",
   "tabBar.closeInactiveTabs": "關閉非活躍標籤頁",
-  "tabBar.closeTabsToRight": "關閉右側標籤頁",
+  "tabBar.closeTabsToRight": "關閉右側標籤頁（{count}）",
   "tabBar.stopAndCloseTab": "停止任務並關閉",
   // 任務 619：背景分頁惰性恢復的「未載入」佔位徽標
   "tabBar.notLoaded": "未載入",

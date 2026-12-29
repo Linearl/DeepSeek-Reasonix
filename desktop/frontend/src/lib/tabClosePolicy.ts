@@ -41,15 +41,16 @@ export function selectCloseInactiveIds(tabs: TabLike[], activeTabId: string | nu
   return { ids: tabs.filter((tab) => tab.id !== activeTabId).map((tab) => tab.id), nextActiveTabId: activeTabId };
 }
 
-/** 关闭右侧: every tab strictly right of the menu tab. */
+/** 关闭右侧: resolve the anchor by ID in the strip's current display order. */
 export function selectCloseRightIds(
-  tabs: TabLike[],
-  menuIndex: number,
+  orderedTabs: readonly TabLike[],
   menuTabId: string | null | undefined,
   activeTabId: string | null | undefined,
 ): BatchCloseTarget {
-  if (menuIndex < 0 || menuIndex >= tabs.length - 1 || !menuTabId) return { ids: [] };
-  const ids = tabs.slice(menuIndex + 1).map((tab) => tab.id);
+  if (!menuTabId) return { ids: [] };
+  const menuIndex = orderedTabs.findIndex((tab) => tab.id === menuTabId);
+  if (menuIndex < 0 || menuIndex === orderedTabs.length - 1) return { ids: [] };
+  const ids = orderedTabs.slice(menuIndex + 1).map((tab) => tab.id);
   // Closing right takes the active tab with it when the active tab is on that
   // side; fall back to the menu tab so the strip never loses its selection.
   const nextActiveTabId = activeTabId && ids.includes(activeTabId) ? menuTabId : undefined;
