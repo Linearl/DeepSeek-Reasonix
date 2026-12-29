@@ -30,7 +30,7 @@ import (
 //   - injected：steer 真正注入了目标当轮（disposition started/steer_accepted）
 //   - queued_followup：落为排队 follow-up——delivery=followup 时这是正常落点，
 //     delivery=steer 时这是降级（发送方需要知道的正是这个区别）
-//   - refused_hop：协作链达到 hop 上限，消息被拒绝并丢弃
+//   - refused_hop：hop 数值无效或受限信箱达到上限，消息被拒绝并丢弃
 //   - refused_provenance：thread 来源无法核实，消息被拒绝并丢弃
 //   - refused_cross_wire：thread 串线到另一条链，消息被拒绝并丢弃
 //   - failed_retrying：目标暂不可用，消息未 ack、将自动重试（非终态）

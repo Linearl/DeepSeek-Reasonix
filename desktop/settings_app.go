@@ -202,7 +202,6 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		// tl2164: heap-pool rolling size readback (mirror wins, [agent] fallback;
 		// 0 = built-in default 15 on the frontend).
 		view.PerfMonitorHeapKept = settingsview.PerfMonitorHeapKeptForView(cfg)
-		view.SessionCollabHopLimit = cfg.Desktop.SessionCollabHopLimit
 		view.DetachedIdleReleaseMinutes = cfg.Desktop.DetachedIdleReleaseMinutes
 		view.GCPercent = gctune.GCPercentForView(cfg)
 		// tl 1097: 告警日志时间/大小档位 readback（读到的是原始配置值；

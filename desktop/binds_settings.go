@@ -971,12 +971,6 @@ func (a *App) SetPerfMonitorHeapKept(kept int) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetPerfMonitorHeapKept(kept) })
 }
 
-// SetSessionCollabHopLimit sets the cross-session chain ceiling (task 204); the config
-// layer clamps it, so an out-of-range entry never reaches the file.
-func (a *App) SetSessionCollabHopLimit(limit int) error {
-	return a.applyConfigOnly(func(c *config.Config) error { return c.SetSessionCollabHopLimit(limit) })
-}
-
 // SetDetachedIdleReleaseMinutes sets the task-308-O4 idle threshold; the config
 // layer clamps it (0..10080). Applied live by the release loop's next tick.
 func (a *App) SetDetachedIdleReleaseMinutes(minutes int) error {

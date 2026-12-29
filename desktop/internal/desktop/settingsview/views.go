@@ -568,7 +568,6 @@ type SettingsView struct {
 	// tl2164: 60s heap-pool rolling size readback (0 = built-in default 15)
 	// for the settings-panel numeric input. Boot snapshot.
 	PerfMonitorHeapKept        int `json:"perfMonitorHeapKept"`
-	SessionCollabHopLimit      int `json:"sessionCollabHopLimit"`
 	DetachedIdleReleaseMinutes int `json:"detachedIdleReleaseMinutes"`
 	// tl1286: GC-strategy dial readback (0 config renders as the effective 100).
 	GCPercent int `json:"gcPercent"`
@@ -933,7 +932,6 @@ type DesktopStartupSettingsView struct {
 	// tl2164: 60s heap-pool rolling size readback (0 = built-in default 15).
 	// Boot snapshot: the prune loop is built once at monitor boot.
 	PerfMonitorHeapKept        int `json:"perfMonitorHeapKept"`
-	SessionCollabHopLimit      int `json:"sessionCollabHopLimit"`
 	DetachedIdleReleaseMinutes int `json:"detachedIdleReleaseMinutes"`
 	// GCPercent is the tl1286 GC-strategy dial readback (0 config renders as
 	// the effective 100; hot-applied by SetGCPercent).
