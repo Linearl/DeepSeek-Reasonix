@@ -9951,9 +9951,12 @@ body > .mermaid-diagram--fullscreen {
   gap: 4px;
   min-width: 0;
 }
-.recovery-wait-banner__title {
+/* tl2585: the panel already mixes --warn into its surface. Keep the two
+   small labels visibly warm without using the raw warning swatch as ink. */
+.recovery-wait-banner__title,
+.recovery-wait-banner__countdown {
   font-weight: 600;
-  color: color-mix(in srgb, var(--warn) 74%, var(--fg));
+  color: color-mix(in srgb, var(--warn) 50%, var(--fg));
 }
 .recovery-wait-banner__meta {
   display: flex;
@@ -9964,10 +9967,6 @@ body > .mermaid-diagram--fullscreen {
 }
 /* tl1890 Batch 3: 恢复等待横幅倒计时/进度/原因码——meta 行内三段子的
    语义样式（倒计时强调、进度弱化、原因码等宽）。 */
-.recovery-wait-banner__countdown {
-  font-weight: 600;
-  color: var(--warn);
-}
 .recovery-wait-banner__progress {
   color: var(--fg-faint);
 }

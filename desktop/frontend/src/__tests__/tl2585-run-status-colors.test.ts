@@ -25,6 +25,13 @@ assert.match(rules.get(".composer-run-strip__dot")?.get("animation") ?? "", /^pu
 check(".composer-run-strip--waiting .composer-run-strip__dot", "none", "animation");
 check(".composer-run-strip--waiting .composer-run-strip__dot", "color-mix(in srgb, var(--warn) 74%, var(--fg))", "background");
 check(".composer-run-strip__more:focus-visible", "var(--focus-ring)", "box-shadow");
+// The App hides Composer under Ask/approval. Recovery is a separate visible
+// wait, painted on a warning-tinted panel rather than on the composer card.
+check(".recovery-wait-banner", "color-mix(in srgb, var(--warn) 10%, var(--bg-elev))", "background");
+for (const label of ["title", "countdown"]) {
+  check(".recovery-wait-banner__" + label, "color-mix(in srgb, var(--warn) 50%, var(--fg))");
+}
+check(".recovery-wait-banner__stop:not(:disabled):focus-visible", "var(--err)");
 for (const selector of [".composer-run-strip--waiting", ".composer-run-strip[data-warning]",
   ".composer-guidance-item__unconfirmed", ".tool__unverified-badge"]) {
   assert.match(rules.get(selector)?.get("color") ?? "", /^color-mix\(in srgb, var\(--warn\) \d+%, var\(--fg\)\)$/, selector);
@@ -33,12 +40,16 @@ for (const selector of [".reasoning__head", ".reasoning__meta", ".turn-collapse_
   ".reasoning-summary", ".tool__head", ".composer-run-strip__metrics", ".composer-run-strip__tally"]) {
   check(selector, "var(--fg-dim)");
 }
+check(".tool__head[data-running] .tool__duration", "var(--fg-dim)");
+check(".reasoning__head[data-running] .reasoning__meta", "var(--fg-dim)");
 for (const selector of [".tool__head", ".reasoning__head", ".turn-collapse__reasoning-head"]) {
   const active = rules.get(selector + "[data-running]");
   assert.equal(active?.get("color"), "transparent", selector + " keeps the moving text highlight");
   assert.equal(active?.get("background-clip"), "text", selector);
   assert.match(active?.get("animation") ?? "", /^shimmer-sweep\b/, selector);
-  assert.match(active?.get("background") ?? "", /var\(--fg-dim\)[\s\S]*var\(--fg\)[\s\S]*var\(--fg-dim\)/, selector);
+  const stops = (active?.get("background") ?? "").match(/var\(--[\w-]+\)/g);
+  assert.deepEqual(stops, ["var(--fg-dim)", "var(--fg-dim)", "var(--fg)", "var(--fg)", "var(--fg-dim)", "var(--fg-dim)"],
+    selector + " every running gradient stop must remain readable");
 }
 check(".tool__status-icon--ok", "var(--ok)");
 check(".tool__status-icon--err", "var(--err)");
