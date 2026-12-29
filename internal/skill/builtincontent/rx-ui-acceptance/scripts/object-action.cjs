@@ -53,11 +53,51 @@ async function objectAction({scope, target, guard, changed, action = "click", ti
   }
 }
 
-async function openCachePane(page, guard, timeout = 1800) {
-  if (await guard() !== true) throw Error("wrong window, version or context");
-  const lab = page.locator(".experimental-lab");
-  await unique(lab,"lab");
+// A native switch can have no aria-checked at all. The HTML checked attribute
+// is its default, not its live value. Never coerce an unknown value to false.
+async function readChecked(control, timeout = 1800) {
+  await unique(control, "switch");
+  const {checked, aria, mixed} = await control.evaluate(el => ({
+    checked: el.matches('input[type="checkbox"]') ? el.checked : null,
+    aria: el.getAttribute("aria-checked"),
+    mixed: el.indeterminate === true
+  }), undefined, {timeout});
+  if (mixed || (aria !== null && !["true","false"].includes(aria)) ||
+      (checked === null && aria === null)) throw Error("unknown switch state");
+  if (checked !== null && aria !== null && String(checked) !== aria)
+    throw Error("switch states disagree");
+  return {checked, aria, value: checked ?? (aria === "true")};
+}
+
+async function cacheEnabled(field, timeout) {
+  const choices = field.locator(".set-seg button");
+  if (await choices.count() !== 2) throw Error("expected two cache choices");
+  const pressed = [];
+  for (const name of ["关","开"]) {
+    const button = field.locator(".set-seg").getByRole("button",{name,exact:true});
+    await unique(button, "cache choice "+name);
+    pressed.push(await button.getAttribute("aria-pressed",{timeout}));
+  }
+  if (!["true,false","false,true"].includes(pressed.join(","))) throw Error("ambiguous cache switch");
+  return pressed[1] === "true";
+}
+
+async function openCachePane(page, authorized, timeout = 1800) {
+  // ExperimentalLabSection.tsx @ 5d1739d8d7:859-992. Validate BOTH siblings
+  // before any action, including when the selected pane is already open.
+  const layout = page.locator(".experimental-layout");
+  const lab = layout.locator(":scope > .experimental-lab");
+  const pane = layout.locator(":scope > .experimental-pane");
   const rail = lab.locator("nav.experimental-rail");
+  const guard = async () => {
+    if (await authorized() !== true) return false;
+    await unique(layout,"layout");
+    await unique(lab,"lab");
+    await unique(pane,"pane");
+    await unique(rail,"rail");
+    return true;
+  };
+  if (await guard() !== true) throw Error("wrong window, version or context");
   const group = rail.getByTestId("lab-group-efficiency");
   const expanded = async () => await group.getAttribute("aria-expanded", {timeout}) === "true";
   await unique(group, "group");
@@ -67,25 +107,42 @@ async function openCachePane(page, guard, timeout = 1800) {
     await objectAction({scope:rail, target:{testId:"lab-group-efficiency"},guard,changed:expanded,timeout});
   }
   const card = rail.getByTestId("lab-entry-contextGovernance");
-  const field = lab.locator(".experimental-pane").getByTestId("lab-toggle-cacheTuning");
-  const active = async () => await card.count()===1 && await card.getAttribute("aria-current",{timeout})==="true";
+  const field = pane.getByTestId("lab-toggle-cacheTuning");
+  const active = async () => await card.count()===1 && await card.getAttribute("aria-current",{timeout})==="true"
+    && await rail.locator('[data-testid^="lab-entry-"][aria-current="true"]').count()===1;
+  if (await guard() !== true) throw Error("context changed");
   await unique(card,"entry");
   if (!await active()) {
+    if (await field.count() || await card.getAttribute("aria-current",{timeout}) === "true")
+      throw Error("stale or ambiguous cache selection");
     await objectAction({scope:rail,target:{testId:"lab-entry-contextGovernance"},guard,changed:active,timeout});
   }
   await field.waitFor({state:"visible",timeout});
   await unique(field,"cache tuning");
   if (!await active() || await guard() !== true) throw Error("context changed");
-  const cardBody = lab.locator(".experimental-pane .set-coldcache-card").filter({
+  const cardBody = pane.locator(".set-coldcache-card").filter({
     has: page.getByTestId("lab-toggle-cacheTuning")
   });
   await unique(cardBody, "cache card");
-  const readings = {};
+  const enabled = await cacheEnabled(field, timeout);
+  const hint = cardBody.locator(":scope > p.settings-field__hint-line");
+  if (!enabled) await unique(hint, "inactive status");
+  else if (await hint.count()) throw Error("unexpected inactive status");
+  const inactiveHint = enabled ? null : (await hint.innerText({timeout})).trim();
+  if (!enabled && !inactiveHint) throw Error("empty inactive status");
+  const readings = {}, statuses = {}, sliders = {};
   for (const title of ["驻留会话状态上限","正文缓存上限","渲染缓存上限"]) {
     const row = cardBody.locator(".settings-field").filter({
-      has: page.locator(".settings-field__label").filter({hasText:title})
+      has: page.locator(".settings-field__label").filter({hasText:new RegExp("^"+title)})
     });
     await unique(row, title);
+    const label = row.locator(".settings-field__label");
+    await unique(label,title+" label");
+    const badge = label.locator('.tuning-status-badge[role="status"]');
+    await unique(badge,title+" status");
+    statuses[title] = (await badge.textContent({timeout})).trim();
+    if (!statuses[title] || (await label.textContent({timeout})).trim() !== title + statuses[title])
+      throw Error("unexpected label or status "+title);
     const number = row.getByRole("spinbutton");
     await unique(number, title+" number");
     const value = await number.inputValue({timeout});
@@ -93,11 +150,15 @@ async function openCachePane(page, guard, timeout = 1800) {
     if (title !== "驻留会话状态上限") {
       const slider=row.getByRole("slider");
       await unique(slider,title+" slider");
-      if (await slider.inputValue({timeout})!==value) throw Error("controls disagree "+title);
+      sliders[title] = await slider.inputValue({timeout});
+      if (sliders[title]!==value) throw Error("controls disagree "+title);
     }
     readings[title]=value;
   }
-  if (await guard() !== true || !await active()) throw Error("context changed");
-  return Object.freeze({level:"UI readings only",readings:Object.freeze(readings)});
+  await unique(field,"cache tuning");
+  if (await guard() !== true || !await expanded() || !await active() ||
+      enabled !== await cacheEnabled(field, timeout)) throw Error("context changed");
+  return Object.freeze({level:"UI readings only",readings:Object.freeze(readings),
+    statuses:Object.freeze(statuses),sliders:Object.freeze(sliders),enabled,inactiveHint});
 }
-module.exports = {objectAction,openCachePane};
+module.exports = {objectAction,openCachePane,readChecked};

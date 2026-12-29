@@ -46,6 +46,31 @@ try {
 
 优先限定导航、设置卡或活动菜单，再精确匹配角色和名称或稳定 ID。排除消息正文、隐藏层、失活抽屉。中文传参损坏先核对 UTF-8 与实际界面语言，改用稳定 ID。作用域、目标和前置状态都要唯一。超时先核实是否已经生效。定位不到时回查地图与路由，禁止盲目重发。动态页面等待状态变化，避免固定延时或长期缓存元素。
 
+### 缓存调优与开关
+
+在包 171 基线的实验室，`.experimental-layout` 的直接子节点 `.experimental-lab` 和 `.experimental-pane` 是兄弟。前者含导航，后者含多张同样式卡。用 `openCachePane(page,guard)` 展开「提效」和「上下文治理」，只读含唯一 `lab-toggle-cacheTuning` 的卡。入口默认收起，收起后条目从 DOM 卸载。保留调用前的折叠状态，结束时只还原自己的动作。
+
+- 缓存总开关是「关」「开」两个按钮。两者 `aria-pressed` 必须一真一假，行容器没有 `aria-checked`。读取 `enabled`、`readings`、`sliders`、`statuses` 与 `inactiveHint`。驻留值 0 表示恢复默认 24，面板的保存值、当前使用提示与运行中消费端证据分开记。
+- 本地服务的开关是原生复选框。对已经获准查看的页面，可用下列读取方法。读取当前的 DOM 属性 `input.checked` 和 `aria-checked`，保留布尔值 false。HTML 的 `checked` 标记可能仍是初始值。两者冲突、混合态或均缺失时记未确认，禁点开关求证。另看加载、禁用、实际监听状态，环境变量开启的 CDP 可能与设置值不同。
+
+```js
+const {readChecked} = require(skillDir + "/scripts/object-action.cjs")
+for (const section of ["gateway-section","acp-listen-section","cdp-debug-port-section"]) {
+  if (await guard() !== true) throw Error("目标已改变")
+  const block = page.getByTestId(section)
+  if (await block.count() !== 1 || !await block.isVisible()) throw Error("区块不唯一或未显示")
+  const input = block.getByRole("switch")
+  const state = await readChecked(input)
+  const disabled = await input.isDisabled()
+  if (await guard() !== true) throw Error("目标已改变")
+  console.log(section, state, {disabled})
+}
+```
+
+### 超高面板
+
+普通 `ui-snapshot.mjs` 不滚动。超出视口时保留限定区域对象树，不能拿可见交集充当完整截图。隔离构建题 1 按 [矩阵与命令](tl2583.md) 显式加 `--shots`。它只滚动设置的内容区，按容器与视口交集分段，检查连续覆盖、目标身份和遮挡采样，结束时还原原滚动位置。仍需逐图复核遮挡与可读性。截图失败会令这次冒烟失败，失败记录保留导航与还原结果。
+
 ## 4　现场与隔离分别收尾
 
 1. 导航示例为设置 → 存储与路径 → 查看并合并会话副本。只看入口时不执行合并或删除。等面板实际出现再断言，退出优先点该层“返回工作区”或显式关闭按钮。**聊天页和焦点未知时禁止 Esc**，它可能停止回合。
