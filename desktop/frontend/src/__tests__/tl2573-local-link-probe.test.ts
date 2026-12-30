@@ -47,7 +47,11 @@ for (const href of [
   const target = classifyLocalLinkTarget(href);
   eq(target.kind, "absolute", `file URL is absolute: ${href}`);
 }
+// file URL percent-escapes are decoded
 eq((classifyLocalLinkTarget("file:///D:/a%20b/c.md") as { path?: string }).path, "D:/a b/c.md", "file URL percent-escapes are decoded");
+// 反例：文件名字面含 "%20"（模型写成 %2520）——只能解码一次，不得解成空格指向另一个文件。
+eq((classifyLocalLinkTarget("file:///D:/a%2520b.md") as { path?: string }).path, "D:/a%20b.md", "a file URL is decoded exactly once (a literal %20 in the name survives)");
+eq((classifyLocalLinkTarget("file:///D:/100%25.md") as { path?: string }).path, "D:/100%.md", "a literal percent sign in a file URL name survives one decode");
 
 // Windows 盘符、带前导斜线的盘符
 eq((classifyLocalLinkTarget("D:/项目/index.html") as { path?: string }).path, "D:/项目/index.html", "drive path is absolute");

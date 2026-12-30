@@ -125,12 +125,16 @@ function relativeFilePath(href: string): string | null {
 
 export function classifyLocalLinkTarget(href: string | undefined): LocalLinkTarget {
   if (!href) return { kind: "other" };
-  // The Markdown→HAST link handler percent-encodes destinations (non-ASCII,
-  // spaces, backslashes), so a drive or UNC path arrives here escaped.
-  const trimmed = decodeTargetPath(href).trim();
-  if (!trimmed) return { kind: "other" };
-  const local = localPathFromHref(trimmed);
+  // A file URL is already a well-formed URL: localPathFromHref decodes it
+  // exactly once. Decoding here first would turn "%2520" (a literal "%20" in
+  // a file name) into a space — a different file.
+  const raw = href.trim();
+  const local = raw !== "" ? localPathFromHref(raw) : null;
   if (local !== null) return { kind: "absolute", path: local };
+  // Plain drive / UNC destinations arrive percent-encoded from the Markdown→
+  // HAST link handler (non-ASCII, spaces, backslashes), so decode those.
+  const trimmed = decodeTargetPath(raw).trim();
+  if (!trimmed) return { kind: "other" };
   const absolute = absoluteFromPlainPath(trimmed);
   if (absolute !== null) return { kind: "absolute", path: absolute };
   if (SCHEME_RE.test(trimmed)) return { kind: "other" };
