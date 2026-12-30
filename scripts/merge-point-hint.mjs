@@ -39,13 +39,15 @@ function main() {
 	const range = argv.range ?? "HEAD~1..HEAD";
 	let diff;
 	try {
-		diff = git(repo, ["diff", "--name-only", range]);
+		// -z 让 Git 原样返回中文技能路径，避免 core.quotePath 将路径转义。
+		// 移出内置目录也会改变工具集，需要同时检查移动前后的路径。
+		diff = git(repo, ["diff", "--name-only", "--no-renames", "-z", range]);
 	} catch (e) {
 		console.error(`merge-point-hint: cannot diff range '${range}' (${e.status ?? e.message})`);
 		process.exitCode = 2;
 		return;
 	}
-	const files = diff.split(/\r?\n/).map((s) => s.trim().replaceAll("\\", "/")).filter(Boolean);
+	const files = diff.split("\0").filter(Boolean);
 	if (!files.length) {
 		console.log("merge-point-hint: empty diff range — nothing to hint.");
 		return;
@@ -82,7 +84,11 @@ function main() {
 	let desktopGo = false;
 	let bridgeFace = false;
 	let buildScripts = false;
+	let bootGolden = false;
 	for (const f of files) {
+		if (!f.endsWith("_test.go") && (/^internal\/tool\/builtin\/[^/]+\.go$/.test(f) || f.startsWith("internal/skill/builtincontent/"))) {
+			bootGolden = true;
+		}
 		if (/^desktop\/frontend\//.test(f)) frontendTouched = true;
 		if (/^desktop\/.*\.go$/.test(f)) desktopGo = true;
 		if (/^desktop\/(binds_.*\.go|.*app.*\.go|cmd\/.*\.go)$/.test(f)) bridgeFace = true;
@@ -91,6 +97,7 @@ function main() {
 		if (m) goPkgs.add(`${m[1]}/${m[2]}`);
 	}
 	if (goPkgs.size) console.log(`HINT[surface]: Go 包改动 → 建议复跑: ${[...goPkgs].map((p) => `go test ./${p}/...`).join(" ; ")}`);
+	if (bootGolden) console.log("HINT[surface]: internal/boot 黄金基线可能需要更新。请先运行 go test ./internal/boot/ -run TestGoldenBaseline -count=1，核对实际漂移和前缀缓存影响，再决定是否更新。");
 	if (frontendTouched) console.log("HINT[surface]: 前端改动 → 合并点已跑 class-contract/display-consistency/tsc-test-gate；组件/状态面建议补跑对应 harness 定向测试");
 	if (desktopGo) console.log("HINT[surface]: desktop Go 改动 → 建议复跑: go test ./desktop/...");
 	if (bridgeFace) console.log("HINT[surface]: Go 绑定面改动 → bridge-signatures 已随 regen 复检；wire 方法面若有增删请随件登记任务号");
