@@ -191,9 +191,10 @@ func TestProjectionUngroupedTopicOrder(t *testing.T) {
 	if org := p.Project(ScopeGlobal, "", "t-unfiled-1"); org.GroupID != nil || org.TopicOrder != 0 {
 		t.Fatalf("ungrouped global = %+v, want groupId null topicOrder 0", org)
 	}
-	// Unknown topic: the tail slot (topics 2 + pinned-only 1 → tail 3).
-	if org := p.Project(ScopeGlobal, "", "t-nowhere"); org.TopicOrder != 3 {
-		t.Fatalf("unknown topic topicOrder = %d, want tail 3", org.TopicOrder)
+	// Unknown topic: the tail slot (the fixture lists two global topics, so
+	// the tail index is 2).
+	if org := p.Project(ScopeGlobal, "", "t-nowhere"); org.TopicOrder != 2 {
+		t.Fatalf("unknown topic topicOrder = %d, want tail 2", org.TopicOrder)
 	}
 	// Ungrouped project: position in project.Topics.
 	if org := p.Project(ScopeProject, `C:\proj\alpha`, "p-unfiled"); org.GroupID != nil || org.TopicOrder != 0 || org.GroupScope != ScopeProject {

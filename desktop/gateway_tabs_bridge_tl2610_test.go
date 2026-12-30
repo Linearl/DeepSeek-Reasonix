@@ -113,7 +113,7 @@ func TestTabsRowsCarryOrganizationTL2610(t *testing.T) {
 		}
 	}
 	rootStr := projRoot
-	globalStr := "t-2610-global"
+	globalStr := "g-hot"
 	check("tab-hot", "1.常用", &organization.SessionOrg{GroupID: &globalStr, GroupScope: "global"})
 	hot := byID["tab-hot"].Organization
 	if hot.GroupWorkspaceRoot != nil {
