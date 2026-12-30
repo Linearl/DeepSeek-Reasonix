@@ -7,11 +7,9 @@ import (
 	"reasonix/internal/provider"
 )
 
-// tl2608 一期验收（价目半边）：价格只在安装预设时展开进连接配置，「刷新模型
-// 列表」进来的型号没有配置价。本组用例全部手写连接配置（不经预设安装），
-// 证明这些型号在计费时回查内置账本：MiMo 2.6 费用不再为 0，Kimi、MiniMax
-// 在售型号按人民币牌价算出精确数值。破坏即红：去掉 officialCatalogPrice
-// 回退（internal/config/billing.go / config.go）后本文件全红。
+// tl2608 一期验收（价目半边）：全部手写连接配置（不经预设安装），证明「刷新
+// 模型列表」进来的未配价型号计费时回查内置账本。破坏即红：去掉
+// officialCatalogPrice 回退（internal/config/billing.go / config.go）后本文件全红。
 
 // 手写配置的型号按官方 host 识别厂商，回查内置账本取得牌价。
 func TestTL2608RateCardFallbackForUnpricedConnections(t *testing.T) {

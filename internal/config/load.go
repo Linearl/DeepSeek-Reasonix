@@ -27,14 +27,10 @@ func Load() (*Config, error) {
 }
 
 // LoadForRoot builds the configuration with project files resolved from root
-// instead of the current working directory. When root is "" or ".", it behaves
-// like Load(). This is the workspace-aware entry point: desktop tabs use it so
-// each project's reasonix.toml + .mcp.json are resolved independently without
-// changing the process cwd, while provider keys stay rooted in Reasonix home.
-//
-// Note: LoadForRoot may rewrite legacy MCP `tier` lines on disk (see
-// mergeRuntimeTOMLFileSnapshot). Callers that must not mutate config files should use
-// LoadForRootReadOnly instead.
+// instead of the cwd ("" or "." behaves like Load): the workspace-aware entry
+// point desktop tabs use to resolve each project's reasonix.toml + .mcp.json
+// independently. Note: it may rewrite legacy MCP `tier` lines on disk (see
+// mergeRuntimeTOMLFileSnapshot); use LoadForRootReadOnly to avoid mutations.
 func LoadForRoot(root string) (*Config, error) {
 	return loadForRoot(root, runtimeLoadOptions())
 }
@@ -46,12 +42,10 @@ func LoadForRootReadOnly(root string) (*Config, error) {
 	return loadForRoot(root, loadForRootOptions{loadCredentials: true})
 }
 
-// LoadForRootWithoutCredentialsReadOnly is the credential-free form of
-// LoadForRootReadOnly. It still merges the effective user + project config and
-// carries project .env values for workspace-scoped expansion, but it neither
-// pins Reasonix credentials into the process environment nor resolves provider
-// API keys. Settings probes use it when they need runtime network policy before
-// resolving only the edited provider's credential explicitly.
+// LoadForRootWithoutCredentialsReadOnly is the credential-free LoadForRootReadOnly:
+// merges user + project config with project .env values, pins no Reasonix
+// credentials and resolves no provider API keys; settings probes use it for
+// runtime network policy before resolving only the edited provider's credential.
 func LoadForRootWithoutCredentialsReadOnly(root string) (*Config, error) {
 	return loadForRoot(root, loadForRootOptions{})
 }
@@ -447,14 +441,11 @@ func backfillDeepSeekOfficialPrices(c *Config) {
 }
 
 // backfillDeepSeekOfficialEndpointDefaults restores the two official-endpoint
-// fields a config may legitimately omit. Both are safe to infer here precisely
-// because the caller already matched api.deepseek.com: the wallet endpoint is
-// the vendor's own, and 1M is that vendor's real window. Values the file
-// declares are never overwritten.
-//
-// This is keyed on the endpoint rather than on list position, so it cannot leak
-// onto a custom provider the way the previous positional decode overlay did
-// (#7357, #7358).
+// fields a config may legitimately omit; both are safe to infer because the
+// caller already matched api.deepseek.com (the vendor's own wallet endpoint and
+// its real 1M window). Declared values are never overwritten, and the endpoint
+// key cannot leak onto a custom provider the way the previous positional decode
+// overlay did (#7357, #7358).
 func backfillDeepSeekOfficialEndpointDefaults(p *ProviderEntry) {
 	if p == nil {
 		return
@@ -484,13 +475,11 @@ func officialProviderKind(p *ProviderEntry) string {
 		return "glm"
 	case strings.EqualFold(host, "api.moonshot.cn"), strings.EqualFold(host, "api.moonshot.ai"),
 		strings.EqualFold(host, "api.kimi.com"), strings.EqualFold(host, "api.kimi.ai"):
-		// api.kimi.com / api.kimi.ai host the Code Plan; the embedded book carries
-		// its plan ids as subscription_equivalent rows that point at list price.
+		// kimi hosts: the book carries Code Plan ids as subscription_equivalent rows.
 		return "kimi"
 	case strings.EqualFold(host, "api.minimax.cn"), strings.EqualFold(host, "api.minimaxi.com"),
 		strings.EqualFold(host, "api.minimax.io"):
-		// api.minimaxi.com is the pre-migration CN host (still used by presets);
-		// api.minimax.cn serves both PAYG and the Token Plan (anthropic base).
+		// minimax hosts: .cn serves PAYG + Token Plan (anthropic base).
 		return "minimax"
 	}
 	return ""
