@@ -16,6 +16,7 @@ import (
 	"time"
 
 	remote "reasonix/desktop/internal/desktop/remote"
+	"reasonix/internal/config"
 	"reasonix/internal/organization"
 	"reasonix/internal/servepool"
 )
@@ -393,7 +394,16 @@ func TestServePoolSessionsRowsCarryOrganizationTL2610(t *testing.T) {
 		t.Fatalf("project list missing tl2610-a: %+v", projRows)
 	}
 	if a.Organization == nil || a.Organization.GroupID == nil || *a.Organization.GroupID != "gp-1" || a.Organization.GroupScope != "project" {
-		t.Fatalf("tl2610-a organization = %+v, want gp-1/project", a.Organization)
+		// Diagnostics: dump what the projection loaded and what sits on disk,
+		// so a stale/clobbered roster is visible in the failure itself.
+		diag := ""
+		if raw, err := os.ReadFile(filepath.Join(config.ReasonixHomeDir(), organization.ProjectsFile)); err == nil {
+			diag = string(raw)
+		} else {
+			diag = "read err: " + err.Error()
+		}
+		t.Fatalf("tl2610-a organization = %+v, want gp-1/project; home=%q tree=%+v file=%s",
+			a.Organization, config.ReasonixHomeDir(), organization.LoadProjection().Tree(), diag)
 	}
 	if a.Group != "项目组" {
 		t.Fatalf("tl2610-a group = %q, want 项目组", a.Group)
