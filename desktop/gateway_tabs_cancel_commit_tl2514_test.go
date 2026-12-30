@@ -121,9 +121,8 @@ func TestTabCancelCommitTargetTL2514(t *testing.T) {
 				return
 			}
 			// tl2567: three targeted presses ride the same idempotent stop —
-			// every payload reports the same handling level and the fake
-			// signals exactly one cancel (a click ladder would push the
-			// level/press counts up and go red here).
+			// same handling level every time, one cancel signal (a click
+			// ladder would push the counts up and go red here).
 			for press := 1; press <= 3; press++ {
 				if press > 1 {
 					resp = app.gatewayTabAction(tab.ID, "cancel", "", body)

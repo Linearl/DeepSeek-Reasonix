@@ -10,15 +10,9 @@ import (
 	"reasonix/internal/event"
 )
 
-// tl2567 停止简化验收：一次点击只停止当前回合。停止 = 一次取消 + 单一有界
-// 自动收尾期限；重复点击/重复投递/超时重试返回同一处理状态、绝不提前强杀；
-// 期限到点控制器自动触发执行器收尾（force），无需任何后续点击；回合结束
-// 状态归零，下一次停止重新开始。
-//
-// 破坏即红对偶：把点击次数升级（461-P7 阶梯）还原回来，重复点击会推进档位
-// 或重发取消——TestSingleStopFiresOnceAndRepeatsAreIdempotent 的 level/
-// deadline/TurnCancelling 计数断言立即变红；把自动收尾定时器撤掉，
-// TestStopAutoFinalizationFiresAtDeadline 立即超时变红。
+// tl2567 停止简化验收：一次点击只停止当前回合——一次取消 + 单一有界自动
+// 收尾期限；重复/重复投递/超时重试幂等；期限到点自动 force。破坏即红：
+// 还原点击阶梯或撤掉收尾定时器，下面的幂等/期限断言立即变红。
 
 func shrinkStopFinalizeForTest(t *testing.T, finalize time.Duration) {
 	t.Helper()

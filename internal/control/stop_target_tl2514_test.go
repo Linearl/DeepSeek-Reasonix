@@ -12,11 +12,9 @@ import (
 	"reasonix/internal/event"
 )
 
-// tl2514 目标保护 × tl2567 单次停止：停止只命中点下时锁定的那个活回合。
-// 命中 → 恰好一次取消 + 单一收尾期限；重复 → 同一处理状态（幂等，不再发
-// 信号）；目标过期/换轮/绑定错位/迟到定时器 → 一律拒绝，绝不追停新回合。
-// （到点自动 force 的时效行为由 stop_escalation_test.go 与 tl2567 多路径
-// 文件覆盖；本文件把收尾期限拉满，专测目标身份与幂等。）
+// tl2514 目标保护 × tl2567 单次停止：停止只命中点下时锁定的活回合——命中
+// 一次取消；重复幂等；目标过期/换轮/绑定错位/迟到定时器一律拒绝，绝不追停
+// 新回合（到点自动 force 的时效由 stop_escalation_test.go 覆盖）。
 
 func TestCancelStopIfTurnTL2514(t *testing.T) {
 	shrinkStopFinalizeForTest(t, time.Hour) // no auto finalization; identity and idempotence only
