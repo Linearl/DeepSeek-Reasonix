@@ -76,8 +76,8 @@ func TestGatewayOrganizationTreeTL2610(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("/organization without roster = %d (%s), want 200", resp.StatusCode, body)
 	}
-	if body != `{"groups":[]}` {
-		t.Fatalf("missing-roster body = %s, want {\"groups\":[]}", body)
+	if strings.TrimSpace(body) != `{"groups":[]}` {
+		t.Fatalf("missing-roster body = %q, want {\"groups\":[]}", body)
 	}
 }
 
