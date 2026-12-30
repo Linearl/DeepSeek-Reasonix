@@ -10,11 +10,13 @@ import (
 )
 
 // tl2260 统一恢复对账钩子——验收矩阵（任务书）control 层逐形态用例：
-//   - open（重启）/ rebind（换绑）/ close（停摆恢复）/ edit_resend /
+//   - open（重启）/ rebind（换绑）/ close（停摆恢复）/
 //     planned_restart（840）逐形态注入未 settle 项，断言清零（A2）；
 //   - promote 形态 = adoptDiskSession 换路径后的 ensureInbox 惰性重绑，落
 //     open 钩子，用 SetSessionPath 换路径模拟同一分支（A2 promote 腿）；
 //   - 破坏即红（A5）：close 停摆恢复走真实 Close()，摘除钩子该用例必红。
+//   - tl2595：edit_resend 形态用例随「运行中编辑重发」实验退役删除
+//     （stage 常量已出表，in-process sweep 面 by close 用例承载）。
 
 // seedDeliveryResidue plants one parked row carrying the tl2260 consumed
 // stamp — the crash-window shape a reconcile sweep must settle by id. The
@@ -168,26 +170,6 @@ func TestStallRecoveryCloseSweepsDeliveryResidue(t *testing.T) {
 	if !found {
 		t.Fatalf("live queued work must survive close, items = %+v", snap.Items)
 	}
-}
-
-// A2 edit_resend 形态：同一钩子的注册 stage（edit_resend 触发点调用同一入口）。
-func TestReconcileEditResendStageSweep(t *testing.T) {
-	dir := t.TempDir()
-	session := writeStubSession(t, dir, "s.jsonl")
-	residue := seedDeliveryResidue(t, session, "consumed before the edit", "k-edit")
-
-	c := New(Options{SessionPath: session, SessionDir: dir, Sink: event.Discard})
-	if snap := c.InboxSnapshot(); len(snap.Items) != 0 {
-		t.Fatalf("inbox should start empty, got %+v", snap.Items)
-	}
-	// 进程内制造停摆残留（open 已过，随后的清扫必须由 stage sweep 摘除）。
-	seedDeliveryResidue(t, session, "stall during edit resend", "k-edit-stall")
-
-	report := c.reconcileInboxStageSweep(reconcileStageEditResend)
-	if len(report.deliverySettled) != 1 {
-		t.Fatalf("edit_resend sweep settled = %+v, want the one stamped residue row", report.deliverySettled)
-	}
-	_ = residue
 }
 
 // A2 planned_restart 形态（840 经钩子）：准入可证的 park × 交付回执照旧销账，

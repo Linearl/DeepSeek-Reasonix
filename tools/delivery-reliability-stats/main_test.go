@@ -14,13 +14,15 @@ func writeFile(dir, name string) error {
 	return os.WriteFile(filepath.Join(dir, name), []byte("time=2026-11-28T10:00:00.000 level=INFO msg=x\n"), 0o644)
 }
 
+// tl2595：原 m10 行的第三来源样例 cancel_source=edit_resend 随「运行中编辑重发」
+// 实验退役删除，并入 desktop 桶。
 const sampleLog = `time=2026-11-28T10:00:00.123 level=WARN msg="session-collab delivery decision" delivery_decision=failed_retrying decision_reason=enqueue_error session=sc_a topic=topic_x msg_id=m1 from=sc_s err="boom"
 time=2026-11-28T10:05:00.456 level=WARN msg="session-collab delivery decision" delivery_decision=failed_retrying decision_reason=contact_pass_failed session=sc_a topic=topic_x retry_attempt=1 retry_cap=0
 time=2026-11-28T10:10:00.789 level=WARN msg="session-collab delivery decision" delivery_decision=failed_retrying decision_reason=session_open_failed session=sc_b topic= retry_attempt=2 retry_cap=0
 time=2026-11-28T11:00:00.001 level=WARN msg="session-collab delivery decision" delivery_decision=degraded decision_reason=open_retry_exhausted session=sc_a topic= msg_id=m1 source=collab:sc_s item_id=i1 attempts=3 retry_cap=3 err="unpublished"
 time=2026-11-28T11:30:00.002 level=INFO msg="session-collab delivery decision" delivery_decision=delivered decision_reason=contact_retry_recovered session=sc_a topic=topic_x retry_attempt=2 retry_cap=0
 time=2026-11-28T12:00:00.003 level=INFO msg="session-collab delivery decision" delivery_decision=cancelled decision_reason=inbox_cancel session=sc_r topic= msg_id=m9 cancel_source=desktop source=collab:sc_s
-time=2026-11-28T12:05:00.004 level=INFO msg="session-collab delivery decision" delivery_decision=cancelled decision_reason=inbox_cancel session= topic= msg_id=m10 cancel_source=edit_resend source=
+time=2026-11-28T12:05:00.004 level=INFO msg="session-collab delivery decision" delivery_decision=cancelled decision_reason=inbox_cancel session= topic= msg_id=m10 cancel_source=desktop source=
 time=2026-11-28T12:06:00.005 level=INFO msg="session-collab delivery decision" delivery_decision=cancelled decision_reason=inbox_cancel session=sc_r2 topic= msg_id=m11 cancel_source=collab:sc_other source=collab:sc_other
 time=2026-11-29T09:00:00.005 level=WARN msg="session-collab delivery decision" delivery_decision=failed_retrying decision_reason=contact_pass_failed session=sc_c topic= retry_attempt=1 retry_cap=0
 time=2026-11-29T09:01:00.006 level=INFO msg="session-collab delivery decision" delivery_decision=queued decision_reason=delivery_followup session=sc_c topic= msg_id=m11 from=sc_s
@@ -46,11 +48,8 @@ func TestScanCountsAllFourReadings(t *testing.T) {
 		t.Fatalf("exhausted = %d, want 1", c.exhausted)
 	}
 	// ③ cancel 来源分布。
-	if got := c.cancelBySource["desktop"]; got != 1 {
-		t.Fatalf("cancel desktop = %d, want 1 (%+v)", got, c.cancelBySource)
-	}
-	if got := c.cancelBySource["edit_resend"]; got != 1 {
-		t.Fatalf("cancel edit_resend = %d, want 1", got)
+	if got := c.cancelBySource["desktop"]; got != 2 {
+		t.Fatalf("cancel desktop = %d, want 2 (%+v)", got, c.cancelBySource)
 	}
 	if got := c.cancelBySource["collab"]; got != 1 {
 		t.Fatalf("collab: prefixed sources must aggregate to collab, got %d (%+v)", got, c.cancelBySource)

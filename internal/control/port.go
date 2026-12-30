@@ -71,12 +71,9 @@ type TurnControl interface {
 	SubmitDeliveryRecovery(display, input string)
 	SubmitInvocationDisplay(display, input string, invocations []InvocationRequest)
 	SubmitEditedDisplay(display, input, original string)
-	// EditAndResend is the tl1544 atomic edit-resend (tl1375 plan B): cancel a
-	// running turn if any (three-level escalation), treat parked/guidance
-	// queues, fork the conversation at the historical turn, and resubmit the
-	// edited prompt. turn uses the same checkpoint numbering the rewind
-	// picker shows.
-	EditAndResend(turn int, display, input, original string) error
+	// tl2595：EditAndResend（tl1544「运行中编辑重发」原子编排）随实验退役
+	// 出接口——回合运行中编辑入口恒为拒绝现状，运行中的提交一律走既有
+	// parked 排队面，绝不自动停轮（退役钉见 edit_resend_retired_tl2595_test.go）。
 	SubmitHTTP(input string)
 	SubmitHTTPFormat(input, format string)
 	SubmitUserTurn(input, display string)

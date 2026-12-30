@@ -5153,12 +5153,6 @@
     "internal/control/decision_patterns_compact_tl2136_test.go": {
       "essay": 7
     },
-    "internal/control/edit_resend.go": {
-      "essay": 50
-    },
-    "internal/control/edit_resend_test.go": {
-      "essay": 7
-    },
     "internal/control/extension_ui.go": {
       "essay": 4,
       "narrative": 1
