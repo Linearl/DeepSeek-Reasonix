@@ -426,14 +426,9 @@ func (a *App) SetExperimentalApprovalSelect(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalApprovalSelect(enabled) })
 }
 
-// SetExperimentalTableWrap toggles transcript markdown-table re-flow (任务
-// 959 ①): off (default) keeps the wide-table layout with horizontal scroll,
-// on wraps cells to the current pane width. Pure frontend gate: the settings
-// save re-applies the boot snapshot, so the change is visible without a
-// restart.
-func (a *App) SetExperimentalTableWrap(enabled bool) error {
-	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalTableWrap(enabled) })
-}
+// tl2594：App.SetExperimentalTableWrap 桥接方法随「表格按栏宽换行」开关退役删除
+// （换行恒开；退役钉 settings_retired_table_wrap_tl2594_test.go；生成绑定重新
+// 生成后 wailsjs 侧同名导出随之消失）。
 
 // SetExperimentalSendTargetSelect toggles the composer split-pane send-target
 // picker form (任务 959 ②): off (default) keeps the three-button group, on

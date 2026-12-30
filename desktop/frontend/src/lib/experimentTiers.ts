@@ -225,9 +225,7 @@ export type TierFeatureId =
   // 任务 940: composer 权限选择器形态二选一（默认关=现按钮组，开=下拉框
   // zcode 同款省空间）。界面组「视图布局」卡成员（782/826 先例）。
   | "approvalSelect"
-  // 任务 959 ①: 对话 markdown 表格按栏宽自动换行（默认关=宽表横滚不变，
-  // 分栏拖窄后随新宽度重排）。界面组「视图布局」卡成员（940 先例）。
-  | "tableWrap"
+  // 任务 959 ①（tableWrap）：tl2594 随开关退役出表出类型（换行恒开）。
   // 任务 959 ②: composer 发送目标选择器形态二选一（默认关=三按钮组，开=
   // 下拉框，复用 940 形态机制）。界面组「视图布局」卡成员。
   | "sendTargetSelect"
@@ -538,10 +536,7 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   // tl1487 二组②：可选→推荐（用户 20261107 八组清单「对话权限下拉框→
   // 推荐」；Go 渲染表同步翻）。
   approvalSelect: "recommended",
-  // 任务 959 ①：表格按栏宽自动换行（默认关）。
-  // tl1487 二组②：可选→推荐（用户 20261107 八组清单「表格按栏宽换行→
-  // 推荐」；Go 渲染表同步翻）。
-  tableWrap: "recommended",
+  // 任务 959 ①（tableWrap）：tl2594 随开关退役出表（换行恒开，562 双侧同步）。
   // 任务 959 ②：composer 发送目标形态二选一（默认关=三按钮组）。展示形态
   // 开关按 550 口径定可选——不开启时发送目标区与引入前逐字节一致（铁律 2）。
   sendTargetSelect: "optional",

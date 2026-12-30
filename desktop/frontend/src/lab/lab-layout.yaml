@@ -447,8 +447,8 @@ groups:
       # 300ms 防误触 + 离开 15s 延时折叠，只回收 hover 自动展开的）。
       # 任务 940：composer 权限选择器形态二选一行入卡（默认关=现按钮组，
       # 开=zcode 同款下拉框省空间）。
-      # 任务 959 ①：对话表格按栏宽自动换行入卡为成员行（940 先例，默认关=
-      # 宽表横滚布局不变）。
+      # 任务 959 ①：对话表格按栏宽自动换行入卡为成员行（940 先例）。
+      # tl2594：tableWrap 成员行与灯键随开关退役出卡（换行恒开，10→9）。
       # tl 1125：视图布局合并卡升「推荐」（与标签页管理一并，同指令）。
       - id: viewLayout
         labelKey: settings.viewLayout
@@ -462,7 +462,7 @@ groups:
         # 占宽是 composer 宽度痛点，与分栏/悬停展开/表格换行同属「版面占用
         # 形态」面（940/959 先例）。推荐档；折叠形态与入口复用既有窄宽折叠
         # （同一「⋯ 工具」菜单），菜单本体零改动。
-        onKeys: [experimentalSplitView, experimentalSidebarHoverLeft, experimentalSidebarHoverRight, experimentalApprovalSelect, experimentalTableWrap, experimentalSendTargetSelect, experimentalSmoothScrollFollow, experimentalDraftRewrite, experimentalEditResend, experimentalComposerToolsFold]
+        onKeys: [experimentalSplitView, experimentalSidebarHoverLeft, experimentalSidebarHoverRight, experimentalApprovalSelect, experimentalSendTargetSelect, experimentalSmoothScrollFollow, experimentalDraftRewrite, experimentalEditResend, experimentalComposerToolsFold]
         members:
           - id: splitView
             labelKey: settings.splitView
@@ -480,10 +480,7 @@ groups:
           - id: approvalSelect
             labelKey: settings.approvalSelect
             tier: recommended
-          # 任务 959 ①：对话表格按栏宽自动换行（默认关=宽表横滚不变）。
-          - id: tableWrap
-            labelKey: settings.tableWrap
-            tier: recommended
+          # 任务 959 ①（tableWrap）：tl2594 随开关退役，成员行已出卡。
           # 任务 959 ②：发送目标选择器形态二选一（默认关=三按钮组）。
           # tl1487 二组③：开启态下拉框位置改分栏下方（渲染面 Composer）。
           - id: sendTargetSelect

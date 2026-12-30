@@ -386,11 +386,9 @@ type SettingsView struct {
 	// dropdown). Rendered in both views for the 81/123 two-view lesson; pure
 	// frontend gate, settings save re-applies.
 	ExperimentalApprovalSelect bool `json:"experimentalApprovalSelect"`
-	// 任务 959 ①: transcript markdown-table re-flow gate (off = wide-table
-	// horizontal scroll unchanged, on = cells wrap to the pane width).
-	// Rendered in both views for the 81/123 two-view lesson; pure frontend
-	// gate, settings save re-applies.
-	ExperimentalTableWrap bool `json:"experimentalTableWrap"`
+	// tl2594：ExperimentalTableWrap 视图字段随「表格按栏宽换行」开关退役（换行
+	// 恒开；两视图同时消失才是退役——只删一边会留下半份假 readback，旧 false
+	// 会经半份快照回灌）。
 	// 任务 959 ②: composer split-pane send-target picker form gate (button
 	// group vs compact dropdown). Rendered in both views for the 81/123
 	// two-view lesson; pure frontend gate, settings save re-applies.
@@ -788,11 +786,7 @@ type DesktopStartupSettingsView struct {
 	// 任务 940: composer permission-tier picker form gate, rendered in this
 	// view too (81/123 two-view lesson); pure frontend gate, no restart needed.
 	ExperimentalApprovalSelect bool `json:"experimentalApprovalSelect"`
-	// 任务 959 ①: transcript markdown-table re-flow gate (off = wide-table
-	// horizontal scroll unchanged, on = cells wrap to the pane width).
-	// Rendered in both views for the 81/123 two-view lesson; pure frontend
-	// gate, settings save re-applies.
-	ExperimentalTableWrap bool `json:"experimentalTableWrap"`
+	// tl2594：ExperimentalTableWrap 启动快照视图字段同样随开关退役（两视图同删）。
 	// 任务 959 ②: composer split-pane send-target picker form gate (button
 	// group vs compact dropdown). Rendered in both views for the 81/123
 	// two-view lesson; pure frontend gate, settings save re-applies.

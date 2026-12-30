@@ -4161,7 +4161,6 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     async SetExperimentalSidebarHoverLeft() {},
     async SetExperimentalSidebarHoverRight() {},
     async SetExperimentalApprovalSelect() {},
-    async SetExperimentalTableWrap() {},
     async SetExperimentalSendTargetSelect() {},
     async SetExperimentalSmoothScrollFollow() {},
     async SetExperimentalDraftRewrite() {},

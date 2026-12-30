@@ -7820,27 +7820,29 @@ button.reasoning-summary:focus-visible {
   width: max-content;
   min-width: 100%;
 }
-/* 任务 959 ①：表格按栏宽自动换行（experimental_table_wrap 开时挂
-   .transcript-shell--table-wrap，940 两态同族）——宽表不再以 max-content
-   撑破栏宽横向滚动，改为占满当前栏宽、单元格内容随列压缩换行（含分栏拖
-   窄场景：栏宽变化由 CSS 自然重排，无需 JS 监听）。关（默认）时本组规则
-   零命中，宽表横滚布局与引入前逐字节一致（铁律 2）。overflow-wrap
-   anywhere 让超长不可断词（URL 等）在窄栏内也可断，杜绝断版。 */
-.transcript-shell--table-wrap .md-table-scroll > table {
+/* 任务 959 ①：表格按栏宽自动换行——宽表不再以 max-content 撑破栏宽横向
+   滚动，改为占满当前栏宽、单元格内容随列压缩换行（含分栏拖窄场景：栏宽
+   变化由 CSS 自然重排，无需 JS 监听）。overflow-wrap anywhere 让超长不可
+   断词（URL 等）在窄栏内也可断，杜绝断版。
+   tl2594（宪法 D13 判据一）：原实验室开关退役、本组规则恒开——作用域前缀
+   由专用条件类改为正文外壳 .transcript-shell 本身（命中的后代集合与原开态
+   逐元素相同：外壳就是同一元素，特异性与层叠位置不变），对话表格固定换行；
+   Transcript.tsx 不再拼条件类。护栏见 tl2594-table-wrap-always-on.test.tsx。
+   .transcript-shell 之外的 .md（导出、独立渲染器等）不受本组规则影响。 */
+.transcript-shell .md-table-scroll > table {
   width: 100%;
 }
-.transcript-shell--table-wrap .md th,
-.transcript-shell--table-wrap .md td {
+.transcript-shell .md th,
+.transcript-shell .md td {
   overflow-wrap: anywhere;
   word-break: break-word;
 }
 /* tl2305（tl2302 合批④）：换行态短中文表头保底两字宽——anywhere 任意断行
    曾把「代价」「极低」类两字表头在长说明列挤压下拆成两行。min-width=
-   2em（两字）+ 20px（两侧内边距）+ 2px（边框）。仅换行态生效：普通态走
-   max-content 横滚零变化（铁律：不动普通态布局与虚拟化）；min-width 只是
-   下限，长说明/长链接照常换行；各列保底相加超栏宽时表格照常溢出
-   .md-table-scroll 走现有横滚。 */
-.transcript-shell--table-wrap .md th {
+   2em（两字）+ 20px（两侧内边距）+ 2px（边框）。min-width 只是下限，长
+   说明/长链接照常换行；各列保底相加超栏宽时表格照常溢出 .md-table-scroll
+   走现有横滚（极宽表兜底：表格内部滚动，正文不横移、数据不裁）。 */
+.transcript-shell .md th {
   min-width: calc(2em + 22px);
 }
 .md th,

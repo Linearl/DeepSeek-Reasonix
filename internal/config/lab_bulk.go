@@ -148,8 +148,8 @@ var labBulkSetters = map[string]func(*Config, bool) error{
 	"sidebarHoverLeft":  func(c *Config, on bool) error { return c.SetExperimentalSidebarHoverLeft(on) },
 	"sidebarHoverRight": func(c *Config, on bool) error { return c.SetExperimentalSidebarHoverRight(on) },
 	"approvalSelect":    func(c *Config, on bool) error { return c.SetExperimentalApprovalSelect(on) },
-	"tableWrap":         func(c *Config, on bool) error { return c.SetExperimentalTableWrap(on) },
-	"sendTargetSelect":  func(c *Config, on bool) error { return c.SetExperimentalSendTargetSelect(on) },
+	// tl2594：tableWrap 批量条目随「表格按栏宽换行」开关退役（换行恒开，无批量面）。
+	"sendTargetSelect": func(c *Config, on bool) error { return c.SetExperimentalSendTargetSelect(on) },
 	// tl 1165：流式滚动平滑跟随（默认关；纯布尔展示开关，无护栏/前置，随批量面）。
 	"smoothScrollFollow": func(c *Config, on bool) error { return c.SetExperimentalSmoothScrollFollow(on) },
 	"draftRewrite":       func(c *Config, on bool) error { return c.SetExperimentalDraftRewrite(on) },

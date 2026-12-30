@@ -2252,10 +2252,8 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   // 任务 940: composer 权限选择器形态二选一（off=现按钮组 / on=下拉框；
   // re-applied on settings save, no restart).
   SetExperimentalApprovalSelect(enabled: boolean): Promise<void>;
-  // 任务 959 ①: transcript markdown-table re-flow (off = wide-table layout
-  // unchanged, on = cells wrap to the pane width; re-applied on settings save,
-  // no restart).
-  SetExperimentalTableWrap(enabled: boolean): Promise<void>;
+  // 任务 959 ①（SetExperimentalTableWrap）：tl2594 随开关退役——桥接声明
+  // 已删（Go 侧 App 方法同批删除；生成绑定重新生成后消失）。
   // 任务 959 ②: composer split-pane send-target picker form (off = three
   // button group unchanged, on = dropdown; re-applied on settings save, no
   // restart).

@@ -1145,17 +1145,8 @@ func (c *Config) SetExperimentalApprovalSelect(enabled bool) error {
 	return nil
 }
 
-// SetExperimentalTableWrap toggles transcript markdown-table re-flow (任务
-// 959 ①): off (default) keeps the max-content width + horizontal scroll of a
-// wide table, on wraps cells to the current pane width so a narrowed split
-// column re-flows instead of overflowing. Opt-in: with it off the transcript
-// table renders exactly the pre-959 layout (铁律 2). Pure frontend gate: the
-// settings save re-applies the boot snapshot, so a change is visible without
-// a restart.
-func (c *Config) SetExperimentalTableWrap(enabled bool) error {
-	c.Desktop.ExperimentalTableWrap = enabled
-	return nil
-}
+// tl2594：SetExperimentalTableWrap 随「表格按栏宽换行」开关退役删除（换行恒开，
+// 无 setter 可调；退役钉 table_wrap_tl2594_test.go）。
 
 // SetExperimentalSendTargetSelect toggles the composer split-pane send-target
 // picker form (任务 959 ②): off (default) keeps the three-button group (left

@@ -8,7 +8,9 @@ import { reportFrontendLog } from "./frontendLog";
 // tl2053 B1：subagentPanel/subagentDetail/subagentTps 三 flag 随「子代理」页
 // 整页移除退役——任务面板/详情视图/进度吞吐恒开（false 分支删除），旧配置值
 // 忽略（deprecated 清单承接）。
-export type LabFeatureFlag = "questionSearch" | "completionSummary" | "quickCommands" | "tabCompress" | "trajectoryView" | "sidebarHoverLeft" | "sidebarHoverRight" | "perfMonitor" | "approvalSelect" | "tableWrap" | "sendTargetSelect" | "smoothScrollFollow" | "draftRewrite" | "editResend" | "composerToolsFold"
+// tl2594：tableWrap flag 随「表格按栏宽换行」开关退役——换行恒开由 CSS 直接
+// 承担（Transcript 不再读 flag），旧配置值忽略（deprecated 清单承接）。
+export type LabFeatureFlag = "questionSearch" | "completionSummary" | "quickCommands" | "tabCompress" | "trajectoryView" | "sidebarHoverLeft" | "sidebarHoverRight" | "perfMonitor" | "approvalSelect" | "sendTargetSelect" | "smoothScrollFollow" | "draftRewrite" | "editResend" | "composerToolsFold"
 
 const defaults: Record<LabFeatureFlag, boolean> = {
   questionSearch: true,
@@ -52,10 +54,7 @@ const defaults: Record<LabFeatureFlag, boolean> = {
   // A flip applies on settings save (no restart).
   approvalSelect: false,
   // 任务 959 ①: transcript markdown-table re-flow (experimental_table_wrap)
-  // ships off (铁律 2) — with it off wide tables keep the exact max-content
-  // width + horizontal scroll of the pre-959 layout; on wraps cells to the
-  // current pane width. A flip applies on settings save (no restart).
-  tableWrap: false,
+  // ——tl2594 随开关退役：换行恒开（CSS 直接承担），不再有 tableWrap flag。
   // 任务 959 ②: composer split-pane send-target picker form
   // (experimental_send_target_select) ships off (铁律 2) — with it off the
   // left/right/both button group is byte-for-byte unchanged. A flip applies
@@ -116,7 +115,7 @@ export function applyLabFlags(next: Partial<Record<LabFeatureFlag, boolean>>): v
   reportFrontendLog(
     "desktop-prefs",
     "lab flags",
-    `questionSearch=${flags.questionSearch} completionSummary=${flags.completionSummary} quickCommands=${flags.quickCommands} tabCompress=${flags.tabCompress} trajectoryView=${flags.trajectoryView} sidebarHoverLeft=${flags.sidebarHoverLeft} sidebarHoverRight=${flags.sidebarHoverRight} perfMonitor=${flags.perfMonitor} approvalSelect=${flags.approvalSelect} tableWrap=${flags.tableWrap} sendTargetSelect=${flags.sendTargetSelect} smoothScrollFollow=${flags.smoothScrollFollow} draftRewrite=${flags.draftRewrite} editResend=${flags.editResend} composerToolsFold=${flags.composerToolsFold}`,
+    `questionSearch=${flags.questionSearch} completionSummary=${flags.completionSummary} quickCommands=${flags.quickCommands} tabCompress=${flags.tabCompress} trajectoryView=${flags.trajectoryView} sidebarHoverLeft=${flags.sidebarHoverLeft} sidebarHoverRight=${flags.sidebarHoverRight} perfMonitor=${flags.perfMonitor} approvalSelect=${flags.approvalSelect} sendTargetSelect=${flags.sendTargetSelect} smoothScrollFollow=${flags.smoothScrollFollow} draftRewrite=${flags.draftRewrite} editResend=${flags.editResend} composerToolsFold=${flags.composerToolsFold}`,
   );
   for (const listener of listeners) listener();
 }
