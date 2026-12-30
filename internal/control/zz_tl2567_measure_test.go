@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/internal/agent"
 	"reasonix/internal/event"
 )
 
@@ -51,30 +52,41 @@ func TestTL2567MeasureStopLatency(t *testing.T) {
 	}
 
 	// Case B：无响应回合体（忽略 ctx 直到 force）——单击后走自动保底链。
-	// 读数 = 点击 → force 信号、点击 → 回合释放。
+	// 读数 = 点击 → ctx 感知（优雅半段）、点击 → force 信号（自动收尾）、
+	// 点击 → 回合释放。
 	{
 		c := New(Options{Sink: event.Discard})
 		t.Cleanup(c.Close)
-		forceStarted := make(chan struct{})
 		fixtureDead := make(chan struct{})
 		t.Cleanup(func() { close(fixtureDead) })
+		var bodyCtx context.Context
 		started := make(chan struct{})
+		ctxSeen := make(chan struct{})
 		c.runGuarded(func(ctx context.Context) error {
+			bodyCtx = ctx
 			close(started)
 			<-ctx.Done()
-			close(forceStarted)
+			close(ctxSeen)
 			<-fixtureDead
 			return ctx.Err()
 		})
 		<-started
+		forceDone := agent.StopForceDone(bodyCtx)
 		t0 := time.Now()
 		c.CancelStop()
 		select {
-		case <-forceStarted:
-			t.Logf("CASE-B wedged click->force: %v", time.Since(t0))
+		case <-ctxSeen:
+			t.Logf("CASE-B wedged click->ctx-observed: %v", time.Since(t0))
+		case <-time.After(10 * time.Second):
+			t.Fatalf("ctx never observed within 10s (elapsed %v)", time.Since(t0))
+		}
+		select {
+		case <-forceDone:
+			t.Logf("CASE-B wedged click->force-signal: %v", time.Since(t0))
 		case <-time.After(90 * time.Second):
 			t.Fatalf("force never fired within 90s (elapsed %v)", time.Since(t0))
 		}
+		close(fixtureDead)
 		elapsed := tl2567WaitIdle(t, c, t0, 30*time.Second)
 		t.Logf("CASE-B wedged click->sendable: %v (clock %v)", elapsed, time.Since(t0))
 	}
