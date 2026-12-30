@@ -15,7 +15,6 @@ import (
 //   - promote 形态 = adoptDiskSession 换路径后的 ensureInbox 惰性重绑，落
 //     open 钩子，用 SetSessionPath 换路径模拟同一分支（A2 promote 腿）；
 //   - 破坏即红（A5）：close 停摆恢复走真实 Close()，摘除钩子该用例必红。
-//   - tl2595：edit_resend 形态用例随「运行中编辑重发」退役删除（出表）。
 
 // seedDeliveryResidue plants one parked row carrying the tl2260 consumed
 // stamp — the crash-window shape a reconcile sweep must settle by id. The
