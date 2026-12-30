@@ -1616,14 +1616,12 @@ export interface TasklistBoardOpenResult {
   refreshError: string;
 }
 
-/** tl2573：对话本地链接目标一次可信解析的可区分结果（对齐 Go LocalLinkTargetView）。 */
+/** tl2573：对话本地链接目标的可区分解析结果（对齐 Go LocalLinkTargetView）。 */
 export interface LocalLinkTargetView {
   status: "exists" | "missing" | "no-root" | "outside" | "invalid" | "denied" | "unknown";
-  /** 规范化绝对路径（exists / missing / denied 给出，其余为空串）。 */
-  path: string;
+  path: string; // 规范化绝对路径（exists / missing / denied）；其余形态为空串
   isDir: boolean;
-  /** 存在且通过 opener 门禁（可执行目标存在但不可用默认应用打开）。 */
-  openable: boolean;
+  openable: boolean; // 存在且通过 opener 门禁（可执行目标存在但不可打开）
 }
 
 export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings, StorageSettingsBindings, SessionCatalogBindings, ProjectTreeOrganizationBindings, HistoryCatalogBindings, TaskCatalogBindings, BlankProjectBindings, QualityFloorBindings, SessionTitleBindings, ScrollDiagnosticBindings, RemoteProjectBindings, MCPAppBindings, PinnedContextBindings, FollowupBindings {
@@ -2053,11 +2051,7 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
    *  报错不截断）。契约对齐 desktop App.ReadLocalTextFile（手写声明；桥变更后
    *  regenerate 同步，见 AppBindings 头注）。 */
   ReadLocalTextFile(path: string): Promise<string>;
-  /** tl2573：对话本地链接目标的存在性探针——逐态可区分（exists / missing /
-   *  no-root / outside / invalid / denied / unknown），旧探针的空串不再兼任
-   *  「不存在」与「无法确认」两种语义；openable 与 exists 分别判定。契约对齐
-   *  desktop App.ResolveLocalLinkTargetForTab（手写契约；桥变更后 regenerate
-   *  同步，见 AppBindings 头注）。 */
+  /** tl2573：本地链接目标存在性探针——逐态可区分（旧探针空串不再兼任不存在/无法确认）。契约对齐 desktop App.ResolveLocalLinkTargetForTab（手写契约；桥变更后 regenerate 同步）。 */
   ResolveLocalLinkTargetForTab(tabID: string, path: string): Promise<LocalLinkTargetView>;
   SavePastedImage(dataUrl: string): Promise<string>;
   SaveClipboardImage(): Promise<string>;

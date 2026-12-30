@@ -133,11 +133,7 @@ function localPathErrorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-// tl2573: true when a non-collapsed selection touches the anchor the event
-// fired on. The transcript's own context-menu listener then owns the right
-// click (copy / translate / explain on the selected words); the link's file
-// menu steps aside so one gesture never means two things. Works off the
-// anchor's own document so it needs no global DOM constructor.
+// tl2573: true when a non-collapsed selection touches this anchor; the transcript text menu then owns the right click.
 function selectionInsideAnchor(event: { currentTarget: EventTarget | null }): boolean {
   const anchor = event.currentTarget;
   if (!anchor || typeof (anchor as Element).ownerDocument !== "object" || (anchor as Element).ownerDocument === null) {
@@ -266,9 +262,7 @@ type OpenersView =
 
 const PENDING_OPENERS: OpenersView = { status: "pending", openers: [], preferred: "" };
 
-// tl2573: the visible reason for a link whose target did not resolve. Three
-// groups map onto three short labels; "missing" is only ever said when the
-// trusted probe said so (a blank or failed probe is "cannot verify yet").
+// tl2573: the visible reason for an unresolved target; "missing" only when the probe said so.
 function linkProblemText(status: LocalLinkTargetStatus): string {
   if (status === "missing") return t("richLink.missing");
   if (status === "denied" || status === "outside") return t("richLink.restricted");
@@ -291,9 +285,7 @@ function LinkWarning({ status, compact, title }: { status: LocalLinkTargetStatus
   );
 }
 
-// tl2573: `[title]()` — an explicitly empty target. No href at all, so nothing
-// can open the current page or directory; the title stays readable and the
-// empty address is named next to it.
+// tl2573: `[title]()` — an explicitly empty target: no href at all, title kept, empty address named.
 function EmptyTargetMarkdownLink({ children }: { children: ReactNode }) {
   const text = t("richLink.emptyTarget");
   return (
@@ -326,19 +318,14 @@ function LocalPathMarkdownLink({
 
   const view = state.state === "resolved" ? state.view : null;
   const problem: LocalLinkTargetStatus | null = view !== null && view.status !== "exists" ? view.status : null;
-  // One target for hover, copy-path, the selection menu (data-local-path)
-  // and the actual open: the probe's normalised path when it answered, the
-  // classified path otherwise (the backend still decides at open time).
+  // One target for hover / copy-path / selection menu / open: probe's normalised path, else classified path.
   const targetPath = view?.path || path;
   const reason = problem !== null ? linkProblemText(problem) : "";
   const title = reason ? `${targetPath}\n${reason}` : targetPath;
-  // Exists and "may open" are decided separately: an executable target exists
-  // (no warning) but is refused by the opener gate.
+  // Exists and openable are decided separately (an executable exists but is refused by the opener gate).
   const openBlocked = problem !== null || (view !== null && !view.openable);
   const isDirectory = view?.isDir ?? /[\\/]$/.test(path);
-  // A file URL keeps its own spelling (authority-form UNC URLs must not be
-  // rewritten); a plain drive / UNC path is exposed as the file URL of the
-  // same target so the anchor never carries a bare path as its href.
+  // A file URL keeps its spelling; a plain drive/UNC path is exposed as the file URL of the same target.
   const hrefValue = localPathFromHref(href) !== null ? href : localPathHref(targetPath);
 
   const closeMenu = useCallback(() => setMenuPoint(null), []);
@@ -368,11 +355,7 @@ function LocalPathMarkdownLink({
     };
   }, []);
 
-  // tl2573: an explicit action re-verifies first (through the TTL cache), so
-  // a file deleted or recreated after the last probe is handled by the
-  // answer, not by a stale warning. Remote shares skip the re-check: a stat
-  // there can block on the network, and the backend decides at open time.
-  // The open uses the same target path that hover / copy-path expose.
+  // tl2573: explicit action re-verifies through the TTL cache; remote shares skip (stat may block).
   const activate = useCallback(async () => {
     closeMenu();
     let latest = view;
@@ -381,8 +364,7 @@ function LocalPathMarkdownLink({
       showToast(t("localPath.openFailed", { path: latest.path || path, error: linkProblemText(latest.status) }), "error");
       return;
     }
-    // The open uses the same target hover / copy-path expose, in the decoded
-    // file-URL form the opener binding has always received.
+    // The open uses the same target in the decoded file-URL form the opener binding always received.
     const openPath = localPathFromHref(localPathHref(targetPath)) ?? targetPath;
     void app.OpenLocalPath(openPath).catch((error) => {
       showToast(t("localPath.openFailed", { path: openPath, error: localPathErrorText(error) }), "error");
@@ -396,9 +378,7 @@ function LocalPathMarkdownLink({
     });
   }, [closeMenu, showToast, targetPath]);
 
-  // tl2573: "copy file contents" reads only on this explicit click, through
-  // the same gated reader as attachment cards. A failed read never reaches the
-  // clipboard, and the backend's reason is surfaced instead of a generic text.
+  // tl2573: "copy file contents" reads only on this click; a failed read never reaches the clipboard.
   const copyContents = useCallback(async () => {
     closeMenu();
     try {

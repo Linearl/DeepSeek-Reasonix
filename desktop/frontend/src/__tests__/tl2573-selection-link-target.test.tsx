@@ -107,7 +107,8 @@ function install(options: { tabId?: string; resetKey?: string; markdown: string;
   const root = createRoot(container);
   const state = { tabId: options.tabId ?? "tab-sel", resetKey: options.resetKey ?? options.tabId ?? "tab-sel" };
 
-  const harness: Harness = {
+  // `render` is attached below via Object.assign (it closes over dynamic imports).
+  const harness: Omit<Harness, "render"> = {
     dom,
     window,
     container,

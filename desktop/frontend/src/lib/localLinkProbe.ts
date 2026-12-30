@@ -21,6 +21,9 @@ import type { LocalLinkTarget } from "./localFileUrl";
 export type { LocalLinkTargetView };
 export type LocalLinkTargetStatus = LocalLinkTargetView["status"];
 
+/** The two LocalLinkTarget variants that carry a path ("other" is never probed). */
+type PathLinkTarget = Extract<LocalLinkTarget, { kind: "absolute" | "relative" }>;
+
 export const LOCAL_LINK_PROBE_TTL_MS = 5_000;
 export const LOCAL_LINK_PROBE_CONCURRENCY = 4;
 export const LOCAL_LINK_PROBE_TIMEOUT_MS = 4_000;
@@ -48,7 +51,7 @@ function normalizeView(raw: unknown): LocalLinkTargetView | null {
   };
 }
 
-async function askBridge(tabId: string, target: LocalLinkTarget): Promise<LocalLinkTargetView | null> {
+async function askBridge(tabId: string, target: PathLinkTarget): Promise<LocalLinkTargetView | null> {
   const bridge = app as unknown as Record<string, unknown>;
   const modern: unknown = bridge.ResolveLocalLinkTargetForTab;
   if (typeof modern === "function") {
@@ -72,7 +75,7 @@ async function askBridge(tabId: string, target: LocalLinkTarget): Promise<LocalL
 
 type Outcome = { view: LocalLinkTargetView | null; timedOut: boolean };
 
-async function runProbe(tabId: string, target: LocalLinkTarget): Promise<Outcome> {
+async function runProbe(tabId: string, target: PathLinkTarget): Promise<Outcome> {
   let timer: ReturnType<typeof setTimeout> | null = null;
   const timeout = new Promise<Outcome>((resolve) => {
     timer = setTimeout(() => resolve({ view: null, timedOut: true }), LOCAL_LINK_PROBE_TIMEOUT_MS);
@@ -112,7 +115,7 @@ function releaseSlot(): void {
   else active -= 1;
 }
 
-function probeKey(tabId: string, target: LocalLinkTarget): string {
+function probeKey(tabId: string, target: PathLinkTarget): string {
   return `${tabId}\u0000${target.kind}\u0000${target.path}`;
 }
 
@@ -126,6 +129,8 @@ export function probeLocalLinkTarget(
   target: LocalLinkTarget,
   options: { force?: boolean } = {},
 ): Promise<LocalLinkTargetView | null> {
+  // "other" is not a local path at all: nothing to probe.
+  if (target.kind === "other") return Promise.resolve(null);
   const force = options.force === true;
   if (target.kind === "relative" && !tabId) return Promise.resolve(NO_ROOT);
   if (!force && isRemoteLocalPath(target.path)) return Promise.resolve(null);
@@ -182,7 +187,7 @@ export function useLocalLinkProbe(
   const revisionRef = useRef(0);
   const resolvedAtRef = useRef(0);
   const kind = target?.kind ?? "";
-  const path = target?.path ?? "";
+  const path = target && target.kind !== "other" ? target.path : "";
   const isLocal = kind === "absolute" || kind === "relative";
 
   useEffect(() => {
@@ -200,13 +205,14 @@ export function useLocalLinkProbe(
   }, [ref]);
 
   useEffect(() => {
-    if (!isLocal || !visible) return;
+    const current = pathLinkTarget(kind, path);
+    if (!current || !visible) return;
     const revision = ++revisionRef.current;
     let live = true;
     // A changed target must never keep the previous target's warning while
     // its own answer is pending.
     setState({ state: "checking" });
-    void probeLocalLinkTarget(tabId, { kind, path } as LocalLinkTarget).then((view) => {
+    void probeLocalLinkTarget(tabId, current).then((view) => {
       if (!live || revision !== revisionRef.current) return;
       if (view) {
         resolvedAtRef.current = Date.now();
@@ -234,17 +240,19 @@ export function useLocalLinkProbe(
   // `verify` is the pre-action re-check (click / middle click): it goes through
   // the TTL cache, so a fresh result costs no IPC and a stale one re-probes.
   const verify = useCallback(async (): Promise<LocalLinkTargetView | null> => {
-    if (!isLocal) return null;
+    const current = pathLinkTarget(kind, path);
+    if (!current) return null;
     const revision = ++revisionRef.current;
-    return apply(revision, await probeLocalLinkTarget(tabId, { kind, path } as LocalLinkTarget));
-  }, [apply, isLocal, tabId, kind, path]);
+    return apply(revision, await probeLocalLinkTarget(tabId, current));
+  }, [apply, tabId, kind, path]);
 
   // `refresh` forces a fresh probe (hover / focus after the TTL expired).
   const refresh = useCallback(async (): Promise<LocalLinkTargetView | null> => {
-    if (!isLocal) return null;
+    const current = pathLinkTarget(kind, path);
+    if (!current) return null;
     const revision = ++revisionRef.current;
-    return apply(revision, await probeLocalLinkTarget(tabId, { kind, path } as LocalLinkTarget, { force: true }));
-  }, [apply, isLocal, tabId, kind, path]);
+    return apply(revision, await probeLocalLinkTarget(tabId, current, { force: true }));
+  }, [apply, tabId, kind, path]);
 
   const refreshIfStale = useCallback(() => {
     if (!isLocal || resolvedAtRef.current === 0) return;
@@ -253,6 +261,12 @@ export function useLocalLinkProbe(
   }, [isLocal, refresh]);
 
   return { state, verify, refresh, refreshIfStale };
+}
+
+function pathLinkTarget(kind: string, path: string): PathLinkTarget | null {
+  if (kind === "absolute") return { kind: "absolute", path };
+  if (kind === "relative") return { kind: "relative", path };
+  return null;
 }
 
 /** Test seam: forget every cached/in-flight probe and slot counter. */

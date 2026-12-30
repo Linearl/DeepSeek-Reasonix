@@ -129,7 +129,10 @@ async function renderMarkdown(text: string, opts: { tabId?: string; streaming?: 
   };
 }
 
-async function renderReport(fields: Record<string, string>, tabId: string): Promise<Handle> {
+type ReportFields = { deliverables: string; changes: string; verification: string; remaining: string };
+type ReportHandle = { container: HTMLElement; unmount: () => Promise<void> };
+
+async function renderReport(fields: ReportFields, tabId: string): Promise<ReportHandle> {
   window.document.body.innerHTML = "";
   const container = window.document.createElement("div");
   window.document.body.appendChild(container);
@@ -166,14 +169,14 @@ async function rightClick(link: HTMLElement) {
     await new Promise<void>((r) => setTimeout(r, 0));
   });
 }
-function menuRows(): HTMLElement[] {
+function menuRows(): Element[] {
   const menu = window.document.querySelector<HTMLElement>(".context-menu:not(.context-menu--flyout)");
   return menu ? Array.from(menu.children) : [];
 }
 function rowLabels(): string[] {
   return menuRows().map((row) => (row.getAttribute("role") ?? row.tagName.toLowerCase()) + ":" + (row.textContent ?? ""));
 }
-function rowByLabel(label: string): HTMLElement | undefined {
+function rowByLabel(label: string): Element | undefined {
   return menuRows().find((row) => (row.textContent ?? "").includes(label));
 }
 async function clickRow(label: string, settle = 4) {
@@ -533,7 +536,7 @@ console.log("\ntl2573 ⑩ 快切 A→B 且颠倒返回顺序，连续三轮不�
   reset({});
   views = { [other]: exists(win(other)) };
   // 只让 target 的探针挂起，由测试手动按「与预期相反」的顺序放行。
-  const gates: Array<(view: View) => void> = [];
+  const gates: Array<() => void> = [];
   probeGate = async (path: string) => {
     if (path !== target) return;
     await new Promise<void>((resolve) => { gates.push(() => resolve()); });

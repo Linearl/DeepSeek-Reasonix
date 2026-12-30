@@ -56,9 +56,9 @@ eq((classifyLocalLinkTarget("file:///D:/100%25.md") as { path?: string }).path, 
 // Windows 盘符、带前导斜线的盘符
 eq((classifyLocalLinkTarget("D:/项目/index.html") as { path?: string }).path, "D:/项目/index.html", "drive path is absolute");
 eq(classifyLocalLinkTarget("d:\\docs\\report.md").kind, "absolute", "backslash drive path is absolute");
-const slashed = classifyLocalLinkTarget("/D:/docs/report.md") as { path?: string };
+const slashed = classifyLocalLinkTarget("/D:/docs/report.md");
 eq(slashed.kind, "absolute", "leading-slash drive path is absolute");
-eq(slashed.path, "D:/docs/report.md", "leading slash before the drive letter is dropped");
+eq(slashed.kind === "absolute" ? slashed.path : "", "D:/docs/report.md", "leading slash before the drive letter is dropped");
 eq(classifyLocalLinkTarget("\\\\nas\\share\\docs\\report.md").kind, "absolute", "UNC backslash form is absolute");
 
 // 可判定为文件的项目相对路径
@@ -119,7 +119,7 @@ function installBridge(view: (tabID: string, path: string) => Promise<View>) {
   (globalThis as Record<string, unknown>).window = window;
 }
 const deferred = () => new Promise<View>((resolve) => { resolveNext.push(resolve); });
-const immediate = (status: string, path: string, extra: Partial<View> = {}): (() => Promise<View>) =>
+const immediate = (status: string, extra: Partial<View> = {}): ((tabID: string, path: string) => Promise<View>) =>
   async (_tabID: string, p: string) => ({ status, path: p, isDir: false, openable: true, ...extra });
 
 // 去重：同一标签 + 同一目标的并发探测只发一次 IPC，结果共享。
@@ -159,7 +159,7 @@ const immediate = (status: string, path: string, extra: Partial<View> = {}): (()
 {
   __resetLocalLinkProbeForTests();
   calls.length = 0;
-  installBridge(immediate("exists", "D:\\c.md"));
+  installBridge(immediate("exists"));
   await probeLocalLinkTarget("tab-1", { kind: "absolute", path: "D:/c.md" });
   const realNow = Date.now.bind(Date);
   Date.now = () => realNow() + LOCAL_LINK_PROBE_TTL_MS + 1;
@@ -211,7 +211,7 @@ const immediate = (status: string, path: string, extra: Partial<View> = {}): (()
 {
   __resetLocalLinkProbeForTests();
   calls.length = 0;
-  installBridge(immediate("exists", "x"));
+  installBridge(immediate("exists"));
   eq(isRemoteLocalPath("\\\\nas\\share\\a.md"), true, "backslash UNC is remote");
   eq(isRemoteLocalPath("//nas/share/a.md"), true, "slash UNC is remote");
   eq(isRemoteLocalPath("D:/local/a.md"), false, "a drive path is not remote");
@@ -225,7 +225,7 @@ const immediate = (status: string, path: string, extra: Partial<View> = {}): (()
 {
   __resetLocalLinkProbeForTests();
   calls.length = 0;
-  installBridge(immediate("exists", "x"));
+  installBridge(immediate("exists"));
   const view = await probeLocalLinkTarget("", { kind: "relative", path: "docs/x.md" });
   eq(view?.status, "no-root", "a relative target without a tab is no-root (never the process cwd)");
   eq(calls.length, 0, "no IPC is spent on a rootless relative target");
