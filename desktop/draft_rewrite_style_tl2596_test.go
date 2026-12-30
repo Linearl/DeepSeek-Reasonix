@@ -1,9 +1,14 @@
 package main
 
 import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"reasonix/internal/config"
+	"reasonix/internal/control"
 )
 
 // tl2596 — 改写风格的桌面绑定面：
@@ -95,5 +100,54 @@ func TestSetExperimentalDraftRewriteStyleBinding(t *testing.T) {
 	reloaded = config.LoadForEdit(config.UserConfigPath())
 	if reloaded.Agent.ExperimentalDraftRewriteStyle != config.DraftRewriteStyleMattPocock {
 		t.Fatalf("a rejected style must not overwrite the saved value, got %q", reloaded.Agent.ExperimentalDraftRewriteStyle)
+	}
+}
+
+// tl2596 链路末梢：rewriteDraftViaCtrl 必须把风格原样交给控制端口——
+// 单聊与群聊共用这条管道，串风即串稿。嵌入 SessionAPI 的假替身只覆写
+// RewriteDraft 一项（其余方法本测试不可达）。
+type fakeRewriteCtrl struct {
+	control.SessionAPI
+	gotStyle string
+	gotDraft string
+}
+
+func (f *fakeRewriteCtrl) RewriteDraft(_ context.Context, draft, _ string, _ int, style string) (string, error) {
+	f.gotDraft, f.gotStyle = draft, style
+	return "改写后的草稿", nil
+}
+
+func TestRewriteDraftViaCtrlCarriesStyle(t *testing.T) {
+	fake := &fakeRewriteCtrl{}
+	if got := rewriteDraftViaCtrl(context.Background(), fake, "切回标签页有时跳到底", "尾巴", 0, config.DraftRewriteStyleLaurenTan); got != "改写后的草稿" {
+		t.Fatalf("rewriteDraftViaCtrl = %q, want the scripted text", got)
+	}
+	if fake.gotStyle != config.DraftRewriteStyleLaurenTan || fake.gotDraft != "切回标签页有时跳到底" {
+		t.Fatalf("the ctrl must receive the style verbatim (style=%q draft=%q)", fake.gotStyle, fake.gotDraft)
+	}
+}
+
+// 路由护栏（tl2596 验收「漏掉群聊接线须出现失败」）：单聊与群聊两个 App
+// 面都必须在请求时现读已保存风格（resolveDraftRewriteStyle）。漏掉任一面
+// 的接线，本钉即红——风格只在单聊生效、群聊静默退默认的回归形态被挡住。
+func TestBothRewriteFacesResolveStyle(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("binds_turn.go"))
+	if err != nil {
+		t.Fatalf("read binds_turn.go: %v", err)
+	}
+	body := string(src)
+	for _, face := range []string{"func (a *App) RewriteDraftForTab(", "func (a *App) RewriteDraftForChannel("} {
+		start := strings.Index(body, face)
+		if start < 0 {
+			t.Fatalf("face %q missing from binds_turn.go", face)
+		}
+		next := strings.Index(body[start:], "\nfunc (a *App) ")
+		end := start + next
+		if next < 0 {
+			end = len(body)
+		}
+		if !strings.Contains(body[start:end], "resolveDraftRewriteStyle()") {
+			t.Fatalf("face %q must resolve the saved rewrite style at request time (tl2596)", face)
+		}
 	}
 }
