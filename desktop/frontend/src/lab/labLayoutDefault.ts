@@ -451,6 +451,7 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
         // 任务 959 ①：对话表格按栏宽自动换行入卡为成员行（940 先例）。
         // tl2594：tableWrap 成员行与灯键随开关退役出卡（换行恒开，10→9）。
         // tl2595：editResend 成员行与灯键随「运行中编辑重发」实验退役出卡（9→8）。
+        // tl2596：draftRewriteStyle 改写风格单选成员行入卡（8→9；与 yaml 同构同值）。
         {
           id: "viewLayout",
           labelKey: "settings.viewLayout",
@@ -460,7 +461,7 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
           // 性组「运行可观测」卡，704 定位即「可观测性视图」）；灯键随迁出。
           // tl1718：composerToolsFold（工具组默认折叠）键与成员行入卡
           // （940/959「版面占用形态」先例；与 yaml 同构同值）。
-          onKeys: ["experimentalSplitView", "experimentalSidebarHoverLeft", "experimentalSidebarHoverRight", "experimentalApprovalSelect", "experimentalSendTargetSelect", "experimentalSmoothScrollFollow", "experimentalDraftRewrite", "experimentalComposerToolsFold"],
+          onKeys: ["experimentalSplitView", "experimentalSidebarHoverLeft", "experimentalSidebarHoverRight", "experimentalApprovalSelect", "experimentalSendTargetSelect", "experimentalSmoothScrollFollow", "experimentalDraftRewrite", "draftRewriteStyleNonDefault", "experimentalComposerToolsFold"],
           members: [
             // tl1265 第2轮（2026-11-13 拍板 dec-73872eee136e22de）：可选→推荐。
             { id: "splitView", labelKey: "settings.splitView", tier: "recommended" },
@@ -479,6 +480,9 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
             // 任务 1024：composer 草稿优化（默认关=改写按钮不出现、布局零变化）。
             // tl1487 二组④：可选→推荐。
             { id: "draftRewrite", labelKey: "settings.draftRewrite", tier: "recommended" },
+            // tl2596：改写风格四选一单选行（草稿优化正下方）——默认=逐字沿用
+            // tl1024 现行提示词；三风格各附一种扩展稿。附属旋钮不改开关。
+            { id: "draftRewriteStyle", labelKey: "settings.draftRewriteStyle", tier: "recommended" },
             // tl2595：editResend 成员行随「运行中编辑重发」实验退役出卡
             // （运行中编辑恒拒绝，键消亡）。
             // tl1718：工具组默认折叠——宽窗口同样保持折叠为单图标，工具全集

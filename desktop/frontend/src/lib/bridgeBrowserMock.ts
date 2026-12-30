@@ -4140,6 +4140,8 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     async SetExperimentalSendTargetSelect() {},
     async SetExperimentalSmoothScrollFollow() {},
     async SetExperimentalDraftRewrite() {},
+    // tl2596：改写风格四选一 mock（浏览器 dev 无桌面桥，空实现同款）。
+    async SetExperimentalDraftRewriteStyle(_style: string) {},
     // tl2595：SetExperimentalEditResend mock 随「运行中编辑重发」实验退役删除。
     // tl1718: composer 工具组默认折叠 mock（浏览器 dev 无桌面桥）。
     async SetExperimentalComposerToolsFold() {},

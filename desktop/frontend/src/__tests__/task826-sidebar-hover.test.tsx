@@ -218,7 +218,9 @@ const panel = readFileSync(`${frontendRoot}/src/components/SettingsPanel.tsx`, "
   // tl2594：tableWrap 灯键随「表格按栏宽换行」开关退役出卡 → 十键→九键
   // （同一随卡演进授权；approvalSelect 后紧接 sendTargetSelect）。
   // tl2595：editResend 灯键随「运行中编辑重发」实验退役出卡 → 九键→八键。
-  const expected826 = ["experimentalSplitView", "experimentalSidebarHoverLeft", "experimentalSidebarHoverRight", "experimentalApprovalSelect", "experimentalSendTargetSelect", "experimentalSmoothScrollFollow", "experimentalDraftRewrite", "experimentalComposerToolsFold"];
+  // tl2596：draftRewriteStyle 改写风格成员行入卡，派生灯键
+  // draftRewriteStyleNonDefault 同笔 → 八键→九键。
+  const expected826 = ["experimentalSplitView", "experimentalSidebarHoverLeft", "experimentalSidebarHoverRight", "experimentalApprovalSelect", "experimentalSendTargetSelect", "experimentalSmoothScrollFollow", "experimentalDraftRewrite", "draftRewriteStyleNonDefault", "experimentalComposerToolsFold"];
   ok(yamlText.includes("onKeys: [" + expected826.join(", ") + "]") &&
      labDefault.includes('onKeys: [' + expected826.map((k) => '"' + k + '"').join(", ") + "]"),
     "② layout data: the viewLayout card light covers its current keys in yaml AND the built-in default");

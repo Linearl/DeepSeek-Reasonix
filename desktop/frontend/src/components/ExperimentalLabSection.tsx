@@ -1782,6 +1782,24 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                   ))}
                 </SettingsOptions>
               </SettingsField>
+              {/* tl2596：改写风格四选一单选行（草稿优化正下方的附属旋钮，不改
+                  开关本身）——默认（空）=逐字沿用 tl1024 现行提示词与请求拼装；
+                  土豆姐（Lauren Tan）/ Peter Steinberger / Matt Pocock 各附一种
+                  风格扩展稿。改写路径每次请求现读已保存配置：保存后下一次改写
+                  即生效（热切换），重启保持选择；缺省/非法值回默认行为。 */}
+              <SettingsField testId="lab-toggle-draftRewriteStyle" label={labLabel("draftRewriteStyle", t("settings.draftRewriteStyle"))} hint={t("settings.draftRewriteStyleHint")} icon={<SlidersHorizontal size={18} />}>
+                <SettingsSelect
+                  value={s.experimentalDraftRewriteStyle ?? ""}
+                  onValueChange={(next) => void apply(() => app.SetExperimentalDraftRewriteStyle(next))}
+                  searchPlaceholder={t("settings.draftRewriteStyle.searchPlaceholder")}
+                  options={[
+                    { value: "", label: t("settings.draftRewriteStyle.default"), hint: t("settings.draftRewriteStyle.defaultHint") },
+                    { value: "lauren_tan", label: t("settings.draftRewriteStyle.laurenTan"), hint: t("settings.draftRewriteStyle.laurenTanHint") },
+                    { value: "peter_steinberger", label: t("settings.draftRewriteStyle.peterSteinberger"), hint: t("settings.draftRewriteStyle.peterSteinbergerHint") },
+                    { value: "matt_pocock", label: t("settings.draftRewriteStyle.mattPocock"), hint: t("settings.draftRewriteStyle.mattPocockHint") },
+                  ]}
+                />
+              </SettingsField>
               {/* tl2595：editResend（tl1544 运行中编辑重发）实验室行随实验退役
                   删除——回合运行中编辑入口恒为拒绝现状，无开关可拨。 */}
               {/* tl1718：工具组默认折叠——开启后宽窗口同样保持折叠为单图标，

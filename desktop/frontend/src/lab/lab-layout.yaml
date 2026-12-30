@@ -450,6 +450,8 @@ groups:
       # 任务 959 ①：对话表格按栏宽自动换行入卡为成员行（940 先例）。
       # tl2594：tableWrap 成员行与灯键随开关退役出卡（换行恒开，10→9）。
       # tl2595：editResend 成员行与灯键随「运行中编辑重发」实验退役出卡（9→8）。
+      # tl2596：draftRewriteStyle 改写风格单选成员行入卡（8→9；附属旋钮不改
+      # 「草稿优化」开关，灯键加派生 draftRewriteStyleNonDefault）。
       # tl 1125：视图布局合并卡升「推荐」（与标签页管理一并，同指令）。
       - id: viewLayout
         labelKey: settings.viewLayout
@@ -461,7 +463,7 @@ groups:
         # 占宽是 composer 宽度痛点，与分栏/悬停展开/表格换行同属「版面占用
         # 形态」面（940/959 先例）。推荐档；折叠形态与入口复用既有窄宽折叠
         # （同一「⋯ 工具」菜单），菜单本体零改动。
-        onKeys: [experimentalSplitView, experimentalSidebarHoverLeft, experimentalSidebarHoverRight, experimentalApprovalSelect, experimentalSendTargetSelect, experimentalSmoothScrollFollow, experimentalDraftRewrite, experimentalComposerToolsFold]
+        onKeys: [experimentalSplitView, experimentalSidebarHoverLeft, experimentalSidebarHoverRight, experimentalApprovalSelect, experimentalSendTargetSelect, experimentalSmoothScrollFollow, experimentalDraftRewrite, draftRewriteStyleNonDefault, experimentalComposerToolsFold]
         members:
           - id: splitView
             labelKey: settings.splitView
@@ -495,6 +497,14 @@ groups:
           # tl1487 二组④：可选→推荐。
           - id: draftRewrite
             labelKey: settings.draftRewrite
+            tier: recommended
+          # tl2596：改写风格四选一单选行（草稿优化正下方）——默认=逐字沿用
+          # tl1024 现行提示词与请求拼装；土豆姐（Lauren Tan）/ Peter
+          # Steinberger / Matt Pocock 各附一种风格扩展稿。附属旋钮不改开关：
+          # 选风格不点亮草稿优化开关、不迁移「提效」、不加独立入口；改写路径
+          # 请求时现读已保存配置（热切换、重启保持；非法值回默认）。
+          - id: draftRewriteStyle
+            labelKey: settings.draftRewriteStyle
             tier: recommended
           # tl2595：editResend 成员行随「运行中编辑重发」实验退役出卡
           # （运行中编辑恒拒绝，键消亡）。
