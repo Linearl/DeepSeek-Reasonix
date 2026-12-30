@@ -133,6 +133,29 @@ function localPathErrorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+// tl2573: true when a non-collapsed selection touches the anchor the event
+// fired on. The transcript's own context-menu listener then owns the right
+// click (copy / translate / explain on the selected words); the link's file
+// menu steps aside so one gesture never means two things. Works off the
+// anchor's own document so it needs no global DOM constructor.
+function selectionInsideAnchor(event: { currentTarget: EventTarget | null }): boolean {
+  const anchor = event.currentTarget;
+  if (!anchor || typeof (anchor as Element).ownerDocument !== "object" || (anchor as Element).ownerDocument === null) {
+    return false;
+  }
+  const doc = (anchor as Element).ownerDocument;
+  const selection = doc.getSelection();
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return false;
+  const range = selection.getRangeAt(0);
+  try {
+    return range.intersectsNode(anchor as Node);
+  } catch {
+    // A Range implementation without intersectsNode: the selection touches
+    // the link when its anchor node or focus node lies inside the link.
+    return (anchor as Node).contains(range.startContainer) || (anchor as Node).contains(range.endContainer);
+  }
+}
+
 // Menu actions transform information the link already carries (open, copy,
 // derive a compact reference); no network or async work is introduced here.
 function richLinkMenuItems(
@@ -505,6 +528,10 @@ function LocalPathMarkdownLink({
           if (event.button === 1) event.preventDefault();
         }}
         onContextMenu={(event) => {
+          // tl2573: a non-collapsed selection inside this link keeps the
+          // transcript text context menu (copy / translate / explain). The
+          // link's own file menu only opens when nothing is selected here.
+          if (selectionInsideAnchor(event)) return;
           event.preventDefault();
           event.stopPropagation();
           setMenuPoint(contextMenuPointFromEvent(event));
@@ -623,6 +650,7 @@ function RelativePathMarkdownLink({
           if (event.button === 1) event.preventDefault();
         }}
         onContextMenu={problem !== null ? (event) => {
+          if (selectionInsideAnchor(event)) return;
           event.preventDefault();
           event.stopPropagation();
           setMenuPoint(contextMenuPointFromEvent(event));

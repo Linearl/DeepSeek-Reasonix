@@ -414,5 +414,81 @@ console.log("\ntl2573 选区 ↔ 链接目标");
   await h.unmount();
 }
 
+// 共用：把消息体包进 transcript row，按投影偏移建逻辑选区。
+async function logicalSelect(h: Harness, from: number, to: number) {
+  const body = h.window.document.querySelector<HTMLElement>(".msg__body")!;
+  const row = h.window.document.createElement("div");
+  row.className = "transcript__row";
+  row.dataset.rowKey = "row-l";
+  body.parentNode!.insertBefore(row, body);
+  row.appendChild(body);
+  const { transcriptSelectionStore } = await import("../lib/transcriptSelectionStore");
+  const { projectTranscriptSelectableDom } = await import("../lib/transcriptSelectionDom");
+  const projection = projectTranscriptSelectableDom(body);
+  const rows = [{ rowKey: "row-l", sourceText: projection.text, contentRevision: 1, resolveText: async () => projection.text }];
+  await act(async () => {
+    transcriptSelectionStore.clear("test");
+    transcriptSelectionStore.beginNative("tab-sel");
+    transcriptSelectionStore.promoteToLogical("tab-sel", { rowKey: "row-l", textOffset: from, affinity: "forward" }, { rowKey: "row-l", textOffset: to, affinity: "forward" }, rows);
+    transcriptSelectionStore.settleLogical();
+    await drain();
+  });
+  return { transcriptSelectionStore, projection };
+}
+
+// H. 逻辑选区跨两个同名链接 → 目标不唯一，不挑文件；文本动作仍在。
+{
+  const h = install({
+    markdown: "[主报告](D:/h/one.md) 和 [主报告](D:/h/two.md)",
+    views: {
+      "D:/h/one.md": { status: "exists", path: "D:\\h\\one.md", isDir: false, openable: true },
+      "D:/h/two.md": { status: "exists", path: "D:\\h\\two.md", isDir: false, openable: true },
+    },
+  });
+  await h.render();
+  const text = h.window.document.querySelector(".msg__body")!.textContent ?? "";
+  const start = text.indexOf("主报告");
+  const end = text.lastIndexOf("主报告") + 3;
+  const { transcriptSelectionStore } = await logicalSelect(h, start, end);
+  eq(h.actionState(), "open", "H: a logical selection across two links opens the toolbar");
+  eq(h.openPathButtons().length, 0, "H: spanning two links picks no file (never the first)");
+  ok(h.toolbarButton("Explain") !== undefined, "H: text actions stay available for an ambiguous logical selection");
+  await act(async () => { transcriptSelectionStore.clear("cleanup"); });
+  await h.unmount();
+}
+
+// I. 选区存在时在链接上右键：出现的是文本右键菜单（复制/翻译/解释），不是链接
+//    文件菜单——链接右键不得覆盖既有文本操作。无选区时仍是链接菜单。
+{
+  const h = install({
+    markdown: "[主报告](D:/i/x.md)",
+    views: { "D:/i/x.md": { status: "exists", path: "D:\\i\\x.md", isDir: false, openable: true } },
+  });
+  await h.render();
+  const link = h.window.document.querySelector<HTMLAnchorElement>(".msg__body a.md-rich-link--local")!;
+  const menus = () => Array.from(h.window.document.querySelectorAll<HTMLElement>('[role="menu"]'));
+  const labels = () => menus().map((m) => Array.from(m.querySelectorAll('[role="menuitem"]')).map((r) => r.textContent ?? "").join("|")).join(" // ");
+
+  // 无选区：链接自己的文件菜单。
+  await act(async () => {
+    link.dispatchEvent(new h.window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 30, clientY: 30 }));
+    await flushTimers();
+  });
+  ok(labels().includes("Copy file contents"), `I: without a selection the link menu appears (${labels()})`);
+  await act(async () => { h.window.dispatchEvent(new h.window.KeyboardEvent("keydown", { key: "Escape" })); await flushTimers(); });
+
+  // 有选区：文本菜单。
+  const text = await labelNode(h, 0);
+  h.select(text, 0, text, 3);
+  await h.pointerUp(text);
+  await act(async () => {
+    link.dispatchEvent(new h.window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 30, clientY: 30 }));
+    await flushTimers();
+  });
+  ok(!labels().includes("Copy file contents"), `I: with a selection the link file menu does NOT appear (${labels()})`);
+  ok(labels().includes("Translate") && labels().includes("Explain"), `I: with a selection the text context menu appears (${labels()})`);
+  await h.unmount();
+}
+
 console.log(`\n${passed} passed, ${failed} failed\n`);
 if (failed > 0) process.exit(1);

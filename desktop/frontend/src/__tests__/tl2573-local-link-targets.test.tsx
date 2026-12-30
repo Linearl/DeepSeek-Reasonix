@@ -85,7 +85,7 @@ const { CompletionReportCard } = await import("../components/CompletionReportCar
 const { MarkdownImageTabContext } = await import("../components/MarkdownImageContext");
 const { ToastProvider } = await import("../lib/toast");
 const { LocaleProvider, preloadLocale } = await import("../lib/i18n");
-const { __resetLocalLinkProbeForTests } = await import("../lib/localLinkProbe");
+const { __resetLocalLinkProbeForTests, LOCAL_LINK_PROBE_TTL_MS } = await import("../lib/localLinkProbe");
 
 await preloadMarkdownHistory();
 await preloadLocale("en");
@@ -600,6 +600,55 @@ console.log("\ntl2573 ⑪ 悬停与选中不读正文、不出网、不改消息
   });
   await flushAsync(2);
   ok(probes.length - probesBefore <= 1, "a focus refresh re-verifies at most once (metadata only)");
+  await unmount();
+}
+
+console.log("\ntl2573 ⑫ 对话后文件被删除 / 补建：再次悬停按需刷新，旧结果不覆盖新结果");
+{
+  const target = "D:/later/report.html";
+  const win = "D:\\later\\report.html";
+  reset({ [target]: exists(win) });
+  const { container, unmount } = await renderMarkdown(`[主报告](${target})`, { tabId: "tab-later" });
+  const link = () => localLinks(container)[0];
+  eq(link()?.getAttribute("data-link-state") ?? null, null, "initially the file exists → no warning");
+
+  // 文件被删除：缓存过期后再次悬停 → 重新探测 → ⚠ 文件不存在。
+  views = { [target]: { status: "missing", path: win, isDir: false, openable: false } };
+  const realNow = Date.now.bind(Date);
+  Date.now = () => realNow() + LOCAL_LINK_PROBE_TTL_MS + 1;
+  await act(async () => {
+    link()?.dispatchEvent(new window.MouseEvent("mouseover", { bubbles: true }));
+    await new Promise<void>((r) => setTimeout(r, 0));
+  });
+  await flushAsync(4);
+  eq(link()?.getAttribute("data-link-state") ?? null, "missing", "after deletion a stale hover re-probes and shows missing");
+  ok((link()?.getAttribute("title") ?? "").includes("File not found"), "the hover title states the reason");
+  const before = opened.length;
+  await clickLink(link());
+  eq(opened.length, before, "a deleted file is not opened on click");
+  ok(toastText("error").includes("File not found"), "clicking explains the file is gone");
+
+  // 文件被补建：再次过期悬停 → 警告消失。
+  views = { [target]: exists(win) };
+  Date.now = () => realNow() + LOCAL_LINK_PROBE_TTL_MS * 2 + 2;
+  await act(async () => {
+    link()?.dispatchEvent(new window.MouseEvent("mouseover", { bubbles: true }));
+    await new Promise<void>((r) => setTimeout(r, 0));
+  });
+  await flushAsync(4);
+  Date.now = realNow;
+  eq(link()?.getAttribute("data-link-state") ?? null, null, "after the file is recreated the warning clears on the next stale hover");
+  await clickLink(link());
+  eq(opened.length, before + 1, "the recreated file opens again");
+
+  // 未过期的悬停不重复探测（不按每次渲染查盘）。
+  const probesBefore = probes.length;
+  await act(async () => {
+    link()?.dispatchEvent(new window.MouseEvent("mouseover", { bubbles: true }));
+    await new Promise<void>((r) => setTimeout(r, 0));
+  });
+  await flushAsync(2);
+  eq(probes.length, probesBefore, "a hover inside the TTL does not re-probe");
   await unmount();
 }
 
