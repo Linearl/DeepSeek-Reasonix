@@ -419,7 +419,7 @@ for (const [label, before, after] of [
   eq(stopButton()?.textContent, "", "tl1847 stopping button is text-free (no 停止中 copy, no compact tag)");
   eq(stopButton()?.querySelector("span"), null, "tl1847 stopping button carries no label span child");
   eq(stopButton()?.getAttribute("aria-label"), en["composer.stopStopping"], "tl2567 stopping aria-label still reads the full state text 停止中… (tl1847: SR unaffected by the de-texting)");
-  eq(stopButton()?.getAttribute("title"), en["composer.stopNormal"], "tl2567 stopping hover title reads the single-press semantics");
+  eq(stopButton()?.getAttribute("title"), en["composer.stopStoppingHint"], "tl2567 stopping hover title reads the no-ladder note (the single-press note lives on idle)");
   eq(stopButton()?.classList.contains("composer__btn--stop-stopping"), true, "tl2567 the click carries the stopping tier class right away");
   eq(stopButton()?.classList.contains("composer__btn--stop-armed"), false, "tl2567 no armed face exists to graduate into (ladder retired)");
   await act(async () => { await new Promise((r) => setTimeout(r, 1100)); });
@@ -702,6 +702,7 @@ for (const [label, before, after] of [
   const { root } = await renderComposer({
     running: true,
     tabId: "tl2567-repeat-stop",
+    turnId: "turn-repeat-target",
     stopLevel: 2,
     stopDeadlineUnix: Math.floor(Date.now() / 1000) + 12,
     onCancel: async (_, id) => { requests.push(`stop:${id ?? "session"}`); return { discardedItemIds: [] }; },
@@ -714,7 +715,7 @@ for (const [label, before, after] of [
     stopButton()?.click();
     await flushTimers();
   });
-  eq(requests.join(), "stop:tl2567-repeat-stop,stop:tl2567-repeat-stop",
+  eq(requests.join(), "stop:turn-repeat-target,stop:turn-repeat-target",
     "tl2567 repeat presses ride the same idempotent stop entry (escalate route retired)");
   eq(stopButton()?.disabled, false, "tl2567 the button stays clickable through the stop window");
   await dispose(root, dom);
