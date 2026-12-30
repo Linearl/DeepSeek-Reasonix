@@ -542,10 +542,8 @@ type SettingsView struct {
 	// 任务 1024: composer 草稿优化（改写按钮）lab switch readback. Boot snapshot;
 	// the settings save re-applies it, so a flip shows without a restart.
 	ExperimentalDraftRewrite bool `json:"experimentalDraftRewrite"`
-	// tl1544: 运行中编辑历史消息回溯重发 lab switch readback. Config-only flip
-	// (the frontend reads the live readback; no boot-snapshot gate), so it
-	// applies immediately.
-	ExperimentalEditResend bool `json:"experimentalEditResend"`
+	// tl2595：ExperimentalEditResend readback 字段随「运行中编辑重发」实验退役
+	// 删除（键消亡；两视图同撤，旧值不得经视图回灌）。
 	// tl1718: composer tools fold as the default state readback. Config-only
 	// flip riding the boot snapshot; the settings save re-applies it, so it
 	// applies immediately. Must be rendered in this view too (81/123 two-view
@@ -802,9 +800,8 @@ type DesktopStartupSettingsView struct {
 	// with `?? false` — the wand button vanished even though the switch (full
 	// Settings() view) read on. Pure frontend gate, settings save re-applies.
 	ExperimentalDraftRewrite bool `json:"experimentalDraftRewrite"`
-	// tl1544: 运行中编辑回溯重发 readback, rendered in this view too (81/123
-	// two-view lesson); config-only flip, no restart needed.
-	ExperimentalEditResend bool `json:"experimentalEditResend"`
+	// tl2595：ExperimentalEditResend readback 字段随「运行中编辑重发」实验退役
+	// 删除（键消亡，双视图同撤）。
 	// tl1718: composer tools fold readback, rendered in this view too (81/123
 	// two-view lesson) — the boot snapshot feeds applyLabFlags, so omitting it
 	// here would pin the fold off forever.
