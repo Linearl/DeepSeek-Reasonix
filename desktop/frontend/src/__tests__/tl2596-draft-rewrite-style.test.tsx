@@ -18,8 +18,7 @@
 //  [8] DOM 级：真实 SettingsPanel 挂载 → 视图布局卡 → 单选行渲染读回、
 //      打开菜单恰四项、选中 lauren_tan 走自己的 setter 且开关零写入。
 
-import * as React from "react"; // tsconfig exclude 了 __tests__，tsx 对本文件走 classic JSX——必须显式绑定 React
-import { registerHooks } from "node:module";
+import { registerHooks } from "node:module"; // JSX 走 react-jsx 自动运行时（task940 同款），无需 React 绑定
 
 // SettingsPanel import 图带 vite 资源约定（.css / ?raw yaml / ?url 样式常量），
 // tsx-runner 不认——resolve 层就地内联（tl1179 同款）。
@@ -220,7 +219,6 @@ const labDefaultSrc = read("lab/labLayoutDefault.ts");
   });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: dom.window.navigator });
   globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
-  // @ts-expect-error test harness global
   globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window);
 
   type Fixture = Record<string, unknown>;

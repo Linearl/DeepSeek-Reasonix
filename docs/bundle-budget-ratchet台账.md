@@ -100,3 +100,9 @@ const rawInitialBudgetKiB = 3_336.0; // tl1588 棘轮(超幅4.8 raw 步长 +10 �
 | 线 | 旧预算 | tl2528 实测 | 新预算 | 抬升 |
 |---|---|---|---|---|
 | largest initial chunk raw | 984.7 | 986.0 | **987.0** | +1.0（同线 tl2508/tl2465 先例；gzip 线 280.9/zh 族/initial raw 均未触红） |
+
+最新抬升：**2026-12-31 / tl2596（草稿优化改写风格单选行）**｜来源=视图布局卡 draftRewriteStyle 成员行 + ExperimentalLabSection SettingsSelect 四选项行 + lab-layout.yaml（?raw 内联）/labLayoutDefault/灯键/档位注册表增量（三语键走 per-locale chunk，未触 zh/zh-TW 线）。
+
+| 线 | 旧预算 | tl2596 实测 | 新预算 | 抬升 |
+|---|---|---|---|---|
+| initial JS gzip | 512.1 | 512.550 | **513.1** | +1.0（超 0.45 属抖动必炸区，照 09-30 步长规则；其余线实测未触红） |

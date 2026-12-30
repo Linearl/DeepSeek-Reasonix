@@ -255,7 +255,10 @@ console.log("\nbundle budgets");
 // 包171 tl2566（20261228），停止绑定原提交、切回时保留当前工具状态。
 // 同一份 dist 的首屏 JS gzip 为 523369 字节（511.103 KiB），比 510.1 KiB 上限多 1.003 KiB。
 // 沿用本包一次预留 1 KiB 并按一位小数计的规则。单块、延迟加载和原始体积均保留原限额。
-const initialJSBudgetKiB = 512.1;
+// tl2596（20261231 no-drip 抬线）：改写风格单选行（视图布局卡 draftRewriteStyle 成员行 + SettingsSelect
+// 四选项行 + lab-layout.yaml/default/灯键/档位注册表增量）实测 512.550 超 512.1 线 0.45（抖动必炸区）——
+// 照 09-30 步长规则 +1.0 → 513.1 含余量；上代=包171 tl2566 512.1（实测 511.103）。
+const initialJSBudgetKiB = 513.1;
 // larger one-shot value stands (audit ruling, no second ratchet).
 // Task 264 rebased onto the same budget: measured 470.3 KiB (collab-background
 // switch in the sessionCollab pane), also within 470.5 — same one-shot value
