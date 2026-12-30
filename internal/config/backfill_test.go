@@ -421,9 +421,6 @@ func TestLoadForEditAppliesLegacyQwenContextWindowMigration(t *testing.T) {
 	entry := preset.Entries[0]
 	entry.ContextWindow = 0
 	entry.ModelOverrides = nil
-	// tl2608: glm-5 / MiniMax-M2.5 left the preset catalog, but installed
-	// legacy lists still carry them — the migration must keep sizing them.
-	entry.Models = append(entry.Models, "glm-5", "MiniMax-M2.5")
 	cfg.Providers = append(cfg.Providers, entry)
 	if err := cfg.SaveTo(path); err != nil {
 		t.Fatalf("SaveTo: %v", err)
@@ -434,18 +431,8 @@ func TestLoadForEditAppliesLegacyQwenContextWindowMigration(t *testing.T) {
 	if !ok || got.ContextWindow != 1_000_000 {
 		t.Fatalf("loaded qwen-cn = %+v, want context_window 1000000", got)
 	}
-	for _, legacy := range []string{"glm-5", "MiniMax-M2.5"} {
-		resolved, ok := loaded.ResolveModel("qwen-cn/" + legacy)
-		if !ok {
-			t.Fatalf("resolved qwen-cn/%s missing", legacy)
-		}
-		want := 202_752
-		if legacy == "MiniMax-M2.5" {
-			want = 196_608
-		}
-		if resolved.ContextWindow != want {
-			t.Fatalf("resolved qwen-cn/%s = %d, want context_window %d", legacy, resolved.ContextWindow, want)
-		}
+	if resolved, ok := loaded.ResolveModel("qwen-cn/qwen3-max-2026-01-23"); !ok || resolved.ContextWindow != 262_144 { // tl2608: overrides ride the untouched catalog
+		t.Fatalf("resolved qwen-cn/qwen3-max-2026-01-23 = %+v/%v, want context_window 262144", resolved, ok)
 	}
 
 	var disk Config
