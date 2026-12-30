@@ -1915,7 +1915,7 @@ func (a *App) Cancel() {
 
 func (a *App) CancelTab(tabID string) {
 	if ctrl := a.ctrlByTabID(tabID); ctrl != nil {
-		ctrl.Cancel()
+		cancelCtrlWithSource(ctrl, control.CancelSourceStopButton)
 	}
 }
 
@@ -1957,7 +1957,7 @@ func (a *App) CancelStopForTab(tabID string) error {
 		"tab_id", tabID,
 		"controller_family", controllerFamilyForLog(ctrl),
 		"action", "plain_cancel_no_ladder")
-	ctrl.Cancel()
+	cancelCtrlWithSource(ctrl, control.CancelSourceStopButton)
 	return nil
 }
 
@@ -1968,7 +1968,7 @@ func (a *App) CancelStopForTab(tabID string) error {
 func (a *App) CancelTabWithResult(tabID string) CancelTabResult {
 	if ctrl := a.ctrlByTabID(tabID); ctrl != nil {
 		if st := ctrl.RuntimeStatus(); st.Running || st.Cancellable || st.PendingPrompt || st.BackgroundJobs > 0 {
-			ctrl.Cancel()
+			cancelCtrlWithSource(ctrl, control.CancelSourceStopButton)
 			return CancelTabResult{TabID: tabID, Cancelled: true}
 		}
 	}
@@ -2641,7 +2641,7 @@ func (a *App) armDetachedTurnWallClock(taskID, tabID string, ctrl control.Sessio
 		slog.Warn("desktop: detached heartbeat turn hit the wall clock; cancelling via the existing cancel path",
 			"cause", "detached_turn_wall_clock_exceeded",
 			"task", taskID, "tab", tabID, "turn", turnID, "limit", limit.String())
-		ctrl.Cancel()
+		cancelCtrlWithSource(ctrl, control.CancelSourceDetachWall)
 	}, a.panicSink)
 }
 

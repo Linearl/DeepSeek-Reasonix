@@ -3658,7 +3658,7 @@ func (a *App) closeTabRuntime(tabID string, allowDetach bool, target *gatewayTab
 		}
 		closeCtrl.SetSessionPath("") // future snapshots become no-ops
 		a.quiesceTabAutosave(tab)    // wait for any in-flight snapshot to finish
-		closeCtrl.Cancel()
+		cancelCtrlWithSource(closeCtrl, control.CancelSourceCloseTab)
 		closeCtrl.Close()
 		// Release the shared plugin host reference. The host stays alive as
 		// long as any other tab for the same workspace root holds a reference;
@@ -4191,7 +4191,7 @@ func (a *App) closeTabRuntimeAdmissionHeld(tab *WorkspaceTab) {
 
 		a.quiesceTabAutosave(tab)
 
-		ctrl.Cancel()
+		cancelCtrlWithSource(ctrl, control.CancelSourceCloseTab)
 
 		ctrl.Close()
 

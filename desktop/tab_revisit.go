@@ -152,7 +152,7 @@ func (a *App) evictIdleTabRuntimeUnderBarrier(tabID string, armedTab *WorkspaceT
 		restore("tab rebound during save wait")
 		return
 	}
-	ctrl.Cancel()
+	cancelCtrlWithSource(ctrl, control.CancelSourceTabEvict)
 	ctrl.Close()
 	a.releaseTabSharedHost(tab)
 	if closeSink != nil {

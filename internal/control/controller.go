@@ -3699,16 +3699,15 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				// window with no local ask record, which the doctor read as a
 				// hang. Stamp the wait window into the ledger.
 				c.markCascadeWaitBegin(source, len(questions))
-				// tl2081: the ask surfaced HERE (forwarded, not local) — write the
-				// initiated record now so the local fall-through below cannot
-				// double-write, and stamp the decider when the source answers.
+				// tl2081: the ask surfaced HERE (forwarded, not local) — write the initiated record now so the local fall-through below cannot double-write, and stamp the decider when the source answers.
 				cascadeMailID := ensureAskMail()
 				delegateCtx, cancelDelegate := context.WithTimeout(ctx, route.Deadline)
+				delegateStart := time.Now()
 				answers, err := delegate.Ask(withoutHeartbeatTurn(agent.WithCascadeHop(delegateCtx)), questions)
 				cancelDelegate()
 				c.markCascadeWaitEnd()
 				if err != nil {
-					log.Printf("[cascade-approval] delegate %s failed (%v); falling back to the local prompt", source, err)
+					log.Printf("[cascade-approval] delegate %s failed (%v); falling back to the local prompt (tl2602 D2 wait=%s elapsed=%s parentCtxErr=%v)", source, err, route.Deadline.Round(time.Millisecond), time.Since(delegateStart).Round(time.Millisecond), ctx.Err())
 				} else {
 					log.Printf("[cascade-approval] delegate %s answered %d prompt(s)", source, len(answers))
 					c.recordAskApprovalDecided(cascadeMailID, AskDeciderCascadePrefix+source)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"reasonix/internal/config"
+	"reasonix/internal/control"
 	"reasonix/internal/installlayout"
 	"reasonix/internal/plannedexit"
 )
@@ -373,7 +374,7 @@ func (a *App) clearRestartPath(callerSession string) restartWindowReport {
 		report.cancelled = append(report.cancelled, sp)
 		slog.Warn("restart: grace expired; cancelling the turn ("+restartForcedMarker+")", "session", sessionLogPrefix(sp))
 		if tab.Ctrl != nil {
-			tab.Ctrl.Cancel()
+			cancelCtrlWithSource(tab.Ctrl, control.CancelSourceRestartUpdate)
 		}
 	}
 	// Bounded unwind wait (takeover handoff shape): give the cancelled turns a

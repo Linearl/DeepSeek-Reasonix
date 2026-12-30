@@ -244,7 +244,7 @@ func (c *Controller) maybeAbortPreflightStalledTurn(now time.Time) {
 		return
 	}
 	c.preflightStallAbort = &preflightStallAbort{generation: c.turnGeneration, cause: *cause, silence: silence}
-	target := c.captureCancelLocked()
+	target := c.captureCancelLocked(CancelSourcePreflightStallAbort)
 	c.mu.Unlock()
 	c.signalCancel(target)
 	c.promptResolveMu.Unlock()

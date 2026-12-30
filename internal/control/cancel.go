@@ -61,15 +61,28 @@ func (c *Controller) noTurnOutcome() cancelTurnOutcome {
 // fast path (context cancel is a no-op the second time) and, at worst, emits
 // one redundant TurnCancelling status.
 func (c *Controller) Cancel() {
+	c.CancelFrom(CancelSourceUnspecified)
+}
+
+// CancelFrom is Cancel with the caller's origin attached to the cancel log
+// line (tl2602 D1): the summary line used to read "cancel requested" with no
+// way to tell a stop press from a remote stop, a new submission interrupting
+// the running turn, or a self-heal. source is a stable snake_case token, never
+// free-form text. Behavior is byte-identical to Cancel.
+func (c *Controller) CancelFrom(source string) {
 	c.promptResolveMu.Lock()
-	turnID, cancelled, outcome := c.cancelTurnLocked()
+	turnID, cancelled, outcome := c.cancelTurnFromLocked(source)
 	c.promptResolveMu.Unlock()
 	c.finishCancel(turnID, cancelled, outcome)
 }
 
 // cancelLocked is Cancel for callers that already hold promptResolveMu.
 func (c *Controller) cancelLocked() {
-	turnID, cancelled, outcome := c.cancelTurnLocked()
+	c.cancelLockedFrom(CancelSourceUnspecified)
+}
+
+func (c *Controller) cancelLockedFrom(source string) {
+	turnID, cancelled, outcome := c.cancelTurnFromLocked(source)
 	c.finishCancel(turnID, cancelled, outcome)
 }
 
@@ -79,12 +92,16 @@ func (c *Controller) cancelLocked() {
 // A torn-down context returns the coded no-turn receipt (tl1304 ③) instead
 // of silently pretending a cancel happened.
 func (c *Controller) cancelTurnLocked() (string, bool, cancelTurnOutcome) {
+	return c.cancelTurnFromLocked(CancelSourceUnspecified)
+}
+
+func (c *Controller) cancelTurnFromLocked(source string) (string, bool, cancelTurnOutcome) {
 	c.mu.Lock()
 	if c.cancel == nil {
 		c.mu.Unlock()
 		return "", false, c.noTurnOutcome()
 	}
-	target := c.captureCancelLocked()
+	target := c.captureCancelLocked(source)
 	c.mu.Unlock()
 	c.signalCancel(target)
 	return target.turnID, true, cancelTurnLive
@@ -94,20 +111,51 @@ type turnCancel struct {
 	cancel            context.CancelFunc
 	turnID            string
 	epoch, generation uint64
+	// source names who requested the cancel (tl2602 D1); see CancelFrom.
+	source string
 }
 
-func (c *Controller) captureCancelLocked() turnCancel {
+func (c *Controller) captureCancelLocked(source string) turnCancel {
 	if c.stopLevel == StopLevelNone {
 		c.armStopEscalationLocked()
 	}
 	c.canceling = true
 	c.cancelingSince = time.Now()
-	return turnCancel{c.cancel, c.stopTurn.id, c.stopTurn.epoch, c.turnGeneration}
+	return turnCancel{c.cancel, c.stopTurn.id, c.stopTurn.epoch, c.turnGeneration, source}
+}
+
+// CancelSource* name every origin that can end a turn's context (tl2602 D1).
+// The desktop and control callers pass these to CancelFrom so the summary
+// "cancel requested" line answers "who cancelled" without log archaeology.
+const (
+	CancelSourceUnspecified         = "unspecified"
+	CancelSourceStopButton          = "stop_button"
+	CancelSourceRemoteSession       = "remote_session_stop"
+	CancelSourceRemoteDevice        = "remote_device_takeover"
+	CancelSourceNewSubmission       = "new_submission_interrupt"
+	CancelSourceStallHeal           = "stall_self_heal"
+	CancelSourceRestartUpdate       = "restart_update_gate"
+	CancelSourceSessionClear        = "session_clear"
+	CancelSourceSessionDelete       = "session_delete"
+	CancelSourceArchiveTopic        = "archive_topic"
+	CancelSourceCloseTab            = "close_tab"
+	CancelSourceAcknowledge         = "acknowledge_prompts"
+	CancelSourceDetachRelease       = "detached_idle_release"
+	CancelSourceDetachWall          = "detached_heartbeat_wall_clock"
+	CancelSourceTabEvict            = "tab_evict"
+	CancelSourceInboxDiscard        = "inbox_discard"
+	CancelSourcePreflightStallAbort = "preflight_stall_abort"
+)
+
+// logCancelSource names the origin for the cancel paths that cancel the turn
+// context directly instead of through signalCancel (tl2602 D1).
+func logCancelSource(source string) {
+	slog.Info("control: cancel requested (direct turn context cancel)", "source", source)
 }
 
 // Caller holds promptResolveMu only. No host lock spans inbox IO or callbacks.
 func (c *Controller) signalCancel(target turnCancel) {
-	slog.Info("control: cancel requested (canceling armed)", "generation", target.generation)
+	slog.Info("control: cancel requested (canceling armed)", "generation", target.generation, "source", target.source)
 	// tl1357 形态②（cancel 不丢引导）：在 cancel() 信号发出【之前】快照本回合
 	// 已受理（steer_accepted）的持久 steer 行。取消后的 unwind 会跑 agent 的
 	// flushSteerQueue，把未消费行的 loader 再拉一遍（把行翻成 steer_consumed）

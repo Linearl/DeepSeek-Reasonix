@@ -12,6 +12,7 @@ import (
 
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
+	"reasonix/internal/control"
 	"reasonix/internal/sessioncollab"
 	"reasonix/internal/sessioninbox"
 )
@@ -348,7 +349,7 @@ func (a *App) collabSessionStop(contactID string) (stopped, wasRunning, known bo
 			return false, false, true, nil // idle: idempotent no-op, honest receipt
 		}
 		target.ctrl.Notice("本会话的运行中 turn 已被发起方对话远程停止（remote stop from the parent conversation）")
-		target.ctrl.Cancel()
+		cancelCtrlWithSource(target.ctrl, control.CancelSourceRemoteSession)
 		return true, true, true, nil
 	}
 	return false, false, false, nil

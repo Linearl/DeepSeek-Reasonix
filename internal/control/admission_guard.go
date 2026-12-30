@@ -138,6 +138,7 @@ func (c *Controller) selfHealStalledLocked(now time.Time) time.Duration {
 	}
 	stalledFor := now.Sub(c.interruptRequestedAt)
 	if c.cancel != nil {
+		logCancelSource(CancelSourceStallHeal)
 		c.cancel()
 	}
 	// Bump the generation so the dead turn's late completion is recognized as
@@ -368,6 +369,7 @@ func (c *Controller) HealStalledRunning(maxQuiet time.Duration) (healed bool, st
 		return false, 0
 	}
 	if c.cancel != nil {
+		logCancelSource(CancelSourceStallHeal)
 		c.cancel()
 	}
 	// Terminate the ledger's active turn now, while still under c.mu (the
@@ -425,6 +427,7 @@ func (c *Controller) onCompactionSettled() {
 		c.interrupting = true
 		c.interruptRequestedAt = time.Now()
 		if c.cancel != nil {
+			logCancelSource(CancelSourceNewSubmission)
 			c.cancel()
 		}
 	}
@@ -529,6 +532,7 @@ func (c *Controller) admitGuardedTurn(body func(ctx context.Context) error, park
 			} else {
 				c.interruptRequestedAt = time.Now()
 				if c.cancel != nil {
+					logCancelSource(CancelSourceNewSubmission)
 					c.cancel()
 				}
 			}

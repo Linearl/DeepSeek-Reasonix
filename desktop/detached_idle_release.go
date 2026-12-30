@@ -8,6 +8,7 @@ import (
 
 	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/agent"
+	"reasonix/internal/control"
 )
 
 // Task 308-O4: detached/idle runtime release. Closing a tab moves its live
@@ -158,7 +159,7 @@ func (a *App) releaseDetachedSession(key string, tab *WorkspaceTab, idle time.Du
 	a.mu.Unlock()
 
 	if ctrl.RuntimeStatus().Cancellable {
-		ctrl.Cancel()
+		cancelCtrlWithSource(ctrl, control.CancelSourceDetachRelease)
 	}
 	ctrl.Close()
 	if hostKey != "" {
