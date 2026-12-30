@@ -10,10 +10,12 @@ import (
 // 既有 9 条零回归由 TestOfficialCatalogEntriesEmbedsFirstBatch 承担。
 func TestOfficialCatalogEntriesCoverMiniMaxAndGLM(t *testing.T) {
 	entries := OfficialCatalogEntries()
-	type key struct{ provider, model, currency string }
+	// tl2608 起同一型号可同时带 payg 行与套餐等价行（价格相同），键必须含
+	// billingMode，否则后写者胜会让本测试拿到套餐行而误报 billingMode。
+	type key struct{ provider, model, currency, mode string }
 	byKey := map[key]CatalogEntry{}
 	for _, e := range entries {
-		byKey[key{e.Provider, e.Model, e.Currency}] = e
+		byKey[key{e.Provider, e.Model, e.Currency, e.BillingMode}] = e
 	}
 	want := []struct {
 		provider, model         string
@@ -29,7 +31,7 @@ func TestOfficialCatalogEntriesCoverMiniMaxAndGLM(t *testing.T) {
 		{"glm", "GLM-5.3-FlashX", 0.57, 2, 7},
 	}
 	for _, w := range want {
-		got, ok := byKey[key{w.provider, w.model, "CNY"}]
+		got, ok := byKey[key{w.provider, w.model, "CNY", BillingModePAYG}]
 		if !ok {
 			t.Fatalf("embedded catalog missing %s/%s", w.provider, w.model)
 		}
@@ -46,7 +48,7 @@ func TestOfficialCatalogEntriesCoverMiniMaxAndGLM(t *testing.T) {
 	}
 	// 映射纪律：GLM 各条 notes 必须注明缓存存储限时免费。
 	for _, model := range []string{"GLM-5.4", "GLM-5.3", "GLM-5.3-Flash", "GLM-5.3-FlashX"} {
-		got := byKey[key{"glm", model, "CNY"}]
+		got := byKey[key{"glm", model, "CNY", BillingModePAYG}]
 		if got.Notes == "" || !containsChineseFreeNote(got.Notes) {
 			t.Fatalf("%s notes = %q, want 限时免费 disclosure", model, got.Notes)
 		}
