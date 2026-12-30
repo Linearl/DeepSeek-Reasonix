@@ -188,7 +188,6 @@ for (const [label, before, after] of [
     ...before, running: true,
     retry: recovery ? { attempt: 4, max: 3, recovery: { waiting: true } } : undefined,
     onCancel: async (_, id) => { requests.push(`stop:${id ?? "session"}`); return { discardedItemIds: [] }; },
-    onEscalateStop: (id) => { requests.push(`escalate:${id ?? "session"}`); },
   });
   if (recovery) await act(async () => { await import("../components/RecoveryWaitBanner"); });
   const pressed = button();
@@ -203,10 +202,13 @@ for (const [label, before, after] of [
   const current = button();
   await act(async () => { current?.click(); });
   eq(requests.join(), `stop:${target}`, `tl2566 ${label}: B's own press stops B once`);
-  const escalate = stopButton();
+  const repeat = stopButton();
+  // tl2567: a repeat press on a stop already in flight (legacy mirror shows
+  // level 2) rides the SAME idempotent entry — the same targeted stop, no
+  // escalation route, no second kind of request.
   await rerender({ stopLevel: 2 });
-  await act(async () => { escalate?.click(); });
-  eq(requests.join(), `stop:${target},escalate:${target}`, `tl2566 ${label}: B keeps its button and escalates B`);
+  await act(async () => { repeat?.click(); });
+  eq(requests.join(), `stop:${target},stop:${target}`, `tl2566 ${label}: B keeps its button; a repeat press rides the same stop entry (no escalate route)`);
   await dispose(root, dom);
 }
 
@@ -398,38 +400,36 @@ for (const [label, before, after] of [
   await dispose(root, dom);
 }
 
-// ── tl1420 三级终止档位显形 → tl1847 去文字：主反馈在按钮本体的色阶
-// （三档三色 class），按钮零文字，hover title/卡片接管全部文案，aria 保留
-// 完整档位语义 ──
-// ⑦ L1 已受理：首击后按钮仍零文字（tl1847），只有 stopping 档 class（琥珀）
-// + aria 全文案 + title 档位说明；1s 无可见效果 armed 加脉冲 class（再点一
-// 次进强制的视觉信号；脉冲本体 CSS 动画 jsdom 不可验，这里钉 class 配对）。
+// ── tl1420 档位显形 → tl2567 停止简化：主反馈在按钮本体的状态色阶
+// （停止中琥珀 / 状态待确认虚线 / 已终止定格），按钮零文字，hover title/
+// 卡片接管全部文案，aria 保留完整状态语义；点击阶梯不再产生任何档位 ──
+// ⑦ 停止已受理：首击后按钮零文字（tl1847），stopping 档 class（琥珀，即带
+// 停止在途脉冲——不再有「再点一次升级」的 armed 面）+ aria 全文案 + title
+// 无阶梯说明（脉冲本体 CSS 动画 jsdom 不可验，这里钉 class 配对）。
 {
   const dom = installDom();
   runtimeStateStore.commit(projection("synced"));
   runtimeStateStore.flush(); // 981 二轮：单例 commit 已合批，测试同步断言前显式落地
   const { root } = await renderComposer({ running: true, tabId: "tl1420-l1", stopLevel: 0, stopDeadlineUnix: 0 });
-  eq(stopButton()?.classList.contains("composer__btn--stop-stopping"), false, "tl1420 idle keeps the resting look (no tier class)");
+  eq(stopButton()?.classList.contains("composer__btn--stop-stopping"), false, "tl2567 idle keeps the resting look (no tier class)");
   await act(async () => {
     stopButton()?.click();
     await flushTimers();
   });
-  eq(stopButton()?.textContent, "", "tl1847 L1 button is text-free (no 停止中 copy, no compact tag)");
-  eq(stopButton()?.querySelector("span"), null, "tl1847 L1 button carries no label span child");
-  eq(stopButton()?.getAttribute("aria-label"), en["composer.stopStopping"], "tl1420 L1 aria-label still reads the full tier text 停止中… (tl1847: SR unaffected by the de-texting)");
-  eq(stopButton()?.getAttribute("title"), en["composer.stopNormal"], "tl1847 L1 hover title reads the first-press semantics");
-  eq(stopButton()?.classList.contains("composer__btn--stop-stopping"), true, "tl1420 L1 carries the stopping tier class right after the click");
-  eq(stopButton()?.classList.contains("composer__btn--stop-armed"), false, "tl1420 fresh L1 does not pulse yet");
+  eq(stopButton()?.textContent, "", "tl1847 stopping button is text-free (no 停止中 copy, no compact tag)");
+  eq(stopButton()?.querySelector("span"), null, "tl1847 stopping button carries no label span child");
+  eq(stopButton()?.getAttribute("aria-label"), en["composer.stopStopping"], "tl2567 stopping aria-label still reads the full state text 停止中… (tl1847: SR unaffected by the de-texting)");
+  eq(stopButton()?.getAttribute("title"), en["composer.stopNormal"], "tl2567 stopping hover title reads the single-press semantics");
+  eq(stopButton()?.classList.contains("composer__btn--stop-stopping"), true, "tl2567 the click carries the stopping tier class right away");
+  eq(stopButton()?.classList.contains("composer__btn--stop-armed"), false, "tl2567 no armed face exists to graduate into (ladder retired)");
   await act(async () => { await new Promise((r) => setTimeout(r, 1100)); });
-  ok(Boolean(stopButton()?.classList.contains("composer__btn--stop-armed")), "tl1420 armed adds the pulse class 1s after the click without visible effect");
-  eq(stopButton()?.classList.contains("composer__btn--stop-stopping"), true, "tl1420 armed stays on the stopping (amber) tier");
-  ok(stopButtonIsTextFree(), "tl1847 armed button stays text-free");
+  eq(stopButton()?.classList.contains("composer__btn--stop-stopping"), true, "tl2567 1.1s after the click the button still reads stopping — no escalation face");
+  ok(stopButtonIsTextFree(), "tl1847 stopping button stays text-free");
   await dispose(root, dom);
 }
 
-// ⑧ L2 强制宽限：倒计时数字不上按钮（tl1847 零文字），改走 aria-label 每秒
-// 更新（红色渐深档 class 不动，state 机零改动只改呈现）；hover title 挂
-// 15s 宽限说明。
+// ⑧ 旧客户端宽限镜像兼容：旧后端的 level-2 宽限（带倒计时截止）在新视图里
+// 呈现为普通「停止中」——字段兼容，倒计时面退役，绝不显示 强制停止 · Ns。
 {
   const dom = installDom();
   runtimeStateStore.commit(projection("synced"));
@@ -437,48 +437,40 @@ for (const [label, before, after] of [
   const deadline = Math.floor(Date.now() / 1000) + 9;
   const { root } = await renderComposer({ running: true, tabId: "tl1420-l2", stopLevel: 2, stopDeadlineUnix: deadline });
   const btn = stopButton();
-  ok(Boolean(btn?.classList.contains("composer__btn--stop-grace")), "tl1420 L2 grace carries the grace tier class");
-  ok(!btn?.classList.contains("composer__btn--stop-stopping"), "tl1420 grace is not the amber step (red escalation)");
-  ok(stopButtonIsTextFree(), "tl1847 grace button is text-free (countdown digits live in aria + hover card, not on the button)");
-  const readNs = (): number => {
-    const aria = stopButton()?.getAttribute("aria-label") ?? "";
-    const m = aria.match(/(\d+)\s*s/);
-    return m ? Number(m[1]) : -1;
-  };
-  const n0 = readNs();
-  ok(n0 >= 7 && n0 <= 9, `tl1847 grace aria-label carries the live countdown (got ${n0}s)`);
-  eq(btn?.getAttribute("aria-label"), en["composer.stopForceCountdown"].replace("{n}", String(n0)), "tl1847 grace aria-label keeps the full 强制停止 · Ns text");
-  eq(btn?.getAttribute("title"), en["composer.stopForceHint"], "tl1847 grace hover title reads the 15s-grace hint (点击两次…)");
+  ok(Boolean(btn?.classList.contains("composer__btn--stop-stopping")), "tl2567 a legacy grace mirror renders the amber stopping tier (no grace face)");
+  ok(!btn?.classList.contains("composer__btn--stop-grace"), "tl2567 the grace tier class is no longer produced");
+  ok(stopButtonIsTextFree(), "tl1847 legacy-mirror button stays text-free");
+  eq(btn?.getAttribute("aria-label"), en["composer.stopStopping"], "tl2567 legacy-mirror aria reads 停止中… — no countdown text");
+  eq(btn?.getAttribute("title"), en["composer.stopStoppingHint"], "tl2567 legacy-mirror title reads the no-ladder note");
   await act(async () => { await new Promise((r) => setTimeout(r, 1100)); });
-  const n1 = readNs();
-  ok(n1 >= 0 && n1 < n0, `tl1847 grace countdown still updates every second via aria (${n0}s → ${n1}s); the tier class (渐深) follows the same state`);
-  eq(stopButton()?.classList.contains("composer__btn--stop-grace"), true, "tl1847 grace tier class holds while the countdown ticks");
+  eq(stopButton()?.classList.contains("composer__btn--stop-stopping"), true, "tl2567 the legacy mirror keeps rendering stopping (no per-second aria countdown)");
   await dispose(root, dom);
 }
 
-// ⑨ L3 已终止：force 档 class（最深红阶）+ 零文字（tl1847），aria/title 接管
-// 「已终止」语义（还在 running 期间即显形）。
+// ⑨ 状态待确认：后端自动收尾已触发（level 3 兼容镜像）而回合未结束——
+// 不显示虚假成功（已终止），虚线待确认档 + aria/title 接管待确认语义。
 {
   const dom = installDom();
   runtimeStateStore.commit(projection("synced"));
   runtimeStateStore.flush();
   const { root } = await renderComposer({ running: true, tabId: "tl1420-l3", stopLevel: 3, stopDeadlineUnix: 0 });
   const btn = stopButton();
-  ok(Boolean(btn?.classList.contains("composer__btn--stop-force")), "tl1420 L3 carries the force tier class");
-  eq(btn?.textContent, "", "tl1847 L3 button is text-free (已终止 lives in aria + the hover card)");
-  eq(btn?.getAttribute("aria-label"), en["composer.stopTerminated"], "tl1582 L3 aria-label keeps the full 已终止 text");
-  eq(btn?.getAttribute("title"), en["composer.stopImmediate"], "tl1847 L3 hover title reads the immediate-stop hint (点击三次…)");
+  ok(Boolean(btn?.classList.contains("composer__btn--stop-unconfirmed")), "tl2567 the auto-finalized mirror carries the unconfirmed tier class");
+  ok(!btn?.classList.contains("composer__btn--stop-force"), "tl2567 the force tier class is no longer produced (no premature 已终止)");
+  eq(btn?.textContent, "", "tl1847 unconfirmed button is text-free (待确认 lives in aria + the hover card)");
+  eq(btn?.getAttribute("aria-label"), en["composer.stopUnconfirmed"], "tl2567 unconfirmed aria-label reads 状态待确认 (no fake success)");
+  eq(btn?.getAttribute("title"), en["composer.stopUnconfirmedHint"], "tl2567 unconfirmed hover title reads the auto-finalization note");
   await dispose(root, dom);
 }
 
-// ⑩ L3 定格回 idle：turn 终局后按钮短暂定格「已终止」（settle linger），到时
-// 回 idle 并卸载；定格期内按钮 inert（没有可停的东西了）。
+// ⑩ 已终止定格回 idle：turn 终局后按钮短暂定格「已终止」（settle linger），
+// 到时回 idle 并卸载；定格期内按钮 inert（没有可停的东西了）。
 {
   const dom = installDom();
   runtimeStateStore.commit(projection("synced"));
   runtimeStateStore.flush();
   const { root, rerender } = await renderComposer({ running: true, tabId: "tl1420-settle", stopLevel: 1, stopDeadlineUnix: 0 });
-  eq(stopButton()?.classList.contains("composer__btn--stop-stopping"), true, "tl1420 settle pre: stop engaged (L1 visible)");
+  eq(stopButton()?.classList.contains("composer__btn--stop-stopping"), true, "tl2567 settle pre: stop engaged (stopping visible)");
   await act(async () => {
     runtimeStateStore.commit(projection("synced", { running: false, phase: "idle", turnStatus: "completed" }));
     runtimeStateStore.flush();
@@ -488,18 +480,19 @@ for (const [label, before, after] of [
   ok(btn !== null, "tl1420 settled keeps the button mounted during the hold");
   ok(Boolean(btn?.classList.contains("composer__btn--stop-settled")), "tl1420 settled carries the settled tier class");
   eq(btn?.textContent, "", "tl1847 settled button is text-free during the hold");
-  eq(btn?.getAttribute("title"), en["composer.stopImmediate"], "tl1847 settled hover title keeps the immediate-stop hint during the hold");
+  eq(btn?.getAttribute("title"), en["composer.stopNormal"], "tl2567 settled hover title carries no click guidance during the hold");
   eq(btn?.disabled, true, "tl1420 settled button is inert (nothing left to stop)");
   await act(async () => { await new Promise((r) => setTimeout(r, 1900)); });
   eq(stopButton(), null, "tl1420 after the linger the button is back to idle and unmounts");
   await dispose(root, dom);
 }
 
-// ── tl1582 hover 卡片（tl1847 起为文案唯一完整载体之一）：完整三段档位文案
-// 上既有 Tooltip 载体 ──
-// 验收②：hover 悬浮卡片完整显示三段文案+可读性（三行结构、当前档高亮、
+// ── tl1582 hover 卡片（tl1847 起为文案唯一完整载体之一）→ tl2567：完整状态
+// 文案上既有 Tooltip 载体 ──
+// 验收②：hover 悬浮卡片完整显示状态文案+可读性（三行结构、当前态高亮、
 // note 说明齐备）；验收③：载体与 hover 体系一致（还是任务1033 的 .tooltip，
 // 不新造弹层）。tl1847：按钮本体零文字，卡片 + 原生 title 双通道接管文案。
+// tl2567：卡片三行 = 停止中 / 状态待确认 / 已终止，无点击阶梯、无倒计时。
 {
   const dom = installDom();
   runtimeStateStore.commit(projection("synced"));
@@ -510,7 +503,7 @@ for (const [label, before, after] of [
     await flushTimers();
   });
   const btn = stopButton();
-  eq(btn?.textContent, "", "tl1847 L1 button carries no text at all (compact tag gone with tl1847)");
+  eq(btn?.textContent, "", "tl1847 stopping button carries no text at all (compact tag gone with tl1847)");
   const trigger = btn?.closest(".tooltip-trigger");
   ok(trigger !== null, "tl1582 stop button sits in the tooltip trigger (carrier unchanged)");
   await act(async () => {
@@ -521,39 +514,38 @@ for (const [label, before, after] of [
   const card = document.querySelector<HTMLElement>(".tooltip");
   ok(card !== null, "tl1582 hovering pops the hover card");
   const cardText = card?.textContent ?? "";
-  ok(cardText.includes(en["composer.stopStopping"]), "tl1582 card lists tier 1 停止中…");
-  ok(cardText.includes(en["composer.stopForceCountdown"].replace("{n}", "15")), "tl1582 card lists tier 2 强制停止 · 15s (ceiling copy off-grace)");
-  ok(cardText.includes(en["composer.stopTerminated"]), "tl1582 card lists tier 3 已终止");
-  ok(cardText.includes(en["composer.stopNormal"]), "tl1582 card carries the tier-1 note");
-  ok(cardText.includes(en["composer.stopForceHint"]), "tl1582 card carries the tier-2 note (the press-again copy)");
+  ok(cardText.includes(en["composer.stopStopping"]), "tl1582 card lists state 1 停止中…");
+  ok(cardText.includes(en["composer.stopUnconfirmed"]), "tl2567 card lists state 2 状态待确认");
+  ok(cardText.includes(en["composer.stopTerminated"]), "tl1582 card lists state 3 已终止");
+  ok(cardText.includes(en["composer.stopNormal"]), "tl2567 card carries the single-press note (no ladder copy)");
+  ok(cardText.includes(en["composer.stopUnconfirmedHint"]), "tl2567 card carries the auto-finalization note");
+  ok(cardText.includes(en["composer.stopTerminatedNote"]), "tl2567 card carries the settle note");
   const rows = card?.querySelectorAll(".tooltip__stopcard-row");
-  eq(rows?.length, 3, "tl1582 card renders exactly three tier rows");
-  ok(rows?.[0]?.classList.contains("tooltip__stopcard-row--current") === true, "tl1582 L1 hover marks row 1 as current");
-  ok(rows?.[1]?.classList.contains("tooltip__stopcard-row--current") === false, "tl1582 L1 hover does not mark the force row");
+  eq(rows?.length, 3, "tl1582 card renders exactly three state rows");
+  ok(rows?.[0]?.classList.contains("tooltip__stopcard-row--current") === true, "tl1582 stopping hover marks row 1 as current");
+  ok(rows?.[1]?.classList.contains("tooltip__stopcard-row--current") === false, "tl1582 stopping hover does not mark the unconfirmed row");
   await dispose(root, dom);
 }
 
-// tl1582 grace 态：当前档 = 强制行，卡片主文案带实时倒计时数字（tl1847：
-// 按钮零文字，实时数字从 aria-label 读）。
+// tl2567 待确认态：当前态 = 待确认行，卡片主文案带自动收尾说明（tl1847：
+// 按钮零文字，完整语义走卡片与 aria）。
 {
   const dom = installDom();
   runtimeStateStore.commit(projection("synced"));
   runtimeStateStore.flush();
-  const deadline = Math.floor(Date.now() / 1000) + 9;
-  const { root } = await renderComposer({ running: true, tabId: "tl1582-grace-card", stopLevel: 2, stopDeadlineUnix: deadline });
+  const { root } = await renderComposer({ running: true, tabId: "tl1582-unconfirmed-card", stopLevel: 3, stopDeadlineUnix: 0 });
   await act(async () => {
     stopButton()?.closest(".tooltip-trigger")?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, relatedTarget: null }));
     await new Promise((r) => setTimeout(r, 250));
     await flushTimers();
   });
   const card = document.querySelector<HTMLElement>(".tooltip");
-  ok(card !== null, "tl1582 grace hover pops the card");
+  ok(card !== null, "tl2567 unconfirmed hover pops the card");
   const rows = card?.querySelectorAll(".tooltip__stopcard-row");
-  ok(rows?.[1]?.classList.contains("tooltip__stopcard-row--current") === true, "tl1582 grace hover marks the force row as current");
-  ok(rows?.[0]?.classList.contains("tooltip__stopcard-row--current") === false, "tl1582 grace hover does not mark row 1");
-  const n = Number(stopButton()?.getAttribute("aria-label")?.match(/(\d+)\s*s/)?.[1] ?? -1);
-  ok(n >= 7 && n <= 9, `tl1847 grace pre: live countdown readable from aria-label (${n}s)`);
-  ok((card?.textContent ?? "").includes(en["composer.stopForceCountdown"].replace("{n}", String(n))), "tl1582 grace card shows the live countdown in the force row");
+  ok(rows?.[1]?.classList.contains("tooltip__stopcard-row--current") === true, "tl2567 unconfirmed hover marks the pending row as current");
+  ok(rows?.[0]?.classList.contains("tooltip__stopcard-row--current") === false, "tl2567 unconfirmed hover does not mark row 1");
+  ok((card?.textContent ?? "").includes(en["composer.stopUnconfirmedHint"]), "tl2567 the card shows the auto-finalization note in the pending row");
+  ok((card?.textContent ?? "").includes(en["composer.stopUnconfirmed"]), "tl2567 the card names the pending state");
   await dispose(root, dom);
 }
 
@@ -576,10 +568,11 @@ for (const [label, before, after] of [
   await dispose(root, dom);
 }
 
-// tl1847 CSS 防线（上限+新增即红）：按钮零文字后，三档可区分性完全压在
-// 色阶/动画上——这里把守 ① 72px 物理上限（残留回归守卫）② 三档渐深色值
-// （--stop-tier-pct 阶梯）③ armed 脉冲动画 ④ 主题包守卫规则 ⑤ 去文字死规则
-// 不复活（.composer__stop-label / .composer__stop-countdown 一旦回来即红）。
+// tl1847 CSS 防线 → tl2567（上限+新增即红）：按钮零文字后，状态可区分性完
+// 全压在色阶/动画上——这里把守 ① 72px 物理上限（残留回归守卫）② 状态色值
+// （--stop-tier-pct 阶梯；退役档位的规则保留防回滚，值不动）③ 停止在途脉冲
+// 动画 ④ 待确认虚线面 ⑤ 主题包守卫规则 ⑥ 去文字死规则不复活
+// （.composer__stop-label / .composer__stop-countdown 一旦回来即红）。
 // compact 文案预算仍由 stop-button.test.ts 的字符断言把守（键保留防回滚）。
 {
   const css = readFileSync(
@@ -589,17 +582,21 @@ for (const [label, before, after] of [
   const stopBlock = /\.composer__btn--stop \{[^}]*\}/.exec(css);
   ok(stopBlock !== null, "tl1582 the .composer__btn--stop block exists in styles.css");
   ok(stopBlock?.[0].includes("max-width: 72px") === true, "tl1847 stop button keeps the 72px physical cap (regression guard)");
-  // 渐深阶梯（tl1420 色阶 = tl1847 后唯一档位信号，动一档即红）：
-  // L1 琥珀 16% → L2 红 34% → L3 红 48%（定格 26%）。
+  // 状态色阶（tl1420 色阶 → tl2567 状态阶，动一档即红）：
+  // 停止中琥珀 16% → 待确认 24%（定格 26%）；退役档位（grace 34% / force
+  // 48%）的规则保留防回滚，值不变。
   const tierPct = (cls: string): string | null =>
     new RegExp(`\\.composer__btn--stop-${cls} \\{[^}]*--stop-tier-pct: ([^;]+);`).exec(css)?.[1] ?? null;
-  eq(tierPct("stopping"), "16%", "tl1847 L1 stopping tier keeps the amber 16% step");
-  eq(tierPct("grace"), "34%", "tl1847 L2 grace tier keeps the red 34% step (deeper than L1)");
-  eq(tierPct("force"), "48%", "tl1847 L3 force tier keeps the deepest red 48% step");
-  eq(tierPct("settled"), "26%", "tl1847 settled tier keeps its 26% hold tone");
-  // L1 armed 脉冲动画（无文字后的 armed 升级信号本体）。
-  ok(/@keyframes composer-stop-pulse \{/.test(css), "tl1847 the armed pulse keyframes exist (escalation signal without text)");
-  ok(/\.composer__btn--stop-armed \{\s*animation: composer-stop-pulse/.test(css), "tl1847 the armed class still drives the pulse animation");
+  eq(tierPct("stopping"), "16%", "tl2567 stopping keeps the amber 16% step");
+  eq(tierPct("unconfirmed"), "24%", "tl2567 the unconfirmed tier keeps its 24% pending tone");
+  eq(tierPct("grace"), "34%", "tl2567 the retired grace tier rule stays unchanged (rollback guard)");
+  eq(tierPct("force"), "48%", "tl2567 the retired force tier rule stays unchanged (rollback guard)");
+  eq(tierPct("settled"), "26%", "tl2567 settled keeps its 26% hold tone");
+  // 待确认虚线面（tl2567 的「状态待确认」视觉本体，撤掉即红）。
+  ok(/\.composer__btn--stop-unconfirmed \{[^}]*border-style: dashed;/.test(css), "tl2567 the unconfirmed tier is dashed (状态待确认 affordance)");
+  // 停止在途脉冲动画（无文字后的「停止中」信号本体；armed 规则保留防回滚）。
+  ok(/@keyframes composer-stop-pulse \{/.test(css), "tl1847 the stop pulse keyframes exist (engaged signal without text)");
+  ok(/\.composer__btn--stop-armed,\s*\.composer__btn--stop-stopping \{\s*animation: composer-stop-pulse/.test(css), "tl2567 the stopping class drives the pulse animation (armed stays for rollback)");
   // 主题包场景下三档色阶不被压平（守卫规则仍引用档位变量）。
   ok(css.includes('.composer__btn--stop[class*="composer__btn--stop-"]') && css.includes("var(--stop-tier-color"), "tl1847 the theme-pack guard still re-applies the tier hue");
   // 死规则不复活：去文字后标签 span 的 CSS 一旦回来即红（防静默回滚）。
@@ -610,7 +607,7 @@ for (const [label, before, after] of [
 // ── tl1931 档①：停止请求送达失败可见化（warn toast + 结算门释放）──
 // 契约：onCancel 拒绝或永不落定（桥随被停回合一起楔死）时，此前
 // cancelSettling 永不清、停止出口永久禁用且零反馈；现在一次 warn toast +
-// 门释放（按钮可再点、下一击走升级阶梯）。
+// 门释放（重试仍走同一条幂等停止入口，tl2567：无升级阶梯）。
 {
   const dom = installDom();
   runtimeStateStore.commit(projection("synced"));
@@ -695,54 +692,51 @@ for (const [label, before, after] of [
   await dispose(root, dom);
 }
 
-// tl1931 档①c：L2/L3 升级停止（onEscalateStop）送达失败 → 弹出 warn toast，不再静默吞错。
+// tl1931 档①c → tl2567：升级停止路由已退役。停止在途时重复点击走同一条
+// 幂等入口（handleCancel → onCancel），无第二类请求、无升级 toast。
 {
   const dom = installDom();
   runtimeStateStore.commit(projection("synced"));
   runtimeStateStore.flush();
-  let escalateAttempts = 0;
+  const requests: string[] = [];
   const { root } = await renderComposer({
     running: true,
-    tabId: "tl1931-escalate-reject",
+    tabId: "tl2567-repeat-stop",
     stopLevel: 2,
     stopDeadlineUnix: Math.floor(Date.now() / 1000) + 12,
-    onEscalateStop: async () => {
-      escalateAttempts += 1;
-      throw new Error("controller unavailable");
-    },
+    onCancel: async (_, id) => { requests.push(`stop:${id ?? "session"}`); return { discardedItemIds: [] }; },
   });
   await act(async () => {
     stopButton()?.click();
     await flushTimers();
   });
-  eq(escalateAttempts, 1, "tl1931 t1c pre: grace click routed to onEscalateStop");
-  const escToast = [...document.querySelectorAll(".toast--warn .toast__text")]
-    .map((node) => node.textContent ?? "")
-    .find((text) => text === en["composer.stopEscalateFailed"]);
-  ok(escToast !== undefined, "tl1931 t1c rejected escalation press surfaces composer.stopEscalateFailed warn toast");
-  eq(stopButton()?.disabled, false, "tl1931 t1c button stays clickable for retry after escalation failure");
+  await act(async () => {
+    stopButton()?.click();
+    await flushTimers();
+  });
+  eq(requests.join(), "stop:tl2567-repeat-stop,stop:tl2567-repeat-stop",
+    "tl2567 repeat presses ride the same idempotent stop entry (escalate route retired)");
+  eq(stopButton()?.disabled, false, "tl2567 the button stays clickable through the stop window");
   await dispose(root, dom);
 }
 
-// ── tl1931 档②：本地武装上限（镜像推送被楔死时按钮不得永远「停止中」）──
-// 契约：armed 超过 stopArmedEnvelopeMs（测试收缩；生产 46s=后端 30s 保底+15s
-// 宽限+1s 余量）且镜像仍无升级 → 视图本地读 force 档 + 一次性 warn toast +
-// 下一击路由 onEscalateStop（后端幂等再断言）。
+// ── tl2567：本地确认上限（镜像推送被楔死时按钮不得永远「停止中」，也不得
+// 假装成功）── 契约：停止超过 unconfirmedEnvelopeMs（测试收缩；生产 31s =
+// 后端 30s 自动收尾期限+1s 余量）且真实状态未确认 → 视图读「状态待确认」
+// （虚线待确认档）+ 一次性 warn toast；文案不引导连点。
 {
   const dom = installDom();
   runtimeStateStore.commit(projection("synced"));
   runtimeStateStore.flush();
-  let escalateCalls = 0;
   const { root } = await renderComposer({
     running: true,
-    tabId: "tl1931-envelope",
+    tabId: "tl2567-unconfirmed-bound",
     stopLevel: 0,
     stopDeadlineUnix: 0,
-    stopArmedEnvelopeMs: 1400,
-    onEscalateStop: () => { escalateCalls += 1; },
+    unconfirmedEnvelopeMs: 1400,
   });
   // Drive the interval installed by the press. A real 1150ms sleep can resume
-  // past 1400ms on a busy machine and skip the armed state entirely.
+  // past 1400ms on a busy machine and skip the state entirely.
   const realNow = Date.now;
   const realInterval = window.setInterval;
   const start = realNow();
@@ -759,23 +753,22 @@ for (const [label, before, after] of [
     await act(async () => { tick?.(); });
   };
   const toastCount = () => [...document.querySelectorAll(".toast--warn .toast__text")]
-    .filter((node) => node.textContent === en["composer.stopEscalatedLocally"]).length;
+    .filter((node) => node.textContent === en["composer.stopUnconfirmedNotice"]).length;
   try {
     await act(async () => { stopButton()?.click(); });
     await at(1150);
-    ok(Boolean(stopButton()?.classList.contains("composer__btn--stop-armed")), "tl1931 t2 pre: armed tier 1.15s after the press (still within 1.4s envelope)");
-    eq(toastCount(), 0, "tl1931 t2 no escalation toast within the envelope");
+    ok(Boolean(stopButton()?.classList.contains("composer__btn--stop-stopping")), "tl2567 pre: stopping 1.15s after the press (still within the 1.4s bound)");
+    eq(toastCount(), 0, "tl2567 no unconfirmed toast within the bound");
     await at(1399);
-    eq(stopButton()?.classList.contains("composer__btn--stop-armed"), true, "tl1931 t2 still armed 1ms before the bound");
-    eq(toastCount(), 0, "tl1931 t2 no premature escalation at 1399ms");
+    ok(Boolean(stopButton()?.classList.contains("composer__btn--stop-stopping")), "tl2567 still stopping 1ms before the bound");
+    eq(toastCount(), 0, "tl2567 no premature unconfirmed at 1399ms");
     await at(1400);
-    eq(stopButton()?.classList.contains("composer__btn--stop-force"), true, "tl1931 t2 force at the exact bound");
-    eq(toastCount(), 1, "tl1931 t2 warns at the exact bound");
+    ok(Boolean(stopButton()?.classList.contains("composer__btn--stop-unconfirmed")), "tl2567 状态待确认 at the exact bound");
+    eq(toastCount(), 1, "tl2567 warns at the exact bound");
     await at(2100);
-    ok(Boolean(stopButton()?.classList.contains("composer__btn--stop-force")), "tl1931 t2 past the envelope with a silent mirror the view reads force locally (无界「停止中」禁止)");
-    eq(toastCount(), 1, "tl1931 t2 the escalation bound announces itself exactly once per engagement");
-    await act(async () => { stopButton()?.click(); });
-    eq(escalateCalls, 1, "tl1931 t2 the bounded-force press routes through onEscalateStop (backend re-assert)");
+    ok(Boolean(stopButton()?.classList.contains("composer__btn--stop-unconfirmed")), "tl2567 past the bound with a silent mirror the view reads 状态待确认 (无界「停止中」与虚假成功都禁止)");
+    eq(toastCount(), 1, "tl2567 the confirmation bound announces itself exactly once per engagement");
+    eq(stopButton()?.getAttribute("aria-label"), en["composer.stopUnconfirmed"], "tl2567 the unconfirmed aria names the pending state");
   } finally {
     Date.now = realNow;
     window.setInterval = realInterval;

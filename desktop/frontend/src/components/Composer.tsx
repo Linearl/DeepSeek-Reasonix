@@ -809,9 +809,8 @@ export function Composer({
   turnRuntimeState,
   currentToolLabel,
   lastTurnEventAt,
-  onEscalateStop,
   stopDeliveryTimeoutMs,
-  stopArmedEnvelopeMs,
+  unconfirmedEnvelopeMs,
   onCycleMode,
   onSetMode,
   onSetCollaborationMode,
@@ -963,8 +962,9 @@ export function Composer({
   // Returns the un-sent text plus the exact durable queue IDs the backend
   // confirmed were withdrawn and are therefore safe to restore.
   onCancel: (queuedItemIDs?: string[], turnId?: string) => Promise<CancelOutcome>;
-  /** 任务461-P7 三级终止: the authoritative escalation mirror (0 none, 1 normal,
-   * 2 force grace, 3 force) + the grace countdown's authoritative end. */
+  /** tl2567 停止简化: the authoritative single-stop mirror (0 none, 1 stop
+   * acknowledged, 3 auto-finalization fired; 2 = a legacy backend's grace —
+   * rendered as stopping, no countdown) + the auto-finalization deadline. */
   stopLevel?: number;
   stopDeadlineUnix?: number;
   /** 任务1015：唯一五态 TurnRuntimeState（useController 从后端 RuntimeStatus
@@ -973,15 +973,13 @@ export function Composer({
   /** 任务1015：长工具链可见性——正在执行的工具名（最新 running 工具卡）+ 最后事件时间。 */
   currentToolLabel?: string;
   lastTurnEventAt?: number;
-  /** Escalation press (2nd+ click on stop): advances the backend level. */
-  onEscalateStop?: (turnId?: string) => void | Promise<void>;
   /** tl1931 档①: bounds how long the stop delivery round-trip may stay
    * unsettled before the surface reports a delivery failure and releases the
    * cancel-settling gate (default STOP_DELIVERY_TIMEOUT_MS; tests shrink). */
   stopDeliveryTimeoutMs?: number;
-  /** tl1931 档②: the local armed-state bound handed to stopButtonView
-   * (default STOP_ARMED_ESCALATION_ENVELOPE_MS; tests shrink). */
-  stopArmedEnvelopeMs?: number;
+  /** tl2567: the local confirmation bound handed to stopButtonView
+   * (default STOP_UNCONFIRMED_ENVELOPE_MS; tests shrink). */
+  unconfirmedEnvelopeMs?: number;
   onCycleMode: () => void;
   onSetMode: (mode: Mode) => void;
   onSetCollaborationMode: (mode: CollaborationMode) => void;
@@ -1174,41 +1172,40 @@ export function Composer({
         : app.AttachmentDataURL(path), [channelMode, tabId]);
   const runtimeState = useRuntimeSession(tabId, inboxSessionPath);
   const { stopTurn, stopView, stopRunning, stopKey, isStopSettling, beginStop } = useStopButton({
-    target: tabId || draftKey, turnId, running, turnDoneAt, lastTurnDoneAt, stopLevel, stopDeadlineUnix, stopArmedEnvelopeMs,
+    target: tabId || draftKey, turnId, running, turnDoneAt, lastTurnDoneAt, stopLevel, stopDeadlineUnix, unconfirmedAfterMs: unconfirmedEnvelopeMs,
   });
-  // tl1420 档位显形 → tl1847 去文字 (tl1420-r2, user 2026-11-27): the button
-  // carries NO text — the three tiers separate by color/animation alone
-  // (L1 amber pulse / L2 red grace / L3 freeze). The copy lives in the hover
-  // title (tier-matched hint) and the hover card below; the aria-label keeps
-  // the full tier text so screen readers are unaffected by the de-texting.
-  // The state machine (stopButtonView) is untouched — presentation only.
+  // tl1420 档位显形 → tl1847 去文字 → tl2567 停止简化: the button carries
+  // NO text — the states separate by color/animation alone (停止中琥珀 /
+  // 状态待确认 steady / 已终止 freeze). The copy lives in the hover title
+  // (state-matched hint) and the hover card below; the aria-label keeps the
+  // full state text so screen readers are unaffected by the de-texting.
   const stopTier = stopButtonTier(stopView.phase);
-  const stopLabelSpec = stopButtonLabelSpec(stopView.phase, stopView.countdownSeconds);
-  const stopButtonLabel = t(stopLabelSpec.key, stopLabelSpec.n != null ? { n: stopLabelSpec.n } : undefined);
-  // tl1847: native hover title — tier-matched hint copy (unknown degraded
+  const stopLabelSpec = stopButtonLabelSpec(stopView.phase);
+  const stopButtonLabel = t(stopLabelSpec.key);
+  // tl1847: native hover title — state-matched hint copy (unknown degraded
   // state overrides with the state-unknown text, mirroring aria/tooltip).
   const stopTitle = runtimeState.unknown && stopView.phase !== "settled"
     ? t("composer.stopUnknownState")
     : t(stopButtonTitleSpec(stopView.phase).key);
-  // tl1582 hover card: full three-tier copy on the existing Tooltip carrier
-  // (ReactNode label renders verbatim into .tooltip — no new popover). The
-  // non-grace rows show the 15s ceiling the hint copy already names.
-  const stopHoverCard = (phase: StopButtonPhase, countdown: number | null): ReactNode => {
+  // tl1582 hover card → tl2567: the two live states + the terminal hold on
+  // the existing Tooltip carrier (ReactNode label renders verbatim into
+  // .tooltip — no new popover). No ladder, no countdown, no click guidance.
+  const stopHoverCard = (phase: StopButtonPhase): ReactNode => {
     const rowClass = (current: boolean) =>
       `tooltip__stopcard-row${current ? " tooltip__stopcard-row--current" : ""}`;
     return (
       <span className="tooltip__stopcard">
-        <span className={rowClass(phase === "normal" || phase === "armed")}>
+        <span className={rowClass(phase === "stopping" || phase === "idle")}>
           <span className="tooltip__stopcard-tier">{t("composer.stopStopping")}</span>
           <span className="tooltip__stopcard-note">{t("composer.stopNormal")}</span>
         </span>
-        <span className={rowClass(phase === "grace")}>
-          <span className="tooltip__stopcard-tier">{t("composer.stopForceCountdown", { n: countdown ?? 15 })}</span>
-          <span className="tooltip__stopcard-note">{t("composer.stopForceHint")}</span>
+        <span className={rowClass(phase === "unconfirmed")}>
+          <span className="tooltip__stopcard-tier">{t("composer.stopUnconfirmed")}</span>
+          <span className="tooltip__stopcard-note">{t("composer.stopUnconfirmedHint")}</span>
         </span>
-        <span className={rowClass(phase === "force" || phase === "settled")}>
+        <span className={rowClass(phase === "settled")}>
           <span className="tooltip__stopcard-tier">{t("composer.stopTerminated")}</span>
-          <span className="tooltip__stopcard-note">{t("composer.stopImmediate")}</span>
+          <span className="tooltip__stopcard-note">{t("composer.stopTerminatedNote")}</span>
         </span>
       </span>
     );
@@ -4913,8 +4910,10 @@ export function Composer({
     // itself can reject or never settle (bridge wedged with the very turn
     // being stopped) — then cancelSettling never cleared and the stop exit
     // disabled itself silently. A timeout or rejection is reported once and
-    // the gate releases; stopInitiatedAt stays armed so the next press
-    // escalates through onEscalateStop (existing L1→L2→L3 routing).
+    // the gate releases; stopInitiatedAt stays armed so a retry re-issues the
+    // same targeted stop (tl2567: idempotent — same handling status, no
+    // escalation; the confirmation bound surfaces 状态待确认 if the wedge
+    // outlives the backend's auto-finalization window).
     const deliveryTimeoutMs = stopDeliveryTimeoutMs ?? STOP_DELIVERY_TIMEOUT_MS;
     let deliveryFailed = false;
     let deliveryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -7997,41 +7996,36 @@ export function Composer({
                   （run strip「连接中断／状态待同步」+ 输入禁用）保留，但安全出口
                   必须始终在场。unknown 下 tooltip/aria 明示状态未知，点击照常
                   发出停止请求；disabled 只由「非 unknown 的明确不可取消」触发。
-                  tl1420 档位显形：主反馈在按钮本体——三档三色阶
-                  （L1 琥珀+脉冲 / L2 深红+倒计时 / L3 定格）。
+                  tl1420 档位显形 → tl2567 停止简化：主反馈在按钮本体——
+                  停止中（琥珀）→ 状态待确认（steady）→ 已终止（定格）。
                   tl1582 按钮紧凑化：完整档位文案不再上按钮（溢出根因——
                   nowrap 长文案在可被压缩的 tooltip-trigger 里画出按钮边界）。
                   tl1847 去文字（tl1420-r2，用户 2026-11-27）：按钮上不再有
-                  任何文字（含倒计时秒数）——三档只靠颜色/动画区分，hover 足
-                  以说明：档位说明挂原生 title（stopNormal/stopForceHint/
-                  stopImmediate），完整三段说明走既有 Tooltip 载体的 hover
-                  卡片（当前档高亮）；aria-label 保留完整档位文案（屏幕阅读
-                  不受视觉去字影响）；i18n 键全数保留不删（防回滚）。
+                  任何文字——状态只靠颜色/动画区分，hover 足以说明：状态说明
+                  挂原生 title（stopNormal/stopStoppingHint/stopUnconfirmedHint），
+                  完整说明走既有 Tooltip 载体的 hover 卡片（当前态高亮）；
+                  aria-label 保留完整状态文案（屏幕阅读不受视觉去字影响）；
+                  退役档位的 i18n 键全数保留不删（防回滚）。
                   tl1765：cancellable=false 的否决收窄为「本地同样不在跑」——
                   分叉现场（本地 reducer running=true 而投影已翻引擎 idle，
-                  turn_done 断链形态，20261122 GC专员截图）不再锁死停止出口，
-                  三档阶梯（L1/L2/L3）保持可达；Cancel 对无活轮 controller
-                  幂等无害，与 handleCancel 的守卫收窄同源。 */}
+                  turn_done 断链形态，20261122 GC专员截图）不再锁死停止出口；
+                  Cancel 对无活轮 controller 幂等无害，与 handleCancel 的守卫
+                  收窄同源。
+                  tl2567：每一次点击都走同一条幂等停止入口（handleCancel →
+                  定向 InterruptTurn/CancelStop）——后端对同一回合只发一次
+                  取消，重复点击/跨端重复投递/超时重试返回同一处理状态，
+                  不再逐级升级，超时由执行器单一期限自动收尾。 */}
               {(running && !finishing) || stopView.phase === "settled" ? (
-                <Tooltip label={runtimeState.unknown && stopView.phase !== "settled" ? t("composer.stopUnknownState") : stopHoverCard(stopView.phase, stopView.countdownSeconds)}>
+                <Tooltip label={runtimeState.unknown && stopView.phase !== "settled" ? t("composer.stopUnknownState") : stopHoverCard(stopView.phase)}>
                   <button key={stopKey}
-                    className={`composer__btn composer__btn--stop${stopTier ? ` composer__btn--stop-${stopTier}` : ""}${stopView.phase === "armed" ? " composer__btn--stop-armed" : ""}`}
+                    className={`composer__btn composer__btn--stop${stopTier ? ` composer__btn--stop-${stopTier}` : ""}`}
                     type="button"
                     onClick={() => {
-                      // 任务461-P7: the first press is the L1 stop (guidance
-                      // cleanup + graceful cancel); later presses escalate.
-                      if (stopView.phase === "idle" || stopView.phase === "normal") {
-                        void handleCancel();
-                        return;
-                      }
-                      // tl1931 档①: the escalation press must never vanish
-                      // silently — a rejected bridge call here used to be
-                      // swallowed at two layers (the tree callbacks) with no
-                      // trace. One choke point here surfaces the failure and
-                      // the button stays at its current tier for a retry.
-                      void Promise.resolve(onEscalateStop?.(stopTurn)).catch(() => {
-                        showToast(t("composer.stopEscalateFailed"), "warn", { durationMs: 8000 });
-                      });
+                      // tl2567: every press rides the same idempotent stop
+                      // entry — the backend cancels the pinned turn once and
+                      // answers repeats with the same handling status. The
+                      // settle gate above collapses accidental double fires.
+                      void handleCancel();
                     }}
                     disabled={stopView.phase === "settled" || (!runtimeState.unknown && runtimeState.cancellable === false && !running) || isStopSettling()}
                     aria-label={runtimeState.unknown && stopView.phase !== "settled" ? t("composer.stopUnknownState") : stopButtonLabel}

@@ -10589,6 +10589,7 @@ body > .mermaid-diagram--fullscreen {
    rule further below, which re-applies the tier hue with pane blending under
    themed backgrounds. */
 .composer__btn--stop-stopping,
+.composer__btn--stop-unconfirmed,
 .composer__btn--stop-grace,
 .composer__btn--stop-force,
 .composer__btn--stop-settled {
@@ -10612,10 +10613,34 @@ body > .mermaid-diagram--fullscreen {
   outline: none;
   box-shadow: var(--focus-ring);
 }
-/* L1 armed: same amber step as stopping, plus the pulse — the affordance for
-   "next press escalates". Collapsed under prefers-reduced-motion. */
+/* tl2567 状态待确认: the auto-finalization window elapsed without a
+   confirmed outcome — dashed border reads "pending verification", the same
+   amber family keeps it clearly "stop engaged, not idle". No pulse (nothing
+   to escalate by clicking), no fake success. The retired grace/force tiers
+   keep their rules (rollback = one-line revert). */
+.composer__btn--stop-unconfirmed {
+  --stop-tier-color: var(--warn);
+  --stop-tier-pct: 24%;
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--warn) 60%, var(--border));
+  background: color-mix(in srgb, var(--warn) 24%, var(--bg-elev-2));
+  color: var(--warn);
+}
+.composer__btn--stop-unconfirmed:hover,
+.composer__btn--stop-unconfirmed:focus-visible {
+  background: color-mix(in srgb, var(--warn) 34%, var(--bg-elev-2));
+  border-color: color-mix(in srgb, var(--warn) 80%, var(--border));
+}
+.composer__btn--stop-unconfirmed:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+/* tl2567: the stop-in-flight pulse (was the L1 armed escalation affordance —
+   the escalation is retired; the pulse now just marks the engaged stop).
+   The armed rule stays for rollback. Collapsed under prefers-reduced-motion. */
 @media (prefers-reduced-motion: no-preference) {
-  .composer__btn--stop-armed {
+  .composer__btn--stop-armed,
+  .composer__btn--stop-stopping {
     animation: composer-stop-pulse 1.6s ease-in-out infinite;
   }
 }

@@ -17,7 +17,10 @@ type cancelCommitControllerTL2514 struct {
 }
 
 func (c *cancelCommitControllerTL2514) RuntimeStatus() control.RuntimeStatus {
-	st := control.RuntimeStatus{Running: true, TurnID: c.turnID, StopLevel: c.stops}
+	st := control.RuntimeStatus{Running: true, TurnID: c.turnID}
+	if c.stops > 0 {
+		st.StopLevel = control.StopLevelNormal
+	}
 	if change := c.afterSnapshot; change != nil {
 		c.afterSnapshot = nil
 		change()
@@ -28,6 +31,9 @@ func (c *cancelCommitControllerTL2514) RuntimeStatus() control.RuntimeStatus {
 func (c *cancelCommitControllerTL2514) CancelStop() { c.stops++ }
 func (c *cancelCommitControllerTL2514) Cancel()     { c.plain++ }
 
+// CancelStopIfTurn models the tl2567 controller contract: the first targeted
+// press signals the one cancel and answers StopLevelNormal; every repeat for
+// the same turn is idempotent — same handling level, no re-signal.
 func (c *cancelCommitControllerTL2514) CancelStopIfTurn(turn, _ string, lockBinding func() func()) (int, bool) {
 	unlock := lockBinding()
 	if unlock == nil {
@@ -37,8 +43,10 @@ func (c *cancelCommitControllerTL2514) CancelStopIfTurn(turn, _ string, lockBind
 	if turn == "" || turn != c.turnID {
 		return 0, false
 	}
-	c.CancelStop()
-	return c.stops, true
+	if c.stops == 0 {
+		c.CancelStop()
+	}
+	return control.StopLevelNormal, true
 }
 
 func TestTabCancelCommitTargetTL2514(t *testing.T) {
@@ -112,14 +120,18 @@ func TestTabCancelCommitTargetTL2514(t *testing.T) {
 				}
 				return
 			}
-			for _, level := range []int{control.StopLevelNormal, control.StopLevelGrace, control.StopLevelForce} {
-				if level != control.StopLevelNormal {
+			// tl2567: three targeted presses ride the same idempotent stop —
+			// every payload reports the same handling level and the fake
+			// signals exactly one cancel (a click ladder would push the
+			// level/press counts up and go red here).
+			for press := 1; press <= 3; press++ {
+				if press > 1 {
 					resp = app.gatewayTabAction(tab.ID, "cancel", "", body)
 				}
 				payload, ok := resp.Payload.(map[string]any)
-				if resp.Code != "" || !ok || payload["status"] != "stop_requested" || payload["stopLevel"] != level ||
-					old.stops != level || old.plain != 0 {
-					t.Fatalf("level %d: cancel = %+v, escalation/plain presses = %d/%d", level, resp, old.stops, old.plain)
+				if resp.Code != "" || !ok || payload["status"] != "stop_requested" || payload["stopLevel"] != control.StopLevelNormal ||
+					old.stops != 1 || old.plain != 0 {
+					t.Fatalf("press %d: cancel = %+v, escalation/plain presses = %d/%d", press, resp, old.stops, old.plain)
 				}
 			}
 		})

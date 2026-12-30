@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "./i18n";
 import { useToast } from "./toast";
-import { STOP_ARMED_ESCALATION_ENVELOPE_MS, STOP_SETTLE_LINGER_MS, stopButtonView } from "./stopButton";
+import { STOP_SETTLE_LINGER_MS, STOP_UNCONFIRMED_ENVELOPE_MS, stopButtonView } from "./stopButton";
 
 type StopTurn = { turnId?: string; lastTurnDoneAt?: number };
 
@@ -18,21 +18,23 @@ type StopOptions = StopTurn & {
   turnDoneAt?: number;
   stopLevel?: number;
   stopDeadlineUnix?: number;
-  stopArmedEnvelopeMs?: number;
+  unconfirmedAfterMs?: number;
 };
 
 export function useStopButton({
-  target: stopTarget, turnId, running, lastTurnDoneAt, turnDoneAt, stopLevel, stopDeadlineUnix, stopArmedEnvelopeMs,
+  target: stopTarget, turnId, running, lastTurnDoneAt, turnDoneAt, stopLevel, stopDeadlineUnix, unconfirmedAfterMs,
 }: StopOptions) {
   const { showToast } = useToast();
   const { t } = useI18n();
-  // 任务461-P7 三级终止: the stop button mirrors the escalation level. The
-  // first click goes through handleCancel (guidance cleanup + L1); the mirror
-  // arms into 强制停止 after 1s of no response, and grace renders the
-  // countdown. Clicks past L1 route to the backend escalation entry.
+  // tl2567 停止简化: the stop button mirrors the single-stop state. The first
+  // click goes through handleCancel (guidance cleanup + one cancel); every
+  // later press is idempotent on the backend (same handling status, no
+  // escalation) and locally guarded by the settle gate. The button reads
+  // 「正在停止」 for the whole bounded window and flips to 「状态待确认」
+  // once the auto-finalization bound passes without a confirmed outcome.
   const [stopInitiatedAt, setStopInitiatedAt] = useState<number | null>(null);
   const [stopTickNow, setStopTickNow] = useState(() => Date.now());
-  // tl1420 档位显形: track whether a stop was ever engaged this turn so the
+  // tl1420: track whether a stop was ever engaged this turn so the
   // 「已终止」 settle hold only appears on stop-driven endings (a turn that
   // finishes on its own keeps today's behavior — button just unmounts).
   const [stopEverEngaged, setStopEverEngaged] = useState(false);
@@ -65,29 +67,31 @@ export function useStopButton({
     const timer = window.setInterval(() => setStopTickNow(Date.now()), 500);
     return () => window.clearInterval(timer);
   }, [stopRunning, stopTarget, stopTurn, previousDone]);
-  // tl1931 档②: one visible receipt per engagement when the local arming
-  // outlives the backend's whole auto-escalation envelope (mirror pushes
-  // wedged with the very turn being stopped). The tier itself flips to force
-  // via stopButtonView; this toast names WHY, once per stop engagement.
-  // stopTickNow (500ms tick while stopRunning) re-runs the check as the
-  // envelope elapses; the ref keeps it a one-shot per engagement.
-  const stopEnvelopeNotifiedRef = useRef(false);
+  // tl2567: one visible receipt per engagement when the confirmation bound
+  // elapses without a confirmed outcome (mirror pushes wedged with the very
+  // turn being stopped, or the backend auto-finalization still unwinding).
+  // The state itself flips via stopButtonView; this toast names WHY, once per
+  // stop engagement. stopTickNow (500ms tick while stopRunning) re-runs the
+  // check as the bound elapses; the ref keeps it a one-shot per engagement.
+  // The copy never instructs more clicking — the stop reconcile chain
+  // re-reads the real state on its own (useController scheduleCancelReconcile).
+  const stopUnconfirmedNotifiedRef = useRef(false);
   useEffect(() => {
     if (!stopRunning) {
-      stopEnvelopeNotifiedRef.current = false;
+      stopUnconfirmedNotifiedRef.current = false;
       return;
     }
-    if (stopEnvelopeNotifiedRef.current) return;
-    const envelope = stopArmedEnvelopeMs ?? STOP_ARMED_ESCALATION_ENVELOPE_MS;
-    if (
-      stopInitiatedAt != null &&
-      (stopLevel ?? 0) < 2 &&
-      stopTickNow - stopInitiatedAt >= envelope
-    ) {
-      stopEnvelopeNotifiedRef.current = true;
-      showToast(t("composer.stopEscalatedLocally"), "warn", { durationMs: 8000 });
+    if (stopUnconfirmedNotifiedRef.current) return;
+    const bound = unconfirmedAfterMs ?? STOP_UNCONFIRMED_ENVELOPE_MS;
+    const unconfirmed =
+      (stopLevel ?? 0) >= 3 ||
+      (stopDeadlineUnix ?? 0) > 0 && (stopDeadlineUnix ?? 0) * 1000 <= stopTickNow ||
+      (stopInitiatedAt != null && stopTickNow - stopInitiatedAt >= bound);
+    if (unconfirmed) {
+      stopUnconfirmedNotifiedRef.current = true;
+      showToast(t("composer.stopUnconfirmedNotice"), "warn", { durationMs: 8000 });
     }
-  }, [stopRunning, stopInitiatedAt, stopLevel, stopTickNow, stopArmedEnvelopeMs, showToast, t]);
+  }, [stopRunning, stopInitiatedAt, stopLevel, stopDeadlineUnix, stopTickNow, unconfirmedAfterMs, showToast, t]);
   useEffect(() => {
     if (!running) setStopInitiatedAt(null);
   }, [running]);
@@ -113,10 +117,9 @@ export function useStopButton({
     stopInitiatedAt,
     running,
     now: stopTickNow,
-    armAfterMs: 1000,
     stopEverEngaged,
     stopSettledAt,
-    ...(stopArmedEnvelopeMs !== undefined ? { armedEscalationEnvelopeMs: stopArmedEnvelopeMs } : {}),
+    ...(unconfirmedAfterMs !== undefined ? { unconfirmedAfterMs } : {}),
   });
   const stopKey = JSON.stringify([stopTarget, stopTurn, previousDone]);
   const settlingStops = useRef(new Map<string, StopTurn>());
@@ -129,8 +132,8 @@ export function useStopButton({
     // The draft can span turns. Only the original request may release its gate.
     const request = { turnId: stopTurn, lastTurnDoneAt: previousDone };
     settlingStops.current.set(stopTarget, request);
-    // 任务461-P7: record this surface's L1 fire time — the button arms into
-    // 强制停止 once the turn outlives the graceful-exit window.
+    // tl2567: record this surface's stop fire time — the button reads
+    // 「正在停止」 and, past the confirmation bound, 「状态待确认」.
     setStopInitiatedAt(Date.now());
     setCancelSettlingRevision((value) => value + 1);
     return () => {

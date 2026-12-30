@@ -1919,14 +1919,21 @@ func (a *App) CancelTab(tabID string) {
 	}
 }
 
-// CancelStopForTab drives the 任务461-P7 three-level stop escalation for one
-// tab: each press advances one level (graceful cancel → force grace → force).
-// Controllers without the escalation half (older builds, fakes) fall back to
-// the ordinary cancel. tl1514 验收③: the fallback is announced, never silent —
-// a log-only degradation used to be indistinguishable from "escalation
+// CancelStopForTab stops the turn that is live in this tab at press time.
+// tl2567 停止简化: the press pins the session, the tab binding and the live
+// turn exactly like the targeted InterruptTurnForTab/gateway stop — the old
+// unnumbered escalation entry (which advanced a level per press and could
+// reach past a turn that rotated mid-flight) is retired. A repeat press while
+// the stop is already in flight rides the same idempotent controller entry
+// and returns the same handling state; a turn that rotated between the status
+// read and the controller decision is refused (errStopTurnChanged), never
+// chased. Controllers without the targeted half (older builds, fakes) keep
+// their legacy entry; controllers without any escalation half fall back to
+// the ordinary cancel. tl1514 验收③: the fallback is announced, never
+// silent — a log-only degradation used to be indistinguishable from "stop
 // delivered", so a wedged turn whose presses all degraded kept its L1
 // semantics with no trace naming why.
-// tl1931 档①: returns an error when no controller can receive the escalation
+// tl1931 档①: returns an error when no controller can receive the stop
 // (another process owns the turn → owner_elsewhere; otherwise workspace not
 // ready) instead of silently swallowing the click as a no-op.
 func (a *App) CancelStopForTab(tabID string) error {
@@ -1939,8 +1946,27 @@ func (a *App) CancelStopForTab(tabID string) error {
 		}
 		return a.workspaceNotReadyErr(tab)
 	}
-	if esc, ok := ctrl.(interface{ CancelStop() }); ok {
-		esc.CancelStop()
+	if targeted, ok := ctrl.(boundStopController); ok {
+		turnID := strings.TrimSpace(targeted.RuntimeStatus().TurnID)
+		if turnID == "" {
+			// No live turn at press time: the controller's own coded no-op
+			// receipt (log + runtime-mirror refresh) — never a silent
+			// swallow, never a fabricated cancelling event.
+			return cancelStopReceiptFallback(ctrl)
+		}
+		target, err := a.desktopStopTarget(tabID, turnID)
+		if err != nil {
+			return err
+		}
+		if _, matched := targeted.CancelStopIfTurn(turnID, target.path, func() func() {
+			return target.lockStopBinding(a, tabID)
+		}); !matched {
+			return errStopTurnChanged
+		}
+		return nil
+	}
+	if legacy, ok := ctrl.(interface{ CancelStop() }); ok {
+		legacy.CancelStop()
 		return nil
 	}
 	// tl1999 (CodeQL go/clear-text-logging #347): the controller object graph
@@ -1957,6 +1983,19 @@ func (a *App) CancelStopForTab(tabID string) error {
 		"tab_id", tabID,
 		"controller_family", controllerFamilyForLog(ctrl),
 		"action", "plain_cancel_no_ladder")
+	ctrl.Cancel()
+	return nil
+}
+
+// cancelStopReceiptFallback drives the no-turn stop receipt through the
+// controller's own single-stop entry when one exists, degrading to the plain
+// cancel receipt otherwise. Both shapes log the coded receipt and refresh the
+// runtime mirror; neither fabricates turn traffic for a turn that is gone.
+func cancelStopReceiptFallback(ctrl control.SessionAPI) error {
+	if noTurn, ok := ctrl.(interface{ CancelStop() }); ok {
+		noTurn.CancelStop()
+		return nil
+	}
 	ctrl.Cancel()
 	return nil
 }

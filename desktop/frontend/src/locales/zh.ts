@@ -1351,7 +1351,16 @@ export const zh: Record<DictKey, string> = {
   "composer.emojiCatObjects": "物品",
   "composer.emojiCatSymbols": "符号",
   "composer.stop": "停止（Esc）",
-  "composer.stopNormal": "点击一次：等工具调用结束后正常终止；不再调用工具会立刻停止",
+  // tl2567 停止简化：单击停止当前回合，无点击阶梯；重复点击幂等（同一处理
+  // 状态），超时由执行器单一期限自动收尾。退役的点击阶梯键（stopForce/
+  // stopForceHint/stopImmediate/stopKillHint/stopCountdown/stopForceCountdown/
+  // stopEscalatedLocally/stopEscalateFailed/stopCompactGrace）保留不删（防回滚）。
+  "composer.stopNormal": "点击停止当前回合；重复点击不会加速，等待超时将自动收尾",
+  "composer.stopStoppingHint": "停止中：等待回合收尾；重复点击不会加速",
+  "composer.stopUnconfirmed": "状态待确认",
+  "composer.stopUnconfirmedHint": "停止等待超时，执行器正在自动收尾；正在重新读取真实状态",
+  "composer.stopUnconfirmedNotice": "停止等待超时，已交由执行器自动收尾；正在重新读取真实状态，无需再次点击。",
+  "composer.stopTerminatedNote": "回合已停止，输入已恢复",
   "composer.stopForce": "强制停止",
   "composer.stopForceHint": "点击两次：最多等 15 秒，到时未结束则强制停止",
   "composer.stopImmediate": "点击三次：立即强制停止（宽限期内再点同样立即生效）",
@@ -1362,7 +1371,8 @@ export const zh: Record<DictKey, string> = {
   "composer.stopTerminated": "已终止",
   "composer.stopUnknownState": "状态未知，仍可请求停止",
   // tl1931 档①②：停止链路异常态的可见回执（warn toast，走既有 showToast）。
-  "composer.stopDeliveryFailed": "停止请求可能未送达：请再次点击停止（多次点击会逐级强制终止）。",
+  // tl2567：stopDeliveryFailed 不再引导连点（无升级阶梯）。
+  "composer.stopDeliveryFailed": "停止请求可能未送达；状态待确认，正在自动重读真实状态。",
   "composer.stopEscalatedLocally": "停止请求等待超时，已按强制停止处理；若回合仍未结束请再次点击停止。",
   "composer.stopEscalateFailed": "强制停止指令发送失败：请再次点击停止重试。",
   "composer.stopCompactStopping": "停止中",
@@ -6193,7 +6203,8 @@ export const zh: Record<DictKey, string> = {
   // tl1931 档②③：后端停止自动升级与宿主工具 watchdog 放弃的可见回执。
   "notice.toolWatchdogTimeout": "宿主工具 {tool} 超过 {timeout} 未返回且未响应取消，已强制放弃等待（其副作用未知）。",
   "notice.stopEscalatedGrace": "停止请求等待超时，已自动进入强制停止宽限期（可再次点击立即强制停止）。",
-  "notice.stopEscalatedForce": "强制停止宽限期已满，正在强制放弃未响应的工具调用。",
+  // tl2567：升级阶梯退役，后端只在单一期限到点发一次 force 收尾通知。
+  "notice.stopEscalatedForce": "停止等待超时，执行器正在自动收尾该回合；未响应工具的副作用已记录，可查看恢复提示。",
   "workflowPanel.cancelFailed": "停止工作流失败：{error}",
   "questionNav.label": "问题导航",
   "questionNav.progress": "问题 {current} / {total}",

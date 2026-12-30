@@ -1363,7 +1363,18 @@ export const en = {
   "composer.emojiCatObjects": "Objects",
   "composer.emojiCatSymbols": "Symbols",
   "composer.stop": "Stop (Esc)",
-  "composer.stopNormal": "Click 1: waits for the current tool call to finish, then stops (ends at once if no more tools are called)",
+  // tl2567 stop simplification: one click stops the current turn — no click
+  // ladder; repeats are idempotent (same handling status) and the executor
+  // auto-finalizes at the single bounded deadline. The retired ladder keys
+  // (stopForce/stopForceHint/stopImmediate/stopKillHint/stopCountdown/
+  // stopForceCountdown/stopEscalatedLocally/stopEscalateFailed/
+  // stopCompactGrace) stay for rollback.
+  "composer.stopNormal": "Click to stop the current turn; repeated clicks do not speed it up — the executor finalizes automatically on timeout",
+  "composer.stopStoppingHint": "Stopping: waiting for the turn to settle; repeated clicks do not speed it up",
+  "composer.stopUnconfirmed": "Status pending",
+  "composer.stopUnconfirmedHint": "The stop wait timed out; the executor is finalizing automatically and the real state is being re-read",
+  "composer.stopUnconfirmedNotice": "The stop wait timed out; the executor is finalizing automatically and the real state is being re-read — no need to press again.",
+  "composer.stopTerminatedNote": "The turn stopped; input is available again",
   "composer.stopForce": "Force stop",
   "composer.stopForceHint": "Click 2: waits up to 15s, then force-stops if still running",
   "composer.stopImmediate": "Click 3: stops immediately (also during the 15s wait)",
@@ -1375,7 +1386,8 @@ export const en = {
   "composer.stopUnknownState": "State unknown — a stop can still be requested",
   // tl1931 tiers 1-2: visible receipts for stop-chain abnormal states (warn
   // toast via the existing showToast channel).
-  "composer.stopDeliveryFailed": "The stop request may not have been delivered: press stop again (repeated presses escalate to force stop).",
+  // tl2567: stopDeliveryFailed no longer instructs repeated pressing.
+  "composer.stopDeliveryFailed": "The stop request may not have been delivered; status pending — the real state is being re-read automatically.",
   "composer.stopEscalatedLocally": "The stop request timed out waiting and was treated as a force stop; press stop again if the turn is still running.",
   "composer.stopEscalateFailed": "The force-stop command failed to send: press stop again to retry.",
   "composer.stopCompactStopping": "Stop…",
@@ -6257,7 +6269,9 @@ export const en = {
   // host-tool watchdog abandonment.
   "notice.toolWatchdogTimeout": "Host tool {tool} did not finish within {timeout} and ignored cancellation; the executor abandoned waiting (its effect is unknown).",
   "notice.stopEscalatedGrace": "Stop timed out waiting for the turn to settle; automatically escalating to the force-stop grace window (press Stop again to force immediately).",
-  "notice.stopEscalatedForce": "Force-stop grace expired; abandoning tools that ignored termination.",
+  // tl2567: the escalation ladder is retired — the backend emits one force
+  // finalization notice at the single deadline.
+  "notice.stopEscalatedForce": "The stop wait timed out; the executor is finalizing the turn automatically. Unknown tool side effects are recorded — check the recovery notes.",
   "workflowPanel.cancelFailed": "Failed to stop workflow: {error}",
   "questionNav.label": "Question navigation",
   "questionNav.progress": "Question {current} / {total}",

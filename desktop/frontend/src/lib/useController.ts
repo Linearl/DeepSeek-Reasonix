@@ -1556,7 +1556,15 @@ function metaWithoutCanonicalTodos(meta?: Meta): Meta | undefined {
   return { ...meta, canonicalTodos: undefined, dismissedTodoBatches: undefined };
 }
 
-const CANCEL_RECONCILE_DELAYS_MS = [0, 100, 300, 1_000] as const;
+// tl2567 停止简化: the reconcile chain now spans the backend's whole bounded
+// auto-finalization window. The controller cancels once and force-finalizes at
+// stopFinalizeAfter (30s); a still-reconciling stop keeps pulling fresh status
+// through the 10s/20s probes and past the deadline at 31s, so a wedged publish
+// lane heals and the 「状态待确认」 face resolves from real backend truth
+// instead of sitting on the local guess. A settled stop converges at the first
+// probe as before — the long entries only ever run while the turn is genuinely
+// still unwinding.
+const CANCEL_RECONCILE_DELAYS_MS = [0, 100, 300, 1_000, 10_000, 20_000, 31_000] as const;
 // After a stale runtime snapshot is rejected (its fetch predates the live
 // prompt), refetch authoritative backend state once. Short enough to be barely
 // perceptible, long enough to let any other in-flight replay events land first

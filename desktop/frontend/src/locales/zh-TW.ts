@@ -962,7 +962,14 @@ export const zhTW: Record<DictKey, string> = {
   "composer.emojiCatObjects": "物品",
   "composer.emojiCatSymbols": "符號",
   "composer.stop": "停止（Esc）",
-  "composer.stopNormal": "點擊一次：等工具調用結束後正常終止；不再調用工具會立刻停止",
+  // tl2567 停止簡化：單擊停止當前回合，無點擊階梯；重複點擊冪等（同一處理
+  // 狀態），逾時由執行器單一期限自動收尾。退役的點擊階梯鍵保留不刪（防回滾）。
+  "composer.stopNormal": "點擊停止當前回合；重複點擊不會加速，等待逾時將自動收尾",
+  "composer.stopStoppingHint": "停止中：等待回合收尾；重複點擊不會加速",
+  "composer.stopUnconfirmed": "狀態待確認",
+  "composer.stopUnconfirmedHint": "停止等待逾時，執行器正在自動收尾；正在重新讀取真實狀態",
+  "composer.stopUnconfirmedNotice": "停止等待逾時，已交由執行器自動收尾；正在重新讀取真實狀態，無需再次點擊。",
+  "composer.stopTerminatedNote": "回合已停止，輸入已恢復",
   "composer.stopForce": "強制停止",
   "composer.stopForceHint": "點擊兩次：最多等 15 秒，到時未結束則強制停止",
   "composer.stopImmediate": "點擊三次：立即強制停止（寬限期內再點同樣立即生效）",
@@ -973,7 +980,8 @@ export const zhTW: Record<DictKey, string> = {
   "composer.stopTerminated": "已終止",
   "composer.stopUnknownState": "狀態未知，仍可請求停止",
   // tl1931 檔①②：停止鏈路異常態的可見回執（warn toast，走既有 showToast）。
-  "composer.stopDeliveryFailed": "停止請求可能未送達：請再次點擊停止（多次點擊會逐級強制終止）。",
+  // tl2567：stopDeliveryFailed 不再引導連點（無升級階梯）。
+  "composer.stopDeliveryFailed": "停止請求可能未送達；狀態待確認，正在自動重讀真實狀態。",
   "composer.stopEscalatedLocally": "停止請求等待逾時，已按強制停止處理；若回合仍未結束請再次點擊停止。",
   "composer.stopEscalateFailed": "強制停止指令發送失敗：請再次點擊停止重試。",
   "composer.stopCompactStopping": "停止中",
@@ -4529,7 +4537,8 @@ export const zhTW: Record<DictKey, string> = {
   // tl1931 檔②③：後端停止自動升級與宿主工具 watchdog 放棄的可見回執。
   "notice.toolWatchdogTimeout": "宿主工具 {tool} 超過 {timeout} 未返回且未回應取消，已強制放棄等待（其副作用未知）。",
   "notice.stopEscalatedGrace": "停止請求等待逾時，已自動進入強制停止寬限期（可再次點擊立即強制停止）。",
-  "notice.stopEscalatedForce": "強制停止寬限期已滿，正在強制放棄未回應的工具調用。",
+  // tl2567：升級階梯退役，後端只在單一期限到點發一次 force 收尾通知。
+  "notice.stopEscalatedForce": "停止等待逾時，執行器正在自動收尾該回合；未回應工具的副作用已記錄，可查看恢復提示。",
   "workflowPanel.cancelFailed": "停止工作流失敗：{error}",
   "questionNav.label": "問題導航",
   "questionNav.progress": "問題 {current} / {total}",
