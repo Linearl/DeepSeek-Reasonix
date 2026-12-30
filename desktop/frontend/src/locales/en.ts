@@ -1373,7 +1373,7 @@ export const en = {
   "composer.stopStoppingHint": "Stopping: waiting for the turn to settle; repeated clicks do not speed it up",
   "composer.stopUnconfirmed": "Status pending",
   "composer.stopUnconfirmedHint": "The stop wait timed out; the executor is finalizing automatically and the real state is being re-read",
-  "composer.stopUnconfirmedNotice": "The stop wait timed out; the executor is finalizing automatically and the real state is being re-read — no need to press again.",
+  "composer.stopUnconfirmedNotice": "The stop wait timed out; the executor is finalizing automatically and the real state is being re-read — no action is needed.",
   "composer.stopTerminatedNote": "The turn stopped; input is available again",
   "composer.stopForce": "Force stop",
   "composer.stopForceHint": "Click 2: waits up to 15s, then force-stops if still running",

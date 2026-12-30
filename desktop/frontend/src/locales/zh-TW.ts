@@ -968,7 +968,7 @@ export const zhTW: Record<DictKey, string> = {
   "composer.stopStoppingHint": "停止中：等待回合收尾；重複點擊不會加速",
   "composer.stopUnconfirmed": "狀態待確認",
   "composer.stopUnconfirmedHint": "停止等待逾時，執行器正在自動收尾；正在重新讀取真實狀態",
-  "composer.stopUnconfirmedNotice": "停止等待逾時，已交由執行器自動收尾；正在重新讀取真實狀態，無需再次點擊。",
+  "composer.stopUnconfirmedNotice": "停止等待逾時，已交由執行器自動收尾；正在重新讀取真實狀態，無需重複操作。",
   "composer.stopTerminatedNote": "回合已停止，輸入已恢復",
   "composer.stopForce": "強制停止",
   "composer.stopForceHint": "點擊兩次：最多等 15 秒，到時未結束則強制停止",
