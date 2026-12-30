@@ -457,6 +457,16 @@ func (a *App) SetExperimentalDraftRewrite(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalDraftRewrite(enabled) })
 }
 
+// SetExperimentalDraftRewriteStyle stores the tl2596 rewrite style radio
+// (default + lauren_tan / peter_steinberger / matt_pocock). Config-only: the
+// rewrite path reads the saved value at request time, so the next rewrite
+// picks it up without a restart, and the setting never flips the 草稿优化
+// switch itself. Unknown ids are rejected by the config setter; the request
+// path additionally normalizes (hand-edited garbage → default behaviour).
+func (a *App) SetExperimentalDraftRewriteStyle(style string) error {
+	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalDraftRewriteStyle(style) })
+}
+
 // tl2595：SetExperimentalEditResend 随「运行中编辑重发」实验退役删除——
 // 回合运行中编辑入口恒为拒绝现状，无开关可拨（反射负钉见
 // settings_retired_edit_resend_tl2595_test.go）。

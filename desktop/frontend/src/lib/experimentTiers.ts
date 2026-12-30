@@ -40,6 +40,10 @@ export type TierFeatureId =
   // 实验开关），恒开 ≥49 天零报障，摘实验徽章（labLabel 调用随件删）。
   // 任务 1024：composer 草稿优化（改写按钮，默认关）。
   | "draftRewrite"
+  // tl2596：草稿优化改写风格四选一单选（draftRewrite 成员行附属旋钮；默认=
+  // 逐字沿用 tl1024 拼装，三风格各附一种扩展稿）。两侧共享（Go 渲染表同名
+  // 条目，562 双侧一致门禁）；档位随宿主行推荐。
+  | "draftRewriteStyle"
   // tl2595：editResend 随「运行中编辑重发」实验退役出类型与档位表（运行中
   // 编辑恒拒绝，键消亡）。
   // tl1718：composer 工具组默认折叠（宽窗口同样折叠为单图标，工具全集在既有
@@ -393,6 +397,9 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   // 任务 1024：composer 草稿优化。tl1487 二组④：可选→推荐（用户 20261107
   // 八组清单；镜像 Go 档位同步翻）。
   draftRewrite: "recommended",
+  // tl2596：改写风格单选行（draftRewrite 附属旋钮，草稿优化正下方）。镜像
+  // Go 渲染表 draftRewriteStyle 条目（recommended，两侧共享）。
+  draftRewriteStyle: "recommended",
   // tl2595：editResend 条目随「运行中编辑重发」实验退役出表（运行中编辑恒
   // 拒绝，键消亡；镜像 Go 渲染表同步 -1）。
   // tl1718：composer 工具组默认折叠（推荐档——工具栏常态占宽是 composer 宽度

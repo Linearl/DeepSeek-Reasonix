@@ -2193,6 +2193,10 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   SetExperimentalSmoothScrollFollow(enabled: boolean): Promise<void>;
   // 任务 1024: composer 草稿优化（发送左侧改写按钮；re-applied on settings save, no restart）。
   SetExperimentalDraftRewrite(enabled: boolean): Promise<void>;
+  // tl2596: 草稿优化改写风格四选一（"" = 默认逐字沿用 tl1024 拼装；
+  // lauren_tan / peter_steinberger / matt_pocock 各附一种风格扩展稿）。
+  // config-only：改写路径每次请求现读已保存配置，保存后下一次改写即生效。
+  SetExperimentalDraftRewriteStyle(style: string): Promise<void>;
   // tl2595：SetExperimentalEditResend 桥接声明随「运行中编辑重发」实验退役
   // 删除（Go 侧绑定同笔删）。
   // tl1718: composer 工具组默认折叠（宽窗口同样折叠为单图标，复用既有「⋯

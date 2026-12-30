@@ -2654,7 +2654,8 @@ func (a *App) RewriteDraftForTab(tabID, draft, contextTail string, contextBudget
 	if ctrl == nil || a.tabIsReadOnly(tab) {
 		return ""
 	}
-	return rewriteDraftViaCtrl(a.ctx, ctrl, draft, contextTail, contextBudgetKB)
+	// tl2596：风格每次请求现读已保存配置（热切换；缺省/非法回默认）。
+	return rewriteDraftViaCtrl(a.ctx, ctrl, draft, contextTail, contextBudgetKB, a.resolveDraftRewriteStyle())
 }
 
 // RewriteDraftForChannel is the tl1441 ③ channel face of 任务 1024 draft
@@ -2675,7 +2676,8 @@ func (a *App) RewriteDraftForChannel(draft, contextTail string, contextBudgetKB 
 	if ctrl == nil {
 		return ""
 	}
-	return rewriteDraftViaCtrl(a.ctx, ctrl, draft, contextTail, contextBudgetKB)
+	// tl2596：与单聊同面——风格现读已保存配置（缺省/非法回默认）。
+	return rewriteDraftViaCtrl(a.ctx, ctrl, draft, contextTail, contextBudgetKB, a.resolveDraftRewriteStyle())
 }
 
 // borrowReadyRewriteCtrlLocked picks the controller to host a channel rewrite:

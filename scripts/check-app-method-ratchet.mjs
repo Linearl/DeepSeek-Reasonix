@@ -12,7 +12,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
-const BASELINE = 2041; // tl2167 刚性+2(DownloadRemoteFile/RemoteFileInfo——explorer 右键菜单下载/属性绑定)+主线漂移 +1(tl2116 记账 2038 后主线 tip 实测 2039,合并点欠账非本件);上代=tl2116 补记账 2038(刚性+2:DevNotifyDispatch 委托壳+dev-notify 配置 accessor) // tl2119 补记账(刚性+3:RevealRemoteMedia/SaveRemoteWorkspaceFileForTab/ReadRemoteWorkspaceFile M1/M2 binding——滚合时漏上调,tl2118 合并点 FAIL 实锤补记;上代=包144 棘轮 2033 五连降锁定
+const BASELINE = 2042; // tl2596 刚性+1(SetExperimentalDraftRewriteStyle——草稿优化改写风格四选一单选的 config-only 绑定壳,读侧已收 internal/config);上代=tl2167 刚性+2(DownloadRemoteFile/RemoteFileInfo——explorer 右键菜单下载/属性绑定)+主线漂移 +1(tl2116 记账 2038 后主线 tip 实测 2039,合并点欠账非本件);上代=tl2116 补记账 2038(刚性+2:DevNotifyDispatch 委托壳+dev-notify 配置 accessor) // tl2119 补记账(刚性+3:RevealRemoteMedia/SaveRemoteWorkspaceFileForTab/ReadRemoteWorkspaceFile M1/M2 binding——滚合时漏上调,tl2118 合并点 FAIL 实锤补记;上代=包144 棘轮 2033 五连降锁定
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
 const desk = join(ROOT, "desktop");
 

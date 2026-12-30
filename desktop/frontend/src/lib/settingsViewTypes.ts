@@ -241,6 +241,10 @@ export interface SettingsView {
   // 任务 1024: composer 草稿优化（改写按钮）lab switch (default off; 铁律 2
   // —— off = 无按钮、布局零变化)。
   experimentalDraftRewrite?: boolean;
+  // tl2596: 草稿优化改写风格四选一 readback（"" = 默认逐字沿用 tl1024 拼装；
+  // lauren_tan / peter_steinberger / matt_pocock 各附一种风格扩展稿）。改写
+  // 路径每次请求现读已保存配置，本字段只喂设置面单选显示。
+  experimentalDraftRewriteStyle?: string;
   // tl2595：experimentalEditResend 字段随「运行中编辑重发」实验退役删除
   // （运行中编辑恒拒绝，键消亡，旧值不经视图回灌）。
   // tl1718: composer 工具组默认折叠 lab switch (default off; off = 折叠仍只由

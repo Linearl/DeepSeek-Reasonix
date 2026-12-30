@@ -140,6 +140,10 @@ export const LAB_LIGHT_KEYS = {
   outputStyleActive: (s: SettingsView) => Boolean(s.experimentalOutputStyleUI) || (s.outputStyle ?? "") !== "",
   /** 标签权限指示灯：三档非默认档（徽章）即亮（task 651）。 */
   tabModeTintNonDefault: (s: SettingsView) => (s.tabPermissionIndicator ?? "badge") !== "badge",
+  /** tl2596 改写风格灯：已选非默认风格（lauren_tan/peter_steinberger/
+   * matt_pocock 任一）即亮——outputStyleActive 同款语义（附属旋钮不改宿主
+   * 「草稿优化」开关；缺省/非法值读作空串不亮）。 */
+  draftRewriteStyleNonDefault: (s: SettingsView) => (s.experimentalDraftRewriteStyle ?? "") !== "",
   /** 会话存储灯半：存储模式非 v3_only（task 155）。 */
   sessionStorageNonDefault: (s: SettingsView) => (s.sessionStorage ?? "v3_only") !== "v3_only",
   /** 会话存储灯半：事件日志轮转非 off（task 333）。 */

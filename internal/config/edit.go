@@ -1568,6 +1568,47 @@ func (c *Config) SetExperimentalDraftRewrite(enabled bool) error {
 	return nil
 }
 
+// tl2596 — 草稿优化改写风格：内部标识与译名分离的稳定 id。空串=默认（逐字
+// 沿用任务 1024 拼装）；提示词正文在 internal/agent，本包只收口合法 id。
+const (
+	DraftRewriteStyleDefault          = ""
+	DraftRewriteStyleLaurenTan        = "lauren_tan"        // 土豆姐（Lauren Tan）
+	DraftRewriteStylePeterSteinberger = "peter_steinberger" // Peter Steinberger
+	DraftRewriteStyleMattPocock       = "matt_pocock"       // Matt Pocock
+)
+
+// draftRewriteStyleIDs：单选面只提供这三值+默认，手写非法值读侧归一回默认。
+var draftRewriteStyleIDs = map[string]bool{
+	DraftRewriteStyleLaurenTan:        true,
+	DraftRewriteStylePeterSteinberger: true,
+	DraftRewriteStyleMattPocock:       true,
+}
+
+// NormalizeDraftRewriteStyle folds any style value onto the storage contract:
+// trim whitespace, unknown garbage falls back to the empty default (tl2596
+// 验收：非法值回退默认)。The rewrite path calls this on every request.
+func NormalizeDraftRewriteStyle(style string) string {
+	style = strings.TrimSpace(style)
+	if style == DraftRewriteStyleDefault || draftRewriteStyleIDs[style] {
+		return style
+	}
+	return DraftRewriteStyleDefault
+}
+
+// SetExperimentalDraftRewriteStyle stores the tl2596 rewrite style (four-way
+// radio). Unknown values are rejected here; the request path additionally
+// normalizes (NormalizeDraftRewriteStyle), so hand-edited garbage degrades to
+// the default prompt at rewrite time.
+func (c *Config) SetExperimentalDraftRewriteStyle(style string) error {
+	style = strings.TrimSpace(style)
+	if style != DraftRewriteStyleDefault && !draftRewriteStyleIDs[style] {
+		return fmt.Errorf("draft_rewrite_style: 未知风格 %q（合法值：%s / %s / %s，空串=默认）",
+			style, DraftRewriteStyleLaurenTan, DraftRewriteStylePeterSteinberger, DraftRewriteStyleMattPocock)
+	}
+	c.Agent.ExperimentalDraftRewriteStyle = style
+	return nil
+}
+
 // tl2595：SetExperimentalEditResend 随「运行中编辑重发」实验退役删除——
 // 回合运行中编辑入口恒为拒绝现状，无开关可拨（键消亡，deprecated 清单承接）。
 // SetInterruptedAutoResume toggles the tl-1105 interrupted-turn auto-resume

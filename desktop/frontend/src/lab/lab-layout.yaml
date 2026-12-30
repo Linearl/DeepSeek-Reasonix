@@ -461,7 +461,7 @@ groups:
         # 占宽是 composer 宽度痛点，与分栏/悬停展开/表格换行同属「版面占用
         # 形态」面（940/959 先例）。推荐档；折叠形态与入口复用既有窄宽折叠
         # （同一「⋯ 工具」菜单），菜单本体零改动。
-        onKeys: [experimentalSplitView, experimentalSidebarHoverLeft, experimentalSidebarHoverRight, experimentalApprovalSelect, experimentalSendTargetSelect, experimentalSmoothScrollFollow, experimentalDraftRewrite, experimentalComposerToolsFold]
+        onKeys: [experimentalSplitView, experimentalSidebarHoverLeft, experimentalSidebarHoverRight, experimentalApprovalSelect, experimentalSendTargetSelect, experimentalSmoothScrollFollow, experimentalDraftRewrite, draftRewriteStyleNonDefault, experimentalComposerToolsFold]
         members:
           - id: splitView
             labelKey: settings.splitView
@@ -495,6 +495,10 @@ groups:
           # tl1487 二组④：可选→推荐。
           - id: draftRewrite
             labelKey: settings.draftRewrite
+            tier: recommended
+          # tl2596：改写风格四选一（草稿优化正下方；不改开关；非法值回默认）。
+          - id: draftRewriteStyle
+            labelKey: settings.draftRewriteStyle
             tier: recommended
           # tl2595：editResend 成员行随「运行中编辑重发」实验退役出卡
           # （运行中编辑恒拒绝，键消亡）。
