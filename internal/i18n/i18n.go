@@ -659,6 +659,7 @@ type Messages struct {
 	ProviderErrAuthRejected        string // 401 — a key was sent but the server rejected it
 	ProviderErrModelFormatMismatch string // provider rejected the model on the selected wire format
 	ProviderErrOpenCodeGoGrokRoute string // recovery hint for OpenCode Go Grok routing
+	ProviderErrModelUnsupported    string // the requested model is not served on this connection; switch model
 	ProviderErrQuotaExhaustedFmt   string // provider name, actual HTTP status
 	ProviderErrReasonMissing       string
 	SearchSourcesNotProvided       string

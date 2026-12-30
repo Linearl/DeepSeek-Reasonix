@@ -70,14 +70,11 @@ func explainError(err error) error {
 			}
 			return &explainedError{msg: providerFailureMessage(label, apiErr, msg), cause: err}
 		}
-		msg := i18n.M.ProviderStatusMessage(apiErr.Status)
-		if msg == "" {
+		category := i18n.M.ProviderStatusMessage(apiErr.Status)
+		if category == "" {
 			return err
 		}
-		if reason := apiErrorReason(apiErr); reason != "" {
-			msg = fmt.Sprintf("%s\n%s", msg, reason)
-		}
-		return &explainedError{msg: providerFailureMessage(label, apiErr, msg), cause: err}
+		return &explainedError{msg: providerFailureMessage(label, apiErr, requestRejectionMessage(apiErr, category)), cause: err}
 	}
 	var authErr *provider.AuthError
 	if errors.As(err, &authErr) {
@@ -160,6 +157,47 @@ func modelFormatMismatchReason(reason string) bool {
 	return strings.Contains(lower, "model") && strings.Contains(lower, "not supported for format")
 }
 
+// requestRejectionStatus reports the statuses whose category line is a guess
+// about the request rather than the cause itself: 400 and 422 name a body or
+// parameter the server refused, and 404 doubles as "model not found" on
+// OpenAI-shaped APIs. On these the server's own message leads when present.
+// 401/402/429 stay category-first on purpose: 401 bodies echo credentials and
+// are only shown scrubbed in the AuthError branch, and 402/429 category lines
+// are accurate diagnoses, not misdirection.
+func requestRejectionStatus(status int) bool {
+	return status == 400 || status == 404 || status == 422
+}
+
+// requestRejectionMessage composes the explanation for a request the server
+// refused. The category line is a status-keyed guess; the server's message is
+// the cause, so a readable one leads and the category line steps back to a
+// supplement (tl2609: "Unsupported model mimo-v2.5" was shown as "likely a
+// bug — please report it"). A body without a readable message — empty,
+// non-JSON, blank — keeps the category line first with the clamped raw body
+// as the diagnostic. A model the connection does not serve gets the
+// switch-model step in place of the category line: the fix is the chat model
+// picker, not a bug report.
+func requestRejectionMessage(apiErr *provider.APIError, category string) string {
+	headline := ""
+	if requestRejectionStatus(apiErr.Status) {
+		headline = providerStructuredReason(apiErr.Body)
+	}
+	if headline == "" {
+		if reason := apiErrorReason(apiErr); reason != "" {
+			return category + "\n" + reason
+		}
+		return category
+	}
+	if provider.ModelUnsupportedReason(headline) {
+		category = i18n.M.ProviderErrModelUnsupported
+	}
+	msg := headline + "\n" + category
+	if extra := apiErrorExtras(apiErr); extra != "" {
+		msg += "\n" + extra
+	}
+	return msg
+}
+
 // apiErrorReason returns the provider's verbatim reason for a failed request —
 // the localized line names the category, the body names the actual cause
 // (context-length exceeded, unpaired tool_calls, a relay's "no available
@@ -172,6 +210,17 @@ func apiErrorReason(e *provider.APIError) string {
 	if reason := providerBodyReason(e.Body); reason != "" {
 		details = append(details, reason)
 	}
+	if extra := apiErrorExtras(e); extra != "" {
+		details = append(details, extra)
+	}
+	return strings.Join(details, "\n")
+}
+
+// apiErrorExtras is the request-side diagnostic that accompanies any body
+// reason — the provider trace id and the resolved tool identity — with no
+// body text, so a promoted headline can carry them without repeating itself.
+func apiErrorExtras(e *provider.APIError) string {
+	details := make([]string, 0, 2)
 	if traceID := strings.TrimSpace(e.TraceID); traceID != "" {
 		details = append(details, "Trace ID: "+clampRunes(traceID, 200))
 	}
@@ -216,10 +265,12 @@ func redactAuthReason(s string) string {
 	return secrets.RedactCredentials(s)
 }
 
-// providerBodyReason pulls the human reason from an OpenAI/Anthropic-shaped
-// error body ({"error":{"message":…}}) or MiniMax's base_resp envelope,
-// falling back to the trimmed raw body.
-func providerBodyReason(body string) string {
+// providerStructuredReason returns only the server's own error-message field
+// from an OpenAI/Anthropic-shaped body ({"error":{"message":…}}) or MiniMax's
+// base_resp envelope, clamped. It returns "" for anything else — empty,
+// non-JSON, or JSON without such a field — because a raw body is a
+// diagnostic, not a headline.
+func providerStructuredReason(body string) string {
 	if body == "" {
 		return ""
 	}
@@ -231,13 +282,26 @@ func providerBodyReason(body string) string {
 			StatusMsg string `json:"status_msg"`
 		} `json:"base_resp"`
 	}
-	if json.Unmarshal([]byte(body), &parsed) == nil {
-		switch {
-		case parsed.Error.Message != "":
-			return clampRunes(parsed.Error.Message, 800)
-		case parsed.BaseResp.StatusMsg != "":
-			return clampRunes(parsed.BaseResp.StatusMsg, 800)
-		}
+	if json.Unmarshal([]byte(body), &parsed) != nil {
+		return ""
+	}
+	switch {
+	case strings.TrimSpace(parsed.Error.Message) != "":
+		return clampRunes(strings.TrimSpace(parsed.Error.Message), 800)
+	case strings.TrimSpace(parsed.BaseResp.StatusMsg) != "":
+		return clampRunes(strings.TrimSpace(parsed.BaseResp.StatusMsg), 800)
+	}
+	return ""
+}
+
+// providerBodyReason is the structured reason when the body carries one, else
+// the trimmed raw body (clamped), so an unparseable body still shows up.
+func providerBodyReason(body string) string {
+	if reason := providerStructuredReason(body); reason != "" {
+		return reason
+	}
+	if body == "" {
+		return ""
 	}
 	return clampRunes(body, 800)
 }
