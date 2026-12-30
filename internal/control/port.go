@@ -71,9 +71,11 @@ type TurnControl interface {
 	SubmitDeliveryRecovery(display, input string)
 	SubmitInvocationDisplay(display, input string, invocations []InvocationRequest)
 	SubmitEditedDisplay(display, input, original string)
-	// tl2595：EditAndResend（tl1544「运行中编辑重发」原子编排）随实验退役
-	// 出接口——回合运行中编辑入口恒为拒绝现状，运行中的提交一律走既有
-	// parked 排队面，绝不自动停轮（退役钉见 edit_resend_retired_tl2595_test.go）。
+	// tl2595：EditAndResend（tl1544「运行中编辑重发」原子编排：三级终止升级
+	// + 清 parked 队列 + fork 截断 + 原子重发）随实验退役出接口——回合运行中
+	// 编辑入口恒为拒绝现状，运行中的提交一律走既有 parked 排队面（其优雅让轮
+	// 为 tl1544 之前的排队语义，非本实验遗产；退役钉见
+	// edit_resend_retired_tl2595_test.go）。
 	SubmitHTTP(input string)
 	SubmitHTTPFormat(input, format string)
 	SubmitUserTurn(input, display string)
