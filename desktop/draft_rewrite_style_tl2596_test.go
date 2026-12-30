@@ -63,6 +63,24 @@ func TestDesktopSettingsDefaultDraftRewriteStyleEmpty(t *testing.T) {
 	}
 }
 
+// 手写非法值不得进视图：双视图 readback 归一化后出视图（单选显示与灯谓词
+// 只见合法值），改写请求面同样归一——同一配置三处消费口径一致。
+func TestDesktopSettingsNormalizeDraftRewriteStyleReadback(t *testing.T) {
+	isolateDesktopUserDirs(t)
+	writeDraftRewriteStyleForTest(t, "garry_tan")
+
+	app := NewApp()
+	if got := app.DesktopStartupSettings().ExperimentalDraftRewriteStyle; got != "" {
+		t.Fatalf("startup snapshot must normalize a hand-edited style to empty, got %q", got)
+	}
+	if got := app.Settings().ExperimentalDraftRewriteStyle; got != "" {
+		t.Fatalf("settings view must normalize a hand-edited style to empty, got %q", got)
+	}
+	if got := app.resolveDraftRewriteStyle(); got != "" {
+		t.Fatalf("the rewrite path must normalize a hand-edited style to empty, got %q", got)
+	}
+}
+
 // 改写路径现读面：合法值原样返回；手写非法值（绕过 setter 直写配置文件）
 // 归一回空串（默认行为）；字段缺省同样空串。
 func TestResolveDraftRewriteStyleNormalizesAtReadTime(t *testing.T) {

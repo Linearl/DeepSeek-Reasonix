@@ -131,8 +131,9 @@ const labDefaultSrc = read("lab/labLayoutDefault.ts");
   ok(typeof pred === "function", "draftRewriteStyleNonDefault predicate registered in labLightKeys");
   eq(pred({ experimentalDraftRewriteStyle: "" }), false, "empty style does not light the card");
   eq(pred({}), false, "missing field (fresh install) does not light the card");
-  eq(pred({ experimentalDraftRewriteStyle: "garry_tan" }), false, "an unknown id does not light the card (falls back to default)");
   eq(pred({ experimentalDraftRewriteStyle: "lauren_tan" }), true, "a non-default style lights the card");
+  // 注：快照侧已 Normalize（Go 视图填充折回非法值），谓词只见合法值——
+  // 「非空即亮」在此前提下与「非默认风格即亮」逐值等价。
 }
 
 // ── [4] 设置面行源码钉 ──────────────────────────────────────────────────
@@ -159,9 +160,10 @@ const labDefaultSrc = read("lab/labLayoutDefault.ts");
 // ── [5] 双视图 readback ─────────────────────────────────────────────────
 {
   const { settingsReadback } = await import("./settings-readback");
-  const rb = settingsReadback("ExperimentalDraftRewriteStyle", "cfg.Agent.ExperimentalDraftRewriteStyle");
-  ok(rb.startup, "boot snapshot assigns ExperimentalDraftRewriteStyle exactly once");
-  ok(rb.full, "full settings view assigns ExperimentalDraftRewriteStyle exactly once");
+  // 出视图即归一化：手写非法值折回空串，单选显示与灯谓词只见合法值。
+  const rb = settingsReadback("ExperimentalDraftRewriteStyle", "config.NormalizeDraftRewriteStyle(cfg.Agent.ExperimentalDraftRewriteStyle)");
+  ok(rb.startup, "boot snapshot assigns the normalized style exactly once");
+  ok(rb.full, "full settings view assigns the normalized style exactly once");
 }
 
 // ── [6] 桥接与 mock；改写请求桥签名不变 ─────────────────────────────────
