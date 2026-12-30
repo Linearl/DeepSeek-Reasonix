@@ -259,9 +259,11 @@ console.log("\ntask 940 composer approval-select dropdown");
   // 演进（同一演进授权）。
   // 任务 959：①tableWrap、②sendTargetSelect 先后入卡——pin 改前缀形式
   // （不带行尾 ]，后续成员入卡不再破本 pin）。任务 1072：renderArtifact
-  // 整功能移除出卡，前缀收回到 approvalSelect 后的 tableWrap。
-  ok(yamlText.includes("experimentalApprovalSelect, experimentalTableWrap") &&
-     labDefault.includes('"experimentalApprovalSelect", "experimentalTableWrap"'),
+  // 整功能移除出卡，前缀收回到 approvalSelect 后的 tableWrap。tl2594：
+  // tableWrap 灯键随开关退役出卡，前缀改钉 approvalSelect 后的
+  // sendTargetSelect（同为 959 族，紧邻关系不变）。
+  ok(yamlText.includes("experimentalApprovalSelect, experimentalSendTargetSelect") &&
+     labDefault.includes('"experimentalApprovalSelect", "experimentalSendTargetSelect"'),
     "④ layout data: the viewLayout card light covers the new key in yaml AND the built-in default");
   ok(yamlText.includes("- id: approvalSelect") &&
      labDefault.includes('{ id: "approvalSelect", labelKey: "settings.approvalSelect", tier: "recommended" }'),

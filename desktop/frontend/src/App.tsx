@@ -1843,7 +1843,7 @@ export default function App() {
   }, []);
 
   const applyDesktopPreferences = useCallback(
-    (settings: Pick<SettingsView, "desktopTheme" | "desktopThemeStyle" | "desktopTerminalTheme" | "desktopLayoutStyle" | "desktopLanguage" | "checkUpdates" | "statusBarStyle" | "statusBarItems" | "conversationWidth" | "quickCommands"> & { autopilot?: boolean; reasoningDisplayMode?: string; reasoningDisplayModeExplicit?: boolean; experimentalRestartUpdate?: boolean; experimentalSessionMonitor?: boolean; experimentalSplitView?: boolean; experimentalFeedback?: boolean; experimentalTodoSidebar?: boolean; experimentalPromptHistoryPicker?: boolean; experimentalQuestionSearch?: boolean; experimentalCompletionSummary?: boolean; experimentalQuickCommands?: boolean; experimentalMimoTts?: boolean; experimentalTabCompress?: boolean; tabPermissionIndicator?: string; experimentalCollabGroupView?: boolean; experimentalCollabHub?: boolean; experimentalSessionCollabAutoFold?: boolean; experimentalTrajectoryView?: boolean; experimentalSidebarHoverLeft?: boolean; experimentalSidebarHoverRight?: boolean; experimentalApprovalSelect?: boolean; experimentalTableWrap?: boolean; experimentalSendTargetSelect?: boolean; experimentalSmoothScrollFollow?: boolean; experimentalWorkflowPanel?: boolean; experimentalWorkflowTemplates?: boolean; experimentalPerfMonitor?: boolean; experimentalDraftRewrite?: boolean; experimentalEditResend?: boolean; experimentalComposerToolsFold?: boolean; goalBudgetConfirm?: boolean; goalTokenBudget?: number; experimentalCacheTuning?: boolean; maxCachedTabs?: number; historyBodyBudgetMb?: number; markdownBudgetMb?: number; experimentalActiveTabResident?: boolean }) => {
+    (settings: Pick<SettingsView, "desktopTheme" | "desktopThemeStyle" | "desktopTerminalTheme" | "desktopLayoutStyle" | "desktopLanguage" | "checkUpdates" | "statusBarStyle" | "statusBarItems" | "conversationWidth" | "quickCommands"> & { autopilot?: boolean; reasoningDisplayMode?: string; reasoningDisplayModeExplicit?: boolean; experimentalRestartUpdate?: boolean; experimentalSessionMonitor?: boolean; experimentalSplitView?: boolean; experimentalFeedback?: boolean; experimentalTodoSidebar?: boolean; experimentalPromptHistoryPicker?: boolean; experimentalQuestionSearch?: boolean; experimentalCompletionSummary?: boolean; experimentalQuickCommands?: boolean; experimentalMimoTts?: boolean; experimentalTabCompress?: boolean; tabPermissionIndicator?: string; experimentalCollabGroupView?: boolean; experimentalCollabHub?: boolean; experimentalSessionCollabAutoFold?: boolean; experimentalTrajectoryView?: boolean; experimentalSidebarHoverLeft?: boolean; experimentalSidebarHoverRight?: boolean; experimentalApprovalSelect?: boolean; experimentalSendTargetSelect?: boolean; experimentalSmoothScrollFollow?: boolean; experimentalWorkflowPanel?: boolean; experimentalWorkflowTemplates?: boolean; experimentalPerfMonitor?: boolean; experimentalDraftRewrite?: boolean; experimentalEditResend?: boolean; experimentalComposerToolsFold?: boolean; goalBudgetConfirm?: boolean; goalTokenBudget?: number; experimentalCacheTuning?: boolean; maxCachedTabs?: number; historyBodyBudgetMb?: number; markdownBudgetMb?: number; experimentalActiveTabResident?: boolean }) => {
       const nextTheme = normalizeThemePreference(settings.desktopTheme);
       const nextStyle = normalizeThemeStyleForTheme(settings.desktopThemeStyle, nextTheme);
       applyConfiguredBaseAppearance(nextTheme, nextStyle);
@@ -1909,10 +1909,9 @@ export default function App() {
         // 任务 940: composer 权限选择器形态二选一（default-false — 铁律 2，
         // off 时 composer 权限区与引入前逐字节一致）；保存即换态免重启。
         approvalSelect: settings.experimentalApprovalSelect ?? false,
-        // 任务 959 ①：对话表格按栏宽自动换行（default-false — 铁律 2，
-        // off 时转录表格与引入前逐字节一致）；保存即换态免重启。
-        tableWrap: settings.experimentalTableWrap ?? false,
-        // 任务 959 ②：composer 发送目标选择器形态二选一（default-false —
+        // 任务 959 ①（表格按栏宽换行）：tl2594 随开关退役——换行恒开由 CSS
+        // 直接承担，无 flag 可 apply（旧配置值忽略，deprecated 清单承接）。
+        // 任务 959 ②：composer 发送目标选择器形态二选一（default-false — 铁律 2，
         // 铁律 2，off 时三按钮组与引入前逐字节一致）；保存即换态免重启。
         sendTargetSelect: settings.experimentalSendTargetSelect ?? false,
         // tl 1165：流式滚动平滑跟随（default-false — 铁律 2，off 时每次流式

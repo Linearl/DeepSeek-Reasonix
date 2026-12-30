@@ -2924,8 +2924,8 @@ export interface DesktopStartupSettingsView {
   experimentalApprovalSelect?: boolean;
   // tl1796 r2：experimentalAutopilotComposer（tl1796 一期显隐门字段）随撤
   // 开关退役——autopilot 档恒显（composer 模式条第四档无门）。
-  /** 对话 markdown 表格按栏宽自动换行（任务 959 ①）：off（默认）= 宽表横滚布局不变，on = 单元格随当前栏宽换行（分栏拖窄后随新宽度重排）；纯前端门，保存即生效。 */
-  experimentalTableWrap?: boolean;
+  // 任务 959 ①（experimentalTableWrap）：tl2594 随开关退役——表格按栏宽换行恒开，
+  // 线面类型不再携带该字段。
   /** composer 发送目标选择器形态二选一（任务 959 ②）：off（默认）= 三按钮组（左栏/右栏/同时发送）不变，on = 下拉框（复用 940 形态机制）；纯前端门，保存即生效。 */
   experimentalSendTargetSelect?: boolean;
   /** 流式滚动平滑跟随（tl 1165，DSH ScrollFollow 同款四条防线）：off（默认）= 每次流式尾部写入瞬移定位不变，on = 原生平滑 scrollTo（未完成目标不发新请求/手势取消/reduced-motion 退化）；纯前端门，保存即生效。 */

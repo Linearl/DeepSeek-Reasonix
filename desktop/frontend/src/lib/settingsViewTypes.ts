@@ -101,10 +101,8 @@ export interface SettingsView {
   // 任务 940: composer permission-tier picker form (button group vs compact
   // dropdown); default off, pure frontend gate — settings save re-applies.
   experimentalApprovalSelect?: boolean;
-  // 任务 959 ①: transcript markdown-table re-flow (off = wide-table
-  // horizontal scroll unchanged, on = cells wrap to the pane width);
-  // default off, pure frontend gate — settings save re-applies.
-  experimentalTableWrap?: boolean;
+  // 任务 959 ①（experimentalTableWrap）：tl2594 随开关退役——视图不再携带
+  // 该字段（换行恒开；旧 false 不得经视图回灌）。
   // 任务 959 ②: composer split-pane send-target picker form (button group
   // vs dropdown, task-940 mechanism reused); default off, pure frontend
   // gate — settings save re-applies.

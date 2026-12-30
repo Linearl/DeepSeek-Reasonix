@@ -131,12 +131,13 @@ func TestCountLabNonDefaultByGroup(t *testing.T) {
 	}
 
 	// Flipping switches across groups produces exact per-group counts with zero content/paths.
+	// tl2594：tableWrap 计数行随「表格按栏宽换行」开关退役（键消亡，恒开不计
+	// 非默认）——ui 组期望 3 → 2。
 	cfg := config.Default()
 	cfg.Agent.ExperimentalFullAccess = false             // automation (+1; default is true)
 	cfg.Agent.ExperimentalDecisionPatterns = true        // automation (+1)
 	cfg.Agent.ExperimentalProactiveCompact = true        // efficiency (+1)
 	cfg.Desktop.ExperimentalSplitView = true             // ui (+1)
-	cfg.Desktop.ExperimentalTableWrap = true             // ui (+1)
 	cfg.Desktop.ExperimentalComposerToolsFold = true     // ui (+1)
 	cfg.Desktop.TasklistDBPath = `C:\Users\secret\tl.db` // observability (+1, path NEVER appears)
 	cfg.Desktop.ExperimentalCDPDebugPort = true          // dev-debug (+1)
@@ -146,7 +147,7 @@ func TestCountLabNonDefaultByGroup(t *testing.T) {
 	want := map[string]int{
 		"automation":    2,
 		"efficiency":    1,
-		"ui":            3,
+		"ui":            2,
 		"observability": 1,
 		"dev-debug":     1,
 		"storage":       1,
