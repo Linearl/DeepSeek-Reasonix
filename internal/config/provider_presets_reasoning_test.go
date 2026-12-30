@@ -21,12 +21,13 @@ func TestCuratedProviderPresetDeepSeekReasoningProtocolScope(t *testing.T) {
 		{ref: "opencode-go/deepseek-v4-pro", want: ReasoningProtocolDeepSeek},
 		{ref: "opencode-go/deepseek-v4-flash", want: ReasoningProtocolDeepSeek},
 		{ref: "ollama-cloud/deepseek-v4-pro", want: ReasoningProtocolDeepSeek},
-		{ref: "ollama-cloud/deepseek-v4-flash", want: ReasoningProtocolDeepSeek},
+		{ref: "ollama-cloud/deepseek-v4.1-flash", want: ReasoningProtocolDeepSeek},
 		{ref: "novita/deepseek/deepseek-v4-pro"},
-		{ref: "novita/deepseek/deepseek-v4-flash"},
+		{ref: "novita/deepseek/deepseek-v4.1-flash"},
 		{ref: "gmi/deepseek-ai/DeepSeek-V4-Pro"},
 		{ref: "gmi/deepseek-ai/DeepSeek-V4-Flash"},
-		{ref: "nvidia/deepseek-ai/deepseek-v4-pro"},
+		// tl2608: NIM no longer hosts DeepSeek; the prefixed-name rows above
+		// still cover the no-protocol expectation for gateway catalogs.
 		{ref: "vercel-ai-gateway/deepseek/deepseek-v4-pro"},
 	}
 	for _, tc := range tests {

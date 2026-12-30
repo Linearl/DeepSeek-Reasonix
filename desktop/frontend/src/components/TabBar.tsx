@@ -154,8 +154,7 @@ function measureTabStripAvailWidth(bar: HTMLElement, strip: HTMLElement): number
   return Math.max(0, Math.round(avail));
 }
 
-// tl1797：tabDisplayTitle/tabFullTitle 迁 lib/tabHoverCard.ts（原位删除，
-// import 承接——标签条与悬停卡片同一事实源，不复制两份标题拼接逻辑）。
+// tl1797：tabDisplayTitle/tabFullTitle 迁 lib/tabHoverCard.ts（标签条与悬停卡片同一事实源）。
 
 function tabMode(tab: TabMeta): Mode {
   return normalizeMode(tab.mode);
@@ -193,12 +192,10 @@ function projectAccentStyle(color?: string): CSSProperties | undefined {
 }
 
 export const TabBar = memo(function TabBar({ tabs, activeTabId, onTabChange, onTabClose, onTabsClose, onTabStopAndClose, onTabsReorder, onNewTab, onOpenPalette, commandCompact = false, revealActiveSignal = 0, splitTabId = null, onToggleSplit, onFetchLastSessionWorkspace, onNewTabInWorkspace, onFetchTabHoverInfo, logDirectory }: TabBarProps) {
-  // Task 70-1: the split is an experiment - with the switch off the menu below is
-  // exactly the pre-split list.
+  // Task 70-1: the split is an experiment; switch off = the pre-split menu list.
   const [splitViewEnabled, setSplitViewEnabled] = useState(isSplitViewEnabled());
   useEffect(() => onSplitViewEnabledChange(setSplitViewEnabled), []);
-  // 任务 506：压缩开关走 lab 模块门（设置保存即重放快照，无需重启），
-  // 关闭时 tier 恒为 0，不注入任何行内样式。
+  // 任务 506：压缩开关走 lab 模块门；关闭时 tier 恒为 0，不注入任何行内样式。
   const [tabCompressEnabled, setTabCompressEnabled] = useState(labFlagEnabled("tabCompress"));
   useEffect(() => onLabFlagsChange(() => setTabCompressEnabled(labFlagEnabled("tabCompress"))), []);
   // 任务 651：标签权限指示三档（badge | off | background，默认 badge）。

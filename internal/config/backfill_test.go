@@ -431,8 +431,8 @@ func TestLoadForEditAppliesLegacyQwenContextWindowMigration(t *testing.T) {
 	if !ok || got.ContextWindow != 1_000_000 {
 		t.Fatalf("loaded qwen-cn = %+v, want context_window 1000000", got)
 	}
-	if resolved, ok := loaded.ResolveModel("qwen-cn/glm-5"); !ok || resolved.ContextWindow != 202_752 {
-		t.Fatalf("resolved qwen-cn/glm-5 = %+v/%v, want context_window 202752", resolved, ok)
+	if resolved, ok := loaded.ResolveModel("qwen-cn/qwen3-max-2026-01-23"); !ok || resolved.ContextWindow != 262_144 { // tl2608: overrides ride the untouched catalog
+		t.Fatalf("resolved qwen-cn/qwen3-max-2026-01-23 = %+v/%v, want context_window 262144", resolved, ok)
 	}
 
 	var disk Config
