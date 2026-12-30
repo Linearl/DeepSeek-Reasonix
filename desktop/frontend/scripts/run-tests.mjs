@@ -236,6 +236,17 @@ for (const name of suites) {
       const partial = classifyResults(ranSuites, failures, baseline);
       writeReportIfRequested(partial);
       printClassificationReport("run-tests", partial, baseline);
+      const ran = ranSuites.length;
+      const remaining = suites.length - ran;
+      if (remaining > 0) {
+        // Compare counts directly: 50/101 is below half even though it rounds to 50%.
+        const warning = ran < remaining ? "⚠ " : "";
+        const percent = Math.floor((100 * ran) / suites.length);
+        console.error(
+          `${warning}run-tests: ABORTED EARLY — ran ${ran}/${suites.length} suites (${percent}%); ` +
+            `${remaining} suite(s) NOT run. Re-run with --keep-going for the full picture.`,
+        );
+      }
       process.exit(result.status ?? 1);
     }
   }
