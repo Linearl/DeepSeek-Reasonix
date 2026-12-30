@@ -8,7 +8,7 @@ const ForkNoticeDialog = lazy(() => import("./components/ForkNoticeDialog").then
 import type { ForkNoticeState } from "./lib/bridge";
 import { batchClosePolicy } from "./lib/tabClosePolicy";
 import { useManagementWorkspace } from "./lib/useManagementWorkspace";
-import { loadSplitState, persistSplitState, type SplitState } from "./lib/splitView";
+import { useSplitView } from "./lib/useSplitView";
 import { setSettingsOpenHook, useAppNavigationStore } from "./store/appNavigation";
 // tl1791：设置页深链（#settings/lab/<卡id>）——开面板半边（解析+落位+关页
 // 清 hash）收在本装配层；面板已挂载时的重定位半边在 SettingsPanel。
@@ -507,7 +507,7 @@ import { setMimoTtsEnabled } from "./lib/mimoTtsPreference";
 // (the old push lived in a hook with zero production callers).
 import { applyCacheTuningFromSettings } from "./lib/cacheTuningEntry";
 import { continueDelivery } from "./lib/deliveryContinue";
-import { activateGoalAndSubmitOnTab } from "./lib/goalSubmit";
+import { activateGoalAndSubmitOnTab, type InitialGoal } from "./lib/goalSubmit";
 import { isChannelSession, taskSessionIDFromPath } from "./app-runtime/sidebarImProjection";
 import { useComposerInsertOwner } from "./app-runtime/useComposerInsert";
 import { isMacOSWorkbenchSidebarTitlebar, normalizeDesktopPlatform } from "./lib/desktopPlatform";
@@ -1003,7 +1003,7 @@ export default function App() {
   const [recentClosedTabs, setRecentClosedTabs] = useState<RecentClosedTab[]>([]);
   // Split view (task 70). Closed by default: while secondaryTabId is null the layout
   // renders exactly one transcript, byte-for-byte as before.
-  const [splitState, setSplitState] = useState<SplitState>(loadSplitState);
+  const { splitState, splitTarget, setSplitTarget, toggleSplit, onTabClosed } = useSplitView();
   // Task 70-5: the topicbar shows one title per pane. The secondary pane's title
   // travels through the split store (the topicbar sits under the shell and does not
   // receive the split state).
@@ -1051,9 +1051,6 @@ export default function App() {
     setSplitPaneTitle(text ? { text, hover: (meta?.topicTitle ?? "").trim() || text } : null);
   }, [splitState.secondaryTabId, tabMetas]);
   const splitTabId = splitState.secondaryTabId;
-  // Which pane the composer targets while a split is open (task 70, B). It defaults
-  // to the primary pane, matching focusedPane's default.
-  const [splitTarget, setSplitTarget] = useState<"primary" | "secondary" | "both">("primary");
   // Task 247: the split width is remembered as one of three fixed preview
   // tiers (40/50/60%), not a free two-pane ratio. The fraction is the file
   // preview's INTRUSION into the session area — preview width = container
@@ -1843,7 +1840,7 @@ export default function App() {
   }, []);
 
   const applyDesktopPreferences = useCallback(
-    (settings: Pick<SettingsView, "desktopTheme" | "desktopThemeStyle" | "desktopTerminalTheme" | "desktopLayoutStyle" | "desktopLanguage" | "checkUpdates" | "statusBarStyle" | "statusBarItems" | "conversationWidth" | "quickCommands"> & { autopilot?: boolean; reasoningDisplayMode?: string; reasoningDisplayModeExplicit?: boolean; experimentalRestartUpdate?: boolean; experimentalSessionMonitor?: boolean; experimentalSplitView?: boolean; experimentalFeedback?: boolean; experimentalTodoSidebar?: boolean; experimentalPromptHistoryPicker?: boolean; experimentalQuestionSearch?: boolean; experimentalCompletionSummary?: boolean; experimentalQuickCommands?: boolean; experimentalMimoTts?: boolean; experimentalTabCompress?: boolean; tabPermissionIndicator?: string; experimentalCollabGroupView?: boolean; experimentalCollabHub?: boolean; experimentalSessionCollabAutoFold?: boolean; experimentalTrajectoryView?: boolean; experimentalSidebarHoverLeft?: boolean; experimentalSidebarHoverRight?: boolean; experimentalApprovalSelect?: boolean; experimentalTableWrap?: boolean; experimentalSendTargetSelect?: boolean; experimentalSmoothScrollFollow?: boolean; experimentalWorkflowPanel?: boolean; experimentalWorkflowTemplates?: boolean; experimentalPerfMonitor?: boolean; experimentalDraftRewrite?: boolean; experimentalEditResend?: boolean; experimentalComposerToolsFold?: boolean; goalBudgetConfirm?: boolean; goalTokenBudget?: number; experimentalCacheTuning?: boolean; maxCachedTabs?: number; historyBodyBudgetMb?: number; markdownBudgetMb?: number; experimentalActiveTabResident?: boolean }) => {
+    (settings: Pick<SettingsView, "desktopTheme" | "desktopThemeStyle" | "desktopTerminalTheme" | "desktopLayoutStyle" | "desktopLanguage" | "checkUpdates" | "statusBarStyle" | "statusBarItems" | "conversationWidth" | "quickCommands"> & { autopilot?: boolean; reasoningDisplayMode?: string; reasoningDisplayModeExplicit?: boolean; experimentalRestartUpdate?: boolean; experimentalSessionMonitor?: boolean; experimentalSplitView?: boolean; experimentalFeedback?: boolean; experimentalTodoSidebar?: boolean; experimentalPromptHistoryPicker?: boolean; experimentalQuestionSearch?: boolean; experimentalCompletionSummary?: boolean; experimentalQuickCommands?: boolean; experimentalMimoTts?: boolean; experimentalTabCompress?: boolean; tabPermissionIndicator?: string; experimentalCollabGroupView?: boolean; experimentalCollabHub?: boolean; experimentalSessionCollabAutoFold?: boolean; experimentalTrajectoryView?: boolean; experimentalSidebarHoverLeft?: boolean; experimentalSidebarHoverRight?: boolean; experimentalApprovalSelect?: boolean; experimentalSendTargetSelect?: boolean; experimentalSmoothScrollFollow?: boolean; experimentalWorkflowPanel?: boolean; experimentalWorkflowTemplates?: boolean; experimentalPerfMonitor?: boolean; experimentalDraftRewrite?: boolean; experimentalEditResend?: boolean; experimentalComposerToolsFold?: boolean; goalBudgetConfirm?: boolean; goalTokenBudget?: number; experimentalCacheTuning?: boolean; maxCachedTabs?: number; historyBodyBudgetMb?: number; markdownBudgetMb?: number; experimentalActiveTabResident?: boolean }) => {
       const nextTheme = normalizeThemePreference(settings.desktopTheme);
       const nextStyle = normalizeThemeStyleForTheme(settings.desktopThemeStyle, nextTheme);
       applyConfiguredBaseAppearance(nextTheme, nextStyle);
@@ -1909,10 +1906,9 @@ export default function App() {
         // 任务 940: composer 权限选择器形态二选一（default-false — 铁律 2，
         // off 时 composer 权限区与引入前逐字节一致）；保存即换态免重启。
         approvalSelect: settings.experimentalApprovalSelect ?? false,
-        // 任务 959 ①：对话表格按栏宽自动换行（default-false — 铁律 2，
-        // off 时转录表格与引入前逐字节一致）；保存即换态免重启。
-        tableWrap: settings.experimentalTableWrap ?? false,
-        // 任务 959 ②：composer 发送目标选择器形态二选一（default-false —
+        // 任务 959 ①（表格按栏宽换行）：tl2594 随开关退役——换行恒开由 CSS
+        // 直接承担，无 flag 可 apply（旧配置值忽略，deprecated 清单承接）。
+        // 任务 959 ②：composer 发送目标选择器形态二选一（default-false — 铁律 2，
         // 铁律 2，off 时三按钮组与引入前逐字节一致）；保存即换态免重启。
         sendTargetSelect: settings.experimentalSendTargetSelect ?? false,
         // tl 1165：流式滚动平滑跟随（default-false — 铁律 2，off 时每次流式
@@ -2073,13 +2069,10 @@ export default function App() {
     displayText: string,
     submitText?: string,
     structured?: StructuredInvocationSubmit,
-    initialGoal?: {
-      goal: string;
-      collaborationMode: CollaborationMode;
-      toolApprovalMode: ToolApprovalMode;
-    },
+    initialGoal?: InitialGoal,
     awaitReceipt?: boolean,
     refSummary?: string,
+    composerStarted?: number,
   ) => Promise<SendTurnOutcome | undefined>>(async () => undefined);
   const rightDockDetailActive = rightDockMode !== "context" && workspacePreviewActive;
   // tl1108 方案 E: width is three-state. No open file ⇒ the narrow 246px rail;
@@ -3055,7 +3048,7 @@ export default function App() {
   }, []);
   // handleSend reserves only commands that need a desktop-native UI action.
   const handleSend = useCallback(
-    async (displayText: string, submitText = displayText, requestedTabId = activeTabId, structured?: StructuredInvocationSubmit, refSummary?: string) => {
+    async (displayText: string, submitText = displayText, requestedTabId = activeTabId, structured?: StructuredInvocationSubmit, refSummary?: string, composerStarted?: number) => {
       const sourceTabId = requestedTabId || activeTabId;
       if (!sourceTabId) throw new Error(t("composer.workspaceStarting"));
       const trimmed = displayText.trim();
@@ -3232,7 +3225,7 @@ export default function App() {
         goal,
       );
       if (!profileApplied) return;
-      await commitThenSendRef.current(sourceTabId, trimmed, submitText.trim(), structured, undefined, undefined, refSummary);
+      await commitThenSendRef.current(sourceTabId, trimmed, submitText.trim(), structured, undefined, undefined, refSummary, composerStarted);
     },
     [activeTabId, applyGoal, closeTransientOverlays, collaborationMode, composerProfile, controllerReady, goal, notice, runShellForTab,
       patchActivatedGoalForTab, setControllerComposerProfileForTab, switchModel, t, toolApprovalMode, showToast,
@@ -4285,6 +4278,7 @@ export default function App() {
       showToast(t("runtime.closeFailed"), "error");
       return false;
     }
+    onTabClosed(id);
     if (closedTabSnapshot) {
       setRecentClosedTabs((current) => pushRecentClosedTab(current, closedTabSnapshot, Date.now()));
     }
@@ -4309,7 +4303,7 @@ export default function App() {
     await refreshBackgroundRuntimes();
     setTabRevealSignal((signal) => signal + 1);
     return true;
-  }, [activeTabId, closeTab, closeTransientOverlays, refreshBackgroundRuntimes, refreshTabMetas, showToast, t, tabMetas]);
+  }, [activeTabId, closeTab, closeTransientOverlays, onTabClosed, refreshBackgroundRuntimes, refreshTabMetas, showToast, t, tabMetas]);
 
   // 任务 552:tab 集合变化后剪除「最近关闭」里已被重开的条目(按重开四元组
   // scope+workspaceRoot+topicId+sessionPath 判定,与 OpenTopicSession 的重开
@@ -4427,36 +4421,15 @@ export default function App() {
 
   const handleTabsClose = useCallback(async (ids: string[], nextActiveTabId?: string) => {
     closeTransientOverlays("tabs close");
-    // tl1441 ①：批量关闭分流——群聊 id 先走注册表摘除，剩余会话 id 才进
-    // 后端关闭链；nextActive 指向群聊 tab 时只改激活态，不碰 SwitchTab。
+    // tl2584：分屏会话可排在群聊和回放之后。两类注册表只会取消被移除项的
+    // 激活态，保留范围外的焦点；处理完全部类型再统一回到菜单目标。
     const channelIds = ids.filter((id) => isChannelTabId(id));
-    if (channelIds.length > 0) {
-      closeChannelTabs(channelIds);
-      if (nextActiveTabId && isChannelTabId(nextActiveTabId)) {
-        activateChannelTab(nextActiveTabId);
-        setTabRevealSignal((signal) => signal + 1);
-        return;
-      }
-    }
-    // tl1953 r2：子代理回放 id 同走注册表摘除；nextActive 指向回放 tab 时只改
-    // 激活态，不碰后端。
+    if (channelIds.length > 0) closeChannelTabs(channelIds);
     const replayIds = ids.filter((id) => isSubagentReplayTabId(id));
-    if (replayIds.length > 0) {
-      closeSubagentReplayTabs(replayIds);
-      if (nextActiveTabId && isSubagentReplayTabId(nextActiveTabId)) {
-        activateSubagentReplayTab(nextActiveTabId);
-        setTabRevealSignal((signal) => signal + 1);
-        return;
-      }
-    }
+    if (replayIds.length > 0) closeSubagentReplayTabs(replayIds);
     const currentIds = tabMetas.map((tab) => tab.id);
     const targets = ids.filter((id, index) => currentIds.includes(id) && ids.indexOf(id) === index);
-    if (targets.length === 0) {
-      if (channelIds.length > 0 || replayIds.length > 0) setTabRevealSignal((signal) => signal + 1);
-      return;
-    }
-    if (activeChannelTabIdState !== null) activateChannelTab(null);
-    if (activeSubagentReplayTabIdState !== null) activateSubagentReplayTab(null);
+    if (!targets.length && !channelIds.length && !replayIds.length) return;
     // Task 223: batch close (关闭右侧 / 关闭其他) inherits the fork's single-close
     // semantics (task 162): closing never blocks, active work detaches to the
     // background runtime. The old per-tab ActiveWorkForTab + pendingClose
@@ -4483,14 +4456,18 @@ export default function App() {
     if (detached > 0) {
       showToast(t("runtime.closedIntoBackground"), "info");
     }
-    if (nextActiveTabId && currentIds.includes(nextActiveTabId)) {
+    if (nextActiveTabId && isChannelTabId(nextActiveTabId)) {
+      activateChannelTab(nextActiveTabId);
+    } else if (nextActiveTabId && isSubagentReplayTabId(nextActiveTabId)) {
+      activateSubagentReplayTab(nextActiveTabId);
+    } else if (nextActiveTabId && currentIds.includes(nextActiveTabId)) {
       const selected = tabMetas.find((tab) => tab.id === nextActiveTabId);
       setTabMetas((current) => current.map((tab) => ({ ...tab, active: tab.id === nextActiveTabId })));
       void enqueueTabSwitch(nextActiveTabId, selected);
     }
-    await refreshTabMetas(undefined, { afterMutation: true });
+    if (targets.length > 0) await refreshTabMetas(undefined, { afterMutation: true });
     setTabRevealSignal((signal) => signal + 1);
-  }, [activeChannelTabIdState, activeSubagentReplayTabIdState, closeTransientOverlays, enqueueTabSwitch, finishTabClose, refreshTabMetas, showToast, t, tabMetas]);
+  }, [closeTransientOverlays, enqueueTabSwitch, finishTabClose, refreshTabMetas, showToast, t, tabMetas]);
 
   const handleTabsReorder = useCallback(async (ids: string[]) => {
     // tl1441 ①：群聊伪实体不进会话排序链——后端 reorder 只认会话 id，群聊
@@ -4599,18 +4576,12 @@ export default function App() {
     // tl1441 ①：群聊 tab 无转录面（数据源是 channel 消息流），不参与分屏。
     // tl1953 r2：子代理回放 tab 同口径（纯读面伪实体，不进分屏机器）。
     if (isChannelTabId(tabId) || isSubagentReplayTabId(tabId)) return;
-    setSplitState((current) => {
-      const next: SplitState = current.secondaryTabId === tabId
-        ? { ...current, secondaryTabId: null }
-        : { ...current, secondaryTabId: tabId };
-      persistSplitState(next);
-      return next;
-    });
-  }, []);
+    toggleSplit(tabId);
+  }, [toggleSplit]);
   // One composer, three targets (task 70, B). "both" starts the two sends in the
   // same tick on purpose: an A/B comparison whose runs are staggered by an await is
   // not comparing the same thing.
-  const handleComposerSend = useCallback(async (displayText: string, submitText = displayText, _tabId?: string, _structured?: StructuredInvocationSubmit, refSummary?: string) => {
+  const handleComposerSend = useCallback(async (displayText: string, submitText = displayText, _tabId?: string, _structured?: StructuredInvocationSubmit, refSummary?: string, composerStarted?: number) => {
     const secondary = splitState.secondaryTabId;
     if (secondary && splitTarget === "secondary") {
       await handleSend(displayText, submitText, secondary, undefined, refSummary);
@@ -4618,12 +4589,12 @@ export default function App() {
     }
     if (secondary && splitTarget === "both") {
       await Promise.all([
-        handleSend(displayText, submitText, activeTabIdRef.current ?? activeTabId, undefined, refSummary),
+        handleSend(displayText, submitText, activeTabIdRef.current ?? activeTabId, undefined, refSummary, composerStarted),
         handleSend(displayText, submitText, secondary, undefined, refSummary),
       ]);
       return;
     }
-    await handleSend(displayText, submitText, undefined, undefined, refSummary);
+    await handleSend(displayText, submitText, undefined, undefined, refSummary, composerStarted);
   }, [splitState.secondaryTabId, splitTarget, handleSend, activeTabId]);
 
   // Restart-and-update (task 81 / 129). Empty source dir uses InstallRoot/staging.
@@ -4892,11 +4863,7 @@ export default function App() {
     displayText: string,
     submitText?: string,
     structured?: StructuredInvocationSubmit,
-    initialGoal?: {
-      goal: string;
-      collaborationMode: CollaborationMode;
-      toolApprovalMode: ToolApprovalMode;
-    },
+    initialGoal?: InitialGoal,
     // tl1342②/③: opt-in receipt wait — only the banner resend channel pays
     // the settlement latency; every other caller keeps the historic
     // dispatch-issued resolution.
@@ -4904,6 +4871,7 @@ export default function App() {
     // tl2413（批 B）R2/A24：发送现场的气泡内即时摘要（Composer 一次产出），
     // 随乐观行挂载（refSummary 字段），不进模型输入。
     refSummary?: string,
+    composerStarted?: number,
   ) => {
     const sourceTab = tabMetas.find((tab) => tab.id === sourceTabId);
     if (!sourceTab) throw new Error(t("composer.workspaceStarting"));
@@ -4919,7 +4887,7 @@ export default function App() {
     if (rewindStatesByTabRef.current[sourceTabId]) {
       setRewindStateForTab(sourceTabId, null);
     }
-    return await sendToTab(sourceTabId, displayText, submitText, undefined, structured, initialGoal, awaitReceipt, refSummary);
+    return await sendToTab(sourceTabId, displayText, submitText, undefined, structured, initialGoal, awaitReceipt, refSummary, composerStarted);
   }, [sendToTab, setRewindStateForTab, t, tabMetas]);
 
   const handleTranscriptPrompt = useCallback((text: string) => {
@@ -7384,6 +7352,14 @@ export default function App() {
               aria-hidden={composerSurfaceHidden ? true : undefined}
             >
             <Composer
+              bootSurface={!activeTabId || !activeTab || activeTab.id !== activeTabId || !activeTab.active ||
+                startupSplashVisible || (workspacePanelOpen && workspacePanelMaximized) || remoteSurfaceActive ||
+                channelSurfaceActive || collabHubOpen || managementActive || automationView ||
+                subagentReplaySurfaceActive || composerSurfaceHidden || (splitTabId && splitTarget === "secondary")
+                ? undefined
+                : !controllerReady || !activeTab.ready || activeTab.startupErr ||
+                  (activeTab.runtime && activeTab.runtime.phase !== "ready") ? "editing"
+                : state.bootHydrated && !state.hydrating && !state.hydrateError ? "hydrated" : "loading"}
               running={state.running || rewindCommitting}
               stopLevel={state.stopLevel}
               stopDeadlineUnix={state.stopDeadlineUnix}

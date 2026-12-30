@@ -86,8 +86,7 @@ export const LAB_LIGHT_KEYS = {
   experimentalSidebarHoverRight: (s: SettingsView) => Boolean(s.experimentalSidebarHoverRight),
   // 任务 940：composer 权限选择器形态二选一（默认关=现按钮组）。
   experimentalApprovalSelect: (s: SettingsView) => Boolean(s.experimentalApprovalSelect),
-  // 任务 959 ①：对话表格按栏宽自动换行（默认关=宽表横滚不变）。
-  experimentalTableWrap: (s: SettingsView) => Boolean(s.experimentalTableWrap),
+  // 任务 959 ①（experimentalTableWrap）：tl2594 随开关退役，谓词已摘除。
   // 任务 959 ②：composer 发送目标选择器形态二选一（默认关=三按钮组）。
   experimentalSendTargetSelect: (s: SettingsView) => Boolean(s.experimentalSendTargetSelect),
   // tl 1165：流式滚动平滑跟随（DSH ScrollFollow 同款；默认关=瞬移定位不变）。

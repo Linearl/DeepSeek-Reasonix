@@ -78,6 +78,10 @@ func loadSessionMessages(sessionPath string) (msgs []provider.Message, fromEvent
 }
 
 func loadSessionMessagesWithLimits(sessionPath string, limits sessionReplayLimits, hasher *sessionTranscriptHasher) (msgs []provider.Message, fromEvents, damaged bool, err error) {
+	return (*StartupReads)(nil).loadMessages(sessionPath, limits, hasher)
+}
+
+func (b *StartupReads) loadMessages(sessionPath string, limits sessionReplayLimits, hasher *sessionTranscriptHasher) (msgs []provider.Message, fromEvents, damaged bool, err error) {
 	// Size the byte budget to the file before deciding anything about it. The budget exists so a
 	// damaged log cannot exhaust memory while decoding, and the size is known here - refusing an
 	// oversize log instead of sizing to it left sessions that were fractions of a percent over
@@ -85,7 +89,7 @@ func loadSessionMessagesWithLimits(sessionPath string, limits sessionReplayLimit
 	// no caller has to remember; the record, message and collection caps are untouched and the
 	// adaptive allowance keeps its own 1 GiB ceiling.
 	limits = limitsForSessionLog(sessionPath, limits)
-	return loadSessionMessagesWithContext(context.Background(), sessionPath, limits, hasher)
+	return loadSessionMessagesWithContext(b.readContext(), sessionPath, limits, hasher)
 }
 
 func loadSessionMessagesWithContext(ctx context.Context, sessionPath string, limits sessionReplayLimits, hasher *sessionTranscriptHasher) (msgs []provider.Message, fromEvents, damaged bool, err error) {
@@ -259,7 +263,12 @@ func loadCheckpointTailWindowContext(ctx context.Context, sessionPath string, ha
 	}
 	defer f.Close()
 	buf := make([]byte, window)
-	if _, err := f.ReadAt(buf, info.Size()-window); err != nil {
+	n, err := f.ReadAt(buf, info.Size()-window)
+	if b := startupReads(ctx); b != nil && n > 0 {
+		b.files++
+		b.checkpoint += int64(n)
+	}
+	if err != nil {
 		return nil, false, err
 	}
 	// Drop the partial first line: ReadAt starts mid-line unless the byte
@@ -348,7 +357,11 @@ func decodeSessionJSONLMessagesContext(ctx context.Context, path string) ([]prov
 	defer f.Close()
 
 	var msgs []provider.Message
-	dec := json.NewDecoder(&contextReader{ctx: ctx, reader: f})
+	var reader io.Reader = &contextReader{ctx: ctx, reader: f}
+	if b := startupReads(ctx); b != nil {
+		reader = &startupDecoderReader{Reader: reader, batch: b, bytes: &b.checkpoint}
+	}
+	dec := json.NewDecoder(reader)
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -378,6 +391,10 @@ func decodeSessionJSONLMessagesContext(ctx context.Context, path string) ([]prov
 // Missing files surface as os.IsNotExist so callers can fall through to a
 // new session.
 func LoadSession(path string) (*Session, error) {
+	return (*StartupReads)(nil).LoadSession(path)
+}
+
+func (b *StartupReads) LoadSession(path string) (*Session, error) {
 	// 任务 1071：LoadSession 是所有「读入→重写」链路（保存/自愈/投影修复）的
 	// 共同入口。侧车文件（如 .repairlog.jsonl，修复日志审计记录）不得被当成
 	// 会话加载——一旦加载，后续任何一次 Save 都会把它重写成只剩 role 字段的
@@ -393,6 +410,7 @@ func LoadSession(path string) (*Session, error) {
 		return nil, fmt.Errorf("load session: %s is not a session transcript", filepath.Base(path))
 	}
 	tr := beginSessionLoadTrace("full", path)
+	tr.startup = b
 	lockStart := sessionLoadNow()
 	unlock, err := lockSessionSavePath(path, "load:full")
 	tr.record("lock", sessionLoadNow().Sub(lockStart))
@@ -412,7 +430,12 @@ func LoadSession(path string) (*Session, error) {
 // 946: this is the hydrate entry that sat behind a wedged save-path holder
 // until the 20s process watchdog killed the app — the wait is bounded now.
 func LoadSessionTail(path string) (*Session, error) {
+	return (*StartupReads)(nil).LoadSessionTail(path)
+}
+
+func (b *StartupReads) LoadSessionTail(path string) (*Session, error) {
 	tr := beginSessionLoadTrace("tail", path)
+	tr.startup = b
 	lockStart := sessionLoadNow()
 	unlock, err := lockSessionSavePath(path, "load:tail")
 	tr.record("lock", sessionLoadNow().Sub(lockStart))
@@ -437,7 +460,7 @@ func loadSessionUnlockedTraced(path string, tr *sessionLoadTrace) (*Session, err
 		if res, ok := cachedSessionLoadResult(path, hasher); ok {
 			return res, nil
 		}
-		return loadSessionTranscript(context.Background(), path, defaultSessionReplayLimits, hasher)
+		return loadSessionTranscript(tr.startupContext(), path, defaultSessionReplayLimits, hasher)
 	})
 }
 
@@ -447,7 +470,7 @@ func loadSessionTailUnlocked(path string) (*Session, error) {
 
 func loadSessionTailUnlockedTraced(path string, tr *sessionLoadTrace) (*Session, error) {
 	return loadSessionWithReaderTraced(path, tr, func(hasher *sessionTranscriptHasher) (sessionLoadResult, error) {
-		return loadSessionTranscriptTail(context.Background(), path, defaultSessionReplayLimits, hasher)
+		return loadSessionTranscriptTail(tr.startupContext(), path, defaultSessionReplayLimits, hasher)
 	})
 }
 

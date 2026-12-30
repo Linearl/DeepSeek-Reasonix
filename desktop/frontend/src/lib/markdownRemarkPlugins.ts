@@ -2,7 +2,7 @@ import remarkGfm from "remark-gfm";
 import type { PluggableList } from "unified";
 import remarkMath from "remark-math";
 import { remarkMathPolicy } from "./remarkMathPolicy";
-import { remarkLocalPathLinks } from "./localPathLinks";
+import { remarkEmptyLinkTargets, remarkLocalPathLinks } from "./localPathLinks";
 
 // One shared parser policy keeps live Markdown and session exports identical.
 // singleTilde:false —— GFM 默认把 `~a~` 也当删除线，中文时间区间写法
@@ -14,5 +14,8 @@ export const reasonixRemarkPlugins: PluggableList = [
   remarkMath,
   remarkMathPolicy,
   remarkLocalPathLinks,
+  // tl2573：`[标题]()` 的明确空目标在 URL 清洗前打标（清洗后空串与被拦截
+  // 协议不可区分）。流式与历史共用同一解析链，两条路径表现一致。
+  remarkEmptyLinkTargets,
 ];
 export { reasonixRehypePlugins } from "./rehypeReasonixKatex";

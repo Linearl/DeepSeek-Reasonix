@@ -12,6 +12,7 @@ import {
 import { pendingFollowups, confirmFollowup, followupNotSubmitted, followupSessionKey, type PendingFollowup } from "../lib/pendingFollowup";
 import { useAppNavigationStore } from "../store/appNavigation";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { reportBootComposer, type BootSurface } from "../lib/bootTimeline";
 import type { CSSProperties, ClipboardEvent, DragEvent, KeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { ArrowUp, ChevronsDown, ChevronsUp, Columns2, Brain, Check, Clock, CornerDownRight, Crop, Eye, FileText, Folder, FolderInput, FolderOpen, Lightbulb, List, MessageSquare, Plus, RefreshCw, Search, Shield, ShieldAlert, ShieldCheck, Smile, Square, Target, Trash2, Users, Wand2, X, Zap } from "lucide-react";
 import { useSessionExperience } from "../lib/sessionExperience";
@@ -78,7 +79,7 @@ import { createRafResizeUpdater } from "../lib/resizeDrag";
 import { observeComposerMenuViewport } from "../lib/composerMenuViewport";
 import { composerReservedHeight, resolveComposerContentSizing } from "../lib/composerSizing";
 import { useToast } from "../lib/toast";
-import { readStatusLabel, turnPhaseStatusLabel } from "../lib/readStatus";
+import { isPausedRead, readStatusLabel, turnPhaseStatusLabel } from "../lib/readStatus";
 import { turnTallyLabel } from "../lib/turnToolTally";
 import { type CollaborationMode, type CommandInfo, type ComposerInsertRequest, type ContextInfo, type DirEntry, type EffortInfo, type GoalRuntime, type HistoryMessage, type Mode, type PromptHistoryEntry, type QualityFloor, type SessionMeta, type SessionPointer, type SessionReference, type SlashArgItem, type SlashArgsResult, type ToolApprovalMode, type BalanceInfo, type WireReadStatus } from "../lib/types";
 // tl2173: @ sessions: reuses the contact-name cache (15s TTL) so picking a
@@ -791,6 +792,7 @@ export function Composer({
   videoInputEnabled = true,
   attachmentInputEnabled = true,
   tabId, turnId,
+  bootSurface,
   effort,
   effortApplying = false,
   modelApplying = false,
@@ -938,12 +940,13 @@ export function Composer({
   /** False for remote sessions because local filesystem paths are not portable to Serve. */
   attachmentInputEnabled?: boolean;
   tabId?: string; turnId?: string;
+  bootSurface?: BootSurface;
   effort?: EffortInfo;
   /** 任务1301：本 tab 的 effort 切换正走 fallback 重建（在飞）——effort 控件旁渲染「正在应用推理力度…」过渡态并锁定控件；快速通道恒为 false，行为不变。 */
   effortApplying?: boolean;
   /** tl1389：本 tab 的模型切换正走 fallback 重建（在飞）——模型名旁渲染「正在应用模型…」过渡态；快速通道与既有队列语义不变，仅补提示。 */
   modelApplying?: boolean;
-  onSend: (displayText: string, submitText?: string, tabId?: string, structured?: StructuredInvocationSubmit, refSummary?: string) => void | Promise<void>;
+  onSend: (displayText: string, submitText?: string, tabId?: string, structured?: StructuredInvocationSubmit, refSummary?: string, composerStarted?: number) => void | Promise<void>;
   /** Split view (task 70, B): where the composer sends while a split is open. */
   splitTarget?: "primary" | "secondary" | "both";
   onSplitTargetChange?: (target: "primary" | "secondary" | "both") => void;
@@ -3350,6 +3353,7 @@ export function Composer({
   };
 
   const submit = async () => {
+    const composerStarted = bootSurface ? Date.now() : undefined;
     // Task 181: while a queued guidance entry is loaded in the composer, the send
     // key saves that edit (in place, or as a new tail entry when it is already
     // delivering) instead of submitting a fresh message — one composer, two modes.
@@ -3605,7 +3609,7 @@ export function Composer({
         }
         return;
       }
-      await onSend(displayText, submitText, submitTabId, structured, refSummary);
+      await onSend(displayText, submitText, submitTabId, structured, refSummary, composerStarted);
       // tl1162（切模型后输入丢失+重发无响应）：非 running 主分支的受理等待没
       // 有上界——切模型/切 effort 触发 runtime 重建时（desktop.log 2026-10-25
       // 23:34 事故：set-effort fallback 重建 61s，controller_submit 阻塞 27s），
@@ -6374,6 +6378,11 @@ export function Composer({
             : running && !suspendedByDecision
               ? [currentToolLabel ? t("composer.executingTool", { tool: currentToolLabel }) : turnPhaseLabel, lastTurnEventAt ? (heartbeatSeconds != null ? t("composer.lastEventAgo", { n: formatRelativeAgeLabel(heartbeatSeconds, t) }) : "—") : ""].filter(Boolean).join(" · ")
               : null;
+  // tl2585: match the visible label. A read takes precedence over the runtime
+  // projection, and a fresh connection must not inherit a stale retry warning.
+  const runStripWarning = readStatusText
+    ? Object.values(readStatuses ?? {}).some((status) => status.active && isPausedRead(status))
+    : !connecting && Boolean(retry || runtimeState.unknown || (!finishing && (runtimeState.kind === "cancelling" || stopRunning)));
   const runMetrics = turnStartAt && (running || turnDoneAt)
     ? (() => {
         const metricsNow = turnDoneAt || now;
@@ -6407,7 +6416,13 @@ export function Composer({
     : null;
   const submitEmpty = !text.trim() && attachments.length === 0 && workspaceRefs.length === 0 &&
     !invocations.some((invocation) => invocation.command.kind === "skill");
-  const submitBlocked = submitting || (!pendingFollowup && (pendingPaste > 0 || (submitEmpty && !(goalModeOn && !activeGoal)) || disabled || (!running && submitDisabled) || readOnly));
+  const submitGate = pendingPaste > 0 || disabled || (!running && submitDisabled) || readOnly;
+  const submitBlocked = submitting || (!pendingFollowup && (submitGate || (submitEmpty && !(goalModeOn && !activeGoal))));
+  const plainSend = !running && !submitting && !pendingFollowup && !guidanceCompose && !submitGate;
+  useLayoutEffect(() => {
+    reportBootComposer(bootSurface, !composerInputDisabled && !suspendedByDecision,
+      plainSend, !submitBlocked && !submitEmpty);
+  }, [bootSurface, composerInputDisabled, suspendedByDecision, plainSend, submitBlocked, submitEmpty]);
   // The hint must cover every refusal, not just the idle one: a read-only channel tab
   // is refused while a turn runs too, and staying silent there reads as "sending is not
   // supported" (reported 2026-09-15). Read-only wins because it explains the tab, not
@@ -7239,7 +7254,7 @@ export function Composer({
       {retry?.recovery?.waiting && <Suspense fallback={null}><RecoveryWaitBanner key={stopKey} retry={retry} now={now} onStop={() => void handleCancel()} stopDisabled={isStopSettling()} /></Suspense>}
       {pendingFollowup && <div className="composer-guidance-item" role="status">
         <span className="composer-guidance-item__text" title={pendingFollowup.display}>{pendingFollowup.display}</span>
-        <span>{t("runtime.unconfirmed")}</span>
+        <span className="composer-guidance-item__unconfirmed">{t("runtime.unconfirmed")}</span>
       </div>}
       <div
         className={`composer-card${composerHeight !== null || composerResizing ? " composer-card--resized" : ""}${composerAutoExpanded ? " composer-card--autosized" : ""}${composerAutoOverflow ? " composer-card--auto-overflow" : ""}${composerResizing ? " composer-card--resizing" : ""}${running && !finishing && !runtimeState.unknown ? (waitingPrompt ? " composer-card--waiting" : " composer-card--running") : ""}`}
@@ -7267,7 +7282,8 @@ export function Composer({
           onDoubleClick={resetComposerHeight}
         />
         {(readStatusText || (showRunStrip && runStateText)) && (
-          <div ref={composerRunStripRef} className={`composer-run-strip${waitingPrompt ? " composer-run-strip--waiting" : ""}`}>
+          <div ref={composerRunStripRef} className={`composer-run-strip${waitingPrompt ? " composer-run-strip--waiting" : ""}`}
+            data-warning={runStripWarning || undefined}>
             {!finishing && !runtimeState.unknown && <span className="composer-run-strip__dot" aria-hidden="true" />}
             <span className="composer-run-strip__text">{readStatusText || runStateText}</span>
             {/* tl1508b 修①：状态行折叠版迭代——「⋯ N」开合是持久化用户偏好

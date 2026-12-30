@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"reasonix/internal/agent"
+	"reasonix/internal/boottrace"
 )
 
 // tl1956: Controller.Resume 分段计时纯观测打点（零行为变更）。
@@ -31,10 +32,11 @@ var controllerResumeSegmentOrder = []string{
 }
 
 type controllerResumeTrace struct {
-	path      string
-	startedAt time.Time
-	durations map[string]time.Duration
-	recorded  map[string]bool
+	path          string
+	startedAt     time.Time
+	stateRestored time.Time
+	durations     map[string]time.Duration
+	recorded      map[string]bool
 }
 
 func beginControllerResumeTrace(path string) *controllerResumeTrace {
@@ -63,6 +65,13 @@ func (t *controllerResumeTrace) finish(messages int) {
 	}
 	now := resumeNow()
 	total := now.Sub(t.startedAt)
+	if !t.stateRestored.IsZero() && boottrace.SampleStage(t.startedAt, "controller_resume") {
+		slog.Info("boot: controller resume", "callpoint", "controller_resume",
+			"elapsed_ms", total.Milliseconds(), "boot_ms", boottrace.At(now),
+			"state_restore_ms", t.durations["state_restore"].Milliseconds(),
+			"state_restore_boot_ms", boottrace.At(t.stateRestored),
+			"lock_wait_ms", t.durations["lock_wait"].Milliseconds())
+	}
 	if total < 0 {
 		total = 0
 	}

@@ -20,7 +20,7 @@ assert.match(controller, /HYDRATE_WATCHDOG_MS/,
   "the controller arms the watchdog with the shared bound");
 assert.match(controller, /setTimeout\(\(\) => \{[\s\S]{0,900}?type: "hydrate_error", reason, error: timeoutText[\s\S]{0,300}?\}, HYDRATE_WATCHDOG_MS\)/,
   "the watchdog dispatches hydrate_error (failure banner) on timeout");
-assert.match(controller, /dispatchTo\(tabId, \{ type: "hydrate_done" \}\);\s*\n\s*disarmHydrateWatchdog\(\)/,
+assert.match(controller, /dispatchTo\(tabId, \{ type: "hydrate_done", completed: true \}\);\s*\n\s*disarmHydrateWatchdog\(\)/,
   "the watchdog is disarmed on hydrate_done");
 assert.match(controller, /disarmHydrateWatchdog\(\);\s*\n\s*addBreadcrumb\("tab\.hydrate", `history failed/,
   "the watchdog is disarmed on the history failure exit");

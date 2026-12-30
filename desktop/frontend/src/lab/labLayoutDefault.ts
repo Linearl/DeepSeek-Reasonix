@@ -448,8 +448,8 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
         // 300ms 防误触 + 离开 15s 延时折叠，只回收 hover 自动展开的）。
         // 任务 940：composer 权限选择器形态二选一行入卡（默认关=现按钮组，
         // 开=zcode 同款下拉框省空间）。
-        // 任务 959 ①：对话表格按栏宽自动换行入卡为成员行（940 先例，默认
-        // 关=宽表横滚布局不变）。
+        // 任务 959 ①：对话表格按栏宽自动换行入卡为成员行（940 先例）。
+        // tl2594：tableWrap 成员行与灯键随开关退役出卡（换行恒开，10→9）。
         {
           id: "viewLayout",
           labelKey: "settings.viewLayout",
@@ -459,7 +459,7 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
           // 性组「运行可观测」卡，704 定位即「可观测性视图」）；灯键随迁出。
           // tl1718：composerToolsFold（工具组默认折叠）键与成员行入卡
           // （940/959「版面占用形态」先例；与 yaml 同构同值）。
-          onKeys: ["experimentalSplitView", "experimentalSidebarHoverLeft", "experimentalSidebarHoverRight", "experimentalApprovalSelect", "experimentalTableWrap", "experimentalSendTargetSelect", "experimentalSmoothScrollFollow", "experimentalDraftRewrite", "experimentalEditResend", "experimentalComposerToolsFold"],
+          onKeys: ["experimentalSplitView", "experimentalSidebarHoverLeft", "experimentalSidebarHoverRight", "experimentalApprovalSelect", "experimentalSendTargetSelect", "experimentalSmoothScrollFollow", "experimentalDraftRewrite", "experimentalEditResend", "experimentalComposerToolsFold"],
           members: [
             // tl1265 第2轮（2026-11-13 拍板 dec-73872eee136e22de）：可选→推荐。
             { id: "splitView", labelKey: "settings.splitView", tier: "recommended" },
@@ -468,8 +468,7 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
             { id: "sidebarHoverLeft", labelKey: "settings.sidebarHoverLeft", tier: "recommended" },
             { id: "sidebarHoverRight", labelKey: "settings.sidebarHoverRight", tier: "recommended" },
             { id: "approvalSelect", labelKey: "settings.approvalSelect", tier: "recommended" },
-            // 任务 959 ①：对话表格按栏宽自动换行（默认关=宽表横滚不变）。
-            { id: "tableWrap", labelKey: "settings.tableWrap", tier: "recommended" },
+            // 任务 959 ①（tableWrap）：tl2594 随开关退役，成员行已出卡。
             // 任务 959 ②：发送目标选择器形态二选一（默认关=三按钮组）。
             // tl1487 二组③：开启态下拉框位置改分栏下方（渲染面 Composer）。
             { id: "sendTargetSelect", labelKey: "settings.sendTargetSelect", tier: "optional" },

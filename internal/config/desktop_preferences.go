@@ -222,15 +222,9 @@ type DesktopConfig struct {
 	// not worth a permanent 264px bar). It ships off (铁律 2); pure frontend
 	// gate: the settings save re-applies the boot snapshot, no restart.
 	ExperimentalApprovalSelect bool `toml:"experimental_approval_select"`
-	// ExperimentalTableWrap switches markdown-table layout in transcripts
-	// (任务 959 ①): zero value (default) keeps the wide-table behaviour —
-	// the table lays out at max-content width and the wrapper scrolls
-	// horizontally; on re-flows every table to the current pane width with
-	// cells wrapping instead of overflowing (分栏拖窄后随新宽度重排). It
-	// ships off (铁律 2): with the zero value the transcript renders exactly
-	// the pre-959 table layout. Pure frontend gate: the settings save
-	// re-applies the boot snapshot, no restart.
-	ExperimentalTableWrap bool `toml:"experimental_table_wrap"`
+	// tl2594：ExperimentalTableWrap 字段随「表格按栏宽换行」开关退役（键消亡，
+	// 宪法 D13 判据一·稳定功能强制常开；deprecated 清单承接存量手写键）。换行
+	// 改由前端样式恒开承担，不再有配置读取项。
 	// ExperimentalSendTargetSelect switches the composer's split-pane send
 	// target picker between the two forms (任务 959 ②): zero value (default)
 	// keeps the three-button group (left / right / both) byte-for-byte as

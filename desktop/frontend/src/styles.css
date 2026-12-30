@@ -5593,7 +5593,7 @@ a[href] {
   max-width: 100%;
   margin: 0 0 2px 8px;
   overflow: hidden;
-  color: color-mix(in srgb, var(--fg-faint) 92%, transparent);
+  color: var(--fg-dim);
   font-family: var(--font-content-family);
   font-size: var(--font-control);
   line-height: 1.5;
@@ -6973,7 +6973,7 @@ a[href] {
   cursor: pointer;
   font-size: var(--text-md);
   font-weight: 560;
-  color: var(--fg-faint);
+  color: var(--fg-dim);
   border-radius: var(--radius-sm);
   -webkit-app-region: no-drag;
 }
@@ -6985,7 +6985,7 @@ a[href] {
   color: color-mix(in srgb, var(--fg-faint) 88%, transparent);
 }
 .reasoning__meta {
-  color: color-mix(in srgb, var(--fg-faint) 88%, transparent);
+  color: var(--fg-dim);
   font-weight: 500;
 }
 .reasoning__chevron {
@@ -7006,7 +7006,7 @@ a[href] {
   margin: 2px 0 6px 8px;
   border-left: 2px solid color-mix(in srgb, var(--border) 82%, transparent);
   padding: 0 0 0 12px;
-  color: color-mix(in srgb, var(--fg-dim) 78%, transparent);
+  color: var(--fg-dim);
   font-family: var(--font-content-family);
   font-size: var(--font-control);
   line-height: 1.72;
@@ -7052,7 +7052,7 @@ button.reasoning-summary:focus-visible {
   padding: 0;
   border: none;
   background: transparent;
-  color: var(--fg-faint);
+  color: var(--fg-dim);
   font-family: inherit;
   font-size: var(--text-md);
   font-weight: 560;
@@ -7334,12 +7334,12 @@ button.reasoning-summary:focus-visible {
 .turn-collapse__reasoning-head[data-running] {
   background: linear-gradient(
     105deg,
-    var(--fg-faint) 0%,
-    var(--fg-faint) 38%,
+    var(--fg-dim) 0%,
+    var(--fg-dim) 38%,
     var(--fg) 46%,
     var(--fg) 54%,
-    var(--fg-faint) 62%,
-    var(--fg-faint) 100%
+    var(--fg-dim) 62%,
+    var(--fg-dim) 100%
   );
   background-size: 220% 100%;
   background-position: 100% 0;
@@ -7348,10 +7348,12 @@ button.reasoning-summary:focus-visible {
   color: transparent;
   animation: shimmer-sweep 5s linear infinite;
 }
-.tool__head[data-running] .tool__chevron,
 .tool__head[data-running] .tool__duration,
+.reasoning__head[data-running] .reasoning__meta {
+  color: var(--fg-dim);
+}
+.tool__head[data-running] .tool__chevron,
 .reasoning__head[data-running] svg,
-.reasoning__head[data-running] .reasoning__meta,
 .turn-collapse__reasoning-head[data-running] svg {
   color: var(--fg-faint);
 }
@@ -7728,6 +7730,19 @@ button.reasoning-summary:focus-visible {
 .md .md-rich-link--local svg {
   color: var(--fg-dim);
 }
+/* tl2573: 失效本地链接——标题保留，警示紧随其后且不可选中（不进选区文本、
+   不随解释/翻译提交）；compact 形态（自动识别的裸路径 chip）只占一个 ⚠。 */
+.md .md-rich-link__warning {
+  color: var(--warn);
+  user-select: none;
+  white-space: nowrap;
+}
+.md .md-rich-link--invalid {
+  border-style: dashed;
+}
+.md .md-rich-link--invalid:hover {
+  border-color: var(--warn);
+}
 .md blockquote {
   margin: 0 0 12px;
   padding: 2px 14px;
@@ -7820,27 +7835,29 @@ button.reasoning-summary:focus-visible {
   width: max-content;
   min-width: 100%;
 }
-/* 任务 959 ①：表格按栏宽自动换行（experimental_table_wrap 开时挂
-   .transcript-shell--table-wrap，940 两态同族）——宽表不再以 max-content
-   撑破栏宽横向滚动，改为占满当前栏宽、单元格内容随列压缩换行（含分栏拖
-   窄场景：栏宽变化由 CSS 自然重排，无需 JS 监听）。关（默认）时本组规则
-   零命中，宽表横滚布局与引入前逐字节一致（铁律 2）。overflow-wrap
-   anywhere 让超长不可断词（URL 等）在窄栏内也可断，杜绝断版。 */
-.transcript-shell--table-wrap .md-table-scroll > table {
+/* 任务 959 ①：表格按栏宽自动换行——宽表不再以 max-content 撑破栏宽横向
+   滚动，改为占满当前栏宽、单元格内容随列压缩换行（含分栏拖窄场景：栏宽
+   变化由 CSS 自然重排，无需 JS 监听）。overflow-wrap anywhere 让超长不可
+   断词（URL 等）在窄栏内也可断，杜绝断版。
+   tl2594（宪法 D13 判据一）：原实验室开关退役、本组规则恒开——作用域前缀
+   由专用条件类改为正文外壳 .transcript-shell 本身（命中的后代集合与原开态
+   逐元素相同：外壳就是同一元素，特异性与层叠位置不变），对话表格固定换行；
+   Transcript.tsx 不再拼条件类。护栏见 tl2594-table-wrap-always-on.test.tsx。
+   .transcript-shell 之外的 .md（导出、独立渲染器等）不受本组规则影响。 */
+.transcript-shell .md-table-scroll > table {
   width: 100%;
 }
-.transcript-shell--table-wrap .md th,
-.transcript-shell--table-wrap .md td {
+.transcript-shell .md th,
+.transcript-shell .md td {
   overflow-wrap: anywhere;
   word-break: break-word;
 }
 /* tl2305（tl2302 合批④）：换行态短中文表头保底两字宽——anywhere 任意断行
    曾把「代价」「极低」类两字表头在长说明列挤压下拆成两行。min-width=
-   2em（两字）+ 20px（两侧内边距）+ 2px（边框）。仅换行态生效：普通态走
-   max-content 横滚零变化（铁律：不动普通态布局与虚拟化）；min-width 只是
-   下限，长说明/长链接照常换行；各列保底相加超栏宽时表格照常溢出
-   .md-table-scroll 走现有横滚。 */
-.transcript-shell--table-wrap .md th {
+   2em（两字）+ 20px（两侧内边距）+ 2px（边框）。min-width 只是下限，长
+   说明/长链接照常换行；各列保底相加超栏宽时表格照常溢出 .md-table-scroll
+   走现有横滚（极宽表兜底：表格内部滚动，正文不横移、数据不裁）。 */
+.transcript-shell .md th {
   min-width: calc(2em + 22px);
 }
 .md th,
@@ -9109,7 +9126,7 @@ body > .mermaid-diagram--fullscreen {
   padding: 3px 8px;
   background: none;
   border: none;
-  color: var(--fg-faint);
+  color: var(--fg-dim);
   font: inherit;
   font-size: var(--font-code);
   text-align: left;
@@ -9324,7 +9341,7 @@ body > .mermaid-diagram--fullscreen {
 .tool__unverified-badge {
   font-size: var(--font-caption);
   line-height: 1;
-  color: var(--warn);
+  color: color-mix(in srgb, var(--warn) 50%, var(--fg));
   border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent);
   border-radius: 999px;
   padding: 2px 8px;
@@ -9883,19 +9900,16 @@ body > .mermaid-diagram--fullscreen {
   /* tl1522：4px 14px→2px 12px——垂直贴紧（高度 28→26，预留常量 30 仍有余量）、
      左右对齐 meta 行 12px 沟（zcode 壳层 p-3=12px 基准）。 */
   padding: 2px 12px 0;
-  color: var(--accent);
+  color: var(--fg);
   font-family: var(--sans);
   font-size: var(--text-sm);
-}
-.composer-card--waiting .composer-run-strip {
-  /* inherited from the card border tint; no extra rule needed */
 }
 .composer-run-strip__dot {
   flex: 0 0 auto;
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: currentColor;
+  background: var(--accent);
   animation: pulse 1.2s ease-in-out infinite;
 }
 .composer-run-strip__text {
@@ -9916,10 +9930,15 @@ body > .mermaid-diagram--fullscreen {
   color: var(--fg-dim);
   white-space: nowrap;
 }
-.composer-run-strip--waiting {
-  color: color-mix(in srgb, var(--warn) 74%, var(--fg));
+/* tl2585: keep the warning hue, with more body ink for small text on light
+   surfaces. Only a pending decision pauses the activity dot. */
+.composer-run-strip--waiting,
+.composer-run-strip[data-warning],
+.composer-guidance-item__unconfirmed {
+  color: color-mix(in srgb, var(--warn) 50%, var(--fg));
 }
 .composer-run-strip--waiting .composer-run-strip__dot {
+  background: color-mix(in srgb, var(--warn) 74%, var(--fg));
   animation: none;
 }
 /* Attention handoff: while a prompt card is waiting on the user, the card
@@ -9947,9 +9966,12 @@ body > .mermaid-diagram--fullscreen {
   gap: 4px;
   min-width: 0;
 }
-.recovery-wait-banner__title {
+/* tl2585: the panel already mixes --warn into its surface. Keep the two
+   small labels visibly warm without using the raw warning swatch as ink. */
+.recovery-wait-banner__title,
+.recovery-wait-banner__countdown {
   font-weight: 600;
-  color: color-mix(in srgb, var(--warn) 74%, var(--fg));
+  color: color-mix(in srgb, var(--warn) 50%, var(--fg));
 }
 .recovery-wait-banner__meta {
   display: flex;
@@ -9960,10 +9982,6 @@ body > .mermaid-diagram--fullscreen {
 }
 /* tl1890 Batch 3: 恢复等待横幅倒计时/进度/原因码——meta 行内三段子的
    语义样式（倒计时强调、进度弱化、原因码等宽）。 */
-.recovery-wait-banner__countdown {
-  font-weight: 600;
-  color: var(--warn);
-}
 .recovery-wait-banner__progress {
   color: var(--fg-faint);
 }

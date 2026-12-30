@@ -14,13 +14,13 @@
 #   4. display-consistency   单位/文案统一裁决（pkg148-r6① IEC 判例）
 #   5. bridge-signatures     三层方法面一致；diff 触及 Go 绑定面时先自动 regen
 #                            再检（tl2198 件1/A3 同机制；pkg148-r6③/r7②/pkg149-r11 判例）
-#   6. merge-point-hint      提示级（永不失败）：diff 触及锚登记文件→「锚可能要
+#   6. merge-point-hint      提示级（内容不拦截）：diff 触及锚登记文件→「锚可能要
 #                            换代」提示 + 受影响测试面/harness 清单
 #
 # 用法：scripts/merge-point-gate.sh [RANGE]
 #   RANGE 默认 HEAD~1..HEAD；补滚/批量滚合传显式区间，如
 #   scripts/merge-point-gate.sh 848700049a..HEAD
-# 退出码：任一实质门红 → 1（提示门不参与退出码）。
+# 退出码：任一实质门红或提示脚本异常退出 → 1。
 #
 # 注意：注册表并账（models.ts namespace registry，pkg148-r7② 判例）在 bridge
 # 门红时是「有意 API 面变更需显式登记」的人工语义——本命令只拦不改，修复靠
@@ -74,9 +74,19 @@ else
 	run "bridge-signatures (无绑定面 diff，直接检)" bash -c "cd '$ROOT' && node scripts/check-bridge-signatures.mjs '$ROOT'"
 fi
 
-# 6. 提示级：锚触碰 + 受影响测试面/harness（永不失败）
-echo "==> [merge-point] 受影响面提示 (hint, 永不失败)"
-node "$ROOT/scripts/merge-point-hint.mjs" --repo "$ROOT" --range "$RANGE" || true
+# 6. 提示内容不拦截，脚本崩溃必须在汇总中可见。
+echo "==> [merge-point] 受影响面提示 (hint)"
+if node "$ROOT/scripts/merge-point-hint.mjs" --repo "$ROOT" --range "$RANGE"; then
+	echo "==> 提示门：正常"
+else
+	hint_rc=$?
+	if [ "$hint_rc" -eq 2 ]; then
+		echo "==> merge-point gate: FAILED — 提示门：无法读取差异（退出码 2，范围 $RANGE）"
+	else
+		echo "==> merge-point gate: FAILED — 提示门：崩溃（退出码 $hint_rc）"
+	fi
+	exit 1
+fi
 
 if [ "$fail" != "0" ]; then
 	echo "==> merge-point gate: FAILED — 先修再滚下一支/再出包"

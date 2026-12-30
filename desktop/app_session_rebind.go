@@ -649,7 +649,12 @@ func loadResumableSession(sessionPath string) (*agent.Session, error) {
 	// First paint: a very large log opens from its trailing window and the
 	// reader pages the rest in (task 187); every other LoadSession caller
 	// (recovery, GC, migration, export) still gets the complete transcript.
-	return agent.LoadSessionTail(sessionPath)
+	reads := agent.BeginStartupReads("resume_tail")
+	if reads == nil {
+		return agent.LoadSessionTail(sessionPath)
+	}
+	defer reads.Finish()
+	return reads.LoadSessionTail(sessionPath)
 }
 
 // rebindCandidateBuildOptions assembles the boot options for a rebind

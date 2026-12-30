@@ -21,6 +21,50 @@ function nowEpochMs(): number {
   return Date.now();
 }
 
+// A blank draft intentionally disables the button. Record separately when a
+// valid plain message could be sent, the fully hydrated milestone and the
+// first actual enabled button. Only the visible local primary opts in.
+export type BootSurface = "editing" | "loading" | "hydrated";
+const observed = new Set<string>();
+
+function reportMilestone(message: string, detail: string): void {
+  try {
+    reportFrontendLog("boot-timeline", message, detail);
+  } catch {
+    // An unavailable bridge must not abort a render or a submit.
+  }
+}
+
+export function reportBootComposer(
+  surface: BootSurface | undefined, editable: boolean, canSend: boolean, enabled: boolean,
+): void {
+  if (!surface || !editable || observed.size === 4) return;
+  const epoch = nowEpochMs();
+  const mark = (kind: string) => {
+    if (observed.has(kind)) return;
+    observed.add(kind);
+    reportMilestone("composer milestone",
+      `kind=${kind} atMs=${Math.round(performance.now())} epochMs=${epoch}`);
+  };
+  mark("input_editable");
+  if (!canSend || surface === "editing") return;
+  mark("send_capable");
+  if (surface === "hydrated") mark("composer_ready");
+  if (enabled) mark("send_enabled");
+}
+
+// FNV-1a of the existing per-attempt routing ID. Never copy the ID, tab,
+// prompt or session path into diagnostics. The Go ledger may arrive first.
+let attempts = 0;
+export function reportBootSubmission(submissionId: string, started?: number): void {
+  if (started === undefined || attempts >= 16) return;
+  attempts++;
+  let key = 0x811c9dc5;
+  for (const byte of new TextEncoder().encode(submissionId)) key = Math.imul(key ^ byte, 0x01000193);
+  reportMilestone("composer submit",
+    `kind=composer_submit atMs=${Math.round(started - performance.timeOrigin)} epochMs=${started} key=${key >>> 0}`);
+}
+
 /**
  * 上报一个 tab 的启动 hydrate 到达（P5）。reason==="startup" 的 hydrate 每次
  * 启动每 tab 恰好一次，由 useController 的 hydrate 完成点调用。
@@ -68,7 +112,7 @@ export function reportBootFirstPaint(): void {
     reportFrontendLog(
       "boot-timeline",
       "first contentful paint",
-      `kind=fcp atMs=${Math.round(entry.startTime)} epochMs=${nowEpochMs()}`,
+      `kind=fcp atMs=${Math.round(entry.startTime)} epochMs=${Math.round(performance.timeOrigin + entry.startTime)}`,
       "info",
     );
   };

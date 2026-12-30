@@ -203,9 +203,6 @@ var labFeatureTiers = []labFeatureTier{
 	// 任务 940：对话权限选择器形态二选一（composer 权限档位：按钮组 vs 下拉框，
 	// zcode 同款下拉省空间）。
 	{"approvalSelect", LabTierRecommended, []string{"experimental_approval_select"}, "ui"},
-	// 任务 959 ①：对话 markdown 表格按栏宽自动换行（分栏拖窄后随新宽度
-	// 重排，不再横向溢出）。
-	{"tableWrap", LabTierRecommended, []string{"experimental_table_wrap"}, "ui"},
 	// 任务 959 ②：composer 分栏发送目标选择器形态二选一（按钮组 vs 下拉框，
 	// 复用 940 形态机制）。展示形态开关按 550 口径定档可选——不开启时
 	// composer 发送目标区与引入前逐字节一致（铁律 2，默认关）。
@@ -737,11 +734,7 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 		// every save and the switch would flip itself back off (81/123
 		// lesson). Off keeps the composer permission button group byte-for-byte.
 		fmt.Fprintf(&b, "experimental_approval_select = %v   # desktop: composer permission-tier picker form — off (default) = segmented ask/auto/yolo(/autopilot) button group, on = compact dropdown (zcode-style, saves composer-row space) (task 940; settings save re-applies, no restart)\n", c.Desktop.ExperimentalApprovalSelect)
-		// 任务 959 ①: same fixed-key-set rule — an unlisted key is dropped on
-		// every save and the switch would flip itself back off (81/123
-		// lesson). Off keeps the wide-table horizontal-scroll layout
-		// byte-for-byte (铁律 2 zero regression).
-		fmt.Fprintf(&b, "experimental_table_wrap = %v   # desktop: transcript markdown-table re-flow — off (default) = wide tables keep max-content width with horizontal scroll, on = tables wrap cells to the current pane width (narrowed split re-flows) (task 959; settings save re-applies, no restart)\n", c.Desktop.ExperimentalTableWrap)
+		// tl2594：experimental_table_wrap 渲染行随开关退役删除（键消亡，保存掉行）。
 		// 任务 959 ②: same fixed-key-set rule — an unlisted key is dropped on
 		// every save and the switch would flip itself back off (81/123
 		// lesson). Off keeps the three-button group byte-for-byte (铁律 2).

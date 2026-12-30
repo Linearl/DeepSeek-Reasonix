@@ -306,12 +306,13 @@ console.log("\ntl1787 conversation version management (archive / archived-owner 
       "settings.rangesCompact",
       "settings.rangesCompactHint",
       "settings.modelRangesCompact",
-      "settings.modelRangesCompactHint",
       "settings.recoveryCopiesPreRepairMerge",
       "settings.recoveryCopiesPreRepairArchived",
       "settings.recoveryCopiesDeleteConversation",
     ].filter((k) => !dict.includes(`"${k}"`));
     ok(missing.length === 0, `④ ${locale} carries the tl1787 keys (missing: ${JSON.stringify(missing)})`);
+    // tl2572（20261230）：工具开关随 tl1992 退 UI 后其 hint 键零引用，三语退役——保持消失。
+    ok(!dict.includes('"settings.modelRangesCompactHint"'), `④ ${locale} drops the retired modelRangesCompactHint key (tl2572)`);
   }
 
   const bridge = readFileSync(resolve(testDir, "../lib/bridge.ts"), "utf8");

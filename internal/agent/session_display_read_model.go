@@ -22,7 +22,12 @@ var ErrSessionDisplayReadModelDamaged = errors.New("session display read model s
 // without applying resume-time normalization. Desktop history uses this only
 // as the bounded-recovery path while the random-read model is missing or stale.
 func LoadSessionDisplayMessages(path string) ([]provider.Message, PersistedState, bool, error) {
+	return (*StartupReads)(nil).LoadSessionDisplayMessages(path)
+}
+
+func (b *StartupReads) LoadSessionDisplayMessages(path string) ([]provider.Message, PersistedState, bool, error) {
 	tr := beginSessionLoadTrace("display", path)
+	tr.startup = b
 	// 946: bounded in-process wait; a wedged holder surfaces as
 	// ErrSessionFileLockHeld instead of hanging the reader forever.
 	lockStart := sessionLoadNow()
@@ -33,7 +38,7 @@ func LoadSessionDisplayMessages(path string) ([]provider.Message, PersistedState
 		return nil, PersistedState{}, false, err
 	}
 	defer unlock()
-	return loadSessionDisplayMessagesContextUnlockedTraced(context.Background(), path, tr)
+	return loadSessionDisplayMessagesContextUnlockedTraced(b.readContext(), path, tr)
 }
 
 func loadSessionDisplayMessagesUnlocked(path string) ([]provider.Message, PersistedState, bool, error) {

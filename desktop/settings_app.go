@@ -86,8 +86,8 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		view.ExperimentalSidebarHoverRight = cfg.Desktop.ExperimentalSidebarHoverRight
 		// 任务 940: composer permission-tier picker form readback (two-view lesson).
 		view.ExperimentalApprovalSelect = cfg.Desktop.ExperimentalApprovalSelect
-		// 任务 959 ①: transcript table re-flow readback (two-view lesson).
-		view.ExperimentalTableWrap = cfg.Desktop.ExperimentalTableWrap
+		// 任务 959 ①（transcript table re-flow）：tl2594 随开关退役，启动快照
+		// 不再携带该字段（换行恒开；旧 false 不得经快照回灌）。
 		// 任务 959 ②: send-target picker form readback (two-view lesson).
 		view.ExperimentalSendTargetSelect = cfg.Desktop.ExperimentalSendTargetSelect
 		// tl 1165: smooth streaming scroll follow readback (two-view lesson) —

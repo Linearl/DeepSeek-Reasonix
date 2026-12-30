@@ -3609,6 +3609,7 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     async ResolveOpenablePathForTab(_tabID: string, _path: string) { return ""; },
     // tl1641：mock 同安全默认——reveal 探针空串=「在文件管理器中显示/在内置终端打开」不显示。
     async ResolveRevealablePathForTab(_tabID: string, _path: string) { return ""; },
+    async ResolveLocalLinkTargetForTab(_tabID: string, _path: string) { return { status: "unknown" as const, path: "", isDir: false, openable: false }; }, // tl2573：mock 无本地盘 → unknown「暂时无法确认」
     async RenameWorkspaceEntryForTab(_tabID: string, rel: string, newName: string) {
       const parent = rel.replace(/\/$/, "").split("/").slice(0, -1).join("/");
       return `${parent}${parent ? "/" : ""}${newName}`;
@@ -4161,7 +4162,6 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     async SetExperimentalSidebarHoverLeft() {},
     async SetExperimentalSidebarHoverRight() {},
     async SetExperimentalApprovalSelect() {},
-    async SetExperimentalTableWrap() {},
     async SetExperimentalSendTargetSelect() {},
     async SetExperimentalSmoothScrollFollow() {},
     async SetExperimentalDraftRewrite() {},

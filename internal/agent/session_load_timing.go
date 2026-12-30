@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"log/slog"
 	"path/filepath"
 	"runtime"
@@ -167,12 +168,20 @@ var sessionLoadSegmentOrder = []string{
 // sessionLoadTrace collects segmented timings for one LoadSession /
 // LoadSessionTail / LoadSessionDisplayMessages call. Nil-receiver safe.
 type sessionLoadTrace struct {
+	startup   *StartupReads
 	mode      string
 	path      string
 	startedAt time.Time
 	durations map[string]time.Duration
 	recorded  map[string]bool
 	readSub   transcriptReadTimings
+}
+
+func (t *sessionLoadTrace) startupContext() context.Context {
+	if t == nil {
+		return context.Background()
+	}
+	return t.startup.readContext()
 }
 
 func beginSessionLoadTrace(mode, path string) *sessionLoadTrace {
@@ -220,6 +229,11 @@ func (t *sessionLoadTrace) finish(messages int, fromEvents, tailTruncated, repai
 		total = 0
 	}
 	threshold := sessionLoadSlowSegmentThreshold
+	if b := t.startup; b != nil {
+		b.loads++
+		b.loadTime += total
+		b.lockWait += t.durations["lock"]
+	}
 	anySlow := false
 	for _, seg := range sessionLoadSegmentOrder {
 		if !t.recorded[seg] {

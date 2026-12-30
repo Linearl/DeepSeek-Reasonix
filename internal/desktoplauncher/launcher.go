@@ -12,8 +12,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"reasonix/internal/appidentity"
+	"reasonix/internal/boottrace"
 	"reasonix/internal/installlayout"
 	"reasonix/internal/proc"
 )
@@ -21,6 +23,7 @@ import (
 // Run resolves the active desktop, performs the one-time legacy handoff when
 // needed, and starts the desktop process.
 func Run(args []string, buildVersion string) int {
+	entered := time.Now()
 	if len(args) == 1 {
 		switch args[0] {
 		case "version", "--version", "-v":
@@ -63,6 +66,7 @@ func Run(args []string, buildVersion string) int {
 	cmd := exec.Command(desktopPath, StripLegacyLaunchArgs(args)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.Dir = installRoot
+	cmd.Env = append(cmd.Environ(), boottrace.LauncherStamp(entered))
 	if DetachByDefault() {
 		// 任务 404：the packaged launcher's stderr is the silent channel —
 		// point the process (and the desktop child's early-boot fd 2) at the

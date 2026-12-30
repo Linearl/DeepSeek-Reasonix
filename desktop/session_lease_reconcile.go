@@ -109,6 +109,7 @@ func dedupeRestoredTabEntries(entries []desktopTabEntry) []desktopTabEntry {
 		seen[key] = true
 		out = append(out, entry)
 	}
+	agent.NoteStartupRestoredSessions(seen)
 	if dropped > 0 {
 		slog.Info("desktop: dropped duplicate restored tab entries for the same session",
 			"dropped", dropped, "kept", len(out))

@@ -184,8 +184,8 @@ func (a *App) settingsViewBuild() SettingsView {
 		ExperimentalSidebarHoverRight: cfg.Desktop.ExperimentalSidebarHoverRight,
 		// 任务 940: composer permission-tier picker form readback (two-view lesson).
 		ExperimentalApprovalSelect: cfg.Desktop.ExperimentalApprovalSelect,
-		// 任务 959 ①: transcript table re-flow readback (two-view lesson).
-		ExperimentalTableWrap: cfg.Desktop.ExperimentalTableWrap,
+		// 任务 959 ①（transcript table re-flow）：tl2594 随开关退役，Settings()
+		// 视图不再携带该字段（换行恒开）。
 		// 任务 959 ②: send-target picker form readback (two-view lesson).
 		ExperimentalSendTargetSelect: cfg.Desktop.ExperimentalSendTargetSelect,
 		// tl 1165: smooth streaming scroll follow readback (two-view lesson).

@@ -107,7 +107,10 @@ const resultsAt = panelSource.indexOf("question-search__results");
 const footAt = panelSource.indexOf("question-search__foot");
 eq(headerAt !== -1 && resultsAt !== -1 && footAt !== -1, true, "panel renders header/results/footer");
 eq(headerAt < resultsAt && resultsAt < footAt, true, "column order stays header (fixed) → results (scroll) → footer (fixed)");
-eq(/className=\{?`transcript-shell/.test(transcriptSource), true, "panel host .transcript-shell (position:relative, viewport-bounded) stays the mounting shell");
+// tl2594：外壳 className 由模板字符串改为常量字符串（表格换行条件类随开关
+// 退役），本钉同时接受两种字面量形态——保护的是「宿主外壳以 transcript-shell
+// 起头」这一语义，不是写法。
+eq(/className=(?:\{`|")transcript-shell/.test(transcriptSource), true, "panel host .transcript-shell (position:relative, viewport-bounded) stays the mounting shell");
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

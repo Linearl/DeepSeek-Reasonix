@@ -320,6 +320,49 @@ test("committed scripts/runtime-test-baseline.json is structurally valid and sta
   );
 });
 
+test("fail-fast reports only unrun filtered suites and counts an isolated retry once", (t) => {
+  const cwd = makeIsolatedFrontendRoot();
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const known = makeTempBaseline({ "src/__tests__/probe-red.test.ts": makeEntry() });
+  t.after(() => rmSync(known.dir, { recursive: true, force: true }));
+  const run = (filter, args, reverify = "0") => spawnSync(
+    process.execPath,
+    [CLI_RUN_TESTS, `--filter=${filter}`, ...args],
+    { cwd, encoding: "utf8", env: { ...process.env, REASONIX_TEST_BASELINE: "1", REASONIX_TEST_REVERIFY: reverify } },
+  );
+
+  // The original green probe sorts before red. The numbered probes sort after it.
+  const last = run("probe-", ["--no-baseline"]);
+  assert.equal(last.status, 1);
+  assert.match(last.stderr, /UNREGISTERED_FAIL at src\/__tests__\/probe-red\.test\.ts/);
+  assert.doesNotMatch(last.stderr, /ABORTED EARLY/);
+
+  const addTail = (n) => writeFileSync(join(cwd, "src", "__tests__", `probe-red${n}.test.ts`), `console.log("tail ${n}");\n`);
+  addTail(1);
+  const half = run("probe-red", ["--no-baseline"]);
+  assert.equal(half.status, 1);
+  assert.match(half.stderr, /^run-tests: ABORTED EARLY — ran 1\/2 suites \(50%\); 1 suite\(s\) NOT run/m);
+  assert.doesNotMatch(half.stdout, /tail 1/);
+
+  const continued = run("probe-red", ["--no-baseline", "--keep-going"]);
+  assert.equal(continued.status, 1);
+  assert.match(continued.stdout, /tail 1/);
+  assert.doesNotMatch(continued.stderr, /ABORTED EARLY/);
+
+  const registered = run("probe-red", [`--baseline=${known.filePath}`]);
+  assert.equal(registered.status, 0, registered.stderr);
+  assert.match(registered.stdout, /REGISTERED_FAIL/);
+  assert.match(registered.stdout, /tail 1/);
+  assert.doesNotMatch(registered.stderr, /ABORTED EARLY/);
+
+  addTail(2);
+  const early = run("probe-red", ["--no-baseline"], "1");
+  assert.equal(early.status, 1);
+  assert.equal(early.stderr.match(/probe-red intentional fail/g)?.length, 2);
+  assert.match(early.stderr, /^⚠ run-tests: ABORTED EARLY — ran 1\/3 suites \(33%\); 2 suite\(s\) NOT run/m);
+  assert.doesNotMatch(early.stdout, /tail [12]/);
+});
+
 test("end-to-end three-state acceptance on real run-tests.mjs + shrink --from-report + tsx-test.mjs invariance", () => {
   const fakeRoot = makeIsolatedFrontendRoot();
   const PROBE_RED = "src/__tests__/probe-red.test.ts";
