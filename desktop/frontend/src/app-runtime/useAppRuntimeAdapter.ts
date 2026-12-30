@@ -18,8 +18,7 @@ export function useAppRuntimeAdapter() {
     },
     composer: {
       sendToTab: controller.sendToTab,
-      // tl2595：editAndResendForTab 随「运行中编辑重发」实验退役摘除（旧
-      // 桥接已删，前端无调用方；运行中编辑恒拒绝）。
+      // tl2595：editAndResendForTab 随实验退役摘除（前端无调用方，运行中编辑恒拒绝）。
       runShellForTab: controller.runShellForTab,
       steerForTab: controller.steerForTab,
       cancel: controller.cancel,
