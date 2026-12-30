@@ -15,7 +15,9 @@
 //      渲染（正向条件写法，避开 session-storage-lock 的 v3 可点禁令子串）；
 //      restartPending 照旧条件渲染；锁定先于阶段（同上契约）。
 //   ③ 三语键——cardDesc/backupGroupDesc 新键 ×3 方言；tl1292 组标题键与 v5
-//      三键继续在册；sessionStorageHint 键保留在册（键位合同不拆，渲染已退役）。
+//      三键继续在册。sessionStorageHint 键本件当时「保留在册（键位合同不拆，
+//      渲染已退役）」；tl2572（20261230）静态与运行时核实均无引用后三语退役，
+//      断言改为「保持消失」。
 //   ④ 防线——zh/zh-TW 词典全文「店」上限 0（tl1292 既有防线，新增即红）；
 //      右列容器 .lab-subitem__ops 走 flex 纵排（styles.css 在册）。
 // 纯聚合展示：配置键/setter/徽章零变化（档位面由 tl1338/1005/621 各自防线钉）。
@@ -66,7 +68,7 @@ ok(count(sessionStoreCard, "<SettingsField") === 3, "exactly three subitem rows 
 ok(!sessionStoreCard.includes("<LabSectionCard"), "no LabSectionCard sub-card remains (subitem rows replace the tl1292 wrappers)");
 
 // 旧 stacked 大段口径退役：--wrapped 网格与 sessionStorageHint 渲染点不再存在
-// （键保留在词典，见 ③；此处钉的是渲染位消失）。
+// （键本身亦已随 tl2572 退役，见 ③；此处钉的是渲染位消失）。
 ok(!sessionStoreCard.includes("settings-field--wrapped"), "the stacked --wrapped mega-field is gone");
 ok(!sessionStoreCard.includes('t("settings.sessionStorageHint")'), "the long sessionStorageHint paragraph no longer renders in the card");
 
@@ -127,11 +129,12 @@ for (const [name, dict] of Object.entries(locales)) {
   for (const key of ["cardDesc", "backupGroupDesc", "migrationGroup", "backupGroup"]) {
     ok(dict.includes(`"settings.sessionStorage.${key}"`), `${name} has settings.sessionStorage.${key}`);
   }
-  // tl1292 继承：v5 三键在册；sessionStorageHint 键保留（渲染退役、键位合同不拆）。
+  // tl1292 继承：v5 三键在册；sessionStorageHint 键随 tl2572 退役（渲染位早在
+  // tl1337 退役，本文件 ① 的负钉继续守住渲染位不回潮）。
   for (const key of ["v5Action", "v5Hint", "v5Missing"]) {
     ok(dict.includes(`"settings.migration.${key}"`), `${name} keeps settings.migration.${key}`);
   }
-  ok(dict.includes('"settings.sessionStorageHint"'), `${name} keeps the retired sessionStorageHint key (locale contract)`);
+  ok(!dict.includes('"settings.sessionStorageHint"'), `${name} drops the sessionStorageHint key (retired by tl2572; render point gone since tl1337)`);
 }
 ok(locales.zh.includes("保留最近一份") && locales["zh-TW"].includes("保留最近一份") && locales.en.includes("the newest one is always kept"),
   "backupGroupDesc states the keep-newest rule in all dialects");
