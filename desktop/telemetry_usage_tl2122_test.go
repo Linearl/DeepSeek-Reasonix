@@ -314,9 +314,7 @@ func TestBeaconUsageThreeSignalsLoopbackReadout(t *testing.T) {
 
 	// Arm usage signals + non-default switches across 3 lab groups (including
 	// a Windows path value in tasklist_db_path to prove zero path leakage).
-	// tl2594：experimental_table_wrap 随「表格按栏宽换行」开关退役——这行刻意
-	// 留在文件里当「存量手写旧键」（真实 load 路径：WARN 不阻断、不计非默认）；
-	// ui 组第二个非默认改由活键 experimental_approval_select 承担，期望仍 ui=2。
+	// tl2594：experimental_table_wrap 留作存量旧键（真实 load 路径不计非默认）；ui 第二个非默认改用 experimental_approval_select，期望仍 ui=2。
 	cfgBody := strings.Join([]string{
 		"[desktop]",
 		"experimental_beacon_usage_signals = true",

@@ -54,10 +54,9 @@ var deprecatedConfigKeys = map[string]string{
 	// tl2493：「本地服务」入口常显，入口可见性开关退役（键消亡）。旧值不写
 	// 任何真实开关——网关/ACP/CDP 各有独立键，与本键从无读写关系。
 	"desktop.experimental_local_server": "retired key (tl2493): the Settings → Local services page is now always shown — the visibility switch was removed (gateway/ACP/CDP keep their own real switches)",
-	// tl2594（2026-12-29 用户指定，宪法 D13 判据一·稳定功能强制常开）：
-	// 「表格按栏宽换行」开关退役——对话表格恒按栏宽换行（前端样式恒开），键
-	// 消亡。存量手写键（true/false 皆然）由本清单承接：WARN 可见不阻断，旧值
-	// 不写任何真实开关，fixed-key-set 渲染下次保存清行。
+	// tl2594（宪法 D13 判据一）：「表格按栏宽换行」开关退役，对话表格恒换行，键消亡。
+	// 存量手写键（true/false 皆然）由本清单承接：WARN 不阻断，旧值不写任何真实开关，
+	// fixed-key-set 渲染下次保存清行。
 	"desktop.experimental_table_wrap": "retired key (tl2594): transcript tables now always wrap to the pane width — the switch was removed (the old true/false value is ignored)",
 	// tl2179（实验室开关转正批）：能力组披露+session_hub 聚合三件常开，键消亡。
 	"agent.experimental_capability_groups":    "retired key (tl2179): capability-group disclosure + session_hub aggregation are always on and the nine collab tools are hub-fronted — the switch was removed",

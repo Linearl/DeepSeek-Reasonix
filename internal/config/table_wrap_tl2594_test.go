@@ -18,7 +18,7 @@ import (
 //   - 保存掉行：带旧键的配置重新渲染后不再写出该键；
 //   - 批量面清账：表A / 批量 setter / 批量 plan 都不再有 tableWrap——「批量
 //     关闭恢复横排」这条反例由 planIDs 的负钉直接钉死。
-
+//
 // TestTableWrapKeyExtinct pins 键消亡 + 渲染面不输出。
 func TestTableWrapKeyExtinct(t *testing.T) {
 	if _, ok := reflect.TypeFor[DesktopConfig]().FieldByName("ExperimentalTableWrap"); ok {

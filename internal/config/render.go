@@ -203,8 +203,6 @@ var labFeatureTiers = []labFeatureTier{
 	// 任务 940：对话权限选择器形态二选一（composer 权限档位：按钮组 vs 下拉框，
 	// zcode 同款下拉省空间）。
 	{"approvalSelect", LabTierRecommended, []string{"experimental_approval_select"}, "ui"},
-	// tl2594：tableWrap 条目随「表格按栏宽换行」开关退役出表A（键消亡，deprecated
-	// 承接；换行恒开由前端样式承担；前端档位注册表同步退役，562 双侧门禁）。
 	// 任务 959 ②：composer 分栏发送目标选择器形态二选一（按钮组 vs 下拉框，
 	// 复用 940 形态机制）。展示形态开关按 550 口径定档可选——不开启时
 	// composer 发送目标区与引入前逐字节一致（铁律 2，默认关）。
