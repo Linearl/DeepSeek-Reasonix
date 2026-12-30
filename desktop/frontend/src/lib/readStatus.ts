@@ -82,12 +82,16 @@ export function readStatusLabel(
   return active.map((status) => readStatusItemLabel(status, t)).join(" · ");
 }
 
+export function isPausedRead(status: WireReadStatus): boolean {
+  return status.state === "blocked" || status.state === "needs_scope";
+}
+
 function readStatusItemLabel(first: WireReadStatus, t: (key: ReadStatusKey, vars?: Record<string, string | number>) => string): string {
   const file = first.path.split(/[\\/]/).pop() || first.path;
   const covered = first.covered?.length
     ? first.covered.map(([start, end]) => `${start + 1}–${end}`).join(", ")
     : "";
-  if (first.state === "blocked" || first.state === "needs_scope") {
+  if (isPausedRead(first)) {
     const reason = first.reason === "no_progress" ? "composer.readStatusStalled"
       : ["page_budget", "time_budget", "no_headroom", "unknown_window"].includes(first.reason ?? "") ? "composer.readStatusBudget"
       : "composer.readStatusSource";
