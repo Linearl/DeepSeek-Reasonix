@@ -58,7 +58,10 @@ func IsOpenCodeGoDeepSeekWebSearchEndpoint(e *ProviderEntry) bool {
 		return false
 	}
 	models := e.ModelList()
-	if len(models) != 1 || !strings.EqualFold(strings.TrimSpace(models[0]), "deepseek-v4-flash") {
+	// tl2608: the Go route's served Flash id is now deepseek-v4.1-flash; the
+	// retired alias stays accepted for installed entries (live search
+	// re-verification on the new id is pending).
+	if len(models) != 1 || !isVerifiedGoDeepSeekFlash(models[0]) {
 		return false
 	}
 	path := strings.TrimRight(u.EscapedPath(), "/")
@@ -76,6 +79,11 @@ func IsOpenCodeGoDeepSeekWebSearchEndpoint(e *ProviderEntry) bool {
 // that the Desktop can safely expose as a provider-side web-search toggle.
 func HasServerWebSearchCapability(e *ProviderEntry) bool {
 	return IsOfficialDeepSeekWebSearchEndpoint(e) || IsOpenCodeGoDeepSeekWebSearchEndpoint(e)
+}
+
+func isVerifiedGoDeepSeekFlash(model string) bool {
+	m := strings.TrimSpace(model)
+	return strings.EqualFold(m, "deepseek-v4-flash") || strings.EqualFold(m, "deepseek-v4.1-flash")
 }
 
 // EffectiveWebSearch resolves the persisted tri-state. Official DeepSeek
