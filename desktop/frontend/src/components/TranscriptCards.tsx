@@ -4,6 +4,7 @@
 import { Suspense, lazy, useCallback, useMemo, useState } from "react";
 import { CheckCheck, ChevronDown, ChevronRight, CirclePlay, ClipboardCheck, Cog, FileSearch, GitBranch, Info, MessageSquare, TriangleAlert } from "lucide-react";
 import { useT } from "../lib/i18n";
+import { app } from "../lib/bridge";
 import { dateSeparatorLabel } from "../lib/transcriptDateSeparators";
 import type { CompactionItem, NoticeItem } from "../lib/transcriptRows";
 import type { WireCompletionSummary } from "../lib/types";
@@ -419,8 +420,12 @@ export function SteerCard({ id, text, deferred = false, createdAt }: { id: strin
 
 function DecisionReceiptLine({ receipt }: { receipt: NonNullable<NoticeItem["decisionReceipt"]> }) {
   const t = useT();
+  // tl2602 B: an ask whose turn was cancelled keeps a receipt with outcome
+  // "unanswered" — the title must NOT claim it was answered (the row is the
+  // only user-visible trace the ask ever happened, so the wording is load-
+  // bearing). Everything else keeps the old face.
   const titleKey = receipt.kind === "ask"
-    ? "notice.decisionReceiptAsk"
+    ? (receipt.outcome === "unanswered" ? "notice.decisionReceiptAskUnanswered" : "notice.decisionReceiptAsk")
     : receipt.kind === "plan"
     ? "notice.decisionReceiptPlan"
     : receipt.kind === "recovery"
@@ -438,11 +443,12 @@ function DecisionReceiptLine({ receipt }: { receipt: NonNullable<NoticeItem["dec
     recovery_continue_task: "notice.decisionRecoveryContinueTask",
     recovery_revise: "notice.decisionRecoveryRevise",
     answered: "notice.decisionAnswered",
+    unanswered: "notice.decisionUnanswered",
   };
   const outcome = outcomeKeys[receipt.outcome]
     ? t(outcomeKeys[receipt.outcome] as never)
     : receipt.outcome || t("notice.decisionReceiptTitle");
-  const showOutcome = receipt.kind !== "ask" || receipt.outcome !== "answered";
+  const showOutcome = receipt.kind !== "ask" || (receipt.outcome !== "answered" && receipt.outcome !== "unanswered");
   return (
     <div className="notice-line__decision-receipt">
       <span className="notice-line__decision-title">{t(titleKey as never)}</span>
@@ -453,7 +459,58 @@ function DecisionReceiptLine({ receipt }: { receipt: NonNullable<NoticeItem["dec
   );
 }
 
-export function NoticeCard({ item, onAction, onAccept, onOpenVerification, onUndoCode, actionDisabled = false }: { item: NoticeItem; onAction?: () => void; onAccept?: () => void; onOpenVerification?: (summary: WireCompletionSummary) => void; onUndoCode?: (turn: number) => void; actionDisabled?: boolean }) {
+// tl2602 B: the late-answer affordance for an ask row that ended unanswered.
+// Lives on the receipt row (仓库 UI 硬规范: no new entry point / dialog / page —
+// 补强既有载体). Submit calls AnswerUnansweredAskForTab which queues ONE follow-up
+// into the session inbox (durable; dispatched at a turn boundary — a running turn
+// is never interrupted, the Go side enforces that). Empty input is not
+// submitted (the Go side requires a non-empty answer).
+function LateAnswerForm({ tabId, askId, question }: { tabId: string; askId: string; question?: string }) {
+  const t = useT();
+  const [text, setText] = useState("");
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [errorMsg, setErrorMsg] = useState("");
+  const canSend = state !== "sending" && state !== "sent" && text.trim() !== "";
+  const submit = useCallback(async () => {
+    const answer = text.trim();
+    if (!answer || state === "sending" || state === "sent") return;
+    setState("sending");
+    try {
+      await app.AnswerUnansweredAskForTab(tabId, askId, question ?? "", answer);
+      setState("sent");
+    } catch (error) {
+      setState("error");
+      setErrorMsg(error instanceof Error ? error.message : String(error));
+    }
+  }, [askId, question, state, tabId, text]);
+  return (
+    <div className="notice-line__late-answer">
+      {state === "sent" ? (
+        <div className="notice-line__late-answer-sent">{t("notice.lateAnswerSent")}</div>
+      ) : (
+        <>
+          <input
+            className="notice-line__late-answer-input"
+            type="text"
+            value={text}
+            placeholder={t("notice.lateAnswerPlaceholder")}
+            disabled={state === "sending"}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") void submit(); }}
+          />
+          <button className="btn btn--primary btn--small" type="button" disabled={!canSend} onClick={() => void submit()}>
+            {t("notice.lateAnswerSend")}
+          </button>
+          {state === "error" && (
+            <div className="notice-line__late-answer-error">{t("notice.askSubmitFailed", { error: errorMsg })}</div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+export function NoticeCard({ item, onAction, onAccept, onOpenVerification, onUndoCode, actionDisabled = false, tabId }: { item: NoticeItem; onAction?: () => void; onAccept?: () => void; onOpenVerification?: (summary: WireCompletionSummary) => void; onUndoCode?: (turn: number) => void; actionDisabled?: boolean; tabId?: string }) {
   const t = useT();
   const StatusIcon = item.level === "warn" ? TriangleAlert : Info;
   const ActionIcon = item.action === "view_versions" ? GitBranch : item.action === "open_changes" ? FileSearch : CirclePlay;
@@ -556,7 +613,16 @@ export function NoticeCard({ item, onAction, onAccept, onOpenVerification, onUnd
             )}
           </>
         ) : item.decisionReceipt ? (
-          <DecisionReceiptLine receipt={item.decisionReceipt} />
+          <div>
+            <DecisionReceiptLine receipt={item.decisionReceipt} />
+            {/* tl2602 B: the ask row is the ONLY trace of an ask that went
+                unanswered — the late-answer form rides the same row so the
+                user can still answer it. Needs a tab to deliver into; a row
+                with no tab (history preview, host preview) stays a label. */}
+            {item.decisionReceipt.kind === "ask" && item.decisionReceipt.outcome === "unanswered" && tabId && item.decisionReceipt.id ? (
+              <LateAnswerForm tabId={tabId} askId={item.decisionReceipt.id} question={item.decisionReceipt.subject} />
+            ) : null}
+          </div>
         ) : (
           <>
             {item.title ? <div className="notice-line__title">{item.title}</div> : null}
