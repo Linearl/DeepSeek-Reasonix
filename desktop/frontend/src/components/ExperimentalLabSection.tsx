@@ -443,6 +443,8 @@ export function ExperimentalSection({ s, busy, apply, focusEntry, focusAnchor }:
   // Set when a boot-time setting is saved: apply() reloads the view, so the fact that a
   // restart is pending has to live outside the data being reloaded.
   const [restartNeeded, setRestartNeeded] = useState(false);
+  // tl2571：启动快照开关（pinnedIndex / memoryIndexSlim / imageGen / tts / perfMonitor / heapHigh）
+  // 保存只写配置、重启才生效——保存成功后置真拉横幅；清单与依据见 lab-restart-banner-tl2571.test.ts。
   // tl2432: per-row save state for the cache-tuning card（pending=写盘/读回在飞，
   // failed=保存链任何一环失败——徽章报「保存失败」且永不报已应用，saved=写盘
   // 且读回成功；是否「使用中」由 effective 读数实时判定，与本状态解耦）。
@@ -1405,9 +1407,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                         key={String(on)}
                         className={`set-seg__btn${Boolean(s.experimentalPerfMonitor) === on ? " set-seg__btn--on" : ""}`}
                         disabled={busy}
-                        onClick={() => void apply(async () => {
-                          await app.SetExperimentalPerfMonitor(on);
-                        })}
+                        onClick={() => void apply(async () => { await app.SetExperimentalPerfMonitor(on); setRestartNeeded(true); })}
                       >
                         {t(on ? "settings.perfMonitorMode.on" : "settings.perfMonitorMode.off")}
                       </button>
@@ -1465,9 +1465,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                         key={String(on)}
                         className={`set-seg__btn${Boolean(s.experimentalHeapHighProfile) === on ? " set-seg__btn--on" : ""}`}
                         disabled={busy}
-                        onClick={() => void apply(async () => {
-                          await app.SetExperimentalHeapHighProfile(on);
-                        })}
+                        onClick={() => void apply(async () => { await app.SetExperimentalHeapHighProfile(on); setRestartNeeded(true); })}
                       >
                         {t(on ? "settings.perfMonitorMode.on" : "settings.perfMonitorMode.off")}
                       </button>
@@ -2511,7 +2509,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                       key={String(on)}
                       className={`set-seg__btn${Boolean(s.experimentalMemoryIndexSlim) === on ? " set-seg__btn--on" : ""}`}
                       disabled={busy}
-                      onClick={() => void apply(() => app.SetMemoryIndexSlim(on))}
+                      onClick={() => void apply(async () => { await app.SetMemoryIndexSlim(on); setRestartNeeded(true); })}
                     >
                       {t(on ? "settings.memoryIndexSlim.on" : "settings.memoryIndexSlim.off")}
                     </button>
@@ -2549,7 +2547,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                       key={String(on)}
                       className={`set-seg__btn${Boolean(s.experimentalPinnedIndex) === on ? " set-seg__btn--on" : ""}`}
                       disabled={busy}
-                      onClick={() => void apply(() => app.SetExperimentalPinnedIndex(on))}
+                      onClick={() => void apply(async () => { await app.SetExperimentalPinnedIndex(on); setRestartNeeded(true); })}
                     >
                       {t(on ? "settings.pinnedIndex.on" : "settings.pinnedIndex.off")}
                     </button>
@@ -3677,7 +3675,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                       key={String(on)}
                       className={`set-seg__btn${Boolean(s.experimentalImageGen) === on ? " set-seg__btn--on" : ""}`}
                       disabled={busy}
-                      onClick={() => void apply(() => app.SetExperimentalImageGen(on))}
+                      onClick={() => void apply(async () => { await app.SetExperimentalImageGen(on); setRestartNeeded(true); })}
                     >
                       {t(on ? "settings.imageGen.on" : "settings.imageGen.off")}
                     </button>
@@ -3694,7 +3692,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                       key={String(on)}
                       className={`set-seg__btn${Boolean(s.experimentalTts) === on ? " set-seg__btn--on" : ""}`}
                       disabled={busy}
-                      onClick={() => void apply(() => app.SetExperimentalTTS(on))}
+                      onClick={() => void apply(async () => { await app.SetExperimentalTTS(on); setRestartNeeded(true); })}
                     >
                       {t(on ? "settings.tts.on" : "settings.tts.off")}
                     </button>
