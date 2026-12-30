@@ -173,6 +173,9 @@ func TestRunningEditNeverStopsTheTurn(t *testing.T) {
 	// 放行运行轮；编辑稿按 parked 面在其后作为后续轮发出并完成。
 	prov.closeGate()
 	waitForEditResendRetiredSettle(t, c, "old prompt EDITED")
+	// 竞态防护：转录末条必须是后续轮自己的 assistant 回答（turn 2 真跑完，
+	// 而非停在「消息已入账、后续轮未开」的瞬窗）。
+	waitForEditResendRetiredQuiet(t, c)
 
 	// 反例④：普通编辑链存活——编辑稿最终落进转录，且原轮输出与历史都在
 	// （没有 fork 截断丢历史）。
@@ -230,6 +233,27 @@ func waitForEditResendRetiredSettle(t *testing.T, c *Controller, edited string) 
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("the edited follow-up never settled (idle=%v found=%v)", idle, found)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// waitForEditResendRetiredQuiet waits until the transcript's last message is
+// the follow-up turn's own assistant answer and stays idle — ruling out the
+// transient "edited message recorded, follow-up turn not yet admitted" window
+// between the parked drain and the second turn.
+func waitForEditResendRetiredQuiet(t *testing.T, c *Controller) {
+	t.Helper()
+	deadline := time.Now().Add(controlTestReceiveWindow)
+	for {
+		msgs := c.executor.Session().Snapshot()
+		idle := !c.RuntimeStatus().Running
+		last := msgs[len(msgs)-1]
+		if idle && last.Role == provider.RoleAssistant && strings.Contains(agent.DisplayAssistantText(last.Content), "retired-pin answer") {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the follow-up turn never finished (idle=%v last=%s %q)", idle, last.Role, agent.DisplayAssistantText(last.Content))
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
