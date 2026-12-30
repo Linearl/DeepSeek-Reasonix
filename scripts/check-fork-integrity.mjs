@@ -1185,10 +1185,14 @@ export const CHECKS = [
   { feature: "任务461-P6 降级 reducer（气泡不标失败+权威 running 对齐）", file: "desktop/frontend/src/lib/turnSubmissionFailure.ts", patterns: ["reduceSubmitDegraded"] },
   // P7：三级终止交互——L1 优雅/L2 宽限倒计时/L3 强制放弃。丢任一半边都会退化
   // 回「卡死的 turn 永远占着 UI」或「点一下就把工具强杀」的单级世界。
-  { feature: "任务461-P7 控制层三级终止状态机（CancelStop 升级链+保底计时）", file: "internal/control/stop_escalation.go", patterns: ["func (c *Controller) CancelStop", "stopAutoGraceAfter", "stopForceGrace"] },
+  // tl2567 重设计（用户拍板一次点击停止）：三级升级链退役，单次取消+30s 有界
+  // 自动收尾；停止按钮视图机 idle→stopping→unconfirmed→settled。旧 grace/armed/
+  // force 锚随语义退役，换新形态锚——丢任一半边都会退回「点几下强杀工具」或
+  // 「超时后 UI 假成功」。
+  { feature: "tl2567 单次取消停止（CancelStopIfTurn 目标校验+单一有界自动收尾）", file: "internal/control/stop_escalation.go", patterns: ["func (c *Controller) CancelStopIfTurn", "stopFinalizeAfter", "armStopEscalationLocked"] },
   { feature: "任务461-P7 执行器强制放弃 watchdog（忽略取消的工具记录+隔离）", file: "internal/agent/execute_batch.go", patterns: ["executeOneWithForce", "forcedToolOutput"] },
   { feature: "任务461-P7 强制信号 ctx 通路（独立 force ctx）", file: "internal/agent/run_force.go", patterns: ["WithStopForce", "StopForceDone"] },
-  { feature: "任务461-P7 停止按钮三态（tl1420/tl1514 重构后 phase 形态：grace/armed/force/settled，stopButtonView 判据+档位 hover 文案）", file: "desktop/frontend/src/components/Composer.tsx", patterns: ["stopButtonView", "composer.stopForceHint", "composer.stopTerminated"] },
+  { feature: "tl2567 停止按钮视图机（idle→stopping→unconfirmed→settled，stopButtonView 判据，无倒计时无阶梯文案）", file: "desktop/frontend/src/components/Composer.tsx", patterns: ["stopButtonView", "composer.stopStopping", "composer.stopUnconfirmedHint"] },
   // P9：引导队列注入点扩展——工具间隙把队头 followup 以 steer 语义拉入当前
   // turn（≤1 工具周期被模型看到）。丢任一半边都会退化回「等 turn 结束才投递」。
   { feature: "任务461-P9 工具间隙注入 hook（agent 循环 gap 触发）", file: "internal/agent/run_loop.go", patterns: ["a.toolRoundGap()"] },

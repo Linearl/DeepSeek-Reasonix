@@ -115,15 +115,27 @@ func TestStartupHealthScanZeroTabsNoReplayTL2599(t *testing.T) {
 	}
 }
 
-// tl2599ReadingsLine 从捕获的 slog 文本里取 boot: session reads 计数行。
+// tl2599ReadingsMarker 在扫描前打点：读数行只认标记之后的第一条，隔离全量包
+// 里先前用例泄漏的延迟扫描 goroutine 吐进同一缓冲的异口径计数行。
+const tl2599ReadingsMarker = "tl2599 prewarm readings scan begin"
+
+// tl2599ReadingsLine 取标记之后第一条 boot: session reads 计数行。全量包里
+// 先行用例泄漏的 App 延迟扫描 goroutine（startupStartSessionHealthScan）可能
+// 在本用例窗口内醒来、向同一 slog 缓冲吐一条自己口径的计数行（实测 loads=0
+// 两次同位复现）；本用例自己的扫描同步紧跟标记，先于其后任何泄漏行。
 func tl2599ReadingsLine(t *testing.T, buf *strings.Builder) string {
 	t.Helper()
+	marker := false
 	for _, line := range strings.Split(buf.String(), "\n") {
-		if strings.Contains(line, "boot: session reads") {
+		if strings.Contains(line, tl2599ReadingsMarker) {
+			marker = true
+			continue
+		}
+		if marker && strings.Contains(line, "boot: session reads") {
 			return line
 		}
 	}
-	t.Fatalf("boot: session reads count line missing from captured log:\n%s", buf.String())
+	t.Fatalf("boot: session reads count line missing after marker from captured log:\n%s", buf.String())
 	return ""
 }
 
@@ -148,6 +160,7 @@ func TestStartupHealthScanPrewarmReadingsTL2599(t *testing.T) {
 	defer slog.SetDefault(prev)
 
 	app := tl2599AppWithOpenTabs(open1, open2)
+	slog.Info(tl2599ReadingsMarker)
 	findings := app.scanRecentSessionHealth()
 
 	line := tl2599ReadingsLine(t, &buf)
