@@ -932,8 +932,12 @@ func TestCuratedProviderPresetCapabilities(t *testing.T) {
 				t.Fatalf("%s still serves retired resale model %q", providerID, stale)
 			}
 		}
-		if resolved, ok := cfg.ResolveModel(providerID + "/qwen3.7-plus"); !ok || resolved.ContextWindow != 1_000_000 {
-			t.Fatalf("%s/qwen3.7-plus window = %d", providerID, resolved.ContextWindow)
+		resolved, ok := cfg.ResolveModel(providerID + "/qwen3.7-plus")
+		if !ok {
+			t.Fatalf("resolve %s/qwen3.7-plus failed", providerID)
+		}
+		if resolved.ContextWindow != 1_000_000 {
+			t.Fatalf("%s/qwen3.7-plus window = %d, want 1000000", providerID, resolved.ContextWindow)
 		}
 	}
 	// The open commercial endpoints keep the snapshot/coder SKUs plus the
