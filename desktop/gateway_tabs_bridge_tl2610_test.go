@@ -48,7 +48,16 @@ func writeRosterTL2610(t *testing.T, home, projRoot string) {
 	if err := os.MkdirAll(orgDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(orgDir, "desktop-projects.json"), b, 0o644); err != nil {
+	path := filepath.Join(orgDir, "desktop-projects.json")
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The roster cache is keyed by path + mtime. Test setup (addProject,
+	// catalog sync) may write the same file within the coarse Windows
+	// timestamp tick, which would serve the pre-roster content; stamp a
+	// distinct mtime so the planted roster is the version every reader sees.
+	stamp := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(path, stamp, stamp); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -348,7 +357,6 @@ func TestServePoolSessionsRowsCarryOrganizationTL2610(t *testing.T) {
 	if err := addProject(projectRoot, "TL2610 Project"); err != nil {
 		t.Fatalf("add project: %v", err)
 	}
-	writeRosterTL2610(t, home, projectRoot)
 	projectDir := desktopSessionDir(projectRoot)
 	if err := os.MkdirAll(projectDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -367,6 +375,10 @@ func TestServePoolSessionsRowsCarryOrganizationTL2610(t *testing.T) {
 	if err := syncSessionCatalogMetadata(app, context.Background(), app.sessionCatalog.Load()); err != nil {
 		t.Fatalf("sync session catalog metadata: %v", err)
 	}
+	// Plant the roster LAST (after every projects-file writer above) so the
+	// planted groups are the last word on disk; the helper stamps a distinct
+	// mtime on top.
+	writeRosterTL2610(t, home, projectRoot)
 
 	projRows, err := app.servePoolSessionsForRoot(projectRoot)
 	if err != nil {
