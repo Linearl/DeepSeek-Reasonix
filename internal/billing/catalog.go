@@ -21,14 +21,14 @@ var deepSeekV4Flash2026SeptemberEffectiveAt = time.Date(2026, time.September, 10
 
 // CatalogEntry is one official list price for a model in a billing currency.
 type CatalogEntry struct {
-	Provider      string // deepseek | longcat | mimo
+	Provider      string // deepseek | longcat | mimo | minimax | glm | kimi (tl2224/tl2608)
 	Model         string
 	Currency      string // ISO billing currency for this row
 	CacheHit      float64
 	Input         float64
 	Output        float64
 	ScheduleID    string
-	RateBand      string // peak | off_peak; empty for static or legacy rows
+	RateBand      string // peak | off_peak | context_gt_512k (tl2608 context tier); empty for static or legacy rows
 	EffectiveFrom time.Time
 	EffectiveTo   time.Time
 	DocURL        string

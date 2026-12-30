@@ -3056,8 +3056,7 @@ func (o ProviderModelOverride) OutputsImage() bool { return o.OutputImage != nil
 // OutputsAudio reports a user-declared audio-output capability (tl2526).
 func (o ProviderModelOverride) OutputsAudio() bool { return o.OutputAudio != nil && *o.OutputAudio }
 
-// DefaultModel returns the provider's default model: the explicit `default`, else
-// the first of ModelList.
+// DefaultModel returns the provider's default model: explicit `default`, else first of ModelList.
 func (e *ProviderEntry) DefaultModel() string {
 	if e.Default != "" {
 		return e.Default
@@ -3073,8 +3072,7 @@ func (e *ProviderEntry) HasModel(m string) bool {
 	return slices.Contains(e.ModelList(), m)
 }
 
-// PriceForModel returns the configured per-1M-token price for model. Per-model
-// prices win; the legacy provider-wide price is a fallback for older configs.
+// PriceForModel returns the configured per-1M-token price for model (per-model wins, legacy fallback).
 func (e *ProviderEntry) PriceForModel(model string) *provider.Pricing {
 	if e == nil {
 		return nil
@@ -3087,11 +3085,16 @@ func (e *ProviderEntry) PriceForModel(model string) *provider.Pricing {
 	return clonePricing(e.Price)
 }
 
+// applyModelPrice pins the active model's price on a resolved copy: an unpriced
+// model (tl2608, arrived via 「刷新模型列表」) takes the embedded official list
+// price at use time instead of billing partial_priced 0; never persisted.
 func (e *ProviderEntry) applyModelPrice() {
 	if e == nil {
 		return
 	}
-	e.Price = e.PriceForModel(e.Model)
+	if e.Price = e.PriceForModel(e.Model); e.Price == nil {
+		e.Price = e.officialCatalogPrice(e.Model)
+	}
 }
 
 func (e *ProviderEntry) applyModelOverride() {
@@ -3108,11 +3111,10 @@ func (e *ProviderEntry) applyModelOverride() {
 	if ov.SupportedEfforts != nil {
 		e.SupportedEfforts = append([]string(nil), ov.SupportedEfforts...)
 	}
-	// A model override's own vocabulary replaces the connection list
-	// wholesale (including its default). A default_effort with no list of its
-	// own (task 1053) pins one level on the inherited connection vocabulary —
-	// it must not erase that vocabulary, otherwise the row it was picked from
-	// would collapse the moment it is saved.
+	// A model override's vocabulary replaces the connection list wholesale
+	// (including its default). A default_effort with no list of its own
+	// (task 1053) pins one level on the inherited vocabulary without erasing
+	// it, else the row it was picked from would collapse the moment it saves.
 	if ov.SupportedEfforts != nil {
 		e.DefaultEffort = ov.DefaultEffort
 	} else if ov.DefaultEffort != "" {
