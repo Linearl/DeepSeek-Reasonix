@@ -7365,8 +7365,8 @@ export default function App() {
               turnRuntimeState={turnRuntimeState}
               currentToolLabel={currentToolLabel}
               lastTurnEventAt={state.lastTurnEventAt}
-              {/* tl2567: the escalation press route is retired — every stop
-                  click rides the one idempotent entry (onCancel). */}
+              // tl2567: the escalation press route is retired — every stop
+              // click rides the one idempotent entry (onCancel).
               // B3 finishing-followup fix: the durable-followup path keys
               // submitPendingKey on these (Composer.tsx inbox_not_submitted
               // guard). The unmounted AppRuntimeView tree supplied them via
