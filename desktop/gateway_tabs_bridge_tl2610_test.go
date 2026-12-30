@@ -24,8 +24,11 @@ import (
 // writeRosterTL2610 plants a roster in the isolated REASONIX_HOME store: the
 // global side files t-2610-both in g-hot, the project side files the SAME
 // t-2610-both in gp-1 — the cross-scope ghost shape the old topicID-only
-// table resolved by first-seen order.
-func writeRosterTL2610(t *testing.T, home, projRoot string) {
+// table resolved by first-seen order. It saves through organization.SaveFile
+// so the SIDECAR (the load-time authority once it exists) carries the same
+// groups — a raw projects-file write would be silently overridden by a stale
+// sidecar that earlier test setup may have created.
+func writeRosterTL2610(t *testing.T, projRoot string) {
 	t.Helper()
 	f := organization.File{
 		GlobalTopics: []string{"t-2610-global"},
@@ -41,22 +44,13 @@ func writeRosterTL2610(t *testing.T, home, projRoot string) {
 			},
 		}},
 	}
-	b, err := json.Marshal(f)
-	if err != nil {
+	if err := organization.SaveFile(f); err != nil {
 		t.Fatal(err)
 	}
-	orgDir := filepath.Join(home, "reasonix")
-	if err := os.MkdirAll(orgDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(orgDir, "desktop-projects.json")
-	if err := os.WriteFile(path, b, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	// The roster cache is keyed by path + mtime. Test setup (addProject,
-	// catalog sync) may write the same file within the coarse Windows
-	// timestamp tick, which would serve the pre-roster content; stamp a
-	// distinct mtime so the planted roster is the version every reader sees.
+	// The roster cache is keyed by path + mtime; setup writers (addProject,
+	// catalog sync) may share the coarse Windows timestamp tick, so stamp a
+	// distinct mtime and be sure every reader sees THIS version.
+	path := filepath.Join(config.ReasonixHomeDir(), organization.ProjectsFile)
 	stamp := time.Now().Add(2 * time.Second)
 	if err := os.Chtimes(path, stamp, stamp); err != nil {
 		t.Fatal(err)
@@ -70,9 +64,9 @@ func writeRosterTL2610(t *testing.T, home, projRoot string) {
 // — restoring it flips tab-both-proj red), and the wire object keeps all six
 // keys.
 func TestTabsRowsCarryOrganizationTL2610(t *testing.T) {
-	home := isolateDesktopUserDirs(t)
+	isolateDesktopUserDirs(t)
 	projRoot := t.TempDir()
-	writeRosterTL2610(t, home, projRoot)
+	writeRosterTL2610(t, projRoot)
 	app := &App{
 		tabs: map[string]*WorkspaceTab{
 			"tab-hot":         {ID: "tab-hot", Scope: "global", TopicID: "t-2610-global", DisabledMCP: map[string]ServerView{}},
@@ -352,7 +346,7 @@ func TestTabActionRenameBadBodyTL2610(t *testing.T) {
 // the old topicID-only table answered the global group in both — restoring it
 // flips the project-list assertions red.
 func TestServePoolSessionsRowsCarryOrganizationTL2610(t *testing.T) {
-	home := isolateDesktopUserDirs(t)
+	isolateDesktopUserDirs(t)
 	app := NewApp()
 	projectRoot := t.TempDir()
 	if err := addProject(projectRoot, "TL2610 Project"); err != nil {
@@ -379,7 +373,7 @@ func TestServePoolSessionsRowsCarryOrganizationTL2610(t *testing.T) {
 	// Plant the roster LAST (after every projects-file writer above) so the
 	// planted groups are the last word on disk; the helper stamps a distinct
 	// mtime on top.
-	writeRosterTL2610(t, home, projectRoot)
+	writeRosterTL2610(t, projectRoot)
 
 	projRows, err := app.servePoolSessionsForRoot(projectRoot)
 	if err != nil {
