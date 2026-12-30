@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"testing"
 	"time"
 
 	"reasonix/internal/agent"
@@ -138,6 +139,13 @@ func (a *App) RenameSessionHead(path, headID, name string) error {
 // never mutate session data — the repair happens on open (control layer) or
 // from the panel button.
 func (a *App) startupStartSessionHealthScan() {
+	if testing.Testing() {
+		// 测试二进制里 App 构造走完整启动序列，这条延迟 goroutine 会在其
+		// 测试结束后醒来，向后续用例捕获的 slog 吐异口径的 session reads
+		// 计数行（tl2599 读数用例全量包两次同位复现、单跑恒绿）。验证面
+		// 直接调 scanRecentSessionHealth，无需这条启动延迟扫描。
+		return
+	}
 	go func() {
 		time.Sleep(sessionHealthScanStartupDelay)
 		if !a.sessionSelfHealEnabled() {
