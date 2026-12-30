@@ -1,19 +1,5 @@
 package control
 
-// tl2595（2026-12-29 用户指定，宪法 D13 退役）：「运行中编辑重发」实验退役——
-// 回合运行中不允许从历史用户消息中止并回溯重发。本文件是 control 面的退役钉
-// （tl2594 同款先例），任务书验收 3 的反例断言逐条落钉，任一回潮即红：
-//   - 反例①「旧开关可重启专用分支」→ 专用分支的载体已整体消亡：Controller 与
-//     TurnControl 接口都不得再声明 EditAndResend（反射负钉）；
-//   - 反例②「旧桥接仍可调用」→ 桥接面负钉在 desktop 包
-//     （settings_retired_edit_resend_tl2595_test.go），本文件钉接口面；
-//   - 反例③「运行时触发自动停轮」→ 回合运行中提交编辑（普通编辑链的
-//     SubmitEditedDisplay 入口）绝不触发停轮/分叉/截断：Running 持续为真、
-//     运行轮从未收到 cancel、session 文件不换——编辑稿按既有 parked 排队面
-//     在本轮结束后作为后续轮发出；
-//   - 反例④「普通编辑被一并移除」→ SubmitEditedDisplay 必须仍在接口上，且
-//     运行中提交的编辑稿最终落进转录（链路存活）。
-
 import (
 	"context"
 	"encoding/json"
@@ -110,6 +96,17 @@ func newEditResendRetiredRunningController(t *testing.T) (*Controller, *editRese
 	return c, prov, gateTool
 }
 
+// tl2595（2026-12-29 用户指定，宪法 D13 退役）：「运行中编辑重发」实验退役——
+// 回合运行中不允许从历史用户消息中止并回溯重发。本文件是 control 面退役钉
+// （tl2594 同款先例），任务书验收 3 反例断言逐条落钉，任一回潮即红：
+//   - 反例①「旧开关可重启专用分支」→ Controller 与 TurnControl 都不得再
+//     声明 EditAndResend（反射负钉）；
+//   - 反例②「旧桥接仍可调用」→ desktop 包负钉
+//     （settings_retired_edit_resend_tl2595_test.go），本文件钉接口面；
+//   - 反例③「运行时触发自动停轮」→ 运行中经普通编辑链提交编辑稿绝不触发
+//     停轮/分叉/截断（见 TestRunningEditNeverStopsTheTurn）；
+//   - 反例④「普通编辑被一并移除」→ SubmitEditedDisplay 必须仍在接口上。
+//
 // TestEditResendSurfaceExtinct pins 反例①/④：专用方法在 Controller 与
 // TurnControl 接口上双双消亡，而普通编辑提交入口 SubmitEditedDisplay 必须仍在
 // ——退役只摘「运行中编辑重发」，不连带摘普通编辑链。

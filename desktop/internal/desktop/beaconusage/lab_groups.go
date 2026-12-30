@@ -109,8 +109,7 @@ func CountLabNonDefaultByGroup(cfg *config.Config) map[string]int {
 			cfg.Desktop.ExperimentalSendTargetSelect != def.Desktop.ExperimentalSendTargetSelect,
 			cfg.Desktop.ExperimentalSmoothScrollFollow != def.Desktop.ExperimentalSmoothScrollFollow,
 			cfg.Agent.ExperimentalDraftRewrite != def.Agent.ExperimentalDraftRewrite,
-			// tl2595：editResend 计数行随「运行中编辑重发」实验退役（键消亡，
-			// 恒拒绝不计非默认）。
+			// tl2595：editResend 计数行随实验退役（键消亡，恒拒绝不计）。
 			cfg.Desktop.ExperimentalComposerToolsFold != def.Desktop.ExperimentalComposerToolsFold,
 			cfg.DesktopCompletionSummaryEnabled() != def.DesktopCompletionSummaryEnabled(),
 			cfg.Desktop.ExperimentalPromptHistoryPicker != def.Desktop.ExperimentalPromptHistoryPicker,

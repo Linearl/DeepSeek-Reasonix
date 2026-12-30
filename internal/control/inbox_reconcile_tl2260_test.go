@@ -14,9 +14,8 @@ import (
 //     planned_restart（840）逐形态注入未 settle 项，断言清零（A2）；
 //   - promote 形态 = adoptDiskSession 换路径后的 ensureInbox 惰性重绑，落
 //     open 钩子，用 SetSessionPath 换路径模拟同一分支（A2 promote 腿）；
-//   - 破坏即红（A5）：close 停摆恢复走真实 Close()，摘除钩子该用例必红。
-//   - tl2595：edit_resend 形态用例随「运行中编辑重发」实验退役删除
-//     （stage 常量已出表，in-process sweep 面 by close 用例承载）。
+//   - 破坏即红（A5）：close 停摆恢复走真实 Close()，摘除钩子该用例必红；
+//     tl2595：edit_resend 形态用例随「运行中编辑重发」退役删除（出表）。
 
 // seedDeliveryResidue plants one parked row carrying the tl2260 consumed
 // stamp — the crash-window shape a reconcile sweep must settle by id. The
@@ -171,6 +170,9 @@ func TestStallRecoveryCloseSweepsDeliveryResidue(t *testing.T) {
 		t.Fatalf("live queued work must survive close, items = %+v", snap.Items)
 	}
 }
+
+// tl2595：edit_resend 形态用例随「运行中编辑重发」实验退役删除（A2 in-process
+// sweep 面由 close 用例承载；stage 常量已出表）。
 
 // A2 planned_restart 形态（840 经钩子）：准入可证的 park × 交付回执照旧销账，
 // 未准入的 queued 行不动。

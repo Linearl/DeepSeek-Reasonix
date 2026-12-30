@@ -153,8 +153,7 @@ var labBulkSetters = map[string]func(*Config, bool) error{
 	// tl 1165：流式滚动平滑跟随（默认关；纯布尔展示开关，无护栏/前置，随批量面）。
 	"smoothScrollFollow": func(c *Config, on bool) error { return c.SetExperimentalSmoothScrollFollow(on) },
 	"draftRewrite":       func(c *Config, on bool) error { return c.SetExperimentalDraftRewrite(on) },
-	// tl2595：editResend 批量条目随「运行中编辑重发」实验退役（运行中编辑恒
-	// 拒绝，无开关无批量面）。
+	// tl2595：editResend 批量条目随实验退役（运行中编辑恒拒绝，无批量面）。
 	// tl1718：composer 工具组默认折叠（推荐档；布尔主开关，纯前端门），
 	// 随批量面。
 	"composerToolsFold": func(c *Config, on bool) error { return c.SetExperimentalComposerToolsFold(on) },

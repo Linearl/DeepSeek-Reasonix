@@ -29,9 +29,7 @@ import (
 //   - rebind         会话换绑 / resume
 //   - close          停摆恢复（close 前的进程内最后清扫，1004 面）
 //   - planned_restart 840 roster 消费点（更新重启）
-//
-// tl2595：edit_resend（编辑重发前置清扫）随「运行中编辑重发」实验退役出表
-// ——wire-stable 常量不复用，历史记录里的 edit_resend stage 名保持只读。
+//     （tl2595：edit_resend 随「运行中编辑重发」退役出表，stage 名不复用）
 //
 // tl1747：每笔清扫结果按 delivery_decision 结构化打点族落一条（cancel 来源
 // 与重试序号已在其自有落点：inbox_cancel.go cancel_source、投递泵
@@ -159,7 +157,6 @@ func (c *Controller) reconcileInboxOnRecoverySnapshot(st *sessioninbox.Store, st
 // stages: close（停摆恢复）routes through here, so its sweep
 // is the same hook the open/rebind forms run — adding a recovery form means
 // registering a stage, never copying a settle chain again.
-// （tl2595：edit_resend 形态随「运行中编辑重发」实验退役出表。）
 //
 // Two shape guarantees the old per-form entries pinned and the hook keeps:
 //   - the sweep touches an ALREADY-OPEN store only. A controller that never

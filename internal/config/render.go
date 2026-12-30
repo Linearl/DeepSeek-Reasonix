@@ -254,8 +254,7 @@ var labFeatureTiers = []labFeatureTier{
 	// 任务 1024：composer 草稿优化（改写按钮）。
 	// tl1487 二组④：可选→推荐（用户 20261107 八组清单；前端同步）。
 	{"draftRewrite", LabTierRecommended, []string{"experimental_draft_rewrite"}, "ui"},
-	// tl2595：editResend 表A条目随「运行中编辑重发」实验退役（运行中编辑恒
-	// 拒绝，键消亡，deprecated 清单承接存量键）。
+	// tl2595：editResend 表A条目随实验退役（键消亡，deprecated 清单承接存量键）。
 	// ── observability（可观测性，2 项）───────────────────────────
 	{"monitoring", LabTierRecommended, []string{"experimental_session_monitor", "experimental_perf_monitor", "experimental_heap_high_profile"}, "observability"}, // heap_high_profile 为 task 501 家族子键（rides perf_monitor）
 	// tl2053 B1：subagentTps 条目随页移除退役——吞吐读数恒显（原「关闭只
@@ -1072,8 +1071,7 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	fmt.Fprintf(&b, "experimental_memory_index_slim = %v   # tl1733: ON = emergency bypass (background index stops injecting, pinned only, on-demand memory tools unaffected); OFF = default slimmed injection pipeline (short lines + zero-recall cutoff behind its data gate + 20K budget)\n", c.Agent.ExperimentalMemoryIndexSlim)
 	// 任务 1024：composer 草稿优化（改写按钮）。显式渲染——同 81/123 丢档教训。
 	fmt.Fprintf(&b, "experimental_draft_rewrite = %v   # task 1024: composer rewrite button (auxiliary model rewrites the draft in place; off = no button, layout unchanged)\n", c.Agent.ExperimentalDraftRewrite)
-	// tl2595：experimental_edit_resend 渲染行随「运行中编辑重发」实验退役删除
-	// （键消亡，保存掉行，deprecated 清单承接存量键）。
+	// tl2595：experimental_edit_resend 渲染行随实验退役删除（键消亡，保存掉行）。
 	// tl2179：experimental_capability_groups 渲染行随撤开关退役（组披露/
 	// session_hub 聚合常开，deprecated 清单承接存量键）。
 	// tl1741：experimental_session_collab 渲染行随撤开关退役（协作工具/信件泵
