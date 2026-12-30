@@ -268,8 +268,7 @@ func (a *App) settingsViewBuild() SettingsView {
 		ExperimentalMemoryIndexSlim: cfg.Agent.ExperimentalMemoryIndexSlim,
 		// 任务 1024: composer 草稿优化（改写按钮）lab switch readback.
 		ExperimentalDraftRewrite: cfg.Agent.ExperimentalDraftRewrite,
-		// tl2596: draft rewrite style radio readback（改写路径请求时现读配置，
-		// 本行喂设置面单选显示）.归一化后出视图：非法值折回空串.
+		// tl2596：改写风格 readback（归一化后出视图，非法值折回空串）.
 		ExperimentalDraftRewriteStyle: config.NormalizeDraftRewriteStyle(cfg.Agent.ExperimentalDraftRewriteStyle),
 		// tl2595：ExperimentalEditResend readback 随「运行中编辑重发」实验退役删除。
 		// tl1718: composer tools fold lab switch readback.

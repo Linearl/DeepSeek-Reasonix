@@ -11,13 +11,8 @@ import (
 	"reasonix/internal/control"
 )
 
-// tl2596 — 改写风格的桌面绑定面：
-//  ① 启动快照与全量设置双视图 readback（81/123 两视图纪律——缺任一侧，
-//     设置面单选显示就会读到零值）；
-//  ② 改写路径请求时现读已保存配置（resolveDraftRewriteStyle），缺省/非法
-//     值/读不到一律折回默认（不因偏好读取失败把改写变成错误）；
-//  ③ App.SetExperimentalDraftRewriteStyle 走 config-only 保存，非法值拒绝
-//     且不改已存值。
+// tl2596 — 改写风格桌面绑定面：双视图 readback（81/123）、改写路径请求时
+// 现读（缺省/非法/读不到折回默认）、config-only 绑定（非法值拒绝不改已存值）。
 
 func writeDraftRewriteStyleForTest(t *testing.T, style string) {
 	t.Helper()

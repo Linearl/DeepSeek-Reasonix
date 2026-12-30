@@ -543,9 +543,8 @@ type SettingsView struct {
 	// the settings save re-applies it, so a flip shows without a restart.
 	ExperimentalDraftRewrite bool `json:"experimentalDraftRewrite"`
 	// tl2596: draft rewrite style radio readback ("" = default tl1024 prompt;
-	// lauren_tan / peter_steinberger / matt_pocock). Rendered in this view too
-	// (81/123 two-view lesson); the rewrite path reads the saved config at
-	// request time, so the radio row needs the saved value for display only.
+	// lauren_tan / peter_steinberger / matt_pocock; normalized — garbage never
+	// reaches the view). Rendered in this view too (81/123 two-view lesson).
 	ExperimentalDraftRewriteStyle string `json:"experimentalDraftRewriteStyle"`
 	// tl1718: composer tools fold as the default state readback. Config-only
 	// flip riding the boot snapshot; the settings save re-applies it, so it

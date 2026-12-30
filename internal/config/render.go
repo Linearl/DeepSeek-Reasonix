@@ -254,10 +254,8 @@ var labFeatureTiers = []labFeatureTier{
 	// 任务 1024：composer 草稿优化（改写按钮）。
 	// tl1487 二组④：可选→推荐（用户 20261107 八组清单；前端同步）。
 	{"draftRewrite", LabTierRecommended, []string{"experimental_draft_rewrite"}, "ui"},
-	// tl2596：草稿优化改写风格（draftRewrite 的成员行附属旋钮，四选一单选——
-	// 默认=逐字沿用 1024 现行提示词；lauren_tan/peter_steinberger/matt_pocock
-	// 各附一种风格扩展稿）。档位随宿主行推荐（tl1024 同族）；非布尔模式键，
-	// 批量面按 tabModeTint 口径排除（「开」没有唯一布尔语义）。
+	// tl2596：改写风格（draftRewrite 附属旋钮，四选一；默认=逐字沿用 1024
+	// 提示词）。档位随宿主行推荐；非布尔模式键，批量面按 tabModeTint 口径排除。
 	{"draftRewriteStyle", LabTierRecommended, []string{"experimental_draft_rewrite_style"}, "ui"},
 	// tl2595：editResend 表A条目随实验退役出表（键消亡）。
 	// ── observability（可观测性，2 项）───────────────────────────

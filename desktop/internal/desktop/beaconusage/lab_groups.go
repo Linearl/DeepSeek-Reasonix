@@ -53,8 +53,7 @@ func CountLabNonDefaultByGroup(cfg *config.Config) map[string]int {
 			cfg.Desktop.ExperimentalSessionCollabAutoFold != def.Desktop.ExperimentalSessionCollabAutoFold,
 			cfg.Agent.ExperimentalDecisionPatterns != def.Agent.ExperimentalDecisionPatterns,
 			cfg.Desktop.ExperimentalHeartbeatBackground != def.Desktop.ExperimentalHeartbeatBackground,
-			// tl2462：stalled_intent_nudge / standard_continuation 常开收口，
-			// 非默认探测项摘除（键已退役，恒开不再参与 lab 分组计数）。
+			// tl2462：stalled_intent_nudge/standard_continuation 常开收口摘除（键已退役，恒开不计数）。
 			cfg.Agent.InterruptedAutoResume != def.Agent.InterruptedAutoResume,
 			cfg.Agent.ExperimentalPreapproveManagedPaths != def.Agent.ExperimentalPreapproveManagedPaths,
 			cfg.Desktop.ExperimentalAutopilotAskTimeout != def.Desktop.ExperimentalAutopilotAskTimeout,
@@ -109,8 +108,7 @@ func CountLabNonDefaultByGroup(cfg *config.Config) map[string]int {
 			cfg.Desktop.ExperimentalSendTargetSelect != def.Desktop.ExperimentalSendTargetSelect,
 			cfg.Desktop.ExperimentalSmoothScrollFollow != def.Desktop.ExperimentalSmoothScrollFollow,
 			cfg.Agent.ExperimentalDraftRewrite != def.Agent.ExperimentalDraftRewrite,
-			// tl2596：改写风格旋钮非默认计入（outputStyle 风格键同款口径——
-			// 只计「非默认」布尔，不记任何值）。
+			// tl2596：改写风格非默认计入（outputStyle 同款；只计布尔不记值）。
 			strings.TrimSpace(cfg.Agent.ExperimentalDraftRewriteStyle) != strings.TrimSpace(def.Agent.ExperimentalDraftRewriteStyle),
 			// tl2595：editResend 计数行随实验退役（键消亡，恒拒绝不计）。
 			cfg.Desktop.ExperimentalComposerToolsFold != def.Desktop.ExperimentalComposerToolsFold,
@@ -130,8 +128,7 @@ func CountLabNonDefaultByGroup(cfg *config.Config) map[string]int {
 			cfg.Agent.ExperimentalHeapHighProfile != def.Agent.ExperimentalHeapHighProfile,
 			normEventsRotation(cfg.EventsAutoRotation) != normEventsRotation(def.EventsAutoRotation),
 			cfg.ExperimentalEventsSlimOversize != def.ExperimentalEventsSlimOversize,
-			// tl2279：ExperimentalEventsAgingScan/Archive 两计数行随开关转正删
-			// 键移除（键消亡后不再参与非默认组计数；deprecated 键不回读）。
+			// tl2279：eventsAgingScan/Archive 计数行随转正删键移除（deprecated 键不回读）。
 			cfg.Desktop.ExperimentalTrajectoryView != def.Desktop.ExperimentalTrajectoryView,
 			cfg.Agent.ExperimentalPrepairAutosplice != def.Agent.ExperimentalPrepairAutosplice,
 			cfg.Desktop.DesktopAlertLogRetentionDays != def.Desktop.DesktopAlertLogRetentionDays,
