@@ -72,25 +72,14 @@ type SelectionAction =
 const ACTION_EDGE_GAP = 8;
 const QUICK_CARD_FLIP_OFFSET = 8;
 export const QUICK_CARD_LONG_PRESS_MS = 220;
-// tl1929 (tl1898 打回真机复盘): pointer slop is per-input-type. A mouse never
-// drifts 6px between down and the timer, but a real finger on a scaled
-// WebView2 touchscreen routinely does — the shared 6px slop used to cancel the
-// pending session before the long-press timer ever fired (synthetic tests
-// dispatch exact coordinates and never tremor, so they could not catch it).
+// tl1929 (tl1898 打回真机复盘): pointer slop is per-input-type. A mouse never drifts 6px between down and the timer, but a real finger on a scaled WebView2 touchscreen routinely does — the shared 6px slop used to cancel the pending session before the long-press timer ever fired (synthetic tests dispatch exact coordinates and never tremor, so they could not catch it).
 const QUICK_CARD_LONG_PRESS_TOLERANCE_PX = 6;
 const QUICK_CARD_LONG_PRESS_TOLERANCE_PX_TOUCH = 12;
-// tl1898r2: Mouse drag on the non-body chrome (head / card padding) activates
-// immediately once pointer movement crosses this small slop — desktop users
-// see `cursor: grab` and drag straight away without holding stationary for
-// 220ms. Body text still requires stationary hold so normal mouse text
-// selection inside the card is never hijacked.
+// tl1898r2: Mouse drag on the non-body chrome (head / card padding) activates immediately once pointer movement crosses this small slop — desktop users see `cursor: grab` and drag straight away without holding stationary for 220ms. Body text still requires stationary hold so normal mouse text selection inside the card is never hijacked.
 const QUICK_CARD_MOUSE_DRAG_THRESHOLD_PX = 4;
 const QUICK_CARD_INTERACTIVE_SELECTOR = "button, a, input, textarea, select, [role='button']";
 const QUICK_CARD_BODY_SELECTOR = ".transcript-selection-result-card__body";
-// tl2022 D: a speaking session with no engine progress for this long is dead
-// (hung WebView2 synth / hung mimo synthesis) — the toggle would forever read
-// "stop" while nothing sounds, and only an app restart used to recover it.
-// The next toggle click hard-resets such a session into a fresh start.
+// tl2022 D: a speaking session with no engine progress for this long is dead (hung WebView2 synth / hung mimo synthesis) — the toggle would forever read "stop" while nothing sounds, and only an app restart used to recover it. The next toggle click hard-resets such a session into a fresh start.
 export const SPEAKING_STALE_MS = 10_000;
 
 function clampCoord(value: number, min: number, max: number): number {
@@ -296,8 +285,7 @@ export function TranscriptSelectionMenu({
   const [quickResult, setQuickResult] = useState("");
   const [quickError, setQuickError] = useState(false);
   const [quickPinned, setQuickPinned] = useState(false);
-  // tl1898: independent viewport-clamped position for the result card so it
-  // never overflows low-resolution screens, plus manual drag override state.
+  // tl1898: independent viewport-clamped position for the result card so it never overflows low-resolution screens, plus manual drag override state.
   const quickCardRef = useRef<HTMLDivElement>(null);
   const [quickCardAnchor, setQuickCardAnchor] = useState<SelectionAnchorPoint | null>(null);
   const [quickCardPos, setQuickCardPos] = useState<ContextMenuPoint | null>(null);
@@ -332,15 +320,10 @@ export function TranscriptSelectionMenu({
     quickCardDragSessionRef.current = null;
     setQuickCardDragging(false);
   }, []);
-  // tl1709: read-aloud toggle state. Ref mirrors the state so the click
-  // handler never acts on a stale closure while an utterance is playing.
+  // tl1709: read-aloud toggle state. Ref mirrors the state so the click handler never acts on a stale closure while an utterance is playing.
   const [speaking, setSpeaking] = useState(false);
   const speakingRef = useRef(false);
-  // tl2022 B/D: settle ownership + engine-progress freshness. The generation
-  // counter pins each speak session so a late settle from a superseded or
-  // cancelled request can never clobber a newer session's toggle state; the
-  // progress stamp (refreshed by engine heartbeats) feeds the stale-toggle
-  // self-heal below.
+  // tl2022 B/D: settle ownership + engine-progress freshness. The generation counter pins each speak session so a late settle from a superseded or cancelled request can never clobber a newer session's toggle state; the progress stamp (refreshed by engine heartbeats) feeds the stale-toggle self-heal below.
   const speakGenerationRef = useRef(0);
   const speakingProgressRef = useRef(0);
   const setSpeakingState = useCallback((value: boolean) => {
@@ -348,9 +331,7 @@ export function TranscriptSelectionMenu({
     if (value) speakingProgressRef.current = Date.now();
     setSpeaking(value);
   }, []);
-  // tl1817: the MiMo TTS lab gate mirrors into a ref so the click handler
-  // never acts on a stale closure while a read is in flight (speakingRef
-  // pattern above).
+  // tl1817: the MiMo TTS lab gate mirrors into a ref so the click handler never acts on a stale closure while a read is in flight (speakingRef pattern above).
   const mimoTtsEnabled = useMimoTtsEnabled();
   const mimoTtsRef = useRef(mimoTtsEnabled);
   mimoTtsRef.current = mimoTtsEnabled;
@@ -371,11 +352,7 @@ export function TranscriptSelectionMenu({
       ? selection.text
       : await resolveLogical(selection);
     if (!text) {
-      // Task 514: a selection that no longer resolves (logical snapshot
-      // cleared or superseded between toolbar-open and the click) used to
-      // end here silently — the click did nothing at all ("clicked, no
-      // floating window", the last silent path of the 369 chain). Every
-      // quick-action click must land in a visible card; fail visibly.
+      // Task 514: a selection that no longer resolves (logical snapshot cleared or superseded between toolbar-open and the click) used to end here silently — the click did nothing at all ("clicked, no floating window", the last silent path of the 369 chain). Every quick-action click must land in a visible card; fail visibly.
       setQuickAction(kind);
       setQuickError(true);
       setQuickResult(t("selection.quickAction.unavailable"));
@@ -407,15 +384,7 @@ export function TranscriptSelectionMenu({
   }, [onQuickAction, resolveLogical, t]);
 
   const closeQuickCard = useCallback(() => {
-    // tl1709: closing the card always stops the read-aloud — the speaking
-    // card is the read-aloud surface, so Escape / click-away / a new action
-    // all double as "stop" without hunting for the toolbar button.
-    // tl1817: the MiMo playback element cancels with the same close.
-    // tl2022 B: the close must also land the speaking toggle. The MiMo
-    // "cancelled" outcome never settles on its own (its resolve arrives after
-    // this close), so the card going away IS the settle — leaving
-    // speaking=true here re-created the toggle deadlock (every later click
-    // read as "stop"; sound only returned after an app restart).
+    // tl1709: closing the card always stops the read-aloud — the speaking card is the read-aloud surface, so Escape / click-away / a new action all double as "stop" without hunting for the toolbar button. tl1817: the MiMo playback element cancels with the same close. tl2022 B: the close must also land the speaking toggle (the MiMo "cancelled" outcome never settles on its own; the card going away IS the settle — leaving speaking=true here re-created the toggle deadlock).
     cancelSpeech();
     cancelMimoTts();
     setSpeakingState(false);
