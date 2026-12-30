@@ -576,7 +576,7 @@ func TestAddProviderPresetAccessSavesEditableProviderAndKey(t *testing.T) {
 	if !ok {
 		t.Fatal("mimo-api provider not saved")
 	}
-	if p.Kind != "openai" || p.BaseURL != "https://api.xiaomimimo.com/v1" || p.Default != "mimo-v2.5-pro" {
+	if p.Kind != "openai" || p.BaseURL != "https://api.xiaomimimo.com/v1" || p.Default != "mimo-v2.6-pro" { // tl2608
 		t.Fatalf("mimo-api provider after preset add = %+v", p)
 	}
 	if p.PresetID != "mimo-api" || p.PresetVersion != config.ProviderPresetVersion {
@@ -585,10 +585,10 @@ func TestAddProviderPresetAccessSavesEditableProviderAndKey(t *testing.T) {
 	if !p.NoProxy {
 		t.Fatal("mimo-api preset should save no_proxy = true")
 	}
-	if !p.HasVisionModel("mimo-v2.5") || p.HasVisionModel("mimo-v2.5-pro") {
+	if !p.HasVisionModel("mimo-v2.6-flash") || !p.HasVisionModel("mimo-v2.6-pro") { // tl2608
 		t.Fatalf("mimo vision_models = %+v, want only vision-capable MiMo models", p.VisionModels)
 	}
-	if price := p.PriceForModel("mimo-v2.5-pro"); price == nil || price.Currency != "¥" {
+	if price := p.PriceForModel("mimo-v2.6-pro"); price == nil || price.Currency != "¥" { // tl2608
 		t.Fatalf("mimo-v2.5-pro price = %+v, want RMB pricing", price)
 	}
 	if !settingsview.ProviderAccessSet(cfg.Desktop.ProviderAccess)["mimo-api"] {
@@ -704,7 +704,7 @@ func TestResetProviderPresetAccessOverwritesSameNameProvider(t *testing.T) {
 	if !ok {
 		t.Fatal("mimo-api provider missing after reset")
 	}
-	if got.BaseURL != "https://api.xiaomimimo.com/v1" || got.DefaultModel() != "mimo-v2.5-pro" || got.PresetID != "mimo-api" || got.PresetVersion != config.ProviderPresetVersion {
+	if got.BaseURL != "https://api.xiaomimimo.com/v1" || got.DefaultModel() != "mimo-v2.6-pro" || got.PresetID != "mimo-api" || got.PresetVersion != config.ProviderPresetVersion { // tl2608
 		t.Fatalf("mimo-api provider after reset = %+v, want preset template", got)
 	}
 	if len(got.Headers) != 0 {
