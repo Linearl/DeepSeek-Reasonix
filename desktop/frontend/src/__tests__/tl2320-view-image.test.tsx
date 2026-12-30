@@ -311,9 +311,10 @@ try {
   assert.equal(document.querySelectorAll(".tool__viewed-image-more").length, 0, "no +N control remains once expanded");
   // 单卡路径（未进批次/分组关闭时）：一张图单独成卡。
   await act(async () => proxyRoot.unmount());
-  soloRoot = createRoot(document.getElementById("root")!);
+  const solo = createRoot(document.getElementById("root")!);
+  soloRoot = solo;
   await act(async () => {
-    soloRoot.render(createElement(LocaleProvider, null, createElement(ToolCard, { item: proxyCall("solo", { action: "call", capability_id: "tool:view_image", arguments: { path: "solo.png" } }, VIEWED), tabId: "tab-1" })));
+    solo.render(createElement(LocaleProvider, null, createElement(ToolCard, { item: proxyCall("solo", { action: "call", capability_id: "tool:view_image", arguments: { path: "solo.png" } }, VIEWED), tabId: "tab-1" })));
     await wait();
   });
   assert.equal(document.querySelector(".tool__viewed-images-title")?.textContent, "Viewed 1 image(s)", "a lone proxied call renders a single-image gallery on its own card");
@@ -329,13 +330,13 @@ try {
     ["other-target", proxyCall("solo-other", { action: "call", capability_id: "tool:read_file", arguments: { path: "x.png" } }, { resolvedName: "read_file", capabilityId: "tool:read_file" })],
   ] as Array<[string, Tool]>) {
     await act(async () => {
-      soloRoot.render(createElement(LocaleProvider, null, createElement(ToolCard, { item, tabId: "tab-1" })));
+      solo.render(createElement(LocaleProvider, null, createElement(ToolCard, { item, tabId: "tab-1" })));
       await wait();
     });
     assert.equal(document.querySelector(".tool__viewed-images"), null, `${id}: a lone non-view card renders no gallery`);
   }
   await act(async () => {
-    soloRoot.render(createElement(LocaleProvider, null, createElement(ToolCard, { item: imageTool("solo-direct", "solo-direct.png"), tabId: "tab-1" })));
+    solo.render(createElement(LocaleProvider, null, createElement(ToolCard, { item: imageTool("solo-direct", "solo-direct.png"), tabId: "tab-1" })));
     await wait();
   });
   assert.equal(document.querySelector('.tool__viewed-image img[alt="solo-direct.png"]') !== null, true, "direct view_image calls keep their thumbnail on a lone card");
