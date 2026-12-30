@@ -1,23 +1,8 @@
 package main
 
-// tl2599（包172）启动预载名单收敛——验收测试面（A1 破坏即红 + A3 读数）。
-//
-// 用户判据（2026-12-29 原话）：「用户没有打开的tab标签页的对话，在启动时进行
-// 初始化显然是不合理的」。启动健康扫描段（scanRecentSessionHealth，callpoint
-// "session_health"，tl2598 打点 boot: session reads / boot: session replay）
-// 旧名单按「48h 内最近活跃、mtime 降序、上限 40」枚举磁盘上的全部会话并逐个
-// 全量重放（解析/投影/hashes 构建，CPU 侧），未打开的对话（含 GC/协作线仍在
-// 写、mtime 新鲜的大会话）全部被预载。
-//
-// 本文件三条用例（全程隔离 REASONIX_STATE_HOME，不触真实用户数据）：
-//   - subset（A1）：扫描 findings 键集 ⊆ 打开 tab 会话集合。夹具会话都以
-//     projection_over 判据稳定产出 finding，findings 键集即「被重放的会话集合」
-//     的可观测面。旧名单下必红（破坏即红），名单收敛后转绿。
-//   - zero-tabs（F-1 形态）：全关 tab 冷启动 → 扫描零产出。旧名单下必红。
-//   - readings（A3）：schema-1 replace 大 payload 夹具驱动真实重放，捕获
-//     boot: session reads 行的 loads / log_size_sum_bytes / body_read_bytes /
-//     elapsed_ms 读数。名单收敛前后各跑一轮（同一用例、不同树态），读数写进
-//     实施报告；本用例只记数不断言具体值（前后对比由两轮日志承担）。
+// tl2599（包172）预载名单收敛验收面（用户判据 2026-12-29：未打开的对话不在
+// 启动时初始化）。subset=A1 破坏即红；zero-tabs=F-1；readings=A3 前后对比读数。
+// 夹具全程隔离 REASONIX_STATE_HOME，不触真实用户数据。
 
 import (
 	"encoding/json"
@@ -25,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -171,4 +157,109 @@ func TestStartupHealthScanPrewarmReadingsTL2599(t *testing.T) {
 	}
 	t.Logf("tl2599 prewarm readings callpoint=session_health findings=%d open=2 fixtures=4 readings=%v",
 		len(findings), readings)
+}
+
+// ── 名单构造单测（tl2599 修复面） ────────────────────────────────────────────
+
+func TestStartupHealthRosterEmptyTabsTL2599(t *testing.T) {
+	// 空 tab / 全 nil：名单为空——全关 tab 冷启动零预载（F-1）。
+	if got := startupHealthRosterPaths("", nil, nil); len(got) != 0 {
+		t.Fatalf("empty roster = %v, want none", got)
+	}
+	got := startupHealthRosterPaths("a", []*WorkspaceTab{nil}, []*WorkspaceTab{nil})
+	if len(got) != 0 {
+		t.Fatalf("nil-tolerant roster = %v, want none", got)
+	}
+}
+
+func TestStartupHealthRosterSingleTabTL2599(t *testing.T) {
+	tab := &WorkspaceTab{ID: "a", SessionPath: filepath.Join(t.TempDir(), "solo.jsonl")}
+	got := startupHealthRosterPaths("a", []*WorkspaceTab{tab}, nil)
+	if len(got) != 1 || got[0] != tab.SessionPath {
+		t.Fatalf("single-tab roster = %v, want [%s]", got, tab.SessionPath)
+	}
+}
+
+func TestStartupHealthRosterAllOpenTabsBeyondCacheCapTL2599(t *testing.T) {
+	// A4 正交证明：tab 数超过 max_cached_tabs 语义上限（前端 tab 态 LRU）时，
+	// 预载名单仍含全部打开 tab——该旋钮不进本名单，语义不被重定义。
+	const count = 12
+	tabs := make([]*WorkspaceTab, 0, count)
+	for i := range count {
+		tabs = append(tabs, &WorkspaceTab{
+			ID:          "tab" + strconv.Itoa(i),
+			SessionPath: filepath.Join(t.TempDir(), "s"+strconv.Itoa(i)+".jsonl"),
+		})
+	}
+	got := startupHealthRosterPaths("tab3", tabs, nil)
+	if len(got) != count {
+		t.Fatalf("roster len = %d, want %d (every open tab, no cache cap applied)", len(got), count)
+	}
+	if got[0] != tabs[3].SessionPath {
+		t.Fatalf("active-first roster head = %s, want %s", got[0], tabs[3].SessionPath)
+	}
+	// 其余按 tab 序（active 落位后保持原相对顺序）。
+	rest := append([]string{}, got[1:]...)
+	want := []string{tabs[0].SessionPath, tabs[1].SessionPath, tabs[2].SessionPath}
+	for i := 4; i < count; i++ {
+		want = append(want, tabs[i].SessionPath)
+	}
+	for i := range want {
+		if rest[i] != want[i] {
+			t.Fatalf("roster order at %d = %s, want %s (full=%v)", i, rest[i], want[i], got)
+		}
+	}
+}
+
+func TestStartupHealthRosterSkeletonDetachedDedupeTL2599(t *testing.T) {
+	dir := t.TempDir()
+	open := filepath.Join(dir, "open.jsonl")
+	skeleton := filepath.Join(dir, "skeleton.jsonl") // Ctrl==nil 的恢复骨架形态
+	detached := filepath.Join(dir, "detached.jsonl")
+	tabs := []*WorkspaceTab{
+		nil,
+		{ID: "gone", SessionPath: filepath.Join(dir, "gone.jsonl"), Removed: true},
+		{ID: "closing", SessionPath: filepath.Join(dir, "closing.jsonl"), Closing: true},
+		{ID: "blank", SessionPath: "   "},
+		{ID: "open", SessionPath: open},
+		{ID: "skel", SessionPath: skeleton},
+	}
+	detachedTabs := []*WorkspaceTab{
+		{ID: "d2", SessionPath: detached},
+		// 同会话既在 tab 又在 detached：只保留首个（tab 位次优先）。
+		{ID: "d1", SessionPath: open},
+	}
+	got := startupHealthRosterPaths("skel", tabs, detachedTabs)
+	want := []string{skeleton, open, detached}
+	if len(got) != len(want) {
+		t.Fatalf("roster = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("roster[%d] = %s, want %s (full=%v)", i, got[i], want[i], got)
+		}
+	}
+}
+
+func TestStartupHealthScanRosterSkipsMissingFileTL2599(t *testing.T) {
+	// RestoredMissingPath 形态：tab 记着的路径在盘上不存在——stat 过滤把它
+	// 剔出名单，扫描不会为缺失转录制造 load_error 误报。
+	dir := t.TempDir()
+	existing := filepath.Join(dir, "exists.jsonl")
+	if err := os.WriteFile(existing, []byte(""), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{
+		tabs: map[string]*WorkspaceTab{
+			"t1": {ID: "t1", SessionPath: existing},
+			"t2": {ID: "t2", SessionPath: filepath.Join(dir, "missing.jsonl")},
+		},
+		tabOrder:         []string{"t1", "t2"},
+		activeTabID:      "t1",
+		detachedSessions: map[string]*WorkspaceTab{},
+	}
+	got := app.startupHealthScanRoster()
+	if len(got) != 1 || got[0] != existing {
+		t.Fatalf("roster = %v, want [%s] (missing path filtered)", got, existing)
+	}
 }

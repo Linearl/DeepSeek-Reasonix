@@ -157,65 +157,28 @@ func (a *App) startupStartSessionHealthScan() {
 	}()
 }
 
-// scanRecentSessionHealth replays the recent sessions' logs read-only and
-// flags the five-criteria failures. Replay cost is capped; a session that
-// fails to replay simply doesn't appear (the open path will report it).
+// scanRecentSessionHealth replays the window's open sessions' logs read-only
+// and flags the criteria failures. tl2599: the roster is the open-tab session
+// set (session_health_prewarm_roster.go), never other recent disk sessions.
 func (a *App) scanRecentSessionHealth() map[string]SessionHealthFindingView {
 	reads := agent.BeginStartupReads("session_health")
 	defer reads.Finish()
-	type recent struct {
-		path      string
-		updatedAt time.Time
-	}
-	var candidates []recent
-	seen := map[string]struct{}{}
-	for _, dir := range recoveryScanDirectories() {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			continue
-		}
-		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(e.Name(), store.SessionTranscriptSuffix) || strings.HasSuffix(e.Name(), store.SessionEventLogSuffix) || strings.HasSuffix(e.Name(), store.SessionRepairLogSuffix) {
-				continue
-			}
-			path := filepath.Join(dir, e.Name())
-			if _, dup := seen[path]; dup {
-				continue
-			}
-			seen[path] = struct{}{}
-			// meta 先行：UpdatedAt 在窗口外的不值得一次重放。
-			if meta, ok, err := agent.LoadBranchMeta(path); err == nil && ok {
-				if time.Since(meta.UpdatedAt) > sessionHealthScanFreshWindow {
-					continue
-				}
-			}
-			info, err := e.Info()
-			if err != nil || time.Since(info.ModTime()) > sessionHealthScanFreshWindow {
-				continue
-			}
-			candidates = append(candidates, recent{path: path, updatedAt: info.ModTime()})
-		}
-	}
-	sort.Slice(candidates, func(i, j int) bool { return candidates[i].updatedAt.After(candidates[j].updatedAt) })
-	if len(candidates) > sessionHealthScanMaxSessions {
-		candidates = candidates[:sessionHealthScanMaxSessions]
-	}
 	findings := map[string]SessionHealthFindingView{}
-	for _, c := range candidates {
-		report := reads.InspectSessionHealth(c.path, agent.HealthInspectOptions{})
+	for _, path := range a.startupHealthScanRoster() {
+		report := reads.InspectSessionHealth(path, agent.HealthInspectOptions{})
 		if report.Healthy {
 			continue
 		}
 		view := SessionHealthFindingView{
-			Path:  c.path,
-			Label: recoveryDisplayName(c.path),
+			Path:  path,
+			Label: recoveryDisplayName(path),
 		}
 		for _, issue := range report.Issues {
 			view.Codes = append(view.Codes, issue.Code)
 			view.Detail += issue.Code + "{" + issue.Detail + "} "
 		}
 		// tl1280: the head_lag suggest-head reading left with the slow lane.
-		findings[c.path] = view
+		findings[path] = view
 	}
 	return findings
 }

@@ -23,13 +23,8 @@ import (
 // sessionHealthScanStartupDelay 让启动扫描避开进程最忙的首屏窗口。
 const sessionHealthScanStartupDelay = 20 * time.Second
 
-// sessionHealthScanFreshWindow 只扫最近活动的会话：更旧的会话等用户自己
-// 打开时再查（打开路径全覆盖），启动扫描不为冰柜里的历史付重放成本。
-const sessionHealthScanFreshWindow = 48 * time.Hour
-
-// sessionHealthScanMaxSessions 是一轮扫描的重放上限——最坏情况下的磁盘
-// 成本封顶，超出部分留给下一轮/打开路径。
-const sessionHealthScanMaxSessions = 40
+// tl2599 名单收敛：旧名单的 48h 新鲜窗与 40 上限随 mtime 枚举一并退役，
+// 名单=打开 tab 会话集（session_health_prewarm_roster.go）。
 
 // SessionHealthFindingView is one flagged conversation for the GUI badge and
 // the health panel.
