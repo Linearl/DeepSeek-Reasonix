@@ -8,6 +8,7 @@ package control
 import (
 	"context"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -58,7 +59,9 @@ func TestTL2567MeasureStopLatency(t *testing.T) {
 		c := New(Options{Sink: event.Discard})
 		t.Cleanup(c.Close)
 		fixtureDead := make(chan struct{})
-		t.Cleanup(func() { close(fixtureDead) })
+		var deadOnce sync.Once
+		killFixture := func() { deadOnce.Do(func() { close(fixtureDead) }) }
+		t.Cleanup(killFixture)
 		var bodyCtx context.Context
 		started := make(chan struct{})
 		ctxSeen := make(chan struct{})
@@ -86,7 +89,7 @@ func TestTL2567MeasureStopLatency(t *testing.T) {
 		case <-time.After(90 * time.Second):
 			t.Fatalf("force never fired within 90s (elapsed %v)", time.Since(t0))
 		}
-		close(fixtureDead)
+		killFixture()
 		elapsed := tl2567WaitIdle(t, c, t0, 30*time.Second)
 		t.Logf("CASE-B wedged click->sendable: %v (clock %v)", elapsed, time.Since(t0))
 	}

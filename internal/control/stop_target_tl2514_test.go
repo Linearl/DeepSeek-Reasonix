@@ -12,7 +12,14 @@ import (
 	"reasonix/internal/event"
 )
 
+// tl2514 目标保护 × tl2567 单次停止：停止只命中点下时锁定的那个活回合。
+// 命中 → 恰好一次取消 + 单一收尾期限；重复 → 同一处理状态（幂等，不再发
+// 信号）；目标过期/换轮/绑定错位/迟到定时器 → 一律拒绝，绝不追停新回合。
+// （到点自动 force 的时效行为由 stop_escalation_test.go 与 tl2567 多路径
+// 文件覆盖；本文件把收尾期限拉满，专测目标身份与幂等。）
+
 func TestCancelStopIfTurnTL2514(t *testing.T) {
+	shrinkStopFinalizeForTest(t, time.Hour) // no auto finalization; identity and idempotence only
 	dir := t.TempDir()
 	done := make(chan struct{}, 2)
 	var binding sync.Mutex
@@ -96,36 +103,45 @@ func TestCancelStopIfTurnTL2514(t *testing.T) {
 			t.Fatalf("rejected stop for %q changed state: before %+v, after %+v", id, before, after)
 		}
 	}
-	press := func(id string, ctx context.Context, want int) {
+	press := func(id string, ctx context.Context) int {
 		t.Helper()
 		count, locks := notices.Load(), acquired.Load()
 		level, matched := c.CancelStopIfTurn(id, c.SessionPath(), lockBinding)
 		if acquired.Load() == locks || !binding.TryLock() {
-			t.Fatalf("L%d did not acquire and release the binding", want)
+			t.Fatal("the stop did not acquire and release the binding")
 		}
 		binding.Unlock()
 		st := c.RuntimeStatus()
-		if !matched || level != want || st.StopLevel != want || ctx.Err() != context.Canceled ||
-			(st.StopDeadlineUnix > 0) != (want == StopLevelGrace) || notices.Load() == count {
-			t.Fatalf("want L%d, got level=%d matched=%v ctx=%v status=%+v", want, level, matched, ctx.Err(), st)
+		if !matched || level != StopLevelNormal || st.StopLevel != StopLevelNormal || ctx.Err() != context.Canceled ||
+			st.StopDeadlineUnix <= time.Now().Unix() || notices.Load() == count {
+			t.Fatalf("want the single stop, got level=%d matched=%v ctx=%v status=%+v", level, matched, ctx.Err(), st)
 		}
 		select {
 		case <-agent.StopForceDone(ctx):
-			if want != StopLevelForce {
-				t.Fatalf("premature force at L%d", want)
-			}
+			t.Fatal("the stop must never fire the force signal early (tl2567: 无点击阶梯)")
 		default:
-			if want == StopLevelForce {
-				t.Fatal("L3 did not signal force")
-			}
+		}
+		return st.StopDeadlineUnix
+	}
+	repeat := func(id string, wantDeadline int) {
+		t.Helper()
+		count, before := notices.Load(), c.RuntimeStatus()
+		level, matched := c.CancelStopIfTurn(id, c.SessionPath(), lockBinding)
+		if !matched || level != StopLevelNormal {
+			t.Fatalf("repeat = (level %d, matched %v), want the same handling state (%d, true)", level, matched, StopLevelNormal)
+		}
+		after := c.RuntimeStatus()
+		if after.StopLevel != StopLevelNormal || after.StopDeadlineUnix != wantDeadline ||
+			notices.Load() != count || before.StopDeadlineUnix != wantDeadline {
+			t.Fatalf("repeat mutated the handling state: before %+v, after %+v, notices %d→%d", before, after, count, notices.Load())
 		}
 	}
 
 	old, first, finish := start()
-	press(old, first, StopLevelNormal)
-	press(old, first, StopLevelGrace)
+	deadline := press(old, first)
+	repeat(old, deadline)
 	c.mu.Lock()
-	oldTimer := stopRequest{level: StopLevelForce, automatic: true, epoch: c.stopTurn.epoch}
+	staleTimer := stopRequest{automatic: true, epoch: c.stopTurn.epoch}
 	c.mu.Unlock()
 	finish()
 	reject(old, lockBinding)
@@ -147,28 +163,29 @@ func TestCancelStopIfTurnTL2514(t *testing.T) {
 		t.Fatal("stale stop answered the new approval")
 	default:
 	}
-	press(current, second, StopLevelNormal)
+	currentDeadline := press(current, second)
 	if c.approval.peek(approval).reply != nil {
 		t.Fatal("matched stop did not clear the current approval")
 	}
+	repeat(current, currentDeadline)
 	reject(current, invalid)
-	press(current, second, StopLevelGrace)
-	// Both turns reached L2. A delayed third press for the first turn
-	// must not fire the second turn's independent executor force signal.
-	if _, ok := c.advanceStop(oldTimer); ok {
-		t.Fatal("the old timer advanced the replacement at the same level")
+	// The first turn's auto-finalization timer is stale (its epoch died with
+	// the turn). A late automatic request must not transition the replacement
+	// turn, let alone fire its independent executor force signal.
+	if _, ok := c.requestStop(staleTimer); ok {
+		t.Fatal("the stale timer transitioned the replacement turn")
 	}
 	reject(old, lockBinding)
-	reject(current, invalid)
 	select {
 	case <-agent.StopForceDone(second):
-		t.Fatal("stale or unbound L3 forced the replacement turn")
+		t.Fatal("stale or unbound force reached the replacement turn")
 	default:
 	}
-	press(current, second, StopLevelForce)
 }
 
-func startGraceTurnTL2514(t *testing.T, c *Controller, done <-chan event.Event) (string, <-chan struct{}) {
+// startStopTurnTL2514 starts a plain guarded turn, presses the single stop
+// against it and hands back the identity + force channel for deadline tests.
+func startStopTurnTL2514(t *testing.T, c *Controller, done <-chan event.Event) (string, context.Context) {
 	t.Helper()
 	started := make(chan context.Context, 1)
 	release := make(chan struct{})
@@ -177,7 +194,7 @@ func startGraceTurnTL2514(t *testing.T, c *Controller, done <-chan event.Event) 
 		<-release
 		return ctx.Err()
 	}) != turnStarted {
-		t.Fatal("replacement turn was not admitted")
+		t.Fatal("turn was not admitted")
 	}
 	t.Cleanup(func() {
 		close(release)
@@ -191,17 +208,15 @@ func startGraceTurnTL2514(t *testing.T, c *Controller, done <-chan event.Event) 
 	if id == "" || force == nil {
 		t.Fatal("missing turn ID or force signal")
 	}
-	for _, want := range []int{StopLevelNormal, StopLevelGrace} {
-		if level, ok := c.CancelStopIfTurn(id, c.SessionPath(), func() func() { return func() {} }); !ok || level != want {
-			t.Fatalf("expected L%d, got level=%d matched=%v", want, level, ok)
-		}
+	if level, ok := c.CancelStopIfTurn(id, c.SessionPath(), func() func() { return func() {} }); !ok || level != StopLevelNormal {
+		t.Fatalf("expected the single stop, got level=%d matched=%v", level, ok)
 	}
 	select {
 	case <-force:
-		t.Fatal("force fired before third press")
+		t.Fatal("force fired before the deadline")
 	default:
 	}
-	return id, force
+	return id, ctx
 }
 
 func TestCancelStopIfTurnAfterAbandonedSyncFinishTL2514(t *testing.T) {
@@ -228,35 +243,35 @@ func TestCancelStopIfTurnAfterAbandonedSyncFinishTL2514(t *testing.T) {
 	if healed, _ := c.HealStalledRunning(time.Minute); !healed || a.Err() != context.Canceled {
 		t.Fatal("synchronous turn A was not abandoned")
 	}
-	id, force := startGraceTurnTL2514(t, c, done)
+	id, bctx := startStopTurnTL2514(t, c, done)
 	finishA()
-	if st := c.RuntimeStatus(); !st.Running || st.TurnID != id || st.StopLevel != StopLevelGrace {
-		t.Errorf("A's late cleanup changed B at L2: %+v", st)
+	if st := c.RuntimeStatus(); !st.Running || st.TurnID != id || st.StopLevel != StopLevelNormal {
+		t.Errorf("A's late cleanup changed B's single stop: %+v", st)
 	}
-	if level, ok := c.CancelStopIfTurn(id, c.SessionPath(), func() func() { return func() {} }); !ok || level != StopLevelForce {
-		t.Fatalf("B lost its third press after A returned: level=%d matched=%v", level, ok)
+	select {
+	case <-agent.StopForceDone(bctx):
+		t.Fatal("A's late cleanup fired B's force signal")
+	default:
 	}
-	waitForSignal(t, "B did not receive force", force)
+	if st := c.RuntimeStatus(); st.StopLevel != StopLevelNormal {
+		t.Fatalf("B lost its stop state after A returned: %+v", st)
+	}
 }
 
-func TestCancelStopIfTurnForceBeforePromptUnlockTL2514(t *testing.T) {
+// The force transition (the auto-finalization timer) must not wait for the
+// approval lock: a synchronous subscriber parked inside promptResolveMu cannot
+// delay the executor force-abandon (the old L3 press contract, now carried by
+// the deadline).
+func TestStopDeadlineFiresBeforePromptUnlockTL2514(t *testing.T) {
+	shrinkStopFinalizeForTest(t, 40*time.Millisecond)
 	c, done := newSyncTurnProbeController(t)
-	id, force := startGraceTurnTL2514(t, c, done)
+	_, ctx := startStopTurnTL2514(t, c, done)
+	force := agent.StopForceDone(ctx)
 	c.promptResolveMu.Lock()
-	result := make(chan bool, 1)
-	go func() {
-		level, ok := c.CancelStopIfTurn(id, c.SessionPath(), func() func() { return func() {} })
-		result <- ok && level == StopLevelForce
-	}()
-	// Stay inside the automatic grace deadline so its timer cannot supply
-	// the signal that must come from this explicit third press.
+	defer c.promptResolveMu.Unlock()
 	select {
 	case <-force:
-	case <-time.After(stopForceGrace / 2):
-		t.Error("L3 force waited for the approval lock")
-	}
-	c.promptResolveMu.Unlock()
-	if !waitForValue(t, "third press did not return after approval unlock", result) {
-		t.Fatal("third press did not match L3")
+	case <-time.After(5 * time.Second):
+		t.Error("the auto-finalization force waited for the approval lock")
 	}
 }

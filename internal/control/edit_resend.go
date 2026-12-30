@@ -9,10 +9,10 @@ package control
 //   改写；sidecar rebind 全套由 forkNamedReady 免费拿）。本文件不引入任何新的
 //   存储格式、账本物理形态或截断语义；真实增量只有「回合运行中」的原子编排：
 //
-//     1. 运行中止：CancelStop（L1）→ 有界等待 running/finishing 关窗，
-//        超预算升级 L2（force grace）→ 仍不退则 L3（force），终极预算耗尽
-//        显式报错退出（无状态损坏，编辑文本留在前端）。每级语义、阈值与
-//        用户手动连按 stop 完全同构（任务461-P7 三级终止的复用，无新状态机）。
+//     1. 运行中止：CancelStop（tl2567 单次停止：一次取消 + 单一有界自动收尾
+//        期限）→ 有界等待 running/finishing 关窗，超预算显式报错退出（无
+//        状态损坏，编辑文本留在前端）。与用户手动按 stop 完全同构（无新
+//        状态机；tl2567 起不再自行编排升级——收尾期限由控制器统一持有）。
 //     2. parked 队列治理（fork 之前）：parkedTurns FIFO 是「被编辑消息之后
 //        的输出」的排队延伸，语义②涵盖它们；turn 形态 replay 行核销
 //        （discard，不留 resendable），dock 形态行（steer unapplied）保留
@@ -53,19 +53,20 @@ import (
 	"time"
 )
 
-// 等待预算与轮询间隔。默认值对齐三级终止的既有阈值（stopAutoGraceAfter /
-// stopForceGrace）各加少量缓冲；vars 供测试收缩。
+// 等待预算与轮询间隔。默认值对齐控制器的单一自动收尾期限（stopFinalizeAfter）
+// 加缓冲——tl2567 起控制器一次取消 + 单一期限，本入口不再分档编排；缓冲给
+// force 触发后的执行器放弃收尾留出余量（对齐旧 L3 级的 5s 观察窗）；vars 供
+// 测试收缩。
 var (
-	editResendL1WaitBudget = stopAutoGraceAfter + 2*time.Second
-	editResendL2WaitBudget = stopForceGrace + 2*time.Second
-	editResendL3WaitBudget = 5 * time.Second
-	editResendPollStep     = 20 * time.Millisecond
+	editResendStopWaitBudget = stopFinalizeAfter + 5*time.Second
+	editResendPollStep       = 20 * time.Millisecond
 )
 
 // ErrEditResendTurnUnwound is returned when the running turn refused to end
-// even after the full L1→L2→L3 escalation. The controller is left untouched:
-// no rewind, no truncation, no resend — the edit text stays with the frontend.
-var ErrEditResendTurnUnwound = errors.New("previous turn did not unwind after stop escalation; edit-resend aborted without changes")
+// even after the controller's bounded auto-finalization window. The controller
+// is left untouched: no rewind, no truncation, no resend — the edit text stays
+// with the frontend.
+var ErrEditResendTurnUnwound = errors.New("previous turn did not unwind after the stop window; edit-resend aborted without changes")
 
 // ErrEditResendCompactionInFlight is returned when a compaction pass is
 // mid-flight: a conversation fork during the snapshot→install window would
@@ -107,19 +108,13 @@ func (c *Controller) EditAndResend(turn int, display, input, original string) er
 		return ErrEditResendCompactionInFlight
 	}
 
-	// 步骤 1：回合运行中 —— 三级终止（同构用户连按 stop）+ 有界关窗等待。
+	// 步骤 1：回合运行中 —— 单次停止（tl2567：一次取消，重复调用幂等）+
+	// 有界关窗等待（控制器自己的自动收尾期限在窗口内兜底 force；本入口
+	// 不再重复编排升级）。
 	if st := c.RuntimeStatus(); st.Running {
-		c.CancelStop() // L1 graceful
-		if !c.waitForEditResendTurnClose(editResendL1WaitBudget) {
-			slog.Info("control: edit-resend escalating stop to L2", "turn", turn)
-			c.CancelStop() // L2 force grace
-			if !c.waitForEditResendTurnClose(editResendL2WaitBudget) {
-				slog.Warn("control: edit-resend escalating stop to L3 (force)", "turn", turn)
-				c.CancelStop() // L3 force abandon
-				if !c.waitForEditResendTurnClose(editResendL3WaitBudget) {
-					return ErrEditResendTurnUnwound
-				}
-			}
+		c.CancelStop()
+		if !c.waitForEditResendTurnClose(editResendStopWaitBudget) {
+			return ErrEditResendTurnUnwound
 		}
 	}
 	// The cancelled turn may have handed a compaction pass to the settle

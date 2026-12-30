@@ -39,7 +39,7 @@ import (
 // change gets two rounds to take effect; past that the breaker interrupts
 // instead of letting the model ignore the guidance for the rest of the turn.
 //
-// 阈值是 package var（stopAutoGraceAfter / deterministicBreakStreak 的既定模
+// 阈值是 package var（stopFinalizeAfter / deterministicBreakStreak 的既定模
 // 式——生产阈值集中可审，测试缩到毫秒/个位）。≤0 = 关闭（回退开关）；生产值候
 // 校准（tl1460 占位 5 同款，tl1459 聚合器出数后定值）。
 var (
