@@ -1,10 +1,6 @@
 package main
 
-import (
-	"fmt"
-
-	"reasonix/internal/control"
-)
+import "fmt"
 
 // AnswerUnansweredAskForTab delivers the user's late answer for an ask that
 // ended unanswered (tl2602 B). Binding shell: it only forwards to the
