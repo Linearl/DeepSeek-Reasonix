@@ -226,10 +226,10 @@ func TestOpenCodeGoDeepSeekAlternativeProtocolPresets(t *testing.T) {
 		t.Fatalf("opencode-go-deepseek-responses preset = %+v, found=%v", responsesPreset, ok)
 	}
 	responses := responsesPreset.Entries[0]
-	if responses.Kind != "responses" || responses.BaseURL != "https://opencode.ai/zen/go/v1" || responses.ResponsesMode != "stateless" || responses.Default != "deepseek-v4-flash" {
+	if responses.Kind != "responses" || responses.BaseURL != "https://opencode.ai/zen/go/v1" || responses.ResponsesMode != "stateless" || responses.Default != "deepseek-v4.1-flash" {
 		t.Fatalf("opencode-go-deepseek-responses entry = %+v", responses)
 	}
-	if !responses.HasModel("deepseek-v4-flash") || responses.HasModel("deepseek-v4-pro") {
+	if !responses.HasModel("deepseek-v4.1-flash") || responses.HasModel("deepseek-v4-pro") {
 		t.Fatalf("opencode-go-deepseek-responses models = %v, want currently verified Flash only", responses.ModelList())
 	}
 	if !EffectiveWebSearch(&responses) || !HasServerWebSearchCapability(&responses) {
@@ -247,9 +247,9 @@ func TestOpenCodeGoDeepSeekAlternativeProtocolPresets(t *testing.T) {
 	if err := cfg.UpsertProvider(anthropicPreset.Entries[0]); err != nil {
 		t.Fatalf("UpsertProvider(opencode-go-deepseek-anthropic): %v", err)
 	}
-	flash, ok := cfg.ResolveModel("opencode-go-deepseek-anthropic/deepseek-v4-flash")
+	flash, ok := cfg.ResolveModel("opencode-go-deepseek-anthropic/deepseek-v4.1-flash")
 	if !ok {
-		t.Fatal("opencode-go-deepseek-anthropic/deepseek-v4-flash did not resolve")
+		t.Fatal("opencode-go-deepseek-anthropic/deepseek-v4.1-flash did not resolve")
 	}
 	if cfgEntry, _ := cfg.Provider("opencode-go-deepseek-anthropic"); cfgEntry.HasModel("deepseek-v4-pro") || !EffectiveWebSearch(cfgEntry) || !HasServerWebSearchCapability(cfgEntry) {
 		t.Fatalf("opencode-go-deepseek-anthropic entry = %+v, want Flash-only web search capability", cfgEntry)
@@ -331,14 +331,14 @@ func TestDeepSeekAnthropicPresetIsOptionalAndModelScoped(t *testing.T) {
 		t.Fatalf("DeepSeek Anthropic preset = %+v, want one entry", preset)
 	}
 	entry := preset.Entries[0]
-	if entry.Kind != "anthropic" || entry.BaseURL != deepSeekAnthropicBaseURL || entry.Default != "deepseek-v4-flash" || entry.Thinking != "enabled" || !EffectiveWebSearch(&entry) || entry.Vision || entry.APIKeyEnv != "DEEPSEEK_API_KEY" {
+	if entry.Kind != "anthropic" || entry.BaseURL != deepSeekAnthropicBaseURL || entry.Default != "deepseek-flash" || entry.Thinking != "enabled" || !EffectiveWebSearch(&entry) || entry.Vision || entry.APIKeyEnv != "DEEPSEEK_API_KEY" {
 		t.Fatalf("DeepSeek Anthropic preset entry = %+v", entry)
 	}
 	var cfg Config
 	if err := cfg.UpsertProvider(entry); err != nil {
 		t.Fatalf("UpsertProvider: %v", err)
 	}
-	flash, ok := cfg.ResolveModel("deepseek-anthropic/deepseek-v4-flash")
+	flash, ok := cfg.ResolveModel("deepseek-anthropic/deepseek-flash")
 	if !ok {
 		t.Fatal("Flash model did not resolve")
 	}
@@ -366,20 +366,20 @@ func TestDeepSeekResponsesPresetMatchesOfficialSupport(t *testing.T) {
 	if entry.Kind != "responses" || entry.BaseURL != "https://api.deepseek.com" || entry.ResponsesMode != "stateless" {
 		t.Fatalf("deepseek responses endpoint = %+v", entry)
 	}
-	if !entry.HasModel("deepseek-v4-flash") || !entry.HasModel("deepseek-v4-pro") || entry.Default != "deepseek-v4-flash" {
+	if !entry.HasModel("deepseek-flash") || !entry.HasModel("deepseek-v4-pro") || entry.Default != "deepseek-flash" {
 		t.Fatalf("deepseek responses models = %v default=%q", entry.Models, entry.Default)
 	}
 	if entry.ModelsURL != "" {
 		t.Fatalf("deepseek responses models URL = %q, want static supported-model list", entry.ModelsURL)
 	}
-	if !EffectiveWebSearch(&entry) || entry.Vision {
+	if !EffectiveWebSearch(&entry) || entry.Vision || !entry.HasVisionModel("deepseek-flash") {
 		t.Fatalf("deepseek responses capabilities = web_search:%t vision:%t vision_models:%v", EffectiveWebSearch(&entry), entry.Vision, entry.VisionModels)
 	}
 	var cfg Config
 	if err := cfg.UpsertProvider(entry); err != nil {
 		t.Fatalf("UpsertProvider: %v", err)
 	}
-	flash, ok := cfg.ResolveModel("deepseek-responses/deepseek-v4-flash")
+	flash, ok := cfg.ResolveModel("deepseek-responses/deepseek-flash")
 	if !ok {
 		t.Fatal("Flash model did not resolve")
 	}
@@ -587,8 +587,8 @@ func TestCuratedProviderPresetReturnsDeepCopy(t *testing.T) {
 	if !ok {
 		t.Fatal("missing fresh minimax-cn-api preset")
 	}
-	if got := fresh.Entries[0].Models[0]; got != "MiniMax-M3" {
-		t.Fatalf("fresh minimax first model = %q, want MiniMax-M3", got)
+	if got := fresh.Entries[0].Models[0]; got != "MiniMax-M4" {
+		t.Fatalf("fresh minimax first model = %q, want MiniMax-M4", got)
 	}
 	if got, _ := fresh.Entries[0].ExtraBody["reasoning_split"].(bool); !got {
 		t.Fatalf("fresh minimax reasoning_split = %v, want true", fresh.Entries[0].ExtraBody["reasoning_split"])
@@ -625,7 +625,7 @@ func TestCuratedProviderPresetCapabilities(t *testing.T) {
 	if !ok {
 		t.Fatal("kimi-cn provider missing")
 	}
-	if kimiCN.DefaultModel() != "kimi-k2.7-code" || !kimiCN.HasVisionModel("kimi-k2.7-code-highspeed") || kimiCN.BalanceURL == "" {
+	if kimiCN.DefaultModel() != "kimi-k3.2-flash" || !kimiCN.HasVisionModel("kimi-k3.1-pro-highspeed") || kimiCN.BalanceURL == "" {
 		t.Fatalf("kimi-cn capability mismatch: %+v", kimiCN)
 	}
 	kimiCNK3, ok := cfg.ResolveModel("kimi-cn/kimi-k3")
@@ -638,9 +638,11 @@ func TestCuratedProviderPresetCapabilities(t *testing.T) {
 		EffectiveEffort(kimiCNK3) != "max" {
 		t.Fatalf("kimi-cn/kimi-k3 capability mismatch: %+v", kimiCNK3)
 	}
-	kimiCNK27, ok := cfg.ResolveModel("kimi-cn/kimi-k2.7-code")
-	if !ok || ReasoningProtocolForEntry(kimiCNK27) != ReasoningProtocolNone {
-		t.Fatalf("kimi-cn K2.7 reasoning protocol changed: %+v", kimiCNK27)
+	// tl2608: the whole on-sale K3 family carries the 1M-window override; the
+	// K2 SKUs are gone from the preset catalog entirely.
+	kimiCNK32, ok := cfg.ResolveModel("kimi-cn/kimi-k3.2-flash")
+	if !ok || kimiCNK32.ContextWindow != 1_048_576 || !EffectiveVision(kimiCNK32) {
+		t.Fatalf("kimi-cn/kimi-k3.2-flash capability mismatch: %+v", kimiCNK32)
 	}
 	kimiGlobal, ok := cfg.Provider("kimi-global")
 	if !ok {
@@ -657,7 +659,9 @@ func TestCuratedProviderPresetCapabilities(t *testing.T) {
 	if !ok {
 		t.Fatal("kimi-coding-plan provider missing")
 	}
-	if kimiPlan.Kind != "anthropic" || kimiPlan.DefaultModel() != "kimi-for-coding" || !kimiPlan.HasVisionModel("kimi-for-coding") || kimiPlan.Thinking != "adaptive" || kimiPlan.HasModel("kimi-code") {
+	if kimiPlan.Kind != "anthropic" || kimiPlan.DefaultModel() != "kimi-for-coding" || !kimiPlan.HasVisionModel("kimi-for-coding") ||
+		!kimiPlan.HasModel("kimi-for-coding-highspeed") || !kimiPlan.HasModel("k3.2-flash") || !kimiPlan.HasModel("k3.1-pro-highspeed") ||
+		kimiPlan.HasModel("k3") || kimiPlan.HasModel("k3-256k") || kimiPlan.Thinking != "adaptive" || kimiPlan.HasModel("kimi-code") {
 		t.Fatalf("kimi-coding-plan capability mismatch: %+v", kimiPlan)
 	}
 
@@ -695,11 +699,11 @@ func TestCuratedProviderPresetCapabilities(t *testing.T) {
 	if !mimo.NoProxy {
 		t.Fatal("mimo-api preset should bypass configured proxy for China-only endpoint")
 	}
-	if mimo.DefaultModel() != "mimo-v2.5-pro" || !mimo.HasVisionModel("mimo-v2.5") || mimo.HasVisionModel("mimo-v2.5-pro") {
+	if mimo.DefaultModel() != "mimo-v2.6-pro" || !mimo.HasVisionModel("mimo-v2.6-flash") || !mimo.HasVisionModel("mimo-v2.6-pro") {
 		t.Fatalf("mimo vision capability mismatch: %+v", mimo.VisionModels)
 	}
-	if price := mimo.PriceForModel("mimo-v2.5-pro"); price == nil || price.Currency != "¥" {
-		t.Fatalf("mimo-v2.5-pro price = %+v, want RMB pricing", price)
+	if price := mimo.PriceForModel("mimo-v2.6-pro"); price == nil || price.Currency != "¥" {
+		t.Fatalf("mimo-v2.6-pro price = %+v, want RMB pricing", price)
 	}
 	mimoAnthropic, ok := cfg.Provider("mimo-anthropic")
 	if !ok {
@@ -712,7 +716,7 @@ func TestCuratedProviderPresetCapabilities(t *testing.T) {
 	if !ok {
 		t.Fatal("mimo-token-plan-cn provider missing")
 	}
-	if !mimoPlan.NoProxy || mimoPlan.APIKeyEnv != "MIMO_TOKEN_PLAN_API_KEY" || !mimoPlan.HasVisionModel("mimo-v2.5") {
+	if !mimoPlan.NoProxy || mimoPlan.APIKeyEnv != "MIMO_TOKEN_PLAN_API_KEY" || !mimoPlan.HasVisionModel("mimo-v2.6-flash") {
 		t.Fatalf("mimo-token-plan-cn capability mismatch: %+v", mimoPlan)
 	}
 	mimoSGP, ok := cfg.Provider("mimo-token-plan-sgp")
@@ -741,7 +745,7 @@ func TestCuratedProviderPresetCapabilities(t *testing.T) {
 	if !ok {
 		t.Fatal("minimax-global-api provider missing")
 	}
-	if minimaxGlobalAPI.BaseURL != "https://api.minimax.io/v1" || !minimaxGlobalAPI.HasModel("MiniMax-M2.7-highspeed") {
+	if minimaxGlobalAPI.BaseURL != "https://api.minimax.io/v1" || !minimaxGlobalAPI.HasModel("MiniMax-M4-Highspeed") || minimaxGlobalAPI.HasModel("MiniMax-M2.7-highspeed") {
 		t.Fatalf("minimax-global-api capability mismatch: %+v", minimaxGlobalAPI)
 	}
 	// 20261223: api.minimax.io was missing from IsMiniMax, so the global preset
@@ -755,7 +759,7 @@ func TestCuratedProviderPresetCapabilities(t *testing.T) {
 	if !ok {
 		t.Fatal("minimax-cn-anthropic provider missing")
 	}
-	if minimaxPlan.Kind != "anthropic" || !minimaxPlan.AuthHeader || !minimaxPlan.HasVisionModel("MiniMax-M3") || !minimaxPlan.HasModel("MiniMax-M2.7-highspeed") {
+	if minimaxPlan.Kind != "anthropic" || !minimaxPlan.AuthHeader || !minimaxPlan.HasVisionModel("MiniMax-M3") || !minimaxPlan.HasModel("MiniMax-M4-Highspeed") || minimaxPlan.HasModel("MiniMax-M2.7-highspeed") {
 		t.Fatalf("minimax-cn-anthropic capability mismatch: %+v", minimaxPlan)
 	}
 	minimaxGlobal, ok := cfg.Provider("minimax-global-anthropic")
@@ -787,28 +791,28 @@ func TestCuratedProviderPresetCapabilities(t *testing.T) {
 	if !ok {
 		t.Fatal("glm-coding-plan-cn provider missing")
 	}
-	if !glmPlanCN.NoProxy || glmPlanCN.DefaultModel() != "glm-5.2" || glmPlanCN.ContextWindow != 1000000 {
+	if !glmPlanCN.NoProxy || glmPlanCN.DefaultModel() != "glm-5.4" || glmPlanCN.ContextWindow != 1000000 {
 		t.Fatalf("glm-coding-plan-cn capability mismatch: %+v", glmPlanCN)
 	}
 	glmPlanAnthropic, ok := cfg.Provider("glm-coding-plan-cn-anthropic")
 	if !ok {
 		t.Fatal("glm-coding-plan-cn-anthropic provider missing")
 	}
-	if glmPlanAnthropic.Kind != "anthropic" || !glmPlanAnthropic.AuthHeader || glmPlanAnthropic.DefaultModel() != "glm-5.2" || glmPlanAnthropic.ContextWindow != 1000000 {
+	if glmPlanAnthropic.Kind != "anthropic" || !glmPlanAnthropic.AuthHeader || glmPlanAnthropic.DefaultModel() != "glm-5.4" || glmPlanAnthropic.ContextWindow != 1000000 {
 		t.Fatalf("glm-coding-plan-cn-anthropic capability mismatch: %+v", glmPlanAnthropic)
 	}
 	zaiPlanGlobal, ok := cfg.Provider("zai-coding-plan-global")
 	if !ok {
 		t.Fatal("zai-coding-plan-global provider missing")
 	}
-	if zaiPlanGlobal.NoProxy || zaiPlanGlobal.BaseURL != "https://api.z.ai/api/coding/paas/v4" || zaiPlanGlobal.DefaultModel() != "glm-5.2" {
+	if zaiPlanGlobal.NoProxy || zaiPlanGlobal.BaseURL != "https://api.z.ai/api/coding/paas/v4" || zaiPlanGlobal.DefaultModel() != "glm-5.4" {
 		t.Fatalf("zai-coding-plan-global capability mismatch: %+v", zaiPlanGlobal)
 	}
 	zaiPlanAnthropic, ok := cfg.Provider("zai-coding-plan-global-anthropic")
 	if !ok {
 		t.Fatal("zai-coding-plan-global-anthropic provider missing")
 	}
-	if zaiPlanAnthropic.Kind != "anthropic" || !zaiPlanAnthropic.AuthHeader || zaiPlanAnthropic.BaseURL != "https://api.z.ai/api/anthropic" || zaiPlanAnthropic.DefaultModel() != "glm-5.2" || zaiPlanAnthropic.ContextWindow != 1000000 {
+	if zaiPlanAnthropic.Kind != "anthropic" || !zaiPlanAnthropic.AuthHeader || zaiPlanAnthropic.BaseURL != "https://api.z.ai/api/anthropic" || zaiPlanAnthropic.DefaultModel() != "glm-5.4" || zaiPlanAnthropic.ContextWindow != 1000000 {
 		t.Fatalf("zai-coding-plan-global-anthropic capability mismatch: %+v", zaiPlanAnthropic)
 	}
 
@@ -870,7 +874,7 @@ func TestCuratedProviderPresetCapabilities(t *testing.T) {
 	if !ok {
 		t.Fatal("opencode-go-anthropic provider missing")
 	}
-	if goAnthropic.Kind != "anthropic" || goAnthropic.BaseURL != "https://opencode.ai/zen/go" || goAnthropic.DefaultModel() != "qwen3.7-plus" || !goAnthropic.HasModel("qwen3.8-max") || !goAnthropic.HasModel("minimax-m3") || goAnthropic.HasModel("deepseek-v4-flash") {
+	if goAnthropic.Kind != "anthropic" || goAnthropic.BaseURL != "https://opencode.ai/zen/go" || goAnthropic.DefaultModel() != "qwen3.7-plus" || !goAnthropic.HasModel("qwen3.8-max") || !goAnthropic.HasModel("minimax-m3") || goAnthropic.HasModel("deepseek-v4.1-flash") {
 		t.Fatalf("opencode-go-anthropic capability mismatch: %+v", goAnthropic)
 	}
 
@@ -910,26 +914,39 @@ func TestCuratedProviderPresetCapabilities(t *testing.T) {
 	if qwenPlanGlobal.NoProxy || !qwenPlanGlobal.HasModel("qwen3.6-plus") || qwenPlanGlobal.BaseURL != "https://coding-intl.dashscope.aliyuncs.com/v1" {
 		t.Fatalf("qwen-coding-plan-global capability mismatch: %+v", qwenPlanGlobal)
 	}
-	qwenProviders := []string{
-		"qwen-cn",
-		"qwen-global",
+	// tl2608: the deprecated resale SKUs (kimi-k2.5 / glm-5 / MiniMax-M2.5 /
+	// qwen3.5-plus) are gone from every Qwen preset; the coding plans only
+	// serve their exact listed versions (qwen3.7-plus / qwen3.6-plus).
+	for _, providerID := range []string{
 		"qwen-coding-plan-cn",
 		"qwen-coding-plan-cn-anthropic",
 		"qwen-coding-plan-global",
 		"qwen-coding-plan-global-anthropic",
+	} {
+		plan, ok := cfg.Provider(providerID)
+		if !ok {
+			t.Fatalf("%s provider missing", providerID)
+		}
+		for _, stale := range []string{"kimi-k2.5", "glm-5", "MiniMax-M2.5", "qwen3.5-plus", "qwen3-max-2026-01-23", "qwen3-coder-next", "qwen3-coder-plus", "glm-4.7"} {
+			if plan.HasModel(stale) {
+				t.Fatalf("%s still serves retired resale model %q", providerID, stale)
+			}
+		}
+		if resolved, ok := cfg.ResolveModel(providerID + "/qwen3.7-plus"); !ok || resolved.ContextWindow != 1_000_000 {
+			t.Fatalf("%s/qwen3.7-plus window = %d", providerID, resolved.ContextWindow)
+		}
 	}
-	qwenContextWindows := map[string]int{
+	// The open commercial endpoints keep the snapshot/coder SKUs plus the
+	// unconfirmed-but-still-listed glm-4.7; assert their pinned windows.
+	qwenAPIContextWindows := map[string]int{
 		"qwen3.7-plus":         1_000_000,
 		"qwen3-coder-plus":     1_000_000,
 		"qwen3-max-2026-01-23": 262_144,
 		"qwen3-coder-next":     262_144,
-		"MiniMax-M2.5":         196_608,
-		"glm-5":                202_752,
 		"glm-4.7":              202_752,
-		"kimi-k2.5":            262_144,
 	}
-	for _, providerID := range qwenProviders {
-		for model, want := range qwenContextWindows {
+	for _, providerID := range []string{"qwen-cn", "qwen-global"} {
+		for model, want := range qwenAPIContextWindows {
 			resolved, ok := cfg.ResolveModel(providerID + "/" + model)
 			if !ok {
 				t.Fatalf("resolve %s/%s failed", providerID, model)
@@ -951,7 +968,7 @@ func TestCuratedProviderPresetCapabilities(t *testing.T) {
 	if !ok {
 		t.Fatal("vercel-ai-gateway provider missing")
 	}
-	if vercel.Kind != "anthropic" || !vercel.AuthHeader || vercel.DefaultModel() != "anthropic/claude-sonnet-4.6" || !vercel.HasModel("moonshotai/kimi-k2.7-code") {
+	if vercel.Kind != "anthropic" || !vercel.AuthHeader || vercel.DefaultModel() != "anthropic/claude-sonnet-4.6" || !vercel.HasModel("moonshotai/kimi-k3") {
 		t.Fatalf("vercel-ai-gateway capability mismatch: %+v", vercel)
 	}
 
@@ -962,4 +979,37 @@ func TestCuratedProviderPresetCapabilities(t *testing.T) {
 	if cap := EffortCapabilityForEntry(ollama); !cap.Supported || cap.Default != "auto" || !containsString(cap.Levels, "max") || !containsString(cap.Levels, "none") {
 		t.Fatalf("ollama-cloud effort capability = %+v, want none/max", cap)
 	}
+}
+
+// tl2608 破坏即红：每个内置预设的默认型号必须在该预设自己的型号清单里。
+// 清单换代时若漏改 Default（例如保留已下线的默认型号），此断言立刻变红。
+func TestCuratedProviderPresetDefaultIsInOwnModelList(t *testing.T) {
+	ids := map[string]bool{}
+	check := func(preset ProviderPreset) {
+		if ids[preset.ID] {
+			t.Fatalf("duplicate preset id %q", preset.ID)
+		}
+		ids[preset.ID] = true
+		for _, entry := range preset.Entries {
+			if len(entry.Models) == 0 {
+				t.Fatalf("preset %q entry %q has an empty model list", preset.ID, entry.Name)
+			}
+			if entry.Default == "" {
+				t.Fatalf("preset %q entry %q has no default model", preset.ID, entry.Name)
+			}
+			if !entry.HasModel(entry.Default) {
+				t.Fatalf("preset %q entry %q default %q is not in its own model list %v", preset.ID, entry.Name, entry.Default, entry.Models)
+			}
+		}
+	}
+	for _, preset := range CuratedProviderPresets() {
+		check(preset)
+	}
+	// The hidden compatibility preset is installed by legacy configs and must
+	// satisfy the same invariant even though it is not offered to new users.
+	hidden, ok := CuratedProviderPreset("deepseek-anthropic")
+	if !ok {
+		t.Fatal("legacy deepseek-anthropic preset missing")
+	}
+	check(hidden)
 }

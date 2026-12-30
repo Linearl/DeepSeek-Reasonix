@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"reasonix/internal/provider"
-	"reasonix/internal/provider/openai"
 )
 
 // ProviderPreset is a curated, editable provider starter template. Presets are
@@ -96,13 +95,24 @@ func providerPresetDisplayRank(id string) int {
 
 var (
 	legacyKimiAPIModels = []string{"kimi-k2.7-code", "kimi-k2.7-code-highspeed", "kimi-k2.6", "kimi-k2.5"}
-	kimiAPIModels       = []string{"kimi-k3", "kimi-k2.7-code", "kimi-k2.7-code-highspeed", "kimi-k2.6", "kimi-k2.5"}
-	kimiAPIVisionModels = []string{"kimi-k3", "kimi-k2.7-code", "kimi-k2.7-code-highspeed", "kimi-k2.6", "kimi-k2.5"}
-	kimiCodingModels    = []string{"kimi-for-coding"}
+	// tl2608 (2026-12-30): K2 series stopped accepting new users 2026-10-31 and
+	// Moonshot plans to retire it end of December; the on-sale K3 catalog is
+	// kimi-k3.2-flash / kimi-k3.1-pro(-highspeed) / kimi-k3, all vision-capable
+	// with a 1M window (platform.kimi.com/docs/models, models.dev moonshotai).
+	kimiAPIModels       = []string{"kimi-k3.2-flash", "kimi-k3.1-pro-highspeed", "kimi-k3.1-pro", "kimi-k3"}
+	kimiAPIVisionModels = []string{"kimi-k3.2-flash", "kimi-k3.1-pro-highspeed", "kimi-k3.1-pro", "kimi-k3"}
+	// Kimi For Coding plan catalog (models.dev kimi-code-plan-cn): k3/k3-256k
+	// are deprecated on the plan; kimi-for-coding(-highspeed) and the k3
+	// SKUs remain served.
+	kimiCodingModels = []string{"kimi-for-coding", "kimi-for-coding-highspeed", "k3.1-pro", "k3.1-pro-highspeed", "k3.2-flash"}
 
-	longCat20Models              = []string{"LongCat-2.0"}
-	deepSeekOfficialModels       = []string{"deepseek-v4-flash", "deepseek-v4-pro", openai.OfficialDeepSeekVisionModel}
-	deepSeekOfficialVisionModels = []string{openai.OfficialDeepSeekVisionModel}
+	longCat20Models = []string{"LongCat-2.0"}
+	// tl2608 (2026-12-30): the official on-sale names are deepseek-flash (served
+	// by DeepSeek-V4.1-Flash-1214, image input supported) and deepseek-v4-pro.
+	// deepseek-v4-flash / -vision-exp remain callable aliases for retired models
+	// (api-docs.deepseek.com/zh-cn/quick_start/pricing).
+	deepSeekOfficialModels       = []string{"deepseek-flash", "deepseek-v4-pro"}
+	deepSeekOfficialVisionModels = []string{"deepseek-flash"}
 	tokenRhythmModels            = []string{
 		"deepseek-v4-flash", "deepseek-v4-pro", "glm-5", "glm-5.1",
 		"minimax-m2.7", "kimi-k2.5", "kimi-k2.6", "minimax-m2.5",
@@ -111,21 +121,42 @@ var (
 	}
 	tokenRhythmVisionModels = []string{"kimi-k2.5", "kimi-k2.6", "kimi-k2.7-code"}
 
-	mimoV25Models       = []string{"mimo-v2.5-pro", "mimo-v2.5"}
-	mimoV25VisionModels = []string{"mimo-v2.5"}
+	// tl2608 (2026-12-30): the v2.5 endpoint generation is retired; the on-sale
+	// catalog is the v2.6 family (models.dev xiaomi), both chat SKUs take image
+	// input. mimoDomesticPrices already carries the v2.6 price keys (tl1379).
+	mimoV26Models       = []string{"mimo-v2.6-pro", "mimo-v2.6-flash"}
+	mimoV26VisionModels = []string{"mimo-v2.6-pro", "mimo-v2.6-flash"}
 
-	minimaxMSeriesModels       = []string{"MiniMax-M3", "MiniMax-M2.7", "MiniMax-M2.7-highspeed"}
+	// tl2608 (2026-12-30): M2.7 and older M2.x are deprecated (models.dev
+	// minimax); the on-sale M series is M4 / M4-Highspeed / M3.1-Flash / M3
+	// (platform.minimax.cn pricing overview). H3 models are video, not chat.
+	minimaxMSeriesModels       = []string{"MiniMax-M4", "MiniMax-M4-Highspeed", "MiniMax-M3.1-Flash", "MiniMax-M3"}
 	minimaxMSeriesVisionModels = []string{"MiniMax-M3"}
 
-	glmAPIModels       = []string{"glm-5.2", "glm-5.1", "glm-5", "glm-5-turbo", "glm-5v-turbo", "glm-4.7", "glm-4.7-flash", "glm-4.7-flashx", "glm-4.6", "glm-4.5", "glm-4.5-air", "glm-4.5-flash"}
+	// tl2608 (2026-12-30): glm-4.5 / glm-4.5-flash are deprecated on the Zhipu
+	// open platform; the 5.3/5.4 generation is on sale (models.dev zhipuai/zai).
+	glmAPIModels       = []string{"glm-5.4", "glm-5.3", "glm-5.3-flash", "glm-5.3-flashx", "glm-5.2", "glm-5.1", "glm-5", "glm-5-turbo", "glm-5v-turbo", "glm-4.7", "glm-4.7-flash", "glm-4.7-flashx", "glm-4.6", "glm-4.5-air"}
 	glmAPIVisionModels = []string{"glm-5v-turbo"}
-	glmCodingModels    = []string{"glm-5.2", "glm-5.1", "glm-5", "glm-4.7"}
-	glmAnthropicModels = []string{"glm-5.2[1m]", "glm-5.2", "glm-5.1", "glm-5", "glm-4.7", "glm-4.5-air"}
+	// Coding plan catalog per docs.bigmodel.cn/cn/coding-plan/latest-model.md
+	// (2026-12-30 read): switch models are glm-5.4 and glm-5.3-flash; glm-5.3 is
+	// in the plan's models.dev entry. Whether the older glm-5.2 generation is
+	// still callable needs an on-device re-check with a plan key.
+	glmCodingModels = []string{"glm-5.4", "glm-5.3", "glm-5.3-flash"}
+	// The Anthropic-compatible coding route documents glm-5.4[1m] for legacy
+	// Claude Code clients (1M context suffix); the bare ids serve new clients.
+	glmAnthropicModels = []string{"glm-5.4[1m]", "glm-5.4", "glm-5.3", "glm-5.3-flash"}
 
-	qwenAPIModels        = []string{"qwen3.7-plus", "qwen3.7-max", "qwen3.6-plus", "qwen3.5-plus", "qwen3-max-2026-01-23", "qwen3-coder-next", "qwen3-coder-plus", "MiniMax-M2.5", "glm-5", "glm-4.7", "kimi-k2.5"}
-	qwenAPIVisionModels  = []string{"qwen3.7-plus", "qwen3.6-plus", "qwen3.5-plus", "kimi-k2.5"}
-	qwenPlanModels       = []string{"qwen3.7-plus", "qwen3.6-plus", "kimi-k2.5", "glm-5", "MiniMax-M2.5", "qwen3.5-plus", "qwen3-max-2026-01-23", "qwen3-coder-next", "qwen3-coder-plus", "glm-4.7"}
-	qwenPlanVisionModels = []string{"qwen3.7-plus", "qwen3.6-plus", "qwen3.5-plus", "kimi-k2.5"}
+	// tl2608 (2026-12-30): the Alibaba resale SKUs kimi-k2.5 / glm-5 /
+	// MiniMax-M2.5 / qwen3.5-plus are deprecated (models.dev alibaba(-cn), Kimi
+	// K2 retirement, MiniMax M2.x removal). qwen3-max-2026-01-23 /
+	// qwen3-coder-next / qwen3-coder-plus / glm-4.7 are absent from the
+	// models.dev entries but unconfirmed offline — kept pending a live re-check.
+	qwenAPIModels        = []string{"qwen3.7-plus", "qwen3.7-max", "qwen3.6-plus", "qwen3-max-2026-01-23", "qwen3-coder-next", "qwen3-coder-plus", "glm-4.7"}
+	qwenAPIVisionModels  = []string{"qwen3.7-plus", "qwen3.6-plus"}
+	// The coding plan only serves its exact listed versions (models.dev
+	// alibaba-coding-plan(-cn)): qwen3.7-plus and qwen3.6-plus.
+	qwenPlanModels       = []string{"qwen3.7-plus", "qwen3.6-plus"}
+	qwenPlanVisionModels = []string{"qwen3.7-plus", "qwen3.6-plus"}
 	stepfunPlanModels    = []string{"step-3.7-flash", "step-3.5-flash", "step-3.5-flash-2603"}
 
 	// Only step-3.7-flash is enabled server-side on the Responses API
@@ -143,15 +174,29 @@ var (
 	preVisionOpenCodeGoVisionModels  = []string{"kimi-k3"}
 	opencodeGoModels                 = provider.OpenCodeGoModelIDs(provider.OpenCodeGoRouteChat)
 	opencodeGoVisionModels           = provider.OpenCodeGoVisionModelIDs(provider.OpenCodeGoRouteChat)
-	opencodeZenAnthropicModels       = []string{"claude-sonnet-4-6", "claude-opus-4-8", "claude-haiku-4-5", "qwen3.6-plus", "qwen3.5-plus", "qwen3.6-plus-free"}
+	// tl2608 (2026-12-30): qwen3.6-plus-free is deprecated on the Zen route
+	// (models.dev opencode); the remaining ids are still served.
+	opencodeZenAnthropicModels       = []string{"claude-sonnet-4-6", "claude-opus-4-8", "claude-haiku-4-5", "qwen3.6-plus", "qwen3.5-plus"}
 	opencodeZenAnthropicVisionModels = []string{"claude-sonnet-4-6", "claude-opus-4-8", "claude-haiku-4-5"}
 
-	novitaModels      = []string{"zai-org/glm-5.2", "moonshotai/kimi-k2.7-code", "minimax/minimax-m3", "deepseek/deepseek-v4-pro", "deepseek/deepseek-v4-flash", "qwen/qwen3.7-max", "qwen/qwen3.6-plus", "zai-org/glm-5v-turbo"}
+	// tl2608 (2026-12-30, docs.novita.ai + models.dev novita-ai): the served
+	// Flash id is deepseek-v4.1-flash; qwen3.6-plus and glm-5v-turbo are not in
+	// the gateway catalog (open-weights only), substituted with the current
+	// on-sale ids qwen3.8-max and glm-5.4.
+	novitaModels      = []string{"zai-org/glm-5.2", "moonshotai/kimi-k2.7-code", "minimax/minimax-m3", "deepseek/deepseek-v4-pro", "deepseek/deepseek-v4.1-flash", "qwen/qwen3.7-max", "qwen/qwen3.8-max", "zai-org/glm-5.4"}
 	gmiModels         = []string{"zai-org/GLM-5.2-FP8", "deepseek-ai/DeepSeek-V4-Pro", "deepseek-ai/DeepSeek-V4-Flash", "moonshotai/Kimi-K2.7-Code", "anthropic/claude-sonnet-4.6", "openai/gpt-5.5"}
-	vercelModels      = []string{"anthropic/claude-sonnet-4.6", "anthropic/claude-opus-4.8", "openai/gpt-5.4", "openai/gpt-5.4-pro", "moonshotai/kimi-k2.7-code", "zai/glm-5.2", "deepseek/deepseek-v4-pro"}
-	huggingFaceModels = []string{"zai-org/GLM-5.2", "deepseek-ai/DeepSeek-V3.2", "Qwen/Qwen3.5-72B-Instruct"}
-	nvidiaModels      = []string{"nvidia/nemotron-3-nano-30b-a3b", "nvidia/nemotron-3-super-120b-a12b", "nvidia/nemotron-3-ultra-550b-a55b", "deepseek-ai/deepseek-v4-pro", "qwen/qwen3.5-397b-a17b"}
-	ollamaCloudModels = []string{"glm-5.2", "kimi-k2.7-code", "deepseek-v4-pro", "deepseek-v4-flash", "minimax-m3", "nemotron-3-nano:30b", "qwen3-coder-next"}
+	vercelModels      = []string{"anthropic/claude-sonnet-4.6", "anthropic/claude-opus-4.8", "openai/gpt-5.4", "openai/gpt-5.4-pro", "moonshotai/kimi-k3", "zai/glm-5.2", "deepseek/deepseek-v4-pro"}
+	// tl2608 (2026-12-30, models.dev huggingface): no Qwen3.5-72B exists on the
+	// router (9B/27B/35B-A3B/397B-A17B generations); point at the 397B flagship.
+	huggingFaceModels = []string{"zai-org/GLM-5.2", "deepseek-ai/DeepSeek-V3.2", "Qwen/Qwen3.5-397B-A17B"}
+	// tl2608 (2026-12-30, build.nvidia.com + models.dev nvidia): the nemotron-3
+	// nano/super plain SKUs, DeepSeek and Qwen3.5 are gone from NIM; the current
+	// chat catalog is the 3.5 nemotron line plus hosted kimi/minimax/qwen/glm.
+	nvidiaModels      = []string{"nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-3.5-bolt-e4b", "moonshotai/kimi-k3.1-pro", "minimaxai/minimax-m3.1-flash", "qwen/qwen4-35b-a3b", "z-ai/glm-5.3-flash"}
+	// tl2608 (2026-12-30, ollama.com/library + models.dev ollama-cloud): the
+	// cloud Flash id is deepseek-v4.1-flash; qwen3-coder-next is local-only
+	// (no cloud tag) and left out of the cloud catalog.
+	ollamaCloudModels = []string{"glm-5.2", "kimi-k2.7-code", "deepseek-v4-pro", "deepseek-v4.1-flash", "minimax-m3", "nemotron-3-nano:30b"}
 )
 
 func qwenModelContextOverrides() map[string]ProviderModelOverride {
@@ -227,7 +272,7 @@ var curatedProviderPresets = []ProviderPreset{
 			Kind:           "anthropic",
 			BaseURL:        deepSeekAnthropicBaseURL,
 			Models:         deepSeekOfficialModels,
-			Default:        "deepseek-v4-flash",
+			Default:        "deepseek-flash",
 			VisionModels:   deepSeekOfficialVisionModels,
 			APIKeyEnv:      "DEEPSEEK_API_KEY",
 			BalanceURL:     "https://api.deepseek.com/user/balance",
@@ -308,13 +353,16 @@ var curatedProviderPresets = []ProviderPreset{
 			BaseURL:           "https://api.moonshot.cn/v1",
 			Models:            kimiAPIModels,
 			VisionModels:      kimiAPIVisionModels,
-			Default:           "kimi-k2.7-code",
+			Default:           "kimi-k3.2-flash",
 			APIKeyEnv:         "KIMI_API_KEY",
 			BalanceURL:        "https://api.moonshot.cn/v1/users/me/balance",
 			ContextWindow:     262144,
 			ReasoningProtocol: ReasoningProtocolNone,
 			ModelOverrides: map[string]ProviderModelOverride{
-				"kimi-k3": kimiK3DirectOverride(),
+				"kimi-k3":                 kimiK3DirectOverride(),
+				"kimi-k3.1-pro":           kimiK3DirectOverride(),
+				"kimi-k3.1-pro-highspeed": kimiK3DirectOverride(),
+				"kimi-k3.2-flash":         kimiK3DirectOverride(),
 			},
 		}},
 	},
@@ -329,13 +377,16 @@ var curatedProviderPresets = []ProviderPreset{
 			BaseURL:           "https://api.moonshot.ai/v1",
 			Models:            kimiAPIModels,
 			VisionModels:      kimiAPIVisionModels,
-			Default:           "kimi-k2.7-code",
+			Default:           "kimi-k3.2-flash",
 			APIKeyEnv:         "MOONSHOT_API_KEY",
 			BalanceURL:        "https://api.moonshot.ai/v1/users/me/balance",
 			ContextWindow:     262144,
 			ReasoningProtocol: ReasoningProtocolNone,
 			ModelOverrides: map[string]ProviderModelOverride{
-				"kimi-k3": kimiK3DirectOverride(),
+				"kimi-k3":                 kimiK3DirectOverride(),
+				"kimi-k3.1-pro":           kimiK3DirectOverride(),
+				"kimi-k3.1-pro-highspeed": kimiK3DirectOverride(),
+				"kimi-k3.2-flash":         kimiK3DirectOverride(),
 			},
 		}},
 	},
@@ -366,12 +417,12 @@ var curatedProviderPresets = []ProviderPreset{
 			Name:          "mimo-api",
 			Kind:          "openai",
 			BaseURL:       "https://api.xiaomimimo.com/v1",
-			Models:        mimoV25Models,
-			VisionModels:  mimoV25VisionModels,
-			Default:       "mimo-v2.5-pro",
+			Models:        mimoV26Models,
+			VisionModels:  mimoV26VisionModels,
+			Default:       "mimo-v2.6-pro",
 			APIKeyEnv:     "MIMO_API_KEY",
 			ContextWindow: 1048576,
-			Prices:        mimoDomesticPrices(mimoV25Models),
+			Prices:        mimoDomesticPrices(mimoV26Models),
 			NoProxy:       true,
 		}},
 	},
@@ -384,13 +435,13 @@ var curatedProviderPresets = []ProviderPreset{
 			Name:          "mimo-anthropic",
 			Kind:          "anthropic",
 			BaseURL:       "https://api.xiaomimimo.com/anthropic",
-			Models:        mimoV25Models,
-			VisionModels:  mimoV25VisionModels,
-			Default:       "mimo-v2.5-pro",
+			Models:        mimoV26Models,
+			VisionModels:  mimoV26VisionModels,
+			Default:       "mimo-v2.6-pro",
 			APIKeyEnv:     "MIMO_API_KEY",
 			Thinking:      "adaptive",
 			ContextWindow: 1048576,
-			Prices:        mimoDomesticPrices(mimoV25Models),
+			Prices:        mimoDomesticPrices(mimoV26Models),
 			NoProxy:       true,
 		}},
 	},
@@ -403,12 +454,12 @@ var curatedProviderPresets = []ProviderPreset{
 			Name:          "mimo-token-plan-cn",
 			Kind:          "openai",
 			BaseURL:       "https://token-plan-cn.xiaomimimo.com/v1",
-			Models:        mimoV25Models,
-			VisionModels:  mimoV25VisionModels,
-			Default:       "mimo-v2.5-pro",
+			Models:        mimoV26Models,
+			VisionModels:  mimoV26VisionModels,
+			Default:       "mimo-v2.6-pro",
 			APIKeyEnv:     "MIMO_TOKEN_PLAN_API_KEY",
 			ContextWindow: 1048576,
-			Prices:        mimoDomesticPrices(mimoV25Models),
+			Prices:        mimoDomesticPrices(mimoV26Models),
 			NoProxy:       true,
 		}},
 	},
@@ -421,13 +472,13 @@ var curatedProviderPresets = []ProviderPreset{
 			Name:          "mimo-token-plan-cn-anthropic",
 			Kind:          "anthropic",
 			BaseURL:       "https://token-plan-cn.xiaomimimo.com/anthropic",
-			Models:        mimoV25Models,
-			VisionModels:  mimoV25VisionModels,
-			Default:       "mimo-v2.5-pro",
+			Models:        mimoV26Models,
+			VisionModels:  mimoV26VisionModels,
+			Default:       "mimo-v2.6-pro",
 			APIKeyEnv:     "MIMO_TOKEN_PLAN_API_KEY",
 			Thinking:      "adaptive",
 			ContextWindow: 1048576,
-			Prices:        mimoDomesticPrices(mimoV25Models),
+			Prices:        mimoDomesticPrices(mimoV26Models),
 			NoProxy:       true,
 		}},
 	},
@@ -440,12 +491,12 @@ var curatedProviderPresets = []ProviderPreset{
 			Name:          "mimo-token-plan-sgp",
 			Kind:          "openai",
 			BaseURL:       "https://token-plan-sgp.xiaomimimo.com/v1",
-			Models:        mimoV25Models,
-			VisionModels:  mimoV25VisionModels,
-			Default:       "mimo-v2.5-pro",
+			Models:        mimoV26Models,
+			VisionModels:  mimoV26VisionModels,
+			Default:       "mimo-v2.6-pro",
 			APIKeyEnv:     "MIMO_TOKEN_PLAN_API_KEY",
 			ContextWindow: 1048576,
-			Prices:        mimoDomesticPrices(mimoV25Models),
+			Prices:        mimoDomesticPrices(mimoV26Models),
 		}},
 	},
 	{
@@ -457,13 +508,13 @@ var curatedProviderPresets = []ProviderPreset{
 			Name:          "mimo-token-plan-sgp-anthropic",
 			Kind:          "anthropic",
 			BaseURL:       "https://token-plan-sgp.xiaomimimo.com/anthropic",
-			Models:        mimoV25Models,
-			VisionModels:  mimoV25VisionModels,
-			Default:       "mimo-v2.5-pro",
+			Models:        mimoV26Models,
+			VisionModels:  mimoV26VisionModels,
+			Default:       "mimo-v2.6-pro",
 			APIKeyEnv:     "MIMO_TOKEN_PLAN_API_KEY",
 			Thinking:      "adaptive",
 			ContextWindow: 1048576,
-			Prices:        mimoDomesticPrices(mimoV25Models),
+			Prices:        mimoDomesticPrices(mimoV26Models),
 		}},
 	},
 	{
@@ -475,12 +526,12 @@ var curatedProviderPresets = []ProviderPreset{
 			Name:          "mimo-token-plan-ams",
 			Kind:          "openai",
 			BaseURL:       "https://token-plan-ams.xiaomimimo.com/v1",
-			Models:        mimoV25Models,
-			VisionModels:  mimoV25VisionModels,
-			Default:       "mimo-v2.5-pro",
+			Models:        mimoV26Models,
+			VisionModels:  mimoV26VisionModels,
+			Default:       "mimo-v2.6-pro",
 			APIKeyEnv:     "MIMO_TOKEN_PLAN_API_KEY",
 			ContextWindow: 1048576,
-			Prices:        mimoDomesticPrices(mimoV25Models),
+			Prices:        mimoDomesticPrices(mimoV26Models),
 		}},
 	},
 	{
@@ -492,13 +543,13 @@ var curatedProviderPresets = []ProviderPreset{
 			Name:          "mimo-token-plan-ams-anthropic",
 			Kind:          "anthropic",
 			BaseURL:       "https://token-plan-ams.xiaomimimo.com/anthropic",
-			Models:        mimoV25Models,
-			VisionModels:  mimoV25VisionModels,
-			Default:       "mimo-v2.5-pro",
+			Models:        mimoV26Models,
+			VisionModels:  mimoV26VisionModels,
+			Default:       "mimo-v2.6-pro",
 			APIKeyEnv:     "MIMO_TOKEN_PLAN_API_KEY",
 			Thinking:      "adaptive",
 			ContextWindow: 1048576,
-			Prices:        mimoDomesticPrices(mimoV25Models),
+			Prices:        mimoDomesticPrices(mimoV26Models),
 		}},
 	},
 	{
@@ -509,7 +560,7 @@ var curatedProviderPresets = []ProviderPreset{
 		Entries: []ProviderEntry{{
 			Name:          "minimax-cn-api",
 			Kind:          "openai",
-			BaseURL:       "https://api.minimaxi.com/v1",
+			BaseURL:       "https://api.minimax.cn/v1",
 			Models:        minimaxMSeriesModels,
 			VisionModels:  minimaxMSeriesVisionModels,
 			Default:       "MiniMax-M3",
@@ -543,7 +594,7 @@ var curatedProviderPresets = []ProviderPreset{
 		Entries: []ProviderEntry{{
 			Name:          "minimax-cn-anthropic",
 			Kind:          "anthropic",
-			BaseURL:       "https://api.minimaxi.com/anthropic",
+			BaseURL:       "https://api.minimax.cn/anthropic",
 			Models:        minimaxMSeriesModels,
 			VisionModels:  minimaxMSeriesVisionModels,
 			Default:       "MiniMax-M3",
@@ -579,7 +630,7 @@ var curatedProviderPresets = []ProviderPreset{
 			Kind:           "responses",
 			BaseURL:        "https://api.deepseek.com",
 			Models:         deepSeekOfficialModels,
-			Default:        "deepseek-v4-flash",
+			Default:        "deepseek-flash",
 			VisionModels:   deepSeekOfficialVisionModels,
 			APIKeyEnv:      "DEEPSEEK_API_KEY",
 			BalanceURL:     "https://api.deepseek.com/user/balance",
@@ -601,7 +652,7 @@ var curatedProviderPresets = []ProviderPreset{
 			BaseURL:       "https://open.bigmodel.cn/api/paas/v4",
 			Models:        glmAPIModels,
 			VisionModels:  glmAPIVisionModels,
-			Default:       "glm-5.2",
+			Default:       "glm-5.4",
 			APIKeyEnv:     "GLM_API_KEY",
 			ContextWindow: 1000000,
 		}},
@@ -617,7 +668,7 @@ var curatedProviderPresets = []ProviderPreset{
 			BaseURL:       "https://api.z.ai/api/paas/v4",
 			Models:        glmAPIModels,
 			VisionModels:  glmAPIVisionModels,
-			Default:       "glm-5.2",
+			Default:       "glm-5.4",
 			APIKeyEnv:     "ZAI_API_KEY",
 			ContextWindow: 1000000,
 		}},
@@ -632,7 +683,7 @@ var curatedProviderPresets = []ProviderPreset{
 			Kind:          "openai",
 			BaseURL:       "https://open.bigmodel.cn/api/coding/paas/v4",
 			Models:        glmCodingModels,
-			Default:       "glm-5.2",
+			Default:       "glm-5.4",
 			APIKeyEnv:     "GLM_PLAN_API_KEY",
 			ContextWindow: 1000000,
 			NoProxy:       true,
@@ -648,7 +699,7 @@ var curatedProviderPresets = []ProviderPreset{
 			Kind:          "anthropic",
 			BaseURL:       "https://open.bigmodel.cn/api/anthropic",
 			Models:        glmAnthropicModels,
-			Default:       "glm-5.2",
+			Default:       "glm-5.4",
 			APIKeyEnv:     "GLM_PLAN_API_KEY",
 			AuthHeader:    true,
 			Thinking:      "adaptive",
@@ -666,7 +717,7 @@ var curatedProviderPresets = []ProviderPreset{
 			Kind:          "openai",
 			BaseURL:       "https://api.z.ai/api/coding/paas/v4",
 			Models:        glmCodingModels,
-			Default:       "glm-5.2",
+			Default:       "glm-5.4",
 			APIKeyEnv:     "ZAI_CODING_API_KEY",
 			ContextWindow: 1000000,
 		}},
@@ -681,7 +732,7 @@ var curatedProviderPresets = []ProviderPreset{
 			Kind:          "anthropic",
 			BaseURL:       "https://api.z.ai/api/anthropic",
 			Models:        glmAnthropicModels,
-			Default:       "glm-5.2",
+			Default:       "glm-5.4",
 			APIKeyEnv:     "ZAI_CODING_API_KEY",
 			AuthHeader:    true,
 			Thinking:      "adaptive",
@@ -705,7 +756,9 @@ var curatedProviderPresets = []ProviderPreset{
 			BaseURL:         "https://opencode.ai/zen/go/v1",
 			Models:          opencodeGoModels,
 			VisionModels:    opencodeGoVisionModels,
-			Default:         "glm-5.2",
+			// tl2608: glm-5.2 is deprecated on the Go route; glm-5.3 is the
+			// current catalog default (models.dev opencode-go).
+			Default:         "glm-5.3",
 			APIKeyEnv:       "OPENCODE_GO_API_KEY",
 			ContextWindow:   128000,
 			MaxOutputTokens: 32_768,
@@ -1013,7 +1066,9 @@ var curatedProviderPresets = []ProviderPreset{
 			Kind:          "anthropic",
 			BaseURL:       "https://ai-gateway.vercel.sh",
 			Models:        vercelModels,
-			VisionModels:  []string{"anthropic/claude-sonnet-4.6", "anthropic/claude-opus-4.8", "openai/gpt-5.4", "openai/gpt-5.4-pro", "moonshotai/kimi-k2.7-code"},
+			// tl2608 (2026-12-30, vercel.com/ai-gateway/models): kimi-k2.7-code
+			// is not in the gateway catalog; the k3 generation is.
+			VisionModels:  []string{"anthropic/claude-sonnet-4.6", "anthropic/claude-opus-4.8", "openai/gpt-5.4", "openai/gpt-5.4-pro", "moonshotai/kimi-k3"},
 			Default:       "anthropic/claude-sonnet-4.6",
 			APIKeyEnv:     "AI_GATEWAY_API_KEY",
 			AuthHeader:    true,
@@ -1044,7 +1099,7 @@ var curatedProviderPresets = []ProviderPreset{
 			Kind:      "openai",
 			BaseURL:   "https://integrate.api.nvidia.com/v1",
 			Models:    nvidiaModels,
-			Default:   "nvidia/nemotron-3-nano-30b-a3b",
+			Default:   "nvidia/nemotron-3.5-lightning-30b-a3b",
 			APIKeyEnv: "NVIDIA_API_KEY",
 		}},
 	},
@@ -1057,8 +1112,10 @@ var curatedProviderPresets = []ProviderPreset{
 			Name:      "kilocode",
 			Kind:      "openai",
 			BaseURL:   "https://api.kilo.ai/api/gateway",
-			Models:    []string{"kilo/auto"},
-			Default:   "kilo/auto",
+			// tl2608 (2026-12-30, kilo.ai/docs/gateway/models-and-providers):
+			// kilo/auto no longer exists; the auto-router ids are kilo-auto/*.
+			Models:    []string{"kilo-auto/frontier", "kilo-auto/balanced", "kilo-auto/efficient", "kilo-auto/small", "kilo-auto/free"},
+			Default:   "kilo-auto/frontier",
 			APIKeyEnv: "KILOCODE_API_KEY",
 		}},
 	},

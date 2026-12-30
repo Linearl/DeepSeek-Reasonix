@@ -54,6 +54,14 @@ var modelReasoningCapabilities = map[string]modelReasoningCapability{
 		Default:  "high",
 		Aliases:  map[string]string{"medium": "high", "xhigh": "high"},
 	},
+	// tl2608: the dated/relay name for the same V4.1-Flash serving model
+	// (official on-sale name is deepseek-flash); same wire contract.
+	"deepseek-v4.1-flash": {
+		Protocol: ReasoningProtocolDeepSeek,
+		Levels:   []string{"disabled", "low", "high", "max"},
+		Default:  "high",
+		Aliases:  map[string]string{"medium": "high", "xhigh": "high"},
+	},
 }
 
 // EffortCapabilityForEntry returns the user-facing /effort levels for a resolved
