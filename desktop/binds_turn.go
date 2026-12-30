@@ -1947,7 +1947,7 @@ func (a *App) CancelStopForTab(tabID string) error {
 		return a.workspaceNotReadyErr(tab)
 	}
 	if targeted, ok := ctrl.(boundStopController); ok {
-		turnID := strings.TrimSpace(targeted.RuntimeStatus().TurnID)
+		turnID := strings.TrimSpace(ctrl.RuntimeStatus().TurnID)
 		if turnID == "" {
 			// No live turn at press time: the controller's own coded no-op
 			// receipt (log + runtime-mirror refresh) — never a silent
