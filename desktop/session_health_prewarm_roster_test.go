@@ -119,10 +119,13 @@ func TestStartupHealthScanZeroTabsNoReplayTL2599(t *testing.T) {
 // 里先前用例泄漏的延迟扫描 goroutine 吐进同一缓冲的异口径计数行。
 const tl2599ReadingsMarker = "tl2599 prewarm readings scan begin"
 
-// tl2599ReadingsLine 取标记之后第一条 boot: session reads 计数行。全量包里
-// 先行用例泄漏的 App 延迟扫描 goroutine（startupStartSessionHealthScan）可能
-// 在本用例窗口内醒来、向同一 slog 缓冲吐一条自己口径的计数行（实测 loads=0
-// 两次同位复现）；本用例自己的扫描同步紧跟标记，先于其后任何泄漏行。
+// tl2599ReadingsLine 取标记之后第一条 session_health callpoint 的计数行。
+// 「boot: session reads」行有六种 callpoint（resume_tail/history_slice/
+// session_health/history_idle_prefetch/memory_suggestions/resume_pinned），
+// 全量包里先前用例泄漏的后台 goroutine 可能在本用例窗口内吐别的 callpoint
+// 行（实测三次同位复现：延迟扫描行 loads=0、elapsed=2~5ms）；加上
+// testing.Testing 门后本包内 session_health 行只可能来自本用例自己的同步
+// 扫描，双条件定位即严密。
 func tl2599ReadingsLine(t *testing.T, buf *strings.Builder) string {
 	t.Helper()
 	marker := false
@@ -131,11 +134,11 @@ func tl2599ReadingsLine(t *testing.T, buf *strings.Builder) string {
 			marker = true
 			continue
 		}
-		if marker && strings.Contains(line, "boot: session reads") {
+		if marker && strings.Contains(line, "boot: session reads") && strings.Contains(line, "callpoint=session_health") {
 			return line
 		}
 	}
-	t.Fatalf("boot: session reads count line missing after marker from captured log:\n%s", buf.String())
+	t.Fatalf("session_health count line missing after marker from captured log:\n%s", buf.String())
 	return ""
 }
 
