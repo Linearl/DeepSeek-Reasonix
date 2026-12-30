@@ -21,7 +21,10 @@ func tl1022Fixture(t *testing.T, source *CascadeSource, autopilot bool) (*Contro
 	enableCascadeApproval(t)
 	stub := &cascadeStubAsker{answers: []event.AskAnswer{{QuestionID: "q1", Selected: []string{"parent answered"}}}}
 	sink := &askProbeSink{}
-	opts := Options{Sink: sink, SessionDir: t.TempDir(), ApprovalTimeout: 200 * time.Millisecond, Autopilot: autopilot}
+	// AutopilotMaxRuntime must accompany Autopilot or New leaves the flag off:
+	// before tl2602 the "autopilot" cases here really ran attended, and the
+	// cascade still fired only because the attended posture cascaded too.
+	opts := Options{Sink: sink, SessionDir: t.TempDir(), ApprovalTimeout: 200 * time.Millisecond, Autopilot: autopilot, AutopilotMaxRuntime: time.Minute}
 	c := New(opts)
 	// New may wrap the sink (inbox coalescer); read the one Ask actually
 	// emits through so the assertions see the real events.
@@ -132,5 +135,40 @@ func TestTL1022ForwardedAskCarriesCancelNotice(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("no cascade_ask_forwarded notice emitted — the forwarded wait would be an invisible hang (验收③)")
+	}
+}
+
+// tl2602 end to end: the same healthy source, an attended session — the
+// delegate is never consulted and the question lands on the local panel.
+func TestTL1022AttendedSessionKeepsPromptLocal(t *testing.T) {
+	source := &CascadeSource{Contact: "src-contact", AskResponder: true, Liveness: true}
+	c, stub, sink := tl1022Fixture(t, source, false)
+
+	go func() {
+		for {
+			if ids := c.PendingPromptIdentities(); len(ids) > 0 && ids[0].Kind == PromptAsk {
+				c.AnswerQuestion(ids[0].PromptID, []event.AskAnswer{{QuestionID: "q1", Selected: []string{"Hold"}}})
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}()
+	answers, err := c.Ask(context.Background(), highRiskQuestion())
+	if err != nil {
+		t.Fatalf("attended ask: %v", err)
+	}
+	if len(answers) != 1 || answers[0].Selected[0] != "Hold" {
+		t.Fatalf("answers = %+v, want the local user's selection", answers)
+	}
+	if stub.calls.Load() != 0 {
+		t.Fatalf("delegate calls = %d, want 0 — an attended session never cascades (tl2602)", stub.calls.Load())
+	}
+	if asks, _ := sink.counts(); asks == 0 {
+		t.Fatal("the local ask panel must be emitted for the attended session")
+	}
+	for _, n := range sink.snapshotNotices() {
+		if n.Code == "cascade_ask_forwarded" {
+			t.Fatal("an attended session must not emit the cascade-forwarded notice (tl2602)")
+		}
 	}
 }
