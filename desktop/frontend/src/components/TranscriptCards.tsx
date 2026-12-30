@@ -495,7 +495,7 @@ function LateAnswerForm({ tabId, askId, question }: { tabId: string; askId: stri
             value={text}
             placeholder={t("notice.lateAnswerPlaceholder")}
             disabled={state === "sending"}
-            onChange={(e) => setText(e.target.value)}
+            onInput={(e) => setText((e.target as HTMLInputElement).value)}
             onKeyDown={(e) => { if (e.key === "Enter") void submit(); }}
           />
           <button className="btn btn--primary btn--small" type="button" disabled={!canSend} onClick={() => void submit()}>

@@ -113,6 +113,18 @@ async function waitFor(check: () => boolean, attempts = 20): Promise<void> {
   }
 }
 
+// React 的 value tracker 会把「直接设 .value 再派发 input」判定为值未变而吞掉
+// onChange——必须走原型原生 setter 绕过 tracker（React 19 + jsdom 标准做法，
+// channel-chat-panel 同款）。tracker 归零后 input 事件才会进 React onChange。
+function setNativeValue(el: HTMLInputElement, value: string): void {
+  const win = el.ownerDocument.defaultView!;
+  const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value")!.set!;
+  setter.call(el, value);
+  const tracker = (el as HTMLInputElement & { _valueTracker?: { setValue: (next: string) => void } })._valueTracker;
+  if (tracker) tracker.setValue("");
+  el.dispatchEvent(new win.Event("input", { bubbles: true }));
+}
+
 // 回执行 fixture：ask kind + unanswered outcome，id/subject 与 Go 侧
 // addAskDecisionReceipt(id, subject, "unanswered") 的字段对齐。
 const receiptUnanswered = {
@@ -217,11 +229,12 @@ console.log("\ntl2602 ask 未答回执行：文案 + 补答表单 + 三语词条
 
     // ③ 填文本后提交调桥、四参正确
     await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value")?.set;
-      setter?.call(input, "选 A");
-      input?.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+      if (input) setNativeValue(input, "选 A");
     });
-    await waitFor(() => (btn?.disabled ?? true) === false);
+    // React 19 受控 input 的 state 提交有时序——多轮 flush 等 onChange 进 state。
+    for (let i = 0; i < 5; i++) await act(async () => { await flushTimers(); });
+    eq(input?.value ?? "", "选 A", "③ input DOM 值已更新");
+    eq(btn?.disabled ?? true, false, "③ 非空文本后按钮可点");
     await act(async () => { btn?.click(); });
     await waitFor(() => calls.length > 0);
     eq(calls.length, 1, "③ 提交调桥一次");
@@ -270,11 +283,10 @@ console.log("\ntl2602 ask 未答回执行：文案 + 补答表单 + 三语词条
     const input = host.querySelector(".notice-line__late-answer-input") as HTMLInputElement | null;
     const btn = host.querySelector(".notice-line__late-answer button") as HTMLButtonElement | null;
     await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value")?.set;
-      setter?.call(input, "选 B");
-      input?.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+      if (input) setNativeValue(input, "选 B");
     });
-    await waitFor(() => (btn?.disabled ?? true) === false);
+    for (let i = 0; i < 5; i++) await act(async () => { await flushTimers(); });
+    eq(btn?.disabled ?? true, false, "⑤ 失败面非空文本后按钮可点");
     await act(async () => { btn?.click(); });
     await waitFor(() => (host.querySelector(".notice-line__late-answer-error")?.textContent ?? "") !== "");
     ok(host.querySelector(".notice-line__late-answer-sent") === null, "⑤ 失败时不误报「已送入」");
