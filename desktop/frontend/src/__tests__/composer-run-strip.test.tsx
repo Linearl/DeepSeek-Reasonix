@@ -320,6 +320,8 @@ console.log("\ncomposer run strip");
 
   const strip = document.querySelector(".composer-card .composer-run-strip");
   ok(strip !== null, "ordinary running state keeps the run strip visible");
+  eq(strip?.hasAttribute("data-warning"), false, "ordinary work uses the body text color");
+  eq(strip?.querySelector(".composer-run-strip__dot")?.getAttribute("aria-hidden"), "true", "work keeps its decorative activity dot");
   eq(strip?.querySelector(".composer-run-strip__metrics") ?? null, null, "running strip shows no readings before usage arrives");
   const live = document.querySelector(".composer-card .sr-only[role=\"status\"]");
   eq(live?.textContent, "Reasonix is working", "live region announces the stable state text only");
@@ -333,6 +335,8 @@ console.log("\ncomposer run strip");
     await flushTimers();
   });
   eq(calls.cancel, 1, "stop button next to send cancels the turn");
+  eq(document.querySelector(".composer-run-strip[data-warning] .composer-run-strip__text")?.textContent,
+    "Stopping…", "the local stop press signals attention before the projection catches up");
 
   await act(async () => {
     root.unmount();
@@ -349,6 +353,7 @@ console.log("\ncomposer run strip");
 
   const strip = document.querySelector(".composer-run-strip");
   ok(strip?.classList.contains("composer-run-strip--waiting") === true, "pending approval shifts the strip into waiting");
+  ok(Boolean(strip?.querySelector(".composer-run-strip__dot")), "waiting keeps a stationary dot");
   const text = strip?.querySelector(".composer-run-strip__text");
   eq(text?.textContent, "Waiting for your approval — Run command", "waiting strip names the tool awaiting approval");
   eq(text?.getAttribute("aria-hidden"), null, "waiting text is static and stays accessible");
@@ -363,6 +368,7 @@ console.log("\ncomposer run strip");
   ok(modeButtons.length === 4 && modeButtons.every((b) => !b.disabled), "approval bar stays usable while its own prompt disables the composer");
 
   await rerender({ pendingApprovalLabel: null, pendingAsk: true });
+  ok(Boolean(document.querySelector(".composer-run-strip--waiting")), "Ask retains the waiting treatment");
   eq(
     document.querySelector(".composer-run-strip__text")?.textContent,
     "Waiting for your answer",
@@ -379,6 +385,20 @@ console.log("\ncomposer run strip");
     runningStrip !== null && !runningStrip.classList.contains("composer-run-strip--waiting"),
     "resolving the prompt hands the strip back to the running state",
   );
+  const read = { readId: "r", path: "a.ts", active: true, state: "blocked" };
+  const warning = () => document.querySelector(".composer-run-strip")?.hasAttribute("data-warning");
+  await rerender({ retry: { attempt: 1, max: 3 } });
+  eq(warning(), true, "retry is distinct from normal work");
+  await rerender({ connecting: { attempt: 2, max: 3, observedAt: Date.now() } });
+  eq(warning(), false, "the connecting label takes precedence over a stale retry");
+  await rerender({ connecting: undefined, readStatuses: { r: { ...read, state: "reading" } } });
+  eq(warning(), false, "an active read takes precedence over a hidden retry");
+  await rerender({ retry: undefined, readStatuses: { r: read } });
+  eq(warning(), true, "a paused read keeps its warning");
+  await rerender({ readStatuses: { r: { ...read, state: "reading" }, s: { ...read, readId: "s", state: "needs_scope" } } });
+  eq(warning(), true, "a second active read needing scope cannot be masked by the first");
+  await rerender({ readStatuses: { r: { ...read, active: false } }, turnRuntimeState: "queued_followup" });
+  eq(warning(), false, "an inactive read cannot tint the queue");
 
   await act(async () => {
     root.unmount();

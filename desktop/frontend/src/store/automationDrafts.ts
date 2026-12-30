@@ -8,7 +8,7 @@ import type { HeartbeatFrequencyType } from "../custom/features/heartbeat/heartb
 // picking) surfaces as a conflict instead of being silently overwritten.
 // tl2172: "priority" joined the same way — the editor's priority picker must
 // survive a remote reconcile (tool-side upsert) like every user-owned field.
-export const automationEditableFields = ["title", "prompt", "interval", "enabled", "scope", "workspaceRoot", "approvalMode", "newConversationEachRun", "reuseSession", "topicId", "maxRuns", "priority", "notifyChannels", "timeWindowStart", "timeWindowEnd", "provider", "model", "goalMode", "goalText"] as const;
+export const automationEditableFields = ["title", "prompt", "interval", "precheck", "missedRunGraceMinutes", "enabled", "scope", "workspaceRoot", "approvalMode", "newConversationEachRun", "reuseSession", "topicId", "maxRuns", "priority", "notifyChannels", "timeWindowStart", "timeWindowEnd", "provider", "model", "goalMode", "goalText"] as const;
 type Field = typeof automationEditableFields[number];
 export type AutomationDraft = {
   baseline: HeartbeatTask | null; draft: HeartbeatTask; conflicts: Field[];
@@ -29,17 +29,17 @@ function createEntry(task: HeartbeatTask, isNew: boolean): AutomationDraft {
 export function reconcileAutomationDraft(entry: AutomationDraft, current?: HeartbeatTask): AutomationDraft {
   if (!entry.baseline) return current ? { ...entry, conflicts: [...automationEditableFields] } : entry;
   if (!current) return { ...entry, missing: true };
-  const draft = { ...entry.draft };
+  // Keep all current engine state and unrecognized fields, including removals.
+  // Only overlay edits the user actually made against the previous baseline.
+  const draft = { ...current };
   const conflicts = new Set(entry.conflicts);
   for (const key of automationEditableFields) {
-    const localChanged = draft[key] !== entry.baseline[key];
+    const localChanged = entry.draft[key] !== entry.baseline[key];
     const remoteChanged = current[key] !== entry.baseline[key];
+    if (localChanged) Object.assign(draft, { [key]: entry.draft[key] });
     if (localChanged && remoteChanged && draft[key] !== current[key]) conflicts.add(key);
-    if (!localChanged) Object.assign(draft, { [key]: current[key] });
     if (draft[key] === current[key]) conflicts.delete(key);
   }
-  draft.lastRunAt = current.lastRunAt; draft.runHistory = current.runHistory;
-  draft.runsUsed = current.runsUsed; // engine-owned counter (task 327): always take the freshest value
   return { ...entry, baseline: { ...current }, draft, missing: false, conflicts: [...conflicts],
     frequency: draft.interval === entry.draft.interval ? entry.frequency : frequencyOf(draft.interval) };
 }

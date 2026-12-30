@@ -140,6 +140,29 @@ ok(submitted?.interval.startsWith("24h|daily") === true, "trigger completion pre
 ok(submitted?.topicId === "fresh-topic" && submitted.lastRunAt === 200, "save carries the latest engine-owned run state");
 ok(submitted?.runHistory?.[0]?.topicId === "fresh-topic", "save carries run history added while the editor was open");
 
+await act(async () => {
+  renderEditor({
+    ...originalTask,
+    runHistory: [
+      { at: 100, topicId: "old-topic" },
+      { at: 200, topicId: "" },
+      { at: 300, topicId: "", status: "skipped_precheck", reason: "error" },
+      { at: 400, topicId: "", status: "skipped_precheck", reason: "timeout" },
+      { at: 500, topicId: "", status: "skipped_precheck", reason: "nonzero" },
+    ],
+  }, async () => true, "skip-history");
+  await flush();
+});
+await act(async () => {
+  button("Run history")?.click();
+  await flush();
+});
+const runs = document.querySelectorAll<HTMLButtonElement>(".heartbeat-run-history:not([hidden]) .heartbeat-run-history__item");
+ok(runs.length === 5 && runs[0].disabled && runs[0].textContent?.includes("Skipped · Marker file missing"), "missing marker is explained without a conversation link");
+ok(runs[1]?.disabled && runs[1].textContent?.includes("Skipped · Precheck timed out"), "timeout is distinct from an unmet condition");
+ok(runs[2]?.disabled && runs[2].textContent?.includes("Skipped · Precheck failed"), "check error is visible in history");
+ok(runs[3]?.textContent?.includes("No conversation") && runs[4]?.disabled === false, "legacy rows retain the old empty and linked states");
+
 console.log("\nheartbeat editor failed save");
 
 let resolveSave: ((saved: boolean) => void) | undefined;

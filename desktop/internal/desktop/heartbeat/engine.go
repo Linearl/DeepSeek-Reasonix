@@ -27,9 +27,11 @@ import (
 // HeartbeatTask defines a single scheduled prompt.
 type HeartbeatTask struct {
 	ID                     string         `json:"id"`
-	Title                  string         `json:"title"`    // user-visible label
-	Prompt                 string         `json:"prompt"`   // the prompt to submit
-	Interval               string         `json:"interval"` // e.g. "5m", "1h", "30s"
+	Title                  string         `json:"title"`                           // user-visible label
+	Prompt                 string         `json:"prompt"`                          // the prompt to submit
+	Interval               string         `json:"interval"`                        // e.g. "5m", "1h", "30s"
+	Precheck               string         `json:"precheck,omitempty"`              // built-in marker test, never shell text
+	MissedRunGraceMinutes  int            `json:"missedRunGraceMinutes,omitempty"` // extra cron minutes, 0 = exact minute
 	Enabled                bool           `json:"enabled"`
 	Scope                  string         `json:"scope,omitempty"`                  // "global" or "project"
 	WorkspaceRoot          string         `json:"workspaceRoot,omitempty"`          // project root path when scope="project"
@@ -101,12 +103,14 @@ func isValidPriority(p string) bool {
 	return false
 }
 
-// HeartbeatRun records a single successful execution of a heartbeat task.
+// HeartbeatRun records a submission (legacy empty status) or a skipped precheck.
 // TopicID is the conversation created/reused by that run (may be empty if
 // the run produced no topic).
 type HeartbeatRun struct {
-	At      int64  `json:"at"`      // unix millis execution time
-	TopicID string `json:"topicId"` // topic used/created by this run
+	At      int64  `json:"at"`               // unix millis execution time
+	TopicID string `json:"topicId"`          // topic used/created by this run
+	Status  string `json:"status,omitempty"` // skipped_precheck
+	Reason  string `json:"reason,omitempty"` // nonzero, timeout or error
 
 	// Idle marks that this run's conversation produced no real history — the
 	// prompt was submitted but the topic stayed a shell (task 244 B1). Backfilled
@@ -296,11 +300,12 @@ func (e *HeartbeatEngine) Tick() {
 	tasks = append([]HeartbeatTask(nil), e.Tasks...)
 	e.Mu.Unlock()
 
-	now := timeNow()
 	for _, t := range tasks {
-		if !t.Enabled {
+		if !t.Enabled || BudgetExhausted(t) {
 			continue
 		}
+		// A previous task can spend a full minute waiting for its controller.
+		now := timeNow()
 		if !TaskDueAt(t, now) {
 			continue
 		}
@@ -399,24 +404,15 @@ func (e *HeartbeatEngine) AwaitTabController(tabID string) RuntimeStatus {
 // On controller failure the task is returned WITHOUT updating LastRunAt,
 // so it will be retried on the next Tick.
 func (e *HeartbeatEngine) ExecuteTask(t HeartbeatTask) HeartbeatTask {
-	return e.executeTaskWithLease(t, nil)
+	return e.executeTaskWithLease(t, false, nil)
 }
 func (e *HeartbeatEngine) ExecuteScheduledTask(t HeartbeatTask, dueAt time.Time) HeartbeatTask {
-	return e.executeTaskWithLease(t, func(task HeartbeatTask) (HeartbeatTask, bool) {
-		snapshot, err := e.ReadConfigSnapshot()
-		if err != nil {
-			log.Printf("[heartbeat] cannot revalidate task %q before execution: %v", task.Title, err)
-			return task, false
-		}
-		for _, current := range snapshot.Cfg.Tasks {
-			if current.ID == task.ID {
-				return current, current.Enabled && TaskDueAt(current, dueAt)
-			}
-		}
-		return task, false
-	})
+	return e.executeTaskWithLease(t, true, &dueAt)
 }
-func (e *HeartbeatEngine) executeTaskWithLease(t HeartbeatTask, prepare func(HeartbeatTask) (HeartbeatTask, bool)) HeartbeatTask {
+
+// Scheduled and manual triggers re-read the task under both leases. Only a
+// scheduled trigger requires an enabled task and a still-open schedule window.
+func (e *HeartbeatEngine) executeTaskWithLease(t HeartbeatTask, revalidate bool, dueAt *time.Time) HeartbeatTask {
 	if !e.ClaimTask(t.ID) {
 		log.Printf("[heartbeat] task %q is already running, skipping overlapping trigger", t.Title)
 		return t
@@ -431,14 +427,44 @@ func (e *HeartbeatEngine) executeTaskWithLease(t HeartbeatTask, prepare func(Hea
 		releaseLease()
 		e.ReleaseTask(t.ID)
 	}()
-	if prepare != nil {
-		var ready bool
-		t, ready = prepare(t)
-		if !ready {
+	if revalidate {
+		snapshot, err := e.ReadConfigSnapshot()
+		if err != nil {
+			log.Printf("[heartbeat] cannot revalidate task %q before execution: %v", t.Title, err)
+			return t
+		}
+		current := TaskByID(snapshot.Cfg.Tasks, t.ID)
+		if current == nil {
+			return t
+		}
+		t = *current
+		if BudgetExhausted(t) {
+			log.Printf("[heartbeat] task %q already ran its full budget (%d/%d), not triggering",
+				t.Title, t.RunsUsed, t.MaxRuns)
 			return t
 		}
 	}
-	updated := e.ExecuteTaskOwned(t)
+	// Recheck the originally claimed occurrence (another runtime may have
+	// consumed it) and the current window (the grace period may have expired).
+	if dueAt != nil && (!t.Enabled || !TaskDueAt(t, *dueAt)) {
+		return t
+	}
+	attemptAt := timeNow()
+	if dueAt != nil && !TaskDueAt(t, attemptAt) {
+		return t
+	}
+	// Check once under both leases. ExecuteTaskOwned can recurse for fresh topics.
+	updated := t
+	if reason := e.checkPrecondition(t.Precheck); reason != "" {
+		// A slow probe crossing a minute must not consume the following slot.
+		updated.LastRunAt = attemptAt.UnixMilli()
+		updated.RunHistory = mergeRunHistory(t.RunHistory, []HeartbeatRun{{
+			At: updated.LastRunAt, Status: skippedPrecheck, Reason: reason,
+		}})
+		slog.Info("heartbeat: precheck skipped", "task", t.ID, "reason", reason)
+	} else {
+		updated = e.ExecuteTaskOwned(t)
+	}
 	e.Mu.Lock()
 	e.MergeRunUpdatesLocked(map[string]HeartbeatTask{updated.ID: updated})
 	e.Mu.Unlock()
@@ -657,8 +683,11 @@ func (e *HeartbeatEngine) evaluateIdleStreak(t HeartbeatTask, prevIdle bool) Hea
 	if e == nil || e.IdleTerminate == nil || !e.IdleTerminate() {
 		return t
 	}
-	if len(t.RunHistory) > 0 {
-		t.RunHistory[len(t.RunHistory)-1].Idle = prevIdle
+	for i := len(t.RunHistory) - 1; i >= 0; i-- {
+		if t.RunHistory[i].Status != skippedPrecheck {
+			t.RunHistory[i].Idle = prevIdle
+			break
+		}
 	}
 	t.IdleStreak = IdleStreakNext(t.IdleStreak, prevIdle)
 	if t.IdleStreak >= IdleTerminateStrikes {
@@ -704,9 +733,7 @@ func (e *HeartbeatEngine) SpendRunBudget(t HeartbeatTask) HeartbeatTask {
 	return t
 }
 
-// BudgetExhausted reports whether a task has no run budget left. Used
-// to refuse a manual trigger instead of silently spending an extra unit (task
-// 327).
+// BudgetExhausted guards both scheduled and manual triggers (task 327).
 func BudgetExhausted(t HeartbeatTask) bool {
 	return t.MaxRuns > 0 && t.RunsUsed >= t.MaxRuns
 }
@@ -953,57 +980,17 @@ func (e *HeartbeatEngine) TriggerNow(id string) {
 	e.Mu.Unlock()
 	for _, t := range tasks {
 		if t.ID == id {
-			e.executeTaskWithLease(t, func(task HeartbeatTask) (HeartbeatTask, bool) {
-				snapshot, err := e.ReadConfigSnapshot()
-				if err != nil {
-					log.Printf("[heartbeat] cannot revalidate task %q before manual execution: %v", task.Title, err)
-					return task, false
-				}
-				for _, current := range snapshot.Cfg.Tasks {
-					if current.ID != task.ID {
-						continue
-					}
-					// Task 327: an exhausted task is finished. A manual trigger
-					// refuses instead of spending a unit the budget never
-					// granted, so maxRuns is a real ceiling for every entry.
-					if BudgetExhausted(current) {
-						log.Printf("[heartbeat] task %q already ran its full budget (%d/%d), not triggering",
-							current.Title, current.RunsUsed, current.MaxRuns)
-						return current, false
-					}
-					return current, true
-				}
-				return task, false
-			})
+			e.executeTaskWithLease(t, true, nil)
 			return
 		}
 	}
 }
 
-// SchemaVersion is the current on-disk config schema version.
-// v1 (schemaVersion absent/0): interval-only tasks, no runHistory.
-// v2: adds runHistory per task (execution history, capped at MaxRunHistory).
-// v3: adds ReuseSession per task (task 437, resume-an-existing-conversation
-// mode). An older binary doing a full-table save would silently drop the flag
-// and revert the task to new-per-run, so v3 claims forward protection: an
-// older binary refuses to write a newer config instead of downgrading it.
-// v4: adds MaxRuns/RunsUsed per task (task 327, run-count budget). Losing
-// maxRuns on an old binary's full-table save is worse than losing a mode
-// switch — a bounded once/N-run task silently becomes an unbounded repeating
-// one and keeps spending turns, so v4 extends the same forward protection.
-// v5: adds Priority per task (tl2172, panel badge/filter/sort label). Priority
-// never changes scheduling, but an old binary's full-table save would silently
-// strip every user-set level, and a re-labeled P0 task quietly re-reading as
-// P2 is exactly the "config changed without anyone noticing" class v3/v4
-// guard against — so v5 claims the same forward protection.
-//
-// Migration boundary: configs written by v2+ binaries are read fine by older
-// binaries (unknown fields are ignored by json.Unmarshal), but an older
-// binary doing a full-table save (ReplaceTasks/ReplaceConfig) will silently
-// drop runHistory because it doesn't know the field. This is a one-way
-// upgrade — once a v2+ binary has saved, do not run an older binary that
-// writes the config. writeTasks refuses to overwrite a config with a
-// schemaVersion newer than this binary understands (forward protection).
+// SchemaVersion is the default write version. v1 was interval-only, v2 added
+// runHistory, v3 ReuseSession, v4 MaxRuns/RunsUsed and v5 Priority.
+// Precheck or cron grace upgrades the whole file to v6 (heartbeatcfg.SchemaVersion).
+// Never downgrade: older schedulers must refuse the file before they can run
+// a task without its gate or silently drop unknown fields on a full save.
 const SchemaVersion = 5
 
 // ErrHeartbeatConfigConflict means another writer changed the config after

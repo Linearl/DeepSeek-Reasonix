@@ -117,7 +117,6 @@ groups:
         # 用户报障：设置搜索无结果）在此；卡内行键零豁免（tl2069 测试⑥
         # 全量闭包守护）。searchKeys 只喂索引/命中器，不渲染任何 UI 行。
         searchKeys:
-          - settings.sessionCollab.hopLimit
           - settings.sessionCollabBackground
           - settings.sessionCollabGates
           - settings.sessionCollabGates.allowDelete
@@ -371,7 +370,7 @@ groups:
       - id: interactionPresentation
         labelKey: settings.interactionPresentation
         tier: recommended
-        onKeys: [experimentalQuickCommands, experimentalTraceAsState, experimentalMimoTts, experimentalImageGen, experimentalOutputStyleUI, outputStyleActive]
+        onKeys: [experimentalQuickCommands, experimentalTraceAsState, experimentalMimoTts, experimentalImageGen, experimentalTts, experimentalOutputStyleUI, outputStyleActive]
         members:
           # 快捷指令（原 efficiency 独立卡，推荐档，961 并卡）。
           - id: quickCommands
@@ -388,6 +387,10 @@ groups:
           # 配生图连接+开开关才注册工具，重启生效）。
           - id: imageGen
             labelKey: settings.imageGen
+            tier: optional
+          # tl2528 对话内语音合成，独立于上面的 MiMo 朗读开关。
+          - id: tts
+            labelKey: settings.tts
             tier: optional
           # 回答风格（原 efficiency 独立卡；灯=门控开或已选非默认风格，961 并卡）。
           # tl1487 一组②：回答风格行可选→推荐（用户 20261107 八组清单「交互
@@ -444,8 +447,9 @@ groups:
       # 300ms 防误触 + 离开 15s 延时折叠，只回收 hover 自动展开的）。
       # 任务 940：composer 权限选择器形态二选一行入卡（默认关=现按钮组，
       # 开=zcode 同款下拉框省空间）。
-      # 任务 959 ①：对话表格按栏宽自动换行入卡为成员行（940 先例，默认关=
-      # 宽表横滚布局不变）。
+      # 任务 959 ①：对话表格按栏宽自动换行入卡为成员行（940 先例）。
+      # tl2594：tableWrap 成员行与灯键随开关退役出卡（换行恒开，10→9）。
+      # tl2595：editResend 成员行与灯键随「运行中编辑重发」实验退役出卡（9→8）。
       # tl 1125：视图布局合并卡升「推荐」（与标签页管理一并，同指令）。
       - id: viewLayout
         labelKey: settings.viewLayout
@@ -453,13 +457,11 @@ groups:
         # tl1309 卡②：trajectoryView（轨迹观测）迁出本卡成员表，入可观测性组
         # 「运行可观测」卡（704 定位即「可观测性视图」）；灯键随迁出。容器档
         # 仍推荐（自有档推荐压过其余可选成员，聚合徽章不变）。
-        # tl1544 预存红收口（20261121 随 tl1746 顺手修）：editResend 键与成员行
-        # 补进本卡（default 侧早已有之，yaml 侧 tl1544 漏同步）。
         # tl1718：composerToolsFold（工具组默认折叠）成员行入卡——工具栏常态
         # 占宽是 composer 宽度痛点，与分栏/悬停展开/表格换行同属「版面占用
         # 形态」面（940/959 先例）。推荐档；折叠形态与入口复用既有窄宽折叠
         # （同一「⋯ 工具」菜单），菜单本体零改动。
-        onKeys: [experimentalSplitView, experimentalSidebarHoverLeft, experimentalSidebarHoverRight, experimentalApprovalSelect, experimentalTableWrap, experimentalSendTargetSelect, experimentalSmoothScrollFollow, experimentalDraftRewrite, experimentalEditResend, experimentalComposerToolsFold]
+        onKeys: [experimentalSplitView, experimentalSidebarHoverLeft, experimentalSidebarHoverRight, experimentalApprovalSelect, experimentalSendTargetSelect, experimentalSmoothScrollFollow, experimentalDraftRewrite, experimentalComposerToolsFold]
         members:
           - id: splitView
             labelKey: settings.splitView
@@ -477,10 +479,7 @@ groups:
           - id: approvalSelect
             labelKey: settings.approvalSelect
             tier: recommended
-          # 任务 959 ①：对话表格按栏宽自动换行（默认关=宽表横滚不变）。
-          - id: tableWrap
-            labelKey: settings.tableWrap
-            tier: recommended
+          # 任务 959 ①（tableWrap）：tl2594 随开关退役，成员行已出卡。
           # 任务 959 ②：发送目标选择器形态二选一（默认关=三按钮组）。
           # tl1487 二组③：开启态下拉框位置改分栏下方（渲染面 Composer）。
           - id: sendTargetSelect
@@ -497,13 +496,8 @@ groups:
           - id: draftRewrite
             labelKey: settings.draftRewrite
             tier: recommended
-          # tl1544：运行中编辑历史消息回溯重发（默认关=运行中编辑入口维持
-          # 拒绝现状；回合后 rewind 链零变化）。
-          # tl1569 第4轮（2026-12-11 拍板 dec-63c3c85b04a1e611）：可选→推荐
-          # （11-24 采样点确证开启 17 天 ≥14，三面零报障）。
-          - id: editResend
-            labelKey: settings.editResend
-            tier: recommended
+          # tl2595：editResend 成员行随「运行中编辑重发」实验退役出卡
+          # （运行中编辑恒拒绝，键消亡）。
           # tl1718：工具组默认折叠——宽窗口同样保持折叠为单图标，工具全集在
           # 既有「⋯ 工具」二级菜单查看（复用窄宽折叠形态与入口，菜单本体零
           # 改动）。默认关=折叠仍只由宽度驱动（铁律 2）；保存即换态免重启。

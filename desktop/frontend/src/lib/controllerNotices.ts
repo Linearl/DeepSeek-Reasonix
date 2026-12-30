@@ -95,14 +95,12 @@ export function errorMessage(err: unknown): string {
   return String(err || "");
 }
 
-// tl1393: the two Go-side running-turn refusal forms the guidance degrade
-// chain may take over, pinned here so every surface classifies them the same
-// way. Format strings live in exactly four Go sites (a drift breaks this
-// predicate AND the desktop-side pin test together — extend both):
-//   internal/control/controller.go ErrTurnRunning → "turn already running"
+// tl1393: keep these predicates, the Go pin test and the FE mocks in sync.
+// Admission: internal/control/controller.go defines ErrTurnRunning ("turn already running").
+// Five separate exact-turn sites emit `turn %q is not the active turn for tab %q`:
 //   desktop/turn_runtime_api.go (validatePromptIdentity, AnswerPromptForTab)
-//   desktop/inbox_app.go (EnqueueInboxSteerForTurn, SteerInboxItemForTurn)
-//     → `turn %q is not the active turn for tab %q`
+//   desktop/inbox_app.go (EnqueueInboxSteerForTurn, SteerInboxItemForTurn,
+//     EnqueueInboxSteerForTurnWithInvocations added in tl2485)
 export function isTurnAlreadyRunningRejection(err: unknown): boolean {
   return /turn already running/i.test(errorMessage(err));
 }

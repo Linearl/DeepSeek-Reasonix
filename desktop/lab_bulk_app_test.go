@@ -1,9 +1,11 @@
 package main
 
 import (
+	"slices"
+	"testing"
+
 	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
-	"testing"
 )
 
 // 任务 1006 桌面绑定层验收：
@@ -82,15 +84,34 @@ func TestLabBulkApplyWritesUserConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload config after off: %v", err)
 	}
-	// tl 1037 → tl1741：可批量稳定集合已空（sessionCollab 撤开关退役），
-	// SkippedStable 恒空；退役键不出现在任何 plan 面。tl2053 B3：sessionWall
-	// 断言随撤开关退役（图墙恒开无键可写，off 批量对它无意义）。
+	if cfg.Desktop.ExperimentalTodoSidebar {
+		t.Fatal("recommended/off must persist todo_sidebar=false")
+	}
 	if len(vOff.SkippedStable) != 0 {
 		t.Fatalf("recommended/off must have no skippedStable after tl1741, got %v", vOff.SkippedStable)
 	}
-	for _, s := range vOff.Skipped {
-		if s.ID == "sessionCollab" || s.ID == "collabHub" {
-			t.Fatalf("retired id %s must not appear in skipped (键退役), got %+v", s.ID, vOff.Skipped)
+	// tl2448：sessionCollab 仅登记两个子键，主开关已退役，批量开关均须明示跳过原因。
+	for _, receipt := range []LabBulkPlanView{v, vOff} {
+		for _, id := range []string{"sessionCollab", "collabHub"} {
+			if slices.Contains(receipt.Targets, id) || slices.Contains(receipt.Applied, id) ||
+				slices.Contains(receipt.StableInScope, id) || slices.Contains(receipt.SkippedStable, id) {
+				t.Fatalf("recommended on=%v: %s must not participate in bulk writes, got %+v", receipt.On, id, receipt)
+			}
+		}
+		count := 0
+		for _, s := range receipt.Skipped {
+			switch s.ID {
+			case "collabHub":
+				t.Fatalf("recommended on=%v: retired collabHub must not appear in skipped", receipt.On)
+			case "sessionCollab":
+				count++
+				if s.Reason != config.LabBulkSkipNoSetter {
+					t.Fatalf("recommended on=%v: sessionCollab skip reason = %q, want %q", receipt.On, s.Reason, config.LabBulkSkipNoSetter)
+				}
+			}
+		}
+		if count != 1 {
+			t.Fatalf("recommended on=%v: sessionCollab skip count = %d, want 1", receipt.On, count)
 		}
 	}
 }

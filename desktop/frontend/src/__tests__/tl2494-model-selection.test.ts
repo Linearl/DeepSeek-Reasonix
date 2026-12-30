@@ -44,9 +44,9 @@ const allSelected = [...candidates];
 {
   const partial = ["model-02", "model-17", "model-33", "model-48"];
   for (const [label, selection] of [["partial", partial], ["full", allSelected], ["empty", []]] as const) {
-    const once = normalize(invertModelSelection(selection, candidates));
+    const once = normalize(invertModelSelection([...selection], candidates));
     const twice = normalize(invertModelSelection(once, candidates));
-    assert.deepEqual(twice, normalize(selection), `invert twice restores the ${label} selection set and order`);
+    assert.deepEqual(twice, normalize([...selection]), `invert twice restores the ${label} selection set and order`);
   }
   // Explicit order pin: partial selection in a non-candidate order still
   // restores exactly, so the default model never drifts.

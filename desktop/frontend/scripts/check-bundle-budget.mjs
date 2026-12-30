@@ -251,7 +251,11 @@ console.log("\nbundle budgets");
 // Task 495 (subagent panel: App gate arg + directory model + en locale keys in
 // the initial chunk): initial gzip measures 512.5 over the 512.0 line —
 // one-shot +0.5 to 513.0 per the 2026-09-20 ratchet rule (no drip, independent commit).
-const initialJSBudgetKiB = 508.9; // tl2508（20261226 no-drip 抬线）：本地线 507.9→508.9——本件 diff 实测 507.921（超 21.4B：lib/injectionVisibility.generated.json 生成件=注入可见性 SSOT 锚点表进 initial 链（hostProtocolNotice 折叠分类器静态消费，设计使然的静态面非懒边界泄漏）；该表接手原 HOST_BLOCK_TAGS/HOST_PROTOCOL_LEADS 手工镜像职责并扩锚点=compaction-summary/pinned/auto-guard 类）。抬线照包144/tl2361/tl2465 棘轮先例（实测+1.0）：507.921+1.0=508.9（取一位小数向上）。上代=507.9（tl2361 后合并线棘轮至 507.9）
+// 包171 前端合并点（20261227），首屏 JS gzip 实测 509.090 KiB，按单次增量预留 1 KiB。其余预算不变。
+// 包171 tl2566（20261228），停止绑定原提交、切回时保留当前工具状态。
+// 同一份 dist 的首屏 JS gzip 为 523369 字节（511.103 KiB），比 510.1 KiB 上限多 1.003 KiB。
+// 沿用本包一次预留 1 KiB 并按一位小数计的规则。单块、延迟加载和原始体积均保留原限额。
+const initialJSBudgetKiB = 512.1;
 // larger one-shot value stands (audit ruling, no second ratchet).
 // Task 264 rebased onto the same budget: measured 470.3 KiB (collab-background
 // switch in the sessionCollab pane), also within 470.5 — same one-shot value
@@ -308,7 +312,10 @@ assertBudget("largest deferred app chunk gzip", largestDeferredJS, 130.0 * 1024)
 // 741 修复后实测 320.9 超 320.8 线 0.1（projectTreePageLoadFlipsIndicator 门函数+loadProjectTopics 条件包裹进 initial chunk）— +0.2 一次到位 → 321.0 含抖动余量（分支 wt-740 自报，报备派活方，独立 commit）——三支同值 321.0，合并三段并集
 // 21 版九支合并叠加实测 322.0 超 321.0 线 1.0（九支前端面进 largest chunk：739 预取/742 lab 管理/740 项目树等）— largest 棘轮 +2.0 一次到位 → 324.0 含余量（合并线独立 commit，报备派活方）
 // 802 微信式群聊 UI（ChannelChatPanel 组件+CollabGroupPanel 换装进 largest chunk）实测 325.8 超 324.0 线 1.8 — largest 棘轮 +2.5 一次到位 → 326.5 含 0.7 抖动余量（721/731 同款；分支 wt-802 自报，报备派活方，独立 commit） // 24.1 出包（833 token 化批量替换+833/834/826 叠加）实测 327.6 超 326.5 线 1.1 — largest 棘轮 +1.0 一次到位 → 327.5 含抖动余量（主对话出包前独立 commit，报备派活方=用户） // 24.1 二轮构建实测 327.6 仍超 327.5 线 0.1（构建间内容重排抖动）——连续三道线卡关，照用户 20261002「连续卡就一次多提」站规 one-shot → 330.0 含足量余量（nine-batch +6.8/+4 先例）
-assertBudget("largest initial JavaScript chunk gzip", largestInitialJS, 280.9 * 1024); // tl2508（20261226 no-drip 抬线）：本地线 279.2→280.9——本件实测 279.9（+0.7：lib/injectionVisibility.generated.json 生成件被 rolldown 并进 index chunk，与 initial 总额线同机理=折叠分类器静态消费的 SSOT 锚点表，非懒边界泄漏；deferred 线 940.1 不动=守卫绿）。抬线照包144/tl2465 棘轮先例（实测+1.0 向上）：279.9+1.0=280.9。上代=tl2465 上调 279.2（实测 278.2）。触红排查路径同 initial 线=懒边界泄漏优先 // 棘轮史台账: docs/bundle-budget-ratchet台账.md
+// tl2598 新增首次可发送、首次提交及历史加载完成的计时。沿用已有 bootTimeline，未引入新包。
+// 2026-12-30 实测 287669 字节（280.927 KiB），原限额超出 28 字节。
+// 单块按实测加 1 KiB 后向上取整至 0.1 KiB，首屏总量与延迟加载预算不变。
+assertBudget("largest initial JavaScript chunk gzip", largestInitialJS, 282.0 * 1024); // tl2508（20261226 no-drip 抬线）：本地线 279.2→280.9——本件实测 279.9（+0.7：lib/injectionVisibility.generated.json 生成件被 rolldown 并进 index chunk，与 initial 总额线同机理=折叠分类器静态消费的 SSOT 锚点表，非懒边界泄漏；deferred 线 940.1 不动=守卫绿）。抬线照包144/tl2465 棘轮先例（实测+1.0 向上）：279.9+1.0=280.9。上代=tl2465 上调 279.2（实测 278.2）。触红排查路径同 initial 线=懒边界泄漏优先 // 棘轮史台账: docs/bundle-budget-ratchet台账.md
 // Render-blocking CSS is intentionally absent: styles.css loads deferred via
 // ?url, and feature styles (heartbeat) live in lazy chunks loaded on demand.
 // An empty initial CSS list is the desired state, not a build error.

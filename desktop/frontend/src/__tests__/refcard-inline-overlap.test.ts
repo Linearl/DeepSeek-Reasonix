@@ -155,7 +155,7 @@ try {
     <div class="msg__text">正文</div>
     <div class="msg-attachments">${IMAGE_CARD("A")}${IMAGE_CARD("B")}</div>
   `), { waitUntil: "load" });
-  const noCard = await page.evaluate("document.querySelector('.msg-refcard') === null");
+  const noCard = await page.evaluate<boolean>("document.querySelector('.msg-refcard') === null");
   ok(noCard, "无引用卡渲染");
   const imgsB = await page.evaluate(
     "Array.prototype.map.call(document.querySelectorAll('.msg-attachment--image'), function (el) { return el.getBoundingClientRect(); })",

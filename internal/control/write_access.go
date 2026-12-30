@@ -334,7 +334,7 @@ func (c *Controller) resolveApprovalLocked(id string, allow bool, scope sandbox.
 		if !ok {
 			return fmt.Errorf("approval %q is no longer pending", id)
 		}
-		c.promptOwner.Remove(id)
+		pending.turnID = c.promptOwner.Remove(id).TurnID
 		return c.resolveWriteAccess(pending, allow, scope, feedback)
 	}
 	session := allow && (scope == sandbox.ApprovalScopeSession || scope == sandbox.ApprovalScopeProject)

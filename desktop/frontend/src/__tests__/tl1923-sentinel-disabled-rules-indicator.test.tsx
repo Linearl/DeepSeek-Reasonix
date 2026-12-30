@@ -11,6 +11,7 @@
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { settingsReadback, settingsViews } from "./settings-readback";
 import process from "node:process";
 
 let passed = 0;
@@ -73,15 +74,11 @@ for (const [name, src] of [["settingsViewTypes", viewTypes], ["types/DesktopStar
   ok(src.includes("sentinelDisabledRules?: string[];"), `${name} declares the snapshot field`);
 }
 {
-  // tl2058/tl2065：双视图结构迁 internal/desktop/settingsview/views.go（×2），
-  // builder 留 settings_app.go（rot154 批4）。
-  const goSettingsViewGo = readRepo("desktop/internal/desktop/settingsview/views.go");
-  ok((goSettingsViewGo.match(/SentinelDisabledRules \[\]string `json:"sentinelDisabledRules,omitempty"`/g) ?? []).length === 2,
+  ok((settingsViews.match(/SentinelDisabledRules \[\]string `json:"sentinelDisabledRules,omitempty"`/g) ?? []).length === 2,
     "both Go snapshot structs (SettingsView + startup) carry the field");
-  ok((goSettingsApp.match(/SentinelDisabledRules: append\(\[\]string\(nil\), cfg\.Sentinel\.DisabledRules\.\.\.\)/g) ?? []).length === 1,
-    "Settings() builder populates the set");
-  ok((goSettingsApp.match(/view\.SentinelDisabledRules = append\(\[\]string\(nil\), cfg\.Sentinel\.DisabledRules\.\.\.\)/g) ?? []).length === 1,
-    "DesktopStartupSettings() builder populates the set");
+  const disabledRules = settingsReadback("SentinelDisabledRules", "append([]string(nil), cfg.Sentinel.DisabledRules...)");
+  ok(disabledRules.full, "Settings() builder copies the set");
+  ok(disabledRules.startup, "DesktopStartupSettings() builder copies the set");
   ok(!goSettingsApp.includes("SetSentinelDisabledRules"),
     "no setter exists (config semantics untouched, non-goal)");
 }

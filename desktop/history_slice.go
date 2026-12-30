@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"reasonix/desktop/internal/desktop/silenttrace"
@@ -569,7 +568,7 @@ func coldTailHistorySource(sessionPath string, identity agent.PersistedState, id
 	}
 	var sess *agent.Session
 	var loadErr error
-	tr.run("cold-tail-read", func() { sess, loadErr = agent.LoadSessionTail(sessionPath) })
+	tr.run("cold-tail-read", func() { sess, loadErr = tr.startupReads().LoadSessionTail(sessionPath) })
 	if loadErr != nil {
 		return nil, nil, false, loadErr
 	}
@@ -623,6 +622,10 @@ func coldTailHistorySource(sessionPath string, identity agent.PersistedState, id
 // readers verify the streamed digest before trusting offsets. The migration
 // probe may accept equality because it never reads indexed content.
 func historyIndexTimestampValid(indexPath, sessionPath string, transcriptInfo os.FileInfo, idx *agent.SessionDisplayIndex, verifyEqual bool) bool {
+	return historyIndexTimestampValidWithReads(indexPath, sessionPath, transcriptInfo, idx, verifyEqual, nil)
+}
+
+func historyIndexTimestampValidWithReads(indexPath, sessionPath string, transcriptInfo os.FileInfo, idx *agent.SessionDisplayIndex, verifyEqual bool, reads *agent.StartupReads) bool {
 	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
 	if strings.Contains(indexPath, "..") {
 		return false
@@ -640,14 +643,7 @@ func historyIndexTimestampValid(indexPath, sessionPath string, transcriptInfo os
 	if !verifyEqual {
 		return true
 	}
-	scanned, err := agent.ScanSessionDisplayIndex(sessionPath)
-	matches := err == nil && scanned.TranscriptSize == idx.TranscriptSize && scanned.MessageCount == idx.MessageCount && scanned.ContentDigest == idx.ContentDigest
-	if matches {
-		if err := agent.WriteSessionDisplayIndex(indexPath, idx); err != nil {
-			slog.Debug("desktop: history display index tie republish failed", "path", sessionPath, "err", err)
-		}
-	}
-	return matches
+	return verifyHistoryIndexTimestampTie(indexPath, sessionPath, idx, reads)
 }
 
 func coldHistorySliceSource(sessionPath string, idx *agent.SessionDisplayIndex) *historySliceSource {
@@ -666,7 +662,8 @@ func coldHistorySliceSource(sessionPath string, idx *agent.SessionDisplayIndex) 
 	if idx.RevisionKnown {
 		epoch = int(idx.Revision)
 	}
-	src := &historySliceSource{
+	var src *historySliceSource
+	src = &historySliceSource{
 		sessionID:  strings.TrimSuffix(filepath.Base(sessionPath), ".jsonl"),
 		total:      n,
 		turns:      turns,
@@ -680,7 +677,7 @@ func coldHistorySliceSource(sessionPath string, idx *agent.SessionDisplayIndex) 
 			if lo < 0 || hi < lo || hi > len(idx.Entries) {
 				return nil, fmt.Errorf("history display index window [%d,%d) is out of range", lo, hi)
 			}
-			return readSessionMessagesAtOffsets(sessionPath, idx.Entries[lo:hi])
+			return readSessionMessagesAtOffsets(sessionPath, idx.Entries[lo:hi], src.trace.startupReads())
 		},
 		windowBytes: func(lo, hi int) int64 {
 			if lo >= hi || hi > len(idx.Entries) {
@@ -696,7 +693,7 @@ func coldHistorySliceSource(sessionPath string, idx *agent.SessionDisplayIndex) 
 
 // readSessionMessagesAtOffsets decodes the message lines for entries, whose
 // byte ranges are contiguous in the transcript, with one read.
-func readSessionMessagesAtOffsets(sessionPath string, entries []agent.DisplayIndexEntry) ([]provider.Message, error) {
+func readSessionMessagesAtOffsets(sessionPath string, entries []agent.DisplayIndexEntry, reads *agent.StartupReads) ([]provider.Message, error) {
 	out := make([]provider.Message, 0, len(entries))
 	if len(entries) == 0 {
 		return out, nil
@@ -706,6 +703,7 @@ func readSessionMessagesAtOffsets(sessionPath string, entries []agent.DisplayInd
 		return nil, err
 	}
 	defer f.Close()
+	body := reads.IndexedReader(f)
 	spanStart := entries[0].Offset
 	spanEnd := entries[len(entries)-1].Offset + entries[len(entries)-1].Length
 	spanLength := spanEnd - spanStart
@@ -714,7 +712,7 @@ func readSessionMessagesAtOffsets(sessionPath string, entries []agent.DisplayInd
 	}
 	if spanLength <= historySliceColdWindowBytes {
 		buf := make([]byte, int(spanLength))
-		if _, err := f.ReadAt(buf, spanStart); err != nil {
+		if _, err := body.ReadAt(buf, spanStart); err != nil {
 			return nil, err
 		}
 		for _, e := range entries {
@@ -736,7 +734,7 @@ func readSessionMessagesAtOffsets(sessionPath string, entries []agent.DisplayInd
 	// allocate and copy a second full record-sized byte slice.
 	for _, e := range entries {
 		var m provider.Message
-		dec := json.NewDecoder(io.NewSectionReader(f, e.Offset, e.Length))
+		dec := json.NewDecoder(io.NewSectionReader(body, e.Offset, e.Length))
 		if err := dec.Decode(&m); err != nil {
 			return nil, fmt.Errorf("decode oversized session transcript line %d: %w", e.Index, err)
 		}

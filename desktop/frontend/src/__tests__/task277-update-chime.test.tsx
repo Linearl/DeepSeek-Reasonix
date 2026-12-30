@@ -17,6 +17,7 @@
 import { maybePlayUpdateChime, UPDATE_CHIME_LAST_VERSION_KEY, type UpdateChimeOutcome } from "../lib/sound";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { settingsReadback, settingsViews } from "./settings-readback";
 
 let passed = 0;
 let failed = 0;
@@ -137,17 +138,26 @@ async function runCase(
   const prefs = read("../../../binds_settings.go");
   ok(prefs.includes("func (a *App) SetUpdateChime"), "App setter exists");
 
-  const settingsApp = read("../../../settings_app.go");
-  // tl2065 大收拢：settingsview 视图结构迁 internal/desktop/settingsview/views.go
-  // ——双视图计数改并集读（rot154 批2，crash-jank 并集查先例）。
-  const settingsViewGo = read("../../../internal/desktop/settingsview/views.go");
-  const viewsUnion = settingsApp + settingsViewGo;
   // \s+ (not a literal single space): gofmt re-aligns the struct as siblings
   // land, which had silently broken this counter into a pre-existing red.
-  const viewFields = (viewsUnion.match(/UpdateChime\s+bool\s+`json:"updateChime"`/g) ?? []).length;
-  const viewAssigns = (viewsUnion.match(/UpdateChime:?\s*=?\s*(cfg\.Desktop\.UpdateChime|view\.UpdateChime = cfg\.Desktop\.UpdateChime)/g) ?? []).length;
+  const viewFields = (settingsViews.match(/UpdateChime\s+bool\s+`json:"updateChime"`/g) ?? []).length;
   ok(viewFields === 2, `render table: 2 view structs carry UpdateChime (got ${viewFields}) — 81/123 lesson`);
-  ok(viewAssigns === 2, `render table: 2 assignments wired (got ${viewAssigns})`);
+  const chime = settingsReadback("UpdateChime", "cfg.Desktop.UpdateChime");
+  ok(chime.startup, "DesktopStartupSettings reads UpdateChime once");
+  ok(chime.full, "Settings reads UpdateChime once");
+
+  // Neither builder can stand in for the other, even with two textual hits.
+  const startup = "view.UpdateChime = cfg.Desktop.UpdateChime";
+  const full = "UpdateChime: cfg.Desktop.UpdateChime,";
+  const missingFull = settingsReadback("UpdateChime", "cfg.Desktop.UpdateChime",
+    { startup: [startup], full: ["// " + full] });
+  const missingStartup = settingsReadback("UpdateChime", "cfg.Desktop.UpdateChime",
+    { startup: [startup + "Tune"], full: [full] });
+  const duplicates = settingsReadback("UpdateChime", "cfg.Desktop.UpdateChime",
+    { startup: [startup, startup], full: [full, full] });
+  ok(missingFull.startup && !missingFull.full, "a comment cannot replace the full assignment");
+  ok(!missingStartup.startup && missingStartup.full, "a similar field cannot replace the startup source");
+  ok(!duplicates.startup && !duplicates.full, "each builder must assign the field exactly once");
 
   for (const dialect of ["zh", "en", "zh-TW"]) {
     const locale = read(`../locales/${dialect}.ts`);

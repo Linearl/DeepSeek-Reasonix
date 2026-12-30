@@ -706,11 +706,6 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
     if (s.sessionStorageRestartPending) setRestartNeeded(true);
   }, [s.sessionStorageRestartPending]);
 
-  // tl1741 返修：跨会话协作卡的链上限草稿态与通讯录名册随卡体回归（原
-  // Task 204/Task 19 语义——配置层钳制、名册按需读）。
-  // Task 204: the cross-session chain ceiling is a number the user can edit; the
-  // config layer clamps it, so the box may hold an intermediate value while typing.
-  const [hopLimit, setHopLimit] = useState<number>(s.sessionCollabHopLimit ?? 5);
   // tl1309 卡③：两参数（GC/闲置释放）值读写随「资源治理」卡体回归组件内
   // 草稿态（onBlur 落盘，配置层自行钳制；绑定仍在 labParamFields 注册表）。
   const [gcPercentDraft, setGcPercentDraft] = useState<string>(String(s.gcPercent ?? 100));
@@ -1726,26 +1721,9 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                   ))}
                 </SettingsOptions>
               </SettingsField>
-              {/* 任务 959 ①：对话表格按栏宽自动换行（视图布局卡成员行，
-                  940 先例——读自己的键写自己的 setter）。关（默认）=宽表横滚
-                  布局零变化；开=单元格随当前栏宽换行。纯前端门：保存即生效，
-                  免重启（铁律 2）。 */}
-              <SettingsField testId="lab-toggle-tableWrap" label={labLabel("tableWrap", t("settings.tableWrap"))} hint={t("settings.tableWrapHint")} icon={<Sparkles size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalTableWrap) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(async () => {
-                        await app.SetExperimentalTableWrap(on);
-                      })}
-                    >
-                      {t(on ? "settings.tableWrap.on" : "settings.tableWrap.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
+              {/* 任务 959 ①（对话表格按栏宽换行）：tl2594 随开关退役——换行
+                  恒开由 CSS 直接承担（styles.css 的 .transcript-shell 作用域），
+                  本卡不再有该行；相邻的 959 ②发送目标 / tl 1165 滚动两行原样。 */}
               {/* 任务 959 ②：composer 发送目标选择器形态二选一（视图布局卡
                   成员行，940 同族——读自己的键写自己的 setter）。关（默认）=
                   三按钮组零变化；开=下拉框省空间，目标语义同链路。纯前端门：
@@ -1802,23 +1780,8 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                   ))}
                 </SettingsOptions>
               </SettingsField>
-              {/* tl1544：运行中编辑历史消息回溯重发——运行中点历史用户消息进入
-                  编辑即原子编排（中止→治理→fork 截断→编辑重发）。默认关=运行中
-                  编辑入口维持拒绝现状；回合后 rewind 链零变化。 */}
-              <SettingsField testId="lab-toggle-editResend" label={labLabel("editResend", t("settings.editResend"))} hint={t("settings.editResendHint")} icon={<Sparkles size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalEditResend) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(() => app.SetExperimentalEditResend(on))}
-                    >
-                      {t(on ? "settings.editResend.on" : "settings.editResend.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
+              {/* tl2595：editResend（tl1544 运行中编辑重发）实验室行随实验退役
+                  删除——回合运行中编辑入口恒为拒绝现状，无开关可拨。 */}
               {/* tl1718：工具组默认折叠——开启后宽窗口同样保持折叠为单图标，
                   工具全集在既有「⋯ 工具」二级菜单查看（复用窄宽折叠形态与
                   入口，菜单本体零改动）。默认关=折叠仍只由宽度驱动（铁律 2）；
@@ -2647,27 +2610,14 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
           )}
           {/* tl1741 返修：sessionCollab 卡回归（无主开关卡——跨会话协作常开，
               主键 experimental_session_collab 已退役，deprecated 清单承接手写
-              残留）。卡内子项原样保留（722 点3 autoFold 成员行 + Task 204 hop
-              限 + Task 264 后台化 + Task 253 门闸五项 + Task 530 回执提醒 +
+              残留）。卡内子项原样保留（722 点3 autoFold 成员行 +
+              Task 264 后台化 + Task 253 门闸五项 + Task 530 回执提醒 +
               Task 173 日发送上限 + Task 309 信件默认 + Task 320 收件箱入口 +
               Task 225 审批回投 + Task 19 名册）；原「主开关关=门闸禁用」的
               false 分支随主键退役一并清除（门闸恒可编辑）。 */}
           {selected === "sessionCollab" && (
             <>
               <SettingsField testId="lab-toggle-sessionCollab" label={labLabel("sessionCollab", t("settings.sessionCollab"))} hint={t("settings.sessionCollabHint")} icon={<Sparkles size={18} />} stacked>{null}</SettingsField>
-              <SettingsField label={t("settings.sessionCollab.hopLimit")} hint={t("settings.sessionCollab.hopLimitHint")} icon={<Sparkles size={18} />}>
-                <input
-                  type="number"
-                  min={3}
-                  max={1000}
-                  value={hopLimit}
-                  disabled={busy}
-                  onChange={(event) => setHopLimit(Number(event.target.value))}
-                  onBlur={() => void apply(async () => {
-                    await app.SetSessionCollabHopLimit(hopLimit);
-                  })}
-                />
-              </SettingsField>
               {/* Task 264: background-woken sessions stay out of the tab bar.
                   A regular live panel setting (unlike the task-224
                   consumption switch) — delivery is unchanged, only where the

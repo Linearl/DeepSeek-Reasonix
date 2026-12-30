@@ -426,14 +426,9 @@ func (a *App) SetExperimentalApprovalSelect(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalApprovalSelect(enabled) })
 }
 
-// SetExperimentalTableWrap toggles transcript markdown-table re-flow (任务
-// 959 ①): off (default) keeps the wide-table layout with horizontal scroll,
-// on wraps cells to the current pane width. Pure frontend gate: the settings
-// save re-applies the boot snapshot, so the change is visible without a
-// restart.
-func (a *App) SetExperimentalTableWrap(enabled bool) error {
-	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalTableWrap(enabled) })
-}
+// tl2594：App.SetExperimentalTableWrap 桥接方法随「表格按栏宽换行」开关退役删除
+// （换行恒开；退役钉 settings_retired_table_wrap_tl2594_test.go；生成绑定重新
+// 生成后 wailsjs 侧同名导出随之消失）。
 
 // SetExperimentalSendTargetSelect toggles the composer split-pane send-target
 // picker form (任务 959 ②): off (default) keeps the three-button group, on
@@ -462,14 +457,9 @@ func (a *App) SetExperimentalDraftRewrite(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalDraftRewrite(enabled) })
 }
 
-// SetExperimentalEditResend toggles the tl1544 lab switch: while a turn is
-// RUNNING, the message-history edit entry stays usable and routes through the
-// EditAndResend atomic orchestration. Off (default) = running edits refused
-// exactly as today; the post-turn rewind chain is untouched either way.
-// Config-only flip, no restart needed.
-func (a *App) SetExperimentalEditResend(enabled bool) error {
-	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalEditResend(enabled) })
-}
+// tl2595：SetExperimentalEditResend 随「运行中编辑重发」实验退役删除——
+// 回合运行中编辑入口恒为拒绝现状，无开关可拨（反射负钉见
+// settings_retired_edit_resend_tl2595_test.go）。
 
 // SetExperimentalComposerToolsFold toggles the tl1718 lab switch: the composer
 // "⋯ 工具" fold becomes the default state regardless of width (the four
@@ -969,12 +959,6 @@ func (a *App) SetPerfMonitorHeapHighThresholdMB(mb int) error {
 // 15 default. Restart-scoped: the prune loop is built once at monitor boot.
 func (a *App) SetPerfMonitorHeapKept(kept int) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetPerfMonitorHeapKept(kept) })
-}
-
-// SetSessionCollabHopLimit sets the cross-session chain ceiling (task 204); the config
-// layer clamps it, so an out-of-range entry never reaches the file.
-func (a *App) SetSessionCollabHopLimit(limit int) error {
-	return a.applyConfigOnly(func(c *config.Config) error { return c.SetSessionCollabHopLimit(limit) })
 }
 
 // SetDetachedIdleReleaseMinutes sets the task-308-O4 idle threshold; the config

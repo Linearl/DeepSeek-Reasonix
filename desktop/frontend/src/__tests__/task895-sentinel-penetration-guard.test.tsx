@@ -12,6 +12,7 @@
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { settingsReadback } from "./settings-readback";
 import process from "node:process";
 import { resolveLabLayout } from "../lab/labLayout";
 
@@ -112,8 +113,9 @@ for (const [name, src] of [["settingsViewTypes", viewTypes], ["types/DesktopStar
 {
   ok((goSettingsViewViews.match(/SentinelPenetrationGuard bool\s+`json:"sentinelPenetrationGuard"`/g) ?? []).length === 2,
     "both Go snapshot structs (SettingsView + startup) carry the field (settingsview after the settings split)");
-  ok((goSettingsApp.match(/settingsview\.SentinelPenetrationGuardForView\(cfg\)/g) ?? []).length === 2,
-    "both builders populate the effective value via the settingsview helper");
+  const guard = settingsReadback("SentinelPenetrationGuard", "settingsview.SentinelPenetrationGuardForView(cfg)");
+  ok(guard.startup, "DesktopStartupSettings uses the effective guard value");
+  ok(guard.full, "Settings uses the effective guard value");
   ok(goSettingsViewProjection.includes("func SentinelPenetrationGuardForView"), "effective-value helper exists (settingsview/projection.go)");
   ok(!goSettingsApp.includes("sentinelPenetrationGuardForView"), "pre-split lowercase helper is gone from settings_app.go (regression guard)");
   ok(goPreferences.includes("func (a *App) SetSentinelPenetrationGuard(enabled bool) error"),

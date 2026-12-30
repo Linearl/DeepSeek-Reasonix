@@ -67,23 +67,90 @@ func cascadeStubSource() *CascadeSource {
 func cascadeAskFixture(t *testing.T, stub *cascadeStubAsker) *Controller {
 	t.Helper()
 	c := New(Options{Sink: &askProbeSink{}, SessionDir: t.TempDir(), ApprovalTimeout: 120 * time.Millisecond})
-	if stub != nil {
-		c.onCascadeDelegate = func(string) (agent.Asker, string, bool) {
-			return stub, "src-contact", true
-		}
-		c.onCascadeSourceCapability = func(string) *CascadeSource { return cascadeStubSource() }
-	}
+	wireCascadeStub(c, stub)
 	return c
 }
 
+func wireCascadeStub(c *Controller, stub *cascadeStubAsker) {
+	if stub == nil {
+		return
+	}
+	c.onCascadeDelegate = func(string) (agent.Asker, string, bool) {
+		return stub, "src-contact", true
+	}
+	c.onCascadeSourceCapability = func(string) *CascadeSource { return cascadeStubSource() }
+}
+
+// cascadeAutopilotFixture is the posture that still cascades after tl2602
+// (用户 2026-12-30 拍板): an attended session keeps its prompt local, so every
+// cascade-mechanics test below runs on autopilot. AutopilotMaxRuntime must be
+// set or New leaves the autopilot flag off (the session would be attended).
+func cascadeAutopilotFixture(t *testing.T, stub *cascadeStubAsker) *Controller {
+	t.Helper()
+	c := New(Options{
+		Sink: &askProbeSink{}, SessionDir: t.TempDir(), ApprovalTimeout: 120 * time.Millisecond,
+		Autopilot: true, AutopilotMaxRuntime: time.Minute,
+	})
+	wireCascadeStub(c, stub)
+	return c
+}
+
+// tl2602 对偶: an attended session never reaches the delegate, however legal
+// the hop is — the question surfaces on the session's own panel instead.
+func TestAttendedAskKeepsPromptLocalDespiteLegalSource(t *testing.T) {
+	enableCascadeApproval(t)
+	stub := &cascadeStubAsker{block: true}
+	sink := &promptEventSink{}
+	c := New(Options{Sink: sink, SessionDir: t.TempDir(), ApprovalTimeout: 120 * time.Millisecond})
+	wireCascadeStub(c, stub)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	done := make(chan struct{})
+	var answers []event.AskAnswer
+	var err error
+	go func() {
+		defer close(done)
+		answers, err = c.Ask(ctx, highRiskQuestion())
+	}()
+	askID := ""
+	for askID == "" {
+		for _, e := range sink.all() {
+			if e.Kind == event.AskRequest {
+				askID = e.ItemID
+			}
+		}
+		if askID != "" {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("the local ask panel never surfaced for the attended session")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	c.AnswerQuestion(askID, []event.AskAnswer{{QuestionID: "q1", Selected: []string{"Hold"}}})
+	waitForSignal(t, "attended ask did not return after the local answer", done)
+	if err != nil {
+		t.Fatalf("attended ask err = %v, want the local user's answer", err)
+	}
+	if len(answers) != 1 || answers[0].Selected[0] != "Hold" {
+		t.Fatalf("answers = %+v, want the local panel's selection", answers)
+	}
+	if stub.calls.Load() != 0 {
+		t.Fatalf("delegate calls = %d, want 0 — an attended session must not cascade (tl2602)", stub.calls.Load())
+	}
+}
+
 // The source's Ask answers directly — the delegate returns its answers to the
-// child untouched (its own autopilot/user semantics decided inside).
+// child untouched (its own autopilot/user semantics decided inside). tl2602:
+// the child is autopilot here; an attended child keeps its prompt local.
 func TestCascadeDelegateAnswersForTheChild(t *testing.T) {
 	enableCascadeApproval(t)
 	stub := &cascadeStubAsker{answers: []event.AskAnswer{{QuestionID: "q1", Selected: []string{"A"}}}}
-	c := cascadeAskFixture(t, stub)
+	c := cascadeAutopilotFixture(t, stub)
 
-	got, err := c.Ask(context.Background(), askProbeQuestions())
+	got, err := c.Ask(context.Background(), highRiskQuestion())
 	if err != nil {
 		t.Fatalf("delegated ask: %v", err)
 	}
@@ -99,15 +166,16 @@ func TestCascadeDelegateAnswersForTheChild(t *testing.T) {
 // wait is bounded by the parent ctx deadline, the failure falls back to the
 // local prompt, and the local prompt is itself bounded by ApprovalTimeout —
 // the run ends with an error instead of hanging forever (the 264 stall).
+// tl2602: the child is autopilot so the hop is still taken.
 func TestCascadeDelegateTimeoutFallsBackBounded(t *testing.T) {
 	enableCascadeApproval(t)
 	stub := &cascadeStubAsker{block: true}
-	c := cascadeAskFixture(t, stub)
+	c := cascadeAutopilotFixture(t, stub)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, err := c.Ask(ctx, askProbeQuestions())
+	_, err := c.Ask(ctx, highRiskQuestion())
 	if err == nil {
 		t.Fatal("expected the bounded run to end with an error, got answers")
 	}
@@ -121,11 +189,12 @@ func TestCascadeDelegateTimeoutFallsBackBounded(t *testing.T) {
 
 // A chain that grants itself would otherwise stack Ask frames forever: once
 // the stamped depth reaches the bound the prompt stays local and the delegate
-// is never consulted.
+// is never consulted. tl2602: autopilot child, so the bound — not the attended
+// posture — is what keeps the prompt local.
 func TestCascadeHopBoundKeepsPromptLocal(t *testing.T) {
 	enableCascadeApproval(t)
 	stub := &cascadeStubAsker{}
-	c := cascadeAskFixture(t, stub)
+	c := cascadeAutopilotFixture(t, stub)
 
 	ctx := context.Background()
 	for i := 0; i < agent.MaxCascadeHops(); i++ {
@@ -138,7 +207,7 @@ func TestCascadeHopBoundKeepsPromptLocal(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, err := c.Ask(ctx, askProbeQuestions())
+		_, err := c.Ask(ctx, highRiskQuestion())
 		if !errors.Is(err, context.DeadlineExceeded) && err == nil {
 			t.Errorf("bounded local wait must end with an error, got %v", err)
 		}
@@ -214,7 +283,8 @@ func TestCascadeApprovalDenyAndFallback(t *testing.T) {
 
 // cascadeWaitLedgerFixture arms the switch, opens a real ledger, and holds a
 // turn open via the gated runner (the shape Ask runs in: an in_progress turn
-// with the model blocked).
+// with the model blocked). Autopilot is on because after tl2602 only an
+// unattended posture cascades — an attended session would never wait here.
 func cascadeWaitLedgerFixture(t *testing.T) (*Controller, *turnEventGateRunner, chan event.Event, *turnevent.Ledger) {
 	t.Helper()
 	dir := t.TempDir()
@@ -229,6 +299,7 @@ func cascadeWaitLedgerFixture(t *testing.T) (*Controller, *turnEventGateRunner, 
 		}),
 		SessionDir: dir, SessionPath: filepath.Join(dir, "session.jsonl"),
 		ApprovalTimeout: 120 * time.Millisecond,
+		Autopilot:       true, AutopilotMaxRuntime: time.Minute,
 	})
 	t.Cleanup(c.Close)
 	c.Submit("run")
@@ -245,16 +316,13 @@ func TestCascadeWaitLedgerMarksWaitingUserDuringDelegateWait(t *testing.T) {
 	c, runner, done, ledger := cascadeWaitLedgerFixture(t)
 
 	stub := &cascadeStubAsker{block: true}
-	c.onCascadeDelegate = func(string) (agent.Asker, string, bool) {
-		return stub, "src-contact", true
-	}
-	c.onCascadeSourceCapability = func(string) *CascadeSource { return cascadeStubSource() }
+	wireCascadeStub(c, stub)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	askDone := make(chan struct{})
 	go func() {
 		defer close(askDone)
-		_, _ = c.Ask(ctx, askProbeQuestions())
+		_, _ = c.Ask(ctx, highRiskQuestion())
 	}()
 
 	// Mid-wait: the delegate is blocked, no local ask exists, and the ledger
@@ -315,12 +383,9 @@ func TestCascadeWaitLedgerRestoresWhenDelegateAnswers(t *testing.T) {
 	c, runner, done, ledger := cascadeWaitLedgerFixture(t)
 
 	stub := &cascadeStubAsker{answers: []event.AskAnswer{{QuestionID: "q1", Selected: []string{"A"}}}}
-	c.onCascadeDelegate = func(string) (agent.Asker, string, bool) {
-		return stub, "src-contact", true
-	}
-	c.onCascadeSourceCapability = func(string) *CascadeSource { return cascadeStubSource() }
+	wireCascadeStub(c, stub)
 
-	got, err := c.Ask(context.Background(), askProbeQuestions())
+	got, err := c.Ask(context.Background(), highRiskQuestion())
 	if err != nil {
 		t.Fatalf("delegated ask: %v", err)
 	}

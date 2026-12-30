@@ -454,6 +454,8 @@ await import("../lib/inboxGuidanceSubmit");
 {
   const dom = installDom();
   let updated = "";
+  let canRead = false;
+  const reads: string[] = [];
   installBridgeApp({
     InboxSnapshot: async () => ({
       revision: 8,
@@ -464,7 +466,7 @@ await import("../lib/inboxGuidanceSubmit");
         id: "editable-guidance",
         intent: "followup",
         state: "queued",
-        preview: "Original queued text",
+        preview: "Original…",
         byteSize: 64,
         position: 1,
       }],
@@ -473,6 +475,11 @@ await import("../lib/inboxGuidanceSubmit");
       maxItems: 64,
       maxBytes: 64 * 1024 * 1024,
     }),
+    ReadInboxItem: async (tab: string, id: string) => {
+      reads.push(tab + ":" + id);
+      if (!canRead) throw new Error("synthetic unavailable body");
+      return { id, displayText: "Original queued text", rawText: "Original queued text", submitText: "Original queued text" };
+    },
     UpdateInboxItem: async (_tabId: string, _id: string, display: string) => {
       updated = display;
     },
@@ -481,10 +488,14 @@ await import("../lib/inboxGuidanceSubmit");
   await waitFor("editable guidance rendered", () => document.querySelector("[aria-label=\"Edit this queued guidance\"]") !== null);
   const edit = document.querySelector("[aria-label=\"Edit this queued guidance\"]") as HTMLButtonElement;
   await act(async () => { edit.click(); await flushTimers(); });
+  const composerInput = document.querySelector("textarea.composer__input:not([aria-hidden=true])") as HTMLTextAreaElement;
+  ok(composerInput?.value === "" && updated === "", "unavailable queued text never edits or saves the truncated preview");
+  canRead = true;
+  await act(async () => { edit.click(); await flushTimers(); });
+  ok(reads.join(",") === "tab-a:editable-guidance,tab-a:editable-guidance", "both edit attempts resolve the original item");
   // Task 181: the pencil loads the full body into the main composer's textarea —
   // the shelf no longer edits in a one-line input — and the send button saves it
   // in place through UpdateInboxItem.
-  const composerInput = document.querySelector("textarea.composer__input:not([aria-hidden=true])") as HTMLTextAreaElement;
   ok(composerInput?.value === "Original queued text", "edit mode loads the queued text into the composer");
   const send = document.querySelector(".composer__btn--send") as HTMLButtonElement;
   await act(async () => { send.click(); await flushTimers(); });

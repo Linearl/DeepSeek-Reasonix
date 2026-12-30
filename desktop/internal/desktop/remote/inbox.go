@@ -9,8 +9,8 @@ package desktopremote
 
 import (
 	"context"
-	"errors"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -26,6 +26,8 @@ var ErrFollowupNotSubmitted = errors.New("inbox_not_submitted")
 
 // InboxSnapshotView is the Wails-facing queue snapshot.
 type InboxSnapshotView struct {
+	TabID       string          `json:"tabId,omitempty"`
+	BindVersion string          `json:"bindVersion,omitempty"`
 	Revision    int64           `json:"revision"`
 	Paused      bool            `json:"paused"`
 	Recovered   bool            `json:"recovered"`
@@ -40,15 +42,16 @@ type InboxSnapshotView struct {
 
 // InboxItemView is one queue row.
 type InboxItemView struct {
-	ID          string `json:"id"`
-	Intent      string `json:"intent"`
-	State       string `json:"state"`
-	Preview     string `json:"preview,omitempty"`
-	ByteSize    int64  `json:"byteSize,omitempty"`
-	Source      string `json:"source,omitempty"`
-	BlockReason string `json:"blockReason,omitempty"`
-	CreatedAt   string `json:"createdAt"`
-	Position    int    `json:"position"`
+	ID           string `json:"id"`
+	OperationKey string `json:"operationKey,omitempty"`
+	Intent       string `json:"intent"`
+	State        string `json:"state"`
+	Preview      string `json:"preview,omitempty"`
+	ByteSize     int64  `json:"byteSize,omitempty"`
+	Source       string `json:"source,omitempty"`
+	BlockReason  string `json:"blockReason,omitempty"`
+	CreatedAt    string `json:"createdAt"`
+	Position     int    `json:"position"`
 }
 
 // InboxReceiptView is returned after durable enqueue/steer.
@@ -65,15 +68,16 @@ func SnapshotInboxView(snap sessioninbox.InboxSnapshot) InboxSnapshotView {
 	items := make([]InboxItemView, 0, len(snap.Items))
 	for i, it := range snap.Items {
 		items = append(items, InboxItemView{
-			ID:          it.ID,
-			Intent:      string(it.Intent),
-			State:       string(it.State),
-			Preview:     it.Preview,
-			ByteSize:    it.ByteSize,
-			Source:      it.Source,
-			BlockReason: it.BlockReason,
-			CreatedAt:   it.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
-			Position:    i + 1,
+			ID:           it.ID,
+			OperationKey: it.Idempotency,
+			Intent:       string(it.Intent),
+			State:        string(it.State),
+			Preview:      it.Preview,
+			ByteSize:     it.ByteSize,
+			Source:       it.Source,
+			BlockReason:  it.BlockReason,
+			CreatedAt:    it.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+			Position:     i + 1,
 		})
 	}
 	return InboxSnapshotView{

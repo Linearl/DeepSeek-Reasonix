@@ -109,6 +109,16 @@ export function shortContactId(contactId: string): string {
   return `${id.slice(0, 12)}…${id.slice(-4)}`;
 }
 
+/** Resolve a directory row for UI labels without treating a machine contact ID
+ * returned as title/purpose as a human-readable name. The ID remains the key. */
+export function collabDirectoryLabel(contactId: string, title?: string, purpose?: string): string {
+  const id = contactId.trim();
+  const readable = [title, purpose]
+    .map((value) => (value ?? "").trim())
+    .find((value) => value && value !== id && !/^sc_[a-z0-9_-]{8,}$/i.test(value));
+  return readable || shortContactId(id);
+}
+
 /** 显示标签：缓存里有会话名用会话名，否则截短 id —— 绝不返回空串。 */
 export function collabDisplayLabel(contactId: string): string {
   const id = contactId.trim();

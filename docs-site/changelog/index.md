@@ -16,6 +16,8 @@
 
 月页按版本号统计。工程记录通常只列出相对前一包的改动，部分正式版另有跨包汇总。具体功能的验证结果请看对应说明。
 
+[包171 · 桌面与手机协作、待办恢复和群聊名称](2026-12.html#2026-12-30)
+
 <!-- changelog:counts -->
 
 更早的内部开发记录见仓库 [release-notes 目录](https://github.com/Linearl/DeepSeek-Reasonix/tree/main-v2-stable/release-notes)。

@@ -22,7 +22,6 @@ import (
 	"reasonix/internal/mcpdiag"
 	"reasonix/internal/netclient"
 	"reasonix/internal/permission"
-	"reasonix/internal/sessioncollab"
 	"reasonix/internal/tool"
 )
 
@@ -602,16 +601,6 @@ func (c *Config) SetPerfMonitorHeapKept(kept int) error {
 	return nil
 }
 
-// SetSessionCollabHopLimit sets the cross-session chain ceiling (task 204). The value is
-// clamped rather than trusted: a hand-edited config must not leave an out-of-range
-// ceiling on disk, and the settings view writes through here.
-func (c *Config) SetSessionCollabHopLimit(limit int) error {
-	clamped := sessioncollab.ClampHopLimit(limit)
-	c.Desktop.SessionCollabHopLimit = clamped
-	c.Agent.SessionCollabHopLimit = clamped
-	return nil
-}
-
 // SetDetachedIdleReleaseMinutes sets the task-308-O4 idle threshold (minutes).
 // Clamped into [0, 10080] (a week) — 0 disables the release loop entirely.
 func (c *Config) SetDetachedIdleReleaseMinutes(minutes int) error {
@@ -683,24 +672,11 @@ func (c *Config) SetSessionCollabBackground(enabled bool) error {
 	return nil
 }
 
-// SessionCollabHopLimitLive resolves the ceiling currently in force (task 204): the
-// configured value when set, the package default otherwise. Read per call so a settings
-// change applies to newly arriving messages without a restart; chains already in flight
-// are never migrated.
-func SessionCollabHopLimitLive() int {
-	cfg, err := Load()
-	if err != nil || cfg == nil {
-		return sessioncollab.MaxHop
-	}
-	return sessioncollab.ClampHopLimit(cfg.Agent.SessionCollabHopLimit)
-}
-
 // SessionCollabMailIdempotentEnabled reports the task-309 mailbox idempotency
 // default from [agent] config: same-content redeliveries dedup onto the
 // original mail. Load errors degrade to the ON default.
-func SessionCollabMailIdempotentEnabled() bool {
-	cfg, err := Load()
-	if err != nil || cfg == nil {
+func SessionCollabMailIdempotentEnabled(cfg *Config) bool {
+	if cfg == nil {
 		return true
 	}
 	return cfg.Agent.SessionCollabMailIdempotentDefault
@@ -1169,17 +1145,8 @@ func (c *Config) SetExperimentalApprovalSelect(enabled bool) error {
 	return nil
 }
 
-// SetExperimentalTableWrap toggles transcript markdown-table re-flow (任务
-// 959 ①): off (default) keeps the max-content width + horizontal scroll of a
-// wide table, on wraps cells to the current pane width so a narrowed split
-// column re-flows instead of overflowing. Opt-in: with it off the transcript
-// table renders exactly the pre-959 layout (铁律 2). Pure frontend gate: the
-// settings save re-applies the boot snapshot, so a change is visible without
-// a restart.
-func (c *Config) SetExperimentalTableWrap(enabled bool) error {
-	c.Desktop.ExperimentalTableWrap = enabled
-	return nil
-}
+// tl2594：SetExperimentalTableWrap 随「表格按栏宽换行」开关退役删除（换行恒开，
+// 无 setter 可调；退役钉 table_wrap_tl2594_test.go）。
 
 // SetExperimentalSendTargetSelect toggles the composer split-pane send-target
 // picker form (任务 959 ②): off (default) keeps the three-button group (left
@@ -1601,16 +1568,8 @@ func (c *Config) SetExperimentalDraftRewrite(enabled bool) error {
 	return nil
 }
 
-// SetExperimentalEditResend toggles the tl1544 lab switch: the RUNNING-state
-// message-history edit entry routes through the EditAndResend atomic
-// orchestration. Config-only write (the frontend reads the live readback —
-// no boot snapshot involved), so a flip applies immediately; off = the
-// existing post-turn rewind chain byte-for-byte.
-func (c *Config) SetExperimentalEditResend(enabled bool) error {
-	c.Agent.ExperimentalEditResend = enabled
-	return nil
-}
-
+// tl2595：SetExperimentalEditResend 随「运行中编辑重发」实验退役删除——
+// 回合运行中编辑入口恒为拒绝现状，无开关可拨（键消亡，deprecated 清单承接）。
 // SetInterruptedAutoResume toggles the tl-1105 interrupted-turn auto-resume
 // gate (lab switch interrupted_auto_resume, default off). When on, a turn that
 // stops with a genuine outcome-unknown interruption gets one host continuation
@@ -1864,7 +1823,7 @@ func (c *Config) SetExperimentalCascadeApproval(enabled bool) error {
 }
 
 // CascadeApprovalLive resolves whether task 225's cascade is currently
-// enabled. Read per call (mirroring SessionCollabHopLimitLive) so a settings
+// enabled. Read per call so a settings
 // change applies to newly arriving prompts without a restart.
 func CascadeApprovalLive() bool {
 	cfg, err := Load()

@@ -52,173 +52,214 @@ const (
 // CancelStop is the stop button's escalation entry. Each call advances one
 // level; a controller with no live turn behaves like the ordinary Cancel.
 func (c *Controller) CancelStop() {
-	c.mu.Lock()
-	level := c.stopLevel
-	live := c.cancel != nil
-	c.mu.Unlock()
-	switch {
-	case level == StopLevelGrace:
-		// Any press during the countdown jumps straight to L3 (ruling ②).
-		c.fireStopForce()
-		return
-	case level == StopLevelForce:
-		// Force already fired; an extra press just re-asserts the cancel.
-		c.Cancel()
-		return
-	case level == StopLevelNormal && live:
-		// 2nd press: open the force grace.
-		c.openStopGrace()
-		return
-	}
-	// L1: the ordinary graceful cancel + the no-response fallback timer.
-	c.promptResolveMu.Lock()
-	turnID, cancelled, outcome := c.cancelTurnLocked()
-	c.promptResolveMu.Unlock()
-	c.finishCancel(turnID, cancelled, outcome)
-	if cancelled {
-		c.armStopEscalation()
-	}
+	c.advanceStop(stopRequest{})
 }
 
-// armStopEscalation records L1 and starts the 保底 timer (ruling ④): a stop
-// the turn never acknowledges opens the grace on its own after
-// stopAutoGraceAfter.
-func (c *Controller) armStopEscalation() {
-	c.mu.Lock()
-	if c.cancel == nil {
-		c.mu.Unlock()
-		// tl1304 ③: reachable only through race windows (CancelStop checks the
-		// live context first), but a bare return used to skip both the receipt
-		// and the mirror refresh. Say what happened, refresh, leave.
-		c.logNoTurnStopReceipt("arm_stop_escalation", c.noTurnOutcome())
-		c.refreshRuntimeState(event.Event{})
-		return
+// CancelStopIfTurn advances only the named active turn. lockBinding pins the
+// host binding for the decision and returns its unlock function, or nil on
+// mismatch. The host lock never spans event delivery, cancellation or IO.
+func (c *Controller) CancelStopIfTurn(expectedTurnID, expectedPath string, lockBinding func() func()) (level int, matched bool) {
+	if c == nil || expectedTurnID == "" || lockBinding == nil {
+		return StopLevelNone, false
 	}
-	if c.stopLevel != StopLevelNone {
-		// tl1514: already armed — finishCancel now arms every live cancel (any
-		// entry), and CancelStop's own L1 arm rides right behind it. Never stack
-		// a second 30s fallback timer on the same level; the mirror is already
-		// refreshed by the caller.
-		c.mu.Unlock()
-		return
-	}
-	c.stopLevel = StopLevelNormal
-	c.stopDeadline = time.Time{}
-		c.stopTimers = append(c.stopTimers, time.AfterFunc(stopAutoGraceAfter, func() {
-			c.mu.Lock()
-			stale := c.stopLevel != StopLevelNormal || c.cancel == nil
-			c.mu.Unlock()
-			if stale {
-				return
-			}
-			slog.Info("control: stop unacknowledged; opening the force grace automatically (任务461-P7 ④)")
-			// tl1931 档②: surface automatic escalation due to stop timeout so
-			// desktop/CLI/ACP observers see why the stop entered force grace.
-			c.sink.Emit(event.Event{
-				Kind:   event.Notice,
-				Code:   event.NoticeCodeStopEscalated,
-				Level:  event.LevelWarn,
-				Text:   "Stop timed out waiting for the turn to settle; escalating to force stop grace.",
-				Detail: "level=grace",
-			})
-			c.openStopGrace()
-		}))
-	// refreshRuntimeState takes c.mu itself — unlock first (never defer it
-	// across this call).
-	c.mu.Unlock()
-	c.refreshRuntimeState(event.Event{})
+	return c.advanceStop(stopRequest{turnID: expectedTurnID, path: expectedPath, lockBinding: lockBinding})
 }
 
-// openStopGrace records L2 and starts the force countdown (ruling ②).
-func (c *Controller) openStopGrace() {
-	c.mu.Lock()
-	if c.stopLevel >= StopLevelGrace {
-		c.mu.Unlock()
-		return
-	}
-	if c.cancel == nil {
-		c.mu.Unlock()
-		// tl1304 ③: the turn ended between the arm and this call (race window
-		// behind CancelStop's live check); a bare return used to leave the
-		// stale armed mirror uncorrected. Coded receipt + refresh instead.
-		c.logNoTurnStopReceipt("open_stop_grace", c.noTurnOutcome())
-		c.refreshRuntimeState(event.Event{})
-		return
-	}
-	c.stopLevel = StopLevelGrace
-	c.stopDeadline = time.Now().Add(stopForceGrace)
-	c.stopTimers = append(c.stopTimers, time.AfterFunc(stopForceGrace, func() {
-		c.mu.Lock()
-		stale := c.stopLevel != StopLevelGrace || c.cancel == nil
-		c.mu.Unlock()
-		if stale {
-			return
-		}
-		// The countdown ran out: force (ruling ②'s automatic escalation).
-		slog.Info("control: force grace expired; firing the executor force-abandon (任务461-P7)")
-		// tl1931 档②: the countdown's automatic force escalation is also a
-		// stop-timeout face; give it the same visible receipt as the L1→L2 hop.
-		c.sink.Emit(event.Event{
-			Kind:   event.Notice,
-			Code:   event.NoticeCodeStopEscalated,
-			Level:  event.LevelWarn,
-			Text:   "Force-stop grace expired; the executor is abandoning tools that ignored termination.",
-			Detail: "level=force",
-		})
-		c.fireStopForce()
-	}))
-	c.mu.Unlock()
-	slog.Info("control: force grace opened (任务461-P7 L2)", "grace_ms", stopForceGrace.Milliseconds())
-	c.emitStopEscalationTurnStatus()
-	c.refreshRuntimeState(event.Event{})
+type stopTurnIdentity struct {
+	id    string // bound only after ledger.Begin succeeds
+	epoch uint64 // changes on every reset, even without a ledger
 }
 
-// fireStopForce records L3 and fires both halves: the force context (arms the
-// executor's abandon watchdog — a wedged goroutine tool is quarantined, the
-// UI releases immediately) and the turn cancel (process-backed tools die via
-// their exec.Cancel/process-tree paths; the provider stream unwinds).
-func (c *Controller) fireStopForce() {
-	c.mu.Lock()
-	if c.cancel == nil {
-		// The turn ended between the timer tick and the fire; nothing to force.
-		// tl1304 ③: this leg MUTATES state (drops a stale armed level) yet used
-		// to return without a receipt or a mirror refresh — the one no-turn
-		// site whose silence could leave a wrong StopLevel mirrored. Log the
-		// coded receipt, then refresh so the correction publishes.
-		c.stopLevel = StopLevelNone
-		c.stopDeadline = time.Time{}
-		c.mu.Unlock()
-		c.logNoTurnStopReceipt("fire_stop_force", c.noTurnOutcome())
-		c.refreshRuntimeState(event.Event{})
-		return
+type stopRequest struct {
+	turnID      string
+	path        string
+	lockBinding func() func()
+	level       int // zero advances one step; timers request one exact transition
+	epoch       uint64
+	automatic   bool
+}
+
+type stopAction struct {
+	level  int
+	turnID string
+	target turnCancel
+	force  context.CancelFunc
+}
+
+func (c *Controller) advanceStop(req stopRequest) (int, bool) {
+	action, ok := c.prepareStop(req)
+	if !ok {
+		return StopLevelNone, false
 	}
-	if c.stopLevel >= StopLevelForce {
-		c.mu.Unlock()
-		return
-	}
-	c.stopLevel = StopLevelForce
-	c.stopDeadline = time.Time{}
-	c.clearStopTimersLocked()
-	forceCancel := c.forceCancel
-	c.mu.Unlock()
-	if forceCancel != nil {
-		forceCancel()
+	// Force has an independent signal. An approval can be blocked in a
+	// synchronous subscriber while holding promptResolveMu.
+	if action.force != nil {
+		action.force()
 		slog.Warn("control: stop escalated to force (任务461-P7 L3); the executor will abandon tools that ignore termination")
 	}
-	// The ordinary cancel rides along so every other wait keying off the turn
-	// context unwinds with it.
-	c.promptResolveMu.Lock()
-	turnID, cancelled, outcome := c.cancelTurnLocked()
-	c.promptResolveMu.Unlock()
-	c.finishCancel(turnID, cancelled, outcome)
-	c.emitStopEscalationTurnStatus()
+	if action.target.cancel != nil {
+		c.promptResolveMu.Lock()
+		c.signalCancel(action.target)
+		c.promptResolveMu.Unlock()
+	}
+	if action.level == StopLevelNone {
+		switch req.level {
+		case StopLevelGrace:
+			c.logNoTurnStopReceipt("open_stop_grace", c.noTurnOutcome())
+			c.refreshRuntimeState(event.Event{})
+		case StopLevelForce:
+			c.logNoTurnStopReceipt("fire_stop_force", c.noTurnOutcome())
+			c.refreshRuntimeState(event.Event{})
+		default:
+			c.finishCancel("", false, c.noTurnOutcome())
+		}
+		return StopLevelNone, false
+	}
+	if action.level == StopLevelGrace {
+		slog.Info("control: force grace opened (任务461-P7 L2)", "grace_ms", stopForceGrace.Milliseconds())
+	}
+	if action.turnID != "" || action.target.cancel != nil {
+		c.emitTurnStatus(event.TurnCancelling, action.turnID)
+	}
 	c.refreshRuntimeState(event.Event{})
+	return action.level, true
+}
+
+// Lock order: host binding → c.mu → ledger. Capture both
+// cancellation handles before releasing the binding; never look them up again.
+func (c *Controller) prepareStop(req stopRequest) (stopAction, bool) {
+	if req.lockBinding != nil {
+		release := req.lockBinding()
+		if release == nil {
+			return stopAction{}, false
+		}
+		defer release()
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if req.turnID != "" && !c.matchesStopTurnLocked(req.turnID, req.path) {
+		return stopAction{}, false
+	}
+	if req.automatic && !c.stopTimerCurrentLocked(req) {
+		return stopAction{}, false
+	}
+	if c.cancel == nil {
+		if req.level == StopLevelForce {
+			c.resetStopEscalationLocked()
+		}
+		return stopAction{}, true
+	}
+	level := req.level
+	if level == StopLevelNone {
+		level = min(c.stopLevel+1, StopLevelForce)
+	} else if c.stopLevel >= level {
+		return stopAction{}, false
+	}
+	return c.applyStopLocked(level), true
+}
+
+func (c *Controller) matchesStopTurnLocked(turnID, path string) bool {
+	// A new tab may not have a path yet. Once published, it must still
+	// agree with the controller, including during session promotion.
+	if path != "" && c.sessionPath != path {
+		return false
+	}
+	if !c.running || c.closed || c.rotating || c.finishing || c.cancel == nil || c.stopTurn.id != turnID {
+		return false
+	}
+	ledger := c.turnEventLedger()
+	return ledger != nil && ledger.ActiveTurnID() == turnID
+}
+
+func (c *Controller) applyStopLocked(level int) stopAction {
+	action := stopAction{level: level, turnID: c.stopTurn.id}
+	switch level {
+	case StopLevelGrace:
+		c.stopLevel = StopLevelGrace
+		c.stopDeadline = time.Now().Add(stopForceGrace)
+		c.scheduleStopLocked(stopForceGrace, StopLevelForce)
+		return action
+	case StopLevelForce:
+		if c.stopLevel != StopLevelForce {
+			action.force = c.forceCancel
+		}
+		c.stopLevel = StopLevelForce
+		c.stopDeadline = time.Time{}
+		c.clearStopTimersLocked()
+	}
+	action.target = c.captureCancelLocked(CancelSourceStopButton)
+	return action
+}
+
+// A plain Cancel also arms L1. Do it before emitting any event, as an
+// observer may finish this turn and start another synchronously.
+func (c *Controller) armStopEscalationLocked() {
+	c.stopLevel = StopLevelNormal
+	c.stopDeadline = time.Time{}
+	c.scheduleStopLocked(stopAutoGraceAfter, StopLevelGrace)
+}
+
+func (c *Controller) stopTimerCurrentLocked(req stopRequest) bool {
+	return c.stopTurn.epoch == req.epoch && c.stopLevel+1 == req.level && c.cancel != nil
+}
+
+func (c *Controller) scheduleStopLocked(delay time.Duration, level int) {
+	req := stopRequest{automatic: true, epoch: c.stopTurn.epoch, level: level}
+	c.stopTimers = append(c.stopTimers, time.AfterFunc(delay, func() {
+		c.mu.Lock()
+		current, turnID := c.stopTimerCurrentLocked(req), c.stopTurn.id
+		c.mu.Unlock()
+		if !current {
+			return
+		}
+		c.emitStopTimeout(level, turnID)
+		// A notice subscriber may finish the turn or press Stop itself.
+		// prepareStop rechecks the exact timer transition under c.mu.
+		c.advanceStop(req)
+	}))
+}
+
+func (c *Controller) emitStopTimeout(level int, turnID string) {
+	notice := event.Event{Kind: event.Notice, Code: event.NoticeCodeStopEscalated, Level: event.LevelWarn, TurnID: turnID}
+	if level == StopLevelGrace {
+		slog.Info("control: stop unacknowledged; opening the force grace automatically (任务461-P7 ④)")
+		notice.Text = "Stop timed out waiting for the turn to settle; escalating to force stop grace."
+		notice.Detail = "level=grace"
+	} else {
+		slog.Info("control: force grace expired; firing the executor force-abandon (任务461-P7)")
+		notice.Text = "Force-stop grace expired; the executor is abandoning tools that ignored termination."
+		notice.Detail = "level=force"
+	}
+	c.sink.Emit(notice)
+}
+
+func (c *Controller) armStopEscalation() {
+	c.mu.Lock()
+	live := c.cancel != nil
+	if live && c.stopLevel == StopLevelNone {
+		c.armStopEscalationLocked()
+	}
+	c.mu.Unlock()
+	if !live {
+		c.logNoTurnStopReceipt("arm_stop_escalation", c.noTurnOutcome())
+	}
+	c.refreshRuntimeState(event.Event{})
+}
+
+func (c *Controller) openStopGrace() {
+	c.advanceStop(stopRequest{level: StopLevelGrace})
+}
+
+func (c *Controller) fireStopForce() {
+	c.advanceStop(stopRequest{level: StopLevelForce})
 }
 
 // resetStopEscalationLocked drops the escalation state once the turn is gone
 // (completed, failed, or force-unwound): the next stop starts fresh at L1.
 // Callers hold c.mu.
 func (c *Controller) resetStopEscalationLocked() {
+	c.stopTurn.epoch++
+	c.stopTurn.id = ""
 	c.stopLevel = StopLevelNone
 	c.stopDeadline = time.Time{}
 	c.clearStopTimersLocked()
@@ -229,17 +270,6 @@ func (c *Controller) clearStopTimersLocked() {
 		t.Stop()
 	}
 	c.stopTimers = nil
-}
-
-// emitStopEscalationTurnStatus refreshes the runtime-state mirror; the
-// snapshot carries StopLevel/StopDeadlineUnix for the frontend countdown.
-func (c *Controller) emitStopEscalationTurnStatus() {
-	if ledger := c.turnEventLedger(); ledger != nil {
-		if turnID := ledger.ActiveTurnID(); turnID != "" {
-			c.emitTurnStatus(event.TurnCancelling, turnID)
-		}
-	}
-	c.refreshRuntimeState(event.Event{})
 }
 
 // stopForceContext is a small helper for tests: it mirrors the admission

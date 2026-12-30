@@ -203,9 +203,6 @@ var labFeatureTiers = []labFeatureTier{
 	// 任务 940：对话权限选择器形态二选一（composer 权限档位：按钮组 vs 下拉框，
 	// zcode 同款下拉省空间）。
 	{"approvalSelect", LabTierRecommended, []string{"experimental_approval_select"}, "ui"},
-	// 任务 959 ①：对话 markdown 表格按栏宽自动换行（分栏拖窄后随新宽度
-	// 重排，不再横向溢出）。
-	{"tableWrap", LabTierRecommended, []string{"experimental_table_wrap"}, "ui"},
 	// 任务 959 ②：composer 分栏发送目标选择器形态二选一（按钮组 vs 下拉框，
 	// 复用 940 形态机制）。展示形态开关按 550 口径定档可选——不开启时
 	// composer 发送目标区与引入前逐字节一致（铁律 2，默认关）。
@@ -257,10 +254,7 @@ var labFeatureTiers = []labFeatureTier{
 	// 任务 1024：composer 草稿优化（改写按钮）。
 	// tl1487 二组④：可选→推荐（用户 20261107 八组清单；前端同步）。
 	{"draftRewrite", LabTierRecommended, []string{"experimental_draft_rewrite"}, "ui"},
-	// tl1544：运行中编辑历史消息回溯重发（EditAndResend 原子编排的运行中入口）。
-	// tl1569 第4轮（2026-12-11 拍板 dec-63c3c85b04a1e611）：可选→推荐——11-24
-	// 采样点确证开启 17 天 ≥14，三面零报障（前端同步）。
-	{"editResend", LabTierRecommended, []string{"experimental_edit_resend"}, "ui"},
+	// tl2595：editResend 表A条目随实验退役出表（键消亡）。
 	// ── observability（可观测性，2 项）───────────────────────────
 	{"monitoring", LabTierRecommended, []string{"experimental_session_monitor", "experimental_perf_monitor", "experimental_heap_high_profile"}, "observability"}, // heap_high_profile 为 task 501 家族子键（rides perf_monitor）
 	// tl2053 B1：subagentTps 条目随页移除退役——吞吐读数恒显（原「关闭只
@@ -737,11 +731,7 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 		// every save and the switch would flip itself back off (81/123
 		// lesson). Off keeps the composer permission button group byte-for-byte.
 		fmt.Fprintf(&b, "experimental_approval_select = %v   # desktop: composer permission-tier picker form — off (default) = segmented ask/auto/yolo(/autopilot) button group, on = compact dropdown (zcode-style, saves composer-row space) (task 940; settings save re-applies, no restart)\n", c.Desktop.ExperimentalApprovalSelect)
-		// 任务 959 ①: same fixed-key-set rule — an unlisted key is dropped on
-		// every save and the switch would flip itself back off (81/123
-		// lesson). Off keeps the wide-table horizontal-scroll layout
-		// byte-for-byte (铁律 2 zero regression).
-		fmt.Fprintf(&b, "experimental_table_wrap = %v   # desktop: transcript markdown-table re-flow — off (default) = wide tables keep max-content width with horizontal scroll, on = tables wrap cells to the current pane width (narrowed split re-flows) (task 959; settings save re-applies, no restart)\n", c.Desktop.ExperimentalTableWrap)
+		// tl2594：experimental_table_wrap 渲染行随开关退役删除（键消亡，保存掉行）。
 		// 任务 959 ②: same fixed-key-set rule — an unlisted key is dropped on
 		// every save and the switch would flip itself back off (81/123
 		// lesson). Off keeps the three-button group byte-for-byte (铁律 2).
@@ -831,7 +821,7 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 		fmt.Fprintf(&b, "perf_monitor_interval_seconds = %d   # desktop: settings-view mirror of [agent] perf_monitor_interval_seconds (task 184; 0 = 5s)\n", c.Desktop.PerfMonitorIntervalSeconds)
 		fmt.Fprintf(&b, "perf_monitor_heap_high_threshold_mb = %d   # desktop: settings-view mirror of [agent] perf_monitor_heap_high_threshold_mb (task 528; 0 = built-in default 6144)\n", c.Desktop.PerfMonitorHeapHighThresholdMB)
 		fmt.Fprintf(&b, "perf_monitor_heap_kept = %d   # desktop: settings-view mirror of [agent] perf_monitor_heap_kept (tl2164; 0 = built-in default 15)\n", c.Desktop.PerfMonitorHeapKept)
-		fmt.Fprintf(&b, "session_collab_hop_limit = %d   # desktop: settings-view mirror of [agent] session_collab_hop_limit (task 204)\n", c.Desktop.SessionCollabHopLimit)
+		fmt.Fprintf(&b, "session_collab_hop_limit = %d   # legacy value, ignored for session mail\n", c.Desktop.SessionCollabHopLimit)
 		fmt.Fprintf(&b, "detached_idle_release_minutes = %d   # desktop: settings-view mirror of [agent] detached_idle_release_minutes (task 308-O4; 0 = never release)\n", c.Desktop.DetachedIdleReleaseMinutes)
 		// tl1286: the go_mem_limit_mb settings-view mirror line is gone — the
 		// soft-limit key itself is retired. Old configs keep decoding (the
@@ -1081,9 +1071,6 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	fmt.Fprintf(&b, "experimental_memory_index_slim = %v   # tl1733: ON = emergency bypass (background index stops injecting, pinned only, on-demand memory tools unaffected); OFF = default slimmed injection pipeline (short lines + zero-recall cutoff behind its data gate + 20K budget)\n", c.Agent.ExperimentalMemoryIndexSlim)
 	// 任务 1024：composer 草稿优化（改写按钮）。显式渲染——同 81/123 丢档教训。
 	fmt.Fprintf(&b, "experimental_draft_rewrite = %v   # task 1024: composer rewrite button (auxiliary model rewrites the draft in place; off = no button, layout unchanged)\n", c.Agent.ExperimentalDraftRewrite)
-	// tl1544：运行中编辑历史消息回溯重发（EditAndResend 原子编排的运行中入口）。
-	// 显式渲染——同 81/123 丢档教训。
-	fmt.Fprintf(&b, "experimental_edit_resend = %v   # tl1544: RUNNING-state message edit routes through the EditAndResend atomic orchestration (stop + fork truncation + edited resend; off = running edits refused, post-turn chain unchanged)\n", c.Agent.ExperimentalEditResend)
 	// tl2179：experimental_capability_groups 渲染行随撤开关退役（组披露/
 	// session_hub 聚合常开，deprecated 清单承接存量键）。
 	// tl1741：experimental_session_collab 渲染行随撤开关退役（协作工具/信件泵
@@ -1229,7 +1216,7 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	// tl2164: 60s heap-pool rolling size. Unconditional render — omit-on-default
 	// would let a hand-added line vanish on the next save (fixed-key-set rule).
 	fmt.Fprintf(&b, "perf_monitor_heap_kept = %d   # tl2164: rolling-pool size of the 60s heap profiles (0 = built-in default 15; explicit values clamped 1..180)\n", c.Agent.PerfMonitorHeapKept)
-	fmt.Fprintf(&b, "session_collab_hop_limit = %d   # task 204: cross-session chain ceiling (default 5, clamped 3..1000; 0 = default)\n", c.Agent.SessionCollabHopLimit)
+	fmt.Fprintf(&b, "session_collab_hop_limit = %d   # legacy value, ignored for session mail\n", c.Agent.SessionCollabHopLimit)
 	// Task 308-O4: detached idle runtime release threshold. Unconditional
 	// render — omit-on-default would let a hand-added line vanish on the next save.
 	fmt.Fprintf(&b, "detached_idle_release_minutes = %d   # task 308-O4: release a detached session's runtime after this many idle minutes (0 = never, clamped 0..10080; env REASONIX_DETACHED_IDLE_RELEASE_MINUTES overrides)\n", c.Agent.DetachedIdleReleaseMinutes)

@@ -38,6 +38,7 @@ func TestSessionPathSpellingsSingleSource(t *testing.T) {
 	}{
 		{"SessionTranscriptSuffix", SessionTranscriptSuffix, ".jsonl"},
 		{"SessionEventLogSuffix", SessionEventLogSuffix, ".events.jsonl"},
+		{"SessionTodoStateSuffix", SessionTodoStateSuffix, ".todo-state.json"},
 		{"SessionEventLogDamagedSuffix", SessionEventLogDamagedSuffix, ".events.jsonl.damaged"},
 		{"SessionTurnEventLogSuffix", SessionTurnEventLogSuffix, ".turns.jsonl"},
 		{"SessionConflictLogSuffix", SessionConflictLogSuffix, ".conflicts.jsonl"},

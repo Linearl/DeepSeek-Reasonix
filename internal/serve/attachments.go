@@ -1,9 +1,12 @@
 package serve
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
@@ -84,15 +87,10 @@ func (s *Server) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]string{"ref": path})
 }
 
-// GET /attachment?path=.reasonix/attachments/clipboard-….png — stream one saved
-// image attachment from the active workspace. Read-side counterpart of
-// POST /attachments: without it an uploaded image is visible in the transcript
-// only while the uploading tab still holds its in-memory bytes, and never in
-// history replay. Path validation lives in
-// control.OpenAttachmentImageInRoot (flat lexical containment inside the
-// workspace's .reasonix/attachments, image-extension whitelist, no symlinks,
-// 50 MiB ceiling), so only files the attachment writers produced can come back
-// out.
+// GET /attachment?path=.reasonix/attachments/<file> streams one saved
+// attachment from the active workspace. Reads stay inside the flat attachment
+// directory and share the control package's regular-file, symlink, extension,
+// and size checks with desktop reads.
 func (s *Server) attachmentImage(w http.ResponseWriter, r *http.Request) {
 	ctl := s.ctl()
 	if ctl == nil {
@@ -104,13 +102,39 @@ func (s *Server) attachmentImage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "workspace root unknown", http.StatusBadRequest)
 		return
 	}
-	img, err := control.OpenAttachmentImageInRoot(root, r.URL.Query().Get("path"))
+	img, err := control.OpenAttachmentInRoot(root, r.URL.Query().Get("path"))
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
+		status, code := http.StatusNotFound, "attachment_not_found"
+		if errors.Is(err, control.ErrImageAttachmentTooLarge) {
+			status, code = http.StatusRequestEntityTooLarge, "attachment_too_large"
+		}
+		writeJSONStatus(w, status, map[string]string{"error": err.Error(), "code": code})
 		return
 	}
 	defer img.Close()
+	data, err := io.ReadAll(io.LimitReader(img.File, provider.MaxImageAttachmentBytes+1))
+	if err != nil {
+		writeJSONStatus(w, http.StatusInternalServerError, map[string]string{"error": err.Error(), "code": "attachment_read_failed"})
+		return
+	}
+	if len(data) > provider.MaxImageAttachmentBytes {
+		writeJSONStatus(w, http.StatusRequestEntityTooLarge, map[string]string{"error": control.ErrImageAttachmentTooLarge.Error(), "code": "attachment_too_large"})
+		return
+	}
 	w.Header().Set("Content-Type", img.Mime)
+	w.Header().Set("Content-Disposition", control.AttachmentContentDisposition(img.Name))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "private, max-age=3600")
-	http.ServeContent(w, r, img.Name, img.ModTime, img.File)
+	http.ServeContent(w, r, img.Name, img.ModTime, bytes.NewReader(data))
+}
+
+func writeJSONStatus(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	b, err := json.Marshal(v)
+	if err != nil {
+		w.WriteHeader(status)
+		return
+	}
+	w.WriteHeader(status)
+	_, _ = w.Write(b)
 }

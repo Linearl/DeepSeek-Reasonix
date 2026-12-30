@@ -241,8 +241,7 @@ export interface SessionEventsCompactResult {
   error?: string;
 }
 
-// Task 338: monitoring-panel memory pages — WS time series points and the
-// post-sample heap pie breakdown.
+// Task 338: monitoring-panel memory pages — WS time series points and the post-sample heap pie breakdown.
 export interface PerfPoint {
   ts: string;
   workingSetMb: number;
@@ -250,8 +249,7 @@ export interface PerfPoint {
   goroutines: number;
   handles: number;
   cpuPercent: number;
-  // 任务 932: events 体量展示件——概览面板最下方 events 大小行读采样器
-  // 落盘的 eventsMb（walkProjectsBytesMB 同一遍 walk 的读数）。
+  // 任务 932: events 体量展示件——概览面板最下方 events 大小行读采样器 落盘的 eventsMb（walkProjectsBytesMB 同一遍 walk 的读数）。
   eventsMb: number;
 }
 
@@ -276,9 +274,8 @@ export interface HeapBreakdownView {
   categories: HeapCategory[];
 }
 
-// tl1456 资源管理器（命令面板 → 工具与诊断）的桥契约。字段以
-// desktop/resource_snapshot.go 为准；Measured/Available=false 的语义是
-// 「平台没答上来」，不是 0——面板照此显示「—/未提供」。
+// tl1456 资源管理器（命令面板 → 工具与诊断）的桥契约。字段以 desktop/resource_snapshot.go 为准；Measured/Available=false 的语义是 「平台没答上来」，不是 0——面板照
+// 此显示「—/未提供」。
 export interface ResourceProcessRow {
   name: string;
   pid: number;
@@ -337,9 +334,8 @@ export interface ConsolidationReport {
   winnerMessageCount: number;
   trashed: string[];
   skippedNotCovered: string[];
-  // notCoveredDetail explains each skippedNotCovered entry: how many events the
-  // canonical transcript already holds and how many belong to that copy alone. A
-  // copy with a large unique count is work a plain "merged" toast would hide.
+  // notCoveredDetail explains each skippedNotCovered entry: how many events the canonical transcript already holds an
+  // d how many belong to that copy alone. A copy with a large unique count is work a plain "merged" toast would hide.
   notCoveredDetail?: { path: string; shared: number; unique: number; reason?: string }[];
   skippedUnloadable: string[];
   /** Turns of the losing chain grafted onto the new main (task 90). */
@@ -734,8 +730,7 @@ export interface HeadSynthesisReport {
   afterMessages: number;
   afterTurns: number;
   skipped: string[];
-  // 任务 1146 返修2：v3-only 形态的生效读数——主线切到的 head（空=无需切换）
-  // 与被清理（retire 标记）的落败 head 列表。
+  // 任务 1146 返修2：v3-only 形态的生效读数——主线切到的 head（空=无需切换） 与被清理（retire 标记）的落败 head 列表。
   switchedTo?: string;
   retiredHeads?: string[];
 }
@@ -745,8 +740,7 @@ export interface DesktopShellStatusView {
   backgroundCloseAvailable: boolean;
   reason?: string;
 }
-// 任务 1006 — 实验室批量开关（范围×行为两轴）。Skipped 的 reason 码：
-// danger_gate / precondition / not_bool_switch / no_bulk_setter。
+// 任务 1006 — 实验室批量开关（范围×行为两轴）。Skipped 的 reason 码： danger_gate / precondition / not_bool_switch / no_bulk_setter。
 export interface LabBulkSkipView {
   id: string;
   reason: string;
@@ -765,13 +759,11 @@ export interface LabBulkPlanView {
 }
 import type { MarkdownImageView } from "./markdownImage";
 
-// AppBindings is the hand-written mirror of the Wails-generated Go → TS method
-// signatures. One doctrine since tl1842 (supersedes the earlier "generate is
-// disabled, align by hand" notes inline): after ANY change to a bound App method,
-// run `wails generate module` in desktop/ to refresh the gitignored wailsjs,
-// mirror the change here, and let `pnpm typecheck` (its pretypecheck runs
-// scripts/check-bridge-signatures.mjs) prove Go ↔ wailsjs ↔ AppBindings agree -
-// a stale wailsjs or an unmirrored signature turns that check red.
+// AppBindings is the hand-written mirror of the Wails-generated Go → TS method signatures. One doctrine since tl1842
+// (supersedes the earlier "generate is disabled, align by hand" notes inline): after ANY change to a bound App method
+// , run `wails generate module` in desktop/ to refresh the gitignored wailsjs, mirror the change here, and let `pnpm
+// typecheck` (its pretypecheck runs scripts/check-bridge-signatures.mjs) prove Go ↔ wailsjs ↔ AppBindings agree - a s
+// tale wailsjs or an unmirrored signature turns that check red.
 //
 // Types for native-feel bindings, used only by AppBindings and the dev mock.
 
@@ -887,9 +879,8 @@ export interface CollabInboxCleanNowView {
   snapshot: CollabMailSnapshotView;
 }
 
-// ── 任务 409: 群聊式协作视图（只读观察窗）─────────────────────────────
-// 全部字段来自现有数据源（desktop.CollabView*）：状态词汇与 get_session_status
-// 完全一致（running|queued|idle|unknown），不新造状态。
+// ── 任务 409: 群聊式协作视图（只读观察窗）───────────────────────────── 全部字段来自现有数据源（desktop.CollabView*）：状态词汇与 get_session_status 完全
+// 一致（running|queued|idle|unknown），不新造状态。
 
 /** 409: 会话当前任务卡（进度维度复用任务卡状态机）。 */
 export interface CollabViewCardView {
@@ -928,8 +919,7 @@ export interface CollabViewOverviewView {
   generatedAt: number;
 }
 
-// 任务 419: run journal 读口视图（与 desktop/run_journal_app.go 的 JSON 形状
-// 一一对应；运行日志=单会话流水线的持久记录）。
+// 任务 419: run journal 读口视图（与 desktop/run_journal_app.go 的 JSON 形状 一一对应；运行日志=单会话流水线的持久记录）。
 export interface RunJournalRunSummaryView {
   id: string;
   parentSession: string;
@@ -1008,8 +998,7 @@ export interface CollabChannelView {
   hourlyLimit: number;
   members: string[];
   messages: number;
-  // 803 additive（老群无主时缺省）：群主与逐成员明细——微信式群列表的
-  // 群主标、详情页的类型徽标都以这两个字段为准。
+  // 803 additive（老群无主时缺省）：群主与逐成员明细——微信式群列表的 群主标、详情页的类型徽标都以这两个字段为准。
   ownerType?: string;
   ownerId?: string;
   /** 任务 856 ⑤: 单副管理员（缺省=无）；仅 human 群主可任命，拥有邀请权。 */
@@ -1048,9 +1037,7 @@ export interface CollabChannelMessageView {
   // 802: 取消墓碑时间（缺省 0/undefined=未撤回）——撤回后渲染「已取消」行。
   cancelledAt?: number;
   fanout?: CollabChannelFanoutCellView[];
-  // tl1406 发布期路由注记：仅在发送返回值上出现（历史读零污染）。
-  // routedTo=实际排队投递的成员；deputyless=true=human 群无副管理员且未 @，
-  // 本次零投递（前端据此提示「没人收到」）。
+  // tl1406 发布期路由注记：仅在发送返回值上出现（历史读零污染）。 routedTo=实际排队投递的成员；deputyless=true=human 群无副管理员且未 @， 本次零投递（前端据此提示「没人收到」）。
   routedTo?: string[];
   deputyless?: boolean;
 }
@@ -1158,9 +1145,8 @@ export interface SessionStorageMigrationPlanView {
   failCount: number;
   totalDeltaMessages: number;
   generatedAt: string;
-  // tl1287④: v5 registry pre-check — the panel warns BEFORE the confirm when
-  // the registry is missing or unreadable (every session then falls back to
-  // the default directory).
+  // tl1287④: v5 registry pre-check — the panel warns BEFORE the confirm when the registry is missing or unreadable (e
+  // very session then falls back to the default directory).
   registryFile?: string;
   registryFound?: boolean;
   registryError?: string;
@@ -1183,9 +1169,8 @@ export interface SessionStorageMigrationReportView {
   entries?: SessionStorageMigrationEntryView[];
 }
 
-// tl1227: one schema-2 session as the lab action card sees it. Status is
-// pending / active (open in this app, will be skipped) / migrated / skipped /
-// failed; active never gets a silent retry, it asks the user to close the tab.
+// tl1227: one schema-2 session as the lab action card sees it. Status is pending / active (open in this app, will be
+// skipped) / migrated / skipped / failed; active never gets a silent retry, it asks the user to close the tab.
 export interface EventLogMigrationSessionView {
   sessionPath: string;
   label: string;
@@ -1214,8 +1199,7 @@ export interface EventLogMigrationRunView {
   elapsedMs: number;
 }
 
-// tl1287⑤: 迁移备份（*.dagbak-tl1227）清理——plan 只读给清单与体量，run
-// 现算清单执行（不信任 plan 时刻的列表）。
+// tl1287⑤: 迁移备份（*.dagbak-tl1227）清理——plan 只读给清单与体量，run 现算清单执行（不信任 plan 时刻的列表）。
 export interface EventLogBackupCleanupPlanView {
   backups: { path: string; bytes: number; modifiedAt: number }[];
   deletable: { path: string; bytes: number; modifiedAt: number }[];
@@ -1233,8 +1217,7 @@ export interface EventLogBackupCleanupRunView {
   failed: number;
   keptPath?: string;
   details?: string[];
-  // tl1573-r2 缺陷③：逐行结局（保留份在最前，其余按删除顺序=时间从新到旧）。
-  // 可选：旧包（包92 及更早）的后端不带 rows——结果面板用 plan 清单合成行兜底。
+  // tl1573-r2 缺陷③：逐行结局（保留份在最前，其余按删除顺序=时间从新到旧）。 可选：旧包（包92 及更早）的后端不带 rows——结果面板用 plan 清单合成行兜底。
   rows?: EventLogBackupCleanupRunRow[];
 }
 
@@ -1252,9 +1235,8 @@ export interface EventLogBackupCleanupRunRow {
 export interface AppBindings extends ModelSettingsBindings, SessionCatalogBindings, ProjectTreeOrganizationBindings, HistoryCatalogBindings, TaskCatalogBindings, BlankProjectBindings, QualityFloorBindings, SessionTitleBindings, ScrollDiagnosticBindings, RemoteProjectBindings, MCPAppBindings, PinnedContextBindings, FollowupBindings {
   /** Task 36 Phase 1: answer an app:takeover-request prompt; false when stale. */
   ResolveTakeoverDecision(marker: string, accept: boolean): Promise<boolean>;
-  // 892A 分组嵌套+会话整理（ManageSessions 工具族）：手写契约补全——wailsjs 生成物已有
-  // 这 11 个方法，_CheckGenToApp 防线抓出 AppBindings 缺声明（出包构建红现场补，892B 前端片
-  // 接 UI 时可按需把宽类型细化为结构类型）。
+  // 892A 分组嵌套+会话整理（ManageSessions 工具族）：手写契约补全——wailsjs 生成物已有 这 11 个方法，_CheckGenToApp 防线抓出 AppBindings 缺声明（出包构建红现场补，89
+  // 2B 前端片 接 UI 时可按需把宽类型细化为结构类型）。
   AgentManageSessions(action: string, payload: string): Promise<string>;
   ManageSessions(action: string, payload: string): Promise<string>;
   ManageSessionsList(): Promise<ManageSessionsListResult>;
@@ -1265,9 +1247,8 @@ export interface AppBindings extends ModelSettingsBindings, SessionCatalogBindin
   DeleteSessionGroup(scope: string, workspaceRoot: string, groupId: string, dryRun: boolean, cascade: boolean): Promise<ManageSessionsGroupResult>;
   RenameProjectGroup(groupId: string, title: string): Promise<ManageSessionsGroupResult>;
   RenameSessionGroup(scope: string, workspaceRoot: string, groupId: string, title: string): Promise<ManageSessionsGroupResult>;
-  // 参数名对齐 Go 签名（manage_sessions.go: ReorderTopicInGroup(scope,
-  // workspaceRoot, topicID, groupID, index)）——旧声明把 groupId/topicId 名字
-  // 写反（位置类型相同不影响 wails 调用，但按名传参会踩坑），任务 950 接线时修正。
+  // 参数名对齐 Go 签名（manage_sessions.go: ReorderTopicInGroup(scope, workspaceRoot, topicID, groupID, index)）——旧声明把 groupId
+  // /topicId 名字 写反（位置类型相同不影响 wails 调用，但按名传参会踩坑），任务 950 接线时修正。
   ReorderTopicInGroup(scope: string, workspaceRoot: string, topicId: string, groupId: string, index: number): Promise<ManageSessionsGroupResult>;
   RollbackManageOperation(opId: string): Promise<ManageSessionsGroupResult>;
 // AppBindings is the hand-written React-to-Go contract. _CheckGeneratedBindings
@@ -1279,32 +1260,26 @@ export interface AppBindings extends ModelSettingsBindings, SessionCatalogBindin
   // General form of the same channel: one line per fork-feature event the frontend wants in
   // desktop.log. The fork's features are mostly frontend-side and had no way to reach the log.
   ReportFrontendLog(feature: string, level: string, message: string, detail: string): Promise<void>;
-  // tl2310 分层关联计时回传：一次 hydrate 的前端段（validity/assemble/viewport）
-  // + 实测数①②③ 打包成 JSON payload 一次性带回，Go 侧与该 tab 最近一次
-  // SetActiveTab 的 backend 段合并输出单行聚合日志（desktop/switch_trace.go）。
-  // Optional: 测试替身与旧后端没有该方法（调用点用 ?.，诊断不反噬功能）。
+  // tl2310 分层关联计时回传：一次 hydrate 的前端段（validity/assemble/viewport） + 实测数①②③ 打包成 JSON payload 一次性带回，Go 侧与该 tab 最近一次 SetAc
+  // tiveTab 的 backend 段合并输出单行聚合日志（desktop/switch_trace.go）。 Optional: 测试替身与旧后端没有该方法（调用点用 ?.，诊断不反噬功能）。
   ReportSwitchTrace?(tabID: string, payload: string): Promise<void>;
-  // Task 360: one frontend jank event (label + reason + performance snapshot +
-  // sampled frames + breadcrumbs) as a JSON object string; the backend appends
-  // it to logs/perf/jank-YYYYMMDD.jsonl. Optional: older backends drop it
-  // silently (the call sites use ?. so diagnostics never break features).
+  // Task 360: one frontend jank event (label + reason + performance snapshot + sampled frames + breadcrumbs) as a JSO
+  // N object string; the backend appends it to logs/perf/jank-YYYYMMDD.jsonl. Optional: older backends drop it silent
+  // ly (the call sites use ?. so diagnostics never break features).
   ReportJankRecord?(record: string): Promise<void>;
-  // Serve pool remote gateway (Settings → 集成与连接 → 本地服务器服务).
-  // lan_hosts (tl1536): phone-reachable IPv4 addresses, best-first — the QR
-  // block builds http://<host>:<port>?token=<token> from these.
+  // Serve pool remote gateway (Settings → 集成与连接 → 本地服务器服务). lan_hosts (tl1536): phone-reachable IPv4 addresses, best-
+  // first — the QR block builds http://<host>:<port>?token=<token> from these.
   ServePoolStatus(): Promise<{ enabled: boolean; running: boolean; bind: string; addr: string; port: number; token: string; listen: string; lan_hosts: string[]; base_override: string }>;
   SetServePoolEnabled(enabled: boolean): Promise<void>;
-  // tl1539: persist the QR connect base override (config key
-  // serve_connect_base_override; empty = default lan mode). Storage-only -
-  // the gateway neither reads it nor restarts on change.
+  // tl1539: persist the QR connect base override (config key serve_connect_base_override; empty = default lan mode).
+  // Storage-only - the gateway neither reads it nor restarts on change.
   SetServePoolConnectBase(base: string): Promise<void>;
   GatewayToken(): Promise<string>;
   ServePoolAddress(): Promise<string>;
   AddAuthorizedWriteDir(scope: 0 | 1, dir: string): Promise<void>;
   AddAuthorizedWriteDirForTab(tabId: string, scope: 0 | 1, dir: string): Promise<void>;
-  // One selectable session for the write-directory panel's session picker
-  // (#9623): the tab to target, a display title, its session roots, and
-  // whether it is the active tab (the picker default).
+  // One selectable session for the write-directory panel's session picker (#9623): the tab to target, a display title
+  // , its session roots, and whether it is the active tab (the picker default).
   ListSessionWriteDirs(): Promise<{ tabId: string; title: string; session: string[]; active: boolean }[]>;
   RemoveAuthorizedWriteDirForTab(tabId: string, scope: 0 | 1, dir: string): Promise<void>;
   // User-global common directories (Settings → Permissions): honored for every
@@ -1324,30 +1299,21 @@ export interface AppBindings extends ModelSettingsBindings, SessionCatalogBindin
   ListRecoveryCopyGroups(): Promise<RecoveryCopyGroupView[]>;
   ScanRecoveryCopyGroup(mainPath: string): Promise<RecoveryCopyGroupView>;
   ListRecoveryChains(mainPath: string): Promise<RecoveryChainSet>;
-  // tl1572: 版本与副本面板的「改写前备份」分区——自愈/Diet 改写前的整目录
-  // 备份（<stem>.pre-repair-<stamp>）枚举，纯目录读数（见 Go pre_repair_backups.go）。
+  // tl1572: 版本与副本面板的「改写前备份」分区——自愈/Diet 改写前的整目录 备份（<stem>.pre-repair-<stamp>）枚举，纯目录读数（见 Go pre_repair_backups.go）。
   ListPreRepairBackups(): Promise<PreRepairBackupView[]>;
-  // tl1603: 改写前备份的手动清理——先过宿主健康闸，通过后整目录送 OS 回收
-  // 站（可从系统回收站原位还原）；拒绝即人话原因。
-  // tl1658: 返回裁决视图（trashed / viaStaging / permanentOnly）——超长路径
-  // 收不进桶且短路径中转也不可行时，裁决交前端出「永久删除不可恢复」明示
-  // 弹窗，确认后才走 DeletePreRepairBackupPermanent。
-  // tl1834 件4: force=true 旁路健康闸——前端对失败清单明示确认（强制删除
-  // 弹窗）后才传入；gone/trash-failed 等物理失败 force 也照实拒绝。
+  // tl1603: 改写前备份的手动清理——先过宿主健康闸，通过后整目录送 OS 回收 站（可从系统回收站原位还原）；拒绝即人话原因。 tl1658: 返回裁决视图（trashed / viaStaging / permanent
+  // Only）——超长路径 收不进桶且短路径中转也不可行时，裁决交前端出「永久删除不可恢复」明示 弹窗，确认后才走 DeletePreRepairBackupPermanent。 tl1834 件4: force=true 旁路健
+  // 康闸——前端对失败清单明示确认（强制删除 弹窗）后才传入；gone/trash-failed 等物理失败 force 也照实拒绝。
   DeletePreRepairBackup(dir: string, force: boolean): Promise<PreRepairDeleteView>;
   DeletePreRepairBackupPermanent(dir: string, force: boolean): Promise<void>;
   DeletePreRepairBackups(dirs: string[], force: boolean): Promise<PreRepairBatchCleanupView>;
-  // tl1787 件3/B: 把改写前备份里主线缺失的独有历史接回活宿主主线（1.34
-  // graft 合并体系同一执行核：只增不改，纯本地零 token）；宿主已归档/孤儿
-  // 备份拒绝并给人话原因。
+  // tl1787 件3/B: 把改写前备份里主线缺失的独有历史接回活宿主主线（1.34 graft 合并体系同一执行核：只增不改，纯本地零 token）；宿主已归档/孤儿 备份拒绝并给人话原因。
   MergePreRepairBackup(dir: string): Promise<PreRepairMergeView>;
   // tl1919: 只读 dry-run 预判单条 pre-repair 备份可合并性（与 MergePreRepairBackup
   // 共用同一目标闸与 agent.PlanGraftSessionExternalPrefix 判定原语，零写入）。
   CheckPreRepairMergeability(dir: string): Promise<PreRepairMergeCheckView>;
-  // tl1674b 阶段二: 手动拼接入口（自动自愈之外的人工路径）——链预览（纯读
-  // 数：判据分段结构+健康提示+幂等读数）与手动登记（同一判据/同一档案袋，
-  // 登记 source=manual，与自动可观测区分）。纯元信息操作：主线转录与事件
-  // 日志逐字节不动。
+  // tl1674b 阶段二: 手动拼接入口（自动自愈之外的人工路径）——链预览（纯读 数：判据分段结构+健康提示+幂等读数）与手动登记（同一判据/同一档案袋， 登记 source=manual，与自动可观测区分）。纯元信息操作：主
+  // 线转录与事件 日志逐字节不动。
   PreviewPreRepairSplice(dir: string): Promise<PreRepairSplicePreviewView>;
   MergePreRepairSplice(dir: string): Promise<PreRepairSpliceReceiptView>;
   // 任务 1011: session health / self-heal / versions panel (需求 E).
@@ -1361,33 +1327,30 @@ export interface AppBindings extends ModelSettingsBindings, SessionCatalogBindin
   QueryAuthorizedWriteDirs(): Promise<{ project: string[]; global: string[]; session: string[] }>;
   RemoveAuthorizedWriteDir(scope: 0 | 1, dir: string): Promise<void>;
   RemoveGlobalWriteDir(dir: string): Promise<void>;
-  // Optimistic-concurrency write mode (#9213): when enabled, path-bound file
-  // writers skip the whole-path serialization wait and use write-if-unchanged
-  // stale-content detection instead.
+  // Optimistic-concurrency write mode (#9213): when enabled, path-bound file writers skip the whole-path serializatio
+  // n wait and use write-if-unchanged stale-content detection instead.
   /** Task 374fix: returns a restart-effect warning when the live rebuild is
    * deferred — the save itself has landed and must not be bounced. */
   SetOptimisticWrite(enabled: boolean): Promise<string>;
   TrashTopicForce(topicID: string): Promise<void>;
   AnswerQuestionForTab(tabID: string, id: string, answers: QuestionAnswer[]): Promise<void>;
-  // 任务806 要素①: the ask panel's first selection/typed edit signals the
-  // backend to stop the autopilot auto-decide timer. No-op on the backend for
-  // every prompt class without a timer.
+  // tl2602 B: late answer for an ask that ended unanswered because its turn was cancelled. Queues ONE follow-up into
+  // this session's inbox (durable; dispatched at a turn boundary — a running turn is never interrupted). Returns the
+  // inbox item id; the Go side dedups on the ask id so a double-click yields one item.
+  AnswerUnansweredAskForTab(tabID: string, askID: string, question: string, answer: string): Promise<string>;
+  // 任务806 要素①: the ask panel's first selection/typed edit signals the backend to stop the autopilot auto-decide timer
+  // . No-op on the backend for every prompt class without a timer.
   NotifyAskInteractionForTab(tabID: string, id: string): Promise<void>;
-  // 任务844: the ask panel's hover (mousemove, throttled by the caller)
-  // signals the backend to reset the auto-decide window, bounded by the
-  // backend's absolute hover budget. No-op without a timer.
+  // 任务844: the ask panel's hover (mousemove, throttled by the caller) signals the backend to reset the auto-decide wi
+  // ndow, bounded by the backend's absolute hover budget. No-op without a timer.
   NotifyAskActivityForTab(tabID: string, id: string): Promise<void>;
-  // 任务849: the ask panel's takeover toggle. true parks the auto-decide
-  // timer and its absolute hover budget outright (the user declared
-  // themselves present; the ask waits indefinitely), false releases it and
-  // re-arms a fresh window. Resolves false when no timed ask consumed the
-  // toggle — the frontend rolls its button state back on that.
+  // 任务849: the ask panel's takeover toggle. true parks the auto-decide timer and its absolute hover budget outright (
+  // the user declared themselves present; the ask waits indefinitely), false releases it and re-arms a fresh window.
+  // Resolves false when no timed ask consumed the toggle — the frontend rolls its button state back on that.
   NotifyAskTakeoverForTab(tabID: string, id: string, taking: boolean): Promise<boolean>;
-  // 任务991: the background-ask toast's click hop. Re-arms a fresh
-  // auto-decide window + fresh hover budget (the task-178 re-presented
-  // semantics) — deliberately NOT the 806 stop-the-timer signal: a click
-  // that switches tabs must not hang the run if the user walks away.
-  // No-op for unknown tabs and prompt classes without a timer.
+  // 任务991: the background-ask toast's click hop. Re-arms a fresh auto-decide window + fresh hover budget (the task-17
+  // 8 re-presented semantics) — deliberately NOT the 806 stop-the-timer signal: a click that switches tabs must not h
+  // ang the run if the user walks away. No-op for unknown tabs and prompt classes without a timer.
   NotifyAskReattachForTab(tabID: string, id: string): Promise<void>;
   // Task 333: event-log rotation gate + storage panel actions. The mode/threshold
   // setters write config and push into the agent save path immediately (no restart).
@@ -1396,9 +1359,7 @@ export interface AppBindings extends ModelSettingsBindings, SessionCatalogBindin
   SessionEventsInventory(): Promise<SessionEventsInventoryView>;
   CompactSessionEvents(path: string): Promise<SessionEventsCompactResult>;
   CompactAllSessionEvents(maxRounds: number): Promise<SessionEventsCompactResult[]>;
-  // 任务 997: 概览 events 卡片的「当前对话」读数——本 tab 会话自身 events
-  // 日志的字节数（Go 侧单文件 stat，零遍历）。0 = 无会话/读不到（前端渲染
-  // 为「-」，不冒充零大小）。
+  // 任务 997: 概览 events 卡片的「当前对话」读数——本 tab 会话自身 events 日志的字节数（Go 侧单文件 stat，零遍历）。0 = 无会话/读不到（前端渲染 为「-」，不冒充零大小）。
   TabSessionEventsSize(tabID: string): Promise<number>;
   // Task 447 capsule: read-only directory of the persisted sub-agent
   // transcripts owned by one parent session (newest first, capped).
@@ -1406,23 +1367,20 @@ export interface AppBindings extends ModelSettingsBindings, SessionCatalogBindin
   // Task 447 capsule: one sub-agent transcript through the same preview
   // pipeline as PreviewSession (same HistoryMessage shape).
   ReadSubagentSession(sessionPath: string, ref: string): Promise<HistoryMessage[]>;
-  // Task 558 capsule: remove one ended sub-agent record (transcript, sidecars,
-  // and metadata — the files, not just the row), and clear every ended record
-  // at once (running invocations kept; resolves how many were removed).
+  // Task 558 capsule: remove one ended sub-agent record (transcript, sidecars, and metadata — the files, not just the
+  // row), and clear every ended record at once (running invocations kept; resolves how many were removed).
   DeleteSubagentRecord(sessionPath: string, ref: string): Promise<void>;
   ClearEndedSubagents(sessionPath: string): Promise<number>;
   // 任务616 capsule: persist-first message send into one sub-agent's mailbox,
   // steered immediately when that sub-agent is running in this process.
   SendSubagentMessage(sessionPath: string, ref: string, summary: string, text: string): Promise<SubagentSendReceiptView>;
-  // tl1447 缺陷②: 「继续」续轮桥——静默子代理的活性处置通道（固定载荷
-  // persist-first；不挂 experimental_subagent_messaging 开关）。
+  // tl1447 缺陷②: 「继续」续轮桥——静默子代理的活性处置通道（固定载荷 persist-first；不挂 experimental_subagent_messaging 开关）。
   ContinueSubagentForSession(sessionPath: string, ref: string): Promise<SubagentSendReceiptView>;
   SetSwitchTraceSampling(enabled: boolean): Promise<void>;
   SwitchTraceSamplingEnabled(): Promise<boolean>;
 }
 
-// ── tl1746 phase 1: 任务面板只读直读视图类型（手写，与 Go JSON 同构）────
-// 口径与 tl.py 对齐：优先级 = prio_mark 列；待办 = 非 done/verified/cancelled；
+// ── tl1746 phase 1: 任务面板只读直读视图类型（手写，与 Go JSON 同构）──── 口径与 tl.py 对齐：优先级 = prio_mark 列；待办 = 非 done/verified/cancelled；
 // 完成 = done+verified。分布按原值分组（空串桶前端显示「未标」）。
 
 /** One distribution bucket (status / domain / priority). */
@@ -1616,6 +1574,14 @@ export interface TasklistBoardOpenResult {
   refreshError: string;
 }
 
+/** tl2573：对话本地链接目标的可区分解析结果（对齐 Go LocalLinkTargetView）。 */
+export interface LocalLinkTargetView {
+  status: "exists" | "missing" | "no-root" | "outside" | "invalid" | "denied" | "unknown";
+  path: string; // 规范化绝对路径（exists / missing / denied）；其余形态为空串
+  isDir: boolean;
+  openable: boolean; // 存在且通过 opener 门禁（可执行目标存在但不可打开）
+}
+
 export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings, StorageSettingsBindings, SessionCatalogBindings, ProjectTreeOrganizationBindings, HistoryCatalogBindings, TaskCatalogBindings, BlankProjectBindings, QualityFloorBindings, SessionTitleBindings, ScrollDiagnosticBindings, RemoteProjectBindings, MCPAppBindings, PinnedContextBindings, FollowupBindings {
   /** Task 36 Phase 1: answer an app:takeover-request prompt; false when stale. */
   ResolveTakeoverDecision(marker: string, accept: boolean): Promise<boolean>;
@@ -1688,15 +1654,13 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
     maxItems: number;
     maxBytes: number;
   }>;
-  // Task 234 (upstream #10547): optional attachment-reader bridges. The
-  // desktop host may not expose them (this fork has no draft-credential or
-  // session-attachment store); MessageAttachments guards each call with a
-  // typeof check and degrades to the workspace attachment path.
+  // Task 234 (upstream #10547): optional attachment-reader bridges. The desktop host may not expose them (this fork h
+  // as no draft-credential or session-attachment store); MessageAttachments guards each call with a typeof check and
+  // degrades to the workspace attachment path.
   ReadDraftImageForTab?(tabID: string, token: string): Promise<string>;
   ReadSessionAttachmentForTab?(tabID: string, digest: string, offset: number): Promise<{ data?: string; nextOffset: number; done: boolean }>;
-  // tl2193: promoted from the optional Task-234 family to a required member —
-  // the desktop host now exposes the tab-scoped reader (owning-tab root, same
-  // single-source contract as the ForTab save family below).
+  // tl2193: promoted from the optional Task-234 family to a required member — the desktop host now exposes the tab-sc
+  // oped reader (owning-tab root, same single-source contract as the ForTab save family below).
   AttachmentDataURLForTab(tabID: string, path: string): Promise<string>;
   EnqueueInboxSteer(tabID: string, display: string, submit: string, idempotency: string): Promise<{ itemId: string; disposition: string; position: number; paused: boolean; idempotent?: boolean; error?: string }>;
   EnqueueInboxSteerForTurn?(tabID: string, turnID: string, display: string, submit: string, idempotency: string): Promise<{ itemId: string; disposition: string; position: number; paused: boolean; idempotent?: boolean; error?: string }>;
@@ -1814,24 +1778,23 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   HistoryPageForTab(tabID: string, beforeTurn: number, limit: number): Promise<HistoryPage>;
   // Windowed history paging (supersedes HistoryPageForTab for tab history).
   HistorySliceForTab(tabID: string, req: HistorySliceRequest): Promise<HistorySlice>;
-  // 任务 560：会话加载分阶段文案——该 tab 正在执行的 history 读阶段名（既有
-  // 埋点名，如 live-index-load / cold-eventlog）；空串=无进行中的读或阶段未知。
-  // 纯内存读（sync.Map），无任何 IO。
+  // 任务 560：会话加载分阶段文案——该 tab 正在执行的 history 读阶段名（既有 埋点名，如 live-index-load / cold-eventlog）；空串=无进行中的读或阶段未知。 纯内存读（sync.Ma
+  // p），无任何 IO。
   HistoryLoadPhase(tabID: string): Promise<string>;
   HistoryContentForTab(tabID: string, ref: HistoryContentRef, chunkIndex: number): Promise<HistoryContentChunk>;
   HistoryCheckpointTurnsForTab(tabID: string): Promise<number[]>;
   Checkpoints(): Promise<CheckpointMeta[]>;
   CheckpointsForTab(tabID: string): Promise<CheckpointMeta[]>;
-  // 任务 1023：未入档输入对账（只读）——checkpoint 里有、transcript 里没有的 user 输入。
-  // UnfiledInputs 是活跃 tab 的无参版本；1023 阶段0 漏声明，出包构建基于新 wailsjs
-  // 重新生成后被 _CheckGenToApp 防线抓出，此处补齐。
+  // 任务 1023：未入档输入对账（只读）——checkpoint 里有、transcript 里没有的 user 输入。 UnfiledInputs 是活跃 tab 的无参版本；1023 阶段0 漏声明，出包构建基于新 wail
+  // sjs 重新生成后被 _CheckGenToApp 防线抓出，此处补齐。
   UnfiledInputs(): Promise<import("./types").UnfiledInputView[]>;
   UnfiledInputsForTab(tabID: string): Promise<import("./types").UnfiledInputView[]>;
   Rewind(turn: number, scope: string): Promise<void>;
   RewindForTab(tabID: string, turn: number, scope: string): Promise<void>;
   PreviewRewindForTab(tabID: string, turn: number, scope: string): Promise<import("./types").RewindPlanView>;
   CommitRewindForTab(tabID: string, planID: string, turn: number, scope: string): Promise<import("./types").RewindResultView>;
-  EditAndResendForTab(tabID: string, turn: number, display: string, input: string, original: string): Promise<{ ok: boolean; error?: string; branch?: string; tabId?: string; tab?: TabMeta }>;
+  // tl2595：EditAndResendForTab 桥接声明随「运行中编辑重发」实验退役删除
+  // （Go 侧绑定同笔删，check-bridge-signatures 同源校验）。
   UndoRewindForTab(tabID: string, transactionID: string): Promise<import("./types").RewindResultView>;
   PreviewWorkspaceFileRevertForTab(tabID: string, path: string): Promise<import("./types").RewindPlanView>;
   CommitWorkspaceFileRevertForTab(tabID: string, planID: string, resolution: string): Promise<import("./types").RewindResultView>;
@@ -1842,18 +1805,14 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   SummarizeFromForTab(tabID: string, turn: number): Promise<void>;
   SummarizeUpTo(turn: number): Promise<void>;
   SummarizeUpToForTab(tabID: string, turn: number): Promise<void>;
-  // 任务 1024：草稿优化——辅助模型改写输入栏草稿（结构化+无歧义），
-  // 成功返回改写文本，失败/超时由 Go 侧静默降级返回空串。
-  // 任务 1052：contextBudgetKB 是用户在弹窗里选的上下文长度档
-  // （2/5/10/20KB；0 = 默认 10KB，Go 侧守 20KB 上界）。
+  // 任务 1024：草稿优化——辅助模型改写输入栏草稿（结构化+无歧义）， 成功返回改写文本，失败/超时由 Go 侧静默降级返回空串。 任务 1052：contextBudgetKB 是用户在弹窗里选的上下文长度档 （2/5/10
+  // /20KB；0 = 默认 10KB，Go 侧守 20KB 上界）。
   RewriteDraftForTab(tabID: string, draft: string, context: string, contextBudgetKB: number): Promise<string>;
   ListSessions(): Promise<SessionMeta[]>;
   ListSessionsForTab(tabID: string): Promise<SessionMeta[]>;
-  // tl-1177b 方案B：图墙卡片 hover 时按需取最近用户消息摘录（尾窗实时计算，
-  // 不依赖列表字段；空数组 = 该会话无可识别摘录，前端回落原生 title）。
+  // tl-1177b 方案B：图墙卡片 hover 时按需取最近用户消息摘录（尾窗实时计算， 不依赖列表字段；空数组 = 该会话无可识别摘录，前端回落原生 title）。
   SessionTailExcerpts(sessionPath: string): Promise<string[]>;
-  // tl-1188 返修：hover 浮层补结尾 agent 消息（只渲染用户摘录没有信息量）。
-  // 尾窗同源实时计算；空串 = 尾窗内无可显示的 assistant 回复。
+  // tl-1188 返修：hover 浮层补结尾 agent 消息（只渲染用户摘录没有信息量）。 尾窗同源实时计算；空串 = 尾窗内无可显示的 assistant 回复。
   SessionTailAgentReply(sessionPath: string): Promise<string>;
   ListTrashedSessions(): Promise<SessionMeta[]>;
   ResumeSession(path: string): Promise<HistoryMessage[]>;
@@ -1901,10 +1860,9 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   RemoveWorkspace(path: string): Promise<void>;
   ContextUsage(): Promise<ContextInfo>;
   ContextUsageForTab(tabID: string): Promise<ContextInfo>;
-  // tl1657: in-flight compaction pass snapshot for pending-card reconciliation —
-  // a pass that opened before the webview attached (resume-triggered compaction)
-  // never delivered CompactionStarted, so the refresh batch polls this and
-  // synthesizes the card. running=false → build nothing.
+  // tl1657: in-flight compaction pass snapshot for pending-card reconciliation — a pass that opened before the webvie
+  // w attached (resume-triggered compaction) never delivered CompactionStarted, so the refresh batch polls this and s
+  // ynthesizes the card. running=false → build nothing.
   CompactionStateForTab(tabID: string): Promise<CompactionStateView>;
   Balance(): Promise<BalanceInfo>;
   BalanceForTab(tabID: string): Promise<BalanceInfo>;
@@ -1932,15 +1890,13 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   // tl1479: one background job's recent output for the capsule's bash output
   // detail — the non-consuming snapshot read (bash_output's cursor untouched).
   JobOutputForTab(tabID: string, jobID: string): Promise<JobOutputView>;
-  // tl1209: terminate ONE running foreground (synchronous) sub-agent by
-  // transcript ref; the child unwinds with a cancelled outcome while the turn
-  // keeps running. Background jobs keep stopping through CancelJobForTab.
+  // tl1209: terminate ONE running foreground (synchronous) sub-agent by transcript ref; the child unwinds with a canc
+  // elled outcome while the turn keeps running. Background jobs keep stopping through CancelJobForTab.
   CancelSubagentForTab(tabID: string, ref: string): Promise<boolean>;
   ActiveWorkForTab(tabID: string): Promise<ActiveWorkView>;
   BackgroundRuntimes(): Promise<BackgroundRuntimeView[]>;
-  // Task 557: running foreground (synchronous) sub-agents across all tabs and
-  // detached runtimes — the third running-work source next to jobs and the
-  // background runtime list.
+  // Task 557: running foreground (synchronous) sub-agents across all tabs and detached runtimes — the third running-w
+  // ork source next to jobs and the background runtime list.
   RunningSubagents(): Promise<ForegroundSubagentView[]>;
   RevealBackgroundRuntime(tabID: string): Promise<TabMeta>;
   WorkspaceConflictForTab(tabID: string): Promise<WorkspaceConflictView>;
@@ -1971,9 +1927,8 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   SetPluginEnabled(name: string, enabled: boolean): Promise<void>;
   UpdatePlugin(name: string): Promise<string>;
   PluginDoctor(name: string): Promise<PluginView>;
-  // Extension UI (stage 8b2): enumerate handshake-declared extension actions
-  // for the command palette, invoke one, and deliver a form surface's values
-  // (or {cancelled: true} on dismissal) back to the owning sidecar.
+  // Extension UI (stage 8b2): enumerate handshake-declared extension actions for the command palette, invoke one, and
+  // deliver a form surface's values (or {cancelled: true} on dismissal) back to the owning sidecar.
   ExtensionActions(tabID: string): Promise<ExtensionActionView[]>;
   InvokeExtensionAction(tabID: string, name: string, args: Record<string, string>): Promise<string>;
   SubmitExtensionForm(tabID: string, pluginID: string, surfaceID: string, values: Record<string, unknown>): Promise<void>;
@@ -2043,37 +1998,24 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
    *  报错不截断）。契约对齐 desktop App.ReadLocalTextFile（手写声明；桥变更后
    *  regenerate 同步，见 AppBindings 头注）。 */
   ReadLocalTextFile(path: string): Promise<string>;
+  /** tl2573：本地链接目标存在性探针——逐态可区分（旧探针空串不再兼任不存在/无法确认）。契约对齐 desktop App.ResolveLocalLinkTargetForTab（手写契约；桥变更后 regenerate 同步）。 */
+  ResolveLocalLinkTargetForTab(tabID: string, path: string): Promise<LocalLinkTargetView>;
   SavePastedImage(dataUrl: string): Promise<string>;
   SaveClipboardImage(): Promise<string>;
-  /** tl2193：tab 作用域附件落盘/预览读——根=「消息所属 tab 的 workspace
-   *  root」，与 rx 读侧同源（单一真相源）；不再锚后端活动 tab（20261212 启动
-   *  激活竞态曾把 Global 会话的粘贴落进 Harry_Potter 项目目录）。未知 tab /
-   *  无根 tab 拒绝报错，不静默猜测。契约对齐 desktop App.SavePastedImageForTab
-   *  等一族（手写声明；桥变更后 regenerate 同步，见 AppBindings 头注）。 */
+  /** tl2193：tab 作用域附件落盘/预览读——根=「消息所属 tab 的 workspace root」，与 rx 读侧同源（单一真相源）；不再锚后端活动 tab（20261212 启动激活竞态曾把 Global 会话的粘贴落进 Harry_Potter 项目目录）。未知 tab / 无根 tab 拒绝报错，不静默猜测。契约对齐 desktop App.SavePastedImageForTab 等一族（手写声明；桥变更后 regenerate 同步，见 AppBindings 头注）。 */
   SavePastedImageForTab(tabID: string, dataUrl: string): Promise<string>;
   SaveClipboardImageForTab(tabID: string): Promise<string>;
   SavePastedFileForTab(tabID: string, name: string, dataUrl: string): Promise<string>;
   SavePastedAudioForTab(tabID: string, name: string, dataUrl: string): Promise<string>;
   SavePastedVideoForTab(tabID: string, name: string, dataUrl: string): Promise<string>;
-  /** tl2193/153候：截图确认保存的 tab 作用域形态——根=所属 tab 的 workspace
-   *  root（与粘贴链 ForTab 家族同一真相源），未知/无根 tab 报错拒绝不猜测。
-   *  ScreenshotOverlay confirm 有 tabId 时走本槽。 */
+  /** tl2193/153候：截图确认保存的 tab 作用域形态——根=所属 tab 的 workspace root（与粘贴链 ForTab 家族同一真相源），未知/无根 tab 报错拒绝不猜测。ScreenshotOverlay confirm 有 tabId 时走本槽。 */
   SaveScreenshotAttachmentForTab(tabID: string, dataUrl: string): Promise<string>;
   AttachDroppedForTab(tabID: string, path: string): Promise<DroppedItem>;
-  /** tl1441 ③：群聊附件落盘——全局工作区 .reasonix/attachments 锚点（群聊
-   *  无活动工作区可锚，会话附件链落的是当前活动会话的项目目录）；返回绝对
-   *  路径（消息体 @引用需跨工作区可解析）。契约对齐 desktop
-   *  App.SaveChannelAttachment（手写声明；桥变更后 regenerate 同步，见
-   *  AppBindings 头注）。 */
+  /** tl1441 ③：群聊附件落盘——全局工作区 .reasonix/attachments 锚点（群聊无活动工作区可锚，会话附件链落的是当前活动会话的项目目录）；返回绝对路径（消息体 @引用需跨工作区可解析）。契约对齐 desktop App.SaveChannelAttachment（手写声明；桥变更后 regenerate 同步，见 AppBindings 头注）。 */
   SaveChannelAttachment(dataUrl: string): Promise<string>;
-  /** tl1465 D：原生剪贴板图片落群聊附件目录（全局工作区锚点）——粘贴链的
-   *  无文件载荷回退分支（截图工具等 image-hint 剪贴板）此前锚活动会话工作
-   *  区，chip 有预览但群消息引用了群外文件。返回绝对路径，契约对齐 desktop
-   *  App.SaveChannelClipboardImage（手写声明）。 */
+  /** tl1465 D：原生剪贴板图片落群聊附件目录（全局工作区锚点）——粘贴链的无文件载荷回退分支（截图工具等 image-hint 剪贴板）此前锚活动会话工作区，chip 有预览但群消息引用了群外文件。返回绝对路径，契约对齐 desktop App.SaveChannelClipboardImage（手写声明）。 */
   SaveChannelClipboardImage(): Promise<string>;
-  /** tl1441 ③：群聊附件预览读回——只认解析后落在全局工作区
-   *  .reasonix/attachments 内的路径（tl1421 探针惯例，逃出即拒）。契约对齐
-   *  desktop App.ChannelAttachmentDataURL（手写声明）。 */
+  /** tl1441 ③：群聊附件预览读回——只认解析后落在全局工作区 .reasonix/attachments 内的路径（tl1421 探针惯例，逃出即拒）。契约对齐 desktop App.ChannelAttachmentDataURL（手写声明）。 */
   ChannelAttachmentDataURL(path: string): Promise<string>;
   SavePastedFile(name: string, dataUrl: string): Promise<string>;
   /** 任务 1008：音频附件保存（五格式白名单 + 50MB 上限）；手写契约对齐 desktop App.SavePastedAudio（桥变更后 regenerate 同步，见 AppBindings 头注）。 */
@@ -2083,10 +2025,8 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   PickExportFile(defaultFilename: string, mimeType: string): Promise<string>;
   SaveExportFile(path: string, payload: string, base64Encoded: boolean): Promise<void>;
   SaveExportImageFiles(path: string, payloads: string[]): Promise<void>;
-  // tl 1087 desktop screenshot: full-screen capture at the cursor's monitor,
-  // temp-file lifecycle, attachment save, and Ctrl+S file save. Hand-written
-  // contract; backend App methods live in
-  // desktop/screenshot_app.go.
+  // tl 1087 desktop screenshot: full-screen capture at the cursor's monitor, temp-file lifecycle, attachment save, an
+  // d Ctrl+S file save. Hand-written contract; backend App methods live in desktop/screenshot_app.go.
   CaptureScreenshotAtCursor(): Promise<{ path: string; width: number; height: number; x: number; y: number }>;
   /** tl 1088: capture the whole virtual desktop so a selection can span displays. */
   CaptureScreenshotVirtualDesktop(): Promise<{ path: string; width: number; height: number; x: number; y: number }>;
@@ -2127,12 +2067,10 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   SetEffort(level: string): Promise<void>;
   EffortForTab(tabID: string): Promise<EffortInfo>;
   SetEffortForTab(tabID: string, level: string): Promise<void>;
-  // 任务 1151：一个模型引用的 effort 菜单域（子代理 profile 编辑器按选中模型
-  // 渲染档位）；空 ref 解析继承链（agent.subagent_model → 主模型）。
+  // 任务 1151：一个模型引用的 effort 菜单域（子代理 profile 编辑器按选中模型 渲染档位）；空 ref 解析继承链（agent.subagent_model → 主模型）。
   EffortDomainForRef(ref: string): Promise<EffortDomainView>;
-  // ReloadRuntime rebuilds the tab's agent runtime in place (tools, skills,
-  // commands, hooks, providers, MCP servers) via boot.Rebuild, keeping the
-  // session. Busy tabs queue one reload for when they go idle.
+  // ReloadRuntime rebuilds the tab's agent runtime in place (tools, skills, commands, hooks, providers, MCP servers)
+  // via boot.Rebuild, keeping the session. Busy tabs queue one reload for when they go idle.
   ReloadRuntime(tabID: string): Promise<void>;
   Memory(): Promise<MemoryView>;
   MemorySuggestions(): Promise<MemorySuggestionsView>;
@@ -2202,26 +2140,21 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   // Task 257: the full-access (yolo) lab switch. Boot resolves it into the
   // writable-root set and the bash spec — the flip applies on the next restart.
   SetExperimentalFullAccess(enabled: boolean): Promise<void>;
-  // 任务 603: the 工具优化 lab family (edit readBack + evidence gate
-  // linkage). Boot lights the tool surface — restart to apply. 任务 943:
-  // the family split — this setter now only governs the readBack face.
+  // 任务 603: the 工具优化 lab family (edit readBack + evidence gate linkage). Boot lights the tool surface — restart to ap
+  // ply. 任务 943: the family split — this setter now only governs the readBack face.
   SetExperimentalToolOptimizations(enabled: boolean): Promise<void>;
-  // 任务 943: multi_edit injection, split out of the 工具优化 family —
-  // while on, multi_edit joins the model-visible tools. Boot snapshot,
-  // restart to apply.
+  // 任务 943: multi_edit injection, split out of the 工具优化 family — while on, multi_edit joins the model-visible tools.
+  // Boot snapshot, restart to apply.
   SetExperimentalMultiEditInjection(enabled: boolean): Promise<void>;
-  // tl-1218: multi_edit three enhancements (richer error detail / narrowed
-  // evidence-gate collateral / skip-failed batch mode — independent switches,
-  // default off, restart to apply).
+  // tl-1218: multi_edit three enhancements (richer error detail / narrowed evidence-gate collateral / skip-failed bat
+  // ch mode — independent switches, default off, restart to apply).
   SetExperimentalMultiEditErrorDetail(enabled: boolean): Promise<void>;
   SetExperimentalMultiEditEvidenceNarrow(enabled: boolean): Promise<void>;
   SetExperimentalMultiEditSkipFailed(enabled: boolean): Promise<void>;
-  // 任务 979: capability-group disclosure layer (tasks 953/954/955 shared
-  // switch: use_capability group rows + group cards, session_hub L0
-  // aggregation entry, standing-directory group attribution). Boot snapshot,
-  // restart to apply.
-  // Task 789: relaxed edit evidence gate (工具优化 companion; restart to
-  // apply). Task 815: settings-page entry for the registration window.
+  // 任务 979: capability-group disclosure layer (tasks 953/954/955 shared switch: use_capability group rows + group car
+  // ds, session_hub L0 aggregation entry, standing-directory group attribution). Boot snapshot, restart to apply. Tas
+  // k 789: relaxed edit evidence gate (工具优化 companion; restart to apply). Task 815: settings-page entry for the regis
+  // tration window.
   SetExperimentalEditEvidenceRelaxed(enabled: boolean): Promise<void>;
   // Task 254: the auto-resume scope dial ("off" | "goal_autopilot" | "all").
   // Takes effect live; execute reads it when it fires.
@@ -2238,54 +2171,43 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   SetExperimentalTrajectoryView(enabled: boolean): Promise<void>;
   // Task 259: right-dock todo tab + tab visibility/wrap settings (experimental; boot snapshot).
   SetExperimentalTodoSidebar(enabled: boolean): Promise<void>;
-  // Task 495: right-dock subagent tab + default-collapsed ended subagent cards
-  // in deep mode (experimental; boot snapshot).
-  // Task 261: composer history picker + narrowed ArrowUp trigger (experimental; boot snapshot).
+  // Task 495: right-dock subagent tab + default-collapsed ended subagent cards in deep mode (experimental; boot snaps
+  // hot). Task 261: composer history picker + narrowed ArrowUp trigger (experimental; boot snapshot).
   SetExperimentalPromptHistoryPicker(enabled: boolean): Promise<void>;
   // Task 506: tab-strip adaptive compression (tiered width once >8 tabs; re-applied on settings save).
   SetExperimentalTabCompress(enabled: boolean): Promise<void>;
-  // Task 826: left-sidebar / right-dock hover-to-expand (300ms mis-touch
-  // guard, 15s delayed re-collapse of hover-made expansions only;
-  // re-applied on settings save).
+  // Task 826: left-sidebar / right-dock hover-to-expand (300ms mis-touch guard, 15s delayed re-collapse of hover-made
+  // expansions only; re-applied on settings save).
   SetExperimentalSidebarHoverLeft(enabled: boolean): Promise<void>;
   SetExperimentalSidebarHoverRight(enabled: boolean): Promise<void>;
-  // 任务 940: composer 权限选择器形态二选一（off=现按钮组 / on=下拉框；
-  // re-applied on settings save, no restart).
+  // 任务 940: composer 权限选择器形态二选一（off=现按钮组 / on=下拉框； re-applied on settings save, no restart).
   SetExperimentalApprovalSelect(enabled: boolean): Promise<void>;
-  // 任务 959 ①: transcript markdown-table re-flow (off = wide-table layout
-  // unchanged, on = cells wrap to the pane width; re-applied on settings save,
-  // no restart).
-  SetExperimentalTableWrap(enabled: boolean): Promise<void>;
+  // 任务 959 ①（SetExperimentalTableWrap）：tl2594 随开关退役——桥接声明
+  // 已删（Go 侧 App 方法同批删除；生成绑定重新生成后消失）。
   // 任务 959 ②: composer split-pane send-target picker form (off = three
   // button group unchanged, on = dropdown; re-applied on settings save, no
   // restart).
   SetExperimentalSendTargetSelect(enabled: boolean): Promise<void>;
-  // tl 1165: smooth streaming scroll follow (off = instant tail positioning
-  // unchanged, on = native smooth scrollTo behind the DSH ScrollFollow guards;
-  // re-applied on settings save, no restart).
+  // tl 1165: smooth streaming scroll follow (off = instant tail positioning unchanged, on = native smooth scrollTo be
+  // hind the DSH ScrollFollow guards; re-applied on settings save, no restart).
   SetExperimentalSmoothScrollFollow(enabled: boolean): Promise<void>;
-  // 任务 1024: composer 草稿优化（发送左侧改写按钮；re-applied on settings
-  // save, no restart）。
+  // 任务 1024: composer 草稿优化（发送左侧改写按钮；re-applied on settings save, no restart）。
   SetExperimentalDraftRewrite(enabled: boolean): Promise<void>;
-  SetExperimentalEditResend(enabled: boolean): Promise<void>;
+  // tl2595：SetExperimentalEditResend 桥接声明随「运行中编辑重发」实验退役
+  // 删除（Go 侧绑定同笔删）。
   // tl1718: composer 工具组默认折叠（宽窗口同样折叠为单图标，复用既有「⋯
   // 工具」二级菜单；re-applied on settings save, no restart）。
   SetExperimentalComposerToolsFold(enabled: boolean): Promise<void>;
-  // tl1855：SetExperimentalStartupSplash 随撤开关退役（遮罩恒显，件①）。
-  // tl2462：SetStandardContinuation 随常开收口退役（普通对话续跑恒开，
-  // 桥接声明、mock、readback 三层同件摘除）。
-  // tl1741：SetExperimentalWorkflowPanel 随撤开关退役（面板入口常显）。
-  // 任务 934: workflow runs feed — panel 全量拉取（推送走 "workflow:runs"
-  // 运行时通道）与运行中止。
+  // tl1855：SetExperimentalStartupSplash 随撤开关退役（遮罩恒显，件①）。 tl2462：SetStandardContinuation 随常开收口退役（普通对话续跑恒开， 桥接声明、mock、r
+  // eadback 三层同件摘除）。 tl1741：SetExperimentalWorkflowPanel 随撤开关退役（面板入口常显）。 任务 934: workflow runs feed — panel 全量拉取（推送走
+  // "workflow:runs" 运行时通道）与运行中止。
   WorkflowRunsSnapshot(): Promise<WireWorkflowRun[]>;
   WorkflowCancelRun(runId: string): Promise<boolean>;
-  // tl1335: 面板暂停钮——节点边界优雅挂起（在飞节点跑完才生效），run 落
-  // paused 可续态；与停止钮（立即砍）互补。
+  // tl1335: 面板暂停钮——节点边界优雅挂起（在飞节点跑完才生效），run 落 paused 可续态；与停止钮（立即砍）互补。
   WorkflowPauseRun(runId: string): Promise<boolean>;
   // 任务1316: 面板续跑钮——从断点续跑一次 interrupted run（服务侧校验可续性）。
   WorkflowResumeRun(runId: string): Promise<boolean>;
-  // tl1434: 节点详情「工作过程」——只读回放某节点第 occurrence 次（1-based）
-  // 子代理执行的 transcript（服务侧两道归属证明；只读，绝不唤醒子代理会话）。
+  // tl1434: 节点详情「工作过程」——只读回放某节点第 occurrence 次（1-based） 子代理执行的 transcript（服务侧两道归属证明；只读，绝不唤醒子代理会话）。
   ReadWorkflowNodeSubagent(runId: string, nodeId: string, occurrence: number): Promise<HistoryMessage[]>;
   // tl1741：SetExperimentalWorkflowTemplates 随撤开关退役（模板面常开）。
   WorkflowTemplates(): Promise<WorkflowTemplateList>;
@@ -2297,17 +2219,15 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   WorkflowTemplateVersionSource(name: string, version: string): Promise<string>;
   WorkflowTemplateRunPreview(name: string): Promise<WorkflowTemplateRunPreview>;
   WorkflowTemplateRun(name: string): Promise<WorkflowTemplateRunStart>;
-  // tl1300: definition catalogue management (definitions tab) — delete
-  // removes the head file + version history; rename rewrites the document
-  // name and moves the stored file + history. Server-side self-checks the
-  // workflow-templates switch (same write face as save).
+  // tl1300: definition catalogue management (definitions tab) — delete removes the head file + version history; renam
+  // e rewrites the document name and moves the stored file + history. Server-side self-checks the workflow-templates
+  // switch (same write face as save).
   WorkflowTemplateDelete(name: string): Promise<void>;
   WorkflowTemplateRename(name: string, newName: string): Promise<void>;
   // 任务 742: heartbeat background mode (runs park their tab detached after
   // submit; call-time gate, next scheduled run applies it).
   SetExperimentalHeartbeatBackground(enabled: boolean): Promise<void>;
-  // Task 651: tab permission indicator three-mode setting (badge | off |
-  // background; re-applied on settings save).
+  // Task 651: tab permission indicator three-mode setting (badge | off | background; re-applied on settings save).
   SetTabPermissionIndicator(mode: string): Promise<void>;
   // Task 265 lab intake: nil-means-on switches (experimental; boot snapshot).
   SetExperimentalCompactionParallel(enabled: boolean): Promise<void>;
@@ -2323,49 +2243,40 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   SetExperimentalBashHeavyGuard(enabled: boolean): Promise<void>;
   // tl-1166: reasoning-only final repair (ships on; restart to apply).
   SetExperimentalReasoningOnlyContinuation(enabled: boolean): Promise<void>;
-  // tl1487 四组：OpenCode Go 用量「不提供开关、始终打开」——setter 随键退役；
-  // 用量查询保留（baseUrl host 侧白名单，无键时不发网络请求）。
+  // tl1487 四组：OpenCode Go 用量「不提供开关、始终打开」——setter 随键退役； 用量查询保留（baseUrl host 侧白名单，无键时不发网络请求）。
   GetOpenCodeGoUsage(baseUrl: string): Promise<{ tiers: { window: string; percent: number | null; resetsAt: string }[]; note: string }>;
-  // Task 287: provider plan usage (coding/token plan quota). Task 666: the
-  // arg is the visible tab's id — the Go side resolves the provider behind
-  // that tab's CURRENT model (multi-key brands each query their own quota);
-  // anything not plan-capable returns supported:false with zero network I/O.
+  // Task 287: provider plan usage (coding/token plan quota). Task 666: the arg is the visible tab's id — the Go side
+  // resolves the provider behind that tab's CURRENT model (multi-key brands each query their own quota); anything not
+  // plan-capable returns supported:false with zero network I/O.
   GetProviderPlanUsage(tabID?: string): Promise<PlanUsageResult>;
-  // Task 799: which plan family the visible tab's CURRENT model resolves to —
-  // "zhipu" | "kimi" | "minimax" | "opencode-go", or "" = none (zero I/O).
-  // Plan usage cards gate their DOM and polling on this per-family answer.
+  // Task 799: which plan family the visible tab's CURRENT model resolves to — "zhipu" | "kimi" | "minimax" | "opencod
+  // e-go", or "" = none (zero I/O). Plan usage cards gate their DOM and polling on this per-family answer.
   GetActivePlanFamily(tabID?: string): Promise<string>;
   SetExperimentalQuestionSearch(enabled: boolean): Promise<void>;
   SetExperimentalCompletionSummary(enabled: boolean): Promise<void>;
-  // 任务 1006 — 实验室批量开关：Plan=确认前预览（纯读），Apply=单事务写入
-  // （回执带 applied + needsRestart，前端据此给重启两选项）。
+  // 任务 1006 — 实验室批量开关：Plan=确认前预览（纯读），Apply=单事务写入 （回执带 applied + needsRestart，前端据此给重启两选项）。
   LabBulkPlan(scope: string, on: boolean): Promise<LabBulkPlanView>;
   LabBulkApply(scope: string, on: boolean): Promise<LabBulkPlanView>;
-  // Task 342 / tl1901: the WebView2 CDP debug endpoint switch is back (ships
-  // off; endpoint arms at desktop boot — restart to apply). Lives on the
-  // Local-server settings page, below the resident ACP listener.
-  // Task 790: resident ACP listener (lab switch; listener arms at boot).
+  // Task 342 / tl1901: the WebView2 CDP debug endpoint switch is back (ships off; endpoint arms at desktop boot — res
+  // tart to apply). Lives on the Local-server settings page, below the resident ACP listener. Task 790: resident ACP
+  // listener (lab switch; listener arms at boot).
   SetExperimentalCDPDebugPort(enabled: boolean): Promise<void>;
-  // tl2061: the CDP endpoint port preference — 0 = random ephemeral loopback
-  // port (shipped default), 1-65535 = fixed loopback port (occupied falls
-  // back to random with a WARN log). Read once at desktop boot.
+  // tl2061: the CDP endpoint port preference — 0 = random ephemeral loopback port (shipped default), 1-65535 = fixed
+  // loopback port (occupied falls back to random with a WARN log). Read once at desktop boot.
   SetCDPDebugPort(port: number): Promise<void>;
   SetExperimentalACPListen(enabled: boolean): Promise<void>;
   SetACPListenPort(port: number): Promise<void>;
   ACPListenStatus(): Promise<ACPListenStatusView>;
-  // Task 385a: lab 回答风格 — the UI gate, the persisted selection (validates
-  // against outputstyle.List; unknown names reject), and the selector payload
-  // (loadable styles + files that failed to load, surfaced never silent).
-  // 385b: SetOutputStyle also rebuilds the active session immediately and
-  // returns a warning string when the refresh is deferred (streaming turn),
-  // rendered by the settings banner (SetOptimisticWrite pattern).
+  // Task 385a: lab 回答风格 — the UI gate, the persisted selection (validates against outputstyle.List; unknown names rej
+  // ect), and the selector payload (loadable styles + files that failed to load, surfaced never silent). 385b: SetOut
+  // putStyle also rebuilds the active session immediately and returns a warning string when the refresh is deferred (
+  // streaming turn), rendered by the settings banner (SetOptimisticWrite pattern).
   SetExperimentalOutputStyleUI(enabled: boolean): Promise<void>;
   SetOutputStyle(name: string): Promise<string>;
   ListOutputStyles(): Promise<OutputStyleListView>;
-  // Task 770: the user-level output-styles dir for the panel's open-directory
-  // action — highest-priority home convention dir that exists, else the
-  // .reasonix fallback created on demand; pair with RevealPath (FeedbackPanel
-  // 172 pattern; explorer starts detached, never blocks the UI).
+  // Task 770: the user-level output-styles dir for the panel's open-directory action — highest-priority home conventi
+  // on dir that exists, else the .reasonix fallback created on demand; pair with RevealPath (FeedbackPanel 172 patter
+  // n; explorer starts detached, never blocks the UI).
   GetOutputStylesDir(): Promise<string>;
   // Task 262: gates the whole quick-commands surface (experimental; boot snapshot).
   SetExperimentalQuickCommands(enabled: boolean): Promise<void>;
@@ -2394,9 +2305,8 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   SetExperimentalFeedback(enabled: boolean): Promise<void>;
   // Task 172: feedback touchpoint dial (T1 completion + T2 steer); boot snapshot.
   SetExperimentalFeedbackNudge(enabled: boolean): Promise<void>;
-  // tl2493：SetExperimentalLocalServer 桥接声明随入口常显退役（Go 绑定方法
-  // 已删，声明回潮=对偶钉红）。
-  // Task 846: change-data-home lab card gate (experimental; wizard write path re-checks).
+  // tl2493：SetExperimentalLocalServer 桥接声明随入口常显退役（Go 绑定方法 已删，声明回潮=对偶钉红）。 Task 846: change-data-home lab card gate (ex
+  // perimental; wizard write path re-checks).
   SetExperimentalHomePointer(enabled: boolean): Promise<void>;
   // tl-1174: cold-session transcript zstd archive gate (experimental; sweep reads per tick).
   SetExperimentalJsonlZstd(enabled: boolean): Promise<void>;
@@ -2415,25 +2325,21 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   SetColdCacheCompactIdleMinutes(minutes: number): Promise<void>;
   // Task 60: Trace-as-State compaction (experimental).
   SetExperimentalTraceAsState(enabled: boolean): Promise<void>;
-  // tl2462：SetStalledIntentNudge 随常开收口退役（stalled 修复经续跑闸恒开）。
-  // tl1835：goalMode 激活确认弹窗开关（goal_budget_confirm，默认关）+
-  // 默认 goal token 预算（goal_token_budget，裸 token——M 换算只在 UI 层）。
-  // ForTab 变体在持久化之外把新预算 mirror 进该 tab 的运行中 controller，
-  // 确认弹窗用；设置页行用无 tab 的 config-only 变体。
+  // tl2462：SetStalledIntentNudge 随常开收口退役（stalled 修复经续跑闸恒开）。 tl1835：goalMode 激活确认弹窗开关（goal_budget_confirm，默认关）+ 默认 goa
+  // l token 预算（goal_token_budget，裸 token——M 换算只在 UI 层）。 ForTab 变体在持久化之外把新预算 mirror 进该 tab 的运行中 controller， 确认弹窗用；设置页行
+  // 用无 tab 的 config-only 变体。
   SetGoalBudgetConfirm(enabled: boolean): Promise<void>;
   SetGoalTokenBudget(tokens: number): Promise<void>;
   SetGoalTokenBudgetForTab(tabId: string, tokens: number): Promise<void>;
   // Task 801: decision-pattern extraction + solidification (experimental).
   SetExperimentalDecisionPatterns(enabled: boolean): Promise<void>;
-  // tl1772: injection-layering companion switch (experimental; the injection
-  // face reads config live per submission, so a flip applies on the next
-  // autopilot message; off = legacy full-content injection byte-for-byte).
+  // tl1772: injection-layering companion switch (experimental; the injection face reads config live per submission, s
+  // o a flip applies on the next autopilot message; off = legacy full-content injection byte-for-byte).
   SetExperimentalDecisionPatternsLayered(enabled: boolean): Promise<void>;
   // tl1193b: plan-E pinned standing-tier index mode (experimental; boot
   // resolves the saved switch, so a flip applies on restart).
   SetExperimentalPinnedIndex(enabled: boolean): Promise<void>;
-  // tl1733: 记忆注入瘦身 (experimental; boot resolves the saved switch, so a
-  // flip applies on restart).
+  // tl1733: 记忆注入瘦身 (experimental; boot resolves the saved switch, so a flip applies on restart).
   SetMemoryIndexSlim(enabled: boolean): Promise<void>;
   // Task 801: solidified decision-patterns file location (empty = default
   // global-workspace/docs/decision-patterns.md; must be a .md path).
@@ -2459,12 +2365,10 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   PerfTimeSeries(windowMinutes: number): Promise<PerfTimeSeriesView>;
   SampleHeapBreakdown(): Promise<HeapBreakdownView>;
   HeapBreakdownPath(): Promise<string>;
-  // tl1456 资源管理器：一次按需读内存总览+本产品形态进程表（面板开着才轮询，
-  // 关闭即零成本——Go 侧无采样器无定时器）。
+  // tl1456 资源管理器：一次按需读内存总览+本产品形态进程表（面板开着才轮询， 关闭即零成本——Go 侧无采样器无定时器）。
   ResourceSnapshot(): Promise<ResourceSnapshotView>;
-  // 任务 517 → tl1816: the merged safety/cost master switch retired — the
-  // fine-grained sub-switch declarations below are the only surface.
-  // 任务 722: fine-grained safety/cost sub-switch overrides.
+  // 任务 517 → tl1816: the merged safety/cost master switch retired — the fine-grained sub-switch declarations below ar
+  // e the only surface. 任务 722: fine-grained safety/cost sub-switch overrides.
   SetSafetyIdleTerminate(enabled: boolean): Promise<void>;
   SetSafetyLoopStreakNote(enabled: boolean): Promise<void>;
   SetSafetyEventWaitRecheck(enabled: boolean): Promise<void>;
@@ -2473,13 +2377,11 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   // 任务 727: heartbeat session rotation — bridge heartbeat-rotation.json enabled.
   HeartbeatRotationStatus(): Promise<{ enabled: boolean; path: string; err: string }>;
   SetHeartbeatRotationEnabled(enabled: boolean): Promise<void>;
-  // Task 449: the merged orphan switch (folds task 244 B5 lease reclaim +
-  // B4 recovery sweep). The two pre-449 setters stay declared because the
-  // generated bindings still export them; both delegate to the merged key.
+  // Task 449: the merged orphan switch (folds task 244 B5 lease reclaim + B4 recovery sweep). The two pre-449 setters
+  // stay declared because the generated bindings still export them; both delegate to the merged key.
   SetExperimentalOrphanHandling(enabled: boolean): Promise<void>;
   SetExperimentalOrphanLeaseReclaim(enabled: boolean): Promise<void>;
   SetExperimentalRecoveryOrphanSweep(enabled: boolean): Promise<void>;
-  SetSessionCollabHopLimit(limit: number): Promise<void>;
   // Task 308-O4: detached idle runtime release threshold (minutes; 0 = never).
   SetDetachedIdleReleaseMinutes(minutes: number): Promise<void>;
   // tl1286: GC-strategy dial (0 = follow the Go default, equivalent to 100;
@@ -2495,10 +2397,8 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   OpenLogDir(): Promise<void>;
   // tl2113: package local logs + diagnostics snapshots into a zip under export-log/.
   ExportLogs(): Promise<string>;
-  // ── tl1746 phase 1: 任务面板只读直读（tasklist.db mode=ro）──────────
-  // 手写契约（wails generate 产物已核）：path 空串 = 内置默认库；refresh=true
-  // 绕过 30s 总览缓存（面板手动刷新按钮）。只读红线：Go 侧 DSN 恒 mode=ro、
-  // 仅 SELECT/PRAGMA 读——写仍走 tl.py（SSOT），本契约不提供任何写方法。
+  // ── tl1746 phase 1: 任务面板只读直读（tasklist.db mode=ro）────────── 手写契约（wails generate 产物已核）：path 空串 = 内置默认库；refresh=true
+  // 绕过 30s 总览缓存（面板手动刷新按钮）。只读红线：Go 侧 DSN 恒 mode=ro、 仅 SELECT/PRAGMA 读——写仍走 tl.py（SSOT），本契约不提供任何写方法。
   GetTasklistOverview(path: string, refresh: boolean): Promise<TasklistOverview>;
   QueryTasks(path: string, filters: TasklistQueryFilters): Promise<TasklistQueryResult>;
   TestTasklistDB(path: string): Promise<TestTasklistDBResult>;
@@ -2508,10 +2408,8 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   // tl1775: 在系统默认浏览器打开 tl.py export 静态看板（非阻塞、无终端窗口）。
   OpenTasklistBoard(path: string): Promise<TasklistBoardOpenResult>;
   SetTasklistDBPath(path: string): Promise<void>;
-  // ── tl2159 批1：详情弹窗 + 写通道（tl.py 子进程）─────────────────
-  // 写语义 SSOT 仍是 tl.py（8 态/prio_mark 归一/changelog）；本契约只暴露
-  // 白名单化的字段保存入口——Go 侧子进程拼装、枚举校验、哈希冲突拒写
-  // （护栏2）、stderr 原文回传（护栏3）都在 tasklist_write.go。
+  // ── tl2159 批1：详情弹窗 + 写通道（tl.py 子进程）───────────────── 写语义 SSOT 仍是 tl.py（8 态/prio_mark 归一/changelog）；本契约只暴露 白名单化的字段保
+  // 存入口——Go 侧子进程拼装、枚举校验、哈希冲突拒写 （护栏2）、stderr 原文回传（护栏3）都在 tasklist_write.go。
   GetTasklistTaskDetail(path: string, num: number): Promise<TasklistTaskDetail>;
   SaveTasklistTask(req: TasklistTaskSaveRequest): Promise<TasklistTaskSaveResult>;
   /** tl2160 第10项：面板内新建（tl.py add 通道；编号自增语义单点在 tl.py）。 */
@@ -2519,16 +2417,14 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   ProbeTasklistWrite(): Promise<TasklistWriteProbe>;
   /** tl2420：versions 表全量（pack 倒序）——目标版本列/筛选下拉数据源。 */
   ListTasklistVersions(path: string): Promise<TasklistVersionsResult>;
-  // tl1796 r2：SetExperimentalAutopilotComposer 随撤开关退役（autopilot 档
-  // 恒显）——生成面与手写契约同步收口，_CheckGenToApp 防漂移面两侧一致。
-  // Task 173: the collaboration panel gates (settings → 实验特性 → 跨会话通信).
+  // tl1796 r2：SetExperimentalAutopilotComposer 随撤开关退役（autopilot 档 恒显）——生成面与手写契约同步收口，_CheckGenToApp 防漂移面两侧一致。 Task 173
+  // : the collaboration panel gates (settings → 实验特性 → 跨会话通信).
   SetSessionCollabGates(allowDelete: boolean, allowRequireReply: boolean, allowReadTail: boolean, allowCreate: boolean, allowSteer: boolean, dailySendLimit: number): Promise<void>;
   // Task 264: background-woken sessions stay out of the tab bar (detached
   // stand-up; delivery unchanged). Live per drain pass — no restart needed.
   SetSessionCollabBackground(enabled: boolean): Promise<void>;
-  // Task 530: turn-closure reply reminder dial (boot snapshot; restart to
-  // apply). Reminds once per require_reply mail still unanswered at a clean
-  // turn close.
+  // Task 530: turn-closure reply reminder dial (boot snapshot; restart to apply). Reminds once per require_reply mail
+  // still unanswered at a clean turn close.
   SetSessionCollabReplyNudge(enabled: boolean): Promise<void>;
   // Task 309: mailbox defaults for talk_to_session (idempotency default,
   // read-receipt default, default delivery channel).
@@ -2545,31 +2441,26 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   SetColdBatchCompactIdleHours(hours: number): Promise<void>;
   SetColdBatchCompactMinBytes(bytes: number): Promise<void>;
   CompactColdSessionsForProject(workspaceRoot: string): Promise<void>;
-  // tl2038: the Global-view (whole-library) batch entry — waves of ≤5 with a
-  // pause between waves; an unarmed compact model serves by the conversation
-  // model (tl2036 R4 口径) instead of refusing.
+  // tl2038: the Global-view (whole-library) batch entry — waves of ≤5 with a pause between waves; an unarmed compact
+  // model serves by the conversation model (tl2036 R4 口径) instead of refusing.
   CompactColdSessionsGlobal(): Promise<void>;
   // Task 318: lab internal optimizations (three switches + cooldown minutes).
   SetExperimentalHighSpeedModel(enabled: boolean): Promise<void>;
-  // Task 468: provider-level high-speed mark (ProviderView.highSpeedModels).
-  // The model dialog saves through the provider save chain; this is the
-  // direct setter (tests / programmatic callers).
+  // Task 468: provider-level high-speed mark (ProviderView.highSpeedModels). The model dialog saves through the provi
+  // der save chain; this is the direct setter (tests / programmatic callers).
   SetProviderModelHighSpeed(provider: string, model: string, enabled: boolean): Promise<void>;
   SetExperimentalProactiveCompact(enabled: boolean): Promise<void>;
   SetProactiveCompactCooldownMinutes(minutes: number): Promise<void>;
-  // tl1787 件⑤/A: tl1397/tl1419 ranges 主动局部压缩族的设置面写通道（此前
-  // 只有 config 键，设置页点击无桥=写不进）。
+  // tl1787 件⑤/A: tl1397/tl1419 ranges 主动局部压缩族的设置面写通道（此前 只有 config 键，设置页点击无桥=写不进）。
   SetExperimentalRangesCompact(enabled: boolean): Promise<void>;
   SetExperimentalModelRangesCompact(enabled: boolean): Promise<void>;
   SetModelRangesFoldWindowMinutes(minutes: number): Promise<void>;
   SetModelRangesFoldWindowMax(maxFolds: number): Promise<void>;
-  // tl1957/tl1992: ranges 组卡两控件写通道——折叠阈值（0=默认，钳 [20K,100K]）
-  // 与拒绝冷却轮数（0=默认，钳 [1,20]）。tl1992: SetRangesFoldReminderVeto
+  // tl1957/tl1992: ranges 组卡两控件写通道——折叠阈值（0=默认，钳 [20K,100K]） 与拒绝冷却轮数（0=默认，钳 [1,20]）。tl1992: SetRangesFoldReminderVeto
   // 退役（模型始终有选择权）。
   SetRangesFoldThresholdTokens(tokens: number): Promise<void>;
   SetRangesVetoCooldownTurns(turns: number): Promise<void>;
-  // tl1787 续作: pre-repair 分叉后台元信息拼接开关（events idle sweep 独立
-  // pass；默认关）。
+  // tl1787 续作: pre-repair 分叉后台元信息拼接开关（events idle sweep 独立 pass；默认关）。
   SetExperimentalPrepairAutosplice(enabled: boolean): Promise<void>;
   /** tl2024: checkpoint 外部改动漂移检测开关（读侧提示，默认关）。 */
   SetExperimentalCheckpointDrift(enabled: boolean): Promise<void>;
@@ -2600,8 +2491,7 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   ListAddressableSessions(): Promise<{ contactId: string; purpose?: string; title?: string; topicId?: string; sessionPath: string; scope?: string; workspaceRoot?: string; open: boolean }[]>;
   // 938: hover/编辑弹窗按需读一个会话登记的职责（sidecar purpose；缺失=空串）。
   GetSessionPurpose(sessionPath: string): Promise<string>;
-  // tl2033: hover 卡按需读一个会话的上次实测上下文长度（context_baseline sidecar
-  // 记录，tl1570 落盘口径；无实测/新会话=null，前端显「暂无实测数据」不冒充）。
+  // tl2033: hover 卡按需读一个会话的上次实测上下文长度（context_baseline sidecar 记录，tl1570 落盘口径；无实测/新会话=null，前端显「暂无实测数据」不冒充）。
   GetSessionContextBaseline(sessionPath: string): Promise<{ promptTokens: number; completionTokens: number; coveredChars: number; imageTokens: number; providerName: string; modelRef: string; sampledAtMs: number } | null>;
   // 938: 「编辑职责」弹窗保存（空串=清除登记；identity/duties 结构化字段不动）。
   SetSessionPurpose(sessionPath: string, purpose: string): Promise<void>;
@@ -2616,9 +2506,8 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   ClearFeedbackEntries(): Promise<void>;
   // Task 172: the inbox directory (created when missing) for the panel's open-folder action.
   GetFeedbackInboxPath(): Promise<string>;
-  // Task 320: cross-session inbox panel — every call answers a
-  // revision-stamped snapshot (contract ①), so dismiss/decide/retention
-  // return the NEW state directly.
+  // Task 320: cross-session inbox panel — every call answers a revision-stamped snapshot (contract ①), so dismiss/dec
+  // ide/retention return the NEW state directly.
   ListCollabMail(bucket: string, from: string, to: string, state: string, limit: number, includeDismissed: boolean, order: string): Promise<CollabMailSnapshotView>;
   /** tl1696: 派发四态面板的读面——全机发件日志聚合（读持久层，重启仍在）。 */
   ListCollabSentMail(limit: number): Promise<CollabSentDispatchSnapshot>;
@@ -2643,25 +2532,19 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   DeleteCollabMail(ids: string[]): Promise<CollabMailSnapshotView>;
   /** 任务 856 ②: 清空全部——物理清空全部留档（含已处理），返回移除数与新快照。 */
   ClearAllCollabMail(): Promise<CollabInboxCleanNowView>;
-  // 任务 856 ③: 对话链读口（方案 B）——仅会话↔会话点对点信聚合（human 端点
-  // 与频道信不出现，v2 返工口径）；回放旧→新、只读。
+  // 任务 856 ③: 对话链读口（方案 B）——仅会话↔会话点对点信聚合（human 端点 与频道信不出现，v2 返工口径）；回放旧→新、只读。
   ListCollabDirectChains(limit: number): Promise<CollabDirectChainSnapshotView>;
   ReadCollabDirectChain(pairId: string, limit: number): Promise<CollabDirectChainReadView>;
-  // 任务 409: 群聊式协作视图（只读观察窗）— 聚合通讯录/共享忙闲判定/任务卡/
-  // 已投递往来，全部现有数据源，无新协议。
+  // 任务 409: 群聊式协作视图（只读观察窗）— 聚合通讯录/共享忙闲判定/任务卡/ 已投递往来，全部现有数据源，无新协议。
   GetCollabViewOverview(): Promise<CollabViewOverviewView>;
   ListCollabChannels(): Promise<CollabChannelView[]>;
   ReadCollabChannel(ref: string, limit: number): Promise<CollabChannelReadView>;
-  // 任务 419: 运行日志读口（单会话多 agent 流水线的运行记录/花名册/时间线/产物
-  // 投影；签名以 desktop/run_journal_app.go 为准）。Degraded reads return the
-  // empty shape WITH error set — the panel can say "journal unavailable"
-  // instead of pretending the history is empty.
+  // 任务 419: 运行日志读口（单会话多 agent 流水线的运行记录/花名册/时间线/产物 投影；签名以 desktop/run_journal_app.go 为准）。Degraded reads return the emp
+  // ty shape WITH error set — the panel can say "journal unavailable" instead of pretending the history is empty.
   ListRunJournalRuns(parentSession: string, limit: number): Promise<RunJournalRunListResult>;
   GetRunJournalRunDetail(runID: string): Promise<RunJournalRunDetailResult>;
-  // 任务 802: 群聊微信级 UI 的绑定面（803 wails API 族 + 802 撤回口）。
-  // 签名以 desktop/collab_channel_app.go / collab_channel_cancel_app.go 为准：
-  // ref 一律接受群名或群 id；join/invite/remove 返回更新后的 Channel 免二次拉取；
-  // ChannelMessagesForHuman 读到即标记 human 已读（UI 可见即已读）。
+  // 任务 802: 群聊微信级 UI 的绑定面（803 wails API 族 + 802 撤回口）。 签名以 desktop/collab_channel_app.go / collab_channel_cancel_app.g
+  // o 为准： ref 一律接受群名或群 id；join/invite/remove 返回更新后的 Channel 免二次拉取； ChannelMessagesForHuman 读到即标记 human 已读（UI 可见即已读）。
   ChannelCreateForHuman(name: string, topic: string, hourlyLimit: number): Promise<CollabChannelView>;
   ChannelJoinHuman(ref: string): Promise<CollabChannelView>;
   ChannelLeaveHuman(ref: string): Promise<void>;
@@ -2770,9 +2653,8 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   SetCompactRatio(ratio: number): Promise<void>;
   SetReasoningLanguage(lang: string): Promise<void>;
   SetTrayLocale(locale: "en" | "zh" | "zh-TW"): Promise<void>;
-  // SetBypass is the legacy Wails name for YOLO/full-access tool auto-approval
-  // (ask questions and plan approvals still wait; deny rules still apply).
-  // Runtime-only.
+  // SetBypass is the legacy Wails name for YOLO/full-access tool auto-approval (ask questions and plan approvals stil
+  // l wait; deny rules still apply). Runtime-only.
   SetBypass(on: boolean): Promise<void>;
   Version(): Promise<string>;
   /** Build timestamp stamped by the build script; shown under the version (task: update confirmation). */
@@ -2801,36 +2683,29 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   HomeMigrationResetToDefault(): Promise<void>;
   NeedsOnboarding(): Promise<boolean>;
   ConnectKey(apiKey: string): Promise<string>;
-  // Crash overlay "Send report" (desktop/crash_app.go): scrubs user paths, attaches
-  // version/os/arch, POSTs to the collection endpoint. Only ever sent on user click.
-  // tl2262: with no configured crash_report_endpoint this archives the report
-  // into the local pending queue instead — no network request is attempted.
+  // Crash overlay "Send report" (desktop/crash_app.go): scrubs user paths, attaches version/os/arch, POSTs to the col
+  // lection endpoint. Only ever sent on user click. tl2262: with no configured crash_report_endpoint this archives th
+  // e report into the local pending queue instead — no network request is attempted.
   ReportCrash(kind: string, detail: string): Promise<void>;
-  // tl2262: whether any crash-report upload path can fire (config
-  // crash_report_endpoint set). False — the default — greys the lab mock send
-  // button out; every backend path fails closed regardless of the UI.
-  // Optional: absent on backends older than tl2262.
+  // tl2262: whether any crash-report upload path can fire (config crash_report_endpoint set). False — the default — g
+  // reys the lab mock send button out; every backend path fails closed regardless of the UI. Optional: absent on back
+  // ends older than tl2262.
   CrashReportEndpointConfigured?(): Promise<boolean>;
-  // Task 642 lab mock-crash drill (desktop/crash_mock.go): runs the synthetic
-  // report through the same real channel, queueing it in crash-pending on
-  // upload failure. Returns "uploaded" or "queued" so the UI can say which leg
-  // the drill exercised. Optional: absent on backends older than 642.
+  // Task 642 lab mock-crash drill (desktop/crash_mock.go): runs the synthetic report through the same real channel, q
+  // ueueing it in crash-pending on upload failure. Returns "uploaded" or "queued" so the UI can say which leg the dri
+  // ll exercised. Optional: absent on backends older than 642.
   ReportMockCrash?(kind: string, detail: string): Promise<string>;
   // Task 618: diagnostics-settings view of the local crash-pending queue so a
   // stuck upstream (count pinned at capacity) is visible to the user.
   CrashPendingDiagnostics(): Promise<CrashPendingDiagnosticsReport>;
-  // Task 617 route B: one-click analysis. Availability probes the route-B
-  // prerequisites (source checkout / gh auth) without side effects;
-  // workspaceReady is informational only (task 687: the analysis self-hosts in
-  // a fresh Global-scope tab — task 672: it never files under the active
-  // project — so no live workspace is required). StartCrashAnalysis opens that
-  // tab and submits the analysis instruction there. Returns a short summary on
-  // success.
+  // Task 617 route B: one-click analysis. Availability probes the route-B prerequisites (source checkout / gh auth) w
+  // ithout side effects; workspaceReady is informational only (task 687: the analysis self-hosts in a fresh Global-sc
+  // ope tab — task 672: it never files under the active project — so no live workspace is required). StartCrashAnalys
+  // is opens that tab and submits the analysis instruction there. Returns a short summary on success.
   CrashAnalysisAvailability(): Promise<CrashAnalysisAvailabilityReport>;
   StartCrashAnalysis(kind: string, detail: string): Promise<string>;
-  // Task 663 gap ①/⑥: the hang face of the same analysis family. Availability
-  // probes the active session's doctor responsiveness verdict; Start refuses
-  // explicitly unless the verdict is a hang state.
+  // Task 663 gap ①/⑥: the hang face of the same analysis family. Availability probes the active session's doctor resp
+  // onsiveness verdict; Start refuses explicitly unless the verdict is a hang state.
   HangAnalysisAvailability(): Promise<HangAnalysisAvailabilityReport>;
   StartHangAnalysis(): Promise<string>;
   // Task 663 gap ②: progress read model for the analysis poller (the overlay
@@ -2839,8 +2714,7 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   // Task 663 gap ④: the boot-time pending-crash snapshot behind the startup
   // analysis entry (survives flushPendingCrash shipping or dropping the files).
   PendingCrashSnapshot(): Promise<PendingCrashSnapshotReport>;
-  // 任务 1051: 横幅「清空」—— 真删本地待上报的崩溃报告（队列目录 + legacy 文件），
-  // 一次性告别 14 天保留期内每次启动重弹；返回删掉的报告数。
+  // 任务 1051: 横幅「清空」—— 真删本地待上报的崩溃报告（队列目录 + legacy 文件）， 一次性告别 14 天保留期内每次启动重弹；返回删掉的报告数。
   ClearPendingCrashReports(): Promise<number>;
   RecordUIPerf(signals: Record<string, string>): Promise<void>;
   ListTabs(): Promise<TabMeta[]>;
@@ -2865,9 +2739,8 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   OpenTopicSession(scope: string, workspaceRoot: string, topicID: string, sessionPath: string): Promise<TabMeta>;
   EnsureBlankTab(scope: string, workspaceRoot: string): Promise<TabMeta>;
   ActivateTopic(scope: string, workspaceRoot: string, topicID: string, sessionPath: string): Promise<TabMeta>;
-  // Two-phase ticketed topic activation (supersedes ActivateTopic for topic
-  // navigation): returns a ticket after the surface switch; completion lands
-  // on the "topic:activation" channel.
+  // Two-phase ticketed topic activation (supersedes ActivateTopic for topic navigation): returns a ticket after the s
+  // urface switch; completion lands on the "topic:activation" channel.
   StartTopicActivation(req: TopicActivationRequest): Promise<TopicActivationTicket>;
   EnsureBlankSurface(scope: string, workspaceRoot: string): Promise<TabMeta>;
   SetActiveTab(tabID: string): Promise<void>;
@@ -3018,15 +2891,12 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   UnpinFileForTab: typeof GeneratedApp.UnpinFileForTab;
 
 }
-// Compile-time drift check. Exclude<A, B> extracts keys in A that are missing
-// from B. If that set is non-empty, AssertNever<non-never> fails with
-// "Type 'X' does not satisfy the constraint 'never'".
-// _CheckGenToApp errors mean a generated Go method has no TS counterpart.
-// These compare method *names* only; full signature checking isn't possible here
-// because local types (types.ts) use plain interfaces while generated types
-// (models.ts) use classes with a convertValues prototype method. The structural
-// mismatch would produce false positives. Method-arity and parameter-order drift
-// are caught at the call sites by tsc when components invoke app.<method>(...).
+// Compile-time drift check. Exclude<A, B> extracts keys in A that are missing from B. If that set is non-empty, Asser
+// tNever<non-never> fails with "Type 'X' does not satisfy the constraint 'never'". _CheckGenToApp errors mean a gener
+// ated Go method has no TS counterpart. These compare method *names* only; full signature checking isn't possible her
+// e because local types (types.ts) use plain interfaces while generated types (models.ts) use classes with a convertV
+// alues prototype method. The structural mismatch would produce false positives. Method-arity and parameter-order dri
+// ft are caught at the call sites by tsc when components invoke app.<method>(...).
 type AssertNever<T extends never> = T;
 type GeneratedAppKeys = keyof typeof GeneratedApp;
 type GeneratedAppMissing =
@@ -3070,10 +2940,9 @@ const UNCAUGHT_ERROR_PREFIX_RE = /^Uncaught(?:\s+\(in promise\))?(?:\s+\w*Error)
 const WAILS_IPC_CONNECTING_RE = /Failed to execute 'send' on 'WebSocket': Still in CONNECTING state/i;
 const WAILS_IPC_NULL_SEND_RE = /Cannot read properties of null \(reading 'send'\)/i;
 
-// Resolve the Wails binding at CALL time, not module-load time: in dev the Wails
-// runtime can inject window.go AFTER this module first evaluates, so snapshotting
-// once would pin the browser mock for the whole session (and show fake data — the
-// dev mock's model list leaking into the real app was exactly this bug).
+// Resolve the Wails binding at CALL time, not module-load time: in dev the Wails runtime can inject window.go AFTER t
+// his module first evaluates, so snapshotting once would pin the browser mock for the whole session (and show fake da
+// ta — the dev mock's model list leaking into the real app was exactly this bug).
 function realApp(): AppBindings | undefined {
   return typeof window !== "undefined" ? window.go?.main?.App : undefined;
 }
@@ -3148,9 +3017,8 @@ export function __emitMockTerminalExit(event: TerminalExitEvent): void {
   mockTerminalExitListeners.forEach((listener) => listener(event));
 }
 
-// onUpdaterProgress subscribes to the auto-updater's progress events (a separate
-// channel from the agent stream); returns an unsubscribe. Must match the event
-// name emitted in desktop/updater_app.go.
+// onUpdaterProgress subscribes to the auto-updater's progress events (a separate channel from the agent stream); retu
+// rns an unsubscribe. Must match the event name emitted in desktop/updater_app.go.
 export function onUpdaterProgress(cb: (p: UpdateProgress) => void): () => void {
   if (realApp() && typeof window !== "undefined" && window.runtime) {
     return window.runtime.EventsOn("updater:progress", (p) => cb(p as UpdateProgress));
@@ -3245,16 +3113,14 @@ export function installWailsNonFileDragErrorSuppression(): () => void {
   };
 }
 
-// onFilesDropped subscribes to native OS file drops landing on the composer (the
-// --wails-drop-target element); the callback gets the dropped files' absolute
-// paths. No-op in the browser dev mock, where the runtime is absent.
+// onFilesDropped subscribes to native OS file drops landing on the composer (the --wails-drop-target element); the ca
+// llback gets the dropped files' absolute paths. No-op in the browser dev mock, where the runtime is absent.
 export function onFilesDropped(cb: (paths: string[]) => void): () => void {
   const rt = typeof window !== "undefined" ? window.runtime : undefined;
   if (!rt?.OnFileDrop) return () => {};
 
-  // Wails' internal ResolveFilePaths throws when a non-file object (e.g. the
-  // window icon) is dragged onto the webview. The error is uncaught and crashes
-  // the app. Intercept it here so only real file drops reach the callback.
+  // Wails' internal ResolveFilePaths throws when a non-file object (e.g. the window icon) is dragged onto the webview
+  // . The error is uncaught and crashes the app. Intercept it here so only real file drops reach the callback.
   const uninstallDragSuppression = installWailsNonFileDragErrorSuppression();
 
   rt.OnFileDrop((_x, _y, paths) => {
@@ -3266,11 +3132,9 @@ export function onFilesDropped(cb: (paths: string[]) => void): () => void {
   };
 }
 
-// onReady subscribes to the agent:ready event fired when boot.Build completes.
-// The frontend re-fetches Meta/Context/History when this lands.
-// onRuntimeRebuilt fires when a tab's controller is replaced in place
-// (model/effort/token-mode switch, clear-while-running). The rebuilt
-// controller restarts prompt ids, so per-tab id-keyed state must reset.
+// onReady subscribes to the agent:ready event fired when boot.Build completes. The frontend re-fetches Meta/Context/H
+// istory when this lands. onRuntimeRebuilt fires when a tab's controller is replaced in place (model/effort/token-mod
+// e switch, clear-while-running). The rebuilt controller restarts prompt ids, so per-tab id-keyed state must reset.
 export function onRuntimeRebuilt(cb: (tabId?: string, runtimeEpoch?: string) => void): () => void {
   if (realApp() && typeof window !== "undefined" && window.runtime) {
     return window.runtime.EventsOn("runtime:rebuilt", (tabId?: unknown, runtimeEpoch?: unknown) =>
@@ -3283,12 +3147,10 @@ export function onRuntimeRebuilt(cb: (tabId?: string, runtimeEpoch?: string) => 
   return () => {};
 }
 
-// onEffortApplying fires when an effort switch took the fallback rebuild path
-// (task 1301): the composer shows the "applying reasoning effort" transition
-// beside the effort control. Since tl1388 the rebuild runs in the background
-// (the call returns at once), so the transition stays up until the rebuild's
-// runtime:rebuilt fence or the effort:settled event clears it. The fast
-// paths never emit, so normal sessions never see the transition.
+// onEffortApplying fires when an effort switch took the fallback rebuild path (task 1301): the composer shows the "ap
+// plying reasoning effort" transition beside the effort control. Since tl1388 the rebuild runs in the background (the
+// call returns at once), so the transition stays up until the rebuild's runtime:rebuilt fence or the effort:settled e
+// vent clears it. The fast paths never emit, so normal sessions never see the transition.
 export function onEffortApplying(cb: (tabId?: string) => void): () => void {
   if (realApp() && typeof window !== "undefined" && window.runtime) {
     return window.runtime.EventsOn("effort:applying", (tabId?: unknown) =>
@@ -3298,12 +3160,10 @@ export function onEffortApplying(cb: (tabId?: string) => void): () => void {
   return () => {};
 }
 
-// onEffortSettled fires when a tab's background effort rebuild finished one
-// way or another (tl1388): the swap's runtime:rebuilt fence is the primary
-// clear, but an exit that never swaps — the switch turned out already
-// applied, or the rebuild failed — emits no fence and would leave the
-// "applying reasoning effort" transition lit forever. This event is that
-// exit's settle signal; the listener clears unconditionally.
+// onEffortSettled fires when a tab's background effort rebuild finished one way or another (tl1388): the swap's runti
+// me:rebuilt fence is the primary clear, but an exit that never swaps — the switch turned out already applied, or the
+// rebuild failed — emits no fence and would leave the "applying reasoning effort" transition lit forever. This event
+// is that exit's settle signal; the listener clears unconditionally.
 export function onEffortSettled(cb: (tabId?: string) => void): () => void {
   if (realApp() && typeof window !== "undefined" && window.runtime) {
     return window.runtime.EventsOn("effort:settled", (tabId?: unknown) =>
@@ -3313,12 +3173,10 @@ export function onEffortSettled(cb: (tabId?: string) => void): () => void {
   return () => {};
 }
 
-// onModelApplying fires when a model switch took the fallback rebuild path
-// (tl1389, the effort seam carried to the model side): the composer shows
-// the "applying model" transition beside the switcher until the
-// SetModelForTab call settles (the settled tab:meta push and the
-// runtime:rebuilt fence clear it). The fast paths never emit, so normal
-// sessions never see the transition.
+// onModelApplying fires when a model switch took the fallback rebuild path (tl1389, the effort seam carried to the mo
+// del side): the composer shows the "applying model" transition beside the switcher until the SetModelForTab call set
+// tles (the settled tab:meta push and the runtime:rebuilt fence clear it). The fast paths never emit, so normal sessi
+// ons never see the transition.
 export function onModelApplying(cb: (tabId?: string) => void): () => void {
   if (realApp() && typeof window !== "undefined" && window.runtime) {
     return window.runtime.EventsOn("model:applying", (tabId?: unknown) =>
@@ -3328,8 +3186,7 @@ export function onModelApplying(cb: (tabId?: string) => void): () => void {
   return () => {};
 }
 
-// tl2001: one row of the cold-batch compact result list (mirrors the Go
-// coldBatchSessionResult shape).
+// tl2001: one row of the cold-batch compact result list (mirrors the Go coldBatchSessionResult shape).
 export interface ColdBatchCompactSessionResult {
   path: string;
   title: string;
@@ -3340,9 +3197,8 @@ export interface ColdBatchCompactSessionResult {
   durationMs?: number;
 }
 
-// tl2001: terminal payload of the project cold-batch compact (mirrors the Go
-// coldBatchCompactDonePayload shape) — counts, the serving compact model,
-// the per-session result list and the batch's billable request count.
+// tl2001: terminal payload of the project cold-batch compact (mirrors the Go coldBatchCompactDonePayload shape) — cou
+// nts, the serving compact model, the per-session result list and the batch's billable request count.
 export interface ColdBatchCompactDonePayload {
   workspaceRoot: string;
   compacted: number;
@@ -3354,9 +3210,8 @@ export interface ColdBatchCompactDonePayload {
   usageRequests: number;
 }
 
-// onColdBatchCompactDone fires when the project cold-batch compact finishes
-// (tl2001): the batch runs in the background after the context-menu click,
-// so this event is the only summary channel. Fired exactly once per batch.
+// onColdBatchCompactDone fires when the project cold-batch compact finishes (tl2001): the batch runs in the backgroun
+// d after the context-menu click, so this event is the only summary channel. Fired exactly once per batch.
 export function onColdBatchCompactDone(cb: (payload: ColdBatchCompactDonePayload) => void): () => void {
   if (realApp() && typeof window !== "undefined" && window.runtime) {
     return window.runtime.EventsOn("coldBatchCompact:done", (payload?: unknown) =>
@@ -3382,14 +3237,11 @@ export function onProjectTreeChanged(cb: () => void): () => void {
   return () => {};
 }
 
-// 任务 619: the backend emits "tabs:restored" once the persisted tab skeleton
-// (desktop-tabs.json) is published — ListTabs then carries every restored
-// tab's title, long before any controller build finishes. The frontend uses
-// it to render the tab bar immediately instead of waiting for agent:ready.
-// No dev-mock fire: in mock mode the tab list is already static.
-// tl153候选（启动激活竞态根治）: the payload carries the backend's authoritative
-// activeTabID ({activeTabId}) so the frontend can discard any in-flight
-// remembered-tab provisional choice and re-align to the single source of truth.
+// 任务 619: the backend emits "tabs:restored" once the persisted tab skeleton (desktop-tabs.json) is published — ListTa
+// bs then carries every restored tab's title, long before any controller build finishes. The frontend uses it to rend
+// er the tab bar immediately instead of waiting for agent:ready. No dev-mock fire: in mock mode the tab list is alrea
+// dy static. tl153候选（启动激活竞态根治）: the payload carries the backend's authoritative activeTabID ({activeTabId}) so the fr
+// ontend can discard any in-flight remembered-tab provisional choice and re-align to the single source of truth.
 export interface TabsRestoredEvent {
   activeTabId?: string;
 }
@@ -3408,11 +3260,9 @@ export function onTabsRestored(cb: (event: TabsRestoredEvent) => void): () => vo
   return () => {};
 }
 
-// Task 688: the backend emits "tab:backend-activated" when it opens AND
-// activates a tab outside any frontend navigation (today: the one-click
-// analysis family). The frontend follows it with the same navigation a tab
-// click takes, so the content area moves to the new tab instead of staying on
-// the previous conversation.
+// Task 688: the backend emits "tab:backend-activated" when it opens AND activates a tab outside any frontend navigati
+// on (today: the one-click analysis family). The frontend follows it with the same navigation a tab click takes, so t
+// he content area moves to the new tab instead of staying on the previous conversation.
 export interface BackendTabActivatedEvent {
   tabId: string;
   reason: string;
@@ -3430,9 +3280,8 @@ export function onBackendTabActivated(cb: (event: BackendTabActivatedEvent) => v
   return () => {};
 }
 
-// onTopicActivation subscribes to the "topic:activation" channel carrying the
-// lifecycle of ticketed StartTopicActivation requests (starting/ready/failed/
-// cancelled). Returns an unsubscribe.
+// onTopicActivation subscribes to the "topic:activation" channel carrying the lifecycle of ticketed StartTopicActivat
+// ion requests (starting/ready/failed/ cancelled). Returns an unsubscribe.
 export function onTopicActivation(cb: (event: TopicActivationEvent) => void): () => void {
   if (realApp() && typeof window !== "undefined" && window.runtime) {
     return window.runtime.EventsOn("topic:activation", (payload?: unknown) => {
@@ -3443,9 +3292,8 @@ export function onTopicActivation(cb: (event: TopicActivationEvent) => void): ()
   return () => mockTopicActivationListeners.delete(cb);
 }
 
-// onTabMeta subscribes to the "tab:meta" channel: a full refreshed Meta pushed
-// after the backend recomputes the expensive MetaForTab fields (git branch,
-// image-input capability) in the background.
+// onTabMeta subscribes to the "tab:meta" channel: a full refreshed Meta pushed after the backend recomputes the expen
+// sive MetaForTab fields (git branch, image-input capability) in the background.
 export function onTabMeta(cb: (event: TabMetaRefreshEvent) => void): () => void {
   if (realApp() && typeof window !== "undefined" && window.runtime) {
     return window.runtime.EventsOn("tab:meta", (payload?: unknown) => {
@@ -3470,11 +3318,9 @@ export function onSessionRecovered(cb: (payload: SessionRecoveryEvent) => void):
   return () => {};
 }
 
-// 任务991: the background-tab ask reminder. The backend fires this only when
-// an AskRequest provably lands on a non-active tab; waitMs is the same-source
-// auto-decide window (0 = attended ask, toast persists until answered or
-// dismissed), so the toast expires with the decision instead of racing a
-// hardcoded copy of it.
+// 任务991: the background-tab ask reminder. The backend fires this only when an AskRequest provably lands on a non-acti
+// ve tab; waitMs is the same-source auto-decide window (0 = attended ask, toast persists until answered or dismissed)
+// , so the toast expires with the decision instead of racing a hardcoded copy of it.
 export interface AskBackgroundNotice {
   tabId: string;
   askId: string;
@@ -3494,12 +3340,10 @@ export function onSessionActiveVersionChanged(cb: (payload: SessionRecoveryEvent
   return window.runtime.EventsOn("session:active-version-changed", (payload?: unknown) => cb((payload ?? {}) as SessionRecoveryEvent));
 }
 
-// tl1402: the versions panel's synthesis/merge rewrites the main transcript in
-// place; the backend emits this once per successful run (the merge path from
-// recovery_consolidate.go, the synthesis path from recovery_head_synthesize.go).
-// Open tabs holding mainPath reload their transcript projection instead of
-// serving the pre-synthesis in-memory snapshot (the 20261105 "opened
-// conversation looks like it lost its history" report).
+// tl1402: the versions panel's synthesis/merge rewrites the main transcript in place; the backend emits this once per
+// successful run (the merge path from recovery_consolidate.go, the synthesis path from recovery_head_synthesize.go).
+// Open tabs holding mainPath reload their transcript projection instead of serving the pre-synthesis in-memory snapsh
+// ot (the 20261105 "opened conversation looks like it lost its history" report).
 export interface SessionConsolidatedEvent {
   mainPath?: string;
 }
@@ -3537,8 +3381,7 @@ export function onRemoteServer(cb: (s: RemoteServerView) => void): () => void {
   return registerMockRemoteListener("server", cb as (v: unknown) => void);
 }
 
-// Mock event fan-out so browser-dev and tsx tests can drive remote:* events
-// without a Wails runtime.
+// Mock event fan-out so browser-dev and tsx tests can drive remote:* events without a Wails runtime.
 type MockRemoteChannel = "status" | "forwards" | "server";
 const mockRemoteListeners: Record<MockRemoteChannel, Set<(v: unknown) => void>> = {
   status: new Set(),
@@ -3650,10 +3493,9 @@ export const app: AppBindings = new Proxy({} as AppBindings, {
   },
 });
 
-// tl1417: one subscription per runtime channel feeding the activity lane with
-// the event kind (agent:event) or the channel name — never the payload. Taps
-// are installed once, by the performance monitor, and only when the Wails
-// runtime is present; the dev mock has no runtime and gets nothing.
+// tl1417: one subscription per runtime channel feeding the activity lane with the event kind (agent:event) or the cha
+// nnel name — never the payload. Taps are installed once, by the performance monitor, and only when the Wails runtime
+// is present; the dev mock has no runtime and gets nothing.
 const ACTIVITY_TAP_CHANNELS = [
   "agent:ready", "ask:background", "effort:applying", "effort:settled", "model:applying", "project-tree:changed",
   "remote:forwards", "remote:server", "remote:status", "runtime:rebuilt", "session:active-version-changed",
@@ -3683,9 +3525,8 @@ export function resetStreamActivityTapForTest(): void {
   streamActivityTapInstalled = false;
 }
 
-// openExternal opens a URL in the system browser (so links in rendered markdown
-// don't navigate the webview away from the app). Falls back to window.open in the
-// browser dev mock.
+// openExternal opens a URL in the system browser (so links in rendered markdown don't navigate the webview away from
+// the app). Falls back to window.open in the browser dev mock.
 export function openExternal(url: string): void {
   if (typeof window !== "undefined" && window.runtime?.BrowserOpenURL) {
     window.runtime.BrowserOpenURL(url);

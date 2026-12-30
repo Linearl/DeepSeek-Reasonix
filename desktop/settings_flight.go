@@ -184,8 +184,8 @@ func (a *App) settingsViewBuild() SettingsView {
 		ExperimentalSidebarHoverRight: cfg.Desktop.ExperimentalSidebarHoverRight,
 		// 任务 940: composer permission-tier picker form readback (two-view lesson).
 		ExperimentalApprovalSelect: cfg.Desktop.ExperimentalApprovalSelect,
-		// 任务 959 ①: transcript table re-flow readback (two-view lesson).
-		ExperimentalTableWrap: cfg.Desktop.ExperimentalTableWrap,
+		// 任务 959 ①（transcript table re-flow）：tl2594 随开关退役，Settings()
+		// 视图不再携带该字段（换行恒开）。
 		// 任务 959 ②: send-target picker form readback (two-view lesson).
 		ExperimentalSendTargetSelect: cfg.Desktop.ExperimentalSendTargetSelect,
 		// tl 1165: smooth streaming scroll follow readback (two-view lesson).
@@ -220,13 +220,13 @@ func (a *App) settingsViewBuild() SettingsView {
 		// tl1957/tl1992: 阈值 + 拒绝冷却轮数读数（与 view 装配点同字段集）。
 		RangesFoldThresholdTokens: cfg.Agent.RangesFoldThresholdTokens,
 		RangesVetoCooldownTurns:   cfg.Agent.RangesVetoCooldownTurns,
-		// Task 385a: lab 回答风格 gate + persisted output_style readback.
-		// tl1901: CDP debug-port switch readback rides the same block (ships
-		// off; the Local-server section renders the stored value verbatim).
+		// tl1901/tl2061：本地服务页回显保存的 CDP 开关和端口。
 		ExperimentalCDPDebugPort: cfg.Desktop.ExperimentalCDPDebugPort,
-		// tl2061: the port preference rides with it
-		// （包143 manage 簇二刷 M1 随件：settings 拆包滚合丢失补回）.
-		CDPDebugPort:              cfg.Desktop.CDPDebugPort,
+		CDPDebugPort:             cfg.Desktop.CDPDebugPort,
+		// tl2493：ACP 回显已保存的配置，实际监听状态由 ACPListenStatus 提供。
+		ExperimentalACPListen: cfg.Desktop.ExperimentalACPListen,
+		ACPListenPort:         cfg.Desktop.ACPListenPort,
+		// Task 385a: lab 回答风格 gate + persisted output_style readback.
 		ExperimentalOutputStyleUI: cfg.Desktop.ExperimentalOutputStyleUI,
 		OutputStyle:               cfg.Agent.OutputStyle,
 		// Task 231: managed-path pre-approval readback (five default-false flags).
@@ -268,8 +268,7 @@ func (a *App) settingsViewBuild() SettingsView {
 		ExperimentalMemoryIndexSlim: cfg.Agent.ExperimentalMemoryIndexSlim,
 		// 任务 1024: composer 草稿优化（改写按钮）lab switch readback.
 		ExperimentalDraftRewrite: cfg.Agent.ExperimentalDraftRewrite,
-		// tl1544: 运行中编辑回溯重发 lab switch readback.
-		ExperimentalEditResend: cfg.Agent.ExperimentalEditResend,
+		// tl2595：ExperimentalEditResend readback 随「运行中编辑重发」实验退役删除。
 		// tl1718: composer tools fold lab switch readback.
 		ExperimentalComposerToolsFold: cfg.Desktop.ExperimentalComposerToolsFold,
 		// tl 1105: 中断自动续轮 readback.
@@ -292,7 +291,6 @@ func (a *App) settingsViewBuild() SettingsView {
 		PerfMonitorIntervalSeconds:     cfg.Desktop.PerfMonitorIntervalSeconds,
 		PerfMonitorHeapHighThresholdMB: settingsview.PerfMonitorHeapHighThresholdForView(cfg),
 		PerfMonitorHeapKept:            settingsview.PerfMonitorHeapKeptForView(cfg),
-		SessionCollabHopLimit:          cfg.Desktop.SessionCollabHopLimit,
 		DetachedIdleReleaseMinutes:     cfg.Desktop.DetachedIdleReleaseMinutes,
 		GCPercent:                      gctune.GCPercentForView(cfg),
 		// tl 1097: 告警日志时间/大小档位 readback（启动快照）。
@@ -337,9 +335,9 @@ func (a *App) settingsViewBuild() SettingsView {
 		ProactiveCompactCooldownMinutes: cfg.Agent.ProactiveCompactCooldownMinutes,
 		// tl2053 B2：视图装配随字段退役删除（两能力恒开）。
 		// tl1817: MiMo TTS transport gate readback (click-time live read).
-		ExperimentalMimoTts:       cfg.Desktop.ExperimentalMimoTts,
+		ExperimentalMimoTts: cfg.Desktop.ExperimentalMimoTts,
 		// tl2473: generate_image registration gate readback (boot snapshot).
-		ExperimentalImageGen:      cfg.Desktop.ExperimentalImageGen,
+		ExperimentalImageGen: cfg.Desktop.ExperimentalImageGen,
 		// tl2528: generate_speech registration gate readback (boot snapshot).
 		ExperimentalTTS:           cfg.Desktop.ExperimentalTTS,
 		ExperimentalHomePointer:   cfg.Desktop.ExperimentalHomePointer,

@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"log/slog"
 	"time"
 
@@ -60,15 +61,28 @@ func (c *Controller) noTurnOutcome() cancelTurnOutcome {
 // fast path (context cancel is a no-op the second time) and, at worst, emits
 // one redundant TurnCancelling status.
 func (c *Controller) Cancel() {
+	c.CancelFrom(CancelSourceUnspecified)
+}
+
+// CancelFrom is Cancel with the caller's origin attached to the cancel log
+// line (tl2602 D1): the summary line used to read "cancel requested" with no
+// way to tell a stop press from a remote stop, a new submission interrupting
+// the running turn, or a self-heal. source is a stable snake_case token, never
+// free-form text. Behavior is byte-identical to Cancel.
+func (c *Controller) CancelFrom(source string) {
 	c.promptResolveMu.Lock()
-	turnID, cancelled, outcome := c.cancelTurnLocked()
+	turnID, cancelled, outcome := c.cancelTurnFromLocked(source)
 	c.promptResolveMu.Unlock()
 	c.finishCancel(turnID, cancelled, outcome)
 }
 
 // cancelLocked is Cancel for callers that already hold promptResolveMu.
 func (c *Controller) cancelLocked() {
-	turnID, cancelled, outcome := c.cancelTurnLocked()
+	c.cancelLockedFrom(CancelSourceUnspecified)
+}
+
+func (c *Controller) cancelLockedFrom(source string) {
+	turnID, cancelled, outcome := c.cancelTurnFromLocked(source)
 	c.finishCancel(turnID, cancelled, outcome)
 }
 
@@ -78,17 +92,81 @@ func (c *Controller) cancelLocked() {
 // A torn-down context returns the coded no-turn receipt (tl1304 ③) instead
 // of silently pretending a cancel happened.
 func (c *Controller) cancelTurnLocked() (string, bool, cancelTurnOutcome) {
+	return c.cancelTurnFromLocked(CancelSourceUnspecified)
+}
+
+func (c *Controller) cancelTurnFromLocked(source string) (string, bool, cancelTurnOutcome) {
 	c.mu.Lock()
-	cancel := c.cancel
-	ledgerRef := c.turnEventLedger() // c.mu → ledger-holding-registry order (see admission_guard.go)
-	if cancel != nil {
-		c.canceling = true
-		c.cancelingSince = time.Now()
-		// tl2094 诊断锚（fence 生命周期·等待开始）: normal path logs too —
-		// the held-for story joins on this line + the completion clear line.
-		slog.Info("control: cancel requested (canceling armed)",
-			"generation", c.turnGeneration)
+	if c.cancel == nil {
+		c.mu.Unlock()
+		return "", false, c.noTurnOutcome()
 	}
+	target := c.captureCancelLocked(source)
+	c.mu.Unlock()
+	c.signalCancel(target)
+	return target.turnID, true, cancelTurnLive
+}
+
+type turnCancel struct {
+	cancel            context.CancelFunc
+	turnID            string
+	epoch, generation uint64
+	// source names who requested the cancel (tl2602 D1); see CancelFrom.
+	source string
+}
+
+func (c *Controller) captureCancelLocked(source string) turnCancel {
+	if c.stopLevel == StopLevelNone {
+		c.armStopEscalationLocked()
+	}
+	c.canceling = true
+	c.cancelingSince = time.Now()
+	return turnCancel{c.cancel, c.stopTurn.id, c.stopTurn.epoch, c.turnGeneration, source}
+}
+
+// CancelSource* name every origin that can end a turn's context (tl2602 D1).
+// The desktop and control callers pass these to CancelFrom so the summary
+// "cancel requested" line answers "who cancelled" without log archaeology.
+const (
+	CancelSourceUnspecified         = "unspecified"
+	CancelSourceStopButton          = "stop_button"
+	CancelSourceRemoteSession       = "remote_session_stop"
+	CancelSourceRemoteDevice        = "remote_device_takeover"
+	CancelSourceNewSubmission       = "new_submission_interrupt"
+	CancelSourceStallHeal           = "stall_self_heal"
+	CancelSourceRestartUpdate       = "restart_update_gate"
+	CancelSourceSessionClear        = "session_clear"
+	CancelSourceSessionDelete       = "session_delete"
+	CancelSourceArchiveTopic        = "archive_topic"
+	CancelSourceCloseTab            = "close_tab"
+	CancelSourceAcknowledge         = "acknowledge_prompts"
+	CancelSourceDetachRelease       = "detached_idle_release"
+	CancelSourceDetachWall          = "detached_heartbeat_wall_clock"
+	CancelSourceTabEvict            = "tab_evict"
+	CancelSourceInboxDiscard        = "inbox_discard"
+	CancelSourcePreflightStallAbort = "preflight_stall_abort"
+)
+
+// logCancelSource names the origin for the cancel paths that cancel the turn
+// context directly instead of through signalCancel (tl2602 D1).
+func logCancelSource(source string) {
+	slog.Info("control: cancel requested (direct turn context cancel)", "source", source)
+}
+
+// cancelTurnForNewSubmission is the Claude Code-style interrupt of a running
+// turn by a new submission (tl2602 D1): cancels the turn context under c.mu
+// and names the origin, which this path never used to log at all.
+func (c *Controller) cancelTurnForNewSubmission() {
+	if c.cancel == nil {
+		return
+	}
+	logCancelSource(CancelSourceNewSubmission)
+	c.cancel()
+}
+
+// Caller holds promptResolveMu only. No host lock spans inbox IO or callbacks.
+func (c *Controller) signalCancel(target turnCancel) {
+	slog.Info("control: cancel requested (canceling armed)", "generation", target.generation, "source", target.source)
 	// tl1357 形态②（cancel 不丢引导）：在 cancel() 信号发出【之前】快照本回合
 	// 已受理（steer_accepted）的持久 steer 行。取消后的 unwind 会跑 agent 的
 	// flushSteerQueue，把未消费行的 loader 再拉一遍（把行翻成 steer_consumed）
@@ -97,27 +175,22 @@ func (c *Controller) cancelTurnLocked() (string, bool, cancelTurnOutcome) {
 	// ConvertIntent follow-up），这些消息回到重放队列，按 FIFO 作为下一轮
 	// 输入被派发，不再依赖 desktop 侧任何内存队列存活。用户 Stop / 停止升级 /
 	// 跨会话 stop 钩子都汇入本入口，语义自动对齐；watchdog abort 路径
-	// （maybeAbortPreflightStalledTurn）在更早处已自带同款武装，canceling 位
-	// 保证两者不会双写。正常完成不经过本入口，「steer 迟到」既有语义
+	// （maybeAbortPreflightStalledTurn）也走本入口，canceling 位避免双写。
+	// 正常完成不经过本入口，「steer 迟到」既有语义
 	// （Uncertain 人工检视，防 #7045 过期指令重放）保持不变。
-	requeueGeneration := c.turnGeneration
-	c.mu.Unlock()
-	if cancel == nil {
-		outcome := cancelTurnIdle
-		if ledgerRef != nil && ledgerRef.LastActivityAt() > 0 {
-			outcome = cancelTurnFinished
-		}
-		return "", false, outcome
+	c.armTurnSteerRequeue(target.generation, target.epoch)
+	target.cancel()
+	c.mu.Lock()
+	if target.epoch != c.stopTurn.epoch {
+		c.mu.Unlock()
+		return
 	}
-	c.armSteerRequeue(requeueGeneration)
-	turnID := ""
-	if ledgerRef != nil {
-		turnID = ledgerRef.ActiveTurnID()
-	}
-	cancel()
-	c.promptOwner.CancelAll()
+	cancels := c.promptOwner.takeCancels()
 	c.approval.clearAll()
-	return turnID, true, cancelTurnLive
+	c.mu.Unlock()
+	for _, cancel := range cancels {
+		_ = cancel()
+	}
 }
 
 // logNoTurnStopReceipt is the tl1304 ③ coded receipt for a stop that found no
@@ -134,16 +207,6 @@ func (c *Controller) finishCancel(turnID string, cancelled bool, outcome cancelT
 	defer c.refreshRuntimeState(event.Event{})
 	if cancelled {
 		c.emitTurnStatus(event.TurnCancelling, turnID)
-		// tl1514 面一: every LIVE cancel opens the escalation ladder, not just
-		// the CancelStop entry. A plain Cancel() (cli/acp/bot/serve transports,
-		// and any host surface that predates the escalation entry) used to sit
-		// at L1 forever when the turn ignored the graceful cancel: no 30s 保底
-		// timer existed on this entry, so the automatic grace→force escalation
-		// never came (the tl1514 field shape: 点停止后回合永不收敛). The guard
-		// inside armStopEscalation keeps the CancelStop L1 path single-armed.
-		// finishGuardedTurn resets the ladder at turn end (controller.go 任务
-		// 461-P7 block), so a turn that ends normally drops the armed state.
-		c.armStopEscalation()
 		return
 	}
 	// tl1304 ③: the no-turn stop is an honest, coded receipt + mirror refresh

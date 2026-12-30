@@ -546,3 +546,28 @@ func readAudit(t *testing.T, s *Server) string {
 	}
 	return string(b)
 }
+
+func TestBusMCPHopLimitStillAppliesToSharedMail(t *testing.T) {
+	dir := t.TempDir()
+	bus, err := New(Config{Enabled: true, Roles: map[string]string{"dev": testTokenDev}, MailDir: dir, HopLimit: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	msg := sessioncollab.MailMessage{From: "sc_peer", To: "zcode-dev", ThreadID: "msg_parent", Body: "relay", Hop: 3}
+	if _, err := bus.mail.Deliver(ctx, msg); err != nil {
+		t.Fatal(err)
+	}
+	msg.Hop++
+	if _, err := bus.mail.Deliver(ctx, msg); !errors.Is(err, sessioncollab.ErrHopLimit) {
+		t.Fatalf("fourth hop: %v", err)
+	}
+	// A row already on the shared stream must also be refused at claim.
+	if _, err := sessioncollab.NewSessionMailStore(dir).Deliver(ctx, msg); err != nil {
+		t.Fatal(err)
+	}
+	pending, refused, err := bus.mail.Claim(ctx, msg.To)
+	if err != nil || len(pending) != 1 || pending[0].Hop != 3 || len(refused) != 1 || refused[0].Hop != 4 {
+		t.Fatalf("pending=%v refused=%v err=%v", pending, refused, err)
+	}
+}

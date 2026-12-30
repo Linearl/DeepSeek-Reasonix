@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"reasonix/internal/config"
 	"reasonix/internal/sessioncollab"
 	"reasonix/internal/tool"
 )
@@ -139,5 +141,23 @@ func TestTalkToSessionDirectoryBeatsBusContact(t *testing.T) {
 	}
 	if !strings.Contains(out, "zed session") {
 		t.Fatalf("delivered_to must name the directory session, not the bus contact: %s", out)
+	}
+}
+
+func TestTalkToSessionBusUsesIndependentHopLimit(t *testing.T) {
+	t.Setenv("REASONIX_HOME", t.TempDir())
+	if err := os.WriteFile(config.UserConfigPath(), []byte("[serve.bus_mcp]\nhop_limit = 3\n[agent]\nsession_collab_hop_limit = 1000\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	tool, from := busToolFor(t, dir, []string{"zcode-dev"})
+	mail := sessioncollab.NewSessionMailStore(filepath.Join(dir, "mail"))
+	parent, err := mail.Deliver(context.Background(), sessioncollab.MailMessage{From: "zcode-dev", To: from, Body: "bus"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = tool.Execute(context.Background(), []byte(`{"to":"zcode-dev","message":"reply","hop":4,"thread_id":"`+parent.ID+`"}`))
+	if err == nil || !strings.Contains(err.Error(), "max 3") {
+		t.Fatalf("bus fourth hop: %v", err)
 	}
 }

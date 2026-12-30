@@ -31,6 +31,41 @@ func (f *fakeTabBridgeTL2516) TabPromptDetail(tabID, requestID string) TabBridge
 	return f.detailResp
 }
 
+func TestGatewayPromptDetailTargetTL2520(t *testing.T) {
+	for _, state := range []string{"pending", "resolved"} {
+		row := TabPromptDetailResponse{TabID: "t1", RequestID: "7", State: state,
+			BindVersion: "writer#3", SessionPath: "C:/a+b", TurnID: "turn-1"}
+		if state == "resolved" {
+			row.Decision = "approved"
+		}
+		do := newTabsTestGatewayTL2516(t, &fakeTabBridgeTL2516{detailResp: TabBridgeResponse{Payload: row}})
+		for _, tc := range []struct {
+			query string
+			code  string
+		}{
+			{"expectedBindVersion=writer%233&expectedSessionPath=C%3A%2Fa%2Bb&expectedTurnId=turn-1", ""},
+			{"expectedBindVersion=writer%232", "bind_conflict"},
+			{"expectedSessionPath=C%3A%2Fa+b", "bind_conflict"},
+			{"expectedTurnId=turn-2", "turn_changed"},
+			{"expectedTurnId=turn-1&expectedTurnId=turn-2", "turn_changed"},
+		} {
+			res, body := do(http.MethodGet, "/tabs/t1/prompts/7?"+tc.query)
+			var got map[string]any
+			if err := json.Unmarshal([]byte(body), &got); err != nil {
+				t.Fatal(err)
+			}
+			if tc.code == "" {
+				if res.StatusCode != http.StatusOK || got["state"] != state || got["turnId"] != row.TurnID ||
+					got["sessionPath"] != row.SessionPath || got["bindVersion"] != row.BindVersion {
+					t.Fatalf("%s %s = %d %s", state, tc.query, res.StatusCode, body)
+				}
+			} else if res.StatusCode != http.StatusConflict || got["code"] != tc.code || got["decision"] != nil {
+				t.Fatalf("%s %s = %d %s, want conflict %s without decision", state, tc.query, res.StatusCode, body, tc.code)
+			}
+		}
+	}
+}
+
 // newTabsTestGatewayTL2516 starts an authed test server and returns a do
 // helper (method, path) → (response, body).
 func newTabsTestGatewayTL2516(t *testing.T, bridge TabBridge) func(string, string) (*http.Response, string) {

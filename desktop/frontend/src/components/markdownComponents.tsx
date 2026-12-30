@@ -86,6 +86,12 @@ function PlainMarkdownBlock({ text }: { text: string }) {
   );
 }
 
+// tl2573: link facts marked on the HAST element by the remark passes, read
+// here so the component never has to guess them from a sanitised href.
+function hastFlag(node: { properties?: Record<string, unknown> } | undefined, key: string): boolean {
+  return node?.properties?.[key] === true || node?.properties?.[key] === "true";
+}
+
 // The components map is shared by the main-thread react-markdown renderer
 // (streaming path) and the worker-parsed block renderer (history path), so
 // both produce byte-identical DOM for the same document.
@@ -122,7 +128,15 @@ export function createComponents(plainStatusBlocks: boolean): Components {
       }
       return <code className="md-code">{children}</code>;
     },
-    a: ({ href, children }) => <RichMarkdownLink href={href}>{children}</RichMarkdownLink>,
+    a: ({ href, children, node }) => (
+      <RichMarkdownLink
+        href={href}
+        emptyTarget={hastFlag(node, "dataLinkEmptyTarget")}
+        auto={hastFlag(node, "dataLinkAuto")}
+      >
+        {children}
+      </RichMarkdownLink>
+    ),
     img: ({ src, alt, title }) => <MarkdownImage src={src} alt={alt} title={title} />,
   };
 }

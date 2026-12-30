@@ -132,7 +132,6 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
           // 用户报障：设置搜索无结果）在此，卡内行键零豁免（tl2069 测试⑥
           // 全量闭包守护）。
           searchKeys: [
-            "settings.sessionCollab.hopLimit",
             "settings.sessionCollabBackground",
             "settings.sessionCollabGates",
             "settings.sessionCollabGates.allowDelete",
@@ -449,8 +448,9 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
         // 300ms 防误触 + 离开 15s 延时折叠，只回收 hover 自动展开的）。
         // 任务 940：composer 权限选择器形态二选一行入卡（默认关=现按钮组，
         // 开=zcode 同款下拉框省空间）。
-        // 任务 959 ①：对话表格按栏宽自动换行入卡为成员行（940 先例，默认
-        // 关=宽表横滚布局不变）。
+        // 任务 959 ①：对话表格按栏宽自动换行入卡为成员行（940 先例）。
+        // tl2594：tableWrap 成员行与灯键随开关退役出卡（换行恒开，10→9）。
+        // tl2595：editResend 成员行与灯键随「运行中编辑重发」实验退役出卡（9→8）。
         {
           id: "viewLayout",
           labelKey: "settings.viewLayout",
@@ -460,7 +460,7 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
           // 性组「运行可观测」卡，704 定位即「可观测性视图」）；灯键随迁出。
           // tl1718：composerToolsFold（工具组默认折叠）键与成员行入卡
           // （940/959「版面占用形态」先例；与 yaml 同构同值）。
-          onKeys: ["experimentalSplitView", "experimentalSidebarHoverLeft", "experimentalSidebarHoverRight", "experimentalApprovalSelect", "experimentalTableWrap", "experimentalSendTargetSelect", "experimentalSmoothScrollFollow", "experimentalDraftRewrite", "experimentalEditResend", "experimentalComposerToolsFold"],
+          onKeys: ["experimentalSplitView", "experimentalSidebarHoverLeft", "experimentalSidebarHoverRight", "experimentalApprovalSelect", "experimentalSendTargetSelect", "experimentalSmoothScrollFollow", "experimentalDraftRewrite", "experimentalComposerToolsFold"],
           members: [
             // tl1265 第2轮（2026-11-13 拍板 dec-73872eee136e22de）：可选→推荐。
             { id: "splitView", labelKey: "settings.splitView", tier: "recommended" },
@@ -469,8 +469,7 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
             { id: "sidebarHoverLeft", labelKey: "settings.sidebarHoverLeft", tier: "recommended" },
             { id: "sidebarHoverRight", labelKey: "settings.sidebarHoverRight", tier: "recommended" },
             { id: "approvalSelect", labelKey: "settings.approvalSelect", tier: "recommended" },
-            // 任务 959 ①：对话表格按栏宽自动换行（默认关=宽表横滚不变）。
-            { id: "tableWrap", labelKey: "settings.tableWrap", tier: "recommended" },
+            // 任务 959 ①（tableWrap）：tl2594 随开关退役，成员行已出卡。
             // 任务 959 ②：发送目标选择器形态二选一（默认关=三按钮组）。
             // tl1487 二组③：开启态下拉框位置改分栏下方（渲染面 Composer）。
             { id: "sendTargetSelect", labelKey: "settings.sendTargetSelect", tier: "optional" },
@@ -480,11 +479,8 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
             // 任务 1024：composer 草稿优化（默认关=改写按钮不出现、布局零变化）。
             // tl1487 二组④：可选→推荐。
             { id: "draftRewrite", labelKey: "settings.draftRewrite", tier: "recommended" },
-            // tl1544：运行中编辑历史消息回溯重发（默认关=运行中编辑入口维持
-            // 拒绝现状；回合后 rewind 链零变化）。
-            // tl1569 第4轮（2026-12-11 拍板 dec-63c3c85b04a1e611）：可选→推荐
-            // （11-24 采样点确证开启 17 天 ≥14，三面零报障）。
-            { id: "editResend", labelKey: "settings.editResend", tier: "recommended" },
+            // tl2595：editResend 成员行随「运行中编辑重发」实验退役出卡
+            // （运行中编辑恒拒绝，键消亡）。
             // tl1718：工具组默认折叠——宽窗口同样保持折叠为单图标，工具全集
             // 在既有「⋯ 工具」二级菜单查看（复用窄宽折叠形态与入口，菜单本体
             // 零改动）。默认关=折叠仍只由宽度驱动（铁律 2）；保存即换态免重启。

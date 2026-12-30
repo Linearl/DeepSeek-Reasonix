@@ -101,10 +101,8 @@ export interface SettingsView {
   // 任务 940: composer permission-tier picker form (button group vs compact
   // dropdown); default off, pure frontend gate — settings save re-applies.
   experimentalApprovalSelect?: boolean;
-  // 任务 959 ①: transcript markdown-table re-flow (off = wide-table
-  // horizontal scroll unchanged, on = cells wrap to the pane width);
-  // default off, pure frontend gate — settings save re-applies.
-  experimentalTableWrap?: boolean;
+  // 任务 959 ①（experimentalTableWrap）：tl2594 随开关退役——视图不再携带
+  // 该字段（换行恒开；旧 false 不得经视图回灌）。
   // 任务 959 ②: composer split-pane send-target picker form (button group
   // vs dropdown, task-940 mechanism reused); default off, pure frontend
   // gate — settings save re-applies.
@@ -243,9 +241,8 @@ export interface SettingsView {
   // 任务 1024: composer 草稿优化（改写按钮）lab switch (default off; 铁律 2
   // —— off = 无按钮、布局零变化)。
   experimentalDraftRewrite?: boolean;
-  // tl1544: 运行中编辑历史消息回溯重发 lab switch (default off; off = 运行中
-  // 编辑入口维持现状拒绝，回合后链零变化)。
-  experimentalEditResend?: boolean;
+  // tl2595：experimentalEditResend 字段随「运行中编辑重发」实验退役删除
+  // （运行中编辑恒拒绝，键消亡，旧值不经视图回灌）。
   // tl1718: composer 工具组默认折叠 lab switch (default off; off = 折叠仍只由
   // 宽度驱动——窄折宽不折，与引入前逐字节一致)。
   experimentalComposerToolsFold?: boolean;
@@ -265,8 +262,6 @@ export interface SettingsView {
   // tl2164: 60s heap-pool rolling size (0 = built-in default 15; explicit
   // values clamped into 1..180 by the config layer).
   perfMonitorHeapKept?: number;
-  // Task 204: cross-session chain ceiling (3..1000, default 5).
-  sessionCollabHopLimit?: number;
   // Task 308-O4: detached idle runtime release threshold (minutes; 0 = never).
   detachedIdleReleaseMinutes?: number;
   // tl1286: GC-strategy dial (0 config renders as the effective 100).

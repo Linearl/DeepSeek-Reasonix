@@ -230,3 +230,53 @@ func TestRouteAskHopBoundGateMatchesAgent(t *testing.T) {
 		t.Fatalf("hop-exhausted route = %s, want localPanel", route.Channel)
 	}
 }
+
+// tl2602 (用户 2026-12-30 拍板，合同变更): an attended session — not autopilot,
+// not a heartbeat turn — never cascades, however legal the hop looks. Task 225's
+// cascade serves unattended subtasks; for an attended session it forwarded the
+// question to an agent source nobody watches, so the panel sat on a background
+// tab and the ask ended cancelled.
+func TestRouteAskAttendedStaysOnOwnPanel(t *testing.T) {
+	for _, name := range []string{"needsHuman", "reversible", "reversible+grant"} {
+		t.Run(name, func(t *testing.T) {
+			in := routeBase()
+			in.autopilot = false
+			if name != "needsHuman" {
+				in.risk = askRiskReversible
+			}
+			in.explicitGrant = name == "reversible+grant"
+			route := routeAsk(in)
+			if route.Channel != AskChannelLocalPanel {
+				t.Fatalf("attended %s route = %s (%s), want localPanel (tl2602)", name, route.Channel, route.Reason)
+			}
+			if !strings.Contains(route.Reason, "attended session") {
+				t.Fatalf("reason = %q, want the attended posture named for the routing log", route.Reason)
+			}
+		})
+	}
+}
+
+// The unattended postures keep their pre-tl2602 routes: a heartbeat turn with a
+// legal hop cascades, autopilot plus the explicit grant cascades, and autopilot
+// on a reversible ask without the grant still answers itself.
+func TestRouteAskUnattendedPosturesUnchangedByTL2602(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(*askRouteInputs)
+		want   AskChannel
+	}{
+		{"heartbeat turn cascades", func(in *askRouteInputs) { in.heartbeatTurn = true }, AskChannelCascade},
+		{"autopilot high-risk cascades", func(*askRouteInputs) {}, AskChannelCascade},
+		{"autopilot grant cascades", func(in *askRouteInputs) { in.risk = askRiskReversible; in.explicitGrant = true }, AskChannelCascade},
+		{"autopilot reversible auto-decides", func(in *askRouteInputs) { in.risk = askRiskReversible }, AskChannelAutoDecide},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := routeBase()
+			tc.mutate(&in)
+			if route := routeAsk(in); route.Channel != tc.want {
+				t.Fatalf("route = %s (%s), want %s", route.Channel, route.Reason, tc.want)
+			}
+		})
+	}
+}

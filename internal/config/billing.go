@@ -122,14 +122,14 @@ func (e *ProviderEntry) ProviderBillingMode() string {
 // RateCardForModel builds a billing.RateCard for the active model price. A
 // provider that never wrote a price for the model falls back to the embedded
 // official table (task 1044: 缺价回退内置表，不再以空 RateCard 直通导致
-// missing_price_or_usage 使整会话费用失效)。A configured zero price is a
+// missing_price_or_usage 使整会话费用失效). A configured zero price is a
 // deliberate custom rate and stays as-is.
 func (e *ProviderEntry) RateCardForModel(model string) billing.RateCard {
 	p := e.PriceForModel(model)
 	if p == nil {
-		if card, ok := billing.OfficialRateCardFor(officialProviderKind(e), strings.TrimSpace(model), e.ProviderBillingCurrency()); ok {
-			return card
-		}
+		p = e.officialCatalogPrice(model)
+	}
+	if p == nil {
 		return billing.RateCard{Currency: e.ProviderBillingCurrency()}
 	}
 	cur := billing.NormalizeCurrency(p.Currency)
@@ -142,6 +142,27 @@ func (e *ProviderEntry) RateCardForModel(model string) billing.RateCard {
 		Output:   p.Output,
 		Currency: cur,
 	}
+}
+
+// officialCatalogPrice returns the embedded official list price for a model the
+// connection never priced itself. tl2608: prices were only expanded into a
+// connection when a preset was installed, so a model that arrived through
+// 「刷新模型列表」 had no row and the session billed 0 (partial_priced). The
+// lookup is keyed on the vendor's official host (officialProviderKind) plus the
+// model id — the same key the embedded book uses — and a plan connection lands
+// on its subscription_equivalent row, which carries the list price it maps to.
+// It runs at use time and is never written back: PriceForModel is still
+// consulted first, so a configured (user) price always wins and the book stays
+// the single source rather than a snapshot in connection config.
+func (e *ProviderEntry) officialCatalogPrice(model string) *provider.Pricing {
+	if e == nil {
+		return nil
+	}
+	card, ok := billing.OfficialRateCardFor(officialProviderKind(e), strings.TrimSpace(model), e.ProviderBillingCurrency())
+	if !ok {
+		return nil
+	}
+	return &provider.Pricing{CacheHit: card.CacheHit, Input: card.Input, Output: card.Output, Currency: card.Currency}
 }
 
 // PricingContextForModel returns host-trusted catalog metadata for quote

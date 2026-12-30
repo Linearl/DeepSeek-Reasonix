@@ -939,36 +939,16 @@ func (a *App) ResolveRevealablePathForTab(tabID, path string) (string, error) {
 // absolute path plus the stat info so the opener probe can run its gate
 // without a second stat. ("", nil) means "hide"; error is reserved for
 // unexpected stat failures.
+// tl2573：解析面收敛到 resolveLocalLinkTargetForTab（单一真相源），本函数只做
+// 旧契约映射：exists → (path, info, nil)；missing/no-root/outside/invalid/denied
+// → ("", nil, nil)；意外 stat 失败 → ("", nil, err)。
 func (a *App) resolveExistingLocalPathForTab(tabID, path string) (string, os.FileInfo, error) {
-	path = strings.TrimSpace(path)
-	if path == "" {
-		return "", nil, nil
-	}
-	if !filepath.IsAbs(path) {
-		root, _, ok := a.workspaceTargetForTab(tabID)
-		if !ok || strings.TrimSpace(root) == "" {
-			return "", nil, nil
-		}
-		base, err := workspaceBaseFromRoot(root)
-		if err != nil {
-			return "", nil, nil
-		}
-		joined, ok, err := workspacePathForBase(base, path)
-		if err != nil || !ok {
-			return "", nil, nil
-		}
-		path = joined
-	}
-	normalized, err := open.NormalizeLocalOpenPath(path)
+	status, normalized, info, err := a.resolveLocalLinkTargetForTab(tabID, path)
 	if err != nil {
-		return "", nil, nil
-	}
-	info, err := os.Stat(normalized)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return "", nil, nil
-		}
 		return "", nil, err
+	}
+	if status != localLinkStatusExists {
+		return "", nil, nil
 	}
 	return normalized, info, nil
 }

@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { ReadOnlyBatch } from "../components/ReadOnlyBatch";
+import { useTranscriptRowRenderer } from "../components/useTranscriptRowRenderer";
 import { LocaleProvider, preloadLocale } from "../lib/i18n";
+import { buildTranscriptRows, buildTurnModels, EMPTY_FOLDS } from "../lib/transcriptRows";
 import type { Item } from "../lib/useController";
 import { isReadOnlyTool } from "../lib/useController";
 
@@ -54,32 +55,76 @@ go.go = { main: { App: { PickExportFile: async (name: string) => `C:\\saved\\${n
 } } } };
 
 const root = createRoot(document.getElementById("root")!);
-const items = Array.from({ length: 5 }, (_, i) => imageTool(`image-${i}`, `image-${i}.png`));
+const items: Item[] = [];
+for (let i = 0; i < 5; i++) {
+  items.push(imageTool(`image-${i}`, `image-${i}.png`));
+  if (i < 4) items.push({ kind: "tool", id: `read-${i}`, name: "read_file", readOnly: true, status: "done", args: '{"path":"note.txt"}', output: "ordinary tool output" });
+}
 items.push(imageTool("missing", "missing.png"));
 items.push({ ...imageTool("error-image", "error.png", "error"), error: "read rejected" });
 items.push(imageTool("running-image", "running.png", "running"));
-items.push({ kind: "tool", id: "other", name: "read_file", readOnly: true, status: "done", args: '{"path":"note.txt"}', output: "ordinary tool output" });
+
+const models = buildTurnModels([
+  { kind: "user", id: "u-preview", text: "inspect images" },
+  ...items,
+  { kind: "assistant", id: "a-preview", text: "done", reasoning: "", streaming: false },
+]);
+const rows = buildTranscriptRows(models, {
+  folds: EMPTY_FOLDS,
+  foldPreference: "expanded",
+  hasOlderHistory: false,
+  turnForUser: () => undefined,
+});
+const batchRow = rows.find((row) => row.kind === "tool-batch");
+const runningRow = rows.find((row) => row.kind === "tool" && row.item.id === "running-image");
+assert.ok(batchRow && batchRow.kind === "tool-batch", "the production transcript row builder groups adjacent read-only calls");
+
+function ProductionTranscriptBatch() {
+  const renderRow = useTranscriptRowRenderer({
+    tabId: "tab-1",
+    checkpoints: [],
+    subcallsByParent: new Map(),
+    running: false,
+    actionPending: false,
+    rewindDisabled: true,
+    lastTurn: undefined,
+    onFoldToggle: () => {},
+    onReasoningManualOpen: () => {},
+    reasoningFoldIntent: () => undefined,
+    onReasoningFoldIntent: () => {},
+    onPrompt: () => {},
+  });
+  return <>{renderRow(batchRow!)}{runningRow ? renderRow(runningRow) : null}</>;
+}
 try {
   await preloadLocale("en");
   assert.equal(isReadOnlyTool("view_image"), true, "legacy persisted view_image calls are classified read-only");
   await act(async () => {
-    root.render(createElement(LocaleProvider, null, createElement(ReadOnlyBatch, { items, subcalls: new Map(), tabId: "tab-1" })));
+    root.render(createElement(LocaleProvider, null, createElement(ProductionTranscriptBatch)));
     await import("../components/ViewedImage");
     await wait();
   });
+  assert.ok(document.querySelector('[data-viewed-image-batch="collapsed"]'), "collapsed production tool batch exposes its aggregate image gallery outside the hidden body");
+  assert.equal(document.querySelectorAll('[data-viewed-image-batch="collapsed"]').length, 1, "scattered view_image calls share one collapsed gallery");
+  assert.equal(document.querySelectorAll(".readonly-batch__body .tool__viewed-images").length, 0, "collapsed batch does not duplicate per-row galleries inside the hidden body");
   assert.equal(document.querySelectorAll("[data-viewed-image=true] img").length, 4, "first four successful images appear inline");
   assert.ok(document.querySelector(".tool__viewed-image-more")?.textContent?.includes("+2"), "images beyond the first four fold behind +N");
   assert.equal(document.querySelectorAll(".tool__viewed-images-title")[0]?.textContent, "Viewed 6 image(s)", "gallery title reports actual image count, including unreadable paths");
   assert.ok(document.querySelector(".tool__viewed-image-details"), "grouped image calls retain expandable original tool details");
   assert.ok(document.body.textContent?.includes("read rejected"), "failed invocation remains visible as its tool card");
   assert.ok(document.body.textContent?.includes("running.png"), "running invocation remains on the ordinary tool card path");
-  assert.ok(document.body.textContent?.includes("ordinary tool output"), "non-image tools remain unchanged");
+  const readHead = () => document.querySelector<HTMLButtonElement>('.readonly-batch__body .tool[data-entrance="read-0"] > .tool__head')!;
+  assert.ok(readHead().parentElement?.querySelector(".tool__body")?.textContent?.includes("ordinary tool output"), "ordinary output stays in its folded tool card");
   assert.equal(document.querySelector('.tool__viewed-image img[alt="error.png"]'), null, "error invocations never render image thumbnails");
   assert.equal(document.querySelector('.tool__viewed-image img[alt="running.png"]'), null, "running invocations never render image thumbnails");
   assert.equal(reads.length, 6, "running/error invocations are not preview-loaded");
   await act(async () => { document.querySelector<HTMLButtonElement>(".tool__viewed-image-more")!.click(); await wait(); });
   assert.equal(document.querySelectorAll("[data-viewed-image=true] img").length, 5, "expanding +N shows every image");
   assert.ok([...document.querySelectorAll(".tool__viewed-image-failed")].some((el) => el.textContent?.includes("missing.png")), "failed reads keep a filename placeholder");
+  await act(async () => { document.querySelector<HTMLButtonElement>(".readonly-batch > .reasoning__head")!.click(); await wait(); });
+  assert.equal(document.querySelector('[data-viewed-image-batch="collapsed"]'), null, "expanded production tool batch removes its aggregate gallery");
+  assert.equal([...document.querySelectorAll(".readonly-batch .tool__viewed-images-title")].filter((el) => el.textContent === "Viewed 1 image(s)").length, 6, "expanded production tool batch shows each view_image thumbnail in its own tool row");
+  assert.equal(document.querySelectorAll(".readonly-batch__body .tool__viewed-images").length, 6, "expanded batch contains exactly one preview per successful image row");
   await act(async () => { document.querySelector<HTMLButtonElement>(".tool__viewed-image-button")!.click(); await import("../components/ImageViewer"); await wait(); });
   assert.ok(document.querySelector(".image-viewer-backdrop"), "thumbnail click opens the shared image viewer");
   assert.ok(document.querySelector(".image-viewer__zoom"), "shared viewer exposes zoom controls");
@@ -109,6 +154,14 @@ try {
   failures = new Set();
   await act(async () => { document.querySelector<HTMLButtonElement>(".tool__viewed-image-failed button")!.click(); await wait(); });
   assert.ok(document.querySelector('img[src="/__reasonix_workspace_media/token/missing.png"]'), "retry recovers a failed preview");
+  const batchHead = document.querySelector<HTMLButtonElement>(".readonly-batch > .reasoning__head")!;
+  await act(async () => { readHead().click(); await wait(); });
+  assert.equal(readHead().getAttribute("aria-expanded"), "true", "ordinary tool details open on demand");
+  await act(async () => { batchHead.click(); await wait(); });
+  assert.equal(batchHead.getAttribute("aria-expanded"), "false");
+  await act(async () => { batchHead.click(); await wait(); });
+  assert.equal(batchHead.getAttribute("aria-expanded"), "true");
+  assert.equal(readHead().getAttribute("aria-expanded"), "true", "folding and reopening a mixed batch preserves ordinary tool expansion");
   await act(async () => { await wait(); await wait(); await wait(); });
   console.log("tl2320 DOM image gallery: PASS");
 } finally {

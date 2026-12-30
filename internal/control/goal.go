@@ -1355,6 +1355,9 @@ func (c *Controller) restoreTerminalGoalTodos(sessionPath string) {
 	if c.executor == nil {
 		return
 	}
+	if c.executor.TodoStateRestoredFromSidecar() {
+		return
+	}
 	todos, ok := c.goals.terminalTodosFromState(sessionPath)
 	if !ok {
 		return

@@ -115,7 +115,8 @@ const FIXTURE_LIST: TasklistQueryResult = {
   ],
 };
 
-function fixtureBindings(): TasklistPanelBindings {
+const readOnlyReason = "Read-only fixture";
+function fixtureBindings(available: boolean): TasklistPanelBindings {
   return {
     getOverview: () => Promise.resolve({ ...FIXTURE_OVERVIEW }),
     queryTasks: () => Promise.resolve({ ...FIXTURE_LIST, rows: FIXTURE_LIST.rows.map((r) => ({ ...r })) }),
@@ -125,7 +126,7 @@ function fixtureBindings(): TasklistPanelBindings {
     getTaskDetail: () => Promise.reject(new Error("not wired in this fixture")),
     saveTask: () => Promise.reject(new Error("not wired in this fixture")),
     addTask: () => Promise.resolve({ ok: true, error: "", output: "", num: 0 }),
-    probeWrite: () => Promise.resolve({ available: true, reason: "", python: "python", scriptPath: "tl.py" }),
+    probeWrite: () => Promise.resolve({ available, reason: available ? "" : readOnlyReason, python: "python", scriptPath: "tl.py" }),
     listVersions: () => Promise.resolve({ path: "", hasTable: false, versions: [] }), // tl2420：旧库形态降级
   };
 }
@@ -136,15 +137,22 @@ const rootEl = document.getElementById("root");
 if (!rootEl) throw new Error("missing root");
 const root = createRoot(rootEl);
 
-await act(async () => {
-  root.render(
-    <LocaleProvider>
-      <TasklistPanel open onClose={() => {}} bindings={fixtureBindings()} />
-    </LocaleProvider>,
-  );
-  await flush();
-  await flush();
-});
+async function renderPanel(writable: boolean) {
+  await act(async () => {
+    root.render(
+      <LocaleProvider>
+        <TasklistPanel key={writable ? "edit" : "read"} open onClose={() => {}} bindings={fixtureBindings(writable)} />
+      </LocaleProvider>,
+    );
+    await flush();
+    await flush();
+  });
+  const create = document.querySelector<HTMLButtonElement>("[data-testid='tl-create']");
+  ok(create?.disabled === !writable && (writable || create.title === readOnlyReason),
+    `write probe resolved (${writable ? "editable" : "read-only"})`);
+}
+
+await renderPanel(true);
 
 // ── 总览分布行：P1 出定义，未标不出 ─────────────────────────────────
 {
@@ -165,37 +173,66 @@ await act(async () => {
   });
   ok(tooltips().length === 0, "mouseleave hides the overview tooltip");
 
-  const unlabeledRow = Array.from(document.querySelectorAll(".tlpanel__bar-row"))
-    .find((row) => (row.querySelector(".tlpanel__bar-label")?.textContent ?? "").length > 0
-      && !row.querySelector(".tooltip-trigger"));
-  ok(Boolean(unlabeledRow), "unlabeled distribution row renders without a tooltip trigger");
+  const unlabeledRow = Array.from(p1Row?.parentElement?.querySelectorAll(".tlpanel__bar-row") ?? [])
+    .find((row) => row.querySelector(".tlpanel__bar-label")?.textContent === en["tasklist.overview.unlabeled"]);
+  ok(!!unlabeledRow && !unlabeledRow.querySelector(".tooltip-trigger"),
+    "unlabeled priority distribution row renders without a tooltip trigger");
 }
 
 // ── 列表行 ──────────────────────────────────────────────────────────
-await act(async () => {
-  (document.querySelector("[data-testid='tl-tab-list']") as HTMLButtonElement)?.click();
-  await flush();
-  await flush();
-});
+async function checkList(writable: boolean) {
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>("[data-testid='tl-tab-list']")?.click();
+    await flush();
+    await flush();
+  });
 
-{
-  const triggerIn = (num: number) =>
-    document.querySelectorAll(`[data-testid='tl-row-${num}'] .tooltip-trigger`);
+  // tl2420 的目标版本（包括未排期的 —）自带提示。只沿优先级表头找到该列。
+  const table = document.querySelector("[data-testid='tl-table'] table");
+  const header = table?.querySelector("thead [data-testid='tl-sort-priority']")?.closest("th");
+  if (!table || !header) throw new Error("missing task table or priority header");
+  const rowFor = (num: number) => {
+    const row = table.querySelector<HTMLTableRowElement>(`tbody tr[data-testid='tl-row-${num}']`);
+    if (!row) throw new Error(`missing task row ${num}`);
+    return row;
+  };
+  const priorityCell = (row: HTMLTableRowElement) => {
+    const cell = row.cells.item(header.cellIndex);
+    if (!cell) throw new Error(`missing priority cell in ${row.dataset.testid}`);
+    return cell;
+  };
+  const triggers = (row: HTMLTableRowElement) => priorityCell(row).querySelectorAll(".tooltip-trigger");
+  const hasOneTrigger = (row: HTMLTableRowElement) => triggers(row).length === 1;
+  for (const { num, priority } of FIXTURE_LIST.rows) {
+    const cell = priorityCell(rowFor(num));
+    ok(writable ? !!cell.querySelector(`button[data-testid='tl-cell-prio-${num}']`) : !cell.querySelector("button"),
+      `row ${num} priority cell is ${writable ? "editable" : "read-only"}`);
+    ok(cell.textContent?.trim() === (priority || "—"), `row ${num} keeps its priority text or fallback`);
+  }
 
   // 空优先级 / 遗留符号：无触发器 = 结构上不可能出空 tooltip（验收③）。
-  ok(triggerIn(1813).length === 0, "empty priority row renders '—' with no tooltip trigger");
-  ok(document.querySelector("[data-testid='tl-row-1813']")?.textContent?.includes("—") ?? false,
-    "empty priority cell keeps the em-dash display");
-  ok(triggerIn(1814).length === 0 && (document.querySelector("[data-testid='tl-row-1814']")?.textContent?.includes("🟡") ?? false),
-    "legacy symbol row renders raw with no tooltip trigger");
+  ok(triggers(rowFor(1813)).length === 0, "empty priority cell has no tooltip trigger");
+  ok(triggers(rowFor(1814)).length === 0, "legacy symbol cell has no tooltip trigger");
 
   // 标准优先级：恰好一个触发器（只挂优先级格，不牵连行内其他操作区）。
   for (const num of [1810, 1811, 1812]) {
-    ok(triggerIn(num).length === 1, `row ${num} has exactly one tooltip trigger (priority cell only)`);
+    ok(hasOneTrigger(rowFor(num)), `row ${num} has exactly one tooltip trigger in the priority cell`);
   }
 
+  // 对真实行的离线副本做反例，不能因目标版本仍有提示而放过漏挂。
+  const copy = rowFor(1810).cloneNode(true) as HTMLTableRowElement;
+  const original = triggers(copy)[0];
+  if (!original) throw new Error("missing P2 trigger");
+  const duplicate = original.cloneNode(true) as HTMLElement;
+  original.after(duplicate);
+  ok(!hasOneTrigger(copy), "duplicate priority trigger is rejected");
+  duplicate.remove();
+  original.replaceWith(...Array.from(original.childNodes));
+  ok(!!copy.querySelector(".tooltip-trigger") && !hasOneTrigger(copy),
+    "a neighboring tooltip cannot replace the missing priority trigger");
+
   // 延迟钉 ~300ms：120ms 未出现 → 450ms 出现（真实定时器）。
-  const p2Trigger = triggerIn(1810)[0];
+  const p2Trigger = triggers(rowFor(1810))[0];
   await act(async () => {
     if (p2Trigger) hover(p2Trigger);
     await new Promise((resolve) => setTimeout(resolve, 120));
@@ -206,7 +243,7 @@ await act(async () => {
   });
   ok(tooltips().length === 1, "~450ms after hover exactly one tooltip is open");
   ok(tooltips()[0]?.textContent === en["tasklist.prio.p2"], "P2 tooltip carries the P2 definition");
-  ok(p2Trigger?.getAttribute("aria-describedby") === tooltips()[0]?.getAttribute("id"),
+  ok(!!tooltips()[0]?.id && p2Trigger?.getAttribute("aria-describedby") === tooltips()[0].id,
     "trigger is aria-describedby-linked to the open tooltip");
   ok(!document.querySelector("[data-testid='tl-table'] [role='tooltip']"),
     "tooltip portals to body — not nested inside the table DOM");
@@ -218,7 +255,7 @@ await act(async () => {
   });
   ok(tooltips().length === 0, "mouseleave hides the row tooltip");
 
-  const p0Trigger = triggerIn(1811)[0];
+  const p0Trigger = triggers(rowFor(1811))[0];
   await act(async () => {
     if (p0Trigger) hover(p0Trigger);
     await new Promise((resolve) => setTimeout(resolve, 450));
@@ -231,7 +268,7 @@ await act(async () => {
     if (p0Trigger) leave(p0Trigger);
     await flush();
   });
-  const p3Trigger = triggerIn(1812)[0];
+  const p3Trigger = triggers(rowFor(1812))[0];
   await act(async () => {
     if (p3Trigger) hover(p3Trigger);
     await new Promise((resolve) => setTimeout(resolve, 450));
@@ -242,8 +279,12 @@ await act(async () => {
     if (p3Trigger) leave(p3Trigger);
     await flush();
   });
+  ok(tooltips().length === 0, "mouseleave hides the last priority tooltip");
 }
 
+await checkList(true);
+await renderPanel(false);
+await checkList(false);
 await act(async () => { root.unmount(); });
 dom.window.close();
 

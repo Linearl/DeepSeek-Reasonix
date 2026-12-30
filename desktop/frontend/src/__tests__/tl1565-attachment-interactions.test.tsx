@@ -159,7 +159,10 @@ function bridgeCallStartedWith(prefix: string): boolean {
   await settle();
   const cards = Array.from(document.querySelectorAll(".msg-attachment--image")) as HTMLElement[];
   eq(cards.length, 2, "two image cards render");
-  await act(async () => { cards[0].click(); });
+  await act(async () => {
+    cards[0].click();
+    await import("../components/ImageViewer");
+  });
   await settle();
   const viewer = document.querySelector(".image-viewer") ?? document.querySelector("[class*='image-viewer']");
   ok(viewer, "clicking an image card opens the lightbox");

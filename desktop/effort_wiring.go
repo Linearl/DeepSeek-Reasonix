@@ -9,6 +9,7 @@ package main
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"reasonix/desktop/internal/desktop/collab"
@@ -231,6 +232,12 @@ func (h effortSwitchHost) InstallSwappedController(tab *tabcore.WorkspaceTab, ne
 	a.supersedeTabBuildLocked(tab)
 	a.saveTabsLocked()
 	a.mu.Unlock()
+	// The replacement is already visible. Returning an error here would
+	// skip the mandatory handoff and leave the old controller running.
+	persistEffort := config.EffortDisplay(&config.ProviderEntry{Effort: effortLevel})
+	if err := newCtrl.PersistSessionMetadata(modelRef, persistEffort, ""); err != nil {
+		slog.Warn("effort changed but session metadata was not persisted", "err", err)
+	}
 	return nil
 }
 
@@ -294,6 +301,7 @@ func (h effortSwitchHost) NewEffortBootOptions(tab *tabcore.WorkspaceTab, snap t
 		OnSessionStatus:            a.collabSessionStatus,
 		OnSessionWorkDetail:        a.collabSessionWorkDetail,
 		OnSessionInfo:              a.collabSessionInfo,
+		OnSessionMetadata:          a.collabSessionMetadata,
 		OnSessionGroup:             a.collabSessionGroup,
 		OnSessionGroupMatch:        a.collabSessionGroupMatch,
 		OnSessionVersions:          a.collabSessionVersions,

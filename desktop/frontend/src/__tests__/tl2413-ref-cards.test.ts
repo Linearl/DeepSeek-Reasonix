@@ -212,7 +212,7 @@ console.log("\n同源对偶：硬编码骨架与 locale 运行时产物互证（
   eq(drifted, 0, "红（同源对偶）：三语 × 七类条目模板反向解析全一致");
   // 转录块头尾配对同源。
   const { splitTranscriptFromRemainder, hasTranscriptHeader } = await import("../lib/submitHeadRefBlock");
-  for (const [name, localeDict] of Object.entries(dict)) {
+  for (const localeDict of Object.values(dict)) {
     const remainder = `${localeDict["composer.sessionContextHeader"]}\n内容\n${localeDict["composer.sessionContextFooter"]}\n正文`;
     const split = splitTranscriptFromRemainder(remainder);
     if (!split || !hasTranscriptHeader(remainder)) drifted += 1;

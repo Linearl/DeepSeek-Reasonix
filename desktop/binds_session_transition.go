@@ -180,7 +180,7 @@ func (a *App) releaseTabSessionLeasesForSession(session string) {
 	for _, tab := range tabs {
 		if tab.HasActiveRuntimeWork() && tab.Ctrl != nil {
 			slog.Info("desktop: remote device holds write authority, cancelling active turn before lease release", "tab", tab.ID, "session", session)
-			tab.Ctrl.Cancel()
+			cancelCtrlWithSource(tab.Ctrl, control.CancelSourceRemoteDevice)
 			notifyTakeoverYield("forced", session, "远程设备已接管该会话，本地回合被中断")
 		}
 		tab.ReleaseSessionLeaseQuietly()

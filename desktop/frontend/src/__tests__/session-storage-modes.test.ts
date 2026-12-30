@@ -9,6 +9,11 @@
 // list survives as the stored-value parser and as stage/risk copy for whoever is
 // still parked on a v4 stage. M7 card host is ExperimentalLabSection.tsx since
 // task 561 (not SettingsPanel.tsx).
+// tl2572 (20261230): the long sessionStorageHint paragraph's render point was
+// retired by tl1337; its dictionary key is retired here after a static and
+// runtime check found no remaining reference. The assertion below flips from
+// "keeps the mode hint" to "stays gone"; the stage/risk/restart copy this
+// contract was written for is unchanged.
 
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -79,7 +84,7 @@ for (const [name, dict] of Object.entries(locales)) {
   }
   ok(dict.includes('"settings.sessionStorage.restartPending"'), `${name} has the restart-pending line`);
   ok(dict.includes("{{mode}}"), `${name} interpolates the effective mode in the restart line`);
-  ok(dict.includes('"settings.sessionStorageHint"'), `${name} keeps the mode hint`);
+  ok(!dict.includes('"settings.sessionStorageHint"'), `${name} drops the retired sessionStorageHint key (tl2572; rendering retired by tl1337)`);
   for (const key of [
     "settings.migration.action",
     "settings.migration.planSummary",

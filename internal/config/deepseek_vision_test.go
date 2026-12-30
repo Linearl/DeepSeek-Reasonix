@@ -155,6 +155,9 @@ func TestDeepSeekV4PricesIncludeVisionSKU(t *testing.T) {
 	}
 }
 
+// tl2608: the retired vision-exp SKU is gone from the presets; deepseek-flash
+// itself is the vision-capable on-sale model (official pricing page
+// 2026-12-30), so image input must route to Flash and never to Pro.
 func TestDeepSeekOfficialPresetsRouteVisionToPinnedSKU(t *testing.T) {
 	for _, id := range []string{"deepseek-anthropic", "deepseek-responses"} {
 		preset, ok := CuratedProviderPreset(id)
@@ -162,21 +165,21 @@ func TestDeepSeekOfficialPresetsRouteVisionToPinnedSKU(t *testing.T) {
 			t.Fatalf("%s preset = %+v found=%v", id, preset, ok)
 		}
 		entry := preset.Entries[0]
-		if !entry.HasModel(openai.OfficialDeepSeekVisionModel) || entry.Default != "deepseek-v4-flash" || entry.Vision {
+		if !entry.HasModel("deepseek-flash") || entry.HasModel(openai.OfficialDeepSeekVisionModel) ||
+			entry.Default != "deepseek-flash" || entry.Vision {
 			t.Fatalf("%s entry = %+v", id, entry)
 		}
 		var cfg Config
 		if err := cfg.UpsertProvider(entry); err != nil {
 			t.Fatalf("UpsertProvider(%s): %v", id, err)
 		}
-		flash, _ := cfg.ResolveModel(entry.Name + "/deepseek-v4-flash")
+		flash, _ := cfg.ResolveModel(entry.Name + "/deepseek-flash")
 		pro, _ := cfg.ResolveModel(entry.Name + "/deepseek-v4-pro")
-		vision, ok := cfg.ResolveModel(entry.Name + "/" + openai.OfficialDeepSeekVisionModel)
-		if flash == nil || pro == nil || !ok {
+		if flash == nil || pro == nil {
 			t.Fatalf("%s models did not resolve", id)
 		}
-		if !EffectiveVision(flash) || EffectiveVision(pro) || !EffectiveVision(vision) {
-			t.Fatalf("%s vision routing = flash:%t pro:%t vision:%t (flash is multimodal now; pro is text-only)", id, EffectiveVision(flash), EffectiveVision(pro), EffectiveVision(vision))
+		if !EffectiveVision(flash) || EffectiveVision(pro) {
+			t.Fatalf("%s vision routing = flash:%t pro:%t (flash is multimodal; pro is text-only)", id, EffectiveVision(flash), EffectiveVision(pro))
 		}
 	}
 }

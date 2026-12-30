@@ -65,6 +65,8 @@ type SessionInfo struct {
 	Title          string
 	ModelRef       string
 	ModelIdentity  string
+	Effort         string
+	ApprovalMode   string
 	Turns          int
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
@@ -219,6 +221,7 @@ func (p *FilesystemPersistence) Stat(ctx context.Context, sessionID string) (Ses
 	cacheDir := filepath.Join(p.Root, ".query-cache", filepath.Base(id))
 	if metadata, metadataErr := readCatalogMetadata(cacheDir, manifest, revision); metadataErr == nil {
 		info.Title, info.ModelRef, info.ModelIdentity = metadata.Title, metadata.ModelRef, metadata.ModelIdentity
+		info.Effort, info.ApprovalMode = metadata.Effort, metadata.ApprovalMode
 		info.Turns, info.Preview, info.MetadataStatus = metadata.Turns, metadata.Preview, MetadataReady
 		info.EventSequence = metadata.Sequence
 	}

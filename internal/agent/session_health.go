@@ -161,6 +161,11 @@ func InspectSessionHealth(path string, opts HealthInspectOptions) SessionHealthR
 // InspectSessionHealthContext is InspectSessionHealth with a caller-owned
 // cancellation for the replay.
 func InspectSessionHealthContext(ctx context.Context, path string, opts HealthInspectOptions) SessionHealthReport {
+	_ = ctx // Preserve the existing health replay's background context.
+	return (*StartupReads)(nil).InspectSessionHealth(path, opts)
+}
+
+func (b *StartupReads) InspectSessionHealth(path string, opts HealthInspectOptions) SessionHealthReport {
 	report := SessionHealthReport{Path: path, Healthy: true}
 	if path == "" {
 		report.Issues = append(report.Issues, SessionHealthIssue{Code: HealthLoadTimeout, Detail: "path=empty"})
@@ -189,7 +194,12 @@ func InspectSessionHealthContext(ctx context.Context, path string, opts HealthIn
 		return report
 	}
 
-	msgs, _, _, err := loadSessionMessages(path)
+	start := time.Now()
+	msgs, _, _, err := b.loadMessages(path, defaultSessionReplayLimits, nil)
+	if b != nil {
+		b.loads++
+		b.loadTime += time.Since(start)
+	}
 	if err != nil {
 		report.Healthy = false
 		report.Issues = append(report.Issues, SessionHealthIssue{
@@ -251,7 +261,6 @@ func InspectSessionHealthContext(ctx context.Context, path string, opts HealthIn
 			SuggestedAction: "diet",
 		})
 	}
-	_ = ctx
 	_ = store.SessionEventLog
 	return report
 }

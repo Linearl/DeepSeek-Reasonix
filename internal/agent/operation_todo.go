@@ -31,6 +31,7 @@ func (a *Agent) advanceTodoForOperation(rec evidence.Receipt) {
 		return
 	}
 	snapshot := append([]evidence.TodoItem(nil), a.sess.todoState...)
+	a.persistTodoState(snapshot)
 	a.sess.todoMu.Unlock()
 	a.recordTodoState(snapshot)
 	a.emitTodoState(snapshot, index+1)

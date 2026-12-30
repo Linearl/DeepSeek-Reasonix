@@ -12,6 +12,7 @@ func TestSessionSidecarLayout(t *testing.T) {
 		// .meta appends to the full path (historical layout); the rest replace .jsonl.
 		{"meta", SessionMeta(p), p + ".meta"},
 		{"goal-state", SessionGoalState(p), "/home/u/.reasonix/sessions/abc.goal-state.json"},
+		{"todo-state", SessionTodoState(p), "/home/u/.reasonix/sessions/abc.todo-state.json"},
 		{"event-log", SessionEventLog(p), "/home/u/.reasonix/sessions/abc.events.jsonl"},
 		{"event-log-damaged", SessionEventLogDamaged(p), "/home/u/.reasonix/sessions/abc.events.jsonl.damaged"},
 		{"turn-event-log", SessionTurnEventLog(p), "/home/u/.reasonix/sessions/abc.turns.jsonl"},
@@ -42,6 +43,7 @@ func TestSessionSidecarEmptyPath(t *testing.T) {
 	}{
 		{"meta", SessionMeta},
 		{"goal-state", SessionGoalState},
+		{"todo-state", SessionTodoState},
 		{"event-log", SessionEventLog},
 		{"event-log-damaged", SessionEventLogDamaged},
 		{"turn-event-log", SessionTurnEventLog},
@@ -190,6 +192,7 @@ func TestSessionSidecarFiles(t *testing.T) {
 	want := []string{
 		p + ".meta",
 		"/home/u/.reasonix/sessions/abc.goal-state.json",
+		"/home/u/.reasonix/sessions/abc.todo-state.json",
 		"/home/u/.reasonix/sessions/abc.events.jsonl",
 		// tl 1172 L2: 归档态事件日志随会话删除/迁移，清单必须列它——漏列等于
 		// 删会话时把 100MB 级历史留在盘上（泄漏「已删除」的对话）。

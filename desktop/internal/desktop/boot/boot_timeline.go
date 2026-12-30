@@ -31,12 +31,12 @@ import (
 //
 // 纪律（预取自证陷阱）：纯计时 + 日志，零行为变更——
 //   - 不参与任何决策、不改任何执行顺序/并发结构；
-//   - 收集窗关闭（汇总已发）后所有 note 均为 no-op，启动后的正常运行
+//   - 收集窗关闭（汇总已发）后常规 note 均为 no-op，首发里程碑仍可补报，启动后的正常运行
 //     每次调用只付一次互斥锁内的 bool 判断，不产生任何日志噪音；
 //   - OnStageTiming / 前端上报通道缺省时行为与改动前逐字节一致。
 
 // BootTimelineStartedAt 是进程级起点（包初始化时刻，先于 main 第一行）。
-// boot:summary 的 wall_ms 以它为原点，覆盖「进程启动 → 汇总发出」全程。
+// wall_ms 只覆盖本包初始化到旧汇总触发点。interactive_ms 从实测启动起点算起。
 var BootTimelineStartedAt = time.Now()
 
 // BootTimeline collects one cold start's five-segment timings. All fields are
@@ -51,6 +51,8 @@ type BootTimeline struct {
 	legs      []BootTimelineLeg
 	arrivals  []BootTimelineArrival
 	emitted   bool
+	wallMs    int64 // frozen at the legacy summary trigger, never at composer readiness
+	first     firstMessageTiming
 
 	// tl 1163：主链里程碑（进程时间轴相对 ms，首到生效）。覆盖任务 824 五段
 	// 之外的「main → wails.Run → startup → domReady → window shown →
@@ -241,6 +243,14 @@ func BootTimelineNoteFrontendEvent(detail string) {
 	}
 	obs := BootTimelineObs
 	obs.mu.Lock()
+	if obs.noteFirstMessageLocked(arrival, fields) {
+		line := obs.takeInteractiveSupplementLocked()
+		obs.mu.Unlock()
+		if line != "" {
+			appendStartupMetricsFile(startupMetricsPath(), line)
+		}
+		return
+	}
 	defer obs.mu.Unlock()
 	// tl1980：趋势累计在 emitted 早退之前无条件进行——boot 汇总只收启动窗，
 	// 趋势计数收整个进程生命周期。
@@ -333,7 +343,7 @@ func renderP1Locked(obs *BootTimeline) string {
 }
 
 // BootTimelineEmitSummary emits the one boot:summary line. Idempotent: the
-// first trigger wins, later triggers and every collector note become no-ops.
+// first trigger wins. A late composer milestone supplements this frozen wall.
 // Returns whether this call actually emitted. tl 1163：同一次 emit 把一行式
 // breakdown 追加落盘到 startup-metrics.log（cwd，best effort——文件写失败只
 // 留 debug 行，绝不影响 slog 输出与调用方）。
@@ -352,8 +362,10 @@ func BootTimelineEmitSummary(trigger string) bool {
 	}
 	obs.emitted = true
 	obs.prevIO = prevIO
+	obs.wallMs = time.Since(obs.startedAt).Milliseconds()
 	line := renderStartupMetricsLineLocked(obs, trigger)
-	wallMs := time.Since(obs.startedAt).Milliseconds()
+	_, interactive := obs.first.marks["interactive_ms"]
+	wallMs := obs.wallMs
 	mainEnterMs := obs.markMs["main_enter"]
 	slog.Info("boot: summary", append([]any{"trigger", trigger}, bootSummaryAttrsLocked(obs)...)...)
 	obs.mu.Unlock()
@@ -361,10 +373,37 @@ func BootTimelineEmitSummary(trigger string) bool {
 	// concurrent note. appendStartupMetricsFile is best effort and never fails
 	// its caller.
 	appendStartupMetricsFile(startupMetricsPath(), line)
+	if !interactive {
+		// Arm only after the original line. Recheck in case readiness arrived
+		// while the lock was released for the append.
+		obs.mu.Lock()
+		obs.first.pending = obs.first.origin > 0
+		supplement := obs.takeInteractiveSupplementLocked()
+		obs.mu.Unlock()
+		if supplement != "" {
+			appendStartupMetricsFile(startupMetricsPath(), supplement)
+		}
+	}
 	// tl1977 steer①: a slow boot gets one bounded environment diagnostics
 	// line, collected off the critical path (after the summary is out).
 	maybeEmitBootEnvDiagnostics(wallMs, mainEnterMs)
 	return true
+}
+
+// The legacy wall freezes at summary emission. First-message milestones
+// retain their own launch origin even when reported after that point.
+func bootTimingAttrsLocked(obs *BootTimeline) []any {
+	attrs := make([]any, 0, 24)
+	wall := obs.wallMs
+	if !obs.emitted {
+		wall = time.Since(obs.startedAt).Milliseconds()
+	}
+	attrs = append(attrs, "wall_ms", wall)
+	attrs = append(attrs, obs.first.attrs()...)
+	if obs.first.origin > 0 {
+		attrs = append(attrs, "origin_to_boot_init_ms", obs.startedAt.UnixMilli()-obs.first.origin)
+	}
+	return attrs
 }
 
 // bootSummaryAttrsLocked renders the summary payload (caller holds mu) as
@@ -372,8 +411,7 @@ func BootTimelineEmitSummary(trigger string) bool {
 // line stays readable; p50/p95 cover successful legs only (failures are
 // counted, not averaged in).
 func bootSummaryAttrsLocked(obs *BootTimeline) []any {
-	attrs := make([]any, 0, 24)
-	attrs = append(attrs, "wall_ms", time.Since(obs.startedAt).Milliseconds())
+	attrs := bootTimingAttrsLocked(obs)
 	attrs = append(attrs, "tabs", obs.tabs)
 	if summary := renderMarksLocked(obs); summary != "" {
 		attrs = append(attrs, "marks", summary)

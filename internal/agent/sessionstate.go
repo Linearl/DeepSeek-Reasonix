@@ -5,8 +5,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"reasonix/internal/evidence"
 	"reasonix/internal/event"
+	"reasonix/internal/evidence"
 )
 
 // sessionRuntime is the host state one conversation owns. Its lifetime sits
@@ -151,8 +151,17 @@ type sessionRuntime struct {
 	// todoState is the host's canonical task list. It never rides in the prompt,
 	// so it survives compaction, and SetSession rebuilds it from the incoming
 	// snapshot rather than letting reset blank it.
-	todoMu    sync.Mutex
-	todoState []evidence.TodoItem
+	todoMu        sync.Mutex
+	todoState     []evidence.TodoItem
+	todoLifecycle struct {
+		// restoredFromSidecar distinguishes a loaded empty list from a
+		// missing/corrupt sidecar whose transcript fallback rebuilt an empty list.
+		restoredFromSidecar bool
+		// cancelBaseline preserves the list before the current turn's first
+		// successful todo_write, so cancelling that turn can restore it.
+		cancelBaseline    []evidence.TodoItem
+		cancelBaselineSet bool
+	}
 
 	// lastPrefixShape records the previous provider request's cacheable prefix
 	// so usage events can explain prefix churn on the next request. Carried

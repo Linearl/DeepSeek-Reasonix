@@ -556,6 +556,10 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
       {/* tl2144: 工具卡正文接划选通道——marker 让 retention pointerdown 不再
           清选区，工具条经 MESSAGE_SELECTION_SELECTOR（.tool__body 新增项）弹出。
           头行是 button 不在 marker 内（点开展开/收起行为零变化）。 */}
+      {!hideViewedImage && viewedImagePath && item.status === "done" && <div className="tool__viewed-images">
+        <div className="tool__viewed-images-title">{t("tool.viewedImages", { n: 1 })}</div>
+        <ViewedImageLazy paths={[viewedImagePath]} tabId={tabId} />
+      </div>}
       <div ref={toolBodyRef} className="tool__body" data-transcript-selectable="message">
 
         {open && (fullDataLoading || fullDataFailed) && (
@@ -691,10 +695,6 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
 
         {!isWebSearch && hasArgsOrOutput && (
           <>
-            {!hideViewedImage && viewedImagePath && item.status === "done" && <div className="tool__viewed-images">
-              <div className="tool__viewed-images-title">{t("tool.viewedImages", { n: 1 })}</div>
-              <ViewedImageLazy paths={[viewedImagePath]} tabId={tabId} />
-            </div>}
             {!hideViewedImage && generatedImagePaths.length > 0 && item.status === "done" && <div className="tool__viewed-images">
               <div className="tool__viewed-images-title">{t("tool.generatedImages", { n: generatedImagePaths.length })}</div>
               <ViewedImageLazy paths={generatedImagePaths} tabId={tabId} />

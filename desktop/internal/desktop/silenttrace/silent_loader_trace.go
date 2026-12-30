@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"reasonix/internal/agent"
+	"reasonix/internal/boottrace"
 	"reasonix/internal/provider"
 )
 
@@ -55,7 +56,12 @@ func (t *silentLoaderTrace) Finish(err error, messages int) {
 	if !silentLoaderTraceEnabled() {
 		return
 	}
-	elapsedMs := time.Since(t.start).Milliseconds()
+	end := time.Now()
+	elapsedMs := end.Sub(t.start).Milliseconds()
+	if boottrace.Sampling(t.start) {
+		slog.Info("boot: loader", "callpoint", t.callpoint, "elapsed_ms", elapsedMs,
+			"boot_ms", boottrace.At(end), "failed", err != nil)
+	}
 	if err != nil {
 		slog.Warn("desktop: silent loader failed",
 			"callpoint", t.callpoint,

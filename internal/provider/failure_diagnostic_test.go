@@ -140,3 +140,40 @@ func TestFailureKindCancelledCoversWrappedCancellationOnly(t *testing.T) {
 		t.Fatalf("FailureKindCancelled = %q, wire contract is %q", FailureKindCancelled, "cancelled")
 	}
 }
+
+// tl2609: ModelUnsupportedReason picks the next step (switch model) for the
+// wordings providers actually send when the requested model is not served on
+// the connection. It must stay a narrow heuristic: an unrelated "not found"
+// (endpoint, file) or a rate limit must not inherit the switch-model step.
+func TestModelUnsupportedReasonMatchesProviderWording(t *testing.T) {
+	cases := []struct {
+		text string
+		want bool
+	}{
+		{"Unsupported model mimo-v2.5", true},
+		{"Unknown model 'gpt-x'", true},
+		{"invalid model: abab6.5s-chat", true},
+		{"no such model: foo", true},
+		{"model not found", true},
+		{"model_not_found", true},
+		{"The requested model is not a valid model id", true},
+		{"The model 'gpt-4-32k' does not exist or you do not have access to it.", true},
+		{"Model claude-3-opus has been decommissioned; use claude-sonnet-4.", true},
+		{"model: claude-3-5-sonnet-20241022", true},
+		{"", false},
+		{"   ", false},
+		{"Rate limit reached for requests", false},
+		{"Invalid URL (POST /v1/chat/completions2)", false},
+		{"no available channel for model claude-fable-5 in group default", false},
+		{"file /data/x.json not found", false},
+		{"This model's maximum context length is 65536 tokens.", false},
+		{"Invalid stream parameter: stream_options", false},
+		{"Tool 197 function has invalid 'parameters' schema", false},
+		{"model: claude-x please check the request", false},
+	}
+	for _, c := range cases {
+		if got := ModelUnsupportedReason(c.text); got != c.want {
+			t.Errorf("ModelUnsupportedReason(%q) = %v, want %v", c.text, got, c.want)
+		}
+	}
+}

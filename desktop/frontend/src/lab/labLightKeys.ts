@@ -30,8 +30,8 @@ export const LAB_LIGHT_KEYS = {
   // （两功能恒开、无 readback，卡灯不再参与）。
   // 任务 1024：composer 草稿优化（改写按钮，默认关）。
   experimentalDraftRewrite: (s: SettingsView) => Boolean(s.experimentalDraftRewrite),
-  // tl1544：运行中编辑历史消息回溯重发（默认关）。
-  experimentalEditResend: (s: SettingsView) => Boolean(s.experimentalEditResend),
+  // tl2595：experimentalEditResend 谓词随「运行中编辑重发」实验退役摘除
+  // （运行中编辑恒拒绝，键消亡）。
   // tl1718：composer 工具组默认折叠（默认关——宽窗口折叠行为零变化）。
   experimentalComposerToolsFold: (s: SettingsView) => Boolean(s.experimentalComposerToolsFold),
   // tl1855：experimentalStartupSplash 谓词随撤开关摘除（遮罩恒显，件①）。
@@ -86,8 +86,7 @@ export const LAB_LIGHT_KEYS = {
   experimentalSidebarHoverRight: (s: SettingsView) => Boolean(s.experimentalSidebarHoverRight),
   // 任务 940：composer 权限选择器形态二选一（默认关=现按钮组）。
   experimentalApprovalSelect: (s: SettingsView) => Boolean(s.experimentalApprovalSelect),
-  // 任务 959 ①：对话表格按栏宽自动换行（默认关=宽表横滚不变）。
-  experimentalTableWrap: (s: SettingsView) => Boolean(s.experimentalTableWrap),
+  // 任务 959 ①（experimentalTableWrap）：tl2594 随开关退役，谓词已摘除。
   // 任务 959 ②：composer 发送目标选择器形态二选一（默认关=三按钮组）。
   experimentalSendTargetSelect: (s: SettingsView) => Boolean(s.experimentalSendTargetSelect),
   // tl 1165：流式滚动平滑跟随（DSH ScrollFollow 同款；默认关=瞬移定位不变）。

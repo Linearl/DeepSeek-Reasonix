@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"reasonix/internal/agent"
 )
 
 // 任务 451：history 阶段分相打点。desktop.log 里 `stage=startup:history` 一类
@@ -19,10 +21,18 @@ import (
 //     与旧调用点（不传 trace）无需改动即保持原行为。
 //   - 只计时不改行为：trace 不参与任何分页/缓存决策。
 type historySliceTrace struct {
+	reads     *agent.StartupReads
 	startedAt time.Time
 	parts     []string
 	source    string // 命中的读路径分支：index/scan/event-log/live-index/…
 	tabID     string // 任务 560：阶段名发布键（空串=不发布）
+}
+
+func (t *historySliceTrace) startupReads() *agent.StartupReads {
+	if t == nil {
+		return nil
+	}
+	return t.reads
 }
 
 // historyLoadPhases 是任务 560 加载分阶段文案的发布注册表：tabID → 正在执行

@@ -344,7 +344,7 @@ export function ChannelMessageStream({
                 单子包裹等价（A1 布局零变化），开启态供头像列同行排布。 */}
             <div className="channel-chat__rowbody">
               <div className="channel-chat__rowmeta">
-                <span className={`channel-chat__sender${own ? " channel-chat__sender--own" : ""}`}>
+                <span className={`channel-chat__sender${own ? " channel-chat__sender--own" : ""}`} title={own ? undefined : `${senderLabel}\n${m.sender}`}>
                   {senderLabel}
                 </span>
                 <span className={`channel-chat__typebadge channel-chat__typebadge--${own ? "human" : "session"}`}>

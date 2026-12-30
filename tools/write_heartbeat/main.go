@@ -19,26 +19,29 @@ import (
 	"reasonix/internal/filelock"
 	"reasonix/internal/fileutil"
 	fileencoding "reasonix/internal/fileutil/encoding"
+	"reasonix/internal/heartbeatcfg"
 )
 
 type Task struct {
-	ID              string `json:"id"`
-	Title           string `json:"title"`
-	Prompt          string `json:"prompt"`
-	Interval        string `json:"interval"`
-	Enabled         bool   `json:"enabled"`
-	TopicID         string `json:"topicId,omitempty"`
-	LastRunAt       int64  `json:"lastRunAt,omitempty"`
-	CreatedAt       int64  `json:"createdAt,omitempty"`
-	ApprovalMode    string `json:"approvalMode"`
-	TimeWindowStart string `json:"timeWindowStart,omitempty"`
-	TimeWindowEnd   string `json:"timeWindowEnd,omitempty"`
+	ID                    string `json:"id"`
+	Title                 string `json:"title"`
+	Prompt                string `json:"prompt"`
+	Interval              string `json:"interval"`
+	Precheck              string `json:"precheck,omitempty"`
+	MissedRunGraceMinutes int    `json:"missedRunGraceMinutes,omitempty"`
+	Enabled               bool   `json:"enabled"`
+	TopicID               string `json:"topicId,omitempty"`
+	LastRunAt             int64  `json:"lastRunAt,omitempty"`
+	CreatedAt             int64  `json:"createdAt,omitempty"`
+	ApprovalMode          string `json:"approvalMode"`
+	TimeWindowStart       string `json:"timeWindowStart,omitempty"`
+	TimeWindowEnd         string `json:"timeWindowEnd,omitempty"`
 }
 
 type envelope struct {
-	SchemaVersion int    `json:"schemaVersion"`
-	Revision      int    `json:"revision"`
-	Tasks         []Task `json:"tasks"`
+	SchemaVersion int               `json:"schemaVersion"`
+	Revision      int               `json:"revision"`
+	Tasks         []json.RawMessage `json:"tasks"`
 }
 
 // loadEnvelope decodes the existing config under the write lock. A parse
@@ -52,8 +55,22 @@ func loadEnvelope(b []byte) (envelope, error) {
 			return envelope{}, fmt.Errorf("existing heartbeat-tasks.json is not valid config: %w", err)
 		}
 	}
+	if data.SchemaVersion > heartbeatcfg.SchemaVersion {
+		return envelope{}, fmt.Errorf("existing heartbeat-tasks.json is not valid config: unsupported schemaVersion %d", data.SchemaVersion)
+	}
+	// Validate known fields as before, but never re-encode existing tasks
+	// through the seed subset. That would discard scheduling safeguards.
+	for _, raw := range data.Tasks {
+		var task Task
+		if err := heartbeatcfg.UnmarshalTask(raw, &task); err != nil {
+			return envelope{}, fmt.Errorf("existing heartbeat-tasks.json is not valid config: %w", err)
+		}
+		if err := heartbeatcfg.ValidateGateSchema(data.SchemaVersion, task.Precheck, task.MissedRunGraceMinutes); err != nil {
+			return envelope{}, fmt.Errorf("existing heartbeat-tasks.json is not valid config: %w", err)
+		}
+	}
 	if data.Tasks == nil {
-		data.Tasks = []Task{}
+		data.Tasks = []json.RawMessage{}
 	}
 	return data, nil
 }
@@ -91,21 +108,29 @@ func main() {
 	}
 
 	now := time.Now().UnixMilli()
-	data.Tasks = append(data.Tasks, Task{
+	seeds := []Task{{
 		ID:        "greeting_hello_001",
 		Title:     "打个招呼",
 		Prompt:    "你好！请用一段友好的话介绍一下你自己，然后用中文打个招呼。",
 		Interval:  "2m",
-		Enabled:   true,
+		Enabled:   false,
 		CreatedAt: now,
-	}, Task{
+	}, {
 		ID:        "daily_check_002",
 		Title:     "每日检查",
 		Prompt:    "检查当前项目的最新改动和状态，总结需要关注的事项。",
 		Interval:  "1h",
-		Enabled:   true,
+		Enabled:   false,
 		CreatedAt: now,
-	})
+	}}
+	for _, task := range seeds {
+		raw, err := json.Marshal(task)
+		if err != nil {
+			fmt.Println("Marshal error:", err)
+			os.Exit(1)
+		}
+		data.Tasks = append(data.Tasks, raw)
+	}
 
 	// Contract, half two: keep the app's envelope (schemaVersion untouched,
 	// revision advanced) so the app's digest-CAS sees a clean hand-off instead
@@ -124,6 +149,6 @@ func main() {
 		fmt.Println("Write error:", err)
 		os.Exit(1)
 	}
-	fmt.Println("Done! Added 2 tasks.")
+	fmt.Println("Done! Added 2 paused tasks.")
 	fmt.Println("File:", path)
 }

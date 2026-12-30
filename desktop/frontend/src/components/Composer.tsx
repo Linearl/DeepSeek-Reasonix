@@ -1,19 +1,18 @@
 import { recoveryStatusText, type RecoveryRetry } from "../lib/recoveryStatus";
 import { turnHeartbeatSeconds } from "../lib/workStatus";
 import { labFlagEnabled, onLabFlagsChange } from "../lib/labFlags";
+import { useStopButton } from "../lib/useStopButton";
 import { useRuntimeSession } from "../lib/useRuntimeState";
 import {
-  stopButtonView,
   stopButtonTier,
   stopButtonLabelSpec,
   stopButtonTitleSpec,
-  STOP_SETTLE_LINGER_MS,
-  STOP_ARMED_ESCALATION_ENVELOPE_MS,
   type StopButtonPhase,
 } from "../lib/stopButton";
 import { pendingFollowups, confirmFollowup, followupNotSubmitted, followupSessionKey, type PendingFollowup } from "../lib/pendingFollowup";
 import { useAppNavigationStore } from "../store/appNavigation";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { reportBootComposer, type BootSurface } from "../lib/bootTimeline";
 import type { CSSProperties, ClipboardEvent, DragEvent, KeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { ArrowUp, ChevronsDown, ChevronsUp, Columns2, Brain, Check, Clock, CornerDownRight, Crop, Eye, FileText, Folder, FolderInput, FolderOpen, Lightbulb, List, MessageSquare, Plus, RefreshCw, Search, Shield, ShieldAlert, ShieldCheck, Smile, Square, Target, Trash2, Users, Wand2, X, Zap } from "lucide-react";
 import { useSessionExperience } from "../lib/sessionExperience";
@@ -80,7 +79,7 @@ import { createRafResizeUpdater } from "../lib/resizeDrag";
 import { observeComposerMenuViewport } from "../lib/composerMenuViewport";
 import { composerReservedHeight, resolveComposerContentSizing } from "../lib/composerSizing";
 import { useToast } from "../lib/toast";
-import { readStatusLabel, turnPhaseStatusLabel } from "../lib/readStatus";
+import { isPausedRead, readStatusLabel, turnPhaseStatusLabel } from "../lib/readStatus";
 import { turnTallyLabel } from "../lib/turnToolTally";
 import { type CollaborationMode, type CommandInfo, type ComposerInsertRequest, type ContextInfo, type DirEntry, type EffortInfo, type GoalRuntime, type HistoryMessage, type Mode, type PromptHistoryEntry, type QualityFloor, type SessionMeta, type SessionPointer, type SessionReference, type SlashArgItem, type SlashArgsResult, type ToolApprovalMode, type BalanceInfo, type WireReadStatus } from "../lib/types";
 // tl2173: @ sessions: reuses the contact-name cache (15s TTL) so picking a
@@ -793,6 +792,7 @@ export function Composer({
   videoInputEnabled = true,
   attachmentInputEnabled = true,
   tabId, turnId,
+  bootSurface,
   effort,
   effortApplying = false,
   modelApplying = false,
@@ -843,6 +843,7 @@ export function Composer({
   ready,
   turnStartAt,
   turnDoneAt,
+  lastTurnDoneAt,
   lastTurnOutputTokens,
   // tl1911 契约 C1：结算面精度标志——true 表示最终读数含估算成分（usage 缺失
   // 的收尾尾巴），读数面补 `~`；false（usage 全量校准）保持裸值。
@@ -939,12 +940,13 @@ export function Composer({
   /** False for remote sessions because local filesystem paths are not portable to Serve. */
   attachmentInputEnabled?: boolean;
   tabId?: string; turnId?: string;
+  bootSurface?: BootSurface;
   effort?: EffortInfo;
   /** 任务1301：本 tab 的 effort 切换正走 fallback 重建（在飞）——effort 控件旁渲染「正在应用推理力度…」过渡态并锁定控件；快速通道恒为 false，行为不变。 */
   effortApplying?: boolean;
   /** tl1389：本 tab 的模型切换正走 fallback 重建（在飞）——模型名旁渲染「正在应用模型…」过渡态；快速通道与既有队列语义不变，仅补提示。 */
   modelApplying?: boolean;
-  onSend: (displayText: string, submitText?: string, tabId?: string, structured?: StructuredInvocationSubmit, refSummary?: string) => void | Promise<void>;
+  onSend: (displayText: string, submitText?: string, tabId?: string, structured?: StructuredInvocationSubmit, refSummary?: string, composerStarted?: number) => void | Promise<void>;
   /** Split view (task 70, B): where the composer sends while a split is open. */
   splitTarget?: "primary" | "secondary" | "both";
   onSplitTargetChange?: (target: "primary" | "secondary" | "both") => void;
@@ -960,7 +962,7 @@ export function Composer({
   localDurableGuidance?: boolean;
   // Returns the un-sent text plus the exact durable queue IDs the backend
   // confirmed were withdrawn and are therefore safe to restore.
-  onCancel: (queuedItemIDs?: string[]) => Promise<CancelOutcome>;
+  onCancel: (queuedItemIDs?: string[], turnId?: string) => Promise<CancelOutcome>;
   /** 任务461-P7 三级终止: the authoritative escalation mirror (0 none, 1 normal,
    * 2 force grace, 3 force) + the grace countdown's authoritative end. */
   stopLevel?: number;
@@ -972,7 +974,7 @@ export function Composer({
   currentToolLabel?: string;
   lastTurnEventAt?: number;
   /** Escalation press (2nd+ click on stop): advances the backend level. */
-  onEscalateStop?: () => void | Promise<void>;
+  onEscalateStop?: (turnId?: string) => void | Promise<void>;
   /** tl1931 档①: bounds how long the stop delivery round-trip may stay
    * unsettled before the surface reports a delivery failure and releases the
    * cancel-settling gate (default STOP_DELIVERY_TIMEOUT_MS; tests shrink). */
@@ -1019,6 +1021,7 @@ export function Composer({
   ready?: boolean;
   turnStartAt?: number;
   turnDoneAt?: number;
+  lastTurnDoneAt?: number;
   lastTurnOutputTokens?: number;
   lastTurnWaitAccumMs?: number;
   // Tab-scoped user-wait from the controller (approval/ask). Counts while the
@@ -1170,79 +1173,8 @@ export function Composer({
         ? app.AttachmentDataURLForTab(tabId, path)
         : app.AttachmentDataURL(path), [channelMode, tabId]);
   const runtimeState = useRuntimeSession(tabId, inboxSessionPath);
-  // 任务461-P7 三级终止: the stop button mirrors the escalation level. The
-  // first click goes through handleCancel (guidance cleanup + L1); the mirror
-  // arms into 强制停止 after 1s of no response, and grace renders the
-  // countdown. Clicks past L1 route to the backend escalation entry.
-  const [stopInitiatedAt, setStopInitiatedAt] = useState<number | null>(null);
-  const [stopTickNow, setStopTickNow] = useState(() => Date.now());
-  // tl1420 档位显形: track whether a stop was ever engaged this turn so the
-  // 「已终止」 settle hold only appears on stop-driven endings (a turn that
-  // finishes on its own keeps today's behavior — button just unmounts).
-  const [stopEverEngaged, setStopEverEngaged] = useState(false);
-  const [stopSettledAt, setStopSettledAt] = useState<number | null>(null);
-  const stopRunning = running && (stopInitiatedAt != null || (stopLevel ?? 0) >= 1);
-  useEffect(() => {
-    if (!stopRunning) {
-      setStopInitiatedAt(null);
-      return;
-    }
-    setStopEverEngaged(true);
-    const timer = window.setInterval(() => setStopTickNow(Date.now()), 500);
-    return () => window.clearInterval(timer);
-  }, [stopRunning]);
-  // tl1931 档②: one visible receipt per engagement when the local arming
-  // outlives the backend's whole auto-escalation envelope (mirror pushes
-  // wedged with the very turn being stopped). The tier itself flips to force
-  // via stopButtonView; this toast names WHY, once per stop engagement.
-  // stopTickNow (500ms tick while stopRunning) re-runs the check as the
-  // envelope elapses; the ref keeps it a one-shot per engagement.
-  const stopEnvelopeNotifiedRef = useRef(false);
-  useEffect(() => {
-    if (!stopRunning) {
-      stopEnvelopeNotifiedRef.current = false;
-      return;
-    }
-    if (stopEnvelopeNotifiedRef.current) return;
-    const envelope = stopArmedEnvelopeMs ?? STOP_ARMED_ESCALATION_ENVELOPE_MS;
-    if (
-      stopInitiatedAt != null &&
-      (stopLevel ?? 0) < 2 &&
-      stopTickNow - stopInitiatedAt >= envelope
-    ) {
-      stopEnvelopeNotifiedRef.current = true;
-      showToast(t("composer.stopEscalatedLocally"), "warn", { durationMs: 8000 });
-    }
-  }, [stopRunning, stopInitiatedAt, stopLevel, stopTickNow, stopArmedEnvelopeMs, showToast, t]);
-  useEffect(() => {
-    if (!running) setStopInitiatedAt(null);
-  }, [running]);
-  // tl1420: the turn ended while a stop had been engaged → stamp the settle
-  // moment; the view machine holds 「已终止」 until the linger expires.
-  useEffect(() => {
-    if (!running && stopEverEngaged && stopSettledAt == null) setStopSettledAt(Date.now());
-  }, [running, stopEverEngaged, stopSettledAt]);
-  // tl1420: linger expiry (or a fresh turn) clears the hold — button returns
-  // to idle and unmounts like before.
-  useEffect(() => {
-    if (running || stopSettledAt == null || !stopEverEngaged) return;
-    const remain = STOP_SETTLE_LINGER_MS - (Date.now() - stopSettledAt);
-    const timer = window.setTimeout(() => {
-      setStopEverEngaged(false);
-      setStopSettledAt(null);
-    }, Math.max(0, remain));
-    return () => window.clearTimeout(timer);
-  }, [running, stopEverEngaged, stopSettledAt]);
-  const stopView = stopButtonView({
-    stopLevel: stopLevel ?? 0,
-    stopDeadlineUnix: stopDeadlineUnix ?? 0,
-    stopInitiatedAt,
-    running,
-    now: stopTickNow,
-    armAfterMs: 1000,
-    stopEverEngaged,
-    stopSettledAt,
-    ...(stopArmedEnvelopeMs !== undefined ? { armedEscalationEnvelopeMs: stopArmedEnvelopeMs } : {}),
+  const { stopTurn, stopView, stopRunning, stopKey, isStopSettling, beginStop } = useStopButton({
+    target: tabId || draftKey, turnId, running, turnDoneAt, lastTurnDoneAt, stopLevel, stopDeadlineUnix, stopArmedEnvelopeMs,
   });
   // tl1420 档位显形 → tl1847 去文字 (tl1420-r2, user 2026-11-27): the button
   // carries NO text — the three tiers separate by color/animation alone
@@ -1486,8 +1418,6 @@ export function Composer({
   }, []);
   const [loadingPastChats, setLoadingPastChats] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const cancelSettlingDraftsRef = useRef(new Set<string>());
-  const [, setCancelSettlingRevision] = useState(0);
   const [inputMenuPoint, setInputMenuPoint] = useState<ContextMenuPoint | null>(null);
   const [composerPrompt, setComposerPrompt] = useState<string | null>(null);
   // Prompt history navigation (plain ↑/↓)
@@ -3423,6 +3353,7 @@ export function Composer({
   };
 
   const submit = async () => {
+    const composerStarted = bootSurface ? Date.now() : undefined;
     // Task 181: while a queued guidance entry is loaded in the composer, the send
     // key saves that edit (in place, or as a new tail entry when it is already
     // delivering) instead of submitting a fresh message — one composer, two modes.
@@ -3678,7 +3609,7 @@ export function Composer({
         }
         return;
       }
-      await onSend(displayText, submitText, submitTabId, structured, refSummary);
+      await onSend(displayText, submitText, submitTabId, structured, refSummary, composerStarted);
       // tl1162（切模型后输入丢失+重发无响应）：非 running 主分支的受理等待没
       // 有上界——切模型/切 effort 触发 runtime 重建时（desktop.log 2026-10-25
       // 23:34 事故：set-effort fallback 重建 61s，controller_submit 阻塞 27s），
@@ -4970,12 +4901,8 @@ export function Composer({
     // （cancelTurnLocked 快进快出），后续 reconcile 收敛后按钮自然回 idle。
     if (finishing || (!runtimeState.unknown && runtimeState.cancellable === false && !running)) return;
     const targetDraftKey = activeDraftKeyRef.current;
-    if (cancelSettlingDraftsRef.current.has(targetDraftKey)) return;
-    cancelSettlingDraftsRef.current.add(targetDraftKey);
-    // 任务461-P7: record this surface's L1 fire time — the button arms into
-    // 强制停止 once the turn outlives the graceful-exit window.
-    setStopInitiatedAt(Date.now());
-    setCancelSettlingRevision((value) => value + 1);
+    if (isStopSettling()) return;
+    const finishStop = beginStop();
     const ownedGuidance = pendingGuidanceRef.current.filter((item) => item.id.startsWith("local-") || item.source === "desktop");
     const durableItemIDs = ownedGuidance
       .map((item) => item.id)
@@ -4993,7 +4920,7 @@ export function Composer({
     let deliveryTimer: ReturnType<typeof setTimeout> | undefined;
     try {
       const outcome = await Promise.race<CancelOutcome>([
-        Promise.resolve(onCancel(durableItemIDs))
+        Promise.resolve(onCancel(durableItemIDs, stopTurn))
           .then((res): CancelOutcome => res ?? { discardedItemIds: [] })
           .catch((): CancelOutcome => {
             deliveryFailed = true;
@@ -5052,8 +4979,7 @@ export function Composer({
       if (targetDraftKey === activeDraftKeyRef.current && restorable.length > 0) setGuidanceExpanded(false);
     } finally {
       clearTimeout(deliveryTimer);
-      cancelSettlingDraftsRef.current.delete(targetDraftKey);
-      setCancelSettlingRevision((value) => value + 1);
+      finishStop();
     }
   };
 
@@ -6452,6 +6378,11 @@ export function Composer({
             : running && !suspendedByDecision
               ? [currentToolLabel ? t("composer.executingTool", { tool: currentToolLabel }) : turnPhaseLabel, lastTurnEventAt ? (heartbeatSeconds != null ? t("composer.lastEventAgo", { n: formatRelativeAgeLabel(heartbeatSeconds, t) }) : "—") : ""].filter(Boolean).join(" · ")
               : null;
+  // tl2585: match the visible label. A read takes precedence over the runtime
+  // projection, and a fresh connection must not inherit a stale retry warning.
+  const runStripWarning = readStatusText
+    ? Object.values(readStatuses ?? {}).some((status) => status.active && isPausedRead(status))
+    : !connecting && Boolean(retry || runtimeState.unknown || (!finishing && (runtimeState.kind === "cancelling" || stopRunning)));
   const runMetrics = turnStartAt && (running || turnDoneAt)
     ? (() => {
         const metricsNow = turnDoneAt || now;
@@ -6485,7 +6416,13 @@ export function Composer({
     : null;
   const submitEmpty = !text.trim() && attachments.length === 0 && workspaceRefs.length === 0 &&
     !invocations.some((invocation) => invocation.command.kind === "skill");
-  const submitBlocked = submitting || (!pendingFollowup && (pendingPaste > 0 || (submitEmpty && !(goalModeOn && !activeGoal)) || disabled || (!running && submitDisabled) || readOnly));
+  const submitGate = pendingPaste > 0 || disabled || (!running && submitDisabled) || readOnly;
+  const submitBlocked = submitting || (!pendingFollowup && (submitGate || (submitEmpty && !(goalModeOn && !activeGoal))));
+  const plainSend = !running && !submitting && !pendingFollowup && !guidanceCompose && !submitGate;
+  useLayoutEffect(() => {
+    reportBootComposer(bootSurface, !composerInputDisabled && !suspendedByDecision,
+      plainSend, !submitBlocked && !submitEmpty);
+  }, [bootSurface, composerInputDisabled, suspendedByDecision, plainSend, submitBlocked, submitEmpty]);
   // The hint must cover every refusal, not just the idle one: a read-only channel tab
   // is refused while a turn runs too, and staying silent there reads as "sending is not
   // supported" (reported 2026-09-15). Read-only wins because it explains the tab, not
@@ -7314,10 +7251,10 @@ export function Composer({
           })}
         </div>
       )}
-      {retry?.recovery?.waiting && <Suspense fallback={null}><RecoveryWaitBanner retry={retry} now={now} onStop={() => void handleCancel()} stopDisabled={cancelSettlingDraftsRef.current.has(draftKey)} /></Suspense>}
+      {retry?.recovery?.waiting && <Suspense fallback={null}><RecoveryWaitBanner key={stopKey} retry={retry} now={now} onStop={() => void handleCancel()} stopDisabled={isStopSettling()} /></Suspense>}
       {pendingFollowup && <div className="composer-guidance-item" role="status">
         <span className="composer-guidance-item__text" title={pendingFollowup.display}>{pendingFollowup.display}</span>
-        <span>{t("runtime.unconfirmed")}</span>
+        <span className="composer-guidance-item__unconfirmed">{t("runtime.unconfirmed")}</span>
       </div>}
       <div
         className={`composer-card${composerHeight !== null || composerResizing ? " composer-card--resized" : ""}${composerAutoExpanded ? " composer-card--autosized" : ""}${composerAutoOverflow ? " composer-card--auto-overflow" : ""}${composerResizing ? " composer-card--resizing" : ""}${running && !finishing && !runtimeState.unknown ? (waitingPrompt ? " composer-card--waiting" : " composer-card--running") : ""}`}
@@ -7345,7 +7282,8 @@ export function Composer({
           onDoubleClick={resetComposerHeight}
         />
         {(readStatusText || (showRunStrip && runStateText)) && (
-          <div ref={composerRunStripRef} className={`composer-run-strip${waitingPrompt ? " composer-run-strip--waiting" : ""}`}>
+          <div ref={composerRunStripRef} className={`composer-run-strip${waitingPrompt ? " composer-run-strip--waiting" : ""}`}
+            data-warning={runStripWarning || undefined}>
             {!finishing && !runtimeState.unknown && <span className="composer-run-strip__dot" aria-hidden="true" />}
             <span className="composer-run-strip__text">{readStatusText || runStateText}</span>
             {/* tl1508b 修①：状态行折叠版迭代——「⋯ N」开合是持久化用户偏好
@@ -8076,7 +8014,7 @@ export function Composer({
                   幂等无害，与 handleCancel 的守卫收窄同源。 */}
               {(running && !finishing) || stopView.phase === "settled" ? (
                 <Tooltip label={runtimeState.unknown && stopView.phase !== "settled" ? t("composer.stopUnknownState") : stopHoverCard(stopView.phase, stopView.countdownSeconds)}>
-                  <button
+                  <button key={stopKey}
                     className={`composer__btn composer__btn--stop${stopTier ? ` composer__btn--stop-${stopTier}` : ""}${stopView.phase === "armed" ? " composer__btn--stop-armed" : ""}`}
                     type="button"
                     onClick={() => {
@@ -8091,11 +8029,11 @@ export function Composer({
                       // swallowed at two layers (the tree callbacks) with no
                       // trace. One choke point here surfaces the failure and
                       // the button stays at its current tier for a retry.
-                      void Promise.resolve(onEscalateStop?.()).catch(() => {
+                      void Promise.resolve(onEscalateStop?.(stopTurn)).catch(() => {
                         showToast(t("composer.stopEscalateFailed"), "warn", { durationMs: 8000 });
                       });
                     }}
-                    disabled={stopView.phase === "settled" || (!runtimeState.unknown && runtimeState.cancellable === false && !running) || cancelSettlingDraftsRef.current.has(draftKey)}
+                    disabled={stopView.phase === "settled" || (!runtimeState.unknown && runtimeState.cancellable === false && !running) || isStopSettling()}
                     aria-label={runtimeState.unknown && stopView.phase !== "settled" ? t("composer.stopUnknownState") : stopButtonLabel}
                     title={stopTitle}
                   >

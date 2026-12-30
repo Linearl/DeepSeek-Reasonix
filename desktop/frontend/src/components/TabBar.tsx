@@ -77,22 +77,14 @@ interface TabHoverCardState {
   extra: TabHoverExtra | null;
 }
 
-/**
- * 任务 506 降宽档位（溢出驱动判据，修订自按标签数量分档的首版）：
- * - 触发条件是「放不下」而不是「数量多」：容器可用宽度装得下就保持
- *   176px 不动（宽窗口 20+ 个标签也不降），装不下才逐级降——窄窗口
- *   两三个标签该降也降。档宽 176→148→122→100→84 逐级收，取「最小的
- *   放得下的档位」（见 tabCompressTierForWidth）；
- * - 148px 即既有窄窗口（≤980px）档宽，保持同一把尺子；
- * - 下限 84px：状态点(7px) + 左右内边距压缩后仍剩 ~46px 标签文案
- *   （约 3~4 个汉字），再低就只剩色点无法辨认——那之后是搜索/图墙（505）
- *   的保底范围；
- * - tier 3（100px 档）起隐藏 plan/goal/auto/yolo 文本徽章（宽度过小徽章
- *   挤掉标题），模式信息始终保留在 hover title 里。
- * 宽度以 inline `--tabbar-tab-width` 注入 `.tabbar` 根节点：行内样式压过
- * 所有样式面（darwin/native-tabs/theme-style 共 5 处消费块），开关关闭时
- * 不注入 = 逐像素等价旧行为。
- */
+// 任务 506 降宽档位（溢出驱动判据，修订自按标签数量分档的首版）：触发条件是
+// 「放不下」而非「数量多」——容器装得下就保持 176px 不动（宽窗口 20+ 标签也不降），
+// 装不下才逐级降（176→148→122→100→84 取最小放得下的档位，见 tabCompressTierForWidth）；
+// 148px 即既有窄窗口（≤980px）档宽；下限 84px 再低只剩色点无法辨认（约 3~4 汉字，
+// 那之后是 505 搜索/图墙保底）；tier 3（100px 档）起隐藏 plan/goal/auto/yolo 文本
+// 徽章（信息保留在 hover title）。宽度以 inline `--tabbar-tab-width` 注入 `.tabbar`
+// 根节点：行内样式压过全部样式面（darwin/native-tabs/theme-style 共 5 处消费块），
+// 开关关闭不注入 = 逐像素等价旧行为。
 export const TAB_COMPRESS_TIERS = [
   { minTabs: 9, widthPx: 148 },
   { minTabs: 13, widthPx: 122 },
@@ -162,8 +154,7 @@ function measureTabStripAvailWidth(bar: HTMLElement, strip: HTMLElement): number
   return Math.max(0, Math.round(avail));
 }
 
-// tl1797：tabDisplayTitle/tabFullTitle 迁 lib/tabHoverCard.ts（原位删除，
-// import 承接——标签条与悬停卡片同一事实源，不复制两份标题拼接逻辑）。
+// tl1797：tabDisplayTitle/tabFullTitle 迁 lib/tabHoverCard.ts（标签条与悬停卡片同一事实源）。
 
 function tabMode(tab: TabMeta): Mode {
   return normalizeMode(tab.mode);
@@ -201,12 +192,10 @@ function projectAccentStyle(color?: string): CSSProperties | undefined {
 }
 
 export const TabBar = memo(function TabBar({ tabs, activeTabId, onTabChange, onTabClose, onTabsClose, onTabStopAndClose, onTabsReorder, onNewTab, onOpenPalette, commandCompact = false, revealActiveSignal = 0, splitTabId = null, onToggleSplit, onFetchLastSessionWorkspace, onNewTabInWorkspace, onFetchTabHoverInfo, logDirectory }: TabBarProps) {
-  // Task 70-1: the split is an experiment - with the switch off the menu below is
-  // exactly the pre-split list.
+  // Task 70-1: the split is an experiment; switch off = the pre-split menu list.
   const [splitViewEnabled, setSplitViewEnabled] = useState(isSplitViewEnabled());
   useEffect(() => onSplitViewEnabledChange(setSplitViewEnabled), []);
-  // 任务 506：压缩开关走 lab 模块门（设置保存即重放快照，无需重启），
-  // 关闭时 tier 恒为 0，不注入任何行内样式。
+  // 任务 506：压缩开关走 lab 模块门；关闭时 tier 恒为 0，不注入任何行内样式。
   const [tabCompressEnabled, setTabCompressEnabled] = useState(labFlagEnabled("tabCompress"));
   useEffect(() => onLabFlagsChange(() => setTabCompressEnabled(labFlagEnabled("tabCompress"))), []);
   // 任务 651：标签权限指示三档（badge | off | background，默认 badge）。
@@ -465,25 +454,40 @@ export const TabBar = memo(function TabBar({ tabs, activeTabId, onTabChange, onT
     setNewMenuOpen(true);
   }, [onFetchLastSessionWorkspace]);
 
-  const closeTabMenu = () => {
+  const closeTabMenu = useCallback(() => {
     setMenuTabId(null);
     setMenuPoint(null);
-  };
+  }, []);
 
   const closeTabsFromMenu = (tabIds: string[], nextActiveTabId?: string) => {
     closeTabMenu();
     onTabsClose(tabIds, nextActiveTabId);
   };
 
-  const menuTabIndex = menuTabId ? tabs.findIndex((tab) => tab.id === menuTabId) : -1;
+  // Task 70-4: with a split open the strip reads as two groups - the primary pane's
+  // tabs first, then a divider, then the tab shown in the secondary pane.
+  const orderedTabs = useMemo(() => {
+    if (!splitTabId) return tabs;
+    const secondary = tabs.find((tab) => tab.id === splitTabId);
+    if (!secondary) return tabs;
+    return [...tabs.filter((tab) => tab.id !== splitTabId), secondary];
+  }, [tabs, splitTabId]);
+
+  // tl2584: keep only the anchor ID across renders. Reordering or toggling a
+  // split while the menu is open must update the count and action together.
+  const menuTab = menuTabId ? orderedTabs.find((tab) => tab.id === menuTabId) : undefined;
+  const closeRight = selectCloseRightIds(orderedTabs, menuTabId, resolvedActiveTabId);
+  useEffect(() => {
+    if (menuTabId && !menuTab) closeTabMenu();
+  }, [menuTabId, menuTab, closeTabMenu]);
+
   // tl2408：右键目标 tab 及其四叶取值——与标题栏「更多」菜单同一字段/同一式
   // （TopicbarMoreMenuContent：topicTitle / sessionPath / logDirectory /
   // topicId||id），不另造第二套口径。
-  const menuTab = menuTabId && menuTabIndex >= 0 ? tabs[menuTabIndex] : undefined;
   const menuTopicTitle = menuTab?.topicTitle || "";
   const menuSessionPath = menuTab?.sessionPath ?? "";
   const menuSessionId = menuTab ? (menuTab.topicId || menuTab.id) : "";
-  const tabMenuItems: ContextMenuItem[] = menuTabId && menuTabIndex >= 0
+  const tabMenuItems: ContextMenuItem[] = menuTabId && menuTab
     ? [
         ...(splitViewEnabled
           ? [{
@@ -582,24 +586,12 @@ export const TabBar = memo(function TabBar({ tabs, activeTabId, onTabChange, onT
         },
         {
           key: "close-right",
-          label: t("tabBar.closeTabsToRight"),
-          disabled: menuTabIndex >= tabs.length - 1,
-          onSelect: () => {
-            const target = selectCloseRightIds(tabs, menuTabIndex, menuTabId, resolvedActiveTabId);
-            closeTabsFromMenu(target.ids, target.nextActiveTabId);
-          },
+          label: t("tabBar.closeTabsToRight", { count: closeRight.ids.length }),
+          disabled: closeRight.ids.length === 0,
+          onSelect: () => closeTabsFromMenu(closeRight.ids, closeRight.nextActiveTabId),
         },
       ]
     : [];
-
-  // Task 70-4: with a split open the strip reads as two groups - the primary pane's
-  // tabs first, then a divider, then the tab shown in the secondary pane.
-  const orderedTabs = useMemo(() => {
-    if (!splitTabId) return tabs;
-    const secondary = tabs.find((tab) => tab.id === splitTabId);
-    if (!secondary) return tabs;
-    return [...tabs.filter((tab) => tab.id !== splitTabId), secondary];
-  }, [tabs, splitTabId]);
 
   // 任务 506 溢出驱动：开关开启时测量标签条可用宽度（0=测量不可用，档位
   // 退回数量分档参考）。useLayoutEffect 在首帧绘制前完成首次测量，避免先
@@ -872,7 +864,7 @@ export const TabBar = memo(function TabBar({ tabs, activeTabId, onTabChange, onT
         </button>
       )}
       <ContextMenu
-        open={Boolean(menuTabId)}
+        open={Boolean(menuTab)}
         point={menuPoint}
         items={tabMenuItems}
         minWidth={170}

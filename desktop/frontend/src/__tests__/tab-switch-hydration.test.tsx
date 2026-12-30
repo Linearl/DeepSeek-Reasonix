@@ -4,6 +4,8 @@ import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { AppBindings } from "../lib/bridge";
+import { HISTORY_AUTO_RETRY_LIMIT } from "../lib/historyAutoRetry";
+import { getTranscriptStore } from "../lib/transcriptStore";
 import { useController } from "../lib/useController";
 import { verifyDeferredHistoryCloseRace, verifyStaleHistoryFingerprint } from "./deferred-history-close-race";
 import { historySliceFromMessages } from "./mockHistorySlice";
@@ -30,8 +32,8 @@ function eq(actual: unknown, expected: unknown, label: string) {
   }
 }
 
-function flushPromises(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 0));
+function flushPromises(delayMs = 0): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, delayMs));
 }
 
 function deferred<T>() {
@@ -44,10 +46,10 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-async function waitFor(label: string, predicate: () => boolean) {
+async function waitFor(label: string, predicate: () => boolean, pollMs = 0) {
   for (let attempt = 0; attempt < 30; attempt += 1) {
     await act(async () => {
-      await flushPromises();
+      await flushPromises(pollMs);
     });
     if (predicate()) return;
   }
@@ -91,6 +93,7 @@ function metaFor(tab: TabMeta): Meta {
     sessionPath: tab.sessionPath,
     sessionRevision: tab.sessionRevision,
     sessionDigest: tab.sessionDigest,
+    sessionGeneration: tab.sessionGeneration,
     gitBranch: tab.gitBranch,
     autoApproveTools: false,
     bypass: false,
@@ -150,7 +153,7 @@ const historyB = deferred<HistoryMessage[]>();
 const historyD = deferred<HistoryMessage[]>();
 let metaH = deferred<Meta>();
 let historyH = deferred<HistoryMessage[]>();
-let historyLOlder = deferred<HistorySlice>();
+let historyLOlder = deferred<Pick<HistorySlice, "revision" | "digest">>();
 const contextDGate = deferred<ContextInfo>();
 const setActiveBGate = deferred<void>();
 const setActiveEGate = deferred<void>();
@@ -163,7 +166,8 @@ const forkResultGate = deferred<void>();
 const staleForkResultGate = deferred<void>();
 const staleForkReassertGGate = deferred<void>();
 const historyCalls: string[] = [];
-let historyLCalls = 0;
+let metaFCalls = 0;
+const historyLReads = { latest: 0, older: 0 };
 let historyMCalls = 0;
 let historyNCalls = 0;
 let startTabNDuringMeta = false;
@@ -178,6 +182,8 @@ let newSessionCalls = 0;
 const newSessionTargets: string[] = [];
 let replayPendingPromptCalls = 0;
 let failSetActiveFor = "";
+const rejectedActivations: string[] = [];
+let failedReopenPath: string | undefined;
 let holdNextForkResult = false;
 let forkStarted = false;
 let holdStaleSwitchF = false;
@@ -215,6 +221,7 @@ window.go = {
       RegisterNavigationIntent: async () => {},
       ListTabs: async () => currentTabs(),
       MetaForTab: async (tabID: string) => {
+        if (tabID === tabF.id) metaFCalls += 1;
         if (tabID === "tab-h" && holdNextMetaForH) {
           metaHCalls += 1;
           holdNextMetaForH = false;
@@ -242,10 +249,12 @@ window.go = {
       CheckpointsForTab: async () => checkpoints,
       HistoryForTab: async (tabID: string) => {
         historyCalls.push(tabID);
-        if (tabID === "tab-o") { failSetActiveFor = "tab-a"; throw new Error("history failed at /private/session.jsonl"); }
+        // A speculative read of O must not re-arm the focus failure on A.
+        if (tabID === "tab-o") throw new Error("history failed at /private/session.jsonl");
         if (tabID === "tab-b") return historyB.promise;
         if (tabID === "tab-d") return historyD.promise;
         if (tabID === "tab-e") return [userMessage("fork E")];
+        if (tabID === "tab-f") return [userMessage("history F")];
         if (tabID === "tab-g") return [userMessage("history G")];
         if (tabID === "tab-h" && holdNextHistoryForH) {
           holdNextHistoryForH = false;
@@ -279,28 +288,36 @@ window.go = {
           return historySliceFromMessages(tabID, [userMessage(historyMCalls === 1 ? "stale M v1" : "history M v2")], req, { revision, digest });
         }
         if (tabID === "tab-l") {
-          historyLCalls += 1;
-          if (req.cursor) return historyLOlder.promise;
-          const latest = historySliceFromMessages(tabID, [userMessage("newest L")], req, { revision: 1, digest: "digest-l-v1" });
-          return {
-            ...latest,
-            entries: latest.entries.map((entry) => ({ ...entry, entryId: "smock-tab-l:r1:m3:o0", order: 3, turn: 4 })),
-            hasOlder: true,
-            totalTurns: 4,
-            startTurn: 4,
-            endTurn: 4,
-            nextCursor: btoa(JSON.stringify({ v: 1, before: 3 })),
-          };
+          if (req.cursor) historyLReads.older += 1;
+          else historyLReads.latest += 1;
+          // Gate the revision, not a prebuilt page. Each cursor cuts its own
+          // one-turn slice, including the controller's bounded re-ask.
+          const identity = req.cursor ? await historyLOlder.promise : { revision: 1, digest: "digest-l-v1" };
+          return historySliceFromMessages(tabID, [
+            userMessage("late page after close"), userMessage("stale older L (re-ask)"),
+            userMessage("stale older L"), userMessage("newest L"),
+          ], { ...req, turns: 1 }, identity);
         }
         const messages = await window.go.main.App.HistoryForTab(tabID);
         const tab = tabsById.get(tabID);
-        return historySliceFromMessages(tabID, messages, req, { revision: tab?.sessionRevision, digest: tab?.sessionDigest });
+        const page = historySliceFromMessages(tabID, messages, req, { revision: tab?.sessionRevision, digest: tab?.sessionDigest });
+        // K replaces its only row. history_slice.go assigns a new rewrite epoch
+        // and entry ID on replacement, even if the text length stays the same.
+        if (tabID === "tab-k" && tab?.sessionRevision === 2) {
+          page.epoch = 1;
+          page.entries = page.entries.map((entry) => ({ ...entry, entryId: entry.entryId.replace(":r0:", ":r1:") }));
+        }
+        return page;
       },
       HistoryCheckpointTurnsForTab: async () => [],
       OpenProjectTab: async (workspaceRoot: string, topicId: string) => {
         const target = Array.from(tabsById.values()).find((tab) => tab.workspaceRoot === workspaceRoot && tab.topicId === topicId) ?? tabD;
         backendActiveId = target.id;
         return { ...target, active: true };
+      },
+      OpenTopicSession: async (_scope: string, _root: string, _topic: string, path: string) => {
+        failedReopenPath = path;
+        throw new Error("source session unavailable");
       },
       ActivateTopic: async (_scope: string, workspaceRoot: string, topicId: string) => {
         const target = Array.from(tabsById.values()).find((tab) => tab.workspaceRoot === workspaceRoot && tab.topicId === topicId) ?? tabG;
@@ -378,7 +395,10 @@ window.go = {
           staleForkReassertGStarted = true;
           await staleForkReassertGGate.promise;
         }
-        if (tabID === failSetActiveFor) throw new Error("persist failed");
+        if (tabID === failSetActiveFor) {
+          rejectedActivations.push(tabID);
+          throw new Error("persist failed");
+        }
         backendActiveId = tabID;
       },
       CancelTab: async (tabID: string) => {
@@ -566,6 +586,7 @@ await act(async () => {
   await flushPromises();
 });
 eq(controller?.activeTabId, "tab-f", "first rapid switch activates the slow target optimistically");
+ok(!historyCalls.includes("tab-f"), "F does not read history before activation or a later switch");
 let switchToG: Promise<TabMeta[] | undefined> | undefined;
 await act(async () => {
   switchToG = controller?.switchTab("tab-g", tabG);
@@ -574,6 +595,12 @@ await act(async () => {
 });
 eq(controller?.activeTabId, "tab-g", "second rapid switch wins immediately");
 eq(backendActiveId, "tab-g", "second rapid switch activates the backend");
+// G may warm F in the transcript store, but F's activation is still blocked.
+// A resident page must not be applied to either surface by the stale completion.
+const fResident = getTranscriptStore().isResident(tabF.id, tabF.sessionPath!);
+eq(historyCalls.filter(id => id === tabF.id).length, fResident ? 1 : 0, "only a store warm-up can read F while G activates");
+eq(controller?.itemsForTab(tabF.id)?.length ?? 0, 0, "warming F does not populate its transcript");
+const historyCallsBeforeLateF = historyCalls.length;
 await act(async () => {
   setActiveFGate.resolve();
   await switchToF;
@@ -581,7 +608,11 @@ await act(async () => {
 });
 eq(controller?.activeTabId, "tab-g", "late completion from the first rapid switch does not replace the visible tab");
 eq(backendActiveId, "tab-g", "late completion from the first rapid switch reasserts the last-clicked backend tab");
-ok(!historyCalls.includes("tab-f"), "late completion from the first rapid switch does not hydrate the stale target");
+ok(!historyCalls.slice(historyCallsBeforeLateF).includes("tab-f"), "late completion from the first rapid switch starts no history read for F");
+eq(metaFCalls, 0, "the stale F switch never starts metadata hydration");
+eq(controller?.itemsForTab(tabF.id)?.length ?? 0, 0, "late completion from the first rapid switch does not hydrate the stale target");
+ok(controller?.state.items.some(item => item.kind === "user" && item.text === "history G") ?? false, "G keeps its own transcript");
+ok(!controller?.state.items.some(item => item.kind === "user" && item.text === "history F"), "F never overwrites or joins G's transcript");
 
 await act(async () => {
   await controller?.switchTab("tab-a", tabA);
@@ -600,13 +631,28 @@ ok(controller?.state.items.some((item) => item.kind === "user" && item.text === 
 eq(historyCalls.length, historyCallsBeforeFailedSwitch, "failed backend tab switch does not hydrate the rejected target");
 failSetActiveFor = "";
 
+const activeCallsBeforeHistoryFailure = setActiveCalls;
+const rejectedBeforeHistoryFailure = rejectedActivations.length;
+// Fail A only during O's automatic rollback. O's history remains unreadable
+// even after the user can explicitly activate A again.
+failSetActiveFor = tabA.id;
 await act(async () => { await controller?.switchTab("tab-o", tabO); await flushPromises(); });
-await waitFor("failed history and failed source restore settle on target", () => controller?.activeTabId === "tab-o" && Boolean(controller.state.hydrateError));
+// Wait through the bounded history retries and the failed backend restore.
+await waitFor("failed history and failed source restore settle on target", () =>
+  controller?.activeTabId === "tab-o" && Boolean(controller.state.hydrateError) && !controller.state.backendActivationPending, 100);
+eq(historyCalls.filter((id) => id === "tab-o").length, 1 + HISTORY_AUTO_RETRY_LIMIT, "target history exhausts its automatic retries");
+eq(setActiveCalls, activeCallsBeforeHistoryFailure + 2, "target activation and failed source activation both reached the backend");
+eq(rejectedActivations.slice(rejectedBeforeHistoryFailure).join(","), tabA.id, "only the automatic focus restore to A failed");
+eq(failedReopenPath, tabA.sessionPath, "failed focus restore also tried reopening the source session");
 eq(controller?.activeTabId, "tab-o", "failed source rebind does not falsely restore the frontend source");
 eq(backendActiveId, "tab-o", "failed source rebind keeps frontend and backend on the same target");
 failSetActiveFor = "";
 await act(async () => { await controller?.switchTab("tab-a", tabA); await flushPromises(); });
+eq(backendActiveId, tabA.id, "a fresh switch after failed rollback also restores backend focus to A");
+eq(setActiveCalls, activeCallsBeforeHistoryFailure + 3, "explicit return to A needs one fresh activation");
+eq(rejectedActivations.length, rejectedBeforeHistoryFailure + 1, "a background read of O cannot reject the new activation");
 await waitFor("tab-a restored after failed source rebind", () => controller?.activeTabId === "tab-a");
+ok(controller?.state.items.some(item => item.kind === "user" && item.text === "cached A") ?? false, "A restores its own transcript after the failed rebind");
 
 await act(async () => {
   for (const handler of eventHandlers) handler({ kind: "phase", text: "Planner is thinking", tabId: "tab-a" });
@@ -781,12 +827,16 @@ await waitFor("slow meta refresh applies", () => controller?.state.meta?.label =
 
 metaH = deferred<Meta>();
 const metaHCallsBeforeStale = metaHCalls;
+const historyBeforeUnversionedReopen = historyCalls.length;
 holdNextMetaForH = true;
 await act(async () => {
   await controller?.openProjectTab(tabH.workspaceRoot, tabH.topicId || "");
   await flushPromises();
 });
 await waitFor("slow meta pending before single-surface navigation", () => metaHCalls === metaHCallsBeforeStale + 1);
+ok(controller?.state.items.some((item) => item.kind === "user" && item.text === "history H") ?? false, "same-generation reopen retains H while metadata is pending");
+eq(controller?.state.meta?.sessionGeneration, undefined, "both H bindings omit the generation");
+eq(historyCalls.length, historyBeforeUnversionedReopen, "unversioned same-path reopen starts no history read");
 await act(async () => {
   await controller?.activateTopic("project", tabG.workspaceRoot, tabG.topicId || "");
   await flushPromises();
@@ -803,6 +853,9 @@ await act(async () => {
 });
 eq(controller?.activeTabId, "tab-g", "late meta from a replaced tab does not switch the visible tab");
 ok(controller?.state.meta?.label !== "stale-model-tab-h", "late meta from a replaced tab does not overwrite visible metadata");
+// Single-surface navigation keeps recent tabs in the LRU. Rebind H explicitly
+// so isolation is exercised even when the previous generation is still warm.
+tabsById.set(tabH.id, { ...tabH, sessionGeneration: 2 });
 historyH = deferred<HistoryMessage[]>();
 holdNextHistoryForH = true;
 await act(async () => {
@@ -813,6 +866,8 @@ await waitFor("reopened tab-h isolates the prior surface while loading", () =>
   controller?.activeTabId === "tab-h" && controller.state.hydrating === true && controller.state.items.length === 0 &&
   (controller.state.hydratePlaceholderItems?.length ?? 0) === 0
 );
+eq(controller?.state.meta?.sessionGeneration, 2, "reopened H is bound to the replacement generation");
+eq(holdNextHistoryForH, false, "reopened H requested replacement history");
 await act(async () => {
   historyH.resolve([userMessage("history H after stale meta")]);
   await historyH.promise;
@@ -889,6 +944,7 @@ await waitFor("fingerprint change reloads tab history", () =>
   (controller.state.items.some((item) => item.kind === "user" && item.text === "history K v2") ?? false)
 );
 eq(historyCalls.length, historyCallsBeforeFingerprintRefresh + 2, "changed session fingerprint reloads history instead of reusing same-path cache");
+ok(!controller?.state.items.some((item) => item.kind === "user" && item.text === "history K v1"), "rewritten K does not retain the replaced row");
 const historyCallsAfterFingerprintRefresh = historyCalls.length;
 await act(async () => {
   await controller?.openProjectTab(tabA.workspaceRoot, tabA.topicId || "");
@@ -914,18 +970,18 @@ await act(async () => {
   await flushPromises();
 });
 await waitFor("tab-l metadata advances", () => controller?.state.meta?.sessionRevision === 2);
-historyLOlder = deferred<HistorySlice>();
 await verifyStaleHistoryFingerprint({
   olderPage: historyLOlder, loadOlderHistory: () => controller?.loadOlderHistory("tab-l"),
-  historyCalls: () => historyLCalls, waitFor, flushPromises, equal: eq,
+  reads: historyLReads, waitFor, flushPromises, equal: eq,
   getState: () => controller?.state,
 });
 
-historyLOlder = deferred<HistorySlice>();
+historyLOlder = deferred<Pick<HistorySlice, "revision" | "digest">>();
 await verifyDeferredHistoryCloseRace({
-  olderPage: historyLOlder, loadOlderHistory: () => controller?.loadOlderHistory("tab-l"),
+  olderPage: historyLOlder, loadOlderHistory: () => controller?.loadOlderHistory("tab-l", undefined, "retry"),
   closeTab: async () => Boolean(await controller?.closeTab("tab-l", "stop_and_close")),
-  historyCalls: () => historyLCalls, waitFor, flushPromises, equal: eq, sessionPath: tabL.sessionPath,
+  reads: historyLReads, waitFor, flushPromises, equal: eq, sessionPath: tabL.sessionPath,
+  getState: () => controller?.state,
 });
 
 // Transcript and sidecar reads must reconcile when a save advances between them.

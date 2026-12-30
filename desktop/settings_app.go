@@ -86,8 +86,8 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		view.ExperimentalSidebarHoverRight = cfg.Desktop.ExperimentalSidebarHoverRight
 		// 任务 940: composer permission-tier picker form readback (two-view lesson).
 		view.ExperimentalApprovalSelect = cfg.Desktop.ExperimentalApprovalSelect
-		// 任务 959 ①: transcript table re-flow readback (two-view lesson).
-		view.ExperimentalTableWrap = cfg.Desktop.ExperimentalTableWrap
+		// 任务 959 ①（transcript table re-flow）：tl2594 随开关退役，启动快照
+		// 不再携带该字段（换行恒开；旧 false 不得经快照回灌）。
 		// 任务 959 ②: send-target picker form readback (two-view lesson).
 		view.ExperimentalSendTargetSelect = cfg.Desktop.ExperimentalSendTargetSelect
 		// tl 1165: smooth streaming scroll follow readback (two-view lesson) —
@@ -98,8 +98,7 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		// 缺此行时启动快照恒为 false，前端 applyDesktopPreferences 用
 		// `?? false` 把已开的 flag 覆盖成 false，按钮消失）。
 		view.ExperimentalDraftRewrite = cfg.Agent.ExperimentalDraftRewrite
-		// tl1544: 运行中编辑回溯重发 readback（双视图同款）。
-		view.ExperimentalEditResend = cfg.Agent.ExperimentalEditResend
+		// tl2595：ExperimentalEditResend readback 随实验退役删除（键消亡，双视图同撤）。
 		// tl1718: composer tools fold readback（双视图同款——启动快照喂
 		// applyLabFlags，缺此行折叠开关永远读 false）。
 		view.ExperimentalComposerToolsFold = cfg.Desktop.ExperimentalComposerToolsFold
@@ -202,7 +201,6 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		// tl2164: heap-pool rolling size readback (mirror wins, [agent] fallback;
 		// 0 = built-in default 15 on the frontend).
 		view.PerfMonitorHeapKept = settingsview.PerfMonitorHeapKeptForView(cfg)
-		view.SessionCollabHopLimit = cfg.Desktop.SessionCollabHopLimit
 		view.DetachedIdleReleaseMinutes = cfg.Desktop.DetachedIdleReleaseMinutes
 		view.GCPercent = gctune.GCPercentForView(cfg)
 		// tl 1097: 告警日志时间/大小档位 readback（读到的是原始配置值；
@@ -299,7 +297,6 @@ func (a *App) mergedSandboxWriteRoots(userCfg *config.Config, root string) (allo
 // 变更路径的失效审计（逐项配测试，验收矩阵式）；②缓存命中路径必须可观测
 // （hit/stale 标记，不得吞掉本函数与 stage 打点）；③staleness 设 TTL 上限，
 // 超限宁可慢读。
-
 
 // applyConfigChange mutates the user-global config and rebuilds the controller so
 // the change takes effect this session. Desktop settings such as providers and
@@ -797,6 +794,7 @@ func (a *App) buildSettingReplacementController(tab *WorkspaceTab, snap tabRunti
 		OnSessionStatus:           a.collabSessionStatus,
 		OnSessionWorkDetail:       a.collabSessionWorkDetail,
 		OnSessionInfo:             a.collabSessionInfo,
+		OnSessionMetadata:         a.collabSessionMetadata,
 		OnSessionGroup:            a.collabSessionGroup,
 		OnSessionGroupMatch:       a.collabSessionGroupMatch,
 		OnSessionVersions:         a.collabSessionVersions,

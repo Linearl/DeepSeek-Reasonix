@@ -42,6 +42,7 @@ type modelReasoningCapability struct {
 }
 
 var modelReasoningCapabilities = map[string]modelReasoningCapability{
+	// tl2608: deepseek-v4.1-flash (below) is the dated/relay name of the same V4.1-Flash serving model.
 	"deepseek-v4-flash": {
 		Protocol: ReasoningProtocolDeepSeek,
 		Levels:   []string{"disabled", "low", "high", "max"},
@@ -54,19 +55,18 @@ var modelReasoningCapabilities = map[string]modelReasoningCapability{
 		Default:  "high",
 		Aliases:  map[string]string{"medium": "high", "xhigh": "high"},
 	},
+	"deepseek-v4.1-flash": {Protocol: ReasoningProtocolDeepSeek, Levels: []string{"disabled", "low", "high", "max"}, Default: "high", Aliases: map[string]string{"medium": "high", "xhigh": "high"}},
 }
 
 // EffortCapabilityForEntry returns the user-facing /effort levels for a resolved
-// provider entry. Provider implementations still decide how a stored effort is
-// serialized into requests.
+// provider entry; provider implementations decide how a stored effort serializes.
 func EffortCapabilityForEntry(e *ProviderEntry) EffortCapability {
 	explicitProtocol := explicitReasoningProtocol(e)
 	if explicitProtocol == ReasoningProtocolNone {
 		return EffortCapability{}
 	}
-	// Kimi K3 is a complete wire contract, including its fixed effort
-	// vocabulary. Keep any persisted supported_efforts metadata dormant while
-	// the protocol is selected so switching protocols can restore it later.
+	// Kimi K3 is a complete wire contract, including its fixed effort vocabulary.
+	// Keep persisted supported_efforts dormant so switching protocols restores them.
 	if explicitProtocol == ReasoningProtocolKimiK3 {
 		return kimiK3EffortCapability()
 	}

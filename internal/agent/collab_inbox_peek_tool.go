@@ -44,7 +44,7 @@ type peekOwnInboxTool struct{ cfg SessionCollabConfig }
 func (peekOwnInboxTool) Name() string { return "peek_own_inbox" }
 
 func (peekOwnInboxTool) Description() string {
-	return "Read YOUR OWN cross-session mailbox (task 570) — the durable MailStore inbox, not the tab queue drain_inbox consumes. This is how a sender sees the action-needed platform status notes: refused_* (your message was dropped: hop limit / thread provenance / cross-wired thread), delivery_failed (temporary, will retry). No-action outcomes (injected / queued_followup incl. steer degradation, task 894) are demoted to the UI notice layer and do NOT land in this mailbox — query them with get_message_status. Rows carry settled (the delivery pump's cursor — false means the pump has not picked it up yet) and outcome (the task-570 delivery receipt, when recorded). Strictly read-only: no claim, no ack, no cursor write — the pump and drain_inbox single-consumer design is untouched, so peeking never consumes anything. Args filter/limit the newest rows; counters always cover the whole inbox. Call this right after a talk_to_session whose answer matters, to check for a system note."
+	return "Read YOUR OWN cross-session mailbox (task 570) — the durable MailStore inbox, not the tab queue drain_inbox consumes. This is how a sender sees the action-needed platform status notes: refused_* (your message was dropped: invalid hop or mailbox limit / thread provenance / cross-wired thread), delivery_failed (temporary, will retry). No-action outcomes (injected / queued_followup incl. steer degradation, task 894) are demoted to the UI notice layer and do NOT land in this mailbox — query them with get_message_status. Rows carry settled (the delivery pump's cursor — false means the pump has not picked it up yet) and outcome (the task-570 delivery receipt, when recorded). Strictly read-only: no claim, no ack, no cursor write — the pump and drain_inbox single-consumer design is untouched, so peeking never consumes anything. Args filter/limit the newest rows; counters always cover the whole inbox. Call this right after a talk_to_session whose answer matters, to check for a system note."
 }
 
 func (peekOwnInboxTool) Schema() json.RawMessage {
@@ -115,7 +115,7 @@ func (t peekOwnInboxTool) Execute(_ context.Context, args json.RawMessage) (stri
 	if p.Limit > peekInboxMaxRows {
 		p.Limit = peekInboxMaxRows
 	}
-	store := sessioncollab.NewMailStoreWithHopLimit(mailDir, t.cfg.hopLimit())
+	store := sessioncollab.NewSessionMailStore(mailDir)
 	// 一次锁定读拿齐全部行+游标（任务 570 c2）：不 Claim、不 Ack、不写游标，
 	// 泵的单消费者设计不受影响。
 	all, settledByID, err := store.InboxWithCursor(me)

@@ -1,3 +1,4 @@
+import type { RuntimeMetaSnapshot } from "./runtimeMeta";
 import type { QuickCommandEntry } from "./settingsViewTypes";
 import type { SessionGroup } from "./sessionCatalogTypes";
 import type { ProviderCatalog } from "./providerCatalogTypes";
@@ -688,7 +689,7 @@ export interface WireFinalReadiness {
 }
 
 // Tab management types (desktop/tabs.go).
-export interface TabMeta extends RemoteTabMetaFields {
+export interface TabMeta extends RemoteTabMetaFields, RuntimeMetaSnapshot {
   id: string;
   tabType?: "session" | "file";
   scope: string;
@@ -711,21 +712,7 @@ export interface TabMeta extends RemoteTabMetaFields {
   label: string;
   ready: boolean;
   runtime?: SessionRuntimeView;
-  running: boolean;
-  /** Unix milliseconds for the currently active foreground turn. */
-  turnStartedAt?: number;
-  pendingPrompt?: boolean;
-  backgroundJobs?: number;
-  cancelRequested?: boolean;
-  cancellable?: boolean;
-  /** 任务461-P7 三级终止: escalation level (1 normal / 2 force grace / 3 force)
-   * and the grace countdown's authoritative end (unix seconds, 0 = none). */
-  stopLevel?: number;
-  stopDeadlineUnix?: number;
-  turnId?: string;
   turnStatus?: TurnStatus;
-  turnEventSeq?: number;
-  turnReplayAfterSeq?: number;
   mode: Mode;
   collaborationMode?: CollaborationMode;
   toolApprovalMode?: ToolApprovalMode;
@@ -2937,8 +2924,8 @@ export interface DesktopStartupSettingsView {
   experimentalApprovalSelect?: boolean;
   // tl1796 r2：experimentalAutopilotComposer（tl1796 一期显隐门字段）随撤
   // 开关退役——autopilot 档恒显（composer 模式条第四档无门）。
-  /** 对话 markdown 表格按栏宽自动换行（任务 959 ①）：off（默认）= 宽表横滚布局不变，on = 单元格随当前栏宽换行（分栏拖窄后随新宽度重排）；纯前端门，保存即生效。 */
-  experimentalTableWrap?: boolean;
+  // 任务 959 ①（experimentalTableWrap）：tl2594 随开关退役——表格按栏宽换行恒开，
+  // 线面类型不再携带该字段。
   /** composer 发送目标选择器形态二选一（任务 959 ②）：off（默认）= 三按钮组（左栏/右栏/同时发送）不变，on = 下拉框（复用 940 形态机制）；纯前端门，保存即生效。 */
   experimentalSendTargetSelect?: boolean;
   /** 流式滚动平滑跟随（tl 1165，DSH ScrollFollow 同款四条防线）：off（默认）= 每次流式尾部写入瞬移定位不变，on = 原生平滑 scrollTo（未完成目标不发新请求/手势取消/reduced-motion 退化）；纯前端门，保存即生效。 */
@@ -3036,8 +3023,8 @@ export interface DesktopStartupSettingsView {
   backgroundJobWakeIdleSession?: boolean;
   /** 任务 1024: composer 草稿优化（改写按钮）；默认关（铁律 2——off 时无按钮、布局零变化）。 */
   experimentalDraftRewrite?: boolean;
-  /** tl1544: 运行中编辑历史消息回溯重发；默认关（off 时运行中编辑入口维持拒绝现状）。 */
-  experimentalEditResend?: boolean;
+  // tl2595：experimentalEditResend 镜像字段随「运行中编辑重发」实验退役删除
+  // （运行中编辑恒拒绝，键消亡）。
   /** tl1718: composer 工具组默认折叠；默认关（off = 折叠仍只由宽度驱动，与引入前逐字节一致）。 */
   experimentalComposerToolsFold?: boolean;
   /** Task 979: capability-group disclosure layer (tasks 953/954/955 shared switch); off unless the user opts in. */
@@ -3056,7 +3043,6 @@ export interface DesktopStartupSettingsView {
   experimentalOrphanHandling?: boolean;
   // tl1741x：experimentalRuntimeReuse 镜像字段随撤开关退役——运行时复用池
   // 无条件启用，池冷热是唯一变量。
-  sessionCollabHopLimit?: number; // task 204: cross-session chain ceiling (3..1000, default 5)
   /** Task 308-O4: detached idle runtime release threshold in minutes (0 = never release). */
   detachedIdleReleaseMinutes?: number;
   /** tl1286: GC-strategy dial (0 config renders as the effective 100; replaces the retired go_mem_limit_mb). */

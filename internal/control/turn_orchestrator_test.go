@@ -826,9 +826,9 @@ func TestTurnOrchestratorCancelPreservesVisibleUserPrompt(t *testing.T) {
 	c.canceling = true
 	c.mu.Unlock()
 
-	// Pre-seed todoState as if a successful todo_write from the cancelled turn
-	// had already updated it — this is the state the runner leaves behind before
-	// returning context.Canceled, and what RebuildTodoState must clear.
+	// Pre-seed canonical state as the runner's already-completed write. This
+	// fixture bypasses receipt handling, so it has no first-write rollback
+	// baseline; the canonical list must remain available for inspection.
 	ex.ReplaceTodoState([]evidence.TodoItem{{Content: "add abc", Status: "in_progress"}})
 
 	o := newTurnOrchestrator(c)

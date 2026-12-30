@@ -31,6 +31,9 @@ func (g *Gateway) SetProjectSessions(fn ProjectSessionsFunc) {
 // to the old inline handling); false means Open succeeded and the caller
 // forwards to the serve.
 func (g *Gateway) serveProjectEntry(w http.ResponseWriter, r *http.Request, id, tail string) bool {
+	if r.Method == http.MethodGet && tail == "attachment" && g.serveStoppedProjectAttachment(w, r, id) {
+		return true
+	}
 	if r.Method == http.MethodGet && tail == "sessions" && g.projectSessions != nil &&
 		g.serveStoppedProjectSessions(w, id) {
 		return true

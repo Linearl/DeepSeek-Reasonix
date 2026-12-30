@@ -732,7 +732,19 @@ export const CHECKS = [
   // 三处锚点锁整条链：agent 侧目录未命中后的 bus 联系人回退（放行本体）、config 侧
   // 联系人表/信箱目录的 live 解析（唯一数据面）、busmcp 复用同一张校验表（单源，
   // 防端点与 agent 两侧判表规则漂移）。丢任何一环，回退要么失活要么与端点不一致。
-  { feature: "bus#1 talk_to_session 放行 zcode- 合成联系人（agent 回退）", file: "internal/agent/session_collab_tools.go", patterns: ["BusContacts func() []string", "func (t talkToSessionTool) resolveBusContact", "func (t talkToSessionTool) mailDirFor"] },
+  { feature: "bus#1 talk_to_session 放行 zcode- 合成联系人（agent 回退）", file: "internal/agent/session_collab_tools.go", patterns: [
+    "BusContacts func() []string",
+    "func (t talkToSessionTool) resolveBusContact",
+    "resolved, busOK := t.resolveBusContact(p.To)",
+    "if !busOK {",
+    "viaBus = true",
+    "mail := t.mailStoreFor(viaBus)",
+    "func (t talkToSessionTool) mailStoreFor(viaBus bool)",
+    "if viaBus {",
+    "busDir, limit := config.BusMailSettingsLive()",
+    "dir = busDir",
+    "return sessioncollab.NewMailStoreWithHopLimit(dir, limit)",
+  ] },
   { feature: "bus#1 bus 联系人表 live 解析与角色表单源校验（config）", file: "internal/config/bus.go", patterns: ["func ValidateBusRoles", "func BusContactsLive", "func BusMailDirLive", "var BusRolePattern"] },
   { feature: "bus#1 busmcp 复用 config 角色表校验（单源）", file: "internal/busmcp/busmcp.go", patterns: ["config.ValidateBusRoles(cfg.Roles)"] },
 
@@ -957,7 +969,7 @@ export const CHECKS = [
   // 在途更早页时代错配 → retry 重入时外层仍持有 historyOlderLoading，旧闸把
   // 重试短路成静默丢弃（"older page abandoned"，用户需再滚一次）。锚点锁
   // isRetry 绕行条件 + retry 发射点仍在（缺一即红）。
-  { feature: "任务445 identity-retry 绕过 loading 闸（isRetry 短路修复）", file: "desktop/frontend/src/lib/useController.ts", patterns: ["if (!isRetry && state?.historyOlderLoading) {", "if (sameTranscript && !isRetry) return await loadOlder(targetTabId, targetTurn, trigger, true);"] },
+  { feature: "任务445 identity-retry 绕过 loading 闸（isRetry 短路修复）", file: "desktop/frontend/src/lib/useController.ts", patterns: ["if (!isRetry && state?.historyOlderLoading) {", "const generationMatches = sameGeneration(sessionGeneration, current.meta?.sessionGeneration);", "if (sameTranscript && generationMatches && !isRetry) return await loadOlder(targetTabId, targetTurn, trigger, true);"] },
   // 任务441：排队引导消息六点手柄拖拽排序，替换 266-A 的上移/下移按钮。
   // 锚点锁两半：手柄是唯一拖源（卡片本体不再 draggable）+ 落点仍走既有
   // onMove 持久化；CSS 单列一条（merge 丢手柄样式=拖拽入口不可见）。
@@ -1268,7 +1280,7 @@ export const CHECKS = [
   // agent 侧活动租约键快照是 P1 的数据源，静默回退会让扫描空转。
   { feature: "485 P1 agent 活动租约键快照", file: "internal/agent/session_lease.go", patterns: ["func SessionLeaseActiveOwnerKeys()"] },
   // collab 拒绝退避 + 自持文案：回退则拒绝日志风暴与「另一个窗口」误导复现。
-  { feature: "485 P2 collab 拒绝重试退避", file: "desktop/session_collab_pump.go", patterns: ["collabRetryDelay", "deferContactRetry", "p.drain(true)"] },
+  { feature: "485 P2 collab 拒绝重试退避", file: "desktop/session_collab_pump.go", patterns: ["collabRetryDelay", "deferContactRetry", "p.drain(true, pass)"] },
   { feature: "485 P2 自持 busy 文案去误导", file: "desktop/app_lease.go", patterns: ["already open in this Reasonix instance"] },
   // ── 483（wt-483-optimistic-parallel）─────────────────────────────
   // optimistic_write 的子代理间半边（上游提案 #12052 对照实现）：两处 gate

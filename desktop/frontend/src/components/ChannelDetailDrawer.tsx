@@ -16,6 +16,7 @@ import { useEffect, useState } from "react";
 import { ModalCloseButton } from "./ModalCloseButton";
 import type { CollabChannelMemberView, CollabChannelView } from "../lib/bridge";
 import type { CollabSessionDirectoryRow } from "./CollabInboxPanel";
+import { collabDirectoryLabel } from "../lib/collabContactNames";
 import { HUMAN_LOCAL } from "./ChannelChatPanel";
 import { SenderAvatar } from "./SenderAvatar";
 import { AvatarPickerDialog } from "./AvatarPickerDialog";
@@ -207,21 +208,25 @@ export function ChannelDetailDrawer({
 
   // 候选行（检索平铺与层级分组共用）；key 兜底 sessionPath——未登记 contact_id
   // 的会话同现时避免重复 key。
-  const inviteRow = (row: CollabSessionDirectoryRow) => (
-    <label key={row.contactId || row.sessionPath} className="channel-chat__invitecandidate">
-      <input
-        type="checkbox"
-        checked={invitePicked.includes(row.contactId)}
-        onChange={(event) => {
-          onInvitePickedChange(event.target.checked
-            ? [...invitePicked, row.contactId]
-            : invitePicked.filter((id) => id !== row.contactId));
-        }}
-      />
-      <span className="channel-chat__invitecandidatename">{row.title || row.purpose || row.contactId}</span>
-      <span className="channel-chat__invitecandidateid">{shortId(row.contactId)}</span>
-    </label>
-  );
+  const inviteRow = (row: CollabSessionDirectoryRow) => {
+    const label = collabDirectoryLabel(row.contactId, row.title, row.purpose);
+    const tooltip = row.contactId ? `${label}\n${row.contactId}` : label;
+    return (
+      <label key={row.contactId || row.sessionPath} className="channel-chat__invitecandidate">
+        <input
+          type="checkbox"
+          checked={invitePicked.includes(row.contactId)}
+          onChange={(event) => {
+            onInvitePickedChange(event.target.checked
+              ? [...invitePicked, row.contactId]
+              : invitePicked.filter((id) => id !== row.contactId));
+          }}
+        />
+        <span className="channel-chat__invitecandidatename" title={tooltip}>{label}</span>
+        <span className="channel-chat__invitecandidateid" title={tooltip}>{shortId(row.contactId)}</span>
+      </label>
+    );
+  };
 
   return (
     <div className="channel-chat__detail">
@@ -299,7 +304,7 @@ export function ChannelDetailDrawer({
                   <SenderAvatar contactId={m.contact} name={memberLabel} src={avatarPrefs.avatars[m.contact]} size={24} />
                 </button>
               )}
-              <span className="channel-chat__membername" title={m.contact === HUMAN_LOCAL ? undefined : directoryTitle(m.contact)}>
+              <span className="channel-chat__membername" data-contact-id={m.contact} title={m.contact === HUMAN_LOCAL ? undefined : `${memberLabel}\n${m.contact}`}>
                 {memberLabel}
               </span>
               <span className={`channel-chat__typebadge channel-chat__typebadge--${isHuman ? "human" : "session"}`}>
@@ -307,32 +312,34 @@ export function ChannelDetailDrawer({
               </span>
               {isOwnerMember && <span className="channel-chat__ownerbadge channel-chat__ownerbadge--me">{t("collabGroup.chat.ownerBadge")}</span>}
               {isDeputyMember && <span className="channel-chat__deputybadge">{t("collabGroup.chat.deputyBadge")}</span>}
-              {deputyAssignable && !isDeputyMember && (
-                <button type="button" className="btn btn--secondary btn--small" disabled={deputyBusy} onClick={() => onSetDeputy(m.contact)}>
-                  {t("collabGroup.chat.setDeputy")}
-                </button>
-              )}
-              {isDeputyMember && (
-                <button type="button" className="btn btn--secondary btn--small" disabled={deputyBusy} onClick={() => onUnsetDeputy()}>
-                  {t("collabGroup.chat.unsetDeputy")}
-                </button>
-              )}
-              {removable && (
-                <button type="button" className="btn btn--secondary btn--small" onClick={() => onRemoveMember(m.contact)}>
-                  {t("collabGroup.chat.remove")}
-                </button>
-              )}
-              {/* tl2463：自定义头像移除（仅已设置时渲染，避免按钮簇膨胀）；
-                  移除失败（存储异常）走开关行报错，不静默。 */}
-              {avatarPrefs.enabled && avatarPrefs.avatars[m.contact] && (
-                <button
-                  type="button"
-                  className="btn btn--secondary btn--small"
-                  onClick={() => { if (!setChannelAvatar(m.contact, null)) setAvatarError(true); }}
-                >
-                  {t("collabGroup.chat.avatarRemove")}
-                </button>
-              )}
+              <div className="channel-chat__memberactions">
+                {deputyAssignable && !isDeputyMember && (
+                  <button type="button" className="btn btn--secondary btn--small" disabled={deputyBusy} onClick={() => onSetDeputy(m.contact)}>
+                    {t("collabGroup.chat.setDeputy")}
+                  </button>
+                )}
+                {isDeputyMember && (
+                  <button type="button" className="btn btn--secondary btn--small" disabled={deputyBusy} onClick={() => onUnsetDeputy()}>
+                    {t("collabGroup.chat.unsetDeputy")}
+                  </button>
+                )}
+                {removable && (
+                  <button type="button" className="btn btn--secondary btn--small" onClick={() => onRemoveMember(m.contact)}>
+                    {t("collabGroup.chat.remove")}
+                  </button>
+                )}
+                {/* tl2463：自定义头像移除（仅已设置时渲染，避免按钮簇膨胀）；
+                    移除失败（存储异常）走开关行报错，不静默。 */}
+                {avatarPrefs.enabled && avatarPrefs.avatars[m.contact] && (
+                  <button
+                    type="button"
+                    className="btn btn--secondary btn--small"
+                    onClick={() => { if (!setChannelAvatar(m.contact, null)) setAvatarError(true); }}
+                  >
+                    {t("collabGroup.chat.avatarRemove")}
+                  </button>
+                )}
+              </div>
             </div>
           );
         })}
@@ -385,10 +392,10 @@ export function ChannelDetailDrawer({
                 onChange={(event) => onInviteQueryChange(event.target.value)}
               />
               <div className="channel-chat__invitecandidates">
-                {!directory && directoryFailed && (
+                {!directory?.length && directoryFailed && (
                   <div className="channel-chat__empty">{t("collabGroup.chat.inviteUnavailable")}</div>
                 )}
-                {directory && inviteCandidates.length === 0 && <div className="channel-chat__empty">{t("collabGroup.chat.inviteEmpty")}</div>}
+                {directory && (!directoryFailed || directory.length > 0) && inviteCandidates.length === 0 && <div className="channel-chat__empty">{t("collabGroup.chat.inviteEmpty")}</div>}
                 {inviteQuery.trim()
                   ? inviteCandidates.map(inviteRow)
                   : inviteSections.map((section) => (

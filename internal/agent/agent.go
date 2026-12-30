@@ -1252,8 +1252,7 @@ func (a *Agent) SteerItem(itemID string, load func() (SteerPayload, error)) bool
 	if !a.steerRunActive {
 		return false
 	}
-	a.steerQueue = append(a.steerQueue, steerEntry{itemID: itemID, load: load})
-	a.steerConsumed = false
+	a.queueSteerLocked(itemID, load)
 	return true
 }
 
@@ -2568,7 +2567,8 @@ func (a *Agent) setTodoState(todos []evidence.TodoItem) {
 	// approved. Normalization stays a flat-list repair only.
 	todos = evidence.NormalizeSerialTodoInput(todos)
 	a.sess.todoMu.Lock()
-	a.sess.todoState = todos
+	a.sess.todoState = append([]evidence.TodoItem(nil), todos...)
+	a.persistTodoState(todos)
 	a.sess.todoMu.Unlock()
 }
 
@@ -2631,6 +2631,7 @@ func (a *Agent) advanceCanonicalTodo(step string) {
 		return
 	}
 	snapshot := append([]evidence.TodoItem(nil), a.sess.todoState...)
+	a.persistTodoState(snapshot)
 	a.sess.todoMu.Unlock()
 	a.recordTodoState(snapshot)
 	a.emitTodoState(snapshot, m.Index)

@@ -139,17 +139,42 @@ console.log("\ntask 270 todo wrap + panel growth");
   // indent classes back.
   // tl2434：折叠标题不再按状态命名（尾组读「N more below」）——按结构位
   // 定位（data-todo-group），文案改名不再破坏定位。
-  const pendingToggle = host.querySelector('[data-todo-group="pending"] .todobar__group-toggle');
-  ok(!!pendingToggle, "④ the pending group header renders its toggle");
-  await act(async () => { (pendingToggle as HTMLButtonElement).click(); });
+  const pendingToggle = host.querySelector<HTMLButtonElement>('[data-todo-group="pending"] .todobar__group-toggle');
+  const doneToggle = host.querySelector<HTMLButtonElement>('[data-todo-group="done"] .todobar__group-toggle');
+  if (!pendingToggle || !doneToggle) throw new Error("expected both group toggles");
+  ok(pendingToggle.getAttribute("aria-expanded") === "false" && doneToggle.getAttribute("aria-expanded") === "false",
+    "④ both groups start collapsed");
+  await act(async () => { pendingToggle.click(); });
+  ok(pendingToggle.getAttribute("aria-expanded") === "true" && doneToggle.getAttribute("aria-expanded") === "false",
+    "④ expanding pending leaves done collapsed");
   const expandedTexts = [...host.querySelectorAll(".todobar__text")];
-  ok(expandedTexts.some((n) => (n.textContent || "").includes("AAAAABBBBB")), "④ the long unbreakable token reaches the DOM intact after expand (wrap rule applies to it, no truncation)");
-  // The lookahead window keeps two sibling units plain; the sub-steps at
-  // list tail stay inside the pending group even after expand (the group
-  // renders them, but SubtreeRows mounts them without the sub indent class
-  // only when their parent was collapsed — here they render with it).
-  ok(host.querySelectorAll(".todobar__item--sub").length >= 1, "④ sub-level rows keep their indent class after expand (259 hierarchy zero-regression)");
-  ok(host.querySelectorAll(".todobar__status").length === 14, "④ status chips render per row after expand (14 plain rows)");
+  ok(expandedTexts.some((n) => n.textContent?.includes(longToken)), "④ the entire unbreakable token reaches the DOM intact");
+  ok(expandedTexts.length === 13 && host.querySelectorAll(".todobar__status--pending").length === 12 &&
+    host.querySelectorAll(".todobar__mark--paused").length === 1 && !host.querySelector(".todobar__item--completed"),
+    "④ pending expanded: 12 pending chips and one paused current arrow");
+  ok(host.querySelectorAll(".todobar__item--sub").length === 2, "④ both sub-level rows keep their indent class");
+
+  // The completed group is independent. Task 1107 uses a single static
+  // arrow on the current row even when both groups have been expanded.
+  await act(async () => { doneToggle.click(); });
+  const allRows = [...host.querySelectorAll(".todobar__item")];
+  ok(doneToggle.getAttribute("aria-expanded") === "true" && pendingToggle.getAttribute("aria-expanded") === "true" &&
+    allRows.length === 14, "④ both groups expanded expose all 14 rows");
+  ok(host.querySelectorAll(".todobar__status").length === 13 && host.querySelectorAll(".todobar__mark").length === 1,
+    "④ the 14 rows have exactly 13 chips and one current marker");
+  for (const [index, todo] of todos.entries()) {
+    const row = allRows[index];
+    const current = todo.status === "in_progress";
+    const expectedText = current ? todo.activeForm : todo.content;
+    const marker = row?.querySelector(".todobar__status, .todobar__mark");
+    const markerClass = current ? "todobar__mark--paused" : "todobar__status--" + todo.status;
+    ok(!!row && row.querySelector(".todobar__text")?.textContent?.endsWith(expectedText) === true &&
+      row.classList.contains("todobar__item--sub") === (todo.level > 0) &&
+      row.querySelectorAll(".todobar__status, .todobar__mark").length === 1 &&
+      !!marker && marker.classList.contains(current ? "todobar__mark" : "todobar__status") &&
+      marker.classList.contains(markerClass) && (current ? marker.textContent === "→" : !!marker.textContent?.trim()),
+      `④ row ${index + 1} preserves its own text, hierarchy and marker`);
+  }
 
   await act(async () => { root.unmount(); });
   host.remove();

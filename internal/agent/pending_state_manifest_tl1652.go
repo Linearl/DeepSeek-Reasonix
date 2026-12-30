@@ -432,4 +432,9 @@ var pendingStateManifest = []pendingStateEntry{
 	// 一次性 staging 文件——崩溃即弃、下次 flush 全量重跑自愈（源=盘上
 	// MEMORY.md+记忆文件，零丢失），非跨进程待落盘态。
 	{"internal\\memory\\index_flush_tl2406.go", "indexStreamWriter.pending", dispExplicitDrop, "tl2406 流式重写尾部空行合帧计数（崩塌即弃 staging，下次 flush 自愈重建，源盘上数据零丢失）"},
+	// 包172 滚合补登（tl2574/tl2598 启动计时支带入，20261230 合并点门禁抓漏）：
+	// 首消息计时探针整体为内存遥测态，崩溃即弃、下轮启动重建。
+	{"desktop\\internal\\desktop\\boot\\first_message.go", "firstMessageTiming.pending", dispExplicitDrop, "首消息计时探针：interactive 未达成标志，内存遥测态崩塌即弃"},
+	{"desktop\\internal\\desktop\\boot\\first_message.go", "firstMessageTiming.queues", dispExplicitDrop, "首消息计时探针：提交排队时间戳表，内存遥测态崩塌即弃"},
+	{"internal\\boottrace\\clock.go", "Clock.Queued", dispPersistedElsewhere, "方法值（注入的排队回调，同 CollabDelivery.Enqueue 判例），非内存待落盘态"},
 }

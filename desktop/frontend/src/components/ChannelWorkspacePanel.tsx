@@ -21,6 +21,7 @@ import { app as appBridge } from "../lib/bridge";
 // tl2097：群名展示覆盖（顶栏/抽屉同投影点）+ tab 条目名同步。
 import { channelDisplayName, setChannelDisplayName } from "../lib/channelChatOverrides";
 import { renameChannelTab } from "../lib/channelTabStore";
+import { useChannelDirectory } from "./useChannelDirectory";
 import { ChannelDetailDrawer } from "./ChannelDetailDrawer";
 import { ChannelMessageStream } from "./ChannelMessageStream";
 import { HUMAN_LOCAL, type ChannelChatBindings } from "./ChannelChatPanel";
@@ -30,7 +31,6 @@ import type {
   CollabChannelMessageView,
   CollabChannelView,
 } from "../lib/bridge";
-import type { CollabSessionDirectoryRow } from "./CollabInboxPanel";
 import type { ComposerInsertRequest } from "../lib/types";
 import type { QuickCommandEntry } from "../lib/settingsViewTypes";
 import { Composer } from "./Composer";
@@ -96,8 +96,9 @@ export function ChannelWorkspacePanel({
   const [invitePicked, setInvitePicked] = useState<string[]>([]);
   const [inviteQuery, setInviteQuery] = useState("");
   const [deputyBusy, setDeputyBusy] = useState(false);
-  const [directory, setDirectory] = useState<CollabSessionDirectoryRow[] | null>(null);
-  const [directoryFailed, setDirectoryFailed] = useState(false);
+  const { directory, directoryTitle: sessionTitle, directoryFailed, ensureDirectory } = useChannelDirectory(
+    b, channelRef, chat?.channel ?? null, chat?.messages, detailOpen,
+  );
   // 右键菜单（与 ChannelChatPanel 同语义：own=撤回；他人=打开发信方会话）。
   const [menu, setMenu] = useState<{ messageId: string; sender: string; x: number; y: number } | null>(null);
 
@@ -108,9 +109,8 @@ export function ChannelWorkspacePanel({
   // 口径——绝不渲染空白；human 端点=「我/You」）。
   const directoryTitle = useCallback((contactId: string): string => {
     if (contactId === HUMAN_LOCAL) return t("collabGroup.chat.you");
-    const row = directory?.find((r) => r.contactId === contactId);
-    return row?.title || row?.purpose || contactId;
-  }, [directory, t]);
+    return sessionTitle(contactId);
+  }, [sessionTitle, t]);
 
   const refresh = useCallback(async () => {
     try {
@@ -134,21 +134,6 @@ export function ChannelWorkspacePanel({
     const timer = window.setInterval(() => { void refresh(); }, COLLAB_GROUP_POLL_MS);
     return () => window.clearInterval(timer);
   }, [refresh, channelRef]);
-
-  // 通讯录：挂载即拉（成员名/邀请候选共用）；失败不按空目录缓存（重开抽屉
-  // 时由 onEnsureDirectory 补拉）。
-  const ensureDirectory = useCallback(async () => {
-    if (directory) return;
-    try {
-      const rows = await b.ListAddressableSessions();
-      setDirectoryFailed(false);
-      setDirectory(Array.isArray(rows) ? rows : []);
-    } catch {
-      setDirectoryFailed(true);
-    }
-  }, [b, directory]);
-
-  useEffect(() => { void ensureDirectory(); }, [ensureDirectory]);
 
   // 详情抽屉点外关闭（ChannelChatPanel 同款 house 形态：mousedown+click 双
   // 通道、捕获阶段、closest 守卫；豁免四处与内嵌视图一致——抽屉自身/触发
@@ -524,7 +509,7 @@ export function ChannelWorkspacePanel({
           onDissolve={() => void dissolve()}
           onClearHistory={() => void clearHistory()}
           onRestoreHistory={() => void restoreHistory()}
-          onEnsureDirectory={() => void ensureDirectory()}
+          onEnsureDirectory={ensureDirectory}
           inviteOpen={inviteOpen}
           onInviteOpenChange={setInviteOpen}
           invitePicked={invitePicked}

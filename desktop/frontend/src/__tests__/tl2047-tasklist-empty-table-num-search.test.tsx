@@ -1,6 +1,6 @@
 // Run: node scripts/tsx-test.mjs src/__tests__/tl2047-tasklist-empty-table-num-search.test.tsx
 // tl2047 验收 harness —— 任务面板两改动（行为面，tl1746 jsdom 同款）：
-//  ① A 改动「0 命中显示空表格」：筛选无命中仍渲染完整表头（7 列）+ 空表体，
+//  ① A 改动「0 命中显示空表格」：筛选无命中仍渲染完整表头（含目标版本、详情）+ 空表体，
 //     且不再出现「没有命中的任务。」文字说明行（破坏即红：旧实现无表头且
 //     有文字行，两组断言在旧代码上必红）。
 //  ② A 零回归：有命中时表格行渲染与现状一致（行数/行 testid）。
@@ -153,6 +153,20 @@ async function typeSearch(query: string) {
 
 console.log("\ntl2047 tasklist panel: 0-hit empty table + num search passthrough + locale keys");
 
+// tl2159 增加详情，tl2420 在详情前增加目标版本。空表和有命中时列名与顺序一致。
+const columns = ["num", "status", "priority", "domain", "title", "created", "done", "target", "detail"] as const;
+const expectedHeaders = columns.map((column) => en[`tasklist.list.col.${column}` as const]);
+function headerLabels(table: Element | null) {
+  return Array.from(table?.querySelectorAll("thead th") ?? [], (th) => {
+    const copy = th.cloneNode(true) as HTMLElement;
+    copy.querySelector(".tlpanel__sort-arrow[aria-hidden='true']")?.remove();
+    return copy.textContent?.trim() ?? "";
+  });
+}
+function completeHeader(labels: string[]) {
+  return labels.length === columns.length && expectedHeaders.every((label, i) => !!label && labels[i] === label);
+}
+
 // ── ① A 改动：0 命中 → 完整表头 + 空表体，无文字说明行 ──────────────
 {
   const rootEl = document.getElementById("root");
@@ -166,14 +180,16 @@ console.log("\ntl2047 tasklist panel: 0-hit empty table + num search passthrough
   const table = document.querySelector("[data-testid='tl-table']");
   ok(Boolean(table), "0-hit: table block still renders (full header + empty body)");
 
-  const ths = table?.querySelectorAll("thead th") ?? [];
-  // tl2159：详情列加入 → 表头 7→8 列（列数随件更新）。
-  ok(ths.length === 8, `0-hit: header keeps all 8 columns (got ${ths.length})`);
-  const headerText = table?.querySelector("thead")?.textContent ?? "";
-  ok(headerText.includes(en["tasklist.list.col.num"]) && headerText.includes(en["tasklist.list.col.status"])
-    && headerText.includes(en["tasklist.list.col.priority"]) && headerText.includes(en["tasklist.list.col.domain"])
-    && headerText.includes(en["tasklist.list.col.title"]) && headerText.includes(en["tasklist.list.col.created"])
-    && headerText.includes(en["tasklist.list.col.done"]), "0-hit: header carries every column label (en fallback dict)");
+  const labels = headerLabels(table);
+  ok(completeHeader(labels), `0-hit: all nine headers in order (got ${labels.join(" | ")})`);
+  const target = columns.indexOf("target");
+  const detail = columns.indexOf("detail");
+  ok(!completeHeader(labels.filter((_, i) => i !== target)), "reject a missing target column");
+  const changed = labels.slice();
+  changed[detail] = labels[target];
+  ok(!completeHeader(changed), "reject a duplicate target in place of detail");
+  [changed[target], changed[detail]] = [labels[detail], labels[target]];
+  ok(!completeHeader(changed), "reject swapped target and detail columns");
 
   const trs = table?.querySelectorAll("tbody tr") ?? [];
   ok(trs.length === 0, `0-hit: body is empty (got ${trs.length} rows)`);
@@ -206,8 +222,11 @@ console.log("\ntl2047 tasklist panel: 0-hit empty table + num search passthrough
   await renderPanel(root, captureBindings(FIXTURE_ROWS, calls));
   await switchToListTab();
   const table = document.querySelector("[data-testid='tl-table']");
+  ok(completeHeader(headerLabels(table)), "hits: same nine headers as the empty table");
   const trs = table?.querySelectorAll("tbody tr") ?? [];
   ok(trs.length === 2, `hits: rows render as before (got ${trs.length})`);
+  ok(Array.from(trs).every((row) => row.querySelectorAll("td").length === columns.length),
+    "hits: each result has a cell for every column");
   ok(Boolean(document.querySelector("[data-testid='tl-row-1860']")), "hits: per-row testid intact (tl-row-<num>)");
   const rowText = table?.querySelector("tbody")?.textContent ?? "";
   ok(rowText.includes("旧标题含 1860 的任务"), "hits: title column renders the fixture title");

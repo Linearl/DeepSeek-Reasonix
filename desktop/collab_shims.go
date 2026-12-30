@@ -16,9 +16,7 @@ import (
 
 func collabRetryDelay(failures int) time.Duration { return session.CollabRetryDelay(failures) }
 
-func syncCollabInboxMergeMode() { session.SyncCollabInboxMergeMode() }
-
-func sessionCollabHopLimit() int { return session.SessionCollabHopLimit() }
+func syncCollabInboxMergeMode(cfg *config.Config) { session.SyncCollabInboxMergeMode(cfg) }
 
 func collabBackgroundDelivery() bool { return session.CollabBackgroundDelivery() }
 
@@ -48,10 +46,6 @@ func CollabOpenDetachedFromConfig(cfg *config.Config) bool {
 	return session.CollabOpenDetachedFromConfig(cfg)
 }
 
-func collabAdmissionGateEnabled() bool { return session.CollabAdmissionGateEnabled() }
-
-func collabAdmissionLists() (allow, deny []string) { return session.CollabAdmissionLists() }
-
 func resolveCollabAdmissionDecision(msg sessioncollab.MailMessage, roster map[string]sessioncollab.Identity, allow, deny []string) sessioncollab.AdmissionDecision {
 	return session.ResolveCollabAdmissionDecision(msg, roster, allow, deny)
 }
@@ -63,8 +57,6 @@ func logDeliveryDecision(level slog.Level, decision, reason, sess, topic string,
 type collabDelivery = session.CollabDelivery
 
 type collabRetryState = session.CollabRetryState
-
-var errSessionCollabHopExhausted = session.ErrSessionCollabHopExhausted
 
 // retry 退避常量别名（backoff 测试消费；包内权威名）。
 const (

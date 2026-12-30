@@ -35,32 +35,6 @@ import (
 	"reasonix/internal/store"
 )
 
-// Collaboration chain limits. MaxHop is the default ceiling (task 142: the 6th
-// hop is refused) and stays the value of every install that never touches the
-// experimental hop-limit field (task 204); MinHop and MaxHopCeiling bound that
-// field, so a stored ceiling is always inside [MinHop, MaxHopCeiling].
-const (
-	MinHop        = 3
-	MaxHop        = 5
-	MaxHopCeiling = 1000
-)
-
-// ClampHopLimit normalizes a configured ceiling. Unset (<= 0) keeps the default,
-// and out-of-range values are clamped instead of rejected so callers that read a
-// hand-edited config still get a usable chain limit.
-func ClampHopLimit(limit int) int {
-	if limit <= 0 {
-		return MaxHop
-	}
-	if limit < MinHop {
-		return MinHop
-	}
-	if limit > MaxHopCeiling {
-		return MaxHopCeiling
-	}
-	return limit
-}
-
 // Identity is one addressable session (task 141).
 type Identity struct {
 	ContactID   string `json:"contactId"`
@@ -251,11 +225,6 @@ func ValidateDelivery(value string) (Delivery, error) {
 		return "", fmt.Errorf("talk_to_session: unknown delivery %q (want followup|steer)", value)
 	}
 }
-
-// ErrHopLimit is returned when a chain exceeds MaxHop.
-// ErrHopLimit reports a chain that reached its ceiling. The ceiling itself is
-// appended by the caller, so the message always names the value in force.
-var ErrHopLimit = errors.New("talk_to_session: hop limit exceeded")
 
 // ErrNotFound is returned when a contact_id or card is missing.
 var ErrNotFound = errors.New("sessioncollab: not found")
@@ -699,9 +668,7 @@ func (s *PendingPurposeStore) Clear(topicID string) error {
 // interleave a partial line or drop one another's message.
 type MailStore struct {
 	root string
-	// hopLimit is this store's chain ceiling (task 204). It lives on the instance
-	// rather than in package state so a sender using a different configured limit
-	// cannot race a reader, and 0 keeps the package default.
+	// Only the ordinary session mailbox opts out of a ceiling (zero).
 	hopLimit int
 	// listDir is the directory-listing seam (任务511 复发③): nil means
 	// os.ReadDir. A test injects a failure here to pin the "cannot see the
@@ -713,6 +680,12 @@ func NewMailStore(mailboxDir string) *MailStore {
 	return &MailStore{root: mailboxDir, hopLimit: MaxHop}
 }
 
+// NewSessionMailStore keeps hop metadata and provenance checks without
+// imposing a chain length. Bus MCP must use NewMailStoreWithHopLimit.
+func NewSessionMailStore(mailboxDir string) *MailStore {
+	return &MailStore{root: mailboxDir}
+}
+
 // NewMailStoreWithHopLimit builds a store whose Deliver/Claim enforce a configured
 // ceiling (task 204). The value is clamped, so an out-of-range setting never widens
 // or narrows a chain beyond MinHop..MaxHopCeiling.
@@ -720,11 +693,11 @@ func NewMailStoreWithHopLimit(mailboxDir string, hopLimit int) *MailStore {
 	return &MailStore{root: mailboxDir, hopLimit: ClampHopLimit(hopLimit)}
 }
 
-// HopLimit reports the ceiling this store enforces.
+// HopLimit reports the ceiling, or zero for ordinary session mail.
 func (s *MailStore) HopLimit() int { return s.ceiling() }
 
 func (s *MailStore) ceiling() int {
-	if s == nil || s.hopLimit <= 0 {
+	if s == nil {
 		return MaxHop
 	}
 	return s.hopLimit
@@ -901,8 +874,7 @@ func (s *MailStore) dedupeResend(msg MailMessage) (MailMessage, bool) {
 // value (the model can self-correct and resend) and nothing reaches disk.
 var ErrHopWithoutParentThread = errors.New("hop claimed without a parent thread")
 
-// Deliver appends a message for the target contact. hop is the sender's chain
-// depth; the store's ceiling + 1 is refused. ctx is the sender's request
+// Deliver checks the hop value and any mailbox-specific limit. ctx is the request
 // context: a user stop ends a contended lock wait immediately (task 461 P1).
 func (s *MailStore) Deliver(ctx context.Context, msg MailMessage) (MailMessage, error) {
 	unlock, err := s.lock(ctx)
@@ -916,7 +888,10 @@ func (s *MailStore) Deliver(ctx context.Context, msg MailMessage) (MailMessage, 
 	if strings.TrimSpace(msg.Body) == "" {
 		return MailMessage{}, errors.New("talk_to_session: message body is required")
 	}
-	if limit := s.ceiling(); msg.Hop > limit {
+	if !ValidHop(msg.Hop) {
+		return MailMessage{}, fmt.Errorf("%w: hop=%d", ErrInvalidHop, msg.Hop)
+	}
+	if limit := s.ceiling(); limit > 0 && msg.Hop > limit {
 		return MailMessage{}, fmt.Errorf("%w (max %d): hop=%d", ErrHopLimit, limit, msg.Hop)
 	}
 	delivery, err := ValidateDelivery(msg.Delivery)
@@ -939,7 +914,7 @@ func (s *MailStore) Deliver(ctx context.Context, msg MailMessage) (MailMessage, 
 	// isReply=false，而 hop>0 的 isReply=false 必被溯源门拒收）。历史上这类
 	// 消息被静默盖章落盘、随后被泵丢弃且拒收仍结算 seen——发送方看到的
 	// "queued"+"SEEN" 全部失真。拒绝必须发生在写盘之前。
-	if msg.Hop > 0 && (strings.TrimSpace(msg.ThreadID) == "" || msg.ThreadID == msg.ID) {
+	if msg.Hop > 0 && (strings.TrimSpace(msg.ThreadID) == "" || strings.TrimSpace(msg.ThreadID) == msg.ID) {
 		return MailMessage{}, fmt.Errorf("%w: hop=%d claimed but threadId does not name a parent — pass the thread_id of the inbound message you are answering, or omit hop (hop=0) to start a new chain",
 			ErrHopWithoutParentThread, msg.Hop)
 	}
@@ -971,10 +946,8 @@ func (s *MailStore) Deliver(ctx context.Context, msg MailMessage) (MailMessage, 
 // work, and the inbox's own idempotency key ("collab:<id>") keeps a redelivery
 // from duplicating a turn.
 //
-// The hop ceiling is enforced here as well as on write: a caller-reported hop
-// is not trustworthy, so an over-limit message is refused rather than handed to
-// the target. Refused messages are reported to the caller, which Acks them so
-// they do not reappear on every pass.
+// Refuse invalid hop values and enforce bounded stores on read as on write.
+// The caller acknowledges refused rows so they do not recur.
 //
 // Explicit contract (audit-2 ⑥③): Claim is NOT exclusive. The cursor is
 // read-only here and advances only in Ack, so two Claim callers observe the
@@ -1004,7 +977,7 @@ func (s *MailStore) claimLocked(contactID string) (pending []MailMessage, refuse
 		if seen[m.ID] {
 			continue
 		}
-		if m.Hop > limit {
+		if !ValidHop(m.Hop) || (limit > 0 && m.Hop > limit) {
 			refused = append(refused, m)
 			continue
 		}
@@ -1098,7 +1071,7 @@ func (s *MailStore) AwaitReplyContext(ctx context.Context, contactID, threadID s
 
 // ParentThread finds the message a reply answers, by id, in the mailbox that
 // sent it. Chain depth is derived from this record rather than from the
-// sender's claim, which is the only way a hop ceiling can be enforced.
+// sender's claim. An omitted hop is zero even on a reply.
 func (s *MailStore) ParentThread(contactID, threadID string) (MailMessage, bool) {
 	if strings.TrimSpace(contactID) == "" || strings.TrimSpace(threadID) == "" {
 		return MailMessage{}, false
@@ -1353,6 +1326,9 @@ func (s *MailStore) ResolveReplyParent(msg MailMessage) (parent MailMessage, isR
 	if to := strings.TrimSpace(msg.To); to != "" && strings.TrimSpace(parent.From) != to {
 		return MailMessage{}, true, fmt.Errorf("%w: thread %s was opened by %s, not %s",
 			ErrReplyThreadCrossWired, threadID, parent.From, to)
+	}
+	if !ValidHop(parent.Hop) {
+		return MailMessage{}, true, fmt.Errorf("%w: parent hop=%d", ErrInvalidHop, parent.Hop)
 	}
 	return parent, true, nil
 }

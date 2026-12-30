@@ -4,6 +4,7 @@ import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { useController } from "../lib/useController";
+import { requestSessionCancel } from "../lib/inboxCancel";
 import type { AppBindings } from "../lib/bridge";
 import type { ContextInfo, EffortInfo, HistorySliceRequest, Meta, TabMeta, WireEvent } from "../lib/types";
 import { historySliceFromMessages } from "./mockHistorySlice";
@@ -107,6 +108,8 @@ let cancelInboxCalls = 0;
 let cancelInboxError: Error | null = null;
 let cancelDiscardedItemIDs: string[] = [];
 let interruptCalls = 0;
+let submittedId: string | undefined;
+const interruptedTurns: string[] = [];
 let interruptError: Error | null = null;
 let effortCalls = 0;
 let checkpointHistoryCalls = 0;
@@ -126,7 +129,10 @@ window.runtime = {
 window.go = {
   main: {
     App: {
-      ListTabs: async () => [tabMeta({ running: backendRunning, cancellable: backendRunning })],
+      ListTabs: async () => [tabMeta({
+        running: backendRunning, cancellable: backendRunning,
+        ...(backendRunning && submittedId ? { turnId: "turn-immediate", turnSubmissionId: submittedId } : {}),
+      })],
       MetaForTab: async () => meta(),
       ContextUsageForTab: async () => context,
       EffortForTab: async () => effort,
@@ -180,7 +186,7 @@ window.go = {
         };
       },
       SubmitToTab: async () => {},
-      SubmitToTabWithID: async () => {},
+      SubmitToTabWithID: async (_tab, _input, id) => { submittedId = id; },
       CancelTab: async () => {
         cancelCalls += 1;
         backendRunning = false;
@@ -196,7 +202,8 @@ window.go = {
         backendRunning = false;
         return { discardedItemIds: [...cancelDiscardedItemIDs] };
       },
-      InterruptTurnForTab: async () => {
+      InterruptTurnForTab: async (_tab, turn) => {
+        interruptedTurns.push(turn);
         interruptCalls += 1;
         if (interruptError) throw interruptError;
         backendRunning = false;
@@ -300,6 +307,8 @@ await act(async () => {
   await flushPromises();
 });
 await waitFor("immediate cancellation", () => !controller?.state.running && checkpointLoads > 0);
+eq(interruptedTurns.join(","), "turn-immediate", "void submission is stopped using its confirmed reservation");
+eq(cancelCalls, 1, "no second unbound cancellation after a void receipt");
 eq(historyLoads, 0, "immediate cancellation does not schedule a transcript hydrate");
 ok(controller?.state.items.some((item) => item.kind === "user" && item.text === "hello"), "immediate cancellation keeps the optimistic prompt bubble");
 ok(controller?.state.checkpoints.some((checkpoint) => checkpoint.turn === 0 && checkpoint.canConversation), "immediate cancellation keeps the rewind checkpoint");
@@ -349,13 +358,13 @@ eq(cancelInboxCalls, 2, "receipt-capable cancellation is called for durable guid
 ok(Boolean(inboxCancelNotice), "cancel failure formats the stable inbox code for the active locale");
 ok(inboxCancelNotice?.kind === "notice" && !inboxCancelNotice.text.includes("reasonix_error:"), "cancel failure never renders the stable transport code");
 
-// Stop is a session-level request: an exact-turn fence rejection (stale or
-// replaced turn id) must fall back to the unconditional cancel instead of
-// leaving the user with a "Cancel failed" notice and a running turn.
+// An old request or a lost receipt must not turn into an untargeted stop.
 const noticesBefore = controller?.state.items.filter((item) => item.kind === "notice").length ?? 0;
 const cancelCallsBefore = cancelCalls;
+const priorInterrupts = interruptCalls;
+submittedId = undefined;
 backendRunning = true;
-interruptError = new Error('turn "turn-live" is not the active turn for tab "tab-a"');
+interruptError = new Error("reasonix_error:turn_changed");
 await act(async () => {
   for (const handler of eventHandlers) handler({ kind: "turn_started", tabId: "tab-a", turnId: "turn-live" });
   await flushPromises();
@@ -365,10 +374,12 @@ await act(async () => {
   await controller?.cancel();
   await flushPromises();
 });
-eq(interruptCalls, 1, "exact-turn stop is attempted first");
-eq(cancelCalls, cancelCallsBefore + 1, "fence rejection falls back to the unconditional CancelTab");
-eq(controller?.state.items.filter((item) => item.kind === "notice").length, noticesBefore, "fence rejection does not surface a Cancel failed notice");
-await waitFor("fallback cancel reconciliation", () => controller?.state.running === false);
+eq(interruptCalls, priorInterrupts + 1, "exact-turn stop is attempted first");
+eq(cancelCalls, cancelCallsBefore, "fence rejection never falls back to a session stop");
+ok(Boolean(controller?.state.running), "fence rejection does not settle the current turn");
+const noticesAfter = controller?.state.items.filter((item) => item.kind === "notice") ?? [];
+eq(noticesAfter.length, noticesBefore + 1, "the rejected stop gives a visible receipt");
+ok(noticesAfter.some(item => item.kind === "notice" && item.text.includes("The active turn changed")), "changed turn is explained in the active locale");
 
 // An idle backend answers with a stable code; the UI reconciles quietly.
 backendRunning = false;
@@ -381,10 +392,33 @@ await act(async () => {
   await controller?.cancel();
   await flushPromises();
 });
-eq(interruptCalls, 2, "idle stop still asks the backend once");
-eq(cancelCalls, cancelCallsBefore + 1, "idle stop does not retry through CancelTab");
-eq(controller?.state.items.filter((item) => item.kind === "notice").length, noticesBefore, "idle stop does not surface a Cancel failed notice");
+eq(interruptCalls, priorInterrupts + 2, "idle stop still asks the backend once");
+eq(cancelCalls, cancelCallsBefore, "idle stop does not retry through CancelTab");
+eq(controller?.state.items.filter((item) => item.kind === "notice").length, noticesAfter.length, "idle stop does not surface a Cancel failed notice");
 await waitFor("idle stop reconciliation", () => controller?.state.running === false);
+
+const attempts: string[] = [];
+const lost = new Error("response lost");
+const bridge = {
+  CancelTab: async () => { attempts.push("session"); },
+  CancelTabWithInboxItems: async () => { attempts.push("discard"); },
+  InterruptTurnForTab: async () => { attempts.push("exact"); throw lost; },
+  InterruptTurnWithInboxItemsForTab: async () => { attempts.push("exact+items"); throw lost; },
+};
+for (const ids of [[], ["queued"]]) {
+  const error = await requestSessionCancel(bridge, "tab-a", ids, "turn-a").catch(e => e);
+  eq(error, lost, "uncertain exact result is surfaced without a second stop");
+}
+eq(attempts.join(","), "exact,exact+items", "lost replies never trigger another stop or withdrawal");
+const legacy = { CancelTab: bridge.CancelTab, CancelTabWithInboxItems: bridge.CancelTabWithInboxItems };
+for (const ids of [[], ["queued"]]) {
+  const error = await requestSessionCancel(legacy, "tab-a", ids, "turn-a").catch(e => e);
+  ok(error instanceof Error && error.message === "reasonix_error:turn_changed", "known target requires an exact API");
+}
+eq(attempts.join(","), "exact,exact+items", "missing exact API never downgrades a known target");
+await requestSessionCancel(bridge, "tab-a", []);
+await requestSessionCancel(bridge, "tab-a", ["queued"]);
+eq(attempts.join(","), "exact,exact+items,session,discard", "explicit unnumbered session stops remain available");
 
 await act(async () => {
   root.unmount();

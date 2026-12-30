@@ -50,7 +50,7 @@ type Catalog struct {
 	reconcileDirtyMu        sync.Mutex
 	reconcileDirty          map[string]DirectoryTarget
 	verifiedDirsMu          sync.RWMutex
-	verifiedDirs            map[string]string
+	verifiedDirs            map[string]directoryVerification
 	pathCh                  chan sessionPathRequest
 	pathQueueMu             sync.Mutex
 	pathQueued              sync.Map
@@ -128,7 +128,7 @@ func Open(ctx context.Context, opts Options) (*Catalog, error) {
 		repairCh:       make(chan string, opts.QueueCapacity),
 		reconcileCh:    make(chan DirectoryTarget, 64),
 		reconcileDirty: map[string]DirectoryTarget{},
-		verifiedDirs:   map[string]string{},
+		verifiedDirs:   map[string]directoryVerification{},
 		pathCh:         make(chan sessionPathRequest, opts.QueueCapacity),
 		directoryLocks: map[string]*sync.Mutex{},
 		stop:           make(chan struct{}),

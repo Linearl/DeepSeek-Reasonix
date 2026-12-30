@@ -785,7 +785,7 @@ func TestModelsForTabListsMimoAPIPaidAccess(t *testing.T) {
 	if err := cfg.UpsertProvider(preset.Entries[0]); err != nil {
 		t.Fatalf("upsert mimo-api preset: %v", err)
 	}
-	cfg.DefaultModel = "mimo-api/mimo-v2.5-pro"
+	cfg.DefaultModel = "mimo-api/mimo-v2.6-pro" // tl2608: preset catalog is the v2.6 family now
 	cfg.Desktop.ProviderAccess = []string{"mimo-api"}
 	if err := cfg.SaveTo(config.UserConfigPath()); err != nil {
 		t.Fatalf("save config: %v", err)
@@ -794,8 +794,8 @@ func TestModelsForTabListsMimoAPIPaidAccess(t *testing.T) {
 	models := NewApp().Models()
 	refs := modelRefsFromView(models)
 	for _, want := range []string{
-		"mimo-api/mimo-v2.5-pro",
-		"mimo-api/mimo-v2.5",
+		"mimo-api/mimo-v2.6-pro",
+		"mimo-api/mimo-v2.6-flash",
 	} {
 		if !refs[want] {
 			t.Fatalf("Models() refs = %+v, missing %s", models, want)

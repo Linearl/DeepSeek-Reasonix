@@ -49,7 +49,7 @@ func (a *App) clearActiveSessionRuntime(tab *WorkspaceTab, oldCtrl control.Sessi
 		oldSink.ClearContext()
 	}
 	if oldCtrl.RuntimeStatus().Cancellable {
-		oldCtrl.Cancel()
+		cancelCtrlWithSource(oldCtrl, control.CancelSourceSessionClear)
 		if err := waitControllerStopped(oldCtrl); err != nil {
 			return SessionClearResult{}, err
 		}
@@ -192,6 +192,7 @@ func (a *App) clearSessionBuildOptions(tab *WorkspaceTab, snap tabRuntimeSnapsho
 		OnSessionStatus:            a.collabSessionStatus,
 		OnSessionWorkDetail:        a.collabSessionWorkDetail,
 		OnSessionInfo:              a.collabSessionInfo,
+		OnSessionMetadata:          a.collabSessionMetadata,
 		OnSessionGroup:             a.collabSessionGroup,
 		OnSessionGroupMatch:        a.collabSessionGroupMatch,
 		OnSessionVersions:          a.collabSessionVersions,
@@ -425,7 +426,7 @@ func (a *App) prepareRemovedSessionRuntimes(removed []removedSessionRuntime) err
 			continue
 		}
 		if item.Ctrl.Running() {
-			item.Ctrl.Cancel()
+			cancelCtrlWithSource(item.Ctrl, control.CancelSourceSessionDelete)
 			if err := waitControllerStopped(item.Ctrl); err != nil {
 				return err
 			}

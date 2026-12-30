@@ -411,8 +411,10 @@ var opencodeGoDeepSeekAnthropicPreset = ProviderPreset{
 		Name:             "opencode-go-deepseek-anthropic",
 		Kind:             "anthropic",
 		BaseURL:          "https://opencode.ai/zen/go",
-		Models:           []string{"deepseek-v4-flash"},
-		Default:          "deepseek-v4-flash",
+		// tl2608: the deepseek-v4-flash alias is gone from the Go route; the
+		// served Flash id is deepseek-v4.1-flash (models.dev opencode-go).
+		Models:           []string{"deepseek-v4.1-flash"},
+		Default:          "deepseek-v4.1-flash",
 		APIKeyEnv:        "OPENCODE_GO_API_KEY",
 		Thinking:         "adaptive",
 		WebSearch:        boolPointer(true),
@@ -440,8 +442,9 @@ var opencodeGoDeepSeekResponsesPreset = ProviderPreset{
 		Name:             "opencode-go-deepseek-responses",
 		Kind:             "responses",
 		BaseURL:          "https://opencode.ai/zen/go/v1",
-		Models:           []string{"deepseek-v4-flash"},
-		Default:          "deepseek-v4-flash",
+		// tl2608: same Flash rename as the Anthropic route above.
+		Models:           []string{"deepseek-v4.1-flash"},
+		Default:          "deepseek-v4.1-flash",
 		APIKeyEnv:        "OPENCODE_GO_API_KEY",
 		ResponsesMode:    "stateless",
 		WebSearch:        boolPointer(true),

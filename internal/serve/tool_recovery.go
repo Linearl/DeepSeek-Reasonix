@@ -10,7 +10,7 @@ import (
 )
 
 func (s *Server) registerRuntimeRecoveryRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /status", s.status)
+	mux.HandleFunc("GET /status", s.sessionTarget(s.status))
 	mux.HandleFunc("GET /tool-recovery", s.toolRecovery)
 	mux.HandleFunc("POST /tool-recovery", s.foregroundMutation(s.resolveToolRecovery))
 }

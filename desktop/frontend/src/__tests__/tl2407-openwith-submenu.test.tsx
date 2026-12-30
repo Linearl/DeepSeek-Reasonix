@@ -5,9 +5,11 @@
 // discovery returned — "Reveal in file manager" jumped from row 2 to row 6
 // while the user's pointer was travelling toward it (mis-clicks into an
 // editor). The fix moves the openers into a "Open with ▸" submenu (ContextMenu
-// type:"submenu", tl 1168 contract) so the level-1 menu is a FIXED 6 rows:
+// type:"submenu", tl 1168 contract) so the level-1 menu is a FIXED row set
+// (tl2573 added a seventh row "Copy file contents"; the position contract is
+// unchanged):
 //
-//   open default / reveal in file manager / Open with ▸ / ── / copy path / save as
+//   open default / reveal in file manager / Open with ▸ / ── / copy path / copy file contents / save as
 //
 // The submenu body has three states keyed off the discovery lifecycle:
 // pending → disabled "Searching…"; failed or empty → disabled "No other
@@ -165,17 +167,20 @@ function rowsEqual(a: RowSnapshot[], b: RowSnapshot[]): boolean {
     row.role === b[i].role && row.text === b[i].text && row.top === b[i].top && row.left === b[i].left && row.height === b[i].height,
   );
 }
+// tl2573: a seventh fixed row "Copy file contents" joins the level-1 menu
+// between copy-path and save-as; the fixed-position contract is unchanged.
 const EXPECTED_FIXED_ROWS: Array<{ role: string; text: string }> = [
   { role: "menuitem", text: "Open with default application" },
   { role: "menuitem", text: "Reveal in file manager" },
   { role: "menuitem", text: "Open with" },
   { role: "separator", text: "" },
   { role: "menuitem", text: "Copy path" },
+  { role: "menuitem", text: "Copy file contents" },
   { role: "menuitem", text: "Save as…" },
 ];
 function assertFixedLevel1(menu: Element, label: string): void {
   const rows = Array.from(menu.children);
-  eq(rows.length, 6, `${label}: the level-1 menu is exactly 6 rows`);
+  eq(rows.length, 7, `${label}: the level-1 menu is exactly 7 rows`);
   EXPECTED_FIXED_ROWS.forEach((expected, i) => {
     const row = rows[i];
     ok(row !== undefined
@@ -321,7 +326,7 @@ console.log("\ntl2407 A1+B1 — level-1 menu is fixed across an 800ms-delayed di
     "B1: no 'Open in …' opener label at level 1 while discovery is in flight");
   stubRowGeometry(menu!);
   const before = snapshotLevel1(menu!);
-  eq(before.length, 6, "B1: snapshot captured 6 rows (5 items + separator)");
+  eq(before.length, 7, "B1: snapshot captured 7 rows (6 items + separator)");
 
   await act(async () => {
     await settle(900);
@@ -556,9 +561,10 @@ console.log("\ntl2407 B3 — the relative-path chip renders the same fixed level
     "Open with",
     "",
     "Copy path",
+    "Copy file contents",
     "Save as…",
   ];
-  ok(stubbed.length === 6 && expectedTexts.every((text, i) => texts[i].includes(text)),
+  ok(stubbed.length === 7 && expectedTexts.every((text, i) => texts[i].includes(text)),
     "B3: the relative-path chip's level-1 structure matches the absolute-path chip row for row");
   await unmount();
   delete probeMap["docs/design/tl2407.md"];

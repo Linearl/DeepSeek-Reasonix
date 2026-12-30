@@ -93,18 +93,19 @@ func TestCancelLocalItemCarriesEmptySession(t *testing.T) {
 	}
 }
 
-// ③ helper 字段契约直测（edit_resend 等来源走同一 helper，cancel_source 各自命名）。
+// ③ helper 字段契约直测（tl2595：edit_resend 来源随「运行中编辑重发」实验
+// 退役，样例换存续来源；各来源走同一 helper，cancel_source 各自命名）。
 func TestLogInboxCancelDecisionSourceDistribution(t *testing.T) {
 	buf := captureCancelLog(t)
-	logInboxCancelDecision("edit_resend", nil) // 空批次：零记录
+	logInboxCancelDecision("desktop", nil) // 空批次：零记录
 	if buf.String() != "" {
 		t.Fatalf("empty batch must emit nothing, got:\n%s", buf.String())
 	}
 	buf.Reset()
-	logInboxCancelDecision("edit_resend", mustMeta(t))
+	logInboxCancelDecision("desktop", mustMeta(t))
 	logText := buf.String()
-	if !strings.Contains(logText, "cancel_source=edit_resend") {
-		t.Fatalf("edit_resend source must be named, got:\n%s", logText)
+	if !strings.Contains(logText, "cancel_source=desktop") {
+		t.Fatalf("desktop source must be named, got:\n%s", logText)
 	}
 }
 

@@ -477,6 +477,10 @@ func ValidateSessionDisplayIndex(idx *SessionDisplayIndex, revision int64, revis
 // from the transcript alone and stays unknown. A line that does not decode
 // fails the scan — the caller falls back to a full parse.
 func ScanSessionDisplayIndex(transcriptPath string) (*SessionDisplayIndex, error) {
+	return (*StartupReads)(nil).ScanSessionDisplayIndex(transcriptPath)
+}
+
+func (b *StartupReads) ScanSessionDisplayIndex(transcriptPath string) (*SessionDisplayIndex, error) {
 	f, err := os.Open(transcriptPath)
 	if err != nil {
 		return nil, err
@@ -488,7 +492,11 @@ func ScanSessionDisplayIndex(transcriptPath string) (*SessionDisplayIndex, error
 		UpdatedAt:     time.Now().UTC(),
 	}
 	h := sha256.New()
-	reader := bufio.NewReaderSize(f, 1<<20)
+	var body io.Reader = f
+	if b != nil {
+		body = &startupDecoderReader{Reader: f, batch: b, bytes: &b.scan}
+	}
+	reader := bufio.NewReaderSize(body, 1<<20)
 	offset := int64(0)
 	turn := 0
 	for {

@@ -198,7 +198,7 @@ func (p *sessionCollabPump) idleTurnTargetViews(live []sessionCollabTarget, fill
 			log.Printf("[idle-turn-sweep] contact=%s tab=%s skip:no_ctrl_resolvable (target snapshot lost its runtime before the sweep)", t.contactID, t.tabID)
 			continue
 		}
-		view := idleTurnTargetView{ ContactID: t.contactID,  TabID: t.tabID,  ActiveTab: t.activeTab}
+		view := idleTurnTargetView{ContactID: t.contactID, TabID: t.tabID, ActiveTab: t.activeTab}
 		st := ctrl.RuntimeStatus()
 		view.Running = st.Running
 		// 任务796: the raw TurnDone fan-out window and its age. RuntimeStatus.
@@ -282,7 +282,7 @@ func (p *sessionCollabPump) recordIdleTurnRetrying(contactID, itemID, collabMsgI
 	if mailDir == "" {
 		return
 	}
-	store := sessioncollab.NewMailStoreWithHopLimit(mailDir, sessionCollabHopLimit())
+	store := sessioncollab.NewSessionMailStore(mailDir)
 	detail := fmt.Sprintf("目标空闲开轮第 %d/%d 次尝试未成功（%v）；消息保留在目标收件箱队列，未丢失，桥将自动重试", attempts, idleTurnMaxAttempts, lastErr)
 	if err := store.RecordDeliveryReceipt(context.Background(), sessioncollab.DeliveryReceipt{
 		MessageID: collabMsgID,
@@ -309,7 +309,7 @@ func (p *sessionCollabPump) recordIdleTurnExhausted(contactID, itemID, collabMsg
 	if mailDir == "" {
 		return
 	}
-	store := sessioncollab.NewMailStoreWithHopLimit(mailDir, sessionCollabHopLimit())
+	store := sessioncollab.NewSessionMailStore(mailDir)
 	detail := fmt.Sprintf("目标空闲开轮尝试 %d 次未成功（%v）；消息仍保留在目标会话收件箱队列，未丢失，可人工重试", attempts, lastErr)
 	if err := store.RecordDeliveryReceipt(context.Background(), sessioncollab.DeliveryReceipt{
 		MessageID: collabMsgID,

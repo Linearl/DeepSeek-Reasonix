@@ -252,18 +252,28 @@ func (a *App) SetComposerProfileForTab(tabID, collaborationMode, toolApprovalMod
 	if a.registry.IsTab(tabID) {
 		return []string{}, nil
 	}
+	return setLocalComposerProfile(a, a.tabByID(tabID), collaborationMode, toolApprovalMode, goal, nil)
+}
+
+func setLocalComposerProfile(a *App, tab *WorkspaceTab, collaborationMode, toolApprovalMode, goal string, owner *localReceiptOwner) ([]string, error) {
 	collaborationMode = normalizeCollaborationMode(collaborationMode)
 	toolApprovalMode = normalizeToolApprovalMode(toolApprovalMode)
 	goal = strings.TrimSpace(goal)
 
-	tab := a.tabByID(tabID)
 	if tab == nil {
 		return []string{}, fmt.Errorf("tab is no longer available")
 	}
 	tab.TurnStartMu.Lock()
 	defer tab.TurnStartMu.Unlock()
+	if owner != nil && !owner.controllerPathMatches() {
+		return []string{}, errVirtualBindingChanged
+	}
 
 	a.mu.Lock()
+	if owner != nil && !owner.matchesTabLocked(a) {
+		a.mu.Unlock()
+		return []string{}, errVirtualBindingChanged
+	}
 	if a.tabs[tab.ID] != tab {
 		a.mu.Unlock()
 		return []string{}, fmt.Errorf("tab is no longer available")
@@ -672,7 +682,7 @@ func (a *App) SetToolApprovalMode(mode string) {
 // keeps its silent failure shape (heartbeat callers ignore it); the tier
 // entry below is the fail-fast one (tl1795).
 func (a *App) SetToolApprovalModeForTab(tabID, mode string) []string {
-	drained, _ := a.setToolApprovalModeForTabInner(tabID, mode, false)
+	drained, _ := a.setToolApprovalModeForTabInner(a.tabByID(tabID), mode, false, nil)
 	return drained
 }
 
@@ -688,11 +698,10 @@ func (a *App) SetApprovalTierForTab(tabID, tier string) ([]string, error) {
 		a.SetCollaborationModeForTab(tabID, "autopilot")
 		return nil, nil
 	}
-	return a.setToolApprovalModeForTabInner(tabID, tier, true)
+	return a.setToolApprovalModeForTabInner(a.tabByID(tabID), tier, true, nil)
 }
 
-func (a *App) setToolApprovalModeForTabInner(tabID, mode string, tierSingleSelect bool) ([]string, error) {
-	tab := a.tabByID(tabID)
+func (a *App) setToolApprovalModeForTabInner(tab *WorkspaceTab, mode string, tierSingleSelect bool, owner *localReceiptOwner) ([]string, error) {
 	if tab == nil {
 		return nil, fmt.Errorf("tab is no longer available")
 	}
@@ -700,7 +709,14 @@ func (a *App) setToolApprovalModeForTabInner(tabID, mode string, tierSingleSelec
 	defer tab.TurnStartMu.Unlock()
 	mode = normalizeToolApprovalMode(mode)
 	plan := tabModeHasPlan(a.tabRuntimeSnapshot(tab).CurrentMode())
+	if owner != nil && !owner.controllerPathMatches() {
+		return nil, errVirtualBindingChanged
+	}
 	a.mu.Lock()
+	if owner != nil && !owner.matchesTabLocked(a) {
+		a.mu.Unlock()
+		return nil, errVirtualBindingChanged
+	}
 	if a.tabs[tab.ID] != tab {
 		a.mu.Unlock()
 		return nil, fmt.Errorf("tab is no longer available")

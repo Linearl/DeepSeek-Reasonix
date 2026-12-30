@@ -90,8 +90,8 @@ function render(node: React.ReactNode): string {
   return container.innerHTML;
 }
 
-const ev = (kind: string, compaction: unknown): WireEvent =>
-  ({ type: "event", e: { kind, compaction } }) as unknown as WireEvent;
+const ev = (kind: WireEvent["kind"], compaction: WireEvent["compaction"]): WireEvent => ({ kind, compaction });
+const dispatch = (state: State, event: WireEvent): State => reducer(state, { type: "event", e: event });
 
 // 明细样例：4 段计划，#2 运行时拆分为 #5/#6，#7 复用（增量 carry），其余 done。
 const segments: CompactionSegmentView[] = [
@@ -110,30 +110,30 @@ const sessionStats = { plannedSegments: 12, splitCount: 3, segmentRequests: 14, 
 {
   process.stdout.write("reducer: progress carries stage/stats/sessionStats (replace, replay does not accumulate)\n");
   let s: State = initialState;
-  s = reducer(s, ev("compaction_started", { trigger: "slash", pass: 1 }));
-  s = reducer(s, ev("compaction_progress", { trigger: "slash", pass: 1, done: 3, total: 4, tokens: 1200, tokensPerSec: 60, stage: "segments", stats, sessionStats, segments }));
+  s = dispatch(s, ev("compaction_started", { trigger: "slash", pass: 1 }));
+  s = dispatch(s, ev("compaction_progress", { trigger: "slash", pass: 1, done: 3, total: 4, tokens: 1200, tokensPerSec: 60, stage: "segments", stats, sessionStats, segments }));
   let card = lastCompaction(s);
   ok(card.stage === "segments" && card.stats?.plannedSegments === 4 && card.sessionStats?.plannedSegments === 12, "stage/stats/sessionStats land on the pending card");
   ok(card.segments?.length === 6 && card.segments[4]?.parent === 2, "source-ordered segment list with parent links");
   // 重放同一事件：替换语义，值不翻倍。
   const before = JSON.stringify(card.stats);
-  s = reducer(s, ev("compaction_progress", { trigger: "slash", pass: 1, done: 3, total: 4, tokens: 1200, tokensPerSec: 60, stage: "segments", stats, sessionStats, segments }));
+  s = dispatch(s, ev("compaction_progress", { trigger: "slash", pass: 1, done: 3, total: 4, tokens: 1200, tokensPerSec: 60, stage: "segments", stats, sessionStats, segments }));
   card = lastCompaction(s);
   ok(JSON.stringify(card.stats) === before && card.stats?.segmentRequests === 5, "replayed progress replaces the readout (重放事件不重复累加)");
   // 阶段推进。
-  s = reducer(s, ev("compaction_progress", { trigger: "slash", pass: 1, done: 4, total: 4, stage: "segments_done", stats: { ...stats, segmentRequests: 5 }, sessionStats }));
-  s = reducer(s, ev("compaction_progress", { trigger: "slash", pass: 1, stage: "merging", stats: { ...stats, segmentRequests: 5, mergeRequests: 1 }, sessionStats }));
-  s = reducer(s, ev("compaction_progress", { trigger: "slash", pass: 1, stage: "committing", stats: { ...stats, segmentRequests: 5, mergeRequests: 1 }, sessionStats }));
+  s = dispatch(s, ev("compaction_progress", { trigger: "slash", pass: 1, done: 4, total: 4, stage: "segments_done", stats: { ...stats, segmentRequests: 5 }, sessionStats }));
+  s = dispatch(s, ev("compaction_progress", { trigger: "slash", pass: 1, stage: "merging", stats: { ...stats, segmentRequests: 5, mergeRequests: 1 }, sessionStats }));
+  s = dispatch(s, ev("compaction_progress", { trigger: "slash", pass: 1, stage: "committing", stats: { ...stats, segmentRequests: 5, mergeRequests: 1 }, sessionStats }));
   ok(lastCompaction(s).stage === "committing", "stage ladder advances to committing (待提交)");
 }
 
 {
   process.stdout.write("reducer: late progress after Done must NOT resurrect the terminal card\n");
   let s: State = initialState;
-  s = reducer(s, ev("compaction_started", { trigger: "slash", pass: 1 }));
-  s = reducer(s, ev("compaction_done", { trigger: "slash", pass: 1, outcome: "ok", messages: 40, summary: "the briefing", stats, sessionStats }));
+  s = dispatch(s, ev("compaction_started", { trigger: "slash", pass: 1 }));
+  s = dispatch(s, ev("compaction_done", { trigger: "slash", pass: 1, outcome: "ok", messages: 40, summary: "the briefing", stats, sessionStats }));
   ok(lastCompaction(s).pending === false, "pre-condition: card resolved");
-  s = reducer(s, ev("compaction_progress", { trigger: "slash", pass: 1, done: 4, total: 4, tokens: 999, tokensPerSec: 99, stage: "merging", stats: { plannedSegments: 99, segmentRequests: 99 }, sessionStats, segments }));
+  s = dispatch(s, ev("compaction_progress", { trigger: "slash", pass: 1, done: 4, total: 4, tokens: 999, tokensPerSec: 99, stage: "merging", stats: { plannedSegments: 99, segmentRequests: 99 }, sessionStats, segments }));
   const card = lastCompaction(s);
   ok(card.pending === false && card.summary === "the briefing", "late progress dropped — no terminal→running flip (迟到事件不改写终态)");
   ok(card.tokens === undefined || card.tokens !== 999, "stale readout not applied");
@@ -142,16 +142,16 @@ const sessionStats = { plannedSegments: 12, splitCount: 3, segmentRequests: 14, 
 {
   process.stdout.write("reducer: ok Done inherits final stats/sessionStats/summaryTruncated; failed keeps both too\n");
   let s: State = initialState;
-  s = reducer(s, ev("compaction_started", { trigger: "auto", pass: 1 }));
-  s = reducer(s, ev("compaction_done", { trigger: "auto", pass: 1, outcome: "ok", messages: 40, summary: "briefing", stats, sessionStats, summaryTruncated: true }));
+  s = dispatch(s, ev("compaction_started", { trigger: "auto", pass: 1 }));
+  s = dispatch(s, ev("compaction_done", { trigger: "auto", pass: 1, outcome: "ok", messages: 40, summary: "briefing", stats, sessionStats, summaryTruncated: true }));
   let card = lastCompaction(s);
   ok(card.pending === false && card.stats?.plannedSegments === 4 && card.sessionStats?.plannedSegments === 12, "terminal card carries the final accounting");
   ok(card.summaryTruncated === true, "summary tail missing rides the ok card (摘要缺尾)");
 
   let s2: State = initialState;
-  s2 = reducer(s2, ev("compaction_started", { trigger: "auto", pass: 1 }));
-  s2 = reducer(s2, ev("compaction_progress", { trigger: "auto", pass: 1, done: 15, total: 15, stats, sessionStats, segments }));
-  s2 = reducer(s2, ev("compaction_done", { trigger: "auto", pass: 1, outcome: "failed", attempt: 1, reason: "merge recovery exhausted", errType: "merge", foldInstalled: false, stats: { ...stats, mergeRequests: 29 }, sessionStats }));
+  s2 = dispatch(s2, ev("compaction_started", { trigger: "auto", pass: 1 }));
+  s2 = dispatch(s2, ev("compaction_progress", { trigger: "auto", pass: 1, done: 15, total: 15, stats, sessionStats, segments }));
+  s2 = dispatch(s2, ev("compaction_done", { trigger: "auto", pass: 1, outcome: "failed", attempt: 1, reason: "merge recovery exhausted", errType: "merge", foldInstalled: false, stats: { ...stats, mergeRequests: 29 }, sessionStats }));
   const failed = lastCompaction(s2);
   ok(failed.failed === true && failed.stats?.mergeRequests === 29, "failed card keeps 15/15+29-send facts distinct (段数≠请求数)");
   ok(failed.stage === undefined, "no stage on a failed card");
@@ -160,15 +160,13 @@ const sessionStats = { plannedSegments: 12, splitCount: 3, segmentRequests: 14, 
 {
   process.stdout.write("reducer: legacy events without the new fields keep the historical card face\n");
   let s: State = initialState;
-  s = reducer(s, { type: "event", e: { kind: "compaction_started", compaction: { trigger: "slash", pass: 1 } } } as unknown as WireEvent);
-  s = reducer(s, { type: "event", e: { kind: "compaction_progress", compaction: { trigger: "slash", pass: 1, done: 2, total: 2, tokens: 500, tokensPerSec: 30 } } } as unknown as WireEvent);
+  s = dispatch(s, { kind: "compaction_started", compaction: { trigger: "slash", pass: 1 } });
+  s = dispatch(s, { kind: "compaction_progress", compaction: { trigger: "slash", pass: 1, done: 2, total: 2, tokens: 500, tokensPerSec: 30 } });
   const card = lastCompaction(s);
   ok(card.stage === undefined && card.stats === undefined && card.sessionStats === undefined && card.summaryTruncated === undefined, "legacy payload → fields absent (行不渲染=未知)");
 }
 
 // ── Part B: DOM 面 ───────────────────────────────────────────────────────────
-
-const t = tFor("zh");
 
 {
   process.stdout.write("component: CompactionSegmentsCard stat rows + parent/child links, three locales\n");
@@ -291,13 +289,17 @@ const t = tFor("zh");
 {
   process.stdout.write("dom: resolved card never renders a live readout or pending shape after late events\n");
   let s: State = initialState;
-  s = reducer(s, ev("compaction_started", { trigger: "slash", pass: 1 }));
-  s = reducer(s, ev("compaction_progress", { trigger: "slash", pass: 1, done: 4, total: 4, tokens: 900, tokensPerSec: 40, stage: "committing", stats, sessionStats, segments }));
-  s = reducer(s, ev("compaction_done", { trigger: "slash", pass: 1, outcome: "ok", messages: 40, summary: "briefing", stats, sessionStats }));
-  s = reducer(s, ev("compaction_progress", { trigger: "slash", pass: 1, done: 4, total: 4, tokens: 901, tokensPerSec: 41, stage: "merging", segments }));
+  s = dispatch(s, ev("compaction_started", { trigger: "slash", pass: 1 }));
+  s = dispatch(s, ev("compaction_progress", { trigger: "slash", pass: 1, done: 4, total: 4, tokens: 900, tokensPerSec: 40, stage: "committing", stats, sessionStats, segments }));
+  s = dispatch(s, ev("compaction_done", { trigger: "slash", pass: 1, outcome: "ok", messages: 40, summary: "briefing", stats, sessionStats }));
+  s = dispatch(s, ev("compaction_progress", { trigger: "slash", pass: 1, done: 4, total: 4, tokens: 901, tokensPerSec: 41, stage: "merging", segments }));
   const html = render(<CompactionCard item={lastCompaction(s)} />);
   ok(!html.includes("compaction--pending"), "no pending shape");
-  ok(!html.includes("41") && !html.includes("tokens/s"), "no stale tps after resolution (停表)");
+  ok(!container.textContent?.includes("tokens/s"), "the collapsed card no longer shows a live rate");
+  const terminal = lastCompaction(s);
+  ok(terminal.tokensPerSec === 40 && terminal.tokens === 900, "late progress cannot rewrite terminal metrics");
+  const metrics = render(<CompactionMetricsCard item={terminal} />);
+  ok(metrics.includes("~40 tokens/s") && !metrics.includes("~41 tokens/s"), "the metrics tooltip retains the final accepted rate");
 }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);

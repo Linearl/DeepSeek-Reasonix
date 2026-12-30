@@ -17,10 +17,6 @@ function eq(actual: unknown, expected: unknown, label: string) {
   if (actual === expected) { process.stdout.write(`  PASS  ${label}\n`); passed += 1; }
   else { process.stdout.write(`  FAIL  ${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}\n`); failed += 1; process.exitCode = 1; }
 }
-function ok(value: boolean, label: string) {
-  if (value) { process.stdout.write(`  PASS  ${label}\n`); passed += 1; }
-  else { process.stdout.write(`  FAIL  ${label}\n`); failed += 1; process.exitCode = 1; }
-}
 const userRows = (s: State): Extract<Item, { kind: "user" }>[] => s.items.filter((i): i is Extract<Item, { kind: "user" }> => i.kind === "user");
 
 const SAME_TEXT = "对照 {1} 检查 {3}，结论再回到 {1}。";

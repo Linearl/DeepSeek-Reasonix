@@ -264,6 +264,17 @@ func TestVirtualProjectSessionsSourceUnavailable(t *testing.T) {
 	if resp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("sessions fn nil list = %d (%s), want 503", resp.StatusCode, body)
 	}
+
+	g.SetVirtualSource("global", VirtualSource{
+		Sessions: func() ([]SessionEntry, error) { return []SessionEntry{}, nil },
+	})
+	resp, body = get()
+	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != "[]" {
+		t.Fatalf("ready empty global directory: status=%d body=%s, want 200 []", resp.StatusCode, body)
+	}
+	if !m.IsVirtual("global") || m.Port("global") != 0 {
+		t.Fatal("global must remain virtual without a serve port")
+	}
 }
 
 // TestVirtualProjectSessionsWiredToWorkspaceDir is the tl2212 wiring shape:

@@ -9,7 +9,11 @@ import (
 
 func deepSeekV4EffortOverrides() map[string]ProviderModelOverride {
 	flash := ProviderModelOverride{SupportedEfforts: []string{"disabled", "low", "high", "max"}, DefaultEffort: "high"}
+	// tl2608: deepseek-flash is the current on-sale name (served by
+	// V4.1-Flash-1214); the v4-flash keys stay for installed-configuration
+	// backfills.
 	return map[string]ProviderModelOverride{
+		"deepseek-flash":                   flash,
 		"deepseek-v4-flash":                flash,
 		openai.OfficialDeepSeekVisionModel: flash,
 		"deepseek-v4-pro":                  {SupportedEfforts: []string{"disabled", "low", "high", "max"}, DefaultEffort: "high"},

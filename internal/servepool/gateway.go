@@ -74,9 +74,10 @@ type Gateway struct {
 	// apply to them; nil keeps both paths unmounted (they then fall
 	// through the normal gateway auth and answer 404 like any unknown
 	// route — fail-closed, see ServeHTTP).
-	busMCP          http.Handler
-	busEvents       http.Handler
-	projectSessions ProjectSessionsFunc // tl2535, see gateway_project_sessions_tl2535.go
+	busMCP            http.Handler
+	busEvents         http.Handler
+	projectSessions   ProjectSessionsFunc   // tl2535, see gateway_project_sessions_tl2535.go
+	projectAttachment ProjectAttachmentFunc // tl2547, stopped-project attachment reads
 }
 
 // proxyEntry is one cached reverse proxy tagged with the serve port it
@@ -361,40 +362,46 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// fallthrough).
 	case r.Method == http.MethodPost && isTabRouteSuffix(r.URL.Path, "inbox"):
 		g.handleTabInboxSubmit(rec, r, strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/tabs/"), "/inbox"))
-	case r.Method == http.MethodGet && isTabRouteSuffix(r.URL.Path, "inbox/receipt"):
-		g.handleTabInboxReceipt(rec, r, strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/tabs/"), "/inbox/receipt"))
-	// tl2516: GET /tabs/<id>/prompts snapshot; after the exact /tabs and
-	// /tabs/events matches so neither is shadowed.
-	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/tabs/") && strings.HasSuffix(r.URL.Path, "/prompts"):
-		g.handleTabPrompts(rec, r, strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/tabs/"), "/prompts"))
-	// tl2516: GET /tabs/<id>/prompts/<requestId> — one request's reconcile view.
-	case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/tabs/") && strings.Contains(r.URL.Path, "/prompts/"):
-		rest := r.URL.Path[strings.Index(r.URL.Path, "/tabs/")+len("/tabs/"):]
+	case strings.HasPrefix(r.URL.Path, "/tabs/"):
+		g.handleTabRoute(rec, r)
+	default:
+		http.NotFound(rec, r)
+	}
+}
+
+func (g *Gateway) handleTabRoute(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Path
+	switch {
+	case r.Method == http.MethodGet && isTabRouteSuffix(path, "inbox"):
+		g.handleTabInboxSnapshot(w, r, strings.TrimSuffix(strings.TrimPrefix(path, "/tabs/"), "/inbox"))
+	case r.Method == http.MethodGet && isTabRouteSuffix(path, "inbox/receipt"):
+		g.handleTabInboxReceipt(w, r, strings.TrimSuffix(strings.TrimPrefix(path, "/tabs/"), "/inbox/receipt"))
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/tabs/") && strings.HasSuffix(path, "/prompts"):
+		g.handleTabPrompts(w, r, strings.TrimSuffix(strings.TrimPrefix(path, "/tabs/"), "/prompts"))
+	case r.Method == http.MethodGet && strings.Contains(path, "/prompts/"):
+		rest := strings.TrimPrefix(path, "/tabs/")
 		head, tail, ok := strings.Cut(rest, "/prompts/")
 		if !ok || strings.TrimSpace(tail) == "" || strings.Contains(tail, "/") {
-			writeJSONStatus(rec, http.StatusNotFound, map[string]string{
+			writeJSONStatus(w, http.StatusNotFound, map[string]string{
 				"error": "request route must be /tabs/<id>/prompts/<requestId>",
 				"code":  "tab_not_found",
 			})
 			return
 		}
-		g.handleTabPromptDetail(rec, r, head, tail)
-	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/tabs/"):
-		// POST /tabs/<id>/<action> — the extensible action skeleton
-		// (close/cancel today; later approve/answer/plan-confirm register
-		// one entry each on the desktop side with no gateway change).
-		rest := strings.TrimPrefix(r.URL.Path, "/tabs/")
+		g.handleTabPromptDetail(w, r, head, tail)
+	case r.Method == http.MethodPost:
+		rest := strings.TrimPrefix(path, "/tabs/")
 		tabID, action, ok := strings.Cut(rest, "/")
 		if !ok {
-			writeJSONStatus(rec, http.StatusNotFound, map[string]string{
+			writeJSONStatus(w, http.StatusNotFound, map[string]string{
 				"error": "tab route must be /tabs/<id>/<action>",
 				"code":  "tab_not_found",
 			})
 			return
 		}
-		g.handleTabAction(rec, r, tabID, action)
+		g.handleTabAction(w, r, tabID, action)
 	default:
-		http.NotFound(rec, r)
+		http.NotFound(w, r)
 	}
 }
 
@@ -556,6 +563,9 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id = strings.TrimSpace(id)
+	if g.handleSessionTarget(w, r, id, tail) {
+		return
+	}
 	if g.mgr.IsVirtual(id) {
 		g.handleVirtual(w, r, id, tail)
 		return
@@ -583,21 +593,53 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 	g.forwardToServe(w, r, id, tail)
 }
 
-// handleVirtual serves a virtual project's requests inline from the gateway
-// process (which for the desktop is the app itself, with direct access to
-// session data): GET /sessions lists the scope, POST /resume binds the
-// current session (body {"path"}), GET /history renders the bound (or
-// ?session=) transcript, and — tl2244 session-detail expansion — GET /events
-// streams SSE, GET /status serves the session view, GET /context serves the
-// token gauge, POST /heartbeat answers the no-body 204. tl2264: POST
-// /inbox/items routes through the same desktop inbox gate a real project's
-// desktop-held session uses. tl2377: GET /models serves the model picker
-// from the app config (the GC 代理模式 menu). tl2474: POST /attachments and
-// GET /attachment forward to the pooled project serve that owns the bound
-// session, so GC 代理模式 image upload/read-back work like a real project's.
-// All file paths are confined to
-// the source's AllowedDir; unknown routes answer 501 so clients degrade
-// gracefully.
+// handleSessionTarget pins only explicit session operations. Validate before
+// the stopped-project attachment fast path, desktop gate or project spawn.
+// A true result means the gateway has already answered the request.
+func (g *Gateway) handleSessionTarget(w http.ResponseWriter, r *http.Request, id, tail string) bool {
+	read := r.Method == http.MethodGet && (tail == "todos" || tail == "status" || tail == "context")
+	if !read && !virtualSessionOpRoute(r.Method, tail) && !(r.Method == http.MethodPost && tail == "effort") {
+		return false
+	}
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		http.Error(w, "malformed session query", http.StatusBadRequest)
+		return true
+	}
+	if !q.Has("session") {
+		return false
+	}
+	path := strings.TrimSpace(q.Get("session"))
+	var dir string
+	if g.mgr.IsVirtual(id) {
+		src := g.virtualSource(id)
+		if src == nil {
+			return false // handleVirtual reports the unavailable source
+		}
+		if path != "" {
+			resolved, ok, ambiguous := g.virtualSelectedSessionPath(r, id, src)
+			if ambiguous {
+				writeJSONStatus(w, http.StatusConflict, ambiguousSessionBody())
+				return true
+			}
+			if ok {
+				path, dir = resolved, filepath.Dir(resolved)
+			}
+		}
+	} else {
+		dir = config.ProjectSessionDir(g.mgr.Root(id))
+	}
+	if !serve.PinSessionTarget(r, dir, path) {
+		writeJSONStatus(w, http.StatusConflict, map[string]string{
+			"error": "session target does not match this project or binding", "code": "session_mismatch",
+		})
+		return true
+	}
+	return false
+}
+
+// handleVirtual serves the registered virtual routes inline, forwarding
+// session operations to the owning project when the desktop declines.
 func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail string) {
 	src := g.virtualSource(id)
 	if src == nil {
@@ -612,7 +654,7 @@ func (g *Gateway) handleVirtual(w http.ResponseWriter, r *http.Request, id, tail
 	case r.Method == http.MethodGet && tail == "status":
 		g.serveVirtualStatus(w, r, id, src)
 	case r.Method == http.MethodGet && tail == "context":
-		g.serveVirtualContext(w, src)
+		g.serveVirtualContext(w, r, src)
 	case r.Method == http.MethodGet && tail == "todos":
 		// tl2474/tl2475 Q6+A5 hook→forward chain; tl2531 adds the desktop
 		// gate first for the Global-native family.
@@ -836,58 +878,6 @@ func (g *Gateway) serveVirtualEvents(w http.ResponseWriter, r *http.Request, src
 			return
 		}
 	}
-}
-
-// serveVirtualStatus answers GET /p/<id>/status with the virtual view. The
-// Status hook replaces the view wholesale when registered; the default view
-// carries the fields the real serve's status carries for a virtual scope:
-// no foreground controller exists, so running=false and the identity comes
-// from the virtual id; a resumed session surfaces as sessionName/sessionPath
-// (same field names as serve's status view) so remote clients can show what
-// is bound.
-func (g *Gateway) serveVirtualStatus(w http.ResponseWriter, r *http.Request, id string, src *VirtualSource) {
-	if src.Status != nil {
-		view, err := src.Status()
-		if err != nil {
-			writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
-			return
-		}
-		writeJSON(w, view)
-		return
-	}
-	view := map[string]any{
-		"label":   "virtual project (" + id + ")",
-		"gateway": true,
-		"virtual": true,
-		"running": false,
-		"plan":    false,
-	}
-	g.virtualMu.Lock()
-	bound := g.virtualCur[id]
-	g.virtualMu.Unlock()
-	if bound != "" {
-		view["sessionName"] = strings.TrimSuffix(filepath.Base(bound), ".jsonl")
-		view["sessionPath"] = bound
-	}
-	writeJSON(w, view)
-}
-
-// serveVirtualContext answers GET /p/<id>/context with {"used","window"} in
-// the real serve's shape. The Context hook supplies real numbers when wired;
-// the default is the zero pair — the wire shape serve uses for "no data yet",
-// which remote clients render by hiding the gauge (a zero window divides no
-// progress bar), never as a misleading "0% of a 0 window".
-func (g *Gateway) serveVirtualContext(w http.ResponseWriter, src *VirtualSource) {
-	if src.Context != nil {
-		gauge, err := src.Context()
-		if err != nil {
-			writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
-			return
-		}
-		writeJSON(w, gauge)
-		return
-	}
-	writeJSON(w, map[string]int{"used": 0, "window": 0})
 }
 
 // serveVirtualTodos answers GET /p/<id>/todos for a virtual project

@@ -1979,16 +1979,10 @@ type AgentConfig struct {
 	// package gate (pinnedIndex 先例), so a flip applies on restart; the
 	// desktop flip writes config only.
 	ExperimentalMemoryIndexSlim bool `toml:"experimental_memory_index_slim"`
-	// ExperimentalEditResend is the tl1544 lab switch: while a turn is RUNNING,
-	// the message-history edit entry stays usable and routes through the
-	// EditAndResend atomic orchestration (stop → parked/guidance treatment →
-	// fork truncation → edited resend). Ships OFF (铁律 2): off = the existing
-	// post-turn rewind+prefill+resend chain byte-for-byte (running edits stay
-	// refused exactly as today). Only the running-state frontend entry reads
-	// this switch — the controller API itself is ungated; the desktop flip is
-	// a config-only write (no restart) because nothing default-on hides
-	// behind the boot snapshot.
-	ExperimentalEditResend bool `toml:"experimental_edit_resend"`
+	// tl2595（2026-12-29 用户指定，宪法 D13 退役）：ExperimentalEditResend
+	// （tl1544「运行中编辑重发」）随实验退役整键消亡——回合运行中不允许从
+	// 历史用户消息中止并回溯重发（编辑入口维持拒绝现状），回合后的普通编辑/
+	// 回溯/分叉/重发链不受影响。存量手写键由 deprecated 清单承接。
 	// ExperimentalDraftRewrite (任务 1024 草稿优化) enables the composer's
 	// rewrite button: the auxiliary model rewrites the user's draft into a
 	// structured, unambiguous version that fills the input box — never sent
@@ -2196,9 +2190,7 @@ type AgentConfig struct {
 	// tl1487 四组：ExperimentalOpenCodeGoUsage（task-163 用量卡开关）随
 	// 「不提供开关、始终打开」裁决整键移除——用量查询不再有门，存量键由
 	// config_key_warn 的 deprecated 清单承接（加载不阻断）。
-	// SessionCollabHopLimit caps how many hops a cross-session chain may take
-	// (task 204). 0 keeps the package default (5); values are clamped into
-	// [MinHop, MaxHopCeiling] on write, so a stored value is always legal.
+	// SessionCollabHopLimit only round-trips legacy settings (tl2556).
 	SessionCollabHopLimit int `toml:"session_collab_hop_limit"`
 	// DetachedIdleReleaseMinutes is the task-308-O4 idle threshold: a detached
 	// session (tab closed, no live turn) idle this many minutes gets its
@@ -3058,8 +3050,7 @@ func (o ProviderModelOverride) OutputsImage() bool { return o.OutputImage != nil
 // OutputsAudio reports a user-declared audio-output capability (tl2526).
 func (o ProviderModelOverride) OutputsAudio() bool { return o.OutputAudio != nil && *o.OutputAudio }
 
-// DefaultModel returns the provider's default model: the explicit `default`, else
-// the first of ModelList.
+// DefaultModel returns the provider's default model: explicit `default`, else first of ModelList.
 func (e *ProviderEntry) DefaultModel() string {
 	if e.Default != "" {
 		return e.Default
@@ -3075,8 +3066,7 @@ func (e *ProviderEntry) HasModel(m string) bool {
 	return slices.Contains(e.ModelList(), m)
 }
 
-// PriceForModel returns the configured per-1M-token price for model. Per-model
-// prices win; the legacy provider-wide price is a fallback for older configs.
+// PriceForModel returns the configured per-1M-token price for model (per-model wins, legacy fallback).
 func (e *ProviderEntry) PriceForModel(model string) *provider.Pricing {
 	if e == nil {
 		return nil
@@ -3089,11 +3079,16 @@ func (e *ProviderEntry) PriceForModel(model string) *provider.Pricing {
 	return clonePricing(e.Price)
 }
 
+// applyModelPrice pins the active model's price on a resolved copy: an unpriced
+// model (tl2608, arrived via 「刷新模型列表」) takes the embedded official list
+// price at use time instead of billing partial_priced 0; never persisted.
 func (e *ProviderEntry) applyModelPrice() {
 	if e == nil {
 		return
 	}
-	e.Price = e.PriceForModel(e.Model)
+	if e.Price = e.PriceForModel(e.Model); e.Price == nil {
+		e.Price = e.officialCatalogPrice(e.Model)
+	}
 }
 
 func (e *ProviderEntry) applyModelOverride() {
@@ -3110,11 +3105,10 @@ func (e *ProviderEntry) applyModelOverride() {
 	if ov.SupportedEfforts != nil {
 		e.SupportedEfforts = append([]string(nil), ov.SupportedEfforts...)
 	}
-	// A model override's own vocabulary replaces the connection list
-	// wholesale (including its default). A default_effort with no list of its
-	// own (task 1053) pins one level on the inherited connection vocabulary —
-	// it must not erase that vocabulary, otherwise the row it was picked from
-	// would collapse the moment it is saved.
+	// A model override's vocabulary replaces the connection list wholesale
+	// (including its default). A default_effort with no list of its own
+	// (task 1053) pins one level on the inherited vocabulary without erasing
+	// it, else the row it was picked from would collapse the moment it saves.
 	if ov.SupportedEfforts != nil {
 		e.DefaultEffort = ov.DefaultEffort
 	} else if ov.DefaultEffort != "" {

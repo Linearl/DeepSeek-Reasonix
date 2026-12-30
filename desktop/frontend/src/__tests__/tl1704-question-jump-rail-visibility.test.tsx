@@ -103,8 +103,10 @@ eq(/(?:^|;)\s*position\s*:\s*absolute/.test(hostBlock), true, "rail stays absolu
 eq(finalDeclaration(".jump-bar", "pointer-events"), "none", "rail shell ignores pointer events (composer clicks never blocked by the bar)");
 eq(finalDeclaration(".jump-scroll", "pointer-events"), "auto", "inner .jump-scroll stays interactive (rail itself still clickable)");
 // 组件宿主断言：挂载点仍是 .transcript-shell（tl1698 既有钉的镜像前提）。
+// tl2594：外壳 className 改为常量字符串（表格换行条件类随开关退役），本钉
+// 同时接受模板字符串与普通字符串两种字面量形态。
 const transcript = read("../components/Transcript.tsx");
-eq(/className=\{`transcript-shell/.test(transcript), true, "rail host .transcript-shell (position:relative, viewport-bounded) stays the mounting shell");
+eq(/className=(?:\{`|")transcript-shell/.test(transcript), true, "rail host .transcript-shell (position:relative, viewport-bounded) stays the mounting shell");
 
 // AC-C — 渲染级：增长态（>20 刻度）inline height 用 shell 相对 cap；默认态
 // 不写 inline height（交给 CSS max-height 兜底）。jsdom 渲染锁接线形态。

@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { useT } from "../lib/i18n";
 import { useCollapseAnimation } from "../lib/useCollapseAnimation";
@@ -43,6 +43,10 @@ export const ReadOnlyBatch = memo(function ReadOnlyBatch({ items, subcalls, tabI
   if (otherCount > 0) parts.push(t("tool.otherReadCount", { n: otherCount }));
   const label = parts.join(" · ");
 
+  const imagePaths = items.map((item) => item.status === "done" ? resolveViewedImagePath(item.name, item.args) : "");
+  const viewedImageItems = items.filter((_, index) => imagePaths[index]);
+  const viewedImagePaths = imagePaths.filter(Boolean);
+
   if (!label || items.length === 0) return null;
 
   return (
@@ -55,37 +59,23 @@ export const ReadOnlyBatch = memo(function ReadOnlyBatch({ items, subcalls, tabI
         <ChevronRight className={`reasoning__chevron${open ? " reasoning__chevron--open" : ""}`} size={12} />
         <span className="readonly-batch__label">{label}</span>
       </button>
+      {!open && viewedImagePaths.length > 0 && <section className="tool__viewed-images" data-viewed-image-batch="collapsed">
+        <div className="tool__viewed-images-title">{t("tool.viewedImages", { n: viewedImagePaths.length })}</div>
+        <ViewedImageLazy paths={viewedImagePaths} tabId={tabId} />
+        <details className="tool__viewed-image-details">
+          <summary>{t("tool.viewedImageDetails")}</summary>
+          {viewedImageItems.map((imageTool) => <ToolCard key={imageTool.id} item={imageTool} subcalls={subcalls.get(imageTool.id)} tabId={tabId} hideViewedImage />)}
+        </details>
+      </section>}
+      {!open && items.filter((item) => item.status === "error").map((item) => (
+        <ToolCard key={item.id} item={item} subcalls={subcalls.get(item.id)} tabId={tabId} />
+      ))}
       <div ref={bodyRef} className="readonly-batch__body">
-        {(() => {
-          const content: ReactNode[] = [];
-          for (let index = 0; index < items.length;) {
-            const item = items[index];
-            const path = item.status === "done" ? resolveViewedImagePath(item.name, item.args) : "";
-            if (path) {
-              const paths = [path];
-              let end = index + 1;
-              while (end < items.length && items[end].status === "done") {
-                const nextPath = resolveViewedImagePath(items[end].name, items[end].args);
-                if (!nextPath) break;
-                paths.push(nextPath);
-                end++;
-              }
-              content.push(<section className="tool__viewed-images" key={`viewed-${item.id}`}>
-                <div className="tool__viewed-images-title">{t("tool.viewedImages", { n: paths.length })}</div>
-                <ViewedImageLazy paths={paths} tabId={tabId} />
-                <details className="tool__viewed-image-details">
-                  <summary>{t("tool.viewedImageDetails")}</summary>
-                  {items.slice(index, end).map((imageTool) => <ToolCard key={imageTool.id} item={imageTool} subcalls={subcalls.get(imageTool.id)} tabId={tabId} hideViewedImage />)}
-                </details>
-              </section>);
-              index = end;
-              continue;
-            }
-            content.push(<ToolCard key={item.id} item={item} subcalls={subcalls.get(item.id)} tabId={tabId} />);
-            index++;
-          }
-          return content;
-        })()}
+        {items.map((item, index) => {
+          // Keep ordinary cards mounted across folds. Only the gallery and errors move outside.
+          if (!open && (item.status === "error" || imagePaths[index])) return null;
+          return <ToolCard key={item.id} item={item} subcalls={subcalls.get(item.id)} tabId={tabId} />;
+        })}
       </div>
     </div>
   );

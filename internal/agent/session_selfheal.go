@@ -83,6 +83,7 @@ var sessionBackupAllowlist = map[string]struct{}{
 	"context.json":    {},
 	"turns.jsonl":     {},
 	"goal-state.json": {},
+	"todo-state.json": {},
 	"recovery.json":   {},
 	// tl1371：pinned-context 是会话数据侧车（desktop 钉住上下文归属），转正/
 	// 自愈置换主文件侧车前必须先归档——白名单缺它 = 被逐下的钉住列表零归档。

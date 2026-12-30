@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -188,4 +189,47 @@ func IsOpaqueBadRequest(err error) bool {
 		}
 	}
 	return true
+}
+
+// modelUnsupportedLead lists the phrasings that put the verdict before the
+// word "model" ("Unsupported model mimo-v2.5"); everything else is the
+// "model … <verdict>" shape, where a quoted model id sits between the two and
+// only a pattern can bridge it ("The model 'gpt-x' does not exist").
+var modelUnsupportedLead = []string{
+	"unsupported model",
+	"unknown model",
+	"invalid model",
+	"no such model",
+	"model not found",
+	"model_not_found",
+	"is not a valid model",
+}
+
+// modelUnsupportedTail is anchored on "model" so an unrelated "not found"
+// (endpoint, file) or "not supported" (a tool the model lacks) cannot inherit
+// the meaning; the lazy window stops at the sentence end.
+var modelUnsupportedTail = regexp.MustCompile(`(?i)\bmodels?\b[^.\n]{0,160}?\b(does not exist|not exist|not found|not supported|not available|no access|have access|decommissioned|deprecated|retired)\b`)
+
+// modelOnlyMessage is Anthropic's whole not-found body for a model id: the
+// message is just "model: <id>" with the verdict left to the error type, so
+// the entire message has to be that shape — anything longer is a different
+// complaint that happens to start with "model:".
+var modelOnlyMessage = regexp.MustCompile(`^\s*models?\s*:\s*\S+\s*$`)
+
+// ModelUnsupportedReason reports whether a server error message says the
+// requested model is not served on this route — unsupported, not found,
+// decommissioned, no access. It is a text heuristic over the server's own
+// wording, so callers must still show that wording verbatim; it only selects
+// the next step (switch model) and never replaces the reason.
+func ModelUnsupportedReason(reason string) bool {
+	if strings.TrimSpace(reason) == "" {
+		return false
+	}
+	lower := strings.ToLower(reason)
+	for _, phrase := range modelUnsupportedLead {
+		if strings.Contains(lower, phrase) {
+			return true
+		}
+	}
+	return modelUnsupportedTail.MatchString(lower) || modelOnlyMessage.MatchString(lower)
 }

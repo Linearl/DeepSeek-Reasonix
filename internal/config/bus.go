@@ -117,14 +117,21 @@ func busContactsFrom(cfg *Config) []string {
 // otherwise — the same resolution busmcp.New applies, so agent-side delivery
 // (talk_to_session to a zcode contact) and the bus endpoint write one stream.
 func BusMailDirLive() string {
-	dir := ""
+	dir, _ := BusMailSettingsLive()
+	return dir
+}
+
+// BusMailSettingsLive reads the synthetic target's directory and independent
+// [serve.bus_mcp] limit together. Zero uses the bounded store default.
+func BusMailSettingsLive() (dir string, hopLimit int) {
 	if cfg, err := LoadUserConfigReadOnly(); err == nil && cfg != nil {
 		dir = busMailDirFrom(cfg)
+		hopLimit = cfg.Serve.BusMCP.HopLimit
 	}
 	if dir == "" {
 		dir = SessionCollabMailDir()
 	}
-	return dir
+	return dir, hopLimit
 }
 
 // busMailDirFrom is the pure core of BusMailDirLive, split out so tests can

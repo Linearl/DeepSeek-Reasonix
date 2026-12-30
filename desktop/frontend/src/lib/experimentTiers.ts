@@ -40,8 +40,8 @@ export type TierFeatureId =
   // 实验开关），恒开 ≥49 天零报障，摘实验徽章（labLabel 调用随件删）。
   // 任务 1024：composer 草稿优化（改写按钮，默认关）。
   | "draftRewrite"
-  // tl1544：运行中编辑历史消息回溯重发（默认关——运行中编辑入口维持拒绝现状）。
-  | "editResend"
+  // tl2595：editResend 随「运行中编辑重发」实验退役出类型与档位表（运行中
+  // 编辑恒拒绝，键消亡）。
   // tl1718：composer 工具组默认折叠（宽窗口同样折叠为单图标，工具全集在既有
   // 「⋯ 工具」二级菜单查看；默认关=折叠仍只由宽度驱动，铁律 2）。界面组
   // 「视图布局」卡成员（940/959 先例）。
@@ -225,9 +225,7 @@ export type TierFeatureId =
   // 任务 940: composer 权限选择器形态二选一（默认关=现按钮组，开=下拉框
   // zcode 同款省空间）。界面组「视图布局」卡成员（782/826 先例）。
   | "approvalSelect"
-  // 任务 959 ①: 对话 markdown 表格按栏宽自动换行（默认关=宽表横滚不变，
-  // 分栏拖窄后随新宽度重排）。界面组「视图布局」卡成员（940 先例）。
-  | "tableWrap"
+  // 任务 959 ①（tableWrap）：tl2594 随开关退役出表出类型（换行恒开）。
   // 任务 959 ②: composer 发送目标选择器形态二选一（默认关=三按钮组，开=
   // 下拉框，复用 940 形态机制）。界面组「视图布局」卡成员。
   | "sendTargetSelect"
@@ -395,10 +393,8 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   // 任务 1024：composer 草稿优化。tl1487 二组④：可选→推荐（用户 20261107
   // 八组清单；镜像 Go 档位同步翻）。
   draftRewrite: "recommended",
-  // tl1569 第4轮（2026-12-11 拍板 dec-63c3c85b04a1e611）：运行中编辑——第3轮
-  // 边界项由 11-24 采样点确证开启 17 天 ≥14，三面零报障（tl1544 机制成熟）；
-  // 关闭则运行中消息编辑直接拒绝、编辑重放链路缺口。
-  editResend: "recommended",
+  // tl2595：editResend 条目随「运行中编辑重发」实验退役出表（运行中编辑恒
+  // 拒绝，键消亡；镜像 Go 渲染表同步 -1）。
   // tl1718：composer 工具组默认折叠（推荐档——工具栏常态占宽是 composer 宽度
   // 痛点，关闭即缺口持续存在；默认关=宽度驱动的折叠行为零变化，铁律 2；
   // 镜像 Go 渲染表同步 +1）。
@@ -538,10 +534,7 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   // tl1487 二组②：可选→推荐（用户 20261107 八组清单「对话权限下拉框→
   // 推荐」；Go 渲染表同步翻）。
   approvalSelect: "recommended",
-  // 任务 959 ①：表格按栏宽自动换行（默认关）。
-  // tl1487 二组②：可选→推荐（用户 20261107 八组清单「表格按栏宽换行→
-  // 推荐」；Go 渲染表同步翻）。
-  tableWrap: "recommended",
+  // 任务 959 ①（tableWrap）：tl2594 随开关退役出表（换行恒开，562 双侧同步）。
   // 任务 959 ②：composer 发送目标形态二选一（默认关=三按钮组）。展示形态
   // 开关按 550 口径定可选——不开启时发送目标区与引入前逐字节一致（铁律 2）。
   sendTargetSelect: "optional",

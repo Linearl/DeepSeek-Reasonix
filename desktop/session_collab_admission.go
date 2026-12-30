@@ -22,7 +22,7 @@ func (p *sessionCollabPump) sweepStaleMailPending(now time.Time) {
 	if mailDir == "" {
 		return
 	}
-	mail := sessioncollab.NewMailStoreWithHopLimit(mailDir, sessionCollabHopLimit())
+	mail := sessioncollab.NewSessionMailStore(mailDir)
 	contacts := mail.PendingContacts()
 	if len(contacts) == 0 {
 		p.staleWarnedMu.Lock()

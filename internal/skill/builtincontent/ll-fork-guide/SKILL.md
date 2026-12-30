@@ -42,7 +42,7 @@ description: DeepSeek-Reasonix fork 开发指南——fork 定位与上游协作
 
 - **版本号=`1.38.3-YYYYMMDD-HHMM`**（时间戳精确到分，长期停 1.38.3 靠时间戳区分包；不自增小版本号）。
 - **release notes 两种基线（2026-09-21 修订，权威=release-notes/WRITING-GUIDE.md）**：**发版级**（GitHub Release）基线=**上一个发布的版本**（非上一包，否则大特性漏写）；**过程包**（内部验证）基线=上一时间戳包。文件名与包版本同名（精确到分）。
-- **出包收尾三件套**：①产物落 `desktop/build/bin/` ②**铺 staging**（`%LOCALAPPDATA%\Programs\Reasonix\staging\` 四件套：reasonix-desktop.exe/reasonix-cli.exe/reasonix-update-helper.exe/version.txt）③台账+notes。**验证**=`cat staging/version.txt`==新版本号；切换成功痕迹=`versions/<旧>.replaced-<ts>/`。
+- **出包收尾三件套**：①产物落 `desktop/build/bin/` ②**铺 staging**（`%LOCALAPPDATA%\Programs\Reasonix\staging\` 四个程序及版本文件，含 reasonix-desktop.exe、reasonix-cli.exe、reasonix-update-helper.exe、reasonix-launcher.exe 和 version.txt）③台账+notes。**验证**=`cat staging/version.txt`==新版本号；切换成功痕迹=`versions/<旧>.replaced-<ts>/`。
 - 每次出包留档台账（`docs/reasonix/handoff/fork开发-出包台账-*.md` 持续追加）。
 - **出包收尾 checklist 三步**（2026-10-31 双写令，2026-11-28 欠账 8 包后钉进 AGENTS 第 8 条）：①release notes ②`docs-site/changelog/<当月>.md` 日期分节 + `index.md` 统计行与分页表计数 ③出包台账——**三处齐才算出包收尾**。
 - **发版验收硬门四步**（2026-11-28 用户钉）：出包 → **装机验收**（实测本版主件，操作卡形式）→ 无问题才 release；有问题先返修 → 再验收 → 才 release。「编队齐/出包完成」≠ 可以 release。
@@ -51,6 +51,7 @@ description: DeepSeek-Reasonix fork 开发指南——fork 定位与上游协作
 
 ## 5. 构建与预算
 
+- **本地前端按改动选测**。逐件覆盖受影响的组件、调用方、已有回归与反例。合并点复测受影响路径并跑全仓前端类型检查，保留构建、体积、完整性、严格 repolint 和真实数据冒烟。仅当用户明确要求或该版本验收计划说明全量回归必要性时，才对稳定候选跑一次前端全量。范围不明先核对，不自动扩大到全量。远端 CI 规则不变。
 - 构建=**`scripts/desktop-build.sh <os/arch> <版本>`**（wails 官方管线+ldflags 版本注入，约 2.5-9min）；worktree 可直接出包。**agent 内跑必须 PATH 注入 `~/go/bin`**（否则 `wails: command not found` EXIT=127，20261119 实锤）。
 - **发版流程**（正式 GitHub Release）：**全文与子任务清单见仓库 `docs/RELEASE-GUIDE.zh-CN.md`（2026-11-19 实战沉淀，13 条踩坑集）**。速查：材料齐（发版级 notes+vs-upstream 台账加本版表+docs-site/changelog 双写+README）→ push（443 失败带 `-c http.proxy=http://127.0.0.1:40808`）→ 推 tag `desktop-v<版本>` → `gh workflow run "Release fork desktop" -f tag=...`（CI 多平台构建）→ 更新 discussion 公告。
 - **bundle 预算棘轮**：实测超限**一次到位**（gzip **+1.0 KiB** / raw +10 KiB，2026-09-30 用户令步长翻倍取代旧 +0.5），注释带实测值+任务名；**禁挤牙膏**。

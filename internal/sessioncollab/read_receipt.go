@@ -12,6 +12,13 @@ import (
 // 硬编码漂移。
 const SelfSendIdentityNotice = "注意：这条消息是发给你自己的。如果这不符合意图，请检查自己的身份认知。"
 
+const readReceiptNotice = "本条为系统回执，无需回复。"
+
+// ReadReceiptNotice identifies the existing platform wording for display only.
+func ReadReceiptNotice(msg MailMessage) bool {
+	return msg.Kind == "system" && strings.Contains(msg.Body, readReceiptNotice)
+}
+
 // SendReadReceipt delivers the task-309 read receipt for one collab mail: a
 // system follow-up back to the original sender, naming the mail that just
 // entered this session's context (turn injection / drain consumption). The
@@ -28,12 +35,12 @@ func SendReadReceipt(mailDir, originalSender, recipientContact, originalMsgID st
 	if strings.TrimSpace(mailDir) == "" || strings.TrimSpace(originalSender) == "" || strings.TrimSpace(recipientContact) == "" {
 		return nil // nothing to answer to — best-effort by contract
 	}
-	body := "已读回执：你的消息 " + originalMsgID + " 已进入本会话上下文（task 309 read receipt）。本条为系统回执，无需回复。"
+	body := "已读回执：你的消息 " + originalMsgID + " 已进入本会话上下文（task 309 read receipt）。" + readReceiptNotice
 	if originalSender == recipientContact {
 		// 任务1000：自发信的身世提醒——发信方即收信方，回执提示检查身份认知。
 		body += " " + SelfSendIdentityNotice
 	}
-	_, err := NewMailStore(mailDir).Deliver(context.Background(), MailMessage{
+	_, err := NewSessionMailStore(mailDir).Deliver(context.Background(), MailMessage{
 		From:     recipientContact,
 		To:       originalSender,
 		Body:     body,

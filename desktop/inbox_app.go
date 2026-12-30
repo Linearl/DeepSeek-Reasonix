@@ -58,7 +58,7 @@ func inboxWailsError(err error) error {
 		target error
 		code   string
 	}{
-		{control.ErrInboxSessionChanged, "inbox_not_submitted"},
+		{control.ErrInboxSessionChanged, "inbox_target_changed"},
 		{sessioninbox.ErrCapacityItems, "inbox_capacity_items"},
 		{sessioninbox.ErrCapacityBytes, "inbox_capacity_bytes"},
 		{sessioninbox.ErrItemTooLarge, "inbox_item_too_large"},

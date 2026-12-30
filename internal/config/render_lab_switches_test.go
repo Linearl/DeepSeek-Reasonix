@@ -64,8 +64,8 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 	orig.Desktop.ExperimentalSidebarHoverRight = true // sidebarHoverRight
 	// 任务 940：composer 权限选择器形态二选一（默认关=按钮组）。
 	orig.Desktop.ExperimentalApprovalSelect = true // approvalSelect
-	// 任务 959 ①：对话表格按栏宽自动换行（默认关=宽表横滚不变）。
-	orig.Desktop.ExperimentalTableWrap = true // tableWrap
+	// tl2594：tableWrap fixture 行随「表格按栏宽换行」开关退役移除（字段已删，
+	// 换行恒开；table_wrap_tl2594_test.go 退役钉钉保存掉行）。
 	// 任务 959 ②：发送目标选择器形态（默认关=三按钮组）。
 	orig.Desktop.ExperimentalSendTargetSelect = true // sendTargetSelect
 	// tl 1165：流式滚动平滑跟随（默认关=瞬移定位不变）。
@@ -145,8 +145,7 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 		"experimental_sidebar_hover_right = true",
 		// 任务 940：composer 权限选择器形态键无条件渲染（fixed-key-set rule）。
 		"experimental_approval_select = true",
-		// 任务 959 ①：表格换行键无条件渲染（fixed-key-set rule）。
-		"experimental_table_wrap = true",
+		// tl2594：experimental_table_wrap 期望行随开关退役移除（保存掉行）。
 		// 任务 959 ②：发送目标形态键无条件渲染（fixed-key-set rule）。
 		"experimental_send_target_select = true",
 		// tl 1165：流式滚动平滑跟随键无条件渲染（fixed-key-set rule）。

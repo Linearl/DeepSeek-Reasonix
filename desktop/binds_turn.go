@@ -15,9 +15,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-		desktopremote "reasonix/desktop/internal/desktop/remote"
-"reasonix/desktop/internal/desktop/appstate"
+	"reasonix/desktop/internal/desktop/appstate"
 	"reasonix/desktop/internal/desktop/procutil"
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
@@ -728,7 +728,7 @@ func (a *App) enqueueInboxFollowupForTargetSource(target InboxTargetView, displa
 		// behavior is identical to the unstamped variant.
 		client, base, err := a.remoteInboxTarget(target)
 		if err != nil {
-			return InboxReceiptView{}, inboxNotSubmitted(err)
+			return InboxReceiptView{}, inboxNotSubmitted(control.ErrInboxSessionChanged)
 		}
 		return a.enqueueRemoteFollowupAt(client, base, target.SessionPath, display, submit, invocations, key)
 	}
@@ -736,7 +736,7 @@ func (a *App) enqueueInboxFollowupForTargetSource(target InboxTargetView, displa
 	defer a.runtimeAdmissionMu.RUnlock()
 	current, err := a.captureInboxTarget(target.TabID, target.SessionPath)
 	if err != nil || current != target {
-		return InboxReceiptView{}, inboxNotSubmitted(fmt.Errorf("inbox target changed"))
+		return InboxReceiptView{}, inboxNotSubmitted(control.ErrInboxSessionChanged)
 	}
 	ctrl, err := a.inboxCtrl(target.TabID)
 	if err != nil {
@@ -1915,7 +1915,7 @@ func (a *App) Cancel() {
 
 func (a *App) CancelTab(tabID string) {
 	if ctrl := a.ctrlByTabID(tabID); ctrl != nil {
-		ctrl.Cancel()
+		cancelCtrlWithSource(ctrl, control.CancelSourceStopButton)
 	}
 }
 
@@ -1957,7 +1957,7 @@ func (a *App) CancelStopForTab(tabID string) error {
 		"tab_id", tabID,
 		"controller_family", controllerFamilyForLog(ctrl),
 		"action", "plain_cancel_no_ladder")
-	ctrl.Cancel()
+	cancelCtrlWithSource(ctrl, control.CancelSourceStopButton)
 	return nil
 }
 
@@ -1968,7 +1968,7 @@ func (a *App) CancelStopForTab(tabID string) error {
 func (a *App) CancelTabWithResult(tabID string) CancelTabResult {
 	if ctrl := a.ctrlByTabID(tabID); ctrl != nil {
 		if st := ctrl.RuntimeStatus(); st.Running || st.Cancellable || st.PendingPrompt || st.BackgroundJobs > 0 {
-			ctrl.Cancel()
+			cancelCtrlWithSource(ctrl, control.CancelSourceStopButton)
 			return CancelTabResult{TabID: tabID, Cancelled: true}
 		}
 	}
@@ -2641,7 +2641,7 @@ func (a *App) armDetachedTurnWallClock(taskID, tabID string, ctrl control.Sessio
 		slog.Warn("desktop: detached heartbeat turn hit the wall clock; cancelling via the existing cancel path",
 			"cause", "detached_turn_wall_clock_exceeded",
 			"task", taskID, "tab", tabID, "turn", turnID, "limit", limit.String())
-		ctrl.Cancel()
+		cancelCtrlWithSource(ctrl, control.CancelSourceDetachWall)
 	}, a.panicSink)
 }
 
@@ -2693,40 +2693,9 @@ func (a *App) borrowReadyRewriteCtrlLocked() control.SessionAPI {
 	return nil
 }
 
-// EditAndResendForTab runs the tl1544 atomic edit-resend on one tab: cancel
-// the running turn if any (three-level escalation, bounded waits), treat the
-// parked/guidance queues, fork the conversation at the historical turn, and
-// resubmit the edited prompt. The controller API itself is ungated; the
-// RUNNING-state frontend entry is the lab-switch consumer, so this bridge
-// stays a thin pass-through like CommitRewindForTab.
-func (a *App) EditAndResendForTab(tabID string, turn int, display, input, original string) EditAndResendView {
-	tab, ctrl := a.tabAndCtrlByID(tabID)
-	if a.tabIsReadOnly(tab) {
-		return EditAndResendView{OK: false, Error: readOnlyChannelErr().Error()}
-	}
-	// Task 539: the takeover-yield window restarts runtime work on commit; a
-	// fork-then-resend landing inside it would race the handoff. Same refusal
-	// shape as the rewind bridge.
-	if sessionYieldActiveForTab(tab) {
-		return EditAndResendView{OK: false, Error: errTabYieldingToTakeover.Error()}
-	}
-	if ctrl == nil {
-		return EditAndResendView{OK: false, Error: "no controller"}
-	}
-	if err := ctrl.EditAndResend(turn, display, input, original); err != nil {
-		return EditAndResendView{OK: false, Error: err.Error()}
-	}
-	view := EditAndResendView{OK: true}
-	// The fork moved the tab onto a new session file; publish the tab meta so
-	// the frontend's resident-tab reconciliation sees the new path and
-	// revision in the same turn (tl1518's resident-stale consumer).
-	if tab != nil {
-		meta := a.tabMetaAfterHeadSwitch(tab)
-		view.Branch = meta.SessionPath
-		view.TabID, view.Tab = meta.ID, &meta
-	}
-	return view
-}
+// tl2595：EditAndResendForTab 桥接随「运行中编辑重发」实验退役删除——回合
+// 运行中不允许从历史用户消息中止并回溯重发；回合后的普通编辑/回溯/分叉/重发
+// 链（CommitRewindForTab、SubmitEditedDisplayToTab 等）不受影响。
 
 // JobOutputForTab reads one background job's recent output without relying on
 // whatever tab happens to be active when the asynchronous frontend call
