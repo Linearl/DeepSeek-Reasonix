@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { ExternalLink, FolderOpen, MessageSquare, Languages, Pin, Sparkles, Volume2, X } from "lucide-react";
 import { app } from "../lib/bridge";
 import { selectionPathCandidate } from "../lib/selectionPathCandidate";
+import { uniqueLocalLinkTargetFromRange } from "../lib/localLinkSelection";
 import { ContextMenu, type ContextMenuPoint } from "./ContextMenu";
 import { Markdown } from "./Markdown";
 import { MarkdownImageTabContext } from "./MarkdownImageContext";
@@ -36,11 +37,15 @@ import { useT } from "../lib/i18n";
 import type { DictKey } from "../lib/i18n";
 import { transcriptSelectionStore } from "../lib/transcriptSelectionStore";
 import {
+  domRangeForTranscriptOffsets,
+  projectTranscriptSelectableDom,
   resolveSelectionRangeAnchor,
   resolveSelectionRangeAnchorRect,
   rowKeyForNode,
   selectionAnchorFromRect,
   transcriptSelectionPointClientRect,
+  TRANSCRIPT_ROW_SELECTOR,
+  TRANSCRIPT_SELECTABLE_SELECTOR,
   type SelectionAnchorPoint,
 } from "../lib/transcriptSelectionDom";
 import { useToast } from "../lib/toast";
@@ -60,7 +65,12 @@ const QUICK_ACTION_TITLES: Record<QuickActionKind, DictKey> = {
 if (import.meta.env?.MODE) void import("./TranscriptSelectionMenu.css");
 
 type SelectionAction =
-  | { kind: "native"; text: string; point: SelectionAnchorPoint }
+  // tl2573: linkTarget is the real target of the ONE local link the selection
+  // lies inside (null when ambiguous / not in a link). The open/reveal actions
+  // use it instead of recognising a path from the selected words, so selecting
+  // a title like "主报告" still opens its file and a title that merely looks
+  // like another path can never redirect the action.
+  | { kind: "native"; text: string; point: SelectionAnchorPoint; linkTarget?: string | null }
   | { kind: "logical"; snapshotId: number; sourceTabId: string; point: SelectionAnchorPoint };
 
 const ACTION_EDGE_GAP = 8;
@@ -817,6 +827,8 @@ export function TranscriptSelectionMenu({
   // 存在性与可开性由后端探针权威判定（与 opener 家族同款门禁）：
   // 探针返回空串 = 不显示（不存在的路径、Global 会话的相对路径、可执行目标…）。
   // 异步竞态用修订号收口：菜单关/换选区后，迟到的一律作废。
+  // tl2573：选区落在唯一一个本地链接内时，候选改取该链接自身的目标
+  // （data-local-path），不按选中文字反查；跨链接/混入正文 → 无候选。
   const probeTabId = tabId ?? String(resetKey ?? "");
   const outerMarkdownTabId = useContext(MarkdownImageTabContext);
   const markdownTabId = probeTabId || outerMarkdownTabId;
@@ -831,13 +843,17 @@ export function TranscriptSelectionMenu({
     let cancelled = false;
     void (async () => {
       let text = "";
+      let linkTarget: string | null = null;
       if (action.kind === "native") {
         text = action.text;
+        linkTarget = action.linkTarget ?? null;
       } else {
         text = (await transcriptSelectionStore.resolveText(action.snapshotId)) ?? "";
+        if (cancelled || revision !== pathProbeRevisionRef.current) return;
+        linkTarget = logicalSelectionLinkTarget(action.snapshotId);
       }
       if (cancelled || revision !== pathProbeRevisionRef.current) return;
-      const candidate = selectionPathCandidate(text);
+      const candidate = linkTarget ? { path: linkTarget } : selectionPathCandidate(text);
       if (!candidate) {
         setOpenablePath(null);
         return;
@@ -980,6 +996,9 @@ export function TranscriptSelectionMenu({
         kind: "native",
         text: selected,
         point: resolveSelectionRangeAnchor(range),
+        // tl2573: the real target of the single local link this range lies
+        // inside (null when it spans links or carries prose outside them).
+        linkTarget: uniqueLocalLinkTargetFromRange(range),
       });
     };
     const scheduleShow = (target: EventTarget | null) => {
@@ -1271,6 +1290,24 @@ export function TranscriptSelectionMenu({
       document.body,
     )}
   </>;
+}
+
+// tl2573：虚拟化（逻辑）选区落在唯一一个本地链接内时，取该链接的目标。
+// 逻辑选区只存 (rowKey, 偏移)，这里把同一行内的范围映射回 DOM Range 再判定；
+// 跨行、行未挂载或范围歧义一律返回 null（回退到按选中文字识别，不挑文件）。
+function logicalSelectionLinkTarget(snapshotId: number): string | null {
+  const snapshot = transcriptSelectionStore.getSnapshot();
+  if (snapshot.id !== snapshotId || !snapshot.anchor || !snapshot.focus) return null;
+  if (snapshot.anchor.rowKey !== snapshot.focus.rowKey) return null;
+  const row = Array.from(document.querySelectorAll<HTMLElement>(TRANSCRIPT_ROW_SELECTOR))
+    .find((candidate) => candidate.dataset.rowKey === snapshot.anchor?.rowKey);
+  const root = row?.querySelector<HTMLElement>(TRANSCRIPT_SELECTABLE_SELECTOR);
+  if (!root) return null;
+  const projection = projectTranscriptSelectableDom(root);
+  const bounds = transcriptSelectionStore.rowBounds(snapshotId, snapshot.anchor.rowKey, projection.text.length);
+  if (!bounds || bounds.end <= bounds.start) return null;
+  const range = domRangeForTranscriptOffsets(root, bounds.start, bounds.end);
+  return range ? uniqueLocalLinkTargetFromRange(range) : null;
 }
 
 function menuPointFromEvent(event: MouseEvent): ContextMenuPoint {

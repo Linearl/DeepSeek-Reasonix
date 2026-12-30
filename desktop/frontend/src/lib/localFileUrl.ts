@@ -63,3 +63,84 @@ export function localPathFromHref(href?: string): string | null {
 export function isLocalFileHref(href?: string): boolean {
   return localPathFromHref(href) !== null;
 }
+
+// tl2573: an explicit Markdown link target is one of three inputs — a titled
+// link, a bare path, a bare address. Before anything resolves it, classify the
+// raw href so web pages, in-page anchors, mail, protocol URIs and blocked
+// protocols are never mistaken for local files (or for an empty address).
+export type LocalLinkTarget =
+  | { kind: "absolute"; path: string }
+  | { kind: "relative"; path: string }
+  | { kind: "other" };
+
+const SCHEME_RE = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+const DRIVE_PATH_RE = /^[A-Za-z]:[\\/]/;
+const LEADING_SLASH_DRIVE_RE = /^\/[A-Za-z]:[\\/]/;
+// CommonMark folds `\\` into `\`, so a UNC destination arrives with a single
+// leading backslash. The leading server + share segments must both be present.
+const FOLDED_UNC_RE = /^\\[^\\\s?<>*|:]+\\.+/;
+const EXTENSION_RE = /^(?:.*[\\/])?[^\\/]*\.[A-Za-z0-9]{1,12}$/;
+const MAX_LINK_TARGET_LENGTH = 1024;
+
+function decodeTargetPath(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    // Malformed escapes (a literal `%` in a file name) keep the raw spelling.
+    return value;
+  }
+}
+
+function absoluteFromPlainPath(href: string): string | null {
+  let path = href;
+  if (LEADING_SLASH_DRIVE_RE.test(path)) path = path.slice(1);
+  else if (FOLDED_UNC_RE.test(path)) path = "\\" + path;
+  const isDrive = DRIVE_PATH_RE.test(path);
+  // Only the backslash spelling counts as a plain UNC target. A leading "//"
+  // is also how protocol-relative web URLs start, so that form stays a link.
+  const isUnc = path.startsWith("\\\\");
+  if (!isDrive && !isUnc) return null;
+  if (hasDisallowedWindowsPathSyntax(path)) return null;
+  return path;
+}
+
+function relativeFilePath(href: string): string | null {
+  if (
+    href.length > MAX_LINK_TARGET_LENGTH
+    || href.startsWith("#")
+    || href.startsWith("?")
+    || href.startsWith("/")
+    || href.startsWith("\\")
+    || href.includes("://")
+    || href.includes(":")
+    || href.includes("\0")
+  ) return null;
+  if (!href.includes("/") && !href.includes("\\")) return null;
+  // A directory spelling ("attachments/") or a file spelling ("docs/x.md"):
+  // bare names without a separator stay ordinary relative addresses.
+  if (!(href.endsWith("/") || href.endsWith("\\") || EXTENSION_RE.test(href))) return null;
+  if (hasDisallowedWindowsPathSyntax(href)) return null;
+  return href;
+}
+
+export function classifyLocalLinkTarget(href: string | undefined): LocalLinkTarget {
+  if (!href) return { kind: "other" };
+  // The Markdown→HAST link handler percent-encodes destinations (non-ASCII,
+  // spaces, backslashes), so a drive or UNC path arrives here escaped.
+  const trimmed = decodeTargetPath(href).trim();
+  if (!trimmed) return { kind: "other" };
+  const local = localPathFromHref(trimmed);
+  if (local !== null) return { kind: "absolute", path: local };
+  const absolute = absoluteFromPlainPath(trimmed);
+  if (absolute !== null) return { kind: "absolute", path: absolute };
+  if (SCHEME_RE.test(trimmed)) return { kind: "other" };
+  const relative = relativeFilePath(trimmed);
+  if (relative !== null) return { kind: "relative", path: relative };
+  return { kind: "other" };
+}
+
+/** True when the href is an explicit local path that URL sanitisation must keep. */
+export function isExplicitLocalPathHref(href: string | undefined): boolean {
+  const target = classifyLocalLinkTarget(href);
+  return target.kind === "absolute" || target.kind === "relative";
+}

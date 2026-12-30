@@ -219,18 +219,41 @@ clipboardWrites.splice(4);
   await closeWithEscape();
 }
 
-// 7. Relative links (no icon kind) keep the plain anchor: no menu, no
-// preventDefault, so the webview default behavior is untouched.
+// 7. Relative FILE links (tl2573): "./docs/GUIDE.md" is a local file candidate.
+//    Without a tab context its relative target cannot be resolved (the root is
+//    never guessed), so it is reported as "cannot verify yet" — never as "file
+//    not found" — and the menu only offers copying the original address.
+//    Nothing opens, no probe is sent and the browser is never involved.
 {
+  const probes: string[] = [];
+  (window as unknown as Record<string, unknown>).go = {
+    main: {
+      App: {
+        ResolveOpenablePathForTab: async (_tabID: string, path: string) => { probes.push(path); return ""; },
+        ResolveLocalLinkTargetForTab: async (_tabID: string, path: string) => { probes.push(path); return { status: "unknown", path: "", isDir: false, openable: false }; },
+      },
+    },
+  };
   const { anchor } = await renderLink("./docs/GUIDE.md", "Guide");
-  let defaultPrevented = false;
+  const browsedBefore = browsed.length;
+  ok(anchor.classList.contains("md-rich-link--local"), "a file-shaped relative link renders as a local chip");
+  ok(anchor.getAttribute("data-link-state") === "no-root", `without a tab context the relative target is no-root (${anchor.getAttribute("data-link-state")})`);
+  const warning = anchor.querySelector(".md-rich-link__warning")?.textContent ?? "";
+  ok(warning.includes("Cannot verify yet") && !warning.includes("File not found"), `the warning says cannot-verify, not file-not-found (${warning})`);
+  ok(probes.length === 0, "a rootless relative target fires no probe");
+  await openContextMenu(anchor);
+  const labels = menuItemLabels();
+  ok(labels.length === 1, `the reduced menu has one row (${labels.length})`);
+  ok(labels[0]?.includes("Copy path") === true, "the reduced menu only offers copying the address");
+  await clickMenuItem("Copy path");
+  ok(clipboardWrites.at(-1) === "./docs/GUIDE.md", `copy-path writes the original relative address (${clipboardWrites.at(-1)})`);
+  ok(browsed.length === browsedBefore, "a rootless relative link never reaches the browser");
+  await closeWithEscape();
   await act(async () => {
-    const event = new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 });
-    anchor.dispatchEvent(event);
-    defaultPrevented = event.defaultPrevented;
+    anchor.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
   });
-  ok(defaultPrevented === false, "relative link right click is not intercepted");
-  ok(window.document.querySelector('[role="menu"]') === null, "relative link opens no context menu");
+  ok(browsed.length === browsedBefore, "clicking it opens nothing (no page navigation)");
 }
 
 // 8. Clipboard failure surfaces an error toast instead of a success toast.
@@ -239,7 +262,9 @@ clipboardWrites.splice(4);
   const { anchor } = await renderLink("https://example.com/copy-failure");
   await openContextMenu(anchor);
   await clickMenuItem("Copy link");
-  ok(window.document.querySelector(".toast--error")?.textContent?.includes("Could not copy") === true,
+  // Case 7's blocked click may leave its own error toast on screen; assert
+  // on the copy-failure toast itself, not on whichever toast is first.
+  ok(Array.from(window.document.querySelectorAll(".toast--error")).some((el) => (el.textContent ?? "").includes("Could not copy")),
     "a failed copy shows an error toast");
   await closeWithEscape();
   clipboardSucceeds = true;

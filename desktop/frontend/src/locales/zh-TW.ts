@@ -5055,6 +5055,13 @@ export const zhTW: Record<DictKey, string> = {
   "richLink.copyEmail": "複製電子郵件地址",
   "richLink.copied": "已複製",
   "richLink.copyFailed": "複製失敗",
+  // tl2573：本地檔案連結——複製檔案內容 + 連結目標各狀態。
+  "richLink.copyContent": "複製檔案內容",
+  "richLink.copyContentFailed": "無法複製檔案內容：{error}",
+  "richLink.emptyTarget": "連結地址為空",
+  "richLink.missing": "檔案不存在",
+  "richLink.restricted": "無法存取",
+  "richLink.unverified": "暫時無法確認",
   // tl2348：倉庫 hover 卡四格統計標籤 + 語言色條「其他」段。
   "repoPreview.contributors": "貢獻者",
   "repoPreview.issues": "議題",
