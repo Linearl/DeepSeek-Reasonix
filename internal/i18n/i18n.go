@@ -5,8 +5,7 @@
 // i18n.M.SomeField; for parameterised messages they pass it to fmt.Sprintf.
 //
 // Adding a field requires updating every messages_*.go file — drift is caught
-// at test time by TestCatalogsComplete via reflection, so a missing translation
-// fails CI instead of surfacing as a blank line at runtime.
+// at test time by TestCatalogsComplete via reflection, so a missing translation fails CI instead of surfacing as a blank line.
 //
 // Scope (v1): CLI surface only — welcome, init wizard, chat REPL banner, usage,
 // user-facing CLI errors. System prompts, internal error wrappers, and agent
