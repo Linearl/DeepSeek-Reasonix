@@ -7728,6 +7728,19 @@ button.reasoning-summary:focus-visible {
 .md .md-rich-link--local svg {
   color: var(--fg-dim);
 }
+/* tl2573: 失效本地链接——标题保留，警示紧随其后且不可选中（不进选区文本、
+   不随解释/翻译提交）；compact 形态（自动识别的裸路径 chip）只占一个 ⚠。 */
+.md .md-rich-link__warning {
+  color: var(--warn);
+  user-select: none;
+  white-space: nowrap;
+}
+.md .md-rich-link--invalid {
+  border-style: dashed;
+}
+.md .md-rich-link--invalid:hover {
+  border-color: var(--warn);
+}
 .md blockquote {
   margin: 0 0 12px;
   padding: 2px 14px;

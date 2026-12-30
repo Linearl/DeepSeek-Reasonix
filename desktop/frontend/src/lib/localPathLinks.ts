@@ -269,6 +269,12 @@ export function isRelativePathHref(href?: string): boolean {
   return relativePathFromHref(href) !== null;
 }
 
+// tl2573: a link produced by linkification (a bare path the model wrote as
+// plain text) is marked on the HAST element so the renderer can tell it from
+// an explicit `[title](target)` link — an auto chip degrades to plain text
+// when its target is gone, an explicit link keeps its title and shows why.
+const AUTO_LINK_DATA: Link["data"] = { hProperties: { dataLinkAuto: true } } as unknown as Link["data"];
+
 /**
  * Remark plugin: rewrites plain-text nodes containing local paths into link
  * nodes (text + link alternation), so the markdown renderer hands them to
@@ -307,6 +313,7 @@ export function remarkLocalPathLinks() {
                 // resolves it against the session root via the backend probe.
                 url: seg.kind === "rel" ? relPathHref(seg.path) : localPathHref(seg.path),
                 title: null,
+                data: AUTO_LINK_DATA,
                 children: [{ type: "text", value: seg.text }],
               }
             : { type: "text", value: seg.text },
@@ -327,6 +334,7 @@ export function remarkLocalPathLinks() {
           type: "link",
           url: segments[0].kind === "rel" ? relPathHref(segments[0].path) : localPathHref(segments[0].path),
           title: null,
+          data: AUTO_LINK_DATA,
           children: [{ type: "text", value: node.value }],
         }],
       });
@@ -336,5 +344,24 @@ export function remarkLocalPathLinks() {
       const { parent, index, nodes } = plan[i];
       parent.children.splice(index, 1, ...nodes);
     }
+  };
+}
+
+// tl2573: `[title]()` is an explicitly empty target. The URL sanitiser also
+// blanks blocked protocols (javascript:), so the component cannot tell the two
+// apart from the href alone — this remark pass marks the genuinely empty one
+// on the element (data-link-empty-target) before sanitisation runs.
+export function remarkEmptyLinkTargets() {
+  return (tree: Root) => {
+    visit(tree, "link", (node: Link) => {
+      if (node.url.trim() !== "") return;
+      const data: Record<string, unknown> = { ...(node.data ?? {}) };
+      const hProperties = data.hProperties;
+      data.hProperties = {
+        ...(hProperties && typeof hProperties === "object" ? (hProperties as Record<string, unknown>) : {}),
+        dataLinkEmptyTarget: true,
+      };
+      node.data = data as Link["data"];
+    });
   };
 }

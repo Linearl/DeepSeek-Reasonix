@@ -33,7 +33,7 @@ import {
   extractLargePlainMarkdownTables,
   type VirtualMarkdownTableData,
 } from "./largeMarkdownTable";
-import { isLocalFileHref } from "./localFileUrl";
+import { isExplicitLocalPathHref, isLocalFileHref } from "./localFileUrl";
 import { isRelativePathHref } from "./localPathLinks";
 import { contentRevision } from "./contentRevision";
 import { markdownSelectionTextFromBlocks } from "./markdownSelectionProjection";
@@ -96,8 +96,13 @@ export function defaultMarkdownUrlTransform(value: string): string {
 // otherwise blank them along with javascript: and friends. relpath:// hrefs
 // (task 1158) are workspace-relative path chips; RelativePathMarkdownLink
 // resolves them through the per-tab backend probe before opening.
+// tl2573: explicit drive paths ("D:/x.md") and file-shaped relative targets
+// ("docs/report.md") are kept too — the default sanitiser reads the drive
+// letter as a URL scheme and blanks the href, which left the component to
+// guess the target from an empty address.
 export function markdownUrlTransform(value: string): string {
-  return isLocalFileHref(value) || isRelativePathHref(value) ? value : defaultMarkdownUrlTransform(value);
+  if (isLocalFileHref(value) || isRelativePathHref(value) || isExplicitLocalPathHref(value)) return value;
+  return defaultMarkdownUrlTransform(value);
 }
 
 // Images use a separate protocol policy because their bytes are resolved and

@@ -535,6 +535,13 @@ export const zh: Record<DictKey, string> = {
   "richLink.copyEmail": "复制邮箱地址",
   "richLink.copied": "已复制",
   "richLink.copyFailed": "复制失败",
+  // tl2573：本地文件链接——复制文件内容 + 链接目标各状态。
+  "richLink.copyContent": "复制文件内容",
+  "richLink.copyContentFailed": "无法复制文件内容：{error}",
+  "richLink.emptyTarget": "链接地址为空",
+  "richLink.missing": "文件不存在",
+  "richLink.restricted": "无法访问",
+  "richLink.unverified": "暂时无法确认",
   // tl2348：仓库 hover 卡四格统计标签 + 语言色条「其他」段。
   "repoPreview.contributors": "贡献者",
   "repoPreview.issues": "议题",

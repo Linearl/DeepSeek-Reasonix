@@ -545,6 +545,13 @@ export const en = {
   "richLink.copyEmail": "Copy email address",
   "richLink.copied": "Copied",
   "richLink.copyFailed": "Could not copy",
+  // tl2573: local file link — copy file contents + link target states.
+  "richLink.copyContent": "Copy file contents",
+  "richLink.copyContentFailed": "Could not copy file contents: {error}",
+  "richLink.emptyTarget": "Link address is empty",
+  "richLink.missing": "File not found",
+  "richLink.restricted": "Not accessible",
+  "richLink.unverified": "Cannot verify yet",
   // tl2348: repository hover card stat grid labels + composition-bar remainder.
   "repoPreview.contributors": "Contributors",
   "repoPreview.issues": "Issues",

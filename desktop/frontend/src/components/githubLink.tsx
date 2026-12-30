@@ -4,7 +4,8 @@ import { Copy, ExternalLink, File, Folder, FolderOpen, Hash, Mail, Save } from "
 import { app, openExternal } from "../lib/bridge";
 import { writeClipboardText } from "../lib/clipboard";
 import { t } from "../lib/i18n";
-import { localPathFromHref } from "../lib/localFileUrl";
+import { classifyLocalLinkTarget, localPathFromHref } from "../lib/localFileUrl";
+import { isRemoteLocalPath, useLocalLinkProbe, type LocalLinkTargetStatus } from "../lib/localLinkProbe";
 import { localPathHref, relativePathFromHref } from "../lib/localPathLinks";
 import type { ExternalOpenerView } from "../lib/types";
 import { useToast } from "../lib/toast";
@@ -132,6 +133,25 @@ function localPathErrorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+// tl2573: true when a non-collapsed selection touches this anchor; the transcript text menu then owns the right click.
+function selectionInsideAnchor(event: { currentTarget: EventTarget | null }): boolean {
+  const anchor = event.currentTarget;
+  if (!anchor || typeof (anchor as Element).ownerDocument !== "object" || (anchor as Element).ownerDocument === null) {
+    return false;
+  }
+  const doc = (anchor as Element).ownerDocument;
+  const selection = doc.getSelection();
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return false;
+  const range = selection.getRangeAt(0);
+  try {
+    return range.intersectsNode(anchor as Node);
+  } catch {
+    // A Range implementation without intersectsNode: the selection touches
+    // the link when its anchor node or focus node lies inside the link.
+    return (anchor as Node).contains(range.startContainer) || (anchor as Node).contains(range.endContainer);
+  }
+}
+
 // Menu actions transform information the link already carries (open, copy,
 // derive a compact reference); no network or async work is introduced here.
 function richLinkMenuItems(
@@ -242,18 +262,71 @@ type OpenersView =
 
 const PENDING_OPENERS: OpenersView = { status: "pending", openers: [], preferred: "" };
 
+// tl2573: the visible reason for an unresolved target; "missing" only when the probe said so.
+function linkProblemText(status: LocalLinkTargetStatus): string {
+  if (status === "missing") return t("richLink.missing");
+  if (status === "denied" || status === "outside") return t("richLink.restricted");
+  return t("richLink.unverified");
+}
+
+function LinkWarning({ status, compact, title }: { status: LocalLinkTargetStatus | "empty"; compact?: boolean; title: string }) {
+  const text = status === "empty" ? t("richLink.emptyTarget") : linkProblemText(status);
+  return (
+    <span
+      className="md-rich-link__warning"
+      data-transcript-selection-ignore
+      role="img"
+      aria-label={text}
+      title={title}
+    >
+      {"⚠"}
+      {compact ? null : ` ${text}`}
+    </span>
+  );
+}
+
+// tl2573: `[title]()` — an explicitly empty target: no href at all, title kept, empty address named.
+function EmptyTargetMarkdownLink({ children }: { children: ReactNode }) {
+  const text = t("richLink.emptyTarget");
+  return (
+    <span className="md-rich-link md-rich-link--local md-rich-link--invalid" data-link-state="empty" title={text}>
+      <File aria-hidden="true" size={13} strokeWidth={2} />
+      <span className="md-rich-link__label">{children}</span>
+      <LinkWarning status="empty" title={text} />
+    </span>
+  );
+}
+
 function LocalPathMarkdownLink({
   href,
   path,
+  auto = false,
   children,
 }: {
   href: string;
   path: string;
+  /** Set when the link was linkified from bare text rather than written by the model. */
+  auto?: boolean;
   children: ReactNode;
 }) {
   const { showToast } = useToast();
+  const tabId = useContext(MarkdownImageTabContext);
+  const anchorRef = useRef<HTMLAnchorElement>(null);
+  const { state, verify, refreshIfStale } = useLocalLinkProbe(tabId, { kind: "absolute", path }, anchorRef);
   const [menuPoint, setMenuPoint] = useState<ContextMenuPoint | null>(null);
   const [openers, setOpeners] = useState<OpenersView>(PENDING_OPENERS);
+
+  const view = state.state === "resolved" ? state.view : null;
+  const problem: LocalLinkTargetStatus | null = view !== null && view.status !== "exists" ? view.status : null;
+  // One target for hover / copy-path / selection menu / open: probe's normalised path, else classified path.
+  const targetPath = view?.path || path;
+  const reason = problem !== null ? linkProblemText(problem) : "";
+  const title = reason ? `${targetPath}\n${reason}` : targetPath;
+  // Exists and openable are decided separately (an executable exists but is refused by the opener gate).
+  const openBlocked = problem !== null || (view !== null && !view.openable);
+  const isDirectory = view?.isDir ?? /[\\/]$/.test(path);
+  // A file URL keeps its spelling; a plain drive/UNC path is exposed as the file URL of the same target.
+  const hrefValue = localPathFromHref(href) !== null ? href : localPathHref(targetPath);
 
   const closeMenu = useCallback(() => setMenuPoint(null), []);
   const openerRequestRef = useRef(0);
@@ -282,12 +355,40 @@ function LocalPathMarkdownLink({
     };
   }, []);
 
+  // tl2573: explicit action re-verifies through the TTL cache; remote shares skip (stat may block).
+  const activate = useCallback(async () => {
+    closeMenu();
+    let latest = view;
+    if (!latest && !isRemoteLocalPath(path)) latest = await verify();
+    if (latest && latest.status !== "exists") {
+      showToast(t("localPath.openFailed", { path: latest.path || path, error: linkProblemText(latest.status) }), "error");
+      return;
+    }
+    // The open uses the same target in the decoded file-URL form the opener binding always received.
+    const openPath = localPathFromHref(localPathHref(targetPath)) ?? targetPath;
+    void app.OpenLocalPath(openPath).catch((error) => {
+      showToast(t("localPath.openFailed", { path: openPath, error: localPathErrorText(error) }), "error");
+    });
+  }, [closeMenu, path, showToast, targetPath, verify, view]);
+
   const openWith = useCallback((opener: ExternalOpenerView) => {
     closeMenu();
-    void app.OpenLocalPathInExternalOpener(path, opener.id).catch((error) => {
+    void app.OpenLocalPathInExternalOpener(targetPath, opener.id).catch((error) => {
       showToast(t("externalOpener.failed", { name: opener.name, error: localPathErrorText(error) }), "error");
     });
-  }, [closeMenu, path, showToast]);
+  }, [closeMenu, showToast, targetPath]);
+
+  // tl2573: "copy file contents" reads only on this click; a failed read never reaches the clipboard.
+  const copyContents = useCallback(async () => {
+    closeMenu();
+    try {
+      const text = await app.ReadLocalTextFile(targetPath);
+      const copied = await writeClipboardText(text);
+      showToast(copied ? t("richLink.copied") : t("richLink.copyFailed"), copied ? "info" : "error");
+    } catch (error) {
+      showToast(t("richLink.copyContentFailed", { error: localPathErrorText(error) }), "error");
+    }
+  }, [closeMenu, showToast, targetPath]);
 
   const menuItems = useMemo<ContextMenuItem[]>(() => {
     // The submenu body's three states keep the LEVEL-1 row set constant:
@@ -311,18 +412,17 @@ function LocalPathMarkdownLink({
         key: "open-default",
         icon: <ExternalLink size={13} />,
         label: t("externalOpener.openDefault"),
-        onSelect: () => {
-          closeMenu();
-          openLink(href, showToast);
-        },
+        disabled: openBlocked,
+        onSelect: () => { void activate(); },
       },
       {
         key: "reveal",
         icon: <FolderOpen size={13} />,
         label: t("externalOpener.reveal"),
+        disabled: problem !== null,
         onSelect: () => {
           closeMenu();
-          void app.RevealPath(path).catch((error) => {
+          void app.RevealPath(targetPath).catch((error) => {
             showToast(t("externalOpener.failed", { name: t("externalOpener.reveal"), error: localPathErrorText(error) }), "error");
           });
         },
@@ -335,6 +435,7 @@ function LocalPathMarkdownLink({
         // FolderOpen 与标签页右键菜单同名项（TopicbarMoreMenuContent）同款。
         icon: <FolderOpen size={13} />,
         label: t("externalOpener.openWith"),
+        disabled: openBlocked,
         items: openWithItems,
       },
       { type: "separator" as const, key: "path-separator" },
@@ -344,16 +445,28 @@ function LocalPathMarkdownLink({
         label: t("projectTree.copyPath"),
         onSelect: () => {
           closeMenu();
-          void writeClipboardText(path);
+          void writeClipboardText(targetPath);
         },
       },
+      // A directory has no text contents to copy; everything else is decided
+      // by the gated reader and reported accurately on failure.
+      ...(isDirectory
+        ? []
+        : [{
+            key: "copy-content" as const,
+            icon: <File size={13} />,
+            label: t("richLink.copyContent"),
+            disabled: openBlocked,
+            onSelect: () => { void copyContents(); },
+          }]),
       {
         key: "save-as",
         icon: <Save size={13} />,
         label: t("externalOpener.saveAs"),
+        disabled: problem !== null,
         onSelect: () => {
           closeMenu();
-          void app.SaveLocalPathAs(path).then((savedPath) => {
+          void app.SaveLocalPathAs(targetPath).then((savedPath) => {
             if (savedPath) {
               showToast(t("externalOpener.saved", { path: savedPath }), "info");
             }
@@ -363,41 +476,55 @@ function LocalPathMarkdownLink({
         },
       },
     ];
-  }, [closeMenu, href, openWith, openers, path, showToast]);
+  }, [activate, closeMenu, copyContents, isDirectory, openBlocked, openWith, openers, problem, showToast, targetPath]);
 
   // Task 1138: the chip carries a file-type hint — a trailing separator marks
   // a directory ("templates/", "D:\docs\"), anything else renders as a file.
-  const isDirectoryHint = /[\\/]$/.test(path);
+  // tl2573: a probe answer refines the hint (a directory spelled without the
+  // trailing separator is still shown as one).
   return (
     <>
       <a
-        className="md-rich-link md-rich-link--local"
-        href={href}
-        data-path-kind={isDirectoryHint ? "directory" : "file"}
+        ref={anchorRef}
+        className={`md-rich-link md-rich-link--local${problem !== null ? " md-rich-link--invalid" : ""}`}
+        href={hrefValue}
+        title={title}
+        data-path-kind={isDirectory ? "directory" : "file"}
+        data-local-path={problem === null ? targetPath : undefined}
+        data-link-state={problem ?? undefined}
+        data-link-auto={auto ? "true" : undefined}
+        onMouseEnter={refreshIfStale}
+        onFocus={refreshIfStale}
         onClick={(event) => {
           event.preventDefault();
-          closeMenu();
-          openLink(href, showToast);
+          void activate();
         }}
         onAuxClick={(event) => {
           if (event.button !== 1) return;
           event.preventDefault();
-          openLink(href, showToast);
+          void activate();
         }}
         onMouseDown={(event) => {
           if (event.button === 1) event.preventDefault();
         }}
         onContextMenu={(event) => {
+          // tl2573: a non-collapsed selection inside this link keeps the
+          // transcript text context menu (copy / translate / explain). The
+          // link's own file menu only opens when nothing is selected here.
+          if (selectionInsideAnchor(event)) return;
           event.preventDefault();
           event.stopPropagation();
           setMenuPoint(contextMenuPointFromEvent(event));
           refreshOpeners();
         }}
       >
-        {isDirectoryHint
+        {isDirectory
           ? <Folder aria-hidden="true" size={13} strokeWidth={2} />
           : <File aria-hidden="true" size={13} strokeWidth={2} />}
         <span className="md-rich-link__label">{children}</span>
+        {problem !== null && (
+          <LinkWarning status={problem} compact={auto} title={title} />
+        )}
       </a>
       <ContextMenu
         open={menuPoint !== null}
@@ -413,100 +540,147 @@ function LocalPathMarkdownLink({
 
 // Task 1158: a workspace-relative path chip ("docs/issues/design/x.md").
 // The recognizer (linkifyLocalPaths, kind "rel") only vouches for the SHAPE;
-// existence and the anchor are decided by the authoritative backend probe
-// ResolveOpenablePathForTab — it resolves the token against the session's
-// project root (never the desktop process cwd) and stats the target. Three
-// outcomes: resolved → the full LocalPathMarkdownLink chip (rich menu
-// inherited); missing / probe failure / no tab context → plain text, never a
-// dead-looking chip. Before the probe settles the chip renders optimistically
-// and a click awaits the in-flight probe instead of doing nothing.
+// existence and the anchor are decided by the authoritative backend probe —
+// it resolves the token against the session's project root (never the desktop
+// process cwd) and stats the target. Before the probe settles the chip renders
+// optimistically and a click awaits the in-flight probe instead of doing
+// nothing.
+// tl2573: the same component now also carries an explicit `[title](docs/x.md)`
+// link, and the probe answer is state-bearing. An auto chip keeps its old
+// contract (anything but "exists" degrades to plain text — no dead chip, and
+// plain path-shaped text never fills the transcript with warnings). An
+// explicit link keeps its title and shows WHY the target did not resolve,
+// so "file not found" is only said when the probe said so.
 function RelativePathMarkdownLink({
   href,
+  relPath,
+  auto = false,
   children,
 }: {
   href: string;
+  relPath: string;
+  auto?: boolean;
   children: ReactNode;
 }) {
   const { showToast } = useToast();
   const tabId = useContext(MarkdownImageTabContext);
-  const relPath = relativePathFromHref(href);
-  const [resolved, setResolved] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  const probeRef = useRef<Promise<string | null> | null>(null);
-
-  useEffect(() => {
-    if (!tabId || !relPath) {
-      setFailed(true);
-      return;
-    }
-    let cancelled = false;
-    const probe = app.ResolveOpenablePathForTab(tabId, relPath)
-      .then((absolute) => {
-        if (cancelled) return null;
-        if (absolute) setResolved(absolute);
-        else setFailed(true);
-        return absolute || null;
-      })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
-        return null;
-      });
-    probeRef.current = probe;
-    return () => {
-      cancelled = true;
-    };
-  }, [relPath, tabId]);
-
+  const anchorRef = useRef<HTMLAnchorElement>(null);
+  const { state, verify, refreshIfStale } = useLocalLinkProbe(tabId, { kind: "relative", path: relPath }, anchorRef);
+  const [menuPoint, setMenuPoint] = useState<ContextMenuPoint | null>(null);
+  const closeMenu = useCallback(() => setMenuPoint(null), []);
+  const view = state.state === "resolved" ? state.view : null;
+  const resolved = view !== null && view.status === "exists" ? view.path : null;
+  const problem: LocalLinkTargetStatus | null = view !== null && view.status !== "exists" ? view.status : null;
+  // tl2573: a click re-verifies through the cache, then either opens the
+  // resolved absolute path or names the reason — never a silent dead click.
   const openResolved = useCallback(async () => {
-    const absolute = await (probeRef.current ?? Promise.resolve(null));
-    if (absolute) {
-      openLink(localPathHref(absolute), showToast);
+    const latest = resolved !== null ? view : await verify();
+    if (latest && latest.status === "exists" && latest.path) {
+      const openPath = localPathFromHref(localPathHref(latest.path)) ?? latest.path;
+      void app.OpenLocalPath(openPath).catch((error) => {
+        showToast(t("localPath.openFailed", { path: openPath, error: localPathErrorText(error) }), "error");
+      });
       return;
     }
-    showToast(t("localPath.openFailed", { path: relPath ?? href, error: t("localPath.notFound") }), "error");
-  }, [href, relPath, showToast]);
-
-  if (!relPath || failed) {
+    showToast(t("localPath.openFailed", {
+      path: latest?.path || relPath,
+      // An unavailable probe says "cannot verify yet" — never "not found".
+      error: latest ? linkProblemText(latest.status) : t("richLink.unverified"),
+    }), "error");
+  }, [relPath, resolved, showToast, verify, view]);
+  // tl1158 contract for an AUTO chip: it only shows once the probe said
+  // "exists" — a failed / unavailable probe degrades to plain text, never a
+  // dead-looking chip. An explicit link keeps its chip (the backend decides
+  // at click time) and only shows a warning when the probe named a reason.
+  const unavailable = state.state === "unavailable";
+  if (!relPath || (auto && (problem !== null || unavailable))) {
     return <span>{children}</span>;
   }
   if (resolved !== null) {
-    return <LocalPathMarkdownLink href={localPathHref(resolved)} path={resolved}>{children}</LocalPathMarkdownLink>;
+    return <LocalPathMarkdownLink href={localPathHref(resolved)} path={resolved} auto={auto}>{children}</LocalPathMarkdownLink>;
   }
-  // Probe pending: optimistic chip with the 1138 visual, clicks deferred to
-  // the probe outcome (no dead click, no premature open).
+  const reason = problem !== null ? linkProblemText(problem) : "";
+  const title = reason ? `${relPath}\n${reason}` : relPath;
+  // Probe pending: optimistic chip with the 1138 visual, clicks deferred to the
+  // probe outcome (no dead click, no premature open). An explicit link whose
+  // target did not resolve keeps the chip with its warning and a reduced menu
+  // (copy the original address only).
   return (
-    <a
-      className="md-rich-link md-rich-link--local"
-      href={href}
-      data-path-kind="file"
-      onClick={(event) => {
-        event.preventDefault();
-        void openResolved();
-      }}
-      onAuxClick={(event) => {
-        if (event.button !== 1) return;
-        event.preventDefault();
-        void openResolved();
-      }}
-      onMouseDown={(event) => {
-        if (event.button === 1) event.preventDefault();
-      }}
-    >
-      <File aria-hidden="true" size={13} strokeWidth={2} />
-      <span className="md-rich-link__label">{children}</span>
-    </a>
+    <>
+      <a
+        ref={anchorRef}
+        className={`md-rich-link md-rich-link--local${problem !== null ? " md-rich-link--invalid" : ""}`}
+        href={href}
+        title={title}
+        data-path-kind="file"
+        data-link-state={problem ?? undefined}
+        data-link-auto={auto ? "true" : undefined}
+        onMouseEnter={refreshIfStale}
+        onFocus={refreshIfStale}
+        onClick={(event) => {
+          event.preventDefault();
+          void openResolved();
+        }}
+        onAuxClick={(event) => {
+          if (event.button !== 1) return;
+          event.preventDefault();
+          void openResolved();
+        }}
+        onMouseDown={(event) => {
+          if (event.button === 1) event.preventDefault();
+        }}
+        onContextMenu={problem !== null ? (event) => {
+          if (selectionInsideAnchor(event)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          setMenuPoint(contextMenuPointFromEvent(event));
+        } : undefined}
+      >
+        <File aria-hidden="true" size={13} strokeWidth={2} />
+        <span className="md-rich-link__label">{children}</span>
+        {problem !== null && <LinkWarning status={problem} title={title} />}
+      </a>
+      {problem !== null && (
+        <ContextMenu
+          open={menuPoint !== null}
+          point={menuPoint}
+          onClose={closeMenu}
+          minWidth={220}
+          ariaLabel={t("externalOpener.choose")}
+          items={[{
+            key: "copy-path",
+            icon: <Copy size={13} />,
+            label: t("projectTree.copyPath"),
+            onSelect: () => {
+              closeMenu();
+              void writeClipboardText(relPath);
+            },
+          }]}
+        />
+      )}
+    </>
   );
 }
 
 export function RichMarkdownLink({
   href,
   children,
+  emptyTarget = false,
+  auto = false,
 }: {
   href?: string;
   children: ReactNode;
+  /** tl2573: the Markdown source had `[title]()` — a genuinely empty target. */
+  emptyTarget?: boolean;
+  /** tl2573: linkified from bare text by remarkLocalPathLinks. */
+  auto?: boolean;
 }) {
-  // Menu state lives here so web/mail links get a context menu; local file
-  // links keep their own richer menu inside LocalPathMarkdownLink below.
+  // tl2573: three inputs, one classification. An explicitly empty target is
+  // named as such; a local file target (file URL, drive path, leading-slash
+  // drive path, UNC, file-shaped relative path) goes to the local components;
+  // everything else (web, anchor, mail, protocol URI, blocked protocol) keeps
+  // the plain/web behaviour below — none of them is a local file or an empty
+  // address. The web-branch hooks run first so their count never changes.
   const { showToast } = useToast();
   const github = parseGitHubLink(href);
   const repositoryHref = github ? null : parseGitHubRepositoryHref(href);
@@ -530,12 +704,21 @@ export function RichMarkdownLink({
     setMenuPoint(contextMenuPointFromEvent(event));
   };
 
-  const local = localPathFromHref(href);
-  if (local !== null) {
-    return <LocalPathMarkdownLink href={href ?? ""} path={local} children={children} />;
+  if (emptyTarget) {
+    return <EmptyTargetMarkdownLink>{children}</EmptyTargetMarkdownLink>;
   }
-  if (relativePathFromHref(href) !== null) {
-    return <RelativePathMarkdownLink href={href ?? ""}>{children}</RelativePathMarkdownLink>;
+  // relpath:// is the dedicated scheme linkification uses for bare relative
+  // paths (task 1158); it must never fall through to the plain anchor.
+  const linkifiedRel = relativePathFromHref(href);
+  if (linkifiedRel !== null) {
+    return <RelativePathMarkdownLink href={href ?? ""} relPath={linkifiedRel} auto>{children}</RelativePathMarkdownLink>;
+  }
+  const target = classifyLocalLinkTarget(href);
+  if (target.kind === "absolute") {
+    return <LocalPathMarkdownLink href={href ?? ""} path={target.path} auto={auto}>{children}</LocalPathMarkdownLink>;
+  }
+  if (target.kind === "relative") {
+    return <RelativePathMarkdownLink href={href ?? ""} relPath={target.path} auto={auto}>{children}</RelativePathMarkdownLink>;
   }
 
   const iconKind = classifyLinkIcon(href);

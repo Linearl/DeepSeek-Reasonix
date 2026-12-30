@@ -1616,6 +1616,14 @@ export interface TasklistBoardOpenResult {
   refreshError: string;
 }
 
+/** tl2573：对话本地链接目标的可区分解析结果（对齐 Go LocalLinkTargetView）。 */
+export interface LocalLinkTargetView {
+  status: "exists" | "missing" | "no-root" | "outside" | "invalid" | "denied" | "unknown";
+  path: string; // 规范化绝对路径（exists / missing / denied）；其余形态为空串
+  isDir: boolean;
+  openable: boolean; // 存在且通过 opener 门禁（可执行目标存在但不可打开）
+}
+
 export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings, StorageSettingsBindings, SessionCatalogBindings, ProjectTreeOrganizationBindings, HistoryCatalogBindings, TaskCatalogBindings, BlankProjectBindings, QualityFloorBindings, SessionTitleBindings, ScrollDiagnosticBindings, RemoteProjectBindings, MCPAppBindings, PinnedContextBindings, FollowupBindings {
   /** Task 36 Phase 1: answer an app:takeover-request prompt; false when stale. */
   ResolveTakeoverDecision(marker: string, accept: boolean): Promise<boolean>;
@@ -2043,37 +2051,24 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
    *  报错不截断）。契约对齐 desktop App.ReadLocalTextFile（手写声明；桥变更后
    *  regenerate 同步，见 AppBindings 头注）。 */
   ReadLocalTextFile(path: string): Promise<string>;
+  /** tl2573：本地链接目标存在性探针——逐态可区分（旧探针空串不再兼任不存在/无法确认）。契约对齐 desktop App.ResolveLocalLinkTargetForTab（手写契约；桥变更后 regenerate 同步）。 */
+  ResolveLocalLinkTargetForTab(tabID: string, path: string): Promise<LocalLinkTargetView>;
   SavePastedImage(dataUrl: string): Promise<string>;
   SaveClipboardImage(): Promise<string>;
-  /** tl2193：tab 作用域附件落盘/预览读——根=「消息所属 tab 的 workspace
-   *  root」，与 rx 读侧同源（单一真相源）；不再锚后端活动 tab（20261212 启动
-   *  激活竞态曾把 Global 会话的粘贴落进 Harry_Potter 项目目录）。未知 tab /
-   *  无根 tab 拒绝报错，不静默猜测。契约对齐 desktop App.SavePastedImageForTab
-   *  等一族（手写声明；桥变更后 regenerate 同步，见 AppBindings 头注）。 */
+  /** tl2193：tab 作用域附件落盘/预览读——根=「消息所属 tab 的 workspace root」，与 rx 读侧同源（单一真相源）；不再锚后端活动 tab（20261212 启动激活竞态曾把 Global 会话的粘贴落进 Harry_Potter 项目目录）。未知 tab / 无根 tab 拒绝报错，不静默猜测。契约对齐 desktop App.SavePastedImageForTab 等一族（手写声明；桥变更后 regenerate 同步，见 AppBindings 头注）。 */
   SavePastedImageForTab(tabID: string, dataUrl: string): Promise<string>;
   SaveClipboardImageForTab(tabID: string): Promise<string>;
   SavePastedFileForTab(tabID: string, name: string, dataUrl: string): Promise<string>;
   SavePastedAudioForTab(tabID: string, name: string, dataUrl: string): Promise<string>;
   SavePastedVideoForTab(tabID: string, name: string, dataUrl: string): Promise<string>;
-  /** tl2193/153候：截图确认保存的 tab 作用域形态——根=所属 tab 的 workspace
-   *  root（与粘贴链 ForTab 家族同一真相源），未知/无根 tab 报错拒绝不猜测。
-   *  ScreenshotOverlay confirm 有 tabId 时走本槽。 */
+  /** tl2193/153候：截图确认保存的 tab 作用域形态——根=所属 tab 的 workspace root（与粘贴链 ForTab 家族同一真相源），未知/无根 tab 报错拒绝不猜测。ScreenshotOverlay confirm 有 tabId 时走本槽。 */
   SaveScreenshotAttachmentForTab(tabID: string, dataUrl: string): Promise<string>;
   AttachDroppedForTab(tabID: string, path: string): Promise<DroppedItem>;
-  /** tl1441 ③：群聊附件落盘——全局工作区 .reasonix/attachments 锚点（群聊
-   *  无活动工作区可锚，会话附件链落的是当前活动会话的项目目录）；返回绝对
-   *  路径（消息体 @引用需跨工作区可解析）。契约对齐 desktop
-   *  App.SaveChannelAttachment（手写声明；桥变更后 regenerate 同步，见
-   *  AppBindings 头注）。 */
+  /** tl1441 ③：群聊附件落盘——全局工作区 .reasonix/attachments 锚点（群聊无活动工作区可锚，会话附件链落的是当前活动会话的项目目录）；返回绝对路径（消息体 @引用需跨工作区可解析）。契约对齐 desktop App.SaveChannelAttachment（手写声明；桥变更后 regenerate 同步，见 AppBindings 头注）。 */
   SaveChannelAttachment(dataUrl: string): Promise<string>;
-  /** tl1465 D：原生剪贴板图片落群聊附件目录（全局工作区锚点）——粘贴链的
-   *  无文件载荷回退分支（截图工具等 image-hint 剪贴板）此前锚活动会话工作
-   *  区，chip 有预览但群消息引用了群外文件。返回绝对路径，契约对齐 desktop
-   *  App.SaveChannelClipboardImage（手写声明）。 */
+  /** tl1465 D：原生剪贴板图片落群聊附件目录（全局工作区锚点）——粘贴链的无文件载荷回退分支（截图工具等 image-hint 剪贴板）此前锚活动会话工作区，chip 有预览但群消息引用了群外文件。返回绝对路径，契约对齐 desktop App.SaveChannelClipboardImage（手写声明）。 */
   SaveChannelClipboardImage(): Promise<string>;
-  /** tl1441 ③：群聊附件预览读回——只认解析后落在全局工作区
-   *  .reasonix/attachments 内的路径（tl1421 探针惯例，逃出即拒）。契约对齐
-   *  desktop App.ChannelAttachmentDataURL（手写声明）。 */
+  /** tl1441 ③：群聊附件预览读回——只认解析后落在全局工作区 .reasonix/attachments 内的路径（tl1421 探针惯例，逃出即拒）。契约对齐 desktop App.ChannelAttachmentDataURL（手写声明）。 */
   ChannelAttachmentDataURL(path: string): Promise<string>;
   SavePastedFile(name: string, dataUrl: string): Promise<string>;
   /** 任务 1008：音频附件保存（五格式白名单 + 50MB 上限）；手写契约对齐 desktop App.SavePastedAudio（桥变更后 regenerate 同步，见 AppBindings 头注）。 */

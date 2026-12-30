@@ -119,9 +119,16 @@ function renderLink(href: string, label: string = href) {
 }
 
 {
-  const relative = renderLink("./docs/GUIDE.md", "Guide");
-  eq(relative?.className, "", "leaves relative links without rich-link styling");
-  eq(relative?.querySelector("svg"), null, "leaves relative links without an icon");
+  // tl2573: a file-shaped relative target ("./docs/GUIDE.md") is a local file
+  // candidate and renders as a local chip; a non-file relative address keeps
+  // the plain anchor (no styling, no icon) exactly as before.
+  const relativeFile = renderLink("./docs/GUIDE.md", "Guide");
+  ok(relativeFile?.classList.contains("md-rich-link--local") === true, "renders a file-shaped relative target as a local chip");
+  ok(relativeFile?.querySelector("svg") !== null, "the local chip carries the file icon");
+  eq(relativeFile?.querySelector(".md-rich-link__label")?.textContent, "Guide", "the relative chip keeps its title");
+  const relativePage = renderLink("./guide", "Guide");
+  eq(relativePage?.className, "", "leaves non-file relative addresses without rich-link styling");
+  eq(relativePage?.querySelector("svg"), null, "leaves non-file relative addresses without an icon");
 }
 
 {
