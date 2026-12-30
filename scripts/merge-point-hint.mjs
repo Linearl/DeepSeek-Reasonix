@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // merge-point-hint — 合并点受影响面提示 (tl2198 件4/A5 的提示级部件).
 //
-// 只提示，不判定，永不失败（实质判定归 integrity 门与各测试面）。两件事：
+// 提示内容不拦截合并（实质判定归 integrity 门与各测试面）。两件事：
 //   ① 锚触碰提示：diff 触及 fork-integrity 锚登记的文件（import { CHECKS }，
 //      不新增真相源）→ 列出会受影响的锚条目，提醒「锚字面可能要换代」。
 //      判例：pkg149 rx WIP 合入（5eb23255a9）把 experimentTiers 锚字面改掉，
@@ -11,7 +11,7 @@
 //      前端门/harness、绑定面 regen 提示），供滚合会话逐项点名。
 //
 // 用法：node scripts/merge-point-hint.mjs --repo <path> --range <A..B>
-//   range 缺省 HEAD~1..HEAD。退出码恒 0。
+//   range 缺省 HEAD~1..HEAD。正常提示和空差异退出 0，无法读取差异退出 2。
 
 import { execFileSync } from "node:child_process";
 import { CHECKS } from "./check-fork-integrity.mjs";
@@ -37,13 +37,15 @@ function main() {
 	const argv = parseArgs(process.argv.slice(2));
 	const repo = argv.repo ?? ".";
 	const range = argv.range ?? "HEAD~1..HEAD";
-	let files = [];
+	let diff;
 	try {
-		files = git(repo, ["diff", "--name-only", range]).split(/\r?\n/).map((s) => s.trim().replaceAll("\\", "/")).filter(Boolean);
+		diff = git(repo, ["diff", "--name-only", range]);
 	} catch (e) {
-		console.log(`merge-point-hint: cannot diff range '${range}' (${e.status ?? e.message}) — nothing to hint.`);
+		console.error(`merge-point-hint: cannot diff range '${range}' (${e.status ?? e.message})`);
+		process.exitCode = 2;
 		return;
 	}
+	const files = diff.split(/\r?\n/).map((s) => s.trim().replaceAll("\\", "/")).filter(Boolean);
 	if (!files.length) {
 		console.log("merge-point-hint: empty diff range — nothing to hint.");
 		return;
@@ -51,9 +53,11 @@ function main() {
 	const fileSet = new Set(files);
 
 	// ① 锚触碰（CHECKS 是唯一真相源，零新登记面）
-	const anchorFiles = new Set(CHECKS.map((c) => c.file.replaceAll("\\", "/")));
+	const fileChecks = CHECKS.filter((c) => typeof c.file === "string");
+	const skipped = CHECKS.length - fileChecks.length;
+	if (skipped) console.log(`HINT[anchor-touch]: ${skipped} 项非文件锚已跳过。`);
 	const touchedAnchors = new Map(); // file -> entries[]
-	for (const c of CHECKS) {
+	for (const c of fileChecks) {
 		const f = c.file.replaceAll("\\", "/");
 		if (fileSet.has(f)) {
 			if (!touchedAnchors.has(f)) touchedAnchors.set(f, []);
