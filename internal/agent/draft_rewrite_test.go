@@ -35,7 +35,7 @@ func TestRewriteDraftAuxiliaryOnlyAndReturnsText(t *testing.T) {
 	a, p := draftRewriteAgent(t, testutil.Turn{Text: "改写后的草稿"})
 	before := len(a.Session().Snapshot())
 
-	out, err := a.RewriteDraft(context.Background(), "帮我看看那个报错", "用户上一条：CI 又红了", 0)
+	out, err := a.RewriteDraft(context.Background(), "帮我看看那个报错", "用户上一条：CI 又红了", 0, "")
 	if err != nil {
 		t.Fatalf("rewrite: %v", err)
 	}
@@ -64,7 +64,7 @@ func TestRewriteDraftTrimsContextTailAtTheFront(t *testing.T) {
 	a, p := draftRewriteAgent(t, testutil.Turn{Text: "ok"})
 	tail := strings.Repeat("a", DraftRewriteBudgetBytes-10) + "\n最近一句：用户在等 CI 结果"
 	// budgetKB=0 → 默认 10KB（任务 1024 旧行为）。
-	if _, err := a.RewriteDraft(context.Background(), "草稿", tail, 0); err != nil {
+	if _, err := a.RewriteDraft(context.Background(), "草稿", tail, 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	sent := p.Requests()[0].Messages[0].Content
@@ -95,7 +95,7 @@ func TestRewriteDraftBudgetTiers(t *testing.T) {
 	a, p := draftRewriteAgent(t, testutil.Turn{Text: "ok"})
 	head := strings.Repeat("旧", 40*1024) // 远超 2KB 档的旧上下文
 	tail := "最新一句：用户在等 CI 结果"
-	if _, err := a.RewriteDraft(context.Background(), "草稿", head+tail, 2); err != nil {
+	if _, err := a.RewriteDraft(context.Background(), "草稿", head+tail, 2, ""); err != nil {
 		t.Fatal(err)
 	}
 	sent := p.Requests()[0].Messages[0].Content
@@ -110,7 +110,7 @@ func TestRewriteDraftBudgetTiers(t *testing.T) {
 	b, q := draftRewriteAgent(t, testutil.Turn{Text: "ok"})
 	oldLine := strings.Repeat("旧", 8*1024) // ~8KB 旧内容，10KB 档裁掉、20KB 档保留
 	newLine := "最新一句：用户在等 CI 结果"
-	if _, err := b.RewriteDraft(context.Background(), "草稿", oldLine+newLine, 20); err != nil {
+	if _, err := b.RewriteDraft(context.Background(), "草稿", oldLine+newLine, 20, ""); err != nil {
 		t.Fatal(err)
 	}
 	if sent := q.Requests()[0].Messages[0].Content; !strings.Contains(sent, strings.Repeat("旧", 2000)) {
@@ -121,7 +121,7 @@ func TestRewriteDraftBudgetTiers(t *testing.T) {
 func TestRewriteDraftDegradesToNoRewrite(t *testing.T) {
 	// 空草稿：直接拒绝，不发请求。
 	empty, _ := draftRewriteAgent(t)
-	if _, err := empty.RewriteDraft(context.Background(), "   ", "", 0); err == nil {
+	if _, err := empty.RewriteDraft(context.Background(), "   ", "", 0, ""); err == nil {
 		t.Fatal("an empty draft must be rejected without a model call")
 	}
 	if got := len(empty.svc.prov.(*testutil.MockProvider).Requests()); got != 0 {
@@ -130,13 +130,13 @@ func TestRewriteDraftDegradesToNoRewrite(t *testing.T) {
 
 	// 流失败：返回 err，调用方降级为「不改写」。
 	failing, _ := draftRewriteAgent(t, testutil.Turn{StreamError: errors.New("boom")})
-	if out, err := failing.RewriteDraft(context.Background(), "草稿", "", 0); err == nil || out != "" {
+	if out, err := failing.RewriteDraft(context.Background(), "草稿", "", 0, ""); err == nil || out != "" {
 		t.Fatalf("a stream failure must degrade to (\"\", err): out=%q err=%v", out, err)
 	}
 
 	// 空输出：同样降级。
 	blank, _ := draftRewriteAgent(t, testutil.Turn{Text: "  "})
-	if out, err := blank.RewriteDraft(context.Background(), "草稿", "", 0); err == nil || out != "" {
+	if out, err := blank.RewriteDraft(context.Background(), "草稿", "", 0, ""); err == nil || out != "" {
 		t.Fatalf("an empty rewrite must degrade to (\"\", err): out=%q err=%v", out, err)
 	}
 }
@@ -148,7 +148,7 @@ func TestRewriteDraftNeverReadsSessionHistory(t *testing.T) {
 	a.Session().Messages = append(a.Session().Messages, provider.Message{
 		Role: provider.RoleAssistant, Content: "会话里的私密哨兵文本-SENTINEL-XYZ", ID: NewMessageID(),
 	})
-	if _, err := a.RewriteDraft(context.Background(), "草稿", "传入的尾巴", 0); err != nil {
+	if _, err := a.RewriteDraft(context.Background(), "草稿", "传入的尾巴", 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(p.Requests()[0].Messages[0].Content, "SENTINEL-XYZ") {

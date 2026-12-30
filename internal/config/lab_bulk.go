@@ -245,7 +245,11 @@ var labBulkExcluded = map[string]string{
 	"fullAccess":   LabBulkSkipDangerGate,
 	"cdpDebugPort": LabBulkSkipDangerGate,
 	"tabModeTint":  LabBulkSkipNotBool,
-	"messageMerge": LabBulkSkipNotBool,
+	// tl2596：draftRewriteStyle 是四选一模式键（默认|lauren_tan|
+	// peter_steinberger|matt_pocock），「开」没有唯一布尔语义——批量盲写会
+	// 把用户选中的风格静默抹掉（tabModeTint/messageMerge 同款）。
+	"draftRewriteStyle": LabBulkSkipNotBool,
+	"messageMerge":      LabBulkSkipNotBool,
 	// tl1569 第4轮：eventsRotation 随出表退役（三态键不进批量面口径不变，
 	// 排除登记随出表移除——反向门禁要求 excluded ⊆ 表A）。
 	"safetyCostControl": LabBulkSkipNoSetter,

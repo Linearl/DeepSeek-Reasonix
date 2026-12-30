@@ -109,6 +109,9 @@ func CountLabNonDefaultByGroup(cfg *config.Config) map[string]int {
 			cfg.Desktop.ExperimentalSendTargetSelect != def.Desktop.ExperimentalSendTargetSelect,
 			cfg.Desktop.ExperimentalSmoothScrollFollow != def.Desktop.ExperimentalSmoothScrollFollow,
 			cfg.Agent.ExperimentalDraftRewrite != def.Agent.ExperimentalDraftRewrite,
+			// tl2596：改写风格旋钮非默认计入（outputStyle 风格键同款口径——
+			// 只计「非默认」布尔，不记任何值）。
+			strings.TrimSpace(cfg.Agent.ExperimentalDraftRewriteStyle) != strings.TrimSpace(def.Agent.ExperimentalDraftRewriteStyle),
 			// tl2595：editResend 计数行随实验退役（键消亡，恒拒绝不计）。
 			cfg.Desktop.ExperimentalComposerToolsFold != def.Desktop.ExperimentalComposerToolsFold,
 			cfg.DesktopCompletionSummaryEnabled() != def.DesktopCompletionSummaryEnabled(),

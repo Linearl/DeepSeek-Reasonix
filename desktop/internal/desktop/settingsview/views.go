@@ -542,6 +542,11 @@ type SettingsView struct {
 	// 任务 1024: composer 草稿优化（改写按钮）lab switch readback. Boot snapshot;
 	// the settings save re-applies it, so a flip shows without a restart.
 	ExperimentalDraftRewrite bool `json:"experimentalDraftRewrite"`
+	// tl2596: draft rewrite style radio readback ("" = default tl1024 prompt;
+	// lauren_tan / peter_steinberger / matt_pocock). Rendered in this view too
+	// (81/123 two-view lesson); the rewrite path reads the saved config at
+	// request time, so the radio row needs the saved value for display only.
+	ExperimentalDraftRewriteStyle string `json:"experimentalDraftRewriteStyle"`
 	// tl1718: composer tools fold as the default state readback. Config-only
 	// flip riding the boot snapshot; the settings save re-applies it, so it
 	// applies immediately. Must be rendered in this view too (81/123 two-view
@@ -798,6 +803,10 @@ type DesktopStartupSettingsView struct {
 	// with `?? false` — the wand button vanished even though the switch (full
 	// Settings() view) read on. Pure frontend gate, settings save re-applies.
 	ExperimentalDraftRewrite bool `json:"experimentalDraftRewrite"`
+	// tl2596: draft rewrite style radio readback, rendered in this view too
+	// (81/123 two-view lesson, tl 1067 root-cause shape). The rewrite path reads
+	// the saved config at request time; the radio row displays this value.
+	ExperimentalDraftRewriteStyle string `json:"experimentalDraftRewriteStyle"`
 	// tl1718: composer tools fold readback, rendered in this view too (81/123
 	// two-view lesson) — the boot snapshot feeds applyLabFlags, so omitting it
 	// here would pin the fold off forever.

@@ -254,6 +254,11 @@ var labFeatureTiers = []labFeatureTier{
 	// 任务 1024：composer 草稿优化（改写按钮）。
 	// tl1487 二组④：可选→推荐（用户 20261107 八组清单；前端同步）。
 	{"draftRewrite", LabTierRecommended, []string{"experimental_draft_rewrite"}, "ui"},
+	// tl2596：草稿优化改写风格（draftRewrite 的成员行附属旋钮，四选一单选——
+	// 默认=逐字沿用 1024 现行提示词；lauren_tan/peter_steinberger/matt_pocock
+	// 各附一种风格扩展稿）。档位随宿主行推荐（tl1024 同族）；非布尔模式键，
+	// 批量面按 tabModeTint 口径排除（「开」没有唯一布尔语义）。
+	{"draftRewriteStyle", LabTierRecommended, []string{"experimental_draft_rewrite_style"}, "ui"},
 	// tl2595：editResend 表A条目随实验退役出表（键消亡）。
 	// ── observability（可观测性，2 项）───────────────────────────
 	{"monitoring", LabTierRecommended, []string{"experimental_session_monitor", "experimental_perf_monitor", "experimental_heap_high_profile"}, "observability"}, // heap_high_profile 为 task 501 家族子键（rides perf_monitor）
@@ -1071,6 +1076,10 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	fmt.Fprintf(&b, "experimental_memory_index_slim = %v   # tl1733: ON = emergency bypass (background index stops injecting, pinned only, on-demand memory tools unaffected); OFF = default slimmed injection pipeline (short lines + zero-recall cutoff behind its data gate + 20K budget)\n", c.Agent.ExperimentalMemoryIndexSlim)
 	// 任务 1024：composer 草稿优化（改写按钮）。显式渲染——同 81/123 丢档教训。
 	fmt.Fprintf(&b, "experimental_draft_rewrite = %v   # task 1024: composer rewrite button (auxiliary model rewrites the draft in place; off = no button, layout unchanged)\n", c.Agent.ExperimentalDraftRewrite)
+	// tl2596：草稿优化改写风格（四选一单选；空串=默认，逐字沿用 1024 拼装）。
+	// 显式渲染——omit-on-empty 会把已存非默认风格在下次渲染时静默弹回默认
+	// （81/123 丢档教训的字符串版）。读侧 Normalize 兜底非法值。
+	fmt.Fprintf(&b, "experimental_draft_rewrite_style = %q   # tl2596: draft rewrite style (\"\" = default tl1024 prompt verbatim; lauren_tan / peter_steinberger / matt_pocock append one style extension)\n", c.Agent.ExperimentalDraftRewriteStyle)
 	// tl2179：experimental_capability_groups 渲染行随撤开关退役（组披露/
 	// session_hub 聚合常开，deprecated 清单承接存量键）。
 	// tl1741：experimental_session_collab 渲染行随撤开关退役（协作工具/信件泵

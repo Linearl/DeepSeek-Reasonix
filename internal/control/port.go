@@ -251,10 +251,12 @@ type SessionHistory interface {
 	// RewriteDraft (任务 1024 草稿优化) rewrites the composer draft through the
 	// auxiliary model channel — no transcript messages, no main-turn context.
 	// budgetKB is the context-length tier the user picked in the composer
-	// dialog (任务 1052: 2/5/10/20; 0 = default 10KB). An error (or an empty
-	// rewrite) means "keep the original"; the host degrades silently instead of
-	// surfacing it.
-	RewriteDraft(ctx context.Context, draft, contextTail string, budgetKB int) (string, error)
+	// dialog (任务 1052: 2/5/10/20; 0 = default 10KB). style is the tl2596
+	// rewrite style id the host resolved from the saved config: default/empty
+	// and unknown values keep the 任务 1024 prompt verbatim, a known id appends
+	// exactly one style extension. An error (or an empty rewrite) means "keep
+	// the original"; the host degrades silently instead of surfacing it.
+	RewriteDraft(ctx context.Context, draft, contextTail string, budgetKB int, style string) (string, error)
 }
 
 // MemoryControl covers session/project memory reads and mutations.

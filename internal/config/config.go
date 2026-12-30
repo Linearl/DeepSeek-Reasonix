@@ -1989,6 +1989,14 @@ type AgentConfig struct {
 	// without the user's confirmation. Off by default (铁律 2): off = no
 	// button, the composer layout is byte-for-byte unchanged.
 	ExperimentalDraftRewrite bool `toml:"experimental_draft_rewrite"`
+	// tl2596（草稿优化改写风格）：辅助改写请求的风格选择，四选一——空串=默认
+	// （逐字沿用任务 1024 现行提示词与请求拼装，不拼任何扩展）；其余三值为
+	// 一种风格扩展稿（lauren_tan=土豆姐/peter_steinberger/matt_pocock，内部
+	// 标识与译名分离，译名在桌面三语）。开关 experimental_draft_rewrite 保持
+	// 独立语义：改风格不改变开关，新装/缺省/非法值（Normalize 归一为空串）
+	// 一律回默认行为。辅助改写路径在每次请求时现读本键（热切换），主会话
+	// 提示词、前缀缓存与历史记录不受影响。
+	ExperimentalDraftRewriteStyle string `toml:"experimental_draft_rewrite_style"`
 	// tl1741：ExperimentalSessionCollab（task 19 跨会话协作总闸）随「稳定档
 	// 不再提供开关」退役（用户 20261121 三拍：清理 false 分支）——协作工具
 	// 注册面/信件泵无条件启用（原默认即开，行为零变化）；[desktop] 镜像与

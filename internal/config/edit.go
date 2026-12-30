@@ -1568,6 +1568,54 @@ func (c *Config) SetExperimentalDraftRewrite(enabled bool) error {
 	return nil
 }
 
+// tl2596 — 草稿优化改写风格（experimental_draft_rewrite_style）：内部标识与
+// 译名分离的稳定 id 集合。空串=默认（逐字沿用任务 1024 现行提示词拼装）；
+// 三个非默认值各对应一种风格扩展稿（提示词正文在 internal/agent，本包只
+// 收口合法 id，避免 config→agent 反向依赖）。
+const (
+	DraftRewriteStyleDefault          = ""
+	DraftRewriteStyleLaurenTan        = "lauren_tan"        // 土豆姐（Lauren Tan）
+	DraftRewriteStylePeterSteinberger = "peter_steinberger" // Peter Steinberger
+	DraftRewriteStyleMattPocock       = "matt_pocock"       // Matt Pocock
+)
+
+// draftRewriteStyleIDs is the whitelist behind SetExperimentalDraftRewriteStyle
+// 与 NormalizeDraftRewriteStyle：单选面只提供这三值+默认，手写配置的非法值
+// 在读侧归一回默认。
+var draftRewriteStyleIDs = map[string]bool{
+	DraftRewriteStyleLaurenTan:        true,
+	DraftRewriteStylePeterSteinberger: true,
+	DraftRewriteStyleMattPocock:       true,
+}
+
+// NormalizeDraftRewriteStyle folds any style value onto the storage contract:
+// whitespace is trimmed, unknown/non-default garbage falls back to the empty
+// default (tl2596 验收：非法值回退默认)。The rewrite path calls this on every
+// request, so a hand-edited config can never smuggle a foreign style in.
+func NormalizeDraftRewriteStyle(style string) string {
+	style = strings.TrimSpace(style)
+	if style == DraftRewriteStyleDefault || draftRewriteStyleIDs[style] {
+		return style
+	}
+	return DraftRewriteStyleDefault
+}
+
+// SetExperimentalDraftRewriteStyle stores the tl2596 rewrite style (four-way
+// radio: default + three style ids). Unknown values are rejected here so the
+// settings UI can surface the mistake instead of silently rewriting the user's
+// config; the request path additionally normalizes via
+// NormalizeDraftRewriteStyle, so a hand-edited garbage value degrades to the
+// default prompt rather than an error at rewrite time.
+func (c *Config) SetExperimentalDraftRewriteStyle(style string) error {
+	style = strings.TrimSpace(style)
+	if style != DraftRewriteStyleDefault && !draftRewriteStyleIDs[style] {
+		return fmt.Errorf("draft_rewrite_style: 未知风格 %q（合法值：%s / %s / %s，空串=默认）",
+			style, DraftRewriteStyleLaurenTan, DraftRewriteStylePeterSteinberger, DraftRewriteStyleMattPocock)
+	}
+	c.Agent.ExperimentalDraftRewriteStyle = style
+	return nil
+}
+
 // tl2595：SetExperimentalEditResend 随「运行中编辑重发」实验退役删除——
 // 回合运行中编辑入口恒为拒绝现状，无开关可拨（键消亡，deprecated 清单承接）。
 // SetInterruptedAutoResume toggles the tl-1105 interrupted-turn auto-resume
