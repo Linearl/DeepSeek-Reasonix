@@ -9,22 +9,8 @@ import (
 	"reasonix/internal/sessioninbox"
 )
 
-// tl2602 B — an ask that died on a cancel leaves an answerable trace.
-//
-// When the turn is cancelled while an attended ask waits (stop press, remote
-// stop, a new submission interrupting the turn, the tl1288 heal), the ask tool
-// returns "ask: context canceled" and nothing survives: the panel is gone,
-// the replay snapshot dropped the prompt, and the user never learns a question
-// was pending. This file leaves one durable row behind and gives it a way to
-// answer late.
-//
-// "Back to the original call" cannot be literal: the turn already ended and
-// its tool result is on disk. Rewriting a persisted message would also force a
-// context-sidecar rebuild (the 941K-token lesson), so this is additive only.
-// A late answer enters the SAME session as a user-side follow-up that quotes
-// the original question; the model picks it up on its next turn. While a turn
-// is running the follow-up stays queued — the inbox dispatcher only admits it
-// at a turn boundary, so a late answer never interrupts a live turn.
+// tl2602 B: an ask whose turn was cancelled leaves an answerable trace here
+// (durable receipt + notice + a late-answer path into the session inbox).
 
 // askUnansweredOutcome is the decision-receipt outcome for this row. The
 // receipt carries only a bounded summary (the DecisionReceipt contract: labels
@@ -40,9 +26,15 @@ const askUnansweredNoticeCode = "ask_unanswered"
 const askLateAnswerSource = "ask_late_answer"
 
 // recordUnansweredAsk leaves the durable row (receipt + live notice) for an
-// ask that ended without an answer because its turn was cancelled. cause names
-// what cancelled it for the transcript. Never fails the ask: every write is
-// best-effort, the same contract recordAskDecisionReceipt follows.
+// ask that ended without an answer because its turn was cancelled (stop press,
+// remote stop, a new submission interrupting the turn, the tl1288 heal, the
+// host-tool watchdog). cause names what cancelled it for the transcript.
+// Never fails the ask: every write is best-effort, the same contract
+// recordAskDecisionReceipt follows.
+//
+// "Back to the original call" cannot be literal: the turn already ended and
+// its tool result is on disk, and rewriting a persisted message would force a
+// context-sidecar rebuild (the 941K-token lesson), so this is additive only.
 func (c *Controller) recordUnansweredAsk(id, turnID string, questions []event.AskQuestion, cause error) {
 	if c == nil || strings.TrimSpace(id) == "" || len(questions) == 0 {
 		return
