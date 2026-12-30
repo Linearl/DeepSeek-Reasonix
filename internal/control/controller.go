@@ -3833,9 +3833,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	// flag the session, and fire the notify hook (Ask previously had no
 	// system-notification hop of its own).
 	c.notePendingCard(pendingcards.KindAsk, id, turnID, pendingCardSummaryForAsk(questions))
-	// tl2081 (AC1.1): the approval panel is out — the approval-bucket record
-	// must exist from this moment. ensureAskMail is idempotent: a cascade hop
-	// that fell back to the local panel already wrote the record.
+	// tl2081 (AC1.1): the approval panel is out — the approval-bucket record must exist from this moment. ensureAskMail is idempotent: a cascade hop that fell back to the local panel already wrote the record.
 	ensureAskMail()
 
 	waitCtx, cancelWait := c.approval.waitContext(ctx)
@@ -4065,6 +4063,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 			case <-budgetTimer.C:
 				return decideForUser("hover_budget"), nil
 			case <-waitCtx.Done():
+				c.recordUnansweredAsk(id, turnID, questions, waitCtx.Err())
 				c.cancelOwnedPrompt(id)
 				c.expirePendingCardErr(id, waitCtx.Err())
 				// tl2081: the ask died undecided — record it so the entry leaves
@@ -4153,6 +4152,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 			c.recordAskApprovalDecided(askMailID, AskDeciderAutopilotTimeoutStop)
 			return nil, ErrAutopilotAskUnanswered
 		case <-waitCtx.Done():
+			c.recordUnansweredAsk(id, turnID, questions, waitCtx.Err())
 			c.cancelOwnedPrompt(id)
 			c.expirePendingCardErr(id, waitCtx.Err())
 			// tl2081: the ask died undecided — record it so the entry leaves
