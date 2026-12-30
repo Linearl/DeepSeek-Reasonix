@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"reasonix/desktop/internal/desktop/remote"
+	remote "reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/organization"
 	"reasonix/internal/servepool"
 )
