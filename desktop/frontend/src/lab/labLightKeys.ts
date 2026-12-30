@@ -30,8 +30,8 @@ export const LAB_LIGHT_KEYS = {
   // （两功能恒开、无 readback，卡灯不再参与）。
   // 任务 1024：composer 草稿优化（改写按钮，默认关）。
   experimentalDraftRewrite: (s: SettingsView) => Boolean(s.experimentalDraftRewrite),
-  // tl1544：运行中编辑历史消息回溯重发（默认关）。
-  experimentalEditResend: (s: SettingsView) => Boolean(s.experimentalEditResend),
+  // tl2595：experimentalEditResend 谓词随「运行中编辑重发」实验退役摘除
+  // （运行中编辑恒拒绝，键消亡）。
   // tl1718：composer 工具组默认折叠（默认关——宽窗口折叠行为零变化）。
   experimentalComposerToolsFold: (s: SettingsView) => Boolean(s.experimentalComposerToolsFold),
   // tl1855：experimentalStartupSplash 谓词随撤开关摘除（遮罩恒显，件①）。

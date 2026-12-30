@@ -1793,7 +1793,8 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   RewindForTab(tabID: string, turn: number, scope: string): Promise<void>;
   PreviewRewindForTab(tabID: string, turn: number, scope: string): Promise<import("./types").RewindPlanView>;
   CommitRewindForTab(tabID: string, planID: string, turn: number, scope: string): Promise<import("./types").RewindResultView>;
-  EditAndResendForTab(tabID: string, turn: number, display: string, input: string, original: string): Promise<{ ok: boolean; error?: string; branch?: string; tabId?: string; tab?: TabMeta }>;
+  // tl2595：EditAndResendForTab 桥接声明随「运行中编辑重发」实验退役删除
+  // （Go 侧绑定同笔删，check-bridge-signatures 同源校验）。
   UndoRewindForTab(tabID: string, transactionID: string): Promise<import("./types").RewindResultView>;
   PreviewWorkspaceFileRevertForTab(tabID: string, path: string): Promise<import("./types").RewindPlanView>;
   CommitWorkspaceFileRevertForTab(tabID: string, planID: string, resolution: string): Promise<import("./types").RewindResultView>;
@@ -2192,8 +2193,10 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   SetExperimentalSmoothScrollFollow(enabled: boolean): Promise<void>;
   // 任务 1024: composer 草稿优化（发送左侧改写按钮；re-applied on settings save, no restart）。
   SetExperimentalDraftRewrite(enabled: boolean): Promise<void>;
-  SetExperimentalEditResend(enabled: boolean): Promise<void>;
-  // tl1718: composer 工具组默认折叠（宽窗口同样折叠为单图标，复用既有「⋯ 工具」二级菜单；re-applied on settings save, no restart）。
+  // tl2595：SetExperimentalEditResend 桥接声明随「运行中编辑重发」实验退役
+  // 删除（Go 侧绑定同笔删）。
+  // tl1718: composer 工具组默认折叠（宽窗口同样折叠为单图标，复用既有「⋯
+  // 工具」二级菜单；re-applied on settings save, no restart）。
   SetExperimentalComposerToolsFold(enabled: boolean): Promise<void>;
   // tl1855：SetExperimentalStartupSplash 随撤开关退役（遮罩恒显，件①）。 tl2462：SetStandardContinuation 随常开收口退役（普通对话续跑恒开， 桥接声明、mock、r
   // eadback 三层同件摘除）。 tl1741：SetExperimentalWorkflowPanel 随撤开关退役（面板入口常显）。 任务 934: workflow runs feed — panel 全量拉取（推送走

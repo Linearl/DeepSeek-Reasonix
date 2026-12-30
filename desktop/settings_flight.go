@@ -268,8 +268,7 @@ func (a *App) settingsViewBuild() SettingsView {
 		ExperimentalMemoryIndexSlim: cfg.Agent.ExperimentalMemoryIndexSlim,
 		// 任务 1024: composer 草稿优化（改写按钮）lab switch readback.
 		ExperimentalDraftRewrite: cfg.Agent.ExperimentalDraftRewrite,
-		// tl1544: 运行中编辑回溯重发 lab switch readback.
-		ExperimentalEditResend: cfg.Agent.ExperimentalEditResend,
+		// tl2595：ExperimentalEditResend readback 随「运行中编辑重发」实验退役删除。
 		// tl1718: composer tools fold lab switch readback.
 		ExperimentalComposerToolsFold: cfg.Desktop.ExperimentalComposerToolsFold,
 		// tl 1105: 中断自动续轮 readback.

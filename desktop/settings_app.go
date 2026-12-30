@@ -98,8 +98,7 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		// 缺此行时启动快照恒为 false，前端 applyDesktopPreferences 用
 		// `?? false` 把已开的 flag 覆盖成 false，按钮消失）。
 		view.ExperimentalDraftRewrite = cfg.Agent.ExperimentalDraftRewrite
-		// tl1544: 运行中编辑回溯重发 readback（双视图同款）。
-		view.ExperimentalEditResend = cfg.Agent.ExperimentalEditResend
+		// tl2595：ExperimentalEditResend readback 随实验退役删除（键消亡，双视图同撤）。
 		// tl1718: composer tools fold readback（双视图同款——启动快照喂
 		// applyLabFlags，缺此行折叠开关永远读 false）。
 		view.ExperimentalComposerToolsFold = cfg.Desktop.ExperimentalComposerToolsFold

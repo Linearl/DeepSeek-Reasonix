@@ -5008,10 +5008,8 @@ export const zhTW: Record<DictKey, string> = {
   "externalOpener.saved": "已儲存到 {path}",
   "externalOpener.persistFailed": "已開啟，但無法將 {name} 儲存為預設：{error}",
   "settings.draftRewrite": "草稿優化",
-  "settings.editResend": "執行中編輯重發",
-  "settings.editResendHint": "回合執行中點擊歷史使用者訊息進行編輯時，一次操作完成回溯重發：中止當前輪（三級終止+有界等待）、清空排隊與引導殘留、從該訊息處 fork 截斷（原會話檔案絕不改寫）、以編輯後文字重新發送。預設關——關閉時執行中編輯入口維持拒絕現狀，回合後回溯鏈零變化。",
-  "settings.editResend.on": "開",
-  "settings.editResend.off": "關",
+  // tl2595：settings.editResend* 四鍵隨「執行中編輯重發」實驗退役刪除
+  // （三語同件；不重排他人鍵）。
   "settings.composerToolsFold": "工具組預設摺疊",
   "settings.composerToolsFoldHint": "開啟後輸入框上方的工具組（表情/截圖/歷史/改寫）無論視窗多寬都保持摺疊為單一圖示，點開「⋯ 工具」二級選單查看工具全集——與窄寬度下的摺疊形態和入口完全相同，選單內容不變。預設關：摺疊行為只由視窗寬度決定（窄時摺疊、寬時平鋪），與引入前完全一致。",
   "settings.composerToolsFold.on": "開",

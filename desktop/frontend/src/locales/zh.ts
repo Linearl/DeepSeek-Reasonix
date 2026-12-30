@@ -498,10 +498,8 @@ export const zh: Record<DictKey, string> = {
   "externalOpener.saved": "已保存到 {path}",
   "externalOpener.persistFailed": "已打开，但无法将 {name} 保存为默认：{error}",
   "settings.draftRewrite": "草稿优化",
-  "settings.editResend": "运行中编辑重发",
-  "settings.editResendHint": "回合运行中点击历史用户消息进行编辑时，一次操作完成回溯重发：中止当前轮（三级终止+有界等待）、清空排队与引导残留、从该消息处 fork 截断（原会话文件绝不改写）、以编辑后文本重新发送。默认关——关闭时运行中编辑入口维持拒绝现状，回合后回溯链零变化。",
-  "settings.editResend.on": "开",
-  "settings.editResend.off": "关",
+  // tl2595：settings.editResend* 四键随「运行中编辑重发」实验退役删除
+  // （三语同件；不重排他人键）。
   "settings.composerToolsFold": "工具组默认折叠",
   "settings.composerToolsFoldHint": "开启后输入框上方的工具组（表情/截图/历史/改写）无论窗口多宽都保持折叠为单图标，点开「⋯ 工具」二级菜单查看工具全集——与窄宽度下的折叠形态和入口完全相同，菜单内容不变。默认关：折叠行为只由窗口宽度决定（窄时折叠、宽时平铺），与引入前完全一致。",
   "settings.composerToolsFold.on": "开",

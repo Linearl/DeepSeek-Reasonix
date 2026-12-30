@@ -457,14 +457,9 @@ func (a *App) SetExperimentalDraftRewrite(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalDraftRewrite(enabled) })
 }
 
-// SetExperimentalEditResend toggles the tl1544 lab switch: while a turn is
-// RUNNING, the message-history edit entry stays usable and routes through the
-// EditAndResend atomic orchestration. Off (default) = running edits refused
-// exactly as today; the post-turn rewind chain is untouched either way.
-// Config-only flip, no restart needed.
-func (a *App) SetExperimentalEditResend(enabled bool) error {
-	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalEditResend(enabled) })
-}
+// tl2595：SetExperimentalEditResend 随「运行中编辑重发」实验退役删除——
+// 回合运行中编辑入口恒为拒绝现状，无开关可拨（反射负钉见
+// settings_retired_edit_resend_tl2595_test.go）。
 
 // SetExperimentalComposerToolsFold toggles the tl1718 lab switch: the composer
 // "⋯ 工具" fold becomes the default state regardless of width (the four

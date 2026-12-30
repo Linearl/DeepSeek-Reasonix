@@ -448,7 +448,9 @@ console.log("\ntask 562 lab three-tier badges");
   // tl2493：localServer 成员行随入口常显退役出资源治理卡——56→55（有意
   // 退役批次随件下调，棘轮口径不变；服务面落位「本地服务」页三卡）。
   // tl2594：tableWrap 成员行随开关退役出视图布局卡——55→54（同口径随件下调）。
-  ok(members.length >= 54, `merged cards carry >= 54 member features (tl1844 ratchet, 54 after tl2594 tableWrap member-row retirement; got ${members.length})`);  ok(members.every((id) => isTierFeatureId(id)), "every merged member is a registered 表A feature");
+  // tl2595：editResend 成员行随「运行中编辑重发」实验退役出视图布局卡
+  // ——54→53（同口径随件下调，棘轮口径不变）。
+  ok(members.length >= 53, `merged cards carry >= 53 member features (tl1844 ratchet, 53 after tl2595 editResend member-row retirement; got ${members.length})`);  ok(members.every((id) => isTierFeatureId(id)), "every merged member is a registered 表A feature");
   const covered = new Set([...members, ...Object.keys(EXPERIMENT_FEATURE_TIERS).filter((id) => !members.includes(id as TierFeatureId))]);
   // 任务 782 三容器 → 56；任务 783 用量监测容器+子项 → 58；任务 815
   // 登记窗口收口（sidebarHover×2 + editEvidenceRelaxed + homePointer 计入）

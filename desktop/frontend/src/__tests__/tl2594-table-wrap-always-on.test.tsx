@@ -202,14 +202,14 @@ console.log("\ntl2594 表格按栏宽换行恒开（开关退役护栏）");
   console.log("\n[6] 相邻项保持原样：同卡其余成员与文案原样在册");
   const yamlText = read("lab/lab-layout.yaml");
   const labDefault = read("lab/labLayoutDefault.ts");
-  // 10 → 9：tl2594 摘 tableWrap。tl2595（运行中编辑重发）退役后应再减 editResend → 8。
+  // 10 → 9：tl2594 摘 tableWrap。tl2595（运行中编辑重发）随其退役减 editResend → 8。
   const viewLayoutKeys = [
     "experimentalSplitView", "experimentalSidebarHoverLeft", "experimentalSidebarHoverRight", "experimentalApprovalSelect",
-    "experimentalSendTargetSelect", "experimentalSmoothScrollFollow", "experimentalDraftRewrite", "experimentalEditResend", "experimentalComposerToolsFold",
+    "experimentalSendTargetSelect", "experimentalSmoothScrollFollow", "experimentalDraftRewrite", "experimentalComposerToolsFold",
   ];
-  eq(viewLayoutKeys.length, 9, "视图布局卡灯键 10 → 9（tl2594 摘 experimentalTableWrap）");
-  ok(yamlText.includes("onKeys: [" + viewLayoutKeys.join(", ") + "]"), "yaml 侧视图布局卡 onKeys 恰为九键（顺序固定）");
-  ok(labDefault.includes("onKeys: [" + viewLayoutKeys.map((k) => `"${k}"`).join(", ") + "]"), "内置默认侧视图布局卡 onKeys 恰为九键（与 yaml 同构同值）");
+  eq(viewLayoutKeys.length, 8, "视图布局卡灯键 9 → 8（tl2595 摘 experimentalEditResend）");
+  ok(yamlText.includes("onKeys: [" + viewLayoutKeys.join(", ") + "]"), "yaml 侧视图布局卡 onKeys 恰为八键（顺序固定）");
+  ok(labDefault.includes("onKeys: [" + viewLayoutKeys.map((k) => `"${k}"`).join(", ") + "]"), "内置默认侧视图布局卡 onKeys 恰为八键（与 yaml 同构同值）");
 
   const resolved = resolveLabLayout(yamlText, { allowedEntryIds: LAB_PANE_IDS });
   ok(resolved.source === "yaml" && resolved.warnings.length === 0, `shipped lab-layout.yaml 通过全部校验（source=${resolved.source}，warnings=${JSON.stringify(resolved.warnings)}）`);
@@ -218,15 +218,17 @@ console.log("\ntl2594 表格按栏宽换行恒开（开关退役护栏）");
   const memberIds = viewLayoutMemberIds(resolved.layout);
   const defaultMemberIds = viewLayoutMemberIds(LAB_LAYOUT_DEFAULT_DATA);
   eq(memberIds.includes("tableWrap"), false, "视图布局卡成员表不含 tableWrap");
+  eq(memberIds.includes("editResend"), false, "视图布局卡成员表不含 editResend（tl2595 退役）");
   eq(memberIds.length, defaultMemberIds.length, "yaml 与内置默认的视图布局卡成员数一致");
-  for (const id of ["splitView", "sidebarHoverLeft", "sidebarHoverRight", "approvalSelect", "sendTargetSelect", "smoothScrollFollow", "draftRewrite", "editResend", "composerToolsFold"]) {
+  for (const id of ["splitView", "sidebarHoverLeft", "sidebarHoverRight", "approvalSelect", "sendTargetSelect", "smoothScrollFollow", "draftRewrite", "composerToolsFold"]) {
     ok(memberIds.includes(id) && defaultMemberIds.includes(id), `同卡成员 ${id} 原样在册（yaml 与内置默认两侧）`);
   }
 
   const tiers = tsCode(read("lib/experimentTiers.ts"));
-  for (const id of ["approvalSelect", "sendTargetSelect", "smoothScrollFollow", "draftRewrite", "editResend", "composerToolsFold"]) {
+  for (const id of ["approvalSelect", "sendTargetSelect", "smoothScrollFollow", "draftRewrite", "composerToolsFold"]) {
     ok(tiers.includes(`${id}: "`), `档位注册表仍登记相邻项 ${id}`);
   }
+  ok(!tiers.includes("editResend:"), "档位注册表不再登记 editResend（tl2595 退役）");
 
   const labSection = tsCode(read("components/ExperimentalLabSection.tsx"));
   for (const testId of ["lab-toggle-sendTargetSelect", "lab-toggle-smoothScrollFollow", "lab-toggle-approvalSelect", "lab-toggle-sidebarHoverLeft", "lab-toggle-sidebarHoverRight"]) {
@@ -248,7 +250,7 @@ console.log("\ntl2594 表格按栏宽换行恒开（开关退役护栏）");
   for (const locale of ["en", "zh", "zh-TW"] as const) await preloadLocale(locale);
   const yamlText = read("lab/lab-layout.yaml");
   const resolved = resolveLabLayout(yamlText, { allowedEntryIds: LAB_PANE_IDS });
-  eq(viewLayoutMemberIds(LAB_LAYOUT_DEFAULT_DATA).length, 9, "内置默认视图布局卡成员数 9（不虚高）");
+  eq(viewLayoutMemberIds(LAB_LAYOUT_DEFAULT_DATA).length, 8, "内置默认视图布局卡成员数 8（不虚高；tl2595 随 editResend 退役 9→8）");
 
   // 设置搜索实际消费的布局（labPaneRegistry 导出的同一份）也在核对范围内。
   for (const [layoutName, layout] of [["yaml", resolved.layout], ["内置默认", LAB_LAYOUT_DEFAULT_DATA], ["搜索实际布局", LAB_LAYOUT_FOR_SEARCH]] as const) {

@@ -254,10 +254,7 @@ var labFeatureTiers = []labFeatureTier{
 	// 任务 1024：composer 草稿优化（改写按钮）。
 	// tl1487 二组④：可选→推荐（用户 20261107 八组清单；前端同步）。
 	{"draftRewrite", LabTierRecommended, []string{"experimental_draft_rewrite"}, "ui"},
-	// tl1544：运行中编辑历史消息回溯重发（EditAndResend 原子编排的运行中入口）。
-	// tl1569 第4轮（2026-12-11 拍板 dec-63c3c85b04a1e611）：可选→推荐——11-24
-	// 采样点确证开启 17 天 ≥14，三面零报障（前端同步）。
-	{"editResend", LabTierRecommended, []string{"experimental_edit_resend"}, "ui"},
+	// tl2595：editResend 表A条目随实验退役出表（键消亡）。
 	// ── observability（可观测性，2 项）───────────────────────────
 	{"monitoring", LabTierRecommended, []string{"experimental_session_monitor", "experimental_perf_monitor", "experimental_heap_high_profile"}, "observability"}, // heap_high_profile 为 task 501 家族子键（rides perf_monitor）
 	// tl2053 B1：subagentTps 条目随页移除退役——吞吐读数恒显（原「关闭只
@@ -1074,9 +1071,6 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	fmt.Fprintf(&b, "experimental_memory_index_slim = %v   # tl1733: ON = emergency bypass (background index stops injecting, pinned only, on-demand memory tools unaffected); OFF = default slimmed injection pipeline (short lines + zero-recall cutoff behind its data gate + 20K budget)\n", c.Agent.ExperimentalMemoryIndexSlim)
 	// 任务 1024：composer 草稿优化（改写按钮）。显式渲染——同 81/123 丢档教训。
 	fmt.Fprintf(&b, "experimental_draft_rewrite = %v   # task 1024: composer rewrite button (auxiliary model rewrites the draft in place; off = no button, layout unchanged)\n", c.Agent.ExperimentalDraftRewrite)
-	// tl1544：运行中编辑历史消息回溯重发（EditAndResend 原子编排的运行中入口）。
-	// 显式渲染——同 81/123 丢档教训。
-	fmt.Fprintf(&b, "experimental_edit_resend = %v   # tl1544: RUNNING-state message edit routes through the EditAndResend atomic orchestration (stop + fork truncation + edited resend; off = running edits refused, post-turn chain unchanged)\n", c.Agent.ExperimentalEditResend)
 	// tl2179：experimental_capability_groups 渲染行随撤开关退役（组披露/
 	// session_hub 聚合常开，deprecated 清单承接存量键）。
 	// tl1741：experimental_session_collab 渲染行随撤开关退役（协作工具/信件泵

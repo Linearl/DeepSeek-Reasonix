@@ -2545,9 +2545,7 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     async CommitRewindForTab() {
       return { ok: true, undoAvailable: true, transactionId: "mock-tx" };
     },
-    async EditAndResendForTab() {
-      return { ok: true, branch: "mock-branch" };
-    },
+    // tl2595：EditAndResendForTab mock 随「运行中编辑重发」实验退役删除。
     async UndoRewindForTab() {
       return { ok: true, undoAvailable: false };
     },
@@ -4142,7 +4140,7 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     async SetExperimentalSendTargetSelect() {},
     async SetExperimentalSmoothScrollFollow() {},
     async SetExperimentalDraftRewrite() {},
-    async SetExperimentalEditResend() {},
+    // tl2595：SetExperimentalEditResend mock 随「运行中编辑重发」实验退役删除。
     // tl1718: composer 工具组默认折叠 mock（浏览器 dev 无桌面桥）。
     async SetExperimentalComposerToolsFold() {},
     // tl1855：SetExperimentalStartupSplash mock 随撤开关退役（件①）。 tl2462：SetStandardContinuation mock 随常开收口退役。 tl1741：SetExp

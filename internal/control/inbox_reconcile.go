@@ -28,8 +28,8 @@ import (
 //                    ensureInbox 惰性重绑落进本形态——同一钩子，无需独立入口）
 //   - rebind         会话换绑 / resume
 //   - close          停摆恢复（close 前的进程内最后清扫，1004 面）
-//   - edit_resend    编辑重发前置清扫
 //   - planned_restart 840 roster 消费点（更新重启）
+//     （tl2595：edit_resend 随「运行中编辑重发」退役出表，stage 名不复用）
 //
 // tl1747：每笔清扫结果按 delivery_decision 结构化打点族落一条（cancel 来源
 // 与重试序号已在其自有落点：inbox_cancel.go cancel_source、投递泵
@@ -41,7 +41,6 @@ const (
 	reconcileStageOpen           = "open"
 	reconcileStageRebind         = "rebind"
 	reconcileStageClose          = "close"
-	reconcileStageEditResend     = "edit_resend"
 	reconcileStagePlannedRestart = "planned_restart"
 )
 
@@ -58,7 +57,7 @@ type inboxReconcileReport struct {
 }
 
 // totalSettled is the whole-pass settled-row count for callers that report a
-// single number (840 desktop log, edit-resend log).
+// single number (840 desktop log).
 func (r inboxReconcileReport) totalSettled() int {
 	return len(r.deliverySettled) + r.matcherUncertain + r.matcherConsumed + r.plannedSettled
 }
@@ -72,7 +71,7 @@ func (r inboxReconcileReport) totalSettled() int {
 // (open / rebind): RecoverOrphanedInFlightOwnedBy's P15 drop retires every
 // unowned StateSteerConsumed row unconditionally — correct across a process
 // boundary (the hand-off was durable), but WRONG for the in-process sweeps
-// (close/edit_resend), whose contract (任务1004) keeps consumed rows that
+// (close), whose contract (任务1004) keeps consumed rows that
 // lack an injection receipt for inspection, and for the planned form (任务840
 // stall-recovery semantics: the P15 pre-emption would miscount the planned
 // sweep and mis-pause the queue). The planned form reaches a fresh store
@@ -155,7 +154,7 @@ func (c *Controller) reconcileInboxOnRecoverySnapshot(st *sessioninbox.Store, st
 }
 
 // reconcileInboxStageSweep is the registered-form entry for in-process
-// stages: close（停摆恢复）and edit_resend route through here, so their sweep
+// stages: close（停摆恢复）routes through here, so its sweep
 // is the same hook the open/rebind forms run — adding a recovery form means
 // registering a stage, never copying a settle chain again.
 //
