@@ -291,12 +291,13 @@ func TestStartTurnForTabRejectsManagementDuringActiveTurn(t *testing.T) {
 	}
 }
 
-// tl1304 ②: the stop button's first press must ride the 461-P7 escalation
-// machine (CancelStop), not the bare cancel — a wedged turn that ignores the
-// graceful L1 then gets the automatic grace→force ladder, and every later
-// press (from the same entry or CancelStopForTab) advances the same state.
-// The runner ignores BOTH cancellation contexts (the wedged-tool shape), so
-// the levels only move when presses move them.
+// tl1304 ② → tl2567 停止简化: the stop button's press must ride the targeted
+// single-stop machine (CancelStopIfTurn), not the bare cancel — a wedged turn
+// that ignores the graceful cancel still gets the controller's bounded
+// auto-finalization, and every later press (from the same entry or
+// CancelStopForTab) is IDEMPOTENT: the same handling level, no re-signal, no
+// click-driven escalation (the 461-P7 ladder is retired — the executor force
+// fires only at the controller's own deadline, pinned by internal/control).
 type wedgedTurnRunner struct {
 	started chan struct{}
 	release chan struct{}
@@ -310,12 +311,12 @@ func (r *wedgedTurnRunner) Run(ctx context.Context, _ string) error {
 	return nil
 }
 
-func TestInterruptTurnForTabDrivesStopEscalationLevels(t *testing.T) {
-	t.Run("same_button", func(t *testing.T) { testStopEscalationLevels(t, false) })
-	t.Run("session_third_press", func(t *testing.T) { testStopEscalationLevels(t, true) })
+func TestInterruptTurnForTabDrivesSingleIdempotentStop(t *testing.T) {
+	t.Run("same_button", func(t *testing.T) { testIdempotentStop(t, false) })
+	t.Run("session_repeat_press", func(t *testing.T) { testIdempotentStop(t, true) })
 }
 
-func testStopEscalationLevels(t *testing.T, sessionThird bool) {
+func testIdempotentStop(t *testing.T, sessionRepeat bool) {
 	t.Helper()
 	// tl1789: t.TempDir's RemoveAll raced the turn-settle session write on
 	// Windows ("directory is not empty" fails the whole test). Manage the dir
@@ -337,9 +338,13 @@ func testStopEscalationLevels(t *testing.T, sessionThird bool) {
 	runner := &wedgedTurnRunner{started: make(chan struct{}, 1), release: make(chan struct{})}
 	sink := newTabSink("tab", nil, context.Background())
 	done := make(chan struct{})
+	cancels := 0
 	sink.SetBotSink(event.FuncSink(func(e event.Event) {
 		if e.Kind == event.TurnDone {
 			close(done)
+		}
+		if e.Kind == event.TurnStatusChanged && e.Status == event.TurnCancelling {
+			cancels++
 		}
 	}))
 	ctrl := control.New(control.Options{
@@ -362,69 +367,78 @@ func testStopEscalationLevels(t *testing.T, sessionThird bool) {
 		t.Fatal("turn runner did not start")
 	}
 
-	waitStopLevelAtLeast := func(want int, label string) {
-		t.Helper()
-		deadline := time.Now().Add(2 * time.Second)
-		for time.Now().Before(deadline) {
-			if got := ctrl.RuntimeStatus().StopLevel; got >= want {
-				return
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
-		t.Fatalf("%s: stop level = %d, want >= %d", label, ctrl.RuntimeStatus().StopLevel, want)
-	}
-
-	// 1st press: L1 graceful cancel + the 30s 保底 armed. The bare cancel this
-	// entry used before left StopLevel at None forever.
+	// 1st press: the single stop — graceful cancel + the bounded
+	// auto-finalization deadline armed. The bare cancel this entry's ancestor
+	// used before left StopLevel at None forever.
 	turnID := ctrl.RuntimeStatus().TurnID
 	if err := app.InterruptTurnForTab(tab.ID, turnID); err != nil {
 		t.Fatalf("first press: %v", err)
 	}
-	waitStopLevelAtLeast(control.StopLevelNormal, "first press must arm L1 (CancelStop entry)")
+	armDeadline := time.Now().Add(2 * time.Second)
+	for ctrl.RuntimeStatus().StopLevel != control.StopLevelNormal && time.Now().Before(armDeadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	st := ctrl.RuntimeStatus()
+	if st.StopLevel != control.StopLevelNormal {
+		t.Fatalf("first press: stop level = %d, want StopLevelNormal", st.StopLevel)
+	}
+	if st.StopDeadlineUnix <= time.Now().Unix() {
+		t.Fatalf("the single stop must arm a future auto-finalization deadline, got %d", st.StopDeadlineUnix)
+	}
 	select {
 	case <-runner.bodyCtx.Done():
 	default:
-		t.Fatal("L1 must cancel the turn context (the graceful half)")
+		t.Fatal("the stop must cancel the turn context (the graceful half)")
 	}
-
-	// 2nd press through the same entry: L2 force grace with a countdown.
-	if err := app.InterruptTurnForTab(tab.ID, turnID); err != nil {
-		t.Fatalf("second press: %v", err)
-	}
-	waitStopLevelAtLeast(control.StopLevelGrace, "second press must open the L2 force grace")
-	if st := ctrl.RuntimeStatus(); st.StopDeadlineUnix <= time.Now().Unix() {
-		t.Fatalf("L2 must carry a future countdown deadline, got %d", st.StopDeadlineUnix)
-	}
-
-	// The exact button and the explicit session stop share the same ladder.
-	if sessionThird {
-		err = app.CancelStopForTab(tab.ID)
-	} else {
-		err = app.InterruptTurnForTab(tab.ID, turnID)
-	}
-	if err != nil {
-		t.Fatalf("third press: %v", err)
-	}
-	waitStopLevelAtLeast(control.StopLevelForce, "third press must fire L3 force")
 	select {
 	case <-agent.StopForceDone(runner.bodyCtx):
+		t.Fatal("the stop must not fire the executor force signal early")
 	default:
-		t.Fatal("L3 must fire the executor force signal")
 	}
 
-	// Release only after observing L3. A wait before cleanup cannot prove
-	// settlement when cleanup itself is what unblocks the simulated tool.
+	// Repeat presses — through the same entry and/or the session-level entry —
+	// are idempotent: same level, same deadline, exactly ONE TurnCancelling
+	// emit, and no premature force. Reverting the controller to click-driven
+	// escalation turns the level/deadline checks below red (破坏即红).
+	armedDeadline := st.StopDeadlineUnix
+	for i := 0; i < 2; i++ {
+		var repeatErr error
+		if sessionRepeat && i == 1 {
+			repeatErr = app.CancelStopForTab(tab.ID)
+		} else {
+			repeatErr = app.InterruptTurnForTab(tab.ID, turnID)
+		}
+		if repeatErr != nil {
+			t.Fatalf("repeat press %d: %v", i+1, repeatErr)
+		}
+		if now := ctrl.RuntimeStatus(); now.StopLevel != control.StopLevelNormal || now.StopDeadlineUnix != armedDeadline {
+			t.Fatalf("repeat press %d escalated or re-armed: level=%d deadline=%d, want level=%d deadline=%d",
+				i+1, now.StopLevel, now.StopDeadlineUnix, control.StopLevelNormal, armedDeadline)
+		}
+		select {
+		case <-agent.StopForceDone(runner.bodyCtx):
+			t.Fatal("a repeat press must never fire the executor force signal")
+		default:
+		}
+	}
+	if cancels != 1 {
+		t.Fatalf("%d TurnCancelling emits for one stop with idempotent repeats, want exactly 1", cancels)
+	}
+
+	// Release only after observing the idempotent repeats. A wait before
+	// cleanup cannot prove settlement when cleanup itself is what unblocks
+	// the simulated tool.
 	release()
-	deadline := time.After(5 * time.Second)
+	settle := time.After(5 * time.Second)
 	select {
 	case <-done:
-	case <-deadline:
+	case <-settle:
 		t.Fatal("turn did not finish after the wedged tool returned")
 	}
 	if boundary, pending := ctrl.TurnFinishingDone(); pending {
 		select {
 		case <-boundary:
-		case <-deadline:
+		case <-settle:
 			t.Fatal("turn settlement stalled after TurnDone")
 		}
 	}
@@ -433,16 +447,16 @@ func testStopEscalationLevels(t *testing.T, sessionThird bool) {
 	tick := time.NewTicker(5 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		st := ctrl.RuntimeStateSnapshot()
-		if !st.Running && st.Phase == "idle" {
-			if st.CancelRequested || st.StopLevel != control.StopLevelNone || st.StopDeadlineUnix != 0 {
-				t.Fatalf("idle projection retained cancel=%v level=%d deadline=%d", st.CancelRequested, st.StopLevel, st.StopDeadlineUnix)
+		snap := ctrl.RuntimeStateSnapshot()
+		if !snap.Running && snap.Phase == "idle" {
+			if snap.CancelRequested || snap.StopLevel != control.StopLevelNone || snap.StopDeadlineUnix != 0 {
+				t.Fatalf("idle projection retained cancel=%v level=%d deadline=%d", snap.CancelRequested, snap.StopLevel, snap.StopDeadlineUnix)
 			}
 			break
 		}
 		select {
-		case <-deadline:
-			t.Fatalf("released turn did not settle: phase=%s running=%v", st.Phase, st.Running)
+		case <-settle:
+			t.Fatalf("released turn did not settle: phase=%s running=%v", snap.Phase, snap.Running)
 		case <-tick.C:
 		}
 	}

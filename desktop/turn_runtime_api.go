@@ -141,8 +141,9 @@ var errTurnNotRunning = &inboxCodedError{code: "turn_not_running", cause: errors
 
 var errStopTurnChanged = &inboxCodedError{code: "turn_changed", cause: errors.New("the requested turn is no longer active")}
 
-// InterruptTurnForTab advances the same three levels as CancelStopForTab,
-// but never converts a stale turn button into an untargeted session stop.
+// InterruptTurnForTab rides the same idempotent single-stop entry as
+// CancelStopForTab (tl2567), but never converts a stale turn button into an
+// untargeted session stop.
 func (a *App) InterruptTurnForTab(tabID, turnID string) error {
 	turnID = strings.TrimSpace(turnID)
 	target, err := a.desktopStopTarget(tabID, turnID)

@@ -9,15 +9,14 @@ import (
 )
 
 // P16（0119 现场「ask 无弹窗 + 连点终止无效」）交叉验收：turn 卡在 Ask 等待里
-// 时，P7 三级终止必须覆盖——第一次点击（L1 优雅取消）就要打断 ask 等待并把
-// 挂起问题从重放快照里撤下（终止后重连不得复活死问题卡片）；终止后若 turn
-// 迟迟不退出，升级链照常武装（L1 无倒计时）；turn 真正结束后状态归零。此前
-// P7 测试只压「忽略取消的假 turn」、ask 测试只压裸 ctx cancel，这个交叉点
-// （真实 ask 等待 × 停止按钮入口）没有钉子。
+// 时，停止必须覆盖——一次点击（tl2567 单次停止）就要打断 ask 等待并把挂起
+// 问题从重放快照里撤下（终止后重连不得复活死问题卡片）；停止后若 turn 迟迟
+// 不退出，单一自动收尾期限照常武装；turn 真正结束后状态归零。重复点击是
+// 幂等读，不再有第二次取消。
 
-// stopAskEscalationFixture 启动一个卡在 c.Ask(ctx, …) 里的 turn：ctx 即 P7
+// stopAskEscalationFixture 启动一个卡在 c.Ask(ctx, …) 里的 turn：ctx 即停止
 // 取消链上的 turn ctx，与桌面现场同构。返回 release 供测试放行 turn 体
-// （模拟收尾缓慢），以便确定性断言升级状态；清理兜底防 goroutine 泄漏。
+// （模拟收尾缓慢），以便确定性断言停止状态；清理兜底防 goroutine 泄漏。
 func stopAskEscalationFixture(t *testing.T) (*Controller, *askProbeSink, <-chan error, func()) {
 	t.Helper()
 	sink := &askProbeSink{}
@@ -59,9 +58,9 @@ func waitProbeAsks(t *testing.T, sink *askProbeSink, want int) {
 }
 
 // 一次点击即打断 ask 等待：Ask 以 ctx 错误返回、挂起问题撤出重放快照、
-// 升级链武装在 L1；turn 结束后状态归零。
+// 单一收尾期限武装；turn 结束后状态归零。
 func TestCancelStopInterruptsAskWait(t *testing.T) {
-	shrinkStopEscalationForTest(t, time.Hour, time.Hour) // 只测按压升级，不要保底定时器抢戏
+	shrinkStopFinalizeForTest(t, time.Hour) // 只测停止本体，不要保底定时器抢戏
 	c, sink, errc, release := stopAskEscalationFixture(t)
 
 	// 面板链前半段：AskRequest 已发出（前端有卡可弹）、问题在重放快照里。
@@ -70,7 +69,7 @@ func TestCancelStopInterruptsAskWait(t *testing.T) {
 		t.Fatalf("snapshot listed %d pending ask(s), want the live question replayable", len(pending))
 	}
 
-	// 现场动作：终止按钮第一下（L1）。
+	// 现场动作：终止按钮一下（tl2567 单次停止）。
 	c.CancelStop()
 	select {
 	case err := <-errc:
@@ -78,7 +77,7 @@ func TestCancelStopInterruptsAskWait(t *testing.T) {
 			t.Fatalf("Ask returned %v, want context.Canceled — the stop press did not reach the ask wait", err)
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("the first stop press did not interrupt the ask wait; the turn stayed blocked")
+		t.Fatal("the stop press did not interrupt the ask wait; the turn stayed blocked")
 	}
 
 	// 终止后不得有僵尸问题：快照清空，重放静默（0119 的「终止后仍卡死」反向面）。
@@ -91,12 +90,12 @@ func TestCancelStopInterruptsAskWait(t *testing.T) {
 		t.Fatalf("replay re-emitted asks after termination (%d total), want the cancelled question to stay dead", asks)
 	}
 
-	// turn 体仍占位：升级链必须武装在 L1（保底方向正确）。
-	if st := waitStopLevel(t, c, StopLevelNormal, time.Second); st.StopDeadlineUnix != 0 {
-		t.Fatalf("L1 must not carry a countdown deadline, got %d", st.StopDeadlineUnix)
+	// turn 体仍占位：单一收尾期限必须武装（带未来截止，不再是旧 L1 的无期限）。
+	if st := waitStopLevel(t, c, StopLevelNormal, time.Second); st.StopDeadlineUnix <= time.Now().Unix() {
+		t.Fatalf("the stop must arm a future auto-finalization deadline, got %d", st.StopDeadlineUnix)
 	}
 
-	// 放行 turn 体：正常收尾后升级状态归零，下一次停止重新从 L1 开始。
+	// 放行 turn 体：正常收尾后停止状态归零，下一次停止重新开始。
 	release()
 	deadline := time.After(2 * time.Second)
 	for {
@@ -105,7 +104,7 @@ func TestCancelStopInterruptsAskWait(t *testing.T) {
 		}
 		select {
 		case <-deadline:
-			t.Fatalf("stop level = %d after the turn finished, want the escalation reset to none", c.RuntimeStatus().StopLevel)
+			t.Fatalf("stop level = %d after the turn finished, want the stop state reset to none", c.RuntimeStatus().StopLevel)
 		default:
 			time.Sleep(5 * time.Millisecond)
 		}
@@ -115,7 +114,7 @@ func TestCancelStopInterruptsAskWait(t *testing.T) {
 // ask 还在排队（前面压着另一个未答 prompt）时点终止：等待同样要被打断，
 // 排队登记撤干净、prompt 锁不泄漏。
 func TestCancelStopInterruptsQueuedAsk(t *testing.T) {
-	shrinkStopEscalationForTest(t, time.Hour, time.Hour)
+	shrinkStopFinalizeForTest(t, time.Hour)
 	shortenPromptQueueNotice(t)
 	sink := &askProbeSink{}
 	c := New(Options{Sink: sink, SessionDir: t.TempDir()})
@@ -149,7 +148,7 @@ func TestCancelStopInterruptsQueuedAsk(t *testing.T) {
 		t.Fatalf("queued ask emitted %d AskRequest event(s), want it held until its turn", asks)
 	}
 
-	// 终止按钮第一下：排队中的 ask 也要被放出来。
+	// 终止按钮一下：排队中的 ask 也要被放出来。
 	c.CancelStop()
 	select {
 	case err := <-errc:

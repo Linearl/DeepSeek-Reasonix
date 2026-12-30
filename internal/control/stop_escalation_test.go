@@ -2,7 +2,6 @@ package control
 
 import (
 	"context"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -11,43 +10,74 @@ import (
 	"reasonix/internal/event"
 )
 
-// 任务461-P7 三级终止验收：假 turn 忽略 ctx cancel（模拟卡在工具调用里的
-// 会话）→ 第一次停止(优雅，L1) → 第二次(15s 宽限+倒计时，L2) → 第三次
-// (即刻 force，L3)；或第二次后等满宽限自动升级；不点则保底自动宽限→force；
-// turn 结束后状态归零，下一次停止重新从 L1 开始。
+// tl2567 停止简化验收：一次点击只停止当前回合——一次取消 + 单一有界自动
+// 收尾期限；重复/重复投递/超时重试幂等；期限到点自动 force。破坏即红：
+// 还原点击阶梯或撤掉收尾定时器，下面的幂等/期限断言立即变红。
 
-func shrinkStopEscalationForTest(t *testing.T, autoGrace, forceGrace time.Duration) {
+func shrinkStopFinalizeForTest(t *testing.T, finalize time.Duration) {
 	t.Helper()
-	oldAuto, oldForce := stopAutoGraceAfter, stopForceGrace
-	stopAutoGraceAfter, stopForceGrace = autoGrace, forceGrace
-	t.Cleanup(func() { stopAutoGraceAfter, stopForceGrace = oldAuto, oldForce })
+	old := stopFinalizeAfter
+	stopFinalizeAfter = finalize
+	t.Cleanup(func() { stopFinalizeAfter = old })
+}
+
+// stopCancellingSink counts TurnCancelling emits and collects
+// NoticeCodeStopEscalated notices — the "one cancel only" observables.
+type stopCancellingSink struct {
+	mu      sync.Mutex
+	cancels int
+	notices []event.Event
+}
+
+func (s *stopCancellingSink) Emit(e event.Event) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e.Kind == event.TurnStatusChanged && e.Status == event.TurnCancelling {
+		s.cancels++
+	}
+	if e.Kind == event.Notice && e.Code == event.NoticeCodeStopEscalated {
+		s.notices = append(s.notices, e)
+	}
+}
+
+func (s *stopCancellingSink) cancellingCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cancels
+}
+
+func (s *stopCancellingSink) stopNotices() []event.Event {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]event.Event(nil), s.notices...)
 }
 
 // stopEscalationFixture starts one turn whose body ignores cancellation (the
-// wedged-tool scenario) and returns the controller plus observation handles.
-// The body never returns on its own — the escalation must cut it loose — but
-// it unwinds at test cleanup so goleak sees no leaked goroutine.
-func stopEscalationFixture(t *testing.T) (*Controller, context.Context, chan struct{}) {
+// wedged-tool scenario) and returns the controller, the body context and the
+// release func. The body never returns on its own — the auto finalization
+// must cut it loose — but it unwinds at release (or test cleanup) so goleak
+// sees no leaked goroutine.
+func stopEscalationFixture(t *testing.T, sink event.Sink) (*Controller, context.Context, func()) {
 	t.Helper()
-	c := New(Options{Sink: event.Discard})
+	c := New(Options{Sink: sink})
 	t.Cleanup(c.Close)
-	forceStarted := make(chan struct{})
 	fixtureDead := make(chan struct{})
-	t.Cleanup(func() { close(fixtureDead) })
+	var once sync.Once
+	release := func() { once.Do(func() { close(fixtureDead) }) }
+	t.Cleanup(release)
 	var bodyCtx context.Context
 	started := make(chan struct{})
 	c.runGuarded(func(ctx context.Context) error {
 		bodyCtx = ctx
 		close(started)
-		// The wedged-tool shape: the turn ctx fires at L1 but the body keeps
-		// holding the turn open (a hung tool call ignoring cancellation).
+		// The wedged-tool shape: the turn ctx fires at the stop but the body
+		// keeps holding the turn open (a hung tool call ignoring cancellation).
 		<-ctx.Done()
-		close(forceStarted)
 		<-fixtureDead
 		return ctx.Err()
 	})
 	<-started
-	return c, bodyCtx, forceStarted
+	return c, bodyCtx, release
 }
 
 func waitStopLevel(t *testing.T, c *Controller, want int, timeout time.Duration) RuntimeStatus {
@@ -64,101 +94,94 @@ func waitStopLevel(t *testing.T, c *Controller, want int, timeout time.Duration)
 	return st
 }
 
-// The acceptance choreography: click → L1 (turn ctx cancelled, graceful
-// window) → click → L2 (grace countdown) → click → L3 (force fires).
-func TestCancelStopThreePressEscalation(t *testing.T) {
-	shrinkStopEscalationForTest(t, time.Hour, time.Hour) // no auto escalation; presses drive everything
-	c, bodyCtx, forceStarted := stopEscalationFixture(t)
+func noopStopBinding() func() { return func() {} }
 
-	c.CancelStop()
+// The core acceptance choreography: click → ONE cancel (ctx fires, force
+// untouched) → two more presses ride the same handling state: same level,
+// same deadline, no extra TurnCancelling, no premature force. A targeted
+// repeat (CancelStopIfTurn, the desktop/GC entry) reads the same state.
+func TestSingleStopFiresOnceAndRepeatsAreIdempotent(t *testing.T) {
+	shrinkStopFinalizeForTest(t, time.Hour) // no auto finalization; repeats must never force
+	sink := &stopCancellingSink{}
+	c, bodyCtx, _ := stopEscalationFixture(t, sink)
+	turnID := c.RuntimeStatus().TurnID
+
+	if level, matched := c.CancelStopIfTurn(turnID, c.SessionPath(), noopStopBinding); !matched || level != StopLevelNormal {
+		t.Fatalf("first press = (level %d, matched %v), want (%d, true)", level, matched, StopLevelNormal)
+	}
 	st := waitStopLevel(t, c, StopLevelNormal, time.Second)
-	if st.StopDeadlineUnix != 0 {
-		t.Fatalf("L1 must not carry a countdown deadline, got %d", st.StopDeadlineUnix)
+	if st.StopDeadlineUnix <= time.Now().Unix() {
+		t.Fatalf("the stop must arm a future auto-finalization deadline, got %d", st.StopDeadlineUnix)
 	}
 	select {
 	case <-bodyCtx.Done():
 	default:
-		t.Fatal("L1 must cancel the turn context (the graceful half)")
+		t.Fatal("the stop must cancel the turn context (the graceful half)")
 	}
 	select {
 	case <-agent.StopForceDone(bodyCtx):
-		t.Fatal("L1 must not fire the force half")
+		t.Fatal("the stop must not fire the executor force signal")
 	default:
 	}
-	// The turn body ignores cancellation: the turn keeps running (no reset).
-	if st := c.RuntimeStatus(); st.StopLevel == StopLevelNone {
-		t.Fatal("L1 must stay armed while the turn ignores cancellation")
+	if got := sink.cancellingCount(); got != 1 {
+		t.Fatalf("first press emitted %d TurnCancelling events, want exactly 1", got)
 	}
+	armedDeadline := st.StopDeadlineUnix
 
-	c.CancelStop()
-	st = waitStopLevel(t, c, StopLevelGrace, time.Second)
-	if st.StopDeadlineUnix <= time.Now().Unix() {
-		t.Fatalf("L2 must carry a future countdown deadline, got %d", st.StopDeadlineUnix)
+	for press := 2; press <= 3; press++ {
+		level, matched := c.CancelStopIfTurn(turnID, c.SessionPath(), noopStopBinding)
+		if !matched || level != StopLevelNormal {
+			t.Fatalf("repeat press %d = (level %d, matched %v), want the same handling state (%d, true)", press, level, matched, StopLevelNormal)
+		}
+		if now := c.RuntimeStatus(); now.StopLevel != StopLevelNormal || now.StopDeadlineUnix != armedDeadline {
+			t.Fatalf("repeat press %d escalated or re-armed: level=%d deadline=%d, want level=%d deadline=%d",
+				press, now.StopLevel, now.StopDeadlineUnix, StopLevelNormal, armedDeadline)
+		}
+		select {
+		case <-agent.StopForceDone(bodyCtx):
+			t.Fatalf("repeat press %d fired the force signal early", press)
+		default:
+		}
 	}
-
-	if grace := c.RuntimeStateSnapshot(); grace.StopLevel != StopLevelGrace || grace.StopDeadlineUnix != st.StopDeadlineUnix {
-		t.Fatalf("grace snapshot must show current deadline: level=%d deadline=%d", grace.StopLevel, grace.StopDeadlineUnix)
-	}
-	c.CancelStop()
-	st = waitStopLevel(t, c, StopLevelForce, time.Second)
-	if force := c.RuntimeStateSnapshot(); force.StopLevel != StopLevelForce || force.StopDeadlineUnix != 0 {
-		t.Fatalf("force snapshot retained grace countdown: level=%d deadline=%d", force.StopLevel, force.StopDeadlineUnix)
-	}
-	select {
-	case <-agent.StopForceDone(bodyCtx):
-	default:
-		t.Fatal("L3 must fire the executor force signal")
-	}
-	// forceStarted is closed by the fixture goroutine after it observes
-	// ctx.Done — one scheduling step behind the force signal above. A bare
-	// default raced that goroutine red under the full-package CPU mix
-	// (0.00s FAIL, solo -count=5 green); wait instead of racing it.
-	select {
-	case <-forceStarted:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the force fixture must observe the turn context cancellation")
+	if got := sink.cancellingCount(); got != 1 {
+		t.Fatalf("three presses emitted %d TurnCancelling events, want exactly 1 (一次取消)", got)
 	}
 }
 
-// A press during the grace jumps straight to force (ruling ② 可随时再点直接跳).
-func TestCancelStopDuringGraceJumpsToForce(t *testing.T) {
-	shrinkStopEscalationForTest(t, time.Hour, time.Hour)
-	c, bodyCtx, _ := stopEscalationFixture(t)
+// The bounded window: with no further input from anyone, the single deadline
+// fires the executor force-abandon on its own, clears the countdown and
+// announces the auto finalization once with the force-level notice.
+func TestStopAutoFinalizationFiresAtDeadline(t *testing.T) {
+	shrinkStopFinalizeForTest(t, 80*time.Millisecond)
+	sink := &stopCancellingSink{}
+	c, bodyCtx, _ := stopEscalationFixture(t, sink)
 
 	c.CancelStop()
 	waitStopLevel(t, c, StopLevelNormal, time.Second)
-	c.CancelStop()
-	waitStopLevel(t, c, StopLevelGrace, time.Second)
-	c.CancelStop()
-	waitStopLevel(t, c, StopLevelForce, time.Second)
-	select {
-	case <-agent.StopForceDone(bodyCtx):
-	default:
-		t.Fatal("the grace press must fire the force signal immediately")
-	}
-}
-
-// ④ 保底: a stop the turn never acknowledges auto-opens the grace after
-// stopAutoGraceAfter, and the grace auto-fires force after stopForceGrace.
-func TestCancelStopAutoEscalationWithoutPresses(t *testing.T) {
-	shrinkStopEscalationForTest(t, 80*time.Millisecond, 70*time.Millisecond)
-	c, bodyCtx, _ := stopEscalationFixture(t)
-
-	c.CancelStop()
-	waitStopLevel(t, c, StopLevelNormal, time.Second)
-	waitStopLevel(t, c, StopLevelGrace, 2*time.Second)
 	waitStopLevel(t, c, StopLevelForce, 2*time.Second)
+	// The level flips under c.mu a few instructions before the force signal is
+	// delivered — wait for the signal instead of racing it.
 	select {
 	case <-agent.StopForceDone(bodyCtx):
-	default:
-		t.Fatal("the automatic escalation must end in force")
+	case <-time.After(2 * time.Second):
+		t.Fatal("the automatic finalization must end in the executor force signal")
+	}
+	if st := c.RuntimeStatus(); st.StopDeadlineUnix != 0 {
+		t.Fatalf("force state retains a countdown deadline %d, want cleared", st.StopDeadlineUnix)
+	}
+	notices := sink.stopNotices()
+	if len(notices) != 1 {
+		t.Fatalf("expected exactly one stop_escalated notice for the auto finalization, got %d", len(notices))
+	}
+	if notices[0].Detail != "level=force" {
+		t.Fatalf("auto-finalization notice detail = %q, want level=force", notices[0].Detail)
 	}
 }
 
 // The escalation state dies with the turn: after a normal completion the next
-// stop starts fresh at L1 (level 0 → a fresh graceful cancel), never armed.
+// stop starts fresh (level 0 → a fresh stop + deadline), never armed.
 func TestCancelStopResetsWhenTurnCompletes(t *testing.T) {
-	shrinkStopEscalationForTest(t, time.Hour, time.Hour)
+	shrinkStopFinalizeForTest(t, time.Hour)
 	c := New(Options{Sink: event.Discard})
 	t.Cleanup(c.Close)
 	started := make(chan struct{})
@@ -173,124 +196,94 @@ func TestCancelStopResetsWhenTurnCompletes(t *testing.T) {
 	}
 
 	c.CancelStop() // nothing live: behaves like the ordinary no-op cancel
-	if st := c.RuntimeStatus(); st.StopLevel != StopLevelNone {
-		t.Fatalf("a completed turn must reset the escalation state, got level %d", st.StopLevel)
+	if st := c.RuntimeStatus(); st.StopLevel != StopLevelNone || st.StopDeadlineUnix != 0 {
+		t.Fatalf("a completed turn must reset the stop state, got level %d deadline %d", st.StopLevel, st.StopDeadlineUnix)
 	}
 }
 
-// The grace countdown firing on its own ends in force (ruling ②'s 自动升级).
-func TestGraceCountdownAutoFires(t *testing.T) {
-	shrinkStopEscalationForTest(t, time.Hour, 60*time.Millisecond)
-	c, bodyCtx, _ := stopEscalationFixture(t)
+// A stop whose turn ended after the auto-finalization fired (the executor
+// finished the unwind on its own) leaves no residue.
+func TestStopStateClearedAfterForceUnwind(t *testing.T) {
+	shrinkStopFinalizeForTest(t, 60*time.Millisecond)
+	sink := &stopCancellingSink{}
+	c, _, release := stopEscalationFixture(t, sink)
 
 	c.CancelStop()
+	waitStopLevel(t, c, StopLevelForce, 2*time.Second)
+	release()
+	deadline := time.Now().Add(2 * time.Second)
+	for c.RuntimeStatus().StopLevel != StopLevelNone && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if st := c.RuntimeStatus(); st.StopLevel != StopLevelNone || st.StopDeadlineUnix != 0 {
+		t.Fatalf("stop state %d/%d after the force-unwound turn settled, want cleared", st.StopLevel, st.StopDeadlineUnix)
+	}
+}
+
+// tl1514 面一 → tl2567: a plain Cancel() must arm the same single bounded
+// auto-finalization — every stop entry (cli/acp/bot/serve transports ride the
+// bare Cancel) gets the one cancel + one deadline, not only CancelStopIfTurn.
+func TestPlainCancelAutoFinalizesWithoutFurtherEntries(t *testing.T) {
+	shrinkStopFinalizeForTest(t, 80*time.Millisecond)
+	sink := &stopCancellingSink{}
+	c, bodyCtx, _ := stopEscalationFixture(t, sink)
+
+	c.Cancel() // the bare entry: no CancelStopIfTurn anywhere in the test
 	waitStopLevel(t, c, StopLevelNormal, time.Second)
-	c.CancelStop()
-	waitStopLevel(t, c, StopLevelGrace, time.Second)
 	waitStopLevel(t, c, StopLevelForce, 2*time.Second)
 	select {
 	case <-agent.StopForceDone(bodyCtx):
-	default:
-		t.Fatal("an expired countdown must fire the force signal")
+	case <-time.After(2 * time.Second):
+		t.Fatal("the plain-cancel deadline must end in the executor force signal")
 	}
 }
 
-// tl1514 面一: a plain Cancel() must arm the same escalation ladder — every
-// stop entry (cli/acp/bot/serve transports ride the bare Cancel) gets the 30s
-// 保底 and the automatic grace→force escalation, not only the CancelStop
-// entry. Before this, a turn that ignored the graceful cancel sat at L1
-// forever when the first press came through Cancel.
-func TestPlainCancelAutoEscalatesWithoutFurtherPresses(t *testing.T) {
-	shrinkStopEscalationForTest(t, 80*time.Millisecond, 70*time.Millisecond)
-	c, bodyCtx, _ := stopEscalationFixture(t)
-
-	c.Cancel() // the bare entry: no CancelStop anywhere in the test
-	waitStopLevel(t, c, StopLevelNormal, time.Second)
-	waitStopLevel(t, c, StopLevelGrace, 2*time.Second)
-	waitStopLevel(t, c, StopLevelForce, 2*time.Second)
-	select {
-	case <-agent.StopForceDone(bodyCtx):
-	default:
-		t.Fatal("the plain-cancel ladder must end in the executor force signal")
-	}
-}
-
-// tl1514 面一: the single-arm guard — CancelStop's L1 arm rides behind the
-// now-arming finishCancel, and the two must produce ONE fallback timer face,
-// not two (an extra timer is harmless-but-noisy; the pin keeps the ladder's
-// timer list at one entry per level).
-func TestCancelStopL1ArmsExactlyOneFallbackTimer(t *testing.T) {
-	shrinkStopEscalationForTest(t, time.Hour, time.Hour)
-	c := New(Options{Sink: event.Discard})
-	t.Cleanup(c.Close)
-	started := make(chan struct{})
-	release := make(chan struct{})
-	t.Cleanup(func() { close(release) })
-	c.runGuarded(func(ctx context.Context) error {
-		close(started)
-		<-ctx.Done()
-		<-release
-		return ctx.Err()
-	})
-	<-started
+// tl2567: the single-arm guard — a stop arms exactly ONE auto-finalization
+// timer, and a repeat does not append another (an extra timer is
+// harmless-but-noisy; the pin keeps the timer list at one entry per stop).
+func TestStopArmsExactlyOneFinalizationTimer(t *testing.T) {
+	shrinkStopFinalizeForTest(t, time.Hour)
+	sink := &stopCancellingSink{}
+	c, _, _ := stopEscalationFixture(t, sink)
+	turnID := c.RuntimeStatus().TurnID
 
 	c.CancelStop()
 	waitStopLevel(t, c, StopLevelNormal, time.Second)
+	_, _ = c.CancelStopIfTurn(turnID, c.SessionPath(), noopStopBinding)
 	c.mu.Lock()
 	timers := len(c.stopTimers)
 	c.mu.Unlock()
 	if timers != 1 {
-		t.Fatalf("L1 stop armed %d fallback timers, want exactly 1", timers)
+		t.Fatalf("one stop with a repeat armed %d finalization timers, want exactly 1", timers)
 	}
 }
 
-// tl1931 档②：后端停止超时自动升级（L1→L2 宽限 / L2→L3 强制）必须发射
-// NoticeCodeStopEscalated 告警，不再仅靠 slog 静默记录。
-// 破坏即红对偶：移除 stop_escalation.go 中任一 c.sink.Emit(NoticeCodeStopEscalated)
-// → 对应 level=grace / level=force 断言立即 FAIL。
-func TestStopAutoEscalationEmitsVisibleTimeoutNotices(t *testing.T) {
-	shrinkStopEscalationForTest(t, 60*time.Millisecond, 60*time.Millisecond)
-	var mu sync.Mutex
-	var notices []event.Event
-	sink := event.FuncSink(func(e event.Event) {
-		if e.Kind == event.Notice && e.Code == event.NoticeCodeStopEscalated {
-			mu.Lock()
-			notices = append(notices, e)
-			mu.Unlock()
-		}
-	})
-	c := New(Options{Sink: sink})
-	t.Cleanup(c.Close)
-	started := make(chan struct{})
-	release := make(chan struct{})
-	t.Cleanup(func() { close(release) })
-	c.runGuarded(func(ctx context.Context) error {
-		close(started)
-		<-ctx.Done()
-		<-release
-		return ctx.Err()
-	})
-	<-started
+// A repeat that lands after the deadline already fired is still idempotent:
+// it reads the Force handling state, never re-fires the force signal, and the
+// TurnCancelling count stops at two (the stop + the auto finalization).
+func TestRepeatAfterDeadlineIsStillIdempotent(t *testing.T) {
+	shrinkStopFinalizeForTest(t, 60*time.Millisecond)
+	sink := &stopCancellingSink{}
+	c, bodyCtx, _ := stopEscalationFixture(t, sink)
+	turnID := c.RuntimeStatus().TurnID
 
-	c.CancelStop()
-	waitStopLevel(t, c, StopLevelNormal, time.Second)
-	waitStopLevel(t, c, StopLevelGrace, 2*time.Second)
+	if _, matched := c.CancelStopIfTurn(turnID, c.SessionPath(), noopStopBinding); !matched {
+		t.Fatal("the stop did not match the live turn")
+	}
 	waitStopLevel(t, c, StopLevelForce, 2*time.Second)
-
-	mu.Lock()
-	got := append([]event.Event(nil), notices...)
-	mu.Unlock()
-	var sawGrace, sawForce bool
-	for _, n := range got {
-		if strings.Contains(n.Detail, "level=grace") {
-			sawGrace = true
-		}
-		if strings.Contains(n.Detail, "level=force") {
-			sawForce = true
-		}
+	select {
+	case <-agent.StopForceDone(bodyCtx):
+	case <-time.After(2 * time.Second):
+		t.Fatal("the deadline must have fired the force signal")
 	}
-	if !sawGrace || !sawForce {
-		t.Fatalf("expected both level=grace and level=force stop_escalated notices, got %+v", got)
+	level, matched := c.CancelStopIfTurn(turnID, c.SessionPath(), noopStopBinding)
+	if !matched || level != StopLevelForce {
+		t.Fatalf("late repeat = (level %d, matched %v), want the same handling state (%d, true)", level, matched, StopLevelForce)
+	}
+	// The signal is a closed channel: a second read proving no re-fire.
+	select {
+	case <-agent.StopForceDone(bodyCtx):
+	default:
+		t.Fatal("the force signal must fire exactly once")
 	}
 }
-

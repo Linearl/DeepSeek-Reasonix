@@ -1,17 +1,7 @@
 import { CODE_PREFIX, isTurnNotRunning } from "./inboxError";
-import type { AppBindings } from "./bridge";
 
-// Let the composer show errors on a second or third press. Do not turn a
-// targeted escalation into a session-level stop when its endpoint is absent.
-export async function escalateStop(
-  app: Pick<AppBindings, "CancelStopForTab" | "InterruptTurnForTab">,
-  tabId?: string, turnId?: string,
-): Promise<void> {
-  if (!tabId) return;
-  if (!turnId) return app.CancelStopForTab?.(tabId);
-  if (!app.InterruptTurnForTab) throw new Error(`${CODE_PREFIX}turn_changed`);
-  return app.InterruptTurnForTab(tabId, turnId);
-}
+// tl2567 停止简化: the escalation press route (escalateStop) is retired —
+// every stop click rides the one idempotent entry (requestInboxCancel below).
 
 export type InboxCancelReceipt = {
   discardedItemIds: string[];

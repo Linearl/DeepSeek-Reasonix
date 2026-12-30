@@ -806,23 +806,16 @@ func (a *App) LookupInboxFollowupForTarget(target InboxTargetView, key string) (
 }
 
 // healInboxDispatchAfterStaleAuthority applies the tl1296 inbox heal contract
-// to a surface whose dispatch leg just ran:
-//
-//  1. probe the write-authority verdict the dispatch leg hit — the refusal
-//     surfaces only as a transcript notice, never as the surface method's
-//     error, so the probe is the only reliable classifier (the same
-//     void-contract shape tl1342 probes after Submit*);
-//  2. a healthy verdict returns false with zero side effects — the probe is
-//     the only code path touched on the happy path;
-//  3. stale/missing → heal through the shared repair core (lease 可重取判据
-//     在 repairTabWriteAuthority 内：活 lease 重发一代，空闲锁才接管) and
-//     re-drive the queue head once on the fresh authority;
-//  4. a declined heal (live holder elsewhere, tab gone) returns false and
-//     keeps the pre-tl1296 behavior: the item stays queued behind the refusal
-//     notice and manual reopen remains the remedy.
-//
-// The report lets the caller decide whether to emit the stream correction:
-// only surfaces that can verify delivery (an explicit item id) should speak.
+// to a surface whose dispatch leg just ran: (1) probe the write-authority
+// verdict — the refusal surfaces only as a transcript notice, never as the
+// method's error, so the probe is the only reliable classifier (same
+// void-contract shape tl1342 probes after Submit*); (2) healthy → false with
+// zero side effects; (3) stale/missing → heal via the shared repair core
+// (lease 可重取判据在 repairTabWriteAuthority：活 lease 重发一代，空闲锁才
+// 接管) and re-drive the queue head once; (4) declined heal (live holder
+// elsewhere, tab gone) → false, item stays queued behind the refusal notice
+// and manual reopen remains the remedy. Returns whether the caller should
+// emit the stream correction (only surfaces verifying delivery speak).
 func (a *App) healInboxDispatchAfterStaleAuthority(tabID string, ctrl control.SessionAPI) bool {
 	if !submissionRefusedByStaleWriteAuthority(ctrl) {
 		return false
@@ -1409,8 +1402,7 @@ func (a *App) beginRuntimeTurn(tabID string, reclaim, detached bool, submissionI
 		// tl 1266 方向③: 前置实体校验。tab 声称延续的会话 .jsonl 查无（被删/
 		// 清理待执行/来自已销毁实例）时拒绝受理并给断开文案——在 ErrTurnRunning
 		// 判定之前拦截，消息才不会经降级链排进已死执行体的队列（20261030
-		// 用户实锤：点「继续」两次无反应）。重试循环的每个 continue 都会重新
-		// 解析 tab 并重过本检查。
+		// 用户实锤）。重试循环每个 continue 都重过本检查。
 		if err := a.sessionEntityAdmissionErrForTab(tab); err != nil {
 			return nil, nil, err
 		}
@@ -1652,12 +1644,10 @@ func (a *App) submitToTabResult(tabID, input string, fromBridge, classifyManagem
 	tab := admission.tab
 	a.ensureTabTopicIndexedForUserTurn(tab)
 	result := control.SubmitResult{Disposition: control.SubmitTurnStarted}
-	// tl2136：决策模式注入块已迁 system prompt 尾部恒注入（boot 两个组装点：
-	// boot 主路径 + 压缩后 memoryReload），提交路径不再前置任何块——消息侧
-	// arm/pending/CAS/rearm 状态机整套拆除，提交面回归纯 (input, input)。
-	// submitTurnBody submits the prepared (display, input) pair and harvests
-	// the admission receipt. Shared verbatim by the first attempt and the
-	// tl1342 retry so the two can never drift.
+	// tl2136：决策模式注入块已迁 system prompt 尾部恒注入，提交路径不再前置
+	// 任何块——提交面回归纯 (input, input)。submitTurnBody submits the
+	// prepared pair and harvests the admission receipt, shared verbatim by
+	// the first attempt and the tl1342 retry so the two can never drift.
 	submitTurnBody := func(c control.SessionAPI) {
 		if submitter, ok := c.(interface {
 			SubmitDisplayWithResult(display, input string) control.SubmitResult
@@ -1666,11 +1656,9 @@ func (a *App) submitToTabResult(tabID, input string, fromBridge, classifyManagem
 		} else {
 			c.SubmitDisplay(input, input)
 		}
-		// 任务900（上游 #9806/PR10781 语义）：受理锁释放后 tab 可能已换上重建后
-		// 的控制器，替换者不持有本次提交的 receipt。ctrl 是受理本提交的那个控制
-		// 器（beginTabTurn 返回），turn id 在 Submit 返回时已同步入账（spawnGuarded
-		// → prepareTurnAdmission → ledger.Begin），这里直接取走，调用方无需再向
-		// 重解析出的控制器查询。
+		// 任务900（上游 #9806/PR10781）：受理锁释放后 tab 可能已换上重建后的
+		// 控制器，替换者不持有 receipt。ctrl 是受理本提交的控制器（beginTabTurn
+		// 返回），turn id 在 Submit 返回时已同步入账，直接取走即可。
 		if result.TurnID == "" && firstSubmissionID(submissionID) != "" {
 			if admitted, ok := c.(interface{ TurnIDForSubmission(string) string }); ok {
 				result.TurnID = admitted.TurnIDForSubmission(firstSubmissionID(submissionID))
@@ -1686,12 +1674,11 @@ func (a *App) submitToTabResult(tabID, input string, fromBridge, classifyManagem
 	}
 	submitTurnBody(ctrl)
 	started := admission.finish(ctrl)
-	// tl1342: the UI send surface. A stale write authority made the gate drop
-	// this input before admission (a warn notice is all the void Submit*
-	// contract ever reports); heal through the 1311/1201 repair seam and rerun
-	// the exact submission once on a fresh admission. The retry deliberately
-	// happens AFTER finish released turnStartMu — the retry's own beginTabTurn
-	// re-occupies the sink reservation cancelTurnStart cleared.
+	// tl1342: a stale write authority dropped this input before admission (a
+	// warn notice is all the void Submit* contract reports); heal via the
+	// 1311/1201 repair seam and rerun once on a fresh admission — deliberately
+	// AFTER finish released turnStartMu, whose beginTabTurn re-occupies the
+	// sink reservation cancelTurnStart cleared.
 	a.retryTabTurnAfterStaleWriteAuthority(admission, ctrl, started, !fromBridge, submissionID, func(_ *tabTurnAdmission, c control.SessionAPI) {
 		submitTurnBody(c)
 	})
@@ -1919,40 +1906,53 @@ func (a *App) CancelTab(tabID string) {
 	}
 }
 
-// CancelStopForTab drives the 任务461-P7 three-level stop escalation for one
-// tab: each press advances one level (graceful cancel → force grace → force).
-// Controllers without the escalation half (older builds, fakes) fall back to
-// the ordinary cancel. tl1514 验收③: the fallback is announced, never silent —
-// a log-only degradation used to be indistinguishable from "escalation
-// delivered", so a wedged turn whose presses all degraded kept its L1
-// semantics with no trace naming why.
-// tl1931 档①: returns an error when no controller can receive the escalation
-// (another process owns the turn → owner_elsewhere; otherwise workspace not
-// ready) instead of silently swallowing the click as a no-op.
+// CancelStopForTab stops the turn live in this tab at press time (tl2567
+// 停止简化): the press pins the session, the tab binding and the live turn
+// exactly like the targeted InterruptTurnForTab/gateway stop — the old
+// unnumbered per-press escalation entry is retired. Repeats ride the same
+// idempotent controller entry (same handling state); a rotated turn is
+// refused (errStopTurnChanged), never chased. No controller → coded
+// owner_elsewhere/workspace errors (tl1931); legacy entry or announced
+// plain-cancel fallback otherwise (tl1514).
 func (a *App) CancelStopForTab(tabID string) error {
 	tab, ctrl := a.tabAndCtrlByID(tabID)
 	if ctrl == nil {
 		if work := a.ActiveWorkForTab(tabID); work.Running || work.Cancellable || len(work.Jobs) > 0 {
-			// owner_elsewhere rides the same coded-error contract
-			// inboxCancel.ts already decodes ("stop it there, or wait").
+			// The coded-error contract inboxCancel.ts decodes.
 			return &inboxCodedError{code: "owner_elsewhere", cause: errors.New("session is running in another process")}
 		}
 		return a.workspaceNotReadyErr(tab)
 	}
-	if esc, ok := ctrl.(interface{ CancelStop() }); ok {
-		esc.CancelStop()
+	if targeted, ok := ctrl.(boundStopController); ok {
+		turnID := strings.TrimSpace(ctrl.RuntimeStatus().TurnID)
+		if turnID == "" {
+			// No live turn: the controller's coded no-op receipt.
+			if noTurn, ok := ctrl.(interface{ CancelStop() }); ok {
+				noTurn.CancelStop()
+				return nil
+			}
+			ctrl.Cancel()
+			return nil
+		}
+		target, err := a.desktopStopTarget(tabID, turnID)
+		if err != nil {
+			return err
+		}
+		if _, matched := targeted.CancelStopIfTurn(turnID, target.path, func() func() {
+			return target.lockStopBinding(a, tabID)
+		}); !matched {
+			return errStopTurnChanged
+		}
 		return nil
 	}
-	// tl1999 (CodeQL go/clear-text-logging #347): the controller object graph
-	// is modeled as sensitive-carrying (the APIKeyEnv field write in
-	// internal/cli repairInvalidProviderKeyEnvs taints the whole struct — the
-	// query's "tainted write taints the entire struct" step), and fmt.Sprintf
-	// is a taint passthrough regardless of the %T verb, so the old
-	// fmt.Sprintf("%T", ctrl) kept a live flow to the logger sink and the
-	// inline // codeql[...] suppression comment is not honored for this
-	// query. controllerFamilyForLog emits string literals only — there is no
-	// data-flow edge from ctrl into its result — so the source→sink path is
-	// cut instead of annotated.
+	if legacy, ok := ctrl.(interface{ CancelStop() }); ok {
+		legacy.CancelStop()
+		return nil
+	}
+	// tl1999 (CodeQL go/clear-text-logging #347): the controller graph is
+	// sensitive-carrying (the APIKeyEnv write in internal/cli taints the whole
+	// struct), fmt.Sprintf is a taint passthrough, so %T would keep a live
+	// source→sink flow; controllerFamilyForLog emits string literals only.
 	slog.Warn("desktop: escalation interface missing; stop fell back to the plain cancel (tl1514 验收③)",
 		"tab_id", tabID,
 		"controller_family", controllerFamilyForLog(ctrl),
@@ -1962,9 +1962,9 @@ func (a *App) CancelStopForTab(tabID string) error {
 }
 
 // CancelTabWithResult stops whatever runs in this tab and reports the outcome.
-// A tab whose controller is absent but whose active work is visible still has
-// a running turn — it belongs to another process (heartbeat, serve pool, a
-// second writer), so the frontend says so rather than reporting a failure.
+// A controller-less tab whose active work is visible still has a running turn
+// (heartbeat, serve pool, a second writer) — the frontend says so instead of
+// reporting a failure.
 func (a *App) CancelTabWithResult(tabID string) CancelTabResult {
 	if ctrl := a.ctrlByTabID(tabID); ctrl != nil {
 		if st := ctrl.RuntimeStatus(); st.Running || st.Cancellable || st.PendingPrompt || st.BackgroundJobs > 0 {

@@ -1556,7 +1556,10 @@ function metaWithoutCanonicalTodos(meta?: Meta): Meta | undefined {
   return { ...meta, canonicalTodos: undefined, dismissedTodoBatches: undefined };
 }
 
-const CANCEL_RECONCILE_DELAYS_MS = [0, 100, 300, 1_000] as const;
+// tl2567: the chain spans the backend's whole auto-finalization window (30s
+// deadline; probes at 10s/20s/31s) so a wedged stop heals from real truth; a
+// settled stop converges at the first probe as before.
+const CANCEL_RECONCILE_DELAYS_MS = [0, 100, 300, 1_000, 10_000, 20_000, 31_000] as const;
 // After a stale runtime snapshot is rejected (its fetch predates the live
 // prompt), refetch authoritative backend state once. Short enough to be barely
 // perceptible, long enough to let any other in-flight replay events land first
@@ -6541,18 +6544,14 @@ export function useController() {
           scheduleCancelReconcile(tabId, attempt + 1);
           return;
         }
-        // TurnDone(interrupted) is now the authoritative cancellation boundary.
-        // Never replace the whole transcript here: a stale cancellation load
-        // can finish after the user's replacement turn and erase that newer
-        // prompt/answer. The terminal event patches only the active turn.
+        // TurnDone(interrupted) is the authoritative boundary; never replace
+        // the whole transcript (a stale load could erase a newer prompt — the
+        // terminal event patches only the active turn).
         if (!stillReconciling) {
-          // tl2056r1 增强（rx 可选验收已并入）：停止按钮 no-op receipt 的前端
-          // 消费面。tl1304 ③ 的后端回执是「找不到活回合」（log-only + 镜像刷新，
-          // 无 wire 事件）——20261207 12:24 连点 12 次均到后端回 no-op，前端
-          // 未消费仍挂「工作中」。这里在停止对账收敛点（fresh ListTabs 已证
-          // 后端 idle 且无 cancel 请求）检查本地残留工作面：有 → 走与 sweep
-          // 同一条翻态 reducer（running 工具→「结果待核验」）并给「回合已结束」
-          // 反馈，不再装没发生。用户门在 reducer 侧再守一道。
+          // tl2056r1：停止 no-op 回执的前端消费面（tl1304 ③ 后端只回 log-only
+          // 回执；20261207 连点 12 次仍挂「工作中」）。在停止对账收敛点（fresh
+          // ListTabs 已证 idle 且无 cancel 请求）检查本地残留工作面：有 → 走与
+          // sweep 同一条翻态 reducer 并给「回合已结束」反馈；用户门在 reducer 再守。
           const local = statesRef.current.get(tabId);
           // Jobs/effort/balance may have completed after the next turn began.
           // Only an accepted idle read may settle leftover transcript rows.

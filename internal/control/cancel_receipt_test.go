@@ -10,11 +10,9 @@ import (
 	"reasonix/internal/event"
 )
 
-// tl1304 ③ 后端诚实化验收：cancel==nil 的四处静默 no-op（cancelTurnLocked 主路径 +
-// armStopEscalation/openStopGrace/fireStopForce 三处升级护体早退）必须
-// ① 给出可区分的 coded 回执（idle=从未有过轮活动 / finished=轮已结束、context
-// 已在收尾时拆除）；② 刷新 runtime 镜像（stale StopLevel 投影被纠正）；
-// ③ 不伪造 TurnCancelling 事件——对不存在的轮发假轮况是另一种不诚实。
+// tl1304 ③ 后端诚实化验收 → tl2567：cancel==nil 的静默 no-op 必须给 coded
+// 回执（idle/finished）、刷新 runtime 镜像、不伪造 TurnCancelling；tl2567 的
+// 无活轮腿还顺带清掉残留的武装停止状态（陈旧镜像被纠正）。
 
 // cancelReceiptSink records turn-status events so the no-op receipt paths can
 // be asserted silent on fakes and loud (in logs) on truth.
@@ -109,7 +107,7 @@ func TestCancelNoTurnReceiptFinished(t *testing.T) {
 
 // ③ end-to-end through the public CancelStop entry: pressing stop against a
 // finished turn behaves like the ordinary no-op cancel (level stays None —
-// the escalation state died with the turn) and stays silent on fake events.
+// the stop state died with the turn) and stays silent on fake events.
 func TestCancelStopOnFinishedTurnStaysLevelNoneAndSilent(t *testing.T) {
 	sink := &cancelReceiptSink{}
 	c := cancelReceiptController(t, sink)
@@ -124,12 +122,12 @@ func TestCancelStopOnFinishedTurnStaysLevelNoneAndSilent(t *testing.T) {
 	}
 }
 
-// ④ the mirror-refresh half of the receipt: fireStopForce's no-turn leg is
-// the one no-turn site that MUTATES state (drops a stale armed level) and it
-// used to return without a refresh — the one window that could leave a wrong
-// StopLevel mirrored forever. Reproduce the stale mirror, fire, and require
-// the snapshot to correct itself.
-func TestFireStopForceNoTurnCorrectsStaleStopLevelMirror(t *testing.T) {
+// ④ the mirror-refresh half of the receipt: a no-turn stop is the one no-turn
+// site that MUTATES state (drops a stale armed level + deadline) and it used
+// to return without a refresh — the one window that could leave a wrong
+// StopLevel mirrored forever. Reproduce the stale mirror, press stop against
+// the finished turn, and require the snapshot to correct itself.
+func TestCancelStopOnFinishedTurnCorrectsStaleStopLevelMirror(t *testing.T) {
 	sink := &cancelReceiptSink{}
 	c := cancelReceiptController(t, sink)
 	runOneQuickTurn(t, c)
@@ -144,33 +142,31 @@ func TestFireStopForceNoTurnCorrectsStaleStopLevelMirror(t *testing.T) {
 		t.Fatalf("fixture: snapshot stop level = %d, want armed stale %d", snap.StopLevel, StopLevelNormal)
 	}
 
-	c.fireStopForce()
+	c.CancelStop()
 	if st := c.RuntimeStatus(); st.StopLevel != StopLevelNone || st.StopDeadlineUnix != 0 {
-		t.Fatalf("fireStopForce without a live turn left %+v, want reset level/deadline", st)
+		t.Fatalf("stop without a live turn left %+v, want reset level/deadline", st)
 	}
 	if snap := c.RuntimeStateSnapshot(); snap.StopLevel != StopLevelNone {
 		t.Fatalf("stale mirrored stop level = %d, want %d after the no-turn refresh", snap.StopLevel, StopLevelNone)
 	}
 	if got := sink.cancellingCount(); got != 0 {
-		t.Fatalf("no-turn force emitted %d fake TurnCancelling events, want 0", got)
+		t.Fatalf("no-turn stop emitted %d fake TurnCancelling events, want 0", got)
 	}
 }
 
-// ⑤ the two remaining guard sites (armStopEscalation/openStopGrace early
-// returns) must keep the escalation state clean on a controller with no live
-// turn — no arming, no grace, no panic — which is their observable contract
-// beyond the receipt log.
+// ⑤ the arm guard (armStopEscalation early return) must keep the stop state
+// clean on a controller with no live turn — no arming, no panic — which is
+// its observable contract beyond the receipt log.
 func TestEscalationGuardsNoTurnStayClean(t *testing.T) {
 	sink := &cancelReceiptSink{}
 	c := cancelReceiptController(t, sink)
 	runOneQuickTurn(t, c)
 
 	c.armStopEscalation()
-	c.openStopGrace()
 	if st := c.RuntimeStatus(); st.StopLevel != StopLevelNone {
-		t.Fatalf("no-turn guard calls left stop level %d, want None", st.StopLevel)
+		t.Fatalf("no-turn guard call left stop level %d, want None", st.StopLevel)
 	}
 	if got := sink.cancellingCount(); got != 0 {
-		t.Fatalf("no-turn guard calls emitted %d fake TurnCancelling events, want 0", got)
+		t.Fatalf("no-turn guard call emitted %d fake TurnCancelling events, want 0", got)
 	}
 }
