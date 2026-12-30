@@ -19,6 +19,7 @@ import (
 	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
+	"reasonix/internal/organization"
 	"reasonix/internal/servepool"
 )
 
@@ -298,15 +299,13 @@ func (a *App) gatewayTabList() ([]servepool.TabListEntry, error) {
 	}
 	a.mu.RUnlock()
 	sort.Strings(ids)
-	// tl2265: resolve the shared organization roster once per list call, so
-	// every row carries the session-group title its topic files under — the
-	// same helper the virtual-project /sessions rows use (one roster, one
-	// lookup), which is what keeps the GC proxy-mode group tree identical to
-	// direct mode.
-	groupByTopic := loadSessionGroupTitles()
+	// tl2265/tl2610: resolve the shared organization projection once per list
+	// call — group titles plus the protocol v2 organization object, keyed by
+	// each tab's real ownership scope.
+	roster := organization.LoadProjection()
 	entries := make([]servepool.TabListEntry, 0, len(ids))
 	for _, id := range ids {
-		if entry, ok := a.gatewayTabEntryWithGroups(id, groupByTopic); ok {
+		if entry, ok := a.gatewayTabEntryWithRoster(id, roster); ok {
 			entries = append(entries, entry)
 		}
 	}
@@ -316,13 +315,13 @@ func (a *App) gatewayTabList() ([]servepool.TabListEntry, error) {
 // gatewayTabEntry snapshots one tab into the wire shape. ok=false when the
 // tab vanished mid-snapshot (close raced the read).
 func (a *App) gatewayTabEntry(tabID string) (servepool.TabListEntry, bool) {
-	return a.gatewayTabEntryWithGroups(tabID, loadSessionGroupTitles())
+	return a.gatewayTabEntryWithRoster(tabID, organization.LoadProjection())
 }
 
-// gatewayTabEntryWithGroups is gatewayTabEntry with a pre-resolved
-// topicID → session-group-title map (tl2265), so list calls pay for the
-// roster once instead of per tab.
-func (a *App) gatewayTabEntryWithGroups(tabID string, groupByTopic map[string]string) (servepool.TabListEntry, bool) {
+// gatewayTabEntryWithRoster is gatewayTabEntry with a pre-resolved shared
+// organization projection (tl2265/tl2610), so list calls pay for the roster
+// once instead of per tab.
+func (a *App) gatewayTabEntryWithRoster(tabID string, roster *organization.RosterProjection) (servepool.TabListEntry, bool) {
 	var entry servepool.TabListEntry
 	a.mu.RLock()
 	tab := a.tabs[tabID]
@@ -348,14 +347,12 @@ func (a *App) gatewayTabEntryWithGroups(tabID string, groupByTopic map[string]st
 	if path := strings.TrimSpace(snap.SessionPath); path != "" {
 		sessionName = strings.TrimSuffix(filepath.Base(path), ".jsonl")
 	}
-	// tl2265: the session-group title the desktop sidebar files this topic
-	// under (organization.Group.Title). Absent from the roster = unfiled =
-	// empty string; the wire key is always present (no omitempty), aligned
-	// with the manifest ProjectState.Group shape (tl2266).
-	group := ""
-	if topicID := strings.TrimSpace(snap.TopicID); topicID != "" {
-		group = groupByTopic[topicID]
-	}
+	// tl2265/tl2610: group title and organization object resolved by the
+	// tab's real ownership; absent from the roster = unfiled = empty string.
+	ownerScope, ownerRoot := organization.SessionOwner(scope, root, root)
+	topicID := strings.TrimSpace(snap.TopicID)
+	group := roster.GroupTitle(ownerScope, ownerRoot, topicID)
+	org := roster.Project(ownerScope, ownerRoot, topicID)
 	effort := ""
 	if snap.Effort != nil {
 		effort = strings.TrimSpace(*snap.Effort)
@@ -376,6 +373,7 @@ func (a *App) gatewayTabEntryWithGroups(tabID string, groupByTopic map[string]st
 		DesktopLabel:       tab.TopicTitle,
 		DesktopLabelSource: tab.TopicTitleSource,
 		Group:              group,
+		Organization:       org,
 		Phase:              string(phase),
 		Running:            status.Running,
 		PendingPrompt:      status.PendingPrompt,
@@ -492,7 +490,20 @@ func (a *App) gatewayTabOpen(req servepool.TabOpenRequest) servepool.TabBridgeRe
 		}
 		meta, err = a.openProjectTabInactive(root, strings.TrimSpace(req.TopicID))
 	default:
-		meta, err = a.openGlobalTabInactive(strings.TrimSpace(req.TopicID))
+		// tl2610: a NEW global session needs a topic identity before the tab
+		// is born — the Task 755 title rule gives a topic-less surface the
+		// workspace label "Global". Existing topic requests keep theirs; the
+		// registry index write is best-effort like assignFreshSessionTopic.
+		topicID := strings.TrimSpace(req.TopicID)
+		if topicID == "" {
+			topicID = newTopicID()
+			if indexErr := ensureTopicIndexedWithCreatedAt("global", "", topicID, defaultTopicTitle, topicTitleSourceAuto, time.Now().UnixMilli()); indexErr != nil {
+				a.topicIndexWriteFailures.Add(1)
+				slog.Warn("desktop: remote new global session topic index write failed",
+					"topic_id", topicID, "err", indexErr)
+			}
+		}
+		meta, err = a.openGlobalTabInactive(topicID)
 	}
 	if err != nil {
 		return servepool.TabBridgeResponse{
@@ -570,6 +581,10 @@ var gatewayTabActions = map[string]gatewayTabActionFunc{
 	"approve": tabActionApprove,
 	"deny":    tabActionDeny,
 	"answer":  tabActionAnswer,
+	// tl2610: topic rename with the four-field binding guard (tabId route +
+	// topicId/sessionPath/bindVersion body). Writes through App.RenameTopic
+	// only; session file name, topic ID and bindVersion are untouched.
+	"rename": tabActionRename,
 }
 
 // gatewayTabAction routes POST /tabs/<id>/<action> through the registry.
@@ -605,7 +620,8 @@ func (a *App) gatewayActionTarget(tabID string) *gatewayTabActionTarget {
 	}
 	return &gatewayTabActionTarget{
 		tab: tab, generation: tab.SessionGeneration, ctrl: tab.Ctrl,
-		path: tab.SessionPath, remoteOwner: tab.RemoteOpenedBy,
+		path: tab.SessionPath, topicID: strings.TrimSpace(tab.TopicID),
+		remoteOwner: tab.RemoteOpenedBy,
 	}
 }
 

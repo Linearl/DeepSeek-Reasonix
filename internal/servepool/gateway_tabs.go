@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"reasonix/internal/organization"
 )
 
 // Gateway root-level desktop-tab endpoints (tl2222, desktop-proxy mode stage 2).
@@ -85,6 +87,10 @@ type TabListEntry struct {
 	// constant key and read the empty string as unfiled. (20261216 tl2265:
 	// GC proxy-mode session-group tree.)
 	Group string `json:"group"`
+	// Organization is the tl2610 protocol v2 organization projection for this
+	// tab row (same shared RosterProjection the /sessions rows use). Omitted
+	// when the roster is missing or unreadable.
+	Organization *organization.SessionOrg `json:"organization,omitempty"`
 	// Phase is the desktop session-runtime phase (starting/ready/
 	// lease_blocked/failed/closing).
 	Phase string `json:"phase,omitempty"`

@@ -638,9 +638,8 @@ func applyEffortEdit(edit *config.Config, entry *config.ProviderEntry, effort st
 	return edit.SetProviderEffort(entry.Name, effort)
 }
 
-// Handler returns the HTTP routes: GET / (a minimal browser client), GET /events
-// (SSE), GET /history, GET /context, and POST command endpoints. CORS is NOT
-// applied — same-origin policy protects the unauthenticated agent endpoints.
+// Handler returns the HTTP routes (browser client, SSE, history/context, POST
+// command endpoints). CORS is NOT applied: same-origin policy protects them.
 func (s *Server) Handler() http.Handler {
 	return s.handler()
 }
@@ -653,6 +652,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /provider-setup", s.providerSetupStatus)
 	mux.HandleFunc("POST /provider-setup", s.providerSetupSave)
 	mux.HandleFunc("GET /capabilities", s.capabilities)
+	mux.HandleFunc("GET /organization", s.organization)
 	mux.HandleFunc("GET /injection-visibility", s.injectionVisibility)
 	mux.HandleFunc("GET /events", s.events)
 	mux.HandleFunc("GET /runtime-states", s.runtimeStates)
@@ -1630,15 +1630,15 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		"toolApprovalMode": ctrl.ToolApprovalMode(),
 		// tl2399: the raw unattended flag (always present); toolApprovalMode
 		// reads yolo under autopilot, so this is what tells plain yolo from the tier.
-		"autopilot": tl2399AutopilotActive(ctrl),
-		"goal":             ctrl.Goal(),
-		"goalStatus":       ctrl.GoalStatus(),
-		"qualityFloor":     ctrl.QualityFloor(),
-		"cwd":              ctrl.SessionDir(),
-		"used":             used,
-		"window":           window,
-		"cacheHit":         hit,
-		"cacheMiss":        miss,
+		"autopilot":    tl2399AutopilotActive(ctrl),
+		"goal":         ctrl.Goal(),
+		"goalStatus":   ctrl.GoalStatus(),
+		"qualityFloor": ctrl.QualityFloor(),
+		"cwd":          ctrl.SessionDir(),
+		"used":         used,
+		"window":       window,
+		"cacheHit":     hit,
+		"cacheMiss":    miss,
 	}
 	if ctrl.Goal() != "" {
 		sess["goalRuntime"] = ctrl.GoalRuntime()
