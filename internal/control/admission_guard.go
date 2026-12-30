@@ -426,10 +426,7 @@ func (c *Controller) onCompactionSettled() {
 		// start the stall clock together (see interruptDeferred field note).
 		c.interrupting = true
 		c.interruptRequestedAt = time.Now()
-		if c.cancel != nil {
-			logCancelSource(CancelSourceNewSubmission)
-			c.cancel()
-		}
+		c.cancelTurnForNewSubmission()
 	}
 	if c.rotating || c.running || c.finishing || len(c.parkedTurns) == 0 {
 		c.mu.Unlock()
@@ -531,10 +528,7 @@ func (c *Controller) admitGuardedTurn(body func(ctx context.Context) error, park
 				c.interruptDeferred = true
 			} else {
 				c.interruptRequestedAt = time.Now()
-				if c.cancel != nil {
-					logCancelSource(CancelSourceNewSubmission)
-					c.cancel()
-				}
+				c.cancelTurnForNewSubmission()
 			}
 			c.parkedTurns = append(c.parkedTurns, parkedTurnEntry{run: body, replay: replay})
 			c.mu.Unlock()

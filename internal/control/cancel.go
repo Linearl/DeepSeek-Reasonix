@@ -153,6 +153,17 @@ func logCancelSource(source string) {
 	slog.Info("control: cancel requested (direct turn context cancel)", "source", source)
 }
 
+// cancelTurnForNewSubmission is the Claude Code-style interrupt of a running
+// turn by a new submission (tl2602 D1): cancels the turn context under c.mu
+// and names the origin, which this path never used to log at all.
+func (c *Controller) cancelTurnForNewSubmission() {
+	if c.cancel == nil {
+		return
+	}
+	logCancelSource(CancelSourceNewSubmission)
+	c.cancel()
+}
+
 // Caller holds promptResolveMu only. No host lock spans inbox IO or callbacks.
 func (c *Controller) signalCancel(target turnCancel) {
 	slog.Info("control: cancel requested (canceling armed)", "generation", target.generation, "source", target.source)
