@@ -5,8 +5,7 @@
 // i18n.M.SomeField; for parameterised messages they pass it to fmt.Sprintf.
 //
 // Adding a field requires updating every messages_*.go file — drift is caught
-// at test time by TestCatalogsComplete via reflection, so a missing translation
-// fails CI instead of surfacing as a blank line at runtime.
+// at test time by TestCatalogsComplete via reflection, so a missing translation fails CI instead of surfacing as a blank line.
 //
 // Scope (v1): CLI surface only — welcome, init wizard, chat REPL banner, usage,
 // user-facing CLI errors. System prompts, internal error wrappers, and agent
@@ -659,6 +658,7 @@ type Messages struct {
 	ProviderErrAuthRejected        string // 401 — a key was sent but the server rejected it
 	ProviderErrModelFormatMismatch string // provider rejected the model on the selected wire format
 	ProviderErrOpenCodeGoGrokRoute string // recovery hint for OpenCode Go Grok routing
+	ProviderErrModelUnsupported    string // the requested model is not served on this connection; switch model
 	ProviderErrQuotaExhaustedFmt   string // provider name, actual HTTP status
 	ProviderErrReasonMissing       string
 	SearchSourcesNotProvided       string
