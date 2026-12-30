@@ -103,7 +103,7 @@ func TestCancelStopIfTurnTL2514(t *testing.T) {
 			t.Fatalf("rejected stop for %q changed state: before %+v, after %+v", id, before, after)
 		}
 	}
-	press := func(id string, ctx context.Context) int {
+	press := func(id string, ctx context.Context) int64 {
 		t.Helper()
 		count, locks := notices.Load(), acquired.Load()
 		level, matched := c.CancelStopIfTurn(id, c.SessionPath(), lockBinding)
@@ -123,7 +123,7 @@ func TestCancelStopIfTurnTL2514(t *testing.T) {
 		}
 		return st.StopDeadlineUnix
 	}
-	repeat := func(id string, wantDeadline int) {
+	repeat := func(id string, wantDeadline int64) {
 		t.Helper()
 		count, before := notices.Load(), c.RuntimeStatus()
 		level, matched := c.CancelStopIfTurn(id, c.SessionPath(), lockBinding)

@@ -166,7 +166,7 @@ func TestLateStopTimerAfterRotationIsDropped(t *testing.T) {
 		return ctx, finish
 	}
 
-	aCtx, finishA := start()
+	_, finishA := start()
 	if c.CancelStop(); c.RuntimeStatus().StopLevel != StopLevelNormal {
 		t.Fatal("the stop did not arm")
 	}
