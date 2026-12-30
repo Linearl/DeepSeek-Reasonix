@@ -17,19 +17,9 @@ import (
 	"reasonix/internal/tool"
 )
 
-// tl2595（2026-12-29 用户指定，宪法 D13 退役）：「运行中编辑重发」实验退役——
-// 回合运行中不允许从历史用户消息中止并回溯重发。本文件是 control 面退役钉
-// （tl2594 同款先例），任务书验收 3 反例断言逐条落钉，任一回潮即红：
-//   - 反例①「旧开关可重启专用分支」→ Controller 与 TurnControl 都不得再
-//     声明 EditAndResend（反射负钉）；
-//   - 反例②「旧桥接仍可调用」→ desktop 包负钉
-//     （settings_retired_edit_resend_tl2595_test.go），本文件钉接口面；
-//   - 反例③「运行时触发自动停轮」→ 退役的是三级终止升级（L2 force grace /
-//     L3 force abandon）+ 清 parked 队列 + fork 截断 + 原子重发的专用编排；
-//     运行中提交落既有 parked 排队面（其优雅让轮是 tl1544 之前的排队语义，
-//     c1930ef64f）。行为钉见 TestRunningEditedSubmitTakesTheQueuePath：
-//     不分叉、历史保全、排队体不被清、编辑稿以 Edited 元数据按后续轮落账；
-//   - 反例④「普通编辑被一并移除」→ SubmitEditedDisplay 必须仍在接口上。
+// tl2595 退役钉（tl2594 同款，宪法 D13）：「运行中编辑重发」实验退役。验收 3
+// 反例断言逐条落钉（旧开关/旧桥接/升级式停轮+清队列+fork 回潮、普通编辑被
+// 一并移除，均应红）；逐条口径见各测试函数文档。
 
 // editResendRetiredGateProvider answers every round with the same read_file
 // tool call while the gate is closed; once the gate closes it returns a final

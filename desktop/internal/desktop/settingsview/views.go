@@ -542,11 +542,10 @@ type SettingsView struct {
 	// 任务 1024: composer 草稿优化（改写按钮）lab switch readback. Boot snapshot;
 	// the settings save re-applies it, so a flip shows without a restart.
 	ExperimentalDraftRewrite bool `json:"experimentalDraftRewrite"`
-	// tl2595：ExperimentalEditResend readback 字段随实验退役删除（键消亡，两视图同撤）。
 	// tl1718: composer tools fold as the default state readback. Config-only
 	// flip riding the boot snapshot; the settings save re-applies it, so it
 	// applies immediately. Must be rendered in this view too (81/123 two-view
-	// lesson).
+	// lesson). （tl2595：ExperimentalEditResend readback 字段随实验退役删除，键消亡。）
 	ExperimentalComposerToolsFold bool `json:"experimentalComposerToolsFold"`
 	// tl 1105: 中断自动续轮 readback. Same snapshot shape: the settings save
 	// re-applies it (config + live controller mirror), so a flip shows without
@@ -799,10 +798,10 @@ type DesktopStartupSettingsView struct {
 	// with `?? false` — the wand button vanished even though the switch (full
 	// Settings() view) read on. Pure frontend gate, settings save re-applies.
 	ExperimentalDraftRewrite bool `json:"experimentalDraftRewrite"`
-	// tl2595：ExperimentalEditResend readback 字段随实验退役删除（键消亡，双视图同撤）。
 	// tl1718: composer tools fold readback, rendered in this view too (81/123
 	// two-view lesson) — the boot snapshot feeds applyLabFlags, so omitting it
 	// here would pin the fold off forever.
+	// （tl2595：ExperimentalEditResend readback 字段随实验退役删除，键消亡。）
 	ExperimentalComposerToolsFold bool `json:"experimentalComposerToolsFold"`
 	// 任务 686: the workflow visualization panel gate, rendered in this view
 	// too (81/123 two-view lesson); pure frontend gate, no restart needed.

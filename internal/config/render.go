@@ -254,7 +254,7 @@ var labFeatureTiers = []labFeatureTier{
 	// 任务 1024：composer 草稿优化（改写按钮）。
 	// tl1487 二组④：可选→推荐（用户 20261107 八组清单；前端同步）。
 	{"draftRewrite", LabTierRecommended, []string{"experimental_draft_rewrite"}, "ui"},
-	// tl2595：editResend 表A条目随实验退役（键消亡，deprecated 清单承接存量键）。
+	// tl2595：editResend 表A条目随实验退役（键消亡，deprecated 承接）。
 	// ── observability（可观测性，2 项）───────────────────────────
 	{"monitoring", LabTierRecommended, []string{"experimental_session_monitor", "experimental_perf_monitor", "experimental_heap_high_profile"}, "observability"}, // heap_high_profile 为 task 501 家族子键（rides perf_monitor）
 	// tl2053 B1：subagentTps 条目随页移除退役——吞吐读数恒显（原「关闭只
