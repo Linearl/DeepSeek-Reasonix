@@ -336,14 +336,11 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && r.URL.Path == "/projects/open":
 		g.handleOpen(rec, r)
 	case r.Method == http.MethodGet && r.URL.Path == "/events":
-		// tl2220: gateway-root /events has no event stream of its own — only
-		// per-project streams (/p/<id>/events) exist. A bare 404 told remote
-		// clients nothing about WHY the stream is missing, so old GC clients
-		// treated it like a transient failure and retried on a fixed 3s loop
-		// (desktop.log 2026-12-13 23:55:46/47/49 three-in-a-row). Answer 501
-		// with an explicit JSON semantic body so the client can tell "this
-		// route will never stream here" apart from "try again later" and stop
-		// hammering — the 501+message is the contract, not a stopgap.
+		// tl2220: gateway-root /events has no stream of its own — only
+		// per-project streams (/p/<id>/events) exist. Old GC clients treated a
+		// bare 404 as transient and retried on a fixed 3s loop; answer 501
+		// with an explicit body so the client can tell "never streams here"
+		// apart from "try again later" — the contract, not a stopgap.
 		writeJSONStatus(rec, http.StatusNotImplemented, map[string]string{
 			"error": "gateway root has no event stream; use /p/<id>/events",
 		})

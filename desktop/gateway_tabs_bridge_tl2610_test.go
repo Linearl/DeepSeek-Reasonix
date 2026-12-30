@@ -1,11 +1,8 @@
 package main
 
 // tl2610 desktop-side protocol v2 tests: /tabs rows carry the scope-aware
-// organization projection (赤途 guard on the gateway half), a NEW global
-// session born from POST /tabs/open carries a topic ID and the default session
-// title — never the workspace label "Global" — and the rename action's
-// four-field binding guard refuses every mismatch before touching the
-// registry.
+// organization projection, POST /tabs/open returns a topic ID and the default
+// session title (never "Global"), and rename refuses binding mismatches.
 
 import (
 	"context"

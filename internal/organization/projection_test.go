@@ -9,12 +9,9 @@ import (
 	"time"
 )
 
-// tl2610 protocol v2 projection tests (docs/reasonix/design/RX-GC会话组织投影
-// 协议-v2-20261230.md). These pin the ONE shared sender implementation every
-// list endpoint routes through: scope-aware membership lookup (never
-// topicID-only), roster slice order as groupOrder, the persisted topic list as
-// the ungrouped topicOrder, dangling parents rendered at root, empty groups in
-// the tree, and "unavailable roster → omit, never fabricate".
+// tl2610 protocol v2 projection tests (协议 v2): they pin the ONE shared
+// sender implementation — scope-aware lookup, slice-order groupOrder,
+// persisted-list ungrouped topicOrder, missing roster omitted (never made up).
 
 func projectionFixture() File {
 	return File{

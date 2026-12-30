@@ -299,12 +299,9 @@ func (a *App) gatewayTabList() ([]servepool.TabListEntry, error) {
 	}
 	a.mu.RUnlock()
 	sort.Strings(ids)
-	// tl2265: resolve the shared organization roster once per list call, so
-	// every row carries the session-group title its topic files under — the
-	// same helper the virtual-project /sessions rows use (one roster, one
-	// lookup), which is what keeps the GC proxy-mode group tree identical to
-	// direct mode. tl2610: the shared projection also carries the protocol v2
-	// `organization` object, keyed by the tab's real ownership scope.
+	// tl2265/tl2610: resolve the shared organization projection once per list
+	// call — group titles plus the protocol v2 organization object, keyed by
+	// each tab's real ownership scope.
 	roster := organization.LoadProjection()
 	entries := make([]servepool.TabListEntry, 0, len(ids))
 	for _, id := range ids {
@@ -350,12 +347,8 @@ func (a *App) gatewayTabEntryWithRoster(tabID string, roster *organization.Roste
 	if path := strings.TrimSpace(snap.SessionPath); path != "" {
 		sessionName = strings.TrimSuffix(filepath.Base(path), ".jsonl")
 	}
-	// tl2265: the session-group title the desktop sidebar files this topic
-	// under (organization.Group.Title). Absent from the roster = unfiled =
-	// empty string; the wire key is always present (no omitempty), aligned
-	// with the manifest ProjectState.Group shape (tl2266).
-	// tl2610: resolved by the tab's real ownership (scope + workspaceRoot),
-	// alongside the protocol v2 organization object.
+	// tl2265/tl2610: group title and organization object resolved by the
+	// tab's real ownership; absent from the roster = unfiled = empty string.
 	ownerScope, ownerRoot := organization.SessionOwner(scope, root, root)
 	topicID := strings.TrimSpace(snap.TopicID)
 	group := roster.GroupTitle(ownerScope, ownerRoot, topicID)
@@ -497,12 +490,10 @@ func (a *App) gatewayTabOpen(req servepool.TabOpenRequest) servepool.TabBridgeRe
 		}
 		meta, err = a.openProjectTabInactive(root, strings.TrimSpace(req.TopicID))
 	default:
-		// tl2610: a NEW Global session must carry a stable topic identity and
-		// the default session title, not the workspace label "Global" — the
-		// Task 755 title rule only gives a topic-less surface the workspace
-		// label, so mint the topic before the tab is born. (Existing topic
-		// requests keep their identity; the topic-title registry is indexed
-		// best-effort like assignFreshSessionTopic.)
+		// tl2610: a NEW global session needs a topic identity before the tab
+		// is born — the Task 755 title rule gives a topic-less surface the
+		// workspace label "Global". Existing topic requests keep theirs; the
+		// registry index write is best-effort like assignFreshSessionTopic.
 		topicID := strings.TrimSpace(req.TopicID)
 		if topicID == "" {
 			topicID = newTopicID()
@@ -632,49 +623,6 @@ func (a *App) gatewayActionTarget(tabID string) *gatewayTabActionTarget {
 		path: tab.SessionPath, topicID: strings.TrimSpace(tab.TopicID),
 		remoteOwner: tab.RemoteOpenedBy,
 	}
-}
-
-// gatewayTabRenameRequest is the POST /tabs/<id>/rename body. The four
-// binding fields — tabId (route), topicId, sessionPath, bindVersion — must
-// echo the client's /tabs row; any mismatch refuses without side effects.
-// Only the display title changes (App.RenameTopic): the session file name,
-// topic ID and bindVersion stay untouched.
-type gatewayTabRenameRequest struct {
-	Title       string `json:"title"`
-	TopicID     string `json:"topicId"`
-	SessionPath string `json:"sessionPath"`
-	BindVersion string `json:"bindVersion"`
-}
-
-func tabActionRename(a *App, tabID, _ string, body []byte) servepool.TabBridgeResponse {
-	var req gatewayTabRenameRequest
-	if len(body) == 0 || json.Unmarshal(body, &req) != nil {
-		return codedTabActionError(http.StatusBadRequest, "invalid_body",
-			"rename requires a JSON body with title, topicId, sessionPath and bindVersion")
-	}
-	title := strings.TrimSpace(req.Title)
-	topicID := strings.TrimSpace(req.TopicID)
-	sessionPath := strings.TrimSpace(req.SessionPath)
-	bindVersion := strings.TrimSpace(req.BindVersion)
-	if title == "" || topicID == "" || sessionPath == "" || bindVersion == "" {
-		return codedTabActionError(http.StatusBadRequest, "invalid_body",
-			"title, topicId, sessionPath and bindVersion are required")
-	}
-	target := a.gatewayActionTarget(tabID)
-	if target == nil {
-		return codedTabActionError(http.StatusNotFound, "tab_not_found", "no such tab")
-	}
-	if target.tab.ID != tabID || target.topicID != topicID || target.path != sessionPath || tabBindVersion(target.generation) != bindVersion {
-		return tabBindingConflict()
-	}
-	if err := a.RenameTopic(topicID, title); err != nil {
-		return codedTabActionError(http.StatusConflict, "rename_failed", err.Error())
-	}
-	entry, ok := a.gatewayTabEntry(tabID)
-	if !ok {
-		return codedTabActionError(http.StatusServiceUnavailable, "rename_failed", "tab vanished after rename")
-	}
-	return servepool.TabBridgeResponse{Entry: &entry}
 }
 
 func tabActionClose(a *App, tabID, _ string, body []byte) servepool.TabBridgeResponse {

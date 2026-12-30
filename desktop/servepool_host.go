@@ -218,12 +218,9 @@ func (a *App) servePoolSessionsForRoot(workspaceRoot string) ([]servepool.Sessio
 	if err != nil {
 		return nil, errServePoolSessionsUnavailable
 	}
-	// 20261214: resolve topic-group titles once per list call so virtual
-	// projects carry the same grouping the desktop sidebar shows. Unfiled
-	// topics stay empty. tl2610: the shared organization projection replaces
-	// the old scope-blind topicID map — lookups use the session's real
-	// ownership (scope + workspaceRoot) so a project group title can never
-	// leak into the Global list.
+	// 20261214: resolve topic-group titles once per list call. tl2610: the
+	// shared organization projection is scope-aware — a project group title
+	// can never leak into the Global list.
 	roster := organization.LoadProjection()
 	// 20261216 tl2217: resolve desktop sidebar labels once per list call —
 	// the same serve.LoadTopicLabels the real project list uses. The empty

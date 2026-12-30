@@ -7,16 +7,9 @@ import (
 	"strings"
 )
 
-// Protocol v2 (docs/reasonix/design/RX-GC会话组织投影协议-v2-20261230.md)
-// session/tab organization projection. This file is the ONE implementation
-// every sender uses: internal/serve /sessions, desktop virtual/project
-// /sessions (desktop/servepool_host.go) and the desktop gateway /tabs rows
-// (desktop/gateway_tabs_bridge.go). The old per-package
-// `loadSessionGroupTitles` topicID → title maps were scope-blind (first-seen
-// across global then every project), which is how a project group title
-// leaked into the Global view ("赤途"). Lookups here are keyed by the
-// session's real ownership pair (scope, workspaceRoot, topicID) — never by
-// topicID alone and never by group title.
+// Protocol v2 organization projection (tl2610) — the ONE implementation every
+// sender uses. Lookups key on real ownership (scope, workspaceRoot, topicID),
+// never topicID alone: scope-blind lookups leaked "赤途" into Global.
 
 const (
 	// ScopeGlobal is the global workspace scope; its groups live on
@@ -267,9 +260,8 @@ func buildScopeRoster(groups []Group, topics, pinned []string, scope, workspaceR
 		return parent
 	}
 	// groupOrder is the group's position among its siblings in roster slice
-	// order — exactly the order the desktop renders (topLevelGroups /
-	// childGroups both filter the roster slice without re-sorting). No new
-	// storage field is needed: the roster slice IS the persisted order.
+	// order — exactly the order the desktop renders; the roster slice IS the
+	// persisted order, no new storage field needed.
 	siblingCount := map[string]int{}
 	nodes := make([]OrganizationGroup, 0, len(normalized))
 	orderByID := make(map[string]int, len(normalized))
@@ -322,10 +314,9 @@ func buildScopeRoster(groups []Group, topics, pinned []string, scope, workspaceR
 		}
 	}
 
-	// Ungrouped order: the scope's persisted topic order list (GlobalTopics /
-	// project.Topics — the list ReorderTopics writes; registration prepends
-	// new topics at its head). Pinned-only topics follow the same list so a
-	// topic present only in PinnedTopics still gets a deterministic slot.
+	// Ungrouped order: the scope's persisted topic list (GlobalTopics /
+	// project.Topics, pinned appended) so every unfiled topic gets a
+	// deterministic slot.
 	ordered := UniqueStrings(append(append([]string{}, topics...), pinned...))
 	topicOrder := make(map[string]int, len(ordered))
 	for i, topicID := range ordered {

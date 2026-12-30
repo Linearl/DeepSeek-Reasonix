@@ -40,8 +40,7 @@ type Config struct {
 	// ServeLogDir overrides the directory the persisted serve instance log
 	// (serve.log, tl1867) is written to; defaults to
 	// <MemoryUserDir>/projects/<config.WorkspaceSlug(root)>/logs/. Empty
-	// keeps the default. The outlet is best-effort either way — an
-	// unwritable log dir never fails the spawn (detach-only, servelog.go).
+	// keeps the default; an unwritable log dir never fails the spawn.
 	ServeLogDir string
 	// IdleTimeout is how long a project serve may sit without traffic before
 	// being reclaimed. Default 15 minutes; the [serve.pool] config key
@@ -111,10 +110,9 @@ type SessionEntry struct {
 	// virtual-project parity — GC saw 0/96 labels before this.)
 	DesktopLabel       string `json:"desktopLabel,omitempty"`
 	DesktopLabelSource string `json:"desktopLabelSource,omitempty"`
-	// Organization is the tl2610 protocol v2 organization projection
-	// (organization.RosterProjection.Project) — the same shared implementation
-	// the real serve's /sessions rows use. Omitted when the roster is missing
-	// or unreadable.
+	// Organization is the tl2610 protocol v2 projection — the same shared
+	// implementation serve's /sessions rows use. Omitted when the roster is
+	// missing or unreadable.
 	Organization *organization.SessionOrg `json:"organization,omitempty"`
 }
 
@@ -125,14 +123,10 @@ type ProjectState struct {
 	Root  string `json:"root"`
 	State string `json:"state"` // stopped | starting | running | degraded | failed
 	Color string `json:"color,omitempty"`
-	// Group is the project-group title the desktop sidebar files this project
-	// under (organization.ProjectGroup.Title), resolved live from the shared
-	// organization store (desktop-projects.json) at manifest time. The key is
-	// ALWAYS present — an ungrouped project serializes `group: ""` rather than
-	// dropping the key (20261216 tl2266: gc-line deserializes the manifest and
-	// branches on key presence; an omitted key reads as a schema drift, not as
-	// "ungrouped"). handleManifest overwrites this from loadProjectGroupTitles
-	// so late group edits show without a pool restart.
+	// Group is the project-group title resolved live from the shared
+	// organization store at manifest time. The key is ALWAYS present — an
+	// ungrouped project serializes `group: ""` (20261216 tl2266: GC branches
+	// on key presence). handleManifest refreshes it per response.
 	Group    string `json:"group"`
 	Sessions int    `json:"sessions,omitempty"`
 	Err      string `json:"err,omitempty"`

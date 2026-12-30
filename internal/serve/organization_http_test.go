@@ -16,11 +16,7 @@ import (
 
 // tl2610 serve-side protocol v2 tests: /sessions rows carry the scope-aware
 // `organization` object, GET /organization returns the group tree, and a
-// missing/unreadable roster OMITS the field instead of erroring or fabricating
-// hierarchy (协议验收「缺名单」). Raw-JSON key assertions double as the
-// 破坏即红 anchors: dropping groupParentId/groupOrder/topicOrder from
-// SessionOrg deletes the wire key; restoring the topicID-only group table
-// cross-wires the project rows and the scope assertions go red.
+// missing roster OMITS the field. Raw-JSON key assertions double as anchors.
 
 // orgRosterFixture plants a roster in an isolated store home: nested global
 // groups + an empty group, and one project roster whose group files t-proj

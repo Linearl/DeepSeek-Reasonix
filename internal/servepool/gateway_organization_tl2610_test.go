@@ -12,12 +12,9 @@ import (
 	"reasonix/internal/organization"
 )
 
-// tl2610 servepool-side protocol v2 tests: the gateway answers GET
-// /organization from the same shared projection the desktop bridge and the
-// project /sessions rows use, a stopped project's /p/<id>/sessions hook rows
-// pass the organization object through untouched, and both wire structs keep
-// the organization key contract (present with six subkeys when projected,
-// absent when the roster is missing).
+// tl2610 servepool-side protocol v2 tests: gateway GET /organization, the
+// stopped-project /p/<id>/sessions hook passthrough, and the wire structs'
+// organization key contract (six subkeys when projected, absent otherwise).
 
 func writeRosterTL2610(t *testing.T, storeDir string) {
 	t.Helper()
