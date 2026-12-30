@@ -77,22 +77,14 @@ interface TabHoverCardState {
   extra: TabHoverExtra | null;
 }
 
-/**
- * 任务 506 降宽档位（溢出驱动判据，修订自按标签数量分档的首版）：
- * - 触发条件是「放不下」而不是「数量多」：容器可用宽度装得下就保持
- *   176px 不动（宽窗口 20+ 个标签也不降），装不下才逐级降——窄窗口
- *   两三个标签该降也降。档宽 176→148→122→100→84 逐级收，取「最小的
- *   放得下的档位」（见 tabCompressTierForWidth）；
- * - 148px 即既有窄窗口（≤980px）档宽，保持同一把尺子；
- * - 下限 84px：状态点(7px) + 左右内边距压缩后仍剩 ~46px 标签文案
- *   （约 3~4 个汉字），再低就只剩色点无法辨认——那之后是搜索/图墙（505）
- *   的保底范围；
- * - tier 3（100px 档）起隐藏 plan/goal/auto/yolo 文本徽章（宽度过小徽章
- *   挤掉标题），模式信息始终保留在 hover title 里。
- * 宽度以 inline `--tabbar-tab-width` 注入 `.tabbar` 根节点：行内样式压过
- * 所有样式面（darwin/native-tabs/theme-style 共 5 处消费块），开关关闭时
- * 不注入 = 逐像素等价旧行为。
- */
+// 任务 506 降宽档位（溢出驱动判据，修订自按标签数量分档的首版）：触发条件是
+// 「放不下」而非「数量多」——容器装得下就保持 176px 不动（宽窗口 20+ 标签也不降），
+// 装不下才逐级降（176→148→122→100→84 取最小放得下的档位，见 tabCompressTierForWidth）；
+// 148px 即既有窄窗口（≤980px）档宽；下限 84px 再低只剩色点无法辨认（约 3~4 汉字，
+// 那之后是 505 搜索/图墙保底）；tier 3（100px 档）起隐藏 plan/goal/auto/yolo 文本
+// 徽章（信息保留在 hover title）。宽度以 inline `--tabbar-tab-width` 注入 `.tabbar`
+// 根节点：行内样式压过全部样式面（darwin/native-tabs/theme-style 共 5 处消费块），
+// 开关关闭不注入 = 逐像素等价旧行为。
 export const TAB_COMPRESS_TIERS = [
   { minTabs: 9, widthPx: 148 },
   { minTabs: 13, widthPx: 122 },
