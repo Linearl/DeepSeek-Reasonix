@@ -3699,16 +3699,15 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				// window with no local ask record, which the doctor read as a
 				// hang. Stamp the wait window into the ledger.
 				c.markCascadeWaitBegin(source, len(questions))
-				// tl2081: the ask surfaced HERE (forwarded, not local) — write the
-				// initiated record now so the local fall-through below cannot
-				// double-write, and stamp the decider when the source answers.
+				// tl2081: the ask surfaced HERE (forwarded, not local) — write the initiated record now so the local fall-through below cannot double-write, and stamp the decider when the source answers.
 				cascadeMailID := ensureAskMail()
 				delegateCtx, cancelDelegate := context.WithTimeout(ctx, route.Deadline)
+				delegateStart := time.Now()
 				answers, err := delegate.Ask(withoutHeartbeatTurn(agent.WithCascadeHop(delegateCtx)), questions)
 				cancelDelegate()
 				c.markCascadeWaitEnd()
 				if err != nil {
-					log.Printf("[cascade-approval] delegate %s failed (%v); falling back to the local prompt", source, err)
+					log.Printf("[cascade-approval] delegate %s failed (%v); falling back to the local prompt (tl2602 D2 wait=%s elapsed=%s parentCtxErr=%v)", source, err, route.Deadline.Round(time.Millisecond), time.Since(delegateStart).Round(time.Millisecond), ctx.Err())
 				} else {
 					log.Printf("[cascade-approval] delegate %s answered %d prompt(s)", source, len(answers))
 					c.recordAskApprovalDecided(cascadeMailID, AskDeciderCascadePrefix+source)
@@ -3834,9 +3833,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	// flag the session, and fire the notify hook (Ask previously had no
 	// system-notification hop of its own).
 	c.notePendingCard(pendingcards.KindAsk, id, turnID, pendingCardSummaryForAsk(questions))
-	// tl2081 (AC1.1): the approval panel is out — the approval-bucket record
-	// must exist from this moment. ensureAskMail is idempotent: a cascade hop
-	// that fell back to the local panel already wrote the record.
+	// tl2081 (AC1.1): the approval panel is out — the approval-bucket record must exist from this moment. ensureAskMail is idempotent: a cascade hop that fell back to the local panel already wrote the record.
 	ensureAskMail()
 
 	waitCtx, cancelWait := c.approval.waitContext(ctx)
@@ -4066,6 +4063,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 			case <-budgetTimer.C:
 				return decideForUser("hover_budget"), nil
 			case <-waitCtx.Done():
+				c.recordUnansweredAsk(id, turnID, questions, waitCtx.Err())
 				c.cancelOwnedPrompt(id)
 				c.expirePendingCardErr(id, waitCtx.Err())
 				// tl2081: the ask died undecided — record it so the entry leaves
@@ -4154,6 +4152,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 			c.recordAskApprovalDecided(askMailID, AskDeciderAutopilotTimeoutStop)
 			return nil, ErrAutopilotAskUnanswered
 		case <-waitCtx.Done():
+			c.recordUnansweredAsk(id, turnID, questions, waitCtx.Err())
 			c.cancelOwnedPrompt(id)
 			c.expirePendingCardErr(id, waitCtx.Err())
 			// tl2081: the ask died undecided — record it so the entry leaves

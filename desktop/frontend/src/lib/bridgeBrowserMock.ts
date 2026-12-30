@@ -128,9 +128,8 @@ import {
 let mockScopedTabId: string | undefined;
 let mockPendingTopicActivation: { requestId: string; tabId: string } | undefined;
 let mockTopicActivationCounter = 0;
-// tl1424 预存红清理④: mock CreateTopic 的 id 不能只用 Date.now() —— 同毫秒内
-// 连续创建(如 tl1240 ③ 桥接契约测试)会生成相同 id,第二个 topic 覆盖第一个,
-// BatchTrashTopics 随即报 per-topic 失败。加单调计数器保证 id 唯一。
+// tl1424 预存红清理④: mock CreateTopic 的 id 不能只用 Date.now() —— 同毫秒内 连续创建(如 tl1240 ③ 桥接契约测试)会生成相同 id,第二个 topic 覆盖第一个, Batch
+// TrashTopics 随即报 per-topic 失败。加单调计数器保证 id 唯一。
 let mockTopicIdCounter = 0;
 let mockWriteDirsProject: string[] = [];
 let mockWriteDirsSession: string[] = [];
@@ -183,12 +182,10 @@ function browserPreviewBashSandboxMode(): "enforce" | "off" {
   return browserPlatformOverride() === "windows" ? "off" : "enforce";
 }
 
-// tl2085 bench hook (`?bench-tabs=1`, browser mock only): surfaces the todo
-// sidebar experiment flag through the mock DesktopStartupSettings so DOM
-// benches can render the 8-tab wrap strip (the experiment is off by default
-// and the real flag is a boot snapshot from the kernel config). Guarded on
-// `window.go` absence the same way browserMockDesktopLayoutStyle is — the
-// packaged app never reads this param.
+// tl2085 bench hook (`?bench-tabs=1`, browser mock only): surfaces the todo sidebar experiment flag through the mock
+// DesktopStartupSettings so DOM benches can render the 8-tab wrap strip (the experiment is off by default and the rea
+// l flag is a boot snapshot from the kernel config). Guarded on `window.go` absence the same way browserMockDesktopLa
+// youtStyle is — the packaged app never reads this param.
 function browserBenchTodoSidebarTabs(): boolean {
   if (typeof window === "undefined" || window.go?.main?.App) return false;
   return new URLSearchParams(window.location.search).get("bench-tabs") === "1";
@@ -380,12 +377,10 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
   const noticePreviewMock = scenario === "notice";
   const deepSeekUpgradeMock = scenario === "deepseek_upgrade";
   const benchMock = scenario === "bench";
-  // tl1332 bench stale mode (`?mock=bench&staleMeta=1`): every meta read
-  // advances the mock ledger fingerprint — the bench stand-in for the
-  // multi-writer sessions whose fingerprints always move (保存/fork/inbox 轮
-  // 背后持续写). Switch-backs then take the resident-stale branch, and on the
-  // 3.2k-message tools session the degraded tail-first + background-fill
-  // shape runs under the bench long-task collector (tl1083 §6.4 evidence).
+  // tl1332 bench stale mode (`?mock=bench&staleMeta=1`): every meta read advances the mock ledger fingerprint — the b
+  // ench stand-in for the multi-writer sessions whose fingerprints always move (保存/fork/inbox 轮 背后持续写). Switch-backs
+  // then take the resident-stale branch, and on the 3.2k-message tools session the degraded tail-first + background-f
+  // ill shape runs under the bench long-task collector (tl1083 §6.4 evidence).
   const benchStaleMeta = benchMock
     && typeof window !== "undefined"
     && new URLSearchParams(window.location.search).get("staleMeta") === "1";
@@ -393,9 +388,8 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
   const mockAttachmentDataURLs = new Map<string, string>();
   let cancelled = false;
   let pendingAskPreview = false, pendingApprovalPreview = false;
-  // Mirrors the last emitted approval preview so mode switches can mirror the
-  // backend drain contract: only non-fresh tools auto-allow; plan/sandbox
-  // escape prompts stay pending and visible.
+  // Mirrors the last emitted approval preview so mode switches can mirror the backend drain contract: only non-fresh
+  // tools auto-allow; plan/sandbox escape prompts stay pending and visible.
   let pendingApprovalPreviewPrompt: { id: string; tool: string } | undefined;
   const globalWorkspaceRoot = "~/Library/Application Support/reasonix/global-workspace";
   let cwd = freshMock ? globalWorkspaceRoot : "~/projects/joyquant-db"; // mutable so PickWorkspace is visible in dev
@@ -404,15 +398,13 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
   let mockDesktopZoomFactor = 1.0;
   let mockActiveThemeId = "";
   let mockBaseStyle = "graphite";
-  // tl1359：初值必须与 settings.desktopTheme（下方 "auto"）一致——旧值 "dark"
-  // 让 GetThemeExperience 在未写盘前返回 dark，与 Settings/DesktopStartupSettings
-  // 的 auto 分歧，浏览器 mock 下启动即被 applyExperienceToDOM 钉成深色。
+  // tl1359：初值必须与 settings.desktopTheme（下方 "auto"）一致——旧值 "dark" 让 GetThemeExperience 在未写盘前返回 dark，与 Settings/DesktopSt
+  // artupSettings 的 auto 分歧，浏览器 mock 下启动即被 applyExperienceToDOM 钉成深色。
   let mockThemeMode: "auto" | "light" | "dark" = "auto";
   let mockHeartbeatRevision = 0;
   let mockHeartbeatTasks: unknown[] = [];
-  // Vite rewrites these literal asset URLs in both dev and production builds.
-  // Keeping them on the browser mock makes local visual acceptance match the
-  // Wails bridge, whose ListThemePacks response carries the same two URLs.
+  // Vite rewrites these literal asset URLs in both dev and production builds. Keeping them on the browser mock makes
+  // local visual acceptance match the Wails bridge, whose ListThemePacks response carries the same two URLs.
   const mockOfficialThemeAssets = {
     "official-rose-dawn": {
       previewUrl: new URL("../../../themes/official/official-rose-dawn/preview.webp", import.meta.url).href,
@@ -1090,9 +1082,8 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     });
     return out;
   };
-  // Benchmark fixtures (?mock=bench) live in a lazily imported module: the
-  // generators build ~1MiB of mock content and must stay out of the eager
-  // bundle (initial-chunk gzip budget). See bridgeBenchFixtures.ts.
+  // Benchmark fixtures (?mock=bench) live in a lazily imported module: the generators build ~1MiB of mock content and
+  // must stay out of the eager bundle (initial-chunk gzip budget). See bridgeBenchFixtures.ts.
   const benchFixturesPromise = benchMock ? import("./bridgeBenchFixtures") : null;
 	  const mockTopicHistory = (topicId: string): HistoryMessage[] => {
 	    switch (topicId) {
@@ -1237,9 +1228,8 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
   const setMockActiveTab = (tabId: string) => {
     mockTabs = mockTabs.map((tab) => ({ ...tab, active: tab.id === tabId }));
   };
-  // Single-surface prunes stash removed tabs so a later re-activation restores
-  // the SAME tab identity (the real backend "opens or reuses" the topic's
-  // tab), keeping the transcript store's (tabId, sessionPath) cache warm.
+  // Single-surface prunes stash removed tabs so a later re-activation restores the SAME tab identity (the real backen
+  // d "opens or reuses" the topic's tab), keeping the transcript store's (tabId, sessionPath) cache warm.
   const mockPrunedTabs = new Map<string, TabMeta>();
   const mockTabGraveyardKey = (tab: Pick<TabMeta, "scope" | "workspaceRoot" | "topicId">) =>
     `${tab.scope}:${tab.workspaceRoot}:${tab.topicId}`;
@@ -1269,8 +1259,7 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     setMockTabRunning(currentMockTurnTabId(), false);
     emit({ kind: "turn_done", submissionId });
   };
-  // Fresh user decisions never auto-allow on a posture switch (mirrors the
-  // backend's requiresFreshApprovalTool set).
+  // Fresh user decisions never auto-allow on a posture switch (mirrors the backend's requiresFreshApprovalTool set).
   const mockFreshApprovalTools = new Set(["exit_plan_mode", "sandbox_escape", "memory_remember", "memory_forget", "managed_config_write"]);
   // Mirrors the backend drain contract for the mode-switch bindings: returns
   // the prompt ids the new posture auto-allowed; fresh prompts stay pending.
@@ -1285,12 +1274,10 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     return [prompt.id];
   };
   let mockTabs: TabMeta[] = benchMock ? [
-    // Phase F benchmark scenario: the two heaviest sessions pre-opened, the
-    // markdown-heavy one active (cold open renders the 500KiB answer).
-    // tl1332 stale mode: the tabs carry a session path so a switch-back is a
-    // same-session hydrate (preserveCachedHistory → 任务580 freshness gate);
-    // without an identity every open is a replace-surface reload and the
-    // resident-stale branch can never fire in the mock.
+    // Phase F benchmark scenario: the two heaviest sessions pre-opened, the markdown-heavy one active (cold open rend
+    // ers the 500KiB answer). tl1332 stale mode: the tabs carry a session path so a switch-back is a same-session hyd
+    // rate (preserveCachedHistory → 任务580 freshness gate); without an identity every open is a replace-surface reload
+    // and the resident-stale branch can never fire in the mock.
     {
       id: "tab_bench_markdown",
       scope: "project",
@@ -1883,10 +1870,9 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
                     description: longDescription(q1Option3Description, q2Option3Description, allowOnceDescription),
                   },
                   {
-                    // Deliberately omit description here: this exercises the
-                    // legacy/malformed payload fallback where the complete
-                    // decision was placed in label instead of split into a
-                    // short label plus supporting description.
+                    // Deliberately omit description here: this exercises the legacy/malformed payload fallback where
+                    // the complete decision was placed in label instead of split into a short label plus supporting d
+                    // escription.
                     label: longLabel(
                       t("mock.askQ2Opt1Label"),
                       t("mock.askQ1Opt3Label"),
@@ -2074,9 +2060,8 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
         emitMockTurnDone(submissionID);
         return;
       }
-      // Simulate the server's pre-first-token latency so the deferred user bubble
-      // and the "un-send on Esc before any reply" path are observable in browser
-      // dev. Bail if cancelled during the wait — nothing was streamed yet.
+      // Simulate the server's pre-first-token latency so the deferred user bubble and the "un-send on Esc before any
+      // reply" path are observable in browser dev. Bail if cancelled during the wait — nothing was streamed yet.
       await delay(700);
       if (cancelled) return;
       const reasoningChunks = [
@@ -2336,6 +2321,11 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
         async AnswerQuestionForTab(_tabID, id, answers) {
           await withMockTabScope(_tabID, () => this.AnswerQuestion(id, answers));
         },
+        // tl2602 B: dev mock has no session inbox to queue the follow-up into — a resolved id keeps the late-answer f
+        // orm walkable in the dev shell and preserves the "one item per ask" story the Go side enforces.
+        async AnswerUnansweredAskForTab(_tabID, _askID, _question, _answer) {
+          return `mock-late-answer-${_askID || "unknown"}`;
+        },
         // 任务806 要素①: dev mock has no backend timer to stop; a resolved
         // promise keeps the panel's fire-and-forget signal harmless.
         async NotifyAskInteractionForTab(_tabID, _id) {},
@@ -2403,8 +2393,7 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
           mockTabs = mockTabs.map((tab) => {
             if (tab.id !== tabID) return tab;
             const toolMode = normalizeToolApprovalMode(tab.toolApprovalMode, normalizeMode(tab.mode));
-            // 任务 465 两维矩阵（镜像 Go 侧语义）：autopilot 档自动满足 yolo、
-            // 保留 goal；第二维切换（plan/goal/normal）不动 autopilot 旗。
+            // 任务 465 两维矩阵（镜像 Go 侧语义）：autopilot 档自动满足 yolo、 保留 goal；第二维切换（plan/goal/normal）不动 autopilot 旗。
             if (next === "autopilot") {
               const plan = modeHasPlan(normalizeMode(tab.mode));
               return {
@@ -2446,9 +2435,8 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
           return drainMockApprovalPreviews(next);
         },
         async SetApprovalTierForTab(tabID, tier) {
-          // 任务 595 四档单选：任一档一键直达；普通档在 autopilot 持有时同调用
-          // 内离开 autopilot（yolo 档=普通 yolo），autopilot 档走 collaboration
-          // 通道自动假设 yolo。
+          // 任务 595 四档单选：任一档一键直达；普通档在 autopilot 持有时同调用 内离开 autopilot（yolo 档=普通 yolo），autopilot 档走 collaboration 通道自动假设
+          // yolo。
           if (String(tier).trim().toLowerCase() === "autopilot") {
             await this.SetCollaborationModeForTab(tabID, "autopilot");
             return [];
@@ -2470,8 +2458,7 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
           mockTabs = mockTabs.map((tab) => {
             if (tab.id !== tabID) return tab;
             const plan = !nextGoal && nextCollaboration === "plan";
-            // 任务 465：镜像 SetComposerProfileForTab 的 325 反向联动——
-            // profile 审批离开 yolo 即关 autopilot（fail-closed）。
+            // 任务 465：镜像 SetComposerProfileForTab 的 325 反向联动—— profile 审批离开 yolo 即关 autopilot（fail-closed）。
             const autopilot = tab.autopilot && nextToolApproval === "yolo";
             return {
               ...tab,
@@ -2626,9 +2613,8 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
           const messages = await this.HistoryForTab(tabID);
           const message = messages[Number(match[1])];
           if (benchMock && message?.content?.includes("ASYNC LAYOUT EXPANSION COMPLETE")) await delay((await benchFixturesPromise)!.benchHydrationDelay());
-          // Storm fixture: pace ref resolutions deterministically by entry
-          // index so opening the session produces a seconds-long patch storm
-          // instead of a single burst (#8657).
+          // Storm fixture: pace ref resolutions deterministically by entry index so opening the session produces a se
+          // conds-long patch storm instead of a single burst (#8657).
           if (benchMock && (message?.content?.includes("BENCH STORM HYDRATION RESOLVED") || message?.reasoning?.includes("BENCH STORM HYDRATION RESOLVED"))) {
             await delay(50 + (Number(match[1]) % 24) * 120);
           }
@@ -2742,8 +2728,7 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     async DeleteRecoveryCopy(path: string) {
       return this.DeleteSession(path);
     },
-    // 任务 1064：dev mock 里「删除分支」与删除副本同义——mock 没有回收站可言，
-    // 两个入口都从列表里摘掉该会话即可。
+    // 任务 1064：dev mock 里「删除分支」与删除副本同义——mock 没有回收站可言， 两个入口都从列表里摘掉该会话即可。
     async DeleteRecoveryBranch(path: string) {
       return this.DeleteSession(path);
     },
@@ -2751,8 +2736,7 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     async ClearSessionMergeHistory(_mainPath: string) {
       // mock: the browser-dev meta sidecars do not exist; nothing to reset.
     },
-    // 任务 1368：dev mock 里整对话删除与删会话同义（mock 无回收站），回执
-    // 报「主线已入回收站 + 副本数 0」——mock 组没有真副本文件。
+    // 任务 1368：dev mock 里整对话删除与删会话同义（mock 无回收站），回执 报「主线已入回收站 + 副本数 0」——mock 组没有真副本文件。
     async DeleteConversationWithCopies(mainPath: string) {
       await this.DeleteSession(mainPath);
       return { mainTrashed: true, copiesArchived: 0 };
@@ -2773,8 +2757,7 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
       return { conversationId: key.topicId, canContinue: true, requiresChoice: lineage.state === "diverged" && lineage.unresolved > 0, lineage };
     },
     async SetActiveSessionVersion() {},
-    // 任务 1065：dev mock 的合成是一次性的假读数——mock 没有真实分支可折，
-    // 报告空 items 让面板走「无可合成」分支，不假装成功。
+    // 任务 1065：dev mock 的合成是一次性的假读数——mock 没有真实分支可折， 报告空 items 让面板走「无可合成」分支，不假装成功。
     async SynthesizeSessionHeads(mainPath: string): Promise<HeadSynthesisReport> {
       return {
         mainPath,
@@ -3670,9 +3653,8 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
       return this.SavePastedVideo(name, dataUrl);
     },
     async SaveScreenshotAttachmentForTab(_tabID: string, dataUrl: string) {
-      // tl2193/153候：mock 单一假附件存储无按 tab 根语义，委托 legacy 形态。
-      // 内联同写法（不 this.SaveScreenshotAttachment）：app 代理解包后 this
-      // 不指向 mock 对象，this 委托会炸（截图确认链首用本槽即现形）。
+      // tl2193/153候：mock 单一假附件存储无按 tab 根语义，委托 legacy 形态。 内联同写法（不 this.SaveScreenshotAttachment）：app 代理解包后 this 不指向 mo
+      // ck 对象，this 委托会炸（截图确认链首用本槽即现形）。
       const path = `.reasonix/attachments/mock-screenshot-${mockAttachmentDataURLs.size + 1}.png`;
       mockAttachmentDataURLs.set(path, dataUrl);
       return path;
@@ -3680,8 +3662,7 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     async AttachmentDataURLForTab(_tabID: string, path: string) {
       return this.AttachmentDataURL(path);
     },
-    // tl1441 ③ mock：群聊附件落全局附件目录（mock 形态=带 channel- 前缀的
-    // 绝对形状路径，读回原样放行，与真实桥的包含校验面一致）。
+    // tl1441 ③ mock：群聊附件落全局附件目录（mock 形态=带 channel- 前缀的 绝对形状路径，读回原样放行，与真实桥的包含校验面一致）。
     async SaveChannelAttachment(dataUrl: string) {
       const path = `/mock-global/.reasonix/attachments/channel-${mockAttachmentDataURLs.size + 1}.png`;
       mockAttachmentDataURLs.set(path, dataUrl);
@@ -3779,9 +3760,8 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
       // A two-monitor virtual desktop: the second display sits to the right.
       return { path, width: 320, height: 120, x: 0, y: 0 };
     },
-    // tl 1370 browser-dev mock: a single fixed display identity, so the
-    // cursor-follow loop samples a stable monitor and never spuriously
-    // re-captures in the dev browser.
+    // tl 1370 browser-dev mock: a single fixed display identity, so the cursor-follow loop samples a stable monitor a
+    // nd never spuriously re-captures in the dev browser.
     async ScreenshotCursorMonitor() {
       return { device: "\\\\.\\DISPLAY1", x: 0, y: 0, width: 160, height: 120 };
     },
@@ -3799,9 +3779,8 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     },
     async CopyScreenshotToClipboard(_dataUrl: string) {},
     async ScreenshotPreviewDataURL(path: string) {
-      // tl 1167 browser-dev mock: the mock capture bindings hand out mock
-      // attachment paths (the real bridge's absolute-path guard is a Go-side
-      // concern), so serve the same fixture map the overlay used to read.
+      // tl 1167 browser-dev mock: the mock capture bindings hand out mock attachment paths (the real bridge's absolut
+      // e-path guard is a Go-side concern), so serve the same fixture map the overlay used to read.
       return mockAttachmentDataURLs.get(path) ?? mockPreviewImageDataURL;
     },
     async AttachmentDataURL(path: string) {
@@ -4028,14 +4007,12 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
         statusBarItems,
         checkUpdates,
         conversationWidth,
-        // tl2053 B2：task-369 gate 快照项随撤开关退役（悬浮卡恒开）。
-        // tl1817: the MiMo TTS speak gate rides the same boot snapshot.
+        // tl2053 B2：task-369 gate 快照项随撤开关退役（悬浮卡恒开）。 tl1817: the MiMo TTS speak gate rides the same boot snapshot.
         experimentalMimoTts: settings.experimentalMimoTts === true,
         experimentalImageGen: settings.experimentalImageGen === true,
         experimentalTts: settings.experimentalTts === true,
-        // tl2085: bench-only hook — ?bench-tabs=1 renders the 8-tab wrap strip
-        // in browser mock benches (real builds take the kernel config value,
-        // which this fixture does not carry).
+        // tl2085: bench-only hook — ?bench-tabs=1 renders the 8-tab wrap strip in browser mock benches (real builds t
+        // ake the kernel config value, which this fixture does not carry).
         experimentalTodoSidebar: browserBenchTodoSidebarTabs(),
       })) as DesktopStartupSettingsView;
     },
@@ -4168,10 +4145,8 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     async SetExperimentalEditResend() {},
     // tl1718: composer 工具组默认折叠 mock（浏览器 dev 无桌面桥）。
     async SetExperimentalComposerToolsFold() {},
-    // tl1855：SetExperimentalStartupSplash mock 随撤开关退役（件①）。
-    // tl2462：SetStandardContinuation mock 随常开收口退役。
-    // tl1741：SetExperimentalWorkflowPanel mock 随撤开关退役。
-    // 任务 934：浏览器 dev mock 无工作流服务，给诚实的空表/不可中止。
+    // tl1855：SetExperimentalStartupSplash mock 随撤开关退役（件①）。 tl2462：SetStandardContinuation mock 随常开收口退役。 tl1741：SetExp
+    // erimentalWorkflowPanel mock 随撤开关退役。 任务 934：浏览器 dev mock 无工作流服务，给诚实的空表/不可中止。
     async WorkflowRunsSnapshot() {
       return [] as WireWorkflowRun[];
     },
@@ -4185,13 +4160,11 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     async WorkflowPauseRun() {
       return false;
     },
-    // tl1434：浏览器 dev mock 无工作流运行登记，诚实给空表——详情面走
-    // 「无已登记记录」降级文案，不伪造过程回放。
+    // tl1434：浏览器 dev mock 无工作流运行登记，诚实给空表——详情面走 「无已登记记录」降级文案，不伪造过程回放。
     async ReadWorkflowNodeSubagent() {
       return [] as HistoryMessage[];
     },
-    // tl1454：浏览器 dev mock 无工作流服务——清单诚实空表，写/运行明确拒绝。
-    // tl1741：SetExperimentalWorkflowTemplates mock 随撤开关退役。
+    // tl1454：浏览器 dev mock 无工作流服务——清单诚实空表，写/运行明确拒绝。 tl1741：SetExperimentalWorkflowTemplates mock 随撤开关退役。
     async WorkflowTemplates() {
       return { templates: [], invalid: [] } as WorkflowTemplateList;
     },
@@ -4335,9 +4308,8 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
       ] };
     },
     async HeapBreakdownPath() { return ""; },
-    // tl1456 mock: one honest static frame (browser dev shell has no real
-    // process table); available=false keeps the system strip in its
-    // "platform didn't answer" state instead of fake numbers.
+    // tl1456 mock: one honest static frame (browser dev shell has no real process table); available=false keeps the s
+    // ystem strip in its "platform didn't answer" state instead of fake numbers.
     async ResourceSnapshot() {
       return {
         ts: new Date().toISOString(),
@@ -4365,8 +4337,7 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     async AlertLogUsage() { return { bytes: 0, files: 0, dir: "" }; },
     async OpenLogDir() { console.info("mock OpenLogDir"); },
     async ExportLogs() { return "~/.reasonix/export-log/reasonix-logs-mock/reasonix-logs-mock.zip"; },
-    // tl1746: 任务面板 mock——空总览（错误卡面走 GetTasklistOverview reject
-    // 路径在真机才有意义；dev mock 给空数据面板即空态，不造假读数）。
+    // tl1746: 任务面板 mock——空总览（错误卡面走 GetTasklistOverview reject 路径在真机才有意义；dev mock 给空数据面板即空态，不造假读数）。
     async GetTasklistOverview() {
       return { path: "", total: 0, pending: 0, done: 0, cancelled: 0, byStatus: [], byDomain: [], byPriority: [], openByDomain: [], openByPriority: [], generatedAt: "", cached: false };
     },
@@ -4405,9 +4376,8 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     async SetExperimentalPrepairAutosplice() {},
     async SetExperimentalCheckpointDrift() {},
     async RunSelectionSideQuery() { return ""; },
-    // tl1817 mocks: browser/dev shell has no MiMo credential store — status
-    // reports unavailable and synthesis rejects, so the speak path degrades
-    // to the system chain (the safe default everywhere).
+    // tl1817 mocks: browser/dev shell has no MiMo credential store — status reports unavailable and synthesis rejects
+    // , so the speak path degrades to the system chain (the safe default everywhere).
     async SetExperimentalMimoTts() {},
     async SetExperimentalImageGen() {},
     async SetExperimentalTTS() {},
@@ -4523,8 +4493,7 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
         artifacts: [],
       };
     },
-    // 任务 802 mocks: dev shell 没有频道实体——诚实的空群目录与失败写路径，
-    // 让微信式 UI 在 dev shell 渲染空态而不是假数据。
+    // 任务 802 mocks: dev shell 没有频道实体——诚实的空群目录与失败写路径， 让微信式 UI 在 dev shell 渲染空态而不是假数据。
     async ChannelCreateForHuman(_name: string, _topic: string, _hourlyLimit: number) {
       throw new Error("channel storage is unavailable in the dev shell");
     },
@@ -4549,8 +4518,7 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     async ChannelInvite(_ref: string, _contactIDs: string[]) {
       throw new Error("channel storage is unavailable in the dev shell");
     },
-    // tl1883：15 必选方法的第 15 个（Go/wailsjs 两层都有，漏实现=dev shell
-    // 「移除成员」按钮 TypeError——判例「频道面板会断」活体）。
+    // tl1883：15 必选方法的第 15 个（Go/wailsjs 两层都有，漏实现=dev shell 「移除成员」按钮 TypeError——判例「频道面板会断」活体）。
     async ChannelRemoveMember(_ref: string, _contactID: string) {
       throw new Error("channel storage is unavailable in the dev shell");
     },
@@ -5096,8 +5064,7 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
           return "";
         },
         async SetDesktopLayoutStyle(style: string) {
-          // tl1450: creation retired — the mock mirrors the Go setter, which
-          // persists only classic|workbench.
+          // tl1450: creation retired — the mock mirrors the Go setter, which persists only classic|workbench.
           settings.desktopLayoutStyle = style === "classic" ? "classic" : "workbench";
         },
         async SetDesktopZoomFactor(factor: number) {
@@ -5240,9 +5207,8 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     },
     async ConnectKey(apiKey: string) {
       if (!apiKey.trim()) throw new Error("key is required");
-      // Match the production onboarding path: saving a DeepSeek key also
-      // restores the current official provider template instead of merely
-      // marking a possibly stale legacy entry as configured.
+      // Match the production onboarding path: saving a DeepSeek key also restores the current official provider templ
+      // ate instead of merely marking a possibly stale legacy entry as configured.
       await this.AddOfficialProviderAccess("deepseek", apiKey);
       await delay(300);
       return "";
@@ -5399,10 +5365,9 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
       return { ...mockTabs[0] };
     },
     async StartTopicActivation(req: TopicActivationRequest): Promise<TopicActivationTicket> {
-      // Mirror the real two-phase contract: the surface switches synchronously
-      // (same open + single-tab prune as ActivateTopic), the terminal event
-      // lands asynchronously on the mock "topic:activation" listeners, and a
-      // superseded pending activation is cancelled at supersede time.
+      // Mirror the real two-phase contract: the surface switches synchronously (same open + single-tab prune as Activ
+      // ateTopic), the terminal event lands asynchronously on the mock "topic:activation" listeners, and a superseded
+      // pending activation is cancelled at supersede time.
       const tab = req.sessionPath
         ? await this.OpenTopicSession(req.scope, req.workspaceRoot, req.topicId, req.sessionPath)
         : req.scope === "project"
@@ -5607,8 +5572,7 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     async TrashTopic(topicID: string) {
       deleteMockTopic(topicID);
     },
-    // tl1367: browser-dev mock — probes never busy, same no-gating stance as
-    // the mock archive endpoints.
+    // tl1367: browser-dev mock — probes never busy, same no-gating stance as the mock archive endpoints.
     async ProbeSessionOccupancy(_sessionPath: string): Promise<SessionOccupancyInfo> {
       return { busy: false };
     },

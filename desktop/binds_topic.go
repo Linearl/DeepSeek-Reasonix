@@ -2014,7 +2014,7 @@ func (a *App) snapshotTopicRuntimeBindings(captured []removedSessionRuntime, ter
 		}
 		if terminal {
 			if item.Ctrl.Running() {
-				item.Ctrl.Cancel()
+				cancelCtrlWithSource(item.Ctrl, control.CancelSourceArchiveTopic)
 				slog.Warn("desktop: terminal archive canceled a running turn",
 					"session_base", filepath.Base(item.SessionPath))
 			}

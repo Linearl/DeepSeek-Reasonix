@@ -707,7 +707,7 @@ func (a *App) CloseTabWithPolicy(tabID, policy string) error {
 		if ctrl == nil {
 			return a.closeTab(tabID, false)
 		}
-		ctrl.Cancel()
+		cancelCtrlWithSource(ctrl, control.CancelSourceCloseTab)
 		jobs := ctrl.Jobs()
 		ids := make([]string, 0, len(jobs))
 		for _, job := range jobs {
@@ -1295,7 +1295,7 @@ func (a *App) AcknowledgePendingPromptsForTab(tabID string) (int, error) {
 	dropped := abandon.AbandonPendingPrompts("user-acknowledged")
 	if dropped > 0 {
 		if st := ctrl.RuntimeStatus(); st.Running || st.Finishing {
-			ctrl.Cancel()
+			cancelCtrlWithSource(ctrl, control.CancelSourceAcknowledge)
 		}
 	}
 	return dropped, nil

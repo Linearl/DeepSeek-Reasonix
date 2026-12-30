@@ -5129,6 +5129,44 @@ a[href] {
   color: var(--fg-dim);
 }
 
+/* tl2602 B: 补答输入条——未答回执行下方的行内表单。复用既有 .btn 与
+   notice-line 内边距节奏，不新增独立入口/弹窗（仓库 UI 硬规范）。 */
+.notice-line__late-answer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.notice-line__late-answer-input {
+  flex: 1 1 180px;
+  min-width: 0;
+  padding: 3px 8px;
+  color: var(--fg);
+  background: var(--bg-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+.notice-line__late-answer-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.notice-line__late-answer-input:disabled {
+  opacity: 0.6;
+}
+.notice-line__late-answer-sent {
+  color: var(--accent);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.notice-line__late-answer-error {
+  flex: 1 1 100%;
+  color: var(--fg-dim);
+  font-size: var(--text-xs);
+}
+
 /* ── Extension card (extension-published structured surface) ───────── */
 .extension-card {
   display: grid;

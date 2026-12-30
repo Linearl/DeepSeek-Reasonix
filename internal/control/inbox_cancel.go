@@ -52,10 +52,10 @@ func (c *Controller) CancelWithInboxItemsResult(ids []string, source string) (In
 	defer c.inbox.admissionMu.Unlock()
 	st, err := c.ensureInbox()
 	if err != nil {
-		c.Cancel()
+		c.CancelFrom(CancelSourceInboxDiscard)
 		return InboxCancelResult{DiscardedItemIDs: []string{}}, err
 	}
-	return discardAndCancel(st, ids, source, c.Cancel)
+	return discardAndCancel(st, ids, source, func() { c.CancelFrom(CancelSourceInboxDiscard) })
 }
 
 // CancelWithInboxItemsIfTurn binds the withdrawal and the stop to one turn.
@@ -85,7 +85,7 @@ func (c *Controller) CancelWithInboxItemsIfTurn(turnID, expectedPath string, ids
 		release()
 		return InboxCancelResult{}, ErrInboxSessionChanged
 	}
-	target := c.captureCancelLocked()
+	target := c.captureCancelLocked(CancelSourceInboxDiscard)
 	c.mu.Unlock()
 	release()
 

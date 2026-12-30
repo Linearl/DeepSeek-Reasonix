@@ -137,20 +137,20 @@ func cascadeAskWaitFor(configured time.Duration) time.Duration {
 }
 
 // routeAsk is the single decision function (tl 994 方案二拍板). The chain is
-// explicit and ordered — risk → grant → cascade → local:
+// explicit and ordered — screen → heartbeat turn → attended → risk/grant →
+// cascade:
 //
-//  1. heartbeat turn (task 1062 posture) — the caller's existing immediate
-//     refusal owns it; routeAsk just reports it, never a cascade hop;
-//  2. reversible under autopilot without an explicit grant → autoDecide;
-//  3. cascade candidates are screened BEFORE any hop: the chain bound, the
+//  1. cascade candidates are screened BEFORE any hop: the chain bound, the
 //     heartbeat/守护线 source exclusion, the undeclared-capability
-//     fail-closed, and source liveness all keep the prompt local;
-//  4. everything else is the local panel — the safe default.
-//
-// routeAsk never resolves the delegate itself (topology stays with the host
-// via onCascadeDelegate); it only decides whether a hop is LEGAL and on
-// which wait. The verdict is always logged — the 影子日志 that lets a
-// routing-comparison report read the decision without behavior archaeology.
+//     fail-closed, and source liveness all keep the prompt local (a heartbeat
+//     turn lands here too, for the caller's task-1062 refusal);
+//  2. a heartbeat turn with a legal hop cascades (task 1062 escape hatch);
+//  3. an attended session (not autopilot, not a heartbeat turn) keeps the
+//     prompt on its own panel — cascade is for unattended subtasks (tl2602);
+//  4. reversible under autopilot without an explicit grant → autoDecide;
+//  5. everything else with a legal hop cascades. The verdict is always
+//     logged — the 影子日志 that lets a routing report read the decision
+//     without behavior archaeology.
 func routeAsk(in askRouteInputs) AskRoute {
 	route := routeAskDecision(in)
 	log.Printf("[ask-route] routeAsk → %s (reason=%s risk=%s autopilot=%v grant=%v heartbeatTurn=%v cascadeLive=%v hopExhausted=%v source=%q heartbeat=%v responder=%v liveness=%v cascadeWait=%s task=1022)",
@@ -187,7 +187,15 @@ func routeAskDecision(in askRouteInputs) AskRoute {
 		return cascadeRoute(in)
 	}
 
-	// 3. Risk → grant: a reversible ask under autopilot without the user's
+	// tl2602: cascade (task 225) serves unattended subtasks. An attended
+	// session forwarding to an agent source nobody watches parks the panel
+	// on a background tab and ends in "ask: context canceled".
+	if !in.autopilot {
+		return AskRoute{Channel: AskChannelLocalPanel, Deadline: in.cascadeWait,
+			Reason: "attended session keeps the prompt on its own panel (tl2602: cascade is for unattended subtasks; a forwarded ask parks on a background tab and ends cancelled)"}
+	}
+
+	// 4. Risk → grant: a reversible ask under autopilot without the user's
 	// explicit grant (task 806b) is the autoDecide lane. The grant revokes
 	// the unattended premise, and the high-risk tier is never self-decidable.
 	if in.risk == askRiskReversible && in.autopilot && !in.explicitGrant {
@@ -195,7 +203,7 @@ func routeAskDecision(in askRouteInputs) AskRoute {
 			Reason: "reversible ask under autopilot answers itself (task 806)"}
 	}
 
-	// 4. Cascade legal: wait per the cascade's own configurable semantics. A
+	// 5. Cascade legal: wait per the cascade's own configurable semantics. A
 	// source that declared a sane latency budget caps the wait at that —
 	// no point waiting ten minutes on a source that answers in seconds.
 	return cascadeRoute(in)

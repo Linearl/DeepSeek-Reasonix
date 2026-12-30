@@ -187,7 +187,7 @@ func (c *Controller) applyStopLocked(level int) stopAction {
 		c.stopDeadline = time.Time{}
 		c.clearStopTimersLocked()
 	}
-	action.target = c.captureCancelLocked()
+	action.target = c.captureCancelLocked(CancelSourceStopButton)
 	return action
 }
 

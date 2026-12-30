@@ -248,6 +248,8 @@ func TestAskMailCancelRecordsCancelled(t *testing.T) {
 
 // ⑦ task-225 cascade: the task source answered — the child's record names the
 // source (cascade:<contact>), the parent's own Ask keeps its own record.
+// tl2602: the child runs on autopilot (high-risk ask) — after the contract
+// change only an unattended posture cascades.
 func TestAskMailCascadeDelegateRecordsSource(t *testing.T) {
 	enableCascadeApproval(t)
 	rec := &askMailRecorder{}
@@ -257,13 +259,15 @@ func TestAskMailCascadeDelegateRecordsSource(t *testing.T) {
 		SessionDir:          t.TempDir(),
 		ApprovalTimeout:     120 * time.Millisecond,
 		AskApprovalRecorder: rec,
+		Autopilot:           true,
+		AutopilotMaxRuntime: time.Minute,
 	})
 	c.onCascadeDelegate = func(string) (agent.Asker, string, bool) {
 		return stub, "src-contact", true
 	}
 	c.onCascadeSourceCapability = func(string) *CascadeSource { return cascadeStubSource() }
 
-	_, err := c.Ask(context.Background(), askProbeQuestions())
+	_, err := c.Ask(context.Background(), askTimeoutHighRiskQuestion)
 	if err != nil {
 		t.Fatalf("delegated ask: %v", err)
 	}
