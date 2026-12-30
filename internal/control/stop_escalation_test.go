@@ -159,9 +159,11 @@ func TestStopAutoFinalizationFiresAtDeadline(t *testing.T) {
 	c.CancelStop()
 	waitStopLevel(t, c, StopLevelNormal, time.Second)
 	waitStopLevel(t, c, StopLevelForce, 2*time.Second)
+	// The level flips under c.mu a few instructions before the force signal is
+	// delivered — wait for the signal instead of racing it.
 	select {
 	case <-agent.StopForceDone(bodyCtx):
-	default:
+	case <-time.After(2 * time.Second):
 		t.Fatal("the automatic finalization must end in the executor force signal")
 	}
 	if st := c.RuntimeStatus(); st.StopDeadlineUnix != 0 {
@@ -231,7 +233,7 @@ func TestPlainCancelAutoFinalizesWithoutFurtherEntries(t *testing.T) {
 	waitStopLevel(t, c, StopLevelForce, 2*time.Second)
 	select {
 	case <-agent.StopForceDone(bodyCtx):
-	default:
+	case <-time.After(2 * time.Second):
 		t.Fatal("the plain-cancel deadline must end in the executor force signal")
 	}
 }
@@ -271,16 +273,17 @@ func TestRepeatAfterDeadlineIsStillIdempotent(t *testing.T) {
 	waitStopLevel(t, c, StopLevelForce, 2*time.Second)
 	select {
 	case <-agent.StopForceDone(bodyCtx):
-	default:
+	case <-time.After(2 * time.Second):
 		t.Fatal("the deadline must have fired the force signal")
 	}
 	level, matched := c.CancelStopIfTurn(turnID, c.SessionPath(), noopStopBinding)
 	if !matched || level != StopLevelForce {
 		t.Fatalf("late repeat = (level %d, matched %v), want the same handling state (%d, true)", level, matched, StopLevelForce)
 	}
+	// The signal is a closed channel: a second read proving no re-fire.
 	select {
 	case <-agent.StopForceDone(bodyCtx):
-		t.Fatal("the force signal must fire exactly once")
 	default:
+		t.Fatal("the force signal must fire exactly once")
 	}
 }

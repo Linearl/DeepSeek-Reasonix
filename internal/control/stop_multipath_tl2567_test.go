@@ -122,7 +122,7 @@ func TestTargetedStopAutoFinalizesAtDeadline(t *testing.T) {
 	waitStopLevel(t, c, StopLevelForce, 2*time.Second)
 	select {
 	case <-agent.StopForceDone(bodyCtx):
-	default:
+	case <-time.After(2 * time.Second):
 		t.Fatal("the targeted stop's deadline must fire the executor force signal")
 	}
 	if got := sink.cancellingCount(); got > 2 {
