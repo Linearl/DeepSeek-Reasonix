@@ -215,7 +215,9 @@ const panel = readFileSync(`${frontendRoot}/src/components/SettingsPanel.tsx`, "
   // splitView/sidebarHover 双键/approvalSelect/tableWrap/sendTargetSelect/
   // smoothScrollFollow/draftRewrite。yaml 与内置默认同构同值(724 硬约束)。
   // tl1544(editResend) + tl1718(composerToolsFold) 随成员入卡补灯 → 现十键。
-  const expected826 = ["experimentalSplitView", "experimentalSidebarHoverLeft", "experimentalSidebarHoverRight", "experimentalApprovalSelect", "experimentalTableWrap", "experimentalSendTargetSelect", "experimentalSmoothScrollFollow", "experimentalDraftRewrite", "experimentalEditResend", "experimentalComposerToolsFold"];
+  // tl2594：tableWrap 灯键随「表格按栏宽换行」开关退役出卡 → 十键→九键
+  // （同一随卡演进授权；approvalSelect 后紧接 sendTargetSelect）。
+  const expected826 = ["experimentalSplitView", "experimentalSidebarHoverLeft", "experimentalSidebarHoverRight", "experimentalApprovalSelect", "experimentalSendTargetSelect", "experimentalSmoothScrollFollow", "experimentalDraftRewrite", "experimentalEditResend", "experimentalComposerToolsFold"];
   ok(yamlText.includes("onKeys: [" + expected826.join(", ") + "]") &&
      labDefault.includes('onKeys: [' + expected826.map((k) => '"' + k + '"').join(", ") + "]"),
     "② layout data: the viewLayout card light covers its current keys in yaml AND the built-in default");

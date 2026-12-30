@@ -1,10 +1,13 @@
 // Run: tsx --tsconfig tsconfig.tsx-runner.json src/__tests__/tl2302-table-header-min-width.test.ts
 //
 // tl2305（并入 tl2302 合批④）：表格换行态短中文表头断行修复的静态断言。
-// 旧行为：experimental_table_wrap 开启时 `.transcript-shell--table-wrap .md th/td`
-// 挂 overflow-wrap:anywhere + word-break:break-word，表头无最小宽度——长说明
+// 旧行为：换行规则挂在 `.transcript-shell--table-wrap .md th/td`（当时由
+// 实验室开关 experimental_table_wrap 决定是否挂类），表头无最小宽度——长说明
 // 列挤压下「代价」「极低」类两字表头被任意断行拆成两行。
 // 修复：换行态表头保底 `min-width: calc(2em + 22px)`（两字+内边距+边框）。
+// tl2594：开关退役、换行恒开——作用域前缀改为正文外壳 `.transcript-shell`
+// 本身（不再有条件类），本钉的选择器随之换代；「短表头被挤成单字」由
+// tl2594-table-wrap-layout-browser.test.ts 在真实浏览器里验收。
 // JSDOM 无表格布局引擎，沿 context-metrics-narrow-css.test.ts（tl1129 同族）
 // 的静态样式断言：规则存在性 + 作用域边界 + 破坏即红形态。
 
@@ -37,23 +40,27 @@ function blocksWithSelector(selector: string): string[] {
   return blocks;
 }
 
-console.log("\ntl2305 table header min-width (换行态短表头保底)");
+console.log("\ntl2305 table header min-width (换行态短表头保底；tl2594 起换行恒开)");
 
 // ── 前提：换行态 anywhere 组仍在（长说明/长链接仍可换行）──────────────────
-const wrapThTd = blocksWithSelector(".transcript-shell--table-wrap .md th")
+const wrapThTd = blocksWithSelector(".transcript-shell .md th")
   .filter((b) => /overflow-wrap:\s*anywhere/.test(b));
 ok(wrapThTd.length > 0, "换行态 anywhere 组存在（长说明仍可换行的前提）");
 
+// tl2594：专用条件类随开关退役——样式表代码面不得再有该类名。
+ok(!/transcript-shell--table-wrap/.test(styles), "tl2594：专用条件类 transcript-shell--table-wrap 自样式表消失（换行恒开，直接挂正文外壳作用域）");
+
 // ── 核心：换行态表头 min-width 保底 ──────────────────────────────────────
-const thMinWidthBlocks = blocksWithSelector(".transcript-shell--table-wrap .md th")
+const thMinWidthBlocks = blocksWithSelector(".transcript-shell .md th")
   .filter((b) => /min-width:\s*calc\(\s*2em\s*\+\s*22px\s*\)/.test(b));
 eq(thMinWidthBlocks.length, 1, "换行态表头挂 min-width: calc(2em + 22px)（两字+内边距+边框保底）");
 
-// 破坏即红形态：该 min-width 只允许出现在换行态作用域——普通态与数据格零变化。
+// 破坏即红形态：该 min-width 只允许出现在正文外壳作用域——外壳之外的 .md
+// （导出、独立渲染器）与数据格零变化。
 const plainTh = blocksWithSelector(".md th").filter((b) => /min-width/.test(b));
-eq(plainTh.length, 0, "普通态 .md th 无 min-width（默认态布局零变化）");
+eq(plainTh.length, 0, "外壳作用域外的 .md th 无 min-width（非对话 .md 零变化）");
 
-const tdMinWidth = blocksWithSelector(".transcript-shell--table-wrap .md td")
+const tdMinWidth = blocksWithSelector(".transcript-shell .md td")
   .filter((b) => /min-width:\s*calc/.test(b));
 eq(tdMinWidth.length, 0, "数据格不带 min-width 保底（十列/长链接用例不因数据格被撑宽）");
 
