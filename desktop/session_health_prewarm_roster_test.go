@@ -171,8 +171,12 @@ func TestStartupHealthScanPrewarmReadingsTL2599(t *testing.T) {
 	for _, m := range tl2599ReadingsNum.FindAllStringSubmatch(line, -1) {
 		readings[m[1]] = m[2]
 	}
-	t.Logf("tl2599 prewarm readings callpoint=session_health findings=%d open=2 fixtures=4 readings=%v",
-		len(findings), readings)
+	detail := ""
+	for path, view := range findings {
+		detail += " {" + path + " " + view.Detail + "}"
+	}
+	t.Logf("tl2599 prewarm readings callpoint=session_health findings=%d open=2 fixtures=4 readings=%v details=%s",
+		len(findings), readings, detail)
 }
 
 // ── 名单构造单测（tl2599 修复面） ────────────────────────────────────────────
