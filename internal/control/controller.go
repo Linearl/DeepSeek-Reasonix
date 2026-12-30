@@ -5268,7 +5268,8 @@ func (c *Controller) Resume(s *agent.Session, path string) {
 		c.rotateSessionTemp()
 	}
 	c.snapshotMu.Unlock()
-	tr.record("state_restore", resumeNow().Sub(stateStart))
+	tr.stateRestored = resumeNow()
+	tr.record("state_restore", tr.stateRestored.Sub(stateStart))
 	if c.sessionV4 != nil && path != "" && s != nil {
 		v4Start := resumeNow()
 		if _, importErr := c.sessionV4.ImportLegacy(context.Background(), path); importErr != nil {

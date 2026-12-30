@@ -619,15 +619,6 @@ func (l *Ledger) ProjectionCursor() (latest, replayAfter uint64) {
 	return latest, replayAfter
 }
 
-func (l *Ledger) Append(e event.Event, status event.TurnStatus) (event.Event, bool, error) {
-	if l == nil {
-		return e, true, nil
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.appendLocked(e, status)
-}
-
 func (l *Ledger) appendLocked(e event.Event, status event.TurnStatus) (event.Event, bool, error) {
 	if l.poisoned != nil {
 		return e, false, l.unavailableLocked()

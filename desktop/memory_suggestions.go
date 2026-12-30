@@ -104,12 +104,14 @@ func loadSuggestionSessions(dir string, limit int) []suggestionSession {
 		return nil
 	}
 	var out []suggestionSession
+	reads := agent.BeginStartupReads("memory_suggestions")
+	defer reads.Finish()
 	for _, info := range infos {
 		if len(out) >= limit {
 			break
 		}
 		tr := silenttrace.BeginSilentLoader("memory_suggestions", info.Path)
-		loaded, err := agent.LoadSession(info.Path)
+		loaded, err := reads.LoadSession(info.Path)
 		if err != nil {
 			tr.Finish(err, -1)
 			continue

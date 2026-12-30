@@ -144,11 +144,20 @@ func sandboxWebviewUserDataPath() string {
 	return filepath.Join(home, "webview2")
 }
 
+// tl1980 metrics 趋势：进程级累计观测计数按节流落 logs/metrics/trend.jsonl
+// （60s 最小间隔 + 回合收口触发；best-effort，装不上不连累主路径）。
+func installDesktopTrendLog() {
+	tabcore.AppTurnTraceHub.SetTrendLog(applog.NewTrendLog(applog.TrendLogPath()))
+	tabcore.TrendVersion = version
+	tabcore.TrendHydrateCounters = boot.HydrateTrendCounters
+}
+
 func main() {
 	// tl 1163: the main-chain milestone origin — everything before this line
 	// (Go runtime init, package inits) is what main_enter hides from the
 	// boot:summary marks list. Pure计时，零行为。
 	boot.BootTimelineNoteMark("main_enter")
+	launchClock := boot.StartDesktopTiming()
 	// 任务 846：home 指针文件应用 + 迁移期双开拒绝。必须发生在日志装配之前
 	// （logs\desktop 也随 home 走），且在任何路径相关子系统解析 home 之前。
 	// 缺省零行为：没有 home-pointer.json 时 ApplyHomePointerEnv 不动任何东西，
@@ -180,16 +189,14 @@ func main() {
 	// slog line lands in logs\desktop\desktop.log instead of a console the
 	// GUI subsystem does not have (fd=2 writes are lost on Windows GUI).
 	applog.InstallDesktopLogging()
-	// tl1980 metrics 趋势：进程级累计观测计数按节流落 logs/metrics/trend.jsonl
-	// （60s 最小间隔 + 回合收口触发；best-effort，装不上不连累主路径）。
-	tabcore.AppTurnTraceHub.SetTrendLog(applog.NewTrendLog(applog.TrendLogPath()))
-	tabcore.TrendVersion = version
-	tabcore.TrendHydrateCounters = boot.HydrateTrendCounters
+	installDesktopTrendLog()
 	// tl1977 steer③: pin this boot's provenance into the log before anything
 	// else happens — launch mode (update-restart marker present) plus the
 	// previous abnormal exit's PID/code/class read-only from the launcher's
 	// death record (never consumed here; lifecycle owns consumption).
 	logBootLaunchContext()
+	slog.Info("boot: timing origin", "origin", launchClock.Source, "origin_epoch_ms", launchClock.StartMS,
+		"origin_to_boot_init_ms", boot.BootTimelineStartedAt.UnixMilli()-launchClock.StartMS)
 	prepareLinuxRendererCompatibilityEnvironment()
 	// Detached macOS self-update child: wait for the old PID, hold the shared
 	// repair mutation lock, then swap the .app bundle. Must run before Wails.

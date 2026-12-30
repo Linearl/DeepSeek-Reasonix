@@ -12,6 +12,7 @@ import {
 import { pendingFollowups, confirmFollowup, followupNotSubmitted, followupSessionKey, type PendingFollowup } from "../lib/pendingFollowup";
 import { useAppNavigationStore } from "../store/appNavigation";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { reportBootComposer, type BootSurface } from "../lib/bootTimeline";
 import type { CSSProperties, ClipboardEvent, DragEvent, KeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { ArrowUp, ChevronsDown, ChevronsUp, Columns2, Brain, Check, Clock, CornerDownRight, Crop, Eye, FileText, Folder, FolderInput, FolderOpen, Lightbulb, List, MessageSquare, Plus, RefreshCw, Search, Shield, ShieldAlert, ShieldCheck, Smile, Square, Target, Trash2, Users, Wand2, X, Zap } from "lucide-react";
 import { useSessionExperience } from "../lib/sessionExperience";
@@ -791,6 +792,7 @@ export function Composer({
   videoInputEnabled = true,
   attachmentInputEnabled = true,
   tabId, turnId,
+  bootSurface,
   effort,
   effortApplying = false,
   modelApplying = false,
@@ -938,12 +940,13 @@ export function Composer({
   /** False for remote sessions because local filesystem paths are not portable to Serve. */
   attachmentInputEnabled?: boolean;
   tabId?: string; turnId?: string;
+  bootSurface?: BootSurface;
   effort?: EffortInfo;
   /** 任务1301：本 tab 的 effort 切换正走 fallback 重建（在飞）——effort 控件旁渲染「正在应用推理力度…」过渡态并锁定控件；快速通道恒为 false，行为不变。 */
   effortApplying?: boolean;
   /** tl1389：本 tab 的模型切换正走 fallback 重建（在飞）——模型名旁渲染「正在应用模型…」过渡态；快速通道与既有队列语义不变，仅补提示。 */
   modelApplying?: boolean;
-  onSend: (displayText: string, submitText?: string, tabId?: string, structured?: StructuredInvocationSubmit, refSummary?: string) => void | Promise<void>;
+  onSend: (displayText: string, submitText?: string, tabId?: string, structured?: StructuredInvocationSubmit, refSummary?: string, composerStarted?: number) => void | Promise<void>;
   /** Split view (task 70, B): where the composer sends while a split is open. */
   splitTarget?: "primary" | "secondary" | "both";
   onSplitTargetChange?: (target: "primary" | "secondary" | "both") => void;
@@ -3350,6 +3353,7 @@ export function Composer({
   };
 
   const submit = async () => {
+    const composerStarted = bootSurface ? Date.now() : undefined;
     // Task 181: while a queued guidance entry is loaded in the composer, the send
     // key saves that edit (in place, or as a new tail entry when it is already
     // delivering) instead of submitting a fresh message — one composer, two modes.
@@ -3605,7 +3609,7 @@ export function Composer({
         }
         return;
       }
-      await onSend(displayText, submitText, submitTabId, structured, refSummary);
+      await onSend(displayText, submitText, submitTabId, structured, refSummary, composerStarted);
       // tl1162（切模型后输入丢失+重发无响应）：非 running 主分支的受理等待没
       // 有上界——切模型/切 effort 触发 runtime 重建时（desktop.log 2026-10-25
       // 23:34 事故：set-effort fallback 重建 61s，controller_submit 阻塞 27s），
@@ -6412,7 +6416,13 @@ export function Composer({
     : null;
   const submitEmpty = !text.trim() && attachments.length === 0 && workspaceRefs.length === 0 &&
     !invocations.some((invocation) => invocation.command.kind === "skill");
-  const submitBlocked = submitting || (!pendingFollowup && (pendingPaste > 0 || (submitEmpty && !(goalModeOn && !activeGoal)) || disabled || (!running && submitDisabled) || readOnly));
+  const submitGate = pendingPaste > 0 || disabled || (!running && submitDisabled) || readOnly;
+  const submitBlocked = submitting || (!pendingFollowup && (submitGate || (submitEmpty && !(goalModeOn && !activeGoal))));
+  const plainSend = !running && !submitting && !pendingFollowup && !guidanceCompose && !submitGate;
+  useLayoutEffect(() => {
+    reportBootComposer(bootSurface, !composerInputDisabled && !suspendedByDecision,
+      plainSend, !submitBlocked && !submitEmpty);
+  }, [bootSurface, composerInputDisabled, suspendedByDecision, plainSend, submitBlocked, submitEmpty]);
   // The hint must cover every refusal, not just the idle one: a read-only channel tab
   // is refused while a turn runs too, and staying silent there reads as "sending is not
   // supported" (reported 2026-09-15). Read-only wins because it explains the tab, not

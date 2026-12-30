@@ -1,4 +1,11 @@
 import type { StructuredInvocationSubmit } from "./invocationDisplay";
+import type { CollaborationMode, ToolApprovalMode } from "./types";
+
+export type InitialGoal = {
+  goal: string;
+  collaborationMode: CollaborationMode;
+  toolApprovalMode: ToolApprovalMode;
+};
 
 /**
  * Tab-scoped first Goal turn. The backend receives the source tab in one call,
