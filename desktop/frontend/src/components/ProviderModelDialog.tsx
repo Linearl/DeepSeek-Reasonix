@@ -8,7 +8,7 @@ import { videoInputHardBlocked, videoInputState } from "../lib/providerVideoInpu
 import { EFFORT_PRESETS, sortEffortLevels } from "../lib/effortTiers";
 import { ModalCloseButton } from "./ModalCloseButton";
 import type { ProviderModelCapabilityView } from "../lib/types";
-import { modelDraftError } from "../lib/providerModelDraft";
+import { modelDraftError, outputTextChecked } from "../lib/providerModelDraft";
 
 // Task 1053: `efforts` carries the per-model effort vocabulary declared in
 // this dialog. `connectionEfforts` is the connection-level vocabulary the
@@ -28,7 +28,9 @@ export default function ProviderModelDialog({ initial, candidates, contextDefaul
   const [vision, setVision] = useState(initial?.vision == null ? "auto" : String(initial.vision));
   const [audio, setAudio] = useState(initial?.audio == null ? "auto" : String(initial.audio));
   const [video, setVideo] = useState(initial?.video == null ? "auto" : String(initial.video));
-  // tl2526：输出能力声明（null=未声明；展示默认=文本参与、图片/音频不勾）。
+  // tl2526：输出能力声明（null=未声明）。文本的 checked 是派生的展示值（见
+  // outputTextChecked）：普通模型默认参与对话，图片/音频输出显式为真的模型不再
+  // 隐式勾文本。state 只在用户显式触碰复选框时才写入 true/false，未触碰的保持 null。
   const [textOut, setTextOut] = useState<boolean | null>(initial?.textOut ?? null);
   const [imageOut, setImageOut] = useState<boolean | null>(initial?.imageOut ?? null);
   const [audioOut, setAudioOut] = useState<boolean | null>(initial?.audioOut ?? null);
@@ -111,10 +113,12 @@ export default function ProviderModelDialog({ initial, candidates, contextDefaul
           <p>{t("settings.modelDialog.unavailable")}</p>
           {/* tl2526：输出枚举补齐（文本/图片/音频）——图片/音频是生图与 TTS 的
               能力声明入口（勾选即判定权威），文本默认参与对话、可取消（纯输出
-              模型）。声明是草稿，随连接保存落库。 */}
+              模型）。声明是草稿，随连接保存落库。文本的 checked 是派生的展示值
+              （outputTextChecked），不等于 state：仅声明图片/音频的模型不隐式勾
+              文本，但未触碰的 textOut 仍以 null 提交（tl2526-r4）。 */}
           <div className="provider-model-dialog__capability-title">{t("settings.modelDialog.output")}</div>
           <div className="provider-model-dialog__chips">
-            <label><input type="checkbox" checked={textOut !== false} disabled={busy} onChange={event=>setTextOut(event.target.checked)}/>{t("settings.modelDialog.outputTextLabel")}</label>
+            <label><input type="checkbox" checked={outputTextChecked(textOut, imageOut, audioOut)} disabled={busy} onChange={event=>setTextOut(event.target.checked)}/>{t("settings.modelDialog.outputTextLabel")}</label>
             <label><input type="checkbox" checked={imageOut === true} disabled={busy} onChange={event=>setImageOut(event.target.checked)}/>{t("settings.modelDialog.outputImageLabel")}</label>
             <label><input type="checkbox" checked={audioOut === true} disabled={busy} onChange={event=>setAudioOut(event.target.checked)}/>{t("settings.modelDialog.outputAudioLabel")}</label>
           </div>

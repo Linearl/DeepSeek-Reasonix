@@ -52,6 +52,18 @@ export function applyModelDraft(overrides: ProviderModelOverrideView[], draft: M
   return [...overrides.filter((item) => item.model !== key && item.model !== next.model), next];
 }
 
+/** tl2526-r4：输出区「文本」复选框的展示值（只决定 checked，不改写保存值）。
+ *  textOut 三态：true / false 是用户显式声明，原样展示；null = 未声明，走缺省。
+ *  缺省规则镜像后端对「专用输出模型」的定义（config.DeclaresSpecializedOutput =
+ *  OutputsImage() || OutputsAudio()，这类模型不进聊天选择器）：普通模型默认参与
+ *  对话（勾），但图片或音频输出已显式为真的模型不再隐式勾文本。
+ *  修前 checked={textOut !== false} 把 null 一律渲染成勾选，仅声明图片的生图模型
+ *  看起来像在输出文本。未触碰的 textOut 仍是 null——这里绝不把它改写成 false。 */
+export function outputTextChecked(textOut: boolean | null | undefined, imageOut: boolean | null | undefined, audioOut: boolean | null | undefined): boolean {
+  if (textOut != null) return textOut;
+  return !(imageOut === true || audioOut === true);
+}
+
 /** Task 1053: per-model effort vocabulary semantics shared by both apply
  *  chains (the model dialog's applyModelDraft above and the upper-zone
  *  applyModelDetails in SettingsPanel). Levels normalize case and whitespace
