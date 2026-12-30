@@ -118,6 +118,14 @@ export function mergeProviderModelContextWindows(
   for (const model of uniqueStrings(models)) {
     const previous = existing.get(model);
     const parsedContextWindow = normalizedContextWindow(drafts[model]);
+    // tl2526：这是模型级字段的搬运白名单——每加一个三态声明都要在这里补一次
+    // （2dfbac8f5a 补过 audio，tl1767 的 video 与 tl2526 的输出声明都漏了）。
+    // 只在原条目带该键时搬运，免得给无关条目凭空造出字段、改变保存载荷形状。
+    const carried: Partial<ProviderModelOverrideView> = {};
+    if (previous?.video !== undefined) carried.video = previous.video;
+    if (previous?.outputText !== undefined) carried.outputText = previous.outputText;
+    if (previous?.outputImage !== undefined) carried.outputImage = previous.outputImage;
+    if (previous?.outputAudio !== undefined) carried.outputAudio = previous.outputAudio;
     const override: ProviderModelOverrideView = {
       model,
       reasoningProtocol: previous?.reasoningProtocol ?? "",
@@ -125,17 +133,24 @@ export function mergeProviderModelContextWindows(
       defaultEffort: previous?.defaultEffort ?? "",
       vision: previous?.vision ?? null,
       audio: previous?.audio ?? null,
+      ...carried,
       contextWindow: Math.max(parsedContextWindow, 0),
       ...(typeof previous?.maxOutputTokens === "number"
         ? { maxOutputTokens: previous.maxOutputTokens }
         : {}),
     };
+    // 「全空才丢」与后端 ProviderModelOverridesForSave 对称：一条只有输出/视频声明
+    // 的覆写（含显式 false）必须留下，否则用户的声明在保存时被静默清掉。
     if (
       override.reasoningProtocol.trim()
       || override.supportedEfforts.length > 0
       || override.defaultEffort.trim()
       || override.vision != null
       || override.audio != null
+      || override.video != null
+      || override.outputText != null
+      || override.outputImage != null
+      || override.outputAudio != null
       || (override.contextWindow ?? 0) > 0
       || (override.maxOutputTokens ?? 0) !== 0
     ) {
