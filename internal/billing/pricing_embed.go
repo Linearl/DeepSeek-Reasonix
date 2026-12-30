@@ -111,14 +111,15 @@ func OfficialScheduleEffectiveAt(scheduleID string) (time.Time, bool) {
 
 // OfficialRateCardFor returns the embedded official base price for a vendor
 // model, preferring the row matching preferredCurrency when the table carries
-// one. Rows with an explicit rateBand are vendor-published peak rows and are
-// only reachable through a trusted schedule resolution, never by model name.
+// one. Rows with an explicit rateBand are band-specific prices (a vendor's
+// published peak row, or a context-length tier such as MiniMax-M3 >512k) and
+// are only reachable through a trusted band resolution, never by model name.
 func OfficialRateCardFor(provider, model, preferredCurrency string) (RateCard, bool) {
 	want := NormalizeCurrency(preferredCurrency)
 	var fallback RateCard
 	found := false
 	for _, e := range OfficialCatalogEntries() {
-		if e.ScheduleID != "" && e.RateBand != "" {
+		if e.RateBand != "" {
 			continue
 		}
 		if e.Provider != strings.ToLower(strings.TrimSpace(provider)) || e.Model != strings.TrimSpace(model) {

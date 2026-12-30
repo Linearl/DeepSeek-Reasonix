@@ -482,6 +482,16 @@ func officialProviderKind(p *ProviderEntry) string {
 		return "mimo"
 	case strings.EqualFold(host, "open.bigmodel.cn"), strings.EqualFold(host, "api.z.ai"):
 		return "glm"
+	case strings.EqualFold(host, "api.moonshot.cn"), strings.EqualFold(host, "api.moonshot.ai"),
+		strings.EqualFold(host, "api.kimi.com"), strings.EqualFold(host, "api.kimi.ai"):
+		// api.kimi.com / api.kimi.ai host the Code Plan; the embedded book carries
+		// its plan ids as subscription_equivalent rows that point at list price.
+		return "kimi"
+	case strings.EqualFold(host, "api.minimax.cn"), strings.EqualFold(host, "api.minimaxi.com"),
+		strings.EqualFold(host, "api.minimax.io"):
+		// api.minimaxi.com is the pre-migration CN host (still used by presets);
+		// api.minimax.cn serves both PAYG and the Token Plan (anthropic base).
+		return "minimax"
 	}
 	return ""
 }

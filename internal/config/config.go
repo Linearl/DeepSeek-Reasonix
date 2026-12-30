@@ -3087,11 +3087,18 @@ func (e *ProviderEntry) PriceForModel(model string) *provider.Pricing {
 	return clonePricing(e.Price)
 }
 
+// applyModelPrice pins the active model's price on a resolved copy. A model the
+// connection never priced (tl2608: one that arrived through 「刷新模型列表」)
+// takes the embedded official list price at use time instead of nil, which the
+// quote path would otherwise bill as partial_priced 0. Every caller passes a
+// copy, so the fallback is never persisted into the connection.
 func (e *ProviderEntry) applyModelPrice() {
 	if e == nil {
 		return
 	}
-	e.Price = e.PriceForModel(e.Model)
+	if e.Price = e.PriceForModel(e.Model); e.Price == nil {
+		e.Price = e.officialCatalogPrice(e.Model)
+	}
 }
 
 func (e *ProviderEntry) applyModelOverride() {
