@@ -174,7 +174,7 @@ console.log("\ntl2602 ask 未答回执行：文案 + 补答表单 + 三语词条
 
 // ── ① ② ③ ⑤ DOM 面 ──
 {
-  const dom = installDom();
+  installDom();
   const calls: BridgeCall[] = [];
   installBridgeApp({
     AnswerUnansweredAskForTab: async (tabID: string, askID: string, question: string, answer: string) => {
