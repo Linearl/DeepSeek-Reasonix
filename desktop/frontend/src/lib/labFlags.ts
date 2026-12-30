@@ -10,7 +10,7 @@ import { reportFrontendLog } from "./frontendLog";
 // 忽略（deprecated 清单承接）。
 // tl2594：tableWrap flag 随「表格按栏宽换行」开关退役——换行恒开由 CSS 直接
 // 承担（Transcript 不再读 flag），旧配置值忽略（deprecated 清单承接）。
-export type LabFeatureFlag = "questionSearch" | "completionSummary" | "quickCommands" | "tabCompress" | "trajectoryView" | "sidebarHoverLeft" | "sidebarHoverRight" | "perfMonitor" | "approvalSelect" | "sendTargetSelect" | "smoothScrollFollow" | "draftRewrite" | "editResend" | "composerToolsFold"
+export type LabFeatureFlag = "questionSearch" | "completionSummary" | "quickCommands" | "tabCompress" | "trajectoryView" | "sidebarHoverLeft" | "sidebarHoverRight" | "perfMonitor" | "approvalSelect" | "sendTargetSelect" | "smoothScrollFollow" | "draftRewrite" | "composerToolsFold"
 
 const defaults: Record<LabFeatureFlag, boolean> = {
   questionSearch: true,
@@ -71,8 +71,8 @@ const defaults: Record<LabFeatureFlag, boolean> = {
   // 任务 1024：composer 草稿优化（发送左侧改写按钮）。默认关（铁律 2）——
   // 关闭时 composer 工具栏与引入前逐字节一致；保存即换态免重启。
   draftRewrite: false,
-  // tl1544: 运行中编辑历史消息回溯重发（默认关=运行中编辑入口维持拒绝现状）。
-  editResend: false,
+  // tl2595：editResend flag 随「运行中编辑重发」实验退役（运行中编辑恒拒绝，
+  // 无 flag 可 apply，旧配置值忽略；deprecated 清单承接）。
   // tl1718: composer 工具组默认折叠（默认关=折叠仍只由宽度驱动——窄折宽不
   // 折，与引入前逐字节一致；开启后宽窗口同样保持折叠为单图标，工具全集在
   // 既有「⋯ 工具」二级菜单查看，同一入口同一形态）。保存即换态免重启。
@@ -115,7 +115,7 @@ export function applyLabFlags(next: Partial<Record<LabFeatureFlag, boolean>>): v
   reportFrontendLog(
     "desktop-prefs",
     "lab flags",
-    `questionSearch=${flags.questionSearch} completionSummary=${flags.completionSummary} quickCommands=${flags.quickCommands} tabCompress=${flags.tabCompress} trajectoryView=${flags.trajectoryView} sidebarHoverLeft=${flags.sidebarHoverLeft} sidebarHoverRight=${flags.sidebarHoverRight} perfMonitor=${flags.perfMonitor} approvalSelect=${flags.approvalSelect} sendTargetSelect=${flags.sendTargetSelect} smoothScrollFollow=${flags.smoothScrollFollow} draftRewrite=${flags.draftRewrite} editResend=${flags.editResend} composerToolsFold=${flags.composerToolsFold}`,
+    `questionSearch=${flags.questionSearch} completionSummary=${flags.completionSummary} quickCommands=${flags.quickCommands} tabCompress=${flags.tabCompress} trajectoryView=${flags.trajectoryView} sidebarHoverLeft=${flags.sidebarHoverLeft} sidebarHoverRight=${flags.sidebarHoverRight} perfMonitor=${flags.perfMonitor} approvalSelect=${flags.approvalSelect} sendTargetSelect=${flags.sendTargetSelect} smoothScrollFollow=${flags.smoothScrollFollow} draftRewrite=${flags.draftRewrite} composerToolsFold=${flags.composerToolsFold}`,
   );
   for (const listener of listeners) listener();
 }

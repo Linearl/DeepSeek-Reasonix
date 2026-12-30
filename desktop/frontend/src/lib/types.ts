@@ -3023,8 +3023,8 @@ export interface DesktopStartupSettingsView {
   backgroundJobWakeIdleSession?: boolean;
   /** 任务 1024: composer 草稿优化（改写按钮）；默认关（铁律 2——off 时无按钮、布局零变化）。 */
   experimentalDraftRewrite?: boolean;
-  /** tl1544: 运行中编辑历史消息回溯重发；默认关（off 时运行中编辑入口维持拒绝现状）。 */
-  experimentalEditResend?: boolean;
+  // tl2595：experimentalEditResend 镜像字段随「运行中编辑重发」实验退役删除
+  // （运行中编辑恒拒绝，键消亡）。
   /** tl1718: composer 工具组默认折叠；默认关（off = 折叠仍只由宽度驱动，与引入前逐字节一致）。 */
   experimentalComposerToolsFold?: boolean;
   /** Task 979: capability-group disclosure layer (tasks 953/954/955 shared switch); off unless the user opts in. */

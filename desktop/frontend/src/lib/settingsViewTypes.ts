@@ -241,9 +241,8 @@ export interface SettingsView {
   // 任务 1024: composer 草稿优化（改写按钮）lab switch (default off; 铁律 2
   // —— off = 无按钮、布局零变化)。
   experimentalDraftRewrite?: boolean;
-  // tl1544: 运行中编辑历史消息回溯重发 lab switch (default off; off = 运行中
-  // 编辑入口维持现状拒绝，回合后链零变化)。
-  experimentalEditResend?: boolean;
+  // tl2595：experimentalEditResend 字段随「运行中编辑重发」实验退役删除
+  // （运行中编辑恒拒绝，键消亡，旧值不经视图回灌）。
   // tl1718: composer 工具组默认折叠 lab switch (default off; off = 折叠仍只由
   // 宽度驱动——窄折宽不折，与引入前逐字节一致)。
   experimentalComposerToolsFold?: boolean;

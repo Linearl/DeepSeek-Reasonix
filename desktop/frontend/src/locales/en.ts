@@ -508,10 +508,8 @@ export const en = {
   "externalOpener.saved": "Saved to {path}",
   "externalOpener.persistFailed": "Opened, but could not save {name} as default: {error}",
   "settings.draftRewrite": "Draft rewrite",
-  "settings.editResend": "Edit & resend (running)",
-  "settings.editResendHint": "While a turn is running, clicking a historical user message to edit it performs the atomic edit-resend: stops the running turn (three-level escalation with bounded waits), discards the parked/guidance queues, forks the conversation at that message (the parent transcript is never rewritten), and resubmits the edited text. Off by default — with it off, running edits stay refused and the post-turn rewind chain is unchanged.",
-  "settings.editResend.on": "On",
-  "settings.editResend.off": "Off",
+  // tl2595：settings.editResend* 四键随「运行中编辑重发」实验退役删除
+  // （三语同件；不重排他人键）。
   "settings.composerToolsFold": "Fold tool group by default",
   "settings.composerToolsFoldHint": "When on, the composer tool group (emoji / screenshot / history / rewrite) stays folded into a single icon regardless of window width; the full tool set lives in the existing \"⋯ Tools\" overflow menu — exactly the same shape and entry as the narrow-width fold, with the menu contents unchanged. Off by default: folding stays width-driven only (narrow folds, wide expands), byte-for-byte as before.",
   "settings.composerToolsFold.on": "On",
