@@ -244,6 +244,34 @@ func TestProjectionUnavailableRosterOmits(t *testing.T) {
 	}
 }
 
+// TestProjectionEmptyRosterStaysAvailable (验收「空名单」形态): a readable
+// roster with no groups at all keeps the projection AVAILABLE — rows still
+// carry scope-only organization objects and the tree answers an empty list;
+// the sender must not confuse "no groups" with "no roster".
+func TestProjectionEmptyRosterStaysAvailable(t *testing.T) {
+	home := t.TempDir()
+	SetHomeDir(func() string { return home })
+	t.Cleanup(func() { SetHomeDir(nil) })
+	if err := os.WriteFile(filepath.Join(home, ProjectsFile), []byte(`{}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := LoadProjection()
+	if !p.Available() {
+		t.Fatal("empty-but-readable roster read as unavailable")
+	}
+	org := p.Project(ScopeGlobal, "", "t-any")
+	if org == nil {
+		t.Fatal("empty-roster Project = nil, want a scope-only object")
+	}
+	if org.GroupID != nil || org.GroupScope != ScopeGlobal {
+		t.Fatalf("empty-roster Project = %+v, want ungrouped global scope", org)
+	}
+	tree := p.Tree()
+	if len(tree.Groups) != 0 {
+		t.Fatalf("empty-roster tree = %+v, want no groups", tree.Groups)
+	}
+}
+
 // TestLoadProjectionCacheFollowsHome pins the path-keyed roster cache: re-pointing
 // the home resolver must re-read, never serve the previous store's roster
 // (tests and embedded hosts re-point SetHomeDir). Both stores carry the SAME
