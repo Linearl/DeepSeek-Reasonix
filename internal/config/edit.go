@@ -1568,16 +1568,8 @@ func (c *Config) SetExperimentalDraftRewrite(enabled bool) error {
 	return nil
 }
 
-// SetExperimentalEditResend toggles the tl1544 lab switch: the RUNNING-state
-// message-history edit entry routes through the EditAndResend atomic
-// orchestration. Config-only write (the frontend reads the live readback —
-// no boot snapshot involved), so a flip applies immediately; off = the
-// existing post-turn rewind chain byte-for-byte.
-func (c *Config) SetExperimentalEditResend(enabled bool) error {
-	c.Agent.ExperimentalEditResend = enabled
-	return nil
-}
-
+// tl2595：SetExperimentalEditResend 随「运行中编辑重发」实验退役删除——
+// 回合运行中编辑入口恒为拒绝现状，无开关可拨（键消亡，deprecated 清单承接）。
 // SetInterruptedAutoResume toggles the tl-1105 interrupted-turn auto-resume
 // gate (lab switch interrupted_auto_resume, default off). When on, a turn that
 // stops with a genuine outcome-unknown interruption gets one host continuation

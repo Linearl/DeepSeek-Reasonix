@@ -58,6 +58,10 @@ var deprecatedConfigKeys = map[string]string{
 	// 存量手写键（true/false 皆然）由本清单承接：WARN 不阻断，旧值不写任何真实开关，
 	// fixed-key-set 渲染下次保存清行。
 	"desktop.experimental_table_wrap": "retired key (tl2594): transcript tables now always wrap to the pane width — the switch was removed (the old true/false value is ignored)",
+	// tl2595（宪法 D13 退役）：「运行中编辑重发」实验退役，回合运行中编辑入口
+	// 恒为拒绝现状，键消亡。存量手写键（true/false 皆然）由本清单承接：WARN
+	// 不阻断，旧值不写任何真实开关，fixed-key-set 渲染下次保存清行。
+	"agent.experimental_edit_resend": "retired key (tl2595): editing a historical user message while a turn is running now always stays refused — the experiment switch was removed (the old true/false value is ignored)",
 	// tl2179（实验室开关转正批）：能力组披露+session_hub 聚合三件常开，键消亡。
 	"agent.experimental_capability_groups":    "retired key (tl2179): capability-group disclosure + session_hub aggregation are always on and the nine collab tools are hub-fronted — the switch was removed",
 	"desktop.experimental_collab_hub":         "retired key (tl1741): the collaboration-hub entry is now always shown — the switch was removed",

@@ -1979,16 +1979,10 @@ type AgentConfig struct {
 	// package gate (pinnedIndex 先例), so a flip applies on restart; the
 	// desktop flip writes config only.
 	ExperimentalMemoryIndexSlim bool `toml:"experimental_memory_index_slim"`
-	// ExperimentalEditResend is the tl1544 lab switch: while a turn is RUNNING,
-	// the message-history edit entry stays usable and routes through the
-	// EditAndResend atomic orchestration (stop → parked/guidance treatment →
-	// fork truncation → edited resend). Ships OFF (铁律 2): off = the existing
-	// post-turn rewind+prefill+resend chain byte-for-byte (running edits stay
-	// refused exactly as today). Only the running-state frontend entry reads
-	// this switch — the controller API itself is ungated; the desktop flip is
-	// a config-only write (no restart) because nothing default-on hides
-	// behind the boot snapshot.
-	ExperimentalEditResend bool `toml:"experimental_edit_resend"`
+	// tl2595（2026-12-29 用户指定，宪法 D13 退役）：ExperimentalEditResend
+	// （tl1544「运行中编辑重发」）随实验退役整键消亡——回合运行中不允许从
+	// 历史用户消息中止并回溯重发（编辑入口维持拒绝现状），回合后的普通编辑/
+	// 回溯/分叉/重发链不受影响。存量手写键由 deprecated 清单承接。
 	// ExperimentalDraftRewrite (任务 1024 草稿优化) enables the composer's
 	// rewrite button: the auxiliary model rewrites the user's draft into a
 	// structured, unambiguous version that fills the input box — never sent
