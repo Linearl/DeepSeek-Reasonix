@@ -29,6 +29,9 @@ var serveCapabilities = []string{
 	// Advertised so a client that never sees it keeps its embedded rules copy
 	// instead of probing for a route that does not exist.
 	"injection-visibility",
+	// tl2610: protocol v2 organization projection — session/tab rows carry the
+	// `organization` object and GET /organization returns the group tree.
+	"session-org-v2",
 }
 
 // Capabilities returns a copy so callers cannot mutate the declaration.

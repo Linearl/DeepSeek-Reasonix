@@ -218,10 +218,13 @@ func (a *App) servePoolSessionsForRoot(workspaceRoot string) ([]servepool.Sessio
 	if err != nil {
 		return nil, errServePoolSessionsUnavailable
 	}
-	// 20261214: resolve topic-group titles once per list call (same helper as
-	// serve/sessions_http.go) so virtual projects carry the same grouping the
-	// desktop sidebar shows. Unfiled topics stay empty.
-	sessionGroupTitleByTopic := loadSessionGroupTitles()
+	// 20261214: resolve topic-group titles once per list call so virtual
+	// projects carry the same grouping the desktop sidebar shows. Unfiled
+	// topics stay empty. tl2610: the shared organization projection replaces
+	// the old scope-blind topicID map — lookups use the session's real
+	// ownership (scope + workspaceRoot) so a project group title can never
+	// leak into the Global list.
+	roster := organization.LoadProjection()
 	// 20261216 tl2217: resolve desktop sidebar labels once per list call —
 	// the same serve.LoadTopicLabels the real project list uses. The empty
 	// root selects the global topic registry (GC-side path fix 2727d4869a);
@@ -262,12 +265,12 @@ func (a *App) servePoolSessionsForRoot(workspaceRoot string) ([]servepool.Sessio
 		if r := []rune(title); len(r) > 50 {
 			title = string(r[:47]) + "..."
 		}
-		group := ""
-		if m.TopicID != "" {
-			if t, known := sessionGroupTitleByTopic[m.TopicID]; known {
-				group = t
-			}
-		}
+		// tl2610: the session's own ownership decides which roster applies
+		// (all-project roots read project groups; the global scope reads
+		// global groups). topicID alone never picks a scope.
+		scope, ownRoot := organization.SessionOwner(m.Scope, m.WorkspaceRoot, workspaceRoot)
+		group := roster.GroupTitle(scope, ownRoot, m.TopicID)
+		org := roster.Project(scope, ownRoot, m.TopicID)
 		label, labelSource := "", ""
 		if m.TopicID != "" {
 			if l, known := topicLabelByTopic[m.TopicID]; known {
@@ -285,6 +288,7 @@ func (a *App) servePoolSessionsForRoot(workspaceRoot string) ([]servepool.Sessio
 			Group:              group,
 			DesktopLabel:       label,
 			DesktopLabelSource: labelSource,
+			Organization:       org,
 		}
 		// tl2474 P2: catalog rows can sit at Turns=0/TurnsState=unknown; the serve
 		// list endpoints recompute SessionPreview instead of shipping a bare zero
@@ -308,31 +312,9 @@ func (a *App) servePoolSessionsForRoot(workspaceRoot string) ([]servepool.Sessio
 	return out, nil
 }
 
-// loadSessionGroupTitles resolves the shared organization roster into a
-// topicID -> group-title map. Unfiled topics are absent (empty row.Group).
-// Falls back to empty when the roster is missing or unreadable.
-// (20261214: same helper as serve/sessions_http.go — one roster, one lookup.)
-func loadSessionGroupTitles() map[string]string {
-	out := map[string]string{}
-	f := organization.LoadFileCached()
-	for _, g := range f.GlobalGroups {
-		for _, t := range g.TopicIDs {
-			if _, seen := out[t]; !seen {
-				out[t] = g.Title
-			}
-		}
-	}
-	for _, p := range f.Projects {
-		for _, g := range p.Groups {
-			for _, t := range g.TopicIDs {
-				if _, seen := out[t]; !seen {
-					out[t] = g.Title
-				}
-			}
-		}
-	}
-	return out
-}
+// tl2610: loadSessionGroupTitles (the scope-blind topicID → title map shared
+// verbatim with internal/serve/sessions_http.go) is gone. Both sides now use
+// the one shared organization.RosterProjection, which keys by real ownership.
 
 // virtualGlobalAllowedDirs lists the session directories the virtual "global"
 // scope may read session files from (tl2323, the VirtualSource.AllowedDirsFn

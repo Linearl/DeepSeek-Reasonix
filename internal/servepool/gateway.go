@@ -331,6 +331,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.handleStatus(rec, r)
 	case r.Method == http.MethodGet && r.URL.Path == "/manifest":
 		g.handleManifest(rec, r)
+	case r.Method == http.MethodGet && r.URL.Path == "/organization":
+		g.handleOrganization(rec, r)
 	case r.Method == http.MethodPost && r.URL.Path == "/projects/open":
 		g.handleOpen(rec, r)
 	case r.Method == http.MethodGet && r.URL.Path == "/events":

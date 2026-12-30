@@ -405,6 +405,11 @@ var cacheMu sync.Mutex
 // cachedFileMTime is the mtime of the projects file when cachedFile was loaded.
 var cachedFileMTime int64
 
+// cachedFilePath is the projects file path cachedFile was loaded from. The
+// cache is keyed by path + mtime so switching the home resolver (tests and
+// embedded hosts re-point SetHomeDir) never serves another store's roster.
+var cachedFilePath string
+
 // cachedFile is the last successful LoadFile() result, returned when the
 // projects file mtime is unchanged. (20261214: GC-facing manifest /sessions
 // call this per request; re-reading + re-normalizing the whole roster per
@@ -419,12 +424,13 @@ func LoadFileCached() File {
 	if st, err := os.Stat(path); err == nil {
 		cacheMu.Lock()
 		defer cacheMu.Unlock()
-		if st.ModTime().UnixNano() == cachedFileMTime {
+		if cachedFilePath == path && st.ModTime().UnixNano() == cachedFileMTime {
 			return cachedFile
 		}
 		f := LoadFile()
 		cachedFile = f
 		cachedFileMTime = st.ModTime().UnixNano()
+		cachedFilePath = path
 		return f
 	}
 	// File missing/unreadable: fall back to the uncached path (which returns

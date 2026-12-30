@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"reasonix/internal/installlayout"
+	"reasonix/internal/organization"
 	"reasonix/internal/proc"
 	"reasonix/internal/safego"
 )
@@ -110,15 +111,20 @@ type SessionEntry struct {
 	// virtual-project parity — GC saw 0/96 labels before this.)
 	DesktopLabel       string `json:"desktopLabel,omitempty"`
 	DesktopLabelSource string `json:"desktopLabelSource,omitempty"`
+	// Organization is the tl2610 protocol v2 organization projection
+	// (organization.RosterProjection.Project) — the same shared implementation
+	// the real serve's /sessions rows use. Omitted when the roster is missing
+	// or unreadable.
+	Organization *organization.SessionOrg `json:"organization,omitempty"`
 }
 
 // ProjectState mirrors the manifest entry a remote client sees.
 type ProjectState struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Root     string `json:"root"`
-	State    string `json:"state"` // stopped | starting | running | degraded | failed
-	Color    string `json:"color,omitempty"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Root  string `json:"root"`
+	State string `json:"state"` // stopped | starting | running | degraded | failed
+	Color string `json:"color,omitempty"`
 	// Group is the project-group title the desktop sidebar files this project
 	// under (organization.ProjectGroup.Title), resolved live from the shared
 	// organization store (desktop-projects.json) at manifest time. The key is

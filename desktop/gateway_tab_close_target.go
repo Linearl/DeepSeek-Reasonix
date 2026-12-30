@@ -15,6 +15,7 @@ type gatewayTabActionTarget struct {
 	generation  uint64
 	ctrl        control.SessionAPI
 	path        string
+	topicID     string
 	remoteOwner string
 }
 

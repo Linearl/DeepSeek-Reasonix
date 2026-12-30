@@ -41,32 +41,12 @@ type sessionListEntry struct {
 	// DesktopLabelSource is the registry Record.TitleSource: "manual" (user
 	// renamed) or "auto" (generated). GC displays manual first. (20261215.)
 	DesktopLabelSource string `json:"desktopLabelSource,omitempty"`
-}
-
-// loadSessionGroupTitles resolves the shared organization roster into a
-// topicID → group-title map. Unfiled topics are absent (empty row.Group).
-// Falls back to empty when the roster is missing or unreadable.
-func loadSessionGroupTitles() map[string]string {
-	out := map[string]string{}
-	f := organization.LoadFileCached()
-	// Global groups live on the File; per-project groups live on each Project.
-	for _, g := range f.GlobalGroups {
-		for _, t := range g.TopicIDs {
-			if _, seen := out[t]; !seen {
-				out[t] = g.Title
-			}
-		}
-	}
-	for _, p := range f.Projects {
-		for _, g := range p.Groups {
-			for _, t := range g.TopicIDs {
-				if _, seen := out[t]; !seen {
-					out[t] = g.Title
-				}
-			}
-		}
-	}
-	return out
+	// Organization is the protocol v2 organization projection (tl2610):
+	// groupId/groupParentId/groupOrder/topicOrder/groupScope/
+	// groupWorkspaceRoot, resolved from the session's real ownership scope via
+	// organization.RosterProjection. Omitted when the roster is missing or
+	// unreadable (never fabricated).
+	Organization *organization.SessionOrg `json:"organization,omitempty"`
 }
 
 // LoadTopicLabels resolves the topic registry into a topicID -> (title, source)
@@ -125,8 +105,10 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 	// 20261214: resolve the desktop topic-group roster once per list call, so
 	// every row can carry the session-group title it files under. The roster
 	// lives in the shared organization store (same file the desktop reads).
-	// Lookup map: topicID -> group title. Unfiled topics stay empty.
-	sessionGroupTitleByTopic := loadSessionGroupTitles()
+	// tl2610: the shared projection resolves by real ownership (scope +
+	// workspaceRoot + topicID), never by topicID alone.
+	roster := organization.LoadProjection()
+	fallbackRoot := ctrl.WorkspaceRoot()
 	// 20261215 tl2217: resolve topic registry labels once per list call, so
 	// every row can carry the desktop sidebar's session label. Lookup map:
 	// topicID -> [title, source]. Missing registry entries stay empty.
@@ -170,11 +152,19 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 		// 20261214: attach the desktop topic-group title (organization.Group.Title)
 		// so remote clients (GC) see the same grouping the desktop sidebar does.
 		// loadBranchMetaCached is the cached sidecar reader (save_list.go).
-		if meta, ok, err := agent.LoadBranchMetaCached(path); err == nil && ok && meta.TopicID != "" {
-			if title, known := sessionGroupTitleByTopic[meta.TopicID]; known {
-				row.Group = title
-			}
-			if label, known := topicLabelByTopic[meta.TopicID]; known {
+		// tl2610: scope comes from the session's own branch-meta ownership, so a
+		// global-scope row never inherits a project group's title (or vice versa).
+		meta, hasMeta, metaErr := agent.LoadBranchMetaCached(path)
+		scope, root := organization.SessionOwner("", "", fallbackRoot)
+		topicID := ""
+		if metaErr == nil && hasMeta {
+			topicID = strings.TrimSpace(meta.TopicID)
+			scope, root = organization.SessionOwner(meta.Scope, meta.WorkspaceRoot, fallbackRoot)
+		}
+		row.Organization = roster.Project(scope, root, topicID)
+		if topicID != "" {
+			row.Group = roster.GroupTitle(scope, root, topicID)
+			if label, known := topicLabelByTopic[topicID]; known {
 				row.DesktopLabel = label[0]
 				row.DesktopLabelSource = label[1]
 			}

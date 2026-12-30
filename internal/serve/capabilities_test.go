@@ -21,6 +21,7 @@ var capabilityProbePath = map[string]string{
 	"inbox":                "/inbox",
 	"checkpoints":          "/checkpoints",
 	"injection-visibility": "/injection-visibility",
+	"session-org-v2":       "/organization",
 }
 
 // TestCapabilitiesHaveProbePaths keeps the declaration checkable: adding a
