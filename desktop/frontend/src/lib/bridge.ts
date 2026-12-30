@@ -1369,6 +1369,11 @@ export interface AppBindings extends ModelSettingsBindings, SessionCatalogBindin
   SetOptimisticWrite(enabled: boolean): Promise<string>;
   TrashTopicForce(topicID: string): Promise<void>;
   AnswerQuestionForTab(tabID: string, id: string, answers: QuestionAnswer[]): Promise<void>;
+  // tl2602 B: late answer for an ask that ended unanswered because its turn was
+  // cancelled. Queues ONE follow-up into this session's inbox (durable; dispatched
+  // at a turn boundary — a running turn is never interrupted). Returns the inbox
+  // item id; the Go side dedups on the ask id so a double-click yields one item.
+  AnswerUnansweredAskForTab(tabID: string, askID: string, question: string, answer: string): Promise<string>;
   // 任务806 要素①: the ask panel's first selection/typed edit signals the
   // backend to stop the autopilot auto-decide timer. No-op on the backend for
   // every prompt class without a timer.

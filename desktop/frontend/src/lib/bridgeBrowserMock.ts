@@ -2336,6 +2336,12 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
         async AnswerQuestionForTab(_tabID, id, answers) {
           await withMockTabScope(_tabID, () => this.AnswerQuestion(id, answers));
         },
+        // tl2602 B: dev mock has no session inbox to queue the follow-up into —
+        // a resolved id keeps the late-answer form walkable in the dev shell and
+        // preserves the "one item per ask" story the Go side enforces.
+        async AnswerUnansweredAskForTab(_tabID, _askID, _question, _answer) {
+          return `mock-late-answer-${_askID || "unknown"}`;
+        },
         // 任务806 要素①: dev mock has no backend timer to stop; a resolved
         // promise keeps the panel's fire-and-forget signal harmless.
         async NotifyAskInteractionForTab(_tabID, _id) {},
