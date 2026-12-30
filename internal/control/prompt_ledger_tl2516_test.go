@@ -137,8 +137,10 @@ func TestTl2516AskLedgerRecordsDismissal(t *testing.T) {
 	if !ok {
 		t.Fatal("FinalPromptDecision miss after dismissal")
 	}
-	if dec.Outcome != "dismissed" || len(dec.Answers) != 0 {
-		t.Fatalf("dismiss decision = %+v, want dismissed with no selections", dec)
+	// tl2602 起取消未答的 ask 记 unanswered（留痕可补答）；dismiss 空选择同样
+	// 是「回合取消且没有回答」，按 tl2602 语义记 unanswered，不再是 dismissed。
+	if dec.Outcome != "unanswered" || len(dec.Answers) != 0 {
+		t.Fatalf("dismiss decision = %+v, want unanswered with no selections", dec)
 	}
 }
 
