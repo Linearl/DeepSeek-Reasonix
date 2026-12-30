@@ -191,7 +191,7 @@ export const en = {
   "tabBar.closeTab": "Close tab",
   "tabBar.closeOtherTabs": "Close other tabs",
   "tabBar.closeInactiveTabs": "Close inactive tabs",
-  "tabBar.closeTabsToRight": "Close tabs to right",
+  "tabBar.closeTabsToRight": "Close tabs to right ({count})",
   "tabBar.stopAndCloseTab": "Stop tasks and close",
   // Task 619: badge for lazy-restored background tabs
   "tabBar.notLoaded": "Not loaded",

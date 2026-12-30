@@ -465,25 +465,40 @@ export const TabBar = memo(function TabBar({ tabs, activeTabId, onTabChange, onT
     setNewMenuOpen(true);
   }, [onFetchLastSessionWorkspace]);
 
-  const closeTabMenu = () => {
+  const closeTabMenu = useCallback(() => {
     setMenuTabId(null);
     setMenuPoint(null);
-  };
+  }, []);
 
   const closeTabsFromMenu = (tabIds: string[], nextActiveTabId?: string) => {
     closeTabMenu();
     onTabsClose(tabIds, nextActiveTabId);
   };
 
-  const menuTabIndex = menuTabId ? tabs.findIndex((tab) => tab.id === menuTabId) : -1;
+  // Task 70-4: with a split open the strip reads as two groups - the primary pane's
+  // tabs first, then a divider, then the tab shown in the secondary pane.
+  const orderedTabs = useMemo(() => {
+    if (!splitTabId) return tabs;
+    const secondary = tabs.find((tab) => tab.id === splitTabId);
+    if (!secondary) return tabs;
+    return [...tabs.filter((tab) => tab.id !== splitTabId), secondary];
+  }, [tabs, splitTabId]);
+
+  // tl2584: keep only the anchor ID across renders. Reordering or toggling a
+  // split while the menu is open must update the count and action together.
+  const menuTab = menuTabId ? orderedTabs.find((tab) => tab.id === menuTabId) : undefined;
+  const closeRight = selectCloseRightIds(orderedTabs, menuTabId, resolvedActiveTabId);
+  useEffect(() => {
+    if (menuTabId && !menuTab) closeTabMenu();
+  }, [menuTabId, menuTab, closeTabMenu]);
+
   // tl2408：右键目标 tab 及其四叶取值——与标题栏「更多」菜单同一字段/同一式
   // （TopicbarMoreMenuContent：topicTitle / sessionPath / logDirectory /
   // topicId||id），不另造第二套口径。
-  const menuTab = menuTabId && menuTabIndex >= 0 ? tabs[menuTabIndex] : undefined;
   const menuTopicTitle = menuTab?.topicTitle || "";
   const menuSessionPath = menuTab?.sessionPath ?? "";
   const menuSessionId = menuTab ? (menuTab.topicId || menuTab.id) : "";
-  const tabMenuItems: ContextMenuItem[] = menuTabId && menuTabIndex >= 0
+  const tabMenuItems: ContextMenuItem[] = menuTabId && menuTab
     ? [
         ...(splitViewEnabled
           ? [{
@@ -582,24 +597,12 @@ export const TabBar = memo(function TabBar({ tabs, activeTabId, onTabChange, onT
         },
         {
           key: "close-right",
-          label: t("tabBar.closeTabsToRight"),
-          disabled: menuTabIndex >= tabs.length - 1,
-          onSelect: () => {
-            const target = selectCloseRightIds(tabs, menuTabIndex, menuTabId, resolvedActiveTabId);
-            closeTabsFromMenu(target.ids, target.nextActiveTabId);
-          },
+          label: t("tabBar.closeTabsToRight", { count: closeRight.ids.length }),
+          disabled: closeRight.ids.length === 0,
+          onSelect: () => closeTabsFromMenu(closeRight.ids, closeRight.nextActiveTabId),
         },
       ]
     : [];
-
-  // Task 70-4: with a split open the strip reads as two groups - the primary pane's
-  // tabs first, then a divider, then the tab shown in the secondary pane.
-  const orderedTabs = useMemo(() => {
-    if (!splitTabId) return tabs;
-    const secondary = tabs.find((tab) => tab.id === splitTabId);
-    if (!secondary) return tabs;
-    return [...tabs.filter((tab) => tab.id !== splitTabId), secondary];
-  }, [tabs, splitTabId]);
 
   // 任务 506 溢出驱动：开关开启时测量标签条可用宽度（0=测量不可用，档位
   // 退回数量分档参考）。useLayoutEffect 在首帧绘制前完成首次测量，避免先
@@ -872,7 +875,7 @@ export const TabBar = memo(function TabBar({ tabs, activeTabId, onTabChange, onT
         </button>
       )}
       <ContextMenu
-        open={Boolean(menuTabId)}
+        open={Boolean(menuTab)}
         point={menuPoint}
         items={tabMenuItems}
         minWidth={170}

@@ -30,14 +30,23 @@ ok(others.ids.join(",") === "a,c,d", "close-others selects every tab but the men
 ok(others.nextActiveTabId === "b", "close-others activates the menu tab");
 
 // 关闭右侧: strict right side; active tab on the right falls back to menu tab.
-const right = selectCloseRightIds(tabs, 1, "b", "d");
+const right = selectCloseRightIds(tabs, "b", "d");
 ok(right.ids.join(",") === "c,d", "close-right selects tabs strictly to the right");
 ok(right.nextActiveTabId === "b", "closing the active right-side tab activates the menu tab");
-const rightIdle = selectCloseRightIds(tabs, 1, "b", "a");
+const rightIdle = selectCloseRightIds(tabs, "b", "a");
 ok(rightIdle.nextActiveTabId === undefined, "active tab outside the range keeps its selection");
 
 // Boundary cases: last tab has no right side; empty menu is a no-op.
-ok(selectCloseRightIds(tabs, 3, "d", "d").ids.length === 0, "last tab closes nothing");
+ok(selectCloseRightIds(tabs, "d", "d").ids.length === 0, "last tab closes nothing");
+ok(selectCloseRightIds(tabs, null, "b").ids.length === 0, "no menu anchor closes nothing");
+ok(selectCloseRightIds(tabs, "gone", "b").ids.length === 0, "a missing anchor never selects the entire strip");
+ok(selectCloseRightIds([], "b", "b").ids.length === 0, "an empty strip closes nothing");
+const split = [tabs[0], tabs[2], tabs[1]];
+ok(selectCloseRightIds(split, "b", "c").ids.length === 0, "the secondary tab never closes its left neighbour");
+const beforeSplit = selectCloseRightIds(split, "c", "b");
+ok(beforeSplit.ids.join(",") === "b" && beforeSplit.nextActiveTabId === "c", "the last primary tab closes the active secondary and takes focus");
+const noActive = selectCloseRightIds(split, "a", undefined);
+ok(noActive.ids.join(",") === "c,b" && noActive.nextActiveTabId === undefined, "no active tab still uses visible order without forcing focus");
 ok(selectCloseOtherIds(tabs, null).ids.length === 0, "no menu tab closes nothing");
 
 // The policy itself: batch close never blocks — the residual upstream
@@ -65,7 +74,7 @@ function hierarchyIsDisplayOnlyInactive(all: { id: string }[], target: { ids: st
 // Wiring guard: the menu entry exists in the TabBar and goes through the same
 // helper (the policy module stays the single decision point, task 223 style).
 {
-  const tabBar = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../components/TabBar.tsx"), "utf8");
+  const tabBar = readFileSync(resolve(dirnameOf(), "../components/TabBar.tsx"), "utf8");
   ok(tabBar.includes('key: "close-inactive"'), "TabBar context menu offers 关闭非活跃标签页");
   ok(tabBar.includes("selectCloseInactiveIds(tabs, resolvedActiveTabId)"), "the menu entry keys off the ACTIVE tab id");
   // tl1290: the last tab is closable — the two per-tab close entries must not
@@ -77,6 +86,30 @@ function hierarchyIsDisplayOnlyInactive(all: { id: string }[], target: { ids: st
   const stopCloseBlock = tabBar.match(/key: "stop-and-close",[\s\S]*?onTabStopAndClose\(target\)/)?.[0] ?? "";
   ok(stopCloseBlock.length > 0 && !stopCloseBlock.includes("disabled"), "stop-and-close stays enabled on the last tab (tl1290)");
 }
+
+// A split session can follow channel/replay tabs. Closing a registry entry must
+// not short-circuit the remaining batch or skip a fallback to a session.
+{
+  const app = readFileSync(resolve(dirnameOf(), "../App.tsx"), "utf8");
+  const finish = app.slice(app.indexOf("const finishTabClose ="), app.indexOf("const handleTabClose ="));
+  ok(app.match(/\bonTabClosed\(/g)?.length === 1 &&
+    /const closed = await closeTab\(id, policy\);\s*if \(!closed\) \{[^}]*return false;\s*\}\s*onTabClosed\(id\);/.test(finish),
+    "a pending or failed close must never clear the split");
+  ok(app.includes("splitActive={splitTabId !== null}") && app.includes("splitTarget={splitTarget}") &&
+    app.includes("const secondary = splitState.secondaryTabId;"),
+    "composer targets and actual send routing still consume the current split");
+  const batch = app.slice(app.indexOf("const handleTabsClose ="), app.indexOf("const handleTabsReorder ="));
+  const close = batch.indexOf("finishTabClose(id, batchClosePolicy())");
+  ok(close >= 0, "the batch handler keeps running work attached to the background runtime");
+  ok(batch.indexOf("activateChannelTab(nextActiveTabId)") > close &&
+    batch.indexOf("activateSubagentReplayTab(nextActiveTabId)") > close,
+    "channel/replay fallback cannot skip session closes");
+  ok(!/if \(targets\.length === 0\)\s*\{?\s*[^}]*?return;/.test(batch) && batch.includes("enqueueTabSwitch(nextActiveTabId"),
+    "a registry-only close can still focus the menu session");
+  ok(!batch.includes("activateChannelTab(null)") && !batch.includes("activateSubagentReplayTab(null)"),
+    "closing a split session does not deactivate an unrelated registry tab");
+}
+
 function dirnameOf(): string {
   return dirname(fileURLToPath(import.meta.url));
 }

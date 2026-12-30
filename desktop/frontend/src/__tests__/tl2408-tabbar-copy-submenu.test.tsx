@@ -216,7 +216,7 @@ const FIXTURE_TAB = makeTab({ id: SHARED_SESSION.id, topicId: SHARED_SESSION.top
   await contextMenuOn(tabButton);
   await waitFor("A1 tab menu open", () => document.querySelector('div[role="menu"][aria-label="标签页操作"]') !== null);
   const labels = topItemLabels();
-  eq(labels, ["全部已读", "复制", "关闭标签页", "停止任务并关闭", "关闭其他标签页", "关闭非活跃标签页", "关闭右侧标签页"],
+  eq(labels, ["全部已读", "复制", "关闭标签页", "停止任务并关闭", "关闭其他标签页", "关闭非活跃标签页", "关闭右侧标签页（0）"],
     "A1/A5 顶层项全序：全部已读 → 复制 → 关闭标签页 → 停止任务并关闭 → 关闭其他 → 关闭非活跃 → 关闭右侧");
   eq(labels.indexOf("复制") > labels.indexOf("全部已读") && labels.indexOf("复制") < labels.indexOf("关闭标签页"),
     true, "A1 「复制」位于「全部已读」与「关闭标签页」之间");
