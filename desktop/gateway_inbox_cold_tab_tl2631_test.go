@@ -289,6 +289,9 @@ func TestGatewayColdOpenTL2631(t *testing.T) {
 	if tab.Ctrl.SessionPath() != path || tab.Ctrl.ModelRef() != saved || !sameProjectRoot(tab.Ctrl.WorkspaceRoot(), root) {
 		t.Fatalf("restored path=%s model=%s root=%s", tab.Ctrl.SessionPath(), tab.Ctrl.ModelRef(), tab.Ctrl.WorkspaceRoot())
 	}
+	if row := settingsRowTL2644(t, a, tab.ID); row["settingsBound"] != true || row["modelRef"] != saved {
+		t.Fatalf("woken tab settings unavailable: %+v", row)
+	}
 	if err := tab.Ctrl.SetInboxPaused(true); err != nil {
 		t.Fatal(err)
 	}
@@ -304,6 +307,11 @@ func TestGatewayColdOpenTL2631(t *testing.T) {
 	}
 	if items := tab.Ctrl.InboxSnapshot().Items; len(items) != 2 || items[0].Idempotency != "first" || items[1].Idempotency != "second" {
 		t.Fatalf("unexpected order or duplicate: %+v", items)
+	}
+	query := settingsQueryTL2644(entry.SessionPath, entry.TabID, entry.BindVersion)
+	handled, status, _, payload := gateCallTL2531(a, path, "tool-approval-mode", query, `{"mode":"auto"}`)
+	if !handled || status != http.StatusNoContent || tab.Ctrl.ToolApprovalMode() != control.ToolApprovalAuto {
+		t.Fatalf("write after targeted wake: %v %d %s", handled, status, payload)
 	}
 }
 
@@ -372,5 +380,11 @@ func TestGatewayRebindABATL2631(t *testing.T) {
 	resp = tl2515SubmitBody(t, a, tab.ID, body)
 	if n := len(tab.Ctrl.InboxSnapshot().Items); resp.Status != http.StatusConflict || resp.Code != "inbox_settings_changed" || n != 0 {
 		t.Fatalf("ask draft on rebound yolo target: status=%d code=%q items=%d", resp.Status, resp.Code, n)
+	}
+	a.SetToolApprovalModeForTab(tab.ID, control.ToolApprovalAsk)
+	query := settingsQueryTL2644(pathA, tab.ID, original)
+	handled, status, _, payload := gateCallTL2531(a, pathA, "tool-approval-mode", query, `{"mode":"yolo"}`)
+	if !handled || status != http.StatusConflict || tab.Ctrl.ToolApprovalMode() != control.ToolApprovalAsk {
+		t.Fatalf("old A approval after A-B-A: %v %d %s mode=%s", handled, status, payload, tab.Ctrl.ToolApprovalMode())
 	}
 }

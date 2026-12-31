@@ -610,7 +610,7 @@ func (g *Gateway) handleSessionTarget(w http.ResponseWriter, r *http.Request, id
 		http.Error(w, "malformed session query", http.StatusBadRequest)
 		return true
 	}
-	if !q.Has("session") {
+	if !q.Has("session") && !hasSettingsBinding(q) {
 		return false
 	}
 	path := strings.TrimSpace(q.Get("session"))
@@ -639,7 +639,7 @@ func (g *Gateway) handleSessionTarget(w http.ResponseWriter, r *http.Request, id
 		})
 		return true
 	}
-	return false
+	return g.gateSessionSettings(w, r, id, tail)
 }
 
 // handleVirtual serves the registered virtual routes inline, forwarding
