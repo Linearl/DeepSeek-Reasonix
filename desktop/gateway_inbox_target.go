@@ -239,6 +239,27 @@ func gatewayInboxRejectionCode(err error) (string, bool) {
 	return "", false
 }
 
+// A background tab can still be a skeleton after restore or idle eviction.
+// Only distinguish that case for an exact, current local binding. This is a
+// refusal, never permission to enqueue, switch tabs, or wake a different tab.
+func (a *App) coldInboxRefusal(tabID, session, binding string) (servepool.TabBridgeResponse, bool) {
+	if binding == "" || a.registry.IsTab(tabID) {
+		return servepool.TabBridgeResponse{}, false
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	tab := a.tabs[tabID]
+	if tab == nil || tab.ID != tabID || tab.Removed || tab.Closing || tab.Ctrl != nil ||
+		tab.SessionPath != session || tabBindVersion(tab.SessionGeneration) != binding {
+		return servepool.TabBridgeResponse{}, false
+	}
+	if tab.ReadOnly {
+		return gatewayInboxCoded(http.StatusConflict, "channel_read_only", "the channel is read-only"), true
+	}
+	code, ok := inboxErrorCodeFor(inboxWailsError(a.workspaceNotReadyErrLocked(tab)))
+	return gatewayInboxCoded(http.StatusConflict, code, "the tab's controller is not ready"), ok
+}
+
 // gatewayTabInboxSubmit accepts a follow-up or an exact-turn steer on one tab.
 func (a *App) gatewayTabInboxSubmit(tabID, deviceID string, body []byte) servepool.TabBridgeResponse {
 	var req struct {
@@ -290,6 +311,9 @@ func (a *App) gatewayTabInboxSubmit(tabID, deviceID string, body []byte) servepo
 	if err != nil {
 		if intent == "steer" {
 			return gatewayInboxCoded(http.StatusConflict, "steer_target_changed", err.Error())
+		}
+		if refusal, ok := a.coldInboxRefusal(tabID, session, bindVersion); ok {
+			return refusal
 		}
 		return gatewayInboxCoded(http.StatusConflict, "inbox_target_changed", err.Error())
 	}
