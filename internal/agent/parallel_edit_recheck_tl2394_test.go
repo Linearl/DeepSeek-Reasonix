@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -217,8 +218,7 @@ func TestTL2394DefaultModeWithoutExternalChangeApplies(t *testing.T) {
 // 改尾注 → 真实 edit_file 声明证据目标（重读当前内容、绑定当前快照）→
 // checkOperationEvidence 携带旧令牌。
 // 预期：旧令牌的快照与当前快照失配 → stale_or_partial_evidence，恢复文案
-// 点名 changed since source_token；无令牌对照走观察路径报 no_eligible_read
-// （此时账本只有旧读）；重读后的新令牌放行。
+// 点名 changed since source_token，无令牌对照同样报过期。重读后新令牌放行。
 func TestTL2394StaleSourceTokenRejectsExternalChange(t *testing.T) {
 	for attempt := 1; attempt <= 3; attempt++ {
 		path := t2394SeedFile(t, "a4-token.txt", t2394Initial)
@@ -263,12 +263,12 @@ func TestTL2394StaleSourceTokenRejectsExternalChange(t *testing.T) {
 		}
 		t2394FinalBytes(t, path, external, "attempt "+string(rune('0'+attempt))+" rejected")
 
-		// 无令牌对照（账本此时只有旧读）：快照过滤 → no_eligible_read。
+		// 同一旧快照有无令牌都应报过期，并要求重读相同的范围。
 		bareCall := provider.ToolCall{Name: "edit_file", Arguments: string(t2394JSON(t, map[string]any{
 			"path": path, "old_string": "甲", "new_string": "甲A",
 		}))}
 		bare := a.checkOperationEvidence(context.Background(), bareCall, editTool, a.task.ledger.ObservationBoundary())
-		if bare.Satisfied || bare.Reason != "no_eligible_read" {
+		if bare.Satisfied || bare.Reason != check.Reason || !slices.Equal(bare.Missing, check.Missing) {
 			t.Fatalf("attempt %d: without a token the snapshot filter must demand a reread: %+v", attempt, bare)
 		}
 
