@@ -405,11 +405,21 @@ echo "==> [2/3] archive previous artifacts + wails build"
 cd "$ROOT/desktop"
 # Move the previous build aside so a new build never silently overwrites an
 # installer the user may still be testing. Timestamped, so several runs coexist.
+# bin-old 只放「被替换的历史版」；最新版常驻 build/bin 不入档（用户 20261231 口径）。
+# 上一轮已归档过的最新版目录（同版本号重复构建）跳过重复归档。
 if [ -d build/bin ] && [ -n "$(ls -A build/bin 2>/dev/null)" ]; then
-	ARCHIVE="build/bin-old/$(date +%Y%m%d%H%M%S)_v$VER"
-	mkdir -p "$ARCHIVE"
-	mv build/bin/* "$ARCHIVE"/ 2>/dev/null || true
-	echo "    previous artifacts -> $ARCHIVE"
+	PREV_VER="$(cat build/bin/version.txt 2>/dev/null | tr -d '
+' || true)"
+	ARCHIVE=""
+	if [ -n "$PREV_VER" ] && [ "$PREV_VER" != "$VER" ]; then
+		ARCHIVE="build/bin-old/$(date +%Y%m%d%H%M%S)_v$PREV_VER"
+		mkdir -p "$ARCHIVE"
+		mv build/bin/* "$ARCHIVE"/ 2>/dev/null || true
+		echo "    previous $PREV_VER -> $ARCHIVE"
+	elif [ "$PREV_VER" = "$VER" ]; then
+		echo "    previous artifacts are same version ($VER); not archiving"
+	fi
+fi
 	# 滚动留档配置（用户 20261231 口径）：keep 版数读 scripts/local-archive-config.json，
 	# 缺省 3；配置文件缺失或坏 JSON 时回退默认并告警。
 	KEEP_OLD=3
