@@ -70,6 +70,8 @@ A **long-term maintained, feature-superset fork** of [esengine/DeepSeek-Reasonix
 
 > 完整版（3.1 标杆对标 / 3.2 观测与反馈 / 3.3 组织方式）见 **[docs/PROJECT-BACKGROUND.zh-CN.md](./docs/PROJECT-BACKGROUND.zh-CN.md)**。
 
+已配对的客户端可按[GLM 套餐额度协议](./docs/GC_PLAN_USAGE.zh-CN.md)查询桌面网关的只读用量。先确认网关已宣告该能力，按匿名连接分别显示额度和最近成功时间。
+
 ## 5. 仓库结构与构建
 
 | 路径 | 说明 |
