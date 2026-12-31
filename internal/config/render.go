@@ -1082,12 +1082,8 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	// session_hub 聚合常开，deprecated 清单承接存量键）。
 	// tl1741：experimental_session_collab 渲染行随撤开关退役（协作工具/信件泵
 	// 无条件启用，deprecated 清单承接存量键）。
-	// Task 632 / tl2626: explicit render through the nil-means-on helper —
-	// an absent key and an explicit true render identically (= true, the
-	// tl2626 default), and an explicit false (the rollback path) stays
-	// recorded so the next save cannot spring it back on (81/123 lesson).
-	// 两级配置：全局 config.toml 与项目 reasonix.toml 均可声明，项目显式
-	// 值覆盖全局；boot-resolved，改后重启才刷新工具/技能目录。
+	// Task 632 / tl2626: nil-means-on explicit render (= true 默认；显式 false
+	// 回退存档不弹回，81/123 lesson；boot-resolved 重启生效).
 	fmt.Fprintf(&b, "experimental_general_purpose_subagent = %v   # task 632 / tl2626: general-purpose writer subagent ships enabled (default on; explicit false = rollback, off = absent from the skill index; project reasonix.toml overrides global; restart to apply)\n", c.GeneralPurposeSubagentEnabled())
 	// tl 1169: explicit render — same lost-save lesson; the rank-based
 	// cross-model effort map only arms behind this switch (default off keeps

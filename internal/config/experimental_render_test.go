@@ -99,9 +99,8 @@ func TestExperimentalSwitchesRenderWhenOff(t *testing.T) {
 		"experimental_orphan_lease_reclaim = false",
 		"experimental_recovery_orphan_sweep = false",
 		"experimental_session_cwd_follow = false",
-		// (experimental_general_purpose_subagent absent from this off-list:
-		// tl2626 flipped it to nil-means-on — an untouched config renders
-		// = true; the explicit-false rollback render is pinned in
+		// (general_purpose_subagent left: tl2626 nil-means-on renders = true;
+		// the explicit-false rollback render is pinned in
 		// general_purpose_subagent_test.go.)
 		"trace_as_state = false",
 		// (stalled_intent_nudge / standard_continuation absent when off: tl2462
