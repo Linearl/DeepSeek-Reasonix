@@ -935,6 +935,24 @@ func TestApplyIndexMandatesInlineButRestrainsSubagent(t *testing.T) {
 	}
 }
 
+// tl2624：subagent 技能条目按「委派收益」表述，不再是权重门槛（"heavy path"
+// 曾压低普通任务的委派概率）；judgment-based 相关性判断保留。
+func TestApplyIndexFramesSubagentAsDelegationBenefit(t *testing.T) {
+	out := ApplyIndex("BASE", []Skill{{Name: "beta", Description: "the beta", RunAs: RunSubagent}})
+	if strings.Contains(out, "heavy path") {
+		t.Errorf("subagent skills must be framed as delegation benefit, not a weight gate:\n%s", out)
+	}
+	for _, want := range []string{
+		"are the delegation route",
+		"keeps this conversation readable",
+		"returns only the conclusion",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("subagent skills should carry the delegation-benefit framing %q:\n%s", want, out)
+		}
+	}
+}
+
 func TestReadOnlyIndexBlockPointsAtReadOnlySkill(t *testing.T) {
 	out := ReadOnlyIndexBlock([]Skill{{Name: "beta", Description: "the beta", RunAs: RunSubagent}})
 	if !strings.Contains(out, "read_only_skill") {
