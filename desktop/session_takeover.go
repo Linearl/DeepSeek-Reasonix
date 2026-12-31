@@ -222,17 +222,9 @@ func (a *App) TakeoverSession(tabID, mode string) error {
 	return nil
 }
 
-// returnTakeoverLeaseForShutdown publishes the reverse reservation while the
-// tab still owns its lease. The controller snapshot has already completed in
-// shutdownBody; a failed reservation leaves the lease installed so the normal
-// release fallback can still make progress.
-// （原注释随走；体原样留 main——shutdown 编排，注册表查询经壳）
-func (a *App) returnTakeoverLeaseForShutdown(tab *WorkspaceTab) bool {
-	if tab == nil {
-		return false
-	}
-	path := strings.TrimSpace(tabCurrentSessionPath(tab))
-	m := a.takeoverMirrorForKey(sessionRuntimeKey(path))
+// The caller owns the detached lease and releases it normally if reservation fails.
+func (a *App) returnTakeoverLeaseForShutdown(lease *agent.SessionLease) bool {
+	m := a.takeoverMirrorForKey(sessionRuntimeKey(lease.Path()))
 	if m == nil {
 		return false
 	}
@@ -240,13 +232,8 @@ func (a *App) returnTakeoverLeaseForShutdown(tab *WorkspaceTab) bool {
 	if grant.SourceWriterID == "" || grant.ReturnHandoffID == "" {
 		return false
 	}
-	lease := tab.TakeSessionLease()
-	if lease == nil {
-		return false
-	}
 	if err := lease.ReleaseForHandoff(grant.SourceWriterID, grant.ReturnHandoffID); err != nil {
-		tabAdoptSessionLease(tab, lease)
-		slog.Warn("desktop: reserve takeover lease return during shutdown", "session", path, "err", err)
+		slog.Warn("desktop: reserve takeover lease return during shutdown", "err", err)
 		return false
 	}
 	return true
