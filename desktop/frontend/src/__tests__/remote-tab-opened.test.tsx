@@ -70,7 +70,7 @@ eq(switched.join(","), "", "metadata updates never steal focus");
 
 await act(async () => root.unmount());
 
-let directSwitch: ((meta: TabMeta) => Promise<void>) | undefined;
+let directSwitch: ReturnType<typeof useRemoteTabSwitch> | undefined;
 let historyCalls = 0;
 let activeCalls = 0;
 let releaseNavigationRegistration: (() => void) | undefined;
@@ -104,14 +104,14 @@ function SwitchHarness() {
 
 const switchRoot = createRoot(document.getElementById("root")!);
 await act(async () => switchRoot.render(<SwitchHarness />));
-let directSwitchPromise: Promise<void> | undefined;
+let directSwitchPromise: Promise<boolean> | undefined;
 await act(async () => {
   directSwitchPromise = directSwitch?.(remoteMeta);
   await Promise.resolve();
 });
 eq(activeCalls, 0, "remote activation waits for navigation registration before backend focus");
 releaseNavigationRegistration?.();
-await act(async () => directSwitchPromise);
+await act(async () => { eq(await directSwitchPromise, true, "remote switch reports committed focus"); });
 eq(document.querySelector("span")?.getAttribute("data-active-id"), "remote-1", "remote activation updates the selected tab");
 eq(activeCalls, 1, "remote activation still binds backend focus");
 eq(historyCalls, 0, "remote activation bypasses local history hydration");

@@ -1,6 +1,6 @@
 // TabBar renders the browser-like workspace tab strip. Each tab represents one
 // open project/global topic, so switching tabs switches the active conversation.
-import { crossGroupDropIntent, isSplitViewEnabled, onSplitViewEnabledChange } from "../lib/splitView";
+import { canOpenSplit, crossGroupDropIntent, isLocalSessionTab, isSplitViewEnabled, onSplitViewEnabledChange } from "../lib/splitView";
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, DragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
@@ -377,7 +377,9 @@ export const TabBar = memo(function TabBar({ tabs, activeTabId, onTabChange, onT
     // directions ride the same toggle the context menu uses: replacing the
     // secondary, or clearing it (which closes the split).
     const cross = crossGroupDropIntent(draggedId, tabId, splitTabId);
-    if (cross && onToggleSplit) {
+    if (cross) {
+      if (!onToggleSplit || !isSplitViewEnabled()) return;
+      if (cross === "replace-secondary" && !canOpenSplit(tabs, resolvedActiveTabId, draggedId)) return;
       suppressClickRef.current = true;
       onToggleSplit(draggedId);
       return;
@@ -481,19 +483,17 @@ export const TabBar = memo(function TabBar({ tabs, activeTabId, onTabChange, onT
     if (menuTabId && !menuTab) closeTabMenu();
   }, [menuTabId, menuTab, closeTabMenu]);
 
-  // tl2408：右键目标 tab 及其四叶取值——与标题栏「更多」菜单同一字段/同一式
-  // （TopicbarMoreMenuContent：topicTitle / sessionPath / logDirectory /
-  // topicId||id），不另造第二套口径。
   const menuTopicTitle = menuTab?.topicTitle || "";
   const menuSessionPath = menuTab?.sessionPath ?? "";
-  const menuSessionId = menuTab ? (menuTab.topicId || menuTab.id) : "";
+  const menuSessionId = isLocalSessionTab(menuTab) ? menuTab?.topicId?.trim() ?? "" : "";
+  const closingSplit = !!menuTabId && splitTabId === menuTabId;
   const tabMenuItems: ContextMenuItem[] = menuTabId && menuTab
     ? [
         ...(splitViewEnabled
           ? [{
               key: "split-view",
-              label: splitTabId && splitTabId === menuTabId ? t("tabBar.closeSplitView") : t("tabBar.splitView"),
-              disabled: tabs.length <= 1,
+              label: closingSplit ? t("tabBar.closeSplitView") : t("tabBar.splitView"),
+              disabled: !onToggleSplit || (!closingSplit && !canOpenSplit(tabs, resolvedActiveTabId, menuTabId)),
               onSelect: () => onToggleSplit?.(menuTabId),
             }]
           : []),

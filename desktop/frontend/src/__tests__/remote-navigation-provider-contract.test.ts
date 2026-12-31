@@ -63,12 +63,13 @@ const branchAnchor = 'if (request.kind === "remote-project") {';
 const branchAt = appSource.indexOf(branchAnchor);
 ok(branchAt >= 0, "runNavigationRequest implements the remote-project branch");
 if (branchAt >= 0) {
-  const branchSlice = appSource.slice(branchAt, branchAt + 1600);
+  const branchSlice = appSource.slice(branchAt, appSource.indexOf('if (request.kind === "topic")', branchAt));
   const steps = [
     ["await registeredNavigationIntent(", "fences on the registered navigation intent"],
     ["app.OpenRemoteProjectTab(", "opens the remote tab through the bridge"],
-    ["seedActiveTabMeta(openedTab)", "seeds the opened tab as active"],
     ["await switchRemoteTab(openedTab", "switches through the remote-aware controller path"],
+    ["if (!activated || !latest())", "stale or rejected focus cannot publish a topic"],
+    ["seedActiveTabMeta(openedTab)", "adopts the topic only after remote focus"],
     ["setTabRevealSignal(", "reveals the transcript region"],
     ["await refreshLatestTabMetas()", "refreshes the tab list after adoption"],
   ] as const;
@@ -84,6 +85,10 @@ if (branchAt >= 0) {
 
 // Finishing-followup: Composer must receive the inbox identity props from the
 // active tab.
+ok(appSource.includes("activeRemote={activeTab?.remote}"), "ProjectTree receives remote identity even for a shared local root");
+ok(appSource.includes("await switchRemoteTab(request.optimisticTab,") && appSource.includes("if (!selected?.remote)"),
+  "existing remote tabs also switch without optimistic overlay removal");
+ok(appSource.includes("!canOpenSplit(tabsWithReplay, chromeActiveTabId, tabId)"), "App checks the visible pair at split execution");
 ok(appSource.includes("inboxSessionPath={activeTab?.sessionPath}"), "Composer receives inboxSessionPath from the active tab");
 ok(appSource.includes("inboxHostId={activeTab?.remote?.hostId}"), "Composer receives inboxHostId from the active tab");
 ok(appSource.includes("inboxWorkspace={activeTab?.remote?.workspace}"), "Composer receives inboxWorkspace from the active tab");

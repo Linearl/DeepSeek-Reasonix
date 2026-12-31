@@ -10,6 +10,7 @@
 import { asArray } from "./array";
 import { isRuntimeSessionNode, isTopicNode, projectTreeReadActivityKey, projectTreeTopicOpenRequest, type ProjectTreeReadActivity } from "./projectTreeTopic";
 import type { ProjectNode, TabMeta } from "./types";
+import { isRemoteTopicId } from "./sessionIdentity";
 
 export const READ_ACTIVITY_STORAGE_KEY = "projectTree:readActivity";
 // ProjectTree 监听的自定义事件名（window 级，跨组件通知用）。
@@ -84,16 +85,17 @@ export function readActivityKeysInSubtree(nodes: ProjectNode[]): string[] {
   return keys;
 }
 
-// 收集与 (scope, workspaceRoot) 同工作区的全部 key —— 会话行右键「全部已读」
+// 收集与 (hostId, scope, workspaceRoot) 同工作区的全部 key —— 会话行右键「全部已读」
 // 的「当前上下文」是该会话所属工作区（Global 会话则为整个 Global 区）。
-export function readActivityKeysInScope(nodes: ProjectNode[], scope: string, workspaceRoot: string): string[] {
+export function readActivityKeysInScope(nodes: ProjectNode[], scope: string, workspaceRoot: string, hostId?: string): string[] {
   const keys: string[] = [];
   const walk = (list: ProjectNode[]) => {
     for (const node of list) {
       if (!node) continue;
       if (isTopicNode(node) || isRuntimeSessionNode(node)) {
         const request = projectTreeTopicOpenRequest(node);
-        if (request && request.scope === scope && request.workspaceRoot === workspaceRoot) {
+        const sameHost = hostId ? node.remoteSession?.hostId === hostId : !node.remoteSession && !isRemoteTopicId(node.topicId);
+        if (sameHost && request && request.scope === scope && request.workspaceRoot === workspaceRoot) {
           const key = projectTreeReadActivityKey(node);
           if (key) keys.push(key);
         }
