@@ -235,7 +235,7 @@ type virtualSessionWriteOps struct {
 	switchModel  func(tabID, ref string) error
 	switchEffort func(tabID, level string) error
 	setApproval  func(tabID, mode string) error
-	composer     func(tabID, collaborationMode, toolApprovalMode, goal string) ([]string, error)
+	composer     func(tabID, collaborationMode string, toolApprovalMode *string, goal string) ([]string, error)
 }
 
 func (a *App) realVirtualSessionWriteOps(owner localReceiptOwner) virtualSessionWriteOps {
@@ -252,7 +252,7 @@ func (a *App) realVirtualSessionWriteOps(owner localReceiptOwner) virtualSession
 			_, err := a.setToolApprovalModeForTabInner(owner.tab, mode, false, &owner)
 			return err
 		},
-		composer: func(_ string, collaboration, approval, goal string) ([]string, error) {
+		composer: func(_ string, collaboration string, approval *string, goal string) ([]string, error) {
 			return setLocalComposerProfile(a, owner.tab, collaboration, approval, goal, &owner)
 		},
 	}
@@ -277,14 +277,14 @@ func (a *App) virtualGateSessionWrite(owner localReceiptOwner, globalScope bool,
 // /model (serve text-command family); turn-shaped input → coded inbox pointer.
 func runVirtualSessionWrite(ops virtualSessionWriteOps, tabID, op string, body []byte) (bool, int, string, []byte, http.Header) {
 	var reqBody struct {
-		Input             string `json:"input"`
-		Ref               string `json:"ref"`
-		Mode              string `json:"mode"`
-		CollaborationMode string `json:"collaborationMode"`
-		ToolApprovalMode  string `json:"toolApprovalMode"`
-		Goal              string `json:"goal"`
+		Input             string          `json:"input"`
+		Ref               string          `json:"ref"`
+		Mode              string          `json:"mode"`
+		CollaborationMode string          `json:"collaborationMode"`
+		ToolApprovalMode  json.RawMessage `json:"toolApprovalMode"`
+		Goal              string          `json:"goal"`
 	}
-	_ = json.Unmarshal(body, &reqBody)
+	decodeErr := json.Unmarshal(body, &reqBody)
 
 	switchModelByRef := func(ref string) (bool, int, string, []byte, http.Header) {
 		ref = strings.TrimSpace(ref)
@@ -316,6 +316,14 @@ func runVirtualSessionWrite(ops virtualSessionWriteOps, tabID, op string, body [
 		return true, http.StatusNoContent, "", nil, nil
 
 	case "composer-profile":
+		var approval *string
+		if decodeErr == nil && reqBody.ToolApprovalMode != nil {
+			approval = new(string)
+			decodeErr = json.Unmarshal(reqBody.ToolApprovalMode, approval)
+		}
+		if decodeErr != nil {
+			return virtualGateJSONError(http.StatusBadRequest, "bad_request_body", "bad body")
+		}
 		collaborationMode := strings.ToLower(strings.TrimSpace(reqBody.CollaborationMode))
 		switch collaborationMode {
 		case "normal", "plan", "goal", "autopilot":
@@ -323,7 +331,7 @@ func runVirtualSessionWrite(ops virtualSessionWriteOps, tabID, op string, body [
 			return virtualGateJSONError(http.StatusBadRequest, "bad_collaboration_mode",
 				"collaboration mode must be normal, plan, goal, or autopilot")
 		}
-		drained, err := ops.composer(tabID, collaborationMode, reqBody.ToolApprovalMode, reqBody.Goal)
+		drained, err := ops.composer(tabID, collaborationMode, approval, reqBody.Goal)
 		if errors.Is(err, errVirtualBindingChanged) {
 			return virtualSwitchErrorResponse(err)
 		}

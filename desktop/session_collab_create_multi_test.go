@@ -2,13 +2,17 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"reasonix/internal/agent"
+	"reasonix/internal/boot"
 	"reasonix/internal/config"
+	"reasonix/internal/event"
 	"reasonix/internal/sessioncollab"
 )
 
@@ -43,6 +47,74 @@ api_key_env = "OTHER_KEY"
 	if err := os.WriteFile(config.UserConfigPath(), []byte(body), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
+}
+
+func TestFirstMessageUsesInvokingSession(t *testing.T) {
+	dir := isolateDesktopUserDirs(t)
+	t.Chdir(dir)
+	writeCollabTestConfig(t)
+	cfg := config.LoadForEdit(config.UserConfigPath())
+	cfg.Agent.SessionCollabAllowCreate = true
+	if err := cfg.SaveTo(config.UserConfigPath()); err != nil {
+		t.Fatal(err)
+	}
+	app := NewApp()
+	runtime, err := boot.BuildRuntime(context.Background(), boot.Options{
+		WorkspaceRoot: dir, SessionDir: dir, Sink: event.Discard, OnCreateCollabSession: app.createCollabSession,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(runtime.Controller.Close)
+	hub, ok := runtime.Assembly.Registry.Get("session_hub")
+	if !ok {
+		t.Fatal("missing session_hub")
+	}
+	a := sessionFileWithContact(t, dir, "caller", "sc_a")
+	b := sessionFileWithContact(t, dir, "visible", "sc_b")
+	runtime.Controller.SetSessionPath(a)
+	app.tabs = map[string]*WorkspaceTab{
+		"a": {ID: "a", SessionPath: a, Ctrl: runtime.Controller},
+		"b": {ID: "b", SessionPath: b},
+	}
+	app.activeTabID = "b"
+	store := sessioncollab.NewMailStore(config.SessionCollabMailDir())
+	check := func(item agent.CreateCollabSessionItemResult, want string) {
+		t.Helper()
+		mail, _, err := store.Claim(context.Background(), item.ContactID)
+		if err != nil || len(mail) != 1 || mail[0].ID != item.MessageID {
+			t.Fatalf("first message count=%d err=%v", len(mail), err)
+		}
+		cascadeGrantsMu.Lock()
+		grant, granted := cascadeGrants[item.ContactID]
+		delete(cascadeGrants, item.ContactID)
+		cascadeGrantsMu.Unlock()
+		if mail[0].From != want || mail[0].ReplyTo != want || grant.source != want || granted != (want != "") {
+			t.Errorf("from=%q replyTo=%q grant=%q granted=%v, want caller %q", mail[0].From, mail[0].ReplyTo, grant.source, granted, want)
+		}
+	}
+	args := fmt.Sprintf(`{"action":"create","group":"test","message":"fixture",
+		"sessions":[{"title":"one","purpose":"one"},{"title":"two","purpose":"two"}],
+		"callerSessionPath":%q,"callerContactID":"sc_b","from":"sc_b"}`, b)
+	raw, err := hub.Execute(context.Background(), json.RawMessage(args))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result agent.CreateCollabSessionResult
+	if err := json.Unmarshal([]byte(raw), &result); err != nil || len(result.Created) != 2 {
+		t.Fatalf("created=%d err=%v", len(result.Created), err)
+	}
+	for _, item := range result.Created {
+		check(item, "sc_a")
+	}
+	// Host calls without a caller can deliver, but cannot borrow the active tab's grant.
+	unbound, err := app.createCollabSession(agent.CreateCollabSessionRequest{
+		Title: "unbound", Purpose: "test", Group: "test", Message: "fixture", Delivery: "followup",
+	})
+	if err != nil || len(unbound.Created) != 1 {
+		t.Fatalf("unbound create: %v", err)
+	}
+	check(unbound.Created[0], "")
 }
 
 // TestCreateCollabSessionBatchCreatesEveryItemAndReportsFailures pins task 166:

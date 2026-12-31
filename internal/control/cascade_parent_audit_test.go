@@ -38,8 +38,8 @@ func cascadeDecisionController(selection string) *Controller {
 		sink:         sink,
 		approvalTier: ApprovalTierHuman,
 		onCascadeDelegate: func(string) (agent.Asker, string, bool) {
-			return cascadeAuditAsker(func([]event.AskQuestion) ([]event.AskAnswer, error) {
-				return []event.AskAnswer{{QuestionID: "q", Selected: []string{selection}}}, nil
+			return cascadeAuditAsker(func(q []event.AskQuestion) ([]event.AskAnswer, error) {
+				return []event.AskAnswer{{QuestionID: q[0].ID, Selected: []string{selection}}}, nil
 			}), "sc_parent_src", true
 		},
 	}
@@ -53,7 +53,7 @@ func TestCascadeParentDecisionApprovedIsLogged(t *testing.T) {
 	// (requestApprovalDecisionWithOptions, task 225 at :6221) — the
 	// unattended review in the 365 branch is a different function on a
 	// different baseline.
-	reply, err := c.requestApprovalDecisionWithOptions(context.Background(),
+	reply, err := c.requestApprovalDecisionWithOptions(delegatedApprovalContext(context.Background(), c, "sc_parent_src"),
 		"write_file", "src/config.go", json.RawMessage(`{"path":"src/config.go"}`), "apply the agreed rename", approvalDecisionOptions{})
 	if err != nil || !reply.allow {
 		t.Fatalf("parent Allow must allow: err=%v allow=%v", err, reply.allow)
@@ -71,7 +71,7 @@ func TestCascadeParentDecisionDeniedIsLogged(t *testing.T) {
 	enableCascadeApproval(t)
 	buf := captureCascadeSlog(t)
 	c := cascadeDecisionController("Deny")
-	reply, err := c.requestApprovalDecisionWithOptions(context.Background(),
+	reply, err := c.requestApprovalDecisionWithOptions(delegatedApprovalContext(context.Background(), c, "sc_parent_src"),
 		"write_file", "src/config.go", json.RawMessage(`{"path":"src/config.go"}`), "apply the agreed rename", approvalDecisionOptions{})
 	if err != nil || reply.allow {
 		t.Fatalf("parent Deny must refuse: err=%v allow=%v", err, reply.allow)

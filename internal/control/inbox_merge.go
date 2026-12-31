@@ -278,6 +278,14 @@ func mergeInboxEnvelope(metas []sessioninbox.InboxItemMeta, envelopes []sessioni
 	}
 	merged := strings.TrimSpace(b.String())
 	first := envelopes[0]
+	// A carrier keeps its first sender for display, but only an unambiguous
+	// batch can pass the original delivery identity to approval routing.
+	for _, env := range envelopes[1:] {
+		if env.Source != first.Source || env.CollabMailTo != first.CollabMailTo || strings.TrimSpace(env.CollabMsgID) == "" {
+			first.CollabMsgID, first.CollabMailTo = "", ""
+			break
+		}
+	}
 	extra := mergeExtra(leafIDs(segments), mode)
 	// tl2151: structured segments stamp — 只加不改. The legacy three keys
 	// (mergedFrom/mergeMode/mergeSource) stay byte-identical (task 543 settle
@@ -295,6 +303,8 @@ func mergeInboxEnvelope(metas []sessioninbox.InboxItemMeta, envelopes []sessioni
 		SubmitText:     merged,
 		Format:         first.Format,
 		Source:         first.Source,
+		CollabMsgID:    first.CollabMsgID,
+		CollabMailTo:   first.CollabMailTo,
 		Invocations:    first.Invocations,
 		Refs:           first.Refs,
 		FrozenRefBlock: first.FrozenRefBlock,

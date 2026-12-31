@@ -2920,8 +2920,11 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	}
 	// 144: only a host that can create sessions gets the creator tool.
 	// Task 173 ⑦ additionally lets the panel withhold it even then.
-	if opts.OnCreateCollabSession != nil && cfg.Agent.SessionCollabAllowCreate {
-		reg.Add(agent.NewCreateCollabSessionTool(root, opts.OnCreateCollabSession))
+	if create := opts.OnCreateCollabSession; create != nil && cfg.Agent.SessionCollabAllowCreate {
+		reg.Add(agent.NewCreateCollabSessionTool(root, func(req agent.CreateCollabSessionRequest) (agent.CreateCollabSessionResult, error) {
+			req.CallerSessionPath = executor.SessionPath()
+			return create(req)
+		}))
 	}
 	// 154 sub-item A: only a host that can delete sessions gets the tool.
 	// Task 173 ②: the panel's 「允许删除其他会话」 gates it the same way —

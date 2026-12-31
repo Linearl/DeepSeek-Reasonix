@@ -16,11 +16,16 @@ import (
 // controller commits durable Goal state before the infallible runtime axes.
 func (s *Server) composerProfile(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		CollaborationMode string `json:"collaborationMode"`
-		ToolApprovalMode  string `json:"toolApprovalMode"`
-		Goal              string `json:"goal"`
+		CollaborationMode string          `json:"collaborationMode"`
+		ToolApprovalMode  json.RawMessage `json:"toolApprovalMode"`
+		Goal              string          `json:"goal"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "bad body", http.StatusBadRequest)
+		return
+	}
+	var approval string
+	if body.ToolApprovalMode != nil && json.Unmarshal(body.ToolApprovalMode, &approval) != nil {
 		http.Error(w, "bad body", http.StatusBadRequest)
 		return
 	}
@@ -45,8 +50,16 @@ func (s *Server) composerProfile(w http.ResponseWriter, r *http.Request) {
 	if !s.validateExpectedSessionLocked(w, r) {
 		return
 	}
+	if body.ToolApprovalMode != nil && approval == "" {
+		http.Error(w, "tool approval mode must be ask, auto, or yolo", http.StatusServiceUnavailable)
+		return
+	}
 	if collaborationMode == "autopilot" {
-		drained, err := s.ctl().ApplyComposerProfileAutopilot(body.ToolApprovalMode, body.Goal, posture)
+		// Explicit tier entry still owns its bounded, implied YOLO transition.
+		if body.ToolApprovalMode == nil {
+			approval = s.ctl().ToolApprovalMode()
+		}
+		drained, err := s.ctl().ApplyComposerProfileAutopilot(approval, body.Goal, posture)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return
@@ -54,7 +67,7 @@ func (s *Server) composerProfile(w http.ResponseWriter, r *http.Request) {
 		// X4 判据锚 (desktop parity: "desktop: autopilot toggle"): every input
 		// and the outcome in one line, answerable from the serve log alone.
 		// assumed_yolo is the task-465 decision record.
-		approval := strings.ToLower(strings.TrimSpace(body.ToolApprovalMode))
+		approval = strings.ToLower(strings.TrimSpace(approval))
 		slog.Info("serve: autopilot toggle", "preference_on", posture.MaxRuntime > 0,
 			"approval_mode", approval, "applied", posture.MaxRuntime > 0,
 			"assumed_yolo", posture.MaxRuntime > 0 && approval != control.ToolApprovalYolo,
@@ -63,7 +76,7 @@ func (s *Server) composerProfile(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"drainedApprovalIDs": drained})
 		return
 	}
-	drained, err := s.ctl().ApplyComposerProfile(collaborationMode == "plan", body.ToolApprovalMode, body.Goal)
+	drained, err := s.ctl().ApplyComposerProfile(collaborationMode == "plan", approval, body.Goal)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return

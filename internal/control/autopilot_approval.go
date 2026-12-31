@@ -22,9 +22,7 @@ import (
 	"strings"
 	"time"
 
-	"reasonix/internal/agent"
 	"reasonix/internal/config"
-
 	"reasonix/internal/event"
 )
 
@@ -96,50 +94,19 @@ func (c *Controller) reviewUnattendedApproval(ctx context.Context, tool, subject
 		c.emitAutopilotApprovalNotice(tool, subject, "refused: destructive, outward-facing, or credential-touching")
 		return approvalReply{allow: false}, true
 	}
-	// Task 365 C6: this timeout fires for child sessions too — their
-	// inbox-started turns run the same unattended review, and before this
-	// fix a child with no usable cascade grant just refused here while its
-	// real decision-maker (the task source) was reachable. Before the tier
-	// machinery refuses, re-evaluate the cascade once: the create-path grant
-	// (task 365 C5) or a mail grant may have landed while the request was
-	// waiting. Freshness, source liveness and the hop ceiling are all
-	// enforced inside cascadeDelegateFor / CascadeHopExhausted. High-risk
-	// asks never reach this point (askRiskNeedsHuman returned above), so
-	// they stay human-only. A miss falls through to the original tier logic
-	// unchanged — the fail-closed direction is preserved.
-	if c.onCascadeDelegate != nil && config.CascadeApprovalLive() && !agent.CascadeHopExhausted(ctx) {
-		if delegate, source, ok := c.onCascadeDelegate(c.SessionPath()); ok && delegate != nil {
-			question := event.AskQuestion{
-				ID:     "approval-" + tool,
-				Header: tool,
-				Prompt: approvalCascadePrompt(subject, reason),
-				Options: []event.AskOption{
-					{Label: "Allow", Description: "grant this one request"},
-					{Label: "Deny", Description: "refuse and let the model find another way"},
-				},
-			}
-			// Task 732 (issue #40): stamp the delegated wait into the ledger
-			// like the other two cascade sites — this wait follows the
-			// source's own Ask semantics and has no bound of its own, so the
-			// silent window it used to leave is the largest of the three.
-			c.markCascadeWaitBegin(source, 1)
-			// Task 1062: same marker strip as the other two cascade sites —
-			// the source's own Ask semantics decide, the child's scheduled-run
-			// backstop must not travel with the hop.
-			answers, askErr := delegate.Ask(withoutHeartbeatTurn(agent.WithCascadeHop(ctx)), []event.AskQuestion{question})
-			c.markCascadeWaitEnd()
-			if askErr == nil && len(answers) == 1 {
-				selection := strings.Join(answers[0].Selected, " ")
-				allow := strings.Contains(selection, "Allow") || strings.Contains(selection, "decide for yourself")
-				c.emitAutopilotApprovalNotice(tool, subject, fmt.Sprintf("cascaded to task source %s: allow=%v (task 365 C6)", source, allow))
-				return approvalReply{allow: allow}, true
-			}
-			missText := "no answer"
-			if askErr != nil {
-				missText = askErr.Error()
-			}
-			c.emitAutopilotApprovalNotice(tool, subject, "cascade re-evaluation missed ("+missText+"); falling back to the unattended tiers (task 365 C6)")
-		}
+	// A matching grant may have arrived while the local prompt was pending.
+	if ctx.Err() != nil || requiresFreshApprovalTool(tool) {
+		return approvalReply{}, true
+	}
+	source, allow, err := c.askApprovalSource(ctx, tool, subject, reason, args)
+	if ctx.Err() != nil {
+		return approvalReply{}, true
+	}
+	if err != nil {
+		c.emitAutopilotApprovalNotice(tool, subject, "cascade re-evaluation missed ("+err.Error()+"); falling back to the unattended tiers (task 365 C6)")
+	} else if source != "" {
+		c.emitAutopilotApprovalNotice(tool, subject, fmt.Sprintf("cascaded to task source %s: allow=%v (task 365 C6)", source, allow))
+		return approvalReply{allow: allow}, true
 	}
 	tier := c.approvalTier
 	if tier == "" {

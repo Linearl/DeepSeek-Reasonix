@@ -110,6 +110,8 @@ type CreateCollabSessionRequest struct {
 	// steer (start it now) or followup (queue until its current turn ends).
 	Message  string
 	Delivery string
+	// Bound by the host at invocation, never accepted from tool arguments.
+	CallerSessionPath string `json:"-"`
 }
 
 // ItemList normalises the request into the items to create: the batch form when

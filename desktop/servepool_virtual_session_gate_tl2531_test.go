@@ -192,8 +192,12 @@ func spyWriteOpsTL2531() (virtualSessionWriteOps, *[]string) {
 			*calls = append(*calls, "approval:"+tabID+":"+mode)
 			return nil
 		},
-		composer: func(tabID, collaborationMode, toolApprovalMode, goal string) ([]string, error) {
-			*calls = append(*calls, "composer:"+tabID+":"+collaborationMode+":"+toolApprovalMode+":"+goal)
+		composer: func(tabID, collaborationMode string, toolApprovalMode *string, goal string) ([]string, error) {
+			approval := "<omitted>"
+			if toolApprovalMode != nil {
+				approval = *toolApprovalMode
+			}
+			*calls = append(*calls, "composer:"+tabID+":"+collaborationMode+":"+approval+":"+goal)
 			return []string{"drained-1"}, nil
 		},
 	}, calls
@@ -249,6 +253,14 @@ func TestRunVirtualSessionWriteComposerProfileTL2531(t *testing.T) {
 	}
 	if (*calls)[0] != "composer:tab-1:plan:ask:" {
 		t.Fatalf("spy calls = %v, want the three-axis pass-through", *calls)
+	}
+	_, status, _, _, _ = runVirtualSessionWrite(ops, "tab-1", "composer-profile", []byte(`{"collaborationMode":"normal"}`))
+	if status != http.StatusOK || (*calls)[1] != "composer:tab-1:normal:<omitted>:" {
+		t.Fatalf("omitted approval was filled before reaching the tab: %v", *calls)
+	}
+	_, status, _, _, _ = runVirtualSessionWrite(ops, "tab-1", "composer-profile", []byte(`{"collaborationMode":"plan","toolApprovalMode":false}`))
+	if status != http.StatusBadRequest || len(*calls) != 2 {
+		t.Fatalf("malformed approval reached the tab: %v", *calls)
 	}
 
 	_, status, _, payload, _ = runVirtualSessionWrite(ops, "tab-1", "composer-profile", []byte(`{"collaborationMode":"banana"}`))
