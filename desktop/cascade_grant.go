@@ -16,15 +16,17 @@ import (
 // the fallback is the pre-225 local prompt — the safe side.
 
 type cascadeGrant struct {
-	source    string
-	grantedAt time.Time
+	source     string
+	grantedAt  time.Time
+	generation uint64
 }
 
 const cascadeGrantTTL = 24 * time.Hour
 
 var (
-	cascadeGrantsMu sync.Mutex
-	cascadeGrants   = map[string]cascadeGrant{}
+	cascadeGrantsMu        sync.Mutex
+	cascadeGrants          = map[string]cascadeGrant{}
+	cascadeGrantGeneration uint64
 )
 
 // cascadeApp is set at desktop startup; one App per process.
@@ -37,7 +39,8 @@ func registerCascadeGrant(target, source string) {
 		return
 	}
 	cascadeGrantsMu.Lock()
-	cascadeGrants[target] = cascadeGrant{source: source, grantedAt: time.Now()}
+	cascadeGrantGeneration++
+	cascadeGrants[target] = cascadeGrant{source: source, grantedAt: time.Now(), generation: cascadeGrantGeneration}
 	cascadeGrantsMu.Unlock()
 }
 
@@ -65,8 +68,8 @@ func cascadeDelegateFor(selfPath string) (agent.Asker, string, bool) {
 		if t.contactID != grant.source || t.ctrl == nil {
 			continue
 		}
-		if asker, ok := t.ctrl.(agent.Asker); ok {
-			return asker, grant.source, true
+		if ctrl, ok := t.ctrl.(*control.Controller); ok && ctrl != nil {
+			return control.CascadeGrant{Controller: ctrl, Generation: grant.generation}, grant.source, true
 		}
 	}
 	return nil, "", false

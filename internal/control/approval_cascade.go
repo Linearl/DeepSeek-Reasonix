@@ -15,38 +15,134 @@ type approvalSourceKey struct {
 	path  string
 }
 
-// A contact grant records a delivery, not ownership of future turns.
-// Both the initial decision and the grace-period retry require the same
-// live source as this turn, independently of the child's autopilot mode.
-func (c *Controller) approvalDelegate(ctx context.Context) (agent.Asker, AskRoute) {
+// CascadeGrant keeps the controller and the delivery generation from the same
+// desktop lookup. The same contact and controller can be granted again.
+type CascadeGrant struct {
+	*Controller
+	Generation uint64
+}
+
+type approvalHopKey struct{}
+
+type approvalHop struct {
+	owner    *Controller
+	delegate agent.Asker
+	source   CascadeSource
+	grant    CascadeGrant
+	turn     context.Context
+	turnID   string
+	epoch    string
+}
+
+var errStaleApprovalSource = errors.New("approval source no longer current")
+
+// A forwarded approval arrives on the child's context. Only the receiver's
+// own admitted turn can nominate the next source.
+func (c *Controller) approvalSender(ctx context.Context, path string) string {
+	if hop, _ := ctx.Value(approvalHopKey{}).(*approvalHop); hop != nil {
+		if hop.grant.Controller != c || hop.turn == nil {
+			return ""
+		}
+		ctx = hop.turn
+	}
+	sender, _ := ctx.Value(approvalSourceKey{c, path}).(string)
+	return sender
+}
+
+func (c *Controller) approvalDelegate(ctx context.Context) *approvalHop {
 	if ctx.Err() != nil || c.onCascadeDelegate == nil || c.onCascadeSourceCapability == nil {
-		return nil, AskRoute{}
+		return nil
 	}
 	path := c.SessionPath()
-	sender, _ := ctx.Value(approvalSourceKey{c, path}).(string)
-	if sender == "" || agent.CascadeHopExhausted(ctx) || !config.CascadeApprovalLive() {
-		return nil, AskRoute{}
+	sender := c.approvalSender(ctx, path)
+	if sender == "" || !config.CascadeApprovalLive() {
+		return nil
 	}
 	delegate, source, ok := c.onCascadeDelegate(path)
 	if !ok || delegate == nil || source != sender {
-		return nil, AskRoute{}
+		return nil
 	}
 	capability := c.onCascadeSourceCapability(source)
-	if capability == nil || capability.Contact != source {
-		return nil, AskRoute{}
+	if capability == nil || capability.Contact != source || !cascadeLegal(askRouteInputs{source: *capability, cascadeLive: true}) {
+		return nil
 	}
-	in := askRouteInputs{source: *capability, cascadeLive: true, cascadeWait: c.cascadeAskWaitFromContext()}
-	if !cascadeLegal(in) {
-		return nil, AskRoute{}
+	hop := &approvalHop{owner: c, delegate: delegate, source: *capability}
+	switch d := delegate.(type) {
+	case CascadeGrant:
+		if d.Generation == 0 {
+			return nil
+		}
+		hop.grant = d
+	case *Controller:
+		hop.grant.Controller = d
+	default:
+		return hop
 	}
-	return delegate, cascadeRoute(in)
+	if !hop.bindTurn() {
+		return nil
+	}
+	return hop
+}
+
+func (h *approvalHop) bindTurn() bool {
+	c := h.grant.Controller
+	if c == nil || c == h.owner {
+		return false
+	}
+	h.turnID, h.epoch = c.promptIdentitySnapshot()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if h.turnID == "" || c.canceling || !c.matchesStopTurnLocked(h.turnID, "") {
+		return false
+	}
+	h.turn = c.cascadeTurn
+	return h.turn != nil && h.turn.Err() == nil
+}
+
+func (h *approvalHop) current(ctx context.Context) bool {
+	now := h.owner.approvalDelegate(ctx)
+	return now != nil && now.grant == h.grant && now.source.Contact == h.source.Contact &&
+		now.turnID == h.turnID && now.epoch == h.epoch && ctx.Err() == nil
+}
+
+func (h *approvalHop) Ask(ctx context.Context, questions []event.AskQuestion) ([]event.AskAnswer, error) {
+	if !h.current(ctx) {
+		return nil, errStaleApprovalSource
+	}
+	wait := context.WithValue(ctx, approvalHopKey{}, h)
+	if h.turn != nil {
+		var cancel context.CancelFunc
+		wait, cancel = context.WithCancel(wait)
+		defer cancel()
+		stop := context.AfterFunc(h.turn, cancel)
+		defer stop()
+	}
+	answers, err := h.delegate.Ask(wait, questions)
+	if err != nil {
+		return nil, err
+	}
+	if wait.Err() != nil || !h.current(ctx) {
+		return nil, errStaleApprovalSource
+	}
+	return answers, nil
+}
+
+// A forwarded prompt can queue behind another card while its source finishes.
+func (c *Controller) approvalPromptCurrent(ctx context.Context, identity PromptIdentity, turnID, epoch string) bool {
+	hop, _ := ctx.Value(approvalHopKey{}).(*approvalHop)
+	return hop == nil || (hop.grant.Controller == c && ctx.Err() == nil && hop.turn.Err() == nil &&
+		hop.turnID == turnID && hop.epoch == epoch && identity.TurnID == turnID && identity.RuntimeEpoch == epoch)
 }
 
 func (c *Controller) askApprovalSource(ctx context.Context, tool, subject, reason string, args []byte) (source string, allow bool, err error) {
-	delegate, route := c.approvalDelegate(ctx)
+	if agent.CascadeHopExhausted(ctx) {
+		return "", false, nil
+	}
+	delegate := c.approvalDelegate(ctx)
 	if delegate == nil {
 		return "", false, nil
 	}
+	route := cascadeRoute(askRouteInputs{source: delegate.source, cascadeWait: c.cascadeAskWaitFromContext()})
 	question := event.AskQuestion{
 		ID: "approval-" + tool, Header: tool, Prompt: approvalCascadePrompt(subject, reason),
 		Options: []event.AskOption{
@@ -70,14 +166,6 @@ func (c *Controller) askApprovalSource(ctx context.Context, tool, subject, reaso
 	}
 	selection := answers[0].Selected[0]
 	allow = selection == "Allow" || (selection == autopilotNoHumanAnswer && askRiskOfApproval(tool, subject, reason, args) == askRiskReversible)
-	if allow {
-		// The grant can expire, be superseded or lose its responder during Ask.
-		current, _ := c.approvalDelegate(wait)
-		original, desktop := delegate.(*Controller)
-		if current == nil || wait.Err() != nil || (desktop && current != original) {
-			return route.Source, false, errors.New("approval source no longer current")
-		}
-	}
 	return route.Source, allow, nil
 }
 

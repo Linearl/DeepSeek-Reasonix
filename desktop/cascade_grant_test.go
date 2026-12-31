@@ -9,9 +9,146 @@ import (
 	"time"
 
 	"reasonix/desktop/internal/desktop/heartbeat"
+	"reasonix/internal/agent"
+	"reasonix/internal/config"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
+	"reasonix/internal/permission"
+	"reasonix/internal/provider"
+	"reasonix/internal/tool"
 )
+
+func TestCascadeGrantApprovalRoundTrip(t *testing.T) {
+	for _, tc := range []struct {
+		name                            string
+		before, replace, idle, grace    bool
+		wantAsks, wantLocal, wantWrites int
+	}{
+		{name: "current", wantAsks: 1, wantWrites: 1},
+		{name: "renewed before ask", before: true, wantLocal: 1},
+		{name: "A-B-A", replace: true, wantAsks: 1, wantLocal: 1},
+		{name: "A-B-A then grace", replace: true, grace: true, wantAsks: 1, wantLocal: 1},
+		{name: "idle", idle: true, wantLocal: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := isolateDesktopUserDirs(t)
+			cfg, err := config.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cfg.SetExperimentalCascadeApproval(true); err != nil {
+				t.Fatal(err)
+			}
+			if err := cfg.SaveTo(filepath.Join(os.Getenv("REASONIX_HOME"), "config.toml")); err != nil {
+				t.Fatal(err)
+			}
+			cards := make(chan event.Event, 8)
+			runner := &exactTurnRunner{started: make(chan struct{})}
+			parent := control.New(control.Options{
+				SessionDir: dir, SessionPath: sessionFileWithContact(t, dir, "source", "sc_a"),
+				Runner: runner, ApprovalTimeout: 5 * time.Second,
+				Sink: event.FuncSink(func(e event.Event) {
+					if e.Kind == event.AskRequest {
+						cards <- e
+					}
+				}),
+			})
+			t.Cleanup(parent.Close)
+			parent.SetTurnEventRoutingMetadata("source-runtime", "")
+			if !tc.idle {
+				parent.Submit("hold")
+				waitTestSignal(t, runner.started, "source did not start")
+			}
+			writer := &tl2516Writer{}
+			reg := tool.NewRegistry()
+			reg.Add(writer)
+			prov := &tl2516Scripted{turns: [][]provider.Chunk{
+				{{Type: provider.ChunkToolCall, ToolCall: &provider.ToolCall{ID: "w1", Name: "write_file", Arguments: `{"path":"sample.txt"}`}}, {Type: provider.ChunkDone}},
+				{{Type: provider.ChunkText, Text: "done"}, {Type: provider.ChunkDone}},
+			}}
+			ag := agent.New(prov, reg, agent.NewSession(""), agent.Options{}, event.Discard)
+			renew := tc.before
+			child := control.New(control.Options{
+				SessionDir: dir, SessionPath: sessionFileWithContact(t, dir, "target", "sc_c"),
+				Runner: ag, Executor: ag, Policy: permission.New("ask", nil, nil, nil), ApprovalTimeout: 5 * time.Second,
+				Autopilot: tc.grace, AutopilotMaxRuntime: time.Minute, AutopilotApprovalGrace: time.Millisecond, ApprovalTier: control.ApprovalTierParent,
+				OnCascadeDelegate: cascadeDelegateFor,
+				OnCascadeSourceCapability: func(source string) *control.CascadeSource {
+					if renew {
+						renew = false
+						registerCascadeGrant("sc_c", "sc_a")
+					}
+					return cascadeSourceCapabilityFor(source)
+				},
+				Sink: event.FuncSink(func(e event.Event) {
+					if e.Kind == event.ApprovalRequest || e.Kind == event.TurnDone {
+						cards <- e
+					}
+				}),
+			})
+			t.Cleanup(child.Close)
+			child.EnableInteractiveApproval()
+			old := cascadeApp
+			cascadeApp = &App{topicState: desktopTopicState, tabs: map[string]*WorkspaceTab{
+				"a": {ID: "a", Ctrl: parent}, "c": {ID: "c", Ctrl: child},
+			}}
+			t.Cleanup(func() {
+				cascadeApp = old
+				cascadeGrantsMu.Lock()
+				delete(cascadeGrants, "sc_c")
+				cascadeGrantsMu.Unlock()
+			})
+			registerCascadeGrant("sc_c", "sc_a")
+			r, err := child.TryEnqueueFollowup(control.InboxRequest{
+				Submit: "synthetic", Source: "collab:sc_a", CollabMailTo: "sc_c", CollabMsgID: "m1",
+			})
+			if err != nil || r.Paused || r.Idempotent {
+				t.Fatalf("child admission = %+v, err = %v", r, err)
+			}
+			asks, local := 0, 0
+			deadline := time.After(10 * time.Second)
+			for {
+				select {
+				case e := <-cards:
+					if e.Kind == event.TurnDone {
+						if e.Err != nil || asks != tc.wantAsks || local != tc.wantLocal || writer.count() != tc.wantWrites {
+							t.Fatalf("asks=%d local=%d writes=%d err=%v", asks, local, writer.count(), e.Err)
+						}
+						return
+					}
+					if writer.count() != 0 || e.TurnID == "" {
+						t.Fatalf("before decision: kind=%v turn=%q writes=%d", e.Kind, e.TurnID, writer.count())
+					}
+					if e.Kind == event.ApprovalRequest {
+						local++
+						if tc.grace {
+							continue
+						}
+						if err := child.ResolvePromptExact(control.PromptIdentity{PromptID: e.ItemID, TurnID: e.TurnID, Kind: control.PromptApproval}, control.PromptAnswer{}); err != nil {
+							t.Fatal(err)
+						}
+						continue
+					}
+					asks++
+					if tc.replace {
+						registerCascadeGrant("sc_c", "sc_b")
+						registerCascadeGrant("sc_c", "sc_a")
+					}
+					id := control.PromptIdentity{PromptID: e.ItemID, TurnID: e.Ask.TurnID, RuntimeEpoch: "source-runtime", Kind: control.PromptAsk}
+					reply := control.PromptAnswer{Questions: []event.AskAnswer{{QuestionID: "approval-write_file", Selected: []string{"Allow"}}}}
+					if err := parent.ResolvePromptExact(id, reply); err != nil {
+						t.Fatal(err)
+					}
+					if err := parent.ResolvePromptExact(id, reply); err == nil {
+						t.Fatal("duplicate answer accepted")
+					}
+				case <-deadline:
+					t.Fatalf("missing outcome: asks=%d local=%d writes=%d", asks, local, writer.count())
+				}
+			}
+		})
+	}
+}
 
 // Task 225: the grant registry binds a dispatched session (target) to its
 // task source for the 24h window; the delegate resolver honors it only while
@@ -41,7 +178,9 @@ func TestCascadeGrantRegistryAndExpiry(t *testing.T) {
 			cascadeGrantsMu.Unlock()
 		})
 		registerCascadeGrant("sc_child", "sc_source")
-		if d, source, ok := cascadeDelegateFor(child); !ok || d != ctrl || source != "sc_source" {
+		d, source, ok := cascadeDelegateFor(child)
+		fresh, bound := d.(control.CascadeGrant)
+		if !ok || !bound || fresh.Controller != ctrl || fresh.Generation == 0 || source != "sc_source" {
 			t.Fatal("fresh dispatch must reach the live source")
 		}
 		if src := cascadeSourceCapabilityFor("sc_source"); src == nil || src.Heartbeat || !src.AskResponder || !src.Liveness {
@@ -53,7 +192,9 @@ func TestCascadeGrantRegistryAndExpiry(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			registerCascadeGrant("sc_child", "sc_source")
 			time.Sleep(24*time.Hour - time.Nanosecond)
-			if d, _, ok := cascadeDelegateFor(child); !ok || d != ctrl {
+			d, _, ok := cascadeDelegateFor(child)
+			renewed, bound := d.(control.CascadeGrant)
+			if !ok || !bound || renewed.Controller != ctrl || renewed.Generation == fresh.Generation {
 				t.Fatal("grant expired before 24h")
 			}
 			time.Sleep(time.Nanosecond)

@@ -103,12 +103,17 @@ func (c *Controller) reviewUnattendedApproval(ctx context.Context, tool, subject
 		return approvalReply{}, true
 	}
 	if err != nil {
-		c.emitAutopilotApprovalNotice(tool, subject, "cascade re-evaluation missed ("+err.Error()+"); falling back to the unattended tiers (task 365 C6)")
+		c.emitAutopilotApprovalNotice(tool, subject, "cascade re-evaluation missed ("+err.Error()+"); automatic approval refused")
 	} else if source != "" {
 		c.emitAutopilotApprovalNotice(tool, subject, fmt.Sprintf("cascaded to task source %s: allow=%v (task 365 C6)", source, allow))
 		return approvalReply{allow: allow}, true
 	}
 	tier := c.approvalTier
+	delegated := c.onCascadeDelegate != nil && c.approvalSender(ctx, c.SessionPath()) != "" && config.CascadeApprovalLive()
+	if tier != ApprovalTierHuman && (err != nil || delegated) {
+		c.emitAutopilotApprovalNotice(tool, subject, "refused: no current approval from the delegated source")
+		return approvalReply{}, true
+	}
 	if tier == "" {
 		tier = ApprovalTierGuardian
 	}
