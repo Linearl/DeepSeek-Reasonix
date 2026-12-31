@@ -160,6 +160,7 @@ func SubagentToolRegistryForDepthWithRuntime(parent *tool.Registry, names []stri
 	if bash, ok := sub.Get("bash"); ok {
 		sub.Add(foregroundOnlyBash{inner: bash})
 	}
+	bindCapabilitySearchScope(sub, searchWorker)
 	return sub
 }
 
@@ -300,6 +301,7 @@ func ReadOnlySubagentToolRegistryForDepthWithRuntime(parent *tool.Registry, name
 		sub.Add(tl)
 	}
 	attachSubagentCapabilityProxy(parent, sub, names, runtime)
+	bindCapabilitySearchScope(sub, searchReadOnly)
 	return sub
 }
 

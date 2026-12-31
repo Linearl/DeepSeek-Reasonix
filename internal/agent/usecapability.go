@@ -41,12 +41,13 @@ type UseCapabilityTool struct {
 	// specs are the boot-converted plugin specs (env expansion, workspace
 	// overrides and timeouts). The proxy never rebuilds
 	// specs from raw config entries — that would fork the conversion logic.
-	specs    []plugin.Spec
-	runtime  *MCPCapabilityRuntime
-	registry *tool.Registry // live registry for already-exposed MCP tools
-	ledger   *capability.Ledger
-	audit    *capability.Audit
-	catalog  func() capability.Catalog
+	specs       []plugin.Spec
+	runtime     *MCPCapabilityRuntime
+	registry    *tool.Registry // live registry for already-exposed MCP tools
+	searchScope capabilitySearchScope
+	ledger      *capability.Ledger
+	audit       *capability.Audit
+	catalog     func() capability.Catalog
 	// toolResultSession is bound by Agent.New; clones leave it empty so parent transcripts cannot
 	// leak into planner or child frontends before their Agent binds them.
 	toolResultMu      sync.RWMutex
@@ -86,15 +87,16 @@ func (t *UseCapabilityTool) CloneForAgent(ledger *capability.Ledger, audit *capa
 		state = &mcpProxySharedState{connected: map[string]bool{}}
 	}
 	clone := &UseCapabilityTool{
-		host:             t.host,
-		lifeCtx:          t.lifeCtx,
-		specs:            t.specs,
-		runtime:          t.runtime,
-		registry:         t.registry,
-		ledger:           ledger,
-		audit:            audit,
-		catalog:          t.catalog,
-		state:            state,
+		host:        t.host,
+		lifeCtx:     t.lifeCtx,
+		specs:       t.specs,
+		runtime:     t.runtime,
+		registry:    t.registry,
+		searchScope: t.searchScope,
+		ledger:      ledger,
+		audit:       audit,
+		catalog:     t.catalog,
+		state:       state,
 	}
 	return clone
 }

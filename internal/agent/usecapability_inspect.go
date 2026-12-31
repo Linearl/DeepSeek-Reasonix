@@ -42,7 +42,7 @@ func (t *UseCapabilityTool) resolveDiscovery(ctx context.Context, p useCapabilit
 		if p.Limit > 8 {
 			return tool.ResolvedCall{}, capabilityInputErrorf("limit must be between 1 and 8 when provided")
 		}
-		out, resultCount, err := t.searchCapabilities(query, p.Limit)
+		out, resultCount, err := t.searchCapabilities(ctx, query, p.Limit)
 		if err != nil {
 			return tool.ResolvedCall{}, err
 		}
