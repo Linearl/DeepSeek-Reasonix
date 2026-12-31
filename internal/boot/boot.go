@@ -1905,7 +1905,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		}
 		taskToolAdded = true
 		if taskTool == nil {
-			taskTool = newTaskTool()
+			taskTool = newTaskTool().WithDefaultBackground(cfg.AgentSubagentBackgroundDefault()).WithForegroundAutoBackgroundRounds(cfg.AgentSubagentForegroundMaxRounds()) // tl2625
 		}
 		// The registry exports schemas in stable name order. Keep this surface
 		// static: profile names and result refs never enter provider-visible
@@ -1934,7 +1934,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		}
 		readOnlyTaskToolAdded = true
 		if taskTool == nil {
-			taskTool = newTaskTool()
+			taskTool = newTaskTool().WithDefaultBackground(cfg.AgentSubagentBackgroundDefault()).WithForegroundAutoBackgroundRounds(cfg.AgentSubagentForegroundMaxRounds()) // tl2625
 		}
 		readOnlyTaskTool = agent.NewReadOnlyTaskTool(taskTool).WithBackgroundExecution(cfg.Agent.ReadOnlyTaskBackground)
 		reg.Add(readOnlyTaskTool)

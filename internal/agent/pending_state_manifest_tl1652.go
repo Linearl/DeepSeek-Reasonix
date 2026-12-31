@@ -437,4 +437,7 @@ var pendingStateManifest = []pendingStateEntry{
 	{"desktop\\internal\\desktop\\boot\\first_message.go", "firstMessageTiming.pending", dispExplicitDrop, "首消息计时探针：interactive 未达成标志，内存遥测态崩塌即弃"},
 	{"desktop\\internal\\desktop\\boot\\first_message.go", "firstMessageTiming.queues", dispExplicitDrop, "首消息计时探针：提交排队时间戳表，内存遥测态崩塌即弃"},
 	{"internal\\boottrace\\clock.go", "Clock.Queued", dispPersistedElsewhere, "方法值（注入的排队回调，同 CollabDelivery.Enqueue 判例），非内存待落盘态"},
+	// tl2625 补登：后台启动回执里的状态字（queued|running 标签，即用即弃），
+	// 非内存待落盘态，同 Status.* 判例。
+	{"internal\\agent\\task_background.go", "backgroundStartReceipt.Queued", dispPersistedElsewhere, "回执状态字（状态标签投影），非内存待落盘态"},
 }

@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
-	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -152,6 +150,8 @@ type TaskTool struct {
 	// scheduler is the session-scoped concurrency + write-claim controller.
 	// nil falls back to the legacy jobs.ReserveStart cap for background tasks.
 	scheduler *SubagentScheduler
+	// dispatch carries the tl2625 default-background knobs (task_background.go).
+	dispatch subagentDispatchDefaults
 	// profileLookup resolves profile= names from the live Skill store without
 	// embedding the name list in the tool schema (cache stability).
 	profileLookup ProfileLookup
@@ -504,7 +504,7 @@ func (t *TaskTool) Schema() json.RawMessage {
   "write_paths":{"type":"array","items":{"type":"string"},"description":"Optional workspace-relative or absolute file/directory paths this writer may modify. Globs and workspace escapes are rejected. Writers without write_paths claim the whole workspace (serializing against every other writer claim). Non-overlapping paths allow parallel writers up to max_parallel_writers. In fleet, multiple whole-workspace claims fail preflight before any task starts."},
   "tools":{"type":"array","items":{"type":"string"},"description":"Optional tool whitelist. When profile sets allowed-tools, this list is intersected (call args cannot expand profile permissions). ` + t.boundarySummary() + `"},
   "max_steps":{"type":"integer","description":"Optional cap on tool-call rounds. Defaults to two-thirds of the parent's cap (min 12); a configured subagent_default_steps override wins.","minimum":1},
-  "run_in_background":{"type":"boolean","description":"Run the sub-agent asynchronously: returns a job id immediately and keeps working across turns. Collect its final answer with wait, and you'll be notified when it finishes. Use for long, independent sub-tasks you don't need to block on right now."},
+  "run_in_background":` + t.runInBackgroundSchemaProperty() + `,
   "model":{"type":"string","description":"Optional model override for the sub-agent (a configured provider/model name). Precedence: persistent profile config, this argument, profile frontmatter, global subagent default, parent model."},
   "effort":{"type":"string","description":"Optional reasoning effort for the sub-agent (e.g. high, max). Same precedence as model."},
   "continue_from":{"type":"string","description":"Continue a prior compatible subagent transcript in the current conversation context. Pass only the 'sa_...' value from the prior result's 'Subagent reference: ...' line. If the ref belongs to an ancestor conversation, the framework continues a current-conversation copy."}
@@ -593,9 +593,9 @@ func (*ReadOnlyTaskTool) Description() string {
 
 func (r *ReadOnlyTaskTool) Schema() json.RawMessage {
 	background := ""
-	if r != nil && r.allowBackground {
+	if r != nil && (r.allowBackground || (r.task != nil && r.task.dispatch.defaultBackground)) {
 		background = `,
-  "run_in_background":{"type":"boolean","description":"Run the read-only sub-agent asynchronously: returns a job id immediately and keeps researching across turns. Collect its final answer with wait, and you'll be notified when it finishes. Use for long investigations you don't need to block on right now — read-only research is the safest thing to run in the background."}`
+  "run_in_background":` + r.task.runInBackgroundSchemaProperty()
 	}
 	return json.RawMessage(`{
 "type":"object",
@@ -636,17 +636,15 @@ func (r *ReadOnlyTaskTool) Execute(ctx context.Context, args json.RawMessage) (s
 		MaxSteps        int      `json:"max_steps"`
 		Model           string   `json:"model"`
 		Effort          string   `json:"effort"`
-		RunInBackground bool     `json:"run_in_background"`
+		RunInBackground *bool    `json:"run_in_background"`
 	}
 	if err := json.Unmarshal(args, &p); err != nil {
 		return "", fmt.Errorf("invalid args: %w", err)
 	}
 	// Every entry point compiles to a spec and runs through RunProfileSpec, so a
-	// boundary added there cannot be missed by one caller. read_only_task keeps
-	// its own promise of no durable side effects through Ephemeral.
-	// Task 118: run_in_background is honored only while the experiment is on, so
-	// the default schema and behaviour stay exactly as they were.
-	background := p.RunInBackground && r.allowBackground
+	// boundary added there cannot be missed by one caller; read_only_task keeps
+	// its no-side-effects promise through Ephemeral (tl2625 gate: resolveRunBackground).
+	background := r.task.resolveRunBackground(ctx, p.RunInBackground, r.allowBackground)
 	spec, err := r.task.buildTaskSpec(ctx, p.Prompt, p.Description, "", nil, p.Tools, p.MaxSteps, p.Model, p.Effort, "", "", background, true)
 	if err != nil {
 		return "", err
@@ -682,7 +680,7 @@ func (t *TaskTool) Execute(ctx context.Context, args json.RawMessage) (string, e
 		WritePaths      []string `json:"write_paths"`
 		Tools           []string `json:"tools"`
 		MaxSteps        int      `json:"max_steps"`
-		RunInBackground bool     `json:"run_in_background"`
+		RunInBackground *bool    `json:"run_in_background"`
 		Model           string   `json:"model"`
 		Effort          string   `json:"effort"`
 		ContinueFrom    string   `json:"continue_from"`
@@ -695,7 +693,8 @@ func (t *TaskTool) Execute(ctx context.Context, args json.RawMessage) (string, e
 		return "", fmt.Errorf("prompt is required")
 	}
 
-	spec, err := t.buildTaskSpec(ctx, p.Prompt, p.Description, p.Profile, p.WritePaths, p.Tools, p.MaxSteps, p.Model, p.Effort, p.ContinueFrom, p.ForkFrom, p.RunInBackground, false)
+	background := t.resolveRunBackground(ctx, p.RunInBackground, true)
+	spec, err := t.buildTaskSpec(ctx, p.Prompt, p.Description, p.Profile, p.WritePaths, p.Tools, p.MaxSteps, p.Model, p.Effort, p.ContinueFrom, p.ForkFrom, background, false)
 	if err != nil {
 		return "", err
 	}
@@ -916,6 +915,9 @@ func (t *TaskTool) runProfileSpec(ctx context.Context, spec ProfileExecSpec) (re
 	// 「工作过程」只读回放靠它建立 nodeId→执行实例关联（ephemeral 空 ref
 	// 为 no-op，legacy 无 sink 路径零成本）。
 	RecordSubagentRef(ctx, run.Ref)
+	// tl2625: decide bounded-foreground routing before the lifecycle emit so a
+	// bounded run is marked job-owned from its first event (see planBoundedForeground).
+	boundedForeground, ctx := t.planBoundedForeground(ctx, spec.Sched.RunInBackground)
 	lifecyclePhase := "child_created"
 	if strings.TrimSpace(spec.Context.ContinueFrom) != "" || strings.TrimSpace(spec.Context.ForkFrom) != "" {
 		lifecyclePhase = "child_resume"
@@ -996,161 +998,8 @@ func (t *TaskTool) runProfileSpec(ctx context.Context, spec ProfileExecSpec) (re
 		return result, dispatchMeta, runErr
 	}
 
-	// Foreground: acquire a slot (queue if needed), then run synchronously.
-	releaseSlot, claimID, err := t.acquireSlot(ctx, acquireReq)
-	if err != nil {
-		res, failErr := t.failedSubagentResult(run, err)
-		return res, dispatchMeta, failErr
-	}
-	openTr.mark("slot")
-	defer releaseSlot()
-	defer run.Release()
-	ctx = WithSubagentClaimID(ctx, claimID)
-	emitSubagentLifecycle(parentSink, "child_running", parentID, spec.Worker.Name, usageModelRef, effortRef, run, nil, BackgroundOwnedLifecycle(ctx))
-	// tl1209: the child runs on a cancel derived from the turn ctx and armed in
-	// the per-ref registry, so a single foreground sub-agent can be terminated
-	// (CancelSubagentRun) without cancelling the whole turn. The unregister's
-	// trailing cancel releases the derived context on every exit path.
-	runCtx := ctx
-	if run.Ref != "" {
-		var runCancel context.CancelFunc
-		runCtx, runCancel = context.WithCancel(ctx)
-		t.registerForegroundRun(run.Ref, run.ExecutionID, runCancel)
-		defer func() {
-			t.unregisterForegroundRun(run.Ref, run.ExecutionID)
-			runCancel()
-		}()
-	}
-	answer, err := runSession(runCtx, trk.wrap(), false)
-	if err != nil {
-		result, runErr := t.resolveAmbiguousSubagentFailureWithUsage(ctx, run, spec.Task.Objective, usageModelRef, parentSink, formatSubagentUsageLine(trk.usageSummary()), err)
-		phase, outcome := terminalSubagentLifecycle(runErr)
-		emitSubagentLifecycle(parentSink, phase, parentID, spec.Worker.Name, usageModelRef, effortRef, run, outcome, BackgroundOwnedLifecycle(ctx))
-		return result, dispatchMeta, runErr
-	}
-	if t.transcripts != nil && run.Ref != "" {
-		if err := t.transcripts.SaveCompleted(run); err != nil {
-			result, runErr := t.failedSubagentResultWithUsage(run, err, formatSubagentUsageLine(trk.usageSummary()))
-			phase, outcome := terminalSubagentLifecycle(runErr)
-			emitSubagentLifecycle(parentSink, phase, parentID, spec.Worker.Name, usageModelRef, effortRef, run, outcome, BackgroundOwnedLifecycle(ctx))
-			return result, dispatchMeta, runErr
-		}
-		emitSubagentLifecycle(parentSink, "child_completed", parentID, spec.Worker.Name, usageModelRef, effortRef, run, &SubagentOutcome{Status: SubagentOutcomeCompleted, FinalAnswer: answer}, BackgroundOwnedLifecycle(ctx))
-		return FormatSubagentRunResult(answer, run, false, formatSubagentUsageLine(trk.usageSummary())), dispatchMeta, nil
-	}
-	return GuardSubagentHostDecisionText(answer), dispatchMeta, nil
-}
-
-func (t *TaskTool) runBackgroundProfileSpec(ctx context.Context, spec ProfileExecSpec, run *SubagentRun, trk *subagentProgressTracker, parentID string, parentSink event.Sink, usageModelRef, effortRef string,
-	runSession func(context.Context, event.Sink, bool) (string, error), acquireReq AcquireRequest, mutationObserver *checkpoint.MutationObserver, backgroundWriter bool, recoveryTaskID string,
-) (string, string, error, bool) {
-	jm, ok := jobs.FromContext(ctx)
-	if !ok {
-		result, err := t.failBeforeSubagentRelease(run, fmt.Errorf("background execution is not available in this context"))
-		return result, "", err, false
-	}
-	var releaseStart func()
-	if t.scheduler == nil {
-		var running int
-		var okReserve bool
-		releaseStart, running, okReserve = jm.ReserveStartForSession(jobs.SessionFromContext(ctx), "task", maxConcurrentBackgroundTasks)
-		if !okReserve {
-			result, err := t.failBeforeSubagentRelease(run, fmt.Errorf("%d background tasks are already running for this session (limit %d); collect their results with wait — or run this sub-task in the foreground — before starting more", running, maxConcurrentBackgroundTasks))
-			return result, "", err, false
-		}
-		defer releaseStart()
-	} else {
-		releaseStart = func() {}
-	}
-	label := textutil.First(spec.Task.Description, spec.Worker.Name, "task")
-	if t.transcripts != nil && run != nil && run.Ref != "" {
-		if err := t.transcripts.MarkRunning(run); err != nil {
-			releaseStart()
-			result, saveErr := t.failBeforeSubagentRelease(run, err)
-			return result, "", saveErr, false
-		}
-	}
-	writerRegistered := false
-	if mutationObserver != nil && backgroundWriter {
-		turn := mutationObserver.OwnershipTurn()
-		if err := mutationObserver.RegisterWriter(recoveryTaskID, "background_subagent", turn); err != nil {
-			releaseStart()
-			result, saveErr := t.failBeforeSubagentRelease(run, err)
-			return result, "", saveErr, false
-		}
-		writerRegistered = true
-	}
-	parentSession := ParentSession(ctx)
-	backgroundEvidence := evidence.NewLedger()
-	slotReq := acquireReq
-	trk.queued()
-	// tl1387 二轮 / tl1950: stamp the dispatch call id, subagent ref, and
-	// execution id onto the background job so the dock projects live work
-	// processes and merges woken runs accurately by ref across generations.
-	job := jm.StartForSessionWithMeta(jobs.SessionFromContext(ctx), "task", label, jobs.StartMeta{
-		ParentToolCallID:   parentID,
-		SubagentRef:        runRef(run),
-		ExecutionID:        runExecutionID(run),
-		SuppressParentWake: spec.Sched.SuppressParentWake,
-	}, func(jobCtx context.Context, _ io.Writer) (result string, err error) {
-		if writerRegistered {
-			defer mutationObserver.UnregisterWriter(recoveryTaskID)
-		}
-		jobCtx = WithParentSession(jobCtx, parentSession)
-		jobCtx = withInheritedHostConstraints(ctx, jobCtx)
-		// tl1537: job ctx 派生自 jobs 管理器 root（start.go WithCancel(m.root)，
-		// 不经派发 ctx），RunProfileSpec 装的 autosave 标记不会自然流入——后台
-		// 子代理与前台同权装载（验收 b 的写侧；前台/工作流路径各只装一次）。
-		jobCtx = WithSubagentTranscriptAutosave(jobCtx)
-		jobCtx = evidence.WithLedger(jobCtx, backgroundEvidence)
-		// Task 557: this child is job-owned; its lifecycle events must never
-		// enter the desktop foreground-subagent registry (the job row already
-		// represents it).
-		jobCtx = withBackgroundOwnedLifecycle(jobCtx)
-		defer run.Release()
-		defer publishBackgroundEvidence(jobCtx, backgroundEvidence, t.workspaceRoot)
-		defer func() {
-			if r := recover(); r != nil {
-				panicErr := fmt.Errorf("internal error: panic: %v\n%s", r, debug.Stack())
-				result, err = t.failedSubagentResultWithUsage(run, panicErr, formatSubagentUsageLine(trk.usageSummary()))
-			}
-			phase, outcome := terminalSubagentLifecycle(err)
-			emitSubagentLifecycle(parentSink, phase, parentID, spec.Worker.Name, usageModelRef, effortRef, run, outcome, true)
-			trk.finish(jobCtx.Err(), err)
-		}()
-		releaseSlot, claimID, slotErr := t.acquireSlot(jobCtx, slotReq)
-		if slotErr != nil {
-			return t.failedSubagentResult(run, slotErr)
-		}
-		// tl1293: the background slot wait (queue + admission) closes here.
-		if openTr := subagentOpenTraceFromContext(ctx); openTr != nil {
-			openTr.mark("slot")
-		}
-		defer releaseSlot()
-		jobCtx = WithSubagentClaimID(jobCtx, claimID)
-		trk.running()
-		emitSubagentLifecycle(parentSink, "child_running", parentID, spec.Worker.Name, usageModelRef, effortRef, run, nil, true)
-		answer, err := runSession(jobCtx, trk.wrap(), writerRegistered)
-		if err != nil {
-			return t.resolveAmbiguousSubagentFailureWithUsage(jobCtx, run, spec.Task.Objective, usageModelRef, parentSink, formatSubagentUsageLine(trk.usageSummary()), err)
-		}
-		if err := t.transcripts.SaveCompleted(run); err != nil {
-			return t.failedSubagentResultWithUsage(run, err, formatSubagentUsageLine(trk.usageSummary()))
-		}
-		return FormatSubagentRunResult(answer, run, false, formatSubagentUsageLine(trk.usageSummary())), nil
-	})
-	releaseStart()
-	// Publish the sampled streaming rate into the jobs entry so the
-	// status-bar jobs popover shows a live "~N tok/s" heartbeat (tl1912 / #9521).
-	trk.attachJobRate(func(tps int) { jm.SetJobRate(job.ID, tps) })
-	queuedNote := ""
-	if t.scheduler != nil {
-		queuedNote = " It may wait in the session queue until a concurrency/write slot is free."
-	}
-	if run != nil && run.Ref != "" {
-		return fmt.Sprintf("Started background task %q (%s).%s\n%s\nIt runs across turns; collect its final answer with wait (or wait will return it once done), and you'll be notified when it finishes.", job.ID, label, queuedNote, FormatSubagentReference(run)), job.ID, nil, true
-	}
-	return fmt.Sprintf("Started background task %q (%s).%s It runs across turns; collect its final answer with wait (or wait will return it once done), and you'll be notified when it finishes.", job.ID, label, queuedNote), job.ID, nil, true
+	// Foreground (tl2625: optionally bounded — see runForegroundProfileSpec).
+	return t.runForegroundProfileSpec(boundedForeground, ctx, spec, run, trk, parentID, parentSink, usageModelRef, effortRef, runSession, acquireReq, mutationObserver, backgroundWriter, recoveryTaskID, dispatchMeta)
 }
 
 func (t *TaskTool) acquireSlot(ctx context.Context, req AcquireRequest) (func(), int64, error) {
