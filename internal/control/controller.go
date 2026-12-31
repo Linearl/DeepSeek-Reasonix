@@ -154,15 +154,10 @@ type Controller struct {
 	taskBudget agent.TaskBudget
 	// goalTokenBudget bounds an unattended Goal loop; 0 leaves it unbounded.
 	goalTokenBudget int
-	// autopilot marks an unattended run: nobody can answer a prompt, so the run
-	// answers reversible questions itself and pauses on the dangerous ones (A3).
-	// tl1795: construction-time set like before, but now clearable on a live
-	// controller (ClearAutopilotPosture) — the desktop tier switch leaves the
-	// autopilot tier while turns keep running, so the ask chain must observe
-	// the leave without waiting for a rebuild. atomic.Bool because the store
-	// races turn-goroutine reads by design; Load() first in every predicate so
-	// a cleared posture is observed no later than the sync edge it creates.
-	autopilot atomic.Bool
+	autopilot       atomic.Bool
+	// Snapshot the timer settings and revocation signal together on entry.
+	autopilotMu      sync.Mutex
+	autopilotRevoked chan struct{}
 	// autopilotApprovalGrace is how long an unattended run waits for a human on an
 	// approval prompt before the reviewer decides instead (A5).
 	autopilotApprovalGrace time.Duration
@@ -1269,10 +1264,10 @@ func New(opts Options) *Controller {
 		runtimeOwner:                      runtimeOwner,
 		approval:                          newApprovalManager(opts.Policy, ToolApprovalAsk, opts.ApprovalTimeout),
 	}
-	// tl1795: the unattended flag left the struct literal with its atomic.Bool
-	// conversion — construction-time value, live-clearable later (see
-	// ClearAutopilotPosture).
-	c.autopilot.Store(opts.Autopilot && opts.AutopilotMaxRuntime > 0)
+	if opts.Autopilot && opts.AutopilotMaxRuntime > 0 {
+		c.autopilotRevoked = make(chan struct{})
+		c.autopilot.Store(true)
+	}
 	// Session-private temporary directory: reuse a shared Manager on hot
 	// rebuild, otherwise create one. Retain so ReleaseResources/Close drop the
 	// owner reference without racing a replacement Controller.
@@ -3601,20 +3596,8 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	slog.Info("[ask-panel] ask chain checkpoint", "stage", "entry", "questions", len(questions))
 	askRisk := askRiskOfQuestions(askQuestionTexts(questions))
 	reversibleAsk := askRisk == askRiskReversible
-	// Task 806b: the user's explicit ask grant outranks every autopilot
-	// auto-answer — it revokes the unattended premise the auto-decide rests
-	// on, so a granted reversible ask surfaces the panel like any other and
-	// then waits attended: no timer, no hover budget, no decide-for-yourself
-	// expiry. The grant never reaches the high-risk tier: those asks keep the
-	// 477/109 waits, because "ask me" cannot turn a destructive question into
-	// one the run may answer itself.
+	window := c.autopilotWindow()
 	explicitAskGranted := c.explicitAskGranted.Load()
-	reversibleTimedAsk := c.autopilot.Load() && reversibleAsk && !explicitAskGranted
-	// tl1408: the high-risk tier's timer predicate, in the same shape as the
-	// askTimer arming and the AutoDecideWaitMs stamp below. The explicit ask
-	// grant deliberately does NOT exempt it — the grant never reaches the
-	// high-risk tier (task 806b), those asks keep the 477/109 waits.
-	autopilotHighRiskAsk := c.autopilot.Load() && !reversibleAsk
 
 	// tl2081: ONE initiated approval-mail record per Ask call, written at the
 	// first surfacing point (cascade forward / heartbeat refusal / panel
@@ -3720,7 +3703,8 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	// and a heartbeat ask with a task-225 parent was already offered the
 	// delegation hop above. Both risk tiers take it: refusing (not deciding)
 	// is the safe direction for a run nobody watches.
-	if heartbeatTurnRequested(ctx) && !(c.autopilot.Load() && !reversibleAsk) {
+	reversibleTimedAsk, autopilotHighRiskAsk, _ := window.askTimers(reversibleAsk, explicitAskGranted)
+	if heartbeatTurnRequested(ctx) && !autopilotHighRiskAsk {
 		// 判据锚: one grep-able log line plus one notice, same shape as the
 		// task-477 anchor — "did the heartbeat backstop fire and what did it
 		// decide" is answerable from the log and the transcript alone.
@@ -3796,16 +3780,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	// (coalescer → ledger persist), so this duration is where I/O contention
 	// shows up. Logging after the emit keeps the timed section unmodified.
 	emitStart := time.Now()
-	// Task 991: stamp the window that will actually arm the timers below into
-	// the wire event, from the same autopilotAskWaitFor() source — a background
-	// tab's reminder toast counts this value down, so it expires with the
-	// decision instead of a frontend copy of it. Attended asks carry 0 (no
-	// timer, no toast deadline). Both timed tiers (reversible under autopilot,
-	// high-risk under autopilot) arm from the same call below.
-	var autoDecideWaitMs int64
-	if reversibleTimedAsk || autopilotHighRiskAsk {
-		autoDecideWaitMs = c.autopilotAskWaitFor().Milliseconds()
-	}
+	reversibleTimedAsk, autopilotHighRiskAsk, autoDecideWaitMs := window.askTimers(reversibleAsk, explicitAskGranted)
 	emitErr := event.EmitChecked(c.sink, event.Event{Kind: event.AskRequest, TurnID: turnID, ItemID: id, Ask: event.Ask{ID: id, Questions: questions, TurnID: turnID, AutoDecideWaitMs: autoDecideWaitMs}})
 	slog.Info("[ask-panel] ask chain checkpoint", "stage", "ask_emit", "turnID", turnID, "itemID", id,
 		"durationMs", time.Since(emitStart).Milliseconds())
@@ -3832,6 +3807,16 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 
 	waitCtx, cancelWait := c.approval.waitContext(ctx)
 	defer cancelWait()
+	cancelled := func(err error) ([]event.AskAnswer, error) {
+		if answers, ok := c.cancelOrReceiveAsk(id, reply); ok {
+			c.recordAskApprovalDecided(askMailID, AskDeciderHuman)
+			return answers, nil
+		}
+		c.recordUnansweredAsk(id, turnID, questions, err)
+		c.expirePendingCardErr(id, err)
+		c.recordAskApprovalDecided(askMailID, AskDeciderCancelled)
+		return nil, err
+	}
 
 	// High-risk ask under autopilot: still wait for a human, then fail closed.
 	// A question only a human may answer has no unattended substitute, so
@@ -3856,7 +3841,8 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	// over. Re-read the old contract as: "real when nobody is there" — a user
 	// mid-incident must not watch the countdown expire beneath their click.
 	var askTimeout <-chan time.Time
-	var askWait time.Duration
+	var revoked <-chan struct{}
+	askWait := window.askWait
 	// askTimer stays in scope so the 任务178 reattach case below can re-arm the
 	// high-risk window in place; nil means this ask carries no timer (attended
 	// wait), and the reattach signal is then inert. Task 1062 heartbeat asks
@@ -3864,7 +3850,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	// them before registration, so no heartbeat ask can park this loop.
 	var askTimer *time.Timer
 	if autopilotHighRiskAsk {
-		askWait = c.autopilotAskWaitFor()
+		revoked = window.revoked
 		askTimer = timerView.arm(nil, askWait, time.Time{})
 		defer askTimer.Stop()
 		askTimeout = askTimer.C
@@ -3892,7 +3878,6 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	// forced to keep moving the mouse; releasing re-arms a fresh window and a
 	// fresh budget.
 	if reversibleTimedAsk {
-		askWait := c.autopilotAskWaitFor()
 		hoverBudget := askAutoDecideHoverFactor * askWait
 		hoverDeadline := time.Now().Add(hoverBudget)
 		timer := timerView.arm(nil, askWait, hoverDeadline)
@@ -3905,7 +3890,6 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 		// decision trail. The reason distinguishes a plain expiry from a hover
 		// budget exhaustion so the log anchor says which one fired.
 		decideForUser := func(reason string) []event.AskAnswer {
-			c.cancelOwnedPrompt(id)
 			c.expirePendingCard(id)
 			answers := autopilotAnswers(questions)
 			// tl2081 (AC1.2): the run decided on the user's behalf — the record
@@ -3929,14 +3913,13 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 			// 判据锚 (task 477 shape): one grep-able log line plus one notice,
 			// so "did the auto-decide fire and what did it decide" is
 			// answerable from the log and the transcript alone.
+			var text string
 			if reason == "hover_budget" {
 				log.Printf("[autopilot-ask] reversible question hover-resets exhausted the %s budget (%d reset(s)); decided for the user (task 844) turn=%s item=%s", hoverBudget, hoverResets, turnID, id)
+				text = "本问题已自动回答（autopilot · ask，" + hoverBudget.String() + " 内仅鼠标移动）：" + clipUTF8(summary, 160) + " — decision " + decisionID
 			} else {
 				log.Printf("[autopilot-ask] reversible question untouched for %s; decided for the user (task 806) turn=%s item=%s", askWait, turnID, id)
-			}
-			text := "本问题已自动回答（autopilot · ask，" + askWait.String() + " 无交互）：" + clipUTF8(summary, 160) + " — decision " + decisionID
-			if reason == "hover_budget" {
-				text = "本问题已自动回答（autopilot · ask，" + hoverBudget.String() + " 内仅鼠标移动）：" + clipUTF8(summary, 160) + " — decision " + decisionID
+				text = "本问题已自动回答（autopilot · ask，" + askWait.String() + " 无交互）：" + clipUTF8(summary, 160) + " — decision " + decisionID
 			}
 			c.sink.Emit(event.Event{
 				Kind:   event.Notice,
@@ -3975,7 +3958,12 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 		}
 		attended := false
 		for !attended {
+			expiry := ""
 			select {
+			case <-window.revoked:
+				parkTimers()
+				timerView.pause()
+				attended = true
 			case ans := <-reply:
 				// tl2081 (AC1.2): the user answered before the expiry — record
 				// the human verdict (picked or dismissed both count: a dismissal
@@ -3999,7 +3987,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				}
 				// The budget is gone: "the user is reading" would otherwise
 				// defer the run forever, so the expiry semantics take over.
-				return decideForUser("hover_budget"), nil
+				expiry = "hover_budget"
 			case taking := <-takeoverCh:
 				if taking == takeover {
 					continue
@@ -4043,6 +4031,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				timerView.arm(timer, askWait, hoverDeadline)
 				log.Printf("[ask-panel] ask re-presented after session reopen; auto-decide window re-armed for %s (task 178) turn=%s item=%s", askWait, turnID, id)
 			case <-timer.C:
+				expiry = "expiry"
 				// A hover reset may have landed together with the expiry;
 				// honor it rather than answering under the user's eyes.
 				select {
@@ -4050,37 +4039,39 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 					if extendOnHover() {
 						continue
 					}
-					return decideForUser("hover_budget"), nil
+					expiry = "hover_budget"
 				default:
 				}
-				return decideForUser("expiry"), nil
 			case <-budgetTimer.C:
-				return decideForUser("hover_budget"), nil
+				expiry = "hover_budget"
 			case <-waitCtx.Done():
-				c.recordUnansweredAsk(id, turnID, questions, waitCtx.Err())
-				c.cancelOwnedPrompt(id)
-				c.expirePendingCardErr(id, waitCtx.Err())
-				// tl2081: the ask died undecided — record it so the entry leaves
-				// 待我审 honestly instead of hanging forever.
-				c.recordAskApprovalDecided(askMailID, AskDeciderCancelled)
-				return nil, waitCtx.Err()
+				return cancelled(waitCtx.Err())
+			}
+			if expiry != "" {
+				claimed, err := c.claimAskExpiry(waitCtx, id, reply, window)
+				if err != nil {
+					return cancelled(err)
+				}
+				if claimed {
+					return decideForUser(expiry), nil
+				}
 			}
 		}
 	}
 
-	// 任务178: looped so a session-reopen signal can re-arm askTimeout in place
-	// (打开后才计时) before the wait continues; every non-reattach case returns,
-	// so the loop is behavior-identical for callers that never reopen.
-	// tl1408: the takeover toggle rides this loop on a high-risk ask, same as
-	// the reversible tier above. Hold = park the window outright — an infinite
-	// wait, not a single extension: the user declared themselves present, and
-	// the 109 B4 safety valve is only real while nobody holds the takeover.
-	// Release = re-arm a fresh window from now, the same arming posture as the
-	// registration. Attended asks carry a nil channel (plain registration), so
-	// the case never fires and their contract is untouched.
+	// Only a live high-risk timer can be resumed here. Neither releasing
+	// takeover nor reconnecting may arm a clock on an attended prompt.
+	if askTimer == nil {
+		takeoverCh, reattachCh = nil, nil
+	}
 	takeoverHeld := false
 	for {
 		select {
+		case <-revoked:
+			stopAndDrainAskTimer(askTimer)
+			timerView.pause()
+			askTimeout, revoked = nil, nil
+			takeoverCh, reattachCh = nil, nil
 		case ans := <-reply:
 			// tl2081 (AC1.2): the human answered (this loop serves attended
 			// asks and the reversible tier after its timer was stopped by an
@@ -4092,9 +4083,6 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				continue
 			}
 			takeoverHeld = taking
-			if askTimer == nil {
-				continue // defensive: a takeover-capable ask always carries the timer
-			}
 			if takeoverHeld {
 				timerView.pause()
 				// Park: stop and drain so a concurrently-fired expiry cannot
@@ -4108,9 +4096,15 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 			timerView.arm(askTimer, askWait, time.Time{})
 			log.Printf("[ask-panel] high-risk ask takeover released; the autopilot window re-armed for %s (tl1408) turn=%s item=%s", askWait, turnID, id)
 		case <-askTimeout:
-			c.cancelOwnedPrompt(id)
+			claimed, err := c.claimAskExpiry(waitCtx, id, reply, window)
+			if err != nil {
+				return cancelled(err)
+			}
+			if !claimed {
+				continue
+			}
 			c.expirePendingCard(id)
-			if c.autopilotAskTimeoutEnabled {
+			if window.timeoutRefusal {
 				// Task 477 判据锚: one grep-able log line plus one notice, so
 				// "did the ask timeout fire and what did it decide" is answerable
 				// from the log and the transcript alone. The refusal travels as
@@ -4146,25 +4140,15 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 			c.recordAskApprovalDecided(askMailID, AskDeciderAutopilotTimeoutStop)
 			return nil, ErrAutopilotAskUnanswered
 		case <-waitCtx.Done():
-			c.recordUnansweredAsk(id, turnID, questions, waitCtx.Err())
-			c.cancelOwnedPrompt(id)
-			c.expirePendingCardErr(id, waitCtx.Err())
-			// tl2081: the ask died undecided — record it so the entry leaves
-			// 待我审 honestly instead of hanging forever.
-			c.recordAskApprovalDecided(askMailID, AskDeciderCancelled)
-			return nil, waitCtx.Err()
+			return cancelled(waitCtx.Err())
 		case <-reattachCh:
 			// 任务178（打开后才计时）: the session was reopened with this panel back
 			// on screen — give the high-risk wait a fresh window from the
 			// re-presentation, draining a concurrently-fired expiry first (same
-			// Timer.Reset dance as the timer cases above). Attended asks have no
-			// timer (askTimer == nil) and simply keep waiting for the user.
+			// Timer.Reset dance as the timer cases above).
 			// tl1408: a held takeover keeps the window parked — a re-presented
 			// panel must not secretly restart what the user believes is
 			// suspended; only their release re-arms it.
-			if askTimer == nil {
-				continue
-			}
 			if takeoverHeld {
 				log.Printf("[ask-panel] high-risk ask re-presented while takeover held; the parked window stays suspended (tl1408) turn=%s item=%s", turnID, id)
 				continue
@@ -7799,26 +7783,20 @@ func (c *Controller) AutopilotActive() bool {
 	return c != nil && c.autopilot.Load()
 }
 
-// ClearAutopilotPosture drops the unattended-run posture from a live
-// controller (tl1795). The desktop task-595 tier leave clears tab.autopilot,
-// but the controller carried its construction-time copy forever: the next ask
-// still read autopilot, armed the 15s auto-decide, and answered on the user's
-// behalf in a session the user had just switched back to attended. This is the
-// live half of that fix — no rebuild required, mid-run included.
-//
-// Ordering contract: the plain autopilot-gated durations (grace, ask wait,
-// ask-timeout switch, auto-continue) are zeroed BEFORE the atomic store, so a
-// reader that observes autopilot==false also observes the cleared durations;
-// a reader that still observes true races the duration writes but reads the
-// old coherent autopilot set (monotonic to the safe direction: the values only
-// ever clear). The goal machine zeroes under its own lock.
+// ClearAutopilotPosture revokes every outstanding timer of this generation.
+// The prompts themselves stay registered for a human answer.
 func (c *Controller) ClearAutopilotPosture() {
 	if c == nil {
 		return
 	}
-	was := c.autopilot.Load()
-	if !was {
+	c.autopilotMu.Lock()
+	if !c.autopilot.Load() {
+		c.autopilotMu.Unlock()
 		return
+	}
+	if c.autopilotRevoked != nil {
+		close(c.autopilotRevoked)
+		c.autopilotRevoked = nil
 	}
 	c.autopilotApprovalGrace = 0
 	c.autopilotAskWait = 0
@@ -7826,6 +7804,7 @@ func (c *Controller) ClearAutopilotPosture() {
 	c.autopilotAskAutoContinue = false
 	c.goals.clearAutopilot()
 	c.autopilot.Store(false)
+	c.autopilotMu.Unlock()
 	slog.Info("[autopilot-posture] live posture cleared", "session", c.SessionPath())
 	c.refreshRuntimeState(event.Event{})
 }
@@ -7861,7 +7840,9 @@ func (c *Controller) ArmAutopilotPosture(approvalGrace, askWait time.Duration, a
 	if c == nil || maxRuntime <= 0 {
 		return false
 	}
+	c.autopilotMu.Lock()
 	if c.autopilot.Load() {
+		c.autopilotMu.Unlock()
 		return false
 	}
 	if approvalGrace <= 0 {
@@ -7872,7 +7853,9 @@ func (c *Controller) ArmAutopilotPosture(approvalGrace, askWait time.Duration, a
 	c.autopilotAskTimeoutEnabled = askTimeoutEnabled
 	c.autopilotAskAutoContinue = askAutoContinue
 	c.goals.armAutopilot(maxRuntime)
+	c.autopilotRevoked = make(chan struct{})
 	c.autopilot.Store(true)
+	c.autopilotMu.Unlock()
 	slog.Info("[autopilot-posture] live posture armed", "session", c.SessionPath(),
 		"max_runtime", maxRuntime.String(), "approval_grace", approvalGrace.String())
 	c.refreshRuntimeState(event.Event{})
@@ -8476,6 +8459,7 @@ func (c *Controller) requestApprovalDecisionWithOptions(ctx context.Context, too
 		return approvalReply{allow: true}, nil
 	}
 
+	window := c.autopilotWindow()
 	c.approval.promptMu.Lock()
 	defer c.approval.promptMu.Unlock()
 
@@ -8562,10 +8546,10 @@ func (c *Controller) requestApprovalDecisionWithOptions(ctx context.Context, too
 	// external channel (desktop notice, phone) while the run blocks on the reply.
 	go c.hooks.Notification(ctx, approvalNotificationText(tool, subject), "permission_prompt")
 
-	return c.waitForApprovalDecision(ctx, id, reply, tool, subject, reason, args, requiresHuman)
+	return c.waitForApprovalDecision(ctx, id, reply, tool, subject, reason, args, requiresHuman, window)
 }
 
-func (c *Controller) waitForApprovalDecision(ctx context.Context, id string, reply <-chan approvalReply, tool, subject, reason string, args json.RawMessage, requiresHuman bool) (approvalReply, error) {
+func (c *Controller) waitForApprovalDecision(ctx context.Context, id string, reply <-chan approvalReply, tool, subject, reason string, args json.RawMessage, requiresHuman bool, window autopilotWindow) (approvalReply, error) {
 	waitCtx, cancelWait := c.approval.waitContext(ctx)
 	defer cancelWait()
 
@@ -8575,8 +8559,8 @@ func (c *Controller) waitForApprovalDecision(ctx context.Context, id string, rep
 	// cannot delete, push, or spend on its own - the model is told why and can try
 	// another way.
 	var graceCh <-chan time.Time
-	if c.autopilot.Load() && c.autopilotApprovalGrace > 0 {
-		graceTimer := time.NewTimer(c.autopilotApprovalGrace)
+	if window.active() && window.approvalGrace > 0 {
+		graceTimer := time.NewTimer(window.approvalGrace)
 		defer graceTimer.Stop()
 		graceCh = graceTimer.C
 	}
@@ -8590,7 +8574,7 @@ func (c *Controller) waitForApprovalDecision(ctx context.Context, id string, rep
 			return r, nil
 		case <-graceCh:
 			graceCh = nil
-			if !c.autopilot.Load() {
+			if !window.active() || waitCtx.Err() != nil {
 				continue
 			}
 			// Claim the prompt before asking another decision-maker. A local
@@ -8611,7 +8595,7 @@ func (c *Controller) waitForApprovalDecision(ctx context.Context, id string, rep
 				if err := waitCtx.Err(); err != nil {
 					return approvalReply{}, err
 				}
-				if decided && c.autopilot.Load() {
+				if decided && window.active() {
 					return decision, nil
 				}
 			}

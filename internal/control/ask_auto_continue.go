@@ -113,7 +113,7 @@ func askDecisionSummary(questions []event.AskQuestion, answers []event.AskAnswer
 // pauses (recovery/readiness) that carry their own recovery flows.
 func (o *turnOrchestrator) maybeAskAutoContinueTurn(ctx context.Context, turnErr error) (bool, error) {
 	c := o.c
-	if c == nil || !c.autopilotAskAutoContinue {
+	if c == nil || !c.autopilotWindow().autoContinue {
 		return false, nil
 	}
 	if turnErr == nil || ctx.Err() != nil {
