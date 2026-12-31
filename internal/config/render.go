@@ -1373,7 +1373,7 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	if c.Agent.QuotaWaitIntervalMinutes > 0 {
 		fmt.Fprintf(&b, "quota_wait_interval_minutes = %d   # task 845: quota probe cadence without Retry-After (default 5)\n", c.Agent.QuotaWaitIntervalMinutes)
 	}
-	fmt.Fprintf(&b, "read_only_task_background = %v   # task 118: offer run_in_background on read_only_task\n", c.Agent.ReadOnlyTaskBackground)
+	fmt.Fprintf(&b, "read_only_task_background = %v   # task 118: offer run_in_background on read_only_task (superseded by subagent_background_default when that is on)\nsubagent_background_default = %t   # tl2625: task/read_only_task dispatch as background jobs unless run_in_background=false; contexts without a jobs manager still run synchronously\nsubagent_foreground_max_rounds = %d   # tl2625: an explicitly foreground sub-agent auto-backgrounds after this many child tool rounds; 0 disables\n", c.Agent.ReadOnlyTaskBackground, c.AgentSubagentBackgroundDefault(), c.AgentSubagentForegroundMaxRounds())
 	if c.Agent.SubagentDefaultSteps > 0 {
 		fmt.Fprintf(&b, "subagent_default_steps = %d   # task 118: override default non-review sub-agent step budget (0 = formula)\n", c.Agent.SubagentDefaultSteps)
 	}
@@ -1515,10 +1515,10 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 
 	b.WriteString("[tools.background_jobs]\n")
 	fmt.Fprintf(&b, "stalled_warning_seconds = %d   # heads-up once per background job after this many quiet seconds; a quiet job is not necessarily stuck; 0 disables\n", c.BackgroundJobStalledWarningSeconds())
-	// 任务553: idle-session wake — default off (iron rule 2). The budget keys
-	// only shape the opt-in behavior and render their resolved defaults so the
-	// full round-trip view stays explicit about what a session runs with.
-	fmt.Fprintf(&b, "wake_idle_session = %t   # when an owned background job finishes and the session is idle, start one automatic continuation turn so the model handles the result; default false\n", c.BackgroundJobWakeIdleSession())
+	// 任务553: idle-session wake — default on since tl2625 (default-background
+	// dispatches must wake the parent); the budget keys render their resolved
+	// defaults so the round-trip view stays explicit.
+	fmt.Fprintf(&b, "wake_idle_session = %t   # when an owned background job finishes and the session is idle, start one automatic continuation turn so the model handles the result; default true (false restores opt-in)\n", c.BackgroundJobWakeIdleSession())
 	fmt.Fprintf(&b, "wake_max_turns_per_window = %d   # anti self-drive budget: at most this many automatic wake turns per rolling window\n", c.BackgroundJobWakeMaxTurnsPerWindow())
 	fmt.Fprintf(&b, "wake_window_seconds = %d   # rolling window for the wake budget\n", c.BackgroundJobWakeWindowSeconds())
 	fmt.Fprintf(&b, "wake_throttle_seconds = %d   # minimum spacing between automatic wake turns\n\n", c.BackgroundJobWakeThrottleSeconds())
@@ -2313,8 +2313,8 @@ func RenderTOMLProjectDelta(c *Config) string {
 		if bg.StalledWarningSeconds != nil && *bg.StalledWarningSeconds > 0 {
 			lines = append(lines, fmt.Sprintf("stalled_warning_seconds = %d\n", *bg.StalledWarningSeconds))
 		}
-		if bg.WakeIdleSession != nil && *bg.WakeIdleSession {
-			lines = append(lines, "wake_idle_session = true\n")
+		if bg.WakeIdleSession != nil && !*bg.WakeIdleSession { // tl2625: default on; only explicit false persists
+			lines = append(lines, "wake_idle_session = false\n")
 		}
 		if bg.WakeMaxTurnsPerWindow != nil && *bg.WakeMaxTurnsPerWindow > 0 {
 			lines = append(lines, fmt.Sprintf("wake_max_turns_per_window = %d\n", *bg.WakeMaxTurnsPerWindow))

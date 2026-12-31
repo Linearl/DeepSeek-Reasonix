@@ -2740,13 +2740,13 @@ type AgentConfig struct {
 	RetryQueueMax            int `toml:"retry_queue_max"`
 	QuotaWaitBudgetMinutes   int `toml:"quota_wait_budget_minutes"`
 	QuotaWaitIntervalMinutes int `toml:"quota_wait_interval_minutes"`
-	// ReadOnlyTaskBackground exposes the optional run_in_background argument on
-	// read_only_task (task 118). Off by default: the tool's contract is that a
-	// read-only dispatch has no durable host side effects, and a background run
-	// is one. Measured need: across the local session corpus every read-only
-	// dispatch (12/12) ran in the foreground while 34/38 writer tasks already
-	// ran in the background, so research was the part that serialized.
+	// ReadOnlyTaskBackground (task 118) offered run_in_background on
+	// read_only_task; SubagentBackgroundDefault (tl2625) supersedes it.
 	ReadOnlyTaskBackground bool `toml:"read_only_task_background"`
+	// SubagentBackgroundDefault (tl2625, default on): task/read_only_task dispatch as background jobs unless run_in_background=false; contexts without a jobs manager stay synchronous.
+	SubagentBackgroundDefault *bool `toml:"subagent_background_default"`
+	// SubagentForegroundMaxRounds (tl2625): explicitly foreground dispatches auto-background past this many child tool rounds; 0 disables the detach.
+	SubagentForegroundMaxRounds *int `toml:"subagent_foreground_max_rounds"`
 	// OutputStyle selects a persona/tone block folded into the system prompt at
 	// startup (a built-in like "explanatory"/"learning"/"concise", or a custom
 	// .reasonix/output-styles/<name>.md). Empty = the unmodified prompt.
@@ -3237,9 +3237,9 @@ func (c *Config) MCPStartupTimeoutSeconds() int {
 // BackgroundJobsConfig tunes parent-created background jobs.
 type BackgroundJobsConfig struct {
 	StalledWarningSeconds *int `toml:"stalled_warning_seconds"`
-	// 任务553 idle-session wake（铁律 2：默认关）。wake_idle_session 打开
-	// 「本会话拥有的后台 job 完成 → 会话空闲时自动注入一轮续轮」，其余三键
-	// 约束其自驱预算（滚动窗口轮数 / 窗口 / 最小间隔）。
+	// 任务553 idle-session wake（tl2625 起缺省开，显式 false 关闭回退）。
+	// wake_idle_session 打开「本会话拥有的后台 job 完成 → 会话空闲时自动注入
+	// 一轮续轮」，其余三键约束其自驱预算（滚动窗口轮数 / 窗口 / 最小间隔）。
 	WakeIdleSession       *bool `toml:"wake_idle_session"`
 	WakeMaxTurnsPerWindow *int  `toml:"wake_max_turns_per_window"`
 	WakeWindowSeconds     *int  `toml:"wake_window_seconds"`
@@ -3247,8 +3247,8 @@ type BackgroundJobsConfig struct {
 }
 
 const (
-	// defaultWake* are the conservative wake-budget defaults (task 553). The
-	// master switch ships off; the budget knobs only shape an opt-in feature.
+	// defaultWake* are the wake-budget defaults (task 553); the master switch
+	// ships default-on since tl2625.
 	defaultWakeMaxTurnsPerWindow = 3
 	defaultWakeWindowSeconds     = 600
 	defaultWakeThrottleSeconds   = 60
@@ -3257,9 +3257,9 @@ const (
 )
 
 // BackgroundJobWakeIdleSession reports whether an owned background job may
-// wake its idle session with an automatic continuation turn. Default off.
+// wake its idle session with an automatic continuation turn (default on, tl2625).
 func (c *Config) BackgroundJobWakeIdleSession() bool {
-	return c.Tools.BackgroundJobs.WakeIdleSession != nil && *c.Tools.BackgroundJobs.WakeIdleSession
+	return c.Tools.BackgroundJobs.WakeIdleSession == nil || *c.Tools.BackgroundJobs.WakeIdleSession
 }
 
 // BackgroundJobWakeMaxTurnsPerWindow returns the self-drive budget: how many

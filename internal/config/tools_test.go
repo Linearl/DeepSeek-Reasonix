@@ -156,11 +156,18 @@ func TestBackgroundJobStalledWarningSecondsBounds(t *testing.T) {
 	}
 }
 
-// 任务553：idle-session wake 四键的默认/显式/钳制三态。
-func TestBackgroundJobWakeAccessorsDefaultOff(t *testing.T) {
+// 任务553 + tl2625：idle-session wake 四键的默认/显式/钳制三态。tl2625 把主
+// 开关缺省翻为开启（缺省后台委派的完成结果必须唤醒主对话），显式 false 保留
+// 关闭回退；预算键缺省不变。
+func TestBackgroundJobWakeAccessorsDefaultOn(t *testing.T) {
 	cfg := Default()
+	if !cfg.BackgroundJobWakeIdleSession() {
+		t.Fatal("wake_idle_session must default to true (tl2625)")
+	}
+	off := false
+	cfg.Tools.BackgroundJobs.WakeIdleSession = &off
 	if cfg.BackgroundJobWakeIdleSession() {
-		t.Fatal("wake_idle_session must default to false (iron rule 2)")
+		t.Fatal("explicit wake_idle_session = false must stay off")
 	}
 	if got := cfg.BackgroundJobWakeMaxTurnsPerWindow(); got != 3 {
 		t.Fatalf("default wake_max_turns_per_window = %d, want 3", got)
@@ -193,16 +200,20 @@ func TestBackgroundJobWakeAccessorsExplicitAndClamped(t *testing.T) {
 	}
 }
 
-// 任务553：diff 视图必须独立发射 wake 键——只设 wake 不设 stalled 时不得丢键，
-// 且输出是合法 TOML（单表头）。
+// 任务553 + tl2625：diff 视图必须独立发射 wake 键——tl2625 起主开关缺省开，
+// 只有显式 false 是非默认值需要落盘；非默认的预算键照常发射，输出是合法
+// TOML（单表头）。
 func TestRenderTOMLProjectDeltaEmitsWakeKeysWithoutStalled(t *testing.T) {
 	custom := Default()
-	custom.Tools.BackgroundJobs.WakeIdleSession = boolPtr(true)
+	custom.Tools.BackgroundJobs.WakeIdleSession = boolPtr(false)
 	custom.Tools.BackgroundJobs.WakeThrottleSeconds = intPtr(120)
 
 	delta := RenderTOMLProjectDelta(custom)
-	if !strings.Contains(delta, "wake_idle_session = true") {
-		t.Fatalf("project delta dropped wake_idle_session:\n%s", delta)
+	if !strings.Contains(delta, "wake_idle_session = false") {
+		t.Fatalf("project delta dropped explicit wake_idle_session = false:\n%s", delta)
+	}
+	if strings.Contains(delta, "wake_idle_session = true") {
+		t.Fatalf("project delta emitted the default-on value as if non-default:\n%s", delta)
 	}
 	if !strings.Contains(delta, "wake_throttle_seconds = 120") {
 		t.Fatalf("project delta dropped wake_throttle_seconds:\n%s", delta)
@@ -214,16 +225,16 @@ func TestRenderTOMLProjectDeltaEmitsWakeKeysWithoutStalled(t *testing.T) {
 	if _, err := toml.Decode(delta, &got); err != nil {
 		t.Fatalf("delta TOML does not parse: %v\n%s", err, delta)
 	}
-	if got.Tools.BackgroundJobs.WakeIdleSession == nil || !*got.Tools.BackgroundJobs.WakeIdleSession {
-		t.Fatal("wake_idle_session did not round-trip through the delta render")
+	if got.Tools.BackgroundJobs.WakeIdleSession == nil || *got.Tools.BackgroundJobs.WakeIdleSession {
+		t.Fatal("explicit wake_idle_session = false did not round-trip through the delta render")
 	}
 }
 
-// 任务553：全量视图始终带着四键的解析值（含默认），且可解析回读。
+// 任务553 + tl2625：全量视图始终带着四键的解析值（含默认），且可解析回读。
 func TestRenderTOMLFullViewCarriesWakeKeys(t *testing.T) {
 	rendered := RenderTOML(Default())
 	for _, key := range []string{
-		"wake_idle_session = false",
+		"wake_idle_session = true",
 		"wake_max_turns_per_window = 3",
 		"wake_window_seconds = 600",
 		"wake_throttle_seconds = 60",

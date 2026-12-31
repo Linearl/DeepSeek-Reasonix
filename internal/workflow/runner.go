@@ -269,6 +269,11 @@ func (r *TaskSubagentRunner) runNode(ctx context.Context, req SubagentRequest) (
 	// 派发放弃 ephemeral（交互式 read_only_task 不装标记，契约不变）。
 	ctx = agent.WithSubagentTranscriptPersistence(ctx)
 	args := map[string]any{"prompt": req.Prompt}
+	// tl2625: workflow nodes are synchronous graph steps — a node's answer feeds
+	// its downstream edges, so node dispatches pin the explicit foreground path
+	// (no default background, no bounded-foreground detach).
+	args["run_in_background"] = false
+	ctx = agent.WithBoundedForegroundDisabled(ctx)
 	set := func(key, v string) {
 		if v != "" {
 			args[key] = v
