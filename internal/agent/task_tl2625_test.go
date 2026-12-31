@@ -212,6 +212,16 @@ func TestTL2625ReadOnlyDefaultBackground(t *testing.T) {
 // 超过预算后被自动拆入后台，调用立即返回拆分回执，子代理继续跑完并入队
 // 终态摘要（任务书 ⑥）。
 func TestTL2625ForegroundAutoDetachesAfterRoundBudget(t *testing.T) {
+	for _, viaAgent := range []bool{false, true} {
+		name := "task"
+		if viaAgent {
+			name = "agent"
+		}
+		t.Run(name, func(t *testing.T) { checkAutoDetachAfterBudget(t, viaAgent) })
+	}
+}
+
+func checkAutoDetachAfterBudget(t *testing.T, viaAgent bool) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 	parentReg := tool.NewRegistry()
@@ -235,7 +245,11 @@ func TestTL2625ForegroundAutoDetachesAfterRoundBudget(t *testing.T) {
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		out, err := h.task.Execute(tl2625SessionCtx(h.jm), []byte(`{"prompt":"long research","run_in_background":false}`))
+		execute := h.task.Execute
+		if viaAgent {
+			execute = NewAgentTool(h.task, nil).Execute
+		}
+		out, err := execute(tl2625SessionCtx(h.jm), []byte(`{"prompt":"long research","run_in_background":false}`))
 		done <- outcome{out, err}
 	}()
 
@@ -265,6 +279,9 @@ func TestTL2625ForegroundAutoDetachesAfterRoundBudget(t *testing.T) {
 
 	// 放行后子代理继续在后台跑完，终态可收集。
 	close(release)
+	if viaAgent && agentReceiptFromOutput(t, out)["status"] != "background" {
+		t.Error("outer receipt should reflect handoff")
+	}
 	results := h.jm.WaitForSession(context.Background(), "sess-tl2625", nil, 5)
 	if len(results) != 1 || results[0].Status != jobs.Done {
 		t.Fatalf("detached job results = %+v, want one Done", results)

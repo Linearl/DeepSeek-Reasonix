@@ -25,8 +25,29 @@ type subagentRefKey struct{}
 // same dispatch goroutine today; the mutex keeps that an implementation
 // detail rather than a correctness assumption.
 type subagentRefSink struct {
-	mu  sync.Mutex
-	ref string
+	mu       sync.Mutex
+	ref      string
+	detached bool
+}
+
+// A request can start in the foreground and detach later. Only a real
+// handoff to the job manager counts, never the requested mode or child text.
+func markSubagentDetached(ctx context.Context) {
+	if sink, ok := ctx.Value(subagentRefKey{}).(*subagentRefSink); ok {
+		sink.mu.Lock()
+		sink.detached = true
+		sink.mu.Unlock()
+	}
+}
+
+func subagentDetached(ctx context.Context) bool {
+	sink, ok := ctx.Value(subagentRefKey{}).(*subagentRefSink)
+	if !ok {
+		return false
+	}
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	return sink.detached
 }
 
 // WithSubagentRefSink returns ctx carrying an empty ref sink. Install it on
