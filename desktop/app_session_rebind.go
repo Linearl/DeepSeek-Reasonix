@@ -302,6 +302,7 @@ func (a *App) commitSessionRebind(tab *WorkspaceTab, source tabRuntimeSnapshot, 
 	tab.Ctrl = candidate.ctrl
 	tab.Sink = candidate.sink
 	tab.SessionPath = sessionPath
+	tab.SessionGeneration++
 	tab.Model = candidate.model
 	tab.Label = candidate.ctrl.Label()
 	applyNormalizedRuntimeToTabLocked(tab, candidate.runtime)
@@ -422,6 +423,7 @@ func (a *App) reattachDetachedSessionRuntimeForRebind(
 	}
 
 	delete(a.detachedSessions, key)
+	tab.SessionGeneration++
 	applyRuntimeTab(tab, detached, sessionPath, a.ctx, a)
 	a.saveTabsLocked()
 	attachedCtrl := tab.Ctrl

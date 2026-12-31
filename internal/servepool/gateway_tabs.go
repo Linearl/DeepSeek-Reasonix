@@ -130,6 +130,9 @@ type TabOpenRequest struct {
 	WorkspaceRoot string `json:"workspaceRoot,omitempty"`
 	TopicID       string `json:"topicId,omitempty"`
 	SessionPath   string `json:"sessionPath,omitempty"`
+	// Echo both fields from /tabs to wake only that existing binding.
+	ExpectedTabID       string `json:"expectedTabId,omitempty"`
+	ExpectedBindVersion string `json:"expectedBindVersion,omitempty"`
 	// DeviceID is filled by the gateway from the X-Reasonix-Device-Id
 	// header (tl2219), never by the client body — the audit identity rides
 	// the transport, not the payload.
@@ -244,13 +247,30 @@ func (g *Gateway) handleTabsOpen(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	var req TabOpenRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	// Only omission selects legacy open. Empty or null expectations must
+	// never silently widen a targeted wake to a path-based open.
+	var wire struct {
+		TabOpenRequest
+		ExpectedTabID       json.RawMessage `json:"expectedTabId"`
+		ExpectedBindVersion json.RawMessage `json:"expectedBindVersion"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&wire); err != nil {
 		writeJSONStatus(w, http.StatusBadRequest, map[string]string{
 			"error": "invalid JSON body",
 			"code":  "invalid_body",
 		})
 		return
+	}
+	req := wire.TabOpenRequest
+	if wire.ExpectedTabID != nil || wire.ExpectedBindVersion != nil {
+		if json.Unmarshal(wire.ExpectedTabID, &req.ExpectedTabID) != nil || json.Unmarshal(wire.ExpectedBindVersion, &req.ExpectedBindVersion) != nil ||
+			strings.TrimSpace(req.ExpectedTabID) == "" || strings.TrimSpace(req.ExpectedBindVersion) == "" {
+			writeJSONStatus(w, http.StatusBadRequest, map[string]string{
+				"error": "expectedTabId and expectedBindVersion must be non-empty strings supplied together",
+				"code":  "missing_target_identity",
+			})
+			return
+		}
 	}
 	// The audit identity rides the transport header (tl2219), never the
 	// client-controlled body.

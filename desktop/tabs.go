@@ -1495,7 +1495,7 @@ func (a *App) openTopicTabWithActivation(scope, workspaceRoot, topicID, sessionP
 
 				// tab click gets from SetActiveTab.
 
-				kickLazy := lazyTabNeedsBuildLocked(tab)
+				start := reserveLazyTabBuildLocked(a, tab, activate)
 
 				meta := a.tabMeta(tab, tab.ID == a.activeTabID)
 
@@ -1503,10 +1503,8 @@ func (a *App) openTopicTabWithActivation(scope, workspaceRoot, topicID, sessionP
 
 				a.mu.Unlock()
 
-				if kickLazy {
-
-					a.startTabControllerBuild(tab)
-
+				if start != nil {
+					start()
 				}
 
 				// 任务 730: reopening a session the user can see is the open
@@ -1541,13 +1539,21 @@ func (a *App) openTopicTabWithActivation(scope, workspaceRoot, topicID, sessionP
 
 			sameSession := targetKey == "" || sessionRuntimeKey(tabCurrentSessionPath(tab)) == targetKey
 
+			if !activate && !sameSession && (tab.ReadOnly || tab.Takeover.Spectator) {
+				a.mu.Unlock()
+				return TabMeta{}, readOnlyChannelErr()
+			}
+
 			// 任务 619 ②: same trigger as above — a skeleton tab reused
 
 			// through the sidebar/topic path builds here; the rebind branch
 
 			// below rebuilds on its own, so only the no-op/return paths kick.
 
-			kickLazy := lazyTabNeedsBuildLocked(tab)
+			var start func()
+			if sameSession {
+				start = reserveLazyTabBuildLocked(a, tab, activate)
+			}
 
 			meta := a.tabMeta(tab, tab.ID == a.activeTabID)
 
@@ -1557,10 +1563,8 @@ func (a *App) openTopicTabWithActivation(scope, workspaceRoot, topicID, sessionP
 
 			if sameSession || a.skipContinuationRebind(tab, sessionPath) {
 
-				if kickLazy {
-
-					a.startTabControllerBuild(tab)
-
+				if start != nil {
+					start()
 				}
 
 				// 任务 730: same open-moment reconcile as the exact-path reuse
@@ -4307,62 +4311,44 @@ func (a *App) startTabControllerBuildThrottled(tab *WorkspaceTab, sem chan struc
 
 }
 
-// buildTabController assembles a controller for a tab in the background, the
-
-// same way buildController works for the single-controller App. On success it
-
-// wires the controller and flips Ready; on failure it stores StartupErr.
-
 func (a *App) startTabControllerBuild(tab *WorkspaceTab) {
-
-	buildCtx, cancel := context.WithCancel(a.bootContext())
-
 	a.mu.Lock()
-
 	if tab == nil || tab.Removed {
-
 		a.mu.Unlock()
-
-		cancel()
-
 		return
-
 	}
-
-	tab.BuildGeneration++
-
-	generation := tab.BuildGeneration
-
-	tab.BuildCancel = cancel
-
-	if tab.BuildDone != nil {
-
-		// Defensive: the owning build's terminal defer nils buildDone after
-
-		// closing it, so a non-nil channel here means that build never ran its
-
-		// defer. Close it anyway so activation completions never wait forever.
-
-		close(tab.BuildDone)
-
-	}
-
-	tab.BuildDone = make(chan struct{})
-
-	tab.BuildDoneGen = generation
-
+	start := reserveTabControllerBuildLocked(a, tab)
 	a.mu.Unlock()
+	start()
+}
 
-	if a.ctx == nil {
-
-		a.buildTabControllerWithContext(tab, loadedTabSession{}, buildCtx, generation, cancel)
-
-		return
-
+func reserveLazyTabBuildLocked(a *App, tab *WorkspaceTab, activate bool) func() {
+	if !lazyTabNeedsBuildLocked(tab) || tab.Removed || tab.Closing || (!activate && (tab.ReadOnly || tab.Takeover.Spectator)) {
+		return nil
 	}
+	return reserveTabControllerBuildLocked(a, tab)
+}
 
-	go a.buildTabControllerWithContext(tab, loadedTabSession{}, buildCtx, generation, cancel)
-
+// Reserve under the same App.mu lock that checked the binding. The returned
+// build must run unlocked, including the synchronous headless path.
+func reserveTabControllerBuildLocked(a *App, tab *WorkspaceTab) func() {
+	buildCtx, cancel := context.WithCancel(a.bootContext())
+	tab.BuildGeneration++
+	generation := tab.BuildGeneration
+	tab.BuildCancel = cancel
+	if tab.BuildDone != nil {
+		// Release waiters for the superseded build.
+		close(tab.BuildDone)
+	}
+	tab.BuildDone = make(chan struct{})
+	tab.BuildDoneGen = generation
+	return func() {
+		if a.ctx == nil {
+			a.buildTabControllerWithContext(tab, loadedTabSession{}, buildCtx, generation, cancel)
+			return
+		}
+		go a.buildTabControllerWithContext(tab, loadedTabSession{}, buildCtx, generation, cancel)
+	}
 }
 
 func (a *App) buildTabController(tab *WorkspaceTab) {
@@ -9132,9 +9118,7 @@ func applyRuntimeTab(target, source *tabcore.WorkspaceTab, path string, wailsCtx
 
 	if source.Sink != nil {
 
-		sinkRebind(source.Sink, target.ID, newHostApp(app))
-
-		source.Sink.SetSessionGeneration(target.SessionGeneration)
+		sinkRebind(source.Sink, target.ID, newHostApp(app), target.SessionGeneration)
 
 		source.Sink.SetContext(wailsCtx)
 
