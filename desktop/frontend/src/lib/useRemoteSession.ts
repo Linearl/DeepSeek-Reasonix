@@ -5,7 +5,7 @@ import { app, onRemoteTabEvent, onRemoteTabState } from "./bridge";
 import type { CancelOutcome } from "./inboxCancel";
 import { createRafBatch, type BatchHandle } from "./rafBatch";
 import { coalesceStreamDeltas, type StreamDeltaEntry } from "./streamDeltaBatch";
-import { initialState, reducer, type ControllerLiveStore, type State } from "./useController";
+import { initialState, promptEventClock, reducer, type ControllerLiveStore, type State } from "./useController";
 import type { CheckpointMeta, CollaborationMode, CommandInfo, EffortInfo, GoalRuntime, GoalStatus, HistoryMessage, QualityFloor, RemoteTabStateValue, TabMeta, ToolApprovalMode, WireEvent } from "./types";
 import type { RemoteAskAnswer } from "./remoteTypes";
 
@@ -245,7 +245,7 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
   const [effort, setEffortInfo] = useState<EffortInfo>();
   const [surfaceGeneration, setSurfaceGeneration] = useState(0);
   const [promptError, setPromptError] = useState("");
-  const [hydrated, setHydrated] = useState(false);
+  const [snapshotReady, setHydrated] = useState(false);
   // tl2118（同构于本地 useController.ts + tl2100 settle-paced）：
   // 权威 transcript 驻留 ref，与流式 liveStore 直连；宿主渲染走 settle-paced
   // version bump（首事件立即渲染，渲染在途期只标脏由 post-commit effect 排干，
@@ -322,7 +322,10 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
     );
   }, [updateTranscript]);
 
-  const transcript = transcriptRef.current;
+  // The first render of a switch precedes the old subscription's cleanup.
+  const ownsTab = !!tabId && hydrateRef.current?.tabId === tabId;
+  const transcript = ownsTab ? transcriptRef.current : initialState;
+  const hydrated = ownsTab && snapshotReady;
 
   const liveStore = useMemo<ControllerLiveStore>(() => ({
     subscribe(requestedTabId, listener) {
@@ -331,10 +334,10 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
       return () => liveListenersRef.current.delete(listener);
     },
     getSnapshot(requestedTabId) {
-      return requestedTabId === tabId ? transcriptRef.current.live : undefined;
+      return tabId && requestedTabId === tabId && hydrateRef.current?.tabId === tabId ? transcriptRef.current.live : undefined;
     },
     getModelActiveAt(requestedTabId) {
-      return requestedTabId === tabId ? transcriptRef.current.turnModelActiveAt : undefined;
+      return tabId && requestedTabId === tabId && hydrateRef.current?.tabId === tabId ? transcriptRef.current.turnModelActiveAt : undefined;
     },
   }), [tabId]);
 
@@ -442,34 +445,31 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
     // it as a reveal/remount boundary.
     const refreshStatus = async () => {
       const expectedConnectionGeneration = connectionGeneration;
+      // Compare the start of the poll with prompt and turn arrivals on the same clock.
+      const snapshotAt = promptEventClock();
       const status = await app.RemoteTabStatus(tabId);
       if (cancelled || connectionGeneration !== expectedConnectionGeneration) return;
-      const settledWithPossibleFrameLoss = transcriptRef.current.running
-        && (status as RemoteStatus | null)?.running === false;
       const { hydrateRemoteTelemetry } = await loadRemoteTelemetry();
       if (cancelled || connectionGeneration !== expectedConnectionGeneration) return;
       applyRemoteStatus(status);
       textBatch.drain();
-      setTranscript((current) => hydrateRemoteTelemetry(
-        reducer(current, remoteStatusToAction(status, Date.now(), current.running)),
-        status,
-      ));
-      await replayMissingPrompt(status, Boolean(transcriptRef.current.approval || transcriptRef.current.ask), expectedConnectionGeneration);
-      if (settledWithPossibleFrameLoss) void reconcileHistory().catch(() => undefined);
+      const current = transcriptRef.current;
+      const next = reducer(current, remoteStatusToAction(status, snapshotAt, current.running));
+      setTranscript(hydrateRemoteTelemetry(next, status));
+      // A rejected stale idle snapshot must not trigger a history replacement.
+      if (current.running && !next.running) void reconcileHistory().catch(() => undefined);
+      await replayMissingPrompt(status, Boolean(next.approval || next.ask), expectedConnectionGeneration);
     };
     refreshStatusRef.current = { tabId, run: refreshStatus };
 
-    // Hydrate from the snapshot; retry through the connecting window so a
-    // late backend never leaves the surface empty. A forced run re-syncs
-    // after a session reset or a reconnect: the snapshot reflects whatever
-    // session the serve now holds.
+    // Explicit retries and session commands can precede the ready event.
+    // Fence earlier status and history reads as soon as adoption starts.
     const hydrate = (force = false) => {
       if (force) {
+        connectionGeneration += 1;
         hydratedRef.current = false;
         setHydrated(false);
-        // A ready event may arrive while the previous connection generation is
-        // still hydrating. That in-flight snapshot must finish and be discarded,
-        // then hand off to a fresh snapshot for the ready generation.
+        // Hand off to the new generation once the superseded read settles.
         if (hydratePromise) hydrateAfterCurrent = true;
       }
       return hydrateLoop();
@@ -479,9 +479,7 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
       hydratingRef.current = true;
       hydratePromise = (async () => {
         const expectedConnectionGeneration = connectionGeneration;
-        // A tab already reported ready has no connection bootstrap left to wait
-        // for, so surface a retry affordance promptly. Connecting tabs retain the
-        // longer window for slow remote installs and tunnels.
+        // Only connecting tabs need the longer install and tunnel retry window.
         try {
           const { hydrateRemoteTelemetry, loadRemoteStatusSnapshot } = await loadRemoteTelemetry();
           // /status is optional in the aggregate snapshot for non-composer
@@ -491,11 +489,11 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
           const loaded = await loadRemoteStatusSnapshot(
             tabId,
             mountedState === "ready" ? 3 : 60,
-            () => cancelled || hydratedRef.current,
+            () => cancelled || connectionGeneration !== expectedConnectionGeneration || hydratedRef.current,
             isAuthoritativeRemoteStatus,
           );
-          if (!loaded || cancelled) return;
-          if (connectionGeneration !== expectedConnectionGeneration) {
+          if (cancelled) return;
+          if (!loaded || connectionGeneration !== expectedConnectionGeneration) {
             hydratingRef.current = false;
             return;
           }
@@ -522,7 +520,7 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
             // Hydrate doubles as the post-reconnect running reconciliation:
             // whatever the serve reports about its current state lands now,
             // not only after the next watchdog tick.
-            next = reducer(next, remoteStatusToAction(status, Date.now(), next.running));
+            next = reducer(next, remoteStatusToAction(status, promptEventClock(), next.running));
             next = hydrateRemoteTelemetry(next, status);
             const seenPrompts = new Set<string>();
             for (const event of replay) {
@@ -545,7 +543,8 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
           }
           return;
         } catch (error) {
-          if (!cancelled) setError(String(error));
+          if (cancelled || connectionGeneration !== expectedConnectionGeneration) return;
+          setError(String(error));
         }
         hydratingRef.current = false;
         if (bufferedEventsRef.current.length > 0) {
@@ -571,11 +570,8 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
 
     const offState = onRemoteTabState(tabId, (s) => {
       if (cancelled) return;
-      // Every backend state publication advances the surface identity. In
-      // particular, session rotations intentionally publish ready -> ready,
-      // so fencing only non-ready transitions leaves stale history requests
-      // able to overwrite the adopted session.
-      connectionGeneration += 1;
+      // Ready (including ready -> ready) advances the generation in hydrate.
+      if (s.state !== "ready") connectionGeneration += 1;
       setState(s.state === "disconnected" ? "connecting" : s.state);
       setError(s.error ?? "");
       if (s.state === "disconnected") {
@@ -652,7 +648,7 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
       || (current.activeTurnId && observed.turnId !== current.activeTurnId)) return;
     streamBatchRef.current?.drain();
     const currentAfterDrain = transcriptRef.current;
-    const next = reducer(currentAfterDrain, remoteStatusToAction(observed, Date.now(), currentAfterDrain.running));
+    const next = reducer(currentAfterDrain, remoteStatusToAction(observed, promptEventClock(), currentAfterDrain.running));
     if (next.running) return;
     setTranscript(next);
     void reconcileHistoryRef.current?.().catch(() => undefined);
@@ -868,8 +864,11 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
   }, [setTranscript]);
 
   return {
-    state, error, transcript, liveStore, hydrated, running: transcript.running, modelLabel, commands,
-    composerProfile, goalRuntime, effort, surfaceGeneration, promptError, submit, runManagementCommand, compact, cancelTurn,
+    state: ownsTab ? state : "connecting", error: ownsTab ? error : "", transcript, liveStore, hydrated,
+    running: transcript.running, modelLabel: ownsTab ? modelLabel : "", commands: ownsTab ? commands : [],
+    composerProfile: ownsTab ? composerProfile : undefined, goalRuntime: ownsTab ? goalRuntime : undefined,
+    effort: ownsTab ? effort : undefined, surfaceGeneration, promptError: ownsTab ? promptError : "",
+    submit, runManagementCommand, compact, cancelTurn,
     approve, resolvePlanDecision, answer, clearExtensionForm, rewind, setModel, setEffort, setQualityFloor, pauseGoal, resumeGoal, steer, cancelJob,
     drainApprovals, retryHydration,
   };

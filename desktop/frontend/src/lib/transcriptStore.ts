@@ -179,7 +179,7 @@ interface SessionTranscript extends SearchSession {
    *  is append-only tail growth and an older-page cursor stays valid. */
   epoch: number;
   bodyBytes: number;
-  olderInFlight: boolean;
+  olderInFlightGeneration?: number;
   pendingContent: Map<string, { generation: number; promise: Promise<string | undefined> }>;
 }
 
@@ -512,7 +512,6 @@ export class TranscriptStore {
       epoch: 0,
       generation: 0,
       bodyBytes: 0,
-      olderInFlight: false,
       pendingContent: new Map(),
     };
   }
@@ -1270,7 +1269,7 @@ export class TranscriptStore {
       const projection = await this.loadLatest(tabId, sessionPath, options);
       return projection ? { ...projection, kind: "reload", prependItems: [], removeIds: [] } : undefined;
     }
-    if (session.olderInFlight) return undefined;
+    if (session.olderInFlightGeneration === session.generation) return undefined;
     if (!session.hasOlder || !session.nextCursor) {
       // Task 255: the store is the single source of truth for "nothing older".
       // Returning undefined here read as a failure while the UI layer still
@@ -1280,8 +1279,8 @@ export class TranscriptStore {
       // history_older_exhausted and the two layers resync.
       return { ...this.projectionOf(session), kind: "exhausted", prependItems: [], removeIds: [] };
     }
-    session.olderInFlight = true;
     const generation = session.generation;
+    session.olderInFlightGeneration = generation;
     try {
       const slice = await this.fetchSlice(tabId, { cursor: session.nextCursor, ...options });
       if (this.sessions.get(key) !== session || session.generation !== generation) return undefined;
@@ -1308,7 +1307,7 @@ export class TranscriptStore {
       if (this.sessions.get(key) !== session) return undefined;
       return { ...this.projectionOf(session), kind: "prepend", prependItems: items, removeIds };
     } finally {
-      session.olderInFlight = false;
+      if (session.olderInFlightGeneration === generation) session.olderInFlightGeneration = undefined;
     }
   }
 
