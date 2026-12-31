@@ -112,7 +112,9 @@ func TestEffectRoleSettingsShareProviderToolSurface(t *testing.T) {
 	if !reflect.DeepEqual(toolSchemaNames(delivery[0].Tools), balNames) {
 		t.Fatalf("delivery surface diverged from balanced\ndelivery=%v\nbalanced=%v", toolSchemaNames(delivery[0].Tools), balNames)
 	}
-	if len(balNames) > 16 {
+	if len(balNames) > 17 {
+		// tl2623: agent (the first-class delegation entry) joined the unified
+		// core; the ceiling tracks CoreProviderToolNames growth deliberately.
 		t.Fatalf("unified surface sent %d tools; expected a small fixed core set", len(balNames))
 	}
 	names := toolNames(balanced[0])

@@ -12,6 +12,9 @@ import (
 // cannot recurse, so depth-capped sub-agents keep it and can still read
 // playbooks even when they can no longer delegate.
 var subagentRecursiveTools = []string{
+	// tl2623: agent = provider-visible first-class delegation entry, same
+	// recursion class as task (depth-gated below the cap).
+	"agent",
 	"task",
 	"read_only_task",
 	"run_skill",
@@ -252,6 +255,9 @@ func ReadOnlySubagentToolRegistryForDepthWithRuntime(parent *tool.Registry, name
 	} else {
 		exclude = append(exclude, "task", "run_skill", "explore", "research", "review", "security_review")
 	}
+	// tl2623: agent is excluded unconditionally from read-only registries —
+	// its read_only=false default would hand a read-only child a writer channel.
+	exclude = append(exclude, "agent")
 	exclude = append(exclude, subagentJobTools...)
 	exclude = append(exclude, plannerNonResearchTools...)
 	exclude = append(exclude, readOnlySubagentWorkflowTools...)

@@ -126,7 +126,10 @@ registry 中供调度，但不会展开到 top-level provider schema；模型通
 `bash`, `bash_output`, `edit_file`, `kill_shell`, `read_file`, `view_image`,
 `wait`, `write_file`, `compress`（若注册），`session_hub`（跨会话协作 L0 聚合
 入口，常开——九个协作动作收拢一件；协作块随桌面/CLI 每次 boot 注册；
-tl2179 撤其实验室开关），以及 `use_capability`。
+tl2179 撤其实验室开关），`agent`（委派一等入口——`action`=`dispatch` 路由到
+与隐藏 `task`/`read_only_task` 对完全相同的机制，`action`=`list` 返回实时
+agent 类型目录（含各类型可用状态与委派上限）；subagent 块注册即在场；
+tl2623），以及 `use_capability`。
 
 可选工具（`glob`、`grep`、`ls`、`web_fetch`、MCP、skills、subagents、docs、会话历史、
 记忆写入、workflow 等）仍在 host registry 中可调度；模型通过 `use_capability` 列举、

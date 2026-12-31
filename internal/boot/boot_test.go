@@ -2319,6 +2319,10 @@ func contractEntryNames(entries []tool.ContractEntry) []string {
 // role setting under identical configuration (core tools + host-control tools).
 func unifiedBootToolNames() []string {
 	return []string{
+		// tl2623：agent 一等委派入口常驻 provider 可见面（CoreProviderToolNames
+		// 收编，按注册存在性过滤，ablation 关闭时缺席）——契约名单随件同步
+		// （红线=DeepEqual 差集，session_hub/tl2179 先例）。
+		"agent",
 		"ask",
 		"bash",
 		"bash_output",

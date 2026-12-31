@@ -3,6 +3,7 @@ package tool
 // Host tool identities are shared with runtime Name methods. Recognition does not
 // imply registration or permission in a particular session.
 const (
+	HostAgent                      = "agent"
 	HostAsk                        = "ask"
 	HostCompleteSubtask            = "complete_subtask"
 	HostDocs                       = "docs"
@@ -109,6 +110,7 @@ var forkCollabToolNames = []string{
 // Callers must import tool/builtin to initialize the compile-time inventory.
 func KnownToolNames() []string {
 	names := []string{
+		HostAgent,
 		HostAsk,
 		HostChannel,
 		HostCompleteSubtask,

@@ -12,7 +12,7 @@
     "marker": 0,
     "narrative": 188,
     "struct-state": 227,
-    "test-file-size": 25514
+    "test-file-size": 25518
   },
   "files": {
     "benchmarks/experience/collect.go": {
@@ -2884,7 +2884,7 @@
     "internal/agent/execute_batch.go": {
       "complexity": 27,
       "essay": 32,
-      "file-size": 122,
+      "file-size": 124,
       "function-size": 204,
       "narrative": 1
     },
@@ -4269,10 +4269,10 @@
       "essay": 5
     },
     "internal/boot/boot.go": {
-      "complexity": 357,
+      "complexity": 361,
       "essay": 346,
-      "file-size": 3889,
-      "function-size": 2964,
+      "file-size": 3913,
+      "function-size": 2988,
       "narrative": 4
     },
     "internal/boot/boot_safe_mode_test.go": {
@@ -4280,7 +4280,7 @@
     },
     "internal/boot/boot_test.go": {
       "essay": 1,
-      "test-file-size": 3022
+      "test-file-size": 3026
     },
     "internal/boot/decision_patterns_prompt_test.go": {
       "essay": 7

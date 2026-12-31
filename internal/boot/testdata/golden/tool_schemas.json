@@ -1,5 +1,75 @@
 [
   {
+    "Name": "agent",
+    "Description": "Launch a sub-agent for a focused sub-task — the first-class delegation entry (the hidden task/read_only_task pair rides the same machinery). The sub-agent runs in its own session with a filtered tool list and only its final answer returns to you. When to dispatch (by default): multi-file investigations that would flood this conversation with tool noise, independent sub-tasks that can run in parallel, exploratory work where most reads turn out irrelevant, and research/review/verification that benefits from an independent perspective. Do not dispatch for single-file, single-step changes or work that depends on this conversation's context — do those yourself. Once you have delegated an investigation, do not re-run the same searches yourself — wait for the agent's result. Pass agent_type to select a specialized agent; omit it for the general writer agent. Call with action=\"list\" to enumerate available agent types, their responsibilities, and the delegation limits. Continue an existing sub-agent with continue_from (keeps its context) instead of spawning a fresh one; message a running or ended sub-agent with send_message.",
+    "ReadOnly": false,
+    "Schema": {
+      "properties": {
+        "action": {
+          "description": "dispatch (default) launches a sub-agent; list returns the agent-type directory with availability and delegation limits without launching anything.",
+          "enum": [
+            "dispatch",
+            "list"
+          ],
+          "type": "string"
+        },
+        "agent_type": {
+          "description": "Specialized agent to launch (validated at call time against the live directory; unknown names fail with the supported list). Omit for the general writer agent. Call action=\"list\" to see the current catalog.",
+          "type": "string"
+        },
+        "continue_from": {
+          "description": "Continue a prior sub-agent transcript with its full context. Pass only the 'sa_...' agentId from an earlier result.",
+          "type": "string"
+        },
+        "description": {
+          "description": "Short label for the sub-task (3-7 words), in the user's language, active voice. Surfaced in the dispatch line so the user sees what's running.",
+          "type": "string"
+        },
+        "effort": {
+          "description": "Optional reasoning effort for the sub-agent (e.g. high, max).",
+          "type": "string"
+        },
+        "max_steps": {
+          "description": "Optional cap on tool-call rounds.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "model": {
+          "description": "Optional model override for the sub-agent.",
+          "type": "string"
+        },
+        "prompt": {
+          "description": "What the sub-agent should accomplish. Be specific about the deliverable — the sub-agent does not see this conversation. Required for dispatch.",
+          "type": "string"
+        },
+        "read_only": {
+          "description": "Run an isolated read-only research agent (no writers, installers, memory mutation, or background jobs; bash limited to permission-classified read-only commands). Use for investigations that must not mutate anything.",
+          "type": "boolean"
+        },
+        "run_in_background": {
+          "description": "Run the sub-agent asynchronously: returns a stable agentId immediately and keeps working across turns; collect with wait, or you'll be notified when it finishes.",
+          "type": "boolean"
+        },
+        "tools": {
+          "description": "Optional tool whitelist for the sub-agent.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "write_paths": {
+          "description": "Writer dispatches only: workspace-relative or absolute file/directory paths this agent may modify. Omitting them on a writer claims the whole workspace and serializes against other writers; non-overlapping paths may run in parallel up to max_parallel_writers.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [],
+      "type": "object"
+    }
+  },
+  {
     "Name": "ask",
     "Description": "Ask the user one or more multiple-choice questions when you hit a decision that is genuinely theirs to make — one you can't resolve from the request, the code, or sensible defaults. The frontend shows the options for the user to pick; their choices are returned to you. Prefer this over asking in prose for any real fork (which approach, which library, scope). Don't use it for decisions with an obvious default — pick the sensible option and proceed. Tool-approval modes such as YOLO do not answer these questions for the user. Each question has a short `header` (a tab label), the `question` text, 2-4 `options` (each a `label` and optional `description`; put any recommended option first), and `multiSelect` when more than one may apply. A question that matches an already-answered decision is answered from that decision instead of re-asking; if the user explicitly asks you to re-ask a question they already answered, pass `allow_replay=true` so the panel shows again — never set it for retries or repeated scheduling.",
     "ReadOnly": true,

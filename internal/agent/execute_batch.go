@@ -684,7 +684,9 @@ var (
 func isHostToolWatchdogExempt(name string) bool {
 	switch name {
 	case "bash", "wait", "event_wait",
-		"task", "read_only_task", "parallel_tasks", "fleet",
+		// tl2623: agent is the first-class delegation entry routing to the
+		// same subagent turns as task — same long-blocking exemption.
+		"agent", "task", "read_only_task", "parallel_tasks", "fleet",
 		"compress", "compress_ranges", "workflow_run",
 		"use_capability", "read_file":
 		return true
