@@ -410,8 +410,19 @@ if [ -d build/bin ] && [ -n "$(ls -A build/bin 2>/dev/null)" ]; then
 	mkdir -p "$ARCHIVE"
 	mv build/bin/* "$ARCHIVE"/ 2>/dev/null || true
 	echo "    previous artifacts -> $ARCHIVE"
-	# 滚动保留最近 3 版（用户 20261231 口径）：更旧的归档目录删除
-	ls -1dt build/bin-old/*/ 2>/dev/null | tail -n +4 | while read -r old; do
+	# 滚动留档配置（用户 20261231 口径）：keep 版数读 scripts/local-archive-config.json，
+	# 缺省 3；配置文件缺失或坏 JSON 时回退默认并告警。
+	KEEP_OLD=3
+	CFG="$ROOT/scripts/local-archive-config.json"
+	if command -v python >/dev/null 2>&1 && [ -f "$CFG" ]; then
+		cfgv=$(python -c "import json,sys;print(json.load(open(sys.argv[1],encoding='utf-8')).get('keep_versions',3))" "$CFG" 2>/dev/null) || cfgv=3
+		case "$cfgv" in ''|*[!0-9]*) cfgv=3;; esac
+		KEEP_OLD=$cfgv
+	else
+		echo "    WARN: 留档配置 $CFG 缺失，回退 keep=3"
+	fi
+	echo "    bin-old keep=$KEEP_OLD (config: $(basename "$CFG"))"
+	ls -1dt build/bin-old/*/ 2>/dev/null | tail -n +$((KEEP_OLD + 1)) | while read -r old; do
 		rm -rf "${old%/}" && echo "    bin-old prune: ${old%/}"
 	done
 fi

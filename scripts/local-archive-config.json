@@ -1,0 +1,7 @@
+{
+  "comment": "本地出包滚动留档配置（build-local-installer.sh 读）",
+  "keep_versions": 3,
+  "archive_dir": "desktop/build/bin-old",
+  "updated": "2026-12-31",
+  "by": "zcode-merge（用户口径：留最近 3 版）"
+}
