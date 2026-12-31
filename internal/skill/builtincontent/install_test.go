@@ -49,8 +49,8 @@ func TestInstallToUserDirWritesShippedPlaybooks(t *testing.T) {
 	if len(res2.Installed) != 0 {
 		t.Fatalf("second pass should install nothing, got %v", res2.Installed)
 	}
-	if len(res2.Skipped) != 16 {
-		t.Fatalf("second pass skipped = %v, want all sixteen", res2.Skipped)
+	if len(res2.Skipped) != 17 {
+		t.Fatalf("second pass skipped = %v, want all seventeen", res2.Skipped)
 	}
 	// Task 708: sidecar files (templates/scripts/references) must materialize
 	// with the skill — a SKILL.md-only copy ships broken references.
