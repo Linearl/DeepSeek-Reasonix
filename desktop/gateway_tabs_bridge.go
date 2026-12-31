@@ -323,9 +323,15 @@ func (a *App) gatewayTabEntry(tabID string) (servepool.TabListEntry, bool) {
 // once instead of per tab.
 func (a *App) gatewayTabEntryWithRoster(tabID string, roster *organization.RosterProjection) (servepool.TabListEntry, bool) {
 	var entry servepool.TabListEntry
+	tab := a.tabByID(tabID)
+	if tab == nil {
+		return entry, false
+	}
+	// Keep the live controller and the tab's effort on the same side of a switch.
+	tab.TurnStartMu.Lock()
+	defer tab.TurnStartMu.Unlock()
 	a.mu.RLock()
-	tab := a.tabs[tabID]
-	if tab == nil || a.tabs[tab.ID] != tab {
+	if tab.ID != tabID || a.tabs[tabID] != tab {
 		a.mu.RUnlock()
 		return entry, false
 	}
@@ -354,19 +360,25 @@ func (a *App) gatewayTabEntryWithRoster(tabID string, roster *organization.Roste
 	topicID := strings.TrimSpace(snap.TopicID)
 	group := roster.GroupTitle(ownerScope, ownerRoot, topicID)
 	org := roster.Project(ownerScope, ownerRoot, topicID)
-	effort := ""
-	if snap.Effort != nil {
-		effort = strings.TrimSpace(*snap.Effort)
-	}
 	approvalMode := strings.TrimSpace(snap.CurrentToolApprovalMode())
+	model := strings.TrimSpace(snap.Model)
+	owner := localReceiptOwner{tab: tab, ctrl: snap.Ctrl, path: snap.SessionPath, generation: generation, boundTabID: tabID}
+	live := phase == sessionRuntimeReady && snap.Ready && owner.controllerPathMatches()
+	if live {
+		model = strings.TrimSpace(snap.Ctrl.ModelRef())
+	}
+	a.mu.RLock()
+	bound := live && owner.matchesTabLocked(a)
+	a.mu.RUnlock()
 	return servepool.TabListEntry{
 		TabID:              tabID,
 		ProjectID:          a.gatewayProjectIDFor(scope, root),
 		WorkspaceRoot:      root,
 		Scope:              scope,
-		ModelRef:           strings.TrimSpace(snap.Model),
-		Effort:             effort,
+		ModelRef:           model,
+		Effort:             gatewayTabEffort(snap.Effort, live),
 		ApprovalMode:       approvalMode,
+		SettingsBound:      bound,
 		TopicID:            snap.TopicID,
 		SessionName:        sessionName,
 		SessionPath:        snap.SessionPath,

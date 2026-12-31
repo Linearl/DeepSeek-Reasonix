@@ -89,14 +89,24 @@ func (owner localReceiptOwner) checkVirtualWrite(a *App) error {
 }
 
 func (owner localReceiptOwner) controllerPathMatches() bool {
+	if owner.boundTabID != "" {
+		return owner.ctrl != nil && owner.path != "" && owner.ctrl.SessionPath() == owner.path
+	}
 	return owner.ctrl != nil && sessionRuntimeKey(owner.ctrl.SessionPath()) == sessionRuntimeKey(owner.path)
 }
 
 func (owner localReceiptOwner) matchesTabLocked(a *App) bool {
-	key := sessionRuntimeKey(owner.path)
 	tab := owner.tab
-	return !tab.Removed && a.tabs[tab.ID] == tab && tab.Ctrl == owner.ctrl && tab.SessionGeneration == owner.generation &&
-		(tab.SessionPath == "" || sessionRuntimeKey(tab.SessionPath) == key)
+	if tab.Removed || tab.Closing || tab.ReadOnly || tab.Takeover.Spectator || a.tabs[tab.ID] != tab ||
+		tab.Ctrl != owner.ctrl || tab.SessionGeneration != owner.generation {
+		return false
+	}
+	if owner.boundTabID != "" {
+		return tab.ID == owner.boundTabID && tab.SessionPath == owner.path && tab.Ready &&
+			a.sessionRuntimeViewLocked(tab).Phase == sessionRuntimeReady && !a.shuttingDown.Load() &&
+			(a.registry == nil || !a.registry.IsTab(tab.ID))
+	}
+	return tab.SessionPath == "" || sessionRuntimeKey(tab.SessionPath) == sessionRuntimeKey(owner.path)
 }
 
 // virtualGateRoot: the holding tab's root, else the Global workspace root
@@ -113,6 +123,12 @@ func virtualGateRoot(tab *WorkspaceTab, globalScope bool) string {
 }
 
 func (a *App) servePoolVirtualSessionGate(req servepool.VirtualSessionGateRequest) (bool, int, string, []byte, http.Header) {
+	switch req.Op {
+	case "tool-approval-mode", "composer-profile", "model", "submit":
+		if req.Query.Has("expectedTabId") || req.Query.Has("expectedBindVersion") {
+			return boundGatewaySettingsWrite(a, req)
+		}
+	}
 	owner := a.tabHoldingGatewaySession(req.SessionPath)
 	tab := owner.tab
 	globalScope := isGlobalScopeSessionPath(req.SessionPath)
@@ -126,6 +142,28 @@ func (a *App) servePoolVirtualSessionGate(req servepool.VirtualSessionGateReques
 	default:
 		return a.virtualGateSessionWrite(owner, globalScope, req.Op, req.Body)
 	}
+}
+
+// Capture the named generation only. Each switch rechecks the captured
+// controller, generation and write authority under the turn-start lock.
+func boundGatewaySettingsWrite(a *App, req servepool.VirtualSessionGateRequest) (bool, int, string, []byte, http.Header) {
+	id, version := req.Query.Get("expectedTabId"), req.Query.Get("expectedBindVersion")
+	a.mu.RLock()
+	tab := a.tabs[id]
+	if id == "" || len(req.Query["expectedTabId"]) != 1 || len(req.Query["expectedBindVersion"]) != 1 ||
+		tab == nil || tab.ID != id || tab.SessionPath != req.SessionPath || tabBindVersion(tab.SessionGeneration) != version {
+		a.mu.RUnlock()
+		return virtualSwitchErrorResponse(errVirtualBindingChanged)
+	}
+	owner := localReceiptOwner{tab: tab, ctrl: tab.Ctrl, path: req.SessionPath, generation: tab.SessionGeneration, boundTabID: id}
+	a.mu.RUnlock()
+	if owner.ctrl == nil {
+		if refusal, ok := a.coldInboxRefusal(id, req.SessionPath, version); ok {
+			return virtualGateJSONError(refusal.Status, refusal.Code, refusal.Message)
+		}
+		return virtualSwitchErrorResponse(errVirtualBindingChanged)
+	}
+	return a.virtualGateSessionWrite(owner, false, req.Op, req.Body)
 }
 
 // virtualGateUploadAttachment: serve's uploadAttachment wire (base64 in,
@@ -268,6 +306,12 @@ func (a *App) virtualGateSessionWrite(owner localReceiptOwner, globalScope bool,
 		}
 		return virtualGateJSONError(http.StatusConflict, "session_not_held",
 			"session not held by the desktop; open it as a desktop tab (POST /tabs/open), then resend")
+	}
+	// Model and effort already take the rebuild barrier. Approval switches
+	// need admission protection against eviction and close before TurnStartMu.
+	if op == "tool-approval-mode" || op == "composer-profile" {
+		a.runtimeAdmissionMu.RLock()
+		defer a.runtimeAdmissionMu.RUnlock()
 	}
 	return runVirtualSessionWrite(a.realVirtualSessionWriteOps(owner), owner.tab.ID, op, body)
 }

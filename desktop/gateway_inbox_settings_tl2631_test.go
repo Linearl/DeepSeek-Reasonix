@@ -10,6 +10,7 @@ import (
 
 	"reasonix/internal/control"
 	"reasonix/internal/servepool"
+	"reasonix/internal/sessioninbox"
 )
 
 func TestGatewayInboxSettingsTL2631(t *testing.T) {
@@ -19,6 +20,12 @@ func TestGatewayInboxSettingsTL2631(t *testing.T) {
 	ctrl.SetModelIdentity("selected/flash", "flash", "", "", nil, nil, nil)
 	a.tabs["selected"].Model = "other/flash"
 	a.tabs["selected"].ToolApprovalMode = control.ToolApprovalYolo
+	auto := ""
+	a.tabs["selected"].Effort = &auto
+	row := settingsRowTL2644(t, a, "selected")
+	if row["settingsBound"] != true || row["modelRef"] != "selected/flash" || row["approvalMode"] != "ask" || row["effort"] != "auto" {
+		t.Errorf("expected live controller settings, got %+v", row)
+	}
 	g := servepool.NewGateway(nil, "test")
 	g.SetTabBridge(gatewayTabBridge{a})
 	for _, tc := range []struct {
@@ -29,6 +36,12 @@ func TestGatewayInboxSettingsTL2631(t *testing.T) {
 		{"match", map[string]any{"expectedApprovalMode": "ask", "expectedModelRef": "selected/flash"}, true},
 		{"modeOnly", map[string]any{"expectedApprovalMode": "ask"}, true},
 		{"modelOnly", map[string]any{"expectedModelRef": "selected/flash"}, true},
+		{"auto", map[string]any{"expectedEffort": "auto"}, true},
+		{"high", map[string]any{"expectedEffort": "high"}, false},
+		{"emptyEffort", map[string]any{"expectedEffort": ""}, false},
+		{"blankEffort", map[string]any{"expectedEffort": " auto "}, false},
+		{"nullEffort", map[string]any{"expectedEffort": nil}, false},
+		{"numericEffort", map[string]any{"expectedEffort": 1}, false},
 		{"wrongProvider", map[string]any{"expectedModelRef": "other/flash"}, false},
 		{"unknownMode", map[string]any{"expectedApprovalMode": "garbage"}, false},
 		{"emptyMode", map[string]any{"expectedApprovalMode": ""}, false},
@@ -75,7 +88,7 @@ func TestGatewayInboxSettingsTL2631(t *testing.T) {
 }
 
 func TestGatewayInboxSettingsChangeDuringAdmissionTL2631(t *testing.T) {
-	for _, change := range []string{"approval", "model", "steer", "closing", "generation"} {
+	for _, change := range []string{"approval", "model", "steer", "effort", "steer-effort", "closing", "generation"} {
 		t.Run(change, func(t *testing.T) {
 			isolateDesktopUserDirs(t)
 			a := NewApp()
@@ -85,7 +98,14 @@ func TestGatewayInboxSettingsChangeDuringAdmissionTL2631(t *testing.T) {
 				"session": path, "bindVersion": tabBindVersion(1), "input": "message", "idempotencyKey": change,
 				"expectedApprovalMode": "ask", "expectedModelRef": "a/flash",
 			}
-			if change == "steer" {
+			if change == "effort" || change == "steer-effort" {
+				delete(body, "expectedApprovalMode")
+				delete(body, "expectedModelRef")
+				body["expectedEffort"] = "high"
+				bodyEffort := "high"
+				a.tabs["selected"].Effort = &bodyEffort
+			}
+			if change == "steer" || change == "steer-effort" {
 				body["intent"], body["turnId"] = "steer", "turn"
 			}
 			raw, err := json.Marshal(body)
@@ -118,6 +138,10 @@ func TestGatewayInboxSettingsChangeDuringAdmissionTL2631(t *testing.T) {
 					wantCode = "inbox_target_changed"
 				case "model":
 					ctrl.SetModelIdentity("b/flash", "flash", "", "", nil, nil, nil)
+				case "effort", "steer-effort":
+					a.mu.Lock()
+					tab.Effort = new(string)
+					a.mu.Unlock()
 				default:
 					ctrl.SetToolApprovalMode(control.ToolApprovalYolo)
 				}
@@ -155,4 +179,43 @@ func TestGatewayInboxSettingsRemoteTL2631(t *testing.T) {
 	if resp.Status != http.StatusConflict || resp.Code != "inbox_settings_changed" || posts != 0 {
 		t.Fatalf("unverifiable remote settings: %+v posts=%d", resp, posts)
 	}
+}
+
+type inboxEffortProbe struct {
+	*control.Controller
+	tab    *WorkspaceTab
+	locked bool
+}
+
+func (p *inboxEffortProbe) TryEnqueueFollowup(req control.InboxRequest) (sessioninbox.InboxReceipt, error) {
+	p.locked = !p.tab.TurnStartMu.TryLock()
+	if !p.locked {
+		p.tab.TurnStartMu.Unlock()
+	}
+	return p.Controller.TryEnqueueFollowup(req)
+}
+
+func TestGatewayEffortEnqueueLockTL2631(t *testing.T) {
+	isolateDesktopUserDirs(t)
+	a := NewApp()
+	path, ctrl := newTL2515Tab(t, a, "selected", t.TempDir(), "project", t.TempDir())
+	tab := a.tabs["selected"]
+	probe := &inboxEffortProbe{Controller: ctrl, tab: tab}
+	tab.Ctrl = probe
+	body, err := json.Marshal(map[string]string{
+		"session": path, "bindVersion": tabBindVersion(tab.SessionGeneration), "input": "message",
+		"idempotencyKey": "effort-only", "expectedEffort": "auto",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp := tl2515SubmitBody(t, a, tab.ID, body); resp.Code != "inbox_settings_changed" || len(ctrl.InboxSnapshot().Items) != 0 {
+		t.Errorf("unknown effort accepted as auto: %+v", resp)
+	}
+	tab.Effort = new(string)
+	tl2515ReceiptPayload(t, tl2515SubmitBody(t, a, tab.ID, body), "effort retry")
+	if !probe.locked || len(ctrl.InboxSnapshot().Items) != 1 || !tab.TurnStartMu.TryLock() {
+		t.Fatalf("turn lock missing at enqueue or not released afterwards: locked=%v items=%d", probe.locked, len(ctrl.InboxSnapshot().Items))
+	}
+	tab.TurnStartMu.Unlock()
 }

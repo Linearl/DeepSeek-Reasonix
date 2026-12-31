@@ -183,12 +183,25 @@ func inboxReceiptPayload(operationKey, tabID, sessionPath string, rec InboxRecei
 }
 
 type inboxExpectedSettings struct {
-	approvalMode, modelRef string
+	approvalMode, modelRef, effort string
+}
+
+// A nil override inherits an unconfirmed provider setting. Only an explicit
+// empty override on a live tab confirms that the user selected auto.
+func gatewayTabEffort(level *string, live bool) string {
+	if level == nil {
+		return ""
+	}
+	value := strings.TrimSpace(*level)
+	if value == "" && live {
+		return "auto"
+	}
+	return value
 }
 
 // Absence is the legacy contract. Explicit nulls, blanks and aliases must
 // never normalize to a missing expectation or to the default approval mode.
-func parseInboxSettings(mode, model json.RawMessage) (inboxExpectedSettings, bool) {
+func parseInboxSettings(mode, model, effort json.RawMessage) (inboxExpectedSettings, bool) {
 	var s inboxExpectedSettings
 	if mode != nil {
 		if json.Unmarshal(mode, &s.approvalMode) != nil {
@@ -204,10 +217,14 @@ func parseInboxSettings(mode, model json.RawMessage) (inboxExpectedSettings, boo
 		s.modelRef != strings.TrimSpace(s.modelRef) || strings.IndexFunc(s.modelRef, unicode.IsControl) >= 0) {
 		return s, false
 	}
+	if effort != nil && (json.Unmarshal(effort, &s.effort) != nil || s.effort == "" ||
+		s.effort != strings.TrimSpace(s.effort) || strings.IndexFunc(s.effort, unicode.IsControl) >= 0) {
+		return s, false
+	}
 	return s, true
 }
 
-// Caller holds runtimeAdmissionMu.RLock. Model and approval switches take
+// Caller holds runtimeAdmissionMu.RLock. Model, effort and approval switches take
 // TurnStartMu, so keep it from final target capture through the enqueue.
 func lockLocalInboxController(a *App, target InboxTargetView, expected ...inboxExpectedSettings) (control.SessionAPI, func(), error) {
 	release := noopRuntimeAdmission
@@ -227,17 +244,21 @@ func lockLocalInboxController(a *App, target InboxTargetView, expected ...inboxE
 	}
 	ctrl, err := a.inboxCtrl(target.TabID)
 	if err == nil && tab != nil {
+		owner := localReceiptOwner{tab: tab, ctrl: ctrl, path: target.SessionPath, generation: target.Generation, boundTabID: target.TabID}
+		s := expected[0]
+		changed := (s.approvalMode != "" && ctrl.ToolApprovalMode() != s.approvalMode) ||
+			(s.modelRef != "" && strings.TrimSpace(ctrl.ModelRef()) != s.modelRef)
+		pathMatches := owner.controllerPathMatches()
 		a.mu.RLock()
-		same := a.tabs[target.TabID] == tab && tab.Ctrl == ctrl && !tab.Closing && !tab.Removed
+		same := pathMatches && owner.matchesTabLocked(a)
+		effort := gatewayTabEffort(tab.Effort, same)
 		a.mu.RUnlock()
 		if !same {
 			release()
 			return nil, nil, control.ErrInboxSessionChanged
 		}
-		s := expected[0]
-		if (s.approvalMode != "" && ctrl.ToolApprovalMode() != s.approvalMode) ||
-			(s.modelRef != "" && ctrl.ModelRef() != s.modelRef) {
-			err = &inboxCodedError{code: "inbox_settings_changed", cause: errors.New("the target approval mode or model changed")}
+		if changed || (s.effort != "" && effort != s.effort) {
+			err = &inboxCodedError{code: "inbox_settings_changed", cause: errors.New("the target approval mode, model or effort changed")}
 		}
 	}
 	if err != nil {
@@ -309,7 +330,7 @@ func gatewayInboxRejectionCode(err error) (string, bool) {
 // Only distinguish that case for an exact, current local binding. This is a
 // refusal, never permission to enqueue, switch tabs, or wake a different tab.
 func (a *App) coldInboxRefusal(tabID, session, binding string) (servepool.TabBridgeResponse, bool) {
-	if binding == "" || a.registry.IsTab(tabID) {
+	if binding == "" || (a.registry != nil && a.registry.IsTab(tabID)) {
 		return servepool.TabBridgeResponse{}, false
 	}
 	a.mu.RLock()
@@ -338,13 +359,14 @@ func (a *App) gatewayTabInboxSubmit(tabID, deviceID string, body []byte) servepo
 		IdempotencyKey       string          `json:"idempotencyKey"`
 		ExpectedApprovalMode json.RawMessage `json:"expectedApprovalMode"`
 		ExpectedModelRef     json.RawMessage `json:"expectedModelRef"`
+		ExpectedEffort       json.RawMessage `json:"expectedEffort"`
 	}
 	if err := json.Unmarshal(body, &req); err != nil {
 		return gatewayInboxCoded(http.StatusBadRequest, "invalid_body", "invalid JSON body")
 	}
-	settings, valid := parseInboxSettings(req.ExpectedApprovalMode, req.ExpectedModelRef)
+	settings, valid := parseInboxSettings(req.ExpectedApprovalMode, req.ExpectedModelRef, req.ExpectedEffort)
 	if !valid {
-		return gatewayInboxCoded(http.StatusConflict, "inbox_settings_changed", "invalid expected approval mode or model")
+		return gatewayInboxCoded(http.StatusConflict, "inbox_settings_changed", "invalid expected approval mode, model or effort")
 	}
 	// session 是目标围栏（预期的会话路径）：没有它，「提交前切换」和同名异
 	// 路径都拦不住——必须由客户端从 GET /tabs 行原样带回。

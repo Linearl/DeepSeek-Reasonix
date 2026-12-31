@@ -63,6 +63,7 @@ type TabListEntry struct {
 	ModelRef      string `json:"modelRef,omitempty"` // exact session ref, independent of the project default
 	Effort        string `json:"effort,omitempty"`
 	ApprovalMode  string `json:"approvalMode,omitempty"`
+	SettingsBound bool   `json:"settingsBound"` // session + expectedTabId + expectedBindVersion can target this controller
 	TopicID       string `json:"topicId,omitempty"`
 	// SessionName is the transcript base name (path minus dir and .jsonl) —
 	// the same name serve's /sessions rows carry, so GC can join tab rows
