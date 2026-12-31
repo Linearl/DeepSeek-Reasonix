@@ -23,4 +23,5 @@ var RetiredTools = map[string]string{
 	// by the use_capability proxy. Judging reference: docs/TOOL_CONTRACT.md
 	// ("The retired connect_tool_source path is no longer registered.").
 	"connect_tool_source": "已退役不再注册；源连接经 use_capability 代理按需完成（TOOL_CONTRACT.md）",
+	"tool_recovery":       "随恢复闸门退役，宿主不再注册该诊断工具（tl482）",
 }

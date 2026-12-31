@@ -7,20 +7,22 @@ Ordinary partial `inspect`/`range` reads do not block finalization; explicit
 
 <a href="./TOOL_CONTRACT.zh-CN.md">简体中文</a>
 
-This document records the provider-visible contract for Reasonix compile-time built-in tools. The runtime registry uses the same canonical schema path; tests (TestBuiltinToolContractDocumentation) verify the tool names, read-only flags, and schema rows below stay in sync.
+This table covers the compile-time inventory from `tool.BuiltinContractEntries()`. The `Read-only` column reports `ReadOnly()` for host scheduling. Registration, first-request visibility and permission to execute are separate decisions.
 
 | Tool | Read-only | Description |
 | --- | --- | --- |
-| `bash` | false | Execute a command in the shell and return combined stdout/stderr. Use for builds, tests, git, package managers, etc. To search/read/list/edit/move files, prefer the dedicated tools (grep, read_file, ls, glob, edit_file, move_file) over shell grep/cat/ls/find/sed/mv/Move-Item - they behave identically on every OS. For symbol search or architecture questions, prefer LSP/read tools and targeted grep before shell commands. |
+| `bash` | false | Run a shell command and return combined stdout/stderr. In the main conversation, request writes outside the workspace with the smallest set of concrete `additional_write_dirs` and a `justification`. See the child restrictions below. |
 | `bash_output` | true | Read new output from a background job started with bash(run_in_background=true) or task(run_in_background=true). Returns the output produced since the last bash_output call for that job, plus its status (running/done/failed/killed). Does not block. Waiting-family map: this is the non-blocking incremental read of your own background jobs — wait is the blocking full-result collector; for a collab peer's condition use event_wait, for a sent message's single reply talk_to_session(wait=true), for mailbox reads/writes mailbox. |
 | `claim_check` | true | Verify an existence claim and return a structured verdict (CONFIRMED/REFUTED with evidence, hit counts, skipped count). Use it — or the packaged `reasonix claim-check` CLI — for every negative claim written into a deliverable; sampling queries (find/head/tail) are not valid existence evidence. Scope is existence-only; unreadable entries set uncertain=true instead of a clean answer. |
 | `code_index` | true | Lightweight built-in code symbol index. Prefer lsp_* for language semantics and installed code graph MCP tools for call graph, impact, and architecture relationships; use this as the local fallback for file outlines and symbol definition candidates, then verify with read_file or grep. |
 | `complete_step` | true | Record the evidence-backed completion of ONE step of an approved plan. Call it as you finish each step instead of silently moving on: it signs the step off with PROOF it is done - the verification you ran (command + result), the diff/files you changed, or a manual check. A completion with no evidence is REJECTED, so don't claim a step is done until you can show why. The host advances the task list for you when you sign off - it marks this step completed and moves the next to in_progress, so you don't need a separate todo_write to mark completions. Fields: `step` (which step - its title or number, matching the task list), `result` (what is now true/changed), `evidence` (>=1 item, each with `kind` = verification\|diff\|files\|manual and a `summary`, plus optional `command`/`paths`), and optional `notes`. |
 | `compress` | true | Compress a selected part of the current model-visible conversation without deleting visible history. Use only when the user explicitly asks for context compression. Choose `before` to summarize everything before the uniquely matched user turn while keeping that turn and later context, or `after` to summarize from that turn through the last completed turn while keeping the active turn. The anchor must be an exact, unique excerpt from a real user message; use a longer excerpt if the tool reports multiple matches. |
+| `create_goal` | true | Create a session goal on your own initiative — with or without goal mode. Use it for multi-turn objectives with an acceptance standard the user can watch in the sidebar (refactor X, investigate Y with evidence); do not use it for one-shot Q&A or work finished within this turn. Fields: `goal` (the objective as a task contract: what counts as done, constraints, output format) and `summary` (required: the tidied one-line digest shown in the sidebar, in the conversation's language). The install lands active+armed: the host continues the goal automatically after the creating turn ends; do not call update_goal for the turn that created the goal. If a live goal already exists the call is refused with a readable cause (only the user can replace it, or you may replace a completed goal) — surface the refusal instead of retrying. |
 | `create_worktree` | false | Create a durable Git worktree for isolated parallel work; creates a reasonix/delivery-* branch from the source repository HEAD without modifying the source checkout. Returns worktree root, branch, and source identity. |
 | `delete_range` | false | Delete a contiguous text range from a file using exact start/end text anchors. Each anchor must match exactly one line. Returns unified diff on success. Use for large deletions - smaller changes should use edit_file. |
 | `delete_symbol` | false | Delete a named symbol (function, method, type, interface, const, var) from a Go source file using AST parsing. For non-Go files, use delete_range with manual anchors. |
 | `edit_file` | false | Replace an exact string in a file with another. old_string must occur exactly once; add surrounding context to disambiguate. Use for targeted edits instead of rewriting the whole file. |
+| `extend_research_budget` | true | Ask the host to double this turn's read-only research budget when the soft-budget nudge fired but deeper investigation is genuinely warranted. Only available after the nudge (10 -> 20 -> 40 -> 80 rounds, at most three extensions per turn); the reason is required and recorded. If the investigation does not actually need more rounds, converge and report the evidence you already have instead of calling this. |
 | `glob` | true | Find files matching a glob pattern (e.g. "*.go", "internal/*/*.go", "**/*.test.ts"). Supports shell metacharacters * ? [] and the recursive ** pattern. Independent globs with no data dependency should be issued in the same round. |
 | `grep` | true | Search for a regular expression in a file, or recursively under a directory (skips hidden files and files matched by .gitignore). Returns matching lines as path:line:text, capped at 200 matches. Independent searches with no data dependency should be issued in the same round. |
 | `heartbeat_task_enable` | false | Enable or disable one scheduled heartbeat task by id; takes effect immediately in the running scheduler and is persisted. Requires expected_revision from the latest heartbeat_task_list; on mismatch the call fails with the current revision (read again, retry). |
@@ -36,14 +38,13 @@ This document records the provider-visible contract for Reasonix compile-time bu
 | `open_isolated_worktree_project` | false | Open a Reasonix-managed worktree as the session workspace so work happens inside the isolated checkout. |
 | `prepare_worktree_merge` | true | Run a fresh merge inspection immediately before merging a worktree back; returns the exact identities merge_worktree_back requires, plus conflict files and blockers. |
 | `read_file` | true | Read a text file with optional line offset/limit. Output prefixes each line with its 1-based number so subsequent edit_file calls can target exact lines. `intent` states why: `inspect` (default with no window, a bounded preview), `range` (default with offset/limit, one explicit window), `full` (scan the whole file, paging to the end). Use `offset` and `limit` to page through large files; the tool reports pagination hints in a trailer. Pass the `cursor` from a continuation result back unchanged to resume at the host's exact next position instead of computing an offset. Independent reads with no data dependency should be issued in the same round. |
+| `screenshot` | false | Capture a top-level window (or the Reasonix window by default) to a PNG file. Requires the write path in `output`; optional `window_title` matches a visible window by case-insensitive substring. Windows: PrintWindow; other platforms return a named platform error. Gated by nothing; honors write access like write_file. |
+| `set_quick_commands` | false | Manage the desktop composer's quick-command snippets. Actions: list (entries with 0-based indexes), set (replace the whole list), add (append one), edit (patch one by index), remove (delete one by index). Validation is the settings UI's own config chain (max 50 entries, title max 60 characters, text max 8192 bytes; oversized entries rejected, blank entries dropped); a failed validation writes nothing. Requires the desktop app (CLI/serve sessions get a named error). |
 | `submit_feedback` | true | Submit user feedback about Reasonix to the built-in feedback store for later collection. |
 | `todo_read` | true | Read the current structured task list (content, status, step_id, level) as JSON. Use this before todo_write ops or when the earlier todo_write call may have been compacted out of context, so you edit the real list instead of guessing. |
 | `todo_write` | true | Record and update a structured task list for the current work. Prefer `ops` for small edits (replace/insert/delete/move by step_id) after calling todo_read; send the COMPLETE `todos` list only for a wholesale rewrite. Use it to plan multi-step work and show progress: keep exactly one item in_progress at a time, and flip an item to completed the moment it's done (don't batch completions). Skip it for trivial single-step tasks. Each item may also carry `owner` (which executor it belongs to) and `running` (a parallel executor is on it): coordination metadata only, which never changes a status or the serial rules. |
-| `tool_recovery` | true | Read the recovery fence: which earlier tool calls left an unconfirmed external effect, and what state one of them is in (`action` = `list` / `inspect`). Use it after a `recovery_required` block so you can state exactly what is pending instead of guessing. Read-only: it never confirms, rejects, or retries an effect - only the user clears the fence. |
 | `update_goal` | true | Report this turn's disposition for the active goal: `continue` (work is ongoing - give a concrete next_action), `complete` (the request is done and verification was attempted or reported unavailable), or `blocked` (only the user can unblock). An optional `completion` account may accompany `complete`: `verified` commands are reconciled against the session's real receipts, while `unverified` and `risks` are declarations the host cannot infer and do not block Light/Balanced completion. The host validates the claim against Delivery acceptance criteria and budget and decides whether to continue automatically. Outside an active goal turn the call fails closed without changing any state. |
-| `create_goal` | true | Create a session goal on your own initiative — with or without goal mode. Use it for multi-turn objectives with an acceptance standard the user can watch in the sidebar (refactor X, investigate Y with evidence); do not use it for one-shot Q&A or work finished within this turn. Fields: `goal` (the objective as a task contract: what counts as done, constraints, output format) and `summary` (required: the tidied one-line digest shown in the sidebar, in the conversation's language). The install lands active+armed: the host continues the goal automatically after the creating turn ends; do not call update_goal for the turn that created the goal. If a live goal already exists the call is refused with a readable cause (only the user can replace it, or you may replace a completed goal) — surface the refusal instead of retrying. |
 | `view_image` | true | Read a local PNG, JPEG, GIF, or WebP image by path and return visual content through native vision or the configured image-understanding model. Use this for image paths instead of read_file. Maximum file size: 3 MiB; maximum dimensions: 40 million pixels. |
-| `extend_research_budget` | true | Ask the host to double this turn's read-only research budget when the soft-budget nudge fired but deeper investigation is genuinely warranted. Only available after the nudge (10 -> 20 -> 40 -> 80 rounds, at most three extensions per turn); the reason is required and recorded. If the investigation does not actually need more rounds, converge and report the evidence you already have instead of calling this. |
 | `wait` | true | Block until background jobs finish, then return each job's status and final output/answer. Use to collect the result of a task(run_in_background) or bash(run_in_background) before continuing. Omit job_ids to wait for every running job. Waiting-family map: this is the blocking full-result read of your own background jobs — bash_output is the non-blocking incremental alternative; for a collab peer's condition use event_wait, for a sent message's single reply talk_to_session(wait=true), for mailbox reads/writes mailbox. |
 | `web_fetch` | true | Fetch a URL over HTTPS/HTTP and return its text content. HTML pages are reduced to readable text; JSON / plain text / markdown bodies come back verbatim. Use to read documentation pages, API responses, or source files hosted somewhere the local filesystem can't reach. |
 | `workflow_define` | false | Create or replace one workflow definition (declarative DAG: subagent nodes, deterministic shell gates with optional fix-until-pass loops, joins, phases, independent confirmations, salvage report). The engine validates the whole document before anything is stored — a rejected document names the offending field. |
@@ -52,47 +53,108 @@ This document records the provider-visible contract for Reasonix compile-time bu
 | `workflow_run` | false | Start one stored workflow on this session's sub-agent substrate. Returns immediately with a runId; node state events stream to this conversation (the workflow panel lights up live) and workflow_status reports progress and the final report. A run outlives the turn that started it. |
 | `workflow_status` | true | Report workflow runs: per-node six-state progress (queued/running/completed/unconfirmed/failed/gate_passed with gate rounds), and for finished runs the engine report (conclusion, findings with verified/unconfirmed status, verified checks, not-covered list). With run_id: that run; without: recent runs, newest first. |
 | `write_file` | false | Write content to a file at the given path (overwriting existing content). Creates parent directories as needed. |
-| `screenshot` | false | Capture a top-level window (or the Reasonix window by default) to a PNG file. Requires the write path in `output`; optional `window_title` matches a visible window by case-insensitive substring. Windows: PrintWindow; other platforms return a named platform error. Gated by nothing; honors write access like write_file. |
-| `set_quick_commands` | false | Manage the desktop composer's quick-command snippets. Actions: list (entries with 0-based indexes), set (replace the whole list), add (append one), edit (patch one by index), remove (delete one by index). Validation is the settings UI's own config chain (max 50 entries, title max 60 characters, text max 8192 bytes; oversized entries rejected, blank entries dropped); a failed validation writes nothing. Requires the desktop app (CLI/serve sessions get a named error). |
-| `ui_interact` | true | Controlled UI driving for agent-run verification: activate/click/type/key on a named window. Coordinates share the screenshot origin (window top-left incl. title bar). Gated by `experimental_ui_driver` (default off: the tool is not registered). Windows: SendInput; other platforms return a named platform error. |
-| `generate_image` | false | Generate an image from a text prompt (tl2473). Uses the first image-generation connection configured in Settings → Models (models like gpt-image-* or MiniMax-*-Image); MiniMax renders asynchronously (tens of seconds), OpenAI synchronously. Parameters: prompt (required), size as WxH (default 1024x1024), n 1-4 images (default 1). Generated files are saved into the workspace attachments (.reasonix/attachments/); the result lists each saved path, and the user sees the image on the tool card. Use this instead of writing image code when the user asks for a picture. Gated by `experimental_image_gen` (default off: the tool is not registered). |
-| `event_wait` | true | Wait for cross-session events (all_idle/any_idle/any_message) with configurable interval and timeout. Polls the shared collab status stream; returns satisfied=false + snapshot on timeout without deadlocking. |
-| `get_session_status` | true | One-shot query of session states (running/idle/queued/unknown) for one or more targets. Unmatched targets are explicitly labeled; runtime-unavailable sessions are never guessed as idle. Optional `include_tasks_and_subagents` (default false, byte-identical off) attaches each session's work detail: background-job rows and running foreground sub-agent rows with name/duration/status/batch — the same runtime state the desktop running panel and capsule badge show, so active-child counts are verified instead of guessed. |
-| `read_collab_status` | true | Incrementally read the collaboration status stream (turn/tool_error/commit/delivered/received events). Returns `next_offset` for cursor-based incremental reads; `scans: 0` confirms no full-file rescans. |
 
 ## Schema Snapshot
 
-The exact canonical schemas are intentionally tested in code rather than copied by hand here. Run:
-
-```bash
-go test ./internal/tool -run TestBuiltinToolContractDocumentation
-```
-
-The test checks that every registered built-in tool has a documented name, read-only flag, description row, and canonical schema generated by `tool.BuiltinContractEntries`.
+Run `go test ./internal/tool -run TestBuiltinToolContractDocumentation` for both languages.
+It compares names and read-only flags in both directions, checks nonempty descriptions and
+canonical JSON, and injects missing, duplicate, retired and wrong-flag rows in memory.
+Tool purposes are edited by hand. The live parameter contract comes from the registered schema.
 
 ## Default Full Boot Surface
 
-In a default full-token boot, Reasonix sends the built-in tools above plus the
-session, memory, skill, subagent, LSP, install, and slash-command tools below:
+`TestTL2456BootContracts` captures a local mock provider's first request and the complete
+registry for base, economy, host callbacks and extended settings. The diagnostic identities
+in `tool.KnownToolNames()` also include conditional tools, aliases and role-specific names.
+Recognition alone grants no access. The base and economy fixtures register 100 tools and expose the same 17 names on the first request.
 
-Every session uses this exact executor tool surface plus one stable
-proxy, `use_capability`, so optional MCP servers (including `auto_start=false`)
-can be inspected and called without changing provider-visible schemas
-mid-session. The host also
-enforces a risk-adaptive execution contract: state-changing and
-verification commands need acceptance criteria when the turn is closed-loop;
-changed work cannot finalize
-without post-change review, verification, and an evidence-backed
-`complete_step` sign-off; Skill/MCP `require`/`prefer` routes are gated with
-host-proven evidence (including read-only answers — ordinary reads never skip
-a required capability); and medium/high-risk mutations force structured
-`review` / `security_review` results via the review-only `review_report` tool,
-whose `reviewed_paths` must be backed by host-observed read/diff receipts.
+`agent`, `ask`, `bash`, `bash_output`, `complete_step`, `compress`, `create_goal`, `edit_file`, `kill_shell`, `read_file`, `session_hub`, `todo_write`, `update_goal`, `use_capability`, `view_image`, `wait`, `write_file`
+
+The request depends on the enabled tools and turn context. Background jobs need a job manager,
+`create_goal` needs a creator, `update_goal` needs an active goal recorder and `complete_step`
+is hidden during planning. `web_search` needs an eligible search model, online mode and an
+allowlist that permits it. A registration can also be used on demand through `use_capability`.
+
+`multi_edit` belongs to the base registry. For the main conversation,
+`experimental_multi_edit_injection` controls direct exposure at startup. If omitted it inherits
+`experimental_tool_optimizations`. With both keys absent, use `tool:multi_edit` through
+`use_capability`. Turning off injection keeps the registered tool and its write checks.
+An explicit tool allowlist or role restriction can still exclude it.
+
+### Conditional registrations
+
+These are additions to the base registry in each fixture. The host fixture supplies local
+callbacks and enables the create and delete gates. The extended fixture enables settings
+without those callbacks. Only `restart_update` in this table joins the direct request.
+The extended request also includes the already registered `multi_edit`. The host fixture has 108 registrations and 17 direct tools. The extended fixture has 112 and 19 respectively.
+
+| Fixture | Tool | Read-only | Registration condition and purpose |
+| --- | --- | --- | --- |
+| host | `create_collab_session` | false | `OnCreateCollabSession` + `session_collab_allow_create` enable `session_hub` creation. |
+| host | `delete_session` | false | `OnDeleteSession` + `session_collab_allow_delete` enable session removal. |
+| host | `manage_sessions` | false | `OnManageSessions` enables session and group management. |
+| host | `move_topic_to_group` | false | `OnMoveTopicToGroup` moves a topic into a group. |
+| host | `rename_session` | false | `OnRenameSession` enables the alias for `rename(action=session)`. |
+| host | `rename_topic` | false | `OnRenameSession` enables the alias for `rename(action=topic)`. |
+| host | `trash_list` | true | Requires the delete gate and `OnTrashList` to list trash. |
+| host | `trash_restore` | false | Requires the delete gate and `OnTrashRestore` to restore items. |
+| extended | `compress_ranges` | true | `experimental_model_ranges_compact` registers range folding. Execution also requires `experimental_ranges_compact`. |
+| extended | `curate_context` | true | `experimental_curate_context` allows replacing processed results with notes. |
+| extended | `decision_pattern_solidify` | false | `experimental_decision_patterns` enables recording decision patterns. |
+| extended | `drain_inbox` | false | `experimental_collab_background_delivery` enables the alias for `mailbox(action=drain)`. |
+| extended | `generate_image` | false | `desktop.experimental_image_gen` enables image generation. |
+| extended | `generate_speech` | false | `desktop.experimental_tts` enables speech synthesis. |
+| extended | `read_session_tail` | true | `session_collab_allow_read_tail` enables reading another session’s tail. |
+| extended | `recall` | true | `experimental_recall_tool` enables reading folded content. |
+| extended | `restart_update` | false | `desktop.experimental_autonomous_update` registers and exposes the update tool. |
+| extended | `session_control` | false | `experimental_session_control` enables stopping a session or changing its model. |
+| extended | `session_release` | false | `experimental_session_control` enables releasing a session. |
+| extended | `ui_interact` | false | `experimental_ui_driver` registers controlled window actions. Only Windows supports execution. |
+
+`subscribe_session` also needs `experimental_event_trigger`. This separate service is outside
+the four fixtures. Image and speech generation require a suitable connection at execution time.
+
+### Roles and actions
+
+| Tool and field | Recognized values | Usage |
+| --- | --- | --- |
+| `use_capability.action` | `list`, `search`, `inspect`, `call`, `decline` | Prefer `search` then `inspect` before a call. |
+| `agent.action` | `dispatch`, `list` | Dispatch a child or inspect the available types. |
+| `history.operation` | `search`, `around` | Find a hit, then read its surrounding messages. |
+| `docs.operation` | `search`, `read`, `list` | Find or read embedded documentation. |
+| `memory.operation` | `search`, `read`, `list` | Search or read stored facts. |
+| `mailbox.action` | `peek`, `drain`, `query`, `batch_dispose` | Only the designated consumer may drain. |
+| `mailbox.mode` | `archive`, `delete` | Applies to `batch_dispose` only. |
+| `rename.action` | `session`, `topic`, `self` | The first two actions need a host callback. |
+| `session_hub.mode` | `full`, `outline` | Applies to `tail` only when that action is available. |
+
+- Main `bash` accepts `command`, `description`, `timeout`, `run_in_background`,
+  `preserve_background_processes`, `additional_write_dirs` and `justification`.
+  Request only concrete directories without globs. A nonempty directory list requires a reason.
+- Writer and read-only children receive only foreground `command` when `bash` is present.
+  Ask the parent agent to obtain any additional directory access. Read-only commands must
+  pass the permission classifier. Explicit `write_paths` can remove `bash` on hosts without
+  sandbox enforcement. The optional read-only fallback retains the classifier.
+  After a sandbox write denial, give the parent the required directories. After a timeout,
+  use shorter foreground commands or let the parent run the longer command.
+- The planner gets `submit_plan`, read-only research tools and no `bash` or file writers.
+  `complete_subtask` is a child reporting tool. `review_report` belongs to the review workflow.
+- `session_hub.action` lists only registered targets. `tail` needs `read_session_tail`,
+  `create` needs `create_collab_session`. Only the parent can use `rename.action=self`
+  with a bound title writer.
+  Actions `session` and `topic` require the host rename callback.
+- `mailbox.action` supports `peek`, `query` and `batch_dispose` with cleanup `mode` of
+  `archive` or `delete`. Keep `dry_run=true` for a preview. With background delivery off
+  (default), the host pump is the sole consumer. `drain` remains a recognized input so
+  existing callers receive the specific refusal and the `peek` alternative. With delivery
+  enabled at startup, `drain` consumes by default and `settle=false` leaves the cursor intact.
 
 ## Unified Boot Surface
 
-Every session uses the same provider-visible core tools and the same
-`use_capability` proxy.
+The host checks evidence for writes and verification. A closed-loop change requires
+post-change review, verification and an evidence-backed `complete_step`. Required Skill/MCP
+routes also apply to read-only answers. Structured review paths must have host-observed
+read or diff evidence.
 
 The two-model Planner and all task/fleet sub-agents also use `use_capability`
 (and never direct `mcp__*` schemas). Planner and ordinary writer-capable
@@ -150,11 +212,26 @@ frontend is cloned. A restricted child that already has `use_capability` may
 read only its own results; an allowed-tools profile without the proxy is not
 widened.
 
-`ask`, `docs`, `explore`, `fleet`, `forget`, `history`, `install_skill`, `install_source`,
-`list_sessions`, `lsp_definition`, `lsp_diagnostics`, `lsp_hover`,
-`lsp_references`, `memory`, `parallel_tasks`, `read_only_skill`,
-`read_only_task`, `read_session`, `read_skill`, `read_subagent_result`, `remember`, `research`,
-`review`, `run_skill`, `security_review`, `slash_command`, `task`.
+### On-demand tools and compatibility names
+
+Base host tools include session queries (`history`, `list_sessions`, `read_session`), product
+help (`docs`), memory (`memory`, `remember`, `forget`), task lookup (`tasklist`), commands
+(`slash_command`), source and skill management (`install_source`, `install_skill`, `read_skill`,
+`run_skill`, `read_only_skill`), and delegation (`task`, `read_only_task`, `parallel_tasks`,
+`fleet`, `read_subagent_result`, `explore`, `research`, `review`, `security_review`).
+`send_message` needs subagent messaging and a session directory. Child agents do not inherit it.
+
+`session_hub` groups `talk_to_session`, `list_addressable_sessions`, `get_session_status`,
+`set_session_purpose`, `get_message_status`, `task_card` and `extend_research_budget`, plus
+the conditional tail and creation tools. `event_wait` waits for a peer and `read_collab_status`
+reads collaboration events. `get_session_info`, `list_session_versions`, `adopt_session_version`
+and `session_remind` serve metadata, versions and reminders.
+
+Use `mailbox` for the `peek_own_inbox` and `query_collab_mail` aliases, `rename` for
+`set_session_title`, `lsp` for `lsp_definition`, `lsp_diagnostics`, `lsp_hover`, `lsp_references`,
+and `channel` for `channel_create`, `channel_list`, `channel_read`, `channel_send`,
+`channel_cancel`, `channel_invite` and `channel_set_deputy`. The conditional aliases are listed
+above. The retired `connect_tool_source` path is no longer registered.
 
 `parallel_tasks` and `fleet` keep their combined result below the single-tool
 output limit by returning a fair preview and a stable `Subagent reference` for
@@ -169,38 +246,7 @@ include its last visible answer and reference; use `read_subagent_result` for
 inspection and the original `task`/`run_skill` `continue_from` parameter for a
 retryable continuation. `session:tool_result` is only for ordinary tool output.
 
-`use_capability` (`action` = `list` | `inspect` | `call` | `decline`) is on the
-provider-visible surface for every task. Host verification obligations come
-from real tool actions, not from preclassifying the prompt. Optional tools stay registered for host dispatch but are not
-expanded into the top-level provider schema; the model reaches them through
-`use_capability` without cache-breaking schema churn.
-
-`internal/boot.TestBootToolContractMatchesProviderVisibleSurface` verifies the
-actual boot registry contract against the provider request, including read-only
-flags and canonical schemas.
-
-## Unified Boot Surface (every task)
-
-Every task starts with the same lean provider-visible core: direct
-coding tools, background-shell lifecycle tools, and the stable capability proxy:
-
-`bash`, `bash_output`, `edit_file`, `kill_shell`, `read_file`, `view_image`,
-`wait`, `write_file`, `compress` (when registered), `session_hub` (the
-always-on cross-session collaboration aggregation entry — nine collab actions
-behind one tool; registered whenever the collaboration block runs, which is
-every desktop/CLI boot; tl2179 retired its lab switch), `agent` (the
-first-class delegation entry — `action`=`dispatch` routes to the same
-machinery as the hidden `task`/`read_only_task` pair, `action`=`list` returns
-the live agent-type directory with per-type availability and the delegation
-limits; registered whenever the subagent block runs; tl2623), and
-`use_capability`.
-
-Optional tools (`glob`, `grep`, `ls`, `web_fetch`, MCP, skills, subagents, docs,
-session history, memory mutation, workflow, and so on) remain in the host
-registry for dispatch. The model lists, inspects, calls, or declines them via
-`use_capability` without changing the provider tool list. Task risk changes host
-planning, verification, and review policy, not which tools appear on the
-provider-visible surface. The retired `connect_tool_source` path is no longer registered.
+`TestBootToolContractMatchesProviderVisibleSurface` compares the visible registry with the actual request by name, description and canonical schema. Read-only flags come from the registry.
 
 ## Invalid arguments and recovery
 

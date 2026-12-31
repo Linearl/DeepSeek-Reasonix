@@ -12,10 +12,9 @@ import (
 //  1. tool.ContextualTool implementations — each turn's Schemas() call drops
 //     the tool unless its ProviderVisible(ctx) holds (background-job family,
 //     goal family, plan-mode opt-outs).
-//  2. providerSurfaceExtras (multi_edit / restart_update) — registered and
-//     allowed only while their experiment switch is on. (session_hub left the
-//     family with the tl2179 switch retirement: it registers unconditionally
-//     and joins the unified provider surface as a core tool.)
+//  2. providerSurfaceExtras (multi_edit / restart_update) — direct exposure
+//     depends on settings. Only restart_update also gates registration.
+//     Since tl2179 session_hub is an unconditional core provider tool.
 //
 // Filtering both families out of use_capability action=list as well left them
 // undiscoverable on a bare list scan even in the very turns where the model
@@ -50,10 +49,7 @@ var conditionalOfferNotes = map[string]string{
 	"submit_plan": offerNoteSubmitPlan,
 	// Research-nudge rounds only.
 	"extend_research_budget": offerNoteResearchBudget,
-	// providerSurfaceExtras: registered and allowed only behind their own
-	// experiment switch (restart to apply). (session_hub left the map with
-	// the tl2179 switch retirement — it is an unconditional core provider
-	// tool now, so it never reaches this conditional-offer path.)
+	// providerSurfaceExtras: direct exposure is decided at startup.
 	"multi_edit":     offerNoteMultiEdit,
 	"restart_update": offerNoteRestartUpdate,
 }
@@ -82,9 +78,9 @@ const offerNoteResearchBudget = "Offered only in turns nudged into research mode
 	"｜仅在被引导进入研究模式且绑定了预算扩展器的回合被 offer。" +
 	"｜僅在被引導進入研究模式且綁定了預算擴展器的回合被 offer。"
 
-const offerNoteMultiEdit = "Registered and offered only while the experimental_multi_edit_injection switch is on (restart to apply)." +
-	"｜仅在 experimental_multi_edit_injection 实验开关开启时注册并被 offer（重启生效）。" +
-	"｜僅在 experimental_multi_edit_injection 實驗開關開啟時註冊並被 offer（重啟生效）。"
+const offerNoteMultiEdit = "Registered in the base set. The experimental_multi_edit_injection switch controls the direct offer at startup. If hidden, call tool:multi_edit through use_capability." +
+	"｜基础组已注册。experimental_multi_edit_injection 实验开关决定首轮是否直显，未直显时通过 use_capability 调用 tool:multi_edit。" +
+	"｜基礎組已註冊。experimental_multi_edit_injection 實驗開關決定首輪是否直顯，未直顯時透過 use_capability 呼叫 tool:multi_edit。"
 
 const offerNoteRestartUpdate = "Registered and offered only while the experimental_autonomous_update switch is on (restart to apply)." +
 	"｜仅在 experimental_autonomous_update 实验开关开启时注册并被 offer（重启生效）。" +

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"reasonix/internal/hook"
 	"reasonix/internal/sandbox"
 	"reasonix/internal/tool"
 )
@@ -72,7 +73,7 @@ func bashPreflightFailure(ex *tool.ShellExecution, start time.Time, err error) (
 func (b bash) appendWriteHints(ctx context.Context, out string, err error, p bashParams, wrapped bool) string {
 	out = appendSessionDataHint(out, b.guard.CommandHint(b.workDir, p.Command))
 	if wrapped {
-		out = appendSandboxWriteHint(out, err, p, b.specForCall(ctx))
+		out = appendSandboxWriteHint(ctx, out, err, p, b.specForCall(ctx))
 	}
 	return out
 }
@@ -113,9 +114,12 @@ func looksLikeSandboxWriteDenial(out string, err error) bool {
 	return false
 }
 
-func appendSandboxWriteHint(out string, err error, p bashParams, spec sandbox.Spec) string {
+func appendSandboxWriteHint(ctx context.Context, out string, err error, p bashParams, spec sandbox.Spec) string {
 	if !spec.Enforce() || len(p.AdditionalWriteDirs) > 0 || !looksLikeSandboxWriteDenial(out, err) {
 		return out
+	}
+	if hook.InSubagentContext(ctx) {
+		return appendSessionDataHint(out, "The OS sandbox blocked a write outside the approved writable roots. Ask the parent agent to request write access to the required directories.")
 	}
 	return appendSessionDataHint(out, bashWriteDeniedHint())
 }

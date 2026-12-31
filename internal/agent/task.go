@@ -61,12 +61,7 @@ const maxConcurrentBackgroundTasks = DefaultMaxParallelWriters
 func (b foregroundOnlyBash) Name() string { return "bash" }
 
 func (b foregroundOnlyBash) Description() string {
-	desc := strings.TrimSpace(b.inner.Description())
-	if desc == "" {
-		desc = "Execute a command in the shell and return combined stdout/stderr."
-	}
-	desc = strings.Replace(desc, "Execute a command in the shell", "Execute a foreground command in the shell", 1)
-	return desc + " Background execution is unavailable inside subagents."
+	return subagentBashDescription(b.inner) + " Background execution is unavailable inside subagents."
 }
 
 func (foregroundOnlyBash) Schema() json.RawMessage {
@@ -91,12 +86,7 @@ func (b foregroundOnlyBash) ReadOnly() bool { return b.inner.ReadOnly() }
 func (b readOnlyBash) Name() string { return "bash" }
 
 func (b readOnlyBash) Description() string {
-	desc := strings.TrimSpace(b.inner.Description())
-	if desc == "" {
-		desc = "Execute a command in the shell and return combined stdout/stderr."
-	}
-	desc = strings.Replace(desc, "Execute a command in the shell", "Execute a foreground read-only command in the shell", 1)
-	return desc + " Only permission-classified read-only commands are allowed; shell operators, background execution, process preservation, and write-capable arguments are blocked."
+	return subagentBashDescription(b.inner) + " Only permission-classified read-only commands are allowed. Shell operators, background execution, process preservation and writes are blocked."
 }
 
 func (readOnlyBash) Schema() json.RawMessage {
