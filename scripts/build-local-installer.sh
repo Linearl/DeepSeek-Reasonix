@@ -406,10 +406,14 @@ cd "$ROOT/desktop"
 # Move the previous build aside so a new build never silently overwrites an
 # installer the user may still be testing. Timestamped, so several runs coexist.
 if [ -d build/bin ] && [ -n "$(ls -A build/bin 2>/dev/null)" ]; then
-	ARCHIVE="build/bin-old/$(date +%Y%m%d%H%M%S)"
+	ARCHIVE="build/bin-old/$(date +%Y%m%d%H%M%S)_v$VER"
 	mkdir -p "$ARCHIVE"
 	mv build/bin/* "$ARCHIVE"/ 2>/dev/null || true
 	echo "    previous artifacts -> $ARCHIVE"
+	# 滚动保留最近 3 版（用户 20261231 口径）：更旧的归档目录删除
+	ls -1dt build/bin-old/*/ 2>/dev/null | tail -n +4 | while read -r old; do
+		rm -rf "${old%/}" && echo "    bin-old prune: ${old%/}"
+	done
 fi
 # Inject the version: without it the About box and update checks see "dev".
 BUILD_TS="$(date +%Y-%m-%dT%H:%M:%S%z)"
