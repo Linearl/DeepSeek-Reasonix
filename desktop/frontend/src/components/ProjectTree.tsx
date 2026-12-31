@@ -18,12 +18,12 @@ import { useStartupDegradeStore } from "../store/startupDegrade";
 import { catalogStatusSettlesRebuildFailure, createRepairNoticeGate, sessionCatalogNotice, type SessionCatalogNotice } from "../lib/sessionCatalogPresentation";
 import { isRuntimeSessionNode, isTopicNode, loadWorkbenchOrganizeMode, loadWorkbenchSortMode, mergeIncompleteProjectTopicPage, mergeProjectTopicFirstPage, mergeProjectTopicPage, projectTreeContextBaselineLine, projectTreeDedupedExactTime, projectTreeEventAffectsFolder, projectTreeFolderDisclosure, projectTreePageLoadFlipsIndicator, projectTreeBrowsePageContinues, projectTreeReadActivityKey, projectTreeRevisionIsFresh, projectTreeShellChildren, projectTreeShellSignature, projectTreeShouldApplyShellSnapshot, projectTreeShouldRenderTopicActions, projectTreeShouldSuppressOpenForRename, projectTreeTopicArchiveBlocked, projectTreeTopicHasUnreadActivity, projectTreeTopicHoverCardModel, projectTreeTopicMenuOffersPin, projectTreeTopicMetaLine, projectTreeTopicOpenRequest, projectTreeTopicPageIsFresh, projectTreeTopicPageSignature, projectTreeWithoutTopic, projectTreeWithTopicTitle, topicActivityAt, topicActivityCompactLabel, topicActivityExactTimeLabel, topicIsActive, topicStatus, topicStatusLabel, topicUnknownTimeLabel, WORKBENCH_ORGANIZE_KEY, WORKBENCH_SORT_KEY, type ProjectTreePendingTopicOpen, type ProjectTreeReadActivity, type ProjectTreeTopicHoverCard, type WorkbenchOrganizeMode, type WorkbenchSortMode } from "../lib/projectTreeTopic";
 export * from "../lib/projectTreeTopic";
-import { arrangeClassicProjectTree, arrangeWorkbenchTree, classicTopicWindow, CLASSIC_TOPIC_PREVIEW_LIMIT, projectTreeBodyState, projectTreeWithoutBuiltinWorkspaceNodes, splitPinnedProjectTree, type PinnedTreeSections } from "../lib/projectTreePresentation";
+import { arrangeClassicProjectTree, arrangeWorkbenchTree, classicTopicWindow, CLASSIC_TOPIC_PREVIEW_LIMIT, projectColorLabel, projectTreeBodyState, revealLabelKey, projectTreeWithoutBuiltinWorkspaceNodes, splitPinnedProjectTree, type PinnedTreeSections } from "../lib/projectTreePresentation";
 export * from "../lib/projectTreePresentation";
 import type { ExternalOpenersView, ProjectNode, ProjectTreeChangedV2, SessionCatalogStatus, SessionGroup } from "../lib/types";
 import { isRemoteTopicId } from "../lib/sessionIdentity";
 import { topicActivityTime } from "../lib/session";
-import { useT, type Translator } from "../lib/i18n";
+import { useT } from "../lib/i18n";
 import { requestTopicVersions } from "../lib/sessionRecoveryVersionHostBridge";
 import { PROJECT_COLOR_OPTIONS, projectColorValue, type ProjectColorKey, type ProjectColorOption } from "../lib/projectColors";
 import { projectTreeSessionArchiveTargetKey, projectTreeTopicArchiveTargetKey, projectTreeWithoutTopics, isTopicArchiveForceableError, reloadProjectTreeTopics, useProjectTreeArchiveController, type ProjectTreeRefresh, type ProjectTreeRefreshOptions } from "../lib/projectTreeArchive";
@@ -232,26 +232,6 @@ function colorMenuLabel(label: string, color?: string, active = false) {
       {active && <Check className="project-tree__color-check" size={12} />}
     </span>
   );
-}
-
-function revealLabelKey(platform: string): "projectTree.revealInFinder" | "projectTree.revealInExplorer" | "projectTree.revealInFileManager" {
-  if (platform === "darwin") return "projectTree.revealInFinder";
-  if (platform === "windows") return "projectTree.revealInExplorer";
-  return "projectTree.revealInFileManager";
-}
-
-function projectColorLabel(t: Translator, color?: string): string {
-  switch (color) {
-    case "red": return t("projectTree.colorRed");
-    case "orange": return t("projectTree.colorOrange");
-    case "amber": return t("projectTree.colorAmber");
-    case "green": return t("projectTree.colorGreen");
-    case "teal": return t("projectTree.colorTeal");
-    case "blue": return t("projectTree.colorBlue");
-    case "purple": return t("projectTree.colorPurple");
-    case "pink": return t("projectTree.colorPink");
-    default: return t("projectTree.colorDefault");
-  }
 }
 
 export function ProjectTree({

@@ -22,11 +22,7 @@ func openBoundGatewayTab(a *App, req servepool.TabOpenRequest, scope, root strin
 		return tabBindingConflict()
 	}
 	entry, ok := a.gatewayTabEntry(id)
-	project, topic := strings.TrimSpace(req.ProjectID), strings.TrimSpace(req.TopicID)
-	if !ok || entry.SessionPath != path || entry.BindVersion != version || entry.Scope != scope ||
-		(scope != "global" && scope != "project") || (scope == "project" && root == "") ||
-		(root != "" && !sameProjectRoot(entry.WorkspaceRoot, root)) ||
-		(project != "" && project != entry.ProjectID) || (topic != "" && topic != entry.TopicID) {
+	if !ok || !matchesBoundOpen(entry, req, scope, root, path, version) {
 		return tabBindingConflict()
 	}
 	if target.ctrl != nil {
@@ -50,6 +46,14 @@ func openBoundGatewayTab(a *App, req servepool.TabOpenRequest, scope, root strin
 		start()
 	}
 	return servepool.TabBridgeResponse{Entry: &entry}
+}
+
+func matchesBoundOpen(entry servepool.TabListEntry, req servepool.TabOpenRequest, scope, root, path, version string) bool {
+	project, topic := strings.TrimSpace(req.ProjectID), strings.TrimSpace(req.TopicID)
+	return entry.SessionPath == path && entry.BindVersion == version && entry.Scope == scope &&
+		(scope == "global" || (scope == "project" && root != "")) &&
+		(root == "" || sameProjectRoot(entry.WorkspaceRoot, root)) &&
+		(project == "" || project == entry.ProjectID) && (topic == "" || topic == entry.TopicID)
 }
 
 // Recheck after off-lock metadata reads. The build reservation and the
