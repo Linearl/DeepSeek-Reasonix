@@ -1,6 +1,7 @@
 package builtincontent_test
 
 import (
+	"slices"
 	"testing"
 
 	"reasonix/internal/skill/builtincontent"
@@ -18,6 +19,11 @@ func TestShippedPlaybooksAreEmbedded(t *testing.T) {
 	for _, item := range items {
 		byName[item.Name] = item
 	}
+	for _, old := range []string{"ll-cdp-reasonix-debug", "desktop-automation"} {
+		if _, ok := byName[old]; ok || slices.Contains(builtincontent.ShippedPlaybookNames, old) {
+			t.Fatalf("legacy UI skill %q is still registered", old)
+		}
+	}
 	for _, want := range []string{
 		"reasonix-guide",
 		"ll-fork-guide",
@@ -34,13 +40,16 @@ func TestShippedPlaybooksAreEmbedded(t *testing.T) {
 		"ll-zcode-collaboration",
 		"ll-update",
 		"ll-workflow-core",
+<<<<<<< HEAD
 		"ll-cdp-reasonix-debug",
 		"ll-tasklist-management",
+=======
+		"rx-ui-acceptance",
+>>>>>>> 9d70d6a42d
 		"ll-memory-distill",
 		"react-best-practices",
 		"feature-boundary-planner",
 		"dogfood",
-		"desktop-automation",
 	} {
 		sk, ok := byName[want]
 		if !ok {

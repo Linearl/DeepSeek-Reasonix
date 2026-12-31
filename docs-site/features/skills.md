@@ -2,7 +2,7 @@
 
 # 内置 skill 介绍
 
-技能（skill）是一份可以复用的操作说明。遇到对应场景，助手可以按需加载。想指定做法时，直接在普通会话里点名。下面按五类列出当前源码内置的 23 个技能，旧安装包中的清单可能不同。
+技能（skill）是一份可以复用的操作说明。遇到对应场景，助手可以按需加载。想指定做法时，直接在普通会话里点名。下面按五类列出当前源码内置的 22 个技能，旧安装包中的清单可能不同。
 
 ## 先试一次任务查询 {#tasklist}
 
@@ -26,14 +26,13 @@
 | fork | `ll-iteration-audit-fix` | 跨会话对抗式审计与修复：「查找者 / 对抗审查者」对子逐范围审计，审计阶段严格只读 |
 | fork | `ll-iteration-review` | 方案评审三档分级：S 轻量迭代 / M 标准互评 / L 重专家团双提案双复查 |
 
-## 协作与版本管理（4 个） {#collaboration}
+## 协作与版本管理（3 个） {#collaboration}
 
 | 来源 | skill | 用途 |
 | --- | --- | --- |
 | fork | `ll-tasklist-management` | 用任务管理脚本查询、立项、更新状态和检查任务库，见[查询示例](#tasklist) |
 | fork | `ll-zcode-collaboration` | Reasonix 与 zcode 协同开发流水线：handoff 书写、心跳+留言板通信、并行子代理逐件交付、逐件审计不攒批 |
 | fork | `ll-update` | 在已配置的版本目录中准备和切换桌面程序，切换前先备份会话数据 |
-| fork | `desktop-automation` | 桌面版 UI 自动化自验：在受信任的调试环境用 Playwright 做导航、点击、截图与断言 |
 
 ## 通用工程实践（6 个） {#engineering}
 
@@ -59,7 +58,7 @@
 | 来源 | skill | 用途 |
 | --- | --- | --- |
 | fork | `ll-memory-distill` | 归类和合并重复记忆，清理前先核对独有信息与拟修改的条目 |
-| fork | `ll-cdp-reasonix-debug` | 在已授权的调试环境中检查桌面界面，定位面板问题并还原现场 |
+| fork | `rx-ui-acceptance` | 在已授权的调试环境中验收 Reasonix 桌面界面，检查控件状态、复现操作并记录结果 |
 | 上游 | `reasonix-guide` | 自诊断指南：排查与配置各能力面——skills 的优先级与发现目录、命令覆盖顺序、hooks 事件等（继承自上游官方） |
 
 ## 怎么用

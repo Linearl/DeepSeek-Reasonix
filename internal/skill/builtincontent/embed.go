@@ -31,11 +31,10 @@ import (
 //go:embed ll-workflow-core
 //go:embed ll-cdp-reasonix-debug
 //go:embed ll-tasklist-management/SKILL.md ll-tasklist-management/tl.py ll-tasklist-management/_tl_lock.py
-//go:embed ll-memory-distill/SKILL.md
+//go:embed rx-ui-acceptance//go:embed ll-memory-distill/SKILL.md
 //go:embed react-best-practices
 //go:embed feature-boundary-planner
 //go:embed dogfood
-//go:embed desktop-automation
 var files embed.FS
 
 // SkillMarkdown is one embedded skill file after frontmatter split.
