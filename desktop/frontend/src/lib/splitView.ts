@@ -13,6 +13,20 @@
 // dropping a split because its tab closed must not also drop the user's choice of
 // which pane the status bar follows.
 
+import { isRemoteTopicId } from "./sessionIdentity";
+import type { TabMeta } from "./types";
+
+export function isLocalSessionTab(tab: TabMeta | undefined): boolean {
+  return !!tab && !tab.remote && !isRemoteTopicId(tab.topicId) && tab.tabType !== "file"
+    && (tab.scope === "project" || tab.scope === "global");
+}
+
+export function canOpenSplit(tabs: readonly TabMeta[], primaryId: string | undefined, secondaryId: string): boolean {
+  return isSplitViewEnabled() && !!primaryId && !!secondaryId && primaryId !== secondaryId
+    && isLocalSessionTab(tabs.find(tab => tab.id === primaryId))
+    && isLocalSessionTab(tabs.find(tab => tab.id === secondaryId));
+}
+
 export type SplitPane = "primary" | "secondary";
 
 export interface SplitState {

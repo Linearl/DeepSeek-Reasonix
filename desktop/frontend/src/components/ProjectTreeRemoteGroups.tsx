@@ -4,7 +4,7 @@ import { Plus, Server, Square, XCircle } from "lucide-react";
 import { app, onRemoteTabOpened, onRemoteTabUpdated } from "../lib/bridge";
 import { formatActionError } from "../lib/actionErrors";
 import { runtimeStateStore, selectRuntime, type RuntimeProjection } from "../lib/runtimeStateStore";
-import type { Translator } from "../lib/i18n";
+import { t, type Translator } from "../lib/i18n";
 import type { ProjectNode, RemoteServerView, RemoteSessionView, RemoteTabRefView } from "../lib/types";
 import type { ToastContextValue } from "../lib/toast";
 import { loadRemoteSessionCache, removeRemoteSessionCache, saveRemoteSessionCache } from "../lib/remoteSessionCache";
@@ -191,9 +191,11 @@ export function useRemoteProjectGroups(
     ref: RemoteTabRefView,
     opts?: { newSession?: boolean; sessionName?: string; sessionPath?: string; sessionTitle?: string; focus?: boolean },
   ) => {
-    const key = remoteProjectKey(ref);
-    if (opening.current.has(key)) return;
-    opening.current.add(key);
+    // Only creating a blank is non-idempotent. Session changes in the same
+    // remote project must reach the navigation queue in the user's order.
+    const key = !opts?.focus && !opts?.sessionName && !opts?.sessionPath ? remoteProjectKey(ref) : undefined;
+    if (key && opening.current.has(key)) return;
+    if (key) opening.current.add(key);
     try {
       const outcome = await navigateRemote(ref,
         opts?.focus ? {} : opts?.sessionName || opts?.sessionPath
@@ -203,9 +205,9 @@ export function useRemoteProjectGroups(
       if (outcome.status === "failed") throw outcome.error;
       if (!opts?.focus) setRevision((current) => current + 1);
     } catch (error) {
-      showToast(formatActionError("action.remoteSessionOpen", error), "error");
+      showToast(formatActionError("action.remoteSessionOpen", error) + " " + t("remote.tree.retryHint"), "error");
     } finally {
-      opening.current.delete(key);
+      if (key) opening.current.delete(key);
     }
   }, [navigateRemote, showToast]);
 

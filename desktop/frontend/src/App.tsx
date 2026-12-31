@@ -112,6 +112,7 @@ import { publishNavigationIntent } from "./lib/useNavigationIntentFence";
 import { consumedGuidanceIdsFromItems } from "./lib/composerInboxQueue";
 import { OPEN_CONTEXT_OVERVIEW_EVENT } from "./lib/contextGaugePopup";
 import { RemoteNavigationContext, type RemoteNavigationCommand } from "./lib/remoteNavigationCommands";
+import { captureRemoteForeground } from "./lib/useRemoteTabSwitch";
 import type { CommandOutcome } from "./lib/commandOutcome";
 import { useController, mergeSubagentLiveProgressMaps, subscribeSubagentLiveStore, subagentLiveStoreSnapshot, type Item, type SendTurnOutcome } from "./lib/useController";
 import { describeResendOutcome } from "./lib/resendFeedback";
@@ -223,7 +224,7 @@ const SessionMonitorPanel = lazy(() =>
   import("./components/SessionMonitorPanel").then((m) => ({ default: m.SessionMonitorPanel })),
 );
 import { SessionWallBoundary } from "./components/SessionWallBoundary";
-import { effectiveSplitTier, loadSplitPreviewTier, persistSplitPreviewTier, splitPreviewTierFromPointer, SPLIT_PREVIEW_TIERS, setSplitPaneTitle, setSplitViewEnabled, type SplitPreviewTier } from "./lib/splitView";
+import { canOpenSplit, effectiveSplitTier, loadSplitPreviewTier, persistSplitPreviewTier, splitPreviewTierFromPointer, SPLIT_PREVIEW_TIERS, setSplitPaneTitle, setSplitViewEnabled, type SplitPreviewTier } from "./lib/splitView";
 import { ContextMenu, contextMenuPointFromEvent, type ContextMenuItem, type ContextMenuPoint } from "./components/ContextMenu";
 import { reportFrontendLog } from "./lib/frontendLog";
 import { restoreComposerFocus } from "./lib/composerFocus";
@@ -499,7 +500,7 @@ import { createPointerResizeLifecycle, createRafResizeUpdater } from "./lib/resi
 import { defaultShortcutCombo, formatShortcutCombo, useGlobalShortcut } from "./lib/keyboardShortcuts";
 import { shouldIgnoreFindShortcutTarget } from "./lib/transcriptFind";
 import { useWarmTerminalPanel } from "./lib/useWarmTerminalPanel";
-import { topicShortcutIndexFromEvent, useTopicShortcuts, type TopicShortcutEntry } from "./lib/topicShortcuts";
+import { useTopicShortcuts } from "./lib/topicShortcuts";
 import { composerDraftKeyForTab } from "./lib/composerDraftKey";
 import { setMimoTtsEnabled } from "./lib/mimoTtsPreference";
 // tl2432: the real-entry push for the cache-tuning budgets + residency policy
@@ -729,7 +730,7 @@ type DesktopNavigationIntent =
   | { kind: "isolated-worktree"; workspaceRoot: string }
   | { kind: "sidebar-im"; connection: SidebarImConnection }
   | { kind: "resume-session"; session: SessionMeta }
-  | { kind: "remote-project"; remote: RemoteTabRefView; options: RemoteTabOpenOptions; remoteOutcome?: RemoteNavigationOutcomeSlot };
+  | { kind: "remote-project"; remote: RemoteTabRefView; options: RemoteTabOpenOptions; remoteOutcome?: RemoteNavigationOutcomeSlot; foregroundCurrent: () => boolean };
 type DesktopNavigationInput = DesktopNavigationIntent & { navigationIntentSeq: number };
 type PendingDesktopNavigationRequest = PendingNavigationRequest<DesktopNavigationInput>;
 type SidebarImConnectionDetailProps = {
@@ -1002,7 +1003,7 @@ export default function App() {
   const [recentClosedTabs, setRecentClosedTabs] = useState<RecentClosedTab[]>([]);
   // Split view (task 70). Closed by default: while secondaryTabId is null the layout
   // renders exactly one transcript, byte-for-byte as before.
-  const { splitState, splitTarget, setSplitTarget, toggleSplit, onTabClosed } = useSplitView();
+  const { splitState, splitTarget, setSplitTarget, toggleSplit, onTabClosed } = useSplitView(tabMetas, activeTabId);
   // Task 70-5: the topicbar shows one title per pane. The secondary pane's title
   // travels through the split store (the topicbar sits under the shell and does not
   // receive the split state).
@@ -4144,13 +4145,16 @@ export default function App() {
   // activation around it.
   const tabSwitchSeqRef = useRef(0);
   const tabSwitchRunningRef = useRef(false);
-  const tabSwitchPendingRef = useRef<PendingNavigationRequest<{ tabId: string; optimisticTab?: TabMeta; navigationIntentSeq: number }> | null>(null);
+  const tabSwitchPendingRef = useRef<PendingNavigationRequest<{
+    tabId: string; optimisticTab?: TabMeta; navigationIntentSeq: number; foregroundCurrent?: () => boolean;
+  }> | null>(null);
   const enterChatViewForTabNavigation = useCallback(() => {
     enterConversation();
   }, [enterConversation]);
   const enqueueTabSwitch = useCallback(
     (tabId: string, optimisticTab?: TabMeta): Promise<void> => {
-      enterChatViewForTabNavigation();
+      const foregroundCurrent = optimisticTab?.remote ? captureRemoteForeground() : undefined;
+      if (!optimisticTab?.remote) enterChatViewForTabNavigation();
       // Claim the shared navigation epoch at click time, before this request
       // can wait behind an older tab switch. That immediately invalidates any
       // in-flight blank/topic completion from a previous user intent.
@@ -4170,11 +4174,23 @@ export default function App() {
       if (masked) beginNavigationSurface(navigationIntentSeq);
       return enqueueNavigationRequest(
         { seqRef: tabSwitchSeqRef, runningRef: tabSwitchRunningRef, pendingRef: tabSwitchPendingRef },
-        { tabId, optimisticTab, navigationIntentSeq },
+        { tabId, optimisticTab, navigationIntentSeq, foregroundCurrent },
         async (request) => {
           try {
             if (!isNavigationIntentCurrent(request.navigationIntentSeq)) return;
-            await switchTab(request.tabId, request.optimisticTab, request.navigationIntentSeq);
+            if (request.optimisticTab?.remote) {
+              try {
+                if (!await switchRemoteTab(request.optimisticTab, request.navigationIntentSeq, request.foregroundCurrent)) return;
+              } catch (err) {
+                if (isNavigationIntentCurrent(request.navigationIntentSeq) && request.foregroundCurrent?.()) {
+                  showToast(formatActionError("action.tabSwitch", err), "error");
+                }
+                return;
+              }
+              enterChatViewForTabNavigation();
+            } else {
+              await switchTab(request.tabId, request.optimisticTab, request.navigationIntentSeq);
+            }
             if (!isNavigationIntentCurrent(request.navigationIntentSeq)) return;
             await refreshTabMetas(
               () => isNavigationIntentCurrent(request.navigationIntentSeq),
@@ -4186,7 +4202,7 @@ export default function App() {
         },
       );
     },
-    [beginNavigationSurface, enterChatViewForTabNavigation, isNavigationIntentCurrent, noteNavigationIntent, refreshTabMetas, settleNavigationSurface, switchTab],
+    [beginNavigationSurface, enterChatViewForTabNavigation, isNavigationIntentCurrent, noteNavigationIntent, refreshTabMetas, settleNavigationSurface, showToast, switchRemoteTab, switchTab],
   );
 
   const revealBackgroundRuntime = useCallback(async (tabId: string): Promise<void> => {
@@ -4234,10 +4250,12 @@ export default function App() {
       setTabRevealSignal((signal) => signal + 1);
       return;
     }
-    if (activeChannelTabIdState !== null) activateChannelTab(null);
-    if (activeSubagentReplayTabIdState !== null) activateSubagentReplayTab(null);
     const selected = tabMetas.find((tab) => tab.id === id);
-    setTabMetas((current) => current.map((tab) => ({ ...tab, active: tab.id === id })));
+    if (!selected?.remote) {
+      if (activeChannelTabIdState !== null) activateChannelTab(null);
+      if (activeSubagentReplayTabIdState !== null) activateSubagentReplayTab(null);
+      setTabMetas((current) => current.map((tab) => ({ ...tab, active: tab.id === id })));
+    }
     void enqueueTabSwitch(id, selected);
     setTabRevealSignal((signal) => signal + 1);
   }, [activeChannelTabIdState, activeSubagentReplayTabIdState, closeTransientOverlays, enqueueTabSwitch, tabMetas]);
@@ -4574,8 +4592,9 @@ export default function App() {
     // tl1441 ①：群聊 tab 无转录面（数据源是 channel 消息流），不参与分屏。
     // tl1953 r2：子代理回放 tab 同口径（纯读面伪实体，不进分屏机器）。
     if (isChannelTabId(tabId) || isSubagentReplayTabId(tabId)) return;
+    if (tabId !== splitTabId && !canOpenSplit(tabsWithReplay, chromeActiveTabId, tabId)) return;
     toggleSplit(tabId);
-  }, [toggleSplit]);
+  }, [chromeActiveTabId, splitTabId, tabsWithReplay, toggleSplit]);
   // One composer, three targets (task 70, B). "both" starts the two sends in the
   // same tick on purpose: an A/B comparison whose runs are staggered by an await is
   // not comparing the same thing.
@@ -5196,27 +5215,30 @@ export default function App() {
 
     try {
       if (request.kind === "remote-project") {
-        // B3 remote product fix: the mounted App tree supplies this intent's
-        // execution (the only RemoteNavigationContext Provider lives in the
-        // unmounted a141c4aa1 AppRuntimeView). Sequence mirrors
-        // desktopNavigationOwner's remote-project branch: fence -> bridge open
-        // -> seed -> remote switch -> reveal -> refresh, with the outcome
-        // handed back to the Provider command through the request slot.
+        // A host/workspace reuses its tab ID across topics. Publishing the new
+        // meta before focus succeeds would also mark that topic read.
         const outcome = request.remoteOutcome;
+        const current = () => latest() && request.foregroundCurrent();
         const superseded = () => { if (outcome) outcome.value = { status: "cancelled", reason: "superseded" }; };
         try {
           const token = await registeredNavigationIntent(request.navigationIntentSeq);
-          if (!latest() || !token) { superseded(); return; }
+          if (!current() || !token) { superseded(); return; }
           const openedTab = await app.OpenRemoteProjectTab(request.remote.hostId, request.remote.workspace, request.options);
-          if (!latest()) { superseded(); return; }
+          if (!current()) {
+            await reassertVisibleTabAfterStaleNavigation("remote-project", openedTab.id);
+            superseded();
+            return;
+          }
+          const activated = await switchRemoteTab(openedTab, request.navigationIntentSeq, current);
+          if (!activated || !latest()) { superseded(); return; }
+          enterConversation();
           seedActiveTabMeta(openedTab);
-          await switchRemoteTab(openedTab, request.navigationIntentSeq);
-          if (!latest()) { superseded(); return; }
           setTabRevealSignal((signal) => signal + 1);
           setTranscriptRevealSignal((signal) => signal + 1);
           await refreshLatestTabMetas();
           if (outcome) outcome.value = { status: "completed", value: openedTab };
         } catch (err) {
+          if (!current()) { superseded(); return; }
           console.warn("remote navigation failed", err);
           if (outcome) outcome.value = { status: "failed", error: err };
         }
@@ -5353,7 +5375,7 @@ export default function App() {
         showToast(err?.message || String(err));
       }
     }
-  }, [activateTopic, createIsolatedWorktree, ensureBlankSurface, ensureBlankTab, isNavigationIntentCurrent, openChannelSession, openGlobalTab, openProjectTab, openTopicSession, refreshHistoryView, resumeSession, seedActiveTabMeta, showToast, singleSurfaceLayout, t]);
+  }, [activateTopic, createIsolatedWorktree, ensureBlankSurface, ensureBlankTab, enterConversation, isNavigationIntentCurrent, openChannelSession, openGlobalTab, openProjectTab, openTopicSession, reassertVisibleTabAfterStaleNavigation, refreshHistoryView, registeredNavigationIntent, resumeSession, seedActiveTabMeta, showToast, singleSurfaceLayout, switchRemoteTab, t]);
 
   const enqueueNavigationWithIntent = useCallback((input: DesktopNavigationIntent, navigationIntentSeq: number): Promise<void> => {
     beginNavigationSurface(navigationIntentSeq);
@@ -5405,13 +5427,12 @@ export default function App() {
   // resolves as cancelled — consumers already treat that as a silent return,
   // same as the notReady default.
   const openRemoteProjectCommand = useCallback<RemoteNavigationCommand>(async (remote, options) => {
-    // Mirror startRemoteNavigation: reveal the chat surface before executing.
-    enterConversation();
+    const foregroundCurrent = captureRemoteForeground();
     const navigationIntentSeq = noteNavigationIntent();
     const remoteOutcome: RemoteNavigationOutcomeSlot = {};
-    await enqueueNavigationWithIntent({ kind: "remote-project", remote, options, remoteOutcome }, navigationIntentSeq);
+    await enqueueNavigationWithIntent({ kind: "remote-project", remote, options, remoteOutcome, foregroundCurrent }, navigationIntentSeq);
     return remoteOutcome.value ?? { status: "cancelled", reason: "superseded" };
-  }, [enterConversation, noteNavigationIntent, enqueueNavigationWithIntent]);
+  }, [noteNavigationIntent, enqueueNavigationWithIntent]);
 
   const openBlankSession = useCallback((scope: string, workspaceRoot: string): Promise<void> =>
     enqueueNavigation({ kind: "blank", scope, workspaceRoot: scope === "project" ? workspaceRoot : "" }),
@@ -5776,30 +5797,8 @@ export default function App() {
   }, []);
 
   // --- Topic shortcut navigation (Cmd/Ctrl+1-9) ---
-  const visibleTopicsRef = useRef<TopicShortcutEntry[]>([]);
-  const handleVisibleTopicsChange = useCallback((topics: TopicShortcutEntry[]) => {
-    visibleTopicsRef.current = topics;
-  }, []);
-  const handleNavigateTopic = useCallback((entry: TopicShortcutEntry) => {
-    void handleOpenTopic(entry.scope, entry.workspaceRoot, entry.topicId, entry.sessionPath);
-  }, [handleOpenTopic]);
-  const { showBadges: showTopicBadges } = useTopicShortcuts(!sidebarCollapsed && !managementActive, desktopPlatform);
-
-  // Register Cmd/Ctrl+1-9 shortcuts for topic navigation
-  useEffect(() => {
-    if (sidebarCollapsed || managementActive) return;
-    const onKeydown = (event: globalThis.KeyboardEvent) => {
-      const idx = topicShortcutIndexFromEvent(event, desktopPlatform);
-      if (idx === null) return;
-      event.preventDefault();
-      const topics = visibleTopicsRef.current;
-      if (idx < topics.length) {
-        handleNavigateTopic(topics[idx]);
-      }
-    };
-    document.addEventListener("keydown", onKeydown);
-    return () => document.removeEventListener("keydown", onKeydown);
-  }, [sidebarCollapsed, managementActive, desktopPlatform, handleNavigateTopic]);
+  const { showBadges: showTopicBadges, onVisibleTopicsChange: handleVisibleTopicsChange } =
+    useTopicShortcuts(!sidebarCollapsed && !managementActive, desktopPlatform);
 
   // tl 1101：命令面板升级为「搜索 + 工作台」——宫格保持（用户明确「图墙比线性
   // 菜单美观、能放更多内容」），按功能重新分 5 组（会话 / 设置与偏好 / 工具与
@@ -6565,6 +6564,7 @@ export default function App() {
 
           <section className="sidebar__section sidebar__section--projects">
             <Suspense fallback={null}><ProjectTree
+                activeRemote={activeTab?.remote}
                 activeScope={activeTab?.scope}
                 activeWorkspaceRoot={activeTab?.workspaceRoot}
                 activeTopicId={activeTab?.topicId}
@@ -6805,7 +6805,7 @@ export default function App() {
                   prefetchTerminal={prefetchTerminalPanel}
                   openSessionSummary={() => setTasksOpen((open) => open ? false : "session")}
                   tasksOpen={Boolean(tasksOpen)}
-                  activeTab={activeTab ? { id: activeTab.id, scope: activeTab.scope, topicId: activeTab.topicId, sessionPath: activeTab.sessionPath, topicTitle: activeTab.topicTitle } : undefined}
+                  activeTab={activeTab}
                   logDirectory={topicbarLogDirectory}
                   surfaceView={
                     trajectoryViewEnabled && Boolean(activeTabId) && !activeTab?.remote && !sidebarImDetailConnection

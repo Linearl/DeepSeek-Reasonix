@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { Archive, Check, CheckCheck, ChevronDown, ChevronRight, ClipboardPen, Pencil, Plus, Folder, FolderPlus, Search, BriefcaseBusiness, Copy, FolderOpen, XCircle, FileJson, FileText, ListChecks, ListCollapse, ListRestart, MessageSquare, Pin, MoreHorizontal, GitBranch, Snowflake, Sparkles, Cloud, SwatchBook, FolderInput, Filter, Server, Settings2 } from "lucide-react";
@@ -21,6 +21,7 @@ export * from "../lib/projectTreeTopic";
 import { arrangeClassicProjectTree, arrangeWorkbenchTree, classicTopicWindow, CLASSIC_TOPIC_PREVIEW_LIMIT, projectTreeBodyState, projectTreeWithoutBuiltinWorkspaceNodes, splitPinnedProjectTree, type PinnedTreeSections } from "../lib/projectTreePresentation";
 export * from "../lib/projectTreePresentation";
 import type { ExternalOpenersView, ProjectNode, ProjectTreeChangedV2, SessionCatalogStatus, SessionGroup } from "../lib/types";
+import { isRemoteTopicId } from "../lib/sessionIdentity";
 import { topicActivityTime } from "../lib/session";
 import { useT, type Translator } from "../lib/i18n";
 import { requestTopicVersions } from "../lib/sessionRecoveryVersionHostBridge";
@@ -257,7 +258,7 @@ export function ProjectTree({
   activeScope,
   activeWorkspaceRoot,
   activeTopicId,
-  activeSessionPath,
+  activeSessionPath: selectedSessionPath,
   activeRemote,
   imTopicSources = {},
   variant = "classic",
@@ -281,6 +282,8 @@ export function ProjectTree({
   const t = useT();
   const { showToast } = useToast();
   const compactTopics = variant === "workbench";
+  const remoteActive = Boolean(activeRemote) || isRemoteTopicId(activeTopicId);
+  const activeSessionPath = remoteActive ? undefined : selectedSessionPath;
   const [tree, setTree] = useState<ProjectNode[]>([]);
   // Task 403 (upstream #10957→#10963): stays false until the first project-tree
   // read settles, so the sidebar paints a loading row instead of the "no
@@ -352,8 +355,8 @@ export function ProjectTree({
   const filterRef = useRef<HTMLDivElement>(null);
   const filterTriggerRef = useRef<HTMLButtonElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const topicIndexRef = useRef(0);
-  const visibleTopicsCollectorRef = useRef<TopicShortcutEntry[]>([]);
+  // ProjectTreeGroupRows may render twice under StrictMode. Count each visible row once.
+  const visibleTopics = new Map<ProjectNode, { index: number; open: TopicShortcutEntry }>();
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   // Fork (#9221): project colour filter. Only colourable project nodes carry a
   // colour, so the filter prunes the project itself rather than its topics.
@@ -1194,7 +1197,7 @@ export function ProjectTree({
       const trimmed = title.trim();
       if (!trimmed) return;
       setNewGroupOpen(false);
-      const root = activeWorkspaceRoot;
+      const root = remoteActive ? undefined : activeWorkspaceRoot;
       if (projectGroupsFromCatalog) {
         // Task 892-B ⑤: catalog mode — the write goes through the A-slice
         // host (op-log + reason=metadata v2 event re-pulls every window).
@@ -1215,7 +1218,7 @@ export function ProjectTree({
       setGroups(res.groups);
       if (root) setAssign((current) => moveProjectToGroup(current, root, res.group.id));
     },
-    [groups, activeWorkspaceRoot, projectGroupsFromCatalog, refreshProjectGroups],
+    [groups, activeWorkspaceRoot, remoteActive, projectGroupsFromCatalog, refreshProjectGroups],
   );
 
   // Task 827 ①: per-group-row context menu state. The menu itself renders
@@ -2224,7 +2227,7 @@ export function ProjectTree({
               icon: <CheckCheck size={13} />,
               label: t("projectTree.markRead"),
               onSelect: () => {
-                markAllRead(readActivityKeysInScope(treeWithRemoteSessions, openRequest.scope, openRequest.workspaceRoot));
+                markAllRead(readActivityKeysInScope(treeWithRemoteSessions, openRequest.scope, openRequest.workspaceRoot, node.remoteSession?.hostId));
                 closeMenu();
               },
             }]
@@ -2285,7 +2288,7 @@ export function ProjectTree({
         // 「对话名称」叶（复制行显示名，= 剥掉 ● 活动前缀的 label，与树上所见
         // 一致；disabled 同组口径 = 取值源缺失即置灰）；嵌套叶子点击后菜单
         // 自动关闭（ContextMenu 契约），无需再调 closeMenu。
-        ...(!node.remoteSession ? [{
+        ...(!node.remoteSession && !isRemoteTopicId(topicId) ? [{
           type: "submenu" as const,
           key: "copy-info",
           icon: <Copy size={13} />,
@@ -2397,17 +2400,28 @@ export function ProjectTree({
           </div>
         );
       }
-      const shortcutIndex = showShortcutBadges && isVisible && topicIndexRef.current < 9 ? topicIndexRef.current + 1 : 0;
-      if (shortcutIndex > 0) topicIndexRef.current++;
-      // Collect visible topics in render order for shortcut navigation
-      if (openRequest && isVisible) {
-        visibleTopicsCollectorRef.current.push({
-          scope: openRequest.scope,
-          workspaceRoot: openRequest.workspaceRoot,
-          topicId: openRequest.topicId,
-          sessionPath: openRequest.sessionPath,
-        });
+      const openRow = () => {
+        // A later shortcut supersedes a click still waiting for the double-click window.
+        if (clickTimerRef.current) {
+          clearTimeout(clickTimerRef.current.timer);
+          clickTimerRef.current = null;
+        }
+        const remote = node.remoteSession ?? remoteSessionActions.resolve(topicId);
+        if (remote ? !remote.hostId?.trim() || !remote.workspace?.trim() : isRemoteTopicId(topicId)) {
+          reportFrontendLog("project-tree", "remote session target missing", "open cancelled");
+          showToast(formatActionError("action.remoteSessionOpen", t("remote.tree.retryHint")), "error");
+          return;
+        }
+        // Remote reads follow the confirmed active topic in markActive above.
+        if (!openRemoteSessionNode(remote, openRemoteProject) && openRequest) {
+          markNodeRead(node);
+          onOpenTopic(openRequest.scope, openRequest.workspaceRoot, openRequest.topicId, openRequest.sessionPath);
+        }
+      };
+      if (isVisible && visibleTopics.size < 9 && !visibleTopics.has(node)) {
+        visibleTopics.set(node, { index: visibleTopics.size + 1, open: openRow });
       }
+      const shortcutIndex = showShortcutBadges && isVisible ? visibleTopics.get(node)?.index ?? 0 : 0;
       const topicDrag = organization.topicRow(node, section === "pinned" || isSessionNode || Boolean(query || menuNodeKey || editingTopic || dragProjectRoot || creatingProject) || Boolean(batchEntry));
       // tl 1267: --project-tree-drop-inset carries the row's own hierarchy
       // indent (the same value topic-main pads by) so the drop insertion
@@ -2459,8 +2473,6 @@ export function ProjectTree({
                 toggleBatchTopic(batchEntry.topicId);
                 return;
               }
-              const remote = node.remoteSession ?? remoteSessionActions.resolve(topicId);
-              if (!openRequest && !remote) return;
               const nextClick = { rowKey: key, canRename: !isSessionNode };
               const pending = clickTimerRef.current;
               if (pending !== null) {
@@ -2468,13 +2480,7 @@ export function ProjectTree({
                 clickTimerRef.current = null;
                 if (projectTreeShouldSuppressOpenForRename(pending, nextClick)) return;
               }
-              const timer = setTimeout(() => {
-                if (clickTimerRef.current?.timer === timer) clickTimerRef.current = null;
-                markNodeRead(node);
-                if (!openRemoteSessionNode(remote, openRemoteProject) && openRequest) {
-                  onOpenTopic(openRequest.scope, openRequest.workspaceRoot, openRequest.topicId, openRequest.sessionPath);
-                }
-              }, 200);
+              const timer = setTimeout(openRow, 200);
               clickTimerRef.current = { ...nextClick, timer };
             }}
             onKeyDown={(event) => {
@@ -2646,9 +2652,11 @@ export function ProjectTree({
     const colorTargetRoot = scope === "global" ? "" : projectPath;
     const projectLabel = node.label || (scope === "global" ? "Global" : "Untitled");
     const projectPinned = Boolean(node.pinned);
-    const projectActive = node.remote ? Boolean(activeRemote && remoteProjectKey(activeRemote) === remoteProjectKey(node.remote)) : activeScope === scope && (scope === "global" || activeWorkspaceRoot === node.root);
+    const projectActive = node.remote
+      ? Boolean(activeRemote && remoteProjectKey(activeRemote) === remoteProjectKey(node.remote))
+      : !remoteActive && activeScope === scope && (scope === "global" || activeWorkspaceRoot === node.root);
     const projectMenuOpen = menuProject?.key === key;
-    const activeTopicInProject = Boolean(activeTopicId) && activeScope === scope && (scope === "global" || activeWorkspaceRoot === projectRoot);
+    const activeTopicInProject = !node.remote && projectActive && Boolean(activeTopicId);
     const sourceProjectNode = tree.find((candidate) => scope === "global"
       ? candidate.kind === "global_folder"
       : candidate.kind === "project" && candidate.root === projectRoot);
@@ -3015,7 +3023,7 @@ export function ProjectTree({
         disabled: !activeTopicInProject || !activeTopicId || activeTopicArchiveBlocked || Boolean(activeTopicId && trashingTopics.has(activeTopicId)),
         danger: true,
         onSelect: () => {
-          if (!activeTopicId) return;
+          if (!activeTopicInProject || !activeTopicId) return;
           // tl1367 line 1: same first-click occupancy preflight as the row
           // menu; the active tab's session path represents the topic here.
           if (confirmArchiveTarget === activeTopicArchiveTarget) void trashTopicForceableAny(activeTopicId);
@@ -3894,15 +3902,11 @@ export function ProjectTree({
     <div className="project-tree__empty project-tree__loading" role="status">{t("projectTree.readingFolders")}</div>
   );
 
-  // Report visible topics to parent after render so shortcuts match sidebar order.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    onVisibleTopicsChange?.(visibleTopicsCollectorRef.current);
+  useLayoutEffect(() => {
+    onVisibleTopicsChange?.(Array.from(visibleTopics.values(), row => row.open));
+    return () => onVisibleTopicsChange?.([]);
   });
 
-  // Reset topic index counter and visible topics collector before each render.
-  topicIndexRef.current = 0;
-  visibleTopicsCollectorRef.current = [];
   const catalogNotice = sessionCatalogNotice(catalogStatus);
   // 703: repair waves claim their rows for a few hundred ms; a status poll
   // landing inside a wave must not paint "正在修复历史记录"/"历史记录稍后重试"

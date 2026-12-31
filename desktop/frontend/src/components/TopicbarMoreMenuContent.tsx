@@ -26,6 +26,7 @@ import { app as desktopApp } from "../lib/bridge";
 import { useToast } from "../lib/toast";
 import { OpenerIcon, openWorkspaceWithOpener, type ExternalOpenerBridge } from "./ExternalOpener";
 import type { ExternalOpenerView, TabMeta } from "../lib/types";
+import { isRemoteTopicId } from "../lib/sessionIdentity";
 
 // tl 1119+1120：在 tl 1100「topicbar 右侧只剩 …」的基础上，把会话更多菜单一级
 // 收敛为 7 项：会话摘要 / 复制和导出 ▸ / 会话视图 ▸ / 改动 / 终端 / 打开方式 ▸ 。
@@ -59,7 +60,7 @@ export interface TopicbarMoreMenuContentProps {
   onCopied: () => void;
   /** 当前会话 tab（复制 ▸ 与打开方式 ▸ 都按它取值；缺失时对应二级项退化为空）。
    *  tl1832：补 topicTitle——「对话名称」叶的取值源（重命名草稿同字段，即会话显示名）。 */
-  activeTab?: Pick<TabMeta, "id" | "scope" | "topicId" | "sessionPath" | "topicTitle">;
+  activeTab?: Pick<TabMeta, "id" | "scope" | "topicId" | "sessionPath" | "topicTitle" | "remote">;
   /** 日志目录（复制 ▸ 的「日志路径」，由装配层给出）。 */
   logDirectory?: string;
   /** 转录|轨迹 视图（任务 704 的能力移入菜单；缺失时这两项不渲染）。 */
@@ -282,6 +283,7 @@ export function TopicbarMoreMenuContent({
     onCopied();
   };
 
+  const sessionId = activeTab?.remote || isRemoteTopicId(activeTab?.topicId) ? "" : activeTab?.topicId?.trim() ?? "";
   const copyInfoValue = async (value: string) => {
     if (!value) return;
     await writeClipboardText(value);
@@ -408,8 +410,8 @@ export function TopicbarMoreMenuContent({
               className="topicbar__more-submenu-item"
               type="button"
               role="menuitem"
-              disabled={!activeTab}
-              onClick={() => closeAndRun(() => { void copyInfoValue(activeTab?.topicId || activeTab?.id || ""); })}
+              disabled={!sessionId}
+              onClick={() => closeAndRun(() => { void copyInfoValue(sessionId); })}
             >
               <FileJson size={13} />
               <span>{t("topicBar.copySessionId")}</span>
