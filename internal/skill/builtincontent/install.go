@@ -19,12 +19,7 @@ import (
 // parallel worktree dev require the cross-session collaboration switch.
 // ll-fork-guide replaces the builtin-only reasonix-fork-guide (task 430);
 // ll-update ships with scripts/switch-version.sh (task 430).
-<<<<<<< HEAD
-var ShippedPlaybookNames = []string{"deep-research", "data-analytics", "memory-search", "collect_issues", "ll-iteration-intake", "ll-iteration-plan", "ll-iteration-dev", "ll-iteration-audit-fix", "ll-iteration-review", "ll-zcode-collaboration", "ll-fork-guide", "ll-update", "ll-tasklist-management", "react-best-practices", "feature-boundary-planner", "dogfood"}
-=======
-var ShippedPlaybookNames = []string{"deep-research", "data-analytics", "memory-search", "collect_issues", "ll-iteration-intake", "ll-iteration-plan", "ll-iteration-dev", "ll-iteration-audit-fix", "ll-iteration-review", "ll-zcode-collaboration", "ll-fork-guide", "ll-update", "react-best-practices", "feature-boundary-planner", "dogfood", "rx-ui-acceptance"}
->>>>>>> 9d70d6a42d
-
+var ShippedPlaybookNames = []string{"deep-research", "data-analytics", "memory-search", "collect_issues", "ll-iteration-intake", "ll-iteration-plan", "ll-iteration-dev", "ll-iteration-audit-fix", "ll-iteration-review", "ll-zcode-collaboration", "ll-fork-guide", "ll-update", "ll-tasklist-management", "react-best-practices", "feature-boundary-planner", "dogfood", "rx-ui-acceptance"}
 // renamedSkills maps retired user-dir skill names to their shipped replacement
 // (task 430; parallel-worktree-dev re-pointed to ll-iteration-dev by task 708).
 // On install, an old-name directory whose replacement is missing is removed so
@@ -87,7 +82,6 @@ func InstallToUserDir(destDir string) (InstallResult, error) {
 			result.Installed = append(result.Installed, name)
 		} else {
 			result.Skipped = append(result.Skipped, name)
-<<<<<<< HEAD
 			if name == "ll-tasklist-management" {
 				tasklistErr = checkTasklistScripts(filepath.Dir(target))
 			}
@@ -99,8 +93,6 @@ func InstallToUserDir(destDir string) (InstallResult, error) {
 				result.Installed = append(result.Installed, name)
 			}
 			continue
-=======
->>>>>>> 9d70d6a42d
 		}
 	}
 	return result, tasklistErr

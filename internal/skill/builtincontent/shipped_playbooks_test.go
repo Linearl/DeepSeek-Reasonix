@@ -40,12 +40,9 @@ func TestShippedPlaybooksAreEmbedded(t *testing.T) {
 		"ll-zcode-collaboration",
 		"ll-update",
 		"ll-workflow-core",
-<<<<<<< HEAD
 		"ll-cdp-reasonix-debug",
 		"ll-tasklist-management",
-=======
 		"rx-ui-acceptance",
->>>>>>> 9d70d6a42d
 		"ll-memory-distill",
 		"react-best-practices",
 		"feature-boundary-planner",

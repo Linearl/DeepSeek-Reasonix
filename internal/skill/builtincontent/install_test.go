@@ -18,11 +18,7 @@ func TestInstallToUserDirWritesShippedPlaybooks(t *testing.T) {
 	if len(res.Installed) != 16 {
 		t.Fatalf("installed = %v, want sixteen playbooks", res.Installed)
 	}
-<<<<<<< HEAD
-	for _, name := range []string{"deep-research", "data-analytics", "memory-search", "collect_issues", "ll-iteration-intake", "ll-iteration-plan", "ll-iteration-dev", "ll-iteration-audit-fix", "ll-iteration-review", "ll-zcode-collaboration", "ll-fork-guide", "ll-update", "ll-tasklist-management", "react-best-practices", "feature-boundary-planner", "dogfood"} {
-=======
-	for _, name := range []string{"deep-research", "data-analytics", "memory-search", "collect_issues", "ll-iteration-intake", "ll-iteration-plan", "ll-iteration-dev", "ll-iteration-audit-fix", "ll-iteration-review", "ll-zcode-collaboration", "ll-fork-guide", "ll-update", "react-best-practices", "feature-boundary-planner", "dogfood", "rx-ui-acceptance"} {
->>>>>>> 9d70d6a42d
+for _, name := range []string{"deep-research", "data-analytics", "memory-search", "collect_issues", "ll-iteration-intake", "ll-iteration-plan", "ll-iteration-dev", "ll-iteration-audit-fix", "ll-iteration-review", "ll-zcode-collaboration", "ll-fork-guide", "ll-update", "ll-tasklist-management", "react-best-practices", "feature-boundary-planner", "dogfood", "rx-ui-acceptance"} {
 		path := filepath.Join(dir, name, "SKILL.md")
 		raw, err := os.ReadFile(path)
 		if err != nil {
@@ -82,7 +78,6 @@ func TestInstallToUserDirWritesShippedPlaybooks(t *testing.T) {
 	}
 }
 
-<<<<<<< HEAD
 func TestInstallTasklistBundle(t *testing.T) {
 	const name = "ll-tasklist-management"
 	dir := t.TempDir()
@@ -175,7 +170,6 @@ func TestInstallTasklistPreservesPartialCopies(t *testing.T) {
 				}
 			}
 		})
-=======
 func TestInstallRXUIAcceptancePreservesUserFiles(t *testing.T) {
 	dir := t.TempDir()
 	const name = "rx-ui-acceptance"
@@ -280,7 +274,6 @@ func TestInstallRXUIAcceptanceSkipsExistingScriptsOnlyDir(t *testing.T) {
 	}
 	if raw, err := os.ReadFile(script); err != nil || string(raw) != "local" {
 		t.Fatalf("local script changed or missing: %v", err)
->>>>>>> 9d70d6a42d
 	}
 }
 
