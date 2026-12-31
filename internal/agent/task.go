@@ -23,8 +23,8 @@ import (
 	"reasonix/internal/sandbox"
 	"reasonix/internal/subagentmailbox"
 	"reasonix/internal/textutil"
-	"reasonix/internal/turntrace"
 	"reasonix/internal/tool"
+	"reasonix/internal/turntrace"
 	"reasonix/internal/workspacelease"
 )
 
@@ -1197,15 +1197,11 @@ func (t *restrictedCapabilityProxy) ResolveCall(ctx context.Context, args json.R
 	if err := t.check(args); err != nil {
 		return tool.ResolvedCall{}, err
 	}
+	ctx, action := t.searchContext(ctx, args)
 	rc, err := t.resolver.ResolveCall(ctx, args)
 	if err != nil {
 		return rc, err
 	}
-	var p struct {
-		Action string `json:"action"`
-	}
-	_ = json.Unmarshal(args, &p)
-	action := strings.ToLower(strings.TrimSpace(p.Action))
 	if rc.SkipExecute {
 		switch action {
 		case "list":
@@ -1221,15 +1217,12 @@ func (t *restrictedCapabilityProxy) Execute(ctx context.Context, args json.RawMe
 	if err := t.check(args); err != nil {
 		return "", err
 	}
+	ctx, action := t.searchContext(ctx, args)
 	out, err := t.Tool.Execute(ctx, args)
 	if err != nil {
 		return out, err
 	}
-	var p struct {
-		Action string `json:"action"`
-	}
-	_ = json.Unmarshal(args, &p)
-	switch strings.ToLower(strings.TrimSpace(p.Action)) {
+	switch action {
 	case "list":
 		return filterCapabilityListResult(out, t.servers), nil
 	case "search":
