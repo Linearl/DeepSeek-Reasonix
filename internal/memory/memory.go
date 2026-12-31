@@ -2,6 +2,7 @@ package memory
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -88,10 +89,41 @@ func FingerprintFor(opts Options) string {
 	return base
 }
 
+// LoadForBoot shares the pinned scan with the initial snapshot only within
+// this call. A rewrite (including a partial failure) or concurrent edit
+// requires a fresh read. Bind the reuse token here, before later boot stages.
+func LoadForBoot(opts Options, pinnedDone func(error)) (*Set, string) {
+	store := StoreFor(opts.UserDir, opts.CWD)
+	before := FingerprintFor(opts)
+	start := time.Now()
+	all, uncertain := store.listAll()
+	scan := time.Since(start)
+	n, err := store.materializeLegacyPinned(all)
+	materialize := time.Since(start) - scan
+	if pinnedDone != nil {
+		pinnedDone(err)
+	}
+	current := FingerprintFor(opts)
+	reuse := uncertain == 0 && n == 0 && err == nil && before == current
+	slog.Info("memory: boot pinned scan", "facts", len(all), "scan_ms", scan.Milliseconds(),
+		"materialize_ms", materialize.Milliseconds(), "rewritten", n, "uncertain", uncertain, "reuse", reuse)
+	if !reuse {
+		if uncertain != 0 || err != nil {
+			current = ""
+		}
+		return Load(opts), current
+	}
+	return load(opts, &all), current
+}
+
 // Load discovers all memory for a session: the hierarchical docs and the
 // auto-memory index. It is best-effort and never errors — missing files just
 // mean less memory — so boot can call it unconditionally.
 func Load(opts Options) *Set {
+	return load(opts, nil)
+}
+
+func load(opts Options, scanned *[]Memory) *Set {
 	cwd := opts.CWD
 	if cwd == "" {
 		cwd = "."
@@ -105,12 +137,13 @@ func Load(opts Options) *Set {
 			InstructionDiagnostics: resolved.Diagnostics}
 	}
 	store := StoreFor(opts.UserDir, cwd)
-	// tl1193: read the store once. Standing guidance, the provider index, and
-	// (lazily) the recall pool all derive from this single listing — Load used
-	// to pay one scan inside pinnedGuidance, one ListAll for the shadow rule,
-	// and one ListAll for the index, and the memory_load segment was the boot
-	// prompt stage's largest suspect (859ms, tl1229 baseline).
-	all := store.ListAll()
+	// A completed scan may legitimately have found no facts.
+	var all []Memory
+	if scanned != nil {
+		all = *scanned
+	} else {
+		all = store.ListAll()
+	}
 	// tl1733: IndexFrom re-sorts its input in place, so the injection pipeline
 	// gets its own copy of the pool to render from.
 	pool := append([]Memory(nil), all...)

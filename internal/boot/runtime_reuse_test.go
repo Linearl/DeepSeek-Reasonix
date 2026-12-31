@@ -187,6 +187,7 @@ func first60(s string) string {
 func TestRuntimeAssemblyReuseStoreAppliesDisabledAndExcluded(t *testing.T) {
 	isolateConfigHome(t)
 	dir := robustTempDir(t)
+	writeFile(t, dir, ".git/HEAD", "ref: refs/heads/test\n")
 	t.Chdir(dir)
 	registerBootTokenProfileTestProvider()
 	setBootTokenProfileTestProvider(t, testutil.NewMock("reuse-filter", testutil.Turn{Text: "ok"}))
