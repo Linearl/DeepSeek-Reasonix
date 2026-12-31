@@ -144,6 +144,57 @@ func TestBashDeleteGateAllowsBoundedCleanup(t *testing.T) {
 	}
 }
 
+// TestDeleteGateInstallerOverwrite pins tl2621: the standard
+// `adb [-s serial] install -r <apk>` overwrite-install line — including the
+// dynamic-executable forms a session actually uses (`$ADB …`, `& $adb …`) —
+// must reach execution instead of being refused as a recursive delete
+// (shell.analysis_unknown), while every recursive-delete reading around the
+// same `install` token and the delete families themselves keep their refusal.
+func TestDeleteGateInstallerOverwrite(t *testing.T) {
+	shPS := sandbox.Shell{Kind: sandbox.ShellPowerShell, Path: powershellPath(t)}
+	shBash := bashShell()
+	root := t.TempDir()
+	b := deleteBash(shBash, root, nil)
+	for _, tc := range []struct {
+		shell  sandbox.Shell
+		label  string
+		source string
+		want   string // "" = no refusal
+	}{
+		{shBash, "bash", `adb -s e3ff9cf1 install -r app.apk`, ""},
+		{shBash, "bash", `$ADB -s e3ff9cf1 install -r app.apk`, ""},
+		{shBash, "bash", `"$ADB" install -r app.apk`, ""},
+		{shBash, "bash", `"$ADB" install -r -t app.apk`, ""},
+		{shPS, "pwsh", `adb -s e3ff9cf1 install -r C:\build\app.apk`, ""},
+		{shPS, "pwsh", `& $adb -s e3ff9cf1 install -r C:\build\app.apk`, ""},
+		{shBash, "bash", `"$X" -r install tree`, CodeShellAnalysisUnknown},
+		{shBash, "bash", `"$X" install -rf tree`, CodeShellAnalysisUnknown},
+		{shBash, "bash", `"$X" install -R tree`, CodeShellAnalysisUnknown},
+		{shBash, "bash", `"$X" install -r -f tree`, CodeShellAnalysisUnknown},
+		{shPS, "pwsh", `& $x -r install tree`, CodeShellAnalysisUnknown},
+		{shPS, "pwsh", `& $x install -Recurse tree`, CodeShellAnalysisUnknown},
+		{shPS, "pwsh", `& $x install -Force -r tree`, CodeShellAnalysisUnknown},
+		// 反例钉：真删除族口径不放松（tl2621 Non-goals）。
+		{shBash, "bash", `rm -rf ..`, CodeDestructiveTarget},
+		{shBash, "bash", `rm -rf "$HOME"`, CodeDeleteNonliteral},
+		{shPS, "pwsh", `Remove-Item -Recurse -Force ..`, CodeDestructiveTarget},
+		{shPS, "pwsh", `del /s /q ..`, CodeDestructiveTarget},
+	} {
+		t.Run(tc.label+"/"+tc.source, func(t *testing.T) {
+			err := b.refuseDestructiveDelete(t.Context(), tc.shell, tc.source)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("installer line refused: %v", err)
+				}
+				return
+			}
+			if code, ok := deleteRefusalCode(err); !ok || code != tc.want {
+				t.Fatalf("refusal = %v, want cause %s", err, tc.want)
+			}
+		})
+	}
+}
+
 // TestDeleteIncidentHomeSurvives is the positive end-to-end case for the exact
 // upstream incident: a failed assignment to the read-only $home variable
 // followed by `Remove-Item -Recurse -Force $home`. The command must be refused

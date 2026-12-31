@@ -106,6 +106,62 @@ func TestDeleteWrappers(t *testing.T) {
 	}
 }
 
+// TestAnalyzeRecursiveDeleteInstallerReplace pins the tl2621 installer-overwrite
+// reading: an unknown (dynamic) executable whose line carries a literal
+// `install` subcommand and `-r` only after it is the standard
+// `adb [-s serial] install -r <apk>` shape, not a recursive delete — the
+// extent must stay empty so the caller does not refuse it as a dynamic
+// delete. Every delete-provable reading stays intact: options before
+// `install`, recursion-shaped clusters (`-rf`/`-R`/`-rt`), delete-known
+// companions (`-f`, `-Recurse`, `--force`) and option-only vectors (no
+// `install` at all) keep the recursive-delete extent.
+func TestAnalyzeRecursiveDeleteInstallerReplace(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		ps   bool
+		want DeleteExtent
+	}{
+		// tl2621 正向：动态可执行名 + install 子命令 + -r 覆盖安装，不是递归删除。
+		{"", []string{"install", "-r", "app.apk"}, false, DeleteExtent{}},
+		{"", []string{"install", "-r", "app.apk"}, true, DeleteExtent{}},
+		{"", []string{"-s", "e3ff9cf1", "install", "-r", "app.apk"}, false, DeleteExtent{}},
+		{"", []string{"-s", "e3ff9cf1", "install", "-r", "app.apk"}, true, DeleteExtent{}},
+		{"", []string{"install", "-r", "-t", "app.apk"}, false, DeleteExtent{}},
+		{"", []string{"install", "--", "-r", "app.apk"}, false, DeleteExtent{}},
+		// 反例钉：递归删除形态不因 install 在场而放行。
+		{"", []string{"-r", "install", "tree"}, false, DeleteExtent{Targets: []string{"install", "tree"}, Recursive: true}},
+		{"", []string{"install", "-rf", "tree"}, false, DeleteExtent{Targets: []string{"install", "tree"}, Recursive: true}},
+		{"", []string{"install", "-R", "tree"}, false, DeleteExtent{Targets: []string{"install", "tree"}, Recursive: true}},
+		{"", []string{"install", "-rt", "tree"}, false, DeleteExtent{Targets: []string{"install", "tree"}, Recursive: true, UnknownOption: true}},
+		{"", []string{"install", "-r", "-f", "tree"}, false, DeleteExtent{Targets: []string{"install", "tree"}, Recursive: true}},
+		{"", []string{"install", "--recursive", "tree"}, false, DeleteExtent{Targets: []string{"install", "tree"}, Recursive: true}},
+		{"", []string{"install", "-Recurse", "tree"}, true, DeleteExtent{Targets: []string{"install", "tree"}, Recursive: true}},
+		{"", []string{"install", "-Force", "-r", "tree"}, true, DeleteExtent{Targets: []string{"install", "tree"}, Recursive: true}},
+		{"", []string{"install", "-ErrorAction", "Stop", "-r", "tree"}, true, DeleteExtent{Targets: []string{"install", "tree"}, Recursive: true}},
+		// 无 install 的向量保持原 fail-closed 读法（既有钉 903 不动）。
+		{"", []string{"-rec", "tree"}, true, DeleteExtent{Targets: []string{"tree"}, Recursive: true}},
+		{"", []string{"-rf", "tree"}, false, DeleteExtent{Targets: []string{"tree"}, Recursive: true}},
+	}
+	for _, tt := range tests {
+		t.Run("dyn/"+tt.name+"/"+joinDeleteArgs(tt.args), func(t *testing.T) {
+			if got := AnalyzeRecursiveDelete("", tt.args, tt.ps); !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("got %#v, want %#v", got, tt.want)
+			}
+		})
+	}
+	// 字面安装器（首词 adb）与字面删除族不受动态名路径影响。
+	if got := AnalyzeRecursiveDelete("adb", []string{"-s", "e3ff9cf1", "install", "-r", "app.apk"}, false); got.Recursive {
+		t.Fatalf("literal adb install -r became recursive: %#v", got)
+	}
+	if got := AnalyzeRecursiveDelete("adb", []string{"-s", "e3ff9cf1", "install", "-r", "app.apk"}, true); got.Recursive {
+		t.Fatalf("literal adb install -r became recursive in PowerShell: %#v", got)
+	}
+	if got := AnalyzeRecursiveDelete("rm", []string{"install", "-r", "tree"}, false); !got.Recursive {
+		t.Fatalf("literal rm with -r escaped the delete reading: %#v", got)
+	}
+}
+
 func joinDeleteArgs(args []string) string {
 	return strings.Join(args, " ")
 }

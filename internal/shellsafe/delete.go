@@ -38,11 +38,85 @@ func AnalyzeRecursiveDelete(name string, args []string, powerShell bool) DeleteE
 		return recursiveArgumentDelete(args, powerShell)
 	case "find":
 		return findDelete(args)
-	case "rm", "remove-item", "ri", "del", "erase", "rd", "rmdir", "":
+	case "rm", "remove-item", "ri", "del", "erase", "rd", "rmdir":
 		return directDelete(base, args, powerShell)
+	case "":
+		// 未知（动态）可执行名：install 子命令行是安装器的覆盖安装读法
+		// （tl2621 `adb [-s serial] install -r <apk>`，含 $ADB/& $adb 形态），
+		// 不是递归删除；其余形态维持 directDelete 的 fail-closed 读法。
+		if installerReplaceLine(args, powerShell) {
+			return DeleteExtent{}
+		}
+		return directDelete("", args, powerShell)
 	default:
 		return DeleteExtent{}
 	}
+}
+
+// installerReplaceLine reports whether args read as an installer/package
+// subcommand line (tl2621): a literal `install` token whose delete-shaped
+// risk sits only after it, where `-r` is the overwrite/replace flag
+// (`adb install -r <apk>`) and a delete binary would have consumed `install`
+// as its first target name before any `-r` could recurse. Precision rules:
+// options before `install` keep their delete reading (`x -r install tree` is
+// `rm -r install tree`); after `install`, exact `-r` is the installer flag
+// while recursion-shaped clusters (`-rf`, `-R`, `-rt`) and other delete-known
+// options (`-f`, `--force`, `-Recurse`) keep the delete reading; `--` ends
+// the option region for both grammars; options a delete binary would reject
+// (`-s serial`, `-t`, `--user`) are inert. Residual: an unknown executable
+// bound to a delete binary plus an installer-shaped line (`$x=rm; $x install
+// -r tree`) is textually indistinguishable from the installer and is allowed
+// — the same residual as hiding `-r` in a variable behind a literal installer.
+func installerReplaceLine(args []string, powerShell bool) bool {
+	installer := false
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if !installer {
+			switch arg {
+			case "--":
+				return false // `install` past -- is a positional target
+			case "install":
+				installer = true
+				continue
+			}
+			if strings.HasPrefix(arg, "-") {
+				neutral, consumed := installerNeutralOption(arg, args[i+1:], powerShell)
+				if !neutral {
+					return false
+				}
+				i += consumed
+			}
+			continue
+		}
+		if arg == "--" {
+			return true
+		}
+		if arg != "-r" && strings.HasPrefix(arg, "-") {
+			neutral, consumed := installerNeutralOption(arg, args[i+1:], powerShell)
+			if !neutral {
+				return false
+			}
+			i += consumed
+		}
+	}
+	return installer
+}
+
+// installerNeutralOption reports whether arg is inert for delete analysis in
+// the caller's shell grammar: unknown to the delete option sets AND not
+// recursion-shaped (tl2621). Such options cannot make the line a delete — a
+// delete binary would reject them and they carry no recursion reading
+// (`-s serial`, `-t`, `--user` are inert; `-r`, `-R`, `-rt`, `-f`,
+// `-Recurse`, `-ErrorAction` are not). consumed counts value tokens the
+// option swallows (PowerShell common-parameter values).
+func installerNeutralOption(arg string, rest []string, powerShell bool) (neutral bool, consumed int) {
+	var probe DeleteExtent
+	if powerShell {
+		consumed = powerShellDeleteOption(&probe, arg, rest)
+	} else {
+		posixDeleteOption(&probe, arg)
+	}
+	return probe.UnknownOption && !probe.Recursive, consumed
 }
 
 // recursiveArgumentDelete treats every argument as a possible nested command
