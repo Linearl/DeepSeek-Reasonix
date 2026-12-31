@@ -140,10 +140,8 @@ func (a *App) RenameSessionHead(path, headID, name string) error {
 // from the panel button.
 func (a *App) startupStartSessionHealthScan() {
 	if testing.Testing() {
-		// 测试二进制里 App 构造走完整启动序列，这条延迟 goroutine 会在其
-		// 测试结束后醒来，向后续用例捕获的 slog 吐异口径的 session reads
-		// 计数行（tl2599 读数用例全量包两次同位复现、单跑恒绿）。验证面
-		// 直接调 scanRecentSessionHealth，无需这条启动延迟扫描。
+		// 测试二进制不排这条延迟扫描：它会晚于用例醒来吐异口径计数行
+		// （tl2599 全量包两次同位复现）；验证面直调 scanRecentSessionHealth。
 		return
 	}
 	go func() {
@@ -290,10 +288,8 @@ func (a *App) ListSessionVersionGroups() ([]SessionVersionGroupView, error) {
 				continue
 			}
 			path := filepath.Join(dir, e.Name())
-			// tl1415 点9: 版本面板只列「活的会话本体」。recovery 副本文件
-			// (分支,不是本体)与已归档/已决议的版本(本体已归档)不再出现——
-			// 前者是另一条主线在本文面板里的幻影行,后者的本体已进回收站,
-			// 留着只会让用户对着一个不可恢复的入口点「切换/删除」。
+			// tl1415 点9: 版本面板只列「活的会话本体」。recovery 副本(分支非
+			// 本体)与已归档版本不再出现——前者是幻影行,后者的本体已进回收站。
 			if agent.LooksLikeRecoveryFilename(path) {
 				continue
 			}

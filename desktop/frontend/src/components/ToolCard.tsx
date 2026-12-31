@@ -370,10 +370,8 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
     setAppInstance((current) => current?.instanceToken === instanceToken ? null : current);
   }, []);
   const archivedWithoutFullData = Boolean(item.dataArchived && !fullData);
-  // tl1475: while this call's arguments are still streaming (partial dispatch,
-  // no full args yet), the pending card's args surface falls back to the
-  // backend-sampled head+tail excerpt so the body visibly fills as the model
-  // writes. Cleared the moment the full dispatch lands (args take over).
+  // tl1475: while this call's arguments are still streaming (partial dispatch, no full args yet), the pending card's args surface falls back to the
+  // backend-sampled head+tail excerpt so the body visibly fills as the model writes. Cleared the moment the full dispatch lands (args take over).
   const streamingPreview = item.status === "running" && !item.args && !fullData ? item.argsPreview || "" : "";
   const effectiveArgs = archivedWithoutFullData ? "" : (fullData?.args ?? (item.args || streamingPreview));
   const effectiveOutput = fullData?.output ?? item.output;
@@ -402,14 +400,12 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
     ? t("sources.noValid")
     : t("tool.searchResults", { n: searchVisibleCount });
   const isShellCard = Boolean(item.isShell || item.name === "bash" || execution);
-  // tl1613: the command block reads the raw command directly (never the
-  // description) so the two-layer card keeps "human title on the collapsed
-  // row, verbatim command in the expandable body".
+  // tl1613: the command block reads the raw command directly (never the description) so the two-layer card keeps "human title on the collapsed row,
+  // verbatim command in the expandable body".
   const shellCommand = isShellCard ? shellCommandOf(effectiveArgs) : "";
   const displayOutput = isWebSearch || toolOutputDuplicatesError(effectiveOutput, item.error) ? undefined : effectiveOutput;
-  // tl1438: a use_capability inspect output carries the machine schema layer
-  // (per-param rows derived from the engine's registered schema). Rendered as
-  // its own collapsible block above the raw output; the prose stays untouched.
+  // tl1438: a use_capability inspect output carries the machine schema layer (per-param rows derived from the engine's registered schema). Rendered as its
+  // own collapsible block above the raw output; the prose stays untouched.
   const inspectSchema = displayOutput ? capabilityInspectSchema(item.name, effectiveArgs, displayOutput) : undefined;
   const previewDiff = item.fileDiff?.diff ? item.fileDiff : undefined;
   const diffs = previewDiff || archivedWithoutFullData ? [] : diffsFor(item.name, effectiveArgs);
@@ -426,9 +422,8 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
     return () => setAppInstance(null);
   }, [item, tabId]);
 
-  // edit diffs are the point of the card, so they're shown inline; everything
-  // else folds its args/output away by default.  Open while running so the
-  // user sees progress; closed by default once settled.
+  // edit diffs are the point of the card, so they're shown inline; everything else folds its args/output away by default. Open while running so the user
+  // sees progress; closed by default once settled.
   const hasArchivedOnDemandBody = Boolean(item.dataArchived && tabId);
   const hasArgsOrOutput = !askPending && !previewDiff && diffs.length === 0 && (isWebSearch
     ? Boolean(effectiveArgs || searchVisibleCount || searchHiddenCount || searchSourcesMissing || searchSummary || hasArchivedOnDemandBody)
@@ -447,26 +442,22 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
     if (!open) setAppInstance(null);
   }, [open, item.id]);
 
-  // Register this shell card's toggle with the global ShellExpand context so
-  // Ctrl/Cmd+B can expand/collapse the most recent shell output. openRef keeps the
-  // registered closure flipping the current state, not a stale one.
+  // Register this shell card's toggle with the global ShellExpand context so Ctrl/Cmd+B can expand/collapse the most recent shell output. openRef keeps
+  // the registered closure flipping the current state, not a stale one.
   const shellExpand = useShellExpand();
   useEffect(() => {
     if (!isShellCard || !shellExpand) return;
     return shellExpand.register(item.id, () => setUserOpen(!openRef.current));
   }, [isShellCard, item.id, shellExpand]);
 
-  // Read-only "research" calls (read/grep/ls/glob/web_fetch) are hidden after
-  // completion so they don't clutter the transcript. During execution they still
-  // render so the user sees progress. tl2056: an unverified result is never
-  // quiet — the「结果待核验」face must stay visible on read-only calls too.
+  // Read-only "research" calls (read/grep/ls/glob/web_fetch) are hidden after completion so they don't clutter the transcript. During execution they still
+  // render so the user sees progress. tl2056: an unverified result is never quiet — the「结果待核验」face must stay visible on read-only calls too.
   const quiet =
     item.readOnly && item.name !== "web_search" && !hasNested && item.status !== "error" && item.status !== "stopped" && item.status !== "unverified";
 
   const duration = askPending ? "" : (item.status === "running" ? liveElapsed : (shellSummary || formatToolDuration(item.durationMs, t)));
-  // While the model is still streaming this call's arguments (partial
-  // dispatch), show the received volume as the live subject so a long
-  // write_file body reads as progress instead of a silent stall.
+  // While the model is still streaming this call's arguments (partial dispatch), show the received volume as the live subject so a long write_file body
+  // reads as progress instead of a silent stall.
   const streamingArgs = item.status === "running" && !item.args && (item.argChars ?? 0) > 0
     ? t("tool.receivingArgs", { chars: formatArgChars(item.argChars ?? 0) })
     : "";

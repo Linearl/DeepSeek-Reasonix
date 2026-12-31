@@ -30,10 +30,8 @@ func tl2599StateHome(t *testing.T) string {
 	home := t.TempDir()
 	t.Setenv("REASONIX_STATE_HOME", home)
 	t.Setenv("REASONIX_CREDENTIALS_STORE", "file")
-	// desktopTopicState 是包级惰性单例：扫描/重放路径一经触达就按本测试的
-	// state home 打开 topic-state-v1.sqlite，句柄跨用例残留会让 t.TempDir
-	// 清理报「被另一进程占用」并判红（全量包三次同位复现，单跑时 finalizer
-	// 恰好赶在清理前释放而假绿）。每测收尾显式关闭，scope 惰性重开无碍。
+	// desktopTopicState 是包级惰性单例：句柄跨用例残留会让 t.TempDir 清理
+	// 报占用判红（全量包三次同位复现；单跑 finalizer 恰先释放=假绿）。
 	t.Cleanup(desktopTopicState.Close)
 	return home
 }

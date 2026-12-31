@@ -202,10 +202,8 @@ func TestTl1643AutopilotGoalResumeInjectionRendersWithoutTabSwitch(t *testing.T)
 		t.Fatalf("goal resume prompt must render via the history conversion without a tab switch, rows = %d", len(rows))
 	}
 
-	// 异步尾等落定：resume 回合的读侧游标发布（.events-cursor.json 原子写）
-	// 与最后落盘可能晚于断言返回，与 t.TempDir 清理赛跑会让 RemoveAll 撞上
-	// 新写文件报 directory is not empty（968b 起同位复现）。等游标尺寸连续
-	// 稳定（4×50ms）或 2s 到顶再交还目录。
+	// 异步尾等落定：游标发布/落盘可能晚于断言返回，与 TempDir 清理赛跑报
+	// directory is not empty（968b 起同位复现）。等游标尺寸 4×50ms 稳定或 2s。
 	cursor := filepath.Join(dir, "tl1606-session.events-cursor.json")
 	deadline := time.Now().Add(2 * time.Second)
 	prev := int64(-1)
