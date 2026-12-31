@@ -216,6 +216,7 @@ func (t *TaskTool) runBackgroundProfileSpec(ctx context.Context, spec ProfileExe
 		JobLogPath:     jm.JobArtifactPathForSession(jobs.SessionFromContext(ctx), job.ID),
 		RefLine:        FormatSubagentReference(run),
 	})
+	markSubagentDetached(ctx)
 	return receipt, job.ID, nil, true
 }
 
@@ -342,12 +343,13 @@ func (t *TaskTool) collectBoundedForeground(ctx context.Context, jm *jobs.Manage
 	receipt := formatAutoBackgroundReceipt(autoBackgroundReceipt{
 		JobID:          jobID,
 		Label:          textutil.First(spec.Task.Description, spec.Worker.Name, "task"),
-		Rounds:         t.dispatch.fgAutoBackgroundRounds,
+		Rounds:         trk.toolCallCount(),
 		AgentID:        run.effectiveAgentID(),
 		TranscriptPath: run.transcriptPath(),
 		JobLogPath:     jm.JobArtifactPathForSession(session, jobID),
 		RefLine:        FormatSubagentReference(run),
 	})
+	markSubagentDetached(ctx)
 	return receipt, nil
 }
 
@@ -417,7 +419,7 @@ type autoBackgroundReceipt struct {
 
 func formatAutoBackgroundReceipt(r autoBackgroundReceipt) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Auto-backgrounded foreground task %q (%s) after %d child tool rounds: it keeps running in the background and this call no longer blocks on it.", r.JobID, r.Label, r.Rounds)
+	fmt.Fprintf(&b, "Auto-backgrounded foreground task %q (%s), child tool calls so far: %d. It keeps running in the background and this call no longer blocks on it.", r.JobID, r.Label, r.Rounds)
 	b.WriteString("\n")
 	if r.AgentID != "" {
 		fmt.Fprintf(&b, "agentId: %s\n", r.AgentID)

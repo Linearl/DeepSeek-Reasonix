@@ -1940,9 +1940,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		reg.Add(readOnlyTaskTool)
 		return "enabled read_only_task."
 	}
-	// tl2623: agent 类型目录与一等入口注册——目录实现见 agent_directory.go
-	//（boot 期快照名单 + 查询时活解析，不进 provider schema）。
-	agentTypesSource := agentTypeEntries(skillStore, customAgents)
+	agentTypesSource := agentTypeEntries(skillStore, customAgents, allSkillStore, collabDisabledSkillNames(cfg))
 	addAgentTool := func() string {
 		if opts.Ablation.Off(ablation.Subagent) {
 			return "agent tool is disabled for this run."
