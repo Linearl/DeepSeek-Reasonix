@@ -20,7 +20,7 @@ const browser = await (async () => {
 try {
   const rows = Array.from({ length: 80 }, (_, i) =>
     `<tr><td>${2600 + i}</td><td>检查首行文字是否穿过表头 ${i}</td></tr>`).join("");
-  for (const theme of ["light", "dark"]) {
+  for (const theme of ["light", "dark"] as const) {
     const page = await browser.newPage({ viewport: { width: 640, height: 320 }, colorScheme: theme });
     await page.setContent(`<!doctype html><html data-theme="${theme}"><style>${css}</style>
       <div class="tlpanel__table-wrap" style="height:220px;width:480px">
@@ -50,7 +50,7 @@ try {
       const visible = await shot();
       const hide = await page.addStyleTag({ content: ".tlpanel__table tbody { visibility:hidden }" });
       const clear = await shot();
-      await hide.evaluate((el) => el.remove());
+      await hide.evaluate((el) => el.parentNode?.removeChild(el));
       return visible.equals(clear);
     };
     assert(await mask(), theme + " header leaks body text");
