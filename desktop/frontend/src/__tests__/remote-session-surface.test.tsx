@@ -1,4 +1,4 @@
-import { act, type ReactNode } from "react";
+import { act, useLayoutEffect, type ReactNode } from "react";
 import { RemoteNavigationHarness } from "./helpers/RemoteNavigationHarness";
 import { JSDOM } from "jsdom";
 import type { AppBindings } from "../lib/bridge";
@@ -247,20 +247,30 @@ async function flush(ticks = 6) {
   for (let i = 0; i < ticks; i++) await Promise.resolve();
 }
 
-async function mountAndFlush(targetRoot: ReturnType<typeof createRoot>, node: ReactNode) {
+// The lazy telemetry import can take more than one flush under the TSX loader.
+// Wait for the relevant commit (or the start of a deliberately blocked read).
+async function waitForRemote(ready: () => boolean) {
+  for (let i = 0; i < 40; i++) {
+    if (ready()) return;
+    await act(async () => flush());
+  }
+  if (!ready()) throw new Error("Timed out waiting for remote state: " + ready);
+}
+
+async function mountAndFlush(targetRoot: ReturnType<typeof createRoot>, node: ReactNode, ready: () => boolean) {
   await act(async () => {
     targetRoot.render(node);
   });
-  await act(async () => {
-    await flush();
-  });
+  await waitForRemote(ready);
 }
 
 // The surface takes its session from the hook — the same wiring the app
 // shell uses (the shared Transcript renders the content, the composer lives
 // in the shell).
+let surface!: RemoteSessionApi;
 function RemoteSurfaceHarness({ tab }: { tab: TabMeta }) {
   const session = useRemoteSession(tab.id);
+  surface = session;
   return <RemoteNavigationHarness><RemoteSessionSurface tab={tab} session={session} /></RemoteNavigationHarness>;
 }
 
@@ -273,7 +283,7 @@ await act(async () => {
     </LocaleProvider>,
   );
 });
-await act(async () => flush());
+await waitForRemote(() => surface.hydrated);
 
 ok(document.querySelector(".remote-surface__log") === null, "no bespoke log rows — the shared Transcript owns rendering");
 ok(!document.querySelector(".remote-surface__composer"), "the surface renders no composer of its own");
@@ -288,20 +298,26 @@ ok(document.body.textContent?.includes("streaming answer") === true, "serve text
 ok(document.body.textContent?.includes("thinking hard") === true, "reasoning renders through the local pipeline");
 {
   const snapshotsBefore = tape.filter((entry) => entry.startsWith("snapshot:")).length;
+  const previousGeneration = surface.surfaceGeneration;
   await act(async () => {
     __emitMockRemoteTab("tab-remote-1", "state", { state: "ready" });
-    await flush();
   });
+  await waitForRemote(() => surface.hydrated && surface.surfaceGeneration > previousGeneration);
   ok(tape.filter((entry) => entry.startsWith("snapshot:")).length > snapshotsBefore, "a ready transition re-syncs the snapshot (session reset / reconnect path)");
 }
 ok(!document.body.textContent?.includes("streaming answer"), "the re-synced snapshot replaces the old session content")
 
+// Finish this poll before exercising approval controls. The opposite ordering
+// is forced separately below, with the old response held until the prompt.
+statusGoalStatus = "complete";
 await act(async () => {
   const statusBefore = tape.filter((entry) => entry === "status:tab-remote-1").length;
   __emitMockRemoteTab("tab-remote-1", "event", { kind: "turn_done" });
   await flush();
   ok(tape.filter((entry) => entry === "status:tab-remote-1").length > statusBefore, "turn_done refreshes remote goal/runtime status");
 });
+await waitForRemote(() => surface.composerProfile?.goalStatus === "complete");
+statusGoalStatus = "stopped";
 
 await act(async () => {
   __emitMockRemoteTab("tab-remote-1", "event", { kind: "approval_request", approval: { id: "call-9", tool: "bash", subject: "rm -rf /tmp/junk" } });
@@ -490,7 +506,7 @@ await act(async () => root.unmount());
 let restoredShellProbe: RemoteSessionApi | undefined;
 function RestoredShellProbe() { restoredShellProbe = useRemoteSession("tab-restored-shell", "disconnected"); return null; }
 const restoredShellRoot = createRoot(document.getElementById("root")!);
-await mountAndFlush(restoredShellRoot, <RestoredShellProbe />);
+await mountAndFlush(restoredShellRoot, <RestoredShellProbe />, () => !!restoredShellProbe?.hydrated);
 ok(restoredShellProbe?.state === "ready" && restoredShellProbe.hydrated, "restored shells recover through the authoritative snapshot when the ready event is missed");
 ok(tape.includes("setActive:tab-restored-shell"), "restored disconnected shells trigger backend revival");
 await act(async () => restoredShellRoot.unmount());
@@ -499,7 +515,7 @@ await act(async () => restoredShellRoot.unmount());
 let probe: RemoteSessionApi | undefined;
 function HookProbe({ tabId = "tab-remote-2" }: { tabId?: string }) { probe = useRemoteSession(tabId); return null; }
 const probeRoot = createRoot(document.createElement("div"));
-await mountAndFlush(probeRoot, <LocaleProvider><HookProbe /></LocaleProvider>);
+await mountAndFlush(probeRoot, <LocaleProvider><HookProbe /></LocaleProvider>, () => !!probe?.hydrated);
 ok(probe?.state === "ready", "a successful fenced snapshot recovers a ready event missed before listener mount");
 ok(probe?.composerProfile?.collaborationMode === "plan" && probe?.composerProfile?.toolApprovalMode === "auto" && probe.goalRuntime?.tokensUsed === 321,
   "snapshot status hydrates the authoritative remote composer profile");
@@ -541,6 +557,7 @@ await act(async () => {
   __emitMockRemoteTab("tab-remote-2", "event", { kind: "turn_done" });
   await flush();
 });
+await waitForRemote(() => probe?.composerProfile?.goalStatus === "complete");
 ok(probe?.composerProfile?.goalStatus === "complete" && probe.surfaceGeneration === turnDoneGeneration,
   "turn_done refreshes goal status without replacing the transcript surface");
 ok(probe?.transcript.items.some((item) => item.kind === "assistant" && item.text === "reconciled final answer") === true,
@@ -658,7 +675,7 @@ function FallbackProbe() {
   return null;
 }
 const fallbackRoot = createRoot(document.createElement("div"));
-await mountAndFlush(fallbackRoot, <LocaleProvider><FallbackProbe /></LocaleProvider>);
+await mountAndFlush(fallbackRoot, <LocaleProvider><FallbackProbe /></LocaleProvider>, () => !!fallbackProbe?.hydrated);
 ok(fallbackProbe?.hydrated === true && fallbackProbe.composerProfile?.collaborationMode === "plan"
   && fallbackProbe.composerProfile.toolApprovalMode === "yolo"
   && tape.includes("status:tab-status-fallback"),
@@ -671,7 +688,7 @@ function ToolProbe() {
   return null;
 }
 const toolRoot = createRoot(document.createElement("div"));
-await mountAndFlush(toolRoot, <LocaleProvider><ToolProbe /></LocaleProvider>);
+await mountAndFlush(toolRoot, <LocaleProvider><ToolProbe /></LocaleProvider>, () => !!toolProbe?.hydrated);
 const remoteTool = toolProbe?.transcript.items.find((item) => item.kind === "tool" && item.id === "remote-tool");
 ok(remoteTool?.kind === "tool" && remoteTool.args.includes("go test ./...")
   && remoteTool.output === "remote tool output" && remoteTool.dataArchived !== true,
@@ -684,12 +701,7 @@ function FailureProbe() {
   return null;
 }
 const failureRoot = createRoot(document.createElement("div"));
-await act(async () => {
-  failureRoot.render(<LocaleProvider><FailureProbe /></LocaleProvider>);
-});
-await act(async () => {
-  await new Promise((resolve) => setTimeout(resolve, 2200));
-});
+await mountAndFlush(failureRoot, <LocaleProvider><FailureProbe /></LocaleProvider>, () => !!failureProbe?.error);
 ok(failureProbe?.hydrated === false && failureProbe.error.includes("history exceeds bridge limit"),
   "exhausted ready-session hydration exposes a retryable error");
 failHydration = false;
@@ -708,7 +720,7 @@ function RaceProbe() {
 	return null;
 }
 const raceRoot = createRoot(document.createElement("div"));
-await mountAndFlush(raceRoot, <LocaleProvider><RaceProbe /></LocaleProvider>);
+await mountAndFlush(raceRoot, <LocaleProvider><RaceProbe /></LocaleProvider>, () => !!resolveRaceSnapshot);
 await act(async () => {
 	__emitMockRemoteTab("tab-race", "event", { kind: "turn_started" });
 	__emitMockRemoteTab("tab-race", "event", { kind: "text", text: "arrived during hydration" });
@@ -727,18 +739,18 @@ function StateRaceProbe() {
 	return null;
 }
 const stateRaceRoot = createRoot(document.createElement("div"));
-await mountAndFlush(stateRaceRoot, <LocaleProvider><StateRaceProbe /></LocaleProvider>);
+await mountAndFlush(stateRaceRoot, <LocaleProvider><StateRaceProbe /></LocaleProvider>, () => resolveStateRaceSnapshots.length === 1);
 await act(async () => {
 	__emitMockRemoteTab("tab-state-race", "state", { state: "reconnecting" });
 	__emitMockRemoteTab("tab-state-race", "state", { state: "ready" });
-	resolveStateRaceSnapshots[0]?.({
+	resolveStateRaceSnapshots[0]({
 		history: [],
 		status: { running: false, label: "Stale", plan: false, toolApprovalMode: "ask", goal: "" },
 	});
-	await flush();
 });
+await waitForRemote(() => resolveStateRaceSnapshots.length === 2);
 await act(async () => {
-	resolveStateRaceSnapshots[1]?.({
+	resolveStateRaceSnapshots[1]({
 		history: [{ role: "assistant", content: "fresh generation" }],
 		status: { running: false, label: "Fresh", plan: false, toolApprovalMode: "ask", goal: "" },
 	});
@@ -755,14 +767,14 @@ await act(async () => stateRaceRoot.unmount());
 let rotationProbe: RemoteSessionApi | undefined;
 function RotationProbe() { rotationProbe = useRemoteSession("tab-reconcile-rotation"); return null; }
 const rotationRoot = createRoot(document.createElement("div"));
-await mountAndFlush(rotationRoot, <LocaleProvider><RotationProbe /></LocaleProvider>);
+await mountAndFlush(rotationRoot, <LocaleProvider><RotationProbe /></LocaleProvider>, () => !!rotationProbe?.hydrated);
 await act(async () => {
 	__emitMockRemoteTab("tab-reconcile-rotation", "event", { kind: "turn_started" });
 	__emitMockRemoteTab("tab-reconcile-rotation", "event", { kind: "turn_done" });
 	await Promise.resolve();
 	__emitMockRemoteTab("tab-reconcile-rotation", "state", { state: "ready" });
-	await flush();
 });
+await waitForRemote(() => rotationProbe?.surfaceGeneration === 2 && rotationProbe.hydrated);
 ok(rotationProbe?.transcript.items.some((item) => item.kind === "assistant" && item.text === "fresh rotated session") === true,
 	"ready-to-ready rotation hydrates the adopted session while old reconciliation is pending");
 await act(async () => { __emitMockRemoteTab("tab-reconcile-rotation", "event", { kind: "turn_started" }); __emitMockRemoteTab("tab-reconcile-rotation", "event", { kind: "turn_done" }); await Promise.resolve(); });
@@ -778,12 +790,72 @@ ok(rotationProbe?.transcript.items.some((item) => item.kind === "assistant" && i
 	"session generation fence rejects stale history and hands reconciliation to the new generation");
 await act(async () => rotationRoot.unmount());
 
+// A manual rehydrate (/switch or retry) can complete before a ready event.
+// The old turn's reconciliation must not replace this newer snapshot.
+const switchRoot = createRoot(document.createElement("div"));
+const remoteApp = window.go!.main!.App!;
+const readSnapshot = remoteApp.RemoteTabSnapshot;
+const mixedTabs: string[] = [];
+let switched!: RemoteSessionApi;
+function SwitchProbe({ id }: { id: string }) {
+  switched = useRemoteSession(id, "ready");
+  useLayoutEffect(() => {
+    for (const item of switched.transcript.items) {
+      if (item.kind === "user" && !item.text.startsWith(id + ":")) mixedTabs.push(id + "/" + item.text);
+    }
+  });
+  return null;
+}
+for (const id of ["remote-a", "remote-b", "remote-a"]) {
+  const status = { running: false, label: id, plan: false, toolApprovalMode: "ask", goal: "" };
+  const history = [{ role: "user", content: id + ":head" }, { role: "assistant", content: id + ":tail" }];
+  remoteApp.RemoteTabSnapshot = async () => ({ history, status });
+  await mountAndFlush(switchRoot, <SwitchProbe id={id} />, () => switched.hydrated && switched.modelLabel === id);
+  let finish!: (value: { history: unknown[] }) => void;
+  remoteApp.RemoteTabSnapshot = () => new Promise((resolve) => { finish = resolve; });
+  await act(async () => {
+    __emitMockRemoteTab(id, "event", { kind: "turn_started" });
+    __emitMockRemoteTab(id, "event", { kind: "turn_done" });
+  });
+  remoteApp.RemoteTabSnapshot = async () => ({ history, status });
+  await act(async () => { await switched.retryHydration(); });
+  const current = switched.transcript.items;
+  ok(current.length === 2 && current[1].kind === "assistant" && current[1].text === id + ":tail",
+    id + " current history arrives first");
+  await act(async () => { finish({ history: id === "remote-b" ? [] : history.slice(0, 1) }); });
+  ok(switched.transcript.items === current, id + " delayed reconciliation cannot truncate rehydrated history");
+}
+ok(mixedTabs.length === 0, "a remote tab never commits another tab's rows, even on its first render");
+// A poll issued before a new prompt must not settle it or trigger a history
+// replacement when the earlier idle response finally arrives.
+const readStatus = remoteApp.RemoteTabStatus;
+let releaseIdle!: (value: unknown) => void;
+remoteApp.RemoteTabStatus = () => new Promise((resolve) => { releaseIdle = resolve; });
+let idleRead!: Promise<void>;
+await act(async () => { idleRead = switched.runManagementCommand("/context"); });
+await waitForRemote(() => !!releaseIdle);
+let staleReads = 0;
+remoteApp.RemoteTabSnapshot = async () => { staleReads++; return { history: [] }; };
+await act(async () => {
+  __emitMockRemoteTab("remote-a", "event", { kind: "approval_request", approval: { id: "new-prompt", tool: "bash", subject: "later turn" } });
+});
+ok(switched.transcript.approval?.id === "new-prompt", "new prompt arrives while the previous status read is pending");
+await act(async () => {
+  releaseIdle({ running: false, pendingPrompt: false, plan: false, toolApprovalMode: "ask", goal: "" });
+  await idleRead;
+});
+ok(switched.transcript.approval?.id === "new-prompt" && switched.running, "late idle status cannot clear a newer remote prompt");
+ok(staleReads === 0 && switched.transcript.items.length === 2, "late idle status cannot request an empty replacement history");
+remoteApp.RemoteTabStatus = readStatus;
+remoteApp.RemoteTabSnapshot = readSnapshot;
+await act(async () => switchRoot.unmount());
+
 // Pending prompt frames retained by Desktop are replayed by the next snapshot,
 // which restores decisions missed while the tab had no frontend listener.
 let replayProbe: RemoteSessionApi | undefined;
 function ReplayProbe() { replayProbe = useRemoteSession("tab-replay"); return null; }
 const replayRoot = createRoot(document.createElement("div"));
-await mountAndFlush(replayRoot, <LocaleProvider><ReplayProbe /></LocaleProvider>);
+await mountAndFlush(replayRoot, <LocaleProvider><ReplayProbe /></LocaleProvider>, () => !!replayProbe?.hydrated);
 ok(replayProbe?.transcript.approval?.id === "replayed-approval", "snapshot replays a prompt emitted while the remote tab was inactive");
 ok(replayProbe?.transcript.extensionForm?.pluginId === "replayed-plugin" && replayProbe.transcript.extensionForm.surfaceId === "replayed-form", "snapshot replays an extension form emitted while the remote tab was inactive");
 await act(async () => { replayProbe?.drainApprovals(["different-approval"]); await flush(); });

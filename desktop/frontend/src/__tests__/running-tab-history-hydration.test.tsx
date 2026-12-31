@@ -4,6 +4,8 @@ import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { AppBindings } from "../lib/bridge";
+import { getTranscriptStore } from "../lib/transcriptStore";
+import { buildTranscriptRowBlocks, buildTurnModels, EMPTY_FOLDS, NO_LIVE } from "../lib/transcriptRows";
 import { useController } from "../lib/useController";
 import { historySliceFromMessages } from "./mockHistorySlice";
 import type { BalanceInfo, CheckpointMeta, ContextInfo, EffortInfo, HistoryMessage, HistorySliceRequest, JobView, Meta, TabMeta, WireEvent } from "../lib/types";
@@ -404,6 +406,134 @@ ok(
   controller?.state.items.some((item) => item.kind === "assistant" && item.text === "streamed G turn") ?? false,
   "a just-ended session keeps the turn rows the live delivery already applied",
 );
+
+// A cached switch back must not discard an older page after the store has
+// already advanced the cursor. Reopening a released tab must own a new read.
+const bridge = window.go!.main!.App!;
+const originalSlice = bridge.HistorySliceForTab;
+const histories = new Map<string, HistoryMessage[]>();
+let pageReads = 0;
+let failOlder = false;
+let holdPage: Promise<void> | undefined;
+bridge.HistorySliceForTab = async (id, request) => {
+  const messages = histories.get(id);
+  if (!messages) return originalSlice(id, request);
+  const page = historySliceFromMessages(id, messages, request, { revision: 1 });
+  if (request.cursor) {
+    pageReads++;
+    if (failOlder) throw new Error("synthetic older read failed");
+    await holdPage;
+  }
+  return page;
+};
+bridge.CloseTabWithPolicy = async (id) => { tabsById.delete(id); };
+
+async function selectHistoryTab(tab: TabMeta) {
+  tabsById.set(tab.id, tab);
+  await act(async () => { await controller!.switchTab(tab.id, tab); });
+  await waitFor("switched to " + tab.id, () => controller?.activeTabId === tab.id && !controller.state.hydrating);
+}
+
+async function startOlderRead(id: string) {
+  let release!: () => void;
+  holdPage = new Promise<void>((resolve) => { release = resolve; });
+  let read!: Promise<boolean>;
+  await act(async () => { read = controller!.loadOlderHistory(id); });
+  holdPage = undefined;
+  return { release, read };
+}
+
+for (const prefix of ["global-a", "global-b", "project"]) {
+  const tab = tabMeta(prefix, { scope: prefix === "project" ? "project" : "global", topicTitle: "same", sessionRevision: 1 });
+  const messages = Array.from({ length: 125 }, (_, index) => userMessage(`${prefix}-${index + 1}`));
+  histories.set(tab.id, messages);
+  await selectHistoryTab(tab);
+  const texts = () => controller!.state.items.flatMap((row) => row.kind === "user" ? [row.text] : []);
+  eq(controller!.state.historyStartTurn, 66, prefix + " opens the newest 60 of 125");
+  const pending = await startOlderRead(tab.id);
+  await selectHistoryTab(tabA);
+  await selectHistoryTab(tab);
+  await act(async () => {
+    pending.release();
+    eq(await pending.read, true, prefix + " paging survives a cached round trip");
+  });
+  const projection = getTranscriptStore().peek(tab.id, tab.sessionPath!);
+  eq(controller!.state.historyStartTurn, projection?.startTurn, prefix + " model and store agree on oldest turn");
+  eq(controller!.state.historyOlderLoading, false, prefix + " paging settles");
+  await act(async () => { await controller!.loadOlderHistory(tab.id, 1, "question-jump"); });
+  const loaded = texts();
+  eq(loaded.length, 125, prefix + " jump to first spans both pages");
+  ok(messages.every((message, index) => loaded[index] === message.content), prefix + " complete ordered history without gaps or repeats");
+  const blocks = buildTranscriptRowBlocks(buildTurnModels(controller!.state.items, NO_LIVE, false), {
+    folds: EMPTY_FOLDS, sessionExperience: "standard",
+    hasOlderHistory: controller!.state.historyHasOlder, turnForUser: (item) => item.historyTurn,
+  });
+  ok([1, 63, 125].every((turn) => {
+    const block = blocks[turn - 1];
+    return block?.rows.some((row) => row.kind === "user" && row.key === block.questionAnchor &&
+      row.item.text === prefix + "-" + turn && row.item.historyTurn === turn);
+  }), prefix + " first, middle and last question anchors target the expected rows");
+
+  await selectHistoryTab(tabA);
+  await act(async () => { await controller!.closeTab(tab.id); });
+  await selectHistoryTab(tab);
+  failOlder = true;
+  await act(async () => { eq(await controller!.loadOlderHistory(tab.id), false, prefix + " failed read rejected"); });
+  failOlder = false;
+  ok(controller!.state.historyOlderError?.includes("synthetic") === true && texts().length === 60,
+    prefix + " a failed page keeps the current window and retry");
+  const old = await startOlderRead(tab.id);
+  const reopened = Array.from({ length: 80 }, (_, index) => userMessage(`${prefix}-new-${index + 1}`));
+  if (prefix === "global-b") {
+    // A fresh read supersedes the page while keeping the same store object.
+    await act(async () => { await controller!.retrySessionHistory(tab.id); });
+  } else {
+    await selectHistoryTab(tabA);
+    await act(async () => { await controller!.closeTab(tab.id); });
+    histories.set(tab.id, reopened);
+    await selectHistoryTab(tab);
+  }
+  const before = pageReads;
+  const fresh = await startOlderRead(tab.id);
+  eq(pageReads - before, 1, prefix + " reused tab id issues its own page read");
+  await act(async () => { old.release(); eq(await old.read, false, prefix + " superseded page cannot publish"); });
+  eq(controller!.state.historyOlderLoading, true, prefix + " late completion keeps the new request pending");
+  let joined!: Promise<boolean>;
+  await act(async () => { joined = controller!.loadOlderHistory(tab.id); });
+  await act(async () => {
+    fresh.release();
+    eq(await fresh.read, true, prefix + " reopened page loads");
+    eq(await joined, true, prefix + " concurrent callers share only the new page");
+  });
+  const restored = texts();
+  const expected = histories.get(tab.id)!.slice(-120);
+  ok(restored.length === expected.length && expected.every((message, i) => restored[i] === message.content),
+    prefix + " only the current window remains");
+
+  const tool = { id: prefix + "-call", name: "task", readOnly: false };
+  const emit = (...events: WireEvent[]) => act(async () => {
+    for (const event of events) for (const handler of eventHandlers) handler({ ...event, tabId: tab.id });
+  });
+  runningTabs.add(tab.id);
+  await emit({ kind: "user_input", text: prefix + "-send" }, { kind: "turn_started" },
+    { kind: "text", text: prefix + "-stream" }, { kind: "tool_dispatch", tool });
+  await selectHistoryTab(tabA);
+  runningTabs.delete(tab.id);
+  await emit({ kind: "steer", itemId: prefix + "-guide", text: "guide" },
+    { kind: "tool_result", tool: { ...tool, output: "done", subagentRef: prefix + "-result", subagentStatus: "completed" } },
+    { kind: "turn_done", status: "interrupted" });
+  eq(texts().join(), "cached A", prefix + " background input stays off A");
+  ok(!controller!.state.items.some((row) => row.id === tool.id || (row.kind === "notice" && row.inboxItemId === prefix + "-guide")),
+    prefix + " background events stay off A");
+  await selectHistoryTab(tab);
+  const items = controller!.state.items;
+  eq(items.filter((row) => row.kind === "user" && row.text === prefix + "-send").length, 1, prefix + " one submitted row");
+  eq(items.filter((row) => row.kind === "notice" && row.inboxItemId === prefix + "-guide").length, 1, prefix + " one guide");
+  const results = items.filter((row) => row.kind === "tool" && row.id === tool.id);
+  ok(results.length === 1 && results[0].kind === "tool" && results[0].status === "done" &&
+    results[0].dataArchived === true && results[0].subagentOutcome?.[0] === prefix + "-result", prefix + " one archived tool result");
+  ok(items.some((row) => row.kind === "assistant" && row.text === prefix + "-stream"), prefix + " interrupted output survives switch");
+}
 
 await act(async () => {
   root.unmount();

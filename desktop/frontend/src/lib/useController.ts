@@ -5032,14 +5032,21 @@ export function useController() {
   const metaRefreshCurrent = useCallback((tabId: string, seq: number): boolean => {
     return metaRefreshSeq.current.get(tabId) === seq;
   }, []);
-  const bumpSessionLoadSeq = useCallback((tabId: string): number => {
+  const invalidateOlderHistory = useCallback((tabId: string) => {
+    historyOlderSeq.current.set(tabId, (historyOlderSeq.current.get(tabId) ?? 0) + 1);
+    historyOlderStartedAtByTab.current.delete(tabId);
+    if (historyOlderInFlightByTab.current.delete(tabId) && statesRef.current.get(tabId)?.historyOlderLoading) {
+      dispatchTo(tabId, { type: "history_older_error" });
+    }
+  }, [dispatchTo]);
+  const bumpSessionLoadSeq = useCallback((tabId: string, keepPaging = false): number => {
     bumpMetaRefreshSeq(tabId);
     invalidateSharedQuery("MetaForTab", [tabId]);
-    historyOlderSeq.current.set(tabId, (historyOlderSeq.current.get(tabId) ?? 0) + 1);
+    if (!keepPaging) invalidateOlderHistory(tabId);
     const seq = (sessionLoadSeq.current.get(tabId) ?? 0) + 1;
     sessionLoadSeq.current.set(tabId, seq);
     return seq;
-  }, [bumpMetaRefreshSeq]);
+  }, [bumpMetaRefreshSeq, invalidateOlderHistory]);
   // Ref-resolved content updates flow from the transcript store into the tab's
   // state as id-keyed patches. Subscribed once per tab; released when the tab
   // state is dropped (close / single-surface prune).
@@ -5073,10 +5080,9 @@ export function useController() {
       noteStageTiming(tabId, "switch-out:retained", performance.now());
       return;
     }
-    // A released tab can still have an older-page request awaiting Wails. Keep
-    // a tombstone generation so a later tab reusing the same id cannot make
-    // that completion current again.
-    historyOlderSeq.current.set(tabId, (historyOlderSeq.current.get(tabId) ?? 0) + 1);
+    // Reopening the same id must not join reads owned by the released tab.
+    bumpSessionLoadSeq(tabId);
+    sessionLoadInFlight.current.delete(tabId);
     // Task 196: releasing a tab is synchronous work (subscriptions, projector, store
     // eviction) and was invisible. Timed here so "switching out is slow" can be told
     // apart from "switching in is slow".
@@ -5086,7 +5092,7 @@ export function useController() {
     turnEventProjector.release(tabId);
     getTranscriptStore().evictTab(tabId);
     noteStageTiming(tabId, "switch-out:release", performance.now() - releaseStartedAt);
-  }, [turnEventProjector]);
+  }, [bumpSessionLoadSeq, turnEventProjector]);
   const sessionLoadCurrent = useCallback((tabId: string, seq: number): boolean => {
     return sessionLoadSeq.current.get(tabId) === seq;
   }, []);
@@ -5262,7 +5268,9 @@ export function useController() {
     const promise = (async () => {
       const cancelHydrateGeneration = options.cancelHydrateGeneration;
       if (cancelHydrateGeneration !== undefined && !cancelHydrateCurrent(tabId, cancelHydrateGeneration)) return;
-      const seq = bumpSessionLoadSeq(tabId);
+      // A cached switch keeps the store cursor. Its pending page must still
+      // reach the model if the freshness check decides to reuse that window.
+      const seq = bumpSessionLoadSeq(tabId, !resetSurface);
       const hydrateStartedAt = Date.now();
       let skipHistory = Boolean(
         options.skipHistory ||
@@ -5469,6 +5477,7 @@ export function useController() {
         : undefined;
       if (skipHistory && surfaceEmptyAtHydrate && projection === undefined) skipHistory = false;
       if (!skipHistory && projection === undefined) {
+        if (!resetSurface) invalidateOlderHistory(tabId);
         // 任务676: the read landing while a writer holds the session files
         // (busy/lock contention — 671's root on the read side) is transient;
         // a manual retry always succeeded, so give the read a BOUNDED silent
@@ -5914,7 +5923,7 @@ export function useController() {
         sessionLoadInFlight.current.delete(tabId);
       }
     }
-  }, [bumpSessionLoadSeq, cancelHydrateCurrent, dispatchTo, loadMetaForTab, refreshBalanceForTab, reconcileQueuedGuidanceForTab, sessionLoadCurrent, turnEventProjector]);
+  }, [bumpSessionLoadSeq, cancelHydrateCurrent, dispatchTo, invalidateOlderHistory, loadMetaForTab, refreshBalanceForTab, reconcileQueuedGuidanceForTab, sessionLoadCurrent, turnEventProjector]);
 
   const resetTurnEventProjection = useCallback(async (tabId: string, replay: TurnEventReplayView): Promise<boolean> => {
     const state = statesRef.current.get(tabId);
@@ -6222,8 +6231,8 @@ export function useController() {
       // of the session - the spinner stays up and every later attempt is rejected at the
       // guard. The successful paths already clear it via history_prepend/history_replace;
       // this is the backstop for the ones that return early.
-      historyOlderInFlightByTab.current.delete(targetTabId);
       if (historyOlderSeq.current.get(targetTabId) === requestSeq) {
+        historyOlderInFlightByTab.current.delete(targetTabId);
         historyOlderStartedAtByTab.current.delete(targetTabId);
         const settled = statesRef.current.get(targetTabId);
         if (settled?.historyOlderLoading) {
