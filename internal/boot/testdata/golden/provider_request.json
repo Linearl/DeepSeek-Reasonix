@@ -975,17 +975,28 @@
     },
     {
       "name": "view_image",
-      "description": "Read a local PNG, JPEG, GIF, or WebP image by path and return visual content through native vision or the configured image-understanding model. Use this for image paths instead of read_file. Maximum file size: 3 MiB; maximum dimensions: 40 million pixels.",
+      "description": "View local PNG, JPEG, GIF or WebP images instead of using read_file. Supply either path for one original or paths for one indexed contact sheet (1-16 images, first frames, up to 512x512 per cell). Total input and output are each limited to 3 MiB and 40 million pixels.",
       "parameters": {
+        "additionalProperties": false,
+        "maxProperties": 1,
+        "minProperties": 1,
         "properties": {
           "path": {
             "description": "Image file path",
+            "minLength": 1,
             "type": "string"
+          },
+          "paths": {
+            "description": "Image paths in row-major order, instead of path",
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
           }
         },
-        "required": [
-          "path"
-        ],
         "type": "object"
       }
     },
