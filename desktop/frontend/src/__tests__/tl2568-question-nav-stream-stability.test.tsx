@@ -26,7 +26,7 @@
 //   装机复验另记：浅色深色主题与 200% 缩放下的观感，隔离测试覆盖不到。
 
 import { JSDOM } from "jsdom";
-import React, { act } from "react";
+import { act } from "react";
 import type { Item } from "../lib/useController";
 import type { QuestionAnchor } from "../lib/transcriptGrouping";
 
