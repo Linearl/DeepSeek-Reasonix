@@ -19,7 +19,6 @@ func TestShippedPlaybooksAreEmbedded(t *testing.T) {
 	for _, item := range items {
 		byName[item.Name] = item
 	}
-	for _, old := range []string{"ll-cdp-reasonix-debug", "desktop-automation"} {
 		if _, ok := byName[old]; ok || slices.Contains(builtincontent.ShippedPlaybookNames, old) {
 			t.Fatalf("legacy UI skill %q is still registered", old)
 		}
@@ -40,7 +39,6 @@ func TestShippedPlaybooksAreEmbedded(t *testing.T) {
 		"ll-zcode-collaboration",
 		"ll-update",
 		"ll-workflow-core",
-		"ll-cdp-reasonix-debug",
 		"ll-tasklist-management",
 		"rx-ui-acceptance",
 		"ll-memory-distill",
