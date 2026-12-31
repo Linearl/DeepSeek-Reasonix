@@ -27,6 +27,8 @@ package main
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -198,5 +200,30 @@ func TestTl1643AutopilotGoalResumeInjectionRendersWithoutTabSwitch(t *testing.T)
 	}
 	if !hitUI {
 		t.Fatalf("goal resume prompt must render via the history conversion without a tab switch, rows = %d", len(rows))
+	}
+
+	// 异步尾等落定：resume 回合的读侧游标发布（.events-cursor.json 原子写）
+	// 与最后落盘可能晚于断言返回，与 t.TempDir 清理赛跑会让 RemoveAll 撞上
+	// 新写文件报 directory is not empty（968b 起同位复现）。等游标尺寸连续
+	// 稳定（4×50ms）或 2s 到顶再交还目录。
+	cursor := filepath.Join(dir, "tl1606-session.events-cursor.json")
+	deadline := time.Now().Add(2 * time.Second)
+	prev := int64(-1)
+	steady := 0
+	for time.Now().Before(deadline) {
+		var cur int64 = -1
+		if st, err := os.Stat(cursor); err == nil {
+			cur = st.Size()
+		}
+		if cur == prev && cur >= 0 {
+			steady++
+			if steady >= 4 {
+				break
+			}
+		} else {
+			steady = 0
+			prev = cur
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
