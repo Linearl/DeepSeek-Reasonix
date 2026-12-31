@@ -170,6 +170,9 @@ func TestInstallTasklistPreservesPartialCopies(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
 func TestInstallRXUIAcceptancePreservesUserFiles(t *testing.T) {
 	dir := t.TempDir()
 	const name = "rx-ui-acceptance"
