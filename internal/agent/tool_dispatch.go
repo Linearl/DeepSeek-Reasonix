@@ -33,7 +33,11 @@ func (a *Agent) invokeResolvedTool(ctx context.Context, plan *toolCallPlan) (res
 		start := time.Now()
 		readCtx, cancel := context.WithTimeout(ctx, a.readTimeRemaining(plan.readTaskID))
 		defer cancel()
-		if a.readPipelineActive() && plan.readTaskID != "" {
+		// The paging prefix cannot prove a write. Bind editable ranges to the
+		// writer's bounded raw snapshot, without changing the delivered window.
+		if plan.evidenceName == "read_file" && a.reads.gates && a.task.ledger != nil && registryHasWriterTools(a.svc.tools) {
+			readCtx = tool.WithFullReadSnapshot(readCtx)
+		} else if a.readPipelineActive() && plan.readTaskID != "" {
 			if ob, ok := a.turn.readShadow.coord.Get(plan.readTaskID); ok && ob.Requirement.WholeFile {
 				readCtx = tool.WithFullReadSnapshot(readCtx)
 			}
