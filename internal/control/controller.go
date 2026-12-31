@@ -7928,12 +7928,16 @@ func (c *Controller) ApplyMode(plan, autoApproveTools bool) []string {
 // profile write also leaves autopilot under any approval mode — goal commits
 // first, then the infallible posture drop, then plan/approval; the autopilot
 // tier rides ApplyComposerProfileAutopilot and never passes through here.
+// An omitted approval axis ("") must not reapply a snapshot: even a same-mode
+// Auto or YOLO write can drain pending decisions.
 func (c *Controller) ApplyComposerProfile(plan bool, toolApprovalMode, goal string) ([]string, error) {
-	toolApprovalMode = strings.ToLower(strings.TrimSpace(toolApprovalMode))
-	switch toolApprovalMode {
-	case ToolApprovalAsk, ToolApprovalAuto, ToolApprovalYolo:
-	default:
-		return nil, fmt.Errorf("tool approval mode must be ask, auto, or yolo")
+	if toolApprovalMode != "" {
+		toolApprovalMode = strings.ToLower(strings.TrimSpace(toolApprovalMode))
+		switch toolApprovalMode {
+		case ToolApprovalAsk, ToolApprovalAuto, ToolApprovalYolo:
+		default:
+			return nil, fmt.Errorf("tool approval mode must be ask, auto, or yolo")
+		}
 	}
 	goal = strings.TrimSpace(goal)
 	if strings.TrimSpace(c.Goal()) != goal {
@@ -7946,6 +7950,9 @@ func (c *Controller) ApplyComposerProfile(plan bool, toolApprovalMode, goal stri
 		plan = false
 	}
 	c.applyPlanMode(plan)
+	if toolApprovalMode == "" {
+		return []string{}, nil
+	}
 	return c.ApplyToolApprovalMode(toolApprovalMode), nil
 }
 
@@ -8465,6 +8472,9 @@ type approvalDecisionOptions struct {
 }
 
 func (c *Controller) requestApprovalDecisionWithOptions(ctx context.Context, tool, subject string, args json.RawMessage, reason string, opts approvalDecisionOptions) (approvalReply, error) {
+	if err := ctx.Err(); err != nil {
+		return approvalReply{}, err
+	}
 	// YOLO/full access and the just-approved-plan execution window auto-allow
 	// approval-gated tools without prompting. Plan approval is a user decision,
 	// not a tool permission, so it deliberately stays interactive.
@@ -8475,6 +8485,9 @@ func (c *Controller) requestApprovalDecisionWithOptions(ctx context.Context, too
 	c.approval.promptMu.Lock()
 	defer c.approval.promptMu.Unlock()
 
+	if err := ctx.Err(); err != nil {
+		return approvalReply{}, err
+	}
 	// Re-check: a session grant may have landed while we queued behind another
 	// prompt for the same subject.
 	if c.approval.preApprovedForDecisionOptions(tool, subject, args, opts.fresh, opts.requireHuman) {
@@ -8490,12 +8503,13 @@ func (c *Controller) requestApprovalDecisionWithOptions(ctx context.Context, too
 	// Hook auto-allow cannot replace a fresh-human decision. Interactive
 	// YOLO may already have skipped remember/forget via preApproved. Deny
 	// still applies universally — refusing is always safe to honor.
+	requiresHuman := opts.fresh || opts.requireHuman || requiresFreshApprovalTool(tool)
 	if hookSubject, hookArgs, ok := permissionRequestHookPayload(tool, subject, args); ok {
 		if decision, _ := c.hooks.PermissionRequest(ctx, tool, hookSubject, hookArgs); decision != nil {
 			switch {
 			case !*decision:
 				return approvalReply{}, nil
-			case !opts.fresh && !opts.requireHuman && !requiresFreshApprovalTool(tool):
+			case !requiresHuman:
 				return approvalReply{allow: true}, nil
 			}
 			// An "allow" opinion on a fresh-human-required decision is
@@ -8503,61 +8517,20 @@ func (c *Controller) requestApprovalDecisionWithOptions(ctx context.Context, too
 		}
 	}
 
-	// Task 225: an interactive decision cascades to the task source the same
-	// way the Ask path does — the source's own semantics decide (its user
-	// answers; its autopilot classifies the risk and may decline to auto-
-	// answer). The hooks above ran first so locally auto-answerable prompts
-	// never pay a cross-session round trip. The question carries tool,
-	// subject and reason so the source's risk classifier judges exactly what
-	// a local user would see; a dangerous request therefore stays human-only
-	// there too. Answers map: "Allow" and an explicit "decide for yourself"
-	// (the source's unattended judgment that this risk is self-decidable)
-	// allow; anything else — Deny, silence, a timed-out or failing delegate —
-	// refuses and falls back to the local prompt, the safe direction.
-	if c.onCascadeDelegate != nil && config.CascadeApprovalLive() && !agent.CascadeHopExhausted(ctx) {
-		if delegate, source, ok := c.onCascadeDelegate(c.SessionPath()); ok && delegate != nil {
-			question := event.AskQuestion{
-				ID:     "approval-" + tool,
-				Header: tool,
-				Prompt: approvalCascadePrompt(subject, reason),
-				Options: []event.AskOption{
-					{Label: "Allow", Description: "grant this one request"},
-					{Label: "Deny", Description: "refuse and let the model find another way"},
-				},
+	if !requiresHuman {
+		source, allow, err := c.askApprovalSource(ctx, tool, subject, reason, args)
+		if ctx.Err() != nil {
+			return approvalReply{}, ctx.Err()
+		}
+		if err != nil {
+			log.Printf("[cascade-approval] source %s could not decide %s (%v); falling back to the local prompt (task 225)", source, tool, err)
+		} else if source != "" {
+			verb := "denied"
+			if allow {
+				verb = "approved"
 			}
-			// Task 732 (issue #40): same ledger stamp as the Ask path — the
-			// delegated approval wait is bounded the same way and would read
-			// as a hang in the doctor otherwise.
-			c.markCascadeWaitBegin(source, 1)
-			delegateCtx, cancelDelegate := context.WithTimeout(ctx, DefaultAutopilotAskWait)
-			// Task 1062: same marker strip as the ask cascade — the parent's
-			// posture decides, the child's scheduled-run backstop must not
-			// travel with the hop.
-			answers, err := delegate.Ask(withoutHeartbeatTurn(agent.WithCascadeHop(delegateCtx)), []event.AskQuestion{question})
-			cancelDelegate()
-			c.markCascadeWaitEnd()
-			if err != nil || len(answers) != 1 {
-				reasonText := "no answer"
-				if err != nil {
-					reasonText = err.Error()
-				}
-				log.Printf("[cascade-approval] source %s could not decide %s (%s); falling back to the local prompt (task 225)", source, tool, reasonText)
-			} else {
-				selection := strings.Join(answers[0].Selected, " ")
-				allow := strings.Contains(selection, "Allow") || strings.Contains(selection, "decide for yourself")
-				// Task 367 C2: the parent-side decision must be auditable from
-				// the log alone — one grep-able line per Allow/Deny, naming the
-				// source contact and the tool. The source side already carries
-				// its own notice (AutopilotApprovalNotice); this is the
-				// previously missing parent half.
-				verb := "denied"
-				if allow {
-					verb = "approved"
-				}
-				slog.Info(fmt.Sprintf("cascade %s by parent %s", verb, source), "tool", tool, "selection", selection, "task", "367/C2")
-				log.Printf("[cascade-approval] source %s decided %s: allow=%v selection=%q (task 225)", source, tool, allow, selection)
-				return approvalReply{allow: allow}, nil
-			}
+			slog.Info(fmt.Sprintf("cascade %s by parent %s", verb, source), "tool", tool, "task", "367/C2")
+			return approvalReply{allow: allow}, nil
 		}
 	}
 
@@ -8593,6 +8566,10 @@ func (c *Controller) requestApprovalDecisionWithOptions(ctx context.Context, too
 	// external channel (desktop notice, phone) while the run blocks on the reply.
 	go c.hooks.Notification(ctx, approvalNotificationText(tool, subject), "permission_prompt")
 
+	return c.waitForApprovalDecision(ctx, id, reply, tool, subject, reason, args, requiresHuman)
+}
+
+func (c *Controller) waitForApprovalDecision(ctx context.Context, id string, reply <-chan approvalReply, tool, subject, reason string, args json.RawMessage, requiresHuman bool) (approvalReply, error) {
 	waitCtx, cancelWait := c.approval.waitContext(ctx)
 	defer cancelWait()
 
@@ -8608,29 +8585,47 @@ func (c *Controller) requestApprovalDecisionWithOptions(ctx context.Context, too
 		graceCh = graceTimer.C
 	}
 
-	select {
-	case r := <-reply:
-		return r, nil
-	case <-graceCh:
-		if decision, decided := c.reviewUnattendedApproval(ctx, tool, subject, reason, args); decided {
+	for {
+		select {
+		case r := <-reply:
+			if err := waitCtx.Err(); err != nil {
+				return approvalReply{}, err
+			}
+			return r, nil
+		case <-graceCh:
+			graceCh = nil
+			if !c.autopilot.Load() {
+				continue
+			}
+			// Claim the prompt before asking another decision-maker. A local
+			// answer or mode drain that already claimed it owns the reply.
+			_, claimed, err := c.approval.resolveAfter(id, nil)
+			if err != nil {
+				c.cancelOwnedPrompt(id)
+				c.expirePendingCardErr(id, err)
+				return approvalReply{}, err
+			}
+			if !claimed {
+				continue
+			}
 			c.cancelOwnedPrompt(id)
 			c.expirePendingCard(id)
-			return decision, nil
+			if !requiresHuman {
+				decision, decided := c.reviewUnattendedApproval(waitCtx, tool, subject, reason, args)
+				if err := waitCtx.Err(); err != nil {
+					return approvalReply{}, err
+				}
+				if decided && c.autopilot.Load() {
+					return decision, nil
+				}
+			}
+			c.emitAutopilotApprovalNotice(tool, subject, "refused: no unattended reviewer could decide")
+			return approvalReply{}, nil
+		case <-waitCtx.Done():
+			c.cancelOwnedPrompt(id)
+			c.expirePendingCardErr(id, waitCtx.Err())
+			return approvalReply{}, waitCtx.Err()
 		}
-		// Task 109 B6: nothing could decide on the absent user's behalf. Waiting
-		// for a human is the safe direction in a session someone is watching,
-		// but an unattended run has nobody to wait for - that inner select would
-		// simply outlive the run. Refuse instead: the model learns why and can
-		// look for another way, the same direction as every other unattended
-		// refusal. Interactive runs keep the plain wait, having no grace at all.
-		c.emitAutopilotApprovalNotice(tool, subject, "refused: no unattended reviewer could decide")
-		c.cancelOwnedPrompt(id)
-		c.expirePendingCard(id)
-		return approvalReply{allow: false}, nil
-	case <-waitCtx.Done():
-		c.cancelOwnedPrompt(id)
-		c.expirePendingCardErr(id, waitCtx.Err())
-		return approvalReply{}, waitCtx.Err()
 	}
 }
 

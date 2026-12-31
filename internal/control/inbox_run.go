@@ -71,7 +71,7 @@ func (c *Controller) prepareInboxRun(env sessioninbox.PromptEnvelope) (func(cont
 	requests := controlInvocationsFromInbox(env)
 	if len(requests) == 0 {
 		return func(ctx context.Context) error {
-			return c.runGoalLoopWithFrozenImagesRawDisplay(c.withTurnFormat(ctx, strings.TrimSpace(env.Format)), submit, raw, display, frozenImages)
+			return c.runGoalLoopWithFrozenImagesRawDisplay(c.inboxTurnContext(ctx, env), submit, raw, display, frozenImages)
 		}, "", nil
 	}
 	prepared, err := c.prepareInvocationTurn(submit, requests)
@@ -79,8 +79,21 @@ func (c *Controller) prepareInboxRun(env sessioninbox.PromptEnvelope) (func(cont
 		return nil, err.Error(), nil
 	}
 	return func(ctx context.Context) error {
-		return c.runPreparedInvocationTurn(c.withTurnFormat(ctx, strings.TrimSpace(env.Format)), prepared, submit, raw, display, frozenImages)
+		return c.runPreparedInvocationTurn(c.inboxTurnContext(ctx, env), prepared, submit, raw, display, frozenImages)
 	}, "", nil
+}
+
+// Only the envelope admitted as this turn's input can nominate an approval
+// source. A steer, an edited message or another tab's grant cannot do so.
+func (c *Controller) inboxTurnContext(ctx context.Context, env sessioninbox.PromptEnvelope) context.Context {
+	ctx = c.withTurnFormat(ctx, strings.TrimSpace(env.Format))
+	path := c.SessionPath()
+	source, ok := strings.CutPrefix(env.Source, "collab:")
+	if !ok || strings.TrimSpace(source) == "" || strings.TrimSpace(env.CollabMsgID) == "" ||
+		env.CollabMailTo == "" || env.CollabMailTo == source || env.CollabMailTo != agent.SessionContactID(path) {
+		source = ""
+	}
+	return context.WithValue(ctx, approvalSourceKey{c, path}, source)
 }
 
 // emitInboxUserInput announces a consumed inbox item as the input of a newly

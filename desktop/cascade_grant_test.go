@@ -5,7 +5,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"reasonix/desktop/internal/desktop/heartbeat"
+	"reasonix/internal/control"
+	"reasonix/internal/event"
 )
 
 // Task 225: the grant registry binds a dispatched session (target) to its
@@ -19,13 +24,57 @@ func TestCascadeGrantRegistryAndExpiry(t *testing.T) {
 		}
 	})
 	t.Run("expired grant keeps the prompt local", func(t *testing.T) {
-		registerCascadeGrant("sc_t", "sc_parent")
-		cascadeGrantsMu.Lock()
-		g := cascadeGrants["sc_t"]
-		cascadeGrants["sc_t"] = cascadeGrant{source: g.source, grantedAt: time.Now().Add(-25 * time.Hour)}
-		cascadeGrantsMu.Unlock()
-		if _, _, ok := cascadeDelegateFor("C:/x/sc_t.jsonl"); ok {
-			t.Fatal("an expired grant must not delegate")
+		dir := isolateDesktopUserDirs(t)
+		child := sessionFileWithContact(t, dir, "child", "sc_child")
+		parent := sessionFileWithContact(t, dir, "parent", "sc_source")
+		ctrl := control.New(control.Options{SessionDir: dir, SessionPath: parent, Sink: event.Discard})
+		t.Cleanup(ctrl.Close)
+		old := cascadeApp
+		cascadeApp = &App{topicState: desktopTopicState, tabs: map[string]*WorkspaceTab{
+			"child":  {ID: "child", Ctrl: pathedStub{path: child}},
+			"parent": {ID: "parent", Ctrl: ctrl, TopicID: "source-topic"},
+		}}
+		t.Cleanup(func() {
+			cascadeApp = old
+			cascadeGrantsMu.Lock()
+			delete(cascadeGrants, "sc_child")
+			cascadeGrantsMu.Unlock()
+		})
+		registerCascadeGrant("sc_child", "sc_source")
+		if d, source, ok := cascadeDelegateFor(child); !ok || d != ctrl || source != "sc_source" {
+			t.Fatal("fresh dispatch must reach the live source")
+		}
+		if src := cascadeSourceCapabilityFor("sc_source"); src == nil || src.Heartbeat || !src.AskResponder || !src.Liveness {
+			t.Fatalf("ordinary source must be available before the heartbeat stamp: %+v", src)
+		}
+		if _, _, ok := cascadeDelegateFor(parent); ok {
+			t.Fatal("the adjacent session inherited the child's grant")
+		}
+		synctest.Test(t, func(t *testing.T) {
+			registerCascadeGrant("sc_child", "sc_source")
+			time.Sleep(24*time.Hour - time.Nanosecond)
+			if d, _, ok := cascadeDelegateFor(child); !ok || d != ctrl {
+				t.Fatal("grant expired before 24h")
+			}
+			time.Sleep(time.Nanosecond)
+			if _, _, ok := cascadeDelegateFor(child); ok {
+				t.Error("grant still valid at exactly 24h")
+			}
+			time.Sleep(time.Nanosecond)
+			if _, _, ok := cascadeDelegateFor(child); ok {
+				t.Error("grant still valid after 24h")
+			}
+		})
+		registerCascadeGrant("sc_child", "sc_source")
+		if err := cascadeApp.topicState.MarkTopicOrigin("", "source-topic", heartbeat.HeartbeatTopicOrigin, "scheduled"); err != nil {
+			t.Fatal(err)
+		}
+		if src := cascadeSourceCapabilityFor("sc_source"); src == nil || !src.Heartbeat {
+			t.Fatalf("live heartbeat must be identified for the route screen: %+v", src)
+		}
+		delete(cascadeApp.tabs, "parent")
+		if _, _, ok := cascadeDelegateFor(child); ok {
+			t.Fatal("removing the source must invalidate the live route")
 		}
 	})
 	t.Run("self-dispatch is ignored", func(t *testing.T) {

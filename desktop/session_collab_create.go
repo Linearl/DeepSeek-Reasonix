@@ -87,7 +87,7 @@ func (a *App) createCollabSession(req agent.CreateCollabSessionRequest) (agent.C
 	// MailStore.Deliver the talk_to_session tool uses, drained by the same pump,
 	// so there is no second delivery channel to keep in step.
 	if body := strings.TrimSpace(req.Message); body != "" {
-		a.queueCollabFirstMessage(&result, body, req.Delivery)
+		a.queueCollabFirstMessage(&result, body, req.Delivery, collabCallerContactID(req.CallerSessionPath))
 	}
 	// A brand-new topic is a tree change; re-emit so the sidebar and session
 	// catalog pick up the file we just wrote (sub-item B: no manual refresh).
@@ -207,7 +207,7 @@ func resolveRequestedCollabModel(scope, root, requested string) (string, error) 
 // session through the collaboration mailbox (task 167). Failures are reported on
 // the item, never swallowed: the session exists, so the caller can retry just the
 // message with talk_to_session.
-func (a *App) queueCollabFirstMessage(result *agent.CreateCollabSessionResult, body, delivery string) {
+func (a *App) queueCollabFirstMessage(result *agent.CreateCollabSessionResult, body, delivery, from string) {
 	mode := strings.TrimSpace(delivery)
 	if mode == "" {
 		// Creating a session WITH an instruction means "start working": a
@@ -221,7 +221,6 @@ func (a *App) queueCollabFirstMessage(result *agent.CreateCollabSessionResult, b
 		return
 	}
 	store := sessioncollab.NewSessionMailStore(mailDir)
-	from := a.collabCallerContactID()
 	result.Delivery = mode
 	for i := range result.Created {
 		item := &result.Created[i]
@@ -261,18 +260,10 @@ func (a *App) queueCollabFirstMessage(result *agent.CreateCollabSessionResult, b
 	}
 }
 
-// collabCallerContactID resolves the CALLING session's collaboration address at
-// call time. Task 158.B / S4: the boot-time snapshot is empty for desktop
-// sessions, so the address must come from the live tab, never from startup
-// state, or every message would read as coming from "(未登记)".
-func (a *App) collabCallerContactID() string {
-	a.mu.RLock()
-	tab := a.tabs[a.activeTabID]
-	a.mu.RUnlock()
-	if tab == nil {
-		return ""
-	}
-	path := strings.TrimSpace(a.currentSessionPathFor(tab))
+// A background caller can create a session while another tab has focus.
+// An unbound host call has no sender and cannot grant approval delegation.
+func collabCallerContactID(path string) string {
+	path = strings.TrimSpace(path)
 	if path == "" {
 		return ""
 	}

@@ -539,10 +539,11 @@ func (c *Controller) markCascadeWaitBegin(source string, questions int) {
 		c.appendCascadeWaitStatus(ledger, event.TurnWaitingUser)
 	}
 	c.sink.Emit(event.Event{
-		Kind:  event.Notice,
-		Level: event.LevelInfo,
-		Code:  "cascade_ask_wait",
-		Text:  fmt.Sprintf("cascade · %d prompt(s) forwarded to task source %s — the turn waits for the source's decision (bounded); not stuck", questions, source),
+		Kind:   event.Notice,
+		Level:  event.LevelInfo,
+		Code:   "cascade_ask_wait",
+		Text:   fmt.Sprintf("cascade · %d prompt(s) forwarded to task source %s — the turn waits for the source's decision (bounded); not stuck", questions, source),
+		Detail: "已转交任务来源会话处理。可按 Esc 或停止本轮来取消等待。",
 	})
 }
 

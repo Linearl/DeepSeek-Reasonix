@@ -43,6 +43,31 @@ func TestSetGoalDurableRollsBackAllRuntimeStateOnWriteFailure(t *testing.T) {
 	}
 }
 
+func TestComposerCollaborationOnlyDoesNotDrainApprovals(t *testing.T) {
+	t.Setenv("REASONIX_HOME", t.TempDir())
+	for _, mode := range []string{ToolApprovalAsk, ToolApprovalAuto, ToolApprovalYolo} {
+		t.Run(mode, func(t *testing.T) {
+			c := New(Options{SessionDir: t.TempDir(), Sink: event.Discard})
+			t.Cleanup(c.Close)
+			c.SetToolApprovalMode(mode)
+			id, reply := c.approval.register("write_file", "fixture", "")
+			drained, err := c.ApplyComposerProfile(true, "", "")
+			if err != nil || drained == nil || len(drained) != 0 || !c.PlanMode() || c.ToolApprovalMode() != mode {
+				t.Fatalf("mode=%s plan=%v drained=%v err=%v", c.ToolApprovalMode(), c.PlanMode(), drained, err)
+			}
+			select {
+			case <-reply:
+				t.Fatal("a collaboration-only change answered a pending approval")
+			default:
+			}
+			drained, err = c.ApplyComposerProfile(false, ToolApprovalYolo, "")
+			if err != nil || len(drained) != 1 || drained[0] != id {
+				t.Fatalf("explicit YOLO should drain the pending decision once: %v, %v", drained, err)
+			}
+		})
+	}
+}
+
 func TestApplyComposerProfileIsTransactionalAndPreservesMatchingGoal(t *testing.T) {
 	dir := t.TempDir()
 	c := New(Options{SessionDir: dir, SessionPath: filepath.Join(dir, "session.jsonl"), Label: "test"})

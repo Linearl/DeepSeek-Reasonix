@@ -252,12 +252,11 @@ func (a *App) SetComposerProfileForTab(tabID, collaborationMode, toolApprovalMod
 	if a.registry.IsTab(tabID) {
 		return []string{}, nil
 	}
-	return setLocalComposerProfile(a, a.tabByID(tabID), collaborationMode, toolApprovalMode, goal, nil)
+	return setLocalComposerProfile(a, a.tabByID(tabID), collaborationMode, &toolApprovalMode, goal, nil)
 }
 
-func setLocalComposerProfile(a *App, tab *WorkspaceTab, collaborationMode, toolApprovalMode, goal string, owner *localReceiptOwner) ([]string, error) {
+func setLocalComposerProfile(a *App, tab *WorkspaceTab, collaborationMode string, approval *string, goal string, owner *localReceiptOwner) ([]string, error) {
 	collaborationMode = normalizeCollaborationMode(collaborationMode)
-	toolApprovalMode = normalizeToolApprovalMode(toolApprovalMode)
 	goal = strings.TrimSpace(goal)
 
 	if tab == nil {
@@ -267,6 +266,14 @@ func setLocalComposerProfile(a *App, tab *WorkspaceTab, collaborationMode, toolA
 	defer tab.TurnStartMu.Unlock()
 	if owner != nil && !owner.controllerPathMatches() {
 		return []string{}, errVirtualBindingChanged
+	}
+	var toolApprovalMode string
+	if approval == nil {
+		// A collaboration-only request may arrive after a newer approval choice.
+		// Mirror the live controller under the turn gate without reapplying it.
+		toolApprovalMode = a.tabRuntimeSnapshot(tab).CurrentToolApprovalMode()
+	} else {
+		toolApprovalMode = normalizeToolApprovalMode(*approval)
 	}
 
 	a.mu.Lock()
@@ -306,7 +313,10 @@ func setLocalComposerProfile(a *App, tab *WorkspaceTab, collaborationMode, toolA
 	if ctrl != nil {
 		ctrl.SetPlanMode(tabModeHasPlan(mode))
 	}
-	drained := applyTabToolApprovalModeToController(ctrl, toolApprovalMode)
+	var drained []string
+	if approval != nil {
+		drained = applyTabToolApprovalModeToController(ctrl, toolApprovalMode)
+	}
 	syncTabGoalToController(ctrl, goal)
 
 	a.mu.Lock()

@@ -58,7 +58,7 @@ func cascadeDelegateFor(selfPath string) (agent.Asker, string, bool) {
 	cascadeGrantsMu.Lock()
 	grant, has := cascadeGrants[contact]
 	cascadeGrantsMu.Unlock()
-	if !has || time.Since(grant.grantedAt) > cascadeGrantTTL {
+	if !has || time.Since(grant.grantedAt) >= cascadeGrantTTL {
 		return nil, "", false
 	}
 	for _, t := range cascadeApp.sessionCollabLiveTargets(nil) {
@@ -101,5 +101,3 @@ func cascadeSourceCapabilityFor(source string) *control.CascadeSource {
 	}
 	return nil
 }
-
-
