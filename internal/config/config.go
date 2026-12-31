@@ -770,6 +770,11 @@ func (c *Config) SubagentMessagingEnabled() bool {
 	return c == nil || c.Agent.ExperimentalSubagentMessaging == nil || *c.Agent.ExperimentalSubagentMessaging
 }
 
+// GeneralPurposeSubagentEnabled reports whether the general-purpose writer profile dispatches (tl2626 默认启用 nil=ON；显式 false 回 632 姿态).
+func (c *Config) GeneralPurposeSubagentEnabled() bool {
+	return c == nil || c.Agent.ExperimentalGeneralPurposeSubagent == nil || *c.Agent.ExperimentalGeneralPurposeSubagent
+}
+
 // SessionSelfHealEnabled reports whether the built-in session self-heal
 // (任务 1011) is lit. Nil means ON — same ruling as SubagentMessaging: the
 // 1010 detection layer is already in production shape, 1011 only adds the
@@ -2008,15 +2013,10 @@ type AgentConfig struct {
 	// ExperimentalGeneralPurposeSubagent exposes the built-in general-purpose
 	// writer profile (task 632): task profile="general-purpose" / run_skill
 	// dispatch a writer subagent whose system prompt teaches multi-step
-	// implement-verify-report work. Off by default — a writer-capable profile
-	// widens the permission surface, so the fork's default-off experiment rule
-	// applies and the dispatch gate stays the existing write_paths claim +
-	// sandbox + approval chain. Off leaves the byte-identical surface: the
-	// built-in is absent from the skill index and "general-purpose" resolves
-	// like any unknown profile, while a user-authored skill of the same name is
-	// untouched (the gate hides only the shipped built-in). Applies on restart
-	// (boot snapshot), like every boot-resolved switch.
-	ExperimentalGeneralPurposeSubagent bool `toml:"experimental_general_purpose_subagent"`
+	// implement-verify-report work. tl2626（包 173）默认启用 nil=ON：显式 false 是记录在案的回退路径（回 632 关闭姿态，仅隐藏随包
+	// built-in，用户同名 skill 不受影响；显式 true 同 nil，旧 bool 行原样 decode）。
+	// 两级键：全局 config.toml / 项目 reasonix.toml 覆盖（boot-resolved，重启才刷新工具/技能目录）；dispatch gate 仍是 write_paths claim + sandbox + approval 链，不随默认变化。
+	ExperimentalGeneralPurposeSubagent *bool `toml:"experimental_general_purpose_subagent"`
 	// ExperimentalEffortCrossModelMap (task 1169) enables rank-based effort
 	// mapping across model vocabularies on a per-request model switch: the
 	// carried depth keeps its relative position in the destination's

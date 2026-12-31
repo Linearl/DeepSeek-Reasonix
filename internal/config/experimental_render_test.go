@@ -39,8 +39,10 @@ func TestExperimentalSwitchesRoundTripThroughRender(t *testing.T) {
 
 	// Task 545: the session-cwd follow switch must survive the render.
 	c.Agent.ExperimentalSessionCwdFollow = true
-	// Task 632: the general-purpose subagent switch must survive the render.
-	c.Agent.ExperimentalGeneralPurposeSubagent = true
+	// Task 632 / tl2626: the general-purpose subagent switch must survive the
+	// render (tl2626 made it a nil-means-on *bool; explicit true still renders
+	// true).
+	c.Agent.ExperimentalGeneralPurposeSubagent = boolPtr(true)
 
 	out := RenderTOMLForScope(c, RenderScopeUser)
 	for _, want := range []string{
@@ -97,7 +99,9 @@ func TestExperimentalSwitchesRenderWhenOff(t *testing.T) {
 		"experimental_orphan_lease_reclaim = false",
 		"experimental_recovery_orphan_sweep = false",
 		"experimental_session_cwd_follow = false",
-		"experimental_general_purpose_subagent = false",
+		// (general_purpose_subagent left: tl2626 nil-means-on renders = true;
+		// the explicit-false rollback render is pinned in
+		// general_purpose_subagent_test.go.)
 		"trace_as_state = false",
 		// (stalled_intent_nudge / standard_continuation absent when off: tl2462
 		// retired the keys from the render face entirely — 常开收口.)
