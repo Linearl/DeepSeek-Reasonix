@@ -29,8 +29,9 @@ import (
 // /p/<project-id>/* requests are lazily spawned and reverse-proxied to the
 // project's 127.0.0.1 serve. All endpoints require the gateway bearer token.
 type Gateway struct {
-	mgr   *Manager
-	token string
+	mgr       *Manager
+	token     string
+	planUsage http.Handler // gateway only, set before the listener starts
 	// proxyMu guards proxy: handleProxy runs one goroutine per request, and a
 	// concurrent map read/write is a fatal runtime error no recover can catch
 	// (task 746 — virtuals on the same struct carry virtualMu; proxy was the
@@ -295,7 +296,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// spawn failure text) is visible without guessing.
 		device := strings.TrimSpace(r.Header.Get(deviceIDHeader))
 		extra := ""
-		if device != "" {
+		if device != "" && !isPlanPath(r.URL.Path) {
 			extra += " device=" + device
 		}
 		if rec.status >= 500 {
@@ -320,6 +321,10 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			g.busEvents.ServeHTTP(rec, r)
 		}
+		return
+	}
+	if isPlanPath(r.URL.Path) {
+		g.handlePlanRoute(rec, r)
 		return
 	}
 	if !g.authorized(r) {

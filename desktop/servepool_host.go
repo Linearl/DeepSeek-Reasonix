@@ -70,6 +70,7 @@ func (a *App) startServePool(ctx context.Context) {
 	mgr.ReapOrphanSpawns()
 	token := loadOrCreateGatewayToken()
 	gw := servepool.NewGateway(mgr, token)
+	configurePlanGateway(gw, token, loadServePoolSettings())
 	// tl2212: the virtual "global" scope must read the same session directory
 	// as the desktop's own Global tab — desktopSessionDir("") resolves to the
 	// global-workspace project session dir, exactly what tabSessionDir hands
@@ -403,8 +404,11 @@ func gatewayPort() int {
 }
 
 type servepoolSettings struct {
-	Enabled bool `json:"enabled"`
-	Port    int  `json:"port,omitempty"`
+	DenyPlanUsage       bool `json:"deny_plan_usage,omitempty"`
+	PlanUsageTTLSeconds int  `json:"plan_usage_ttl_seconds,omitempty"`
+	PlanUsagePerMinute  int  `json:"plan_usage_per_minute,omitempty"`
+	Enabled             bool `json:"enabled"`
+	Port                int  `json:"port,omitempty"`
 	// ServeConnectBase is the tl1539 QR base override (config key
 	// serve_connect_base_override): a tunnel/public base such as
 	// https://xxx.trycloudflare.com the connect QR encodes instead of the
