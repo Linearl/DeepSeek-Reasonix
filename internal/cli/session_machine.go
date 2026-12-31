@@ -361,7 +361,9 @@ func loadMachineIdentityKey() ([]byte, error) {
 	if err == nil {
 		return key, nil
 	}
-	if !os.IsNotExist(err) {
+	// On Windows a concurrent initializer can briefly block the first open.
+	// Recheck under its lock. Only a missing file there permits creation.
+	if !os.IsNotExist(err) && !isMachineIdentityKeyBusy(err) {
 		return nil, err
 	}
 	if err := os.MkdirAll(root, 0o700); err != nil {
