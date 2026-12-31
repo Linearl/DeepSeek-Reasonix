@@ -59,7 +59,7 @@ func boolString(v bool) string {
 var acceptsDefaultSnip = map[string]bool{
 	"claim_check":                    true, // short structured verdict JSON; generic head/tail split is fine
 	"event_wait":                     true, // boot-registered (session_collab); short structured JSON verdict
-	"generate_image":                 true, // tl2473: boot-registered; short receipt + path lines, images ride the structured channel
+	"generate_image":                 true, // short text receipt and saved paths for the tool card
 	"get_session_status":             true, // boot-registered (session_collab); short structured JSON status
 	"read_collab_status":             true, // boot-registered (session_collab); short structured JSON events
 	"screenshot":                     true, // PNG write confirmation path; generic head/tail split is fine

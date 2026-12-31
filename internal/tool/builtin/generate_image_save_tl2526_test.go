@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -24,7 +25,7 @@ import (
 
 // tl2526 acceptance: pass a valid PNG whose raw bytes exceed 1 MiB through
 // the real GenerateImage HTTP/base64 path and production attachment saver;
-// verify the saved bytes, decoded image, card payload, and generated ref. An
+// verify the saved bytes, decoded image, card path, and text-only receipt. An
 // over-cap provider body must fail before the saver creates any attachment.
 func TestGenerateImageLargePNGIsSavedThroughProductionAttachmentPath(t *testing.T) {
 	img := image.NewNRGBA(image.Rect(0, 0, 800, 800))
@@ -71,10 +72,18 @@ func TestGenerateImageLargePNGIsSavedThroughProductionAttachmentPath(t *testing.
 	if !found || !strings.HasPrefix(ref, ".reasonix/attachments/generated-") {
 		t.Fatalf("missing generated attachment ref in result: %q", text)
 	}
-	if len(images) != 1 || !strings.HasPrefix(images[0], "data:image/png;base64,") {
-		t.Fatalf("image card payload = %d items, want one PNG data URL", len(images))
+	if len(images) != 0 || strings.Contains(text, "base64") || !strings.Contains(text, "view_image") {
+		t.Fatalf("expected a text-only receipt, got %d images and %d text bytes", len(images), len(text))
 	}
-	saved, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(ref)))
+	attachment, err := control.OpenAttachmentInRoot(root, ref)
+	if err != nil {
+		t.Fatalf("open generated image for the tool card: %v", err)
+	}
+	defer attachment.Close()
+	if attachment.Mime != "image/png" {
+		t.Fatalf("served MIME = %q, want image/png", attachment.Mime)
+	}
+	saved, err := io.ReadAll(attachment.File)
 	if err != nil {
 		t.Fatalf("read saved attachment %q: %v", ref, err)
 	}

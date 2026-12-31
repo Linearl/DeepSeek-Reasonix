@@ -6,8 +6,7 @@ import type { Item } from "../lib/useController";
 import { ToolCard } from "./ToolCard";
 import { useTranscriptUserResizeIntent } from "./TranscriptLayoutIntentContext";
 import { useWorkProcessPresentation } from "../lib/sessionExperience";
-import { resolveViewedImagePath } from "../lib/viewedImage";
-import { ViewedImageLazy } from "./ViewedImageLazy";
+import { CollapsedToolImages, useCollapsedToolImages } from "./ToolImageGallery";
 
 type ToolItem = Extract<Item, { kind: "tool" }>;
 
@@ -43,10 +42,7 @@ export const ReadOnlyBatch = memo(function ReadOnlyBatch({ items, subcalls, tabI
   if (otherCount > 0) parts.push(t("tool.otherReadCount", { n: otherCount }));
   const label = parts.join(" · ");
 
-  // tl2320 r3: one shared parser for direct view_image and proxied use_capability→view_image.
-  const imagePaths = items.map((item) => item.status === "done" ? resolveViewedImagePath(item.name, item.args, item) : "");
-  const viewedImageItems = items.filter((_, index) => imagePaths[index]);
-  const viewedImagePaths = imagePaths.filter(Boolean);
+  const images = useCollapsedToolImages(open ? undefined : items, tabId);
 
   if (!label || items.length === 0) return null;
 
@@ -60,22 +56,21 @@ export const ReadOnlyBatch = memo(function ReadOnlyBatch({ items, subcalls, tabI
         <ChevronRight className={`reasoning__chevron${open ? " reasoning__chevron--open" : ""}`} size={12} />
         <span className="readonly-batch__label">{label}</span>
       </button>
-      {!open && viewedImagePaths.length > 0 && <section className="tool__viewed-images" data-viewed-image-batch="collapsed">
-        <div className="tool__viewed-images-title">{t("tool.viewedImages", { n: viewedImagePaths.length })}</div>
-        <ViewedImageLazy paths={viewedImagePaths} tabId={tabId} />
+      {images && <section data-viewed-image-batch="collapsed">
+        <CollapsedToolImages group={images} tabId={tabId} />
         <details className="tool__viewed-image-details">
           <summary>{t("tool.viewedImageDetails")}</summary>
-          {viewedImageItems.map((imageTool) => <ToolCard key={imageTool.id} item={imageTool} subcalls={subcalls.get(imageTool.id)} tabId={tabId} hideViewedImage />)}
+          {[...images.tools].map((imageTool) => <ToolCard key={imageTool.id} item={imageTool} subcalls={subcalls.get(imageTool.id)} tabId={tabId} hideViewedImage />)}
         </details>
       </section>}
       {!open && items.filter((item) => item.status === "error").map((item) => (
         <ToolCard key={item.id} item={item} subcalls={subcalls.get(item.id)} tabId={tabId} />
       ))}
       <div ref={bodyRef} className="readonly-batch__body">
-        {items.map((item, index) => {
+        {items.map((item) => {
           // Keep ordinary cards mounted across folds. Only the gallery and errors move outside.
-          if (!open && (item.status === "error" || imagePaths[index])) return null;
-          return <ToolCard key={item.id} item={item} subcalls={subcalls.get(item.id)} tabId={tabId} />;
+          if (!open && (item.status === "error" || images?.tools.has(item))) return null;
+          return <ToolCard key={item.id} item={item} subcalls={subcalls.get(item.id)} tabId={tabId} hideViewedImage={!open} />;
         })}
       </div>
     </div>

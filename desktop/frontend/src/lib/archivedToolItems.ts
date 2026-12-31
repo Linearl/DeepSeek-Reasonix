@@ -1,5 +1,6 @@
 import type { Item } from "./useController";
 import { subjectOf } from "./tools";
+import { resolveToolImages } from "./viewedImage";
 
 const ARCHIVED_TOOL_ARG_LIMIT = 200;
 
@@ -21,8 +22,10 @@ export function compactArchivedToolItems(items: Item[]): Item[] {
     if (item.kind !== "tool" || item.status === "running") return item;
     const nextArgs = index === canonicalTodoIndex ? item.args : archivedToolArgs(item.args);
     if (nextArgs === item.args && item.output === undefined && item.dataArchived === true) return item;
+    const imagePaths = resolveToolImages(item)?.paths;
     return {
       ...item,
+      ...(imagePaths?.length ? { imagePaths } : {}),
       // Task 452 audit: truncation destroys the args JSON, and live items carry
       // no subject — so path tools and bash redirect targets (no fileDiff to
       // fall back on) vanished from the session side-files lists the moment a
