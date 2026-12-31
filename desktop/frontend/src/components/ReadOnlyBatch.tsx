@@ -43,7 +43,8 @@ export const ReadOnlyBatch = memo(function ReadOnlyBatch({ items, subcalls, tabI
   if (otherCount > 0) parts.push(t("tool.otherReadCount", { n: otherCount }));
   const label = parts.join(" · ");
 
-  const imagePaths = items.map((item) => item.status === "done" ? resolveViewedImagePath(item.name, item.args) : "");
+  // tl2320 r3: one shared parser for direct view_image and proxied use_capability→view_image.
+  const imagePaths = items.map((item) => item.status === "done" ? resolveViewedImagePath(item.name, item.args, item) : "");
   const viewedImageItems = items.filter((_, index) => imagePaths[index]);
   const viewedImagePaths = imagePaths.filter(Boolean);
 

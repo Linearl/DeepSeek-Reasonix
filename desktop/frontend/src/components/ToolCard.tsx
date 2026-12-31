@@ -376,8 +376,10 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
   // writes. Cleared the moment the full dispatch lands (args take over).
   const streamingPreview = item.status === "running" && !item.args && !fullData ? item.argsPreview || "" : "";
   const effectiveArgs = archivedWithoutFullData ? "" : (fullData?.args ?? (item.args || streamingPreview));
-  const viewedImagePath = resolveViewedImagePath(item.name, effectiveArgs);
   const effectiveOutput = fullData?.output ?? item.output;
+  // tl2320 r3: pass the host-resolved proxy metadata so a use_capability call that
+  // resolved to view_image renders its thumbnail (same parser as ReadOnlyBatch).
+  const viewedImagePath = resolveViewedImagePath(item.name, effectiveArgs, { resolvedName: item.resolvedName, output: effectiveOutput });
   const generatedImagePaths = item.name === "generate_image" ? resolveGeneratedImagePaths(effectiveOutput) : [];
   const generatedAudioPaths = item.name === "generate_speech" ? resolveGeneratedAudioPaths(effectiveOutput) : [];
   const execution = fullData?.execution ?? item.execution;
