@@ -4,14 +4,21 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	"reasonix/internal/config"
 	"reasonix/internal/event"
 	"reasonix/internal/imageinput"
+	"reasonix/internal/netclient"
 	"reasonix/internal/provider"
 	"reasonix/internal/tool"
+	"reasonix/internal/tool/builtin"
 )
 
 type summaryProvider struct {
@@ -96,6 +103,101 @@ func TestToolImageFallbackPreservesOriginalResult(t *testing.T) {
 			}
 			if vp.calls.Load() != want {
 				t.Fatalf("calls %d want %d", vp.calls.Load(), want)
+			}
+		})
+	}
+}
+
+func TestGenerateImageOnlySendsPixelsOnExplicitView(t *testing.T) {
+	generated := pngDataURL(2, 3)
+	pasted := pngDataURL(3, 4)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			N    int    `json:"n"`
+			Size string `json:"size"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		if r.URL.String() != "http://image.test/v1/images/generations" || body.N != 1 || body.Size != "1024x1024" {
+			t.Errorf("unexpected proxied generation request: %s %+v", r.URL, body)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]string{
+			{"b64_json": strings.TrimPrefix(generated, "data:image/png;base64,")},
+		}})
+	}))
+	defer srv.Close()
+	for _, mode := range []string{"native", "proxy"} {
+		t.Run(mode, func(t *testing.T) {
+			root := t.TempDir()
+			const path = ".reasonix/attachments/generated-test.png"
+			if err := os.MkdirAll(filepath.Join(root, filepath.Dir(path)), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			reg := tool.NewRegistry()
+			output := true
+			reg.Add(builtin.NewGenerateImageTool(builtin.GenerateImageConfig{
+				WorkDir: root, Proxy: netclient.ProxySpec{Mode: netclient.ModeCustom, URL: srv.URL},
+				Providers: []config.ProviderEntry{{
+					Name: "relay", BaseURL: "http://image.test/v1", Model: "fixture", APIKeyEnv: "TEST_IMAGE_KEY",
+					ModelOverrides: map[string]config.ProviderModelOverride{"fixture": {OutputImage: &output}},
+				}},
+				ResolveKey: func(string) (string, bool) { return "test", true },
+				SaveImage: func(_ string, raw []byte) (string, error) {
+					return path, os.WriteFile(filepath.Join(root, path), raw, 0o600)
+				},
+			}))
+			for _, view := range (builtin.Workspace{Dir: root}).Tools("view_image") {
+				reg.Add(view)
+			}
+			script := &scriptedProvider{name: "chat", turns: [][]provider.Chunk{
+				{toolCallChunk("gen", "generate_image", `{"prompt":"a cat","n":0,"size":""}`), {Type: provider.ChunkDone}},
+				{toolCallChunk("view", "view_image", `{"path":"`+path+`"}`), {Type: provider.ChunkDone}},
+				{{Type: provider.ChunkText, Text: "done"}, {Type: provider.ChunkDone}},
+			}}
+			vp := &summaryProvider{}
+			cfg := &imageinput.Config{Model: "vision/model", Resolve: func(string) (provider.Provider, error) { return vp, nil }}
+			ctx := context.Background()
+			var p provider.Provider = script
+			wantCalls := int32(1)
+			if mode == "native" {
+				p = nativeImageProvider{script}
+				ctx = WithUserImages(ctx, []string{pasted})
+				wantCalls = 0
+			}
+			a := New(p, reg, NewSession("system"), Options{ImageInput: cfg, ModelRef: "chat/model"}, event.Discard)
+			if err := a.Run(ctx, "generate and inspect"); err != nil {
+				t.Fatal(err)
+			}
+			if len(script.requests) != 3 {
+				t.Fatalf("got %d requests, want generation, inspection and final answer", len(script.requests))
+			}
+			var receipt, userImage bool
+			for _, m := range script.requests[1].Messages {
+				if m.Role == provider.RoleTool && m.ToolCallID == "gen" {
+					receipt = strings.Contains(m.Content, "generated-image: "+path) && strings.Contains(m.Content, "view_image") &&
+						!strings.Contains(m.Content, "reasonix-image-context")
+				}
+				if len(m.Images) > 0 {
+					if m.Role != provider.RoleUser || len(m.Images) != 1 || m.Images[0] != pasted {
+						t.Fatalf("unexpected images before explicit view: role=%s count=%d", m.Role, len(m.Images))
+					}
+					userImage = true
+				}
+			}
+			if !receipt || userImage != (mode == "native") {
+				t.Fatalf("generation receipt=%t, pasted image=%t", receipt, userImage)
+			}
+			var viewed bool
+			for _, m := range script.requests[2].Messages {
+				if m.Role == provider.RoleTool && m.ToolCallID == "view" {
+					viewed = len(m.Images) == 1 && m.Images[0] == generated && strings.Contains(m.Content, "OCR: Z7") == (mode == "proxy")
+				}
+			}
+			if !viewed || vp.calls.Load() != wantCalls {
+				t.Fatalf("explicit view preserved=%t, vision calls=%d want %d", viewed, vp.calls.Load(), wantCalls)
 			}
 		})
 	}

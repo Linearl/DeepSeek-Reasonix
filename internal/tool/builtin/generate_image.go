@@ -34,7 +34,7 @@ package builtin
 // classification as pasted images) via the injected saver, and the text
 // result carries one "generated-image: <workspace-relative path>" line per
 // image. The desktop tool card parses those lines to render the inline
-// preview; the model reads the same paths for later view_image / @-mention.
+// preview. Only explicit view_image calls should send pixels to vision models.
 
 import (
 	"context"
@@ -71,9 +71,6 @@ const (
 	// generateImageRequestTimeout is one HTTP round trip (task create, poll,
 	// download). The reference scripts use 120s for TTS-scale waits.
 	generateImageRequestTimeout = 120 * time.Second
-	// generateImageMaxResultBytes caps embedded data URLs (view_image's
-	// 3 MiB budget); bigger images stay path-only in the text result.
-	generateImageMaxResultBytes = 3 << 20
 	// generateImageErrBodyChars caps provider error bodies surfaced to the
 	// user/model — diagnostics, not dumps.
 	generateImageErrBodyChars = 300
@@ -320,14 +317,12 @@ func (t generateImageTool) ExecuteWithImages(ctx context.Context, args json.RawM
 	}
 
 	var savedPaths []string
-	var savedIdx []int
 	for i, raw := range raws {
 		path, saveErr := t.cfg.SaveImage(mimes[i], raw)
 		if saveErr != nil {
 			continue
 		}
 		savedPaths = append(savedPaths, path)
-		savedIdx = append(savedIdx, i)
 	}
 	if len(savedPaths) == 0 {
 		return "", nil, fmt.Errorf("generation finished but no image could be saved to the workspace attachments; check the workspace is writable")
@@ -337,14 +332,8 @@ func (t generateImageTool) ExecuteWithImages(ctx context.Context, args json.RawM
 	for _, path := range savedPaths {
 		b.WriteString("generated-image: " + path + "\n")
 	}
-	b.WriteString("The files live in the workspace attachments; mention a path with @ to attach it again.")
-	var images []string
-	for _, i := range savedIdx {
-		if len(raws[i]) <= generateImageMaxResultBytes {
-			images = append(images, "data:"+mimes[i]+";base64,"+base64.StdEncoding.EncodeToString(raws[i]))
-		}
-	}
-	return b.String(), images, nil
+	b.WriteString("缩略图已渲染给用户；如需检查画面请 view_image <path>")
+	return b.String(), nil, nil
 }
 
 // parseImageSize validates the WxH form both APIs accept.
@@ -705,8 +694,7 @@ func (t generateImageTool) generateOpenAI(ctx context.Context, client *http.Clie
 	return raws, mimes, nil
 }
 
-// normalizeImageMime fills a missing/abstract Content-Type from the decoded
-// bytes (the saver re-detects, but the data URL needs a concrete mime).
+// normalizeImageMime fills a missing/abstract Content-Type from the decoded bytes.
 func normalizeImageMime(mime string, raw []byte) string {
 	mime = strings.ToLower(strings.TrimSpace(mime))
 	switch mime {

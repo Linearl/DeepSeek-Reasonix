@@ -930,6 +930,7 @@ export type Item =
       error?: string;
       truncated?: boolean;
       dataArchived?: boolean; // args/output trimmed for memory; full data available via backend
+      imagePaths?: string[]; // Preview paths only, never image bytes or the full receipt.
       durationMs?: number; startedAt?: number; // Date.now() at dispatch; in-memory only, so hydrated cards show no live elapsed
       subject?: string; // stable collapsed subject from archived history payloads
       summary?: string; // stable collapsed readout kept even after args/output archive
@@ -2931,9 +2932,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       if (idx >= 0) {
         const it = next[idx];
         if (it.kind === "tool") {
-          // Archive immediately: collapsed cards only show tool name + command
-          // subject (from args). Drop output entirely; full data is loaded on
-          // demand via app.ToolResultForTab when the card is expanded.
+          // Compaction keeps the collapsed subject and image paths. Full details load on demand.
           const existing = it;
           const summary = t.err ? undefined : existing.summary || summarize(existing.name, existing.args, t.output);
           // tl2056: a result the host could not confirm (runState="unknown" —

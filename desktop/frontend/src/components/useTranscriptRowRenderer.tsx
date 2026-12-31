@@ -140,7 +140,7 @@ export function useTranscriptRowRenderer({
         />;
       }
       case "process-header": return <ProcessFoldHeader
-        segment={row.segment} open={row.open}
+        segment={row.segment} open={row.open} tabId={tabId}
         onToggle={() => onFoldToggle(row.segment.key, row.open)}
         turnStartAt={row.segment.turnActive ? turnStartAt : undefined}
       />;
