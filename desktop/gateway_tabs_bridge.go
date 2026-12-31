@@ -363,6 +363,7 @@ func (a *App) gatewayTabEntryWithRoster(tabID string, roster *organization.Roste
 		ProjectID:          a.gatewayProjectIDFor(scope, root),
 		WorkspaceRoot:      root,
 		Scope:              scope,
+		ModelRef:           strings.TrimSpace(snap.Model),
 		Effort:             effort,
 		ApprovalMode:       approvalMode,
 		TopicID:            snap.TopicID,

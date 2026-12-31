@@ -59,7 +59,8 @@ type TabListEntry struct {
 	// pool — the tab still lists, history just cannot be proxied by pool id).
 	ProjectID     string `json:"projectId,omitempty"`
 	WorkspaceRoot string `json:"workspaceRoot,omitempty"`
-	Scope         string `json:"scope,omitempty"` // "project" | "global"
+	Scope         string `json:"scope,omitempty"`    // "project" | "global"
+	ModelRef      string `json:"modelRef,omitempty"` // exact session ref, independent of the project default
 	Effort        string `json:"effort,omitempty"`
 	ApprovalMode  string `json:"approvalMode,omitempty"`
 	TopicID       string `json:"topicId,omitempty"`
