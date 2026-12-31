@@ -26,7 +26,8 @@ type tl2616Trial struct {
 	file           os.FileInfo
 	walHash        [sha256.Size]byte
 	checkpointHash [sha256.Size]byte
-	prefix         []provider.Message
+	seed           sessionEventReplay
+	hashTime       time.Duration
 	replayTime     time.Duration
 }
 
@@ -61,6 +62,7 @@ func newTL2616Trial(t testing.TB, msgs []provider.Message) *tl2616Trial {
 	if err != nil {
 		t.Fatal(err)
 	}
+	start := time.Now()
 	raw, err := os.ReadFile(logPath)
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +71,9 @@ func newTL2616Trial(t testing.TB, msgs []provider.Message) *tl2616Trial {
 	if err != nil {
 		t.Fatal(err)
 	}
-	start := time.Now()
+	walHash, checkpointHash := sha256.Sum256(raw), sha256.Sum256(checkpoint)
+	hashTime := time.Since(start)
+	start = time.Now()
 	replay, err := replaySessionEventLog(logPath)
 	elapsed := time.Since(start)
 	base := s.persistState(path)
@@ -79,8 +83,8 @@ func newTL2616Trial(t testing.TB, msgs []provider.Message) *tl2616Trial {
 	}
 	return &tl2616Trial{
 		path: path, s: s, auth: s.WriteAuthority(), base: base, file: info,
-		walHash: sha256.Sum256(raw), checkpointHash: sha256.Sum256(checkpoint),
-		prefix: replay.msgs, replayTime: elapsed,
+		walHash: walHash, checkpointHash: checkpointHash, hashTime: hashTime,
+		seed: replay, replayTime: elapsed,
 	}
 }
 
@@ -90,18 +94,25 @@ func tl2616StrictPrefix(next, old []provider.Message) bool {
 
 // Observe only. Never call the commit classifier here: it reserves a revision.
 func (p *tl2616Trial) observe(mode sessionSaveMode, next []provider.Message) string {
+	digest, size, err := digestAndSizeSessionMessages(next)
+	if err != nil {
+		return "encoding"
+	}
+	if reason := p.checkTail(mode, next, p.seed.msgs, digest, size); reason != "" {
+		return reason
+	}
+	return p.confirmFiles()
+}
+
+func (p *tl2616Trial) checkTail(mode sessionSaveMode, next, old []provider.Message, digest [sha256.Size]byte, size int64) string {
 	if mode != sessionSaveRewrite {
 		return "other-mode"
 	}
 	if p.s.WriteAuthority() != p.auth || !p.auth.Covers(p.path) {
 		return "authority"
 	}
-	if p.s.TailTruncated() || !p.base.saveVerified || !p.base.revisionKnown || p.s.persistState(p.path) != p.base {
+	if p.s.TailTruncated() || p.base.projectionPending || !p.base.saveVerified || !p.base.revisionKnown || p.s.persistState(p.path) != p.base {
 		return "baseline"
-	}
-	digest, size, err := digestAndSizeSessionMessages(next)
-	if err != nil {
-		return "encoding"
 	}
 	d, ok := p.s.writerTailDecision(p.path, next, digest, mode.allowsOwnedRewrite())
 	if !ok || d.revision != p.base.revision || d.repairLog || d.ledgerStale {
@@ -115,21 +126,17 @@ func (p *tl2616Trial) observe(mode sessionSaveMode, next []provider.Message) str
 	if err != nil || !os.SameFile(p.file, info) || !p.file.ModTime().Equal(info.ModTime()) || info.Size() != p.base.logTail {
 		return "generation"
 	}
-	raw, err := os.ReadFile(logPath)
-	if err != nil || sha256.Sum256(raw) != p.walHash {
-		return "wal-bytes"
-	}
 	if sessionEventIndexNearCap(p.path) || sessionEventLogOversized(p.path, info.Size(), size) {
 		return "fold"
 	}
 	idx, err := readSessionEventIndex(p.path)
-	if err != nil || idx == nil || idx.MessageCount != len(p.prefix) || idx.ContentDigest != digestString(p.base.digest) {
+	if err != nil || idx == nil || idx.MessageCount != len(old) || idx.ContentDigest != digestString(p.base.digest) {
 		return "index"
 	}
 	indexPath := store.SessionDisplayIndex(p.path)
 	display, err := LoadSessionDisplayIndex(indexPath)
 	if err != nil || !ValidateSessionDisplayIndex(display, p.base.revision, true, p.base.digest, p.base.checkpointBytes) ||
-		display.MessageCount != len(p.prefix) {
+		display.MessageCount != len(old) {
 		return "display"
 	}
 	checkpoint, err := os.Stat(p.path)
@@ -140,18 +147,26 @@ func (p *tl2616Trial) observe(mode sessionSaveMode, next []provider.Message) str
 	if err != nil || !stamp.ModTime().After(checkpoint.ModTime()) {
 		return "freshness"
 	}
-	anchor, err := os.ReadFile(p.path)
-	if err != nil || sha256.Sum256(anchor) != p.checkpointHash {
-		return "checkpoint-bytes"
-	}
-	if !tl2616StrictPrefix(next, p.prefix) {
+	if !tl2616StrictPrefix(next, old) {
 		return "prefix"
 	}
-	for _, msg := range next[len(p.prefix):] {
+	for _, msg := range next[len(old):] {
 		// Append replay fills a missing time from the event. Replace replay does not.
 		if msg.CreatedAt <= 0 || msg.ID == "" {
 			return "tail-metadata"
 		}
+	}
+	return ""
+}
+
+func (p *tl2616Trial) confirmFiles() string {
+	raw, err := os.ReadFile(store.SessionEventLog(p.path))
+	if err != nil || sha256.Sum256(raw) != p.walHash {
+		return "wal-bytes"
+	}
+	anchor, err := os.ReadFile(p.path)
+	if err != nil || sha256.Sum256(anchor) != p.checkpointHash {
+		return "checkpoint-bytes"
 	}
 	return "candidate"
 }
@@ -203,7 +218,7 @@ func TestTL2616ShadowDecisions(t *testing.T) {
 			if tc.edit != nil {
 				tc.edit(next)
 			}
-			if (tc.name == "id" || tc.name == "time") && !messagesHavePrefix(next, p.prefix) {
+			if (tc.name == "id" || tc.name == "time") && !messagesHavePrefix(next, p.seed.msgs) {
 				t.Fatal("fixture must expose a false positive in the relaxed comparison")
 			}
 			got := p.observe(sessionSaveRewrite, next)
@@ -214,12 +229,12 @@ func TestTL2616ShadowDecisions(t *testing.T) {
 		})
 	}
 	t.Logf("owned rewrites with a suffix: attempts=%d decisions=%v", len(cases), counts)
-	for _, short := range [][]provider.Message{nil, {}, p.prefix[:2]} {
+	for _, short := range [][]provider.Message{nil, {}, p.seed.msgs[:2]} {
 		if got := p.observe(sessionSaveRewrite, short); got != "prefix" {
 			t.Fatalf("rewind to %d: %s", len(short), got)
 		}
 	}
-	if got := p.observe(sessionSaveRewrite, p.prefix); got != "no-replace" {
+	if got := p.observe(sessionSaveRewrite, p.seed.msgs); got != "no-replace" {
 		t.Fatalf("unchanged: %s", got)
 	}
 	for _, mode := range []sessionSaveMode{sessionSaveSnapshot, sessionSaveToolCheckpoint, sessionSaveRewriteCompact} {
@@ -262,13 +277,15 @@ func TestTL2616ShadowRoundTrip(t *testing.T) {
 	for i, kind := range []string{sessionEventTypeReplace, sessionEventTypeAppend} {
 		t.Run(kind, func(t *testing.T) {
 			p := newTL2616Trial(t, tl2616History())
-			sidecar := saveTL2107Sidecar(t, p.path, p.prefix, len(p.prefix), "")
+			p.publishCursor(t)
+			sidecar := saveTL2107Sidecar(t, p.path, p.seed.msgs, len(p.seed.msgs), "")
 			p.s.Add(tl2616Tail())
 			next := p.s.Snapshot()
 			if got := p.observe(sessionSaveRewrite, next); got != "candidate" {
 				t.Fatalf("decision=%s", got)
 			}
 			growth[i] = p.save(t, kind == sessionEventTypeAppend)
+			p.checkCursorChange(t, next)
 			events := readSessionEventsForTest(t, p.path)
 			if len(events) != 2 || events[1].Type != kind || events[1].BaseRevision != p.base.revision ||
 				events[1].Revision != p.base.revision+1 {
@@ -315,18 +332,23 @@ func TestTL2616ShadowRoundTrip(t *testing.T) {
 func TestTL2616ZeroTimeReplayDiverges(t *testing.T) {
 	for _, appendOnly := range []bool{false, true} {
 		p := newTL2616Trial(t, tl2616History())
+		p.publishCursor(t)
+		b := p.capture(t)
 		tail := tl2616Tail()
 		tail.CreatedAt = 0
 		p.s.Add(tail)
 		if got := p.observe(sessionSaveRewrite, p.s.Snapshot()); got != "tail-metadata" {
 			t.Fatalf("zero-time decision=%s", got)
 		}
+		if got := p.bounded(t.Context(), b, sessionSaveRewrite, defaultSessionReplayLimits); got != "tail-metadata" {
+			t.Fatalf("bounded zero-time decision=%s", got)
+		}
 		p.save(t, appendOnly)
 		replay, err := replaySessionEventLog(store.SessionEventLog(p.path))
-		if err != nil || replay.damaged || len(replay.msgs) != len(p.prefix)+1 {
+		if err != nil || replay.damaged || len(replay.msgs) != len(p.seed.msgs)+1 {
 			t.Fatalf("replay damaged=%v err=%v", replay.damaged, err)
 		}
-		if got := replay.msgs[len(p.prefix)].CreatedAt; (got > 0) != appendOnly {
+		if got := replay.msgs[len(p.seed.msgs)].CreatedAt; (got > 0) != appendOnly {
 			t.Fatalf("append=%v replayed CreatedAt=%d", appendOnly, got)
 		}
 	}
@@ -352,6 +374,8 @@ func TestTL2616ShadowGuards(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := newTL2616Trial(t, tl2616History())
+			p.publishCursor(t)
+			b := p.capture(t)
 			p.s.Add(tl2616Tail())
 			logPath := store.SessionEventLog(p.path)
 			switch tc.name {
@@ -430,12 +454,20 @@ func TestTL2616ShadowGuards(t *testing.T) {
 			if got := p.observe(sessionSaveRewrite, p.s.Snapshot()); got != tc.want {
 				t.Fatalf("decision=%s want=%s", got, tc.want)
 			}
+			want := tc.want
+			if want == "wal-bytes" || want == "checkpoint-bytes" {
+				want = "edges"
+			}
+			if got := p.bounded(t.Context(), b, sessionSaveRewrite, defaultSessionReplayLimits); got != want {
+				t.Fatalf("bounded=%s want=%s", got, want)
+			}
 		})
 	}
 }
 
 func TestTL2616ForcedCleanup(t *testing.T) {
 	p := newTL2616Trial(t, tl2616History())
+	p.publishCursor(t)
 	msgs := p.s.Snapshot()
 	msgs[1].Content = "redacted"
 	p.s.Rewrite(msgs, "redact")
@@ -445,6 +477,7 @@ func TestTL2616ForcedCleanup(t *testing.T) {
 	if err := p.s.SaveRewriteCompact(p.path); err != nil {
 		t.Fatal(err)
 	}
+	p.checkCursorChange(t, msgs)
 	events := readSessionEventsForTest(t, p.path)
 	if len(events) != 1 || events[0].Type != sessionEventTypeReplace || events[0].Reason != "rewrite-compact" ||
 		!reflect.DeepEqual(events[0].Messages, msgs) {
@@ -460,6 +493,7 @@ func TestTL2616ForcedCleanup(t *testing.T) {
 func TestTL2616FoldAtRecordCapPreservesTrigger(t *testing.T) {
 	t.Setenv(SessionLogSchemaEnv, "v1")
 	p := newTL2616Trial(t, tl2616History())
+	p.publishCursor(t)
 	idx, err := readSessionEventIndex(p.path)
 	if err != nil || idx == nil {
 		t.Fatalf("seed event index: %v", err)
@@ -480,6 +514,7 @@ func TestTL2616FoldAtRecordCapPreservesTrigger(t *testing.T) {
 	if err := p.s.SaveSnapshot(p.path); err != nil {
 		t.Fatal(err)
 	}
+	p.checkCursorChange(t, want)
 	events := readSessionEventsForTest(t, p.path)
 	if len(events) != 1 || events[0].Type != sessionEventTypeReplace ||
 		events[0].Revision != p.base.revision+1 || events[0].BaseRevision != p.base.revision {
@@ -505,15 +540,26 @@ func TestTL2616FoldAtRecordCapPreservesTrigger(t *testing.T) {
 	}
 }
 
-func BenchmarkTL2616StrictPrefix(b *testing.B) {
+func tl2616LargeHistory(images bool) []provider.Message {
 	msgs := tl2616History()
-	// Size-only data URIs approximate the user/tool payload mix of a large save.
-	msgs[1].Images[0] = "data:image/png;base64," + strings.Repeat("A", 8_400_000)
-	msgs[3].Images[0] = "data:image/png;base64," + strings.Repeat("B", 6_880_000)
-	body := strings.Repeat("x", 3750)
+	// Hold the total payload nearly constant, shifting 3056 * 5000 bytes
+	// between ordinary text and size-only inline user/tool image strings.
+	body := strings.Repeat("x", 8750)
+	if images {
+		msgs[1].Images[0] = "data:image/png;base64," + strings.Repeat("A", 8_400_000)
+		msgs[3].Images[0] = "data:image/png;base64," + strings.Repeat("B", 6_880_000)
+		body = body[:3750]
+	} else {
+		msgs[1].Images, msgs[3].Images = nil, nil
+	}
 	for len(msgs) < 3061 {
 		msgs = append(msgs, provider.Message{Role: provider.RoleAssistant, ID: fmt.Sprint(len(msgs)), CreatedAt: 104, Content: body})
 	}
+	return msgs
+}
+
+func BenchmarkTL2616StrictPrefix(b *testing.B) {
+	msgs := tl2616LargeHistory(true)
 	original := newTL2616Trial(b, msgs)
 	control := newTL2616Trial(b, msgs)
 	original.s.Add(tl2616Tail())
@@ -542,12 +588,20 @@ func BenchmarkTL2616StrictPrefix(b *testing.B) {
 		}
 	}
 	for b.Loop() {
-		if !tl2616StrictPrefix(next, original.prefix) {
+		if !tl2616StrictPrefix(next, original.seed.msgs) {
 			b.Fatal("changed prefix")
 		}
 	}
+	b.ReportMetric(float64(original.replayTime.Microseconds()), "us/seed-replay")
+	b.ReportMetric(float64(observeTime.Microseconds()), "us/observation")
+	b.ReportMetric(float64(replaceTime.Microseconds()), "us/replace-save")
+	b.ReportMetric(float64(appendTime.Microseconds()), "us/append-save")
+	tl2616ReportBytes(b, original.seed.msgs, replaceBytes, appendBytes)
+}
+
+func tl2616ReportBytes(b *testing.B, prefix []provider.Message, replaceBytes, appendBytes int64) {
 	var content, userImages, toolImages int
-	for _, m := range original.prefix {
+	for _, m := range prefix {
 		content += len(m.Content)
 		for _, image := range m.Images {
 			switch m.Role {
@@ -558,10 +612,6 @@ func BenchmarkTL2616StrictPrefix(b *testing.B) {
 			}
 		}
 	}
-	b.ReportMetric(float64(original.replayTime.Microseconds()), "us/seed-replay")
-	b.ReportMetric(float64(observeTime.Microseconds()), "us/observation")
-	b.ReportMetric(float64(replaceTime.Microseconds()), "us/replace-save")
-	b.ReportMetric(float64(appendTime.Microseconds()), "us/append-save")
 	b.ReportMetric(float64(replaceBytes), "B/replace")
 	b.ReportMetric(float64(appendBytes), "B/append")
 	b.ReportMetric(float64(replaceBytes-appendBytes), "B/saved")
