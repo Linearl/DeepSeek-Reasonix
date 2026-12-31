@@ -16,8 +16,8 @@ func TestInstallToUserDirWritesShippedPlaybooks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InstallToUserDir: %v", err)
 	}
-	if len(res.Installed) != 16 {
-		t.Fatalf("installed = %v, want sixteen playbooks", res.Installed)
+	if len(res.Installed) != 17 {
+		t.Fatalf("installed = %v, want seventeen playbooks (ll-cdp retired, rx-ui-acceptance added)", res.Installed)
 	}
 	for _, name := range []string{"deep-research", "data-analytics", "memory-search", "collect_issues", "ll-iteration-intake", "ll-iteration-plan", "ll-iteration-dev", "ll-iteration-audit-fix", "ll-iteration-review", "ll-zcode-collaboration", "ll-fork-guide", "ll-update", "ll-tasklist-management", "react-best-practices", "feature-boundary-planner", "dogfood"} {
 		path := filepath.Join(dir, name, "SKILL.md")
