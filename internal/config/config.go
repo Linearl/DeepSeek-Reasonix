@@ -774,10 +774,9 @@ func (c *Config) SubagentMessagingEnabled() bool {
 // writer profile (task 632) dispatches. tl2626 flips the default to ON —
 // 新装缺省即可发现并调用 general-purpose（用户 20261230 拍板，包 173）；
 // only an explicit false keeps the task-632 off posture (the recorded
-// rollback path). WIP red-state reading: still the old bool field, so the
-// untouched default reads false until the pointer flip lands.
+// rollback path); explicit true reads the same as nil.
 func (c *Config) GeneralPurposeSubagentEnabled() bool {
-	return c != nil && c.Agent.ExperimentalGeneralPurposeSubagent
+	return c == nil || c.Agent.ExperimentalGeneralPurposeSubagent == nil || *c.Agent.ExperimentalGeneralPurposeSubagent
 }
 
 // SessionSelfHealEnabled reports whether the built-in session self-heal
@@ -2018,15 +2017,24 @@ type AgentConfig struct {
 	// ExperimentalGeneralPurposeSubagent exposes the built-in general-purpose
 	// writer profile (task 632): task profile="general-purpose" / run_skill
 	// dispatch a writer subagent whose system prompt teaches multi-step
-	// implement-verify-report work. Off by default — a writer-capable profile
-	// widens the permission surface, so the fork's default-off experiment rule
-	// applies and the dispatch gate stays the existing write_paths claim +
-	// sandbox + approval chain. Off leaves the byte-identical surface: the
-	// built-in is absent from the skill index and "general-purpose" resolves
-	// like any unknown profile, while a user-authored skill of the same name is
-	// untouched (the gate hides only the shipped built-in). Applies on restart
-	// (boot snapshot), like every boot-resolved switch.
-	ExperimentalGeneralPurposeSubagent bool `toml:"experimental_general_purpose_subagent"`
+	// implement-verify-report work.
+	//
+	// tl2626（包 173，用户 20261230 拍板）默认启用：*bool nil=ON（task 265
+	// 先例）——新装缺省即把 general-purpose 纳入默认子代理目录，不再要求
+	// 实验室开关；启停逐个走「子智能体」页面。显式 false 是记录在案的回退
+	// 路径（回 task 632 关闭姿态：built-in 从 skill index 消失，
+	// "general-purpose" 按未知 profile 解析；仅隐藏随包 built-in，用户同名
+	// skill 不受影响）；显式 true 与 nil 同义。旧配置兼容：bool 字面
+	// true/false 原样 decode 进指针，存量手写行语义不变。
+	//
+	// 两级配置：全局 %APPDATA%\reasonix\config.toml 与项目根 reasonix.toml
+	// 均可声明，项目显式值覆盖全局，两级都缺省即 nil=ON（未定义键保留前值
+	// 的 decode 语义，不重置）。开与关都是 boot-resolved（boot 快照），
+	// 改后需重启 Reasonix 才刷新工具/技能目录。
+	//
+	// 权限边界不随默认变化：dispatch gate 仍是既有 write_paths claim +
+	// sandbox + approval 链；off 姿态即上述 task 632 回退面。
+	ExperimentalGeneralPurposeSubagent *bool `toml:"experimental_general_purpose_subagent"`
 	// ExperimentalEffortCrossModelMap (task 1169) enables rank-based effort
 	// mapping across model vocabularies on a per-request model switch: the
 	// carried depth keeps its relative position in the destination's

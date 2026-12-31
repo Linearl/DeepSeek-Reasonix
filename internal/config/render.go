@@ -383,7 +383,7 @@ var labNonFeatureKeys = map[string]labExemptKey{
 	"experimental_parallel_writer_readonly_bash": {reason: "task 573：并行 writer 只读 bash 回退（写隔离伴生开关，write_paths 象限自证能力，实验室 tab 无入口）", owner: "并行 writer 写隔离（自动化域）"},
 	"experimental_gc_child_session":              {reason: "task 540：GC 远端派生子会话（serve 域开关，能力经 /capabilities 下发给 GrandCouncil 客户端，桌面实验室 tab 无入口）", owner: "GC/GrandCouncil 客户端（serve 域）"},
 	"experimental_pending_cards":                 {reason: "task 408：异步决策点回访待批卡片（审批语义外的用户级记账，config.toml 开关，实验室 tab 无入口）", owner: "autopilot 异步决策回访域"},
-	"experimental_general_purpose_subagent":      {reason: "task 632：通用型写者 profile 暴露开关（任务 632 交付，档位待用户定档后入表A；实验室 tab 暂无入口）", owner: "任务编排域（子代理 profile 用户）"},
+	"experimental_general_purpose_subagent":      {reason: "task 632 交付、tl2626（包 173，用户 20261230 拍板）默认启用 nil=ON——general-purpose 入默认子代理目录，逐个启停在「子智能体」页；显式 false 为回退路径（回 632 关闭姿态）；config-only 两级键（全局 config.toml / 项目 reasonix.toml，boot-resolved 重启生效），实验室 tab 无独立卡", owner: "任务编排域（子代理 profile 用户）"},
 	"experimental_effort_cross_model_map":        {reason: "tl 1169：切模型档位按相对位置映射（rank-based）的总闸——desktop 模型快路径消费，实验室 tab 暂无入口（手写 TOML 键；默认关=1161b 折叠行为不变）", owner: "desktop 模型快路径域（切模型用户）"},
 	// ── tl1598 违宪审查 20261115 补账（违宪-1）：以下 11 键全部确立前引入、
 	//    从未落任何登记表（三表并集对账 108-97=11，双周清账轮按表点名清不到）。
@@ -1082,9 +1082,13 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	// session_hub 聚合常开，deprecated 清单承接存量键）。
 	// tl1741：experimental_session_collab 渲染行随撤开关退役（协作工具/信件泵
 	// 无条件启用，deprecated 清单承接存量键）。
-	// Task 632: explicit render — omit-on-off would silently spring a saved-on
-	// switch back off on the next render (81/123 lost-save lesson).
-	fmt.Fprintf(&b, "experimental_general_purpose_subagent = %v   # task 632: expose the built-in general-purpose writer profile (task profile=\"general-purpose\"; off = absent from the skill index, restart to apply)\n", c.Agent.ExperimentalGeneralPurposeSubagent)
+	// Task 632 / tl2626: explicit render through the nil-means-on helper —
+	// an absent key and an explicit true render identically (= true, the
+	// tl2626 default), and an explicit false (the rollback path) stays
+	// recorded so the next save cannot spring it back on (81/123 lesson).
+	// 两级配置：全局 config.toml 与项目 reasonix.toml 均可声明，项目显式
+	// 值覆盖全局；boot-resolved，改后重启才刷新工具/技能目录。
+	fmt.Fprintf(&b, "experimental_general_purpose_subagent = %v   # task 632 / tl2626: general-purpose writer subagent ships enabled (default on; explicit false = rollback, off = absent from the skill index; project reasonix.toml overrides global; restart to apply)\n", c.GeneralPurposeSubagentEnabled())
 	// tl 1169: explicit render — same lost-save lesson; the rank-based
 	// cross-model effort map only arms behind this switch (default off keeps
 	// the 1161b fold byte-identical).

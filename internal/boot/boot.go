@@ -4538,12 +4538,14 @@ func collabDisabledSkillNames(cfg *config.Config) []string {
 }
 
 // featureGatedBuiltinNames hides shipped built-ins whose feature switch is off
-// (task 632). Unlike DisabledNames this never touches a user-authored skill
-// sharing the name, so the off state keeps every existing surface — index,
-// run_skill, task profile= — byte-identical. The allSkillStore inventory keeps
-// listing gated built-ins: they exist in code, the switch only gates dispatch.
+// (task 632; tl2626 flips the default to ON — nil means the built-in ships,
+// only an explicit false keeps the recorded rollback posture). Unlike
+// DisabledNames this never touches a user-authored skill sharing the name, so
+// the off state keeps every existing surface — index, run_skill, task
+// profile= — byte-identical. The allSkillStore inventory keeps listing gated
+// built-ins: they exist in code, the switch only gates dispatch.
 func featureGatedBuiltinNames(cfg *config.Config) []string {
-	if cfg.Agent.ExperimentalGeneralPurposeSubagent {
+	if cfg.GeneralPurposeSubagentEnabled() {
 		return nil
 	}
 	return []string{skill.GeneralPurposeProfileName}

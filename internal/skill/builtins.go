@@ -45,9 +45,11 @@ The 'task' the parent gave you is the question you must answer. Treat any other 
 // GeneralPurposeProfileName is the built-in general-purpose writer profile
 // (task 632). It is a runAs=subagent skill whose body is the full system
 // prompt; unlike the read-only built-ins it runs on the writer tool registry.
-// Availability is gated by [agent] experimental_general_purpose_subagent
-// (default off): boot hides the built-in via Options.DisableBuiltinNames, so a
-// user-authored skill of the same name keeps resolving in the off state.
+// Availability is gated by [agent] experimental_general_purpose_subagent,
+// which tl2626 flipped to default-on (nil=ON): the profile ships in the
+// default subagent catalogue, and only an explicit false keeps the rollback
+// posture where boot hides the built-in via Options.DisableBuiltinNames — a
+// user-authored skill of the same name keeps resolving in every state.
 const GeneralPurposeProfileName = "general-purpose"
 
 // builtinGeneralPurposeBody follows the four-segment skeleton from task 631:
@@ -445,11 +447,13 @@ straight to the matching expert and the secretariat never touches it.
 			AutoUse:     "suggest",
 		},
 		{
-			// Task 632: general-purpose writer profile. Hidden unless
-			// experimental_general_purpose_subagent is on (boot passes the name
-			// via Options.DisableBuiltinNames); when visible it behaves like any
-			// runAs=subagent skill — the body is the full system prompt and the
-			// writer registry boundary still applies.
+			// Task 632 / tl2626: general-purpose writer profile, shipped in the
+			// default catalogue (nil=on). An explicit
+			// experimental_general_purpose_subagent=false keeps the rollback
+			// posture (boot passes the name via Options.DisableBuiltinNames);
+			// when visible it behaves like any runAs=subagent skill — the body
+			// is the full system prompt and the writer registry boundary still
+			// applies.
 			Name:        GeneralPurposeProfileName,
 			Description: "Writer subagent: multi-step implement/fix/refactor; edits files. Not for read-only questions.",
 			Body:        builtinGeneralPurposeBody,
