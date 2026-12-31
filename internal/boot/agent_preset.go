@@ -58,6 +58,9 @@ func TokenModeFromAgentPreset(preset string) string {
 // session_hub（tl2179 开关退役后常驻）：the L0 cross-session aggregation
 // entry joins the core surface; applyUnifiedProviderToolSurface filters it by
 // registry presence, so a registry without the collab block still boots.
+// agent（tl2623）：the first-class delegation entry joins the core surface the
+// same way — registry-present filtering keeps ablation-off runs booting with
+// the historical surface (delegation hides itself when not registered).
 func CoreProviderToolNames() []string {
 	return []string{
 		"bash",
@@ -72,6 +75,7 @@ func CoreProviderToolNames() []string {
 		"use_capability",
 		"web_search",
 		"session_hub",
+		"agent",
 	}
 }
 

@@ -11,10 +11,13 @@ import (
 // the tokens and wall clock with no change in outcome. Shadow-only — a deny is
 // recorded, never enforced; two tasks do not justify blocking a user's call.
 var admissionGatedDelegations = map[string]bool{
+	// tl2623: agent rides the same shadow admission audit as the delegation
+	// tools it routes to (observed, never enforced).
 	"research": true,
 	"explore":  true,
 	"task":     true,
 	"fleet":    true,
+	"agent":    true,
 }
 
 // delegationAdmission is the shadow verdict for one gated delegation call:

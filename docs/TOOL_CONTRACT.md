@@ -188,7 +188,12 @@ coding tools, background-shell lifecycle tools, and the stable capability proxy:
 `wait`, `write_file`, `compress` (when registered), `session_hub` (the
 always-on cross-session collaboration aggregation entry — nine collab actions
 behind one tool; registered whenever the collaboration block runs, which is
-every desktop/CLI boot; tl2179 retired its lab switch), and `use_capability`.
+every desktop/CLI boot; tl2179 retired its lab switch), `agent` (the
+first-class delegation entry — `action`=`dispatch` routes to the same
+machinery as the hidden `task`/`read_only_task` pair, `action`=`list` returns
+the live agent-type directory with per-type availability and the delegation
+limits; registered whenever the subagent block runs; tl2623), and
+`use_capability`.
 
 Optional tools (`glob`, `grep`, `ls`, `web_fetch`, MCP, skills, subagents, docs,
 session history, memory mutation, workflow, and so on) remain in the host

@@ -1801,7 +1801,9 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	bashSandboxEnforced := bashSpec.Enforce
 	taskToolAdded := false
 	readOnlyTaskToolAdded := false
+	agentToolAdded := false
 	var taskTool *agent.TaskTool
+	var readOnlyTaskTool *agent.ReadOnlyTaskTool
 	// 任务616: the running-subagent message channel. The hub points at the
 	// same subagents dir the transcript store persists into (mailbox dirs are
 	// siblings of <ref>.jsonl / <ref>.meta.json). nil — the switch resolved
@@ -1934,11 +1936,36 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		if taskTool == nil {
 			taskTool = newTaskTool()
 		}
-		reg.Add(agent.NewReadOnlyTaskTool(taskTool).WithBackgroundExecution(cfg.Agent.ReadOnlyTaskBackground))
+		readOnlyTaskTool = agent.NewReadOnlyTaskTool(taskTool).WithBackgroundExecution(cfg.Agent.ReadOnlyTaskBackground)
+		reg.Add(readOnlyTaskTool)
 		return "enabled read_only_task."
+	}
+	// tl2623: agent 类型目录与一等入口注册——目录实现见 agent_directory.go
+	//（boot 期快照名单 + 查询时活解析，不进 provider schema）。
+	agentTypesSource := agentTypeEntries(skillStore, customAgents)
+	addAgentTool := func() string {
+		if opts.Ablation.Off(ablation.Subagent) {
+			return "agent tool is disabled for this run."
+		}
+		if agentToolAdded {
+			return "agent tool is already enabled."
+		}
+		agentToolAdded = true
+		if taskTool == nil {
+			taskTool = newTaskTool()
+		}
+		if readOnlyTaskTool == nil {
+			readOnlyTaskTool = agent.NewReadOnlyTaskTool(taskTool).WithBackgroundExecution(cfg.Agent.ReadOnlyTaskBackground)
+		}
+		// Provider-visible first-class entry (tl2623): the routing shell rides
+		// the SAME task/read_only_task instances — one visible face, the hidden
+		// pair keeps its exact behavior (compat surface unchanged).
+		reg.Add(agent.NewAgentTool(taskTool, readOnlyTaskTool).WithAgentTypes(agentTypesSource))
+		return "enabled agent."
 	}
 	addTaskTool()
 	addReadOnlyTaskTool()
+	addAgentTool()
 
 	// Product documentation, session, and memory tools are always present on the
 	// unified host registry for every role setting. Provider-visible surface stays

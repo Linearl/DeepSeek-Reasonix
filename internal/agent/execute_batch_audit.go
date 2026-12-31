@@ -72,7 +72,9 @@ func (a *Agent) emitBatchToolResult(c provider.ToolCall, o toolOutcome, duration
 
 func isSubagentToolName(name string) bool {
 	switch name {
-	case "task", "read_only_task", "run_skill", "read_only_skill", "explore", "research", "review", "security_review", "security-review", "parallel_tasks", "fleet":
+	// tl2623: agent joins the delegation audit set — same subagent-spawning
+	// class as the task pair it routes to.
+	case "agent", "task", "read_only_task", "run_skill", "read_only_skill", "explore", "research", "review", "security_review", "security-review", "parallel_tasks", "fleet":
 		return true
 	default:
 		return false
