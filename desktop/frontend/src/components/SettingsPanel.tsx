@@ -29,7 +29,7 @@ import { ProviderConnections } from "./ProviderConnections";
 import { catalogForPreset } from "../lib/providerCatalog";
 import { ProviderCatalogPicker, type CatalogChoice } from "./ProviderCatalogPicker";
 import { Eye, EyeOff, Files } from "lucide-react";
-import { lazy, Suspense, startTransition, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { lazy, Suspense, startTransition, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 // tl 1134：实验室二级 chunk 拆分——外壳/注册表/布局归一自本文件下沉；实验室面板改为二级 chunk 按需加载。
 import { SettingsPageShell, settingsTabLabel, type SectionProps } from "./SettingsPageShell";
@@ -5404,11 +5404,7 @@ export function ProvidersSection({ s, busy, apply, onboarding, onOnboardingCompl
   const fetchGate = useMemo(createLatestRequestGate, []);
   const [fetchResults, setFetchResults] = useState<Record<string, ProviderFetchResult>>({});
   const [modelDrafts, setModelDrafts] = useState<Record<string, ProviderModelDraft>>({});
-  // tl1654r2: bumped when an automatic fetch commits a catalog replacement.
-  // The expanded detail editor snapshots the provider's models at mount; this
-  // revision rides the editor key so a committed catalog swap remounts the
-  // editor from the fresh provider view instead of editing against the stale
-  // pre-install snapshot (and later saving it back over the live catalog).
+  // Installation replaces the fallback catalog. Manual saves remount only the affected editor.
   const [catalogRevision, setCatalogRevision] = useState(0);
   const visibleProviders = useMemo(() => s.providers
     .filter((p) => (p.added || p.name === revealedProvider))
@@ -5478,9 +5474,7 @@ export function ProvidersSection({ s, busy, apply, onboarding, onOnboardingCompl
   };
 
   const modelDraftForFetch = (p: ProviderView, fetched: string[], capabilities: ProviderModelCapabilityView[] = [], previous?: ProviderModelDraft): ProviderModelDraft => {
-    // Always union the provider's current models into the candidate set: a
-    // model hand-added via the edit form after the last fetch must stay
-    // visible (and selected) instead of being dropped by the stale draft.
+    // Keep models added manually since discovery visible and selected.
     const candidates = providerModelCandidates([...(previous?.candidates ?? []), ...p.models], fetched);
     const base = previous?.selected ?? mergedFetchedProviderModels(p.models, fetched, { preserveCurated: true });
     const reconciled = reconcileManualModels({ candidates, selected: base }, p.models);
@@ -5503,37 +5497,25 @@ export function ProvidersSection({ s, busy, apply, onboarding, onOnboardingCompl
       const draft = prev[groupID];
       if (!draft) return prev;
       const selectedSet = new Set(nextSelected(draft));
-      return {
-        ...prev,
-        [groupID]: {
-          ...draft,
-          selected: draft.candidates.filter((model) => selectedSet.has(model)),
-        },
-      };
+      const selected = draft.candidates.filter((model) => selectedSet.has(model));
+      return { ...prev, [groupID]: { ...draft, selected } };
     });
   };
 
-
-
   const refreshModels = async (groupID: string, label: string, p: ProviderView) => {
     const generation = beginGroupFetch(groupID);
+    const source = providersRef.current.find((provider) => provider.name === p.name);
+    const isCurrent = () => {
+      const current = providersRef.current.find((provider) => provider.name === p.name);
+      return groupFetchIsCurrent(groupID, generation) && source && current &&
+        (current === source || providerDiscoveryIdentity(current) === providerDiscoveryIdentity(source));
+    };
     setGroupFetchResult(groupID, null);
-    setGroupModelDraft(groupID, null);
+    if (!modelDrafts[groupID]?.stale) setGroupModelDraft(groupID, null);
     try {
-      let fetched: string[];
-      let fetchedCapabilities: ProviderModelCapabilityView[] = [];
-      try {
-        fetchedCapabilities = await cachedFetchProviderModelCatalog((provider) => app.FetchProviderModelCatalog(provider), p, true);
-        fetched = fetchedCapabilities.map((item) => item.model);
-      } catch (e) {
-        if (!groupFetchIsCurrent(groupID, generation)) return;
-        setGroupFetchResult(groupID, {
-          kind: "warn",
-          text: t("settings.fetchModelsFailedForProvider", { provider: label, err: String((e as Error)?.message ?? e) }),
-        });
-        return;
-      }
-      if (!groupFetchIsCurrent(groupID, generation)) return;
+      const fetchedCapabilities = await cachedFetchProviderModelCatalog((provider) => app.FetchProviderModelCatalog(provider), p, true);
+      if (!isCurrent()) return;
+      const fetched = fetchedCapabilities.map((item) => item.model);
       if (fetched.length === 0) {
         setGroupFetchResult(groupID, {
           kind: "warn",
@@ -5548,6 +5530,11 @@ export function ProvidersSection({ s, busy, apply, onboarding, onOnboardingCompl
           kind: "ok",
           text: t("settings.fetchModelsReadyForProvider", { provider: label, n: draft.candidates.length }),
         });
+      });
+    } catch (e) {
+      if (isCurrent()) setGroupFetchResult(groupID, {
+        kind: "warn",
+        text: t("settings.fetchModelsFailedForProvider", { provider: label, err: String((e as Error)?.message ?? e) }),
       });
     } finally {
       finishGroupFetch(groupID, generation);
@@ -5677,30 +5664,37 @@ export function ProvidersSection({ s, busy, apply, onboarding, onOnboardingCompl
 
   const saveModelDraft = async (group: ProviderAccessGroup) => {
     const draft = modelDrafts[group.id];
-    const provider = draft ? group.providers.find((p) => p.name === draft.providerName) : null;
-    // Safety net: models hand-added after this draft was taken are absent from
-    // draft.candidates; saving the draft must never erase them.
-    const manual = provider && draft ? provider.models.filter((model) => !draft.candidates.includes(model)) : [];
-    const models = uniqueStrings([...(draft?.selected ?? []), ...manual]);
-    if (!draft || !provider || models.length === 0 || (draft.providerIdentity && draft.providerIdentity !== providerModelDraftIdentity(provider))) return;
-    let saved = false;
-    await apply(async () => {
-      const result = await saveModelSettings(s, {kind: "provider_save", provider: {
-        ...provider,
-        models,
-        // Vision capability is derived from model metadata. Keep legacy
-        // fields untouched so old configurations remain readable.
-        default: providerDefaultModel(provider.default, models),
-      }});
-      saved = true;
-      return result;
-    });
-    if (!saved) return;
+    if (!draft) return false;
+    const provider = group.providers.find((p) => p.name === draft.providerName);
+    if (!provider || (draft.providerIdentity && draft.providerIdentity !== providerModelDraftIdentity(provider))) {
+      reportFrontendLog("model-settings", "stale model draft save blocked", undefined, "warn");
+      setGroupFetchResult(group.id, null);
+      setGroupModelDraft(group.id, { ...draft, stale: true });
+      return false;
+    }
+    // Never drop hand-added models absent from the discovery snapshot.
+    const manual = provider.models.filter((model) => !draft.candidates.includes(model));
+    const models = uniqueStrings([...draft.selected, ...manual]);
+    if (!models.length) return false;
+    const saved = await apply(() => saveModelSettings(s, { kind: "provider_save", provider: {
+      ...provider, models, default: providerDefaultModel(provider.default, models),
+    }}));
+    if (!saved) return false;
+    // A persisted receipt can cover only a subset. apply reloads Settings synchronously before resolving.
+    const current = providersRef.current.find((p) => p.name === provider.name);
+    const missing = models.filter((model) => !current?.models.includes(model));
+    const confirmed = current && current !== provider && !current.models.some((model) => !models.includes(model));
     setGroupModelDraft(group.id, null);
-    setGroupFetchResult(group.id, {
+    if (!confirmed || missing.length) {
+      reportFrontendLog("model-settings", "enabled models readback mismatch", `missing=${missing.length}`, "warn");
+      setGroupFetchResult(group.id, { kind: "warn", text: confirmed
+        ? t("settings.modelDraftMissing", { models: missing.join(", ") })
+        : t("settings.modelDraftUnconfirmed") });
+    } else setGroupFetchResult(group.id, {
       kind: "ok",
       text: t("settings.enabledModelsSavedForProvider", { provider: group.label, n: models.length }),
     });
+    return Boolean(current && current !== provider);
   };
 
   return (
@@ -5830,7 +5824,8 @@ export function ProvidersSection({ s, busy, apply, onboarding, onOnboardingCompl
                 // tl1654: an edit save completes configuration — fetch the live
                 // model list once into the review draft; existing saved models
                 // stay untouched until the draft is applied.
-                void refreshModels(group.id, group.label, pv);
+                const current = providersRef.current.find((p) => p.name === pv.name);
+                void refreshModels(group.id, group.label, current && current !== group.providers[0] ? current : pv);
               });
             }}
             onRefresh={(provider) => void refreshModels(group.id, group.label, provider)}
@@ -5846,7 +5841,7 @@ export function ProvidersSection({ s, busy, apply, onboarding, onOnboardingCompl
               setGroupModelDraft(group.id, null);
               setGroupFetchResult(group.id, null);
             }}
-            onSaveDraftModels={() => void saveModelDraft(group)}
+            onSaveDraftModels={() => saveModelDraft(group)}
             onToggleWebSearch={(enabled) => {
               if (group.id === "custom:opencode-go") {
                 const searchProviderNames = group.providers
@@ -6066,7 +6061,7 @@ export function ProviderAccessCard({
   /** tl2494: invert within the picker's matched-and-editable scope. */
   onInvertDraftModels: (scope: string[]) => void;
   onCancelDraftModels: () => void;
-  onSaveDraftModels: () => void;
+  onSaveDraftModels: () => void | Promise<boolean>;
   onToggleWebSearch: (enabled: boolean) => void;
   onUpgradeRecommended: (name: string) => void | Promise<void>;
   onSaveEditorKey: (apiKeyEnv: string, value: string) => Promise<void>;
@@ -6075,8 +6070,20 @@ export function ProviderAccessCard({
 }) {
   const t = useT();
   const editableProvider = group.providers[0];
+  const draftProvider = modelDraft && group.providers.find((p) => p.name === modelDraft.providerName);
   const isOpenCodeGoConnection = group.id === "custom:opencode-go";
   const [editorRevision, setEditorRevision] = useState(0);
+  const [editorDirty, setEditorDirty] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const saveDraft = async () => {
+    if (editorDirty || savingDraft) return;
+    setSavingDraft(true);
+    try {
+      if (await onSaveDraftModels()) setEditorRevision((n) => n + 1);
+    } finally {
+      setSavingDraft(false);
+    }
+  };
   const editingProvider = group.providers.find((p) => editing === p.name) ?? (detail && !isOpenCodeGoConnection ? editableProvider : undefined);
   const upgradeProvider = group.providers.find((p) => p.recommendedUpgradeAvailable);
   const primaryProviderExpanded = Boolean(editableProvider && editing === editableProvider.name);
@@ -6117,7 +6124,7 @@ export function ProviderAccessCard({
     </div>
   );
   return (
-    <article className={`provider-access-card${detail ? " provider-access-card--detail" : ""}${group.builtIn ? " provider-access-card--builtin" : ""}`}>
+    <article inert={savingDraft} className={`provider-access-card${detail ? " provider-access-card--detail" : ""}${group.builtIn ? " provider-access-card--builtin" : ""}`}>
       <div className="provider-access-card__head">
         <div className="provider-access-card__identity">
           <div className="provider-access-card__title">
@@ -6198,7 +6205,7 @@ export function ProviderAccessCard({
         </div>
       )}
       {fetchResult && (
-        <div className={`provider-card-status provider-card-status--${fetchResult.kind}`}>
+        <div role={fetchResult.kind === "warn" ? "alert" : "status"} className={`provider-card-status provider-card-status--${fetchResult.kind}`}>
           {fetchResult.text}
         </div>
       )}
@@ -6206,14 +6213,16 @@ export function ProviderAccessCard({
       {modelDraft && (
         <ProviderModelDraftPicker
           draft={modelDraft}
-          busy={busy}
+          editorDirty={editorDirty}
+          onRefresh={draftProvider?.baseUrl && providerIsConfigured(draftProvider) ? () => onRefresh(draftProvider) : undefined}
+          busy={busy || savingDraft}
           fetching={fetching}
           onToggle={onToggleDraftModel}
           onSelectAll={onSelectAllDraftModels}
           onClear={onClearDraftModels}
           onInvert={onInvertDraftModels}
           onCancel={onCancelDraftModels}
-          onSave={onSaveDraftModels}
+          onSave={() => void saveDraft()}
         />
       )}
 
@@ -6244,6 +6253,7 @@ export function ProviderAccessCard({
         <ProviderEditor
           key={`${editingProvider.name}:${editorRevision}:${catalogRevision}`}
           initial={editingProvider}
+          onDirtyChange={setEditorDirty}
           hideConnectionName={detail}
           providerPresets={providerPresets}
           kinds={kinds}
@@ -6668,6 +6678,7 @@ export { ProviderEditorModelPicker };
 
 export function ProviderEditor({
   hideConnectionName = false,
+  onDirtyChange,
   initial,
   providerPresets = [],
   kinds,
@@ -6677,6 +6688,7 @@ export function ProviderEditor({
   onSave,
 }: {
   hideConnectionName?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
   initial?: ProviderView;
   providerPresets?: ProviderPresetView[];
   kinds: string[];
@@ -6752,6 +6764,7 @@ export function ProviderEditor({
   const saveGeneration = useRef(0);
   latestDraftSnapshot.current = draftSnapshot;
   const dirty = draftSnapshot !== savedSnapshot;
+  useLayoutEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
   const isNewCustomProvider = !initial;
   const editorCatalog = useMemo(() => {
     if (initial?.catalog) return initial.catalog;
@@ -6781,7 +6794,15 @@ export function ProviderEditor({
   const effectiveModelsUrl = modelsUrl.trim();
   // Fork #33: identity of the discovery inputs, so stale probe/fetch results are
   // dropped when the endpoint, key or parameters change.
-  const discoveryIdentity = JSON.stringify([name, effectiveKind, effectiveRequestUrl, effectiveBaseUrl, effectiveModelsUrl, apiKeyEnv, headersDraft, authHeader, noProxy, keyDraft, initial?.modelCatalogFingerprint]);
+  const effectiveApiKeyEnv = providerApiKeyEnvForSave(name, apiKeyEnv, keyDraft);
+  const discoveryIdentity = JSON.stringify([name, effectiveKind, effectiveRequestUrl, effectiveBaseUrl, effectiveModelsUrl, effectiveApiKeyEnv, headersDraft, authHeader, noProxy, keyDraft, initial?.modelCatalogFingerprint]);
+  const discoveryGeneration = useRef(0);
+  useLayoutEffect(() => {
+    setFetchingModels(false);
+    setFetchStatus(null);
+    setFetchFallback(null);
+    return () => { discoveryGeneration.current += 1; };
+  }, [discoveryIdentity]);
   const [capabilitiesIdentity, setCapabilitiesIdentity] = useState(discoveryIdentity);
   const initialEffectiveBaseUrl = initial ? trimmedBaseURL(initial.baseUrl) : "";
   const retainedServerWebSearchCapability = initial &&
@@ -6850,56 +6871,35 @@ export function ProviderEditor({
 
   const fetchModels = async () => {
     if (extraBodyInvalid) return;
+    const generation = ++discoveryGeneration.current;
     setFetchingModels(true);
     setFetchStatus(null);
     setFetchFallback(null);
     try {
-      const effectiveApiKeyEnv = providerApiKeyEnvForSave(name, apiKeyEnv, keyDraft);
       if (!apiKeyEnv.trim()) setApiKeyEnv(effectiveApiKeyEnv);
       const fetchCatalog = (provider: ProviderView) => keyDraft.trim()
         ? app.FetchProviderModelCatalogDraft(provider, keyDraft.trim())
         : cachedFetchProviderModelCatalog(p => app.FetchProviderModelCatalog(p), provider, true);
       const fetchedCapabilities = await fetchCatalog({
-        name: name.trim() || t("settings.newProviderDraftName"),
-        builtIn: initial?.builtIn ?? false,
-        added: initial?.added ?? true,
-        kind: effectiveKind,
-        baseUrl: effectiveBaseUrl,
-        chatUrl: effectiveLegacyChatUrl,
-        requestUrl: effectiveRequestUrl,
-        modelsUrl: effectiveModelsUrl,
-        models: [],
-        visionModels: [],
-        visionModelsConfigured: false,
-        default: "",
-        apiKeyEnv: effectiveApiKeyEnv,
-        headers: effectiveHeaders,
-        extraBody: effectiveExtraBody,
-        authHeader,
-        noProxy,
-        keySet: Boolean(keyDraft.trim()) || (initial?.keySet ?? false),
-        balanceUrl: balanceUrl.trim(),
-        contextWindow: Number(ctx) || 0,
-        reasoningProtocol,
-        thinking,
+        ...modelProvider, name: name.trim() || t("settings.newProviderDraftName"), added: initial?.added ?? true,
+        models: [], default: "", visionModels: [], visionModelsConfigured: false,
         webSearch: effectiveServerWebSearchCapability && webSearch,
         serverWebSearchCapability: effectiveServerWebSearchCapability,
-        supportedEfforts: cleanedSupportedEfforts,
-        defaultEffort: cleanDefaultEffort,
-        modelOverrides: mergeProviderModelContextWindows(modelOverrides, parseProviderListInput(models), modelContextWindows),
       });
+      if (generation !== discoveryGeneration.current) return;
       const fetched = fetchedCapabilities.map((item) => item.model);
       if (fetched.length === 0) {
         setFetchFallback(t("settings.fetchModelsManualFallbackEmpty"));
         return;
       }
       setModelCandidates(current => uniqueStrings([...current, ...fetched]));
-      setModelCapabilities(current => [...current.filter(item => !fetched.includes(item.model)), ...fetchedCapabilities]);
+      setModelCapabilities(current => [...(capabilitiesIdentity === discoveryIdentity ? current : []).filter(item => !fetched.includes(item.model)), ...fetchedCapabilities]);
+      setCapabilitiesIdentity(discoveryIdentity);
       setFetchStatus(t("settings.fetchModelsSuccess", { n: fetched.length }));
     } catch (e) {
-      setFetchFallback(providerModelFetchFallbackMessage(e, t));
+      if (generation === discoveryGeneration.current) setFetchFallback(providerModelFetchFallbackMessage(e, t));
     } finally {
-      setFetchingModels(false);
+      if (generation === discoveryGeneration.current) setFetchingModels(false);
     }
   };
 
@@ -7046,7 +7046,7 @@ export function ProviderEditor({
     requestUrl: effectiveRequestUrl, chatUrl: effectiveLegacyChatUrl, modelsUrl: effectiveModelsUrl,
     models: modelNames, modelOverrides: mergeProviderModelContextWindows(modelOverrides, modelNames, modelContextWindows),
     modelCapabilities: capabilitiesIdentity === discoveryIdentity ? modelCapabilities : [], visionModels: legacyVisionModels, visionModelsConfigured,
-    apiKeyEnv: providerApiKeyEnvForSave(name, apiKeyEnv, keyDraft), headers: effectiveHeaders, extraBody: effectiveExtraBody,
+    apiKeyEnv: effectiveApiKeyEnv, headers: effectiveHeaders, extraBody: effectiveExtraBody,
     authHeader, noProxy, builtIn: initial?.builtIn ?? false, added: true, keySet: Boolean(keyDraft.trim()) || Boolean(initial?.keySet),
     default: providerDefaultModel(initial?.default ?? "", modelNames), balanceUrl: balanceUrl.trim(),
     contextWindow: Number(ctx) || 0, reasoningProtocol, thinking, supportedEfforts: cleanedSupportedEfforts,

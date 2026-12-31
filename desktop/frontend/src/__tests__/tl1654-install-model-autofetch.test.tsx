@@ -81,6 +81,7 @@ const { installedProviderCatalogDraft, newlyAddedProviders, mergedFetchedProvide
 
 // ---------- Part B: ProvidersSection wiring (JSDOM) ----------
 const { createRoot } = await import("react-dom/client");
+const { flushSync } = await import("react-dom");
 const { LocaleProvider } = await import("../lib/i18n");
 const { ProvidersSection } = await import("../components/SettingsPanel");
 const { baseSettings, flushPromises } = await import("../test-support/settingsTestFixtures");
@@ -89,6 +90,7 @@ const rootEl = document.getElementById("root")!;
 type ApplyModelSettingsCall = { kind: string; change: Record<string, unknown> };
 const applyCalls: ApplyModelSettingsCall[] = [];
 let fetchCatalogImpl: ((provider: ProviderView) => Promise<unknown>) | null = null;
+let readBackProvider: ((provider: ProviderView) => ProviderView) | null = null;
 let connectionAddName = "";
 let connectionAddModels: string[] = [];
 
@@ -166,6 +168,10 @@ function Harness({ initialProviders, onboarding }: { initialProviders: ProviderV
     if (connectionAddName) {
       const already = providers.some((p) => p.name === connectionAddName);
       if (!already) setProviders([...providers, installedProvider()]);
+      else if (readBackProvider && applyCalls.at(-1)?.kind === "provider_save") {
+        const next = readBackProvider(applyCalls.at(-1)!.change.provider as ProviderView);
+        flushSync(() => setProviders([next]));
+      }
     }
     return true;
   };
@@ -192,6 +198,7 @@ function resetState() {
   connectionAddName = "";
   connectionAddModels = [];
   fetchCatalogImpl = null;
+  readBackProvider = null;
 }
 
 async function unmount() {
@@ -268,7 +275,11 @@ async function unmount() {
 // --- Scenario 4: edit save → one auto fetch into the review draft, zero automatic catalog writes ---
 {
   resetState();
-  fetchCatalogImpl = async () => liveCatalog(["live-edit-a", "live-edit-b"]);
+  const discoveries: ProviderView[] = [];
+  fetchCatalogImpl = async (provider) => {
+    discoveries.push(provider);
+    return liveCatalog(["live-edit-a", "live-edit-b", "gpt-image"]);
+  };
   const existing = {
     name: "conn-edit-1",
     displayName: "Editable",
@@ -294,9 +305,9 @@ async function unmount() {
     Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(keyInput, "brand-new-key");
     keyInput.dispatchEvent(new window.Event("input", { bubbles: true }));
   });
-  const saveButton = document.querySelector<HTMLButtonElement>(".provider-editor-footer .btn--primary")!;
-  ok(!saveButton.disabled, "editor save is available for an existing connection");
-  await act(async () => saveButton.click());
+  const saveButton = () => document.querySelector<HTMLButtonElement>(".provider-editor-footer .btn--primary")!;
+  ok(!saveButton().disabled, "editor save is available for an existing connection");
+  await act(async () => saveButton().click());
   await act(async () => { await flushPromises(); await flushPromises(); });
 
   const saveCalls = applyCalls.filter((c) => c.kind === "provider_save");
@@ -307,6 +318,112 @@ async function unmount() {
   const draftText = draft?.textContent ?? "";
   ok(draftText.includes("live-edit-a") && draftText.includes("live-edit-b"), "draft candidates contain the live endpoint list");
   ok(draftText.includes("hand-picked"), "existing saved models stay visible and selected in the draft");
+
+  // tl2637: the saved connection read-back can change after discovery. Only
+  // the review picker writes this selection, not the inline editor.
+  const picker = () => document.querySelector<HTMLElement>(".provider-access-card > .provider-model-draft")!;
+  const primary = () => picker().querySelector<HTMLButtonElement>(".provider-model-draft__actions .btn--primary")!;
+  const toggle = (model: string) => Array.from(picker().querySelectorAll<HTMLInputElement>('input[role="switch"]'))
+    .find((input) => input.closest("label")?.textContent === model)!;
+  ok(discoveries.length === 1, "editor save discovers models once");
+  await act(async () => toggle("hand-picked").click());
+  ok(primary().disabled, "empty draft selection cannot be saved");
+  await act(async () => toggle("gpt-image").click());
+  const latest = { ...discoveries[0], models: ["hand-picked", "hand-added"] };
+  await act(async () => setProvidersExternal!([latest]));
+  await act(async () => primary().click());
+  ok(applyCalls.length === 1, "stale save must not reach the bridge");
+  const alert = () => picker().querySelector('[role="alert"]')?.textContent ?? "";
+  assert.match(alert(), /out of date|已过期/i, "stale save must warn in the review picker");
+  ok(/not saved|未保存/i.test(alert()) && /refresh|刷新/i.test(alert()), "warning explains the skipped save and recovery");
+  ok(toggle("gpt-image").checked && !toggle("hand-picked").checked, "stale selection stays visible for review");
+  ok(!document.querySelector(".provider-card-status--ok"), "the old discovery success is cleared");
+  assert.match(primary().textContent ?? "", /Refresh models|刷新模型/);
+
+  let failRefresh!: (reason: Error) => void;
+  fetchCatalogImpl = () => new Promise((_, reject) => { failRefresh = reject; });
+  await act(async () => primary().click());
+  ok(primary().disabled && toggle("gpt-image").disabled, "pending refresh prevents repeat requests and edits");
+  await act(async () => failRefresh(new Error("offline")));
+  const failure = document.querySelector(".provider-access-card > .provider-card-status--warn")?.textContent ?? "";
+  ok(failure.includes("offline") && toggle("gpt-image").checked, "failed refresh keeps the draft and offers retry");
+  fetchCatalogImpl = async () => [];
+  await act(async () => primary().click());
+  ok(Boolean(alert()) && !primary().disabled, "empty refresh also leaves retry available");
+
+  fetchCatalogImpl = async (provider) => {
+    discoveries.push(provider);
+    return liveCatalog(["gpt-image", "new-live"]);
+  };
+  await act(async () => primary().click());
+  assert.deepEqual(discoveries[1], latest, "retry fetches the current connection");
+  ok(applyCalls.length === 1 && !alert(), "refresh alone never writes and a fresh draft clears the warning");
+  ok(toggle("hand-added").checked && !toggle("gpt-image").checked, "fresh selection starts from the current connection");
+  await act(async () => toggle("gpt-image").click());
+  await act(async () => toggle("new-live").click());
+  const url = () => document.querySelector<HTMLInputElement>(".provider-url-input")!;
+  const unsavedURL = "https://api.acme.test/unsaved/chat/completions";
+  await typeInto(url(), unsavedURL);
+  ok(primary().disabled && url().value === unsavedURL && Boolean(alert()), "unsaved connection edits block a conflicting draft save with guidance");
+  await act(async () => document.querySelector<HTMLButtonElement>(".provider-editor-footer button:not(.btn--primary)")!.click());
+  ok(!primary().disabled && toggle("new-live").checked, "canceling editor changes keeps the review selection");
+
+  // Mirrors TestTL2637EnabledModelsReadback: the receipt is persisted even
+  // when the undeclared image model is absent from the settings read-back.
+  readBackProvider = (p) => ({ ...p, models: ["hand-picked", "hand-added", "new-live"] });
+  await act(async () => primary().click());
+  ok(applyCalls.length === 2, "one explicit retry adds exactly one write");
+  assert.equal(applyCalls[1].kind, "provider_save");
+  const submitted = applyCalls[1].change.provider as ProviderView;
+  assert.deepEqual(submitted.models, ["hand-picked", "hand-added", "gpt-image", "new-live"]);
+  ok(!submitted.modelOverrides?.some((item) => item.outputImage), "enabling a row never infers image output");
+  const warning = document.querySelector(".provider-card-status--warn[role='alert']")?.textContent ?? "";
+  ok(!document.querySelector(".provider-card-status--ok") && warning.includes("gpt-image") && /output|输出/i.test(warning), "filtered models are named with output declaration guidance instead of success");
+  ok(saveButton().disabled && document.querySelector(".provider-editor")!.textContent!.includes("new-live"), "editor reflects the confirmed subset without becoming dirty");
+
+  readBackProvider = (p) => ({ ...p });
+  await typeInto(url(), "https://api.acme.test/v2/chat/completions");
+  await act(async () => saveButton().click());
+  ok(JSON.stringify((applyCalls[2].change.provider as ProviderView).models) === JSON.stringify(["hand-picked", "hand-added", "new-live"]), "second connection save retains the confirmed models and excludes the filtered one");
+  assert.equal(discoveries.length, 3);
+  await act(async () => setProvidersExternal!([{ ...discoveries[2], visionModelsConfigured: !discoveries[2].visionModelsConfigured }]));
+  await act(async () => primary().click());
+  ok(Boolean(alert()), "a change to vision configuration alone invalidates the draft");
+  await act(async () => picker().querySelector<HTMLButtonElement>(".provider-model-draft__actions button:not(.btn--primary)")!.click());
+  ok(!picker() && !document.querySelector(".provider-card-status") && applyCalls.length === 3, "cancel clears the stale draft without saving");
+  await typeInto(url(), "https://api.acme.test/v3/chat/completions");
+  fetchCatalogImpl = async () => liveCatalog(["new-live", "chat-extra"]);
+  await act(async () => saveButton().click());
+  await act(async () => toggle("chat-extra").click());
+  await act(async () => primary().click());
+  const success = document.querySelector(".provider-card-status--ok")?.textContent ?? "";
+  ok(!picker() && /Saved 4 enabled models|已保存.*4 个启用模型/.test(success), "only a matching settings read-back confirms success");
+  await typeInto(url(), "https://api.acme.test/v4/chat/completions");
+  await act(async () => saveButton().click());
+  const finalModels = (applyCalls[5].change.provider as ProviderView).models;
+  ok(JSON.stringify(finalModels) === JSON.stringify(["hand-picked", "hand-added", "new-live", "chat-extra"]), "a second editor save cannot restore the mount-time selection");
+
+  for (const outcome of ["success", "failure"]) {
+    const changed = { ...providersState[0], requestUrl: `https://${outcome}.example.test/v1/chat/completions` };
+    await act(async () => setProvidersExternal!([changed]));
+    if (!alert()) await act(async () => primary().click());
+    let finish!: () => void;
+    fetchCatalogImpl = () => new Promise((resolve, reject) => {
+      finish = () => outcome === "success" ? resolve(liveCatalog(["old-catalog"])) : reject(new Error("obsolete catalog"));
+    });
+    await act(async () => primary().click());
+    await act(async () => setProvidersExternal!([{ ...changed, requestUrl: "https://active.example.test/v1/chat/completions" }]));
+    await act(async () => finish());
+    ok(Boolean(alert()) && !primary().disabled && !picker().textContent?.includes("old-catalog"), `${outcome}: changed connection keeps stale catalog out and releases refresh`);
+    ok(!document.querySelector(".provider-access-card > .provider-card-status"), `${outcome}: no status from a different connection address`);
+  }
+  fetchCatalogImpl = async () => liveCatalog(["still-current"]);
+  await act(async () => primary().click());
+  await act(async () => toggle("still-current").click());
+  readBackProvider = null;
+  await act(async () => primary().click());
+  const unconfirmed = document.querySelector(".provider-card-status--warn")?.textContent ?? "";
+  ok(!document.querySelector(".provider-card-status--ok") && /reopen|重新打开/i.test(unconfirmed), "a persisted receipt with no fresh view cannot confirm success");
   await unmount();
 }
 
@@ -314,6 +431,37 @@ async function unmount() {
 {
   const merged = mergedFetchedProviderModels(["hand-picked"], ["live-a", "live-b"]);
   ok(JSON.stringify(merged) === JSON.stringify(["hand-picked", "live-a", "live-b"]), "merged fetched models append without removing curated entries");
+}
+
+for (const outcome of ["success", "failure"]) {
+  resetState();
+  const provider = installedProvider({ modelsUrl: "", requestUrl: "https://a.example.test/v1/chat/completions" });
+  await renderSection([provider]);
+  const refresh = () => document.querySelector<HTMLButtonElement>(".provider-model-toolbar .provider-icon-action")!;
+  const editor = () => document.querySelector<HTMLElement>(".provider-editor")!;
+  let settleA!: () => void;
+  let settleB!: () => void;
+  fetchCatalogImpl = () => new Promise((resolve, reject) => {
+    settleA = () => outcome === "success" ? resolve(liveCatalog(["old-only"])) : reject(new Error("obsolete endpoint"));
+  });
+  await act(async () => refresh().click());
+  ok(refresh().disabled, `${outcome}: first discovery is pending`);
+  await typeInto(document.querySelector<HTMLInputElement>(".provider-url-input"), "https://b.example.test/v1/chat/completions");
+  ok(!refresh().disabled, `${outcome}: changing the endpoint releases the old request`);
+  const pendingB = new Promise((resolve) => {
+    settleB = () => resolve(liveCatalog(["current-only"]));
+  });
+  fetchCatalogImpl = (p) => {
+    assert.equal(p.requestUrl, "https://b.example.test/v1/chat/completions");
+    return pendingB;
+  };
+  await act(async () => refresh().click());
+  await act(async () => settleA());
+  ok(refresh().disabled, `${outcome}: late completion must not release the newer request`);
+  ok(!editor().querySelector(".provider-fetch-status") && !editor().textContent?.includes("old-only"), `${outcome}: no stale candidate or status reaches the new endpoint`);
+  await act(async () => settleB());
+  ok(!refresh().disabled && Boolean(editor().textContent?.includes("current-only")), `${outcome}: the current request still publishes and finishes`);
+  await unmount();
 }
 
 await unmount();
