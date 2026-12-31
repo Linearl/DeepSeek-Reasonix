@@ -213,6 +213,59 @@ eq(
   "keeps output-only model overrides while editing context windows",
 );
 
+// tl2526：上区连接保存链（ProviderEditor.save / modelProvider）必经这个合并函数。
+// 模型级三态声明（video + 输出文本/图片/音频）必须原样搬运，否则对话框勾的输出
+// 声明在点「保存更改」时被丢、下区编辑器收到的也是被剥掉声明的覆写。
+// 破坏即红：修前只搬运 reasoning/efforts/vision/audio/context/output，一条只有
+// 输出声明的覆写整条消失。
+eq(
+  mergeProviderModelContextWindows([
+    { model: "gpt-image-2", reasoningProtocol: "", supportedEfforts: [], defaultEffort: "", outputImage: true, outputText: null, video: false },
+  ], ["gpt-image-2"], {}),
+  [{
+    model: "gpt-image-2",
+    reasoningProtocol: "",
+    supportedEfforts: [],
+    defaultEffort: "",
+    vision: null,
+    audio: null,
+    video: false,
+    outputText: null,
+    outputImage: true,
+    contextWindow: 0,
+  }],
+  "carries the declared video/output capabilities through the save-chain merge (tl2526 break-on-red)",
+);
+eq(
+  mergeProviderModelContextWindows([
+    { model: "tts-only", reasoningProtocol: "", supportedEfforts: [], defaultEffort: "", outputAudio: true },
+    { model: "text-off", reasoningProtocol: "", supportedEfforts: [], defaultEffort: "", outputText: false },
+    { model: "image-off", reasoningProtocol: "", supportedEfforts: [], defaultEffort: "", outputImage: false },
+  ], ["tts-only", "text-off", "image-off"], {}),
+  [
+    { model: "tts-only", reasoningProtocol: "", supportedEfforts: [], defaultEffort: "", vision: null, audio: null, outputAudio: true, contextWindow: 0 },
+    { model: "text-off", reasoningProtocol: "", supportedEfforts: [], defaultEffort: "", vision: null, audio: null, outputText: false, contextWindow: 0 },
+    { model: "image-off", reasoningProtocol: "", supportedEfforts: [], defaultEffort: "", vision: null, audio: null, outputImage: false, contextWindow: 0 },
+  ],
+  "an override whose only content is an output declaration survives the merge, explicit false included (tl2526 break-on-red)",
+);
+eq(
+  mergeProviderModelContextWindows([
+    { model: "plain", reasoningProtocol: "", supportedEfforts: [], defaultEffort: "", maxOutputTokens: 4096 },
+  ], ["plain"], {}),
+  [{
+    model: "plain",
+    reasoningProtocol: "",
+    supportedEfforts: [],
+    defaultEffort: "",
+    vision: null,
+    audio: null,
+    contextWindow: 0,
+    maxOutputTokens: 4096,
+  }],
+  "overrides without video/output declarations keep their exact save-chain shape (no fields invented)",
+);
+
 eq(
   [
     providerModelContextWindowIsSmall("8192"),
