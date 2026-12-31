@@ -49954,7 +49954,13 @@ button.statusbar__mcp:focus-visible {
   white-space: nowrap;
   position: sticky;
   top: 0;
-  background: var(--bg, inherit);
+  /* tl2617（20261231 用户截图实证「本质是没做好遮罩」）：tl1415 同族未跟——
+     表头是滚动容器（.tlpanel__table-wrap overflow:auto）内的浮层，缺 z-index
+     时 collapse 表格的行绘制盖过 sticky th，行文字从表头底下穿过、文字叠文字。
+     照 rc-maintable__head 判例：z-index 用统一定级，背景取浮层实底
+     var(--bg-elev)（modal 同款），遮罩不透。 */
+  z-index: var(--z-inline-sticky);
+  background: var(--bg-elev);
 }
 .tlpanel__table td {
   padding: 5px 10px;
