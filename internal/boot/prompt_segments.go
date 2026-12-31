@@ -31,7 +31,7 @@ import (
 //	memory_load     memory.Load
 //	host_checks     instruction.ExtractHostChecks
 //	memory_compose  memory.Compose（# Memory 段组装）
-//	skills          skills 发现（双 store List，共享 parse cache）
+//	skills          启用技能发现（管理列表按需读取，两端共享解析缓存）
 //	collab_block    通讯录索引段
 //
 // tl1963：原 "persona" 段（官方 DeepSeek-V4-Pro persona 折叠）随 persona 层

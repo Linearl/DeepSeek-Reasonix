@@ -542,17 +542,16 @@ func (s Store) PinnedGuidanceUsage() (facts, chars int) {
 	return facts, chars
 }
 
-// MaterializeLegacyPinned records an explicit activation: pinned on every fact
-// that only rides session-context through ResolveActivation's legacy default.
-// Injection is unchanged — the same bodies pin before and after — but the
-// virtually-pinned set is emptied, so the budget check and the /memory ledger
-// act on explicit curation instead of an invisible default. Each rewrite goes
-// through the normal save path: the pre-materialization state lands in
-// .revisions and /memory revisions|restore can roll it back. Idempotent; runs
-// at boot next to MigrateV2. Returns the number of facts materialized.
+// MaterializeLegacyPinned makes legacy default pins explicit without changing
+// the injected bodies. Each normal save preserves a rollback revision.
+// Returns the number rewritten, including on partial failure.
 func (s Store) MaterializeLegacyPinned() (int, error) {
+	return s.materializeLegacyPinned(s.ListAll())
+}
+
+func (s Store) materializeLegacyPinned(all []Memory) (int, error) {
 	materialized := 0
-	for _, fact := range s.ListAll() {
+	for _, fact := range all {
 		if NormalizeActivation(string(fact.Activation)) != "" || ResolveActivation(fact) != ActivationPinned {
 			continue
 		}

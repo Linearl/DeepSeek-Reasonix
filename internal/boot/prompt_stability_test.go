@@ -77,6 +77,7 @@ api_key_env = "REASONIX_TEST_KEY_UNSET"
 func TestBackgroundMemoryAndSkillCatalogChangesDoNotChangeSystemPrompt(t *testing.T) {
 	isolateConfigHome(t)
 	dir := robustTempDir(t)
+	writeFile(t, dir, ".git/HEAD", "ref: refs/heads/test\n")
 	t.Chdir(dir)
 	writeFile(t, dir, "reasonix.toml", `
 default_model = "test-model"
