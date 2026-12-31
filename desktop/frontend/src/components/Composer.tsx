@@ -1171,8 +1171,12 @@ export function Composer({
         ? app.AttachmentDataURLForTab(tabId, path)
         : app.AttachmentDataURL(path), [channelMode, tabId]);
   const runtimeState = useRuntimeSession(tabId, inboxSessionPath);
+  // The host and the projection can observe the same turn at different times.
+  if (runtimeState.known && runtimeState.running) running = true;
+  const pendingKey = followupSessionKey(inboxSessionPath, inboxHostId, inboxWorkspace);
   const { stopTurn, stopView, stopRunning, stopKey, isStopSettling, beginStop } = useStopButton({
-    target: tabId || draftKey, turnId, running, turnDoneAt, lastTurnDoneAt, stopLevel, stopDeadlineUnix, unconfirmedAfterMs: unconfirmedEnvelopeMs,
+    target: JSON.stringify([tabId, pendingKey || draftKey]), turnId, running, turnDoneAt, lastTurnDoneAt,
+    stopLevel, stopDeadlineUnix, unconfirmedAfterMs: unconfirmedEnvelopeMs,
   });
   // tl1420 档位显形 → tl1847 去文字 → tl2567 停止简化: the button carries
   // NO text — the states separate by color/animation alone (停止中琥珀 /
@@ -1181,7 +1185,7 @@ export function Composer({
   // full state text so screen readers are unaffected by the de-texting.
   const stopTier = stopButtonTier(stopView.phase);
   const stopLabelSpec = stopButtonLabelSpec(stopView.phase);
-  const stopButtonLabel = t(stopLabelSpec.key);
+  const stopButtonLabel = t(stopView.phase === "idle" ? "composer.stop" : stopLabelSpec.key);
   // tl1847: native hover title — state-matched hint copy (unknown degraded
   // state overrides with the state-unknown text, mirroring aria/tooltip).
   const stopTitle = runtimeState.unknown && stopView.phase !== "settled"
@@ -1211,15 +1215,15 @@ export function Composer({
     );
   };
   const finishing = runtimeState.finishing;
-  // 任务1015：投影以并集（OR）并入 running——宿主传入的 running 可能不含投
-  // 影事实（inbox 表面/收尾窗），投影说在跑就是在跑；但不再单独覆盖（旧
-  // `?? running` 会把 useController 的并集结果压回纯投影，重现闪断）。
-  if (runtimeState.known && runtimeState.running) running = true;
+  const turnUnconfirmed = runtimeState.unknown || stopView.phase === "unconfirmed";
+  const draftWait = turnUnconfirmed ? t("composer.draftUnconfirmed")
+    : stopRunning || turnRuntimeState === "stopping" || runtimeState.kind === "cancelling" || (running && isStopSettling())
+      ? t("composer.draftStopping") : undefined;
   if (runtimeState.unknown) disabled = true;
-  const pendingKey = followupSessionKey(inboxSessionPath, inboxHostId, inboxWorkspace);
-  const pendingKeyRef = useRef(pendingKey);
-  pendingKeyRef.current = pendingKey;
+  const activeTargetRef = useRef({ pendingKey, tabId });
+  activeTargetRef.current = { pendingKey, tabId };
   const pendingFollowup = useSyncExternalStore(pendingFollowups.subscribe, () => pendingFollowups.get(pendingKey));
+  const receiptUnavailable = pendingFollowup && (!pendingFollowup.target || typeof app.LookupInboxFollowupForTarget !== "function");
   const inboxSessionKey = inboxScopeKey(inboxSessionPath, workspaceScopeKey);
   const now = useTick(running);
   const [text, setText] = useState("");
@@ -2238,10 +2242,10 @@ export function Composer({
   useEffect(() => {
     // Never auto-send guidance while a decision surface owns the footer —
     // the draft must stay intact until the user finishes the decision.
-    if (guidanceDraftKey !== draftKey || running || submitDisabled || suspendedByDecision) return;
+    if (guidanceDraftKey !== draftKey || running || draftWait || submitDisabled || suspendedByDecision) return;
     const next = pendingGuidance[0];
     if (next?.id.startsWith("local-")) void sendQueuedGuidance(next, draftKey);
-  }, [draftKey, guidanceDraftKey, guidanceRetryNonce, running, submitDisabled, pendingGuidance, suspendedByDecision]);
+  }, [draftKey, guidanceDraftKey, guidanceRetryNonce, running, draftWait, submitDisabled, pendingGuidance, suspendedByDecision]);
 
   useEffect(() => {
     if (guidanceExpanded && pendingGuidance.length <= 2) setGuidanceExpanded(false);
@@ -3377,7 +3381,7 @@ export function Composer({
     // 并登记代次守卫指纹。必须在本函数任何 await 与分支（含 pendingFollowups
     // 确认分支）之前捕获：此刻内存即提交内容。
     const submittedPersistedDraft = draftToPersistedComposerDraft(snapshotComposerDraft());
-    const ownsDraft = () => activeDraftKeyRef.current !== submitDraftKey || pendingKeyRef.current === submitPendingKey;
+    const ownsDraft = () => activeDraftKeyRef.current !== submitDraftKey || activeTargetRef.current.pendingKey === submitPendingKey;
     if (draftIsSubmitting(submitDraftKey)) {
       // tl1162：受理慢（runtime 重建窗口可达数十秒）时 submitting latch 挂着，
       // Enter 重发此前在这里被静默吞掉——用户看到的是「发了没反应」。改发一条
@@ -3386,7 +3390,12 @@ export function Composer({
       return;
     }
     const unresolved = pendingFollowups.get(submitPendingKey);
+    if (pendingFollowup !== unresolved) return;
     if (unresolved) {
+      if (receiptUnavailable) {
+        showToast(t("composer.receiptUnavailable"), "warn");
+        return;
+      }
       updateSubmittingForDraft(submitDraftKey, true);
       try {
         await confirmFollowup(app, unresolved);
@@ -3398,6 +3407,10 @@ export function Composer({
       } finally {
         updateSubmittingForDraft(submitDraftKey, false);
       }
+      return;
+    }
+    if (draftWait || (running && isStopSettling())) {
+      showToast(draftWait || t("composer.draftStopping"), "info");
       return;
     }
     if (disabled || (!running && submitDisabled) || readOnly) {
@@ -3568,29 +3581,27 @@ export function Composer({
             const receipt = finishing
               ? target && app.EnqueueInboxFollowupForTarget
                 ? await app.EnqueueInboxFollowupForTarget(target, guidanceText, guidanceSubmitText, structured?.invocations ?? [], request.key)
-                : await enqueueInboxGuidance(app, submitTabId || "", guidanceText, guidanceSubmitText, structured, { idempotency: request.key })
-              : await enqueueInboxGuidanceForActiveTurn(app, submitTabId || "", guidanceText, guidanceSubmitText, structured, turnId);
+                : await enqueueInboxGuidance(app, submitTabId || "", guidanceText, guidanceSubmitText, structured, { idempotency: request.key, turnKey: stopKey })
+              : await enqueueInboxGuidanceForActiveTurn(app, submitTabId || "", guidanceText, guidanceSubmitText, structured, turnId, stopKey);
             if (receipt?.error) throw new Error(receipt.error);
-            // Task 51 UI-2: a short-window duplicate already has a durable item
-            // (or the first attempt is still in flight). Treat it as success
-            // without appending a second pending-guidance row.
+            // An in-flight duplicate is not evidence of durable admission.
             const duplicate = Boolean((receipt as { duplicate?: boolean } | undefined)?.duplicate);
-            if (!duplicate && !receipt?.itemId) throw new Error("Follow-up receipt unconfirmed");
-            const itemId = receipt?.itemId;
-            const consumedBeforeReceipt = itemId ? (receiptTracker?.takeConsumed(submitDraftKey, itemId) ?? false) : true;
+            if (!receipt?.itemId) throw new Error("Follow-up receipt unconfirmed");
+            const itemId = receipt.itemId;
+            const consumedBeforeReceipt = receiptTracker?.takeConsumed(submitDraftKey, itemId) ?? false;
             // Task 258: an Enter-queued follow-up renders as a transcript
             // bubble, not a shelf row — the shelf is for messages still
             // waiting on the user. Two exceptions keep their row: the
             // finishing-window request (not durable until the turn closes)
             // and a paused queue (needs the user's intervention to move).
             const rowStaysVisible = finishing || Boolean(receipt.paused);
-            if (itemId && !rowStaysVisible) {
+            if (!duplicate && !rowStaysVisible) {
               submittedGuidanceIdsRef.current.add(itemId);
               // 任务998：receipt 时刻即入队时刻——气泡时间戳用提交瞬间，不等
               // 快照回读。
               onQueueGuidanceBubble?.(guidanceText, itemId, Date.now());
             }
-            if (!consumedBeforeReceipt && itemId && rowStaysVisible) {
+            if (!duplicate && !consumedBeforeReceipt && rowStaysVisible) {
               updatePendingGuidanceForDraft(submitDraftKey, (items) => {
                 const next = items.map((item) => receipt.paused ? { ...item, paused: true } : item);
                 if (next.some((item) => item.id === itemId)) return next;
@@ -4915,7 +4926,9 @@ export function Composer({
     if (finishing || (!runtimeState.unknown && runtimeState.cancellable === false && !running)) return;
     const targetDraftKey = activeDraftKeyRef.current;
     if (isStopSettling()) return;
-    const finishStop = beginStop();
+    const request = beginStop();
+    const ownsStop = () => request.isCurrent() && (targetDraftKey !== activeDraftKeyRef.current ||
+      (pendingKey === activeTargetRef.current.pendingKey && tabId === activeTargetRef.current.tabId));
     const ownedGuidance = pendingGuidanceRef.current.filter((item) => item.id.startsWith("local-") || item.source === "desktop");
     const durableItemIDs = ownedGuidance
       .map((item) => item.id)
@@ -4949,6 +4962,7 @@ export function Composer({
         }),
       ]);
       clearTimeout(deliveryTimer);
+      if (!ownsStop()) return;
       if (deliveryFailed || outcome.failed) {
         showToast(outcome.error || t("composer.stopDeliveryFailed"), "warn", { durationMs: 8000 });
       }
@@ -4979,6 +4993,7 @@ export function Composer({
           }),
         )
       ).filter((part) => part.trim() !== "");
+      if (!ownsStop()) return;
       const restoredIDs = new Set(restorable.map((item) => item.id));
       if (restoredIDs.size > 0) {
         updatePendingGuidanceForDraft(targetDraftKey, (items) => items.filter((item) => !restoredIDs.has(item.id)));
@@ -4990,11 +5005,11 @@ export function Composer({
       const nextText = [outcome.restoredText, currentDraft, ...queued]
         .filter((part): part is string => Boolean(part?.trim()))
         .join("\n");
-      if (nextText) setTextForDraft(targetDraftKey, nextText);
+      if (nextText && nextText !== draftText) setTextForDraft(targetDraftKey, nextText);
       if (targetDraftKey === activeDraftKeyRef.current && restorable.length > 0) setGuidanceExpanded(false);
     } finally {
       clearTimeout(deliveryTimer);
-      finishStop();
+      request.finish();
     }
   };
 
@@ -5994,7 +6009,7 @@ export function Composer({
       }
       if (enterAction === "send") {
         e.preventDefault();
-        submit();
+        if (!e.repeat) void submit();
         return;
       }
       if (enterAction !== "newline-native") {
@@ -6007,7 +6022,7 @@ export function Composer({
     // restores the text if the server hadn't replied yet.
     if (composerEscapeAction(e.nativeEvent, running, composing) === "cancel") {
       e.preventDefault();
-      void handleCancel();
+      if (!e.repeat) void handleCancel();
     }
 
     // Browser undo owns ordinary DOM edits, while programmatic composer edits
@@ -6431,8 +6446,10 @@ export function Composer({
     : null;
   const submitEmpty = !text.trim() && attachments.length === 0 && workspaceRefs.length === 0 &&
     !invocations.some((invocation) => invocation.command.kind === "skill");
-  const submitGate = pendingPaste > 0 || disabled || (!running && submitDisabled) || readOnly;
-  const submitBlocked = submitting || (!pendingFollowup && (submitGate || (submitEmpty && !(goalModeOn && !activeGoal))));
+  const receipt = guidanceCompose ? undefined : pendingFollowup;
+  const waiting = receipt || guidanceCompose ? undefined : draftWait;
+  const submitGate = pendingPaste > 0 || disabled || (!running && submitDisabled) || readOnly || Boolean(waiting);
+  const submitBlocked = submitting || (receipt ? Boolean(receiptUnavailable) : submitGate || (submitEmpty && !(goalModeOn && !activeGoal)));
   const plainSend = !running && !submitting && !pendingFollowup && !guidanceCompose && !submitGate;
   useLayoutEffect(() => {
     reportBootComposer(bootSurface, !composerInputDisabled && !suspendedByDecision,
@@ -6442,16 +6459,24 @@ export function Composer({
   // is refused while a turn runs too, and staying silent there reads as "sending is not
   // supported" (reported 2026-09-15). Read-only wins because it explains the tab, not
   // the moment.
-  const submitUnavailableHint = readOnly
+  const submitUnavailableHint = receipt ? undefined : readOnly
     ? (readOnlyNotice || t("composer.readOnlyChannel"))
     : !running && submitDisabled
       ? submitDisabledReason
       : undefined;
-  const submitTooltip = pendingFollowup ? t("runtime.checkReceipt") : running
-    ? t("composer.queueGuidance", { combo: sendComboLabel })
-    : t("composer.send", { combo: sendComboLabel });
+  const submitLabel = guidanceCompose ? t("common.save")
+    : receipt ? t("runtime.checkReceipt")
+    : waiting ? t(turnUnconfirmed ? "composer.waitForConfirmation" : "composer.waitForStop")
+    : t(running ? "composer.queueGuidance" : "composer.send");
+  const submitTooltip = submitUnavailableHint || waiting || (receipt && receiptUnavailable
+    ? t("composer.receiptUnavailable") : t("composer.actionShortcut", { action: submitLabel, combo: sendComboLabel }));
+  const previousInterrupted = !running && runtimeState.known &&
+    (runtimeState.state?.turnStatus === "interrupted" || runtimeState.state?.turnStatus === "recovery_required");
+  const submitStatus = receipt ? [draftWait, t(receiptUnavailable ? "composer.receiptUnavailable" : "composer.receiptOnly")].filter(Boolean).join(" ")
+    : waiting || (previousInterrupted && !guidanceCompose && !submitGate ? t("composer.previousInterrupted") : undefined);
   const composerPlaceholder = readOnly
     ? (readOnlyNotice || t("composer.readOnlyChannel"))
+    : waiting || receipt ? submitLabel
     : disabled
       ? t("common.loading")
       : queuedFollowup
@@ -7271,6 +7296,7 @@ export function Composer({
         <span className="composer-guidance-item__text" title={pendingFollowup.display}>{pendingFollowup.display}</span>
         <span className="composer-guidance-item__unconfirmed">{t("runtime.unconfirmed")}</span>
       </div>}
+      {submitStatus && <div className="composer-submit-status" role="status">{submitStatus}</div>}
       <div
         className={`composer-card${composerHeight !== null || composerResizing ? " composer-card--resized" : ""}${composerAutoExpanded ? " composer-card--autosized" : ""}${composerAutoOverflow ? " composer-card--auto-overflow" : ""}${composerResizing ? " composer-card--resizing" : ""}${running && !finishing && !runtimeState.unknown ? (waitingPrompt ? " composer-card--waiting" : " composer-card--running") : ""}`}
         // tl2409（R2）：会话分组指针手势的落点判定标记——松手命中本标记的
@@ -8031,7 +8057,7 @@ export function Composer({
                   定向 InterruptTurn/CancelStop）——后端对同一回合只发一次
                   取消，重复点击/跨端重复投递/超时重试返回同一处理状态，
                   不再逐级升级，超时由执行器单一期限自动收尾。 */}
-              {(running && !finishing) || stopView.phase === "settled" ? (
+              {(running && !finishing) || (stopView.phase === "settled" && !runtimeState.unknown) ? (
                 <Tooltip label={runtimeState.unknown && stopView.phase !== "settled" ? t("composer.stopUnknownState") : stopHoverCard(stopView.phase)}>
                   <button key={stopKey}
                     className={`composer__btn composer__btn--stop${stopTier ? ` composer__btn--stop-${stopTier}` : ""}`}
@@ -8051,14 +8077,18 @@ export function Composer({
                   </button>
                 </Tooltip>
               ) : null}
-              <Tooltip label={submitUnavailableHint || submitTooltip}>
+              <Tooltip key={receipt?.key} label={submitTooltip} className="composer-submit-trigger">
                 <button
+                  type="button"
                   className={`composer__btn composer__btn--send${running ? " composer__btn--steer" : ""}`}
-                  onClick={submit}
+                  onClick={(e) => { if (e.detail <= 1) void submit(); }}
                   disabled={submitBlocked}
-                  aria-label={submitTooltip}
+                  aria-label={submitLabel}
+                  aria-description={submitTooltip}
+                  aria-busy={submitting}
                 >
-                  {pendingFollowup ? <Search size={16} /> : running ? <CornerDownRight size={16} /> : <ArrowUp size={16} />}
+                  {!waiting && !guidanceCompose && (receipt ? <Search size={16} /> : running ? <CornerDownRight size={16} /> : <ArrowUp size={16} />)}
+                  {submitLabel}
                 </button>
               </Tooltip>
               {submitUnavailableHint && <span className="composer-toolbar-send__hint">{submitUnavailableHint}</span>}

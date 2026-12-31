@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "./i18n";
 import { useToast } from "./toast";
 import { STOP_SETTLE_LINGER_MS, STOP_UNCONFIRMED_ENVELOPE_MS, stopButtonView } from "./stopButton";
@@ -75,23 +75,24 @@ export function useStopButton({
   // check as the bound elapses; the ref keeps it a one-shot per engagement.
   // The copy never instructs more clicking — the stop reconcile chain
   // re-reads the real state on its own (useController scheduleCancelReconcile).
-  const stopUnconfirmedNotifiedRef = useRef(false);
+  const stopUnconfirmedNotifiedRef = useRef<(StopTurn & { target: string }) | null>(null);
   useEffect(() => {
     if (!stopRunning) {
-      stopUnconfirmedNotifiedRef.current = false;
+      stopUnconfirmedNotifiedRef.current = null;
       return;
     }
-    if (stopUnconfirmedNotifiedRef.current) return;
+    const notified = stopUnconfirmedNotifiedRef.current;
+    if (notified?.target === stopTarget && !stopTurnChanged(notified, stopContext)) return;
     const bound = unconfirmedAfterMs ?? STOP_UNCONFIRMED_ENVELOPE_MS;
     const unconfirmed =
       (stopLevel ?? 0) >= 3 ||
       (stopDeadlineUnix ?? 0) > 0 && (stopDeadlineUnix ?? 0) * 1000 <= stopTickNow ||
       (stopInitiatedAt != null && stopTickNow - stopInitiatedAt >= bound);
     if (unconfirmed) {
-      stopUnconfirmedNotifiedRef.current = true;
+      stopUnconfirmedNotifiedRef.current = stopContext;
       showToast(t("composer.stopUnconfirmedNotice"), "warn", { durationMs: 8000 });
     }
-  }, [stopRunning, stopInitiatedAt, stopLevel, stopDeadlineUnix, stopTickNow, unconfirmedAfterMs, showToast, t]);
+  }, [stopRunning, stopInitiatedAt, stopLevel, stopDeadlineUnix, stopTickNow, unconfirmedAfterMs, stopTarget, stopTurn, previousDone, showToast, t]);
   useEffect(() => {
     if (!running) setStopInitiatedAt(null);
   }, [running]);
@@ -122,10 +123,19 @@ export function useStopButton({
     ...(unconfirmedAfterMs !== undefined ? { unconfirmedAfterMs } : {}),
   });
   const stopKey = JSON.stringify([stopTarget, stopTurn, previousDone]);
-  const settlingStops = useRef(new Map<string, StopTurn>());
+  const settlingStops = useRef(new Map<string, StopTurn & { ended?: boolean }>());
+  // An idle transition still accepts its own withdrawal receipt. A subsequent
+  // run invalidates it, even when the turn ID is reused and nobody presses Stop.
+  useLayoutEffect(() => {
+    const request = settlingStops.current.get(stopTarget);
+    if (!request) return;
+    if (!running) request.ended = true;
+    else if (request.ended || stopTurnChanged(request, stopContext)) settlingStops.current.delete(stopTarget);
+    else request.turnId ??= stopTurn;
+  }, [stopTarget, running, stopTurn, previousDone]);
   const isStopSettling = () => {
     const pending = settlingStops.current.get(stopTarget);
-    return pending != null && !stopTurnChanged(pending, stopContext);
+    return pending != null && !pending.ended && !stopTurnChanged(pending, stopContext);
   };
   const [, setCancelSettlingRevision] = useState(0);
   function beginStop() {
@@ -134,11 +144,15 @@ export function useStopButton({
     settlingStops.current.set(stopTarget, request);
     // tl2567: record this surface's stop fire time — the button reads
     // 「正在停止」 and, past the confirmation bound, 「状态待确认」.
-    setStopInitiatedAt(Date.now());
+    setStopInitiatedAt(start => start ?? Date.now());
     setCancelSettlingRevision((value) => value + 1);
-    return () => {
-      if (settlingStops.current.get(stopTarget) === request) settlingStops.current.delete(stopTarget);
-      setCancelSettlingRevision((value) => value + 1);
+    const isCurrent = () => settlingStops.current.get(stopTarget) === request;
+    return {
+      isCurrent,
+      finish() {
+        if (isCurrent()) settlingStops.current.delete(stopTarget);
+        setCancelSettlingRevision((value) => value + 1);
+      },
     };
   }
   return { stopTurn, stopView, stopRunning, stopKey, isStopSettling, beginStop };

@@ -43797,6 +43797,28 @@ button.statusbar__mcp:focus-visible {
   max-width: 48%;
 }
 .composer-toolbar-send { order: 5; display: flex; gap: 6px; flex-shrink: 0; margin-left: auto; }
+.composer-submit-status {
+  margin-bottom: 4px;
+  color: var(--text-2);
+  font-size: var(--font-status);
+  overflow-wrap: anywhere;
+}
+.composer-toolbar-send .composer-submit-trigger {
+  flex: 0 0 auto;
+}
+.composer-toolbar-send .composer-submit-trigger .composer__btn--send {
+  width: auto;
+  height: auto;
+  min-height: var(--button-small-height);
+  padding: 4px 8px;
+  gap: 4px;
+  font-size: var(--font-control-small);
+  font-weight: var(--font-weight-strong);
+  white-space: nowrap;
+}
+.composer-toolbar-send .composer-submit-trigger .composer__btn--send:focus-visible {
+  box-shadow: var(--focus-ring);
+}
 /* Task 261: clock-icon prompt history picker (experimental). 任务529：面板经
    AnchoredPopover portal 到 body（.composer-meta overflow:hidden 会裁剪
    absolute 定位面板），surface 规格类挂在 portal 容器上，本处只留按钮容器。 */
@@ -43903,9 +43925,10 @@ button.statusbar__mcp:focus-visible {
 @container (max-width: 520px) {
   :root[data-theme-style] .composer-meta.composer-meta--unified .composer-meta__params,
   .composer-meta.composer-meta--unified .composer-meta__params {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: 4px;
   }
+  .composer-submit-trigger .composer__btn--send > svg { display: none; }
   .composer-meta--unified .composer-meta__control--model { gap: 4px; }
   .composer-meta--unified .composer-choice > span,
   .composer-meta--unified .composer-task-mode-trigger__value,
