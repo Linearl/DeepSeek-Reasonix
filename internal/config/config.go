@@ -770,6 +770,16 @@ func (c *Config) SubagentMessagingEnabled() bool {
 	return c == nil || c.Agent.ExperimentalSubagentMessaging == nil || *c.Agent.ExperimentalSubagentMessaging
 }
 
+// GeneralPurposeSubagentEnabled reports whether the built-in general-purpose
+// writer profile (task 632) dispatches. tl2626 flips the default to ON —
+// 新装缺省即可发现并调用 general-purpose（用户 20261230 拍板，包 173）；
+// only an explicit false keeps the task-632 off posture (the recorded
+// rollback path). WIP red-state reading: still the old bool field, so the
+// untouched default reads false until the pointer flip lands.
+func (c *Config) GeneralPurposeSubagentEnabled() bool {
+	return c != nil && c.Agent.ExperimentalGeneralPurposeSubagent
+}
+
 // SessionSelfHealEnabled reports whether the built-in session self-heal
 // (任务 1011) is lit. Nil means ON — same ruling as SubagentMessaging: the
 // 1010 detection layer is already in production shape, 1011 only adds the
