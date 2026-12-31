@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-
-	"reasonix/internal/fileutil"
 )
 
 // ShippedPlaybookNames are the playbooks that ship in the binary (task 116)
@@ -20,6 +18,7 @@ import (
 // ll-fork-guide replaces the builtin-only reasonix-fork-guide (task 430);
 // ll-update ships with scripts/switch-version.sh (task 430).
 var ShippedPlaybookNames = []string{"deep-research", "data-analytics", "memory-search", "collect_issues", "ll-iteration-intake", "ll-iteration-plan", "ll-iteration-dev", "ll-iteration-audit-fix", "ll-iteration-review", "ll-zcode-collaboration", "ll-fork-guide", "ll-update", "ll-tasklist-management", "react-best-practices", "feature-boundary-planner", "dogfood", "rx-ui-acceptance"}
+
 // renamedSkills maps retired user-dir skill names to their shipped replacement
 // (task 430; parallel-worktree-dev re-pointed to ll-iteration-dev by task 708).
 // On install, an old-name directory whose replacement is missing is removed so
@@ -43,9 +42,8 @@ type InstallResult struct {
 
 // InstallToUserDir copies each shipped playbook into destDir/<name>/SKILL.md
 // when that file does not already exist. An existing file is left untouched so
-// a user's edits survive restarts and re-installs. For rx-ui-acceptance,
-// any existing directory is skipped, including an empty one. Missing parent
-// directories are created. Returns the names installed and skipped. Before the
+// a user's edits survive restarts and re-installs. Missing parent directories
+// are created. Returns the names installed and the names skipped. Before the
 // copy pass, retired old-name directories (see renamedSkills) whose
 // replacement is missing are removed so the replacement installs in their
 // place; their names are reported under Retired.
@@ -74,13 +72,8 @@ func InstallToUserDir(destDir string) (InstallResult, error) {
 		if !ok {
 			continue
 		}
-		installed, err := installPlaybook(destDir, sk, files)
-		if err != nil {
-			return result, err
-		}
-		if installed {
-			result.Installed = append(result.Installed, name)
-		} else {
+		target := filepath.Join(destDir, name, "SKILL.md")
+		if _, err := os.Stat(target); err == nil {
 			result.Skipped = append(result.Skipped, name)
 			if name == "ll-tasklist-management" {
 				tasklistErr = checkTasklistScripts(filepath.Dir(target))
@@ -94,6 +87,39 @@ func InstallToUserDir(destDir string) (InstallResult, error) {
 			}
 			continue
 		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return result, err
+		}
+		content := renderSkillFile(sk)
+		if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
+			return result, err
+		}
+		// Materialize every other file shipped inside this skill's embedded
+		// subtree (templates/, scripts/, references/): the SKILL.md body
+		// references them, so a copy with only SKILL.md ships a broken skill
+		// (task 708 — ll-iteration-dev's role cards, plan's SVG template).
+		walkErr := fs.WalkDir(files, name, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() || p == path.Join(name, "SKILL.md") {
+				return nil
+			}
+			raw, err := files.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			rel := strings.TrimPrefix(p, name+"/")
+			extraPath := filepath.Join(destDir, name, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(extraPath), 0o755); err != nil {
+				return err
+			}
+			return os.WriteFile(extraPath, raw, 0o644)
+		})
+		if walkErr != nil {
+			return result, fmt.Errorf("materialize skill %s extras: %w", name, walkErr)
+		}
+		result.Installed = append(result.Installed, name)
 	}
 	return result, tasklistErr
 }
@@ -148,73 +174,6 @@ func installTasklistBundle(destDir, name string) error {
 		}
 	}
 	return nil
-}
-
-func installPlaybook(destDir string, sk SkillMarkdown, extras fs.ReadFileFS) (installed bool, err error) {
-	name := sk.Name
-	target := filepath.Join(destDir, name)
-	dir := target
-	if name == "rx-ui-acceptance" {
-		if _, err := os.Lstat(target); err == nil {
-			return false, nil
-		} else if !os.IsNotExist(err) {
-			return false, err
-		}
-		if err := os.MkdirAll(destDir, 0o755); err != nil {
-			return false, err
-		}
-		// Discovery ignores dot directories, even if interrupted after SKILL.md.
-		dir, err = os.MkdirTemp(destDir, "."+name+"-")
-		if err != nil {
-			return false, err
-		}
-		defer func() {
-			if !installed {
-				_ = os.RemoveAll(dir) // Only this attempt's private directory.
-			}
-		}()
-	} else if _, err := os.Stat(filepath.Join(dir, "SKILL.md")); err == nil {
-		return false, nil
-	} else if err := os.MkdirAll(dir, 0o755); err != nil {
-		return false, err
-	}
-	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(renderSkillFile(sk)), 0o644); err != nil {
-		return false, err
-	}
-	// Materialize every other file shipped inside this skill's embedded
-	// subtree (templates/, scripts/, references/): the SKILL.md body
-	// references them, so a copy with only SKILL.md ships a broken skill
-	// (task 708 — ll-iteration-dev's role cards, plan's SVG template).
-	walkErr := fs.WalkDir(extras, name, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() || p == path.Join(name, "SKILL.md") {
-			return nil
-		}
-		raw, err := extras.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		rel := strings.TrimPrefix(p, name+"/")
-		extraPath := filepath.Join(dir, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(extraPath), 0o755); err != nil {
-			return err
-		}
-		return os.WriteFile(extraPath, raw, 0o644)
-	})
-	if walkErr != nil {
-		return false, fmt.Errorf("materialize skill %s extras: %w", name, walkErr)
-	}
-	if dir != target {
-		if err := fileutil.RenameNoReplace(dir, target); err != nil {
-			if _, statErr := os.Lstat(target); statErr == nil {
-				return false, nil // Another installer or the user created it first.
-			}
-			return false, err
-		}
-	}
-	return true, nil
 }
 
 // migrateRenamedSkills removes a retired old-name skill directory when its
