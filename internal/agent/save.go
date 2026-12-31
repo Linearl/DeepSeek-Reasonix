@@ -663,11 +663,8 @@ func (s *Session) saveLockedInner(path string, mode sessionSaveMode) error {
 			if err := compactSessionEventLog(path, msgs, digest, decision.revision, "compact-records"); err != nil {
 				return err
 			}
-			// Fold history into one replace event and refresh the random-read
-			// model atomically. Normal appends keep it current below too.
-			if err := compactSessionEventLog(path, msgs, digest, decision.revision, "compact"); err != nil {
-				return err
-			}
+			// The fold already replaced the log atomically. Only the
+			// random-read model still needs to be refreshed.
 			if err := writeSessionMessages(path, msgs); err != nil {
 				return err
 			}
