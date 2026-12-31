@@ -1588,8 +1588,13 @@ func TestRebindTabToDetachedSessionReleasesIdleSourceSharedHost(t *testing.T) {
 	if refs, ok := sharedHostRefsForTest(t, app, hostKey); !ok || refs != 2 {
 		t.Fatalf("shared host refs before reattach = %d, present=%v, want 2/true", refs, ok)
 	}
+	tab.SessionGeneration = 7
+	sourceSink.SetSessionGeneration(7)
 	if err := app.rebindTabToLoadedSessionPath(tab, targetPath, loaded); err != nil {
 		t.Fatalf("reattach target: %v", err)
+	}
+	if tab.SessionGeneration != 8 || tab.Sink != targetSink || targetSink.SessionGenerationSnapshot() != 8 {
+		t.Fatalf("reattached generation: tab=%d sink=%d, want 8", tab.SessionGeneration, targetSink.SessionGenerationSnapshot())
 	}
 	if tab.Ctrl != targetCtrl || tab.SharedHostKey != hostKey {
 		t.Fatalf("visible target runtime = ctrl %p host %q, want %p/%q",
@@ -1682,6 +1687,9 @@ func assertAtomicRebindFailurePreservedSource(
 	t.Helper()
 	if got := app.controllerForTab(tab); got != oldCtrl {
 		t.Fatalf("controller after failed rebind = %p, want source %p", got, oldCtrl)
+	}
+	if tab.SessionGeneration != 0 || tab.Sink.SessionGenerationSnapshot() != 0 {
+		t.Fatal("failed rebind advanced the source generation")
 	}
 	if got := tabCurrentSessionPath(tab); sessionRuntimeKey(got) != sessionRuntimeKey(sourcePath) {
 		t.Fatalf("session path after failed rebind = %q, want %q", got, sourcePath)

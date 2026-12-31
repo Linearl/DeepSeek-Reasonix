@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"unicode"
 
 	"reasonix/internal/control"
 	"reasonix/internal/servepool"
@@ -181,24 +182,89 @@ func inboxReceiptPayload(operationKey, tabID, sessionPath string, rec InboxRecei
 	return payload
 }
 
+type inboxExpectedSettings struct {
+	approvalMode, modelRef string
+}
+
+// Absence is the legacy contract. Explicit nulls, blanks and aliases must
+// never normalize to a missing expectation or to the default approval mode.
+func parseInboxSettings(mode, model json.RawMessage) (inboxExpectedSettings, bool) {
+	var s inboxExpectedSettings
+	if mode != nil {
+		if json.Unmarshal(mode, &s.approvalMode) != nil {
+			return s, false
+		}
+		switch s.approvalMode {
+		case control.ToolApprovalAsk, control.ToolApprovalAuto, control.ToolApprovalYolo, control.ToolApprovalDontAsk:
+		default:
+			return s, false
+		}
+	}
+	if model != nil && (json.Unmarshal(model, &s.modelRef) != nil || s.modelRef == "" ||
+		s.modelRef != strings.TrimSpace(s.modelRef) || strings.IndexFunc(s.modelRef, unicode.IsControl) >= 0) {
+		return s, false
+	}
+	return s, true
+}
+
+// Caller holds runtimeAdmissionMu.RLock. Model and approval switches take
+// TurnStartMu, so keep it from final target capture through the enqueue.
+func lockLocalInboxController(a *App, target InboxTargetView, expected ...inboxExpectedSettings) (control.SessionAPI, func(), error) {
+	release := noopRuntimeAdmission
+	var tab *WorkspaceTab
+	if len(expected) > 0 && expected[0] != (inboxExpectedSettings{}) {
+		tab = a.tabByID(target.TabID)
+		if tab == nil {
+			return nil, nil, control.ErrInboxSessionChanged
+		}
+		tab.TurnStartMu.Lock()
+		release = tab.TurnStartMu.Unlock
+	}
+	current, err := a.captureInboxTarget(target.TabID, target.SessionPath)
+	if err != nil || current != target {
+		release()
+		return nil, nil, control.ErrInboxSessionChanged
+	}
+	ctrl, err := a.inboxCtrl(target.TabID)
+	if err == nil && tab != nil {
+		a.mu.RLock()
+		same := a.tabs[target.TabID] == tab && tab.Ctrl == ctrl && !tab.Closing && !tab.Removed
+		a.mu.RUnlock()
+		if !same {
+			release()
+			return nil, nil, control.ErrInboxSessionChanged
+		}
+		s := expected[0]
+		if (s.approvalMode != "" && ctrl.ToolApprovalMode() != s.approvalMode) ||
+			(s.modelRef != "" && ctrl.ModelRef() != s.modelRef) {
+			err = &inboxCodedError{code: "inbox_settings_changed", cause: errors.New("the target approval mode or model changed")}
+		}
+	}
+	if err != nil {
+		release()
+		return nil, nil, err
+	}
+	return ctrl, release, nil
+}
+
 // enqueueInboxSteerForTarget only injects into the current exact turn of the
 // captured desktop tab. A stale turn or binding is rejected without follow-up
 // degradation, because that would silently change the user's requested intent.
-func (a *App) enqueueInboxSteerForTarget(target InboxTargetView, turnID, display, submit, key, source string) (InboxReceiptView, error) {
+func (a *App) enqueueInboxSteerForTarget(target InboxTargetView, turnID, display, submit, key, source string, settings inboxExpectedSettings) (InboxReceiptView, error) {
 	turnID = strings.TrimSpace(turnID)
 	if turnID == "" || target.Remote {
 		return InboxReceiptView{}, &inboxCodedError{code: "inbox_steer_rejected", cause: fmt.Errorf("a local turnId is required")}
 	}
 	a.runtimeAdmissionMu.RLock()
 	defer a.runtimeAdmissionMu.RUnlock()
-	current, err := a.captureInboxTarget(target.TabID, target.SessionPath)
-	if err != nil || current != target {
+	ctrl, release, err := lockLocalInboxController(a, target, settings)
+	if errors.Is(err, control.ErrInboxSessionChanged) {
 		return InboxReceiptView{}, &inboxCodedError{code: "steer_target_changed", cause: fmt.Errorf("inbox target changed")}
 	}
-	ctrl, err := a.inboxCtrl(target.TabID)
 	if err != nil {
 		return InboxReceiptView{}, err
 	}
+	defer release()
 	status := ctrl.RuntimeStatus()
 	if !status.Running || status.TurnID != turnID {
 		return InboxReceiptView{}, &inboxCodedError{code: "steer_not_running", cause: fmt.Errorf("turn is no longer active for the target tab")}
@@ -253,7 +319,7 @@ func (a *App) coldInboxRefusal(tabID, session, binding string) (servepool.TabBri
 		tab.SessionPath != session || tabBindVersion(tab.SessionGeneration) != binding {
 		return servepool.TabBridgeResponse{}, false
 	}
-	if tab.ReadOnly {
+	if tab.ReadOnly || tab.Takeover.Spectator {
 		return gatewayInboxCoded(http.StatusConflict, "channel_read_only", "the channel is read-only"), true
 	}
 	code, ok := inboxErrorCodeFor(inboxWailsError(a.workspaceNotReadyErrLocked(tab)))
@@ -263,16 +329,22 @@ func (a *App) coldInboxRefusal(tabID, session, binding string) (servepool.TabBri
 // gatewayTabInboxSubmit accepts a follow-up or an exact-turn steer on one tab.
 func (a *App) gatewayTabInboxSubmit(tabID, deviceID string, body []byte) servepool.TabBridgeResponse {
 	var req struct {
-		Session        string `json:"session"`
-		BindVersion    string `json:"bindVersion,omitempty"`
-		Display        string `json:"display"`
-		Input          string `json:"input"`
-		Intent         string `json:"intent"`
-		TurnID         string `json:"turnId,omitempty"`
-		IdempotencyKey string `json:"idempotencyKey"`
+		Session              string          `json:"session"`
+		BindVersion          string          `json:"bindVersion,omitempty"`
+		Display              string          `json:"display"`
+		Input                string          `json:"input"`
+		Intent               string          `json:"intent"`
+		TurnID               string          `json:"turnId,omitempty"`
+		IdempotencyKey       string          `json:"idempotencyKey"`
+		ExpectedApprovalMode json.RawMessage `json:"expectedApprovalMode"`
+		ExpectedModelRef     json.RawMessage `json:"expectedModelRef"`
 	}
 	if err := json.Unmarshal(body, &req); err != nil {
 		return gatewayInboxCoded(http.StatusBadRequest, "invalid_body", "invalid JSON body")
+	}
+	settings, valid := parseInboxSettings(req.ExpectedApprovalMode, req.ExpectedModelRef)
+	if !valid {
+		return gatewayInboxCoded(http.StatusConflict, "inbox_settings_changed", "invalid expected approval mode or model")
 	}
 	// session 是目标围栏（预期的会话路径）：没有它，「提交前切换」和同名异
 	// 路径都拦不住——必须由客户端从 GET /tabs 行原样带回。
@@ -320,6 +392,9 @@ func (a *App) gatewayTabInboxSubmit(tabID, deviceID string, body []byte) servepo
 	if incompleteInboxRemote(target) || (bindVersion != "" && tabBindVersion(target.Generation) != bindVersion) {
 		return gatewayInboxCoded(http.StatusConflict, "inbox_target_changed", "the target tab binding changed")
 	}
+	if target.Remote && settings != (inboxExpectedSettings{}) {
+		return gatewayInboxCoded(http.StatusConflict, "inbox_settings_changed", "remote settings cannot be verified before submission")
+	}
 
 	// 同键换目标拒绝：先订键（进程内去重元数据，见 inboxKeyRegistry 注释）。
 	reg := a.inboxKeyReg()
@@ -340,9 +415,9 @@ func (a *App) gatewayTabInboxSubmit(tabID, deviceID string, body []byte) servepo
 	// 围栏②：最终入队处重捕对比 + 控制器 ExpectedSessionPath 围栏③。
 	var receipt InboxReceiptView
 	if intent == "steer" {
-		receipt, err = a.enqueueInboxSteerForTarget(target, turnID, strings.TrimSpace(req.Display), input, key, source)
+		receipt, err = a.enqueueInboxSteerForTarget(target, turnID, strings.TrimSpace(req.Display), input, key, source, settings)
 	} else {
-		receipt, err = a.enqueueInboxFollowupForTargetSource(target, strings.TrimSpace(req.Display), input, nil, key, source)
+		receipt, err = a.enqueueInboxFollowupForTargetSource(target, strings.TrimSpace(req.Display), input, nil, key, source, settings)
 	}
 	if err != nil {
 		if code, coded := gatewayInboxRejectionCode(err); coded {

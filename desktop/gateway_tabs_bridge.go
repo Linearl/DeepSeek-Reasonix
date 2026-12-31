@@ -337,6 +337,7 @@ func (a *App) gatewayTabEntryWithRoster(tabID string, roster *organization.Roste
 	root := tab.WorkspaceRoot
 	scope := tab.Scope
 	generation := tab.SessionGeneration
+	titleSource := tab.TopicTitleSource
 	a.mu.RUnlock()
 
 	var status control.RuntimeStatus
@@ -369,9 +370,9 @@ func (a *App) gatewayTabEntryWithRoster(tabID string, roster *organization.Roste
 		SessionName:        sessionName,
 		SessionPath:        snap.SessionPath,
 		BindVersion:        tabBindVersion(generation),
-		Title:              tab.TopicTitle,
-		DesktopLabel:       tab.TopicTitle,
-		DesktopLabelSource: tab.TopicTitleSource,
+		Title:              snap.TopicTitle,
+		DesktopLabel:       snap.TopicTitle,
+		DesktopLabelSource: titleSource,
 		Group:              group,
 		Organization:       org,
 		Phase:              string(phase),
@@ -462,6 +463,9 @@ func (a *App) gatewayTabOpen(req servepool.TabOpenRequest) servepool.TabBridgeRe
 		if resolved := a.servePool.Root(projectID); resolved != "" {
 			root = resolved
 		}
+	}
+	if req.ExpectedTabID != "" || req.ExpectedBindVersion != "" {
+		return openBoundGatewayTab(a, req, scope, root)
 	}
 	if scope != "project" {
 		scope = "global"
