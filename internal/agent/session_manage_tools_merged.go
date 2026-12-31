@@ -51,12 +51,23 @@ func (renameTool) Name() string { return tool.HostRename }
 
 func (renameTool) ReadOnly() bool { return false }
 
-func (renameTool) Description() string {
-	return "Single entry for renaming sessions (tl2178, the three former rename tools are merged here), routed by `action`. action=session — rename a session by contact_id, topic_id or exact title; the new title propagates to every listing surface (sidebar, search, contact directory); metadata only, safe while the session runs (the former rename_session). action=topic — rename by topic_id OR contact_id only (never a display name); ID-stable: a rename never changes the contact_id or topic_id, so cross-session references keep addressing the same session; returns previous and new title (the former rename_topic). action=self — set or clear the CURRENT conversation's saved title (empty string falls back to the topic title / first-message preview); the host binds the current session, so this cannot rename other sessions, and only the parent conversation may rename itself (the former set_session_title). All three touch metadata or the host title index, never the transcript. The old names rename_session / rename_topic / set_session_title still work as deprecated aliases that forward here; new calls should use rename. Experimental."
+func (t renameTool) actionGuidance() string {
+	others := "session and topic unavailable because this host has no rename callback."
+	if t.rename != nil {
+		others = "action=session renames by contact_id, topic_id or exact title (target and title). action=topic uses only topic_id or contact_id. IDs stay stable."
+	}
+	if t.self == nil {
+		return others + " self unavailable because no current-session title writer is bound."
+	}
+	return others + " Only the parent conversation may use action=self to set its title. An empty title clears it."
 }
 
-func (renameTool) Schema() json.RawMessage {
-	return json.RawMessage(`{"type":"object","properties":{"action":{"type":"string","enum":["session","topic","self"],"description":"session: rename by contact_id/topic_id/exact title (target+title). topic: rename by topic_id or contact_id (ID-stable). self: set/clear the current conversation's title (title; empty clears)."},"target":{"type":"string","description":"action=session: contact_id, topic_id, or exact title of the session to rename."},"topic_id":{"type":"string","description":"action=topic: topic_id of the session to rename (pass this OR contact_id)."},"contact_id":{"type":"string","description":"action=topic: contact_id of the session to rename (pass this OR topic_id)."},"title":{"type":"string","description":"session/topic: the new display title (non-empty). self: short title for the current conversation; empty clears the explicit title."}},"required":["action"]}`)
+func (t renameTool) Description() string {
+	return "Rename sessions without changing their transcripts. " + t.actionGuidance()
+}
+
+func (t renameTool) Schema() json.RawMessage {
+	return json.RawMessage(`{"type":"object","properties":{"action":{"type":"string","enum":["session","topic","self"],"description":"` + t.actionGuidance() + `"},"target":{"type":"string","description":"action=session: contact_id, topic_id, or exact title of the session to rename."},"topic_id":{"type":"string","description":"action=topic: topic_id of the session to rename (pass this OR contact_id)."},"contact_id":{"type":"string","description":"action=topic: contact_id of the session to rename (pass this OR topic_id)."},"title":{"type":"string","description":"session/topic: the new display title (non-empty). self: short title for the current conversation; empty clears the explicit title."}},"required":["action"]}`)
 }
 
 func (t renameTool) Execute(ctx context.Context, args json.RawMessage) (string, error) {

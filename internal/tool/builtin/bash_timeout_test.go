@@ -8,8 +8,42 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/internal/hook"
 	"reasonix/internal/sandbox"
+	"reasonix/internal/shellrun"
+	"reasonix/internal/tool"
 )
+
+func TestTL2456BashFailureGuidance(t *testing.T) {
+	for _, child := range []bool{false, true} {
+		ctx := hook.WithSubagentContext(t.Context(), child)
+		b := bash{sb: sandbox.Spec{Mode: "enforce"}}
+		denied := b.appendWriteHints(ctx, "permission denied", errors.New("exit 1"), bashParams{}, true)
+		cause := errors.New("timed out")
+		out, ex, err := postProcessForeground(ctx, bashParams{}, sandbox.Shell{Kind: sandbox.ShellBash}, shellrun.Result{
+			State: tool.ShellStateTimedOut, Err: cause, Combined: "partial",
+		})
+		if out != "partial" || !errors.Is(err, cause) || ex.State != tool.ShellStateTimedOut {
+			t.Fatalf("changed execution result: %q, %+v, %v", out, ex, err)
+		}
+		for _, tc := range []struct {
+			hint   string
+			fields []string
+		}{
+			{denied, []string{"additional_write_dirs", "justification"}},
+			{err.Error(), []string{"timeout", "run_in_background", "bash_output"}},
+		} {
+			if strings.Contains(tc.hint, "parent agent") != child {
+				t.Errorf("child=%t: wrong escalation guidance: %s", child, tc.hint)
+			}
+			for _, field := range tc.fields {
+				if strings.Contains(tc.hint, field) == child {
+					t.Errorf("child=%t: wrong guidance for %s: %s", child, field, tc.hint)
+				}
+			}
+		}
+	}
+}
 
 func TestBashForegroundTimeoutConfig(t *testing.T) {
 	sh := sandbox.ResolveShell("", "", nil)

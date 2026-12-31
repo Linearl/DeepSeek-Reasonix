@@ -16,7 +16,7 @@ import (
 
 const (
 	headlessWriteAccessHint = "this directory is outside the writable roots. Restart with --add-dir /abs/path, add it to [sandbox].allow_write in reasonix.toml, or use an interactive session to approve the directory."
-	subagentWriteAccessHint = "this sub-agent cannot expand write access. Ask the parent agent to request the directories (bash additional_write_dirs, or write the file after the parent is granted that directory)."
+	subagentWriteAccessHint = "This sub-agent cannot expand write access. Ask the parent agent to request write access to any additional directories."
 )
 
 // SubagentWriteAccessMessage is the structured failure a child agent returns

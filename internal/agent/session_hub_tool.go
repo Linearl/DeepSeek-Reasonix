@@ -93,8 +93,14 @@ func (h sessionHubTool) Name() string { return "session_hub" }
 // it replaces the ≈7KB the nine scattered tools used to carry.
 func (h sessionHubTool) Description() string {
 	var b strings.Builder
-	b.WriteString("跨会话协作唯一入口（工具名=session_hub——架构评审修点①：避开裸 session，与解析层 session: alias 前缀冲突）：发信/通讯录/判活/读尾/建会话/投递追踪/任务卡/预算。\n")
-	b.WriteString("触发词：派单、发信、回信、回板、联系人、判活、读尾巴、建会话、任务卡。\n\n")
+	b.WriteString("跨会话协作入口（工具名=session_hub）。可用于派单、发信、回信、回板、查联系人、判活和任务卡。")
+	if h.actions["tail"] != nil {
+		b.WriteString("用 tail 读尾巴。")
+	}
+	if h.actions["create"] != nil {
+		b.WriteString("用 create 新建会话。")
+	}
+	b.WriteString("\n\n")
 	b.WriteString("动作表（action=…，只列当前可用项）：\n")
 	for _, name := range h.order {
 		b.WriteString("  ")
@@ -103,7 +109,7 @@ func (h sessionHubTool) Description() string {
 	}
 	b.WriteString("\n口径钉：回执 queued≠已读（真结局查 delivery_status）；state=unknown≠对方不会开工（查 lastActivity 再判）；新线程不传 thread_id，回信才带 thread_id+hop>0。\n")
 	b.WriteString("边界：不管文件信箱/zcode 留言板协议（那走 bash 文件操作）；不管内部总线（bus）；不管已归档会话（contacts archived?=true 才列）。\n")
-	b.WriteString("深件与全文档：inspect tool:group/session（rename_session/manage_sessions/版本管理等 16 深件在此）。")
+	b.WriteString("用 inspect tool:group/session 查询当前可用的会话工具和参数。")
 	return b.String()
 }
 

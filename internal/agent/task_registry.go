@@ -172,6 +172,22 @@ type readOnlyBash struct {
 	inner tool.Tool
 }
 
+// Keep the interpreter hint without inheriting the parent's argument contract.
+func subagentBashDescription(inner tool.Tool) string {
+	desc := "Pass only `command` to run a foreground shell command and return combined stdout/stderr. " + subagentWriteAccessHint
+	if executor, ok := inner.(tool.DetailedExecutor); ok {
+		if shell := executor.ExecutionDescriptor(nil); shell != nil {
+			switch shell.Shell {
+			case tool.ShellNamePowerShell:
+				return desc + " Use Windows PowerShell syntax. Split commands instead of using && or ||."
+			case tool.ShellNamePwsh:
+				return desc + " Use PowerShell 7 (pwsh) syntax."
+			}
+		}
+	}
+	return desc
+}
+
 // FilterRegistry builds a sub-registry from parent: the named whitelist (empty =
 // every parent tool), minus any excluded names. Used to scope what a spawned
 // sub-agent — a `task` sub-agent or a subagent skill — may call, e.g. excluding

@@ -3,24 +3,24 @@ package tool
 // Host tool identities are shared with runtime Name methods. Recognition does not
 // imply registration or permission in a particular session.
 const (
-	HostAgent                      = "agent"
-	HostAsk                        = "ask"
-	HostCompleteSubtask            = "complete_subtask"
-	HostDocs                       = "docs"
-	HostExplore                    = "explore"
-	HostFleet                      = "fleet"
-	HostForget                     = "forget"
-	HostHistory                    = "history"
-	HostInstallSkill               = "install_skill"
-	HostInstallSource              = "install_source"
-	HostListSessions               = "list_sessions"
+	HostAgent           = "agent"
+	HostAsk             = "ask"
+	HostCompleteSubtask = "complete_subtask"
+	HostDocs            = "docs"
+	HostExplore         = "explore"
+	HostFleet           = "fleet"
+	HostForget          = "forget"
+	HostHistory         = "history"
+	HostInstallSkill    = "install_skill"
+	HostInstallSource   = "install_source"
+	HostListSessions    = "list_sessions"
 	// tl2178（工具面合并三组）: merged entries rename/lsp/channel; the HostLspXxx
 	// / HostSetSessionTitle / channel_* names below stay known — they remain
 	// registered as deprecated alias forwarders during the transition window.
-	HostLsp            = "lsp"
-	HostChannel        = "channel"
-	HostRename         = "rename"
-	HostLspDefinition  = "lsp_definition"
+	HostLsp                        = "lsp"
+	HostChannel                    = "channel"
+	HostRename                     = "rename"
+	HostLspDefinition              = "lsp_definition"
 	HostLspDiagnostics             = "lsp_diagnostics"
 	HostLspHover                   = "lsp_hover"
 	HostLspReferences              = "lsp_references"
@@ -51,11 +51,8 @@ const (
 	HostWebSearch     = "web_search"
 )
 
-// forkCollabToolNames：fork 自研的会话级工具（session collab / channel / mailbox /
-// task card / 会话元数据 / 会话提醒）。任务 1005 C4 让 sessionCollab 默认开，这批
-// 工具随之默认注册；任务 1001 又新增了 session_remind（默认开）。因此两者都必须
-// 列入诊断身份名单——boot 的 TestBootRegisteredToolsHaveDiagnosticIdentities
-// 要求每个注册工具都可查（本批门禁报 session_remind 缺失即此处）。
+// Diagnostic identities include tools gated by host callbacks or startup settings.
+// Only the live registry determines which tools exist in this session.
 var forkCollabToolNames = []string{
 	"adopt_session_version",
 	// tl2178（20261216）：channel 七件合并为单入口 channel(action=...)——聚合
@@ -104,6 +101,25 @@ var forkCollabToolNames = []string{
 	// tl2528：语音合成工具（experimental_tts 门控注册）——开关开时进
 	// registry，身份必须可查（同 generate_image 先例）。
 	"generate_speech",
+	"compress_ranges",
+	"create_collab_session",
+	"curate_context",
+	"decision_pattern_solidify",
+	"delete_session",
+	"drain_inbox",
+	"manage_sessions",
+	"move_topic_to_group",
+	"read_session_tail",
+	"recall",
+	"rename_session",
+	"rename_topic",
+	"restart_update",
+	"session_control",
+	"session_release",
+	"subscribe_session",
+	"trash_list",
+	"trash_restore",
+	"ui_interact",
 }
 
 // KnownToolNames combines compile-time built-ins with host-managed identities.
