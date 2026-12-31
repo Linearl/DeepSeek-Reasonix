@@ -163,15 +163,48 @@ function normalize(draft: PersistedComposerDraft): PersistedComposerDraft {
   };
 }
 
+// tl2612：受理清空与草稿落盘竞态——已受理提交的代次守卫。受理成功即旧稿
+// 持久化生命的终点：失效由 invalidatePersistedComposerDraftForSubmitted 同步
+// 完成（不等当前会话 effect 的 150ms 防抖、不等 pagehide/隐藏 flush、不要求
+// 该会话此刻 active），并按提交时的持久化形态指纹登记守卫。其后到达的同指纹
+// 写（迟到防抖写、切走旧快照写、退出 flush）一律整体丢弃；异指纹写（受理后
+// 的空写、用户新输入）解除守卫正常落盘。守卫只作用于单个 key——没有全局
+// 清空，也没有整表覆盖，他 key 的挂起写不受影响。
+const invalidatedSubmissions = new Map<string, string>();
+
+function persistedDraftFingerprint(clean: PersistedComposerDraft): string {
+  return JSON.stringify(clean);
+}
+
+// invalidatePersistedComposerDraftForSubmitted：受理清空时使该 key 的持久化
+// 旧稿立即失效。删除复用 deletePersistedComposerDraft 的合并语义（取消挂起
+// 防抖 timer、把 key 从 pendingWrites 摘除、同步写盘）；登记必须在删除之后
+// ——删除本身的空写若先命中守卫会把守卫当场解除。
+export function invalidatePersistedComposerDraftForSubmitted(
+  draftKey: string,
+  submitted: PersistedComposerDraft,
+): void {
+  if (!draftKey) return;
+  deletePersistedComposerDraft(draftKey);
+  invalidatedSubmissions.set(draftKey, persistedDraftFingerprint(normalize(submitted)));
+}
+
 export function persistComposerDraft(draftKey: string, draft: PersistedComposerDraft, immediate = false): void {
   if (!draftKey) return;
+  const clean = normalize(draft);
+  // tl2612：受理守卫在触碰 flushTimer/pendingWrites 之前判定——守卫早退不得
+  // 取消挂起 timer 或合并挂起表，否则他 key 的挂起写会随之丢失。
+  const invalidated = invalidatedSubmissions.get(draftKey);
+  if (invalidated !== undefined) {
+    if (persistedDraftFingerprint(clean) === invalidated) return;
+    invalidatedSubmissions.delete(draftKey);
+  }
   if (flushTimer !== null) {
     window.clearTimeout(flushTimer);
     flushTimer = null;
   }
   const drafts = pendingWrites ?? readAll();
   pendingWrites = drafts;
-  const clean = normalize(draft);
   const empty =
     clean.text === "" && clean.pastedBlocks.length === 0 && clean.attachments.length === 0
       && clean.workspaceRefs.length === 0 && clean.referenceEntries.length === 0;
