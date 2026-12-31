@@ -108,7 +108,9 @@ console.log("\ntl2595 运行中编辑重发退役（开关退役护栏）");
   const resolved = resolveLabLayout(yamlText, { allowedEntryIds: LAB_PANE_IDS });
   eq(resolved.source, "yaml", "shipped lab-layout.yaml 通过全部校验（source=yaml）");
   eq(resolved.warnings.length, 0, `布局校验零警告（got ${JSON.stringify(resolved.warnings)}）`);
-  eq(viewLayoutMemberIds(LAB_LAYOUT_DEFAULT_DATA).length, 8, "内置默认视图布局卡成员数 8（tl2595 后不虚高）");
+  // tl2596 在卡内新增「改写风格」成员行：8→9（tl2595 的本钉只防退役后虚高，
+  // 新增成员归 tl2596 自钉管）。
+  eq(viewLayoutMemberIds(LAB_LAYOUT_DEFAULT_DATA).length, 9, "内置默认视图布局卡成员数 9（tl2595 后不虚高，tl2596 加入改写风格）");
 
   // 设置搜索实际消费的布局（labPaneRegistry 导出的同一份）也在核对范围内。
   for (const [layoutName, layout] of [["yaml", resolved.layout], ["内置默认", LAB_LAYOUT_DEFAULT_DATA], ["搜索实际布局", LAB_LAYOUT_FOR_SEARCH]] as const) {
