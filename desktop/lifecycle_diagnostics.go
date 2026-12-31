@@ -79,6 +79,7 @@ type desktopLifecycleObservation struct {
 }
 
 type desktopLifecycleRuntime struct {
+	shutdownOnce sync.Once
 	previousRun  repair.PreviousRunObservation
 	previousRuns []desktopLifecycleObservation
 	tracker      *desktopLifecycleTracker
@@ -192,8 +193,6 @@ func prepareDesktopDiagnostics(app *App) {
 	}
 }
 
-
-
 func initializeLifecycleDiagnostics(app *App) {
 	if app == nil || app.RemoteWindowTicket != "" {
 		return
@@ -230,8 +229,6 @@ func initializeLifecycleDiagnostics(app *App) {
 		refreshWebRuntimeContext()
 	}
 }
-
-
 
 func newDesktopLifecycleRunID() string {
 	var raw [8]byte

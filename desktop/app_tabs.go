@@ -85,8 +85,12 @@ func (a *App) restoreOrBuildTabs() {
 	// Task 456 ①: reconcile persisted leftover records BEFORE any runtime
 	// launches: collapse duplicates, retire records whose holder process is
 	// dead (live foreign holders and handoff reservations stay untouched).
+	dedupeStart := time.Now()
 	f.Tabs = dedupeRestoredTabEntries(f.Tabs)
+	boot.BootTimelineNoteP1("dedupe_tabs", time.Since(dedupeStart))
+	leaseStart := time.Now()
 	a.reconcileRestoredSessionKeys(f.Tabs)
+	boot.BootTimelineNoteP1("session_lease_reconcile", time.Since(leaseStart))
 	// 任务 824 ⑤: 汇总行的 tab 数 = 本次恢复发现的持久化 tab 总数。
 	boot.BootTimelineNoteTabs(len(f.Tabs))
 	if len(f.Tabs) > 0 {
@@ -98,8 +102,12 @@ func (a *App) restoreOrBuildTabs() {
 		// window no longer exists and the fallback branch is retired. settle
 		// below then only VALIDATES the seed instead of re-executing it over a
 		// live user click.
+		seedStart := time.Now()
 		a.seedRestoredActiveTabIntent(f)
+		boot.BootTimelineNoteP1("seed_active_tab", time.Since(seedStart))
+		restoreStart := time.Now()
 		toBuild := a.restorePersistedTabs(ctx, f)
+		boot.BootTimelineNoteP1("restore_persisted_tabs", time.Since(restoreStart))
 		a.settleRestoredTabSkeleton(f, toBuild, restoreStartedAt)
 		return
 	}
@@ -127,26 +135,34 @@ func (a *App) restoreOrBuildTabs() {
 // restorePersistedTabs materializes every persisted tab entry into a published
 // WorkspaceTab skeleton and returns the tabs whose controller must be built.
 func (a *App) restorePersistedTabs(ctx context.Context, f desktopTabsFile) []*WorkspaceTab {
+	var admission, create, state, publish time.Duration
 	toBuild := make([]*WorkspaceTab, 0, len(f.Tabs))
 	for _, entry := range f.Tabs {
 		// Task 186: a persisted tab sitting on one of the host's own
 		// directories restores as a Global tab; otherwise its first turn would
 		// index the topic under a project entry the next save strips.
+		start := time.Now()
 		scope, workspaceRoot := normalizeWorkspaceScope(entry.Scope, entry.WorkspaceRoot)
 		releaseAdmission, admissionErr := a.beginProjectRuntimeAdmission(scope, workspaceRoot)
+		admission += time.Since(start)
 		if admissionErr != nil {
 			continue
 		}
+		start = time.Now()
 		a.mu.Lock()
 		id := a.restoredTabIDLocked(entry.ID)
 		a.mu.Unlock()
+		admission += time.Since(start)
 
+		start = time.Now()
 		var tab *WorkspaceTab
 		if scope == "project" {
 			tab = a.createTabEntryWithID(scope, workspaceRoot, entry.TopicID, id)
 		} else {
 			tab = a.createTabEntryWithID("global", globalTabWorkspaceRoot(), entry.TopicID, id)
 		}
+		create += time.Since(start)
+		start = time.Now()
 		tab.Model = entry.Model
 		tab.Effort = cloneStringPtr(entry.Effort)
 		// The role entry seeds the quality floor: delivery (and legacy
@@ -219,9 +235,15 @@ func (a *App) restorePersistedTabs(ctx context.Context, f desktopTabsFile) []*Wo
 			// back attended (best effort — a missing sink drops it).
 			event.EmitEvent(tab.Sink, event.Event{Kind: event.Notice, Level: event.LevelInfo, Code: NoticeCodeAutopilotRestoreReconciled, Text: autopilotRestoreReconciledText})
 		}
+		state += time.Since(start)
+		start = time.Now()
 		a.publishRestoredTab(tab, releaseAdmission)
+		publish += time.Since(start)
 		toBuild = append(toBuild, tab)
 	}
+	slog.Info("desktop: startup tab entries restored", "tabs", len(toBuild),
+		"admission_ms", admission.Milliseconds(), "create_ms", create.Milliseconds(),
+		"state_ms", state.Milliseconds(), "publish_ms", publish.Milliseconds())
 	return toBuild
 }
 
@@ -252,7 +274,9 @@ func (a *App) seedRestoredActiveTabIntent(f desktopTabsFile) {
 // current value; fall back to the persisted intent / first ordered tab only
 // when the current value points at no published tab.
 func (a *App) settleRestoredTabSkeleton(f desktopTabsFile, toBuild []*WorkspaceTab, restoreStartedAt time.Time) {
+	lockStart := time.Now()
 	a.mu.Lock()
+	lockedAt := time.Now()
 	if _, ok := a.tabs[a.activeTabID]; !ok {
 		if _, ok := a.tabs[f.ActiveTab]; ok {
 			a.activeTabID = f.ActiveTab
@@ -266,6 +290,7 @@ func (a *App) settleRestoredTabSkeleton(f desktopTabsFile, toBuild []*WorkspaceT
 	a.saveTabsLocked()
 	activeTabID := a.activeTabID
 	a.mu.Unlock()
+	emitStart := time.Now()
 	// 任务 619 ①: the skeleton is fully published — tell the frontend NOW so
 	// the tab bar renders from ListTabs; the frontend also polls as a backstop
 	// for the emit-before-subscribe race.
@@ -278,12 +303,15 @@ func (a *App) settleRestoredTabSkeleton(f desktopTabsFile, toBuild []*WorkspaceT
 	}
 	slog.Info("desktop: startup tab skeleton published",
 		"tabs", len(toBuild),
-		"active", a.activeTabID,
+		"active", activeTabID,
+		"lock_wait_ms", lockedAt.Sub(lockStart).Milliseconds(),
+		"layout_ms", emitStart.Sub(lockedAt).Milliseconds(),
+		"emit_ms", time.Since(emitStart).Milliseconds(),
 		"elapsed_ms", time.Since(restoreStartedAt).Milliseconds())
 	// 任务 619 ②: foreground-first, lazy background (task 405 Q2 throttled
 	// the storm): only the visible tab plus unattended-resume tabs build at
 	// startup; the rest stay skeletons built on demand from SetActiveTab.
-	restored := orderTabsActiveFirst(toBuild, a.activeTabID)
+	restored := orderTabsActiveFirst(toBuild, activeTabID)
 	// tl2502: warm the effort machine in the background (memo + snapshot +
 	// fetch cache) so the first ancillary effort read skips the cold walk.
 	a.warmupEffortForTabs(restored)
@@ -412,12 +440,14 @@ func (a *App) shutdown(context.Context) {
 		// Remote web window child has no local state to stop.
 		return
 	}
-	// Freeze publication, then cancel off-barrier history, catalog, and plugin
-	// work so normal quit never waits for background I/O.
-	a.shuttingDown.Store(true)
-	a.cancelAllTabBuilds()
-	a.stopSessionCatalog(250 * time.Millisecond)
-	completeDesktopShutdown(a.lifecycle.tracker, a.shutdownBody)
+	// An updater can call shutdown concurrently with Wails and exit as soon as
+	// it returns. Both callers must wait for the same final snapshot and release.
+	a.lifecycle.shutdownOnce.Do(func() {
+		a.shuttingDown.Store(true)
+		a.cancelAllTabBuilds()
+		a.stopSessionCatalog(250 * time.Millisecond)
+		completeDesktopShutdown(a.lifecycle.tracker, a.shutdownBody)
+	})
 }
 
 // domReady is called (via OnDomReady) after the webview finishes loading its DOM

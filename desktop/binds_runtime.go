@@ -16,10 +16,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-		desktopremote "reasonix/desktop/internal/desktop/remote"
-"reasonix/desktop/internal/desktop/appstate"
+	"reasonix/desktop/internal/desktop/appstate"
 	"reasonix/desktop/internal/desktop/devtools"
 	"reasonix/desktop/internal/desktop/procutil"
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"reasonix/desktop/internal/desktop/session"
 	"reasonix/desktop/internal/desktop/settingsview"
 	"reasonix/desktop/internal/desktop/tabcore"
@@ -3412,49 +3412,36 @@ func (a *App) shutdownBody() {
 
 	a.mu.RLock()
 	tabs := a.runtimeTabsLocked()
-	type shutdownItem struct {
-		tab      *WorkspaceTab
-		ctrl     control.SessionAPI
-		readOnly bool
-	}
 	items := make([]shutdownItem, 0, len(tabs))
 	for _, t := range tabs {
-		if t.Ctrl != nil {
-			items = append(items, shutdownItem{tab: t, ctrl: t.Ctrl, readOnly: t.ReadOnly})
+		key := t.SessionLeaseRuntimeKey()
+		if t.Ctrl == nil && (key == "" || t.Ready || !a.zombieLeaseHolderLocked(t, key)) {
+			continue
 		}
+		entry, _ := trackedSessionLeaseEntry(key)
+		items = append(items, shutdownItem{tab: t, ctrl: t.Ctrl, readOnly: t.ReadOnly,
+			lease: entry.Lease, generation: t.SessionGeneration})
 	}
 	a.mu.RUnlock()
 	for _, it := range items {
-		// G1: the incident's wedge candidates were SnapshotForShutdown/Close
-		// hitting a 117MB full save — mark per tab so the watchdog's phase
-		// names exactly which tab teardown blocked.
 		a.lifecycle.tracker.mark("closing_tab:" + it.tab.ID)
-		// 任务 928 ⑤: per-tab budget. A wedged tab used to trip the global
-		// watchdog and force-kill the whole process mid-teardown (复发 3 例：
-		// 用户发信无反应的根因之一). Now it is abandoned instead: the lease
-		// still releases below, the other tabs still close normally, and the
-		// global watchdog remains the backstop for anything outside this step.
+		var safe bool
 		closed := shutdownStepBounded(shutdownTabCloseTimeout, func() {
-			if !it.readOnly {
-				if err := it.ctrl.SnapshotForShutdown(); err != nil {
-					slog.Warn("desktop: shutdown snapshot failed", "tab", it.tab.ID, "err", err)
-				}
-			}
-			it.ctrl.Close()
+			safe = it.snapshotAndClose(a)
 		})
 		if !closed {
 			slog.Error("desktop: shutdown tab teardown timed out; abandoning tab",
 				"tab", it.tab.ID, "timeout", shutdownTabCloseTimeout)
+			continue
 		}
-		if !a.returnTakeoverLeaseForShutdown(it.tab) {
-			it.tab.ReleaseSessionLease()
+		if !safe || !it.releaseLease(a) {
+			slog.Warn("desktop: shutdown retained busy, unsaved or changed session", "tab", it.tab.ID)
+			continue
 		}
 		a.mu.Lock()
 		a.releaseSessionRuntimeLocked(it.tab)
 		a.mu.Unlock()
 	}
-	// Every lease is released; taken-over sessions can go straight back to
-	// their remote tabs.
 	a.endTakeoverMirrors()
 	if a.startupReady.Load() {
 		// A stable React + Wails heartbeat is sufficient health evidence even if
