@@ -16,7 +16,11 @@
 .provider-connections__detail { min-width: 0; padding: 20px; }
 .provider-connections .provider-access-card--detail { border: 0; box-shadow: none; padding: 0; display: flex; flex-direction: column; }
 .provider-access-card--detail > .provider-editor { order: 1; }
-.provider-access-card--detail > :not(.provider-access-card__head):not(.provider-access-card__desc):not(.provider-editor) { order: 2; }
+/* tl2636: 卡内固定段（发现模型评审列表/能力区/状态条等）不可收缩——低视口
+   负自由空间若落到这些段上，模型行区被压扁且内容 overflow:visible 盖到相邻
+   段（重叠不可读）。它们保持自然高度+各自内滚（草稿列表本就 max-height 内
+   滚），高度赤字交给外层基座滚动（见下方 tl2636 注）。 */
+.provider-access-card--detail > :not(.provider-access-card__head):not(.provider-access-card__desc):not(.provider-editor) { order: 2; flex-shrink: 0; }
 .provider-connections .provider-connections__back { display: none; }
 @media (max-width: 760px) {
   .provider-connections { grid-template-columns: minmax(0, 1fr); }
@@ -137,7 +141,11 @@
 
 .provider-model-dialog .mem-input, .provider-model-dialog .mem-select { background: var(--bg-elev); }
 
-/* One viewport owner; navigation and editor body scroll independently. */
+/* One viewport owner; navigation and editor body scroll independently.
+   tl2636 不变式：高度充裕时唯一滚动主仍是 .provider-editor__body（编辑器
+   flex:1 吸收剩余空间，外层无溢出即无滚动条）；高度赤字（低分屏）时固定段
+   全部 flex-shrink:0 保自然高度，赤字交给本基座 div 的 overflow-y:auto——
+   任何视口高度下都不允许"压扁固定段"这条出路。 */
 .settings-center__content:has(.provider-connections:not([hidden])):not(:has(.model-access-page[hidden])) { display: flex; flex-direction: column; overflow: hidden; }
 .settings-page:has(.provider-connections:not([hidden])):not(:has(.model-access-page[hidden])),
 .settings-section:has(.provider-connections:not([hidden])),
@@ -152,11 +160,20 @@
 .provider-connections__list { flex: 1; min-height: 0; max-height: none; overscroll-behavior-y: contain; }
 .provider-connections__detail { display: flex; flex-direction: column; min-height: 0; }
 .provider-connections__detail > div:not([hidden]) { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
-.provider-connections__detail > div:has(> .provider-access-card > .provider-editor) { overflow: hidden; }
+/* tl2636: 曾在此用 :has(> .provider-access-card > .provider-editor) 把该 div
+   覆写成 overflow:hidden（编辑器在场时滚动权全交 .provider-editor__body）。
+   该委派只在"固定段 + 编辑器剩余空间 ≥ 0"时成立：低分屏视口不足时负自由
+   空间无处可去，固定段被压扁、外层又无滚动逃生口=坍缩。收回覆写，让基座
+   规则的 overflow-y:auto 回归——正常屏内容恰好装满（编辑器 flex:1 吸收剩余
+   空间），无溢出即无滚动条=零改动；低分屏出现外层滚动，各段完整可达。 */
+.provider-connections__detail > div:not([hidden]) > .provider-enabled-row { flex-shrink: 0; }
 .provider-connections .provider-access-card--detail { flex: 1; min-height: 0; gap: 12px; }
 .provider-access-card--detail > .provider-access-card__head,
 .provider-access-card--detail > .provider-access-card__desc { flex: none; }
-.provider-connections .provider-editor { flex: 1; min-height: 0; gap: 0; }
+/* tl2636: min-height 220px 地板（footer ~60px + 正文最小内滚窗口）——正常屏
+   剩余空间远超地板、不绑定=零改动；低分屏编辑器不再趴 0（趴 0 时其
+   flex:none 的 footer 会溢出盖到下方段上），正文窗口保持内滚。 */
+.provider-connections .provider-editor { flex: 1; min-height: 220px; gap: 0; }
 .provider-editor__body { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .provider-connections .provider-editor__body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; padding-right: 8px; }
 .provider-editor--compact .provider-model-draft__list { max-height: none; overflow: visible; }
