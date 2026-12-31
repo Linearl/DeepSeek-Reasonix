@@ -24,7 +24,7 @@ import { foldEffortCurrent, foldEffortMenu } from "../lib/effortTiers";
 import { filterAtMatches } from "../lib/atMatches";
 import { DedupIndex, sha256 } from "../lib/attachDedup";
 import {
-  deletePersistedComposerDraft, loadPersistedComposerDraft, persistComposerDraft,
+  deletePersistedComposerDraft, invalidatePersistedComposerDraftForSubmitted, loadPersistedComposerDraft, persistComposerDraft,
   type PersistedComposerDraft, type PersistedReferenceEntry,
 } from "../lib/composerDraftPersistence";
 import { bareTabIdFromDraftKey, isSessionScopedDraftKey, parkedStartupDraftStorageKey } from "../lib/composerDraftKey";
@@ -3164,7 +3164,14 @@ export function Composer({
     return () => { alive = false; };
   }, [attachments, channelMode, attachmentPreviewRouted]);
 
-  const clearSubmittedDraft = (targetDraftKey: string) => {
+  // tl2612：受理清空与草稿落盘竞态。清空过去只完成内存态：持久层删除被延后
+  // 到当前会话 effect + 150ms 防抖，后台会话甚至没有删除路径（切走时的立即
+  // 快照写反而把旧稿固化）。受理后立即强退（更新重启/进程终止，不触发
+  // pagehide）或受理窗口切会话后台回执，重启后旧稿回流输入框。因此受理清空
+  // 必须同步失效持久层：按提交时的持久化快照立即删除并登记代次守卫（指纹拦
+  // 截迟到的旧写复活），不依赖该会话此刻是否 active、不等防抖、不等退出事件。
+  // 无快照的调用面退化为纯删除（不设守卫）。
+  const clearSubmittedDraft = (targetDraftKey: string, submittedPersisted?: PersistedComposerDraft) => {
     clearComposerEditHistory(targetDraftKey);
     if (targetDraftKey === activeDraftKeyRef.current) {
       textRef.current = "";
@@ -3188,22 +3195,27 @@ export function Composer({
       openPastedLabelsRef.current = [];
       setOpenPastedLabels([]);
       savedTextRef.current = "";
-      return;
+    } else {
+      const draft = cloneComposerDraft(draftsBySessionRef.current[targetDraftKey] ?? emptyComposerDraft());
+      draft.text = "";
+      draft.invocations = [];
+      draft.attachments = [];
+      draft.workspaceRefs = [];
+      draft.pastedBlocks = [];
+      draft.openPastedLabels = [];
+      draft.sessionRefs = [];
+      draft.sessionPointers = [];
+      draft.selectedTextRefs = [];
+      draft.attachmentDedupKeys = {};
+      draft.historyIndex = -1;
+      draft.savedText = "";
+      draftsBySessionRef.current[targetDraftKey] = draft;
     }
-    const draft = cloneComposerDraft(draftsBySessionRef.current[targetDraftKey] ?? emptyComposerDraft());
-    draft.text = "";
-    draft.invocations = [];
-    draft.attachments = [];
-    draft.workspaceRefs = [];
-    draft.pastedBlocks = [];
-    draft.openPastedLabels = [];
-    draft.sessionRefs = [];
-    draft.sessionPointers = [];
-    draft.selectedTextRefs = [];
-    draft.attachmentDedupKeys = {};
-    draft.historyIndex = -1;
-    draft.savedText = "";
-    draftsBySessionRef.current[targetDraftKey] = draft;
+    // tl2612：两分支共同收口——持久层同步失效。active 分支此后 effect 会以空
+    // 内容写一次（异指纹解除守卫）；background 分支没有 effect，本次立即删除
+    // 就是它唯一的持久层清空机会。
+    if (submittedPersisted) invalidatePersistedComposerDraftForSubmitted(targetDraftKey, submittedPersisted);
+    else deletePersistedComposerDraft(targetDraftKey);
   };
 
   const clearIntentCloseTimer = useCallback(() => {
@@ -3361,6 +3373,10 @@ export function Composer({
     const submitDraftKey = activeDraftKeyRef.current;
     const submitPendingKey = pendingKey;
     const submitTabId = tabId;
+    // tl2612：受理等待前的持久化形态快照——受理清空时据此立即失效持久层旧稿
+    // 并登记代次守卫指纹。必须在本函数任何 await 与分支（含 pendingFollowups
+    // 确认分支）之前捕获：此刻内存即提交内容。
+    const submittedPersistedDraft = draftToPersistedComposerDraft(snapshotComposerDraft());
     const ownsDraft = () => activeDraftKeyRef.current !== submitDraftKey || pendingKeyRef.current === submitPendingKey;
     if (draftIsSubmitting(submitDraftKey)) {
       // tl1162：受理慢（runtime 重建窗口可达数十秒）时 submitting latch 挂着，
@@ -3374,7 +3390,7 @@ export function Composer({
       updateSubmittingForDraft(submitDraftKey, true);
       try {
         await confirmFollowup(app, unresolved);
-        if (ownsDraft() && pendingFollowups.get(submitPendingKey) === unresolved && followupDraftFingerprint(submitDraftKey) === unresolved.draft) clearSubmittedDraft(submitDraftKey);
+        if (ownsDraft() && pendingFollowups.get(submitPendingKey) === unresolved && followupDraftFingerprint(submitDraftKey) === unresolved.draft) clearSubmittedDraft(submitDraftKey, submittedPersistedDraft);
         pendingFollowups.clear(submitPendingKey, unresolved);
         setGuidanceRetryNonce(value => value + 1);
       } catch {
@@ -3531,7 +3547,7 @@ export function Composer({
               await onSteer(guidanceSubmitText, submitTabId, structured);
               // tl1162：steer 受理也可能慢（runtime 重建窗口）。返回时草稿已被
               // 用户改写就不再清——与下方主分支同一指纹守卫。
-              if (followupDraftFingerprint(submitDraftKey) === submittedDraft) clearSubmittedDraft(submitDraftKey);
+              if (followupDraftFingerprint(submitDraftKey) === submittedDraft) clearSubmittedDraft(submitDraftKey, submittedPersistedDraft);
             } catch (error) {
               showToast(formatInboxError(error, locale), "warn");
             }
@@ -3590,7 +3606,7 @@ export function Composer({
                 }];
               });
             }
-            if (ownsDraft() && (!finishing || pendingFollowups.get(submitPendingKey) === request) && followupDraftFingerprint(submitDraftKey) === submittedDraft) clearSubmittedDraft(submitDraftKey);
+            if (ownsDraft() && (!finishing || pendingFollowups.get(submitPendingKey) === request) && followupDraftFingerprint(submitDraftKey) === submittedDraft) clearSubmittedDraft(submitDraftKey, submittedPersistedDraft);
             if (finishing) {
               pendingFollowups.clear(submitPendingKey, request);
               setGuidanceRetryNonce(value => value + 1);
@@ -3615,7 +3631,7 @@ export function Composer({
       // 吞掉（followup/steer/durable 分支均有指纹守卫，唯独这条最高频路径漏
       // 了）。只在草稿仍是提交时的那份（指纹一致）才清；已被改写则保留用户
       // 当前输入，由用户自行决定重发或丢弃。
-      if (followupDraftFingerprint(submitDraftKey) === submittedDraft) clearSubmittedDraft(submitDraftKey);
+      if (followupDraftFingerprint(submitDraftKey) === submittedDraft) clearSubmittedDraft(submitDraftKey, submittedPersistedDraft);
     } catch (error) {
       showToast(formatInboxError(error, locale), "warn");
     } finally {
