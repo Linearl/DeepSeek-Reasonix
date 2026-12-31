@@ -14,6 +14,25 @@ import (
 	"reasonix/internal/sessioninbox"
 )
 
+func activeApprovalResponder(t *testing.T, panel *askProbeSink) *Controller {
+	t.Helper()
+	dir := t.TempDir()
+	started := make(chan struct{})
+	runner := &perRunCtxRunner{onRun: func(ctx context.Context, _ string) {
+		close(started)
+		<-ctx.Done()
+	}}
+	c := New(Options{
+		Runner: runner, SessionDir: dir, SessionPath: filepath.Join(dir, "source.jsonl"),
+		Sink: panel, ApprovalTimeout: 2 * time.Second,
+	})
+	t.Cleanup(func() { c.Cancel(); waitIdle(t, c); c.Close() })
+	panel.ctrl = c
+	c.Submit("active source")
+	waitForSignal(t, "source turn", started)
+	return c
+}
+
 func TestApprovalDispatchCurrentTurn(t *testing.T) {
 	enableCascadeApproval(t)
 	dir := t.TempDir()
@@ -43,9 +62,7 @@ func TestApprovalDispatchCurrentTurn(t *testing.T) {
 		result <- err
 	}
 	panel := &askProbeSink{autoAnswers: []event.AskAnswer{{Selected: []string{"Allow"}}}}
-	parent := New(Options{Sink: panel, SessionDir: t.TempDir(), ApprovalTimeout: 2 * time.Second})
-	t.Cleanup(parent.Close)
-	panel.ctrl = parent
+	parent := activeApprovalResponder(t, panel)
 	hops := func() int { n, _ := panel.counts(); return n }
 	c.onCascadeDelegate = func(string) (agent.Asker, string, bool) { return parent, "src-contact", true }
 	c.onCascadeSourceCapability = func(string) *CascadeSource { return cascadeStubSource() }
@@ -316,11 +333,8 @@ func TestApprovalDispatchGraceRechecks(t *testing.T) {
 func TestApprovalDispatchReplacedResponder(t *testing.T) {
 	enableCascadeApproval(t)
 	panel := &askProbeSink{autoAnswers: []event.AskAnswer{{Selected: []string{"Allow"}}}}
-	original := New(Options{Sink: panel, ApprovalTimeout: time.Second})
-	t.Cleanup(original.Close)
-	panel.ctrl = original
-	replacement := New(Options{Sink: event.Discard})
-	t.Cleanup(replacement.Close)
+	original := activeApprovalResponder(t, panel)
+	replacement := activeApprovalResponder(t, &askProbeSink{})
 	c := cascadeAskFixture(t, nil)
 	t.Cleanup(c.Close)
 	ctx := delegatedApprovalContext(context.Background(), c, "src-contact")
@@ -333,5 +347,184 @@ func TestApprovalDispatchReplacedResponder(t *testing.T) {
 	_, allowed, err := c.askApprovalSource(ctx, "write_file", "sample", "", nil)
 	if n, _ := panel.counts(); n != 1 || allowed || err == nil {
 		t.Fatalf("rebound responder: asks=%d allow=%v err=%v", n, allowed, err)
+	}
+}
+
+func TestApprovalDispatchPerHop(t *testing.T) {
+	enableCascadeApproval(t)
+	dir := t.TempDir()
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	runner := &perRunCtxRunner{onRun: func(ctx context.Context, _ string) {
+		started <- struct{}{}
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+	}}
+	panel := &askProbeSink{autoAnswers: []event.AskAnswer{{Selected: []string{"Deny"}}}}
+	middle := New(Options{
+		Runner: runner, SessionDir: dir, SessionPath: filepath.Join(dir, "middle.jsonl"), Sink: panel,
+		Autopilot: true, AutopilotMaxRuntime: time.Minute, ApprovalTimeout: 2 * time.Second,
+	})
+	t.Cleanup(middle.Close)
+	panel.ctrl = middle
+	target, err := agent.EnsureContactID(middle.SessionPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ancestorPanel := &askProbeSink{autoAnswers: []event.AskAnswer{{Selected: []string{"Allow"}}}}
+	ancestor := activeApprovalResponder(t, ancestorPanel)
+	asks := func() int { n, _ := ancestorPanel.counts(); return n }
+	middle.onCascadeSourceCapability = func(string) *CascadeSource { return cascadeStubSource() }
+	middle.onCascadeDelegate = func(string) (agent.Asker, string, bool) {
+		grant := CascadeGrant{Controller: ancestor, Generation: 1}
+		if asks() >= 2 {
+			grant.Generation = 2
+		}
+		return grant, "src-contact", true
+	}
+	child := cascadeAskFixture(t, nil)
+	t.Cleanup(child.Close)
+	child.onCascadeDelegate = func(string) (agent.Asker, string, bool) { return middle, "middle", true }
+	ctx := delegatedApprovalContext(context.Background(), child, "middle")
+	receipt, err := middle.TryEnqueueFollowup(InboxRequest{
+		Submit: "delegated", Source: "collab:src-contact", CollabMailTo: target, CollabMsgID: "m1",
+	})
+	if err != nil || receipt.Paused || receipt.Idempotent {
+		t.Fatalf("middle admission = %+v, err = %v", receipt, err)
+	}
+	waitForSignal(t, "delegated middle turn", started)
+	_, allow, err := child.askApprovalSource(ctx, "write_file", "overwrite sample", "", nil)
+	if err != nil || !allow || asks() != 1 {
+		t.Fatalf("valid second hop: allow=%v err=%v ancestor=%d", allow, err, asks())
+	}
+	_, allow, err = child.askApprovalSource(ctx, "write_file", "overwrite sample", "", nil)
+	if n, _ := panel.counts(); err != nil || allow || asks() != 2 || n != 1 {
+		t.Fatalf("renewed second hop: allow=%v err=%v ancestor=%d middle=%d", allow, err, asks(), n)
+	}
+	release <- struct{}{}
+	waitIdle(t, middle)
+
+	middle.SubmitUserTurn("manual", "manual")
+	waitForSignal(t, "manual middle turn", started)
+	_, allow, err = child.askApprovalSource(ctx, "write_file", "overwrite sample", "", nil)
+	if n, _ := panel.counts(); err != nil || allow || asks() != 2 || n != 2 {
+		t.Fatalf("manual second hop: allow=%v err=%v ancestor=%d middle=%d", allow, err, asks(), n)
+	}
+	release <- struct{}{}
+	waitIdle(t, middle)
+}
+
+func TestApprovalDispatchQueuedIdentity(t *testing.T) {
+	enableCascadeApproval(t)
+	panel := &askProbeSink{autoAnswers: []event.AskAnswer{{Selected: []string{"Allow"}}}}
+	parent := activeApprovalResponder(t, panel)
+	parent.SetTurnEventRoutingMetadata("first", "")
+	c := cascadeAskFixture(t, nil)
+	t.Cleanup(c.Close)
+	ctx := delegatedApprovalContext(context.Background(), c, "parent")
+	grant := CascadeGrant{Controller: parent}
+	c.onCascadeDelegate = func(string) (agent.Asker, string, bool) { return grant, "parent", true }
+	if source, allow, _ := c.askApprovalSource(ctx, "write_file", "sample", "", nil); source != "" || allow {
+		t.Fatalf("zero generation: source=%q allow=%v", source, allow)
+	}
+	grant.Generation = 1
+	parent.approval.promptMu.Lock()
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := c.askApprovalSource(ctx, "write_file", "sample", "", nil)
+		done <- err
+	}()
+	func() {
+		defer parent.approval.promptMu.Unlock()
+		waitForWakeCondition(t, "queued approval", func() bool { return len(parent.PendingPromptIdentities()) == 1 })
+		parent.SetTurnEventRoutingMetadata("second", "")
+	}()
+	err := waitForValue(t, "queued prompt discarded", done)
+	if n, _ := panel.counts(); !errors.Is(err, errStaleApprovalSource) || n != 0 || len(parent.PendingPromptIdentities()) != 0 {
+		t.Fatalf("stale routing: err=%v asks=%d pending=%d", err, n, len(parent.PendingPromptIdentities()))
+	}
+}
+
+func TestApprovalDispatchIdleSource(t *testing.T) {
+	enableCascadeApproval(t)
+	t.Run("turn ends while waiting", func(t *testing.T) {
+		dir := t.TempDir()
+		runner := &turnEventGateRunner{started: make(chan struct{}), release: make(chan struct{})}
+		var asks atomic.Int32
+		parent := New(Options{
+			Runner: runner, SessionDir: dir, SessionPath: filepath.Join(dir, "parent.jsonl"),
+			Sink: event.FuncSink(func(e event.Event) {
+				if e.Kind == event.AskRequest && asks.Add(1) == 1 {
+					close(runner.release)
+				}
+			}),
+		})
+		t.Cleanup(parent.Close)
+		parent.Submit("finish on ask")
+		waitForSignal(t, "parent started", runner.started)
+		c := cascadeAskFixture(t, nil)
+		t.Cleanup(c.Close)
+		c.onCascadeDelegate = func(string) (agent.Asker, string, bool) { return parent, "parent", true }
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		ctx = delegatedApprovalContext(ctx, c, "parent")
+		_, allow, err := c.askApprovalSource(ctx, "write_file", "sample", "", nil)
+		if err == nil || allow || ctx.Err() != nil || asks.Load() != 1 || len(parent.PendingPromptIdentities()) != 0 {
+			t.Fatalf("lost source: allow=%v err=%v caller=%v asks=%d pending=%d", allow, err, ctx.Err(), asks.Load(), len(parent.PendingPromptIdentities()))
+		}
+	})
+	t.Run("already idle", func(t *testing.T) {
+		dir := t.TempDir()
+		panel := &askProbeSink{autoAnswers: []event.AskAnswer{{Selected: []string{"Allow"}}}}
+		parent := New(Options{
+			Runner: &perRunCtxRunner{onRun: func(context.Context, string) {}}, Sink: panel,
+			SessionDir: dir, SessionPath: filepath.Join(dir, "parent.jsonl"), ApprovalTimeout: time.Second,
+		})
+		t.Cleanup(parent.Close)
+		panel.ctrl = parent
+		parent.Submit("finished")
+		waitIdle(t, parent)
+		if turn := parent.RuntimeStatus().TurnID; turn != "" {
+			t.Fatalf("expected idle source, got turn %q", turn)
+		}
+		var locals atomic.Int32
+		var c *Controller
+		c = New(Options{ApprovalTimeout: time.Second, Sink: event.FuncSink(func(e event.Event) {
+			if e.Kind == event.ApprovalRequest {
+				locals.Add(1)
+				go c.Approve(e.Approval.ID, false, false, false)
+			}
+		})})
+		t.Cleanup(c.Close)
+		c.onCascadeDelegate = func(string) (agent.Asker, string, bool) { return parent, "parent", true }
+		ctx := delegatedApprovalContext(context.Background(), c, "parent")
+		allow, _, _, err := c.requestApproval(ctx, "write_file", "sample", nil)
+		if n, _ := panel.counts(); err != nil || allow || n != 0 || locals.Load() != 1 {
+			t.Fatalf("idle source: allow=%v err=%v source=%d local=%d", allow, err, n, locals.Load())
+		}
+	})
+}
+
+func TestApprovalDispatchExpiredGrantCannotSelfApprove(t *testing.T) {
+	enableCascadeApproval(t)
+	c := cascadeAskFixture(t, nil)
+	t.Cleanup(c.Close)
+	c.approvalTier = ApprovalTierParent
+	ctx := delegatedApprovalContext(context.Background(), c, "parent")
+	calls := 0
+	c.onCascadeDelegate = func(string) (agent.Asker, string, bool) {
+		if calls > 0 {
+			return nil, "", false
+		}
+		return delegateFunc(func(ctx context.Context, q []event.AskQuestion) ([]event.AskAnswer, error) {
+			calls++
+			return []event.AskAnswer{{QuestionID: q[0].ID, Selected: []string{"Allow"}}}, nil
+		}), "parent", true
+	}
+	reply, decided := c.reviewUnattendedApproval(ctx, "write_file", "sample", "", nil)
+	if !decided || reply.allow || calls != 1 {
+		t.Fatalf("expired during grace retry: decided=%v allow=%v calls=%d", decided, reply.allow, calls)
 	}
 }

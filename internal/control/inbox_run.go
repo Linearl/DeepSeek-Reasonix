@@ -93,7 +93,13 @@ func (c *Controller) inboxTurnContext(ctx context.Context, env sessioninbox.Prom
 		env.CollabMailTo == "" || env.CollabMailTo == source || env.CollabMailTo != agent.SessionContactID(path) {
 		source = ""
 	}
-	return context.WithValue(ctx, approvalSourceKey{c, path}, source)
+	ctx = context.WithValue(ctx, approvalSourceKey{c, path}, source)
+	c.mu.Lock()
+	if c.cascadeTurn != nil && c.cascadeTurn.Done() == ctx.Done() {
+		c.cascadeTurn = ctx
+	}
+	c.mu.Unlock()
+	return ctx
 }
 
 // emitInboxUserInput announces a consumed inbox item as the input of a newly

@@ -308,6 +308,7 @@ type Controller struct {
 	// onCascadeDelegate (task 225): resolves the task-source parent's Ask
 	// channel for approval forwarding. nil keeps every prompt local.
 	onCascadeDelegate func(selfPath string) (delegate agent.Asker, source string, ok bool)
+	cascadeTurn       context.Context // guarded by mu, only the active turn may answer or forward an approval
 	// askApproval (tl2081): the host-injected approval-mail recorder — an ask
 	// surfacing on the panel (or resolved by an auto policy) writes a
 	// kind=approval record into the collaboration mail center. nil keeps the
@@ -1756,6 +1757,7 @@ func (c *Controller) spawnGuardedTurn(ctx context.Context, cancel context.Cancel
 	// stale instead of clearing the freshly reopened gate.
 	c.mu.Lock()
 	completion.generation = c.turnGeneration
+	c.cascadeTurn = ctx
 	c.mu.Unlock()
 	c.liveness.reset(time.Now())
 	c.autosaveWG.Go(func() {
@@ -1806,6 +1808,7 @@ func (c *Controller) finishGuardedTurn(err error, completion *guardedTurnComplet
 	}
 	cancelRequested := c.canceling
 	c.running = false
+	c.cascadeTurn = nil
 	// A live controller keeps admission closed until TurnDone fan-out finishes.
 	// Close has already sealed admission permanently, so a late completion must
 	// not resurrect a finishing state after teardown.
@@ -3646,25 +3649,10 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	// sources, undeclared ask-responder capability, and dead sources all keep
 	// the prompt local fail-closed.
 	//
-	// Task 225: a session working on a task dispatched by an autopilot parent
-	// forwards its prompts to that parent's Ask channel — the parent's own
-	// semantics decide (its autopilot answers, or its user is asked), which is
-	// exactly "delegate per the parent's policy". Every gate stays with the
-	// host resolver (contact-bound grant, 24h expiry); a miss falls through to
-	// the local prompt, and the delegation is logged for audit either way.
-	//
-	// Round-2 hardening (task 225): the delegate wait is bounded and the
-	// chain is depth-limited. Without the deadline a source that is itself
-	// unattended (or long-running) freezes the child forever — the 264 stall
-	// shape; after the cascade wait we fall back to the local prompt instead.
-	// Without the hop stamp two sessions granting each other would stack Ask
-	// frames until the process died; maxCascadeHops terminates the cycle and
-	// keeps the prompt local, again the pre-225 behavior.
-	//
-	// The wait below is the route's own cascadeWait semantic (task 1022) —
-	// configurable per run, never borrowed from the autopilot high-risk timer.
+	// A forwarded tool approval must also prove this turn's own delegation.
 	if c.onCascadeDelegate != nil && config.CascadeApprovalLive() {
-		if delegate, source, ok := c.onCascadeDelegate(c.SessionPath()); ok && delegate != nil {
+		if delegate, capability := c.cascadeSourceFor(ctx); delegate != nil {
+			source := capability.Contact
 			route := routeAsk(askRouteInputs{
 				risk:          askRisk,
 				explicitGrant: explicitAskGranted,
@@ -3678,7 +3666,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				heartbeatTurn: heartbeatTurnRequested(ctx),
 				cascadeLive:   true,
 				hopExhausted:  agent.CascadeHopExhausted(ctx),
-				source:        c.cascadeSourceFor(ctx),
+				source:        capability,
 				cascadeWait:   c.cascadeAskWaitFromContext(),
 			})
 			if route.Channel == AskChannelCascade {
@@ -3795,7 +3783,13 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	c.approval.promptEmitMu.Lock()
 	turnID, _, _, _ := c.turnEventRuntimeStatus()
 	_, runtimeEpoch := c.promptIdentitySnapshot()
-	if identity := c.bindOwnedPromptRouting(id, turnID, runtimeEpoch); identity.TurnID != "" {
+	identity := c.bindOwnedPromptRouting(id, turnID, runtimeEpoch)
+	if !c.approvalPromptCurrent(ctx, identity, turnID, runtimeEpoch) {
+		c.approval.promptEmitMu.Unlock()
+		c.cancelOwnedPrompt(id)
+		return nil, errStaleApprovalSource
+	}
+	if identity.TurnID != "" {
 		turnID = identity.TurnID
 	}
 	// Task 567 read-only instrumentation: AskRequest is a synchronous barrier
@@ -8523,6 +8517,8 @@ func (c *Controller) requestApprovalDecisionWithOptions(ctx context.Context, too
 			return approvalReply{}, ctx.Err()
 		}
 		if err != nil {
+			opts.requireHuman = true
+			requiresHuman = true
 			log.Printf("[cascade-approval] source %s could not decide %s (%v); falling back to the local prompt (task 225)", source, tool, err)
 		} else if source != "" {
 			verb := "denied"

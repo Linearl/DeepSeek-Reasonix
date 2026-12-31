@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"reasonix/internal/config"
+	"reasonix/internal/agent"
 )
 
 // Task 1022 (994 方案二): the ask routing decision made explicit.
@@ -330,19 +330,18 @@ func (c *Controller) cascadeAskWaitFromContext() time.Duration {
 	return cascadeAskWaitFor(c.cascadeAskWait)
 }
 
-// cascadeSourceFor asks the host for what it knows about THIS session's task
-// source, via the same onCascadeDelegate resolver the hop uses — the
-// declaration lives with the topology. A nil resolver or a miss yields the
-// zero source (no contact), which routes local. Liveness is probed with a
-// short bounded call so a wedged source cannot stall the route decision
-// itself (the hop below has its own bounded wait either way).
-func (c *Controller) cascadeSourceFor(ctx context.Context) CascadeSource {
-	if c == nil || c.onCascadeDelegate == nil || !config.CascadeApprovalLive() {
-		return CascadeSource{}
+// Keep the responder and the source from the same lookup. A forwarded
+// approval cannot borrow the contact-only fallback used by ordinary asks.
+func (c *Controller) cascadeSourceFor(ctx context.Context) (agent.Asker, CascadeSource) {
+	if _, forwarded := ctx.Value(approvalHopKey{}).(*approvalHop); forwarded {
+		if hop := c.approvalDelegate(ctx); hop != nil {
+			return hop, hop.source
+		}
+		return nil, CascadeSource{}
 	}
 	delegate, source, ok := c.onCascadeDelegate(c.SessionPath())
 	if !ok || delegate == nil || strings.TrimSpace(source) == "" {
-		return CascadeSource{}
+		return nil, CascadeSource{}
 	}
 	src := CascadeSource{Contact: source}
 	if c.onCascadeSourceCapability != nil {
@@ -360,7 +359,7 @@ func (c *Controller) cascadeSourceFor(ctx context.Context) CascadeSource {
 		_, err := delegate.Ask(probeCtx, nil)
 		src.Liveness = err == nil
 	}
-	return src
+	return delegate, src
 }
 
 // cascadeProbeTimeout bounds the liveness probe above; short enough that a
