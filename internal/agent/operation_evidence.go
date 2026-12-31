@@ -121,6 +121,13 @@ func (a *Agent) checkOperationEvidence(ctx context.Context, call provider.ToolCa
 	}
 	check.Target = info
 
+	return a.matchOperationReads(call, boundary, check)
+}
+
+// matchOperationReads compares the already resolved target against the same
+// ledger boundary for both range edits and whole-file replacements.
+func (a *Agent) matchOperationReads(call provider.ToolCall, boundary uint64, check evidenceCheck) evidenceCheck {
+	info := check.Target
 	observations := a.eligibleObservations(info.Path, boundary)
 	observations = slices.DeleteFunc(observations, func(o evidence.TextObservation) bool {
 		return o.Absent || (info.WholeFile && o.WindowOnly)

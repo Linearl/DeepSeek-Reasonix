@@ -1539,20 +1539,10 @@ func (a *App) openTopicTabWithActivation(scope, workspaceRoot, topicID, sessionP
 
 			sameSession := targetKey == "" || sessionRuntimeKey(tabCurrentSessionPath(tab)) == targetKey
 
-			if !activate && !sameSession && (tab.ReadOnly || tab.Takeover.Spectator) {
+			start, err := reserveTopicReuseLocked(a, tab, activate, sameSession)
+			if err != nil {
 				a.mu.Unlock()
-				return TabMeta{}, readOnlyChannelErr()
-			}
-
-			// 任务 619 ②: same trigger as above — a skeleton tab reused
-
-			// through the sidebar/topic path builds here; the rebind branch
-
-			// below rebuilds on its own, so only the no-op/return paths kick.
-
-			var start func()
-			if sameSession {
-				start = reserveLazyTabBuildLocked(a, tab, activate)
+				return TabMeta{}, err
 			}
 
 			meta := a.tabMeta(tab, tab.ID == a.activeTabID)
@@ -4320,6 +4310,17 @@ func (a *App) startTabControllerBuild(tab *WorkspaceTab) {
 	start := reserveTabControllerBuildLocked(a, tab)
 	a.mu.Unlock()
 	start()
+}
+
+// A rebind builds its own runtime. Only the same session can reserve a lazy wake.
+func reserveTopicReuseLocked(a *App, tab *WorkspaceTab, activate, sameSession bool) (func(), error) {
+	if sameSession {
+		return reserveLazyTabBuildLocked(a, tab, activate), nil
+	}
+	if !activate && (tab.ReadOnly || tab.Takeover.Spectator) {
+		return nil, readOnlyChannelErr()
+	}
+	return nil, nil
 }
 
 func reserveLazyTabBuildLocked(a *App, tab *WorkspaceTab, activate bool) func() {
