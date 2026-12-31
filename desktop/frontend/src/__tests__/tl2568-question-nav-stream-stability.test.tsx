@@ -66,6 +66,7 @@ globalThis.cancelAnimationFrame = () => {};
 const { createRoot } = await import("react-dom/client");
 const { useTranscriptQuestions } = await import("../lib/useTranscriptQuestionNavigation");
 const { QuestionJumpBar } = await import("../components/QuestionJumpBar");
+const { LocaleProvider } = await import("../lib/i18n");
 
 type UserItem = Extract<Item, { kind: "user" }>;
 type AssistantItem = Extract<Item, { kind: "assistant" }>;
@@ -95,12 +96,14 @@ function moveAnchor(itemId: string, offset: number) {
 
 type Navigation = ReturnType<typeof useTranscriptQuestions>;
 let navigation: Navigation | null = null;
+let scheduleSyncRef: (() => void) | null = null;
 const jumps: number[] = [];
 const noop = () => {};
 
 function View({ items, start, total }: { items: Item[]; start: number; total: number }) {
   const result = useTranscriptQuestions(items, start, total, scroller, noop, false);
   navigation = result;
+  scheduleSyncRef = result[5];
   const [questions, , totalQuestions, activeQuestion] = result;
   return (
     <QuestionJumpBar
@@ -115,7 +118,7 @@ function View({ items, start, total }: { items: Item[]; start: number; total: nu
 
 const root = createRoot(document.getElementById("root")!);
 const render = (items: Item[], start = 176, total = 177) => act(() => {
-  root.render(<View items={items} start={start} total={total} />);
+  root.render(<LocaleProvider><View items={items} start={start} total={total} /></LocaleProvider>);
 });
 const tick = () => act(() => {
   const pending = frames.splice(0);
@@ -189,7 +192,7 @@ stream("identical question list rebuilt", () => [...loaded]);
 }
 {
   moveAnchor("u177", -20);
-  navigation!.scheduleSync();
+  scheduleSyncRef!();
   tick();
   eq(settledAt(rail(), 177, 176), true, "control: with the last question at the viewport top the position is the last question");
   let changes = 0;
@@ -200,18 +203,18 @@ stream("identical question list rebuilt", () => [...loaded]);
   }
   eq(changes, 0, "control: last question pinned to the top stays put through 12 updates");
   moveAnchor("u177", 390);
-  navigation!.scheduleSync();
+  scheduleSyncRef!();
   tick();
 }
 
 // ── C：真实滚动越过问题边界仍能切换 ──
 {
   moveAnchor("u177", -20);
-  navigation!.scheduleSync();
+  scheduleSyncRef!();
   tick();
   eq(settledAt(rail(), 177, 176), true, "scrolling past the boundary switches to the last question");
   moveAnchor("u177", 390);
-  navigation!.scheduleSync();
+  scheduleSyncRef!();
   tick();
   eq(settledAt(rail(), 176, 175), true, "scrolling back switches to the question at the top again");
 }
@@ -238,7 +241,7 @@ stream("identical question list rebuilt", () => [...loaded]);
   tick();
   eq(afterRewind.value, 176, "rewinding two questions moves the position to the question that is now last");
   moveAnchor("u177", 390);
-  navigation!.scheduleSync();
+  scheduleSyncRef!();
   tick();
 }
 
@@ -247,10 +250,11 @@ stream("identical question list rebuilt", () => [...loaded]);
   render([user(176), user(177), assistant({ reasoning: "thinking" })]);
   tick();
   eq(settledAt(rail(), 176, 175), true, "back on question 176 before the reply update");
-  const streamingPreview = navigation![1].get(175)?.response;
+  // 回复预览挂在「最后一个 user」（user(177)=turn 176）名下——assistant 紧随其后。
+  const streamingPreview = navigation![1].get(176)?.response;
   render([user(176), user(177), assistant({ reasoning: "thinking", text: "settled answer", streaming: false })]);
   tick();
-  const settledPreview = navigation![1].get(175)?.response;
+  const settledPreview = navigation![1].get(176)?.response;
   eq(streamingPreview, undefined, "preview carries no reply while the answer is streaming");
   eq(settledPreview, "settled answer", "preview picks up the reply once it settles");
   eq(settledAt(rail(), 176, 175), true, "the reply update leaves the position where it was");
