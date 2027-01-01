@@ -1,6 +1,6 @@
 # FORK-1.38.3-20261217-2030（内部包）
 
-包159：**安全治理批（CodeQL path-injection 波1+xss+Dependabot 4PR+预存红清零）+装机实测返修三件+评审五条小修+502 状态分裂根治+视觉门基线刷新**——11 支滚合。
+包159：**安全治理批（CodeQL path-injection 波1+xss+Dependabot 4PR+预存红清零已修）+装机实测返修三件+评审五条小修+502 状态分裂根治+视觉门基线刷新**——11 支滚合。
 
 <!-- claims: fix-tl2297,fix-tl2287r2,fix-tl2281r1,feat-tl2295,chore-tl2298-deps,feat-tl2296w1-pure,fix-tl2300,chore-tl2294,fix-tl2286,fix-tl2292,fix-tl2302 -->
 

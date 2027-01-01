@@ -155,7 +155,9 @@ func TestStableWriteRootsDropsRetargetedIdentity(t *testing.T) {
 func containsRoot(roots []string, want string) bool {
 	want = canonicalDir(want)
 	for _, root := range roots {
-		if PathWithin(root, want) {
+		// 两侧同走 canonicalDir：8.3 短名/大小写异写机器上存储拼写与期望
+		// 拼写会分叉，只解析 want 一侧=假阴性（2027-01-01 巡检 CI 实证）。
+		if PathWithin(canonicalDir(root), want) {
 			return true
 		}
 	}

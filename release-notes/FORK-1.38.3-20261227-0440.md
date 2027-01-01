@@ -37,6 +37,6 @@
 13. **管道命令默认警告不拦截**（tl2446）：`python -c … | …`、`cmd | tail` 等内联解释器/管道命令从硬拦改为放行+醒目提示「管道退出码=末段的退出码」；仅门禁判定形态（管道后接 tail/grep 等**且**命令含测试/构建关键词）保留拦截并给 `set -o pipefail` 可复制改写。非管道遮蔽形态维持原硬拦。
 
 ---
-**质量门读数**：每件滚合主会话复跑核心测试 PASS 行实跑（含各件破坏即红对偶）；合并点门禁链 integrity 901/901 + repolint 严格 clean + check-all-parallel 17/17 + tsc exit 0；wails regen 零漂移。合并点拦下一处：tl2528 的 `workspace-media--audio` CSS 漏定义（check:class-contract，与 tl2119 M2 的 --video 同款判例）主会话补口 ee85af9054。预存红（基线对照同红）：ask-card-layout 两 FAIL、desktop 全包 TestACPListenConfigRidesBothSettingsViews/TestLabBulkApplyWritesUserConfig、control 包 TestAutopilotReversibleAskActivityResetsWindow/TestRecoveryExecutionRiskDoesNotPrompt。
+**质量门读数**：每件滚合主会话复跑核心测试 PASS 行实跑（含各件破坏即红对偶）；合并点门禁链 integrity 901/901 + repolint 严格 clean + check-all-parallel 17/17 + tsc exit 0；wails regen 零漂移。合并点拦下一处：tl2528 的 `workspace-media--audio` CSS 漏定义（check:class-contract，与 tl2119 M2 的 --video 同款判例）主会话补口 ee85af9054。预存红（基线对照同红）：ask-card-layout 两 FAIL、desktop 全包 TestACPListenConfigRidesBothSettingsViews/TestLabBulkApplyWritesUserConfig、control 包 TestAutopilotReversibleAskActivityResetsWindow/TestRecoveryExecutionRiskDoesNotPrompt（2027-01-01 复核：desktop/control 四条已收口实测转绿；ask-card-layout 两 FAIL 留待前端可复跑环境核验）。
 
 **留真机复验**：Global 会话传图/待办/切模型/思考强度/权限模式（GC 平板）；GC 新建会话后 desktop 点开不出启动错误；generate_image 出图（设置→模型→编辑→智能识别→保存）；generate_speech 出声（实验室开 TTS）；steer 发 /技能名 显徽章。

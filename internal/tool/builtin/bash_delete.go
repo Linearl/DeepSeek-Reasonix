@@ -207,9 +207,12 @@ func inferDeleteDirectories(directories []string, call shellparse.DeleteCall) ([
 }
 
 // literalDeletePath rejects any target that is not a plain literal path: empty,
-// or containing a variable/expansion/tilde/glob/quote/nul marker.
+// or containing a variable/expansion/glob/quote/nul marker. Tilde only counts
+// at the start of the word (POSIX home expansion / PowerShell ~) — a mid-word
+// "~" (the RUNNER~1 8.3 short-name segment, any directory literally named
+// "~x") is a plain literal character (2027-01-01 巡检：CI 短名假拒实证).
 func literalDeletePath(target string) bool {
-	return target != "" && !strings.ContainsAny(target, "$%~*?[]`\x00")
+	return target != "" && !strings.ContainsAny(target, "$%*?[]`\x00") && !strings.HasPrefix(target, "~")
 }
 
 // deleteCwd is the directory relative targets resolve against.
@@ -232,7 +235,7 @@ func (b bash) deleteCwd() string {
 // it sits inside the home subtree — home itself, home's ancestors and the
 // workspace anchors stay refused in every mode.
 func (b bash) boundedDeleteTarget(target string) bool {
-	if target == "" || strings.ContainsAny(target, "$%~*?[]`\x00") {
+	if target == "" || strings.ContainsAny(target, "$%*?[]`\x00") || strings.HasPrefix(target, "~") {
 		return false
 	}
 	if runtime.GOOS == "windows" && strings.HasPrefix(target, "/") || runtime.GOOS == "windows" && strings.HasPrefix(target, "\\") && !filepath.IsAbs(target) {

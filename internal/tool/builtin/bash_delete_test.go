@@ -52,6 +52,10 @@ func TestBashDestructiveTargetGate(t *testing.T) {
 		code    string
 	}{
 		{`rm -rf "$HOME"`, false, CodeDeleteNonliteral}, {`rm -rf ~`, false, CodeDeleteNonliteral}, {`rm -rf /`, false, CodeDestructiveTarget},
+		// 词首 ~ 是 home 展开，词中 ~ 是字面字符（8.3 短名 RUNNER~1 段）——
+		// 后者必须走 scope 判定而非 nonliteral（2027-01-01 巡检 CI 假拒实证）。
+		{`rm --recursive '~/x'`, false, CodeDeleteNonliteral},
+		{`rm --recursive 'C:/Users/RUNNER~1/outside'`, false, CodeDestructiveTarget},
 		{`rm -rf "$target"`, false, CodeDeleteNonliteral}, {`rm -rf "${target}/child"`, false, CodeDeleteNonliteral},
 		{`rm --recursive '` + filepath.ToSlash(outside) + `'`, false, CodeDestructiveTarget}, {`rm -rf ..`, false, CodeDestructiveTarget},
 		{`rm -rf .`, false, CodeDestructiveTarget}, {`cd ..; rm -rf child`, false, CodeDestructiveTarget},

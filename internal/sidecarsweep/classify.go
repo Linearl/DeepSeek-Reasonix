@@ -111,6 +111,7 @@ var suffixTable = []sidecarShape{
 	{store.SessionCompactMetricsLogSuffix, store.SessionCompactMetricsLogSuffix, "compact-metrics-log", classData, formStem, false},
 	{".pinned-context.json", ".pinned-context.json", "pinned-context", classData, formStem, false},
 	{".goal-state.json", ".goal-state.json", "goal-state", classData, formStem, false},
+	{store.SessionTodoStateSuffix, store.SessionTodoStateSuffix, "todo-state", classData, formStem, false},
 	{".recovery.json", ".recovery.json", "recovery-state", classData, formStem, false},
 	{".context.json", ".context.json", "context-projection", classData, formStem, false},
 	{".splices.json", ".splices.json", "splice-ledger", classData, formStem, false},
