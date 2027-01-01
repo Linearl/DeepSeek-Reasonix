@@ -54,6 +54,20 @@ func TestConfineUnconfinedWhenNoRoots(t *testing.T) {
 	}
 }
 
+// TestConfineResolvesRootSpellingVariants 钉根/目标拼写异写仍须 containment
+// 成立：两侧同走 realRoots 解析（大小写异写、8.3 短名同理）——只解析目标
+// 不解析根会把同一目录判成越界（2027-01-01 巡检 CI 短名假拒实证）。
+func TestConfineResolvesRootSpellingVariants(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "p.txt")
+	if err := confine([]string{strings.ToUpper(root)}, target); err != nil {
+		t.Fatalf("case-variant root spelling must confine-allow: %v", err)
+	}
+	if err := confine([]string{root}, target); err != nil {
+		t.Fatalf("plain root spelling must confine-allow: %v", err)
+	}
+}
+
 func TestRebindBashWriteRootsUsesMinimalWriteSurface(t *testing.T) {
 	root := t.TempDir()
 	claim := filepath.Join(root, "claimed")

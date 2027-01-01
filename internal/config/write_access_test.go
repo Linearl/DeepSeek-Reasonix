@@ -5,7 +5,21 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"reasonix/internal/sandbox"
 )
+
+// sameWriteDir 比较授予值与期望目录：两侧同走物理路径解析后再比，8.3 短名/
+// 大小写异写机器上不因拼写分叉假红（授予链存的是解析后的物理路径，
+// 2027-01-01 巡检 CI RUNNER~1 实证）。
+func sameWriteDir(got, want string) bool {
+	g, gerr := sandbox.ResolveAbsPath(got)
+	w, werr := sandbox.ResolveAbsPath(want)
+	if gerr != nil || werr != nil {
+		return filepath.Clean(got) == filepath.Clean(want)
+	}
+	return strings.EqualFold(filepath.Clean(g), filepath.Clean(w))
+}
 
 func TestPersistProjectWriteAccessWritesBothSections(t *testing.T) {
 	dir := t.TempDir()
@@ -84,11 +98,11 @@ func TestSetProjectWriteAccessReplacesListAndRemoves(t *testing.T) {
 		t.Fatal(err)
 	}
 	roots := reloaded.AllowWriteRoots()
-	if len(roots) != 1 || filepath.Clean(roots[0]) != filepath.Clean(a) {
+	if len(roots) != 1 || !sameWriteDir(roots[0], a) {
 		t.Fatalf("allow_write after replace = %v, want [%s]", roots, a)
 	}
 	for _, r := range roots {
-		if filepath.Clean(r) == filepath.Clean(b) {
+		if sameWriteDir(r, b) {
 			t.Fatalf("b should have been removed, got %v", roots)
 		}
 	}
@@ -134,7 +148,7 @@ func TestSetUserAllowWriteReplacesListAndRemoves(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := cfg.AllowWriteRoots()
-	if len(got) != 1 || got[0] != a {
+	if len(got) != 1 || !sameWriteDir(got[0], a) {
 		t.Fatalf("AllowWriteRoots after removal = %v, want [%s]", got, a)
 	}
 	if cfg.Sandbox.Bash != "enforce" {
@@ -169,7 +183,7 @@ func TestSetUserAllowWriteDeduplicatesUnderAncestor(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := cfg.AllowWriteRoots()
-	if len(got) != 1 || got[0] != parent {
+	if len(got) != 1 || !sameWriteDir(got[0], parent) {
 		t.Fatalf("AllowWriteRoots = %v, want collapsed to [%s]", got, parent)
 	}
 }
@@ -197,7 +211,7 @@ func TestSetUserAllowWriteCreatesConfigOnlyWhenNeeded(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := cfg.AllowWriteRoots()
-	if len(got) != 1 || got[0] != dir {
+	if len(got) != 1 || !sameWriteDir(got[0], dir) {
 		t.Fatalf("AllowWriteRoots = %v, want [%s]", got, dir)
 	}
 }

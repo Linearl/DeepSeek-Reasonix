@@ -1666,7 +1666,7 @@ func TestNewProviderBuildsDeepSeekAnthropicPreset(t *testing.T) {
 	if err := cfg.UpsertProvider(preset.Entries[0]); err != nil {
 		t.Fatalf("UpsertProvider: %v", err)
 	}
-	entry, ok := cfg.ResolveModel("deepseek-anthropic/deepseek-v4-flash")
+	entry, ok := cfg.ResolveModel("deepseek-anthropic/deepseek-flash")
 	if !ok {
 		t.Fatal("ResolveModel failed")
 	}

@@ -80,6 +80,10 @@ var (
 	feedbackMu     sync.Mutex
 	feedbackHomeMu sync.RWMutex
 	feedbackHome   string
+	// lastFeedbackAt 在 feedbackMu 内推进，保证同进程连续投递的 At 严格递增
+	// ——同一时钟拍并列时 ListFeedbackEntries 的按 At 排序会退化成文件名序
+	// （slug 字母序≠投递序，limit 会取到旧条目；2027-01-01 巡检 CI 实证）。
+	lastFeedbackAt time.Time
 
 	// 任务1016：双写通知钩子。md 仍是权威源（写失败则整体失败），通知是
 	// 加投递的一半——意见箱会话/信件中心由此可见每条新意见。hook 为 nil
@@ -438,15 +442,20 @@ func AppendFeedbackEntry(entry FeedbackEntry) (string, error) {
 	default:
 		return "", fmt.Errorf("submit_feedback: kind must be one of bug|idea|praise|other, got %q", entry.Kind)
 	}
-	if entry.At == "" {
-		entry.At = time.Now().UTC().Format(time.RFC3339Nano)
-	}
 	dir := feedbackDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("submit_feedback: %w", err)
 	}
 	feedbackMu.Lock()
 	defer feedbackMu.Unlock()
+	if entry.At == "" {
+		at := time.Now().UTC()
+		if !at.After(lastFeedbackAt) {
+			at = lastFeedbackAt.Add(time.Nanosecond)
+		}
+		lastFeedbackAt = at
+		entry.At = at.Format(time.RFC3339Nano)
+	}
 	migrateLegacyJSONLLocked()
 	path, err := writeFeedbackMD(dir, entry)
 	if err != nil {
@@ -485,7 +494,14 @@ func ListFeedbackEntries(limit int) ([]FeedbackEntry, error) {
 		out = append(out, parseFeedbackMD(string(raw)))
 	}
 	// Same-second filenames are not a stable "newest last" order; sort by At.
+	// At 按解析后的时间比序：RFC3339Nano 去尾零后字符串比较会在小数位互为
+	// 前缀时错序（".7Z" vs ".71Z"）；同刻并列退化文件名序仅作确定性兜底。
 	sort.SliceStable(out, func(i, j int) bool {
+		ti, ei := time.Parse(time.RFC3339Nano, out[i].At)
+		tj, ej := time.Parse(time.RFC3339Nano, out[j].At)
+		if ei == nil && ej == nil && !ti.Equal(tj) {
+			return ti.Before(tj)
+		}
 		return out[i].At < out[j].At
 	})
 	if limit > 0 && len(out) > limit {

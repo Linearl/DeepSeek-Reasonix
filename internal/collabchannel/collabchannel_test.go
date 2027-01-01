@@ -80,8 +80,11 @@ func TestChannelSQLiteAndMarkdownExport(t *testing.T) {
 	if !strings.Contains(md, "sc_s") || !strings.Contains(md, "deploy is green") || !strings.Contains(md, "shipping the follow-up") {
 		t.Fatalf("sender/body missing:\n%s", md)
 	}
-	if !strings.Contains(md, "2023-11-15") { // 1_700_000_000_000 → UTC date
-		t.Fatalf("timestamp missing:\n%s", md)
+	// 时间戳按本地时区渲染（Format 无时区名=本地）；断言必须派生自同一瞬时值
+	// 写死日历日期（2023-11-15 是 UTC+8 的日期）会让 UTC runner 假红——夹具
+	// 时钟 1_700_000_000_000 的 UTC 日期是 11-14（2027-01-01 巡检实证）。
+	if want := time.UnixMilli(1_700_000_000_000).Format("2006-01-02 15:04:05"); !strings.Contains(md, want) {
+		t.Fatalf("timestamp %s missing:\n%s", want, md)
 	}
 }
 

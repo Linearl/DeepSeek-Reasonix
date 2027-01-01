@@ -1,10 +1,20 @@
 package main
 
-import "testing"
+import (
+	"os"
+	"testing"
+
+	"reasonix/internal/config"
+)
 
 // tl2059 B 名单判据测试：classifySlug 必须是纯机械判据（slug 名形），误伤
 // 真实工作区 slug = 红线（用户数据绝不入残渣名单）。
 func TestClassifySlug(t *testing.T) {
+	// temp-root / state-root-self 判据是运行时前缀（os.TempDir /
+	// config.MemoryUserDir），夹具必须随机器派生——硬编码开发机用户名会让
+	// 判据在其它机器（CI runner 等）对不上前缀而假红（2027-01-01 巡检实证）。
+	tmpRoot := slugify(os.TempDir())
+	stateRoot := slugify(config.MemoryUserDir())
 	cases := []struct {
 		slug string
 		want string
@@ -19,14 +29,14 @@ func TestClassifySlug(t *testing.T) {
 		{"C--Users-yinji-OneDrive-workspace-codex_test - 2", ""},
 		{"c--users-yinji-appdata-roaming-reasonix-global-workspace-github-repo-reasonix", ""},
 		// Go 测试残渣：%TEMP% 直下与 %TEMP%\reasonix\session-tmp\<pid> 下。
-		{"c--users-yinji-appdata-local-temp-testgateway503bodycarriesserveoutput102624540-001", "temp-root"},
-		{"c--users-yinji-appdata-local-temp-reasonix-session-tmp-3109040821-testmanagerspawnfailureanddegraded1228327728-001-proj", "temp-root"},
-		{"c--users-yinji-appdata-local-temp-reasonix-session-tmp-2510192046-rxprobe", "temp-root"},
+		{tmpRoot + "-testgateway503bodycarriesserveoutput102624540-001", "temp-root"},
+		{tmpRoot + "-reasonix-session-tmp-3109040821-testmanagerspawnfailureanddegraded1228327728-001-proj", "temp-root"},
+		{tmpRoot + "-reasonix-session-tmp-2510192046-rxprobe", "temp-root"},
 		// 附表判据（逐条人裁，绝不与 temp-root 混算）。
 		{"c--users-yinji-appdata-roaming-reasonix-global-workspace-github-repo-worktrees-wt-701", "worktree-orphan"},
 		{"c--users-yinji-appdata-local-reasonix-worktrees-4bc7230fd166f9fd-dae5405031-video_comprehension", "worktree-orphan"},
 		{"c--users-yinji-appdata-roaming-reasonix-global-workspace-tmp-gc-verify", "workspace-tmp"},
-		{"c--users-yinji-appdata-roaming-reasonix-projects", "state-root-self"},
+		{stateRoot + "-projects", "state-root-self"},
 		// system32 残渣。
 		{"c--windows-system32", "system32"},
 		{"", ""},

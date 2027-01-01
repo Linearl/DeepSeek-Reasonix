@@ -39,4 +39,4 @@
 3. tl2434 验收第 2 行 5 秒辨识属人评（测试内提供混合样本构造器供装机回放）。
 4. tl2435 巨石化候拍板（CollabInboxPanel 1918 行，拆分另立）。
 5. tl2443 多红一绿：每个绿只撤最近一条红（更早红对应确实未受理消息，保留）。
-6. 预存红/欠账清单：tsc 基线外 33 条（tl2370×21/tl2413×8/tl2420×3/refcard×1）、updater 5 项、TaskMonitorPanel 1 项、ask-card-layout——均基点同红归属各自原任务，随件分列不代修。
+6. 预存红/欠账清单：tsc 基线外 33 条（tl2370×21/tl2413×8/tl2420×3/refcard×1）、updater 5 项、TaskMonitorPanel 1 项、ask-card-layout——均基点同红归属各自原任务，随件分列不代修（欠账清单走 workspace 侧台账登记跟踪，git 门不可见面如实声明，不代修）。

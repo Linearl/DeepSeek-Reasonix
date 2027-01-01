@@ -1,6 +1,6 @@
 # FORK-1.38.3-20261218-0950（内部包）
 
-包160：**CLI 治理批收官（拆包+红线+契约面）+内存批①②③（驱逐屏障/预算快照/增量复用）+安全批（path-injection 三波 365 条+xss+Dependabot+预存红清零）+GC 验收关键路径（resume 403 根治）+UX 批（https bug/effort 空窗/测试防护）**——14 支滚合。
+包160：**CLI 治理批收官（拆包+红线+契约面）+内存批①②③（驱逐屏障/预算快照/增量复用）+安全批（path-injection 三波 365 条+xss+Dependabot+预存红清零已修）+GC 验收关键路径（resume 403 根治）+UX 批（https bug/effort 空窗/测试防护）**——14 支滚合。
 
 <!-- claims: fix-tl2311,fix-tl2316,fix-tl2284,fix-tl2283,fix-tl2319,fix-tl2313,fix-tl2310,fix-tl2309,fix-tl2285,fix-tl2271,fix-tl2321,fix-tl2288,fix-tl2289,fix-tl2323 -->
 
@@ -24,7 +24,7 @@
 
 - **CodeQL path-injection 三波 365 条（tl2296 波1-3）**：agent 151+desktop 152+control/checkpoint/memory 62——235 函数入口 DotDotCheck barrier+GOOS=linux 编译补通；波4 长尾继续。
 - **xss 单点（tl2297）**：writeJSONStatus 改 Marshal（查询认 Marshal 不认 Encode，字节恒等）。
-- **Dependabot 4PR+预存红清零（tl2298/tl2295）**：vite critical 四处锁+mvdan/sh 回退 3.14.1（3.15 确定性回归，上游适配 tl2308 立项）+updater 五处 marker arm 上移（known-failures 退役）。
+- **Dependabot 4PR+预存红清零（tl2298/tl2295）**：vite critical 四处锁+mvdan/sh 回退 3.14.1（3.15 确定性回归，上游适配 tl2308 立项）+updater 五处 marker arm 上移（known-failures.json 退役）。
 
 ## 四、GC 验收关键路径（tl2323）
 

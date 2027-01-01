@@ -264,6 +264,10 @@ func realRoots(roots []string) []string {
 // Task 127 experiment: when parallel full-access is active, product-managed
 // worktree roots are also legal write surfaces. Escape outside those roots is
 // still refused — this never disables confinement globally.
+//
+// Roots are resolved through realRoots like the target (2027-01-01 巡检：
+// 只解析 target 不解析 root 会把同一目录的 8.3 短名/大小写异写判成越界——
+// 解析不对称=假拒；realRoots 幂等，调用方已解析的根不受影响）。
 func confine(roots []string, target string) error {
 	if len(roots) == 0 {
 		return nil
@@ -272,7 +276,7 @@ func confine(roots []string, target string) error {
 	if err != nil {
 		return fmt.Errorf("resolve %s: %w", target, err)
 	}
-	for _, r := range roots {
+	for _, r := range realRoots(roots) {
 		if within(r, abs) {
 			return nil
 		}
@@ -291,7 +295,7 @@ func parallelRootAllows(abs string) bool {
 	if !config.ParallelFullAccessActive() {
 		return false
 	}
-	for _, root := range config.ParallelWorktreeRoots("") {
+	for _, root := range realRoots(config.ParallelWorktreeRoots("")) {
 		if within(root, abs) {
 			return true
 		}
