@@ -6,10 +6,8 @@ export function McpListLayers({ items, t }: { items?: Item[]; t: Translator }) {
   const counts: McpListAttribution = mcpListAttribution(items ?? []);
   const total = counts.sharedHost + counts.diskCache + counts.remote;
   return (
-    <section className="context-panel__section">
-      <div className="context-panel__section-head">
-        <h3>{t("context.mcpListTitle")}</h3>
-      </div>
+    <details className="context-panel__mcp-diagnostics" open={total > 0}>
+      <summary title={t("context.mcpListTitle")}>{t("context.mcpDiagnostics")}</summary>
       {total === 0 ? (
         <p className="context-panel__mcp-empty">{t("context.mcpListEmpty")}</p>
       ) : (
@@ -19,7 +17,7 @@ export function McpListLayers({ items, t }: { items?: Item[]; t: Translator }) {
           <McpListRow label={t("context.mcpListRemote")} value={counts.remote} />
         </div>
       )}
-    </section>
+    </details>
   );
 }
 

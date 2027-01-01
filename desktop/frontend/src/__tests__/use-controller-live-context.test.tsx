@@ -322,6 +322,11 @@ ok(
   "executor usage refreshes all-source context before turn_done",
 );
 eq(renderedAverage(), "90.0%", "status bar renders the live executor-era session average");
+const metricsToggle = document.querySelector<HTMLButtonElement>(".context-panel__fold")!;
+eq(metricsToggle.getAttribute("aria-expanded"), "false", "live context refresh preserves the folded summary");
+const callsBeforeExpansion = contextCalls;
+await act(async () => metricsToggle.click());
+eq(contextCalls, callsBeforeExpansion, "opening the details reuses the live snapshot");
 eq(renderedPanelAverage(), "90.0%", "panel ignores its stale private snapshot and matches the status bar");
 ok(contextCalls > initialContextCalls, "usage triggers a new ContextUsageForTab snapshot");
 

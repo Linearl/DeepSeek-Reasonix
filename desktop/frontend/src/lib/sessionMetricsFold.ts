@@ -1,16 +1,11 @@
 import { useSyncExternalStore } from "react";
 
-// tl1500 — 右侧栏概览「会话指标」卡折叠偏好（纯前端展示偏好）。
-//
-// 该卡与底部信息栏重复（tl1500 起「对话请求数/运行时间」也已接入信息栏显示项），
-// 折叠收起只是省版面，数据源（ContextPanel RPC）不受影响。默认展开——
-// 不改变现有用户的默认体验；localStorage 单键持久化，形态照
-// lib/toolGroupingPreference.ts 先例（任务 668）：缺失/损坏值回退默认、
-// 存储不可用时仅内存生效、getSnapshot 惰性水合保证首帧即取到上次选择。
+// Keep the original key and explicit choices. With no preference, the
+// overview shows costs first and leaves secondary session metrics folded.
 
 const STORAGE_KEY = "reasonix-session-metrics-fold";
 
-let current = false; // false = expanded（默认）
+let current = true;
 let hydrated = false;
 const listeners = new Set<() => void>();
 
@@ -20,9 +15,9 @@ function emit(): void {
 
 function readStored(): boolean {
   try {
-    return localStorage.getItem(STORAGE_KEY) === "collapsed";
+    return localStorage.getItem(STORAGE_KEY) !== "expanded";
   } catch {
-    return false; // Storage unavailable (hardened webviews): keep the default.
+    return true; // Storage unavailable (hardened webviews): keep the default.
   }
 }
 
@@ -53,7 +48,7 @@ export function useSessionMetricsCollapsed(): boolean {
       return () => listeners.delete(listener);
     },
     getSessionMetricsCollapsed,
-    () => false, // server snapshot: default expanded
+    () => true,
   );
 }
 
@@ -65,6 +60,6 @@ export function resetSessionMetricsFoldForTests(): void {
     /* ignore */
   }
   hydrated = false;
-  current = false;
+  current = true;
   emit();
 }

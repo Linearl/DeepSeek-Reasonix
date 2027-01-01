@@ -22,6 +22,7 @@ const dom = new JSDOM("<!doctype html><html><body><div id=\"root\"></div></body>
 globalThis.window = dom.window as unknown as Window & typeof globalThis;
 globalThis.document = dom.window.document;
 globalThis.localStorage = dom.window.localStorage;
+localStorage.setItem("reasonix-session-metrics-fold", "expanded");
 globalThis.Node = dom.window.Node;
 globalThis.HTMLElement = dom.window.HTMLElement;
 globalThis.Event = dom.window.Event;

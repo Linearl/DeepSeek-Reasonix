@@ -1,7 +1,7 @@
 // Run: tsx src/__tests__/context-session-metrics-fold.test.tsx
 //
 // tl1500 验收钉（子②）：右侧栏概览「会话指标」卡折叠——
-//   ① 纯偏好层：默认展开；置折叠 → localStorage 单键 "collapsed"；
+//   ① 纯偏好层：默认只展示摘要；置折叠 → localStorage 单键 "collapsed"；
 //      置展开 → "expanded"；损坏值回退默认（lib/sessionMetricsFold.ts，
 //      形态照 toolGroupingPreference 先例）。
 //   ② 渲染层：chevron 折叠头 aria-expanded 翻转、卡片本体随折叠显隐、
@@ -36,6 +36,7 @@ class TestResizeObserver { observe() {} unobserve() {} disconnect() {} }
 (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = TestResizeObserver;
 
 // 上下文面板读数桩：给会话指标卡一份真实感数据（展开态可顺带钉数值行）。
+let reads = 0;
 const panelInfo = {
   usedTokens: 1200, windowTokens: 8000, promptTokens: 900, completionTokens: 300,
   totalTokens: 1200, reasoningTokens: 0, cacheHitTokens: 700, cacheMissTokens: 300,
@@ -47,7 +48,10 @@ const panelInfo = {
   main: {
     App: new Proxy({}, {
       get: (_target, prop) => () => {
-        if (prop === "ContextPanel") return Promise.resolve(panelInfo);
+        if (prop === "ContextPanel") {
+          reads++;
+          return Promise.resolve(panelInfo);
+        }
         return Promise.resolve(null);
       },
     }),
@@ -84,9 +88,10 @@ function ok(value: boolean, label: string) {
 
 // ── ① 纯偏好层 ──
 resetSessionMetricsFoldForTests();
-ok(getSessionMetricsCollapsed() === false, "missing storage defaults to expanded (default experience unchanged)");
+ok(getSessionMetricsCollapsed(), "missing storage starts with the cost summary");
 ok(localStorage.getItem(STORAGE_KEY) === null, "the default state writes nothing to storage");
 
+setSessionMetricsCollapsed(false);
 setSessionMetricsCollapsed(true);
 ok(getSessionMetricsCollapsed() === true, "collapsing flips the in-memory preference");
 ok(localStorage.getItem(STORAGE_KEY) === "collapsed", "collapsing persists the single collapsed key");
@@ -101,7 +106,12 @@ ok(getSessionMetricsCollapsed() === true, "a stored collapsed value hydrates on 
 
 resetSessionMetricsFoldForTests();
 localStorage.setItem(STORAGE_KEY, "garbage");
-ok(getSessionMetricsCollapsed() === false, "a corrupted storage value falls back to expanded");
+ok(getSessionMetricsCollapsed(), "a corrupted storage value falls back to the summary");
+ok(localStorage.getItem(STORAGE_KEY) === "garbage", "reading a corrupt value does not overwrite it");
+
+resetSessionMetricsFoldForTests();
+localStorage.setItem(STORAGE_KEY, "expanded");
+ok(!getSessionMetricsCollapsed(), "explicit expansion wins over the new default on first read");
 
 resetSessionMetricsFoldForTests();
 localStorage.removeItem(STORAGE_KEY);
@@ -121,29 +131,44 @@ const metricsBody = () => section()?.querySelector<HTMLElement>(".context-panel_
 
 await mountPanel();
 ok(section() !== null, "the session metrics card renders on the overview page");
-ok(foldButton()?.getAttribute("aria-expanded") === "true", "the fold head ships expanded (aria-expanded=true)");
+const toggle = foldButton()!;
+const initialReads = reads;
+ok(initialReads > 0 && metricsBody() === null, "the summary keeps fetching but omits secondary counters");
+ok(toggle.getAttribute("aria-expanded") === "false", "session details start folded");
+ok(toggle.getAttribute("aria-label")?.includes("Session metrics") === true, "the toggle names what it expands");
+ok(section()?.querySelectorAll(".context-panel__mini-stat--interactive").length === 1, "the cost is still actionable once");
+ok(localStorage.getItem(STORAGE_KEY) === null, "mounting does not write the default back");
+toggle.focus();
+await act(async () => { toggle.click(); });
+ok(document.activeElement === toggle && toggle.getAttribute("aria-expanded") === "true", "the same focused toggle expands");
 ok(metricsBody() !== null, "the expanded card shows the metrics body");
+ok(metricsBody()?.id === toggle.getAttribute("aria-controls"), "aria-controls reaches the expanded region");
+ok(section()?.querySelectorAll(".context-panel__mini-stat--interactive").length === 1, "expansion never duplicates cost");
 ok(metricsBody()?.textContent?.includes("1m 21s") === true, "the expanded card renders the elapsed readout from the panel fixture");
 
 // 折叠交互：本体消失、aria 翻转、单键落盘。
 await act(async () => { foldButton()?.click(); });
 ok(foldButton()?.getAttribute("aria-expanded") === "false", "clicking the chevron flips aria-expanded to false");
 ok(metricsBody() === null, "the collapsed card removes its metrics body");
+ok(reads === initialReads, "toggling never re-fetches the snapshot");
 ok(localStorage.getItem(STORAGE_KEY) === "collapsed", "the interaction persists the collapsed state");
 
 // 持久化恢复：卸载重挂，折叠态从 localStorage 恢复。
-await act(async () => root.unmount());
+await act(async () => root!.unmount());
 await mountPanel();
 ok(foldButton()?.getAttribute("aria-expanded") === "false", "a remount restores the collapsed state from storage");
 ok(metricsBody() === null, "the restored-collapsed card still hides its metrics body");
 
-// 再展开回默认值形态。
+// 已保存展开的用户重开仍显示全部指标。
 await act(async () => { foldButton()?.click(); });
 ok(foldButton()?.getAttribute("aria-expanded") === "true", "expanding again flips aria-expanded back to true");
 ok(metricsBody() !== null, "expanding again shows the metrics body");
 ok(localStorage.getItem(STORAGE_KEY) === "expanded", "the expanded state is persisted for the next mount");
+await act(async () => root!.unmount());
+await mountPanel();
+ok(metricsBody()?.textContent?.includes("1m 21s") === true, "reopening restores the full expanded readout");
 
-await act(async () => root.unmount());
+await act(async () => root!.unmount());
 dom.window.close();
 
 const noise = unhandled.filter((reason) => !(reason instanceof Error && /ContextPanel|PlanUsage|OpenCodeGo|bridge/i.test(String((reason as Error).message))));
