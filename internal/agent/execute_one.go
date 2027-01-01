@@ -19,6 +19,7 @@ import (
 	"reasonix/internal/sandbox"
 	"reasonix/internal/sentinel"
 	"reasonix/internal/tool"
+	"reasonix/internal/tool/builtin"
 )
 
 // executeOne runs a single tool call. It is pure with respect to the event sink
@@ -650,10 +651,8 @@ func (a *Agent) finishToolExecution(ctx context.Context, plan *toolCallPlan) too
 	call := plan.call
 	t := plan.tool
 	readOnly := plan.readOnly
-	permName := plan.permName
-	permArgs := plan.permArgs
-	evidenceName := plan.evidenceName
-	evidenceArgs := plan.evidenceArgs
+	permName, permArgs := plan.permName, plan.permArgs
+	evidenceName, evidenceArgs := plan.evidenceName, plan.evidenceArgs
 	mutates := plan.effects.StateMutation
 	recoveryGen := plan.recoveryGen
 
@@ -679,10 +678,9 @@ func (a *Agent) finishToolExecution(ctx context.Context, plan *toolCallPlan) too
 	if plan.verification && a.svc.sink != nil {
 		a.svc.sink.Emit(event.Event{Kind: event.ToolProgress, Tool: event.Tool{ID: call.ID, Verifying: true}})
 	}
+	cctx, heartbeat := builtin.WithHeartbeatReceipt(cctx, call)
 	result, images, execution, err = a.dispatchResolvedTool(cctx, plan)
-	// tool.after: extensions rule on the executed result (success or error)
-	// before evidence, hooks, and recovery observation, so every downstreamconsumer sees the final
-	// (possiblyreplaced) outcome.
+	// tool.after may replace the text but cannot mint a structured receipt.
 	// Task 906 (upstream #12528/PR12614): record the tool's own outcome before
 	// the extension rules on it, so a write that reached the disk keeps its
 	// success in the evidence ledger below.
@@ -771,6 +769,7 @@ func (a *Agent) finishToolExecution(ctx context.Context, plan *toolCallPlan) too
 		runState: runState, output: body, images: images, visionSummary: visionSummary, truncated: truncMsg != "" || original != "", truncMsg: truncMsg,
 		execution: execution, mcpApp: toProviderMCPApp(plan.mcpApp), recoveryGeneration: recoveryGen,
 		pendingReceiptCitation: pendingCitation,
+		heartbeatReceipt:       heartbeat.Confirmed(call.ID, call.Name, runState),
 	}
 	// Task 603: only a completed call can carry a read-back — the tool files
 	// its window after its write succeeded, so an error return never reaches

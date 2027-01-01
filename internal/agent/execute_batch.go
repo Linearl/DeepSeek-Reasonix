@@ -80,9 +80,9 @@ type toolOutcome struct {
 	resolvedReadOnly, executed bool
 	workspaceMutation          *event.WorkspaceMutation
 	effective                  workspaceEffectiveCall
-	// execution is local shell metadata (optional). Provider messages strip it
-	// via ModelMessages; UI/event sinks surface it on ToolResult cards.
-	execution *tool.ShellExecution
+	// Local result metadata is stripped by ModelMessages.
+	heartbeatReceipt *provider.HeartbeatReceipt
+	execution        *tool.ShellExecution
 	// mcpApp is the optional MCP Apps presentation; provider-excluded like
 	// execution, persisted for Desktop cards.
 	mcpApp *provider.MCPAppPresentation

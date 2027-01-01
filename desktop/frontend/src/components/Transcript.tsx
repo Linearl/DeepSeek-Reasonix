@@ -100,6 +100,7 @@ import { TranscriptRowRendererProvider } from "./TranscriptRowRendererContext";
 import { TranscriptViewport, type TranscriptViewportHandle } from "./TranscriptViewport";
 import { Welcome } from "./Welcome";
 import { useTranscriptRowRenderer } from "./useTranscriptRowRenderer";
+import { HeartbeatReceiptScope } from "./HeartbeatReceiptScope";
 
 export { NoticeCard } from "./TranscriptCards";
 
@@ -922,8 +923,7 @@ export const Transcript = memo(function Transcript(props: TranscriptProps) {
     <TranscriptLayoutIntentProvider value={() => { beginStructural("display-change"); }}>
     <TranscriptScrollWriteProvider value={writeOffset}>
     <TranscriptFindContext.Provider value={findHighlight}>
-      {/* Task 735: renderRow travels by context so the memoized blocks/rows
-          stop re-rendering on every renderer identity change. */}
+      <HeartbeatReceiptScope session={tabId && `${tabId}:${surfaceKey}`}>
       <TranscriptRowRendererProvider renderRow={renderRow}>
       <div className="transcript-shell" aria-busy={loadingOlderHistory || undefined} data-protected-blocks={protectedBlockKeys.size} data-finalize-stall={finalizeStall ? "true" : undefined}>
         {tabId && <Suspense fallback={null}><ToolRecoveryPanel key={resolvedSessionKey} tabId={tabId} sessionKey={resolvedSessionKey} running={running} refreshKey={items.length} /></Suspense>}
@@ -1026,6 +1026,7 @@ export const Transcript = memo(function Transcript(props: TranscriptProps) {
         </Suspense>
       </div>
       </TranscriptRowRendererProvider>
+      </HeartbeatReceiptScope>
     </TranscriptFindContext.Provider>
     </TranscriptScrollWriteProvider>
     </TranscriptLayoutIntentProvider>

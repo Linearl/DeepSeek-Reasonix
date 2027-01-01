@@ -1602,6 +1602,8 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   HeartbeatSaveTasks(tasks: unknown): Promise<void>;
   HeartbeatReloadConfig(): Promise<unknown>;
   HeartbeatSaveConfig(update: unknown): Promise<unknown>;
+  HeartbeatGetTask(target: { id: string; createdAt: number }): Promise<unknown>;
+  HeartbeatUpdateTask(update: unknown): Promise<unknown>;
   HeartbeatTriggerNow(id: string): Promise<void>;
   HeartbeatGenerateID(): Promise<string>;
   Submit(input: string): Promise<void>;

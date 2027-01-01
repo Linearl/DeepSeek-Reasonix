@@ -45,6 +45,9 @@ export const CHECKS = [
   { feature: "#9221 颜色筛选 CSS", file: "desktop/frontend/src/styles.css", patterns: [".project-tree__color-filter", ".project-tree__color-opt", ".project-tree__color-swatch", ".project-tree__action-btn--active"] },
   { feature: "#9221 颜色筛选锚点", file: "desktop/frontend/src/styles.css", patterns: [".project-tree__color-filter {\n  position: relative;"] },
   { feature: "heartbeat 编辑器样式", file: "desktop/frontend/src/custom/features/heartbeat/heartbeat.css", patterns: [".heartbeat-editor__model-override", ".heartbeat-editor__input"] },
+  { feature: "tl2554 对话单任务版本校验", file: "desktop/internal/desktop/heartbeat/task_detail.go", patterns: ["update.Revision != detail.Revision || update.ETag != detail.ETag", "e.writeTasks(tasks, snapshot, true, \"conversation-task-edit\")"] },
+  { feature: "tl2554 折叠区外回执", file: "desktop/frontend/src/lib/transcriptRows.ts", patterns: ["collectHeartbeatCard(cards ??= new Map(), item)", "current.outsideItems.push({ kind: \"heartbeat\""] },
+  { feature: "tl2554 单任务桥接", file: "desktop/frontend/src/custom/features/heartbeat/heartbeat.bridge.ts", patterns: ["app.HeartbeatGetTask(target)", "app.HeartbeatUpdateTask({ target, revision, etag, changes })"] },
   { feature: "任务149 悬停预览富文本卡 CSS", file: "desktop/frontend/src/styles.css", patterns: [".jump-preview-title", ".jump-preview-body", ".jump-preview-tool"] },
   // 任务 674（弹窗折叠/收起 + 发送报告移除 + 一键分析直达）：折叠是 CSS 类切换
   // （DOM 保留），上游 merge 若丢 crash-collapse-toggle/crash-face--collapsed 任一端

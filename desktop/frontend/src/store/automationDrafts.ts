@@ -12,12 +12,27 @@ export const automationEditableFields = ["title", "prompt", "interval", "prechec
 type Field = typeof automationEditableFields[number];
 export type AutomationDraft = {
   baseline: HeartbeatTask | null; draft: HeartbeatTask; conflicts: Field[];
+  taskRevision?: number;
   missing: boolean; busy: boolean; error: boolean; version: number;
   frequency: HeartbeatFrequencyType; tab: "configuration" | "history";
 };
 export function frequencyOf(interval: string): HeartbeatFrequencyType {
   const cycle = interval.match(/\|(daily|weekly|biweekly|monthly|yearly)/)?.[1];
   return cycle ? cycle as HeartbeatFrequencyType : interval.trim().split(/\s+/).length >= 5 ? "cron" : "interval";
+}
+// The single-task endpoint accepts changed configuration fields only. Match
+// omitempty on the Go side so reverting a checkbox or a limit clears dirty.
+export function automationTaskChanges(entry: AutomationDraft): Partial<HeartbeatTask> {
+  const changes: Partial<HeartbeatTask> = {};
+  if (!entry.baseline) return changes;
+  for (const key of automationEditableFields) {
+    if (key === "enabled" || key === "precheck" || key === "missedRunGraceMinutes" || key === "scope" || key === "workspaceRoot") continue;
+    const empty = key === "maxRuns" ? 0
+      : key === "newConversationEachRun" || key === "reuseSession" || key === "goalMode" || key === "notifyChannels" ? false : "";
+    const value = entry.draft[key] ?? empty;
+    if (value !== (entry.baseline[key] ?? empty)) Object.assign(changes, { [key]: value });
+  }
+  return changes;
 }
 export function automationDraftDirty(entry: AutomationDraft): boolean {
   return !entry.baseline || automationEditableFields.some((key) => entry.draft[key] !== entry.baseline?.[key]);
@@ -49,6 +64,7 @@ type Store = {
   edit: (id: string, update: (task: HeartbeatTask) => HeartbeatTask) => void;
   ui: (id: string, patch: Partial<Pick<AutomationDraft, "frequency" | "tab">>) => void;
   reconcile: (tasks: HeartbeatTask[]) => void;
+  reconcileOne: (task: HeartbeatTask, revision: number) => boolean;
   begin: (id: string) => number | null;
   finish: (id: string, version: number, saved?: HeartbeatTask) => void;
   settle: (id: string, version: number, success: boolean) => void;
@@ -64,6 +80,14 @@ export const useAutomationDraftStore = create<Store>((set, get) => ({
   }),
   ui: (id, patch) => set((s) => { const entry = s.entries[id]; return !entry || entry.busy ? s : { entries: { ...s.entries, [id]: { ...entry, ...patch } } }; }),
   reconcile: (tasks) => set((s) => ({ entries: Object.fromEntries(Object.entries(s.entries).map(([id, entry]) => [id, reconcileAutomationDraft(entry, tasks.find((task) => task.id === id))])) })),
+  reconcileOne: (task, revision) => {
+    const entry = get().entries[task.id];
+    if (entry && (entry.busy || !entry.baseline || entry.baseline.createdAt !== task.createdAt
+      || (entry.taskRevision ?? 0) > revision)) return false;
+    const next = entry ? reconcileAutomationDraft(entry, task) : createEntry(task, false);
+    set((s) => ({ entries: { ...s.entries, [task.id]: { ...next, taskRevision: revision, error: false } } }));
+    return true;
+  },
   begin: (id) => {
     const entry = get().entries[id]; if (!entry || entry.busy) return null;
     const version = entry.version + 1;
@@ -77,7 +101,7 @@ export const useAutomationDraftStore = create<Store>((set, get) => ({
   discard: (id) => set((s) => {
     const entry = s.entries[id]; if (!entry || entry.busy) return s;
     const entries = { ...s.entries };
-    if (entry.baseline && !entry.missing) entries[id] = createEntry(entry.baseline, false); else delete entries[id];
+    if (entry.baseline && !entry.missing) entries[id] = { ...createEntry(entry.baseline, false), taskRevision: entry.taskRevision }; else delete entries[id];
     return { entries };
   }),
   remove: (id) => set((s) => { const entries = { ...s.entries }; delete entries[id]; return { entries }; }),

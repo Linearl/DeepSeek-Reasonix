@@ -139,6 +139,10 @@ type HeartbeatUpsertRequest struct {
 // the task id, the parsed-interval receipt, and the post-write revision.
 type HeartbeatUpsertResult struct {
 	TaskID         string `json:"taskId"`
+	Title          string `json:"title"`
+	Interval       string `json:"interval"`
+	Enabled        bool   `json:"enabled"`
+	CreatedAt      int64  `json:"createdAt"`
 	Created        bool   `json:"created"`
 	Revision       uint64 `json:"revision"`
 	ParsedInterval string `json:"parsedInterval,omitempty"`
@@ -158,6 +162,7 @@ type HeartbeatSetEnabledRequest struct {
 // HeartbeatSetEnabledResult reports the toggle outcome.
 type HeartbeatSetEnabledResult struct {
 	TaskID      string `json:"taskId"`
+	CreatedAt   int64  `json:"createdAt"`
 	Enabled     bool   `json:"enabled"`
 	Revision    uint64 `json:"revision"`
 	NextRunAt   int64  `json:"nextRunAt"`
@@ -327,6 +332,7 @@ func (heartbeatTaskUpsert) Execute(ctx context.Context, args json.RawMessage) (s
 	if err != nil {
 		return "", err
 	}
+	recordHeartbeatUpsert(ctx, result)
 	return string(out), nil
 }
 
@@ -576,6 +582,7 @@ func (heartbeatTaskEnable) Execute(ctx context.Context, args json.RawMessage) (s
 	if err != nil {
 		return "", err
 	}
+	recordHeartbeatToggle(ctx, result)
 	return string(out), nil
 }
 

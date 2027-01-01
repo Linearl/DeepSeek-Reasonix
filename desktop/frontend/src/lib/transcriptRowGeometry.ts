@@ -110,6 +110,7 @@ export function transcriptRowLayoutVariant(row: TranscriptRow): TranscriptRowLay
     case "user":
     case "answer":
     case "notice":
+    case "heartbeat":
     case "extension":
       return "text-flow";
     default:
@@ -202,6 +203,7 @@ function estimateTranscriptRowGeometryImpl(
         case "answer": return answerTextHeight(row.item.text, environment);
         case "notice": return textHeight(`${row.item.text}\n${row.item.detail ?? ""}`, 44, environment);
         case "extension": return 112;
+        case "heartbeat": return 72;
         default: return 48;
       }
     case "static":

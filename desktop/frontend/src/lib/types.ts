@@ -204,6 +204,7 @@ export interface WireShellExecution {
 }
 
 export interface WireTool {
+  heartbeatReceipt?: import("./heartbeatReceipt").HeartbeatReceipt;
   diagnostic?: import("./readStatus").OperationDiagnostic;
 	verifying?: boolean;
   // tl2056: host-side execution evidence (provider.ToolRunState via eventwire
@@ -1131,6 +1132,7 @@ export interface HistoryMessage {
   toolName?: string;
   toolResultArchived?: boolean;
   toolResultError?: string;
+  heartbeatReceipt?: import("./heartbeatReceipt").HeartbeatReceipt;
   execution?: WireShellExecution;
   pending?: boolean;
   trigger?: string;

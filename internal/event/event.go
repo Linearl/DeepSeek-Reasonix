@@ -273,6 +273,8 @@ type Profile struct {
 // Output/Err/Truncated are filled in. Args is the raw JSON arguments — a sink
 // compacts it for display.
 type Tool struct {
+	HeartbeatReceipt *provider.HeartbeatReceipt `json:"heartbeatReceipt,omitempty"`
+
 	RunState   provider.ToolRunState
 	Diagnostic json.RawMessage `json:"diagnostic,omitempty"`
 	// Verifying is emitted only once an authorized check actually enters execution.
@@ -280,9 +282,7 @@ type Tool struct {
 	ID        string
 	Name      string
 	Args      string
-	// ResolvedName/CapabilityID describe the real target behind a stable proxy
-	// while Name/Args remain the provider-visible call. They are optional local
-	// display metadata and never enter provider requests.
+	// Proxies keep their local target separate from provider-visible Name/Args.
 	ResolvedName string
 	CapabilityID string
 	Output       string // ToolResult: the result text fed to the model
@@ -776,7 +776,7 @@ type Event struct {
 	// transcript digest (messageForSessionIdentity folds it out). Empty on
 	// emitters that cannot know the id yet (desktop direct-submission
 	// announces) — consumers keep the legacy heuristics for those.
-	MessageID     string              // transcript message id (tl2256, durable identity)
+	MessageID string // transcript message id (tl2256, durable identity)
 	// At (tl 1152) is the event's domain wall clock (unix milliseconds) — the
 	// moment the payload's durable record was created, NOT the emit/serialize
 	// instant. UserInput/Steer carry the inbox item's CreatedAt so a delayed or
@@ -786,16 +786,16 @@ type Event struct {
 	// "not stamped": consumers keep their existing fallback. The field rides
 	// the turn-event ledger (ToWire → Envelope.Event), so replays return the
 	// original time rather than re-stamping.
-	At           int64                    // domain time (unix ms); 0 = unstamped
+	At int64 // domain time (unix ms); 0 = unstamped
 	// MergedSegments (tl2151) rides a merged user_input with the merge stamp's
 	// structured per-segment metadata (the carrier envelope's
 	// Extra["mergedSegmentsV1"] JSON verbatim). Empty on non-merged inputs,
 	// steer notices and older emitters; consumers fall back to the existing
 	// text-split path. Additive only - never mutated (只加不改).
 	MergedSegments string
-	SessionPath  string                   // routes Serve frames
-	SessionReset bool                     // SessionChanged came from /new or /clear, not resume/recovery
-	Workspace    *WorkspaceChangedPayload // WorkspaceChanged (host-local)
+	SessionPath    string                   // routes Serve frames
+	SessionReset   bool                     // SessionChanged came from /new or /clear, not resume/recovery
+	Workspace      *WorkspaceChangedPayload // WorkspaceChanged (host-local)
 	// PhaseName is set on TurnPhase events (working|checking|verifying|reviewing).
 	PhaseName TurnPhaseName
 	// Completion is set on CompletionSummary events.

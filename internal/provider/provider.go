@@ -116,11 +116,10 @@ type Message struct {
 	FinalReadinessRecovery *FinalReadinessRecovery `json:"final_readiness_recovery,omitempty"`
 	ProtocolRecovery       json.RawMessage         `json:"protocol_recovery,omitempty"`
 	ReadPause              *ReadPause              `json:"read_pause,omitempty"`
-	// ToolExecution is local shell UI metadata on tool-result messages. It ispersisted for
-	// Desktop/CLI/Servecards and stripped by
-	// ModelMessagesbeforeanyproviderrequestsotoolschemasandprompt-cacheprefixes stay stable.
-	ToolExecution *ToolExecution `json:"tool_execution,omitempty"`
-	ToolRunState  ToolRunState   `json:"tool_run_state,omitempty"`
+	// Local execution evidence survives replay but is stripped by ModelMessages.
+	HeartbeatReceipt *HeartbeatReceipt `json:"heartbeat_receipt,omitempty"`
+	ToolExecution    *ToolExecution    `json:"tool_execution,omitempty"`
+	ToolRunState     ToolRunState      `json:"tool_run_state,omitempty"`
 	// ReadResult is a persisted, host-only reader delivery envelope for diagnostics.
 	// ModelMessages strips it; provider serializers must never emit it on the wire.
 	ReadResult json.RawMessage `json:"read_result,omitempty"`
