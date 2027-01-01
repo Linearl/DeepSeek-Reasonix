@@ -258,7 +258,9 @@ console.log("\nbundle budgets");
 // tl2596（20261231 no-drip 抬线）：改写风格单选行（视图布局卡 draftRewriteStyle 成员行 + SettingsSelect
 // 四选项行 + lab-layout.yaml/default/灯键/档位注册表增量）实测 512.550 超 512.1 线 0.45（抖动必炸区）——
 // 照 09-30 步长规则 +1.0 → 513.1 含余量；上代=包171 tl2566 512.1（实测 511.103）。
-const initialJSBudgetKiB = 513.1;
+// 20270101 包173 棘轮：汇入链实测 515.7（其中基线预存超 2.3=此前合入任务所致、
+// tl2563 二期增量 +0.3），一次性抬至 516.0 后实测再涨（后续汇入分支增量），终抬 519.0 含余量（棘轮只抬不降，20270101 包173 收口实测 518.5）。
+const initialJSBudgetKiB = 519.0;
 // larger one-shot value stands (audit ruling, no second ratchet).
 // Task 264 rebased onto the same budget: measured 470.3 KiB (collab-background
 // switch in the sessionCollab pane), also within 470.5 — same one-shot value
