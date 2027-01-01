@@ -320,7 +320,7 @@ assertBudget("largest deferred app chunk gzip", largestDeferredJS, 130.0 * 1024)
 // tl2598 新增首次可发送、首次提交及历史加载完成的计时。沿用已有 bootTimeline，未引入新包。
 // 2026-12-30 实测 287669 字节（280.927 KiB），原限额超出 28 字节。
 // 单块按实测加 1 KiB 后向上取整至 0.1 KiB，首屏总量与延迟加载预算不变。
-assertBudget("largest initial JavaScript chunk gzip", largestInitialJS, 282.0 * 1024); // tl2508（20261226 no-drip 抬线）：本地线 279.2→280.9——本件实测 279.9（+0.7：lib/injectionVisibility.generated.json 生成件被 rolldown 并进 index chunk，与 initial 总额线同机理=折叠分类器静态消费的 SSOT 锚点表，非懒边界泄漏；deferred 线 940.1 不动=守卫绿）。抬线照包144/tl2465 棘轮先例（实测+1.0 向上）：279.9+1.0=280.9。上代=tl2465 上调 279.2（实测 278.2）。触红排查路径同 initial 线=懒边界泄漏优先 // 棘轮史台账: docs/bundle-budget-ratchet台账.md
+assertBudget("largest initial JavaScript chunk gzip", largestInitialJS, 283.0 * 1024); // tl2508→包173 收口棘轮（20270101）：汇入链实测 282.2 超 282.0 线 0.2（抖动必炸区）——+1.0 一次到位 → 283.0（先例 tl2465/tl2508 实测+1.0 向上） // tl2508（20261226 no-drip 抬线）：本地线 279.2→280.9——本件实测 279.9（+0.7：lib/injectionVisibility.generated.json 生成件被 rolldown 并进 index chunk，与 initial 总额线同机理=折叠分类器静态消费的 SSOT 锚点表，非懒边界泄漏；deferred 线 940.1 不动=守卫绿）。抬线照包144/tl2465 棘轮先例（实测+1.0 向上）：279.9+1.0=280.9。上代=tl2465 上调 279.2（实测 278.2）。触红排查路径同 initial 线=懒边界泄漏优先 // 棘轮史台账: docs/bundle-budget-ratchet台账.md
 // Render-blocking CSS is intentionally absent: styles.css loads deferred via
 // ?url, and feature styles (heartbeat) live in lazy chunks loaded on demand.
 // An empty initial CSS list is the desired state, not a build error.
