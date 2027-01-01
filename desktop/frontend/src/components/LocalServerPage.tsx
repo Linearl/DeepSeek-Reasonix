@@ -418,27 +418,22 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
   }, [on]);
   // tl1855/tl2493：ACP 卡派生态。回显=快照 ⊕ 乐观翻转；s 未读到时不可操作
   // 不假报关（显示 读取中）。运行态=acpStatus（enabled≠running 分开表达）。
-  // tl2563：卡头只放短状态；「是什么、怎么工作」的长说明（acpListenHint）
-  // 移到标题旁的信息按钮按需查看。
+  // tl2563：卡头只放短状态，长说明（acpListenHint）进标题旁信息按钮按需查看。
   const acpSnapshotOn = Boolean(s?.experimentalACPListen);
   const acpOn = acpOnLocal ?? acpSnapshotOn;
   const acpHint = s == null
     ? t("localserver.card.readingConfig")
-    : acpKo
-      ? acpKo
-      : acpStatus && acpStatus.err
+    : acpKo || (acpStatus && acpStatus.err
         ? `${t("settings.acpListen.notRunning")} ${acpStatus.err}`
         : acpStatus && acpStatus.running
           ? `${t("settings.acpListen.running")} ${acpStatus.addr}`
           : acpOn && acpStatus && !acpStatus.running
             ? t("settings.acpListen.awaitRestart")
-            : t("settings.acpListen.off");
-  // tl1901/tl2493：CDP 卡派生态（快照 ⊕ 乐观翻转；无运行时状态查询面）。
+            : t("settings.acpListen.off"));
+  // tl1901/tl2493：CDP 卡派生态（快照 ⊕ 乐观翻转；无运行时状态查询面）；tl2563 卡头短状态，长说明进信息按钮。
   const cdpSnapshotOn = Boolean(s?.experimentalCDPDebugPort);
   const cdpOn = cdpOnLocal ?? cdpSnapshotOn;
-  // tl2563：同 ACP——卡头短状态（读取中/失败/开/关），长说明进信息按钮。
-  const cdpHint = s == null
-    ? t("localserver.card.readingConfig")
+  const cdpHint = s == null ? t("localserver.card.readingConfig")
     : cdpKo || t(cdpOn ? "settings.cdpDebugPort.on" : "settings.cdpDebugPort.off");
   // tl2061：CDP 端口派生态（快照 ⊕ 乐观落值；草稿未编辑时输入框显示落值）。
   const cdpPortSnapshot = typeof s?.cdpDebugPort === "number" ? s.cdpDebugPort : 0;
@@ -479,9 +474,8 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
   return (
     <div className="settings-page">
       <style>{`
-        /* tl2493/tl2563：三卡布局。网关、ACP、CDP 按此顺序纵向排列，所有宽度下
-           单列同宽（tl2563 去掉 ≥900px 时 ACP/CDP 并排的两列规则：宽屏并排后
-           每张卡变窄，长说明被挤成高柱）；开关复用 styles.css 固定药丸面；
+        /* tl2493/tl2563：三卡布局——网关、ACP、CDP 纵向排列，所有宽度单列同宽
+           （tl2563 去掉 ≥900px 并排两列规则）；开关复用 styles.css 固定药丸面；
            label 热区 ≥44×44 CSS px。 */
         .lsp-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
         .lsp-card { margin-bottom: 0; }
