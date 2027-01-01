@@ -31,14 +31,9 @@ type loggingResponseWriter struct {
 const accessLogBodyMax = 64 << 10
 
 func (rec *loggingResponseWriter) logRequest(r *http.Request, start time.Time) {
-	// Access log for the phone-connect/disconnect triage (2026-09-01
-	// desktop deaths): every request records method, path, status,
-	// duration, and remote address in the desktop rolling log.
-	// tl2219: append device-id (X-Reasonix-Device-Id, GC sends this on
-	// every request) when present so same-IP GC-vs-browser traffic is
-	// distinguishable; on 5xx also append the JSON "error" field from the
-	// buffered response body so the 503 reason ("project serve not ready",
-	// spawn failure text) is visible without guessing.
+	// Access log for phone-connect/disconnect triage (tl2219): method,
+	// path, status, duration, remote, device-id when present, and 5xx
+	// error field for the buffered response body.
 	device := strings.TrimSpace(r.Header.Get(deviceIDHeader))
 	extra := ""
 	if device != "" && !isPlanPath(r.URL.Path) {
