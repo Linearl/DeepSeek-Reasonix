@@ -41,7 +41,7 @@ func TestApprovalResolutionRemainsPendingWhenPersistenceFails(t *testing.T) {
 
 func TestAskResolutionRemainsPendingWhenPersistenceFails(t *testing.T) {
 	m := newApprovalManager(permission.Policy{}, ToolApprovalAsk, 0)
-	id, reply := m.registerAsk(askProbeQuestions())
+	id, reply := m.registerAsk(pendingAsk{questions: askProbeQuestions()})
 	m.markAskEmitted(id)
 	want := errors.New("ledger unavailable")
 
@@ -74,7 +74,7 @@ func TestClearKindDropsResolutionReservation(t *testing.T) {
 
 func TestConcurrentDuplicateAskWaitsForSamePersistenceResult(t *testing.T) {
 	m := newApprovalManager(permission.Policy{}, ToolApprovalAsk, 0)
-	id, _ := m.registerAsk(askProbeQuestions())
+	id, _ := m.registerAsk(pendingAsk{questions: askProbeQuestions()})
 	m.markAskEmitted(id)
 	want := errors.New("ledger unavailable")
 	entered := make(chan struct{})

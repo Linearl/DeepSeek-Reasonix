@@ -77,7 +77,10 @@ func TestAutopilotCascadeDecision(t *testing.T) {
 				child := New(Options{Sink: event.Discard})
 				defer child.Close()
 				child.onCascadeDelegate = func(string) (agent.Asker, string, bool) {
-					return CascadeGrant{Controller: source, Generation: 1}, "source", true
+					// grant-d 契约：MessageID 绑定首次准入投递（与
+					// delegatedApprovalContext 注入的 approvalSource.messageID
+					// 同值），缺位即 hop 判 stale。断言语义（tl2644 决策矩阵）不变。
+					return CascadeGrant{Controller: source, MessageID: "test-message", Generation: 1}, "source", true
 				}
 				ctx, cancel := context.WithCancel(delegatedApprovalContext(context.Background(), child, "source"))
 				defer cancel()

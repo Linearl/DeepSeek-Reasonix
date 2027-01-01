@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"reasonix/internal/agent"
@@ -37,9 +38,11 @@ func enableCascadeApproval(t *testing.T) {
 	if err := cfg.SaveTo(filepath.Join(home, "config.toml")); err != nil {
 		t.Fatalf("save isolated config: %v", err)
 	}
+	start := time.Now()
 	if !config.CascadeApprovalLive() {
 		t.Fatal("cascade approval switch did not take effect in the isolated home")
 	}
+	t.Logf("isolated live cascade switch read: %v", time.Since(start))
 }
 
 type cascadeStubAsker struct {
@@ -169,23 +172,40 @@ func TestCascadeDelegateAnswersForTheChild(t *testing.T) {
 	}
 }
 
-// An unattended (or wedged) source must not freeze the child: the delegate
-// wait is bounded by the parent ctx deadline, the failure falls back to the
-// local prompt, and the local prompt is itself bounded by ApprovalTimeout —
-// the run ends with an error instead of hanging forever (the 264 stall).
-// tl2602: the child is autopilot so the hop is still taken.
+// The parent's deadline bounds an already dispatched hop. A live config
+// read can outlast 60 ms on disk, so advance the deadline only once the
+// delegate is blocked. Keep the wall-clock guard outside the test clock.
 func TestCascadeDelegateTimeoutFallsBackBounded(t *testing.T) {
 	enableCascadeApproval(t)
 	stub := &cascadeStubAsker{block: true}
 	c := cascadeAutopilotFixture(t, stub)
+	defer c.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
-	defer cancel()
 	start := time.Now()
-	_, err := c.Ask(ctx, highRiskQuestion())
-	if err == nil {
-		t.Fatal("expected the bounded run to end with an error, got answers")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		const budget = 60 * time.Millisecond
+		ctx, cancel := context.WithTimeout(t.Context(), budget)
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			_, err := c.Ask(ctx, highRiskQuestion())
+			done <- err
+		}()
+		synctest.Wait()
+		if stub.calls.Load() != 1 || ctx.Err() != nil || len(done) != 0 {
+			t.Fatalf("before deadline: calls=%d parent=%v finished=%t", stub.calls.Load(), ctx.Err(), len(done) != 0)
+		}
+		time.Sleep(budget)
+		synctest.Wait()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.DeadlineExceeded) || c.PendingPrompt() {
+				t.Fatalf("parent deadline: err=%v pending=%t", err, c.PendingPrompt())
+			}
+		default:
+			t.Fatalf("ask still blocked after %v", budget)
+		}
+	})
 	if stub.calls.Load() != 1 {
 		t.Fatalf("delegate calls = %d, want the bounded attempt to reach it", stub.calls.Load())
 	}
