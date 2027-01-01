@@ -4,11 +4,28 @@ name: Auto-label PRs
 # Complements the AI-based issue labeler (issue-auto-label.yml). Version (v1/v2)
 # labels are handled separately by pr-version-label.yml.
 #
-# pull_request_target runs in the base repo context so it has the write token
-# needed to label PRs from forks; actions/labeler only reads the diff file list
-# (it never checks out or runs PR code), so this is safe.
+# Event choice: originally pull_request_target (the only channel that ran
+# without maintainer approval and carried the write token needed to label PRs
+# from forks). pull_request_target is platform-blocked on fork repositories —
+# 2026-12-02 was the last successful run, 2026-12-03 onward every
+# pull_request_target workflow failed at startup (startup_failure, jobs=[]),
+# while pull_request/push were unaffected. Upstream non-fork repos still run
+# pull_request_target fine, confirming the fork restriction. Switching to
+# pull_request: same-repo PRs (including dependabot) have run pull_request
+# 65 times in this repo, proving it fires without approval here.
+#
+# Security notes, updated to the pull_request context:
+# - actions/labeler only reads the diff file list (it never checks out or
+#   runs PR code), so the job itself executes no untrusted code;
+# - permissions stay minimal (contents: read, pull-requests: write) and no
+#   secrets are referenced;
+# - known functional degradation: under pull_request a fork PR runs with a
+#   read-only token, so external contributors' PRs will not get labels. This
+#   is accepted for opening the repo to external PRs; the current repository
+#   only has the owner's branches and dependabot, where the token keeps
+#   write access, so there is no impact today.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
