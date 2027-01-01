@@ -5,7 +5,7 @@
   "complexity": 2801,
   "desktop-dep": 0,
   "desktop-shell-symbol": 0,
-  "essay": 22713,
+  "essay": 22716,
   "file-size": 177407,
   "function-size": 19915,
   "layering": 3,
@@ -3947,7 +3947,7 @@
    "essay": 9
   },
   "internal/agent/subagent_evidence_pointer_test.go": {
-   "essay": 1
+   "essay": 2
   },
   "internal/agent/subagent_open_trace.go": {
    "essay": 17
@@ -4733,7 +4733,7 @@
    "essay": 4
   },
   "internal/collabinbox/dispatch.go": {
-   "essay": 1
+   "essay": 2
   },
   "internal/collabinbox/dispose.go": {
    "essay": 23
@@ -5406,7 +5406,7 @@
    "essay": 8
   },
   "internal/control/session_selfheal_restart_tl2015_test.go": {
-   "essay": 1
+   "essay": 2
   },
   "internal/control/session_storage_modes_test.go": {
    "essay": 2
