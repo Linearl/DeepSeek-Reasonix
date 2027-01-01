@@ -4,7 +4,6 @@
 package main
 
 import (
-
 	"reasonix/desktop/internal/desktop/botapp"
 )
 
@@ -21,15 +20,3 @@ type botBridgeDeps = botapp.BridgeDeps
 type botEventForwarder = botapp.BotEventForwarder
 
 type botForwardTarget = botapp.ForwardTarget
-
-
-
-
-
-
-
-
-
-
-
-

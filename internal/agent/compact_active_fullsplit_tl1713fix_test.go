@@ -150,7 +150,6 @@ func TestTl1713fixOverflowLaneStillKeepsFewRoundsTurnVerbatim(t *testing.T) {
 	}
 }
 
-
 // tl1713fixMsg builds one message (fixture shorthand).
 func tl1713fixMsg(role provider.Role, content string) provider.Message {
 	return provider.Message{Role: role, Content: content}

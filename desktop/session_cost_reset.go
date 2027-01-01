@@ -14,10 +14,6 @@ import (
 // zeroed state. Token statistics (prompt/completion/cache counters, request
 // counts, elapsed time) are deliberately untouched.
 
-
-
-
-
 // resetCostSnapshot is the pre-reset cost trace (tl1557): nil when the session
 // was already zero so the idempotent rewrite stays unlogged, non-nil with the
 // cleared amount otherwise.

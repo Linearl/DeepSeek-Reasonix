@@ -360,7 +360,7 @@ func (a *Agent) emitCompactionFailed(trigger string, err error) {
 		Trigger: trigger, Pass: int(a.sess.compactionSessionPass.Load()), Outcome: "failed", Attempt: int(attempt), Reason: compactionFailureReason(err),
 		FoldInstalled: a.projectionLiveForCard(), LastSuccessAt: a.sess.lastCompactionSuccessAt.Load(),
 		ErrType: compactionFailureErrType(err), Segments: a.compactionLiveSegmentsSnapshot(),
-		Stats:   stats, SessionStats: a.compactionSessionStatsSnapshot(statsValue(stats)),
+		Stats: stats, SessionStats: a.compactionSessionStatsSnapshot(statsValue(stats)),
 	}})
 	// tl1714: a failed pass now also reaches the notice surface — the failed
 	// card lives in the transcript, but a single failure (empty output, warm
@@ -369,9 +369,9 @@ func (a *Agent) emitCompactionFailed(trigger string, err error) {
 	// (tl1714 定性：非缺陷), not a compaction fault — they stay silent here.
 	if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 		a.svc.sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelWarn,
-			Code: event.NoticeCodeCompactionFailed,
-			Text: "context compaction failed this pass: " + compactionFailureReason(err),
-			Detail: fmt.Sprintf("trigger=%s attempt=%d pass=%d", trigger, int(attempt), int(a.sess.compactionSessionPass.Load())),
+			Code:       event.NoticeCodeCompactionFailed,
+			Text:       "context compaction failed this pass: " + compactionFailureReason(err),
+			Detail:     fmt.Sprintf("trigger=%s attempt=%d pass=%d", trigger, int(attempt), int(a.sess.compactionSessionPass.Load())),
 			Suggestion: "the next pressure check retries automatically; a manual compact forces it now"})
 	}
 	// 任务 1011 检测路 3（运行中压缩连败）：连败达到阈值时发一条用户可见
@@ -468,7 +468,7 @@ func (a *Agent) emitCompactionSucceeded(trigger string, messages int, summary, a
 		SummaryOutputTokens: tele.OutputTokens,
 		DurationMs:          a.compactionLiveElapsedMs(),
 		Stats:               stats, SessionStats: a.compactionSessionStatsSnapshot(statsValue(stats)),
-		SummaryTruncated:    strings.Contains(summary, truncatedDigestTailMarker),
+		SummaryTruncated: strings.Contains(summary, truncatedDigestTailMarker),
 	}})
 }
 

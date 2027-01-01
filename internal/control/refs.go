@@ -21,8 +21,8 @@ import (
 
 	"reasonix/internal/agent"
 	"reasonix/internal/event"
-	"reasonix/internal/fileutil"
 	"reasonix/internal/fileref"
+	"reasonix/internal/fileutil"
 	"reasonix/internal/instruction"
 	"reasonix/internal/proc"
 	"reasonix/internal/provider"

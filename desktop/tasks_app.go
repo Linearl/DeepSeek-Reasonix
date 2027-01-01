@@ -29,14 +29,6 @@ type JobView struct {
 	ParentToolCallID string `json:"parentToolCallId,omitempty"`
 }
 
-
-
-
-
-
-
-
-
 func cancelJobForController(ctrl control.SessionAPI, jobID string) (bool, error) {
 	if ctrl == nil {
 		return false, nil
@@ -48,32 +40,12 @@ func cancelJobForController(ctrl control.SessionAPI, jobID string) (bool, error)
 	return canceller.CancelJob(jobID), nil
 }
 
-
-
-
-
-
-
-
-
-
-
 type taskMonitorTabTarget struct {
 	projectDir  string
 	sessionDir  string
 	sessionPath string
 	sessionID   string
 }
-
-
-
-
-
-
-
-
-
-
 
 func filterTasksBySession(tasks []taskmonitor.TaskSnapshot, sessionID string) []taskmonitor.TaskSnapshot {
 	filtered := make([]taskmonitor.TaskSnapshot, 0, len(tasks))
@@ -84,28 +56,6 @@ func filterTasksBySession(tasks []taskmonitor.TaskSnapshot, sessionID string) []
 	}
 	return filtered
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 type desktopTaskJobKiller struct {
 	app        *App

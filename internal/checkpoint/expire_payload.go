@@ -1,10 +1,10 @@
 package checkpoint
 
 import (
-	"strings"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 func (s *Store) expirePayloadLocked(c *Checkpoint) error {
@@ -37,10 +37,10 @@ func (s *Store) expirePayloadLocked(c *Checkpoint) error {
 	}
 	if s.dir != "" {
 		legacyVisible := filepath.Join(s.dir, fmt.Sprintf("turn-%d.json", c.Turn))
-	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
-	if strings.Contains(legacyVisible, "..") {
-		return fmt.Errorf("invalid path %q: traversal not allowed", legacyVisible)
-	}
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(legacyVisible, "..") {
+			return fmt.Errorf("invalid path %q: traversal not allowed", legacyVisible)
+		}
 		if err := os.Remove(legacyVisible); err != nil && !os.IsNotExist(err) {
 			_ = os.Remove(s.checkpointPath(&expired))
 			return err

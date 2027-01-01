@@ -72,12 +72,6 @@ type acpListenHost struct {
 	closed bool
 }
 
-
-
-
-
-
-
 // acpListenFactory assembles one control.Controller per ACP session the same
 // way the stdio `reasonix acp` command does: boot.Build rooted at the session
 // cwd. See the file comment for why this mirrors internal/cli's acpFactory

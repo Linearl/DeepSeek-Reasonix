@@ -71,12 +71,6 @@ type eventLogMigrationRunView struct {
 // eventLogMigrationRunning 阻止并发点击：两个并行的写批次没有意义且会互相竞争。
 var eventLogMigrationRunning atomic.Bool
 
-
-
-
-
-
-
 // eventLogMigrationRunOne 隔离单会话：共享 API 很小心，但畸形日志仍可能在某层
 // panic，一个坏会话不该带走整批。
 func eventLogMigrationRunOne(ctx context.Context, sessionPath string, mode agent.SessionEventLogMigrationMode) (report *agent.SessionEventLogMigrationReport, err error) {
@@ -89,8 +83,6 @@ func eventLogMigrationRunOne(ctx context.Context, sessionPath string, mode agent
 	}()
 	return agent.MigrateSessionEventLog(ctx, sessionPath, mode)
 }
-
-
 
 func eventLogMigrationProjectsRoot() string {
 	return filepath.Join(config.MemoryUserDir(), "projects")
@@ -246,9 +238,3 @@ func eventLogBackupCleanupScan(root string) ([]eventLogMigrationBackupView, erro
 	})
 	return out, nil
 }
-
-
-
-
-
-

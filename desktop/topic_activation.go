@@ -7,12 +7,9 @@ import (
 
 	"fmt"
 
-
 	"strings"
 
 	"time"
-
-
 )
 
 // topic_activation.go implements the two-phase topic activation used by the
@@ -161,8 +158,6 @@ func newTopicActivationRequestID() string {
 
 // production goes through the async runtime emitter and never blocks a build.
 
-
-
 // supersedePendingTopicActivationLocked invalidates the pending ticketed
 
 // activation, if any, and bumps the activation generation so its background
@@ -185,17 +180,11 @@ func newTopicActivationRequestID() string {
 
 // the pending tab, so its build may legitimately finish.
 
-
-
-
-
 // finishTopicActivation clears the pending marker after a completion ran, but
 
 // only when this activation is still the latest — a newer request's marker
 
 // must survive an older completion's cleanup.
-
-
 
 // StartTopicActivation activates a topic on the single visible conversation
 
@@ -219,8 +208,6 @@ func newTopicActivationRequestID() string {
 
 // deterministically to the last call.
 
-
-
 // runTopicActivationCompletion is phase 2 of a ticketed activation. It waits
 
 // for the tab's in-flight controller build (if any), then — only when the
@@ -230,10 +217,6 @@ func newTopicActivationRequestID() string {
 // and emits the terminal event. Superseded completions return silently; their
 
 // "cancelled" event was already emitted at supersede time.
-
-
-
-
 
 // sanitizedTopicActivationError keeps local paths and lease-holder writer IDs
 
@@ -339,8 +322,6 @@ func tabMetaExtrasFor(tab *WorkspaceTab, root, model string) (tabMetaExtras, boo
 
 // already in flight for this tab. Safe to call from request paths.
 
-
-
 // refreshTabMetaExtras recomputes the expensive Meta fields off-lock (a cheap
 
 // `git rev-parse` plus one config load per refresh is fine in the background),
@@ -350,5 +331,3 @@ func tabMetaExtrasFor(tab *WorkspaceTab, root, model string) (tabMetaExtras, boo
 // frontend on "tab:meta". The tab-identity re-check after the off-lock stretch
 
 // keeps a pruned/replaced tab from receiving another tab's values.
-
-

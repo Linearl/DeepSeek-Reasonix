@@ -15,11 +15,13 @@ import (
 // two-page continuation can be observed on one logical read.
 type pagedEnvelopeReader struct{ pages []tool.ReadResultEnvelope }
 
-func (r *pagedEnvelopeReader) Name() string                                             { return "read_file" }
-func (r *pagedEnvelopeReader) Description() string                                      { return "paged fake reader" }
-func (r *pagedEnvelopeReader) Schema() json.RawMessage                                  { return json.RawMessage(`{"type":"object"}`) }
-func (r *pagedEnvelopeReader) ReadOnly() bool                                           { return true }
-func (r *pagedEnvelopeReader) Execute(context.Context, json.RawMessage) (string, error) { return "", nil }
+func (r *pagedEnvelopeReader) Name() string            { return "read_file" }
+func (r *pagedEnvelopeReader) Description() string     { return "paged fake reader" }
+func (r *pagedEnvelopeReader) Schema() json.RawMessage { return json.RawMessage(`{"type":"object"}`) }
+func (r *pagedEnvelopeReader) ReadOnly() bool          { return true }
+func (r *pagedEnvelopeReader) Execute(context.Context, json.RawMessage) (string, error) {
+	return "", nil
+}
 func (r *pagedEnvelopeReader) ReadEnvelope(context.Context, json.RawMessage, string) (tool.ReadResultEnvelope, bool) {
 	if len(r.pages) == 0 {
 		return tool.ReadResultEnvelope{}, false

@@ -43,10 +43,10 @@ func AppendMissingFileTrashTargets(topicID, dir string, seen map[string]bool, ad
 			continue
 		}
 		path := filepath.Join(dir, transcriptName)
-	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
-	if strings.Contains(path, "..") {
-		continue
-	}
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(path, "..") {
+			continue
+		}
 		// tl2127: "the dir index covers it" only holds for transcripts the scan
 		// can see. An unsaved-dump transcript is deliberately scan-invisible
 		// (store.IsSessionTranscriptName excludes it so it never gets adopted

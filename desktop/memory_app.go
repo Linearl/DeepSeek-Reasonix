@@ -120,12 +120,6 @@ type MemoryView struct {
 // writableScopes are the quick-add targets the panel offers, broad → specific.
 var writableScopes = []memory.Scope{memory.ScopeUser, memory.ScopeProject, memory.ScopeLocal}
 
-
-
-
-
-
-
 func formatMemoryTime(value time.Time) string {
 	if value.IsZero() {
 		return ""
@@ -140,24 +134,6 @@ func emptyMemoryView() MemoryView {
 		LastRecall: MemoryRecallTrace{Hits: []MemoryRecallHit{}},
 	}
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 func memoryFactView(f memory.Memory) MemoryFact {
 	return MemoryFact{
@@ -181,24 +157,6 @@ func memoryRecallTraceView(trace memory.RecallResult) MemoryRecallTrace {
 	}
 	return view
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 // parseScope maps a frontend scope id to a memory.Scope, defaulting to project.
 func parseScope(s string) memory.Scope {

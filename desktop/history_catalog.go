@@ -74,8 +74,6 @@ type HistoryIndexChangedV1 struct {
 	Reason   string   `json:"reason"`
 }
 
-
-
 type HistorySearchPage struct {
 	Items       []HistorySearchHit `json:"items"`
 	NextCursor  string             `json:"nextCursor"`
@@ -150,10 +148,6 @@ func sessionMetaFromCatalog(record sessioncatalog.SessionRecord, current, open b
 		RecoveryCanonical: record.RecoveryCanonical}
 }
 
-
-
-
-
 func decodeHistoryCursor(encoded string) (*historySearchCursor, error) {
 	if strings.TrimSpace(encoded) == "" {
 		return nil, nil
@@ -195,8 +189,6 @@ func desktopHistoryText(messages []provider.Message, candidate historycatalog.Ca
 	}
 }
 
-
-
 func historyTimeMatches(timestamp int64, filter string) bool {
 	if strings.TrimSpace(filter) == "" || filter == "all" {
 		return true
@@ -216,8 +208,6 @@ func historyTimeMatches(timestamp int64, filter string) bool {
 	}
 }
 
-
-
 func desktopHistoryPathWithin(path, root string) bool {
 	absPath, err := filepath.Abs(filepath.Clean(strings.TrimSpace(path)))
 	if err != nil {
@@ -230,5 +220,3 @@ func desktopHistoryPathWithin(path, root string) bool {
 	rel, err := filepath.Rel(absRoot, absPath)
 	return err == nil && (rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))))
 }
-
-

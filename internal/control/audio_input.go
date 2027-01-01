@@ -1,12 +1,12 @@
 package control
 
 import (
-	"strings"
 	"encoding/base64"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"reasonix/internal/config"
 	"reasonix/internal/provider"
@@ -254,10 +254,10 @@ func (c *Controller) audioRefAvailable(r ref, baseDir string) error {
 			return err
 		}
 		absPath, _, ok := resolveAbsRef(r.path, baseDir)
-	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
-	if strings.Contains(absPath, "..") {
-		return fmt.Errorf("invalid path %q: traversal not allowed", absPath)
-	}
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(absPath, "..") {
+			return fmt.Errorf("invalid path %q: traversal not allowed", absPath)
+		}
 		if !ok {
 			return os.ErrNotExist
 		}

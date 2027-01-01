@@ -46,13 +46,3 @@ func desktopStartupSettingsFromConfig(cfg *config.Config) DesktopStartupSettings
 		ConfigWarnings: cfg.LoadWarnings(), ConfigPath: config.UserConfigPath(),
 	}
 }
-
-
-
-
-
-
-
-
-
-

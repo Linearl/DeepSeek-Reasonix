@@ -6,8 +6,6 @@ import (
 	"reasonix/internal/boot"
 )
 
-
-
 func setTabStartupError(tab *WorkspaceTab, err error) bool {
 	if tab == nil {
 		return false
@@ -26,12 +24,6 @@ func clearTabStartupError(tab *WorkspaceTab) {
 	tab.StartupErrLeaseHeld = false
 	tab.ModelApplication.StartupRetry = false
 }
-
-
-
-
-
-
 
 type tabStartupState struct {
 	err              string

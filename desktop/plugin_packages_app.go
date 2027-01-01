@@ -1,7 +1,6 @@
 package main
 
 import (
-
 	"reasonix/internal/command"
 	"reasonix/internal/pluginpkg"
 )
@@ -83,8 +82,6 @@ type PluginMCPServerView struct {
 	AutoStart   bool   `json:"autoStart,omitempty"`
 }
 
-
-
 func decoratePluginCommandConflicts(view *PluginView, commands []command.Command) {
 	if view == nil || !view.Enabled || len(view.CommandDetails) == 0 || len(commands) == 0 {
 		return
@@ -159,17 +156,3 @@ func applyPluginPackageDetails(view *PluginView, pkg pluginpkg.Package, warnings
 		})
 	}
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-

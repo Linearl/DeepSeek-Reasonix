@@ -3,7 +3,6 @@ package main
 import (
 	"reasonix/desktop/internal/desktop/appstate"
 	"time"
-
 )
 
 // noteActivityStatus refreshes a tab's activity timestamp on every status
@@ -25,10 +24,6 @@ func syncRuntimeWorkspaceRootSpelling(tab *WorkspaceTab, projects []desktopProje
 	tab.WorkspaceRoot = projects[i].Root
 	return true
 }
-
-
-
-
 
 func cloneRuntimeTopics(topics []ProjectRuntimeTopic) []ProjectRuntimeTopic {
 	var cloneNode func(ProjectNode) ProjectNode
@@ -52,24 +47,6 @@ func cloneRuntimeTopics(topics []ProjectRuntimeTopic) []ProjectRuntimeTopic {
 	return result
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 const (
 	// topicActivityStatusTTL bounds how long a live spinner status may go
 	// without any turn event before it is treated as orphaned. A flat TTL is
@@ -88,9 +65,3 @@ func liveTopicActivityStatus(status string) bool {
 	}
 	return false
 }
-
-
-
-
-
-

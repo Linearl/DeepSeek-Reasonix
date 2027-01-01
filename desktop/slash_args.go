@@ -1,8 +1,6 @@
 package main
 
-import (
-
-)
+import ()
 
 // SlashArgItem is one sub-command / argument suggestion for the composer's slash
 // menu (the part after the command word). Mirrors the CLI's arg completion via
@@ -20,5 +18,3 @@ type SlashArgsResult struct {
 	Items []SlashArgItem `json:"items"`
 	From  int            `json:"from"`
 }
-
-

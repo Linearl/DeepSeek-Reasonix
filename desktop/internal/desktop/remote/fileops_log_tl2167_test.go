@@ -27,9 +27,9 @@ func captureSlogRemote(t *testing.T) *bytes.Buffer {
 // fakeSink is the minimal EventSink for a Manager that never connects.
 type fakeSink struct{}
 
-func (fakeSink) OnStatus(RemoteConnectionStatusView)                {}
-func (fakeSink) OnForwards(string, []RemoteForwardView)             {}
-func (fakeSink) OnServer(RemoteServerView)                          {}
+func (fakeSink) OnStatus(RemoteConnectionStatusView)    {}
+func (fakeSink) OnForwards(string, []RemoteForwardView) {}
+func (fakeSink) OnServer(RemoteServerView)              {}
 
 func newLoggedManager() *Manager { return NewManager(fakeSink{}) }
 

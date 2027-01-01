@@ -141,10 +141,6 @@ const forkReleaseNotesLimit = 4000
 // mirroring forkCheckSeam.
 var forkListSeam = forkupdate.FetchReleases
 
-
-
-
-
 // forkReleaseUnitMembers lists the members a fork release artifact must carry
 // for the staging publish path: the version-dir whitelist (desktop, CLI,
 // update helper) plus the root launcher.

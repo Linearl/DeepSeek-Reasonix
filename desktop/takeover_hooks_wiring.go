@@ -28,8 +28,16 @@ func (a *App) takeoverHost() *session.TakeoverHost {
 		DiscoverServesForAdopt:  func() []session.TakeoverServeRecord { return discoverLocalTakeoverServesForAdopt() },
 		DiscoverServesForMirror: func() []session.TakeoverServeRecord { return discoverLocalTakeoverServesForMirror() },
 		// test seam 钩子（生产 nil=跳过）。
-		AfterGrantHook:      func() { if hook := takeoverAfterGrantHookForTest; hook != nil { hook() } },
-		AfterAdoptGrantHook: func() { if hook := takeoverAfterAdoptGrantHookForTest; hook != nil { hook() } },
+		AfterGrantHook: func() {
+			if hook := takeoverAfterGrantHookForTest; hook != nil {
+				hook()
+			}
+		},
+		AfterAdoptGrantHook: func() {
+			if hook := takeoverAfterAdoptGrantHookForTest; hook != nil {
+				hook()
+			}
+		},
 		// adopt 栅栏缝（App.mu/runtimeRebuildMu 锁纪律留 begin/commit 壳）。
 		BeginAdopt:  a.beginTakeoverAdopt,
 		CommitAdopt: a.commitTakeoverAdopt,
@@ -45,8 +53,8 @@ func (a *App) takeoverHost() *session.TakeoverHost {
 			}
 			return tab.Sink
 		},
-		SetTabReadOnly:       a.setTabReadOnly,
-		TabAdoptSessionLease: tabAdoptSessionLease,
+		SetTabReadOnly:                 a.setTabReadOnly,
+		TabAdoptSessionLease:           tabAdoptSessionLease,
 		ControllerHasActiveRuntimeWork: controllerHasActiveRuntimeWork,
 		MarkLocalTakeoverSpectator:     a.markLocalTakeoverSpectator,
 		AttachTakeoverMirror:           a.attachTakeoverMirror,

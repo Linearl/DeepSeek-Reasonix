@@ -6,28 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-
-
-
 )
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 func copyLocalPathAs(path, target string) (err error) {
 	src, err := os.Open(path)

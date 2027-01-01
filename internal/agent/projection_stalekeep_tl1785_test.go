@@ -273,7 +273,7 @@ func TestFloorTranscriptVersionUnit(t *testing.T) {
 	}
 	s.Add(provider.Message{Role: provider.RoleUser, Content: "x"})
 	base := s.TranscriptVersion()
-	s.FloorTranscriptVersion(base-1)
+	s.FloorTranscriptVersion(base - 1)
 	if got := s.TranscriptVersion(); got != base {
 		t.Fatalf("lower floor rewound the counter to %d, want %d", got, base)
 	}

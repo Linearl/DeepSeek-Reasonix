@@ -25,8 +25,8 @@ package control
 // boundary.
 
 import (
-	"strings"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"

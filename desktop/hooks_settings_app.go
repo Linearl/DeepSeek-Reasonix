@@ -31,18 +31,6 @@ type HooksSettingsView struct {
 	Events      []string         `json:"events"`
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
 func normalizeHooksScope(scope, projectRoot string) (string, string, string) {
 	if strings.EqualFold(strings.TrimSpace(scope), string(hook.ScopeProject)) {
 		root := strings.TrimSpace(projectRoot)

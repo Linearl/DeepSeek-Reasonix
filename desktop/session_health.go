@@ -44,18 +44,6 @@ var sessionHealthFindings = struct {
 	round  int64
 }{byPath: map[string]SessionHealthFindingView{}}
 
-
-
-
-
-
-
-
-
-
-
-
-
 // SessionVersionGroupView is one multi-head conversation for the 需求 E
 // panel section: the v3 events-log heads with their readings.
 type SessionVersionGroupView struct {
@@ -68,16 +56,6 @@ type SessionVersionGroupView struct {
 	Heads     []agent.SessionHead `json:"heads"`
 }
 
-
-
-
-
-
-
-
-
 // errSelfHealPathInvalid refuses paths outside the known session directories:
 // the heal writes only where sessions live.
 var errSelfHealPathInvalid = errors.New("session path is outside the known session directories")
-
-

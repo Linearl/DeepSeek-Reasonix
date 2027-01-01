@@ -224,5 +224,3 @@ func preRepairScanRoots() []string {
 		filepath.Join(config.MemoryUserDir(), "projects"),
 	}
 }
-
-

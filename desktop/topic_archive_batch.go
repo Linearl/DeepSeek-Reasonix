@@ -33,8 +33,6 @@ type desktopBatchTopicArchiveResult struct {
 	TotalMs   int64                          `json:"totalMs"`
 }
 
-
-
 func batchTopicArchiveFailureItem(topicID string, err error) desktopBatchTopicArchiveItem {
 	// tl1258: the lease-busy family gets the complete per-topic reason (holder
 	// classification, pid, acquire time, next step) — the bare sentinel text

@@ -8,20 +8,6 @@ import (
 	"reasonix/internal/store"
 )
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 type channelSessionRoute struct {
 	channel       string
 	channelLabel  string
@@ -67,18 +53,6 @@ func tabRuntimeSessionDir(tab *WorkspaceTab) string {
 	return tabSessionDir(tab)
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
 // tl1474TrashListWorkers bounds the parallel per-bucket assembly. Bucket reads
 // are small-syscall IO (dir walks, sidecar loads, transcript stats) plus the
 // recovery-coverage proof on first proof per content identity — IO-bound work
@@ -87,10 +61,6 @@ func tabRuntimeSessionDir(tab *WorkspaceTab) string {
 // per-bucket order is re-derived by the deterministic sort below, so assembly
 // order never leaks into the output.
 const tl1474TrashListWorkers = 8
-
-
-
-
 
 // trashedFamilyKey 返回桶 transcript 名的同族归组键(tl1429d2):主线桶=
 // stem 本身;recovery 副本桶=剥掉 -recovery-<16hex> 尾号(嵌套则剥到底)后
@@ -103,10 +73,6 @@ func trashedFamilyKey(key string) (string, bool) {
 	}
 	return strings.TrimSuffix(key, store.SessionTranscriptSuffix), false
 }
-
-
-
-
 
 func applyChannelSessionRoute(meta *SessionMeta, route channelSessionRoute) {
 	if meta == nil {
@@ -205,38 +171,6 @@ func channelDisplayName(provider, domain string) string {
 	}
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 // validateChannelSessionPath 校验 bot/channel 会话路径：channel 会话可能位于
 // 当前 controller 的 session dir（project scope）或全局 session dir
 // （global scope），单 tab 无法同时覆盖两者，因此都放行。
@@ -251,9 +185,3 @@ func validateChannelSessionPath(ctrlDir, path string) (string, string, error) {
 	}
 	return validateSessionPath(ctrlDir, path)
 }
-
-
-
-
-
-

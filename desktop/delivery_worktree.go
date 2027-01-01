@@ -40,14 +40,6 @@ type IsolatedWorktreeOpenResult struct {
 // IsolatedWorktreeOpenResult kept bound for one compatibility version.
 type DeliveryWorktreeOpenResult = IsolatedWorktreeOpenResult
 
-
-
-
-
-
-
-
-
 var (
 	inspectWorktreeMerge  = worktree.InspectMerge
 	mergeWorktreeBack     = worktree.MergeBack
@@ -81,28 +73,6 @@ type CloseMergedWorktreeTabResult struct {
 	Idempotent bool `json:"idempotent"`
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 func mergeActivityActive(status string) bool {
 	switch strings.TrimSpace(status) {
 	case topicStatusThinking, topicStatusStreaming, topicStatusWaitingConfirmation, topicStatusBackgroundJob:
@@ -111,8 +81,6 @@ func mergeActivityActive(status string) bool {
 		return false
 	}
 }
-
-
 
 func canonicalMergeRuntimeRoots(roots ...string) ([]string, error) {
 	seen := map[string]struct{}{}
@@ -135,8 +103,6 @@ func canonicalMergeRuntimeRoots(roots ...string) ([]string, error) {
 	return out, nil
 }
 
-
-
 func canonicalRootOverlapsAny(candidate string, roots []string) bool {
 	for _, root := range roots {
 		if pathWithinCanonicalWorktree(candidate, root) || pathWithinCanonicalWorktree(root, candidate) {
@@ -146,10 +112,6 @@ func canonicalRootOverlapsAny(candidate string, roots []string) bool {
 	return false
 }
 
-
-
-
-
 func mergeRuntimeBlockersError(blockers []worktree.MergeBlocker) error {
 	messages := make([]string, 0, len(blockers))
 	for _, blocker := range blockers {
@@ -157,8 +119,6 @@ func mergeRuntimeBlockersError(blockers []worktree.MergeBlocker) error {
 	}
 	return fmt.Errorf("merge runtime admission blocked: %s", strings.Join(messages, "; "))
 }
-
-
 
 func holdWorktreeMergeLeases(parent context.Context, roots ...string) (func(), error) {
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
@@ -169,8 +129,6 @@ func holdWorktreeMergeLeases(parent context.Context, roots ...string) (func(), e
 	}
 	return func() { release(); cancel() }, nil
 }
-
-
 
 func pathWithinWorktree(path, worktreeRoot string) bool {
 	pathKey := canonicalRuntimeRoot(path)
@@ -247,8 +205,6 @@ func canonicalRuntimeRootErr(root string) (string, error) {
 	return workspacelease.CanonicalWorkspace(probe)
 }
 
-
-
 func pathWithinCanonicalWorktree(pathKey, worktreeKey string) bool {
 	if pathKey == "" || worktreeKey == "" {
 		return false
@@ -259,15 +215,3 @@ func pathWithinCanonicalWorktree(pathKey, worktreeKey string) bool {
 	rel, err := filepath.Rel(worktreeKey, pathKey)
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
-
-
-
-
-
-
-
-
-
-
-
-

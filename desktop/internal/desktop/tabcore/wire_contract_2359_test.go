@@ -38,13 +38,13 @@ import (
 )
 
 const (
-	wire2359TabID     = "tab-2359"
-	wire2359Epoch     = "epoch-2359"
-	wire2359Gen       = uint64(7)
-	wire2359MsgID     = "m-2359"
-	wire2359SubmitID  = "submit-2359"
-	wire2359Text      = "question-2359"
-	wire2359ItemID    = "inbox-2359"
+	wire2359TabID    = "tab-2359"
+	wire2359Epoch    = "epoch-2359"
+	wire2359Gen      = uint64(7)
+	wire2359MsgID    = "m-2359"
+	wire2359SubmitID = "submit-2359"
+	wire2359Text     = "question-2359"
+	wire2359ItemID   = "inbox-2359"
 	// emittedAt 是发送瞬间墙钟（time.Now().UnixMilli()），样例归一到固定正数。
 	wire2359FixedEmittedAt = int64(1750000000000)
 )

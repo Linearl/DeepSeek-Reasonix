@@ -597,10 +597,10 @@ func TestTl2369MergeNoProgressStopsInBudget(t *testing.T) {
 		// after >= before 的无进展判定。
 		bigMerged := strings.Repeat("merged output padding ", 20000) // ≈75K tokens
 		prov := &saturationStubProvider{window: window, maxOutput: 32768, script: []saturationReply{
-			{promptTokens: 30_000, finish: "length"},   // 大组合并：截断且无可用文本
-			{promptTokens: 20_000, finish: "length"},   // 收缩重试：仍截断无文本
-			{promptTokens: 10_000, text: bigMerged},    // 左叶合并成功（超长文本）
-			{promptTokens: 10_000, text: bigMerged},    // 右叶合并成功（超长文本）
+			{promptTokens: 30_000, finish: "length"}, // 大组合并：截断且无可用文本
+			{promptTokens: 20_000, finish: "length"}, // 收缩重试：仍截断无文本
+			{promptTokens: 10_000, text: bigMerged},  // 左叶合并成功（超长文本）
+			{promptTokens: 10_000, text: bigMerged},  // 右叶合并成功（超长文本）
 			{promptTokens: 10_000, text: "SHOULD-NOT-FIRE"},
 		}}
 		a := segmentAgent(t, prov, NewSession("sys"), window)

@@ -203,14 +203,15 @@ func TestTl2132R2PrefixCacheCounters(t *testing.T) {
 }
 
 // TestTl2132R2PrefixCacheSemantics 钉语义保持面：
-//  a. byte-stable（不追加再 load）命中缓存且转录一致；
-//  b. 同尺寸改写（mtime 变）→ 守卫转红 → 全量重放给出新内容；
-//  c. 尾部 replace 记录 → 转录重置为 replace 载荷（与全量重放同语义），
-//     且重置后的 byte-stable load 保持服务同一转录；
-//  d. damaged 尾（撕一行垃圾）→ 返回损坏前有效前缀且 damaged=true；
-//     损坏的扩展不回存（缓存里的前缀仍是损坏前位置，每次 load 重付撕裂
-//     尾的小额解码），直到 heal 换代走全量；
-//  e. 缩文件（轮转/重写）→ miss → 全量重放自愈。
+//
+//	a. byte-stable（不追加再 load）命中缓存且转录一致；
+//	b. 同尺寸改写（mtime 变）→ 守卫转红 → 全量重放给出新内容；
+//	c. 尾部 replace 记录 → 转录重置为 replace 载荷（与全量重放同语义），
+//	   且重置后的 byte-stable load 保持服务同一转录；
+//	d. damaged 尾（撕一行垃圾）→ 返回损坏前有效前缀且 damaged=true；
+//	   损坏的扩展不回存（缓存里的前缀仍是损坏前位置，每次 load 重付撕裂
+//	   尾的小额解码），直到 heal 换代走全量；
+//	e. 缩文件（轮转/重写）→ miss → 全量重放自愈。
 func TestTl2132R2PrefixCacheSemantics(t *testing.T) {
 	t.Setenv("REASONIX_EVENT_LOG_REPLAY_CACHE", "0") // tl2156 合并后本层降级为 tl2169 禁用态回退层——测试该层须关 tl2169
 	dir := t.TempDir()

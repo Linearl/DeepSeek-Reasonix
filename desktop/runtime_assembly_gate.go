@@ -41,8 +41,6 @@ type runtimeAssemblyGate struct {
 
 var runtimeAssemblyGateSingleton = &runtimeAssemblyGate{inflight: map[string]chan struct{}{}}
 
-
-
 // resetRuntimeAssemblyGateForTest empties the gate. Test hygiene only: a test
 // that drops the pool between scenarios must not inherit a stale leader
 // registration or the next same-key build would wait out the full timeout.

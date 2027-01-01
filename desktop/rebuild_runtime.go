@@ -21,10 +21,6 @@ func rebuildTabRuntime(a *App, tab *WorkspaceTab, old *control.Controller, opts 
 	return res, nil
 }
 
-
-
-
-
 // RuntimeDoctorReport is the desktop/Wails view of extension runtime diagnostics.
 type RuntimeDoctorReport struct {
 	Text                  string `json:"text"`
@@ -39,5 +35,3 @@ type RuntimeDoctorReport struct {
 	AdmissionRejected     uint64 `json:"admissionRejected"`
 	RuntimeOwnerFallbacks uint64 `json:"runtimeOwnerFallbacks"`
 }
-
-

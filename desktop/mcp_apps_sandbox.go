@@ -80,8 +80,6 @@ func (s *mcpAppsSandbox) release(token string) (mcpAppBinding, bool) {
 	return binding, ok
 }
 
-
-
 func (o *mcpAppOrigin) relayURL() string {
 	return fmt.Sprintf("http://127.0.0.1:%d/sandbox?nonce=%s", o.listener.Addr().(*net.TCPAddr).Port, o.nonce)
 }

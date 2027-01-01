@@ -35,8 +35,8 @@ func assertChildInheritsProtectedGrants(t *testing.T, child string) {
 	}
 	userSID := tu.User.Sid.String()
 	want := map[string]int{
-		userSID:       0, // current user — must be explicitly present
-		"S-1-5-18":    0, // SYSTEM
+		userSID:        0, // current user — must be explicitly present
+		"S-1-5-18":     0, // SYSTEM
 		"S-1-5-32-544": 0, // Administrators
 	}
 	for i := 0; i < int(acl.AceCount); i++ {

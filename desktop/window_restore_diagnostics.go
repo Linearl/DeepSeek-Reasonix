@@ -65,10 +65,6 @@ func readWindowRestoreState() (windowRestoreState, error) {
 	return state, nil
 }
 
-
-
-
-
 func waitForWindowRestoreConfirmation() bool {
 	ticker := time.NewTicker(windowRestorePollInterval)
 	defer ticker.Stop()
@@ -92,8 +88,6 @@ func awaitWindowRestoreConfirmation(confirmed func() bool, ticks, deadline <-cha
 		}
 	}
 }
-
-
 
 // windowRestoreDiagnosticSample captures point-in-time evidence at a restore
 // timeout (#132): the UI message-loop probe plus the main window's

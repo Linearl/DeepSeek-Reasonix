@@ -1,7 +1,6 @@
 package main
 
 import (
-
 	"reasonix/internal/control"
 	"reasonix/internal/sessioncatalog"
 )
@@ -20,14 +19,6 @@ const (
 	recoveryCopySweepThreshold = 3
 	recoveryCopySweepKeep      = 1
 )
-
-
-
-
-
-
-
-
 
 func recordRecoveryCleanupOutcome(group sessioncatalog.RecoveryGroup, path, outcome string) {
 	anchor := group.CanonicalPath

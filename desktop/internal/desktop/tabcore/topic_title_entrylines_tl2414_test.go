@@ -18,11 +18,10 @@ func TestTopicTitleUserTurnsFromSessionExcludesEntryLines(t *testing.T) {
 	s := agent.NewSession("sys")
 	s.Add(provider.Message{Role: provider.RoleUser, Content: "第一轮普通提问"})
 	s.Add(provider.Message{Role: provider.RoleAssistant, Content: "回答"})
-	s.Add(provider.Message{Role: provider.RoleUser, Content:
-		"{1} [会话指针] 会话「联网调研1」（contact_id: sc_1; topic_id: topic_1）——如需内容请自行用 session_hub 的 tail 动作读取。\n" +
-			"{2} 项目 Global 的分组「1.常用」\n" +
-			"\n" +
-			"关于压缩问题，你可以去找一下 {1}，另外 {2} 里也有相关讨论。再回看 {1}。"})
+	s.Add(provider.Message{Role: provider.RoleUser, Content: "{1} [会话指针] 会话「联网调研1」（contact_id: sc_1; topic_id: topic_1）——如需内容请自行用 session_hub 的 tail 动作读取。\n" +
+		"{2} 项目 Global 的分组「1.常用」\n" +
+		"\n" +
+		"关于压缩问题，你可以去找一下 {1}，另外 {2} 里也有相关讨论。再回看 {1}。"})
 	if err := s.SaveSnapshot(path); err != nil {
 		t.Fatalf("SaveSnapshot: %v", err)
 	}

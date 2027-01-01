@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-
 )
 
 // Screenshot capture bindings for the desktop screenshot button (tl 1087,
@@ -39,10 +38,6 @@ func captureScreenshotTempDir() (string, string, error) {
 	return dir, filepath.Join(dir, fmt.Sprintf("screen-%06d.png", screenshotCaptureSeq)), nil
 }
 
-
-
-
-
 // ScreenCursorMonitor identifies the monitor that currently holds the mouse
 // cursor (tl 1370). Device (a \\.\DISPLAYn name) is the stable identity the
 // overlay's follow loop compares across polls; the geometry rides along for
@@ -54,17 +49,3 @@ type ScreenCursorMonitor struct {
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-

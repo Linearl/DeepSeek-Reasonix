@@ -79,10 +79,6 @@ type RewindResultView struct {
 
 const checkpointFilePreviewLimit = 60
 
-
-
-
-
 func insertCheckpointFilePreview(preview []string, path string, limit int) []string {
 	if limit <= 0 || path == "" {
 		return preview
@@ -104,18 +100,6 @@ func insertCheckpointFilePreview(preview []string, path string, limit int) []str
 	preview[idx] = path
 	return preview
 }
-
-
-
-
-
-
-
-
-
-
-
-
 
 func rewindPlanToView(plan checkpoint.RewindPlan, scope string) RewindPlanView {
 	gaps := make([]string, 0, len(plan.CoverageGaps))

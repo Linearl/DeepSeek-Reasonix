@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-
 	"reasonix/internal/config"
 	"reasonix/internal/skill"
 )
@@ -108,17 +107,7 @@ type SkillRootView struct {
 	Warning    string               `json:"warning,omitempty"`
 }
 
-
-
-
-
-
-
 const skillRootsCacheTTL = 10 * time.Second
-
-
-
-
 
 func skillRootsView() []SkillRootView {
 	cwd, _ := os.Getwd()
@@ -403,22 +392,6 @@ func rootActive(roots []SkillRootView, path string, workspaceRoots ...string) bo
 	}
 	return false
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 func normalizeSkillPath(path string) string {
 	path = strings.TrimSpace(path)

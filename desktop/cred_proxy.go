@@ -262,12 +262,6 @@ func bearerToken(header string) string {
 	return strings.TrimSpace(value)
 }
 
-
-
-
-
-
-
 // credentialProxyModelTokenFor gives each staged model an immutable route.
 // A controller already running with the previous virtual token therefore keeps
 // its old upstream for the whole turn while Serve builds and publishes the new
@@ -353,15 +347,3 @@ func resolveProxyProvider(cfg *config.Config, ref string) (proxyUpstream, error)
 		requestURL: exactURL, headers: entry.Headers, extraBody: entry.ExtraBody, authHeader: entry.AuthHeader,
 	}, nil
 }
-
-
-
-
-
-
-
-
-
-
-
-

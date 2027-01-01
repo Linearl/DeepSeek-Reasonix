@@ -4,7 +4,6 @@ import (
 	"path/filepath"
 	"strings"
 
-
 	"reasonix/internal/config"
 )
 
@@ -44,20 +43,6 @@ type SessionWriteDirsView struct {
 	Active  bool     `json:"active"`
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 // removeUserAllowWriteDir drops dir from the user-level [sandbox] allow_write
 // when it is present there (task 634: the panel's project column must remove
 // the entry from whichever level owns it). No-op when the entry is absent or
@@ -82,10 +67,6 @@ func removeUserAllowWriteDir(dir string) error {
 	}
 	return config.SetUserAllowWrite(kept)
 }
-
-
-
-
 
 func nonNilSlice(s []string) []string {
 	if s == nil {
@@ -138,5 +119,3 @@ func writeDirEqual(a, b string) bool {
 	}
 	return strings.TrimSpace(a) == strings.TrimSpace(b)
 }
-
-

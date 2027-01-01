@@ -25,8 +25,6 @@ type MarkdownImageView struct {
 
 const markdownDataImageMaxEncodedBytes = desktopremote.RemoteMarkdownImageMaxBytes*4/3 + 1024
 
-
-
 func mustURLPath(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -91,8 +89,6 @@ func resolveMarkdownDataImage(source string) MarkdownImageView {
 	}
 	return MarkdownImageView{URL: source, Mime: detected, Size: int64(len(data))}
 }
-
-
 
 func markdownFileSourcePath(source string) (string, error) {
 	// Raw Windows drive/UNC paths are valid Markdown image sources even though

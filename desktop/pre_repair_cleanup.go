@@ -108,10 +108,6 @@ func preRepairBackupLabel(backupDir, stem string) string {
 	return label
 }
 
-
-
-
-
 // pathContainedBy 报告 path 是否位于 root 之内（含相等——备份目录的直接宿主
 // 就是会话目录本身，parent==dir 是合法形态；validateSessionPath 的 rel=="."
 // 排除针对的是「会话文件==目录」这个不可能形态，目录对目录的包含语义里相等
@@ -257,8 +253,6 @@ func rollbackMoves(moves []movedStagedFile) {
 	}
 }
 
-
-
 // PreRepairDeleteView 是单删的裁决回执（tl1658）：删除走没走成、有没有经
 // 短路径中转，以及「回收语义走不通、只剩明示永久删除一条路」的裁决。
 // permanentOnly=true 时目录原样未动、error 为 nil——这不是成功也不是失败，
@@ -278,10 +272,6 @@ type PreRepairDeleteView struct {
 	// Detail 是 permanentOnly 裁决的原始细节（预检拒绝全文，诊断与展示用）。
 	Detail string `json:"detail,omitempty"`
 }
-
-
-
-
 
 // PreRepairCleanupFailure 是批量清理回执的一行拒绝（reason=稳定令牌，前端
 // 三语；detail=原始细节，诊断用）。
@@ -308,10 +298,6 @@ type PreRepairBatchCleanupView struct {
 // preRepairCleanupProgressEvent 前端订阅的批量清理进度事件名（tl1658 现场①：
 // 3.4GB/181 项的批量删除必须有可见进度；eventlog-migration:progress 同一先例）。
 const preRepairCleanupProgressEvent = "pre-repair-cleanup:progress"
-
-
-
-
 
 // preRepairFailureReason 把删除闸的错误映射成回执令牌。
 func preRepairFailureReason(err error) string {

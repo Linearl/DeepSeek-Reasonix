@@ -11,8 +11,6 @@ import (
 // Each method guards on a nil controller so a pre-startup or failed-build call is
 // a no-op, never a panic.
 
-
-
 var errEmptyTurnInput = errors.New("message cannot be empty")
 
 func validateTurnInput(input string) error {
@@ -21,30 +19,6 @@ func validateTurnInput(input string) error {
 	}
 	return nil
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 // InvocationRequest is the Wails-bound form of a composer invocation entity.
 type InvocationRequest struct {
@@ -63,8 +37,6 @@ func controlInvocationRequests(invocations []InvocationRequest) []control.Invoca
 	return out
 }
 
-
-
 func validateInvocationTurnInput(input string, invocations []InvocationRequest) error {
 	// A skill-only turn legitimately has no explicit task: the resolved
 	// invocation content becomes the provider input. Without an invocation,
@@ -74,20 +46,6 @@ func validateInvocationTurnInput(input string, invocations []InvocationRequest) 
 	}
 	return validateTurnInput(input)
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 // controllerFamilyForLog names the controller family for degradation logs
 // WITHOUT deriving any value from the controller: tl1999 (CodeQL
@@ -124,16 +82,6 @@ type CancelTabResult struct {
 	OwnerElsewhere bool   `json:"ownerElsewhere"`
 	NoRunningTurn  bool   `json:"noRunningTurn"`
 }
-
-
-
-
-
-
-
-
-
-
 
 // activeMCPRuntime snapshots the complete target of a Wails MCP action in one
 // critical section. MCP operations may outlive a frontend tab switch; carrying

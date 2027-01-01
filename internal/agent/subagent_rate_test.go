@@ -228,12 +228,12 @@ func TestSubagentProgressEmitsTokensPerSecAndDecays(t *testing.T) {
 }
 
 // TestSubagentProgressAttachJobRateForwardsAndGuardsSharedMerger verifies that:
-//   1. An owned-merger tracker (single background task) forwards sampled tok/s
-//      through jobs.Manager.SetJobRate(job.ID, tps) and surfaces in
-//      RunningForSession even when multiple sessions exist (proving
-//      findJobLocked("", jobID) resolves the sub-agent's job accurately).
-//   2. A shared-merger tracker (fleet child) ignores attachJobRate so one
-//      child cannot hijack a shared merger's rateSink.
+//  1. An owned-merger tracker (single background task) forwards sampled tok/s
+//     through jobs.Manager.SetJobRate(job.ID, tps) and surfaces in
+//     RunningForSession even when multiple sessions exist (proving
+//     findJobLocked("", jobID) resolves the sub-agent's job accurately).
+//  2. A shared-merger tracker (fleet child) ignores attachJobRate so one
+//     child cannot hijack a shared merger's rateSink.
 func TestSubagentProgressAttachJobRateForwardsAndGuardsSharedMerger(t *testing.T) {
 	jm := jobs.NewManager(event.Discard)
 	defer jm.Close()

@@ -2761,75 +2761,75 @@ func (a *App) workspaceMediaMiddleware() func(http.Handler) http.Handler {
 				return
 			}
 
-				var content io.ReadSeeker
-				if entry.memBody != nil {
-					content = bytes.NewReader(entry.memBody)
-				} else {
-					f, err := os.Open(entry.absPath)
-					if err != nil {
-						http.NotFound(w, r)
-						return
-					}
-					defer f.Close()
-					opened, err := f.Stat()
-					if err != nil || entry.identity == nil || !opened.Mode().IsRegular() || !os.SameFile(entry.identity, opened) {
-						http.NotFound(w, r)
-						return
-					}
-					content = f
-					if entry.markdownImage {
-						snapshot, snapshotErr := readValidatedMarkdownImageSnapshot(f, entry.mime, opened.Size())
-						if snapshotErr != nil {
-							if errors.Is(snapshotErr, desktopremote.ErrMarkdownImageTooLarge) {
-								http.Error(w, "markdown image exceeds the decode budget", http.StatusRequestEntityTooLarge)
-							} else {
-								http.Error(w, "markdown image is invalid", http.StatusUnsupportedMediaType)
-							}
-							return
+			var content io.ReadSeeker
+			if entry.memBody != nil {
+				content = bytes.NewReader(entry.memBody)
+			} else {
+				f, err := os.Open(entry.absPath)
+				if err != nil {
+					http.NotFound(w, r)
+					return
+				}
+				defer f.Close()
+				opened, err := f.Stat()
+				if err != nil || entry.identity == nil || !opened.Mode().IsRegular() || !os.SameFile(entry.identity, opened) {
+					http.NotFound(w, r)
+					return
+				}
+				content = f
+				if entry.markdownImage {
+					snapshot, snapshotErr := readValidatedMarkdownImageSnapshot(f, entry.mime, opened.Size())
+					if snapshotErr != nil {
+						if errors.Is(snapshotErr, desktopremote.ErrMarkdownImageTooLarge) {
+							http.Error(w, "markdown image exceeds the decode budget", http.StatusRequestEntityTooLarge)
+						} else {
+							http.Error(w, "markdown image is invalid", http.StatusUnsupportedMediaType)
 						}
-						content = bytes.NewReader(snapshot)
+						return
 					}
+					content = bytes.NewReader(snapshot)
 				}
+			}
 
-				disposition := "inline"
-				contentType := entry.mime
-				if r.URL.Query().Get("download") == "1" {
-					disposition = "attachment"
-					contentType = "application/octet-stream"
-				}
-				w.Header().Set("Content-Type", contentType)
-				// RFC 6266 §4.3 filename* alongside ASCII fallback (filebrowser http/raw.go checklist).
-				dispHeader := mime.FormatMediaType(disposition, map[string]string{"filename": entry.filename})
-				if !strings.Contains(strings.ToLower(dispHeader), "filename*=") {
-					dispHeader += "; filename*=UTF-8''" + url.PathEscape(entry.filename)
-				}
-				w.Header().Set("Content-Disposition", dispHeader)
-				w.Header().Set("X-Content-Type-Options", "nosniff")
-				w.Header().Set("Cache-Control", "private, max-age=600")
-				switch entry.kind {
-				case "image":
-					w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
-					w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
-					w.Header().Set("Referrer-Policy", "no-referrer")
-				case "html":
-					// HTML previews (tl 1110) ride the same token route but must never
-					// carry a script-executing response: the route is same-origin with
-					// the app shell, so a served <script> could reach the parent window.
-					// Defense in depth behind the iframe sandbox attribute: the sandbox
-					// directive forces the document into an opaque origin regardless of
-					// what the embedding iframe declares, so a bug widening the iframe
-					// sandbox still cannot hand the page a same-origin handle on the
-					// app. Inline style/image allowances keep static HTML rendering.
-					w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox")
-					w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
-					w.Header().Set("Referrer-Policy", "no-referrer")
-				default:
-					// PDF, video, and other read-only media previews: forbid script execution.
-					w.Header().Set("Content-Security-Policy", "script-src 'none'")
-					w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
-					w.Header().Set("Referrer-Policy", "no-referrer")
-				}
-				http.ServeContent(w, r, entry.filename, entry.modTime, content)
+			disposition := "inline"
+			contentType := entry.mime
+			if r.URL.Query().Get("download") == "1" {
+				disposition = "attachment"
+				contentType = "application/octet-stream"
+			}
+			w.Header().Set("Content-Type", contentType)
+			// RFC 6266 §4.3 filename* alongside ASCII fallback (filebrowser http/raw.go checklist).
+			dispHeader := mime.FormatMediaType(disposition, map[string]string{"filename": entry.filename})
+			if !strings.Contains(strings.ToLower(dispHeader), "filename*=") {
+				dispHeader += "; filename*=UTF-8''" + url.PathEscape(entry.filename)
+			}
+			w.Header().Set("Content-Disposition", dispHeader)
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Cache-Control", "private, max-age=600")
+			switch entry.kind {
+			case "image":
+				w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+				w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+				w.Header().Set("Referrer-Policy", "no-referrer")
+			case "html":
+				// HTML previews (tl 1110) ride the same token route but must never
+				// carry a script-executing response: the route is same-origin with
+				// the app shell, so a served <script> could reach the parent window.
+				// Defense in depth behind the iframe sandbox attribute: the sandbox
+				// directive forces the document into an opaque origin regardless of
+				// what the embedding iframe declares, so a bug widening the iframe
+				// sandbox still cannot hand the page a same-origin handle on the
+				// app. Inline style/image allowances keep static HTML rendering.
+				w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox")
+				w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+				w.Header().Set("Referrer-Policy", "no-referrer")
+			default:
+				// PDF, video, and other read-only media previews: forbid script execution.
+				w.Header().Set("Content-Security-Policy", "script-src 'none'")
+				w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+				w.Header().Set("Referrer-Policy", "no-referrer")
+			}
+			http.ServeContent(w, r, entry.filename, entry.modTime, content)
 		})
 	}
 }

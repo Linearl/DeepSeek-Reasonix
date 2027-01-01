@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-
 )
 
 // 任务 1064：版本管理面板手动删除分支。
@@ -27,9 +26,3 @@ import (
 // errSessionVersionNotDeletable names the refusal when the panel asks to delete
 // the conversation's current version.
 var errSessionVersionNotDeletable = errors.New("the current version cannot be deleted; switch to another version first")
-
-
-
-
-
-

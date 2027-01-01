@@ -55,8 +55,6 @@ func scrubJankStrings(value any) any {
 	}
 }
 
-
-
 func appendJankLine(path string, line []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err

@@ -127,8 +127,8 @@ type compactionRunFrame struct {
 	segments             []event.CompactionSegment
 	lastSegmentsSnapshot []event.CompactionSegment
 	// tl2370: stage + request accounting. Zero = legacy/single-summary pass.
-	stage string
-	stats event.CompactionRunStats
+	stage     string
+	stats     event.CompactionRunStats
 	lastStats event.CompactionRunStats
 	lastStage string
 }

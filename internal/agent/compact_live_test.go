@@ -452,11 +452,11 @@ func TestEstimateLiveTokensFromRunes(t *testing.T) {
 	}{
 		{-5, 0},
 		{0, 0},
-		{3, 0},   // 0.9 -> 0 (zero-suppression)
-		{4, 1},   // 1.2 -> 1
-		{6, 1},   // 1.8 -> 1
-		{7, 2},   // 2.1 -> 2
-		{10, 3},  // 3.0 -> 3 (no IEEE-754 floor drift)
+		{3, 0},  // 0.9 -> 0 (zero-suppression)
+		{4, 1},  // 1.2 -> 1
+		{6, 1},  // 1.8 -> 1
+		{7, 2},  // 2.1 -> 2
+		{10, 3}, // 3.0 -> 3 (no IEEE-754 floor drift)
 		{100, 30},
 	}
 	for _, tc := range runeCases {

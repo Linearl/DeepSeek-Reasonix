@@ -60,7 +60,3 @@ func labBulkPlanView(plan config.LabBulkPlan, applied []string, executed bool) L
 	}
 	return v
 }
-
-
-
-

@@ -1482,10 +1482,10 @@ func (s *Store) restoreCheckpointBackup(backup []byte) error {
 			return fmt.Errorf("persist restored checkpoint turn %d: %w", c.Turn, err)
 		}
 		counterpart := filepath.Join(s.expiredDir(), fmt.Sprintf("turn-%d.json", c.Turn))
-	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
-	if strings.Contains(counterpart, "..") {
-		continue
-	}
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(counterpart, "..") {
+			continue
+		}
 		if c.ExpiredFilePayload {
 			counterpart = filepath.Join(s.dir, fmt.Sprintf("turn-%d.json", c.Turn))
 		}

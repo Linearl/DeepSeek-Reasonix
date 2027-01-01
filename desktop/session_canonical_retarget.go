@@ -8,8 +8,6 @@ import (
 	"reasonix/internal/topicregistry"
 )
 
-
-
 // openSessionAuthorityVerdict 是打开漏斗一次裁决的完整读数（tl1415h 刀①）。
 // 字段口径对齐取证报告 Q1/Q3 的逐门走查：filed=投影行在册；groupReady=组界定
 // 成立（recoveryTopicHasGroup——它被目录 reconcile 建立，是权威#3 的时序前
@@ -62,8 +60,6 @@ func (v openSessionAuthorityVerdict) logFields(scope, workspaceRoot string) []an
 	return fields
 }
 
-
-
 // topicMatchOwnedByOwner 报告一个候选会话文件是否落在注册表唯一归属的
 // scope 里（tl1208）。归属为 global 时只认 global 目录候选；归属为项目时
 // 认同根项目候选。
@@ -74,28 +70,10 @@ func topicMatchOwnedByOwner(match topicSessionMatch, owner topicregistry.Entry) 
 	return match.scope == "project" && sameProjectRoot(match.workspaceRoot, owner.Root)
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 // openSessionWindowReconcileBudget 是点击打开路径对未就绪目录做按需 reconcile
 // 的超时兜底（tl1415h 刀②，取证报告修复建议②）。var 仅为测试可注入；生产代
 // 码不得改写。
 var openSessionWindowReconcileBudget = 2 * time.Second
-
-
-
-
 
 // sameOpenWindowDir compares two cleaned directory spellings as the same
 // session directory. Windows folds case (the disk real name and the catalog
@@ -107,9 +85,3 @@ func sameOpenWindowDir(left, right string) bool {
 	}
 	return runtime.GOOS == "windows" && strings.EqualFold(left, right)
 }
-
-
-
-
-
-

@@ -27,7 +27,7 @@ type Tool struct {
 	EndedAt           int64                 `json:"endedAt,omitempty"`
 	Partial           bool                  `json:"partial,omitempty"`
 	ArgChars          int                   `json:"argChars,omitempty"`
-	ArgsPreview       string                `json:"argsPreview,omitempty"` // tl1475: bounded head+tail excerpt of still-streaming args; display-only
+	ArgsPreview       string                `json:"argsPreview,omitempty"`  // tl1475: bounded head+tail excerpt of still-streaming args; display-only
 	TokensPerSec      int                   `json:"tokensPerSec,omitempty"` // tl1912 / #9521: sub-agent live streaming rate (tok/s)
 	Refreshed         bool                  `json:"refreshed,omitempty"`
 	ParentID          string                `json:"parentId,omitempty"`

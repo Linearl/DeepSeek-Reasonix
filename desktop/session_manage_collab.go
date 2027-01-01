@@ -223,4 +223,3 @@ func sessionPathInReasonixStorage(sessionPath string) bool {
 	}
 	return sessionBindingWorkspaceRootBlocked(filepath.Dir(sessionPath))
 }
-

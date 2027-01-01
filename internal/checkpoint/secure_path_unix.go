@@ -3,11 +3,11 @@
 package checkpoint
 
 import (
-	"strings"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )

@@ -8,12 +8,6 @@ import (
 	"reasonix/internal/plugin"
 )
 
-
-
-
-
-
-
 var (
 	desktopAuthorizeHTTPMCP        = plugin.AuthorizeHTTPMCP
 	desktopOpenMCPAuthorizationURL = func(a *App, rawURL string) error {
@@ -24,7 +18,3 @@ var (
 		return nil
 	}
 )
-
-
-
-

@@ -1,8 +1,6 @@
 package main
 
-import (
-
-)
+import ()
 
 // OutputStyleOption is one selectable answer style for the lab's 回答风格
 // selector (task 385a): a built-in or a custom .md file that actually loaded.
@@ -37,11 +35,3 @@ type OutputStyleListView struct {
 	// directory" hint (the file-management entry itself is task 385c).
 	Dirs []string `json:"dirs"`
 }
-
-
-
-
-
-
-
-

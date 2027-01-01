@@ -927,10 +927,10 @@ func validateWorkspacePath(root, abs string) error {
 	cur := filepath.Clean(root)
 	for _, part := range splitLocalPath(rel) {
 		cur = filepath.Join(cur, part)
-	// tl2296 path-injection barrier: validator fail-closed on traversal-shaped component (unreachable post workspaceRelative).
-	if strings.Contains(cur, "..") {
-		return fmt.Errorf("invalid path %q: traversal not allowed", cur)
-	}
+		// tl2296 path-injection barrier: validator fail-closed on traversal-shaped component (unreachable post workspaceRelative).
+		if strings.Contains(cur, "..") {
+			return fmt.Errorf("invalid path %q: traversal not allowed", cur)
+		}
 		info, statErr := os.Lstat(cur)
 		if os.IsNotExist(statErr) {
 			return nil

@@ -1,7 +1,6 @@
 package main
 
-import (
-)
+import ()
 
 // PromptAnswerView is the Wails-safe union for all interactive cards.
 type PromptAnswerView struct {
@@ -20,19 +19,3 @@ type PromptIdentityView struct {
 	RuntimeEpoch string `json:"runtimeEpoch,omitempty"`
 	Kind         string `json:"kind"`
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

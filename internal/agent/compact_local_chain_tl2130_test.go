@@ -58,7 +58,7 @@ func tl2130ContentsIn(msgs []provider.Message, needles ...string) bool {
 }
 
 // tl2130CorruptNewestSummaryPrefix 把投影体里最新一条摘要的前缀改写
-//（isCompactionSummary 前缀判据失守=「最新摘要识别失败」的构造形态）。
+// （isCompactionSummary 前缀判据失守=「最新摘要识别失败」的构造形态）。
 func tl2130CorruptNewestSummaryPrefix(t *testing.T, a *Agent) {
 	t.Helper()
 	a.sess.compactionMu.Lock()
@@ -265,7 +265,7 @@ func TestTl2130T5LegalToplineReorganizesWholeChain(t *testing.T) {
 }
 
 // 验收6（红②绿面）：最新摘要识别失败（前缀改写）→ 局部道 **decline**
-//（fail closed，拒因带 summary-recognition-failure），不安装任何笔记——
+// （fail closed，拒因带 summary-recognition-failure），不安装任何笔记——
 // 禁静默用错起点。现状（无守护）会从更老锚起折、把未识别笔记当原文吞进
 // 新笔记=红。
 func TestTl2130RecognitionFailureDeclinesLocalFold(t *testing.T) {

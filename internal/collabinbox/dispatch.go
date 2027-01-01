@@ -12,16 +12,17 @@ import (
 // 收件箱 threadId 回信链），零内存态——重启后四态与历史仍在（验收④）。
 //
 // 映射（判定顺序即优先级，一行只落一态）：
-//   已拒绝 DispatchRefused  —— 回执 outcome 是终局拒绝（refused_* 三类 /
-//     ignored_admission 准入终局否决 / open_retry_exhausted 打开重试耗尽）。
-//   已回信 DispatchReplied  —— 收件库存在 threadId == 本消息 ID 的信（回信
-//     链判定，任务 194 的 thread 语义）。回信优先于投递态：已注入但对方回了，
-//     人类关心的是「回了」。
-//   进行中 DispatchInFlight —— 回执 injected（对方上下文已收到、尚未回信）或
-//     failed_retrying（投递失败仍在重试，非终局）。
-//   等待   DispatchWaiting  —— 无回执（还没赶上第一次 pump）或
-//     queued_followup（降级排队，尚未落地）。诚实缺席：没有回执就显示等待，
-//     绝不猜成别的态。
+//
+//	已拒绝 DispatchRefused  —— 回执 outcome 是终局拒绝（refused_* 三类 /
+//	  ignored_admission 准入终局否决 / open_retry_exhausted 打开重试耗尽）。
+//	已回信 DispatchReplied  —— 收件库存在 threadId == 本消息 ID 的信（回信
+//	  链判定，任务 194 的 thread 语义）。回信优先于投递态：已注入但对方回了，
+//	  人类关心的是「回了」。
+//	进行中 DispatchInFlight —— 回执 injected（对方上下文已收到、尚未回信）或
+//	  failed_retrying（投递失败仍在重试，非终局）。
+//	等待   DispatchWaiting  —— 无回执（还没赶上第一次 pump）或
+//	  queued_followup（降级排队，尚未落地）。诚实缺席：没有回执就显示等待，
+//	  绝不猜成别的态。
 const (
 	DispatchWaiting  = "waiting"
 	DispatchInFlight = "in_flight"

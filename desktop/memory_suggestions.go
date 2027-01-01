@@ -75,10 +75,6 @@ type workflowCategory struct {
 	Steps       []string
 }
 
-
-
-
-
 func emptyMemorySuggestionsView() MemorySuggestionsView {
 	return MemorySuggestionsView{
 		Memories:    []MemorySuggestion{},
@@ -86,14 +82,6 @@ func emptyMemorySuggestionsView() MemorySuggestionsView {
 		GeneratedAt: time.Now().UTC().Format(time.RFC3339),
 	}
 }
-
-
-
-
-
-
-
-
 
 func loadSuggestionSessions(dir string, limit int) []suggestionSession {
 	if strings.TrimSpace(dir) == "" || limit <= 0 {

@@ -48,7 +48,7 @@ func TestSwitchTraceMergesFiveSegmentsOneLine(t *testing.T) {
 		"assemble_ms=89",
 		"viewport_ms=5",
 		"runtime_ms=56",
-		"save_ms=46",       // snapshot 12 + write 34
+		"save_ms=46", // snapshot 12 + write 34
 		"save_snapshot_ms=12",
 		"save_write_ms=34",
 		"send_ready_lag_ms=42",

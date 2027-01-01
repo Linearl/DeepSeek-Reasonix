@@ -5,8 +5,6 @@ import (
 	"time"
 )
 
-
-
 // logSlowSetActiveTab is the backend half of the tab-switch timing family
 // (tab_timing.go): the frontend stage probes only cover the WebView side, so
 // the 1050ms SetActiveTab behind issue #37 had no desktop.log trace to answer
@@ -25,5 +23,3 @@ func logSlowSetActiveTab(start time.Time, tabID, path string, snapshotMs, saveMs
 		"total_ms", total.Milliseconds(),
 		"snapshot_ms", snapshotMs, "save_ms", saveMs)
 }
-
-

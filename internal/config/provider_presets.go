@@ -135,12 +135,12 @@ var (
 	stepfunAPIModels       = []string{"step-3.7-flash", "step-3.5-flash", "step-3.5-flash-2603"}
 	stepfunAPIVisionModels = []string{"step-3.7-flash"}
 
-	legacyOpenCodeGoModels          = []string{"glm-5.2", "glm-5.1", "kimi-k2.7-code", "kimi-k2.6", "deepseek-v4-pro", "deepseek-v4-flash", "mimo-v2.5-pro", "mimo-v2.5"}
-	preVisionOpenCodeGoModels       = []string{"glm-5.3", "glm-5.2", "glm-5.1", "kimi-k3", "kimi-k2.7-code", "kimi-k2.6", "deepseek-v4-pro", "deepseek-v4-flash", "mimo-v2.5-pro", "mimo-v2.5", "hy3"}
-	preVisionOpenCodeGoVisionModels = []string{"kimi-k3"}
-	opencodeGoModels                = provider.OpenCodeGoModelIDs(provider.OpenCodeGoRouteChat)
-	opencodeGoVisionModels          = provider.OpenCodeGoVisionModelIDs(provider.OpenCodeGoRouteChat)
-	opencodeZenAnthropicModels      = []string{"claude-sonnet-4-6", "claude-opus-4-8", "claude-haiku-4-5", "qwen3.6-plus", "qwen3.5-plus"}
+	legacyOpenCodeGoModels           = []string{"glm-5.2", "glm-5.1", "kimi-k2.7-code", "kimi-k2.6", "deepseek-v4-pro", "deepseek-v4-flash", "mimo-v2.5-pro", "mimo-v2.5"}
+	preVisionOpenCodeGoModels        = []string{"glm-5.3", "glm-5.2", "glm-5.1", "kimi-k3", "kimi-k2.7-code", "kimi-k2.6", "deepseek-v4-pro", "deepseek-v4-flash", "mimo-v2.5-pro", "mimo-v2.5", "hy3"}
+	preVisionOpenCodeGoVisionModels  = []string{"kimi-k3"}
+	opencodeGoModels                 = provider.OpenCodeGoModelIDs(provider.OpenCodeGoRouteChat)
+	opencodeGoVisionModels           = provider.OpenCodeGoVisionModelIDs(provider.OpenCodeGoRouteChat)
+	opencodeZenAnthropicModels       = []string{"claude-sonnet-4-6", "claude-opus-4-8", "claude-haiku-4-5", "qwen3.6-plus", "qwen3.5-plus"}
 	opencodeZenAnthropicVisionModels = []string{"claude-sonnet-4-6", "claude-opus-4-8", "claude-haiku-4-5"}
 
 	novitaModels      = []string{"zai-org/glm-5.2", "moonshotai/kimi-k2.7-code", "minimax/minimax-m3", "deepseek/deepseek-v4-pro", "deepseek/deepseek-v4.1-flash", "qwen/qwen3.7-max", "qwen/qwen3.8-max", "zai-org/glm-5.4"}
@@ -1007,10 +1007,10 @@ var curatedProviderPresets = []ProviderPreset{
 		Description: "Vercel AI Gateway via Anthropic-compatible Messages API.",
 		KeyEnv:      "AI_GATEWAY_API_KEY",
 		Entries: []ProviderEntry{{
-			Name:          "vercel-ai-gateway",
-			Kind:          "anthropic",
-			BaseURL:       "https://ai-gateway.vercel.sh",
-			Models:        vercelModels,
+			Name:    "vercel-ai-gateway",
+			Kind:    "anthropic",
+			BaseURL: "https://ai-gateway.vercel.sh",
+			Models:  vercelModels,
 			// tl2608: kimi-k2.7-code is not in the Vercel gateway catalog; k3 is.
 			VisionModels:  []string{"anthropic/claude-sonnet-4.6", "anthropic/claude-opus-4.8", "openai/gpt-5.4", "openai/gpt-5.4-pro", "moonshotai/kimi-k3"},
 			Default:       "anthropic/claude-sonnet-4.6",
@@ -1053,9 +1053,9 @@ var curatedProviderPresets = []ProviderPreset{
 		Description: "Kilo Code gateway OpenAI-compatible endpoint.",
 		KeyEnv:      "KILOCODE_API_KEY",
 		Entries: []ProviderEntry{{
-			Name:      "kilocode",
-			Kind:      "openai",
-			BaseURL:   "https://api.kilo.ai/api/gateway",
+			Name:    "kilocode",
+			Kind:    "openai",
+			BaseURL: "https://api.kilo.ai/api/gateway",
 			// tl2608: kilo/auto is gone; the auto-router ids are kilo-auto/* (kilo.ai docs).
 			Models:    []string{"kilo-auto/frontier", "kilo-auto/balanced", "kilo-auto/efficient", "kilo-auto/small", "kilo-auto/free"},
 			Default:   "kilo-auto/frontier",

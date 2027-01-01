@@ -21,34 +21,6 @@ type (
 	ThemeImportResult   = theme.ThemeImportResult
 )
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 // themeAssetMiddleware 喂 wails Middleware 选项——**刻意不做成 App 导出方法**
 // （tl2009 合并随件）：Wails 会为每个导出 App 方法生成前端绑定，而
 // func(http.Handler) http.Handler 不是 JSON 可序列化形态，生成出来的

@@ -34,5 +34,3 @@ func reconcileRemovedMCPAuthentication(name string, roots []string) error {
 	}
 	return errors.Join(cleanupErrors...)
 }
-
-

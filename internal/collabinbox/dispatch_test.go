@@ -192,7 +192,7 @@ func TestSentDispatchLimitAndTruncation(t *testing.T) {
 	store, mail := fixtureStore(t)
 	for i := 0; i < 5; i++ {
 		sendFixture(t, mail, sessioncollab.MailMessage{
-			From: "sc_alice", To: "sc_bob", Body: "m", At: int64(1000+i),
+			From: "sc_alice", To: "sc_bob", Body: "m", At: int64(1000 + i),
 		})
 	}
 	snap, err := store.SentDispatch(context.Background(), 3)

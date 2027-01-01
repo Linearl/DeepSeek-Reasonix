@@ -19,9 +19,7 @@ package main
 // 活宿主健康闸（合并只增不改，快照装载 fail-closed 已拦损坏日志；健康闸的
 // 职责是删除保护，合并不是删除）。
 
-import (
-
-)
+import ()
 
 // PreRepairMergeView 是合并回执：接回多少条、合并后主线条数（「合并后历史
 // 可查」的对屏核对数）。merged=false = 主线已包含备份全部历史（幂等出口）。
@@ -61,9 +59,3 @@ type preRepairMergeTargetRefusal struct {
 	reasonCode string
 	err        error
 }
-
-
-
-
-
-

@@ -47,7 +47,3 @@ var sessionRemovalMuWaitBudget = 5 * time.Second
 // sessionRemovalMuPollInterval paces the bounded mutex wait the same way the
 // terminal archive paces its gate waits.
 const sessionRemovalMuPollInterval = 25 * time.Millisecond
-
-
-
-

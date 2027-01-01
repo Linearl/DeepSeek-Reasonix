@@ -1,8 +1,6 @@
 package main
 
-import (
-
-)
+import ()
 
 // preferLiveSessionPath chooses which session a topic row should open.
 // A live runtime wins over ordinary catalog rows (RepresentativePath,
@@ -30,21 +28,3 @@ func preferLiveSessionPath(requested, live string, ordinary ...string) string {
 	}
 	return requested
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

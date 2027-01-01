@@ -19,14 +19,6 @@ func sessionTempFromController(ctrl control.SessionAPI) *sessiontemp.Manager {
 	return c.SessionTemp()
 }
 
-
-
-
-
-
-
-
-
 // sessionDirForSnapshot mirrors tabSessionDir for callers that hold a
 // tabRuntimeSnapshot instead of reading the live tab.
 func sessionDirForSnapshot(s tabRuntimeSnapshot) string {
@@ -55,19 +47,11 @@ func ctrlDurableSnapshot(ctrl control.SessionAPI) error {
 	return ctrl.Snapshot()
 }
 
-
-
 // durableSnapshotController is the optional capability for action-time and
 // teardown saves: those must land a real write even when a durable snapshot
 // just landed, because the caller is about to mutate, rebind, or discard the
 // controller state the transcript is about to outlive.
 type durableSnapshotController interface{ SnapshotDurable() error }
-
-
-
-
-
-
 
 // snapshotInternalErrorMarkers flag Go-internal error texts that must never
 // reach the chat notice verbatim (tl1317 P3). The full error stays in the
@@ -88,10 +72,6 @@ func snapshotUserNoticeReason(err error) string {
 	}
 	return text
 }
-
-
-
-
 
 func safeControllerWorkspaceRoot(ctrl control.SessionAPI) (root string, ok bool) {
 	if ctrl == nil {
@@ -118,5 +98,3 @@ func safeControllerSessionDir(ctrl control.SessionAPI) (dir string, ok bool) {
 	}()
 	return ctrl.SessionDir(), true
 }
-
-

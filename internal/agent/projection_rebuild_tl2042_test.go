@@ -146,10 +146,10 @@ func TestTL2042GrowthFoldStartsFreshRecallBudget(t *testing.T) {
 	canonical, version := a.sess.conversation.snapshotMessagesVersion()
 	a.sess.compactionMu.Lock()
 	a.sess.compactionState = CompactionState{
-		SchemaVersion:    compactionStateSchemaCurrent,
-		Generation:       4,
+		SchemaVersion:     compactionStateSchemaCurrent,
+		Generation:        4,
 		TranscriptVersion: version,
-		Recall:           &RecallLedger{Generation: 4, SpentTokens: 777, FoldAnchor: "stale-anchor-of-the-old-fold"},
+		Recall:            &RecallLedger{Generation: 4, SpentTokens: 777, FoldAnchor: "stale-anchor-of-the-old-fold"},
 		Projection: ContextProjection{
 			Messages:          []provider.Message{formatSummaryMessage(SummaryKindFull, "old digest")},
 			CoveredCount:      3,

@@ -482,9 +482,3 @@ func (w *autopilotResumeWatchdog) fire(tabID, reason string) {
 	}
 	w.mu.Unlock()
 }
-
-
-
-
-
-

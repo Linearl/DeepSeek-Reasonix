@@ -21,16 +21,9 @@ package main
 
 import (
 	"errors"
-
 )
 
 var (
 	errChannelAttachmentEmpty   = errors.New("channel attachment path is empty")
 	errChannelAttachmentOutside = errors.New("channel attachment path is outside the global workspace attachments")
 )
-
-
-
-
-
-

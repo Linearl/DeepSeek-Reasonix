@@ -48,10 +48,10 @@ func TestTL1859FourChainsUseRootOnlyKeyWiring(t *testing.T) {
 	// （h.AcquireRuntimeAssemblyForRoot(...)/h.StoreRuntimeAssemblyForRoot(...)），
 	// 归一化构造点留根 effort_wiring.go 转发（runtimeAssemblyKeyForTab）。
 	chains := map[string]string{
-		"tabs.go":                       "runtimeAssemblyKeyForTab(root)",
-		"app_model.go":                  "runtimeAssemblyKeyForTab(snap.WorkspaceRoot)",
-		"effort_wiring.go":              "runtimeAssemblyKeyForTab(workspaceRoot)",
-		"app_session_rebind.go":         "runtimeAssemblyKeyForTab(root)",
+		"tabs.go":               "runtimeAssemblyKeyForTab(root)",
+		"app_model.go":          "runtimeAssemblyKeyForTab(snap.WorkspaceRoot)",
+		"effort_wiring.go":      "runtimeAssemblyKeyForTab(workspaceRoot)",
+		"app_session_rebind.go": "runtimeAssemblyKeyForTab(root)",
 	}
 	for _, file := range []string{"tabs.go", "app_model.go", "effort_wiring.go", "app_session_rebind.go"} {
 		src, err := os.ReadFile(file)

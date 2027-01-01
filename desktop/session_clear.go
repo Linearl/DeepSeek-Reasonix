@@ -24,11 +24,3 @@ func initClearedPins(path string, newCtrl, oldCtrl control.SessionAPI, tab *Work
 	}
 	return nil
 }
-
-
-
-
-
-
-
-

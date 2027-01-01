@@ -154,5 +154,3 @@ func (r *Registry) ApplyRuntimeSnapshot(conn RuntimeConnection, states map[strin
 		}
 	}
 }
-
-

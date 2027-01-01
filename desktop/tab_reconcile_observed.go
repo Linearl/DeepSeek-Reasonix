@@ -2,7 +2,6 @@ package main
 
 import (
 	"time"
-
 )
 
 // Task 889: the observed reconcile twins (extracted from tabs.go, pure move
@@ -23,13 +22,3 @@ type reconcileObservation struct {
 	// the tab's own session path without probing (no memo, no walk, no apply).
 	stale bool
 }
-
-
-
-
-
-
-
-
-
-

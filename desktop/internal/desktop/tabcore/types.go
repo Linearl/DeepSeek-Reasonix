@@ -24,8 +24,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"reasonix/desktop/internal/desktop/appruntime"
 	"reasonix/desktop/internal/desktop/applog"
+	"reasonix/desktop/internal/desktop/appruntime"
 	"reasonix/desktop/internal/desktop/silenttrace"
 	"reasonix/internal/agent"
 	"reasonix/internal/fileutil"
@@ -2472,9 +2472,9 @@ type TurnTraceRecord struct {
 
 	// GoCounted（tl1980）：本回合的 Go 摘要已并入进程级趋势累计面——重复
 	// TurnDone（tl1979r2 双落形态）不重复计趋势。不进 telemetry 快照。
-	GoCounted bool `json:"-"`
-	FenceDrops   int64 `json:"fenceDrops,omitempty"`   // stream-fence 丢弃
-	ReplaySkips  int64 `json:"replaySkips,omitempty"`  // replay 已渲染跳过
+	GoCounted   bool  `json:"-"`
+	FenceDrops  int64 `json:"fenceDrops,omitempty"`  // stream-fence 丢弃
+	ReplaySkips int64 `json:"replaySkips,omitempty"` // replay 已渲染跳过
 }
 
 type DesktopTabsFile struct {

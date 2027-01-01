@@ -1,7 +1,6 @@
 package main
 
-import (
-)
+import ()
 
 // tl1479 — the capsule's bash output detail reads its data here. The agent's
 // tail path (jobs.Manager.OutputForSession, bash_output) is incremental and
@@ -18,5 +17,3 @@ type JobOutputView struct {
 	Status string `json:"status"`
 	Found  bool   `json:"found"`
 }
-
-

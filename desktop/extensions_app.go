@@ -47,11 +47,3 @@ func extensionActionsForCtrl(ctrl control.SessionAPI) []ExtensionActionView {
 	}
 	return out
 }
-
-
-
-
-
-
-
-

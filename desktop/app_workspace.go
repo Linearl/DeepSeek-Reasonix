@@ -4,10 +4,6 @@ import (
 	"path/filepath"
 )
 
-
-
-
-
 func migrateLegacyWorkspacesIntoProjects() {
 	legacy := loadWorkspaces()
 	if len(legacy) == 0 {
@@ -49,11 +45,3 @@ func tabWorkspaceNameForScope(scope, cwd string) string {
 	}
 	return workspaceName(cwd)
 }
-
-
-
-
-
-
-
-

@@ -20,8 +20,8 @@ type foldProjectionInstall struct {
 	// tl2017 (B leg): the fold region's view-coordinate end and the view kind
 	// at plan time — the flush-time rebase re-derives covered/bodySuffix with
 	// projectionCoverageForFold against the refreshed view snapshot.
-	foldStart                               int
-	onProjection                            bool
+	foldStart    int
+	onProjection bool
 	// tl2367: transcriptVersion 与投影版本/代次、计划 canonical 构成 CAS 计划身份，
 	// 全程不刷新（旧行为刷新身份=两份刷新快照互证）。currentCanonical/Version 承载
 	// rebase 重导所对快照（nil/0=未 rebase）。

@@ -4,7 +4,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
 )
 
 type gitStatusEntry struct {
@@ -37,12 +36,6 @@ var workspaceGitBranchCache = struct {
 }{entries: map[string]workspaceGitBranchCacheEntry{}}
 
 var workspaceGitBranchForMetaProbe = workspaceGitBranch
-
-
-
-
-
-
 
 func refreshWorkspaceGitBranchForMeta(key, base string) {
 	branch := ""
@@ -89,10 +82,6 @@ func workspaceGitBranch(base string) string {
 	return "@" + short
 }
 
-
-
-
-
 type GitCommitView struct {
 	Hash    string `json:"hash"`
 	Author  string `json:"author"`
@@ -104,7 +93,3 @@ type GitCommitDetailView struct {
 	Diff  *string  `json:"diff,omitempty"`
 	Files []string `json:"files,omitempty"`
 }
-
-
-
-

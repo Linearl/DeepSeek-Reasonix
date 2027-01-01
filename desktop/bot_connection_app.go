@@ -63,16 +63,6 @@ type botInstallSession struct {
 	Weixin     *weixin.LoginSession
 }
 
-
-
-
-
-
-
-
-
-
-
 // dingtalkRuntimeConnection 返回第一个启用的钉钉 connection 与运行时 id。
 func dingtalkRuntimeConnection(connections []config.BotConnectionConfig) (config.BotConnectionConfig, string, bool) {
 	for _, conn := range connections {
@@ -236,14 +226,6 @@ func safeBotReportValue(s string) string {
 	return s
 }
 
-
-
-
-
-
-
-
-
 func firstSessionRemoteID(mappings []config.BotConnectionSessionMapping) string {
 	for _, mapping := range mappings {
 		if strings.TrimSpace(mapping.RemoteID) != "" {
@@ -252,8 +234,6 @@ func firstSessionRemoteID(mappings []config.BotConnectionSessionMapping) string 
 	}
 	return ""
 }
-
-
 
 func normalizeBotInstallTarget(provider, domain string) (string, string) {
 	provider = strings.ToLower(strings.TrimSpace(provider))

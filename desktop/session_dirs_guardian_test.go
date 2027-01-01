@@ -109,12 +109,12 @@ func TestIsSessionShapedFileNameStaysScanTight(t *testing.T) {
 		// 泄漏条目时物理随家族进回收桶，e746256bda94 先例），但列表收录面必须
 		// 保持排除（下一断言）——双分类边界同 guardian 先例。
 		"unsaved-mimo-v2.6-flash-20261208T223825.unsaved-dump.jsonl": true,
-		"20261024.session.events.jsonl":          false,
-		"20261024.session.guardian.events.jsonl": false,
-		"notes.txt":                              false,
-		"20261024.session.repairlog.jsonl":       false,
-		"20261024.session.Turns.jsonl":           false,
-		"20261024.session.conflicts.jsonl":       false,
+		"20261024.session.events.jsonl":                              false,
+		"20261024.session.guardian.events.jsonl":                     false,
+		"notes.txt":                                                  false,
+		"20261024.session.repairlog.jsonl":                           false,
+		"20261024.session.Turns.jsonl":                               false,
+		"20261024.session.conflicts.jsonl":                           false,
 	}
 	for name, want := range cases {
 		if got := isSessionShapedFileName(name); got != want {

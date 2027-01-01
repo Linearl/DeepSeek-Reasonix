@@ -79,10 +79,6 @@ func modelSettingsIssue(code string, err error) ModelSettingsIssue {
 	return ModelSettingsIssue{Code: code, Message: secrets.RedactCredentials(err.Error())}
 }
 
-
-
-
-
 func applyModelSettingsChange(c *config.Config, change ModelSettingsChange, result *ModelSettingsResult) error {
 	switch change.Kind {
 	case "preference":
@@ -318,7 +314,3 @@ func modelSettingsKey(change ModelSettingsChange) string {
 	}
 	return *change.Key
 }
-
-
-
-

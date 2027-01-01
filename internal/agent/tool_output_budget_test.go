@@ -61,7 +61,7 @@ func TestToolOutputBudgetTiers(t *testing.T) {
 }
 
 // 三阈值×截断/不截断：每档各构造一例恰好低于预算（原样直通）与一例超预算
-//（截断发生）。equal 预算字节必须原样直通。
+// （截断发生）。equal 预算字节必须原样直通。
 func TestTieredTruncationBoundaries(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -197,7 +197,7 @@ func TestSmallResultsPassUnchangedAcrossTiers(t *testing.T) {
 }
 
 // 全局上界钉：任何工具任何档位，截断后的模型可见输出都不超过全局上界
-//（maxToolOutputBytes = 关键档）， CACHE_GUARD 合同依赖此上界。
+// （maxToolOutputBytes = 关键档）， CACHE_GUARD 合同依赖此上界。
 func TestTruncatedOutputNeverExceedsGlobalBound(t *testing.T) {
 	in := strings.Repeat("z", 512*1024)
 	for _, toolName := range []string{"bash", "read_file", "bash_output", "use_capability", "grep"} {

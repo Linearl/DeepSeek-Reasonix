@@ -2,7 +2,6 @@ package main
 
 import (
 	"strings"
-
 )
 
 // Fork first-launch notice (task 670, user instruction 20261009).
@@ -55,9 +54,3 @@ func forkNoticeShouldShow(enabled, muted bool, lastVersion, runningVersion strin
 	}
 	return lastVersion != version
 }
-
-
-
-
-
-

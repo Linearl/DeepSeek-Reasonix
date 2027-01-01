@@ -32,7 +32,3 @@ func pendingCardView(c pendingcards.Card) PendingCardView {
 		Outcome:   c.Outcome,
 	}
 }
-
-
-
-

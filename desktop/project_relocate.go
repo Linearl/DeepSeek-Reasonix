@@ -1,15 +1,6 @@
 package main
 
-import (
-
-
-)
-
-
-
-
-
-
+import ()
 
 // replacePathInList rewrites one root inside a path list, preserving order and every
 // entry that does not match. It reports whether anything changed.

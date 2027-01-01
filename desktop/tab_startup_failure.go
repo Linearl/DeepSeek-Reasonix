@@ -20,12 +20,6 @@ type tabsSaveRequest struct {
 	version  uint64
 }
 
-
-
-
-
-
-
 func persistedActiveTabID(entries []desktopTabEntry, activeID string) string {
 	for _, entry := range entries {
 		if entry.ID == activeID {

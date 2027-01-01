@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"reasonix/internal/config"
-	"reasonix/internal/plannedexit"
 	"reasonix/internal/installlayout"
+	"reasonix/internal/plannedexit"
 )
 
 // Version switching between already-published versions (task 210).

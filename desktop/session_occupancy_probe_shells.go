@@ -8,5 +8,3 @@ import "reasonix/desktop/internal/desktop/session"
 // session path); Detail carries the same English sentence the refusal would
 // render, so an older frontend can fall back to it unchanged.
 type SessionOccupancyInfo = session.SessionOccupancyInfo
-
-

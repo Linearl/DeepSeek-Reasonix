@@ -206,7 +206,7 @@ func TestTl2366CanonicalRecoveryKeepsGraftedOriginalsWhenSidecarMissing(t *testi
 
 // 组4 反例：先让侧车迁移成功一次（republish），再删侧车 → canonical 恢复。
 // 主记录 covered 声明从未被 graft 更新，差值推导必须与第一次恢复同构
-//（迁移没有累加、重复冷启结果一致）。
+// （迁移没有累加、重复冷启结果一致）。
 func TestTl2366CanonicalRecoveryAfterMigrationThenSidecarLoss(t *testing.T) {
 	dir := t.TempDir()
 	mainPath := seedTl2366FoldedMain(t, dir, "topic")
@@ -409,7 +409,7 @@ func TestTl2366PreTl2366GraftSampleRefused(t *testing.T) {
 }
 
 // 对照：从未前插的会话（无事件痕迹+无声明行）→ canonical 恢复照常工作
-//（删侧车自愈现状路径不得被历史样本门误伤）。
+// （删侧车自愈现状路径不得被历史样本门误伤）。
 func TestTl2366PurePrependFreeSessionStillRecovers(t *testing.T) {
 	dir := t.TempDir()
 	mainPath := seedTl2366FoldedMain(t, dir, "topic")
@@ -583,7 +583,7 @@ func TestTl2366LargeScaleRecoveryStaysWithinSafetyLine(t *testing.T) {
 		s.Add(provider.Message{Role: provider.RoleUser, Content: fmt.Sprintf("rxbig%03d ", i) + strings.Repeat("word ", 40000)})
 	}
 	summaryText := strings.Repeat("digest line with lots of detail ", 2200) // ≈80KB ≈2 万 token
-	s.Add(formatSummaryMessageCovered(SummaryKindFull, summaryText, 63))   // sys+62
+	s.Add(formatSummaryMessageCovered(SummaryKindFull, summaryText, 63))    // sys+62
 	for i := 62; i < 68; i++ {
 		s.Add(provider.Message{Role: provider.RoleUser, Content: fmt.Sprintf("rxbig%03d ", i) + strings.Repeat("word ", 40000)})
 	}

@@ -15,10 +15,6 @@ const sessionHeadLineageState = "heads"
 // cleanup retires it; the writer that forked it seconds ago may still be on it.
 var sessionHeadQuietPeriod = time.Minute
 
-
-
-
-
 func topicRecordForLineage(topic sessioncatalog.TopicRecord, selectedPath string) (sessioncatalog.SessionRecord, bool) {
 	want := selectedPath
 	if sessioncatalog.PathIdentityKey(want) == "" {
@@ -31,10 +27,6 @@ func topicRecordForLineage(topic sessioncatalog.TopicRecord, selectedPath string
 	}
 	return sessioncatalog.SessionRecord{}, false
 }
-
-
-
-
 
 // mergeHeadLineage folds the heads of a log into the file lineage of the same
 // conversation. The log's own file row gives way to its heads; the selected
@@ -74,12 +66,6 @@ func unixMilliOrZero(at time.Time) int64 {
 	return at.UnixMilli()
 }
 
-
-
-
-
-
-
 func retireCoveredHead(path string, head agent.SessionHead, result *RecoveryCleanupResult) (string, string) {
 	// tl1280: the schema-2 retire marker left with the write-path slow lane;
 	// a head row is a leftover the catalog no longer produces.
@@ -88,5 +74,3 @@ func retireCoveredHead(path string, head agent.SessionHead, result *RecoveryClea
 	result.Moved++
 	return "retired", ""
 }
-
-

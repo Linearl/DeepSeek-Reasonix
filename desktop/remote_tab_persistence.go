@@ -39,5 +39,3 @@ func singleSurfaceTabsFile(f desktopTabsFile) desktopTabsFile {
 	chosen := f.RemoteTabs[0]
 	return desktopTabsFile{ActiveTab: chosen.ID, RemoteTabs: []desktopRemoteTabEntry{chosen}, RemoteTabOrder: []string{chosen.ID}, TabOrder: []string{chosen.ID}}
 }
-
-

@@ -1,7 +1,6 @@
 package main
 
-import (
-)
+import ()
 
 // UnfiledInputView is one checkpoint-recovered prompt that never entered the
 // transcript (task 1023 phase 0). Strictly read-only: the desktop only reads
@@ -26,7 +25,3 @@ type UnfiledInputView struct {
 	// with no field on the wire.
 	Class string `json:"class,omitempty"`
 }
-
-
-
-

@@ -15,8 +15,8 @@ const fileAllAccess = 0x001F01FF
 
 // Well-known SIDs for the two non-user grantees of the protected DACL.
 const (
-	systemSID = "S-1-5-18"      // SYSTEM
-	adminSID  = "S-1-5-32-544"  // Administrators
+	systemSID = "S-1-5-18"     // SYSTEM
+	adminSID  = "S-1-5-32-544" // Administrators
 )
 
 // status is the on-disk inspection result. ok reports whether the object

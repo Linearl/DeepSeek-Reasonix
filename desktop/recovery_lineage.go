@@ -57,14 +57,6 @@ type SessionVersionStateView struct {
 	Lineage           RecoveryLineageView `json:"lineage"`
 }
 
-
-
-
-
-
-
-
-
 // preferredGroupMemberPathOfGroup resolves the explicit preference at filing
 // level: the member the catalog filed as preferred (RecoveryPreferred is
 // digest-validated at reconcile time via agent.RecoveryPreferenceCurrent) or
@@ -81,8 +73,6 @@ func preferredGroupMemberPathOfGroup(topic sessioncatalog.TopicRecord, groupID s
 	}
 	return ""
 }
-
-
 
 type RecoveryCleanupRequest struct {
 	Scope         string `json:"scope"`
@@ -114,10 +104,6 @@ type RecoveryCleanupResult struct {
 	DryRun   bool                  `json:"dryRun"`
 	Items    []RecoveryCleanupItem `json:"items"`
 }
-
-
-
-
 
 func recordRecoveryLineageClassification(selectedPath string, view RecoveryLineageView) {
 	outcome := ""
@@ -215,10 +201,6 @@ func recoveryLineageIsCovered(view RecoveryLineageView) bool {
 	}
 	return true
 }
-
-
-
-
 
 func recoveryCleanupCanonical(topic sessioncatalog.TopicRecord) (canonical, rootID string) {
 	for _, record := range topic.Sessions {

@@ -43,8 +43,6 @@ type ProjectTreeReloadResult struct {
 	ReconciledDirs    int      `json:"reconciledDirs"`
 }
 
-
-
 // reloadScopeMatchesRef reports whether a registration entry belongs to the
 // reloaded scope. Global reloads sweep only global entries; a project reload
 // sweeps only that project's entries.

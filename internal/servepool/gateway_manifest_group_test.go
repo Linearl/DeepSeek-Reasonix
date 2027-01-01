@@ -127,8 +127,8 @@ func TestManifestCarriesProjectGroupTitles(t *testing.T) {
 		byRoot[r.Root] = r
 	}
 	want := map[string]string{
-		`C:\tl2266-alpha`: "工作项目",   // catalog reference resolves to the title
-		`C:\tl2266-beta`:  "冷项目",     // second group, same mechanics
+		`C:\tl2266-alpha`: "工作项目",        // catalog reference resolves to the title
+		`C:\tl2266-beta`:  "冷项目",         // second group, same mechanics
 		`C:\tl2266-gamma`: "dangling-id", // dangling reference keeps the raw id
 		`C:\tl2266-delta`: "",            // unfiled control: empty, key still present
 	}

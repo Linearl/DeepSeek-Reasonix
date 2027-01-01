@@ -1,6 +1,5 @@
 package main
 
-
 // MCPCapabilityView is one row of the four-layer MCP capability matrix shown
 // in the MCP panel: what this desktop declares and what live sessions
 // negotiated.
@@ -16,5 +15,3 @@ type MCPCapabilityMatrixView struct {
 	Views       []MCPCapabilityView `json:"views"`
 	HostProfile string              `json:"hostProfile"`
 }
-
-

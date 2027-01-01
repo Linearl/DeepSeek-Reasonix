@@ -13,13 +13,13 @@ package main
 // 不是死局。本进程名下的全部状态才是终局的清场范围。
 
 import (
-	"strings"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -96,14 +96,6 @@ func terminalFallbackReason(err error) string {
 		return "archive refused"
 	}
 }
-
-
-
-
-
-
-
-
 
 // trashSessionArtifactsTerminal is the guard-less terminal trash: mutual
 // exclusion yields to "the archive must succeed" — a guard that still cannot
@@ -185,10 +177,10 @@ func removeSessionOwnedResidue(sessionPath, key string) {
 	}
 	removed, blocked := 0, 0
 	tear := func(path string, kind string) {
-	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
-	if strings.Contains(path, "..") {
-		return
-	}
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(path, "..") {
+			return
+		}
 		if path == "" {
 			return
 		}

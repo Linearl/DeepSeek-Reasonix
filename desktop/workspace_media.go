@@ -39,9 +39,9 @@ type mediaTokenStore struct {
 }
 
 const (
-	mediaTokenMax             = 256
-	remoteMediaPoolMaxBytes   = 32 * 1024 * 1024 // 32 MiB hard LRU cap for in-memory remote media
-	remoteMediaTokenTTL       = 5 * time.Minute
+	mediaTokenMax           = 256
+	remoteMediaPoolMaxBytes = 32 * 1024 * 1024 // 32 MiB hard LRU cap for in-memory remote media
+	remoteMediaTokenTTL     = 5 * time.Minute
 )
 
 func newMediaTokenStore() *mediaTokenStore {
@@ -227,7 +227,3 @@ func (s *mediaTokenStore) get(token string) *mediaTokenEntry {
 	}
 	return e
 }
-
-
-
-

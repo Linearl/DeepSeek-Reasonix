@@ -1,11 +1,5 @@
 package main
 
-
-
-
-
-
-
 type trayLabels struct {
 	openTitle   string
 	openTooltip string

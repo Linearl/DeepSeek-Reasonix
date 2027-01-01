@@ -1,8 +1,6 @@
 package main
 
-import (
-
-)
+import ()
 
 // 任务 1368 线2：版本副本面板的「删除选中对话」——整对话级清除。
 //
@@ -35,5 +33,3 @@ type DeleteConversationReport struct {
 	// .trash alongside their sidecars.
 	CopiesArchived int `json:"copiesArchived"`
 }
-
-

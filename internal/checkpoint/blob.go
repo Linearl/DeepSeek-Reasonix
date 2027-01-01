@@ -1,12 +1,12 @@
 package checkpoint
 
 import (
-	"strings"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"reasonix/internal/fileutil"
