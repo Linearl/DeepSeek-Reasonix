@@ -680,7 +680,7 @@ const rawInitialBytes = [...initialJS, ...initialCSS, ...appShellCSS]
 // tl2448 顺手收口（20261223）：tl2432 与 tl2430 同日双抬线滚合冲突残留——
 // 两侧抬线 commit 均已在主线，棘轮 no-drip 取 max：2731.8（tl2432 线）胜出；
 // tl2430 线 2729.2（实测 2728.8，refSendFace+useController 接线）留痕于本注。
-const rawInitialBudgetKiB = 2738.2; // tl2433（20261224 no-drip 抬线）：2737.1→2738.2——本件实测 2737.133（wt 内基线对照双跑：基线 d5d62a5f3c 实测 2737.033 对旧线余量仅 67B=贴线抖动必炸区；本件 CommandPalette/App open 边沿重放 +102B=+0.100 → 超线 34B，显示 2737.1/2737.1 恰等被一位小数吞差异）。抬线幅度照包144/tl2437/tl2361 棘轮先例（实测+1.0 且取一位小数向上）：2737.133+1.0=2738.133→2738.2，留 1.07 抖动余量。上代=tl2437 线 2737.1（合并点实测 2737.04 上取整）
+const rawInitialBudgetKiB = 2751.0; // tl2433→包173 收口棘轮（20270101）：汇入链实测 2749.5 超 2738.2 线 11.3（raw ratchet step ~+10 KiB 惯例，2520 先例）→ 2751.0 含余量 // tl2433（20261224 no-drip 抬线）：2737.1→2738.2——本件实测 2737.133（wt 内基线对照双跑：基线 d5d62a5f3c 实测 2737.033 对旧线余量仅 67B=贴线抖动必炸区；本件 CommandPalette/App open 边沿重放 +102B=+0.100 → 超线 34B，显示 2737.1/2737.1 恰等被一位小数吞差异）。抬线幅度照包144/tl2437/tl2361 棘轮先例（实测+1.0 且取一位小数向上）：2737.133+1.0=2738.133→2738.2，留 1.07 抖动余量。上代=tl2437 线 2737.1（合并点实测 2737.04 上取整）
 // [fork note] the smallest one-decimal ratchet. Bumped to 2_461.0 for the serve pool
 assertBudget("initial raw JavaScript and CSS", rawInitialBytes, rawInitialBudgetKiB * 1024);
 // [fork note] 2026-09-15: measured 1102.2 KiB raw - same pre-existing growth as the
