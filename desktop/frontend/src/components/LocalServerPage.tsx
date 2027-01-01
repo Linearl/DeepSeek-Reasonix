@@ -479,6 +479,9 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
            label 热区 ≥44×44 CSS px。 */
         .lsp-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
         .lsp-card { margin-bottom: 0; }
+        /* tl2563 一期：网关卡变体——左缘状态条随运行态着色（状态行 data-on 驱动）。 */
+        .lsp-card--gateway { border-left: 3px solid var(--border, rgba(128,128,128,.35)); }
+        .lsp-card--gateway:has(.lsp-card__status[data-on="true"]) { border-left-color: var(--ok, #2e9e5b); }
         .lsp-card__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
         .lsp-card__copy { min-width: 0; flex: 1 1 auto; }
         .lsp-card__copy .settings-section__header { margin-bottom: 0; }
