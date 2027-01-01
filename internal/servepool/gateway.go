@@ -605,9 +605,8 @@ func (g *Gateway) handleSessionTarget(w http.ResponseWriter, r *http.Request, id
 	if !read && !virtualSessionOpRoute(r.Method, tail) && !(r.Method == http.MethodPost && tail == "effort") {
 		return false
 	}
-	q, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		http.Error(w, "malformed session query", http.StatusBadRequest)
+	q, valid := g.sessionSettingsQuery(w, r, tail)
+	if !valid {
 		return true
 	}
 	if !q.Has("session") && !hasSettingsBinding(q) {

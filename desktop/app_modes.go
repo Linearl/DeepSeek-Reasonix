@@ -153,6 +153,7 @@ func (a *App) SetModeForTab(tabID, mode string) []string {
 		a.mu.Unlock()
 		return nil
 	}
+	rotateApprovalRevision(tab)
 	tab.Mode = normalized
 	tab.ToolApprovalMode = normalizeToolApprovalMode(tab.ToolApprovalMode)
 	if tabModeHasAutoApproveTools(normalized) {
@@ -276,20 +277,20 @@ func setLocalComposerProfile(a *App, tab *WorkspaceTab, collaborationMode string
 		toolApprovalMode = normalizeToolApprovalMode(*approval)
 	}
 
-	a.mu.Lock()
-	if owner != nil && !owner.matchesTabLocked(a) {
-		a.mu.Unlock()
-		return []string{}, errVirtualBindingChanged
+	if owner != nil && collaborationMode == "autopilot" {
+		return startGatewayAutopilot(a, owner, approval, goal)
 	}
-	if a.tabs[tab.ID] != tab {
+	a.mu.Lock()
+	if err := acceptPolicyWriteLocked(a, tab, owner); err != nil {
 		a.mu.Unlock()
-		return []string{}, fmt.Errorf("tab is no longer available")
+		return nil, err
 	}
 	tab.ToolApprovalMode = toolApprovalMode
 	// Task 325 reverse linkage: a composer profile that would pair autopilot
 	// with a non-yolo approval posture turns autopilot off instead (same
 	// fail-closed direction as SetToolApprovalModeForTab).
 	autopilotClosed := closeAutopilotForOffYolo(tab, toolApprovalMode)
+	exitRemote := owner != nil && collaborationMode == "normal" && closeAutopilotForTier(tab)
 	if goal != "" {
 		tab.Goal = goal
 		tab.Mode = tabModeFromAxes(false, toolApprovalMode == control.ToolApprovalYolo)
@@ -308,6 +309,9 @@ func setLocalComposerProfile(a *App, tab *WorkspaceTab, collaborationMode string
 		// tl1795: the tab-side reverse linkage cleared tab.Autopilot; the live
 		// controller must drop its construction-time autopilot posture in the
 		// same switch, or the ask chain keeps the unattended timers armed.
+		dropAutopilotLivePosture(ctrl)
+	}
+	if exitRemote {
 		dropAutopilotLivePosture(ctrl)
 	}
 	if ctrl != nil {
@@ -344,6 +348,7 @@ func (a *App) SetCollaborationModeForTab(tabID, mode string) {
 		a.mu.Unlock()
 		return
 	}
+	rotateApprovalRevision(tab)
 	// Task 465 two-axis matrix: dim-2 switches seed the autopilot fields from
 	// the tab's current values; the task-544 auto-continue switch rides along
 	// (tl2362) — the autopilot branch re-judges via gateRestoredAutopilotDefaults.
@@ -723,13 +728,9 @@ func (a *App) setToolApprovalModeForTabInner(tab *WorkspaceTab, mode string, tie
 		return nil, errVirtualBindingChanged
 	}
 	a.mu.Lock()
-	if owner != nil && !owner.matchesTabLocked(a) {
+	if err := acceptPolicyWriteLocked(a, tab, owner); err != nil {
 		a.mu.Unlock()
-		return nil, errVirtualBindingChanged
-	}
-	if a.tabs[tab.ID] != tab {
-		a.mu.Unlock()
-		return nil, fmt.Errorf("tab is no longer available")
+		return nil, err
 	}
 	// Task 806 (P2): capture the before state for the switch log below — the
 	// 2026-10-12 ask 事故的唯一悬案就是"用户从哪条入口把模式切成了什么"无法

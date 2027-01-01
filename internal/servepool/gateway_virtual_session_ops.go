@@ -89,7 +89,28 @@ func (g *Gateway) virtualSessionGateConsult(w http.ResponseWriter, path, op stri
 }
 
 func hasSettingsBinding(q url.Values) bool {
-	return q.Has("expectedTabId") || q.Has("expectedBindVersion")
+	return q.Has("expectedTabId") || q.Has("expectedBindVersion") ||
+		q.Has("expectedApprovalRevision") || q.Has("expectedModelRef")
+}
+
+// A desktop-backed gateway can resolve an unbound request to a different
+// conversation, even when the path looks unchanged after A -> B -> A.
+// Refuse old policy writers before resolving the front tab or forwarding.
+// A standalone project serve with no desktop still owns its own policy.
+func (g *Gateway) sessionSettingsQuery(w http.ResponseWriter, r *http.Request, op string) (url.Values, bool) {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		http.Error(w, "malformed session query", http.StatusBadRequest)
+		return nil, false
+	}
+	if r.Method == http.MethodPost && (op == "tool-approval-mode" || op == "composer-profile") &&
+		(g.virtualSessionGate != nil || g.tabBridge != nil) && !hasSettingsBinding(q) {
+		writeJSONStatus(w, http.StatusConflict, map[string]string{
+			"error": "approval changes require the original desktop binding; update the phone client", "code": "missing_target_identity",
+		})
+		return nil, false
+	}
+	return q, true
 }
 
 // Only the desktop can verify a tab generation. Never let a bound write

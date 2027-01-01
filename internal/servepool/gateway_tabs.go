@@ -57,14 +57,19 @@ type TabListEntry struct {
 	// ProjectID is the serve-pool id for the tab's workspace root ("global"
 	// for global-scope tabs; empty when the root is not registered in the
 	// pool — the tab still lists, history just cannot be proxied by pool id).
-	ProjectID     string `json:"projectId,omitempty"`
-	WorkspaceRoot string `json:"workspaceRoot,omitempty"`
-	Scope         string `json:"scope,omitempty"`    // "project" | "global"
-	ModelRef      string `json:"modelRef,omitempty"` // exact session ref, independent of the project default
-	Effort        string `json:"effort,omitempty"`
-	ApprovalMode  string `json:"approvalMode,omitempty"`
-	SettingsBound bool   `json:"settingsBound"` // session + expectedTabId + expectedBindVersion can target this controller
-	TopicID       string `json:"topicId,omitempty"`
+	ProjectID         string `json:"projectId,omitempty"`
+	WorkspaceRoot     string `json:"workspaceRoot,omitempty"`
+	Scope             string `json:"scope,omitempty"`    // "project" | "global"
+	ModelRef          string `json:"modelRef,omitempty"` // exact session ref, independent of the project default
+	Effort            string `json:"effort,omitempty"`
+	ApprovalMode      string `json:"approvalMode,omitempty"`
+	SettingsBound     bool   `json:"settingsBound"`              // session + expectedTabId + expectedBindVersion can target this controller
+	SettingsProtocol  int    `json:"settingsProtocol,omitempty"` // v2 enforces inbox expectations and conditional policy writes
+	ApprovalRevision  string `json:"approvalRevision,omitempty"`
+	EffortState       string `json:"effortState,omitempty"`
+	CollaborationMode string `json:"collaborationMode,omitempty"`
+	Autopilot         bool   `json:"autopilot"`
+	TopicID           string `json:"topicId,omitempty"`
 	// SessionName is the transcript base name (path minus dir and .jsonl) —
 	// the same name serve's /sessions rows carry, so GC can join tab rows
 	// with full-session browsing rows.

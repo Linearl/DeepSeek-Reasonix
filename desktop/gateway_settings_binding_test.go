@@ -45,7 +45,7 @@ func TestGatewayProjectSettingsTL2644(t *testing.T) {
 		if !ok || entry.ProjectID == "" || entry.SettingsBound != (id == "selected") {
 			t.Fatalf("project %s has no accurate binding", id)
 		}
-		query := settingsQueryTL2644(entry.SessionPath, entry.TabID, entry.BindVersion)
+		query := settingsQueryTL2644(entry.SessionPath, entry.TabID, entry.BindVersion) + "&expectedApprovalRevision=" + entry.ApprovalRevision
 		req := httptest.NewRequest(http.MethodPost, "/p/"+entry.ProjectID+"/composer-profile?"+query,
 			strings.NewReader(`{"collaborationMode":"plan","toolApprovalMode":"auto"}`))
 		req.Header.Set("Authorization", "Bearer test")
@@ -71,7 +71,7 @@ func TestGatewayDelayedApprovalTL2644(t *testing.T) {
 	tab := f.tab
 	path := f.ctrl.SessionPath()
 	tab.Ready, tab.SessionPath = true, path
-	delayed := settingsQueryTL2644(path, tab.ID, tabsRowWireTL2514(t, a, tab.ID))
+	delayed := settingsQueryTL2644(path, tab.ID, tabsRowWireTL2514(t, a, tab.ID)) + "&expectedApprovalRevision=" + settingsRowTL2644(t, a, tab.ID)["approvalRevision"].(string)
 	for _, next := range []string{filepath.Join(filepath.Dir(path), "b.jsonl"), path} {
 		tab.SessionPath = next
 		tab.SessionGeneration++
@@ -118,7 +118,7 @@ func TestGatewaySettingsBindingTL2644(t *testing.T) {
 		t.Error("stale settings mutated the target")
 	}
 	for _, level := range []string{"high", "auto"} {
-		handled, status, _, payload := gateCallTL2531(a, path, "submit", query, `{"input":"/effort `+level+`"}`)
+		handled, status, _, payload := gateCallTL2531(a, path, "submit", query+"&expectedModelRef=prov-a%2Fmodel-a1", `{"input":"/effort `+level+`"}`)
 		if !handled || status != http.StatusNoContent {
 			t.Fatalf("effort %s: %v %d %s", level, handled, status, payload)
 		}

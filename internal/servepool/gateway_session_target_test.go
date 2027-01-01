@@ -71,12 +71,19 @@ func TestGatewayBoundSettingsTL2644(t *testing.T) {
 			} {
 				for _, query := range []string{session, session + "&" + binding} {
 					rec := post(scope, tc.op, query, tc.body)
+					if query == session && (tc.op == "tool-approval-mode" || tc.op == "composer-profile") {
+						if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "missing_target_identity") {
+							t.Errorf("policy without original binding reached target: %d %s", rec.Code, rec.Body)
+						}
+						continue
+					}
 					if rec.Code != http.StatusAccepted || rec.Body.String() != tc.op+":"+tc.body {
 						t.Errorf("%s gate = %d %s", tc.op, rec.Code, rec.Body)
 					}
 				}
 			}
-			if calls != 8 || forwarded.Load() != before {
+			// Four bound requests and only the two legacy non-policy writes.
+			if calls != 6 || forwarded.Load() != before {
 				t.Errorf("held session: gate calls=%d, forwards=%d", calls, forwarded.Load()-before)
 			}
 			for _, body := range []string{`{"input":"ordinary turn"}`, `{"input":"/efforthigh"}`, `{"input":"/model p/m"}`} {
@@ -92,7 +99,7 @@ func TestGatewayBoundSettingsTL2644(t *testing.T) {
 					t.Errorf("invalid identity reached handler: %d %s", rec.Code, rec.Body)
 				}
 			}
-			if calls != 8 {
+			if calls != 6 {
 				t.Errorf("malformed target reached desktop: calls=%d", calls)
 			}
 			if rec := post(scope, "effort", session+"&"+binding, `{"level":"high"}`); rec.Code != http.StatusBadRequest {
@@ -101,7 +108,7 @@ func TestGatewayBoundSettingsTL2644(t *testing.T) {
 			if scope == id {
 				body := `{"input":"ordinary turn"}`
 				rec := post(scope, "submit", session, body)
-				if rec.Code != http.StatusOK || rec.Body.String() != body || calls != 8 {
+				if rec.Code != http.StatusOK || rec.Body.String() != body || calls != 6 {
 					t.Errorf("non-setting submit intercepted: calls=%d status=%d body=%s", calls, rec.Code, rec.Body)
 				}
 				before++
@@ -110,7 +117,7 @@ func TestGatewayBoundSettingsTL2644(t *testing.T) {
 			if scope == id {
 				body := `{"input":"/effort high"}`
 				rec := post(scope, "submit", session, body)
-				if rec.Code != http.StatusOK || rec.Body.String() != body || calls != 9 {
+				if rec.Code != http.StatusOK || rec.Body.String() != body || calls != 7 {
 					t.Errorf("unheld legacy fallback: calls=%d status=%d body=%s", calls, rec.Code, rec.Body)
 				}
 				before++
