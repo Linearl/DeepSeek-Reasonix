@@ -30,7 +30,10 @@
   display: flex;
   flex-direction: column;
   max-width: calc(100vw - 16px);
-  max-height: min(280px, calc(100dvh - 24px));
+  /* tl2654: 320px holds the tasklist status filter at its full 9 options
+   * (9 × 32px option + 8px list padding = 296px) without a scrollbar; the
+   * 100dvh clamp keeps oversized catalogs inside small windows. */
+  max-height: min(320px, calc(100dvh - 24px));
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);

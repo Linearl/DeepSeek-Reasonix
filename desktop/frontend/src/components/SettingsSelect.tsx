@@ -34,11 +34,17 @@ type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "value" | "onChange" 
   searchPlaceholder?: string;
   emptyLabel?: string;
   selectedLabel?: string;
+  /** tl2654: menu placement passthrough (AnchoredPopover). Default "flip"
+   * keeps the settings-pages behavior pinned by settings-select-flip.test.tsx;
+   * callers whose anchors sit in scroll-constrained panels (tasklist filter
+   * row) pass "bottom" so the menu opens downward deterministically instead of
+   * trusting the browser's native-select popup direction heuristics. */
+  placement?: "auto" | "bottom" | "flip";
 };
 
 /** One compact selection surface for settings, including searchable model catalogs. */
 export function SettingsSelect({ value, onValueChange, children, options, searchPlaceholder, emptyLabel,
-  selectedLabel, className = "", disabled, name, onKeyDown, ...buttonProps }: Props) {
+  selectedLabel, className = "", disabled, name, onKeyDown, placement = "flip", ...buttonProps }: Props) {
   const id = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -111,7 +117,7 @@ export function SettingsSelect({ value, onValueChange, children, options, search
       <ChevronDown size={14} aria-hidden="true" />
     </button>
     <AnchoredPopover open={open && !disabled} anchorRef={triggerRef} onClose={() => setOpen(false)}
-      className="settings-select-menu" placement="flip" offset={4}
+      className="settings-select-menu" placement={placement} offset={4}
       style={{ width: triggerRef.current?.getBoundingClientRect().width }}>
       {searchPlaceholder && <div className="settings-select-menu__search"><input autoFocus value={query}
         role="combobox" aria-expanded="true" aria-controls={`${id}-list`} aria-activedescendant={activeID}
