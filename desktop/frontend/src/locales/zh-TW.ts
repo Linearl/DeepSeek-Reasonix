@@ -2373,7 +2373,7 @@ export const zhTW: Record<DictKey, string> = {
 "settings.goalBudgetConfirm.on": "開",
 "settings.goalBudgetConfirm.off": "關",
 "settings.goalTokenBudgetM": "目標模式預設預算（兆 token）",
-"settings.goalTokenBudgetMHint": "目標模式預算彈窗的預填值，也是心跳無人值守目標循環的 token 上限（goal_token_budget）。單位為兆 token（M）：2 = 2,000,000（預設）。介面按兆顯示與編輯，配置鍵保持裸 token 語義，既有手寫值無需遷移；留空/未設定即跟隨預設 2M。變更對未來會話生效。",
+"settings.goalTokenBudgetMHint": "單位為兆 token（M）：2 = 2,000,000（預設）。目標模式預算彈窗的預填值，也是心跳無人值守目標循環的 token 上限（goal_token_budget）。介面按兆顯示與編輯，配置鍵保持裸 token 語義，既有手寫值無需遷移；留空/未設定即跟隨預設 2M。變更對未來會話生效。",
 // tl2039（圖7 兩件並「目標模式預算」大卡）：卡頭標題 + 兩行關係說明。
 "settings.goalBudgetCard": "目標模式預算",
 "settings.goalBudgetCardNote": "啟用預算確認與預設預算同屬目標模式預算面：彈窗預填值即下方預設預算（兆 token）。兩行各讀各鍵、各寫各 setter。",
@@ -2479,7 +2479,7 @@ export const zhTW: Record<DictKey, string> = {
   "tasklist.list.note.leftover": "餘量：{note}",
   "tasklist.list.note.blocked": "阻塞：{note}",
 "settings.cacheTuning": "快取大小調整",
-"settings.cacheTuningHint": "調整會話快取預算：駐留會話的 tab 狀態數、正文與渲染快取上限。面板入口始終可見、隨時可調；但開關決定調好的值是否生效——開關關閉時一律使用預設值（24 tab / 192 MB / 256 MB），改動僅儲存不生效，開啟開關後立即生效，無需重啟。實驗特性，預設關閉。",
+"settings.cacheTuningHint": "開關關閉時一律使用預設值（24 tab / 192 MB / 256 MB），改動僅儲存不生效，開啟開關後立即生效、無需重啟。調整會話快取預算：駐留會話的 tab 狀態數、正文與渲染快取上限，面板入口始終可見、隨時可調。實驗特性，預設關閉。",
 "settings.cacheTuning.inactiveHint": "開關目前為關：下方數值可以儲存，但目前使用預設值（24 tab / 192 MB / 256 MB）；開啟開關後立即生效，無需重啟。",
 "settings.cacheTuning.on": "開",
 "settings.cacheTuning.off": "關",
@@ -2912,6 +2912,12 @@ export const zhTW: Record<DictKey, string> = {
   "workflowPanel.detail.processReadOnly": "子代理工作過程的唯讀回放，不會喚醒或寫入其會話。",
   "settings.workflowTemplates": "工作流範本",
   "settings.workflowTemplatesHint": "在工作流面板裡增加「範本」視圖：用 YAML 或 JSON 寫自己的工作流（由子代理步驟與命令檢查組成的流程圖），校驗時給出行號級的錯誤定位與逐節點契約摘要，儲存時自動留存歷史版本，確認窗列出全部命令與工具範圍後在目前分頁的會話上執行。執行可宣告逾時與 token / 輪次 / 牆鐘預算；失敗節點會被標出並用白話說明原因。需要先開啟工作流面板。實驗特性，預設關閉——關閉時面板與已存工作流的行為與現在完全一致。儲存後立即生效，無需重啟。",
+  // tl2563 二期：兩條常顯純說明收進資訊按鈕（與本地服務頁第一筆同形）——
+  // 常顯只留做判斷所需的短句，Hint 鍵全文進詳情零遺失。
+  "settings.workflowPanelInfoName": "查看工作流面板說明",
+  "settings.workflowPanelHintShort": "在命令面板（搜尋）新增「工作流面板」入口，點開是工作流的流程圖視圖。實驗特性，預設關閉；關閉時命令面板與現在完全一致，儲存後立即生效、無需重啟。",
+  "settings.workflowTemplatesInfoName": "查看工作流範本說明",
+  "settings.workflowTemplatesHintShort": "在工作流面板裡增加「範本」視圖：用 YAML 或 JSON 寫自己的工作流，需要先開啟工作流面板。實驗特性，預設關閉——關閉時面板與已存工作流的行為與現在完全一致。儲存後立即生效，無需重啟。",
   "settings.workflowTemplates.on": "開",
   "settings.workflowTemplates.off": "關",
   "settings.workflowTemplatesDepNote": "請先開啟工作流面板：範本視圖在面板裡。",
@@ -5737,7 +5743,7 @@ export const zhTW: Record<DictKey, string> = {
   // tl1772r2：brief.decisionPatternsLayered 隨注入分層行移組本卡摘除（安全/成本控制卡無 brief 面）。
   "settings.smartAutomation.brief.heartbeatBackground": "心跳任務背景化：計畫任務提交後轉入背景駐留，話題標籤不常駐標籤欄。",
   "settings.backgroundJobWakeIdleSession": "背景任務完成時自動喚醒空閒會話續輪",
-  "settings.backgroundJobWakeIdleSessionHint": "預設關（鐵律 2：自動開輪受自驅預算約束）。開啟後，本會話擁有的背景任務（含背景化子代理）完成時，會話空閒會自動續一輪處理結果——額度影響：自動開輪最多 3 輪/600s，兩輪之間至少隔 60s。改動需重啟生效。",
+  "settings.backgroundJobWakeIdleSessionHint": "變更需重啟生效；自動開輪最多 3 輪/600s，兩輪之間至少隔 60s。預設關（鐵律 2：自動開輪受自驅預算約束）。開啟後，本會話擁有的背景任務（含背景化子代理）完成時，會話空閒會自動續一輪處理結果。",
   "settings.backgroundJobWakeIdleSession.on": "開",
   "settings.backgroundJobWakeIdleSession.off": "關",
 "settings.interactionPresentation": "互動與呈現",
@@ -7019,7 +7025,7 @@ export const zhTW: Record<DictKey, string> = {
   "settings.optimisticParallel": "樂觀並行",
   "settings.optimisticParallel.off": "關閉",
   "settings.optimisticParallel.on": "開啟",
-  "settings.optimisticParallelHint": "開啟後，多個會話寫同一專案不再在工作區寫鎖後串行，改用 write-if-unchanged（expected）陳舊內容偵測兜底（#9213）。關閉=安全檢查生效（預設，與原行為逐位元組一致）。子代理並發門讀取同一開關，重啟後生效。",
+  "settings.optimisticParallelHint": "子代理並發門讀取同一開關，重啟後生效。開啟後，多個會話寫同一專案不再在工作區寫鎖後串行，改用 write-if-unchanged（expected）陳舊內容偵測兜底（#9213）。關閉=安全檢查生效（預設，與原行為逐位元組一致）。",
   "settings.bashHeavyGuard": "重命令寫守衛",
   "settings.bashHeavyGuard.off": "關閉",
   "settings.bashHeavyGuard.on": "開啟",

@@ -99,11 +99,16 @@ export function SettingsField({
   );
 }
 
+/** tl2563 二期（通道级补可达）：设置行提示是单行截断的「常显摘要 + 悬停全文」通道。
+ *  统一开启 Tooltip 的 dismissible：触屏点按与鼠标按下从「按下即隐藏」改为「按下固定/
+ *  再按收起」，鼠标可以移进全文卡阅读；全文的 DOM 文本本就完整（截断只是视觉省略），
+ *  读屏不受影响；触发器保持纯展示元素（不传 ariaLabel），不新增 Tab 站点。
+ *  外观零变化：仍是单行截断摘要，入口不是新增的，就是这条提示自己。 */
 function SettingsHint({ hint }: { hint: ReactNode }) {
   if (typeof hint === "string" || typeof hint === "number") {
     const label = String(hint);
     return (
-      <Tooltip label={label} fill block className="settings-field__hint-tooltip">
+      <Tooltip label={label} fill block dismissible className="settings-field__hint-tooltip">
         <span className="settings-field__hint-line">{label}</span>
       </Tooltip>
     );
