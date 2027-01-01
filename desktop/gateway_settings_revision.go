@@ -20,7 +20,7 @@ var (
 // its ID, transcript path and session generation. Reissuing ASK is a write
 // too: it must invalidate any outstanding permission upgrade.
 func rotateApprovalRevision(tab *WorkspaceTab) {
-	tab.ApprovalRevision = strconv.FormatUint(gatewayPolicySequence.Add(1), 10)
+	tab.ApprovalWrite.ApprovalRevision = strconv.FormatUint(gatewayPolicySequence.Add(1), 10)
 }
 
 // Caller holds TurnStartMu. Never call a controller method with App.mu held.
@@ -33,10 +33,10 @@ func (a *App) gatewaySettingsSnapshot(owner localReceiptOwner, live bool, effort
 	if !owner.matchesTabLocked(a) {
 		return 0, "", ""
 	}
-	if owner.tab.ApprovalRevision == "" {
+	if owner.tab.ApprovalWrite.ApprovalRevision == "" {
 		rotateApprovalRevision(owner.tab)
 	}
-	return 2, owner.tab.ApprovalRevision, gatewayEffortState(effort)
+	return 2, owner.tab.ApprovalWrite.ApprovalRevision, gatewayEffortState(effort)
 }
 
 func gatewayEffortState(level *string) string {
@@ -61,7 +61,7 @@ func acceptPolicyWriteLocked(a *App, tab *WorkspaceTab, owner *localReceiptOwner
 		if !owner.matchesTabLocked(a) || owner.boundTabID == "" {
 			return errVirtualBindingChanged
 		}
-		if owner.approvalRevision == "" || tab.ApprovalRevision != owner.approvalRevision {
+		if owner.approvalRevision == "" || tab.ApprovalWrite.ApprovalRevision != owner.approvalRevision {
 			return errSettingsChanged
 		}
 	}
@@ -102,7 +102,7 @@ func startGatewayAutopilot(a *App, owner *localReceiptOwner, requested *string, 
 	}
 	a.mu.Lock()
 	err := acceptPolicyWriteLocked(a, tab, owner)
-	revision := tab.ApprovalRevision
+	revision := tab.ApprovalWrite.ApprovalRevision
 	a.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -112,7 +112,7 @@ func startGatewayAutopilot(a *App, owner *localReceiptOwner, requested *string, 
 	}
 	samePath := owner.controllerPathMatches()
 	a.mu.Lock()
-	if !samePath || !owner.matchesTabLocked(a) || tab.ApprovalRevision != revision {
+	if !samePath || !owner.matchesTabLocked(a) || tab.ApprovalWrite.ApprovalRevision != revision {
 		a.mu.Unlock()
 		dropAutopilotLivePosture(ctrl)
 		return nil, errVirtualBindingChanged

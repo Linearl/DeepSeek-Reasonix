@@ -73,6 +73,14 @@ type PendingDisplayWrite struct {
 	OnRetry     func()
 }
 
+// TabApprovalWrite groups the per-incarnation gateway settings write token by
+// its rotation lifetime (tl2644): rotateApprovalRevision bumps it under App.Mu
+// whenever collaboration/effort settings change, and readers compare it against
+// the expectedApprovalRevision query guard. Never persisted.
+type TabApprovalWrite struct {
+	ApprovalRevision string // per-incarnation write token under App.Mu, never persisted
+}
+
 // WorkspaceTab is one open conversation tab in the desktop. Each tab owns an
 // independent controller (its own agent, session, tool registry, plugin host,
 // memory, permissions) scoped to a workspace root, so multiple projects and
@@ -87,7 +95,9 @@ type WorkspaceTab struct {
 	TopicTitleSource  string // auto or manual; controls localization at API boundaries
 	SessionPath       string // exact .jsonl file this tab continues
 	SessionGeneration uint64 // bumps on session rotation (clear/new); frontend hydrate identity
-	ApprovalRevision  string // per-incarnation write token under App.Mu, never persisted
+	// ApprovalWrite 是 ApprovalRevision 的按生命周期分组壳（struct-state 门禁，同
+	// Takeover 判例）：轮换仅发生在网关设置写入点。
+	ApprovalWrite TabApprovalWrite
 	// restoredMissingPath (tl 1266) 记录还原布局时实体查无的路径。restorePersistedTabs 对 entry.SessionPath 做一次
 	// 存在性判定，查无则存路径本身。这是唯一能安全区分「重启后恢复的旧会话
 	// （文件该在而不在）」与「本进程新建会话（文件尚未首轮落盘）」的时刻——

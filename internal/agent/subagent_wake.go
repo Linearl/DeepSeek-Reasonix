@@ -151,6 +151,20 @@ func (t *TaskTool) DeliverOrWake(ctx context.Context, req SubagentWakeRequest) (
 			Disposition: receipt.Disposition,
 		}, nil
 	}
+	return t.wakeTerminalSubagent(ctx, jm, ref, message, summary, from, planMode, parentSession, parentID, parentSink, prePersisted)
+}
+
+// wakeTerminalSubagent performs the step-3 terminal wake: resume a completed,
+// failed or interrupted sub-agent in the background. It revalidates the
+// persisted meta against the requested parent session (tl1952 same-parent
+// invariant), assembles the wake context (parent session, jobs manager, plan
+// mode, call context), rebuilds the execution spec against the parent's
+// CURRENT permissions via buildWakeSpec, dispatches it through the jobs
+// manager, and records the delivered mailbox entry for the receipt.
+// prePersisted carries an entry already appended during a microsecond terminal
+// race in the live-steer branch: it is rolled back on guard failures and
+// marked delivered before launch so DrainForContinue does not duplicate it.
+func (t *TaskTool) wakeTerminalSubagent(ctx context.Context, jm *jobs.Manager, ref, message, summary, from string, planMode bool, parentSession, parentID string, parentSink event.Sink, prePersisted *subagentmailbox.Entry) (SubagentDeliveryReceipt, error) {
 	if parentSession == "" {
 		return SubagentDeliveryReceipt{}, fmt.Errorf("subagent wake requires a persisted parent session")
 	}

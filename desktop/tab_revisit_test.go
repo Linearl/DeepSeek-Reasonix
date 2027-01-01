@@ -84,11 +84,9 @@ func TestTL2557SingleLazyBuildClaim(t *testing.T) {
 	a.activeTabID = tab.ID
 	a.tabEvictionLeaveSeq = map[string]uint64{tab.ID: 5}
 	leave := idleTabLeave{id: tab.ID, tab: tab, seq: 5, generation: 4}
-	// tl2557 ported to the reserve API: the branch's snapshot+claim pair
-	// becomes a single reservation under the checking lock, but the same
-	// semantics must hold — the first reader to reserve wins, the late
-	// reserve is rejected by the pending build (BuildCancel) and must not
-	// displace the winner's completion channel or generation.
+	// tl2557 ported to the reserve API: the branch's snapshot+claim pair becomes a single reservation under the
+	// checking lock, but the same semantics must hold — the first reader to reserve wins, the late reserve is
+	// rejected by the pending build (BuildCancel) and must not displace the winner's completion channel or generation.
 	reserveActivation := func() bool { return reserveLazyTabBuildLocked(a, tab, true) != nil }
 	reserveRecovery := func() bool { return reserveIdleEvictionWakeLocked(a, tab, &leave) != nil }
 	for _, requests := range [][2]func() bool{{reserveActivation, reserveRecovery}, {reserveRecovery, reserveActivation}} {

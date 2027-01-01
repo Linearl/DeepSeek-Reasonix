@@ -85,10 +85,9 @@ const (
 
 // pendingStateEntry 登记 pending 型状态的一项处置决定。
 type pendingStateEntry struct {
-	// Location is the repository-relative file of the field (same form the
-	// scanner emits, Windows separators). Since tl2049 the anchor is the file
-	// alone — no line number (symbol-anchor scheme; see the tl2049 header
-	// note above).
+	// Location is the repository-relative file of the field (same form the scanner emits, Windows
+	// separators). Since tl2049 the anchor is the file alone — no line number (symbol-anchor scheme;
+	// see the tl2049 header note above).
 	Location string
 	// Symbol is "类型.字段名"；匿名/函数局部结构体的字段为 "anon.字段名"
 	//（tl2049 符号锚形态，同文件同字段名的多个匿名实例合并为一行登记——
@@ -350,12 +349,8 @@ var pendingStateManifest = []pendingStateEntry{
 	{"internal\\config\\config.go", "BotPairingConfig.MaxPendingPerPlatform", dispPersistedElsewhere, "配置"},
 	{"internal\\config\\config.go", "AgentConfig.ExperimentalPendingCards", dispPersistedElsewhere, "配置（实验开关）"},
 	{"internal\\config\\config.go", "AgentConfig.PendingCardTTLMinutes", dispPersistedElsewhere, "配置"},
-	// tl2002×tl2001 合并随件重钉：config.go 的 compact_model 注释扩写+冷批量
-	// 键并入使 RetryQueueMax 由 2676 经 2679 到 2691（纯行号漂移，字段与处置
-	// 不变；行号以合并树 manifest 测试实测为准）。
-	// tl2024 随件重钉：Session/Controller/Config/SettingsView 七锚随本件字段
-	// 插入行号漂移（105/114/857/2702/595/608/655；纯行号漂移，字段与处置零
-	// 变化，行号以 manifest 测试实测为准）。
+	// tl2002×tl2001 合并随件重钉：config.go 的 compact_model 注释扩写+冷批量键并入使 RetryQueueMax 由 2676 经 2679 到 2691（纯行号漂移，字段与处置不变；行号以合并树 manifest 测试实测为准）。
+	// tl2024 随件重钉：Session/Controller/Config/SettingsView 七锚随本件字段插入行号漂移（105/114/857/2702/595/608/655；纯行号漂移，字段与处置零变化，行号以 manifest 测试实测为准）。
 	{"internal\\config\\config.go", "AgentConfig.RetryQueueMax", dispPersistedElsewhere, "配置"},
 	{"internal\\servepool\\servelog.go", "serveLogFile.queueDepth", dispPersistedElsewhere, "轮转队列深度=构造参数镜像，重启由配置重建"},
 	// tl1980 随件登记：metrics 趋势累计面的 Flush 计数字段（语义=render-flush
@@ -417,16 +412,14 @@ var pendingStateManifest = []pendingStateEntry{
 	{"desktop\\internal\\desktop\\session\\session_collab_idle_turn.go", "IdleTurnTargetView.QueuedCollabMsgID", dispPersistedElsewhere, "任务309 回执坐标投影"},
 	{"desktop\\internal\\desktop\\session\\session_collab_idle_turn.go", "IdleTurnTargetView.QueuedCollabMailTo", dispPersistedElsewhere, "任务309 collab 来源投影"},
 	{"desktop\\internal\\desktop\\session\\session_collab_idle_turn.go", "IdleTurnTargetView.QueuedSource", dispPersistedElsewhere, "队列头来源投影"},
-	// tl2126 随件补登（满载门禁实测暴露）：tl2116 devnotify 两字段交付时漏登
-	// ——PendingVotes 的 QueueVote/ClearPendingVote 走 best-effort saveLocked
-	// （落盘失败返回 err、票丢无害下轮重投，非 durable-at-write 硬保证语义，
-	// 该档守卫钉死仅 Session 两字段）；Snapshot 是落盘态的 wire 投影。
+	// tl2126 随件补登（满载门禁实测暴露）：tl2116 devnotify 两字段交付时漏登——PendingVotes 的 QueueVote/ClearPendingVote
+	// 走 best-effort saveLocked（落盘失败返回 err、票丢无害下轮重投，非 durable-at-write 硬保证语义，该档守卫钉死仅
+	// Session 两字段）；Snapshot 是落盘态的 wire 投影。
 	{"desktop\\internal\\desktop\\devnotify\\store.go", "persistedState.PendingVotes", dispExplicitDrop, "tl2116 随件补登：投票捎带 best-effort 落盘，失败即丢下轮重投无害"},
 	{"desktop\\internal\\desktop\\devnotify\\types.go", "Snapshot.PendingVotes", dispPersistedElsewhere, "tl2116 随件补登：store 落盘态的 wire 投影"},
-	// tl2170 随件补登（包152 满载门禁实测暴露）：tl2188r3 sshtest SFTP shim 交付
-	// 时漏登——delayingChannel.pending 是测试 shim 内「延迟 NAME 头与 payload
-	// 配对」的传输缓冲标志（下一笔 Write 即消费清除），非会话持久态；基线
-	// 2bc90635a6 同红（字段在基线已存在、测试与清单自基线零改动），非本支引入。
+	// tl2170 随件补登（包152 满载门禁实测暴露）：tl2188r3 sshtest SFTP shim 交付时漏登——delayingChannel.pending
+	// 是测试 shim 内「延迟 NAME 头与 payload 配对」的传输缓冲标志（下一笔 Write 即消费清除），非会话持久态；
+	// 基线 2bc90635a6 同红（字段在基线已存在、测试与清单自基线零改动），非本支引入。
 	{"internal\\remote\\sshtest\\sftp_shim.go", "delayingChannel.pending", dispExplicitDrop, "tl2188r3 随件补登：测试 shim 延迟配对传输缓冲，丢配对仅测试退化秒回，无害"},
 	// tl2422 补登（tl2406 滚合漏登记）：流式重写器尾部空行合帧计数，写目标为
 	// 一次性 staging 文件——崩溃即弃、下次 flush 全量重跑自愈（源=盘上
@@ -440,11 +433,9 @@ var pendingStateManifest = []pendingStateEntry{
 	// tl2625 补登：后台启动回执里的状态字（queued|running 标签，即用即弃），
 	// 非内存待落盘态，同 Status.* 判例。
 	{"internal\\agent\\task_background.go", "backgroundStartReceipt.Queued", dispPersistedElsewhere, "回执状态字（状态标签投影），非内存待落盘态"},
-	// 包173 滚合补登（tl2613 技能统计支带入，基线 01bc9a25a2 门禁同红——合并
-	// 漏登记，非本次三支引入）：usageWriter 是每会话一条有序写队列，worker
-	// 逐条 execute 落 SQLite；FlushUsage 注释即「the shutdown barrier」，
-	// 桌面/CLI 退出链都有显式 flush 点。flushed 是队列事件上的完成信号
-	// chan（drain 后 close 应答同步调用方），非内存待落盘态。
+	// 包173 滚合补登（tl2613 技能统计支带入，基线 01bc9a25a2 门禁同红——合并漏登记，非本次三支引入）：
+	// usageWriter 是每会话一条有序写队列，worker 逐条 execute 落 SQLite；FlushUsage 注释即「the shutdown barrier」，
+	// 桌面/CLI 退出链都有显式 flush 点。flushed 是队列事件上的完成信号 chan（drain 后 close 应答同步调用方），非内存待落盘态。
 	{"internal\\skill\\usage_writer.go", "usageWriter.queue", dispShutdownFlush, "tl2613 技能统计写队列：逐条 execute 落 SQLite，FlushUsage 关机屏障兜底"},
 	{"internal\\skill\\usage_writer.go", "usageWrite.flushed", dispPersistedElsewhere, "完成信号 chan（drain 后 close 应答），非内存待落盘态"},
 }

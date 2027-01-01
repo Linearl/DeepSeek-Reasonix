@@ -38,11 +38,9 @@ func reviewCommand(args []string) int {
 		return 0
 	}
 
-	// 2. Load config and resolve model. resolveModelForCLI transparently
-	// falls through a keyless default to the next configured provider
-	// (issue #6996), so a user whose default_model no longer has a key
-	// (e.g. they migrated providers) does not have to add --model to
-	// every `reasonix review` invocation.
+	// 2. Load config and resolve model. resolveModelForCLI transparently falls through a keyless default
+	// to the next configured provider (issue #6996), so a user whose default_model no longer has a key
+	// (e.g. they migrated providers) does not have to add --model to every `reasonix review` invocation.
 	cfg, err := config.Load()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error: failed to load config:", err)
@@ -93,12 +91,9 @@ func reviewCommand(args []string) int {
 	// 6. Prepare the review prompt.
 	task := buildReviewTask(diff, *instructions)
 
-	// 7. Run the review subagent.
-	// Deliberately minimal Options: this one-shot CLI path has no gate, no
-	// compaction, and no session, unlike the in-session sub-agent paths built
-	// through TaskTool.subagentOptions / boot's subagentSkillOptions. If a new
-	// Options field becomes load-bearing for sub-agents, decide explicitly
-	// whether this path needs it too.
+	// 7. Run the review subagent. Deliberately minimal Options: this one-shot CLI path has no gate,
+	// no compaction, and no session, unlike the in-session sub-agent paths (TaskTool.subagentOptions /
+	// boot's subagentSkillOptions). If a new Options field becomes load-bearing, decide explicitly whether this path needs it too.
 	result, err := agent.RunReadOnlySubAgentWithSession(ctx, prov, reg, agent.NewSession(reviewSk.Body), task, agent.Options{
 		MaxSteps:      12,
 		Temperature:   cfg.Agent.Temperature,
@@ -124,12 +119,9 @@ func buildReviewSubagentRegistry(reviewSk skill.Skill, cfg *config.Config, root 
 			parentReg.Add(tl)
 		}
 	}
-	// Replace the unconfined init-time defaults with confined instances,
-	// mirroring boot's addBuiltins: readers/search bound to the configured
-	// forbid-read roots, bash to the OS sandbox spec plus the session-data
-	// guard. The zero-value tools registered at init honor none of the user's
-	// [sandbox] config, so `reasonix review` previously read forbid_read
-	// paths a normal session would refuse.
+	// Replace the unconfined init-time defaults with confined instances, mirroring boot's addBuiltins:
+	// readers/search bound to the configured forbid-read roots, bash to the OS sandbox spec plus the session-data
+	// guard. The zero-value init-time tools honor none of the user's [sandbox] config, so `reasonix review` previously read forbid_read paths a normal session would refuse.
 	writeRoots := cfg.WriteRootsForRoot(root)
 	forbidReadRoots := boot.RuntimeForbidReadRoots(cfg, root)
 	guard := builtin.NewSessionDataGuard(config.MemoryUserDir(), cfg.AllowWriteRoots())
@@ -149,10 +141,9 @@ func buildReviewSubagentRegistry(reviewSk skill.Skill, cfg *config.Config, root 
 		}
 	}
 	if reviewSk.ReadOnly {
-		// The built-in review skill declares read-only; enforce it here exactly
-		// like the in-session runner does (writer tools stripped, bash under the
-		// permission-classified read-only policy) so `reasonix review` is not a
-		// writable backdoor.
+		// The built-in review skill declares read-only; enforce it here exactly like the in-session
+		// runner does (writer tools stripped, bash under the permission-classified read-only policy)
+		// so `reasonix review` is not a writable backdoor.
 		return agent.ReadOnlySubagentToolRegistry(parentReg, reviewSk.AllowedTools)
 	}
 	return agent.SubagentToolRegistry(parentReg, reviewSk.AllowedTools)

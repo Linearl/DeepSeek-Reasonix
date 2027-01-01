@@ -1545,11 +1545,9 @@ func (a *App) openTopicTabWithActivation(scope, workspaceRoot, topicID, sessionP
 				return TabMeta{}, err
 			}
 
-			// 任务 619 ②: same trigger as above — a skeleton tab reused
-			// through the sidebar/topic path builds here; the rebind branch
-			// below rebuilds on its own, so only the no-op/return paths kick.
-			// (tl2557: reserveTopicReuseLocked above reserves the lazy build
-			// under this same lock hold; start runs it unlocked.)
+			// 任务 619 ②: same trigger as above — a skeleton tab reused through the sidebar/topic path builds
+			// here; the rebind branch below rebuilds on its own, so only the no-op/return paths kick.
+			// (tl2557: reserveTopicReuseLocked above reserves the lazy build under this same lock hold; start runs it unlocked.)
 
 			meta := a.tabMeta(tab, tab.ID == a.activeTabID)
 
