@@ -84,7 +84,6 @@ console.log("\ntask 603 tool-optimizations (edit readBack + gate linkage)");
 // ③ locale keys in all three dialects.
 {
   const keys = [
-    "settings.labGroup.toolOpt",
     "settings.toolOptimizations",
     "settings.toolOptimizationsHint",
     "settings.toolOptimizations.on",
@@ -94,7 +93,7 @@ console.log("\ntask 603 tool-optimizations (edit readBack + gate linkage)");
   for (const locale of ["zh", "en", "zh-TW"]) {
     const src = readFileSync(fileURLToPath(new URL(`../locales/${locale}.ts`, import.meta.url)), "utf8");
     const missing = keys.filter((key) => !src.includes(`"${key}"`));
-    ok(missing.length === 0, `${locale} carries all 6 keys (missing: ${JSON.stringify(missing)})`);
+    ok(missing.length === 0, `${locale} carries all ${keys.length} keys (missing: ${JSON.stringify(missing)})`);
   }
 }
 

@@ -50,9 +50,9 @@ eq(en["composer.accessFullDesc"].includes("all tool permission approvals"), fals
 eq(en["status.yoloTitle"].includes("ordinary") && en["status.yoloTitle"].includes("fresh reviews"), true, "English YOLO status preserves fresh-review boundary");
 eq(zh["status.yoloTitle"].includes("普通") && zh["status.yoloTitle"].includes("强制新鲜审批"), true, "Simplified Chinese YOLO status preserves fresh-review boundary");
 eq(zhTW["status.yoloTitle"].includes("普通") && zhTW["status.yoloTitle"].includes("強制新鮮審批"), true, "Traditional Chinese YOLO status preserves fresh-review boundary");
-eq(en["settings.yolo"].includes("ordinary"), true, "English YOLO setting names ordinary prompts only");
-eq(zh["settings.yolo"].includes("普通"), true, "Simplified Chinese YOLO setting names ordinary prompts only");
-eq(zhTW["settings.yolo"].includes("普通"), true, "Traditional Chinese YOLO setting names ordinary prompts only");
+for (const dict of [en, zh, zhTW]) {
+  eq("settings.yolo" in dict, false, "the retired YOLO settings label stays absent");
+}
 
 console.log(`\n${passed} passed, ${failed} failed, ${passed + failed} total`);
 if (failed > 0) process.exit(1);

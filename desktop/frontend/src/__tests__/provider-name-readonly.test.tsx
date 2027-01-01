@@ -111,9 +111,9 @@ function renderEditor(initial?: ProviderView) {
 
 console.log("\nprovider name readonly");
 
-eq(en["settings.customProviderNameReadonlyHint"], "Changing the provider name is not supported yet", "English rename hint");
-eq(zh["settings.customProviderNameReadonlyHint"], "暂不支持供应商名称修改", "Simplified Chinese rename hint");
-eq(zhTW["settings.customProviderNameReadonlyHint"], "暫不支援供應商名稱修改", "Traditional Chinese rename hint");
+for (const dict of [en, zh, zhTW]) {
+  ok(!("settings.customProviderNameReadonlyHint" in dict), "retired name restriction stays absent");
+}
 
 eq(finalDeclaration(".provider-name-input:disabled", "opacity"), "0.6", "disabled provider-name input is faded");
 eq(finalDeclaration(".provider-name-input:disabled", "cursor"), "not-allowed", "disabled provider-name input uses not-allowed cursor");
