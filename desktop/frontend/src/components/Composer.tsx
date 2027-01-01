@@ -11,7 +11,7 @@ import {
 } from "../lib/stopButton";
 import { pendingFollowups, confirmFollowup, followupNotSubmitted, followupSessionKey, type PendingFollowup } from "../lib/pendingFollowup";
 import { useAppNavigationStore } from "../store/appNavigation";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { reportBootComposer, type BootSurface } from "../lib/bootTimeline";
 import type { CSSProperties, ClipboardEvent, DragEvent, KeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { ArrowUp, ChevronsDown, ChevronsUp, Columns2, Brain, Check, Clock, CornerDownRight, Crop, Eye, FileText, Folder, FolderInput, FolderOpen, Lightbulb, List, MessageSquare, Plus, RefreshCw, Search, Shield, ShieldAlert, ShieldCheck, Smile, Square, Target, Trash2, Users, Wand2, X, Zap } from "lucide-react";
@@ -188,14 +188,6 @@ const COMPOSER_RUN_STRIP_RESERVED = 30;
 // tl1508：状态行截断版展开后的预留高度（主行 30 + 明细行 ~26）；resized 定高
 // 卡靠它把展开层一并算进卡片高度，展开不挤压输入区。
 const COMPOSER_RUN_STRIP_EXPANDED_RESERVED = 56;
-// tl1508b 修①：状态行单行/两行的实测判定基准。单行名义高 ≈ 30px
-// （COMPOSER_RUN_STRIP_RESERVED 同源：tl1522 后 CSS 实际 padding-top 2 + min-height 24
-// = 26，常量 30 仍留行高余量故不动）；
-// detail 层折到第二行后 ≈ 56px。实测 offsetHeight > 40（两值中点留裕量）即判定
-// 折行——与 meta 行折行判定同构（offsetHeight 实测，661px 教训：固定宽度阈值
-// 覆盖不了语言/字号/读数组合带来的内容宽差异）。jsdom offsetHeight 恒 0 → 判
-// 未折行（连同「展开即按折行预留」的悲观初值，jsdom 读数与首版逐字节一致）。
-const COMPOSER_RUN_STRIP_ONE_ROW_MAX_HEIGHT = 40;
 const COMPOSER_MAX_VIEWPORT_RATIO = 0.4;
 const COMPOSER_AUTO_RESERVED_HEIGHT = 58;
 // tl1508：meta 行（按钮行）折行判定与预留高度换算的实测基准。判定用实测
@@ -1364,10 +1356,8 @@ export function Composer({
   // 水合），刷新/重开保持用户选择；组件不再持有本地 useState。
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const runStripExpanded = useComposerRunStripExpanded();
-  // tl1508b 修①：detail 层与主行是否同排一行（实测 offsetHeight ≤ 单行上限）。
-  // 悲观初值 false＝先按「折两行」预留（宁多勿少：预留不足会让 textarea 压过
-  // 分割线——tl1333 机制；预留偏多只是留白），测量立刻修正，宽态仅首帧过备。
-  const [runStripInline, setRunStripInline] = useState(false);
+  const runDetailId = useId();
+  const [runStripHeight, setRunStripHeight] = useState(0);
   const [intentMenuOpen, setIntentMenuOpen] = useState(false);
   const [intentMenuClosing, setIntentMenuClosing] = useState(false);
   const [contentMenuOpen, setContentMenuOpen] = useState(false);
@@ -5235,17 +5225,11 @@ export function Composer({
     setMetaTworow((prev) => (prev === wrapped ? prev : wrapped));
   }, []);
 
-  // tl1508b 修①：状态行 detail 同排/折行实测（与 measureComposerMetaWrap 同构；
-  // 须先于上方共用 rAF 重测 effect 声明——该 effect 的依赖数组在渲染期取值）。
-  // strip 是条件渲染元素，观察者 effect 以 showRunStrip 为键挂载（下方）。
+  // Read the full strip, including wrapped diagnostics at large text sizes.
   const composerRunStripRef = useRef<HTMLDivElement | null>(null);
-  const measureRunStripInline = useCallback(() => {
+  const measureRunStrip = useCallback(() => {
     const strip = composerRunStripRef.current;
-    if (!strip) return;
-    // offsetHeight > 0 守卫：jsdom 恒 0 → 判未同排（保持悲观预留），真实浏览器
-    // 单行实测 ≈30px ≤ 40 上限 → 同排一行；折行 ≈56px > 40 → 第二行。
-    const inline = strip.offsetHeight > 0 && strip.offsetHeight <= COMPOSER_RUN_STRIP_ONE_ROW_MAX_HEIGHT;
-    setRunStripInline((prev) => (prev === inline ? prev : inline));
+    if (strip) setRunStripHeight(strip.offsetHeight);
   }, []);
 
   useLayoutEffect(() => {
@@ -5261,7 +5245,7 @@ export function Composer({
         measureTextareaAutoHeight();
         measureComposerMetaWrap();
         // tl1508b 修①：窗口宽度变化（不经卡片观察者的路径）也重测状态行同排形态。
-        measureRunStripInline();
+        measureRunStrip();
       });
     };
     window.addEventListener("resize", update);
@@ -5320,7 +5304,7 @@ export function Composer({
       contextObserver?.disconnect();
       sizeObserver?.disconnect();
     };
-  }, [composerHeight, measureTextareaAutoHeight, measureComposerMetaWrap, measureRunStripInline, hasContextArea]);
+  }, [composerHeight, measureTextareaAutoHeight, measureComposerMetaWrap, measureRunStrip, hasContextArea]);
 
   const saveComposerHeight = (height: number) => {
     saveLayoutSize("composerHeight", height, clampComposerHeight);
@@ -6150,20 +6134,23 @@ export function Composer({
   // readings into the context-ring popover, leaving the composer without any
   // throughput readout (user-reported regression). Following upstream
   // 196dd3bae, the running strip returns and renders the readings inline.
-  const showRunStrip = Boolean((running && !suspendedByDecision) || retry || connecting || waitingPrompt || finishing || runtimeState.unknown || runtimeState.kind === "background_job" || runtimeState.kind === "cancelling");
-  // tl1508b 修①：撤掉首版「状态行不在场即收起展开层」的自动归位——展开/折叠
-  // 现在是持久化用户偏好，跨轮次/跨会话保持正是本修的验收语义；下一轮状态行
-  // 按用户上次选择呈现，不再被强制折回。观察者只挂在场时的 strip 上（条件渲染
-  // 元素，effect 以 showRunStrip/runStripExpanded 为键重挂；RO 初次 observe 即
-  // 回调当前尺寸，开合切换与轮次起落都会重测一次）。
-  useEffect(() => {
+  const readStatusText = readStatusLabel(readStatuses, t);
+  const showRunStrip = Boolean(
+    (running && !suspendedByDecision) || retry || connecting || waitingPrompt || finishing || runtimeState.unknown ||
+    runtimeState.kind === "background_job" || runtimeState.kind === "cancelling" || turnRuntimeState === "stopping" || readStatusText
+  );
+  useLayoutEffect(() => {
     const strip = composerRunStripRef.current;
-    if (!strip || typeof ResizeObserver !== "function") return;
-    const observer = new ResizeObserver(() => measureRunStripInline());
+    if (!strip) return;
+    measureRunStrip();
+    if (typeof ResizeObserver !== "function") return;
+    const observer = new ResizeObserver(measureRunStrip);
     observer.observe(strip);
-    measureRunStripInline();
     return () => observer.disconnect();
-  }, [showRunStrip, runStripExpanded, measureRunStripInline]);
+  }, [showRunStrip, runStripExpanded, measureRunStrip]);
+  const stripReservation = runStripHeight > 0
+    ? Math.max(COMPOSER_RUN_STRIP_RESERVED, runStripHeight)
+    : runStripExpanded ? COMPOSER_RUN_STRIP_EXPANDED_RESERVED : COMPOSER_RUN_STRIP_RESERVED;
   const effectiveComposerHeight = composerHeight === null
     ? null
     : resolveComposerContentSizing({
@@ -6181,11 +6168,7 @@ export function Composer({
     ? undefined
     : ({
         "--composer-height": `${effectiveComposerHeight}px`,
-        // tl1508：状态行截断版展开层也占卡高。tl1508b 修①：预留随「实测是否
-        // 折两行」走——展开且宽（detail 同排一行）只按单行 30 预留（不再多让
-        // 26px 空档）；展开且窄（detail 折到第二行）按 56 预留。测量落地前的
-        // 悲观值=按折两行预留（宁多勿少，预留不足=tl1333 的压线机制）。
-        "--composer-run-strip-reserved": `${showRunStrip ? (runStripExpanded && !runStripInline ? COMPOSER_RUN_STRIP_EXPANDED_RESERVED : COMPOSER_RUN_STRIP_RESERVED) : 0}px`,
+        "--composer-run-strip-reserved": `${showRunStrip ? stripReservation : 0}px`,
       } as CSSProperties);
   const textareaStyle = !composerResizing && textareaAutoHeight !== null
     ? ({ height: `${textareaAutoHeight}px`, overflowY: textareaAutoOverflow ? "auto" : "hidden" } as CSSProperties)
@@ -6375,7 +6358,6 @@ export function Composer({
     () => liveStore?.getModelActiveAt?.(tabId),
   );
   const turnPhaseLabel = turnPhaseStatusLabel(turnPhase, t);
-  const readStatusText = readStatusLabel(readStatuses, t);
   // 任务1015：排队态（queued_followup）与 running 可区分——run strip 与
   // placeholder 呈现排队文案，停止按钮/steer 形态保持（turn 真在跑）。
   const queuedFollowup = turnRuntimeState === "queued_followup";
@@ -6388,31 +6370,29 @@ export function Composer({
   // FIRST — retry visibility must not be short-circuited by runtimeState
   // unknown/finishing/cancelling (the "worked N minutes with no explanation"
   // incident). A runtime label only speaks when no network-retry face is live.
+  // The local stop intent precedes the throttled runtime projection.
   const runStateText = connecting
     ? t("status.connectingAttempt", { attempt: connecting.attempt })
     : retry
       ? recoveryStatusText(t, retry, now)
-      // tl2177 停止即时反馈: the runtime projection rides the throttled
-      // snapshot channel, so a stop press could hold for seconds (incident:
-      // held_for=1.614s, zero strip feedback) before kind flipped to
-      // "cancelling". stopRunning is the LOCAL zero-latency signal — the click
-      // itself (stopInitiatedAt) or an escalation level — and it falls back
-      // off on its own the moment running clears.
-      : runtimeState.unknown ? t("runtime.unknown") : finishing ? t("runtime.finishing") : runtimeState.kind === "cancelling" || stopRunning ? t("status.jobStopping") : runtimeState.kind === "background_job" ? t("runtime.background", { count: runtimeState.state?.backgroundJobs ?? 0 })
-    : waitingPrompt === "approval"
-      ? t("composer.runWaitingApproval", { tool: pendingApprovalLabel ?? "" })
-      : waitingPrompt === "ask"
-        ? t("composer.runWaitingAsk")
-          : queuedFollowup
-            ? t("composer.queuedStrip")
-            : running && !suspendedByDecision
-              ? [currentToolLabel ? t("composer.executingTool", { tool: currentToolLabel }) : turnPhaseLabel, lastTurnEventAt ? (heartbeatSeconds != null ? t("composer.lastEventAgo", { n: formatRelativeAgeLabel(heartbeatSeconds, t) }) : "—") : ""].filter(Boolean).join(" · ")
-              : null;
-  // tl2585: match the visible label. A read takes precedence over the runtime
-  // projection, and a fresh connection must not inherit a stale retry warning.
+      : runtimeState.unknown ? t("runtime.unknown")
+        : finishing ? t("runtime.finishing")
+          : runtimeState.kind === "cancelling" || stopRunning || turnRuntimeState === "stopping" ? t("status.jobStopping")
+            : runtimeState.kind === "background_job" ? t("runtime.background", { count: runtimeState.state?.backgroundJobs ?? 0 })
+              : waitingPrompt === "approval" ? t("composer.runWaitingApproval", { tool: pendingApprovalLabel ?? "" })
+                : waitingPrompt === "ask" ? t("composer.runWaitingAsk")
+                  : queuedFollowup ? t("composer.queuedStrip") : null;
+  const runLabel = readStatusText || runStateText || (running && !suspendedByDecision
+    ? (currentToolLabel ? t("composer.executingTool", { tool: currentToolLabel }) : turnPhaseLabel)
+    : null);
+  // Only the visible row ticks. The live region follows state transitions.
+  const lastActivity = !runStateText && !readStatusText && running && lastTurnEventAt
+    ? (heartbeatSeconds != null ? t("composer.lastEventAgo", { n: formatRelativeAgeLabel(heartbeatSeconds, t) }) : "—")
+    : null;
+  const announcement = !readStatusText && !connecting && retry ? recoveryStatusText(t, retry) : runLabel;
   const runStripWarning = readStatusText
     ? Object.values(readStatuses ?? {}).some((status) => status.active && isPausedRead(status))
-    : !connecting && Boolean(retry || runtimeState.unknown || (!finishing && (runtimeState.kind === "cancelling" || stopRunning)));
+    : !connecting && Boolean(retry || runtimeState.unknown || (!finishing && (runtimeState.kind === "cancelling" || stopRunning || turnRuntimeState === "stopping")));
   const runMetrics = turnStartAt && (running || turnDoneAt)
     ? (() => {
         const metricsNow = turnDoneAt || now;
@@ -6488,14 +6468,7 @@ export function Composer({
             : planModeOn
               ? t("composer.planInputPlaceholder")
               : t("composer.placeholder");
-  // tl1508 修②：状态行截断版——主行只留状态词+最后事件；时长/tokens/速率
-  // （runMetrics）与工具/文件/检索汇总（任务1082 tally）收进「⋯ N」展开层。
-  // N = 展开层里的字段数（metrics 1-3 项 + tally 3 项），与 demo 定稿「⋯ 6」
-  // 同口径；零明细（纯对话短轮）不渲染入口。
-  const runStripDetailCount = (runMetrics && (runMetrics.tps || runMetrics.tokens)
-    ? 1 + (runMetrics.tokens ? 1 : 0) + (runMetrics.tps ? 1 : 0)
-    : 0)
-    + (runTallyLabel ? 3 : 0);
+  const hasRunDetails = Boolean(runMetrics?.tps || runMetrics?.tokens || runTallyLabel);
   const composerMetaClass = [
     "composer-meta composer-meta--unified",
     hasEffort ? "composer-meta--has-effort" : "composer-meta--no-effort",
@@ -7322,42 +7295,27 @@ export function Composer({
           onKeyDown={onComposerResizeKeyDown}
           onDoubleClick={resetComposerHeight}
         />
-        {(readStatusText || (showRunStrip && runStateText)) && (
+        {showRunStrip && runLabel && (
           <div ref={composerRunStripRef} className={`composer-run-strip${waitingPrompt ? " composer-run-strip--waiting" : ""}`}
             data-warning={runStripWarning || undefined}>
-            {!finishing && !runtimeState.unknown && <span className="composer-run-strip__dot" aria-hidden="true" />}
-            <span className="composer-run-strip__text">{readStatusText || runStateText}</span>
-            {/* tl1508b 修①：状态行折叠版迭代——「⋯ N」开合是持久化用户偏好
-                （localStorage 单键，刷新/重开保持）；展开层不再强制独占第二行，
-                CSS 侧 flex-basis 100% 改为可同排 flex 项：宽态（实测 offsetHeight
-                ≤ 单行上限）读数与主行同排一行，真窄才整块折到第二行，resized
-                定高卡的层高差由 --composer-run-strip-reserved 按实测抬升吸收。
-                环弹层（ContextWindowRing popover）对已结束轮的读数链路不变。 */}
-            {runStripDetailCount > 0 && (
-              <button
-                type="button"
-                className="composer-run-strip__more"
-                aria-expanded={runStripExpanded}
-                aria-label={t("composer.runStripDetails")}
-                title={t("composer.runStripDetails")}
-                onClick={() => {
-                  // tl1508b 修①：折叠→展开瞬间先把实测态归位悲观（按折两行预留）
-                  // ——上一轮折态测得的「同排」对展开态不再可信；窄态展开不出现
-                  // 「预留不足一帧压线」（tl1333 机制），宽态多让的一帧留白由
-                  // 观察者重测立即修正。展开→折叠方向无需处理（预留恒单行值）。
-                  if (!runStripExpanded) setRunStripInline(false);
-                  setComposerRunStripExpanded(!runStripExpanded);
-                }}
-              >
-                {/* tl2436：「⋯ 6」裸计数入口不明——可见文本明确为「⋯ 运行详情」
-                    （三语键 composer.runStripDetails 既有，aria-label/title 同源）。
-                    runStripDetailCount 仍作为「有无明细可展开」的门槛（零明细
-                    纯对话轮不渲染入口），计数本身不再上屏。展开/折叠记忆
-                    （tl1508b localStorage 单键）不变。 */}
-                ⋯ {t("composer.runStripDetails")}
-              </button>
-            )}
-            <div className="composer-run-strip__detail" hidden={!runStripExpanded}>
+            <div className="composer-run-strip__main">
+              {!finishing && !runtimeState.unknown && <span className="composer-run-strip__dot" aria-hidden="true" />}
+              <span className="composer-run-strip__text">{runLabel}{lastActivity && ` · ${lastActivity}`}</span>
+              {hasRunDetails && (
+                <button
+                  type="button"
+                  className="composer-run-strip__more"
+                  aria-expanded={runStripExpanded}
+                  aria-controls={runDetailId}
+                  aria-label={t("composer.runStripDetails")}
+                  title={t("composer.runStripDetails")}
+                  onClick={() => setComposerRunStripExpanded(!runStripExpanded)}
+                >
+                  ⋯ {t("composer.runStripDetails")}
+                </button>
+              )}
+            </div>
+            <div id={runDetailId} className="composer-run-strip__detail" hidden={!runStripExpanded || !hasRunDetails}>
               {runMetrics && (runMetrics.tps || runMetrics.tokens) && <span className="composer-run-strip__metrics" title={t("composer.runStripEstimateHint")}>{`${runMetrics.elapsed}${runMetrics.tokens ? ` · ${runMetrics.tokens}` : ""}${runMetrics.tps ? ` · ${runMetrics.tps}` : ""}`}</span>}
               {/* 任务 1082：本轮工具/文件/检索汇总。零工具轮（纯对话）
                   runTallyLabel 为 null，整段不渲染。tl1508：移入展开层后是该
@@ -7368,7 +7326,7 @@ export function Composer({
             </div>
           </div>
         )}
-        <span className="sr-only" role="status">{readStatusText || runStateText}</span>
+        <span className="sr-only" role="status">{announcement}</span>
         <div
           className={`composer${invocations.length > 0 ? " composer--has-invocation" : ""}${dragOver ? " composer--dragover" : ""}${disabled || readOnly ? " composer--disabled" : ""}${shellModeActive ? " composer--shell" : ""}`}
           onDrop={onDrop}

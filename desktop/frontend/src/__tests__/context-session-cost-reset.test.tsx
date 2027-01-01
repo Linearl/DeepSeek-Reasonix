@@ -158,6 +158,11 @@ const dialog = () => document.querySelector<HTMLElement>(".reasonix-confirm-dial
 
 // ── ① 交互态挂点：费用项带 interactive class，其余 mini-stat 零触碰 ──
 let root = await mountPanel();
+const fold = document.querySelector<HTMLButtonElement>(".context-panel__fold")!;
+ok(fold.getAttribute("aria-expanded") === "false" && costStat() !== null, "cost remains available before opening details");
+const summaryCost = costStat();
+await act(async () => { fold.click(); });
+ok(summaryCost === costStat(), "opening details keeps the cost trigger mounted");
 const miniStats = document.querySelectorAll(".context-panel__summary-rows .context-panel__mini-stat");
 ok(miniStats.length >= 5, "the metrics body still renders all mini-stat rows");
 ok(costStat() !== null, "the session cost item carries the interactive class");
@@ -185,6 +190,19 @@ await act(async () => {
   await sleep(320);
 });
 ok(popover() === null, "closing the popover (Escape leg of the same close chain) removes it from the DOM");
+
+const keyboardCost = costStat()!;
+ok(keyboardCost.tabIndex === 0, "cost details can be reached by keyboard");
+keyboardCost.focus();
+await act(async () => {
+  keyboardCost.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+});
+ok(popover() !== null, "Enter exposes the same per-source cost details");
+await act(async () => {
+  window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await sleep(320);
+});
+ok(popover() === null && document.activeElement === keyboardCost, "Escape leaves keyboard focus on the cost trigger");
 
 // ── ③ 右键 → 菜单（会话右键同款）→ 重置项（danger）→ 确认弹窗 ──
 const beforeClears = callCounts.clearSessionCost;

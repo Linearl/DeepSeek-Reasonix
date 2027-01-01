@@ -189,9 +189,9 @@ function sourceCacheTooltip(t: Translator, title: string, context: ContextInfo):
 
 function MetricLabel({ style, icon, label }: { style: StatusBarLabelStyle; icon: ReactNode; label: string }) {
   return (
-    <span className={`stat__label stat__label--${style}`} aria-hidden={style === "icon" ? "true" : undefined}>
-      {style === "icon" ? icon : label}
-    </span>
+    style === "icon"
+      ? <span className="stat__label stat__label--icon" role="img" aria-label={label}>{icon}</span>
+      : <span className="stat__label stat__label--text">{label}</span>
   );
 }
 
@@ -315,7 +315,7 @@ export function StatusBar({
 }) {
   const { locale, t } = useI18n();
   const contextMetrics = resolveContextDisplayMetrics(context);
-  const pct = contextMetrics.windowTokens > 0 ? contextMetrics.rawUsagePct : null;
+  const pct = !contextMetrics.readoutUnknown && contextMetrics.windowTokens > 0 ? contextMetrics.rawUsagePct : null;
   const compactPct = context.compactRatio ? contextMetrics.compactPct : null;
   const compactNear = pct !== null && compactPct !== null && pct >= Math.max(0, compactPct - 10);
   const compactReached = pct !== null && compactPct !== null && pct >= compactPct;
@@ -402,6 +402,10 @@ export function StatusBar({
   // a null returned INSIDE the component would still leave an empty wrapper.
   const mcpServers = useMcpStatusStore((state) => state.servers);
   const mcpSummary = summarizeMcpServers(mcpServers);
+  // A failed snapshot needs an exit even when the optional monitor is off.
+  // Reuse this subscription without mounting the chip's polling effects.
+  const mcpWarning = mcpSummary.state === "failed" && !visibleItems.includes("mcp")
+    ? t("status.mcpFailed", { count: mcpSummary.failed }) : null;
   const cacheTooltip = sourceCacheTooltip(t, t("status.cacheTitle"), context);
   const avgCacheTooltip = sourceCacheTooltip(t, t("status.cacheAvgTitle"), context);
   const itemRenderers: Record<StatusBarItemId, ReactNode> = {
@@ -497,7 +501,9 @@ export function StatusBar({
       <Tooltip label={t("status.ctxTitle")} className="statusbar__metric statusbar__metric--ctx">
         <span className="stat statusbar__ctx">
           <MetricLabel style={metricLabelStyle} icon={<CircleGauge size={12} />} label={t("status.ctxLabel")} />
-          <b className={pct === null ? "stat__value--empty" : undefined}>{pct !== null ? `${pct}%` : "-"}</b>
+          <b className={pct === null && !contextMetrics.readoutUnknown ? "stat__value--empty" : undefined}>
+            {contextMetrics.readoutUnknown ? t("context.readoutUnknown") : pct !== null ? `${pct}%` : "-"}
+          </b>
         </span>
       </Tooltip>
     ),
@@ -592,7 +598,7 @@ export function StatusBar({
     const el = statusbarRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
-      if (el.scrollWidth <= el.clientWidth) return;
+      if (e.ctrlKey || e.deltaX || el.scrollWidth <= el.clientWidth) return;
       e.preventDefault();
       el.scrollLeft += e.deltaY;
     };
@@ -603,8 +609,23 @@ export function StatusBar({
     <div
       className={`statusbar statusbar--${metricLabelStyle}`}
       ref={statusbarRef}
+      role="region"
+      aria-label={t("status.barSummary")}
+      tabIndex={0}
     >
       <div className="statusbar__group statusbar__group--items">
+        {mcpWarning && (
+          <span className="statusbar__warning" role="status">
+            {onOpenMcp ? (
+              <button type="button" className="stat statusbar__mcp statusbar__mcp--failed"
+                aria-label={`${mcpWarning} · ${t("status.openMcpSettings")}`}
+                title={t("status.openMcpSettings")} onClick={onOpenMcp}>
+                <CircleAlert size={12} aria-hidden="true" />
+                <b>{mcpWarning}</b>
+              </button>
+            ) : <span className="stat statusbar__mcp statusbar__mcp--failed">{mcpWarning}</span>}
+          </span>
+        )}
         <RemoteStatusBarChip
           hosts={remoteHosts}
           statuses={remoteStatuses}
@@ -637,7 +658,8 @@ export function StatusBar({
         />
         <ExtensionStatusBarChips statuses={extensionStatuses} />
         {renderedItems.map(({ id, node }) => (
-          <span className="statusbar__item" data-statusbar-item={id} key={id}>
+          <span className="statusbar__item" data-statusbar-item={id} key={id}
+            data-warning={(id === "mcp" && mcpSummary.state === "failed") || undefined}>
             {node}
           </span>
         ))}
