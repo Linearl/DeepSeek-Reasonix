@@ -2,7 +2,6 @@ package main
 
 import (
 	"sync/atomic"
-
 )
 
 const rewindForkAttachError = "conversation fork was created but could not be opened; open the recovery branch from session history"
@@ -25,13 +24,3 @@ type ForkWorktreeResultView struct {
 	SourceDirty      bool    `json:"sourceDirty,omitempty"`
 	Branch           string  `json:"branch,omitempty"`
 }
-
-
-
-
-
-
-
-
-
-

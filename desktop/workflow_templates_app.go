@@ -4,9 +4,7 @@ package main
 // 现读开关自检；运行绑定当前标签会话（子代理基底、transcript 归属、gate 工作
 // 目录），确认窗披露面与运行时 deny 判定同源。
 
-import (
-
-)
+import ()
 
 // workflowTemplateSourceWire 是编辑器载入的模板原文与版本。
 type workflowTemplateSourceWire struct {
@@ -19,27 +17,3 @@ type workflowTemplateRunWire struct {
 	RunID string `json:"runId"`
 	State string `json:"state"`
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func timingNow() time.Time { return time.Now() }
+func timingNow() time.Time                { return time.Now() }
 func timingSinceMS(start time.Time) int64 { return time.Since(start).Milliseconds() }
 
 // tl1860 收益校准面。三条读数对照：

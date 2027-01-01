@@ -2,7 +2,6 @@ package main
 
 import (
 	"strings"
-
 )
 
 func historyStatusMatches(status string, open, current bool) bool {
@@ -16,7 +15,3 @@ func historyStatusMatches(status string, open, current bool) bool {
 		return true
 	}
 }
-
-
-
-

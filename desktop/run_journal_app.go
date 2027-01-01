@@ -107,7 +107,3 @@ type RunJournalRunDetailResult struct {
 func openRunJournal() (*runjournal.Store, error) {
 	return runjournal.Open(filepath.Join(config.SessionDir(), "runjournal.db"))
 }
-
-
-
-

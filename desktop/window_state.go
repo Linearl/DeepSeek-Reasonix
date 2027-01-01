@@ -8,5 +8,3 @@ import (
 // 校验、持久化逻辑已下沉 internal/desktop/window；DesktopWindowState 以类型别名
 // 保持 main 侧引用与 wails 绑定模型名零漂移。
 type DesktopWindowState = window.DesktopWindowState
-
-

@@ -32,9 +32,9 @@ type listServerInfo struct {
 // task object, so it does not inherit the use_capability critical tier's
 // 100 KiB truncation budget.
 const (
-	listDefaultLimit        = 30
-	listMaxLimit            = 50
-	listSummaryDescBytes    = 240
+	listDefaultLimit          = 30
+	listMaxLimit              = 50
+	listSummaryDescBytes      = 240
 	listDetailDumpBudgetBytes = 32 * 1024
 )
 

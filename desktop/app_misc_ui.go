@@ -1,8 +1,6 @@
 package main
 
 import (
-
-
 	"reasonix/internal/billing"
 )
 
@@ -83,10 +81,6 @@ var previewMediaMIMEs = map[string]string{
 	".webp": "image/webp",
 }
 
-
-
-
-
 // onboardingKeyEnv is the default provider (deepseek) key from config.Default().
 const onboardingKeyEnv = "DEEPSEEK_API_KEY"
 
@@ -106,9 +100,3 @@ type NativeConfirmRequest struct {
 	CancelLabel  string `json:"cancelLabel"`
 	Destructive  bool   `json:"destructive"`
 }
-
-
-
-
-
-

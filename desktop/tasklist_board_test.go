@@ -27,7 +27,7 @@ func stubTasklistBoardOpener(t *testing.T, fn func(string) error) {
 }
 
 // exitCodeErr produces a real *exec.ExitError carrying the given exit code
-//（boardExportUnrecognized 用 errors.As 识别 *exec.ExitError——桩需要真形态
+// （boardExportUnrecognized 用 errors.As 识别 *exec.ExitError——桩需要真形态
 // 才能走旧版退路分支；cmd /c exit N 在 Windows 测试宿主上恒可用）.
 func exitCodeErr(code int) error {
 	return exec.Command("cmd", "/c", "exit", strconv.Itoa(code)).Run()
@@ -74,7 +74,7 @@ func exportCalls(calls *[]boardExportCall) []boardExportCall {
 }
 
 // writeBoardAt touches the board file with the given content and mtime
-//（夹具构造失败必须 t.Fatal——禁静默 skip）.
+// （夹具构造失败必须 t.Fatal——禁静默 skip）.
 func writeBoardAt(t *testing.T, board, content string, at time.Time) {
 	t.Helper()
 	if err := os.WriteFile(board, []byte(content), 0o644); err != nil {

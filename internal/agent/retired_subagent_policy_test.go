@@ -9,13 +9,13 @@ import (
 )
 
 // tl1933 retired the three-tier sub-agent delegation policy. Acceptance:
-// 1. Legacy session .meta files still carrying "subagent_policy" must decode
-//    cleanly (tombstone field) and drop the retired key on the next save.
-// 2. Historical transcripts that still contain a <subagent-policy> transient
-//    block continue to strip cleanly before previews/titles/display.
-// 3. TaskTool.Description() carries the consolidated single-sentence guidance
-//    ("shared reading surface" + "independent domains in parallel") as the sole
-//    source of truth.
+//  1. Legacy session .meta files still carrying "subagent_policy" must decode
+//     cleanly (tombstone field) and drop the retired key on the next save.
+//  2. Historical transcripts that still contain a <subagent-policy> transient
+//     block continue to strip cleanly before previews/titles/display.
+//  3. TaskTool.Description() carries the consolidated single-sentence guidance
+//     ("shared reading surface" + "independent domains in parallel") as the sole
+//     source of truth.
 func TestRetiredSubagentPolicyBranchMetaCompatAndDropOnSave(t *testing.T) {
 	dir := t.TempDir()
 	sessionPath := filepath.Join(dir, "session-legacy.jsonl")

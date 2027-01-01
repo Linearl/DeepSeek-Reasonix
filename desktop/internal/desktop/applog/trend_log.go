@@ -36,8 +36,8 @@ const (
 // TrendRow 是趋势文件一行的形态：全部字段为进程级累计（自 boot 起），
 // 脚本侧做差分/分段。字段名短（行体积敏感），schema 文档钉语义。
 type TrendRow struct {
-	TS   int64  `json:"ts"`           // 行落盘时刻 unix ms
-	Boot int64  `json:"boot"`         // 进程启动 unix ms（跨 boot 分段键）
+	TS   int64  `json:"ts"`            // 行落盘时刻 unix ms
+	Boot int64  `json:"boot"`          // 进程启动 unix ms（跨 boot 分段键）
 	Ver  string `json:"ver,omitempty"` // 出包版本（注入 main.Version；源码构建缺省）
 
 	Turns       int64 `json:"turns"`       // 回合收口数（Go 侧首见语义，不重复计）
@@ -57,8 +57,8 @@ type TrendRow struct {
 	LockWaits     int64 `json:"lockWaits"`     // iostate 进程级锁等待超阈次数
 	LockWaitMaxMs int64 `json:"lockWaitMaxMs"` // 峰值
 
-	HydrateCount int64 `json:"hydrateCount"` // tab hydrate 次数（boot timeline 侧累计）
-	HydrateMaxMs int64 `json:"hydrateMaxMs"` // 单次耗时峰值
+	HydrateCount  int64 `json:"hydrateCount"`  // tab hydrate 次数（boot timeline 侧累计）
+	HydrateMaxMs  int64 `json:"hydrateMaxMs"`  // 单次耗时峰值
 	HydrateLastMs int64 `json:"hydrateLastMs"` // 最近一次耗时
 }
 

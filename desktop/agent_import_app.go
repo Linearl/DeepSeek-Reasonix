@@ -1,7 +1,6 @@
 package main
 
 import (
-
 	"reasonix/internal/agentimport"
 )
 
@@ -77,9 +76,3 @@ func agentImportScanner() agentimport.Scanner {
 		ExistingMCPNames: agentimport.LoadExistingMCPNames(),
 	}
 }
-
-
-
-
-
-

@@ -6,12 +6,6 @@ import (
 	"reasonix/internal/config"
 )
 
-
-
-
-
-
-
 // pickerProviderVisible reports whether a configured connection may appear in
 // the model picker. Three states, three different rules (tl1654 round 3):
 //
@@ -40,8 +34,6 @@ func pickerProviderVisible(cfg *config.Config, p *config.ProviderEntry) bool {
 	}
 	return true
 }
-
-
 
 // configuredModelInfo projects the same per-model overrides and capability
 // resolver used by settings, without guessing capabilities for unknown models.

@@ -6,5 +6,3 @@ import "reasonix/desktop/internal/desktop/session"
 
 // errSessionDisconnected 别名共享不可变哨兵值（消费面零改动）。
 var errSessionDisconnected = session.ErrSessionDisconnected
-
-

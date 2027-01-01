@@ -12,9 +12,6 @@ package main
 // 拦下（它们的头几 KB 必含 NUL），纯文本（UTF-8/GBK 等）不含 NUL 放行，
 // 编码转码不做（剪贴板语义是「原样文本」，与工作区面板预览同口径）。
 
-import (
-)
+import ()
 
 const readLocalTextFileLimit = 2 * 1024 * 1024 // 2 MiB — same bound as workspace file previews
-
-

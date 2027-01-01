@@ -203,6 +203,7 @@ func (bigEvidenceTool) Execute(context.Context, json.RawMessage) (string, error)
 //     折叠死锁——这也是生产窗口远大于测试窗口的原因。）
 //   - 最后一个 turn 是纯文本 final：turns 用尽后 scriptedProvider 重复末轮，
 //     run 以它为 final answer 结束。
+//
 // 折叠落地后回传 answer 必须自动附证据指针。去掉 appendCompactionEvidencePointer
 // 或其检测条件后本用例必红。
 func TestRunSubAgentCompactedViewAppendsEvidencePointer(t *testing.T) {

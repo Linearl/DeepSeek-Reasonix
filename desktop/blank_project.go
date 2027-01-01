@@ -5,12 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
 )
-
-
-
-
 
 func createBlankProject(parentDir, projectName string) (string, error) {
 	parentDir = strings.TrimSpace(parentDir)

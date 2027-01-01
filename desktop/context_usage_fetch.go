@@ -59,16 +59,6 @@ type contextUsageCacheEntry struct {
 	sessionPath string
 }
 
-
-
-
-
-
-
-
-
-
-
 // contextUsageComputeFromController is the extraction of the previously
 // inline controller reads in ContextUsageForTab - behaviorally unchanged.
 func contextUsageComputeFromController(ctrl control.SessionAPI) contextUsageCompute {
@@ -81,7 +71,3 @@ func contextUsageComputeFromController(ctrl control.SessionAPI) contextUsageComp
 	}
 	return compute
 }
-
-
-
-

@@ -17,15 +17,15 @@ import (
 // Versioned from day one: this format is shared infrastructure for every
 // policy experiment (EBM, reasoning governor, delegation admission, rollback).
 type ForkBundle struct {
-	Version        int                `json:"version"`
-	Policy         string             `json:"policy"`
-	Input          string             `json:"input"`
-	EligibleRound  int                `json:"eligible_round"`
-	BlindAtFork    int                `json:"blind_at_fork"`
-	DebtAtFork     int                `json:"debt_at_fork"`
-	MutatedBases   []string           `json:"mutated_bases,omitempty"`
-	LocalExecSeen  bool               `json:"local_exec_seen,omitempty"`
-	Messages       []provider.Message `json:"messages"`
+	Version       int                `json:"version"`
+	Policy        string             `json:"policy"`
+	Input         string             `json:"input"`
+	EligibleRound int                `json:"eligible_round"`
+	BlindAtFork   int                `json:"blind_at_fork"`
+	DebtAtFork    int                `json:"debt_at_fork"`
+	MutatedBases  []string           `json:"mutated_bases,omitempty"`
+	LocalExecSeen bool               `json:"local_exec_seen,omitempty"`
+	Messages      []provider.Message `json:"messages"`
 }
 
 const forkBundleVersion = 1
@@ -113,7 +113,7 @@ func (p *forkCaptureProvider) Stream(ctx context.Context, req provider.Request) 
 			EligibleRound: a.task.ebm.captureRound, BlindAtFork: seed.BlindMutations,
 			DebtAtFork: seed.DebtAge, MutatedBases: seed.MutatedBases,
 			LocalExecSeen: seed.LocalExecSeen,
-			Messages: messages,
+			Messages:      messages,
 		}
 		if err := writeForkBundle(os.Getenv("REASONIX_EXPERIMENT_FORK_CAPTURE_DIR"), b); err != nil {
 			fmt.Fprintln(os.Stderr, "fork capture:", err)

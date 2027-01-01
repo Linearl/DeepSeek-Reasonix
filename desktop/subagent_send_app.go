@@ -32,10 +32,6 @@ type subagentMessageDeliverer interface {
 	DeliverSubagentMessage(ctx context.Context, ref, from, summary, text string) (agent.SubagentDeliveryReceipt, bool, error)
 }
 
-
-
-
-
 // tl1447ContinueSummary / tl1447ContinueText 是「继续」续轮的固定载荷：发进
 // 静默子代理的信箱（活性处置通道，非用户消息面），运行中即 steer 注入运行
 // 轮（子代理下个工具间隙收到），已停靠则排队等下次 continue_from 续轮送达。
@@ -46,5 +42,3 @@ const (
 	tl1447ContinueText = "[heartbeat-continue] Continue the current task from where it stopped. " +
 		"If you are genuinely stuck, reply with your current status, the last action, and the exact blocker."
 )
-
-

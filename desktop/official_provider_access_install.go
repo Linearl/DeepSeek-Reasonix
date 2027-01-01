@@ -9,8 +9,6 @@ import (
 	"reasonix/internal/config"
 )
 
-
-
 func addOfficialProviderAccessConfig(c *config.Config, kind, key string) error {
 	entries, keyEnv, err := settingsview.OfficialProviderTemplate(kind, c.DeepSeekOfficialPricingLanguage())
 	if err != nil {

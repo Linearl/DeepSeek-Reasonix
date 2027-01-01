@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
 )
 
 const (
@@ -357,5 +356,3 @@ func buildScrollDiagnosticsArchive(payload string) ([]byte, string, error) {
 	}
 	return archive.Bytes(), decoded.Manifest.ReportID, nil
 }
-
-

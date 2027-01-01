@@ -11,22 +11,6 @@ import (
 // 本文件是 botBridgeHub 对 App 的全部胶水：会话枚举（含后台 detached）、
 // 按 tab 寻址的审批/问答/驱动、transcript 公告、订阅持久化。
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 func bridgeRoutesFromConfig(watchers []config.BotDesktopWatcherConfig) []bot.DesktopWatchRoute {
 	routes := make([]bot.DesktopWatchRoute, 0, len(watchers))
 	for _, w := range watchers {

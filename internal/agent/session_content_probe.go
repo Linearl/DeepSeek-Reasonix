@@ -1,11 +1,11 @@
 package agent
 
 import (
-	"fmt"
 	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"

@@ -115,8 +115,6 @@ func runPreRepairAutoSplicePass(enabled bool, views []PreRepairBackupView, busy 
 	return registered, skipped
 }
 
-
-
 // ownerActivityAt 是 busy 判定的「最近活跃」读数：转录 mtime（活动写面）。
 func ownerActivityAt(ownerPath string, now time.Time) time.Time {
 	if info, err := os.Stat(ownerPath); err == nil {

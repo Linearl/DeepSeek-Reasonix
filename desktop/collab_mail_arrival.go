@@ -2,7 +2,6 @@ package main
 
 import (
 	"sync"
-
 )
 
 // tl1226 遗留①（新信到达角标即涨）：把投递侧的 OnMailDelivered 观察者接到
@@ -17,7 +16,3 @@ import (
 const collabMailChangedEvent = "CollabMailChanged"
 
 var collabMailArrivalWatch sync.Once
-
-
-
-

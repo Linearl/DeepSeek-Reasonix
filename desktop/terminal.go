@@ -135,22 +135,6 @@ func emptyTerminalWorkspaceView() TerminalWorkspaceView {
 	}
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 func canonicalDirectory(path string) (string, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {

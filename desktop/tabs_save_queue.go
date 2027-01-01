@@ -69,8 +69,6 @@ type tabsSaveQueue struct {
 	flushProbe func(version uint64, coalesced uint64)
 }
 
-
-
 // enqueue stores the newest snapshot and wakes the flusher. Called under
 // App.Mu from saveTabsLocked. With no flusher running it writes synchronously
 // — the pre-653 behavior every existing caller and test observes.
@@ -135,8 +133,6 @@ func (q *tabsSaveQueue) flusherLoop(a *App) {
 		}
 	}
 }
-
-
 
 func (q *tabsSaveQueue) closeDrainedLocked() {
 	if q.drained != nil {

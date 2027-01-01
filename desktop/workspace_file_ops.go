@@ -38,17 +38,3 @@ func normalizeWorkspaceEntryRel(rel string) (string, error) {
 	}
 	return rel, nil
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-

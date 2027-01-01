@@ -15,8 +15,6 @@ type CommandInfo struct {
 	Color       string `json:"color,omitempty"`
 }
 
-
-
 func docsBuiltinCommand(name string) CommandInfo {
 	return CommandInfo{Name: name, Description: i18n.M.CmdDocs, Hint: "<question>", Kind: "builtin", Group: "integrations"}
 }

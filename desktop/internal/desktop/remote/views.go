@@ -233,27 +233,4 @@ type Kernel interface {
 
 // ── App wiring ──
 
-
-
-
-
-
-
-
-
-
-
-
 // ── Bound methods ──
-
-
-
-
-
-
-
-
-
-
-
-

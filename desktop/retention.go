@@ -36,5 +36,3 @@ var retentionInstallRoot = func() string {
 	}
 	return root
 }
-
-

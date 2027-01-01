@@ -53,8 +53,6 @@ func noteGoTurnTrace(app *App, tabID string, e event.Event) {
 	}
 }
 
-
-
 // parseTurnMetricsDetail 解析 detail 的 k=v 空格分隔串（值不含空格——格式
 // 由前端 lib/turnTrace.ts 产出、schema 文档钉死）。trace_id 缺失时返回 nil：
 // 回传行损坏不能静默成空记录。

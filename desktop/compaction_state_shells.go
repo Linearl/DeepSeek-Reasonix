@@ -18,5 +18,3 @@ type TabCompactionState = session.TabCompactionState
 type compactionLiveProbe interface {
 	CompactionLiveState() agent.CompactionLiveState
 }
-
-

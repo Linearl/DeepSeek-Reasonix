@@ -28,10 +28,6 @@ func remoteLegacyWorkbenchTrustPath() string {
 	return filepath.Join(config.MemoryUserDir(), "remote-provider-trust.json")
 }
 
-
-
-
-
 // withinReasonixPrivateDir verifies path resolves lexically inside the fixed
 // Reasonix private state directory. MemoryUserDir is derived from the same
 // env-scoped home the legacy artifacts were written into.

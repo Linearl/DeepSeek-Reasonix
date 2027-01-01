@@ -13,10 +13,6 @@ import (
 // path; derivedQualityFloor is the read model where facts may outrank the
 // recorded choice, mirroring the fact-driven contract.
 
-
-
-
-
 // derivedFloor is the effective floor plus whether facts — not the user's
 // choice — put the session at the delivery level. isolated carries the
 // worktree predicate so callers that need both do the path math once.

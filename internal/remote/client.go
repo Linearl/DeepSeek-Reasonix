@@ -202,17 +202,17 @@ func New(opts Options) (*Client, error) {
 		rng = rand.New(rand.NewSource(time.Now().UnixNano()))
 	}
 	c := &Client{
-		opts:                      opts,
-		clock:                     clock,
-		rng:                       rng,
-		hub:                       newStatusHub(),
-		status:                    StatusIdle,
-		done:                      make(chan struct{}),
-		lostPoke:                  make(chan error, 1),
-		hopHosts:                  map[string]ResolvedHost{},
-		hopAuths:                  map[string]*AuthOptions{},
-		hopRawAuths:               map[string]*AuthOptions{},
-		pagers:                    map[string]*sftpfs.DirPager{},
+		opts:        opts,
+		clock:       clock,
+		rng:         rng,
+		hub:         newStatusHub(),
+		status:      StatusIdle,
+		done:        make(chan struct{}),
+		lostPoke:    make(chan error, 1),
+		hopHosts:    map[string]ResolvedHost{},
+		hopAuths:    map[string]*AuthOptions{},
+		hopRawAuths: map[string]*AuthOptions{},
+		pagers:      map[string]*sftpfs.DirPager{},
 	}
 	if len(opts.JumpHosts) > 0 && len(opts.JumpHosts) != len(opts.Host.ProxyJump) {
 		return nil, fmt.Errorf("remote: %d resolved jump hosts for %d ProxyJump entries", len(opts.JumpHosts), len(opts.Host.ProxyJump))

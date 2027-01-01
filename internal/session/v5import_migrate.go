@@ -476,4 +476,3 @@ func verifyV5ImportLegacyFile(entry V5PlanEntry) error {
 	}
 	return nil
 }
-

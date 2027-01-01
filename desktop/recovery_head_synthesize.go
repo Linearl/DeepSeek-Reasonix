@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-
 )
 
 // 任务 1065：版本管理面板「选 HEAD → 反向合成最长链」。
@@ -82,5 +81,3 @@ type HeadSynthesisReport struct {
 // errHeadSynthesisNoBranch is what the panel shows when a conversation has no
 // second branch to synthesize: one head is already a single longest chain.
 var errHeadSynthesisNoBranch = errors.New("this conversation has only one chain; there is nothing to synthesize")
-
-

@@ -113,8 +113,8 @@ func bootAssemblyDiff(t *testing.T, oldCfg, newCfg *Config) string {
 // 逐字段一致（含非导出字段）。
 func TestBootAssemblyGoldenEquivalentToLegacyPath(t *testing.T) {
 	scenarios := []struct {
-		name       string
-		userTOML   string
+		name        string
+		userTOML    string
 		projectTOML string
 	}{
 		{

@@ -8,9 +8,3 @@ import (
 // 与进程重启逻辑已下沉 internal/desktop/window；DesktopZoomFactor 以类型别名
 // 保持 wails 绑定模型名零漂移。
 type DesktopZoomFactor = window.DesktopZoomFactor
-
-
-
-
-
-

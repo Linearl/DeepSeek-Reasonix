@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
-
 )
 
 // MCPAppInstanceView describes one live App surface for the frontend.
@@ -18,20 +17,6 @@ type MCPAppInstanceView struct {
 	ResourceDigest string `json:"resourceDigest"`
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 func validatedAppLink(rawURL string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
@@ -39,11 +24,3 @@ func validatedAppLink(rawURL string) (*url.URL, error) {
 	}
 	return u, nil
 }
-
-
-
-
-
-
-
-

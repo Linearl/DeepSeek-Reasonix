@@ -83,8 +83,6 @@ type PreRepairSpliceReceiptView struct {
 	BackupDir string `json:"backupDir"`
 }
 
-
-
 // preRepairSpliceAnchor 是改写记录锚点读数（与自动 pass 同一来源）：
 // repairlog 的 BackupDir 命中=这条备份就是那次改写前的状态（lineage 强锚
 // 点）；返回首个命中的 unix 秒（0=无命中）。查找走 agent.RepairRecordAnchorForBackup
@@ -108,7 +106,3 @@ func preRepairSpliceAnchorTimeline(stamp string, repairAt int64) bool {
 	}
 	return stampTime.After(time.Unix(repairAt, 0))
 }
-
-
-
-

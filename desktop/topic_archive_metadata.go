@@ -90,5 +90,3 @@ func listTopicArchiveMetadataPending() ([]topicArchiveMetadataPending, error) {
 	}
 	return pending, nil
 }
-
-

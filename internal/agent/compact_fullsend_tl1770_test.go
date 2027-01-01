@@ -192,7 +192,7 @@ func TestFullSendSlimRoutingForImageOnlyView(t *testing.T) {
 	view := []provider.Message{{Role: provider.RoleSystem, Content: "sys"}}
 	for i := 0; i < 4; i++ {
 		view = append(view, provider.Message{
-			Role:   provider.RoleUser,
+			Role:    provider.RoleUser,
 			Content: fmt.Sprintf("shot %d", i),
 			Images:  []string{"https://example.invalid/shot.png", "https://example.invalid/shot2.png"},
 		})

@@ -2,7 +2,6 @@ package main
 
 import (
 	"unicode/utf8"
-
 )
 
 // Task 991: background-tab ask awareness. An ask that lands while its tab is
@@ -31,8 +30,6 @@ type AskBackgroundNotice struct {
 	Summary string `json:"summary"`
 }
 
-
-
 // clipAskSummary bounds the toast's question text: short enough for one or
 // two lines, rune-safe (a mid-rune cut would render a replacement char).
 func clipAskSummary(s string) string {
@@ -43,5 +40,3 @@ func clipAskSummary(s string) string {
 	runes := []rune(s)
 	return string(runes[:max]) + "…"
 }
-
-

@@ -349,10 +349,10 @@ func TestFetchLatestReleaseTokenSent(t *testing.T) {
 // page hides the section instead of erroring.
 func TestListReleasesOrdersAndFilters(t *testing.T) {
 	rels, err := decodeReleasesForTest(releaseJSON(
-		"desktop-v1.38.3",                    // older bare base
-		"v1.31.4",                            // legacy upstream tag — not a member
-		"desktop-v1.38.3-20261115-0841",      // older stamp
-		"desktop-v1.38.3-20261117-1800",      // newest
+		"desktop-v1.38.3",               // older bare base
+		"v1.31.4",                       // legacy upstream tag — not a member
+		"desktop-v1.38.3-20261115-0841", // older stamp
+		"desktop-v1.38.3-20261117-1800", // newest
 	))
 	if err != nil {
 		t.Fatalf("decode test payload: %v", err)

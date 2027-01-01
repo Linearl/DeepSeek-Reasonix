@@ -79,5 +79,3 @@ func runUpdateApplyFailureRecovery() {
 		"target", result.TargetPath,
 		"reason", failure.Reason)
 }
-
-

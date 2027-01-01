@@ -1,10 +1,10 @@
 package main
 
 import (
-	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"errors"
 	"fmt"
 	"reasonix/desktop/internal/desktop/appstate"
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"reasonix/desktop/internal/desktop/tabcore"
 	"strings"
 
@@ -87,8 +87,6 @@ func inboxWailsError(err error) error {
 	}
 }
 
-
-
 // InboxCancelResultView is the backend-confirmed withdrawal receipt. The
 // frontend must restore only these durable item IDs into the draft.
 type InboxCancelResultView struct {
@@ -109,7 +107,6 @@ type InboxEnvelopeView struct {
 	RawText     string `json:"rawText"`
 	SubmitText  string `json:"submitText"`
 }
-
 
 func (a *App) inboxCtrl(tabID string) (control.SessionAPI, error) {
 	tab, ctrl := a.tabAndCtrlByID(tabID)

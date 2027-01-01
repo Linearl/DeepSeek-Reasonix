@@ -23,9 +23,11 @@ import (
 // bridge-signatures 977 基线即红；tl2070 波2 实测判据）。
 type appRemoteEventSink struct{ a *App }
 
-func (s appRemoteEventSink) OnStatus(v RemoteConnectionStatusView)          { s.a.onStatus(v) }
-func (s appRemoteEventSink) OnForwards(hostID string, f []RemoteForwardView) { s.a.onForwards(hostID, f) }
-func (s appRemoteEventSink) OnServer(v RemoteServerView)                    { s.a.onServer(v) }
+func (s appRemoteEventSink) OnStatus(v RemoteConnectionStatusView) { s.a.onStatus(v) }
+func (s appRemoteEventSink) OnForwards(hostID string, f []RemoteForwardView) {
+	s.a.onForwards(hostID, f)
+}
+func (s appRemoteEventSink) OnServer(v RemoteServerView) { s.a.onServer(v) }
 
 // installRemoteCredentialProxySeam builds the credProxy-domain seam for the
 // manager (tl2070 波2).

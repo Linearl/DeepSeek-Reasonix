@@ -18,8 +18,8 @@ import (
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"reasonix/internal/config"
-	"reasonix/internal/plannedexit"
 	"reasonix/internal/fileutil"
+	"reasonix/internal/plannedexit"
 )
 
 const (
@@ -178,10 +178,6 @@ func recordLinuxRendererRecoveryOutcome(outcome string) {
 	state.Outcome = appstats.MetricBucket(outcome)
 	_ = writeLinuxRendererRecoveryJournal(state)
 }
-
-
-
-
 
 func (c *linuxWebKitRecoveryCoordinator) requestCompatibilityRestart(source string) {
 	if c == nil || c.app == nil || goruntime.GOOS != "linux" {
@@ -378,5 +374,3 @@ func (c *linuxWebKitRecoveryCoordinator) canRun() bool {
 	defer c.mu.Unlock()
 	return !c.stopped
 }
-
-

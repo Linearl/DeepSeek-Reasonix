@@ -256,17 +256,17 @@ func orDash(s string) string {
 // full. Image/audio data URLs are stripped (placeholder kept) so a screenshot
 // on the fork line cannot write gigabytes.
 type takeoverPreserveRecord struct {
-	At           time.Time           `json:"at"`
-	Reason       string              `json:"reason"`
-	Mode         string              `json:"mode"`
-	BranchID     string              `json:"branch_id"`
-	BaseRevision int64               `json:"base_revision"`
-	DiskRevision int64               `json:"disk_revision"`
-	DiskMessages int                 `json:"disk_messages"`
-	LiveMessages int                 `json:"live_messages"`
-	DiskOnlyUser int                 `json:"disk_only_user_messages"`
-	Messages     []provider.Message  `json:"messages"`
-	Truncated    int                 `json:"truncated_messages,omitempty"`
+	At           time.Time          `json:"at"`
+	Reason       string             `json:"reason"`
+	Mode         string             `json:"mode"`
+	BranchID     string             `json:"branch_id"`
+	BaseRevision int64              `json:"base_revision"`
+	DiskRevision int64              `json:"disk_revision"`
+	DiskMessages int                `json:"disk_messages"`
+	LiveMessages int                `json:"live_messages"`
+	DiskOnlyUser int                `json:"disk_only_user_messages"`
+	Messages     []provider.Message `json:"messages"`
+	Truncated    int                `json:"truncated_messages,omitempty"`
 }
 
 // writePreserveLog appends the preservation record. Failure keeps the takeover

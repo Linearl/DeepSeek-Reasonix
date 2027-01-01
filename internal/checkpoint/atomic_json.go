@@ -1,11 +1,11 @@
 package checkpoint
 
 import (
-	"strings"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"reasonix/internal/fileutil"
 )

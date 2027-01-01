@@ -1,7 +1,5 @@
 package main
 
-
-
 func (m *terminalManager) hasRunningForTabs(tabIDs map[string]struct{}) bool {
 	if m == nil || len(tabIDs) == 0 {
 		return false

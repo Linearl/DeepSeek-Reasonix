@@ -32,9 +32,9 @@ type decisionPatternEntry struct {
 
 // decisionPatternSuspect 是一对疑似同题的条目。
 type decisionPatternSuspect struct {
-	A           string `json:"a"`
-	B           string `json:"b"`
-	Similarity  float64 `json:"similarity"`
+	A           string   `json:"a"`
+	B           string   `json:"b"`
+	Similarity  float64  `json:"similarity"`
 	SharedTerms []string `json:"sharedTerms"`
 	SameSource  bool     `json:"sameSource"`
 	Reason      string   `json:"reason"`
@@ -42,11 +42,11 @@ type decisionPatternSuspect struct {
 
 // decisionPatternCheckResult 是 check 动作的输出载荷。
 type decisionPatternCheckResult struct {
-	FilePath       string                    `json:"filePath"`
-	TotalEntries   int                       `json:"totalEntries"`
-	SuspectPairs   []decisionPatternSuspect  `json:"suspectPairs"`
-	Threshold      float64                   `json:"similarityThreshold"`
-	Recommendation string                    `json:"recommendation"`
+	FilePath       string                   `json:"filePath"`
+	TotalEntries   int                      `json:"totalEntries"`
+	SuspectPairs   []decisionPatternSuspect `json:"suspectPairs"`
+	Threshold      float64                  `json:"similarityThreshold"`
+	Recommendation string                   `json:"recommendation"`
 }
 
 // decisionPatternCheckThreshold 是判定疑似同题的相似度阈值。

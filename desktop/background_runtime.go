@@ -75,24 +75,12 @@ func (v ActiveWorkView) active() bool {
 	return v.Running || v.PendingPrompt || len(v.Jobs) > 0
 }
 
-
-
-
-
-
-
 type backgroundRuntimeSnapshot struct {
 	id       string
 	ctrl     control.SessionAPI
 	detached bool
 	title    string
 }
-
-
-
-
-
-
 
 type workspaceLeaseReporter interface {
 	WorkspaceLeaseState() workspacelease.State
@@ -110,13 +98,7 @@ func leaseDomainsOverlap(waitingRoot string, waiting workspacelease.State, holde
 	return workspacelease.LeaseStatesOverlap(waitingRoot, waiting, holderRoot, holder)
 }
 
-
-
-
-
 // stopAndCloseGrace bounds how long stop_and_close waits for owned work to exit
 // before it closes the tab and detaches the work instead (task 162). A variable
 // so tests can shrink the wait.
 var stopAndCloseGrace = 15 * time.Second
-
-

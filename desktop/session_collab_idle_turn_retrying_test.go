@@ -28,17 +28,17 @@ func TestIdleTurnBridgeRetryingHookFiresBelowBudget(t *testing.T) {
 	var mu sync.Mutex
 	retrying := []int{}
 	exhausted := 0
-	target := idleTurnTargetView{ ContactID:          "c1", QueuedID:           "item-1", QueuedCollabMsgID:  "msg_retry", QueuedCollabMailTo: "sc_to", QueuedSource:       "collab:sc_from", Run: func(context.Context, string) error {
-			return errors.New("boom")
-		}, Retrying: func(contactID, itemID, collabMsgID, collabMailTo, source string, attempts int, lastErr error) {
-			mu.Lock()
-			defer mu.Unlock()
-			retrying = append(retrying, attempts)
-		}, Exhausted: func(contactID, itemID, collabMsgID, collabMailTo, source string, attempts int, lastErr error) {
-			mu.Lock()
-			defer mu.Unlock()
-			exhausted++
-		},
+	target := idleTurnTargetView{ContactID: "c1", QueuedID: "item-1", QueuedCollabMsgID: "msg_retry", QueuedCollabMailTo: "sc_to", QueuedSource: "collab:sc_from", Run: func(context.Context, string) error {
+		return errors.New("boom")
+	}, Retrying: func(contactID, itemID, collabMsgID, collabMailTo, source string, attempts int, lastErr error) {
+		mu.Lock()
+		defer mu.Unlock()
+		retrying = append(retrying, attempts)
+	}, Exhausted: func(contactID, itemID, collabMsgID, collabMailTo, source string, attempts int, lastErr error) {
+		mu.Lock()
+		defer mu.Unlock()
+		exhausted++
+	},
 	}
 
 	// 起时钟 + 三趟连续失败（每趟间隔 ≥ 4s tick 的节奏即可，预算按失败次数算）。

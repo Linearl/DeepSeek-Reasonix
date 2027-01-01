@@ -1,7 +1,6 @@
 package main
 
 import (
-
 	"reasonix/internal/control"
 	"reasonix/internal/sessioninbox"
 )
@@ -39,8 +38,6 @@ type inboxDispatchRedrive interface {
 	NotifyInboxRuntimeReady()
 }
 
-
-
 // inboxItemState reads one item's durable state from the tab's inbox snapshot;
 // ok=false when the id is unknown (already consumed and pruned counts as
 // delivered for the caller's purposes).
@@ -52,5 +49,3 @@ func inboxItemState(ctrl control.SessionAPI, id string) (sessioninbox.InboxState
 	}
 	return "", false
 }
-
-

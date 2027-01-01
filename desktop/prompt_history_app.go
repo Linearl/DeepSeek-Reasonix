@@ -44,8 +44,6 @@ type PromptHistoryResult struct {
 	HasOlder    bool                 `json:"hasOlder"`
 }
 
-
-
 const (
 	promptHistoryPageLimit    = 50
 	promptHistoryMaxPageLimit = 200
@@ -109,10 +107,10 @@ func promptHistoryStamp(path string) promptHistoryFileStamp {
 	}
 	target := path
 	if logPath := store.SessionEventLog(path); logPath != "" {
-	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
-	if strings.Contains(logPath, "..") {
-		return promptHistoryFileStamp{path: path, missing: true}
-	}
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(logPath, "..") {
+			return promptHistoryFileStamp{path: path, missing: true}
+		}
 		if info, err := os.Stat(logPath); err == nil && !info.IsDir() && info.Size() > 0 {
 			target = logPath
 		}
@@ -127,8 +125,6 @@ func promptHistoryStamp(path string) promptHistoryFileStamp {
 	stamp.modTime = info.ModTime()
 	return stamp
 }
-
-
 
 func parsePromptHistoryRequest(raw string) promptHistoryRequest {
 	raw = strings.TrimSpace(raw)
@@ -153,10 +149,6 @@ func promptHistoryLimit(limit int) int {
 	}
 	return limit
 }
-
-
-
-
 
 func newPromptHistoryTape(dir, currentPath string) (*promptHistoryTape, error) {
 	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.

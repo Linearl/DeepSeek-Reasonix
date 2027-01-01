@@ -25,16 +25,6 @@ func modelSettingsNeedApply(ctrl control.SessionAPI) (bool, error) {
 	return applied != desired, err
 }
 
-
-
-
-
-
-
-
-
-
-
 // Preserve a selected model while it is still accessible; a removed selection
 // may only fall back to an explicitly available and configured Desktop model.
 func resolveModelSettingsRuntime(c *config.Config, model string) (string, error) {
@@ -51,8 +41,6 @@ func resolveModelSettingsRuntime(c *config.Config, model string) (string, error)
 	}
 	return "", fmt.Errorf("no configured model is available; choose a model in Settings before starting another run")
 }
-
-
 
 func validateModelSettingsReplacement(ctrl, previous control.SessionAPI) error {
 	if stale, err := modelSettingsNeedApply(ctrl); err != nil || stale {

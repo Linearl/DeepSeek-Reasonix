@@ -170,8 +170,8 @@ func TestTl1719NonManualLabelNormalizes(t *testing.T) {
 // agent 包不 import builtin，只要求名字一致（过滤逻辑只看 ToolName）。
 type tl1719CompressStub struct{ name string }
 
-func (s tl1719CompressStub) Name() string         { return s.name }
-func (s tl1719CompressStub) Description() string  { return "compress stub" }
+func (s tl1719CompressStub) Name() string        { return s.name }
+func (s tl1719CompressStub) Description() string { return "compress stub" }
 func (tl1719CompressStub) Schema() json.RawMessage {
 	return json.RawMessage(`{"type":"object"}`)
 }

@@ -46,10 +46,6 @@ import (
 	"reasonix/internal/agent"
 )
 
-
-
-
-
 // topicWitnessesFromRuntimeBindings merges the topic ids of the runtime
 // bindings being torn down into the witness set (the primary witness: a tab
 // binding is what the tree actually rendered for this session).

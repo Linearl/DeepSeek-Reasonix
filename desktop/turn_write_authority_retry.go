@@ -54,5 +54,3 @@ func submissionRefusedByStaleWriteAuthority(ctrl control.SessionAPI) bool {
 	}
 	return isSessionWriteAuthorityError(probe.WriteAuthorityReady())
 }
-
-

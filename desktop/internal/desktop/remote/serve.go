@@ -107,7 +107,7 @@ func (m *Manager) SwitchCredentialProxyModel(Ctx context.Context, hostID, worksp
 	return m.credSeam.SwitchModel(Ctx, &CredentialProxySwitchProbe{
 		Client: Client, Base: serve.View.LocalURL,
 		HostID: hostID, Workspace: workspace, NextRef: nextRef, ExpectedPath: expectedPath,
-		Status: Status,
+		Status:  Status,
 		Managed: mh,
 	})
 }
@@ -498,7 +498,6 @@ func (m *Manager) CredentialProxySetup(c SSHClient, hostID, workspace string) (*
 	}
 	return CredentialProxyBootstrapOptions(workspace, remotePort, info), nil
 }
-
 
 func EnsureCredentialProxyForward(c SSHClient, hostID string, desktopPort int) (int, error) {
 	name := "cred-proxy:" + hostID

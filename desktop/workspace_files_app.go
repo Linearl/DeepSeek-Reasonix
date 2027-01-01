@@ -72,10 +72,6 @@ func skipWorkspaceEntry(rel, name string, isDir bool) bool {
 	return fileref.SkipEntryForPanel(workspaceEntryRel(rel, name), name, isDir)
 }
 
-
-
-
-
 func workspaceBaseFromRoot(root string) (string, error) {
 	if strings.TrimSpace(root) == "" || root == "." {
 		return os.Getwd()
@@ -208,14 +204,6 @@ func listExternalDirEntries(abs string) (entries []DirEntry, ok bool) {
 	return append(dirs, files...), true
 }
 
-
-
-
-
-
-
-
-
 type externalFolderRefBrowser interface {
 	ListExternalFolderRefDir(tokenPath string) ([]control.ExternalFolderRefEntry, bool)
 	SearchExternalFolderRefs(query string, limit int) []control.ExternalFolderRefEntry
@@ -242,22 +230,6 @@ func externalFolderDirEntries(entries []control.ExternalFolderRefEntry) []DirEnt
 	}
 	return out
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 var revealPath = defaultRevealPath
 
@@ -286,26 +258,6 @@ func defaultRevealPath(path string) error {
 		return proc.VisibleCommand("xdg-open", dir).Start()
 	}
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 type stagedExportFile struct {
 	targetPath string
@@ -524,8 +476,6 @@ func exportFileFilters(mimeType, ext string) []runtime.FileFilter {
 	return []runtime.FileFilter{{DisplayName: "All files (*.*)", Pattern: "*.*"}}
 }
 
-
-
 // DroppedItem is one OS-dropped file resolved into a composer context entry: an
 // in-tree file becomes a workspace @reference (read in place, no copy), while an
 // outside directory becomes a session-scoped workspace @reference; an image or
@@ -537,8 +487,6 @@ type DroppedItem struct {
 	DisplayPath string `json:"displayPath,omitempty"`
 	PreviewURL  string `json:"previewUrl,omitempty"`
 }
-
-
 
 func isImageExt(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
@@ -586,8 +534,6 @@ func workspaceRelativeIn(path, workspaceRoot string) (string, bool) {
 	}
 	return filepath.ToSlash(rel), true
 }
-
-
 
 func dialogDefaultDirectory(preferred string) string {
 	if dir := nearestExistingDirectory(preferred); dir != "" {

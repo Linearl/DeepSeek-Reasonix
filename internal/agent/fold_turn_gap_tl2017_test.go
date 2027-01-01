@@ -69,7 +69,7 @@ func parkedFoldCount(a *Agent) int {
 }
 
 // foldInstallDefersToTurnGap 触发面单位表：手动族 + model_ranges 是并发道
-//（park 候选）；pressure/overflow/snip 是回合自身 Prepare 道（逐字节不动）。
+// （park 候选）；pressure/overflow/snip 是回合自身 Prepare 道（逐字节不动）。
 func TestFoldInstallDefersToTurnGapTriggerTable(t *testing.T) {
 	for _, trigger := range []string{CompactionTriggerManual, CompactionTriggerUI, CompactionTriggerSlash, CompactionTriggerServe, CompactionTriggerModelRanges} {
 		if !foldInstallDefersToTurnGap(trigger) {

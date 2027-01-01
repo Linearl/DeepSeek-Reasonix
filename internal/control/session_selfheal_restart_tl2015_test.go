@@ -17,14 +17,15 @@ import (
 // 后恢复的投影视图小于锚测量视图 → observedContextTokens 收缩守门拒锚 →
 // actual_tokens=0 → 判据退估算（对 canonical 高估 ~60%）→ 误判超窗 → Diet
 // 误裁剪。四个案发形状与本文件的钉：
-//  ① 锚在盘上 + 视图收缩（12-04 15:29 主案）→ 锚 base 回退腿判，零 Diet；
-//  ② 无 meta 无锚（12-03 13:21 案，20261130-235409 无 meta 文件）→ 估算超窗
-//     禁自动裁，WARN + notice 候人工确认；
-//  ③ 锚在但 destination 变（provider 键不匹配）→ 无实账可用 → 同②禁裁；
-//  ④ 锚超 24h TTL → 同②禁裁；
-//  首冷启动时序判据（tl1570 判据族）：所有子测试都走 LoadSession → Resume →
-//  SelfHealOpenSession 的真重启序列（tl1570RestartedController），锚回读发生在
-//  resume 后的首次 heal 之前。
+//
+//	① 锚在盘上 + 视图收缩（12-04 15:29 主案）→ 锚 base 回退腿判，零 Diet；
+//	② 无 meta 无锚（12-03 13:21 案，20261130-235409 无 meta 文件）→ 估算超窗
+//	   禁自动裁，WARN + notice 候人工确认；
+//	③ 锚在但 destination 变（provider 键不匹配）→ 无实账可用 → 同②禁裁；
+//	④ 锚超 24h TTL → 同②禁裁；
+//	首冷启动时序判据（tl1570 判据族）：所有子测试都走 LoadSession → Resume →
+//	SelfHealOpenSession 的真重启序列（tl1570RestartedController），锚回读发生在
+//	resume 后的首次 heal 之前。
 func TestTL2015RestartIncidentShapes(t *testing.T) {
 	t.Run("shrank_view_anchor_base_stops_misjudgment_diet", func(t *testing.T) {
 		msgs := tl1570BigTurns(8) // estimate ≈11K ≥ 4750 line

@@ -1142,4 +1142,3 @@ func TestSubagentProgressDeltaStreamsBeforeStatusWindow(t *testing.T) {
 		t.Fatalf("status after debounce = %+v, want responding", st.Tool)
 	}
 }
-

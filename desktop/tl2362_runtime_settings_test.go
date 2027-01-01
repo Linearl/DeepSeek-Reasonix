@@ -18,12 +18,12 @@ import (
 
 // tl2362Six is the test-owned expectation tuple for the six runtime settings.
 type tl2362Six struct {
-	On                 bool
-	MaxRuntime         time.Duration
-	Grace              time.Duration
-	AskTimeoutEnabled  bool
-	AskWait            time.Duration
-	AskAutoContinue    bool
+	On                bool
+	MaxRuntime        time.Duration
+	Grace             time.Duration
+	AskTimeoutEnabled bool
+	AskWait           time.Duration
+	AskAutoContinue   bool
 }
 
 // tl2362DistinctSix is the fixture payload: values chosen pairwise distinct so

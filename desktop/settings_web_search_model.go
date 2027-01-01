@@ -7,10 +7,6 @@ import (
 	"reasonix/internal/config"
 )
 
-
-
-
-
 func setWebSearchModelConfig(c *config.Config, ref string) error {
 	ref = strings.TrimSpace(ref)
 	if ref != "" && !strings.EqualFold(ref, "auto") {

@@ -204,8 +204,8 @@ func TestTL1651R3LoadRepairMigration(t *testing.T) {
 			PromptCacheKey: key,
 			UpdatedAt:      time.Now().UTC(),
 			Projection: ContextProjection{
-				Messages:          []provider.Message{{Role: provider.RoleSystem, Content: "sys"}, {Role: provider.RoleUser, Content: "plain folded note, no bookmark"}},
-				CoveredCount:      len(onDisk),
+				Messages:     []provider.Message{{Role: provider.RoleSystem, Content: "sys"}, {Role: provider.RoleUser, Content: "plain folded note, no bookmark"}},
+				CoveredCount: len(onDisk),
 				CoveredPrefixHash: coveredPrefixHash([]provider.Message{
 					{Role: provider.RoleSystem, Content: "sys"},
 					{Role: provider.RoleUser, Content: "task"},

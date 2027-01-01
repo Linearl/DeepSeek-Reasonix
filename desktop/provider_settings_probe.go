@@ -3,10 +3,7 @@ package main
 import (
 	"strings"
 	"time"
-
 )
-
-
 
 // ProviderModelProbeResult carries what a connectivity probe measured. Zero
 // timing fields mean the endpoint did not stream; the UI then shows a plain
@@ -20,8 +17,6 @@ type ProviderModelProbeResult struct {
 	Preview      string  `json:"preview,omitempty"`
 	Error        string  `json:"error,omitempty"`
 }
-
-
 
 func buildProbeResult(started, firstDeltaAt, lastDeltaAt time.Time, outputTokens int, preview string) ProviderModelProbeResult {
 	result := ProviderModelProbeResult{OK: true, Preview: strings.TrimSpace(preview)}
@@ -40,5 +35,3 @@ func buildProbeResult(started, firstDeltaAt, lastDeltaAt time.Time, outputTokens
 	}
 	return result
 }
-
-

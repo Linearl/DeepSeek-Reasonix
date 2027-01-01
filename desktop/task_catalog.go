@@ -1,7 +1,6 @@
 package main
 
 import (
-
 	"reasonix/internal/taskcatalog"
 )
 
@@ -48,31 +47,3 @@ type TaskOpenRequest struct {
 	ProjectKey string `json:"projectKey"`
 	TaskID     string `json:"taskId"`
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

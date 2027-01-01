@@ -6,12 +6,6 @@ import (
 	"reasonix/internal/plugin"
 )
 
-
-
-
-
-
-
 type sharedHostMCPRegistration struct {
 	scope     *plugin.RegistrationScope
 	finished  bool
@@ -55,8 +49,6 @@ func (r *sharedHostMCPRegistration) commit() bool {
 	return true
 }
 
-
-
 // sharedPluginHost is a reference-counted plugin.Host shared across tabs
 // that share the same workspace root. Multiple controllers (one per tab)
 // use the same Host so MCP subprocesses (CodeGraph, etc.) are spawned once.
@@ -64,16 +56,6 @@ type sharedPluginHost struct {
 	host *plugin.Host
 	refs int
 }
-
-
-
-
-
-
-
-
-
-
 
 // takeTabSharedHostKey clears the tab's shared-host key and returns it so the
 // caller can release it later. Use from inside a.Mu critical sections:
@@ -88,5 +70,3 @@ func takeTabSharedHostKey(tab *WorkspaceTab) string {
 	tab.SharedHostKey = ""
 	return key
 }
-
-

@@ -1,13 +1,8 @@
 package main
 
 import (
-
 	"reasonix/internal/control"
 )
-
-
-
-
 
 func clearBlankSessionPinnedContext(tab *WorkspaceTab, ctrl control.SessionAPI) error {
 	oldFiles := tab.GetPinnedFiles()

@@ -87,8 +87,6 @@ func readPerfSamples(dir string, window time.Duration, now time.Time) ([]perfSam
 	return out, nil
 }
 
-
-
 // HeapCategory is one pie slice: bytes are raw, percent is of the profile's
 // inuse_space total (1 decimal; the five slices sum to 100 within rounding).
 type HeapCategory struct {
@@ -119,8 +117,6 @@ var heapCategoryKeys = []struct {
 	{"frontendCache", "Frontend cache", ""},
 	{"other", "Other", ""},
 }
-
-
 
 // aggregateHeapProfile folds every positive inuse_space sample into the
 // task-338 buckets, matching leaf→root on the sample's frames so a hot

@@ -52,7 +52,7 @@ func seedTasklistDBWithTarget(t *testing.T) string {
 		mark string
 		tp   any
 	}{
-		{4, "待办测试任务四", "pending", "P1", nil},  // 未排期（NULL）
+		{4, "待办测试任务四", "pending", "P1", nil},     // 未排期（NULL）
 		{6, "包167锁定件", "done", "P1", 167},        // released 包内
 		{7, "包168在排件", "in_progress", "P2", 168}, // planned 包内
 	}

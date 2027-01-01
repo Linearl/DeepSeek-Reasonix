@@ -33,7 +33,7 @@ func TestAutopilotBatchContextOffAndUntouchedStayOutOfTheConfig(t *testing.T) {
 	// both the absent and the explicit-off state render nothing.
 	for _, level := range []string{"", "off"} {
 		c := &Config{}
-			if level != "" {
+		if level != "" {
 			if err := c.SetExperimentalAutopilotBatchContext(level); err != nil {
 				t.Fatal(err)
 			}

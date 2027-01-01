@@ -16,8 +16,6 @@ import (
 	"reasonix/internal/plugin"
 )
 
-
-
 type MCPMarketplaceEntryView struct {
 	Name              string   `json:"name"`
 	SuggestedName     string   `json:"suggestedName"`
@@ -38,10 +36,6 @@ type MCPMarketplaceView struct {
 	Cached  bool                      `json:"cached"`
 	Warning string                    `json:"warning,omitempty"`
 }
-
-
-
-
 
 func mcpRegistryCachePath() string {
 	if cacheDir := config.CacheDir(); cacheDir != "" {
@@ -67,14 +61,10 @@ func mcpMarketplaceEntryView(entry mcpregistry.Entry) MCPMarketplaceEntryView {
 	}
 }
 
-
-
 type mcpControllerTarget struct {
 	ctrl    control.SessionAPI
 	enabled bool
 }
-
-
 
 func disconnectMCPServerControllers(name string, preferred control.SessionAPI, controllers []mcpControllerTarget) bool {
 	for _, target := range controllers {
@@ -96,8 +86,6 @@ func disconnectMCPServerControllers(name string, preferred control.SessionAPI, c
 	}
 	return disconnected
 }
-
-
 
 // reconnectMCPServerControllers establishes one shared client, then refreshes
 // every enabled controller's provider-visible Registry. Disabled tabs remain
@@ -133,14 +121,6 @@ func reconnectMCPServerControllers(entry config.PluginEntry, controllers []mcpCo
 	}
 	return errors.Join(refreshErrors...)
 }
-
-
-
-
-
-
-
-
 
 func mcpEntryEnabled(p config.PluginEntry, workspace string) bool {
 	enabled, err := config.DefaultMCPActivationStore().IsEnabled(p, workspace)
@@ -356,8 +336,6 @@ func mcpServerInputEntry(in MCPServerInput) config.PluginEntry {
 	return entry
 }
 
-
-
 func persistMCPInstallActivation(entry config.PluginEntry, root string) error {
 	store := config.DefaultMCPActivationStore()
 	if !entry.ShouldAutoStart() {
@@ -365,10 +343,6 @@ func persistMCPInstallActivation(entry config.PluginEntry, root string) error {
 	}
 	return store.SetServerEnabled(entry, root, true)
 }
-
-
-
-
 
 // restoreMCPServerFallbacks makes a lower-priority declaration immediately
 // available after its project override is removed. Registration is cache-first:
@@ -391,13 +365,6 @@ func restoreMCPServerFallbacks(name string, controllers []mcpControllerTarget) {
 	}
 }
 
-
-
-
-
-
-
-
 // desktopEffectiveMCPServer returns the same merged entry the runtime starts.
 // Its provenance identifies the exact project or global declaration that edit
 // and remove operations must mutate.
@@ -410,8 +377,6 @@ func desktopEffectiveMCPServer(root, name string) (config.PluginEntry, bool, err
 	return p, ok, nil
 }
 
-
-
 func ensureMCPServerDirectlyWritable(root, name string) error {
 	cfg, err := config.LoadForRoot(root)
 	if err != nil {
@@ -422,8 +387,6 @@ func ensureMCPServerDirectlyWritable(root, name string) error {
 	}
 	return nil
 }
-
-
 
 func findPluginEntry(entries []config.PluginEntry, name string) (config.PluginEntry, bool) {
 	for _, p := range entries {

@@ -282,8 +282,8 @@ func TestVideoEstimateMonotonic(t *testing.T) {
 		// base64 文本长度 ≈ 解码字节 ×4/3。
 		return "data:video/mp4;base64," + string(make([]byte, (decodedBytes*4/3)))
 	}
-	small := videoEstimateTokens(mk(1 << 20))   // 1 MiB
-	large := videoEstimateTokens(mk(60 << 20))  // 60 MiB
+	small := videoEstimateTokens(mk(1 << 20))  // 1 MiB
+	large := videoEstimateTokens(mk(60 << 20)) // 60 MiB
 	if small <= 0 {
 		t.Fatalf("1MiB video estimate = %d, want > 0", small)
 	}

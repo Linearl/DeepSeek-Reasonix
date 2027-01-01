@@ -1,12 +1,12 @@
 package main
 
 import (
-	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"testing"
 	"time"
 

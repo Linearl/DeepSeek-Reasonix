@@ -7,10 +7,6 @@ import (
 	"reasonix/internal/agent"
 )
 
-
-
-
-
 // takeoverPromptTimeout bounds one desktop prompt. It aligns with the 539
 // T2 window (SessionTakeoverYieldWindow): the user can watch the notice at
 // leisure because accepting no longer interrupts the running turn. Serve's
@@ -85,8 +81,6 @@ func unregisterTakeoverPending(marker string) {
 // turn finishes, then released with a handoff reservation — see
 // beginSessionYieldToTakeover.
 
-
-
 // remoteHeldSessions mirrors serve's SESSION-scope device lease into this
 // process (tl1854 R5/S5, narrowing task 36's device-level flag): each entry
 // is a canonical session path a remote device currently holds write
@@ -112,9 +106,3 @@ func RemoteDeviceHoldsSession(session string) bool {
 	defer remoteHeldSessionsMu.Unlock()
 	return remoteHeldSessions[agent.CanonicalSessionPath(session)]
 }
-
-
-
-
-
-

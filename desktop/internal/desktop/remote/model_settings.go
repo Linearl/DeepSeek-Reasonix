@@ -24,7 +24,6 @@ import (
 // unsupported-protocol rejections.
 const ModelSettingsUpgradeHint = "saved model settings require a newer remote Serve; upgrade or safely reconnect after its current work finishes"
 
-
 type ModelSettingsStatus struct {
 	config.ModelSettingsOwnership
 	Version           int      `json:"version"`
@@ -40,8 +39,6 @@ func CredentialProxyScope(host, workspace string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-
-
 // Each model has its own immutable tunnel Token. Provider names are stable
 // across revisions; only the virtual credentials and resolver content change.
 func SnapshotProviderName(provider, model string) string {
@@ -49,17 +46,11 @@ func SnapshotProviderName(provider, model string) string {
 	return provider + "-" + hex.EncodeToString(sum[:6])
 }
 
-
-
-
-
-
-
 // updateMu serializes reservations; releasing one only needs the route lock.
 // Refuse excess candidates without evicting a runtime or an accepted request.
 
 type ModelSettingsRejection struct {
-	Message     string
+	Message string
 	// Unsupported marks rejections that mean the remote Serve predates the
 	// model-settings protocol entirely (no /model-settings route at all).
 	Unsupported bool
@@ -124,10 +115,6 @@ func ModelSettingsRequest(Ctx context.Context, Client *http.Client, base, expect
 	}
 	return result, nil
 }
-
-
-
-
 
 func ApplyModelSettingsSnapshot(Ctx context.Context, Client *http.Client, base, expectedPath, remoteRef string, bundle *config.ModelRuntimeSettings, Status ModelSettingsStatus) (ModelSettingsStatus, error) {
 	var err error

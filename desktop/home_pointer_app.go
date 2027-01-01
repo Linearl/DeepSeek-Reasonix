@@ -7,7 +7,6 @@ package main
 // and are NOT referenced from StorageSettingsPage.
 
 import (
-
 	"reasonix/internal/homemigrate"
 )
 
@@ -47,13 +46,3 @@ type HomeMigrationResultView struct {
 	Phase   string `json:"phase"`
 	Detail  string `json:"detail"`
 }
-
-
-
-
-
-
-
-
-
-

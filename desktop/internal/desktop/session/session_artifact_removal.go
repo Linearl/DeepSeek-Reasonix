@@ -37,10 +37,10 @@ func RemoveDesktopSessionArtifactsWithGuard(path string, guard *agent.SessionRem
 	var report agent.TrashMoveReport
 	stem := strings.TrimSuffix(filepath.Base(path), store.SessionTranscriptSuffix)
 	for _, artifact := range SessionOwnedArtifactPaths(path) {
-	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
-	if strings.Contains(artifact, "..") {
-		return fmt.Errorf("invalid path %q: traversal not allowed", artifact)
-	}
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(artifact, "..") {
+			return fmt.Errorf("invalid path %q: traversal not allowed", artifact)
+		}
 		if strings.TrimSpace(artifact) == "" {
 			continue
 		}

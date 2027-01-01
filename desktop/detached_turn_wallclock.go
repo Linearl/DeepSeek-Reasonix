@@ -23,7 +23,6 @@ package main
 
 import (
 	"time"
-
 )
 
 // detachedTurnWallClockDefault is the default per-turn wall-clock cap for
@@ -34,7 +33,3 @@ const detachedTurnWallClockDefault = 30 * time.Minute
 // runtime to surface the submitted turn's ID before binding the cap to it.
 // 提交是同步准入，TurnID 正常立即可读；这个窗口只是防御。
 const detachedTurnWallClockBindWindow = 3 * time.Second
-
-
-
-

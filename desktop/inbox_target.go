@@ -1,8 +1,6 @@
 package main
 
-import (
-
-)
+import ()
 
 // InboxTargetView fences follow-ups across both local replacement and remote
 // selection changes. It is process-local and never written to the inbox ledger.
@@ -16,16 +14,6 @@ type InboxTargetView struct {
 	Workspace   string `json:"workspace,omitempty"`
 }
 
-
-
-
-
-
-
-
-
 func inboxNotSubmitted(err error) error {
 	return &inboxCodedError{code: "inbox_not_submitted", cause: err}
 }
-
-

@@ -7,5 +7,3 @@ import "reasonix/desktop/internal/desktop/session"
 // context_baseline record. SampledAtMs is unix ms (0 = the record predates a
 // stamped write, which the persist chain never produces today).
 type SessionContextBaselineView = session.SessionContextBaselineView
-
-

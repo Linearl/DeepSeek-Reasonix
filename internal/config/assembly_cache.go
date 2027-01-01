@@ -56,10 +56,10 @@ type BootAssemblyMigrations struct {
 	UserUpgradesChanged bool
 	UserUpgradesErr     error
 
-	StepLimitsChanged bool
-	StepLimitsErr     error
-	RedactChanged     bool
-	RedactErr         error
+	StepLimitsChanged     bool
+	StepLimitsErr         error
+	RedactChanged         bool
+	RedactErr             error
 	MemoryCompilerChanged bool
 	MemoryCompilerErr     error
 	MultiThresholdChanged bool

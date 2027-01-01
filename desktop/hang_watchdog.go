@@ -190,16 +190,6 @@ func recordMainThreadPaused(at time.Time, age time.Duration, probe mainThreadPro
 	)
 }
 
-
-
-
-
-
-
-
-
-
-
 // captureMainThreadHangStack snapshots all goroutines at report time so a real
 // hang carries Go-side context (which goroutine held what) instead of the old
 // frame-less "windows.ui_thread.heartbeat" only.

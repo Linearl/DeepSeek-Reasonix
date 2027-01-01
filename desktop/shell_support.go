@@ -34,8 +34,6 @@ type ShellInstallResult struct {
 	ManualURL string `json:"manualUrl,omitempty"`
 }
 
-
-
 func installShellSupportForGOOS(goos, id string) (ShellInstallResult, error) {
 	if strings.TrimSpace(id) != shellInstallActionGitForWindows {
 		return ShellInstallResult{}, fmt.Errorf("unknown shell support action %q", id)
@@ -53,10 +51,6 @@ func installShellSupportForGOOS(goos, id string) (ShellInstallResult, error) {
 	}, nil
 }
 
-
-
-
-
 // shellInstallActionViewForGOOS exposes the official manual link on Windows.
 // Other platforms use their native detect-and-guide policy.
 func shellInstallActionViewForGOOS(goos string) *ShellInstallActionView {
@@ -70,8 +64,6 @@ func shellInstallActionViewForGOOS(goos string) *ShellInstallActionView {
 		ManualURL: GitForWindowsManualURL,
 	}
 }
-
-
 
 func sandboxEffectiveShellView(sh sandbox.Shell) string {
 	if sh.Kind == sandbox.ShellZsh {

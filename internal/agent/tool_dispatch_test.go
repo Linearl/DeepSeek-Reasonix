@@ -122,11 +122,11 @@ func TestVerificationClassificationDistinguishesZeroCaseRuns(t *testing.T) {
 	zero := 0
 	three := 3
 	for _, tc := range []struct {
-		name        string
-		args        string
-		exitCode    *int
-		output      string
-		want        string
+		name     string
+		args     string
+		exitCode *int
+		output   string
+		want     string
 	}{
 		{name: "empty package keeps command record without a pass", args: `{"command":"go test ./empty/"}`, exitCode: &zero, output: "?  \texample.com/empty\t[no test files]\n", want: tool.ShellVerificationNoTests},
 		{name: "filter matched nothing is not a pass", args: `{"command":"go test -run=NoSuch ./pkg/"}`, exitCode: &zero, output: "ok  \texample.com/pkg\t0.609s [no tests to run]\n", want: tool.ShellVerificationNoTests},

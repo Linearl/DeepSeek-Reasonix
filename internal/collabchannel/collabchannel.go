@@ -222,20 +222,20 @@ func migrate(db *sql.DB) error {
 	// v2→v3 (任务 803 ①): 成员类型 + 群主列，全部 additive——老成员补默认
 	// 'session'，老 channel 的 owner 列为空串（= 无群主，语义不变）；无数据
 	// 迁移，不改任何既有行的值。
-		// v3→v4 (任务 856 ⑤): 单副管理员列，additive——老群 deputy 为空串
-		// （= 无副管理员，语义不变）；无数据迁移，不改任何既有行的值。
-		// v4→v5 (tl1721): 消息清空墓碑列，additive——老群 cleared_at 为 NULL
-		// （= 从未清空，语义不变）；无数据迁移，不改任何既有行的值。
-		// v5→v6 (tl2099): 人类免扰列，additive——老群 human_muted 为 0
-		// （= 未免扰，语义不变）；无数据迁移，不改任何既有行的值。
-		for _, col := range []string{
-			`ALTER TABLE members ADD COLUMN type TEXT NOT NULL DEFAULT '` + MemberTypeSession + `'`,
-			`ALTER TABLE channels ADD COLUMN owner_type TEXT NOT NULL DEFAULT ''`,
-			`ALTER TABLE channels ADD COLUMN owner_id TEXT NOT NULL DEFAULT ''`,
-			`ALTER TABLE channels ADD COLUMN deputy_id TEXT NOT NULL DEFAULT ''`,
-			`ALTER TABLE channels ADD COLUMN cleared_at INTEGER`,
-			`ALTER TABLE channels ADD COLUMN human_muted INTEGER NOT NULL DEFAULT 0`,
-		} {
+	// v3→v4 (任务 856 ⑤): 单副管理员列，additive——老群 deputy 为空串
+	// （= 无副管理员，语义不变）；无数据迁移，不改任何既有行的值。
+	// v4→v5 (tl1721): 消息清空墓碑列，additive——老群 cleared_at 为 NULL
+	// （= 从未清空，语义不变）；无数据迁移，不改任何既有行的值。
+	// v5→v6 (tl2099): 人类免扰列，additive——老群 human_muted 为 0
+	// （= 未免扰，语义不变）；无数据迁移，不改任何既有行的值。
+	for _, col := range []string{
+		`ALTER TABLE members ADD COLUMN type TEXT NOT NULL DEFAULT '` + MemberTypeSession + `'`,
+		`ALTER TABLE channels ADD COLUMN owner_type TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE channels ADD COLUMN owner_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE channels ADD COLUMN deputy_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE channels ADD COLUMN cleared_at INTEGER`,
+		`ALTER TABLE channels ADD COLUMN human_muted INTEGER NOT NULL DEFAULT 0`,
+	} {
 		if _, err := db.Exec(col); err != nil &&
 			!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
 			return fmt.Errorf("collabchannel: migrate %q: %w", col, err)

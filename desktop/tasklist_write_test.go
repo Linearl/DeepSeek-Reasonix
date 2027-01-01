@@ -513,9 +513,9 @@ func TestAddTasklistTaskArgvWhitelist(t *testing.T) {
 	}
 	app := &App{}
 	res := app.AddTasklistTask(TasklistTaskAddRequest{
-		Path: path,
-		Title: "  新建标题（含引号\"分号;）  ",
-		Body: "# 新任务正文\n- 第一条",
+		Path:     path,
+		Title:    "  新建标题（含引号\"分号;）  ",
+		Body:     "# 新任务正文\n- 第一条",
 		Priority: "p1", // 小写容错 → 归一大写传递（tl.py _norm_prio 口径子集）
 		Domain:   "UI与交互",
 	})
@@ -582,7 +582,8 @@ func TestAddTasklistTaskArgvWhitelist(t *testing.T) {
 // ① 非默认态 → --status=in_progress 进 add argv（旗标值等号形式，安全面③）；
 // ② 空态 → 无 --status 旗标（tl.py 落默认 pending，旧调用方 argv 零变化）；
 // ③ 终态（done/verified）→ 校验拒绝且零 spawn（白名单=面板三态，
-//    non-goals「不开放全部状态枚举入新建」的 Go 侧防线，拆除即红）。
+//
+//	non-goals「不开放全部状态枚举入新建」的 Go 侧防线，拆除即红）。
 func TestAddTasklistTaskStatus(t *testing.T) {
 	path := seedTasklistDB(t)
 	resetTasklistCaches(t)

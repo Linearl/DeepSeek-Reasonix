@@ -35,7 +35,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
 )
 
 const (
@@ -145,16 +144,6 @@ func runColdBatchCapped(jobs []coldBatchJob, limit int, fn func(coldBatchJob) co
 // a time process-wide (a second click while one runs is refused, not queued —
 // the user can re-click after the summary lands).
 var compactColdSessionsRunning atomic.Bool
-
-
-
-
-
-
-
-
-
-
 
 // canonicalColdBatchRoot normalizes a workspace root for identity comparison:
 // trim → clean → abs → lowercase. Windows path casing and separator spelling

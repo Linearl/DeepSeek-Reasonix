@@ -12,8 +12,8 @@ import (
 // referenceEntrySessionPointerPrefixes：会话指针条目行的三语固定前缀
 // （locales composer.sessionPointerEntry 系四键共用的行首文案）。
 var referenceEntrySessionPointerPrefixes = []string{
-	"[会话指针] ",        // zh-CN
-	"[會話指標] ",        // zh-TW
+	"[会话指针] ",            // zh-CN
+	"[會話指標] ",            // zh-TW
 	"[Session pointer] ", // en
 }
 

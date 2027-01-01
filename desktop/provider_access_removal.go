@@ -19,12 +19,6 @@ type providerRemovalPlan struct {
 	fallbackRef string
 }
 
-
-
-
-
-
-
 // isAtomicCustomProviderGroup identifies custom provider families that are
 // represented by one settings card but persisted as multiple routes.
 // Keep this allowlist narrow: RemoveProviderAccesses intentionally rejects
@@ -90,8 +84,6 @@ func lockProviderRemovalState() (func(), error) {
 		unlockConfig()
 	}, nil
 }
-
-
 
 // providerRemovalStateFingerprint covers every config or credential-store
 // value used to classify a removal, choose its fallback, and resolve model
@@ -234,21 +226,9 @@ func retargetProviderReferences(c *config.Config, names []string, fallbackRef st
 	}
 }
 
-
-
 func validateProviderRemovalFingerprint(fresh *config.Config, planned string) error {
 	if providerRemovalStateFingerprint(fresh, settingsview.ProviderCredentialsRevision()) != planned {
 		return fmt.Errorf("provider configuration or credentials changed while removing access; retry")
 	}
 	return nil
 }
-
-
-
-
-
-
-
-
-
-

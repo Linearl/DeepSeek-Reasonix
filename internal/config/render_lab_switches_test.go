@@ -262,12 +262,12 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 		"agent.experimental_cold_cache_compact": got.Agent.ExperimentalColdCacheCompact,
 		"agent.experimental_high_speed_model":   got.Agent.ExperimentalHighSpeedModel,
 		// tl2053 B2：composer_draft/selection_actions 往返行随字段退役移除。
-		"agent.experimental_orphan_handling":         got.Agent.ExperimentalOrphanHandling,
-		"desktop.experimental_cache_tuning":          got.Desktop.ExperimentalCacheTuning,
-		"desktop.experimental_quick_commands":        got.Desktop.ExperimentalQuickCommands,
-		"desktop.experimental_output_style_ui":       got.Desktop.ExperimentalOutputStyleUI,
+		"agent.experimental_orphan_handling":   got.Agent.ExperimentalOrphanHandling,
+		"desktop.experimental_cache_tuning":    got.Desktop.ExperimentalCacheTuning,
+		"desktop.experimental_quick_commands":  got.Desktop.ExperimentalQuickCommands,
+		"desktop.experimental_output_style_ui": got.Desktop.ExperimentalOutputStyleUI,
 		// tl2473：生图工具注册门往返。
-		"desktop.experimental_image_gen":             got.Desktop.ExperimentalImageGen,
+		"desktop.experimental_image_gen": got.Desktop.ExperimentalImageGen,
 		// tl2528：语音合成工具注册门往返。
 		"desktop.experimental_tts":                   got.Desktop.ExperimentalTTS,
 		"desktop.experimental_tab_compress":          got.Desktop.ExperimentalTabCompress,

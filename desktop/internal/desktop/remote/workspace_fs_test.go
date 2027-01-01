@@ -71,11 +71,11 @@ func (f *fakeWorkspaceSFTP) Download(_ context.Context, remotePath string, w io.
 func TestResolveWorkspacePath_GuardsTraversalSymlinkAndSibling(t *testing.T) {
 	fs := &fakeWorkspaceSFTP{
 		realPaths: map[string]string{
-			"/srv/app":                "/srv/app",
-			"/srv/app/README.md":      "/srv/app/README.md",
-			"/srv/app/inner-link":     "/srv/app/docs/guide.md",
-			"/srv/app/escape-link":    "/etc/passwd",
-			"/srv/app/sibling-link":   "/srv/app-secret/token.txt",
+			"/srv/app":              "/srv/app",
+			"/srv/app/README.md":    "/srv/app/README.md",
+			"/srv/app/inner-link":   "/srv/app/docs/guide.md",
+			"/srv/app/escape-link":  "/etc/passwd",
+			"/srv/app/sibling-link": "/srv/app-secret/token.txt",
 		},
 		realPathErr: map[string]error{
 			"/srv/app/dangling-link": os.ErrNotExist,
@@ -179,12 +179,12 @@ func TestReadWorkspaceFile_TextTruncateBinaryAndMedia(t *testing.T) {
 	utf8Chinese := []byte("你好世界")
 	fs := &fakeWorkspaceSFTP{
 		realPaths: map[string]string{
-			"/srv/app":            "/srv/app",
-			"/srv/app/cn.txt":     "/srv/app/cn.txt",
-			"/srv/app/bin.dat":    "/srv/app/bin.dat",
-			"/srv/app/pic.png":    "/srv/app/pic.png",
-			"/srv/app/huge.pdf":   "/srv/app/huge.pdf",
-			"/srv/app/escape":     "/etc/passwd",
+			"/srv/app":          "/srv/app",
+			"/srv/app/cn.txt":   "/srv/app/cn.txt",
+			"/srv/app/bin.dat":  "/srv/app/bin.dat",
+			"/srv/app/pic.png":  "/srv/app/pic.png",
+			"/srv/app/huge.pdf": "/srv/app/huge.pdf",
+			"/srv/app/escape":   "/etc/passwd",
 		},
 		stats: map[string]sftpfs.Entry{
 			"/srv/app/cn.txt":   {Name: "cn.txt", Size: int64(len(utf8Chinese))},

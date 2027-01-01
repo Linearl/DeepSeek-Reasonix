@@ -739,7 +739,6 @@ func TestLoadCompactionStateIgnoresRetiredLiveCompactFields(t *testing.T) {
 	}
 }
 
-
 func TestCompactSummarizesErrorMessagesDespiteDeprecatedKeep(t *testing.T) {
 	prov := &fakeProvider{reply: "- normal work summarized"}
 	big := strings.Repeat("normal work output ", 200)

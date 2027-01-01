@@ -17,5 +17,3 @@ func subagentOverrideFor(overrides map[string]string, name string) string {
 	}
 	return ""
 }
-
-

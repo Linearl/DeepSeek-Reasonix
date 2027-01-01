@@ -52,47 +52,9 @@ type deferredRebuildRequest struct {
 	sequence  uint64
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 // deferredReloadFailedText is the failure line for an unrecoverable deferred
 // reload — the single formatter both the log and the tab warning use, so a
 // credential-shaped error can never reach either sink unredacted.
 func deferredReloadFailedText(err error) string {
 	return "runtime reload failed: " + secrets.RedactCredentials(err.Error())
 }
-
-
-
-
-
-
-
-
-
-

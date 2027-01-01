@@ -44,7 +44,3 @@ type appBindingSnapshot struct {
 	root        string // trimmed WorkspaceRoot of the active tab ("" → caller falls back to ".")
 	present     bool   // an active tab existed at publish time
 }
-
-
-
-

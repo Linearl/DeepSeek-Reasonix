@@ -1,11 +1,11 @@
 package control
 
 import (
-	"strings"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"reasonix/internal/evidence"
 	"reasonix/internal/fileutil"

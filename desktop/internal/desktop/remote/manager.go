@@ -25,6 +25,7 @@ import (
 	"reasonix/internal/remote/forward"
 	"reasonix/internal/remote/sftpfs"
 )
+
 // 全部改 Manager；事件经 EventSink 接口回 main（main onStatus 是观测面）。
 
 func ApplyRemoteConnectionError(View *RemoteConnectionStatusView, err error) {
@@ -58,34 +59,6 @@ func ApplyRemoteConnectionError(View *RemoteConnectionStatusView, err error) {
 	View.ErrorDetails = details
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 // ServeURLWithToken appends the one-shot Serve Token to the first-visit URL.
 // The remote serve converts it to an HttpOnly cookie on the first request and
 // redirects to a Token-free URL.
@@ -96,10 +69,6 @@ func ServeURLWithToken(localURL, Token string) string {
 	return localURL
 }
 
-
-
-
-
 // ── Manager: concrete Kernel ──
 
 type ManagedHost struct {
@@ -107,12 +76,12 @@ type ManagedHost struct {
 	Ctx            context.Context
 	Cancel         context.CancelFunc
 	Status         RemoteConnectionStatusView
-	Serves         map[string]*ServeEntry  // per-workspace serve registry, keyed by the workspace string
-	FpAnswer       chan bool               // TOFU resolution channel; non-nil while pending
-	SecretAnswer     chan SecretAnswer // one-shot credential channel; non-nil while pending
-	SecretPromptID string                  // opaque ID prevents a stale dialog resolving a later prompt
-	VerifiedPeer   *RemoteFingerprintView  // authenticated target key; retained after pending UI clears
-	ServeMu        sync.Mutex              // serializes EnsureServer/StopServer for this host
+	Serves         map[string]*ServeEntry // per-workspace serve registry, keyed by the workspace string
+	FpAnswer       chan bool              // TOFU resolution channel; non-nil while pending
+	SecretAnswer   chan SecretAnswer      // one-shot credential channel; non-nil while pending
+	SecretPromptID string                 // opaque ID prevents a stale dialog resolving a later prompt
+	VerifiedPeer   *RemoteFingerprintView // authenticated target key; retained after pending UI clears
+	ServeMu        sync.Mutex             // serializes EnsureServer/StopServer for this host
 	// CredPort is the last healed reverse-tunnel port; 0 means unknown.
 	// It is atomic because ensure and Status dispatch use different locks.
 	CredPort atomic.Int64
@@ -1325,10 +1294,6 @@ func (m *Manager) CheckPlatform(Ctx context.Context, hostID string) error {
 	return nil
 }
 
-
-
-
-
 // CredentialModeView returns the host entry's normalized credential mode for
 // views ("" reads as "remote" — the default).
 func CredentialModeView(h config.RemoteHostEntry) string {
@@ -1410,7 +1375,9 @@ func (m *Manager) SetEnsureServeForTest(fn func(context.Context, bootstrap.Conn,
 }
 
 // SetStopServeForTest replaces the serve teardown.
-func (m *Manager) SetStopServeForTest(fn func(context.Context, bootstrap.Conn, string) error) { m.stopServe = fn }
+func (m *Manager) SetStopServeForTest(fn func(context.Context, bootstrap.Conn, string) error) {
+	m.stopServe = fn
+}
 
 // SetServeLogsForTest replaces the serve log fetcher.
 func (m *Manager) SetServeLogsForTest(fn func(context.Context, bootstrap.Conn, string, int, *strings.Builder) error) {
@@ -1426,7 +1393,7 @@ func (m *Manager) SetFetchRemoteBinaryForTest(fn func(context.Context, string, s
 }
 
 // SetManagedHostForTest installs one managed host generation directly
-//（mgr.hosts[...] 直写的测试兼容面）.
+// （mgr.hosts[...] 直写的测试兼容面）.
 func (m *Manager) SetManagedHostForTest(hostID string, mh *ManagedHost) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

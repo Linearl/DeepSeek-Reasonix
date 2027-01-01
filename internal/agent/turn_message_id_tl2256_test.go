@@ -11,9 +11,10 @@ import (
 // stamp；run_loop 构建 user message 时消费。take-once 是承重细节：goal 续轮
 // 从同源 ctx 派生后续 turn 的 ctx，若 id 不消费即清，第一轮的 id 会误盖到
 // 续轮的不同消息上（异行同 id=身份体系腐蚀）。本文件钉 slot 语义三面：
-//  ① stamp→take 取得一次、二次 take 空；
-//  ② 未 stamp 的 ctx（旧调用方）take 恒空零影响；
-//  ③ WithTurnUserMessageID("") no-op（不打占位 slot）。
+//
+//	① stamp→take 取得一次、二次 take 空；
+//	② 未 stamp 的 ctx（旧调用方）take 恒空零影响；
+//	③ WithTurnUserMessageID("") no-op（不打占位 slot）。
 //
 // 破坏即红对偶：撤 run_loop 的 TakeTurnUserMessageID 消费（或改为 Peek 不
 // 清空）→ ①的红半边（续轮误取）由 TestTakeOnceConsumesAcrossDerivedContexts

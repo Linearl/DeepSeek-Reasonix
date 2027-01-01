@@ -40,7 +40,6 @@ import (
 	"os"
 	"strings"
 	"time"
-
 )
 
 const (
@@ -116,9 +115,3 @@ func runColdBatchCompactWaves(jobs []coldBatchJob, waveSize int, interval time.D
 	}
 	return results
 }
-
-
-
-
-
-

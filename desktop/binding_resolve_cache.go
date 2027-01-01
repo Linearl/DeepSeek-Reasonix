@@ -116,20 +116,6 @@ func bindingResolveKeyPath(sessionPath string) string {
 	return path
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 // bindingWalkProbe appends a probed path once.
 func bindingWalkProbe(probed []bindingFileStamp, path string) []bindingFileStamp {
 	for _, f := range probed {

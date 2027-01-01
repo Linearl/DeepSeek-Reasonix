@@ -1,8 +1,6 @@
 package main
 
-import (
-
-)
+import ()
 
 // Task 557: the capsule's running-work data plane had two inputs — the active
 // controller's background jobs and the other tabs' runtime jobs. A foreground
@@ -68,17 +66,3 @@ var foregroundLifecycleTerminalPhases = map[string]bool{
 	"child_failed":    true,
 	"child_cancelled": true,
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-

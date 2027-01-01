@@ -22,7 +22,9 @@ type warnRecorder struct {
 	records []slog.Record
 }
 
-func (w *warnRecorder) Enabled(_ context.Context, level slog.Level) bool { return level >= slog.LevelWarn }
+func (w *warnRecorder) Enabled(_ context.Context, level slog.Level) bool {
+	return level >= slog.LevelWarn
+}
 
 func (w *warnRecorder) Handle(_ context.Context, r slog.Record) error {
 	w.mu.Lock()

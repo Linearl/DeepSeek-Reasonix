@@ -1,13 +1,10 @@
 package main
 
 import (
-
 	"reasonix/internal/control"
 )
 
 type imageCapabilitySnapshot interface{ ImageCapabilityChanged() bool }
-
-
 
 // tabTurnAdmission owns both locks acquired while a foreground turn starts.
 type tabTurnAdmission struct {
@@ -41,9 +38,3 @@ func (admission *tabTurnAdmission) finish(ctrl control.SessionAPI) bool {
 func (admission *tabTurnAdmission) abort() {
 	admission.finish(nil)
 }
-
-
-
-
-
-

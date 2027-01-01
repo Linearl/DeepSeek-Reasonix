@@ -19,5 +19,3 @@ import (
 )
 
 const topicActivityReapTick = 5 * time.Minute
-
-

@@ -14,7 +14,6 @@ import (
 
 var historyWarmPageCache = dhist.NewWarmPageCache[HistorySliceRequest]()
 
-
 // historyWarmPageReqShape reports whether req is exactly the newest-page shape
 // the switch flow issues (frontend HISTORY_PAGE_TURNS=60 plus backend
 // defaults). Only that shape is cached or served: jump/manual requests keep
@@ -46,4 +45,3 @@ func storeHistoryWarmPage(sessionPath string, req HistorySliceRequest, slice His
 	}
 	dhist.StoreWarmPage(historyWarmPageCache, sessionPath, normalizeHistorySliceRequest(req), slice)
 }
-

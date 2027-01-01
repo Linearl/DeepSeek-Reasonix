@@ -86,8 +86,6 @@ func (op remoteWindowHostOperation) run(fn func(current func() bool) error) erro
 	return fn(current)
 }
 
-
-
 // remoteWindowTicketPath validates the ticket name and resolves it inside the
 // Reasonix private state directory. Only the bare generated name is accepted —
 // never a path, a traversal, or a foreign filename.
@@ -386,28 +384,4 @@ func (r *remoteWindowRegistry) closeAll() {
 
 // ── Spawn / open (main process) ──
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 // ── Child process (web window) ──
-
-
-
-
-
-
-
-
-
-

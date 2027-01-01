@@ -1,7 +1,6 @@
 package main
 
-import (
-)
+import ()
 
 // Task 889: in-flight record of one EffortForTab read — the 639 breakdown
 // line only lands when a read COMPLETES (field samples: 133s/261s after the
@@ -12,15 +11,3 @@ import (
 // effortPhaseTrailCap bounds one trail's events (an attempt walks ~8 phases;
 // the cap only guarantees bounded memory if a future edit adds chatty marks).
 const effortPhaseTrailCap = 12
-
-
-
-
-
-
-
-
-
-
-
-

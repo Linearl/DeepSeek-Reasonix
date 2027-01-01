@@ -72,10 +72,6 @@ type RecoveryCopyGroupView struct {
 	Copies       []RecoveryCopyView `json:"copies"`
 }
 
-
-
-
-
 // recoveryScanDirectories lists the session directories that can hold copies: the
 // shared one plus one per project. A missing parent is not an error.
 func recoveryScanDirectories() []string {
@@ -485,10 +481,10 @@ func recoverySidecarTitle(transcriptPath string) string {
 		return ""
 	}
 	if metaPath := store.SessionMeta(transcriptPath); metaPath != "" {
-	// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
-	if strings.Contains(metaPath, "..") {
-		return ""
-	}
+		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
+		if strings.Contains(metaPath, "..") {
+			return ""
+		}
 		if b, err := os.ReadFile(metaPath); err == nil {
 			var meta struct {
 				TopicTitle  string `json:"topic_title"`
