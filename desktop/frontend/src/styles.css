@@ -15425,6 +15425,23 @@ button.statusbar__mcp:focus-visible {
   font-size: var(--text-xs, 12px);
   margin-top: 2px;
 }
+/* tl2586-r1 发送钮悬浮卡片：第一行动作+快捷键（实色），第二行状态说明
+   （未确认/回执/已中断，fg-dim 小字）——同 tl1582 stopcard 载体纪律
+   （ReactNode 直渲，不新造弹层）。flex 容器吃掉 JSX 缩进空白
+   （.tooltip 是 pre-line），单行态不渲染这两个 span。 */
+.composer-submit-tip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  white-space: normal;
+}
+.composer-submit-tip__action {
+  font-weight: 650;
+}
+.composer-submit-tip__note {
+  color: var(--fg-dim);
+  font-size: var(--text-xs, 12px);
+}
 /* tl1671 思考指标 hover 卡片：耗时与字数两行（同一 .tooltip 载体，
    ReactNode 直渲——不新造弹层）。左侧标签走 fg-dim 弱化，右侧数值实色并用
    tabular-nums 对齐小数点；数字形态对齐上游 studio 的「0.4 秒 · 77 字」。 */
@@ -43811,14 +43828,18 @@ button.statusbar__mcp:focus-visible {
   flex: 0 0 auto;
 }
 .composer-toolbar-send .composer-submit-trigger .composer__btn--send {
-  width: auto;
-  height: auto;
-  min-height: var(--button-small-height);
-  padding: 4px 8px;
-  gap: 4px;
-  font-size: var(--font-control-small);
-  font-weight: var(--font-weight-strong);
-  white-space: nowrap;
+  /* tl2586-r1（1259 装机打回）：按钮回归纯图标——固定方形（与基类
+     .composer__btn 同纪律），宽高不随六态文案变化；r0 的 width:auto +
+     nowrap 让文案直接铺在按钮上、按钮随「加入队列/等待确认」等长文案
+     伸缩，真实布局下与状态行重叠（en+300px+xxlarge 另有 tl2587 在案
+     裁切）。文案全部移入 hover 卡片。min-width 定住收缩，max-width 是
+     物理上限回归护栏（同 tl1847 停止钮 72px 的做法）：任何把文案铺回
+     按钮文本节点的回滚都会先被裁切暴露。 */
+  width: var(--button-small-height);
+  height: var(--button-small-height);
+  min-width: var(--button-small-height);
+  max-width: var(--button-small-height);
+  padding: 0;
 }
 .composer-toolbar-send .composer-submit-trigger .composer__btn--send:focus-visible {
   box-shadow: var(--focus-ring);
@@ -43932,7 +43953,9 @@ button.statusbar__mcp:focus-visible {
     flex-wrap: wrap;
     gap: 4px;
   }
-  .composer-submit-trigger .composer__btn--send > svg { display: none; }
+  /* tl2586-r1：此处原有的「窄容器隐藏 send 钮 svg」规则已随按钮去文字
+     一并退役——纯图标钮再藏图标就是空按钮；固定 30px 方宽比任何六态
+     文案都窄，窄容器不再需要牺牲图标保文字。 */
   .composer-meta--unified .composer-meta__control--model { gap: 4px; }
   .composer-meta--unified .composer-choice > span,
   .composer-meta--unified .composer-task-mode-trigger__value,

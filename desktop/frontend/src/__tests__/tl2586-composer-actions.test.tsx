@@ -95,12 +95,16 @@ for (const [language, direct, queue, lookup] of [
       LookupInboxFollowupForTarget: async () => { throw new Error("still unknown"); },
     }, language);
     const check = async (label: string) => {
-      assert.equal(send().textContent, label);
+      // tl2586-r1：按钮纯图标——文案不再铺在按钮文本节点上，读屏名与悬浮卡片承载。
+      assert.equal(send().textContent, "");
       assert.equal(send().getAttribute("aria-label"), label);
+      assert(send().querySelector("svg"), "icon-only button keeps an icon in every state");
       assert(!send().disabled);
       await act(async () => { send().focus(); await tick(); });
       assert.equal(document.activeElement, send());
-      assert.match(document.querySelector(".tooltip")?.textContent ?? "", /Enter/);
+      const card = document.querySelector(".tooltip")?.textContent ?? "";
+      assert.match(card, /Enter/);
+      assert.ok(card.includes(label), "hover card names the current action");
     };
     assert(send().disabled);
     await type("same draft");
@@ -133,7 +137,8 @@ test("a stop blocks both submit routes, keeps the draft across sessions and remo
   await click(send());
   assert.deepEqual(events, ["stop:A"]);
   assert(send().disabled && !input().disabled);
-  assert.equal(send().textContent, "等待停止");
+  assert.equal(send().getAttribute("aria-label"), "等待停止");
+  assert(send().querySelector("svg"), "waiting state keeps the icon on the button");
   assert.match(status(), /本轮.*停止.*草稿.*不会自动/);
   await view.rerender({ stopLevel: 3, turnRuntimeState: "stopping" });
   assert.equal(send().getAttribute("aria-label"), "等待确认");
@@ -238,7 +243,7 @@ test("the same topic draft in a different tab does not inherit an old withdrawal
   assert(!send().disabled);
   await view.rerender({ tabId: "tab-a", turnId: "A" });
   assert(send().disabled && stop().disabled, "the original stop is still in flight");
-  assert.equal(send().textContent, "等待停止");
+  assert.equal(send().getAttribute("aria-label"), "等待停止");
   await view.rerender({ tabId: "tab-b", turnId: "B" });
   await act(async () => { release(); await tick(); });
   assert.equal(input().value, "current tab");
@@ -362,11 +367,31 @@ test("a turn switch while a withdrawn item is being read cannot change the new d
   assert.equal(input().value, "new");
 });
 
-test("scaled labels retain intrinsic width and a keyboard focus ring on narrow toolbars", () => {
-  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
-  const action = /\.composer-submit-trigger \.composer__btn--send \{([^}]*)\}/.exec(css)?.[1] ?? "";
-  assert.match(action, /width: auto;/);
-  assert.match(action, /font-size: var\(--font-control-small\);/);
-  assert.match(css, /\.composer-submit-trigger \.composer__btn--send:focus-visible \{[^}]*var\(--focus-ring\)/);
+test("tl2586-r1: the send button is an icon-only fixed square; labels live in the hover card", () => {
+  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  // 1259 装机打回：r0 的 width:auto + nowrap 让六态文案铺在按钮上、按钮随文案
+  // 伸缩（「加入队列/等待确认」最长，en+300px+xxlarge 另有 tl2587 在案裁切）。
+  // jsdom 无布局，行为断言的等价物 = CSS 契约钉：宽高逐态一致由「这些声明在
+  // 位」承载，任何一条被回删即红。
+  const action = /\.composer-toolbar-send \.composer-submit-trigger \.composer__btn--send \{([^}]*)\}/.exec(css)?.[1] ?? "";
+  assert.match(action, /width: var\(--button-small-height\);/);
+  assert.match(action, /height: var\(--button-small-height\);/);
+  assert.match(action, /min-width: var\(--button-small-height\);/);
+  // 物理上限回归护栏（同 tl1847 停止钮 72px 的做法）。
+  assert.match(action, /max-width: var\(--button-small-height\);/);
+  assert.doesNotMatch(action, /width: auto/);
+  // 破坏即红对偶①：文案塞回按钮文本节点即红（JSX 文本节点形态 = 行首缩进或
+  // 紧跟 ">"；aria-label={submitLabel} 属性形态前导是 "="，不误伤）。
+  const tsx = readFileSync(new URL("../components/Composer.tsx", import.meta.url), "utf8");
+  const buttonJsx = /composer__btn--send[\s\S]*?<\/button>/.exec(tsx)?.[0] ?? "";
+  assert.ok(buttonJsx, "send button JSX found");
+  assert.ok(!/(^|[\n>])\s*\{submitLabel\}/.test(buttonJsx), "no label text node on the icon-only button");
+  // 破坏即红对偶②：窄容器隐藏图标的旧规则不得回归（纯图标钮藏图标=空按钮）。
+  assert.doesNotMatch(css, /\.composer-submit-trigger \.composer__btn--send > svg \{ display: none/);
+  // 键盘聚焦 ring 保留（可访问性不回退）。
+  assert.match(css, /\.composer-toolbar-send \.composer-submit-trigger \.composer__btn--send:focus-visible \{[^}]*var\(--focus-ring\)/);
+  // 悬浮卡片两行载体在位（主行动作 + 状态说明第二行）。
+  assert.match(css, /\.composer-submit-tip \{[^}]*flex-direction: column;/);
+  assert.match(css, /\.composer-submit-tip__note \{[^}]*var\(--fg-dim\)/);
   assert.match(css, /@container \(max-width: 520px\) \{[^}]*\.composer-meta__params \{[^}]*flex-wrap: wrap;/);
 });
