@@ -201,6 +201,11 @@ func gatewayTabEffort(level *string, live bool) string {
 
 // Absence is the legacy contract. Explicit nulls, blanks and aliases must
 // never normalize to a missing expectation or to the default approval mode.
+// The one sanctioned blank is the explicit inherit pair (tl2631): GC
+// DeliveryTracker.ready sends expectedEffort:"" (orEmpty()) alongside
+// expectedEffortState:"inherit" for inherit tabs, so an empty effort string
+// paired with state=inherit parses as the inherit expectation — a blank
+// WITHOUT the state key still refuses to become a missing expectation.
 func parseInboxSettings(mode, model, effort, state json.RawMessage) (inboxExpectedSettings, bool) {
 	var s inboxExpectedSettings
 	if mode != nil {
@@ -217,12 +222,17 @@ func parseInboxSettings(mode, model, effort, state json.RawMessage) (inboxExpect
 		s.modelRef != strings.TrimSpace(s.modelRef) || strings.IndexFunc(s.modelRef, unicode.IsControl) >= 0) {
 		return s, false
 	}
-	if effort != nil && (json.Unmarshal(effort, &s.effort) != nil || s.effort == "" ||
+	if effort != nil && (json.Unmarshal(effort, &s.effort) != nil ||
 		s.effort != strings.TrimSpace(s.effort) || strings.IndexFunc(s.effort, unicode.IsControl) >= 0) {
 		return s, false
 	}
 	if state != nil && (json.Unmarshal(state, &s.effortState) != nil ||
 		!((s.effortState == "inherit" && s.effort == "") || (s.effortState == "explicit" && s.effort != ""))) {
+		return s, false
+	}
+	// tl2631 同源契约：空串仅在显式 inherit 组合下合法（GC orEmpty() 线上形态）；
+	// 无 state 键的空白仍按「不得归一为缺失期望」拒绝。
+	if effort != nil && s.effort == "" && state == nil {
 		return s, false
 	}
 	return s, true
