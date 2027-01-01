@@ -535,6 +535,129 @@ for (const prefix of ["global-a", "global-b", "project"]) {
   ok(items.some((row) => row.kind === "assistant" && row.text === prefix + "-stream"), prefix + " interrupted output survives switch");
 }
 
+// A stale cursor and an evicted resident both re-prime from the latest page.
+// Hold admission past that read so the user row exists only on the live tail.
+const readPage = bridge.HistorySliceForTab;
+for (const cause of ["stale", "evicted"]) {
+  const tab = tabMeta("reload-" + cause, { sessionRevision: 1 });
+  const messages = Array.from({ length: 80 }, (_, i) => userMessage(cause + "-" + i));
+  histories.set(tab.id, messages);
+  await selectHistoryTab(tab);
+  let admit!: () => void;
+  bridge.StartTurnForTab = () => new Promise((resolve) => {
+    admit = () => resolve({ turnId: tab.id, status: "running", messageId: "accepted-" + cause });
+  });
+  await act(async () => { await controller!.sendToTab(tab.id, "not persisted"); });
+  const submissionId = controller!.state.pendingSubmissionId;
+  ok(!!submissionId && controller!.state.running, cause + " starts with an unconfirmed send");
+  if (cause === "evicted") getTranscriptStore().evictTab(tab.id);
+  let latestReads = 0;
+  bridge.HistorySliceForTab = async (id, request) => {
+    const page = await readPage(id, request);
+    if (id !== tab.id) return page;
+    if (request.cursor) return { ...page, stale: true, entries: [] };
+    latestReads++;
+    return page;
+  };
+  await act(async () => { eq(await controller!.loadOlderHistory(tab.id), true, cause + " reload accepted"); });
+  eq(latestReads, 1, cause + " reload reads the latest page once");
+  const optimistic = () => controller!.state.items.filter((item) => item.kind === "user" && item.submissionId === submissionId);
+  eq(optimistic().length, 1, cause + " reload retains exactly one optimistic row");
+  eq(controller!.state.pendingSubmissionId, submissionId, cause + " reload retains the pending submission id");
+  eq(controller!.state.pendingUser, "not persisted", cause + " reload keeps the pending text");
+  await act(async () => { admit(); });
+  const [row] = optimistic();
+  ok(optimistic().length === 1 && row?.kind === "user" && row.messageId === "accepted-" + cause &&
+    !controller!.state.pendingSubmissionId, cause + " the original receipt identifies the one retained row");
+  bridge.HistorySliceForTab = readPage;
+}
+
+// 20 rows per turn makes a 60-turn resident heavy and a refill span multiple
+// chunks. A changed epoch rules out the append-only fast path on switch-back.
+for (const mode of ["input", "approval", "evict", "complete"]) {
+  const tab = tabMeta("fill-" + mode, { sessionRevision: 1 });
+  const count = mode === "approval" ? 60 : 125;
+  const messages = Array.from({ length: count * 20 }, (_, i): HistoryMessage => ({
+    role: i % 20 === 0 ? "user" : "assistant", content: mode + "-" + i,
+  }));
+  histories.set(tab.id, messages);
+  await selectHistoryTab(tab);
+  await selectHistoryTab(tabA);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let filling = false;
+  const olderEnds: number[] = [];
+  bridge.HistorySliceForTab = async (id, request) => {
+    if (id !== tab.id) return readPage(id, request);
+    const page = historySliceFromMessages(id, messages, request, { revision: 2 });
+    if (request.cursor) olderEnds.push(page.endTurn);
+    else if (request.turns === 60) {
+      filling = true;
+      await held;
+    }
+    return { ...page, epoch: 2 };
+  };
+  await selectHistoryTab({ ...tab, sessionRevision: 2 });
+  await waitFor(mode + " background fill", () => filling);
+  const store = getTranscriptStore();
+  const start = () => store.peek(tab.id, tab.sessionPath!)?.startTurn;
+  const tail = controller!.state.items;
+  eq(tail.length, 12 * 20, mode + " first paint is exactly 12 turns");
+  eq(start(), count - 11, mode + " initial cursor starts at the first visible turn");
+  const emit = (event: WireEvent) => {
+    for (const handler of eventHandlers) handler({ ...event, tabId: tab.id });
+  };
+  let partial = 0;
+  const unsubscribe = controller!.liveStore.subscribe(tab.id, () => {
+    const length = controller!.itemsForTab(tab.id)?.length ?? 0;
+    if (partial || length <= tail.length || length >= 60 * 20 || mode === "input") return;
+    partial = length;
+    eq(start(), count - 11, mode + " no cursor advance after just one chunk");
+    if (mode === "approval") emit({ kind: "approval_request", approval: { id: "held", tool: "bash", subject: "pause" } });
+    if (mode === "evict") store.evictTab(tab.id);
+  });
+  await act(async () => {
+    if (mode === "input") {
+      emit({ kind: "user_input", text: "fresh input", itemId: "inbox" });
+      emit({ kind: "turn_started" });
+      emit({ kind: "steer", text: "guide", itemId: "fresh-guide" });
+    }
+    release();
+  });
+  await settle();
+  unsubscribe();
+  eq(controller!.state.historyOlderLoading, false, mode + " releases the paging gate");
+  if (mode !== "input") ok(partial > tail.length, mode + " observed an intermediate chunk");
+  if (mode === "complete") {
+    eq(start(), count - 59, "complete fill commits the full cursor");
+    eq(controller!.state.historyStartTurn, start(), "complete fill and store agree");
+  } else if (mode === "evict") {
+    eq(start(), undefined, "evicted fill cannot resurrect the old resident");
+    eq(controller!.state.items.length, partial, "eviction stops further chunks");
+  } else {
+    eq(start(), count - 11, mode + " interrupted fill keeps the 12-turn cursor");
+    if (mode === "approval") eq(controller!.state.items.length, partial, "approval stops further chunks");
+  }
+  ok(controller!.state.historyHasOlder, mode + " earlier turns are still reachable");
+  for (let i = 0; i < 3 && controller!.state.historyHasOlder; i++) {
+    await act(async () => { eq(await controller!.loadOlderHistory(tab.id), true, mode + " manual page " + i); });
+  }
+  eq(olderEnds.join(), mode === "approval" ? "48" : mode === "input" ? "113,53" : "65,5", mode + " reads contiguous earlier pages");
+  const rows = controller!.state.items;
+  ok(controller!.state.historyPrefixCount === messages.length &&
+    messages.every((message, index) => {
+      const row = rows[index];
+      return (row?.kind === "user" || row?.kind === "assistant") && row.text === message.content;
+    }), mode + " restores all " + messages.length + " history rows in order without gaps or repeats");
+  ok(!controller!.state.historyHasOlder && start() === 1, mode + " exhaustion agrees at turn one");
+  if (mode === "input") {
+    eq(rows.filter((row) => row.kind === "user" && row.text === "fresh input").length, 1, "one new input survives refill and paging");
+    eq(rows.filter((row) => row.kind === "notice" && row.inboxItemId === "fresh-guide").length, 1, "one live guide survives refill and paging");
+  }
+  if (mode === "approval") eq(controller!.state.approval?.id, "held", "pending approval survives refill and paging");
+  bridge.HistorySliceForTab = readPage;
+}
+
 await act(async () => {
   root.unmount();
 });

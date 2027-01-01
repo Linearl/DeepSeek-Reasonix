@@ -741,8 +741,12 @@ function StateRaceProbe() {
 const stateRaceRoot = createRoot(document.createElement("div"));
 await mountAndFlush(stateRaceRoot, <LocaleProvider><StateRaceProbe /></LocaleProvider>, () => resolveStateRaceSnapshots.length === 1);
 await act(async () => {
+	__emitMockRemoteTab("tab-state-race", "event", { kind: "user_input", text: "before reconnect" });
+	__emitMockRemoteTab("tab-state-race", "event", { kind: "approval_request", approval: { id: "reused", tool: "bash", subject: "stale" } });
 	__emitMockRemoteTab("tab-state-race", "state", { state: "reconnecting" });
 	__emitMockRemoteTab("tab-state-race", "state", { state: "ready" });
+	__emitMockRemoteTab("tab-state-race", "event", { kind: "user_input", text: "after reconnect" });
+	__emitMockRemoteTab("tab-state-race", "event", { kind: "approval_request", approval: { id: "reused", tool: "bash", subject: "current" } });
 	resolveStateRaceSnapshots[0]({
 		history: [],
 		status: { running: false, label: "Stale", plan: false, toolApprovalMode: "ask", goal: "" },
@@ -760,6 +764,9 @@ ok(stateRaceProbe?.state === "ready" && stateRaceProbe.hydrated === true
 	&& stateRaceProbe.modelLabel === "Fresh"
 	&& stateRaceProbe.transcript.items.some((item) => item.kind === "assistant" && item.text === "fresh generation"),
 	"a ready generation re-hydrates after discarding the stale in-flight snapshot");
+ok(stateRaceProbe?.transcript.items.filter((item) => item.kind === "user").map((item) => item.text).join() === "after reconnect",
+	"only events buffered after ready survive the snapshot handoff, exactly once");
+ok(stateRaceProbe?.transcript.approval?.subject === "current", "an old buffered prompt cannot shadow the current prompt with the same id");
 await act(async () => stateRaceRoot.unmount());
 
 // Post-turn reconciliation can overlap a ready-to-ready /new, /clear, or
@@ -847,6 +854,54 @@ await act(async () => {
 ok(switched.transcript.approval?.id === "new-prompt" && switched.running, "late idle status cannot clear a newer remote prompt");
 ok(staleReads === 0 && switched.transcript.items.length === 2, "late idle status cannot request an empty replacement history");
 remoteApp.RemoteTabStatus = readStatus;
+// Different controllers and successive connections can issue the same prompt id.
+const methods = {
+  ApproveRemoteTab: remoteApp.ApproveRemoteTab,
+  ResolveRemoteTabPlanDecision: remoteApp.ResolveRemoteTabPlanDecision,
+  AnswerRemoteTab: remoteApp.AnswerRemoteTab,
+};
+remoteApp.RemoteTabSnapshot = async (id) => ({
+  history: [], status: { running: false, label: id, plan: false, toolApprovalMode: "ask", goal: "" },
+});
+for (const kind of ["approve", "answer", "plan"] as const) {
+  for (const fails of [false, true]) {
+    const label = kind + (fails ? " failure" : " success");
+    const prompt = (subject: string) => kind === "answer"
+      ? { kind: "ask_request", ask: { id: "shared", questions: [] }, turnId: subject }
+      : { kind: "approval_request", approval: { id: "shared", tool: "bash", subject, kind: kind === "plan" ? "plan" : "tool" } };
+    const reply = () => kind === "answer" ? switched.answer("shared", [])
+      : kind === "plan" ? switched.resolvePlanDecision("shared", "exit_plan") : switched.approve("shared", "deny");
+    const card = () => kind === "answer" ? switched.transcript.ask : switched.transcript.approval;
+    const method = kind === "answer" ? "AnswerRemoteTab" : kind === "plan" ? "ResolveRemoteTabPlanDecision" : "ApproveRemoteTab";
+    const from = switched.modelLabel;
+    const to = kind === "approve" ? (from === "remote-a" ? "remote-b" : "remote-a") : from;
+    let finish!: () => void;
+    remoteApp[method] = () => new Promise<void>((resolve, reject) => {
+      finish = () => fails ? reject(new Error("old tunnel")) : resolve();
+    });
+    await act(async () => { __emitMockRemoteTab(from, "event", prompt("old")); });
+    let receipt!: Promise<unknown>;
+    await act(async () => { receipt = reply().catch((error) => error); });
+    if (kind === "approve") {
+      await mountAndFlush(switchRoot, <SwitchProbe id={to} />, () => switched.hydrated && switched.modelLabel === to);
+    } else if (kind === "answer") {
+      await act(async () => { await switched.retryHydration(); });
+    }
+    await act(async () => { __emitMockRemoteTab(to, "event", prompt("current")); });
+    const current = card();
+    await act(async () => {
+      finish();
+      ok(((await receipt) instanceof Error) === fails, label + " reaches its original caller");
+    });
+    ok(current?.id === "shared" && card() === current && switched.promptError === "", label + " leaves the new same-id prompt untouched");
+    remoteApp[method] = async () => { throw new Error("current tunnel"); };
+    await act(async () => { await reply().catch(() => undefined); });
+    ok(card() === current && switched.promptError === "current tunnel", label + " current failure stays retryable");
+    Object.assign(remoteApp, methods);
+    await act(async () => { await reply(); });
+    ok(!card() && switched.promptError === "", label + " current retry clears just this prompt");
+  }
+}
 remoteApp.RemoteTabSnapshot = readSnapshot;
 await act(async () => switchRoot.unmount());
 
