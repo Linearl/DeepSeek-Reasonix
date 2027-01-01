@@ -3137,7 +3137,7 @@ export const zh: Record<DictKey, string> = {
 "settings.goalBudgetConfirm.on": "开",
 "settings.goalBudgetConfirm.off": "关",
 "settings.goalTokenBudgetM": "目标模式默认预算（兆 token）",
-"settings.goalTokenBudgetMHint": "目标模式预算弹窗的预填值，也是心跳无人值守目标循环的 token 上限（goal_token_budget）。单位为兆 token（M）：2 = 2,000,000（默认）。界面按兆显示与编辑，配置键保持裸 token 语义，既有手写值无需迁移；留空/未配置即跟随默认 2M。改动对未来会话生效。",
+"settings.goalTokenBudgetMHint": "单位为兆 token（M）：2 = 2,000,000（默认）。目标模式预算弹窗的预填值，也是心跳无人值守目标循环的 token 上限（goal_token_budget）。界面按兆显示与编辑，配置键保持裸 token 语义，既有手写值无需迁移；留空/未配置即跟随默认 2M。改动对未来会话生效。",
 // tl2039（图7 两件并「目标模式预算」大卡）：卡头标题 + 两行关系说明。
 "settings.goalBudgetCard": "目标模式预算",
 "settings.goalBudgetCardNote": "激活预算确认与默认预算同属目标模式预算面：弹窗预填值即下方默认预算（兆 token）。两行各读各键、各写各 setter。",
@@ -3243,7 +3243,7 @@ export const zh: Record<DictKey, string> = {
   "tasklist.list.note.leftover": "余量：{note}",
   "tasklist.list.note.blocked": "阻塞：{note}",
 "settings.cacheTuning": "缓存调优",
-"settings.cacheTuningHint": "调整会话缓存预算：驻留会话的 tab 状态数、正文与渲染缓存上限。面板入口始终可见、随时可调；但开关决定调好的值是否生效——开关关闭时一律使用默认值（24 个标签 / 192 MB / 256 MB），改动仅保存不生效，打开开关后立即生效，无需重启。实验特性，默认关闭。",
+"settings.cacheTuningHint": "开关关闭时一律使用默认值（24 个标签 / 192 MB / 256 MB），改动仅保存不生效，打开开关后立即生效、无需重启。调整会话缓存预算：驻留会话的 tab 状态数、正文与渲染缓存上限，面板入口始终可见、随时可调。实验特性，默认关闭。",
 "settings.cacheTuning.inactiveHint": "开关当前为关：下方数值可以保存，但当前使用默认值（24 个标签 / 192 MB / 256 MB）；打开开关后立即生效，无需重启。",
 "settings.cacheTuning.on": "开",
 "settings.cacheTuning.off": "关",
@@ -3668,6 +3668,15 @@ export const zh: Record<DictKey, string> = {
   "workflowPanel.detail.processReadOnly": "子代理工作过程的只读回放，不会唤醒或写入其会话。",
   "settings.workflowTemplates": "工作流模板",
   "settings.workflowTemplatesHint": "在工作流面板里增加「模板」视图：用 YAML 或 JSON 写自己的工作流（由子代理步骤与命令检查组成的流程图），校验时给出行号级的错误定位和逐节点契约摘要，保存时自动留存历史版本，确认窗列出全部命令与工具范围后在当前标签会话上运行。运行可声明超时和 token / 轮次 / 墙钟预算；失败节点会被标出并用人话说明原因。需要先开启工作流面板。实验特性，默认关闭——关闭时面板与已存工作流的行为与现在完全一致。保存后立即生效，无需重启。",
+  // tl2563 二期：两条常显纯说明收进信息按钮（与本地服务页第一笔同形）——
+  // 常显只留做判断所需的短句，Hint 键全文进详情零丢失。
+  "settings.workflowPanelInfoName": "查看工作流面板说明",
+  "settings.workflowPanelHintShort": "在命令面板（搜索）新增「工作流面板」入口，点开是工作流的流程图视图。实验特性，默认关闭；关闭时命令面板与现在完全一致，保存后立即生效、无需重启。",
+  "settings.workflowTemplatesInfoName": "查看工作流模板说明",
+  "settings.workflowTemplatesHintShort": "在工作流面板里增加「模板」视图：用 YAML 或 JSON 写自己的工作流，需要先开启工作流面板。实验特性，默认关闭——关闭时面板与已存工作流的行为与现在完全一致。保存后立即生效，无需重启。",
+  "settings.workflowTemplates.on": "开",
+  "settings.workflowTemplates.off": "关",
+  "settings.workflowTemplatesDepNote": "请先开启工作流面板：模板视图在面板里。",
   "workflowPanel.templates.toggle": "模板",
   "workflowPanel.templates.toggleBack": "流程图",
   "workflowPanel.templates.title": "工作流模板",
@@ -3955,7 +3964,7 @@ export const zh: Record<DictKey, string> = {
   // tl1772r2：brief.decisionPatternsLayered 随注入分层行移组本卡摘除（安全/成本控制卡无 brief 面）。
   "settings.smartAutomation.brief.heartbeatBackground": "心跳任务后台化：计划任务提交后转入后台驻留，话题标签不常驻标签栏。",
   "settings.backgroundJobWakeIdleSession": "后台任务完成时自动唤醒空闲会话续轮",
-  "settings.backgroundJobWakeIdleSessionHint": "默认关（铁律 2：自动开轮受自驱预算约束）。开启后，本会话拥有的后台任务（含后台化子代理）完成时，会话空闲会自动续一轮处理结果——额度影响：自动开轮最多 3 轮/600s，两轮之间至少隔 60s。改动需重启生效。",
+  "settings.backgroundJobWakeIdleSessionHint": "改动需重启生效；自动开轮最多 3 轮/600s，两轮之间至少隔 60s。默认关（铁律 2：自动开轮受自驱预算约束）。开启后，本会话拥有的后台任务（含后台化子代理）完成时，会话空闲会自动续一轮处理结果。",
   "settings.backgroundJobWakeIdleSession.on": "开",
   "settings.backgroundJobWakeIdleSession.off": "关",
 "settings.interactionPresentation": "交互与呈现",
@@ -6558,6 +6567,9 @@ export const zh: Record<DictKey, string> = {
   "localserver.card.acpTitle": "ACP 常驻监听",
   "localserver.card.cdpTitle": "CDP 调试端口",
   "localserver.card.readingConfig": "正在读取已保存配置…",
+  // tl2563：标题旁信息按钮的可访问名称（长说明改为按需查看；读屏念名称不念整段）。
+  "localserver.card.acpInfo": "查看 ACP 常驻监听说明",
+  "localserver.card.cdpInfo": "查看 CDP 调试端口说明",
   // tl2493：配对区折叠隐私（完整链接含网关凭据，默认折叠不上屏）。
   "localserver.pairing.title": "配对与连接（二维码 / Token）",
   "localserver.pairing.show": "展开配对信息",
@@ -6728,7 +6740,7 @@ export const zh: Record<DictKey, string> = {
   "settings.optimisticParallel": "乐观并行",
   "settings.optimisticParallel.off": "关闭",
   "settings.optimisticParallel.on": "开启",
-  "settings.optimisticParallelHint": "开启后，多个会话写同一项目不再在工作区写锁后串行，改用 write-if-unchanged（expected）陈旧内容检测兜底（#9213）。关闭=安全检查生效（默认，与原行为逐字节一致）。子代理并发门读取同一开关，重启后生效。",
+  "settings.optimisticParallelHint": "子代理并发门读取同一开关，重启后生效。开启后，多个会话写同一项目不再在工作区写锁后串行，改用 write-if-unchanged（expected）陈旧内容检测兜底（#9213）。关闭=安全检查生效（默认，与原行为逐字节一致）。",
   "settings.bashHeavyGuard": "重命令写守卫",
   "settings.bashHeavyGuard.off": "关闭",
   "settings.bashHeavyGuard.on": "开启",

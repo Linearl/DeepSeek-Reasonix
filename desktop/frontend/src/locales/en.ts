@@ -3170,7 +3170,7 @@ export const en = {
 "settings.goalBudgetConfirm.on": "On",
 "settings.goalBudgetConfirm.off": "Off",
 "settings.goalTokenBudgetM": "Goal-mode default budget (mega tokens)",
-"settings.goalTokenBudgetMHint": "Prefill for the goal-mode budget dialog, and the token ceiling for heartbeat-driven unattended goal loops (goal_token_budget). Unit: mega tokens (M) — 2 = 2,000,000 (default). The UI displays and edits mega tokens while the config key keeps raw-token semantics, so hand-written values need no migration; empty/unset follows the 2M default. Applies to future sessions.",
+"settings.goalTokenBudgetMHint": "Unit: mega tokens (M) — 2 = 2,000,000 (default). Prefill for the goal-mode budget dialog, and the token ceiling for heartbeat-driven unattended goal loops (goal_token_budget). The UI displays and edits mega tokens while the config key keeps raw-token semantics, so hand-written values need no migration; empty/unset follows the 2M default. Applies to future sessions.",
 // tl2039 (figure 7, two rows into one "goal-mode budget" card): card head
 // title + how the two rows relate.
 "settings.goalBudgetCard": "Goal-mode budget",
@@ -3277,7 +3277,7 @@ export const en = {
   "tasklist.list.note.leftover": "Leftover: {note}",
   "tasklist.list.note.blocked": "Blocked: {note}",
 "settings.cacheTuning": "Cache size tuning",
-"settings.cacheTuningHint": "Tune session cache budgets: resident tab states, transcript body and render caches. The panel stays visible and editable at all times; the switch decides whether the tuned values take effect - while it is off the defaults apply (24 tabs / 192 MB / 256 MB) and edits are saved but inert. Turning the switch on applies them immediately, no restart. Experimental, off by default.",
+"settings.cacheTuningHint": "While the switch is off the defaults apply (24 tabs / 192 MB / 256 MB) and edits are saved but inert; turning the switch on applies the tuned values immediately, no restart. Tune session cache budgets: resident tab states, transcript body and render caches; the panel stays visible and editable at all times. Experimental, off by default.",
 "settings.cacheTuning.inactiveHint": "The switch is currently off: the values below can be saved, but the defaults apply (24 tabs / 192 MB / 256 MB). Turning the switch on applies them immediately, no restart.",
 "settings.cacheTuning.on": "On",
 "settings.cacheTuning.off": "Off",
@@ -3702,6 +3702,17 @@ export const en = {
   "workflowPanel.detail.processReadOnly": "Read-only replay of the sub-agent's work; the session is never woken or written to.",
   "settings.workflowTemplates": "Workflow templates",
   "settings.workflowTemplatesHint": "Adds a Templates view to the workflow panel: write your own workflow (a DAG of sub-agent steps and command checks) as YAML or JSON, validate it with line-level error locations and a per-node contract summary, save it with automatic version history, and run it on the current tab's session after a confirmation that lists every command and tool scope. Runs can declare timeouts and a token / rounds / wall-clock budget; a failing node is pinpointed with a plain-language reason. Requires the workflow panel. Experimental, off by default - with it off the panel and stored workflows behave exactly as before. Changes apply immediately, no restart.",
+  // tl2563 phase 2: the two always-on prose hints move their detail behind a
+  // named info button (same shape as the local-server first slice) — the
+  // visible line keeps only the decision-relevant short copy; the full Hint
+  // key rides unchanged inside the popover, so no detail is lost.
+  "settings.workflowPanelInfoName": "About the workflow panel",
+  "settings.workflowPanelHintShort": "Adds a Workflow panel entry to the command palette (search); it opens a flow view of the workflow. Experimental, off by default; with it off the palette behaves exactly as before, and changes apply immediately (no restart).",
+  "settings.workflowTemplatesInfoName": "About workflow templates",
+  "settings.workflowTemplatesHintShort": "Adds a Templates view to the workflow panel: write your own workflow as YAML or JSON (requires the workflow panel). Experimental, off by default - with it off the panel and stored workflows behave exactly as before. Changes apply immediately, no restart.",
+  "settings.workflowTemplates.on": "On",
+  "settings.workflowTemplates.off": "Off",
+  "settings.workflowTemplatesDepNote": "Turn on the workflow panel first: the template view lives inside it.",
   "workflowPanel.templates.toggle": "Templates",
   "workflowPanel.templates.toggleBack": "Flow view",
   "workflowPanel.templates.title": "Workflow templates",
@@ -3993,7 +4004,7 @@ export const en = {
   // safetyCostControl card carries no brief block).
   "settings.smartAutomation.brief.heartbeatBackground": "Background heartbeat mode: scheduled runs park detached after submit — the topic tab no longer stays in the tab strip.",
   "settings.backgroundJobWakeIdleSession": "Wake the idle session when a background job finishes",
-  "settings.backgroundJobWakeIdleSessionHint": "Off by default (iron rule 2: automatic wake turns are bound by the self-drive budget). When on, a background job owned by this session (including backgrounded subagents) finishing starts one automatic continuation turn while the session is idle — cost note: at most 3 wake turns per 600s, at least 60s apart. Takes effect after restart.",
+  "settings.backgroundJobWakeIdleSessionHint": "Takes effect after restart; at most 3 wake turns per 600s, at least 60s apart. Off by default (iron rule 2: automatic wake turns are bound by the self-drive budget). When on, a background job owned by this session (including backgrounded subagents) finishing starts one automatic continuation turn while the session is idle.",
   "settings.backgroundJobWakeIdleSession.on": "On",
   "settings.backgroundJobWakeIdleSession.off": "Off",
 "settings.interactionPresentation": "Interaction & Presentation",
@@ -6640,6 +6651,10 @@ export const en = {
   "localserver.card.acpTitle": "Resident ACP listener",
   "localserver.card.cdpTitle": "CDP debug endpoint",
   "localserver.card.readingConfig": "Reading the saved settings…",
+  // tl2563: accessible names of the heading-side info buttons (long help is now
+  // on demand; screen readers announce the name, not the whole paragraph).
+  "localserver.card.acpInfo": "About the resident ACP listener",
+  "localserver.card.cdpInfo": "About the CDP debug endpoint",
   // tl2493: pairing-section collapse privacy (the full link carries the
   // gateway credential and stays off-screen until expanded).
   "localserver.pairing.title": "Pairing & connect (QR / token)",
@@ -6817,7 +6832,7 @@ export const en = {
   "settings.optimisticParallel": "Optimistic parallel writes",
   "settings.optimisticParallel.off": "Off",
   "settings.optimisticParallel.on": "On",
-  "settings.optimisticParallelHint": "On: concurrent sessions writing the same project skip the workspace write-lock wait and rely on write-if-unchanged (expected) stale-content detection instead (#9213). Off (default) keeps the safety check on — byte-identical to the previous behaviour. The subagent concurrency gate reads the same switch; restart to apply.",
+  "settings.optimisticParallelHint": "The subagent concurrency gate reads the same switch; restart to apply. On: concurrent sessions writing the same project skip the workspace write-lock wait and rely on write-if-unchanged (expected) stale-content detection instead (#9213). Off (default) keeps the safety check on — byte-identical to the previous behaviour.",
   "settings.bashHeavyGuard": "Heavy-command write guard",
   "settings.bashHeavyGuard.off": "Off",
   "settings.bashHeavyGuard.on": "On",
