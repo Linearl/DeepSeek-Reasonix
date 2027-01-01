@@ -12,9 +12,8 @@ import (
 )
 
 // tl2616 端到端边界矩阵（调研报告 §3「不能越过的测试边界」在真实保存流上的
-// 落地）：报告 §3 步骤 3 的追加复用改变 SaveRewrite 的落盘形态，每个边界用
-// 例都按「读回消息、版本与检查点、侧车校验、上下文前缀、历史图像可用性」
-// 逐项对比。种子、观察器、游标与侧车工具复用 shadow 阶段的 harness。
+// 落地）：每个边界用例都按「读回消息、版本与检查点、侧车校验、上下文前缀、
+// 历史图像可用性」逐项对比；种子、观察器、游标与侧车工具复用 shadow harness。
 
 // tl2616ReplaceRecordBytes projects the bytes a full replace record would
 // carry for msgs — the counterfactual the append reuse must beat.
@@ -201,10 +200,9 @@ func TestTL2616OwnedRewriteStrictCounterexamples(t *testing.T) {
 			p.s.Add(tail)
 			return p.s.Snapshot()
 		}},
-		// 空 ID 尾部的门槛由 shadow 决策面覆盖（save_writer_tail_shadow 的
-		// missing-id 用例）：Add/Rewrite 会为空 ID 补号，该形态经公开变更口
-		// 不可达，而直写的空 ID 在加载期会被补号、读回不再是写入原文，端到
-		// 端断言无从成立——门槛本身保持防线纵深。
+		// 空 ID 尾部的门槛由 shadow 决策面覆盖（missing-id 用例）：公开变更口
+		// 会补号、直写的空 ID 在加载期也被补号，读回断言无从成立——门槛保持
+		// 防线纵深。
 		{"rewind-shorter", func(p *tl2616Trial) []provider.Message {
 			// 撤回到工具调用对之后的边界：截在调用对中间会触发加载期 dangling
 			// tool_calls 修复，读回就不再是写入的原文（那是修复语义，不是保存
@@ -402,9 +400,8 @@ func TestTL2616OwnedRewriteInterruptedAppendRetries(t *testing.T) {
 		t.Fatalf("retry must land the reuse append: %+v", events)
 	}
 	// 中断前的保存已把账本预留到 base+1，重试在其上再进一位并落 append——
-	// 这与既有快照重试语义相同（TestWriterTailRetryAfterPreWALReservation）：
-	// WAL 与账本已一致、LoadSession 读回完整，而随机读检查点/显示索引/游标
-	// 锚滞后一拍，由既有后台修复通道收敛。断言因此止于 WAL 真相与账本一致。
+	// 与既有快照重试语义相同（TestWriterTailRetryAfterPreWALReservation）：
+	// WAL/账本一致、读回完整，检查点/显示索引/游标锚滞后一拍交后台修复。
 	loaded, err := LoadSession(p.path)
 	if err != nil || !reflect.DeepEqual(loaded.Snapshot(), want) {
 		t.Fatalf("reloaded messages differ: %v", err)

@@ -889,13 +889,8 @@ func (s *Session) checkSnapshotWrite(path string, next []provider.Message, nextD
 		// extending snapshot reaches the rawMessages fallback, whose
 		// classification against raw is chain-safe).
 		if exactAppend && !contentUnchanged && len(existing) < len(next) && !current.eventLogDamaged && !repairPending && !current.normalizedViewOnly {
-			// tl2616 写侧复用：普通快照保持沿用至今的放宽追加口径不变。允许
-			// 改写的保存只有在前缀逐字段完全一致时才可复用 append 记录——上方
-			// 的身份折叠看不见编号（ID）与时间（CreatedAt），而 append 重放会
-			// 原样保留磁盘前缀；只改编号/时间/图片/工具状态的旧消息必须留在
-			// 原 replace 写法（「错误允许改写后把旧消息改动当作新增」的反例
-			// 必须失败）。扫描计时计数见 ownedRewriteAppendReuseEligible。
-			if !allowOwnedRewrite || ownedRewriteAppendReuseEligible(path, next, existing) {
+			// tl2616: owned rewrites reuse the append event only via the strict gate.
+			if appendReusePermitted(path, next, existing, allowOwnedRewrite) {
 				decision.appendOnly = true
 				decision.appendFrom = len(existing)
 			}
