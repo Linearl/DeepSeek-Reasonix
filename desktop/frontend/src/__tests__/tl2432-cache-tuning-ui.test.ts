@@ -1,6 +1,6 @@
 // Run: node scripts/tsx-test.mjs src/__tests__/tl2432-cache-tuning-ui.test.ts
 //
-// tl2432 交付2+3 的 UI 面：状态徽章（已保存/使用中/尚未确认/失败）、MiB
+// tl2432 交付2+3 的 UI 面：状态徽章（已保存/使用中/尚未确认/失败）、MB
 // 显示、驻留上限 0 = 恢复默认 24、重启提示只留在确需项（本卡已无）、活跃
 // 驻留与回放缓存分开读回。文本断言读源（settings-cold-cache 先例），三语
 // 互等做键集合比对。
@@ -42,10 +42,20 @@ ok(lab.includes("function cacheTuningAppliedState"), "the applied-state helper e
 ok(lab.includes("effectiveMaxResidentSessions() === tabsApplied") && lab.includes("effectiveHistoryBodyBudgetBytes() === bodySavedMb * 1048576"), "「使用中」compares the live effective budgets against the saved values");
 ok(lab.includes("const tabsApplied = tabsSaved > 0 ? tabsSaved : 24;"), "resident 0 reads as the shipped default 24 (tl2311 budget-function semantics)");
 
-// ── 3. MiB 显示 ────────────────────────────────────────────────────────────────
+// ── 3. 显示按 B-1 使用 MB，预算换算保持 1024² ────────────────────────────────────────────────────────────────
 
-ok((lab.match(/<span>MiB<\/span>/g) ?? []).length === 2, "body and markdown show the shared-memory ceiling in MiB");
-ok(!lab.includes("<span>MB</span>"), "no decimal MB unit remains on the tuning card");
+// Commit 014d47ce83 standardized the labels. Check each row as well as its byte conversion.
+for (const [row, budget, effective] of [
+  ["body", "bodySavedMb", "effectiveHistoryBodyBudgetBytes"],
+  ["markdown", "markdownSavedMb", "effectiveMarkdownBudgetBytes"],
+] as const) {
+  const start = lab.indexOf(`tuningBadge("${row}",`);
+  const end = lab.indexOf("</SettingsField>", start);
+  ok(start >= 0 && end > start && (lab.slice(start, end).match(/<span>MB<\/span>/g) ?? []).length === 1,
+    `${row} shows MB per the B-1 display convention`);
+  ok(lab.includes(`${effective}() === ${budget} * 1048576`), `${row} still compares the binary byte budget`);
+}
+ok(!lab.includes("<span>MiB</span>"), "the tuning card follows the shared B-1 display convention");
 
 // ── 4. 重启提示只留在确需项（本卡已无） ────────────────────────────────────────
 
@@ -82,7 +92,7 @@ function diffKeys(a: Set<string>, b: Set<string>, al: string, bl: string): strin
 }
 const diffs = [...diffKeys(zhKeys, enKeys, "zh", "en"), ...diffKeys(enKeys, zhKeys, "en", "zh"), ...diffKeys(zhKeys, twKeys, "zh", "zh-TW"), ...diffKeys(twKeys, zhKeys, "zh-TW", "zh"), ...diffKeys(enKeys, twKeys, "en", "zh-TW"), ...diffKeys(twKeys, enKeys, "zh-TW", "en")];
 ok(diffs.length === 0, `cacheTuning key sets are equal across zh/en/zh-TW${diffs.length ? ` — ${diffs.join("; ")}` : ""}`);
-for (const key of ["settings.cacheTuning.status.inUse", "settings.cacheTuning.status.inUseDefaultLabel", "settings.cacheTuning.status.saved", "settings.cacheTuning.status.savedTitle", "settings.cacheTuning.status.pending", "settings.cacheTuning.status.pendingTitle", "settings.cacheTuning.status.failed"]) {
+for (const key of ["settings.cacheTuning.status.inUse", "settings.cacheTuning.status.inUseDefaultLabel", "settings.cacheTuning.status.saved", "settings.cacheTuning.status.pending", "settings.cacheTuning.status.pendingTitle", "settings.cacheTuning.status.failed"]) {
   ok(zhKeys.has(key) && enKeys.has(key) && twKeys.has(key), `the status key ${key} exists in all three locales`);
 }
 

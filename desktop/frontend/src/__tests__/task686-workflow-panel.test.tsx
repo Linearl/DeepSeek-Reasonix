@@ -234,7 +234,7 @@ console.log("\ntask 686 workflow panel: DAG preview + event-driven lighting + dr
   const zh = read("src/locales/zh.ts");
   const zhTw = read("src/locales/zh-TW.ts");
   const keys = [
-    "settings.workflowPanel", "settings.workflowPanelHint", "settings.workflowPanel.on", "settings.workflowPanel.off",
+    "settings.workflowPanel", "settings.workflowPanelHint",
     "palette.cmd.workflowPanel", "workflowPanel.title", "workflowPanel.run.running", "workflowPanel.progress",
     "workflowPanel.action.demo", "workflowPanel.state.queued", "workflowPanel.kind.gate", "workflowPanel.detail.instruction",
     "workflowPanel.detail.command", "workflowPanel.detail.exitCode", "workflowPanel.detail.confirmation", "workflowPanel.detail.empty",
