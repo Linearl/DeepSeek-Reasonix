@@ -82,13 +82,9 @@ func (c *Controller) prepareInboxRun(id string, env sessioninbox.PromptEnvelope)
 		return nil, err.Error(), nil
 	}
 	return func(ctx context.Context) error {
-<<<<<<< HEAD
-		return c.runPreparedInvocationTurn(c.inboxTurnContext(ctx, env), prepared, submit, raw, display, frozenImages)
-=======
 		recordSkillLoads(ctx, c.skills.store, loads)
 		ctx = context.WithValue(ctx, inboxInvocationKey{}, id)
-		return c.runPreparedInvocationTurn(c.withTurnFormat(ctx, strings.TrimSpace(env.Format)), prepared, submit, raw, display, frozenImages)
->>>>>>> gpt/173-2613
+		return c.runPreparedInvocationTurn(c.inboxTurnContext(ctx, env), prepared, submit, raw, display, frozenImages)
 	}, "", nil
 }
 
