@@ -1,10 +1,8 @@
 package main
 
-// binds_workspace.go — tl2065 binds 收拢卷5（workspace/tab/window/theme 域）。
-// 25 根文件 124 方法物理收拢：字节级 cut&paste，零行为变更（tray.go 平台构建标签件不收）。
-// 适应登记：wails runtime 裸引用 9 处改写为 wailsruntime 别名（与 stdlib runtime 裸名冲突消解，语义恒等）；
-// 登记见 docs/reasonix/handoff/包143-交付-tl2065-20261207.md
-// 来源 25 文件 / 124 方法，字节级搬运（cut&paste）。
+// binds_workspace.go — tl2065 binds 收拢卷5（workspace/tab/window/theme 域）：
+// 25 根文件 124 方法物理收拢，字节级 cut&paste 搬运，零行为变更（tray.go 平台构建标签件不收）。
+// 适应登记：wails runtime 裸引用 9 处改写为 wailsruntime 别名（与 stdlib runtime 裸名冲突消解，语义恒等）；登记见 docs/reasonix/handoff/包143-交付-tl2065-20261207.md。
 
 import (
 	"bytes"
@@ -145,13 +143,9 @@ func (a *App) reportTabSnapshotError(tab *WorkspaceTab, action string, err error
 		tabID = tab.ID
 	}
 	slog.Warn("desktop: session snapshot failed", "tab", tabID, "action", action, "err", err)
-	// tl2191: GC 转交（远程接管 force 链路）交割写权后，桌面后台自动保存撞上
-	// stale 写权属预期让位路径——写权已主动让给远端（新持有者在写），无数据
-	// 丢失风险，弹「会话自动保存失败」横幅会诱导误判为故障。此处静默让位：
-	// 保留上面的 slog 记录，跳过用户面 Notice；且先于防抖记账返回，紧随其后
-	// 的真实失败（磁盘/权限错）仍立即告警（破坏即红对偶见
-	// autosave_stale_yield_test.go）。收窄面仅 autosave+stale：动作前保存与
-	// 写权缺失（missing）形态维持原告警，non-goals=不动写权机制与保存节奏。
+	// tl2191: GC 转交（远程接管 force 链路）交割写权后，桌面后台自动保存撞上 stale 写权属的预期让位路径——
+	// 写权已主动让给远端（新持有者在写），无数据丢失风险；弹「会话自动保存失败」横幅会诱导误判为故障，故静默让位：
+	// 保留上面的 slog 记录、跳过用户面 Notice、先于防抖记账返回（紧随其后的真实失败如磁盘/权限错仍立即告警，破坏即红对偶见 autosave_stale_yield_test.go）；收窄面仅 autosave+stale（动作前保存与写权缺失 missing 形态维持原告警），non-goals=不动写权机制与保存节奏。
 	if action == "autosave" && errors.Is(err, agent.ErrSessionWriteAuthorityStale) {
 		return
 	}
@@ -423,14 +417,9 @@ func (a *App) removeWorkspaceSessions(dir string) (*WorkspaceTab, error) {
 		a.mu.Unlock()
 
 		snapshotted := make(map[string]*WorkspaceTab, len(candidates))
-		// tl1502: the user can delete the workspace folder outside the app while
-		// its tabs are still open. The pre-unlink snapshot then has nothing left
-		// to save FOR — the workspace is being removed either way — so a root
-		// that no longer exists must skip the snapshot instead of failing the
-		// whole removal with "save current session before removing workspace".
-		// Removal is a registry eviction (forgetWorkspace + removeProject below,
-		// both pure JSON and already idempotent toward missing paths); a missing
-		// disk path must not block it.
+		// tl1502: 用户可能在 tabs 仍打开时于应用外删掉 workspace 目录，此时 unlink 前快照已无保存对象（目录本就要移除）：
+		// 根目录不存在时跳过快照，而不是以 "save current session before removing workspace" 让整个移除失败。
+		// 移除只是注册表驱逐（下方 forgetWorkspace+removeProject，均纯 JSON 且对缺失路径幂等），缺失的磁盘路径不得阻塞它。
 		rootGone := !existingDirectory(dir)
 		for _, candidate := range candidates {
 			id, tab := candidate.id, candidate.tab
@@ -868,11 +857,9 @@ func (a *App) reconcileTabWithPinnedSessionMetaObserved(tab *WorkspaceTab, mark 
 	start := time.Now()
 	sessionPath, ctrl, scope, workspaceRoot, current, entryFresh := a.readReconcileEntry(tab)
 	if !entryFresh {
-		// tl1500 刀①: 写锁被持有/排队时不排队应答——「无法探测变更」按
-		// 「绑定未变」处理：tab 自身的绑定路径原样作为 settled 结果返回
-		// （与 memo 命中同形状），绝不进入走 a.Mu 的 memo/apply 后段。无
-		// 绑定路径则按无绑定应答。切 tab 绑定/文件/记忆等读者在保存家族
-		// 占锁期间由此保持 <100ms 返回（2026-11-08 装机挂死主链）。
+		// tl1500 刀①: 写锁被持有/排队时不排队应答——「无法探测变更」按「绑定未变」处理：
+		// tab 自身的绑定路径原样作为 settled 结果返回（与 memo 命中同形状），绝不进入走 a.Mu 的 memo/apply 后段；无绑定路径则按无绑定应答。
+		// 切 tab 绑定/文件/记忆等读者在保存家族占锁期间由此保持 <100ms 返回（2026-11-08 装机挂死主链）。
 		obs.stale = true
 		slog.Warn("desktop: session reconcile stale fallback (writer holds a.Mu; tl1500 刀①)",
 			"tab", tab.ID, "cause", "binding_snapshot_stale")
@@ -885,14 +872,9 @@ func (a *App) reconcileTabWithPinnedSessionMetaObserved(tab *WorkspaceTab, mark 
 	if current != tab {
 		return "", false, obs
 	}
-	// Task 691: the task-639 memo now gates EVERY caller, not just the effort
-	// read. One tab switch was firing 30-70 full reconciles through the other
-	// callers (reconciledSessionPathForTab, activeSessionDir, memory/settings
-	// reads) — each a confirmed-nothing re-derivation of a settled binding,
-	// ~150-250ms under disk pressure, stacking into the switch-tab ancillary
-	// and meta legs. A fresh memo serves the stored (path, ok) outcome; any
-	// input that could move a binding busts it and the next call re-reconciles
-	// once (tab_reconcile_memo.go for the freshness contract).
+	// Task 691: task-639 memo 现在把守所有调用方而不止 effort 读——一次切 tab 曾经由其余调用方（reconciledSessionPathForTab、
+	// activeSessionDir、memory/settings 读）触发 30-70 次完整 reconcile，每次都是对已定绑定一无所获的重复推导，磁盘压力下约 150-250ms、堆进切 tab 的 ancillary 与 meta 支路；
+	// 新鲜 memo 直接给出存储的 (path, ok) 结论，任何可能移动绑定的输入都会击穿它、下次调用再 reconcile 一次（freshness 契约见 tab_reconcile_memo.go）。
 	markPhase("memo")
 	memoPath, memoOK, fresh := a.tabReconcileMemoResultFor(tab)
 	obs.memoMs = time.Since(start)
@@ -1016,9 +998,8 @@ func (a *App) SetActiveTab(tabID string) error {
 	start := time.Now()
 	var path string
 	var snapshotMs, saveMs int64
-	// Task 692 (issue #37): the backend half of a tab switch had no timing at
-	// all — the frontend stage probes (ReportTabSwitchTiming) only cover the
-	// WebView side, so a 1050ms SetActiveTab left zero trace in desktop.log.
+	// Task 692 (issue #37): the backend half of a tab switch had no timing at all — the frontend stage probes
+	// (ReportTabSwitchTiming) only cover the WebView side, so a 1050ms SetActiveTab left zero trace in desktop.log.
 	// Registered before the lock so the slow log fires after the unlock defer.
 	defer func() { logSlowSetActiveTab(start, tabID, path, snapshotMs, saveMs) }()
 	a.tabSelectionMu.Lock()
@@ -1032,41 +1013,9 @@ func (a *App) SetActiveTab(tabID string) error {
 		path = "remote"
 		switchingFromLocal := a.registry.Layout.ActiveID == ""
 		a.registry.Mu.Unlock()
-		if switchingFromLocal {
-			if err := a.snapshotActiveLocalBeforeRemote(); err != nil {
-				return err
-			}
-		}
-
-		a.registry.Mu.Lock()
-		tab, isRemote := a.registry.Tabs[tabID]
-		if !isRemote {
-			a.registry.Mu.Unlock()
-			return fmt.Errorf("tab %q not found", tabID)
-		}
-		a.registry.Layout.ActiveID = tabID
-		revive := tab.State == "disconnected"
-		terminalState, terminalErr := "", ""
-		if revive {
-			tab.State = "connecting"
-		} else if tab.State == "error" || tab.State == "serve_down" {
-			terminalState, terminalErr = tab.State, tab.Err
-		}
-		hostID, workspace := tab.Ref.HostID, tab.Ref.Workspace
-		a.registry.Mu.Unlock()
-		if revive {
-			a.registry.EmitRemoteTabState(tabID, "connecting", "")
-			procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabServe", func() { a.bootstrapRemoteTab(tabID, hostID, workspace) }, a.panicSink)
-		} else if terminalState != "" {
-			// A restored shell can fail before its React surface subscribes. Re-publish
-			// the authoritative terminal state on activation so the recovery UI does
-			// not remain on an inferred connecting placeholder.
-			a.registry.EmitRemoteTabState(tabID, terminalState, terminalErr)
-		}
-		segStart := time.Now()
-		a.saveTabsFromRemote()
-		saveMs = time.Since(segStart).Milliseconds()
-		return nil
+		var err error
+		saveMs, err = a.activateRemoteTabForSwitch(tabID, switchingFromLocal)
+		return err
 	}
 	a.registry.Mu.Unlock()
 	a.mu.RLock()
@@ -1078,22 +1027,16 @@ func (a *App) SetActiveTab(tabID string) error {
 	}
 	if alreadyActive {
 		path = "same-active"
-		a.registry.Mu.Lock()
-		a.registry.Layout.ActiveID = ""
-		a.registry.Mu.Unlock()
-		segStart := time.Now()
-		a.saveTabsFromRemote()
-		saveMs = time.Since(segStart).Milliseconds()
+		saveMs = a.clearRemoteLayoutAndSave()
 		return nil
 	}
 	a.mu.RLock()
 	active := a.tabs[a.activeTabID]
 	a.mu.RUnlock()
 	path = "local"
-	// tl2310: 切换分层关联计时的 backend 记录从这里开（已排除 remote /
-	// same-active 非切换形态）。保存链两段与运行时构建段随后回填；前端段由
-	// 前端 hydrate 完成时经 ReportSwitchTrace 一次性合并成聚合行。采样关闭
-	// 时 trace=nil，以下各 note 全部空操作。
+	// tl2310: 切换分层关联计时的 backend 记录从这里开（已排除 remote / same-active 非切换形态）。
+	// 保存链两段与运行时构建段随后回填；前端段由前端 hydrate 完成时经 ReportSwitchTrace 一次性合并成聚合行。
+	// 采样关闭时 trace=nil，以下各 note 全部空操作。
 	switchTrace := switchTraces.beginBackend(tabID)
 	segStart := time.Now()
 	if err := a.snapshotTabForSwitch(active); err != nil {
@@ -1116,11 +1059,9 @@ func (a *App) SetActiveTab(tabID string) error {
 	}
 	a.activeTabID = tabID
 	next := a.tabs[tabID]
-	// 任务 619 ②: activating a lazy restored tab kicks its controller build.
-	// Startup only builds the previously-active (and autopilot) tabs; the rest
-	// stay published skeletons. A click is the load trigger.
-	// tl2557: the build is reserved (not merely snapshotted) under this lock
-	// hold, before saveTabsWrite or any other blocking work.
+	// 任务 619 ②+tl2557: activating a lazy restored tab kicks its controller build — startup only builds the
+	// previously-active (and autopilot) tabs, the rest stay published skeletons, a click is the load trigger.
+	// tl2557: the build is reserved (not merely snapshotted) under this lock hold, before saveTabsWrite or any other blocking work.
 	startLazyBuild := reserveLazyTabBuildLocked(a, next, true)
 	// A direct click supersedes pending publication without cancelling its
 	// build: the tab stays open, and selecting that same tab keeps it alive.
@@ -1167,24 +1108,76 @@ func (a *App) SetActiveTab(tabID string) error {
 	return nil
 }
 
+// activateRemoteTabForSwitch finishes activation of a tab already known to be
+// remote; SetActiveTab dispatches here after the first registry check, passing
+// switchingFromLocal as read while it still held registry.Mu. A disconnected
+// shell revives through bootstrapRemoteTab; a terminal state is re-published
+// so the recovery UI does not remain on an inferred connecting placeholder.
+// The returned duration covers saveTabsFromRemote, for the switch timing log.
+func (a *App) activateRemoteTabForSwitch(tabID string, switchingFromLocal bool) (int64, error) {
+	if switchingFromLocal {
+		if err := a.snapshotActiveLocalBeforeRemote(); err != nil {
+			return 0, err
+		}
+	}
+
+	a.registry.Mu.Lock()
+	tab, isRemote := a.registry.Tabs[tabID]
+	if !isRemote {
+		a.registry.Mu.Unlock()
+		return 0, fmt.Errorf("tab %q not found", tabID)
+	}
+	a.registry.Layout.ActiveID = tabID
+	revive := tab.State == "disconnected"
+	terminalState, terminalErr := "", ""
+	if revive {
+		tab.State = "connecting"
+	} else if tab.State == "error" || tab.State == "serve_down" {
+		terminalState, terminalErr = tab.State, tab.Err
+	}
+	hostID, workspace := tab.Ref.HostID, tab.Ref.Workspace
+	a.registry.Mu.Unlock()
+	if revive {
+		a.registry.EmitRemoteTabState(tabID, "connecting", "")
+		procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabServe", func() { a.bootstrapRemoteTab(tabID, hostID, workspace) }, a.panicSink)
+	} else if terminalState != "" {
+		// A restored shell can fail before its React surface subscribes. Re-publish
+		// the authoritative terminal state on activation so the recovery UI does
+		// not remain on an inferred connecting placeholder.
+		a.registry.EmitRemoteTabState(tabID, terminalState, terminalErr)
+	}
+	segStart := time.Now()
+	a.saveTabsFromRemote()
+	return time.Since(segStart).Milliseconds(), nil
+}
+
+// clearRemoteLayoutAndSave drops the remote layout active pointer and persists
+// the remote tabs, returning the save duration for the switch timing log.
+func (a *App) clearRemoteLayoutAndSave() int64 {
+	a.registry.Mu.Lock()
+	a.registry.Layout.ActiveID = ""
+	a.registry.Mu.Unlock()
+	segStart := time.Now()
+	a.saveTabsFromRemote()
+	return time.Since(segStart).Milliseconds()
+}
+
 // snapshotTabForSwitch is the SetActiveTab form of snapshotTabForAction. A tab
-// click must not queue on the session save-path mutex: behind a large
-// session's full-decode load that wait measured p50 28s / max 69s (schema-2
-// replay research 2026-10-04) and is the whole "tab switch takes >10s" report.
+// click must not queue on the session save-path mutex: behind a large session's
+// full-decode load that wait measured p50 28s / max 69s (schema-2 replay
+// research 2026-10-04) and is the whole "tab switch takes >10s" report.
 //
-// 任务 831①: the uncontended inline snapshot is gone too. The P14 try-lock
-// still serialized a full marshal+digest+append pass into the click whenever
-// the save path happened to be free — on a 728MB session that measured
-// SetActiveTab slow total_ms=1003 snapshot_ms=1000. Now every state hands the
-// flush to the tab's background snapshot loop (scheduleTabSnapshot): it is
-// single-flight per tab and refuses work once the tab closes, so it cannot
-// race DeleteSession (#4384); append-only semantics make a slightly-late flush
-// lossless; and TurnDone autosave has already persisted every completed turn,
-// so the switch-time snapshot is a durability net rather than the only copy.
-// The former legacy blocking fallback (controllers without the try-lock
-// capability) degrades to the same loop — no synchronous snapshot remains on
-// this path. Close, shutdown, and remote-takeover paths keep their
-// synchronous snapshots.
+// 任务 831①: the uncontended inline snapshot is gone too — the P14 try-lock still
+// serialized a full marshal+digest+append pass into the click whenever the save
+// path happened to be free (728MB session measured SetActiveTab slow total_ms=1003
+// snapshot_ms=1000). Now every state hands the flush to the tab's background
+// snapshot loop (scheduleTabSnapshot): single-flight per tab and refuses work once
+// the tab closes (cannot race DeleteSession #4384); append-only semantics make a
+// slightly-late flush lossless; TurnDone autosave already persisted every completed
+// turn, so the switch-time snapshot is a durability net rather than the only copy.
+// The former legacy blocking fallback (controllers without the try-lock capability)
+// degrades to the same loop — no synchronous snapshot remains on this path. Close,
+// shutdown, and remote-takeover paths keep their synchronous snapshots.
 func (a *App) snapshotTabForSwitch(tab *WorkspaceTab) error {
 	if tab == nil {
 		return nil
@@ -1982,14 +1975,9 @@ func (a *App) ListDirForTab(tabID, rel string) []DirEntry {
 			return externalFolderDirEntries(entries)
 		}
 	}
-	// tl2214 R2: a hand-typed absolute path outside the workspace (@D:\ , a
-	// pasted cross-project dir) lists its own directory level instead of
-	// falling through workspacePathForBase's permission reject to an empty
-	// list. Workspace-relative and in-root tokens keep the existing branch.
-	// The @ref log lines restore observability: the 0820 board pass found the
-	// frontend never reached this branch, and desktop.log had zero "ref"
-	// hits to prove which side was broken. A failed listing logs the cause
-	// (unreadable/nonexistent) so an empty menu can be explained from the log.
+	// tl2214 R2: 手输的 workspace 外绝对路径（@D:\、粘贴的跨项目目录）列出其所在目录层，而不是落进 workspacePathForBase
+	// 的权限拒绝变成空列表；workspace 相对与根内 token 保持原分支。@ref 日志行恢复可观测性：0820 看板巡检发现前端从未走到本分支、
+	// desktop.log 零 "ref" 命中无从定位断在哪侧；列目录失败时记录原因（不可读/不存在），空菜单可从日志解释。
 	if abs := externalDirListPath(rel); abs != "" {
 		entries, ok := listExternalDirEntries(abs)
 		if ok {
@@ -2156,10 +2144,9 @@ func (a *App) ReadFileForTab(tabID, rel string) FilePreview {
 		return out
 	}
 
-	// Trim any partial multi-byte rune at the truncation boundary BEFORE
-	// encoding detection. Without this, a large UTF-8 file truncated
-	// mid-character would fail utf8.Valid and be misdetected as GB18030
-	// or LossyUTF8, producing mojibake or a false binary classification.
+	// Trim any partial multi-byte rune at the truncation boundary BEFORE encoding detection:
+	// a large UTF-8 file truncated mid-character would fail utf8.Valid and be misdetected as
+	// GB18030 or LossyUTF8, producing mojibake or a false binary classification.
 	if out.Truncated {
 		data = trimUTF8PartialSuffix(data)
 	}
@@ -2554,12 +2541,8 @@ func (a *App) AttachDropped(path string) (DroppedItem, error) {
 			return err
 		}
 		if isImageExt(path) {
-			// tl2277: an image the user explicitly dropped must not silently fall
-			// through to the generic-attachment fallback when the image gate
-			// rejects it (e.g. the 50 MB ceiling) — the fallback either surfaces
-			// the misleading 25 MB copy error or, in-tree, demotes the image to a
-			// workspace @ref with no honest message at all. Report the image
-			// gate's own error verbatim.
+			// tl2277: 用户显式拖入的图片被图片门禁拒绝（如 50 MB 上限）时，不得静默落进通用附件兜底——
+			// 兜底要么报误导性的 25 MB 拷贝错误，要么在树内把图片降级成 workspace @ref 且全无诚实提示。原样上报图片门禁自身的错误。
 			rel, err := control.SaveImageFileIn(a.activeWorkspaceRoot(), path)
 			if err != nil {
 				return err
@@ -2637,10 +2620,8 @@ func (a *App) AttachDroppedForTab(tabID, path string) (DroppedItem, error) {
 			return err
 		}
 		if isImageExt(path) {
-			// tl2277: same no-silent-fallthrough contract as AttachDropped — an
-			// image gate rejection (e.g. the 50 MB ceiling) reports the image
-			// gate's own error instead of degrading to the generic-attachment
-			// fallback or an unannotated workspace @ref.
+			// tl2277: 同 AttachDropped 的禁止静默兜底契约——图片门禁拒绝（如 50 MB 上限）时原样上报
+			// 门禁自身错误，而不是降级为通用附件兜底或无标注的 workspace @ref。
 			rel, err := control.SaveImageFileIn(root, path)
 			if err != nil {
 				return err
@@ -2755,75 +2736,70 @@ func (a *App) workspaceMediaMiddleware() func(http.Handler) http.Handler {
 				return
 			}
 
-				var content io.ReadSeeker
-				if entry.memBody != nil {
-					content = bytes.NewReader(entry.memBody)
-				} else {
-					f, err := os.Open(entry.absPath)
-					if err != nil {
-						http.NotFound(w, r)
-						return
-					}
-					defer f.Close()
-					opened, err := f.Stat()
-					if err != nil || entry.identity == nil || !opened.Mode().IsRegular() || !os.SameFile(entry.identity, opened) {
-						http.NotFound(w, r)
-						return
-					}
-					content = f
-					if entry.markdownImage {
-						snapshot, snapshotErr := readValidatedMarkdownImageSnapshot(f, entry.mime, opened.Size())
-						if snapshotErr != nil {
-							if errors.Is(snapshotErr, desktopremote.ErrMarkdownImageTooLarge) {
-								http.Error(w, "markdown image exceeds the decode budget", http.StatusRequestEntityTooLarge)
-							} else {
-								http.Error(w, "markdown image is invalid", http.StatusUnsupportedMediaType)
-							}
-							return
+			var content io.ReadSeeker
+			if entry.memBody != nil {
+				content = bytes.NewReader(entry.memBody)
+			} else {
+				f, err := os.Open(entry.absPath)
+				if err != nil {
+					http.NotFound(w, r)
+					return
+				}
+				defer f.Close()
+				opened, err := f.Stat()
+				if err != nil || entry.identity == nil || !opened.Mode().IsRegular() || !os.SameFile(entry.identity, opened) {
+					http.NotFound(w, r)
+					return
+				}
+				content = f
+				if entry.markdownImage {
+					snapshot, snapshotErr := readValidatedMarkdownImageSnapshot(f, entry.mime, opened.Size())
+					if snapshotErr != nil {
+						if errors.Is(snapshotErr, desktopremote.ErrMarkdownImageTooLarge) {
+							http.Error(w, "markdown image exceeds the decode budget", http.StatusRequestEntityTooLarge)
+						} else {
+							http.Error(w, "markdown image is invalid", http.StatusUnsupportedMediaType)
 						}
-						content = bytes.NewReader(snapshot)
+						return
 					}
+					content = bytes.NewReader(snapshot)
 				}
+			}
 
-				disposition := "inline"
-				contentType := entry.mime
-				if r.URL.Query().Get("download") == "1" {
-					disposition = "attachment"
-					contentType = "application/octet-stream"
-				}
-				w.Header().Set("Content-Type", contentType)
-				// RFC 6266 §4.3 filename* alongside ASCII fallback (filebrowser http/raw.go checklist).
-				dispHeader := mime.FormatMediaType(disposition, map[string]string{"filename": entry.filename})
-				if !strings.Contains(strings.ToLower(dispHeader), "filename*=") {
-					dispHeader += "; filename*=UTF-8''" + url.PathEscape(entry.filename)
-				}
-				w.Header().Set("Content-Disposition", dispHeader)
-				w.Header().Set("X-Content-Type-Options", "nosniff")
-				w.Header().Set("Cache-Control", "private, max-age=600")
-				switch entry.kind {
-				case "image":
-					w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
-					w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
-					w.Header().Set("Referrer-Policy", "no-referrer")
-				case "html":
-					// HTML previews (tl 1110) ride the same token route but must never
-					// carry a script-executing response: the route is same-origin with
-					// the app shell, so a served <script> could reach the parent window.
-					// Defense in depth behind the iframe sandbox attribute: the sandbox
-					// directive forces the document into an opaque origin regardless of
-					// what the embedding iframe declares, so a bug widening the iframe
-					// sandbox still cannot hand the page a same-origin handle on the
-					// app. Inline style/image allowances keep static HTML rendering.
-					w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox")
-					w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
-					w.Header().Set("Referrer-Policy", "no-referrer")
-				default:
-					// PDF, video, and other read-only media previews: forbid script execution.
-					w.Header().Set("Content-Security-Policy", "script-src 'none'")
-					w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
-					w.Header().Set("Referrer-Policy", "no-referrer")
-				}
-				http.ServeContent(w, r, entry.filename, entry.modTime, content)
+			disposition := "inline"
+			contentType := entry.mime
+			if r.URL.Query().Get("download") == "1" {
+				disposition = "attachment"
+				contentType = "application/octet-stream"
+			}
+			w.Header().Set("Content-Type", contentType)
+			// RFC 6266 §4.3 filename* alongside ASCII fallback (filebrowser http/raw.go checklist).
+			dispHeader := mime.FormatMediaType(disposition, map[string]string{"filename": entry.filename})
+			if !strings.Contains(strings.ToLower(dispHeader), "filename*=") {
+				dispHeader += "; filename*=UTF-8''" + url.PathEscape(entry.filename)
+			}
+			w.Header().Set("Content-Disposition", dispHeader)
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Cache-Control", "private, max-age=600")
+			switch entry.kind {
+			case "image":
+				w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+				w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+				w.Header().Set("Referrer-Policy", "no-referrer")
+			case "html":
+				// HTML previews (tl 1110) ride the same token route but must never carry a script-executing response:
+				// the route is same-origin with the app shell, so a served <script> could reach the parent window.
+				// Defense in depth behind the iframe sandbox attribute——sandbox 指令强制文档进入 opaque origin，不论嵌入 iframe 如何声明，即使加宽 iframe sandbox 的缺陷也无法把 app 的 same-origin 句柄交给页面；inline style/image 放行保留静态 HTML 渲染。
+				w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox")
+				w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+				w.Header().Set("Referrer-Policy", "no-referrer")
+			default:
+				// PDF, video, and other read-only media previews: forbid script execution.
+				w.Header().Set("Content-Security-Policy", "script-src 'none'")
+				w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+				w.Header().Set("Referrer-Policy", "no-referrer")
+			}
+			http.ServeContent(w, r, entry.filename, entry.modTime, content)
 		})
 	}
 }
