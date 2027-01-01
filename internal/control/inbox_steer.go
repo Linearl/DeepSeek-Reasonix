@@ -129,6 +129,13 @@ const strictSteerTurnKey = "strictSteerTurnId"
 // TryEnqueueStrictSteerForTurn is the gateway's no-fallback path. Resolve
 // references before taking the turn and executor gates. Only a live intake
 // can commit, and the store checks pause in that same disk transaction.
+//
+// tl2652: the exact-turn admission criteria are evaluated by the shared
+// predicate admitExactTurnSteer (strict mode) — the same single
+// implementation the lenient desktop entry uses. A stale turn or binding is
+// rejected without follow-up degradation, because that would silently change
+// the user's requested intent; the semantics contract lives in
+// inbox_steer_admission.go.
 func (c *Controller) TryEnqueueStrictSteerForTurn(turnID string, req InboxRequest) (sessioninbox.InboxReceipt, error) {
 	turnID = strings.TrimSpace(turnID)
 	if turnID == "" || req.ExpectedSessionPath == "" || strings.TrimSpace(req.Idempotency) == "" {
@@ -145,7 +152,7 @@ func (c *Controller) TryEnqueueStrictSteerForTurn(turnID string, req InboxReques
 	if err != nil {
 		return sessioninbox.InboxReceipt{}, err
 	}
-	if len(env.ReferenceErrors) != 0 || (len(env.FrozenImages) != 0 && !c.imageInputEnabled()) {
+	if len(env.ReferenceErrors) != 0 || !c.steerImagesInjectable(env) {
 		return sessioninbox.InboxReceipt{}, sessioninbox.ErrInvalidState
 	}
 	// A deferred management command cannot guarantee delivery in this turn.
@@ -169,9 +176,10 @@ func (c *Controller) TryEnqueueStrictSteerForTurn(turnID string, req InboxReques
 	defer c.inbox.admissionMu.Unlock()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	ledger := c.turnEventLedger()
-	if c.sessionPath != req.ExpectedSessionPath || !c.running || c.closed || c.rotating || c.finishing ||
-		c.canceling || c.interrupting || c.executor == nil || ledger == nil || ledger.ActiveTurnID() != turnID {
+	// tl2652: 准入判定收敛到共享判据（strict 模式）——会话围栏/running/拆毁
+	// 闸/回合账本围栏只此一份实现；任一归因非 OK 即 ErrInboxSessionChanged
+	// coded 拒收（拒绝即终局，不转投 followup，契约见 inbox_steer_admission.go）。
+	if verdict := c.admitExactTurnSteer(turnID, req.ExpectedSessionPath, steerAdmissionStrict); !verdict.Injectable {
 		return sessioninbox.InboxReceipt{}, ErrInboxSessionChanged
 	}
 	var rec sessioninbox.InboxReceipt
@@ -222,7 +230,15 @@ func (c *Controller) TrySteerInboxItemForTurn(turnID, id string) (sessioninbox.I
 func (c *Controller) canSteerEnvelope(env sessioninbox.PromptEnvelope) bool {
 	// Text steering cannot execute chips. Both chips and images unsupported
 	// by the active model must stay intact for their own follow-up turn.
-	return !hasInboxInvocations(env) && (len(env.FrozenImages) == 0 || c.imageInputEnabled())
+	return !hasInboxInvocations(env) && c.steerImagesInjectable(env)
+}
+
+// steerImagesInjectable is the single image-capability admission criterion
+// (tl2652) shared by lenient (canSteerEnvelope) and strict
+// (TryEnqueueStrictSteerForTurn's envelope gate): frozen images only ride a
+// mid-turn injection when the active model accepts image input.
+func (c *Controller) steerImagesInjectable(env sessioninbox.PromptEnvelope) bool {
+	return len(env.FrozenImages) == 0 || c.imageInputEnabled()
 }
 
 func (c *Controller) trySteerInboxItem(id, expectedTurnID string) (sessioninbox.InboxReceipt, error) {
@@ -262,14 +278,16 @@ func (c *Controller) trySteerInboxItem(id, expectedTurnID string) (sessioninbox.
 		}
 	}
 	cap := snapshot.Capacity
+	// tl2652: 预检走同一份准入判据（admitExactTurnSteer）——本阶段只兑现
+	// closed/rotating 两个专用收据面（保持排队 steer、不转 intent），其余
+	// 归因留给 c.mu 下的权威评估，判定实现不在此重复。
 	c.mu.Lock()
-	rotating := c.rotating
-	closed := c.closed
+	pre := c.admitExactTurnSteer(expectedTurnID, "", steerAdmissionLenient)
 	c.mu.Unlock()
-	if closed {
+	switch pre.Reason {
+	case steerRejectClosed:
 		return sessioninbox.InboxReceipt{ItemID: id, Disposition: sessioninbox.DispositionRejectedClosed, Capacity: cap}, nil
-	}
-	if rotating {
+	case steerRejectRotating:
 		dispatchAfterUnlock = true
 		return sessioninbox.InboxReceipt{ItemID: id, Disposition: sessioninbox.DispositionRejectedRotating, Capacity: cap}, nil
 	}
@@ -287,18 +305,11 @@ func (c *Controller) trySteerInboxItem(id, expectedTurnID string) (sessioninbox.
 		}
 	}
 	c.mu.Lock()
-	turnMatches := true
-	if expectedTurnID != "" {
-		turnMatches = false
-		if ledger := c.turnEventLedger(); ledger != nil {
-			turnMatches = ledger.ActiveTurnID() == expectedTurnID
-		}
-	}
-	// 任务461-P9: the live-run half accepts the executor's own signal —
-	// precise across every admission path, so a steer (or a tool-gap pull)
-	// lands whenever an agent run is actually consuming guidance.
-	executorRunActive := c.executor != nil && c.executor.SteerRunActive()
-	runnable := turnMatches && !c.closed && !c.rotating && (c.running || executorRunActive) && c.executor != nil && steerable
+	// tl2652: 权威准入评估走共享判据（lenient 模式）——成功条件与失败归因
+	// 只此一份，与 strict 入口共享同一枚举；任务461-P9 退出窗口容忍是
+	// lenient 模式的显式契约，实现在 admitExactTurnSteer，不再就地展开。
+	verdict := c.admitExactTurnSteer(expectedTurnID, "", steerAdmissionLenient)
+	runnable := verdict.Injectable && steerable
 	accepted := false
 	directCompact := false
 	if runnable {
