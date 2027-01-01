@@ -160,6 +160,7 @@ func (v viewImage) readImage(ctx context.Context, path string, bytesLeft, pixels
 	if err != nil {
 		return nil, err
 	}
+	target = filepath.Clean(target)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
