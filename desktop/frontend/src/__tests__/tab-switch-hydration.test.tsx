@@ -4,9 +4,14 @@ import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { AppBindings } from "../lib/bridge";
+import { composerDraftKeyForTab } from "../lib/composerDraftKey";
+import { loadPersistedComposerDraft, persistComposerDraft } from "../lib/composerDraftPersistence";
 import { HISTORY_AUTO_RETRY_LIMIT } from "../lib/historyAutoRetry";
+import { effectiveMaxResidentSessions } from "../lib/resourceBudgets";
+import { runtimeStateStore } from "../lib/runtimeStateStore";
+import { canReleaseTabState } from "../lib/tabStateEviction";
 import { getTranscriptStore } from "../lib/transcriptStore";
-import { useController } from "../lib/useController";
+import { initialState, useController, type State } from "../lib/useController";
 import { verifyDeferredHistoryCloseRace, verifyStaleHistoryFingerprint } from "./deferred-history-close-race";
 import { historySliceFromMessages } from "./mockHistorySlice";
 import type { BalanceInfo, CheckpointMeta, ContextInfo, EffortInfo, HistoryMessage, HistorySlice, HistorySliceRequest, JobView, Meta, TabMeta, TopicActivationEvent, TopicActivationRequest, WireEvent } from "../lib/types";
@@ -249,6 +254,7 @@ window.go = {
       CheckpointsForTab: async () => checkpoints,
       HistoryForTab: async (tabID: string) => {
         historyCalls.push(tabID);
+        if (tabID.startsWith("visit-")) return [userMessage(tabID + " transcript".repeat(4096))];
         // A speculative read of O must not re-arm the focus failure on A.
         if (tabID === "tab-o") throw new Error("history failed at /private/session.jsonl");
         if (tabID === "tab-b") return historyB.promise;
@@ -431,9 +437,10 @@ window.go = {
 
 type Controller = ReturnType<typeof useController>;
 let controller: Controller | undefined;
+let secondaryTabId: string | null = null;
 
 function Probe() {
-  controller = useController();
+  controller = useController(secondaryTabId);
   return null;
 }
 
@@ -1008,6 +1015,100 @@ await waitFor("live turn blocks durable history reconciliation", () =>
 eq(historyNCalls, 1, "a foreground turn prevents mismatched durable history from being reloaded");
 ok(!(controller?.state.items.some((item) => item.kind === "user" && item.text === "history N v2") ?? false), "durable reconciliation does not replace a live transcript");
 runningTabs.delete("tab-n");
+
+// Exercise production navigation without calling the eviction callback by hand.
+const visits = Array.from({ length: 40 }, (_, n) => tabMeta(`visit-${n}`));
+const draftKey = composerDraftKeyForTab(visits[0], visits[0].id);
+persistComposerDraft(draftKey, { text: "unsent synthetic draft", pastedBlocks: [], attachments: [],
+  attachmentDedupKeys: {}, workspaceRefs: [], referenceEntries: [] }, true);
+const held: number[] = [];
+const heapKiB: number[] = [];
+const cpu = process.cpuUsage();
+const heap = process.memoryUsage().heapUsed;
+for (const tab of visits) {
+  tabsById.set(tab.id, tab);
+  await act(async () => {
+    await controller?.switchTab(tab.id, tab);
+    await flushPromises();
+  });
+  await waitFor(tab.id, () => controller?.activeTabId === tab.id && !controller.state.hydrating &&
+    controller.state.items.some((item) => item.kind === "user" && item.text.startsWith(tab.id + " ")));
+  held.push(visits.filter(({ id }) => controller?.itemsForTab(id)?.length).length);
+  heapKiB.push(Math.round(process.memoryUsage().heapUsed / 1024));
+}
+const used = process.cpuUsage(cpu);
+process.stdout.write(`40 synthetic tabs: held=${held} nodeHeapKiB=${heapKiB} nodeHeapDelta=${process.memoryUsage().heapUsed - heap} cpuUs=${used.user + used.system}\n`);
+eq(held.at(-1), effectiveMaxResidentSessions(), "settled tab switches respect the existing surface budget");
+ok(controller?.itemsForTab(visits[0].id) === undefined, "the oldest idle surface is released");
+eq(loadPersistedComposerDraft(draftKey)?.text, "unsent synthetic draft", "evicting the transcript preserves the draft");
+const reads = historyCalls.length;
+const returnStart = performance.now();
+await act(async () => {
+  await controller?.switchTab(visits[38].id, visits[38]);
+  await flushPromises();
+});
+eq(historyCalls.length, reads, "return to the previous warm tab avoids a history read");
+ok(Boolean(controller?.state.items.some((item) => item.kind === "user" && item.text.startsWith(visits[38].id + " "))),
+  "a rapid return shows the previous body");
+process.stdout.write(`synthetic warm return: reactMs=${(performance.now() - returnStart).toFixed(2)} extraReads=${historyCalls.length - reads}\n`);
+
+const oldest = visits.length - effectiveMaxResidentSessions();
+secondaryTabId = visits[oldest].id;
+const promptTab = visits[oldest + 1].id;
+const jobTab = visits[oldest + 2];
+await act(async () => {
+  for (const handler of eventHandlers) {
+    handler({ kind: "approval_request", tabId: promptTab, approval: { id: "pending", tool: "test", subject: "synthetic" } });
+  }
+  await flushPromises();
+});
+// This tab has no local turn. The runtime projection arrives before the render batch.
+runtimeStateStore.commit({ epoch: "synthetic", revision: 1, topics: [], sessions: [{
+  tabId: jobTab.id, workspaceRoot: jobTab.workspaceRoot, topicId: jobTab.topicId, scope: jobTab.scope,
+  sessionPath: jobTab.sessionPath ?? "", sessionGeneration: 1, remote: false, open: true, freshness: "synced",
+  state: { schemaVersion: 1, runtimeEpoch: "test", revision: 1, phase: "idle", running: false,
+    turnId: "", turnStatus: "", turnEventSeq: 0, pendingPrompt: false, cancelRequested: false,
+    cancellable: false, backgroundJobs: 1, activity: "" },
+}] });
+for (const tab of visits.slice(0, 4)) {
+  await act(async () => {
+    await controller?.activateTopic("project", tab.workspaceRoot, tab.topicId || "");
+    await flushPromises();
+  });
+  await waitFor("ticketed navigation " + tab.id, () => controller?.activeTabId === tab.id && !controller.state.hydrating);
+}
+ok(Boolean(controller?.itemsForTab(secondaryTabId)?.length), "secondary pane survives the LRU boundary");
+ok(Boolean(controller?.itemsForTab(promptTab)?.length), "an approval survives with the residency policy off");
+ok(Boolean(controller?.itemsForTab(jobTab.id)?.length), "background work survives even before the runtime render batch");
+ok(!controller?.itemsForTab(visits[oldest + 3].id), "ticketed navigation retires the next eligible page");
+eq(loadPersistedComposerDraft(draftKey)?.text, "unsent synthetic draft", "the same draft survives reactivation");
+await act(async () => { runtimeStateStore.flush(); });
+secondaryTabId = null;
+const sourceItems = controller?.state.items;
+failSetActiveFor = visits[4].id;
+await act(async () => {
+  await controller?.switchTab(visits[4].id, visits[4]);
+  await flushPromises();
+});
+eq(controller?.activeTabId, visits[3].id, "a failed switch restores the source at capacity");
+ok(controller?.state.items === sourceItems, "a failed switch keeps the complete source transcript");
+
+const settled: State = { ...initialState, bootHydrated: true, meta: metaFor(tabA),
+  historyPrefixCount: 1, items: [{ kind: "user", id: "row", text: "saved", historyTurn: 1 }] };
+ok(canReleaseTabState(settled), "an idle hydrated surface is eligible");
+const guards: Partial<State>[] = [
+  { meta: { ...metaFor(tabA), ready: false } }, { meta: { ...metaFor(tabA), autopilot: true } },
+  { running: true }, { turnActive: true }, { backgroundJobs: 1 }, { pendingPrompt: true },
+  { pendingSubmissionId: "sending" }, { awaitingTurnSubmissionId: "accepted" }, { pendingUser: "" },
+  { hydrating: true }, { hydrateError: "failed" }, { historyOlderLoading: true }, { backendActivationPending: true },
+  { historyPrefixCount: 0, items: [{ kind: "user", id: "draft", text: "not persisted" }] },
+  { historyPrefixCount: 0, items: [{ kind: "assistant", id: "answer", text: "unsaved", reasoning: "", streaming: false }] },
+  { historyPrefixCount: 0, items: [{ kind: "notice", id: "failure", text: "save failed", level: "warn" }] },
+  { items: [{ kind: "user", id: "failed", text: "resend", failed: true }] },
+];
+for (const guard of guards) {
+  ok(!canReleaseTabState({ ...settled, ...guard }), "protects " + Object.keys(guard).join(","));
+}
 
 await act(async () => {
   root.unmount();

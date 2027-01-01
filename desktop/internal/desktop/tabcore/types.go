@@ -625,6 +625,7 @@ type TabEventSink struct {
 	BotSink           event.Sink // optional: when set, events are also forwarded here
 	BotSinkGen        uint64
 	Turn              turnSubmissionState // stays reserved through the end of TurnDone fan-out
+	idleEviction      idleEvictionWait
 	// #9601: runtime events emitted while ctx is still nil (a tab sink is
 	// created before setContext installs the wails Context) were previously
 	// dropped by emitRuntimeEvent, but the same Emit still set the
@@ -649,6 +650,7 @@ type TabEventSink struct {
 // implements it with *App; lock acquisition stays main-side (D14).
 type Host interface {
 	TabByEventSinkID(sinkID string) *WorkspaceTab
+	HasTabController(sinkID string) bool
 	ReconcileWorkspaceForTab(tabID string)
 	ClearForegroundSubagents(tabID string)
 	NoteSubagentActivity(tabID, subagentRef string)
@@ -3341,6 +3343,7 @@ func (s *TabEventSink) SetRuntimeEpoch(epoch string) {
 	s.Mu.Lock()
 	if s.RuntimeEpoch != epoch {
 		s.Turn.submissionID = ""
+		s.idleEviction.retry = nil
 	}
 	s.RuntimeEpoch = epoch
 	s.Mu.Unlock()
@@ -3348,6 +3351,7 @@ func (s *TabEventSink) SetRuntimeEpoch(epoch string) {
 
 func (s *TabEventSink) ClearContext() {
 	s.Mu.Lock()
+	s.idleEviction.retry = nil
 	s.Ctx = nil
 	// The #9601 Context-less buffer is the second resting place for the same
 	// stale events the runtimeEvents.Clear() below drains: events that arrived
@@ -4318,21 +4322,14 @@ const MaxTraceTurnsPerSession = 32
 // RuntimeStateChanged 迁入（回调走 Host）
 func (s *TabEventSink) RuntimeStateChanged(snapshot event.RuntimeStateSnapshot) {
 	id, host := s.Binding()
-	if host == nil {
+	if host == nil || !host.HasTabController(id) {
 		return
 	}
-	tab := host.TabByEventSinkID(id)
-	if tab == nil || tab.Ctrl == nil {
-		return
-	}
-	// 任务510: 落后修订/换纪元的事件曾在此被静默丢弃——若最新状态从未推给前端，
-	// turn 开始态就只能等周期 sync 兜底（用户实测约 40s 才恢复，期间 composer 处于
-	// unknown 降级态、停止按钮整个消失）。改为统一补发当前投影：
-	// emitProjectTreeRuntimeChangedWithLegacy 重新采样控制器现状，事件本身过期与
-	// 否不影响投影正确性；投影内容不变时后端 revision 不前移、前端 reducer 判
-	// duplicate 不通知，重复事件不会形成风暴。上游合并器（event.coalescer）已把
-	// 高频状态事件收敛过一轮，此处不再有额外放大。
+	// Even stale events must republish the current projection (任务510).
 	host.EmitProjectTreeRuntimeChangedWithLegacy()
+	if snapshot.Phase == "idle" && !snapshot.ActiveWork() {
+		s.WakeIdleEviction()
+	}
 }
 
 // EventMirror is the sink-facing slice of the session-takeover frame mirror

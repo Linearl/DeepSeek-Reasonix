@@ -1545,6 +1545,12 @@ func (a *App) openTopicTabWithActivation(scope, workspaceRoot, topicID, sessionP
 				return TabMeta{}, err
 			}
 
+			// 任务 619 ②: same trigger as above — a skeleton tab reused
+			// through the sidebar/topic path builds here; the rebind branch
+			// below rebuilds on its own, so only the no-op/return paths kick.
+			// (tl2557: reserveTopicReuseLocked above reserves the lazy build
+			// under this same lock hold; start runs it unlocked.)
+
 			meta := a.tabMeta(tab, tab.ID == a.activeTabID)
 
 			a.saveTabsLocked()
@@ -4323,11 +4329,30 @@ func reserveTopicReuseLocked(a *App, tab *WorkspaceTab, activate, sameSession bo
 	return nil, nil
 }
 
+// tl2557: reserve the lazy build while the caller still holds the lock that
+// checked the binding. Reserving (not merely snapshotting) keeps activation
+// and idle eviction from closing the other build's completion channel; the
+// shuttingDown guard keeps a shutdown race from arming a doomed build.
 func reserveLazyTabBuildLocked(a *App, tab *WorkspaceTab, activate bool) func() {
-	if !lazyTabNeedsBuildLocked(tab) || tab.Removed || tab.Closing || (!activate && (tab.ReadOnly || tab.Takeover.Spectator)) {
+	if !lazyTabNeedsBuildLocked(tab) || tab.Removed || tab.Closing ||
+		a.shuttingDown.Load() || (!activate && (tab.ReadOnly || tab.Takeover.Spectator)) {
 		return nil
 	}
 	return reserveTabControllerBuildLocked(a, tab)
+}
+
+// tl2557: wake a tab whose runtime was evicted while it was away. The armed
+// leave must still be the current incarnation — same tab pointer still bound,
+// active again, same leave sequence and session generation — or the wake is
+// stale and must not rebuild. Delegates to reserveLazyTabBuildLocked for the
+// build gates (needs build, not closing/removed, not shutting down).
+func reserveIdleEvictionWakeLocked(a *App, tab *WorkspaceTab, leave *idleTabLeave) func() {
+	if leave == nil || tab == nil || tab != leave.tab || a.tabs[leave.id] != tab ||
+		a.activeTabID != leave.id || a.tabEvictionLeaveSeq[leave.id] != leave.seq ||
+		tab.SessionGeneration != leave.generation {
+		return nil
+	}
+	return reserveLazyTabBuildLocked(a, tab, true)
 }
 
 // Reserve under the same App.mu lock that checked the binding. The returned
@@ -6609,7 +6634,7 @@ func (a *App) tabSnapshotLoop(tab *WorkspaceTab) {
 
 		a.mu.RLock()
 
-		ctrl := tab.Ctrl
+		ctrl, sink := tab.Ctrl, tab.Sink
 
 		a.mu.RUnlock()
 
@@ -6756,9 +6781,9 @@ func (a *App) tabSnapshotLoop(tab *WorkspaceTab) {
 		tab.SaveMu.Unlock()
 
 		if exhausted != nil {
-
 			a.reportTabSnapshotError(tab, "autosave", exhausted)
-
+		} else if ctrl != nil {
+			sink.WakeIdleEviction()
 		}
 
 		return

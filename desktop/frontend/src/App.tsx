@@ -896,6 +896,7 @@ function TextSizeHotkeys() {
 export default function App() {
   // 任务 320 遗留 #1：左下角图标行收件箱按钮的未读徽标数（面板开合时刷新）。
   const collabInboxUnread = useCollabInboxUnreadCount();
+  const { splitState, splitTarget, setSplitTarget, toggleSplit, onTabClosed } = useSplitView();
   const {
     state,
     liveStore,
@@ -973,7 +974,7 @@ export default function App() {
     itemsForTab,
     turnRuntimeState,
     acknowledgePendingPrompts,
-  } = useController();
+  } = useController(splitState.secondaryTabId);
   // tl2442: 秒切回归——驻留判定走 itemsForTab（= bf2370e47d 的
   // hasLocalTranscriptForTab 语义：目标 tab 内存里有转录行即可秒切）。
   // itemsForTab 每次 render 新建箭头（内部只读 statesRef），不进 useCallback

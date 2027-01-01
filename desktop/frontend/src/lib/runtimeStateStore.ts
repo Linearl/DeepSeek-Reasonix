@@ -106,6 +106,8 @@ export function createRuntimeStateStore(options?: RuntimeStateStoreOptions) {
   const clearTimer = () => { if (timer !== undefined) { clearTimeout(timer); timer = undefined; } };
   return {
     getSnapshot: () => snapshot,
+    // Destructive decisions must see work already queued for the next render batch.
+    getLatestSnapshot: () => pending ?? snapshot,
     getFailed: () => failed,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     fail() {

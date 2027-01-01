@@ -152,6 +152,7 @@ const requestIdByTab = new Map<string, string>();
 let eagerActivationEvents = false;
 let failedHistoryTabId = "";
 const transientHistoryFailures = new Map<string, { remaining: number; beforeThrow?: () => Promise<void> }>();
+let askHistoryReads = 0;
 let failSetActiveTabId = "";
 let restoredTabSeq = 0;
 
@@ -192,6 +193,7 @@ window.go = {
       CheckpointsForTab: async () => checkpoints,
       HistoryForTab: async (tabID: string) => historyFor(tabID),
       HistorySliceForTab: async (tabID: string, req: HistorySliceRequest) => {
+        if (tabID === tabAsk.id) askHistoryReads += 1;
         if (tabID === failedHistoryTabId) throw new Error(`/private/${tabID}/history.jsonl could not be read`);
         const transientFailure = transientHistoryFailures.get(tabID);
         if (transientFailure && transientFailure.remaining > 0) {
@@ -436,9 +438,10 @@ await act(async () => {
   releaseHistoryFailure?.();
   await flushPromises();
 });
-for (let attempt = 0; attempt < 10; attempt += 1) {
-  await act(async () => { await flushPromises(); });
-}
+// The bounded history retry backs off for 500 ms. Zero-delay ticks can
+// finish before that retry starts, even with the approval still intact.
+await waitFor("Ask history retry", () => hasHistory(tabAsk.id) && controller?.state.hydrating === false);
+eq(askHistoryReads, 2, "one transient Ask failure requires exactly one retry");
 eq(controller?.activeTabId, tabAsk.id, "transient Ask history failure stays on the selected session");
 ok(hasHistory(tabAsk.id), "transient Ask history failure retries without a second click");
 eq(controller?.state.pendingPrompt, true, "transient Ask history retry remains blocked on user input");
