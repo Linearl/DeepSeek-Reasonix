@@ -11,7 +11,11 @@
 //       B 设独立筛选 → 切回 A（A 筛选恢复）→ 再切 B（B 筛选恢复）；
 //     - 验收 3：无筛选时重置禁用；有筛选点重置 → 回默认 + 清除当前项目记忆 + 不波及其他项目 + 重开仍默认；
 //       保活跨开合（open false->true）同样重读 storage；
-//     - 边界态：记忆的 domain/priority 不在当前 overview 选项时仍渲染回退 option；同 tick 连改两项不丢字段。
+//     - 边界态：记忆的 domain/priority 不在当前 overview 选项时仍准确回显
+//       （tl2654 起显示在触发器 button 上，原回退 option 形态退役）；同 tick 连改两项不丢字段。
+//  ⚠ tl2654 适配：筛选行四控件已换 SettingsSelect 自定义下拉（placement="bottom"
+//     固定向下展开、9 项免滚动），选项设置走 pickFilter（触发器 button + 门控
+//     listbox），读值走触发器 button value；tl-scope 仍原生 select 走 setSelect。
 //  ③ 验收 4：重置按钮三语文案齐全 + 只读红线静态核对。
 //
 // ⚠ harness 约束（tl1746 同款）：jsdom 必须在 import react-dom 之前装好；
@@ -250,8 +254,27 @@ function setSelect(testId: string, value: string) {
   el.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
 }
 
+// tl2654：筛选行四控件（status/priority/domain/target）已换 SettingsSelect 自定义
+// 下拉——选项经「点触发器 → 门控 listbox → 点选项」设置；testid 落在触发器
+// button 上。触发器若回退成原生 select（tagName 不是 BUTTON）直接抛错即红。
+// tl-scope（toolbar 数据源）仍是原生 select，继续走 setSelect。
+async function pickFilter(testId: string, optionValue: string) {
+  const trigger = document.querySelector<HTMLElement>(`[data-testid='${testId}']`);
+  if (!trigger) throw new Error(`missing filter trigger ${testId}`);
+  if (!(trigger instanceof dom.window.HTMLButtonElement)) {
+    throw new Error(`${testId} regressed to a native <select> (tl2654 red line)`);
+  }
+  trigger.click();
+  await flush();
+  const option = Array.from(document.querySelectorAll<HTMLElement>(".settings-select-menu__option"))
+    .find((el) => el.dataset.value === optionValue);
+  if (!option) throw new Error(`missing option ${optionValue} for ${testId}`);
+  option.click();
+  await flush();
+}
+
 function readControlValue(testId: string): string {
-  const el = document.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-testid='${testId}']`);
+  const el = document.querySelector<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>(`[data-testid='${testId}']`);
   if (!el) throw new Error(`missing control ${testId}`);
   return el.value;
 }
@@ -412,9 +435,9 @@ console.log("\ntl1907 tasklist filter memory: per-project persistence + reset bu
 
   await act(async () => {
     setInput("tl-search", "记忆");
-    setSelect("tl-status-filter", "pending");
-    setSelect("tl-priority-filter", "P2");
-    setSelect("tl-domain-filter", "UI与交互");
+    await pickFilter("tl-status-filter", "pending");
+    await pickFilter("tl-priority-filter", "P2");
+    await pickFilter("tl-domain-filter", "UI与交互");
     setInput("tl-from", "2026-11-01");
     setInput("tl-to", "2026-12-01");
     await flush();
@@ -484,8 +507,8 @@ console.log("\ntl1907 tasklist filter memory: per-project persistence + reset bu
   await openListTab();
   await act(async () => {
     setInput("tl-search", "alpha");
-    setSelect("tl-status-filter", "pending");
-    setSelect("tl-domain-filter", "记忆");
+    await pickFilter("tl-status-filter", "pending");
+    await pickFilter("tl-domain-filter", "记忆");
     await flush();
     await flush();
   });
@@ -529,7 +552,7 @@ console.log("\ntl1907 tasklist filter memory: per-project persistence + reset bu
   // 项目 B 设独立筛选，再切回项目 A → A 恢复自己的筛选。
   await act(async () => {
     setInput("tl-search", "beta");
-    setSelect("tl-priority-filter", "P1");
+    await pickFilter("tl-priority-filter", "P1");
     await flush();
     await flush();
   });
@@ -662,7 +685,7 @@ console.log("\ntl1907 tasklist filter memory: per-project persistence + reset bu
   ok(
     readControlValue("tl-domain-filter") === "已归档领域" &&
       readControlValue("tl-priority-filter") === "P0",
-    "remembered domain/priority absent from overview options still displays accurately via fallback option",
+    "remembered domain/priority absent from overview options still display accurately on the trigger",
   );
 
   // 保持组件挂载：open false → 外部清 storage → open true，重新同步 storage。
