@@ -49,8 +49,6 @@ type ProfileResolver func(sk Skill) *event.Profile
 // refresh UI (e.g. a skills sidebar) without a reload. nil is fine.
 type InstalledHook func(name, path string, scope Scope)
 
-// run_skill
-
 type runSkillTool struct {
 	store           *Store
 	runner          SubagentRunner
@@ -155,7 +153,7 @@ func (t *runSkillTool) CapabilityArgumentsIndex() map[string]tool.CapabilityArgu
 	return out
 }
 
-func (t *runSkillTool) Execute(ctx context.Context, args json.RawMessage) (string, error) {
+func (t *runSkillTool) Execute(ctx context.Context, args json.RawMessage) (result string, err error) {
 	var p struct {
 		Name      string `json:"name"`
 		Arguments string `json:"arguments"`
@@ -173,6 +171,8 @@ func (t *runSkillTool) Execute(ctx context.Context, args json.RawMessage) (strin
 	if !ok {
 		return "", fmt.Errorf("unknown skill %q — available: %s", name, availableNames(t.store))
 	}
+	ctx, usage := t.store.UsageOrigin(sk).Begin(ctx, t.Name(), false, sk.RunAs == RunSubagent)
+	defer usage.End(&err)
 	if err := t.store.ValidateInvocation(sk); err != nil {
 		return "", fmt.Errorf("run_skill: %w", err)
 	}
@@ -190,15 +190,7 @@ func (t *runSkillTool) Execute(ctx context.Context, args json.RawMessage) (strin
 		if rawArgs == "" {
 			return "", fmt.Errorf("run_skill: skill %q is a subagent and requires 'arguments' — the subagent has no other context, so describe the concrete task", name)
 		}
-		out, err := t.runner(ctx, sk, rawArgs, opts)
-		if err != nil {
-			var outputErr SubagentOutputError
-			if errors.As(err, &outputErr) && strings.TrimSpace(outputErr.SubagentOutput()) != "" {
-				return outputErr.SubagentOutput(), err
-			}
-			return "", err
-		}
-		return tool.GuardSubagentHostDecisionText(out), nil
+		return skillRunnerResult(t.runner(ctx, sk, rawArgs, opts))
 	}
 	if opts.ContinueFrom != "" || opts.ForkFrom != "" {
 		return "", fmt.Errorf("run_skill: subagent continuation is only valid for runAs=subagent skills")
@@ -228,7 +220,16 @@ func (t *runSkillTool) profileForSkill(sk Skill) *event.Profile {
 	return profileForSkill(sk, t.profileResolver)
 }
 
-// read_only_skill
+func skillRunnerResult(out string, err error) (string, error) {
+	if err == nil {
+		return tool.GuardSubagentHostDecisionText(out), nil
+	}
+	var outputErr SubagentOutputError
+	if errors.As(err, &outputErr) && strings.TrimSpace(outputErr.SubagentOutput()) != "" {
+		return outputErr.SubagentOutput(), err
+	}
+	return "", err
+}
 
 type readOnlySkillTool struct {
 	store           *Store
@@ -327,7 +328,7 @@ func (t *readOnlySkillTool) CapabilityArgumentsIndex() map[string]tool.Capabilit
 	return out
 }
 
-func (t *readOnlySkillTool) Execute(ctx context.Context, args json.RawMessage) (string, error) {
+func (t *readOnlySkillTool) Execute(ctx context.Context, args json.RawMessage) (result string, err error) {
 	var p struct {
 		Name      string `json:"name"`
 		Arguments string `json:"arguments"`
@@ -343,6 +344,8 @@ func (t *readOnlySkillTool) Execute(ctx context.Context, args json.RawMessage) (
 	if !ok {
 		return "", fmt.Errorf("unknown skill %q — available: %s", name, availableNames(t.store))
 	}
+	ctx, usage := t.store.UsageOrigin(sk).Begin(ctx, t.Name(), false, sk.RunAs == RunSubagent)
+	defer usage.End(&err)
 	if err := t.store.ValidateInvocation(sk); err != nil {
 		return "", fmt.Errorf("read_only_skill: %w", err)
 	}
@@ -355,15 +358,7 @@ func (t *readOnlySkillTool) Execute(ctx context.Context, args json.RawMessage) (
 		if rawArgs == "" {
 			return "", fmt.Errorf("read_only_skill: skill %q is a subagent and requires 'arguments' — the subagent has no other context, so describe the concrete read-only task", name)
 		}
-		out, err := t.runner(ctx, sk, rawArgs, SubagentRunOptions{})
-		if err != nil {
-			var outputErr SubagentOutputError
-			if errors.As(err, &outputErr) && strings.TrimSpace(outputErr.SubagentOutput()) != "" {
-				return outputErr.SubagentOutput(), err
-			}
-			return "", err
-		}
-		return tool.GuardSubagentHostDecisionText(out), nil
+		return skillRunnerResult(t.runner(ctx, sk, rawArgs, SubagentRunOptions{}))
 	}
 	return RenderInline(sk, rawArgs), nil
 }
@@ -429,7 +424,7 @@ func (*readSkillTool) Schema() json.RawMessage {
 }`)
 }
 
-func (t *readSkillTool) Execute(_ context.Context, args json.RawMessage) (string, error) {
+func (t *readSkillTool) Execute(ctx context.Context, args json.RawMessage) (result string, err error) {
 	var p struct {
 		Name      string `json:"name"`
 		Arguments string `json:"arguments"`
@@ -445,6 +440,8 @@ func (t *readSkillTool) Execute(_ context.Context, args json.RawMessage) (string
 	if !ok {
 		return "", fmt.Errorf("unknown skill %q — available: %s", name, availableNames(t.store))
 	}
+	_, usage := t.store.UsageOrigin(sk).Begin(ctx, t.Name(), false, false)
+	defer usage.End(&err)
 	if err := t.store.ValidateInvocation(sk); err != nil {
 		return "", fmt.Errorf("read_skill: %w", err)
 	}
@@ -476,7 +473,7 @@ func (t *subagentSkillTool) Schema() json.RawMessage {
 		strconv.Quote(t.taskDesc) + `},"continue_from":{"type":"string","description":"Continue a prior compatible subagent transcript in the current conversation context. Pass only the 'sa_...' value from the prior result's 'Subagent reference: ...' line."}},"required":["task"]}`)
 }
 
-func (t *subagentSkillTool) Execute(ctx context.Context, args json.RawMessage) (string, error) {
+func (t *subagentSkillTool) Execute(ctx context.Context, args json.RawMessage) (result string, err error) {
 	var p struct {
 		Task     string `json:"task"`
 		Continue string `json:"continue_from"`
@@ -493,6 +490,8 @@ func (t *subagentSkillTool) Execute(ctx context.Context, args json.RawMessage) (
 	if !ok {
 		return "", fmt.Errorf("%s: built-in skill %q is not registered", t.toolName, t.skillName)
 	}
+	ctx, usage := t.store.UsageOrigin(sk).Begin(ctx, t.Name(), false, true)
+	defer usage.End(&err)
 	if err := t.store.ValidateInvocation(sk); err != nil {
 		return "", fmt.Errorf("%s: %w", t.toolName, err)
 	}

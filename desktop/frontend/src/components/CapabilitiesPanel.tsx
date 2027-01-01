@@ -17,6 +17,7 @@ import { ResizableDrawer } from "./ResizableDrawer";
 import { Tooltip } from "./Tooltip";
 import { ModalCloseButton } from "./ModalCloseButton";
 import { AgentImportSection } from "./AgentImportSection";
+import { SkillUsageButton } from "./SkillUsageButton";
 
 // CapabilitiesPanel is the desktop MCP & Skills drawer — the GUI counterpart to
 // the CLI's /mcp + /skill, aligning with Claude Code's Customize → Connectors:
@@ -3308,8 +3309,6 @@ export function MCPServersSettingsPage() {
 	);
 }
 
-// SkillsSettingsPage is a self-contained skills management page embedded inside
-// the settings centre.
 export function SkillsSettingsPage({ activeWorkspaceKey = "" }: { activeWorkspaceKey?: string }) {
 	const t = useT();
 	const [snapshotKey, setSnapshotKey] = useState("");
@@ -3424,6 +3423,7 @@ export function SkillsSettingsPage({ activeWorkspaceKey = "" }: { activeWorkspac
 					<div className="cap-skills-head__title">{t("caps.skills")}</div>
 					<div className="cap-skills-head__summary">{skillSummary}</div>
 				</div>
+				<SkillUsageButton key={activeWorkspaceKey} />
 			</div>
 			{view.skills.length === 0 ? (
 				<div className="mem-empty">{t("caps.noSkills")}</div>

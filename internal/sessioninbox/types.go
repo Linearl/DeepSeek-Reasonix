@@ -221,11 +221,12 @@ type RefSnapshot struct {
 
 // StructuredInvocation is a frozen slash/command invocation.
 type StructuredInvocation struct {
-	Name    string            `json:"name,omitempty"`
-	Kind    string            `json:"kind,omitempty"`
-	Offset  int               `json:"offset,omitempty"`
-	Args    map[string]string `json:"args,omitempty"`
-	Display string            `json:"display,omitempty"`
+	Name        string            `json:"name,omitempty"`
+	Kind        string            `json:"kind,omitempty"`
+	Offset      int               `json:"offset,omitempty"`
+	SkillOrigin string            `json:"skillOrigin,omitempty"`
+	Args        map[string]string `json:"args,omitempty"`
+	Display     string            `json:"display,omitempty"`
 }
 
 // PromptEnvelope is the full durable body stored only in blobs/<id>.json.

@@ -2,7 +2,6 @@ package control
 
 import (
 	"context"
-	"maps"
 	"strings"
 
 	"reasonix/internal/sessioninbox"
@@ -27,8 +26,8 @@ func (c *Controller) prepareInboxEnvelope(req InboxRequest) (sessioninbox.Prompt
 		Source:       req.Source,
 		Idempotency:  req.Idempotency,
 		ExplicitRefs: append([]string(nil), req.FreezeRefs...),
-		Invocations:  sessionInboxInvocations(req.Invocations),
-		Extra:        maps.Clone(req.Extra),
+		Invocations:  c.sessionInboxInvocations(req.Invocations),
+		Extra:        withSkillLoads(req.Extra, req.skillLoads),
 		// Task 309 read-receipt bookkeeping, down to the durable item.
 		ReceiptRequested: req.ReceiptRequested,
 		CollabMsgID:      req.CollabMsgID,

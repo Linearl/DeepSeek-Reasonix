@@ -716,11 +716,13 @@ func (t *TaskTool) buildTaskSpec(ctx context.Context, prompt, description, profi
 	var profileTools []string
 	var profileModel, profileEffort string
 	if profile != "" {
-		def, err := ResolveProfileDefinition(t.profileLookup, profile)
-		if err != nil {
-			return ProfileExecSpec{}, err
+		def, lookupErr := ResolveProfileDefinition(t.profileLookup, profile)
+		if lookupErr != nil {
+			return ProfileExecSpec{}, lookupErr
 		}
 		spec.Worker.Profile = def.Name
+		spec.Worker.SkillOrigin = def.SkillOrigin
+		defer recordRejectedProfile(ctx, def.SkillOrigin, &err)
 		spec.Worker.Name = def.Name
 		spec.Worker.Kind = "skill"
 		spec.Worker.SystemPrompt = def.Body
@@ -799,24 +801,10 @@ func (t *TaskTool) runProfileSpec(ctx context.Context, spec ProfileExecSpec) (re
 	if t == nil {
 		return "", subagentDispatchMeta{}, fmt.Errorf("task tool is not configured")
 	}
-	// Per-child progress tracker: converts the child's reasoning/text/notice/
-	// retrying into reserved ToolProgress previews and guarantees exactly one
-	// terminal status (completed/cancelled/failed). The background job owns
-	// finish after handoff; every other exit finishes here, including
-	// validation errors and panics.
+	ctx, usage := spec.Worker.SkillOrigin.Begin(ctx, "profile", userProfileWake(ctx), true)
 	trk := newSubagentProgressTracker(ctx, subSink(ctx))
 	backgroundHandoff := false
-	defer func() {
-		if backgroundHandoff {
-			return
-		}
-		RecordSubagentUsage(ctx, trk.usageSummary())
-		if p := recover(); p != nil {
-			trk.finish(nil, fmt.Errorf("panic: %v", p))
-			panic(p)
-		}
-		trk.finish(ctx.Err(), err)
-	}()
+	defer finishProfileDispatch(ctx, trk, usage, &backgroundHandoff, &dispatchMeta, &err)
 	if !spec.Sched.RunInBackground {
 		trk.running()
 	}

@@ -20,6 +20,7 @@ type SlashEntry struct {
 	Description string
 	ArgHint     string                     // optional argument hint, for the listing
 	Render      func(args []string) string // expands the template/playbook with args
+	OnLoad      func(context.Context)      // optional, only for an actual expansion
 }
 
 // slashCommandTool lets the model invoke a loaded slash command by name. Unlike a
@@ -87,7 +88,7 @@ func (*slashCommandTool) Schema() json.RawMessage {
 	}`)
 }
 
-func (t *slashCommandTool) Execute(_ context.Context, raw json.RawMessage) (string, error) {
+func (t *slashCommandTool) Execute(ctx context.Context, raw json.RawMessage) (string, error) {
 	var p struct {
 		Command   string `json:"command"`
 		Arguments string `json:"arguments"`
@@ -107,6 +108,9 @@ func (t *slashCommandTool) Execute(_ context.Context, raw json.RawMessage) (stri
 	}
 	args := strings.Fields(p.Arguments)
 	expanded := e.Render(args)
+	if e.OnLoad != nil {
+		e.OnLoad(ctx)
+	}
 	// Frame the expansion so the model treats it as an instruction to follow now,
 	// not as data to echo back.
 	return fmt.Sprintf("Expanded /%s — follow these instructions now:\n\n%s", name, expanded), nil

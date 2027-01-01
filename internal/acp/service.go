@@ -1156,6 +1156,7 @@ func (s *service) sessionPrompt(ctx context.Context, raw json.RawMessage) (any, 
 	if p.Action != "" && !recovery && !protocolRecovery {
 		return nil, &RPCError{Code: ErrInvalidParams, Message: "session/prompt: unsupported action " + p.Action}
 	}
+	var onSkillLoad func()
 	if p.Action == "" {
 		if id, guidance, ok := control.ParseProtocolRecoveryCommand(text); ok {
 			protocolRecovery = true
@@ -1165,7 +1166,7 @@ func (s *service) sessionPrompt(ctx context.Context, raw json.RawMessage) (any, 
 			recovery = true
 			text = prompt
 		} else {
-			text = s.resolveSlashPrompt(ctx, sess, text)
+			text, onSkillLoad = s.resolveSlashPrompt(ctx, sess, text)
 		}
 	}
 
@@ -1205,6 +1206,9 @@ func (s *service) sessionPrompt(ctx context.Context, raw json.RawMessage) (any, 
 		runErr = sess.ctrl.RunFinalReadinessRecoveryWithAdmission(runCtx, text, beginTurn)
 	} else {
 		beginTurn()
+		if onSkillLoad != nil {
+			onSkillLoad()
+		}
 		runErr = sess.ctrl.RunTurn(runCtx, text)
 	}
 	if errors.Is(runErr, agent.ErrProtocolRecoveryUnavailable) && !statusStarted {
@@ -2674,30 +2678,6 @@ func availableCommandsFor(ctrl acpController) []AvailableCommand {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
-}
-
-func (s *service) resolveSlashPrompt(ctx context.Context, sess *acpSession, text string) string {
-	line := strings.TrimSpace(text)
-	if sess == nil || !strings.HasPrefix(line, "/") {
-		return text
-	}
-	ctrl := sess.currentCtrl()
-	if ctrl == nil {
-		return text
-	}
-	if sent, ok := ctrl.CustomCommand(line); ok {
-		return sent
-	}
-	if sent, ok := ctrl.RunSkill(line); ok {
-		return sent
-	}
-	if sent, ok, err := ctrl.MCPPrompt(ctx, line); err == nil && ok {
-		return sent
-	}
-	if sent, ok := invokeExtensionAction(ctx, ctrl, line); ok {
-		return sent
-	}
-	return text
 }
 
 // invokeExtensionAction resolves a "/<plugin>:<action> args…" line against the

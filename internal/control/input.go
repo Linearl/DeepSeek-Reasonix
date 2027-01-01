@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"unicode"
 
 	"reasonix/internal/ablation"
@@ -17,9 +18,10 @@ import (
 // InvocationRequest is an explicit user-selected Skill or Subagent entity.
 // Offset is used only to preserve the visual order chosen in the composer.
 type InvocationRequest struct {
-	Name   string `json:"name"`
-	Kind   string `json:"kind"`
-	Offset int    `json:"offset"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	Offset      int    `json:"offset"`
+	skillOrigin string
 }
 
 // PlanModeMarker is prepended to every user turn while plan mode is on. It rides
@@ -471,11 +473,20 @@ func (c *Controller) resolveSkillInvocation(input string) (skill.Skill, string, 
 // runAs=subagent skills: direct slash invocation executes those through the
 // isolated SkillRunner instead.
 func (c *Controller) RunSkill(input string) (sent string, found bool) {
+	sent, _, found = c.PrepareSlashSkill(input)
+	return sent, found
+}
+
+// ACP resolves before admitting a turn. A rejected prompt or a TUI preview
+// must not be recorded as an actual load.
+func (c *Controller) PrepareSlashSkill(input string) (string, func(), bool) {
 	sk, task, ok := c.resolveSkillInvocation(input)
 	if !ok {
-		return "", false
+		return "", nil, false
 	}
-	return c.skills.render(sk, task), true
+	return c.skills.render(sk, task), sync.OnceFunc(func() {
+		c.skills.store.RecordLoad(context.Background(), sk, "acp", true)
+	}), true
 }
 
 // MCPPrompt resolves a "/mcp__server__prompt args…" line: it maps the positional

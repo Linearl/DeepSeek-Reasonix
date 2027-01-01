@@ -287,6 +287,7 @@ func mergeInboxEnvelope(metas []sessioninbox.InboxItemMeta, envelopes []sessioni
 		}
 	}
 	extra := mergeExtra(leafIDs(segments), mode)
+	mergeSkillLoads(extra, envelopes)
 	// tl2151: structured segments stamp — 只加不改. The legacy three keys
 	// (mergedFrom/mergeMode/mergeSource) stay byte-identical (task 543 settle
 	// face reads them); the merged body TEXT is unchanged too (the tl2108
@@ -455,6 +456,11 @@ func (c *Controller) maybeMergeInboxDispatchGroup(first sessioninbox.InboxItemMe
 		if err != nil {
 			slog.Warn("inbox merge: read member", "id", meta.ID, "err", err)
 			return first // a half-readable group degrades to no merge, never to a lossy one
+		}
+		// A chip belongs to one task and one durable invocation ID. Text
+		// concatenation would either discard it or apply it to other tasks.
+		if hasInboxInvocations(env) {
+			return first
 		}
 		metas = append(metas, meta)
 		envelopes = append(envelopes, env)

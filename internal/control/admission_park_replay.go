@@ -60,9 +60,10 @@ const (
 // (dock kind) — so the row and the live body can never deliver the same words
 // twice.
 type parkedTurnReplay struct {
-	kind   parkReplayKind
-	text   string
-	source string
+	skillLoads string
+	kind       parkReplayKind
+	text       string
+	source     string
 	// display is the user-visible row label; empty falls back to text.
 	display string
 	// createdAtMs (tl2355) is the submit-receipt wall clock (unix ms) stamped
@@ -179,11 +180,12 @@ func (c *Controller) persistParkReplay(r *parkedTurnReplay) {
 		return
 	}
 	req := InboxRequest{
-		Intent:  sessioninbox.IntentFollowup,
-		Display: textutil.FirstTrimmed(r.display, submit),
-		Raw:     submit,
-		Submit:  submit,
-		Source:  r.source,
+		Intent:     sessioninbox.IntentFollowup,
+		Display:    textutil.FirstTrimmed(r.display, submit),
+		Raw:        submit,
+		Submit:     submit,
+		Source:     r.source,
+		skillLoads: r.skillLoads,
 		// Born parked in the enqueue's own commit (see InitialParkReason).
 		InitialParkReason: r.blockReason(),
 	}

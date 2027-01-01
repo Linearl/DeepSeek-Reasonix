@@ -78,8 +78,12 @@ func reviewCommand(args []string) int {
 		fmt.Fprintln(os.Stderr, "error: built-in review skill not found")
 		return 1
 	}
+	skillStore.ConfigureUsage(config.StatsDir(), "cli")
+	ctx, usage := skillStore.UsageOrigin(reviewSk).Begin(context.Background(), "review", true, true)
+	defer usage.End(&err)
 	if reviewSk.RunAs != skill.RunSubagent {
-		fmt.Fprintln(os.Stderr, "error: review skill is not a subagent skill")
+		err = fmt.Errorf("review skill is not a subagent skill")
+		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
 	}
 
@@ -90,7 +94,6 @@ func reviewCommand(args []string) int {
 	task := buildReviewTask(diff, *instructions)
 
 	// 7. Run the review subagent.
-	ctx := context.Background()
 	// Deliberately minimal Options: this one-shot CLI path has no gate, no
 	// compaction, and no session, unlike the in-session sub-agent paths built
 	// through TaskTool.subagentOptions / boot's subagentSkillOptions. If a new

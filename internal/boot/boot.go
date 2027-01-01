@@ -1062,6 +1062,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 			DisabledNames: collabDisabledSkillNames(cfg), DisableBuiltinNames: featureGatedBuiltinNames(cfg),
 			MaxDepth: cfg.SkillMaxDepth(), Stderr: io.Discard,
 		})
+		skillStore.ConfigureUsage(config.StatsDir(), opts.StatsSource)
 		allSkillStore = skill.New(skill.Options{
 			ProjectRoot: root, CustomPaths: cfg.SkillCustomPaths(), PluginPaths: cfg.PluginPackageSkillOwners(),
 			PluginAgentPaths: cfg.PluginPackageAgentOwners(), ExcludedPaths: cfg.SkillExcludedPaths(),
@@ -1081,6 +1082,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 			MaxDepth: cfg.SkillMaxDepth(), Stderr: opts.Stderr, ParseCache: parseCache,
 		})
 		skillStore.ConfigureInvocationPolicy("", nil)
+		skillStore.ConfigureUsage(config.StatsDir(), opts.StatsSource)
 		skills = skillStore.List()
 		allSkillStore = skill.New(skill.Options{ProjectRoot: root, CustomPaths: cfg.SkillCustomPaths(), PluginPaths: cfg.PluginPackageSkillOwners(), PluginAgentPaths: cfg.PluginPackageAgentOwners(), ExcludedPaths: cfg.SkillExcludedPaths(), MaxDepth: cfg.SkillMaxDepth(), Stderr: io.Discard, ParseCache: parseCache})
 		if implicitSkillInvocation {
@@ -1758,13 +1760,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	if customAgentsErr != nil {
 		slog.Warn("boot: custom agents", "err", customAgentsErr)
 	}
-	profileLookup := agent.CustomAgentProfileLookup(func(name string) (agent.ProfileDefinition, bool) {
-		sk, ok := skillStore.Read(name)
-		if !ok || sk.RunAs != skill.RunSubagent {
-			return agent.ProfileDefinition{}, false
-		}
-		return agent.ProfileFromSkill(skillStore.Prepare(sk)), true
-	}, customAgents)
+	profileLookup := agent.CustomAgentProfileLookup(skillProfileLookup(skillStore), customAgents)
 	profileConfigModel := func(profile string) string {
 		for _, key := range SubagentModelKeys(profile) {
 			if m := strings.TrimSpace(cfg.Agent.SubagentModels[key]); m != "" {
@@ -2275,11 +2271,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		var slashEntries []command.SlashEntry
 		if includeSkills && implicitSkillInvocation {
 			for _, sk := range loadSlashSkills() {
-				slashEntries = append(slashEntries, command.SlashEntry{
-					Name:        sk.SlashName(),
-					Description: sk.Description,
-					Render:      func(args []string) string { return skillStore.Render(sk, strings.Join(args, " ")) },
-				})
+				slashEntries = append(slashEntries, control.SkillSlashEntry(skillStore, sk))
 			}
 		}
 		for _, cmd := range cmds {

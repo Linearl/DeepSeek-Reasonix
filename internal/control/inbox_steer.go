@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	"reasonix/internal/config"
 	"reasonix/internal/sessioncollab"
 	"reasonix/internal/sessioninbox"
+	"reasonix/internal/skill"
 	"reasonix/internal/textutil"
 )
 
@@ -45,6 +47,10 @@ func (c *Controller) unlockInboxSteerAdmission(dispatch *bool) {
 }
 
 func inboxSteerLoader(st *sessioninbox.Store, itemID string) func() (agent.SteerPayload, error) {
+	return inboxSteerLoaderWithSkills(st, itemID, nil)
+}
+
+func inboxSteerLoaderWithSkills(st *sessioninbox.Store, itemID string, store *skill.Store) func() (agent.SteerPayload, error) {
 	return func() (agent.SteerPayload, error) {
 		meta, env, err := st.ReadItem(itemID)
 		if err != nil {
@@ -84,6 +90,7 @@ func inboxSteerLoader(st *sessioninbox.Store, itemID string) func() (agent.Steer
 			// not the body read.
 			return agent.SteerPayload{}, &agent.SteerBodyError{Body: text, Err: err}
 		}
+		recordSkillLoads(context.Background(), store, env.Extra[parkedSkillKey])
 		// Task 309: the mail just entered the recipient's context — the read
 		// level. Best-effort: a receipt failure must not fail the injection,
 		// so the error is swallowed after this consume boundary succeeded.
@@ -212,6 +219,12 @@ func (c *Controller) TrySteerInboxItemForTurn(turnID, id string) (sessioninbox.I
 	return c.trySteerInboxItem(id, turnID)
 }
 
+func (c *Controller) canSteerEnvelope(env sessioninbox.PromptEnvelope) bool {
+	// Text steering cannot execute chips. Both chips and images unsupported
+	// by the active model must stay intact for their own follow-up turn.
+	return !hasInboxInvocations(env) && (len(env.FrozenImages) == 0 || c.imageInputEnabled())
+}
+
 func (c *Controller) trySteerInboxItem(id, expectedTurnID string) (sessioninbox.InboxReceipt, error) {
 	c.inbox.admissionMu.Lock()
 	dispatchAfterUnlock := false
@@ -261,21 +274,14 @@ func (c *Controller) trySteerInboxItem(id, expectedTurnID string) (sessioninbox.
 		return sessioninbox.InboxReceipt{ItemID: id, Disposition: sessioninbox.DispositionRejectedRotating, Capacity: cap}, nil
 	}
 	// Capture only the store pointer + item id. Load body from disk at consume.
-	loader := inboxSteerLoader(st, id)
-	// 任务870: image-bearing envelopes steer mid-turn only when the active
-	// model takes image input — the injected steer message embeds the frozen
-	// data URLs directly, with no per-turn vision-summary pass. A
-	// non-vision model keeps the pre-870 contract: the steer is converted to
-	// a queued follow-up and runs as its own turn (which does run the frozen
-	// images through prepareVisionTurn). Desktop controllers answer this from
-	// the frozen boot snapshot; others resolve config only on this path.
-	imagesSteerable := len(env.FrozenImages) == 0 || c.imageInputEnabled()
+	loader := inboxSteerLoaderWithSkills(st, id, c.skills.store)
+	steerable := c.canSteerEnvelope(env)
 	// Persist the admission boundary before exposing the loader to the agent.
 	// Holding c.mu for the short in-memory enqueue serializes active tracking
 	// with finishGuardedTurn, so TurnDone cannot overtake an accepted steer.
 	c.inbox.trackAdmission(id)
 	defer c.inbox.untrackAdmission(id)
-	if imagesSteerable {
+	if steerable {
 		if err := st.SetState(id, sessioninbox.StateSteerAccepted, ""); err != nil {
 			return sessioninbox.InboxReceipt{}, err
 		}
@@ -292,7 +298,7 @@ func (c *Controller) trySteerInboxItem(id, expectedTurnID string) (sessioninbox.
 	// precise across every admission path, so a steer (or a tool-gap pull)
 	// lands whenever an agent run is actually consuming guidance.
 	executorRunActive := c.executor != nil && c.executor.SteerRunActive()
-	runnable := turnMatches && !c.closed && !c.rotating && (c.running || executorRunActive) && c.executor != nil && imagesSteerable
+	runnable := turnMatches && !c.closed && !c.rotating && (c.running || executorRunActive) && c.executor != nil && steerable
 	accepted := false
 	directCompact := false
 	if runnable {
@@ -332,7 +338,7 @@ func (c *Controller) trySteerInboxItem(id, expectedTurnID string) (sessioninbox.
 		}, nil
 	}
 	// Rejected: keep as follow-up.
-	if imagesSteerable {
+	if steerable {
 		if err := st.SetState(id, sessioninbox.StateQueued, ""); err != nil {
 			_ = st.ForcePause(true, 1)
 			return sessioninbox.InboxReceipt{}, err

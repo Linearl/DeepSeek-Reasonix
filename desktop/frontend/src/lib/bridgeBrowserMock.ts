@@ -3052,6 +3052,10 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
       if (!entry) throw new Error(`MCP Registry has no server named ${JSON.stringify(registryName)}`);
       return entry;
     },
+    async SkillUsage() {
+      const now = Date.now();
+      return { started: now, since: now, last: now, now, version: "preview", gap: 0, unattributed: 0, items: [] };
+    },
     async SkillsSettings() {
       return {
         skills: capSkills.map((s) => ({ ...s })),

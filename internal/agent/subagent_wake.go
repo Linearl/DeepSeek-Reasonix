@@ -183,6 +183,7 @@ func (t *TaskTool) DeliverOrWake(ctx context.Context, req SubagentWakeRequest) (
 	wakeCtx = jobs.WithSession(wakeCtx, parentSession)
 	wakeCtx = planmode.WithActive(wakeCtx, planMode)
 	wakeCtx = withCallContext(wakeCtx, parentID, parentSink, nil, planMode)
+	wakeCtx = context.WithValue(wakeCtx, profileWakeSource{}, from)
 
 	spec, err := t.buildWakeSpec(wakeCtx, meta, message, summary, from, planMode)
 	if err != nil {
