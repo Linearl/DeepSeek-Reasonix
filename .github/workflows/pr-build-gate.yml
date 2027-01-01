@@ -2,19 +2,22 @@ name: PR build gate
 
 # 任务 829：dependabot 类 PR 的构建+测试门禁。
 #
-# 为什么需要单独的 workflow：dependabot 打开的 PR 上，pull_request 事件的
-# workflow（ci.yml）默认被 GitHub 拦住，需要 maintainer 手工 approve 才会跑
-# （PR#30 mermaid 11→12 major 依赖升级因此从未跑过构建/测试，兼容性只能
-# 人肉本地验证）。能免 approve 自动触发的通道只有 pull_request_target。
+# 为什么需要单独的 workflow：dependabot 打开的 PR 需要独立的快速构建+测试
+# 门禁（ci.yml 的 push 面是全量），且要能自动触发不等 approve。
 #
-# pull_request_target 以 base 仓库的 token/secrets 运行，所以这条提权通道
-# 做了三层收紧：
+# 事件选型：原用 pull_request_target（免 approve 通道），但它在 fork 仓库上
+# 被平台级拦截——2026-12-02 起所有 pull_request_target workflow（本文件、
+# pr-auto-label、cache-impact、compress-cache-floor、pr-version-label）全部
+# startup_failure（jobs 为空，workflow 未启动），pull_request/push 不受影响。
+# 上游非 fork 仓的 pull_request_target 正常，确认是 fork 限制。改用
+# pull_request：dependabot PR 在本仓已有 65 次 pull_request run（20 success）
+# 实证免 approve 可触发，功能等价。
+#
+# 安全措施（沿用原 pull_request_target 的三层收紧）：
 # - permissions 只有 contents: read，且本 workflow 不引用任何 secret；
 # - job 级 if 把入口限死在 dependabot actor：人类 PR 继续走 ci.yml 的
-#   pull_request 事件门禁（其 desktop 面已含 build+测试），不在本通道里
-#   以 base 仓身份执行第三方代码，不新增攻击面；
-# - checkout 显式钉 PR head SHA（pull_request_target 默认检出的是 base，
-#   不显式取 head 就测不到 PR 内容，这也是防 checkout 反转的写法）。
+#   pull_request 事件门禁（其 desktop 面已含 build+测试）；
+# - checkout 显式钉 PR head SHA（确保测的是 PR 内容而非 merge commit）。
 # 残余风险与 ci.yml 对普通 PR 同级：install 会执行 lockfile 内包的
 # install scripts。dependabot PR 的内容限于依赖版本变更，接受。
 #
@@ -22,25 +25,16 @@ name: PR build gate
 # main-v2 与 main-v2-stable 两条主线都在列。本 workflow 不加 push 触发，
 # main-v2-stable push 的既有门禁全部由 ci.yml 承担，不回退也不重复。
 #
-# 935：移除 workflow_dispatch 触发器。它有两个安全隐患——① CodeQL
-# actions/cache-poisoning 判定「job 能写默认分支 cache」的事件集合里含
-# workflow_dispatch，本 workflow 因此被报 3 条 high（pull_request_target
-# 本身不在该集合，故单独保留它不会触发）；② workflow_dispatch 会绕过下面
-# 的 startsWith(actor,'dependabot') 保护（原 if 里有
-# || github.event_name == 'workflow_dispatch' 兜底分支），让任意能 dispatch
-# 的账号在提权通道里跑第三方代码。手动验证改走开一个 dependabot PR 或临时
-# 加回（评审后删）——安全优先，不为验证便利保留默认分支 cache 写入口。
+# 935：移除 workflow_dispatch 触发器（安全隐患：cache-poisoning + 绕过
+# dependabot 保护）。手动验证走开一个 dependabot PR。
 #
 # 额度控制：concurrency 按 PR 号取消旧 run（dependabot 连续 rebase 不叠
 # 跑）；测试面是快面（run-ci-tests.mjs），全量留 ci.yml 的 push 面。
-# 935：本提权 workflow 内禁用 pnpm/go 共享缓存（setup-node 去 cache、
-# setup-go cache:false）——pull_request_target checkout 的是 PR head 第三方
-# 代码，install/build 会执行其 package scripts，若回写 base 分支可见的共享
-# cache 即构成缓存污染（GitHub 官方加固：提权通道不写共享缓存）。代价是本
-# 通道每次冷装，但只跑 dependabot PR、面窄，可接受；ci.yml 非提权面缓存不受影响。
+# 禁用 pnpm/go 共享缓存（setup-node 去 cache、setup-go cache:false）
+# ——不回写共享缓存，避免缓存污染。
 
 on:
-  pull_request_target:
+  pull_request:
     branches: [main-v2, main-v2-stable]
     types: [opened, synchronize, reopened]
 
@@ -77,7 +71,7 @@ jobs:
       # wailsjs 绑定不入 git（bridge.ts 的 type import 和三个绑定断言
       # 测试都依赖它）。与 ci.yml 的 desktop-prepare 同源生成（同一个
       # .wails-version pin），两处不会漂移。
-      # 935：cache:false——提权通道不回写共享缓存（缓存污染加固）。
+      # 935：cache:false——不回写共享缓存（缓存污染加固）。
       - uses: actions/setup-go@v7
         with:
           go-version-file: desktop/go.mod
@@ -131,7 +125,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
-      # 935：cache:false——提权通道不回写共享缓存（缓存污染加固）。
+      # 935：cache:false——不回写共享缓存（缓存污染加固）。
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
