@@ -367,9 +367,7 @@ func (a *App) gatewayTabEntryWithRoster(tabID string, roster *organization.Roste
 	if live {
 		model = strings.TrimSpace(snap.Ctrl.ModelRef())
 	}
-	a.mu.RLock()
-	bound := live && owner.matchesTabLocked(a)
-	a.mu.RUnlock()
+	protocol, revision, state := a.gatewaySettingsSnapshot(owner, live, snap.Effort)
 	return servepool.TabListEntry{
 		TabID:              tabID,
 		ProjectID:          a.gatewayProjectIDFor(scope, root),
@@ -378,7 +376,12 @@ func (a *App) gatewayTabEntryWithRoster(tabID string, roster *organization.Roste
 		ModelRef:           model,
 		Effort:             gatewayTabEffort(snap.Effort, live),
 		ApprovalMode:       approvalMode,
-		SettingsBound:      bound,
+		SettingsBound:      protocol != 0,
+		SettingsProtocol:   protocol,
+		ApprovalRevision:   revision,
+		EffortState:        state,
+		CollaborationMode:  snap.CollaborationMode(),
+		Autopilot:          snap.Autopilot,
 		TopicID:            snap.TopicID,
 		SessionName:        sessionName,
 		SessionPath:        snap.SessionPath,

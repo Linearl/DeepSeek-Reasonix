@@ -87,8 +87,8 @@ type WorkspaceTab struct {
 	TopicTitleSource  string // auto or manual; controls localization at API boundaries
 	SessionPath       string // exact .jsonl file this tab continues
 	SessionGeneration uint64 // bumps on session rotation (clear/new); frontend hydrate identity
-	// restoredMissingPath (tl 1266) 记录「恢复时点实体查无」的那条声明路径：
-	// restorePersistedTabs 在还原持久化 tab 布局时对 entry.SessionPath 做一次
+	ApprovalRevision  string // per-incarnation write token under App.Mu, never persisted
+	// restoredMissingPath (tl 1266) 记录还原布局时实体查无的路径。restorePersistedTabs 对 entry.SessionPath 做一次
 	// 存在性判定，查无则存路径本身。这是唯一能安全区分「重启后恢复的旧会话
 	// （文件该在而不在）」与「本进程新建会话（文件尚未首轮落盘）」的时刻——
 	// 新建 tab 不带标记。存路径而非布尔是有意的：标记只对同一路径生效

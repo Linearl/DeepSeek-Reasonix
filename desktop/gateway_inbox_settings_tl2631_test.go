@@ -36,6 +36,12 @@ func TestGatewayInboxSettingsTL2631(t *testing.T) {
 		{"match", map[string]any{"expectedApprovalMode": "ask", "expectedModelRef": "selected/flash"}, true},
 		{"modeOnly", map[string]any{"expectedApprovalMode": "ask"}, true},
 		{"modelOnly", map[string]any{"expectedModelRef": "selected/flash"}, true},
+		{"explicit", map[string]any{"expectedEffortState": "explicit", "expectedEffort": "auto"}, true},
+		{"newOverride", map[string]any{"expectedEffortState": "inherit"}, false},
+		{"missingExplicitLevel", map[string]any{"expectedEffortState": "explicit"}, false},
+		{"unknownState", map[string]any{"expectedEffortState": "custom"}, false},
+		{"invalidState", map[string]any{"expectedEffortState": nil}, false},
+		{"contradiction", map[string]any{"expectedEffortState": "inherit", "expectedEffort": "auto"}, false},
 		{"auto", map[string]any{"expectedEffort": "auto"}, true},
 		{"high", map[string]any{"expectedEffort": "high"}, false},
 		{"emptyEffort", map[string]any{"expectedEffort": ""}, false},
@@ -50,10 +56,22 @@ func TestGatewayInboxSettingsTL2631(t *testing.T) {
 		{"emptyRef", map[string]any{"expectedModelRef": " "}, false},
 		{"nullRef", map[string]any{"expectedModelRef": nil}, false},
 		{"objectRef", map[string]any{"expectedModelRef": map[string]string{}}, false},
+		{"inherited", map[string]any{"expectedEffortState": "inherit", "expectedApprovalMode": "ask", "expectedModelRef": "selected/flash"}, true},
+		{"wasExplicit", map[string]any{"expectedEffortState": "explicit", "expectedEffort": "auto"}, false},
 		{"beforeSend", map[string]any{"expectedApprovalMode": "ask", "expectedModelRef": "selected/flash"}, false},
 		{"legacy", map[string]any{}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "inherited" || tc.name == "wasExplicit" {
+				a.mu.Lock()
+				a.tabs["selected"].Effort = nil
+				a.mu.Unlock()
+				t.Cleanup(func() {
+					a.mu.Lock()
+					a.tabs["selected"].Effort = &auto
+					a.mu.Unlock()
+				})
+			}
 			if tc.name == "beforeSend" || tc.name == "legacy" {
 				a.SetToolApprovalModeForTab("selected", control.ToolApprovalYolo)
 				if ctrl.ToolApprovalMode() != control.ToolApprovalYolo {

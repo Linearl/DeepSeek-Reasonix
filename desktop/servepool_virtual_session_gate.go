@@ -129,6 +129,9 @@ func (a *App) servePoolVirtualSessionGate(req servepool.VirtualSessionGateReques
 			return boundGatewaySettingsWrite(a, req)
 		}
 	}
+	if req.Op == "tool-approval-mode" || req.Op == "composer-profile" {
+		return virtualSwitchErrorResponse(errVirtualBindingChanged)
+	}
 	owner := a.tabHoldingGatewaySession(req.SessionPath)
 	tab := owner.tab
 	globalScope := isGlobalScopeSessionPath(req.SessionPath)
@@ -163,6 +166,8 @@ func boundGatewaySettingsWrite(a *App, req servepool.VirtualSessionGateRequest) 
 		}
 		return virtualSwitchErrorResponse(errVirtualBindingChanged)
 	}
+	owner.approvalRevision = expectedSetting(req.Query, "expectedApprovalRevision")
+	owner.expectedModelRef = expectedSetting(req.Query, "expectedModelRef")
 	return a.virtualGateSessionWrite(owner, false, req.Op, req.Body)
 }
 
@@ -284,7 +289,15 @@ func (a *App) realVirtualSessionWriteOps(owner localReceiptOwner) virtualSession
 			return switchLocalTabModel(a, owner.tab, id, ref, a.deferredRebuildSequence(id), check)
 		},
 		switchEffort: func(_ string, level string) error {
-			return a.effortSwitcher().SetForSession(effortSwitchHost{effortFetchHost{a}}, owner.tab, level, check)
+			return a.effortSwitcher().SetForSession(effortSwitchHost{effortFetchHost{a}}, owner.tab, level, func() error {
+				if err := check(); err != nil {
+					return err
+				}
+				if owner.boundTabID != "" && (owner.expectedModelRef == "" || owner.ctrl.ModelRef() != owner.expectedModelRef) {
+					return errSettingsChanged
+				}
+				return nil
+			})
 		},
 		setApproval: func(_ string, mode string) error {
 			_, err := a.setToolApprovalModeForTabInner(owner.tab, mode, false, &owner)
@@ -329,6 +342,9 @@ func runVirtualSessionWrite(ops virtualSessionWriteOps, tabID, op string, body [
 		Goal              string          `json:"goal"`
 	}
 	decodeErr := json.Unmarshal(body, &reqBody)
+	if decodeErr != nil {
+		return virtualGateJSONError(http.StatusBadRequest, "bad_request_body", "bad body")
+	}
 
 	switchModelByRef := func(ref string) (bool, int, string, []byte, http.Header) {
 		ref = strings.TrimSpace(ref)
@@ -361,7 +377,7 @@ func runVirtualSessionWrite(ops virtualSessionWriteOps, tabID, op string, body [
 
 	case "composer-profile":
 		var approval *string
-		if decodeErr == nil && reqBody.ToolApprovalMode != nil {
+		if reqBody.ToolApprovalMode != nil {
 			approval = new(string)
 			decodeErr = json.Unmarshal(reqBody.ToolApprovalMode, approval)
 		}
@@ -376,7 +392,7 @@ func runVirtualSessionWrite(ops virtualSessionWriteOps, tabID, op string, body [
 				"collaboration mode must be normal, plan, goal, or autopilot")
 		}
 		drained, err := ops.composer(tabID, collaborationMode, approval, reqBody.Goal)
-		if errors.Is(err, errVirtualBindingChanged) {
+		if errors.Is(err, errVirtualBindingChanged) || errors.Is(err, errSettingsChanged) {
 			return virtualSwitchErrorResponse(err)
 		}
 		if err != nil {
@@ -418,6 +434,8 @@ func runVirtualSessionWrite(ops virtualSessionWriteOps, tabID, op string, body [
 func virtualSwitchErrorResponse(err error) (bool, int, string, []byte, http.Header) {
 	msg := err.Error()
 	switch {
+	case errors.Is(err, errSettingsChanged):
+		return virtualGateJSONError(http.StatusConflict, "settings_changed", msg)
 	case errors.Is(err, errVirtualBindingChanged):
 		return virtualGateJSONError(http.StatusConflict, "bind_conflict", msg)
 	case strings.Contains(msg, "unknown model"),

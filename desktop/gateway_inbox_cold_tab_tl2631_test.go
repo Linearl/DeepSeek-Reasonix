@@ -308,7 +308,7 @@ func TestGatewayColdOpenTL2631(t *testing.T) {
 	if items := tab.Ctrl.InboxSnapshot().Items; len(items) != 2 || items[0].Idempotency != "first" || items[1].Idempotency != "second" {
 		t.Fatalf("unexpected order or duplicate: %+v", items)
 	}
-	query := settingsQueryTL2644(entry.SessionPath, entry.TabID, entry.BindVersion)
+	query := settingsQueryTL2644(entry.SessionPath, entry.TabID, entry.BindVersion) + "&expectedApprovalRevision=" + entry.ApprovalRevision
 	handled, status, _, payload := gateCallTL2531(a, path, "tool-approval-mode", query, `{"mode":"auto"}`)
 	if !handled || status != http.StatusNoContent || tab.Ctrl.ToolApprovalMode() != control.ToolApprovalAuto {
 		t.Fatalf("write after targeted wake: %v %d %s", handled, status, payload)

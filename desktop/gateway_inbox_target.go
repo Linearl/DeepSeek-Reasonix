@@ -183,7 +183,7 @@ func inboxReceiptPayload(operationKey, tabID, sessionPath string, rec InboxRecei
 }
 
 type inboxExpectedSettings struct {
-	approvalMode, modelRef, effort string
+	approvalMode, modelRef, effort, effortState string
 }
 
 // A nil override inherits an unconfirmed provider setting. Only an explicit
@@ -201,7 +201,7 @@ func gatewayTabEffort(level *string, live bool) string {
 
 // Absence is the legacy contract. Explicit nulls, blanks and aliases must
 // never normalize to a missing expectation or to the default approval mode.
-func parseInboxSettings(mode, model, effort json.RawMessage) (inboxExpectedSettings, bool) {
+func parseInboxSettings(mode, model, effort, state json.RawMessage) (inboxExpectedSettings, bool) {
 	var s inboxExpectedSettings
 	if mode != nil {
 		if json.Unmarshal(mode, &s.approvalMode) != nil {
@@ -219,6 +219,10 @@ func parseInboxSettings(mode, model, effort json.RawMessage) (inboxExpectedSetti
 	}
 	if effort != nil && (json.Unmarshal(effort, &s.effort) != nil || s.effort == "" ||
 		s.effort != strings.TrimSpace(s.effort) || strings.IndexFunc(s.effort, unicode.IsControl) >= 0) {
+		return s, false
+	}
+	if state != nil && (json.Unmarshal(state, &s.effortState) != nil ||
+		!((s.effortState == "inherit" && s.effort == "") || (s.effortState == "explicit" && s.effort != ""))) {
 		return s, false
 	}
 	return s, true
@@ -252,12 +256,13 @@ func lockLocalInboxController(a *App, target InboxTargetView, expected ...inboxE
 		a.mu.RLock()
 		same := pathMatches && owner.matchesTabLocked(a)
 		effort := gatewayTabEffort(tab.Effort, same)
+		state := gatewayEffortState(tab.Effort)
 		a.mu.RUnlock()
 		if !same {
 			release()
 			return nil, nil, control.ErrInboxSessionChanged
 		}
-		if changed || (s.effort != "" && effort != s.effort) {
+		if changed || (s.effort != "" && effort != s.effort) || (s.effortState != "" && state != s.effortState) {
 			err = &inboxCodedError{code: "inbox_settings_changed", cause: errors.New("the target approval mode, model or effort changed")}
 		}
 	}
@@ -360,11 +365,12 @@ func (a *App) gatewayTabInboxSubmit(tabID, deviceID string, body []byte) servepo
 		ExpectedApprovalMode json.RawMessage `json:"expectedApprovalMode"`
 		ExpectedModelRef     json.RawMessage `json:"expectedModelRef"`
 		ExpectedEffort       json.RawMessage `json:"expectedEffort"`
+		ExpectedEffortState  json.RawMessage `json:"expectedEffortState"`
 	}
 	if err := json.Unmarshal(body, &req); err != nil {
 		return gatewayInboxCoded(http.StatusBadRequest, "invalid_body", "invalid JSON body")
 	}
-	settings, valid := parseInboxSettings(req.ExpectedApprovalMode, req.ExpectedModelRef, req.ExpectedEffort)
+	settings, valid := parseInboxSettings(req.ExpectedApprovalMode, req.ExpectedModelRef, req.ExpectedEffort, req.ExpectedEffortState)
 	if !valid {
 		return gatewayInboxCoded(http.StatusConflict, "inbox_settings_changed", "invalid expected approval mode, model or effort")
 	}

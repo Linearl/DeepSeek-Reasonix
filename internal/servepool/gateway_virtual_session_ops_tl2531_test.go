@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -229,7 +230,7 @@ func TestTL2531GlobalToolApprovalModeViaDesktopGate(t *testing.T) {
 	ts, gp, _, sessPath := gateFixtureTL2531(t)
 	resumeTL2531(t, ts, sessPath)
 
-	resp, body := attachmentsDoTL2474(t, http.MethodPost, ts.URL+"/p/global/tool-approval-mode", `{"mode":"auto"}`)
+	resp, body := attachmentsDoTL2474(t, http.MethodPost, ts.URL+"/p/global/tool-approval-mode?session="+url.QueryEscape(sessPath)+"&expectedTabId=t&expectedBindVersion=v&expectedApprovalRevision=r", `{"mode":"auto"}`)
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("POST /p/global/tool-approval-mode -> %d %q, want 204 via the desktop gate (pre-fix: 501 unhandled route)", resp.StatusCode, body)
 	}
@@ -242,7 +243,7 @@ func TestTL2531GlobalComposerProfileViaDesktopGate(t *testing.T) {
 	ts, gp, _, sessPath := gateFixtureTL2531(t)
 	resumeTL2531(t, ts, sessPath)
 
-	resp, body := attachmentsDoTL2474(t, http.MethodPost, ts.URL+"/p/global/composer-profile",
+	resp, body := attachmentsDoTL2474(t, http.MethodPost, ts.URL+"/p/global/composer-profile?session="+url.QueryEscape(sessPath)+"&expectedTabId=t&expectedBindVersion=v&expectedApprovalRevision=r",
 		`{"collaborationMode":"plan","toolApprovalMode":"ask","goal":""}`)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("POST /p/global/composer-profile -> %d %q, want 200 via the desktop gate (pre-fix: 501 unhandled route)", resp.StatusCode, body)
@@ -460,8 +461,8 @@ func TestTL2531GlobalWritesWithoutBoundSession(t *testing.T) {
 	ts := httptest.NewServer(g)
 	defer ts.Close()
 
-	// Nothing resumed: every write answers the same "POST /resume first"
-	// contract as attachments/history — definite 400, no gate consultation.
+	// Without an original binding, policy changes fail even after resume.
+	// Other writes retain their "POST /resume first" contract.
 	for _, tc := range []struct{ method, path, body string }{
 		{http.MethodPost, "/p/global/model", `{"ref":"m"}`},
 		{http.MethodPost, "/p/global/tool-approval-mode", `{"mode":"auto"}`},
@@ -469,6 +470,12 @@ func TestTL2531GlobalWritesWithoutBoundSession(t *testing.T) {
 		{http.MethodPost, "/p/global/attachments", `{"data":"cG5n"}`},
 	} {
 		resp, body := attachmentsDoTL2474(t, tc.method, ts.URL+tc.path, tc.body)
+		if tc.path == "/p/global/tool-approval-mode" {
+			if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "missing_target_identity") {
+				t.Fatalf("unbound approval: %d %q", resp.StatusCode, body)
+			}
+			continue
+		}
 		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "no session bound") {
 			t.Fatalf("%s %s unbound -> %d %q, want 400 no-session-bound", tc.method, tc.path, resp.StatusCode, body)
 		}
