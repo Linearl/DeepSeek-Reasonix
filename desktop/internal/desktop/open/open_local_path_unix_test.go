@@ -24,7 +24,7 @@ func TestOpenLocalPathRejectsExecutableMode(t *testing.T) {
 	if err := os.WriteFile(path, []byte("not safe to launch"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := (&App{}).OpenLocalPath(path); err == nil || !strings.Contains(err.Error(), "executable") {
+	if err := OpenLocalPath(path); err == nil || !strings.Contains(err.Error(), "executable") {
 		t.Fatalf("OpenLocalPath(executable mode) err = %v, want executable refusal", err)
 	}
 }
@@ -40,7 +40,7 @@ func TestOpenLocalPathRejectsSymlinkToApplicationBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{alias, alias + string(filepath.Separator), alias + string(filepath.Separator) + "."} {
-		if err := (&App{}).OpenLocalPath(path); err == nil || !strings.Contains(err.Error(), "executable") {
+		if err := OpenLocalPath(path); err == nil || !strings.Contains(err.Error(), "executable") {
 			t.Errorf("OpenLocalPath(application symlink %q) err = %v, want executable refusal", path, err)
 		}
 	}

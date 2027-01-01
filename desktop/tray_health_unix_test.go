@@ -27,21 +27,21 @@ type fakeStatusNotifierWatcher struct {
 }
 
 func (w *fakeStatusNotifierWatcher) set(host bool, items []string) {
-	w.Mu.Lock()
-	w.Host = host
+	w.mu.Lock()
+	w.host = host
 	w.items = append([]string(nil), items...)
-	w.Mu.Unlock()
+	w.mu.Unlock()
 }
 
 func (w *fakeStatusNotifierWatcher) Get(iface, property string) (dbus.Variant, *dbus.Error) {
 	if iface != statusNotifierWatcherIFace {
 		return dbus.Variant{}, dbus.NewError("org.freedesktop.DBus.Error.UnknownInterface", []any{iface})
 	}
-	w.Mu.RLock()
-	defer w.Mu.RUnlock()
+	w.mu.RLock()
+	defer w.mu.RUnlock()
 	switch property {
 	case "IsStatusNotifierHostRegistered":
-		return dbus.MakeVariant(w.Host), nil
+		return dbus.MakeVariant(w.host), nil
 	case "RegisteredStatusNotifierItems":
 		return dbus.MakeVariant(append([]string(nil), w.items...)), nil
 	default:
