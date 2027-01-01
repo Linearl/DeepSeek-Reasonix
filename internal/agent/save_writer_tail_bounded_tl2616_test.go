@@ -421,9 +421,16 @@ func BenchmarkTL2616Bounded(b *testing.B) {
 				next := control.s.Snapshot()
 				var replaceTime, probeTime, verifyTime, appendTime time.Duration
 				var replaceBytes, appendBytes int64
+				wantOriginal := next
 				for _, appendOnly := range []bool{round%2 == 1, round%2 == 0} {
 					start = time.Now()
 					if !appendOnly {
+						// 复用落地后，纯追加内容的 rewrite 保存自己就落 append；
+						// replace 对照臂改为真改写（旧消息换文）。
+						edited := original.s.Snapshot()
+						edited[1].Content = "edited"
+						original.s.Rewrite(edited, "bench-edit")
+						wantOriginal = original.s.Snapshot()
 						replaceBytes = original.save(b, false)
 						replaceTime = time.Since(start)
 						continue
@@ -447,13 +454,17 @@ func BenchmarkTL2616Bounded(b *testing.B) {
 					b.Fatalf("append=%d replace=%d", appendBytes, replaceBytes)
 				}
 				for _, p := range []*tl2616Trial{original, control} {
+					expected := next
+					if p == original {
+						expected = wantOriginal
+					}
 					replay, err := replaySessionEventLog(store.SessionEventLog(p.path))
 					if err != nil || replay.damaged || replay.records != 2 || replay.lastRevision != p.base.revision+1 ||
-						!reflect.DeepEqual(replay.msgs, next) {
+						!reflect.DeepEqual(replay.msgs, expected) {
 						b.Fatalf("WAL mismatch: records=%d damaged=%v err=%v", replay.records, replay.damaged, err)
 					}
 					anchor, err := loadSessionMessagesFromJSONL(p.path, nil)
-					if err != nil || !reflect.DeepEqual(anchor, next) {
+					if err != nil || !reflect.DeepEqual(anchor, expected) {
 						b.Fatalf("checkpoint mismatch: %v", err)
 					}
 				}
