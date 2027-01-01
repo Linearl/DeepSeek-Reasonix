@@ -896,7 +896,13 @@ function TextSizeHotkeys() {
 export default function App() {
   // 任务 320 遗留 #1：左下角图标行收件箱按钮的未读徽标数（面板开合时刷新）。
   const collabInboxUnread = useCollabInboxUnreadCount();
-  const { splitState, splitTarget, setSplitTarget, toggleSplit, onTabClosed } = useSplitView();
+  // tl2557 × tl2588 接线：splitState 由下方（tabMetas/activeTabId 就绪处）的
+  // useSplitView(tabMetas, activeTabId) 持有——它必须排在 useController 之后才能
+  // 拿到活跃 tab；而本 controller 又要双栏保留语义（secondary 面板状态不被
+  // commitSingleSurfaceNavigation 驱逐）。经 ref+getter 打破渲染期先后依赖：
+  // 驱逐判定在 effect/事件期调用 getter，读到恒为当前值。
+  const splitSecondaryRef = useRef<string | null>(null);
+  const readSplitSecondary = useCallback(() => splitSecondaryRef.current, []);
   const {
     state,
     liveStore,
@@ -974,7 +980,7 @@ export default function App() {
     itemsForTab,
     turnRuntimeState,
     acknowledgePendingPrompts,
-  } = useController(splitState.secondaryTabId);
+  } = useController(readSplitSecondary);
   // tl2442: 秒切回归——驻留判定走 itemsForTab（= bf2370e47d 的
   // hasLocalTranscriptForTab 语义：目标 tab 内存里有转录行即可秒切）。
   // itemsForTab 每次 render 新建箭头（内部只读 statesRef），不进 useCallback
@@ -1005,6 +1011,8 @@ export default function App() {
   // Split view (task 70). Closed by default: while secondaryTabId is null the layout
   // renders exactly one transcript, byte-for-byte as before.
   const { splitState, splitTarget, setSplitTarget, toggleSplit, onTabClosed } = useSplitView(tabMetas, activeTabId);
+  // tl2557: publish the live pane for the controller's eviction veto (readSplitSecondary).
+  splitSecondaryRef.current = splitState.secondaryTabId;
   // Task 70-5: the topicbar shows one title per pane. The secondary pane's title
   // travels through the split store (the topicbar sits under the shell and does not
   // receive the split state).

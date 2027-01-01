@@ -64,7 +64,7 @@ export const CHECKS = [
   { feature: "tl2557 闲置标签按原离开序号复查", file: "desktop/tab_revisit.go", patterns: ["l.sink.DeferIdleEviction(revision", "leave.retryOnCompletion(a, revision, policy)", "t.RuntimeID == l.runtimeID"] },
   { feature: "tl2557 后台转闲通知", file: "desktop/internal/desktop/tabcore/types.go", patterns: ['snapshot.Phase == "idle" && !snapshot.ActiveWork()', "s.WakeIdleEviction()"] },
   { feature: "tl2557 自动保存完成通知", file: "desktop/tabs.go", patterns: ["sink.WakeIdleEviction()"] },
-  { feature: "tl2557 双栏保护和导航后页面回收", file: "desktop/frontend/src/lib/useController.ts", patterns: ["commitSingleSurfaceNavigation(activeTabId)", "id === secondaryTabId", "!canReleaseTabState(statesRef.current.get(id))"] },
+  { feature: "tl2557 双栏保护和导航后页面回收", file: "desktop/frontend/src/lib/useController.ts", patterns: ["commitSingleSurfaceNavigation(activeTabId)", "id === resolveSecondaryTabId()", "!canReleaseTabState(statesRef.current.get(id))"] },
   { feature: "tl2557 回收保留后台工作和未落盘内容", file: "desktop/frontend/src/lib/tabStateEviction.ts", patterns: ["runtimeStateStore.getLatestSnapshot()", "s.items.length > s.historyPrefixCount"] },
   // ── CSS（auto-merge 静默丢块高发区）──────────────────────────────
   { feature: "任务350 分组层级化 CSS+树（层级≠指挥权）", file: "desktop/frontend/src/styles.css", patterns: [".project-tree__group--nested > .project-tree__group-main", ".project-tree__group-subtree"] },

@@ -4667,7 +4667,7 @@ export function reportStageTiming(tabId: string, stage: string, ms: number): voi
   noteStageTiming(tabId, stage, roundedMs);
 }
 
-export function useController(secondaryTabId?: string | null) {
+export function useController(secondaryTabId?: string | null | (() => string | null)) {
   const statesRef = useRef<TabStates>(new Map());
   const liveListenersByTabRef = useRef(new Map<string, Set<() => void>>());
   const balanceRefreshSeqByTab = useRef(new Map<string, number>());
@@ -8939,6 +8939,15 @@ export function useController(secondaryTabId?: string | null) {
     return result;
   }, [beginActiveNavigation, confirmBackendActiveTab, dispatchRuntimeStatusForTab, dispatchTo, loadSessionDataForTab, monitorNavigationHydration, navigationCompletionCurrent, reassertVisibleTabAfterStaleNavigation, reconcileTabRuntime, requireRegisteredNavigationIntent, snapshotNavigationSourceTab]);
 
+  // tl2557: the secondary split pane id may arrive as a live getter when the
+  // caller's split state lives in a hook declared after this controller (App
+  // needs this controller's activeTabId to feed useSplitView). A plain value
+  // keeps the original rebind-per-change behavior; a getter is resolved at
+  // eviction time so the veto always sees the current pane.
+  const resolveSecondaryTabId = useCallback(
+    () => (typeof secondaryTabId === "function" ? secondaryTabId() : secondaryTabId ?? null),
+    [secondaryTabId],
+  );
   const commitSingleSurfaceNavigation = useCallback((tabId: string) => {
     const target = statesRef.current.get(tabId);
     if (!tabId || activeTabIdRef.current !== tabId || backendActiveTabIdRef.current !== tabId ||
@@ -8951,7 +8960,7 @@ export function useController(secondaryTabId?: string | null) {
       Array.from(statesRef.current.keys()).filter((id) => id !== tabId),
       (id) => tabLastActiveAt.current.get(id),
       limit,
-      (id) => id === secondaryTabId || protectedTabs.has(id) || getTranscriptStore().shouldRetainOnSwitch(id) ||
+      (id) => id === resolveSecondaryTabId() || protectedTabs.has(id) || getTranscriptStore().shouldRetainOnSwitch(id) ||
         listedSessionIdentityByTabRef.current.get(id)?.readOnly ||
         sessionLoadInFlight.current.has(id) || historyOlderInFlightByTab.current.has(id) ||
         composerProfileQueueByTabRef.current.has(id) || !canReleaseTabState(statesRef.current.get(id)),
@@ -8971,7 +8980,7 @@ export function useController(secondaryTabId?: string | null) {
       notifyLiveListeners(entry.id);
     }
     return true;
-  }, [bumpSessionLoadSeq, disposeComposerProfileState, invalidateProviderStateForTab, notifyLiveListeners, releaseTranscriptState, secondaryTabId]);
+  }, [bumpSessionLoadSeq, disposeComposerProfileState, invalidateProviderStateForTab, notifyLiveListeners, releaseTranscriptState, resolveSecondaryTabId]);
   useEffect(() => {
     if (activeTabId) commitSingleSurfaceNavigation(activeTabId);
   }, [activeTabId, activeState.bootHydrated, activeState.hydrating, activeState.hydrateError, activeState.backendActivationPending, commitSingleSurfaceNavigation]);
