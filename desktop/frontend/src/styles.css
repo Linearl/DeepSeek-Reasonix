@@ -32348,6 +32348,12 @@ button.statusbar__mcp:focus-visible {
 .project-tree__topic + .project-tree__group {
   margin-top: 2px;
 }
+/* tl2653：「未分组」虚拟区头与会话行/分组头之间沿用会话域 2px 呼吸；区头
+   是 inner 首子时由 > :first-child 的 2px 兜住（收起后区头后直接跟分组头）。 */
+.project-tree__ungrouped-main + .project-tree__topic,
+.project-tree__ungrouped-main + .project-tree__group {
+  margin-top: 2px;
+}
 /* 项目与首个会话域元素之间同 2（inner 首子；折叠态被 inner overflow
    裁掉不露缝——children 0fr 动画结构已核）。 */
 .project-tree__children-inner > :first-child {
@@ -38744,6 +38750,12 @@ button.statusbar__mcp:focus-visible {
   margin-left: 12px;
   border-left: 1px solid color-mix(in srgb, currentColor 12%, transparent);
 }
+/* tl2653：「未分组」虚拟区头复用会话分组头的整条视觉基线（同一列位公式、
+   字号字重、hover 面）——容器类名单独一族（.project-tree__ungrouped-main），
+   既有按 .project-tree__group 数行/定位行的测试与拖拽机器不受影响。
+   类序注意：.project-tree__group-main 保持块尾（tl2020/tl1199 等测试按
+   `.project-tree__group-main {` 字面定位规则体）。 */
+.project-tree__ungrouped-main,
 .project-tree__group-main {
   display: flex;
   align-items: center;
@@ -38774,6 +38786,7 @@ button.statusbar__mcp:focus-visible {
   background: transparent;
   border: 1px dashed transparent;
 }
+.project-tree__ungrouped-main:hover,
 .project-tree__group-main:hover {
   background: color-mix(in srgb, currentColor 8%, transparent);
 }

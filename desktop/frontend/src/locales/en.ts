@@ -2216,6 +2216,7 @@ export const en = {
   "projectTree.openWith": "Open with",
   "projectTree.groupMove": "Group move",
   "projectTree.groupManage": "Group manage",
+  "projectTree.ungroupedGroup": "Ungrouped",
   "projectTree.renameGroup": "Rename group",
   "projectTree.nestGroupUnder": "Move under \"{title}\"",
   "projectTree.moveGroupToTopLevel": "Move to top level",
