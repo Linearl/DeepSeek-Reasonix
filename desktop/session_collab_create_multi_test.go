@@ -92,6 +92,9 @@ func TestFirstMessageUsesInvokingSession(t *testing.T) {
 		if mail[0].From != want || mail[0].ReplyTo != want || grant.source != want || granted != (want != "") {
 			t.Errorf("from=%q replyTo=%q grant=%q granted=%v, want caller %q", mail[0].From, mail[0].ReplyTo, grant.source, granted, want)
 		}
+		if granted && (grant.messageID == "" || grant.messageID != mail[0].ID) {
+			t.Error("first-message grant must match this recipient's mail")
+		}
 	}
 	args := fmt.Sprintf(`{"action":"create","group":"test","message":"fixture",
 		"sessions":[{"title":"one","purpose":"one"},{"title":"two","purpose":"two"}],

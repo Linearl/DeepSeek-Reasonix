@@ -290,7 +290,7 @@ func (p *sessionCollabPump) deliverToTarget(target sessionCollabTarget, pass *co
 		// Task 225: a settled delivery binds the target's approval prompts to
 		// this sender for the grant window — the task-source registration the
 		// cascade delegate resolves later.
-		OnDelivered:      func(msg sessioncollab.MailMessage) { registerCascadeGrant(msg.To, msg.From) },
+		OnDelivered:      func(msg sessioncollab.MailMessage) { registerCascadeGrant(msg.To, msg.From, msg.ID) },
 		RefreshAdmission: policy.refresh,
 		TopicLabel:       target.topicID,
 	})

@@ -94,11 +94,16 @@ func (c *Controller) inboxTurnContext(ctx context.Context, env sessioninbox.Prom
 	ctx = c.withTurnFormat(ctx, strings.TrimSpace(env.Format))
 	path := c.SessionPath()
 	source, ok := strings.CutPrefix(env.Source, "collab:")
+	sender := approvalSource{contact: source, messageID: env.CollabMsgID}
 	if !ok || strings.TrimSpace(source) == "" || strings.TrimSpace(env.CollabMsgID) == "" ||
 		env.CollabMailTo == "" || env.CollabMailTo == source || env.CollabMailTo != agent.SessionContactID(path) {
-		source = ""
+		sender = approvalSource{}
+	} else if len(mergedMemberIDsFromExtra(env.Extra)) > 1 {
+		// A single grant cannot cover a batch. Keep its delegated status
+		// so the unattended fallback cannot self-approve it.
+		sender.messageID = ""
 	}
-	ctx = context.WithValue(ctx, approvalSourceKey{c, path}, source)
+	ctx = context.WithValue(ctx, approvalSourceKey{c, path}, sender)
 	c.mu.Lock()
 	if c.cascadeTurn != nil && c.cascadeTurn.Done() == ctx.Done() {
 		c.cascadeTurn = ctx

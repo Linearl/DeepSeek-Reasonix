@@ -64,7 +64,8 @@ func TestApprovalDispatchCurrentTurn(t *testing.T) {
 	panel := &askProbeSink{autoAnswers: []event.AskAnswer{{Selected: []string{"Allow"}}}}
 	parent := activeApprovalResponder(t, panel)
 	hops := func() int { n, _ := panel.counts(); return n }
-	c.onCascadeDelegate = func(string) (agent.Asker, string, bool) { return parent, "src-contact", true }
+	grant := CascadeGrant{Controller: parent, MessageID: "m1", Generation: 1}
+	c.onCascadeDelegate = func(string) (agent.Asker, string, bool) { return grant, "src-contact", true }
 	c.onCascadeSourceCapability = func(string) *CascadeSource { return cascadeStubSource() }
 	start := func(req InboxRequest) {
 		t.Helper()
@@ -90,15 +91,18 @@ func TestApprovalDispatchCurrentTurn(t *testing.T) {
 	}
 	// The source is still live, and its grant still resolves throughout the following turns.
 	for _, tc := range []struct {
-		name string
-		req  InboxRequest
+		name    string
+		req     InboxRequest
+		grantID string
 	}{
-		{"manual", InboxRequest{}},
-		{"queued", InboxRequest{Source: "desktop"}},
-		{"unproven", InboxRequest{Source: delegated.Source}},
-		{"other sender", InboxRequest{Source: "collab:another", CollabMailTo: target, CollabMsgID: "m2"}},
-		{"other recipient", InboxRequest{Source: delegated.Source, CollabMailTo: "other", CollabMsgID: "m3"}},
+		{"manual", InboxRequest{}, "m1"},
+		{"queued", InboxRequest{Source: "desktop"}, "m1"},
+		{"unproven", InboxRequest{Source: delegated.Source}, "m1"},
+		{"other sender", InboxRequest{Source: "collab:another", CollabMailTo: target, CollabMsgID: "m2"}, "m2"},
+		{"other recipient", InboxRequest{Source: delegated.Source, CollabMailTo: "other", CollabMsgID: "m3"}, "m3"},
+		{"other message", InboxRequest{Source: delegated.Source, CollabMailTo: target, CollabMsgID: "m6"}, "m1"},
 	} {
+		grant.MessageID = tc.grantID
 		if tc.name == "manual" {
 			c.SubmitUserTurn("collab:src-contact", "manual")
 		} else {
@@ -122,6 +126,7 @@ func TestApprovalDispatchCurrentTurn(t *testing.T) {
 		waitIdle(t, c)
 	}
 	delegated.CollabMsgID = "m4"
+	grant.MessageID, grant.Generation = delegated.CollabMsgID, 2
 	start(delegated)
 	if err := waitForValue(t, "async dispatch", result); err != nil || executed.Load() != 2 || hops() != 2 {
 		t.Fatalf("async dispatch: err=%v executions=%d hops=%d", err, executed.Load(), hops())
@@ -185,9 +190,12 @@ func TestApprovalDispatchSourceScreen(t *testing.T) {
 }
 
 func TestApprovalDispatchMerged(t *testing.T) {
+	enableCascadeApproval(t)
 	dir := t.TempDir()
-	c := New(Options{SessionDir: dir, SessionPath: filepath.Join(dir, "child.jsonl"), Sink: event.Discard})
+	c := New(Options{SessionDir: dir, SessionPath: filepath.Join(dir, "child.jsonl"), Sink: event.Discard, ApprovalTier: ApprovalTierParent})
 	t.Cleanup(c.Close)
+	stub := &cascadeStubAsker{answers: []event.AskAnswer{{QuestionID: "approval-write_file", Selected: []string{"Allow"}}}}
+	wireCascadeStub(c, stub)
 	target, err := agent.EnsureContactID(c.SessionPath())
 	if err != nil {
 		t.Fatal(err)
@@ -205,8 +213,14 @@ func TestApprovalDispatchMerged(t *testing.T) {
 		merged := mergeInboxEnvelope([]sessioninbox.InboxItemMeta{{ID: "a", Source: first.Source}, {ID: "b", Source: second.Source}},
 			[]sessioninbox.PromptEnvelope{first, second}, CollabInboxMergeAll)
 		ctx := c.inboxTurnContext(context.Background(), merged)
-		if got, _ := ctx.Value(approvalSourceKey{c, c.SessionPath()}).(string); got != tc.want {
-			t.Fatalf("merged with %q: approval source = %q, want %q", tc.source, got, tc.want)
+		if got := c.approvalSender(ctx, c.SessionPath()); got.contact != tc.want || got.messageID != "" {
+			t.Fatalf("merged with %q: approval source = %+v, want only contact %q", tc.source, got, tc.want)
+		}
+		if tc.source == first.Source {
+			reply, decided := c.reviewUnattendedApproval(ctx, "write_file", "sample", "", nil)
+			if !decided || reply.allow || stub.calls.Load() != 0 {
+				t.Fatal("a single grant must not authorize other messages in a merged turn")
+			}
 		}
 	}
 }
@@ -377,8 +391,9 @@ func TestApprovalDispatchPerHop(t *testing.T) {
 	ancestor := activeApprovalResponder(t, ancestorPanel)
 	asks := func() int { n, _ := ancestorPanel.counts(); return n }
 	middle.onCascadeSourceCapability = func(string) *CascadeSource { return cascadeStubSource() }
+	messageID := "m1"
 	middle.onCascadeDelegate = func(string) (agent.Asker, string, bool) {
-		grant := CascadeGrant{Controller: ancestor, Generation: 1}
+		grant := CascadeGrant{Controller: ancestor, MessageID: messageID, Generation: 1}
 		if asks() >= 2 {
 			grant.Generation = 2
 		}
@@ -386,7 +401,9 @@ func TestApprovalDispatchPerHop(t *testing.T) {
 	}
 	child := cascadeAskFixture(t, nil)
 	t.Cleanup(child.Close)
-	child.onCascadeDelegate = func(string) (agent.Asker, string, bool) { return middle, "middle", true }
+	child.onCascadeDelegate = func(string) (agent.Asker, string, bool) {
+		return CascadeGrant{Controller: middle, MessageID: "test-message", Generation: 1}, "middle", true
+	}
 	ctx := delegatedApprovalContext(context.Background(), child, "middle")
 	receipt, err := middle.TryEnqueueFollowup(InboxRequest{
 		Submit: "delegated", Source: "collab:src-contact", CollabMailTo: target, CollabMsgID: "m1",
@@ -403,13 +420,19 @@ func TestApprovalDispatchPerHop(t *testing.T) {
 	if n, _ := panel.counts(); err != nil || allow || asks() != 2 || n != 1 {
 		t.Fatalf("renewed second hop: allow=%v err=%v ancestor=%d middle=%d", allow, err, asks(), n)
 	}
+	messageID = "test-message"
+	_, allow, err = child.askApprovalSource(ctx, "write_file", "overwrite sample", "", nil)
+	if n, _ := panel.counts(); err != nil || allow || asks() != 2 || n != 2 {
+		t.Fatalf("second hop borrowed child message: allow=%v err=%v ancestor=%d middle=%d", allow, err, asks(), n)
+	}
+	messageID = "m1"
 	release <- struct{}{}
 	waitIdle(t, middle)
 
 	middle.SubmitUserTurn("manual", "manual")
 	waitForSignal(t, "manual middle turn", started)
 	_, allow, err = child.askApprovalSource(ctx, "write_file", "overwrite sample", "", nil)
-	if n, _ := panel.counts(); err != nil || allow || asks() != 2 || n != 2 {
+	if n, _ := panel.counts(); err != nil || allow || asks() != 2 || n != 3 {
 		t.Fatalf("manual second hop: allow=%v err=%v ancestor=%d middle=%d", allow, err, asks(), n)
 	}
 	release <- struct{}{}
@@ -424,12 +447,17 @@ func TestApprovalDispatchQueuedIdentity(t *testing.T) {
 	c := cascadeAskFixture(t, nil)
 	t.Cleanup(c.Close)
 	ctx := delegatedApprovalContext(context.Background(), c, "parent")
-	grant := CascadeGrant{Controller: parent}
+	grant := CascadeGrant{Controller: parent, MessageID: "test-message"}
 	c.onCascadeDelegate = func(string) (agent.Asker, string, bool) { return grant, "parent", true }
 	if source, allow, _ := c.askApprovalSource(ctx, "write_file", "sample", "", nil); source != "" || allow {
 		t.Fatalf("zero generation: source=%q allow=%v", source, allow)
 	}
 	grant.Generation = 1
+	grant.MessageID = ""
+	if source, allow, _ := c.askApprovalSource(ctx, "write_file", "sample", "", nil); source != "" || allow {
+		t.Fatalf("missing grant message: source=%q allow=%v", source, allow)
+	}
+	grant.MessageID = "test-message"
 	parent.approval.promptMu.Lock()
 	done := make(chan error, 1)
 	go func() {
