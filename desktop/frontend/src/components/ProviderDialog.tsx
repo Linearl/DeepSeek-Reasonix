@@ -16,7 +16,7 @@ export function ProviderDialog({ title, children, onClose, wide }: { title: stri
   useLayoutEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     ref.current?.querySelector<HTMLElement>("input:not(:disabled), select:not(:disabled)")?.focus();
-    return () => { if (previous?.isConnected) previous.focus(); };
+    return () => { if (previous?.isConnected) previous.focus({ preventScroll: true }); };
   }, []);
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {

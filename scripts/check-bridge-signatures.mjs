@@ -259,7 +259,9 @@ const EXPECTED_NAMESPACE_CLASS_COUNTS = {
   // tl2370: CompactionRunStats（分段压缩进度卡统计 wire 类）event 6→7 /
   // eventwire 41→42（2 个命名空间各 +1；build r3 门禁拦=并入未同笔）
   control: 3, desktopremote: 22, event: 7, eventwire: 42, evidence: 1,
-  heartbeat: 5, homemigrate: 1,
+  // tl2554: heartbeat adds TaskRef, TaskDetail and TaskUpdate. The event and
+  // history projections share provider.HeartbeatReceipt.
+  heartbeat: 8, homemigrate: 1,
   // main 251 = 246 + 5（tl2159 详情弹窗/写通道 wire 类：TasklistTaskDetail/
   // TasklistTimelineEntry/TasklistTaskSaveRequest/TasklistTaskSaveResult/
   // TasklistWriteProbe——同笔 regen+登记，包147 判例 wire 类型变化必随件并账）
@@ -270,7 +272,7 @@ const EXPECTED_NAMESPACE_CLASS_COUNTS = {
   // main 256 = 255 + 1（tl2573 对话本地链接目标 wire 类：LocalLinkTargetView）
   // main 255 = 256 - 1（tl2595 运行中编辑重发退役：EditAndResendView wire 类
   // 随 App.EditAndResendForTab 桥接删除而消亡——删除同笔登记，计数随件下调）
-  main: 255, open: 2, plugin: 1, pluginpkg: 1, projectiondb: 1, provider: 15,
+  main: 255, open: 2, plugin: 1, pluginpkg: 1, projectiondb: 1, provider: 16,
   session: 28, settingsview: 31, stats: 3, tabcore: 18, taskcatalog: 2,
   taskmonitor: 4, theme: 10, turnevent: 1, window: 1, workflow: 12, worktree: 6,
 };

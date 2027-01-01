@@ -7,6 +7,7 @@
 // "expanded"), and preference switches applying to folds already on screen.
 
 import { isHostRecoveryGuidance } from "./hostRecoverySteer";
+import { collectHeartbeatCard, type TaskCardReceipt } from "./heartbeatReceipt";
 import { reportFrontendLog } from "./frontendLog";
 import { stableStringHash } from "./stableStringHash";
 import { computeDateSeparators, dateSeparatorRowKey, type DateSeparatorAnchor } from "./transcriptDateSeparators";
@@ -52,7 +53,7 @@ export const NO_LIVE: TranscriptLiveFlags = { hasAnswerText: false, hasReasoning
 
 export type TurnDisplayParts = {
   processItems: Item[];
-  outsideItems: Array<NoticeItem | AssistantItem | ExtensionItem>;
+  outsideItems: Array<NoticeItem | AssistantItem | ExtensionItem | { kind: "heartbeat"; id: string; receipt: TaskCardReceipt }>;
 };
 
 function assistantHasVisibleAnswer(item: AssistantItem, live: TranscriptLiveFlags): boolean {
@@ -60,23 +61,13 @@ function assistantHasVisibleAnswer(item: AssistantItem, live: TranscriptLiveFlag
   return live.id === item.id && live.hasAnswerText;
 }
 
-// Splits a turn by channel, not by position: reasoning, tools, phases, info
-// notices, and compaction cards are process material and fold; every assistant
-// message with answer text is model output addressed to the user and stays
-// outside the fold. Warnings must survive the fold auto-closing on completion,
-// and steers are the user's own words — neither belongs to the model's work
-// process.
-//
-// The turn is returned as ordered segments so the conversation keeps its real
-// timeline: process that ran after an answer or steer opens a new segment
-// (and thus a new fold) instead of being pulled ahead of it. Warn notices and
-// delivery status cards stay visible but do not split the fold — a mid-turn
-// warning is not a conversational boundary, and a delivery pause must keep its
-// continue action reachable instead of collapsing with the process items.
+// Answers and steers split the process timeline. Warnings and actionable
+// receipts stay outside the fold without starting a new segment.
 export function partitionTurnItems(items: readonly Item[], live: TranscriptLiveFlags = NO_LIVE): TurnDisplayParts[] {
   const segments: TurnDisplayParts[] = [];
   let current: TurnDisplayParts = { processItems: [], outsideItems: [] };
   let currentHasConversation = false;
+  let cards: Map<string, TaskCardReceipt> | undefined;
   const results: NoticeItem[] = [];
   const flushSegment = () => {
     if (current.processItems.length === 0 && current.outsideItems.length === 0) return;
@@ -109,28 +100,21 @@ export function partitionTurnItems(items: readonly Item[], live: TranscriptLiveF
       continue;
     }
     if (item.kind === "extension") {
-      // Extension cards carry their own actions and progress — keep them
-      // visible like warnings instead of folding them into the process
-      // collapse, but never treat them as a conversational boundary.
       current.outsideItems.push(item);
       continue;
     }
     if (item.kind !== "assistant") {
-      // tl1701: a compaction card that FOLLOWS the turn's completion stats in
-      // items is a post-turn anchor (tl1669 同步语义：压缩在回合结束后触发，
-      // 统计块先挂、压缩后跑). The stats block must stay ABOVE the card it
-      // postdates: flush the held completion notices into their own segment
-      // here instead of hoisting them past the card to the turn tail — the
-      // hoist rendered the running「正在压缩对话…」card above the stats
-      // (20261119 现场：进度条插在本轮结果统计块上方). A card that PRECEDES
-      // the stats in items (mid-turn pressure compaction) keeps the hoist —
-      // the stats genuinely postdate that pass, chronology preserved both ways.
+      // tl1701: keep completion stats above post-turn compaction, and below mid-turn compaction.
       if (item.kind === "compaction" && results.length > 0) {
         current.outsideItems.push(...results);
         results.length = 0;
         flushSegment();
       }
       pushProcess(item);
+      if (item.kind === "tool" && item.heartbeatReceipt) {
+        const receipt = collectHeartbeatCard(cards ??= new Map(), item);
+        if (receipt) current.outsideItems.push({ kind: "heartbeat", id: receipt.callId, receipt });
+      }
       continue;
     }
     const hasReasoning = Boolean(item.reasoning || (live.id === item.id && live.hasReasoning));
@@ -595,6 +579,7 @@ type TranscriptRowContent =
   | { kind: "answer"; key: string; item: AssistantItem }
   | { kind: "notice"; key: string; item: NoticeItem }
   | { kind: "extension"; key: string; item: ExtensionItem }
+  | { kind: "heartbeat"; key: string; receipt: TaskCardReceipt }
   // tl1590-P2：turn 可空。挂载与 turn 解耦后，会话有 checkpoint 但该回合拿
   // 不到权威 checkpointTurn（tl1571 fail-closed：边界失配/控制器重建后旧编号
   // 域不可信）的 settle 回合也挂载本行——turn 为空时 TurnActions 的 canAct
@@ -716,6 +701,8 @@ function computeRowMeasurementVersion(row: TranscriptRow): string {
     // day identity anyway so a different day can never inherit a stale height.
     case "date-separator":
       return `1:${row.dayKey}:${row.atMs}`;
+    case "heartbeat":
+      return hashGeometryParts([JSON.stringify(row.receipt)]);
     case "process-header":
       return measurementVersionForItems(row.segment.processItems);
     case "tool-batch":
@@ -921,6 +908,7 @@ const turnActionsMountDiag = new Map<string, string>();
 export function buildTranscriptRowBlocks(models: readonly TurnModel[], options: BuildRowsOptions): TimelineBlock[] {
   const reversedBlocks: TimelineBlock[] = [];
   const usedKeys = new Set<string>();
+  let heartbeatCalls: Set<string> | undefined;
   // tl2272: one forward pass over the chronological models decides which turn
   // opens a new local day; the reversed build loop reads the decision by index.
   const dateSeparators = computeDateSeparators(models);
@@ -980,7 +968,12 @@ export function buildTranscriptRowBlocks(models: readonly TurnModel[], options: 
         }
       }
       for (const item of segment.outsideItems) {
-        if (item.kind === "extension") {
+        if (item.kind === "heartbeat") {
+          const key = `heartbeat:${item.receipt.callId}`;
+          if ((heartbeatCalls ??= new Set()).has(key)) continue;
+          heartbeatCalls.add(key);
+          modelRows.push({ kind: "heartbeat", key, receipt: item.receipt, layoutVariant: "text-flow" });
+        } else if (item.kind === "extension") {
           modelRows.push({ kind: "extension", key: `x:${item.id}`, item, layoutVariant: "text-flow" });
         } else if (item.kind === "notice") {
           modelRows.push({ kind: "notice", key: `n:${item.id}`, item, layoutVariant: "text-flow" });

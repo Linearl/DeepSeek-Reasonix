@@ -32,6 +32,7 @@
 // state); useController dispatches projections into per-tab reducer state.
 import { asArray } from "./array";
 import { historicalResultNotice } from "./completionResultState";
+import { historyHeartbeatReceipt } from "./heartbeatReceipt";
 import { app } from "./bridge";
 import { noteHistoryPage, registerTranscriptCacheDiagnostics } from "./sessionDiagnostics";
 import { noteEviction, noteResidentBudgetOver } from "./sessionMonitor";
@@ -296,9 +297,7 @@ function convertRecord(
       serverSearch: m.serverSearch,
     }));
     const toolCalls = m.toolCalls ?? [];
-    // Positional scan cursor: id-less calls consume the following unconsumed
-    // id-less tool rows in order, stopping at the first non-tool record —
-    // the same run positionalToolResults walks in the single-shot pass.
+    // Positional matches mirror the single-shot pass, but cannot authorize a receipt.
     let scan = (view.indexOf.get(rec.entryId) ?? -1) + 1;
     for (let callIndex = 0; callIndex < toolCalls.length; callIndex += 1) {
       const tc = toolCalls[callIndex];
@@ -346,6 +345,7 @@ function convertRecord(
         resolvedName: tc.resolvedName,
         capabilityId: tc.capabilityId,
         status: result ? (error ? "error" : "done") : "stopped",
+        heartbeatReceipt: historyHeartbeatReceipt(tc, result),
         output,
         error,
         dataArchived: archived || undefined,

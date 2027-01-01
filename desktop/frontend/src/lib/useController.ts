@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { asArray } from "./array";
 import { createControllerModelCommands } from "./controllerModelCommands";
 import { compactArchivedToolItems } from "./archivedToolItems";
+import { historyHeartbeatReceipt, liveHeartbeatReceipt, type HeartbeatReceipt } from "./heartbeatReceipt";
 import { addBreadcrumb } from "./breadcrumbs";
 import { app, onEffortApplying, onEffortSettled, onEvent, onModelApplying, onReady, onRuntimeRebuilt, onTabMeta, onTabsRestored, onTopicActivation } from "./bridge";
 import { clearEffortApplying, handleEffortApplyingEvent, handleEffortSettledEvent } from "../store/effortApplying";
@@ -926,6 +927,7 @@ export type Item =
       resolvedName?: string;
       capabilityId?: string; subagentOutcome?: import("./subagentOutcome").SubagentOutcome;
       status: ToolStatus;
+      heartbeatReceipt?: HeartbeatReceipt;
       output?: string; searchSources?: SearchSource[]; searchSourcesStatus?: "available" | "not_provided"; searchSummary?: string; // display-only provider search results; replay data stays in output/serverSearch
       error?: string;
       truncated?: boolean;
@@ -1759,7 +1761,7 @@ export function selectTabStateLruEvictions(
 // tl2430：页面到达五通道的发送面过户判定在 ./refSendFace（repolint file-size
 // 基线纪律：本文件已超限，净增行数即红；helper 独立成模块后本文件净减行）。
 
-export function historyMessagesToItems(messages: HistoryMessage[], idPrefix: string, startSeq = 0): { items: Item[]; seq: number } {
+export function historyMessagesToItems(messages: HistoryMessage[], idPrefix: string, startSeq = 0, remote = false): { items: Item[]; seq: number } {
   const resultByID = new Map<string, HistoryMessage>();
   for (const m of messages) {
     if (m.role === "tool" && m.toolCallId && !resultByID.has(m.toolCallId)) {
@@ -1914,6 +1916,7 @@ export function historyMessagesToItems(messages: HistoryMessage[], idPrefix: str
           resolvedName: tc.resolvedName,
           capabilityId: tc.capabilityId,
           status: result ? (error ? "error" : "done") : "stopped",
+          heartbeatReceipt: remote ? undefined : historyHeartbeatReceipt(tc, result),
           output,
           error,
           dataArchived: archived || undefined,
@@ -2970,6 +2973,8 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
             readOnly: t.readOnly,
             resolvedName: t.resolvedName ?? existing.resolvedName,
             capabilityId: t.capabilityId ?? existing.capabilityId,
+            heartbeatReceipt: e.kind === "tool_result" && !preserveToolPayloads && !s.meta?.remote && status === "done"
+              ? liveHeartbeatReceipt(existing, t) : undefined,
             status,
             output: t.output,
             error: t.err,
@@ -4112,7 +4117,7 @@ function reduceState(s: State, a: Action): State {
     case "message_action_start": return { ...s, messageAction: a.action };
     case "message_action_done": return { ...s, messageAction: undefined };
     case "history": {
-      const { items, seq } = historyMessagesToItems(a.messages, "h", s.seq);
+      const { items, seq } = historyMessagesToItems(a.messages, "h", s.seq, Boolean(a.remote || s.meta?.remote));
       // tl2102: hydration rebuild must not mount the running turn's partial
       // result card — same last-user-boundary judgment as turn_started.
       const rebuilt = stripLiveCompletionNotices(items, s.running || s.turnActive || s.live !== undefined);

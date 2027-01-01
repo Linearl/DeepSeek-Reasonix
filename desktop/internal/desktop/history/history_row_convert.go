@@ -257,6 +257,7 @@ func historyMessageRow(m provider.Message, content string, checkpointTurn *int, 
 		hm.ToolCallID = m.ToolCallID
 		hm.ToolName = m.Name
 		hm.Content, hm.ToolResultArchived, hm.ToolResultError = ToolResultContent(m.Content, m.ToolCallID != "")
+		hm.HeartbeatReceipt = m.HeartbeatReceipt.Confirmed(m.ToolCallID, m.Name, m.ToolRunState)
 		hm.Execution = m.ToolExecution
 	}
 	hasVisibleLocalContent := strings.TrimSpace(hm.Content) != "" || strings.TrimSpace(hm.Reasoning) != "" || len(hm.ToolCalls) > 0 || (!m.LocalOnly && m.Role == provider.RoleTool)

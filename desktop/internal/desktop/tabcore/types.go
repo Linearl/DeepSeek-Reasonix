@@ -24,8 +24,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"reasonix/desktop/internal/desktop/appruntime"
 	"reasonix/desktop/internal/desktop/applog"
+	"reasonix/desktop/internal/desktop/appruntime"
 	"reasonix/desktop/internal/desktop/silenttrace"
 	"reasonix/internal/agent"
 	"reasonix/internal/fileutil"
@@ -2156,6 +2156,8 @@ type HistoryMessage struct {
 	ToolName           string                    `json:"toolName,omitempty"`
 	ToolResultArchived bool                      `json:"toolResultArchived,omitempty"`
 	ToolResultError    string                    `json:"toolResultError,omitempty"`
+	// Structured local evidence survives output archival.
+	HeartbeatReceipt *provider.HeartbeatReceipt `json:"heartbeatReceipt,omitempty"`
 	// Execution is local shell metadata restored onto ToolCards after history
 	// reload. Omitted when absent so older frontends ignore it safely.
 	Execution *provider.ToolExecution `json:"execution,omitempty"`
@@ -2472,9 +2474,9 @@ type TurnTraceRecord struct {
 
 	// GoCounted（tl1980）：本回合的 Go 摘要已并入进程级趋势累计面——重复
 	// TurnDone（tl1979r2 双落形态）不重复计趋势。不进 telemetry 快照。
-	GoCounted bool `json:"-"`
-	FenceDrops   int64 `json:"fenceDrops,omitempty"`   // stream-fence 丢弃
-	ReplaySkips  int64 `json:"replaySkips,omitempty"`  // replay 已渲染跳过
+	GoCounted   bool  `json:"-"`
+	FenceDrops  int64 `json:"fenceDrops,omitempty"`  // stream-fence 丢弃
+	ReplaySkips int64 `json:"replaySkips,omitempty"` // replay 已渲染跳过
 }
 
 type DesktopTabsFile struct {
@@ -2883,6 +2885,8 @@ func RecordHistoryDisplayEvent(buffer *DisplayTurnBuffer, e event.Event) {
 			ToolName:        toolName,
 			Content:         display,
 			ToolResultError: errPreview,
+
+			HeartbeatReceipt: e.Tool.HeartbeatReceipt.Confirmed(callID, toolName, e.Tool.RunState),
 		}})
 	case event.Notice:
 		// tl1923: transient notices are live-only — the live wire event already
@@ -2983,6 +2987,7 @@ func displayEventFromEnvelope(envelope turnevent.Envelope) (event.Event, bool) {
 	e.Code = w.Code
 	if w.Tool != nil {
 		e.Tool = event.Tool{
+			RunState: w.Tool.RunState, HeartbeatReceipt: w.Tool.HeartbeatReceipt,
 			ID: w.Tool.ID, Name: w.Tool.Name, Args: w.Tool.Args, ResolvedName: w.Tool.ResolvedName,
 			CapabilityID: w.Tool.CapabilityID, Output: w.Tool.Output, Err: w.Tool.Err,
 			ReadOnly: w.Tool.ReadOnly, Truncated: w.Tool.Truncated, DurationMs: w.Tool.DurationMs,

@@ -204,6 +204,10 @@ func (a managerAdapter) UpsertTask(req builtin.HeartbeatUpsertRequest) (builtin.
 	kind, parsed, _ := ClassifyInterval(edited.Interval) // already validated above
 	return builtin.HeartbeatUpsertResult{
 		TaskID:         edited.ID,
+		Title:          edited.Title,
+		Interval:       edited.Interval,
+		Enabled:        edited.Enabled,
+		CreatedAt:      edited.CreatedAt,
 		Created:        created,
 		Revision:       latest.Cfg.Revision,
 		ParsedInterval: parsed,
@@ -275,6 +279,7 @@ func (e *HeartbeatEngine) setEnabledLocked(req builtin.HeartbeatSetEnabledReques
 	next, hint := NextRunAt(tasks[idx], time.Now())
 	return builtin.HeartbeatSetEnabledResult{
 		TaskID:      tasks[idx].ID,
+		CreatedAt:   tasks[idx].CreatedAt,
 		Enabled:     tasks[idx].Enabled,
 		Revision:    latest.Cfg.Revision,
 		NextRunAt:   UnixMilliOrZero(next),
