@@ -417,12 +417,37 @@ type servepoolSettings struct {
 }
 
 func loadServePoolSettings() servepoolSettings {
+	return readServePoolSettings(servepoolSettingsPath())
+}
+
+// Older settings omit this field. Once present, only a single explicit
+// false permits access. Decode siblings even if the policy is malformed.
+type planUsageDenyField struct {
+	seen, denied bool
+}
+
+func (d *planUsageDenyField) UnmarshalJSON(raw []byte) error {
+	d.denied = d.seen || string(raw) != "false"
+	d.seen = true
+	return nil
+}
+
+func readServePoolSettings(path string) servepoolSettings {
 	var s servepoolSettings
-	b, err := os.ReadFile(servepoolSettingsPath())
-	if err != nil {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
 		return s
 	}
-	_ = json.Unmarshal(b, &s)
+	wire := &struct {
+		*servepoolSettings
+		Deny planUsageDenyField `json:"deny_plan_usage"`
+	}{servepoolSettings: &s}
+	if err != nil || json.Unmarshal(b, &wire) != nil || wire == nil {
+		slog.Warn("servepool: invalid gateway settings, plan usage disabled")
+		s.DenyPlanUsage = true
+		return s
+	}
+	s.DenyPlanUsage = wire.Deny.denied
 	return s
 }
 
