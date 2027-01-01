@@ -889,8 +889,11 @@ func (s *Session) checkSnapshotWrite(path string, next []provider.Message, nextD
 		// extending snapshot reaches the rawMessages fallback, whose
 		// classification against raw is chain-safe).
 		if exactAppend && !contentUnchanged && len(existing) < len(next) && !current.eventLogDamaged && !repairPending && !current.normalizedViewOnly {
-			decision.appendOnly = true
-			decision.appendFrom = len(existing)
+			// tl2616: owned rewrites reuse the append event only via the strict gate.
+			if appendReusePermitted(path, next, existing, allowOwnedRewrite) {
+				decision.appendOnly = true
+				decision.appendFrom = len(existing)
+			}
 		}
 		return decision, nil
 	}

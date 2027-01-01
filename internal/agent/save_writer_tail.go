@@ -12,7 +12,17 @@ import (
 // classifySnapshotWrite decides the write shape for a save. Writer-bound
 // sessions try the event-log-tail CAS first and only fall back to a full
 // disk classification when that tail no longer matches this writer's baseline.
-func (s *Session) classifySnapshotWrite(path string, next []provider.Message, nextDigest [sha256.Size]byte, nextVersion uint64, allowOwnedRewrite bool) (snapshotWriteDecision, error) {
+//
+// tl2616 写侧复用（调研报告 §3 步骤 3）：rewrite 保存若只是放宽口径下的纯追
+// 加候选，不再进尾 CAS 捷径——旧捷径在任何前缀比较之前就选定整份 replace，
+// 把旧消息连同一批内嵌图整轮重带（抽样 9 条此类 replace 累计 33.8MB，新增
+// 载荷约 41KB）。候选改走全量磁盘分类器，由它对刚读出的磁盘转写做严格一致
+// 判定后授予 append。真改写（前缀扫描早早失败）与 rewrite-compact（必须整
+// 份重写以抹除旧字节）保持原捷径，不多付一次全量读盘。
+func (s *Session) classifySnapshotWrite(path string, next []provider.Message, nextDigest [sha256.Size]byte, nextVersion uint64, allowOwnedRewrite bool, mode sessionSaveMode) (snapshotWriteDecision, error) {
+	if mode == sessionSaveRewrite && s.ownedRewriteAppendCandidate(path, next, nextDigest) {
+		return s.checkSnapshotWrite(path, next, nextDigest, nextVersion, true)
+	}
 	if decision, ok := s.writerTailDecision(path, next, nextDigest, allowOwnedRewrite); ok {
 		return decision, nil
 	}
