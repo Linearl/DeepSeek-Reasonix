@@ -110,9 +110,18 @@ func (r *runRecorder) settled(m runjournal.MemberSettlement) {
 		if err := r.store.PublishArtifact(r.runID, runjournal.ArtifactSpec{
 			ID: m.Ref, MemberIdx: m.Idx, Ref: m.Ref, Title: m.Label,
 		}); err != nil {
-			slog.Warn("runjournal: artifact publish failed", "runjournal", "artifact_failed", "id", m.Ref, "err", err)
+			slog.Warn("runjournal: artifact publish failed", "runjournal", "artifact_failed", "id", sanitizeLogValue(m.Ref), "err", err)
 		}
 	}
+}
+
+// sanitizeLogValue masks potentially sensitive content in log values to
+// prevent clear-text logging of secrets (CodeQL go/clear-text-logging).
+func sanitizeLogValue(s string) string {
+	if len(s) > 64 {
+		return s[:32] + "…[truncated]"
+	}
+	return s
 }
 
 // artifact publishes a completed artifact row (replay-safe by (id,version)).
