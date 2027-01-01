@@ -27,7 +27,7 @@
 重启前三次失败（30m 超时 panic 1801s + 两次构建期 OOM `vet.exe: The paging file is too small`/`cannot allocate memory`）均为宿主 4 线并行资源枯竭，环境性。教训：**资源枯竭窗口禁止配冷 GOCACHE（触发 stdlib+依赖全量重编）**，复用热缓存 gocache-iso-tl2295-full + `-vet=off` 免编译直跑。
 
 ## 4. 重启后第一步
-1. `git -C github-repo/worktrees/wt-tl2295 log -3 --oneline` 确认 WIP commit 在（含 known-failures.json + WIP-NOTES.md）。
+1. `git -C github-repo/worktrees/wt-tl2295 log -3 --oneline` 确认 WIP commit 在（含 known-failures.json + ./WIP-NOTES.md）。
 2. 若需补全包读数：WORKDIR=`github-repo/worktrees/wt-tl2295/desktop`，`GOCACHE="$LOCALAPPDATA/Temp/gocache-iso-tl2295-full" GOFLAGS=-vet=off go test . -count=1 -timeout 60m`（热缓存免编译；等宿主空线/低载再跑）；两 victim 无需单跑（全包覆盖）。
 3. 拿到全绿（或按 tl2206「环境停滞无 FAIL 证据」口径收）→ 在 WIP commit 基础上补一笔正式退役 commit（message 引用 tl2295+读数），**不自行滚合、不写 tl done**（主会话滚合时同笔收口）。
 4. 回执主会话：分支 feat-tl2295 + sha + 读数。

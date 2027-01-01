@@ -3,7 +3,7 @@
 - 分支：`fix-tl2360`（工作树 `github-repo/worktrees/wt-tl2360`）
 - 基点：`dbc8124916`（main-v2-stable @ 2026-12-22；任务书行号基准 0534d13562 已过时，符号以最新代码核对无误）
 - 提交：`49030c4cef`（5 files changed, 293 insertions(+), 15 deletions(-)）
-- 注：根目录 `DELIVERY.md` 为 tl2413 已入库历史回执，本件说明另立文件，不覆盖。
+- 注：归档目录 `./DELIVERY.md` 为 tl2413 已入库历史回执，本件说明另立文件，不覆盖。
 
 ## 根因（一句话）
 
