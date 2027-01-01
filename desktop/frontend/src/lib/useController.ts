@@ -82,6 +82,7 @@ import { HISTORY_AUTO_RETRY_LIMIT, runBoundedAutoRetry } from "./historyAutoRetr
 import { isHostRecoveryGuidance } from "./hostRecoverySteer";
 import { activeTabHydrationPlan, callerSkipOwesFreshnessGate, canAdoptUnboundLiveSurface, countSameIdDuplicates, duplicateLiveItemIds, explainReusableCache, fillChunkStartTurn, fingerprintMatchesMeta, hasResidentSnapshotForEmptySurface, hasReusableCachedTranscript, HISTORY_FILL_CHUNK_ITEMS, HISTORY_TAIL_FIRST_TURNS, hydratedHistoryApplyMode, isStaleResidentProjection, openTopicCache, planHistoryFillChunks, projectionNewerThanResident, residentPageHeavy, residentSurfaceFresh, retainedLiveTail, sameSessionHydrateIdentity, sameSessionPlaceholderItems, sessionChangedReloadNeeded, shouldPreferResidentHistory, type HydrateSurfacePolicy } from "./hydrateHistoryApply";
 import { effectiveMaxResidentSessions } from "./resourceBudgets";
+import { canReleaseTabState, protectedRuntimeTabs } from "./tabStateEviction";
 import { prefetchMruTabs, type PrefetchCandidate } from "./transcriptPrefetch";
 import { hydrateIdentityCurrent, olderSessionGeneration, sameGeneration, sessionRefresh } from "./sessionIdentity";
 import { historyPageRequestBudget } from "./historyPaging";
@@ -4662,7 +4663,7 @@ export function reportStageTiming(tabId: string, stage: string, ms: number): voi
   noteStageTiming(tabId, stage, roundedMs);
 }
 
-export function useController() {
+export function useController(secondaryTabId?: string | null) {
   const statesRef = useRef<TabStates>(new Map());
   const liveListenersByTabRef = useRef(new Map<string, Set<() => void>>());
   const balanceRefreshSeqByTab = useRef(new Map<string, number>());
@@ -4705,9 +4706,7 @@ export function useController() {
   // 赖「下一条放行事件暴露缺口」的被动假设（promote 重建/身份搬迁后后续事
   // 件可能全部 seq-less，缺口永不暴露）。prompt 卡片无 seq 不进本表。
   const fencedContentSeqByTab = useRef(new Map<string, number>());
-  // Task 161: activation recency for the LRU tab-state prune. Bumped on every
-  // tab switch/activation so commitSingleSurfaceNavigation keeps the newest
-  // maxCachedTabs states and releases only the oldest beyond the limit.
+  // Activation recency for the tab-state LRU.
   const tabLastActiveAt = useRef(new Map<string, number>());
   // Indirection so dispatchRuntimeStatusForTab (defined above reconcileTabRuntime)
   // can schedule an authoritative refetch after it rejects a stale snapshot.
@@ -8529,7 +8528,7 @@ export function useController() {
     addBreadcrumb("tab.switch", `click ${tabId}`);
     setActiveTabId(tabId);
     activeTabIdRef.current = tabId;
-    tabLastActiveAt.current.set(tabId, Date.now());
+    tabLastActiveAt.current.set(tabId, performance.now());
     // Task 123 (S5): warm the most-recently-used other tabs so returning to one
     // of them is served from the store. Fire-and-forget on purpose: a warm-up
     // must never delay the switch it rides on, and the budget guard inside
@@ -8836,7 +8835,7 @@ export function useController() {
     setActiveTabId(meta.id);
     activeTabIdRef.current = meta.id;
     confirmBackendActiveTab(meta.id);
-    tabLastActiveAt.current.set(meta.id, Date.now());
+    tabLastActiveAt.current.set(meta.id, performance.now());
     noteActivationStarted(pending.requestId, meta.id);
     dispatchTo(meta.id, { type: "optimistic_meta", meta: metaFromTab(meta, statesRef.current.get(meta.id)?.meta) });
     if (!sameSession) dispatchTo(meta.id, { type: "reset", tools: carry });
@@ -8928,33 +8927,30 @@ export function useController() {
   }, [beginActiveNavigation, confirmBackendActiveTab, dispatchRuntimeStatusForTab, dispatchTo, loadSessionDataForTab, monitorNavigationHydration, navigationCompletionCurrent, reassertVisibleTabAfterStaleNavigation, reconcileTabRuntime, requireRegisteredNavigationIntent, snapshotNavigationSourceTab]);
 
   const commitSingleSurfaceNavigation = useCallback((tabId: string) => {
-    if (!tabId || activeTabIdRef.current !== tabId) return false;
-    // Task 161: the blanket "delete every other tab's cached state" made each
-    // switch back a full 6.8 s transcript re-parse (desktop.log 2026-09-17:
-    // `resident items empty` veto right before the reload). Pruning is now an
-    // LRU over tab **activation** recency: the newest `maxCachedTabs` states
-    // survive (default 12; 0 = unlimited, [desktop].max_cached_tabs), only the
-    // oldest beyond that get the full release. The active tab always survives.
-    // 645b: 驱逐名单经 selectTabStateLruEvictions 生成——会被 Task-192 守卫
-    // 保留的 tab（驻留开启 + live/active pin）不再只被删掉 React state。
+    const target = statesRef.current.get(tabId);
+    if (!tabId || activeTabIdRef.current !== tabId || backendActiveTabIdRef.current !== tabId ||
+        !target?.bootHydrated || target.hydrating || target.hydrateError || target.backendActivationPending) return false;
+    tabLastActiveAt.current.set(tabId, performance.now());
+    const limit = effectiveMaxResidentSessions();
+    if (limit <= 0 || statesRef.current.size <= limit) return true;
+    const protectedTabs = protectedRuntimeTabs();
     for (const entry of selectTabStateLruEvictions(
       Array.from(statesRef.current.keys()).filter((id) => id !== tabId),
       (id) => tabLastActiveAt.current.get(id),
-      effectiveMaxResidentSessions(),
-      (id) => getTranscriptStore().shouldRetainOnSwitch(id),
+      limit,
+      (id) => id === secondaryTabId || protectedTabs.has(id) || getTranscriptStore().shouldRetainOnSwitch(id) ||
+        listedSessionIdentityByTabRef.current.get(id)?.readOnly ||
+        sessionLoadInFlight.current.has(id) || historyOlderInFlightByTab.current.has(id) ||
+        composerProfileQueueByTabRef.current.has(id) || !canReleaseTabState(statesRef.current.get(id)),
     )) {
-      // Task 196: name this eviction. Until now a tab losing its state here only
-      // surfaced later as `resident items empty` on the next switch, which said
-      // the cache was cold but never what made it cold. residentSessions here
-      // counts tab states, not transcripts - the reason field says which.
       noteEviction({
         tabId: entry.id,
         sessionPath: statesRef.current.get(entry.id)?.meta?.sessionPath ?? "",
-        reason: "tab-state-lru",
-        records: 0,
-        bodyBytes: 0,
+        reason: "tab-state-lru", records: 0, bodyBytes: 0,
         residentSessions: statesRef.current.size,
       });
+      bumpSessionLoadSeq(entry.id);
+      tabLastActiveAt.current.delete(entry.id);
       invalidateProviderStateForTab(entry.id);
       disposeComposerProfileState(entry.id);
       statesRef.current.delete(entry.id);
@@ -8962,7 +8958,10 @@ export function useController() {
       notifyLiveListeners(entry.id);
     }
     return true;
-  }, [disposeComposerProfileState, invalidateProviderStateForTab, notifyLiveListeners, releaseTranscriptState]);
+  }, [bumpSessionLoadSeq, disposeComposerProfileState, invalidateProviderStateForTab, notifyLiveListeners, releaseTranscriptState, secondaryTabId]);
+  useEffect(() => {
+    if (activeTabId) commitSingleSurfaceNavigation(activeTabId);
+  }, [activeTabId, activeState.bootHydrated, activeState.hydrating, activeState.hydrateError, activeState.backendActivationPending, commitSingleSurfaceNavigation]);
 
   const closeTab = useCallback(async (
     tabId: string,

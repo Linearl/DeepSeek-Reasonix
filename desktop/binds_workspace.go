@@ -654,50 +654,42 @@ func (a *App) kickTabEviction(tabID string) {
 	if tabID == "" || a.ctx == nil {
 		return
 	}
-	tab, seq, ok := a.armTabEviction(tabID)
+	leave, ok := a.armTabEviction(tabID)
 	if !ok {
 		return
 	}
 	procutil.GoSafe("tabEviction", func() {
 		time.Sleep(historyTabEvictionDebounce)
-		runIdleTabEviction(a, tabID, tab, seq, defaultTabRevisitPolicy())
+		runIdleTabEviction(a, leave, defaultTabRevisitPolicy())
 	}, a.panicSink)
 }
 
-// armTabEviction records a new leave generation for the tab and returns the
-// armed identity (tab pointer + seq) the callback must carry. Caller-visible
-// copy so the sleeping goroutine never re-reads "latest" state as its own.
-func (a *App) armTabEviction(tabID string) (*WorkspaceTab, uint64, bool) {
+// Capture the original binding before the debounce, including same-tab rebinds.
+func (a *App) armTabEviction(tabID string) (idleTabLeave, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	tab, live := a.tabs[tabID]
-	if !live {
-		return nil, 0, false
+	tab := a.tabs[tabID]
+	if tab == nil || tab.Ctrl == nil {
+		return idleTabLeave{}, false
 	}
 	if a.tabEvictionLeaveSeq == nil {
 		a.tabEvictionLeaveSeq = make(map[string]uint64)
 	}
 	a.tabEvictionLeaveSeq[tabID]++
-	return tab, a.tabEvictionLeaveSeq[tabID], true
+	return captureIdleTabLeave(tabID, tab, a.tabEvictionLeaveSeq[tabID]), true
 }
 
-// evictIdleTabRuntime releases one backgrounded tab's session runtime when
-// every guard holds. One-shot: a failed gate just drops this round. Direct
-// callers (tests, non-armed paths) run under the CURRENT leave generation, so
-// they behave exactly as before tl2309; only callbacks armed by an older
-// kickTabEviction can be discarded.
+// Direct checks skip both the debounce and optional retention.
 func (a *App) evictIdleTabRuntime(tabID string) {
 	a.mu.RLock()
 	tab := a.tabs[tabID]
-	var seq uint64
-	if a.tabEvictionLeaveSeq != nil {
-		seq = a.tabEvictionLeaveSeq[tabID]
-	}
-	a.mu.RUnlock()
 	if tab == nil {
+		a.mu.RUnlock()
 		return
 	}
-	runIdleTabEviction(a, tabID, tab, seq, tabRevisitPolicy{})
+	leave := captureIdleTabLeave(tabID, tab, a.tabEvictionLeaveSeq[tabID])
+	a.mu.RUnlock()
+	runIdleTabEviction(a, leave, tabRevisitPolicy{})
 }
 
 // awaitIdleTabAutosave waits for an in-flight tab snapshot to finish WITHOUT
@@ -1127,7 +1119,7 @@ func (a *App) SetActiveTab(tabID string) error {
 	// 任务 619 ②: activating a lazy restored tab kicks its controller build.
 	// Startup only builds the previously-active (and autopilot) tabs; the rest
 	// stay published skeletons. A click is the load trigger.
-	kickLazyBuild := lazyTabNeedsBuildLocked(next)
+	kickLazyBuild := pendingLazyBuildLocked(next)
 	// A direct click supersedes pending publication without cancelling its
 	// build: the tab stays open, and selecting that same tab keeps it alive.
 	supersededReq, supersededTab := a.supersedePendingTopicActivationLocked(tabID, false)
@@ -1153,8 +1145,8 @@ func (a *App) SetActiveTab(tabID string) error {
 	if supersededReq != "" {
 		a.emitTopicActivation(TopicActivationEvent{RequestID: supersededReq, TabID: supersededTab, Phase: topicActivationPhaseCancelled})
 	}
-	if kickLazyBuild {
-		a.startTabControllerBuild(next)
+	if kickLazyBuild != nil {
+		a.startTabBuild(next, kickLazyBuild)
 	} else {
 		// tl2310: 未触发构建 = controller 已就绪（驻留命中形态），运行时段
 		// 记 0 闭环；触发构建的切换由 buildTabControllerWithContextCore 终态

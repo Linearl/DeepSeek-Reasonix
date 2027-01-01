@@ -15,7 +15,7 @@ import (
 // 只驱逐 oversize（≥32MiB，与冷读门同一判据）会话的 tab：小会话解码态几十
 // KB 级，不值得付重建成本；大会话一份就是几十~两百 MB。
 //
-// 守卫（任一不满足即放弃本轮，下轮切换重试）：
+// 仅工作或保存暂时受阻时，转闲或保存成功可按原离开序号复查以下守卫。
 //   - 仅本地可写会话 tab（ReadOnly / autopilot / detached / 远程不碰）；
 //   - 无在跑轮、无挂起提示、无后台作业（hasActiveRuntimeWork）；
 //   - 无未保存变更（SessionHasUnsavedChanges；切换路径本身已有 snapshot）；

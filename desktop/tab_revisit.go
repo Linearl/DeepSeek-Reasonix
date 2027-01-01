@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"reasonix/desktop/internal/desktop/history"
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/control"
 )
 
@@ -17,9 +18,47 @@ type tabEvictionState struct {
 	tabRevisitOccupied atomic.Bool
 }
 
+type idleTabLeave struct {
+	id, runtimeID   string
+	tabPath, path   string
+	tab             *WorkspaceTab
+	ctrl            control.SessionAPI
+	sink            *tabEventSink
+	seq, generation uint64
+}
+
+func captureIdleTabLeave(id string, tab *WorkspaceTab, seq uint64) idleTabLeave {
+	path := tab.SessionPath
+	if path == "" && tab.Ctrl != nil {
+		path = tab.Ctrl.SessionPath()
+	}
+	return idleTabLeave{id: id, runtimeID: tab.RuntimeID, tabPath: tab.SessionPath, path: path, tab: tab, ctrl: tab.Ctrl,
+		sink: tab.Sink, seq: seq, generation: tab.SessionGeneration}
+}
+
+func (l idleTabLeave) currentLocked(a *App) bool {
+	t := l.tab
+	return a.tabs[l.id] == t && t != nil && !t.Removed && !t.ReadOnly && !t.Autopilot &&
+		a.activeTabID != l.id && a.tabEvictionLeaveSeq[l.id] == l.seq &&
+		t.Ctrl == l.ctrl && t.Sink == l.sink && t.SessionGeneration == l.generation &&
+		t.RuntimeID == l.runtimeID && t.SessionPath == l.tabPath && !idleTabBuildBusy(t) && !a.shuttingDown.Load()
+}
+
+func (l idleTabLeave) retryOnCompletion(a *App, revision uint64, policy tabRevisitPolicy) {
+	if a.ctx == nil || l.seq == 0 {
+		return
+	}
+	l.sink.DeferIdleEviction(revision, func() {
+		procutil.GoSafe("tabEvictionRetry", func() {
+			runIdleTabEviction(a, l, policy)
+		}, a.panicSink)
+	})
+}
+
 type tabRevisitPolicy struct {
 	duration, check time.Duration
 	headroom        func() bool
+	deadline        time.Time
 }
 
 func defaultTabRevisitPolicy() tabRevisitPolicy {
@@ -33,15 +72,21 @@ func defaultTabRevisitPolicy() tabRevisitPolicy {
 }
 
 func (p tabRevisitPolicy) reserve(a *App) bool {
+	if !p.deadline.IsZero() && !time.Now().Before(p.deadline) {
+		return false
+	}
 	return p.duration > 0 && p.check > 0 && !a.tabRevisitOccupied.Load() && p.headroom() && a.tabRevisitOccupied.CompareAndSwap(false, true)
 }
 
 // Only the callback which acquired the slot releases it. A second leave for
 // the same tab has its own sequence number and cannot inherit the old timer.
-func (p tabRevisitPolicy) wait(a *App, tab *WorkspaceTab, id string, seq uint64) bool {
+func (p tabRevisitPolicy) wait(a *App, leave idleTabLeave) bool {
 	defer a.tabRevisitOccupied.Store(false)
-	deadline := time.Now().Add(p.duration)
-	slog.Debug("desktop: delayed idle runtime eviction", "tab", id, "grace", p.duration)
+	deadline := p.deadline
+	if deadline.IsZero() {
+		deadline = time.Now().Add(p.duration)
+	}
+	slog.Debug("desktop: delayed idle runtime eviction", "tab", leave.id, "grace", time.Until(deadline))
 	for {
 		timer := time.NewTimer(min(p.check, time.Until(deadline)))
 		select {
@@ -51,9 +96,9 @@ func (p tabRevisitPolicy) wait(a *App, tab *WorkspaceTab, id string, seq uint64)
 		case <-timer.C:
 		}
 		a.mu.RLock()
-		same := a.tabs[id] == tab && tab != nil && !tab.Removed && !tab.Closing && a.tabEvictionLeaveSeq[id] == seq && a.activeTabID != id
+		same := leave.currentLocked(a)
 		a.mu.RUnlock()
-		if !same {
+		if !same || leave.tab.IsClosingForEviction() {
 			return false
 		}
 		if !time.Now().Before(deadline) || !p.headroom() {
@@ -64,65 +109,61 @@ func (p tabRevisitPolicy) wait(a *App, tab *WorkspaceTab, id string, seq uint64)
 
 // runIdleTabEviction carries the identity and sequence from one leave.
 // Direct callers use the zero policy to skip the optional revisit window.
-func runIdleTabEviction(a *App, tabID string, armedTab *WorkspaceTab, armedSeq uint64, policy tabRevisitPolicy) {
-	retained := false
-	a.evictIdleTabRuntimeUnderBarrier(tabID, armedTab, armedSeq, func() bool {
-		retained = policy.reserve(a)
-		return retained
-	})
-	if retained {
+func runIdleTabEviction(a *App, leave idleTabLeave, policy tabRevisitPolicy) {
+	if a.ctx != nil && a.ctx.Err() != nil {
+		return
+	}
+	// A late completion must not reset the grace period, even behind a busy barrier.
+	if policy.duration > 0 && policy.deadline.IsZero() {
+		policy.deadline = time.Now().Add(policy.duration)
+	}
+	tabID := leave.id
+	if a.evictIdleTabRuntimeUnderBarrier(leave, policy) {
 		// Wait without holding either runtime barrier. Re-enter the exact same
 		// guards once, without permission to extend the deadline again.
-		if !policy.wait(a, armedTab, tabID, armedSeq) {
+		if !policy.wait(a, leave) {
 			return
 		}
-		a.evictIdleTabRuntimeUnderBarrier(tabID, armedTab, armedSeq, nil)
+		a.evictIdleTabRuntimeUnderBarrier(leave, tabRevisitPolicy{})
 	}
-	// 切回时 Ctrl 可能还在，SetActiveTab 会跳过构建。
-	// 释放屏障后复查骨架态，只补建仍活跃且未重建的 tab。
+	// A click can race the transition back to a skeleton. The claim inside
+	// startTabBuild rechecks the active tab, leave and generation atomically.
 	a.mu.RLock()
 	tab := a.tabs[tabID]
-	needsBuild := tab != nil && a.activeTabID == tabID && lazyTabNeedsBuildLocked(tab)
+	needsBuild := tab == leave.tab && tab != nil && a.activeTabID == tabID && lazyTabNeedsBuildLocked(tab)
 	a.mu.RUnlock()
 	if needsBuild {
-		slog.Info("desktop: rebuilding tab evicted mid-switch", "tab", tabID)
-		a.startTabControllerBuild(tab)
+		a.startTabBuild(tab, &lazyTabBuild{generation: leave.generation, leave: &leave})
 	}
 }
 
-func (a *App) evictIdleTabRuntimeUnderBarrier(tabID string, armedTab *WorkspaceTab, armedSeq uint64, retain func() bool) {
+func (a *App) evictIdleTabRuntimeUnderBarrier(leave idleTabLeave, policy tabRevisitPolicy) bool {
 	defer a.lockRuntimeMutation("evict-tab")()
 	a.sessionRemovalMu.Lock()
 	defer a.sessionRemovalMu.Unlock()
 
-	tab, ctrl, sessionPath, ok := idleTabEvictionCandidate(a, tabID, armedTab, armedSeq)
-	if !ok {
-		return
+	tabID, tab, ctrl, closeSink := leave.id, leave.tab, leave.ctrl, leave.sink
+	sessionPath, ok := idleTabEvictionCandidate(a, leave)
+	if !ok || tab.IsClosingForEviction() {
+		return false
 	}
-
-	// 屏障已挡住新轮/新构建。此刻再核活路径状态：轮可能刚结束、自动保存可能
-	// 未落——有未保存变更就放弃（下轮重试），已落盘才继续。
-	if ctrl.SessionHasUnsavedChanges() {
-		slog.Debug("desktop: idle tab eviction skipped (unsaved changes)", "tab", tabID)
-		return
-	}
-	if status := ctrl.RuntimeStatus(); status.Running || status.PendingPrompt || status.BackgroundJobs > 0 {
-		slog.Debug("desktop: idle tab eviction skipped (runtime work)", "tab", tabID)
-		return
+	revision := closeSink.IdleEvictionRevision()
+	if reason := tab.IdleEvictionBlocker(ctrl); reason != "" {
+		slog.Debug("desktop: idle tab eviction deferred", "tab", tabID, "seq", leave.seq, "reason", reason)
+		leave.retryOnCompletion(a, revision, policy)
+		return false
 	}
 
 	a.mu.RLock()
 	// 驱逐执行期间 tab 可能被关掉/换绑：指针与绑定以锁内最新为准。
-	tab = a.tabs[tabID]
-	if tab == nil || tab.Removed || tab.Ctrl != ctrl {
-		a.mu.RUnlock()
-		return
-	}
-	closeSink := tab.Sink
+	current := leave.currentLocked(a)
 	a.mu.RUnlock()
+	if !current || strings.TrimSpace(ctrl.SessionPath()) != sessionPath {
+		return false
+	}
 
-	if retain != nil && retain() {
-		return
+	if policy.reserve(a) {
+		return true
 	}
 	slog.Info("desktop: evicting idle background tab runtime (tl1281)",
 		"tab", tabID, "path", sessionPath)
@@ -132,25 +173,33 @@ func (a *App) evictIdleTabRuntimeUnderBarrier(tabID string, armedTab *WorkspaceT
 	restore := func(reason string) {
 		// tl2309 中止时用非空路径撤销 persistenceDetached，否则后续快照会丢失。
 		// 重绑通过 snapshotMu 与保存互斥，保存方不依赖外层两个屏障。
-		slog.Debug("desktop: idle tab eviction aborted, persistence restored", "tab", tabID, "reason", reason)
-		ctrl.SetSessionPath(sessionPath)
+		if ctrl.SessionPath() == "" {
+			ctrl.SetSessionPath(sessionPath)
+			slog.Debug("desktop: idle tab eviction aborted, persistence restored", "tab", tabID, "reason", reason)
+		}
 	}
 	if !a.awaitIdleTabAutosave(tab) {
 		// 快照迟迟不落：放弃本轮，别让 Close 跟一次在飞的保存竞写。
 		// tl2309：放弃前恢复绑定（改前直接 return，留下脱离态的存活控制器）。
 		restore("snapshot still saving")
-		return
+		leave.retryOnCompletion(a, revision, tabRevisitPolicy{})
+		return false
 	}
 	// tl2309 等待自动保存时用户可以切回再离开。关闭前复核绑定、活跃状态和离开序号。
 	// SetActiveTab 不持 sessionRemovalMu，序号变化时也要恢复绑定。
 	a.mu.RLock()
-	tab = a.tabs[tabID]
-	rebound := tab == nil || tab.Removed || tab.Ctrl != ctrl ||
-		a.activeTabID == tabID || a.tabEvictionLeaveSeq[tabID] != armedSeq
+	rebound := !leave.currentLocked(a) || isDetachedTab(a, tab)
 	a.mu.RUnlock()
-	if rebound {
+	if rebound || ctrl.SessionPath() != "" {
 		restore("tab rebound during save wait")
-		return
+		return false
+	}
+	if tab.EvictionSaveBlocked() {
+		restore("save pending or failed")
+		if !tab.IsClosingForEviction() {
+			leave.retryOnCompletion(a, revision, tabRevisitPolicy{})
+		}
+		return false
 	}
 	cancelCtrlWithSource(ctrl, control.CancelSourceTabEvict)
 	ctrl.Close()
@@ -160,17 +209,18 @@ func (a *App) evictIdleTabRuntimeUnderBarrier(tabID string, armedTab *WorkspaceT
 	}
 	tab.ReleaseSessionLease()
 	a.mu.Lock()
-	if cur := a.tabs[tabID]; cur == tab {
+	if cur := a.tabs[tabID]; cur == tab && tab.Ctrl == ctrl {
 		// 回到任务 619② 骨架态：无控制器、冷读可读、点击懒构建。
 		tab.Ctrl = nil
 		tab.Ready = false
+		a.releaseSessionRuntimeLocked(tab)
 	}
-	a.releaseSessionRuntimeLocked(tab)
 	a.mu.Unlock()
+	return false
 }
 
 func idleTabBuildBusy(tab *WorkspaceTab) bool {
-	return tab.Ctrl == nil || tab.BuildCancel != nil || strings.TrimSpace(tab.StartupErr) != ""
+	return !tab.Ready || tab.Ctrl == nil || tab.BuildCancel != nil || strings.TrimSpace(tab.StartupErr) != ""
 }
 
 func isDetachedTab(a *App, tab *WorkspaceTab) bool {
@@ -182,34 +232,17 @@ func isDetachedTab(a *App, tab *WorkspaceTab) bool {
 	return false
 }
 
-func idleTabEvictionCandidate(a *App, tabID string, armedTab *WorkspaceTab, armedSeq uint64) (*WorkspaceTab, control.SessionAPI, string, bool) {
+func idleTabEvictionCandidate(a *App, leave idleTabLeave) (string, bool) {
 	a.mu.RLock()
-	defer a.mu.RUnlock()
-	tab := a.tabs[tabID]
-	if tab == nil || tab.Removed || tab.Closing || tab.Autopilot || tab.ReadOnly {
-		return nil, nil, "", false
+	if !leave.currentLocked(a) || isDetachedTab(a, leave.tab) {
+		a.mu.RUnlock()
+		return "", false
 	}
-	// tl2309：过期回调废弃——武装序号已不是最新（有更新的离开）或绑定身份
-	// 已变（tab 被关闭后同 ID 重建），本轮弃权；最新离开自有自己的回调。
-	if tab != armedTab || a.tabEvictionLeaveSeq[tabID] != armedSeq {
-		slog.Debug("desktop: idle tab eviction dropped (stale leave callback)", "tab", tabID)
-		return nil, nil, "", false
+	a.mu.RUnlock()
+	// Never let the tab's fallback path mask a detached or retargeted controller.
+	path := strings.TrimSpace(leave.ctrl.SessionPath())
+	if path == "" || path != leave.path && sessionRuntimeKey(path) != sessionRuntimeKey(leave.path) {
+		return "", false
 	}
-	if a.activeTabID == tabID {
-		// 用户在防抖窗内切回来了：不驱逐。
-		return nil, nil, "", false
-	}
-	if idleTabBuildBusy(tab) || tab.HasActiveRuntimeWork() {
-		return nil, nil, "", false
-	}
-	ctrl := tab.Ctrl
-	sessionPath := tabCurrentSessionPath(tab)
-	if strings.TrimSpace(sessionPath) == "" || !historyColdDecodeOversize(sessionPath) {
-		// 小会话不值得驱逐（解码态本身可忽略）。
-		return nil, nil, "", false
-	}
-	if isDetachedTab(a, tab) {
-		return nil, nil, "", false
-	}
-	return tab, ctrl, sessionPath, true
+	return path, historyColdDecodeOversize(path)
 }

@@ -1495,7 +1495,7 @@ func (a *App) openTopicTabWithActivation(scope, workspaceRoot, topicID, sessionP
 
 				// tab click gets from SetActiveTab.
 
-				kickLazy := lazyTabNeedsBuildLocked(tab)
+				kickLazy := pendingLazyBuildLocked(tab)
 
 				meta := a.tabMeta(tab, tab.ID == a.activeTabID)
 
@@ -1503,9 +1503,9 @@ func (a *App) openTopicTabWithActivation(scope, workspaceRoot, topicID, sessionP
 
 				a.mu.Unlock()
 
-				if kickLazy {
+				if kickLazy != nil {
 
-					a.startTabControllerBuild(tab)
+					a.startTabBuild(tab, kickLazy)
 
 				}
 
@@ -1547,7 +1547,7 @@ func (a *App) openTopicTabWithActivation(scope, workspaceRoot, topicID, sessionP
 
 			// below rebuilds on its own, so only the no-op/return paths kick.
 
-			kickLazy := lazyTabNeedsBuildLocked(tab)
+			kickLazy := pendingLazyBuildLocked(tab)
 
 			meta := a.tabMeta(tab, tab.ID == a.activeTabID)
 
@@ -1557,9 +1557,9 @@ func (a *App) openTopicTabWithActivation(scope, workspaceRoot, topicID, sessionP
 
 			if sameSession || a.skipContinuationRebind(tab, sessionPath) {
 
-				if kickLazy {
+				if kickLazy != nil {
 
-					a.startTabControllerBuild(tab)
+					a.startTabBuild(tab, kickLazy)
 
 				}
 
@@ -4314,55 +4314,63 @@ func (a *App) startTabControllerBuildThrottled(tab *WorkspaceTab, sem chan struc
 // wires the controller and flips Ready; on failure it stores StartupErr.
 
 func (a *App) startTabControllerBuild(tab *WorkspaceTab) {
+	a.startTabBuild(tab, nil)
+}
 
-	buildCtx, cancel := context.WithCancel(a.bootContext())
+// Snapshot the incarnation before saveTabsWrite or any other blocking work.
+// Rechecking and reserving under the same lock keeps activation and idle
+// eviction from closing the other build's completion channel (tl2557).
+type lazyTabBuild struct {
+	generation uint64
+	leave      *idleTabLeave
+}
 
+func pendingLazyBuildLocked(tab *WorkspaceTab) *lazyTabBuild {
+	if !lazyTabNeedsBuildLocked(tab) {
+		return nil
+	}
+	return &lazyTabBuild{generation: tab.SessionGeneration}
+}
+
+func (a *App) claimTabBuild(tab *WorkspaceTab, cancel context.CancelFunc, lazy *lazyTabBuild) (uint64, bool) {
 	a.mu.Lock()
-
+	defer a.mu.Unlock()
 	if tab == nil || tab.Removed {
-
-		a.mu.Unlock()
-
-		cancel()
-
-		return
-
+		return 0, false
 	}
-
+	if lazy != nil {
+		if a.tabs[tab.ID] != tab || tab.SessionGeneration != lazy.generation ||
+			tab.Closing || a.shuttingDown.Load() || !lazyTabNeedsBuildLocked(tab) {
+			return 0, false
+		}
+		if l := lazy.leave; l != nil && (tab != l.tab || a.activeTabID != l.id ||
+			a.tabEvictionLeaveSeq[l.id] != l.seq) {
+			return 0, false
+		}
+	}
 	tab.BuildGeneration++
-
-	generation := tab.BuildGeneration
-
 	tab.BuildCancel = cancel
-
 	if tab.BuildDone != nil {
-
-		// Defensive: the owning build's terminal defer nils buildDone after
-
-		// closing it, so a non-nil channel here means that build never ran its
-
-		// defer. Close it anyway so activation completions never wait forever.
-
+		// Explicit rebuilds may supersede a previous generation.
 		close(tab.BuildDone)
-
 	}
-
 	tab.BuildDone = make(chan struct{})
+	tab.BuildDoneGen = tab.BuildGeneration
+	return tab.BuildGeneration, true
+}
 
-	tab.BuildDoneGen = generation
-
-	a.mu.Unlock()
-
-	if a.ctx == nil {
-
-		a.buildTabControllerWithContext(tab, loadedTabSession{}, buildCtx, generation, cancel)
-
+func (a *App) startTabBuild(tab *WorkspaceTab, lazy *lazyTabBuild) {
+	buildCtx, cancel := context.WithCancel(a.bootContext())
+	generation, ok := a.claimTabBuild(tab, cancel, lazy)
+	if !ok {
+		cancel()
 		return
-
 	}
-
+	if a.ctx == nil {
+		a.buildTabControllerWithContext(tab, loadedTabSession{}, buildCtx, generation, cancel)
+		return
+	}
 	go a.buildTabControllerWithContext(tab, loadedTabSession{}, buildCtx, generation, cancel)
-
 }
 
 func (a *App) buildTabController(tab *WorkspaceTab) {
@@ -6622,7 +6630,7 @@ func (a *App) tabSnapshotLoop(tab *WorkspaceTab) {
 
 		a.mu.RLock()
 
-		ctrl := tab.Ctrl
+		ctrl, sink := tab.Ctrl, tab.Sink
 
 		a.mu.RUnlock()
 
@@ -6769,9 +6777,9 @@ func (a *App) tabSnapshotLoop(tab *WorkspaceTab) {
 		tab.SaveMu.Unlock()
 
 		if exhausted != nil {
-
 			a.reportTabSnapshotError(tab, "autosave", exhausted)
-
+		} else if ctrl != nil {
+			sink.WakeIdleEviction()
 		}
 
 		return

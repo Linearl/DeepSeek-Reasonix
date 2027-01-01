@@ -28,6 +28,16 @@ func (h *hostApp) TabByEventSinkID(sinkID string) *tabcore.WorkspaceTab {
 	return h.a.tabByEventSinkIDLocked(sinkID)
 }
 
+func (h *hostApp) HasTabController(sinkID string) bool {
+	if h.a == nil {
+		return false
+	}
+	h.a.mu.RLock()
+	defer h.a.mu.RUnlock()
+	tab := h.a.tabByEventSinkIDLocked(sinkID)
+	return tab != nil && tab.Ctrl != nil
+}
+
 func (h *hostApp) ReconcileWorkspaceForTab(tabID string) {
 	if h.a == nil {
 		return
