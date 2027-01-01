@@ -4,28 +4,24 @@ name: Auto-label PRs
 # Complements the AI-based issue labeler (issue-auto-label.yml). Version (v1/v2)
 # labels are handled separately by pr-version-label.yml.
 #
-# Event choice: originally pull_request_target (the only channel that ran
-# without maintainer approval and carried the write token needed to label PRs
-# from forks). pull_request_target is platform-blocked on fork repositories —
-# 2026-12-02 was the last successful run, 2026-12-03 onward every
-# pull_request_target workflow failed at startup (startup_failure, jobs=[]),
-# while pull_request/push were unaffected. Upstream non-fork repos still run
-# pull_request_target fine, confirming the fork restriction. Switching to
-# pull_request: same-repo PRs (including dependabot) have run pull_request
-# 65 times in this repo, proving it fires without approval here.
+# Event choice: pull_request_target is the right channel for label/PR
+# management — it carries the base-repo write token needed to label PRs from
+# forks, and this job never checks out or runs PR code (actions/labeler only
+# reads the diff file list). GitHub's 2026-12-02 policy blocks public
+# repositories (including forks) from triggering Actions via
+# pull_request_target by default (Pwn Request protection); this repo's runs
+# fell to 100% startup_failure from 2026-12-03 (last success 2026-12-02
+# 14:18 UTC), matching the policy window. Repo admins can grant a
+# per-workflow-file exception under Settings -> Actions -> Policies.
+# Pending event policy whitelist for this file.
 #
-# Security notes, updated to the pull_request context:
+# Security notes (whitelist precondition):
 # - actions/labeler only reads the diff file list (it never checks out or
 #   runs PR code), so the job itself executes no untrusted code;
 # - permissions stay minimal (contents: read, pull-requests: write) and no
-#   secrets are referenced;
-# - known functional degradation: under pull_request a fork PR runs with a
-#   read-only token, so external contributors' PRs will not get labels. This
-#   is accepted for opening the repo to external PRs; the current repository
-#   only has the owner's branches and dependabot, where the token keeps
-#   write access, so there is no impact today.
+#   secrets are referenced.
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened]
 
 permissions:
