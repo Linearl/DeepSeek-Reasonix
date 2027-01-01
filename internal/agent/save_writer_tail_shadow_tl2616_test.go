@@ -583,7 +583,9 @@ func BenchmarkTL2616StrictPrefix(b *testing.B) {
 	}
 	// 复用落地后，同一份纯追加内容的 rewrite 保存自己就会落 append 记录；
 	// replace 对照臂改为真改写（旧消息换文），衡量「必须整份重带」的成本。
-	edited := next
+	// 显式拷贝外层切片：Snapshot 的外层拷贝与 next 共享底层数组，原地改会
+	// 连带污染 control 臂的期望快照。
+	edited := append([]provider.Message(nil), next...)
 	edited[1].Content = "edited"
 	original.s.Rewrite(edited, "bench-edit")
 	wantReplace := original.s.Snapshot()

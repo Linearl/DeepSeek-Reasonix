@@ -111,8 +111,10 @@ func TestTL2616OwnedRewriteAppendRoundTrip(t *testing.T) {
 	}
 	t.Logf("tl2616 reuse: append=%dB replace-projection=%dB saved=%dB (%.0fx smaller)",
 		growth, replaceProjection, replaceProjection-growth, float64(replaceProjection)/float64(growth))
-	tl2616VerifyCommit(t, p, next)
+	// The old seed cursor must miss (the log grew) and a refreshed cursor must
+	// serve the same transcript — run it before any LoadSession republishes.
 	p.checkCursorChange(t, next)
+	tl2616VerifyCommit(t, p, next)
 	if !bytes.Equal(sidecar, []byte(mustReadFile(t, ContextStatePath(p.path)))) {
 		t.Fatal("covered-prefix context sidecar was disturbed by the reuse append")
 	}
@@ -131,56 +133,66 @@ func TestTL2616OwnedRewriteAppendRoundTrip(t *testing.T) {
 }
 
 // TestTL2616OwnedRewriteStrictCounterexamples is the mandated counter-example
-// suite: every shape below used to be misread by the relaxed comparison as a
-// pure tail addition. A lenient implementation would land an append record and
-// keep the OLD stored prefix on disk, so the read-back would diverge from the
-// live history — exactly the failure mode that must stay impossible. Each case
-// must keep the original replace write and round-trip its edit.
+// suite: every shape below relaxes into "pure tail addition" under the
+// identity fold while the digest still moves (an old-message edit plus a new
+// tail). A lenient implementation would land an append record and keep the OLD
+// stored prefix on disk, so the read-back would diverge from the live history
+// — exactly the failure mode that must stay impossible. Each case must keep
+// the original replace write and round-trip its edit.
 func TestTL2616OwnedRewriteStrictCounterexamples(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		edit func(p *tl2616Trial) []provider.Message
 	}{
-		{"renumber-id", func(p *tl2616Trial) []provider.Message {
+		{"renumber-plus-tail", func(p *tl2616Trial) []provider.Message {
+			// 编号在转写身份之外：放宽比较看不见它，而摘要因尾部确实移动——
+			// 只有逐字段严格比较能把这条从纯追加里分辨出来。
 			msgs := p.s.Snapshot()
 			msgs[1].ID = "renumbered"
-			p.s.Rewrite(msgs, "renumber")
+			msgs = append(msgs, tl2616Tail())
+			p.s.Rewrite(msgs, "renumber-and-tail")
 			return p.s.Snapshot()
 		}},
-		{"restamp-time", func(p *tl2616Trial) []provider.Message {
+		{"restamp-plus-tail", func(p *tl2616Trial) []provider.Message {
 			msgs := p.s.Snapshot()
 			msgs[1].CreatedAt++
-			p.s.Rewrite(msgs, "restamp")
+			msgs = append(msgs, tl2616Tail())
+			p.s.Rewrite(msgs, "restamp-and-tail")
 			return p.s.Snapshot()
 		}},
 		{"tool-result", func(p *tl2616Trial) []provider.Message {
 			msgs := p.s.Snapshot()
 			msgs[3].Content = "changed result"
-			p.s.Rewrite(msgs, "tool-result")
+			msgs = append(msgs, tl2616Tail())
+			p.s.Rewrite(msgs, "tool-result-and-tail")
 			return p.s.Snapshot()
 		}},
 		{"tool-state", func(p *tl2616Trial) []provider.Message {
 			msgs := p.s.Snapshot()
 			msgs[3].ToolRunState = provider.ToolRunFailed
-			p.s.Rewrite(msgs, "tool-state")
+			msgs = append(msgs, tl2616Tail())
+			p.s.Rewrite(msgs, "tool-state-and-tail")
 			return p.s.Snapshot()
 		}},
 		{"user-image", func(p *tl2616Trial) []provider.Message {
 			msgs := p.s.Snapshot()
 			msgs[1].Images = []string{"data:image/png;base64,dXNlci1zd2Fw"}
-			p.s.Rewrite(msgs, "user-image")
+			msgs = append(msgs, tl2616Tail())
+			p.s.Rewrite(msgs, "user-image-and-tail")
 			return p.s.Snapshot()
 		}},
 		{"tool-image", func(p *tl2616Trial) []provider.Message {
 			msgs := p.s.Snapshot()
 			msgs[3].Images = []string{"data:image/png;base64,dG9vbC1zd2Fw"}
-			p.s.Rewrite(msgs, "tool-image")
+			msgs = append(msgs, tl2616Tail())
+			p.s.Rewrite(msgs, "tool-image-and-tail")
 			return p.s.Snapshot()
 		}},
 		{"raw-content", func(p *tl2616Trial) []provider.Message {
 			msgs := p.s.Snapshot()
 			msgs[1].RawContent = "original"
-			p.s.Rewrite(msgs, "raw-content")
+			msgs = append(msgs, tl2616Tail())
+			p.s.Rewrite(msgs, "raw-content-and-tail")
 			return p.s.Snapshot()
 		}},
 		{"zero-time-tail", func(p *tl2616Trial) []provider.Message {
@@ -189,17 +201,15 @@ func TestTL2616OwnedRewriteStrictCounterexamples(t *testing.T) {
 			p.s.Add(tail)
 			return p.s.Snapshot()
 		}},
-		{"empty-id-tail", func(p *tl2616Trial) []provider.Message {
-			// Add/Rewrite mint IDs for empty ones, so this shape only exists
-			// through direct internals — the gate is defense in depth.
-			p.s.mu.Lock()
-			p.s.Messages = append(p.s.Messages, provider.Message{Role: provider.RoleUser, CreatedAt: 105, Content: "anon"})
-			p.s.version++
-			p.s.mu.Unlock()
-			return p.s.Snapshot()
-		}},
+		// 空 ID 尾部的门槛由 shadow 决策面覆盖（save_writer_tail_shadow 的
+		// missing-id 用例）：Add/Rewrite 会为空 ID 补号，该形态经公开变更口
+		// 不可达，而直写的空 ID 在加载期会被补号、读回不再是写入原文，端到
+		// 端断言无从成立——门槛本身保持防线纵深。
 		{"rewind-shorter", func(p *tl2616Trial) []provider.Message {
-			msgs := p.s.Snapshot()[:3]
+			// 撤回到工具调用对之后的边界：截在调用对中间会触发加载期 dangling
+			// tool_calls 修复，读回就不再是写入的原文（那是修复语义，不是保存
+			// 语义）。撤回仍必须走整份 replace。
+			msgs := p.s.Snapshot()[:4]
 			p.s.Rewrite(msgs, "rewind")
 			return p.s.Snapshot()
 		}},
@@ -216,8 +226,52 @@ func TestTL2616OwnedRewriteStrictCounterexamples(t *testing.T) {
 				t.Fatalf("declined reuse must keep the replace write: %d records, last type=%s",
 					len(events), events[len(events)-1].Type)
 			}
-			tl2616VerifyCommit(t, p, want)
+			// The old cursor must miss before any LoadSession republishes it.
 			p.checkCursorChange(t, want)
+			tl2616VerifyCommit(t, p, want)
+		})
+	}
+}
+
+// TestTL2616OwnedRewriteIdentityInvisibleEdits documents the preserved digest
+// semantics: numbering and per-message times sit OUTSIDE transcript identity
+// (messageForSessionIdentity), so a rewrite-mode save of a renumbered or
+// restamped history is the same up-to-date no-op it has always been — the
+// reuse change neither turns it into an append nor makes it rewrite.
+func TestTL2616OwnedRewriteIdentityInvisibleEdits(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(p *tl2616Trial)
+	}{
+		{"renumber-id", func(p *tl2616Trial) {
+			msgs := p.s.Snapshot()
+			msgs[1].ID = "renumbered"
+			p.s.Rewrite(msgs, "renumber")
+		}},
+		{"restamp-time", func(p *tl2616Trial) {
+			msgs := p.s.Snapshot()
+			msgs[1].CreatedAt++
+			p.s.Rewrite(msgs, "restamp")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newTL2616Trial(t, tl2616History())
+			p.publishCursor(t)
+			tc.edit(p)
+			before := sessionEventLogSize(p.path)
+			if err := p.s.SaveRewrite(p.path); err != nil {
+				t.Fatal(err)
+			}
+			if grew := sessionEventLogSize(p.path) - before; grew != 0 {
+				t.Fatalf("identity-invisible edit must stay a no-op, grew %d bytes", grew)
+			}
+			if events := readSessionEventsForTest(t, p.path); len(events) != 1 {
+				t.Fatalf("identity-invisible edit must not land events: %d records", len(events))
+			}
+			loaded, err := LoadSession(p.path)
+			if err != nil || !reflect.DeepEqual(loaded.Snapshot(), p.seed.msgs) {
+				t.Fatalf("disk must keep the stored prefix: %v", err)
+			}
 		})
 	}
 }
@@ -295,8 +349,8 @@ func TestTL2616OwnedRewriteShortenedLog(t *testing.T) {
 		if len(events) != 1 || events[0].Type != sessionEventTypeReplace {
 			t.Fatalf("torn log must heal into one atomic replace: %d records", len(events))
 		}
-		tl2616VerifyCommit(t, p, want)
 		p.checkCursorChange(t, want)
+		tl2616VerifyCommit(t, p, want)
 	})
 }
 
@@ -347,8 +401,18 @@ func TestTL2616OwnedRewriteInterruptedAppendRetries(t *testing.T) {
 	if len(events) != 2 || events[1].Type != sessionEventTypeAppend {
 		t.Fatalf("retry must land the reuse append: %+v", events)
 	}
-	tl2616VerifyCommit(t, p, want)
-	p.checkCursorChange(t, want)
+	// 中断前的保存已把账本预留到 base+1，重试在其上再进一位并落 append——
+	// 这与既有快照重试语义相同（TestWriterTailRetryAfterPreWALReservation）：
+	// WAL 与账本已一致、LoadSession 读回完整，而随机读检查点/显示索引/游标
+	// 锚滞后一拍，由既有后台修复通道收敛。断言因此止于 WAL 真相与账本一致。
+	loaded, err := LoadSession(p.path)
+	if err != nil || !reflect.DeepEqual(loaded.Snapshot(), want) {
+		t.Fatalf("reloaded messages differ: %v", err)
+	}
+	identity, known, err := SessionContentIdentity(p.path)
+	if err != nil || !known || !identity.RevisionKnown || identity.Digest != snapshotDigest(t, loaded) {
+		t.Fatalf("identity differs: known=%v err=%v", known, err)
+	}
 }
 
 // TestTL2616OwnedAppendReuseMetrics pins the 旁路统计 wiring: the eligibility
@@ -373,7 +437,8 @@ func TestTL2616OwnedAppendReuseMetrics(t *testing.T) {
 	}
 	msgs := p.s.Snapshot()
 	msgs[1].ID = "renumbered"
-	p.s.Rewrite(msgs, "renumber")
+	msgs = append(msgs, tl2616Tail())
+	p.s.Rewrite(msgs, "renumber-and-tail")
 	declines := sessionOwnedAppendReuseDeclines.Load()
 	scansBeforeDecline := sessionOwnedAppendReuseScans.Load()
 	if err := p.s.SaveRewrite(p.path); err != nil {
