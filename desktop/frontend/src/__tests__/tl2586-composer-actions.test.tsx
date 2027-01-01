@@ -386,6 +386,13 @@ test("tl2586-r1: the send button is an icon-only fixed square; labels live in th
   const buttonJsx = /composer__btn--send[\s\S]*?<\/button>/.exec(tsx)?.[0] ?? "";
   assert.ok(buttonJsx, "send button JSX found");
   assert.ok(!/(^|[\n>])\s*\{submitLabel\}/.test(buttonJsx), "no label text node on the icon-only button");
+  // 六态图标映射钉（idle/queue/receipt/waiting 四态另有行为断言）：
+  // 引导保存 Check、等待 Clock 两个分支不得回退成「无图标纯文字」形态。
+  assert.match(buttonJsx, /guidanceCompose \? <Check size=\{16\} \/>/);
+  assert.match(buttonJsx, /receipt \? <Search size=\{16\} \/>/);
+  assert.match(buttonJsx, /waiting \? <Clock size=\{16\} \/>/);
+  assert.match(buttonJsx, /running \? <CornerDownRight size=\{16\} \/>/);
+  assert.match(buttonJsx, /: <ArrowUp size=\{16\} \/>/);
   // 破坏即红对偶②：窄容器隐藏图标的旧规则不得回归（纯图标钮藏图标=空按钮）。
   assert.doesNotMatch(css, /\.composer-submit-trigger \.composer__btn--send > svg \{ display: none/);
   // 键盘聚焦 ring 保留（可访问性不回退）。
