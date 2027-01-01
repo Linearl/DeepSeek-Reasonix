@@ -9,7 +9,6 @@ import { zh } from "../locales/zh";
 import { zhTW } from "../locales/zh-TW";
 
 const retired: string[] = [
-  "settings.acpListen.off",
   "settings.acpListen.on",
   "settings.activeProvider",
   "settings.addProvider.addedBadge",
@@ -158,8 +157,6 @@ const retired: string[] = [
   "settings.cantDeleteDefault",
   "settings.cantRemoveDefault",
   "settings.capabilitiesDescription",
-  "settings.cdpDebugPort.off",
-  "settings.cdpDebugPort.on",
   "settings.collabHub.off",
   "settings.collabHub.on",
   "settings.collabHubDepBlocked",
@@ -381,9 +378,6 @@ const retired: string[] = [
   "settings.webSearchModelActivation",
   "settings.workflowPanel.off",
   "settings.workflowPanel.on",
-  "settings.workflowTemplates.off",
-  "settings.workflowTemplates.on",
-  "settings.workflowTemplatesDepNote",
   "settings.yolo",
 ];
 
@@ -397,7 +391,7 @@ for (const key of retired) {
   batch.push(key);
   byGroup.set(group, batch);
 }
-if (removed.size !== 376 || byGroup.size !== 257) throw new Error("incomplete retirement list");
+if (removed.size !== 370 || byGroup.size !== 254) throw new Error("incomplete retirement list");
 
 for (const [name, dict] of [["en", en], ["zh", zh], ["zh-TW", zhTW]] as const) {
   const source = readFileSync(join(src, "locales", name + ".ts"), "utf8");
