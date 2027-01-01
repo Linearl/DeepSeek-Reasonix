@@ -1,7 +1,9 @@
 package main
 
 import (
+	"net/url"
 	"os"
+	"path"
 	"strings"
 	"time"
 
@@ -11,7 +13,8 @@ import (
 )
 
 func configurePlanGateway(gw *servepool.Gateway, token string, settings servepoolSettings) {
-	if settings.DenyPlanUsage || strings.TrimSpace(token) == "" {
+	if !settings.Enabled || settings.DenyPlanUsage || strings.TrimSpace(token) == "" {
+		gw.SetPlanUsage(nil)
 		return
 	}
 	options := planusage.Options{
@@ -42,10 +45,17 @@ func collectPlanSources(entries []config.ProviderEntry, resolve func(string) str
 	for i := range entries {
 		e := &entries[i]
 		target, ok := planUsageTargetForEntry(e)
-		if !ok || target.family != planFamilyZhipu {
+		// Plain API and Coding Plan share the Anthropic route. Only the
+		// gateway enumerates plans; the desktop card may query either product.
+		if !ok || target.family != planFamilyZhipu || target.product != "coding" {
 			continue
 		}
 		if target.endpoint != planusage.CnEndpoint && target.endpoint != planusage.GlobalEndpoint {
+			continue
+		}
+		route, err := url.Parse(config.ProviderEffectiveRequestURL(e))
+		if err != nil || !hostIs(target.endpoint, route.Hostname()) ||
+			strings.HasPrefix(strings.ToLower(path.Clean(route.Path))+"/", "/api/paas/") {
 			continue
 		}
 		sources = append(sources, planusage.Source{

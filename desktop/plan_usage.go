@@ -149,6 +149,7 @@ const (
 // planUsageTarget is one resolved, plan-capable provider entry.
 type planUsageTarget struct {
 	family   string // a planFamily* id
+	product  string // catalog product, independent of the shared quota host
 	endpoint string
 	bearer   bool // zhipu takes the raw key; kimi/minimax/mimo take Bearer
 	provider string
@@ -181,7 +182,7 @@ func planUsageTargetForEntry(e *config.ProviderEntry) (planUsageTarget, bool) {
 	}
 	base := strings.TrimSpace(e.BaseURL)
 	env := strings.TrimSpace(e.APIKeyEnv)
-	target := planUsageTarget{region: catalog.Region}
+	target := planUsageTarget{region: catalog.Region, product: catalog.Product}
 	switch catalog.BrandID {
 	case "zai":
 		switch {

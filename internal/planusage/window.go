@@ -151,6 +151,24 @@ func amounts(w *Window, l Limit) {
 	}
 }
 
+func measuresConflict(w Window, rawPercent json.RawMessage) bool {
+	if w.UsedPercent == nil || w.Used == nil || w.Remaining == nil {
+		return false
+	}
+	total := *w.Used + *w.Remaining
+	if w.Total != nil {
+		total = *w.Total
+	}
+	// Allow half a unit at the reported decimal precision, plus float noise.
+	text := strings.Trim(string(rawPercent), `"`)
+	if strings.ContainsAny(text, "eE") {
+		text = strconv.FormatFloat(*w.UsedPercent, 'f', -1, 64)
+	}
+	_, decimals, _ := strings.Cut(text, ".")
+	tolerance := 0.5*math.Pow10(-len(decimals)) + 1e-10
+	return total == 0 || math.IsInf(total, 0) || math.Abs(*w.Used/total*100-*w.UsedPercent) > tolerance
+}
+
 func normalize(limits []Limit) ([]Window, string) {
 	windows := make([]Window, 0, len(limits))
 	known, partial := false, false
@@ -178,14 +196,19 @@ func normalize(limits []Limit) ([]Window, string) {
 		if p := value(l.Percentage); p != nil && *p <= 100 {
 			left := 100 - *p
 			w.UsedPercent, w.RemainingPercent = p, &left
-		} else {
+		}
+		amounts(&w, l)
+		if measuresConflict(w, l.Percentage) {
+			w.UsedPercent, w.RemainingPercent = nil, nil
+			w.Unit, w.Used, w.Remaining, w.Total = nil, nil, nil, nil
+		}
+		if w.UsedPercent == nil {
 			w.Unknown = append(w.Unknown, "percentage")
 		}
 		w.ResetAt = reset(l.NextResetTime)
 		if w.ResetAt == nil {
 			w.Unknown = append(w.Unknown, "reset")
 		}
-		amounts(&w, l)
 		if w.Used == nil || w.Remaining == nil || w.Total == nil {
 			w.Unknown = append(w.Unknown, "amounts")
 		}

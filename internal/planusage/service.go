@@ -90,14 +90,18 @@ func (s *Service) read(ctx context.Context, manual bool) (Snapshot, error) {
 	live := make(map[string]*slot, len(sources))
 	for i, src := range sources {
 		alias := "glm-" + s.id("plan-alias", src.Identity, src.Endpoint)
-		id := s.id("plan-cache", alias, src.Key)
+		// Multiple protocol entries can draw from the same provider quota.
+		// Share the fetch and cooldown, never the public connection alias.
+		id := s.id("plan-cache", src.Endpoint, src.Key)
 		item := s.cache[id]
 		if item == nil {
-			item = &slot{data: Account{Alias: alias, Status: "unavailable", Freshness: "expired", Windows: []Window{}}}
+			item = &slot{data: Account{Status: "unavailable", Freshness: "expired", Windows: []Window{}}}
+			s.cache[id] = item
 		}
 		live[id] = item
 		group.Go(func() {
 			accounts[i] = s.account(ctx, src, item, manual, now)
+			accounts[i].Alias = alias
 		})
 	}
 	s.cache = live

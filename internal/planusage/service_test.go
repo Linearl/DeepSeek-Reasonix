@@ -9,12 +9,64 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 )
+
+func TestPlanUsageConflictingMeasures(t *testing.T) {
+	for _, tc := range []struct {
+		name, fields string
+		conflict     bool
+	}{
+		{"complete", `"percentage":20,"used":8,"remaining":2,"limit":10`, true},
+		{"derived left", `"percentage":"90","used":1,"limit":10`, true},
+		{"derived used", `"percentage":10,"remaining":1,"limit":10`, true},
+		{"no total", `"percentage":90,"used":1,"remaining":9`, true},
+		{"zero capacity", `"percentage":75,"used":0,"limit":0`, true},
+		{"decimal mismatch", `"percentage":33.1,"used":1,"limit":3`, true},
+		{"real zero", `"percentage":0,"used":0,"limit":10`, false},
+		{"exhausted", `"percentage":100,"remaining":0,"limit":10`, false},
+		{"rounded", `"percentage":33,"used":1,"limit":3`, false},
+		{"rounded decimal", `"percentage":"66.7","used":2,"limit":3`, false},
+		{"partial", `"percentage":30,"remaining":7`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := `{"data":{"limits":[{"type":"TOKENS_LIMIT","unit":3,"nextResetTime":1893456000,"amountUnit":"tokens",` + tc.fields + `}]}}`
+			limits, code := Decode([]byte(raw))
+			if code != "" {
+				t.Fatal(code)
+			}
+			windows, status := normalize(limits)
+			if len(windows) != 1 || windows[0].Kind != "five_hour" || windows[0].ResetAt == nil {
+				t.Fatal("lost window metadata")
+			}
+			w := windows[0]
+			if !tc.conflict {
+				if status == "unknown" || w.UsedPercent == nil || w.RemainingPercent == nil || w.Remaining == nil {
+					t.Fatal("lost consistent or incomplete measures")
+				}
+				return
+			}
+			if status != "unknown" || w.UsedPercent != nil || w.RemainingPercent != nil ||
+				w.Used != nil || w.Remaining != nil || w.Total != nil || w.Unit != nil ||
+				!slices.Contains(w.Unknown, "percentage") || !slices.Contains(w.Unknown, "amounts") {
+				t.Fatal("conflicting measures were reported as usable")
+			}
+			weekly := limits[0]
+			weekly.Unit = new(int64(6))
+			weekly.Percentage = json.RawMessage("45")
+			weekly.Used, weekly.Remaining, weekly.Total = nil, nil, nil
+			both, status := normalize(append(limits, weekly))
+			if status != "partial" || len(both) != 2 || both[1].RemainingPercent == nil || *both[1].RemainingPercent != 55 {
+				t.Fatal("conflict affected an independent window")
+			}
+		})
+	}
+}
 
 func TestPlanUsageWindows(t *testing.T) {
 	for _, tt := range []struct {
@@ -199,6 +251,73 @@ func TestPlanUsageConcurrentCacheAndRotation(t *testing.T) {
 	if calls[4].Load() != 1 {
 		t.Fatal("rotation not detected")
 	}
+}
+
+func TestPlanUsageSharedCredential(t *testing.T) {
+	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	sources := []Source{
+		{"openai", CnEndpoint, "synthetic-a"},
+		{"anthropic", CnEndpoint, "synthetic-a"},
+		{"other", CnEndpoint, "synthetic-b"},
+		{"global", GlobalEndpoint, "synthetic-a"},
+	}
+	s := New("synthetic-pair", Options{}, func() ([]Source, error) { return sources, nil })
+	s.now = func() time.Time { return now }
+	var calls atomic.Int32
+	limited := false
+	s.fetch = func(_ context.Context, src Source) result {
+		calls.Add(1)
+		p := 25.0
+		if src.Endpoint == GlobalEndpoint {
+			p = 50
+		} else if src.Key == "synthetic-b" {
+			if limited {
+				return result{code: "rate_limited", retryAfter: time.Minute}
+			}
+			p = 75
+		}
+		return result{status: "partial", windows: []Window{{Kind: "weekly", UsedPercent: &p}}}
+	}
+	check := func(manual bool, wantCalls int32, second float64) {
+		t.Helper()
+		snapshot, err := s.read(context.Background(), manual)
+		if err != nil || len(snapshot.Accounts) != 4 || calls.Load() != wantCalls {
+			t.Fatalf("accounts=%d calls=%d want=%d err=%v", len(snapshot.Accounts), calls.Load(), wantCalls, err)
+		}
+		want := map[string]float64{}
+		for i, pct := range []float64{25, second, 75, 50} {
+			src := sources[i]
+			want["glm-"+s.id("plan-alias", src.Identity, src.Endpoint)] = pct
+		}
+		for _, a := range snapshot.Accounts {
+			pct, ok := want[a.Alias]
+			if !ok || len(a.Windows) != 1 || a.Windows[0].UsedPercent == nil || *a.Windows[0].UsedPercent != pct {
+				t.Fatal("alias was duplicated or attributed to the wrong quota")
+			}
+			if limited && pct == 75 {
+				if a.Freshness != "stale" || a.Code != "rate_limited" {
+					t.Fatal("shared account lost its rate limit or cached reading")
+				}
+			} else if a.Freshness != "fresh" || a.Code != "" {
+				t.Fatal("unaffected or recovered account is not fresh")
+			}
+			delete(want, a.Alias)
+		}
+	}
+	check(false, 3, 25)
+	check(true, 3, 25)
+	now = now.Add(time.Minute)
+	check(false, 6, 25)
+	sources[1].Key = "synthetic-b"
+	check(false, 6, 75)
+	limited = true
+	now = now.Add(16 * time.Second)
+	check(true, 9, 75)
+	now = now.Add(16 * time.Second)
+	check(true, 11, 75) // only the two unaffected quotas retry
+	limited = false
+	now = now.Add(44 * time.Second)
+	check(false, 12, 75) // both aliases recover from one request
 }
 
 func TestPlanUsageHTTPPartialAndRateLimit(t *testing.T) {
