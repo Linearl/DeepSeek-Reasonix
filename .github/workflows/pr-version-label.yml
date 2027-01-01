@@ -2,9 +2,24 @@ name: Label PR version
 
 # Contributors (especially from forks) can't set labels themselves — that needs
 # triage rights. A PR's version line is fully determined by its base branch, so
-# this reads base.ref and applies v1/v2/v3 on their behalf. pull_request_target runs
-# in the base repo's context so it has write access even for fork PRs; it only
-# reads trusted metadata (the base ref) and never checks out or runs PR code.
+# this reads base.ref and applies v1/v2/v3 on their behalf.
+#
+# Event choice: pull_request_target is the right channel for label/PR
+# management — it carries the base-repo write token needed for fork PRs, and
+# this job only reads trusted metadata (the base ref), never checking out or
+# running PR code. GitHub's 2026-12-02 policy blocks public repositories
+# (including forks) from triggering Actions via pull_request_target by
+# default (Pwn Request protection); this repo's runs fell to 100%
+# startup_failure from 2026-12-03 (last success 2026-12-02 14:18 UTC),
+# matching the policy window. Repo admins can grant a per-workflow-file
+# exception under Settings -> Actions -> Policies.
+# Pending event policy whitelist for this file.
+#
+# Security notes (whitelist precondition):
+# - the job only reads trusted metadata (the PR's base.ref) and never
+#   checks out or runs PR code;
+# - permissions stay minimal (pull-requests: write) and no secrets are
+#   referenced.
 on:
   pull_request_target:
     types: [opened, reopened, edited]
@@ -23,8 +38,8 @@ jobs:
       - uses: actions/github-script@v9
         with:
           script: |
-            const lineByBase = { v1: 'v1', 'main-v2': 'v2', studio: 'v3' };
-            const lines = Object.values(lineByBase);
+            const lineByBase = { v1: 'v1', 'main-v2': 'v2', 'main-v2-stable': 'v2', studio: 'v3' };
+            const lines = [...new Set(Object.values(lineByBase))];
             const base = context.payload.pull_request.base.ref;
             const label = lineByBase[base] || null;
             if (!label) {
