@@ -29,7 +29,14 @@ func TestInCIWrapsCLISemantics(t *testing.T) {
 	if !InCI() {
 		t.Fatal("GITHUB_ACTIONS must be detected as CI")
 	}
-	t.Setenv("GITHUB_ACTIONS", "")
+	// inCI() 的指示变量全集（policy.go）：只清 GITHUB_ACTIONS 不够——在真实
+	// CI runner 上 CI=true 等同族变量仍会点亮判定（2027-01-01 巡检实证）。
+	for _, key := range []string{
+		"CI", "CONTINUOUS_INTEGRATION", "GITHUB_ACTIONS", "GITLAB_CI",
+		"BUILDKITE", "CIRCLECI", "JENKINS_URL", "TEAMCITY_VERSION", "TF_BUILD",
+	} {
+		t.Setenv(key, "")
+	}
 	if InCI() {
 		t.Fatal("clear environment must not look like CI")
 	}
