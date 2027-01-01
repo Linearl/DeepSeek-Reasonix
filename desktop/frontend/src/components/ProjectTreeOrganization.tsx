@@ -8,6 +8,7 @@ import { useToast } from "../lib/toast";
 import { isTopicNode, projectTreeGroupActiveCount, projectTreeGroupDotStatus, projectTreeTopicArchiveBlocked } from "../lib/projectTreeTopic";
 import { loadSessionGroupCollapsed, persistSessionGroupCollapsed } from "../lib/projectGroups";
 import { canNestUnder, childGroups, descendantGroupIDs, inheritedMemberIDs, nestGroup as nestInRoster, nestTargetRows, placeGroup, topLevelGroups, unnestGroup as unnestInRoster, type GroupDropZone } from "../lib/sessionGroupTree";
+import { ProjectTreeUngroupedSection } from "./ProjectTreeUngroupedGroup"; // tl2653「未分组」虚拟分组区头（分组头+计数，纯渲染期，不落花名册）
 // tl2409 批 A（R1/R2）：统一对象引用载荷注册 + 会话分组手势的输入框落点通知。
 import { emitObjectRefDrop, writeObjectRefDrag } from "../lib/objectRefDrag";
 import type { ProjectTreeRefresh } from "../lib/projectTreeArchive";
@@ -763,7 +764,6 @@ export function ProjectTreeGroupRows({
   const key = projectTreeOrganizationKey(folder);
   const groups = organization.groupsFor(folder);
   const roots = topLevelGroups(groups);
-  const groupedIDs = new Set(groups.flatMap((group) => group.topicIds ?? []));
   useEffect(() => {
     if (!draggingGroup) return;
     const finish = (event: PointerEvent) => {
@@ -1397,7 +1397,7 @@ export function ProjectTreeGroupRows({
     {/* Task 892-B ④: the proposal confirm dialog (portal target is body, but
         the element must mount inside the component tree that owns the hook). */}
     {deleteDialog}
-    {children.filter((child) => !groupedIDs.has(child.topicId ?? "")).map((child) => renderNode(child, depth, section, visible))}
+    <ProjectTreeUngroupedSection children={children} organizationKey={key} organization={organization} renderNode={renderNode} depth={depth} section={section} visible={visible} t={t} />
     {roots.map((group) => renderGroupRow(group, 0))}
   </>;
 }
