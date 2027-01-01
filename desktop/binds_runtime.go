@@ -16,10 +16,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-		desktopremote "reasonix/desktop/internal/desktop/remote"
-"reasonix/desktop/internal/desktop/appstate"
+	"reasonix/desktop/internal/desktop/appstate"
 	"reasonix/desktop/internal/desktop/devtools"
 	"reasonix/desktop/internal/desktop/procutil"
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"reasonix/desktop/internal/desktop/session"
 	"reasonix/desktop/internal/desktop/settingsview"
 	"reasonix/desktop/internal/desktop/tabcore"
@@ -38,7 +38,6 @@ import (
 	"reasonix/internal/sandbox"
 	"reasonix/internal/secrets"
 	"reasonix/internal/sessioncatalog"
-	"reasonix/internal/stats"
 	"reasonix/internal/store"
 	"reasonix/internal/workspacelease"
 	"runtime"
@@ -3337,20 +3336,8 @@ func (a *App) shutdownBody() {
 	// Remote Serve stays resident; background tray close never reaches shutdown
 	// and therefore keeps those windows alive.
 	a.closeAllRemoteWindows()
-	// Run after controller teardown (and after its deferred lifecycle unlocks)
-	// so every accepted usage record reaches disk before a normal app exit.
-	defer func() {
-		flushCtx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
-		defer cancel()
-		// Task 653: drain whatever tab snapshots are still queued before the
-		// process exits — since App.startup the desktop-tabs.json write runs
-		// on the tabsSaveQueue flusher, and a pending snapshot would otherwise
-		// be lost to exit. Bounded like stats.Flush; the shutdown watchdog
-		// bounds the teardown either way.
-		a.flushQueuedTabsSave(250 * time.Millisecond)
-		_ = stats.Flush(flushCtx, config.StatsDir())
-		_ = flushDesktopDerivedCatalogs(flushCtx)
-	}()
+	// Drain after controller teardown and its deferred lifecycle unlocks.
+	defer flushDesktopWrites(a.flushQueuedTabsSave)
 	a.stopDeferredRebuildRetry()
 	// End every takeover mirror before controller teardown releases the leases:
 	// Serve's mirror-end then hands those sessions straight back to their

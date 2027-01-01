@@ -1,6 +1,12 @@
 package control
 
-import "reasonix/internal/skill"
+import (
+	"context"
+	"strings"
+
+	"reasonix/internal/command"
+	"reasonix/internal/skill"
+)
 
 // skillSet owns the session's discovered skills: the enabled subset surfaced to
 // the model, the full set (including config-disabled ones) for management
@@ -61,6 +67,29 @@ func (s *skillSet) prepare(sk skill.Skill) skill.Skill {
 		return s.store.Prepare(sk)
 	}
 	return sk
+}
+
+// SkillSlashEntry keeps the model's slash_command expansion identical at
+// startup and after ReloadCommands. Listing a command never triggers OnLoad.
+func SkillSlashEntry(store *skill.Store, sk skill.Skill) command.SlashEntry {
+	set := skillSet{store: store}
+	return command.SlashEntry{
+		Name:        sk.SlashName(),
+		Description: sk.Description,
+		Render:      func(args []string) string { return set.render(sk, strings.Join(args, " ")) },
+		OnLoad:      func(ctx context.Context) { store.RecordLoad(ctx, sk, "slash_command", false) },
+	}
+}
+
+func (s *skillSet) runSlash(ctx context.Context, sk skill.Skill, input string, runner skill.SubagentRunner, ordinal int) (answer string, err error) {
+	ctx, usage := s.invocationOrigin(ctx, sk, ordinal).Begin(ctx, "slash", true, true)
+	defer usage.End(&err)
+	return runner(ctx, sk, input, skill.SubagentRunOptions{HostInitiated: true})
+}
+
+func (s *skillSet) failedInvocation(ctx context.Context, sk skill.Skill, err error) {
+	_, usage := s.invocationOrigin(ctx, sk, 0).Begin(ctx, "slash", true, true)
+	usage.Finish(err)
 }
 
 func (s *skillSet) render(sk skill.Skill, args string) string {

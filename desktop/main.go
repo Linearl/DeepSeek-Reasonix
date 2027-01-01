@@ -40,6 +40,7 @@ import (
 	_ "reasonix/internal/provider/anthropic"
 	_ "reasonix/internal/provider/openai"
 	_ "reasonix/internal/provider/responses"
+	"reasonix/internal/skill"
 	_ "reasonix/internal/tool/builtin"
 )
 
@@ -400,6 +401,7 @@ func parseDesktopLaunchArgs(args []string) desktopLaunchOptions {
 // tl1942 批次A：updater 包的 macOS 自更标志注入（读 ldflags 变量 macSelfUpdate，
 // -X 目标必须留在 main 包）。init 保证先于任何 updater 调用。
 func init() {
+	skill.UsageVersion = version
 	updater.MacSelfUpdateAllowed = macSelfUpdateAllowed
 	// tl2161：macOS 更新事务 fromVersion 注入（同上模式）。
 	updater.CurrentVersion = version

@@ -323,8 +323,8 @@ func TestResolveSlashPromptFallsThroughToExtensionAction(t *testing.T) {
 	sess := &acpSession{id: "sess-1", ctrl: newExtActionController(t, client)}
 	svc := &service{}
 
-	got := svc.resolveSlashPrompt(context.Background(), sess, "/alpha:act1 k=v extra")
-	if got != "rerun scheduled" {
+	got, loaded := svc.resolveSlashPrompt(context.Background(), sess, "/alpha:act1 k=v extra")
+	if got != "rerun scheduled" || loaded != nil {
 		t.Fatalf("resolveSlashPrompt = %q, want the action result", got)
 	}
 	if client.got == nil || client.got.ActionID != "act1" ||
@@ -333,10 +333,10 @@ func TestResolveSlashPromptFallsThroughToExtensionAction(t *testing.T) {
 	}
 
 	// Undeclared actions and non-action lines pass through untouched.
-	if got := svc.resolveSlashPrompt(context.Background(), sess, "/alpha:other"); got != "/alpha:other" {
+	if got, loaded := svc.resolveSlashPrompt(context.Background(), sess, "/alpha:other"); got != "/alpha:other" || loaded != nil {
 		t.Fatalf("undeclared action rewrote to %q", got)
 	}
-	if got := svc.resolveSlashPrompt(context.Background(), sess, "/plain"); got != "/plain" {
+	if got, loaded := svc.resolveSlashPrompt(context.Background(), sess, "/plain"); got != "/plain" || loaded != nil {
 		t.Fatalf("plain slash rewrote to %q", got)
 	}
 
@@ -345,7 +345,7 @@ func TestResolveSlashPromptFallsThroughToExtensionAction(t *testing.T) {
 	failing := &acpSession{id: "sess-1", ctrl: newExtActionController(t, &extActionClient{
 		result: protocol.UIActionResult{Accepted: false, Message: "nope"},
 	})}
-	if got := svc.resolveSlashPrompt(context.Background(), failing, "/alpha:act1"); got != "/alpha:act1" {
+	if got, loaded := svc.resolveSlashPrompt(context.Background(), failing, "/alpha:act1"); got != "/alpha:act1" || loaded != nil {
 		t.Fatalf("failed action rewrote to %q", got)
 	}
 }

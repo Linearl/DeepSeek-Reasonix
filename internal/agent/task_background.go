@@ -271,6 +271,8 @@ func (t *TaskTool) startBackgroundSubagentJob(ctx context.Context, jm *jobs.Mana
 		ExecutionID:        runExecutionID(run),
 		SuppressParentWake: spec.Sched.SuppressParentWake,
 	}, func(jobCtx context.Context, _ io.Writer) (result string, err error) {
+		jobCtx, usage := spec.Worker.SkillOrigin.Resume(ctx, jobCtx)
+		defer usage.End(&err)
 		if writerRegistered {
 			defer mutationObserver.UnregisterWriter(recoveryTaskID)
 		}

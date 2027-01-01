@@ -9,6 +9,7 @@ import (
 	"reasonix/internal/agent"
 	"reasonix/internal/event"
 	"reasonix/internal/sessioninbox"
+	"reasonix/internal/skill"
 	"reasonix/internal/textutil"
 )
 
@@ -27,7 +28,7 @@ func (c *Controller) RunInboxTurn(ctx context.Context, id string) error {
 	if meta.State != sessioninbox.StateQueued {
 		return sessioninbox.ErrInvalidState
 	}
-	run, block, err := c.prepareInboxRun(env)
+	run, block, err := c.prepareInboxRun(id, env)
 	if err != nil {
 		return err
 	}
@@ -61,7 +62,7 @@ func (c *Controller) RunInboxTurn(ctx context.Context, id string) error {
 	})
 }
 
-func (c *Controller) prepareInboxRun(env sessioninbox.PromptEnvelope) (func(context.Context) error, string, error) {
+func (c *Controller) prepareInboxRun(id string, env sessioninbox.PromptEnvelope) (func(context.Context) error, string, error) {
 	submit, frozenImages, block, err := applyInboxReferences(env)
 	if err != nil || block != "" {
 		return nil, block, err
@@ -69,8 +70,10 @@ func (c *Controller) prepareInboxRun(env sessioninbox.PromptEnvelope) (func(cont
 	display := textutil.FirstTrimmed(env.DisplayText, submit)
 	raw := textutil.FirstTrimmed(env.RawText, submit)
 	requests := controlInvocationsFromInbox(env)
+	loads := env.Extra[parkedSkillKey]
 	if len(requests) == 0 {
 		return func(ctx context.Context) error {
+			recordSkillLoads(ctx, c.skills.store, loads)
 			return c.runGoalLoopWithFrozenImagesRawDisplay(c.withTurnFormat(ctx, strings.TrimSpace(env.Format)), submit, raw, display, frozenImages)
 		}, "", nil
 	}
@@ -79,6 +82,8 @@ func (c *Controller) prepareInboxRun(env sessioninbox.PromptEnvelope) (func(cont
 		return nil, err.Error(), nil
 	}
 	return func(ctx context.Context) error {
+		recordSkillLoads(ctx, c.skills.store, loads)
+		ctx = context.WithValue(ctx, inboxInvocationKey{}, id)
 		return c.runPreparedInvocationTurn(c.withTurnFormat(ctx, strings.TrimSpace(env.Format)), prepared, submit, raw, display, frozenImages)
 	}, "", nil
 }
@@ -147,13 +152,18 @@ func (c *Controller) submitPreparedInboxTurn(itemID, display string, at time.Tim
 	})
 }
 
-func sessionInboxInvocations(requests []InvocationRequest) []sessioninbox.StructuredInvocation {
+func (c *Controller) sessionInboxInvocations(requests []InvocationRequest) []sessioninbox.StructuredInvocation {
 	if len(requests) == 0 {
 		return nil
 	}
+	visible := c.skills.slashList()
 	out := make([]sessioninbox.StructuredInvocation, 0, len(requests))
 	for _, request := range requests {
-		out = append(out, sessioninbox.StructuredInvocation{Name: request.Name, Kind: request.Kind, Offset: request.Offset})
+		inv := sessioninbox.StructuredInvocation{Name: request.Name, Kind: request.Kind, Offset: request.Offset}
+		if sk, ok := skill.ResolveSlashSkill(visible, request.Name); ok {
+			inv.SkillOrigin = skillOriginDigest(sk)
+		}
+		out = append(out, inv)
 	}
 	return out
 }
@@ -165,7 +175,7 @@ func controlInvocationsFromInbox(env sessioninbox.PromptEnvelope) []InvocationRe
 	}
 	out := make([]InvocationRequest, 0, len(stored))
 	for _, invocation := range stored {
-		out = append(out, InvocationRequest{Name: invocation.Name, Kind: invocation.Kind, Offset: invocation.Offset})
+		out = append(out, InvocationRequest{Name: invocation.Name, Kind: invocation.Kind, Offset: invocation.Offset, skillOrigin: invocation.SkillOrigin})
 	}
 	return out
 }

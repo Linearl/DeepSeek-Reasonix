@@ -2129,7 +2129,9 @@ func (c *Controller) runSubagentSkillSlash(sk skill.Skill, task, raw, display st
 		planMode := c.PlanMode()
 		runner := c.skillRunner
 		if runner == nil {
-			return fmt.Errorf("subagent skill runner is unavailable for /%s", sk.Name)
+			err := fmt.Errorf("subagent skill runner is unavailable for /%s", sk.Name)
+			c.skills.failedInvocation(ctx, sk, err)
+			return err
 		}
 		return newTurnOrchestrator(c).runSubagentSkillGoalLoop(ctx, sk, task, raw, display, runner, planMode)
 	})
@@ -2248,6 +2250,7 @@ func (c *Controller) submitInvocations(input, display string, requests []Invocat
 
 type preparedInvocationTurn struct {
 	composed  string
+	inline    []skill.Skill
 	subagents []skill.Skill
 }
 
@@ -2256,10 +2259,14 @@ func (c *Controller) prepareInvocationTurn(input string, requests []InvocationRe
 	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].Offset < ordered[j].Offset })
 	inline := make([]skill.Skill, 0, len(ordered))
 	subagents := make([]skill.Skill, 0, len(ordered))
+	visible := c.skills.slashList()
 	for _, request := range ordered {
-		sk, _, ok := c.resolveSkillInvocation("/" + strings.TrimSpace(request.Name))
+		sk, ok := skill.ResolveSlashSkill(visible, request.Name)
 		if !ok {
 			return preparedInvocationTurn{}, fmt.Errorf("unknown invocation: /%s", strings.TrimSpace(request.Name))
+		}
+		if request.skillOrigin != "" && request.skillOrigin != skillOriginDigest(sk) {
+			return preparedInvocationTurn{}, fmt.Errorf("skill source changed for /%s, submit a new invocation", sk.SlashName())
 		}
 		kind := "skill"
 		if sk.RunAs == skill.RunSubagent {
@@ -2293,7 +2300,7 @@ func (c *Controller) prepareInvocationTurn(input string, requests []InvocationRe
 			return preparedInvocationTurn{}, fmt.Errorf("subagent invocation requires a task")
 		}
 	}
-	return preparedInvocationTurn{composed: composed, subagents: subagents}, nil
+	return preparedInvocationTurn{composed: composed, inline: inline, subagents: subagents}, nil
 }
 
 func (c *Controller) runPreparedInvocationTurn(
@@ -2306,12 +2313,17 @@ func (c *Controller) runPreparedInvocationTurn(
 	// the subagent-skill loop — and neither ctx passed through another entry,
 	// so the recovery fence binds here (idempotent if a caller already did).
 	ctx = c.withRecoveryFenceBindings(ctx)
+	for i, sk := range prepared.inline {
+		c.skills.invocationOrigin(ctx, sk, i).RecordLoad(ctx, "composer", true)
+	}
 	if len(prepared.subagents) == 0 {
 		return c.runGoalLoopWithFrozenImagesRawDisplay(ctx, prepared.composed, raw, display, frozenImages)
 	}
 	runner := c.skillRunner
 	if runner == nil {
-		return fmt.Errorf("subagent skill runner is unavailable")
+		err := fmt.Errorf("subagent skill runner is unavailable")
+		c.skills.failedInvocation(ctx, prepared.subagents[0], err)
+		return err
 	}
 	return newTurnOrchestrator(c).runSubagentSkillTurnsGoalLoop(
 		ctx,
@@ -2576,16 +2588,7 @@ func (c *Controller) submitCommandOrTurnReady(trimmed, input, display string, sc
 				c.runSubagentSkillSlash(sk, task, trimmed, display)
 				return
 			}
-			// Task 395 (upstream #11004/#11012): the pinned form matches the
-			// run_skill tool product, and raw stays the user's typed "/name
-			// args" line — require routing, memory recall, and the transcript's
-			// raw content must not consume the rendered skill body.
-			sent := c.skills.renderPinned(sk, task)
-			// tl1357b: replay row carries the rendered skill body (submit) with
-			// the user's raw line kept as raw — same triple the body would run.
-			c.runGuardedOrParkReplay(func(ctx context.Context) error {
-				return runGoalLoop(ctx, sent, trimmed, display)
-			}, newTurnParkReplay(sent, display, "skill_slash"))
+			c.submitInlineSkill(sk, task, trimmed, display, runGoalLoop)
 			return
 		}
 		// Unknown slash input is prose more often than a typo ("/etc/hosts
@@ -3051,7 +3054,7 @@ func (c *Controller) runReady(ctx context.Context, input string) (err error) {
 // slash invocation: the child keeps an isolated session, while the caller owns
 // stdout rendering and exit status. readOnly selects the preview-safe runner
 // used by `reasonix subagent try`.
-func (c *Controller) RunSubagentProfile(ctx context.Context, name, task string, readOnly bool) (string, error) {
+func (c *Controller) RunSubagentProfile(ctx context.Context, name, task string, readOnly bool) (result string, err error) {
 	name = strings.TrimSpace(name)
 	task = strings.TrimSpace(task)
 	if name == "" {
@@ -3064,6 +3067,8 @@ func (c *Controller) RunSubagentProfile(ctx context.Context, name, task string, 
 	if !ok {
 		return "", fmt.Errorf("unknown or disabled subagent profile %q", name)
 	}
+	ctx, usage := c.skills.store.UsageOrigin(sk).Begin(ctx, "subagent", true, true)
+	defer usage.End(&err)
 	if sk.RunAs != skill.RunSubagent {
 		return "", fmt.Errorf("skill %q is not runAs=subagent", name)
 	}
@@ -6841,12 +6846,7 @@ func (c *Controller) ReloadCommands(ctx context.Context) error {
 
 	entries := make([]command.SlashEntry, 0, len(cmdSkills)+len(cmds))
 	for _, sk := range cmdSkills {
-
-		entries = append(entries, command.SlashEntry{
-			Name:        sk.SlashName(),
-			Description: sk.Description,
-			Render:      func(args []string) string { return c.skills.render(sk, strings.Join(args, " ")) },
-		})
+		entries = append(entries, SkillSlashEntry(c.skills.store, sk))
 	}
 	for _, cmd := range cmds {
 		if cmd.Hidden {

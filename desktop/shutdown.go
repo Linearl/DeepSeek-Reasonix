@@ -1,12 +1,39 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 	"os"
+	"sync"
 	"time"
 
+	"reasonix/internal/config"
 	"reasonix/internal/plannedexit"
+	"reasonix/internal/skill"
+	"reasonix/internal/stats"
 )
+
+// Give each independent queue the full exit budget.
+func flushDesktopWrites(saveTabs func(time.Duration) bool) {
+	const budget = 250 * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), budget)
+	defer cancel()
+	dir := config.StatsDir()
+	var drains sync.WaitGroup
+	drains.Go(func() {
+		if !saveTabs(budget) {
+			slog.Warn("desktop: tab snapshot flush timed out")
+		}
+	})
+	drains.Go(func() {
+		if err := skill.FlushUsage(ctx, dir); err != nil {
+			slog.Warn("desktop: skill usage flush incomplete", "err", err)
+		}
+	})
+	_ = stats.Flush(ctx, dir)
+	_ = flushDesktopDerivedCatalogs(ctx)
+	drains.Wait()
+}
 
 // shutdownWatchdogTimeout bounds teardown so a wedged body() can never keep
 // the old process alive (task 272 incident ①): the launcher waits
@@ -116,10 +143,6 @@ func completeDesktopShutdown(tracker *desktopLifecycleTracker, body func()) {
 	tracker.clean()
 }
 
-
-
 // shutdownRetireSuperseded is a seam for tests (task 763): shutdownBody's
 // retire-superseded call, indirected like restartQuit/versionSwitchQuit.
 var shutdownRetireSuperseded = archiveSupersededPendingUpdateAfterReady
-
-

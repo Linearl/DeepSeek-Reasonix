@@ -176,7 +176,7 @@ func (o *turnOrchestrator) runSubagentSkillTurns(ctx context.Context, skills []s
 	}
 	c.executor.AppendTurnContextAndUser(ctx, persistedUserTurn(input, textutil.First(raw, task), images, nil, nil, time.Now().UnixMilli()))
 
-	for _, sk := range skills {
+	for i, sk := range skills {
 		sk = c.skills.prepare(sk)
 		callID := fmt.Sprintf("slash-skill-%d", c.slashSkillSeq.Add(1))
 		args, _ := json.Marshal(map[string]string{"name": sk.Name, "arguments": task})
@@ -194,7 +194,7 @@ func (o *turnOrchestrator) runSubagentSkillTurns(ctx context.Context, skills []s
 		}
 		runCtx := agent.WithToolCallContext(ctx, callID, c.sink, c, planMode)
 		runCtx = agent.WithSubagentDepth(runCtx, 0)
-		answer, err := runner(runCtx, sk, input, skill.SubagentRunOptions{HostInitiated: true})
+		answer, err := c.skills.runSlash(runCtx, sk, input, runner, i)
 		if err != nil {
 			toolEvent.Err = err.Error()
 			c.sink.Emit(event.Event{Kind: event.ToolResult, Tool: toolEvent})
