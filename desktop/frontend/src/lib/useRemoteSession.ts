@@ -344,7 +344,10 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
   const applyRemoteStatus = useCallback((status: unknown) => {
     if (!isAuthoritativeRemoteStatus(status)) return;
     const next = remoteComposerState(status);
-    setModelLabel(next.modelLabel);
+    // tl2645: a status payload without a label (the serve omits it on some
+    // fields-only polls) describes the same session — it must not blank the
+    // composer capsule the snapshot already named.
+    setModelLabel((current) => next.modelLabel === "" ? current : next.modelLabel);
     setComposerProfile(next.composerProfile);
     setGoalRuntime(remoteGoalRuntime(status));
     setEffortInfo(next.effort);
@@ -467,6 +470,11 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
     const hydrate = (force = false) => {
       if (force) {
         connectionGeneration += 1;
+        // tl2645: buffered events belong to the connection generation they
+        // arrived under. A forced handoff (reconnect, ready->ready adoption,
+        // /switch retry) supersedes that generation — only events buffered
+        // after the handoff survive to the snapshot replay, exactly once.
+        bufferedEventsRef.current = [];
         hydratedRef.current = false;
         setHydrated(false);
         // Hand off to the new generation once the superseded read settles.
@@ -571,7 +579,13 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
     const offState = onRemoteTabState(tabId, (s) => {
       if (cancelled) return;
       // Ready (including ready -> ready) advances the generation in hydrate.
-      if (s.state !== "ready") connectionGeneration += 1;
+      if (s.state !== "ready") {
+        connectionGeneration += 1;
+        // tl2645: the connection died — events buffered for its in-flight
+        // hydration die with that generation. Only events buffered after the
+        // next ready handoff replay onto the fresh snapshot.
+        bufferedEventsRef.current = [];
+      }
       setState(s.state === "disconnected" ? "connecting" : s.state);
       setError(s.error ?? "");
       if (s.state === "disconnected") {
@@ -722,11 +736,21 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
   const approve = useCallback(async (callId: string, decision: string) => {
     if (!tabId) return;
     setPromptError("");
+    // tl2645: prompt ids are per-controller counters — a new connection (or a
+    // new controller) can reissue the same id while an older reply is still in
+    // flight. Bind the reply to the card that was current when it was issued:
+    // the old reply's settlement never clears or errors a newer same-id prompt
+    // (its rejection still reaches the original caller), and the current
+    // card's own failure stays retryable on the surface.
+    const target = transcriptRef.current.approval;
     try {
       await app.ApproveRemoteTab(tabId, callId, decision);
-      setTranscript((s) => s.approval?.id === callId ? { ...s, approval: undefined } : s);
+      setTranscript((s) => s.approval !== undefined && s.approval === target && s.approval.id === callId
+        ? { ...s, approval: undefined } : s);
     } catch (error) {
-      setPromptError(error instanceof Error ? error.message : String(error));
+      if (transcriptRef.current.approval === target) {
+        setPromptError(error instanceof Error ? error.message : String(error));
+      }
       throw error;
     }
   }, [setTranscript, tabId]);
@@ -738,11 +762,16 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
   ) => {
     if (!tabId) return;
     setPromptError("");
+    // tl2645: same-id rebinding guard — see approve.
+    const target = transcriptRef.current.approval;
     try {
       await app.ResolveRemoteTabPlanDecision(tabId, callId, action, feedback);
-      setTranscript((s) => s.approval?.id === callId ? { ...s, approval: undefined } : s);
+      setTranscript((s) => s.approval !== undefined && s.approval === target && s.approval.id === callId
+        ? { ...s, approval: undefined } : s);
     } catch (error) {
-      setPromptError(error instanceof Error ? error.message : String(error));
+      if (transcriptRef.current.approval === target) {
+        setPromptError(error instanceof Error ? error.message : String(error));
+      }
       throw error;
     }
   }, [setTranscript, tabId]);
@@ -750,11 +779,16 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
   const answer = useCallback(async (callId: string, answers: RemoteAskAnswer[]) => {
     if (!tabId) return;
     setPromptError("");
+    // tl2645: same-id rebinding guard — see approve.
+    const target = transcriptRef.current.ask;
     try {
       await app.AnswerRemoteTab(tabId, callId, answers);
-      setTranscript((s) => s.ask?.id === callId ? { ...s, ask: undefined } : s);
+      setTranscript((s) => s.ask !== undefined && s.ask === target && s.ask.id === callId
+        ? { ...s, ask: undefined } : s);
     } catch (error) {
-      setPromptError(error instanceof Error ? error.message : String(error));
+      if (transcriptRef.current.ask === target) {
+        setPromptError(error instanceof Error ? error.message : String(error));
+      }
       throw error;
     }
   }, [setTranscript, tabId]);

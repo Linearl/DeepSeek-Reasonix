@@ -1685,7 +1685,9 @@ type Action =
   // TranscriptStore-driven history actions (windowed HistorySliceForTab flow).
   // Items carry stable entryId-derived ids; prepend also lists existing item
   // ids superseded by cross-page tool call/result merges.
-  | { type: "history_replace"; items: Item[]; startTurn: number; totalTurns: number; hasOlder: boolean; revision?: number; digest?: string }
+  | { type: "history_replace"; items: Item[]; startTurn: number; totalTurns: number; hasOlder: boolean; revision?: number; digest?: string;
+      /** tl2645: same-transcript stale-cursor reload — the reloaded page cannot carry the unconfirmed submission, so the pending optimistic row survives the replace. */
+      retainPendingSubmission?: boolean }
   | { type: "history_rebase"; items: Item[]; startTurn: number; totalTurns: number; hasOlder: boolean; revision?: number; digest?: string }
   | { type: "history_prepend"; items: Item[]; removeIds: string[]; startTurn: number; totalTurns: number; hasOlder: boolean; revision?: number; digest?: string }
   | { type: "history_items_patch"; patches: Record<string, Item> }
@@ -4170,12 +4172,22 @@ function reduceState(s: State, a: Action): State {
       // （详见 stripLiveCompletionNotices）；turnActive=false（回合已收尾）
       // 的历史卡不受影响。
       const replacePageItems = stripLiveCompletionNotices(a.items, s.running || s.turnActive || s.live !== undefined);
+      // tl2645: 同话转的过期游标 reload（loadOlder reload 路径）读页时在途
+      // 提交尚未落盘，页面不可能携带该行——待确认乐观行随页保留，原回执
+      // （turn_admitted + send_confirmed）照旧命中同一行补身份、清挂起位。
+      // 页若在回执窗口后已携带持久化孪生，tagOptimisticUserMessageId 的
+      // pageTwinShown 合并仍会按身份折叠，不会双渲染。
+      const replaceRetainedPendingId = a.retainPendingSubmission ? s.pendingSubmissionId : undefined;
+      const replaceLiveTail = s.items.slice(Math.min(s.historyPrefixCount, s.items.length));
+      const replaceRetained = replaceRetainedPendingId
+        ? replaceLiveTail.filter((item) => item.kind === "user" && item.submissionId === replaceRetainedPendingId)
+        : [];
       // tl1902 验收5（丢弃埋点，20261211）：replace 整表重建会擦掉 live 尾的
       // 在途 user 行（乐观行/announce 行）。行为语义不动（hydratedHistoryApply
       // 四态判定 non-goal），丢弃事实落 desktop.log——下次零份面直接看日志归因，
-      // 不再 jsonl↔截图对照。
-      for (const item of s.items.slice(Math.min(s.historyPrefixCount, s.items.length))) {
-        if (item.kind !== "user") continue;
+      // 不再 jsonl↔截图对照。tl2645 保留行不打丢弃埋点。
+      for (const item of replaceLiveTail) {
+        if (item.kind !== "user" || replaceRetained.includes(item)) continue;
         reportFrontendLog("user-row", "live user row dropped by history replace",
           `mode=replace reason=replace_wipe entryId=${item.id} text=${item.text.slice(0, 80)}`);
       }
@@ -4184,9 +4196,9 @@ function reduceState(s: State, a: Action): State {
       const refReplacePageItems = backfillRefSendFaces(replacePageItems, replaceRefSummaries);
       return {
         ...s,
-        items: compactArchivedToolItems(reattachLiveSubagentProgress(refReplacePageItems, s.subagentLiveProgress)),
+        items: compactArchivedToolItems(reattachLiveSubagentProgress([...refReplacePageItems, ...replaceRetained], s.subagentLiveProgress)),
         historyPrefixCount: replacePageItems.length,
-        pendingSubmissionId: undefined,
+        pendingSubmissionId: replaceRetained.length > 0 ? replaceRetainedPendingId : undefined,
         hydrateHistoryLoaded: true,
         hydratePlaceholderItems: undefined,
         historyStartTurn: a.startTurn,
@@ -5690,8 +5702,6 @@ export function useController() {
       // prepends out of order.
       let backgroundHistoryFill: Promise<void> = Promise.resolve();
       if (tailFirstFill && projection !== undefined) {
-        const fillExpectedRevision = freshMeta?.sessionRevision ?? sessionRevision;
-        const fillExpectedDigest = freshMeta?.sessionDigest ?? sessionDigest;
         backgroundHistoryFill = (async () => {
           const fillStartedAt = Date.now();
           // Let the tail-page paint win a frame before the fill round trip.
@@ -5707,14 +5717,16 @@ export function useController() {
             if (state?.historyOlderLoading) dispatchTo(tabId, { type: "history_older_error" });
           };
           try {
-            const fullPage = await loadTimed("history fill", () => getTranscriptStore().loadLatest(tabId, sessionPath, {
+            // tl2645: the fill reads the full page WITHOUT committing it to
+            // the resident session. The store cursor must stay on the painted
+            // tail page until every chunk has landed, so an interrupted fill
+            // leaves manual paging on a cursor the user actually saw, and a
+            // mid-fill eviction is never resurrected by the completion.
+            const deferredPage = await loadTimed("history fill", () => getTranscriptStore().loadLatestDeferred(tabId, sessionPath, {
               turns: HISTORY_PAGE_TURNS,
-              preferResident: false,
-              expectedRevision: fillExpectedRevision,
-              expectedDigest: fillExpectedDigest,
             }));
             if (!stillCurrent()) return;
-            if (fullPage === undefined || fullPage.items.length === 0) {
+            if (deferredPage === undefined || deferredPage.projection.items.length === 0) {
               // The tail page stands; the store keeps its cursor, so manual
               // "load earlier" still pages the rest in.
               reportFrontendLog("session-monitor", "hydrate tail-first fill unavailable", `tab=${tabId} seq=${currentSwitchSeq(tabId)}`, "warn");
@@ -5727,12 +5739,20 @@ export function useController() {
               reportFrontendLog("session-monitor", "hydrate tail-first fill skipped live turn", `tab=${tabId} seq=${currentSwitchSeq(tabId)}`, "info");
               return;
             }
-            const pageItems = fullPage.items;
-            const pageRevision = fullPage.revisionKnown ? fullPage.revision : undefined;
-            const pageDigest = fullPage.digest || undefined;
+            const pageItems = deferredPage.projection.items;
+            const pageRevision = deferredPage.projection.revisionKnown ? deferredPage.projection.revision : undefined;
+            const pageDigest = deferredPage.projection.digest || undefined;
             const chunks = planHistoryFillChunks(pageItems.length, HISTORY_FILL_CHUNK_ITEMS);
             for (let i = chunks.length - 1; i >= 0; i -= 1) {
               if (!stillCurrent()) return;
+              if (!getTranscriptStore().isResident(tabId, sessionPath)) {
+                // tl2645: the resident was evicted mid-fill (close, budget,
+                // rebinding). Painting more chunks onto a surface the store no
+                // longer backs would strand rows with no paging cursor, and
+                // committing would resurrect the evicted session.
+                reportFrontendLog("session-monitor", "hydrate tail-first fill aborted evicted resident", `tab=${tabId} seq=${currentSwitchSeq(tabId)} applied=${dispatchedAny ? "partial" : "none"}`, "info");
+                return;
+              }
               if (foregroundTurnActive()) {
                 reportFrontendLog("session-monitor", "hydrate tail-first fill paused live turn", `tab=${tabId} seq=${currentSwitchSeq(tabId)} applied=${dispatchedAny ? "partial" : "none"}`, "info");
                 return;
@@ -5743,15 +5763,24 @@ export function useController() {
                 type: "history_prepend",
                 items: pageItems.slice(from, to),
                 removeIds: [],
-                startTurn: fillChunkStartTurn(pageItems, from, to, fullPage.startTurn),
-                totalTurns: fullPage.totalTurns,
-                hasOlder: fullPage.hasOlder,
+                startTurn: fillChunkStartTurn(pageItems, from, to, deferredPage.projection.startTurn),
+                totalTurns: deferredPage.projection.totalTurns,
+                // tl2645: while older chunks of this same page are still
+                // unpainted, the surface must keep offering "load earlier" —
+                // the page-level hasOlder only describes the OLDEST chunk.
+                hasOlder: i > 0 ? true : deferredPage.projection.hasOlder,
                 revision: pageRevision,
                 digest: pageDigest,
               });
               dispatchedAny = true;
               reportStageTiming(tabId, `${reason}:fill:apply`, Date.now() - chunkStartedAt);
               if (i > 0) await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+            }
+            // Every chunk landed: the store cursor may now follow the page the
+            // surface actually shows. A false return means the resident was
+            // replaced/evicted while painting — its newer state owns the cursor.
+            if (!deferredPage.commit()) {
+              reportFrontendLog("session-monitor", "hydrate tail-first fill commit skipped", `tab=${tabId} seq=${currentSwitchSeq(tabId)}`, "warn");
             }
             reportStageTiming(tabId, `${reason}:fill:total`, Date.now() - fillStartedAt);
             addBreadcrumb("tab.hydrate", `tail-first fill ${tabId} chunks=${chunks.length} items=${pageItems.length} ms=${Date.now() - fillStartedAt}`);
@@ -6201,6 +6230,10 @@ export function useController() {
           hasOlder: result.hasOlder,
           revision: result.revisionKnown ? result.revision : undefined,
           digest: result.digest || undefined,
+          // tl2645: same-transcript reload — the page was read while the
+          // unconfirmed submission was still optimistic-only, so the pending
+          // row survives the replace and the original receipt identifies it.
+          retainPendingSubmission: true,
         });
       } else {
         dispatchTo(targetTabId, {
