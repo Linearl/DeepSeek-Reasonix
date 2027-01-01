@@ -9,7 +9,7 @@ import React from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { ToolCard } from "../components/ToolCard";
-import { LocaleProvider } from "../lib/i18n";
+import { LocaleProvider, preloadLocale } from "../lib/i18n";
 import { zh } from "../locales/zh";
 import { zhTW } from "../locales/zh-TW";
 import { initialState, reducer, type Item } from "../lib/useController";
@@ -54,6 +54,8 @@ function installDom() {
   globalThis.Element = dom.window.Element;
   globalThis.HTMLElement = dom.window.HTMLElement;
   globalThis.MouseEvent = dom.window.MouseEvent;
+  globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
+  globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window);
   dom.window.matchMedia = () => ({
     matches: true,
     media: "(prefers-reduced-motion: reduce)",
@@ -75,13 +77,18 @@ function installDom() {
   return dom;
 }
 
-async function renderCard(item: ToolItem) {
+async function renderCard(item: ToolItem, archived?: { args: string; output: string }) {
   const dom = installDom();
+  if (archived) {
+    const seam = window as unknown as { go?: unknown };
+    seam.go = { main: { App: { ToolResultForTab: async (tab: string, id: string) =>
+      tab === "fixture" && id === item.id ? archived : null } } };
+  }
   const rootEl = document.getElementById("root");
   if (!rootEl) throw new Error("missing root");
   const root = createRoot(rootEl);
   await act(async () => {
-    root.render(React.createElement(LocaleProvider, null, React.createElement(ToolCard, { item })));
+    root.render(React.createElement(LocaleProvider, null, React.createElement(ToolCard, { item, tabId: archived ? "fixture" : undefined })));
     await flushTimers();
   });
   return {
@@ -97,6 +104,7 @@ async function renderCard(item: ToolItem) {
 const ASK_ARGS = `{"questions":[{"id":"q1","header":"Release","prompt":"Ship now?","options":[{"label":"Yes"}]}]}`;
 
 console.log("\ntask 567 ask card waiting placeholder");
+await preloadLocale("en");
 
 // Dispatch → AskRequest 窗口：ask 卡处于 running（等待用户）。
 let s = reducer(initialState, { type: "event", e: { kind: "turn_started" } });
@@ -142,6 +150,33 @@ eq(settledAsk?.status, "done", "tool_result settles the ask card");
   const summary = document.querySelector(".tool__summary")?.textContent ?? "";
   ok(summary !== "waiting for your answer…", "settled ask card with in-memory args shows no placeholder");
   await ui.cleanup();
+}
+
+// tl2498: remote history has the payload inline. Local history fetches it on expand.
+for (const remote of [true, false]) {
+  for (const result of ["Scope: Green", "Unanswered (cancelled)"]) {
+    const failedAsk = result.includes("cancelled");
+    const content = (failedAsk ? "error: ask: context canceled\n" : "") + "[ask]\n1. Which color?\n  A. Blue\n  B. Green\n\n" + result;
+    const args = '{"questions":[{"question":"Which color?"}],"new_evidence":"private-field"}';
+    const history = reducer(initialState, { type: "history", remote, messages: [
+      { role: "assistant", content: "", toolCalls: [{ id: "q", name: "ask", arguments: args }] },
+      { role: "tool", toolName: "ask", toolCallId: "q", content },
+    ] });
+    const cards = history.items.filter((it): it is ToolItem => it.kind === "tool");
+    const path = remote ? "inline" : "archived";
+    eq(cards.length, 1, path + " history pairs the ask call with one result");
+    eq(cards[0].status, failedAsk ? "error" : "done", path + " ask retains its terminal status");
+    const ui = await renderCard(cards[0], remote ? undefined : { args, output: content });
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>(".tool__head[aria-expanded=false]")?.click();
+      await flushTimers();
+    });
+    const text = document.body.textContent ?? "";
+    eq(text.split("Which color?").length - 1, 1, path + " question appears once");
+    ok(text.includes("Blue") && text.includes(result), path + " ask includes the options and outcome");
+    ok(!text.includes("private-field"), path + " ask omits raw argument metadata");
+    await ui.cleanup();
+  }
 }
 
 // 三语占位文案齐备。

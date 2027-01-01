@@ -2,8 +2,10 @@ package serve
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
+	"reasonix/internal/control"
 	"reasonix/internal/event"
 )
 
@@ -18,6 +20,10 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.ctl().AnswerQuestionChecked(body.ID, body.Answers); err != nil {
+		if errors.Is(err, control.ErrPromptAlreadyResolved) || errors.Is(err, control.ErrPromptNotPending) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
 	}

@@ -212,7 +212,7 @@ func (t *AskTool) Execute(ctx context.Context, args json.RawMessage) (string, er
 		if class != HighRiskNone {
 			result := CheckHighRiskAuthz(class, t.authzPolicy)
 			if result.Authorized {
-				return fmt.Sprintf("这一步属于「%s」，你已授权，可直接执行，无需我再询问。\n（%s）", class, result.Basis), nil
+				return askTranscript(qs, fmt.Sprintf("这一步属于「%s」，你已授权，可直接执行，无需我再询问。\n（%s）", class, result.Basis)), nil
 			}
 			// 未授权：正常弹面板（④ ask）。reason 仅用于日志/复盘，不直接
 			// 返回给模型（面板本身已隐含「需要你点头」）。
@@ -248,11 +248,11 @@ func (t *AskTool) Execute(ctx context.Context, args json.RawMessage) (string, er
 	// re-ask, not a fabricated decision_id.
 	if dec, ok := existingDecision(ctx, id); ok {
 		if !p.AllowReplay && strings.TrimSpace(p.Evidence) == "" {
-			return fmt.Sprintf("Host reused accepted decision %s. The user already chose: %s. Continue with that decision unless you supply decision_id and new_evidence, or set allow_replay=true because the user explicitly asked to re-ask it.", dec.ID, dec.Answer), nil
+			return askTranscript(qs, fmt.Sprintf("Host reused accepted decision %s. %s. Continue with that decision unless you supply decision_id and new_evidence, or set allow_replay=true because the user explicitly asked to re-ask it.", dec.ID, dec.Answer)), nil
 		}
 	} else if !explicitID {
 		if dec, matched := matchingExistingDecision(ctx, qs); matched && !p.AllowReplay {
-			return fmt.Sprintf("Host reused accepted decision %s for the same ambiguity. The user already chose: %s. Continue with that decision; to reopen it, cite decision_id %s with new_evidence, or set allow_replay=true when the user explicitly asked to re-ask it.", dec.ID, dec.Answer, dec.ID), nil
+			return askTranscript(qs, fmt.Sprintf("Host reused accepted decision %s for the same ambiguity. %s. Continue with that decision; to reopen it, cite decision_id %s with new_evidence, or set allow_replay=true when the user explicitly asked to re-ask it.", dec.ID, dec.Answer, dec.ID)), nil
 		}
 	} else if explicitID {
 		if _, hasAcceptedDecision := firstExistingDecision(ctx); hasAcceptedDecision {
@@ -264,16 +264,16 @@ func (t *AskTool) Execute(ctx context.Context, args json.RawMessage) (string, er
 	if !ok || asker == nil {
 		// Headless / no interactive user: don't block an autonomous run, but make
 		// the provenance explicit so the model doesn't treat this as a user choice.
-		return "No interactive user answered. This is a model-assumption fallback, not a user answer. Proceed with your best judgment, state the assumption you made, and prefer the safest reversible option when choices differ in risk.", nil
+		return askTranscript(qs, "No interactive user answered. This is a model-assumption fallback, not a user answer. Proceed with your best judgment, state the assumption you made, and prefer the safest reversible option when choices differ in risk."), nil
 	}
 
 	answers, err := asker.Ask(ctx, qs)
 	if err != nil {
-		return "", fmt.Errorf("ask: %w", err)
+		return askTranscript(qs, unansweredAskResult(err)), fmt.Errorf("ask: %w", err)
 	}
 	summary := formatAnswers(qs, answers)
 	rememberDecisionForQuestions(ctx, id, qs[0].Prompt, summary, qs)
-	return summary + "\n\ndecision_id: " + id, nil
+	return askTranscript(qs, summary) + "\n\ndecision_id: " + id, nil
 }
 
 // formatAnswers renders the user's selections as a compact, model-facing summary,
@@ -296,12 +296,13 @@ func formatAnswers(qs []event.AskQuestion, answers []event.AskAnswer) string {
 		return "The user dismissed the question without choosing — read this as \"don't decide for me, let's just talk.\" Do not pick an option, run a tool, or take any further action toward this; stop and wait for the user's next message."
 	}
 	var b strings.Builder
-	b.WriteString("The user answered:\n")
+	// The same answer channel carries human picks, delegated replies and policy refusals.
+	b.WriteString("Answers:\n")
 	for _, q := range qs {
 		sel := pick[q.ID]
 		label := q.Header
-		if label == "" {
-			label = q.Prompt
+		if label == "" || label == q.Prompt {
+			label = q.ID
 		}
 		if len(sel) == 0 {
 			fmt.Fprintf(&b, "- %s: (left unanswered — don't assume a choice)\n", label)
@@ -318,19 +319,5 @@ func formatAnswers(qs []event.AskQuestion, answers []event.AskAnswer) string {
 // （高风险确认类 ask 不计数、不进此分支）——所以这里不需要处理高风险五类
 // 的类别名（那走的是 AskTool 之外的高风险授权闸门）。文案把选择留给用户。
 func buildAskRoundExhaustedMessage(qs []event.AskQuestion) string {
-	var b strings.Builder
-	b.WriteString("本轮 ask 轮次已达上限，无法继续弹出选择面板。这一步需要你点头才能继续：\n\n")
-	for i, q := range qs {
-		fmt.Fprintf(&b, "问题 %d：%s\n", i+1, strings.TrimSpace(q.Prompt))
-		for j, o := range q.Options {
-			fmt.Fprintf(&b, "  %s. %s", string(rune('A'+j)), strings.TrimSpace(o.Label))
-			if desc := strings.TrimSpace(o.Description); desc != "" {
-				fmt.Fprintf(&b, "（%s）", desc)
-			}
-			b.WriteString("\n")
-		}
-		b.WriteString("\n")
-	}
-	b.WriteString("请直接在对话里回复选项字母（如「A」），我会据此继续；不要让我替你默认选择。")
-	return b.String()
+	return askTranscript(qs, "本轮 ask 轮次已达上限，无法继续弹出选择面板。这一步需要你点头才能继续。\n请直接在对话里回复选项字母（如「A」），我会据此继续；不要让我替你默认选择。")
 }

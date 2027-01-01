@@ -372,8 +372,10 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
   // tl1475: while this call's arguments are still streaming (partial dispatch, no full args yet), the pending card's args surface falls back to the
   // backend-sampled head+tail excerpt so the body visibly fills as the model writes. Cleared the moment the full dispatch lands (args take over).
   const streamingPreview = item.status === "running" && !item.args && !fullData ? item.argsPreview || "" : "";
-  const effectiveArgs = archivedWithoutFullData ? "" : (fullData?.args ?? (item.args || streamingPreview));
   const effectiveOutput = fullData?.output ?? item.output;
+  // Ask results include the question and choices. Older records still need the original args.
+  const recordedAsk = item.name === "ask" && /^(?:error: [^\n]*\n)?\[ask\]\n/.test(effectiveOutput ?? "");
+  const effectiveArgs = archivedWithoutFullData || recordedAsk ? "" : (fullData?.args ?? (item.args || streamingPreview));
   const images = preview?.paths.length === 0 && fullData ? resolveToolImages(item, fullData) : preview;
   const generatedAudioPaths = item.name === "generate_speech" ? resolveGeneratedAudioPaths(effectiveOutput) : [];
   const execution = fullData?.execution ?? item.execution;
@@ -399,7 +401,7 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
   // tl1613: the command block reads the raw command directly (never the description) so the two-layer card keeps "human title on the collapsed row,
   // verbatim command in the expandable body".
   const shellCommand = isShellCard ? shellCommandOf(effectiveArgs) : "";
-  const displayOutput = isWebSearch || toolOutputDuplicatesError(effectiveOutput, item.error) ? undefined : effectiveOutput;
+  const displayOutput = isWebSearch || (!recordedAsk && toolOutputDuplicatesError(effectiveOutput, item.error)) ? undefined : effectiveOutput;
   // tl1438: a use_capability inspect output carries the machine schema layer (per-param rows derived from the engine's registered schema). Rendered as its
   // own collapsible block above the raw output; the prose stays untouched.
   const inspectSchema = displayOutput ? capabilityInspectSchema(item.name, effectiveArgs, displayOutput) : undefined;
@@ -767,7 +769,7 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
           </div>
         )}
 
-        {errorText && (
+        {errorText && !(recordedAsk && effectiveOutput?.includes(errorText)) && (
           <div className={`tool__err${hasErrorDetails ? " tool__err--compact" : ""}`}>
             {hasErrorDetails ? (
               <>

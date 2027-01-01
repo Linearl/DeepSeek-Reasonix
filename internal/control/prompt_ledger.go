@@ -17,7 +17,8 @@ const promptLedgerCap = 512
 
 // PromptFinalDecision is one adopted decision. Outcome follows the receipt
 // vocabulary: approval deny / allow_once / allow_session / allow_persistent /
-// allow_project / plan actions; ask answered / dismissed.
+// allow_project / plan actions; ask answered / dismissed / unanswered or a
+// policy outcome (auto_answered / timeout_refused / timeout_stopped).
 type PromptFinalDecision struct {
 	PromptID      string
 	TurnID        string
@@ -121,9 +122,8 @@ func (c *Controller) recordApprovalFinalDecision(pending pendingApproval, outcom
 	c.recordPromptFinalDecision(pending.id, pending.turnID, promptFinalKind(pending.kind), outcome, strings.HasPrefix(outcome, "allow"), nil)
 }
 
-// recordAskFinalDecision is the ask-family write, called from
-// answerQuestionCheckedLocked BEFORE the answered/dismissed branch so the
-// dismiss+cancel arm (which skips the ask receipt) still leaves a row.
+// recordAskFinalDecision records replies delivered to the waiter. A live
+// skip cancels the turn and the waiter records one unanswered row instead.
 func (c *Controller) recordAskFinalDecision(promptID, turnID string, answers []event.AskAnswer) {
 	if c == nil || promptID == "" {
 		return
