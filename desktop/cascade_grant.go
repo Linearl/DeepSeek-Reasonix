@@ -17,6 +17,7 @@ import (
 
 type cascadeGrant struct {
 	source     string
+	messageID  string
 	grantedAt  time.Time
 	generation uint64
 }
@@ -32,15 +33,15 @@ var (
 // cascadeApp is set at desktop startup; one App per process.
 var cascadeApp *App
 
-func registerCascadeGrant(target, source string) {
+func registerCascadeGrant(target, source, messageID string) {
 	target = strings.TrimSpace(target)
 	source = strings.TrimSpace(source)
-	if target == "" || source == "" || target == source {
+	if target == "" || source == "" || target == source || strings.TrimSpace(messageID) == "" {
 		return
 	}
 	cascadeGrantsMu.Lock()
 	cascadeGrantGeneration++
-	cascadeGrants[target] = cascadeGrant{source: source, grantedAt: time.Now(), generation: cascadeGrantGeneration}
+	cascadeGrants[target] = cascadeGrant{source: source, messageID: messageID, grantedAt: time.Now(), generation: cascadeGrantGeneration}
 	cascadeGrantsMu.Unlock()
 }
 
@@ -69,7 +70,7 @@ func cascadeDelegateFor(selfPath string) (agent.Asker, string, bool) {
 			continue
 		}
 		if ctrl, ok := t.ctrl.(*control.Controller); ok && ctrl != nil {
-			return control.CascadeGrant{Controller: ctrl, Generation: grant.generation}, grant.source, true
+			return control.CascadeGrant{Controller: ctrl, MessageID: grant.messageID, Generation: grant.generation}, grant.source, true
 		}
 	}
 	return nil, "", false

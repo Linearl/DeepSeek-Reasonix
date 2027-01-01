@@ -493,7 +493,9 @@ export const CHECKS = [
   // openCodeGoUsageSwitchOn/ExperimentalOpenCodeGoUsage 门控面已不存在；用量查询本体
   // 由 task 163 后端锚（opencode_go_usage.go）继续把守。
   { feature: "任务564 守卫测试（A 级文案↔代码对照 + tl1487 pathRules 整卡移除负断言）", file: "desktop/frontend/src/__tests__/task564-a-copy.test.tsx", patterns: ["!panel.includes('{ id: \"pathRules\"')", "SetExperimentalPathRules", "always available|始终可用|始終可用"] },
-  { feature: "任务365 级联审批断链：create 首信即挂 grant（C5）+ 15s 超时再评转父（C6）", file: "desktop/session_collab_create.go", patterns: ["Task 365 C5", "registerCascadeGrant(item.ContactID, from)"] },
+  { feature: "任务365 级联审批断链：create 首信即挂 grant（C5）+ 15s 超时再评转父（C6）", file: "desktop/session_collab_create.go", patterns: ["Task 365 C5", "registerCascadeGrant(msg.To, msg.From, msg.ID)"] },
+  { feature: "任务2644 投递泵按消息登记委派授权", file: "desktop/session_collab_delivery.go", patterns: ["registerCascadeGrant(msg.To, msg.From, msg.ID)"] },
+  { feature: "任务2644 级联审批逐跳核对委派消息与授权代次", file: "internal/control/approval_cascade.go", patterns: ["d.Generation == 0 || d.MessageID != sender.messageID", "now.grant == h.grant"] },
   { feature: "任务365 C6 unattended 超时 cascade 再评", file: "internal/control/autopilot_approval.go", patterns: ["cascade re-evaluation missed", "cascaded to task source"] },
   { feature: "任务367 C1 hop 单跳恒放行钉死（对照表入码）", file: "internal/agent/cascade_hop.go", patterns: ["single-hop delegation is always allowed", "depth <= 1"] },
   { feature: "任务367 C2 父侧决策留痕 slog", file: "internal/control/controller.go", patterns: ["cascade %s by parent %s"] },

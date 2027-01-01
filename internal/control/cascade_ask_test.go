@@ -68,7 +68,7 @@ func delegatedApprovalContext(ctx context.Context, c *Controller, source string)
 	c.onCascadeSourceCapability = func(contact string) *CascadeSource {
 		return &CascadeSource{Contact: contact, AskResponder: true, Liveness: true}
 	}
-	return context.WithValue(ctx, approvalSourceKey{c, c.SessionPath()}, source)
+	return context.WithValue(ctx, approvalSourceKey{c, c.SessionPath()}, approvalSource{contact: source, messageID: "test-message"})
 }
 
 func cascadeAskFixture(t *testing.T, stub *cascadeStubAsker) *Controller {

@@ -109,7 +109,7 @@ func (c *Controller) reviewUnattendedApproval(ctx context.Context, tool, subject
 		return approvalReply{allow: allow}, true
 	}
 	tier := c.approvalTier
-	delegated := c.onCascadeDelegate != nil && c.approvalSender(ctx, c.SessionPath()) != "" && config.CascadeApprovalLive()
+	delegated := c.onCascadeDelegate != nil && c.approvalSender(ctx, c.SessionPath()).contact != "" && config.CascadeApprovalLive()
 	if tier != ApprovalTierHuman && (err != nil || delegated) {
 		c.emitAutopilotApprovalNotice(tool, subject, "refused: no current approval from the delegated source")
 		return approvalReply{}, true

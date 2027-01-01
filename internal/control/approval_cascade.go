@@ -15,10 +15,16 @@ type approvalSourceKey struct {
 	path  string
 }
 
-// CascadeGrant keeps the controller and the delivery generation from the same
-// desktop lookup. The same contact and controller can be granted again.
+type approvalSource struct {
+	contact   string
+	messageID string
+}
+
+// MessageID binds the first lookup to the admitted delivery. Generation
+// detects a replacement even if the same message is registered again.
 type CascadeGrant struct {
 	*Controller
+	MessageID  string
 	Generation uint64
 }
 
@@ -38,14 +44,14 @@ var errStaleApprovalSource = errors.New("approval source no longer current")
 
 // A forwarded approval arrives on the child's context. Only the receiver's
 // own admitted turn can nominate the next source.
-func (c *Controller) approvalSender(ctx context.Context, path string) string {
+func (c *Controller) approvalSender(ctx context.Context, path string) approvalSource {
 	if hop, _ := ctx.Value(approvalHopKey{}).(*approvalHop); hop != nil {
 		if hop.grant.Controller != c || hop.turn == nil {
-			return ""
+			return approvalSource{}
 		}
 		ctx = hop.turn
 	}
-	sender, _ := ctx.Value(approvalSourceKey{c, path}).(string)
+	sender, _ := ctx.Value(approvalSourceKey{c, path}).(approvalSource)
 	return sender
 }
 
@@ -55,11 +61,11 @@ func (c *Controller) approvalDelegate(ctx context.Context) *approvalHop {
 	}
 	path := c.SessionPath()
 	sender := c.approvalSender(ctx, path)
-	if sender == "" || !config.CascadeApprovalLive() {
+	if sender.contact == "" || sender.messageID == "" || !config.CascadeApprovalLive() {
 		return nil
 	}
 	delegate, source, ok := c.onCascadeDelegate(path)
-	if !ok || delegate == nil || source != sender {
+	if !ok || delegate == nil || source != sender.contact {
 		return nil
 	}
 	capability := c.onCascadeSourceCapability(source)
@@ -69,7 +75,7 @@ func (c *Controller) approvalDelegate(ctx context.Context) *approvalHop {
 	hop := &approvalHop{owner: c, delegate: delegate, source: *capability}
 	switch d := delegate.(type) {
 	case CascadeGrant:
-		if d.Generation == 0 {
+		if d.Generation == 0 || d.MessageID != sender.messageID {
 			return nil
 		}
 		hop.grant = d
